@@ -1,0 +1,65 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class TerGame : ModuleRules
+{
+	public TerGame(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+	
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Core",
+				"CoreUObject",
+				"Engine",
+				"GameplayTags",
+				"GameplayAbilities",
+				"GameplayTasks",
+				"EnhancedInput",
+                "GameFeatures",
+                "CommonLoadingScreen",
+                "ModularGameplay",
+                "ModularGameplayActors",
+                "Projects",
+				
+				"GameplayMessageRuntime",
+				"InputCore",
+
+				"AIModule",
+				"NavigationSystem",
+				"DeveloperSettings",
+
+				"LevelSequence",
+				"MovieScene",
+			}
+		);
+
+		PrivateDependencyModuleNames.AddRange(
+			new string[] 
+			{
+				"InputCore",
+				"Slate",
+				"SlateCore",
+				"EngineSettings",
+				"UMG",
+                "CommonUI",
+				"NetCore",
+				"ModularGameplay",
+				"ModularGameplayActors",
+				"Niagara",
+			}
+		);
+
+		// Uncomment if you are using Slate UI
+		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
+		
+		// Uncomment if you are using online features
+		// PrivateDependencyModuleNames.Add("OnlineSubsystem");
+
+		// To include OnlineSubsystemSteam, add it to the plugins section in your uproject file with the Enabled attribute set to true
+	}
+}
+
+

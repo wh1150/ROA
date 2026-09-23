@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "narshamcp": {
+      "args": [
+        "--stdio",
+        "--project-path",
+        "G:/unreal_projects/Ter/",
+        "--engine-path",
+        "D:/Epic Library/UE_5.8/Engine/"
+      ],
+      "command": "D:/Epic Library/UE_5.8/Engine/Plugins/Marketplace/NarshaADa670d888da08V2/Source/ThirdParty/bin/narshamcp.exe",
+      "env": {
+        "RUST_LOG": "error"
+      }
+    }
+  }
+}

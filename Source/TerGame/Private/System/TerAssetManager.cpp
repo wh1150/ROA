@@ -1,0 +1,87 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "System/TerAssetManager.h"
+
+#include "HAL/PlatformTime.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ScopeLock.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TerAssetManager)
+
+const FName FTerBundles::Equipped(TEXT("Equipped"));
+
+static FAutoConsoleCommand CVarDumpLoadedAssets(
+	TEXT("Ter.DumpLoadedAssets"),
+	TEXT("Shows all assets loaded and retained by the Ter Ter asset manager."),
+	FConsoleCommandDelegate::CreateStatic(UTerAssetManager::DumpLoadedAssets));
+
+UTerAssetManager::UTerAssetManager()
+{
+}
+
+UTerAssetManager& UTerAssetManager::Get()
+{
+	check(GEngine);
+
+	if (UTerAssetManager* Singleton = Cast<UTerAssetManager>(GEngine->AssetManager))
+	{
+		return *Singleton;
+	}
+
+	UE_LOG(LogTemp, Fatal, TEXT("Invalid AssetManagerClassName. Expected /Script/TerGame.TerAssetManager."));
+	return *NewObject<UTerAssetManager>();
+}
+
+UObject* UTerAssetManager::SynchronousLoadAsset(const FSoftObjectPath& AssetPath)
+{
+	if (!AssetPath.IsValid())
+	{
+		return nullptr;
+	}
+
+	if (ShouldLogAssetLoads())
+	{
+		UE_LOG(LogTemp, Log, TEXT("Synchronously loading asset [%s]"), *AssetPath.ToString());
+	}
+
+	if (UAssetManager::IsInitialized())
+	{
+		return UAssetManager::GetStreamableManager().LoadSynchronous(AssetPath, false);
+	}
+
+	return AssetPath.TryLoad();
+}
+
+bool UTerAssetManager::ShouldLogAssetLoads()
+{
+	static const bool bLogAssetLoads = FParse::Param(FCommandLine::Get(), TEXT("LogAssetLoads"));
+	return bLogAssetLoads;
+}
+
+void UTerAssetManager::AddLoadedAsset(const UObject* Asset)
+{
+	if (ensure(Asset))
+	{
+		FScopeLock Lock(&LoadedAssetsCritical);
+		LoadedAssets.Add(Asset);
+	}
+}
+
+void UTerAssetManager::DumpLoadedAssets()
+{
+	UTerAssetManager& AssetManager = Get();
+	FScopeLock Lock(&AssetManager.LoadedAssetsCritical);
+
+	UE_LOG(LogTemp, Log, TEXT("========== Start Ter Loaded Asset Dump =========="));
+	for (const UObject* LoadedAsset : AssetManager.LoadedAssets)
+	{
+		UE_LOG(LogTemp, Log, TEXT("  %s"), *GetNameSafe(LoadedAsset));
+	}
+	UE_LOG(LogTemp, Log, TEXT("... %d assets retained"), AssetManager.LoadedAssets.Num());
+	UE_LOG(LogTemp, Log, TEXT("========== Finish Ter Loaded Asset Dump =========="));
+}
+
+void UTerAssetManager::StartInitialLoading()
+{
+	Super::StartInitialLoading();
+}
