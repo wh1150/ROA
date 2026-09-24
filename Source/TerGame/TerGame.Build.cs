@@ -7,7 +7,12 @@ public class TerGame : ModuleRules
 	public TerGame(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-	
+		PublicIncludePaths.AddRange(
+			new string[] {
+				"TerGame"
+			}
+		);
+		
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
