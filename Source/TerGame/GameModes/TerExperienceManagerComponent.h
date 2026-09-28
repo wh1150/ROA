@@ -2,29 +2,106 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
 #include "Components/GameStateComponent.h"
+#include "Engine/StreamableManager.h"
 #include "LoadingProcessInterface.h"
+#include "UObject/PrimaryAssetId.h"
 
 #include "TerExperienceManagerComponent.generated.h"
-
-
 
 namespace UE::GameFeatures { struct FResult; }
 
 class UTerExperienceDefinition;
+class UNiagaraComponent;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnTerExperienceLoaded, const UTerExperienceDefinition* /*Experience*/);
 
-enum class ETerExperienceLoadState
+UENUM(BlueprintType)
+enum class ETerExperienceLoadState : uint8
 {
 	Unloaded,
 	Loading,
 	LoadingGameFeatures,
 	LoadingChaosTestingDelay,
 	ExecutingActions,
+	WarmingUp,
 	Loaded,
 	Deactivating
 };
+
+UENUM(BlueprintType)
+enum class ETerExperiencePSOState : uint8
+{
+	Disabled,
+	ProfileSelected,
+	Precaching,
+	WaitingForPSO,
+	WarmupComplete,
+	Completed
+};
+
+UENUM(BlueprintType)
+enum class ETerExperiencePreloadState : uint8
+{
+	None,
+	Loading,
+	Ready,
+	Failed
+};
+
+USTRUCT(BlueprintType)
+struct FTerExperienceDebugSnapshot
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Experience")
+	FString CurrentExperienceId;
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Experience")
+	FString PendingExperienceId;
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Experience")
+	ETerExperienceLoadState LoadState = ETerExperienceLoadState::Unloaded;
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Experience")
+	ETerExperiencePreloadState ServerPreloadState = ETerExperiencePreloadState::None;
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Experience")
+	ETerExperiencePreloadState LocalPreloadState = ETerExperiencePreloadState::None;
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Experience")
+	ETerExperiencePSOState PSOState = ETerExperiencePSOState::Disabled;
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Experience")
+	int32 RemainingPSOPrecompileCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Experience")
+	float CurrentLoadProgress = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Experience")
+	float PendingLoadProgress = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Experience")
+	int32 CurrentLoadedAssetCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Experience")
+	int32 CurrentTotalAssetCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Experience")
+	int32 PendingLoadedAssetCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Experience")
+	int32 PendingTotalAssetCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Experience")
+	bool bIsAuthority = false;
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Experience")
+	FString LastError;
+};
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnTerExperienceDebugStateChanged, const FTerExperienceDebugSnapshot& /*Snapshot*/);
 
 UCLASS(MinimalAPI)
 class UTerExperienceManagerComponent final : public UGameStateComponent, public ILoadingProcessInterface
@@ -32,7 +109,6 @@ class UTerExperienceManagerComponent final : public UGameStateComponent, public 
 	GENERATED_BODY()
 
 public:
-
 	TERGAME_API UTerExperienceManagerComponent(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	//~UActorComponent interface
@@ -43,37 +119,50 @@ public:
 	TERGAME_API virtual bool ShouldShowLoadingScreen(FString& OutReason) const override;
 	//~End of ILoadingProcessInterface
 
-	// Tries to set the current experience, either a UI or gameplay one
 	TERGAME_API void SetCurrentExperience(FPrimaryAssetId ExperienceId);
 
-	// Ensures the delegate is called once the experience has been loaded,
-	// before others are called.
-	// However, if the experience has already loaded, calls the delegate immediately.
 	TERGAME_API void CallOrRegister_OnExperienceLoaded_HighPriority(FOnTerExperienceLoaded::FDelegate&& Delegate);
-
-	// Ensures the delegate is called once the experience has been loaded
-	// If the experience has already loaded, calls the delegate immediately
 	TERGAME_API void CallOrRegister_OnExperienceLoaded(FOnTerExperienceLoaded::FDelegate&& Delegate);
-
-	// Ensures the delegate is called once the experience has been loaded
-	// If the experience has already loaded, calls the delegate immediately
 	TERGAME_API void CallOrRegister_OnExperienceLoaded_LowPriority(FOnTerExperienceLoaded::FDelegate&& Delegate);
 
-	// This returns the current experience if it is fully loaded, asserting otherwise
-	// (i.e., if you called it too soon)
 	TERGAME_API const UTerExperienceDefinition* GetCurrentExperienceChecked() const;
-
-	// Returns true if the experience is fully loaded
 	TERGAME_API bool IsExperienceLoaded() const;
+
+	UFUNCTION(BlueprintCallable, Category="Ter|Experience")
+	TERGAME_API bool RequestPreloadExperience(FPrimaryAssetId ExperienceId);
+
+	UFUNCTION(BlueprintPure, Category="Ter|Experience")
+	TERGAME_API FTerExperienceDebugSnapshot GetDebugSnapshot() const;
+
+	FOnTerExperienceDebugStateChanged& OnDebugStateChanged() { return OnDebugStateChangedEvent; }
 
 private:
 	UFUNCTION()
 	void OnRep_CurrentExperience();
 
+	UFUNCTION()
+	void OnRep_PendingExperienceId();
+
 	void StartExperienceLoad();
+	void BeginExperiencePSOPhase();
 	void OnExperienceLoadComplete();
 	void OnGameFeaturePluginLoadComplete(const UE::GameFeatures::FResult& Result);
 	void OnExperienceFullLoadCompleted();
+	void BeginNiagaraWarmup();
+	void FinishNiagaraWarmup();
+	void BeginExperiencePSOPrecacheWait();
+	void PollExperiencePSOPrecache();
+	void FinishExperiencePSOPrecache();
+	void ReleaseNiagaraWarmupComponents();
+	void CompleteExperienceLoad();
+
+	void BeginPendingExperiencePreload();
+	void OnPendingExperiencePrimaryLoaded();
+	void OnPendingExperienceAssetsLoaded();
+	void CompletePendingPreload();
+	void BroadcastDebugStateChanged();
+	void SetPendingPreloadFailed(const FString& Error);
+	void CollectExperienceAssetIds(const UTerExperienceDefinition* Experience, TSet<FPrimaryAssetId>& OutAssetIds) const;
 
 	void OnActionDeactivationCompleted();
 	void OnAllActionsDeactivated();
@@ -82,7 +171,34 @@ private:
 	UPROPERTY(ReplicatedUsing=OnRep_CurrentExperience)
 	TObjectPtr<const UTerExperienceDefinition> CurrentExperience;
 
+	UPROPERTY(ReplicatedUsing=OnRep_PendingExperienceId)
+	FPrimaryAssetId PendingExperienceId;
+
+	UPROPERTY(Replicated)
+	ETerExperiencePreloadState ServerPreloadState = ETerExperiencePreloadState::None;
+
 	ETerExperienceLoadState LoadState = ETerExperienceLoadState::Unloaded;
+	ETerExperiencePreloadState LocalPreloadState = ETerExperiencePreloadState::None;
+	ETerExperiencePSOState PSOState = ETerExperiencePSOState::Disabled;
+	bool bWaitingForExperiencePSOPrecache = false;
+	uint64 ActivePSOUsageMask = 0;
+	uint32 RemainingPSOPrecompileCount = 0;
+
+	TObjectPtr<const UTerExperienceDefinition> PendingExperience;
+
+	TSharedPtr<FStreamableHandle> ActiveLoadHandle;
+	TSharedPtr<FStreamableHandle> PendingPreloadHandle;
+
+	int32 CurrentTotalAssetCount = 0;
+	int32 PendingTotalAssetCount = 0;
+	FString LastError;
+
+	FTimerHandle ExperienceDelayTimerHandle;
+	FTimerHandle PendingPreloadDelayTimerHandle;
+	FTimerHandle NiagaraWarmupTimerHandle;
+	FTimerHandle PSOPrecacheTimerHandle;
+	TArray<TObjectPtr<UNiagaraComponent>> NiagaraWarmupComponents;
+	bool bPendingPreloadReadyPending = false;
 
 	int32 NumGameFeaturePluginsLoading = 0;
 	TArray<FString> GameFeaturePluginURLs;
@@ -90,17 +206,8 @@ private:
 	int32 NumObservedPausers = 0;
 	int32 NumExpectedPausers = 0;
 
-	/**
-	 * Delegate called when the experience has finished loading just before others
-	 * (e.g., subsystems that set up for regular gameplay)
-	 */
 	FOnTerExperienceLoaded OnExperienceLoaded_HighPriority;
-
-	/** Delegate called when the experience has finished loading */
 	FOnTerExperienceLoaded OnExperienceLoaded;
-
-	/** Delegate called when the experience has finished loading */
 	FOnTerExperienceLoaded OnExperienceLoaded_LowPriority;
+	FOnTerExperienceDebugStateChanged OnDebugStateChangedEvent;
 };
-
-
