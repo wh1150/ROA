@@ -5,6 +5,7 @@
 #include "Net/UnrealNetwork.h"
 #include "GameModes/TerExperienceDefinition.h"
 #include "GameModes/TerExperienceActionSet.h"
+#include "GameModes/TerExperienceActionAsync.h"
 #include "GameModes/TerExperienceManager.h"
 #include "GameFeaturesSubsystem.h"
 #include "System/TerAssetManager.h"
@@ -316,7 +317,10 @@ void UTerExperienceManagerComponent::OnExperienceFullLoadCompleted()
 		Context.SetRequiredWorldContextHandle(ExistingWorldContext->ContextHandle);
 	}
 
-	auto ActivateListOfActions = [&Context](const TArray<UGameFeatureAction*>& ActionList)
+	ActionActivationBarrier = MakeShared<FTerExperienceActionActivationBarrier>(
+		FSimpleDelegate::CreateUObject(this, &ThisClass::OnExperienceActionsCompleted));
+
+	auto ActivateListOfActions = [this, &Context](const TArray<UGameFeatureAction*>& ActionList)
 	{
 		for (UGameFeatureAction* Action : ActionList)
 		{
@@ -327,7 +331,16 @@ void UTerExperienceManagerComponent::OnExperienceFullLoadCompleted()
 				// but actually applying the results to actors is restricted to a specific world
 				Action->OnGameFeatureRegistering();
 				Action->OnGameFeatureLoading();
-				Action->OnGameFeatureActivating(Context);
+				if (UTerExperienceActionAsync* AsyncAction = Cast<UTerExperienceActionAsync>(Action))
+				{
+					AsyncAction->OnGameFeatureActivatingAsync(
+						Context,
+						ActionActivationBarrier->AddPendingAction());
+				}
+				else
+				{
+					Action->OnGameFeatureActivating(Context);
+				}
 			}
 		}
 	};
@@ -341,6 +354,18 @@ void UTerExperienceManagerComponent::OnExperienceFullLoadCompleted()
 		}
 	}
 
+	ActionActivationBarrier->Seal();
+	if (LoadState != ETerExperienceLoadState::Loaded)
+	{
+		LoadState = ETerExperienceLoadState::WaitingForAsyncActions;
+	}
+}
+
+void UTerExperienceManagerComponent::OnExperienceActionsCompleted()
+{
+	check(LoadState == ETerExperienceLoadState::ExecutingActions
+		|| LoadState == ETerExperienceLoadState::WaitingForAsyncActions);
+	ActionActivationBarrier.Reset();
 	LoadState = ETerExperienceLoadState::Loaded;
 
 	OnExperienceLoaded_HighPriority.Broadcast(CurrentExperience);
@@ -351,7 +376,6 @@ void UTerExperienceManagerComponent::OnExperienceFullLoadCompleted()
 
 	OnExperienceLoaded_LowPriority.Broadcast(CurrentExperience);
 	OnExperienceLoaded_LowPriority.Clear();
-
 }
 
 void UTerExperienceManagerComponent::OnActionDeactivationCompleted()
@@ -387,8 +411,11 @@ void UTerExperienceManagerComponent::EndPlay(const EEndPlayReason::Type EndPlayR
 	}
 
 	//@TODO: Ensure proper handling of a partially-loaded state too
-	if (LoadState == ETerExperienceLoadState::Loaded)
+	if (LoadState == ETerExperienceLoadState::Loaded
+		|| LoadState == ETerExperienceLoadState::ExecutingActions
+		|| LoadState == ETerExperienceLoadState::WaitingForAsyncActions)
 	{
+		ActionActivationBarrier.Reset();
 		LoadState = ETerExperienceLoadState::Deactivating;
 
 		// Make sure we won't complete the transition prematurely if someone registers as a pauser but fires immediately

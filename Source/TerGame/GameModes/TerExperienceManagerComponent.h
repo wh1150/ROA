@@ -22,6 +22,7 @@ enum class ETerExperienceLoadState
 	LoadingGameFeatures,
 	LoadingChaosTestingDelay,
 	ExecutingActions,
+	WaitingForAsyncActions,
 	Loaded,
 	Deactivating
 };
@@ -74,6 +75,7 @@ private:
 	void OnExperienceLoadComplete();
 	void OnGameFeaturePluginLoadComplete(const UE::GameFeatures::FResult& Result);
 	void OnExperienceFullLoadCompleted();
+	void OnExperienceActionsCompleted();
 
 	void OnActionDeactivationCompleted();
 	void OnAllActionsDeactivated();
@@ -89,6 +91,7 @@ private:
 
 	int32 NumObservedPausers = 0;
 	int32 NumExpectedPausers = 0;
+	TSharedPtr<class FTerExperienceActionActivationBarrier> ActionActivationBarrier;
 
 	/**
 	 * Delegate called when the experience has finished loading just before others
@@ -102,5 +105,4 @@ private:
 	/** Delegate called when the experience has finished loading */
 	FOnTerExperienceLoaded OnExperienceLoaded_LowPriority;
 };
-
 
