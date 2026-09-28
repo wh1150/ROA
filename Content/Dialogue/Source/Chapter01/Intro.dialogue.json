@@ -1,0 +1,88 @@
+{
+	"schemaVersion": 4,
+	"dialogueId": "Chapter01.Intro",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "NKM.Dialogue.Presentation.Standard",
+		"enterCueTag": "NKM.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "NKM.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.Greeting"
+		},
+		{
+			"nodeId": "Node.Greeting",
+			"type": "Line",
+			"speakerId": "Speaker.Guide",
+			"text":
+			{
+				"textId": "Dialogue.Chapter01.Intro.Greeting",
+				"source": "테르에 오신 것을 환영합니다."
+			},
+			"presentation":
+			{
+				"emotion": "NKM.Dialogue.Emotion.Neutral",
+				"textFormat": "Plain"
+			},
+			"next": "Node.7EB7CE954F76A1667058E69C363AEDCA"
+		},
+		{
+			"nodeId": "Node.12F642774336B063F9865DB7D7221D41",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.C9774376450236C61F3B6CB6E0651D89",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.7EB7CE954F76A1667058E69C363AEDCA",
+			"type": "Branch",
+			"cases": [
+				{
+					"caseId": "Case.01",
+					"condition":
+					{
+						"source": "TargetPlayerASC",
+						"negate": false,
+						"type": "GameplayTag",
+						"tag": "NKM"
+					},
+					"target": "Node.E17C7C3F406E88EA8D33DB8EE49FF01B"
+				}
+			],
+			"default": "Node.C9774376450236C61F3B6CB6E0651D89"
+		},
+		{
+			"nodeId": "Node.E17C7C3F406E88EA8D33DB8EE49FF01B",
+			"type": "Choice",
+			"choices": [
+				{
+					"choiceId": "Option.01",
+					"text":
+					{
+						"textId": "Node.E17C7C3F406E88EA8D33DB8EE49FF01B.Text_01",
+						"source": "qwer"
+					},
+					"target": "Node.12F642774336B063F9865DB7D7221D41"
+				},
+				{
+					"choiceId": "Option.02",
+					"text":
+					{
+						"textId": "Node.E17C7C3F406E88EA8D33DB8EE49FF01B.Text_02",
+						"source": "asdf"
+					},
+					"target": "Node.50BB51FB49E8EB1922863695E74CA0A9"
+				}
+			]
+		},
+		{
+			"nodeId": "Node.50BB51FB49E8EB1922863695E74CA0A9",
+			"type": "End"
+		}
+	]
+}

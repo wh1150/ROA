@@ -18,6 +18,11 @@
       "Name": "TerEditor",
       "Type": "Editor",
       "LoadingPhase": "Default"
+    },
+    {
+      "Name": "NKMDialogueEditor",
+      "Type": "Editor",
+      "LoadingPhase": "Default"
     }
   ],
   "Plugins": [
@@ -34,6 +39,18 @@
     },
     {
       "Name": "NarshaMCP",
+      "Enabled": true
+    },
+    {
+      "Name": "NKMLocalization",
+      "Enabled": true
+    },
+    {
+      "Name": "UIExtension",
+      "Enabled": true
+    },
+    {
+      "Name": "NKMUI",
       "Enabled": true
     },
     {
@@ -74,5 +91,3 @@
     }
   ]
 }
-
-

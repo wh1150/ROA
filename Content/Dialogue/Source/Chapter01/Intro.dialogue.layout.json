@@ -1,0 +1,41 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Chapter01.Intro",
+	"nodes": [
+		{
+			"nodeId": "Node.12F642774336B063F9865DB7D7221D41",
+			"x": 1024,
+			"y": -96
+		},
+		{
+			"nodeId": "Node.50BB51FB49E8EB1922863695E74CA0A9",
+			"x": 1008,
+			"y": 64
+		},
+		{
+			"nodeId": "Node.7EB7CE954F76A1667058E69C363AEDCA",
+			"x": 176,
+			"y": -16
+		},
+		{
+			"nodeId": "Node.C9774376450236C61F3B6CB6E0651D89",
+			"x": 576,
+			"y": 160
+		},
+		{
+			"nodeId": "Node.E17C7C3F406E88EA8D33DB8EE49FF01B",
+			"x": 608,
+			"y": -128
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": -320,
+			"y": -32
+		},
+		{
+			"nodeId": "Node.Greeting",
+			"x": -64,
+			"y": -32
+		}
+	]
+}

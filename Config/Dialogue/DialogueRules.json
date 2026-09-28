@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "GameDialogue",
+      "sourceRoot": "Content/Dialogue/Source",
+      "include": "*.dialogue.json",
+      "schema": "Config/Dialogue/NKMDialogue.schema.json",
+      "outputAssetRoot": "/Game/NetKarma/Data/Dialogue/Scripts",
+      "assetNamePrefix": "PDA_NKMDialogue_",
+      "stripSourcePrefix": "",
+      "preserveSourceSubdirectories": false,
+      "speakerAssetRoot": "/Game/NetKarma/Data/Dialogue/Speakers",
+      "speakerAssetNamePrefix": "PDA_NKMSpeaker_",
+      "createMissingSpeakerAssets": true,
+      "localizationDomain": "NKM.Dialogue",
+      "localizationSource": "Content/Localization/Source/Dialogue.json"
+    }
+  ]
+}

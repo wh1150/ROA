@@ -1,0 +1,33 @@
+﻿# NKMText English translation.
+# Fill out your copyright notice in the Description page of Project Settings.
+# 
+msgid ""
+msgstr ""
+"Project-Id-Version: NKMText\n"
+"POT-Creation-Date: 2026-09-27 18:26\n"
+"PO-Revision-Date: 2026-09-27 18:26\n"
+"Language-Team: \n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#. Key:	Dialogue.Chapter01.Intro.Greeting
+#. SourceLocation:	/Game/NetKarma/Localization/StringTables/ST_NKM_Dialogue.ST_NKM_Dialogue
+#. InfoMetaData:	"DialogueId" : "Chapter01.Intro"
+#. InfoMetaData:	"NodeId" : "Node.Greeting"
+#. InfoMetaData:	"SpeakerId" : "Speaker.Guide"
+#: /Game/NetKarma/Localization/StringTables/ST_NKM_Dialogue.ST_NKM_Dialogue
+msgctxt "NKM.Dialogue,Dialogue.Chapter01.Intro.Greeting"
+msgid "테르에 오신 것을 환영합니다."
+msgstr ""
+
+#. Key:	Key.Test.001
+#. SourceLocation:	/Game/NetKarma/Localization/StringTables/ST_NKM_Test.ST_NKM_Test
+#. DevNotes:	테스트용임
+#: /Game/NetKarma/Localization/StringTables/ST_NKM_Test.ST_NKM_Test
+msgctxt "ST_NKM_Test,Key.Test.001"
+msgid "이것은 테스트 문구입니다."
+msgstr "This is Test sentense.(some change happend in PO"
+
