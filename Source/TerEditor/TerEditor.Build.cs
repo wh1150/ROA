@@ -19,6 +19,10 @@ public class TerEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"EditorFramework",
+			"GeometryCore",
+			"GeometryFramework",
+			"ImageCore",
+			"ImageWrapper",
 			"UnrealEd",
 			"Projects"
 		});
