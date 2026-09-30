@@ -30,6 +30,7 @@ namespace
 		const FString& PreviousVirtualRoot,
 		const FString& CurrentVirtualRoot,
 		const FString& PreviousTargetRoot,
+		const FString& StandardTargetRoot,
 		const FString& CurrentTargetRoot,
 		FNKMLocalizationResult& OutResult)
 	{
@@ -51,6 +52,7 @@ namespace
 		Text.ReplaceInline(TEXT("Content/NKM/Localization/StringTables"), *CurrentContentRoot, ESearchCase::CaseSensitive);
 		Text.ReplaceInline(TEXT("Content/NetKarma//StringTablesLocalization/StringTables"), *CurrentContentRoot, ESearchCase::CaseSensitive);
 		Text.ReplaceInline(*PreviousTargetRoot, *CurrentTargetRoot, ESearchCase::CaseSensitive);
+		Text.ReplaceInline(*StandardTargetRoot, *CurrentTargetRoot, ESearchCase::CaseSensitive);
 		Text.ReplaceInline(TEXT("Content/NetKarma/Localization/NKMText"), *CurrentTargetRoot, ESearchCase::CaseSensitive);
 		Text.ReplaceInline(TEXT("Content/Localization/NKMText"), *CurrentTargetRoot, ESearchCase::CaseSensitive);
 
@@ -155,7 +157,7 @@ namespace
 			TEXT("[GatherTextStep0]\n")
 			TEXT("CommandletClass=GatherTextFromAssets\n")
 			TEXT("IncludePathFilters=%s/*\n")
-			TEXT("ExcludePathFilters=Content/Localization/%s/*\n")
+			TEXT("ExcludePathFilters=Content/NetKarma/Localization/Targets/%s/*\n")
 			TEXT("PackageFileNameFilters=*.uasset\n")
 			TEXT("ShouldExcludeDerivedClasses=false\n")
 			TEXT("ShouldGatherFromEditorOnlyData=false\n")
@@ -319,6 +321,10 @@ namespace
 		for (const FString& Culture : Settings.SupportedCultures)
 		{
 			Lines.Insert(TEXT("CulturesToGenerate=") + Culture, InsertIndex++);
+		}
+		while (!Lines.IsEmpty() && Lines.Last().IsEmpty())
+		{
+			Lines.Pop();
 		}
 
 		const FString Updated = FString::Join(Lines, TEXT("\n")) + TEXT("\n");
@@ -529,15 +535,45 @@ bool FNKMLocalizationPathConfigurator::Apply(FNKMLocalizationResult& OutResult)
 		return false;
 	}
 	const FString CurrentTargetRoot = Settings->GetNormalizedLocalizationTargetRoot();
-	const FString StandardTargetRoot = TEXT("Content/Localization") / Settings->LocalizationTargetName;
+	const FString StandardTargetRoot = TEXT("Content/NetKarma/Localization/Targets") / Settings->LocalizationTargetName;
 	if (CurrentTargetRoot != StandardTargetRoot)
 	{
-		OutResult.AddError(TEXT("NKMLOC_PATH_TARGET_ROOT"), TEXT("Localization Target Root must use Unreal's standard Content/Localization/{TargetName} layout."));
+		OutResult.AddError(TEXT("NKMLOC_PATH_TARGET_ROOT"), TEXT("Localization Target Root must use Content/NetKarma/Localization/Targets/{TargetName}."));
 		return false;
 	}
 
 	FNKMLocalizationTargetSyncReport TargetReport;
 	if (!FNKMLocalizationTargetManager::EnsureTarget(OutResult, &TargetReport))
+	{
+		return false;
+	}
+	const FString StandardUnrealTargetRoot = TEXT("Content/Localization") / Settings->LocalizationTargetName;
+	for (const FString& Suffix : GetTargetConfigSuffixes())
+	{
+		const FString ConfigPath = TargetConfigPath(Settings->LocalizationTargetName, Suffix);
+		if (!ReplaceManagedRoot(
+				ConfigPath,
+				Settings->GetAppliedStringTableAssetRoot(),
+				CurrentRoot,
+				Settings->GetAppliedLocalizationTargetRoot(),
+				StandardUnrealTargetRoot,
+				CurrentTargetRoot,
+				OutResult)
+			|| !ReplaceTargetArtifacts(
+				ConfigPath,
+				Settings->GetAppliedLocalizationTargetName(),
+				Settings->LocalizationTargetName,
+				OutResult)
+			|| !ReplaceCultureBlock(ConfigPath, *Settings, OutResult))
+		{
+			return false;
+		}
+	}
+	if (!RepairGatherConfig(
+			TargetConfigPath(Settings->LocalizationTargetName, TEXT("Gather")),
+			ToProjectContentPath(CurrentRoot),
+			Settings->LocalizationTargetName,
+			OutResult))
 	{
 		return false;
 	}

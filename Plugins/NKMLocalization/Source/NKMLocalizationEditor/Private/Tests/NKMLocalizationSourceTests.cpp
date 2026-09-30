@@ -14,6 +14,8 @@
 #include "Engine/DataTable.h"
 #include "NKMLocalizationSourceReader.h"
 #include "NKMLocalizationSourceWriter.h"
+#include "NKMLocalizationOneClickPipeline.h"
+#include "NKMLocalizationPathConfigurator.h"
 #include "NKMLocalizationPipelineRunner.h"
 #include "NKMLocalizationSettings.h"
 #include "NKMLocalizationTargetManager.h"
@@ -60,6 +62,14 @@ bool FNKMLocalizationUnrealTargetTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Repeated synchronization is idempotent"), SecondSyncReport.bCreated || SecondSyncReport.bUpdated);
 
 	const UNKMLocalizationSettings* Settings = GetDefault<UNKMLocalizationSettings>();
+	TestEqual(
+		TEXT("Authoring sources use the NetKarma localization root"),
+		Settings->GetNormalizedAuthoringSourceRoot(),
+		FString(TEXT("Content/NetKarma/Localization/Source")));
+	TestEqual(
+		TEXT("Target artifacts use the NetKarma localization root"),
+		Settings->GetNormalizedLocalizationTargetRoot(),
+		FString(TEXT("Content/NetKarma/Localization/Targets/NKMText")));
 	const ULocalizationTargetSet* TargetSet = ULocalizationSettings::GetGameTargetSet();
 	if (!TestNotNull(TEXT("Unreal game localization target set exists"), TargetSet))
 	{
@@ -114,6 +124,8 @@ bool FNKMLocalizationUnrealTargetTest::RunTest(const FString& Parameters)
 			FString::Printf(TEXT("Generated target config exists: %s"), *FPaths::GetCleanFilename(ConfigPath)),
 			FPaths::FileExists(ConfigPath));
 	}
+	FNKMLocalizationResult PathResult;
+	TestTrue(TEXT("NKM paths are restored after Unreal config generation"), FNKMLocalizationPathConfigurator::Apply(PathResult));
 	return true;
 }
 
@@ -277,6 +289,53 @@ bool FNKMStringTableDiffTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FNKMLocalizationOneClickProgressTest,
+	"NKM.Localization.Pipeline.OneClickProgress",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNKMLocalizationOneClickProgressTest::RunTest(const FString& Parameters)
+{
+	const int32 TotalSteps = FNKMLocalizationOneClickPipelineTask::GetTotalStepCount();
+	TestEqual(TEXT("Build All exposes granular user-facing stages"), TotalSteps, 13);
+	TestEqual(
+		TEXT("Progress starts at zero"),
+		FNKMLocalizationOneClickPipelineTask::CalculateProgressFraction(0),
+		0.0f);
+	TestEqual(
+		TEXT("Progress finishes at one"),
+		FNKMLocalizationOneClickPipelineTask::CalculateProgressFraction(TotalSteps),
+		1.0f);
+	TestEqual(
+		TEXT("Progress clamps completed steps"),
+		FNKMLocalizationOneClickPipelineTask::CalculateProgressFraction(TotalSteps + 1),
+		1.0f);
+
+	float PreviousProgress = -1.0f;
+	for (int32 StepIndex = 0; StepIndex < TotalSteps; ++StepIndex)
+	{
+		TestFalse(
+			*FString::Printf(TEXT("Stage %d has a display name"), StepIndex + 1),
+			FNKMLocalizationOneClickPipelineTask::GetStageName(StepIndex).IsEmpty());
+		const float Progress = FNKMLocalizationOneClickPipelineTask::CalculateProgressFraction(StepIndex);
+		TestTrue(
+			*FString::Printf(TEXT("Stage %d progress is monotonic"), StepIndex + 1),
+			Progress > PreviousProgress);
+		PreviousProgress = Progress;
+	}
+	FNKMLocalizationOneClickPipelineTask CancelledTask(false);
+	CancelledTask.RequestCancel();
+	CancelledTask.Advance();
+	TestTrue(TEXT("Cancellation finishes the pipeline between stages"), CancelledTask.IsFinished());
+	TestFalse(TEXT("Cancelled pipeline is not reported as successful"), CancelledTask.WasSuccessful());
+	TestTrue(TEXT("Cancellation emits a diagnostic"), CancelledTask.GetResult().Diagnostics.ContainsByPredicate(
+		[](const FNKMLocalizationDiagnostic& Diagnostic)
+		{
+			return Diagnostic.Code == TEXT("NKMLOC-ONECLICK-CANCELLED");
+		}));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FNKMLocalizationPOLedgerDiffTest,
 	"NKM.Localization.Pipeline.POLedgerDiff",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -335,11 +394,26 @@ bool FNKMTextRefParseTest::RunTest(const FString& Parameters)
 	UStringTable* ResolveTable = NewObject<UStringTable>(ResolvePackage, TEXT("ST_NKM_TestResolve"), RF_Public | RF_Standalone | RF_Transient);
 	ResolveTable->GetMutableStringTable()->SetNamespace(TEXT("NKM.TestResolve"));
 	ResolveTable->GetMutableStringTable()->SetSourceString(TEXT("Sample.Key"), TEXT("실제 해석"), FString());
+	ResolveTable->GetMutableStringTable()->SetSourceString(
+		TEXT("Formatted.Key"),
+		TEXT("{PlayerName}: {Input} / {Count} {Count}|plural(one=item,other=items) / {Gender}|gender(he,she,they)"),
+		FString());
 	FName TestRuntimeTableId;
 	TestTrue(TEXT("Test alias resolves"), FNKMTextRef::ResolveTableId(TEXT("NKM.TestResolve"), TestRuntimeTableId));
 	FStringTableRegistry::Get().RegisterStringTable(TestRuntimeTableId, ResolveTable->GetMutableStringTable());
 	const FNKMTextRef RuntimeReference(TEXT("NKM.TestResolve"), TEXT("Sample.Key"));
 	TestEqual(TEXT("Preloaded table resolves without loading"), RuntimeReference.Resolve().ToString(), FString(TEXT("실제 해석")));
+
+	const FNKMTextRef FormattedReference(TEXT("NKM.TestResolve"), TEXT("Formatted.Key"));
+	const TArray<FNKMTextFormatArgument> FormatArguments = {
+		UNKMLocalizationTextLibrary::MakeTextArgument(TEXT("PlayerName"), FText::FromString(TEXT("Ari"))),
+		UNKMLocalizationTextLibrary::MakeTextArgument(TEXT("Input"), FText::FromString(TEXT("Jump"))),
+		UNKMLocalizationTextLibrary::MakeIntegerArgument(TEXT("Count"), 2),
+		UNKMLocalizationTextLibrary::MakeGenderArgument(TEXT("Gender"), ENKMTextGender::Feminine)};
+	TestEqual(
+		TEXT("Text, input, plural, and gender arguments format a String Table reference"),
+		UNKMLocalizationTextLibrary::FormatTextReference(FormattedReference, FormatArguments).ToString(),
+		FString(TEXT("Ari: Jump / 2 items / she")));
 
 	UDataTable* DataTable = NewObject<UDataTable>();
 	DataTable->RowStruct = FNKMTextRefDataTableTestRow::StaticStruct();
@@ -546,11 +620,15 @@ msgstr ""
 msgctxt "D"
 msgid "Count {Count}"
 msgstr "개수 {Other}"
+
+msgctxt "E"
+msgid "{Count} {Count}|plural(one=item,other=items) for {Gender}|gender(him,her,them)"
+msgstr "{Count} {Count}|plural(one=항목,other=항목) / {Gender}|gender(그,그녀,그들)"
 )PO");
 	FNKMTranslationStatus Status;
 	FString Error;
 	TestTrue(TEXT("PO status parses"), FNKMTranslationStatusAnalyzer::AnalyzeString(PO, Status, Error));
-	TestEqual(TEXT("One translated"), Status.Translated, 1);
+	TestEqual(TEXT("Two translated, including plural/gender format"), Status.Translated, 2);
 	TestEqual(TEXT("One stale"), Status.Stale, 1);
 	TestEqual(TEXT("One missing"), Status.Missing, 1);
 	TestEqual(TEXT("One invalid"), Status.Invalid, 1);
@@ -599,6 +677,21 @@ bool FNKMLocalizationUnifiedTextIndexTest::RunTest(const FString& Parameters)
 		FNKMLocalizationTextIndexBuilder::BuildFromDocuments({First, Second}, DuplicateIndex, DuplicateResult));
 	TestTrue(TEXT("Duplicate diagnostic is emitted"), DuplicateResult.Diagnostics.ContainsByPredicate(
 		[](const FNKMLocalizationDiagnostic& Diagnostic) { return Diagnostic.Code == TEXT("NKMLOC-INDEX-DUPLICATE"); }));
+
+	const FString DiscoveryRoot = FPaths::ProjectSavedDir()
+		/ TEXT("Automation/NKMLocalization")
+		/ FString::Printf(TEXT("SourceDiscovery_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+	const FString NestedRoot = DiscoveryRoot / TEXT("Nested");
+	IFileManager::Get().MakeDirectory(*NestedRoot, true);
+	FFileHelper::SaveStringToFile(TEXT("{}"), *(DiscoveryRoot / TEXT("A.JSON")));
+	FFileHelper::SaveStringToFile(TEXT("Key,Source\n"), *(DiscoveryRoot / TEXT("B.csv")));
+	FFileHelper::SaveStringToFile(TEXT("{}"), *(NestedRoot / TEXT("C.json")));
+	FFileHelper::SaveStringToFile(TEXT("ignored"), *(DiscoveryRoot / TEXT("Ignored.txt")));
+	TArray<FString> DiscoveredSources;
+	FNKMLocalizationTextIndexBuilder::DiscoverSourceFiles(DiscoveryRoot, DiscoveredSources);
+	TestEqual(TEXT("Source discovery includes recursive JSON and CSV files only"), DiscoveredSources.Num(), 3);
+	TestTrue(TEXT("Source discovery is deterministic"), DiscoveredSources.Num() < 2 || DiscoveredSources[0] < DiscoveredSources[1]);
+	IFileManager::Get().DeleteDirectory(*DiscoveryRoot, false, true);
 	return true;
 }
 
@@ -654,6 +747,62 @@ msgstr "Start Game"
 		TestEqual(TEXT("Origin identifies Unreal gather"), static_cast<uint8>(UnrealEntry->Origin), static_cast<uint8>(ENKMLocalizationTextOrigin::UnrealGathered));
 	}
 	return !Result.HasErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FNKMLocalizationProjectRegressionTest,
+	"NKM.Localization.Regression.ProjectIndexIsDeterministicAndSynced",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNKMLocalizationProjectRegressionTest::RunTest(const FString& Parameters)
+{
+	FNKMLocalizationTextIndex FirstIndex;
+	FNKMLocalizationTextIndex SecondIndex;
+	FNKMLocalizationResult FirstResult;
+	FNKMLocalizationResult SecondResult;
+	if (!TestTrue(TEXT("First project localization index build succeeds"),
+		FNKMLocalizationTextIndexBuilder::Build(FirstIndex, FirstResult))
+		|| !TestTrue(TEXT("Second project localization index build succeeds"),
+			FNKMLocalizationTextIndexBuilder::Build(SecondIndex, SecondResult)))
+	{
+		return false;
+	}
+
+	TestEqual(TEXT("Repeated project index build has the same entry count"),
+		SecondIndex.Entries.Num(), FirstIndex.Entries.Num());
+	TMap<FString, FString> FirstSources;
+	for (const FNKMLocalizationIndexedText& Entry : FirstIndex.Entries)
+	{
+		FirstSources.Add(Entry.Namespace + TEXT("::") + Entry.Key, Entry.SourceString);
+		for (const FNKMLocalizationIndexedTranslation& Translation : Entry.Translations)
+		{
+			TestTrue(
+				*FString::Printf(TEXT("Translation format is valid: %s::%s [%s]"),
+					*Entry.Namespace, *Entry.Key, *Translation.Culture),
+				Translation.State != ENKMLocalizationTranslationState::Invalid);
+		}
+	}
+	for (const FNKMLocalizationIndexedText& Entry : SecondIndex.Entries)
+	{
+		const FString* FirstSource = FirstSources.Find(Entry.Namespace + TEXT("::") + Entry.Key);
+		if (TestNotNull(TEXT("Repeated index retains every identity"), FirstSource))
+		{
+			TestEqual(TEXT("Repeated index retains every source string"), Entry.SourceString, *FirstSource);
+		}
+	}
+
+	const FNKMLocalizationDocument MergedDocument =
+		FNKMLocalizationTextIndexBuilder::MakeMergedSourceDocument(FirstIndex);
+	FNKMLocalizationResult ValidationResult;
+	TestTrue(TEXT("Merged project source validates"),
+		FNKMLocalizationValidator::Validate(MergedDocument, ValidationResult));
+	TArray<FNKMStringTableDiff> Diffs;
+	FNKMLocalizationResult PreviewResult;
+	TestTrue(TEXT("Generated String Tables can be previewed"),
+		FNKMStringTableSynchronizer::Preview(MergedDocument, Diffs, PreviewResult));
+	TestFalse(TEXT("Generated String Tables are synchronized with project sources"),
+		Diffs.ContainsByPredicate([](const FNKMStringTableDiff& Diff) { return Diff.HasChanges(); }));
+	return true;
 }
 
 #endif

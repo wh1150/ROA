@@ -44,7 +44,7 @@ namespace
 
 	FString GetLedgerPath()
 	{
-		return ProjectPath(FString::Printf(TEXT("Localization/State/%sPoLedger.json"), *GetTargetName()));
+		return ProjectPath(FString::Printf(TEXT("Content/NetKarma/Localization/State/%sPoLedger.json"), *GetTargetName()));
 	}
 
 	FString GetTargetPath(const FString& RelativePath)
@@ -563,6 +563,34 @@ bool FNKMLocalizationPipelineRunner::Run(
 		bSucceeded = VerifyGatherArtifacts(Result)
 			&& RunGatherTextStage(TEXT("Import"), GetConfigRelativePath(TEXT("Import")), Result, Report)
 			&& RunGatherTextStage(TEXT("Compile"), GetConfigRelativePath(TEXT("Compile")), Result, Report)
+			&& VerifyCompiledArtifacts(Result)
+			&& FNKMLocalizationPOLedger::Update(Result);
+	}
+	else if (Mode.Equals(TEXT("Gather"), ESearchCase::IgnoreCase))
+	{
+		const bool bPOStateSafe = bForcePOOverwrite || FNKMLocalizationPOLedger::CheckCurrentState(Result);
+		if (bForcePOOverwrite)
+		{
+			Result.AddWarning(TEXT("NKMLOC-PO-FORCE-OVERWRITE"), TEXT("PO overwrite protection was explicitly bypassed."));
+		}
+		bSucceeded = bPOStateSafe
+			&& RunGatherTextStage(TEXT("Gather"), GetConfigRelativePath(TEXT("Gather")), Result, Report)
+			&& VerifyNoGatherConflicts(Result);
+	}
+	else if (Mode.Equals(TEXT("Export"), ESearchCase::IgnoreCase))
+	{
+		bSucceeded = RunGatherTextStage(TEXT("Export"), GetConfigRelativePath(TEXT("Export")), Result, Report)
+			&& VerifyGatherArtifacts(Result)
+			&& FNKMLocalizationPOLedger::Update(Result);
+	}
+	else if (Mode.Equals(TEXT("Import"), ESearchCase::IgnoreCase))
+	{
+		bSucceeded = VerifyGatherArtifacts(Result)
+			&& RunGatherTextStage(TEXT("Import"), GetConfigRelativePath(TEXT("Import")), Result, Report);
+	}
+	else if (Mode.Equals(TEXT("Compile"), ESearchCase::IgnoreCase))
+	{
+		bSucceeded = RunGatherTextStage(TEXT("Compile"), GetConfigRelativePath(TEXT("Compile")), Result, Report)
 			&& VerifyCompiledArtifacts(Result)
 			&& FNKMLocalizationPOLedger::Update(Result);
 	}

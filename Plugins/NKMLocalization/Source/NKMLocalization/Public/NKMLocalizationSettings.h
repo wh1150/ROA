@@ -132,17 +132,17 @@ public:
 
 	/**
 	 * Project-relative directory containing authoring JSON files.
-	 * This is fixed to Content/Localization/Source so it shares Unreal's standard localization layout.
+	 * This is fixed to Content/NetKarma/Localization/Source so all NetKarma localization data shares one root.
 	 */
 	UPROPERTY(VisibleAnywhere, Config, BlueprintReadOnly, Category="Paths", meta=(RelativeToGameDir))
-	FDirectoryPath AuthoringSourceRoot = {TEXT("Content/Localization/Source")};
+	FDirectoryPath AuthoringSourceRoot = {TEXT("Content/NetKarma/Localization/Source")};
 
 	/**
 	 * Project-relative manifest/archive/PO/LocRes output directory.
-	 * This is fixed to Content/Localization/{LocalizationTargetName}, which Unreal's Localization Dashboard owns.
+	 * This is fixed to Content/NetKarma/Localization/Targets/{LocalizationTargetName}, which Unreal's Localization Dashboard owns.
 	 */
 	UPROPERTY(VisibleAnywhere, Config, BlueprintReadOnly, Category="Paths", meta=(RelativeToGameDir))
-	FDirectoryPath LocalizationTargetRoot = {TEXT("Content/Localization/NKMText")};
+	FDirectoryPath LocalizationTargetRoot = {TEXT("Content/NetKarma/Localization/Targets/NKMText")};
 
 	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category="String Tables")
 	TArray<FNKMStringTableAliasOverride> TableAliasOverrides;
@@ -177,7 +177,7 @@ private:
 	FString AppliedStringTableAssetRoot = TEXT("/Game/NetKarma/Localization/StringTables");
 
 	UPROPERTY(Config)
-	FString AppliedLocalizationTargetRoot = TEXT("Content/Localization/NKMText");
+	FString AppliedLocalizationTargetRoot = TEXT("Content/NetKarma/Localization/Targets/NKMText");
 
 	UPROPERTY(Config)
 	FString AppliedLocalizationTargetName = TEXT("NKMText");

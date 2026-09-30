@@ -1,0 +1,11 @@
+{
+	"schemaVersion": 1,
+	"target": "NKMText",
+	"hashAlgorithm": "BLAKE3-256",
+	"updatedAtUtc": "2026-09-29T07:42:00.901Z",
+	"files":
+	{
+		"en/NKMText.po": "82d3aceb4e03a332172c08803a6ba86196eeb753244e73680af0170533d33a12",
+		"ko/NKMText.po": "e3124aff21d312b9a35cbf67deedf622f995a4c54a580875cecf9cd59ca7619a"
+	}
+}

@@ -27,6 +27,7 @@ public class NKMLocalizationEditor : ModuleRules
 				"Localization",
 				"Slate",
 				"SlateCore",
+				"SourceControl",
 				"ToolMenus",
 				"TranslationEditor",
 				"UnrealEd",

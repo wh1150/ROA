@@ -4,9 +4,13 @@
 #include "HAL/FileManager.h"
 #include "Internationalization/StringTable.h"
 #include "Internationalization/StringTableCore.h"
+#include "ISourceControlModule.h"
+#include "ISourceControlProvider.h"
+#include "ISourceControlState.h"
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
 #include "NKMLocalizationValidator.h"
+#include "SourceControlOperations.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 
@@ -61,8 +65,17 @@ namespace
 		const FString Filename = FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
 		if (IFileManager::Get().FileExists(*Filename) && IFileManager::Get().IsReadOnly(*Filename))
 		{
-			OutResult.AddError(TEXT("NKMLOC_ASSET_READ_ONLY"), FString::Printf(TEXT("Asset package is read-only: %s"), *Filename), TableId);
-			return false;
+			ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+			const FSourceControlStatePtr State = Provider.IsEnabled()
+				? Provider.GetState(Filename, EStateCacheUsage::ForceUpdate)
+				: nullptr;
+			if (!State.IsValid() || !State->CanCheckout()
+				|| Provider.Execute(ISourceControlOperation::Create<FCheckOut>(), Filename) != ECommandResult::Succeeded
+				|| IFileManager::Get().IsReadOnly(*Filename))
+			{
+				OutResult.AddError(TEXT("NKMLOC_ASSET_READ_ONLY"), FString::Printf(TEXT("Asset package is read-only: %s"), *Filename), TableId);
+				return false;
+			}
 		}
 		return true;
 	}
@@ -265,6 +278,16 @@ bool FNKMStringTableSynchronizer::Sync(
 		if (!SaveTableAsset(Asset, OutResult, DesiredTable.Id))
 		{
 			return false;
+		}
+		if (bNewAsset)
+		{
+			ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+			if (Provider.IsEnabled())
+			{
+				const FString Filename = FPackageName::LongPackageNameToFilename(
+					DesiredTable.AssetPath, FPackageName::GetAssetPackageExtension());
+				Provider.Execute(ISourceControlOperation::Create<FMarkForAdd>(), Filename);
+			}
 		}
 	}
 

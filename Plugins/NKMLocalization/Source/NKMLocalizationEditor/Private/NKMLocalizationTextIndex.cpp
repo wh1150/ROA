@@ -21,7 +21,7 @@ namespace
 		return (Namespace + TEXT("::") + Key).ToLower();
 	}
 
-	bool HasSameFormatArguments(const FString& Source, const FString& Translation)
+	bool HasSameIndexedFormatArguments(const FString& Source, const FString& Translation)
 	{
 		const FTextFormat SourceFormat = FTextFormat::FromString(Source);
 		const FTextFormat TranslationFormat = FTextFormat::FromString(Translation);
@@ -86,7 +86,7 @@ namespace
 		}
 	}
 
-	bool SaveJsonAtomically(const FString& Path, const FString& Json)
+	bool SaveTextIndexJsonAtomically(const FString& Path, const FString& Json)
 	{
 		if (!IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true))
 		{
@@ -106,6 +106,33 @@ namespace
 	}
 }
 
+void FNKMLocalizationTextIndexBuilder::DiscoverSourceFiles(
+	const FString& RootPath,
+	TArray<FString>& OutSourceFiles)
+{
+	OutSourceFiles.Reset();
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+	if (PlatformFile.DirectoryExists(*RootPath))
+	{
+		PlatformFile.IterateDirectoryRecursively(
+			*RootPath,
+			[&OutSourceFiles](const TCHAR* FilenameOrDirectory, const bool bIsDirectory)
+			{
+				if (!bIsDirectory)
+				{
+					const FString Extension = FPaths::GetExtension(FilenameOrDirectory, false);
+					if (Extension.Equals(TEXT("json"), ESearchCase::IgnoreCase)
+						|| Extension.Equals(TEXT("csv"), ESearchCase::IgnoreCase))
+					{
+						OutSourceFiles.Add(FilenameOrDirectory);
+					}
+				}
+				return true;
+			});
+	}
+	OutSourceFiles.Sort();
+}
+
 bool FNKMLocalizationTextIndexBuilder::Build(
 	FNKMLocalizationTextIndex& OutIndex,
 	FNKMLocalizationResult& Result)
@@ -114,26 +141,7 @@ bool FNKMLocalizationTextIndexBuilder::Build(
 	const FString SourceRoot = FPaths::ConvertRelativePathToFull(
 		FPaths::ProjectDir() / Settings->GetNormalizedAuthoringSourceRoot());
 	TArray<FString> SourceFiles;
-	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-	if (PlatformFile.DirectoryExists(*SourceRoot))
-	{
-		PlatformFile.IterateDirectoryRecursively(
-			*SourceRoot,
-			[&SourceFiles](const TCHAR* FilenameOrDirectory, const bool bIsDirectory)
-			{
-				if (!bIsDirectory)
-				{
-					const FString Extension = FPaths::GetExtension(FilenameOrDirectory, false);
-					if (Extension.Equals(TEXT("json"), ESearchCase::IgnoreCase)
-						|| Extension.Equals(TEXT("csv"), ESearchCase::IgnoreCase))
-					{
-						SourceFiles.Add(FilenameOrDirectory);
-					}
-				}
-				return true;
-			});
-	}
-	SourceFiles.Sort();
+	DiscoverSourceFiles(SourceRoot, SourceFiles);
 
 	TArray<FNKMLocalizationIndexedDocument> Documents;
 	for (const FString& SourceFile : SourceFiles)
@@ -370,7 +378,7 @@ bool FNKMLocalizationTextIndexBuilder::ApplyPortableObjectString(
 		{
 			IndexedTranslation.State = ENKMLocalizationTranslationState::Missing;
 		}
-		else if (!HasSameFormatArguments(IndexedEntry.SourceString, TranslationText))
+		else if (!HasSameIndexedFormatArguments(IndexedEntry.SourceString, TranslationText))
 		{
 			IndexedTranslation.State = ENKMLocalizationTranslationState::Invalid;
 		}
@@ -470,7 +478,7 @@ bool FNKMLocalizationTextIndexBuilder::WriteJson(
 
 	FString Json;
 	const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Json);
-	if (!FJsonSerializer::Serialize(Root, Writer) || !SaveJsonAtomically(OutputPath, Json))
+	if (!FJsonSerializer::Serialize(Root, Writer) || !SaveTextIndexJsonAtomically(OutputPath, Json))
 	{
 		Result.AddError(TEXT("NKMLOC-INDEX-WRITE"), FString::Printf(TEXT("Failed to write text index '%s'."), *OutputPath));
 		return false;

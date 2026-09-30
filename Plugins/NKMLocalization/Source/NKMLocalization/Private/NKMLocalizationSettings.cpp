@@ -83,12 +83,12 @@ FString UNKMLocalizationSettings::GetNormalizedStringTableAssetRoot() const
 
 FString UNKMLocalizationSettings::GetNormalizedAuthoringSourceRoot() const
 {
-	return TEXT("Content/Localization/Source");
+	return TEXT("Content/NetKarma/Localization/Source");
 }
 
 FString UNKMLocalizationSettings::GetNormalizedLocalizationTargetRoot() const
 {
-	return TEXT("Content/Localization") / LocalizationTargetName;
+	return TEXT("Content/NetKarma/Localization/Targets") / LocalizationTargetName;
 }
 
 FString UNKMLocalizationSettings::MakeConventionalTablePackagePath(const FName Alias) const

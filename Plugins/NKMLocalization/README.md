@@ -29,7 +29,7 @@ Shop.SellAction,판매,상점 판매 버튼
 UnrealEditor-Cmd.exe NetKarma.uproject `
   -run=NKMLocalization `
   -Mode=Validate `
-  -Input=Content/Localization/Source/MainMenu.json `
+  -Input=Content/NetKarma/Localization/Source/MainMenu.json `
   -unattended -nop4 -NullRHI
 ```
 
@@ -39,7 +39,7 @@ UnrealEditor-Cmd.exe NetKarma.uproject `
 UnrealEditor-Cmd.exe NetKarma.uproject `
   -run=NKMLocalization `
   -Mode=SyncAsset `
-  -Input=Content/Localization/Source/MainMenu.json `
+  -Input=Content/NetKarma/Localization/Source/MainMenu.json `
   -unattended -nop4 -NullRHI
 ```
 
@@ -66,14 +66,14 @@ Runtime의 `FNKMTextRef`가 `NKM.UI::Shop.BuyAction`을 위 object-path ID로 re
 **Project Settings > Game > NKM Localization > Paths**에서 다음 값을 변경할 수 있다.
 
 - `String Table Asset Root`: generated `.uasset` root. 기본값 `/Game/NetKarma/Localization/StringTables`
-- `Authoring Source Root`: JSON source root. Unreal 표준 위치 `Content/Localization/Source`로 고정된다.
-- `Localization Target Root`: manifest/archive/PO/LocRes root. Unreal 표준 위치 `Content/Localization/{LocalizationTargetName}`로 고정된다.
+- `Authoring Source Root`: JSON source root. NetKarma 통합 위치 `Content/NetKarma/Localization/Source`로 고정된다.
+- `Localization Target Root`: manifest/archive/PO/LocRes root. NetKarma 통합 위치 `Content/NetKarma/Localization/Targets/{LocalizationTargetName}`로 고정된다.
 
 변경 후 Dashboard의 `Apply Project Settings`를 누른다. 이 작업은 Unreal Localization Dashboard의 game target을 없으면 생성하고, culture와 String Table gather 범위, 공식 target config, runtime load path, cook directory를 함께 동기화한다. CI에서는 `-Mode=EnsureTarget`을 사용하며 기존 `-Mode=ApplyPaths`도 호환 alias로 유지된다.
 
 ## Main Menu 예제
 
-제공된 `Content/Localization/Source/MainMenu.json`은 `NKM.UI.MainMenu` table에 다음 key를 정의한다.
+제공된 `Content/NetKarma/Localization/Source/MainMenu.json`은 `NKM.UI.MainMenu` table에 다음 key를 정의한다.
 
 - `MainMenu.StartGame` → `게임 시작`
 - `MainMenu.Options` → `옵션`
@@ -140,7 +140,7 @@ DataTable의 자동 property import에는 table context가 없으므로 반드�
 UnrealEditor-Cmd.exe NetKarma.uproject `
   -run=NKMLocalization -Mode=AuditCsv `
   -Input=Data/Items.csv `
-  -Source=Content/Localization/Source/Items.json `
+  -Source=Content/NetKarma/Localization/Source/Items.json `
   '-DefaultTableId=NKM.Items' `
   -Report=Artifacts/NKMText-CsvAudit.json `
   -unattended -nop4 -NullRHI
@@ -154,12 +154,12 @@ UnrealEditor-Cmd.exe NetKarma.uproject `
 UnrealEditor-Cmd.exe NetKarma.uproject `
   -run=NKMLocalization `
   -Mode=SyncSource `
-  -Input=Content/Localization/Source/MainMenu.json `
+  -Input=Content/NetKarma/Localization/Source/MainMenu.json `
   -Report=Artifacts/NKMText-SyncSource.json `
   -unattended -nop4 -NullRHI
 ```
 
-번역자가 culture별 `Content/Localization/NKMText/{culture}/NKMText.po`를 편집한 뒤에는 Import와 Compile을 실행한다.
+번역자가 culture별 `Content/NetKarma/Localization/Targets/NKMText/{culture}/NKMText.po`를 편집한 뒤에는 Import와 Compile을 실행한다.
 
 ```powershell
 UnrealEditor-Cmd.exe NetKarma.uproject `
@@ -185,7 +185,7 @@ UnrealEditor-Cmd.exe NetKarma.uproject `
 
 ## Translation Editor
 
-`NKMText`는 Unreal 표준 `Content/Localization/NKMText` target을 공유한다. 따라서 **Tools > Localization Dashboard**와 **NKM Localization > Translation**은 동일한 manifest, archive, PO, LocRes를 사용한다. 표준 Dashboard는 target/culture 관리와 번역 편집에, NKM Dashboard는 JSON String Table 생성·binding coverage 검증과 culture별 전체 건수/진행률 확인에 사용한다.
+`NKMText`는 `Content/NetKarma/Localization/Targets/NKMText` target을 공유한다. 따라서 **Tools > Localization Dashboard**와 **NKM Localization > Translation**은 동일한 manifest, archive, PO, LocRes를 사용한다. 표준 Dashboard는 target/culture 관리와 번역 편집에, NKM Dashboard는 JSON String Table 생성·binding coverage 검증과 culture별 전체 건수/진행률 확인에 사용한다.
 
 culture 행의 **Preview**는 Editor UI language를 변경하지 않고 UE의 Game Localization Preview만 설정한다. PIE의 게임 옵션 언어 선택도 같은 preview API를 사용하며, packaged game에서는 실제 current culture를 저장한다.
 

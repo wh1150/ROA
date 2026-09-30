@@ -68,6 +68,9 @@ struct FNKMLocalizationTextIndex
 class NKMLOCALIZATIONEDITOR_API FNKMLocalizationTextIndexBuilder
 {
 public:
+	/** Returns every supported JSON/CSV authoring source beneath RootPath in deterministic order. */
+	static void DiscoverSourceFiles(const FString& RootPath, TArray<FString>& OutSourceFiles);
+
 	/** Builds the project index from all supported authoring files and existing Unreal PO files. */
 	static bool Build(FNKMLocalizationTextIndex& OutIndex, FNKMLocalizationResult& Result);
 

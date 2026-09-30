@@ -40,6 +40,16 @@
 						"DialogueId": "Chapter01.Intro",
 						"NodeId": "Node.E17C7C3F406E88EA8D33DB8EE49FF01B"
 					}
+				},
+				{
+					"key": "Text_14913FC240E7ADD7FE88A0BB0F12BACD",
+					"source": "어쩌구 저쩌 {PlayerName}",
+					"metadata":
+					{
+						"DialogueId": "Chapter01.Intro",
+						"NodeId": "Node_14913FC240E7ADD7FE88A0BB0F12BACD",
+						"SpeakerId": "Speaker.Guide"
+					}
 				}
 			]
 		}

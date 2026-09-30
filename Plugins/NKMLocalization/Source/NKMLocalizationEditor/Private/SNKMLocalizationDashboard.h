@@ -1,12 +1,27 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "NKMLocalizationOneClickPipeline.h"
 #include "NKMLocalizationTypes.h"
 #include "Widgets/SCompoundWidget.h"
 
 class SEditableTextBox;
 class STextBlock;
+class ULocalizationTarget;
+template<typename OptionType> class SComboBox;
 template<typename ItemType> class SListView;
+
+struct FNKMSourceFileRow
+{
+	FString AbsolutePath;
+	FString RelativePath;
+};
+
+struct FNKMGameTargetRow
+{
+	FString Name;
+	TWeakObjectPtr<ULocalizationTarget> Target;
+};
 
 struct FNKMSourceEditorRow
 {
@@ -22,6 +37,7 @@ struct FNKMTranslationStatusRow
 	FString ProgressStatus;
 	FString POStatus;
 	FString LocResStatus;
+	FString ArtifactToolTip;
 	int32 Total = 0;
 	int32 Translated = 0;
 	int32 Stale = 0;
@@ -45,7 +61,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
-	bool CanCloseTab() const { return ConfirmDiscardChanges(); }
+	bool CanCloseTab() const { return !bPipelineRunning && ConfirmDiscardChanges(); }
 
 private:
 	TSharedRef<SWidget> BuildOverviewTab();
@@ -53,11 +69,14 @@ private:
 	TSharedRef<SWidget> BuildSetupTab();
 	TSharedRef<SWidget> BuildAdvancedTab();
 	TSharedRef<ITableRow> GenerateSourceRow(TSharedPtr<FNKMSourceEditorRow> Item, const TSharedRef<STableViewBase>& OwnerTable);
+	TSharedRef<ITableRow> GenerateSourceFileRow(TSharedPtr<FNKMSourceFileRow> Item, const TSharedRef<STableViewBase>& OwnerTable);
 	TSharedRef<ITableRow> GenerateTranslationRow(TSharedPtr<FNKMTranslationStatusRow> Item, const TSharedRef<STableViewBase>& OwnerTable);
 	TSharedRef<ITableRow> GenerateIndexRow(TSharedPtr<FNKMTextIndexRow> Item, const TSharedRef<STableViewBase>& OwnerTable);
+	TSharedRef<SWidget> GenerateGameTargetOption(TSharedPtr<FNKMGameTargetRow> Item) const;
 
 	FReply SelectTab(int32 TabIndex);
 	FReply BrowseSource();
+	FReply RefreshSourceExplorer();
 	FReply LoadSource();
 	FReply ValidateSource();
 	FReply PreviewDiff();
@@ -73,6 +92,7 @@ private:
 	FReply AuditGameplayCsv();
 	FReply RefreshDashboard();
 	FReply RunOneClickPipeline();
+	FReply CancelOneClickPipeline();
 	FReply RunPipeline(FString Mode);
 	FReply PreviousSetupStep();
 	FReply NextSetupStep();
@@ -85,23 +105,42 @@ private:
 	bool SaveCurrentSource();
 	void RebuildSourceRows();
 	void ApplyRowsToDocument();
+	void RefreshSourceFiles();
+	void RefreshGameTargets(const FString& PreferredTargetName = FString());
+	void ReloadDashboardState(FString PreferredTargetName, bool bSynchronizeNKMTarget, FNKMLocalizationResult* OutResult = nullptr);
+	void OnSourceFileSelected(TSharedPtr<FNKMSourceFileRow> Item, ESelectInfo::Type SelectInfo);
+	void OnGameTargetSelected(TSharedPtr<FNKMGameTargetRow> Item, ESelectInfo::Type SelectInfo);
 	void RefreshTranslationRows();
 	void RefreshTextIndex();
 	void LoadSetupFields();
 	void SetResultStatus(const FString& Operation, const FNKMLocalizationResult& Result, bool bSucceeded);
 	void SetStatus(const FString& Status);
+	EActiveTimerReturnType AdvanceOneClickPipeline(double InCurrentTime, float InDeltaTime);
+	void UpdateOneClickProgress();
+	void FinishOneClickPipeline();
 	FString GetSourcePath() const;
 	FName GetExplicitDefaultTableId() const;
+	ULocalizationTarget* GetSelectedGameTarget() const;
+	bool IsNKMTargetSelected() const;
 	bool ConfirmDiscardChanges() const;
 
 	int32 ActiveTabIndex = 0;
 	FString SelectedSourcePath;
+	FDateTime LoadedSourceTimestamp;
 	FString PreviousPreviewLanguage;
 	bool bIsDirty = false;
 	bool bPipelineRunning = false;
+	bool bOneClickStageAnnounced = false;
+	bool bHasPipelineProgress = false;
+	float PipelineProgressFraction = 0.0f;
+	FString PipelineProgressMessage;
+	FString ArtifactRefreshWarning;
 	int32 SetupStep = 0;
+	TUniquePtr<FNKMLocalizationOneClickPipelineTask> OneClickPipelineTask;
 	FNKMLocalizationDocument Document;
 	TArray<TSharedPtr<FNKMSourceEditorRow>> SourceRows;
+	TArray<TSharedPtr<FNKMSourceFileRow>> SourceFiles;
+	TArray<TSharedPtr<FNKMGameTargetRow>> GameTargets;
 	TArray<TSharedPtr<FNKMTranslationStatusRow>> TranslationRows;
 	TArray<TSharedPtr<FNKMTextIndexRow>> IndexRows;
 
@@ -116,6 +155,9 @@ private:
 	TSharedPtr<SEditableTextBox> SetupCulturesTextBox;
 	TSharedPtr<SEditableTextBox> SetupStringTableRootTextBox;
 	TSharedPtr<SListView<TSharedPtr<FNKMSourceEditorRow>>> SourceList;
+	TSharedPtr<SListView<TSharedPtr<FNKMSourceFileRow>>> SourceFileList;
+	TSharedPtr<SComboBox<TSharedPtr<FNKMGameTargetRow>>> GameTargetComboBox;
+	TSharedPtr<FNKMGameTargetRow> SelectedGameTarget;
 	TSharedPtr<SListView<TSharedPtr<FNKMTranslationStatusRow>>> TranslationList;
 	TSharedPtr<SListView<TSharedPtr<FNKMTextIndexRow>>> IndexList;
 	TSharedPtr<class SWidgetSwitcher> TabSwitcher;
