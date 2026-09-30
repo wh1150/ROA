@@ -80,4 +80,5 @@ void UNKMLocalizationSubsystem::CompleteLoad(const int32 InFailedTableCount)
 	FailedTableCount = InFailedTableCount;
 	bLoadComplete = true;
 	OnStringTablesReady.Broadcast();
+	OnStringTablesReadyNative.Broadcast();
 }

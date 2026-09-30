@@ -8,6 +8,7 @@ struct FStreamableHandle;
 class UStringTable;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FNKMLocalizationTablesReady);
+DECLARE_MULTICAST_DELEGATE(FNKMLocalizationTablesReadyNative);
 
 /**
  * Preloads generated NKM String Tables once per GameInstance. Runtime text
@@ -26,10 +27,16 @@ public:
 	bool AreStringTablesReady() const { return bLoadComplete && FailedTableCount == 0; }
 
 	UFUNCTION(BlueprintPure, Category="NKM|Localization")
+	bool HasFinishedLoadingStringTables() const { return bLoadComplete; }
+
+	UFUNCTION(BlueprintPure, Category="NKM|Localization")
 	int32 GetFailedTableCount() const { return FailedTableCount; }
 
 	UPROPERTY(BlueprintAssignable, Category="NKM|Localization")
 	FNKMLocalizationTablesReady OnStringTablesReady;
+
+	/** Native completion signal used by Experience activation barriers. Fires on success and failure. */
+	FNKMLocalizationTablesReadyNative OnStringTablesReadyNative;
 
 private:
 	void HandleTablesLoaded();

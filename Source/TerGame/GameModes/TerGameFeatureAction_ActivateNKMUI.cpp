@@ -8,6 +8,7 @@
 #include "GameFeaturesSubsystem.h"
 #include "GameFeaturesSubsystemSettings.h"
 #include "Misc/DataValidation.h"
+#include "NKMLocalizationSubsystem.h"
 #include "TerLogChannels.h"
 #include "UI/NKMUIExtensionData.h"
 #include "UI/NKMUIManagerSettings.h"
@@ -47,6 +48,7 @@ void UTerGameFeatureAction_ActivateNKMUI::OnGameFeatureActivatingAsync(
 {
 	struct FActivationTarget
 	{
+		TWeakObjectPtr<UGameInstance> GameInstance;
 		TWeakObjectPtr<UNKMUIManagerSubsystem> Manager;
 		TWeakObjectPtr<ULocalPlayer> LocalPlayer;
 	};
@@ -81,7 +83,7 @@ void UTerGameFeatureAction_ActivateNKMUI::OnGameFeatureActivatingAsync(
 		{
 			continue;
 		}
-		Targets.Add({Manager, LocalPlayer});
+		Targets.Add({WorldContext.OwningGameInstance, Manager, LocalPlayer});
 	}
 
 	if (Targets.IsEmpty())
@@ -97,41 +99,88 @@ void UTerGameFeatureAction_ActivateNKMUI::OnGameFeatureActivatingAsync(
 
 	for (const FActivationTarget& Target : Targets)
 	{
-		UNKMUIManagerSubsystem* Manager = Target.Manager.Get();
-		ULocalPlayer* LocalPlayer = Target.LocalPlayer.Get();
-		if (!Manager || !LocalPlayer)
+		auto ActivateTarget = [this, Target, CompletionState]()
 		{
-			CompletionState->CompleteOne();
+			UNKMUIManagerSubsystem* Manager = Target.Manager.Get();
+			ULocalPlayer* LocalPlayer = Target.LocalPlayer.Get();
+			if (!Manager || !LocalPlayer)
+			{
+				CompletionState->CompleteOne();
+				return;
+			}
+
+			const int32 Handle = Manager->ActivateExperienceUI(
+				LocalPlayer,
+				PolicyClass,
+				ExtensionDataAssets,
+				FNKMUIExperienceActivationCompleted::CreateWeakLambda(
+					this,
+					[CompletionState](const ENKMUIAsyncResult Result, const int32 ExperienceHandle)
+					{
+						if (Result != ENKMUIAsyncResult::Succeeded)
+						{
+							UE_LOG(LogTerExperience, Error,
+								TEXT("EXPERIENCE: NKMUI activation %d completed with result %d."),
+								ExperienceHandle, static_cast<int32>(Result));
+						}
+						CompletionState->CompleteOne();
+					}));
+
+			if (Handle != INDEX_NONE)
+			{
+				ActiveUIContexts.Add({Manager, Handle});
+			}
+		};
+
+		UGameInstance* GameInstance = Target.GameInstance.Get();
+		UNKMLocalizationSubsystem* Localization = GameInstance
+			? GameInstance->GetSubsystem<UNKMLocalizationSubsystem>()
+			: nullptr;
+		if (!Localization || Localization->HasFinishedLoadingStringTables())
+		{
+			if (Localization && !Localization->AreStringTablesReady())
+			{
+				UE_LOG(LogTerExperience, Error,
+					TEXT("EXPERIENCE: NKMUI activation continues after %d String Table preload failure(s)."),
+					Localization->GetFailedTableCount());
+			}
+			ActivateTarget();
 			continue;
 		}
 
-		const int32 Handle = Manager->ActivateExperienceUI(
-			LocalPlayer,
-			PolicyClass,
-			ExtensionDataAssets,
-			FNKMUIExperienceActivationCompleted::CreateWeakLambda(
-				this,
-				[CompletionState](const ENKMUIAsyncResult Result, const int32 ExperienceHandle)
+		FPendingLocalizationContext& Pending = PendingLocalizationContexts.AddDefaulted_GetRef();
+		Pending.Localization = Localization;
+		Pending.ReadyHandle = Localization->OnStringTablesReadyNative.AddWeakLambda(
+			this,
+			[this, Localization, ActivateTarget]() mutable
+			{
+				if (!Localization->AreStringTablesReady())
 				{
-					if (Result != ENKMUIAsyncResult::Succeeded)
+					UE_LOG(LogTerExperience, Error,
+						TEXT("EXPERIENCE: NKMUI activation continues after %d String Table preload failure(s)."),
+						Localization->GetFailedTableCount());
+				}
+				PendingLocalizationContexts.RemoveAllSwap(
+					[Localization](const FPendingLocalizationContext& Entry)
 					{
-						UE_LOG(LogTerExperience, Error,
-							TEXT("EXPERIENCE: NKMUI activation %d completed with result %d."),
-							ExperienceHandle, static_cast<int32>(Result));
-					}
-					CompletionState->CompleteOne();
-				}));
-
-		if (Handle != INDEX_NONE)
-		{
-			ActiveUIContexts.Add({Manager, Handle});
-		}
+						return Entry.Localization.Get() == Localization;
+					});
+				ActivateTarget();
+			});
 	}
 }
 
 void UTerGameFeatureAction_ActivateNKMUI::OnGameFeatureDeactivating(
 	FGameFeatureDeactivatingContext& Context)
 {
+	for (const FPendingLocalizationContext& Pending : PendingLocalizationContexts)
+	{
+		if (UNKMLocalizationSubsystem* Localization = Pending.Localization.Get())
+		{
+			Localization->OnStringTablesReadyNative.Remove(Pending.ReadyHandle);
+		}
+	}
+	PendingLocalizationContexts.Reset();
 	ActiveUIContexts.RemoveAllSwap([&Context](const FActiveUIContext& ActiveContext)
 	{
 		UNKMUIManagerSubsystem* Manager = ActiveContext.Manager.Get();

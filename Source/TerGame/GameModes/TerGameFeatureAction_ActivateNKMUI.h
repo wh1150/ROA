@@ -8,6 +8,7 @@
 class UNKMUIExtensionData;
 class UNKMUIManagerSubsystem;
 class UNKMUIPolicy;
+class UNKMLocalizationSubsystem;
 
 /** Activates one NKMUI policy and its extension set as part of an experience. */
 UCLASS(DisplayName="Activate NKM UI", EditInlineNew)
@@ -36,6 +37,12 @@ private:
 		int32 Handle = INDEX_NONE;
 	};
 
+	struct FPendingLocalizationContext
+	{
+		TWeakObjectPtr<UNKMLocalizationSubsystem> Localization;
+		FDelegateHandle ReadyHandle;
+	};
+
 	UPROPERTY(EditAnywhere, Category="NKM UI", meta=(AssetBundles="Client"))
 	TSoftClassPtr<UNKMUIPolicy> PolicyClass;
 
@@ -43,4 +50,5 @@ private:
 	TArray<TSoftObjectPtr<UNKMUIExtensionData>> ExtensionDataAssets;
 
 	TArray<FActiveUIContext> ActiveUIContexts;
+	TArray<FPendingLocalizationContext> PendingLocalizationContexts;
 };
