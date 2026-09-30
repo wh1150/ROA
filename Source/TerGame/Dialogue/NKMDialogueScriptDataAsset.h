@@ -13,7 +13,8 @@ class TERGAME_API UNKMDialogueScriptDataAsset : public UPrimaryDataAsset
 	GENERATED_BODY()
 
 public:
-	static constexpr int32 SupportedSchemaVersion = 4;
+	static constexpr int32 MinimumSupportedSchemaVersion = 4;
+	static constexpr int32 SupportedSchemaVersion = 5;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Dialogue")
 	int32 SchemaVersion = SupportedSchemaVersion;

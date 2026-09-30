@@ -2,14 +2,20 @@
 
 #include "Dialogue/NKMDialogueGameplayTags.h"
 #include "Dialogue/NKMDialogueScriptDataAsset.h"
+#include "DesktopPlatformModule.h"
 #include "DirectoryWatcherModule.h"
 #include "Dom/JsonObject.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraphSchema.h"
+#include "EdGraphUtilities.h"
 #include "Editor.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
+#include "Framework/Docking/TabManager.h"
 #include "GraphEditor.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformApplicationMisc.h"
+#include "IDesktopPlatform.h"
 #include "IDirectoryWatcher.h"
 #include "IDetailsView.h"
 #include "Misc/FileHelper.h"
@@ -21,6 +27,7 @@
 #include "NKMDialogueLocalizationAdapter.h"
 #include "NKMDialogueTranslationStatus.h"
 #include "NKMLocalizationSettings.h"
+#include "ObjectTools.h"
 #include "PropertyEditorModule.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -32,6 +39,7 @@
 #include "SourceControlOperations.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboBox.h"
+#include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSplitter.h"
@@ -95,6 +103,78 @@ namespace
 		return FString();
 	}
 
+	FString FormatArgumentTypeToString(const ENKMTextFormatArgumentType Type)
+	{
+		switch (Type)
+		{
+		case ENKMTextFormatArgumentType::Text: return TEXT("FText");
+		case ENKMTextFormatArgumentType::Integer: return TEXT("int64");
+		case ENKMTextFormatArgumentType::Number: return TEXT("double");
+		case ENKMTextFormatArgumentType::Gender: return TEXT("ENKMTextGender");
+		default: return TEXT("FText");
+		}
+	}
+
+	bool AddFormatBindings(
+		const TArray<FNKMDialogueFormatBinding>& Bindings,
+		const TSharedRef<FJsonObject>& TextObject,
+		FString& OutError)
+	{
+		FString SourceText;
+		if (!TextObject->TryGetStringField(TEXT("source"), SourceText))
+		{
+			OutError = TEXT("Formatted text requires a source string.");
+			return false;
+		}
+		const FTextFormat Format = FTextFormat::FromString(SourceText);
+		if (!Format.IsValid())
+		{
+			OutError = TEXT("Source contains an invalid FText format pattern.");
+			return false;
+		}
+		TArray<FString> ArgumentNames;
+		Format.GetFormatArgumentNames(ArgumentNames);
+		TSet<FName> RequiredNames;
+		for (const FString& ArgumentName : ArgumentNames)
+		{
+			RequiredNames.Add(FName(*ArgumentName));
+		}
+
+		TSet<FName> Names;
+		TArray<TSharedPtr<FJsonValue>> Values;
+		for (const FNKMDialogueFormatBinding& Binding : Bindings)
+		{
+			if (Binding.ArgumentName.IsNone() || Binding.ProviderId.IsNone() || Binding.ValueKey.IsNone()
+				|| Names.Contains(Binding.ArgumentName))
+			{
+				OutError = TEXT("Format arguments require unique names, providers, and value keys.");
+				return false;
+			}
+			Names.Add(Binding.ArgumentName);
+			const TSharedRef<FJsonObject> Value = MakeShared<FJsonObject>();
+			Value->SetStringField(TEXT("name"), Binding.ArgumentName.ToString());
+			Value->SetStringField(TEXT("type"), FormatArgumentTypeToString(Binding.ArgumentType));
+			Value->SetStringField(TEXT("provider"), Binding.ProviderId.ToString());
+			Value->SetStringField(TEXT("key"), Binding.ValueKey.ToString());
+			Values.Add(MakeShared<FJsonValueObject>(Value));
+		}
+		bool bArgumentsMatch = Names.Num() == RequiredNames.Num();
+		for (const FName RequiredName : RequiredNames)
+		{
+			bArgumentsMatch &= Names.Contains(RequiredName);
+		}
+		if (!bArgumentsMatch)
+		{
+			OutError = TEXT("Format argument bindings do not match the source pattern.");
+			return false;
+		}
+		if (!Values.IsEmpty())
+		{
+			TextObject->SetArrayField(TEXT("arguments"), Values);
+		}
+		return true;
+	}
+
 	UNKMDialogueEdGraphNode* GetLinkedTarget(const UNKMDialogueEdGraphNode& Node, const FName PinName)
 	{
 		const UEdGraphPin* OutputPin = Node.GetOutputPin(PinName);
@@ -148,6 +228,22 @@ void SNKMDialogueGraphEditor::Construct(const FArguments& InArgs)
 	CommandList->MapAction(
 		FGenericCommands::Get().Redo,
 		FExecuteAction::CreateLambda([]() { if (GEditor) { GEditor->RedoTransaction(); } }));
+	CommandList->MapAction(
+		FGenericCommands::Get().Copy,
+		FExecuteAction::CreateSP(this, &SNKMDialogueGraphEditor::CopySelectedNodes),
+		FCanExecuteAction::CreateSP(this, &SNKMDialogueGraphEditor::CanCopySelectedNodes));
+	CommandList->MapAction(
+		FGenericCommands::Get().Cut,
+		FExecuteAction::CreateSP(this, &SNKMDialogueGraphEditor::CutSelectedNodes),
+		FCanExecuteAction::CreateSP(this, &SNKMDialogueGraphEditor::CanCopySelectedNodes));
+	CommandList->MapAction(
+		FGenericCommands::Get().Paste,
+		FExecuteAction::CreateSP(this, &SNKMDialogueGraphEditor::PasteNodes),
+		FCanExecuteAction::CreateSP(this, &SNKMDialogueGraphEditor::CanPasteNodes));
+	CommandList->MapAction(
+		FGenericCommands::Get().Duplicate,
+		FExecuteAction::CreateSP(this, &SNKMDialogueGraphEditor::DuplicateSelectedNodes),
+		FCanExecuteAction::CreateSP(this, &SNKMDialogueGraphEditor::CanCopySelectedNodes));
 
 	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 	FDetailsViewArgs DetailsArgs;
@@ -173,6 +269,15 @@ void SNKMDialogueGraphEditor::Construct(const FArguments& InArgs)
 			+ SHorizontalBox::Slot().AutoWidth().Padding(2.0f)
 			[
 				SNew(SButton)
+				.Text(LOCTEXT("NewDialogueJson", "New JSON"))
+				.ToolTipText(LOCTEXT(
+					"NewDialogueJsonTooltip",
+					"Create a new Dialogue JSON inside a registered RuleSet source folder."))
+				.OnClicked(this, &SNKMDialogueGraphEditor::HandleNewClicked)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2.0f)
+			[
+				SNew(SButton)
 				.Text(LOCTEXT("Reload", "Reload JSON"))
 				.IsEnabled_Lambda([this]() { return CurrentSource.IsValid(); })
 				.OnClicked(this, &SNKMDialogueGraphEditor::HandleReloadClicked)
@@ -190,6 +295,22 @@ void SNKMDialogueGraphEditor::Construct(const FArguments& InArgs)
 				.Text(LOCTEXT("Compile", "Save + Compile"))
 				.IsEnabled_Lambda([this]() { return Graph.IsValid(); })
 				.OnClicked(this, &SNKMDialogueGraphEditor::HandleCompileClicked)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2.0f)
+			[
+				SNew(SButton)
+				.Text(LOCTEXT("MigrateAllLegacyChoiceKeys", "Migrate Legacy Keys"))
+				.ToolTipText(LOCTEXT(
+					"MigrateAllLegacyChoiceKeysTooltip",
+					"Scan every registered Dialogue JSON and migrate legacy generated Choice localization keys. Creates .bak files, then recompiles Dialogue and localization data."))
+				.OnClicked(this, &SNKMDialogueGraphEditor::HandleMigrateAllClicked)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2.0f)
+			[
+				SNew(SButton)
+				.Text(LOCTEXT("CleanStaleDialogueAssets", "Clean Stale Assets"))
+				.ToolTipText(LOCTEXT("CleanStaleDialogueAssetsTooltip", "Preview and remove generated Dialogue assets whose registered JSON source no longer exists."))
+				.OnClicked(this, &SNKMDialogueGraphEditor::HandleCleanStaleAssetsClicked)
 			]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(2.0f)
 			[
@@ -258,6 +379,34 @@ void SNKMDialogueGraphEditor::Construct(const FArguments& InArgs)
 				SNew(STextBlock)
 				.AutoWrapText(true)
 				.Text(this, &SNKMDialogueGraphEditor::GetTranslationSummaryText)
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(4.0f, 0.0f, 4.0f, 4.0f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(2.0f)
+			[
+				SAssignNew(NodeSearchBox, SSearchBox)
+				.HintText(LOCTEXT("NodeSearchHint", "Find NodeId, TextId, speaker, source text, action, or sub-dialogue..."))
+				.OnTextCommitted_Lambda([this](const FText&, ETextCommit::Type CommitType)
+				{
+					if (CommitType == ETextCommit::OnEnter)
+					{
+						HandleFindNodeClicked();
+					}
+				})
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2.0f)
+			[
+				SNew(SButton).Text(LOCTEXT("FindNextNode", "Find Next")).OnClicked(this, &SNKMDialogueGraphEditor::HandleFindNodeClicked)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2.0f)
+			[
+				SNew(SButton).Text(LOCTEXT("PreviewDefaultPath", "Preview Path")).OnClicked(this, &SNKMDialogueGraphEditor::HandlePreviewPathClicked)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2.0f)
+			[
+				SNew(SButton).Text(LOCTEXT("OpenLocalizationForNode", "Localization / Copy Key")).OnClicked(this, &SNKMDialogueGraphEditor::HandleOpenLocalizationClicked)
 			]
 		]
 		+ SVerticalBox::Slot()
@@ -393,6 +542,8 @@ void SNKMDialogueGraphEditor::RefreshSources(const bool bCheckUnsavedChanges)
 	SavedLayoutPositions.Reset();
 	bSemanticDirty = false;
 	bLayoutDirty = false;
+	bChoiceKeyMigrationPending = false;
+	PendingLegacyChoiceKeyMigrationCount = 0;
 	bExternalChangePending = false;
 	if (GraphHost.IsValid())
 	{
@@ -461,15 +612,23 @@ void SNKMDialogueGraphEditor::OpenSource(
 	RebuildGraphWidget();
 	CaptureSavedState(LastObservedSourceText);
 	StartWatchingCurrentSource();
-	SetStatus(LastLayoutWarning.IsEmpty()
+	FString OpenStatus = LastLayoutWarning.IsEmpty()
 		? FString::Printf(TEXT("Opened %s"), *FPaths::GetCleanFilename(Item->Path))
 		: FString::Printf(TEXT("Opened %s; %s"),
-			*FPaths::GetCleanFilename(Item->Path), *LastLayoutWarning),
-		!LastLayoutWarning.IsEmpty());
+			*FPaths::GetCleanFilename(Item->Path), *LastLayoutWarning);
+	if (bChoiceKeyMigrationPending)
+	{
+		OpenStatus += FString::Printf(
+			TEXT("; migrated %d legacy Choice localization key(s) in memory. Save JSON to persist."),
+			PendingLegacyChoiceKeyMigrationCount);
+	}
+	SetStatus(OpenStatus, !LastLayoutWarning.IsEmpty());
 }
 
 bool SNKMDialogueGraphEditor::LoadGraphFromSource(const FNKMDialogueSourceItem& Item, FString& OutError)
 {
+	PendingLegacyChoiceKeyMigrationCount = 0;
+	bChoiceKeyMigrationPending = false;
 	if (!RuleSet.Rules.IsValidIndex(Item.RuleIndex))
 	{
 		OutError = TEXT("Dialogue source has no matching RuleSet rule.");
@@ -530,8 +689,20 @@ bool SNKMDialogueGraphEditor::LoadGraphFromSource(const FNKMDialogueSourceItem& 
 		Node->SpeakerId = Data.SpeakerId;
 		Node->TextId = Data.TextId;
 		Node->SourceText = SourceByTextId.FindRef(Data.TextId);
+		Node->FormatBindings = Data.FormatBindings;
 		Node->EmotionTag = Data.EmotionTag;
 		Node->PresentationCueTag = Data.PresentationCueTag;
+		Node->VoiceAsset = Data.VoiceAsset;
+		Node->MinimumDisplaySeconds = Data.MinimumDisplaySeconds;
+		Node->ActionId = Data.ActionId;
+		Node->SubDialogueAsset = Data.SubDialogueAsset;
+		for (const FNKMDialogueMetadataValue& Parameter : Data.ActionData)
+		{
+			if (!Parameter.FieldId.IsNone())
+			{
+				Node->ActionParameters.Add(Parameter.FieldId, Parameter.NameValue);
+			}
+		}
 		for (const FNKMDialogueMetadataValue& Metadata : Data.PresentationData)
 		{
 			if (Metadata.FieldId == TEXT("EnterMotion"))
@@ -562,6 +733,7 @@ bool SNKMDialogueGraphEditor::LoadGraphFromSource(const FNKMDialogueSourceItem& 
 			EditorChoice.ChoiceId = RuntimeChoice.ChoiceId;
 			EditorChoice.TextId = RuntimeChoice.TextId;
 			EditorChoice.SourceText = SourceByTextId.FindRef(RuntimeChoice.TextId);
+			EditorChoice.FormatBindings = RuntimeChoice.FormatBindings;
 		}
 		Node->SourceOrder = Index;
 		Node->NodePosX = Index * 300;
@@ -570,8 +742,10 @@ bool SNKMDialogueGraphEditor::LoadGraphFromSource(const FNKMDialogueSourceItem& 
 		Node->CreateNewGuid();
 		Node->PostPlacedNewNode();
 		Node->AllocateDefaultPins();
+		PendingLegacyChoiceKeyMigrationCount += Node->GetLegacyChoiceTextIdMigrationCount();
 		NodesById.Add(Node->NodeId, Node);
 	}
+	bChoiceKeyMigrationPending = PendingLegacyChoiceKeyMigrationCount > 0;
 
 	for (const FNKMDialogueNodeData& Data : ParsedAsset->Nodes)
 	{
@@ -591,7 +765,11 @@ bool SNKMDialogueGraphEditor::LoadGraphFromSource(const FNKMDialogueSourceItem& 
 		switch (Data.Type)
 		{
 		case ENKMDialogueNodeType::Entry:
-		case ENKMDialogueNodeType::Line: Link(UNKMDialogueEdGraphNode::NextPinName, Data.NextNodeId); break;
+		case ENKMDialogueNodeType::Line:
+		case ENKMDialogueNodeType::Action:
+		case ENKMDialogueNodeType::SubDialogue:
+			Link(UNKMDialogueEdGraphNode::NextPinName, Data.NextNodeId);
+			break;
 		case ENKMDialogueNodeType::Branch:
 			for (const FNKMDialogueBranchCase& BranchCase : Data.BranchCases)
 			{
@@ -606,6 +784,7 @@ bool SNKMDialogueGraphEditor::LoadGraphFromSource(const FNKMDialogueSourceItem& 
 			}
 			break;
 		case ENKMDialogueNodeType::Jump: Link(UNKMDialogueEdGraphNode::TargetPinName, Data.JumpTargetNodeId); break;
+		case ENKMDialogueNodeType::Return:
 		case ENKMDialogueNodeType::End: break;
 		}
 	}
@@ -696,6 +875,125 @@ bool SNKMDialogueGraphEditor::CanDeleteSelectedNodes() const
 	return GraphEditor.IsValid() && GraphEditor->GetSelectedNodes().Num() > 0;
 }
 
+bool SNKMDialogueGraphEditor::CanCopySelectedNodes() const
+{
+	if (!GraphEditor.IsValid())
+	{
+		return false;
+	}
+	for (UObject* Object : GraphEditor->GetSelectedNodes())
+	{
+		const UNKMDialogueEdGraphNode* Node = Cast<UNKMDialogueEdGraphNode>(Object);
+		if (Node && Node->NodeType != ENKMDialogueNodeType::Entry && Node->CanDuplicateNode())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void SNKMDialogueGraphEditor::CopySelectedNodes()
+{
+	if (!GraphEditor.IsValid())
+	{
+		return;
+	}
+	TSet<UObject*> NodesToCopy;
+	for (UObject* Object : GraphEditor->GetSelectedNodes())
+	{
+		UNKMDialogueEdGraphNode* Node = Cast<UNKMDialogueEdGraphNode>(Object);
+		if (Node && Node->NodeType != ENKMDialogueNodeType::Entry && Node->CanDuplicateNode())
+		{
+			Node->PrepareForCopying();
+			NodesToCopy.Add(Node);
+		}
+	}
+	FString ExportedText;
+	FEdGraphUtilities::ExportNodesToText(NodesToCopy, ExportedText);
+	FPlatformApplicationMisc::ClipboardCopy(*ExportedText);
+}
+
+void SNKMDialogueGraphEditor::CutSelectedNodes()
+{
+	CopySelectedNodes();
+	if (GraphEditor.IsValid())
+	{
+		for (UObject* Object : GraphEditor->GetSelectedNodes())
+		{
+			if (const UNKMDialogueEdGraphNode* Node = Cast<UNKMDialogueEdGraphNode>(Object);
+				Node && Node->NodeType == ENKMDialogueNodeType::Entry)
+			{
+				GraphEditor->SetNodeSelection(const_cast<UNKMDialogueEdGraphNode*>(Node), false);
+			}
+		}
+	}
+	DeleteSelectedNodes();
+}
+
+bool SNKMDialogueGraphEditor::CanPasteNodes() const
+{
+	FString ClipboardText;
+	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+	return Graph.IsValid() && FEdGraphUtilities::CanImportNodesFromText(Graph.Get(), ClipboardText);
+}
+
+void SNKMDialogueGraphEditor::PasteNodes()
+{
+	if (!Graph.IsValid() || !GraphEditor.IsValid())
+	{
+		return;
+	}
+	FString ClipboardText;
+	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+	if (!FEdGraphUtilities::CanImportNodesFromText(Graph.Get(), ClipboardText))
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("PasteDialogueNodes", "Paste Dialogue Nodes"));
+	Graph->Modify();
+	GraphEditor->ClearSelectionSet();
+	TSet<UEdGraphNode*> ImportedNodes;
+	FEdGraphUtilities::ImportNodesFromText(Graph.Get(), ClipboardText, ImportedNodes);
+	FVector2D Average(0.0f, 0.0f);
+	for (UEdGraphNode* Imported : ImportedNodes)
+	{
+		Average.X += Imported->NodePosX;
+		Average.Y += Imported->NodePosY;
+	}
+	if (!ImportedNodes.IsEmpty())
+	{
+		Average /= static_cast<float>(ImportedNodes.Num());
+	}
+	const FVector2f PasteLocation = GraphEditor->GetPasteLocation2f();
+	for (UEdGraphNode* Imported : ImportedNodes)
+	{
+		UNKMDialogueEdGraphNode* Node = Cast<UNKMDialogueEdGraphNode>(Imported);
+		if (!Node || Node->NodeType == ENKMDialogueNodeType::Entry)
+		{
+			if (Node)
+			{
+				Node->DestroyNode();
+			}
+			continue;
+		}
+		Node->Modify();
+		Node->NodePosX = static_cast<int32>(Node->NodePosX - Average.X + PasteLocation.X);
+		Node->NodePosY = static_cast<int32>(Node->NodePosY - Average.Y + PasteLocation.Y);
+		Node->SnapToGrid(16);
+		Node->SourceOrder = Graph->AllocateSourceOrder();
+		Node->RegenerateIdentity();
+		GraphEditor->SetNodeSelection(Node, true);
+	}
+	Graph->NotifyGraphChanged();
+}
+
+void SNKMDialogueGraphEditor::DuplicateSelectedNodes()
+{
+	CopySelectedNodes();
+	PasteNodes();
+}
+
 bool SNKMDialogueGraphEditor::SaveCurrentSource(FString& OutError)
 {
 	if (!Graph.IsValid() || !CurrentSource.IsValid() || !GetCurrentRule())
@@ -764,12 +1062,16 @@ bool SNKMDialogueGraphEditor::SaveCurrentSource(FString& OutError)
 		SavedSemanticJson = JsonText;
 		LastObservedSourceText = JsonText;
 		bSemanticDirty = false;
+		bChoiceKeyMigrationPending = false;
+		PendingLegacyChoiceKeyMigrationCount = 0;
 		bExternalChangePending = false;
 		OutError = FString::Printf(TEXT("Dialogue JSON saved, but layout metadata failed: %s"), *LayoutError);
 		return false;
 	}
 
 	CaptureSavedState(JsonText);
+	bChoiceKeyMigrationPending = false;
+	PendingLegacyChoiceKeyMigrationCount = 0;
 	bExternalChangePending = false;
 	return true;
 }
@@ -928,6 +1230,11 @@ bool SNKMDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 			const TSharedRef<FJsonObject> Text = MakeShared<FJsonObject>();
 			Text->SetStringField(TEXT("textId"), Node->TextId.ToString());
 			Text->SetStringField(TEXT("source"), Node->SourceText);
+			if (!AddFormatBindings(Node->FormatBindings, Text, OutError))
+			{
+				OutError = FString::Printf(TEXT("Line '%s': %s"), *Node->NodeId.ToString(), *OutError);
+				return false;
+			}
 			JsonNode->SetObjectField(TEXT("text"), Text);
 			const TSharedRef<FJsonObject> Presentation = MakeShared<FJsonObject>();
 			Presentation->SetStringField(TEXT("emotion"), Node->EmotionTag.ToString());
@@ -942,6 +1249,14 @@ bool SNKMDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 			Presentation->SetStringField(TEXT("textFormat"),
 				Node->TextFormat == ENKMDialogueEditorTextFormat::RichText ? TEXT("RichText") : TEXT("Plain"));
 			JsonNode->SetObjectField(TEXT("presentation"), Presentation);
+			if (Node->VoiceAsset.IsValid())
+			{
+				JsonNode->SetStringField(TEXT("voiceAsset"), Node->VoiceAsset.ToString());
+			}
+			if (Node->MinimumDisplaySeconds > 0.0f)
+			{
+				JsonNode->SetNumberField(TEXT("minimumDisplaySeconds"), Node->MinimumDisplaySeconds);
+			}
 			if (!AddTargetField(*Node, UNKMDialogueEdGraphNode::NextPinName, TEXT("next"), JsonNode, OutError)) return false;
 			break;
 		}
@@ -1039,6 +1354,13 @@ bool SNKMDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 				const TSharedRef<FJsonObject> Text = MakeShared<FJsonObject>();
 				Text->SetStringField(TEXT("textId"), Choice.TextId.ToString());
 				Text->SetStringField(TEXT("source"), Choice.SourceText);
+				if (!AddFormatBindings(Choice.FormatBindings, Text, OutError))
+				{
+					OutError = FString::Printf(
+						TEXT("Choice '%s' option '%s': %s"),
+						*Node->NodeId.ToString(), *Choice.ChoiceId.ToString(), *OutError);
+					return false;
+				}
 				JsonChoice->SetObjectField(TEXT("text"), Text);
 				if (!AddTargetField(*Node, UNKMDialogueEdGraphNode::MakeChoicePinName(Choice.ChoiceId),
 					TEXT("target"), JsonChoice, OutError)) return false;
@@ -1050,6 +1372,44 @@ bool SNKMDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 		case ENKMDialogueNodeType::Jump:
 			if (!AddTargetField(*Node, UNKMDialogueEdGraphNode::TargetPinName, TEXT("target"), JsonNode, OutError)) return false;
 			break;
+		case ENKMDialogueNodeType::Action:
+		{
+			if (Node->ActionId.IsNone())
+			{
+				OutError = FString::Printf(TEXT("Action '%s' requires an ActionId."), *Node->NodeId.ToString());
+				return false;
+			}
+			JsonNode->SetStringField(TEXT("actionId"), Node->ActionId.ToString());
+			if (!Node->ActionParameters.IsEmpty())
+			{
+				const TSharedRef<FJsonObject> Parameters = MakeShared<FJsonObject>();
+				TArray<FName> ParameterNames;
+				Node->ActionParameters.GetKeys(ParameterNames);
+				ParameterNames.Sort(FNameLexicalLess());
+				for (const FName ParameterName : ParameterNames)
+				{
+					if (!ParameterName.IsNone())
+					{
+						Parameters->SetStringField(
+							ParameterName.ToString(),
+							Node->ActionParameters.FindChecked(ParameterName).ToString());
+					}
+				}
+				JsonNode->SetObjectField(TEXT("parameters"), Parameters);
+			}
+			if (!AddTargetField(*Node, UNKMDialogueEdGraphNode::NextPinName, TEXT("next"), JsonNode, OutError)) return false;
+			break;
+		}
+		case ENKMDialogueNodeType::SubDialogue:
+			if (!Node->SubDialogueAsset.IsValid())
+			{
+				OutError = FString::Printf(TEXT("SubDialogue '%s' requires an asset."), *Node->NodeId.ToString());
+				return false;
+			}
+			JsonNode->SetStringField(TEXT("asset"), Node->SubDialogueAsset.ToString());
+			if (!AddTargetField(*Node, UNKMDialogueEdGraphNode::NextPinName, TEXT("next"), JsonNode, OutError)) return false;
+			break;
+		case ENKMDialogueNodeType::Return:
 		case ENKMDialogueNodeType::End:
 			break;
 		}
@@ -1381,12 +1741,29 @@ void SNKMDialogueGraphEditor::ProcessExternalSourceChange()
 		*FPaths::GetCleanFilename(CurrentSource->Path)));
 }
 
-bool SNKMDialogueGraphEditor::CompileRuleSet(FString& OutError)
+bool SNKMDialogueGraphEditor::CompileDialogueSources(const bool bAllSources, FString& OutError)
 {
 	TArray<FNKMDialogueCompileOutput> Outputs;
-	if (!FNKMDialogueCompiler::CompileRuleSet(RuleSet, Outputs, OutError))
+	if (bAllSources)
 	{
-		return false;
+		if (!FNKMDialogueCompiler::CompileRuleSet(RuleSet, Outputs, OutError))
+		{
+			return false;
+		}
+	}
+	else
+	{
+		if (!CurrentSource.IsValid())
+		{
+			OutError = TEXT("Open a Dialogue source before compiling it.");
+			return false;
+		}
+		FNKMDialogueCompileOutput& Output = Outputs.AddDefaulted_GetRef();
+		if (!FNKMDialogueCompiler::CompileSource(
+			RuleSet, CurrentSource->RuleIndex, CurrentSource->Path, Output, OutError))
+		{
+			return false;
+		}
 	}
 	return FNKMDialogueLocalizationAdapter::Sync(RuleSet, Outputs, true, OutError);
 }
@@ -1622,9 +1999,302 @@ FReply SNKMDialogueGraphEditor::HandleNextTranslationIssueClicked()
 	return FReply::Handled();
 }
 
+FReply SNKMDialogueGraphEditor::HandleFindNodeClicked()
+{
+	if (!Graph.IsValid() || !GraphEditor.IsValid() || !NodeSearchBox.IsValid())
+	{
+		return FReply::Handled();
+	}
+	const FString Query = NodeSearchBox->GetText().ToString().TrimStartAndEnd();
+	if (Query.IsEmpty())
+	{
+		return FReply::Handled();
+	}
+	TArray<UNKMDialogueEdGraphNode*> Nodes;
+	for (UEdGraphNode* RawNode : Graph->Nodes)
+	{
+		if (UNKMDialogueEdGraphNode* Node = Cast<UNKMDialogueEdGraphNode>(RawNode))
+		{
+			Nodes.Add(Node);
+		}
+	}
+	Nodes.Sort([](const UNKMDialogueEdGraphNode& Left, const UNKMDialogueEdGraphNode& Right)
+	{
+		return Left.SourceOrder < Right.SourceOrder;
+	});
+	auto Matches = [&Query](const UNKMDialogueEdGraphNode& Node)
+	{
+		FString Searchable = FString::Printf(TEXT("%s %s %s %s %s %s"),
+			*Node.NodeId.ToString(), *Node.SpeakerId.ToString(), *Node.TextId.ToString(), *Node.SourceText,
+			*Node.ActionId.ToString(), *Node.SubDialogueAsset.ToString());
+		for (const FNKMDialogueEditorChoice& Choice : Node.Choices)
+		{
+			Searchable += FString::Printf(TEXT(" %s %s %s"),
+				*Choice.ChoiceId.ToString(), *Choice.TextId.ToString(), *Choice.SourceText);
+		}
+		return Searchable.Contains(Query, ESearchCase::IgnoreCase);
+	};
+	for (int32 Offset = 1; Offset <= Nodes.Num(); ++Offset)
+	{
+		const int32 Index = (LastSearchMatchIndex + Offset + Nodes.Num()) % Nodes.Num();
+		if (Matches(*Nodes[Index]))
+		{
+			LastSearchMatchIndex = Index;
+			GraphEditor->ClearSelectionSet();
+			GraphEditor->SetNodeSelection(Nodes[Index], true);
+			GraphEditor->JumpToNode(Nodes[Index], false, true);
+			SetStatus(FString::Printf(TEXT("Found %s."), *Nodes[Index]->NodeId.ToString()));
+			return FReply::Handled();
+		}
+	}
+	SetStatus(FString::Printf(TEXT("No Dialogue node matches '%s'."), *Query), true);
+	return FReply::Handled();
+}
+
+FReply SNKMDialogueGraphEditor::HandlePreviewPathClicked()
+{
+	if (!Graph.IsValid())
+	{
+		return FReply::Handled();
+	}
+	UNKMDialogueEdGraphNode* Current = nullptr;
+	for (UEdGraphNode* RawNode : Graph->Nodes)
+	{
+		UNKMDialogueEdGraphNode* Candidate = Cast<UNKMDialogueEdGraphNode>(RawNode);
+		if (Candidate && Candidate->NodeType == ENKMDialogueNodeType::Entry)
+		{
+			Current = Candidate;
+			break;
+		}
+	}
+	TArray<FString> Trace;
+	TMap<FName, int32> VisitCounts;
+	const int32 MaxSteps = FMath::Max(8, Graph->Nodes.Num() * 4);
+	for (int32 Step = 0; Current && Step < MaxSteps; ++Step)
+	{
+		const int32 Visits = ++VisitCounts.FindOrAdd(Current->NodeId);
+		Trace.Add(FString::Printf(TEXT("%02d  %s  [%s]%s"), Step + 1,
+			*Current->NodeId.ToString(), *NodeTypeToString(Current->NodeType),
+			Current->SourceText.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("  %s"), *Current->SourceText)));
+		if (Visits > 2)
+		{
+			Trace.Add(TEXT("STOP: cycle guard reached this node three times."));
+			break;
+		}
+		switch (Current->NodeType)
+		{
+		case ENKMDialogueNodeType::Entry:
+		case ENKMDialogueNodeType::Line:
+		case ENKMDialogueNodeType::Action:
+		case ENKMDialogueNodeType::SubDialogue:
+			Current = GetLinkedTarget(*Current, UNKMDialogueEdGraphNode::NextPinName);
+			break;
+		case ENKMDialogueNodeType::Jump:
+			Current = GetLinkedTarget(*Current, UNKMDialogueEdGraphNode::TargetPinName);
+			break;
+		case ENKMDialogueNodeType::Branch:
+			Trace.Add(TEXT("     using DEFAULT branch for preview"));
+			Current = GetLinkedTarget(*Current, UNKMDialogueEdGraphNode::DefaultPinName);
+			break;
+		case ENKMDialogueNodeType::Choice:
+			if (!Current->Choices.IsEmpty())
+			{
+				Trace.Add(FString::Printf(TEXT("     choosing first option: %s"), *Current->Choices[0].ChoiceId.ToString()));
+				Current = GetLinkedTarget(*Current, UNKMDialogueEdGraphNode::MakeChoicePinName(Current->Choices[0].ChoiceId));
+			}
+			else
+			{
+				Current = nullptr;
+			}
+			break;
+		case ENKMDialogueNodeType::Return:
+			Trace.Add(TEXT("RETURN: caller would resume after the SubDialogue node."));
+			Current = nullptr;
+			break;
+		case ENKMDialogueNodeType::End:
+			Trace.Add(TEXT("END"));
+			Current = nullptr;
+			break;
+		}
+	}
+	if (Current)
+	{
+		Trace.Add(TEXT("STOP: maximum preview step count reached."));
+	}
+	FMessageDialog::Open(EAppMsgType::Ok, FText::FromString(FString::Join(Trace, LINE_TERMINATOR)));
+	return FReply::Handled();
+}
+
+FReply SNKMDialogueGraphEditor::HandleOpenLocalizationClicked()
+{
+	FName TextId;
+	if (GraphEditor.IsValid())
+	{
+		for (UObject* Object : GraphEditor->GetSelectedNodes())
+		{
+			if (const UNKMDialogueEdGraphNode* Node = Cast<UNKMDialogueEdGraphNode>(Object))
+			{
+				TextId = Node->NodeType == ENKMDialogueNodeType::Line
+					? Node->TextId
+					: (Node->NodeType == ENKMDialogueNodeType::Choice && !Node->Choices.IsEmpty()
+						? Node->Choices[0].TextId : NAME_None);
+				if (!TextId.IsNone())
+				{
+					break;
+				}
+			}
+		}
+	}
+	if (!TextId.IsNone() && GetCurrentRule())
+	{
+		const FString Reference = FString::Printf(TEXT("%s::%s"),
+			*GetCurrentRule()->LocalizationDomain.ToString(), *TextId.ToString());
+		FPlatformApplicationMisc::ClipboardCopy(*Reference);
+		SetStatus(FString::Printf(TEXT("Copied localization reference %s and opened NKM Localization."), *Reference));
+	}
+	FGlobalTabmanager::Get()->TryInvokeTab(FName(TEXT("NKMLocalizationDashboard")));
+	return FReply::Handled();
+}
+
 FReply SNKMDialogueGraphEditor::HandleRefreshClicked()
 {
 	RefreshSources(true);
+	return FReply::Handled();
+}
+
+FReply SNKMDialogueGraphEditor::HandleNewClicked()
+{
+	if (!ConfirmSaveOrDiscard(LOCTEXT("CreateDialogueSourceAction", "creating a new Dialogue source")))
+	{
+		return FReply::Handled();
+	}
+	if (RuleSet.Rules.IsEmpty())
+	{
+		SetStatus(TEXT("The Dialogue RuleSet has no source rules."), true);
+		return FReply::Handled();
+	}
+
+	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
+	if (!DesktopPlatform)
+	{
+		SetStatus(TEXT("The platform file dialog is unavailable."), true);
+		return FReply::Handled();
+	}
+
+	const FString DefaultDirectory = ResolveProjectPath(RuleSet.Rules[0].SourceRoot);
+	TArray<FString> SelectedFiles;
+	const void* ParentWindow = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
+	if (!DesktopPlatform->SaveFileDialog(
+			ParentWindow,
+			TEXT("Create Dialogue JSON"),
+			DefaultDirectory,
+			TEXT("NewDialogue.dialogue.json"),
+			TEXT("Dialogue JSON (*.dialogue.json)|*.dialogue.json"),
+			EFileDialogFlags::None,
+			SelectedFiles)
+		|| SelectedFiles.IsEmpty())
+	{
+		return FReply::Handled();
+	}
+
+	FString SourcePath = FPaths::ConvertRelativePathToFull(SelectedFiles[0]);
+	FPaths::NormalizeFilename(SourcePath);
+	if (!SourcePath.EndsWith(TEXT(".dialogue.json"), ESearchCase::IgnoreCase))
+	{
+		SourcePath += TEXT(".dialogue.json");
+	}
+	if (IFileManager::Get().FileExists(*SourcePath))
+	{
+		SetStatus(FString::Printf(TEXT("A Dialogue source already exists at '%s'."), *SourcePath), true);
+		return FReply::Handled();
+	}
+
+	int32 MatchingRuleIndex = INDEX_NONE;
+	FString RelativeSourcePath;
+	for (int32 RuleIndex = 0; RuleIndex < RuleSet.Rules.Num(); ++RuleIndex)
+	{
+		const FString SourceRoot = ResolveProjectPath(RuleSet.Rules[RuleIndex].SourceRoot);
+		if (!FPaths::IsUnderDirectory(SourcePath, SourceRoot))
+		{
+			continue;
+		}
+		FString CandidateRelativePath = SourcePath;
+		FPaths::MakePathRelativeTo(CandidateRelativePath, *(SourceRoot / TEXT("")));
+		FPaths::NormalizeFilename(CandidateRelativePath);
+		if (CandidateRelativePath.MatchesWildcard(
+			RuleSet.Rules[RuleIndex].IncludePattern, ESearchCase::IgnoreCase))
+		{
+			MatchingRuleIndex = RuleIndex;
+			RelativeSourcePath = MoveTemp(CandidateRelativePath);
+			break;
+		}
+	}
+	if (MatchingRuleIndex == INDEX_NONE)
+	{
+		SetStatus(TEXT("Choose a filename and folder covered by a registered Dialogue RuleSet source rule."), true);
+		return FReply::Handled();
+	}
+
+	FString DialogueId = RelativeSourcePath.LeftChop(FCString::Strlen(TEXT(".dialogue.json")));
+	DialogueId.ReplaceInline(TEXT("/"), TEXT("."));
+	DialogueId.ReplaceInline(TEXT("\\"), TEXT("."));
+	DialogueId.ReplaceInline(TEXT(" "), TEXT("_"));
+
+	FString SourceText;
+	FString Error;
+	if (!FNKMDialogueCompiler::BuildStarterSource(DialogueId, SourceText, Error))
+	{
+		SetStatus(Error, true);
+		return FReply::Handled();
+	}
+
+	TStrongObjectPtr<UNKMDialogueScriptDataAsset> ValidationAsset(
+		NewObject<UNKMDialogueScriptDataAsset>(GetTransientPackage()));
+	TArray<FName> SpeakerIds;
+	TArray<FNKMDialogueLocalizationSourceRecord> LocalizationRecords;
+	if (!FNKMDialogueCompiler::ParseSource(
+			SourceText,
+			RuleSet.Rules[MatchingRuleIndex],
+			*ValidationAsset,
+			SpeakerIds,
+			LocalizationRecords,
+			Error))
+	{
+		SetStatus(FString::Printf(TEXT("The starter Dialogue failed validation: %s"), *Error), true);
+		return FReply::Handled();
+	}
+
+	const FString SourceDirectory = FPaths::GetPath(SourcePath);
+	if (!IFileManager::Get().MakeDirectory(*SourceDirectory, true))
+	{
+		SetStatus(FString::Printf(TEXT("Failed to create Dialogue source folder '%s'."), *SourceDirectory), true);
+		return FReply::Handled();
+	}
+	const FString TemporaryPath = SourcePath + TEXT(".tmp");
+	if (!FFileHelper::SaveStringToFile(
+			SourceText, *TemporaryPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
+		|| !IFileManager::Get().Move(*SourcePath, *TemporaryPath, false, true))
+	{
+		IFileManager::Get().Delete(*TemporaryPath);
+		SetStatus(FString::Printf(TEXT("Failed to create Dialogue source '%s'."), *SourcePath), true);
+		return FReply::Handled();
+	}
+
+	RefreshSources(false);
+	const TSharedPtr<FNKMDialogueSourceItem>* CreatedItem = Sources.FindByPredicate(
+		[&SourcePath](const TSharedPtr<FNKMDialogueSourceItem>& Item)
+		{
+			return Item.IsValid() && FPaths::IsSamePath(Item->Path, SourcePath);
+		});
+	if (!CreatedItem)
+	{
+		SetStatus(FString::Printf(
+			TEXT("Created '%s', but its RuleSet did not rediscover it. Check the rule include pattern."),
+			*SourcePath), true);
+		return FReply::Handled();
+	}
+	OpenSource(*CreatedItem, false);
+	SetStatus(FString::Printf(TEXT("Created and opened %s"), *FPaths::GetCleanFilename(SourcePath)));
 	return FReply::Handled();
 }
 
@@ -1657,7 +2327,7 @@ FReply SNKMDialogueGraphEditor::HandleSaveClicked()
 FReply SNKMDialogueGraphEditor::HandleCompileClicked()
 {
 	FString Error;
-	if (!SaveCurrentSource(Error) || !CompileRuleSet(Error))
+	if (!SaveCurrentSource(Error) || !CompileDialogueSources(false, Error))
 	{
 		SetStatus(Error, true);
 		FocusNodeReferencedByError(Error);
@@ -1665,6 +2335,163 @@ FReply SNKMDialogueGraphEditor::HandleCompileClicked()
 	}
 	RebuildLocalizationIndex();
 	SetStatus(TEXT("Dialogue JSON saved; PDA and localization sources compiled."));
+	return FReply::Handled();
+}
+
+FReply SNKMDialogueGraphEditor::HandleMigrateAllClicked()
+{
+	if (!ConfirmSaveOrDiscard(LOCTEXT("MigrateAllDialogueSourcesAction", "migrating all Dialogue sources")))
+	{
+		return FReply::Handled();
+	}
+
+	struct FMigrationFile
+	{
+		FString Path;
+		FString MigratedJson;
+		int32 MigratedKeyCount = 0;
+	};
+	TArray<FMigrationFile> FilesToMigrate;
+	int32 TotalMigratedKeyCount = 0;
+	for (const TSharedPtr<FNKMDialogueSourceItem>& Source : Sources)
+	{
+		FString SourceJson;
+		FString MigratedJson;
+		FString Error;
+		int32 MigratedKeyCount = 0;
+		if (!Source.IsValid() || !FFileHelper::LoadFileToString(SourceJson, *Source->Path)
+			|| !UNKMDialogueEdGraphNode::MigrateLegacyChoiceTextIdsInJson(
+				SourceJson, MigratedJson, MigratedKeyCount, Error))
+		{
+			SetStatus(Error.IsEmpty()
+				? FString::Printf(TEXT("Failed to scan '%s'."), Source.IsValid() ? *Source->Path : TEXT("<invalid source>"))
+				: Error,
+				true);
+			return FReply::Handled();
+		}
+		if (MigratedKeyCount > 0)
+		{
+			if (!RuleSet.Rules.IsValidIndex(Source->RuleIndex))
+			{
+				SetStatus(FString::Printf(TEXT("No migration rule is available for '%s'."), *Source->Path), true);
+				return FReply::Handled();
+			}
+			TStrongObjectPtr<UNKMDialogueScriptDataAsset> ValidationAsset(
+				NewObject<UNKMDialogueScriptDataAsset>(GetTransientPackage()));
+			TArray<FName> SpeakerIds;
+			TArray<FNKMDialogueLocalizationSourceRecord> LocalizationRecords;
+			if (!FNKMDialogueCompiler::ParseSource(
+				MigratedJson,
+				RuleSet.Rules[Source->RuleIndex],
+				*ValidationAsset,
+				SpeakerIds,
+				LocalizationRecords,
+				Error))
+			{
+				SetStatus(FString::Printf(TEXT("Migrated '%s' did not validate: %s"), *Source->Path, *Error), true);
+				return FReply::Handled();
+			}
+			FilesToMigrate.Add({Source->Path, MoveTemp(MigratedJson), MigratedKeyCount});
+			TotalMigratedKeyCount += MigratedKeyCount;
+		}
+	}
+
+	if (FilesToMigrate.IsEmpty())
+	{
+		SetStatus(FString::Printf(TEXT("Migration scan complete: %d source(s), no legacy Choice keys."), Sources.Num()));
+		return FReply::Handled();
+	}
+	if (FMessageDialog::Open(
+		EAppMsgType::YesNo,
+		FText::Format(
+			LOCTEXT(
+				"ConfirmMigrateAllDialogueSources",
+				"Migrate {0} legacy Choice localization key(s) in {1} Dialogue source file(s)? Recovery .bak files will be created before writing."),
+			FText::AsNumber(TotalMigratedKeyCount),
+			FText::AsNumber(FilesToMigrate.Num()))) != EAppReturnType::Yes)
+	{
+		SetStatus(TEXT("Dialogue migration cancelled."));
+		return FReply::Handled();
+	}
+
+	FString Error;
+	for (const FMigrationFile& File : FilesToMigrate)
+	{
+		if (!PrepareFileForWrite(File.Path, Error))
+		{
+			SetStatus(Error, true);
+			return FReply::Handled();
+		}
+	}
+	for (const FMigrationFile& File : FilesToMigrate)
+	{
+		const FString BackupPath = File.Path + TEXT(".bak");
+		const FString TemporaryPath = File.Path + TEXT(".tmp");
+		if (IFileManager::Get().Copy(*BackupPath, *File.Path, true, true) != COPY_OK
+			|| !FFileHelper::SaveStringToFile(
+				File.MigratedJson,
+				*TemporaryPath,
+				FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
+			|| !IFileManager::Get().Move(*File.Path, *TemporaryPath, true, true))
+		{
+			IFileManager::Get().Delete(*TemporaryPath);
+			SetStatus(FString::Printf(
+				TEXT("Failed to migrate '%s'. Restore affected files from their .bak copies."),
+				*File.Path), true);
+			return FReply::Handled();
+		}
+	}
+
+	if (!CompileDialogueSources(true, Error))
+	{
+		SetStatus(FString::Printf(
+			TEXT("Migrated source keys, but compile/sync failed: %s. Recovery .bak files are available."),
+			*Error), true);
+		return FReply::Handled();
+	}
+	RefreshSources(false);
+	SetStatus(FString::Printf(
+		TEXT("Migrated %d legacy Choice key(s) in %d file(s); Dialogue assets and localization were rebuilt."),
+		TotalMigratedKeyCount,
+		FilesToMigrate.Num()));
+	return FReply::Handled();
+}
+
+FReply SNKMDialogueGraphEditor::HandleCleanStaleAssetsClicked()
+{
+	TArray<FString> StaleObjectPaths;
+	FString Error;
+	if (!FNKMDialogueCompiler::FindStaleGeneratedAssets(RuleSet, StaleObjectPaths, Error))
+	{
+		SetStatus(Error, true);
+		return FReply::Handled();
+	}
+	if (StaleObjectPaths.IsEmpty())
+	{
+		SetStatus(TEXT("No stale generated Dialogue assets were found."));
+		return FReply::Handled();
+	}
+	const FString Preview = FString::Join(StaleObjectPaths, LINE_TERMINATOR);
+	if (FMessageDialog::Open(
+		EAppMsgType::YesNo,
+		FText::FromString(FString::Printf(
+			TEXT("Delete %d stale generated Dialogue asset(s)?\n\n%s"),
+			StaleObjectPaths.Num(), *Preview))) != EAppReturnType::Yes)
+	{
+		SetStatus(TEXT("Stale Dialogue asset cleanup cancelled."));
+		return FReply::Handled();
+	}
+	TArray<UObject*> AssetsToDelete;
+	for (const FString& ObjectPath : StaleObjectPaths)
+	{
+		if (UObject* Asset = LoadObject<UObject>(nullptr, *ObjectPath))
+		{
+			AssetsToDelete.Add(Asset);
+		}
+	}
+	const int32 DeletedCount = ObjectTools::DeleteObjects(AssetsToDelete, false);
+	SetStatus(FString::Printf(TEXT("Deleted %d of %d stale generated Dialogue asset(s)."),
+		DeletedCount, StaleObjectPaths.Num()), DeletedCount != StaleObjectPaths.Num());
 	return FReply::Handled();
 }
 

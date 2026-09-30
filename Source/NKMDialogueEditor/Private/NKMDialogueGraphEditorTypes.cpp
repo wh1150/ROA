@@ -1,6 +1,9 @@
 #include "NKMDialogueGraphEditorTypes.h"
 
+#include "Dom/JsonObject.h"
 #include "EdGraph/EdGraphPin.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 
 #define LOCTEXT_NAMESPACE "NKMDialogueGraphEditorTypes"
 
@@ -13,6 +16,63 @@ namespace
 	};
 
 	TMap<TWeakObjectPtr<UNKMDialogueEdGraphNode>, FNKMDialogueNodeLocalizationDisplay> GLocalizationDisplays;
+
+	FString MakeValidatorSafeNodeId(const FName NodeId)
+	{
+		TArray<FString> Segments;
+		NodeId.ToString().ParseIntoArray(Segments, TEXT("."), false);
+		for (FString& Segment : Segments)
+		{
+			if (!Segment.IsEmpty() && Segment[0] >= TEXT('0') && Segment[0] <= TEXT('9'))
+			{
+				Segment.InsertAt(0, TEXT('_'));
+			}
+		}
+		return FString::Join(Segments, TEXT("."));
+	}
+
+	void SynchronizeFormatBindings(
+		const FString& SourceText,
+		TArray<FNKMDialogueFormatBinding>& InOutBindings)
+	{
+		const FTextFormat Format = FTextFormat::FromString(SourceText);
+		if (!Format.IsValid())
+		{
+			return;
+		}
+
+		TArray<FString> ArgumentNames;
+		Format.GetFormatArgumentNames(ArgumentNames);
+		TSet<FName> RequiredNames;
+		for (const FString& ArgumentName : ArgumentNames)
+		{
+			RequiredNames.Add(FName(*ArgumentName));
+		}
+
+		InOutBindings.RemoveAll([&RequiredNames](const FNKMDialogueFormatBinding& Binding)
+		{
+			return !RequiredNames.Contains(Binding.ArgumentName);
+		});
+
+		TSet<FName> ExistingNames;
+		for (const FNKMDialogueFormatBinding& Binding : InOutBindings)
+		{
+			ExistingNames.Add(Binding.ArgumentName);
+		}
+		for (const FName ArgumentName : RequiredNames)
+		{
+			if (!ExistingNames.Contains(ArgumentName))
+			{
+				FNKMDialogueFormatBinding& Binding = InOutBindings.AddDefaulted_GetRef();
+				Binding.ArgumentName = ArgumentName;
+			}
+		}
+		InOutBindings.Sort([](const FNKMDialogueFormatBinding& A, const FNKMDialogueFormatBinding& B)
+		{
+			return A.ArgumentName.LexicalLess(B.ArgumentName);
+		});
+	}
+
 }
 
 const FName UNKMDialogueEdGraphNode::FlowPinCategory(TEXT("NKMDialogueFlow"));
@@ -37,6 +97,168 @@ FName UNKMDialogueEdGraphNode::MakeChoicePinName(const FName ChoiceId)
 	return FName(*FString::Printf(TEXT("Choice.%s"), *ChoiceId.ToString()));
 }
 
+FName UNKMDialogueEdGraphNode::MakeChoiceTextId(const FName NodeId, const int32 Suffix)
+{
+	return NodeId.IsNone() || Suffix <= 0
+		? NAME_None
+		: FName(*FString::Printf(TEXT("%s.Text_%02d"), *MakeValidatorSafeNodeId(NodeId), Suffix));
+}
+
+bool UNKMDialogueEdGraphNode::TryMigrateLegacyChoiceTextId(
+	const FName NodeId,
+	const FName TextId,
+	FName& OutMigratedTextId)
+{
+	if (NodeId.IsNone() || TextId.IsNone())
+	{
+		return false;
+	}
+
+	const FString Value = TextId.ToString();
+	const FString LegacyPrefix = NodeId.ToString() + TEXT(".Text.");
+	const FString PreviousGeneratedPrefix = NodeId.ToString() + TEXT(".Text_");
+	const FString* MatchedPrefix = Value.StartsWith(LegacyPrefix, ESearchCase::CaseSensitive)
+		? &LegacyPrefix
+		: Value.StartsWith(PreviousGeneratedPrefix, ESearchCase::CaseSensitive)
+			? &PreviousGeneratedPrefix
+			: nullptr;
+	if (MatchedPrefix == nullptr)
+	{
+		return false;
+	}
+
+	const FString SuffixText = Value.RightChop(MatchedPrefix->Len());
+	if (SuffixText.IsEmpty())
+	{
+		return false;
+	}
+	for (const TCHAR Character : SuffixText)
+	{
+		if (Character < TEXT('0') || Character > TEXT('9'))
+		{
+			return false;
+		}
+	}
+
+	const int32 Suffix = FCString::Atoi(*SuffixText);
+	if (Suffix <= 0)
+	{
+		return false;
+	}
+	OutMigratedTextId = MakeChoiceTextId(NodeId, Suffix);
+	return !OutMigratedTextId.IsNone() && OutMigratedTextId != TextId;
+}
+
+bool UNKMDialogueEdGraphNode::MigrateLegacyChoiceTextIdsInJson(
+	const FString& SourceJson,
+	FString& OutMigratedJson,
+	int32& OutMigratedTextIdCount,
+	FString& OutError)
+{
+	OutMigratedJson = SourceJson;
+	OutMigratedTextIdCount = 0;
+	OutError.Reset();
+
+	TSharedPtr<FJsonObject> Root;
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(SourceJson);
+	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
+	{
+		OutError = TEXT("Dialogue source is not valid JSON.");
+		return false;
+	}
+
+	const TArray<TSharedPtr<FJsonValue>>* Nodes = nullptr;
+	if (!Root->TryGetArrayField(TEXT("nodes"), Nodes))
+	{
+		OutError = TEXT("Dialogue source has no nodes array.");
+		return false;
+	}
+
+	for (const TSharedPtr<FJsonValue>& NodeValue : *Nodes)
+	{
+		const TSharedPtr<FJsonObject> Node = NodeValue.IsValid() ? NodeValue->AsObject() : nullptr;
+		FString NodeType;
+		FString NodeIdString;
+		const TArray<TSharedPtr<FJsonValue>>* Choices = nullptr;
+		if (!Node.IsValid()
+			|| !Node->TryGetStringField(TEXT("type"), NodeType)
+			|| NodeType != TEXT("Choice")
+			|| !Node->TryGetStringField(TEXT("nodeId"), NodeIdString)
+			|| !Node->TryGetArrayField(TEXT("choices"), Choices))
+		{
+			continue;
+		}
+
+		const FName NodeId(*NodeIdString);
+		TSet<FName> ReservedCustomTextIds;
+		for (const TSharedPtr<FJsonValue>& ChoiceValue : *Choices)
+		{
+			const TSharedPtr<FJsonObject> Choice = ChoiceValue.IsValid() ? ChoiceValue->AsObject() : nullptr;
+			const TSharedPtr<FJsonObject>* Text = nullptr;
+			FString TextIdString;
+			if (!Choice.IsValid() || !Choice->TryGetObjectField(TEXT("text"), Text)
+				|| !(*Text)->TryGetStringField(TEXT("textId"), TextIdString))
+			{
+				continue;
+			}
+			FName MigratedTextId;
+			const FName TextId(*TextIdString);
+			if (!TryMigrateLegacyChoiceTextId(NodeId, TextId, MigratedTextId))
+			{
+				ReservedCustomTextIds.Add(TextId);
+			}
+		}
+
+		TSet<FName> UsedTextIds;
+		for (int32 ChoiceIndex = 0; ChoiceIndex < Choices->Num(); ++ChoiceIndex)
+		{
+			const TSharedPtr<FJsonObject> Choice = (*Choices)[ChoiceIndex].IsValid()
+				? (*Choices)[ChoiceIndex]->AsObject()
+				: nullptr;
+			const TSharedPtr<FJsonObject>* Text = nullptr;
+			FString TextIdString;
+			if (!Choice.IsValid() || !Choice->TryGetObjectField(TEXT("text"), Text)
+				|| !(*Text)->TryGetStringField(TEXT("textId"), TextIdString))
+			{
+				continue;
+			}
+
+			const FName OriginalTextId(*TextIdString);
+			FName MigratedTextId;
+			if (TryMigrateLegacyChoiceTextId(NodeId, OriginalTextId, MigratedTextId))
+			{
+				int32 Suffix = ChoiceIndex + 1;
+				while (ReservedCustomTextIds.Contains(MigratedTextId) || UsedTextIds.Contains(MigratedTextId))
+				{
+					MigratedTextId = MakeChoiceTextId(NodeId, Suffix++);
+				}
+				(*Text)->SetStringField(TEXT("textId"), MigratedTextId.ToString());
+				UsedTextIds.Add(MigratedTextId);
+				++OutMigratedTextIdCount;
+			}
+			else
+			{
+				UsedTextIds.Add(OriginalTextId);
+			}
+		}
+	}
+
+	if (OutMigratedTextIdCount == 0)
+	{
+		return true;
+	}
+
+	OutMigratedJson.Reset();
+	const TSharedRef<TJsonWriter<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>> Writer =
+		TJsonWriterFactory<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>::Create(&OutMigratedJson);
+	if (!FJsonSerializer::Serialize(Root.ToSharedRef(), Writer))
+	{
+		OutError = TEXT("Failed to serialize migrated Dialogue JSON.");
+		return false;
+	}
+	return true;
+}
+
 void UNKMDialogueEdGraphNode::AllocateDefaultPins()
 {
 	if (NodeType == ENKMDialogueNodeType::Branch && BranchCases.IsEmpty())
@@ -52,7 +274,7 @@ void UNKMDialogueEdGraphNode::AllocateDefaultPins()
 		}
 	}
 	NormalizeBranchCaseIds();
-	NormalizeChoiceIds();
+	LegacyChoiceTextIdMigrationCount += NormalizeChoiceIds();
 
 	if (NodeType != ENKMDialogueNodeType::Entry)
 	{
@@ -79,6 +301,8 @@ void UNKMDialogueEdGraphNode::AllocateDefaultPins()
 	{
 	case ENKMDialogueNodeType::Entry:
 	case ENKMDialogueNodeType::Line:
+	case ENKMDialogueNodeType::Action:
+	case ENKMDialogueNodeType::SubDialogue:
 		CreateFlowOutput(
 			NextPinName,
 			NextFlowPinSubCategory,
@@ -124,8 +348,51 @@ void UNKMDialogueEdGraphNode::AllocateDefaultPins()
 			LOCTEXT("JumpFlowLabel", "JUMP TARGET - same Dialogue"),
 			LOCTEXT("JumpFlowTooltip", "Immediately continues at a node in this same Dialogue. It does not start another Dialogue asset."));
 		break;
+	case ENKMDialogueNodeType::Return:
 	case ENKMDialogueNodeType::End:
 		break;
+	}
+}
+
+void UNKMDialogueEdGraphNode::ReconstructNode()
+{
+	Modify();
+	UEdGraph* Graph = GetGraph();
+	if (Graph)
+	{
+		Graph->Modify();
+	}
+
+	TArray<UEdGraphPin*> OldPins = MoveTemp(Pins);
+	Pins.Reset();
+	AllocateDefaultPins();
+
+	for (UEdGraphPin* OldPin : OldPins)
+	{
+		if (!OldPin)
+		{
+			continue;
+		}
+		if (UEdGraphPin* NewPin = FindPin(OldPin->PinName, OldPin->Direction))
+		{
+			NewPin->MovePersistentDataFromOldPin(*OldPin);
+		}
+	}
+
+	for (UEdGraphPin* OldPin : OldPins)
+	{
+		if (!OldPin)
+		{
+			continue;
+		}
+		OldPin->BreakAllPinLinks();
+		OldPin->Modify();
+		UEdGraphNode::DestroyPin(OldPin);
+	}
+
+	if (Graph)
+	{
+		Graph->NotifyGraphChanged();
 	}
 }
 
@@ -160,7 +427,7 @@ void UNKMDialogueEdGraphNode::PostPlacedNewNode()
 			{
 				Choices.AddDefaulted();
 			}
-			NormalizeChoiceIds();
+			LegacyChoiceTextIdMigrationCount += NormalizeChoiceIds();
 		}
 	}
 }
@@ -169,26 +436,19 @@ FText UNKMDialogueEdGraphNode::GetNodeTitle(const ENodeTitleType::Type TitleType
 {
 	const FNKMDialogueNodeLocalizationDisplay* LocalizationDisplay =
 		GLocalizationDisplays.Find(const_cast<UNKMDialogueEdGraphNode*>(this));
-	if (NodeType == ENKMDialogueNodeType::Line && !SourceText.IsEmpty())
-	{
-		FString Preview = SourceText.Replace(TEXT("\r"), TEXT(" ")).Replace(TEXT("\n"), TEXT(" "));
-		Preview = Preview.Left(48);
-		return FText::Format(
-			LOCTEXT("LineNodeTitle", "LINE - {0}\n{1}\n{2}\n{3}"),
-			FText::FromName(SpeakerId),
-			FText::FromName(NodeId),
-			FText::FromString(Preview),
-			LocalizationDisplay
-				? FText::FromString(LocalizationDisplay->Label)
-				: LOCTEXT("LocalizationStatusUnavailable", "Translation status unavailable"));
-	}
 	const FText NodeIdText = NodeId.IsNone() ? LOCTEXT("UnsetNodeId", "<NodeId not set>") : FText::FromName(NodeId);
 	switch (NodeType)
 	{
 	case ENKMDialogueNodeType::Entry:
 		return FText::Format(LOCTEXT("EntryNodeTitle", "ENTRY - start here\n{0}"), NodeIdText);
 	case ENKMDialogueNodeType::Line:
-		return FText::Format(LOCTEXT("EmptyLineNodeTitle", "LINE - dialogue beat\n{0}"), NodeIdText);
+		return FText::Format(
+			LOCTEXT("LineNodeTitle", "LINE - {0}\n{1}\n{2}"),
+			SpeakerId.IsNone() ? LOCTEXT("UnsetSpeakerId", "<Speaker not set>") : FText::FromName(SpeakerId),
+			NodeIdText,
+			LocalizationDisplay
+				? FText::FromString(LocalizationDisplay->Label)
+				: LOCTEXT("LocalizationStatusUnavailable", "Translation status unavailable"));
 	case ENKMDialogueNodeType::Branch:
 		return FText::Format(
 			LOCTEXT("BranchNodeTitle", "BRANCH - ordered automatic routes\n{0} cases + default\n{1}"),
@@ -204,10 +464,51 @@ FText UNKMDialogueEdGraphNode::GetNodeTitle(const ENodeTitleType::Type TitleType
 				: LOCTEXT("ChoiceLocalizationStatusUnavailable", "Translation status unavailable"));
 	case ENKMDialogueNodeType::Jump:
 		return FText::Format(LOCTEXT("JumpNodeTitle", "JUMP - same Dialogue\n{0}"), NodeIdText);
+	case ENKMDialogueNodeType::Action:
+		return FText::Format(
+			LOCTEXT("ActionNodeTitle", "ACTION - {0}\n{1}"),
+			ActionId.IsNone() ? LOCTEXT("UnsetActionId", "<Action not set>") : FText::FromName(ActionId),
+			NodeIdText);
+	case ENKMDialogueNodeType::SubDialogue:
+		return FText::Format(
+			LOCTEXT("SubDialogueNodeTitle", "SUB DIALOGUE\n{0}\n{1}"),
+			SubDialogueAsset.IsValid() ? FText::FromString(SubDialogueAsset.GetAssetName()) : LOCTEXT("UnsetSubDialogue", "<Asset not set>"),
+			NodeIdText);
+	case ENKMDialogueNodeType::Return:
+		return FText::Format(LOCTEXT("ReturnNodeTitle", "RETURN - resume caller\n{0}"), NodeIdText);
 	case ENKMDialogueNodeType::End:
 		return FText::Format(LOCTEXT("EndNodeTitle", "END - stop Dialogue\n{0}"), NodeIdText);
 	}
 	return NodeIdText;
+}
+
+FText UNKMDialogueEdGraphNode::GetNodeSourceText() const
+{
+	if (NodeType == ENKMDialogueNodeType::Line)
+	{
+		return SourceText.IsEmpty()
+			? LOCTEXT("LineSourceTextNotSet", "<Source Text not set>")
+			: FText::FromString(SourceText);
+	}
+	if (NodeType == ENKMDialogueNodeType::Choice)
+	{
+		FString ChoiceSourceText;
+		for (int32 ChoiceIndex = 0; ChoiceIndex < Choices.Num(); ++ChoiceIndex)
+		{
+			if (!ChoiceSourceText.IsEmpty())
+			{
+				ChoiceSourceText += LINE_TERMINATOR;
+			}
+			ChoiceSourceText += FString::Printf(
+				TEXT("%d. %s"),
+				ChoiceIndex + 1,
+				Choices[ChoiceIndex].SourceText.IsEmpty()
+					? TEXT("<Source Text not set>")
+					: *Choices[ChoiceIndex].SourceText);
+		}
+		return FText::FromString(ChoiceSourceText);
+	}
+	return FText::GetEmpty();
 }
 
 FText UNKMDialogueEdGraphNode::GetTooltipText() const
@@ -224,6 +525,12 @@ FText UNKMDialogueEdGraphNode::GetTooltipText() const
 		return LOCTEXT("ChoiceNodeTooltip", "Presents localized options and waits for the player to select one route.");
 	case ENKMDialogueNodeType::Jump:
 		return LOCTEXT("JumpNodeTooltip", "Immediately redirects execution to another node in this same Dialogue JSON. It never starts another Dialogue asset.");
+	case ENKMDialogueNodeType::Action:
+		return LOCTEXT("ActionNodeTooltip", "Requests a registered gameplay action, then continues through NEXT FLOW.");
+	case ENKMDialogueNodeType::SubDialogue:
+		return LOCTEXT("SubDialogueNodeTooltip", "Calls another compiled Dialogue asset, then continues through NEXT FLOW when it returns.");
+	case ENKMDialogueNodeType::Return:
+		return LOCTEXT("ReturnNodeTooltip", "Returns from the current sub-dialogue to its caller.");
 	case ENKMDialogueNodeType::End:
 		return LOCTEXT("EndNodeTooltip", "Ends the current Dialogue session.");
 	}
@@ -247,6 +554,9 @@ FLinearColor UNKMDialogueEdGraphNode::GetNodeTitleColor() const
 	case ENKMDialogueNodeType::Choice: return FLinearColor(0.08f, 0.55f, 0.58f);
 	case ENKMDialogueNodeType::Branch: return FLinearColor(0.72f, 0.42f, 0.08f);
 	case ENKMDialogueNodeType::Jump: return FLinearColor(0.42f, 0.18f, 0.65f);
+	case ENKMDialogueNodeType::Action: return FLinearColor(0.65f, 0.28f, 0.08f);
+	case ENKMDialogueNodeType::SubDialogue: return FLinearColor(0.22f, 0.48f, 0.62f);
+	case ENKMDialogueNodeType::Return: return FLinearColor(0.48f, 0.22f, 0.55f);
 	case ENKMDialogueNodeType::End: return FLinearColor(0.62f, 0.10f, 0.12f);
 	}
 	return FLinearColor::Gray;
@@ -288,6 +598,10 @@ void UNKMDialogueEdGraphNode::AutowireNewNode(UEdGraphPin* FromPin)
 void UNKMDialogueEdGraphNode::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+	if (NodeType == ENKMDialogueNodeType::Line)
+	{
+		SynchronizeFormatBindings(SourceText, FormatBindings);
+	}
 	if (NodeType == ENKMDialogueNodeType::Branch)
 	{
 		NormalizeBranchCaseIds();
@@ -295,7 +609,11 @@ void UNKMDialogueEdGraphNode::PostEditChangeProperty(FPropertyChangedEvent& Prop
 	}
 	if (NodeType == ENKMDialogueNodeType::Choice)
 	{
-		NormalizeChoiceIds();
+		for (FNKMDialogueEditorChoice& Choice : Choices)
+		{
+			SynchronizeFormatBindings(Choice.SourceText, Choice.FormatBindings);
+		}
+		LegacyChoiceTextIdMigrationCount += NormalizeChoiceIds();
 		ReconstructNode();
 	}
 	if (UEdGraph* Graph = GetGraph())
@@ -327,10 +645,21 @@ void UNKMDialogueEdGraphNode::NormalizeBranchCaseIds()
 	}
 }
 
-void UNKMDialogueEdGraphNode::NormalizeChoiceIds()
+int32 UNKMDialogueEdGraphNode::NormalizeChoiceIds()
 {
+	int32 MigratedTextIdCount = 0;
 	TSet<FName> UsedChoiceIds;
 	TSet<FName> UsedTextIds;
+	TSet<FName> ReservedCustomTextIds;
+	for (const FNKMDialogueEditorChoice& Choice : Choices)
+	{
+		FName MigratedTextId;
+		if (!Choice.TextId.IsNone() && !TryMigrateLegacyChoiceTextId(NodeId, Choice.TextId, MigratedTextId))
+		{
+			ReservedCustomTextIds.Add(Choice.TextId);
+		}
+	}
+
 	for (int32 ChoiceIndex = 0; ChoiceIndex < Choices.Num(); ++ChoiceIndex)
 	{
 		FNKMDialogueEditorChoice& Choice = Choices[ChoiceIndex];
@@ -341,13 +670,34 @@ void UNKMDialogueEdGraphNode::NormalizeChoiceIds()
 		}
 		UsedChoiceIds.Add(Choice.ChoiceId);
 
+		FName MigratedTextId;
+		if (TryMigrateLegacyChoiceTextId(NodeId, Choice.TextId, MigratedTextId))
+		{
+			Choice.TextId = ReservedCustomTextIds.Contains(MigratedTextId)
+				? NAME_None
+				: MigratedTextId;
+			++MigratedTextIdCount;
+		}
+
 		Suffix = ChoiceIndex + 1;
 		while (Choice.TextId.IsNone() || UsedTextIds.Contains(Choice.TextId))
 		{
-			Choice.TextId = FName(*FString::Printf(TEXT("%s.Text.%02d"), *NodeId.ToString(), Suffix++));
+			Choice.TextId = MakeChoiceTextId(NodeId, Suffix++);
+			if (Choice.TextId.IsNone())
+			{
+				break;
+			}
+			if (ReservedCustomTextIds.Contains(Choice.TextId))
+			{
+				Choice.TextId = NAME_None;
+			}
 		}
-		UsedTextIds.Add(Choice.TextId);
+		if (!Choice.TextId.IsNone())
+		{
+			UsedTextIds.Add(Choice.TextId);
+		}
 	}
+	return MigratedTextIdCount;
 }
 
 UEdGraphPin* UNKMDialogueEdGraphNode::GetInputPin() const
@@ -358,6 +708,25 @@ UEdGraphPin* UNKMDialogueEdGraphNode::GetInputPin() const
 UEdGraphPin* UNKMDialogueEdGraphNode::GetOutputPin(const FName PinName) const
 {
 	return FindPin(PinName, EGPD_Output);
+}
+
+void UNKMDialogueEdGraphNode::RegenerateIdentity()
+{
+	const FString StableToken = FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	NodeId = FName(*FString::Printf(TEXT("Node.%s"), *StableToken));
+	if (NodeType == ENKMDialogueNodeType::Line)
+	{
+		TextId = FName(*FString::Printf(TEXT("Text.%s"), *StableToken));
+	}
+	if (NodeType == ENKMDialogueNodeType::Choice)
+	{
+		for (FNKMDialogueEditorChoice& Choice : Choices)
+		{
+			Choice.TextId = NAME_None;
+		}
+		NormalizeChoiceIds();
+	}
+	CreateNewGuid();
 }
 
 void UNKMDialogueEdGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder& ContextMenuBuilder) const
@@ -380,6 +749,9 @@ void UNKMDialogueEdGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder&
 			break;
 		case ENKMDialogueNodeType::Branch:
 		case ENKMDialogueNodeType::Jump:
+		case ENKMDialogueNodeType::Action:
+		case ENKMDialogueNodeType::SubDialogue:
+		case ENKMDialogueNodeType::Return:
 			Category = LOCTEXT("ControlFlowCategory", "Control Flow");
 			break;
 		}
@@ -390,6 +762,9 @@ void UNKMDialogueEdGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder&
 		case ENKMDialogueNodeType::Choice: Tooltip = LOCTEXT("AddChoiceTooltip", "Add localized options that wait for a player selection."); break;
 		case ENKMDialogueNodeType::Branch: Tooltip = LOCTEXT("AddBranchTooltip", "Add an automatic condition split. Branch is not a player choice."); break;
 		case ENKMDialogueNodeType::Jump: Tooltip = LOCTEXT("AddJumpTooltip", "Add an immediate redirect within this same Dialogue JSON."); break;
+		case ENKMDialogueNodeType::Action: Tooltip = LOCTEXT("AddActionTooltip", "Add a registered gameplay action request."); break;
+		case ENKMDialogueNodeType::SubDialogue: Tooltip = LOCTEXT("AddSubDialogueTooltip", "Call another compiled Dialogue asset and resume afterward."); break;
+		case ENKMDialogueNodeType::Return: Tooltip = LOCTEXT("AddReturnTooltip", "Return from a sub-dialogue to its caller."); break;
 		case ENKMDialogueNodeType::End: Tooltip = LOCTEXT("AddEndTooltip", "Add a node that ends the current Dialogue."); break;
 		}
 		TSharedPtr<FEdGraphSchemaAction_NewNode> Action = MakeShared<FEdGraphSchemaAction_NewNode>(

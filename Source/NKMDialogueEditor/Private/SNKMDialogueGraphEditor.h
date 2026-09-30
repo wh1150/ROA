@@ -8,6 +8,7 @@
 
 class IDetailsView;
 class SBox;
+class SSearchBox;
 class SGraphEditor;
 class SNKMDialogueGraphPalette;
 class STableViewBase;
@@ -22,7 +23,7 @@ struct FNKMDialogueSourceItem
 	int32 RuleIndex = INDEX_NONE;
 };
 
-/** JSON-backed schema v4 Dialogue graph authoring surface. */
+/** JSON-backed Dialogue graph authoring surface. */
 class SNKMDialogueGraphEditor final : public SCompoundWidget
 {
 public:
@@ -43,6 +44,12 @@ private:
 	void HandleGraphSelectionChanged(const TSet<UObject*>& Selection);
 	void DeleteSelectedNodes();
 	bool CanDeleteSelectedNodes() const;
+	void CopySelectedNodes();
+	void CutSelectedNodes();
+	void PasteNodes();
+	void DuplicateSelectedNodes();
+	bool CanCopySelectedNodes() const;
+	bool CanPasteNodes() const;
 	bool SaveCurrentSource(FString& OutError);
 	bool PrepareFileForWrite(const FString& Path, FString& OutError) const;
 	bool RestoreBackup(FString& OutError);
@@ -51,11 +58,11 @@ private:
 	bool LoadLayout(const FString& SourcePath, FString& OutWarning);
 	bool SaveLayout(FString& OutError) const;
 	FString GetLayoutPath(const FString& SourcePath) const;
-	bool CompileRuleSet(FString& OutError);
+	bool CompileDialogueSources(bool bAllSources, FString& OutError);
 	bool ConfirmSaveOrDiscard(const FText& ActionText);
 	void CaptureSavedState(const FString& SourceText);
 	void UpdateDirtyState();
-	bool IsDirty() const { return bSemanticDirty || bLayoutDirty; }
+	bool IsDirty() const { return bSemanticDirty || bLayoutDirty || bChoiceKeyMigrationPending; }
 	void StartWatchingCurrentSource();
 	void StopWatchingCurrentSource();
 	void HandleDirectoryChanged(const TArray<FFileChangeData>& FileChanges);
@@ -72,11 +79,17 @@ private:
 	void HandleCultureChanged(TSharedPtr<FString> Item, ESelectInfo::Type SelectInfo);
 	FReply HandleRefreshTranslationsClicked();
 	FReply HandleNextTranslationIssueClicked();
+	FReply HandleFindNodeClicked();
+	FReply HandlePreviewPathClicked();
+	FReply HandleOpenLocalizationClicked();
 
 	FReply HandleRefreshClicked();
+	FReply HandleNewClicked();
 	FReply HandleReloadClicked();
 	FReply HandleSaveClicked();
 	FReply HandleCompileClicked();
+	FReply HandleMigrateAllClicked();
+	FReply HandleCleanStaleAssetsClicked();
 	FReply HandleRestoreBackupClicked();
 	FReply HandleUndoClicked();
 	FReply HandleRedoClicked();
@@ -96,6 +109,7 @@ private:
 	TSharedPtr<IDetailsView> DetailsView;
 	TSharedPtr<FUICommandList> CommandList;
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> CultureComboBox;
+	TSharedPtr<SSearchBox> NodeSearchBox;
 	TArray<TSharedPtr<FString>> CultureOptions;
 	TSharedPtr<FString> SelectedCulture;
 	FNKMLocalizationTextIndex LocalizationIndex;
@@ -103,6 +117,8 @@ private:
 	FString TranslationSummary;
 	FDelegateHandle GraphChangedHandle;
 	int32 CurrentTranslationIssueIndex = INDEX_NONE;
+	int32 LastSearchMatchIndex = INDEX_NONE;
+	int32 PendingLegacyChoiceKeyMigrationCount = 0;
 	FString StatusMessage;
 	FString LastLayoutWarning;
 	FString SavedSemanticJson;
@@ -114,6 +130,7 @@ private:
 	double ExternalChangeDetectedAt = 0.0;
 	bool bSemanticDirty = false;
 	bool bLayoutDirty = false;
+	bool bChoiceKeyMigrationPending = false;
 	bool bExternalCheckPending = false;
 	bool bExternalChangePending = false;
 	bool bStatusError = false;

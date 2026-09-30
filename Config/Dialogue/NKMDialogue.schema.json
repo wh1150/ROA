@@ -6,7 +6,7 @@
   "additionalProperties": false,
   "required": ["schemaVersion", "dialogueId", "entryNodeId", "presentation", "nodes"],
   "properties": {
-    "schemaVersion": { "const": 4 },
+    "schemaVersion": { "const": 5 },
     "dialogueId": { "type": "string", "minLength": 1 },
     "entryNodeId": { "type": "string", "minLength": 1 },
     "presentation": { "$ref": "#/$defs/dialoguePresentation" },
@@ -71,6 +71,20 @@
         "negate": { "type": "boolean" }
       }
     },
+    "formatArgument": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type", "provider", "key"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "type": {
+          "enum": ["FText", "int64", "double", "ENKMTextGender", "Text", "Integer", "Number", "Gender"],
+          "description": "C++ value type. Legacy aliases remain readable for schema-v5 migration."
+        },
+        "provider": { "type": "string", "minLength": 1 },
+        "key": { "type": "string", "minLength": 1 }
+      }
+    },
     "node": {
       "oneOf": [
         {
@@ -94,10 +108,16 @@
               "required": ["textId", "source"],
               "properties": {
                 "textId": { "type": "string" },
-                "source": { "type": "string" }
+                "source": { "type": "string" },
+                "arguments": {
+                  "type": "array",
+                  "items": { "$ref": "#/$defs/formatArgument" }
+                }
               }
             },
             "presentation": { "$ref": "#/$defs/linePresentation" },
+            "voiceAsset": { "type": "string", "minLength": 1 },
+            "minimumDisplaySeconds": { "type": "number", "minimum": 0 },
             "next": { "type": "string" }
           }
         },
@@ -142,7 +162,11 @@
                     "required": ["textId", "source"],
                     "properties": {
                       "textId": { "type": "string", "minLength": 1 },
-                      "source": { "type": "string", "minLength": 1 }
+                      "source": { "type": "string", "minLength": 1 },
+                      "arguments": {
+                        "type": "array",
+                        "items": { "$ref": "#/$defs/formatArgument" }
+                      }
                     }
                   },
                   "target": { "type": "string", "minLength": 1 }
@@ -158,6 +182,38 @@
             "nodeId": { "type": "string" },
             "type": { "const": "Jump" },
             "target": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["nodeId", "type", "actionId", "next"],
+          "properties": {
+            "nodeId": { "type": "string" },
+            "type": { "const": "Action" },
+            "actionId": { "type": "string", "minLength": 1 },
+            "parameters": {
+              "type": "object",
+              "additionalProperties": { "type": "string" }
+            },
+            "next": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["nodeId", "type", "asset", "next"],
+          "properties": {
+            "nodeId": { "type": "string" },
+            "type": { "const": "SubDialogue" },
+            "asset": { "type": "string", "minLength": 1 },
+            "next": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["nodeId", "type"],
+          "properties": {
+            "nodeId": { "type": "string" },
+            "type": { "const": "Return" }
           }
         },
         {

@@ -1,0 +1,22 @@
+{
+	"schemaVersion": 5,
+	"dialogueId": "Chapter01.NewDialogue",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "NKM.Dialogue.Presentation.Standard",
+		"enterCueTag": "NKM.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "NKM.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.End"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		}
+	]
+}

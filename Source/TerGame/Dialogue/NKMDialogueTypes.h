@@ -13,6 +13,9 @@ enum class ENKMDialogueNodeType : uint8
 	Choice,
 	Branch,
 	Jump,
+	Action,
+	SubDialogue,
+	Return,
 	End
 };
 
@@ -104,6 +107,44 @@ struct TERGAME_API FNKMDialogueBranchCase
 	FName TargetNodeId;
 };
 
+/** Describes how one named FText format argument is resolved at runtime. */
+USTRUCT(BlueprintType)
+struct TERGAME_API FNKMDialogueFormatBinding
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue|Format")
+	FName ArgumentName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue|Format")
+	ENKMTextFormatArgumentType ArgumentType = ENKMTextFormatArgumentType::Text;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue|Format")
+	FName ProviderId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue|Format")
+	FName ValueKey;
+};
+
+/** One stable value key explicitly exposed by a Dialogue context provider. */
+USTRUCT(BlueprintType)
+struct TERGAME_API FNKMDialogueProvidedValueDescriptor
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Dialogue|Provider")
+	FName ValueKey;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Dialogue|Provider")
+	ENKMTextFormatArgumentType ValueType = ENKMTextFormatArgumentType::Text;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Dialogue|Provider")
+	FText DisplayName;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Dialogue|Provider", meta=(MultiLine=true))
+	FText Description;
+};
+
 USTRUCT(BlueprintType)
 struct TERGAME_API FNKMDialogueChoice
 {
@@ -117,6 +158,9 @@ struct TERGAME_API FNKMDialogueChoice
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Choice")
 	FNKMTextRef LabelText;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Choice")
+	TArray<FNKMDialogueFormatBinding> FormatBindings;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Choice")
 	FName TargetNodeId;
@@ -145,6 +189,9 @@ struct TERGAME_API FNKMDialogueNodeData
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue")
 	FNKMTextRef ContentText;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Format")
+	TArray<FNKMDialogueFormatBinding> FormatBindings;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Presentation")
 	FGameplayTag EmotionTag;
 
@@ -153,6 +200,13 @@ struct TERGAME_API FNKMDialogueNodeData
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Presentation")
 	TArray<FNKMDialogueMetadataValue> PresentationData;
+
+	/** Optional localized voice asset. The soft path keeps authoring independent from cook-time residency. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Voice")
+	FSoftObjectPath VoiceAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Voice", meta=(ClampMin="0.0"))
+	float MinimumDisplaySeconds = 0.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Branch")
 	TArray<FNKMDialogueBranchCase> BranchCases;
@@ -165,4 +219,15 @@ struct TERGAME_API FNKMDialogueNodeData
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Jump")
 	FName JumpTargetNodeId;
+
+	/** Registered gameplay action identifier and schema-light payload. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Action")
+	FName ActionId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Action")
+	TArray<FNKMDialogueMetadataValue> ActionData;
+
+	/** Compiled Dialogue asset to call. Execution semantics are supplied by the future runtime runner. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|SubDialogue")
+	FSoftObjectPath SubDialogueAsset;
 };

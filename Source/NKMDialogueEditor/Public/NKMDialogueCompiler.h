@@ -71,7 +71,7 @@ struct NKMDIALOGUEEDITOR_API FNKMDialogueCompileOutput
 class NKMDIALOGUEEDITOR_API FNKMDialogueCompiler
 {
 public:
-	static constexpr int32 CompilerVersion = 3;
+	static constexpr int32 CompilerVersion = 4;
 
 	static bool LoadRuleSet(const FString& RuleSetPath, FNKMDialogueRuleSet& OutRuleSet, FString& OutError);
 	static bool LoadProjectSchema(
@@ -85,6 +85,8 @@ public:
 		FString& OutAssetPath,
 		FString& OutError);
 	static FString ComputeSourceHash(const FString& SourceText);
+	/** Builds the smallest valid current-schema source: an Entry node connected to an End node. */
+	static bool BuildStarterSource(const FString& DialogueId, FString& OutSourceText, FString& OutError);
 
 	/** Parses source data without touching a package. Speaker assets are resolved during CompileFile. */
 	static bool ParseSource(
@@ -96,8 +98,20 @@ public:
 		FString& OutError);
 
 	static FNKMDialogueCompileOutput CompileFile(const FNKMDialogueRule& Rule, const FString& SourcePath);
+	/** Compiles one registered source after checking project-wide generated-path collisions. */
+	static bool CompileSource(
+		const FNKMDialogueRuleSet& RuleSet,
+		int32 RuleIndex,
+		const FString& SourcePath,
+		FNKMDialogueCompileOutput& OutResult,
+		FString& OutError);
 	static bool CompileRuleSet(
 		const FNKMDialogueRuleSet& RuleSet,
 		TArray<FNKMDialogueCompileOutput>& OutResults,
+		FString& OutError);
+	/** Reports generated Dialogue assets whose recorded source no longer exists in the RuleSet. */
+	static bool FindStaleGeneratedAssets(
+		const FNKMDialogueRuleSet& RuleSet,
+		TArray<FString>& OutObjectPaths,
 		FString& OutError);
 };

@@ -3,7 +3,7 @@
   "rules": [
     {
       "id": "GameDialogue",
-      "sourceRoot": "Content/Dialogue/Source",
+      "sourceRoot": "Content/NetKarma/Dialogue/Source",
       "include": "*.dialogue.json",
       "schema": "Config/Dialogue/NKMDialogue.schema.json",
       "outputAssetRoot": "/Game/NetKarma/Data/Dialogue/Scripts",
@@ -14,7 +14,7 @@
       "speakerAssetNamePrefix": "PDA_NKMSpeaker_",
       "createMissingSpeakerAssets": true,
       "localizationDomain": "NKM.Dialogue",
-      "localizationSource": "Content/Localization/Source/Dialogue.json"
+      "localizationSource": "Content/NetKarma/Localization/Source/Dialogue.json"
     }
   ]
 }

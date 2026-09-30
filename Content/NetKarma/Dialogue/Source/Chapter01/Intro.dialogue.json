@@ -1,5 +1,5 @@
 {
-	"schemaVersion": 4,
+	"schemaVersion": 5,
 	"dialogueId": "Chapter01.Intro",
 	"entryNodeId": "Node.Entry",
 	"presentation":
@@ -28,7 +28,7 @@
 				"emotion": "NKM.Dialogue.Emotion.Neutral",
 				"textFormat": "Plain"
 			},
-			"next": "Node.7EB7CE954F76A1667058E69C363AEDCA"
+			"next": "Node_14913FC240E7ADD7FE88A0BB0F12BACD"
 		},
 		{
 			"nodeId": "Node.12F642774336B063F9865DB7D7221D41",
@@ -83,6 +83,30 @@
 		{
 			"nodeId": "Node.50BB51FB49E8EB1922863695E74CA0A9",
 			"type": "End"
+		},
+		{
+			"nodeId": "Node_14913FC240E7ADD7FE88A0BB0F12BACD",
+			"type": "Line",
+			"speakerId": "Speaker.Guide",
+			"text":
+			{
+				"textId": "Text_14913FC240E7ADD7FE88A0BB0F12BACD",
+				"source": "어쩌구 저쩌 {PlayerName}",
+				"arguments": [
+					{
+						"name": "PlayerName",
+						"type": "FText",
+						"provider": "BP_TestProvider",
+						"key": "PlayerName"
+					}
+				]
+			},
+			"presentation":
+			{
+				"emotion": "NKM.Dialogue.Emotion.Neutral",
+				"textFormat": "Plain"
+			},
+			"next": "Node.7EB7CE954F76A1667058E69C363AEDCA"
 		}
 	]
 }

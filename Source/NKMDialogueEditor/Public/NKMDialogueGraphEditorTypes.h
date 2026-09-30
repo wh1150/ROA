@@ -61,6 +61,9 @@ struct NKMDIALOGUEEDITOR_API FNKMDialogueEditorChoice
 
 	UPROPERTY(EditAnywhere, Category="Choice", meta=(MultiLine=true))
 	FString SourceText;
+
+	UPROPERTY(EditAnywhere, Category="Choice|Format", meta=(TitleProperty="ArgumentName"))
+	TArray<FNKMDialogueFormatBinding> FormatBindings;
 };
 
 /** Transient graph document. The JSON file remains the only authoring source of truth. */
@@ -95,7 +98,7 @@ private:
 	int32 NextSourceOrder = 0;
 };
 
-/** Editable representation of one schema v4 node. Flow targets are owned by graph pin links. */
+/** Editable representation of one current-schema node. Flow targets are owned by graph pin links. */
 UCLASS()
 class NKMDIALOGUEEDITOR_API UNKMDialogueEdGraphNode : public UEdGraphNode
 {
@@ -115,6 +118,14 @@ public:
 	static const FName TargetPinName;
 	static FName MakeCasePinName(FName CaseId);
 	static FName MakeChoicePinName(FName ChoiceId);
+	static FName MakeChoiceTextId(FName NodeId, int32 Suffix);
+	static bool TryMigrateLegacyChoiceTextId(FName NodeId, FName TextId, FName& OutMigratedTextId);
+	/** Rewrites legacy generated Choice text IDs in one Dialogue JSON string. Unchanged input is returned verbatim. */
+	static bool MigrateLegacyChoiceTextIdsInJson(
+		const FString& SourceJson,
+		FString& OutMigratedJson,
+		int32& OutMigratedTextIdCount,
+		FString& OutError);
 
 	UPROPERTY(VisibleAnywhere, Category="Node")
 	ENKMDialogueNodeType NodeType = ENKMDialogueNodeType::Line;
@@ -131,6 +142,9 @@ public:
 	UPROPERTY(EditAnywhere, Category="Line", meta=(MultiLine=true, EditCondition="NodeType == ENKMDialogueNodeType::Line", EditConditionHides))
 	FString SourceText;
 
+	UPROPERTY(EditAnywhere, Category="Line|Format", meta=(EditCondition="NodeType == ENKMDialogueNodeType::Line", EditConditionHides, TitleProperty="ArgumentName"))
+	TArray<FNKMDialogueFormatBinding> FormatBindings;
+
 	UPROPERTY(EditAnywhere, Category="Line|Presentation", meta=(EditCondition="NodeType == ENKMDialogueNodeType::Line", EditConditionHides, Categories="NKM.Dialogue.Emotion"))
 	FGameplayTag EmotionTag;
 
@@ -143,6 +157,12 @@ public:
 	UPROPERTY(EditAnywhere, Category="Line|Presentation", meta=(EditCondition="NodeType == ENKMDialogueNodeType::Line", EditConditionHides))
 	ENKMDialogueEditorTextFormat TextFormat = ENKMDialogueEditorTextFormat::Plain;
 
+	UPROPERTY(EditAnywhere, Category="Line|Voice", meta=(EditCondition="NodeType == ENKMDialogueNodeType::Line", EditConditionHides, AllowedClasses="/Script/Engine.SoundBase"))
+	FSoftObjectPath VoiceAsset;
+
+	UPROPERTY(EditAnywhere, Category="Line|Voice", meta=(EditCondition="NodeType == ENKMDialogueNodeType::Line", EditConditionHides, ClampMin="0.0"))
+	float MinimumDisplaySeconds = 0.0f;
+
 	/** Ordered automatic routes. The first passing case wins. */
 	UPROPERTY(EditAnywhere, Category="Branch", meta=(EditCondition="NodeType == ENKMDialogueNodeType::Branch", EditConditionHides, TitleProperty="CaseId"))
 	TArray<FNKMDialogueEditorBranchCase> BranchCases;
@@ -150,14 +170,25 @@ public:
 	UPROPERTY(EditAnywhere, Category="Choice", meta=(EditCondition="NodeType == ENKMDialogueNodeType::Choice", EditConditionHides, TitleProperty="ChoiceId"))
 	TArray<FNKMDialogueEditorChoice> Choices;
 
+	UPROPERTY(EditAnywhere, Category="Action", meta=(EditCondition="NodeType == ENKMDialogueNodeType::Action", EditConditionHides))
+	FName ActionId;
+
+	UPROPERTY(EditAnywhere, Category="Action", meta=(EditCondition="NodeType == ENKMDialogueNodeType::Action", EditConditionHides))
+	TMap<FName, FName> ActionParameters;
+
+	UPROPERTY(EditAnywhere, Category="SubDialogue", meta=(EditCondition="NodeType == ENKMDialogueNodeType::SubDialogue", EditConditionHides, AllowedClasses="/Script/TerGame.NKMDialogueScriptDataAsset"))
+	FSoftObjectPath SubDialogueAsset;
+
 	UPROPERTY()
 	int32 SourceOrder = INDEX_NONE;
 
 	virtual void AllocateDefaultPins() override;
+	virtual void ReconstructNode() override;
 	virtual void PostPlacedNewNode() override;
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual FText GetTooltipText() const override;
 	virtual FLinearColor GetNodeTitleColor() const override;
+	FText GetNodeSourceText() const;
 	virtual void AutowireNewNode(UEdGraphPin* FromPin) override;
 	static void SetLocalizationStatus(UNKMDialogueEdGraphNode* Node, const FString& Label, const FLinearColor& Color);
 	static void ClearLocalizationStatus();
@@ -168,10 +199,14 @@ public:
 
 	UEdGraphPin* GetInputPin() const;
 	UEdGraphPin* GetOutputPin(FName PinName) const;
+	void RegenerateIdentity();
+	int32 GetLegacyChoiceTextIdMigrationCount() const { return LegacyChoiceTextIdMigrationCount; }
 
 private:
 	void NormalizeBranchCaseIds();
-	void NormalizeChoiceIds();
+	int32 NormalizeChoiceIds();
+
+	int32 LegacyChoiceTextIdMigrationCount = 0;
 };
 
 UCLASS()

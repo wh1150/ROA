@@ -3,6 +3,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Dialogue/NKMDialogueGameplayTags.h"
 #include "Dialogue/NKMDialogueScriptDataAsset.h"
+#include "Dialogue/NKMDialogueSettings.h"
 #include "Dialogue/NKMDialogueSpeakerDataAsset.h"
 #include "Dom/JsonObject.h"
 #include "GameplayTagsManager.h"
@@ -17,6 +18,7 @@
 #include "Modules/ModuleManager.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 #include "SourceControlOperations.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
@@ -54,6 +56,147 @@ namespace NKMDialogueCompilerPrivate
 		if (!Object.IsValid() || !Object->TryGetStringField(Field, OutValue) || OutValue.IsEmpty())
 		{
 			OutError = FString::Printf(TEXT("Missing or empty string field '%s'."), Field);
+			return false;
+		}
+		return true;
+	}
+
+	bool ParseFormatArgumentType(
+		const FString& Value,
+		ENKMTextFormatArgumentType& OutType)
+	{
+		if (Value == TEXT("FText") || Value == TEXT("Text"))
+		{
+			OutType = ENKMTextFormatArgumentType::Text;
+			return true;
+		}
+		if (Value == TEXT("int64") || Value == TEXT("Integer"))
+		{
+			OutType = ENKMTextFormatArgumentType::Integer;
+			return true;
+		}
+		if (Value == TEXT("double") || Value == TEXT("Number"))
+		{
+			OutType = ENKMTextFormatArgumentType::Number;
+			return true;
+		}
+		if (Value == TEXT("ENKMTextGender") || Value == TEXT("Gender"))
+		{
+			OutType = ENKMTextFormatArgumentType::Gender;
+			return true;
+		}
+		return false;
+	}
+
+	bool ParseFormatBindings(
+		const TSharedPtr<FJsonObject>& TextObject,
+		const FString& SourceText,
+		const bool bRequireCompleteBindings,
+		TArray<FNKMDialogueFormatBinding>& OutBindings,
+		FString& OutError)
+	{
+		const FTextFormat Format = FTextFormat::FromString(SourceText);
+		if (!Format.IsValid())
+		{
+			OutError = TEXT("Dialogue source contains an invalid FText format pattern.");
+			return false;
+		}
+
+		TArray<FString> FormatArgumentNames;
+		Format.GetFormatArgumentNames(FormatArgumentNames);
+		TSet<FName> RequiredNames;
+		for (const FString& ArgumentName : FormatArgumentNames)
+		{
+			RequiredNames.Add(FName(*ArgumentName));
+		}
+
+		const TArray<TSharedPtr<FJsonValue>>* JsonBindings = nullptr;
+		if (!TextObject->TryGetArrayField(TEXT("arguments"), JsonBindings))
+		{
+			if (TextObject->HasField(TEXT("arguments")))
+			{
+				OutError = TEXT("Text arguments must be an array.");
+				return false;
+			}
+			if (bRequireCompleteBindings && !RequiredNames.IsEmpty())
+			{
+				OutError = TEXT("Formatted text requires an arguments array.");
+				return false;
+			}
+			return true;
+		}
+
+		TSet<FName> BoundNames;
+		for (int32 BindingIndex = 0; BindingIndex < JsonBindings->Num(); ++BindingIndex)
+		{
+			const TSharedPtr<FJsonObject> BindingObject = (*JsonBindings)[BindingIndex].IsValid()
+				? (*JsonBindings)[BindingIndex]->AsObject()
+				: nullptr;
+			FString Name;
+			FString Type;
+			FString Provider;
+			FString Key;
+			if (!ReadRequiredString(BindingObject, TEXT("name"), Name, OutError)
+				|| !ReadRequiredString(BindingObject, TEXT("type"), Type, OutError)
+				|| !ReadRequiredString(BindingObject, TEXT("provider"), Provider, OutError)
+				|| !ReadRequiredString(BindingObject, TEXT("key"), Key, OutError))
+			{
+				OutError = FString::Printf(TEXT("Format argument %d: %s"), BindingIndex, *OutError);
+				return false;
+			}
+
+			FNKMDialogueFormatBinding& Binding = OutBindings.AddDefaulted_GetRef();
+			Binding.ArgumentName = FName(*Name);
+			Binding.ProviderId = FName(*Provider);
+			Binding.ValueKey = FName(*Key);
+			if (!ParseFormatArgumentType(Type, Binding.ArgumentType))
+			{
+				OutError = FString::Printf(TEXT("Format argument '%s' has unsupported type '%s'."), *Name, *Type);
+				return false;
+			}
+
+			const UNKMDialogueSettings* DialogueSettings = GetDefault<UNKMDialogueSettings>();
+			if (!DialogueSettings->Providers.IsEmpty())
+			{
+				TArray<FNKMDialogueProvidedValueDescriptor> Descriptors;
+				FText ProviderError;
+				if (!DialogueSettings->GetProviderValueDescriptors(
+					Binding.ProviderId, Descriptors, ProviderError))
+				{
+					OutError = FString::Printf(
+						TEXT("Format argument '%s': %s"), *Name, *ProviderError.ToString());
+					return false;
+				}
+				const bool bCompatibleValue = Descriptors.ContainsByPredicate(
+					[&Binding](const FNKMDialogueProvidedValueDescriptor& Descriptor)
+					{
+						return Descriptor.ValueKey == Binding.ValueKey
+							&& Descriptor.ValueType == Binding.ArgumentType;
+					});
+				if (!bCompatibleValue)
+				{
+					OutError = FString::Printf(
+						TEXT("Format argument '%s': provider '%s' does not expose key '%s' as the selected C++ type."),
+						*Name, *Provider, *Key);
+					return false;
+				}
+			}
+			if (BoundNames.Contains(Binding.ArgumentName))
+			{
+				OutError = FString::Printf(TEXT("Format argument '%s' is bound more than once."), *Name);
+				return false;
+			}
+			BoundNames.Add(Binding.ArgumentName);
+		}
+
+		bool bArgumentsMatch = BoundNames.Num() == RequiredNames.Num();
+		for (const FName RequiredName : RequiredNames)
+		{
+			bArgumentsMatch &= BoundNames.Contains(RequiredName);
+		}
+		if (!bArgumentsMatch)
+		{
+			OutError = TEXT("Text format arguments do not match the source pattern.");
 			return false;
 		}
 		return true;
@@ -609,6 +752,55 @@ FString FNKMDialogueCompiler::ComputeSourceHash(const FString& SourceText)
 	return Hash.ToString();
 }
 
+bool FNKMDialogueCompiler::BuildStarterSource(
+	const FString& DialogueId,
+	FString& OutSourceText,
+	FString& OutError)
+{
+	OutSourceText.Reset();
+	OutError.Reset();
+	const FString NormalizedDialogueId = DialogueId.TrimStartAndEnd();
+	if (NormalizedDialogueId.IsEmpty())
+	{
+		OutError = TEXT("DialogueId cannot be empty.");
+		return false;
+	}
+
+	const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+	Root->SetNumberField(TEXT("schemaVersion"), UNKMDialogueScriptDataAsset::SupportedSchemaVersion);
+	Root->SetStringField(TEXT("dialogueId"), NormalizedDialogueId);
+	Root->SetStringField(TEXT("entryNodeId"), TEXT("Node.Entry"));
+
+	const TSharedRef<FJsonObject> Presentation = MakeShared<FJsonObject>();
+	Presentation->SetStringField(TEXT("styleTag"), NKMDialogueTags::Presentation_Standard.GetTag().ToString());
+	Presentation->SetStringField(
+		TEXT("enterCueTag"), NKMDialogueTags::Presentation_Standard_Enter_Default.GetTag().ToString());
+	Presentation->SetStringField(
+		TEXT("exitCueTag"), NKMDialogueTags::Presentation_Standard_Exit_Default.GetTag().ToString());
+	Root->SetObjectField(TEXT("presentation"), Presentation);
+
+	const TSharedRef<FJsonObject> EntryNode = MakeShared<FJsonObject>();
+	EntryNode->SetStringField(TEXT("nodeId"), TEXT("Node.Entry"));
+	EntryNode->SetStringField(TEXT("type"), TEXT("Entry"));
+	EntryNode->SetStringField(TEXT("next"), TEXT("Node.End"));
+	const TSharedRef<FJsonObject> EndNode = MakeShared<FJsonObject>();
+	EndNode->SetStringField(TEXT("nodeId"), TEXT("Node.End"));
+	EndNode->SetStringField(TEXT("type"), TEXT("End"));
+	Root->SetArrayField(TEXT("nodes"), {
+		MakeShared<FJsonValueObject>(EntryNode),
+		MakeShared<FJsonValueObject>(EndNode)});
+
+	const TSharedRef<TJsonWriter<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>> Writer =
+		TJsonWriterFactory<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>::Create(&OutSourceText);
+	if (!FJsonSerializer::Serialize(Root, Writer))
+	{
+		OutSourceText.Reset();
+		OutError = TEXT("Failed to serialize the new Dialogue JSON.");
+		return false;
+	}
+	return true;
+}
+
 bool FNKMDialogueCompiler::ParseSource(
 	const FString& SourceText,
 	const FNKMDialogueRule& Rule,
@@ -637,7 +829,8 @@ bool FNKMDialogueCompiler::ParseSource(
 	const TSharedPtr<FJsonObject>* PresentationObject = nullptr;
 	const TArray<TSharedPtr<FJsonValue>>* JsonNodes = nullptr;
 	if (!Root->TryGetNumberField(TEXT("schemaVersion"), SchemaVersion)
-		|| static_cast<int32>(SchemaVersion) != Schema.SchemaVersion
+		|| static_cast<int32>(SchemaVersion) < UNKMDialogueScriptDataAsset::MinimumSupportedSchemaVersion
+		|| static_cast<int32>(SchemaVersion) > Schema.SchemaVersion
 		|| Schema.SchemaVersion != UNKMDialogueScriptDataAsset::SupportedSchemaVersion
 		|| !NKMDialogueCompilerPrivate::ReadRequiredString(Root, TEXT("dialogueId"), DialogueId, OutError)
 		|| !NKMDialogueCompilerPrivate::ReadRequiredString(Root, TEXT("entryNodeId"), EntryNodeId, OutError)
@@ -646,10 +839,11 @@ bool FNKMDialogueCompiler::ParseSource(
 	{
 		if (OutError.IsEmpty())
 		{
-			OutError = TEXT("Dialogue requires schemaVersion 4, presentation, and nodes.");
+			OutError = TEXT("Dialogue requires a supported schemaVersion, presentation, and nodes.");
 		}
 		return false;
 	}
+	const int32 SourceSchemaVersion = static_cast<int32>(SchemaVersion);
 
 	FString StyleTag;
 	FString EnterCueTag;
@@ -735,6 +929,16 @@ bool FNKMDialogueCompiler::ParseSource(
 			{
 				return false;
 			}
+			if (!NKMDialogueCompilerPrivate::ParseFormatBindings(
+					*TextObject,
+					Source,
+					SourceSchemaVersion >= 5,
+					Node.FormatBindings,
+					OutError))
+			{
+				OutError = FString::Printf(TEXT("Line '%s': %s"), *NodeId, *OutError);
+				return false;
+			}
 
 			Node.SpeakerId = FName(*SpeakerId);
 			Node.NextNodeId = FName(*Next);
@@ -790,6 +994,27 @@ bool FNKMDialogueCompiler::ParseSource(
 				Metadata.Type = ENKMDialogueMetadataValueType::Name;
 				Metadata.NameValue = FName(*TextFormat);
 			}
+
+			FString VoiceAsset;
+			if (NodeObject->TryGetStringField(TEXT("voiceAsset"), VoiceAsset))
+			{
+				Node.VoiceAsset = FSoftObjectPath(VoiceAsset);
+				if (!Node.VoiceAsset.IsValid())
+				{
+					OutError = FString::Printf(TEXT("Line '%s' has an invalid voiceAsset path."), *NodeId);
+					return false;
+				}
+			}
+			double MinimumDisplaySeconds = 0.0;
+			if (NodeObject->TryGetNumberField(TEXT("minimumDisplaySeconds"), MinimumDisplaySeconds))
+			{
+				if (MinimumDisplaySeconds < 0.0)
+				{
+					OutError = FString::Printf(TEXT("Line '%s' minimumDisplaySeconds cannot be negative."), *NodeId);
+					return false;
+				}
+				Node.MinimumDisplaySeconds = static_cast<float>(MinimumDisplaySeconds);
+			}
 		}
 		else if (Type == TEXT("Choice"))
 		{
@@ -834,6 +1059,17 @@ bool FNKMDialogueCompiler::ParseSource(
 				Choice.TextId = FName(*TextId);
 				Choice.LabelText = FNKMTextRef(Rule.LocalizationDomain, TextId);
 				Choice.TargetNodeId = FName(*Target);
+				if (!NKMDialogueCompilerPrivate::ParseFormatBindings(
+						*TextObject,
+						Source,
+						SourceSchemaVersion >= 5,
+						Choice.FormatBindings,
+						OutError))
+				{
+					OutError = FString::Printf(
+						TEXT("Choice '%s' option '%s': %s"), *NodeId, *ChoiceId, *OutError);
+					return false;
+				}
 
 				FNKMDialogueLocalizationSourceRecord& LocalizationRecord =
 					OutLocalizationRecords.AddDefaulted_GetRef();
@@ -906,6 +1142,58 @@ bool FNKMDialogueCompiler::ParseSource(
 				return false;
 			}
 			Node.JumpTargetNodeId = FName(*Target);
+		}
+		else if (Type == TEXT("Action"))
+		{
+			Node.Type = ENKMDialogueNodeType::Action;
+			FString ActionId;
+			FString Next;
+			if (!NKMDialogueCompilerPrivate::ReadRequiredString(NodeObject, TEXT("actionId"), ActionId, OutError)
+				|| !NKMDialogueCompilerPrivate::ReadRequiredString(NodeObject, TEXT("next"), Next, OutError))
+			{
+				return false;
+			}
+			Node.ActionId = FName(*ActionId);
+			Node.NextNodeId = FName(*Next);
+			const TSharedPtr<FJsonObject>* Parameters = nullptr;
+			if (NodeObject->TryGetObjectField(TEXT("parameters"), Parameters))
+			{
+				for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : (*Parameters)->Values)
+				{
+					FString Value;
+					if (!Pair.Value.IsValid() || !Pair.Value->TryGetString(Value))
+					{
+						OutError = FString::Printf(TEXT("Action '%s' parameter '%s' must be a string."), *NodeId, *Pair.Key);
+						return false;
+					}
+					FNKMDialogueMetadataValue& Parameter = Node.ActionData.AddDefaulted_GetRef();
+					Parameter.FieldId = FName(*Pair.Key);
+					Parameter.Type = ENKMDialogueMetadataValueType::Name;
+					Parameter.NameValue = FName(*Value);
+				}
+			}
+		}
+		else if (Type == TEXT("SubDialogue"))
+		{
+			Node.Type = ENKMDialogueNodeType::SubDialogue;
+			FString AssetPath;
+			FString Next;
+			if (!NKMDialogueCompilerPrivate::ReadRequiredString(NodeObject, TEXT("asset"), AssetPath, OutError)
+				|| !NKMDialogueCompilerPrivate::ReadRequiredString(NodeObject, TEXT("next"), Next, OutError))
+			{
+				return false;
+			}
+			Node.SubDialogueAsset = FSoftObjectPath(AssetPath);
+			Node.NextNodeId = FName(*Next);
+			if (!Node.SubDialogueAsset.IsValid())
+			{
+				OutError = FString::Printf(TEXT("SubDialogue '%s' has an invalid asset path."), *NodeId);
+				return false;
+			}
+		}
+		else if (Type == TEXT("Return"))
+		{
+			Node.Type = ENKMDialogueNodeType::Return;
 		}
 		else if (Type == TEXT("End"))
 		{
@@ -1116,4 +1404,105 @@ bool FNKMDialogueCompiler::CompileRuleSet(
 		OutError = TEXT("One or more dialogue sources failed to compile.");
 	}
 	return bAllSucceeded;
+}
+
+bool FNKMDialogueCompiler::CompileSource(
+	const FNKMDialogueRuleSet& RuleSet,
+	const int32 RuleIndex,
+	const FString& SourcePath,
+	FNKMDialogueCompileOutput& OutResult,
+	FString& OutError)
+{
+	if (!RuleSet.Rules.IsValidIndex(RuleIndex))
+	{
+		OutError = TEXT("Dialogue source references an invalid rule index.");
+		return false;
+	}
+
+	const FString RequestedSource = NKMDialogueCompilerPrivate::ResolveProjectPath(SourcePath);
+	TMap<FString, FString> SourceByGeneratedPath;
+	bool bRegistered = false;
+	for (int32 CurrentRuleIndex = 0; CurrentRuleIndex < RuleSet.Rules.Num(); ++CurrentRuleIndex)
+	{
+		const FNKMDialogueRule& Rule = RuleSet.Rules[CurrentRuleIndex];
+		TArray<FString> Sources;
+		if (!DiscoverSources(Rule, Sources, OutError))
+		{
+			return false;
+		}
+		for (const FString& DiscoveredSource : Sources)
+		{
+			const FString ResolvedSource = NKMDialogueCompilerPrivate::ResolveProjectPath(DiscoveredSource);
+			FString GeneratedPath;
+			if (!BuildOutputAssetPath(Rule, ResolvedSource, GeneratedPath, OutError))
+			{
+				return false;
+			}
+			if (const FString* ExistingSource = SourceByGeneratedPath.Find(GeneratedPath))
+			{
+				OutError = FString::Printf(
+					TEXT("Dialogue sources '%s' and '%s' map to the same generated asset '%s'."),
+					**ExistingSource, *ResolvedSource, *GeneratedPath);
+				return false;
+			}
+			SourceByGeneratedPath.Add(GeneratedPath, ResolvedSource);
+			bRegistered |= CurrentRuleIndex == RuleIndex
+				&& ResolvedSource.Equals(RequestedSource, ESearchCase::IgnoreCase);
+		}
+	}
+	if (!bRegistered)
+	{
+		OutError = FString::Printf(TEXT("Dialogue source is not registered by the selected rule: '%s'."), *RequestedSource);
+		return false;
+	}
+
+	OutResult = CompileFile(RuleSet.Rules[RuleIndex], RequestedSource);
+	if (OutResult.Result == ENKMDialogueCompileResult::Failed)
+	{
+		OutError = OutResult.Error;
+		return false;
+	}
+	return true;
+}
+
+bool FNKMDialogueCompiler::FindStaleGeneratedAssets(
+	const FNKMDialogueRuleSet& RuleSet,
+	TArray<FString>& OutObjectPaths,
+	FString& OutError)
+{
+	OutObjectPaths.Reset();
+	TSet<FString> RegisteredSources;
+	TSet<FName> RuleIds;
+	for (const FNKMDialogueRule& Rule : RuleSet.Rules)
+	{
+		RuleIds.Add(Rule.Id);
+		TArray<FString> Sources;
+		if (!DiscoverSources(Rule, Sources, OutError))
+		{
+			return false;
+		}
+		for (const FString& Source : Sources)
+		{
+			RegisteredSources.Add(NKMDialogueCompilerPrivate::ResolveProjectPath(Source).ToLower());
+		}
+	}
+
+	TArray<FAssetData> Assets;
+	FAssetRegistryModule::GetRegistry().GetAssetsByClass(
+		UNKMDialogueScriptDataAsset::StaticClass()->GetClassPathName(), Assets, true);
+	for (const FAssetData& AssetData : Assets)
+	{
+		const UNKMDialogueScriptDataAsset* Asset = Cast<UNKMDialogueScriptDataAsset>(AssetData.GetAsset());
+		if (!Asset || Asset->GeneratedSourcePath.IsEmpty() || !RuleIds.Contains(Asset->GeneratedRuleId))
+		{
+			continue;
+		}
+		const FString SourcePath = NKMDialogueCompilerPrivate::ResolveProjectPath(Asset->GeneratedSourcePath).ToLower();
+		if (!RegisteredSources.Contains(SourcePath) || !FPaths::FileExists(SourcePath))
+		{
+			OutObjectPaths.Add(AssetData.GetObjectPathString());
+		}
+	}
+	OutObjectPaths.Sort();
+	return true;
 }

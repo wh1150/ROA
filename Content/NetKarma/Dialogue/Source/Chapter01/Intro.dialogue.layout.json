@@ -5,12 +5,12 @@
 		{
 			"nodeId": "Node.12F642774336B063F9865DB7D7221D41",
 			"x": 1024,
-			"y": -96
+			"y": -144
 		},
 		{
 			"nodeId": "Node.50BB51FB49E8EB1922863695E74CA0A9",
-			"x": 1008,
-			"y": 64
+			"x": 1024,
+			"y": 0
 		},
 		{
 			"nodeId": "Node.7EB7CE954F76A1667058E69C363AEDCA",
@@ -29,13 +29,18 @@
 		},
 		{
 			"nodeId": "Node.Entry",
-			"x": -320,
-			"y": -32
+			"x": -672,
+			"y": 16
 		},
 		{
 			"nodeId": "Node.Greeting",
-			"x": -64,
-			"y": -32
+			"x": -464,
+			"y": -16
+		},
+		{
+			"nodeId": "Node_14913FC240E7ADD7FE88A0BB0F12BACD",
+			"x": -208,
+			"y": -16
 		}
 	]
 }

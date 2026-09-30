@@ -21,10 +21,12 @@ public class NKMDialogueEditor : ModuleRules
 			new string[]
 			{
 				"AssetRegistry",
+				"ApplicationCore",
 				"DirectoryWatcher",
 				"EditorStyle",
 				"GraphEditor",
 				"DeveloperSettings",
+				"DesktopPlatform",
 				"InputCore",
 				"Json",
 				"LevelEditor",
