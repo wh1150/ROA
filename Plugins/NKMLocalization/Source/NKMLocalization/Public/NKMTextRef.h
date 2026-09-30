@@ -1,8 +1,51 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Internationalization/Text.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "NKMTextRef.generated.h"
+
+UENUM(BlueprintType)
+enum class ENKMTextFormatArgumentType : uint8
+{
+	Text UMETA(DisplayName="FText"),
+	Integer UMETA(DisplayName="int64"),
+	Number UMETA(DisplayName="double"),
+	Gender UMETA(DisplayName="ENKMTextGender")
+};
+
+UENUM(BlueprintType)
+enum class ENKMTextGender : uint8
+{
+	Masculine,
+	Feminine,
+	Neuter
+};
+
+/** A named, typed value supplied to an Unreal FText format pattern. */
+USTRUCT(BlueprintType)
+struct NKMLOCALIZATION_API FNKMTextFormatArgument
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Localization")
+	FString ArgumentName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Localization")
+	ENKMTextFormatArgumentType ArgumentType = ENKMTextFormatArgumentType::Text;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Localization")
+	FText TextValue;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Localization")
+	int64 IntegerValue = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Localization")
+	double NumberValue = 0.0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Localization")
+	ENKMTextGender GenderValue = ENKMTextGender::Neuter;
+};
 
 USTRUCT(BlueprintType)
 struct NKMLOCALIZATION_API FNKMTextRef
@@ -54,6 +97,26 @@ class NKMLOCALIZATION_API UNKMLocalizationTextLibrary : public UBlueprintFunctio
 public:
 	UFUNCTION(BlueprintPure, Category="NKM|Localization")
 	static FText ResolveTextReference(const FNKMTextRef& TextReference);
+
+	/** Resolve a String Table entry and format named text, numeric, plural, and gender arguments. */
+	UFUNCTION(BlueprintPure, Category="NKM|Localization")
+	static FText FormatTextReference(const FNKMTextRef& TextReference, const TArray<FNKMTextFormatArgument>& Arguments);
+
+	/** Format any FText using Unreal's named FTextFormat/ICU syntax. */
+	UFUNCTION(BlueprintPure, Category="NKM|Localization")
+	static FText FormatText(const FText& Pattern, const TArray<FNKMTextFormatArgument>& Arguments);
+
+	UFUNCTION(BlueprintPure, Category="NKM|Localization", meta=(DisplayName="Make NKM Text Format Argument"))
+	static FNKMTextFormatArgument MakeTextArgument(const FString& ArgumentName, const FText& Value);
+
+	UFUNCTION(BlueprintPure, Category="NKM|Localization", meta=(DisplayName="Make NKM Integer Format Argument"))
+	static FNKMTextFormatArgument MakeIntegerArgument(const FString& ArgumentName, int64 Value);
+
+	UFUNCTION(BlueprintPure, Category="NKM|Localization", meta=(DisplayName="Make NKM Number Format Argument"))
+	static FNKMTextFormatArgument MakeNumberArgument(const FString& ArgumentName, double Value);
+
+	UFUNCTION(BlueprintPure, Category="NKM|Localization", meta=(DisplayName="Make NKM Gender Format Argument"))
+	static FNKMTextFormatArgument MakeGenderArgument(const FString& ArgumentName, ENKMTextGender Value);
 
 	UFUNCTION(BlueprintPure, Category="NKM|Localization")
 	static bool ParseTextReference(const FString& Value, FName DefaultTableId, FNKMTextRef& OutReference);

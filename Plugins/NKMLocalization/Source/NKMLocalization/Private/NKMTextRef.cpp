@@ -9,6 +9,50 @@
 
 namespace
 {
+	ETextGender ToTextGender(const ENKMTextGender Gender)
+	{
+		switch (Gender)
+		{
+		case ENKMTextGender::Masculine:
+			return ETextGender::Masculine;
+		case ENKMTextGender::Feminine:
+			return ETextGender::Feminine;
+		default:
+			return ETextGender::Neuter;
+		}
+	}
+
+	FFormatNamedArguments MakeFormatArguments(const TArray<FNKMTextFormatArgument>& Arguments)
+	{
+		FFormatNamedArguments Result;
+		for (const FNKMTextFormatArgument& Argument : Arguments)
+		{
+			if (Argument.ArgumentName.IsEmpty())
+			{
+				continue;
+			}
+
+			switch (Argument.ArgumentType)
+			{
+			case ENKMTextFormatArgumentType::Text:
+				Result.Add(Argument.ArgumentName, Argument.TextValue);
+				break;
+			case ENKMTextFormatArgumentType::Integer:
+				Result.Add(Argument.ArgumentName, Argument.IntegerValue);
+				break;
+			case ENKMTextFormatArgumentType::Number:
+				Result.Add(Argument.ArgumentName, Argument.NumberValue);
+				break;
+			case ENKMTextFormatArgumentType::Gender:
+				Result.Add(Argument.ArgumentName, ToTextGender(Argument.GenderValue));
+				break;
+			default:
+				break;
+			}
+		}
+		return Result;
+	}
+
 	bool IsValidAlias(const FString& Alias)
 	{
 		if (!GetDefault<UNKMLocalizationSettings>()->IsAllowedTableId(Alias))
@@ -150,6 +194,64 @@ bool FNKMTextRef::ImportTextItem(const TCHAR*& Buffer, const int32 PortFlags, UO
 FText UNKMLocalizationTextLibrary::ResolveTextReference(const FNKMTextRef& TextReference)
 {
 	return TextReference.Resolve();
+}
+
+FText UNKMLocalizationTextLibrary::FormatTextReference(
+	const FNKMTextRef& TextReference,
+	const TArray<FNKMTextFormatArgument>& Arguments)
+{
+	return FormatText(TextReference.Resolve(), Arguments);
+}
+
+FText UNKMLocalizationTextLibrary::FormatText(
+	const FText& Pattern,
+	const TArray<FNKMTextFormatArgument>& Arguments)
+{
+	return FText::Format(Pattern, MakeFormatArguments(Arguments));
+}
+
+FNKMTextFormatArgument UNKMLocalizationTextLibrary::MakeTextArgument(
+	const FString& ArgumentName,
+	const FText& Value)
+{
+	FNKMTextFormatArgument Argument;
+	Argument.ArgumentName = ArgumentName;
+	Argument.ArgumentType = ENKMTextFormatArgumentType::Text;
+	Argument.TextValue = Value;
+	return Argument;
+}
+
+FNKMTextFormatArgument UNKMLocalizationTextLibrary::MakeIntegerArgument(
+	const FString& ArgumentName,
+	const int64 Value)
+{
+	FNKMTextFormatArgument Argument;
+	Argument.ArgumentName = ArgumentName;
+	Argument.ArgumentType = ENKMTextFormatArgumentType::Integer;
+	Argument.IntegerValue = Value;
+	return Argument;
+}
+
+FNKMTextFormatArgument UNKMLocalizationTextLibrary::MakeNumberArgument(
+	const FString& ArgumentName,
+	const double Value)
+{
+	FNKMTextFormatArgument Argument;
+	Argument.ArgumentName = ArgumentName;
+	Argument.ArgumentType = ENKMTextFormatArgumentType::Number;
+	Argument.NumberValue = Value;
+	return Argument;
+}
+
+FNKMTextFormatArgument UNKMLocalizationTextLibrary::MakeGenderArgument(
+	const FString& ArgumentName,
+	const ENKMTextGender Value)
+{
+	FNKMTextFormatArgument Argument;
+	Argument.ArgumentName = ArgumentName;
+	Argument.ArgumentType = ENKMTextFormatArgumentType::Gender;
+	Argument.GenderValue = Value;
+	return Argument;
 }
 
 bool UNKMLocalizationTextLibrary::ParseTextReference(
