@@ -36,7 +36,7 @@ public class TerGame : ModuleRules
 				"NavigationSystem",
 				"DeveloperSettings",
 				"NKMLocalization",
-				"NKMUI",
+				"TerUI",
 
 				"LevelSequence",
 				"MovieScene",

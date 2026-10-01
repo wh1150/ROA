@@ -5,15 +5,15 @@
       "id": "GameDialogue",
       "sourceRoot": "Content/NetKarma/Dialogue/Source",
       "include": "*.dialogue.json",
-      "schema": "Config/Dialogue/NKMDialogue.schema.json",
+      "schema": "Config/Dialogue/TerDialogue.schema.json",
       "outputAssetRoot": "/Game/NetKarma/Data/Dialogue/Scripts",
-      "assetNamePrefix": "PDA_NKMDialogue_",
+      "assetNamePrefix": "PDA_TerDialogue_",
       "stripSourcePrefix": "",
       "preserveSourceSubdirectories": false,
       "speakerAssetRoot": "/Game/NetKarma/Data/Dialogue/Speakers",
-      "speakerAssetNamePrefix": "PDA_NKMSpeaker_",
+      "speakerAssetNamePrefix": "PDA_TerDialogueSpeaker_",
       "createMissingSpeakerAssets": true,
-      "localizationDomain": "NKM.Dialogue",
+      "localizationDomain": "Ter.Dialogue",
       "localizationSource": "Content/NetKarma/Localization/Source/Dialogue.json"
     }
   ]

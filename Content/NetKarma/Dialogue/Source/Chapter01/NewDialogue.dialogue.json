@@ -4,9 +4,9 @@
 	"entryNodeId": "Node.Entry",
 	"presentation":
 	{
-		"styleTag": "NKM.Dialogue.Presentation.Standard",
-		"enterCueTag": "NKM.Dialogue.Presentation.Standard.Enter.Default",
-		"exitCueTag": "NKM.Dialogue.Presentation.Standard.Exit.Default"
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
 	},
 	"nodes": [
 		{

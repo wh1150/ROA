@@ -4,9 +4,9 @@
 	"entryNodeId": "Node.Entry",
 	"presentation":
 	{
-		"styleTag": "NKM.Dialogue.Presentation.Standard",
-		"enterCueTag": "NKM.Dialogue.Presentation.Standard.Enter.Default",
-		"exitCueTag": "NKM.Dialogue.Presentation.Standard.Exit.Default"
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
 	},
 	"nodes": [
 		{
@@ -25,7 +25,7 @@
 			},
 			"presentation":
 			{
-				"emotion": "NKM.Dialogue.Emotion.Neutral",
+				"emotion": "Ter.Dialogue.Emotion.Neutral",
 				"textFormat": "Plain"
 			},
 			"next": "Node_14913FC240E7ADD7FE88A0BB0F12BACD"
@@ -49,7 +49,7 @@
 						"source": "TargetPlayerASC",
 						"negate": false,
 						"type": "GameplayTag",
-						"tag": "NKM"
+						"tag": "Ter.Dialogue.Condition.GameplayTag"
 					},
 					"target": "Node.E17C7C3F406E88EA8D33DB8EE49FF01B"
 				}
@@ -103,7 +103,7 @@
 			},
 			"presentation":
 			{
-				"emotion": "NKM.Dialogue.Emotion.Neutral",
+				"emotion": "Ter.Dialogue.Emotion.Neutral",
 				"textFormat": "Plain"
 			},
 			"next": "Node.7EB7CE954F76A1667058E69C363AEDCA"

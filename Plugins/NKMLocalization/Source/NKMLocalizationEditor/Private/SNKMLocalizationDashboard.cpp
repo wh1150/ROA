@@ -474,7 +474,7 @@ TSharedRef<SWidget> SNKMLocalizationDashboard::BuildSetupTab()
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 12)
 					[
 						SAssignNew(SetupTablePrefixTextBox, SEditableTextBox)
-						.ToolTipText(LOCTEXT("TablePrefixHelp", "For example, NKM allows table names such as NKM.Dialogue and NKM.UI."))
+						.ToolTipText(LOCTEXT("TablePrefixHelp", "For example, Ter allows table names such as Ter.Dialogue and Ter.UI."))
 					]
 					+ SVerticalBox::Slot().AutoHeight()
 					[

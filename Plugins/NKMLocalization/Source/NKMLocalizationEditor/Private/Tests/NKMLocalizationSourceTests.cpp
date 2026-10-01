@@ -146,7 +146,7 @@ bool FNKMTextBindingSettingsTest::RunTest(const FString& Parameters)
 	FNKMTextRef ItemDisplayName;
 	TestTrue(TEXT("Item binding resolves"), Settings->TryMakeTextReference(
 		TEXT("Items"), TEXT("Item_1"), TEXT("DisplayName"), ItemDisplayName));
-	TestEqual(TEXT("Item binding table"), ItemDisplayName.TableId, FName(TEXT("NKM.Items")));
+	TestEqual(TEXT("Item binding table"), ItemDisplayName.TableId, FName(TEXT("Ter.Items")));
 	TestEqual(TEXT("Item binding key"), ItemDisplayName.Key, FString(TEXT("Item.Item_1.DisplayName")));
 
 	FNKMTextRef UnknownField;
@@ -168,8 +168,8 @@ bool FNKMLocalizationStructuredJsonTest::RunTest(const FString& Parameters)
   "target": "NKMText",
   "nativeCulture": "ko",
   "tables": [{
-    "id": "NKM.UI",
-    "assetPath": "/Game/NetKarma/Localization/StringTables/ST_NKM_UI",
+    "id": "Ter.UI",
+    "assetPath": "/Game/NetKarma/Localization/StringTables/ST_Ter_UI",
     "entries": [{
       "key": "Shop.BuyAction",
       "source": "구매",
@@ -199,8 +199,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FNKMLocalizationSimpleJsonTest::RunTest(const FString& Parameters)
 {
 	FNKMLocalizationSourceContext Context;
-	Context.TableId = TEXT("NKM.Items");
-	Context.AssetPath = TEXT("/Game/NetKarma/Localization/StringTables/ST_NKM_Items");
+	Context.TableId = TEXT("Ter.Items");
+	Context.AssetPath = TEXT("/Game/NetKarma/Localization/StringTables/ST_Ter_Items");
 
 	FNKMLocalizationDocument Document;
 	FNKMLocalizationResult Result;
@@ -240,8 +240,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FNKMLocalizationCsvAndDuplicateTest::RunTest(const FString& Parameters)
 {
 	FNKMLocalizationSourceContext Context;
-	Context.TableId = TEXT("NKM.UI");
-	Context.AssetPath = TEXT("/Game/NetKarma/Localization/StringTables/ST_NKM_UI");
+	Context.TableId = TEXT("Ter.UI");
+	Context.AssetPath = TEXT("/Game/NetKarma/Localization/StringTables/ST_Ter_UI");
 
 	FNKMLocalizationDocument Document;
 	FNKMLocalizationResult Result;
@@ -260,12 +260,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FNKMStringTableDiffTest::RunTest(const FString& Parameters)
 {
 	UStringTable* Existing = NewObject<UStringTable>();
-	Existing->GetMutableStringTable()->SetNamespace(TEXT("NKM.UI"));
+	Existing->GetMutableStringTable()->SetNamespace(TEXT("Ter.UI"));
 	Existing->GetMutableStringTable()->SetSourceString(TEXT("Shop.BuyAction"), TEXT("구매"), FString());
 
 	FNKMLocalizationTable Desired;
-	Desired.Id = TEXT("NKM.UI");
-	Desired.AssetPath = TEXT("/Game/NetKarma/Localization/StringTables/ST_NKM_UI");
+	Desired.Id = TEXT("Ter.UI");
+	Desired.AssetPath = TEXT("/Game/NetKarma/Localization/StringTables/ST_Ter_UI");
 	Desired.Entries.Add({TEXT("Shop.BuyAction"), TEXT("구매"), {}});
 
 	const FNKMStringTableDiff NoChange = FNKMStringTableSynchronizer::BuildDiff(Existing, Desired);
@@ -370,41 +370,41 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FNKMTextRefParseTest::RunTest(const FString& Parameters)
 {
 	FNKMTextRef FullReference;
-	TestTrue(TEXT("Full reference parses"), FNKMTextRef::Parse(TEXT("NKM.Items::Weapon.Hose.DisplayName"), NAME_None, FullReference));
-	TestEqual(TEXT("Alias retained"), FullReference.TableId, FName(TEXT("NKM.Items")));
+	TestTrue(TEXT("Full reference parses"), FNKMTextRef::Parse(TEXT("Ter.Items::Weapon.Hose.DisplayName"), NAME_None, FullReference));
+	TestEqual(TEXT("Alias retained"), FullReference.TableId, FName(TEXT("Ter.Items")));
 	TestEqual(TEXT("Key retained"), FullReference.Key, FString(TEXT("Weapon.Hose.DisplayName")));
 
 	FNKMTextRef KeyOnlyReference;
-	TestTrue(TEXT("Key-only reference parses with profile table"), FNKMTextRef::Parse(TEXT("Weapon.Hose.Description"), TEXT("NKM.Items"), KeyOnlyReference));
+	TestTrue(TEXT("Key-only reference parses with profile table"), FNKMTextRef::Parse(TEXT("Weapon.Hose.Description"), TEXT("Ter.Items"), KeyOnlyReference));
 	TestFalse(TEXT("Key-only reference without table is rejected"), FNKMTextRef::Parse(TEXT("Weapon.Hose.Description"), NAME_None, KeyOnlyReference));
 
 	FName RuntimeTableId;
-	TestTrue(TEXT("Conventional alias resolves"), FNKMTextRef::ResolveTableId(TEXT("NKM.Items"), RuntimeTableId));
+	TestTrue(TEXT("Conventional alias resolves"), FNKMTextRef::ResolveTableId(TEXT("Ter.Items"), RuntimeTableId));
 	TestEqual(
 		TEXT("Conventional object path generated"),
 		RuntimeTableId,
-		FName(TEXT("/Game/NetKarma/Localization/StringTables/ST_NKM_Items.ST_NKM_Items")));
+		FName(TEXT("/Game/NetKarma/Localization/StringTables/ST_Ter_Items.ST_Ter_Items")));
 
-	const TCHAR* ImportedBuffer = TEXT("\"NKM.UI::Shop.BuyAction\"");
+	const TCHAR* ImportedBuffer = TEXT("\"Ter.UI::Shop.BuyAction\"");
 	FNKMTextRef Imported;
 	TestTrue(TEXT("CSV property token imports"), Imported.ImportTextItem(ImportedBuffer, PPF_Delimited, nullptr, GWarn));
-	TestEqual(TEXT("Imported token round-trips"), Imported.ToString(), FString(TEXT("NKM.UI::Shop.BuyAction")));
+	TestEqual(TEXT("Imported token round-trips"), Imported.ToString(), FString(TEXT("Ter.UI::Shop.BuyAction")));
 
 	UPackage* ResolvePackage = CreatePackage(TEXT("/Game/NetKarma/Localization/StringTables/ST_NKM_TestResolve"));
 	UStringTable* ResolveTable = NewObject<UStringTable>(ResolvePackage, TEXT("ST_NKM_TestResolve"), RF_Public | RF_Standalone | RF_Transient);
-	ResolveTable->GetMutableStringTable()->SetNamespace(TEXT("NKM.TestResolve"));
+	ResolveTable->GetMutableStringTable()->SetNamespace(TEXT("Ter.TestResolve"));
 	ResolveTable->GetMutableStringTable()->SetSourceString(TEXT("Sample.Key"), TEXT("실제 해석"), FString());
 	ResolveTable->GetMutableStringTable()->SetSourceString(
 		TEXT("Formatted.Key"),
 		TEXT("{PlayerName}: {Input} / {Count} {Count}|plural(one=item,other=items) / {Gender}|gender(he,she,they)"),
 		FString());
 	FName TestRuntimeTableId;
-	TestTrue(TEXT("Test alias resolves"), FNKMTextRef::ResolveTableId(TEXT("NKM.TestResolve"), TestRuntimeTableId));
+	TestTrue(TEXT("Test alias resolves"), FNKMTextRef::ResolveTableId(TEXT("Ter.TestResolve"), TestRuntimeTableId));
 	FStringTableRegistry::Get().RegisterStringTable(TestRuntimeTableId, ResolveTable->GetMutableStringTable());
-	const FNKMTextRef RuntimeReference(TEXT("NKM.TestResolve"), TEXT("Sample.Key"));
+	const FNKMTextRef RuntimeReference(TEXT("Ter.TestResolve"), TEXT("Sample.Key"));
 	TestEqual(TEXT("Preloaded table resolves without loading"), RuntimeReference.Resolve().ToString(), FString(TEXT("실제 해석")));
 
-	const FNKMTextRef FormattedReference(TEXT("NKM.TestResolve"), TEXT("Formatted.Key"));
+	const FNKMTextRef FormattedReference(TEXT("Ter.TestResolve"), TEXT("Formatted.Key"));
 	const TArray<FNKMTextFormatArgument> FormatArguments = {
 		UNKMLocalizationTextLibrary::MakeTextArgument(TEXT("PlayerName"), FText::FromString(TEXT("Ari"))),
 		UNKMLocalizationTextLibrary::MakeTextArgument(TEXT("Input"), FText::FromString(TEXT("Jump"))),
@@ -418,13 +418,13 @@ bool FNKMTextRefParseTest::RunTest(const FString& Parameters)
 	UDataTable* DataTable = NewObject<UDataTable>();
 	DataTable->RowStruct = FNKMTextRefDataTableTestRow::StaticStruct();
 	const TArray<FString> ImportProblems = DataTable->CreateTableFromCSVString(
-		TEXT("Name,DisplayName\nHose,NKM.Items::Weapon.Hose.DisplayName"));
+		TEXT("Name,DisplayName\nHose,Ter.Items::Weapon.Hose.DisplayName"));
 	TestTrue(TEXT("Actual DataTable CSV import has no problem"), ImportProblems.IsEmpty());
 	const FNKMTextRefDataTableTestRow* ImportedRow = DataTable->FindRow<FNKMTextRefDataTableTestRow>(TEXT("Hose"), TEXT("NKM localization test"));
 	TestNotNull(TEXT("Imported DataTable row exists"), ImportedRow);
 	if (ImportedRow)
 	{
-		TestEqual(TEXT("DataTable imports FNKMTextRef"), ImportedRow->DisplayName.ToString(), FString(TEXT("NKM.Items::Weapon.Hose.DisplayName")));
+		TestEqual(TEXT("DataTable imports FNKMTextRef"), ImportedRow->DisplayName.ToString(), FString(TEXT("Ter.Items::Weapon.Hose.DisplayName")));
 	}
 	FStringTableRegistry::Get().UnregisterStringTable(TestRuntimeTableId);
 	return true;
@@ -439,19 +439,19 @@ bool FNKMGameplayTextCsvAuditTest::RunTest(const FString& Parameters)
 {
 	FNKMLocalizationDocument Document;
 	Document.Tables.Add({
-		TEXT("NKM.Items"),
-		TEXT("/Game/NetKarma/Localization/StringTables/ST_NKM_Items"),
+		TEXT("Ter.Items"),
+		TEXT("/Game/NetKarma/Localization/StringTables/ST_Ter_Items"),
 		{{TEXT("Weapon.Hose.DisplayName"), TEXT("호스"), {}}}});
 
 	const FString CsvPath = MakeNKMLocalizationTestFile(TEXT("NKMTextAudit"), TEXT(".csv"));
-	const FString Csv = TEXT("ItemId,DisplayName,Description\nHose,Weapon.Hose.DisplayName,NKM.Items::Weapon.Hose.Missing");
+	const FString Csv = TEXT("ItemId,DisplayName,Description\nHose,Weapon.Hose.DisplayName,Ter.Items::Weapon.Hose.Missing");
 	TestTrue(TEXT("Fixture CSV saved"), FFileHelper::SaveStringToFile(Csv, *CsvPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
 
 	FNKMGameplayTextCsvAuditReport Audit;
 	FNKMLocalizationResult Result;
 	TestFalse(
 		TEXT("Missing reference fails audit"),
-		FNKMGameplayTextCsvAuditor::AuditFile(CsvPath, Document, TEXT("NKM.Items"), {}, Audit, Result));
+		FNKMGameplayTextCsvAuditor::AuditFile(CsvPath, Document, TEXT("Ter.Items"), {}, Audit, Result));
 	TestEqual(TEXT("Two references checked"), Audit.CheckedReferenceCount, 2);
 	TestEqual(TEXT("One missing key reported"), Audit.Issues.Num(), 1);
 	if (!Audit.Issues.IsEmpty())
@@ -472,8 +472,8 @@ bool FNKMGameplayTextCsvStrictAuditTest::RunTest(const FString& Parameters)
 {
 	FNKMLocalizationDocument Document;
 	Document.Tables.Add({
-		TEXT("NKM.Items"),
-		TEXT("/Game/NetKarma/Localization/StringTables/ST_NKM_Items"),
+		TEXT("Ter.Items"),
+		TEXT("/Game/NetKarma/Localization/StringTables/ST_Ter_Items"),
 		{{TEXT("Weapon.Hose.DisplayName"), TEXT("호스"), {}}}});
 
 	const FString CsvPath = MakeNKMLocalizationTestFile(TEXT("NKMTextStrictAudit"), TEXT(".csv"));
@@ -482,18 +482,18 @@ bool FNKMGameplayTextCsvStrictAuditTest::RunTest(const FString& Parameters)
 	FNKMGameplayTextCsvAuditReport EmptyAudit;
 	FNKMLocalizationResult EmptyResult;
 	TestFalse(TEXT("Empty required reference fails"), FNKMGameplayTextCsvAuditor::AuditFile(
-		CsvPath, Document, TEXT("NKM.Items"), {}, EmptyAudit, EmptyResult));
+		CsvPath, Document, TEXT("Ter.Items"), {}, EmptyAudit, EmptyResult));
 	TestTrue(TEXT("Empty reference is reported"), EmptyAudit.Issues.ContainsByPredicate(
 		[](const FNKMGameplayTextCsvIssue& Issue) { return Issue.Code == TEXT("NKMLOC_AUDIT_EMPTY_REF"); }));
 
 	TestTrue(TEXT("Duplicate-header CSV saved"), FFileHelper::SaveStringToFile(
-		TEXT("ItemId,DisplayName,displayname\nHose,NKM.Items::Weapon.Hose.DisplayName,NKM.Items::Weapon.Hose.DisplayName"),
+		TEXT("ItemId,DisplayName,displayname\nHose,Ter.Items::Weapon.Hose.DisplayName,Ter.Items::Weapon.Hose.DisplayName"),
 		*CsvPath,
 		FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
 	FNKMGameplayTextCsvAuditReport DuplicateAudit;
 	FNKMLocalizationResult DuplicateResult;
 	TestFalse(TEXT("Case-only duplicate header fails"), FNKMGameplayTextCsvAuditor::AuditFile(
-		CsvPath, Document, TEXT("NKM.Items"), {}, DuplicateAudit, DuplicateResult));
+		CsvPath, Document, TEXT("Ter.Items"), {}, DuplicateAudit, DuplicateResult));
 	TestTrue(TEXT("Duplicate header creates diagnostic"), DuplicateResult.HasErrors());
 
 	IFileManager::Get().Delete(*CsvPath, false, true);
@@ -511,11 +511,11 @@ bool FNKMLocalizationSourceWriterRoundTripTest::RunTest(const FString& Parameter
 	Original.Target = GetDefault<UNKMLocalizationSettings>()->LocalizationTargetName;
 	Original.NativeCulture = GetDefault<UNKMLocalizationSettings>()->NativeCulture;
 	Original.Tables.Add({
-		TEXT("NKM.UI"),
-		TEXT("/Game/NetKarma/Localization/StringTables/ST_NKM_UI"),
+		TEXT("Ter.UI"),
+		TEXT("/Game/NetKarma/Localization/StringTables/ST_Ter_UI"),
 		{{TEXT("Shop.BuyAction"), TEXT("구매"), {{TEXT("Comment"), TEXT("구매 버튼")}}}}});
 	TSharedRef<FJsonObject> Redirect = MakeShared<FJsonObject>();
-	Redirect->SetStringField(TEXT("tableId"), TEXT("NKM.UI"));
+	Redirect->SetStringField(TEXT("tableId"), TEXT("Ter.UI"));
 	Redirect->SetStringField(TEXT("from"), TEXT("Shop.Buy"));
 	Redirect->SetStringField(TEXT("to"), TEXT("Shop.BuyAction"));
 	Original.Redirects.Add(MakeShared<FJsonValueObject>(Redirect));
@@ -648,8 +648,8 @@ bool FNKMLocalizationUnifiedTextIndexTest::RunTest(const FString& Parameters)
 	First.Document.Target = Settings->LocalizationTargetName;
 	First.Document.NativeCulture = Settings->NativeCulture;
 	First.Document.Tables.Add({
-		TEXT("NKM.Dialogue"),
-		Settings->MakeConventionalTablePackagePath(FName(TEXT("NKM.Dialogue"))),
+		TEXT("Ter.Dialogue"),
+		Settings->MakeConventionalTablePackagePath(FName(TEXT("Ter.Dialogue"))),
 		{{TEXT("Intro.First"), TEXT("첫 문장"), {}}}});
 
 	FNKMLocalizationIndexedDocument Second = First;
@@ -708,8 +708,8 @@ bool FNKMLocalizationPortableObjectIndexTest::RunTest(const FString& Parameters)
 	Source.Document.Target = Settings->LocalizationTargetName;
 	Source.Document.NativeCulture = Settings->NativeCulture;
 	Source.Document.Tables.Add({
-		TEXT("NKM.Dialogue"),
-		Settings->MakeConventionalTablePackagePath(FName(TEXT("NKM.Dialogue"))),
+		TEXT("Ter.Dialogue"),
+		Settings->MakeConventionalTablePackagePath(FName(TEXT("Ter.Dialogue"))),
 		{{TEXT("Intro.Line"), TEXT("Hello {Name}"), {}}}});
 
 	FNKMLocalizationTextIndex Index;
@@ -718,7 +718,7 @@ bool FNKMLocalizationPortableObjectIndexTest::RunTest(const FString& Parameters)
 	const FString PO = TEXT(R"PO(msgid ""
 msgstr "Project-Id-Version: NKMText\n"
 
-msgctxt "NKM.Dialogue,Intro.Line"
+msgctxt "Ter.Dialogue,Intro.Line"
 msgid "Hello {Name}"
 msgstr "Hi {Name}"
 
@@ -730,7 +730,7 @@ msgstr "Start Game"
 	TestEqual(TEXT("Unreal-only identity is added"), Index.Entries.Num(), 2);
 
 	const FNKMLocalizationIndexedText* SourceEntry = Index.Entries.FindByPredicate(
-		[](const FNKMLocalizationIndexedText& Entry) { return Entry.Namespace == TEXT("NKM.Dialogue"); });
+		[](const FNKMLocalizationIndexedText& Entry) { return Entry.Namespace == TEXT("Ter.Dialogue"); });
 	if (TestNotNull(TEXT("NKM source entry remains indexed"), SourceEntry))
 	{
 		const FNKMLocalizationIndexedTranslation* Translation = SourceEntry->Translations.FindByPredicate(

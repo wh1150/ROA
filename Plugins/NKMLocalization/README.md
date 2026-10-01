@@ -49,15 +49,15 @@ structured JSON은 source 자체의 `id`와 `assetPath`를 사용하므로 두 t
 
 ## Runtime reference 주의사항
 
-`NKM.UI`는 localization namespace 겸 project alias이다. Asset 기반 String Table의 실제 runtime table ID는 다음 object path 형식이다.
+`Ter.UI`는 localization namespace 겸 project alias이다. Asset 기반 String Table의 실제 runtime table ID는 다음 object path 형식이다.
 
 ```text
-/Game/NetKarma/Localization/StringTables/ST_NKM_UI.ST_NKM_UI
+/Game/NetKarma/Localization/StringTables/ST_Ter_UI.ST_Ter_UI
 ```
 
-Runtime의 `FNKMTextRef`가 `NKM.UI::Shop.BuyAction`을 위 object-path ID로 resolve한 뒤 `FText::FromStringTable`을 호출한다. alias를 직접 `FText::FromStringTable`에 전달하면 안 된다.
+Runtime의 `FNKMTextRef`가 `Ter.UI::Shop.BuyAction`을 위 object-path ID로 resolve한 뒤 `FText::FromStringTable`을 호출한다. alias를 직접 `FText::FromStringTable`에 전달하면 안 된다.
 
-기본 alias mapping은 deterministic하다. `NKM.Items`의 asset은 반드시 `ST_NKM_Items`여야 한다. 다른 asset 이름이 필요한 경우 **Project Settings > Game > NKM Localization > Table Alias Overrides**에 명시적으로 등록해야 하며, source validation이 alias와 `assetPath`의 불일치를 차단한다.
+기본 alias mapping은 deterministic하다. `Ter.Items`의 asset은 반드시 `ST_Ter_Items`여야 한다. 다른 asset 이름이 필요한 경우 **Project Settings > Game > NKM Localization > Table Alias Overrides**에 명시적으로 등록해야 하며, source validation이 alias와 `assetPath`의 불일치를 차단한다.
 
 게임 시작 시 `UNKMLocalizationSubsystem`이 `/Game/NetKarma/Localization/StringTables`의 table을 비동기로 preload한다. `FNKMTextRef::Resolve()`는 find-only 정책이므로 `Are String Tables Ready` 이후 사용해야 하며 gameplay 중 동기 load fallback은 없다.
 
@@ -73,13 +73,13 @@ Runtime의 `FNKMTextRef`가 `NKM.UI::Shop.BuyAction`을 위 object-path ID로 re
 
 ## Main Menu 예제
 
-제공된 `Content/NetKarma/Localization/Source/MainMenu.json`은 `NKM.UI.MainMenu` table에 다음 key를 정의한다.
+제공된 `Content/NetKarma/Localization/Source/MainMenu.json`은 `Ter.UI.MainMenu` table에 다음 key를 정의한다.
 
 - `MainMenu.StartGame` → `게임 시작`
 - `MainMenu.Options` → `옵션`
 - `MainMenu.Quit` → `나가기`
 
-Dashboard에서 파일을 Load한 뒤 `Preview Diff`와 `Save + Sync + Gather/Export`를 실행한다. 생성 asset은 `/Game/NetKarma/Localization/StringTables/ST_NKM_UI_MainMenu`이다. UI ViewModel 또는 DataTable에서는 `FNKMTextRef`에 `TableId=NKM.UI.MainMenu`, `Key=MainMenu.StartGame`처럼 저장하고 `Resolve NKM Text Ref`로 `FText`를 얻는다.
+Dashboard에서 파일을 Load한 뒤 `Preview Diff`와 `Save + Sync + Gather/Export`를 실행한다. 생성 asset은 `/Game/NetKarma/Localization/StringTables/ST_Ter_UI_MainMenu`이다. UI ViewModel 또는 DataTable에서는 `FNKMTextRef`에 `TableId=Ter.UI.MainMenu`, `Key=MainMenu.StartGame`처럼 저장하고 `Resolve NKM Text Ref`로 `FText`를 얻는다.
 
 ## Editor dashboard
 
@@ -141,7 +141,7 @@ UnrealEditor-Cmd.exe NetKarma.uproject `
   -run=NKMLocalization -Mode=AuditCsv `
   -Input=Data/Items.csv `
   -Source=Content/NetKarma/Localization/Source/Items.json `
-  '-DefaultTableId=NKM.Items' `
+  '-DefaultTableId=Ter.Items' `
   -Report=Artifacts/NKMText-CsvAudit.json `
   -unattended -nop4 -NullRHI
 ```

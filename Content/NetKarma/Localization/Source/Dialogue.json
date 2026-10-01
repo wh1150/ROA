@@ -4,8 +4,8 @@
 	"nativeCulture": "ko",
 	"tables": [
 		{
-			"id": "NKM.Dialogue",
-			"assetPath": "/Game/NetKarma/Localization/StringTables/ST_NKM_Dialogue",
+			"id": "Ter.Dialogue",
+			"assetPath": "/Game/NetKarma/Localization/StringTables/ST_Ter_Dialogue",
 			"entries": [
 				{
 					"key": "Dialogue.Chapter01.Intro.Greeting",
