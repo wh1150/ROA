@@ -1,0 +1,13 @@
+#pragma once
+
+#include "NativeGameplayTags.h"
+
+namespace TerItemTags
+{
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Category);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Category_Equipment);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Category_Equipment_Weapon1);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Category_Equipment_Weapon2);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Category_Consumable);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Category_Cosmetic);
+}

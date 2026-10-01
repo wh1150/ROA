@@ -20,7 +20,8 @@ public class TerEditor : ModuleRules
 		{
 			"EditorFramework",
 			"UnrealEd",
-			"Projects"
+			"Projects",
+			"GoogleSheetLoader"
 		});
 	}
 }
