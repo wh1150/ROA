@@ -1,0 +1,34 @@
+#include "UI/TerUITagList.h"
+
+namespace UITags
+{
+	// UI Layer
+	UE_DEFINE_GAMEPLAY_TAG(UI_Layer_HUD, "Ter.UI.Layer.HUD");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Layer_Menu, "Ter.UI.Layer.Menu");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Layer_Modal, "Ter.UI.Layer.Modal");
+
+	// UI Extension point
+	// HUD
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_Full, "Ter.UI.Extension.HUD.Full");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_BottomLeft, "Ter.UI.Extension.HUD.BottomLeft");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_BottomRight, "Ter.UI.Extension.HUD.BottomRight");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_BottomCenter, "Ter.UI.Extension.HUD.BottomCenter");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_MiddleLeft, "Ter.UI.Extension.HUD.MiddleLeft");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_MiddleRight, "Ter.UI.Extension.HUD.MiddleRight");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_MiddleCenter, "Ter.UI.Extension.HUD.MiddleCenter");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_TopLeft, "Ter.UI.Extension.HUD.TopLeft");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_TopRight, "Ter.UI.Extension.HUD.TopRight");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_TopCenter, "Ter.UI.Extension.HUD.TopCenter");
+
+	// Main Menu (Front End)
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_MainMenu_Full, "Ter.UI.Extension.MainMenu.Full");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_MainMenu_BottomLeft, "Ter.UI.Extension.MainMenu.BottomLeft");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_MainMenu_BottomRight, "Ter.UI.Extension.MainMenu.BottomRight");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_MainMenu_BottomCenter, "Ter.UI.Extension.MainMenu.BottomCenter");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_MainMenu_MiddleLeft, "Ter.UI.Extension.MainMenu.MiddleLeft");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_MainMenu_MiddleRight, "Ter.UI.Extension.MainMenu.MiddleRight");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_MainMenu_MiddleCenter, "Ter.UI.Extension.MainMenu.MiddleCenter");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_MainMenu_TopLeft, "Ter.UI.Extension.MainMenu.TopLeft");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_MainMenu_TopRight, "Ter.UI.Extension.MainMenu.TopRight");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_MainMenu_TopCenter, "Ter.UI.Extension.MainMenu.TopCenter");
+}
