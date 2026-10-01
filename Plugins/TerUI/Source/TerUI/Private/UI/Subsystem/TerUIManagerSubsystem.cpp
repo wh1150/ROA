@@ -1,0 +1,996 @@
+#include "UI/Subsystem/TerUIManagerSubsystem.h"
+
+#include "Engine/AssetManager.h"
+#include "Engine/LocalPlayer.h"
+#include "UI/TerUIActivatableWidget.h"
+#include "UI/TerUIExtensionData.h"
+#include "UI/TerUIPolicy.h"
+#include "UI/TerUIRootLayout.h"
+#include "UI/TerUIManagerSettings.h"
+#include "UObject/UObjectHash.h"
+
+bool UTerUIManagerSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	TArray<UClass*> DerivedClasses;
+	GetDerivedClasses(GetClass(), DerivedClasses, true);
+	for (const UClass* DerivedClass : DerivedClasses)
+	{
+		if (DerivedClass && !DerivedClass->HasAnyClassFlags(CLASS_Abstract))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void UTerUIManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+
+	TArray<TSoftObjectPtr<UTerUIExtensionData>> ExtensionAssets;
+	GetConfiguredExtensionDataAssets(ExtensionAssets);
+	for (const TSoftObjectPtr<UTerUIExtensionData>& ExtensionAsset : ExtensionAssets)
+	{
+		if (!ExtensionAsset.IsNull())
+		{
+			BootstrapExtensionDataPaths.Add(ExtensionAsset.ToSoftObjectPath());
+			RegisterExtensionsFromData(ExtensionAsset);
+		}
+	}
+}
+
+void UTerUIManagerSubsystem::Deinitialize()
+{
+	ResetPolicy();
+	for (TPair<FSoftObjectPath, TSharedPtr<FStreamableHandle>>& Pair : RetainedWidgetClassHandles)
+	{
+		if (Pair.Value.IsValid())
+		{
+			Pair.Value->ReleaseHandle();
+		}
+	}
+	RetainedWidgetClassHandles.Reset();
+	CachedExtensionData.Reset();
+	PendingExtensionData.Reset();
+	PendingExtensionLoads.Reset();
+	PendingExtensionRequests.Reset();
+	ActiveExtensionRequestIds.Reset();
+	RegisteredExtensionDataPaths.Reset();
+	ExperienceUIContexts.Reset();
+	ExperienceExtensionRefCounts.Reset();
+	BootstrapExtensionDataPaths.Reset();
+	Super::Deinitialize();
+}
+
+void UTerUIManagerSubsystem::InitializePolicy(ULocalPlayer* LocalPlayer)
+{
+	InitializePolicyWithResult(LocalPlayer, FTerUIPolicyInitializationCompleted());
+}
+
+void UTerUIManagerSubsystem::InitializePolicyWithResult(
+	ULocalPlayer* LocalPlayer,
+	FTerUIPolicyInitializationCompleted OnComplete)
+{
+	InitializePolicyClassWithResult(LocalPlayer, GetConfiguredPolicyClass(), MoveTemp(OnComplete));
+}
+
+void UTerUIManagerSubsystem::InitializePolicyClassWithResult(
+	ULocalPlayer* LocalPlayer,
+	TSoftClassPtr<UTerUIPolicy> PolicyClass,
+	FTerUIPolicyInitializationCompleted OnComplete)
+{
+	UE_LOG(LogTemp, Display, TEXT("[NKMStartup][UI] InitializePolicy. LocalPlayer=%s Policy=%s CurrentPolicy=%s InFlight=%s"),
+		*GetNameSafe(LocalPlayer), *PolicyClass.ToString(),
+		*GetNameSafe(CurrentPolicy),
+		bPolicyInitializationInFlight ? TEXT("true") : TEXT("false"));
+	if (!IsValid(LocalPlayer) || PolicyClass.IsNull())
+	{
+		OnComplete.ExecuteIfBound(ETerUIAsyncResult::InvalidRequest);
+		return;
+	}
+	if (CurrentPolicy)
+	{
+		const bool bMatchesCurrentPolicy = PolicyClass.Get()
+			? CurrentPolicy->IsA(PolicyClass.Get())
+			: FSoftObjectPath(CurrentPolicy->GetClass()) == PolicyClass.ToSoftObjectPath();
+		OnComplete.ExecuteIfBound(
+			bMatchesCurrentPolicy ? ETerUIAsyncResult::Succeeded : ETerUIAsyncResult::InvalidRequest);
+		return;
+	}
+	if (bPolicyInitializationInFlight && PendingPolicyClass != PolicyClass)
+	{
+		OnComplete.ExecuteIfBound(ETerUIAsyncResult::InvalidRequest);
+		return;
+	}
+
+	PendingPolicyInitializationRequests.Add(MoveTemp(OnComplete));
+	if (bPolicyInitializationInFlight)
+	{
+		return;
+	}
+
+	bPolicyInitializationInFlight = true;
+	PendingPolicyClass = PolicyClass;
+	const uint64 RequestGeneration = LifecycleGeneration;
+	const TWeakObjectPtr<ULocalPlayer> WeakLocalPlayer(LocalPlayer);
+
+	if (PolicyClass.Get())
+	{
+		HandlePolicyClassLoaded(RequestGeneration, WeakLocalPlayer, PolicyClass);
+		return;
+	}
+
+	TSharedPtr<FStreamableHandle> Handle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+		PolicyClass.ToSoftObjectPath(),
+		FStreamableDelegate::CreateWeakLambda(this, [this, RequestGeneration, WeakLocalPlayer, PolicyClass]()
+		{
+			HandlePolicyClassLoaded(RequestGeneration, WeakLocalPlayer, PolicyClass);
+		}));
+	TrackLifecycleHandle(Handle);
+
+	if (!Handle.IsValid())
+	{
+		bPolicyInitializationInFlight = false;
+		PendingPolicyClass.Reset();
+		UE_LOG(LogTemp, Error, TEXT("[NKMStartup][UI] Policy class async load request failed. Path=%s"), *PolicyClass.ToString());
+		CompletePolicyInitializationRequests(ETerUIAsyncResult::LoadFailed);
+	}
+}
+
+void UTerUIManagerSubsystem::HandlePolicyClassLoaded(
+	uint64 RequestGeneration,
+	TWeakObjectPtr<ULocalPlayer> LocalPlayer,
+	TSoftClassPtr<UTerUIPolicy> PolicyClass)
+{
+	PruneCompletedLifecycleHandles();
+	if (RequestGeneration != LifecycleGeneration || !LocalPlayer.IsValid())
+	{
+		UE_LOG(LogTemp, Error, TEXT("[NKMStartup][UI] Policy class callback became stale. Generation=%llu Current=%llu LocalPlayerValid=%s"),
+			RequestGeneration, LifecycleGeneration, LocalPlayer.IsValid() ? TEXT("true") : TEXT("false"));
+		if (RequestGeneration == LifecycleGeneration)
+		{
+			bPolicyInitializationInFlight = false;
+			PendingPolicyClass.Reset();
+			CompletePolicyInitializationRequests(ETerUIAsyncResult::InvalidRequest);
+		}
+		return;
+	}
+
+	const TSubclassOf<UTerUIPolicy> LoadedPolicyClass = PolicyClass.Get();
+	if (!LoadedPolicyClass)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[NKMStartup][UI] Policy class failed to load. Path=%s"), *PolicyClass.ToString());
+		bPolicyInitializationInFlight = false;
+		PendingPolicyClass.Reset();
+		CompletePolicyInitializationRequests(ETerUIAsyncResult::LoadFailed);
+		return;
+	}
+
+	CurrentPolicy = NewObject<UTerUIPolicy>(this, LoadedPolicyClass);
+	if (!CurrentPolicy)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[NKMStartup][UI] Failed to create policy object."));
+		bPolicyInitializationInFlight = false;
+		PendingPolicyClass.Reset();
+		CompletePolicyInitializationRequests(ETerUIAsyncResult::LoadFailed);
+		return;
+	}
+
+	const TSoftClassPtr<UTerUIRootLayout> LayoutClass = CurrentPolicy->GetLayoutClass();
+	if (LayoutClass.IsNull())
+	{
+		UE_LOG(LogTemp, Error, TEXT("[NKMStartup][UI] Policy has no RootLayout class. Policy=%s"), *GetNameSafe(CurrentPolicy));
+		CurrentPolicy = nullptr;
+		bPolicyInitializationInFlight = false;
+		PendingPolicyClass.Reset();
+		CompletePolicyInitializationRequests(ETerUIAsyncResult::InvalidRequest);
+		return;
+	}
+
+	if (LayoutClass.Get())
+	{
+		CompletePolicyInitialization(RequestGeneration, LocalPlayer.Get());
+		return;
+	}
+
+	TSharedPtr<FStreamableHandle> Handle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+		LayoutClass.ToSoftObjectPath(),
+		FStreamableDelegate::CreateWeakLambda(this, [this, RequestGeneration, LocalPlayer]()
+		{
+			HandleLayoutClassLoaded(RequestGeneration, LocalPlayer);
+		}));
+	TrackLifecycleHandle(Handle);
+
+	if (!Handle.IsValid())
+	{
+		CurrentPolicy = nullptr;
+		bPolicyInitializationInFlight = false;
+		PendingPolicyClass.Reset();
+		CompletePolicyInitializationRequests(ETerUIAsyncResult::LoadFailed);
+	}
+}
+
+void UTerUIManagerSubsystem::HandleLayoutClassLoaded(
+	uint64 RequestGeneration,
+	TWeakObjectPtr<ULocalPlayer> LocalPlayer)
+{
+	PruneCompletedLifecycleHandles();
+	if (RequestGeneration != LifecycleGeneration || !LocalPlayer.IsValid())
+	{
+		if (RequestGeneration == LifecycleGeneration)
+		{
+			CurrentPolicy = nullptr;
+			bPolicyInitializationInFlight = false;
+			PendingPolicyClass.Reset();
+			CompletePolicyInitializationRequests(ETerUIAsyncResult::InvalidRequest);
+		}
+		return;
+	}
+
+	CompletePolicyInitialization(RequestGeneration, LocalPlayer.Get());
+}
+
+void UTerUIManagerSubsystem::CompletePolicyInitialization(
+	uint64 RequestGeneration,
+	ULocalPlayer* LocalPlayer)
+{
+	if (RequestGeneration != LifecycleGeneration || !CurrentPolicy || !CurrentPolicy->CreateLayout(LocalPlayer))
+	{
+		UE_LOG(LogTemp, Error, TEXT("[NKMStartup][UI] RootLayout creation failed. Generation=%llu Current=%llu Policy=%s LocalPlayer=%s"),
+			RequestGeneration, LifecycleGeneration, *GetNameSafe(CurrentPolicy), *GetNameSafe(LocalPlayer));
+		CurrentPolicy = nullptr;
+		bPolicyInitializationInFlight = false;
+		PendingPolicyClass.Reset();
+		CompletePolicyInitializationRequests(ETerUIAsyncResult::LoadFailed);
+		return;
+	}
+
+	bPolicyInitializationInFlight = false;
+	PendingPolicyClass.Reset();
+	UE_LOG(LogTemp, Display, TEXT("[NKMStartup][UI] Policy and RootLayout initialized. Policy=%s CachedExtensions=%d"),
+		*GetNameSafe(CurrentPolicy), CachedExtensionData.Num());
+	RegisterCachedExtensions();
+	CompletePolicyInitializationRequests(ETerUIAsyncResult::Succeeded);
+}
+
+int32 UTerUIManagerSubsystem::ActivateExperienceUI(
+	ULocalPlayer* LocalPlayer,
+	TSoftClassPtr<UTerUIPolicy> PolicyClass,
+	const TArray<TSoftObjectPtr<UTerUIExtensionData>>& ExtensionDataAssets,
+	FTerUIExperienceActivationCompleted OnComplete)
+{
+	if (!IsValid(LocalPlayer))
+	{
+		OnComplete.ExecuteIfBound(ETerUIAsyncResult::InvalidRequest, INDEX_NONE);
+		return INDEX_NONE;
+	}
+
+	if (PolicyClass.IsNull())
+	{
+		PolicyClass = GetConfiguredPolicyClass();
+	}
+	if (PolicyClass.IsNull())
+	{
+		OnComplete.ExecuteIfBound(ETerUIAsyncResult::InvalidRequest, INDEX_NONE);
+		return INDEX_NONE;
+	}
+
+	const int32 ExperienceHandle = NextExperienceHandle++;
+	FExperienceUIContext& ExperienceContext = ExperienceUIContexts.Add(ExperienceHandle);
+	ExperienceContext.LocalPlayer = LocalPlayer;
+	ExperienceContext.PolicyClass = PolicyClass;
+	ExperienceContext.Completion = MoveTemp(OnComplete);
+	for (const TSoftObjectPtr<UTerUIExtensionData>& ExtensionData : ExtensionDataAssets)
+	{
+		if (!ExtensionData.IsNull())
+		{
+			ExperienceContext.ExtensionDataAssets.AddUnique(ExtensionData);
+		}
+	}
+
+	if (!CurrentPolicy && !bPolicyInitializationInFlight)
+	{
+		bExperiencePolicyManaged = true;
+	}
+
+	InitializePolicyClassWithResult(
+		LocalPlayer,
+		PolicyClass,
+		FTerUIPolicyInitializationCompleted::CreateUObject(
+			this,
+			&ThisClass::HandleExperiencePolicyInitialized,
+			ExperienceHandle));
+	return ExperienceHandle;
+}
+
+void UTerUIManagerSubsystem::HandleExperiencePolicyInitialized(
+	const ETerUIAsyncResult Result,
+	const int32 ExperienceHandle)
+{
+	FExperienceUIContext* ExperienceContext = ExperienceUIContexts.Find(ExperienceHandle);
+	if (!ExperienceContext || ExperienceContext->bCompleted)
+	{
+		return;
+	}
+	if (Result != ETerUIAsyncResult::Succeeded)
+	{
+		CompleteExperienceActivation(ExperienceHandle, Result);
+		return;
+	}
+
+	ExperienceContext->PendingExtensionCount = ExperienceContext->ExtensionDataAssets.Num();
+	if (ExperienceContext->PendingExtensionCount == 0)
+	{
+		CompleteExperienceActivation(ExperienceHandle, ETerUIAsyncResult::Succeeded);
+		return;
+	}
+
+	for (const TSoftObjectPtr<UTerUIExtensionData>& ExtensionData : ExperienceContext->ExtensionDataAssets)
+	{
+		++ExperienceExtensionRefCounts.FindOrAdd(ExtensionData.ToSoftObjectPath());
+		RegisterExtensionsFromData(
+			ExtensionData,
+			FTerUIExtensionRegistrationCompleted::CreateUObject(
+				this,
+				&ThisClass::HandleExperienceExtensionRegistered,
+				ExperienceHandle));
+	}
+}
+
+void UTerUIManagerSubsystem::HandleExperienceExtensionRegistered(
+	const ETerUIAsyncResult Result,
+	const int32 ExperienceHandle)
+{
+	FExperienceUIContext* ExperienceContext = ExperienceUIContexts.Find(ExperienceHandle);
+	if (!ExperienceContext || ExperienceContext->bCompleted || ExperienceContext->PendingExtensionCount <= 0)
+	{
+		return;
+	}
+	if (Result != ETerUIAsyncResult::Succeeded
+		&& ExperienceContext->Result == ETerUIAsyncResult::Succeeded)
+	{
+		ExperienceContext->Result = Result;
+	}
+
+	--ExperienceContext->PendingExtensionCount;
+	if (ExperienceContext->PendingExtensionCount == 0)
+	{
+		CompleteExperienceActivation(ExperienceHandle, ExperienceContext->Result);
+	}
+}
+
+void UTerUIManagerSubsystem::CompleteExperienceActivation(
+	const int32 ExperienceHandle,
+	const ETerUIAsyncResult Result)
+{
+	FExperienceUIContext* ExperienceContext = ExperienceUIContexts.Find(ExperienceHandle);
+	if (!ExperienceContext || ExperienceContext->bCompleted)
+	{
+		return;
+	}
+	ExperienceContext->bCompleted = true;
+	FTerUIExperienceActivationCompleted Completion = MoveTemp(ExperienceContext->Completion);
+	Completion.ExecuteIfBound(Result, ExperienceHandle);
+}
+
+void UTerUIManagerSubsystem::DeactivateExperienceUI(const int32 ExperienceHandle)
+{
+	FExperienceUIContext ExperienceContext;
+	if (!ExperienceUIContexts.RemoveAndCopyValue(ExperienceHandle, ExperienceContext))
+	{
+		return;
+	}
+
+	for (const TSoftObjectPtr<UTerUIExtensionData>& ExtensionData : ExperienceContext.ExtensionDataAssets)
+	{
+		const FSoftObjectPath DataPath = ExtensionData.ToSoftObjectPath();
+		int32* RefCount = ExperienceExtensionRefCounts.Find(DataPath);
+		if (!RefCount)
+		{
+			continue;
+		}
+		--(*RefCount);
+		if (*RefCount <= 0)
+		{
+			ExperienceExtensionRefCounts.Remove(DataPath);
+			if (!BootstrapExtensionDataPaths.Contains(DataPath))
+			{
+				UnregisterExtensionsFromData(ExtensionData, true);
+			}
+		}
+	}
+
+	if (ExperienceUIContexts.IsEmpty() && bExperiencePolicyManaged)
+	{
+		bExperiencePolicyManaged = false;
+		ResetPolicy();
+	}
+}
+
+void UTerUIManagerSubsystem::CompletePolicyInitializationRequests(ETerUIAsyncResult Result)
+{
+	TArray<FTerUIPolicyInitializationCompleted> Waiters = MoveTemp(PendingPolicyInitializationRequests);
+	PendingPolicyInitializationRequests.Reset();
+	for (FTerUIPolicyInitializationCompleted& Waiter : Waiters)
+	{
+		Waiter.ExecuteIfBound(Result);
+	}
+}
+
+UTerUIActivatableWidget* UTerUIManagerSubsystem::PushWidget(
+	FGameplayTag LayerTag,
+	TSubclassOf<UTerUIActivatableWidget> WidgetClass)
+{
+	return CurrentPolicy && WidgetClass
+		? CurrentPolicy->PushWidgetToLayer(LayerTag, WidgetClass)
+		: nullptr;
+}
+
+void UTerUIManagerSubsystem::RemoveWidget(
+	FGameplayTag LayerTag,
+	UTerUIActivatableWidget* Widget)
+{
+	if (CurrentPolicy)
+	{
+		CurrentPolicy->RemoveWidgetFromLayer(LayerTag, Widget);
+	}
+}
+
+void UTerUIManagerSubsystem::PushWidgetAsync(
+	FGameplayTag LayerTag,
+	TSoftClassPtr<UTerUIActivatableWidget> WidgetClass)
+{
+	PushWidgetAsyncWithResult(LayerTag, WidgetClass, FTerUIWidgetPushCompleted());
+}
+
+int32 UTerUIManagerSubsystem::PushWidgetAsyncWithResult(
+	FGameplayTag LayerTag,
+	TSoftClassPtr<UTerUIActivatableWidget> WidgetClass,
+	FTerUIWidgetPushCompleted OnComplete)
+{
+	if (WidgetClass.IsNull())
+	{
+		OnComplete.ExecuteIfBound(ETerUIAsyncResult::InvalidRequest, nullptr);
+		return INDEX_NONE;
+	}
+
+	if (!CurrentPolicy)
+	{
+		OnComplete.ExecuteIfBound(ETerUIAsyncResult::NotReady, nullptr);
+		return INDEX_NONE;
+	}
+
+	if (const TSubclassOf<UTerUIActivatableWidget> LoadedClass = WidgetClass.Get())
+	{
+		UTerUIActivatableWidget* Widget = PushWidget(LayerTag, LoadedClass);
+		OnComplete.ExecuteIfBound(
+			Widget ? ETerUIAsyncResult::Succeeded : ETerUIAsyncResult::NotReady,
+			Widget);
+		return INDEX_NONE;
+	}
+
+	const int32 RequestId = NextRequestId++;
+	FPendingWidgetRequest& Request = PendingWidgetRequests.Add(RequestId);
+	Request.Generation = LifecycleGeneration;
+	Request.LayerTag = LayerTag;
+	Request.WidgetClass = WidgetClass;
+	Request.Completion = OnComplete;
+	Request.Handle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+		WidgetClass.ToSoftObjectPath(),
+		FStreamableDelegate::CreateWeakLambda(this, [this, RequestId]()
+		{
+			HandleWidgetClassLoaded(RequestId);
+		}));
+
+	if (!Request.Handle.IsValid())
+	{
+		Request.Completion.ExecuteIfBound(ETerUIAsyncResult::LoadFailed, nullptr);
+		PendingWidgetRequests.Remove(RequestId);
+		return INDEX_NONE;
+	}
+
+	return RequestId;
+}
+
+void UTerUIManagerSubsystem::HandleWidgetClassLoaded(int32 RequestId)
+{
+	FPendingWidgetRequest Request;
+	if (!PendingWidgetRequests.RemoveAndCopyValue(RequestId, Request))
+	{
+		return;
+	}
+
+	if (Request.Generation != LifecycleGeneration)
+	{
+		Request.Completion.ExecuteIfBound(ETerUIAsyncResult::Stale, nullptr);
+		return;
+	}
+
+	const TSubclassOf<UTerUIActivatableWidget> LoadedClass = Request.WidgetClass.Get();
+	if (!LoadedClass)
+	{
+		Request.Completion.ExecuteIfBound(ETerUIAsyncResult::LoadFailed, nullptr);
+		return;
+	}
+
+	UTerUIActivatableWidget* Widget = PushWidget(Request.LayerTag, LoadedClass);
+	Request.Completion.ExecuteIfBound(
+		Widget ? ETerUIAsyncResult::Succeeded : ETerUIAsyncResult::NotReady,
+		Widget);
+}
+
+void UTerUIManagerSubsystem::ClearLayer(FGameplayTag LayerTag)
+{
+	if (CurrentPolicy)
+	{
+		CurrentPolicy->ClearLayer(LayerTag);
+	}
+}
+
+void UTerUIManagerSubsystem::ResetPolicy()
+{
+	++LifecycleGeneration;
+	CancelOutstandingRequests(ETerUIAsyncResult::Cancelled);
+	CompletePolicyInitializationRequests(ETerUIAsyncResult::Cancelled);
+	bPolicyInitializationInFlight = false;
+	PendingPolicyClass.Reset();
+
+	if (CurrentPolicy)
+	{
+		CurrentPolicy->DestroyLayout();
+		CurrentPolicy = nullptr;
+	}
+
+	for (TPair<FSoftObjectPath, TArray<FUIExtensionHandle>>& Pair : RegisteredExtensionHandles)
+	{
+		for (FUIExtensionHandle& Handle : Pair.Value)
+		{
+			Handle.Unregister();
+		}
+	}
+	RegisteredExtensionHandles.Reset();
+	RegisteredExtensionDataPaths.Reset();
+}
+
+void UTerUIManagerSubsystem::RegisterExtensionsFromData(
+	TSoftObjectPtr<UTerUIExtensionData> ExtensionData,
+	FTerUIExtensionRegistrationCompleted OnComplete)
+{
+	if (ExtensionData.IsNull())
+	{
+		OnComplete.ExecuteIfBound(ETerUIAsyncResult::InvalidRequest);
+		return;
+	}
+
+	const FSoftObjectPath DataPath = ExtensionData.ToSoftObjectPath();
+	if (RegisteredExtensionDataPaths.Contains(DataPath))
+	{
+		OnComplete.ExecuteIfBound(ETerUIAsyncResult::Succeeded);
+		return;
+	}
+
+	if (TArray<FTerUIExtensionRegistrationCompleted>* ExistingWaiters =
+		PendingExtensionRequests.Find(DataPath))
+	{
+		ExistingWaiters->Add(MoveTemp(OnComplete));
+		return;
+	}
+
+	TArray<FTerUIExtensionRegistrationCompleted>& Waiters =
+		PendingExtensionRequests.Add(DataPath);
+	Waiters.Add(MoveTemp(OnComplete));
+	const uint64 RequestGeneration = LifecycleGeneration;
+	const uint64 ExtensionRequestId = NextExtensionRequestId++;
+	ActiveExtensionRequestIds.Add(DataPath, ExtensionRequestId);
+	FPendingExtensionLoad& PendingLoad = PendingExtensionLoads.Add(DataPath);
+	PendingLoad.RequestId = ExtensionRequestId;
+
+	auto ContinueWithLoadedData = [this, RequestGeneration, ExtensionRequestId, ExtensionData, DataPath]()
+	{
+		if (!IsExtensionRequestCurrent(DataPath, ExtensionRequestId))
+		{
+			return;
+		}
+
+		if (RequestGeneration != LifecycleGeneration)
+		{
+			CompleteExtensionRequest(DataPath, ExtensionRequestId, ETerUIAsyncResult::Stale);
+			return;
+		}
+
+		if (FPendingExtensionLoad* Load = PendingExtensionLoads.Find(DataPath))
+		{
+			Load->DataHandle.Reset();
+		}
+
+		UTerUIExtensionData* LoadedData = ExtensionData.Get();
+		if (!LoadedData)
+		{
+			CompleteExtensionRequest(DataPath, ExtensionRequestId, ETerUIAsyncResult::LoadFailed);
+			return;
+		}
+		PendingExtensionData.Add(DataPath, LoadedData);
+
+		TArray<FTerUIExtensionEntry> Entries;
+		LoadedData->GetExtensionEntries(Entries);
+		TArray<FSoftObjectPath> WidgetClassPaths;
+		for (const FTerUIExtensionEntry& Entry : Entries)
+		{
+			if (!Entry.WidgetClass.IsNull())
+			{
+				WidgetClassPaths.AddUnique(Entry.WidgetClass.ToSoftObjectPath());
+			}
+		}
+
+		if (WidgetClassPaths.IsEmpty())
+		{
+			HandleExtensionWidgetClassesLoaded(DataPath, RequestGeneration, ExtensionRequestId);
+			return;
+		}
+
+		TSharedPtr<FStreamableHandle> WidgetClassHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+			WidgetClassPaths,
+			FStreamableDelegate::CreateWeakLambda(this, [this, DataPath, RequestGeneration, ExtensionRequestId]()
+			{
+				HandleExtensionWidgetClassesLoaded(DataPath, RequestGeneration, ExtensionRequestId);
+			}));
+		if (FPendingExtensionLoad* Load = PendingExtensionLoads.Find(DataPath);
+			Load && Load->RequestId == ExtensionRequestId)
+		{
+			Load->WidgetClassHandle = WidgetClassHandle;
+		}
+		TrackLifecycleHandle(WidgetClassHandle);
+		if (!WidgetClassHandle.IsValid())
+		{
+			PendingExtensionData.Remove(DataPath);
+			CompleteExtensionRequest(DataPath, ExtensionRequestId, ETerUIAsyncResult::LoadFailed);
+		}
+	};
+
+	if (ExtensionData.Get())
+	{
+		ContinueWithLoadedData();
+		return;
+	}
+
+	TSharedPtr<FStreamableHandle> DataHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+		DataPath,
+		FStreamableDelegate::CreateWeakLambda(this, ContinueWithLoadedData));
+	if (FPendingExtensionLoad* Load = PendingExtensionLoads.Find(DataPath);
+		Load && Load->RequestId == ExtensionRequestId)
+	{
+		Load->DataHandle = DataHandle;
+	}
+	TrackLifecycleHandle(DataHandle);
+	if (!DataHandle.IsValid())
+	{
+		CompleteExtensionRequest(DataPath, ExtensionRequestId, ETerUIAsyncResult::LoadFailed);
+	}
+}
+
+void UTerUIManagerSubsystem::HandleExtensionWidgetClassesLoaded(
+	const FSoftObjectPath& DataPath,
+	uint64 RequestGeneration,
+	uint64 ExtensionRequestId)
+{
+	if (!IsExtensionRequestCurrent(DataPath, ExtensionRequestId))
+	{
+		return;
+	}
+
+	if (RequestGeneration != LifecycleGeneration)
+	{
+		PendingExtensionData.Remove(DataPath);
+		CompleteExtensionRequest(DataPath, ExtensionRequestId, ETerUIAsyncResult::Stale);
+		return;
+	}
+
+	UTerUIExtensionData* LoadedData = PendingExtensionData.FindRef(DataPath);
+	if (!LoadedData)
+	{
+		CompleteExtensionRequest(DataPath, ExtensionRequestId, ETerUIAsyncResult::LoadFailed);
+		return;
+	}
+
+	TArray<FTerUIExtensionEntry> Entries;
+	LoadedData->GetExtensionEntries(Entries);
+	for (const FTerUIExtensionEntry& Entry : Entries)
+	{
+		if (!Entry.WidgetClass.IsNull() && !Entry.WidgetClass.Get())
+		{
+			PendingExtensionData.Remove(DataPath);
+			CompleteExtensionRequest(DataPath, ExtensionRequestId, ETerUIAsyncResult::LoadFailed);
+			return;
+		}
+
+	}
+
+	FPendingExtensionLoad CompletedLoad;
+	if (PendingExtensionLoads.RemoveAndCopyValue(DataPath, CompletedLoad)
+		&& CompletedLoad.RequestId == ExtensionRequestId
+		&& CompletedLoad.WidgetClassHandle.IsValid())
+	{
+		ReleaseRetainedWidgetClasses(DataPath);
+		RetainedWidgetClassHandles.Add(DataPath, MoveTemp(CompletedLoad.WidgetClassHandle));
+	}
+
+	PendingExtensionData.Remove(DataPath);
+	CachedExtensionData.AddUnique(LoadedData);
+	const ETerUIAsyncResult Result = RegisterExtensionData(LoadedData);
+	if (Result != ETerUIAsyncResult::NotReady)
+	{
+		CompleteExtensionRequest(DataPath, ExtensionRequestId, Result);
+	}
+}
+
+ETerUIAsyncResult UTerUIManagerSubsystem::UnregisterExtensionsFromData(
+	TSoftObjectPtr<UTerUIExtensionData> ExtensionData,
+	bool bReleaseLoadedAssets)
+{
+	if (ExtensionData.IsNull())
+	{
+		return ETerUIAsyncResult::InvalidRequest;
+	}
+
+	const FSoftObjectPath DataPath = ExtensionData.ToSoftObjectPath();
+	if (const uint64* ExtensionRequestId = ActiveExtensionRequestIds.Find(DataPath))
+	{
+		PendingExtensionData.Remove(DataPath);
+		CompleteExtensionRequest(DataPath, *ExtensionRequestId, ETerUIAsyncResult::Cancelled);
+	}
+
+	UnregisterExtensionHandles(DataPath);
+	RegisteredExtensionDataPaths.Remove(DataPath);
+
+	if (bReleaseLoadedAssets)
+	{
+		CachedExtensionData.RemoveAll([&DataPath](const TObjectPtr<UTerUIExtensionData>& Data)
+		{
+			return Data && FSoftObjectPath(Data.Get()) == DataPath;
+		});
+		ReleaseRetainedWidgetClasses(DataPath);
+	}
+
+	return ETerUIAsyncResult::Succeeded;
+}
+
+void UTerUIManagerSubsystem::InjectUIExtensionsDynamic(
+	TSoftObjectPtr<UTerUIExtensionData> ExtensionData)
+{
+	RegisterExtensionsFromData(ExtensionData);
+}
+
+void UTerUIManagerSubsystem::RegisterCachedExtensions()
+{
+	for (UTerUIExtensionData* ExtensionData : CachedExtensionData)
+	{
+		const FSoftObjectPath DataPath(ExtensionData);
+		const ETerUIAsyncResult Result = RegisterExtensionData(ExtensionData);
+		if (const uint64* ExtensionRequestId = ActiveExtensionRequestIds.Find(DataPath))
+		{
+			CompleteExtensionRequest(DataPath, *ExtensionRequestId, Result);
+		}
+	}
+}
+
+ETerUIAsyncResult UTerUIManagerSubsystem::RegisterExtensionData(
+	UTerUIExtensionData* ExtensionData)
+{
+	if (!CurrentPolicy || !ExtensionData || !GetGameInstance())
+	{
+		UE_LOG(LogTemp, Display, TEXT("[NKMStartup][UI] Extension registration deferred. Policy=%s Data=%s GameInstance=%s"),
+			*GetNameSafe(CurrentPolicy), *GetNameSafe(ExtensionData), *GetNameSafe(GetGameInstance()));
+		return ETerUIAsyncResult::NotReady;
+	}
+
+	const FSoftObjectPath DataPath(ExtensionData);
+	if (RegisteredExtensionDataPaths.Contains(DataPath))
+	{
+		return ETerUIAsyncResult::Succeeded;
+	}
+
+	UWorld* World = GetGameInstance()->GetWorld();
+	UUIExtensionSubsystem* ExtensionSubsystem = World
+		? World->GetSubsystem<UUIExtensionSubsystem>()
+		: nullptr;
+	if (!ExtensionSubsystem)
+	{
+		return ETerUIAsyncResult::NotReady;
+	}
+
+	TArray<FTerUIExtensionEntry> Entries;
+	ExtensionData->GetExtensionEntries(Entries);
+	Entries.Sort([](const FTerUIExtensionEntry& A, const FTerUIExtensionEntry& B)
+	{
+		return A.Priority < B.Priority;
+	});
+
+	for (const FTerUIExtensionEntry& Entry : Entries)
+	{
+		if (!Entry.WidgetClass.IsNull() && !Entry.WidgetClass.Get())
+		{
+			return ETerUIAsyncResult::LoadFailed;
+		}
+
+	}
+
+	TArray<FUIExtensionHandle>& ExtensionHandles = RegisteredExtensionHandles.FindOrAdd(DataPath);
+	for (const FTerUIExtensionEntry& Entry : Entries)
+	{
+		if (!Entry.ExtensionPointTag.IsValid())
+		{
+			continue;
+		}
+
+		if (const TSubclassOf<UUserWidget> LoadedWidgetClass = Entry.WidgetClass.Get())
+		{
+			FUIExtensionHandle Handle = ExtensionSubsystem->RegisterExtensionAsWidget(
+				Entry.ExtensionPointTag,
+				LoadedWidgetClass,
+				Entry.Priority);
+			if (Handle.IsValid())
+			{
+				ExtensionHandles.Add(MoveTemp(Handle));
+			}
+		}
+	}
+
+	RegisteredExtensionDataPaths.Add(DataPath);
+	UE_LOG(LogTemp, Display, TEXT("[NKMStartup][UI] Extension registered. Data=%s Entries=%d Handles=%d"),
+		*DataPath.ToString(), Entries.Num(), ExtensionHandles.Num());
+	return ETerUIAsyncResult::Succeeded;
+}
+
+void UTerUIManagerSubsystem::CompleteExtensionRequest(
+	const FSoftObjectPath& DataPath,
+	uint64 ExtensionRequestId,
+	ETerUIAsyncResult Result)
+{
+	if (!IsExtensionRequestCurrent(DataPath, ExtensionRequestId))
+	{
+		return;
+	}
+
+	ActiveExtensionRequestIds.Remove(DataPath);
+	FPendingExtensionLoad PendingLoad;
+	if (PendingExtensionLoads.RemoveAndCopyValue(DataPath, PendingLoad)
+		&& PendingLoad.RequestId == ExtensionRequestId)
+	{
+		const TSharedPtr<FStreamableHandle> Handles[] =
+		{
+			PendingLoad.DataHandle,
+			PendingLoad.WidgetClassHandle
+		};
+		for (const TSharedPtr<FStreamableHandle>& Handle : Handles)
+		{
+			if (Handle.IsValid())
+			{
+				if (Handle->IsActive())
+				{
+					Handle->CancelHandle();
+				}
+				else
+				{
+					Handle->ReleaseHandle();
+				}
+			}
+		}
+	}
+
+	TArray<FTerUIExtensionRegistrationCompleted> Waiters;
+	if (PendingExtensionRequests.RemoveAndCopyValue(DataPath, Waiters))
+	{
+		for (FTerUIExtensionRegistrationCompleted& Waiter : Waiters)
+		{
+			Waiter.ExecuteIfBound(Result);
+		}
+	}
+	PruneCompletedLifecycleHandles();
+}
+
+bool UTerUIManagerSubsystem::IsExtensionRequestCurrent(
+	const FSoftObjectPath& DataPath,
+	uint64 ExtensionRequestId) const
+{
+	const uint64* ActiveRequestId = ActiveExtensionRequestIds.Find(DataPath);
+	return ActiveRequestId && *ActiveRequestId == ExtensionRequestId;
+}
+
+void UTerUIManagerSubsystem::UnregisterExtensionHandles(const FSoftObjectPath& DataPath)
+{
+	TArray<FUIExtensionHandle> Handles;
+	if (RegisteredExtensionHandles.RemoveAndCopyValue(DataPath, Handles))
+	{
+		for (FUIExtensionHandle& Handle : Handles)
+		{
+			Handle.Unregister();
+		}
+	}
+}
+
+void UTerUIManagerSubsystem::ReleaseRetainedWidgetClasses(const FSoftObjectPath& DataPath)
+{
+	TSharedPtr<FStreamableHandle> Handle;
+	if (RetainedWidgetClassHandles.RemoveAndCopyValue(DataPath, Handle) && Handle.IsValid())
+	{
+		Handle->ReleaseHandle();
+	}
+}
+
+TSoftClassPtr<UTerUIPolicy> UTerUIManagerSubsystem::GetConfiguredPolicyClass() const
+{
+	return GetDefault<UTerUIManagerSettings>()->DefaultPolicyClass;
+}
+
+void UTerUIManagerSubsystem::GetConfiguredExtensionDataAssets(
+	TArray<TSoftObjectPtr<UTerUIExtensionData>>& OutAssets) const
+{
+	OutAssets = GetDefault<UTerUIManagerSettings>()->ExtensionDataAssets;
+}
+
+void UTerUIManagerSubsystem::TrackLifecycleHandle(const TSharedPtr<FStreamableHandle>& Handle)
+{
+	if (Handle.IsValid())
+	{
+		LifecycleLoadHandles.Add(Handle);
+	}
+}
+
+void UTerUIManagerSubsystem::PruneCompletedLifecycleHandles()
+{
+	LifecycleLoadHandles.RemoveAll([](const TSharedPtr<FStreamableHandle>& Handle)
+	{
+		return !Handle.IsValid() || Handle->HasLoadCompleted();
+	});
+}
+
+void UTerUIManagerSubsystem::CancelOutstandingRequests(ETerUIAsyncResult Result)
+{
+	TArray<FPendingWidgetRequest> CancelledWidgetRequests;
+	CancelledWidgetRequests.Reserve(PendingWidgetRequests.Num());
+	for (TPair<int32, FPendingWidgetRequest>& Pair : PendingWidgetRequests)
+	{
+		CancelledWidgetRequests.Add(MoveTemp(Pair.Value));
+	}
+	PendingWidgetRequests.Reset();
+
+	for (FPendingWidgetRequest& Request : CancelledWidgetRequests)
+	{
+		if (Request.Handle.IsValid() && Request.Handle->IsActive())
+		{
+			Request.Handle->CancelHandle();
+		}
+		Request.Completion.ExecuteIfBound(Result, nullptr);
+	}
+
+	for (TSharedPtr<FStreamableHandle>& Handle : LifecycleLoadHandles)
+	{
+		if (Handle.IsValid() && Handle->IsActive())
+		{
+			Handle->CancelHandle();
+		}
+	}
+	LifecycleLoadHandles.Reset();
+	PendingExtensionData.Reset();
+	PendingExtensionLoads.Reset();
+	ActiveExtensionRequestIds.Reset();
+
+	TMap<FSoftObjectPath, TArray<FTerUIExtensionRegistrationCompleted>> CancelledExtensionRequests =
+		MoveTemp(PendingExtensionRequests);
+	PendingExtensionRequests.Reset();
+	for (TPair<FSoftObjectPath, TArray<FTerUIExtensionRegistrationCompleted>>& Pair :
+		CancelledExtensionRequests)
+	{
+		for (FTerUIExtensionRegistrationCompleted& Waiter : Pair.Value)
+		{
+			Waiter.ExecuteIfBound(Result);
+		}
+	}
+}
+
+
+void UTerUIManagerSubsystem::SetGameplayHUDVisible(bool bVisible)
+{
+	bGameplayHUDVisible = bVisible;
+	GameplayHUDVisibilityChanged.Broadcast(bGameplayHUDVisible);
+}

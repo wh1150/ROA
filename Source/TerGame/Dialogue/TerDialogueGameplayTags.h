@@ -1,0 +1,18 @@
+#pragma once
+
+#include "NativeGameplayTags.h"
+
+namespace TerDialogueTags
+{
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Condition_GameplayTag);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Condition_GameplayTagQuery);
+
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Emotion_Neutral);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Emotion_Happy);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Emotion_Angry);
+
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Presentation_Standard);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Presentation_Standard_Enter_Default);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Presentation_Standard_Exit_Default);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Motion_Enter_Default);
+}

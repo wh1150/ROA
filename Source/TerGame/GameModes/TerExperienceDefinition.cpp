@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GameModes/TerExperienceDefinition.h"
+#include "GameModes/TerExperienceActionSet.h"
 #include "GameFeatureAction.h"
 
 #if WITH_EDITOR
@@ -32,6 +33,24 @@ EDataValidationResult UTerExperienceDefinition::IsDataValid(FDataValidationConte
 		{
 			Result = EDataValidationResult::Invalid;
 			Context.AddError(FText::Format(LOCTEXT("ActionEntryIsNull", "Null entry at index {0} in Actions"), FText::AsNumber(EntryIndex)));
+		}
+
+		++EntryIndex;
+	}
+
+	EntryIndex = 0;
+	for (const UTerExperienceActionSet* ActionSet : ActionSets)
+	{
+		if (ActionSet)
+		{
+			Result = CombineDataValidationResults(Result, ActionSet->IsDataValid(Context));
+		}
+		else
+		{
+			Result = EDataValidationResult::Invalid;
+			Context.AddError(FText::Format(
+				LOCTEXT("ActionSetEntryIsNull", "Null entry at index {0} in ActionSets"),
+				FText::AsNumber(EntryIndex)));
 		}
 
 		++EntryIndex;
@@ -79,4 +98,3 @@ void UTerExperienceDefinition::UpdateAssetBundleData()
 #endif // WITH_EDITORONLY_DATA
 
 #undef LOCTEXT_NAMESPACE
-
