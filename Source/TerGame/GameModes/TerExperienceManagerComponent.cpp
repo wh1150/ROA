@@ -5,7 +5,7 @@
 #include "Net/UnrealNetwork.h"
 #include "GameModes/TerExperienceDefinition.h"
 #include "GameModes/TerExperienceActionSet.h"
-#include "GameModes/TerExperienceActionAsync.h"
+#include "GameModes/TerGamePhaseDefinition.h"
 #include "GameModes/TerExperienceManager.h"
 #include "GameFeaturesSubsystem.h"
 #include "System/TerAssetManager.h"
@@ -13,6 +13,13 @@
 #include "GameFeaturesSubsystemSettings.h"
 #include "TimerManager.h"
 #include "TerLogChannels.h"
+#include "Engine/AssetManager.h"
+#include "Engine/GameInstance.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "ShaderPipelineCache.h"
+#include "Performance/TerPSOPrecacheSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerExperienceManagerComponent)
 
@@ -22,11 +29,16 @@
 //@TODO: Support deactivating an experience and do the unloading actions
 //@TODO: Think about what deactivation/cleanup means for preloaded assets
 //@TODO: Handle deactivating game features, right now we 'leak' them enabled
-// (for a client moving from experience to experience we actually want to diff the requirements and only unload some, not unload everything for them to just be immediately reloaded)
 //@TODO: Handle both built-in and URL-based plugins (search for colon?)
 
 namespace TerConsoleVariables
 {
+	static float NiagaraWarmupDuration = 0.5f;
+	static FAutoConsoleVariableRef CVarNiagaraWarmupDuration(
+		TEXT("ter.Experience.NiagaraWarmupDuration"),
+		NiagaraWarmupDuration,
+		TEXT("How long Niagara warmup components remain active before the experience is marked loaded."),
+		ECVF_Default);
 	static float ExperienceLoadRandomDelayMin = 0.0f;
 	static FAutoConsoleVariableRef CVarExperienceLoadRandomDelayMin(
 		TEXT("lyra.chaos.ExperienceDelayLoad.MinSecs"),
@@ -45,12 +57,315 @@ namespace TerConsoleVariables
 	{
 		return FMath::Max(0.0f, ExperienceLoadRandomDelayMin + FMath::FRand() * ExperienceLoadRandomDelayRange);
 	}
+
+	static float DebugExperienceMinVisibleDelay = 0.0f;
+	static FAutoConsoleVariableRef CVarDebugExperienceMinVisibleDelay(
+		TEXT("ter.Debug.Experience.MinVisibleLoadingSeconds"),
+		DebugExperienceMinVisibleDelay,
+		TEXT("Minimum non-blocking time that the current Experience loading state remains visible in the Ter debug UI."),
+		ECVF_Default);
+
+	static float DebugExperiencePreloadMinVisibleDelay = 0.0f;
+	static FAutoConsoleVariableRef CVarDebugExperiencePreloadMinVisibleDelay(
+		TEXT("ter.Debug.Experience.MinVisiblePreloadSeconds"),
+		DebugExperiencePreloadMinVisibleDelay,
+		TEXT("Minimum non-blocking time that the pending Experience preload remains visible in the Ter debug UI."),
+		ECVF_Default);
+
+	float GetExperienceMinVisibleDelayDuration()
+	{
+		return FMath::Max(0.0f, DebugExperienceMinVisibleDelay);
+	}
+
+	float GetExperiencePreloadMinVisibleDelayDuration()
+	{
+		return FMath::Max(0.0f, DebugExperiencePreloadMinVisibleDelay);
+	}
+}
+
+namespace
+{
+	constexpr float PSOPrecachePollIntervalSeconds = 0.05f;
+
+	bool DoesPSOMatchActiveExperience(uint64 ReferenceMask, uint64 PSOMask)
+	{
+		return (ReferenceMask & PSOMask) == ReferenceMask;
+	}
 }
 
 UTerExperienceManagerComponent::UTerExperienceManagerComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	SetIsReplicatedByDefault(true);
+}
+
+FTerExperienceDebugSnapshot UTerExperienceManagerComponent::GetDebugSnapshot() const
+{
+	FTerExperienceDebugSnapshot Snapshot;
+	Snapshot.LoadState = LoadState;
+	Snapshot.ServerPreloadState = ServerPreloadState;
+	Snapshot.LocalPreloadState = LocalPreloadState;
+	Snapshot.PSOState = PSOState;
+	Snapshot.RemainingPSOPrecompileCount = static_cast<int32>(FMath::Min(RemainingPSOPrecompileCount, static_cast<uint32>(MAX_int32)));
+	Snapshot.CurrentExperienceId = CurrentExperience ? CurrentExperience->GetPrimaryAssetId().ToString() : FString();
+	Snapshot.PendingExperienceId = PendingExperienceId.IsValid() ? PendingExperienceId.ToString() : FString();
+	Snapshot.bIsAuthority = GetOwner() && GetOwner()->HasAuthority();
+	Snapshot.LastError = LastError;
+	Snapshot.CurrentTotalAssetCount = CurrentTotalAssetCount;
+	Snapshot.PendingTotalAssetCount = PendingTotalAssetCount;
+
+	if (ActiveLoadHandle.IsValid())
+	{
+		Snapshot.CurrentLoadProgress = ActiveLoadHandle->GetLoadProgress();
+	}
+	else if (IsExperienceLoaded())
+	{
+		Snapshot.CurrentLoadProgress = 1.0f;
+	}
+
+	if (PendingPreloadHandle.IsValid())
+	{
+		Snapshot.PendingLoadProgress = PendingPreloadHandle->GetLoadProgress();
+	}
+	else if (LocalPreloadState == ETerExperiencePreloadState::Ready)
+	{
+		Snapshot.PendingLoadProgress = 1.0f;
+	}
+
+	Snapshot.CurrentLoadedAssetCount = FMath::RoundToInt(Snapshot.CurrentLoadProgress * Snapshot.CurrentTotalAssetCount);
+	Snapshot.PendingLoadedAssetCount = FMath::RoundToInt(Snapshot.PendingLoadProgress * Snapshot.PendingTotalAssetCount);
+	return Snapshot;
+}
+
+void UTerExperienceManagerComponent::BroadcastDebugStateChanged()
+{
+	OnDebugStateChangedEvent.Broadcast(GetDebugSnapshot());
+}
+
+void UTerExperienceManagerComponent::CollectExperienceAssetIds(const UTerExperienceDefinition* Experience, TSet<FPrimaryAssetId>& OutAssetIds) const
+{
+	if (!Experience)
+	{
+		return;
+	}
+
+	const FPrimaryAssetId ExperienceId = Experience->GetPrimaryAssetId();
+	if (ExperienceId.IsValid())
+	{
+		OutAssetIds.Add(ExperienceId);
+	}
+
+	for (const TObjectPtr<UTerExperienceActionSet>& ActionSet : Experience->ActionSets)
+	{
+		if (ActionSet)
+		{
+			const FPrimaryAssetId ActionSetId = ActionSet->GetPrimaryAssetId();
+			if (ActionSetId.IsValid())
+			{
+				OutAssetIds.Add(ActionSetId);
+			}
+		}
+	}
+
+	for (const TObjectPtr<UTerGamePhaseDefinition>& PhaseDefinition : Experience->PhaseDefinitions)
+	{
+		if (PhaseDefinition)
+		{
+			const FPrimaryAssetId PhaseId = PhaseDefinition->GetPrimaryAssetId();
+			if (PhaseId.IsValid())
+			{
+				OutAssetIds.Add(PhaseId);
+			}
+		}
+	}
+}
+
+bool UTerExperienceManagerComponent::RequestPreloadExperience(FPrimaryAssetId ExperienceId)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority())
+	{
+		LastError = TEXT("Experience preload is server-authoritative.");
+		BroadcastDebugStateChanged();
+		return false;
+	}
+
+	if (!ExperienceId.IsValid())
+	{
+		LastError = TEXT("Experience preload requested with an invalid Primary Asset ID.");
+		BroadcastDebugStateChanged();
+		return false;
+	}
+
+	if (CurrentExperience && CurrentExperience->GetPrimaryAssetId() == ExperienceId)
+	{
+		LastError = TEXT("Requested Experience is already active.");
+		BroadcastDebugStateChanged();
+		return false;
+	}
+
+	PendingExperienceId = ExperienceId;
+	PendingExperience = nullptr;
+	PendingTotalAssetCount = 0;
+	PendingPreloadHandle.Reset();
+	bPendingPreloadReadyPending = false;
+	if (GetWorld())
+	{
+		GetWorld()->GetTimerManager().ClearTimer(PendingPreloadDelayTimerHandle);
+	}
+	ServerPreloadState = ETerExperiencePreloadState::Loading;
+	LastError.Empty();
+	BeginPendingExperiencePreload();
+	return true;
+}
+
+void UTerExperienceManagerComponent::BeginPendingExperiencePreload()
+{
+	if (!PendingExperienceId.IsValid())
+	{
+		return;
+	}
+
+	bPendingPreloadReadyPending = false;
+	if (GetWorld())
+	{
+		GetWorld()->GetTimerManager().ClearTimer(PendingPreloadDelayTimerHandle);
+	}
+
+	LocalPreloadState = ETerExperiencePreloadState::Loading;
+	BroadcastDebugStateChanged();
+
+	UTerAssetManager& AssetManager = UTerAssetManager::Get();
+	TArray<FName> BundlesToLoad;
+	BundlesToLoad.Add(FTerBundles::Equipped);
+
+	const ENetMode OwnerNetMode = GetOwner()->GetNetMode();
+	const bool bLoadClient = GIsEditor || (OwnerNetMode != NM_DedicatedServer);
+	const bool bLoadServer = GIsEditor || (OwnerNetMode != NM_Client);
+	if (bLoadClient)
+	{
+		BundlesToLoad.Add(UGameFeaturesSubsystemSettings::LoadStateClient);
+	}
+	if (bLoadServer)
+	{
+		BundlesToLoad.Add(UGameFeaturesSubsystemSettings::LoadStateServer);
+	}
+
+	PendingPreloadHandle = AssetManager.LoadPrimaryAsset(
+		PendingExperienceId,
+		BundlesToLoad,
+		FStreamableDelegate::CreateUObject(this, &ThisClass::OnPendingExperiencePrimaryLoaded),
+		FStreamableManager::AsyncLoadHighPriority);
+
+	if (!PendingPreloadHandle.IsValid() || PendingPreloadHandle->HasLoadCompleted())
+	{
+		OnPendingExperiencePrimaryLoaded();
+	}
+}
+
+void UTerExperienceManagerComponent::OnPendingExperiencePrimaryLoaded()
+{
+	if (!PendingExperienceId.IsValid())
+	{
+		SetPendingPreloadFailed(TEXT("Pending Experience ID became invalid during preload."));
+		return;
+	}
+
+	UTerAssetManager& AssetManager = UTerAssetManager::Get();
+	const FSoftObjectPath AssetPath = AssetManager.GetPrimaryAssetPath(PendingExperienceId);
+	const TSubclassOf<UTerExperienceDefinition> AssetClass = Cast<UClass>(AssetPath.TryLoad());
+	if (!AssetClass)
+	{
+		SetPendingPreloadFailed(FString::Printf(TEXT("Could not resolve pending Experience class %s."), *PendingExperienceId.ToString()));
+		return;
+	}
+
+	PendingExperience = GetDefault<UTerExperienceDefinition>(AssetClass);
+	if (!PendingExperience)
+	{
+		SetPendingPreloadFailed(TEXT("Pending Experience class returned a null CDO."));
+		return;
+	}
+
+	TSet<FPrimaryAssetId> BundleAssetList;
+	CollectExperienceAssetIds(PendingExperience, BundleAssetList);
+	PendingTotalAssetCount = BundleAssetList.Num();
+
+	TArray<FName> BundlesToLoad;
+	BundlesToLoad.Add(FTerBundles::Equipped);
+	const ENetMode OwnerNetMode = GetOwner()->GetNetMode();
+	if (GIsEditor || OwnerNetMode != NM_DedicatedServer)
+	{
+		BundlesToLoad.Add(UGameFeaturesSubsystemSettings::LoadStateClient);
+	}
+	if (GIsEditor || OwnerNetMode != NM_Client)
+	{
+		BundlesToLoad.Add(UGameFeaturesSubsystemSettings::LoadStateServer);
+	}
+
+	PendingPreloadHandle = AssetManager.ChangeBundleStateForPrimaryAssets(
+		BundleAssetList.Array(),
+		BundlesToLoad,
+		{},
+		false,
+		FStreamableDelegate::CreateUObject(this, &ThisClass::OnPendingExperienceAssetsLoaded),
+		FStreamableManager::AsyncLoadHighPriority);
+
+	if (!PendingPreloadHandle.IsValid() || PendingPreloadHandle->HasLoadCompleted())
+	{
+		OnPendingExperienceAssetsLoaded();
+	}
+	else
+	{
+		BroadcastDebugStateChanged();
+	}
+}
+
+void UTerExperienceManagerComponent::OnPendingExperienceAssetsLoaded()
+{
+	const float MinVisibleDelay = TerConsoleVariables::GetExperiencePreloadMinVisibleDelayDuration();
+	if (MinVisibleDelay > 0.0f && GetWorld() && !bPendingPreloadReadyPending)
+	{
+		bPendingPreloadReadyPending = true;
+		BroadcastDebugStateChanged();
+		GetWorld()->GetTimerManager().SetTimer(
+			PendingPreloadDelayTimerHandle,
+			this,
+			&ThisClass::CompletePendingPreload,
+			MinVisibleDelay,
+			false);
+		return;
+	}
+
+	CompletePendingPreload();
+}
+
+void UTerExperienceManagerComponent::CompletePendingPreload()
+{
+	bPendingPreloadReadyPending = false;
+	if (!PendingExperienceId.IsValid() || LocalPreloadState != ETerExperiencePreloadState::Loading)
+	{
+		return;
+	}
+
+	LocalPreloadState = ETerExperiencePreloadState::Ready;
+	if (GetOwner() && GetOwner()->HasAuthority())
+	{
+		ServerPreloadState = ETerExperiencePreloadState::Ready;
+	}
+	LastError.Empty();
+	BroadcastDebugStateChanged();
+}
+
+void UTerExperienceManagerComponent::SetPendingPreloadFailed(const FString& Error)
+{
+	LocalPreloadState = ETerExperiencePreloadState::Failed;
+	if (GetOwner() && GetOwner()->HasAuthority())
+	{
+		ServerPreloadState = ETerExperiencePreloadState::Failed;
+	}
+	LastError = Error;
+	UE_LOG(LogTerExperience, Error, TEXT("%s"), *Error);
+	BroadcastDebugStateChanged();
 }
 
 void UTerExperienceManagerComponent::SetCurrentExperience(FPrimaryAssetId ExperienceId)
@@ -64,6 +379,20 @@ void UTerExperienceManagerComponent::SetCurrentExperience(FPrimaryAssetId Experi
 	check(Experience != nullptr);
 	check(CurrentExperience == nullptr);
 	CurrentExperience = Experience;
+	ActiveLoadHandle.Reset();
+	CurrentTotalAssetCount = 0;
+	if (GetWorld())
+	{
+		GetWorld()->GetTimerManager().ClearTimer(ExperienceDelayTimerHandle);
+		GetWorld()->GetTimerManager().ClearTimer(NiagaraWarmupTimerHandle);
+		GetWorld()->GetTimerManager().ClearTimer(PSOPrecacheTimerHandle);
+	}
+	ReleaseNiagaraWarmupComponents();
+	bWaitingForExperiencePSOPrecache = false;
+	PSOState = ETerExperiencePSOState::Disabled;
+	RemainingPSOPrecompileCount = 0;
+	LastError.Empty();
+	BroadcastDebugStateChanged();
 	StartExperienceLoad();
 }
 
@@ -117,7 +446,43 @@ bool UTerExperienceManagerComponent::IsExperienceLoaded() const
 
 void UTerExperienceManagerComponent::OnRep_CurrentExperience()
 {
+	ActiveLoadHandle.Reset();
+	CurrentTotalAssetCount = 0;
+	if (GetWorld())
+	{
+		GetWorld()->GetTimerManager().ClearTimer(ExperienceDelayTimerHandle);
+		GetWorld()->GetTimerManager().ClearTimer(NiagaraWarmupTimerHandle);
+		GetWorld()->GetTimerManager().ClearTimer(PSOPrecacheTimerHandle);
+	}
+	ReleaseNiagaraWarmupComponents();
+	bWaitingForExperiencePSOPrecache = false;
+	PSOState = ETerExperiencePSOState::Disabled;
+	RemainingPSOPrecompileCount = 0;
+	LoadState = ETerExperienceLoadState::Unloaded;
+	LastError.Empty();
+	BroadcastDebugStateChanged();
 	StartExperienceLoad();
+}
+
+void UTerExperienceManagerComponent::OnRep_PendingExperienceId()
+{
+	if (PendingExperienceId.IsValid())
+	{
+		BeginPendingExperiencePreload();
+	}
+	else
+	{
+		PendingExperience = nullptr;
+		PendingPreloadHandle.Reset();
+		PendingTotalAssetCount = 0;
+		bPendingPreloadReadyPending = false;
+		if (GetWorld())
+		{
+			GetWorld()->GetTimerManager().ClearTimer(PendingPreloadDelayTimerHandle);
+		}
+		LocalPreloadState = ETerExperiencePreloadState::None;
+		BroadcastDebugStateChanged();
+	}
 }
 
 void UTerExperienceManagerComponent::StartExperienceLoad()
@@ -130,6 +495,9 @@ void UTerExperienceManagerComponent::StartExperienceLoad()
 		*GetClientServerContextString(this));
 
 	LoadState = ETerExperienceLoadState::Loading;
+	CurrentTotalAssetCount = 0;
+	BeginExperiencePSOPhase();
+	BroadcastDebugStateChanged();
 
 	UTerAssetManager& AssetManager = UTerAssetManager::Get();
 
@@ -144,13 +512,21 @@ void UTerExperienceManagerComponent::StartExperienceLoad()
 			BundleAssetList.Add(ActionSet->GetPrimaryAssetId());
 		}
 	}
-
-	// Load assets associated with the experience
+	for (const TObjectPtr<UTerGamePhaseDefinition>& PhaseDefinition : CurrentExperience->PhaseDefinitions)
+	{
+		if (PhaseDefinition != nullptr)
+		{
+			const FPrimaryAssetId PhaseAssetId = PhaseDefinition->GetPrimaryAssetId();
+			if (PhaseAssetId.IsValid())
+			{
+				BundleAssetList.Add(PhaseAssetId);
+			}
+		}
+	}
 
 	TArray<FName> BundlesToLoad;
 	BundlesToLoad.Add(FTerBundles::Equipped);
 
-	//@TODO: Centralize this client/server stuff into the TerAssetManager
 	const ENetMode OwnerNetMode = GetOwner()->GetNetMode();
 	const bool bLoadClient = GIsEditor || (OwnerNetMode != NM_DedicatedServer);
 	const bool bLoadServer = GIsEditor || (OwnerNetMode != NM_Client);
@@ -175,40 +551,32 @@ void UTerExperienceManagerComponent::StartExperienceLoad()
 		RawLoadHandle = AssetManager.LoadAssetList(RawAssetList.Array(), FStreamableDelegate(), FStreamableManager::AsyncLoadHighPriority, TEXT("StartExperienceLoad()"));
 	}
 
-	// If both async loads are running, combine them
-	TSharedPtr<FStreamableHandle> Handle = nullptr;
+	ActiveLoadHandle.Reset();
 	if (BundleLoadHandle.IsValid() && RawLoadHandle.IsValid())
 	{
-		Handle = AssetManager.GetStreamableManager().CreateCombinedHandle({ BundleLoadHandle, RawLoadHandle });
+		ActiveLoadHandle = AssetManager.GetStreamableManager().CreateCombinedHandle({ BundleLoadHandle, RawLoadHandle });
 	}
 	else
 	{
-		Handle = BundleLoadHandle.IsValid() ? BundleLoadHandle : RawLoadHandle;
+		ActiveLoadHandle = BundleLoadHandle.IsValid() ? BundleLoadHandle : RawLoadHandle;
 	}
 
+	CurrentTotalAssetCount = BundleAssetList.Num() + RawAssetList.Num();
 	FStreamableDelegate OnAssetsLoadedDelegate = FStreamableDelegate::CreateUObject(this, &ThisClass::OnExperienceLoadComplete);
-	if (!Handle.IsValid() || Handle->HasLoadCompleted())
+	if (!ActiveLoadHandle.IsValid() || ActiveLoadHandle->HasLoadCompleted())
 	{
-		// Assets were already loaded, call the delegate now
 		FStreamableHandle::ExecuteDelegate(OnAssetsLoadedDelegate);
 	}
 	else
 	{
-		Handle->BindCompleteDelegate(OnAssetsLoadedDelegate);
-
-		Handle->BindCancelDelegate(FStreamableDelegate::CreateLambda([OnAssetsLoadedDelegate]()
+		ActiveLoadHandle->BindCompleteDelegate(OnAssetsLoadedDelegate);
+		ActiveLoadHandle->BindCancelDelegate(FStreamableDelegate::CreateLambda([OnAssetsLoadedDelegate]()
 			{
 				OnAssetsLoadedDelegate.ExecuteIfBound();
 			}));
 	}
 
-	// This set of assets gets preloaded, but we don't block the start of the experience based on it
-	TSet<FPrimaryAssetId> PreloadAssetList;
-	//@TODO: Determine assets to preload (but not blocking-ly)
-	if (PreloadAssetList.Num() > 0)
-	{
-		AssetManager.ChangeBundleStateForPrimaryAssets(PreloadAssetList.Array(), BundlesToLoad, {});
-	}
+	BroadcastDebugStateChanged();
 }
 
 void UTerExperienceManagerComponent::OnExperienceLoadComplete()
@@ -220,7 +588,6 @@ void UTerExperienceManagerComponent::OnExperienceLoadComplete()
 		*CurrentExperience->GetPrimaryAssetId().ToString(),
 		*GetClientServerContextString(this));
 
-	// find the URLs for our GameFeaturePlugins - filtering out dupes and ones that don't have a valid mapping
 	GameFeaturePluginURLs.Reset();
 
 	auto CollectGameFeaturePluginURLs = [This=this](const UPrimaryDataAsset* Context, const TArray<FString>& FeaturePluginList)
@@ -237,16 +604,6 @@ void UTerExperienceManagerComponent::OnExperienceLoadComplete()
 				ensureMsgf(false, TEXT("OnExperienceLoadComplete failed to find plugin URL from PluginName %s for experience %s - fix data, ignoring for this run"), *PluginName, *Context->GetPrimaryAssetId().ToString());
 			}
 		}
-
-		// 		// Add in our extra plugin
-		// 		if (!CurrentPlaylistData->GameFeaturePluginToActivateUntilDownloadedContentIsPresent.IsEmpty())
-		// 		{
-		// 			FString PluginURL;
-		// 			if (UGameFeaturesSubsystem::Get().GetPluginURLByName(CurrentPlaylistData->GameFeaturePluginToActivateUntilDownloadedContentIsPresent, PluginURL))
-		// 			{
-		// 				GameFeaturePluginURLs.AddUnique(PluginURL);
-		// 			}
-		// 		}
 	};
 
 	CollectGameFeaturePluginURLs(CurrentExperience, CurrentExperience->GameFeaturesToEnable);
@@ -258,11 +615,11 @@ void UTerExperienceManagerComponent::OnExperienceLoadComplete()
 		}
 	}
 
-	// Load and activate the features	
 	NumGameFeaturePluginsLoading = GameFeaturePluginURLs.Num();
 	if (NumGameFeaturePluginsLoading > 0)
 	{
 		LoadState = ETerExperienceLoadState::LoadingGameFeatures;
+		BroadcastDebugStateChanged();
 		for (const FString& PluginURL : GameFeaturePluginURLs)
 		{
 			UTerExperienceManager::NotifyOfPluginActivation(PluginURL);
@@ -277,7 +634,6 @@ void UTerExperienceManagerComponent::OnExperienceLoadComplete()
 
 void UTerExperienceManagerComponent::OnGameFeaturePluginLoadComplete(const UE::GameFeatures::FResult& Result)
 {
-	// decrement the number of plugins that are loading
 	NumGameFeaturePluginsLoading--;
 
 	if (NumGameFeaturePluginsLoading == 0)
@@ -290,57 +646,41 @@ void UTerExperienceManagerComponent::OnExperienceFullLoadCompleted()
 {
 	check(LoadState != ETerExperienceLoadState::Loaded);
 
-	// Insert a random delay for testing (if configured)
 	if (LoadState != ETerExperienceLoadState::LoadingChaosTestingDelay)
 	{
-		const float DelaySecs = TerConsoleVariables::GetExperienceLoadDelayDuration();
+		const float DelaySecs = FMath::Max(
+			TerConsoleVariables::GetExperienceLoadDelayDuration(),
+			TerConsoleVariables::GetExperienceMinVisibleDelayDuration());
 		if (DelaySecs > 0.0f)
 		{
 			FTimerHandle DummyHandle;
 
 			LoadState = ETerExperienceLoadState::LoadingChaosTestingDelay;
-			GetWorld()->GetTimerManager().SetTimer(DummyHandle, this, &ThisClass::OnExperienceFullLoadCompleted, DelaySecs, /*bLooping=*/ false);
-
+			BroadcastDebugStateChanged();
+			GetWorld()->GetTimerManager().SetTimer(DummyHandle, this, &ThisClass::OnExperienceFullLoadCompleted, DelaySecs, false);
 			return;
 		}
 	}
 
 	LoadState = ETerExperienceLoadState::ExecutingActions;
+	BroadcastDebugStateChanged();
 
-	// Execute the actions
 	FGameFeatureActivatingContext Context;
-
-	// Only apply to our specific world context if set
 	const FWorldContext* ExistingWorldContext = GEngine->GetWorldContextFromWorld(GetWorld());
 	if (ExistingWorldContext)
 	{
 		Context.SetRequiredWorldContextHandle(ExistingWorldContext->ContextHandle);
 	}
 
-	ActionActivationBarrier = MakeShared<FTerExperienceActionActivationBarrier>(
-		FSimpleDelegate::CreateUObject(this, &ThisClass::OnExperienceActionsCompleted));
-
-	auto ActivateListOfActions = [this, &Context](const TArray<UGameFeatureAction*>& ActionList)
+	auto ActivateListOfActions = [&Context](const TArray<UGameFeatureAction*>& ActionList)
 	{
 		for (UGameFeatureAction* Action : ActionList)
 		{
 			if (Action != nullptr)
 			{
-				//@TODO: The fact that these don't take a world are potentially problematic in client-server PIE
-				// The current behavior matches systems like gameplay tags where loading and registering apply to the entire process,
-				// but actually applying the results to actors is restricted to a specific world
 				Action->OnGameFeatureRegistering();
 				Action->OnGameFeatureLoading();
-				if (UTerExperienceActionAsync* AsyncAction = Cast<UTerExperienceActionAsync>(Action))
-				{
-					AsyncAction->OnGameFeatureActivatingAsync(
-						Context,
-						ActionActivationBarrier->AddPendingAction());
-				}
-				else
-				{
-					Action->OnGameFeatureActivating(Context);
-				}
+				Action->OnGameFeatureActivating(Context);
 			}
 		}
 	};
@@ -354,26 +694,203 @@ void UTerExperienceManagerComponent::OnExperienceFullLoadCompleted()
 		}
 	}
 
-	ActionActivationBarrier->Seal();
-	if (LoadState != ETerExperienceLoadState::Loaded)
-	{
-		LoadState = ETerExperienceLoadState::WaitingForAsyncActions;
-	}
+	BeginNiagaraWarmup();
 }
 
-void UTerExperienceManagerComponent::OnExperienceActionsCompleted()
+void UTerExperienceManagerComponent::BeginExperiencePSOPhase()
 {
-	check(LoadState == ETerExperienceLoadState::ExecutingActions
-		|| LoadState == ETerExperienceLoadState::WaitingForAsyncActions);
-	ActionActivationBarrier.Reset();
+	check(CurrentExperience != nullptr);
+
+	ActivePSOUsageMask = 0;
+	RemainingPSOPrecompileCount = 0;
+	bWaitingForExperiencePSOPrecache = false;
+	if (GetOwner()->GetNetMode() == NM_DedicatedServer)
+	{
+		PSOState = ETerExperiencePSOState::Disabled;
+		return;
+	}
+
+	if (CurrentExperience->PSOUsageMask > 0)
+	{
+		ActivePSOUsageMask = static_cast<uint64>(CurrentExperience->PSOUsageMask);
+		PSOState = ETerExperiencePSOState::ProfileSelected;
+		const bool bMaskChanged = FShaderPipelineCache::SetGameUsageMaskWithComparison(ActivePSOUsageMask, &DoesPSOMatchActiveExperience);
+		UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: Selected PSO profile %s (Mask=%llu, Changed=%s)."),
+			*CurrentExperience->PSOProfileTag.ToString(), ActivePSOUsageMask, bMaskChanged ? TEXT("true") : TEXT("false"));
+	}
+	else
+	{
+		PSOState = ETerExperiencePSOState::Precaching;
+		UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: Runtime PSO precaching enabled without a GameUsageMask."));
+	}
+
+	FShaderPipelineCache::SetBatchMode(FShaderPipelineCache::BatchMode::Fast);
+	FShaderPipelineCache::ResumeBatching();
+}
+
+void UTerExperienceManagerComponent::BeginNiagaraWarmup()
+{
+	check(LoadState == ETerExperienceLoadState::ExecutingActions);
+	check(CurrentExperience != nullptr);
+
+	LoadState = ETerExperienceLoadState::WarmingUp;
+	BroadcastDebugStateChanged();
+	if (GetOwner()->GetNetMode() == NM_DedicatedServer)
+	{
+		FinishNiagaraWarmup();
+		return;
+	}
+
+	TArray<UNiagaraSystem*> SystemsToWarmup;
+	auto AddLoadedSystems = [&SystemsToWarmup](const TArray<TSoftObjectPtr<UNiagaraSystem>>& Systems)
+	{
+		for (const TSoftObjectPtr<UNiagaraSystem>& System : Systems)
+		{
+			if (UNiagaraSystem* LoadedSystem = System.Get())
+			{
+				SystemsToWarmup.AddUnique(LoadedSystem);
+			}
+		}
+	};
+	AddLoadedSystems(CurrentExperience->NiagaraWarmupSystems);
+	for (const TObjectPtr<UTerExperienceActionSet>& ActionSet : CurrentExperience->ActionSets)
+	{
+		if (ActionSet != nullptr)
+		{
+			AddLoadedSystems(ActionSet->NiagaraWarmupSystems);
+		}
+	}
+
+	for (UNiagaraSystem* System : SystemsToWarmup)
+	{
+		if (UNiagaraComponent* WarmupComponent = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+			GetWorld(), System, FVector::ZeroVector, FRotator::ZeroRotator, FVector::OneVector,
+			false, true, ENCPoolMethod::None, false))
+		{
+			NiagaraWarmupComponents.Add(WarmupComponent);
+		}
+	}
+
+	if (NiagaraWarmupComponents.IsEmpty())
+	{
+		FinishNiagaraWarmup();
+		return;
+	}
+
+	UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: Starting Niagara warmup (%d systems, %.2f seconds)."),
+		NiagaraWarmupComponents.Num(), TerConsoleVariables::NiagaraWarmupDuration);
+	GetWorld()->GetTimerManager().SetTimer(NiagaraWarmupTimerHandle, this, &ThisClass::FinishNiagaraWarmup,
+		FMath::Max(0.0f, TerConsoleVariables::NiagaraWarmupDuration), false);
+}
+
+void UTerExperienceManagerComponent::FinishNiagaraWarmup()
+{
+	if (GetWorld())
+	{
+		GetWorld()->GetTimerManager().ClearTimer(NiagaraWarmupTimerHandle);
+	}
+	BeginExperiencePSOPrecacheWait();
+}
+
+void UTerExperienceManagerComponent::BeginExperiencePSOPrecacheWait()
+{
+	check(LoadState == ETerExperienceLoadState::WarmingUp);
+	if (GetOwner()->GetNetMode() == NM_DedicatedServer || PSOState == ETerExperiencePSOState::Disabled)
+	{
+		FinishExperiencePSOPrecache();
+		return;
+	}
+
+	if (UGameInstance* GameInstance = GetWorld()->GetGameInstance())
+	{
+		if (UTerPSOPrecacheSubsystem* PSOPrecacheSubsystem = GameInstance->GetSubsystem<UTerPSOPrecacheSubsystem>())
+		{
+			if (PSOPrecacheSubsystem->IsInitialRuntimePSOPrecacheComplete())
+			{
+				PSOState = ETerExperiencePSOState::WarmupComplete;
+				FinishExperiencePSOPrecache();
+				return;
+			}
+		}
+	}
+
+	bWaitingForExperiencePSOPrecache = true;
+	PSOState = ETerExperiencePSOState::WaitingForPSO;
+	PollExperiencePSOPrecache();
+}
+
+void UTerExperienceManagerComponent::PollExperiencePSOPrecache()
+{
+	if (LoadState != ETerExperienceLoadState::WarmingUp)
+	{
+		return;
+	}
+
+	RemainingPSOPrecompileCount = FShaderPipelineCache::NumPrecompilesRemaining();
+	BroadcastDebugStateChanged();
+	if (RemainingPSOPrecompileCount == 0)
+	{
+		if (UGameInstance* GameInstance = GetWorld()->GetGameInstance())
+		{
+			if (UTerPSOPrecacheSubsystem* PSOPrecacheSubsystem = GameInstance->GetSubsystem<UTerPSOPrecacheSubsystem>())
+			{
+				PSOPrecacheSubsystem->MarkInitialRuntimePSOPrecacheComplete();
+			}
+		}
+		FinishExperiencePSOPrecache();
+		return;
+	}
+
+	GetWorld()->GetTimerManager().SetTimer(PSOPrecacheTimerHandle, this, &ThisClass::PollExperiencePSOPrecache,
+		PSOPrecachePollIntervalSeconds, false);
+}
+
+void UTerExperienceManagerComponent::FinishExperiencePSOPrecache()
+{
+	if (GetWorld())
+	{
+		GetWorld()->GetTimerManager().ClearTimer(PSOPrecacheTimerHandle);
+	}
+	bWaitingForExperiencePSOPrecache = false;
+	RemainingPSOPrecompileCount = 0;
+	if (PSOState != ETerExperiencePSOState::Disabled)
+	{
+		PSOState = ETerExperiencePSOState::WarmupComplete;
+		FShaderPipelineCache::SetBatchMode(FShaderPipelineCache::BatchMode::Background);
+	}
+	ReleaseNiagaraWarmupComponents();
+	CompleteExperienceLoad();
+}
+
+void UTerExperienceManagerComponent::ReleaseNiagaraWarmupComponents()
+{
+	for (UNiagaraComponent* WarmupComponent : NiagaraWarmupComponents)
+	{
+		if (WarmupComponent != nullptr)
+		{
+			WarmupComponent->DeactivateImmediate();
+			WarmupComponent->DestroyComponent();
+		}
+	}
+	NiagaraWarmupComponents.Reset();
+}
+
+void UTerExperienceManagerComponent::CompleteExperienceLoad()
+{
+	check(CurrentExperience != nullptr);
+	check(LoadState == ETerExperienceLoadState::WarmingUp || LoadState == ETerExperienceLoadState::ExecutingActions);
+
 	LoadState = ETerExperienceLoadState::Loaded;
+	if (PSOState == ETerExperiencePSOState::WarmupComplete)
+	{
+		PSOState = ETerExperiencePSOState::Completed;
+	}
+	BroadcastDebugStateChanged();
 
 	OnExperienceLoaded_HighPriority.Broadcast(CurrentExperience);
 	OnExperienceLoaded_HighPriority.Clear();
-
 	OnExperienceLoaded.Broadcast(CurrentExperience);
 	OnExperienceLoaded.Clear();
-
 	OnExperienceLoaded_LowPriority.Broadcast(CurrentExperience);
 	OnExperienceLoaded_LowPriority.Clear();
 }
@@ -392,16 +909,25 @@ void UTerExperienceManagerComponent::OnActionDeactivationCompleted()
 void UTerExperienceManagerComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-
 	DOREPLIFETIME(ThisClass, CurrentExperience);
+	DOREPLIFETIME(ThisClass, PendingExperienceId);
+	DOREPLIFETIME(ThisClass, ServerPreloadState);
 }
 
 void UTerExperienceManagerComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (GetWorld())
+	{
+		GetWorld()->GetTimerManager().ClearTimer(ExperienceDelayTimerHandle);
+		GetWorld()->GetTimerManager().ClearTimer(PendingPreloadDelayTimerHandle);
+		GetWorld()->GetTimerManager().ClearTimer(NiagaraWarmupTimerHandle);
+		GetWorld()->GetTimerManager().ClearTimer(PSOPrecacheTimerHandle);
+	}
+	ReleaseNiagaraWarmupComponents();
+	bPendingPreloadReadyPending = false;
+
 	Super::EndPlay(EndPlayReason);
 
-	// deactivate any features this experience loaded
-	//@TODO: This should be handled FILO as well
 	for (const FString& PluginURL : GameFeaturePluginURLs)
 	{
 		if (UTerExperienceManager::RequestToDeactivatePlugin(PluginURL))
@@ -410,19 +936,12 @@ void UTerExperienceManagerComponent::EndPlay(const EEndPlayReason::Type EndPlayR
 		}
 	}
 
-	//@TODO: Ensure proper handling of a partially-loaded state too
-	if (LoadState == ETerExperienceLoadState::Loaded
-		|| LoadState == ETerExperienceLoadState::ExecutingActions
-		|| LoadState == ETerExperienceLoadState::WaitingForAsyncActions)
+	if (LoadState == ETerExperienceLoadState::Loaded)
 	{
-		ActionActivationBarrier.Reset();
 		LoadState = ETerExperienceLoadState::Deactivating;
-
-		// Make sure we won't complete the transition prematurely if someone registers as a pauser but fires immediately
 		NumExpectedPausers = INDEX_NONE;
 		NumObservedPausers = 0;
 
-		// Deactivate and unload the actions
 		FGameFeatureDeactivatingContext Context(TEXT(""), [this](FStringView) { this->OnActionDeactivationCompleted(); });
 
 		const FWorldContext* ExistingWorldContext = GEngine->GetWorldContextFromWorld(GetWorld());
@@ -468,9 +987,28 @@ void UTerExperienceManagerComponent::EndPlay(const EEndPlayReason::Type EndPlayR
 
 bool UTerExperienceManagerComponent::ShouldShowLoadingScreen(FString& OutReason) const
 {
+	if (LoadState == ETerExperienceLoadState::WarmingUp)
+	{
+		if (bWaitingForExperiencePSOPrecache)
+		{
+			OutReason = FString::Printf(TEXT("Precaching shader pipelines (%u remaining)"), RemainingPSOPrecompileCount);
+		}
+		else
+		{
+			OutReason = TEXT("Warming Niagara systems");
+		}
+		return true;
+	}
+
 	if (LoadState != ETerExperienceLoadState::Loaded)
 	{
-		OutReason = TEXT("Experience still loading");
+		switch (LoadState)
+		{
+		case ETerExperienceLoadState::Loading: OutReason = TEXT("Loading Experience assets"); break;
+		case ETerExperienceLoadState::LoadingGameFeatures: OutReason = TEXT("Loading Experience game features"); break;
+		case ETerExperienceLoadState::ExecutingActions: OutReason = TEXT("Applying Experience actions"); break;
+		default: OutReason = TEXT("Experience still loading"); break;
+		}
 		return true;
 	}
 	else
@@ -481,8 +1019,9 @@ bool UTerExperienceManagerComponent::ShouldShowLoadingScreen(FString& OutReason)
 
 void UTerExperienceManagerComponent::OnAllActionsDeactivated()
 {
-	//@TODO: We actually only deactivated and didn't fully unload...
 	LoadState = ETerExperienceLoadState::Unloaded;
 	CurrentExperience = nullptr;
-	//@TODO:	GEngine->ForceGarbageCollection(true);
+	ActiveLoadHandle.Reset();
+	CurrentTotalAssetCount = 0;
+	BroadcastDebugStateChanged();
 }

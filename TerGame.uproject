@@ -11,16 +11,12 @@
 			"AdditionalDependencies": [
 				"GameplayAbilities",
 				"Engine",
-				"ModularGameplayActors"
+				"ModularGameplayActors",
+				"UMG"
 			]
 		},
 		{
 			"Name": "TerEditor",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "TerDialogueEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
 		}
@@ -39,18 +35,6 @@
 		},
 		{
 			"Name": "NarshaMCP",
-			"Enabled": true
-		},
-		{
-			"Name": "NKMLocalization",
-			"Enabled": true
-		},
-		{
-			"Name": "UIExtension",
-			"Enabled": true
-		},
-		{
-			"Name": "TerUI",
 			"Enabled": true
 		},
 		{
@@ -82,15 +66,15 @@
 			"Enabled": true
 		},
 		{
+			"Name": "CommonStartupLoadingScreen",
+			"Enabled": true
+		},
+		{
 			"Name": "CommonUI",
 			"Enabled": true
 		},
 		{
 			"Name": "ModularGameplay",
-			"Enabled": true
-		},
-		{
-			"Name": "ModelViewViewModelPreview",
 			"Enabled": true
 		}
 	]

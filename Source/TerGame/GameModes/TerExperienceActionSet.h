@@ -6,6 +6,7 @@
 #include "TerExperienceActionSet.generated.h"
 
 class UGameFeatureAction;
+class UNiagaraSystem;
 
 /**
  * Definition of a set of actions to perform as part of entering an experience
@@ -38,4 +39,8 @@ public:
 	// List of Game Feature Plugins this experience wants to have active
 	UPROPERTY(EditAnywhere, Category="Feature Dependencies")
 	TArray<FString> GameFeaturesToEnable;
+
+	/** Effects that need one controlled activation while this Action Set is used. */
+	UPROPERTY(EditAnywhere, Category="Warmup", meta=(AssetBundles="Client"))
+	TArray<TSoftObjectPtr<UNiagaraSystem>> NiagaraWarmupSystems;
 };
