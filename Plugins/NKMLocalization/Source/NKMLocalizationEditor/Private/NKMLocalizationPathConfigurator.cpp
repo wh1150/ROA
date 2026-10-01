@@ -157,7 +157,7 @@ namespace
 			TEXT("[GatherTextStep0]\n")
 			TEXT("CommandletClass=GatherTextFromAssets\n")
 			TEXT("IncludePathFilters=%s/*\n")
-			TEXT("ExcludePathFilters=Content/NetKarma/Localization/Targets/%s/*\n")
+			TEXT("ExcludePathFilters=Content/Ter/Localization/Targets/%s/*\n")
 			TEXT("PackageFileNameFilters=*.uasset\n")
 			TEXT("ShouldExcludeDerivedClasses=false\n")
 			TEXT("ShouldGatherFromEditorOnlyData=false\n")
@@ -535,10 +535,10 @@ bool FNKMLocalizationPathConfigurator::Apply(FNKMLocalizationResult& OutResult)
 		return false;
 	}
 	const FString CurrentTargetRoot = Settings->GetNormalizedLocalizationTargetRoot();
-	const FString StandardTargetRoot = TEXT("Content/NetKarma/Localization/Targets") / Settings->LocalizationTargetName;
+	const FString StandardTargetRoot = TEXT("Content/Ter/Localization/Targets") / Settings->LocalizationTargetName;
 	if (CurrentTargetRoot != StandardTargetRoot)
 	{
-		OutResult.AddError(TEXT("NKMLOC_PATH_TARGET_ROOT"), TEXT("Localization Target Root must use Content/NetKarma/Localization/Targets/{TargetName}."));
+		OutResult.AddError(TEXT("NKMLOC_PATH_TARGET_ROOT"), TEXT("Localization Target Root must use Content/Ter/Localization/Targets/{TargetName}."));
 		return false;
 	}
 

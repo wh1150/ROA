@@ -212,7 +212,7 @@ TSharedRef<SWidget> SNKMLocalizationDashboard::BuildSourceTab()
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 6, 0)[SNew(STextBlock).Text(LOCTEXT("SourcePath", "Source"))]
-			+ SHorizontalBox::Slot().FillWidth(1.0f)[SAssignNew(SourcePathTextBox, SEditableTextBox).HintText(FText::FromString(Settings->GetNormalizedAuthoringSourceRoot() / TEXT("MainMenu.json")))]
+			+ SHorizontalBox::Slot().FillWidth(1.0f)[SAssignNew(SourcePathTextBox, SEditableTextBox).HintText_Lambda([]() { return FText::FromString(GetDefault<UNKMLocalizationSettings>()->GetNormalizedAuthoringSourceRoot() / TEXT("MainMenu.json")); })]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(6, 0, 0, 0)[SNew(SButton).Text(LOCTEXT("Browse", "Browse...")).OnClicked(this, &SNKMLocalizationDashboard::BrowseSource)]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(4, 0, 0, 0)[SNew(SButton).Text(LOCTEXT("Load", "Load")).OnClicked(this, &SNKMLocalizationDashboard::LoadSource)]
 		]
@@ -296,11 +296,23 @@ TSharedRef<SWidget> SNKMLocalizationDashboard::BuildSourceTab()
 							.OnClicked(this, &SNKMLocalizationDashboard::RefreshSourceExplorer)
 						]
 					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 6)
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 2)
 					[
-						SNew(STextBlock)
+						SAssignNew(SourceRootTextBox, SEditableTextBox)
 						.Text(FText::FromString(Settings->GetNormalizedAuthoringSourceRoot()))
-						.AutoWrapText(true)
+						.HintText(FText::FromString(UNKMLocalizationSettings::GetDefaultAuthoringSourceRoot()))
+						.ToolTipText(LOCTEXT("SourceRootHelp", "Project-relative folder scanned for localization source files (*.json, *.csv). Press Enter or Apply to save it to DefaultGame.ini."))
+						.OnTextCommitted_Lambda([this](const FText&, ETextCommit::Type CommitType)
+						{
+							if (CommitType == ETextCommit::OnEnter) ApplySourceRoot();
+						})
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth()[SNew(SButton).Text(LOCTEXT("BrowseSourceRoot", "Browse...")).OnClicked(this, &SNKMLocalizationDashboard::BrowseSourceRoot)]
+						+ SHorizontalBox::Slot().AutoWidth().Padding(4, 0, 0, 0)[SNew(SButton).Text(LOCTEXT("ApplySourceRoot", "Apply")).OnClicked(this, &SNKMLocalizationDashboard::ApplySourceRoot)]
+						+ SHorizontalBox::Slot().AutoWidth().Padding(4, 0, 0, 0)[SNew(SButton).Text(LOCTEXT("ResetSourceRoot", "Default")).OnClicked(this, &SNKMLocalizationDashboard::ResetSourceRoot)]
 					]
 					+ SVerticalBox::Slot().FillHeight(1.0f)
 					[
@@ -521,7 +533,8 @@ TSharedRef<SWidget> SNKMLocalizationDashboard::BuildSetupTab()
 						{
 							const FString Target = SetupTargetNameTextBox.IsValid() ? SetupTargetNameTextBox->GetText().ToString() : TEXT("NKMText");
 							return FText::FromString(FString::Printf(
-								TEXT("Authoring sources: Content/NetKarma/Localization/Source\nUnreal target output: Content/NetKarma/Localization/Targets/%s\n\nApply synchronizes Unreal Localization Dashboard, gather configs, cook cultures, and runtime localization paths."),
+								TEXT("Authoring sources: %s\nUnreal target output: Content/Ter/Localization/Targets/%s\n\nApply synchronizes Unreal Localization Dashboard, gather configs, cook cultures, and runtime localization paths."),
+								*GetDefault<UNKMLocalizationSettings>()->GetNormalizedAuthoringSourceRoot(),
 								*Target));
 						})
 						.AutoWrapText(true)
@@ -770,6 +783,64 @@ FReply SNKMLocalizationDashboard::RefreshSourceExplorer()
 	RefreshSourceFiles();
 	SetStatus(FString::Printf(TEXT("Found %d registered localization source file(s)."), SourceFiles.Num()));
 	return FReply::Handled();
+}
+
+FReply SNKMLocalizationDashboard::BrowseSourceRoot()
+{
+	IDesktopPlatform* Desktop = FDesktopPlatformModule::Get();
+	if (!Desktop || !SourceRootTextBox.IsValid()) return FReply::Handled();
+	const FString CurrentRoot = FPaths::ConvertRelativePathToFull(
+		FPaths::ProjectDir() / GetDefault<UNKMLocalizationSettings>()->GetNormalizedAuthoringSourceRoot());
+	const FString DefaultPath = FPaths::DirectoryExists(CurrentRoot) ? CurrentRoot : FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir());
+	FString SelectedFolder;
+	const void* ParentWindow = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
+	if (Desktop->OpenDirectoryDialog(ParentWindow, TEXT("Select NKM localization source folder"), DefaultPath, SelectedFolder))
+	{
+		SourceRootTextBox->SetText(FText::FromString(SelectedFolder));
+		ApplySourceRoot();
+	}
+	return FReply::Handled();
+}
+
+FReply SNKMLocalizationDashboard::ApplySourceRoot()
+{
+	if (!SourceRootTextBox.IsValid()) return FReply::Handled();
+	UNKMLocalizationSettings* Settings = GetMutableDefault<UNKMLocalizationSettings>();
+	FString NewRoot;
+	if (!UNKMLocalizationSettings::TryNormalizeProjectRelativeDirectory(SourceRootTextBox->GetText().ToString(), NewRoot))
+	{
+		SourceRootTextBox->SetText(FText::FromString(Settings->GetNormalizedAuthoringSourceRoot()));
+		SetStatus(TEXT("Source folder must be a non-empty folder inside the project directory."));
+		return FReply::Handled();
+	}
+
+	const FString PreviousRoot = Settings->AuthoringSourceRoot.Path;
+	Settings->AuthoringSourceRoot.Path = NewRoot;
+	if (!Settings->TryUpdateDefaultConfigFile())
+	{
+		Settings->AuthoringSourceRoot.Path = PreviousRoot;
+		SourceRootTextBox->SetText(FText::FromString(Settings->GetNormalizedAuthoringSourceRoot()));
+		SetStatus(TEXT("Unable to save Authoring Source Root to DefaultGame.ini. Check that the file is writable."));
+		return FReply::Handled();
+	}
+
+	SourceRootTextBox->SetText(FText::FromString(NewRoot));
+	RefreshSourceFiles();
+	SetStatus(FString::Printf(
+		TEXT("Source folder set to %s%s. Found %d registered localization source file(s)."),
+		*NewRoot,
+		FPaths::DirectoryExists(FPaths::ProjectDir() / NewRoot) ? TEXT("") : TEXT(" (folder does not exist yet)"),
+		SourceFiles.Num()));
+	return FReply::Handled();
+}
+
+FReply SNKMLocalizationDashboard::ResetSourceRoot()
+{
+	if (SourceRootTextBox.IsValid())
+	{
+		SourceRootTextBox->SetText(FText::FromString(UNKMLocalizationSettings::GetDefaultAuthoringSourceRoot()));
+	}
+	return ApplySourceRoot();
 }
 
 FReply SNKMLocalizationDashboard::PreviousSetupStep()

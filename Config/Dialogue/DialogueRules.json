@@ -3,18 +3,18 @@
   "rules": [
     {
       "id": "GameDialogue",
-      "sourceRoot": "Content/NetKarma/Dialogue/Source",
+      "sourceRoot": "Content/Ter/Dialogue/Source",
       "include": "*.dialogue.json",
       "schema": "Config/Dialogue/TerDialogue.schema.json",
-      "outputAssetRoot": "/Game/NetKarma/Data/Dialogue/Scripts",
+      "outputAssetRoot": "/Game/Ter/Localization/Dialogue/Scripts",
       "assetNamePrefix": "PDA_TerDialogue_",
       "stripSourcePrefix": "",
       "preserveSourceSubdirectories": false,
-      "speakerAssetRoot": "/Game/NetKarma/Data/Dialogue/Speakers",
+      "speakerAssetRoot": "/Game/Ter/Localization/Dialogue/Speakers",
       "speakerAssetNamePrefix": "PDA_TerDialogueSpeaker_",
       "createMissingSpeakerAssets": true,
       "localizationDomain": "Ter.Dialogue",
-      "localizationSource": "Content/NetKarma/Localization/Source/Dialogue.json"
+      "localizationSource": "Content/Ter/Localization/Source/Dialogue.json"
     }
   ]
 }

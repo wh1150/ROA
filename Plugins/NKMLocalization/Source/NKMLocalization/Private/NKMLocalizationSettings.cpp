@@ -81,14 +81,50 @@ FString UNKMLocalizationSettings::GetNormalizedStringTableAssetRoot() const
 	return Result;
 }
 
+FString UNKMLocalizationSettings::GetDefaultAuthoringSourceRoot()
+{
+	return TEXT("Content/Ter/Localization/Source");
+}
+
+bool UNKMLocalizationSettings::TryNormalizeProjectRelativeDirectory(const FString& InPath, FString& OutRelativePath)
+{
+	FString Path = InPath.TrimStartAndEnd().Replace(TEXT("\\"), TEXT("/"));
+	if (Path.IsEmpty())
+	{
+		return false;
+	}
+
+	const FString ProjectDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+	FString FullPath = FPaths::IsRelative(Path)
+		? FPaths::ConvertRelativePathToFull(ProjectDir, Path)
+		: FPaths::ConvertRelativePathToFull(Path);
+	FPaths::NormalizeDirectoryName(FullPath);
+	FPaths::CollapseRelativeDirectories(FullPath);
+
+	FString ProjectRoot = ProjectDir;
+	FPaths::NormalizeDirectoryName(ProjectRoot);
+	ProjectRoot += TEXT("/");
+	if (!FullPath.StartsWith(ProjectRoot, ESearchCase::IgnoreCase))
+	{
+		return false;
+	}
+
+	OutRelativePath = FullPath.RightChop(ProjectRoot.Len());
+	while (OutRelativePath.EndsWith(TEXT("/"))) OutRelativePath.LeftChopInline(1);
+	return !OutRelativePath.IsEmpty();
+}
+
 FString UNKMLocalizationSettings::GetNormalizedAuthoringSourceRoot() const
 {
-	return TEXT("Content/NetKarma/Localization/Source");
+	FString Result;
+	return TryNormalizeProjectRelativeDirectory(AuthoringSourceRoot.Path, Result)
+		? Result
+		: GetDefaultAuthoringSourceRoot();
 }
 
 FString UNKMLocalizationSettings::GetNormalizedLocalizationTargetRoot() const
 {
-	return TEXT("Content/NetKarma/Localization/Targets") / LocalizationTargetName;
+	return TEXT("Content/Ter/Localization/Targets") / LocalizationTargetName;
 }
 
 FString UNKMLocalizationSettings::MakeConventionalTablePackagePath(const FName Alias) const

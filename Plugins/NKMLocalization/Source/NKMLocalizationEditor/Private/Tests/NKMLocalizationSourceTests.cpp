@@ -63,13 +63,13 @@ bool FNKMLocalizationUnrealTargetTest::RunTest(const FString& Parameters)
 
 	const UNKMLocalizationSettings* Settings = GetDefault<UNKMLocalizationSettings>();
 	TestEqual(
-		TEXT("Authoring sources use the NetKarma localization root"),
+		TEXT("Authoring sources use the configured localization root"),
 		Settings->GetNormalizedAuthoringSourceRoot(),
-		FString(TEXT("Content/NetKarma/Localization/Source")));
+		FString(TEXT("Content/Ter/Localization/Source")));
 	TestEqual(
-		TEXT("Target artifacts use the NetKarma localization root"),
+		TEXT("Target artifacts use the Ter localization root"),
 		Settings->GetNormalizedLocalizationTargetRoot(),
-		FString(TEXT("Content/NetKarma/Localization/Targets/NKMText")));
+		FString(TEXT("Content/Ter/Localization/Targets")) / Settings->LocalizationTargetName);
 	const ULocalizationTargetSet* TargetSet = ULocalizationSettings::GetGameTargetSet();
 	if (!TestNotNull(TEXT("Unreal game localization target set exists"), TargetSet))
 	{
@@ -169,7 +169,7 @@ bool FNKMLocalizationStructuredJsonTest::RunTest(const FString& Parameters)
   "nativeCulture": "ko",
   "tables": [{
     "id": "Ter.UI",
-    "assetPath": "/Game/NetKarma/Localization/StringTables/ST_Ter_UI",
+    "assetPath": "/Game/Ter/Localization/StringTables/ST_Ter_UI",
     "entries": [{
       "key": "Shop.BuyAction",
       "source": "구매",
@@ -200,7 +200,7 @@ bool FNKMLocalizationSimpleJsonTest::RunTest(const FString& Parameters)
 {
 	FNKMLocalizationSourceContext Context;
 	Context.TableId = TEXT("Ter.Items");
-	Context.AssetPath = TEXT("/Game/NetKarma/Localization/StringTables/ST_Ter_Items");
+	Context.AssetPath = TEXT("/Game/Ter/Localization/StringTables/ST_Ter_Items");
 
 	FNKMLocalizationDocument Document;
 	FNKMLocalizationResult Result;
@@ -217,7 +217,7 @@ bool FNKMLocalizationSimpleJsonTest::RunTest(const FString& Parameters)
 		FNKMLocalizationValidator::Validate(Document, InvalidCultureResult));
 
 	Document.NativeCulture = TEXT("ko");
-	Document.Tables[0].AssetPath = TEXT("/Game/NetKarma/Localization/StringTables/ST_NKM_ItemText");
+	Document.Tables[0].AssetPath = TEXT("/Game/Ter/Localization/StringTables/ST_NKM_ItemText");
 	FNKMLocalizationResult AliasMismatchResult;
 	TestFalse(
 		TEXT("Source asset must match runtime alias mapping"),
@@ -241,7 +241,7 @@ bool FNKMLocalizationCsvAndDuplicateTest::RunTest(const FString& Parameters)
 {
 	FNKMLocalizationSourceContext Context;
 	Context.TableId = TEXT("Ter.UI");
-	Context.AssetPath = TEXT("/Game/NetKarma/Localization/StringTables/ST_Ter_UI");
+	Context.AssetPath = TEXT("/Game/Ter/Localization/StringTables/ST_Ter_UI");
 
 	FNKMLocalizationDocument Document;
 	FNKMLocalizationResult Result;
@@ -265,7 +265,7 @@ bool FNKMStringTableDiffTest::RunTest(const FString& Parameters)
 
 	FNKMLocalizationTable Desired;
 	Desired.Id = TEXT("Ter.UI");
-	Desired.AssetPath = TEXT("/Game/NetKarma/Localization/StringTables/ST_Ter_UI");
+	Desired.AssetPath = TEXT("/Game/Ter/Localization/StringTables/ST_Ter_UI");
 	Desired.Entries.Add({TEXT("Shop.BuyAction"), TEXT("구매"), {}});
 
 	const FNKMStringTableDiff NoChange = FNKMStringTableSynchronizer::BuildDiff(Existing, Desired);
@@ -383,14 +383,14 @@ bool FNKMTextRefParseTest::RunTest(const FString& Parameters)
 	TestEqual(
 		TEXT("Conventional object path generated"),
 		RuntimeTableId,
-		FName(TEXT("/Game/NetKarma/Localization/StringTables/ST_Ter_Items.ST_Ter_Items")));
+		FName(TEXT("/Game/Ter/Localization/StringTables/ST_Ter_Items.ST_Ter_Items")));
 
 	const TCHAR* ImportedBuffer = TEXT("\"Ter.UI::Shop.BuyAction\"");
 	FNKMTextRef Imported;
 	TestTrue(TEXT("CSV property token imports"), Imported.ImportTextItem(ImportedBuffer, PPF_Delimited, nullptr, GWarn));
 	TestEqual(TEXT("Imported token round-trips"), Imported.ToString(), FString(TEXT("Ter.UI::Shop.BuyAction")));
 
-	UPackage* ResolvePackage = CreatePackage(TEXT("/Game/NetKarma/Localization/StringTables/ST_NKM_TestResolve"));
+	UPackage* ResolvePackage = CreatePackage(TEXT("/Game/Ter/Localization/StringTables/ST_NKM_TestResolve"));
 	UStringTable* ResolveTable = NewObject<UStringTable>(ResolvePackage, TEXT("ST_NKM_TestResolve"), RF_Public | RF_Standalone | RF_Transient);
 	ResolveTable->GetMutableStringTable()->SetNamespace(TEXT("Ter.TestResolve"));
 	ResolveTable->GetMutableStringTable()->SetSourceString(TEXT("Sample.Key"), TEXT("실제 해석"), FString());
@@ -440,7 +440,7 @@ bool FNKMGameplayTextCsvAuditTest::RunTest(const FString& Parameters)
 	FNKMLocalizationDocument Document;
 	Document.Tables.Add({
 		TEXT("Ter.Items"),
-		TEXT("/Game/NetKarma/Localization/StringTables/ST_Ter_Items"),
+		TEXT("/Game/Ter/Localization/StringTables/ST_Ter_Items"),
 		{{TEXT("Weapon.Hose.DisplayName"), TEXT("호스"), {}}}});
 
 	const FString CsvPath = MakeNKMLocalizationTestFile(TEXT("NKMTextAudit"), TEXT(".csv"));
@@ -473,7 +473,7 @@ bool FNKMGameplayTextCsvStrictAuditTest::RunTest(const FString& Parameters)
 	FNKMLocalizationDocument Document;
 	Document.Tables.Add({
 		TEXT("Ter.Items"),
-		TEXT("/Game/NetKarma/Localization/StringTables/ST_Ter_Items"),
+		TEXT("/Game/Ter/Localization/StringTables/ST_Ter_Items"),
 		{{TEXT("Weapon.Hose.DisplayName"), TEXT("호스"), {}}}});
 
 	const FString CsvPath = MakeNKMLocalizationTestFile(TEXT("NKMTextStrictAudit"), TEXT(".csv"));
@@ -512,7 +512,7 @@ bool FNKMLocalizationSourceWriterRoundTripTest::RunTest(const FString& Parameter
 	Original.NativeCulture = GetDefault<UNKMLocalizationSettings>()->NativeCulture;
 	Original.Tables.Add({
 		TEXT("Ter.UI"),
-		TEXT("/Game/NetKarma/Localization/StringTables/ST_Ter_UI"),
+		TEXT("/Game/Ter/Localization/StringTables/ST_Ter_UI"),
 		{{TEXT("Shop.BuyAction"), TEXT("구매"), {{TEXT("Comment"), TEXT("구매 버튼")}}}}});
 	TSharedRef<FJsonObject> Redirect = MakeShared<FJsonObject>();
 	Redirect->SetStringField(TEXT("tableId"), TEXT("Ter.UI"));

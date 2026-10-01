@@ -77,6 +77,9 @@ private:
 	FReply SelectTab(int32 TabIndex);
 	FReply BrowseSource();
 	FReply RefreshSourceExplorer();
+	FReply BrowseSourceRoot();
+	FReply ApplySourceRoot();
+	FReply ResetSourceRoot();
 	FReply LoadSource();
 	FReply ValidateSource();
 	FReply PreviewDiff();
@@ -145,6 +148,7 @@ private:
 	TArray<TSharedPtr<FNKMTextIndexRow>> IndexRows;
 
 	TSharedPtr<SEditableTextBox> SourcePathTextBox;
+	TSharedPtr<SEditableTextBox> SourceRootTextBox;
 	TSharedPtr<SEditableTextBox> DefaultTableIdTextBox;
 	TSharedPtr<SEditableTextBox> DefaultAssetPathTextBox;
 	TSharedPtr<SEditableTextBox> BindingProfileTextBox;

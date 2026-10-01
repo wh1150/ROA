@@ -103,7 +103,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FTerDialogueRunnerTest::RunTest(const FString& Parameters)
 {
 	const FName RuntimeTableId(
-		TEXT("/Game/NetKarma/Localization/StringTables/ST_Ter_DialogueRuntimeTest.ST_Ter_DialogueRuntimeTest"));
+		TEXT("/Game/Ter/Localization/StringTables/ST_Ter_DialogueRuntimeTest.ST_Ter_DialogueRuntimeTest"));
 	UStringTable* StringTable = NewObject<UStringTable>();
 	StringTable->GetMutableStringTable()->SetNamespace(TEXT("Ter.DialogueRuntimeTest"));
 	StringTable->GetMutableStringTable()->SetSourceString(TEXT("Line"), TEXT("Hello {PlayerName}"), FString());

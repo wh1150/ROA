@@ -128,21 +128,21 @@ public:
 
 	/** Root package path containing generated String Table assets. */
 	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category="Paths", meta=(ContentDir))
-	FDirectoryPath StringTableAssetRoot = {TEXT("/Game/NetKarma/Localization/StringTables")};
+	FDirectoryPath StringTableAssetRoot = {TEXT("/Game/Ter/Localization/StringTables")};
 
 	/**
-	 * Project-relative directory containing authoring JSON files.
-	 * This is fixed to Content/NetKarma/Localization/Source so all NetKarma localization data shares one root.
+	 * Project-relative directory containing authoring JSON/CSV files shown in the dashboard Texts tab.
+	 * Editable from Project Settings or the NKM Localization dashboard. Empty falls back to the default root.
 	 */
-	UPROPERTY(VisibleAnywhere, Config, BlueprintReadOnly, Category="Paths", meta=(RelativeToGameDir))
-	FDirectoryPath AuthoringSourceRoot = {TEXT("Content/NetKarma/Localization/Source")};
+	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category="Paths", meta=(RelativeToGameDir))
+	FDirectoryPath AuthoringSourceRoot = {TEXT("Content/Ter/Localization/Source")};
 
 	/**
 	 * Project-relative manifest/archive/PO/LocRes output directory.
-	 * This is fixed to Content/NetKarma/Localization/Targets/{LocalizationTargetName}, which Unreal's Localization Dashboard owns.
+	 * This is fixed to Content/Ter/Localization/Targets/{LocalizationTargetName}, which Unreal's Localization Dashboard owns.
 	 */
 	UPROPERTY(VisibleAnywhere, Config, BlueprintReadOnly, Category="Paths", meta=(RelativeToGameDir))
-	FDirectoryPath LocalizationTargetRoot = {TEXT("Content/NetKarma/Localization/Targets/NKMText")};
+	FDirectoryPath LocalizationTargetRoot = {TEXT("Content/Ter/Localization/Targets/NKMText")};
 
 	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category="String Tables")
 	TArray<FNKMStringTableAliasOverride> TableAliasOverrides;
@@ -161,6 +161,9 @@ public:
 	FString GetNormalizedStringTableAssetRoot() const;
 	FString GetNormalizedAuthoringSourceRoot() const;
 	FString GetNormalizedLocalizationTargetRoot() const;
+	static FString GetDefaultAuthoringSourceRoot();
+	/** Normalizes a project-relative or absolute in-project directory. Returns false when the path is outside the project. */
+	static bool TryNormalizeProjectRelativeDirectory(const FString& InPath, FString& OutRelativePath);
 	FString MakeConventionalTablePackagePath(FName Alias) const;
 	FString MakeConventionalTableObjectPath(FName Alias) const;
 
@@ -174,10 +177,10 @@ public:
 private:
 	/** Last root propagated to cook/gather config by the Editor path configurator. */
 	UPROPERTY(Config)
-	FString AppliedStringTableAssetRoot = TEXT("/Game/NetKarma/Localization/StringTables");
+	FString AppliedStringTableAssetRoot = TEXT("/Game/Ter/Localization/StringTables");
 
 	UPROPERTY(Config)
-	FString AppliedLocalizationTargetRoot = TEXT("Content/NetKarma/Localization/Targets/NKMText");
+	FString AppliedLocalizationTargetRoot = TEXT("Content/Ter/Localization/Targets/NKMText");
 
 	UPROPERTY(Config)
 	FString AppliedLocalizationTargetName = TEXT("NKMText");

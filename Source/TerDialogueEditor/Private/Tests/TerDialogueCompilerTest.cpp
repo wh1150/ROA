@@ -30,7 +30,7 @@ bool FTerDialogueProviderDiscoveryTest::RunTest(const FString& Parameters)
 		const FTerDialogueProviderCandidate& Candidate)
 	{
 		return Candidate.ProviderClass.ToSoftObjectPath().ToString()
-			== TEXT("/Game/NetKarma/BP_TestProvider.BP_TestProvider_C");
+			== TEXT("/Game/Ter/UI/Dialogue/BP_TestProvider.BP_TestProvider_C");
 	});
 	TestNotNull(TEXT("BP_TestProvider is present in the provider dropdown catalog"), TestProvider);
 	if (TestProvider)
@@ -94,13 +94,13 @@ bool FTerDialogueRuleSetTest::RunTest(const FString& Parameters)
 	FString AssetPath;
 	TestTrue(TEXT("Deterministic output path builds"), FTerDialogueCompiler::BuildOutputAssetPath(
 		RuleSet.Rules[0],
-		TEXT("Content/NetKarma/Dialogue/Source/Chapter01/Intro.dialogue.json"),
+		TEXT("Content/Ter/Dialogue/Source/Chapter01/Intro.dialogue.json"),
 		AssetPath,
 		Error));
 	TestEqual(
 		TEXT("Project rule flattens source directories and strips .dialogue"),
 		AssetPath,
-		FString(TEXT("/Game/NetKarma/Data/Dialogue/Scripts/PDA_TerDialogue_Intro.PDA_TerDialogue_Intro")));
+		FString(TEXT("/Game/Ter/Localization/Dialogue/Scripts/PDA_TerDialogue_Intro.PDA_TerDialogue_Intro")));
 	return true;
 }
 
@@ -430,7 +430,7 @@ bool FTerDialogueCompilerParseTest::RunTest(const FString& Parameters)
 {
 	FTerDialogueRule Rule;
 	Rule.Id = TEXT("TestRule");
-	Rule.SourceRoot = TEXT("Content/NetKarma/Dialogue/Source");
+	Rule.SourceRoot = TEXT("Content/Ter/Dialogue/Source");
 	Rule.OutputAssetRoot = TEXT("/Game/Generated/Dialogue");
 	Rule.AssetNamePrefix = TEXT("DA_");
 	Rule.SchemaPath = TEXT("Config/Dialogue/TerDialogue.schema.json");

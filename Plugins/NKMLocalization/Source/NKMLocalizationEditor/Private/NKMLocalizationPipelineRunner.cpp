@@ -44,7 +44,7 @@ namespace
 
 	FString GetLedgerPath()
 	{
-		return ProjectPath(FString::Printf(TEXT("Content/NetKarma/Localization/State/%sPoLedger.json"), *GetTargetName()));
+		return ProjectPath(FString::Printf(TEXT("Content/Ter/Localization/State/%sPoLedger.json"), *GetTargetName()));
 	}
 
 	FString GetTargetPath(const FString& RelativePath)
