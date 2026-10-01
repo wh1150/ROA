@@ -34,6 +34,8 @@ public class TerGame : ModuleRules
 
 				"AIModule",
 				"NavigationSystem",
+				"StateTreeModule",
+				"GameplayStateTreeModule",
 				"DeveloperSettings",
 
 				"LevelSequence",

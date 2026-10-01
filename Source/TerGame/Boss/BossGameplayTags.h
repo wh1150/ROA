@@ -1,0 +1,17 @@
+#pragma once
+
+#include "NativeGameplayTags.h"
+
+// 보스 공통 상태. 패턴 실행은 태그 대신 Ability Spec Handle로 구분한다.
+namespace BossGameplayTags
+{
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(MeleeAttack);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Attacking);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Staggered);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Dead);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Commit);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_AttackWindow_Begin);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_AttackWindow_End);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_ParryWindow_Begin);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_ParryWindow_End);
+}

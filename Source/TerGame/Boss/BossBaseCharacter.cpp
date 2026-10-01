@@ -1,0 +1,211 @@
+#include "Boss/BossBaseCharacter.h"
+
+#include "AbilitySystem/TerAbilitySystemComponent.h"
+#include "AbilitySystem/TerAbilitySet.h"
+#include "Boss/BossAttributeSet.h"
+#include "Boss/BossAIController.h"
+#include "Boss/BossGameplayTags.h"
+#include "Boss/BossPatternData.h"
+#include "Boss/BossPatternSelectorComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+
+ABossBaseCharacter::ABossBaseCharacter()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	AbilitySystemComponent = CreateDefaultSubobject<UTerAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
+	Attributes = CreateDefaultSubobject<UBossAttributeSet>(TEXT("Attributes"));
+	PatternSelector = CreateDefaultSubobject<UBossPatternSelectorComponent>(TEXT("PatternSelector"));
+	AIControllerClass = ABossAIController::StaticClass();
+	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
+	bUseControllerRotationYaw = false;
+	GetCharacterMovement()->bOrientRotationToMovement = true;
+}
+
+UAbilitySystemComponent* ABossBaseCharacter::GetAbilitySystemComponent() const
+{
+	return AbilitySystemComponent;
+}
+
+void ABossBaseCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+	AbilitySystemComponent->InitAbilityActorInfo(this, this);
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	AbilitySystemComponent->SetNumericAttributeBase(UBossAttributeSet::GetMaxHealthAttribute(), FMath::Max(1.0f, InitialHealth));
+	AbilitySystemComponent->SetNumericAttributeBase(UBossAttributeSet::GetHealthAttribute(), Attributes->GetMaxHealth());
+	AbilitySystemComponent->SetNumericAttributeBase(UBossAttributeSet::GetMaxPoiseAttribute(), FMath::Max(1.0f, InitialPoise));
+	AbilitySystemComponent->SetNumericAttributeBase(UBossAttributeSet::GetPoiseAttribute(), Attributes->GetMaxPoise());
+	if (InitialAbilitySet)
+	{
+		InitialAbilitySet->GiveToAbilitySystem(AbilitySystemComponent, this);
+	}
+	// 패턴 Ability는 시작 시 부여한다. 실행할 때마다 GiveAbility하지 않는다.
+	for (UBossPatternData* Pattern : PatternSelector->Patterns)
+	{
+		if (Pattern && Pattern->AbilityClass && !AbilitySystemComponent->FindAbilitySpecFromClass(Pattern->AbilityClass))
+		{
+			AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(Pattern->AbilityClass, 1, INDEX_NONE, Pattern));
+		}
+	}
+	if (StaggerAbilityClass && !AbilitySystemComponent->FindAbilitySpecFromClass(StaggerAbilityClass))
+	{
+		AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(StaggerAbilityClass, 1, INDEX_NONE, this));
+	}
+
+	HealthChangedHandle = AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(UBossAttributeSet::GetHealthAttribute())
+		.AddUObject(this, &ThisClass::OnHealthChanged);
+	PoiseChangedHandle = AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(UBossAttributeSet::GetPoiseAttribute())
+		.AddUObject(this, &ThisClass::OnPoiseChanged);
+	AbilityEndedHandle = AbilitySystemComponent->OnAbilityEnded.AddUObject(this, &ThisClass::OnAbilityEnded);
+
+	if (Attributes->GetHealth() <= 0.0f)
+	{
+		Die();
+	}
+	else if (Attributes->GetPoise() <= 0.0f)
+	{
+		BeginStagger();
+	}
+}
+
+void ABossBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(UBossAttributeSet::GetHealthAttribute()).Remove(HealthChangedHandle);
+	AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(UBossAttributeSet::GetPoiseAttribute()).Remove(PoiseChangedHandle);
+	AbilitySystemComponent->OnAbilityEnded.Remove(AbilityEndedHandle);
+	AbilitySystemComponent->CancelAllAbilities();
+	Super::EndPlay(EndPlayReason);
+}
+
+bool ABossBaseCharacter::ActivatePattern(UBossPatternData* Pattern, FGameplayAbilitySpecHandle& OutHandle)
+{
+	if (!HasAuthority() || bDead || bStaggered || !Pattern || !Pattern->AbilityClass || ActivePatternHandle.IsValid())
+	{
+		return false;
+	}
+	FGameplayAbilitySpec* Spec = AbilitySystemComponent->FindAbilitySpecFromClass(Pattern->AbilityClass);
+	if (!Spec || Spec->IsActive())
+	{
+		return false;
+	}
+	OutHandle = Spec->Handle;
+	ActivePatternHandle = OutHandle;
+	bLastPatternCancelled = false;
+	if (!AbilitySystemComponent->TryActivateAbility(OutHandle))
+	{
+		ActivePatternHandle = FGameplayAbilitySpecHandle();
+		OutHandle = FGameplayAbilitySpecHandle();
+		return false;
+	}
+	PatternSelector->RecordPattern(Pattern);
+	return true;
+}
+
+void ABossBaseCharacter::OnAbilityEnded(const FAbilityEndedData& Data)
+{
+	if (Data.AbilitySpecHandle == ActivePatternHandle)
+	{
+		bLastPatternCancelled = Data.bWasCancelled;
+		ActivePatternHandle = FGameplayAbilitySpecHandle();
+		bTrackingAttackTarget = false;
+	}
+	if (Data.AbilitySpecHandle == ActiveStaggerHandle)
+	{
+		ActiveStaggerHandle = FGameplayAbilitySpecHandle();
+		FinishStagger();
+	}
+}
+
+void ABossBaseCharacter::OnHealthChanged(const FOnAttributeChangeData& Data)
+{
+	if (Data.NewValue <= 0.0f)
+	{
+		Die();
+	}
+}
+
+void ABossBaseCharacter::OnPoiseChanged(const FOnAttributeChangeData& Data)
+{
+	// HP와 Poise가 같은 GE에서 감소한 경우 사망을 경직보다 우선한다.
+	if (Attributes->GetHealth() <= 0.0f)
+	{
+		Die();
+	}
+	else if (Data.NewValue <= 0.0f)
+	{
+		BeginStagger();
+	}
+}
+
+void ABossBaseCharacter::BeginStagger()
+{
+	if (bDead || bStaggered)
+	{
+		return;
+	}
+	bStaggered = true;
+	AbilitySystemComponent->AddLooseGameplayTag(BossGameplayTags::State_Staggered);
+	bTrackingAttackTarget = false;
+	if (ActivePatternHandle.IsValid())
+	{
+		AbilitySystemComponent->CancelAbilityHandle(ActivePatternHandle);
+	}
+	if (ABossAIController* AI = Cast<ABossAIController>(GetController()))
+	{
+		AI->StopMovement();
+	}
+	OnStaggerStarted();
+	if (!bStaggered || bDead)
+	{
+		return;
+	}
+	if (StaggerAbilityClass)
+	{
+		if (FGameplayAbilitySpec* Spec = AbilitySystemComponent->FindAbilitySpecFromClass(StaggerAbilityClass))
+		{
+			ActiveStaggerHandle = Spec->Handle;
+			if (!AbilitySystemComponent->TryActivateAbility(ActiveStaggerHandle))
+			{
+				ActiveStaggerHandle = FGameplayAbilitySpecHandle();
+			}
+		}
+	}
+}
+
+void ABossBaseCharacter::FinishStagger()
+{
+	if (!HasAuthority() || bDead || !bStaggered || ActiveStaggerHandle.IsValid())
+	{
+		return;
+	}
+	AbilitySystemComponent->SetNumericAttributeBase(UBossAttributeSet::GetPoiseAttribute(), Attributes->GetMaxPoise());
+	bStaggered = false;
+	AbilitySystemComponent->RemoveLooseGameplayTag(BossGameplayTags::State_Staggered);
+}
+
+void ABossBaseCharacter::Die()
+{
+	if (bDead)
+	{
+		return;
+	}
+	bDead = true;
+	if (bStaggered)
+	{
+		bStaggered = false;
+		AbilitySystemComponent->RemoveLooseGameplayTag(BossGameplayTags::State_Staggered);
+	}
+	bTrackingAttackTarget = false;
+	AbilitySystemComponent->AddLooseGameplayTag(BossGameplayTags::State_Dead);
+	AbilitySystemComponent->CancelAllAbilities();
+	GetCharacterMovement()->DisableMovement();
+	if (ABossAIController* AI = Cast<ABossAIController>(GetController()))
+	{
+		AI->EndCombat();
+	}
+	OnBossDied();
+}
