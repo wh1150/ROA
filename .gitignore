@@ -238,3 +238,4 @@ Source/**/*FTTemp*.h
 .mcp.json
 .narshamcp/
 .antigravity/
+.cursor/
