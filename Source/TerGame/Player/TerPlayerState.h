@@ -10,7 +10,7 @@ class UAbilitySystemComponent;
 class UTerAbilitySet;
 class UTerAbilitySystemComponent;
 class UTerEquipmentManagerComponent;
-class UTerEquipmentDefinition;
+class UTerItemDefinition;
 
 /**
  * Ter PlayerState owning the player's Ability System Component.
@@ -42,8 +42,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerAttackMotionData* GetAttackData(FGameplayTag AttackTag) const { return Spec.GetAttackData(AttackTag); }
 
-	UFUNCTION(BlueprintCallable, Category="Ter|Combat")
-	void SetCurrentAttackPreset(const UTerAttackMotionPreset* Preset);
+	void SetAttackPresetForSlot(ETerEquipmentSlot EquipmentSlot, const UTerAttackMotionPreset* Preset);
+
+	void ClearAttackPresetForSlot(ETerEquipmentSlot EquipmentSlot);
 
 	UFUNCTION(BlueprintCallable, Category="Ter|Combat")
 	void ResetCurrentAttackPreset();
@@ -71,11 +72,7 @@ private:
 
 	/** Temporary debug-only gameplay entry scaffold. Replace with inventory/UI equipment selection. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Equipment")
-	TObjectPtr<UTerEquipmentDefinition> DefaultWeaponDefinition;
-
-	/** Slot used exclusively by DefaultWeaponDefinition while the debug scaffold exists. */
-	UPROPERTY(EditDefaultsOnly, Category="Ter|Equipment")
-	ETerEquipmentSlot DefaultWeaponSlot = ETerEquipmentSlot::Katana;
+	TObjectPtr<UTerItemDefinition> DefaultWeaponItemDefinition;
 
 	bool bAbilitySetsGranted = false;
 };

@@ -7,7 +7,7 @@
 class UAbilitySystemComponent;
 class UTerAbilitySystemComponent;
 class UTerCharacterMovementComponent;
-class UTerPresentationComponent;
+class UTerWeaponPresentationComponent;
 class UTerComboComponent;
 
 /**
@@ -33,8 +33,8 @@ public:
 	UTerCharacterMovementComponent* GetTerCharacterMovement() const;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Character")
-	UTerPresentationComponent* GetPresentationComponent() const { return PresentationComponent; }
-
+	UTerWeaponPresentationComponent* GetWeaponPresentationComponent() const { return WeaponPresentationComponent; }
+	
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerComboComponent* GetComboComponent() const { return ComboComponent; }
 
@@ -52,5 +52,5 @@ private:
 	void UninitializeAbilitySystem();
 
 	UPROPERTY(VisibleAnywhere, Category="Ter|Presentation")
-	TObjectPtr<UTerPresentationComponent> PresentationComponent;
+	TObjectPtr<UTerWeaponPresentationComponent> WeaponPresentationComponent;
 };

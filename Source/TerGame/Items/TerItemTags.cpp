@@ -10,6 +10,8 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Category_Cosmetic, "Ter.Item.Category.Cosmetic");
 
 	UE_DEFINE_GAMEPLAY_TAG(Equipment, "Ter.Item.Equipment");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana, "Ter.Item.Equipment.Katana");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword, "Ter.Item.Equipment.GreatSword");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped, "Ter.Item.Equipment.Equipped");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_Katana, "Ter.Item.Equipment.Equipped.Katana");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_GreatSword, "Ter.Item.Equipment.Equipped.GreatSword");

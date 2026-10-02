@@ -8,6 +8,8 @@
 #include "TerItemFragment_Equippable.generated.h"
 
 class UTerEquipmentDefinition;
+class UTerItemDefinition;
+class FDataValidationContext;
 
 /** Connects an item definition to its equipment data and compatible slot type. */
 UCLASS()
@@ -21,4 +23,8 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment", meta=(AssetBundles="Equipped"))
 	TSoftObjectPtr<UTerEquipmentDefinition> EquipmentDefinition;
+
+#if WITH_EDITOR
+	virtual EDataValidationResult ValidateFragment(const UTerItemDefinition& OwnerDefinition, FDataValidationContext& Context) const override;
+#endif
 };

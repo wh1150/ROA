@@ -104,18 +104,6 @@ EDataValidationResult UTerItemDefinition::IsDataValid(FDataValidationContext& Co
 		Result = EDataValidationResult::Invalid;
 	}
 
-	if (DisplayNameText.IsEmpty())
-	{
-		Context.AddError(LOCTEXT("MissingDisplayNameText", "DisplayNameText must be set."));
-		Result = EDataValidationResult::Invalid;
-	}
-
-	if (DescriptionText.IsEmpty())
-	{
-		Context.AddError(LOCTEXT("MissingDescriptionText", "DescriptionText must be set."));
-		Result = EDataValidationResult::Invalid;
-	}
-
 	TSet<const UClass*> FragmentClasses;
 	for (int32 Index = 0; Index < Fragments.Num(); ++Index)
 	{
@@ -136,6 +124,8 @@ EDataValidationResult UTerItemDefinition::IsDataValid(FDataValidationContext& Co
 				FText::FromString(Fragment->GetClass()->GetName())));
 			Result = EDataValidationResult::Invalid;
 		}
+
+		Result = CombineDataValidationResults(Result, Fragment->ValidateFragment(*this, Context));
 	}
 
 	return Result;

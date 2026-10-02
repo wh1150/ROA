@@ -4,7 +4,7 @@
 
 #include "Components/ActorComponent.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
-#include "TerPresentationComponent.generated.h"
+#include "TerWeaponPresentationComponent.generated.h"
 
 class UMeshComponent;
 class USkeletalMesh;
@@ -39,17 +39,16 @@ struct FTerPresentedMeshEntry
 	ETerWeaponPresentationState PresentationState = ETerWeaponPresentationState::Stowed;
 };
 
-/** Character-owned runtime presentation for equipment and future cosmetic meshes. */
+/** Character-owned runtime presentation for equipped weapons. */
 UCLASS(ClassGroup=(Ter), meta=(BlueprintSpawnableComponent))
-class TERGAME_API UTerPresentationComponent : public UActorComponent
+class TERGAME_API UTerWeaponPresentationComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
 public:
-	UTerPresentationComponent();
+	UTerWeaponPresentationComponent();
 
-	/** Creates or replaces a static equipment mesh for a slot, initially attached in the stowed state. */
-	UFUNCTION(BlueprintCallable, Category="Ter|Presentation")
+	UFUNCTION(BlueprintCallable, Category="Ter|WeaponPresentation")
 	bool SetEquipmentVisual(
 		ETerEquipmentSlot EquipmentSlot,
 		UStaticMesh* PresentationMesh,
@@ -58,8 +57,7 @@ public:
 		FName ActionSocketName,
 		const FTransform& ActionRelativeTransform);
 
-	/** Creates or replaces a skeletal equipment mesh for a slot, initially attached in the stowed state. */
-	UFUNCTION(BlueprintCallable, Category="Ter|Presentation")
+	UFUNCTION(BlueprintCallable, Category="Ter|WeaponPresentation")
 	bool SetEquipmentSkeletalVisual(
 		ETerEquipmentSlot EquipmentSlot,
 		USkeletalMesh* PresentationMesh,
@@ -68,21 +66,20 @@ public:
 		FName ActionSocketName,
 		const FTransform& ActionRelativeTransform);
 
-	UFUNCTION(BlueprintCallable, Category="Ter|Presentation")
+	UFUNCTION(BlueprintCallable, Category="Ter|WeaponPresentation")
 	bool ClearEquipmentVisual(ETerEquipmentSlot EquipmentSlot);
 
-	/** Reattaches the existing equipment mesh between its stowed and action sockets. */
-	UFUNCTION(BlueprintCallable, Category="Ter|Presentation")
+	/** Only one weapon may be in Action state. Transitioning one stows the previous Action weapon. */
+	UFUNCTION(BlueprintCallable, Category="Ter|WeaponPresentation")
 	bool SetWeaponPresentationState(ETerEquipmentSlot EquipmentSlot, ETerWeaponPresentationState PresentationState);
 
-	UFUNCTION(BlueprintPure, Category="Ter|Presentation")
+	UFUNCTION(BlueprintPure, Category="Ter|WeaponPresentation")
 	UMeshComponent* GetPresentedMesh(ETerEquipmentSlot EquipmentSlot) const;
 
-	/** Hook for presentation-specific effects such as weapon dissolve; this component does not animate materials. */
-	UPROPERTY(BlueprintAssignable, Category="Ter|Presentation")
+	UPROPERTY(BlueprintAssignable, Category="Ter|WeaponPresentation")
 	FTerWeaponPresentationStateChanged OnWeaponPresentationStateChanged;
 
-	UFUNCTION(BlueprintNativeEvent, Category="Ter|Presentation", meta=(DisplayName="On Weapon Presentation State Changed"))
+	UFUNCTION(BlueprintNativeEvent, Category="Ter|WeaponPresentation", meta=(DisplayName="On Weapon Presentation State Changed"))
 	void ReceiveWeaponPresentationStateChanged(ETerEquipmentSlot EquipmentSlot, ETerWeaponPresentationState PresentationState);
 	virtual void ReceiveWeaponPresentationStateChanged_Implementation(
 		ETerEquipmentSlot EquipmentSlot,
@@ -94,4 +91,6 @@ private:
 
 	UPROPERTY(Transient)
 	TMap<ETerEquipmentSlot, FTerPresentedMeshEntry> PresentedMeshes;
+
+	ETerEquipmentSlot ActionEquipmentSlot = ETerEquipmentSlot::None;
 };

@@ -9,6 +9,7 @@
 
 class UTerEquipmentDefinition;
 class UTerEquipmentInstance;
+class UTerItemDefinition;
 struct FStreamableHandle;
 
 /** PlayerState-owned equipment state and application entry point. */
@@ -18,15 +19,18 @@ class TERGAME_API UTerEquipmentManagerComponent : public UActorComponent
 	GENERATED_BODY()
 
 public:
-	/** Loads a definition's Equipped bundle and commits it only after the new equipment is ready. */
+	/** Loads an item's Equipped bundle and commits it only after the new equipment is ready. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Equipment")
-	bool ApplyEquipmentDefinition(ETerEquipmentSlot EquipmentSlot, const UTerEquipmentDefinition* EquipmentDefinition);
+	bool ApplyItemDefinition(const UTerItemDefinition* ItemDefinition);
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Equipment")
 	bool ClearEquipment(ETerEquipmentSlot EquipmentSlot);
 
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
 	const UTerEquipmentDefinition* GetEquipmentDefinition(ETerEquipmentSlot EquipmentSlot) const;
+
+	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
+	const UTerItemDefinition* GetItemDefinition(ETerEquipmentSlot EquipmentSlot) const;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
 	const UTerEquipmentInstance* GetEquipmentInstance(ETerEquipmentSlot EquipmentSlot) const;
@@ -36,15 +40,15 @@ public:
 	void RefreshEquipmentPresentation();
 
 private:
-	void HandleEquipmentDefinitionLoaded(ETerEquipmentSlot EquipmentSlot, uint32 LoadRevision);
-	bool CommitLoadedEquipmentDefinition(ETerEquipmentSlot EquipmentSlot, const UTerEquipmentDefinition* EquipmentDefinition);
-	bool ApplyEquipmentPresentation(ETerEquipmentSlot EquipmentSlot, const UTerEquipmentDefinition* EquipmentDefinition);
+	void HandleItemDefinitionLoaded(ETerEquipmentSlot EquipmentSlot, uint32 LoadRevision);
+	bool CommitLoadedItemDefinition(ETerEquipmentSlot EquipmentSlot, const UTerItemDefinition* ItemDefinition);
+	bool ApplyEquipmentPresentation(ETerEquipmentSlot EquipmentSlot, const UTerEquipmentInstance* EquipmentInstance);
 	void CancelEquipmentLoad(ETerEquipmentSlot EquipmentSlot);
 	void ReleaseCompletedEquipmentLoad(ETerEquipmentSlot EquipmentSlot);
 	void SetEquipmentSlotTag(ETerEquipmentSlot EquipmentSlot, bool bEquipped);
 	static FGameplayTag GetEquippedTagForSlot(ETerEquipmentSlot EquipmentSlot);
 
-	class UTerPresentationComponent* GetCurrentPresentationComponent() const;
+	class UTerWeaponPresentationComponent* GetCurrentWeaponPresentationComponent() const;
 
 	/** PlayerState-owned equipment committed after its Equipped bundle is ready. */
 	UPROPERTY(Transient)
@@ -52,7 +56,7 @@ private:
 
 	/** Pending replacements retain the current equipment until their bundle finishes loading successfully. */
 	UPROPERTY(Transient)
-	TMap<ETerEquipmentSlot, TObjectPtr<const UTerEquipmentDefinition>> PendingEquipmentDefinitions;
+	TMap<ETerEquipmentSlot, TObjectPtr<const UTerItemDefinition>> PendingItemDefinitions;
 
 	TMap<ETerEquipmentSlot, uint32> EquipmentLoadRevisions;
 	TMap<ETerEquipmentSlot, TSharedPtr<FStreamableHandle>> EquipmentLoadHandles;

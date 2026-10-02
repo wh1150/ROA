@@ -97,7 +97,7 @@ bool FTerAttackMotionPresetIsolationTest::RunTest(const FString& Parameters)
 	UTerAttackMotionData* WeaponMotion = NewObject<UTerAttackMotionData>();
 	WeaponMotion->DamageMultiplier = 3.0f;
 	WeaponPreset->AttackMotionsByTag.Add(TerItemTags::Equipment_Katana_Attack1, WeaponMotion);
-	FirstSpec.SetCurrentAttackPreset(WeaponPreset, GetTransientPackage());
+	FirstSpec.SetAttackPresetForSlot(ETerEquipmentSlot::Katana, WeaponPreset, GetTransientPackage());
 	TestEqual(TEXT("Weapon preset replaces Current"), FirstSpec.GetAttackData(TerItemTags::Equipment_Katana_Attack1)->DamageMultiplier, 3.0f);
 	TestTrue(TEXT("Weapon motion is copied"), FirstSpec.GetAttackData(TerItemTags::Equipment_Katana_Attack1) != WeaponMotion);
 	TestEqual(TEXT("Missing weapon slots fall back to Default"),
@@ -106,9 +106,23 @@ bool FTerAttackMotionPresetIsolationTest::RunTest(const FString& Parameters)
 		FirstSpec.GetAttackData(TerItemTags::Equipment_GreatSword_Attack1) != OriginalMotion);
 	FirstSpec.GetAttackData(TerItemTags::Equipment_Katana_Attack1)->DamageMultiplier = 4.0f;
 	TestEqual(TEXT("Weapon source asset is unchanged"), WeaponMotion->DamageMultiplier, 3.0f);
+	UTerAttackMotionPreset* GreatSwordPreset = NewObject<UTerAttackMotionPreset>();
+	UTerAttackMotionData* GreatSwordMotion = NewObject<UTerAttackMotionData>();
+	GreatSwordMotion->DamageMultiplier = 5.0f;
+	GreatSwordPreset->AttackMotionsByTag.Add(TerItemTags::Equipment_GreatSword_Attack1, GreatSwordMotion);
+	FirstSpec.SetAttackPresetForSlot(ETerEquipmentSlot::GreatSword, GreatSwordPreset, GetTransientPackage());
+	TestEqual(TEXT("Katana override remains after GreatSword overlay"), FirstSpec.GetAttackData(TerItemTags::Equipment_Katana_Attack1)->DamageMultiplier, 3.0f);
+	TestEqual(TEXT("GreatSword override is applied"), FirstSpec.GetAttackData(TerItemTags::Equipment_GreatSword_Attack1)->DamageMultiplier, 5.0f);
+	FirstSpec.ClearAttackPresetForSlot(ETerEquipmentSlot::Katana, GetTransientPackage());
+	TestEqual(TEXT("Clearing Katana restores its Default value"), FirstSpec.GetAttackData(TerItemTags::Equipment_Katana_Attack1)->DamageMultiplier, 2.0f);
+	TestEqual(TEXT("Clearing Katana preserves GreatSword override"), FirstSpec.GetAttackData(TerItemTags::Equipment_GreatSword_Attack1)->DamageMultiplier, 5.0f);
+	FirstSpec.ClearAttackPresetForSlot(ETerEquipmentSlot::GreatSword, GetTransientPackage());
+	TestEqual(TEXT("Clearing GreatSword restores its Default value"), FirstSpec.GetAttackData(TerItemTags::Equipment_GreatSword_Attack1)->DamageMultiplier, 2.0f);
+	FirstSpec.SetAttackPresetForSlot(ETerEquipmentSlot::Katana, WeaponPreset, GetTransientPackage());
 	FirstSpec.ResetCurrentAttackPreset(GetTransientPackage());
-	TestEqual(TEXT("Reset copies the Default values"), FirstSpec.GetAttackData(TerItemTags::Equipment_Katana_Attack1)->DamageMultiplier, 2.0f);
-	TestTrue(TEXT("Reset preserves the Default reference"), FirstSpec.GetDefaultAttackPreset() == DefaultPreset);
+	TestEqual(TEXT("Reset clears equipped overrides and restores Default"),
+		FirstSpec.GetAttackData(TerItemTags::Equipment_Katana_Attack1)->DamageMultiplier, 2.0f);
+	TestTrue(TEXT("Default reference is preserved"), FirstSpec.GetDefaultAttackPreset() == DefaultPreset);
 	return true;
 }
 

@@ -4,13 +4,13 @@
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
-#include "Player/Component/TerPresentationComponent.h"
+#include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerState.h"
 
 ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
-	PresentationComponent = CreateDefaultSubobject<UTerPresentationComponent>(TEXT("PresentationComponent"));
+	WeaponPresentationComponent = CreateDefaultSubobject<UTerWeaponPresentationComponent>(TEXT("PresentationComponent"));
 	ComboComponent = CreateDefaultSubobject<UTerComboComponent>(TEXT("ComboComponent"));
 }
 

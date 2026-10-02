@@ -3,7 +3,7 @@
 #include "AbilitySystem/TerAbilitySet.h"
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 #include "GameplayEffectTypes.h"
-#include "Items/Equipment/TerEquipmentDefinition.h"
+#include "Items/TerItemDefinition.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 
 ATerPlayerState::ATerPlayerState(const FObjectInitializer& ObjectInitializer)
@@ -32,15 +32,22 @@ void ATerPlayerState::PostInitializeComponents()
 	GrantAbilitySets();
 
 	// Temporary debug-only gameplay entry scaffold. Inventory/UI equipment selection will replace this path.
-	if (HasAuthority() && DefaultWeaponDefinition && EquipmentManagerComponent)
+	if (HasAuthority() && DefaultWeaponItemDefinition && EquipmentManagerComponent)
 	{
-		EquipmentManagerComponent->ApplyEquipmentDefinition(DefaultWeaponSlot, DefaultWeaponDefinition);
+		EquipmentManagerComponent->ApplyItemDefinition(DefaultWeaponItemDefinition);
 	}
 }
 
-void ATerPlayerState::SetCurrentAttackPreset(const UTerAttackMotionPreset* Preset)
+void ATerPlayerState::SetAttackPresetForSlot(
+	const ETerEquipmentSlot EquipmentSlot,
+	const UTerAttackMotionPreset* Preset)
 {
-	Spec.SetCurrentAttackPreset(Preset, this);
+	Spec.SetAttackPresetForSlot(EquipmentSlot, Preset, this);
+}
+
+void ATerPlayerState::ClearAttackPresetForSlot(const ETerEquipmentSlot EquipmentSlot)
+{
+	Spec.ClearAttackPresetForSlot(EquipmentSlot, this);
 }
 
 void ATerPlayerState::ResetCurrentAttackPreset()
