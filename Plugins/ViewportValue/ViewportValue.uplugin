@@ -1,0 +1,17 @@
+{
+    "FileVersion": 3,
+    "Version": 1,
+    "VersionName": "0.1",
+    "FriendlyName": "Viewport HSV Value",
+    "Description": "Visualize display-referred HSV Value in the active level viewport.",
+    "Category": "Editor",
+    "CanContainContent": false,
+    "EnabledByDefault": true,
+    "Modules": [
+        {
+            "Name": "ViewportValue",
+            "Type": "Editor",
+            "LoadingPhase": "PostConfigInit"
+        }
+    ]
+}
