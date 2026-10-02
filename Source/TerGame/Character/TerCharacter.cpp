@@ -2,11 +2,14 @@
 
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/Component/TerEquipmentManagerComponent.h"
+#include "Player/Component/TerPresentationComponent.h"
 #include "Player/TerPlayerState.h"
 
 ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
+	PresentationComponent = CreateDefaultSubobject<UTerPresentationComponent>(TEXT("PresentationComponent"));
 }
 
 UAbilitySystemComponent* ATerCharacter::GetAbilitySystemComponent() const
@@ -50,14 +53,21 @@ void ATerCharacter::OnRep_PlayerState()
 void ATerCharacter::InitializeAbilitySystem()
 {
 	ATerPlayerState* TerPlayerState = GetPlayerState<ATerPlayerState>();
-	UTerAbilitySystemComponent* AbilitySystemComponent = TerPlayerState ? TerPlayerState->GetTerAbilitySystemComponent() : nullptr;
-	if (!AbilitySystemComponent)
+	if (!TerPlayerState)
 	{
 		return;
 	}
 
-	AbilitySystemComponent->InitAbilityActorInfo(TerPlayerState, this);
-	TerPlayerState->GrantAbilitySets();
+	if (UTerAbilitySystemComponent* AbilitySystemComponent = TerPlayerState->GetTerAbilitySystemComponent())
+	{
+		AbilitySystemComponent->InitAbilityActorInfo(TerPlayerState, this);
+		TerPlayerState->GrantAbilitySets();
+	}
+
+	if (UTerEquipmentManagerComponent* EquipmentManager = TerPlayerState->GetEquipmentManagerComponent())
+	{
+		EquipmentManager->RefreshEquipmentPresentation();
+	}
 }
 
 void ATerCharacter::UninitializeAbilitySystem()

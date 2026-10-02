@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "GameplayTagContainer.h"
+#include "Items/Equipment/TerEquipmentTypes.h"
 #include "Items/TerItemFragment.h"
 #include "UObject/SoftObjectPtr.h"
 #include "TerItemFragment_Equippable.generated.h"
@@ -16,8 +16,8 @@ class TERGAME_API UTerItemFragment_Equippable : public UTerItemFragment
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment", meta=(Categories="Ter.Equipment.Slot"))
-	FGameplayTag EquipmentSlotType;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment")
+	ETerEquipmentSlot EquipmentSlot = ETerEquipmentSlot::None;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment", meta=(AssetBundles="Equipped"))
 	TSoftObjectPtr<UTerEquipmentDefinition> EquipmentDefinition;
