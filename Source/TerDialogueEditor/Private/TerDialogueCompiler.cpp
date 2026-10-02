@@ -1,4 +1,5 @@
 #include "TerDialogueCompiler.h"
+#include "TerDialogueProjectPaths.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Dialogue/TerDialogueGameplayTags.h"
@@ -328,13 +329,7 @@ namespace TerDialogueCompilerPrivate
 
 	FString ResolveProjectPath(const FString& Path)
 	{
-		const FString ProjectDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
-		FString Resolved = FPaths::IsRelative(Path)
-			? FPaths::ConvertRelativePathToFull(ProjectDirectory, Path)
-			: FPaths::ConvertRelativePathToFull(Path);
-		FPaths::NormalizeFilename(Resolved);
-		FPaths::CollapseRelativeDirectories(Resolved);
-		return Resolved;
+		return TerDialogueProjectPaths::Resolve(Path);
 	}
 
 	bool IsInsideProject(const FString& Path)
@@ -863,26 +858,37 @@ bool FTerDialogueCompiler::ParseSource(
 		|| Schema.SchemaVersion != UTerDialogueScriptDataAsset::SupportedSchemaVersion
 		|| !TerDialogueCompilerPrivate::ReadRequiredString(Root, TEXT("dialogueId"), DialogueId, OutError)
 		|| !TerDialogueCompilerPrivate::ReadRequiredString(Root, TEXT("entryNodeId"), EntryNodeId, OutError)
-		|| !Root->TryGetObjectField(TEXT("presentation"), PresentationObject)
 		|| !Root->TryGetArrayField(TEXT("nodes"), JsonNodes))
 	{
 		if (OutError.IsEmpty())
 		{
-			OutError = TEXT("Dialogue requires a supported schemaVersion, presentation, and nodes.");
+			OutError = TEXT("Dialogue requires a supported schemaVersion and nodes.");
 		}
 		return false;
 	}
 	const int32 SourceSchemaVersion = static_cast<int32>(SchemaVersion);
+	if (!Root->HasField(TEXT("presentation"))) Root->SetObjectField(TEXT("presentation"), MakeShared<FJsonObject>());
+	if (!Root->TryGetObjectField(TEXT("presentation"), PresentationObject))
+	{
+		OutError = TEXT("Dialogue presentation must be an object when provided.");
+		return false;
+	}
+	OutAsset.Presentation = {};
+	auto ReadOptionalTag = [&OutError](const TSharedPtr<FJsonObject>& Object, const TCHAR* Field, FGameplayTag& Tag)
+	{
+		if (!Object->HasField(Field)) return true;
+		FString Value;
+		if (!Object->TryGetStringField(Field, Value))
+		{
+			OutError = FString::Printf(TEXT("Presentation '%s' must be a string."), Field);
+			return false;
+		}
+		return Value.IsEmpty() || TerDialogueCompilerPrivate::ParseGameplayTag(Value, Tag, OutError);
+	};
 
-	FString StyleTag;
-	FString EnterCueTag;
-	FString ExitCueTag;
-	if (!TerDialogueCompilerPrivate::ReadRequiredString(*PresentationObject, TEXT("styleTag"), StyleTag, OutError)
-		|| !TerDialogueCompilerPrivate::ReadRequiredString(*PresentationObject, TEXT("enterCueTag"), EnterCueTag, OutError)
-		|| !TerDialogueCompilerPrivate::ReadRequiredString(*PresentationObject, TEXT("exitCueTag"), ExitCueTag, OutError)
-		|| !TerDialogueCompilerPrivate::ParseGameplayTag(StyleTag, OutAsset.Presentation.StyleTag, OutError)
-		|| !TerDialogueCompilerPrivate::ParseGameplayTag(EnterCueTag, OutAsset.Presentation.EnterCueTag, OutError)
-		|| !TerDialogueCompilerPrivate::ParseGameplayTag(ExitCueTag, OutAsset.Presentation.ExitCueTag, OutError))
+	if (!ReadOptionalTag(*PresentationObject, TEXT("styleTag"), OutAsset.Presentation.StyleTag)
+		|| !ReadOptionalTag(*PresentationObject, TEXT("enterCueTag"), OutAsset.Presentation.EnterCueTag)
+		|| !ReadOptionalTag(*PresentationObject, TEXT("exitCueTag"), OutAsset.Presentation.ExitCueTag))
 	{
 		return false;
 	}
@@ -935,6 +941,7 @@ bool FTerDialogueCompiler::ParseSource(
 			FString Next;
 			const TSharedPtr<FJsonObject>* TextObject = nullptr;
 			const TSharedPtr<FJsonObject>* LinePresentation = nullptr;
+			if (!NodeObject->HasField(TEXT("presentation"))) NodeObject->SetObjectField(TEXT("presentation"), MakeShared<FJsonObject>());
 			if (!TerDialogueCompilerPrivate::ReadRequiredString(NodeObject, TEXT("speakerId"), SpeakerId, OutError)
 				|| !TerDialogueCompilerPrivate::ReadRequiredString(NodeObject, TEXT("next"), Next, OutError)
 				|| !NodeObject->TryGetObjectField(TEXT("text"), TextObject)
@@ -942,22 +949,21 @@ bool FTerDialogueCompiler::ParseSource(
 			{
 				if (OutError.IsEmpty())
 				{
-					OutError = FString::Printf(TEXT("Line '%s' requires text and presentation."), *NodeId);
+					OutError = FString::Printf(TEXT("Line '%s' requires text and an object for presentation if supplied."), *NodeId);
 				}
 				return false;
 			}
 
 			FString TextId;
 			FString Source;
-			FString Emotion;
 			if (!TerDialogueCompilerPrivate::ReadRequiredString(*TextObject, TEXT("textId"), TextId, OutError)
 				|| !TerDialogueCompilerPrivate::ReadRequiredString(*TextObject, TEXT("source"), Source, OutError)
-				|| !TerDialogueCompilerPrivate::ReadRequiredString(*LinePresentation, TEXT("emotion"), Emotion, OutError)
-				|| !TerDialogueCompilerPrivate::ValidateSchemaTag(Schema, TEXT("emotion"), Emotion, OutError)
-				|| !TerDialogueCompilerPrivate::ParseGameplayTag(Emotion, Node.EmotionTag, OutError))
+				|| !ReadOptionalTag(*LinePresentation, TEXT("emotion"), Node.EmotionTag))
 			{
 				return false;
 			}
+			if (Node.EmotionTag.IsValid() && !TerDialogueCompilerPrivate::ValidateSchemaTag(
+				Schema, TEXT("emotion"), Node.EmotionTag.ToString(), OutError)) return false;
 			if (!TerDialogueCompilerPrivate::ParseFormatBindings(
 					*TextObject,
 					Source,

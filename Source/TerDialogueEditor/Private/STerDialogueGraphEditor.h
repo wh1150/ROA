@@ -84,6 +84,7 @@ private:
 	FReply HandleOpenLocalizationClicked();
 
 	FReply HandleRefreshClicked();
+	FReply HandlePathSettingsClicked();
 	FReply HandleNewClicked();
 	FReply HandleReloadClicked();
 	FReply HandleSaveClicked();

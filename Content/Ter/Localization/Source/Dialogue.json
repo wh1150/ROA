@@ -1,0 +1,24 @@
+{
+	"schemaVersion": 1,
+	"target": "TerText",
+	"nativeCulture": "ko",
+	"tables": [
+		{
+			"id": "Ter.Dialogue",
+			"assetPath": "/Game/Ter/Localization/StringTables/ST_Ter_Dialogue",
+			"entries": [
+				{
+					"key": "Text.asdf",
+					"source": "qweqw",
+					"metadata":
+					{
+						"DialogueId": "NewDialogue",
+						"NodeId": "Node.482111B04FF9F650D47591BBD8DF2AB0",
+						"SpeakerId": "fef"
+					}
+				}
+			]
+		}
+	],
+	"redirects": []
+}

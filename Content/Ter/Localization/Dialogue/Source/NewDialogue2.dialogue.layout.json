@@ -1,0 +1,16 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "NewDialogue2",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 300,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": 0,
+			"y": 0
+		}
+	]
+}
