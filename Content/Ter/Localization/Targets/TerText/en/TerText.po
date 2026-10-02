@@ -1,0 +1,25 @@
+﻿# TerText English translation.
+# Fill out your copyright notice in the Description page of Project Settings.
+# 
+msgid ""
+msgstr ""
+"Project-Id-Version: TerText\n"
+"POT-Creation-Date: 2026-10-02 06:20\n"
+"PO-Revision-Date: 2026-10-02 06:20\n"
+"Language-Team: \n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#. Key:	Text.asdf
+#. SourceLocation:	/Game/Ter/Localization/StringTables/ST_Ter_Dialogue.ST_Ter_Dialogue
+#. InfoMetaData:	"DialogueId" : "NewDialogue"
+#. InfoMetaData:	"NodeId" : "Node.482111B04FF9F650D47591BBD8DF2AB0"
+#. InfoMetaData:	"SpeakerId" : "fef"
+#: /Game/Ter/Localization/StringTables/ST_Ter_Dialogue.ST_Ter_Dialogue
+msgctxt "Ter.Dialogue,Text.asdf"
+msgid "qweqw"
+msgstr ""
+

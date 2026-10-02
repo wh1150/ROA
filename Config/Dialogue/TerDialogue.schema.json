@@ -4,7 +4,7 @@
   "title": "Ter Dialogue",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "dialogueId", "entryNodeId", "presentation", "nodes"],
+  "required": ["schemaVersion", "dialogueId", "entryNodeId", "nodes"],
   "properties": {
     "schemaVersion": { "const": 5 },
     "dialogueId": { "type": "string", "minLength": 1 },
@@ -20,21 +20,20 @@
     "dialoguePresentation": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["styleTag", "enterCueTag", "exitCueTag"],
+      "required": [],
       "properties": {
-        "styleTag": { "type": "string", "minLength": 1 },
-        "enterCueTag": { "type": "string", "minLength": 1 },
-        "exitCueTag": { "type": "string", "minLength": 1 }
+        "styleTag": { "type": "string" },
+        "enterCueTag": { "type": "string" },
+        "exitCueTag": { "type": "string" }
       }
     },
     "linePresentation": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["emotion"],
+      "required": [],
       "properties": {
         "emotion": {
           "type": "string",
-          "minLength": 1,
           "x-nkm-tagRoot": "Ter.Dialogue.Emotion"
         },
         "presentationCue": {
@@ -98,7 +97,7 @@
         },
         {
           "type": "object",
-          "required": ["nodeId", "type", "speakerId", "text", "presentation", "next"],
+          "required": ["nodeId", "type", "speakerId", "text", "next"],
           "properties": {
             "nodeId": { "type": "string" },
             "type": { "const": "Line" },

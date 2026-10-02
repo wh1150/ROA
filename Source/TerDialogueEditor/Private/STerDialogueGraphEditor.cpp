@@ -23,6 +23,8 @@
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "TerDialogueEditorSettings.h"
+#include "TerDialoguePathSettings.h"
+#include "TerDialogueProjectPaths.h"
 #include "TerDialogueGraphEditorTypes.h"
 #include "TerDialogueLocalizationAdapter.h"
 #include "TerDialogueTranslationStatus.h"
@@ -87,11 +89,7 @@ namespace
 {
 	FString ResolveProjectPath(const FString& Path)
 	{
-		FString Resolved = FPaths::IsRelative(Path)
-			? FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Path)
-			: FPaths::ConvertRelativePathToFull(Path);
-		FPaths::NormalizeFilename(Resolved);
-		return Resolved;
+		return TerDialogueProjectPaths::Resolve(Path);
 	}
 
 	FString NodeTypeToString(const ETerDialogueNodeType NodeType)
@@ -265,6 +263,12 @@ void STerDialogueGraphEditor::Construct(const FArguments& InArgs)
 				SNew(SButton)
 				.Text(LOCTEXT("Refresh", "Refresh Sources"))
 				.OnClicked(this, &STerDialogueGraphEditor::HandleRefreshClicked)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2.0f)
+			[
+				SNew(SButton)
+				.Text(LOCTEXT("PathSettings", "Path Settings"))
+				.OnClicked(this, &STerDialogueGraphEditor::HandlePathSettingsClicked)
 			]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(2.0f)
 			[
@@ -586,7 +590,28 @@ void STerDialogueGraphEditor::RefreshSources(const bool bCheckUnsavedChanges)
 		SourceList->RequestListRefresh();
 	}
 	RebuildLocalizationIndex();
+	if (!TerDialoguePathSettings::CheckInventory(RuleSet, RuleSetPath, !Sources.IsEmpty(), Error))
+	{
+		SetStatus(Error, true);
+		return;
+	}
 	SetStatus(FString::Printf(TEXT("Found %d Dialogue sources."), Sources.Num()));
+}
+
+FReply STerDialogueGraphEditor::HandlePathSettingsClicked()
+{
+	if (!ConfirmSaveOrDiscard(LOCTEXT("EditPathRules", "editing Dialogue path rules"))) return FReply::Handled();
+	const TWeakPtr<STerDialogueGraphEditor> WeakThis = SharedThis(this);
+	TerDialoguePathSettings::Open(GetDefault<UTerDialogueEditorSettings>()->RuleSetFile.FilePath,
+		[WeakThis](const FString& Path, FString& Error)
+		{
+			const auto Editor = WeakThis.Pin();
+			return Editor.IsValid()
+				&& Editor->ConfirmSaveOrDiscard(LOCTEXT("ApplyPathRules", "applying Dialogue path rules"))
+				&& Editor->PrepareFileForWrite(Path, Error);
+		},
+		[WeakThis]() { if (const auto Editor = WeakThis.Pin()) Editor->RefreshSources(false); });
+	return FReply::Handled();
 }
 
 void STerDialogueGraphEditor::OpenSource(
@@ -1150,10 +1175,9 @@ void STerDialogueGraphEditor::FocusNodeReferencedByError(const FString& Error)
 
 bool STerDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) const
 {
-	if (!Graph.IsValid() || Graph->DialogueId.IsNone()
-		|| !Graph->StyleTag.IsValid() || !Graph->EnterCueTag.IsValid() || !Graph->ExitCueTag.IsValid())
+	if (!Graph.IsValid() || Graph->DialogueId.IsNone())
 	{
-		OutError = TEXT("Dialogue identity and root presentation tags are required.");
+		OutError = TEXT("Dialogue identity is required.");
 		return false;
 	}
 
@@ -1203,9 +1227,9 @@ bool STerDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 	Root->SetStringField(TEXT("dialogueId"), Graph->DialogueId.ToString());
 	Root->SetStringField(TEXT("entryNodeId"), EntryNode->NodeId.ToString());
 	const TSharedRef<FJsonObject> RootPresentation = MakeShared<FJsonObject>();
-	RootPresentation->SetStringField(TEXT("styleTag"), Graph->StyleTag.ToString());
-	RootPresentation->SetStringField(TEXT("enterCueTag"), Graph->EnterCueTag.ToString());
-	RootPresentation->SetStringField(TEXT("exitCueTag"), Graph->ExitCueTag.ToString());
+	if (Graph->StyleTag.IsValid()) RootPresentation->SetStringField(TEXT("styleTag"), Graph->StyleTag.ToString());
+	if (Graph->EnterCueTag.IsValid()) RootPresentation->SetStringField(TEXT("enterCueTag"), Graph->EnterCueTag.ToString());
+	if (Graph->ExitCueTag.IsValid()) RootPresentation->SetStringField(TEXT("exitCueTag"), Graph->ExitCueTag.ToString());
 	Root->SetObjectField(TEXT("presentation"), RootPresentation);
 
 	TArray<TSharedPtr<FJsonValue>> JsonNodes;
@@ -1221,9 +1245,9 @@ bool STerDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 			break;
 		case ETerDialogueNodeType::Line:
 		{
-			if (Node->SpeakerId.IsNone() || Node->TextId.IsNone() || Node->SourceText.IsEmpty() || !Node->EmotionTag.IsValid())
+			if (Node->SpeakerId.IsNone() || Node->TextId.IsNone() || Node->SourceText.IsEmpty())
 			{
-				OutError = FString::Printf(TEXT("Line '%s' requires speaker, text identity, source, and emotion."), *Node->NodeId.ToString());
+				OutError = FString::Printf(TEXT("Line '%s' requires speaker, text identity, and source."), *Node->NodeId.ToString());
 				return false;
 			}
 			JsonNode->SetStringField(TEXT("speakerId"), Node->SpeakerId.ToString());
@@ -1237,7 +1261,7 @@ bool STerDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 			}
 			JsonNode->SetObjectField(TEXT("text"), Text);
 			const TSharedRef<FJsonObject> Presentation = MakeShared<FJsonObject>();
-			Presentation->SetStringField(TEXT("emotion"), Node->EmotionTag.ToString());
+			if (Node->EmotionTag.IsValid()) Presentation->SetStringField(TEXT("emotion"), Node->EmotionTag.ToString());
 			if (Node->PresentationCueTag.IsValid())
 			{
 				Presentation->SetStringField(TEXT("presentationCue"), Node->PresentationCueTag.ToString());

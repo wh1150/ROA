@@ -1,6 +1,9 @@
 #include "TerDialogueLocalizationAdapter.h"
 
 #include "Misc/Paths.h"
+#include "Misc/PackageName.h"
+#include "NKMLocalizationSettings.h"
+#include "NKMTextRef.h"
 #include "HAL/FileManager.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
@@ -88,11 +91,17 @@ bool FTerDialogueLocalizationAdapter::Sync(
 
 		FNKMLocalizationDocument Document;
 		FNKMLocalizationResult LocalizationResult;
-		if (!FNKMLocalizationSourceReader::LoadFile(
+		if (IFileManager::Get().FileExists(*SourcePath) && !FNKMLocalizationSourceReader::LoadFile(
 			SourcePath, FNKMLocalizationSourceContext(), Document, LocalizationResult))
 		{
 			OutError = TerDialogueLocalizationAdapterPrivate::DiagnosticsToString(LocalizationResult);
 			return false;
+		}
+		if (!IFileManager::Get().FileExists(*SourcePath))
+		{
+			const UNKMLocalizationSettings* Settings = GetDefault<UNKMLocalizationSettings>();
+			Document.Target = Settings->LocalizationTargetName;
+			Document.NativeCulture = Settings->NativeCulture;
 		}
 
 		for (const FTerDialogueRule& SourceRule : RuleSet.Rules)
@@ -107,11 +116,15 @@ bool FTerDialogueLocalizationAdapter::Sync(
 				TerDialogueLocalizationAdapterPrivate::FindTable(Document, SourceRule.LocalizationDomain);
 			if (!Table)
 			{
-				OutError = FString::Printf(
-					TEXT("Localization source '%s' has no table '%s'."),
-					*SourcePath,
-					*SourceRule.LocalizationDomain.ToString());
-				return false;
+				FName RuntimeTableId;
+				if (!FNKMTextRef::ResolveTableId(SourceRule.LocalizationDomain, RuntimeTableId))
+				{
+					OutError = FString::Printf(TEXT("Cannot resolve localization table '%s'."), *SourceRule.LocalizationDomain.ToString());
+					return false;
+				}
+				Table = &Document.Tables.AddDefaulted_GetRef();
+				Table->Id = SourceRule.LocalizationDomain.ToString();
+				Table->AssetPath = FPackageName::ObjectPathToPackageName(RuntimeTableId.ToString());
 			}
 
 			TMap<FString, int32> EntryIndexByKey;
