@@ -24,8 +24,8 @@ namespace BossJumpDistanceTest
 {
 	const TCHAR* BossClassPath = TEXT("/Game/Ter/Boss/Crunch/BP_BossCrunch.BP_BossCrunch_C");
 	// GA 이름이 바뀌어도 되도록 패턴 DA가 가리키는 Ability Class를 사용한다.
-	const TCHAR* PatternPath = TEXT("/Game/Ter/Boss/Crunch/Data/DA_Crunch_JumpSlam.DA_Crunch_JumpSlam");
-	// DA_Crunch_JumpSlam의 선택 범위(5~15m)를 고르게 덮는다.
+	const TCHAR* PatternPath = TEXT("/Game/Ter/Boss/Crunch/Data/DA_Crunch_Heavy03.DA_Crunch_Heavy03");
+	// DA_Crunch_Heavy03의 선택 범위(5~15m)를 고르게 덮는다.
 	const float Distances[] = {500.0f, 750.0f, 1000.0f, 1250.0f, 1500.0f};
 	// Skew Warp의 착지 오차 허용치(cm). 보스 캡슐 반지름(약 112)보다 충분히 작다.
 	const float Tolerance = 50.0f;
@@ -121,7 +121,7 @@ private:
 		const UBossPatternData* Pattern = LoadObject<UBossPatternData>(nullptr, BossJumpDistanceTest::PatternPath);
 		UClass* AbilityClass = Pattern && Pattern->AbilityClass && Pattern->AbilityClass->IsChildOf(UBossJumpAttackAbility::StaticClass())
 			? Pattern->AbilityClass.Get() : nullptr;
-		if (!Test->TestNotNull(TEXT("BP_BossCrunch class"), BossClass) || !Test->TestNotNull(TEXT("Jump ability class from DA_Crunch_JumpSlam"), AbilityClass))
+		if (!Test->TestNotNull(TEXT("BP_BossCrunch class"), BossClass) || !Test->TestNotNull(TEXT("Jump ability class from DA_Crunch_Heavy03"), AbilityClass))
 		{
 			return false;
 		}

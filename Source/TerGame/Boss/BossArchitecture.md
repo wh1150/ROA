@@ -239,7 +239,7 @@ Ideal Range는 선택 선호도다. 공격 고유 준비 이동을 만들 때에
 
 ## 도약 공격 (Crunch JumpSlam)
 
-- 선택: `DA_Crunch_JumpSlam`은 Hard/Ideal Range 500~1500cm다. 근접 패턴의 Hard Range(최대 450~650cm)와 겹치지 않으므로 멀리 떨어졌을 때 이 패턴이 공격 후보가 된다.
+- 선택: `DA_Crunch_Heavy03`(PatternID `Crunch_Heavy03`, 시트 관리)은 Hard Range 500~1500cm, Ideal Range 1000~1500cm다. 근접 패턴 중 Heavy02(Hard 최대 650cm)와 500~650cm 구간이 겹치고, 그보다 멀면 점프만 공격 후보가 된다.
 - 착지: `UBossJumpAttackAbility`가 Commit 전까지 `JumpTarget`을 `타겟 위치 - 보스→타겟 방향 × LandingOffset`(기본 200cm, 내려찍는 주먹의 전방 거리)으로 갱신하고 Commit에서 고정한다.
 - Montage `AM_Crunch_JumpSlam` 세그먼트: Windup / Ascent / Fall / Slam / SlamHold / Recovery. 상승·낙하·내려치기 속도와 내려찍은 뒤 유지 시간은 해당 세그먼트 Play Rate로 조절한다. 착지(Root Z가 0으로 돌아오는 프레임)와 주먹이 땅에 닿는 프레임은 Slam 세그먼트 끝으로 같다.
 - Notify: Motion Warping(`Boss Jump Warp`, `JumpTarget`, 회전 Warp 끔)과 Boss Gameplay Window(`Boss.Event.Flight.Begin/End`)는 상승 시작~착지, Commit은 도약 순간. 세 Notify와 섹션은 Proportional로 세그먼트에 연결되어 Rate를 바꿔도 같은 애니메이션 프레임을 따라간다(`UTerMontageEditorLibrary::SetNotifyLinkMethod`).
