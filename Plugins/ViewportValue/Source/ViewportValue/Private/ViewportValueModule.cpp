@@ -11,6 +11,7 @@
 #include "Layout/ArrangedChildren.h"
 #include "Layout/WidgetPath.h"
 #include "Misc/Paths.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/ScopeLock.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "RenderGraphBuilder.h"
@@ -179,6 +180,11 @@ public:
         const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("ViewportValue"));
         AddShaderSourceDirectoryMapping(TEXT("/ViewportValue"),
             FPaths::Combine(Plugin->GetBaseDir(), TEXT("Shaders")));
+        // Commandlets load shader modules but do not initialize editor UI/Slate.
+        if (IsRunningCommandlet())
+        {
+            return;
+        }
         ConsoleCommand = IConsoleManager::Get().RegisterConsoleCommand(
             TEXT("ViewportValue.Toggle"), TEXT("Toggle HSV Value in the active level viewport."),
             FConsoleCommandDelegate::CreateRaw(this, &FViewportValueModule::Toggle), ECVF_Default);
@@ -186,6 +192,8 @@ public:
         // LevelEditor loads later than the shader module. Register its shortcut when ready.
         ModuleChangedHandle = FModuleManager::Get().OnModulesChanged().AddRaw(this,
             &FViewportValueModule::OnModulesChanged);
+        PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddRaw(this,
+            &FViewportValueModule::RegisterShortcut);
         if (FModuleManager::Get().IsModuleLoaded(TEXT("LevelEditor")))
         {
             RegisterShortcut();
@@ -195,14 +203,18 @@ public:
     virtual void ShutdownModule() override
     {
         FModuleManager::Get().OnModulesChanged().Remove(ModuleChangedHandle);
+        FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
         if (bShortcutRegistered)
         {
             if (FSlateApplication::IsInitialized())
             {
                 FSlateApplication::Get().UnregisterInputPreProcessor(InputProcessor);
                 FSlateApplication::Get().OnPreTick().Remove(PreTickHandle);
-                FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().Remove(
-                    BackBufferHandle);
+                if (FSlateApplication::Get().GetRenderer())
+                {
+                    FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().Remove(
+                        BackBufferHandle);
+                }
             }
             if (auto* LevelEditor = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
             {
@@ -211,7 +223,10 @@ public:
             }
             FViewportValueCommands::Unregister();
         }
-        IConsoleManager::Get().UnregisterConsoleObject(ConsoleCommand);
+        if (ConsoleCommand)
+        {
+            IConsoleManager::Get().UnregisterConsoleObject(ConsoleCommand);
+        }
         if (Extension)
         {
             Extension->TargetViewportClient = nullptr;
@@ -224,6 +239,7 @@ private:
     TSharedPtr<FViewportValueExtension, ESPMode::ThreadSafe> Extension;
     IConsoleObject* ConsoleCommand = nullptr;
     FDelegateHandle ModuleChangedHandle;
+    FDelegateHandle PostEngineInitHandle;
     bool bShortcutRegistered = false;
     TSharedPtr<FViewportValueInput> InputProcessor;
     FDelegateHandle PreTickHandle;
@@ -242,7 +258,10 @@ private:
 
     void RegisterShortcut()
     {
-        if (bShortcutRegistered)
+        if (bShortcutRegistered || IsRunningCommandlet()
+            || !FSlateApplication::IsInitialized()
+            || !FSlateApplication::Get().GetRenderer()
+            || !FModuleManager::Get().IsModuleLoaded(TEXT("LevelEditor")))
         {
             return;
         }

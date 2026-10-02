@@ -394,7 +394,7 @@ namespace
 			DDCArguments = TEXT(" -DDC-ForceMemoryCache");
 		}
 		const FString Params = FString::Printf(
-			TEXT("\"%s\" -run=GatherText -Config=\"%s\" -DisableSCCSubmit -unattended -nop4%s"),
+			TEXT("\"%s\" -run=GatherText -Config=\"%s\" -DisableSCCSubmit -unattended -nop4 -stdout -FullStdOutLogOutput%s"),
 			*ProjectFile,
 			*ConfigPath,
 			*DDCArguments);
@@ -415,7 +415,25 @@ namespace
 		}
 		if (Stage.ExitCode != 0)
 		{
-			Result.AddError(TEXT("NKMLOC-STAGE-FAILED"), FString::Printf(TEXT("Localization stage '%s' failed with exit code %d."), *Name, Stage.ExitCode));
+			const FString Output = StdOut + TEXT("\n") + StdErr;
+			const FString StageLogPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir())
+				/ TEXT("NKMLocalization/Logs") / (FPaths::GetBaseFilename(ConfigPath) + TEXT(".log"));
+			const bool bLogSaved = IFileManager::Get().MakeDirectory(*FPaths::GetPath(StageLogPath), true)
+				&& FFileHelper::SaveStringToFile(Output, *StageLogPath);
+			TArray<FString> Lines;
+			Output.ParseIntoArrayLines(Lines);
+			FString ErrorSummary;
+			for (const FString& Line : Lines)
+			{
+				if (Line.Contains(TEXT("Error:")) || Line.Contains(TEXT("Assertion failed")) || Line.Contains(TEXT("Fatal error")))
+				{
+					ErrorSummary = Line.Left(800);
+					break;
+				}
+			}
+			Result.AddError(TEXT("NKMLOC-STAGE-FAILED"), FString::Printf(
+				TEXT("Localization stage '%s' failed with exit code %d. %s%s"), *Name, Stage.ExitCode,
+				*ErrorSummary, bLogSaved ? *FString::Printf(TEXT(" Log: %s"), *StageLogPath) : TEXT("")));
 			return false;
 		}
 
