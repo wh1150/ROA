@@ -25,6 +25,8 @@ void ATerPlayerState::PostInitializeComponents()
 {
 	Super::PostInitializeComponents();
 
+	ResetCurrentAttackPreset();
+
 	check(AbilitySystemComponent);
 	AbilitySystemComponent->InitAbilityActorInfo(this, GetPawn());
 	GrantAbilitySets();
@@ -34,6 +36,16 @@ void ATerPlayerState::PostInitializeComponents()
 	{
 		EquipmentManagerComponent->ApplyEquipmentDefinition(DefaultWeaponSlot, DefaultWeaponDefinition);
 	}
+}
+
+void ATerPlayerState::SetCurrentAttackPreset(const UTerAttackMotionPreset* Preset)
+{
+	Spec.SetCurrentAttackPreset(Preset, this);
+}
+
+void ATerPlayerState::ResetCurrentAttackPreset()
+{
+	Spec.ResetCurrentAttackPreset(this);
 }
 
 void ATerPlayerState::GrantAbilitySets()

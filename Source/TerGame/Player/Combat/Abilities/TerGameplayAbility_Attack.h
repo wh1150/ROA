@@ -1,0 +1,43 @@
+#pragma once
+
+#include "AbilitySystem/TerGameplayAbility.h"
+#include "Player/Combat/Data/TerAttackTypes.h"
+#include "TerGameplayAbility_Attack.generated.h"
+
+class UTerComboComponent;
+
+UCLASS(Abstract)
+class TERGAME_API UTerGameplayAbility_Attack : public UTerGameplayAbility
+{
+	GENERATED_BODY()
+
+public:
+	UTerGameplayAbility_Attack();
+
+	virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle,
+		const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTagContainer* SourceTags = nullptr,
+		const FGameplayTagContainer* TargetTags = nullptr,
+		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
+
+protected:
+	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle,
+		const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
+		const FGameplayEventData* TriggerEventData) override;
+	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle,
+		const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
+		bool bReplicateEndAbility, bool bWasCancelled) override;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Attack")
+	ETerAttackInput AttackInput = ETerAttackInput::Weak;
+
+private:
+	void OnTransitionReady();
+
+	UFUNCTION()
+	void OnMontageCompleted();
+
+	UFUNCTION()
+	void OnMontageCancelled();
+
+	TWeakObjectPtr<UTerComboComponent> ActiveCombo;
+};

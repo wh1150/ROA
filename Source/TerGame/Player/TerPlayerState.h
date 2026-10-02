@@ -3,6 +3,7 @@
 #include "AbilitySystemInterface.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "ModularPlayerState.h"
+#include "Player/Combat/Data/TerPlayerSpec.h"
 #include "TerPlayerState.generated.h"
 
 class UAbilitySystemComponent;
@@ -33,6 +34,20 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
 	UTerEquipmentManagerComponent* GetEquipmentManagerComponent() const { return EquipmentManagerComponent; }
 
+	const FTerPlayerSpec& GetPlayerSpec() const { return Spec; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Combat")
+	UTerAttackMotionPreset* GetCurrentAttackPreset() const { return Spec.GetCurrentAttackPreset(); }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Combat")
+	UTerAttackMotionData* GetAttackData(ETerAttackType AttackType) const { return Spec.GetAttackData(AttackType); }
+
+	UFUNCTION(BlueprintCallable, Category="Ter|Combat")
+	void SetCurrentAttackPreset(const UTerAttackMotionPreset* Preset);
+
+	UFUNCTION(BlueprintCallable, Category="Ter|Combat")
+	void ResetCurrentAttackPreset();
+
 	/** Grants AbilitySets on authority. Safe to call on every ASC init and possession; grants only once. */
 	void GrantAbilitySets();
 
@@ -41,6 +56,9 @@ public:
 	//~End of AActor interface
 
 private:
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Combat")
+	FTerPlayerSpec Spec;
+
 	UPROPERTY(VisibleAnywhere, Category="Ter|AbilitySystem")
 	TObjectPtr<UTerAbilitySystemComponent> AbilitySystemComponent;
 
