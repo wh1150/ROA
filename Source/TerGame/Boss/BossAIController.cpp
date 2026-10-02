@@ -4,6 +4,7 @@
 #include "Boss/BossPatternSelectorComponent.h"
 #include "Boss/Data/BossBalanceData.h"
 #include "Components/StateTreeAIComponent.h"
+#include "Engine/World.h"
 
 ABossAIController::ABossAIController()
 {
@@ -36,7 +37,7 @@ void ABossAIController::StartCombat(AActor* InTarget)
 	EndCombat();
 	TargetActor = InTarget;
 	bCombatActive = true;
-	UpdateCombatContext();
+	DecideNextAction(true);
 	StateTreeComponent->StartLogic();
 }
 
@@ -49,6 +50,9 @@ void ABossAIController::EndCombat()
 	TargetActor = nullptr;
 	DistanceToTarget = 0.0f;
 	AngleToTarget = 0.0f;
+	NextDecisionAt = RetryDecisionAt = 0.0;
+	RearTargetSince = -1.0;
+	ClearPendingPattern();
 	DesiredAction = GetDesiredAction();
 }
 
@@ -60,22 +64,28 @@ void ABossAIController::OnUnPossess()
 
 void ABossAIController::UpdateCombatContext()
 {
-	DesiredAction = GetDesiredAction();
 	const APawn* Boss = GetPawn();
 	if (!Boss || !IsValid(TargetActor))
 	{
+		DistanceToTarget = AngleToTarget = 0.0f;
+		RearTargetSince = -1.0;
 		return;
 	}
 	const FVector Offset = TargetActor->GetActorLocation() - Boss->GetActorLocation();
 	DistanceToTarget = Offset.Size2D();
 	AngleToTarget = FMath::FindDeltaAngleDegrees(Boss->GetActorRotation().Yaw, Offset.Rotation().Yaw);
-	DesiredAction = GetDesiredAction();
+	if (DistanceToTarget <= RepositionDistance && FMath::Abs(AngleToTarget) >= RepositionAngle)
+	{
+		if (RearTargetSince < 0.0) { RearTargetSince = GetWorld()->GetTimeSeconds(); }
+	}
+	else { RearTargetSince = -1.0; }
 }
 
 void ABossAIController::Tick(float DeltaSeconds)
 {
 	// StateTree 컴포넌트가 현재 거리/각도를 읽기 전에 갱신한다.
-	UpdateCombatContext();
+	if (HasAuthority()) { DecideNextAction(); }
+	else { UpdateCombatContext(); }
 	Super::Tick(DeltaSeconds);
 	if (bCombatActive && (!IsValid(TargetActor) || !GetPawn()))
 	{
@@ -85,10 +95,8 @@ void ABossAIController::Tick(float DeltaSeconds)
 	ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetPawn());
 	if (Boss && IsValid(TargetActor) && !Boss->IsDead() && !Boss->IsStaggered() && Boss->IsTrackingAttackTarget())
 	{
-		FRotator Rotation = Boss->GetActorRotation();
-		Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw,
-			(TargetActor->GetActorLocation() - Boss->GetActorLocation()).Rotation().Yaw, AttackTurnSpeed * DeltaSeconds);
-		Boss->SetActorRotation(Rotation);
+		Boss->TrackAttackTarget((TargetActor->GetActorLocation() - Boss->GetActorLocation()).Rotation().Yaw,
+			AttackTurnSpeed, DeltaSeconds);
 	}
 }
 
@@ -103,27 +111,13 @@ EBossAction ABossAIController::GetDesiredAction() const
 	{
 		return EBossAction::Stagger;
 	}
-	if (!IsValid(TargetActor))
-	{
-		return EBossAction::Inactive;
-	}
-	// 후딜 종료 후 가까운 후방 타겟에는 거리 벌리기를 먼저 선택한다.
-	if (DistanceToTarget <= RepositionDistance && FMath::Abs(AngleToTarget) >= RepositionAngle
-		&& Boss->PatternSelector->HasAvailablePattern(DistanceToTarget, EBossPatternPurpose::Reposition))
-	{
-		return EBossAction::Reposition;
-	}
-	// 해당 거리에서 사용 가능한 공격이 있으면 접근보다 우선한다. 후보 검사는 랜덤 선택을 하지 않는다.
-	if (!Boss->PatternSelector->HasAvailablePattern(DistanceToTarget, EBossPatternPurpose::Attack))
-	{
-		return DistanceToTarget > ApproachDistance ? EBossAction::Approach : EBossAction::Inactive;
-	}
-	return FMath::Abs(AngleToTarget) > AttackFacingTolerance ? EBossAction::TurnToTarget : EBossAction::Attack;
+	return IsValid(TargetActor) ? DesiredAction : EBossAction::Inactive;
 }
 
 void ABossAIController::TurnTowardsTarget(float DeltaSeconds)
 {
 	APawn* Boss = GetPawn();
+	DecideNextAction(true);
 	if (!Boss || !IsValid(TargetActor) || GetDesiredAction() != EBossAction::TurnToTarget)
 	{
 		return;
@@ -132,5 +126,107 @@ void ABossAIController::TurnTowardsTarget(float DeltaSeconds)
 	Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw,
 		(TargetActor->GetActorLocation() - Boss->GetActorLocation()).Rotation().Yaw, TurnToTargetSpeed * DeltaSeconds);
 	Boss->SetActorRotation(Rotation);
+	DecideNextAction(true);
+}
+
+void ABossAIController::ClearPendingPattern(float RetryDelay)
+{
+	PendingPattern = nullptr;
+	PendingSince = 0.0;
+	DesiredAction = EBossAction::Inactive;
+	RetryDecisionAt = GetWorld() ? GetWorld()->GetTimeSeconds() + RetryDelay : 0.0;
+	NextDecisionAt = 0.0;
+}
+
+float ABossAIController::GetPendingFacingTolerance() const
+{
+	return PendingPattern && PendingPattern->StartFacingTolerance >= 0.0f
+		? PendingPattern->StartFacingTolerance : AttackFacingTolerance;
+}
+
+float ABossAIController::GetSpacingDistance(float Margin) const
+{
+	if (!PendingPattern)
+	{
+		float ReadyDistance = 0.0f;
+		if (const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetPawn()))
+		{
+			for (const UBossPatternData* Pattern : Boss->PatternSelector->Patterns)
+			{
+				if (!Pattern || Pattern->Purpose != EBossPatternPurpose::Attack) { continue; }
+				const float Distance = Pattern->bUseHardRange
+					? FMath::Clamp(Pattern->IdealMaxDistance, Pattern->HardMinDistance, Pattern->HardMaxDistance) : Pattern->IdealMaxDistance;
+				if (Boss->PatternSelector->IsPatternAvailable(Pattern, Distance)) { ReadyDistance = FMath::Max(ReadyDistance, Distance); }
+			}
+		}
+		// 공통 접근 거리가 실제 공격 거리보다 커도 그 밖에서 멈춰 기다리지 않는다.
+		return FMath::Max(0.0f, (ReadyDistance > 0.0f ? FMath::Min(ApproachDistance, ReadyDistance) : ApproachDistance) - Margin);
+	}
+	const float Min = PendingPattern->bUseHardRange ? PendingPattern->HardMinDistance : 0.0f;
+	const float Max = PendingPattern->bUseHardRange ? PendingPattern->HardMaxDistance : PendingPattern->IdealMaxDistance + PendingPattern->DistanceFalloff;
+	const float Lower = FMath::Min(Min + Margin, (Min + Max) * 0.5f);
+	const float Upper = FMath::Max(Max - Margin, (Min + Max) * 0.5f);
+	return FMath::Clamp((PendingPattern->IdealMinDistance + PendingPattern->IdealMaxDistance) * 0.5f, Lower, Upper);
+}
+
+void ABossAIController::DecideNextAction(bool bForce)
+{
 	UpdateCombatContext();
+	ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetPawn());
+	if (!Boss || Boss->IsDead() || Boss->IsStaggered() || !IsValid(TargetActor))
+	{
+		ClearPendingPattern();
+		DesiredAction = GetDesiredAction();
+		DecisionReason = TEXT("Combat unavailable");
+		return;
+	}
+	// 선딜/타격/후딜 동안은 거리 변화로 다른 행동을 선택하지 않는다.
+	if (Boss->IsPatternActive()) { return; }
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now < RetryDecisionAt || (!bForce && Now < NextDecisionAt)) { return; }
+	NextDecisionAt = Now + DecisionInterval;
+	if (PendingPattern && (Now - PendingSince > PreparationTimeout
+		|| !Boss->PatternSelector->IsPatternAvailable(PendingPattern, DistanceToTarget)))
+	{
+		ClearPendingPattern(DecisionInterval);
+		DecisionReason = TEXT("Preparation expired or pattern unavailable");
+		return;
+	}
+	if (!PendingPattern)
+	{
+		if (RearTargetSince >= 0.0 && Now - RearTargetSince >= RearTargetHoldTime)
+		{
+			PendingPattern = Boss->PatternSelector->SelectPattern(DistanceToTarget, EBossPatternPurpose::Reposition);
+		}
+		if (!PendingPattern) { PendingPattern = Boss->PatternSelector->SelectPattern(DistanceToTarget); }
+		PendingSince = Now;
+	}
+	if (!PendingPattern)
+	{
+		DesiredAction = DistanceToTarget > GetSpacingDistance(0.0f) ? EBossAction::Approach : EBossAction::Inactive;
+		DecisionReason = DesiredAction == EBossAction::Approach ? TEXT("Closing combat distance") : TEXT("No ready pattern: waiting");
+		return;
+	}
+	if (PendingPattern->Purpose == EBossPatternPurpose::Reposition)
+	{
+		DesiredAction = EBossAction::Reposition;
+		DecisionReason = TEXT("Rear target held: reposition reserved");
+	}
+	else if (DistanceToTarget > (PendingPattern->bUseHardRange
+		? FMath::Clamp(PendingPattern->IdealMaxDistance, PendingPattern->HardMinDistance, PendingPattern->HardMaxDistance)
+		: PendingPattern->IdealMaxDistance) + 40.0f)
+	{
+		DesiredAction = EBossAction::Approach;
+		DecisionReason = TEXT("Preparing reserved pattern distance");
+	}
+	else if (FMath::Abs(AngleToTarget) > GetPendingFacingTolerance())
+	{
+		DesiredAction = EBossAction::TurnToTarget;
+		DecisionReason = TEXT("Aligning reserved pattern");
+	}
+	else
+	{
+		DesiredAction = EBossAction::Attack;
+		DecisionReason = TEXT("Reserved pattern ready");
+	}
 }

@@ -22,6 +22,7 @@ public class TerEditor : ModuleRules
 			"EditorFramework",
 			"UnrealEd",
 			"GameplayAbilities",
+			"GameplayTags",
 			"Projects"
 		});
 	}

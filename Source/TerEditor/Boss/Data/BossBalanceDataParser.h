@@ -26,7 +26,7 @@ public:
 	UPROPERTY(EditAnywhere, Category="Output")
 	TObjectPtr<UDataTable> TargetTable;
 
-	// PatternID == 시트 RowName인 DA의 수치를 DT와 함께 갱신한다.
+	// PatternID == 시트 RowName인 DA의 수치와 계열 태그를 DT와 함께 갱신한다.
 	UPROPERTY(EditAnywhere, Category="Output")
 	TArray<TObjectPtr<UBossPatternData>> TargetPatterns;
 protected:

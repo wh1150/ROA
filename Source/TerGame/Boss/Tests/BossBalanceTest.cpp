@@ -2,6 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "Boss/Crunch/CrunchBossCharacter.h"
+#include "Boss/BossAIController.h"
 #include "Boss/Data/BossBalanceData.h"
 #include "Boss/BossAttributeSet.h"
 #include "Boss/BossPatternSelectorComponent.h"
@@ -26,6 +27,7 @@ bool FBossBalanceTest::RunTest(const FString& Parameters)
 	Values.MaxPoise = 150.0f;
 	Values.MoveSpeed = 500.0f;
 	Values.MoveRotationSpeed = 240.0f;
+	Values.TurnToTargetSpeed = 360.0f;
 	Values.RecentHistorySize = 2;
 	Balance->AddRow(TEXT("Crunch"), Values);
 	Boss->BalanceRow.DataTable = Balance;
@@ -40,6 +42,13 @@ bool FBossBalanceTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("DT row initializes rotation speed"), Boss->GetCharacterMovement()->RotationRate.Yaw, 240.0);
 	TestEqual(TEXT("DT row initializes selection history"), Boss->PatternSelector->RecentHistorySize, 2);
 	TestEqual(TEXT("Unassigned boss keeps old health"), OtherBoss->Attributes->GetHealth(), 1000.0f);
+	ABossAIController* Controller = World->SpawnActor<ABossAIController>();
+	const float DefaultTurnSpeed = Controller->GetClass()->GetDefaultObject<ABossAIController>()->TurnToTargetSpeed;
+	Controller->Possess(Boss);
+	Controller->StartCombat(OtherBoss);
+	TestEqual(TEXT("StartCombat applies DT turn speed to the controller instance"), Controller->TurnToTargetSpeed, 360.0f);
+	TestEqual(TEXT("Runtime balance does not overwrite class defaults"),
+		Controller->GetClass()->GetDefaultObject<ABossAIController>()->TurnToTargetSpeed, DefaultTurnSpeed);
 
 	UBossPatternData* Pattern = NewObject<UBossPatternData>(Boss);
 	Pattern->CooldownTime = 0.1f;

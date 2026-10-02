@@ -65,7 +65,11 @@ public:
 	bool IsTrackingAttackTarget() const { return bTrackingAttackTarget; }
 
 	UFUNCTION(BlueprintCallable, Category="Boss")
-	void SetAttackTracking(bool bEnabled) { bTrackingAttackTarget = bEnabled; }
+	void SetAttackTracking(bool bEnabled);
+
+	void ConfigureAttackTracking(float TurnSpeed, float MaxAngle);
+	void TrackAttackTarget(float TargetYaw, float DefaultTurnSpeed, float DeltaSeconds);
+	bool IsPatternActive() const { return ActivePatternHandle.IsValid(); }
 
 	UFUNCTION(BlueprintCallable, Category="Boss")
 	void FinishStagger();
@@ -95,4 +99,7 @@ private:
 	bool bStaggered = false;
 	bool bTrackingAttackTarget = false;
 	bool bLastPatternCancelled = false;
+	float TrackingTurnSpeed = -1.0f;
+	float TrackingMaxAngle = 180.0f;
+	float TrackingAngleUsed = 0.0f;
 };

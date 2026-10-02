@@ -8,6 +8,56 @@ class ABossAIController;
 class UAnimMontage;
 
 USTRUCT()
+struct FBossDecideTaskInstanceData
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, Category="Context")
+	TObjectPtr<ABossAIController> AIController;
+};
+
+USTRUCT(meta=(DisplayName="Boss Decide"))
+struct TERGAME_API FBossDecideTask : public FStateTreeTaskCommonBase
+{
+	GENERATED_BODY()
+	using FInstanceDataType = FBossDecideTaskInstanceData;
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, float DeltaTime) const override;
+};
+
+USTRUCT()
+struct FBossSpacingTaskInstanceData
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, Category="Context")
+	TObjectPtr<ABossAIController> AIController;
+
+	UPROPERTY(EditAnywhere, Category="Parameter", meta=(ClampMin="0"))
+	float StopMargin = 40.0f;
+	UPROPERTY(EditAnywhere, Category="Parameter", meta=(ClampMin="0.1"))
+	float RepathInterval = 0.25f;
+	UPROPERTY(EditAnywhere, Category="Parameter", meta=(ClampMin="0.1"))
+	float Timeout = 5.0f;
+
+	FVector LastGoal = FVector::ZeroVector;
+	float Elapsed = 0.0f;
+	float RepathElapsed = 0.0f;
+	bool bMoveRequested = false;
+};
+
+// 중심 간 공격 거리와 같은 기준으로 접근한다. 일반 MoveTo의 반경 합산을 사용하지 않는다.
+USTRUCT(meta=(DisplayName="Boss Combat Spacing"))
+struct TERGAME_API FBossSpacingTask : public FStateTreeTaskCommonBase
+{
+	GENERATED_BODY()
+	using FInstanceDataType = FBossSpacingTaskInstanceData;
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, float DeltaTime) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+};
+
+USTRUCT()
 struct FBossTurnToTargetTaskInstanceData
 {
 	GENERATED_BODY()

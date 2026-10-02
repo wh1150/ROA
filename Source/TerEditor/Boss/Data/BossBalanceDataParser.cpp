@@ -11,7 +11,7 @@
 
 namespace
 {
-	// 두 스키마의 숫자/정수/bool 필드를 공통으로 검증한다. 열 누락은 기본값으로 대체하지 않는다.
+	// 숫자/정수/bool/Gameplay Tag를 검증한다. SheetOptional로 지정한 신규 열만 생략 가능하다.
 	template<typename TRow>
 	bool ParseRows(const TArray<FString>& Headers, const TArray<TMap<FString, FString>>& Rows,
 		TMap<FName, TRow>& OutRows, FString& OutError)
@@ -26,7 +26,7 @@ namespace
 		TArray<FString> RequiredHeaders { TEXT("RowName") };
 		for (TFieldIterator<FProperty> It(TRow::StaticStruct(), EFieldIteratorFlags::ExcludeSuper); It; ++It)
 		{
-			RequiredHeaders.Add(It->GetName());
+			if (!It->HasMetaData(TEXT("SheetOptional"))) { RequiredHeaders.Add(It->GetName()); }
 		}
 		ValidateRequiredHeaders(Headers, RequiredHeaders, &Report);
 		if (Rows.IsEmpty())
@@ -49,11 +49,28 @@ namespace
 			{
 				FProperty* Property = *It;
 				const FString Column = Property->GetName();
-				const FString Cell = Reader.GetRequiredString(Column);
+				if (Property->HasMetaData(TEXT("SheetOptional")) && !Headers.Contains(Column)) { continue; }
+				const FString* RawCell = Rows[Index].Find(Column);
+				// 태그의 None은 빈 셀이 아니라 명시적인 제거 값이다.
+				const bool bClearTag = Column == TEXT("CategoryTag") && RawCell
+					&& RawCell->TrimStartAndEnd().Equals(TEXT("None"), ESearchCase::IgnoreCase);
+				const FString Cell = bClearTag ? TEXT("None") : Reader.GetRequiredString(Column);
 				void* Address = Property->ContainerPtrToValuePtr<void>(&Row);
 				double Value = 0.0;
 				bool bValid = false;
-				if (FFloatProperty* Float = CastField<FFloatProperty>(Property))
+				if (FStructProperty* Struct = CastField<FStructProperty>(Property); Struct && Struct->Struct == FGameplayTag::StaticStruct())
+				{
+					const FName TagName(*Cell);
+					const FGameplayTag Tag = TagName.IsNone() ? FGameplayTag() : FGameplayTag::RequestGameplayTag(TagName, false);
+					bValid = TagName.IsNone() || Tag.IsValid();
+					*static_cast<FGameplayTag*>(Address) = Tag;
+					if (!bValid)
+					{
+						Report.AddIssue(EParseIssueSeverity::Error, TEXT("등록되지 않은 Gameplay Tag입니다."), Index, Name, Column, Cell);
+						continue;
+					}
+				}
+				else if (FFloatProperty* Float = CastField<FFloatProperty>(Property))
 				{
 					float Number = 0.0f;
 					bValid = Cell.IsNumeric() && LexTryParseString(Number, *Cell) && FMath::IsFinite(Number);
@@ -154,6 +171,8 @@ bool UBossPatternBalanceDataParser::OnParseComplete(FString& OutError)
 		Asset->HardMinDistance = Row.HardMinDistance;
 		Asset->HardMaxDistance = Row.HardMaxDistance;
 		Asset->CooldownTime = Row.CooldownTime;
+		if (GetHeaders().Contains(TEXT("StartFacingTolerance"))) { Asset->StartFacingTolerance = Row.StartFacingTolerance; }
+		if (GetHeaders().Contains(TEXT("CategoryTag"))) { Asset->CategoryTag = Row.CategoryTag; }
 		Asset->PostEditChange();
 		Asset->MarkPackageDirty();
 	}

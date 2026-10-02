@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/DataTable.h"
+#include "GameplayTagContainer.h"
 #include "BossBalanceData.generated.h"
 
 // 시트 열 이름과 동일한 필드. 거리 cm, 속도 cm/s, 회전 deg/s, 각도 deg.
@@ -35,4 +36,8 @@ struct TERGAME_API FBossPatternBalanceTableRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float HardMinDistance = 0.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float HardMaxDistance = 1500.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float CooldownTime = 0.0f;
+	// 기존 시트는 그대로 읽을 수 있다. 열을 추가하면 DA의 개별 시작 허용각도 갱신한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="-1", ClampMax="180", SheetOptional)) float StartFacingTolerance = -1.0f;
+	// 등록된 Gameplay Tag 이름을 시트에 작성한다. None은 계열 태그를 비운다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(SheetOptional)) FGameplayTag CategoryTag;
 };

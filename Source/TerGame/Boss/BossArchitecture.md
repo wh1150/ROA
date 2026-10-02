@@ -1,12 +1,14 @@
 # 보스 기반 코드와 UML
 
+2026-10-02 현재 C++ 구현 기준이다. StateTree는 패턴을 예약하고 준비한 뒤 실행하며, GA가 준비·공격·이동·후딜을 소유한다. 최초 설계 대화와 개편 계획은 `docs`에 참고 자료로 보존한다.
+
 ## 범위
 
 UE 5.8 / 단일 플레이 프로토타입의 C++ 기반이다. 현재 보스는 Crunch이며, 다음 보스도 `ABossBaseCharacter`를 상속할 수 있다.
 기존 `UTerAbilitySystemComponent`, `UTerGameplayAbility`, `UTerAttributeSet`, `UTerAbilitySet`을 활용한다.
 
-실제 Crunch 메시/AnimBP, Montage, Pattern Data 인스턴스, StateTree 에셋은 아직 만들거나 수정하지 않았다.
-타격 Trace, 플레이어에게 적용할 Damage/Poise GE, 패링 성공 규칙, GameplayCue, 공격 고유 준비 이동, PhaseTransition은 실제 패턴을 만들면서 연결한다.
+메시/AnimBP, Montage, Pattern Data, StateTree 에셋은 BP에서 연결한다. 아래 내용은 코드의 역할과 연결 기준이며, 모든 에셋의 현재 설정을 검증했다는 뜻은 아니다.
+타격 Trace, 플레이어에게 적용할 Damage/Poise GE, 패링 성공 규칙, GameplayCue, PhaseTransition은 실제 패턴을 만들면서 연결한다.
 네트워크 복제는 이번 단일 플레이 기반의 범위에 포함하지 않았다.
 
 ## 파일별 역할
@@ -16,20 +18,22 @@ UE 5.8 / 단일 플레이 프로토타입의 C++ 기반이다. 현재 보스는 
 | BossBaseCharacter.h/.cpp | ASC 소유·초기화, Ability 부여, HP/Poise 상태 전환, 경직·사망 |
 | Crunch/CrunchBossCharacter.h | Crunch 전용 파생 클래스. BP에서 에셋 지정 |
 | BossAttributeSet.h/.cpp | Health/MaxHealth/Poise/MaxPoise, 값 범위 보정 |
-| BossAIController.h/.cpp | 명시적 타겟 지정, StateTree 시작/종료, 거리·각도, 공격 준비 중 회전 |
-| BossPatternData.h | Ability 클래스, 이상적/물리적 거리, 점수, 태그 조건 |
-| BossPatternSelectorComponent.h/.cpp | GAS 활성화 가능 여부 필터, 거리 점수, 최근 패턴 감점, 가중치 추첨 |
-| BossAttackAbility.h/.cpp | Montage 실행, GAS Commit, 이벤트 수신, 방향 확정, 취소 시 회전 복구 |
+| BossAIController.h/.cpp | 타겟·거리·각도 갱신, 다음 패턴 예약, 준비 시간 제한, 행동 결정 |
+| BossPatternData.h | Ability 클래스, 목적·계열, 거리·각도·쿨다운·점수·태그 조건 |
+| BossPatternSelectorComponent.h/.cpp | GAS/거리/쿨다운 필터, 최근 패턴·계열 감점, 계열 개수 보정, 가중치 추첨 |
+| BossAttackAbility.h/.cpp | 준비/공격 Montage, 추적·수치 이동 구간, 후딜 완료, 취소 시 이동·회전 복구 |
 | BossStaggerAbility.h/.cpp | 경직 Montage 실행. 종료를 Character에 알리는 GAS 경로 |
 | BossAnimNotify.h/.cpp | 단일 Gameplay Event 발신 |
 | BossAnimNotifyState.h/.cpp | 공격/패링 구간 시작·끝 이벤트 발신 |
-| BossStateTreeTasks.h/.cpp | 패턴 선택·활성화 후 해당 Ability 종료/취소 감시 |
+| BossStateTreeTasks.h/.cpp | 예약 판단, 전투 거리 확보, 방향 정렬, 예약한 Ability 실행·종료 감시 |
 | BossGameplayTags.h/.cpp | C++에서 등록하는 공통 상태·이벤트 태그 |
-| Tests/BossLifecycleTest.cpp | GE 피격·Poise Break·복구·경직 중 사망 검증 |
+| Data/BossBalanceData.h | 보스 공통 DT 행 및 패턴 시트 DT 행 |
+| TerEditor/Boss/Data/BossBalanceDataParser.h/.cpp | 시트 검증 후 DT 및 연결된 패턴 DA 갱신 |
+| Tests 및 TerEditor/Boss/Data의 Test 파일 | 방향·예약·생명주기·DT·Montage·시트 가져오기 검증 |
 
 ## 클래스 UML
 
-아래 실선 관계는 작성한 C++ 구조다. BP_Boss_Crunch는 앞으로 만들 에셋이다.
+BP는 C++ 부모를 상속하고 메시·AnimBP·GA·DA를 지정한다.
 
 ```mermaid
 classDiagram
@@ -50,7 +54,7 @@ classDiagram
         +OnStaggerStarted()
     }
     class ACrunchBossCharacter
-    class BP_Boss_Crunch {
+    class BP_BossCrunch {
         <<Blueprint>>
         Crunch Mesh
         AnimBP
@@ -73,6 +77,10 @@ classDiagram
     }
     class UBossPatternData {
         AbilityClass
+        Purpose
+        CategoryTag
+        StartFacingTolerance
+        CooldownTime
         IdealMinDistance
         IdealMaxDistance
         HardMinDistance
@@ -87,10 +95,15 @@ classDiagram
         DistanceToTarget
         AngleToTarget
         DesiredAction
+        PendingPattern
+        +DecideNextAction()
         +StartCombat()
         +EndCombat()
     }
     class UStateTreeAIComponent
+    class FBossDecideTask
+    class FBossSpacingTask
+    class FBossTurnToTargetTask
     class FBossAttackTask {
         +EnterState()
         +Tick()
@@ -100,6 +113,8 @@ classDiagram
     class UGameplayAbility
     class UBossAttackAbility {
         AttackMontage
+        PreparationMontage
+        AttackPhase
         +OnAttackEvent()
         +OnAttackFinished()
         +EndAbility()
@@ -114,7 +129,7 @@ classDiagram
     ACharacter <|-- ABossBaseCharacter
     IAbilitySystemInterface <|.. ABossBaseCharacter
     ABossBaseCharacter <|-- ACrunchBossCharacter
-    ACrunchBossCharacter <|-- BP_Boss_Crunch
+    ACrunchBossCharacter <|-- BP_BossCrunch
     ABossBaseCharacter *-- UTerAbilitySystemComponent
     ABossBaseCharacter *-- UBossAttributeSet
     ABossBaseCharacter *-- UBossPatternSelectorComponent
@@ -126,7 +141,15 @@ classDiagram
     ABossAIController --> ABossBaseCharacter : possesses
     ABossAIController *-- UStateTreeAIComponent
     UStateTreeAIComponent ..> FBossAttackTask : asset task
-    FBossAttackTask --> UBossPatternSelectorComponent : select
+    UStateTreeAIComponent ..> FBossDecideTask
+    UStateTreeAIComponent ..> FBossSpacingTask
+    UStateTreeAIComponent ..> FBossTurnToTargetTask
+    FBossDecideTask --> ABossAIController : decide
+    ABossAIController --> UBossPatternSelectorComponent : reserve
+    ABossAIController --> UBossPatternData : pending
+    FBossSpacingTask --> ABossAIController : spacing goal
+    FBossTurnToTargetTask --> ABossAIController : align
+    FBossAttackTask --> ABossAIController : read reservation
     FBossAttackTask --> ABossBaseCharacter : activate
     UGameplayAbility <|-- UTerGameplayAbility
     UTerGameplayAbility <|-- UBossAttackAbility
@@ -144,7 +167,7 @@ classDiagram
 sequenceDiagram
     participant Arena as 아레나/BP
     participant AI as BossAIController
-    participant ST as StateTree Attack Task
+    participant ST as StateTree
     participant Selector as PatternSelector
     participant Boss as BossBaseCharacter
     participant ASC as Ter ASC
@@ -153,29 +176,36 @@ sequenceDiagram
 
     Arena->>AI: StartCombat(Player)
     AI->>AI: TargetActor/거리/각도 설정
-    AI->>ST: StateTree 시작 후 Attack 상태 진입
-    ST->>Selector: SelectPattern(DistanceToTarget)
+    AI->>Selector: SelectPattern(DistanceToTarget, Purpose)
     Selector->>ASC: CanActivateAbility, 태그 조건 확인
-    Selector-->>ST: 가중치 추첨한 PatternData
-    ST->>Boss: ActivatePattern(Pattern)
+    Selector-->>AI: 계열 보정 후 추첨한 PatternData
+    AI->>AI: PendingPattern 예약
+    AI->>ST: StateTree 시작 / DesiredAction 결정
+    opt 거리 또는 방향 준비가 필요함
+        ST->>Boss: Combat Spacing / Turn To Target
+        ST->>AI: 같은 예약의 거리·각도 재검사
+    end
+    ST->>Boss: ActivatePattern(PendingPattern)
     Boss->>ASC: TryActivateAbility(SpecHandle)
     ASC->>GA: ActivateAbility
     GA->>ASC: CommitAbility (비용/쿨다운)
-    GA->>Boss: 준비 중 타겟 추적 활성화
-    GA->>Anim: Montage 실행
-    Boss->>Selector: 활성화 성공 시 최근 사용 기록
+    GA->>Boss: 회전 정책 저장 / 제한된 추적 설정
+    GA->>Anim: 준비 Montage(선택) 후 공격 Montage
+    Boss->>Selector: 활성화 성공 시 이력·DA 쿨다운 기록
     Anim->>ASC: Boss.Event.Commit
     ASC->>GA: Gameplay Event
     GA->>Boss: 타겟 추적 해제 / 방향 확정
-    Anim->>ASC: AttackWindow / ParryWindow 이벤트
+    Anim->>ASC: Tracking / Movement / AttackWindow / ParryWindow 이벤트
     ASC->>GA: OnAttackEvent (파생 BP 판정 연결점)
+    Anim->>GA: Boss.Event.Recovery (추적·수치 이동 중지)
+    Note over GA,Anim: 후딜도 Montage 실행 시간에 포함
     Anim-->>GA: Montage 종료 또는 취소
     GA->>GA: OnAttackFinished / 회전 정책 복구
     GA->>ASC: EndAbility
     ASC->>Boss: OnAbilityEnded
     ST->>ASC: 다음 Tick에서 선택한 Spec 활성 상태 확인
-    ST-->>AI: Succeeded 또는 Failed
-    Note over ST,AI: 후속 Recover/Observe/Evaluate 전이는 StateTree 에셋에서 설정
+    ST->>AI: 예약 해제 / 취소 시 짧은 재시도 제한
+    Note over ST,AI: 성공은 Evaluate, 실패는 Observe. 공통 Recover Delay 없음
 ```
 
 ## 경직과 사망
@@ -189,29 +219,29 @@ sequenceDiagram
 
 ## Pattern 선택 규칙
 
-1. RequiredTags/BlockedTags 및 선택적으로 Hard Range를 검사한다.
+1. Purpose, RequiredTags/BlockedTags, DA 쿨다운 및 실행 거리 조건을 검사한다. 준비 Montage가 있는 공격은 너무 가까운 시작 위치에서 준비를 허용할 수 있다.
 2. 이미 부여된 Ability Spec을 찾고, 활성 중이거나 GAS의 CanActivateAbility가 실패하면 제외한다.
 3. 이상적 거리 안에서는 거리 점수를 전부 주고, 밖에서는 DistanceFalloff에 따라 점수를 낮춘다.
-4. 최근 사용한 패턴에 감점을 준다.
-5. `max(0, BaseUtility + DistanceUtility * DistanceScore - RecentPatternPenalty)`를 가중치로 추첨한다.
-6. 점수 합이 0이거나 후보가 없으면 nullptr를 반환한다.
-7. 실제 활성화 성공 후에만 이력을 기록한다. 쿨다운 시간을 선택기가 별도로 보관하지 않는다.
+4. 최근 사용한 패턴이면 RecentPatternPenalty를 더한다. 직전과 같은 유효 계열이면 한 번 더 더한다.
+5. `max(0, BaseUtility + DistanceUtility * DistanceScore) / (1 + Penalty)`를 계산한다. 낮은 점수의 후보가 반복 감점만으로 영구 소거되지 않게 한다.
+6. 각 가중치를 같은 CategoryTag의 실행 가능한 후보 개수로 나누고 추첨한다. 평타 4개가 있다는 이유만으로 헤비 1개보다 확률이 커지지 않게 한다.
+7. 후보가 없으면 nullptr를 반환한다. 실제 활성화 성공 후에만 이력과 DA의 다음 허용 시간을 기록한다. 예약만으로는 쿨다운을 소비하지 않는다.
 
 거리 단위는 UE cm이며 현재 비교 값은 Actor 중심 간 수평 거리다. 캡슐 표면 간 거리로 해석하면 안 된다.
-다른 Pattern Data가 같은 Ability 클래스를 참조할 수는 있지만, 공격 고유 실행 설정은 Ability 쪽에 있으므로 첫 5개 패턴은 각각의 BP Ability로 구분하는 편이 명확하다.
+다른 Pattern Data가 같은 Ability 클래스를 참조할 수는 있지만, 공격 고유 실행 설정과 GAS 쿨다운은 Ability 쪽에 있다. 현재 공격들은 패턴별 BP Ability로 구분한다.
 Ideal Range는 선택 선호도다. 공격 고유 준비 이동을 만들 때에는 이동 후 실제 실행 조건을 다시 검사한다.
 
 ## 에디터 연결 순서
 
-1. `ACrunchBossCharacter`를 부모로 `BP_Boss_Crunch`를 만든다. Skeletal Mesh/AnimBP/캡슐 크기를 설정한다.
+1. `ACrunchBossCharacter`를 부모로 `BP_BossCrunch`를 만든다. Skeletal Mesh/AnimBP/캡슐 크기를 설정한다.
 2. 제공 애니메이션에서 실제 사용할 클립을 골라 프로젝트 작업용 복제본을 만든다. 원본은 보존한다.
 3. 작업용 클립/Montage에 `Boss Gameplay Event` Notify를 넣고 EventTag를 `Boss.Event.Commit`으로 설정한다.
 4. `Boss Gameplay Window` NotifyState에 AttackWindow.Begin/End 또는 ParryWindow.Begin/End 태그를 설정한다.
 5. `UBossAttackAbility`를 부모로 공격 BP를 만들고 AttackMontage를 지정한다. AnimBP에는 Montage가 사용하는 Slot을 연결한다.
-6. 일반 Montage 공격 BP에서는 ActivateAbility를 중복 구현하지 않는다. 판정은 OnAttackEvent에서, 정리는 OnAttackFinished에서 처리한다. 공격 고유 준비 이동이 필요하면 별도 Ability 실행 흐름을 작성한다.
+6. 일반 Montage 공격 BP에서는 ActivateAbility를 중복 구현하지 않는다. 판정은 OnAttackEvent에서, 정리는 OnAttackFinished에서 처리한다. 필요한 패턴만 PreparationMontage·준비 이동 값을 설정한다.
 7. 타격 Window에서는 실제 손/발 Socket Trace와 중복 피격 방지, 플레이어 ASC에 적용할 GE를 작성한다. NotifyState 자체에는 개체별 피격 목록을 저장하지 않는다.
 8. `UBossStaggerAbility`를 부모로 경직 BP를 만들고 StaggerMontage를 지정한다. Character의 StaggerAbilityClass에 연결한다.
-9. `UBossPatternData` 데이터 에셋을 만들고 AbilityClass·거리·점수를 지정한 뒤 Character의 PatternSelector.Patterns에 넣는다.
+9. `UBossPatternData` 데이터 에셋에 PatternID·Purpose·AbilityClass·CategoryTag·거리·시작 허용각·쿨다운을 지정하고 Character의 PatternSelector.Patterns에 넣는다.
 10. `ABossAIController`를 부모로 Controller BP를 만들고 StateTree AI 스키마를 쓰는 StateTree를 연결한다. 스키마의 AIControllerClass는 이 Controller로 지정한다.
 11. StateTree의 Boss Attack Task.AIController를 AIController Context에 바인딩한다. 거리·TargetActor·DesiredAction도 해당 Controller Context에서 바인딩한다.
 12. Character BP의 AIControllerClass를 위 Controller BP로 지정한다. NavMesh와 이동 가능한 바닥을 준비한다.
@@ -221,8 +251,8 @@ Ideal Range는 선택 선호도다. 공격 고유 준비 이동을 만들 때에
 
 ```text
 Combat
-├─ Evaluate       DesiredAction을 보고 아래 상태로 전이
-├─ Approach       기본 Move To Task, TargetActor 추적
+├─ Evaluate       Boss Decide Task → DesiredAction에 따라 전이
+├─ Approach       Boss Combat Spacing Task → 공격에 맞는 중심 간 거리 확보
 ├─ TurnToTarget   Boss Turn To Target Task, 공격 전 제자리 방향 정렬
 ├─ Reposition     Boss Attack Task, Purpose=Reposition 후보 실행
 ├─ Attack         Boss Attack Task
@@ -231,32 +261,57 @@ Combat
 ```
 
 - Attack/Reposition 성공은 Evaluate로, 활성화 실패/취소는 Observe로 연결한다. 후딜은 GA/몽타주가 담당한다.
-- Evaluate에는 DesiredAction == TurnToTarget 전이를 추가하고, 회전 Task.AIController를 Controller Context에 바인딩한다. 회전 성공은 Evaluate, 실패는 Observe로 연결한다. 회전 중 Stagger 전이는 High로 처리한다.
-- Controller는 사용 가능한 Attack 후보가 있을 때 Abs(AngleToTarget) <= AttackFacingTolerance(기본 15도)이면 Attack을 선택한다. 중거리 공격도 접근보다 우선한다. 후보가 없으면 멀리서는 Approach, 가까이서는 Inactive/Observe로 기다린다.
-- 가까운 측후방 타겟에는 실행 가능한 Reposition 후보를 먼저 확인한다. 없거나 쿨다운이면 일반 공격 전 정렬을 사용한다. 목적별 후보 검사와 랜덤 선택은 같은 가중치 계산을 공유한다.
-- 후보가 계속 없을 때는 Observe의 짧은 Delay를 거친다. 즉시 실패→재진입 반복을 피한다.
-- Combat 상위 상태에서 DesiredAction == Stagger를 우선 검사해 Stagger로 전이한다.
-- StateTree 에셋은 지속적으로 상태 변화를 검사하도록 Tick 전이를 설정한다.
+- 각 Task의 AIController를 Controller Context에 바인딩한다. Evaluate의 Tick 전이는 Stagger(High), Reposition, Approach, TurnToTarget, Attack, Inactive → Observe를 각각 DesiredAction과 비교한다.
+- Controller는 DecisionInterval(기본 0.2초)마다 판단한다. PendingPattern을 먼저 예약하고 그 패턴의 거리·StartFacingTolerance를 맞춘다. -1이면 보스 공통 AttackFacingTolerance를 사용한다.
+- 준비 중에는 같은 예약을 유지한다. 후보가 무효가 되거나 PreparationTimeout(기본 3초)이 지나면 예약을 해제하고 잠시 기다린다. GA 실행 중에는 타겟 이동만으로 행동을 바꾸지 않는다.
+- 가까운 측후방 상황이 RearTargetHoldTime(기본 0.35초) 이상 유지되면 실행 가능한 Reposition 후보를 먼저 확인한다. 없으면 일반 공격을 예약하고 방향을 정렬한다.
+- Approach 성공은 Evaluate, 실패는 Observe다. On Tick → Evaluate 조건은 DesiredAction == Attack / Reposition / TurnToTarget이다. 일반 Move To Task는 제거하고 Boss Combat Spacing만 둔다.
+- TurnToTarget 성공은 Evaluate, 실패는 Observe다. Observe는 Delay 0.5 후 Evaluate다. Stagger는 상태가 해제되면 Evaluate로 돌아간다.
+- 실행/이동/회전/대기 상태에서 DesiredAction == Stagger를 High 우선순위로 검사한다.
 - 사망은 Character가 직접 StateTree를 중지한다. 사망 Montage/잔해 연출은 OnBossDied에서 처리한다.
 - PhaseTransition/Intro는 실제 패턴·아레나 요구가 정해지면 추가한다.
-- Montage 후딜과 Recover Delay는 각각 공격 동작과 행동 사이 템포다. 둘 다 길게 잡으면 보스가 지나치게 느려진다.
-- 몽타주 기반 후딜만 사용할 때는 Attack 성공을 Evaluate로 직접 연결한다. Recover의 고정 Delay는 모든 공격에 동일하게 더해지는 선택적 휴지기이며, 공격 자체의 후딜을 대신하지 않는다.
-- TurnToTarget은 공격 전 정렬이며 공격 중에는 재진입하지 않는다. 준비 구간의 제한된 추적은 기존 Attack GA가 담당하고 Boss.Event.Commit Notify 이후에는 추적을 중단한다.
+- 기존 Recover 상태는 참조 전이를 제거한 뒤 삭제한다. 후딜은 GA/몽타주에 있고 공통 Delay를 더하지 않는다.
+- TurnToTarget은 공격 전 정렬이며 공격 중에는 재진입하지 않는다. 큰 회전은 몽타주 재생 시간에 맞추고, 몽타주가 없으면 TurnToTargetSpeed로 보정한다.
 
-### 애니메이션 없는 패턴 확인
+## 공격 중 추적·이동
 
-`BossDebugPatternAbility`의 공통 실행 기반과 근접 2종/SprintAttack/Shockwave/Reposition 클래스 5개를 사용한다.
-기존 Boss Attack Task가 실행하고 개별 선딜·행동·후딜 완료를 기다린다. 타격/VFX는 없으며, 이동은 직선 Sweep과 NavMesh 확인으로 처리한다.
-DA 값과 StateTree 연결 순서는 [BossDebugPatterns.md](BossDebugPatterns.md)를 참고한다. 별도 AIController나 임시 전투 루프를 만들지 않는다.
+- `Boss.Event.Commit` 또는 `Boss.Event.Tracking.End`에서 추적을 중지한다. Tracking.Begin/End로 패턴별 추적 구간을 지정할 수 있다. TrackingTurnSpeed와 TrackingMaxAngle은 속도와 구간 내 누적 회전을 제한한다.
+- Movement.Begin/End 사이에 GA의 MovementSpeed·MovementDirection을 적용한다. 준비 Montage 중에는 PreparationMovementSpeed·PreparationMovementDirection을 사용한다. 방향은 이동 구간 시작 시 확정한다.
+- 루트모션이 있는 Montage에는 수치 이동과 수동 추적 회전을 겹치지 않는다.
+- Recovery Notify는 추적·수치 이동을 멈추고 후딜 상태를 표시한다. GA는 실제 Montage 완료까지 유지된다.
+- 취소·경직·사망으로 End Notify가 생략돼도 GA 종료 시 이동 Task와 추적을 해제하고 회전 정책을 복구한다.
+
+## 시트와 DT/DA
+
+보스 공통 값은 `Boss Balance Data Parser.TargetTable`에 지정한 DT에 저장한다. BP_BossCrunch의 BalanceRow로 자신의 행을 선택한다.
+Controller의 공통 수치는 StartCombat 때 생성된 인스턴스에 적용한다. BP Class Defaults의 값은 DT가 없을 때 사용할 기본값이므로 시트 로드로 바뀌지 않는다. TurnToTargetSpeed는 회전 몽타주가 없는 경우에 적용한다. 몽타주가 있으면 재생 시간에 맞춰 회전한다.
+패턴은 `Boss Pattern Balance Data Parser.TargetTable`에 패턴 DT를, TargetPatterns에 갱신할 DA들을 연결한다. 시트 RowName과 DA PatternID를 맞춘다. 로드 범위는 마지막 열까지 포함한다.
+
+| 시트 열 | 동작 |
+|---|---|
+| CategoryTag | C++에 등록된 태그를 DT/DA에 부여. `None`은 제거 |
+| StartFacingTolerance | 공격 예약 후 정렬할 허용각, -1은 공통값 사용 |
+| CooldownTime 및 기존 수치 열 | DT/DA에 함께 갱신 |
+
+열 이름은 공백 없이 정확히 작성한다. CategoryTag/StartFacingTolerance 열이 없는 기존 시트는 DA의 수동 설정을 보존한다. 존재하는 열의 빈 셀이나 미등록 태그·잘못된 범위·대상 ID 오류는 전체 로드를 거부하며 DT/DA를 수정하지 않는다. PatternID·Purpose·GA 클래스·몽타주 연결은 시트에서 바꾸지 않는다. 로드 후 DT와 DA를 저장한다.
+
+| 패턴 | CategoryTag | StartFacingTolerance 시작값 |
+|---|---|---:|
+| Basic01~04 | Boss.Pattern.Category.Basic | 45 |
+| Heavy01~02 | Boss.Pattern.Category.Heavy | 30 |
+| SprintAttack / JumpAttack | Boss.Pattern.Category.GapClose | 20 |
+| Reposition | Boss.Pattern.Category.Reposition | -1 |
 
 ## 검증
 
-- 공격 전 정렬 추가: TerGameEditor 빌드 성공, `Ter.Boss.AttackFacing` 자동 테스트 통과(정면/후방 타겟, 점진적 회전, 거리 우선 판단, 타겟 해제). 보고서: `Saved/BossFacingTests/index.json`.
-- ST_Crunch의 기존 TurnToTarget 상태에 회전 Task 및 Controller 바인딩, Evaluate 선택 전이, 성공/실패/경직 전이를 연결하고 에셋 컴파일·저장을 완료했다. 기존 Recover Duration은 보존했다.
-- 실제 몽타주 포함 PIE 확인은 기존 CrunchPlayerCharacter 컴파일 오류 확인창으로 보류되었다. 새 회전 애니메이션은 아직 연결하지 않았다.
+자동 테스트는 `Ter.Boss.`로 실행한다.
 
-- 2026-10-01: UE 5.8 TerGameEditor / Win64 / Development 최종 빌드 성공.
-- 자동 테스트 `Ter.Boss.HealthPoiseLifecycle`: Result=Success (1개 테스트 통과).
-- 테스트 결과는 프로젝트의 `Saved/BossTests/index.json`, 상세 로그는 `Saved/Logs/TerGame.log`에 저장된다.
-- 테스트는 에셋 없는 임시 월드에서 Instant GE로 일반 피격, Poise Break, Poise 복구, 경직 중 사망과 태그 해제를 검사한다.
-- 실제 Crunch Montage 재생, 방향 확정, Root Motion, 타격/패링 판정, StateTree 에셋 전이는 에셋 연결 후 PIE 검증이 필요하다.
+| 테스트 | 확인 대상 |
+|---|---|
+| AttackFacing | 패턴 예약, 거리·방향, 실행 중 행동 유지, 쿨다운, 계열 선택, 추적 상한 |
+| BalanceRuntime | 공통 DT의 HP/Poise/이동/AI/이력 설정 |
+| HealthPoiseLifecycle | GE 피격, Poise Break, 복구, 경직 중 사망 |
+| MontageExecution | 몽타주 실행, 준비 이동, 추적·이동 이벤트, 후딜 완료, 취소 시 복구 |
+| SheetImport | DT/DA 동시 갱신, 태그·각도, 입력 실패 시 값 보존 |
+
+실제 Crunch 애니메이션, NavMesh 이동, 벽 충돌, StateTree 에셋 전이, 타격/패링의 체감은 PIE에서 별도로 확인한다.

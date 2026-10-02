@@ -3,7 +3,8 @@
 #include "BossBalanceDataParser.h"
 #include "Boss/Data/BossBalanceData.h"
 #include "Boss/BossPatternData.h"
-#include "Boss/BossDebugPatternAbility.h"
+#include "Boss/BossAttackAbility.h"
+#include "Boss/BossGameplayTags.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/Package.h"
 
@@ -23,7 +24,9 @@ bool FBossBalanceParserTest::RunTest(const FString& Parameters)
 	First->PatternID = TEXT("Basic01");
 	Second->PatternID = TEXT("Heavy01");
 	First->Purpose = EBossPatternPurpose::Reposition;
-	First->AbilityClass = UBossDebugMeleeAbility::StaticClass();
+	First->AbilityClass = UBossAttackAbility::StaticClass();
+	First->StartFacingTolerance = 45.0f;
+	First->CategoryTag = BossGameplayTags::Category_Heavy;
 	const FString Headers = TEXT("{\"headers\":[\"RowName\",\"BaseUtility\",\"DistanceUtility\",\"IdealMinDistance\",\"IdealMaxDistance\",\"DistanceFalloff\",\"UseHardRange\",\"HardMinDistance\",\"HardMaxDistance\",\"CooldownTime\"],\"rows\":[");
 	const FString Basic = TEXT("[\"Basic01\",\"0.5\",\"1\",\"0\",\"350\",\"500\",\"true\",\"0\",\"450\",\"6\"]");
 	FString Result;
@@ -33,9 +36,11 @@ bool FBossBalanceParserTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("DT cooldown matches DA"), Imported->CooldownTime, First->CooldownTime);
 	TestEqual(TEXT("Imported weight"), First->BaseUtility, 0.5f);
 	TestEqual(TEXT("Imported cooldown"), First->CooldownTime, 6.0f);
+	TestEqual(TEXT("Old sheet preserves manually set facing"), First->StartFacingTolerance, 45.0f);
+	TestTrue(TEXT("Old sheet preserves manually set category"), First->CategoryTag == BossGameplayTags::Category_Heavy);
 	TestEqual(TEXT("Preserve identity"), First->PatternID, FName(TEXT("Basic01")));
 	TestTrue(TEXT("Preserve purpose"), First->Purpose == EBossPatternPurpose::Reposition);
-	TestTrue(TEXT("Preserve GA connection"), First->AbilityClass == UBossDebugMeleeAbility::StaticClass());
+	TestTrue(TEXT("Preserve GA connection"), First->AbilityClass == UBossAttackAbility::StaticClass());
 	TestTrue(TEXT("DA becomes dirty"), Package->IsDirty());
 
 	First->BaseUtility = 2.0f;
@@ -61,15 +66,59 @@ bool FBossBalanceParserTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("DT-only pattern import supported"), Parser->Parse(Headers + Basic + TEXT("]}"), Result));
 	TestEqual(TEXT("Unregistered DA not modified"), First->BaseUtility, 2.0f);
 
+	Parser->TargetPatterns.Add(First);
+	FString FacingHeaders = Headers;
+	FacingHeaders.ReplaceInline(TEXT("\"CooldownTime\""), TEXT("\"CooldownTime\",\"StartFacingTolerance\""));
+	FString FacingBasic = Basic;
+	FacingBasic.ReplaceInline(TEXT("\"6\"]"), TEXT("\"6\",\"30\"]"));
+	TestTrue(TEXT("Optional facing column updates DT and DA"), Parser->Parse(FacingHeaders + FacingBasic + TEXT("]}"), Result));
+	TestEqual(TEXT("Facing copied to DA"), First->StartFacingTolerance, 30.0f);
+	TestEqual(TEXT("Facing saved to DT"), PatternTable->FindRow<FBossPatternBalanceTableRow>(TEXT("Basic01"), TEXT("Test"))->StartFacingTolerance, 30.0f);
+	FacingBasic.ReplaceInline(TEXT("\"30\"]"), TEXT("\"181\"]"));
+	AddExpectedError(TEXT("값의 타입 또는 허용 범위가 잘못되었습니다."), EAutomationExpectedErrorFlags::Contains, 1);
+	TestFalse(TEXT("Invalid facing rejects import"), Parser->Parse(FacingHeaders + FacingBasic + TEXT("]}"), Result));
+	TestEqual(TEXT("Invalid facing leaves DA unchanged"), First->StartFacingTolerance, 30.0f);
+
+	FString CategoryHeaders = FacingHeaders;
+	CategoryHeaders.ReplaceInline(TEXT("\"StartFacingTolerance\""), TEXT("\"StartFacingTolerance\",\"CategoryTag\""));
+	FString CategoryBasic = Basic;
+	CategoryBasic.ReplaceInline(TEXT("\"6\"]"), TEXT("\"6\",\"45\",\"Boss.Pattern.Category.Basic\"]"));
+	TestTrue(TEXT("Sheet imports category and facing together"), Parser->Parse(CategoryHeaders + CategoryBasic + TEXT("]}"), Result));
+	TestTrue(TEXT("Category copied to DA"), First->CategoryTag == BossGameplayTags::Category_Basic);
+	TestEqual(TEXT("Combined import copies facing"), First->StartFacingTolerance, 45.0f);
+	TestTrue(TEXT("Category saved to DT"), PatternTable->FindRow<FBossPatternBalanceTableRow>(TEXT("Basic01"), TEXT("Test"))->CategoryTag == BossGameplayTags::Category_Basic);
+
+	FString InvalidCategory = CategoryBasic;
+	InvalidCategory.ReplaceInline(TEXT("Basic01"), TEXT("Heavy01"));
+	InvalidCategory.ReplaceInline(TEXT("Boss.Pattern.Category.Basic"), TEXT("Boss.Pattern.Category.Typo"));
+	Parser->TargetPatterns.Add(Second);
+	First->BaseUtility = 3.0f;
+	FString ChangedCategoryBasic = CategoryBasic;
+	ChangedCategoryBasic.ReplaceInline(TEXT("\"0.5\""), TEXT("\"9\""));
+	AddExpectedError(TEXT("등록되지 않은 Gameplay Tag입니다."), EAutomationExpectedErrorFlags::Contains, 1);
+	TestFalse(TEXT("Invalid tag rejects entire import"), Parser->Parse(CategoryHeaders + ChangedCategoryBasic + TEXT(",") + InvalidCategory + TEXT("]}"), Result));
+	TestEqual(TEXT("Later tag failure preserves first DA"), First->BaseUtility, 3.0f);
+	TestEqual(TEXT("Later tag failure preserves DT"), PatternTable->GetRowNames().Num(), 1);
+	TestEqual(TEXT("Later tag failure preserves first DT row values"), PatternTable->FindRow<FBossPatternBalanceTableRow>(TEXT("Basic01"), TEXT("Test"))->BaseUtility, 0.5f);
+	TestTrue(TEXT("Later tag failure preserves category"), First->CategoryTag == BossGameplayTags::Category_Basic);
+	Parser->TargetPatterns.Remove(Second);
+
+	FString NoCategory = CategoryBasic;
+	NoCategory.ReplaceInline(TEXT("Boss.Pattern.Category.Basic"), TEXT("None"));
+	TestTrue(TEXT("None explicitly clears category"), Parser->Parse(CategoryHeaders + NoCategory + TEXT("]}"), Result));
+	TestFalse(TEXT("DA category cleared"), First->CategoryTag.IsValid());
+	TestFalse(TEXT("DT category cleared"), PatternTable->FindRow<FBossPatternBalanceTableRow>(TEXT("Basic01"), TEXT("Test"))->CategoryTag.IsValid());
+
 	UDataTable* Balance = NewObject<UDataTable>(Package, NAME_None, RF_Transactional);
 	Balance->RowStruct = FBossBalanceTableRow::StaticStruct();
 	UBossBalanceDataParser* CommonParser = NewObject<UBossBalanceDataParser>();
 	CommonParser->TargetTable = Balance;
-	const FString Common = TEXT("{\"headers\":[\"RowName\",\"MaxHealth\",\"MaxPoise\",\"MoveSpeed\",\"MoveRotationSpeed\",\"AttackTurnSpeed\",\"TurnToTargetSpeed\",\"AttackFacingTolerance\",\"ApproachDistance\",\"RepositionDistance\",\"RepositionAngle\",\"RecentHistorySize\",\"RecentPatternPenalty\"],\"rows\":[[\"Crunch\",\"2000\",\"150\",\"500\",\"360\",\"180\",\"180\",\"15\",\"650\",\"650\",\"100\",\"3\",\"0.5\"]]}");
+	const FString Common = TEXT("{\"headers\":[\"RowName\",\"MaxHealth\",\"MaxPoise\",\"MoveSpeed\",\"MoveRotationSpeed\",\"AttackTurnSpeed\",\"TurnToTargetSpeed\",\"AttackFacingTolerance\",\"ApproachDistance\",\"RepositionDistance\",\"RepositionAngle\",\"RecentHistorySize\",\"RecentPatternPenalty\"],\"rows\":[[\"Crunch\",\"2000\",\"150\",\"500\",\"360\",\"180\",\"360\",\"15\",\"650\",\"650\",\"100\",\"3\",\"0.5\"]]}");
 	TestTrue(TEXT("Common balance import"), CommonParser->Parse(Common, Result));
 	const FBossBalanceTableRow* CommonRow = Balance->FindRow<FBossBalanceTableRow>(TEXT("Crunch"), TEXT("Test"));
 	if (!TestNotNull(TEXT("Common DT row saved"), CommonRow)) { return false; }
 	TestEqual(TEXT("Common health imported"), CommonRow->MaxHealth, 2000.0f);
+	TestEqual(TEXT("Sheet turn speed is stored in DT"), CommonRow->TurnToTargetSpeed, 360.0f);
 	Package->SetDirtyFlag(false);
 	return true;
 }

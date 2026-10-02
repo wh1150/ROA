@@ -32,6 +32,30 @@ const FBossBalanceTableRow* ABossBaseCharacter::GetBalanceValues() const
 	return BalanceRow.IsNull() ? nullptr : BalanceRow.GetRow<FBossBalanceTableRow>(TEXT("BossBalance"));
 }
 
+void ABossBaseCharacter::ConfigureAttackTracking(float TurnSpeed, float MaxAngle)
+{
+	TrackingTurnSpeed = TurnSpeed;
+	TrackingMaxAngle = FMath::Clamp(MaxAngle, 0.0f, 180.0f);
+}
+
+void ABossBaseCharacter::SetAttackTracking(bool bEnabled)
+{
+	bTrackingAttackTarget = bEnabled;
+	if (bEnabled) { TrackingAngleUsed = 0.0f; }
+}
+
+void ABossBaseCharacter::TrackAttackTarget(float TargetYaw, float DefaultTurnSpeed, float DeltaSeconds)
+{
+	if (!bTrackingAttackTarget || bDead || bStaggered) { return; }
+	const float Speed = TrackingTurnSpeed >= 0.0f ? TrackingTurnSpeed : DefaultTurnSpeed;
+	const float Limit = FMath::Min(FMath::Max(0.0f, Speed * DeltaSeconds), FMath::Max(0.0f, TrackingMaxAngle - TrackingAngleUsed));
+	FRotator Rotation = GetActorRotation();
+	const float Step = FMath::Clamp(FMath::FindDeltaAngleDegrees(Rotation.Yaw, TargetYaw), -Limit, Limit);
+	Rotation.Yaw += Step;
+	TrackingAngleUsed += FMath::Abs(Step);
+	SetActorRotation(Rotation);
+}
+
 void ABossBaseCharacter::BeginPlay()
 {
 	Super::BeginPlay();
@@ -110,11 +134,18 @@ bool ABossBaseCharacter::ActivatePattern(UBossPatternData* Pattern, FGameplayAbi
 		return false;
 	}
 	OutHandle = Spec->Handle;
+	Spec->SourceObject = Pattern;
 	ActivePatternHandle = OutHandle;
 	bLastPatternCancelled = false;
 	if (!AbilitySystemComponent->TryActivateAbility(OutHandle))
 	{
 		ActivePatternHandle = FGameplayAbilitySpecHandle();
+		OutHandle = FGameplayAbilitySpecHandle();
+		return false;
+	}
+	// 몽타주 누락/시작 조건 실패로 즉시 취소되면 선택 이력과 DA 쿨다운을 소비하지 않는다.
+	if (!ActivePatternHandle.IsValid() && bLastPatternCancelled)
+	{
 		OutHandle = FGameplayAbilitySpecHandle();
 		return false;
 	}

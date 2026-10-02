@@ -7,6 +7,15 @@ namespace BossGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(State_Staggered, "Boss.State.Staggered");
 	UE_DEFINE_GAMEPLAY_TAG(State_Dead, "Boss.State.Dead");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Commit, "Boss.Event.Commit");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Tracking_Begin, "Boss.Event.Tracking.Begin");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Tracking_End, "Boss.Event.Tracking.End");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Movement_Begin, "Boss.Event.Movement.Begin");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Movement_End, "Boss.Event.Movement.End");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Recovery, "Boss.Event.Recovery");
+	UE_DEFINE_GAMEPLAY_TAG(Category_Basic, "Boss.Pattern.Category.Basic");
+	UE_DEFINE_GAMEPLAY_TAG(Category_Heavy, "Boss.Pattern.Category.Heavy");
+	UE_DEFINE_GAMEPLAY_TAG(Category_GapClose, "Boss.Pattern.Category.GapClose");
+	UE_DEFINE_GAMEPLAY_TAG(Category_Reposition, "Boss.Pattern.Category.Reposition");
 	UE_DEFINE_GAMEPLAY_TAG(Event_AttackWindow_Begin, "Boss.Event.AttackWindow.Begin");
 	UE_DEFINE_GAMEPLAY_TAG(Event_AttackWindow_End, "Boss.Event.AttackWindow.End");
 	UE_DEFINE_GAMEPLAY_TAG(Event_ParryWindow_Begin, "Boss.Event.ParryWindow.Begin");

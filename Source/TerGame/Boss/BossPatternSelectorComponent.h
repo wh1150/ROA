@@ -4,7 +4,7 @@
 #include "Boss/BossPatternData.h"
 #include "BossPatternSelectorComponent.generated.h"
 
-// 판단 때 후보 유무만 검사하고, 실행할 때 가중치로 선택한다. 실행 성공 후 이력을 남긴다.
+// 패턴을 예약할 때 가중치로 선택한다. 실행 성공 후에만 이력과 쿨다운을 갱신한다.
 UCLASS(ClassGroup=(Boss), meta=(BlueprintSpawnableComponent))
 class TERGAME_API UBossPatternSelectorComponent : public UActorComponent
 {
@@ -25,7 +25,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Boss")
 	UBossPatternData* SelectPattern(float DistanceToTarget, EBossPatternPurpose Purpose = EBossPatternPurpose::Attack);
 
-	bool HasAvailablePattern(float DistanceToTarget, EBossPatternPurpose Purpose) const;
+	bool IsPatternAvailable(const UBossPatternData* Pattern, float DistanceToTarget) const;
 
 	void RecordPattern(UBossPatternData* Pattern);
 	bool IsPatternCooldownReady(const UBossPatternData* Pattern) const;
