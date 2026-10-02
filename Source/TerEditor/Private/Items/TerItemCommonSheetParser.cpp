@@ -14,6 +14,7 @@ namespace
 	constexpr TCHAR ParserName[] = TEXT("TerItemCommonSheetParser");
 	const FString RowNameHeader = TEXT("RowName");
 	const FString MaxStackCountHeader = TEXT("MaxStackCount");
+	const FString PriceHeader = TEXT("Price");
 
 	bool IsCompletelyEmptyRow(const TMap<FString, FString>& RowData)
 	{
@@ -46,7 +47,7 @@ bool UTerItemCommonSheetParser::OnParseComplete(FString& OutError)
 
 	SheetValidation::ValidateRequiredHeaders(
 		Headers,
-		{ RowNameHeader, MaxStackCountHeader },
+		{ RowNameHeader, MaxStackCountHeader, PriceHeader },
 		&Report);
 
 	TMap<FName, FTerItemCommonRow> ParsedItemRows;
@@ -61,6 +62,7 @@ bool UTerItemCommonSheetParser::OnParseComplete(FString& OutError)
 		SheetValidation::FSheetRowReader Reader(RowData, RowIndex, Report);
 		const FName RowName = Reader.GetRequiredName(RowNameHeader);
 		const int32 MaxStackCount = Reader.GetRequiredInt(MaxStackCountHeader);
+		const int32 Price = Reader.GetRequiredInt(PriceHeader);
 
 		if (Reader.IsValid() && MaxStackCount < 1)
 		{
@@ -71,6 +73,17 @@ bool UTerItemCommonSheetParser::OnParseComplete(FString& OutError)
 				RowName,
 				MaxStackCountHeader,
 				FString::FromInt(MaxStackCount));
+		}
+
+		if (Reader.IsValid() && Price < 0)
+		{
+			Report.AddIssue(
+				SheetValidation::EParseIssueSeverity::Error,
+				TEXT("Price는 0 이상이어야 합니다."),
+				RowIndex,
+				RowName,
+				PriceHeader,
+				FString::FromInt(Price));
 		}
 
 		if (!RowName.IsNone() && ParsedItemRows.Contains(RowName))
@@ -84,13 +97,14 @@ bool UTerItemCommonSheetParser::OnParseComplete(FString& OutError)
 				RowName.ToString());
 		}
 
-		if (!Reader.IsValid() || RowName.IsNone() || MaxStackCount < 1 || ParsedItemRows.Contains(RowName))
+		if (!Reader.IsValid() || RowName.IsNone() || MaxStackCount < 1 || Price < 0 || ParsedItemRows.Contains(RowName))
 		{
 			continue;
 		}
 
 		FTerItemCommonRow& ItemRow = ParsedItemRows.Add(RowName);
 		ItemRow.MaxStackCount = MaxStackCount;
+		ItemRow.Price = Price;
 		Report.AddSuccess();
 	}
 
