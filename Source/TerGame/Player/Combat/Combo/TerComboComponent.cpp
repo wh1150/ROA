@@ -1,34 +1,38 @@
 #include "TerComboComponent.h"
 
+#include "Items/TerItemTags.h"
+
 UTerComboComponent::UTerComboComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 }
 
-ETerAttackType UTerComboComponent::ResolveAttack(ETerAttackInput Input) const
+FGameplayTag UTerComboComponent::ResolveAttack(const ETerAttackInput Input) const
 {
 	const bool bWeak = Input == ETerAttackInput::Weak;
 	if (AttackHistory.IsEmpty())
 	{
-		return bWeak ? ETerAttackType::Weak01 : ETerAttackType::Strong01;
+		return bWeak ? TerItemTags::Equipment_Katana_Attack1 : TerItemTags::Equipment_GreatSword_Attack1;
 	}
 	if (AttackHistory.Num() == 1)
 	{
-		return bWeak ? ETerAttackType::Weak02 : ETerAttackType::Strong02;
+		return bWeak ? TerItemTags::Equipment_Katana_Attack2 : TerItemTags::Equipment_GreatSword_Attack2;
 	}
-	if (AttackHistory[0] == ETerAttackType::Weak01)
+	const bool bFirstWeak = AttackHistory[0] == ETerAttackInput::Weak;
+	const bool bSecondWeak = AttackHistory[1] == ETerAttackInput::Weak;
+	if (bFirstWeak)
 	{
-		if (AttackHistory[1] == ETerAttackType::Weak02)
+		if (bSecondWeak)
 		{
-			return bWeak ? ETerAttackType::Burst_WWW : ETerAttackType::Burst_WWS;
+			return bWeak ? TerItemTags::Equipment_Katana_WWW : TerItemTags::Equipment_GreatSword_WWS;
 		}
-		return bWeak ? ETerAttackType::Burst_WSW : ETerAttackType::Burst_WSS;
+		return bWeak ? TerItemTags::Equipment_Katana_WSW : TerItemTags::Equipment_GreatSword_WSS;
 	}
-	if (AttackHistory[1] == ETerAttackType::Weak02)
+	if (bSecondWeak)
 	{
-		return bWeak ? ETerAttackType::Burst_SWW : ETerAttackType::Burst_SWS;
+		return bWeak ? TerItemTags::Equipment_Katana_SWW : TerItemTags::Equipment_GreatSword_SWS;
 	}
-	return bWeak ? ETerAttackType::Burst_SSW : ETerAttackType::Burst_SSS;
+	return bWeak ? TerItemTags::Equipment_Katana_SSW : TerItemTags::Equipment_GreatSword_SSS;
 }
 
 bool UTerComboComponent::IsInputBufferOpen() const
@@ -37,9 +41,9 @@ bool UTerComboComponent::IsInputBufferOpen() const
 		(ComboState == ETerComboState::InputBuffer || ComboState == ETerComboState::ComboTransition);
 }
 
-void UTerComboComponent::BeginAttack(ETerAttackType AttackType)
+void UTerComboComponent::BeginAttack(const ETerAttackInput AttackInput)
 {
-	CurrentAttack = AttackType;
+	CurrentAttackInput = AttackInput;
 	bAttacking = true;
 	ComboState = ETerComboState::Attacking;
 	bDiscardAttackResult = false;
@@ -62,7 +66,7 @@ FGameplayAbilitySpecHandle UTerComboComponent::FinishAttack(bool bWasCancelled)
 
 	const FGameplayAbilitySpecHandle NextAbility = PendingAbility;
 	PendingAbility = FGameplayAbilitySpecHandle();
-	AttackHistory.Add(CurrentAttack);
+	AttackHistory.Add(CurrentAttackInput);
 	if (AttackHistory.Num() == 3)
 	{
 		ResetCombo();

@@ -40,7 +40,7 @@ public:
 	UTerAttackMotionPreset* GetCurrentAttackPreset() const { return Spec.GetCurrentAttackPreset(); }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
-	UTerAttackMotionData* GetAttackData(ETerAttackType AttackType) const { return Spec.GetAttackData(AttackType); }
+	UTerAttackMotionData* GetAttackData(FGameplayTag AttackTag) const { return Spec.GetAttackData(AttackTag); }
 
 	UFUNCTION(BlueprintCallable, Category="Ter|Combat")
 	void SetCurrentAttackPreset(const UTerAttackMotionPreset* Preset);
@@ -75,7 +75,7 @@ private:
 
 	/** Slot used exclusively by DefaultWeaponDefinition while the debug scaffold exists. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Equipment")
-	ETerEquipmentSlot DefaultWeaponSlot = ETerEquipmentSlot::Weapon1;
+	ETerEquipmentSlot DefaultWeaponSlot = ETerEquipmentSlot::Katana;
 
 	bool bAbilitySetsGranted = false;
 };

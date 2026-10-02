@@ -20,6 +20,7 @@ public class TerEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"EditorFramework",
+			"GameplayTags",
 			"UnrealEd",
 			"Projects",
 			"GoogleSheetLoader"

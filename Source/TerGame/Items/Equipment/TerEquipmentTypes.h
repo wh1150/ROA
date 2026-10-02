@@ -8,6 +8,6 @@ UENUM(BlueprintType)
 enum class ETerEquipmentSlot : uint8
 {
 	None,
-	Weapon1,
-	Weapon2
+	Katana,
+	GreatSword
 };

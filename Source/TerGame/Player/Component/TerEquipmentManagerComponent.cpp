@@ -221,10 +221,10 @@ FGameplayTag UTerEquipmentManagerComponent::GetEquippedTagForSlot(const ETerEqui
 {
 	switch (EquipmentSlot)
 	{
-	case ETerEquipmentSlot::Weapon1:
-		return TerItemTags::Equipment_Equipped_Weapon1;
-	case ETerEquipmentSlot::Weapon2:
-		return TerItemTags::Equipment_Equipped_Weapon2;
+	case ETerEquipmentSlot::Katana:
+		return TerItemTags::Equipment_Equipped_Katana;
+	case ETerEquipmentSlot::GreatSword:
+		return TerItemTags::Equipment_Equipped_GreatSword;
 	default:
 		return FGameplayTag();
 	}

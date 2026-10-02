@@ -2,6 +2,7 @@
 
 #include "Components/ActorComponent.h"
 #include "GameplayAbilitySpecHandle.h"
+#include "GameplayTagContainer.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerComboComponent.generated.h"
 
@@ -23,7 +24,7 @@ public:
 	UTerComboComponent();
 
 	UFUNCTION(BlueprintPure, Category="Combat|Combo")
-	ETerAttackType ResolveAttack(ETerAttackInput Input) const;
+	FGameplayTag ResolveAttack(ETerAttackInput Input) const;
 
 	UFUNCTION(BlueprintPure, Category="Combat|Combo")
 	bool IsAttacking() const { return bAttacking; }
@@ -40,7 +41,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Combat|Combo")
 	void ResetCombo();
 
-	void BeginAttack(ETerAttackType AttackType);
+	void BeginAttack(ETerAttackInput AttackInput);
 	FGameplayAbilitySpecHandle FinishAttack(bool bWasCancelled);
 	void QueueAttack(FGameplayAbilitySpecHandle AbilityHandle);
 	void OpenInputBuffer();
@@ -57,8 +58,8 @@ private:
 	UPROPERTY(VisibleInstanceOnly, Category="Combat|Combo")
 	ETerComboState ComboState = ETerComboState::CanMove;
 
-	TArray<ETerAttackType> AttackHistory;
-	ETerAttackType CurrentAttack = ETerAttackType::Weak01;
+	TArray<ETerAttackInput> AttackHistory;
+	ETerAttackInput CurrentAttackInput = ETerAttackInput::Weak;
 	FGameplayAbilitySpecHandle PendingAbility;
 	bool bAttacking = false;
 	bool bDiscardAttackResult = false;

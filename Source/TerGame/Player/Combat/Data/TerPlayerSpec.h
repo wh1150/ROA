@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/DataAsset.h"
+#include "GameplayTagContainer.h"
 #include "TerAttackTypes.h"
 #include "TerPlayerSpec.generated.h"
 
@@ -17,7 +18,7 @@ public:
 
 	UTerAttackMotionPreset* GetCurrentAttackPreset() const { return CurrentAttackPreset; }
 
-	UTerAttackMotionData* GetAttackData(ETerAttackType AttackType) const;
+	UTerAttackMotionData* GetAttackData(FGameplayTag AttackTag) const;
 
 	void SetCurrentAttackPreset(const UTerAttackMotionPreset* Preset, UObject* Outer);
 
@@ -29,18 +30,4 @@ private:
 
 	UPROPERTY(Transient, VisibleAnywhere, Category="Attack")
 	TObjectPtr<UTerAttackMotionPreset> CurrentAttackPreset;
-};
-
-// Retained to preserve existing Spec assets; runtime data lives in FTerPlayerSpec.
-UCLASS(BlueprintType)
-class TERGAME_API UTerPlayerSpecLegacy : public UDataAsset
-{
-	GENERATED_BODY()
-
-private:
-	UPROPERTY(VisibleAnywhere, Category="Attack|Legacy")
-	TObjectPtr<UTerAttackMotionPreset> DefaultAttackPreset;
-
-	UPROPERTY(VisibleAnywhere, Category="Attack|Legacy", meta=(DisplayName="Legacy Attack Data"))
-	TMap<ETerAttackType, FTerAttackData> Attacks;
 };

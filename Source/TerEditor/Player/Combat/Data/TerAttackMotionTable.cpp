@@ -5,9 +5,9 @@
 #include "Engine/DataTable.h"
 #include "Parser/SheetParserUtils.h"
 #include "Player/Combat/Data/TerAttackMotionData.h"
+#include "Player/Combat/Data/TerAttackMotionPreset.h"
 #include "Player/Combat/Data/TerAttackMotionTableRow.h"
 #include "String/LexFromString.h"
-#include "UObject/Class.h"
 
 UTerAttackMotionTable::UTerAttackMotionTable()
 {
@@ -47,7 +47,7 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 	}
 	const TArray<FString> RequiredHeaders = {
 		TEXT("RowName"), TEXT("DisplayName"), TEXT("Description"), TEXT("DamageMultiplier"),
-		TEXT("PoiseDamage"), TEXT("Type"), TEXT("Montage")
+		TEXT("PoiseDamage"), TEXT("AttackTag"), TEXT("Montage")
 	};
 	const TArray<FString> SheetHeaders = GetHeaders();
 	for (const FString& Header : RequiredHeaders)
@@ -66,12 +66,11 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 		FText Description;
 		float DamageMultiplier = 1.0f;
 		float PoiseDamage = 0.0f;
-		ETerAttackType Type = ETerAttackType::Weak01;
+		FGameplayTag AttackTag;
 		UAnimMontage* Montage = nullptr;
 	};
 	TArray<FParsedMotion> ParsedMotions;
 	TSet<FName> RowNames;
-	const UEnum* AttackTypes = StaticEnum<ETerAttackType>();
 	for (int32 RowIndex = 0; RowIndex < GetRowCount(); ++RowIndex)
 	{
 		TMap<FString, FString> RowData;
@@ -108,14 +107,13 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 		}
 		Motion.DisplayName = FText::FromString(SheetParserUtils::TrimCell(RowData.FindRef(TEXT("DisplayName"))));
 		Motion.Description = FText::FromString(SheetParserUtils::TrimCell(RowData.FindRef(TEXT("Description"))));
-		const FString TypeString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("Type")));
-		const int64 TypeValue = AttackTypes->GetValueByNameString(TypeString);
-		if (TypeValue == INDEX_NONE || TypeValue > static_cast<int64>(ETerAttackType::Burst_SSS))
+		const FString AttackTagString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("AttackTag")));
+		Motion.AttackTag = FGameplayTag::RequestGameplayTag(FName(*AttackTagString), false);
+		if (!Motion.AttackTag.IsValid())
 		{
-			OutError = FString::Printf(TEXT("Invalid Type in row %s: %s"), *RowNameString, *TypeString);
+			OutError = FString::Printf(TEXT("Invalid AttackTag in row %s: %s"), *RowNameString, *AttackTagString);
 			return false;
 		}
-		Motion.Type = static_cast<ETerAttackType>(TypeValue);
 		const FString DamageString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("DamageMultiplier")));
 		const FString PoiseString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("PoiseDamage")));
 		if (!LexTryParseString(Motion.DamageMultiplier, *DamageString) ||
@@ -182,7 +180,7 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 		Asset->Description = Motion.Description;
 		Asset->DamageMultiplier = Motion.DamageMultiplier;
 		Asset->PoiseDamage = Motion.PoiseDamage;
-		Asset->AttackType = Motion.Type;
+		Asset->AttackTag = Motion.AttackTag;
 		Asset->Montage = Motion.Montage;
 		Asset->MarkPackageDirty();
 		FTerAttackMotionTableRow TableRow;

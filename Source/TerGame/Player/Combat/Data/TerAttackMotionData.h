@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/DataAsset.h"
+#include "GameplayTagContainer.h"
 #include "TerAttackTypes.h"
 #include "TerAttackMotionData.generated.h"
 
@@ -12,8 +13,8 @@ class TERGAME_API UTerAttackMotionData : public UDataAsset
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack")
-	ETerAttackType AttackType = ETerAttackType::Weak01;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack", meta=(Categories="Ter.Item.Equipment"))
+	FGameplayTag AttackTag;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack")
 	FText Name;

@@ -34,8 +34,8 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	UTerComboComponent* Combo = Avatar ? Avatar->FindComponentByClass<UTerComboComponent>() : nullptr;
 	const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(ActorInfo->OwnerActor.Get());
 	const FTerPlayerSpec* PlayerSpec = PlayerState ? &PlayerState->GetPlayerSpec() : nullptr;
-	const ETerAttackType AttackType = Combo ? Combo->ResolveAttack(AttackInput) : ETerAttackType::Weak01;
-	const UTerAttackMotionData* AttackData = PlayerSpec ? PlayerSpec->GetAttackData(AttackType) : nullptr;
+	const FGameplayTag AttackTag = Combo ? Combo->ResolveAttack(AttackInput) : FGameplayTag();
+	const UTerAttackMotionData* AttackData = PlayerSpec ? PlayerSpec->GetAttackData(AttackTag) : nullptr;
 	if (!Combo || !AttackData || !AttackData->Montage ||
 		!CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
@@ -46,7 +46,7 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	ActiveCombo = Combo;
 	Combo->OnTransitionReady.AddUObject(this, &ThisClass::OnTransitionReady);
 	Combo->OnCanMove.AddUObject(this, &ThisClass::OnMontageCancelled);
-	Combo->BeginAttack(AttackType);
+	Combo->BeginAttack(AttackInput);
 	UAbilityTask_PlayMontageAndWait* Task = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
 		this, NAME_None, AttackData->Montage, 1.0f, NAME_None, true, 1.0f, 0.0f, true);
 	Task->OnCompleted.AddDynamic(this, &ThisClass::OnMontageCompleted);

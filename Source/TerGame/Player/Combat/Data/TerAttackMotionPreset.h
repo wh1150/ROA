@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/DataAsset.h"
+#include "GameplayTagContainer.h"
 #include "TerAttackTypes.h"
 #include "TerAttackMotionPreset.generated.h"
 
@@ -12,20 +13,16 @@ class TERGAME_API UTerAttackMotionPreset : public UDataAsset
 	GENERATED_BODY()
 
 public:
-	UTerAttackMotionPreset();
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack")
-	TMap<ETerAttackType, TObjectPtr<UTerAttackMotionData>> AttackMotions;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack", meta=(Categories="Ter.Item.Equipment"))
+	TMap<FGameplayTag, TObjectPtr<UTerAttackMotionData>> AttackMotionsByTag;
 
 	UFUNCTION(BlueprintPure, Category="Combat|Attack")
-	UTerAttackMotionData* GetAttackData(ETerAttackType AttackType) const;
+	UTerAttackMotionData* GetAttackData(FGameplayTag AttackTag) const;
 
 	UTerAttackMotionPreset* CreateRuntimeCopy(UObject* Outer) const;
 
-	virtual void PostLoad() override;
-
 private:
-	// Load-only fields for migrating existing presets into AttackMotions.
+	// Load-only fields for migrating existing presets into AttackMotionsByTag.
 	UPROPERTY()
 	TObjectPtr<UTerAttackMotionData> Weak1;
 

@@ -12,23 +12,6 @@ enum class ETerAttackInput : uint8
 	Strong
 };
 
-UENUM(BlueprintType)
-enum class ETerAttackType : uint8
-{
-	Weak01,
-	Weak02,
-	Strong01,
-	Strong02,
-	Burst_WWW,
-	Burst_WWS,
-	Burst_WSW,
-	Burst_WSS,
-	Burst_SWW,
-	Burst_SWS,
-	Burst_SSW,
-	Burst_SSS
-};
-
 // Kept only to deserialize existing PlayerSpec attack entries.
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerAttackData

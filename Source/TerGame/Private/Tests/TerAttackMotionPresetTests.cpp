@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Animation/AnimMontage.h"
+#include "Items/TerItemTags.h"
 #include "Misc/AutomationTest.h"
 #include "Player/Combat/Data/TerAttackMotionData.h"
 #include "Player/Combat/Data/TerAttackMotionPreset.h"
@@ -15,7 +16,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FTerAttackMotionPresetIsolationTest::RunTest(const FString& Parameters)
 {
 	UTerAttackMotionData* OriginalMotion = NewObject<UTerAttackMotionData>();
-	OriginalMotion->AttackType = ETerAttackType::Burst_WSS;
+	OriginalMotion->AttackTag = TerItemTags::Equipment_GreatSword_WSS;
 	OriginalMotion->Name = FText::FromString(TEXT("Original"));
 	OriginalMotion->Description = FText::FromString(TEXT("Description"));
 	OriginalMotion->DamageMultiplier = 2.0f;
@@ -23,17 +24,19 @@ bool FTerAttackMotionPresetIsolationTest::RunTest(const FString& Parameters)
 	OriginalMotion->Montage = NewObject<UAnimMontage>();
 
 	UTerAttackMotionPreset* DefaultPreset = NewObject<UTerAttackMotionPreset>();
-	TestEqual(TEXT("New preset contains all twelve slots"), DefaultPreset->AttackMotions.Num(), 12);
-	const ETerAttackType AttackTypes[] = {
-		ETerAttackType::Weak01, ETerAttackType::Weak02, ETerAttackType::Strong01, ETerAttackType::Strong02,
-		ETerAttackType::Burst_WWW, ETerAttackType::Burst_WWS, ETerAttackType::Burst_WSW, ETerAttackType::Burst_WSS,
-		ETerAttackType::Burst_SWW, ETerAttackType::Burst_SWS, ETerAttackType::Burst_SSW, ETerAttackType::Burst_SSS
+	TestEqual(TEXT("New preset starts empty"), DefaultPreset->AttackMotionsByTag.Num(), 0);
+	const FGameplayTag AttackTags[] = {
+		TerItemTags::Equipment_Katana_Attack1, TerItemTags::Equipment_Katana_Attack2,
+		TerItemTags::Equipment_GreatSword_Attack1, TerItemTags::Equipment_GreatSword_Attack2,
+		TerItemTags::Equipment_Katana_WWW, TerItemTags::Equipment_GreatSword_WWS,
+		TerItemTags::Equipment_Katana_WSW, TerItemTags::Equipment_GreatSword_WSS,
+		TerItemTags::Equipment_Katana_SWW, TerItemTags::Equipment_GreatSword_SWS,
+		TerItemTags::Equipment_Katana_SSW, TerItemTags::Equipment_GreatSword_SSS
 	};
-	for (ETerAttackType Type : AttackTypes)
+	for (const FGameplayTag AttackTag : AttackTags)
 	{
-		TestTrue(TEXT("New preset contains each key"), DefaultPreset->AttackMotions.Contains(Type));
-		TestNull(TEXT("New preset slots start empty"), DefaultPreset->GetAttackData(Type));
-		DefaultPreset->AttackMotions.Add(Type, OriginalMotion);
+		TestNull(TEXT("New preset slots start empty"), DefaultPreset->GetAttackData(AttackTag));
+		DefaultPreset->AttackMotionsByTag.Add(AttackTag, OriginalMotion);
 	}
 
 	FTerPlayerSpec SourceSpec;
@@ -53,10 +56,10 @@ bool FTerAttackMotionPresetIsolationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Current is a separate preset"), FirstSpec.GetCurrentAttackPreset() != DefaultPreset);
 	TestTrue(TEXT("Current preset is transient"), FirstSpec.GetCurrentAttackPreset()->HasAnyFlags(RF_Transient));
 
-	for (ETerAttackType Type : AttackTypes)
+	for (const FGameplayTag AttackTag : AttackTags)
 	{
-		UTerAttackMotionData* FirstMotion = FirstSpec.GetAttackData(Type);
-		UTerAttackMotionData* SecondMotion = SecondSpec.GetAttackData(Type);
+		UTerAttackMotionData* FirstMotion = FirstSpec.GetAttackData(AttackTag);
+		UTerAttackMotionData* SecondMotion = SecondSpec.GetAttackData(AttackTag);
 		if (!TestNotNull(TEXT("First Spec has each attack"), FirstMotion) ||
 			!TestNotNull(TEXT("Second Spec has each attack"), SecondMotion))
 		{
@@ -64,7 +67,7 @@ bool FTerAttackMotionPresetIsolationTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(TEXT("Motion copies do not share mutable data"),
 			FirstMotion != OriginalMotion && FirstMotion != SecondMotion);
-		TestTrue(TEXT("Attack type is preserved"), FirstMotion->AttackType == OriginalMotion->AttackType);
+		TestTrue(TEXT("Attack tag is preserved"), FirstMotion->AttackTag == OriginalMotion->AttackTag);
 		TestEqual(TEXT("Damage is preserved"), FirstMotion->DamageMultiplier, 2.0f);
 		TestEqual(TEXT("Poise damage is preserved"), FirstMotion->PoiseDamage, 10.0f);
 		TestEqual(TEXT("Name is preserved"), FirstMotion->Name.ToString(), FString(TEXT("Original")));
@@ -72,36 +75,39 @@ bool FTerAttackMotionPresetIsolationTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Montage asset is referenced without duplication"), FirstMotion->Montage == OriginalMotion->Montage);
 	}
 
-	UTerAttackMotionData* ChangedMotion = FirstSpec.GetAttackData(ETerAttackType::Weak01);
-	ChangedMotion->AttackType = ETerAttackType::Strong01;
+	UTerAttackMotionData* ChangedMotion = FirstSpec.GetAttackData(TerItemTags::Equipment_Katana_Attack1);
+	ChangedMotion->AttackTag = TerItemTags::Equipment_GreatSword_Attack1;
 	ChangedMotion->DamageMultiplier = 9.0f;
 	ChangedMotion->PoiseDamage = 99.0f;
 	ChangedMotion->Name = FText::FromString(TEXT("Changed"));
 	ChangedMotion->Description = FText::FromString(TEXT("Changed description"));
 	ChangedMotion->Montage = nullptr;
-	TestTrue(TEXT("Default attack type is unchanged"), OriginalMotion->AttackType == ETerAttackType::Burst_WSS);
-	TestTrue(TEXT("Other character attack type is unchanged"),
-		SecondSpec.GetAttackData(ETerAttackType::Weak01)->AttackType == ETerAttackType::Burst_WSS);
+	TestTrue(TEXT("Default attack tag is unchanged"), OriginalMotion->AttackTag == TerItemTags::Equipment_GreatSword_WSS);
+	TestTrue(TEXT("Other character attack tag is unchanged"),
+		SecondSpec.GetAttackData(TerItemTags::Equipment_Katana_Attack1)->AttackTag == TerItemTags::Equipment_GreatSword_WSS);
 	TestEqual(TEXT("Default damage is unchanged"), OriginalMotion->DamageMultiplier, 2.0f);
 	TestEqual(TEXT("Default poise damage is unchanged"), OriginalMotion->PoiseDamage, 10.0f);
 	TestEqual(TEXT("Default name is unchanged"), OriginalMotion->Name.ToString(), FString(TEXT("Original")));
 	TestEqual(TEXT("Default description is unchanged"), OriginalMotion->Description.ToString(), FString(TEXT("Description")));
 	TestNotNull(TEXT("Default Montage is unchanged"), OriginalMotion->Montage.Get());
-	TestEqual(TEXT("Other character is unchanged"), SecondSpec.GetAttackData(ETerAttackType::Weak01)->DamageMultiplier, 2.0f);
-	TestEqual(TEXT("Another slot sharing the source DA is unchanged"), FirstSpec.GetAttackData(ETerAttackType::Weak02)->DamageMultiplier, 2.0f);
+	TestEqual(TEXT("Other character is unchanged"), SecondSpec.GetAttackData(TerItemTags::Equipment_Katana_Attack1)->DamageMultiplier, 2.0f);
+	TestEqual(TEXT("Another slot sharing the source DA is unchanged"), FirstSpec.GetAttackData(TerItemTags::Equipment_Katana_Attack2)->DamageMultiplier, 2.0f);
 
 	UTerAttackMotionPreset* WeaponPreset = NewObject<UTerAttackMotionPreset>();
 	UTerAttackMotionData* WeaponMotion = NewObject<UTerAttackMotionData>();
 	WeaponMotion->DamageMultiplier = 3.0f;
-	WeaponPreset->AttackMotions.Add(ETerAttackType::Weak01, WeaponMotion);
+	WeaponPreset->AttackMotionsByTag.Add(TerItemTags::Equipment_Katana_Attack1, WeaponMotion);
 	FirstSpec.SetCurrentAttackPreset(WeaponPreset, GetTransientPackage());
-	TestEqual(TEXT("Weapon preset replaces Current"), FirstSpec.GetAttackData(ETerAttackType::Weak01)->DamageMultiplier, 3.0f);
-	TestTrue(TEXT("Weapon motion is copied"), FirstSpec.GetAttackData(ETerAttackType::Weak01) != WeaponMotion);
-	TestNull(TEXT("Missing weapon slots remain missing"), FirstSpec.GetAttackData(ETerAttackType::Strong01));
-	FirstSpec.GetAttackData(ETerAttackType::Weak01)->DamageMultiplier = 4.0f;
+	TestEqual(TEXT("Weapon preset replaces Current"), FirstSpec.GetAttackData(TerItemTags::Equipment_Katana_Attack1)->DamageMultiplier, 3.0f);
+	TestTrue(TEXT("Weapon motion is copied"), FirstSpec.GetAttackData(TerItemTags::Equipment_Katana_Attack1) != WeaponMotion);
+	TestEqual(TEXT("Missing weapon slots fall back to Default"),
+		FirstSpec.GetAttackData(TerItemTags::Equipment_GreatSword_Attack1)->DamageMultiplier, 2.0f);
+	TestTrue(TEXT("Default fallback remains a runtime copy"),
+		FirstSpec.GetAttackData(TerItemTags::Equipment_GreatSword_Attack1) != OriginalMotion);
+	FirstSpec.GetAttackData(TerItemTags::Equipment_Katana_Attack1)->DamageMultiplier = 4.0f;
 	TestEqual(TEXT("Weapon source asset is unchanged"), WeaponMotion->DamageMultiplier, 3.0f);
 	FirstSpec.ResetCurrentAttackPreset(GetTransientPackage());
-	TestEqual(TEXT("Reset copies the Default values"), FirstSpec.GetAttackData(ETerAttackType::Weak01)->DamageMultiplier, 2.0f);
+	TestEqual(TEXT("Reset copies the Default values"), FirstSpec.GetAttackData(TerItemTags::Equipment_Katana_Attack1)->DamageMultiplier, 2.0f);
 	TestTrue(TEXT("Reset preserves the Default reference"), FirstSpec.GetDefaultAttackPreset() == DefaultPreset);
 	return true;
 }
