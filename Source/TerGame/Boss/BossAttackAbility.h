@@ -33,6 +33,10 @@ public:
 	UFUNCTION(BlueprintImplementableEvent, Category="Boss")
 	void OnAttackFinished(bool bWasCancelled);
 
+protected:
+	// C++ 파생 Ability용 이벤트 연결점. BP의 OnAttackEvent보다 먼저 호출된다.
+	virtual void HandleBossEvent(const FGameplayEventData& EventData) {}
+
 private:
 	UFUNCTION()
 	void OnMontageCompleted();

@@ -8,6 +8,7 @@
 #include "Boss/BossPatternData.h"
 #include "Boss/BossPatternSelectorComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "MotionWarpingComponent.h"
 
 ABossBaseCharacter::ABossBaseCharacter()
 {
@@ -15,6 +16,7 @@ ABossBaseCharacter::ABossBaseCharacter()
 	AbilitySystemComponent = CreateDefaultSubobject<UTerAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	Attributes = CreateDefaultSubobject<UBossAttributeSet>(TEXT("Attributes"));
 	PatternSelector = CreateDefaultSubobject<UBossPatternSelectorComponent>(TEXT("PatternSelector"));
+	MotionWarping = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarping"));
 	AIControllerClass = ABossAIController::StaticClass();
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 	bUseControllerRotationYaw = false;

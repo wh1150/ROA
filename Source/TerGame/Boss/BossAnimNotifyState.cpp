@@ -7,7 +7,8 @@ namespace
 {
 	void SendWindowEvent(USkeletalMeshComponent* MeshComp, FGameplayTag Tag)
 	{
-		if (MeshComp && MeshComp->GetOwner() && Tag.IsValid())
+		// 에디터 미리보기 액터처럼 ASC가 없는 대상에는 보내지 않는다.
+		if (MeshComp && Tag.IsValid() && UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(MeshComp->GetOwner()))
 		{
 			FGameplayEventData Data;
 			Data.EventTag = Tag;

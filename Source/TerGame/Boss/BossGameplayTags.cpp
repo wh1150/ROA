@@ -11,4 +11,6 @@ namespace BossGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Event_AttackWindow_End, "Boss.Event.AttackWindow.End");
 	UE_DEFINE_GAMEPLAY_TAG(Event_ParryWindow_Begin, "Boss.Event.ParryWindow.Begin");
 	UE_DEFINE_GAMEPLAY_TAG(Event_ParryWindow_End, "Boss.Event.ParryWindow.End");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Flight_Begin, "Boss.Event.Flight.Begin");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Flight_End, "Boss.Event.Flight.End");
 }

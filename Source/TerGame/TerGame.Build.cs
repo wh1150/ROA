@@ -33,6 +33,7 @@ public class TerGame : ModuleRules
 				"InputCore",
 
 				"AIModule",
+				"MotionWarping",
 				"NavigationSystem",
 				"StateTreeModule",
 				"GameplayStateTreeModule",

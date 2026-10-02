@@ -10,6 +10,7 @@ class UTerAbilitySet;
 class UBossAttributeSet;
 class UBossPatternSelectorComponent;
 class UBossPatternData;
+class UMotionWarpingComponent;
 struct FOnAttributeChangeData;
 struct FAbilityEndedData;
 
@@ -33,6 +34,10 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss")
 	TObjectPtr<UBossPatternSelectorComponent> PatternSelector;
+
+	// 점프 공격처럼 착지 지점을 타겟에 맞추는 Root Motion 패턴이 사용한다.
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss")
+	TObjectPtr<UMotionWarpingComponent> MotionWarping;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
 	TObjectPtr<UTerAbilitySet> InitialAbilitySet;

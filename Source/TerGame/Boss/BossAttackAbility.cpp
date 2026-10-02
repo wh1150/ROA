@@ -66,6 +66,7 @@ void UBossAttackAbility::OnGameplayEvent(FGameplayEventData EventData)
 			Boss->SetAttackTracking(false);
 		}
 	}
+	HandleBossEvent(EventData);
 	OnAttackEvent(EventData);
 }
 

@@ -20,6 +20,8 @@ UE 5.8 / 단일 플레이 프로토타입의 C++ 기반이다. 현재 보스는 
 | BossPatternData.h | Ability 클래스, 이상적/물리적 거리, 점수, 태그 조건 |
 | BossPatternSelectorComponent.h/.cpp | GAS 활성화 가능 여부 필터, 거리 점수, 최근 패턴 감점, 가중치 추첨 |
 | BossAttackAbility.h/.cpp | Montage 실행, GAS Commit, 이벤트 수신, 방향 확정, 취소 시 회전 복구 |
+| BossJumpAttackAbility.h/.cpp | 도약 공격. Commit까지 Motion Warping 착지 지점을 타겟 앞으로 갱신, Flight 구간 Flying 전환 |
+| BossJumpWarpModifier.h/.cpp | 도약 공격 Warp. 수평 Root Motion만 타겟 거리에 맞게 균일 배율 |
 | BossStaggerAbility.h/.cpp | 경직 Montage 실행. 종료를 Character에 알리는 GAS 경로 |
 | BossAnimNotify.h/.cpp | 단일 Gameplay Event 발신 |
 | BossAnimNotifyState.h/.cpp | 공격/패링 구간 시작·끝 이벤트 발신 |
@@ -200,6 +202,18 @@ sequenceDiagram
 거리 단위는 UE cm이며 현재 비교 값은 Actor 중심 간 수평 거리다. 캡슐 표면 간 거리로 해석하면 안 된다.
 다른 Pattern Data가 같은 Ability 클래스를 참조할 수는 있지만, 공격 고유 실행 설정은 Ability 쪽에 있으므로 첫 5개 패턴은 각각의 BP Ability로 구분하는 편이 명확하다.
 Ideal Range는 선택 선호도다. 공격 고유 준비 이동을 만들 때에는 이동 후 실제 실행 조건을 다시 검사한다.
+
+## 도약 공격 (Crunch JumpSlam)
+
+- 선택: `DA_Crunch_JumpSlam`은 Hard/Ideal Range 500~1500cm다. 근접 패턴의 Hard Range(최대 450~650cm)와 겹치지 않으므로 멀리 떨어졌을 때 이 패턴이 공격 후보가 된다.
+- 착지: `UBossJumpAttackAbility`가 Commit 전까지 `JumpTarget`을 `타겟 위치 - 보스→타겟 방향 × LandingOffset`(기본 200cm, 내려찍는 주먹의 전방 거리)으로 갱신하고 Commit에서 고정한다.
+- Montage `AM_Crunch_JumpSlam` 세그먼트: Windup / Ascent / Fall / Slam / SlamHold / Recovery. 상승·낙하·내려치기 속도와 내려찍은 뒤 유지 시간은 해당 세그먼트 Play Rate로 조절한다. 착지(Root Z가 0으로 돌아오는 프레임)와 주먹이 땅에 닿는 프레임은 Slam 세그먼트 끝으로 같다.
+- Notify: Motion Warping(`Boss Jump Warp`, `JumpTarget`, 회전 Warp 끔)과 Boss Gameplay Window(`Boss.Event.Flight.Begin/End`)는 상승 시작~착지, Commit은 도약 순간. 세 Notify와 섹션은 Proportional로 세그먼트에 연결되어 Rate를 바꿔도 같은 애니메이션 프레임을 따라간다(`UTerMontageEditorLibrary::SetNotifyLinkMethod`).
+- Motion Warping Notify는 Montage에 둔다. AS 안의 Warp 구간 탐색(`bSearchForWindowsInAnimsWithinMontages`)은 세그먼트 Play Rate를 시간 변환에 반영하지 않는다.
+- Montage 섹션 배열은 시간 순서여야 한다. 엔진이 인접 인덱스로 섹션 범위를 계산하므로, 섹션을 나중에 끝에 추가하면 구간이 반복 재생될 수 있다.
+- 검증: `Ter.Boss.JumpAttack.Distances`가 임시 월드에서 BP_BossCrunch와 타겟을 5/7.5/10/12.5/15m에 두고 GA를 실행해 착지 오차(허용 50cm), 이륙 높이, 최고점까지의 이동 비율(35~70%), Ability 종료, Walking 복귀를 확인한다.
+- `UBossJumpWarpModifier`(Boss Jump Warp): 남은 수평 Root Motion을 타겟까지 남은 수평 거리에 맞춰 균일하게 늘리고, 수직 이동은 애니메이션 그대로 둔다. 거리와 관계없이 높이·상승/하강 이동 비율·착지 프레임이 애니메이션과 같다. Skew Warp는 체공 중 남은 이동 방향(아래쪽 포함) 기준으로 기울여 늘리므로, Ignore Z를 켜면 남은 궤적이 현재 높이로 눌려 하강이 사라지고 끄면 거리마다 이동 분배가 달라진다. 평평한 바닥 기준이며 높이가 다른 지형에 착지하면 Flight.End 이후 Falling으로 바닥을 찾는다.
+- Flight 구간: Walking은 Root Motion 수직 이동을 버리므로 Flying으로 전환한다. 공중에서 취소돼도 EndAbility에서 Falling으로 되돌린다.
 
 ## 에디터 연결 순서
 
