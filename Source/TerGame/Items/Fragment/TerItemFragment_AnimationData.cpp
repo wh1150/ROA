@@ -3,6 +3,7 @@
 #include "Items/Fragment/TerItemFragment_AnimationData.h"
 
 #include "Items/Equipment/TerEquipmentTypes.h"
+#include "Items/Fragment/TerItemFragment_Equippable.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemTags.h"
 #include "Player/Combat/Data/TerAttackMotionData.h"
@@ -31,6 +32,13 @@ EDataValidationResult UTerItemFragment_AnimationData::ValidateFragment(
 	if (!Preset)
 	{
 		Context.AddError(LOCTEXT("UnresolvedAttackMotionPreset", "The AnimationData Fragment's AttackMotionPreset could not be loaded."));
+		return EDataValidationResult::Invalid;
+	}
+
+	const UTerItemFragment_Equippable* EquippableFragment = OwnerDefinition.FindFragment<UTerItemFragment_Equippable>();
+	if (!EquippableFragment)
+	{
+		Context.AddError(LOCTEXT("MissingEquippableFragment", "An AnimationData Fragment requires an Equippable Fragment."));
 		return EDataValidationResult::Invalid;
 	}
 
