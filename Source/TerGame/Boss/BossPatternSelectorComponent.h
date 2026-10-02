@@ -1,11 +1,10 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "Boss/BossPatternData.h"
 #include "BossPatternSelectorComponent.generated.h"
 
-class UBossPatternData;
-
-// 공격할 때만 평가한다. 선택과 실제 실행을 분리하고, 실행 성공 후 이력을 남긴다.
+// 판단 때 후보 유무만 검사하고, 실행할 때 가중치로 선택한다. 실행 성공 후 이력을 남긴다.
 UCLASS(ClassGroup=(Boss), meta=(BlueprintSpawnableComponent))
 class TERGAME_API UBossPatternSelectorComponent : public UActorComponent
 {
@@ -24,11 +23,14 @@ public:
 	float RecentPatternPenalty = 0.5f;
 
 	UFUNCTION(BlueprintCallable, Category="Boss")
-	UBossPatternData* SelectPattern(float DistanceToTarget);
+	UBossPatternData* SelectPattern(float DistanceToTarget, EBossPatternPurpose Purpose = EBossPatternPurpose::Attack);
+
+	bool HasAvailablePattern(float DistanceToTarget, EBossPatternPurpose Purpose) const;
 
 	void RecordPattern(UBossPatternData* Pattern);
 
 private:
+	float GetPatternWeight(const UBossPatternData* Pattern, float DistanceToTarget, EBossPatternPurpose Purpose) const;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UBossPatternData>> RecentPatterns;
 };

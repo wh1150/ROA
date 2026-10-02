@@ -217,27 +217,43 @@ Ideal Range는 선택 선호도다. 공격 고유 준비 이동을 만들 때에
 12. Character BP의 AIControllerClass를 위 Controller BP로 지정한다. NavMesh와 이동 가능한 바닥을 준비한다.
 13. 아레나 진입 시 Controller의 StartCombat(Player)를 호출한다.
 
-## 권장 StateTree 에셋 구성 (아직 에셋 미작성)
+## StateTree 구성
 
 ```text
 Combat
 ├─ Evaluate       DesiredAction을 보고 아래 상태로 전이
 ├─ Approach       기본 Move To Task, TargetActor 추적
+├─ TurnToTarget   Boss Turn To Target Task, 공격 전 제자리 방향 정렬
+├─ Reposition     Boss Attack Task, Purpose=Reposition 후보 실행
 ├─ Attack         Boss Attack Task
-├─ Recover        짧은 Delay → Evaluate
 ├─ Observe        짧은 Delay/도발 → Evaluate
 └─ Stagger        Stagger 상태가 해제될 때까지 대기 → Evaluate
 ```
 
-- Attack 성공은 Recover로, 활성화 실패/취소는 Observe 또는 Evaluate로 연결한다.
+- Attack/Reposition 성공은 Evaluate로, 활성화 실패/취소는 Observe로 연결한다. 후딜은 GA/몽타주가 담당한다.
+- Evaluate에는 DesiredAction == TurnToTarget 전이를 추가하고, 회전 Task.AIController를 Controller Context에 바인딩한다. 회전 성공은 Evaluate, 실패는 Observe로 연결한다. 회전 중 Stagger 전이는 High로 처리한다.
+- Controller는 사용 가능한 Attack 후보가 있을 때 Abs(AngleToTarget) <= AttackFacingTolerance(기본 15도)이면 Attack을 선택한다. 중거리 공격도 접근보다 우선한다. 후보가 없으면 멀리서는 Approach, 가까이서는 Inactive/Observe로 기다린다.
+- 가까운 측후방 타겟에는 실행 가능한 Reposition 후보를 먼저 확인한다. 없거나 쿨다운이면 일반 공격 전 정렬을 사용한다. 목적별 후보 검사와 랜덤 선택은 같은 가중치 계산을 공유한다.
 - 후보가 계속 없을 때는 Observe의 짧은 Delay를 거친다. 즉시 실패→재진입 반복을 피한다.
 - Combat 상위 상태에서 DesiredAction == Stagger를 우선 검사해 Stagger로 전이한다.
 - StateTree 에셋은 지속적으로 상태 변화를 검사하도록 Tick 전이를 설정한다.
 - 사망은 Character가 직접 StateTree를 중지한다. 사망 Montage/잔해 연출은 OnBossDied에서 처리한다.
-- Reposition/PhaseTransition/Intro는 실제 패턴·아레나 요구가 정해지면 이 구조에 추가한다.
+- PhaseTransition/Intro는 실제 패턴·아레나 요구가 정해지면 추가한다.
 - Montage 후딜과 Recover Delay는 각각 공격 동작과 행동 사이 템포다. 둘 다 길게 잡으면 보스가 지나치게 느려진다.
+- 몽타주 기반 후딜만 사용할 때는 Attack 성공을 Evaluate로 직접 연결한다. Recover의 고정 Delay는 모든 공격에 동일하게 더해지는 선택적 휴지기이며, 공격 자체의 후딜을 대신하지 않는다.
+- TurnToTarget은 공격 전 정렬이며 공격 중에는 재진입하지 않는다. 준비 구간의 제한된 추적은 기존 Attack GA가 담당하고 Boss.Event.Commit Notify 이후에는 추적을 중단한다.
+
+### 애니메이션 없는 패턴 확인
+
+`BossDebugPatternAbility`의 공통 실행 기반과 근접 2종/SprintAttack/Shockwave/Reposition 클래스 5개를 사용한다.
+기존 Boss Attack Task가 실행하고 개별 선딜·행동·후딜 완료를 기다린다. 타격/VFX는 없으며, 이동은 직선 Sweep과 NavMesh 확인으로 처리한다.
+DA 값과 StateTree 연결 순서는 [BossDebugPatterns.md](BossDebugPatterns.md)를 참고한다. 별도 AIController나 임시 전투 루프를 만들지 않는다.
 
 ## 검증
+
+- 공격 전 정렬 추가: TerGameEditor 빌드 성공, `Ter.Boss.AttackFacing` 자동 테스트 통과(정면/후방 타겟, 점진적 회전, 거리 우선 판단, 타겟 해제). 보고서: `Saved/BossFacingTests/index.json`.
+- ST_Crunch의 기존 TurnToTarget 상태에 회전 Task 및 Controller 바인딩, Evaluate 선택 전이, 성공/실패/경직 전이를 연결하고 에셋 컴파일·저장을 완료했다. 기존 Recover Duration은 보존했다.
+- 실제 몽타주 포함 PIE 확인은 기존 CrunchPlayerCharacter 컴파일 오류 확인창으로 보류되었다. 새 회전 애니메이션은 아직 연결하지 않았다.
 
 - 2026-10-01: UE 5.8 TerGameEditor / Win64 / Development 최종 빌드 성공.
 - 자동 테스트 `Ter.Boss.HealthPoiseLifecycle`: Result=Success (1개 테스트 통과).

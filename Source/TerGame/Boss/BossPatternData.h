@@ -6,6 +6,13 @@
 
 class UGameplayAbility;
 
+UENUM(BlueprintType)
+enum class EBossPatternPurpose : uint8
+{
+	Attack,
+	Reposition
+};
+
 // 선택 기준만 보관한다. Montage/판정/공격 고유 준비 이동은 Ability에 둔다.
 UCLASS(BlueprintType)
 class TERGAME_API UBossPatternData : public UDataAsset
@@ -15,6 +22,9 @@ class TERGAME_API UBossPatternData : public UDataAsset
 public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Pattern")
 	FName PatternID;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Pattern")
+	EBossPatternPurpose Purpose = EBossPatternPurpose::Attack;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Pattern")
 	FGameplayTag CategoryTag;

@@ -1,6 +1,7 @@
 #include "Boss/BossAIController.h"
 
 #include "Boss/BossBaseCharacter.h"
+#include "Boss/BossPatternSelectorComponent.h"
 #include "Components/StateTreeAIComponent.h"
 
 ABossAIController::ABossAIController()
@@ -95,5 +96,30 @@ EBossAction ABossAIController::GetDesiredAction() const
 	{
 		return EBossAction::Inactive;
 	}
-	return DistanceToTarget > ApproachDistance ? EBossAction::Approach : EBossAction::Attack;
+	// 후딜 종료 후 가까운 후방 타겟에는 거리 벌리기를 먼저 선택한다.
+	if (DistanceToTarget <= RepositionDistance && FMath::Abs(AngleToTarget) >= RepositionAngle
+		&& Boss->PatternSelector->HasAvailablePattern(DistanceToTarget, EBossPatternPurpose::Reposition))
+	{
+		return EBossAction::Reposition;
+	}
+	// 해당 거리에서 사용 가능한 공격이 있으면 접근보다 우선한다. 후보 검사는 랜덤 선택을 하지 않는다.
+	if (!Boss->PatternSelector->HasAvailablePattern(DistanceToTarget, EBossPatternPurpose::Attack))
+	{
+		return DistanceToTarget > ApproachDistance ? EBossAction::Approach : EBossAction::Inactive;
+	}
+	return FMath::Abs(AngleToTarget) > AttackFacingTolerance ? EBossAction::TurnToTarget : EBossAction::Attack;
+}
+
+void ABossAIController::TurnTowardsTarget(float DeltaSeconds)
+{
+	APawn* Boss = GetPawn();
+	if (!Boss || !IsValid(TargetActor) || GetDesiredAction() != EBossAction::TurnToTarget)
+	{
+		return;
+	}
+	FRotator Rotation = Boss->GetActorRotation();
+	Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw,
+		(TargetActor->GetActorLocation() - Boss->GetActorLocation()).Rotation().Yaw, TurnToTargetSpeed * DeltaSeconds);
+	Boss->SetActorRotation(Rotation);
+	UpdateCombatContext();
 }
