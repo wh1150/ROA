@@ -3,6 +3,7 @@
 #include "AbilitySystem/TerAbilitySet.h"
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 #include "GameplayEffectTypes.h"
+#include "Player/Component/TerEquipmentManagerComponent.h"
 
 ATerPlayerState::ATerPlayerState(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -10,6 +11,8 @@ ATerPlayerState::ATerPlayerState(const FObjectInitializer& ObjectInitializer)
 	AbilitySystemComponent = CreateDefaultSubobject<UTerAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	AbilitySystemComponent->SetIsReplicated(true);
 	AbilitySystemComponent->SetReplicationMode(EGameplayEffectReplicationMode::Mixed);
+
+	EquipmentManagerComponent = CreateDefaultSubobject<UTerEquipmentManagerComponent>(TEXT("EquipmentManagerComponent"));
 }
 
 UAbilitySystemComponent* ATerPlayerState::GetAbilitySystemComponent() const

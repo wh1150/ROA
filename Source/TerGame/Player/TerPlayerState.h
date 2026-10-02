@@ -7,6 +7,7 @@
 class UAbilitySystemComponent;
 class UTerAbilitySet;
 class UTerAbilitySystemComponent;
+class UTerEquipmentManagerComponent;
 
 /**
  * Ter PlayerState owning the player's Ability System Component.
@@ -27,6 +28,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|AbilitySystem")
 	UTerAbilitySystemComponent* GetTerAbilitySystemComponent() const { return AbilitySystemComponent; }
 
+	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
+	UTerEquipmentManagerComponent* GetEquipmentManagerComponent() const { return EquipmentManagerComponent; }
+
 	/** Grants AbilitySets on authority. Safe to call on every ASC init and possession; grants only once. */
 	void GrantAbilitySets();
 
@@ -37,6 +41,9 @@ public:
 private:
 	UPROPERTY(VisibleAnywhere, Category="Ter|AbilitySystem")
 	TObjectPtr<UTerAbilitySystemComponent> AbilitySystemComponent;
+
+	UPROPERTY(VisibleAnywhere, Category="Ter|Equipment")
+	TObjectPtr<UTerEquipmentManagerComponent> EquipmentManagerComponent;
 
 	/** Always-granted player abilities. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|AbilitySystem")
