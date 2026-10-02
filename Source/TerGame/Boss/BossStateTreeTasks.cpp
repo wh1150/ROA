@@ -2,13 +2,101 @@
 
 #include "Boss/BossAIController.h"
 #include "Boss/BossBaseCharacter.h"
-#include "Boss/BossPatternSelectorComponent.h"
 #include "AbilitySystemComponent.h"
 #include "StateTreeExecutionContext.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "NavigationSystem.h"
+#include "Navigation/PathFollowingComponent.h"
+
+EStateTreeRunStatus FBossDecideTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	const FInstanceDataType& Data = Context.GetInstanceData(*this);
+	if (!Data.AIController) { return EStateTreeRunStatus::Failed; }
+	Data.AIController->DecideNextAction(true);
+	return EStateTreeRunStatus::Running;
+}
+
+EStateTreeRunStatus FBossDecideTask::Tick(FStateTreeExecutionContext& Context, float DeltaTime) const
+{
+	const FInstanceDataType& Data = Context.GetInstanceData(*this);
+	if (!Data.AIController) { return EStateTreeRunStatus::Failed; }
+	Data.AIController->DecideNextAction();
+	return EStateTreeRunStatus::Running;
+}
+
+EStateTreeRunStatus FBossSpacingTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	Data.Elapsed = 0.0f;
+	Data.RepathElapsed = Data.RepathInterval;
+	Data.bMoveRequested = false;
+	return Tick(Context, 0.0f);
+}
+
+EStateTreeRunStatus FBossSpacingTask::Tick(FStateTreeExecutionContext& Context, float DeltaTime) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	ABossAIController* AI = Data.AIController;
+	ABossBaseCharacter* Boss = AI ? Cast<ABossBaseCharacter>(AI->GetPawn()) : nullptr;
+	if (!Boss || !IsValid(AI->TargetActor) || Boss->IsDead() || Boss->IsStaggered()) { return EStateTreeRunStatus::Failed; }
+	AI->DecideNextAction();
+	if (AI->GetDesiredAction() != EBossAction::Approach) { return EStateTreeRunStatus::Succeeded; }
+	Data.Elapsed += DeltaTime;
+	Data.RepathElapsed += DeltaTime;
+	if (Data.Elapsed >= Data.Timeout)
+	{
+		AI->ClearPendingPattern(AI->DecisionInterval);
+		AI->DecisionReason = TEXT("Spacing timed out");
+		return EStateTreeRunStatus::Failed;
+	}
+	if (Data.bMoveRequested && AI->GetMoveStatus() == EPathFollowingStatus::Idle)
+	{
+		AI->DecideNextAction(true);
+		if (AI->GetDesiredAction() != EBossAction::Approach) { return EStateTreeRunStatus::Succeeded; }
+		AI->ClearPendingPattern(AI->DecisionInterval);
+		AI->DecisionReason = TEXT("Path ended before attack distance");
+		return EStateTreeRunStatus::Failed;
+	}
+	if (Data.RepathElapsed < Data.RepathInterval) { return EStateTreeRunStatus::Running; }
+	Data.RepathElapsed = 0.0f;
+	const FVector Direction = (AI->TargetActor->GetActorLocation() - Boss->GetActorLocation()).GetSafeNormal2D();
+	const FVector Goal = AI->TargetActor->GetActorLocation() - Direction * AI->GetSpacingDistance(Data.StopMargin);
+	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(Boss->GetWorld());
+	FNavLocation Projected;
+	if (!Nav || !Nav->ProjectPointToNavigation(Goal, Projected, FVector(100, 100, 500), &Boss->GetNavAgentPropertiesRef())
+		|| FVector::DistSquared2D(Goal, Projected.Location) > FMath::Square(100.0f))
+	{
+		AI->ClearPendingPattern(AI->DecisionInterval);
+		AI->DecisionReason = TEXT("No navigable spacing goal");
+		return EStateTreeRunStatus::Failed;
+	}
+	if (!Data.bMoveRequested || FVector::DistSquared2D(Projected.Location, Data.LastGoal) > FMath::Square(20.0f))
+	{
+		FAIMoveRequest Request(Projected.Location);
+		Request.SetAcceptanceRadius(10.0f);
+		Request.SetReachTestIncludesAgentRadius(false);
+		Request.SetReachTestIncludesGoalRadius(false);
+		Request.SetAllowPartialPath(false);
+		if (AI->MoveTo(Request).Code == EPathFollowingRequestResult::Failed)
+		{
+			AI->ClearPendingPattern(AI->DecisionInterval);
+			AI->DecisionReason = TEXT("Spacing path failed");
+			return EStateTreeRunStatus::Failed;
+		}
+		Data.LastGoal = Projected.Location;
+		Data.bMoveRequested = true;
+	}
+	return EStateTreeRunStatus::Running;
+}
+
+void FBossSpacingTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	const FInstanceDataType& Data = Context.GetInstanceData(*this);
+	if (Data.AIController) { Data.AIController->StopMovement(); }
+}
 
 EStateTreeRunStatus FBossTurnToTargetTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
@@ -21,6 +109,8 @@ EStateTreeRunStatus FBossTurnToTargetTask::EnterState(FStateTreeExecutionContext
 	{
 		return EStateTreeRunStatus::Failed;
 	}
+	Data.AIController->DecideNextAction(true);
+	if (Data.AIController->GetDesiredAction() != EBossAction::TurnToTarget) { return EStateTreeRunStatus::Succeeded; }
 	Data.AIController->StopMovement();
 	UCharacterMovementComponent* Movement = Boss->GetCharacterMovement();
 	Data.bPreviousOrientRotationToMovement = Movement->bOrientRotationToMovement;
@@ -108,15 +198,19 @@ EStateTreeRunStatus FBossAttackTask::EnterState(FStateTreeExecutionContext& Cont
 	{
 		return EStateTreeRunStatus::Failed;
 	}
+	Data.AIController->DecideNextAction(true);
 	const EBossAction Action = Data.AIController->GetDesiredAction();
 	if (Action != EBossAction::Attack && Action != EBossAction::Reposition)
 	{
 		return EStateTreeRunStatus::Failed;
 	}
 	Data.AIController->StopMovement();
-	UBossPatternData* Pattern = Boss->PatternSelector->SelectPattern(Data.AIController->DistanceToTarget,
-		Action == EBossAction::Reposition ? EBossPatternPurpose::Reposition : EBossPatternPurpose::Attack);
-	return Boss->ActivatePattern(Pattern, Data.AbilityHandle) ? EStateTreeRunStatus::Running : EStateTreeRunStatus::Failed;
+	if (!Boss->ActivatePattern(Data.AIController->PendingPattern, Data.AbilityHandle))
+	{
+		Data.AIController->ClearPendingPattern(Data.AIController->DecisionInterval);
+		return EStateTreeRunStatus::Failed;
+	}
+	return EStateTreeRunStatus::Running;
 }
 
 EStateTreeRunStatus FBossAttackTask::Tick(FStateTreeExecutionContext& Context, float DeltaTime) const
@@ -141,5 +235,6 @@ void FBossAttackTask::ExitState(FStateTreeExecutionContext& Context, const FStat
 	if (ABossBaseCharacter* Boss = Data.AIController ? Cast<ABossBaseCharacter>(Data.AIController->GetPawn()) : nullptr)
 	{
 		Boss->GetAbilitySystemComponent()->CancelAbilityHandle(Data.AbilityHandle);
+		Data.AIController->ClearPendingPattern(Boss->WasLastPatternCancelled() ? Data.AIController->DecisionInterval : 0.0f);
 	}
 }

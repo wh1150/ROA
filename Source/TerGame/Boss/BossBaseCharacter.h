@@ -3,6 +3,7 @@
 #include "GameFramework/Character.h"
 #include "AbilitySystemInterface.h"
 #include "GameplayAbilitySpec.h"
+#include "Engine/DataTable.h"
 #include "BossBaseCharacter.generated.h"
 
 class UTerAbilitySystemComponent;
@@ -11,6 +12,7 @@ class UBossAttributeSet;
 class UBossPatternSelectorComponent;
 class UBossPatternData;
 class UMotionWarpingComponent;
+struct FBossBalanceTableRow;
 struct FOnAttributeChangeData;
 struct FAbilityEndedData;
 
@@ -42,6 +44,12 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
 	TObjectPtr<UTerAbilitySet> InitialAbilitySet;
 
+	// 보스별 공통 수치는 DT의 한 행에서 읽는다. 미지정이면 기존 BP 값을 사용한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
+	FDataTableRowHandle BalanceRow;
+
+	const FBossBalanceTableRow* GetBalanceValues() const;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss", meta=(ClampMin="1"))
 	float InitialHealth = 1000.0f;
 
@@ -62,7 +70,11 @@ public:
 	bool IsTrackingAttackTarget() const { return bTrackingAttackTarget; }
 
 	UFUNCTION(BlueprintCallable, Category="Boss")
-	void SetAttackTracking(bool bEnabled) { bTrackingAttackTarget = bEnabled; }
+	void SetAttackTracking(bool bEnabled);
+
+	void ConfigureAttackTracking(float TurnSpeed, float MaxAngle);
+	void TrackAttackTarget(float TargetYaw, float DefaultTurnSpeed, float DeltaSeconds);
+	bool IsPatternActive() const { return ActivePatternHandle.IsValid(); }
 
 	UFUNCTION(BlueprintCallable, Category="Boss")
 	void FinishStagger();
@@ -92,4 +104,7 @@ private:
 	bool bStaggered = false;
 	bool bTrackingAttackTarget = false;
 	bool bLastPatternCancelled = false;
+	float TrackingTurnSpeed = -1.0f;
+	float TrackingMaxAngle = 180.0f;
+	float TrackingAngleUsed = 0.0f;
 };

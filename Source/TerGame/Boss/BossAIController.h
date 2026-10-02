@@ -5,6 +5,7 @@
 
 class UStateTreeAIComponent;
 class UAnimMontage;
+class UBossPatternData;
 
 UENUM(BlueprintType)
 enum class EBossAction : uint8
@@ -45,6 +46,22 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss")
 	EBossAction DesiredAction = EBossAction::Inactive;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category="Boss")
+	TObjectPtr<UBossPatternData> PendingPattern;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss")
+	FString DecisionReason;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Decision", meta=(ClampMin="0.05"))
+	float DecisionInterval = 0.2f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Decision", meta=(ClampMin="0.1"))
+	float PreparationTimeout = 3.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Decision", meta=(ClampMin="0"))
+	float RearTargetHoldTime = 0.35f;
+
+	// 아래 공통값은 BalanceRow가 있으면 StartCombat 때 DT로 덮어쓴다. BP 기본값은 보존한다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss", meta=(ClampMin="0"))
 	float ApproachDistance = 600.0f;
 
@@ -61,6 +78,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss", meta=(ClampMin="0", ClampMax="180"))
 	float RepositionAngle = 100.0f;
 
+	// 회전 몽타주가 없을 때의 보정 속도(deg/s). 몽타주 회전은 재생 시간에 맞춘다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss", meta=(ClampMin="1"))
 	float TurnToTargetSpeed = 180.0f;
 
@@ -79,6 +97,14 @@ public:
 
 	void TurnTowardsTarget(float DeltaSeconds);
 
+	// 새 패턴은 완료/실패 후에 고른다. 준비 중에는 같은 예약을 유지한다.
+	UFUNCTION(BlueprintCallable, Category="Boss")
+	void DecideNextAction(bool bForce = false);
+
+	void ClearPendingPattern(float RetryDelay = 0.0f);
+	float GetPendingFacingTolerance() const;
+	float GetSpacingDistance(float Margin) const;
+
 	UFUNCTION(BlueprintCallable, Category="Boss")
 	void StartCombat(AActor* InTarget);
 
@@ -91,4 +117,8 @@ public:
 private:
 	void UpdateCombatContext();
 	bool bCombatActive = false;
+	double NextDecisionAt = 0.0;
+	double RetryDecisionAt = 0.0;
+	double PendingSince = 0.0;
+	double RearTargetSince = -1.0;
 };

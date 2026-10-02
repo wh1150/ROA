@@ -5,6 +5,10 @@
 #include "BossAttackAbility.generated.h"
 
 class UAnimMontage;
+class UAbilityTask_ApplyRootMotionConstantForce;
+
+UENUM(BlueprintType)
+enum class EBossAttackPhase : uint8 { Inactive, Preparation, Windup, Active, Recovery };
 
 // Montage 공격의 공통 실행 기반. 준비 이동/특수 판정은 파생 Ability에서 확장한다.
 UCLASS(Abstract, Blueprintable)
@@ -25,6 +29,38 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
 	bool bTrackDuringWindup = true;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss")
+	EBossAttackPhase AttackPhase = EBossAttackPhase::Inactive;
+
+	// 준비 이동이 필요한 공격만 지정한다. 가까운 타겟에게 준비 동작 후 본 공격을 재검사한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Preparation")
+	TObjectPtr<UAnimMontage> PreparationMontage;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Preparation", meta=(ClampMin="0"))
+	float PreparationMaxTargetDistance = 300.0f;
+
+	// 0이면 수치 이동을 사용하지 않는다. cm/s이며 Notify Movement 구간 동안만 적용한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Movement", meta=(ClampMin="0"))
+	float MovementSpeed = 0.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Movement")
+	FVector MovementDirection = FVector::ForwardVector;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Preparation", meta=(ClampMin="0"))
+	float PreparationMovementSpeed = 0.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Preparation")
+	FVector PreparationMovementDirection = -FVector::ForwardVector;
+
+	// -1은 보스 공통 회전 속도. MaxAngle은 한 추적 구간에서 누적 회전할 수 있는 각도다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Tracking", meta=(ClampMin="-1"))
+	float TrackingTurnSpeed = -1.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Tracking", meta=(ClampMin="0", ClampMax="180"))
+	float TrackingMaxAngle = 60.0f;
+
+	bool CanPrepareAtDistance(float Distance) const;
+
 	// Montage Notify가 보내는 Boss.Event 하위 이벤트. Hit/Parry 규칙은 실제 패턴에서 작성한다.
 	UFUNCTION(BlueprintImplementableEvent, Category="Boss")
 	void OnAttackEvent(const FGameplayEventData& EventData);
@@ -38,6 +74,20 @@ protected:
 	virtual void HandleBossEvent(const FGameplayEventData& EventData) {}
 
 private:
+	void PlayPatternMontage(UAnimMontage* Montage, bool bPreparation);
+	void StartAttackMontage();
+	void StartPatternMovement();
+	void StopPatternMovement();
+
+	UFUNCTION()
+	void OnPreparationCompleted();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAbilityTask_ApplyRootMotionConstantForce> MovementTask;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> PlayingMontage;
+	bool bPlayingPreparation = false;
 	UFUNCTION()
 	void OnMontageCompleted();
 
