@@ -2,6 +2,7 @@
 
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerPresentationComponent.h"
 #include "Player/TerPlayerState.h"
@@ -10,6 +11,7 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
 	PresentationComponent = CreateDefaultSubobject<UTerPresentationComponent>(TEXT("PresentationComponent"));
+	ComboComponent = CreateDefaultSubobject<UTerComboComponent>(TEXT("ComboComponent"));
 }
 
 UAbilitySystemComponent* ATerCharacter::GetAbilitySystemComponent() const
@@ -81,6 +83,7 @@ void ATerCharacter::UninitializeAbilitySystem()
 	}
 
 	AbilitySystemComponent->CancelAbilities();
+	ComboComponent->ResetCombo();
 	AbilitySystemComponent->RemoveAllGameplayCues();
 
 	if (AbilitySystemComponent->GetOwnerActor())

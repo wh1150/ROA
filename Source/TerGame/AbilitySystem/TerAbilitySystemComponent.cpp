@@ -2,6 +2,10 @@
 
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 
+#include "GameFramework/Actor.h"
+#include "Player/Combat/Abilities/TerGameplayAbility_Attack.h"
+#include "Player/Combat/Combo/TerComboComponent.h"
+
 void UTerAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag& InputTag)
 {
 	ABILITYLIST_SCOPE_LOCK();
@@ -13,6 +17,16 @@ void UTerAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag& Inpu
 	}
 
 	Spec->InputPressed = true;
+	if (Spec->Ability && Spec->Ability->IsA<UTerGameplayAbility_Attack>())
+	{
+		AActor* Avatar = GetAvatarActor();
+		UTerComboComponent* Combo = Avatar ? Avatar->FindComponentByClass<UTerComboComponent>() : nullptr;
+		if (Combo && Combo->IsAttacking())
+		{
+			Combo->QueueAttack(Spec->Handle);
+			return;
+		}
+	}
 	if (Spec->IsActive())
 	{
 		AbilitySpecInputPressed(*Spec);
