@@ -57,9 +57,6 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Combat")
 	FTerPlayerSpec Spec;
 
-	UPROPERTY(VisibleAnywhere, Category="Ter|Combat|Legacy", meta=(DisplayName="Legacy Player Spec"))
-	TObjectPtr<UTerPlayerSpecLegacy> PlayerSpec;
-
 	UPROPERTY(VisibleAnywhere, Category="Ter|AbilitySystem")
 	TObjectPtr<UTerAbilitySystemComponent> AbilitySystemComponent;
 
