@@ -3,6 +3,7 @@
 #include "GameFramework/Character.h"
 #include "AbilitySystemInterface.h"
 #include "GameplayAbilitySpec.h"
+#include "Engine/DataTable.h"
 #include "BossBaseCharacter.generated.h"
 
 class UTerAbilitySystemComponent;
@@ -10,6 +11,7 @@ class UTerAbilitySet;
 class UBossAttributeSet;
 class UBossPatternSelectorComponent;
 class UBossPatternData;
+struct FBossBalanceTableRow;
 struct FOnAttributeChangeData;
 struct FAbilityEndedData;
 
@@ -36,6 +38,12 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
 	TObjectPtr<UTerAbilitySet> InitialAbilitySet;
+
+	// 보스별 공통 수치는 DT의 한 행에서 읽는다. 미지정이면 기존 BP 값을 사용한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
+	FDataTableRowHandle BalanceRow;
+
+	const FBossBalanceTableRow* GetBalanceValues() const;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss", meta=(ClampMin="1"))
 	float InitialHealth = 1000.0f;

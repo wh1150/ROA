@@ -7,6 +7,7 @@
 #include "Boss/BossGameplayTags.h"
 #include "Boss/BossPatternData.h"
 #include "Boss/BossPatternSelectorComponent.h"
+#include "Boss/Data/BossBalanceData.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
 ABossBaseCharacter::ABossBaseCharacter()
@@ -26,9 +27,24 @@ UAbilitySystemComponent* ABossBaseCharacter::GetAbilitySystemComponent() const
 	return AbilitySystemComponent;
 }
 
+const FBossBalanceTableRow* ABossBaseCharacter::GetBalanceValues() const
+{
+	return BalanceRow.IsNull() ? nullptr : BalanceRow.GetRow<FBossBalanceTableRow>(TEXT("BossBalance"));
+}
+
 void ABossBaseCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	if (const FBossBalanceTableRow* Balance = GetBalanceValues())
+	{
+		const FBossBalanceTableRow& Values = *Balance;
+		InitialHealth = Values.MaxHealth;
+		InitialPoise = Values.MaxPoise;
+		GetCharacterMovement()->MaxWalkSpeed = Values.MoveSpeed;
+		GetCharacterMovement()->RotationRate.Yaw = Values.MoveRotationSpeed;
+		PatternSelector->RecentHistorySize = Values.RecentHistorySize;
+		PatternSelector->RecentPatternPenalty = Values.RecentPatternPenalty;
+	}
 	AbilitySystemComponent->InitAbilityActorInfo(this, this);
 	if (!HasAuthority())
 	{
@@ -83,7 +99,8 @@ void ABossBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 bool ABossBaseCharacter::ActivatePattern(UBossPatternData* Pattern, FGameplayAbilitySpecHandle& OutHandle)
 {
-	if (!HasAuthority() || bDead || bStaggered || !Pattern || !Pattern->AbilityClass || ActivePatternHandle.IsValid())
+	if (!HasAuthority() || bDead || bStaggered || !Pattern || !Pattern->AbilityClass || ActivePatternHandle.IsValid()
+		|| !PatternSelector->IsPatternCooldownReady(Pattern))
 	{
 		return false;
 	}

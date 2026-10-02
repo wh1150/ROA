@@ -28,9 +28,11 @@ public:
 	bool HasAvailablePattern(float DistanceToTarget, EBossPatternPurpose Purpose) const;
 
 	void RecordPattern(UBossPatternData* Pattern);
+	bool IsPatternCooldownReady(const UBossPatternData* Pattern) const;
 
 private:
 	float GetPatternWeight(const UBossPatternData* Pattern, float DistanceToTarget, EBossPatternPurpose Purpose) const;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UBossPatternData>> RecentPatterns;
+	TMap<TWeakObjectPtr<const UBossPatternData>, double> NextAllowedTimes;
 };

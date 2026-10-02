@@ -4,6 +4,7 @@
 #include "Boss/BossPatternData.h"
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 #include "Abilities/GameplayAbility.h"
+#include "Engine/World.h"
 
 UBossPatternSelectorComponent::UBossPatternSelectorComponent()
 {
@@ -18,7 +19,7 @@ float UBossPatternSelectorComponent::GetPatternWeight(const UBossPatternData* Pa
 	{
 		return 0.0f;
 	}
-	if (!Pattern || Pattern->Purpose != Purpose || !Pattern->AbilityClass || !ASC->HasAllMatchingGameplayTags(Pattern->RequiredTags)
+	if (!Pattern || !IsPatternCooldownReady(Pattern) || Pattern->Purpose != Purpose || !Pattern->AbilityClass || !ASC->HasAllMatchingGameplayTags(Pattern->RequiredTags)
 		|| ASC->HasAnyMatchingGameplayTags(Pattern->BlockedTags))
 	{
 		return 0.0f;
@@ -29,7 +30,7 @@ float UBossPatternSelectorComponent::GetPatternWeight(const UBossPatternData* Pa
 	}
 
 	FGameplayAbilitySpec* Spec = ASC->FindAbilitySpecFromClass(Pattern->AbilityClass);
-	// 같은 Ability를 동시에 두 번 실행하지 않는다. 쿨다운은 GAS만 관리한다.
+	// DA의 재선택 제한과 별도로 GAS 비용/쿨다운 조건도 검사한다.
 	if (!Spec || Spec->IsActive() || !Spec->Ability->CanActivateAbility(Spec->Handle, ASC->AbilityActorInfo.Get()))
 	{
 		return 0.0f;
@@ -84,6 +85,10 @@ UBossPatternData* UBossPatternSelectorComponent::SelectPattern(float DistanceToT
 
 void UBossPatternSelectorComponent::RecordPattern(UBossPatternData* Pattern)
 {
+	if (Pattern && Pattern->CooldownTime > 0.0f)
+	{
+		NextAllowedTimes.Add(Pattern, GetWorld()->GetTimeSeconds() + Pattern->CooldownTime);
+	}
 	if (Pattern && RecentHistorySize > 0)
 	{
 		RecentPatterns.Add(Pattern);
@@ -92,4 +97,10 @@ void UBossPatternSelectorComponent::RecordPattern(UBossPatternData* Pattern)
 			RecentPatterns.RemoveAt(0);
 		}
 	}
+}
+
+bool UBossPatternSelectorComponent::IsPatternCooldownReady(const UBossPatternData* Pattern) const
+{
+	const double* NextAllowed = NextAllowedTimes.Find(Pattern);
+	return !NextAllowed || (GetWorld() && GetWorld()->GetTimeSeconds() >= *NextAllowed);
 }

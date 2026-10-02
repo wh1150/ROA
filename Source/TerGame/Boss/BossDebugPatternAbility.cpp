@@ -3,6 +3,7 @@
 #include "Boss/BossAIController.h"
 #include "Boss/BossBaseCharacter.h"
 #include "Boss/BossGameplayTags.h"
+#include "Boss/BossPatternData.h"
 #include "AbilitySystemComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -63,8 +64,11 @@ void UBossDebugPatternAbility::ActivateAbility(const FGameplayAbilitySpecHandle 
 	}
 	TravelSpeed = RemainingTravel / FMath::Max(0.02f, ActionTime);
 	StartedAt = PreviousTickAt = GetWorld()->GetTimeSeconds();
-	// 테스트용 쿨다운. 실제 공격으로 교체할 때는 일반 Cooldown GE로 옮긴다.
-	NextAllowedAt = StartedAt + FMath::Max(0.0f, CooldownTime);
+	// DA 쿨다운을 지정하지 않은 기존 테스트 패턴의 기본값을 유지한다.
+	const FGameplayAbilitySpec* Spec = ActorInfo->AbilitySystemComponent->FindAbilitySpecFromHandle(Handle);
+	const UBossPatternData* Pattern = Spec ? Cast<UBossPatternData>(Spec->SourceObject.Get()) : nullptr;
+	// DA 쿨다운을 지정하면 Selector가 관리하므로 디버그 기본 쿨다운을 중복 적용하지 않는다.
+	NextAllowedAt = StartedAt + (Pattern && Pattern->CooldownTime > 0.0f ? 0.0f : FMath::Max(0.0f, CooldownTime));
 	PhaseIndex = 0;
 	PrintPhase(TEXT("Windup"));
 	GetWorld()->GetTimerManager().SetTimer(TickHandle, this, &ThisClass::TickPattern, 0.02f, true);

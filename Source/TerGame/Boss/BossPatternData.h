@@ -57,6 +57,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Selection", meta=(EditCondition="bUseHardRange", ClampMin="0"))
 	float HardMaxDistance = 1500.0f;
 
+	// 실행 성공 시점부터 적용되는 패턴별 재선택 제한. 0이면 기존 GA 쿨다운만 사용한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Selection", meta=(ClampMin="0"))
+	float CooldownTime = 0.0f;
+
 	// Phase 태그도 여기에 넣는다. 쿨다운/Ability 자체 조건은 GAS가 판정한다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Selection")
 	FGameplayTagContainer RequiredTags;

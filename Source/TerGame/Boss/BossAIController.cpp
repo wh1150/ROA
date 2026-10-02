@@ -2,6 +2,7 @@
 
 #include "Boss/BossBaseCharacter.h"
 #include "Boss/BossPatternSelectorComponent.h"
+#include "Boss/Data/BossBalanceData.h"
 #include "Components/StateTreeAIComponent.h"
 
 ABossAIController::ABossAIController()
@@ -22,6 +23,16 @@ void ABossAIController::StartCombat(AActor* InTarget)
 		return;
 	}
 	// 전투 시작 전에는 StateTree를 실행하지 않는다. 타겟은 아레나에서 명시적으로 전달한다.
+	if (const FBossBalanceTableRow* Balance = Boss->GetBalanceValues())
+	{
+		const FBossBalanceTableRow& Values = *Balance;
+		ApproachDistance = Values.ApproachDistance;
+		AttackTurnSpeed = Values.AttackTurnSpeed;
+		AttackFacingTolerance = Values.AttackFacingTolerance;
+		RepositionDistance = Values.RepositionDistance;
+		RepositionAngle = Values.RepositionAngle;
+		TurnToTargetSpeed = Values.TurnToTargetSpeed;
+	}
 	EndCombat();
 	TargetActor = InTarget;
 	bCombatActive = true;
