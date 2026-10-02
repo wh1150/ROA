@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Items/TerItemCommonSheetParser.h"
+#include "TerEquipmentSheetParser.h"
 
 #include "Items/TerItemRowData.h"
 #include "Parser/SheetDataTableUtils.h"
@@ -11,10 +11,8 @@
 
 namespace
 {
-	constexpr TCHAR ParserName[] = TEXT("TerItemCommonSheetParser");
+	constexpr TCHAR ParserName[] = TEXT("TerEquipmentSheetParser");
 	const FString RowNameHeader = TEXT("RowName");
-	const FString MaxStackCountHeader = TEXT("MaxStackCount");
-	const FString PriceHeader = TEXT("Price");
 
 	bool IsCompletelyEmptyRow(const TMap<FString, FString>& RowData)
 	{
@@ -30,7 +28,7 @@ namespace
 	}
 }
 
-bool UTerItemCommonSheetParser::OnParseComplete(FString& OutError)
+bool UTerEquipmentSheetParser::OnParseComplete(FString& OutError)
 {
 	SheetValidation::FParseReport Report;
 	SheetDataTableUtils::LogHeaders(ParserName, Headers);
@@ -39,18 +37,15 @@ bool UTerItemCommonSheetParser::OnParseComplete(FString& OutError)
 	if (!SheetDataTableUtils::ValidateTargetTable(
 		ParserName,
 		TargetTable,
-		FTerItemCommonRow::StaticStruct(),
+		FTerEquipmentRow::StaticStruct(),
 		TargetTableError))
 	{
 		Report.AddIssue(SheetValidation::EParseIssueSeverity::Error, TargetTableError);
 	}
 
-	SheetValidation::ValidateRequiredHeaders(
-		Headers,
-		{ RowNameHeader, MaxStackCountHeader, PriceHeader },
-		&Report);
+	SheetValidation::ValidateRequiredHeaders(Headers, { RowNameHeader }, &Report);
 
-	TMap<FName, FTerItemCommonRow> ParsedItemRows;
+	TMap<FName, FTerEquipmentRow> ParsedEquipmentRows;
 	for (int32 RowIndex = 0; RowIndex < ParsedRows.Num(); ++RowIndex)
 	{
 		const TMap<FString, FString>& RowData = ParsedRows[RowIndex];
@@ -61,32 +56,8 @@ bool UTerItemCommonSheetParser::OnParseComplete(FString& OutError)
 
 		SheetValidation::FSheetRowReader Reader(RowData, RowIndex, Report);
 		const FName RowName = Reader.GetRequiredName(RowNameHeader);
-		const int32 MaxStackCount = Reader.GetRequiredInt(MaxStackCountHeader);
-		const int32 Price = Reader.GetRequiredInt(PriceHeader);
 
-		if (Reader.IsValid() && MaxStackCount < 1)
-		{
-			Report.AddIssue(
-				SheetValidation::EParseIssueSeverity::Error,
-				TEXT("MaxStackCount는 1 이상이어야 합니다."),
-				RowIndex,
-				RowName,
-				MaxStackCountHeader,
-				FString::FromInt(MaxStackCount));
-		}
-
-		if (Reader.IsValid() && Price < 0)
-		{
-			Report.AddIssue(
-				SheetValidation::EParseIssueSeverity::Error,
-				TEXT("Price는 0 이상이어야 합니다."),
-				RowIndex,
-				RowName,
-				PriceHeader,
-				FString::FromInt(Price));
-		}
-
-		if (!RowName.IsNone() && ParsedItemRows.Contains(RowName))
+		if (!RowName.IsNone() && ParsedEquipmentRows.Contains(RowName))
 		{
 			Report.AddIssue(
 				SheetValidation::EParseIssueSeverity::Error,
@@ -97,22 +68,20 @@ bool UTerItemCommonSheetParser::OnParseComplete(FString& OutError)
 				RowName.ToString());
 		}
 
-		if (!Reader.IsValid() || RowName.IsNone() || MaxStackCount < 1 || Price < 0 || ParsedItemRows.Contains(RowName))
+		if (!Reader.IsValid() || RowName.IsNone() || ParsedEquipmentRows.Contains(RowName))
 		{
 			continue;
 		}
 
-		FTerItemCommonRow& ItemRow = ParsedItemRows.Add(RowName);
-		ItemRow.MaxStackCount = MaxStackCount;
-		ItemRow.Price = Price;
+		ParsedEquipmentRows.Add(RowName, FTerEquipmentRow());
 		Report.AddSuccess();
 	}
 
-	if (ParsedItemRows.IsEmpty())
+	if (ParsedEquipmentRows.IsEmpty())
 	{
 		Report.AddIssue(
 			SheetValidation::EParseIssueSeverity::Error,
-			TEXT("유효한 아이템 행이 없습니다."));
+			TEXT("유효한 장비 행이 없습니다."));
 	}
 
 	if (!SheetValidation::FinalizeParseReport(ParserName, Report, OutError))
@@ -122,7 +91,7 @@ bool UTerItemCommonSheetParser::OnParseComplete(FString& OutError)
 
 	{
 		SheetDataTableUtils::FScopedDataTableEditNotification EditNotification(TargetTable);
-		for (const TPair<FName, FTerItemCommonRow>& Pair : ParsedItemRows)
+		for (const TPair<FName, FTerEquipmentRow>& Pair : ParsedEquipmentRows)
 		{
 			TargetTable->AddRow(Pair.Key, Pair.Value);
 		}

@@ -16,3 +16,10 @@ struct TERGAME_API FTerItemCommonRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item", meta=(ClampMin="0", UIMin="0"))
 	int32 Price = 0;
 };
+
+/** Placeholder row for equipment sheet identity until equipment table data is defined. */
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerEquipmentRow : public FTableRowBase
+{
+	GENERATED_BODY()
+};

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AbilitySystemInterface.h"
+#include "Items/Equipment/TerEquipmentTypes.h"
 #include "ModularPlayerState.h"
 #include "TerPlayerState.generated.h"
 
@@ -8,6 +9,7 @@ class UAbilitySystemComponent;
 class UTerAbilitySet;
 class UTerAbilitySystemComponent;
 class UTerEquipmentManagerComponent;
+class UTerEquipmentDefinition;
 
 /**
  * Ter PlayerState owning the player's Ability System Component.
@@ -48,6 +50,14 @@ private:
 	/** Always-granted player abilities. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|AbilitySystem")
 	TArray<TObjectPtr<UTerAbilitySet>> AbilitySets;
+
+	/** Temporary debug-only gameplay entry scaffold. Replace with inventory/UI equipment selection. */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Equipment")
+	TObjectPtr<UTerEquipmentDefinition> DefaultWeaponDefinition;
+
+	/** Slot used exclusively by DefaultWeaponDefinition while the debug scaffold exists. */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Equipment")
+	ETerEquipmentSlot DefaultWeaponSlot = ETerEquipmentSlot::Weapon1;
 
 	bool bAbilitySetsGranted = false;
 };

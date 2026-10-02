@@ -3,6 +3,7 @@
 #include "AbilitySystem/TerAbilitySet.h"
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 #include "GameplayEffectTypes.h"
+#include "Items/Equipment/TerEquipmentDefinition.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 
 ATerPlayerState::ATerPlayerState(const FObjectInitializer& ObjectInitializer)
@@ -27,6 +28,12 @@ void ATerPlayerState::PostInitializeComponents()
 	check(AbilitySystemComponent);
 	AbilitySystemComponent->InitAbilityActorInfo(this, GetPawn());
 	GrantAbilitySets();
+
+	// Temporary debug-only gameplay entry scaffold. Inventory/UI equipment selection will replace this path.
+	if (HasAuthority() && DefaultWeaponDefinition && EquipmentManagerComponent)
+	{
+		EquipmentManagerComponent->ApplyEquipmentDefinition(DefaultWeaponSlot, DefaultWeaponDefinition);
+	}
 }
 
 void ATerPlayerState::GrantAbilitySets()
