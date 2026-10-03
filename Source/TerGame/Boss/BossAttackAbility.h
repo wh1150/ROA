@@ -2,10 +2,12 @@
 
 #include "AbilitySystem/TerGameplayAbility.h"
 #include "GameplayEffectTypes.h"
+#include "Boss/BossPrepareMovement.h"
 #include "BossAttackAbility.generated.h"
 
 class UAnimMontage;
 class UAbilityTask_ApplyRootMotionConstantForce;
+class UAbilityTask_ApplyRootMotionJumpForce;
 
 UENUM(BlueprintType)
 enum class EBossAttackPhase : uint8 { Inactive, Preparation, Windup, Active, Recovery };
@@ -31,6 +33,17 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss")
 	EBossAttackPhase AttackPhase = EBossAttackPhase::Inactive;
+
+	// 배열 순서대로 범위가 맞는 준비 동작 하나를 선택한다. 도약 중에는 다시 선택하지 않는다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Preparation")
+	TArray<FBossPrepareOption> PrepareOptions;
+
+	// Purpose=Reposition일 때 AttackMontage를 독립 도약으로 재생한다. 거리 0은 기존 몽타주만 재생.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Reposition")
+	EBossPrepareMove RepositionMove = EBossPrepareMove::FrontHop;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Reposition", meta=(ClampMin="0"))
+	float RepositionMoveDistance = 0.0f;
 
 	// 준비 이동이 필요한 공격만 지정한다. 가까운 타겟에게 준비 동작 후 본 공격을 재검사한다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Preparation")
@@ -74,6 +87,21 @@ protected:
 	virtual void HandleBossEvent(const FGameplayEventData& EventData) {}
 
 private:
+	const FBossPrepareOption* FindPrepareOption(float Distance) const;
+	void StartPrepareLeap();
+	void StopPrepareLeap();
+	UFUNCTION()
+	void OnPrepareLeapFinished();
+	void OnPrepareLeapTimeout();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAbilityTask_ApplyRootMotionJumpForce> PrepareJumpTask;
+	FBossLeapParams PrepareLeapParams;
+	FVector PrepareDirection = FVector::ZeroVector;
+	FTimerHandle PrepareLeapTimeout;
+	bool bLeapMontage = false;
+	bool bLeapStarted = false;
+
 	void PlayPatternMontage(UAnimMontage* Montage, bool bPreparation);
 	void StartAttackMontage();
 	void StartPatternMovement();

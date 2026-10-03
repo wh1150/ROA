@@ -26,9 +26,8 @@ float UBossPatternSelectorComponent::GetPatternWeight(const UBossPatternData* Pa
 		return 0.0f;
 	}
 	const UBossAttackAbility* Attack = Cast<UBossAttackAbility>(Pattern->AbilityClass->GetDefaultObject());
-	// 준비 몽타주가 있는 공격만 너무 가까운 시작 위치에서 거리 확보를 허용한다.
-	const bool bCanPrepare = Attack && Attack->CanPrepareAtDistance(DistanceToTarget)
-		&& DistanceToTarget < (Pattern->bUseHardRange ? Pattern->HardMinDistance : Pattern->IdealMinDistance);
+	// 해당 거리에서 준비 이동이 가능한 공격은 하드 범위 밖에서도 예약할 수 있다.
+	const bool bCanPrepare = Attack && Attack->CanPrepareAtDistance(DistanceToTarget);
 	if (!Pattern->IsInExecutionRange(DistanceToTarget) && !bCanPrepare)
 	{
 		return 0.0f;

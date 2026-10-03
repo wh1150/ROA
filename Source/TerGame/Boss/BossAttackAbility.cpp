@@ -7,8 +7,12 @@
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
 #include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
+#include "Abilities/Tasks/AbilityTask_ApplyRootMotionJumpForce.h"
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimInstance.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "TimerManager.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
 
@@ -58,6 +62,36 @@ void UBossAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle
 	EventTask->EventReceived.AddDynamic(this, &ThisClass::OnGameplayEvent);
 	EventTask->ReadyForActivation();
 	ABossAIController* AI = Cast<ABossAIController>(Boss->GetController());
+	const FGameplayAbilitySpec* Spec = GetCurrentAbilitySpec();
+	const UBossPatternData* Pattern = Spec ? Cast<UBossPatternData>(Spec->SourceObject.Get()) : nullptr;
+	if (Pattern && Pattern->Purpose == EBossPatternPurpose::Reposition && RepositionMoveDistance > 0.0f)
+	{
+		bLeapMontage = true;
+		PrepareLeapParams = BossPrepareMovement::FromDistance(RepositionMove, RepositionMoveDistance);
+		PrepareDirection = Boss->GetActorForwardVector().GetSafeNormal2D()
+			* (BossPrepareMovement::IsBackward(RepositionMove) ? -1.0f : 1.0f);
+		PlayPatternMontage(AttackMontage, false);
+		return;
+	}
+	const FVector Offset = AI && IsValid(AI->TargetActor)
+		? AI->TargetActor->GetActorLocation() - Boss->GetActorLocation() : FVector::ZeroVector;
+	if (const FBossPrepareOption* Option = AI && IsValid(AI->TargetActor) ? FindPrepareOption(Offset.Size2D()) : nullptr)
+	{
+		const float Tolerance = Pattern && Pattern->StartFacingTolerance >= 0.0f
+			? Pattern->StartFacingTolerance : AI->AttackFacingTolerance;
+		if (FMath::Abs(FMath::FindDeltaAngleDegrees(Boss->GetActorRotation().Yaw, Offset.Rotation().Yaw)) > FMath::Min(Tolerance, 30.0f))
+		{
+			EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+			return;
+		}
+		bLeapMontage = true;
+		PrepareLeapParams = BossPrepareMovement::ToTarget(Option->Move, Offset.Size2D(), Option->TargetDistance);
+		PrepareDirection = Offset.GetSafeNormal2D();
+		if (PrepareDirection.IsNearlyZero()) { PrepareDirection = Boss->GetActorForwardVector().GetSafeNormal2D(); }
+		if (BossPrepareMovement::IsBackward(Option->Move)) { PrepareDirection *= -1.0f; }
+		PlayPatternMontage(Option->Montage, true);
+		return;
+	}
 	if (AI && IsValid(AI->TargetActor)
 		&& CanPrepareAtDistance(FVector::Dist2D(Boss->GetActorLocation(), AI->TargetActor->GetActorLocation())))
 	{
@@ -68,7 +102,75 @@ void UBossAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle
 
 bool UBossAttackAbility::CanPrepareAtDistance(float Distance) const
 {
-	return PreparationMontage && Distance <= PreparationMaxTargetDistance;
+	return FindPrepareOption(Distance) || (PreparationMontage && Distance <= PreparationMaxTargetDistance);
+}
+
+const FBossPrepareOption* UBossAttackAbility::FindPrepareOption(float Distance) const
+{
+	for (const FBossPrepareOption& Option : PrepareOptions)
+	{
+		const float MoveDistance = BossPrepareMovement::IsBackward(Option.Move)
+			? Option.TargetDistance - Distance : Distance - Option.TargetDistance;
+		if (Option.Montage && !Option.Montage->HasRootMotion() && MoveDistance > 0.0f
+			&& Distance >= Option.MinTargetDistance && Distance <= Option.MaxTargetDistance)
+		{
+			return &Option;
+		}
+	}
+	return nullptr;
+}
+
+void UBossAttackAbility::StartPrepareLeap()
+{
+	ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
+	if (!Boss || !bLeapMontage || bLeapStarted || !PlayingMontage || PlayingMontage->HasRootMotion()) { return; }
+	bLeapStarted = true;
+	Boss->SetAttackTracking(false);
+	PrepareJumpTask = UAbilityTask_ApplyRootMotionJumpForce::ApplyRootMotionJumpForce(this, TEXT("BossPrepareLeap"),
+		PrepareDirection.Rotation(), PrepareLeapParams.Distance, PrepareLeapParams.Height, PrepareLeapParams.Duration,
+		0.8f, true, ERootMotionFinishVelocityMode::SetVelocity, FVector::ZeroVector, 0.0f, nullptr, nullptr);
+	PrepareJumpTask->OnFinish.AddDynamic(this, &ThisClass::OnPrepareLeapFinished);
+	PrepareJumpTask->ReadyForActivation();
+	if (UAnimInstance* Anim = Boss->GetMesh()->GetAnimInstance())
+	{
+		Anim->Montage_SetPlayRate(PlayingMontage, PrepareLeapParams.AnimAirSpan / PrepareLeapParams.Duration);
+	}
+	// 착지 없이 낙하하는 경우에도 Task와 공격 예약을 무기한 유지하지 않는다.
+	GetWorld()->GetTimerManager().SetTimer(PrepareLeapTimeout, this, &ThisClass::OnPrepareLeapTimeout, PrepareLeapParams.Duration + 1.0f, false);
+}
+
+void UBossAttackAbility::StopPrepareLeap()
+{
+	GetWorld()->GetTimerManager().ClearTimer(PrepareLeapTimeout);
+	if (PrepareJumpTask)
+	{
+		PrepareJumpTask->EndTask();
+		PrepareJumpTask = nullptr;
+	}
+	if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo()))
+	{
+		if (UAnimInstance* Anim = Boss->GetMesh()->GetAnimInstance()) { Anim->Montage_SetPlayRate(PlayingMontage, 1.0f); }
+	}
+}
+
+void UBossAttackAbility::OnPrepareLeapFinished()
+{
+	if (!IsActive() || !bLeapMontage) { return; }
+	StopPrepareLeap();
+	if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo()))
+	{
+		Boss->GetCharacterMovement()->StopMovementImmediately();
+		if (UAnimInstance* Anim = Boss->GetMesh()->GetAnimInstance())
+		{
+			const FName Section = Anim->Montage_GetCurrentSection(PlayingMontage);
+			if (Section == TEXT("Air") || Section == TEXT("Default")) { Anim->Montage_JumpToSection(TEXT("Land"), PlayingMontage); }
+		}
+	}
+}
+
+void UBossAttackAbility::OnPrepareLeapTimeout()
+{
+	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 }
 
 void UBossAttackAbility::PlayPatternMontage(UAnimMontage* Montage, bool bPreparation)
@@ -79,7 +181,7 @@ void UBossAttackAbility::PlayPatternMontage(UAnimMontage* Montage, bool bPrepara
 	// 루트 회전은 애니메이션이 소유한다. 수동 Yaw 보정을 같은 구간에 겹치지 않는다.
 	if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo()))
 	{
-		Boss->SetAttackTracking(bTrackDuringWindup && !Montage->HasRootMotion());
+		Boss->SetAttackTracking(!bLeapMontage && bTrackDuringWindup && !Montage->HasRootMotion());
 	}
 
 	UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
@@ -113,6 +215,15 @@ void UBossAttackAbility::StartAttackMontage()
 
 void UBossAttackAbility::OnPreparationCompleted()
 {
+	const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
+	if (bLeapMontage && (!bLeapStarted || !Boss || Boss->GetCharacterMovement()->IsFalling()))
+	{
+		OnMontageCancelled();
+		return;
+	}
+	StopPrepareLeap();
+	bLeapMontage = false;
+	bLeapStarted = false;
 	StopPatternMovement();
 	if (IsActive()) { StartAttackMontage(); }
 }
@@ -124,7 +235,7 @@ void UBossAttackAbility::StartPatternMovement()
 	const float Speed = bPlayingPreparation ? PreparationMovementSpeed : MovementSpeed;
 	const FVector LocalDirection = bPlayingPreparation ? PreparationMovementDirection : MovementDirection;
 	// 루트 이동이 있는 클립과 수치 이동을 겹치지 않는다. 이동 방향은 구간 시작 때 확정한다.
-	if (!Boss || Speed <= 0.0f || !PlayingMontage || PlayingMontage->HasRootMotion() || AttackPhase == EBossAttackPhase::Recovery) { return; }
+	if (!Boss || bLeapMontage || Speed <= 0.0f || !PlayingMontage || PlayingMontage->HasRootMotion() || AttackPhase == EBossAttackPhase::Recovery) { return; }
 	const FVector Direction = Boss->GetActorRotation().RotateVector(LocalDirection).GetSafeNormal2D();
 	if (Direction.IsNearlyZero()) { return; }
 	MovementTask = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(this, TEXT("BossPatternMovement"),
@@ -147,6 +258,14 @@ void UBossAttackAbility::StopPatternMovement()
 
 void UBossAttackAbility::OnGameplayEvent(FGameplayEventData EventData)
 {
+	if (bLeapMontage && EventData.EventTag == BossGameplayTags::Event_Prepare_LiftOff) { StartPrepareLeap(); }
+	if (bLeapMontage && EventData.EventTag == BossGameplayTags::Event_Prepare_Land)
+	{
+		if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo()))
+		{
+			if (UAnimInstance* Anim = Boss->GetMesh()->GetAnimInstance()) { Anim->Montage_SetPlayRate(PlayingMontage, 1.0f); }
+		}
+	}
 	if (EventData.EventTag == BossGameplayTags::Event_Commit || EventData.EventTag == BossGameplayTags::Event_Tracking_End
 		|| EventData.EventTag == BossGameplayTags::Event_Recovery)
 	{
@@ -155,7 +274,7 @@ void UBossAttackAbility::OnGameplayEvent(FGameplayEventData EventData)
 			Boss->SetAttackTracking(false);
 		}
 	}
-	else if (EventData.EventTag == BossGameplayTags::Event_Tracking_Begin && AttackPhase != EBossAttackPhase::Recovery
+	else if (!bLeapMontage && EventData.EventTag == BossGameplayTags::Event_Tracking_Begin && AttackPhase != EBossAttackPhase::Recovery
 		&& PlayingMontage && !PlayingMontage->HasRootMotion())
 	{
 		if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo())) { Boss->SetAttackTracking(true); }
@@ -174,6 +293,12 @@ void UBossAttackAbility::OnGameplayEvent(FGameplayEventData EventData)
 
 void UBossAttackAbility::OnMontageCompleted()
 {
+	const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
+	if (bLeapMontage && (!bLeapStarted || !Boss || Boss->GetCharacterMovement()->IsFalling()))
+	{
+		OnMontageCancelled();
+		return;
+	}
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 }
 
@@ -190,6 +315,9 @@ void UBossAttackAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 		return;
 	}
 	bEndingAttack = true;
+	StopPrepareLeap();
+	bLeapMontage = false;
+	bLeapStarted = false;
 	StopPatternMovement();
 	PlayingMontage = nullptr;
 	AttackPhase = EBossAttackPhase::Inactive;

@@ -20,4 +20,8 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category="Ter|Animation", meta=(DevelopmentOnly))
 	static int32 GetNotifyCount(UAnimMontage* Montage);
+
+	// Default -> Air -> Land를 연결하고 LiftOff/Land Notify를 갱신한다. 다른 Notify는 유지한다.
+	UFUNCTION(BlueprintCallable, Category="Ter|Animation", meta=(DevelopmentOnly))
+	static bool SetPrepareNotifies(UAnimMontage* Montage, float LiftOffTime, float LandTime);
 };

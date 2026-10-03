@@ -7,6 +7,8 @@ namespace BossGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(State_Staggered, "Boss.State.Staggered");
 	UE_DEFINE_GAMEPLAY_TAG(State_Dead, "Boss.State.Dead");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Commit, "Boss.Event.Commit");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Prepare_LiftOff, "Boss.Event.Prepare.LiftOff");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Prepare_Land, "Boss.Event.Prepare.Land");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Tracking_Begin, "Boss.Event.Tracking.Begin");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Tracking_End, "Boss.Event.Tracking.End");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Movement_Begin, "Boss.Event.Movement.Begin");

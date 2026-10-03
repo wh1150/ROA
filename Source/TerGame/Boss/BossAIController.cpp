@@ -1,4 +1,5 @@
 #include "Boss/BossAIController.h"
+#include "Boss/BossAttackAbility.h"
 
 #include "Boss/BossBaseCharacter.h"
 #include "Boss/BossPatternSelectorComponent.h"
@@ -140,8 +141,11 @@ void ABossAIController::ClearPendingPattern(float RetryDelay)
 
 float ABossAIController::GetPendingFacingTolerance() const
 {
-	return PendingPattern && PendingPattern->StartFacingTolerance >= 0.0f
+	const float Tolerance = PendingPattern && PendingPattern->StartFacingTolerance >= 0.0f
 		? PendingPattern->StartFacingTolerance : AttackFacingTolerance;
+	const UBossAttackAbility* Attack = PendingPattern && PendingPattern->AbilityClass
+		? Cast<UBossAttackAbility>(PendingPattern->AbilityClass->GetDefaultObject()) : nullptr;
+	return Attack && Attack->CanPrepareAtDistance(DistanceToTarget) ? FMath::Min(Tolerance, 30.0f) : Tolerance;
 }
 
 float ABossAIController::GetSpacingDistance(float Margin) const
@@ -207,12 +211,14 @@ void ABossAIController::DecideNextAction(bool bForce)
 		DecisionReason = DesiredAction == EBossAction::Approach ? TEXT("Closing combat distance") : TEXT("No ready pattern: waiting");
 		return;
 	}
+	const UBossAttackAbility* PendingAttack = Cast<UBossAttackAbility>(PendingPattern->AbilityClass->GetDefaultObject());
 	if (PendingPattern->Purpose == EBossPatternPurpose::Reposition)
 	{
 		DesiredAction = EBossAction::Reposition;
 		DecisionReason = TEXT("Rear target held: reposition reserved");
 	}
-	else if (DistanceToTarget > (PendingPattern->bUseHardRange
+	else if (!(PendingAttack && PendingAttack->CanPrepareAtDistance(DistanceToTarget))
+		&& DistanceToTarget > (PendingPattern->bUseHardRange
 		? FMath::Clamp(PendingPattern->IdealMaxDistance, PendingPattern->HardMinDistance, PendingPattern->HardMaxDistance)
 		: PendingPattern->IdealMaxDistance) + 40.0f)
 	{

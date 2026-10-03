@@ -25,7 +25,7 @@ namespace BossJumpDistanceTest
 	const TCHAR* BossClassPath = TEXT("/Game/Ter/Boss/Crunch/BP_BossCrunch.BP_BossCrunch_C");
 	// GA 이름이 바뀌어도 되도록 패턴 DA가 가리키는 Ability Class를 사용한다.
 	const TCHAR* PatternPath = TEXT("/Game/Ter/Boss/Crunch/Data/DA_Crunch_Heavy03.DA_Crunch_Heavy03");
-	// DA_Crunch_Heavy03의 선택 범위(5~15m)를 고르게 덮는다.
+	// 근거리 백도약 준비와 준비 없이 실행되는 경계를 함께 확인한다.
 	const float Distances[] = {500.0f, 750.0f, 1000.0f, 1250.0f, 1500.0f};
 	// Skew Warp의 착지 오차 허용치(cm). 보스 캡슐 반지름(약 112)보다 충분히 작다.
 	const float Tolerance = 50.0f;
@@ -56,6 +56,22 @@ public:
 			return false;
 		}
 		World->Tick(LEVELTICK_All, 1.0f / 60.0f);
+		const FGameplayAbilitySpec* Spec = Boss->GetAbilitySystemComponent()->FindAbilitySpecFromHandle(Handle);
+		const UBossAttackAbility* Ability = Spec ? Cast<UBossAttackAbility>(Spec->GetPrimaryInstance()) : nullptr;
+		// 본 공격의 상승/하강 분포는 백도약 준비가 끝난 위치를 기준으로 측정한다.
+		if (Ability && Ability->AttackPhase == EBossAttackPhase::Preparation)
+		{
+			if (++PreparationFrames < BossJumpDistanceTest::MaxFrames) { return false; }
+			Test->AddError(TEXT("Jump preparation did not finish"));
+			TearDown();
+			++Index;
+			return false;
+		}
+		if (bStartAttackMeasurement)
+		{
+			StartLocation = Boss->GetActorLocation();
+			bStartAttackMeasurement = false;
+		}
 		++Frames;
 		const float Height = Boss->GetActorLocation().Z - StartLocation.Z;
 		if (Height > MaxHeight)
@@ -75,7 +91,6 @@ public:
 			MaxHeightAfterLanding = FMath::Max(MaxHeightAfterLanding, Height);
 		}
 		bWasFlying = bFlying;
-		const FGameplayAbilitySpec* Spec = Boss->GetAbilitySystemComponent()->FindAbilitySpecFromHandle(Handle);
 		const bool bEnded = !Spec || !Spec->IsActive();
 		const bool bSettled = bEnded && Boss->GetCharacterMovement()->MovementMode == MOVE_Walking;
 		if (!bSettled && Frames < BossJumpDistanceTest::MaxFrames)
@@ -175,6 +190,8 @@ private:
 			return false;
 		}
 		Frames = 0;
+		PreparationFrames = 0;
+		bStartAttackMeasurement = true;
 		MaxHeight = 0.0f;
 		TravelAtApex = 0.0f;
 		bWasFlying = false;
@@ -209,6 +226,8 @@ private:
 	bool bWasFlying = false;
 	bool bFlightEnded = false;
 	int32 Frames = 0;
+	int32 PreparationFrames = 0;
+	bool bStartAttackMeasurement = true;
 	int32 Index = 0;
 };
 
