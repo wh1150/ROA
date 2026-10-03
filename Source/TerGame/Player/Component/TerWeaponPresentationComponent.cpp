@@ -197,13 +197,32 @@ void UTerWeaponPresentationComponent::RemovePresentedMesh(const ETerEquipmentSlo
 {
 	if (FTerPresentedMeshEntry* Entry = PresentedMeshes.Find(EquipmentSlot))
 	{
-		if (Entry->MeshComponent)
+		UMeshComponent* MeshComponent = Entry->MeshComponent;
+		if (Entry->PresentationState == ETerWeaponPresentationState::Action)
 		{
-			Entry->MeshComponent->DestroyComponent();
+			Entry->PresentationState = ETerWeaponPresentationState::Stowed;
+			if (ActionEquipmentSlot == EquipmentSlot)
+			{
+				ActionEquipmentSlot = ETerEquipmentSlot::None;
+			}
+			OnWeaponPresentationStateChanged.Broadcast(EquipmentSlot, ETerWeaponPresentationState::Stowed);
+			ReceiveWeaponPresentationStateChanged(EquipmentSlot, ETerWeaponPresentationState::Stowed);
 		}
-		PresentedMeshes.Remove(EquipmentSlot);
+		const FTerPresentedMeshEntry* CurrentEntry = PresentedMeshes.Find(EquipmentSlot);
+		if (CurrentEntry && CurrentEntry->MeshComponent == MeshComponent)
+		{
+			if (IsValid(MeshComponent))
+			{
+				MeshComponent->DestroyComponent();
+			}
+			PresentedMeshes.Remove(EquipmentSlot);
+		}
+		else if (IsValid(MeshComponent))
+		{
+			MeshComponent->DestroyComponent();
+		}
 	}
-	if (ActionEquipmentSlot == EquipmentSlot)
+	if (!PresentedMeshes.Contains(EquipmentSlot) && ActionEquipmentSlot == EquipmentSlot)
 	{
 		ActionEquipmentSlot = ETerEquipmentSlot::None;
 	}

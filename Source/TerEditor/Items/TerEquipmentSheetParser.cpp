@@ -40,7 +40,8 @@ bool UTerEquipmentSheetParser::OnParseComplete(FString& OutError)
 		FTerEquipmentRow::StaticStruct(),
 		TargetTableError))
 	{
-		Report.AddIssue(SheetValidation::EParseIssueSeverity::Error, TargetTableError);
+		OutError = MoveTemp(TargetTableError);
+		return false;
 	}
 
 	SheetValidation::ValidateRequiredHeaders(Headers, { RowNameHeader }, &Report);

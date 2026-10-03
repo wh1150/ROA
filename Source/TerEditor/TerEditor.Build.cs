@@ -13,8 +13,7 @@ public class TerEditor : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
-			"TerGame",
-			"GoogleSheetLoader"
+			"TerGame"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

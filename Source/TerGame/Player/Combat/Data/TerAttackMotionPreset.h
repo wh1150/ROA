@@ -20,18 +20,4 @@ public:
 	UTerAttackMotionData* GetAttackData(FGameplayTag AttackTag) const;
 
 	UTerAttackMotionPreset* CreateRuntimeCopy(UObject* Outer) const;
-
-private:
-	// Load-only fields for migrating existing presets into AttackMotionsByTag.
-	UPROPERTY()
-	TObjectPtr<UTerAttackMotionData> Weak1;
-
-	UPROPERTY()
-	TObjectPtr<UTerAttackMotionData> Weak2;
-
-	UPROPERTY()
-	TObjectPtr<UTerAttackMotionData> Strong1;
-
-	UPROPERTY()
-	TObjectPtr<UTerAttackMotionData> Strong2;
 };

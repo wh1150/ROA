@@ -53,11 +53,11 @@ private:
 	UPROPERTY()
 	TObjectPtr<const UTerItemInstance> SourceItemInstance;
 
-	/** Retains the source item and its instanced fragments after the bundle handle is released. */
+	/** Hard reference used after the request handle is released; AssetManager keeps the bundle loaded until explicit unload. */
 	UPROPERTY()
 	TObjectPtr<const UTerItemDefinition> SourceItemDefinition;
 
-	/** Retains the loaded mesh so presentation can be rebuilt after respawn. */
+	/** Hard reference used to rebuild presentation independently of the completed request handle. */
 	UPROPERTY()
 	TObjectPtr<UStaticMesh> ResolvedPresentationMesh;
 };

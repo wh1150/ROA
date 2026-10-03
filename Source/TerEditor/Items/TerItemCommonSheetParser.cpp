@@ -42,7 +42,8 @@ bool UTerItemCommonSheetParser::OnParseComplete(FString& OutError)
 		FTerItemCommonRow::StaticStruct(),
 		TargetTableError))
 	{
-		Report.AddIssue(SheetValidation::EParseIssueSeverity::Error, TargetTableError);
+		OutError = MoveTemp(TargetTableError);
+		return false;
 	}
 
 	SheetValidation::ValidateRequiredHeaders(

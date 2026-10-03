@@ -40,7 +40,8 @@ public:
 	void RefreshEquipmentPresentation();
 
 private:
-	void HandleItemDefinitionLoaded(ETerEquipmentSlot EquipmentSlot, uint32 LoadRevision);
+	void HandleItemDefinitionLoaded(TSharedPtr<FStreamableHandle> LoadHandle, ETerEquipmentSlot EquipmentSlot, uint32 LoadRevision);
+	void HandleItemDefinitionLoadCanceled(TSharedPtr<FStreamableHandle> LoadHandle, ETerEquipmentSlot EquipmentSlot, uint32 LoadRevision);
 	bool CommitLoadedItemDefinition(ETerEquipmentSlot EquipmentSlot, const UTerItemDefinition* ItemDefinition);
 	bool ApplyEquipmentPresentation(ETerEquipmentSlot EquipmentSlot, const UTerEquipmentInstance* EquipmentInstance);
 	void CancelEquipmentLoad(ETerEquipmentSlot EquipmentSlot);

@@ -51,10 +51,21 @@ bool UTerEquipmentManagerComponent::ApplyItemDefinition(const UTerItemDefinition
 	PendingItemDefinitions.Add(EquipmentSlot, ItemDefinition);
 
 	const TArray<FName> BundlesToLoad = { FTerBundles::Equipped };
+	FAssetManagerLoadParams LoadParams;
+	LoadParams.OnComplete = FStreamableDelegateWithHandle::CreateUObject(
+		this,
+		&ThisClass::HandleItemDefinitionLoaded,
+		EquipmentSlot,
+		LoadRevision);
+	LoadParams.OnCancel = FStreamableDelegateWithHandle::CreateUObject(
+		this,
+		&ThisClass::HandleItemDefinitionLoadCanceled,
+		EquipmentSlot,
+		LoadRevision);
 	TSharedPtr<FStreamableHandle> LoadHandle = UTerAssetManager::Get().LoadPrimaryAsset(
 		ItemId,
 		BundlesToLoad,
-		FStreamableDelegate::CreateUObject(this, &ThisClass::HandleItemDefinitionLoaded, EquipmentSlot, LoadRevision));
+		MoveTemp(LoadParams));
 	if (!PendingItemDefinitions.Contains(EquipmentSlot))
 	{
 		return GetItemDefinition(EquipmentSlot) == ItemDefinition;
@@ -64,7 +75,7 @@ bool UTerEquipmentManagerComponent::ApplyItemDefinition(const UTerItemDefinition
 		EquipmentLoadHandles.Add(EquipmentSlot, MoveTemp(LoadHandle));
 		return true;
 	}
-	HandleItemDefinitionLoaded(EquipmentSlot, LoadRevision);
+	HandleItemDefinitionLoaded(nullptr, EquipmentSlot, LoadRevision);
 	return GetItemDefinition(EquipmentSlot) == ItemDefinition;
 }
 
@@ -124,8 +135,12 @@ void UTerEquipmentManagerComponent::RefreshEquipmentPresentation()
 	}
 }
 
-void UTerEquipmentManagerComponent::HandleItemDefinitionLoaded(const ETerEquipmentSlot EquipmentSlot, const uint32 LoadRevision)
+void UTerEquipmentManagerComponent::HandleItemDefinitionLoaded(
+	TSharedPtr<FStreamableHandle> LoadHandle,
+	const ETerEquipmentSlot EquipmentSlot,
+	const uint32 LoadRevision)
 {
+	(void)LoadHandle;
 	const uint32* CurrentRevision = EquipmentLoadRevisions.Find(EquipmentSlot);
 	if (!CurrentRevision || *CurrentRevision != LoadRevision)
 	{
@@ -142,6 +157,22 @@ void UTerEquipmentManagerComponent::HandleItemDefinitionLoaded(const ETerEquipme
 		PendingItemDefinitions.Remove(EquipmentSlot);
 	}
 	ReleaseCompletedEquipmentLoad(EquipmentSlot);
+}
+
+void UTerEquipmentManagerComponent::HandleItemDefinitionLoadCanceled(
+	TSharedPtr<FStreamableHandle> LoadHandle,
+	const ETerEquipmentSlot EquipmentSlot,
+	const uint32 LoadRevision)
+{
+	(void)LoadHandle;
+	const uint32* CurrentRevision = EquipmentLoadRevisions.Find(EquipmentSlot);
+	if (!CurrentRevision || *CurrentRevision != LoadRevision)
+	{
+		return;
+	}
+
+	PendingItemDefinitions.Remove(EquipmentSlot);
+	EquipmentLoadHandles.Remove(EquipmentSlot);
 }
 
 bool UTerEquipmentManagerComponent::CommitLoadedItemDefinition(const ETerEquipmentSlot EquipmentSlot, const UTerItemDefinition* ItemDefinition)
@@ -235,14 +266,14 @@ FGameplayTag UTerEquipmentManagerComponent::GetEquippedTagForSlot(const ETerEqui
 
 void UTerEquipmentManagerComponent::CancelEquipmentLoad(const ETerEquipmentSlot EquipmentSlot)
 {
-	if (TSharedPtr<FStreamableHandle>* Handle = EquipmentLoadHandles.Find(EquipmentSlot))
+	TSharedPtr<FStreamableHandle> Handle;
+	if (EquipmentLoadHandles.RemoveAndCopyValue(EquipmentSlot, Handle))
 	{
-		if (Handle->IsValid())
+		if (Handle.IsValid())
 		{
-			(*Handle)->CancelHandle();
-			(*Handle)->ReleaseHandle();
+			Handle->CancelHandle();
+			Handle->ReleaseHandle();
 		}
-		EquipmentLoadHandles.Remove(EquipmentSlot);
 	}
 }
 

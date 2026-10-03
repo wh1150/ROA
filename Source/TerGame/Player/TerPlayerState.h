@@ -46,7 +46,6 @@ public:
 
 	void ClearAttackPresetForSlot(ETerEquipmentSlot EquipmentSlot);
 
-	UFUNCTION(BlueprintCallable, Category="Ter|Combat")
 	void ResetCurrentAttackPreset();
 
 	/** Grants AbilitySets on authority. Safe to call on every ASC init and possession; grants only once. */
