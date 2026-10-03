@@ -60,6 +60,10 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	{
 		return;
 	}
+	if (ATerCharacter* Character = Cast<ATerCharacter>(Avatar))
+	{
+		Character->SetActorRotation(FRotator(0.0, Character->GetControlRotation().Yaw, 0.0));
+	}
 	UAbilityTask_PlayMontageAndWait* Task = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
 		this, NAME_None, AttackData->Montage, 1.0f, NAME_None, true, 1.0f, 0.0f, true);
 	Task->OnCompleted.AddDynamic(this, &ThisClass::OnMontageCompleted);
