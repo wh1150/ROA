@@ -100,12 +100,6 @@ bool UTerWeaponPresentationComponent::SetWeaponPresentationState(
 	const ETerEquipmentSlot EquipmentSlot,
 	const ETerWeaponPresentationState PresentationState)
 {
-	FTerPresentedMeshEntry* Entry = PresentedMeshes.Find(EquipmentSlot);
-	if (!Entry || !Entry->MeshComponent)
-	{
-		return false;
-	}
-
 	if (PresentationState == ETerWeaponPresentationState::Action &&
 		ActionEquipmentSlot != ETerEquipmentSlot::None && ActionEquipmentSlot != EquipmentSlot)
 	{
@@ -113,6 +107,12 @@ bool UTerWeaponPresentationComponent::SetWeaponPresentationState(
 		{
 			return false;
 		}
+	}
+
+	FTerPresentedMeshEntry* Entry = PresentedMeshes.Find(EquipmentSlot);
+	if (!Entry || !Entry->MeshComponent)
+	{
+		return false;
 	}
 
 	if (Entry->PresentationState == PresentationState)

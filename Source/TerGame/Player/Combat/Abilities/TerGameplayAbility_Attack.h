@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AbilitySystem/TerGameplayAbility.h"
+#include "Items/Equipment/TerEquipmentTypes.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerGameplayAbility_Attack.generated.h"
 
@@ -40,4 +41,5 @@ private:
 	void OnMontageCancelled();
 
 	TWeakObjectPtr<UTerComboComponent> ActiveCombo;
+	ETerEquipmentSlot ActiveEquipmentSlot = ETerEquipmentSlot::None;
 };
