@@ -17,4 +17,15 @@ UCLASS(ClassGroup=(Custom), meta=(BlueprintSpawnableComponent))
 class TERGAME_API UTerAbilitySystemComponent : public UAbilitySystemComponent
 {
 	GENERATED_BODY()
+
+public:
+	/** Activates the first spec carrying InputTag, or forwards the press when it is already active. */
+	void AbilityInputTagPressed(const FGameplayTag& InputTag);
+
+	/** Forwards the release to the first spec carrying InputTag when it is active. */
+	void AbilityInputTagReleased(const FGameplayTag& InputTag);
+
+private:
+	FGameplayAbilitySpec* FindAbilitySpecForInputTag(const FGameplayTag& InputTag);
+	FPredictionKey GetActivationPredictionKey(const FGameplayAbilitySpec& Spec) const;
 };

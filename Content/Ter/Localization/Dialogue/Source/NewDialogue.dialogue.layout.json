@@ -1,0 +1,21 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "NewDialogue",
+	"nodes": [
+		{
+			"nodeId": "Node.482111B04FF9F650D47591BBD8DF2AB0",
+			"x": -32,
+			"y": -144
+		},
+		{
+			"nodeId": "Node.End",
+			"x": 300,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": -192,
+			"y": 0
+		}
+	]
+}

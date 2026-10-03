@@ -1,0 +1,11 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "TerAttackTypes.generated.h"
+
+UENUM(BlueprintType)
+enum class ETerAttackInput : uint8
+{
+	Weak,
+	Strong
+};

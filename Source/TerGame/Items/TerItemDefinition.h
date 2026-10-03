@@ -1,0 +1,68 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Engine/DataAsset.h"
+#include "Engine/DataTable.h"
+#include "GameplayTagContainer.h"
+#include "Templates/SubclassOf.h"
+#include "TerItemDefinition.generated.h"
+
+class UTerItemFragment;
+struct FTerItemCommonRow;
+
+UCLASS(BlueprintType, Const, NotBlueprintable)
+class TERGAME_API UTerItemDefinition : public UPrimaryDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item", meta=(Categories="Ter.Item.Category"))
+	FGameplayTag ItemCategory;
+
+	/** Row in the item common table. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Data", meta=(RowType="/Script/TerGame.TerItemCommonRow"))
+	FDataTableRowHandle CommonDataRow;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Text")
+	FText DisplayNameText;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Text")
+	FText DescriptionText;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Instanced, Category="Item")
+	TArray<TObjectPtr<UTerItemFragment>> Fragments;
+
+	/** Returns the selected item common DataTable row name. */
+	UFUNCTION(BlueprintPure, Category="Item")
+	FName GetRowName() const { return CommonDataRow.RowName; }
+
+	/** Returns the common table row, or nullptr when the row is missing. */
+	const FTerItemCommonRow* GetCommonData() const;
+
+	/** Returns the table MaxStackCount, or 1 when the common row is missing. */
+	UFUNCTION(BlueprintPure, Category="Item")
+	int32 GetMaxStackCount() const;
+
+	UFUNCTION(BlueprintPure, Category="Item")
+	int32 GetPrice() const;
+
+	UFUNCTION(BlueprintPure, Category="Item")
+	FText GetDisplayName() const { return DisplayNameText; }
+
+	UFUNCTION(BlueprintPure, Category="Item")
+	FText GetDescription() const { return DescriptionText; }
+
+	UFUNCTION(BlueprintPure, Category="Item", meta=(DeterminesOutputType="FragmentClass"))
+	const UTerItemFragment* FindFragmentByClass(TSubclassOf<UTerItemFragment> FragmentClass) const;
+
+	template <typename FragmentType>
+	const FragmentType* FindFragment() const
+	{
+		return Cast<FragmentType>(FindFragmentByClass(FragmentType::StaticClass()));
+	}
+
+#if WITH_EDITOR
+	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+#endif
+};
