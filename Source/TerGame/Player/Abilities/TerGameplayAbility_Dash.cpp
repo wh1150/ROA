@@ -6,7 +6,7 @@
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
-#include "Player/Data/TerLocomotionData.h"
+#include "Player/Data/TerCharacterMovementProfile.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
 
@@ -28,7 +28,7 @@ bool UTerGameplayAbility_Dash::CanActivateAbility(const FGameplayAbilitySpecHand
 	const ATerCharacter* Character = Cast<ATerCharacter>(ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr);
 	const UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
 	const UTerComboComponent* Combo = Character ? Character->GetComboComponent() : nullptr;
-	const UTerLocomotionData* Data = Movement ? Movement->GetLocomotionData() : nullptr;
+	const UTerCharacterMovementProfile* Data = Movement ? Movement->GetLocomotionData() : nullptr;
 	return Movement && Movement->IsMovingOnGround() && !Movement->IsDashing() &&
 		Data && Data->DashSpeed > 0.0f && Data->DashDuration > 0.0f && Combo &&
 		Combo->CanDash();
@@ -41,7 +41,7 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 	ATerCharacter* Character = Cast<ATerCharacter>(ActorInfo->AvatarActor.Get());
 	UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
 	UTerComboComponent* Combo = Character ? Character->GetComboComponent() : nullptr;
-	const UTerLocomotionData* Data = Movement ? Movement->GetLocomotionData() : nullptr;
+	const UTerCharacterMovementProfile* Data = Movement ? Movement->GetLocomotionData() : nullptr;
 	if (!Movement || !Combo || !Data || !CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);

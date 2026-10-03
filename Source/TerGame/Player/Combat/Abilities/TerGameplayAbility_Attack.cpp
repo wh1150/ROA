@@ -62,7 +62,7 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	}
 	if (ATerCharacter* Character = Cast<ATerCharacter>(Avatar))
 	{
-		Character->SetActorRotation(FRotator(0.0, Character->GetControlRotation().Yaw, 0.0));
+		Character->GetTerCharacterMovement()->BeginAttackRotation();
 	}
 	UAbilityTask_PlayMontageAndWait* Task = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
 		this, NAME_None, AttackData->Montage, 1.0f, NAME_None, true, 1.0f, 0.0f, true);
@@ -109,6 +109,10 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 	}
 	if (Combo)
 	{
+		if (ATerCharacter* Character = Cast<ATerCharacter>(Combo->GetOwner()))
+		{
+			Character->GetTerCharacterMovement()->EndAttackRotation();
+		}
 		Combo->OnTransitionReady.RemoveAll(this);
 		Combo->OnCanMove.RemoveAll(this);
 		Combo->OnMovementRequested.RemoveAll(this);

@@ -7,7 +7,7 @@
 class UCurveFloat;
 class UEnhancedInputComponent;
 class UInputAction;
-class UTerLocomotionData;
+class UTerCharacterMovementProfile;
 struct FTerDirectionalSpeeds;
 
 UENUM(BlueprintType)
@@ -59,7 +59,7 @@ public:
 		const UInputAction* WorldSpaceMoveAction, const UInputAction* SprintAction);
 
 	UFUNCTION(BlueprintPure, Category="Ter|Locomotion")
-	const UTerLocomotionData* GetLocomotionData() const;
+	const UTerCharacterMovementProfile* GetLocomotionData() const;
 
 	FVector2D GetMovementInputScaleValue(const FVector2D& Input) const;
 	bool HasMovementInput() const;
@@ -68,6 +68,8 @@ public:
 	void ToggleWalk();
 	void ToggleStrafe();
 	void SetAimRequested(bool bRequested);
+	void BeginAttackRotation() { bAttackRotationAllowed = true; }
+	void EndAttackRotation() { bAttackRotationAllowed = false; }
 	bool StartDash(const FVector& Direction, float Speed, float Duration, const UCurveFloat* SpeedCurve);
 	void EndDash(bool bRequestSprint);
 
@@ -112,7 +114,7 @@ private:
 	void SetStateTag(FGameplayTag& CurrentTag, const FGameplayTag& NewTag);
 
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Locomotion")
-	TObjectPtr<UTerLocomotionData> LocomotionData;
+	TObjectPtr<UTerCharacterMovementProfile> LocomotionData;
 
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Locomotion")
 	ETerMovementStickMode MovementStickMode = ETerMovementStickMode::FixedSpeedSingleGait;
@@ -140,6 +142,7 @@ private:
 
 	TWeakObjectPtr<UEnhancedInputComponent> LocomotionInputComponent;
 	bool bIsDashing = false;
+	bool bAttackRotationAllowed = false;
 	FVector DashDirection = FVector::ZeroVector;
 	FVector2D DashLocalDirection = FVector2D::ZeroVector;
 	float DashBaseSpeed = 0.0f;

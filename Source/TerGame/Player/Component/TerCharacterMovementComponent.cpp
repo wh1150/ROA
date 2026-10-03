@@ -8,13 +8,13 @@
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
-#include "Player/Data/TerLocomotionData.h"
+#include "Player/Data/TerCharacterMovementProfile.h"
 #include "Player/TerPlayerTags.h"
 #include "UObject/UObjectGlobals.h"
 
-const UTerLocomotionData* UTerCharacterMovementComponent::GetLocomotionData() const
+const UTerCharacterMovementProfile* UTerCharacterMovementComponent::GetLocomotionData() const
 {
-	return LocomotionData ? LocomotionData.Get() : GetDefault<UTerLocomotionData>();
+	return LocomotionData ? LocomotionData.Get() : GetDefault<UTerCharacterMovementProfile>();
 }
 
 void UTerCharacterMovementComponent::InitializeLocomotion(UEnhancedInputComponent* InputComponent,
@@ -204,6 +204,13 @@ void UTerCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 	if (LocomotionInputComponent.IsValid() && HasValidData() && !ShouldSkipUpdate(DeltaTime))
 	{
 		UpdateLocomotion(CharacterOwner->GetPendingMovementInputVector());
+		if (bAttackRotationAllowed && !bIsDashing)
+		{
+			FRotator Rotation = UpdatedComponent->GetComponentRotation();
+			Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, CharacterOwner->GetControlRotation().Yaw,
+				GetLocomotionData()->AttackRotationSpeed * DeltaTime);
+			MoveUpdatedComponent(FVector::ZeroVector, Rotation, false);
+		}
 	}
 
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
@@ -222,10 +229,10 @@ void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInpu
 		bUseControllerDesiredRotation = false;
 		bOrientRotationToMovement = false;
 	}
-	RotationRate = FRotator(0.0, IsFalling() ? 200.0 : -1.0, 0.0);
+	const UTerCharacterMovementProfile* Data = GetLocomotionData();
+	RotationRate = FRotator(0.0, IsFalling() ? 200.0 : Data->NormalRotationSpeed, 0.0);
 
 	Gait = CalculateDesiredGait(PendingInput);
-	const UTerLocomotionData* Data = GetLocomotionData();
 	const FTerDirectionalSpeeds& Speeds = Gait == ETerLocomotionGait::Walk ? Data->WalkSpeeds :
 		Gait == ETerLocomotionGait::Sprint ? Data->SprintSpeeds : Data->RunSpeeds;
 

@@ -4,6 +4,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
 #include "TerAttackTraceComponent.h"
 #include "TerAttackTraceData.h"
 
@@ -23,6 +24,11 @@ UTerAttackTraceComponent* UTerAnimNotifyState_AttackTrace::FindTraceComponent(US
 void UTerAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference)
 {
+	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
+	if (UTerCharacterMovementComponent* Movement = Owner ? Owner->FindComponentByClass<UTerCharacterMovementComponent>() : nullptr)
+	{
+		Movement->EndAttackRotation();
+	}
 	if (!MeshComp || !MeshComp->GetOwner() || !TraceData)
 	{
 		return;
