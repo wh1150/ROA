@@ -6,6 +6,8 @@
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerComboComponent.generated.h"
 
+class UAbilitySystemComponent;
+
 UENUM(BlueprintType)
 enum class ETerComboState : uint8
 {
@@ -27,10 +29,16 @@ public:
 	FGameplayTag ResolveAttack(ETerAttackInput Input) const;
 
 	UFUNCTION(BlueprintPure, Category="Combat|Combo")
-	bool IsAttacking() const { return bAttacking; }
+	bool IsAttacking() const;
 
 	UFUNCTION(BlueprintPure, Category="Combat|Combo")
-	ETerComboState GetComboState() const { return ComboState; }
+	FGameplayTag GetActionState() const { return ActionState; }
+
+	UFUNCTION(BlueprintPure, Category="Combat|Combo")
+	FGameplayTagContainer GetActionWindows() const { return ActionWindows; }
+
+	UFUNCTION(BlueprintPure, Category="Combat|Combo")
+	ETerComboState GetComboState() const;
 
 	UFUNCTION(BlueprintPure, Category="Combat|Combo")
 	bool IsInputBufferOpen() const;
@@ -48,19 +56,27 @@ public:
 	void OpenTransition();
 	void EnterCanMove();
 
+	UFUNCTION(BlueprintCallable, Category="Combat|Combo")
+	bool RequestMovement();
+
 	FSimpleMulticastDelegate OnTransitionReady;
 	FSimpleMulticastDelegate OnCanMove;
+	FSimpleMulticastDelegate OnMovementRequested;
 
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	UPROPERTY(VisibleInstanceOnly, Category="Combat|Combo")
-	ETerComboState ComboState = ETerComboState::CanMove;
+	FGameplayTag ActionState;
+
+	UPROPERTY(VisibleInstanceOnly, Category="Combat|Combo")
+	FGameplayTagContainer ActionWindows;
+
+	void SetActionState(FGameplayTag State, const FGameplayTagContainer& Windows);
 
 	TArray<ETerAttackInput> AttackHistory;
 	ETerAttackInput CurrentAttackInput = ETerAttackInput::Weak;
 	FGameplayAbilitySpecHandle PendingAbility;
-	bool bAttacking = false;
-	bool bDiscardAttackResult = false;
+	TWeakObjectPtr<UAbilitySystemComponent> StateAbilitySystem;
 };

@@ -5,6 +5,7 @@
 #include "GameplayAbilitySpec.h"
 #include "Items/TerItemTags.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
+#include "Player/TerPlayerTags.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FTerComboStateTransitionsTest,
@@ -50,18 +51,18 @@ bool FTerComboStateTransitionsTest::RunTest(const FString& Parameters)
 	Combo->OpenInputBuffer();
 	Combo->QueueAttack(WeakAbility);
 	Combo->EnterCanMove();
-	TestEqual(TEXT("CanMove requests attack cleanup"), CanMoveCount, 1);
-	TestTrue(TEXT("CanMove changes state immediately"), Combo->GetComboState() == ETerComboState::CanMove);
-	TestEqual(TEXT("CanMove clears history immediately"), Combo->GetComboIndex(), 0);
-	TestFalse(TEXT("CanMove disables reservation"), Combo->IsInputBufferOpen());
-	TestFalse(TEXT("CanMove discards the queued input"), Combo->FinishAttack(false).IsValid());
-	TestEqual(TEXT("Late completion cannot restore history"), Combo->GetComboIndex(), 0);
+	TestEqual(TEXT("CanMove consumes a reserved attack"), TransitionCount, 3);
+	TestEqual(TEXT("A reserved attack takes precedence over held movement"), CanMoveCount, 0);
+	TestTrue(TEXT("A reserved attack transitions instead of entering CanMove"), Combo->GetComboState() == ETerComboState::ComboTransition);
+	TestEqual(TEXT("A reserved attack keeps the combo history"), Combo->GetComboIndex(), 2);
+	TestTrue(TEXT("CanMove returns the reserved attack"), Combo->FinishAttack(false) == WeakAbility);
+	TestEqual(TEXT("A completed burst clears history"), Combo->GetComboIndex(), 0);
 
 	Combo->BeginAttack(ETerAttackInput::Weak);
 	Combo->OpenInputBuffer();
 	Combo->QueueAttack(WeakAbility);
-	TestFalse(TEXT("Completion without a transition notify discards reservation"), Combo->FinishAttack(false).IsValid());
-	TestTrue(TEXT("Natural completion enters CanMove"), Combo->GetComboState() == ETerComboState::CanMove);
+	TestFalse(TEXT("Completion before transition discards the reservation"), Combo->FinishAttack(false).IsValid());
+	TestEqual(TEXT("Completion clears history"), Combo->GetComboIndex(), 0);
 
 	Combo->BeginAttack(ETerAttackInput::Weak);
 	Combo->OpenInputBuffer();
@@ -77,6 +78,61 @@ bool FTerComboStateTransitionsTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Completion after reset does not advance"), Combo->FinishAttack(false).IsValid());
 	Combo->OnTransitionReady.Clear();
 	Combo->OnCanMove.Clear();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FTerComboCanMoveTest,
+	"Ter.Combat.CanMove",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerComboCanMoveTest::RunTest(const FString& Parameters)
+{
+	UTerComboComponent* Combo = NewObject<UTerComboComponent>();
+	const FGameplayAbilitySpecHandle NextAbility = FGameplayAbilitySpec(UGameplayAbility::StaticClass()).Handle;
+	int32 TransitionCount = 0;
+	int32 CanMoveCount = 0;
+	Combo->OnTransitionReady.AddLambda([&TransitionCount]() { ++TransitionCount; });
+	Combo->OnCanMove.AddLambda([&CanMoveCount]() { ++CanMoveCount; });
+	Combo->OnMovementRequested.AddLambda([Combo]() { Combo->FinishAttack(true); });
+
+	Combo->BeginAttack(ETerAttackInput::Weak);
+	TestTrue(TEXT("Attack has the shared action tag"), Combo->GetActionState() == TerPlayerTags::State_Action_Attack);
+	TestFalse(TEXT("Movement is blocked before CanMove"), Combo->RequestMovement());
+	Combo->EnterCanMove();
+	Combo->EnterCanMove();
+	TestEqual(TEXT("CanMove notification is emitted once"), CanMoveCount, 1);
+	TestTrue(TEXT("CanMove without input keeps the attack active"), Combo->IsAttacking());
+	TestEqual(TEXT("CanMove without input does not transition"), TransitionCount, 0);
+	TestTrue(TEXT("CanMove opens the shared movement window"), Combo->GetActionWindows().HasTagExact(TerPlayerTags::Phase_Attack_CanMove));
+	TestTrue(TEXT("Movement request ends the attack once allowed"), Combo->RequestMovement());
+	TestFalse(TEXT("Movement clears the action tag"), Combo->GetActionState().IsValid());
+	TestTrue(TEXT("Movement clears all attack windows"), Combo->GetActionWindows().IsEmpty());
+
+	Combo->BeginAttack(ETerAttackInput::Weak);
+	Combo->OpenInputBuffer();
+	Combo->QueueAttack(NextAbility);
+	Combo->OpenTransition();
+	TestTrue(TEXT("Transition continues the combo"), Combo->FinishAttack(false) == NextAbility);
+	TestEqual(TEXT("Transition advances history"), Combo->GetComboIndex(), 1);
+	Combo->BeginAttack(ETerAttackInput::Strong);
+	Combo->EnterCanMove();
+	TestEqual(TEXT("CanMove resets combo history"), Combo->GetComboIndex(), 0);
+	TestTrue(TEXT("An attack after CanMove resolves step one"), Combo->ResolveAttack(ETerAttackInput::Strong) == TerItemTags::Equipment_GreatSword_Attack1);
+	TestTrue(TEXT("CanMove accepts a new attack"), Combo->IsInputBufferOpen());
+	Combo->QueueAttack(NextAbility);
+	TestEqual(TEXT("Input during CanMove transitions immediately"), TransitionCount, 2);
+	TestTrue(TEXT("CanMove returns the requested ability"), Combo->FinishAttack(false) == NextAbility);
+	TestEqual(TEXT("An attack from CanMove does not advance history"), Combo->GetComboIndex(), 0);
+
+	Combo->BeginAttack(ETerAttackInput::Weak);
+	Combo->EnterCanMove();
+	Combo->OpenInputBuffer();
+	Combo->OpenTransition();
+	TestTrue(TEXT("Late attack notifies cannot leave CanMove"), Combo->GetComboState() == ETerComboState::CanMove);
+	Combo->OnTransitionReady.Clear();
+	Combo->OnCanMove.Clear();
+	Combo->OnMovementRequested.Clear();
 	return true;
 }
 

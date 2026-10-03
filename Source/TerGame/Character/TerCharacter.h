@@ -9,6 +9,9 @@ class UTerAbilitySystemComponent;
 class UTerCharacterMovementComponent;
 class UTerWeaponPresentationComponent;
 class UTerComboComponent;
+class UTerAttackTraceComponent;
+class UInputAction;
+struct FInputActionValue;
 
 /**
  * Ter player character. The PlayerState owns the Ability System Component;
@@ -38,7 +41,11 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerComboComponent* GetComboComponent() const { return ComboComponent; }
 
+	UFUNCTION(BlueprintPure, Category="Ter|Combat")
+	UTerAttackTraceComponent* GetAttackTraceComponent() const { return AttackTraceComponent; }
+
 	//~APawn interface
+	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 	virtual void PossessedBy(AController* NewController) override;
 	virtual void UnPossessed() override;
 	virtual void OnRep_PlayerState() override;
@@ -48,8 +55,36 @@ private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerComboComponent> ComboComponent;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerAttackTraceComponent> AttackTraceComponent;
+
 	void InitializeAbilitySystem();
 	void UninitializeAbilitySystem();
+
+	void Input_Move(const FInputActionValue& Value);
+	void Input_MoveWorldSpace(const FInputActionValue& Value);
+	void Input_Sprint(const FInputActionValue& Value);
+	void Input_Walk();
+	void Input_Strafe();
+	void Input_Aim(const FInputActionValue& Value);
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
+	TObjectPtr<const UInputAction> MoveInputAction;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
+	TObjectPtr<const UInputAction> MoveWorldSpaceInputAction;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
+	TObjectPtr<const UInputAction> SprintInputAction;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
+	TObjectPtr<const UInputAction> WalkInputAction;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
+	TObjectPtr<const UInputAction> StrafeInputAction;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
+	TObjectPtr<const UInputAction> AimInputAction;
 
 	UPROPERTY(VisibleAnywhere, Category="Ter|Presentation")
 	TObjectPtr<UTerWeaponPresentationComponent> WeaponPresentationComponent;

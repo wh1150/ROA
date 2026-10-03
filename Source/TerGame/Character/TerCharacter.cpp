@@ -1,7 +1,10 @@
 #include "Character/TerCharacter.h"
 
 #include "AbilitySystem/TerAbilitySystemComponent.h"
+#include "EnhancedInputComponent.h"
+#include "InputActionValue.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
@@ -12,6 +15,7 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 {
 	WeaponPresentationComponent = CreateDefaultSubobject<UTerWeaponPresentationComponent>(TEXT("PresentationComponent"));
 	ComboComponent = CreateDefaultSubobject<UTerComboComponent>(TEXT("ComboComponent"));
+	AttackTraceComponent = CreateDefaultSubobject<UTerAttackTraceComponent>(TEXT("AttackTraceComponent"));
 }
 
 UAbilitySystemComponent* ATerCharacter::GetAbilitySystemComponent() const
@@ -28,6 +32,87 @@ UTerAbilitySystemComponent* ATerCharacter::GetTerAbilitySystemComponent() const
 UTerCharacterMovementComponent* ATerCharacter::GetTerCharacterMovement() const
 {
 	return Cast<UTerCharacterMovementComponent>(GetCharacterMovement());
+}
+
+void ATerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
+{
+	Super::SetupPlayerInputComponent(PlayerInputComponent);
+
+	UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent);
+	UTerCharacterMovementComponent* Movement = GetTerCharacterMovement();
+	if (!EnhancedInputComponent || !Movement || !MoveInputAction)
+	{
+		return;
+	}
+
+	EnhancedInputComponent->BindActionValue(MoveInputAction);
+	EnhancedInputComponent->BindAction(MoveInputAction, ETriggerEvent::Triggered, this, &ThisClass::Input_Move);
+	if (MoveWorldSpaceInputAction)
+	{
+		EnhancedInputComponent->BindActionValue(MoveWorldSpaceInputAction);
+		EnhancedInputComponent->BindAction(MoveWorldSpaceInputAction, ETriggerEvent::Triggered, this, &ThisClass::Input_MoveWorldSpace);
+	}
+	if (SprintInputAction)
+	{
+		EnhancedInputComponent->BindAction(SprintInputAction, ETriggerEvent::Triggered, this, &ThisClass::Input_Sprint);
+	}
+	if (WalkInputAction)
+	{
+		EnhancedInputComponent->BindAction(WalkInputAction, ETriggerEvent::Triggered, this, &ThisClass::Input_Walk);
+	}
+	if (StrafeInputAction)
+	{
+		EnhancedInputComponent->BindAction(StrafeInputAction, ETriggerEvent::Triggered, this, &ThisClass::Input_Strafe);
+	}
+	if (AimInputAction)
+	{
+		EnhancedInputComponent->BindAction(AimInputAction, ETriggerEvent::Triggered, this, &ThisClass::Input_Aim);
+	}
+
+	Movement->InitializeLocomotion(EnhancedInputComponent, MoveInputAction, MoveWorldSpaceInputAction);
+}
+
+void ATerCharacter::Input_Move(const FInputActionValue& Value)
+{
+	if (Value.Get<FVector2D>().IsNearlyZero() || !ComboComponent->RequestMovement())
+	{
+		return;
+	}
+	const FVector2D Input = GetTerCharacterMovement()->GetMovementInputScaleValue(Value.Get<FVector2D>());
+	const FRotator YawRotation(0.0, GetControlRotation().Yaw, 0.0);
+	AddMovementInput(FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y), Input.X);
+	AddMovementInput(FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X), Input.Y);
+}
+
+void ATerCharacter::Input_MoveWorldSpace(const FInputActionValue& Value)
+{
+	if (Value.Get<FVector2D>().IsNearlyZero() || !ComboComponent->RequestMovement())
+	{
+		return;
+	}
+	const FVector2D Input = Value.Get<FVector2D>().GetSafeNormal();
+	AddMovementInput(FVector::RightVector, Input.X);
+	AddMovementInput(FVector::ForwardVector, Input.Y);
+}
+
+void ATerCharacter::Input_Sprint(const FInputActionValue& Value)
+{
+	GetTerCharacterMovement()->SetSprintRequested(Value.Get<bool>());
+}
+
+void ATerCharacter::Input_Walk()
+{
+	GetTerCharacterMovement()->ToggleWalk();
+}
+
+void ATerCharacter::Input_Strafe()
+{
+	GetTerCharacterMovement()->ToggleStrafe();
+}
+
+void ATerCharacter::Input_Aim(const FInputActionValue& Value)
+{
+	GetTerCharacterMovement()->SetAimRequested(Value.Get<bool>());
 }
 
 void ATerCharacter::PossessedBy(AController* NewController)
@@ -84,6 +169,7 @@ void ATerCharacter::UninitializeAbilitySystem()
 
 	AbilitySystemComponent->CancelAbilities();
 	ComboComponent->ResetCombo();
+	GetTerCharacterMovement()->ClearStateTags();
 	AbilitySystemComponent->RemoveAllGameplayCues();
 
 	if (AbilitySystemComponent->GetOwnerActor())
