@@ -1,6 +1,11 @@
 #include "TerComboComponent.h"
 
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "Items/TerItemTags.h"
+#include "Player/TerPlayerActionStateMessage.h"
+#include "Player/TerPlayerTags.h"
 
 UTerComboComponent::UTerComboComponent()
 {
@@ -37,28 +42,41 @@ FGameplayTag UTerComboComponent::ResolveAttack(const ETerAttackInput Input) cons
 
 bool UTerComboComponent::IsInputBufferOpen() const
 {
-	return bAttacking && !bDiscardAttackResult &&
-		(ComboState == ETerComboState::InputBuffer || ComboState == ETerComboState::ComboTransition);
+	return IsAttacking() && ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_PreInput);
+}
+
+bool UTerComboComponent::IsAttacking() const
+{
+	return ActionState == TerPlayerTags::State_Action_Attack;
+}
+
+ETerComboState UTerComboComponent::GetComboState() const
+{
+	if (!IsAttacking() || ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_CanMove))
+	{
+		return ETerComboState::CanMove;
+	}
+	if (ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_Transition))
+	{
+		return ETerComboState::ComboTransition;
+	}
+	return IsInputBufferOpen() ? ETerComboState::InputBuffer : ETerComboState::Attacking;
 }
 
 void UTerComboComponent::BeginAttack(const ETerAttackInput AttackInput)
 {
 	CurrentAttackInput = AttackInput;
-	bAttacking = true;
-	ComboState = ETerComboState::Attacking;
-	bDiscardAttackResult = false;
 	PendingAbility = FGameplayAbilitySpecHandle();
+	SetActionState(TerPlayerTags::State_Action_Attack, FGameplayTagContainer());
 }
 
 FGameplayAbilitySpecHandle UTerComboComponent::FinishAttack(bool bWasCancelled)
 {
-	if (!bAttacking)
+	if (!IsAttacking())
 	{
 		return FGameplayAbilitySpecHandle();
 	}
-	bAttacking = false;
-	if (bWasCancelled || bDiscardAttackResult || ComboState != ETerComboState::ComboTransition ||
-		!PendingAbility.IsValid())
+	if (bWasCancelled || !ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_Transition) || !PendingAbility.IsValid())
 	{
 		ResetCombo();
 		return FGameplayAbilitySpecHandle();
@@ -66,10 +84,18 @@ FGameplayAbilitySpecHandle UTerComboComponent::FinishAttack(bool bWasCancelled)
 
 	const FGameplayAbilitySpecHandle NextAbility = PendingAbility;
 	PendingAbility = FGameplayAbilitySpecHandle();
-	AttackHistory.Add(CurrentAttackInput);
+	// CanMove already reset the combo, so an attack from it starts a new one.
+	if (!ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_CanMove))
+	{
+		AttackHistory.Add(CurrentAttackInput);
+	}
 	if (AttackHistory.Num() == 3)
 	{
 		ResetCombo();
+	}
+	else
+	{
+		SetActionState(FGameplayTag(), FGameplayTagContainer());
 	}
 	return NextAbility;
 }
@@ -79,7 +105,7 @@ void UTerComboComponent::QueueAttack(FGameplayAbilitySpecHandle AbilityHandle)
 	if (IsInputBufferOpen())
 	{
 		PendingAbility = AbilityHandle;
-		if (ComboState == ETerComboState::ComboTransition)
+		if (ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_Transition))
 		{
 			OnTransitionReady.Broadcast();
 		}
@@ -88,19 +114,21 @@ void UTerComboComponent::QueueAttack(FGameplayAbilitySpecHandle AbilityHandle)
 
 void UTerComboComponent::OpenInputBuffer()
 {
-	if (bAttacking && !bDiscardAttackResult && ComboState == ETerComboState::Attacking)
+	if (IsAttacking() && ActionWindows.IsEmpty())
 	{
-		ComboState = ETerComboState::InputBuffer;
+		SetActionState(ActionState, FGameplayTagContainer(TerPlayerTags::Phase_Attack_PreInput));
 	}
 }
 
 void UTerComboComponent::OpenTransition()
 {
-	if (bAttacking && !bDiscardAttackResult &&
-		(ComboState == ETerComboState::Attacking || ComboState == ETerComboState::InputBuffer))
+	if (IsAttacking() && !ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_Transition))
 	{
-		ComboState = ETerComboState::ComboTransition;
-		if (PendingAbility.IsValid())
+		FGameplayTagContainer Windows = ActionWindows;
+		Windows.AddTag(TerPlayerTags::Phase_Attack_PreInput);
+		Windows.AddTag(TerPlayerTags::Phase_Attack_Transition);
+		SetActionState(ActionState, Windows);
+		if (IsAttacking() && PendingAbility.IsValid())
 		{
 			OnTransitionReady.Broadcast();
 		}
@@ -109,16 +137,89 @@ void UTerComboComponent::OpenTransition()
 
 void UTerComboComponent::EnterCanMove()
 {
-	ResetCombo();
-	OnCanMove.Broadcast();
+	if (!IsAttacking() || ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_CanMove))
+	{
+		return;
+	}
+	if (PendingAbility.IsValid())
+	{
+		OpenTransition();
+		return;
+	}
+	AttackHistory.Reset();
+	FGameplayTagContainer Windows = ActionWindows;
+	Windows.AddTag(TerPlayerTags::Phase_Attack_PreInput);
+	Windows.AddTag(TerPlayerTags::Phase_Attack_Transition);
+	Windows.AddTag(TerPlayerTags::Phase_Attack_CanMove);
+	SetActionState(ActionState, Windows);
+	if (IsAttacking() && ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_CanMove))
+	{
+		OnCanMove.Broadcast();
+	}
+}
+
+bool UTerComboComponent::RequestMovement()
+{
+	if (IsAttacking() && !ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_CanMove))
+	{
+		return false;
+	}
+	if (IsAttacking())
+	{
+		OnMovementRequested.Broadcast();
+	}
+	return !IsAttacking();
 }
 
 void UTerComboComponent::ResetCombo()
 {
 	AttackHistory.Reset();
 	PendingAbility = FGameplayAbilitySpecHandle();
-	ComboState = ETerComboState::CanMove;
-	bDiscardAttackResult = bAttacking;
+	SetActionState(FGameplayTag(), FGameplayTagContainer());
+}
+
+void UTerComboComponent::SetActionState(FGameplayTag State, const FGameplayTagContainer& Windows)
+{
+	if (ActionState == State && ActionWindows == Windows)
+	{
+		return;
+	}
+	FTerPlayerActionStateMessage Message;
+	Message.Character = GetOwner();
+	Message.PreviousState = ActionState;
+	Message.PreviousWindows = ActionWindows;
+	Message.State = State;
+	Message.Windows = Windows;
+	ActionState = State;
+	ActionWindows = Windows;
+
+	if (!StateAbilitySystem.IsValid())
+	{
+		StateAbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
+	}
+	if (UAbilitySystemComponent* AbilitySystem = StateAbilitySystem.Get())
+	{
+		FGameplayTagContainer PreviousTags = Message.PreviousWindows;
+		if (Message.PreviousState.IsValid())
+		{
+			PreviousTags.AddTag(Message.PreviousState);
+		}
+		FGameplayTagContainer CurrentTags = Message.Windows;
+		if (State.IsValid())
+		{
+			CurrentTags.AddTag(State);
+		}
+		FGameplayTagContainer RemovedTags = PreviousTags;
+		RemovedTags.RemoveTags(CurrentTags);
+		FGameplayTagContainer AddedTags = CurrentTags;
+		AddedTags.RemoveTags(PreviousTags);
+		AbilitySystem->RemoveLooseGameplayTags(RemovedTags);
+		AbilitySystem->AddLooseGameplayTags(AddedTags);
+	}
+	if (GetWorld() && UGameplayMessageSubsystem::HasInstance(this))
+	{
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::Message_Player_ActionStateChanged, Message);
+	}
 }
 
 void UTerComboComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)

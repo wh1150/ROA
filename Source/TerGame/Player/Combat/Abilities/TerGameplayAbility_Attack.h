@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AbilitySystem/TerGameplayAbility.h"
+#include "Engine/TimerHandle.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerGameplayAbility_Attack.generated.h"
 
@@ -32,6 +33,8 @@ protected:
 
 private:
 	void OnTransitionReady();
+	void OnCanMove();
+	void CheckMontageEnd();
 
 	UFUNCTION()
 	void OnMontageCompleted();
@@ -40,4 +43,5 @@ private:
 	void OnMontageCancelled();
 
 	TWeakObjectPtr<UTerComboComponent> ActiveCombo;
+	FTimerHandle MontageEndTimer;
 };
