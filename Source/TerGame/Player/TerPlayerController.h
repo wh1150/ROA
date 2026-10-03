@@ -44,6 +44,7 @@ private:
 
 	void Input_AbilityInputTagPressed(FGameplayTag InputTag);
 	void Input_AbilityInputTagReleased(FGameplayTag InputTag);
+	void Input_LockOn();
 
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
 	TObjectPtr<const UTerInputConfig> InputConfig;

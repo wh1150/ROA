@@ -1,15 +1,19 @@
 #include "Player/TerPlayerController.h"
 
 #include "AbilitySystem/TerAbilitySystemComponent.h"
+#include "Camera/TerPlayerCameraManager.h"
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "Player/Component/TerCombatComponent.h"
 #include "Player/Input/TerInputConfig.h"
 #include "Player/TerPlayerState.h"
+#include "Player/TerPlayerTags.h"
 
 ATerPlayerController::ATerPlayerController(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+	PlayerCameraManagerClass = ATerPlayerCameraManager::StaticClass();
 }
 
 UAbilitySystemComponent* ATerPlayerController::GetAbilitySystemComponent() const
@@ -41,6 +45,14 @@ void ATerPlayerController::SetupInputComponent()
 			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Started, this, &ThisClass::Input_AbilityInputTagPressed, Action.InputTag);
 			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Completed, this, &ThisClass::Input_AbilityInputTagReleased, Action.InputTag);
 			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Canceled, this, &ThisClass::Input_AbilityInputTagReleased, Action.InputTag);
+		}
+	}
+
+	for (const FTerInputAction& Action : InputConfig->NativeInputActions)
+	{
+		if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_LockOn)
+		{
+			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Started, this, &ThisClass::Input_LockOn);
 		}
 	}
 }
@@ -108,5 +120,14 @@ void ATerPlayerController::Input_AbilityInputTagReleased(FGameplayTag InputTag)
 	if (UTerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent())
 	{
 		AbilitySystemComponent->AbilityInputTagReleased(InputTag);
+	}
+}
+
+void ATerPlayerController::Input_LockOn()
+{
+	const APawn* ControlledPawn = GetPawn();
+	if (UTerCombatComponent* CombatComponent = ControlledPawn ? ControlledPawn->FindComponentByClass<UTerCombatComponent>() : nullptr)
+	{
+		CombatComponent->ToggleLockOn();
 	}
 }
