@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Engine/DataAsset.h"
-#include "TerLocomotionData.generated.h"
+#include "TerCharacterMovementProfile.generated.h"
 
 class UCurveFloat;
 
@@ -25,12 +25,12 @@ struct TERGAME_API FTerDirectionalSpeeds
 };
 
 UCLASS(BlueprintType, Const)
-class TERGAME_API UTerLocomotionData : public UDataAsset
+class TERGAME_API UTerCharacterMovementProfile : public UDataAsset
 {
 	GENERATED_BODY()
 
 public:
-	UTerLocomotionData();
+	UTerCharacterMovementProfile();
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Speeds")
 	FTerDirectionalSpeeds WalkSpeeds = FTerDirectionalSpeeds(200.0f, 180.0f, 150.0f);
@@ -46,6 +46,12 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Speeds")
 	TObjectPtr<UCurveFloat> StrafeSpeedMapCurve;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rotation", meta=(ClampMin="0.0", Units="deg/s"))
+	float NormalRotationSpeed = 540.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rotation", meta=(ClampMin="0.0", Units="deg/s"))
+	float AttackRotationSpeed = 1080.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Acceleration", meta=(ClampMin="0.0", Units="cm/s^2"))
 	float MaxAcceleration = 800.0f;

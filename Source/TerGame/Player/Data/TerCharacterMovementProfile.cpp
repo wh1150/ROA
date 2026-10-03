@@ -1,9 +1,9 @@
-#include "Player/Data/TerLocomotionData.h"
+#include "Player/Data/TerCharacterMovementProfile.h"
 
 #include "Curves/CurveFloat.h"
 #include "UObject/ConstructorHelpers.h"
 
-UTerLocomotionData::UTerLocomotionData()
+UTerCharacterMovementProfile::UTerCharacterMovementProfile()
 {
 	static ConstructorHelpers::FObjectFinder<UCurveFloat> StrafeSpeedCurve(
 		TEXT("/Game/GASP/Blueprints/Data/Curve_StrafeSpeedMap.Curve_StrafeSpeedMap"));
