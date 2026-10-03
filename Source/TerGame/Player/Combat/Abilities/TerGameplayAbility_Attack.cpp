@@ -2,12 +2,18 @@
 
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "AbilitySystemComponent.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Character/TerCharacter.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Combat/Data/TerAttackMotionData.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerState.h"
+#include "TimerManager.h"
 #include "Items/TerItemTags.h"
 #include "TerLogChannels.h"
 
@@ -82,7 +88,13 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	ActiveCombo = Combo;
 	ActiveEquipmentSlot = EquipmentSlot;
 	Combo->OnTransitionReady.AddUObject(this, &ThisClass::OnTransitionReady);
+	Combo->OnCanMove.AddUObject(this, &ThisClass::OnCanMove);
+	Combo->OnMovementRequested.AddUObject(this, &ThisClass::OnMontageCancelled);
 	Combo->BeginAttack(AttackInput);
+	if (!IsActive() || ActiveCombo.Get() != Combo)
+	{
+		return;
+	}
 	if (!SetWeaponPresentationState(Avatar, EquipmentSlot, ETerWeaponPresentationState::Action))
 	{
 		UE_LOG(LogTer, Verbose, TEXT("Could not set weapon presentation to Action for '%s'."), *AttackTag.ToString());
@@ -93,6 +105,20 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	Task->OnInterrupted.AddDynamic(this, &ThisClass::OnMontageCancelled);
 	Task->OnCancelled.AddDynamic(this, &ThisClass::OnMontageCancelled);
 	Task->ReadyForActivation();
+	if (!IsActive() || ActiveCombo.Get() != Combo)
+	{
+		return;
+	}
+	UAnimInstance* AnimInstance = ActorInfo->GetAnimInstance();
+	FAnimMontageInstance* MontageInstance = AnimInstance ? AnimInstance->GetActiveInstanceForMontage(AttackData->Montage) : nullptr;
+	if (!MontageInstance)
+	{
+		OnMontageCancelled();
+		return;
+	}
+	// Hold only this playback instance; the shared montage asset is unchanged.
+	MontageInstance->bEnableAutoBlendOut = false;
+	GetWorld()->GetTimerManager().SetTimer(MontageEndTimer, this, &ThisClass::CheckMontageEnd, 0.02f, true);
 }
 
 void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Handle,
@@ -114,9 +140,15 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 	ActiveEquipmentSlot = ETerEquipmentSlot::None;
 	UTerComboComponent* Combo = ActiveCombo.Get();
 	ActiveCombo.Reset();
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(MontageEndTimer);
+	}
 	if (Combo)
 	{
 		Combo->OnTransitionReady.RemoveAll(this);
+		Combo->OnCanMove.RemoveAll(this);
+		Combo->OnMovementRequested.RemoveAll(this);
 		if (UTerAttackTraceComponent* Trace = Combo->GetOwner()->FindComponentByClass<UTerAttackTraceComponent>())
 		{
 			Trace->EndTrace();
@@ -141,6 +173,37 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 void UTerGameplayAbility_Attack::OnTransitionReady()
 {
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+}
+
+void UTerGameplayAbility_Attack::OnCanMove()
+{
+	const ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo());
+	const UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
+	if (Movement && Movement->HasMovementInput())
+	{
+		if (UTerComboComponent* Combo = ActiveCombo.Get())
+		{
+			Combo->RequestMovement();
+		}
+	}
+}
+
+void UTerGameplayAbility_Attack::CheckMontageEnd()
+{
+	UTerComboComponent* Combo = ActiveCombo.Get();
+	UAnimInstance* AnimInstance = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
+	FAnimMontageInstance* Instance = AnimInstance ? AnimInstance->GetActiveInstanceForMontage(GetCurrentMontage()) : nullptr;
+	if (!Combo || !Combo->IsAttacking() || !Instance || Instance->IsStopped())
+	{
+		OnMontageCancelled();
+		return;
+	}
+	if (Instance->IsPlaying())
+	{
+		return;
+	}
+	GetWorld()->GetTimerManager().ClearTimer(MontageEndTimer);
+	OnMontageCompleted();
 }
 
 void UTerGameplayAbility_Attack::OnMontageCompleted()
