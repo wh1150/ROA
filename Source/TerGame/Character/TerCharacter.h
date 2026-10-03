@@ -9,6 +9,8 @@ class UTerAbilitySystemComponent;
 class UTerCharacterMovementComponent;
 class UTerWeaponPresentationComponent;
 class UTerComboComponent;
+class UTerCameraComponent;
+class UTerCombatComponent;
 
 /**
  * Ter player character. The PlayerState owns the Ability System Component;
@@ -38,6 +40,12 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerComboComponent* GetComboComponent() const { return ComboComponent; }
 
+	UFUNCTION(BlueprintPure, Category="Ter|Combat")
+	UTerCombatComponent* GetCombatComponent() const { return CombatComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Camera")
+	UTerCameraComponent* GetTerCameraComponent() const { return CameraComponent; }
+
 	//~APawn interface
 	virtual void PossessedBy(AController* NewController) override;
 	virtual void UnPossessed() override;
@@ -47,6 +55,12 @@ public:
 private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerComboComponent> ComboComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerCombatComponent> CombatComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Camera", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerCameraComponent> CameraComponent;
 
 	void InitializeAbilitySystem();
 	void UninitializeAbilitySystem();

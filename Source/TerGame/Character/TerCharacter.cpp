@@ -1,6 +1,8 @@
 #include "Character/TerCharacter.h"
 
 #include "AbilitySystem/TerAbilitySystemComponent.h"
+#include "Camera/TerCameraComponent.h"
+#include "Player/Component/TerCombatComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
@@ -12,6 +14,12 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 {
 	WeaponPresentationComponent = CreateDefaultSubobject<UTerWeaponPresentationComponent>(TEXT("PresentationComponent"));
 	ComboComponent = CreateDefaultSubobject<UTerComboComponent>(TEXT("ComboComponent"));
+	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
+
+	// The camera computes its own world transform each frame; the attachment only keeps it with the pawn.
+	CameraComponent = CreateDefaultSubobject<UTerCameraComponent>(TEXT("TerCameraComponent"));
+	CameraComponent->SetupAttachment(GetRootComponent());
+	CameraComponent->SetRelativeLocation(FVector(-300.0f, 0.0f, 75.0f));
 }
 
 UAbilitySystemComponent* ATerCharacter::GetAbilitySystemComponent() const
