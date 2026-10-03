@@ -296,7 +296,11 @@ Combat
 - `Boss.Event.Commit` 또는 `Boss.Event.Tracking.End`에서 추적을 중지한다. Tracking.Begin/End로 패턴별 추적 구간을 지정할 수 있다. TrackingTurnSpeed와 TrackingMaxAngle은 속도와 구간 내 누적 회전을 제한한다.
 - Movement.Begin/End 사이에 GA의 MovementSpeed·MovementDirection을 적용한다. 준비 Montage 중에는 PreparationMovementSpeed·PreparationMovementDirection을 사용한다. 방향은 이동 구간 시작 시 확정한다.
 - 루트모션이 있는 Montage에는 수치 이동과 수동 추적 회전을 겹치지 않는다.
-- Recovery Notify는 추적·수치 이동을 멈추고 후딜 상태를 표시한다. GA는 실제 Montage 완료까지 유지된다.
+- Recovery Notify는 추적·공통 수치 이동을 멈추고 후딜 상태를 표시한다. GA는 실제 Montage 완료까지 유지된다.
+- 고정거리 돌진은 `UBossDashAttackAbility`를 부모로 사용한다. `Dash.Begin/End` Window로 돌진하고 착지부터 `Slide.Begin/End` Window로 감속 이동한다. 공통 `Movement.Begin/End`를 같은 구간에 겹치지 않는다. 모든 태그는 `Boss.Event` 하위의 C++ Native Tag다.
+- 대쉬 기본값: DashDistance=2500, DashSpeed=5000(돌진 0.5초), SlideDuration=0.625초. Crunch GA는 DashSpeed=3000을 사용한다. DashSpeed는 거리/실제 돌진 구간 시간으로 설정한다. 착지 Notify가 늦어도 돌진 거리 제한에 도달하면 자동으로 Slide를 시작한다. 조기 착지, Slide.End, Montage 종료 또는 장애물로 목표 거리보다 짧게 이동할 수 있다.
+- Slide는 최초 돌진 방향과 착지 직전 전방 속도를 유지한다. 감속 곡선(1-2.4t+1.8t²-0.4t³)은 착지 직후 강하게 제동하고 정지 직전 완만해진다. SlideDistanceRatio 대신 SlideDuration으로 시간을 직접 지정한다. 이론상 거리는 착지 속도*SlideDuration*0.3이므로 속도 3000, 시간 0.625초에서 약 563cm다. 수치 적분으로 프레임에 따른 소량의 거리 오차가 있다.
+- 착지 Slide가 시작된 뒤 Recovery를 보내면 후딜 상태에서도 Slide는 유지된다. Slide.End, GA 취소/완료는 이동을 정리한다. 수평 수치 이동이며 캡슐을 공중으로 띄우지는 않는다.
 - 취소·경직·사망으로 End Notify가 생략돼도 GA 종료 시 이동 Task와 추적을 해제하고 회전 정책을 복구한다.
 
 ## 시트와 DT/DA

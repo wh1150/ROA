@@ -2,6 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "Boss/BossAttackAbility.h"
+#include "Boss/BossDashAttackAbility.h"
 #include "Boss/BossAIController.h"
 #include "Boss/BossGameplayTags.h"
 #include "Boss/BossPatternSelectorComponent.h"
@@ -44,6 +45,43 @@ private:
 	int32 Frames = 0;
 };
 
+class FWaitForBossDashBrake : public IAutomationLatentCommand
+{
+public:
+	FWaitForBossDashBrake(FAutomationTestBase* InTest, UWorld* InWorld, ACrunchBossCharacter* InBoss,
+		ACrunchBossCharacter* InTarget, UBossPatternData* InPattern, FGameplayAbilitySpecHandle InHandle)
+		: Test(InTest), World(InWorld), Boss(InBoss), Target(InTarget), Pattern(InPattern), Handle(InHandle),
+		Start(InBoss->GetActorLocation()) {}
+	virtual bool Update() override
+	{
+		// Task Tick과 CharacterMovement를 실제로 서로 다른 프레임에서 진행한다.
+		World->Tick(LEVELTICK_All, 0.01f);
+		if (++Frames < 80) { return false; }
+		Test->AddInfo(FString::Printf(TEXT("Automatic dash: distance=%.1f speed=%.1f"),
+			Boss->GetActorLocation().X - Start.X, Boss->GetVelocity().Size2D()));
+		Test->TestTrue(TEXT("Distance completion automatically brakes without landing notify"),
+			FMath::IsNearlyEqual(Boss->GetActorLocation().X - Start.X, 2800.0f, 100.0f));
+		Test->TestTrue(TEXT("Automatic brake comes to rest"), Boss->GetVelocity().Size2D() < 1.0f);
+		UAbilitySystemComponent* ASC = Boss->GetAbilitySystemComponent();
+		ASC->CancelAbilityHandle(Handle);
+		Target->SetActorLocation(Boss->GetActorLocation() + FVector(200, 0, 0));
+		Test->TestTrue(TEXT("Final montage starts"), Boss->ActivatePattern(Pattern, Handle));
+		FGameplayEventData Event;
+		Event.EventTag = BossGameplayTags::Event_Recovery;
+		ASC->HandleGameplayEvent(Event.EventTag, &Event);
+		return true;
+	}
+private:
+	FAutomationTestBase* Test;
+	UWorld* World;
+	ACrunchBossCharacter* Boss;
+	ACrunchBossCharacter* Target;
+	UBossPatternData* Pattern;
+	FGameplayAbilitySpecHandle Handle;
+	FVector Start;
+	int32 Frames = 0;
+};
+
 bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 {
 	// 프로젝트 에셋을 수정하지 않고 임시 GA/몽타주로 실제 GAS Task 경로를 실행한다.
@@ -54,7 +92,7 @@ bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 	Sequence->bEnableRootMotion = false;
 	Sequence->Notifies.Reset();
 	UAnimMontage* Montage = UAnimMontage::CreateSlotAnimationAsDynamicMontage(Sequence, TEXT("DefaultSlot"), 0.0f, 0.0f);
-	UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(UBossAttackAbility::StaticClass(), GetTransientPackage(),
+	UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(UBossDashAttackAbility::StaticClass(), GetTransientPackage(),
 		MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), TEXT("BossAttackTest")), BPTYPE_Normal);
 	UBossAttackAbility* Defaults = Cast<UBossAttackAbility>(Blueprint->GeneratedClass->GetDefaultObject());
 	Defaults->AttackMontage = Montage;
@@ -162,9 +200,78 @@ bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 	Pattern->HardMinDistance = 0.0f;
 	Ability->PreparationMontage = nullptr;
 	Defaults->PreparationMontage = nullptr;
-	Target->SetActorLocation(Boss->GetActorLocation() + FVector(200, 0, 0));
-	TestTrue(TEXT("Final montage starts"), Boss->ActivatePattern(Pattern, Handle));
+	Boss->SetActorLocation(FVector::ZeroVector);
+	Target->SetActorLocation(FVector(200, 0, 0));
+	Target->SetActorEnableCollision(false);
+	UBossDashAttackAbility* DashAbility = CastChecked<UBossDashAttackAbility>(Ability);
+	DashAbility->DashDistance = 2500.0f;
+	DashAbility->DashSpeed = 5000.0f;
+	DashAbility->SlideDuration = 0.625f;
+	TestTrue(TEXT("Distance dash activates"), Boss->ActivatePattern(Pattern, Handle));
+	Send(BossGameplayTags::Event_Commit);
+	Send(BossGameplayTags::Event_Dash_Begin);
+	for (int32 Frame = 0; Frame < 50; ++Frame) { Movement->TickComponent(0.01f, LEVELTICK_All, nullptr); }
+	TestTrue(TEXT("Dash reaches 2500 cm without a target-distance dependency"),
+		FMath::IsNearlyEqual(Boss->GetActorLocation().X, 2500.0f, 10.0f));
+	const FVector SlideStart = Boss->GetActorLocation();
+	Boss->SetActorRotation(FRotator(0, 90, 0));
+	const FVector LandingVelocity = Movement->Velocity;
+	Send(BossGameplayTags::Event_Slide_Begin);
+	TestTrue(TEXT("Landing transition preserves velocity immediately"), Movement->Velocity.Equals(LandingVelocity, 0.1f));
+	Send(BossGameplayTags::Event_Dash_End);
 	Send(BossGameplayTags::Event_Recovery);
+	Movement->TickComponent(0.01f, LEVELTICK_All, nullptr);
+	const float InitialSlideSpeed = Movement->Velocity.Size2D();
+	TestTrue(TEXT("First slide frame continues dash speed"), FMath::IsNearlyEqual(InitialSlideSpeed, 5000.0f, 50.0f));
+	for (int32 Frame = 0; Frame < 20; ++Frame) { Movement->TickComponent(0.01f, LEVELTICK_All, nullptr); }
+	TestTrue(TEXT("Landing slide loses most speed in its first third"), Movement->Velocity.Size2D() < InitialSlideSpeed * 0.45f);
+	TestTrue(TEXT("Strong braking retains a moving tail"), Movement->Velocity.Size2D() > InitialSlideSpeed * 0.1f);
+	for (int32 Frame = 0; Frame < 45; ++Frame) { Movement->TickComponent(0.01f, LEVELTICK_All, nullptr); }
+	TestTrue(TEXT("Slide distance follows speed * duration * 0.3"),
+		FMath::IsNearlyEqual(Boss->GetActorLocation().X - SlideStart.X, 937.5f, 30.0f));
+	TestTrue(TEXT("Slide retains dash direction even if actor yaw changes"),
+		FMath::IsNearlyEqual(Boss->GetActorLocation().Y, SlideStart.Y, 1.0f));
+	TestTrue(TEXT("Slide finishes with zero velocity"), Movement->Velocity.Size2D() < 1.0f);
+	Send(BossGameplayTags::Event_Slide_End);
+	ASC->CancelAbilityHandle(Handle);
+	Movement->TickComponent(0.01f, LEVELTICK_All, nullptr);
+	TestFalse(TEXT("Dash cancellation removes movement sources"), Movement->HasRootMotionSources());
+	Boss->SetActorRotation(FRotator::ZeroRotator);
+	Target->SetActorLocation(Boss->GetActorLocation() + FVector(200, 0, 0));
+	TestTrue(TEXT("Dash reactivates after cancellation"), Boss->ActivatePattern(Pattern, Handle));
+	Send(BossGameplayTags::Event_Dash_Begin);
+	Movement->TickComponent(0.01f, LEVELTICK_All, nullptr);
+	Send(BossGameplayTags::Event_Slide_Begin);
+	Movement->TickComponent(0.01f, LEVELTICK_All, nullptr);
+	TestTrue(TEXT("Slide source exists before interruption"), Movement->HasRootMotionSources());
+	ASC->CancelAbilityHandle(Handle);
+	Movement->TickComponent(0.01f, LEVELTICK_All, nullptr);
+	TestFalse(TEXT("Interrupting a live slide removes its source"), Movement->HasRootMotionSources());
+	TestTrue(TEXT("Interrupting a live slide stops velocity"), Movement->Velocity.Size2D() < 1.0f);
+	// 실제 Crunch 설정: 돌진 속도 3000에서 0.625초 제동해 약 563cm를 이동한다.
+	DashAbility->DashSpeed = 3000.0f;
+	Target->SetActorLocation(Boss->GetActorLocation() + FVector(200, 0, 0));
+	TestTrue(TEXT("Crunch braking configuration activates"), Boss->ActivatePattern(Pattern, Handle));
+	Send(BossGameplayTags::Event_Dash_Begin);
+	Movement->TickComponent(0.005f, LEVELTICK_All, nullptr);
+	const FVector CrunchSlideStart = Boss->GetActorLocation();
+	Send(BossGameplayTags::Event_Slide_Begin);
+	for (int32 Frame = 0; Frame < 120; ++Frame) { Movement->TickComponent(0.005f, LEVELTICK_All, nullptr); }
+	TestTrue(TEXT("Braking lasts beyond 0.6 seconds"), Movement->HasRootMotionSources());
+	for (int32 Frame = 0; Frame < 10; ++Frame) { Movement->TickComponent(0.005f, LEVELTICK_All, nullptr); }
+	AddInfo(FString::Printf(TEXT("Crunch braking: distance=%.1f speed=%.1f duration=%.3f"),
+		Boss->GetActorLocation().X - CrunchSlideStart.X, Movement->Velocity.Size2D(), DashAbility->SlideDuration));
+	TestTrue(TEXT("Crunch slide stays within 500 to 600 cm"),
+		Boss->GetActorLocation().X - CrunchSlideStart.X >= 500.0f
+		&& Boss->GetActorLocation().X - CrunchSlideStart.X <= 600.0f);
+	TestTrue(TEXT("Crunch braking ends at rest"), Movement->Velocity.Size2D() < 1.0f);
+	ASC->CancelAbilityHandle(Handle);
+	DashAbility->DashSpeed = 5000.0f;
+	DashAbility->SlideDuration = 0.2f;
+	Target->SetActorLocation(Boss->GetActorLocation() + FVector(200, 0, 0));
+	TestTrue(TEXT("Dash starts with delayed landing notify"), Boss->ActivatePattern(Pattern, Handle));
+	Send(BossGameplayTags::Event_Dash_Begin);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForBossDashBrake(this, World, Boss, Target, Pattern, Handle));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitForBossMontage(this, World, Boss));
 	return true;
 }

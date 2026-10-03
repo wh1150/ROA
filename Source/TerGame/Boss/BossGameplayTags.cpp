@@ -11,6 +11,10 @@ namespace BossGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Event_Tracking_End, "Boss.Event.Tracking.End");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Movement_Begin, "Boss.Event.Movement.Begin");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Movement_End, "Boss.Event.Movement.End");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Slide_Begin, "Boss.Event.Slide.Begin");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Slide_End, "Boss.Event.Slide.End");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Dash_Begin, "Boss.Event.Dash.Begin");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Dash_End, "Boss.Event.Dash.End");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Recovery, "Boss.Event.Recovery");
 	UE_DEFINE_GAMEPLAY_TAG(Category_Basic, "Boss.Pattern.Category.Basic");
 	UE_DEFINE_GAMEPLAY_TAG(Category_Heavy, "Boss.Pattern.Category.Heavy");
