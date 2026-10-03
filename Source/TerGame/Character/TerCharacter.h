@@ -54,6 +54,7 @@ public:
 
 	//~APawn interface
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+	virtual void FaceRotation(FRotator NewControlRotation, float DeltaTime = 0.0f) override;
 	virtual void PossessedBy(AController* NewController) override;
 	virtual void UnPossessed() override;
 	virtual void OnRep_PlayerState() override;
@@ -77,7 +78,8 @@ private:
 
 	void Input_Move(const FInputActionValue& Value);
 	void Input_MoveWorldSpace(const FInputActionValue& Value);
-	void Input_Sprint(const FInputActionValue& Value);
+	void Input_Dash();
+	void Input_Sprint();
 	void Input_Walk();
 	void Input_Strafe();
 	void Input_Aim(const FInputActionValue& Value);

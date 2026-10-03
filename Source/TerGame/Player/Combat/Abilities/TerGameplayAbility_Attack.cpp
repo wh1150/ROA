@@ -12,11 +12,13 @@
 #include "Player/Combat/Data/TerAttackMotionData.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/TerPlayerState.h"
+#include "Player/TerPlayerTags.h"
 #include "TimerManager.h"
 
 UTerGameplayAbility_Attack::UTerGameplayAbility_Attack()
 {
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalOnly;
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Dash);
 }
 
 bool UTerGameplayAbility_Attack::CanActivateAbility(const FGameplayAbilitySpecHandle Handle,

@@ -7,6 +7,7 @@
 #include "TerComboComponent.generated.h"
 
 class UAbilitySystemComponent;
+class UTerAnimNotifyState_CanDash;
 
 UENUM(BlueprintType)
 enum class ETerComboState : uint8
@@ -44,6 +45,9 @@ public:
 	bool IsInputBufferOpen() const;
 
 	UFUNCTION(BlueprintPure, Category="Combat|Combo")
+	bool CanDash() const;
+
+	UFUNCTION(BlueprintPure, Category="Combat|Combo")
 	int32 GetComboIndex() const { return AttackHistory.Num(); }
 
 	UFUNCTION(BlueprintCallable, Category="Combat|Combo")
@@ -55,9 +59,13 @@ public:
 	void OpenInputBuffer();
 	void OpenTransition();
 	void EnterCanMove();
+	void OpenDash();
+	void BeginDashWindow(const UTerAnimNotifyState_CanDash* Source);
+	void EndDashWindow(const UTerAnimNotifyState_CanDash* Source);
 
 	UFUNCTION(BlueprintCallable, Category="Combat|Combo")
 	bool RequestMovement();
+	bool RequestDash();
 
 	FSimpleMulticastDelegate OnTransitionReady;
 	FSimpleMulticastDelegate OnCanMove;
@@ -74,9 +82,12 @@ private:
 	FGameplayTagContainer ActionWindows;
 
 	void SetActionState(FGameplayTag State, const FGameplayTagContainer& Windows);
+	void UpdateDashWindow();
 
 	TArray<ETerAttackInput> AttackHistory;
 	ETerAttackInput CurrentAttackInput = ETerAttackInput::Weak;
 	FGameplayAbilitySpecHandle PendingAbility;
 	TWeakObjectPtr<UAbilitySystemComponent> StateAbilitySystem;
+	TSet<const UTerAnimNotifyState_CanDash*> ActiveDashWindows;
+	bool bDashAllowedUntilAttackEnd = false;
 };

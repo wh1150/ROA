@@ -4,23 +4,26 @@
 #include "AbilitySystemGlobals.h"
 #include "Curves/CurveFloat.h"
 #include "EnhancedInputComponent.h"
+#include "EnhancedPlayerInput.h"
+#include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
+#include "Player/Data/TerLocomotionData.h"
 #include "Player/TerPlayerTags.h"
-#include "UObject/ConstructorHelpers.h"
+#include "UObject/UObjectGlobals.h"
 
-UTerCharacterMovementComponent::UTerCharacterMovementComponent()
+const UTerLocomotionData* UTerCharacterMovementComponent::GetLocomotionData() const
 {
-	static ConstructorHelpers::FObjectFinder<UCurveFloat> StrafeSpeedCurve(
-		TEXT("/Game/GASP/Blueprints/Data/Curve_StrafeSpeedMap.Curve_StrafeSpeedMap"));
-	StrafeSpeedMapCurve = StrafeSpeedCurve.Object;
+	return LocomotionData ? LocomotionData.Get() : GetDefault<UTerLocomotionData>();
 }
 
 void UTerCharacterMovementComponent::InitializeLocomotion(UEnhancedInputComponent* InputComponent,
-	const UInputAction* MoveAction, const UInputAction* WorldSpaceMoveAction)
+	const UInputAction* MoveAction, const UInputAction* WorldSpaceMoveAction, const UInputAction* SprintAction)
 {
 	LocomotionInputComponent = InputComponent;
 	MoveInputAction = MoveAction;
 	WorldSpaceMoveInputAction = WorldSpaceMoveAction;
+	SprintInputAction = SprintAction;
 }
 
 FVector2D UTerCharacterMovementComponent::GetMovementInputScaleValue(const FVector2D& Input) const
@@ -38,10 +41,135 @@ bool UTerCharacterMovementComponent::HasMovementInput() const
 		(WorldSpaceMoveInputAction && !InputComponent->GetBoundActionValue(WorldSpaceMoveInputAction).Get<FVector2D>().IsNearlyZero()));
 }
 
+FVector UTerCharacterMovementComponent::GetWorldMovementInput() const
+{
+	const APlayerController* Controller = CharacterOwner ? CharacterOwner->GetController<APlayerController>() : nullptr;
+	const UEnhancedPlayerInput* PlayerInput = Controller ? Cast<UEnhancedPlayerInput>(Controller->PlayerInput) : nullptr;
+	if (!PlayerInput)
+	{
+		return FVector::ZeroVector;
+	}
+	FVector Direction = FVector::ZeroVector;
+	if (MoveInputAction)
+	{
+		// Value bindings update after input delegates, so read the current action value for the snapshot.
+		const FVector2D Input = GetMovementInputScaleValue(PlayerInput->GetActionValue(MoveInputAction).Get<FVector2D>());
+		const FRotator YawRotation(0.0, CharacterOwner->GetControlRotation().Yaw, 0.0);
+		Direction += FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y) * Input.X +
+			FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X) * Input.Y;
+	}
+	if (WorldSpaceMoveInputAction)
+	{
+		const FVector2D Input = PlayerInput->GetActionValue(WorldSpaceMoveInputAction).Get<FVector2D>().GetSafeNormal();
+		Direction += FVector::RightVector * Input.X + FVector::ForwardVector * Input.Y;
+	}
+	return Direction.GetSafeNormal2D();
+}
+
 void UTerCharacterMovementComponent::SetSprintRequested(bool bRequested)
 {
 	LocomotionInputState.bWantsToSprint = bRequested;
-	LocomotionInputState.bWantsToWalk = false;
+	if (bRequested)
+	{
+		LocomotionInputState.bWantsToWalk = false;
+	}
+}
+
+bool UTerCharacterMovementComponent::StartDash(const FVector& Direction, float Speed, float Duration,
+	const UCurveFloat* SpeedCurve)
+{
+	if (!HasValidData() || !IsMovingOnGround() || bIsDashing ||
+		Speed <= 0.0f || Duration <= 0.0f || Direction.GetSafeNormal2D().IsNearlyZero())
+	{
+		return false;
+	}
+	DashDirection = Direction.GetSafeNormal2D();
+	const FRotator FacingRotation(0.0, CharacterOwner->GetActorRotation().Yaw, 0.0);
+	const FVector LocalDirection = FacingRotation.UnrotateVector(DashDirection);
+	DashLocalDirection = FVector2D(LocalDirection.X, LocalDirection.Y);
+	DashBaseSpeed = Speed;
+	DashSpeedCurve = SpeedCurve;
+	DashSpeed = Speed * (SpeedCurve ? SpeedCurve->GetFloatValue(0.0f) : 1.0f);
+	DashDuration = Duration;
+	DashTimeRemaining = Duration;
+	DashStartTime = GetWorld()->GetTimeSeconds();
+	bIsDashing = true;
+	SetSprintRequested(false);
+	CharacterOwner->ConsumeMovementInputVector();
+	return true;
+}
+
+void UTerCharacterMovementComponent::EndDash(bool bRequestSprint)
+{
+	if (!bIsDashing)
+	{
+		return;
+	}
+	bIsDashing = false;
+	DashTimeRemaining = 0.0f;
+	DashSpeedCurve = nullptr;
+	if (!bRequestSprint)
+	{
+		Velocity.X = 0.0;
+		Velocity.Y = 0.0;
+	}
+	const UEnhancedInputComponent* InputComponent = LocomotionInputComponent.Get();
+	const bool bSprintHeld = InputComponent && SprintInputAction &&
+		InputComponent->GetBoundActionValue(SprintInputAction).Get<bool>();
+	SetSprintRequested(bRequestSprint && bSprintHeld);
+}
+
+float UTerCharacterMovementComponent::GetDashProgress() const
+{
+	return DashDuration > 0.0f && GetWorld() ?
+		FMath::Clamp(static_cast<float>((GetWorld()->GetTimeSeconds() - DashStartTime) / DashDuration), 0.0f, 1.0f) : 0.0f;
+}
+
+float UTerCharacterMovementComponent::GetMaxSpeed() const
+{
+	return bIsDashing && DashTimeRemaining > 0.0f && IsMovingOnGround() ? DashSpeed : Super::GetMaxSpeed();
+}
+
+void UTerCharacterMovementComponent::CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration)
+{
+	if (!bIsDashing || !IsMovingOnGround() || DashTimeRemaining <= 0.0f)
+	{
+		Super::CalcVelocity(DeltaTime, Friction, bFluid, BrakingDeceleration);
+		return;
+	}
+	const float Time = FMath::Min(DeltaTime, DashTimeRemaining);
+	const float StartProgress = FMath::Clamp(1.0f - DashTimeRemaining / DashDuration, 0.0f, 1.0f);
+	const float SampleProgress = FMath::Clamp(StartProgress + Time * 0.5f / DashDuration, 0.0f, 1.0f);
+	const float SpeedMultiplier = DashSpeedCurve ? DashSpeedCurve->GetFloatValue(SampleProgress) : 1.0f;
+	DashSpeed = DashBaseSpeed * SpeedMultiplier;
+	Velocity = DashDirection * DashSpeed;
+	Acceleration = FVector::ZeroVector;
+	DashTimeRemaining -= Time;
+}
+
+void UTerCharacterMovementComponent::PhysWalking(float DeltaTime, int32 Iterations)
+{
+	if (!bIsDashing || DashTimeRemaining <= 0.0f || DashTimeRemaining >= DeltaTime)
+	{
+		Super::PhysWalking(DeltaTime, Iterations);
+		return;
+	}
+	// Split the final frame at dash expiry to preserve dash displacement and exit velocity.
+	const float DashTime = DashTimeRemaining;
+	if (DashTime >= MIN_TICK_TIME)
+	{
+		Super::PhysWalking(DashTime, Iterations);
+	}
+	DashTimeRemaining = 0.0f;
+	StartNewPhysics(DeltaTime - DashTime, Iterations);
+}
+
+void UTerCharacterMovementComponent::PhysicsRotation(float DeltaTime)
+{
+	if (!bIsDashing)
+	{
+		Super::PhysicsRotation(DeltaTime);
+	}
 }
 
 void UTerCharacterMovementComponent::ToggleWalk()
@@ -89,7 +217,7 @@ void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInpu
 	bUseControllerDesiredRotation = LocomotionInputState.bWantsToStrafe || LocomotionInputState.bWantsToAim;
 	bOrientRotationToMovement = !bUseControllerDesiredRotation;
 	const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
-	if (AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Attack))
+	if (bIsDashing || (AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Attack)))
 	{
 		bUseControllerDesiredRotation = false;
 		bOrientRotationToMovement = false;
@@ -97,16 +225,20 @@ void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInpu
 	RotationRate = FRotator(0.0, IsFalling() ? 200.0 : -1.0, 0.0);
 
 	Gait = CalculateDesiredGait(PendingInput);
-	const FVector& Speeds = Gait == ETerLocomotionGait::Walk ? WalkSpeeds :
-		Gait == ETerLocomotionGait::Sprint ? SprintSpeeds : RunSpeeds;
+	const UTerLocomotionData* Data = GetLocomotionData();
+	const FTerDirectionalSpeeds& Speeds = Gait == ETerLocomotionGait::Walk ? Data->WalkSpeeds :
+		Gait == ETerLocomotionGait::Sprint ? Data->SprintSpeeds : Data->RunSpeeds;
 
 	MaxWalkSpeed = CalculateDirectionalSpeed(Speeds, bUseControllerDesiredRotation);
-	MaxWalkSpeedCrouched = CalculateDirectionalSpeed(CrouchSpeeds, !bOrientRotationToMovement);
+	MaxWalkSpeedCrouched = CalculateDirectionalSpeed(Data->CrouchSpeeds, !bOrientRotationToMovement);
 	MaxAcceleration = Gait == ETerLocomotionGait::Sprint ?
-		FMath::GetMappedRangeValueClamped(FVector2D(300.0, 700.0), FVector2D(800.0, 300.0), Velocity.Size2D()) : 800.0f;
-	BrakingDecelerationWalking = PendingInput.IsNearlyZero() ? 2000.0f : 500.0f;
+		FMath::GetMappedRangeValueClamped(Data->SprintAccelerationSpeedRange,
+			Data->SprintAccelerationRange, Velocity.Size2D()) : Data->MaxAcceleration;
+	BrakingDecelerationWalking = PendingInput.IsNearlyZero() ?
+		Data->BrakingDecelerationWithoutInput : Data->BrakingDecelerationWithInput;
 	GroundFriction = Gait == ETerLocomotionGait::Sprint ?
-		FMath::GetMappedRangeValueClamped(FVector2D(0.0, 500.0), FVector2D(5.0, 3.0), Velocity.Size2D()) : 5.0f;
+		FMath::GetMappedRangeValueClamped(Data->SprintFrictionSpeedRange,
+			Data->SprintFrictionRange, Velocity.Size2D()) : Data->GroundFriction;
 
 	const FGameplayTag GaitTag = Gait == ETerLocomotionGait::Walk ? TerPlayerTags::State_Locomotion_Walk :
 		Gait == ETerLocomotionGait::Sprint ? TerPlayerTags::State_Locomotion_Sprint : TerPlayerTags::State_Locomotion_Run;
@@ -163,7 +295,8 @@ void UTerCharacterMovementComponent::SetStateTag(FGameplayTag& CurrentTag, const
 	CurrentTag = NewTag;
 }
 
-float UTerCharacterMovementComponent::CalculateDirectionalSpeed(const FVector& Speeds, bool bUseDirectionalSpeed) const
+float UTerCharacterMovementComponent::CalculateDirectionalSpeed(const FTerDirectionalSpeeds& Speeds,
+	bool bUseDirectionalSpeed) const
 {
 	float Direction = 0.0f;
 	if (!Velocity.IsNearlyZero())
@@ -173,9 +306,12 @@ float UTerCharacterMovementComponent::CalculateDirectionalSpeed(const FVector& S
 		Direction = FMath::RadiansToDegrees(FMath::Acos(ForwardCosAngle));
 	}
 
+	const UCurveFloat* StrafeSpeedMapCurve = GetLocomotionData()->StrafeSpeedMapCurve;
 	const float SpeedMap = bUseDirectionalSpeed && StrafeSpeedMapCurve ?
 		StrafeSpeedMapCurve->GetFloatValue(Direction) : 0.0f;
 	return SpeedMap < 1.0f ?
-		FMath::GetMappedRangeValueClamped(FVector2D(0.0, 1.0), FVector2D(Speeds.X, Speeds.Y), SpeedMap) :
-		FMath::GetMappedRangeValueClamped(FVector2D(1.0, 2.0), FVector2D(Speeds.Y, Speeds.Z), SpeedMap);
+		FMath::GetMappedRangeValueClamped(FVector2D(0.0, 1.0),
+			FVector2D(Speeds.ForwardSpeed, Speeds.SideSpeed), SpeedMap) :
+		FMath::GetMappedRangeValueClamped(FVector2D(1.0, 2.0),
+			FVector2D(Speeds.SideSpeed, Speeds.BackwardSpeed), SpeedMap);
 }
