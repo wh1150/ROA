@@ -1,4 +1,5 @@
 #include "TerDialogueLocalizationAdapter.h"
+#include "NKMLocalizationOneClickPipeline.h"
 
 #include "Misc/Paths.h"
 #include "Misc/PackageName.h"
@@ -11,6 +12,8 @@
 #include "NKMLocalizationSourceReader.h"
 #include "NKMLocalizationSourceWriter.h"
 #include "NKMStringTableSynchronizer.h"
+#include "NKMLocalizationPublishTransaction.h"
+#include "NKMLocalizationTextIndex.h"
 #include "SourceControlOperations.h"
 
 namespace TerDialogueLocalizationAdapterPrivate
@@ -76,8 +79,24 @@ bool FTerDialogueLocalizationAdapter::Sync(
 	const FTerDialogueRuleSet& RuleSet,
 	const TArray<FTerDialogueCompileOutput>& CompileOutputs,
 	const bool bSyncStringTableAssets,
-	FString& OutError)
+	FString& OutError,
+	FNKMLocalizationPublishTransaction* Transaction)
 {
+	if (FNKMLocalizationOneClickPipelineTask::IsRunning())
+	{ OutError = TEXT("Wait for Build All Localization before synchronizing Dialogue texts."); return false; }
+	FNKMLocalizationPublishTransaction LocalTransaction;
+	FNKMLocalizationPublishTransaction& Publication = Transaction ? *Transaction : LocalTransaction;
+	if (!Publication.Begin(OutError)) { return false; }
+	TMap<FName, FString> SourceByDialogue;
+	for (const FTerDialogueCompileOutput& Output : CompileOutputs)
+	{
+		if (SourceByDialogue.Contains(Output.DialogueId))
+		{
+			OutError = TEXT("Multiple sources define DialogueId '") + Output.DialogueId.ToString() + TEXT("'.");
+			return false;
+		}
+		SourceByDialogue.Add(Output.DialogueId, Output.SourcePath);
+	}
 	TSet<FString> ProcessedSourcePaths;
 	for (const FTerDialogueRule& Rule : RuleSet.Rules)
 	{
@@ -161,6 +180,21 @@ bool FTerDialogueLocalizationAdapter::Sync(
 				for (const FTerDialogueLocalizationSourceRecord& Record : Output.LocalizationRecords)
 				{
 					const FString Key = Record.TextId.ToString();
+					if (Record.bSpeakerDisplayName && Record.Domain == SourceRule.LocalizationDomain)
+					{
+						// Shared speaker names are initialized once, then authored in Localization.
+						// They are not owned/pruned by any individual Dialogue source.
+						if (!EntryIndexByKey.Contains(Key))
+						{
+							auto& NameEntry = Table->Entries.AddDefaulted_GetRef();
+							NameEntry.Key = Key;
+							NameEntry.SourceString = Record.Source;
+							NameEntry.MetaData.Add(TEXT("SpeakerId"), Record.SpeakerId.ToString());
+							NameEntry.MetaData.Add(TEXT("Kind"), TEXT("SpeakerDisplayName"));
+							EntryIndexByKey.Add(Key, Table->Entries.Num() - 1);
+						}
+						continue;
+					}
 					if (Record.Domain != SourceRule.LocalizationDomain || EmittedKeys.Contains(Key))
 					{
 						OutError = FString::Printf(
@@ -171,6 +205,21 @@ bool FTerDialogueLocalizationAdapter::Sync(
 					EmittedKeys.Add(Key);
 
 					int32* ExistingIndex = EntryIndexByKey.Find(Key);
+					FString SourceIdentity = Output.SourcePath;
+					FPaths::MakePathRelativeTo(SourceIdentity, *FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()));
+					if (ExistingIndex)
+					{
+						const FNKMLocalizationEntry& Existing = Table->Entries[*ExistingIndex];
+						const FString* Owner = Existing.MetaData.Find(TEXT("DialogueId"));
+						const FString* OwnerSource = Existing.MetaData.Find(TEXT("DialogueSource"));
+						if (!Owner || *Owner != Record.DialogueId.ToString()
+							|| (OwnerSource && *OwnerSource != SourceIdentity
+								&& IFileManager::Get().FileExists(*TerDialogueLocalizationAdapterPrivate::ResolveProjectPath(*OwnerSource))))
+						{
+							OutError = FString::Printf(TEXT("Localization key '%s::%s' belongs to another source; synchronization was cancelled."), *Table->Id, *Key);
+							return false;
+						}
+					}
 					FNKMLocalizationEntry* Entry = ExistingIndex
 						? &Table->Entries[*ExistingIndex]
 						: &Table->Entries.AddDefaulted_GetRef();
@@ -180,9 +229,12 @@ bool FTerDialogueLocalizationAdapter::Sync(
 						EntryIndexByKey.Add(Key, Table->Entries.Num() - 1);
 					}
 					Entry->SourceString = Record.Source;
+					Entry->MetaData.Remove(TEXT("FormatArgumentTypes"));
+					if (!Record.ArgumentTypes.IsEmpty()) { Entry->MetaData.Add(TEXT("FormatArgumentTypes"), FNKMTextFormatValidator::WriteArgumentTypes(Record.ArgumentTypes)); }
 					Entry->MetaData.Remove(TEXT("BeatId"));
 					Entry->MetaData.Remove(TEXT("EmotionTag"));
 					Entry->MetaData.Add(TEXT("DialogueId"), Record.DialogueId.ToString());
+					Entry->MetaData.Add(TEXT("DialogueSource"), SourceIdentity);
 					Entry->MetaData.Add(TEXT("NodeId"), Record.NodeId.ToString());
 					if (Record.SpeakerId.IsNone())
 					{
@@ -213,7 +265,9 @@ bool FTerDialogueLocalizationAdapter::Sync(
 				});
 		}
 
-		if (!TerDialogueLocalizationAdapterPrivate::PrepareFileForWrite(SourcePath, OutError)
+		if (!Publication.CaptureFile(SourcePath, OutError)
+			|| !Publication.CaptureFile(SourcePath + TEXT(".bak"), OutError)
+			|| !TerDialogueLocalizationAdapterPrivate::PrepareFileForWrite(SourcePath, OutError)
 			|| !FNKMLocalizationSourceWriter::SaveStructuredJson(
 			SourcePath, Document, LocalizationResult))
 		{
@@ -223,10 +277,19 @@ bool FTerDialogueLocalizationAdapter::Sync(
 			}
 			return false;
 		}
+		if (!Publication.RecordFileWrite(SourcePath, OutError) || !Publication.RecordFileWrite(SourcePath + TEXT(".bak"), OutError)) { return false; }
 		if (bSyncStringTableAssets)
 		{
+			// A table may contain keys from additional registered authoring files.
+			// Merge those owners before saving so one Dialogue compile cannot erase their keys.
+			FNKMLocalizationDocument Merged;
+			if (!FNKMLocalizationTextIndexBuilder::MergeRegisteredSource(SourcePath, Document, Merged, LocalizationResult))
+			{
+				OutError = TerDialogueLocalizationAdapterPrivate::DiagnosticsToString(LocalizationResult);
+				return false;
+			}
 			TArray<FNKMStringTableDiff> Diffs;
-			if (!FNKMStringTableSynchronizer::Sync(Document, Diffs, LocalizationResult))
+			if (!FNKMStringTableSynchronizer::Sync(Merged, Diffs, LocalizationResult, &Publication))
 			{
 				OutError = TerDialogueLocalizationAdapterPrivate::DiagnosticsToString(LocalizationResult);
 				return false;
@@ -234,5 +297,5 @@ bool FTerDialogueLocalizationAdapter::Sync(
 		}
 	}
 
-	return true;
+	return LocalTransaction.Commit(&OutError);
 }

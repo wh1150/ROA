@@ -89,6 +89,14 @@ bool FTerDialoguePathMigrationTest::RunTest(const FString& Parameters)
 		TerDialoguePathSettings::CheckInventory(Rules, InventoryRuleFile, false, Error));
 	Rules.Rules[0] = After;
 	TestTrue(TEXT("Inventory follows the explicit new root"), TerDialoguePathSettings::CheckInventory(Rules, InventoryRuleFile, false, Error));
+	TestTrue(TEXT("Authoring deletion forgets only the selected source"),
+		TerDialoguePathSettings::ForgetSource(After, NewRoot / TEXT("Intro.dialogue.json"), InventoryRuleFile, Error));
+	IFileManager::Get().Delete(*(NewRoot / TEXT("Intro.dialogue.json")));
+	TestTrue(TEXT("Intentional deletion does not block path settings"), TerDialoguePathSettings::CheckInventory(Rules, InventoryRuleFile, false, Error));
+	FFileHelper::SaveStringToFile(TEXT("{}"), *(NewRoot / TEXT("Intro.dialogue.json")));
+	TestTrue(TEXT("Restoring a source records it again"), TerDialoguePathSettings::CheckInventory(Rules, InventoryRuleFile, true, Error));
+	IFileManager::Get().Delete(*(NewRoot / TEXT("Intro.dialogue.json")));
+	TestFalse(TEXT("Restored source is protected against accidental deletion"), TerDialoguePathSettings::CheckInventory(Rules, InventoryRuleFile, false, Error));
 	After.SourceRoot = TEXT("../OutsideProject");
 	TestFalse(TEXT("Outside-project destination is rejected"), TerDialoguePathSettings::ValidateRelocation(Before, After, Error));
 	After = Before;

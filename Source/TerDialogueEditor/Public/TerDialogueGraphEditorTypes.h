@@ -28,6 +28,8 @@ struct TERDIALOGUEEDITOR_API FTerDialogueEditorBranchCase
 
 	UPROPERTY(EditAnywhere, Category="Branch")
 	FName CaseId;
+	UPROPERTY(EditAnywhere, Category="Branch")
+	ETerDialogueConditionSource ConditionSource = ETerDialogueConditionSource::TargetPlayerASC;
 
 	UPROPERTY(EditAnywhere, Category="Branch")
 	ETerDialogueEditorConditionType ConditionType = ETerDialogueEditorConditionType::GameplayTag;
@@ -120,7 +122,7 @@ public:
 	static FName MakeChoicePinName(FName ChoiceId);
 	static FName MakeChoiceTextId(FName NodeId, int32 Suffix);
 	static bool TryMigrateLegacyChoiceTextId(FName NodeId, FName TextId, FName& OutMigratedTextId);
-	/** Rewrites legacy generated Choice text IDs in one Dialogue JSON string. Unchanged input is returned verbatim. */
+	/** Rewrites legacy generated Line/Choice text IDs in one Dialogue JSON string. Unchanged input is returned verbatim. */
 	static bool MigrateLegacyChoiceTextIdsInJson(
 		const FString& SourceJson,
 		FString& OutMigratedJson,
@@ -160,8 +162,10 @@ public:
 	UPROPERTY(EditAnywhere, Category="Line|Voice", meta=(EditCondition="NodeType == ETerDialogueNodeType::Line", EditConditionHides, AllowedClasses="/Script/Engine.SoundBase"))
 	FSoftObjectPath VoiceAsset;
 
-	UPROPERTY(EditAnywhere, Category="Line|Voice", meta=(EditCondition="NodeType == ETerDialogueNodeType::Line", EditConditionHides, ClampMin="0.0"))
+	UPROPERTY(EditAnywhere, Category="Line|Presentation", meta=(EditCondition="NodeType == ETerDialogueNodeType::Line", EditConditionHides, ClampMin="0.0"))
 	float MinimumDisplaySeconds = 0.0f;
+	UPROPERTY(EditAnywhere, Category="Line|Presentation", meta=(EditCondition="NodeType == ETerDialogueNodeType::Line", EditConditionHides))
+	ETerDialogueAdvancePolicy AdvancePolicy = ETerDialogueAdvancePolicy::Manual;
 
 	/** Ordered automatic routes. The first passing case wins. */
 	UPROPERTY(EditAnywhere, Category="Branch", meta=(EditCondition="NodeType == ETerDialogueNodeType::Branch", EditConditionHides, TitleProperty="CaseId"))
@@ -172,6 +176,12 @@ public:
 
 	UPROPERTY(EditAnywhere, Category="Action", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides))
 	FName ActionId;
+	UPROPERTY(EditAnywhere, Category="Action", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides, Categories="Ter"))
+	FGameplayTag ActionTag;
+	UPROPERTY(EditAnywhere, Category="Action", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides))
+	ETerDialogueActionWaitPolicy ActionWaitPolicy = ETerDialogueActionWaitPolicy::FireAndForget;
+	UPROPERTY(EditAnywhere, Category="Action", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides, ClampMin="0.01"))
+	float ActionTimeoutSeconds = 30.0f;
 
 	UPROPERTY(EditAnywhere, Category="Action", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides))
 	TMap<FName, FName> ActionParameters;
