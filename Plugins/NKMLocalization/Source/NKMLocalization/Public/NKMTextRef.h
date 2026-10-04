@@ -144,4 +144,8 @@ public:
 	/** Canonical runtime entry point for data-driven localized fields. */
 	UFUNCTION(BlueprintPure, Category="NKM|Localization")
 	static FText ResolveBoundText(FName BindingProfile, FName RecordId, FName FieldName);
+
+	/** Returns false for absent optional fields or tables not yet preloaded. Never blocks on asset loading. */
+	UFUNCTION(BlueprintPure, Category="NKM|Localization")
+	static bool TryResolveBoundText(FName BindingProfile, FName RecordId, FName FieldName, FText& OutText);
 };

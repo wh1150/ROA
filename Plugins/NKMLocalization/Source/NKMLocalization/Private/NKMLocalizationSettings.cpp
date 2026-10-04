@@ -1,6 +1,7 @@
 #include "NKMLocalizationSettings.h"
 
 #include "Misc/Paths.h"
+#include "Misc/PackageName.h"
 #include "NKMTextRef.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NKMLocalizationSettings)
@@ -44,16 +45,35 @@ bool UNKMLocalizationSettings::TryMakeTextReference(
 		return false;
 	}
 
-	FString Key = Profile->KeyPattern;
-	Key.ReplaceInline(TEXT("{Id}"), *RecordId.ToString(), ESearchCase::CaseSensitive);
-	Key.ReplaceInline(TEXT("{Field}"), *FieldName.ToString(), ESearchCase::CaseSensitive);
-	if (Key.IsEmpty() || Key.Contains(TEXT("{")) || Key.Contains(TEXT("}")))
-	{
-		return false;
-	}
+	FString Key;
+	if (!TryMakeBindingKey(*Profile, RecordId, FieldName, Key)) { return false; }
 
 	OutReference = FNKMTextRef(Profile->TableId, MoveTemp(Key));
 	return true;
+}
+
+bool UNKMLocalizationSettings::TryMakeBindingKey(const FNKMTextBindingProfile& Profile,
+	const FName RecordId, const FName FieldName, FString& OutKey)
+{
+	if (RecordId.IsNone() || FieldName.IsNone()) { return false; }
+	FString Id = RecordId.ToString();
+	if (Profile.bEncodeRecordIds)
+	{
+		bool bAscii = true;
+		for (const TCHAR C : Id)
+		{ bAscii &= (C >= 'A' && C <= 'Z') || (C >= 'a' && C <= 'z') || (C >= '0' && C <= '9') || C == '_'; }
+		if (bAscii) { Id = TEXT("R_") + Id; }
+		else
+		{
+			FTCHARToUTF8 Bytes(*Id);
+			Id = TEXT("H_");
+			for (int32 I = 0; I < Bytes.Length(); ++I) { Id += FString::Printf(TEXT("%02X"), static_cast<uint8>(Bytes.Get()[I])); }
+		}
+	}
+	OutKey = Profile.KeyPattern;
+	OutKey.ReplaceInline(TEXT("{Id}"), *Id, ESearchCase::CaseSensitive);
+	OutKey.ReplaceInline(TEXT("{Field}"), *FieldName.ToString(), ESearchCase::CaseSensitive);
+	return !OutKey.IsEmpty() && !OutKey.Contains(TEXT("{")) && !OutKey.Contains(TEXT("}"));
 }
 
 FText UNKMLocalizationSettings::ResolveBoundText(
@@ -79,6 +99,23 @@ FString UNKMLocalizationSettings::GetNormalizedStringTableAssetRoot() const
 	FString Result = StringTableAssetRoot.Path.TrimStartAndEnd();
 	while (Result.EndsWith(TEXT("/"))) Result.LeftChopInline(1);
 	return Result;
+}
+
+TArray<FString> UNKMLocalizationSettings::GetGatherAssetRoots() const
+{
+	TArray<FString> Roots = {GetNormalizedStringTableAssetRoot()};
+	for (const FNKMStringTableAliasOverride& Alias : TableAliasOverrides)
+	{
+		if (!Alias.TableAsset.IsNull()) { Roots.AddUnique(FPackageName::GetLongPackagePath(Alias.TableAsset.GetLongPackageName())); }
+	}
+	for (const FDirectoryPath& Directory : DataTableAssetRoots)
+	{
+		FString Root = Directory.Path.TrimStartAndEnd().Replace(TEXT("\\"), TEXT("/"));
+		while (Root.EndsWith(TEXT("/"))) { Root.LeftChopInline(1); }
+		if (!Root.IsEmpty()) { Roots.AddUnique(Root); }
+	}
+	Roots.Sort();
+	return Roots;
 }
 
 FString UNKMLocalizationSettings::GetDefaultAuthoringSourceRoot()

@@ -392,3 +392,18 @@ FText UNKMLocalizationTextLibrary::ResolveBoundText(
 		RecordId,
 		FieldName);
 }
+
+bool UNKMLocalizationTextLibrary::TryResolveBoundText(const FName BindingProfile, const FName RecordId,
+	const FName FieldName, FText& OutText)
+{
+	OutText = FText::GetEmpty();
+	FNKMTextRef Reference;
+	FName RuntimeTableId;
+	if (!GetDefault<UNKMLocalizationSettings>()->TryMakeTextReference(BindingProfile, RecordId, FieldName, Reference)
+		|| !FNKMTextRef::ResolveTableId(Reference.TableId, RuntimeTableId)) { return false; }
+	const auto Table = FStringTableRegistry::Get().FindStringTable(RuntimeTableId);
+	FString Source;
+	if (!Table.IsValid() || !Table->GetSourceString(Reference.Key, Source) || Source.TrimStartAndEnd().IsEmpty()) { return false; }
+	OutText = Reference.Resolve();
+	return true;
+}
