@@ -21,7 +21,7 @@
 
 namespace
 {
-	FString Diagnostics(const FNKMLocalizationResult& Result)
+	FString TextAuthoringDiagnostics(const FNKMLocalizationResult& Result)
 	{
 		FString Text;
 		for (const auto& D : Result.Diagnostics) { Text += D.ToString() + TEXT("\n"); }
@@ -122,10 +122,10 @@ namespace
 					FNKMLocalizationResult Result;
 					auto Provider = FNKMLocalizationRecordProviderFactory::Create(Profile, {}, Result);
 					TArray<FNKMLocalizationRecord> Records;
-					if (!Provider || !Provider->EnumerateRecords(Records, Result)) { *Report = Diagnostics(Result); return FReply::Handled(); }
+					if (!Provider || !Provider->EnumerateRecords(Records, Result)) { *Report = TextAuthoringDiagnostics(Result); return FReply::Handled(); }
 					Settings->TextBindingProfiles.Add(Profile);
 					if (!FNKMLocalizationPathConfigurator::ValidateSettings(*Settings, Result))
-					{ Settings->TextBindingProfiles.Pop(); *Report = Diagnostics(Result); return FReply::Handled(); }
+					{ Settings->TextBindingProfiles.Pop(); *Report = TextAuthoringDiagnostics(Result); return FReply::Handled(); }
 					if (!Settings->TryUpdateDefaultConfigFile())
 					{ Settings->TextBindingProfiles.Pop(); *Report = TEXT("Could not save profile configuration; no JSON was created."); return FReply::Handled(); }
 					OnCreated();
@@ -158,7 +158,7 @@ public:
 				+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0)[SNew(SButton).Text(FText::FromString(TEXT("New Profile...")))
 					.OnClicked_Lambda([this]() { OpenProfileWizard([WeakThis = TWeakPtr<SNKMTextAuthoring>(SharedThis(this))]() { if (auto Self = WeakThis.Pin()) { Self->ReloadProfiles(); Self->ProfileCombo->RefreshOptions(); } }); return FReply::Handled(); })]
 				+ SHorizontalBox::Slot().AutoWidth()[SNew(SButton).Text(FText::FromString(TEXT("Refresh IDs"))).IsEnabled_Lambda([this]() { return bOpened; })
-					.OnClicked_Lambda([this]() { FNKMLocalizationResult R; if (FNKMTextAuthoring::Reconcile(Session, R)) { RebuildRecords(); bDirty = true; } Report = Diagnostics(R); return FReply::Handled(); })]
+					.OnClicked_Lambda([this]() { FNKMLocalizationResult R; if (FNKMTextAuthoring::Reconcile(Session, R)) { RebuildRecords(); bDirty = true; } Report = TextAuthoringDiagnostics(R); return FReply::Handled(); })]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0)[SNew(SButton).Text(FText::FromString(TEXT("Import Source Columns...")))
 					.IsEnabled_Lambda([this]() { return bOpened && !Session.Profile.RecordDataTable.IsNull(); })
 					.OnClicked_Lambda([this]() { OpenColumnImport(); return FReply::Handled(); })]]
@@ -176,16 +176,16 @@ public:
 				+ SHorizontalBox::Slot().FillWidth(.7f).Padding(10, 0)[SNew(SScrollBox) + SScrollBox::Slot()[SAssignNew(FieldsBox, SVerticalBox)]]]
 			+ SVerticalBox::Slot().AutoHeight().Padding(6)[SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth()[SNew(SButton).Text(FText::FromString(TEXT("Save Draft"))).IsEnabled_Lambda([this]() { return bOpened; })
-					.OnClicked_Lambda([this]() { FNKMLocalizationResult R; const bool Ok = FNKMTextAuthoring::SaveDraft(Session, R); Report = Ok ? TEXT("Draft saved outside gather inputs: ") + FNKMTextAuthoring::DraftPath(Session) : Diagnostics(R); if (Ok) { bDirty = false; } return FReply::Handled(); })]
+					.OnClicked_Lambda([this]() { FNKMLocalizationResult R; const bool Ok = FNKMTextAuthoring::SaveDraft(Session, R); Report = Ok ? TEXT("Draft saved outside gather inputs: ") + FNKMTextAuthoring::DraftPath(Session) : TextAuthoringDiagnostics(R); if (Ok) { bDirty = false; } return FReply::Handled(); })]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0)[SNew(SButton).Text(FText::FromString(TEXT("Restore Draft"))).IsEnabled_Lambda([this]() { return bOpened; })
-					.OnClicked_Lambda([this]() { if (!ConfirmDiscard()) { return FReply::Handled(); } FNKMLocalizationResult R; if (FNKMTextAuthoring::RestoreDraft(Session, R)) { bDirty = true; RebuildRecords(); BuildFields(); } Report = Diagnostics(R); return FReply::Handled(); })]
+					.OnClicked_Lambda([this]() { if (!ConfirmDiscard()) { return FReply::Handled(); } FNKMLocalizationResult R; if (FNKMTextAuthoring::RestoreDraft(Session, R)) { bDirty = true; RebuildRecords(); BuildFields(); } Report = TextAuthoringDiagnostics(R); return FReply::Handled(); })]
 				+ SHorizontalBox::Slot().AutoWidth()[SNew(SButton).Text(FText::FromString(TEXT("Save JSON + Sync String Table"))).IsEnabled_Lambda([this]() { return bOpened && !Session.bRecoveryRequired; })
 					.OnClicked_Lambda([this]()
 					{
 						if (FMessageDialog::Open(EAppMsgType::YesNo, FText::FromString(TEXT("Validate required fields, save the profile JSON and synchronize its String Table? Existing source is backed up; orphan entries are retained."))) != EAppReturnType::Yes) { return FReply::Handled(); }
 						FNKMLocalizationResult R; FString Backup;
 						if (FNKMTextAuthoring::Publish(Session, Backup, R)) { bDirty = false; Report = TEXT("Published. Run Build All Localization for PO/LocRes.\nBackup: ") + Backup; RebuildRecords(); BuildFields(); }
-						else { Report = Diagnostics(R); }
+						else { Report = TextAuthoringDiagnostics(R); }
 						return FReply::Handled();
 					})]]
 			+ SVerticalBox::Slot().AutoHeight().Padding(6)[SNew(STextBlock).Text_Lambda([this]() { return FText::FromString(Report); }).AutoWrapText(true)]];
@@ -195,7 +195,7 @@ public:
 		if (!bDirty) { return true; }
 		const auto Choice = FMessageDialog::Open(EAppMsgType::YesNoCancel, FText::FromString(TEXT("Save current edits as a draft? Yes = save, No = discard, Cancel = stay.")));
 		if (Choice == EAppReturnType::Cancel) { return false; }
-		if (Choice == EAppReturnType::Yes) { FNKMLocalizationResult R; if (!FNKMTextAuthoring::SaveDraft(Session, R)) { Report = Diagnostics(R); return false; } }
+		if (Choice == EAppReturnType::Yes) { FNKMLocalizationResult R; if (!FNKMTextAuthoring::SaveDraft(Session, R)) { Report = TextAuthoringDiagnostics(R); return false; } }
 		bDirty = false;
 		return true;
 	}
@@ -245,7 +245,7 @@ private:
 					FNKMTextAuthoringSession Candidate = Self->Session;
 					FNKMLocalizationResult Result; int32 Changed = 0;
 					if (!FNKMTextAuthoring::ImportSourceColumns(Candidate, Input->Columns, bOverwrite, Changed, Result))
-					{ Self->Report = Diagnostics(Result); return FReply::Handled(); }
+					{ Self->Report = TextAuthoringDiagnostics(Result); return FReply::Handled(); }
 					if (FMessageDialog::Open(EAppMsgType::YesNo, FText::FromString(FString::Printf(TEXT("%d text entries will change (%s). Apply to the editable document? Orphans are retained; no JSON/table is saved yet."), Changed, bOverwrite ? TEXT("replace") : TEXT("fill empty")))) != EAppReturnType::Yes) { return FReply::Handled(); }
 					Self->Session = MoveTemp(Candidate); Self->bDirty = true;
 					Self->Report = FString::Printf(TEXT("Imported %d text entries. Review, then Save Draft or Save JSON + Sync String Table."), Changed);
@@ -268,7 +268,7 @@ private:
 		bOpened = FNKMTextAuthoring::Open(Name, Session, R);
 		bDirty = false;
 		SelectedId = NAME_None;
-		Report = bOpened ? TEXT("Source: ") + Session.SourcePath + TEXT("\nFill required fields; optional empty fields are not published. Orphans are retained.") : Diagnostics(R);
+		Report = bOpened ? TEXT("Source: ") + Session.SourcePath + TEXT("\nFill required fields; optional empty fields are not published. Orphans are retained.") : TextAuthoringDiagnostics(R);
 		RebuildRecords(); BuildFields();
 	}
 	FNKMLocalizationEntry* EntryFor(FName ID, FName Field)

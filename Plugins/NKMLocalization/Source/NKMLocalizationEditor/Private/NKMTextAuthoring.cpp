@@ -23,7 +23,7 @@
 
 namespace
 {
-	bool RestoreFile(const FString& Path, const FString& Backup)
+	bool RestoreTextAuthoringFile(const FString& Path, const FString& Backup)
 	{
 		const FString Temporary = Path + TEXT(".rollback-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 		const bool bRestored = IFileManager::Get().Copy(*Temporary, *Backup, false, false) == COPY_OK
@@ -332,7 +332,7 @@ bool FNKMTextAuthoring::PublishInternal(FNKMTextAuthoringSession& Session, FStri
 			ResetLoaders(ExistingAsset->GetPackage());
 			FNKMStringTableSynchronizer::ApplyToAsset(*ExistingAsset, OriginalTable);
 			ExistingAsset->GetPackage()->GetMetaData().SetObjectValues(ExistingAsset, OriginalMetadata);
-			bAssetRestored = RestoreFile(AssetFilename, AssetBackup);
+			bAssetRestored = RestoreTextAuthoringFile(AssetFilename, AssetBackup);
 			ExistingAsset->GetPackage()->SetDirtyFlag(!bAssetRestored);
 			if (bAssetRestored) { FAssetRegistryModule::GetRegistry().ScanModifiedAssetFiles({AssetFilename}); }
 		}

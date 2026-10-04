@@ -1,7 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
-#include "Items/TerItemCommonSheetParser.h"
+#include "../../Items/TerItemCommonSheetParser.h"
 #include "Items/TerItemRowData.h"
 #include "Engine/DataTable.h"
 #include "Internationalization/Text.h"
