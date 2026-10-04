@@ -5,7 +5,7 @@
 #include "TransformMotion/TerTransformTransitionTypes.h"
 #include "TerTransformTransitionStrategy.generated.h"
 
-/** Stateless algorithm for evaluating an in-progress transform transition. */
+/** Algorithm for evaluating a transform transition without owning its progress or lifecycle. */
 UCLASS(Abstract, BlueprintType, Blueprintable, EditInlineNew, DefaultToInstanced)
 class TERGAME_API UTerTransformTransitionStrategy : public UObject
 {

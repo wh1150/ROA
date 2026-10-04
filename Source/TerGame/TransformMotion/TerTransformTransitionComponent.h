@@ -59,6 +59,11 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|TransformMotion|Transition")
 	bool GetResolvedTargetTransform(FTransform& OutTargetWorldTransform) const;
 
+	/** Returns the Blueprint-authored default strategy, or the built-in Linear fallback when unset. */
+	UFUNCTION(BlueprintPure, Category="Ter|TransformMotion|Transition")
+	UTerTransformTransitionStrategy* GetDefaultStrategy() const;
+
+	/** Optional Blueprint-authored strategy used when BeginTransition receives no explicit override. */
 	UPROPERTY(EditAnywhere, Instanced, Category="Transition")
 	TObjectPtr<UTerTransformTransitionStrategy> DefaultStrategy;
 
@@ -89,6 +94,10 @@ private:
 	FName ActiveTargetSocketName;
 	UPROPERTY(Transient)
 	TObjectPtr<UTerTransformTransitionStrategy> ActiveStrategy;
+
+	/** Native fallback kept separate so Blueprint can safely replace or clear DefaultStrategy. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTerTransformTransitionStrategy> LinearFallbackStrategy;
 
 	UPROPERTY(Transient)
 	FTerTransformTransitionSettings ActiveSettings;

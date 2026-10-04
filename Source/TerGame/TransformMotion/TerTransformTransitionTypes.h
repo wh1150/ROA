@@ -36,6 +36,10 @@ struct FTerTransformTransitionSample
 
 	UPROPERTY(BlueprintReadOnly, Category="Transition", meta=(ClampMin="0.0", ClampMax="1.0"))
 	float Progress = 0.0f;
+
+	/** Monotonic operation revision, available to strategies that need deterministic per-transition variation. */
+	UPROPERTY(BlueprintReadOnly, Category="Transition")
+	int32 Revision = INDEX_NONE;
 };
 
 /** Generic timing data used by transform transition consumers. */

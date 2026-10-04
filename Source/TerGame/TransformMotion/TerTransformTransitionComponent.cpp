@@ -13,7 +13,7 @@ UTerTransformTransitionComponent::UTerTransformTransitionComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	SetComponentTickEnabled(false);
-	DefaultStrategy = CreateDefaultSubobject<UTerTransformTransitionStrategy_Linear>(TEXT("LinearTransitionStrategy"));
+	LinearFallbackStrategy = CreateDefaultSubobject<UTerTransformTransitionStrategy_Linear>(TEXT("LinearFallbackStrategy"));
 }
 
 bool UTerTransformTransitionComponent::BeginTransitionToWorld(
@@ -101,6 +101,13 @@ bool UTerTransformTransitionComponent::GetResolvedTargetTransform(FTransform& Ou
 	return TransitionState == ETerTransformTransitionState::Transitioning && GetTargetWorldTransform(OutTargetWorldTransform);
 }
 
+PRAGMA_DISABLE_OPTIMIZATION
+UTerTransformTransitionStrategy* UTerTransformTransitionComponent::GetDefaultStrategy() const
+{
+	return IsValid(DefaultStrategy) ? DefaultStrategy.Get() : LinearFallbackStrategy.Get();
+}
+PRAGMA_ENABLE_OPTIMIZATION
+
 void UTerTransformTransitionComponent::TickComponent(
 	const float DeltaTime,
 	const ELevelTick TickType,
@@ -133,6 +140,7 @@ void UTerTransformTransitionComponent::TickComponent(
 	Sample.StartTransform = StartTransform;
 	Sample.TargetTransform = TargetWorldTransform;
 	Sample.Progress = StrategyProgress;
+	Sample.Revision = ActiveRevision;
 	FTransform EvaluatedTransform;
 	if (!IsValid(ActiveStrategy) || !ActiveStrategy->EvaluateTransform(Sample, EvaluatedTransform) || EvaluatedTransform.ContainsNaN())
 	{
@@ -157,7 +165,7 @@ bool UTerTransformTransitionComponent::BeginTransition(
 	UTerTransformTransitionStrategy* StrategyOverride,
 	int32& OutRevision)
 {
-	UTerTransformTransitionStrategy* SelectedStrategy = StrategyOverride ? StrategyOverride : DefaultStrategy.Get();
+	UTerTransformTransitionStrategy* SelectedStrategy = StrategyOverride ? StrategyOverride : GetDefaultStrategy();
 	if (!IsValid(SelectedStrategy))
 	{
 		UE_LOG(LogTer, Warning, TEXT("TransformTransitionComponent on '%s' requires a valid transition strategy."), *GetNameSafe(GetOwner()));
