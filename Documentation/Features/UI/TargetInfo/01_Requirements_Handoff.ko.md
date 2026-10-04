@@ -122,14 +122,17 @@ Bounds Error로 설정/CPU 데이터 오류를 확인한다. 사용자 메시 �
 1. 몬스터 Actor/BP에 `TerTargetInfoComponent`를 추가하고 이름·Health·Max Health를 설정한다.
 2. `Tracked Meshes`에 같은 Actor의 표시용 메시를 명시한다. 비어 있으면 표식을 만들 바운드가 없다.
    StaticMeshActor는 보통 `StaticMeshComponent`, 캐릭터는 보통 `Mesh`지만 실제 이름을 확인한다.
-3. 플레이어에서 `/Game/Ter/UI/TargetInfo/WBP_TargetInfoHUD`를 Create Widget한다.
-   Owning Player를 지정하고 Add to Player Screen한 뒤 HUD 참조를 보관한다.
-4. HUD의 `Set Lock On Target`에 몬스터 컴포넌트를 전달한다. 해제는 `Clear Lock On Target`이다.
+3. 게임 모드의 PlayerController를 `TerPlayerController` 또는 그 BP 자식으로 지정한다.
+   컨트롤러 BP의 `Ter > UI > LockOn > Lock On HUD Class`에 `WBP_TargetInfoHUD`를 지정한다.
+   C++이 지정된 클래스만 생성하고 Add to Player Screen한다. 미지정이면 생성하지 않는다.
+4. 플레이어의 `TerCombatComponent`가 선택한 대상의 TargetInfoComponent로 HUD를 자동 연결한다.
+   락온 시 전체/장갑 HUD를 표시하고, 대상 전환·해제·Pawn 교체도 자동 반영한다.
 5. 데이터 변경은 컴포넌트의 `Set Health`, `Set Display Name`을 사용한다.
    이름·체력·체력바는 C++이 갱신하므로 별도 BP 이벤트가 필요하지 않다.
-6. Tab 토글은 WBP Class Defaults의 `Toggle Input Action`을 `/Game/GASP/Input/IA_LockOn`으로 지정한다.
-   플레이어에 `IMC_Sandbox`가 활성화되어 있어야 한다. Started에서 한 번 토글하며 대상은 유지한다.
-   BP의 `Set Target Info Enabled`, `Toggle Target Info`로도 제어할 수 있다.
+6. 컨트롤러 InputConfig의 NativeInputActions에서 Ter.Player.Input.LockOn에 지정된 액션을 사용한다.
+   플레이어 락온은 휠클릭이며 HUD도 이 락온 상태를 따른다. Tab으로 별도 토글하지 않는다.
+   컨트롤러가 만든 HUD는 자체 Toggle Input Action을 끄고 실제 락온 상태로 표시를 제어한다.
+   독립적으로 직접 생성한 HUD의 기존 Tab 토글 설정은 유지된다.
 7. 추후 Experience의 `TerUIExtensionData`에 `Ter.UI.Extension.HUD.Full`로 등록할 수 있다.
    직접 생성과 Extension 등록을 동시에 하지 않는다. 기존 Experience 등록은 자동 수정하지 않았다.
 

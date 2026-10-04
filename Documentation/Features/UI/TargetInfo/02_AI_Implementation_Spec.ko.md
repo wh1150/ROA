@@ -363,3 +363,24 @@ Category는 Ter|Target Info|Target, Armor, Widget 아래 책임별 하위 그룹
 TerArmorInfoWidget의 타입별 EditDefaultsOnly FLinearColor 3개를 아이콘 생성 시
 ShieldViewModel.SetShieldColor에 전달한다. FieldNotify를 통해 이미지 tint와
 UI 머티리얼 ShieldColor가 같은 값으로 갱신된다. 기본 sRGB 색상은 유지한다.
+
+## 2026-10-04 — PlayerController C++ 락온 HUD 연결
+
+- ATerPlayerController가 로컬 플레이어에만 WBP_TargetInfoHUD를 생성·소유한다.
+- LockOnHUDClass는 EditDefaultsOnly, LockOnHUD 참조는 Transient BlueprintReadOnly다.
+- BeginPlay에서 생성/PlayerScreen 등록 후 현재 Pawn의 CombatComponent를 구독한다.
+- SetPawn에서 이전 구독을 해제하고 새 Pawn의 락온 상태를 즉시 동기화한다.
+- OnLockOnTargetChanged로 대상 Actor의 TargetInfoComponent를 HUD에 전달하고 표시를 갱신한다.
+- 대상에 TargetInfoComponent가 없으면 HUD만 숨긴다. 전투 대상 선택 규칙은 변경하지 않는다.
+- EndPlay에서 구독 해제/대상 정리/위젯 제거한다. Pawn 종료 이벤트와 순서가 달라도 안전하다.
+- 생성 인스턴스의 ToggleInputAction만 null로 지정하여 컨트롤러 락온 입력과 중복 토글을 방지한다.
+- BP에서 추가 CreateWidget/Extension 등록으로 같은 HUD를 중복 생성하지 않는다.
+
+### 2026-10-04 — HUD 클래스 수동 지정 및 플레이어 락온 기준
+
+- PlayerController 생성자의 WBP 경로/FClassFinder를 제거했다.
+- 컨트롤러 BP Class Defaults의 LockOnHUDClass에 사용할 HUD 클래스를 직접 지정한다.
+  지정하지 않으면 생성하지 않는다. GameMode는 해당 컨트롤러 BP를 사용해야 한다.
+- 컨트롤러가 만든 HUD는 Tab 입력을 구독하지 않는다. 기존 CombatComponent의
+  Ter.Player.Input.LockOn 액션(휠클릭)과 대상 변경 이벤트로 표시·해제를 제어한다.
+- HUD 자체 입력 토글 설정은 다른 독립 인스턴스용으로 남아 있으며 WBP 에셋은 변경하지 않는다.

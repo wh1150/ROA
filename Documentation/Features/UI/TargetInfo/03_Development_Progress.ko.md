@@ -572,3 +572,19 @@ NarshaMCP 의존성 경고와 기존 TerPlayerSpec Python 이름 충돌도 별�
 - Widget.cpp / ViewModel.cpp 단일 파일 컴파일 및 diff 공백 검사 통과.
 - 에디터 실행 중이어서 전체 DLL 링크와 BP 설정의 실제 PIE 검증은 수행하지 않았다.
   새 UPROPERTY를 반영하려면 에디터 종료 후 전체 빌드 및 재시작이 필요하다.
+
+## 2026-10-04 — PlayerController C++ 락온 HUD 연결
+
+- 로컬 컨트롤러 HUD 생성, 실제 Combat 락온 대상 이벤트 구독·해제, Pawn 교체 동기화 구현.
+- WBP 기본 클래스 지정 및 컨트롤러 BP에서 클래스/인스턴스 참조 설정·조회 가능.
+- HUD 인스턴스의 자체 입력 토글을 끄고 Combat 상태로 표시를 제어한다.
+- 변경 범위: TerPlayerController.h/.cpp 및 TargetInfo 문서 3개. 기존 에셋은 수정하지 않았다.
+- 컨트롤러 단일 파일 컴파일, 전체 -NoLink 빌드, 새 UFUNCTION/속성 UHT 생성, 공백 검사 통과.
+- 단일 파일 검사에서 드러난 Pawn 타입 미정의 오류는 GameFramework/Pawn.h 명시 포함으로 수정했다.
+- 에디터 실행 중이므로 DLL 링크/PIE 시각 검증은 미수행. 저장·종료 후 일반 전체 빌드가 필요하다.
+
+### 후속 수정 — HUD 클래스 하드코딩 제거
+
+- WBP 경로/FClassFinder 제거. 컨트롤러 BP의 LockOnHUDClass 지정 시에만 HUD 생성.
+- 표시·해제는 플레이어 휠클릭 락온 상태로 제어하며 생성 HUD의 Tab 토글은 비활성화한다.
+- 전체 -NoLink 빌드 및 공백 검사 통과. DLL 링크·PIE 검증은 미수행이다.
