@@ -28,6 +28,14 @@
 	],
 	"Plugins": [
 		{
+			"Name": "StateTree",
+			"Enabled": true
+		},
+		{
+			"Name": "GameplayStateTree",
+			"Enabled": true
+		},
+		{
 			"Name": "GoogleSheetLoader",
 			"Enabled": true
 		},

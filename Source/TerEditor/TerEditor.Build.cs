@@ -13,7 +13,8 @@ public class TerEditor : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
-			"TerGame"
+			"TerGame",
+			"GoogleSheetLoader"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
@@ -21,8 +22,8 @@ public class TerEditor : ModuleRules
 			"EditorFramework",
 			"GameplayTags",
 			"UnrealEd",
-			"Projects",
-			"GoogleSheetLoader"
+			"GameplayAbilities",
+			"Projects"
 		});
 	}
 }
