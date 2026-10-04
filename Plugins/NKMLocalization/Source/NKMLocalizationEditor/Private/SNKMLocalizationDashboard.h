@@ -52,6 +52,7 @@ struct FNKMTextIndexRow
 	FString SourceString;
 	FString Origin;
 	FString SourcePath;
+	FString AssetPath;
 };
 
 class SNKMLocalizationDashboard : public SCompoundWidget
@@ -164,6 +165,8 @@ private:
 	TSharedPtr<FNKMGameTargetRow> SelectedGameTarget;
 	TSharedPtr<SListView<TSharedPtr<FNKMTranslationStatusRow>>> TranslationList;
 	TSharedPtr<SListView<TSharedPtr<FNKMTextIndexRow>>> IndexList;
+	TSharedPtr<SListView<TSharedPtr<FNKMTextIndexRow>>> DataTableList;
+	TArray<TSharedPtr<FNKMTextIndexRow>> DataTableRows;
 	TSharedPtr<class SWidgetSwitcher> TabSwitcher;
 	TSharedPtr<class SWidgetSwitcher> SetupSwitcher;
 	TSharedPtr<STextBlock> StatusText;
