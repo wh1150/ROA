@@ -5,6 +5,7 @@
 #include "Components/ActorComponent.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "Presentation/TerPresentationMotionTypes.h"
+#include "TransformMotion/TerTransformTransitionTypes.h"
 #include "TerWeaponPresentationComponent.generated.h"
 
 class UMeshComponent;
@@ -12,6 +13,8 @@ class USkeletalMesh;
 class UStaticMesh;
 class UTerFloatingMotionComponent;
 class UTerTransformFollowComponent;
+class UTerTransformTransitionComponent;
+class UTerTransformTransitionStrategy;
 
 UENUM(BlueprintType)
 enum class ETerWeaponPresentationState : uint8
@@ -40,6 +43,9 @@ struct FTerPresentedMeshEntry
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTerFloatingMotionComponent> FloatingMotionComponent;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerTransformTransitionComponent> TransitionComponent;
 
 	FName StowedTargetSocketName;
 	FTransform StowedTargetTransform;
@@ -94,6 +100,14 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Ter|WeaponPresentation")
 	FTerWeaponPresentationStateChanged OnWeaponPresentationStateChanged;
 
+	/** Shared timing used when a weapon moves between its Stowed and Action targets. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Weapon Presentation|Transition")
+	FTerTransformTransitionSettings TransitionSettings;
+
+	/** Optional path override. When unset, each transition component uses its built-in Linear strategy. */
+	UPROPERTY(EditAnywhere, Instanced, BlueprintReadWrite, Category="Weapon Presentation|Transition")
+	TObjectPtr<UTerTransformTransitionStrategy> TransitionStrategy;
+
 	UFUNCTION(BlueprintNativeEvent, Category="Ter|WeaponPresentation", meta=(DisplayName="On Weapon Presentation State Changed"))
 	void ReceiveWeaponPresentationStateChanged(ETerEquipmentSlot EquipmentSlot, ETerWeaponPresentationState PresentationState);
 	virtual void ReceiveWeaponPresentationStateChanged_Implementation(
@@ -110,7 +124,10 @@ private:
 		const FTerFloatingMotionSettings& FloatingMotionSettings,
 		FName ActionSocketName,
 		const FTransform& ActionRelativeTransform);
-	bool AttachPresentedMesh(FTerPresentedMeshEntry& Entry, ETerWeaponPresentationState PresentationState);
+	bool AttachPresentedMesh(
+		FTerPresentedMeshEntry& Entry,
+		ETerWeaponPresentationState PresentationState,
+		bool bSnapToTarget = false);
 	void RemovePresentedMesh(ETerEquipmentSlot EquipmentSlot);
 
 	UPROPERTY(Transient)

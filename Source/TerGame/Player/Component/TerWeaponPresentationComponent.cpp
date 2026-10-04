@@ -10,6 +10,8 @@
 #include "Presentation/TerFloatingMotionComponent.h"
 #include "Presentation/TerTransformFollowComponent.h"
 #include "TerLogChannels.h"
+#include "TransformMotion/Strategy/TerTransformTransitionStrategy.h"
+#include "TransformMotion/TerTransformTransitionComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerWeaponPresentationComponent)
 
@@ -164,7 +166,8 @@ bool UTerWeaponPresentationComponent::InitializePresentedMesh(
 	RemovePresentedMesh(EquipmentSlot);
 	UTerTransformFollowComponent* FollowComponent = NewObject<UTerTransformFollowComponent>(Owner);
 	UTerFloatingMotionComponent* FloatingMotionComponent = NewObject<UTerFloatingMotionComponent>(Owner);
-	if (!FollowComponent || !FloatingMotionComponent)
+	UTerTransformTransitionComponent* TransitionComponent = NewObject<UTerTransformTransitionComponent>(Owner);
+	if (!FollowComponent || !FloatingMotionComponent || !TransitionComponent)
 	{
 		UE_LOG(LogTer, Warning, TEXT("Equipment presentation on '%s' could not create stowed presentation components."), *GetNameSafe(Owner));
 		return false;
@@ -177,21 +180,25 @@ bool UTerWeaponPresentationComponent::InitializePresentedMesh(
 	FloatingMotionComponent->SetupAttachment(FollowComponent);
 	FloatingMotionComponent->RegisterComponent();
 	FloatingMotionComponent->AddTickPrerequisiteComponent(FollowComponent);
+	Owner->AddInstanceComponent(TransitionComponent);
+	TransitionComponent->SetupAttachment(FloatingMotionComponent);
+	TransitionComponent->RegisterComponent();
 	Owner->AddInstanceComponent(MeshComponent);
-	MeshComponent->SetupAttachment(FloatingMotionComponent);
+	MeshComponent->SetupAttachment(TransitionComponent);
 	MeshComponent->RegisterComponent();
 
 	FTerPresentedMeshEntry& Entry = PresentedMeshes.Add(EquipmentSlot);
 	Entry.MeshComponent = MeshComponent;
 	Entry.FollowComponent = FollowComponent;
 	Entry.FloatingMotionComponent = FloatingMotionComponent;
+	Entry.TransitionComponent = TransitionComponent;
 	Entry.StowedTargetSocketName = StowedTargetSocketName;
 	Entry.StowedTargetTransform = StowedTargetTransform;
 	Entry.FollowSettings = FollowSettings;
 	Entry.FloatingMotionSettings = FloatingMotionSettings;
 	Entry.ActionSocketName = ActionSocketName;
 	Entry.ActionRelativeTransform = ActionRelativeTransform;
-	if (!AttachPresentedMesh(Entry, ETerWeaponPresentationState::Stowed))
+	if (!AttachPresentedMesh(Entry, ETerWeaponPresentationState::Stowed, true))
 	{
 		RemovePresentedMesh(EquipmentSlot);
 		return false;
@@ -201,11 +208,13 @@ bool UTerWeaponPresentationComponent::InitializePresentedMesh(
 
 bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 	FTerPresentedMeshEntry& Entry,
-	const ETerWeaponPresentationState PresentationState)
+	const ETerWeaponPresentationState PresentationState,
+	const bool bSnapToTarget)
 {
 	UMeshComponent* MeshComponent = Entry.MeshComponent;
+	UTerTransformTransitionComponent* TransitionComponent = Entry.TransitionComponent;
 	AActor* Owner = GetOwner();
-	if (!MeshComponent || !Owner)
+	if (!MeshComponent || !TransitionComponent || !Owner)
 	{
 		return false;
 	}
@@ -214,6 +223,11 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 		UE_LOG(LogTer, Warning, TEXT("Equipment presentation on '%s' is missing stowed presentation components."), *GetNameSafe(Owner));
 		return false;
 	}
+
+	TransitionComponent->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+	USceneComponent* TransitionTargetComponent = nullptr;
+	FName TransitionTargetSocketName = NAME_None;
+	FTransform TransitionTargetRelativeTransform = FTransform::Identity;
 
 	if (PresentationState == ETerWeaponPresentationState::Stowed)
 	{
@@ -234,10 +248,9 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 		Entry.FloatingMotionComponent->AttachToComponent(Entry.FollowComponent, FAttachmentTransformRules::KeepRelativeTransform);
 		Entry.FloatingMotionComponent->SetRelativeTransform(FTransform::Identity);
 		Entry.FloatingMotionComponent->ConfigureFloatingMotion(Entry.FloatingMotionSettings);
-		MeshComponent->AttachToComponent(Entry.FloatingMotionComponent, FAttachmentTransformRules::KeepRelativeTransform);
-		MeshComponent->SetRelativeTransform(FTransform::Identity);
 		Entry.FollowComponent->SetFollowEnabled(true);
 		Entry.FloatingMotionComponent->SetFloatingMotionEnabled(true);
+		TransitionTargetComponent = Entry.FloatingMotionComponent;
 	}
 	else
 	{
@@ -267,8 +280,39 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 			return false;
 		}
 
-		MeshComponent->AttachToComponent(AttachParent, FAttachmentTransformRules::KeepRelativeTransform, AttachSocketName);
-		MeshComponent->SetRelativeTransform(Entry.ActionRelativeTransform);
+		TransitionTargetComponent = AttachParent;
+		TransitionTargetSocketName = AttachSocketName;
+		TransitionTargetRelativeTransform = Entry.ActionRelativeTransform;
+	}
+
+	if (!TransitionComponent->AttachToComponent(
+		TransitionTargetComponent,
+		FAttachmentTransformRules::KeepWorldTransform,
+		TransitionTargetSocketName))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Equipment presentation on '%s' could not attach its transition component to the target."), *GetNameSafe(Owner));
+		return false;
+	}
+
+	if (bSnapToTarget)
+	{
+		TransitionComponent->CancelTransition();
+		TransitionComponent->SetRelativeTransform(TransitionTargetRelativeTransform);
+	}
+	else
+	{
+		int32 TransitionRevision = INDEX_NONE;
+		if (!TransitionComponent->BeginTransitionToComponent(
+			TransitionTargetComponent,
+			TransitionTargetSocketName,
+			TransitionTargetRelativeTransform,
+			TransitionSettings,
+			TransitionRevision,
+			TransitionStrategy))
+		{
+			UE_LOG(LogTer, Warning, TEXT("Equipment presentation on '%s' could not begin its transform transition."), *GetNameSafe(Owner));
+			return false;
+		}
 	}
 
 	Entry.PresentationState = PresentationState;
@@ -282,6 +326,7 @@ void UTerWeaponPresentationComponent::RemovePresentedMesh(const ETerEquipmentSlo
 		UMeshComponent* MeshComponent = Entry->MeshComponent;
 		UTerTransformFollowComponent* FollowComponent = Entry->FollowComponent;
 		UTerFloatingMotionComponent* FloatingMotionComponent = Entry->FloatingMotionComponent;
+		UTerTransformTransitionComponent* TransitionComponent = Entry->TransitionComponent;
 		if (Entry->PresentationState == ETerWeaponPresentationState::Action)
 		{
 			Entry->PresentationState = ETerWeaponPresentationState::Stowed;
@@ -301,6 +346,10 @@ void UTerWeaponPresentationComponent::RemovePresentedMesh(const ETerEquipmentSlo
 		if (IsValid(MeshComponent))
 		{
 			MeshComponent->DestroyComponent();
+		}
+		if (IsValid(TransitionComponent))
+		{
+			TransitionComponent->DestroyComponent();
 		}
 		if (IsValid(FloatingMotionComponent))
 		{
