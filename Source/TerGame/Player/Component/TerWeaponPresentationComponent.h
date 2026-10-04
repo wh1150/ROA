@@ -4,11 +4,14 @@
 
 #include "Components/ActorComponent.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
+#include "Presentation/TerPresentationMotionTypes.h"
 #include "TerWeaponPresentationComponent.generated.h"
 
 class UMeshComponent;
 class USkeletalMesh;
 class UStaticMesh;
+class UTerFloatingMotionComponent;
+class UTerTransformFollowComponent;
 
 UENUM(BlueprintType)
 enum class ETerWeaponPresentationState : uint8
@@ -32,8 +35,16 @@ struct FTerPresentedMeshEntry
 	UPROPERTY(Transient)
 	TObjectPtr<UMeshComponent> MeshComponent;
 
-	FName StowedSocketName;
-	FTransform StowedRelativeTransform;
+	UPROPERTY(Transient)
+	TObjectPtr<UTerTransformFollowComponent> FollowComponent;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerFloatingMotionComponent> FloatingMotionComponent;
+
+	FName StowedTargetSocketName;
+	FTransform StowedTargetTransform;
+	FTerTransformFollowSettings FollowSettings;
+	FTerFloatingMotionSettings FloatingMotionSettings;
 	FName ActionSocketName;
 	FTransform ActionRelativeTransform;
 	ETerWeaponPresentationState PresentationState = ETerWeaponPresentationState::Stowed;
@@ -52,8 +63,10 @@ public:
 	bool SetEquipmentVisual(
 		ETerEquipmentSlot EquipmentSlot,
 		UStaticMesh* PresentationMesh,
-		FName StowedSocketName,
-		const FTransform& StowedRelativeTransform,
+		FName StowedTargetSocketName,
+		const FTransform& StowedTargetTransform,
+		const FTerTransformFollowSettings& FollowSettings,
+		const FTerFloatingMotionSettings& FloatingMotionSettings,
 		FName ActionSocketName,
 		const FTransform& ActionRelativeTransform);
 
@@ -61,8 +74,10 @@ public:
 	bool SetEquipmentSkeletalVisual(
 		ETerEquipmentSlot EquipmentSlot,
 		USkeletalMesh* PresentationMesh,
-		FName StowedSocketName,
-		const FTransform& StowedRelativeTransform,
+		FName StowedTargetSocketName,
+		const FTransform& StowedTargetTransform,
+		const FTerTransformFollowSettings& FollowSettings,
+		const FTerFloatingMotionSettings& FloatingMotionSettings,
 		FName ActionSocketName,
 		const FTransform& ActionRelativeTransform);
 
@@ -86,6 +101,15 @@ public:
 		ETerWeaponPresentationState PresentationState);
 
 private:
+	bool InitializePresentedMesh(
+		ETerEquipmentSlot EquipmentSlot,
+		UMeshComponent* MeshComponent,
+		FName StowedTargetSocketName,
+		const FTransform& StowedTargetTransform,
+		const FTerTransformFollowSettings& FollowSettings,
+		const FTerFloatingMotionSettings& FloatingMotionSettings,
+		FName ActionSocketName,
+		const FTransform& ActionRelativeTransform);
 	bool AttachPresentedMesh(FTerPresentedMeshEntry& Entry, ETerWeaponPresentationState PresentationState);
 	void RemovePresentedMesh(ETerEquipmentSlot EquipmentSlot);
 

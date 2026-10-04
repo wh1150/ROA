@@ -232,7 +232,10 @@ bool UTerEquipmentManagerComponent::ApplyEquipmentPresentation(const ETerEquipme
 	return Presentation->SetEquipmentVisual(
 		EquipmentSlot,
 		PresentationMesh,
-		WeaponPresentation->StowedSocketName, WeaponPresentation->StowedRelativeTransform,
+		WeaponPresentation->StowedTargetSocketName,
+		WeaponPresentation->StowedTargetTransform,
+		WeaponPresentation->FollowSettings,
+		WeaponPresentation->FloatingMotionSettings,
 		WeaponPresentation->ActionSocketName, WeaponPresentation->ActionRelativeTransform);
 }
 

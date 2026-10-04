@@ -7,6 +7,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"
+#include "Presentation/TerFloatingMotionComponent.h"
+#include "Presentation/TerTransformFollowComponent.h"
 #include "TerLogChannels.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerWeaponPresentationComponent)
@@ -19,8 +21,10 @@ UTerWeaponPresentationComponent::UTerWeaponPresentationComponent()
 bool UTerWeaponPresentationComponent::SetEquipmentVisual(
 	const ETerEquipmentSlot EquipmentSlot,
 	UStaticMesh* PresentationMesh,
-	const FName StowedSocketName,
-	const FTransform& StowedRelativeTransform,
+	const FName StowedTargetSocketName,
+	const FTransform& StowedTargetTransform,
+	const FTerTransformFollowSettings& FollowSettings,
+	const FTerFloatingMotionSettings& FloatingMotionSettings,
 	const FName ActionSocketName,
 	const FTransform& ActionRelativeTransform)
 {
@@ -29,33 +33,28 @@ bool UTerWeaponPresentationComponent::SetEquipmentVisual(
 		return false;
 	}
 
-	RemovePresentedMesh(EquipmentSlot);
 	UStaticMeshComponent* MeshComponent = NewObject<UStaticMeshComponent>(GetOwner());
-	GetOwner()->AddInstanceComponent(MeshComponent);
 	MeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	MeshComponent->SetGenerateOverlapEvents(false);
 	MeshComponent->SetStaticMesh(PresentationMesh);
-	MeshComponent->RegisterComponent();
-
-	FTerPresentedMeshEntry& Entry = PresentedMeshes.Add(EquipmentSlot);
-	Entry.MeshComponent = MeshComponent;
-	Entry.StowedSocketName = StowedSocketName;
-	Entry.StowedRelativeTransform = StowedRelativeTransform;
-	Entry.ActionSocketName = ActionSocketName;
-	Entry.ActionRelativeTransform = ActionRelativeTransform;
-	if (!AttachPresentedMesh(Entry, ETerWeaponPresentationState::Stowed))
-	{
-		RemovePresentedMesh(EquipmentSlot);
-		return false;
-	}
-	return true;
+	return InitializePresentedMesh(
+		EquipmentSlot,
+		MeshComponent,
+		StowedTargetSocketName,
+		StowedTargetTransform,
+		FollowSettings,
+		FloatingMotionSettings,
+		ActionSocketName,
+		ActionRelativeTransform);
 }
 
 bool UTerWeaponPresentationComponent::SetEquipmentSkeletalVisual(
 	const ETerEquipmentSlot EquipmentSlot,
 	USkeletalMesh* PresentationMesh,
-	const FName StowedSocketName,
-	const FTransform& StowedRelativeTransform,
+	const FName StowedTargetSocketName,
+	const FTransform& StowedTargetTransform,
+	const FTerTransformFollowSettings& FollowSettings,
+	const FTerFloatingMotionSettings& FloatingMotionSettings,
 	const FName ActionSocketName,
 	const FTransform& ActionRelativeTransform)
 {
@@ -64,26 +63,19 @@ bool UTerWeaponPresentationComponent::SetEquipmentSkeletalVisual(
 		return false;
 	}
 
-	RemovePresentedMesh(EquipmentSlot);
 	USkeletalMeshComponent* MeshComponent = NewObject<USkeletalMeshComponent>(GetOwner());
-	GetOwner()->AddInstanceComponent(MeshComponent);
 	MeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	MeshComponent->SetGenerateOverlapEvents(false);
 	MeshComponent->SetSkeletalMesh(PresentationMesh);
-	MeshComponent->RegisterComponent();
-
-	FTerPresentedMeshEntry& Entry = PresentedMeshes.Add(EquipmentSlot);
-	Entry.MeshComponent = MeshComponent;
-	Entry.StowedSocketName = StowedSocketName;
-	Entry.StowedRelativeTransform = StowedRelativeTransform;
-	Entry.ActionSocketName = ActionSocketName;
-	Entry.ActionRelativeTransform = ActionRelativeTransform;
-	if (!AttachPresentedMesh(Entry, ETerWeaponPresentationState::Stowed))
-	{
-		RemovePresentedMesh(EquipmentSlot);
-		return false;
-	}
-	return true;
+	return InitializePresentedMesh(
+		EquipmentSlot,
+		MeshComponent,
+		StowedTargetSocketName,
+		StowedTargetTransform,
+		FollowSettings,
+		FloatingMotionSettings,
+		ActionSocketName,
+		ActionRelativeTransform);
 }
 
 bool UTerWeaponPresentationComponent::ClearEquipmentVisual(const ETerEquipmentSlot EquipmentSlot)
@@ -151,6 +143,62 @@ void UTerWeaponPresentationComponent::ReceiveWeaponPresentationStateChanged_Impl
 	}
 }
 
+bool UTerWeaponPresentationComponent::InitializePresentedMesh(
+	const ETerEquipmentSlot EquipmentSlot,
+	UMeshComponent* MeshComponent,
+	const FName StowedTargetSocketName,
+	const FTransform& StowedTargetTransform,
+	const FTerTransformFollowSettings& FollowSettings,
+	const FTerFloatingMotionSettings& FloatingMotionSettings,
+	const FName ActionSocketName,
+	const FTransform& ActionRelativeTransform)
+{
+	AActor* Owner = GetOwner();
+	USceneComponent* RootComponent = Owner ? Owner->GetRootComponent() : nullptr;
+	if (!MeshComponent || !Owner || !RootComponent)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Equipment presentation on '%s' requires an owner root component."), *GetNameSafe(Owner));
+		return false;
+	}
+
+	RemovePresentedMesh(EquipmentSlot);
+	UTerTransformFollowComponent* FollowComponent = NewObject<UTerTransformFollowComponent>(Owner);
+	UTerFloatingMotionComponent* FloatingMotionComponent = NewObject<UTerFloatingMotionComponent>(Owner);
+	if (!FollowComponent || !FloatingMotionComponent)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Equipment presentation on '%s' could not create stowed presentation components."), *GetNameSafe(Owner));
+		return false;
+	}
+
+	Owner->AddInstanceComponent(FollowComponent);
+	FollowComponent->SetupAttachment(RootComponent);
+	FollowComponent->RegisterComponent();
+	Owner->AddInstanceComponent(FloatingMotionComponent);
+	FloatingMotionComponent->SetupAttachment(FollowComponent);
+	FloatingMotionComponent->RegisterComponent();
+	FloatingMotionComponent->AddTickPrerequisiteComponent(FollowComponent);
+	Owner->AddInstanceComponent(MeshComponent);
+	MeshComponent->SetupAttachment(FloatingMotionComponent);
+	MeshComponent->RegisterComponent();
+
+	FTerPresentedMeshEntry& Entry = PresentedMeshes.Add(EquipmentSlot);
+	Entry.MeshComponent = MeshComponent;
+	Entry.FollowComponent = FollowComponent;
+	Entry.FloatingMotionComponent = FloatingMotionComponent;
+	Entry.StowedTargetSocketName = StowedTargetSocketName;
+	Entry.StowedTargetTransform = StowedTargetTransform;
+	Entry.FollowSettings = FollowSettings;
+	Entry.FloatingMotionSettings = FloatingMotionSettings;
+	Entry.ActionSocketName = ActionSocketName;
+	Entry.ActionRelativeTransform = ActionRelativeTransform;
+	if (!AttachPresentedMesh(Entry, ETerWeaponPresentationState::Stowed))
+	{
+		RemovePresentedMesh(EquipmentSlot);
+		return false;
+	}
+	return true;
+}
+
 bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 	FTerPresentedMeshEntry& Entry,
 	const ETerWeaponPresentationState PresentationState)
@@ -161,34 +209,68 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 	{
 		return false;
 	}
-
-	const FName SocketName = PresentationState == ETerWeaponPresentationState::Stowed ? Entry.StowedSocketName : Entry.ActionSocketName;
-	const FTransform& RelativeTransform = PresentationState == ETerWeaponPresentationState::Stowed ? Entry.StowedRelativeTransform : Entry.ActionRelativeTransform;
-	USceneComponent* AttachParent = Owner->GetRootComponent();
-	FName AttachSocketName = NAME_None;
-	if (!SocketName.IsNone())
+	if (!Entry.FollowComponent || !Entry.FloatingMotionComponent)
 	{
-		ACharacter* CharacterOwner = Cast<ACharacter>(Owner);
-		if (USkeletalMeshComponent* CharacterMesh = CharacterOwner ? CharacterOwner->GetMesh() : nullptr;
-			CharacterMesh && CharacterMesh->DoesSocketExist(SocketName))
-		{
-			AttachParent = CharacterMesh;
-			AttachSocketName = SocketName;
-		}
-		else
-		{
-			UE_LOG(LogTer, Warning, TEXT("Equipment presentation on '%s' could not find socket '%s'; attaching to the character root."), *GetNameSafe(Owner), *SocketName.ToString());
-		}
-	}
-
-	if (!AttachParent)
-	{
-		UE_LOG(LogTer, Warning, TEXT("Equipment presentation on '%s' has no root component to attach to."), *GetNameSafe(Owner));
+		UE_LOG(LogTer, Warning, TEXT("Equipment presentation on '%s' is missing stowed presentation components."), *GetNameSafe(Owner));
 		return false;
 	}
 
-	MeshComponent->AttachToComponent(AttachParent, FAttachmentTransformRules::KeepRelativeTransform, AttachSocketName);
-	MeshComponent->SetRelativeTransform(RelativeTransform);
+	if (PresentationState == ETerWeaponPresentationState::Stowed)
+	{
+		ACharacter* CharacterOwner = Cast<ACharacter>(Owner);
+		USceneComponent* StowedTargetComponent = CharacterOwner && CharacterOwner->GetMesh()
+			? CharacterOwner->GetMesh()
+			: Owner->GetRootComponent();
+		if (!Entry.FollowComponent->ConfigureFollow(
+			StowedTargetComponent,
+			Entry.StowedTargetSocketName,
+			Entry.StowedTargetTransform,
+			Entry.FollowSettings) ||
+			!Entry.FollowComponent->SnapToTarget())
+		{
+			return false;
+		}
+
+		Entry.FloatingMotionComponent->AttachToComponent(Entry.FollowComponent, FAttachmentTransformRules::KeepRelativeTransform);
+		Entry.FloatingMotionComponent->SetRelativeTransform(FTransform::Identity);
+		Entry.FloatingMotionComponent->ConfigureFloatingMotion(Entry.FloatingMotionSettings);
+		MeshComponent->AttachToComponent(Entry.FloatingMotionComponent, FAttachmentTransformRules::KeepRelativeTransform);
+		MeshComponent->SetRelativeTransform(FTransform::Identity);
+		Entry.FollowComponent->SetFollowEnabled(true);
+		Entry.FloatingMotionComponent->SetFloatingMotionEnabled(true);
+	}
+	else
+	{
+		Entry.FollowComponent->SetFollowEnabled(false);
+		Entry.FloatingMotionComponent->SetFloatingMotionEnabled(false);
+
+		USceneComponent* AttachParent = Owner->GetRootComponent();
+		FName AttachSocketName = NAME_None;
+		if (!Entry.ActionSocketName.IsNone())
+		{
+			ACharacter* CharacterOwner = Cast<ACharacter>(Owner);
+			if (USkeletalMeshComponent* CharacterMesh = CharacterOwner ? CharacterOwner->GetMesh() : nullptr;
+				CharacterMesh && CharacterMesh->DoesSocketExist(Entry.ActionSocketName))
+			{
+				AttachParent = CharacterMesh;
+				AttachSocketName = Entry.ActionSocketName;
+			}
+			else
+			{
+				UE_LOG(LogTer, Warning, TEXT("Equipment presentation on '%s' could not find action socket '%s'; attaching to the character root."), *GetNameSafe(Owner), *Entry.ActionSocketName.ToString());
+			}
+		}
+
+		if (!AttachParent)
+		{
+			UE_LOG(LogTer, Warning, TEXT("Equipment presentation on '%s' has no root component to attach to."), *GetNameSafe(Owner));
+			return false;
+		}
+
+		MeshComponent->AttachToComponent(AttachParent, FAttachmentTransformRules::KeepRelativeTransform, AttachSocketName);
+		MeshComponent->SetRelativeTransform(Entry.ActionRelativeTransform);
+	}
+
 	Entry.PresentationState = PresentationState;
 	return true;
 }
@@ -198,6 +280,8 @@ void UTerWeaponPresentationComponent::RemovePresentedMesh(const ETerEquipmentSlo
 	if (FTerPresentedMeshEntry* Entry = PresentedMeshes.Find(EquipmentSlot))
 	{
 		UMeshComponent* MeshComponent = Entry->MeshComponent;
+		UTerTransformFollowComponent* FollowComponent = Entry->FollowComponent;
+		UTerFloatingMotionComponent* FloatingMotionComponent = Entry->FloatingMotionComponent;
 		if (Entry->PresentationState == ETerWeaponPresentationState::Action)
 		{
 			Entry->PresentationState = ETerWeaponPresentationState::Stowed;
@@ -211,15 +295,20 @@ void UTerWeaponPresentationComponent::RemovePresentedMesh(const ETerEquipmentSlo
 		const FTerPresentedMeshEntry* CurrentEntry = PresentedMeshes.Find(EquipmentSlot);
 		if (CurrentEntry && CurrentEntry->MeshComponent == MeshComponent)
 		{
-			if (IsValid(MeshComponent))
-			{
-				MeshComponent->DestroyComponent();
-			}
 			PresentedMeshes.Remove(EquipmentSlot);
 		}
-		else if (IsValid(MeshComponent))
+
+		if (IsValid(MeshComponent))
 		{
 			MeshComponent->DestroyComponent();
+		}
+		if (IsValid(FloatingMotionComponent))
+		{
+			FloatingMotionComponent->DestroyComponent();
+		}
+		if (IsValid(FollowComponent))
+		{
+			FollowComponent->DestroyComponent();
 		}
 	}
 	if (!PresentedMeshes.Contains(EquipmentSlot) && ActionEquipmentSlot == EquipmentSlot)
