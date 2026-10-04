@@ -12,6 +12,8 @@ class UBossAttributeSet;
 class UBossPatternSelectorComponent;
 class UBossPatternData;
 class UMotionWarpingComponent;
+class UAIAttackTraceComponent;
+class UBossArmorComponent;
 struct FBossBalanceTableRow;
 struct FOnAttributeChangeData;
 struct FAbilityEndedData;
@@ -40,6 +42,12 @@ public:
 	// 점프 공격처럼 착지 지점을 타겟에 맞추는 Root Motion 패턴이 사용한다.
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss")
 	TObjectPtr<UMotionWarpingComponent> MotionWarping;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
+	TObjectPtr<UAIAttackTraceComponent> AttackTrace;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
+	TObjectPtr<UBossArmorComponent> Armor;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
 	TObjectPtr<UTerAbilitySet> InitialAbilitySet;

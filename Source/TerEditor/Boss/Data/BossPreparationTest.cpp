@@ -6,7 +6,7 @@
 #include "Boss/BossPatternSelectorComponent.h"
 #include "Boss/BossGameplayTags.h"
 #include "Boss/Crunch/CrunchBossCharacter.h"
-#include "../../TerMontageEditorLibrary.h"
+#include "../Animation/TerMontageEditorLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"

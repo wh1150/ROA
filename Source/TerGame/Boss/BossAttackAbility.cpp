@@ -15,6 +15,7 @@
 #include "TimerManager.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
+#include "AI/Combat/AIAttackTraceComponent.h"
 
 UBossAttackAbility::UBossAttackAbility()
 {
@@ -44,6 +45,7 @@ void UBossAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
+	bParryWindowOpen = false;
 
 	UCharacterMovementComponent* Movement = Boss->GetCharacterMovement();
 	bPreviousOrientRotationToMovement = Movement->bOrientRotationToMovement;
@@ -210,7 +212,28 @@ void UBossAttackAbility::StartAttackMontage()
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 		return;
 	}
+	Boss->AttackTrace->OnTraceHit.AddUniqueDynamic(this, &ThisClass::HandleAttackTraceHit);
+	Boss->AttackTrace->OnTraceWindowChanged.AddUniqueDynamic(this, &ThisClass::HandleAttackTraceWindow);
+	Boss->AttackTrace->BeginAttack();
 	PlayPatternMontage(AttackMontage, false);
+}
+
+void UBossAttackAbility::HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeParried)
+{
+	if (IsActive() && !bEndingAttack && AttackPhase != EBossAttackPhase::Recovery)
+	{
+		OnAttackTraceHit(Hit, HitId, bCanBeParried);
+	}
+}
+
+void UBossAttackAbility::HandleAttackTraceWindow(bool bActive)
+{
+	if (IsActive() && !bEndingAttack && AttackPhase != EBossAttackPhase::Recovery)
+	{
+		AttackPhase = bActive ? EBossAttackPhase::Active : EBossAttackPhase::Windup;
+		const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
+		bParryWindowOpen = bActive && Boss && Boss->AttackTrace->IsCurrentTraceParryable();
+	}
 }
 
 void UBossAttackAbility::OnPreparationCompleted()
@@ -258,6 +281,7 @@ void UBossAttackAbility::StopPatternMovement()
 
 void UBossAttackAbility::OnGameplayEvent(FGameplayEventData EventData)
 {
+	if (!IsActive() || bEndingAttack) { return; }
 	if (bLeapMontage && EventData.EventTag == BossGameplayTags::Event_Prepare_LiftOff) { StartPrepareLeap(); }
 	if (bLeapMontage && EventData.EventTag == BossGameplayTags::Event_Prepare_Land)
 	{
@@ -281,10 +305,13 @@ void UBossAttackAbility::OnGameplayEvent(FGameplayEventData EventData)
 	}
 	if (EventData.EventTag == BossGameplayTags::Event_Movement_Begin) { StartPatternMovement(); }
 	if (EventData.EventTag == BossGameplayTags::Event_Movement_End) { StopPatternMovement(); }
-	if (EventData.EventTag == BossGameplayTags::Event_AttackWindow_Begin) { AttackPhase = EBossAttackPhase::Active; }
+	if (EventData.EventTag == BossGameplayTags::Event_AttackWindow_Begin && !bPlayingPreparation
+		&& AttackPhase != EBossAttackPhase::Recovery) { AttackPhase = EBossAttackPhase::Active; }
 	if (EventData.EventTag == BossGameplayTags::Event_Recovery)
 	{
 		AttackPhase = EBossAttackPhase::Recovery;
+		bParryWindowOpen = false;
+		if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo())) { Boss->AttackTrace->EndAttack(); }
 		StopPatternMovement();
 	}
 	HandleBossEvent(EventData);
@@ -321,8 +348,12 @@ void UBossAttackAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 	StopPatternMovement();
 	PlayingMontage = nullptr;
 	AttackPhase = EBossAttackPhase::Inactive;
+	bParryWindowOpen = false;
 	if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo()))
 	{
+		Boss->AttackTrace->OnTraceHit.RemoveDynamic(this, &ThisClass::HandleAttackTraceHit);
+		Boss->AttackTrace->OnTraceWindowChanged.RemoveDynamic(this, &ThisClass::HandleAttackTraceWindow);
+		Boss->AttackTrace->EndAttack();
 		Boss->SetAttackTracking(false);
 		if (bMovementPolicySaved)
 		{

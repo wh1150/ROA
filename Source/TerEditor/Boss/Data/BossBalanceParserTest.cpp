@@ -113,12 +113,19 @@ bool FBossBalanceParserTest::RunTest(const FString& Parameters)
 	Balance->RowStruct = FBossBalanceTableRow::StaticStruct();
 	UBossBalanceDataParser* CommonParser = NewObject<UBossBalanceDataParser>();
 	CommonParser->TargetTable = Balance;
-	const FString Common = TEXT("{\"headers\":[\"RowName\",\"MaxHealth\",\"MaxPoise\",\"MoveSpeed\",\"MoveRotationSpeed\",\"AttackTurnSpeed\",\"TurnToTargetSpeed\",\"AttackFacingTolerance\",\"ApproachDistance\",\"RepositionDistance\",\"RepositionAngle\",\"RecentHistorySize\",\"RecentPatternPenalty\"],\"rows\":[[\"Crunch\",\"2000\",\"150\",\"500\",\"360\",\"180\",\"360\",\"15\",\"650\",\"650\",\"100\",\"3\",\"0.5\"]]}");
+	const FString Common = TEXT("{\"headers\":[\"RowName\",\"MaxHealth\",\"MaxPoise\",\"MoveSpeed\",\"MoveRotationSpeed\",\"AttackTurnSpeed\",\"TurnToTargetSpeed\",\"AttackFacingTolerance\",\"ApproachDistance\",\"RepositionDistance\",\"RepositionAngle\",\"RecentHistorySize\",\"RecentPatternPenalty\",\"WeakArmor\",\"StrongArmor\",\"SpecialArmor\",\"ArmorDamageReduction\"],\"rows\":[[\"Crunch\",\"2000\",\"150\",\"500\",\"360\",\"180\",\"360\",\"15\",\"650\",\"650\",\"100\",\"3\",\"0.5\",\"6\",\"4\",\"2\",\"50\"]]}");
 	TestTrue(TEXT("Common balance import"), CommonParser->Parse(Common, Result));
 	const FBossBalanceTableRow* CommonRow = Balance->FindRow<FBossBalanceTableRow>(TEXT("Crunch"), TEXT("Test"));
 	if (!TestNotNull(TEXT("Common DT row saved"), CommonRow)) { return false; }
 	TestEqual(TEXT("Common health imported"), CommonRow->MaxHealth, 2000.0f);
 	TestEqual(TEXT("Sheet turn speed is stored in DT"), CommonRow->TurnToTargetSpeed, 360.0f);
+	TestEqual(TEXT("Weak armor imported"), CommonRow->WeakArmor, 6);
+	TestEqual(TEXT("Special armor imported"), CommonRow->SpecialArmor, 2);
+	TestEqual(TEXT("Armor reduction imported as percent"), CommonRow->ArmorDamageReduction, 50.0f);
+	FString InvalidArmor = Common;
+	InvalidArmor.ReplaceInline(TEXT("\"50\"]]"), TEXT("\"150\"]]"));
+	AddExpectedError(TEXT("값의 타입 또는 허용 범위가 잘못되었습니다."), EAutomationExpectedErrorFlags::Contains, 1);
+	TestFalse(TEXT("Armor reduction above 100 percent rejected"), CommonParser->Parse(InvalidArmor, Result));
 	Package->SetDirtyFlag(false);
 	return true;
 }

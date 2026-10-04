@@ -2,6 +2,7 @@
 
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 #include "AbilitySystem/TerAbilitySet.h"
+#include "Boss/BossArmorComponent.h"
 #include "Boss/BossAttributeSet.h"
 #include "Boss/BossAIController.h"
 #include "Boss/BossGameplayTags.h"
@@ -10,6 +11,9 @@
 #include "Boss/Data/BossBalanceData.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "MotionWarpingComponent.h"
+#include "AI/Combat/AIAttackTraceComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 
 ABossBaseCharacter::ABossBaseCharacter()
 {
@@ -18,6 +22,12 @@ ABossBaseCharacter::ABossBaseCharacter()
 	Attributes = CreateDefaultSubobject<UBossAttributeSet>(TEXT("Attributes"));
 	PatternSelector = CreateDefaultSubobject<UBossPatternSelectorComponent>(TEXT("PatternSelector"));
 	MotionWarping = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarping"));
+	AttackTrace = CreateDefaultSubobject<UAIAttackTraceComponent>(TEXT("AIAttackTrace"));
+	Armor = CreateDefaultSubobject<UBossArmorComponent>(TEXT("Armor"));
+	// 이동은 캡슐, 피격은 파생 AI에 배치한 단순 Hurtbox만 사용한다.
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_GameTraceChannel4, ECR_Ignore);
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
+	GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	AIControllerClass = ABossAIController::StaticClass();
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 	bUseControllerRotationYaw = false;
@@ -61,6 +71,7 @@ void ABossBaseCharacter::TrackAttackTarget(float TargetYaw, float DefaultTurnSpe
 void ABossBaseCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	AttackTrace->SetTraceMesh(GetMesh());
 	if (const FBossBalanceTableRow* Balance = GetBalanceValues())
 	{
 		const FBossBalanceTableRow& Values = *Balance;
@@ -70,6 +81,7 @@ void ABossBaseCharacter::BeginPlay()
 		GetCharacterMovement()->RotationRate.Yaw = Values.MoveRotationSpeed;
 		PatternSelector->RecentHistorySize = Values.RecentHistorySize;
 		PatternSelector->RecentPatternPenalty = Values.RecentPatternPenalty;
+		Armor->InitArmor(Values.WeakArmor, Values.StrongArmor, Values.SpecialArmor, Values.ArmorDamageReduction / 100.0f);
 	}
 	AbilitySystemComponent->InitAbilityActorInfo(this, this);
 	if (!HasAuthority())
@@ -116,6 +128,7 @@ void ABossBaseCharacter::BeginPlay()
 
 void ABossBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	AttackTrace->EndAttack();
 	AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(UBossAttributeSet::GetHealthAttribute()).Remove(HealthChangedHandle);
 	AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(UBossAttributeSet::GetPoiseAttribute()).Remove(PoiseChangedHandle);
 	AbilitySystemComponent->OnAbilityEnded.Remove(AbilityEndedHandle);
@@ -244,6 +257,7 @@ void ABossBaseCharacter::Die()
 		return;
 	}
 	bDead = true;
+	AttackTrace->EndAttack();
 	if (bStaggered)
 	{
 		bStaggered = false;

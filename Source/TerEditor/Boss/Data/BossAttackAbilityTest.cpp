@@ -7,6 +7,9 @@
 #include "Boss/BossGameplayTags.h"
 #include "Boss/BossPatternSelectorComponent.h"
 #include "Boss/Crunch/CrunchBossCharacter.h"
+#include "AI/Combat/AIAttackTraceComponent.h"
+#include "AI/Combat/AIAttackTraceData.h"
+#include "AI/Combat/AIAnimNotifyState_AttackTrace.h"
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -111,7 +114,8 @@ bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 	if (!Boss->HasActorBegunPlay()) { Boss->DispatchBeginPlay(); }
 	Boss->GetMesh()->SetSkeletalMesh(Mesh);
 	Boss->GetMesh()->SetAnimInstanceClass(UAnimInstance::StaticClass());
-	Boss->GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	Boss->GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPose;
+	const EVisibilityBasedAnimTickOption OriginalAnimTickOption = Boss->GetMesh()->VisibilityBasedAnimTickOption;
 	Boss->GetAbilitySystemComponent()->InitAbilityActorInfo(Boss, Boss);
 	UCharacterMovementComponent* Movement = Boss->GetCharacterMovement();
 	Movement->SetMovementMode(MOVE_Flying);
@@ -143,11 +147,21 @@ bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 	}
 	UBossAttackAbility* Ability = Cast<UBossAttackAbility>(ASC->FindAbilitySpecFromHandle(Handle)->GetPrimaryInstance());
 	TestTrue(TEXT("Montage starts in windup"), Ability->AttackPhase == EBossAttackPhase::Windup);
+	TestTrue(TEXT("Attacks refresh offscreen bones for socket traces"),
+		Boss->GetMesh()->VisibilityBasedAnimTickOption == EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones);
 	const auto Send = [ASC](FGameplayTag Tag)
 	{
 		FGameplayEventData Event;
 		Event.EventTag = Tag;
 		ASC->HandleGameplayEvent(Tag, &Event);
+	};
+	UAIAttackTraceData* TraceData = NewObject<UAIAttackTraceData>(Boss);
+	TraceData->Parts.SetNum(1);
+	UAIAnimNotifyState_AttackTrace* TraceSource = NewObject<UAIAnimNotifyState_AttackTrace>(Boss);
+	const auto StartTrace = [Boss, TraceData, TraceSource]()
+	{
+		return Boss->AttackTrace->StartTrace(TraceData, TraceSource, TEXT("TestPunch"),
+			FVector::ZeroVector, FVector::ZeroVector);
 	};
 	Send(BossGameplayTags::Event_Commit);
 	TestFalse(TEXT("Commit ends tracking"), Boss->IsTrackingAttackTarget());
@@ -158,7 +172,32 @@ bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Movement window drives CharacterMovement"), Movement->Velocity.X > 250.0f);
 	Send(BossGameplayTags::Event_AttackWindow_Begin);
 	TestTrue(TEXT("Hit window sets active phase"), Ability->AttackPhase == EBossAttackPhase::Active);
+	Send(BossGameplayTags::Event_ParryWindow_Begin);
+	TestFalse(TEXT("A separate Parry Begin cannot open a window without an actual trace"), Ability->bParryWindowOpen);
+	TestTrue(TEXT("Attack montage grants permission to trace Crunch hand_r"), StartTrace());
+	TestTrue(TEXT("An actual trace window is open before recovery"), Boss->AttackTrace->IsTracing());
+	TestTrue(TEXT("The parryable trace opens the ability parry window"), Ability->bParryWindowOpen);
+	Send(BossGameplayTags::Event_ParryWindow_End);
+	TestTrue(TEXT("A separate Parry End cannot close an active parryable trace window"), Ability->bParryWindowOpen);
+	Send(BossGameplayTags::Event_ParryWindow_Begin);
+	Boss->AttackTrace->EndTrace(TraceSource);
+	TestFalse(TEXT("Ending the trace closes the same parry window"), Ability->bParryWindowOpen);
+	TraceData->bCanBeParried = false;
+	TestTrue(TEXT("An unparryable trace can still open for hit detection"), StartTrace());
+	Send(BossGameplayTags::Event_ParryWindow_Begin);
+	TestFalse(TEXT("A separate Parry Begin cannot override an unparryable trace"), Ability->bParryWindowOpen);
+	Boss->AttackTrace->EndTrace(TraceSource);
+	TraceData->bCanBeParried = true;
+	TestTrue(TEXT("A parryable trace reopens before Recovery"), StartTrace());
 	Send(BossGameplayTags::Event_Recovery);
+	TestTrue(TEXT("Recovery restores the original animation tick policy"),
+		Boss->GetMesh()->VisibilityBasedAnimTickOption == OriginalAnimTickOption);
+	TestFalse(TEXT("Recovery closes an active trace"), Boss->AttackTrace->IsTracing());
+	TestFalse(TEXT("Recovery closes an active parry window"), Ability->bParryWindowOpen);
+	TestFalse(TEXT("Recovery prevents a late trace Begin"), StartTrace());
+	Send(BossGameplayTags::Event_AttackWindow_Begin);
+	Send(BossGameplayTags::Event_ParryWindow_Begin);
+	TestFalse(TEXT("Recovery prevents a late parry Begin"), Ability->bParryWindowOpen);
 	Send(BossGameplayTags::Event_Tracking_Begin);
 	Send(BossGameplayTags::Event_Movement_Begin);
 	Movement->TickComponent(0.1f, LEVELTICK_All, nullptr);
@@ -169,6 +208,18 @@ bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 	ASC->CancelAbilityHandle(Handle);
 	TestEqual(TEXT("Cancellation restores rotation policy"), Movement->bOrientRotationToMovement, bOriginalOrient);
 	TestFalse(TEXT("Cancellation clears owned attacking tag"), ASC->HasMatchingGameplayTag(BossGameplayTags::State_Attacking));
+	TestTrue(TEXT("Attack reactivates for interruption of live combat windows"), Boss->ActivatePattern(Pattern, Handle));
+	TestTrue(TEXT("A fresh attack resumes offscreen bone refresh"),
+		Boss->GetMesh()->VisibilityBasedAnimTickOption == EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones);
+	TestTrue(TEXT("A fresh activation permits another trace"), StartTrace());
+	TestTrue(TEXT("Trace and parry are both open before cancellation"),
+		Boss->AttackTrace->IsTracing() && Ability->bParryWindowOpen);
+	ASC->CancelAbilityHandle(Handle);
+	TestFalse(TEXT("Cancellation closes the live trace"), Boss->AttackTrace->IsTracing());
+	TestTrue(TEXT("Cancellation restores the original animation tick policy"),
+		Boss->GetMesh()->VisibilityBasedAnimTickOption == OriginalAnimTickOption);
+	TestFalse(TEXT("Cancellation closes the live parry window"), Ability->bParryWindowOpen);
+	TestFalse(TEXT("Cancellation removes permission for late trace notifies"), StartTrace());
 
 	Ability->AttackMontage = nullptr;
 	Pattern->CooldownTime = 5.0f;
@@ -190,6 +241,11 @@ bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Preparation permits a too-close candidate"), Boss->PatternSelector->IsPatternAvailable(Pattern, 200.0f));
 	TestTrue(TEXT("Too-close pattern starts its preparation"), Boss->ActivatePattern(Pattern, Handle));
 	TestTrue(TEXT("Preparation owns a separate montage phase"), Ability->AttackPhase == EBossAttackPhase::Preparation);
+	TestFalse(TEXT("Preparation montage does not grant attack trace permission"), StartTrace());
+	Send(BossGameplayTags::Event_ParryWindow_Begin);
+	Send(BossGameplayTags::Event_AttackWindow_Begin);
+	TestFalse(TEXT("Preparation cannot open a parry window"), Ability->bParryWindowOpen);
+	TestTrue(TEXT("Attack Begin cannot replace the preparation phase"), Ability->AttackPhase == EBossAttackPhase::Preparation);
 	Send(BossGameplayTags::Event_Movement_Begin);
 	Movement->TickComponent(0.1f, LEVELTICK_All, nullptr);
 	TestTrue(TEXT("Preparation can step backward"), Movement->Velocity.X < -150.0f);

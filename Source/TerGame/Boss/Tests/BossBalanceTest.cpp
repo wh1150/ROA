@@ -4,6 +4,7 @@
 #include "Boss/Crunch/CrunchBossCharacter.h"
 #include "Boss/BossAIController.h"
 #include "Boss/Data/BossBalanceData.h"
+#include "Boss/BossArmorComponent.h"
 #include "Boss/BossAttributeSet.h"
 #include "Boss/BossPatternSelectorComponent.h"
 #include "Engine/Engine.h"
@@ -29,6 +30,9 @@ bool FBossBalanceTest::RunTest(const FString& Parameters)
 	Values.MoveRotationSpeed = 240.0f;
 	Values.TurnToTargetSpeed = 360.0f;
 	Values.RecentHistorySize = 2;
+	Values.WeakArmor = 3;
+	Values.SpecialArmor = 1;
+	Values.ArmorDamageReduction = 40.0f;
 	Balance->AddRow(TEXT("Crunch"), Values);
 	Boss->BalanceRow.DataTable = Balance;
 	Boss->BalanceRow.RowName = TEXT("Crunch");
@@ -42,6 +46,10 @@ bool FBossBalanceTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("DT row initializes rotation speed"), Boss->GetCharacterMovement()->RotationRate.Yaw, 240.0);
 	TestEqual(TEXT("DT row initializes selection history"), Boss->PatternSelector->RecentHistorySize, 2);
 	TestEqual(TEXT("Unassigned boss keeps old health"), OtherBoss->Attributes->GetHealth(), 1000.0f);
+	TestEqual(TEXT("DT row initializes weak armor"), Boss->Armor->GetArmor(EBossArmorType::Weak), 3);
+	TestEqual(TEXT("DT row initializes special armor"), Boss->Armor->GetArmor(EBossArmorType::Special), 1);
+	TestEqual(TEXT("DT row initializes armor reduction"), Boss->Armor->GetDamageReduction(), 0.4f);
+	TestEqual(TEXT("Unassigned boss has no armor reduction"), OtherBoss->Armor->GetDamageReduction(), 0.0f);
 	ABossAIController* Controller = World->SpawnActor<ABossAIController>();
 	const float DefaultTurnSpeed = Controller->GetClass()->GetDefaultObject<ABossAIController>()->TurnToTargetSpeed;
 	Controller->Possess(Boss);

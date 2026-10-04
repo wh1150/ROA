@@ -21,6 +21,12 @@ struct TERGAME_API FBossBalanceTableRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", ClampMax="180")) float RepositionAngle = 100.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) int32 RecentHistorySize = 3;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float RecentPatternPenalty = 0.5f;
+	// 장갑 개수. 약공/강공/버스트가 각각 자기 종류의 장갑만 부순다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) int32 WeakArmor = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) int32 StrongArmor = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) int32 SpecialArmor = 0;
+	// 장갑이 모두 남아 있을 때의 뎀감(%). 남은 장갑 수에 비례해 줄어든다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", ClampMax="100")) float ArmorDamageReduction = 0.0f;
 };
 
 USTRUCT(BlueprintType)

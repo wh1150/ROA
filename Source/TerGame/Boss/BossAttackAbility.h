@@ -34,6 +34,9 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss")
 	EBossAttackPhase AttackPhase = EBossAttackPhase::Inactive;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|Combat")
+	bool bParryWindowOpen = false;
+
 	// 배열 순서대로 범위가 맞는 준비 동작 하나를 선택한다. 도약 중에는 다시 선택하지 않는다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Preparation")
 	TArray<FBossPrepareOption> PrepareOptions;
@@ -74,9 +77,13 @@ public:
 
 	bool CanPrepareAtDistance(float Distance) const;
 
-	// Montage Notify가 보내는 Boss.Event 하위 이벤트. Hit/Parry 규칙은 실제 패턴에서 작성한다.
+	// Montage Notify가 보내는 Boss.Event 하위 이벤트.
 	UFUNCTION(BlueprintImplementableEvent, Category="Boss")
 	void OnAttackEvent(const FGameplayEventData& EventData);
+
+	// 같은 접촉으로 피해/방어를 처리한다. bCanBeParried는 해당 공격 프로필의 허용값이다.
+	UFUNCTION(BlueprintImplementableEvent, Category="Boss|Combat")
+	void OnAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeParried);
 
 	// 취소로 Window End Notify가 생략되어도 파생 BP에서 판정/추가 상태를 정리한다.
 	UFUNCTION(BlueprintImplementableEvent, Category="Boss")
@@ -87,6 +94,12 @@ protected:
 	virtual void HandleBossEvent(const FGameplayEventData& EventData) {}
 
 private:
+	UFUNCTION()
+	void HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeParried);
+
+	UFUNCTION()
+	void HandleAttackTraceWindow(bool bActive);
+
 	const FBossPrepareOption* FindPrepareOption(float Distance) const;
 	void StartPrepareLeap();
 	void StopPrepareLeap();
