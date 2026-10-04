@@ -1,12 +1,15 @@
 #include "NKMLocalizationOneClickPipeline.h"
 
 #include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
 #include "Misc/DateTime.h"
 #include "Misc/Paths.h"
 #include "NKMLocalizationPathConfigurator.h"
 #include "NKMLocalizationSettings.h"
 #include "NKMStringTableSynchronizer.h"
 #include "NKMTextBindingCoverageValidator.h"
+#include "Internationalization/StringTable.h"
+#include "Misc/PackageName.h"
 
 namespace
 {
@@ -20,36 +23,10 @@ namespace
 
 	EExistingArtifactState GetExistingArtifactState()
 	{
-		const UNKMLocalizationSettings* Settings = GetDefault<UNKMLocalizationSettings>();
-		const FString TargetRoot = FPaths::ConvertRelativePathToFull(
-			FPaths::ProjectDir() / Settings->GetNormalizedLocalizationTargetRoot());
-		int32 ExistingCount = 0;
-		int32 ExpectedCount = 1;
-		if (FPaths::FileExists(TargetRoot / (Settings->LocalizationTargetName + TEXT(".manifest"))))
-		{
-			++ExistingCount;
-		}
-		for (const FString& Culture : Settings->SupportedCultures)
-		{
-			ExpectedCount += 2;
-			const FString CultureRoot = TargetRoot / Culture;
-			if (FPaths::FileExists(CultureRoot / (Settings->LocalizationTargetName + TEXT(".archive"))))
-			{
-				++ExistingCount;
-			}
-			if (FPaths::FileExists(CultureRoot / (Settings->LocalizationTargetName + TEXT(".po"))))
-			{
-				++ExistingCount;
-			}
-		}
-
-		if (ExistingCount == 0)
-		{
-			return EExistingArtifactState::None;
-		}
-		return ExistingCount == ExpectedCount
-			? EExistingArtifactState::Complete
-			: EExistingArtifactState::Partial;
+		TArray<FString> Cultures;
+		FNKMLocalizationResult Result;
+		if (!FNKMLocalizationPipelineRunner::GetExistingCultures(Cultures, Result)) { return EExistingArtifactState::Partial; }
+		return Cultures.IsEmpty() ? EExistingArtifactState::None : EExistingArtifactState::Complete;
 	}
 
 	bool RunStage(
@@ -72,6 +49,7 @@ namespace
 FNKMLocalizationOneClickPipelineTask::FNKMLocalizationOneClickPipelineTask(const bool bInForcePOOverwrite)
 	: bForcePOOverwrite(bInForcePOOverwrite)
 {
+	ConfigurationSignature = FNKMLocalizationPipelineRunner::GetConfigurationSignature();
 	Report.Mode = TEXT("OneClick");
 	Report.StartedAtUtc = FDateTime::UtcNow().ToIso8601();
 	if (ActiveBuildAll)
@@ -81,10 +59,14 @@ FNKMLocalizationOneClickPipelineTask::FNKMLocalizationOneClickPipelineTask(const
 		return;
 	}
 	ActiveBuildAll = this;
+	FString Error;
+	if (!Publication.Begin(Error)) { Result.AddError(TEXT("NKMLOC-TARGET-LOCK"), Error); Finish(false); }
 }
 
 FNKMLocalizationOneClickPipelineTask::~FNKMLocalizationOneClickPipelineTask()
 {
+	// Stop our child before the enclosing publication journal restores its outputs.
+	ActiveStage.Reset();
 	if (!bFinished) { Finish(false); }
 }
 
@@ -131,7 +113,8 @@ FString FNKMLocalizationOneClickPipelineTask::GetCurrentStageName() const
 	{
 		return LastStageName;
 	}
-	return GetStageName(CompletedStepCount);
+	const FString LiveStatus = ActiveStage ? ActiveStage->GetLiveStatus() : FString();
+	return GetStageName(CompletedStepCount) + (LiveStatus.IsEmpty() ? FString() : TEXT(" | ") + LiveStatus);
 }
 
 void FNKMLocalizationOneClickPipelineTask::Finish(const bool bInSucceeded)
@@ -140,6 +123,17 @@ void FNKMLocalizationOneClickPipelineTask::Finish(const bool bInSucceeded)
 	bSucceeded = bInSucceeded;
 	Report.bSucceeded = bSucceeded;
 	Report.FinishedAtUtc = FDateTime::UtcNow().ToIso8601();
+	if (bSucceeded)
+	{
+		FString Error;
+		if (!Publication.Commit(&Error))
+		{ bSucceeded = Report.bSucceeded = false; Result.AddError(TEXT("NKMLOC-JOURNAL-COMMIT"), Error); }
+	}
+	if (!bSucceeded)
+	{
+		FString Error;
+		if (!Publication.Rollback(Error)) { Result.AddError(TEXT("NKMLOC-ONECLICK-ROLLBACK"), Error); }
+	}
 	if (ActiveBuildAll == this) { ActiveBuildAll = nullptr; }
 }
 
@@ -149,7 +143,14 @@ void FNKMLocalizationOneClickPipelineTask::Advance()
 	{
 		return;
 	}
-	if (bCancelRequested)
+	if (!ConfigurationSignature.Equals(FNKMLocalizationPipelineRunner::GetConfigurationSignature(), ESearchCase::CaseSensitive))
+	{
+		ActiveStage.Reset();
+		Result.AddError(TEXT("NKMLOC-CONFIG-CHANGED"), TEXT("Localization settings changed during Build All. The run was cancelled; retry with the new settings."));
+		Finish(false);
+		return;
+	}
+	if (bCancelRequested && !ActiveStage)
 	{
 		LastStageName = TEXT("Cancelled");
 		Result.AddWarning(TEXT("NKMLOC-ONECLICK-CANCELLED"), TEXT("Build All Localization was cancelled between stages."));
@@ -158,7 +159,32 @@ void FNKMLocalizationOneClickPipelineTask::Advance()
 	}
 
 	LastStageName = GetStageName(CompletedStepCount);
-	const bool bStepSucceeded = ExecuteCurrentStep();
+	bool bStepSucceeded;
+	const bool bProcessStage = (CompletedStepCount == 4 || CompletedStepCount == 5 || CompletedStepCount == 7
+		|| CompletedStepCount == 8 || CompletedStepCount == 9 || CompletedStepCount == 10);
+	if (bProcessStage && !((CompletedStepCount == 4 || CompletedStepCount == 5) && !bHasCompleteArtifacts))
+	{
+		if (!ActiveStage)
+		{
+			const FString Mode = CompletedStepCount == 7 ? TEXT("Gather") : CompletedStepCount == 8 ? TEXT("Export")
+				: (CompletedStepCount == 4 || CompletedStepCount == 9) ? TEXT("Import") : TEXT("Compile");
+			ActiveStage = MakeUnique<FNKMLocalizationPipelineTask>(Mode, CompletedStepCount == 7 && bForcePOOverwrite,
+				CompletedStepCount == 4 || CompletedStepCount == 5 ? ExistingCultures : TArray<FString>());
+		}
+		ActiveStage->Advance();
+		if (!ActiveStage->IsFinished()) { return; }
+		Result.Diagnostics.Append(ActiveStage->GetResult().Diagnostics);
+		Report.Stages.Append(ActiveStage->GetReport().Stages);
+		bStepSucceeded = ActiveStage->GetReport().bSucceeded;
+		if (bStepSucceeded)
+		{
+			FString Error;
+			if (!ActiveStage->ForwardFileWrites(Publication, Error))
+			{ Result.AddError(TEXT("NKMLOC-JOURNAL-FORWARD"), Error); bStepSucceeded = false; }
+		}
+		ActiveStage.Reset();
+	}
+	else { bStepSucceeded = ExecuteCurrentStep(); }
 	++CompletedStepCount;
 	if (!bStepSucceeded)
 	{
@@ -175,7 +201,10 @@ bool FNKMLocalizationOneClickPipelineTask::ExecuteCurrentStep()
 	switch (CompletedStepCount)
 	{
 	case 0:
-		return FNKMLocalizationPathConfigurator::Apply(Result);
+		if (!FNKMLocalizationPipelineRunner::CaptureArtifacts(Publication, Result, true) || !FNKMLocalizationPathConfigurator::Apply(Result)) { return false; }
+		// Apply may normalize paths in the same game-thread step; those are our own changes.
+		ConfigurationSignature = FNKMLocalizationPipelineRunner::GetConfigurationSignature();
+		return true;
 	case 1:
 		return FNKMTextBindingCoverageValidator::ValidateConfiguredProfiles(Result);
 	case 2:
@@ -184,22 +213,34 @@ bool FNKMLocalizationOneClickPipelineTask::ExecuteCurrentStep()
 			return false;
 		}
 		Report.SourceFileCount = Index.Documents.Num();
+		for (const auto& Entry : Index.Entries)
+		{
+			if (Entry.Origin != ENKMLocalizationTextOrigin::ManualStringTable && Entry.Origin != ENKMLocalizationTextOrigin::DataTable) { continue; }
+			const FString ObjectPath = Entry.AssetPath + TEXT(".") + FPackageName::GetLongPackageAssetName(Entry.AssetPath);
+			if (auto* Asset = FindObject<UObject>(nullptr, *ObjectPath); Asset && Asset->GetPackage()->IsDirty())
+			{ Result.AddError(TEXT("NKMLOC-MANUAL-UNSAVED"), TEXT("Save DataTables and manual String Tables before Build All: ") + Entry.AssetPath); return false; }
+		}
 		Report.IndexedTextCount = Index.Entries.Num();
+		if (!FNKMLocalizationTextIndexBuilder::ValidateTranslations(Index, Result)) { return false; }
 		{
 			TSet<FString> Tables;
 			for (const FNKMLocalizationIndexedText& Entry : Index.Entries)
 			{
-				if (Entry.Origin == ENKMLocalizationTextOrigin::NKMSource)
-				{
-					Tables.Add(Entry.Namespace);
-				}
+				if (Entry.Origin != ENKMLocalizationTextOrigin::DataTable && !Entry.AssetPath.IsEmpty()) { Tables.Add(Entry.AssetPath); }
 			}
 			Report.StringTableCount = Tables.Num();
 		}
 		if (Report.IndexedTextCount == 0)
 		{
-			Result.AddError(TEXT("NKMLOC-ONECLICK-EMPTY"), TEXT("No localization texts were found. Add at least one source entry before running the pipeline."));
-			return false;
+			if (GetExistingArtifactState() != EExistingArtifactState::None)
+			{
+				Result.AddError(TEXT("NKMLOC-ONECLICK-EMPTY"), TEXT("Current sources contain no texts but localization outputs exist. Check paths before replacing existing translations."));
+				return false;
+			}
+			LastStageName = TEXT("No source texts; no files exported");
+			CompletedStepCount = GetTotalStepCount() - 1;
+			Finish(true);
+			return true;
 		}
 		return true;
 	case 3:
@@ -211,15 +252,11 @@ bool FNKMLocalizationOneClickPipelineTask::ExecuteCurrentStep()
 			return false;
 		}
 		{
-			const EExistingArtifactState ArtifactState = GetExistingArtifactState();
-			bHasCompleteArtifacts = ArtifactState == EExistingArtifactState::Complete;
-			if (ArtifactState == EExistingArtifactState::Partial && !bForcePOOverwrite)
+			if (!FNKMLocalizationPipelineRunner::GetExistingCultures(ExistingCultures, Result))
 			{
-				Result.AddError(
-					TEXT("NKMLOC-ONECLICK-PARTIAL-ARTIFACTS"),
-					TEXT("Existing localization artifacts are incomplete. Restore the missing manifest/archive/PO files, or use -ForcePOOverwrite only when discarding existing PO edits is intentional."));
 				return false;
 			}
+			bHasCompleteArtifacts = !ExistingCultures.IsEmpty();
 		}
 		return true;
 	case 4:
@@ -230,8 +267,9 @@ bool FNKMLocalizationOneClickPipelineTask::ExecuteCurrentStep()
 		{
 			const FNKMLocalizationDocument MergedDocument =
 				FNKMLocalizationTextIndexBuilder::MakeMergedSourceDocument(Index);
+			if (MergedDocument.Tables.IsEmpty()) { LastStageName = TEXT("String Table sync: not applicable (manual tables)"); return true; }
 			TArray<FNKMStringTableDiff> Diffs;
-			return FNKMStringTableSynchronizer::Sync(MergedDocument, Diffs, Result);
+			return FNKMStringTableSynchronizer::Sync(MergedDocument, Diffs, Result, &Publication);
 		}
 	case 7:
 		return RunStage(TEXT("Gather"), bForcePOOverwrite, Result, Report);
@@ -273,6 +311,7 @@ bool FNKMLocalizationOneClickPipeline::Run(
 	while (!Task.IsFinished())
 	{
 		Task.Advance();
+		if (!Task.IsFinished()) { FPlatformProcess::Sleep(0.01f); }
 	}
 	Result = Task.GetResult();
 	Report = Task.GetReport();
