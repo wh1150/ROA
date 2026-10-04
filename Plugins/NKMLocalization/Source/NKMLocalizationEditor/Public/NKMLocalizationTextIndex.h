@@ -73,6 +73,11 @@ public:
 
 	/** Builds the project index from all supported authoring files and existing Unreal PO files. */
 	static bool Build(FNKMLocalizationTextIndex& OutIndex, FNKMLocalizationResult& Result);
+	/** Shared source discovery/context resolution for every publication entry point. */
+	static bool LoadSourceDocuments(TArray<FNKMLocalizationIndexedDocument>& Documents, FNKMLocalizationResult& Result,
+		const FString& ReplacementPath = FString(), const FNKMLocalizationDocument* Replacement = nullptr);
+	static bool MergeRegisteredSource(const FString& SourcePath, const FNKMLocalizationDocument& Document,
+		FNKMLocalizationDocument& Merged, FNKMLocalizationResult& Result);
 
 	/** Pure document merge/index step exposed for deterministic automation tests. */
 	static bool BuildFromDocuments(

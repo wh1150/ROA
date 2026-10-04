@@ -133,6 +133,67 @@ void FNKMLocalizationTextIndexBuilder::DiscoverSourceFiles(
 	OutSourceFiles.Sort();
 }
 
+bool FNKMLocalizationTextIndexBuilder::LoadSourceDocuments(
+	TArray<FNKMLocalizationIndexedDocument>& Documents, FNKMLocalizationResult& Result,
+	const FString& ReplacementPath, const FNKMLocalizationDocument* Replacement)
+{
+	const UNKMLocalizationSettings* Settings = GetDefault<UNKMLocalizationSettings>();
+	const FString SourceRoot = FPaths::ConvertRelativePathToFull(
+		FPaths::ProjectDir() / Settings->GetNormalizedAuthoringSourceRoot());
+	TArray<FString> SourceFiles;
+	DiscoverSourceFiles(SourceRoot, SourceFiles);
+
+	Documents.Reset();
+	for (FString& SourceFile : SourceFiles) { SourceFile = FPaths::ConvertRelativePathToFull(SourceFile); }
+	const FString AbsoluteReplacement = Replacement ? FPaths::ConvertRelativePathToFull(ReplacementPath) : FString();
+	if (Replacement && !SourceFiles.ContainsByPredicate([&](const FString& Path) { return FPaths::IsSamePath(Path, AbsoluteReplacement); }))
+	{ SourceFiles.Add(AbsoluteReplacement); }
+	SourceFiles.Sort();
+	for (const FString& SourceFile : SourceFiles)
+	{
+		FNKMLocalizationSourceContext Context;
+		Context.Target = Settings->LocalizationTargetName;
+		Context.NativeCulture = Settings->NativeCulture;
+		FString RelativePath = SourceFile;
+		FPaths::MakePathRelativeTo(RelativePath, *(SourceRoot + TEXT("/")));
+		for (const FNKMTextBindingProfile& Profile : Settings->TextBindingProfiles)
+		{
+			if (FPaths::IsSamePath(RelativePath, Profile.AuthoringSourceFile))
+			{
+				Context.TableId = Profile.TableId.ToString();
+				Context.AssetPath = Settings->MakeConventionalTablePackagePath(Profile.TableId);
+				break;
+			}
+		}
+
+		FNKMLocalizationIndexedDocument& IndexedDocument = Documents.AddDefaulted_GetRef();
+		IndexedDocument.SourcePath = SourceFile;
+		const bool bLoaded = Replacement && FPaths::IsSamePath(SourceFile, AbsoluteReplacement)
+			? (IndexedDocument.Document = *Replacement, true)
+			: FNKMLocalizationSourceReader::LoadFile(SourceFile, Context, IndexedDocument.Document, Result);
+		if (!bLoaded || !FNKMLocalizationValidator::Validate(IndexedDocument.Document, Result))
+		{
+			Result.AddError(
+				TEXT("NKMLOC-INDEX-SOURCE"),
+				FString::Printf(TEXT("Authoring source could not be indexed: %s"), *SourceFile));
+		}
+	}
+	return !Result.HasErrors();
+}
+
+bool FNKMLocalizationTextIndexBuilder::MergeRegisteredSource(const FString& SourcePath,
+	const FNKMLocalizationDocument& Document, FNKMLocalizationDocument& Merged, FNKMLocalizationResult& Result)
+{
+	TArray<FNKMLocalizationIndexedDocument> Documents;
+	if (!LoadSourceDocuments(Documents, Result, SourcePath, &Document)) { return false; }
+	FNKMLocalizationTextIndex Index;
+	if (!BuildFromDocuments(Documents, Index, Result)) { return false; }
+	Merged = MakeMergedSourceDocument(Index);
+	Merged.Tables.RemoveAll([&](const auto& Table)
+	{ return !Document.Tables.ContainsByPredicate([&](const auto& Changed) { return FPaths::IsSamePath(Changed.AssetPath, Table.AssetPath); }); });
+	return !Merged.Tables.IsEmpty() && FNKMLocalizationValidator::Validate(Merged, Result);
+}
+
 bool FNKMLocalizationTextIndexBuilder::Build(
 	FNKMLocalizationTextIndex& OutIndex,
 	FNKMLocalizationResult& Result)
@@ -415,6 +476,17 @@ FNKMLocalizationDocument FNKMLocalizationTextIndexBuilder::MakeMergedSourceDocum
 			ExistingIndex = TableIndexes.Find(Entry.Namespace);
 		}
 		Merged.Tables[*ExistingIndex].Entries.Add({Entry.Key, Entry.SourceString, Entry.MetaData});
+	}
+	for (auto& Table : Merged.Tables)
+	{
+		for (const auto& Source : Index.Documents)
+		{
+			if (!Source.Document.Tables.ContainsByPredicate([&](const auto& T) { return T.AssetPath == Table.AssetPath; })) { continue; }
+			FString Path = FPaths::ConvertRelativePathToFull(Source.SourcePath);
+			FPaths::MakePathRelativeTo(Path, *FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()));
+			Table.OwnerSourceFiles.AddUnique(Path);
+		}
+		Table.OwnerSourceFiles.Sort();
 	}
 	return Merged;
 }

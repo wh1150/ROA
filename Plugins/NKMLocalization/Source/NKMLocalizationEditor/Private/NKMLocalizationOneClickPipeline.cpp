@@ -10,6 +10,7 @@
 
 namespace
 {
+	const FNKMLocalizationOneClickPipelineTask* ActiveBuildAll = nullptr;
 	enum class EExistingArtifactState : uint8
 	{
 		None,
@@ -73,7 +74,21 @@ FNKMLocalizationOneClickPipelineTask::FNKMLocalizationOneClickPipelineTask(const
 {
 	Report.Mode = TEXT("OneClick");
 	Report.StartedAtUtc = FDateTime::UtcNow().ToIso8601();
+	if (ActiveBuildAll)
+	{
+		Result.AddError(TEXT("NKMLOC-PIPELINE-BUSY"), TEXT("Another Build All Localization operation is running."));
+		Finish(false);
+		return;
+	}
+	ActiveBuildAll = this;
 }
+
+FNKMLocalizationOneClickPipelineTask::~FNKMLocalizationOneClickPipelineTask()
+{
+	if (!bFinished) { Finish(false); }
+}
+
+bool FNKMLocalizationOneClickPipelineTask::IsRunning() { return ActiveBuildAll != nullptr; }
 
 int32 FNKMLocalizationOneClickPipelineTask::GetTotalStepCount()
 {
@@ -125,6 +140,7 @@ void FNKMLocalizationOneClickPipelineTask::Finish(const bool bInSucceeded)
 	bSucceeded = bInSucceeded;
 	Report.bSucceeded = bSucceeded;
 	Report.FinishedAtUtc = FDateTime::UtcNow().ToIso8601();
+	if (ActiveBuildAll == this) { ActiveBuildAll = nullptr; }
 }
 
 void FNKMLocalizationOneClickPipelineTask::Advance()

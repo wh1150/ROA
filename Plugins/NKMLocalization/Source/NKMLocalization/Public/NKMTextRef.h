@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Internationalization/Text.h"
+#include "Internationalization/LocKeyFuncs.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "NKMTextRef.generated.h"
 
@@ -67,6 +68,8 @@ struct NKMLOCALIZATION_API FNKMTextRef
 	bool IsSet() const { return !TableId.IsNone() && !Key.IsEmpty(); }
 	FString ToString() const;
 	FText Resolve() const;
+	/** Non-blocking resolution that rejects missing tables/keys instead of returning a placeholder. */
+	bool TryResolve(FText& OutText) const;
 
 	static bool Parse(const FString& Value, FName DefaultTableId, FNKMTextRef& OutRef, FString* OutError = nullptr);
 	static bool ResolveTableId(FName AliasOrObjectPath, FName& OutRuntimeTableId);
@@ -87,6 +90,20 @@ struct TStructOpsTypeTraits<FNKMTextRef> : public TStructOpsTypeTraitsBase2<FNKM
 		WithExportTextItem = true,
 		WithImportTextItem = true
 	};
+};
+
+/** Shared authoring/runtime validation for standard Unreal argument modifiers. */
+using FNKMTextArgumentTypes = TMap<FString, ENKMTextFormatArgumentType, FDefaultSetAllocator, FLocKeyMapFuncs<ENKMTextFormatArgumentType>>;
+
+class NKMLOCALIZATION_API FNKMTextFormatValidator
+{
+public:
+	static bool Validate(const FString& Pattern, const FString& Culture,
+		const FNKMTextArgumentTypes& Types, TArray<FString>& Errors, TArray<FString>& Warnings);
+	/** Infer only types constrained by plural/ordinal/gender/hpp, for texts without typed metadata. */
+	static void InferArgumentTypes(const FString& Pattern, FNKMTextArgumentTypes& Types);
+	static bool ReadArgumentTypes(const TMap<FName, FString>& Metadata, FNKMTextArgumentTypes& Types, TArray<FString>& Errors);
+	static FString WriteArgumentTypes(const FNKMTextArgumentTypes& Types);
 };
 
 UCLASS()
