@@ -10,6 +10,11 @@
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "Styling/AppStyle.h"
+#include "Editor.h"
+#include "EditorReimportHandler.h"
+#include "Subsystems/ImportSubsystem.h"
+#include "Parser/SheetDataTableUtils.h"
+#include "Engine/DataTable.h"
 
 #define LOCTEXT_NAMESPACE "FGoogleSheetLoaderModule"
 
@@ -17,6 +22,16 @@ static const FName GoogleSheetDashboardTabName("GoogleSheetDashboard");
 
 void FGoogleSheetLoaderModule::StartupModule()
 {
+	if (GEditor)
+	{
+		auto* Imports = GEditor->GetEditorSubsystem<UImportSubsystem>();
+		PreImportHandle = Imports->OnAssetPreImport.AddLambda([this](UFactory*, UClass* Class, UObject* Parent, const FName& Name, const TCHAR*)
+		{ if (Class && Class->IsChildOf(UDataTable::StaticClass())) { CaptureDataTable(FindObject<UDataTable>(Parent, *Name.ToString())); } });
+		PostImportHandle = Imports->OnAssetPostImport.AddLambda([this](UFactory*, UObject* Object) { CompleteDataTableImport(Object); });
+	}
+	PreReimportHandle = FReimportManager::Instance()->OnPreReimport().AddRaw(this, &FGoogleSheetLoaderModule::CaptureDataTable);
+	PostReimportHandle = FReimportManager::Instance()->OnPostReimport().AddLambda([this](UObject* Object, bool bSuccess)
+	{ if (bSuccess) { CompleteDataTableImport(Object); } else { ImportSnapshots.Remove(Object); } });
 	FPropertyEditorModule& PropertyModule =
 	FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
@@ -46,6 +61,15 @@ void FGoogleSheetLoaderModule::StartupModule()
 
 void FGoogleSheetLoaderModule::ShutdownModule()
 {
+	if (GEditor)
+	{
+		auto* Imports = GEditor->GetEditorSubsystem<UImportSubsystem>();
+		Imports->OnAssetPreImport.Remove(PreImportHandle);
+		Imports->OnAssetPostImport.Remove(PostImportHandle);
+	}
+	FReimportManager::Instance()->OnPreReimport().Remove(PreReimportHandle);
+	FReimportManager::Instance()->OnPostReimport().Remove(PostReimportHandle);
+	ImportSnapshots.Reset();
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(GoogleSheetDashboardTabName);
 
 	if (UToolMenus::Get())
@@ -60,6 +84,22 @@ void FGoogleSheetLoaderModule::ShutdownModule()
 		PropertyModule.UnregisterCustomClassLayout(
 			UGoogleSheetConfig::StaticClass()->GetFName());
 	}
+}
+
+void FGoogleSheetLoaderModule::CaptureDataTable(UObject* Object)
+{
+	if (UDataTable* Table = Cast<UDataTable>(Object); Table && !ImportSnapshots.Contains(Object))
+	{ ImportSnapshots.Emplace(Object, TStrongObjectPtr<UDataTable>(DuplicateObject<UDataTable>(Table, GetTransientPackage()))); }
+}
+
+void FGoogleSheetLoaderModule::CompleteDataTableImport(UObject* Object)
+{
+	if (UDataTable* Table = Cast<UDataTable>(Object))
+	{
+		if (auto* Snapshot = ImportSnapshots.Find(Object))
+		{ SheetDataTableUtils::PreserveNativeImportTextKeys(Table, Snapshot->Get()); ImportSnapshots.Remove(Object); }
+	}
+	else if (!Object) { ImportSnapshots.Reset(); }
 }
 
 TSharedRef<SDockTab> FGoogleSheetLoaderModule::OnSpawnDashboardTab(

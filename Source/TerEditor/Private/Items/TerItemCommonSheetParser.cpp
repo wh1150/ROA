@@ -91,6 +91,23 @@ bool UTerItemCommonSheetParser::OnParseComplete(FString& OutError)
 
 		FTerItemCommonRow& ItemRow = ParsedItemRows.Add(RowName);
 		ItemRow.MaxStackCount = MaxStackCount;
+		// Optional headers keep existing numeric-only sheets compatible. Missing columns preserve saved text below.
+		auto ReadText = [&](const TCHAR* Column, FText& Text)
+		{
+			if (const FString* Cell = RowData.Find(Column)) { Text = FText::FromString(*Cell); }
+			else if (TargetTable)
+			{
+				if (const FTerItemCommonRow* Existing = TargetTable->FindRow<FTerItemCommonRow>(RowName, TEXT("Sheet text"), false))
+				{
+					if (FCString::Strcmp(Column, TEXT("DisplayName")) == 0) { Text = Existing->DisplayName; }
+					else if (FCString::Strcmp(Column, TEXT("Description")) == 0) { Text = Existing->Description; }
+					else { Text = Existing->HelpText; }
+				}
+			}
+		};
+		ReadText(TEXT("DisplayName"), ItemRow.DisplayName);
+		ReadText(TEXT("Description"), ItemRow.Description);
+		ReadText(TEXT("HelpText"), ItemRow.HelpText);
 		Report.AddSuccess();
 	}
 
@@ -106,13 +123,8 @@ bool UTerItemCommonSheetParser::OnParseComplete(FString& OutError)
 		return false;
 	}
 
-	{
-		SheetDataTableUtils::FScopedDataTableEditNotification EditNotification(TargetTable);
-		for (const TPair<FName, FTerItemCommonRow>& Pair : ParsedItemRows)
-		{
-			TargetTable->AddRow(Pair.Key, Pair.Value);
-		}
-	}
-
-	return true;
+	UDataTable* Candidate = NewObject<UDataTable>(GetTransientPackage());
+	Candidate->RowStruct = FTerItemCommonRow::StaticStruct();
+	for (const TPair<FName, FTerItemCommonRow>& Pair : ParsedItemRows) { Candidate->AddRow(Pair.Key, Pair.Value); }
+	return SheetDataTableUtils::ApplyParsedTable(TargetTable, Candidate, OutError);
 }
