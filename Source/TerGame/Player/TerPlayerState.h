@@ -73,5 +73,9 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Equipment")
 	TObjectPtr<UTerItemDefinition> DefaultWeaponItemDefinition;
 
+	/** Temporary debug-only gameplay entry scaffold. Replace with inventory/UI equipment selection. */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Equipment")
+	TObjectPtr<UTerItemDefinition> AdditionalDefaultWeaponItemDefinition;
+
 	bool bAbilitySetsGranted = false;
 };
