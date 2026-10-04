@@ -4,6 +4,7 @@
 
 namespace TerDialogueTags
 {
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Action_Request);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Condition_GameplayTag);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Condition_GameplayTagQuery);
 

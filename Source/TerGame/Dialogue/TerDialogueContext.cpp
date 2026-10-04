@@ -3,6 +3,9 @@
 #include "Dialogue/TerDialogueSettings.h"
 
 #include "Internationalization/Text.h"
+#include "Internationalization/Internationalization.h"
+#include "Internationalization/Culture.h"
+#include "Internationalization/LocKeyFuncs.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerDialogueContext)
 
@@ -19,7 +22,7 @@ namespace
 
 	void AddDiagnostic(
 		TArray<FTerDialogueDiagnostic>& Diagnostics,
-		const FName ArgumentName,
+		const FString& ArgumentName,
 		const FText& Message)
 	{
 		FTerDialogueDiagnostic& Diagnostic = Diagnostics.AddDefaulted_GetRef();
@@ -132,10 +135,10 @@ bool UTerDialogueContext::ResolveArguments(
 {
 	OutArguments.Reset();
 	OutDiagnostics.Reset();
-	TSet<FName> ResolvedNames;
+	TSet<FString, FLocKeySetFuncs> ResolvedNames;
 	for (const FTerDialogueFormatBinding& Binding : Bindings)
 	{
-		if (Binding.ArgumentName.IsNone() || Binding.ProviderId.IsNone() || Binding.ValueKey.IsNone()
+		if (Binding.ArgumentName.IsEmpty() || Binding.ProviderId.IsNone() || Binding.ValueKey.IsNone()
 			|| ResolvedNames.Contains(Binding.ArgumentName))
 		{
 			AddDiagnostic(OutDiagnostics, Binding.ArgumentName,
@@ -164,7 +167,7 @@ bool UTerDialogueContext::ResolveArguments(
 			continue;
 		}
 
-		Value.ArgumentName = Binding.ArgumentName.ToString();
+		Value.ArgumentName = Binding.ArgumentName;
 		OutArguments.Add(MoveTemp(Value));
 		ResolvedNames.Add(Binding.ArgumentName);
 	}
@@ -177,11 +180,11 @@ bool UTerDialogueContext::FormatTextReference(
 	FText& OutText,
 	TArray<FTerDialogueDiagnostic>& OutDiagnostics) const
 {
-	const FText Pattern = TextReference.Resolve();
-	if (Pattern.IsEmpty())
+	FText Pattern;
+	if (!TextReference.TryResolve(Pattern))
 	{
 		OutDiagnostics.Reset();
-		AddDiagnostic(OutDiagnostics, NAME_None,
+		AddDiagnostic(OutDiagnostics, FString(),
 			FText::Format(LOCTEXT("TextNotFound", "Localized text '{0}' could not be resolved."),
 				FText::FromString(TextReference.ToString())));
 		OutText = FText::GetEmpty();
@@ -193,7 +196,7 @@ bool UTerDialogueContext::FormatTextReference(
 	if (!Format.IsValid())
 	{
 		OutDiagnostics.Reset();
-		AddDiagnostic(OutDiagnostics, NAME_None, LOCTEXT("InvalidRuntimeFormat", "Localized text has an invalid format pattern."));
+		AddDiagnostic(OutDiagnostics, FString(), LOCTEXT("InvalidRuntimeFormat", "Localized text has an invalid format pattern."));
 		OutText = Pattern;
 		return false;
 	}
@@ -205,24 +208,33 @@ bool UTerDialogueContext::FormatTextReference(
 		OutText = Pattern;
 		return false;
 	}
-	TSet<FName> BoundNames;
+	TSet<FString, FLocKeySetFuncs> BoundNames;
 	for (const FNKMTextFormatArgument& Argument : Arguments)
 	{
-		BoundNames.Add(FName(*Argument.ArgumentName));
+		BoundNames.Add(Argument.ArgumentName);
 	}
 	bool bMatches = RequiredArgumentNames.Num() == BoundNames.Num();
 	for (const FString& RequiredName : RequiredArgumentNames)
 	{
-		bMatches &= BoundNames.Contains(FName(*RequiredName));
+		bMatches &= BoundNames.Contains(RequiredName);
 	}
 	if (!bMatches)
 	{
-		AddDiagnostic(OutDiagnostics, NAME_None,
+		AddDiagnostic(OutDiagnostics, FString(),
 			LOCTEXT("RuntimeArgumentMismatch", "Localized text arguments do not match the compiled Dialogue bindings."));
 		OutText = Pattern;
 		return false;
 	}
 
+	FNKMTextArgumentTypes Types;
+	for (const auto& Argument : Arguments) { Types.Add(Argument.ArgumentName, Argument.ArgumentType); }
+	TArray<FString> Errors, Warnings;
+	if (!FNKMTextFormatValidator::Validate(Pattern.ToString(), FInternationalization::Get().GetCurrentLanguage()->GetName(), Types, Errors, Warnings))
+	{
+		for (const FString& Error : Errors) { AddDiagnostic(OutDiagnostics, FString(), FText::FromString(Error)); }
+		OutText = Pattern;
+		return false;
+	}
 	OutText = UNKMLocalizationTextLibrary::FormatText(Pattern, Arguments);
 	return true;
 }
