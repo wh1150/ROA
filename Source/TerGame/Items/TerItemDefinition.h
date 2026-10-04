@@ -24,6 +24,12 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Data", meta=(RowType="/Script/TerGame.TerItemCommonRow"))
 	FDataTableRowHandle CommonDataRow;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Text")
+	FText DisplayNameText;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Text")
+	FText DescriptionText;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Instanced, Category="Item")
 	TArray<TObjectPtr<UTerItemFragment>> Fragments;
 
@@ -37,6 +43,15 @@ public:
 	/** Returns the table MaxStackCount, or 1 when the common row is missing. */
 	UFUNCTION(BlueprintPure, Category="Item")
 	int32 GetMaxStackCount() const;
+
+	UFUNCTION(BlueprintPure, Category="Item")
+	int32 GetPrice() const;
+
+	UFUNCTION(BlueprintPure, Category="Item")
+	FText GetDisplayName() const { return DisplayNameText; }
+
+	UFUNCTION(BlueprintPure, Category="Item")
+	FText GetDescription() const { return DescriptionText; }
 
 	UFUNCTION(BlueprintPure, Category="Item", meta=(DeterminesOutputType="FragmentClass"))
 	const UTerItemFragment* FindFragmentByClass(TSubclassOf<UTerItemFragment> FragmentClass) const;

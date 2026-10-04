@@ -1,0 +1,73 @@
+#pragma once
+
+#include "AbilitySystemInterface.h"
+#include "GameplayTagContainer.h"
+#include "ModularPlayerController.h"
+#include "TerPlayerController.generated.h"
+
+class UAbilitySystemComponent;
+class UTerAbilitySystemComponent;
+class UTerInputConfig;
+class UTerCombatComponent;
+class UTerTargetInfoWidget;
+
+/**
+ * Ter PlayerController. Registers the input config mappings per possession and
+ * routes ability input to the PlayerState ASC by InputTag.
+ */
+UCLASS()
+class TERGAME_API ATerPlayerController : public AModularPlayerController, public IAbilitySystemInterface
+{
+	GENERATED_BODY()
+
+public:
+	ATerPlayerController(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+
+	//~IAbilitySystemInterface
+	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
+	//~End of IAbilitySystemInterface
+
+	UFUNCTION(BlueprintPure, Category="Ter|AbilitySystem")
+	UTerAbilitySystemComponent* GetTerAbilitySystemComponent() const;
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void SetPawn(APawn* InPawn) override;
+
+	/** BP: 생성할 락온 HUD 클래스를 지정합니다. 비워두면 HUD를 생성하지 않습니다. */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|UI|LockOn")
+	TSubclassOf<UTerTargetInfoWidget> LockOnHUDClass;
+
+	/** BP: 컨트롤러가 소유하는 전체 타겟·장갑 HUD입니다. */
+	UPROPERTY(Transient, BlueprintReadOnly, Category="Ter|UI|LockOn")
+	TObjectPtr<UTerTargetInfoWidget> LockOnHUD;
+
+	//~APlayerController interface
+	virtual void SetupInputComponent() override;
+	//~End of APlayerController interface
+
+	//~AController interface
+	virtual void OnPossess(APawn* InPawn) override;
+	virtual void OnUnPossess() override;
+	//~End of AController interface
+
+private:
+	/** Pawn 교체 시 이전 전투 컴포넌트 구독을 해제하고 새 대상과 동기화한다. */
+	void BindLockOnHUD(APawn* InPawn);
+
+	UFUNCTION()
+	void HandleLockOnTargetChanged(AActor* NewTarget);
+
+	TWeakObjectPtr<UTerCombatComponent> HUDCombatComponent;
+
+	void AddInputMappings();
+	void RemoveInputMappings();
+
+	void Input_AbilityInputTagPressed(FGameplayTag InputTag);
+	void Input_AbilityInputTagReleased(FGameplayTag InputTag);
+	void Input_LockOn();
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
+	TObjectPtr<const UTerInputConfig> InputConfig;
+};

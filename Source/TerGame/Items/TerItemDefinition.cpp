@@ -29,6 +29,12 @@ int32 UTerItemDefinition::GetMaxStackCount() const
 	return CommonData ? FMath::Max(1, CommonData->MaxStackCount) : 1;
 }
 
+int32 UTerItemDefinition::GetPrice() const
+{
+	const FTerItemCommonRow* CommonData = GetCommonData();
+	return CommonData ? FMath::Max(0, CommonData->Price) : 0;
+}
+
 const UTerItemFragment* UTerItemDefinition::FindFragmentByClass(TSubclassOf<UTerItemFragment> FragmentClass) const
 {
 	if (!FragmentClass)
@@ -75,7 +81,21 @@ EDataValidationResult UTerItemDefinition::IsDataValid(FDataValidationContext& Co
 		Context.AddError(LOCTEXT("MissingRowName", "CommonDataRow must select a RowName."));
 		Result = EDataValidationResult::Invalid;
 	}
-	else if (!CommonDataRow.DataTable->FindRow<FTerItemCommonRow>(CommonDataRow.RowName, TEXT("UTerItemDefinition::IsDataValid"), false))
+	else if (const FTerItemCommonRow* CommonData = CommonDataRow.DataTable->FindRow<FTerItemCommonRow>(CommonDataRow.RowName, TEXT("UTerItemDefinition::IsDataValid"), false))
+	{
+		if (CommonData->MaxStackCount < 1)
+		{
+			Context.AddError(LOCTEXT("InvalidMaxStackCount", "CommonDataRow MaxStackCount must be at least 1."));
+			Result = EDataValidationResult::Invalid;
+		}
+
+		if (CommonData->Price < 0)
+		{
+			Context.AddError(LOCTEXT("InvalidPrice", "CommonDataRow Price cannot be negative."));
+			Result = EDataValidationResult::Invalid;
+		}
+	}
+	else
 	{
 		Context.AddError(FText::Format(
 			LOCTEXT("MissingCommonRow", "RowName {0} has no row in {1}."),
@@ -104,6 +124,8 @@ EDataValidationResult UTerItemDefinition::IsDataValid(FDataValidationContext& Co
 				FText::FromString(Fragment->GetClass()->GetName())));
 			Result = EDataValidationResult::Invalid;
 		}
+
+		Result = CombineDataValidationResults(Result, Fragment->ValidateFragment(*this, Context));
 	}
 
 	return Result;
