@@ -23,6 +23,8 @@ public:
 class NKMLOCALIZATIONEDITOR_API FNKMLocalizationRecordProviderFactory
 {
 public:
+	static bool ReadDataTableTextColumns(const FNKMTextBindingProfile& Profile, const TMap<FName, FName>& Columns,
+		TMap<FName, TMap<FName, FString>>& Texts, FNKMLocalizationResult& Result);
 	static TUniquePtr<INKMLocalizationRecordProvider> Create(
 		const FNKMTextBindingProfile& Profile,
 		const FString& CsvOverride,

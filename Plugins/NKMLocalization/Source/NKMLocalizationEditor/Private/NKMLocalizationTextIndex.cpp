@@ -1,4 +1,12 @@
 #include "NKMLocalizationTextIndex.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Internationalization/StringTable.h"
+#include "Internationalization/StringTableCore.h"
+#include "Misc/PackageName.h"
+#include "UObject/MetaData.h"
+#include "Engine/DataTable.h"
+#include "Serialization/PropertyLocalizationDataGathering.h"
+#include "Internationalization/TextNamespaceUtil.h"
 
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
@@ -9,6 +17,7 @@
 #include "NKMLocalizationSettings.h"
 #include "NKMLocalizationSourceReader.h"
 #include "NKMLocalizationValidator.h"
+#include "NKMTextRef.h"
 #include "PortableObjectFormatDOM.h"
 #include "PortableObjectPipeline.h"
 #include "Serialization/JsonSerializer.h"
@@ -18,7 +27,8 @@ namespace
 {
 	FString MakeIdentity(const FString& Namespace, const FString& Key)
 	{
-		return (Namespace + TEXT("::") + Key).ToLower();
+		// Native FText identities are case-sensitive and may themselves contain separators.
+		return FString::Printf(TEXT("%d:%s%s"), Namespace.Len(), *Namespace, *Key);
 	}
 
 	bool HasSameIndexedFormatArguments(const FString& Source, const FString& Translation)
@@ -34,9 +44,24 @@ namespace
 		TArray<FString> TranslationArguments;
 		SourceFormat.GetFormatArgumentNames(SourceArguments);
 		TranslationFormat.GetFormatArgumentNames(TranslationArguments);
-		SourceArguments.Sort();
-		TranslationArguments.Sort();
-		return SourceArguments == TranslationArguments;
+		SourceArguments.Sort(FLocKeySortedMapLess());
+		TranslationArguments.Sort(FLocKeySortedMapLess());
+		if (SourceArguments.Num() != TranslationArguments.Num()) { return false; }
+		for (int32 Index = 0; Index < SourceArguments.Num(); ++Index)
+		{
+			if (!SourceArguments[Index].Equals(TranslationArguments[Index], ESearchCase::CaseSensitive)) { return false; }
+		}
+		return true;
+	}
+
+	bool IsValidIndexedTranslation(const FNKMLocalizationIndexedText& Entry, const FString& Translation, const FString& Culture)
+	{
+		if (!HasSameIndexedFormatArguments(Entry.SourceString, Translation)) { return false; }
+		FNKMTextArgumentTypes Types;
+		FNKMTextFormatValidator::InferArgumentTypes(Entry.SourceString, Types);
+		TArray<FString> Errors, Warnings;
+		FNKMTextFormatValidator::ReadArgumentTypes(Entry.MetaData, Types, Errors);
+		return FNKMTextFormatValidator::Validate(Translation, Culture, Types, Errors, Warnings);
 	}
 
 	FNKMLocalizationIndexedTranslation& FindOrAddTranslation(
@@ -194,53 +219,99 @@ bool FNKMLocalizationTextIndexBuilder::MergeRegisteredSource(const FString& Sour
 	return !Merged.Tables.IsEmpty() && FNKMLocalizationValidator::Validate(Merged, Result);
 }
 
-bool FNKMLocalizationTextIndexBuilder::Build(
-	FNKMLocalizationTextIndex& OutIndex,
-	FNKMLocalizationResult& Result)
+bool FNKMLocalizationTextIndexBuilder::Build(FNKMLocalizationTextIndex& OutIndex, FNKMLocalizationResult& Result)
 {
 	const UNKMLocalizationSettings* Settings = GetDefault<UNKMLocalizationSettings>();
-	const FString SourceRoot = FPaths::ConvertRelativePathToFull(
-		FPaths::ProjectDir() / Settings->GetNormalizedAuthoringSourceRoot());
-	TArray<FString> SourceFiles;
-	DiscoverSourceFiles(SourceRoot, SourceFiles);
-
 	TArray<FNKMLocalizationIndexedDocument> Documents;
-	for (const FString& SourceFile : SourceFiles)
-	{
-		FNKMLocalizationSourceContext Context;
-		Context.Target = Settings->LocalizationTargetName;
-		Context.NativeCulture = Settings->NativeCulture;
-		FString RelativePath = SourceFile;
-		FPaths::MakePathRelativeTo(RelativePath, *SourceRoot);
-		for (const FNKMTextBindingProfile& Profile : Settings->TextBindingProfiles)
-		{
-			if (FPaths::IsSamePath(RelativePath, Profile.AuthoringSourceFile))
-			{
-				Context.TableId = Profile.TableId.ToString();
-				Context.AssetPath = Settings->MakeConventionalTablePackagePath(Profile.TableId);
-				break;
-			}
-		}
+	if (!LoadSourceDocuments(Documents, Result)) { return false; }
 
-		FNKMLocalizationIndexedDocument& IndexedDocument = Documents.AddDefaulted_GetRef();
-		IndexedDocument.SourcePath = SourceFile;
-		if (!FNKMLocalizationSourceReader::LoadFile(SourceFile, Context, IndexedDocument.Document, Result)
-			|| !FNKMLocalizationValidator::Validate(IndexedDocument.Document, Result))
-		{
-			Result.AddError(
-				TEXT("NKMLOC-INDEX-SOURCE"),
-				FString::Printf(TEXT("Authoring source could not be indexed: %s"), *SourceFile));
-		}
-	}
-
-	if (SourceFiles.IsEmpty())
-	{
-		Result.AddError(TEXT("NKMLOC-INDEX-EMPTY"), FString::Printf(TEXT("No JSON or CSV authoring sources were found beneath '%s'."), *SourceRoot));
-	}
 	if (Result.HasErrors() || !BuildFromDocuments(Documents, OutIndex, Result))
 	{
 		return false;
 	}
+	FARFilter Filter;
+	Filter.PackagePaths.Add(*Settings->GetNormalizedStringTableAssetRoot());
+	for (const auto& Alias : Settings->TableAliasOverrides)
+	{
+		if (!Alias.TableAsset.IsNull()) { Filter.PackagePaths.AddUnique(*FPackageName::GetLongPackagePath(Alias.TableAsset.GetLongPackageName())); }
+	}
+	Filter.ClassPaths.Add(UStringTable::StaticClass()->GetClassPathName());
+	Filter.bRecursivePaths = true;
+	TArray<FAssetData> Assets;
+	auto& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	TArray<FString> StringTableRoots;
+	for (const FName Path : Filter.PackagePaths) { StringTableRoots.Add(Path.ToString()); }
+	Registry.ScanPathsSynchronous(StringTableRoots, true);
+	Registry.GetAssets(Filter, Assets);
+	for (const auto& Asset : Assets)
+	{
+		const FString Package = Asset.PackageName.ToString();
+		bool bManaged = false;
+		for (const auto& Document : Documents)
+		{
+			bManaged |= Document.Document.Tables.ContainsByPredicate([&](const auto& Table) { return Table.AssetPath == Package; });
+		}
+		if (bManaged && !FPackageName::DoesPackageExist(Package)) { continue; }
+		UStringTable* TableAsset = Cast<UStringTable>(Asset.GetAsset());
+		if (!TableAsset) { Result.AddError(TEXT("NKMLOC-INDEX-ASSET"), TEXT("Cannot load String Table: ") + Package); continue; }
+		const FString Owners = TableAsset->GetPackage()->GetMetaData().GetValue(TableAsset, TEXT("NKM.Localization.SourceFiles"));
+		if (!Owners.IsEmpty())
+		{
+			TArray<FString> ExpectedSources;
+			Owners.ParseIntoArrayLines(ExpectedSources, true);
+			for (const FString& Owner : ExpectedSources)
+			{
+				const FString ExpectedPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Owner);
+				if (!Documents.ContainsByPredicate([&](const auto& Document)
+					{ return FPaths::IsSamePath(Document.SourcePath, ExpectedPath)
+						&& Document.Document.Tables.ContainsByPredicate([&](const auto& Table) { return Table.AssetPath == Package; }); }))
+				{
+					Result.AddError(TEXT("NKMLOC-INDEX-OWNER-MISSING"), TEXT("Generated table source is not loaded. Restore the source or correct the registered source path: ") + Package + TEXT("\nExpected: ") + ExpectedPath);
+				}
+			}
+			continue;
+		}
+		if (bManaged) { continue; }
+		FNKMLocalizationTable Table;
+		Table.Id = TableAsset->GetStringTable()->GetNamespace();
+		Table.AssetPath = Package;
+		TableAsset->GetStringTable()->EnumerateSourceStrings([&](const FString& Key, const FString& Source)
+		{ Table.Entries.Add({Key, Source, {}}); return true; });
+		AddStringTable(Table, OutIndex, Result);
+	}
+	if (Result.HasErrors()) { return false; }
+	FARFilter DataFilter;
+	for (const FDirectoryPath& Directory : Settings->DataTableAssetRoots)
+	{
+		FString Root = Directory.Path.TrimStartAndEnd().Replace(TEXT("\\"), TEXT("/"));
+		while (Root.EndsWith(TEXT("/"))) { Root.LeftChopInline(1); }
+		if (Root.IsEmpty()) { continue; }
+		if (!Root.StartsWith(TEXT("/Game/")) || !FPackageName::IsValidLongPackageName(Root))
+		{
+			Result.AddError(TEXT("NKMLOC-INDEX-DATATABLE-PATH"), TEXT("Invalid DataTable asset folder: ") + Root);
+			return false;
+		}
+		DataFilter.PackagePaths.AddUnique(*Root);
+	}
+	if (!DataFilter.PackagePaths.IsEmpty())
+	{
+		DataFilter.ClassPaths.Add(UDataTable::StaticClass()->GetClassPathName());
+		DataFilter.bRecursivePaths = true;
+		DataFilter.bRecursiveClasses = true;
+		TArray<FString> ScanRoots;
+		for (FName Root : DataFilter.PackagePaths) { ScanRoots.Add(Root.ToString()); }
+		Registry.ScanPathsSynchronous(ScanRoots, true);
+		TArray<FAssetData> DataAssets;
+		Registry.GetAssets(DataFilter, DataAssets);
+		DataAssets.Sort([](const auto& A, const auto& B) { return A.PackageName.LexicalLess(B.PackageName); });
+		for (const FAssetData& Asset : DataAssets)
+		{
+			const UDataTable* Table = Cast<UDataTable>(Asset.GetAsset());
+			if (!Table) { Result.AddError(TEXT("NKMLOC-INDEX-DATATABLE"), TEXT("Cannot load DataTable: ") + Asset.GetObjectPathString()); continue; }
+			AddDataTable(Table, OutIndex, Result);
+		}
+	}
+	if (Result.HasErrors()) { return false; }
 
 	const FString TargetRoot = FPaths::ConvertRelativePathToFull(
 		FPaths::ProjectDir() / Settings->GetNormalizedLocalizationTargetRoot());
@@ -252,7 +323,7 @@ bool FNKMLocalizationTextIndexBuilder::Build(
 		{
 			continue;
 		}
-		if (!ApplyPortableObjectString(Culture, POText, OutIndex, Result))
+		if (!ApplyPortableObjectString(Culture, POText, OutIndex, Result, false))
 		{
 			return false;
 		}
@@ -266,6 +337,87 @@ bool FNKMLocalizationTextIndexBuilder::Build(
 	return !Result.HasErrors();
 }
 
+bool FNKMLocalizationTextIndexBuilder::AddStringTable(const FNKMLocalizationTable& Table,
+	FNKMLocalizationTextIndex& Index, FNKMLocalizationResult& Result)
+{
+	for (const auto& Entry : Table.Entries)
+	{
+		if (Index.Entries.ContainsByPredicate([&](const auto& Other)
+			{ return MakeIdentity(Other.Namespace, Other.Key).Equals(MakeIdentity(Table.Id, Entry.Key), ESearchCase::CaseSensitive); }))
+		{ Result.AddError(TEXT("NKMLOC-INDEX-OWNER-CONFLICT"), TEXT("Multiple tables own this text identity."), Table.Id, Entry.Key); continue; }
+		FNKMLocalizationIndexedText& Added = Index.Entries.AddDefaulted_GetRef();
+		Added.Namespace = Table.Id;
+		Added.Key = Entry.Key;
+		Added.SourceString = Entry.SourceString;
+		Added.AssetPath = Table.AssetPath;
+		Added.SourcePath = Table.AssetPath;
+		Added.Origin = ENKMLocalizationTextOrigin::ManualStringTable;
+		for (const FString& Culture : GetDefault<UNKMLocalizationSettings>()->SupportedCultures)
+		{ FindOrAddTranslation(Added, Culture, Index.NativeCulture); }
+	}
+	RebuildSummaries(Index);
+	return !Result.HasErrors();
+}
+
+bool FNKMLocalizationTextIndexBuilder::AddDataTable(const UDataTable* Table,
+	FNKMLocalizationTextIndex& Index, FNKMLocalizationResult& Result)
+{
+	if (!Table || !Table->GetRowStruct()) { return false; }
+	TArray<FGatherableTextData> Gathered;
+	EPropertyLocalizationGathererResultFlags Flags = EPropertyLocalizationGathererResultFlags::Empty;
+	FPropertyLocalizationDataGatherer Gatherer(Gathered, Table->GetPackage(), Flags);
+	Gatherer.GatherLocalizationDataFromObjectWithCallbacks(Table, EPropertyLocalizationGathererTextFlags::None);
+	if (EnumHasAnyFlags(Flags, EPropertyLocalizationGathererResultFlags::HasTextInitializedFromString))
+	{
+		Result.AddError(TEXT("NKMLOC-DATATABLE-UNSTABLE"), TEXT("DataTable contains raw FText without gatherable identities. Reimport through the standard CSV/Sheet importer and save: ") + Table->GetPathName());
+	}
+	for (const FGatherableTextData& Text : Gathered)
+	{
+		const FString Namespace = TextNamespaceUtil::StripPackageNamespace(Text.NamespaceName);
+		for (const FTextSourceSiteContext& Site : Text.SourceSiteContexts)
+		{
+			if (Site.IsEditorOnly || Text.SourceData.SourceString.IsEmpty()) { continue; }
+			const FString Identity = MakeIdentity(Namespace, Site.KeyName);
+			auto* Existing = Index.Entries.FindByPredicate([&](const auto& Entry) { return MakeIdentity(Entry.Namespace, Entry.Key).Equals(Identity, ESearchCase::CaseSensitive); });
+			if (Existing)
+			{
+				if (!Existing->SourceString.Equals(Text.SourceData.SourceString, ESearchCase::CaseSensitive))
+				{ Result.AddError(TEXT("NKMLOC-DATATABLE-IDENTITY-CONFLICT"), TEXT("One FText identity has different sources: ") + Site.SiteDescription, Namespace, Site.KeyName); }
+				continue;
+			}
+			FNKMLocalizationIndexedText& Entry = Index.Entries.AddDefaulted_GetRef();
+			Entry.Namespace = Namespace;
+			Entry.Key = Site.KeyName;
+			Entry.SourceString = Text.SourceData.SourceString;
+			Entry.Origin = ENKMLocalizationTextOrigin::DataTable;
+			Entry.AssetPath = Table->GetOutermost()->GetName();
+			Entry.SourcePath = Site.SiteDescription;
+			Entry.MetaData.Add(TEXT("DataTable"), Table->GetPathName());
+			for (const auto& Row : Table->GetRowMap())
+			{
+				const FString Prefix = Table->GetPathName() + TEXT(".") + Row.Key.ToString() + TEXT(".");
+				if (Site.SiteDescription.StartsWith(Prefix))
+				{
+					Entry.MetaData.Add(TEXT("RowName"), Row.Key.ToString());
+					Entry.MetaData.Add(TEXT("Field"), Site.SiteDescription.Mid(Prefix.Len()));
+					const FString Field = Site.SiteDescription.Mid(Prefix.Len());
+					if (Field.Contains(TEXT("[")))
+					{ Result.AddWarning(TEXT("NKMLOC-DATATABLE-COLLECTION-KEY"), TEXT("Collection text identity may depend on element order. Use stable row fields for CSV-authored text: ") + Site.SiteDescription); }
+					if (Index.Entries.ContainsByPredicate([&](const auto& Other)
+						{ const FString* ID = Other.MetaData.Find(TEXT("RecordId")); const FString* OtherField = Other.MetaData.Find(TEXT("Field"));
+						  return Other.Origin == ENKMLocalizationTextOrigin::NKMSource && ID && OtherField && *ID == Row.Key.ToString() && *OtherField == Field; }))
+					{ Result.AddWarning(TEXT("NKMLOC-DATATABLE-DUAL-AUTHORING"), TEXT("A profile JSON also authors this record/field. Choose one source explicitly; nothing was migrated: ") + Site.SiteDescription); }
+					break;
+				}
+			}
+			for (const FString& Culture : GetDefault<UNKMLocalizationSettings>()->SupportedCultures)
+			{ FindOrAddTranslation(Entry, Culture, Index.NativeCulture); }
+		}
+	}
+	RebuildSummaries(Index);
+	return !Result.HasErrors();
+}
+
 bool FNKMLocalizationTextIndexBuilder::BuildFromDocuments(
 	const TArray<FNKMLocalizationIndexedDocument>& Documents,
 	FNKMLocalizationTextIndex& OutIndex,
@@ -276,7 +428,7 @@ bool FNKMLocalizationTextIndexBuilder::BuildFromDocuments(
 	OutIndex.Target = Settings->LocalizationTargetName;
 	OutIndex.NativeCulture = Settings->NativeCulture;
 	OutIndex.Documents = Documents;
-	TMap<FString, FString> IdentityOwners;
+	TMap<FString, FString, FDefaultSetAllocator, FLocKeyMapFuncs<FString>> IdentityOwners;
 	TMap<FString, FString> TableAssets;
 	TMap<FString, FString> CanonicalTableIds;
 
@@ -287,7 +439,7 @@ bool FNKMLocalizationTextIndexBuilder::BuildFromDocuments(
 			const FString FoldedTable = Table.Id.ToLower();
 			if (const FString* CanonicalTableId = CanonicalTableIds.Find(FoldedTable))
 			{
-				if (*CanonicalTableId != Table.Id)
+				if (!CanonicalTableId->Equals(Table.Id, ESearchCase::CaseSensitive))
 				{
 					Result.AddError(
 						TEXT("NKMLOC-INDEX-TABLE-CASE"),
@@ -316,7 +468,7 @@ bool FNKMLocalizationTextIndexBuilder::BuildFromDocuments(
 
 			for (const FNKMLocalizationEntry& Entry : Table.Entries)
 			{
-				const FString Identity = MakeIdentity(Table.Id, Entry.Key);
+				const FString Identity = MakeIdentity(Table.Id, Entry.Key).ToLower();
 				if (const FString* ExistingOwner = IdentityOwners.Find(Identity))
 				{
 					Result.AddError(
@@ -355,7 +507,7 @@ bool FNKMLocalizationTextIndexBuilder::ApplyPortableObjectString(
 	const FString& Culture,
 	const FString& PortableObjectText,
 	FNKMLocalizationTextIndex& Index,
-	FNKMLocalizationResult& Result)
+	FNKMLocalizationResult& Result, const bool bAllowUnknownIdentities)
 {
 	FPortableObjectFormatDOM PortableObject;
 	FText ParseError;
@@ -365,7 +517,7 @@ bool FNKMLocalizationTextIndexBuilder::ApplyPortableObjectString(
 		return false;
 	}
 
-	TMap<FString, int32> IdentityToIndex;
+	TMap<FString, int32, FDefaultSetAllocator, FLocKeyMapFuncs<int32>> IdentityToIndex;
 	for (int32 EntryIndex = 0; EntryIndex < Index.Entries.Num(); ++EntryIndex)
 	{
 		IdentityToIndex.Add(MakeIdentity(Index.Entries[EntryIndex].Namespace, Index.Entries[EntryIndex].Key), EntryIndex);
@@ -396,7 +548,7 @@ bool FNKMLocalizationTextIndexBuilder::ApplyPortableObjectString(
 			TranslationText,
 			ELocalizedTextCollapseMode::IdenticalTextIdAndSource,
 			EPortableObjectFormat::Unreal);
-		if (Namespace.IsEmpty() || Key.IsEmpty())
+		if (Key.IsEmpty())
 		{
 			continue;
 		}
@@ -405,6 +557,7 @@ bool FNKMLocalizationTextIndexBuilder::ApplyPortableObjectString(
 		int32* FoundIndex = IdentityToIndex.Find(Identity);
 		if (!FoundIndex)
 		{
+			if (!bAllowUnknownIdentities) { continue; }
 			FNKMLocalizationIndexedText& Added = Index.Entries.AddDefaulted_GetRef();
 			Added.Namespace = Namespace;
 			Added.Key = Key;
@@ -431,7 +584,7 @@ bool FNKMLocalizationTextIndexBuilder::ApplyPortableObjectString(
 		IndexedTranslation.Translation = TranslationText;
 		const bool bFuzzy = POEntry->Flags.ContainsByPredicate(
 			[](const FString& Flag) { return Flag.Contains(TEXT("fuzzy"), ESearchCase::IgnoreCase); });
-		if (bFuzzy || Source != IndexedEntry.SourceString)
+		if (bFuzzy || !Source.Equals(IndexedEntry.SourceString, ESearchCase::CaseSensitive))
 		{
 			IndexedTranslation.State = ENKMLocalizationTranslationState::Stale;
 		}
@@ -439,7 +592,7 @@ bool FNKMLocalizationTextIndexBuilder::ApplyPortableObjectString(
 		{
 			IndexedTranslation.State = ENKMLocalizationTranslationState::Missing;
 		}
-		else if (!HasSameIndexedFormatArguments(IndexedEntry.SourceString, TranslationText))
+		else if (!IsValidIndexedTranslation(IndexedEntry, TranslationText, Culture))
 		{
 			IndexedTranslation.State = ENKMLocalizationTranslationState::Invalid;
 		}
@@ -451,6 +604,34 @@ bool FNKMLocalizationTextIndexBuilder::ApplyPortableObjectString(
 
 	RebuildSummaries(Index);
 	return true;
+}
+
+bool FNKMLocalizationTextIndexBuilder::ValidateTranslations(const FNKMLocalizationTextIndex& Index, FNKMLocalizationResult& Result)
+{
+	for (const FNKMLocalizationIndexedText& Entry : Index.Entries)
+	{
+		FNKMTextArgumentTypes Types;
+		FNKMTextFormatValidator::InferArgumentTypes(Entry.SourceString, Types);
+		TArray<FString> TypeErrors;
+		FNKMTextFormatValidator::ReadArgumentTypes(Entry.MetaData, Types, TypeErrors);
+		for (const FString& Error : TypeErrors) { Result.AddError(TEXT("NKMLOC-FORMAT-TYPE"), Error, Entry.Namespace, Entry.Key); }
+		for (const FNKMLocalizationIndexedTranslation& Translation : Entry.Translations)
+		{
+			if (Translation.State == ENKMLocalizationTranslationState::Invalid)
+			{
+				Result.AddError(TEXT("NKMLOC-TRANSLATION-FORMAT"),
+					TEXT("Invalid translated format or case-sensitive argument mismatch in culture '") + Translation.Culture + TEXT("'."), Entry.Namespace, Entry.Key);
+			}
+			else if (Translation.State == ENKMLocalizationTranslationState::Translated || Translation.State == ENKMLocalizationTranslationState::Native)
+			{
+				TArray<FString> Errors, Warnings;
+				FNKMTextFormatValidator::Validate(Translation.Translation, Translation.Culture, Types, Errors, Warnings);
+				for (const FString& Error : Errors) { Result.AddError(TEXT("NKMLOC-TRANSLATION-FORMAT"), Translation.Culture + TEXT(": ") + Error, Entry.Namespace, Entry.Key); }
+				for (const FString& Warning : Warnings) { Result.AddWarning(TEXT("NKMLOC-TRANSLATION-FORMAT-CULTURE"), Translation.Culture + TEXT(": ") + Warning, Entry.Namespace, Entry.Key); }
+			}
+		}
+	}
+	return !Result.HasErrors();
 }
 
 FNKMLocalizationDocument FNKMLocalizationTextIndexBuilder::MakeMergedSourceDocument(
@@ -509,7 +690,9 @@ bool FNKMLocalizationTextIndexBuilder::WriteJson(
 		EntryJson->SetStringField(TEXT("namespace"), Entry.Namespace);
 		EntryJson->SetStringField(TEXT("key"), Entry.Key);
 		EntryJson->SetStringField(TEXT("source"), Entry.SourceString);
-		EntryJson->SetStringField(TEXT("origin"), Entry.Origin == ENKMLocalizationTextOrigin::NKMSource ? TEXT("nkmSource") : TEXT("unrealGathered"));
+		EntryJson->SetStringField(TEXT("origin"), Entry.Origin == ENKMLocalizationTextOrigin::NKMSource ? TEXT("nkmSource")
+			: Entry.Origin == ENKMLocalizationTextOrigin::ManualStringTable ? TEXT("manualStringTable")
+			: Entry.Origin == ENKMLocalizationTextOrigin::DataTable ? TEXT("dataTable") : TEXT("unrealGathered"));
 		EntryJson->SetStringField(TEXT("assetPath"), Entry.AssetPath);
 		EntryJson->SetStringField(TEXT("sourcePath"), Entry.SourcePath);
 		TSharedRef<FJsonObject> MetaDataJson = MakeShared<FJsonObject>();

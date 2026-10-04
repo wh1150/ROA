@@ -6,7 +6,9 @@
 enum class ENKMLocalizationTextOrigin : uint8
 {
 	NKMSource,
-	UnrealGathered
+	UnrealGathered,
+	ManualStringTable,
+	DataTable
 };
 
 enum class ENKMLocalizationTranslationState : uint8
@@ -84,13 +86,18 @@ public:
 		const TArray<FNKMLocalizationIndexedDocument>& Documents,
 		FNKMLocalizationTextIndex& OutIndex,
 		FNKMLocalizationResult& Result);
+	/** Adds live table entries without treating them as JSON synchronization inputs. */
+	static bool AddStringTable(const FNKMLocalizationTable& Table, FNKMLocalizationTextIndex& Index, FNKMLocalizationResult& Result);
+	/** Uses Unreal's property gatherer so direct FText identities match native Gather. Never modifies the table. */
+	static bool AddDataTable(const class UDataTable* Table, FNKMLocalizationTextIndex& Index, FNKMLocalizationResult& Result);
 
 	/** Applies one culture PO and adds Unreal-gathered identities not owned by NKM source files. */
 	static bool ApplyPortableObjectString(
 		const FString& Culture,
 		const FString& PortableObjectText,
 		FNKMLocalizationTextIndex& Index,
-		FNKMLocalizationResult& Result);
+		FNKMLocalizationResult& Result,
+		bool bAllowUnknownIdentities = true);
 
 	/** Combines source documents by String Table so a sync never removes keys owned by another file. */
 	static FNKMLocalizationDocument MakeMergedSourceDocument(const FNKMLocalizationTextIndex& Index);
@@ -101,5 +108,7 @@ public:
 		FNKMLocalizationResult& Result);
 
 	static FString GetDefaultOutputPath();
+	/** Missing translations are allowed; invalid translated format patterns are not publishable. */
+	static bool ValidateTranslations(const FNKMLocalizationTextIndex& Index, FNKMLocalizationResult& Result);
 	static FString LexToString(ENKMLocalizationTranslationState State);
 };
