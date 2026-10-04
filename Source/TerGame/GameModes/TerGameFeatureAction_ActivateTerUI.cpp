@@ -14,6 +14,8 @@
 #include "UI/TerUIManagerSettings.h"
 #include "UI/TerUIPolicy.h"
 #include "UI/TerUIRootLayout.h"
+#include "UI/TerUIActivatableWidget.h"
+#include "UI/TerUITagList.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerGameFeatureAction_ActivateTerUI)
@@ -115,13 +117,26 @@ void UTerGameFeatureAction_ActivateTerUI::OnGameFeatureActivatingAsync(
 				ExtensionDataAssets,
 				FTerUIExperienceActivationCompleted::CreateWeakLambda(
 					this,
-					[CompletionState](const ETerUIAsyncResult Result, const int32 ExperienceHandle)
+					[this, Target, CompletionState](const ETerUIAsyncResult Result, const int32 ExperienceHandle)
 					{
 						if (Result != ETerUIAsyncResult::Succeeded)
 						{
 							UE_LOG(LogTerExperience, Error,
 								TEXT("EXPERIENCE: TerUI activation %d completed with result %d."),
 								ExperienceHandle, static_cast<int32>(Result));
+						}
+						else if (UTerUIManagerSubsystem* ReadyManager = Target.Manager.Get())
+						{
+							// The Client bundle has already loaded these classes. Never display
+							// initial screens before the policy/layout activation completes.
+							for (const FTerExperienceUIWidget& Entry : InitialWidgets)
+							{
+								if (!Entry.WidgetClass.Get() || !ReadyManager->PushWidget(Entry.LayerTag, Entry.WidgetClass.Get()))
+								{
+									UE_LOG(LogTerExperience, Error, TEXT("EXPERIENCE: Failed to push initial UI '%s' to '%s'."),
+										*Entry.WidgetClass.ToString(), *Entry.LayerTag.ToString());
+								}
+							}
 						}
 						CompletionState->CompleteOne();
 					}));
@@ -238,6 +253,16 @@ EDataValidationResult UTerGameFeatureAction_ActivateTerUI::IsDataValid(
 		}
 		SeenExtensionPaths.Add(Path);
 	}
+	for (const FTerExperienceUIWidget& Entry : InitialWidgets)
+	{
+		if (Entry.WidgetClass.IsNull() || (Entry.LayerTag != UITags::UI_Layer_HUD
+			&& Entry.LayerTag != UITags::UI_Layer_Menu && Entry.LayerTag != UITags::UI_Layer_Modal))
+		{
+			Context.AddError(NSLOCTEXT("TerExperience", "TerUIInvalidInitialWidget",
+				"Each initial UI widget requires a class and a supported Ter.UI.Layer tag."));
+			Result = EDataValidationResult::Invalid;
+		}
+	}
 	return Result;
 }
 #endif
@@ -248,6 +273,13 @@ void UTerGameFeatureAction_ActivateTerUI::AddAdditionalAssetBundleData(
 {
 	Super::AddAdditionalAssetBundleData(AssetBundleData);
 	const FName ClientBundle = UGameFeaturesSubsystemSettings::LoadStateClient;
+	for (const FTerExperienceUIWidget& Entry : InitialWidgets)
+	{
+		if (!Entry.WidgetClass.IsNull())
+		{
+			AssetBundleData.AddBundleAsset(ClientBundle, Entry.WidgetClass.ToSoftObjectPath().GetAssetPath());
+		}
+	}
 	const TSoftClassPtr<UTerUIPolicy> EffectivePolicy = PolicyClass.IsNull()
 		? GetDefault<UTerUIManagerSettings>()->DefaultPolicyClass
 		: PolicyClass;

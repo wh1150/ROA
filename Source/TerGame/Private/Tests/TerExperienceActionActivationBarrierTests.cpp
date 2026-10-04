@@ -35,6 +35,16 @@ bool FTerExperienceActionActivationBarrierTest::RunTest(const FString& Parameter
 			[&EmptyCompletionCount]() { ++EmptyCompletionCount; }));
 	EmptyBarrier->Seal();
 	TestEqual(TEXT("Barrier with no async actions completes on seal"), EmptyCompletionCount, 1);
+
+	int32 CancelledCompletionCount = 0;
+	TSharedPtr<FTerExperienceActionActivationBarrier> CancelledBarrier =
+		MakeShared<FTerExperienceActionActivationBarrier>(FSimpleDelegate::CreateLambda(
+			[&CancelledCompletionCount]() { ++CancelledCompletionCount; }));
+	FSimpleDelegate LateCompletion = CancelledBarrier->AddPendingAction();
+	CancelledBarrier->Seal();
+	CancelledBarrier.Reset();
+	LateCompletion.Execute();
+	TestEqual(TEXT("Destroyed activation ignores late completion"), CancelledCompletionCount, 0);
 	return true;
 }
 
