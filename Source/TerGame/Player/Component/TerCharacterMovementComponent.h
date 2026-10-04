@@ -7,6 +7,8 @@
 class UCurveFloat;
 class UEnhancedInputComponent;
 class UInputAction;
+class UTerCharacterMovementProfile;
+struct FTerDirectionalSpeeds;
 
 UENUM(BlueprintType)
 enum class ETerLocomotionGait : uint8
@@ -53,17 +55,38 @@ class TERGAME_API UTerCharacterMovementComponent : public UCharacterMovementComp
 	GENERATED_BODY()
 
 public:
-	UTerCharacterMovementComponent();
-
 	void InitializeLocomotion(UEnhancedInputComponent* InputComponent, const UInputAction* MoveAction,
-		const UInputAction* WorldSpaceMoveAction);
+		const UInputAction* WorldSpaceMoveAction, const UInputAction* SprintAction);
+
+	UFUNCTION(BlueprintPure, Category="Ter|Locomotion")
+	const UTerCharacterMovementProfile* GetLocomotionData() const;
 
 	FVector2D GetMovementInputScaleValue(const FVector2D& Input) const;
 	bool HasMovementInput() const;
+	FVector GetWorldMovementInput() const;
 	void SetSprintRequested(bool bRequested);
 	void ToggleWalk();
 	void ToggleStrafe();
 	void SetAimRequested(bool bRequested);
+	void BeginAttackRotation() { bAttackRotationAllowed = true; }
+	void EndAttackRotation() { bAttackRotationAllowed = false; }
+	bool StartDash(const FVector& Direction, float Speed, float Duration, const UCurveFloat* SpeedCurve);
+	void EndDash(bool bRequestSprint);
+
+	UFUNCTION(BlueprintPure, Category="Ter|Dash")
+	bool IsDashing() const { return bIsDashing; }
+
+	/** X is Forward and Y is Right, captured relative to the facing at dash start. */
+	UFUNCTION(BlueprintPure, Category="Ter|Dash")
+	FVector2D GetDashLocalDirection() const { return DashLocalDirection; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Dash")
+	float GetDashDuration() const { return DashDuration; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Dash")
+	float GetDashProgress() const;
+
+	virtual float GetMaxSpeed() const override;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Locomotion")
 	ETerLocomotionGait GetLocomotionGait() const { return Gait; }
@@ -80,27 +103,18 @@ public:
 protected:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType,
 		FActorComponentTickFunction* ThisTickFunction) override;
+	virtual void CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration) override;
+	virtual void PhysWalking(float DeltaTime, int32 Iterations) override;
+	virtual void PhysicsRotation(float DeltaTime) override;
 
 private:
 	void UpdateLocomotion(const FVector& PendingInput);
 	ETerLocomotionGait CalculateDesiredGait(const FVector& PendingInput) const;
-	float CalculateDirectionalSpeed(const FVector& Speeds, bool bUseDirectionalSpeed) const;
+	float CalculateDirectionalSpeed(const FTerDirectionalSpeeds& Speeds, bool bUseDirectionalSpeed) const;
 	void SetStateTag(FGameplayTag& CurrentTag, const FGameplayTag& NewTag);
 
-	UPROPERTY(EditAnywhere, Category="Ter|Locomotion")
-	FVector WalkSpeeds = FVector(200.0, 180.0, 150.0);
-
-	UPROPERTY(EditAnywhere, Category="Ter|Locomotion")
-	FVector RunSpeeds = FVector(500.0, 350.0, 300.0);
-
-	UPROPERTY(EditAnywhere, Category="Ter|Locomotion")
-	FVector SprintSpeeds = FVector(700.0, 700.0, 700.0);
-
-	UPROPERTY(EditAnywhere, Category="Ter|Locomotion")
-	FVector CrouchSpeeds = FVector(225.0, 200.0, 180.0);
-
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Locomotion")
-	TObjectPtr<UCurveFloat> StrafeSpeedMapCurve;
+	TObjectPtr<UTerCharacterMovementProfile> LocomotionData;
 
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Locomotion")
 	ETerMovementStickMode MovementStickMode = ETerMovementStickMode::FixedSpeedSingleGait;
@@ -120,7 +134,22 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<const UInputAction> WorldSpaceMoveInputAction;
 
+	UPROPERTY(Transient)
+	TObjectPtr<const UInputAction> SprintInputAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<const UCurveFloat> DashSpeedCurve;
+
 	TWeakObjectPtr<UEnhancedInputComponent> LocomotionInputComponent;
+	bool bIsDashing = false;
+	bool bAttackRotationAllowed = false;
+	FVector DashDirection = FVector::ZeroVector;
+	FVector2D DashLocalDirection = FVector2D::ZeroVector;
+	float DashBaseSpeed = 0.0f;
+	float DashSpeed = 0.0f;
+	float DashDuration = 0.0f;
+	float DashTimeRemaining = 0.0f;
+	double DashStartTime = 0.0;
 
 	FGameplayTag MovementTag;
 	FGameplayTag LocomotionTag;

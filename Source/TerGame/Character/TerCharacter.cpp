@@ -11,6 +11,7 @@
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerState.h"
+#include "Player/TerPlayerTags.h"
 
 ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
@@ -62,7 +63,10 @@ void ATerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompon
 	}
 	if (SprintInputAction)
 	{
-		EnhancedInputComponent->BindAction(SprintInputAction, ETriggerEvent::Triggered, this, &ThisClass::Input_Sprint);
+		EnhancedInputComponent->BindActionValue(SprintInputAction);
+		EnhancedInputComponent->BindAction(SprintInputAction, ETriggerEvent::Started, this, &ThisClass::Input_Dash);
+		EnhancedInputComponent->BindAction(SprintInputAction, ETriggerEvent::Completed, this, &ThisClass::Input_Sprint);
+		EnhancedInputComponent->BindAction(SprintInputAction, ETriggerEvent::Canceled, this, &ThisClass::Input_Sprint);
 	}
 	if (WalkInputAction)
 	{
@@ -77,12 +81,20 @@ void ATerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompon
 		EnhancedInputComponent->BindAction(AimInputAction, ETriggerEvent::Triggered, this, &ThisClass::Input_Aim);
 	}
 
-	Movement->InitializeLocomotion(EnhancedInputComponent, MoveInputAction, MoveWorldSpaceInputAction);
+	Movement->InitializeLocomotion(EnhancedInputComponent, MoveInputAction, MoveWorldSpaceInputAction, SprintInputAction);
+}
+
+void ATerCharacter::FaceRotation(FRotator NewControlRotation, float DeltaTime)
+{
+	if (!GetTerCharacterMovement()->IsDashing())
+	{
+		Super::FaceRotation(NewControlRotation, DeltaTime);
+	}
 }
 
 void ATerCharacter::Input_Move(const FInputActionValue& Value)
 {
-	if (Value.Get<FVector2D>().IsNearlyZero() || !ComboComponent->RequestMovement())
+	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || !ComboComponent->RequestMovement())
 	{
 		return;
 	}
@@ -94,7 +106,7 @@ void ATerCharacter::Input_Move(const FInputActionValue& Value)
 
 void ATerCharacter::Input_MoveWorldSpace(const FInputActionValue& Value)
 {
-	if (Value.Get<FVector2D>().IsNearlyZero() || !ComboComponent->RequestMovement())
+	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || !ComboComponent->RequestMovement())
 	{
 		return;
 	}
@@ -103,9 +115,22 @@ void ATerCharacter::Input_MoveWorldSpace(const FInputActionValue& Value)
 	AddMovementInput(FVector::ForwardVector, Input.Y);
 }
 
-void ATerCharacter::Input_Sprint(const FInputActionValue& Value)
+void ATerCharacter::Input_Dash()
 {
-	GetTerCharacterMovement()->SetSprintRequested(Value.Get<bool>());
+	GetTerCharacterMovement()->SetSprintRequested(false);
+	if (UTerAbilitySystemComponent* AbilitySystem = GetTerAbilitySystemComponent())
+	{
+		AbilitySystem->AbilityInputTagPressed(TerPlayerTags::Input_Dash);
+	}
+}
+
+void ATerCharacter::Input_Sprint()
+{
+	GetTerCharacterMovement()->SetSprintRequested(false);
+	if (UTerAbilitySystemComponent* AbilitySystem = GetTerAbilitySystemComponent())
+	{
+		AbilitySystem->AbilityInputTagReleased(TerPlayerTags::Input_Dash);
+	}
 }
 
 void ATerCharacter::Input_Walk()

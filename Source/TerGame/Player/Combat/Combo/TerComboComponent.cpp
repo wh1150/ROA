@@ -50,6 +50,12 @@ bool UTerComboComponent::IsAttacking() const
 	return ActionState == TerPlayerTags::State_Action_Attack;
 }
 
+bool UTerComboComponent::CanDash() const
+{
+	return !IsAttacking() || ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_CanDash) ||
+		ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_Transition);
+}
+
 ETerComboState UTerComboComponent::GetComboState() const
 {
 	if (!IsAttacking() || ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_CanMove))
@@ -65,6 +71,8 @@ ETerComboState UTerComboComponent::GetComboState() const
 
 void UTerComboComponent::BeginAttack(const ETerAttackInput AttackInput)
 {
+	ActiveDashWindows.Reset();
+	bDashAllowedUntilAttackEnd = false;
 	CurrentAttackInput = AttackInput;
 	PendingAbility = FGameplayAbilitySpecHandle();
 	SetActionState(TerPlayerTags::State_Action_Attack, FGameplayTagContainer());
@@ -95,6 +103,8 @@ FGameplayAbilitySpecHandle UTerComboComponent::FinishAttack(bool bWasCancelled)
 	}
 	else
 	{
+		ActiveDashWindows.Reset();
+		bDashAllowedUntilAttackEnd = false;
 		SetActionState(FGameplayTag(), FGameplayTagContainer());
 	}
 	return NextAbility;
@@ -114,9 +124,11 @@ void UTerComboComponent::QueueAttack(FGameplayAbilitySpecHandle AbilityHandle)
 
 void UTerComboComponent::OpenInputBuffer()
 {
-	if (IsAttacking() && ActionWindows.IsEmpty())
+	if (IsAttacking() && !ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_PreInput))
 	{
-		SetActionState(ActionState, FGameplayTagContainer(TerPlayerTags::Phase_Attack_PreInput));
+		FGameplayTagContainer Windows = ActionWindows;
+		Windows.AddTag(TerPlayerTags::Phase_Attack_PreInput);
+		SetActionState(ActionState, Windows);
 	}
 }
 
@@ -171,8 +183,68 @@ bool UTerComboComponent::RequestMovement()
 	return !IsAttacking();
 }
 
+void UTerComboComponent::OpenDash()
+{
+	if (IsAttacking())
+	{
+		bDashAllowedUntilAttackEnd = true;
+		UpdateDashWindow();
+	}
+}
+
+void UTerComboComponent::BeginDashWindow(const UTerAnimNotifyState_CanDash* Source)
+{
+	if (IsAttacking() && Source)
+	{
+		ActiveDashWindows.Add(Source);
+		UpdateDashWindow();
+	}
+}
+
+void UTerComboComponent::EndDashWindow(const UTerAnimNotifyState_CanDash* Source)
+{
+	if (ActiveDashWindows.Remove(Source) > 0)
+	{
+		UpdateDashWindow();
+	}
+}
+
+void UTerComboComponent::UpdateDashWindow()
+{
+	const bool bCanDash = bDashAllowedUntilAttackEnd || !ActiveDashWindows.IsEmpty();
+	if (!IsAttacking() || ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_CanDash) == bCanDash)
+	{
+		return;
+	}
+	FGameplayTagContainer Windows = ActionWindows;
+	if (bCanDash)
+	{
+		Windows.AddTag(TerPlayerTags::Phase_Attack_CanDash);
+	}
+	else
+	{
+		Windows.RemoveTag(TerPlayerTags::Phase_Attack_CanDash);
+	}
+	SetActionState(ActionState, Windows);
+}
+
+bool UTerComboComponent::RequestDash()
+{
+	if (!CanDash())
+	{
+		return false;
+	}
+	if (IsAttacking())
+	{
+		OnMovementRequested.Broadcast();
+	}
+	return !IsAttacking();
+}
+
 void UTerComboComponent::ResetCombo()
 {
+	ActiveDashWindows.Reset();
+	bDashAllowedUntilAttackEnd = false;
 	AttackHistory.Reset();
 	PendingAbility = FGameplayAbilitySpecHandle();
 	SetActionState(FGameplayTag(), FGameplayTagContainer());

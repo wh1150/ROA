@@ -4,6 +4,7 @@
 #include "Abilities/GameplayAbility.h"
 #include "GameplayAbilitySpec.h"
 #include "Items/TerItemTags.h"
+#include "Player/Combat/Combo/TerAnimNotifyState_CanDash.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/TerPlayerTags.h"
 
@@ -132,6 +133,167 @@ bool FTerComboCanMoveTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Late attack notifies cannot leave CanMove"), Combo->GetComboState() == ETerComboState::CanMove);
 	Combo->OnTransitionReady.Clear();
 	Combo->OnCanMove.Clear();
+	Combo->OnMovementRequested.Clear();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FTerComboDashTransitionTest,
+	"Ter.Combat.DashTransition",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerComboDashTransitionTest::RunTest(const FString& Parameters)
+{
+	UTerComboComponent* Combo = NewObject<UTerComboComponent>();
+	const FGameplayAbilitySpecHandle NextAbility = FGameplayAbilitySpec(UGameplayAbility::StaticClass()).Handle;
+	FGameplayAbilitySpecHandle ReturnedAbility;
+	int32 CancelCount = 0;
+	Combo->OnMovementRequested.AddLambda([Combo, &ReturnedAbility, &CancelCount]()
+	{
+		++CancelCount;
+		ReturnedAbility = Combo->FinishAttack(true);
+	});
+
+	Combo->BeginAttack(ETerAttackInput::Weak);
+	TestFalse(TEXT("Dash is blocked before Transition"), Combo->RequestDash());
+	Combo->OpenInputBuffer();
+	TestFalse(TEXT("Attack pre-input does not allow dash"), Combo->RequestDash());
+	TestTrue(TEXT("A rejected dash keeps the attack active"), Combo->IsAttacking());
+	Combo->OpenTransition();
+	TestTrue(TEXT("Opening Transition alone keeps the attack active"), Combo->IsAttacking());
+	TestFalse(TEXT("Ordinary movement still requires CanMove"), Combo->RequestMovement());
+	TestTrue(TEXT("Dash can cancel an attack from Transition"), Combo->RequestDash());
+	TestFalse(TEXT("Dash clears the attack state"), Combo->IsAttacking());
+	TestTrue(TEXT("Dash clears the attack windows"), Combo->GetActionWindows().IsEmpty());
+
+	Combo->BeginAttack(ETerAttackInput::Strong);
+	Combo->OpenInputBuffer();
+	Combo->QueueAttack(NextAbility);
+	Combo->OpenTransition();
+	TestTrue(TEXT("Dash cancels an attack with a reservation"), Combo->RequestDash());
+	TestFalse(TEXT("Dash discards the reserved attack"), ReturnedAbility.IsValid());
+	TestEqual(TEXT("Dash clears combo history"), Combo->GetComboIndex(), 0);
+	TestEqual(TEXT("Each accepted attack cancel happens once"), CancelCount, 2);
+	TestTrue(TEXT("Dash without an attack is allowed"), Combo->RequestDash());
+	TestEqual(TEXT("Dash without an attack does not emit a cancel"), CancelCount, 2);
+	Combo->OnMovementRequested.Clear();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FTerComboDashNotifyTest,
+	"Ter.Combat.DashNotify",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerComboDashNotifyTest::RunTest(const FString& Parameters)
+{
+	UTerComboComponent* Combo = NewObject<UTerComboComponent>();
+	const FGameplayAbilitySpecHandle NextAbility = FGameplayAbilitySpec(UGameplayAbility::StaticClass()).Handle;
+	FGameplayAbilitySpecHandle ReturnedAbility;
+	int32 CancelCount = 0;
+	Combo->OnMovementRequested.AddLambda([Combo, &ReturnedAbility, &CancelCount]()
+	{
+		++CancelCount;
+		ReturnedAbility = Combo->FinishAttack(true);
+	});
+
+	Combo->BeginAttack(ETerAttackInput::Weak);
+	TestFalse(TEXT("A dedicated dash notify starts locked"), Combo->CanDash());
+	TestFalse(TEXT("Dash before the notify does not cancel the attack"), Combo->RequestDash());
+	TestEqual(TEXT("Rejected dash requests do not cancel the attack"), CancelCount, 0);
+	Combo->OpenDash();
+	TestTrue(TEXT("Opening the dash window keeps the attack playing"), Combo->IsAttacking());
+	TestTrue(TEXT("Dash is allowed after the dedicated notify"), Combo->RequestDash());
+	TestTrue(TEXT("Dash cancellation clears all attack windows"), Combo->GetActionWindows().IsEmpty());
+
+	Combo->BeginAttack(ETerAttackInput::Strong);
+	Combo->OpenDash();
+	TestTrue(TEXT("The dash window publishes its phase tag"),
+		Combo->GetActionWindows().HasTagExact(TerPlayerTags::Phase_Attack_CanDash));
+	TestFalse(TEXT("An early dash window does not open attack pre-input"), Combo->IsInputBufferOpen());
+	TestFalse(TEXT("An early dash window does not allow ordinary movement"), Combo->RequestMovement());
+	Combo->OpenInputBuffer();
+	TestTrue(TEXT("Attack pre-input still opens after an early dash notify"), Combo->IsInputBufferOpen());
+	TestTrue(TEXT("Opening attack pre-input preserves the dash window"), Combo->CanDash());
+	Combo->QueueAttack(NextAbility);
+	TestTrue(TEXT("Dash can cancel before ComboTransition"), Combo->RequestDash());
+	TestFalse(TEXT("Dash cancellation discards the reserved attack"), ReturnedAbility.IsValid());
+
+	Combo->BeginAttack(ETerAttackInput::Weak);
+	TestFalse(TEXT("A new attack does not inherit the previous dash window"), Combo->CanDash());
+	Combo->OpenTransition();
+	TestTrue(TEXT("Transition independently allows dash"), Combo->RequestDash());
+	TestEqual(TEXT("Each accepted dash cancels once"), CancelCount, 3);
+	Combo->OpenDash();
+	TestTrue(TEXT("A late dash notify cannot reopen windows after the attack"), Combo->GetActionWindows().IsEmpty());
+	Combo->OnMovementRequested.Clear();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FTerComboDashWindowTest,
+	"Ter.Combat.DashWindow",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerComboDashWindowTest::RunTest(const FString& Parameters)
+{
+	UTerComboComponent* Combo = NewObject<UTerComboComponent>();
+	UTerAnimNotifyState_CanDash* FirstWindow = NewObject<UTerAnimNotifyState_CanDash>();
+	UTerAnimNotifyState_CanDash* SecondWindow = NewObject<UTerAnimNotifyState_CanDash>();
+	Combo->OnMovementRequested.AddLambda([Combo]() { Combo->FinishAttack(true); });
+
+	Combo->BeginAttack(ETerAttackInput::Weak);
+	TestFalse(TEXT("Dash is blocked before the window"), Combo->RequestDash());
+	Combo->BeginDashWindow(FirstWindow);
+	TestTrue(TEXT("Opening the window keeps the attack playing"), Combo->IsAttacking());
+	TestTrue(TEXT("Dash is allowed inside the window"), Combo->CanDash());
+	Combo->OpenInputBuffer();
+	Combo->EndDashWindow(FirstWindow);
+	TestFalse(TEXT("Dash is blocked after the window before Transition"), Combo->RequestDash());
+	TestFalse(TEXT("Closing the window removes its phase tag"),
+		Combo->GetActionWindows().HasTagExact(TerPlayerTags::Phase_Attack_CanDash));
+	TestTrue(TEXT("Closing the dash window preserves attack pre-input"), Combo->IsInputBufferOpen());
+
+	Combo->BeginDashWindow(FirstWindow);
+	Combo->BeginDashWindow(SecondWindow);
+	Combo->EndDashWindow(FirstWindow);
+	TestTrue(TEXT("An overlapping window remains open"), Combo->CanDash());
+	Combo->EndDashWindow(SecondWindow);
+	TestFalse(TEXT("Closing the last window locks dash"), Combo->CanDash());
+
+	Combo->BeginDashWindow(FirstWindow);
+	Combo->OpenTransition();
+	Combo->EndDashWindow(FirstWindow);
+	TestFalse(TEXT("The dash phase closes independently of Transition"),
+		Combo->GetActionWindows().HasTagExact(TerPlayerTags::Phase_Attack_CanDash));
+	TestTrue(TEXT("Transition keeps dash allowed after the window closes"), Combo->RequestDash());
+	TestTrue(TEXT("Dash cancellation clears all attack windows"), Combo->GetActionWindows().IsEmpty());
+
+	Combo->BeginAttack(ETerAttackInput::Strong);
+	Combo->OpenTransition();
+	TestTrue(TEXT("Transition allows dash before any range opens"), Combo->CanDash());
+	Combo->BeginDashWindow(FirstWindow);
+	Combo->EndDashWindow(FirstWindow);
+	TestTrue(TEXT("A later range cannot close the Transition permission"), Combo->CanDash());
+
+	Combo->BeginAttack(ETerAttackInput::Weak);
+	Combo->BeginDashWindow(FirstWindow);
+	Combo->OpenDash();
+	Combo->EndDashWindow(FirstWindow);
+	TestTrue(TEXT("A point notify remains effective after a range ends"), Combo->CanDash());
+	Combo->ResetCombo();
+	Combo->BeginDashWindow(FirstWindow);
+	TestTrue(TEXT("Late range notifies cannot reopen a completed attack"), Combo->GetActionWindows().IsEmpty());
+
+	Combo->BeginAttack(ETerAttackInput::Weak);
+	TestFalse(TEXT("A new attack does not inherit dash permission"), Combo->CanDash());
+	Combo->BeginDashWindow(FirstWindow);
+	Combo->FinishAttack(true);
+	Combo->BeginAttack(ETerAttackInput::Strong);
+	Combo->BeginDashWindow(SecondWindow);
+	Combo->EndDashWindow(FirstWindow);
+	TestTrue(TEXT("An old window ending cannot close another attack's window"), Combo->CanDash());
+	TestTrue(TEXT("Dash inside the range can cancel an attack"), Combo->RequestDash());
 	Combo->OnMovementRequested.Clear();
 	return true;
 }

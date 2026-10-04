@@ -5,10 +5,12 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(Input_Katana, "Ter.Player.Input.Katana");
 	UE_DEFINE_GAMEPLAY_TAG(Input_GreatSword, "Ter.Player.Input.GreatSword");
 	UE_DEFINE_GAMEPLAY_TAG(Input_LockOn, "Ter.Player.Input.LockOn");
+	UE_DEFINE_GAMEPLAY_TAG(Input_Dash, "Ter.Player.Input.Dash");
 
 	UE_DEFINE_GAMEPLAY_TAG(Message_CombatState, "Ter.Player.Message.CombatState");
 	
 	UE_DEFINE_GAMEPLAY_TAG(State_Action_Attack, "Ter.Player.State.Action.Attack");
+	UE_DEFINE_GAMEPLAY_TAG(State_Action_Dash, "Ter.Player.State.Action.Dash");
 	
 	UE_DEFINE_GAMEPLAY_TAG(State_Movement_Grounded, "Ter.Player.State.Movement.Grounded");
 	UE_DEFINE_GAMEPLAY_TAG(State_Movement_InAir, "Ter.Player.State.Movement.InAir");
@@ -25,6 +27,7 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(Phase_Attack_PreInput, "Ter.Player.Phase.Attack.PreInput");
 	UE_DEFINE_GAMEPLAY_TAG(Phase_Attack_Transition, "Ter.Player.Phase.Attack.Transition");
 	UE_DEFINE_GAMEPLAY_TAG(Phase_Attack_CanMove, "Ter.Player.Phase.Attack.CanMove");
+	UE_DEFINE_GAMEPLAY_TAG(Phase_Attack_CanDash, "Ter.Player.Phase.Attack.CanDash");
 	
 	UE_DEFINE_GAMEPLAY_TAG(Message_Player_ActionStateChanged, "Ter.Player.Message.ActionStateChanged");
 }

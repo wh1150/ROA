@@ -13,6 +13,7 @@
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerState.h"
+#include "Player/TerPlayerTags.h"
 #include "TimerManager.h"
 #include "Items/TerItemTags.h"
 #include "TerLogChannels.h"
@@ -52,6 +53,7 @@ namespace
 UTerGameplayAbility_Attack::UTerGameplayAbility_Attack()
 {
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalOnly;
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Dash);
 }
 
 bool UTerGameplayAbility_Attack::CanActivateAbility(const FGameplayAbilitySpecHandle Handle,
@@ -98,6 +100,10 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	if (!SetWeaponPresentationState(Avatar, EquipmentSlot, ETerWeaponPresentationState::Action))
 	{
 		UE_LOG(LogTer, Verbose, TEXT("Could not set weapon presentation to Action for '%s'."), *AttackTag.ToString());
+	}
+	if (ATerCharacter* Character = Cast<ATerCharacter>(Avatar))
+	{
+		Character->GetTerCharacterMovement()->BeginAttackRotation();
 	}
 	UAbilityTask_PlayMontageAndWait* Task = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
 		this, NAME_None, AttackData->Montage, 1.0f, NAME_None, true, 1.0f, 0.0f, true);
@@ -146,6 +152,10 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 	}
 	if (Combo)
 	{
+		if (ATerCharacter* Character = Cast<ATerCharacter>(Combo->GetOwner()))
+		{
+			Character->GetTerCharacterMovement()->EndAttackRotation();
+		}
 		Combo->OnTransitionReady.RemoveAll(this);
 		Combo->OnCanMove.RemoveAll(this);
 		Combo->OnMovementRequested.RemoveAll(this);
