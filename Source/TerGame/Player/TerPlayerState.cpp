@@ -32,9 +32,16 @@ void ATerPlayerState::PostInitializeComponents()
 	GrantAbilitySets();
 
 	// Temporary debug-only gameplay entry scaffold. Inventory/UI equipment selection will replace this path.
-	if (HasAuthority() && DefaultWeaponItemDefinition && EquipmentManagerComponent)
+	if (HasAuthority() && EquipmentManagerComponent)
 	{
-		EquipmentManagerComponent->ApplyItemDefinition(DefaultWeaponItemDefinition);
+		if (DefaultWeaponItemDefinition)
+		{
+			EquipmentManagerComponent->ApplyItemDefinition(DefaultWeaponItemDefinition);
+		}
+		if (AdditionalDefaultWeaponItemDefinition)
+		{
+			EquipmentManagerComponent->ApplyItemDefinition(AdditionalDefaultWeaponItemDefinition);
+		}
 	}
 }
 

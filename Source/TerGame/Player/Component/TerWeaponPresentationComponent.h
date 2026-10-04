@@ -4,11 +4,17 @@
 
 #include "Components/ActorComponent.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
+#include "Presentation/TerPresentationMotionTypes.h"
+#include "TransformMotion/TerTransformTransitionTypes.h"
 #include "TerWeaponPresentationComponent.generated.h"
 
 class UMeshComponent;
 class USkeletalMesh;
 class UStaticMesh;
+class UTerFloatingMotionComponent;
+class UTerTransformFollowComponent;
+class UTerTransformTransitionComponent;
+class UTerTransformTransitionStrategy;
 
 UENUM(BlueprintType)
 enum class ETerWeaponPresentationState : uint8
@@ -32,8 +38,19 @@ struct FTerPresentedMeshEntry
 	UPROPERTY(Transient)
 	TObjectPtr<UMeshComponent> MeshComponent;
 
-	FName StowedSocketName;
-	FTransform StowedRelativeTransform;
+	UPROPERTY(Transient)
+	TObjectPtr<UTerTransformFollowComponent> FollowComponent;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerFloatingMotionComponent> FloatingMotionComponent;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerTransformTransitionComponent> TransitionComponent;
+
+	FName StowedTargetSocketName;
+	FTransform StowedTargetTransform;
+	FTerTransformFollowSettings FollowSettings;
+	FTerFloatingMotionSettings FloatingMotionSettings;
 	FName ActionSocketName;
 	FTransform ActionRelativeTransform;
 	ETerWeaponPresentationState PresentationState = ETerWeaponPresentationState::Stowed;
@@ -52,8 +69,10 @@ public:
 	bool SetEquipmentVisual(
 		ETerEquipmentSlot EquipmentSlot,
 		UStaticMesh* PresentationMesh,
-		FName StowedSocketName,
-		const FTransform& StowedRelativeTransform,
+		FName StowedTargetSocketName,
+		const FTransform& StowedTargetTransform,
+		const FTerTransformFollowSettings& FollowSettings,
+		const FTerFloatingMotionSettings& FloatingMotionSettings,
 		FName ActionSocketName,
 		const FTransform& ActionRelativeTransform);
 
@@ -61,8 +80,10 @@ public:
 	bool SetEquipmentSkeletalVisual(
 		ETerEquipmentSlot EquipmentSlot,
 		USkeletalMesh* PresentationMesh,
-		FName StowedSocketName,
-		const FTransform& StowedRelativeTransform,
+		FName StowedTargetSocketName,
+		const FTransform& StowedTargetTransform,
+		const FTerTransformFollowSettings& FollowSettings,
+		const FTerFloatingMotionSettings& FloatingMotionSettings,
 		FName ActionSocketName,
 		const FTransform& ActionRelativeTransform);
 
@@ -79,6 +100,14 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Ter|WeaponPresentation")
 	FTerWeaponPresentationStateChanged OnWeaponPresentationStateChanged;
 
+	/** Shared timing used when a weapon moves between its Stowed and Action targets. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Weapon Presentation|Transition")
+	FTerTransformTransitionSettings TransitionSettings;
+
+	/** Optional path override. When unset, each transition component uses its built-in Linear strategy. */
+	UPROPERTY(EditAnywhere, Instanced, BlueprintReadWrite, Category="Weapon Presentation|Transition")
+	TObjectPtr<UTerTransformTransitionStrategy> TransitionStrategy;
+
 	UFUNCTION(BlueprintNativeEvent, Category="Ter|WeaponPresentation", meta=(DisplayName="On Weapon Presentation State Changed"))
 	void ReceiveWeaponPresentationStateChanged(ETerEquipmentSlot EquipmentSlot, ETerWeaponPresentationState PresentationState);
 	virtual void ReceiveWeaponPresentationStateChanged_Implementation(
@@ -86,7 +115,19 @@ public:
 		ETerWeaponPresentationState PresentationState);
 
 private:
-	bool AttachPresentedMesh(FTerPresentedMeshEntry& Entry, ETerWeaponPresentationState PresentationState);
+	bool InitializePresentedMesh(
+		ETerEquipmentSlot EquipmentSlot,
+		UMeshComponent* MeshComponent,
+		FName StowedTargetSocketName,
+		const FTransform& StowedTargetTransform,
+		const FTerTransformFollowSettings& FollowSettings,
+		const FTerFloatingMotionSettings& FloatingMotionSettings,
+		FName ActionSocketName,
+		const FTransform& ActionRelativeTransform);
+	bool AttachPresentedMesh(
+		FTerPresentedMeshEntry& Entry,
+		ETerWeaponPresentationState PresentationState,
+		bool bSnapToTarget = false);
 	void RemovePresentedMesh(ETerEquipmentSlot EquipmentSlot);
 
 	UPROPERTY(Transient)

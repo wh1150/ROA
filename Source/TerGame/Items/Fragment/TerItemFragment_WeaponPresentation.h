@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Items/TerItemFragment.h"
+#include "Presentation/TerPresentationMotionTypes.h"
 #include "UObject/SoftObjectPtr.h"
 #include "TerItemFragment_WeaponPresentation.generated.h"
 
@@ -20,11 +21,19 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Weapon|Presentation", meta=(AssetBundles="Equipped"))
 	TSoftObjectPtr<UStaticMesh> PresentationMesh;
 
+	/** Optional character mesh socket used as the Stowed reference. Missing or unset sockets fall back to the owner root. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Weapon|Presentation")
-	FName StowedSocketName;
+	FName StowedTargetSocketName;
+
+	/** Offset relative to StowedTargetSocketName, or to the owner root when using the fallback. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Weapon|Presentation")
+	FTransform StowedTargetTransform;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Weapon|Presentation")
-	FTransform StowedRelativeTransform;
+	FTerTransformFollowSettings FollowSettings;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Weapon|Presentation")
+	FTerFloatingMotionSettings FloatingMotionSettings;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Weapon|Presentation")
 	FName ActionSocketName;

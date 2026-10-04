@@ -40,6 +40,7 @@ public class TerGame : ModuleRules
 				"DeveloperSettings",
 				"NKMLocalization",
 				"TerUI",
+                "ModelViewViewModel",
 
 				"LevelSequence",
 				"MovieScene",

@@ -48,4 +48,8 @@ public:
 	/** Started sends a press, Completed and Canceled send a release to the spec carrying InputTag. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Input", meta=(TitleProperty="InputTag"))
 	TArray<FTerInputAction> AbilityInputActions;
+
+	/** Actions the PlayerController binds to native handlers by tag (for example Ter.Player.Input.LockOn). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Input", meta=(TitleProperty="InputTag"))
+	TArray<FTerInputAction> NativeInputActions;
 };
