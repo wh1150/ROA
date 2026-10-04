@@ -22,7 +22,22 @@ enum class ETerDialogueNodeType : uint8
 UENUM(BlueprintType)
 enum class ETerDialogueConditionSource : uint8
 {
-	TargetPlayerASC
+	TargetPlayerASC,
+	DialogueContextTags
+};
+
+UENUM(BlueprintType)
+enum class ETerDialogueAdvancePolicy : uint8
+{
+	Manual,
+	Timed
+};
+
+UENUM(BlueprintType)
+enum class ETerDialogueActionWaitPolicy : uint8
+{
+	FireAndForget,
+	WaitForCompletion
 };
 
 UENUM(BlueprintType)
@@ -114,7 +129,7 @@ struct TERGAME_API FTerDialogueFormatBinding
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue|Format")
-	FName ArgumentName;
+	FString ArgumentName;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue|Format")
 	ENKMTextFormatArgumentType ArgumentType = ENKMTextFormatArgumentType::Text;
@@ -208,6 +223,9 @@ struct TERGAME_API FTerDialogueNodeData
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Voice", meta=(ClampMin="0.0"))
 	float MinimumDisplaySeconds = 0.0f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Presentation")
+	ETerDialogueAdvancePolicy AdvancePolicy = ETerDialogueAdvancePolicy::Manual;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Branch")
 	TArray<FTerDialogueBranchCase> BranchCases;
 
@@ -224,10 +242,20 @@ struct TERGAME_API FTerDialogueNodeData
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Action")
 	FName ActionId;
 
+	/** When set, dispatch through GameplayMessageRouter instead of the legacy handler. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Action")
+	FGameplayTag ActionTag;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Action")
+	ETerDialogueActionWaitPolicy ActionWaitPolicy = ETerDialogueActionWaitPolicy::FireAndForget;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Action", meta=(ClampMin="0.01"))
+	float ActionTimeoutSeconds = 30.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Action")
 	TArray<FTerDialogueMetadataValue> ActionData;
 
-	/** Compiled Dialogue asset to call. Execution semantics are supplied by the future runtime runner. */
+	/** Compiled Dialogue asset to call; Return/End resumes at this node's Next target. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|SubDialogue")
 	FSoftObjectPath SubDialogueAsset;
 };

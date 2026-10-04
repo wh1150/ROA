@@ -11,5 +11,6 @@ public:
 		const FTerDialogueRuleSet& RuleSet,
 		const TArray<FTerDialogueCompileOutput>& CompileOutputs,
 		bool bSyncStringTableAssets,
-		FString& OutError);
+		FString& OutError,
+		FNKMLocalizationPublishTransaction* Transaction = nullptr);
 };

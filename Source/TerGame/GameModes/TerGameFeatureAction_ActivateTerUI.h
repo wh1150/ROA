@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameModes/TerExperienceActionAsync.h"
+#include "GameplayTagContainer.h"
 #include "UObject/SoftObjectPtr.h"
 #include "TerGameFeatureAction_ActivateTerUI.generated.h"
 
@@ -9,6 +10,20 @@ class UTerUIExtensionData;
 class UTerUIManagerSubsystem;
 class UTerUIPolicy;
 class UNKMLocalizationSubsystem;
+class UTerUIActivatableWidget;
+
+/** Widgets pushed in order after the Experience policy is ready. */
+USTRUCT()
+struct FTerExperienceUIWidget
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Ter UI", meta=(Categories="Ter.UI.Layer"))
+	FGameplayTag LayerTag;
+
+	UPROPERTY(EditAnywhere, Category="Ter UI", meta=(AssetBundles="Client"))
+	TSoftClassPtr<UTerUIActivatableWidget> WidgetClass;
+};
 
 /** Activates one TerUI policy and its extension set as part of an experience. */
 UCLASS(DisplayName="Activate Ter UI", EditInlineNew)
@@ -48,6 +63,9 @@ private:
 
 	UPROPERTY(EditAnywhere, Category="Ter UI", meta=(AssetBundles="Client"))
 	TArray<TSoftObjectPtr<UTerUIExtensionData>> ExtensionDataAssets;
+
+	UPROPERTY(EditAnywhere, Category="Ter UI", meta=(TitleProperty="WidgetClass"))
+	TArray<FTerExperienceUIWidget> InitialWidgets;
 
 	TArray<FActiveUIContext> ActiveUIContexts;
 	TArray<FPendingLocalizationContext> PendingLocalizationContexts;

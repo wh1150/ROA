@@ -4,6 +4,9 @@
 #include "LocalizationSettings.h"
 #include "LocalizationTargetTypes.h"
 #include "Misc/Paths.h"
+#include "Misc/FileHelper.h"
+#include "HAL/FileManager.h"
+#include "Serialization/Csv/CsvParser.h"
 #include "NKMLocalizationSettings.h"
 
 namespace
@@ -28,23 +31,30 @@ namespace
 		return true;
 	}
 
-	FString MakeGatherIncludePattern(const UNKMLocalizationSettings& Settings)
+	TArray<FString> MakeGatherIncludePatterns(const UNKMLocalizationSettings& Settings)
 	{
-		FString ContentPath = Settings.GetNormalizedStringTableAssetRoot();
-		ContentPath.RemoveFromStart(TEXT("/Game/"));
-		return TEXT("Content/") + ContentPath + TEXT("/*");
+		TArray<FString> Patterns;
+		for (FString Root : Settings.GetGatherAssetRoots())
+		{
+			Root.RemoveFromStart(TEXT("/Game/"));
+			Patterns.Add(TEXT("Content/") + Root + TEXT("/*"));
+		}
+		return Patterns;
 	}
 
 	bool IsGatherSynchronized(
 		const FLocalizationTargetSettings& TargetSettings,
 		const UNKMLocalizationSettings& NKMSettings)
 	{
-		const FString ExpectedPattern = MakeGatherIncludePattern(NKMSettings);
+		const TArray<FString> ExpectedPatterns = MakeGatherIncludePatterns(NKMSettings);
+		if (TargetSettings.GatherFromPackages.IncludePathWildcards.Num() != ExpectedPatterns.Num()) { return false; }
+		for (int32 Index = 0; Index < ExpectedPatterns.Num(); ++Index)
+		{
+			const auto& Path = TargetSettings.GatherFromPackages.IncludePathWildcards[Index];
+			if (Path.PathRoot != ELocalizationGatherPathRoot::Project || Path.Pattern != ExpectedPatterns[Index]) { return false; }
+		}
 		return !TargetSettings.GatherFromTextFiles.IsEnabled
 			&& TargetSettings.GatherFromPackages.IsEnabled
-			&& TargetSettings.GatherFromPackages.IncludePathWildcards.Num() == 1
-			&& TargetSettings.GatherFromPackages.IncludePathWildcards[0].PathRoot == ELocalizationGatherPathRoot::Project
-			&& TargetSettings.GatherFromPackages.IncludePathWildcards[0].Pattern == ExpectedPattern
 			&& TargetSettings.GatherFromPackages.FileExtensions.Num() == 1
 			&& TargetSettings.GatherFromPackages.FileExtensions[0].Pattern == TEXT("uasset")
 			&& !TargetSettings.GatherFromMetaData.IsEnabled;
@@ -79,9 +89,12 @@ namespace
 
 		TargetSettings.GatherFromPackages = FGatherTextFromPackagesConfiguration();
 		TargetSettings.GatherFromPackages.IncludePathWildcards.Reset();
-		FGatherTextIncludePath& IncludePath = TargetSettings.GatherFromPackages.IncludePathWildcards.AddDefaulted_GetRef();
-		IncludePath.PathRoot = ELocalizationGatherPathRoot::Project;
-		IncludePath.Pattern = MakeGatherIncludePattern(NKMSettings);
+		for (const FString& Pattern : MakeGatherIncludePatterns(NKMSettings))
+		{
+			FGatherTextIncludePath& IncludePath = TargetSettings.GatherFromPackages.IncludePathWildcards.AddDefaulted_GetRef();
+			IncludePath.PathRoot = ELocalizationGatherPathRoot::Project;
+			IncludePath.Pattern = Pattern;
+		}
 		TargetSettings.GatherFromPackages.FileExtensions.Reset();
 		FGatherTextFileExtension& Extension = TargetSettings.GatherFromPackages.FileExtensions.AddDefaulted_GetRef();
 		Extension.Pattern = TEXT("uasset");
@@ -93,7 +106,8 @@ namespace
 
 bool FNKMLocalizationTargetManager::EnsureTarget(
 	FNKMLocalizationResult& OutResult,
-	FNKMLocalizationTargetSyncReport* OutReport)
+	FNKMLocalizationTargetSyncReport* OutReport,
+	const bool bGenerateConfigs)
 {
 	const UNKMLocalizationSettings* Settings = GetDefault<UNKMLocalizationSettings>();
 	ULocalizationTargetSet* TargetSet = ULocalizationSettings::GetGameTargetSet();
@@ -149,17 +163,19 @@ bool FNKMLocalizationTargetManager::EnsureTarget(
 	Target->Settings.Name = Settings->LocalizationTargetName;
 	SynchronizeCultures(Target->Settings, *Settings);
 	SynchronizeGather(Target->Settings, *Settings);
+	RefreshTargetStatus(*Target);
 
 	if (bUpdated)
 	{
 		TargetSet->PostEditChange();
 	}
-	LocalizationConfigurationScript::GenerateAllConfigFiles(Target);
+	// Dashboard refresh must not overwrite managed Ter paths with Unreal's defaults.
+	if (bGenerateConfigs) { LocalizationConfigurationScript::GenerateAllConfigFiles(Target); }
 
 	const TArray<FString> ConfigPaths = LocalizationConfigurationScript::GetConfigPaths(Target);
 	for (const FString& ConfigPath : ConfigPaths)
 	{
-		if (!FPaths::FileExists(ConfigPath))
+		if (bGenerateConfigs && !FPaths::FileExists(ConfigPath))
 		{
 			OutResult.AddError(
 				TEXT("NKMLOC_TARGET_CONFIG_MISSING"),
@@ -176,4 +192,36 @@ bool FNKMLocalizationTargetManager::EnsureTarget(
 		OutReport->ConfigPaths = ConfigPaths;
 	}
 	return true;
+}
+
+void FNKMLocalizationTargetManager::RefreshTargetStatus(ULocalizationTarget& Target)
+{
+	const UNKMLocalizationSettings* Settings = GetDefault<UNKMLocalizationSettings>();
+	if (Target.Settings.Name != Settings->LocalizationTargetName)
+	{
+		Target.UpdateWordCountsFromCSV();
+		Target.UpdateStatusFromConflictReport();
+		return;
+	}
+	const FString Root = FPaths::ProjectDir() / Settings->GetNormalizedLocalizationTargetRoot();
+	FString Csv;
+	const bool bLoaded = FFileHelper::LoadFileToString(Csv, *(Root / (Target.Settings.Name + TEXT(".csv"))));
+	FCsvParser Parser(Csv);
+	const auto& Rows = Parser.GetRows();
+	for (FCultureStatistics& Culture : Target.Settings.SupportedCulturesStatistics)
+	{
+		Culture.WordCount = 0;
+		if (!bLoaded || Rows.Num() < 2) { continue; }
+		for (int32 Column = 0; Column < Rows[0].Num() && Column < Rows.Last().Num(); ++Column)
+		{
+			if (Culture.CultureName.Equals(Rows[0][Column], ESearchCase::CaseSensitive))
+			{
+				LexTryParseString(Culture.WordCount, Rows.Last()[Column]);
+				break;
+			}
+		}
+	}
+	const int64 ConflictSize = IFileManager::Get().FileSize(*(Root / (Target.Settings.Name + TEXT("_Conflicts.txt"))));
+	Target.Settings.ConflictStatus = ConflictSize < 0 ? ELocalizationTargetConflictStatus::Unknown
+		: ConflictSize == 0 ? ELocalizationTargetConflictStatus::Clear : ELocalizationTargetConflictStatus::ConflictsPresent;
 }

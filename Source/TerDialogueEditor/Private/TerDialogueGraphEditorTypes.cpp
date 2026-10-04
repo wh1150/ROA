@@ -1,4 +1,5 @@
 #include "TerDialogueGraphEditorTypes.h"
+#include "Internationalization/LocKeyFuncs.h"
 
 #include "Dom/JsonObject.h"
 #include "EdGraph/EdGraphPin.h"
@@ -43,10 +44,10 @@ namespace
 
 		TArray<FString> ArgumentNames;
 		Format.GetFormatArgumentNames(ArgumentNames);
-		TSet<FName> RequiredNames;
+		TSet<FString, FLocKeySetFuncs> RequiredNames;
 		for (const FString& ArgumentName : ArgumentNames)
 		{
-			RequiredNames.Add(FName(*ArgumentName));
+			RequiredNames.Add(ArgumentName);
 		}
 
 		InOutBindings.RemoveAll([&RequiredNames](const FTerDialogueFormatBinding& Binding)
@@ -54,12 +55,12 @@ namespace
 			return !RequiredNames.Contains(Binding.ArgumentName);
 		});
 
-		TSet<FName> ExistingNames;
+		TSet<FString, FLocKeySetFuncs> ExistingNames;
 		for (const FTerDialogueFormatBinding& Binding : InOutBindings)
 		{
 			ExistingNames.Add(Binding.ArgumentName);
 		}
-		for (const FName ArgumentName : RequiredNames)
+		for (const FString& ArgumentName : RequiredNames)
 		{
 			if (!ExistingNames.Contains(ArgumentName))
 			{
@@ -69,7 +70,7 @@ namespace
 		}
 		InOutBindings.Sort([](const FTerDialogueFormatBinding& A, const FTerDialogueFormatBinding& B)
 		{
-			return A.ArgumentName.LexicalLess(B.ArgumentName);
+			return A.ArgumentName.Compare(B.ArgumentName, ESearchCase::CaseSensitive) < 0;
 		});
 	}
 
@@ -180,6 +181,26 @@ bool UTerDialogueEdGraphNode::MigrateLegacyChoiceTextIdsInJson(
 		FString NodeType;
 		FString NodeIdString;
 		const TArray<TSharedPtr<FJsonValue>>* Choices = nullptr;
+		if (Node.IsValid() && Node->TryGetStringField(TEXT("type"), NodeType) && NodeType == TEXT("Line"))
+		{
+			const TSharedPtr<FJsonObject>* Text = nullptr;
+			FString Key;
+			if (Node->TryGetObjectField(TEXT("text"), Text) && (*Text)->TryGetStringField(TEXT("textId"), Key))
+			{
+				// Only recognize the old auto-generated GUID form. Custom identities stay untouched.
+				const int32 Dot = Key.Find(TEXT("."), ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+				const FString Token = Key.Mid(Dot + 1);
+				FGuid Guid;
+				if ((Key.StartsWith(TEXT("Text.")) || Key.StartsWith(TEXT("Node.")))
+					&& Dot == 4 && Token.Len() == 32 && FGuid::ParseExact(Token, EGuidFormats::Digits, Guid)
+					&& Token[0] >= TEXT('0') && Token[0] <= TEXT('9'))
+				{
+					(*Text)->SetStringField(TEXT("textId"), Key.Left(Dot + 1) + TEXT("G") + Token);
+					++OutMigratedTextIdCount;
+				}
+			}
+			continue;
+		}
 		if (!Node.IsValid()
 			|| !Node->TryGetStringField(TEXT("type"), NodeType)
 			|| NodeType != TEXT("Choice")
@@ -410,10 +431,10 @@ void UTerDialogueEdGraphNode::PostPlacedNewNode()
 		if (NodeId.IsNone())
 		{
 			const FString StableToken = FGuid::NewGuid().ToString(EGuidFormats::Digits);
-			NodeId = FName(*FString::Printf(TEXT("Node.%s"), *StableToken));
+			NodeId = FName(*FString::Printf(TEXT("Node.G%s"), *StableToken));
 			if (NodeType == ETerDialogueNodeType::Line && TextId.IsNone())
 			{
-				TextId = FName(*FString::Printf(TEXT("Text.%s"), *StableToken));
+				TextId = FName(*FString::Printf(TEXT("Text.G%s"), *StableToken));
 			}
 		}
 		if (NodeType == ETerDialogueNodeType::Branch && BranchCases.IsEmpty())
@@ -670,14 +691,7 @@ int32 UTerDialogueEdGraphNode::NormalizeChoiceIds()
 		}
 		UsedChoiceIds.Add(Choice.ChoiceId);
 
-		FName MigratedTextId;
-		if (TryMigrateLegacyChoiceTextId(NodeId, Choice.TextId, MigratedTextId))
-		{
-			Choice.TextId = ReservedCustomTextIds.Contains(MigratedTextId)
-				? NAME_None
-				: MigratedTextId;
-			++MigratedTextIdCount;
-		}
+		// Existing identities are migrated explicitly with PO/archive preservation, not on load.
 
 		Suffix = ChoiceIndex + 1;
 		while (Choice.TextId.IsNone() || UsedTextIds.Contains(Choice.TextId))
@@ -713,10 +727,10 @@ UEdGraphPin* UTerDialogueEdGraphNode::GetOutputPin(const FName PinName) const
 void UTerDialogueEdGraphNode::RegenerateIdentity()
 {
 	const FString StableToken = FGuid::NewGuid().ToString(EGuidFormats::Digits);
-	NodeId = FName(*FString::Printf(TEXT("Node.%s"), *StableToken));
+	NodeId = FName(*FString::Printf(TEXT("Node.G%s"), *StableToken));
 	if (NodeType == ETerDialogueNodeType::Line)
 	{
-		TextId = FName(*FString::Printf(TEXT("Text.%s"), *StableToken));
+		TextId = FName(*FString::Printf(TEXT("Text.G%s"), *StableToken));
 	}
 	if (NodeType == ETerDialogueNodeType::Choice)
 	{

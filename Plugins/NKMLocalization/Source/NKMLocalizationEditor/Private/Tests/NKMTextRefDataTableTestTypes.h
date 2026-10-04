@@ -13,3 +13,18 @@ struct FNKMTextRefDataTableTestRow : public FTableRowBase
 	UPROPERTY()
 	FNKMTextRef DisplayName;
 };
+
+USTRUCT()
+struct FNKMSourceColumnTestRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString SourceName;
+
+	UPROPERTY()
+	FText SourceDescription;
+
+	UPROPERTY()
+	int32 RecordId = 0;
+};

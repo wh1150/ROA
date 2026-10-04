@@ -1,0 +1,10 @@
+{
+  "schemaVersion":5,"dialogueId":"UITestTimeout","entryNodeId":"Timeout.Entry",
+  "nodes":[
+    {"nodeId":"Timeout.Entry","type":"Entry","next":"Timeout.Intro"},
+    {"nodeId":"Timeout.Intro","type":"Line","speakerId":"UITestGuide","text":{"textId":"UITest.Timeout.Intro","source":"의도적인 실패 테스트: 다음 Action은 큐브를 3초 동안 움직이지만 0.5초까지만 기다립니다. timeout 후 대화는 실패하고 애니메이션의 늦은 응답은 무시되어야 합니다."},"next":"Timeout.Move"},
+    {"nodeId":"Timeout.Move","type":"Action","actionTag":"Ter.Dialogue.Test.Action.Cube","waitPolicy":"WaitForCompletion","timeoutSeconds":0.5,"parameters":{"operation":"Timeout"},"next":"Timeout.Unreachable"},
+    {"nodeId":"Timeout.Unreachable","type":"Line","speakerId":"UITestGuide","text":{"textId":"UITest.Timeout.Unreachable","source":"오류: timeout 이후 이 대사는 표시되면 안 됩니다."},"next":"Timeout.End"},
+    {"nodeId":"Timeout.End","type":"End"}
+  ]
+}
