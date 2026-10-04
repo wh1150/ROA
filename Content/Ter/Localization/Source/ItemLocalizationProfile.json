@@ -1,0 +1,74 @@
+{
+	"schemaVersion": 1,
+	"target": "TerText",
+	"nativeCulture": "ko",
+	"tables": [
+		{
+			"id": "Ter.ItemLocalizationProfile",
+			"assetPath": "/Game/Ter/Localization/StringTables/ST_Ter_ItemLocalizationProfile",
+			"entries": [
+				{
+					"key": "ItemLocalizationProfile.R_TestItem.Description",
+					"source": "절대적 강자 안재관이 휘두르던 강검",
+					"metadata":
+					{
+						"BindingProfile": "ItemLocalizationProfile",
+						"Field": "Description",
+						"RecordId": "TestItem"
+					}
+				},
+				{
+					"key": "ItemLocalizationProfile.R_TestItem.DisplayName",
+					"source": "할머니의악몽",
+					"metadata":
+					{
+						"BindingProfile": "ItemLocalizationProfile",
+						"Field": "DisplayName",
+						"RecordId": "TestItem"
+					}
+				},
+				{
+					"key": "ItemLocalizationProfile.R_TestItem.HelpText",
+					"source": "무겁다",
+					"metadata":
+					{
+						"BindingProfile": "ItemLocalizationProfile",
+						"Field": "HelpText",
+						"RecordId": "TestItem"
+					}
+				},
+				{
+					"key": "ItemLocalizationProfile.R_TestItem2.Description",
+					"source": "절대적 강자 오진민이 휘두르던 쾌검",
+					"metadata":
+					{
+						"BindingProfile": "ItemLocalizationProfile",
+						"Field": "Description",
+						"RecordId": "TestItem2"
+					}
+				},
+				{
+					"key": "ItemLocalizationProfile.R_TestItem2.DisplayName",
+					"source": "할버지의절망",
+					"metadata":
+					{
+						"BindingProfile": "ItemLocalizationProfile",
+						"Field": "DisplayName",
+						"RecordId": "TestItem2"
+					}
+				},
+				{
+					"key": "ItemLocalizationProfile.R_TestItem2.HelpText",
+					"source": "무섭다",
+					"metadata":
+					{
+						"BindingProfile": "ItemLocalizationProfile",
+						"Field": "HelpText",
+						"RecordId": "TestItem2"
+					}
+				}
+			]
+		}
+	],
+	"redirects": []
+}
