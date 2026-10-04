@@ -2,5 +2,32 @@
 
 #include "TerGame.h"
 #include "Modules/ModuleManager.h"
+#include "Dialogue/TerDialogueCheatExtension.h"
+#include "GameFramework/CheatManager.h"
 
-IMPLEMENT_PRIMARY_GAME_MODULE( FDefaultGameModuleImpl, TerGame, "TerGame" );
+class FTerGameModule : public FDefaultGameModuleImpl
+{
+public:
+	virtual void StartupModule() override
+	{
+		FDefaultGameModuleImpl::StartupModule();
+#if !UE_BUILD_SHIPPING
+		CheatRegistration = UCheatManager::RegisterForOnCheatManagerCreated(FOnCheatManagerCreated::FDelegate::CreateLambda([](UCheatManager* Manager)
+		{
+			if (!Manager->FindCheatManagerExtension<UTerDialogueCheatExtension>())
+			{ Manager->AddCheatManagerExtension(NewObject<UTerDialogueCheatExtension>(Manager)); }
+		}));
+#endif
+	}
+	virtual void ShutdownModule() override
+	{
+#if !UE_BUILD_SHIPPING
+		UCheatManager::UnregisterFromOnCheatManagerCreated(CheatRegistration);
+#endif
+		FDefaultGameModuleImpl::ShutdownModule();
+	}
+private:
+	FDelegateHandle CheatRegistration;
+};
+
+IMPLEMENT_PRIMARY_GAME_MODULE( FTerGameModule, TerGame, "TerGame" );
