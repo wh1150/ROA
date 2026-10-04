@@ -5,15 +5,88 @@
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "GameFramework/Pawn.h"
 #include "Player/Component/TerCombatComponent.h"
 #include "Player/Input/TerInputConfig.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
+#include "UI/TargetInfo/TerTargetInfoComponent.h"
+#include "UI/TargetInfo/TerTargetInfoWidget.h"
 
 ATerPlayerController::ATerPlayerController(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	PlayerCameraManagerClass = ATerPlayerCameraManager::StaticClass();
+}
+
+// ---------------- 락온 HUD 소유 및 대상 연결 ----------------
+
+void ATerPlayerController::BeginPlay()
+{
+	Super::BeginPlay();
+	if (!IsLocalController())
+	{
+		return;
+	}
+	if (LockOnHUDClass)
+	{
+		LockOnHUD = CreateWidget<UTerTargetInfoWidget>(this, LockOnHUDClass);
+		if (LockOnHUD)
+		{
+			// 표시 입력은 전투 컴포넌트의 락온 상태로 제어한다. WBP 기본값은 유지한다.
+			LockOnHUD->ToggleInputAction = nullptr;
+			LockOnHUD->SetTargetInfoEnabled(false);
+			LockOnHUD->AddToPlayerScreen();
+		}
+	}
+	BindLockOnHUD(GetPawn());
+}
+
+void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	BindLockOnHUD(nullptr);
+	if (LockOnHUD)
+	{
+		LockOnHUD->RemoveFromParent();
+		LockOnHUD = nullptr;
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void ATerPlayerController::SetPawn(APawn* InPawn)
+{
+	Super::SetPawn(InPawn);
+	BindLockOnHUD(InPawn);
+}
+
+void ATerPlayerController::BindLockOnHUD(APawn* InPawn)
+{
+	if (UTerCombatComponent* PreviousCombat = HUDCombatComponent.Get())
+	{
+		PreviousCombat->OnLockOnTargetChanged.RemoveDynamic(
+			this, &ThisClass::HandleLockOnTargetChanged);
+	}
+	UTerCombatComponent* Combat = IsLocalController() && InPawn
+		? InPawn->FindComponentByClass<UTerCombatComponent>() : nullptr;
+	HUDCombatComponent = Combat;
+	if (Combat)
+	{
+		Combat->OnLockOnTargetChanged.AddUniqueDynamic(
+			this, &ThisClass::HandleLockOnTargetChanged);
+	}
+	HandleLockOnTargetChanged(Combat ? Combat->GetLockOnTarget() : nullptr);
+}
+
+void ATerPlayerController::HandleLockOnTargetChanged(AActor* NewTarget)
+{
+	if (!LockOnHUD)
+	{
+		return;
+	}
+	UTerTargetInfoComponent* Info = IsValid(NewTarget)
+		? NewTarget->FindComponentByClass<UTerTargetInfoComponent>() : nullptr;
+	LockOnHUD->SetLockOnTarget(Info);
+	LockOnHUD->SetTargetInfoEnabled(Info != nullptr);
 }
 
 UAbilitySystemComponent* ATerPlayerController::GetAbilitySystemComponent() const
