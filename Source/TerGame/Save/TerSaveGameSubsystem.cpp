@@ -12,6 +12,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "Save/TerSaveSectionSerialization.h"
 #include "TerLogChannels.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerSaveGameSubsystem)
@@ -19,7 +20,7 @@
 namespace TerSaveGame
 {
 	constexpr int32 FormatVersion = 1;
-	constexpr int32 DebugDummyVersion = 1;
+	constexpr int32 DebugDummyVersion = 2;
 	const TCHAR* AutoSaveSlotName = TEXT("AutoSave");
 
 	UTerSaveGameSubsystem* GetSaveSubsystem(UWorld* World)
@@ -162,6 +163,59 @@ bool UTerSaveGameSubsystem::RequestManualSave()
 	return RequestSave(ETerSaveReason::Manual);
 }
 
+void UTerSaveGameSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	RegisterSaveSectionParticipant(this);
+}
+
+void UTerSaveGameSubsystem::Deinitialize()
+{
+	SaveSectionParticipants.Reset();
+	Super::Deinitialize();
+}
+
+bool UTerSaveGameSubsystem::RegisterSaveSectionParticipant(UObject* Participant)
+{
+	if (!IsValid(Participant) || !Participant->GetClass()->ImplementsInterface(UTerSaveSectionParticipant::StaticClass()))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame could not register an invalid save section participant."));
+		return false;
+	}
+
+	ITerSaveSectionParticipant* SaveSectionParticipant = Cast<ITerSaveSectionParticipant>(Participant);
+	check(SaveSectionParticipant);
+	const FName Category = SaveSectionParticipant->GetSaveCategory();
+	const FName Section = SaveSectionParticipant->GetSaveSectionName();
+	if (!IsValidSaveSectionName(Category) || !IsValidSaveSectionName(Section) || SaveSectionParticipant->GetSaveSectionVersion() < 1)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame rejected invalid section registration '%s.%s'."), *Category.ToString(), *Section.ToString());
+		return false;
+	}
+
+	RemoveInvalidSaveSectionParticipants();
+	const FString Key = MakeSaveSectionKey(Category, Section);
+	for (const FRegisteredSaveSection& RegisteredSection : SaveSectionParticipants)
+	{
+		if (RegisteredSection.Category == Category && RegisteredSection.Section == Section)
+		{
+			UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame rejected duplicate section registration '%s'."), *Key);
+			return false;
+		}
+	}
+
+	SaveSectionParticipants.Add({ Category, Section, Participant });
+	return true;
+}
+
+void UTerSaveGameSubsystem::UnregisterSaveSectionParticipant(UObject* Participant)
+{
+	SaveSectionParticipants.RemoveAll([Participant](const FRegisteredSaveSection& RegisteredSection)
+	{
+		return !RegisteredSection.Participant.IsValid() || RegisteredSection.Participant.Get() == Participant;
+	});
+}
+
 bool UTerSaveGameSubsystem::RequestAutoSave()
 {
 	return RequestSave(ETerSaveReason::Auto);
@@ -180,9 +234,9 @@ bool UTerSaveGameSubsystem::LoadSave(const FString& SlotName)
 	FString Json;
 	FString Error;
 	FString PrimaryError;
-	int32 LoadedDummyValue = 0;
+	TArray<FPreparedSaveSection> PreparedSections;
 	bool bLoadedFromBackup = false;
-	if (!ReadSaveJson(SlotName, Json, PrimaryError) || !ParseSaveJson(Json, LoadedDummyValue, PrimaryError))
+	if (!ReadSaveJson(SlotName, Json, PrimaryError) || !ParseSaveJson(Json, PreparedSections, PrimaryError))
 	{
 		FString BackupJson;
 		FString BackupError;
@@ -194,7 +248,7 @@ bool UTerSaveGameSubsystem::LoadSave(const FString& SlotName)
 		else
 		{
 			bBackupValid = ReadJsonFile(GetBackupPath(SlotName), BackupJson, BackupError)
-				&& ParseSaveJson(BackupJson, LoadedDummyValue, BackupError);
+				&& ParseSaveJson(BackupJson, PreparedSections, BackupError);
 		}
 		if (!bBackupValid)
 		{
@@ -208,12 +262,11 @@ bool UTerSaveGameSubsystem::LoadSave(const FString& SlotName)
 			*GetSavePath(SlotName), *GetBackupPath(SlotName), *PrimaryError);
 	}
 
-	DummyValue = LoadedDummyValue;
+	ApplyPreparedSaveSections(PreparedSections);
 	const FString Message = FString::Printf(
-		TEXT("Loaded '%s'%s synchronously. DummyValue=%d."),
+		TEXT("Loaded '%s'%s synchronously."),
 		*SlotName,
-		bLoadedFromBackup ? TEXT(" from backup") : TEXT(""),
-		DummyValue);
+		bLoadedFromBackup ? TEXT(" from backup") : TEXT(""));
 	UE_LOG(LogTer, Log, TEXT("Ter.SaveGame: %s"), *Message);
 	OnLoadCompleted.Broadcast(true, Message);
 	return true;
@@ -266,7 +319,16 @@ bool UTerSaveGameSubsystem::RequestSave(const ETerSaveReason Reason)
 void UTerSaveGameSubsystem::StartSave(const FPendingSaveRequest& Request)
 {
 	const FString SlotName = Request.Reason == ETerSaveReason::Manual ? AllocateManualSlotName() : TerSaveGame::AutoSaveSlotName;
-	const FString Json = BuildSaveJson(Request.Reason);
+	FString Json;
+	FString BuildError;
+	if (!BuildSaveJson(Request.Reason, Json, BuildError))
+	{
+		const FString Message = FString::Printf(TEXT("Could not build save '%s': %s"), *SlotName, *BuildError);
+		UE_LOG(LogTer, Error, TEXT("Ter.SaveGame save failed: %s"), *Message);
+		OnSaveCompleted.Broadcast(false, Message);
+		return;
+	}
+
 	const FString MainPath = GetSavePath(SlotName);
 	const FString BackupPath = GetBackupPath(SlotName);
 	const FString TemporaryPath = GetTemporaryPath(SlotName);
@@ -339,7 +401,7 @@ void UTerSaveGameSubsystem::HandleSaveCompleted(const bool bSuccess, const FStri
 	}
 }
 
-FString UTerSaveGameSubsystem::BuildSaveJson(const ETerSaveReason Reason) const
+bool UTerSaveGameSubsystem::BuildSaveJson(const ETerSaveReason Reason, FString& OutJson, FString& OutError) const
 {
 	TSharedRef<FJsonObject> RootObject = MakeShared<FJsonObject>();
 
@@ -350,24 +412,58 @@ FString UTerSaveGameSubsystem::BuildSaveJson(const ETerSaveReason Reason) const
 	RootObject->SetObjectField(TEXT("Header"), HeaderObject);
 
 	TSharedRef<FJsonObject> CategoriesObject = MakeShared<FJsonObject>();
-	TSharedRef<FJsonObject> DebugObject = MakeShared<FJsonObject>();
-	TSharedRef<FJsonObject> DummyObject = MakeShared<FJsonObject>();
-	DummyObject->SetNumberField(TEXT("Version"), TerSaveGame::DebugDummyVersion);
-	TSharedRef<FJsonObject> DummyDataObject = MakeShared<FJsonObject>();
-	DummyDataObject->SetNumberField(TEXT("Value"), DummyValue);
-	DummyObject->SetObjectField(TEXT("Data"), DummyDataObject);
-	DebugObject->SetObjectField(TEXT("Dummy"), DummyObject);
-	CategoriesObject->SetObjectField(TEXT("Debug"), DebugObject);
+
+	TMap<FName, TSharedRef<FJsonObject>> CategoryObjects;
+	TArray<FRegisteredSaveSection> RegisteredSections;
+	GetSortedRegisteredSaveSections(RegisteredSections);
+	for (const FRegisteredSaveSection& RegisteredSection : RegisteredSections)
+	{
+		ITerSaveSectionParticipant* SaveSectionParticipant = Cast<ITerSaveSectionParticipant>(RegisteredSection.Participant.Get());
+		check(SaveSectionParticipant);
+
+		FString DataJson;
+		FString CaptureError;
+		if (!SaveSectionParticipant->CaptureSaveData(DataJson, CaptureError))
+		{
+			OutError = FString::Printf(TEXT("Categories.%s.%s capture failed: %s"), *RegisteredSection.Category.ToString(), *RegisteredSection.Section.ToString(), *CaptureError);
+			return false;
+		}
+
+		TSharedPtr<FJsonObject> DataObject;
+		const TSharedRef<TJsonReader<TCHAR>> DataReader = TJsonReaderFactory<TCHAR>::Create(DataJson);
+		if (!FJsonSerializer::Deserialize(DataReader, DataObject) || !DataObject.IsValid())
+		{
+			OutError = FString::Printf(TEXT("Categories.%s.%s capture did not produce a JSON object."), *RegisteredSection.Category.ToString(), *RegisteredSection.Section.ToString());
+			return false;
+		}
+
+		TSharedRef<FJsonObject>& CategoryObject = CategoryObjects.FindOrAdd(RegisteredSection.Category, MakeShared<FJsonObject>());
+		TSharedRef<FJsonObject> SectionObject = MakeShared<FJsonObject>();
+		SectionObject->SetNumberField(TEXT("Version"), SaveSectionParticipant->GetSaveSectionVersion());
+		SectionObject->SetObjectField(TEXT("Data"), DataObject.ToSharedRef());
+		CategoryObject->SetObjectField(RegisteredSection.Section.ToString(), SectionObject);
+	}
+
+	for (const TPair<FName, TSharedRef<FJsonObject>>& CategoryPair : CategoryObjects)
+	{
+		CategoriesObject->SetObjectField(CategoryPair.Key.ToString(), CategoryPair.Value);
+	}
 	RootObject->SetObjectField(TEXT("Categories"), CategoriesObject);
 
-	FString Json;
-	const TSharedRef<TJsonWriter<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>::Create(&Json);
-	FJsonSerializer::Serialize(RootObject, Writer);
-	return Json;
+	const TSharedRef<TJsonWriter<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>::Create(&OutJson);
+	if (!FJsonSerializer::Serialize(RootObject, Writer))
+	{
+		OutError = TEXT("Could not serialize the save root JSON object.");
+		return false;
+	}
+
+	return true;
 }
 
-bool UTerSaveGameSubsystem::ParseSaveJson(const FString& Json, int32& OutDummyValue, FString& OutError) const
+bool UTerSaveGameSubsystem::ParseSaveJson(const FString& Json, TArray<FPreparedSaveSection>& OutPreparedSections, FString& OutError) const
 {
+	OutPreparedSections.Reset();
+
 	TSharedPtr<FJsonObject> RootObject;
 	const TSharedRef<TJsonReader<TCHAR>> Reader = TJsonReaderFactory<TCHAR>::Create(Json);
 	if (!FJsonSerializer::Deserialize(Reader, RootObject) || !RootObject.IsValid())
@@ -407,37 +503,280 @@ bool UTerSaveGameSubsystem::ParseSaveJson(const FString& Json, int32& OutDummyVa
 	}
 
 	const TSharedPtr<FJsonObject>* CategoriesObject = nullptr;
-	const TSharedPtr<FJsonObject>* DebugObject = nullptr;
-	const TSharedPtr<FJsonObject>* DummyObject = nullptr;
-	const TSharedPtr<FJsonObject>* DummyDataObject = nullptr;
-	if (!RootObject->TryGetObjectField(TEXT("Categories"), CategoriesObject) || !CategoriesObject || !CategoriesObject->IsValid()
-		|| !(*CategoriesObject)->TryGetObjectField(TEXT("Debug"), DebugObject) || !DebugObject || !DebugObject->IsValid()
-		|| !(*DebugObject)->TryGetObjectField(TEXT("Dummy"), DummyObject) || !DummyObject || !DummyObject->IsValid()
-		|| !(*DummyObject)->TryGetObjectField(TEXT("Data"), DummyDataObject) || !DummyDataObject || !DummyDataObject->IsValid())
+	if (!RootObject->TryGetObjectField(TEXT("Categories"), CategoriesObject) || !CategoriesObject || !CategoriesObject->IsValid())
 	{
-		OutError = TEXT("Categories.Debug.Dummy.Data is missing or invalid.");
+		OutError = TEXT("Categories is missing or invalid.");
 		return false;
 	}
 
-	double StoredDummyVersion = 0.0;
-	if (!(*DummyObject)->TryGetNumberField(TEXT("Version"), StoredDummyVersion) || StoredDummyVersion != TerSaveGame::DebugDummyVersion)
+	TArray<FRegisteredSaveSection> RegisteredSections;
+	GetSortedRegisteredSaveSections(RegisteredSections);
+	TSet<FString> RegisteredSectionKeys;
+	TSet<FString> RegisteredCategoryNames;
+	for (const FRegisteredSaveSection& RegisteredSection : RegisteredSections)
 	{
-		OutError = FString::Printf(TEXT("Categories.Debug.Dummy.Version must be %d."), TerSaveGame::DebugDummyVersion);
-		return false;
+		RegisteredSectionKeys.Add(MakeSaveSectionKey(RegisteredSection.Category, RegisteredSection.Section));
+		RegisteredCategoryNames.Add(RegisteredSection.Category.ToString());
 	}
 
-	double StoredDummyValue = 0.0;
-	if (!(*DummyDataObject)->TryGetNumberField(TEXT("Value"), StoredDummyValue)
-		|| StoredDummyValue < static_cast<double>(MIN_int32)
-		|| StoredDummyValue > static_cast<double>(MAX_int32)
-		|| FMath::Frac(StoredDummyValue) != 0.0)
+	TMap<FString, TSharedPtr<FJsonObject>> StoredSectionObjects;
+	for (const TPair<FString, TSharedPtr<FJsonValue>>& CategoryPair : (*CategoriesObject)->Values)
 	{
-		OutError = TEXT("Categories.Debug.Dummy.Data.Value must be an int32.");
-		return false;
+		const TSharedPtr<FJsonObject> CategoryObject = CategoryPair.Value.IsValid() ? CategoryPair.Value->AsObject() : nullptr;
+		if (!CategoryObject.IsValid())
+		{
+			if (!RegisteredCategoryNames.Contains(CategoryPair.Key))
+			{
+				UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame ignoring unregistered saved category '%s'."), *CategoryPair.Key);
+				continue;
+			}
+
+			OutError = FString::Printf(TEXT("Categories.%s must be a JSON object."), *CategoryPair.Key);
+			return false;
+		}
+
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& SectionPair : CategoryObject->Values)
+		{
+			const FString Path = FString::Printf(TEXT("Categories.%s.%s"), *CategoryPair.Key, *SectionPair.Key);
+			const FString Key = MakeSaveSectionKey(FName(*CategoryPair.Key), FName(*SectionPair.Key));
+			if (!RegisteredSectionKeys.Contains(Key))
+			{
+				UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame ignoring unregistered saved section '%s'."), *Path);
+				continue;
+			}
+
+			const TSharedPtr<FJsonObject> SectionObject = SectionPair.Value.IsValid() ? SectionPair.Value->AsObject() : nullptr;
+			if (!SectionObject.IsValid())
+			{
+				OutError = FString::Printf(TEXT("%s must be a JSON object."), *Path);
+				return false;
+			}
+
+			StoredSectionObjects.Add(Key, SectionObject);
+		}
 	}
 
-	OutDummyValue = static_cast<int32>(StoredDummyValue);
+	for (const FRegisteredSaveSection& RegisteredSection : RegisteredSections)
+	{
+		ITerSaveSectionParticipant* SaveSectionParticipant = Cast<ITerSaveSectionParticipant>(RegisteredSection.Participant.Get());
+		check(SaveSectionParticipant);
+
+		const FString Key = MakeSaveSectionKey(RegisteredSection.Category, RegisteredSection.Section);
+		const FString Path = FString::Printf(TEXT("Categories.%s.%s"), *RegisteredSection.Category.ToString(), *RegisteredSection.Section.ToString());
+		const TSharedPtr<FJsonObject>* StoredSectionObject = StoredSectionObjects.Find(Key);
+		if (!StoredSectionObject)
+		{
+			OutPreparedSections.Add({ RegisteredSection, FString(), true });
+			continue;
+		}
+
+		double StoredVersionNumber = 0.0;
+		if (!(*StoredSectionObject)->TryGetNumberField(TEXT("Version"), StoredVersionNumber)
+			|| StoredVersionNumber < 1.0
+			|| StoredVersionNumber > static_cast<double>(MAX_int32)
+			|| FMath::Frac(StoredVersionNumber) != 0.0)
+		{
+			OutError = FString::Printf(TEXT("%s.Version must be a positive int32."), *Path);
+			return false;
+		}
+
+		const TSharedPtr<FJsonObject>* DataObject = nullptr;
+		if (!(*StoredSectionObject)->TryGetObjectField(TEXT("Data"), DataObject) || !DataObject || !DataObject->IsValid())
+		{
+			OutError = FString::Printf(TEXT("%s.Data is missing or invalid."), *Path);
+			return false;
+		}
+
+		FString DataJson;
+		const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> DataWriter = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&DataJson);
+		if (!FJsonSerializer::Serialize((*DataObject).ToSharedRef(), DataWriter))
+		{
+			OutError = FString::Printf(TEXT("%s.Data could not be serialized for validation."), *Path);
+			return false;
+		}
+
+		const int32 StoredVersion = static_cast<int32>(StoredVersionNumber);
+		const int32 CurrentVersion = SaveSectionParticipant->GetSaveSectionVersion();
+		if (StoredVersion > CurrentVersion)
+		{
+			OutError = FString::Printf(TEXT("%s.Version is %d, which is newer than supported version %d."), *Path, StoredVersion, CurrentVersion);
+			return false;
+		}
+
+		for (int32 Version = StoredVersion; Version < CurrentVersion; ++Version)
+		{
+			FString MigrationError;
+			if (!SaveSectionParticipant->MigrateSaveData(Version, DataJson, MigrationError))
+			{
+				OutError = FString::Printf(TEXT("%s migration from version %d failed: %s"), *Path, Version, *MigrationError);
+				return false;
+			}
+		}
+
+		FString ValidationError;
+		if (!SaveSectionParticipant->ValidateSaveData(DataJson, ValidationError))
+		{
+			OutError = FString::Printf(TEXT("%s validation failed: %s"), *Path, *ValidationError);
+			return false;
+		}
+
+		OutPreparedSections.Add({ RegisteredSection, MoveTemp(DataJson), false });
+	}
+
 	return true;
+}
+
+void UTerSaveGameSubsystem::ApplyPreparedSaveSections(const TArray<FPreparedSaveSection>& PreparedSections)
+{
+	TArray<FPreparedSaveSection> SortedSections = PreparedSections;
+	SortedSections.Sort([](const FPreparedSaveSection& Left, const FPreparedSaveSection& Right)
+	{
+		const ITerSaveSectionParticipant* LeftParticipant = Cast<ITerSaveSectionParticipant>(Left.RegisteredSection.Participant.Get());
+		const ITerSaveSectionParticipant* RightParticipant = Cast<ITerSaveSectionParticipant>(Right.RegisteredSection.Participant.Get());
+		check(LeftParticipant && RightParticipant);
+
+		if (LeftParticipant->GetSaveLoadPriority() != RightParticipant->GetSaveLoadPriority())
+		{
+			return LeftParticipant->GetSaveLoadPriority() < RightParticipant->GetSaveLoadPriority();
+		}
+
+		return MakeSaveSectionKey(Left.RegisteredSection.Category, Left.RegisteredSection.Section) < MakeSaveSectionKey(Right.RegisteredSection.Category, Right.RegisteredSection.Section);
+	});
+
+	for (const FPreparedSaveSection& PreparedSection : SortedSections)
+	{
+		ITerSaveSectionParticipant* SaveSectionParticipant = Cast<ITerSaveSectionParticipant>(PreparedSection.RegisteredSection.Participant.Get());
+		check(SaveSectionParticipant);
+		if (PreparedSection.bResetToDefault)
+		{
+			SaveSectionParticipant->ResetSaveDataToDefault();
+		}
+		else
+		{
+			SaveSectionParticipant->ApplySaveData(PreparedSection.DataJson);
+		}
+	}
+}
+
+void UTerSaveGameSubsystem::GetSortedRegisteredSaveSections(TArray<FRegisteredSaveSection>& OutSections) const
+{
+	OutSections.Reset();
+	for (const FRegisteredSaveSection& RegisteredSection : SaveSectionParticipants)
+	{
+		if (RegisteredSection.Participant.IsValid())
+		{
+			OutSections.Add(RegisteredSection);
+		}
+	}
+
+	OutSections.Sort([](const FRegisteredSaveSection& Left, const FRegisteredSaveSection& Right)
+	{
+		return MakeSaveSectionKey(Left.Category, Left.Section) < MakeSaveSectionKey(Right.Category, Right.Section);
+	});
+}
+
+void UTerSaveGameSubsystem::RemoveInvalidSaveSectionParticipants()
+{
+	SaveSectionParticipants.RemoveAll([](const FRegisteredSaveSection& RegisteredSection)
+	{
+		return !RegisteredSection.Participant.IsValid();
+	});
+}
+
+FString UTerSaveGameSubsystem::MakeSaveSectionKey(const FName Category, const FName Section)
+{
+	return FString::Printf(TEXT("%s.%s"), *Category.ToString(), *Section.ToString());
+}
+
+bool UTerSaveGameSubsystem::IsValidSaveSectionName(const FName Name)
+{
+	if (Name.IsNone())
+	{
+		return false;
+	}
+
+	const FString NameString = Name.ToString();
+	for (const TCHAR Character : NameString)
+	{
+		if (!FChar::IsAlnum(Character) && Character != TEXT('_') && Character != TEXT('-'))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+FName UTerSaveGameSubsystem::GetSaveCategory() const
+{
+	return FName(TEXT("Debug"));
+}
+
+FName UTerSaveGameSubsystem::GetSaveSectionName() const
+{
+	return FName(TEXT("Dummy"));
+}
+
+int32 UTerSaveGameSubsystem::GetSaveSectionVersion() const
+{
+	return TerSaveGame::DebugDummyVersion;
+}
+
+bool UTerSaveGameSubsystem::CaptureSaveData(FString& OutDataJson, FString& OutError) const
+{
+	FTerDebugDummySaveData SaveData;
+	SaveData.Value = DummyValue;
+	SaveData.Revision = TerSaveGame::DebugDummyVersion;
+	return FTerSaveSectionSerialization::StructToJson(FTerDebugDummySaveData::StaticStruct(), &SaveData, OutDataJson, OutError);
+}
+
+bool UTerSaveGameSubsystem::ValidateSaveData(const FString& DataJson, FString& OutError) const
+{
+	FTerDebugDummySaveData SaveData;
+	if (!FTerSaveSectionSerialization::JsonToStruct(DataJson, FTerDebugDummySaveData::StaticStruct(), &SaveData, OutError))
+	{
+		return false;
+	}
+
+	if (SaveData.Revision != TerSaveGame::DebugDummyVersion)
+	{
+		OutError = FString::Printf(TEXT("Data.Revision must be %d."), TerSaveGame::DebugDummyVersion);
+		return false;
+	}
+
+	return true;
+}
+
+bool UTerSaveGameSubsystem::MigrateSaveData(const int32 FromVersion, FString& InOutDataJson, FString& OutError)
+{
+	if (FromVersion != 1)
+	{
+		OutError = FString::Printf(TEXT("No migration is available from version %d."), FromVersion);
+		return false;
+	}
+
+	FTerDebugDummySaveData SaveData;
+	if (!FTerSaveSectionSerialization::JsonToStruct(InOutDataJson, FTerDebugDummySaveData::StaticStruct(), &SaveData, OutError))
+	{
+		return false;
+	}
+
+	SaveData.Revision = TerSaveGame::DebugDummyVersion;
+	return FTerSaveSectionSerialization::StructToJson(FTerDebugDummySaveData::StaticStruct(), &SaveData, InOutDataJson, OutError);
+}
+
+void UTerSaveGameSubsystem::ApplySaveData(const FString& DataJson)
+{
+	FTerDebugDummySaveData SaveData;
+	FString Error;
+	const bool bDeserialized = FTerSaveSectionSerialization::JsonToStruct(DataJson, FTerDebugDummySaveData::StaticStruct(), &SaveData, Error);
+	checkf(bDeserialized, TEXT("Save data was applied without successful validation: %s"), *Error);
+	DummyValue = SaveData.Value;
+}
+
+void UTerSaveGameSubsystem::ResetSaveDataToDefault()
+{
+	DummyValue = 0;
 }
 
 bool UTerSaveGameSubsystem::ReadSaveJson(const FString& SlotName, FString& OutJson, FString& OutError) const

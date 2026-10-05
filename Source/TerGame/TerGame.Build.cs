@@ -51,6 +51,7 @@ public class TerGame : ModuleRules
 			new string[] 
 			{
 				"Json",
+				"JsonUtilities",
 				"InputCore",
 				"Slate",
 				"SlateCore",
