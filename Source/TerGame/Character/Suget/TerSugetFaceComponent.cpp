@@ -1,4 +1,5 @@
 #include "Character/Suget/TerSugetFaceComponent.h"
+#include "Character/Suget/TerSugetFaceLibrary.h"
 
 #include "Components/MeshComponent.h"
 #include "GameFramework/Actor.h"
@@ -80,7 +81,7 @@ bool UTerSugetFaceComponent::InitializeFace()
 
 bool UTerSugetFaceComponent::SetExpressionByName(FName ExpressionName, bool bInterpolate)
 {
-    const FTerSugetFacePreset* Preset = ExpressionPresets.Find(ExpressionName);
+    const FTerSugetFacePreset* Preset = FindPose(ExpressionName);
     if (!Preset || ExpressionName.IsNone()) return false;
 
     const bool bChanged = ActivePresetName != ExpressionName
@@ -97,13 +98,13 @@ bool UTerSugetFaceComponent::SetExpressionByName(FName ExpressionName, bool bInt
 
 bool UTerSugetFaceComponent::Blink()
 {
-    if (!HasBegunPlay() || bBlinking) return false;
+    if (!HasBegunPlay() || bBlinking || PlayingAnimation) return false;
     const FName Names[] = {BlinkPoses.Open, BlinkPoses.ClosingDrop, BlinkPoses.Closed,
         BlinkPoses.OpeningMound, BlinkPoses.OpeningDrop, BlinkPoses.Oval};
     // 모든 형태가 연결되었을 때만 시작한다. 원본 목록은 읽고 복사할 뿐 변경하지 않는다.
     for (int32 Index = 0; Index < 6; ++Index)
     {
-        const FTerSugetFacePreset* Pose = ExpressionPresets.Find(Names[Index]);
+        const FTerSugetFacePreset* Pose = FindPose(Names[Index]);
         if (Names[Index].IsNone() || !Pose) return false;
         BlinkPoseSnapshots[Index] = *Pose;
     }
@@ -113,6 +114,38 @@ bool UTerSugetFaceComponent::Blink()
     bBlinking = true;
     SetComponentTickEnabled(true);
     return true;
+}
+
+const FTerSugetFacePreset* UTerSugetFaceComponent::FindPose(FName Name) const
+{
+    if (PoseLibrary)
+    {
+        if (const FTerSugetFacePreset* Pose = PoseLibrary->Poses.Find(Name)) return Pose;
+    }
+    return ExpressionPresets.Find(Name);
+}
+
+bool UTerSugetFaceComponent::PlayFaceAnimation(UTerSugetFaceAnimation* Animation)
+{
+    if (!HasBegunPlay() || !Animation || bBlinking) return false;
+    if (PlayingAnimation == Animation) return false;
+    FTerSugetFacePreset Base;
+    Base.LeftEye = AppliedEyes[0];
+    Base.RightEye = AppliedEyes[1];
+    FTerSugetFacePreset Result;
+    if (!Animation->Evaluate(0.0f, Base, Result) || !InitializeFace()) return false;
+    PlayingAnimation = Animation;
+    AnimationElapsed = 0.0f;
+    WriteEyeParameters();
+    SetComponentTickEnabled(true);
+    return true;
+}
+
+void UTerSugetFaceComponent::StopFaceAnimation()
+{
+    PlayingAnimation = nullptr;
+    WriteEyeParameters();
+    SetComponentTickEnabled(bBlinking || EyeDuration[0] > 0.0f || EyeDuration[1] > 0.0f);
 }
 
 void UTerSugetFaceComponent::SetPresetName(FName ExpressionName)
@@ -133,6 +166,13 @@ TArray<FString> UTerSugetFaceComponent::GetExpressionPresetNames() const
     for (const TPair<FName, FTerSugetFacePreset>& Entry : ExpressionPresets)
     {
         if (!Entry.Key.IsNone()) Names.Add(Entry.Key.ToString());
+    }
+    if (PoseLibrary)
+    {
+        for (const TPair<FName, FTerSugetFacePreset>& Entry : PoseLibrary->Poses)
+        {
+            if (!Entry.Key.IsNone()) Names.AddUnique(Entry.Key.ToString());
+        }
     }
     Names.Sort();
     return Names;
@@ -183,7 +223,8 @@ void UTerSugetFaceComponent::SetEyeSettings(ETerSugetFaceEye Eye,
     if (DynamicMaterial)
     {
         WriteEyeParameters();
-        SetComponentTickEnabled(bBlinking || EyeDuration[0] > 0.0f || EyeDuration[1] > 0.0f);
+        SetComponentTickEnabled(PlayingAnimation || bBlinking
+            || EyeDuration[0] > 0.0f || EyeDuration[1] > 0.0f);
     }
 }
 
@@ -236,9 +277,17 @@ void UTerSugetFaceComponent::TickComponent(float DeltaTime, ELevelTick TickType,
         BlinkElapsed += DeltaTime;
         bBlinking = BlinkElapsed < ActiveBlinkDuration;
     }
+    if (PlayingAnimation)
+    {
+        AnimationElapsed += DeltaTime;
+        if (AnimationElapsed >= FMath::Max(0.001f, PlayingAnimation->Duration))
+        {
+            PlayingAnimation = nullptr;
+        }
+    }
     WriteEyeParameters();
     // 표정 보간과 일시적인 깜빡임이 모두 끝나면 불필요한 Tick을 멈춘다.
-    SetComponentTickEnabled(bMoving || bBlinking);
+    SetComponentTickEnabled(bMoving || bBlinking || PlayingAnimation);
 }
 
 // -------------------- 내부 머티리얼 처리 및 종료 --------------------
@@ -250,11 +299,20 @@ void UTerSugetFaceComponent::WriteEyeParameters()
     DynamicMaterial->SetScalarParameterValue(TEXT("UVAspectRatio"),
         FMath::Max(0.0001f, UVAspectRatio));
 
+    FTerSugetFacePreset Animated;
+    Animated.LeftEye = AppliedEyes[0];
+    Animated.RightEye = AppliedEyes[1];
+    if (PlayingAnimation)
+    {
+        const FTerSugetFacePreset Base = Animated;
+        PlayingAnimation->Evaluate(AnimationElapsed, Base, Animated);
+    }
     for (int32 Index = 0; Index < 2; ++Index)
     {
         // 좌우 접두사로 머티리얼 파라미터를 나누어 각 눈을 독립 제어한다.
         const FString Prefix = Index == 0 ? TEXT("LeftEye") : TEXT("RightEye");
-        const FTerSugetEyeSettings Eye = EvaluateBlinkEye(Index);
+        const FTerSugetEyeSettings Eye = PlayingAnimation
+            ? (Index == 0 ? Animated.LeftEye : Animated.RightEye) : EvaluateBlinkEye(Index);
         DynamicMaterial->SetVectorParameterValue(FName(Prefix + TEXT("Center")),
             FLinearColor(Eye.Center.X, Eye.Center.Y, 0.0f, 0.0f));
         DynamicMaterial->SetVectorParameterValue(FName(Prefix + TEXT("HalfSize")),
@@ -291,6 +349,7 @@ void UTerSugetFaceComponent::WriteEyeParameters()
 void UTerSugetFaceComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     bBlinking = false;
+    PlayingAnimation = nullptr;
     SetComponentTickEnabled(false);
     DynamicMaterial = nullptr;
     Super::EndPlay(EndPlayReason);
@@ -306,6 +365,7 @@ void UTerSugetFaceComponent::PreEditChange(FProperty* PropertyAboutToChange)
     {
         const FName Name = PropertyAboutToChange->GetFName();
         if (Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, PresetName)
+            || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, PoseLibrary)
             || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, ExpressionPresets)) return;
     }
     // PIE 눈 설정 편집으로 컴포넌트가 재생성되어 MID가 유실되지 않게 한다.
@@ -337,6 +397,7 @@ void UTerSugetFaceComponent::PostEditChangeProperty(FPropertyChangedEvent& Prope
     const FName Name = PropertyChangedEvent.MemberProperty
         ? PropertyChangedEvent.MemberProperty->GetFName() : PropertyChangedEvent.GetPropertyName();
     if (Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, PresetName)
+        || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, PoseLibrary)
         || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, ExpressionPresets))
     {
         SetPresetName(PresetName);
@@ -434,23 +495,5 @@ static bool AreEyesEqual(const FTerSugetEyeSettings& A, const FTerSugetEyeSettin
 static FTerSugetEyeSettings BlendEye(const FTerSugetEyeSettings& Start,
     const FTerSugetEyeSettings& Target, float Alpha)
 {
-    FTerSugetEyeSettings Result;
-    Result.Center = FMath::Lerp(Start.Center, Target.Center, Alpha);
-    Result.HalfSize = FMath::Lerp(Start.HalfSize, Target.HalfSize, Alpha);
-    // 회전은 0도/360도 경계를 넘어도 최단 각도로 보간한다.
-    Result.Rotation = Start.Rotation
-        + FMath::FindDeltaAngleDegrees(Start.Rotation, Target.Rotation) * Alpha;
-    Result.CornerRadius = FMath::Lerp(Start.CornerRadius, Target.CornerRadius, Alpha);
-    Result.OvalBlend = FMath::Lerp(Start.OvalBlend, Target.OvalBlend, Alpha);
-    Result.TopTaper = FMath::Lerp(Start.TopTaper, Target.TopTaper, Alpha);
-    Result.BottomTaper = FMath::Lerp(Start.BottomTaper, Target.BottomTaper, Alpha);
-    Result.CurveBlend = FMath::Lerp(Start.CurveBlend, Target.CurveBlend, Alpha);
-    Result.CurveBend = FMath::Lerp(Start.CurveBend, Target.CurveBend, Alpha);
-    Result.CurveThickness = FMath::Lerp(Start.CurveThickness, Target.CurveThickness, Alpha);
-    Result.UpperLidHeight = FMath::Lerp(Start.UpperLidHeight, Target.UpperLidHeight, Alpha);
-    Result.UpperLidTilt = FMath::Lerp(Start.UpperLidTilt, Target.UpperLidTilt, Alpha);
-    Result.UpperLidCurve = FMath::Lerp(Start.UpperLidCurve, Target.UpperLidCurve, Alpha);
-    Result.Color = FMath::Lerp(Start.Color, Target.Color, Alpha);
-    Result.Emission = FMath::Lerp(Start.Emission, Target.Emission, Alpha);
-    return Result;
+    return UTerSugetFaceAnimation::BlendEyes(Start, Target, Alpha);
 }

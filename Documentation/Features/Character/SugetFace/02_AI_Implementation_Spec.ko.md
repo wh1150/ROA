@@ -352,5 +352,58 @@ A는 AppliedEyes다. 나머지는 기준 A 대비 위치/크기 비율, 회전 �
 자동 타이머/최소 간격/감정 전환 대기/완료 델리게이트는 이 단계에 추가하지 않는다.
 테스트 BP의 F Pressed → SugetFace.Blink는 액터 입력 등록이 필요하다.
 BP_SugetFaceTest AutoReceiveInput=Player0으로 테스트 입력을 활성화한다.
+
+## 얼굴 편집 프레임워크
+
+Runtime: TerSugetFaceLibrary.h/.cpp에 UTerSugetFaceLibrary와 UTerSugetFaceAnimation을 둔다.
+PoseLibrary의 TMap은 기존 목록의 선택적 공유 원천이다. 라이브러리 우선, 기존 목록 후순위다.
+FTerSugetFaceKey(Time, PoseName, Blend)는 LeftKeys/RightKeys에 저장한다.
+Evaluate는 시각 기준 주변 키를 찾는다. 이름 누락/시간 범위 위반이면 전체 Base로 실패한다.
+None 키는 Base, 빈 트랙도 Base다. 시간 중복은 배열의 마지막 키를 선택한다.
+첫 키 전에는 t=0의 Base에서 보간하며 마지막 키 뒤에는 마지막 값을 유지한다.
+Smooth=Smoothstep, Linear=선형, Hold=다음 키 전까지 유지다.
+BlendEyes를 기존 컴포넌트 보간과 공유한다. Duration 에디터 변경은 키 시간을 비례 조절한다.
+런타임 PlayFaceAnimation은 MID 기록에만 일시적인 평가 레이어를 추가한다. 감정 목표값을 보존한다.
+같은 에셋 진행 중 재요청은 false다. 다른 애니메이션은 새 요청으로 교체한다.
+완료 시 현재 표정을 기록하고 Tick은 다른 연출/보간이 없을 때 중단한다.
+
+Editor: 기존 TerEditor 모듈의 STerSugetFaceEditor 전용 탭과 STerSugetFacePreview를 사용한다.
+창은 FGCObject로 선택 에셋 수명을 유지한다. 복제 메시와 MID는 FPreviewScene 월드에만 만든다.
+라이브러리/애니메이션 Details, 포즈 선택·복제·가져오기, 키 추가, 깜빡임 생성, 재생·스크럽을 제공한다.
+배치 액터는 읽기 원천이다. 가져오기는 같은 이름을 덮어쓰지 않는다. 에셋 생성 위치는 대화상자에서 선택한다.
+에셋 편집은 Modify/ScopedTransaction과 기본 Details Undo를 사용한다. 저장은 선택한 두 에셋에 한정한다.
+게임 모듈에는 편집기 의존성을 추가하지 않는다. 시퀀서 전용 트랙/AnimNotify 클래스는 추가하지 않는다.
+STerSugetPoseTile은 포즈 이름을 FDecoratedDragDropOp로 전달한다.
+STerSugetFaceTimeline은 시간 눈금, LeftKeys/RightKeys, 양쪽 배치 행을 그린다.
+드롭 위치를 Duration 범위의 초로 변환하고 양쪽 배치 시 독립 키 두 개를 생성한다.
+키 드래그는 최초 실제 이동에서 ScopedTransaction을 시작하고 마우스 해제/캡처 상실 시 끝낸다.
+우클릭 메뉴로 포즈/보간 변경·삭제, Delete로 선택 키 삭제를 지원한다.
+편집/스크럽은 기존 EvaluatePreview를 호출하므로 런타임과 같은 평가 함수를 쓴다.
+FEditorUndoClient로 Undo/Redo 후 목록·Details·미리보기를 갱신한다.
+AssetRegistry에서 UTerSugetFaceAnimation 클래스의 모든 에셋을 조회한다. 라이브러리 필터는 없다.
+목록 선택은 애니메이션과 연결 라이브러리를 불러온다. 외부 에셋 변경은 새로고침으로 반영한다.
+키 드래그·포즈 배치는 기존 에셋 형식만 사용하며 런타임 코드/셰이더 변경은 없다.
+눈 윤곽 드래그 및 개별 포즈 전용 Details는 후속 UX다.
 상태 머신·깜빡임 간격·완료 이벤트는 도입하지 않으며 P4 감정 연출과 구분한다.
 PIE 복사본의 프리셋을 에디터 원본/디스크에 자동 전송하지 않는다.
+
+## 편집기 E2 — 기본 Sequencer 전환 계획
+
+요청: 커스텀 SLeafWidget 시간축을 언리얼 기본 Sequencer로 교체한다.
+ISequencerModule::CreateSequencer로 독립 인스턴스를 만들고 GetSequencerWidget을 전용 탭에 넣는다.
+편집기 의존성은 TerEditor에 한정한다. 기존 셰이더와 포즈 라이브러리 형태는 변경하지 않는다.
+
+| 순서 | 작업 | 검증 기준 |
+|---|---|---|
+| E2.1 | 기본 Sequencer 삽입, 재생 커서와 얼굴 미리보기 연결 | 정지/재생/스크럽 시 같은 시각의 얼굴 표시 |
+| E2.2 | 좌우 눈 전용 포즈 트랙과 포즈 드롭 연결 | 개별/양쪽 배치 및 독립 시간차 편집 |
+| E2.3 | 저장 데이터 연결과 기본 편집 기능 검증 | 저장/재시작, 복사/삭제/Undo/Redo, 스냅/확대 |
+| E2.4 | 기존 에셋과 런타임 비교, 커스텀 시간축 제거 | Blink/Sad/Smile 평가 유지 및 회귀 확인 |
+
+기존 UTerSugetFaceAnimation Data Asset을 유지하는 편집 어댑터 방식을 우선 검토한다.
+Sequencer의 편집 데이터와 기존 키 형식 간 변환은 None/포즈/시간/보간을 손실 없이 보존해야 한다.
+UI만 교체해서 기본 기능이 자동으로 포즈 데이터까지 처리된다고 가정하지 않는다.
+순수 MovieSceneSequence 저장 형식으로 옮길 필요가 생기면 기존 BP 재생 API와 에셋 참조에
+영향이 있으므로 구현 전에 전환 범위와 이전 방식을 확인한다. 두 영구 저장 원천을 동시에 두지 않는다.
+기존 커스텀 시간축은 기본 Sequencer와 저장/재생의 동등성이 확인된 후에 제거한다.
+아직 전용 트랙 클래스·채널 형식·저장 어댑터를 구현하거나 확정하지 않았다.

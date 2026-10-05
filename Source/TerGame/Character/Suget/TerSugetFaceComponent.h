@@ -8,6 +8,8 @@
 class UMeshComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
+class UTerSugetFaceLibrary;
+class UTerSugetFaceAnimation;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerSugetExpressionPresetChanged,
     FName, ExpressionName);
@@ -59,6 +61,10 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Face|Presets")
     TMap<FName, FTerSugetFacePreset> ExpressionPresets;
 
+    // --- BP: 공유 포즈 에셋. 같은 이름은 라이브러리를 우선하고 기존 목록은 그대로 보존한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Face|Presets")
+    TObjectPtr<UTerSugetFaceLibrary> PoseLibrary;
+
     // --- BP: 등록된 이름을 선택하면 표정을 적용한다. 런타임 변경은 기본 시간으로 보간한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter=SetPresetName,
         Category="Face|Presets", meta=(GetOptions="GetExpressionPresetNames"))
@@ -90,6 +96,14 @@ public:
     // --- 런타임: 시간차 깜빡임을 시작한다. 재생 중 또는 포즈 누락이면 false로 재시작하지 않는다.
     UFUNCTION(BlueprintCallable, Category="Face|Blink")
     bool Blink();
+
+    // --- 포즈 에셋의 좌우 트랙을 재생한다. 깜빡임 중 요청은 false, 종료 후 현재 표정으로 복귀.
+    UFUNCTION(BlueprintCallable, Category="Face|Animation")
+    bool PlayFaceAnimation(UTerSugetFaceAnimation* Animation);
+
+    // --- 일시적인 얼굴 애니메이션을 멈추고 현재 표정을 표시한다.
+    UFUNCTION(BlueprintCallable, Category="Face|Animation")
+    void StopFaceAnimation();
 
     // --- 깜빡임 진행 여부. 종료하면 현재 표정으로 정확히 복귀한다.
     UFUNCTION(BlueprintPure, Category="Face|Blink")
@@ -172,6 +186,11 @@ private:
     float BlinkElapsed = 0.0f;
     float ActiveBlinkDuration = 0.2f;
 
+    // --- 런타임 애니메이션 에셋과 경과 시간. 에셋 수명은 컴포넌트가 유지한다.
+    UPROPERTY(Transient)
+    TObjectPtr<UTerSugetFaceAnimation> PlayingAnimation;
+    float AnimationElapsed = 0.0f;
+
     // --- 내부 보조 함수 --------------------------------------------------------------------------------
 
     // --- 화면에 적용 중인 눈 설정을 MID 파라미터로 전달한다.
@@ -179,4 +198,7 @@ private:
 
     // --- 현재 표정 위에 일시적인 깜빡임 윤곽을 평가한다. 표정 목표값은 변경하지 않는다.
     FTerSugetEyeSettings EvaluateBlinkEye(int32 EyeIndex) const;
+
+    // --- 기존 목록을 유지하며 선택적인 공유 라이브러리에서 먼저 포즈를 찾는다.
+    const FTerSugetFacePreset* FindPose(FName Name) const;
 };

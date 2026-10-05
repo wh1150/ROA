@@ -23,7 +23,14 @@ public class TerEditor : ModuleRules
 			"GameplayTags",
 			"UnrealEd",
 			"GameplayAbilities",
-			"Projects"
+			"Projects",
+			"Slate",
+			"SlateCore",
+			"PropertyEditor",
+			"AssetTools",
+			"AssetRegistry",
+			"ToolMenus",
+			"InputCore"
 		});
 	}
 }
