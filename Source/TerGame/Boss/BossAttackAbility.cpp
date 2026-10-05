@@ -16,10 +16,12 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
 #include "AI/Combat/AIAttackTraceComponent.h"
+#include "Boss/Ability/GE/BossDamageEffect.h"
 
 UBossAttackAbility::UBossAttackAbility()
 {
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::ServerOnly;
+	DamageEffect = UBossDamageEffect::StaticClass();
 	ActivationOwnedTags.AddTag(BossGameplayTags::State_Attacking);
 	ActivationBlockedTags.AddTag(BossGameplayTags::State_Staggered);
 	ActivationBlockedTags.AddTag(BossGameplayTags::State_Dead);
@@ -223,6 +225,15 @@ void UBossAttackAbility::HandleAttackTraceHit(const FHitResult& Hit, FName HitId
 	if (IsActive() && !bEndingAttack && AttackPhase != EBossAttackPhase::Recovery)
 	{
 		OnAttackTraceHit(Hit, HitId, bCanBeParried);
+		// BP may cancel the attack while resolving contact.
+		if (!IsActive() || bEndingAttack) { return; }
+		const FGameplayAbilitySpec* Spec = GetCurrentAbilitySpec();
+		const UBossPatternData* Pattern = Spec ? Cast<UBossPatternData>(Spec->SourceObject.Get()) : nullptr;
+		if (Pattern)
+		{
+			UBossDamageLibrary::ApplyDamage(GetAbilitySystemComponentFromActorInfo(), Hit.GetActor(), Hit,
+				Pattern->Damage, bCanBeParried, DamageEffect);
+		}
 	}
 }
 

@@ -2,22 +2,29 @@
 
 #include "GameFramework/Actor.h"
 #include "Engine/HitResult.h"
+#include "AbilitySystemInterface.h"
+#include "AbilitySystemComponent.h"
 #include "AICombatTestDummy.generated.h"
 
 class UBoxComponent;
 class UStaticMeshComponent;
 class UTextRenderComponent;
 class UAIAttackTraceComponent;
+class UAbilitySystemComponent;
 
-// Observes AI trace candidates only; it does not change production damage or parry behavior.
+// Observes boss GE delivery; only this debug actor calculates its own test HP.
 UCLASS(Blueprintable)
-class TERGAME_API AAICombatTestDummy : public AActor
+class TERGAME_API AAICombatTestDummy : public AActor, public IAbilitySystemInterface
 {
 	GENERATED_BODY()
 
 public:
 	AAICombatTestDummy();
 	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override { return AbilitySystem; }
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat Test")
+	TObjectPtr<UAbilitySystemComponent> AbilitySystem;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat Test")
 	TObjectPtr<UBoxComponent> HitBox;
@@ -34,9 +41,6 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat Test", meta=(ClampMin="1"))
 	float MaxHealth = 100.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat Test", meta=(ClampMin="0"))
-	float DamagePerHit = 10.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat Test")
 	bool bParryTestMode = false;
@@ -70,6 +74,8 @@ protected:
 private:
 	UFUNCTION()
 	void ReceiveTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeParried);
+	void ReportTraceHit(FName HitId, bool bCanBeParried, float PreviousHealth, FString Pattern);
+	void ReceiveDamageEffect(UAbilitySystemComponent* Source, const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle);
 	void UpdateStatusText();
 	TWeakObjectPtr<UAIAttackTraceComponent> BoundTrace;
 	FTimerHandle FeedbackTimer;

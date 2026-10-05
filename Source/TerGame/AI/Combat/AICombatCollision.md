@@ -2,7 +2,7 @@
 
 ## 테스트 큐브로 확인하기
 
-`BP_AICombatTestDummy`는 `AAICombatTestDummy`를 사용하는 테스트 전용 큐브다. 보스의 실제 `OnTraceHit`를 구독하며 GA나 플레이어 피해 코드는 수정하지 않는다. 기본 체력은 100, 타격당 임시 피해는 10이다. CSV 피해량은 아직 사용하지 않는다.
+`BP_AICombatTestDummy`는 `AAICombatTestDummy`를 사용하는 테스트 전용 큐브다. 보스의 실제 `OnTraceHit`를 구독하며 ASC에 적용된 보스 GE의 SetByCaller 피해량을 받아 테스트용 HP를 계산한다. 기본 체력은 100이고 타격당 피해는 CSV의 해당 패턴 Damage를 사용한다.
 
 `L_OJMTest`에는 보스 앞 180cm에 `AICombatTestDummy`를 배치하고 `BP_BossCrunch1`에 연결해 두었다. 이 맵에서는 아래 3번부터 진행하면 된다.
 
@@ -10,11 +10,11 @@
 2. 큐브의 Details → Combat Test → `Trace Source`에서 테스트할 보스를 지정한다. 비워두면 PIE 시작 때 AI Trace 소유자가 정확히 하나인 경우만 자동 연결한다.
 3. PIE를 시작하고 F8로 마우스 제어를 풀어 Outliner의 실행 중 큐브를 선택한다. Combat Test의 `Start Boss Test` 버튼을 누르면 지정한 보스가 이 큐브를 목표로 정상 AI 패턴을 선택한다. 이 버튼은 에디터 미리보기에서는 동작하지 않는다.
 4. 큐브 위 체력/횟수 표시와 화면 로그를 확인한다. Output Log에서 `AICombatTest`로 필터하면 전체 타격 기록을 볼 수 있다.
-5. 실행 중 `Parry Test Mode`를 켜고 동일한 공격을 비교한다. `Reset Test` 버튼으로 체력과 횟수를 초기화한다.
+5. 실행 중 `Parry Test Mode`를 변경한 뒤 `Reset Test`를 눌러 ASC의 패링 태그를 갱신하고 체력과 횟수를 초기화한다.
 
 피해는 빨간 테두리와 `HIT`, 테스트 패링은 초록 테두리와 `PARRY`로 약 0.35초 표시한다. 로그에는 실제 재생 GA 이름, HitId, 월드 시간, 패링 허용 여부, 실제 감소량, 남은 HP와 횟수를 기록한다. 같은 타격에서 여러 샘플/팔이 닿아도 한 번, 연타의 다음 구간에서는 다시 피해가 들어가야 한다.
 
-테스트 패링은 `Parry Test Mode && bCanBeParried`일 때 HP 감소를 막는 모의 판정이다. 플레이어 입력·방향·패링 성공 경직은 검사하지 않는다. 패링 불가 프로필이면 이 모드를 켜도 피해를 받는다. 체력 0에서 큐브는 사라지지 않으며 Reset Test로 계속 시험할 수 있다.
+테스트 패링은 큐브 ASC의 `Combat.State.Parrying` 태그와 공격의 `bCanBeParried`로 GE 적용을 막는 모의 판정이다. 플레이어 입력·방향·패링 성공 경직은 검사하지 않는다. 패링 불가 프로필이면 이 모드를 켜도 피해를 받는다. 체력 0에서 큐브는 사라지지 않으며 Reset Test로 계속 시험할 수 있다.
 
 패턴별 확인은 GA의 AttackMontage에서 해당 `AI Attack Trace` Notify의 `bShowDebug`를 켜고 실제 범위와 큐브 접촉을 비교한다. 양팔 사이 빈 공간, 공격 범위 밖, 취소 이후에는 접촉 로그가 없어야 한다. Start Boss Test는 정상 AI 선택을 사용하므로 모든 패턴을 정해진 순서로 강제 실행하는 기능은 아니다.
 
@@ -96,6 +96,23 @@ bParryWindowOpen은 실제 Trace 구간과 프로필의 허용값을 따른다. 
 
 일반 AI는 메시 등록 후 공격 시작/종료에 BeginAttack()/EndAttack()을 호출하고 OnTraceHit를 받으면 된다. 플레이어의 공격 Trace 구현을 공유하거나 수정하지 않는다.
 
+## 보스 GE 피해 연결
+
+`GE_BossDamage`의 Details → Boss → Damage → `Damage SetByCaller Tag`에서 피해 태그를 확인하고 수정한다. 기본값은 `Combat.Data.Damage`다. 보스 코드와 테스트 큐브 모두 선택한 GE의 이 속성을 읽으므로 태그를 코드에 별도로 맞춰 넣지 않는다. 실제 타격 수치는 패턴 DA의 Damage에 둔다. 플레이어 Modifier/Execution도 이 태그를 읽어야 한다. 대상 Attribute가 없는 빈 Modifier는 GE 적용을 막으므로 추가하지 않는다.
+
+에셋 폴더는 `/Game/Ter/Boss/Ability/GA`와 `/Game/Ter/Boss/Ability/GE`를 사용한다. 기존 GA는 Content Browser에서 이동하여 DA의 AbilityClass 참조를 보존한다. `GE/GE_BossDamage`는 네이티브 `BossDamageEffect`를 부모로 생성하고 각 공격 GA의 DamageEffect에 같은 GE 클래스를 지정한다. 네이티브 기본 GE는 Instant이며 플레이어 AttributeSet을 가정하는 Modifier/Execution은 없다. 플레이어 체력 속성이 준비되면 이 한 GE의 수신 Attribute/Execution을 연결한다. 보스 측은 플레이어 HealthAttributeSet을 만들거나 등록하지 않는다.
+
+패턴 시트의 `Damage`는 각 타격의 피해량이다. Basic 4종은 20, Heavy01/02는 35, Heavy03/DashAttack은 50, Reposition은 0이다. 연타는 매 구간에서 동일 피해를 적용한다. Damage 열은 필수이며, 누락되면 DT와 DA를 수정하지 않고 시트 범위를 확인하라는 오류를 반환한다. 0 이상 유한 숫자만 허용한다.
+
+`Data/Parser/BossPartternDataParser`의 범위는 Damage가 있는 M열을 포함해야 한다(예: A1:M10). DataParser의 TargetTable은 DT_BossPattern, TargetPatterns는 기존 패턴 DA 목록이다. Load Google Sheet Data 성공 후 DT와 대상 DA를 저장한다. DT만 CSV로 재가져오기하면 DA는 갱신되지 않는다. bSaveNormalizedJson을 켜면 가져온 헤더와 피해 수치를 Saved/GoogleSheetLoader의 JSON으로 확인할 수 있다.
+
+`UBossAttackAbility`는 Spec의 SourceObject인 Pattern DA에서 Damage를 읽고 서버에서 `UBossDamageLibrary::ApplyDamage`를 호출한다. `Combat.Data.Damage`에 양수 SetByCaller 값을 넣고 HitResult를 EffectContext에 보존하여 대상 ASC에 GE를 적용한다. 대상 Actor는 IAbilitySystemInterface로 실제 ASC를 반환해야 한다. 플레이어 담당자가 GE의 Modifier/Execution과 자신의 AttributeSet을 연결해야 실제 플레이어 HP가 줄어든다. 메시지 버스는 피해 적용에 사용하지 않는다.
+
+테스트 큐브는 ASC의 OnGameplayEffectAppliedDelegateToSelf에서 BossDamageEffect 계열 GE의 SetByCaller 값을 읽어 임시 HP를 계산한다. 게임용 Health AttributeSet을 사용하지 않는다. GE가 실제로 적용되지 않으면 큐브 HP도 차감하지 않는다. BP_AICombatTestDummy는 Compile 후 저장한다.
+
+패링 GA가 유효한 방어 구간에 `Combat.State.Parrying`을 부여하면 패링 가능한 공격의 GE 적용을 건너뛴다. 방향 검사·입력·성공 경직은 별도 플레이어 연동이다. 테스트 큐브의 Parry Test Mode를 바꾼 뒤 Reset Test를 누르면 이 태그를 갱신한다.
+
+에디터 검증은 `Ter.AI.AttackTrace`, `Ter.Boss.SheetImport`와 실제 패턴 큐브 테스트로 진행한다.
 ## 받는 부위와 비용
 
 피격은 AIHurtboxComponent의 단순 박스다. Crunch는 몸통·머리·좌우 상완/전완·좌우 다리의 8개 박스이며 상완과 전완은 같은 팔 Region을 공유한다. Get Hit Region(Hit)은 맞은 박스의 Region을 직접 읽는다. 적중 후 BoneName 조회, 부모 뼈 순회, PhysicsAsset 부위 판정은 하지 않는다. 부위별 피해 배율이나 별도 체력은 없다.

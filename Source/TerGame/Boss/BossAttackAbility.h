@@ -37,6 +37,9 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|Combat")
 	bool bParryWindowOpen = false;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Combat")
+	TSubclassOf<UGameplayEffect> DamageEffect;
+
 	// 배열 순서대로 범위가 맞는 준비 동작 하나를 선택한다. 도약 중에는 다시 선택하지 않는다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Preparation")
 	TArray<FBossPrepareOption> PrepareOptions;

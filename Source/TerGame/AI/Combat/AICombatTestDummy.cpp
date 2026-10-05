@@ -16,10 +16,12 @@
 #include "GameFramework/Pawn.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Boss/Ability/GE/BossDamageEffect.h"
 
 AAICombatTestDummy::AAICombatTestDummy()
 {
 	PrimaryActorTick.bCanEverTick = false;
+	AbilitySystem = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystem"));
 	HitBox = CreateDefaultSubobject<UBoxComponent>(TEXT("HitBox"));
 	SetRootComponent(HitBox);
 	HitBox->SetBoxExtent(FVector(50.0f));
@@ -50,6 +52,8 @@ void AAICombatTestDummy::OnConstruction(const FTransform& Transform)
 void AAICombatTestDummy::BeginPlay()
 {
 	Super::BeginPlay();
+	AbilitySystem->InitAbilityActorInfo(this, this);
+	AbilitySystem->OnGameplayEffectAppliedDelegateToSelf.AddUObject(this, &ThisClass::ReceiveDamageEffect);
 	ResetTest();
 	if (!TraceSource)
 	{
@@ -90,6 +94,10 @@ bool AAICombatTestDummy::SetTraceSource(AActor* InSource)
 void AAICombatTestDummy::ResetTest()
 {
 	Health = FMath::Max(1.0f, MaxHealth);
+	if (AbilitySystem && AbilitySystem->GetAvatarActor())
+	{
+		AbilitySystem->SetLooseGameplayTagCount(TAG_Combat_State_Parrying, bParryTestMode ? 1 : 0);
+	}
 	DamageHitCount = 0;
 	ParryCount = 0;
 	LastHitId = NAME_None;
@@ -102,6 +110,20 @@ void AAICombatTestDummy::UpdateStatusText()
 	StatusText->SetText(FText::FromString(FString::Printf(TEXT("HP %.0f / %.0f\nHits %d | Parries %d\nParry test: %s"),
 		Health, MaxHealth, DamageHitCount, ParryCount, bParryTestMode ? TEXT("ON") : TEXT("OFF"))));
 	StatusText->SetTextRenderColor(FColor::White);
+}
+
+void AAICombatTestDummy::ReceiveDamageEffect(UAbilitySystemComponent* Source, const FGameplayEffectSpec& Spec,
+	FActiveGameplayEffectHandle Handle)
+{
+	const UBossDamageEffect* Effect = Cast<UBossDamageEffect>(Spec.Def);
+	if (!Effect || !Effect->DamageSetByCallerTag.IsValid()) { return; }
+	const float Damage = Spec.GetSetByCallerMagnitude(Effect->DamageSetByCallerTag, false, 0.0f);
+	// Debug health only. Production health attributes and modifiers belong to the player.
+	if (FMath::IsFinite(Damage) && Damage > 0.0f)
+	{
+		Health = FMath::Max(0.0f, Health - Damage);
+		UpdateStatusText();
+	}
 }
 
 void AAICombatTestDummy::StartBossTest()
@@ -119,15 +141,7 @@ void AAICombatTestDummy::StartBossTest()
 void AAICombatTestDummy::ReceiveTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeParried)
 {
 	if (Hit.GetActor() != this) { return; }
-	LastHitId = HitId;
-	const bool bParried = bParryTestMode && bCanBeParried;
 	const float PreviousHealth = Health;
-	if (bParried) { ++ParryCount; }
-	else
-	{
-		++DamageHitCount;
-		Health = FMath::Max(0.0f, Health - FMath::Max(0.0f, DamagePerHit));
-	}
 	FString Pattern = TEXT("DirectTrace");
 	if (IAbilitySystemInterface* AbilityOwner = Cast<IAbilitySystemInterface>(TraceSource))
 	{
@@ -136,6 +150,17 @@ void AAICombatTestDummy::ReceiveTraceHit(const FHitResult& Hit, FName HitId, boo
 			if (UGameplayAbility* Ability = ASC->GetAnimatingAbility()) { Pattern = Ability->GetClass()->GetName(); }
 		}
 	}
+	// The ability applies its GE later in this broadcast. Read the result next tick.
+	GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this,
+		[this, HitId, bCanBeParried, PreviousHealth, Pattern]() { ReportTraceHit(HitId, bCanBeParried, PreviousHealth, Pattern); }));
+}
+
+void AAICombatTestDummy::ReportTraceHit(FName HitId, bool bCanBeParried, float PreviousHealth, FString Pattern)
+{
+	LastHitId = HitId;
+	const bool bParried = bCanBeParried && AbilitySystem->HasMatchingGameplayTag(TAG_Combat_State_Parrying);
+	if (bParried) { ++ParryCount; }
+	else if (PreviousHealth > Health) { ++DamageHitCount; }
 	const FColor Color = bParried ? FColor::Green : FColor::Red;
 	const FString Message = FString::Printf(TEXT("[AICombatTest] %s | %s | HitId=%s | t=%.3f | CanParry=%d | %s | Damage=%.0f | HP=%.0f/%.0f | Hits=%d Parries=%d"),
 		*GetName(), *Pattern, *HitId.ToString(), GetWorld()->GetTimeSeconds(), bCanBeParried,
@@ -154,6 +179,7 @@ void AAICombatTestDummy::ReceiveTraceHit(const FHitResult& Hit, FName HitId, boo
 void AAICombatTestDummy::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	SetTraceSource(nullptr);
+	AbilitySystem->OnGameplayEffectAppliedDelegateToSelf.RemoveAll(this);
 	GetWorld()->GetTimerManager().ClearTimer(FeedbackTimer);
 	Super::EndPlay(EndPlayReason);
 }

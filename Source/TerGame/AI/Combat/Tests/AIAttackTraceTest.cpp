@@ -6,6 +6,7 @@
 #include "AI/Combat/AIAnimNotifyState_AttackTrace.h"
 #include "AI/Combat/AIHurtboxComponent.h"
 #include "AI/Combat/AICombatTestDummy.h"
+#include "Boss/Ability/GE/BossDamageEffect.h"
 #include "AI/Combat/Tests/AITraceTestReceiver.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
@@ -275,40 +276,32 @@ bool FAIAttackTraceTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("A box with zero half extent is rejected"), Start(TEXT("InvalidBox")));
 
 	Trace->EndAttack();
-	FirstTarget->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Mesh->SetWorldLocation(FVector(2000, 0, 0));
 	AAICombatTestDummy* Dummy = World->SpawnActor<AAICombatTestDummy>();
-	Dummy->SetActorLocation(FVector(2000, 0, 0));
-	TestTrue(TEXT("Test dummy binds to an AI trace owner"), Dummy->SetTraceSource(Attacker));
-	TestTrue(TEXT("Rebinding the same source succeeds"), Dummy->SetTraceSource(Attacker));
-	Data->Parts[0] = FAIAttackTracePart();
-	Data->bCanBeParried = true;
-	Trace->BeginAttack();
-	TestTrue(TEXT("A real sweep contacts the test dummy"), Start(TEXT("DummyPunch1")));
-	Trace->UpdateTrace(Source);
-	TestEqual(TEXT("Dummy takes one damage despite rebinding and repeated overlap"), Dummy->Health, 90.0f);
-	TestEqual(TEXT("Dummy counts one damage hit"), Dummy->DamageHitCount, 1);
-	TestEqual(TEXT("Dummy exposes the actual interval ID"), Dummy->LastHitId, FName(TEXT("DummyPunch1")));
-	Trace->EndTrace(Source);
-	TestTrue(TEXT("A new interval hits the dummy again"), Start(TEXT("DummyPunch2")));
-	TestEqual(TEXT("A combo's next strike takes another ten health"), Dummy->Health, 80.0f);
-	Trace->EndTrace(Source);
+	// A transient world without a GameMode may not dispatch actor BeginPlay.
+	if (!Dummy->HasActorBegunPlay()) { Dummy->DispatchBeginPlay(); }
+	FHitResult DamageHit;
+	DamageHit.HitObjectHandle = FActorInstanceHandle(Dummy);
+	const auto Apply = [&](float Damage, bool Parryable = true)
+	{
+		return UBossDamageLibrary::ApplyDamage(Dummy->GetAbilitySystemComponent(), Dummy, DamageHit,
+			Damage, Parryable, UBossDamageEffect::StaticClass());
+	};
+	TestTrue(TEXT("SetByCaller GE applies damage"), Apply(20.0f));
+	TestEqual(TEXT("First strike uses whole pattern damage"), Dummy->Health, 80.0f);
+	TestTrue(TEXT("Second strike applies the same damage"), Apply(20.0f));
+	TestEqual(TEXT("Two strikes each deal twenty"), Dummy->Health, 60.0f);
 	Dummy->bParryTestMode = true;
-	TestTrue(TEXT("A parryable interval contacts the parry-mode dummy"), Start(TEXT("DummyParry")));
-	TestEqual(TEXT("Test parry preserves health"), Dummy->Health, 80.0f);
-	TestEqual(TEXT("Dummy counts the test parry"), Dummy->ParryCount, 1);
-	Trace->EndTrace(Source);
-	Data->bCanBeParried = false;
-	TestTrue(TEXT("An unparryable interval still contacts the dummy"), Start(TEXT("DummyUnparryable")));
-	TestEqual(TEXT("Parry mode cannot block an unparryable profile"), Dummy->Health, 70.0f);
-	Trace->EndTrace(Source);
 	Dummy->ResetTest();
-	TestEqual(TEXT("Reset restores dummy health"), Dummy->Health, 100.0f);
-	TestEqual(TEXT("Reset clears hit count"), Dummy->DamageHitCount, 0);
-	TestEqual(TEXT("Reset clears parry count"), Dummy->ParryCount, 0);
-	Trace->EndAttack();
-	TestFalse(TEXT("A cancelled attack cannot damage the dummy"), Start(TEXT("DummyCancelled")));
-	TestEqual(TEXT("Cancellation preserves dummy health"), Dummy->Health, 100.0f);
+	TestFalse(TEXT("Parryable hit is blocked by receiving ASC tag"), Apply(35.0f));
+	TestEqual(TEXT("Parry preserves health"), Dummy->Health, 100.0f);
+	TestTrue(TEXT("Unparryable hit ignores parry tag"), Apply(35.0f, false));
+	TestEqual(TEXT("Unparryable damage reaches health"), Dummy->Health, 65.0f);
+	TestFalse(TEXT("Zero damage is not applied"), Apply(0.0f));
+	TestFalse(TEXT("Negative damage cannot heal"), Apply(-10.0f));
+	TestTrue(TEXT("Lethal damage applies"), Apply(1000.0f, false));
+	TestEqual(TEXT("Health cannot become negative"), Dummy->Health, 0.0f);
+	Dummy->ResetTest();
+	TestEqual(TEXT("Reset restores test health"), Dummy->Health, 100.0f);
 	World->EndPlay(EEndPlayReason::Quit);
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);

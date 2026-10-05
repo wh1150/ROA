@@ -46,4 +46,6 @@ struct TERGAME_API FBossPatternBalanceTableRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="-1", ClampMax="180", SheetOptional)) float StartFacingTolerance = -1.0f;
 	// 등록된 Gameplay Tag 이름을 시트에 작성한다. None은 계열 태그를 비운다.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(SheetOptional)) FGameplayTag CategoryTag;
+	// 동일 패턴의 각 타격에 적용한다. 범위에서 누락되지 않도록 필수 열이다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float Damage = 0.0f;
 };

@@ -27,8 +27,8 @@ bool FBossBalanceParserTest::RunTest(const FString& Parameters)
 	First->AbilityClass = UBossAttackAbility::StaticClass();
 	First->StartFacingTolerance = 45.0f;
 	First->CategoryTag = BossGameplayTags::Category_Heavy;
-	const FString Headers = TEXT("{\"headers\":[\"RowName\",\"BaseUtility\",\"DistanceUtility\",\"IdealMinDistance\",\"IdealMaxDistance\",\"DistanceFalloff\",\"UseHardRange\",\"HardMinDistance\",\"HardMaxDistance\",\"CooldownTime\"],\"rows\":[");
-	const FString Basic = TEXT("[\"Basic01\",\"0.5\",\"1\",\"0\",\"350\",\"500\",\"true\",\"0\",\"450\",\"6\"]");
+	const FString Headers = TEXT("{\"headers\":[\"RowName\",\"Damage\",\"BaseUtility\",\"DistanceUtility\",\"IdealMinDistance\",\"IdealMaxDistance\",\"DistanceFalloff\",\"UseHardRange\",\"HardMinDistance\",\"HardMaxDistance\",\"CooldownTime\"],\"rows\":[");
+	const FString Basic = TEXT("[\"Basic01\",\"20\",\"0.5\",\"1\",\"0\",\"350\",\"500\",\"true\",\"0\",\"450\",\"6\"]");
 	FString Result;
 	TestTrue(TEXT("Valid rows update DT and existing DA"), Parser->Parse(Headers + Basic + TEXT("]}"), Result));
 	const FBossPatternBalanceTableRow* Imported = PatternTable->FindRow<FBossPatternBalanceTableRow>(TEXT("Basic01"), TEXT("Test"));
@@ -45,7 +45,7 @@ bool FBossBalanceParserTest::RunTest(const FString& Parameters)
 
 	First->BaseUtility = 2.0f;
 	Parser->TargetPatterns.Add(Second);
-	const FString Invalid = TEXT("[\"Heavy01\",\"1\",\"2\",\"600\",\"250\",\"500\",\"true\",\"0\",\"650\",\"4\"]");
+	const FString Invalid = TEXT("[\"Heavy01\",\"35\",\"1\",\"2\",\"600\",\"250\",\"500\",\"true\",\"0\",\"650\",\"4\"]");
 	AddExpectedError(TEXT("최소 거리가 최대 거리보다 큽니다."), EAutomationExpectedErrorFlags::Contains, 1);
 	TestFalse(TEXT("Invalid second row rejects entire import"), Parser->Parse(Headers + Basic + TEXT(",") + Invalid + TEXT("]}"), Result));
 	TestEqual(TEXT("First DA preserved when later row fails"), First->BaseUtility, 2.0f);
@@ -126,6 +126,23 @@ bool FBossBalanceParserTest::RunTest(const FString& Parameters)
 	InvalidArmor.ReplaceInline(TEXT("\"50\"]]"), TEXT("\"150\"]]"));
 	AddExpectedError(TEXT("값의 타입 또는 허용 범위가 잘못되었습니다."), EAutomationExpectedErrorFlags::Contains, 1);
 	TestFalse(TEXT("Armor reduction above 100 percent rejected"), CommonParser->Parse(InvalidArmor, Result));
+	FString MissingDamageHeaders = Headers;
+	MissingDamageHeaders.ReplaceInline(TEXT("\"Damage\","), TEXT(""));
+	FString MissingDamageBasic = Basic;
+	MissingDamageBasic.ReplaceInline(TEXT("\"Basic01\",\"20\","), TEXT("\"Basic01\","));
+	TestFalse(TEXT("Missing Damage column rejects import"), Parser->Parse(MissingDamageHeaders + MissingDamageBasic + TEXT("]}"), Result));
+	TestTrue(TEXT("Missing Damage explains sheet range"), Result.Contains(TEXT("M열")));
+	TestEqual(TEXT("Missing Damage preserves DA"), First->Damage, 20.0f);
+	TestEqual(TEXT("Missing Damage preserves DT"), PatternTable->FindRow<FBossPatternBalanceTableRow>(TEXT("Basic01"), TEXT("Test"))->Damage, 20.0f);
+	TestTrue(TEXT("Damage column imports"), Parser->Parse(Headers + Basic + TEXT("]}"), Result));
+	TestEqual(TEXT("Pattern damage saved to DA"), First->Damage, 20.0f);
+	TestEqual(TEXT("Pattern damage saved to DT"), PatternTable->FindRow<FBossPatternBalanceTableRow>(TEXT("Basic01"), TEXT("Test"))->Damage, 20.0f);
+	FString NegativeDamageBasic = Basic;
+	NegativeDamageBasic.ReplaceInline(TEXT("\"Basic01\",\"20\","), TEXT("\"Basic01\",\"-1\","));
+	AddExpectedError(TEXT("값의 타입 또는 허용 범위가 잘못되었습니다."), EAutomationExpectedErrorFlags::Contains, 1);
+	TestFalse(TEXT("Negative damage rejects import"), Parser->Parse(Headers + NegativeDamageBasic + TEXT("]}"), Result));
+	TestEqual(TEXT("Failed damage import preserves DA"), First->Damage, 20.0f);
+	TestEqual(TEXT("Failed damage import preserves DT"), PatternTable->FindRow<FBossPatternBalanceTableRow>(TEXT("Basic01"), TEXT("Test"))->Damage, 20.0f);
 	Package->SetDirtyFlag(false);
 	return true;
 }
