@@ -7,11 +7,10 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 
-bool FNKMLocalizationSourceWriter::SaveStructuredJson(
-	const FString& Filename,
-	const FNKMLocalizationDocument& Document,
-	FNKMLocalizationResult& OutResult)
+bool FNKMLocalizationSourceWriter::SerializeStructuredJson(
+	const FNKMLocalizationDocument& Document, FString& Json, FNKMLocalizationResult& OutResult)
 {
+	Json.Reset();
 	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
 	Root->SetNumberField(TEXT("schemaVersion"), Document.SchemaVersion);
 	Root->SetStringField(TEXT("target"), Document.Target);
@@ -65,13 +64,20 @@ bool FNKMLocalizationSourceWriter::SaveStructuredJson(
 	Root->SetArrayField(TEXT("tables"), Tables);
 	Root->SetArrayField(TEXT("redirects"), Document.Redirects);
 
-	FString Json;
 	const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Json);
 	if (!FJsonSerializer::Serialize(Root, Writer))
 	{
 		OutResult.AddError(TEXT("NKMLOC_SOURCE_SERIALIZE"), TEXT("Failed to serialize localization source JSON."));
 		return false;
 	}
+	return true;
+}
+
+bool FNKMLocalizationSourceWriter::SaveStructuredJson(
+	const FString& Filename, const FNKMLocalizationDocument& Document, FNKMLocalizationResult& OutResult)
+{
+	FString Json;
+	if (!SerializeStructuredJson(Document, Json, OutResult)) { return false; }
 
 	const FString Directory = FPaths::GetPath(Filename);
 	if (!IFileManager::Get().MakeDirectory(*Directory, true))

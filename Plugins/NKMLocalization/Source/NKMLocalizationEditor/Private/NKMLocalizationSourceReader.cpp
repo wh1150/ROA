@@ -178,13 +178,20 @@ bool FNKMLocalizationSourceReader::LoadFile(
 	}
 
 	const FString Extension = FPaths::GetExtension(Filename, false);
+	auto SetOwner = [&]()
+	{
+		FString Owner = FPaths::ConvertRelativePathToFull(Filename);
+		FPaths::MakePathRelativeTo(Owner, *FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()));
+		for (auto& Table : OutDocument.Tables) { Table.OwnerSourceFiles.AddUnique(Owner); }
+		return true;
+	};
 	if (Extension.Equals(TEXT("json"), ESearchCase::IgnoreCase))
 	{
-		return ParseJson(Source, Context, OutDocument, OutResult);
+		return ParseJson(Source, Context, OutDocument, OutResult) && SetOwner();
 	}
 	if (Extension.Equals(TEXT("csv"), ESearchCase::IgnoreCase))
 	{
-		return ParseCsv(Source, Context, OutDocument, OutResult);
+		return ParseCsv(Source, Context, OutDocument, OutResult) && SetOwner();
 	}
 
 	OutResult.AddError(TEXT("NKMLOC_FILE_TYPE"), TEXT("Only .json and .csv source files are supported."));

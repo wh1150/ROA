@@ -1,0 +1,12 @@
+#include "/Engine/Private/Common.ush"
+
+Texture2D SceneColorTexture;
+SamplerState SceneColorSampler;
+
+void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, out float4 Color : SV_Target0)
+{
+    float4 SceneColor = SceneColorTexture.SampleLevel(SceneColorSampler, UVAndScreenPos.xy, 0);
+    // HSV Value uses the largest display-referred channel, not luminance.
+    float Value = max(SceneColor.r, max(SceneColor.g, SceneColor.b));
+    Color = float4(Value.xxx, SceneColor.a);
+}

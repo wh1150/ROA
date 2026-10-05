@@ -4,6 +4,7 @@
 #include "AbilitySystemGlobals.h"
 #include "Dialogue/TerDialogueGameplayTags.h"
 #include "Dialogue/TerDialogueScriptDataAsset.h"
+#include "Dialogue/TerDialogueSpeakerDataAsset.h"
 #include "Engine/AssetManager.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -40,7 +41,9 @@ bool UTerDialogueRunner::StartDialogue(
 	UTerDialogueScriptDataAsset* Script,
 	UTerDialogueContext* Context)
 {
+	const uint64 ExpectedSession = SessionGeneration + 1;
 	StopDialogue();
+	if (SessionGeneration != ExpectedSession) { return false; }
 	if (!IsValid(Script) || !IsValid(Context))
 	{
 		return FailDialogue(LOCTEXT("InvalidStart", "Dialogue requires a valid script and context."));
@@ -73,13 +76,16 @@ bool UTerDialogueRunner::StartDialogue(
 
 bool UTerDialogueRunner::ContinueDialogue()
 {
-	if (State != ETerDialogueRunnerState::WaitingForContinue || Frames.IsEmpty())
+	if (!CanContinue() || Frames.IsEmpty())
 	{
 		return false;
 	}
 	Frames.Last().CurrentNodeId = PendingNextNodeId;
 	PendingNextNodeId = NAME_None;
-	return AdvanceUntilPresentation();
+	State = ETerDialogueRunnerState::Idle;
+	const uint64 ExpectedSession = SessionGeneration;
+	InvalidatePresentation();
+	return ExpectedSession == SessionGeneration && AdvanceUntilPresentation();
 }
 
 bool UTerDialogueRunner::SelectChoice(const FName ChoiceId)
@@ -100,27 +106,41 @@ bool UTerDialogueRunner::SelectChoice(const FName ChoiceId)
 		return false;
 	}
 	Frames.Last().CurrentNodeId = Choice->TargetNodeId;
-	CurrentChoices = FTerDialogueChoiceSetViewData();
-	return AdvanceUntilPresentation();
+	State = ETerDialogueRunnerState::Idle;
+	const uint64 ExpectedSession = SessionGeneration;
+	InvalidatePresentation();
+	return ExpectedSession == SessionGeneration && AdvanceUntilPresentation();
 }
 
 bool UTerDialogueRunner::CompletePendingAction(const bool bSucceeded, const FText Error)
 {
-	if (State != ETerDialogueRunnerState::WaitingForAction || Frames.IsEmpty())
+	return bDispatchingLegacyAction && !bPendingMessageAction
+		&& CompleteAction(PendingActionRequestId, bSucceeded, Error);
+}
+
+bool UTerDialogueRunner::CompleteAction(const FGuid RequestId, const bool bSucceeded, const FText Error)
+{
+	if (!IsInGameThread()) { return false; }
+	if (!RequestId.IsValid() || RequestId != PendingActionRequestId
+		|| State != ETerDialogueRunnerState::WaitingForAction || Frames.IsEmpty())
 	{
 		return false;
 	}
+	ClearPendingTimers();
 	if (!bSucceeded)
 	{
 		return FailDialogue(Error.IsEmpty() ? LOCTEXT("ActionFailed", "The Dialogue action failed.") : Error);
 	}
 	Frames.Last().CurrentNodeId = PendingNextNodeId;
 	PendingNextNodeId = NAME_None;
+	State = ETerDialogueRunnerState::Idle;
 	return AdvanceUntilPresentation();
 }
 
 void UTerDialogueRunner::StopDialogue()
 {
+	++SessionGeneration;
+	ClearPendingTimers();
 	if (PendingLoadHandle.IsValid())
 	{
 		PendingLoadHandle->CancelHandle();
@@ -131,9 +151,25 @@ void UTerDialogueRunner::StopDialogue()
 	PendingNextNodeId = NAME_None;
 	PendingSubDialoguePath.Reset();
 	PendingSubDialogueReturnNodeId = NAME_None;
+	PendingSnapshot = FTerDialogueSnapshot();
+	bRestoringSnapshot = false;
+	State = ETerDialogueRunnerState::Stopped;
+	InvalidatePresentation();
+}
+
+FGuid UTerDialogueRunner::GetCurrentPresentationId() const
+{
+	if (State == ETerDialogueRunnerState::WaitingForContinue) { return CurrentLine.PresentationId; }
+	if (State == ETerDialogueRunnerState::WaitingForChoice) { return CurrentChoices.PresentationId; }
+	return FGuid();
+}
+
+void UTerDialogueRunner::InvalidatePresentation()
+{
+	const FGuid OldId = CurrentLine.PresentationId.IsValid() ? CurrentLine.PresentationId : CurrentChoices.PresentationId;
 	CurrentLine = FTerDialogueLineViewData();
 	CurrentChoices = FTerDialogueChoiceSetViewData();
-	State = ETerDialogueRunnerState::Stopped;
+	if (OldId.IsValid()) { OnPresentationInvalidated.Broadcast(OldId); }
 }
 
 const FTerDialogueNodeData* UTerDialogueRunner::FindCurrentNode() const
@@ -149,8 +185,18 @@ const FTerDialogueNodeData* UTerDialogueRunner::FindCurrentNode() const
 
 bool UTerDialogueRunner::AdvanceUntilPresentation()
 {
+	if (bAdvancing)
+	{
+		bAdvanceRequested = true;
+		return true;
+	}
+	TGuardValue<bool> AdvancingGuard(bAdvancing, true);
+	bAdvanceRequested = false;
 	for (int32 TransitionCount = 0; TransitionCount < MaxAutomaticTransitions; ++TransitionCount)
 	{
+		bAdvanceRequested = false;
+		if (State == ETerDialogueRunnerState::Completed) { return true; }
+		if (State == ETerDialogueRunnerState::Stopped || State == ETerDialogueRunnerState::Failed) { return false; }
 		const FTerDialogueNodeData* Node = FindCurrentNode();
 		if (!Node)
 		{
@@ -163,9 +209,15 @@ bool UTerDialogueRunner::AdvanceUntilPresentation()
 			Frames.Last().CurrentNodeId = Node->NextNodeId;
 			break;
 		case ETerDialogueNodeType::Line:
-			return PresentLine(*Node);
+			if (!PresentLine(*Node)) { return false; }
+			if (!bAdvanceRequested) { return true; }
+			bAdvanceRequested = false;
+			break;
 		case ETerDialogueNodeType::Choice:
-			return PresentChoices(*Node);
+			if (!PresentChoices(*Node)) { return false; }
+			if (!bAdvanceRequested) { return true; }
+			bAdvanceRequested = false;
+			break;
 		case ETerDialogueNodeType::Branch:
 		{
 			FName Target = Node->DefaultNodeId;
@@ -185,6 +237,22 @@ bool UTerDialogueRunner::AdvanceUntilPresentation()
 			break;
 		case ETerDialogueNodeType::Action:
 		{
+			if (Node->ActionTag.IsValid())
+			{
+				if (!DispatchMessageAction(*Node))
+				{
+					return false;
+				}
+				if (State == ETerDialogueRunnerState::WaitingForAction)
+				{
+					return true;
+				}
+				if (State == ETerDialogueRunnerState::Failed || State == ETerDialogueRunnerState::Stopped)
+				{
+					return false;
+				}
+				break;
+			}
 			UObject* Handler = RuntimeContext ? RuntimeContext->GetActionHandler() : nullptr;
 			if (!Handler)
 			{
@@ -193,23 +261,48 @@ bool UTerDialogueRunner::AdvanceUntilPresentation()
 					FText::FromName(Node->ActionId)));
 			}
 			FText Error;
-			const ETerDialogueActionResult Result = ITerDialogueActionHandler::Execute_ExecuteDialogueAction(
-				Handler, this, Node->ActionId, Node->ActionData, Error);
+			PendingNextNodeId = Node->NextNodeId;
+			PendingActionRequestId = FGuid::NewGuid();
+			const FGuid ActionRequest = PendingActionRequestId;
+			bPendingMessageAction = false;
+			State = ETerDialogueRunnerState::WaitingForAction;
+			const uint64 ActionSession = SessionGeneration;
+			ETerDialogueActionResult Result;
+			{
+				TGuardValue<bool> DispatchGuard(bDispatchingLegacyAction, true);
+				Result = ITerDialogueActionHandler::Execute_ExecuteDialogueAction(
+					Handler, this, Node->ActionId, Node->ActionData, Error);
+			}
+			if (ActionSession != SessionGeneration) { break; }
+			if (PendingActionRequestId != ActionRequest) { break; }
 			if (Result == ETerDialogueActionResult::Failed)
 			{
 				return FailDialogue(Error.IsEmpty() ? LOCTEXT("ActionFailed", "The Dialogue action failed.") : Error);
 			}
 			if (Result == ETerDialogueActionResult::Pending)
 			{
-				PendingNextNodeId = Node->NextNodeId;
-				State = ETerDialogueRunnerState::WaitingForAction;
-				return true;
+				if (State == ETerDialogueRunnerState::WaitingForAction)
+				{
+					UWorld* World = GetWorld();
+					if (!World) { return FailDialogue(LOCTEXT("ActionTimerWorldMissing", "Asynchronous Dialogue actions require a World for their timeout.")); }
+					World->GetTimerManager().SetTimer(ActionTimer,
+						FTimerDelegate::CreateUObject(this, &ThisClass::HandleActionTimeout, ActionRequest), Node->ActionTimeoutSeconds, false);
+					return true;
+				}
+				if (State == ETerDialogueRunnerState::Failed || State == ETerDialogueRunnerState::Stopped) { return false; }
+				break;
 			}
+			if (Frames.IsEmpty()) { return false; }
+			ClearPendingTimers();
+			PendingNextNodeId = NAME_None;
+			State = ETerDialogueRunnerState::Idle;
 			Frames.Last().CurrentNodeId = Node->NextNodeId;
 			break;
 		}
 		case ETerDialogueNodeType::SubDialogue:
-			return EnterSubDialogue(*Node);
+			if (!EnterSubDialogue(*Node)) { return false; }
+			if (State == ETerDialogueRunnerState::Loading) { return true; }
+			break;
 		case ETerDialogueNodeType::Return:
 		case ETerDialogueNodeType::End:
 			CompleteCurrentFrame();
@@ -227,75 +320,146 @@ bool UTerDialogueRunner::AdvanceUntilPresentation()
 
 bool UTerDialogueRunner::PresentLine(const FTerDialogueNodeData& Node)
 {
+	FTerDialogueLineViewData View;
+	FText Error;
+	if (!BuildLineView(Node, Frames.Last().Script, RuntimeContext, View, Error)) { return FailDialogue(Error); }
+	return PublishLine(View, Node.NextNodeId);
+}
+
+bool UTerDialogueRunner::BuildLineView(const FTerDialogueNodeData& Node, const UTerDialogueScriptDataAsset* Script, UTerDialogueContext* Context,
+	FTerDialogueLineViewData& View, FText& Error) const
+{
 	TArray<FTerDialogueDiagnostic> Diagnostics;
 	FText Content;
-	if (!RuntimeContext->FormatTextReference(Node.ContentText, Node.FormatBindings, Content, Diagnostics))
+	if (!Context->FormatTextReference(Node.ContentText, Node.FormatBindings, Content, Diagnostics))
 	{
-		return FailDialogue(Diagnostics.IsEmpty()
+		Error = Diagnostics.IsEmpty()
 			? LOCTEXT("LineFormatFailed", "Dialogue line formatting failed.")
-			: Diagnostics[0].Message);
+			: Diagnostics[0].Message;
+		return false;
 	}
-	CurrentLine.NodeId = Node.NodeId;
-	CurrentLine.SpeakerId = Node.SpeakerId;
-	CurrentLine.Content = Content;
-	CurrentLine.EmotionTag = Node.EmotionTag;
-	CurrentLine.PresentationCueTag = Node.PresentationCueTag;
-	CurrentLine.VoiceAsset = Node.VoiceAsset;
-	CurrentLine.MinimumDisplaySeconds = Node.MinimumDisplaySeconds;
-	PendingNextNodeId = Node.NextNodeId;
+	View.NodeId = Node.NodeId;
+	View.DialogueId = Script->DialogueId;
+	View.Presentation = Script->Presentation;
+	View.PresentationData = Node.PresentationData;
+	View.SpeakerId = Node.SpeakerId;
+	View.SpeakerDisplayName = Node.SpeakerId.IsNone() ? FText() : FText::FromName(Node.SpeakerId);
+	for (const UTerDialogueSpeakerDataAsset* Speaker : Script->SpeakerAssets)
+	{
+		if (Speaker && Speaker->SpeakerId == Node.SpeakerId)
+		{
+			FText Name;
+			if (Speaker->DisplayNameText.TryResolve(Name) && !Name.IsEmpty()) { View.SpeakerDisplayName = Name; }
+			break;
+		}
+	}
+	View.Content = Content;
+	View.EmotionTag = Node.EmotionTag;
+	View.PresentationCueTag = Node.PresentationCueTag;
+	View.VoiceAsset = Node.VoiceAsset;
+	View.MinimumDisplaySeconds = Node.MinimumDisplaySeconds;
+	View.AdvancePolicy = Node.AdvancePolicy;
+	return true;
+}
+
+bool UTerDialogueRunner::PublishLine(const FTerDialogueLineViewData& View, const FName NextNodeId)
+{
+	CurrentLine = View;
+	CurrentLine.PresentationId = FGuid::NewGuid();
+	CurrentChoices = FTerDialogueChoiceSetViewData();
+	PendingNextNodeId = NextNodeId;
 	State = ETerDialogueRunnerState::WaitingForContinue;
-	OnLineReady.Broadcast(CurrentLine);
+	if (View.AdvancePolicy == ETerDialogueAdvancePolicy::Timed)
+	{
+		UWorld* World = GetWorld();
+		if (!World)
+		{
+			return FailDialogue(LOCTEXT("TimerWorldMissing", "Timed Dialogue requires a World."));
+		}
+		const FTimerDelegate Timer = FTimerDelegate::CreateUObject(this, &ThisClass::HandleLineTimeout, SessionGeneration, View.NodeId);
+		if (CurrentLine.MinimumDisplaySeconds > 0.0f)
+		{ World->GetTimerManager().SetTimer(LineTimer, Timer, CurrentLine.MinimumDisplaySeconds, false); }
+		else { LineTimer = World->GetTimerManager().SetTimerForNextTick(Timer); }
+	}
+	// A listener may advance/restart the runner; keep the event payload immutable.
+	const FTerDialogueLineViewData Published = CurrentLine;
+	OnLineReady.Broadcast(Published);
 	return true;
 }
 
 bool UTerDialogueRunner::PresentChoices(const FTerDialogueNodeData& Node)
 {
 	FTerDialogueChoiceSetViewData View;
+	FText Error;
+	if (!BuildChoiceView(Node, Frames.Last().Script, RuntimeContext, View, Error)) { return FailDialogue(Error); }
+	PublishChoices(View);
+	return true;
+}
+
+bool UTerDialogueRunner::BuildChoiceView(const FTerDialogueNodeData& Node, const UTerDialogueScriptDataAsset* Script, UTerDialogueContext* Context,
+	FTerDialogueChoiceSetViewData& View, FText& Error) const
+{
 	View.NodeId = Node.NodeId;
+	View.DialogueId = Script->DialogueId;
+	View.Presentation = Script->Presentation;
 	for (const FTerDialogueChoice& Choice : Node.Choices)
 	{
 		TArray<FTerDialogueDiagnostic> Diagnostics;
 		FText Label;
-		if (!RuntimeContext->FormatTextReference(Choice.LabelText, Choice.FormatBindings, Label, Diagnostics))
+		if (!Context->FormatTextReference(Choice.LabelText, Choice.FormatBindings, Label, Diagnostics))
 		{
-			return FailDialogue(Diagnostics.IsEmpty()
+			Error = Diagnostics.IsEmpty()
 				? LOCTEXT("ChoiceFormatFailed", "Dialogue choice formatting failed.")
-				: Diagnostics[0].Message);
+				: Diagnostics[0].Message;
+			return false;
 		}
 		FTerDialogueChoiceViewData& ChoiceView = View.Choices.AddDefaulted_GetRef();
 		ChoiceView.ChoiceId = Choice.ChoiceId;
 		ChoiceView.Label = Label;
 	}
-	CurrentChoices = MoveTemp(View);
-	State = ETerDialogueRunnerState::WaitingForChoice;
-	OnChoicesReady.Broadcast(CurrentChoices);
 	return true;
+}
+
+void UTerDialogueRunner::PublishChoices(const FTerDialogueChoiceSetViewData& View)
+{
+	CurrentChoices = View;
+	CurrentChoices.PresentationId = FGuid::NewGuid();
+	CurrentLine = FTerDialogueLineViewData();
+	State = ETerDialogueRunnerState::WaitingForChoice;
+	const FTerDialogueChoiceSetViewData Published = CurrentChoices;
+	OnChoicesReady.Broadcast(Published);
 }
 
 bool UTerDialogueRunner::EvaluateCondition(const FTerDialogueCondition& Condition) const
 {
-	if (!RuntimeContext || Condition.Source != ETerDialogueConditionSource::TargetPlayerASC)
+	if (!RuntimeContext)
 	{
 		return false;
 	}
-	const AActor* TargetActor = RuntimeContext->GetTargetActor();
-	UAbilitySystemComponent* AbilitySystem = TargetActor
-		? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(TargetActor)
-		: nullptr;
-	if (!AbilitySystem)
+	FGameplayTagContainer OwnedTags;
+	if (Condition.Source == ETerDialogueConditionSource::DialogueContextTags)
 	{
-		return false;
+		OwnedTags = RuntimeContext->DialogueTags;
+	}
+	else
+	{
+		const AActor* TargetActor = RuntimeContext->GetTargetActor();
+		UAbilitySystemComponent* AbilitySystem = TargetActor
+			? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(TargetActor) : nullptr;
+		if (!AbilitySystem)
+		{
+			return false;
+		}
+		AbilitySystem->GetOwnedGameplayTags(OwnedTags);
 	}
 
 	bool bPassed = false;
 	if (Condition.TypeTag == TerDialogueTags::Condition_GameplayTag)
 	{
-		bPassed = AbilitySystem->HasMatchingGameplayTag(Condition.ValueTag);
+		bPassed = OwnedTags.HasTag(Condition.ValueTag);
 	}
 	else if (Condition.TypeTag == TerDialogueTags::Condition_GameplayTagQuery)
 	{
-		FGameplayTagContainer OwnedTags;
-		AbilitySystem->GetOwnedGameplayTags(OwnedTags);
 		bPassed = OwnedTags.HasAll(Condition.AllTags)
 			&& (Condition.AnyTags.IsEmpty() || OwnedTags.HasAny(Condition.AnyTags))
 			&& !OwnedTags.HasAny(Condition.NoneTags);
@@ -305,13 +469,13 @@ bool UTerDialogueRunner::EvaluateCondition(const FTerDialogueCondition& Conditio
 
 bool UTerDialogueRunner::EnterSubDialogue(const FTerDialogueNodeData& Node)
 {
+	if (Frames.Num() >= 32)
+	{
+		return FailDialogue(LOCTEXT("CallDepthExceeded", "Sub-Dialogue exceeded the maximum call depth (32)."));
+	}
 	if (UTerDialogueScriptDataAsset* Loaded = Cast<UTerDialogueScriptDataAsset>(Node.SubDialogueAsset.ResolveObject()))
 	{
-		FTerDialogueRuntimeFrame& Child = Frames.AddDefaulted_GetRef();
-		Child.Script = Loaded;
-		Child.CurrentNodeId = Loaded->EntryNodeId;
-		Child.ReturnNodeId = Node.NextNodeId;
-		return AdvanceUntilPresentation();
+		return PushSubDialogue(Loaded, Node.NextNodeId);
 	}
 
 	PendingSubDialoguePath = Node.SubDialogueAsset;
@@ -319,7 +483,7 @@ bool UTerDialogueRunner::EnterSubDialogue(const FTerDialogueNodeData& Node)
 	State = ETerDialogueRunnerState::Loading;
 	PendingLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
 		PendingSubDialoguePath,
-		FStreamableDelegate::CreateUObject(this, &ThisClass::HandleSubDialogueLoaded));
+		FStreamableDelegate::CreateUObject(this, &ThisClass::HandleSubDialogueLoaded, SessionGeneration));
 	if (!PendingLoadHandle.IsValid())
 	{
 		return FailDialogue(LOCTEXT("SubDialogueLoadStartFailed", "Failed to start loading the SubDialogue."));
@@ -327,26 +491,38 @@ bool UTerDialogueRunner::EnterSubDialogue(const FTerDialogueNodeData& Node)
 	return true;
 }
 
-void UTerDialogueRunner::HandleSubDialogueLoaded()
+void UTerDialogueRunner::HandleSubDialogueLoaded(const uint64 ExpectedSession)
 {
-	PendingLoadHandle.Reset();
-	if (State != ETerDialogueRunnerState::Loading)
+	if (ExpectedSession != SessionGeneration || State != ETerDialogueRunnerState::Loading)
 	{
 		return;
 	}
+	PendingLoadHandle.Reset();
 	UTerDialogueScriptDataAsset* Loaded = Cast<UTerDialogueScriptDataAsset>(PendingSubDialoguePath.ResolveObject());
 	if (!Loaded)
 	{
 		FailDialogue(LOCTEXT("SubDialogueLoadFailed", "Failed to load the SubDialogue asset."));
 		return;
 	}
-	FTerDialogueRuntimeFrame& Child = Frames.AddDefaulted_GetRef();
-	Child.Script = Loaded;
-	Child.CurrentNodeId = Loaded->EntryNodeId;
-	Child.ReturnNodeId = PendingSubDialogueReturnNodeId;
+	const FName ReturnNodeId = PendingSubDialogueReturnNodeId;
 	PendingSubDialoguePath.Reset();
 	PendingSubDialogueReturnNodeId = NAME_None;
-	AdvanceUntilPresentation();
+	PushSubDialogue(Loaded, ReturnNodeId);
+}
+
+bool UTerDialogueRunner::PushSubDialogue(UTerDialogueScriptDataAsset* Script, const FName ReturnNodeId)
+{
+	FText Error;
+	if (!Script->ValidateDialogue(Error))
+	{
+		return FailDialogue(Error);
+	}
+	FTerDialogueRuntimeFrame& Child = Frames.AddDefaulted_GetRef();
+	Child.Script = Script;
+	Child.CurrentNodeId = Script->EntryNodeId;
+	Child.ReturnNodeId = ReturnNodeId;
+	State = ETerDialogueRunnerState::Idle;
+	return AdvanceUntilPresentation();
 }
 
 void UTerDialogueRunner::CompleteCurrentFrame()
@@ -363,17 +539,96 @@ void UTerDialogueRunner::CompleteCurrentFrame()
 
 void UTerDialogueRunner::CompleteDialogue()
 {
+	ClearPendingTimers();
 	Frames.Reset();
 	State = ETerDialogueRunnerState::Completed;
-	OnDialogueCompleted.Broadcast();
+	const uint64 ExpectedSession = SessionGeneration;
+	InvalidatePresentation();
+	if (ExpectedSession == SessionGeneration) { OnDialogueCompleted.Broadcast(); }
 }
 
 bool UTerDialogueRunner::FailDialogue(const FText& Error)
 {
+	ClearPendingTimers();
 	Frames.Reset();
 	State = ETerDialogueRunnerState::Failed;
-	OnDialogueFailed.Broadcast(Error);
+	const uint64 ExpectedSession = SessionGeneration;
+	InvalidatePresentation();
+	if (ExpectedSession == SessionGeneration) { OnDialogueFailed.Broadcast(Error); }
 	return false;
+}
+
+bool UTerDialogueRunner::CanContinue() const
+{
+	return State == ETerDialogueRunnerState::WaitingForContinue
+		&& CurrentLine.AdvancePolicy == ETerDialogueAdvancePolicy::Manual;
+}
+
+void UTerDialogueRunner::ClearPendingTimers()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(LineTimer);
+		World->GetTimerManager().ClearTimer(ActionTimer);
+	}
+	PendingActionRequestId.Invalidate();
+}
+
+void UTerDialogueRunner::HandleLineTimeout(const uint64 ExpectedSession, const FName ExpectedNode)
+{
+	if (ExpectedSession != SessionGeneration || State != ETerDialogueRunnerState::WaitingForContinue
+		|| CurrentLine.NodeId != ExpectedNode || Frames.IsEmpty())
+	{
+		return;
+	}
+	Frames.Last().CurrentNodeId = PendingNextNodeId;
+	PendingNextNodeId = NAME_None;
+	State = ETerDialogueRunnerState::Idle;
+	InvalidatePresentation();
+	if (ExpectedSession == SessionGeneration) { AdvanceUntilPresentation(); }
+}
+
+bool UTerDialogueRunner::DispatchMessageAction(const FTerDialogueNodeData& Node)
+{
+	if (!UGameplayMessageSubsystem::HasInstance(this))
+	{
+		return FailDialogue(LOCTEXT("MessageWorldMissing", "Dialogue messages require a GameInstance World."));
+	}
+	FTerDialogueActionRequest Request;
+	Request.Runner = this;
+	Request.RequestId = FGuid::NewGuid();
+	Request.NodeId = Node.NodeId;
+	Request.TargetActor = RuntimeContext->GetTargetActor();
+	Request.Parameters = Node.ActionData;
+	Request.bWaitForCompletion = Node.ActionWaitPolicy == ETerDialogueActionWaitPolicy::WaitForCompletion;
+	if (Request.bWaitForCompletion)
+	{
+		PendingNextNodeId = Node.NextNodeId;
+		PendingActionRequestId = Request.RequestId;
+		bPendingMessageAction = true;
+		State = ETerDialogueRunnerState::WaitingForAction;
+		GetWorld()->GetTimerManager().SetTimer(ActionTimer,
+			FTimerDelegate::CreateUObject(this, &ThisClass::HandleActionTimeout, Request.RequestId),
+			Node.ActionTimeoutSeconds, false);
+	}
+	else
+	{
+		Frames.Last().CurrentNodeId = Node.NextNodeId;
+		State = ETerDialogueRunnerState::Idle;
+	}
+	UGameplayMessageSubsystem::Get(this).BroadcastMessage(Node.ActionTag, Request);
+	return true;
+}
+
+bool UTerDialogueRunner::CompleteMessageAction(const FGuid RequestId, const bool bSucceeded, const FText Error)
+{
+	return bPendingMessageAction && CompleteAction(RequestId, bSucceeded, Error);
+}
+
+void UTerDialogueRunner::HandleActionTimeout(const FGuid ExpectedRequest)
+{
+	CompleteAction(ExpectedRequest, false,
+		LOCTEXT("ActionTimeout", "Dialogue Action timed out waiting for its completion receiver."));
 }
 
 #undef LOCTEXT_NAMESPACE

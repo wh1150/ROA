@@ -1,9 +1,15 @@
 #include "NKMTextRef.h"
 
 #include "Internationalization/Text.h"
+#include "Internationalization/Internationalization.h"
+#include "Internationalization/StringTableRegistry.h"
+#include "Internationalization/StringTableCore.h"
 #include "NKMLocalizationSettings.h"
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/UnrealType.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NKMTextRef)
 
@@ -68,6 +74,95 @@ namespace
 		}
 		return true;
 	}
+
+	void VisitModifiers(const FString& Pattern, TFunctionRef<void(const FString&, ENKMTextFormatArgumentType)> Visit)
+	{
+		for (int32 Index = 0; Index < Pattern.Len(); ++Index)
+		{
+			if (Pattern[Index] == TEXT('`')) { ++Index; continue; }
+			if (Pattern[Index] != TEXT('{')) { continue; }
+			int32 End = Index + 1;
+			while (End < Pattern.Len() && Pattern[End] != TEXT('}') && Pattern[End] != TEXT('{')) { ++End; }
+			if (End == Pattern.Len() || Pattern[End] != TEXT('}')) { continue; }
+			const FString Name = Pattern.Mid(Index + 1, End - Index - 1);
+			const FString Suffix = Pattern.Mid(End + 1);
+			if (Suffix.StartsWith(TEXT("|plural("), ESearchCase::CaseSensitive) || Suffix.StartsWith(TEXT("|ordinal("), ESearchCase::CaseSensitive)) { Visit(Name, ENKMTextFormatArgumentType::Number); }
+			else if (Suffix.StartsWith(TEXT("|gender("), ESearchCase::CaseSensitive)) { Visit(Name, ENKMTextFormatArgumentType::Gender); }
+			else if (Suffix.StartsWith(TEXT("|hpp("), ESearchCase::CaseSensitive)) { Visit(Name, ENKMTextFormatArgumentType::Text); }
+		}
+	}
+}
+
+void FNKMTextFormatValidator::InferArgumentTypes(const FString& Pattern, FNKMTextArgumentTypes& Types)
+{
+	VisitModifiers(Pattern, [&Types](const FString& Name, const ENKMTextFormatArgumentType Type) { Types.FindOrAdd(Name) = Type; });
+}
+
+FString FNKMTextFormatValidator::WriteArgumentTypes(const FNKMTextArgumentTypes& Types)
+{
+	// Array entries preserve case-sensitive names even though String Table metadata keys are FName.
+	TArray<TSharedPtr<FJsonValue>> Arguments;
+	TArray<FString> Names;
+	for (const auto& Pair : Types) { Names.Add(Pair.Key); }
+	Names.Sort(FLocKeySortedMapLess());
+	for (const FString& Name : Names)
+	{
+		auto Argument = MakeShared<FJsonObject>();
+		Argument->SetStringField(TEXT("name"), Name);
+		Argument->SetNumberField(TEXT("type"), static_cast<int32>(Types.FindChecked(Name)));
+		Arguments.Add(MakeShared<FJsonValueObject>(Argument));
+	}
+	FString Json;
+	FJsonSerializer::Serialize(Arguments, TJsonWriterFactory<>::Create(&Json));
+	return Json;
+}
+
+bool FNKMTextFormatValidator::ReadArgumentTypes(const TMap<FName, FString>& Metadata, FNKMTextArgumentTypes& Types, TArray<FString>& Errors)
+{
+	const FString* Json = Metadata.Find(TEXT("FormatArgumentTypes"));
+	if (!Json) { return Errors.IsEmpty(); }
+	TArray<TSharedPtr<FJsonValue>> Arguments;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(*Json), Arguments))
+	{ Errors.Add(TEXT("Invalid FormatArgumentTypes metadata.")); return false; }
+	for (const auto& Value : Arguments)
+	{
+		const TSharedPtr<FJsonObject> Argument = Value.IsValid() && Value->Type == EJson::Object ? Value->AsObject() : nullptr;
+		FString Name;
+		double Type = -1;
+		if (!Argument.IsValid() || !Argument->TryGetStringField(TEXT("name"), Name) || Name.IsEmpty()
+			|| !Argument->TryGetNumberField(TEXT("type"), Type) || Type < 0 || Type > static_cast<int32>(ENKMTextFormatArgumentType::Gender) || Type != static_cast<int32>(Type))
+		{ Errors.Add(TEXT("Invalid argument type metadata.")); continue; }
+		Types.Add(Name, static_cast<ENKMTextFormatArgumentType>(static_cast<int32>(Type)));
+	}
+	return Errors.IsEmpty();
+}
+
+bool FNKMTextFormatValidator::Validate(const FString& Pattern, const FString& Culture,
+	const FNKMTextArgumentTypes& Types, TArray<FString>& Errors, TArray<FString>& Warnings)
+{
+	const FTextFormat Format = FTextFormat::FromString(Pattern);
+	if (!Format.IsValid()) { Errors.Add(TEXT("Invalid FText format pattern.")); return false; }
+	const FCulturePtr ResolvedCulture = FInternationalization::Get().GetCulture(Culture);
+	if (!ResolvedCulture.IsValid()) { Errors.Add(TEXT("Unknown culture: ") + Culture); return false; }
+	TArray<FString> CultureErrors;
+	Format.ValidatePattern(ResolvedCulture, CultureErrors);
+	for (const FString& Error : CultureErrors)
+	{
+		// Engine marks redundant/unused forms invalid although they cannot select a missing branch.
+		if (Error.Contains(TEXT("is redundant")) || Error.Contains(TEXT("an unused plural form"))) { Warnings.Add(Error); }
+		else { Errors.Add(Error); }
+	}
+	VisitModifiers(Pattern, [&Types, &Errors](const FString& Name, const ENKMTextFormatArgumentType Required)
+	{
+		for (const auto& Pair : Types)
+		{
+			if (!Pair.Key.Equals(Name, ESearchCase::CaseSensitive)) { continue; }
+			const bool bNumeric = Required == ENKMTextFormatArgumentType::Number && Pair.Value == ENKMTextFormatArgumentType::Integer;
+			if (Pair.Value != Required && !bNumeric) { Errors.Add(TEXT("Argument '") + Name + TEXT("' has an incompatible type for its format modifier.")); }
+			break;
+		}
+	});
+	return Errors.IsEmpty();
 }
 
 FString FNKMTextRef::ToString() const
@@ -77,14 +172,26 @@ FString FNKMTextRef::ToString() const
 
 FText FNKMTextRef::Resolve() const
 {
+	FText Text;
+	TryResolve(Text);
+	return Text;
+}
+
+bool FNKMTextRef::TryResolve(FText& OutText) const
+{
+	OutText = FText::GetEmpty();
 	FName RuntimeTableId;
 	if (!IsSet() || !ResolveTableId(TableId, RuntimeTableId))
 	{
-		return FText::GetEmpty();
+		return false;
 	}
 	// String Tables are preloaded by UNKMLocalizationSubsystem. Gameplay resolution
 	// must never introduce a blocking asset load.
-	return FText::FromStringTable(RuntimeTableId, Key, EStringTableLoadingPolicy::Find);
+	const FStringTableConstPtr Table = FStringTableRegistry::Get().FindStringTable(RuntimeTableId);
+	FString Source;
+	if (!Table.IsValid() || !Table->GetSourceString(Key, Source)) { return false; }
+	OutText = FText::FromStringTable(RuntimeTableId, Key, EStringTableLoadingPolicy::Find);
+	return true;
 }
 
 bool FNKMTextRef::Parse(const FString& Value, const FName DefaultTableId, FNKMTextRef& OutRef, FString* OutError)
@@ -284,4 +391,19 @@ FText UNKMLocalizationTextLibrary::ResolveBoundText(
 		BindingProfile,
 		RecordId,
 		FieldName);
+}
+
+bool UNKMLocalizationTextLibrary::TryResolveBoundText(const FName BindingProfile, const FName RecordId,
+	const FName FieldName, FText& OutText)
+{
+	OutText = FText::GetEmpty();
+	FNKMTextRef Reference;
+	FName RuntimeTableId;
+	if (!GetDefault<UNKMLocalizationSettings>()->TryMakeTextReference(BindingProfile, RecordId, FieldName, Reference)
+		|| !FNKMTextRef::ResolveTableId(Reference.TableId, RuntimeTableId)) { return false; }
+	const auto Table = FStringTableRegistry::Get().FindStringTable(RuntimeTableId);
+	FString Source;
+	if (!Table.IsValid() || !Table->GetSourceString(Reference.Key, Source) || Source.TrimStartAndEnd().IsEmpty()) { return false; }
+	OutText = Reference.Resolve();
+	return true;
 }

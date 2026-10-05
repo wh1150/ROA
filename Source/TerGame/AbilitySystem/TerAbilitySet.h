@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Abilities/GameplayAbility.h"
 #include "GameplayEffect.h"
+#include "GameplayTagContainer.h"
 #include "Engine/DataAsset.h"
 #include "TerAbilitySet.generated.h"
 
@@ -20,6 +21,10 @@ struct FTerAbilitySet_GameplayAbility
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ability")
 	int32 AbilityLevel = 1;
+
+	/** Added to the granted spec's dynamic source tags so ability input can find it. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ability", meta=(Categories="Ter.Player.Input"))
+	FGameplayTag InputTag;
 };
 
 USTRUCT(BlueprintType)

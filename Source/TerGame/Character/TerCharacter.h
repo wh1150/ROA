@@ -1,0 +1,107 @@
+#pragma once
+
+#include "AbilitySystemInterface.h"
+#include "ModularCharacter.h"
+#include "TerCharacter.generated.h"
+
+class UAbilitySystemComponent;
+class UTerAbilitySystemComponent;
+class UTerCharacterMovementComponent;
+class UTerWeaponPresentationComponent;
+class UTerComboComponent;
+class UTerCameraComponent;
+class UTerCombatComponent;
+class UTerAttackTraceComponent;
+class UInputAction;
+struct FInputActionValue;
+
+/**
+ * Ter player character. The PlayerState owns the Ability System Component;
+ * this character becomes its avatar while possessed.
+ */
+UCLASS()
+class TERGAME_API ATerCharacter : public AModularCharacter, public IAbilitySystemInterface
+{
+	GENERATED_BODY()
+
+public:
+	ATerCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+
+	//~IAbilitySystemInterface
+	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
+	//~End of IAbilitySystemInterface
+
+	UFUNCTION(BlueprintPure, Category="Ter|AbilitySystem")
+	UTerAbilitySystemComponent* GetTerAbilitySystemComponent() const;
+
+	UFUNCTION(BlueprintPure, Category="Ter|Character")
+	UTerCharacterMovementComponent* GetTerCharacterMovement() const;
+
+	UFUNCTION(BlueprintPure, Category="Ter|Character")
+	UTerWeaponPresentationComponent* GetWeaponPresentationComponent() const { return WeaponPresentationComponent; }
+	
+	UFUNCTION(BlueprintPure, Category="Ter|Combat")
+	UTerComboComponent* GetComboComponent() const { return ComboComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Combat")
+	UTerAttackTraceComponent* GetAttackTraceComponent() const { return AttackTraceComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Combat")
+	UTerCombatComponent* GetCombatComponent() const { return CombatComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Camera")
+	UTerCameraComponent* GetTerCameraComponent() const { return CameraComponent; }
+
+	//~APawn interface
+	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+	virtual void FaceRotation(FRotator NewControlRotation, float DeltaTime = 0.0f) override;
+	virtual void PossessedBy(AController* NewController) override;
+	virtual void UnPossessed() override;
+	virtual void OnRep_PlayerState() override;
+	//~End of APawn interface
+
+private:
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerComboComponent> ComboComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerAttackTraceComponent> AttackTraceComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerCombatComponent> CombatComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Camera", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerCameraComponent> CameraComponent;
+
+	void InitializeAbilitySystem();
+	void UninitializeAbilitySystem();
+
+	void Input_Move(const FInputActionValue& Value);
+	void Input_MoveWorldSpace(const FInputActionValue& Value);
+	void Input_Dash();
+	void Input_Sprint();
+	void Input_Walk();
+	void Input_Strafe();
+	void Input_Aim(const FInputActionValue& Value);
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
+	TObjectPtr<const UInputAction> MoveInputAction;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
+	TObjectPtr<const UInputAction> MoveWorldSpaceInputAction;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
+	TObjectPtr<const UInputAction> SprintInputAction;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
+	TObjectPtr<const UInputAction> WalkInputAction;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
+	TObjectPtr<const UInputAction> StrafeInputAction;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
+	TObjectPtr<const UInputAction> AimInputAction;
+
+	UPROPERTY(VisibleAnywhere, Category="Ter|Presentation")
+	TObjectPtr<UTerWeaponPresentationComponent> WeaponPresentationComponent;
+};

@@ -12,6 +12,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/Docking/TabManager.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GraphEditor.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -23,10 +24,16 @@
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "TerDialogueEditorSettings.h"
+#include "TerDialoguePathSettings.h"
+#include "TerDialogueProjectPaths.h"
 #include "TerDialogueGraphEditorTypes.h"
 #include "TerDialogueLocalizationAdapter.h"
+#include "NKMLocalizationPublishTransaction.h"
+#include "Internationalization/LocKeyFuncs.h"
 #include "TerDialogueTranslationStatus.h"
 #include "NKMLocalizationSettings.h"
+#include "NKMTextIdentityMigration.h"
+#include "NKMLocalizationValidator.h"
 #include "ObjectTools.h"
 #include "PropertyEditorModule.h"
 #include "Serialization/JsonSerializer.h"
@@ -87,11 +94,7 @@ namespace
 {
 	FString ResolveProjectPath(const FString& Path)
 	{
-		FString Resolved = FPaths::IsRelative(Path)
-			? FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Path)
-			: FPaths::ConvertRelativePathToFull(Path);
-		FPaths::NormalizeFilename(Resolved);
-		return Resolved;
+		return TerDialogueProjectPaths::Resolve(Path);
 	}
 
 	FString NodeTypeToString(const ETerDialogueNodeType NodeType)
@@ -134,17 +137,17 @@ namespace
 		}
 		TArray<FString> ArgumentNames;
 		Format.GetFormatArgumentNames(ArgumentNames);
-		TSet<FName> RequiredNames;
+		TSet<FString, FLocKeySetFuncs> RequiredNames;
 		for (const FString& ArgumentName : ArgumentNames)
 		{
-			RequiredNames.Add(FName(*ArgumentName));
+			RequiredNames.Add(ArgumentName);
 		}
 
-		TSet<FName> Names;
+		TSet<FString, FLocKeySetFuncs> Names;
 		TArray<TSharedPtr<FJsonValue>> Values;
 		for (const FTerDialogueFormatBinding& Binding : Bindings)
 		{
-			if (Binding.ArgumentName.IsNone() || Binding.ProviderId.IsNone() || Binding.ValueKey.IsNone()
+			if (Binding.ArgumentName.IsEmpty() || Binding.ProviderId.IsNone() || Binding.ValueKey.IsNone()
 				|| Names.Contains(Binding.ArgumentName))
 			{
 				OutError = TEXT("Format arguments require unique names, providers, and value keys.");
@@ -152,14 +155,14 @@ namespace
 			}
 			Names.Add(Binding.ArgumentName);
 			const TSharedRef<FJsonObject> Value = MakeShared<FJsonObject>();
-			Value->SetStringField(TEXT("name"), Binding.ArgumentName.ToString());
+			Value->SetStringField(TEXT("name"), Binding.ArgumentName);
 			Value->SetStringField(TEXT("type"), FormatArgumentTypeToString(Binding.ArgumentType));
 			Value->SetStringField(TEXT("provider"), Binding.ProviderId.ToString());
 			Value->SetStringField(TEXT("key"), Binding.ValueKey.ToString());
 			Values.Add(MakeShared<FJsonValueObject>(Value));
 		}
 		bool bArgumentsMatch = Names.Num() == RequiredNames.Num();
-		for (const FName RequiredName : RequiredNames)
+		for (const FString& RequiredName : RequiredNames)
 		{
 			bArgumentsMatch &= Names.Contains(RequiredName);
 		}
@@ -269,11 +272,29 @@ void STerDialogueGraphEditor::Construct(const FArguments& InArgs)
 			+ SHorizontalBox::Slot().AutoWidth().Padding(2.0f)
 			[
 				SNew(SButton)
+				.Text(LOCTEXT("PathSettings", "Path Settings"))
+				.OnClicked(this, &STerDialogueGraphEditor::HandlePathSettingsClicked)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2.0f)
+			[
+				SNew(SButton)
 				.Text(LOCTEXT("NewDialogueJson", "New JSON"))
 				.ToolTipText(LOCTEXT(
 					"NewDialogueJsonTooltip",
 					"Create a new Dialogue JSON inside a registered RuleSet source folder."))
 				.OnClicked(this, &STerDialogueGraphEditor::HandleNewClicked)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2.0f)
+			[
+				SNew(SButton).Text(LOCTEXT("DeleteSource", "Delete JSON"))
+				.IsEnabled_Lambda([this]() { return CurrentSource.IsValid(); })
+				.OnClicked(this, &STerDialogueGraphEditor::HandleDeleteSourceClicked)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2.0f)
+			[
+				SNew(SButton).Text(LOCTEXT("RestoreDeletedSource", "Restore Deleted JSON"))
+				.IsEnabled_Lambda([this]() { return !DeletedSourceBackupPath.IsEmpty(); })
+				.OnClicked(this, &STerDialogueGraphEditor::HandleRestoreDeletedSourceClicked)
 			]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(2.0f)
 			[
@@ -302,7 +323,7 @@ void STerDialogueGraphEditor::Construct(const FArguments& InArgs)
 				.Text(LOCTEXT("MigrateAllLegacyChoiceKeys", "Migrate Legacy Keys"))
 				.ToolTipText(LOCTEXT(
 					"MigrateAllLegacyChoiceKeysTooltip",
-					"Scan every registered Dialogue JSON and migrate legacy generated Choice localization keys. Creates .bak files, then recompiles Dialogue and localization data."))
+					"Preview and migrate generated Line/Choice keys. Back up JSON, PO and archives; preserve translations, then recompile Dialogue and String Tables."))
 				.OnClicked(this, &STerDialogueGraphEditor::HandleMigrateAllClicked)
 			]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(2.0f)
@@ -429,6 +450,16 @@ void STerDialogueGraphEditor::Construct(const FArguments& InArgs)
 						.ListItemsSource(&Sources)
 						.OnGenerateRow(this, &STerDialogueGraphEditor::GenerateSourceRow)
 						.OnMouseButtonDoubleClick(this, &STerDialogueGraphEditor::HandleSourceDoubleClicked)
+						.OnContextMenuOpening_Lambda([this]() -> TSharedPtr<SWidget>
+						{
+							const auto Selected = SourceList->GetSelectedItems();
+							if (Selected.Num() != 1) { return nullptr; }
+							const auto Item = Selected[0];
+							FMenuBuilder Menu(true, nullptr);
+							Menu.AddMenuEntry(LOCTEXT("DeleteSelectedSource", "Delete JSON"), LOCTEXT("DeleteSelectedSourceTooltip", "Remove this JSON with a recoverable backup; generated assets and translations remain."),
+								FSlateIcon(), FUIAction(FExecuteAction::CreateSP(this, &STerDialogueGraphEditor::DeleteSourceFromMenu, Item)));
+							return Menu.MakeWidget();
+						})
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(2.0f, 8.0f, 2.0f, 2.0f)
 					[
@@ -586,7 +617,28 @@ void STerDialogueGraphEditor::RefreshSources(const bool bCheckUnsavedChanges)
 		SourceList->RequestListRefresh();
 	}
 	RebuildLocalizationIndex();
+	if (!TerDialoguePathSettings::CheckInventory(RuleSet, RuleSetPath, !Sources.IsEmpty(), Error))
+	{
+		SetStatus(Error, true);
+		return;
+	}
 	SetStatus(FString::Printf(TEXT("Found %d Dialogue sources."), Sources.Num()));
+}
+
+FReply STerDialogueGraphEditor::HandlePathSettingsClicked()
+{
+	if (!ConfirmSaveOrDiscard(LOCTEXT("EditPathRules", "editing Dialogue path rules"))) return FReply::Handled();
+	const TWeakPtr<STerDialogueGraphEditor> WeakThis = SharedThis(this);
+	TerDialoguePathSettings::Open(GetDefault<UTerDialogueEditorSettings>()->RuleSetFile.FilePath,
+		[WeakThis](const FString& Path, FString& Error)
+		{
+			const auto Editor = WeakThis.Pin();
+			return Editor.IsValid()
+				&& Editor->ConfirmSaveOrDiscard(LOCTEXT("ApplyPathRules", "applying Dialogue path rules"))
+				&& Editor->PrepareFileForWrite(Path, Error);
+		},
+		[WeakThis]() { if (const auto Editor = WeakThis.Pin()) Editor->RefreshSources(false); });
+	return FReply::Handled();
 }
 
 void STerDialogueGraphEditor::OpenSource(
@@ -694,7 +746,11 @@ bool STerDialogueGraphEditor::LoadGraphFromSource(const FTerDialogueSourceItem& 
 		Node->PresentationCueTag = Data.PresentationCueTag;
 		Node->VoiceAsset = Data.VoiceAsset;
 		Node->MinimumDisplaySeconds = Data.MinimumDisplaySeconds;
+		Node->AdvancePolicy = Data.AdvancePolicy;
 		Node->ActionId = Data.ActionId;
+		Node->ActionTag = Data.ActionTag;
+		Node->ActionWaitPolicy = Data.ActionWaitPolicy;
+		Node->ActionTimeoutSeconds = Data.ActionTimeoutSeconds;
 		Node->SubDialogueAsset = Data.SubDialogueAsset;
 		for (const FTerDialogueMetadataValue& Parameter : Data.ActionData)
 		{
@@ -724,6 +780,7 @@ bool STerDialogueGraphEditor::LoadGraphFromSource(const FTerDialogueSourceItem& 
 			EditorCase.ConditionTag = RuntimeCase.Condition.ValueTag;
 			EditorCase.AllTags = RuntimeCase.Condition.AllTags;
 			EditorCase.AnyTags = RuntimeCase.Condition.AnyTags;
+			EditorCase.ConditionSource = RuntimeCase.Condition.Source;
 			EditorCase.NoneTags = RuntimeCase.Condition.NoneTags;
 			EditorCase.bNegate = RuntimeCase.Condition.bNegate;
 		}
@@ -996,6 +1053,8 @@ void STerDialogueGraphEditor::DuplicateSelectedNodes()
 
 bool STerDialogueGraphEditor::SaveCurrentSource(FString& OutError)
 {
+	FNKMLocalizationTargetLock TargetLock;
+	if (!TargetLock.Acquire(OutError)) { return false; }
 	if (!Graph.IsValid() || !CurrentSource.IsValid() || !GetCurrentRule())
 	{
 		OutError = TEXT("No Dialogue source is open.");
@@ -1101,6 +1160,8 @@ bool STerDialogueGraphEditor::PrepareFileForWrite(const FString& Path, FString& 
 
 bool STerDialogueGraphEditor::RestoreBackup(FString& OutError)
 {
+	FNKMLocalizationTargetLock TargetLock;
+	if (!TargetLock.Acquire(OutError)) { return false; }
 	if (!CurrentSource.IsValid())
 	{
 		OutError = TEXT("No Dialogue source is open.");
@@ -1150,10 +1211,9 @@ void STerDialogueGraphEditor::FocusNodeReferencedByError(const FString& Error)
 
 bool STerDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) const
 {
-	if (!Graph.IsValid() || Graph->DialogueId.IsNone()
-		|| !Graph->StyleTag.IsValid() || !Graph->EnterCueTag.IsValid() || !Graph->ExitCueTag.IsValid())
+	if (!Graph.IsValid() || Graph->DialogueId.IsNone())
 	{
-		OutError = TEXT("Dialogue identity and root presentation tags are required.");
+		OutError = TEXT("Dialogue identity is required.");
 		return false;
 	}
 
@@ -1203,9 +1263,9 @@ bool STerDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 	Root->SetStringField(TEXT("dialogueId"), Graph->DialogueId.ToString());
 	Root->SetStringField(TEXT("entryNodeId"), EntryNode->NodeId.ToString());
 	const TSharedRef<FJsonObject> RootPresentation = MakeShared<FJsonObject>();
-	RootPresentation->SetStringField(TEXT("styleTag"), Graph->StyleTag.ToString());
-	RootPresentation->SetStringField(TEXT("enterCueTag"), Graph->EnterCueTag.ToString());
-	RootPresentation->SetStringField(TEXT("exitCueTag"), Graph->ExitCueTag.ToString());
+	if (Graph->StyleTag.IsValid()) RootPresentation->SetStringField(TEXT("styleTag"), Graph->StyleTag.ToString());
+	if (Graph->EnterCueTag.IsValid()) RootPresentation->SetStringField(TEXT("enterCueTag"), Graph->EnterCueTag.ToString());
+	if (Graph->ExitCueTag.IsValid()) RootPresentation->SetStringField(TEXT("exitCueTag"), Graph->ExitCueTag.ToString());
 	Root->SetObjectField(TEXT("presentation"), RootPresentation);
 
 	TArray<TSharedPtr<FJsonValue>> JsonNodes;
@@ -1221,9 +1281,14 @@ bool STerDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 			break;
 		case ETerDialogueNodeType::Line:
 		{
-			if (Node->SpeakerId.IsNone() || Node->TextId.IsNone() || Node->SourceText.IsEmpty() || !Node->EmotionTag.IsValid())
+			if (!FNKMLocalizationValidator::IsValidTextKey(Node->TextId.ToString()))
 			{
-				OutError = FString::Printf(TEXT("Line '%s' requires speaker, text identity, source, and emotion."), *Node->NodeId.ToString());
+				OutError = FString::Printf(TEXT("Line '%s' TextId must be an ASCII segmented identifier. Use Migrate Legacy Keys for old generated GUIDs."), *Node->NodeId.ToString());
+				return false;
+			}
+			if (Node->SpeakerId.IsNone() || Node->TextId.IsNone() || Node->SourceText.IsEmpty())
+			{
+				OutError = FString::Printf(TEXT("Line '%s' requires speaker, text identity, and source."), *Node->NodeId.ToString());
 				return false;
 			}
 			JsonNode->SetStringField(TEXT("speakerId"), Node->SpeakerId.ToString());
@@ -1237,7 +1302,7 @@ bool STerDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 			}
 			JsonNode->SetObjectField(TEXT("text"), Text);
 			const TSharedRef<FJsonObject> Presentation = MakeShared<FJsonObject>();
-			Presentation->SetStringField(TEXT("emotion"), Node->EmotionTag.ToString());
+			if (Node->EmotionTag.IsValid()) Presentation->SetStringField(TEXT("emotion"), Node->EmotionTag.ToString());
 			if (Node->PresentationCueTag.IsValid())
 			{
 				Presentation->SetStringField(TEXT("presentationCue"), Node->PresentationCueTag.ToString());
@@ -1249,6 +1314,8 @@ bool STerDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 			Presentation->SetStringField(TEXT("textFormat"),
 				Node->TextFormat == ETerDialogueEditorTextFormat::RichText ? TEXT("RichText") : TEXT("Plain"));
 			JsonNode->SetObjectField(TEXT("presentation"), Presentation);
+			JsonNode->SetStringField(TEXT("advancePolicy"),
+				Node->AdvancePolicy == ETerDialogueAdvancePolicy::Timed ? TEXT("Timed") : TEXT("Manual"));
 			if (Node->VoiceAsset.IsValid())
 			{
 				JsonNode->SetStringField(TEXT("voiceAsset"), Node->VoiceAsset.ToString());
@@ -1280,7 +1347,8 @@ bool STerDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 				const TSharedRef<FJsonObject> JsonCase = MakeShared<FJsonObject>();
 				JsonCase->SetStringField(TEXT("caseId"), BranchCase.CaseId.ToString());
 				const TSharedRef<FJsonObject> Condition = MakeShared<FJsonObject>();
-				Condition->SetStringField(TEXT("source"), TEXT("TargetPlayerASC"));
+				Condition->SetStringField(TEXT("source"), BranchCase.ConditionSource == ETerDialogueConditionSource::DialogueContextTags
+					? TEXT("DialogueContextTags") : TEXT("TargetPlayerASC"));
 				Condition->SetBoolField(TEXT("negate"), BranchCase.bNegate);
 				if (BranchCase.ConditionType == ETerDialogueEditorConditionType::GameplayTag)
 				{
@@ -1342,6 +1410,11 @@ bool STerDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 			TArray<TSharedPtr<FJsonValue>> JsonChoices;
 			for (const FTerDialogueEditorChoice& Choice : Node->Choices)
 			{
+				if (!FNKMLocalizationValidator::IsValidTextKey(Choice.TextId.ToString()))
+				{
+					OutError = FString::Printf(TEXT("Choice '%s' TextId must be an ASCII segmented identifier. Use Migrate Legacy Keys for old generated keys."), *Choice.ChoiceId.ToString());
+					return false;
+				}
 				if (Choice.ChoiceId.IsNone() || Choice.TextId.IsNone() || Choice.SourceText.IsEmpty()
 					|| ChoiceIds.Contains(Choice.ChoiceId))
 				{
@@ -1374,12 +1447,19 @@ bool STerDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 			break;
 		case ETerDialogueNodeType::Action:
 		{
-			if (Node->ActionId.IsNone())
+			if (Node->ActionId.IsNone() && !Node->ActionTag.IsValid())
 			{
 				OutError = FString::Printf(TEXT("Action '%s' requires an ActionId."), *Node->NodeId.ToString());
 				return false;
 			}
 			JsonNode->SetStringField(TEXT("actionId"), Node->ActionId.ToString());
+			if (Node->ActionTag.IsValid())
+			{
+				JsonNode->SetStringField(TEXT("actionTag"), Node->ActionTag.ToString());
+				JsonNode->SetStringField(TEXT("waitPolicy"), Node->ActionWaitPolicy == ETerDialogueActionWaitPolicy::WaitForCompletion
+					? TEXT("WaitForCompletion") : TEXT("FireAndForget"));
+				JsonNode->SetNumberField(TEXT("timeoutSeconds"), Node->ActionTimeoutSeconds);
+			}
 			if (!Node->ActionParameters.IsEmpty())
 			{
 				const TSharedRef<FJsonObject> Parameters = MakeShared<FJsonObject>();
@@ -1743,10 +1823,11 @@ void STerDialogueGraphEditor::ProcessExternalSourceChange()
 
 bool STerDialogueGraphEditor::CompileDialogueSources(const bool bAllSources, FString& OutError)
 {
+	FNKMLocalizationPublishTransaction Publication;
 	TArray<FTerDialogueCompileOutput> Outputs;
 	if (bAllSources)
 	{
-		if (!FTerDialogueCompiler::CompileRuleSet(RuleSet, Outputs, OutError))
+		if (!FTerDialogueCompiler::CompileRuleSet(RuleSet, Outputs, OutError, &Publication))
 		{
 			return false;
 		}
@@ -1760,12 +1841,13 @@ bool STerDialogueGraphEditor::CompileDialogueSources(const bool bAllSources, FSt
 		}
 		FTerDialogueCompileOutput& Output = Outputs.AddDefaulted_GetRef();
 		if (!FTerDialogueCompiler::CompileSource(
-			RuleSet, CurrentSource->RuleIndex, CurrentSource->Path, Output, OutError))
+			RuleSet, CurrentSource->RuleIndex, CurrentSource->Path, Output, OutError, &Publication))
 		{
 			return false;
 		}
 	}
-	return FTerDialogueLocalizationAdapter::Sync(RuleSet, Outputs, true, OutError);
+	if (!FTerDialogueLocalizationAdapter::Sync(RuleSet, Outputs, true, OutError, &Publication)) { return false; }
+	return Publication.Commit(&OutError);
 }
 
 const FTerDialogueRule* STerDialogueGraphEditor::GetCurrentRule() const
@@ -2242,6 +2324,8 @@ FReply STerDialogueGraphEditor::HandleNewClicked()
 
 	FString SourceText;
 	FString Error;
+	FNKMLocalizationTargetLock TargetLock;
+	if (!TargetLock.Acquire(Error)) { SetStatus(Error, true); return FReply::Handled(); }
 	if (!FTerDialogueCompiler::BuildStarterSource(DialogueId, SourceText, Error))
 	{
 		SetStatus(Error, true);
@@ -2338,6 +2422,108 @@ FReply STerDialogueGraphEditor::HandleCompileClicked()
 	return FReply::Handled();
 }
 
+FReply STerDialogueGraphEditor::HandleDeleteSourceClicked()
+{
+	if (!CurrentSource.IsValid() || !GetCurrentRule()
+		|| !ConfirmSaveOrDiscard(LOCTEXT("DeleteJsonAction", "deleting this Dialogue JSON")))
+	{
+		return FReply::Handled();
+	}
+	const FString Path = ResolveProjectPath(CurrentSource->Path);
+	const FString Root = ResolveProjectPath(GetCurrentRule()->SourceRoot);
+	if (!FPaths::IsUnderDirectory(Path, Root) || !FPaths::IsUnderDirectory(Path, FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()))
+		|| FPaths::GetExtension(Path) != TEXT("json"))
+	{
+		SetStatus(TEXT("Delete refused: source must be a JSON inside its registered project source root."), true);
+		return FReply::Handled();
+	}
+	if (FMessageDialog::Open(EAppMsgType::YesNo, FText::FromString(FString::Printf(
+		TEXT("Remove this source JSON?\n%s\n\nA recoverable copy will be kept in Saved/TerDialogue/Deleted. Generated assets and translations are retained; review references using Clean Stale Assets separately."), *Path))) != EAppReturnType::Yes)
+	{
+		return FReply::Handled();
+	}
+	FString Error;
+	if (!PrepareFileForWrite(Path, Error)) { SetStatus(Error, true); return FReply::Handled(); }
+	const FString Backup = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir())
+		/ TEXT("TerDialogue/Deleted") / FGuid::NewGuid().ToString(EGuidFormats::Digits) / FPaths::GetCleanFilename(Path);
+	if (!IFileManager::Get().MakeDirectory(*FPaths::GetPath(Backup), true)
+		|| IFileManager::Get().Copy(*Backup, *Path, false, false) != COPY_OK)
+	{
+		SetStatus(TEXT("Could not create deletion backup; original JSON was retained."), true);
+		return FReply::Handled();
+	}
+	StopWatchingCurrentSource();
+	FNKMLocalizationPublishTransaction Deletion;
+	const FString RuleSetPath = GetDefault<UTerDialogueEditorSettings>()->RuleSetFile.FilePath;
+	const FString InventoryPath = ResolveProjectPath(RuleSetPath) + TEXT(".inventory.json");
+	if (!Deletion.CaptureFile(Path, Error, true) || !Deletion.CaptureFile(InventoryPath, Error, true) || !PrepareFileForWrite(InventoryPath, Error)
+		|| !TerDialoguePathSettings::ForgetSource(*GetCurrentRule(), Path, RuleSetPath, Error))
+	{
+		StartWatchingCurrentSource();
+		SetStatus(Error, true);
+		return FReply::Handled();
+	}
+	// Inventory was already changed by ForgetSource. Record it before deletion,
+	// so a failed delete restores our own inventory change rather than preserving
+	// it as an external edit.
+	if (!Deletion.RecordFileWrite(InventoryPath, Error))
+	{ StartWatchingCurrentSource(); SetStatus(Error, true); return FReply::Handled(); }
+	if (!IFileManager::Get().Delete(*Path, true, false))
+	{
+		StartWatchingCurrentSource();
+		SetStatus(TEXT("Could not remove source JSON; recovery copy is available at: ") + Backup, true);
+		return FReply::Handled();
+	}
+	if (!Deletion.RecordFileWrite(Path, Error) || !Deletion.RecordFileWrite(InventoryPath, Error) || !Deletion.Commit(&Error))
+	{ StartWatchingCurrentSource(); SetStatus(Error, true); return FReply::Handled(); }
+	DeletedSourcePath = Path;
+	DeletedSourceBackupPath = Backup;
+	if (Graph.IsValid()) { Graph->RemoveOnGraphChangedHandler(GraphChangedHandle); }
+	GraphChangedHandle.Reset();
+	GraphEditor.Reset();
+	Graph.Reset();
+	CurrentSource.Reset();
+	DetailsView->SetObject(nullptr);
+	GraphHost->SetContent(SNew(STextBlock).Text(LOCTEXT("DeletedGraph", "Source removed. Use Restore Deleted JSON to recover it.")));
+	if (Palette.IsValid()) { Palette->SetGraph(nullptr); }
+	bSemanticDirty = bLayoutDirty = bChoiceKeyMigrationPending = bExternalChangePending = false;
+	RefreshSources(false);
+	SetStatus(TEXT("JSON removed; recovery copy: ") + Backup);
+	return FReply::Handled();
+}
+
+void STerDialogueGraphEditor::DeleteSourceFromMenu(TSharedPtr<FTerDialogueSourceItem> Item)
+{
+	if (CurrentSource != Item) { OpenSource(Item); }
+	if (CurrentSource == Item) { HandleDeleteSourceClicked(); }
+}
+
+FReply STerDialogueGraphEditor::HandleRestoreDeletedSourceClicked()
+{
+	if (DeletedSourceBackupPath.IsEmpty()) { return FReply::Handled(); }
+	if (IFileManager::Get().FileExists(*DeletedSourcePath))
+	{
+		SetStatus(TEXT("Restore refused: a JSON already exists at the original path."), true);
+		return FReply::Handled();
+	}
+	if (!IFileManager::Get().MakeDirectory(*FPaths::GetPath(DeletedSourcePath), true)
+		|| IFileManager::Get().Copy(*DeletedSourcePath, *DeletedSourceBackupPath, false, false) != COPY_OK)
+	{
+		SetStatus(TEXT("Restore failed; the recovery copy was retained."), true);
+		return FReply::Handled();
+	}
+	const FString RestoredPath = DeletedSourcePath;
+	DeletedSourcePath.Reset();
+	DeletedSourceBackupPath.Reset();
+	RefreshSources(false);
+	for (const auto& Source : Sources)
+	{
+		if (FPaths::IsSamePath(Source->Path, RestoredPath)) { OpenSource(Source); break; }
+	}
+	SetStatus(TEXT("Restored JSON: ") + RestoredPath);
+	return FReply::Handled();
+}
+
 FReply STerDialogueGraphEditor::HandleMigrateAllClicked()
 {
 	if (!ConfirmSaveOrDiscard(LOCTEXT("MigrateAllDialogueSourcesAction", "migrating all Dialogue sources")))
@@ -2352,6 +2538,8 @@ FReply STerDialogueGraphEditor::HandleMigrateAllClicked()
 		int32 MigratedKeyCount = 0;
 	};
 	TArray<FMigrationFile> FilesToMigrate;
+	TArray<FNKMLocalizationFileChange> Changes;
+	TArray<FNKMTextIdentityRedirect> Redirects;
 	int32 TotalMigratedKeyCount = 0;
 	for (const TSharedPtr<FTerDialogueSourceItem>& Source : Sources)
 	{
@@ -2392,21 +2580,87 @@ FReply STerDialogueGraphEditor::HandleMigrateAllClicked()
 				return FReply::Handled();
 			}
 			FilesToMigrate.Add({Source->Path, MoveTemp(MigratedJson), MigratedKeyCount});
+			const FString& UpdatedJson = FilesToMigrate.Last().MigratedJson;
+			Changes.Add({Source->Path, SourceJson, UpdatedJson});
+			TArray<FTerDialogueLocalizationSourceRecord> OriginalRecords;
+			if (!FTerDialogueCompiler::ParseSource(SourceJson, RuleSet.Rules[Source->RuleIndex],
+				*ValidationAsset, SpeakerIds, OriginalRecords, Error))
+			{
+				SetStatus(Error, true); return FReply::Handled();
+			}
+			for (int32 Index = 0; Index < OriginalRecords.Num(); ++Index)
+			{
+				if (LocalizationRecords.IsValidIndex(Index) && OriginalRecords[Index].TextId != LocalizationRecords[Index].TextId)
+				{
+					Redirects.Add({OriginalRecords[Index].Domain.ToString(), OriginalRecords[Index].TextId.ToString(),
+						LocalizationRecords[Index].Domain.ToString(), LocalizationRecords[Index].TextId.ToString(), OriginalRecords[Index].Source});
+				}
+			}
 			TotalMigratedKeyCount += MigratedKeyCount;
 		}
 	}
 
 	if (FilesToMigrate.IsEmpty())
 	{
-		SetStatus(FString::Printf(TEXT("Migration scan complete: %d source(s), no legacy Choice keys."), Sources.Num()));
+		SetStatus(FString::Printf(TEXT("Migration scan complete: %d source(s), no legacy generated Line/Choice keys."), Sources.Num()));
 		return FReply::Handled();
+	}
+	FString PlanError;
+	if (!FNKMTextIdentityMigration::Plan(ResolveProjectPath(GetDefault<UNKMLocalizationSettings>()->GetNormalizedLocalizationTargetRoot()),
+		Redirects, Changes, PlanError))
+	{
+		SetStatus(PlanError, true); return FReply::Handled();
+	}
+	// Rename the authoritative localization entries too; otherwise invalid old keys survive Sync.
+	TSet<FString> LocalizationSources;
+	for (const auto& Rule : RuleSet.Rules) { LocalizationSources.Add(ResolveProjectPath(Rule.LocalizationSourcePath)); }
+	for (const FString& Path : LocalizationSources)
+	{
+		if (!IFileManager::Get().FileExists(*Path)) { continue; }
+		FNKMLocalizationFileChange Change;
+		Change.Path = Path;
+		TSharedPtr<FJsonObject> Root;
+		if (!FFileHelper::LoadFileToString(Change.Original, *Path)
+			|| !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Change.Original), Root) || !Root.IsValid())
+		{ SetStatus(TEXT("Cannot read localization source: ") + Path, true); return FReply::Handled(); }
+		const TArray<TSharedPtr<FJsonValue>>* Tables = nullptr;
+		bool bChanged = false;
+		if (Root->TryGetArrayField(TEXT("tables"), Tables))
+		{
+			for (const auto& TableValue : *Tables)
+			{
+				auto Table = TableValue->AsObject();
+				const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
+				FString Namespace;
+				if (!Table.IsValid() || !Table->TryGetStringField(TEXT("id"), Namespace) || !Table->TryGetArrayField(TEXT("entries"), Entries)) { continue; }
+				TSet<FString> Keys;
+				for (const auto& EntryValue : *Entries)
+				{
+					auto Entry = EntryValue->AsObject();
+					FString Key;
+					if (!Entry.IsValid() || !Entry->TryGetStringField(TEXT("key"), Key)) { continue; }
+					for (const auto& Redirect : Redirects)
+					{
+						if (Namespace == Redirect.FromNamespace && Key == Redirect.FromKey)
+						{ Key = Redirect.ToKey; Entry->SetStringField(TEXT("key"), Key); bChanged = true; break; }
+					}
+					if (Keys.Contains(Key)) { SetStatus(TEXT("Key migration collision: ") + Key, true); return FReply::Handled(); }
+					Keys.Add(Key);
+				}
+			}
+		}
+		if (bChanged)
+		{
+			FJsonSerializer::Serialize(Root.ToSharedRef(), TJsonWriterFactory<>::Create(&Change.Updated));
+			Changes.Add(MoveTemp(Change));
+		}
 	}
 	if (FMessageDialog::Open(
 		EAppMsgType::YesNo,
 		FText::Format(
 			LOCTEXT(
 				"ConfirmMigrateAllDialogueSources",
-				"Migrate {0} legacy Choice localization key(s) in {1} Dialogue source file(s)? Recovery .bak files will be created before writing."),
+				"Migrate {0} generated localization key(s) in {1} Dialogue source file(s)? PO/archive translations will be copied to the new identities. All changed files are backed up in Saved/NKMLocalization/Migrations."),
 			FText::AsNumber(TotalMigratedKeyCount),
 			FText::AsNumber(FilesToMigrate.Num()))) != EAppReturnType::Yes)
 	{
@@ -2415,7 +2669,7 @@ FReply STerDialogueGraphEditor::HandleMigrateAllClicked()
 	}
 
 	FString Error;
-	for (const FMigrationFile& File : FilesToMigrate)
+	for (const auto& File : Changes)
 	{
 		if (!PrepareFileForWrite(File.Path, Error))
 		{
@@ -2423,35 +2677,20 @@ FReply STerDialogueGraphEditor::HandleMigrateAllClicked()
 			return FReply::Handled();
 		}
 	}
-	for (const FMigrationFile& File : FilesToMigrate)
-	{
-		const FString BackupPath = File.Path + TEXT(".bak");
-		const FString TemporaryPath = File.Path + TEXT(".tmp");
-		if (IFileManager::Get().Copy(*BackupPath, *File.Path, true, true) != COPY_OK
-			|| !FFileHelper::SaveStringToFile(
-				File.MigratedJson,
-				*TemporaryPath,
-				FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
-			|| !IFileManager::Get().Move(*File.Path, *TemporaryPath, true, true))
-		{
-			IFileManager::Get().Delete(*TemporaryPath);
-			SetStatus(FString::Printf(
-				TEXT("Failed to migrate '%s'. Restore affected files from their .bak copies."),
-				*File.Path), true);
-			return FReply::Handled();
-		}
-	}
+	FString BackupRoot;
+	if (!FNKMTextIdentityMigration::Apply(Changes, BackupRoot, Error))
+	{ SetStatus(Error, true); return FReply::Handled(); }
 
 	if (!CompileDialogueSources(true, Error))
 	{
 		SetStatus(FString::Printf(
-			TEXT("Migrated source keys, but compile/sync failed: %s. Recovery .bak files are available."),
-			*Error), true);
+			TEXT("Migrated source keys, but compile/sync failed: %s. Backups: %s"),
+			*Error, *BackupRoot), true);
 		return FReply::Handled();
 	}
 	RefreshSources(false);
 	SetStatus(FString::Printf(
-		TEXT("Migrated %d legacy Choice key(s) in %d file(s); Dialogue assets and localization were rebuilt."),
+		TEXT("Migrated %d generated key(s) in %d file(s); Dialogue assets and localization were rebuilt. Run Build All to rebuild LocRes."),
 		TotalMigratedKeyCount,
 		FilesToMigrate.Num()));
 	return FReply::Handled();

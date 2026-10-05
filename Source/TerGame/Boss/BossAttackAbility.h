@@ -1,0 +1,149 @@
+#pragma once
+
+#include "AbilitySystem/TerGameplayAbility.h"
+#include "GameplayEffectTypes.h"
+#include "Boss/BossPrepareMovement.h"
+#include "BossAttackAbility.generated.h"
+
+class UAnimMontage;
+class UAbilityTask_ApplyRootMotionConstantForce;
+class UAbilityTask_ApplyRootMotionJumpForce;
+
+UENUM(BlueprintType)
+enum class EBossAttackPhase : uint8 { Inactive, Preparation, Windup, Active, Recovery };
+
+// Montage 공격의 공통 실행 기반. 준비 이동/특수 판정은 파생 Ability에서 확장한다.
+UCLASS(Abstract, Blueprintable)
+class TERGAME_API UBossAttackAbility : public UTerGameplayAbility
+{
+	GENERATED_BODY()
+
+public:
+	UBossAttackAbility();
+	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
+	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
+	TObjectPtr<UAnimMontage> AttackMontage;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
+	bool bTrackDuringWindup = true;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss")
+	EBossAttackPhase AttackPhase = EBossAttackPhase::Inactive;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|Combat")
+	bool bParryWindowOpen = false;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Combat")
+	TSubclassOf<UGameplayEffect> DamageEffect;
+
+	// 배열 순서대로 범위가 맞는 준비 동작 하나를 선택한다. 도약 중에는 다시 선택하지 않는다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Preparation")
+	TArray<FBossPrepareOption> PrepareOptions;
+
+	// Purpose=Reposition일 때 AttackMontage를 독립 도약으로 재생한다. 거리 0은 기존 몽타주만 재생.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Reposition")
+	EBossPrepareMove RepositionMove = EBossPrepareMove::FrontHop;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Reposition", meta=(ClampMin="0"))
+	float RepositionMoveDistance = 0.0f;
+
+	// 준비 이동이 필요한 공격만 지정한다. 가까운 타겟에게 준비 동작 후 본 공격을 재검사한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Preparation")
+	TObjectPtr<UAnimMontage> PreparationMontage;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Preparation", meta=(ClampMin="0"))
+	float PreparationMaxTargetDistance = 300.0f;
+
+	// 0이면 수치 이동을 사용하지 않는다. cm/s이며 Notify Movement 구간 동안만 적용한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Movement", meta=(ClampMin="0"))
+	float MovementSpeed = 0.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Movement")
+	FVector MovementDirection = FVector::ForwardVector;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Preparation", meta=(ClampMin="0"))
+	float PreparationMovementSpeed = 0.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Preparation")
+	FVector PreparationMovementDirection = -FVector::ForwardVector;
+
+	// -1은 보스 공통 회전 속도. MaxAngle은 한 추적 구간에서 누적 회전할 수 있는 각도다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Tracking", meta=(ClampMin="-1"))
+	float TrackingTurnSpeed = -1.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Tracking", meta=(ClampMin="0", ClampMax="180"))
+	float TrackingMaxAngle = 60.0f;
+
+	bool CanPrepareAtDistance(float Distance) const;
+
+	// Montage Notify가 보내는 Boss.Event 하위 이벤트.
+	UFUNCTION(BlueprintImplementableEvent, Category="Boss")
+	void OnAttackEvent(const FGameplayEventData& EventData);
+
+	// 같은 접촉으로 피해/방어를 처리한다. bCanBeParried는 해당 공격 프로필의 허용값이다.
+	UFUNCTION(BlueprintImplementableEvent, Category="Boss|Combat")
+	void OnAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeParried);
+
+	// 취소로 Window End Notify가 생략되어도 파생 BP에서 판정/추가 상태를 정리한다.
+	UFUNCTION(BlueprintImplementableEvent, Category="Boss")
+	void OnAttackFinished(bool bWasCancelled);
+
+protected:
+	// C++ 파생 Ability용 이벤트 연결점. BP의 OnAttackEvent보다 먼저 호출된다.
+	virtual void HandleBossEvent(const FGameplayEventData& EventData) {}
+
+private:
+	UFUNCTION()
+	void HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeParried);
+
+	UFUNCTION()
+	void HandleAttackTraceWindow(bool bActive);
+
+	const FBossPrepareOption* FindPrepareOption(float Distance) const;
+	void StartPrepareLeap();
+	void StopPrepareLeap();
+	UFUNCTION()
+	void OnPrepareLeapFinished();
+	void OnPrepareLeapTimeout();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAbilityTask_ApplyRootMotionJumpForce> PrepareJumpTask;
+	FBossLeapParams PrepareLeapParams;
+	FVector PrepareDirection = FVector::ZeroVector;
+	FTimerHandle PrepareLeapTimeout;
+	bool bLeapMontage = false;
+	bool bLeapStarted = false;
+
+	void PlayPatternMontage(UAnimMontage* Montage, bool bPreparation);
+	void StartAttackMontage();
+	void StartPatternMovement();
+	void StopPatternMovement();
+
+	UFUNCTION()
+	void OnPreparationCompleted();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAbilityTask_ApplyRootMotionConstantForce> MovementTask;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> PlayingMontage;
+	bool bPlayingPreparation = false;
+	UFUNCTION()
+	void OnMontageCompleted();
+
+	UFUNCTION()
+	void OnMontageCancelled();
+
+	UFUNCTION()
+	void OnGameplayEvent(FGameplayEventData EventData);
+
+	bool bPreviousOrientRotationToMovement = false;
+	bool bPreviousUseControllerDesiredRotation = false;
+	bool bPreviousUseControllerRotationYaw = false;
+	bool bMovementPolicySaved = false;
+	bool bEndingAttack = false;
+};

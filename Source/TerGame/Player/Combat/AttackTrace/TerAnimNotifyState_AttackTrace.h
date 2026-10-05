@@ -1,0 +1,43 @@
+#pragma once
+
+#include "Animation/AnimNotifies/AnimNotifyState.h"
+#include "TerAttackTraceTypes.h"
+#include "TerAnimNotifyState_AttackTrace.generated.h"
+
+class UTerAttackTraceComponent;
+class UTerAttackTraceData;
+
+UCLASS(meta=(DisplayName="Ter Attack Trace"))
+class TERGAME_API UTerAnimNotifyState_AttackTrace : public UAnimNotifyState
+{
+	GENERATED_BODY()
+
+public:
+	UTerAnimNotifyState_AttackTrace();
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace")
+	TObjectPtr<UTerAttackTraceData> TraceData;
+
+	// Offsets are relative to each weapon socket's local transform.
+	UPROPERTY(EditAnywhere, Category="Attack Trace|Offsets", meta=(Units="cm"))
+	FVector BaseOffset = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, Category="Attack Trace|Offsets", meta=(Units="cm"))
+	FVector TipOffset = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, Category="Attack Trace|Preview")
+	FName PreviewAttachSocket = TEXT("weapon_rSocket");
+
+	UPROPERTY(EditAnywhere, Category="Attack Trace|Debug")
+	FTerAttackTraceDebugSettings DebugSettings;
+
+	virtual void NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
+		float TotalDuration, const FAnimNotifyEventReference& EventReference) override;
+	virtual void NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
+		float FrameDeltaTime, const FAnimNotifyEventReference& EventReference) override;
+	virtual void NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
+		const FAnimNotifyEventReference& EventReference) override;
+
+private:
+	UTerAttackTraceComponent* FindTraceComponent(USkeletalMeshComponent* MeshComp) const;
+};

@@ -1,0 +1,600 @@
+# 락온 대상 정보 HUD — 개발 진행도
+
+기준일: 2026-10-03. 현재 요구사항은 [인수인계](01_Requirements_Handoff.ko.md),
+코드 계약은 [AI 개발 명세](02_AI_Implementation_Spec.ko.md)를 따른다.
+이 문서는 완료 상태와 검증 근거를 기록한다. 과거 규칙은 현재 요구사항이 아니다.
+
+## 현재 단계
+
+| 단계 | 구현 | 검증 |
+|---|---|---|
+| P0 | 완료: 정보 공급·대상 연결 | 빌드·컴포넌트 데이터 검증 통과 |
+| P1 | 구현 완료: 바운드·정적 표식·이름/체력·Tab·현재 배치 | DLL 빌드 통과. 최신 플레이어 회피/세로 보정 PIE와 최종 시각 검증 남음 |
+| P2 | 구현 완료: 전체 적 MID 표식·리드라인·시간 제어 | P3 통합 DLL 빌드 및 재표시 PIE 통과. Curve/각도 경계·최종 시각 검증 남음 |
+| P3 | 구현 완료: 소켓 구간 장갑·독립 항목·우선순위 배치 | DLL 및 PIE 바운드·높이/회피·체력·토글·해제 통과. 최종 시각·Cook 검증 남음 |
+| P4 | 일부 구현: 지속 표시 중앙 상단 TargetInfo | C++ 컴파일 통과. DLL/PIE 및 화살표·정밀 근평면 처리 남음 |
+| P5 | 미착수 | 파괴·삭제 자동 정리·러프 락온의 HUD 연동 미구현 |
+
+## 완료한 코드와 에셋
+
+- TerTargetInfoComponent: 전체/장갑 이름·러프 체력·추적 메시·변경 이벤트·소켓 구간 바운드·인덱스별 캐시. Tick 없음.
+- TerTargetArmorComponent 클래스/파일 및 내부 장갑 컴포넌트 생성은 제거했다.
+- TerTargetInfoWidget: 약한 대상 참조·구독·MID 연출·리드라인·데이터 자동 갱신·Tab·프레임 배치.
+- `/Game/Ter/UI/TargetInfo/WBP_TargetInfoHUD`: 현재 Overlay → InfoContent → 이름·체력바. Canvas → InfoPanel 구조도 지원하며 체력 수치 TextBlock은 선택적이다.
+- 기존 TerUI 기반과 모듈 의존성을 사용한다. Experience 등록/GAS 연동은 자동 변경하지 않았다.
+
+현재 배치는 최초 우상단 → 수평 정적 유지/초과분 보정 → 독립 세로 상단 보정 → 두 캐릭터 접촉 밀어내기다.
+접촉 자체를 숨김 사유로 사용하지 않는다. 공간 부족·무효 바운드·전체 화면 이탈 시 전체 TargetInfo는 중앙 상단으로 전환하고 Armor 정보는 숨긴다.
+
+### 최근 변경의 현재 계약
+
+- TargetInfoComponent 하나의 Armor List에 장갑 이름·러프 HP·시작/종료 본·소켓·최소 크기를 직접 입력. 별도 소스 생성/주입 없이 이 배열 자체를 읽는다.
+- Target/Armor 머티리얼 색상·알파 유지. 공유 선 두께는 최소 0.1px.
+- 리드라인은 선택한 상단/하단 가장자리를 따라 반대편 끝까지 연결. 좌우·상하 변경은 보간.
+- Target/Armor의 Widget Line Placement enum은 독립 설정. 위젯 위=하단 연결, 위젯 아래=상단 연결.
+- Tab 토글은 최초 intro를 반복하지 않으며 Armor별 최대 0.06초 시간차. 끄기는 블링크 후 Hidden.
+- 과거 DLL/PIE 검증 결과는 당시 구현에만 적용한다. 최신 변경의 적용·검증 여부는 마지막 정리 항목을 따른다.
+
+## 검증 근거
+
+| 범위 | 실제 확인 | 적용 범위/제한 |
+|---|---|---|
+| P0 | 체력 상한·음수·최대값 보정, 이름 변경, 이벤트 3회, 구독 해제, 빈 메시 목록 | 실제 컴포넌트 commandlet 검증 |
+| P1 데이터 | 이름 P1 Target, 체력 75/100→25/100, ProgressBar 0.75→0.25 | 데이터 갱신·BindWidget 검증. 최신 배치 시각 검증과 별개 |
+| 대상 연결 | Clear 후 표식 무효·이름 공백·체력 0, 이전 대상 이벤트 미반영, 재연결 | P1 PIE 검증 |
+| Tab | IA_LockOn 매핑, WBP 기본값 저장, 사용자 동작 확인 | 2026-10-03 확인 |
+| 과거 거리 보정 | 실제 간격 224.66498→200.00001px, 이동량 24.66497px, 중간 위치 416개 | 플레이어 회피/세로 독립 보정 추가 전 2D 거리 버전 |
+| 과거 접촉 | CONTACT_PUSH_VISIBLE_PASS: 접촉 후 표시 상태·비겹침 | 최신 두 캐릭터 회피 검증을 대체하지 않음 |
+| 최신 기능 구현 | 단일 파일 C++ 컴파일, TerGame 모듈 DLL 링크 성공 | 수평/높이/플레이어 회피 기능 구현에 대한 빌드 근거 |
+| 이번 코드 정리 | TerTargetInfoWidget.cpp 단일 파일 C++ 컴파일 성공, diff 검사 통과 | 겹침 판정 공통화·명명/주석 정리. 이번 정리 후 DLL 링크/PIE는 별도 실행하지 않음 |
+
+P0 스크립트/로그: `Saved/Automation/TargetInfoP0Smoke.py`,
+`Saved/Logs/TargetInfoP0SmokeVerified.log`의 `TARGET_INFO_P0_SMOKE_PASS`.
+초기 P1 로그: `Saved/Logs/TargetInfoP1Editor.log`의 P1_DATA_PASS,
+P1_MOVEMENT_PASS, P1_CLEAR_RECONNECT_PASS. 초기 이동 검증은 당시의 Y 고정 구현에만 해당한다.
+
+230px를 예상한 이동 입력은 원근 투영 후 실제 간격이 224.66498px이었다.
+초과분 보정 검증은 예상 입력이 아닌 실제 화면 바운드를 기준으로 계산했다.
+STICKY_FOLLOW_PASS는 속도 0의 위치 변경 검사였으며 연속 보간의 근거가 아니다.
+
+## 변경 이력 요약
+
+| 날짜 | 변경 |
+|---|---|
+| 2026-10-02 | P0 정보 공급/연결 및 3종 문서, 초기 P1 바운드/표식/WBP/데이터 구현 |
+| 2026-10-03 | Tab 토글. 미할당 ToggleInputAction을 IA_LockOn에 연결하여 해결 |
+| 2026-10-03 | 최초 화면 Y 고정·상단 중앙 추적·근접 목적지 추적·접촉 숨김 규칙을 순차 폐기 |
+| 2026-10-03 | 최종 수평 초과분 보정·세로 상단 보정·몬스터/플레이어 최소 밀어내기로 통합 |
+| 2026-10-03 | 코드의 겹침 검사 중복과 이름/주석 정리, 3종 문서를 현재 계약 중심으로 통합 |
+
+## 남은 P1 검증
+
+- 최신 수평 초과분 보정과 작은 이동/반대편 배치 유지.
+- 몬스터 높이 변화·상단 공간 부족·복구의 세로 보간.
+- 몬스터 접촉, 플레이어 접촉, 두 캐릭터 동시 접촉에서 최소 이동과 표시 유지.
+- 공간 부족 후 재표시, DPI/해상도 변경, Tab 숨김/재표시와 입력 중복 여부.
+- 최종 색상·선 두께·가독성·보간 품질을 실제 화면에서 확인.
+
+과거 오프스크린 캡처는 검은 이미지였으므로 시각 검증 성공으로 기록하지 않았다.
+최신 테스트에서는 여러 에디터의 도구 연결 대상이 바뀌어 추가 실행 검증을 중단했다.
+테스트용 에셋/맵 변경은 저장하지 않았으며 직접 실행한 테스트 에디터만 종료했다.
+
+## 별도 문제와 범위
+
+초기 P0 commandlet은 ViewportValue의 Slate 초기화 전 접근으로 실패했다.
+검증 인수에만 `-DisablePlugins=ViewportValue`를 사용했고 해당 플러그인은 수정하지 않았다.
+NarshaMCP 의존성 경고와 기존 TerPlayerSpec Python 이름 충돌도 별도 문제다.
+현재 EngineAssociation 5.8을 유지한다. 사용자 BP·입력·맵 변경은 보존한다.
+
+요청에 따라 P2를 구현했다. 남은 P1 검증을 완료한 것으로 간주하지 않는다. 후속 개발에서는 관련 요구사항/AI 명세/진행도를 함께 갱신한다.
+
+## P2 구현 — 2026-10-03
+
+- 전체 적 연출 enum과 위젯별 시계/MID. 점 → 원 → 둥근 네모 → 네모 → 유지 → 점 축소.
+- 네모 완성 시 이름·체력·리드라인 표시, 축소 후에도 유지. 리드라인 시작점은 중심으로 이동.
+- Stage 0.15초, Hold 2초, Shrink 0.25초를 BP에서 조절. 0초 단계 건너뛰기 지원.
+- UI/Translucent 머티리얼 `/Game/Ter/UI/TargetInfo/M_TargetInfoMarker` 생성 및 기존 WBP 연결.
+- 재생성 스크립트 `Tools/TargetInfo/create_marker_material.py` 보관. 기존 머티리얼은 덮어쓰지 않음.
+- TerGame 모듈 C++ 컴파일·DLL 링크 성공. 머티리얼 생성 commandlet 오류 0, WBP 컴파일/저장 성공.
+- 검증 로그: `Saved/Logs/TargetInfoP2Material.log`, `Saved/Logs/TargetInfoP2Editor.log`.
+- P3 장갑의 종류 enum·독립 연출 데이터는 아직 없다. P4 이탈·화살표도 후속 단계다.
+
+### P2 PIE 결과
+
+- 362개 프레임 샘플에서 Dot~Settled 7개 단계 모두 확인.
+- Stage=0.3초, Hold=0.6초, Shrink=0.3초에서 Hold 약 0.6초 후 Shrink 진입.
+- Dot~Square 정보 Hidden, Hold~Settled 정보 HitTestInvisible. 축소 중 Expansion 중간값 확인.
+- Settled Expansion=0, 체력 44/100 갱신 후 단계 유지, Clear는 None/정보 숨김, 재설정은 Dot.
+- 모든 시간을 0으로 설정하면 Settled에 즉시 도달. 무한 반복 없음.
+- 두 HUD에서 서로 다른 MID와 단계 확인. 하나를 숨겨도 다른 HUD는 진행하고 숨긴 HUD는 정지.
+- 로그 확인 표식: P2_SEQUENCE_INFO_AND_SHRINK_PASS, P2_HEALTH_CLEAR_RESET_PASS,
+  P2_ZERO_DURATION_PASS, P2_INDEPENDENT_CLOCK_MID_AND_HIDDEN_PAUSE_PASS.
+- 마지막 리드라인 대각선→가로선 및 동일 높이 예외 보완 후 C++/DLL 빌드 재통과.
+  이 마지막 선 경로 수정은 PIE 재실행/시각 확인하지 않았다.
+- 머티리얼 로딩 시 셰이더 오류 없음. 실제 화면의 변형 품질·리드라인 모양·DPI별 두께는 미검증.
+- 테스트의 시간·체력·HUD 추가/삭제는 PIE 안에서만 적용했다. 맵/몬스터/캐릭터 BP는 저장하지 않았다.
+  직접 실행한 테스트 에디터만 종료했다.
+
+### P2 리드라인 보완 — 2026-10-03
+
+- 증상: 45도 대각선의 가로 이동이 패널까지의 거리보다 길면 가로선이 패널 내부로 되접힘.
+- 수정: 가장 가까운 패널 모서리 선택, 대각선 가로 이동 제한 및 각도 증가로 역방향 꺾임 방지.
+- 몬스터 바로 위에서는 리드라인만 두 번 블링크 후 숨김, 수평 범위를 벗어나면 두 번 블링크 후 표시.
+- BP 설정: LeaderTopRangePadding=24px, LeaderRangeHysteresis=8px, LeaderBlinkDuration=0.3초.
+- 수평 범위는 패널 중심 X로 판정. 경계 반복 점멸 방지를 위해 숨김 범위의 이탈에 8px 추가 여유 적용.
+- UHT/단일 파일 컴파일 및 TerGame 모듈 DLL 링크 통과. diff 검사 통과.
+- 이번 각도/블링크 보완은 PIE·최종 화면 미검증. 이전 P2 단계 검증 결과로 대체하지 않음.
+
+### P1 배치 확장: 추가 회피 목록 — 2026-10-03
+
+- Register/UnregisterAvoidanceActor, Register/UnregisterAvoidanceWidget, ClearAvoidanceTargets BP API 구현.
+- 위젯별 약한 참조 목록, 중복 등록 방지, 삭제된 항목 자동 정리. 락온 대상 교체 후 목록 유지.
+- Actor 가시 메시 바운드와 Widget CachedGeometry를 HUD 로컬 회피 영역으로 변환.
+- 숨긴 Actor/메시, 숨긴 위젯 및 숨긴 Slate 조상, 화면에서 제거된 위젯, 다른 Slate 창은 제외.
+- 몬스터/플레이어 기본 회피 + 추가 영역을 같은 목록으로 접촉/이동 경로/상단 복귀에 사용.
+- HUD 자신과 InfoPanel 자식은 등록 제외. 리드라인/표식 회피는 이번 범위에 포함하지 않음.
+- UHT 및 최종 TerTargetInfoWidget.cpp 단일 파일 C++ 컴파일 통과. diff 검사 통과.
+- 실행 중인 사용자 에디터의 Live Coding 세션으로 임시 컴파일 출력만 생성됨.
+  이번 회피 목록 변경의 DLL 링크·PIE·화면 검증은 미실행. 에디터 종료 후 일반 빌드/재실행 필요.
+- 남은 검증: 등록·중복·해제, 메뉴 숨김/재표시·제거, Actor 파괴, 여러 영역 접촉, DPI/공간 부족.
+- 사용자 WBP/Actor/맵에는 자동 등록 또는 에셋 변경을 하지 않았다. 필요 대상은 BP에서 등록한다.
+
+### P2 Tab 최초 연출·역순 변형·Curve·90도 판정 — 2026-10-03
+
+- HUD 인스턴스당 최초 표시 1회만 전체 시작 연출. 이후 Tab 재표시는 Settled 점에서 리드라인만 재표시.
+- 시작 중에 숨겼다가 켜도 점으로 전환. 대상 교체/재설정에도 최초 연출 이력 유지. 새 HUD는 이력 초기화.
+- 초기 bTargetInfoEnabled=false. WBP에 true가 별도로 저장되어 있으면 false로 설정 필요.
+- 축소 순서를 네모→둥근 네모→원→점으로 변경. 마지막 1/3 구간에서 크기를 축소한다.
+- MarkerTransitionCurve / MarkerShrinkCurve CurveFloat를 BP에 노출. 정규화 시간/진행률 0~1, 미지정은 선형.
+- 최초 가로 진행 방향 기준 대각선 90도까지 표시, 초과 시 블링크 후 숨김. 복귀 시 블링크 후 표시.
+- Tab 재표시는 기준 방향 유지. 대상 교체는 새 기준 방향 설정. 직상단 면적/패딩 판정은 폐기.
+- GetLeaderPoints로 그리는 좌표와 숨김 판정 좌표를 통일. 이전 직상단 범위 설정 2개 제거.
+- 최종 UHT/C++ 단일 파일 컴파일 및 diff 검사 통과.
+- 사용자 에디터의 Live Coding 세션이 실행 중이어서 임시 컴파일 출력만 확인했다.
+  이번 변경의 DLL 링크·PIE·최종 시각 검증은 남아 있다. 에디터 종료 후 일반 빌드/재실행 필요.
+- 남은 사례: 최초 Tab, 시작 도중 On/Off, 반복 Tab, 대상 교체, Curve 적용/미지정/0초,
+  좌우 초기 배치 각각에서 90도 경계 진입/복귀와 블링크.
+
+### P2 리드라인 좌측 미표시 수정 — 2026-10-03
+
+- 원인: 최초 우측 방향을 캐시한 90도 판정이 패널의 좌측 이동까지 계속 숨김으로 처리함.
+- 현재 패널 중심과 몬스터 중심의 좌우 관계로 매 프레임 기준 방향을 계산하도록 변경.
+- 좌측은 좌측 가로 방향, 우측은 우측 가로 방향을 기준으로 대칭 판정. 90도는 표시하고 초과 시 숨김.
+- 방향 캐시 제거. 기존 가장 가까운 모서리 연결·되접힘 방지·블링크 전환은 유지.
+- 최종 TerTargetInfoWidget.cpp C++ 컴파일 및 diff 검사 통과.
+- 이번 좌측 수정의 DLL 링크·PIE 시각 검증은 미실행. 사용자 에디터 Live Coding 세션으로 임시 컴파일만 확인.
+- 이전의 고정 방향 요구 해석은 폐기하고 현재 좌우 대칭 규칙을 따른다.
+
+### P2 리드라인 머티리얼 전환 — 2026-10-03
+
+- Slate MakeLines를 전용 UI/Translucent M_TargetInfoLeader 머티리얼 렌더링으로 교체.
+- 위젯별 LeaderMID/Brush와 경로 AABB 캐시. 시작점/절점/끝점·크기·색·두께를 MID로 전달.
+- 기존 경로·좌우 대칭 각도 판정·블링크·Tab 정책 유지. Leader Material BP 지정 지원.
+- 기본 에셋은 C++ 생성자에서 지정. 사용자 WBP/Actor/맵을 수정하지 않음.
+- 에셋 생성 commandlet 성공, TARGET_INFO_LEADER_MATERIAL_READY 확인. 로그 Saved/Logs/TargetInfoLeaderMaterial.log.
+- 최종 C++ 단일 파일 컴파일 및 diff 검사 통과.
+- 사용자 에디터 Live Coding 실행 중으로 DLL 링크/PIE·머티리얼 실제 셰이더 렌더링은 미검증.
+  에디터 종료 후 일반 빌드/재실행과 실제 선·DPI·점멸 확인 필요.
+
+### P3 장갑 소켓 구간 및 항목 배치 — 2026-10-03
+
+- 장갑마다 TerTargetArmorComponent 추가. 이름·러프 체력·변경 이벤트는 기존 정보 계약을 재사용한다.
+- 서로 다른 소켓: 양 끝 본 사이의 공통 조상을 포함한 경로에 양의 웨이트가 있는 LOD0 정점을 캐시한다.
+  현재 본 포즈로 스키닝한 정점·끝 소켓 위치·경로에 부착한 가시 메시를 월드 바운드로 합산한다.
+  경로 밖 분기 본은 제외한다. Physics Asset이나 전체 메시 바운드로 대체하지 않는다.
+- 동일 소켓: 부착된 가시 메시의 렌더 바운드. 없으면 MinimumBoundsSize 로컬 박스의 월드 바운드.
+- 잘못된 소켓/메시 또는 CPU 데이터 부재는 BoundsError와 무효 바운드로 표시한다.
+- 전체 적 HUD가 같은 몬스터의 장갑 컴포넌트를 수집하고 장갑별 위젯·MID·시계를 소유한다.
+- 전체 적 우선, 장갑은 실제 월드 높이 내림차순, 높이가 완전히 같으면 화면 왼쪽 우선으로 배치한다.
+  연출 순서는 별도로 한 번 섞으며 전체 적 Hold 이후 ArmorRevealInterval 간격으로 시작한다.
+- 장갑 패널 높이는 전체 몬스터 월드 Z 비율로 계산하고 몬스터 화면 바운드와 안전 영역 안에 제한한다.
+  몬스터·플레이어·추가 회피 대상·먼저 배치한 정보 패널을 피한다. 공간이 없으면 패널만 숨긴다.
+- Tab 재표시는 장갑도 Settled 점 상태. 대상 교체/해제/위젯 종료 시 장갑 위젯과 구독을 정리한다.
+- UE 5.8 TerGameEditor/TerGame 모듈 UHT·C++·DLL 링크 성공. 실제 새 DLL을 로드한 전용 테스트 에디터 사용.
+- 실제 Manny 메시에서 lowerarm_l↔hand_l 범위 역순 동일, 없는 소켓 오류,
+  동일 hand_l에 부착한 Cube 렌더 바운드 일치, 메시 숨김 시 최소 박스 복귀,
+  몬스터 숨김/재표시 회복 및 체력 변경을 검증했다.
+- PIE에서 전체 적 1개+장갑 3개 생성, 항목 종류, 장갑 HP 17/100→0.17 갱신,
+  패널의 몬스터 높이 제한·몬스터 비겹침·패널끼리 비겹침,
+  토글 재표시의 시작 연출 생략 및 대상 해제 후 장갑 위젯 제거를 assertion으로 확인했다.
+- 로그 표식: P3_RANGE_REVERSE_PASS, P3_SINGLE_ATTACHED_RENDER_BOUNDS_PASS,
+  P3_HIDDEN_FALLBACK_RECOVERY_HEALTH_PASS, P3_DISCOVERY_AND_ITEM_KIND_PASS,
+  P3_PART_HEALTH_PASS, P3_HEIGHT_MONSTER_AND_PANEL_AVOIDANCE_PASS,
+  P3_TOGGLE_NO_REPEAT_INTRO_PASS, P3_CLEAR_REMOVES_ARMOR_WIDGETS_PASS.
+- 남은 검증: 최종 시각 품질, 최초 장갑 시간차 연출의 중간 프레임, 동일 높이 좌우 정렬 사례,
+  여러 애니메이션/LOD·DPI·공간 부족·회피 대상 이동, Cook/패키징 및 비용 측정.
+- LOD0 CPU Access 유지 필요. Morph/Cloth/WPO/GPU Deformer 변형은 현재 CPU 바운드에 반영하지 않는다.
+  런타임 스킨 웨이트 프로필 변경은 RebuildBoundsCache 호출 필요. 장갑 목록 변경은 대상 재설정으로 재수집.
+- 테스트 객체와 설정은 임시 에디터/PIE에만 적용했다. 사용자 맵·몬스터 BP·메시 에셋은 저장하지 않았다.
+  GAS HP 연동·파괴 표시(P5)·화면 이탈 처리(P4)는 이번 범위에 포함하지 않는다.
+
+### P3 장갑 방향별 배치 보완 — 2026-10-03
+
+- 장갑 마커 바운드는 유지하고 정보 패널의 기본 방향을 전체 몬스터 화면 바운드 중앙 기준으로 결정한다.
+  좌측 장갑은 좌측, 우측 장갑은 우측. 높이는 기존 실제 월드 Z 비율과 몬스터 높이 제한을 유지한다.
+- 공간 부족 시 같은 방향의 다른 높이 → 반대 방향 → 양쪽 모두 불가능할 때 패널 숨김 순서다.
+- 장애물 상하 경계의 후보를 검사해 세로 이동이 가장 작은 유효 위치를 선택한다.
+  화면 경계로 Clamp한 후보도 지정 방향에 완전히 있어야 하며 기존 회피 영역 모두를 검사한다.
+- 기존 방향의 수평 정적 위치/초과 거리 보정을 유지한다. 장갑의 세로 복귀는 명료한 경로만 보간하고,
+  전체 적 전용 상단 복귀 측면 탐색이 장갑 기본 방향을 변경하지 않도록 분리했다.
+- TerTargetInfoWidget.cpp 단일 파일 C++ 컴파일 및 diff 검사 통과.
+- 실행 중인 사용자 에디터의 Live Coding 세션으로 임시 컴파일 출력만 생성됨.
+  이번 방향별 보완의 DLL 적용·PIE·최종 화면은 미검증. 앞선 P3 배치 검증으로 대체하지 않는다.
+- 남은 사례: 네 사분면 초기 배치, 같은 방향 다중 패널/플레이어 회피,
+  화면 가장자리 반대 방향 전환, 공간 없음/복구, 움직임 중 보간과 DPI 변화.
+
+### P3 전체 정보 우선순위·부품 위/아래 꺾임 — 2026-10-03
+
+- 전체 이름·체력 후보를 몬스터 바운드 우상단 → 좌상단 → 화면 상단 제외 영역 중앙으로 변경했다.
+  후보 전체가 해당 표시 영역 안에 들어가고 모든 회피 영역과 겹치지 않아야 한다.
+  중앙 후보의 패널 상단은 InfoGap이며 상단 제외 영역에 패널 전체가 들어가야 한다.
+- 같은 방향의 수평 정적 위치/초과 거리 보정을 재사용한다. 우상단이 복구되면 우선순위를 재평가한다.
+- 장갑의 상하 판정은 투영된 부품 바운드 중심과 전체 몬스터 바운드 중심이다.
+  상단 부품은 부품 Min.Y-Gap-PanelHeight, 하단 부품은 부품 Max.Y+Gap을 기본 패널 Y로 사용한다.
+- 같은 좌우 방향에서 원하는 위/아래 높이를 먼저 탐색하고, 공간이 없을 때만 같은 방향의 다른 높이,
+  이후 반대 방향으로 이동한다. 리드라인 좌표를 억지로 뒤집지 않고 패널 배치로 꺾임을 결정한다.
+- 장갑 SafeTop을 전체 정보 패널 하단+Gap 이상으로 설정하여 이름·체력이 가장 위에 있도록 했다.
+  이전 실제 월드 Z 비율의 패널 배치와 몬스터 화면 높이 안쪽 제한은 최신 요구에 따라 폐기했다.
+  실제 메시 마커 바운드와 장갑 우선순위용 월드 높이 정렬은 유지했다.
+- 유효 Goal까지 안전한 이동은 InfoFollowSpeed로 보간한다. 캐릭터를 가로지르거나 현재 위치가 접촉하면
+  안전한 Goal로 즉시 보정한다. 유효 후보가 없으면 패널을 숨긴다.
+- 최종 TerTargetInfoWidget.cpp C++ 단일 파일 컴파일 및 diff 검사 통과.
+- 사용자 에디터 Live Coding 세션이 활성화되어 임시 컴파일 출력만 생성되었다.
+  이번 변경의 DLL 적용·PIE·화면 검증은 미실행. 앞선 P3 검증으로 대체하지 않는다.
+- 남은 검증: 우/좌/중앙 전환과 복귀, 네 사분면 위/아래 꺾임, 공간 부족 시 높이 반전,
+  화면 비표시 영역 크기, 플레이어/등록 위젯 회피, 움직임 중 보간 및 DPI 변화.
+
+### P3 전환 보간 및 장갑 마커 제한 — 2026-10-03
+
+- 초기 표시 위치 설정을 제외한 패널 이동을 지수 보간으로 통일했다.
+  좌우/상단 중앙 전환·높이 반전·접촉 탈출에도 즉시 Goal 대입을 하지 않는다.
+- 기존 위치를 SafeTop/Bottom으로 즉시 Clamp하거나 목적지 0.5px 이내에서 스냅하던 동작을 제거했다.
+  수평 초과분은 Goal에 반영하고 최종 위치는 이전 프레임 위치에서 한 번 보간한다.
+- Alpha=1-Exp(-Max(0.1,InfoFollowSpeed)*Max(0,DeltaTime)). BP 속도 최소값 0.1.
+  기존 BP의 0 값도 즉시 이동하지 않는다.
+- 직선 이동이 막히면 직교 절점/회피 영역 모서리의 안전한 두 구간 경로를 탐색해 보간한다.
+  한 절점 경로가 없으면 현재 위치를 유지한다. 여러 절점이 필요한 복잡한 미로 탐색은 범위 밖이다.
+- 움직이는 회피 대상이 현재 패널과 접촉하면 Goal로 보간 탈출한다.
+  모든 이동의 부드러움을 우선하므로 탈출 중 일시적인 겹침이 가능하다.
+- 장갑 ScreenBounds를 전체 마커 바운드 안쪽 영역과 교차시킨다. MarkerThickness와 브러시 패딩도 포함한다.
+  교집합이 없거나 너무 작으면 장갑 표시를 생략한다. 실제 TargetWorldBounds/본 영역 계산은 유지한다.
+- 상속된 UUserWidget.Padding과의 이름 충돌을 MarkerMargin으로 수정했다.
+  최종 UHT/C++ 단일 파일 컴파일 및 diff 검사 통과.
+- 활성 사용자 Live Coding 세션으로 임시 컴파일만 수행됨. DLL 적용·PIE·최종 화면은 미검증이다.
+- 남은 검증: 좌우/상단 중앙 전환 중간 프레임, 접촉 보간 탈출, 경유점 선택/경로 없음,
+  애니메이션/부착 메시가 전체 바운드를 벗어날 때 장갑 마커 제한 및 DPI 변화.
+
+### P3 전체·장갑 마커 축소 동기화 — 2026-10-03
+
+- 장갑 시작 연출의 시간차는 유지하되 Shrink/Settled 단계와 경과 시간은 전체 마커를 따라간다.
+- 전체 마커의 현재 Shrink Duration/Curve를 사용하여 축소 시작·진행률·점 도달 프레임을 통일한다.
+- 부모가 아직 축소 전이면 장갑의 독립 시계가 먼저 Shrink/Settled로 넘어가지 않도록 Hold에서 기다린다.
+- 전체 축소 시작 후에는 미완료 ArmorStartDelay를 건너뛰어 유효 장갑 모두를 동기화한다.
+  지연/시작 단계가 길면 장갑 시작 연출이 축소 단계로 전환될 수 있다.
+- 최종 C++ 단일 파일 컴파일 및 diff 검사 통과.
+- 활성 사용자 Live Coding 세션으로 임시 컴파일만 수행. DLL 적용 및 PIE 중간 프레임 검증은 남아 있다.
+- 남은 사례: 정상 시간차, 긴 시작 지연, Hold/Shrink 0초, Curve 변경, 반복 Tab의 동시 Settled.
+
+### P3 세 종류 회피 갭 분리 — 2026-10-03
+
+- BP Layout 설정: Monster Bounds Gap(기존 InfoGap, 기본 24px), Player Bounds Gap(4px), Widget Gap(8px).
+- 몬스터/등록 Actor, 로컬 플레이어, 등록 Widget/먼저 배치한 정보 패널에 각각 대응하는 갭을 적용한다.
+- 기존 InfoGap 프로퍼티 이름을 유지하고 BP 표시명만 변경하여 기존 에셋에 저장된 몬스터 갭을 보존한다.
+- 등록 Actor와 Widget의 추가 회피 영역 목록을 분리했다. Clear/매 Tick 갱신/장갑 전달 경로를 함께 수정했다.
+- 장갑 위젯은 부모의 세 갭을 매 Tick 받는다. 이름·체력 패널 아래의 장갑 배치 간격은 Widget Gap을 사용한다.
+- 모두 화면 px 단위이며 DPI Scale을 반영한다. 0은 추가 패딩 없음, 음수는 런타임 0으로 제한한다.
+- 최종 UHT/C++ 단일 파일 컴파일 및 diff 검사 통과.
+- 사용자 Live Coding 세션으로 임시 컴파일만 수행됨. DLL 적용·PIE 개별 갭 변화의 시각 검증은 남아 있다.
+
+### P4 일부: 락온 TargetInfo 지속 표시 — 2026-10-03
+
+- 전체 이름·체력은 유효 락온/HUD 활성 중 표시 공간 문제로 숨기지 않고 중앙 상단 HUD로 전환한다.
+- 바운드 무효/화면 이탈/패널이 표시 영역보다 큼/우상단·좌상단 후보 실패 경로에 대체 배치를 연결했다.
+- 중앙 대체 위치는 화면 중앙 X, 상단 InfoGap 여백이며 안전 영역·회피 공간 부족으로 숨기지 않는다.
+  지속 표시를 우선하므로 이 대체 HUD는 회피 대상과 겹칠 수 있다.
+- 전환은 동일 지수 보간. 일반 후보가 복구되면 기존 배치 흐름으로 복귀한다.
+- 대체 표시 중 리드라인은 숨긴다. 전체 정보는 시작 마커 연출 중에도 유지한다.
+- 장갑의 기존 표시 공간 제한은 유지. HUD 끄기/락온 해제/대상 소멸은 지속 표시 예외가 아니다.
+- 최종 UHT/C++ 단일 파일 컴파일 및 diff 검사 통과.
+- 사용자 Live Coding 세션으로 임시 컴파일만 수행했다. DLL 적용/PIE는 미실행.
+- 남은 검증: 카메라 뒤/전체 화면 이탈, 공간 부족/복구 보간, 작은 화면/큰 패널,
+  반복 Tab와 해제, 대체 정보 데이터 갱신. 화살표·정밀 근평면 처리는 후속 P4다.
+
+### 최초 패널 선·박스·정보 연출 — 2026-10-03
+
+- 최초 리드라인 블링크 완료 → 하단 선 0.08초 → 위로 박스 확장 0.08초 → 내용 블링크 0.13초 구현.
+- Info Line/Box/Blink Duration을 BP Reveal 설정에 노출하고 장갑 위젯에 동일 설정 전달.
+- 하단 선은 얇은 Slate 색상 박스, 패널 배경은 기존 WBP Border, 내용은 Border.GetContent() 전체를 사용한다.
+- 전체 패널 DesiredSize로 회피를 유지하며 RenderScale/Opacity만 애니메이션한다.
+- 이후 Tab/대상 교체에서는 최초 연출 이력에 따라 생략. 중앙 상단 대체 HUD 및 리드라인 없는 경우는 즉시 표시.
+- 최초 일반 배치의 내용은 연출이 끝날 때 나타나므로 이전 시작 중 즉시 표시 규칙은 해당 구간에서 변경됨.
+- 최종 UHT/C++ 단일 파일 컴파일 및 diff 검사 통과.
+- 활성 사용자 Live Coding 세션으로 임시 컴파일만 수행했다. DLL 적용·PIE·최종 시각 검증은 남아 있다.
+- 남은 사례: 세 단계 중간 프레임, 좌우 선 방향, 장갑, 0초 설정, 시작 중 Tab,
+  데이터 갱신 및 중앙 대체 전환, 다양한 WBP 배경/내용과 DPI.
+
+### 전체 TargetInfo 일반 표시 영역 우선 탐색 — 2026-10-03
+
+- 원인: 전체 정보의 정확한 우상단·좌상단 두 후보가 실패하면 일반 표시 영역의 다른 빈 공간을
+  검사하지 않고 중앙 상단 HUD로 전환했다.
+- 우/좌 모서리를 우선한 뒤 현재 위치·화면/안전 영역 경계·모든 회피 영역의 경계 X/Y 조합을 검사한다.
+  일반 표시 영역에서 모든 회피 대상을 피할 수 있는 위치가 있으면 리드라인과 일반 배치를 유지한다.
+- 추가 후보는 현재 수평 위치 및 몬스터 위쪽 기본 높이에 가까운 순서로 선택한다.
+- 일반 후보가 모두 실패할 때만 지속 표시 중앙 상단 HUD를 사용한다. 바운드 무효/화면 전체 이탈은 기존 대체 유지.
+- 전체 정보를 먼저 배치하고 장갑이 해당 패널을 회피하는 우선순위는 유지했다.
+- 위치 전환 보간과 최초 패널 연출 로직은 그대로 사용한다.
+- 최종 C++ 단일 파일 컴파일 및 diff 검사 통과. 활성 Live Coding으로 임시 출력만 확인했다.
+  이번 탐색 확장의 DLL 적용·PIE 화면 검증은 남아 있다.
+- 남은 사례: 두 모서리는 막혔지만 측면에 공간이 있는 경우, 장갑 다수, 일반 영역 전체 부족/복구.
+
+### TargetInfo 통합 제어·전체/장갑 머티리얼 분리 — 2026-10-03
+
+- 외부 제어 지점은 전체 TargetInfo HUD 하나다. 기존 장갑 생성·Tick·On/Off·대상 교체/해제·동시 축소 관리 유지.
+- 전체 HUD에 Target Marker Material / Target Leader Material / Armor Marker Material / Armor Leader Material 노출.
+  기존 전체 머티리얼 필드 이름을 유지하여 WBP 저장 값 보존. 장갑 override 미지정은 전체 설정을 공유한다.
+- SetInfoMaterials BP 함수로 네 머티리얼을 한 번에 변경한다. 기존 장갑은 즉시 MID/Brush를 재생성하고
+  이후 장갑도 현재 부모 설정을 받는다. 자식 호출은 부모로 전달한다.
+- RefreshMaterials는 이전 리소스를 비워 제거/교체도 반영한다. 대상이나 연출 시계는 초기화하지 않는다.
+- 마커가 없어도 리드라인은 자체 머티리얼로 표시하도록 NativePaint의 공통 MarkerMID 조기 종료를 분리했다.
+- 사용자 WBP/머티리얼 에셋은 수정하거나 복제하지 않았다. 다른 스타일은 네 설정에 에셋을 직접 지정한다.
+- 최종 UHT/C++ 단일 파일 컴파일 및 diff 검사 통과.
+- 활성 사용자 Live Coding 세션으로 임시 출력만 확인했다. DLL 적용·PIE 새 머티리얼 렌더링은 미검증.
+- 남은 검증: 네 에셋별 스타일, 기존/신규 장갑의 런타임 교체, 제거/대체, 반복 On/Off와 대상 변경.
+
+### TargetInfo 장갑 참조 목록 주입 — 2026-10-03
+
+- 전체 TerTargetInfoComponent에 SetArmorList/GetArmorList 및 OnArmorListChanged를 추가했다.
+- 주입 타입은 기존 장갑 정보 원천인 TerTargetArmorComponent 참조 배열이다.
+  정보 원천은 유지하고 TargetInfo는 약한 참조 목록만 소유한다. 체력/소켓/바운드 값은 복제하지 않는다.
+- HUD의 Actor.GetComponents 자동 수집을 제거하고 GetArmorList로 전달된 장갑만 생성한다.
+- null/중복/self를 무시하고 같은 목록은 변경 이벤트를 보내지 않는다. 빈 배열은 장갑 표시 전체 제거다.
+- 목록 변경은 이전 장갑 위젯과 OnInfoChanged 구독을 정리한 뒤 다음 Tick에서 새 목록으로 구성한다.
+  전체 대상/마커 시계/락온 상태는 초기화하지 않는다.
+- 루트 HUD만 목록 이벤트를 구독하며 대상 교체/해제/NativeDestruct 때 구독도 해제한다.
+  유효하지 않은 장갑 대상은 표시 위젯에서 제거한다. 파괴 표시 연출은 P5로 유지한다.
+- 새 사용법: 몬스터의 장갑 생성 완료 시 전체 TargetInfo.SetArmorList(Make Array 장갑 참조),
+  HUD.SetLockOnTarget(전체 TargetInfo). 런타임 추가/제거도 SetArmorList로 새 배열 전달.
+- TerTargetInfoComponent.cpp 및 TerTargetInfoWidget.cpp 최종 UHT/C++ 단일 파일 컴파일과 diff 검사 통과.
+- 활성 사용자 Live Coding 세션의 임시 컴파일 결과만 확인했다. DLL 적용/PIE는 미실행.
+- 남은 검증: null/중복/동일 배열, 빈 배열, 잠금 중 목록 교체, 장갑 소멸,
+  장갑 체력/이름 이벤트 갱신, 반복 락온/해제와 이전 구독 잔존 여부.
+
+### BP Details 장갑 기본 목록 — 2026-10-03
+
+- 전체 TargetInfoComponent에 Armor List(InitialArmors: 컴포넌트 참조 배열)를 BP Details 설정으로 추가했다.
+- 같은 Actor의 장갑 참조를 기본값에서 지정할 수 있다. BP 선택기 미지원 화면은 Component Property에 이름 입력.
+- GetArmorList는 런타임 주입 전에는 기본 참조를 해석하고 이후에는 주입된 약한 참조 목록을 반환한다.
+- SetArmorList의 빈 배열도 기본 목록을 덮어쓰므로 장갑 제거 시 기본값이 다시 표시되지 않는다.
+  변경 이벤트는 이전 유효 목록과 새 유효 목록이 다를 때만 보낸다.
+- 최종 UHT/C++ 컴파일 및 diff 검사 통과. 활성 Live Coding 임시 출력만 확인했다.
+  실제 BP Details 선택/저장/PIE와 DLL 적용은 미검증이다.
+
+### BP 메타데이터 정리·장갑 본/소켓 연결 목록 — 2026-10-03
+
+- 전체 설정을 Target/Armor/Widget 책임별 Category로 정리하고 주요 UPROPERTY 표시명/한국어 툴팁 추가.
+- 머티리얼은 Target/Armor, 공통 색상·두께/시간은 Widget. API도 대상 제어/목록/위젯 제어로 분류.
+- 사용자 확인에 따라 장갑 원천을 유지하며 Armor List 항목에 InfoSource/StartSocket/EndSocket을 추가했다.
+  공통 ArmorSocketMesh로 Robot SkeletalMeshComponent를 지정한다. 본 이름과 소켓 이름 모두 입력 가능.
+- 이름·체력은 원천 유지. BeginPlay/런타임 목록 주입에서 활성 원천에 연결만 적용하고 바뀐 범위 캐시 갱신.
+- 중복 연결은 첫 원천 항목 우선. 비운 소켓/메시 설정은 기존 원천 설정 유지.
+- 이전 InitialArmors 저장값은 Legacy Armor Sources(Advanced)에 유지한다. 새 목록이 없을 때만 기본 목록으로 사용.
+- 최종 UHT 및 TerTargetInfoComponent.cpp/메타데이터 수정 TerTargetInfoWidget.cpp 컴파일 통과.
+  diff 검사 통과. 활성 Live Coding으로 DLL 적용/PIE 및 BP Details 시각 검증은 미실행.
+- 남은 검증: BP 목록의 원천 선택/본 입력 저장, Robot 메시 적용, 실제 부위 범위,
+  런타임 목록 교체·빈 목록·기존 설정 호환, Details 그룹/툴팁 표시.
+
+### Armor List 직접 입력 구조로 수정 — 2026-10-03
+
+- 사용자 요청 재확인: 별도 Info Source 컴포넌트 참조를 고르는 방식 대신 기존 Armor Info 설정을
+  TargetInfo의 목록 항목에 직접 입력해야 한다. 이전 InfoSource 선택 설계는 폐기했다.
+- 항목 필드: DisplayName, Health, MaxHealth, StartSocket, EndSocket, MinimumBoundsSize.
+  공통 Robot 메시 설정은 ArmorSocketMesh이고 미지정 시 TrackedMeshes의 첫 스켈레탈 메시를 선택한다.
+- BeginPlay에 항목별 RF_Transient TerTargetArmorComponent를 자동 생성/등록해 기존 HUD·본 범위 계산을 재사용한다.
+  사용자가 장갑 컴포넌트를 추가/선택할 필요는 없다. EndPlay에서 생성 원천을 정리한다.
+- SetArmorHealth(목록 인덱스,체력,최대체력)로 전체 TargetInfo를 통해 장갑 정보를 갱신한다.
+  잘못된 인덱스는 false. 배열은 초기 설정이며 실행 중 현재 값은 내부 원천에서 읽는다.
+- 외부 시스템의 SetArmorList 참조 주입은 호환 유지하며 기본 자동 원천 목록보다 우선한다.
+  이전 Legacy Armor Sources도 새 직접 입력 목록이 없으면 유지한다.
+- 최종 UHT/C++ TerTargetInfoComponent.cpp 단일 파일 컴파일 및 diff 검사 통과.
+- 활성 사용자 Live Coding으로 임시 컴파일만 확인했다. DLL 적용·BP 입력 화면·PIE는 미검증이다.
+- 남은 검증: 직접 입력 저장/재실행, 항목별 자동 생성과 본/소켓 범위, 체력 이벤트,
+  외부 주입/빈 목록 전환, 컴포넌트/Actor 종료 시 원천 및 HUD 정리.
+### 리드라인 상단 연결 및 보간 — 2026-10-03
+
+- TargetInfo/Armor 모두 가까운 상단 모서리에 연결하도록 변경. 위·아래 모서리 자동 스왑 제거.
+- 좌우 모서리 전환은 패널 상단 가장자리를 따라 보간하며 대각선 → 가로선 순서를 유지.
+- BP Leader Connection Interp Speed 추가(기본 12), Armor에도 전달.
+- 검증: UE 5.8 SingleFile C++ 컴파일 통과. Live Coding 실행 중이므로 임시 출력 검증이며 DLL 링크·PIE 시각 검증은 아직 미실행.
+### Armor 머티리얼 색상 덮어쓰기 수정 — 2026-10-03
+
+- 에디터에서 WBP_TargetInfoHUD의 Armor 전용 머티리얼 지정 및 UI 도메인을 확인.
+- 두 Armor 머티리얼의 MarkerColor는 붉은색이지만 C++가 매 프레임 공통 청록색으로 덮어쓰는 경로를 확인.
+- 전용 Armor 마커/리드라인은 각각 원래 색상·알파 유지. 미지정한 항목만 공통 색상 적용.
+- 최초 패널 하단 선도 리드라인 MID의 실제 색상 사용.
+- 검증: SingleFile C++ 컴파일 통과. Live Coding 임시 출력이므로 DLL 적용·PIE 시각 검증은 남음.
+### Tab 블링크 시간차 — 2026-10-03
+
+- TargetInfo는 지연 없이 시작하고 Armor마다 0~0.06초 무작위 지연 적용.
+- BP Toggle Blink Timing Variation으로 최대 시간차 조절. 0은 동시 전환.
+- 켜기는 기존 리드라인 블링크 유지, 끄기는 현재 표시 상태에서 블링크 후 Hidden.
+- 루트는 지연된 자식들의 숨김 완료까지 Tick 유지. 빠른 재토글은 이전 전환을 대체.
+- 검증: UE 5.8 UHT/SingleFile C++ 컴파일 및 diff check 통과. Live Coding 임시 출력이며 DLL 반영·PIE 시각 검증은 아직 미실행.
+### TargetInfo 머티리얼 색상 보존 — 2026-10-03
+
+- 이전 수정은 Armor 전용 머티리얼만 예외 처리하여 TargetInfo의 색상 덮어쓰기가 남아 있었음.
+- Target/Armor 모두 MarkerColor 쓰기 제거. 리드라인 렌더 Tint의 공통 색상 알파 곱도 제거.
+- 모든 마커·리드라인 색상과 알파는 각 머티리얼 또는 인스턴스가 소유.
+- 기존 MarkerColor 필드는 저장 호환 유지, BP 표시명은 Fallback Panel Line Color로 변경. 리드라인 없는 최초 패널 하단 선에만 사용.
+- 검증: UE 5.8 UHT/SingleFile C++ 컴파일 통과. 실제 에디터 DLL 반영·PIE 색상 확인은 미실행.
+### Overlay 및 Border 없는 HUD 지원 — 2026-10-03
+
+- WBP_TargetInfoHUD 위젯 트리: Overlay_0 → InfoContent(VerticalBox), 기존 InfoPanel Border 제거를 확인.
+- 원인: UBorder 전용 바인딩 및 CanvasSlot 없을 때 조기 반환으로 위치/리드라인 갱신 중단.
+- InfoPanel을 UWidget으로 변경하고, 없으면 WidgetTree에서 InfoContent를 사용.
+- Canvas는 기존 슬롯 위치, Overlay는 좌상단 정렬·패딩 0·RenderTranslation으로 동일한 보간 위치 적용. 일반 배치와 중앙 상단 폴백 모두 처리.
+- Border GetContent 의존 제거. 패널 직접 자식들의 표시 알파를 제어하며 배경은 WBP 디자인 유지.
+- 검증: UE 5.8 UHT/SingleFile C++ 컴파일 통과. 바인딩 타입 변경은 에디터 종료 후 정식 빌드·재시작 필요. 최신 DLL/PIE 검증은 미실행.
+### 리드라인 반대편 끝까지 연장 — 2026-10-03
+
+- TargetInfo/Armor 리드라인의 가로 구간을 패널 상단의 반대편 끝까지 연장.
+- 기존 가까운 연결점으로 대각선/절점을 계산하고 최종 끝점만 연장하여 진입 각도 유지.
+- 좌우 전환 시 연결점·반대편 끝점 모두 기존 연결 비율로 보간.
+- 90도 블링크 판단은 가까운 연결점 기준 유지하여 연장 때문에 숨김 조건이 바뀌지 않도록 처리.
+- 검증: UE 5.8 UHT/SingleFile C++ 컴파일 통과. 임시 출력 검증이며 DLL 반영·PIE 시각 검증은 미실행.
+### 위젯의 리드라인 위·아래 배치 enum — 2026-10-03
+
+- ETerInfoLinePlacement: AboveLine(위젯 하단 연결), BelowLine(위젯 상단 연결).
+- BP Target Widget Line Placement / Armor Widget Line Placement로 독립 설정. 기존 동작 유지 기본값 BelowLine.
+- Armor는 부모 설정을 매 프레임 읽어 런타임 변경 반영. 연결 Y도 기존 연결 속도로 보간.
+- 가로선 반대편 끝까지 연장·각도 블링크·몬스터 회피 규칙 유지.
+- 최초 패널 선/확장 pivot도 연결 가장자리를 따라 위·아래로 확장.
+- 검증: UE 5.8 UHT/SingleFile C++ 컴파일 통과. 새 enum/필드 반영은 에디터 종료 후 정식 빌드·재시작 필요. PIE 시각 검증 미실행.
+### 1px 미만 선 두께 지원 — 2026-10-03
+
+- BP 최소값은 0.1이었지만 C++의 여섯 경로가 Max(1, MarkerThickness)로 강제하고 있었음.
+- 마커/리드라인 파라미터, 최초 패널 선, 렌더 패딩, 장갑 클리핑 패딩을 최소 0.1px로 통일.
+- 기본 2px 유지. WBP Shared Line Thickness에서 0.5 등 입력 가능.
+- 에디터에서 Target/Armor 마커·리드라인 4개 머티리얼의 Custom 코드를 확인: Thickness 자체에는 1px 제한 없음. 기존 1px 안티앨리어싱 전이와 최소 점 반경 2px는 유지.
+- 검증: UE 5.8 SingleFile C++ 컴파일 통과. DLL 반영·PIE 시각 검증 미실행.
+### 코드·문서 재정리 및 정식 빌드 — 2026-10-03
+
+- 반복 두께 보정을 GetLineThickness로 통일. Tab/리드라인/Info 점멸 수식을 GetBlinkPulse로 통일.
+- 리드라인의 가까운 Connection과 반대편 End를 직접 계산하여 임시 대입과 의미 혼용 제거. 동작 유지.
+- 최초 패널 연출의 설명을 연결 가장자리 기준으로 정리. BP Info Edge Line Duration 표시명 갱신, 저장 필드명/enum 값 유지.
+- GetArmorList 주석을 주입/생성/Legacy 우선순위와 일치시킴.
+- 인수인계 문서의 설정표·회피 실패·동시 축소 설명 수정. AI 명세의 프레임 흐름과 Border 전용 잔여 설명 정리. 진행도 상단에 현재 계약 요약 추가.
+- 기본 BP 사용에서 수동 Armor 컴포넌트 추가는 불필요하지만 내부 C++ 클래스는 계속 사용한다는 점 명시.
+- 검증: UE 5.8 TerGameEditor Win64 Development 정식 빌드 Result: Succeeded. UnrealEditor-TerGame.dll 및 관련 타깃 링크 완료. 최신 변경은 더 이상 임시 SingleFile 출력에만 있는 상태가 아님.
+- diff check 통과. 현재 에디터는 종료 상태였으며 PIE/시각·Cook 검증은 실행하지 않음. 이전 시각 검증 기록과 최신 DLL 빌드 검증을 구분한다.
+- 사용자가 수정한 WBP/머티리얼/맵/설정 에셋은 변경하지 않음. NarshaMCP의 기존 플러그인 의존성 경고는 이번 정리 범위에서 유지.
+### TargetInfo 단일 컴포넌트 통합 — 2026-10-03
+
+- 사용자 확정: TargetInfo 하나에서 전체/장갑 처리, 별도 원천 주입 불필요.
+- TerTargetArmorComponent h/cpp 제거. 내부 장갑 컴포넌트 생성·등록·파괴, 약한 참조 주입, Legacy Armor Sources 제거.
+- 기존 ArmorBindings/FTerTargetArmorBinding/각 설정 필드명 유지. 배열 자체가 실행 중 장갑 데이터 원천.
+- 본 경로/스킨 버텍스/단일 소켓 부착 메시/최소 바운드 계산을 TargetInfoComponent로 이동. ArmorBoundsCaches의 인덱스별 캐시 사용.
+- SetArmorHealth, SetArmorDisplayName, GetArmorWorldBounds, GetArmorBoundsError, RebuildBoundsCache를 단일 컴포넌트에서 제공.
+- SetArmorList/GetArmorList는 컴포넌트 참조가 아닌 장갑 데이터 배열 API. 목록 교체는 캐시와 자식 위젯을 재구성.
+- 모든 HUD는 같은 TargetInfoComponent를 참조. 루트 ArmorIndex=-1, 장갑은 실제 목록 인덱스. 표시 이름·HP·바운드 모두 같은 인덱스에서 조회.
+- 전체 타겟의 체력 갱신과 장갑 갱신은 같은 OnInfoChanged 이벤트를 사용. 자식은 목록 변경 이벤트를 구독하지 않음.
+- Source/Config 참조 검색 및 Content uasset/umap의 클래스/API 문자열 검색에서 저장된 Armor 클래스 참조를 발견하지 않음. 이 검색은 에디터 재시작 후 BP 로드 검증을 대체하지 않음.
+- 검증: UE 5.8 UHT 및 두 C++ 파일의 SingleFile 컴파일 모두 Result: Succeeded. 에디터 Live Coding 실행 중이므로 임시 출력이며 정식 DLL 링크·에디터 재시작·PIE 회귀 검증은 남음.
+- 직전 정식 빌드 성공 기록은 이번 단일 컴포넌트 통합 이전 결과다.
+- 동시 헤더 편집 중 ArmorIndex가 빠지는 상황을 확인하여 해당 선언만 복원. 사용자의 카테고리/주석/배치 변경을 유지. 헤더의 사용자 편집 공백 경고는 유지.
+- PIE 남은 체크: 추가 정보 컴포넌트 생성 없음, 장갑별 HP/이름 독립 갱신, 단일/구간 소켓 바운드, 빈 목록 제거/재등록, 머티리얼·보간·Tab 동작.
+
+## 2026-10-03 — 패널 회피 4영역 적용
+
+- 내부 80% 즉시 회피, 외곽 100% + 개체 Gap 지연 회피, 외곽 밖 표시 가능,
+  화면 상하 25% 표시 불가로 분리했다. 비율·연속 접촉 대기 1초는 BP에서 설정한다.
+- 개체별·패널별 타이머, 접촉 해제 초기화, 회피 시작 후 외곽까지 연속 탈출을 적용했다.
+- 즉시 회피도 보간하고 일시 겹침을 허용한다. 중앙 상단 대체 TargetInfo 예외는 유지한다.
+- 일반 경유점도 화면 안전 영역 안에서만 선택한다. 마커/리드라인 및 정보 소유권은 유지한다.
+- 검증: Unreal UHT 및 TerTargetInfoWidget.cpp 단일 파일 컴파일 성공.
+- 별도 판정 모델로 정확한 경계 접촉, 1초 만료, 접촉 해제 초기화, 개체별 시간 분리,
+  탈출 중 재대기 방지를 확인했다. 실제 Slate/PIE 실행 검증을 대체하지 않는다.
+- DLL 재링크·실제 PIE에서 지연/겹침 탈출/상하 경계의 시각 검증은 아직 수행하지 않았다.
+
+## 2026-10-03 — 상하 경계 이동 처리 복원
+
+- 사용자 요청으로 경유점의 중앙 안전 영역 제한을 철회하고 기존 화면 전체 범위 판정을 복원했다.
+- 일반 목적지의 상하 제외 비율·중앙 상단 대체 HUD·장갑 표시 조건은 기존 로직을 유지한다.
+- 내부 즉시 회피·외곽 지연 회피는 유지한다. 사라짐 증상의 실제 PIE 재현/원인 확인은 미검증이다.
+- 검증: TerTargetInfoWidget.cpp 단일 파일 컴파일 및 diff 공백 검사 통과. Live Coding 중 임시 출력이므로 실행 중 에디터에 적용하거나 PIE로 확인한 결과는 아니다.
+
+## 2026-10-03 — 장갑 리드라인 방향 기반 각도
+
+- 기존 2D 대각선 방식과 TargetInfo 패널 중심→장갑 마커 방향 방식의 enum을 추가했다.
+- 각도만 변경하며 위젯 배치·회피·전체 TargetInfo 선은 유지했다.
+- 화면 수평선 기준 위/아래 및 좌/우 대응, 기울기 보간, 되꺾임 방지 길이 제한을 적용했다.
+- 3D 역투영 없이 화면 좌표로 계산한다. 각도 느낌의 실제 PIE 검증과 DLL 적용은 남아 있다.
+- 검증: UHT 및 Widget.cpp 단일 파일 컴파일 통과. 별도 수학 모델에서 기울기·대칭·수평/수직·길이 제한 확인. 실제 Slate 실행 검증은 아니다.
+- 후속 요청: 기본 라인의 방향을 유지하면서 대각선/가로 길이를 연장하는 회피 배치로 범위 변경. 기준점 확인 대기이며 해당 배치 변경은 아직 구현하지 않았다.
+
+## 2026-10-03 — 그림 기준 마커 방향과 연장 회피
+
+- 후속 그림 기준으로 전체 타겟 마커 중심→장갑 점을 기준 방향으로 확정했다.
+  직전의 이름·체력 패널 중심 기준 각도 구현은 대체했다.
+- 장갑 점의 화면 수평선 기준 상/하 대칭 대각선과 가로선을 구성했다.
+- 새 enum 모드에서 장애물 바깥 X 및 화면 경계, 기준선의 대칭 연장 높이를 배치 후보에 추가했다.
+  선의 기울기를 유지할 수 있는 회피 위치를 선택한다. 기존 enum 모드의 후보 계산은 유지한다.
+- 기존 회피 대기·움직임 보간·정보 우선순위와 독립 머티리얼은 유지했다.
+- DLL 적용과 실제 PIE에서 그림과의 시각 비교는 아직 수행하지 않았다.
+- 검증: Widget.cpp 단일 파일 컴파일 및 diff 공백 검사 통과. Live Coding 중 임시 출력으로 실행 중 DLL에 적용되지 않았다.
+- 별도 기하 모델에서 가까운 왼쪽 후보 차단→먼 왼쪽 후보 허용, 상/하 대칭 및 기울기 유지를 확인했다. 실제 Slate/PIE 검증은 아니다.
+
+## 2026-10-03 — 좌우 확장 배치 롤백 및 정보 높이 분리
+
+- 사용자 요청으로 직전 추가한 먼 X/화면 경계 탐색·방향 적합성 배치를 롤백했다.
+- 리드라인 각도 enum·중심 기준 방향·각도 및 이동 보간은 유지했다.
+- 전체/장갑 정보 패널의 세로 구간을 화면 전체 폭의 회피 구간으로 예약한다.
+  좌우 위치가 달라도 WidgetGap 간격으로 높이를 분리한다.
+- 이 변경은 가로 선 높이를 분리하며 모든 대각선 교차를 방지하는 선분 검사는 아니다.
+- 검증: Widget.cpp 단일 파일 컴파일·diff 공백 검사 통과. 별도 기하 모델에서 반대쪽 패널도 같은 높이 구간을 회피하는지 확인했다.
+- DLL 재링크·에디터 적용·PIE 시각 검증은 수행하지 않았다.
+
+## 2026-10-03 — TargetInfo 기능별 코드 정리
+
+- Widget/Component의 헤더·cpp 4개를 함수/속성 및 기능별 구분으로 정리했다.
+- 작성된 주석 구분 방식을 확장하고 내부 함수 책임과 상태 변수 용도를 명시했다.
+- 장갑 위젯 생성, 공통 투영, 플레이어/외부 회피 수집, 지연 판정, 경유점 계산을 분리했다.
+- 장갑의 부착 메시 바운드와 현재 포즈 스키닝 바운드도 각각 함수로 분리했다.
+- BP 함수 시그니처·저장 속성의 이름/타입/기본값이 정리 전과 같은지 비교 통과했다.
+- 본문 이동 대상 4개 외의 기존 함수 본문은 정리 전 스냅샷과 동일함을 비교 확인했다.
+- 두 cpp 단일 파일 컴파일 및 diff 공백 검사 통과. 실제 PIE 동작·시각 검증은 미수행이다.
+- 전체 TerGameEditor Development 빌드 성공: TerGame 및 NarshaMCP DLL 링크 완료. 에디터 종료 상태에서 실행했다.
+- 추출한 장갑 생성·월드 투영·부착 메시·스키닝 코드의 토큰 및 처리 순서를 정리 전과 비교하여 동일함을 확인했다.
+
+## 2026-10-03 — Armor 쉴드 데이터와 MVVM 전용 HUD
+
+- Armor 항목의 float HP/MaxHP를 타입별 Shield Value(int) 배열로 교체했다. 전체 HP는 유지한다.
+- Skill/Hard/Weak 표시 순서와 지정 색상, 전용 ViewModel·아이콘 상태 모델·FieldNotify View를 구현했다.
+- 감소 아이콘의 깨진 이미지 전환→디졸브→제거, 증가 시 정상 아이콘 추가를 구현했다.
+- 이미지/UI 머티리얼은 WBP 기본값에서 지정한다. 미지정 머티리얼은 페이드 대체다.
+- 전용 WBP 에셋 생성 및 ViewModel 자동화 테스트 결과는 아래 후속 검증 기록을 따른다.
+- 전체 C++ 빌드/DLL 링크 통과. commandlet은 기존 ViewportValue의 Slate 초기화 충돌로 실패했고,
+  이번 검증 실행에 한하여 DisablePlugins=ViewportValue로 재시도했다. 기존 플러그인 코드는 수정하지 않았다.
+- 전용 WBP_ArmorInfoHUD를 생성·저장했다. Overlay → InfoContent(VerticalBox) → ArmorName / ShieldRow 구조다.
+- 기존 WBP_TargetInfoHUD의 Armor Widget Class를 전용 WBP로 연결했다. 변경 전 에셋은
+  Saved/Backups/ArmorShieldHUD/WBP_TargetInfoHUD.before-shields.uasset에 보관했다.
+- 별도 commandlet에서 저장 에셋을 재로드하여 부모 클래스, 트리 자식 순서, Armor Widget Class
+  보존을 확인했고 두 WBP 컴파일에서 Blueprint 오류가 없었다.
+- Ter.UI.TargetInfo.ArmorShields 자동화 테스트 1개 통과: 순서·개수·색상, 연속 감소,
+  반복 동기화, 디졸브 완료 제거, 증가, 음수 보정, 잘못된 인덱스, 초기화 검증.
+- diff 공백 검사 통과. 텍스처/디졸브 머티리얼이 아직 없어 실제 PIE 쉴드 외형은 검증하지 않았다.
+- Python의 WidgetTree/RootWidget 비공개 접근 제한 때문에 트리 연결은 Narsha 에디터의
+  객체 속성 API로 수행했다. 검증 commandlet에서는 기존 ViewportValue만 비활성화했다.
+
+## 2026-10-03 — 쉴드 색상 BP 노출
+
+- 전용 Armor WBP에 Weak / Hard / Skill 색상 기본값을 각각 노출했다.
+- ViewModel 색상 갱신과 이미지/머티리얼 반영 경로를 연결했다.
+- Widget.cpp / ViewModel.cpp 단일 파일 컴파일 및 diff 공백 검사 통과.
+- 에디터 실행 중이어서 전체 DLL 링크와 BP 설정의 실제 PIE 검증은 수행하지 않았다.
+  새 UPROPERTY를 반영하려면 에디터 종료 후 전체 빌드 및 재시작이 필요하다.
+
+## 2026-10-04 — PlayerController C++ 락온 HUD 연결
+
+- 로컬 컨트롤러 HUD 생성, 실제 Combat 락온 대상 이벤트 구독·해제, Pawn 교체 동기화 구현.
+- WBP 기본 클래스 지정 및 컨트롤러 BP에서 클래스/인스턴스 참조 설정·조회 가능.
+- HUD 인스턴스의 자체 입력 토글을 끄고 Combat 상태로 표시를 제어한다.
+- 변경 범위: TerPlayerController.h/.cpp 및 TargetInfo 문서 3개. 기존 에셋은 수정하지 않았다.
+- 컨트롤러 단일 파일 컴파일, 전체 -NoLink 빌드, 새 UFUNCTION/속성 UHT 생성, 공백 검사 통과.
+- 단일 파일 검사에서 드러난 Pawn 타입 미정의 오류는 GameFramework/Pawn.h 명시 포함으로 수정했다.
+- 에디터 실행 중이므로 DLL 링크/PIE 시각 검증은 미수행. 저장·종료 후 일반 전체 빌드가 필요하다.
+
+### 후속 수정 — HUD 클래스 하드코딩 제거
+
+- WBP 경로/FClassFinder 제거. 컨트롤러 BP의 LockOnHUDClass 지정 시에만 HUD 생성.
+- 표시·해제는 플레이어 휠클릭 락온 상태로 제어하며 생성 HUD의 Tab 토글은 비활성화한다.
+- 전체 -NoLink 빌드 및 공백 검사 통과. DLL 링크·PIE 검증은 미수행이다.
+
+## 2026-10-04 — 최신 develop 통합 검증
+
+- origin/develop 07f07ff에 feat/hud-lockon d99aa93을 일반 머지했다. 충돌 없음.
+- TerGameEditor Win64 Development 전체 빌드 및 TerGame/NarshaMCP DLL 링크 통과.
+- PC_Character 및 TargetInfo/ArmorInfo WBP 컴파일에서 오류 없음.
+- PC_Character의 LockOnHUDClass가 WBP_TargetInfoHUD로 지정된 것을 재로드하여 확인했다.
+- Ter.UI.TargetInfo.ArmorShields 자동화 테스트: 성공 1 / 실패 0.
+- staged diff 공백 검사 통과. 실제 PIE 휠클릭·표시 연출의 시각 검증은 미수행이다.
+- 기존 TransformMotion 코드의 최적화 매크로 deprecated 경고와 NarshaMCP 의존성 경고는 유지했다.

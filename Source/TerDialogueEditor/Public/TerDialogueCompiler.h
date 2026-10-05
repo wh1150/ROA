@@ -1,8 +1,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "NKMTextRef.h"
 
 class UTerDialogueScriptDataAsset;
+class FNKMLocalizationPublishTransaction;
 
 struct TERDIALOGUEEDITOR_API FTerDialogueRule
 {
@@ -52,6 +54,8 @@ struct TERDIALOGUEEDITOR_API FTerDialogueLocalizationSourceRecord
 	FName NodeId;
 	FName SpeakerId;
 	FName ChoiceId;
+	FNKMTextArgumentTypes ArgumentTypes;
+	bool bSpeakerDisplayName = false;
 };
 
 struct TERDIALOGUEEDITOR_API FTerDialogueCompileOutput
@@ -71,7 +75,7 @@ struct TERDIALOGUEEDITOR_API FTerDialogueCompileOutput
 class TERDIALOGUEEDITOR_API FTerDialogueCompiler
 {
 public:
-	static constexpr int32 CompilerVersion = 5;
+	static constexpr int32 CompilerVersion = 7;
 
 	static bool LoadRuleSet(const FString& RuleSetPath, FTerDialogueRuleSet& OutRuleSet, FString& OutError);
 	static bool LoadProjectSchema(
@@ -97,18 +101,21 @@ public:
 		TArray<FTerDialogueLocalizationSourceRecord>& OutLocalizationRecords,
 		FString& OutError);
 
-	static FTerDialogueCompileOutput CompileFile(const FTerDialogueRule& Rule, const FString& SourcePath);
+	static FTerDialogueCompileOutput CompileFile(const FTerDialogueRule& Rule, const FString& SourcePath,
+		FNKMLocalizationPublishTransaction* Transaction = nullptr);
 	/** Compiles one registered source after checking project-wide generated-path collisions. */
 	static bool CompileSource(
 		const FTerDialogueRuleSet& RuleSet,
 		int32 RuleIndex,
 		const FString& SourcePath,
 		FTerDialogueCompileOutput& OutResult,
-		FString& OutError);
+		FString& OutError,
+		FNKMLocalizationPublishTransaction* Transaction = nullptr);
 	static bool CompileRuleSet(
 		const FTerDialogueRuleSet& RuleSet,
 		TArray<FTerDialogueCompileOutput>& OutResults,
-		FString& OutError);
+		FString& OutError,
+		FNKMLocalizationPublishTransaction* Transaction = nullptr);
 	/** Reports generated Dialogue assets whose recorded source no longer exists in the RuleSet. */
 	static bool FindStaleGeneratedAssets(
 		const FTerDialogueRuleSet& RuleSet,

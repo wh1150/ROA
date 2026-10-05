@@ -1,0 +1,18 @@
+{
+	"GameDialogue": [
+		"@localization",
+		"NewDialogue.dialogue.json",
+		"NewDialogue.dialogue.layout.json",
+		"NewDialogue2.dialogue.json",
+		"NewDialogue2.dialogue.layout.json",
+		"UITestAllNodes.dialogue.json",
+		"UITestChild.dialogue.json",
+		"UITestNested.dialogue.json",
+		"UITestResult.dialogue.json",
+		"UITestTimeout.dialogue.json"
+	],
+	"@po": [
+		"en/TerText.po",
+		"ko/TerText.po"
+	]
+}

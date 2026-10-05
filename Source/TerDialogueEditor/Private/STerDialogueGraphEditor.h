@@ -84,7 +84,11 @@ private:
 	FReply HandleOpenLocalizationClicked();
 
 	FReply HandleRefreshClicked();
+	FReply HandlePathSettingsClicked();
 	FReply HandleNewClicked();
+	FReply HandleDeleteSourceClicked();
+	void DeleteSourceFromMenu(TSharedPtr<FTerDialogueSourceItem> Item);
+	FReply HandleRestoreDeletedSourceClicked();
 	FReply HandleReloadClicked();
 	FReply HandleSaveClicked();
 	FReply HandleCompileClicked();
@@ -136,4 +140,6 @@ private:
 	bool bStatusError = false;
 	bool bLocalizationIndexValid = false;
 	bool bUpdatingTranslationStatus = false;
+	FString DeletedSourcePath;
+	FString DeletedSourceBackupPath;
 };

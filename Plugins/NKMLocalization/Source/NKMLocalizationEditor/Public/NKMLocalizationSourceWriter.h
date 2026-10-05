@@ -6,6 +6,7 @@
 class NKMLOCALIZATIONEDITOR_API FNKMLocalizationSourceWriter
 {
 public:
+	static bool SerializeStructuredJson(const FNKMLocalizationDocument& Document, FString& Json, FNKMLocalizationResult& OutResult);
 	/** Saves canonical structured JSON. Tables, entries, and metadata are sorted for stable diffs. */
 	static bool SaveStructuredJson(
 		const FString& Filename,

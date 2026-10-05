@@ -33,10 +33,14 @@ public class TerGame : ModuleRules
 				"InputCore",
 
 				"AIModule",
+				"MotionWarping",
 				"NavigationSystem",
+				"StateTreeModule",
+				"GameplayStateTreeModule",
 				"DeveloperSettings",
 				"NKMLocalization",
 				"TerUI",
+                "ModelViewViewModel",
 
 				"LevelSequence",
 				"MovieScene",

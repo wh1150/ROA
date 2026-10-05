@@ -46,6 +46,11 @@ namespace
 	}
 }
 
+bool FNKMLocalizationValidator::IsValidTextKey(const FString& Key)
+{
+	return IsValidSegmentedIdentifier(Key);
+}
+
 bool FNKMLocalizationValidator::Validate(const FNKMLocalizationDocument& Document, FNKMLocalizationResult& OutResult)
 {
 	const UNKMLocalizationSettings* Settings = GetDefault<UNKMLocalizationSettings>();
@@ -146,6 +151,15 @@ bool FNKMLocalizationValidator::Validate(const FNKMLocalizationDocument& Documen
 			else if (!FTextFormat::FromString(Entry.SourceString).IsValid())
 			{
 				OutResult.AddError(TEXT("NKMLOC_SOURCE_FORMAT"), TEXT("Source string contains an invalid FText format pattern."), Table.Id, Entry.Key);
+			}
+			else
+			{
+				FNKMTextArgumentTypes Types;
+				TArray<FString> Errors, Warnings;
+				FNKMTextFormatValidator::ReadArgumentTypes(Entry.MetaData, Types, Errors);
+				FNKMTextFormatValidator::Validate(Entry.SourceString, Document.NativeCulture, Types, Errors, Warnings);
+				for (const FString& Error : Errors) { OutResult.AddError(TEXT("NKMLOC_SOURCE_FORMAT"), Error, Table.Id, Entry.Key); }
+				for (const FString& Warning : Warnings) { OutResult.AddWarning(TEXT("NKMLOC_SOURCE_FORMAT_CULTURE"), Warning, Table.Id, Entry.Key); }
 			}
 		}
 	}

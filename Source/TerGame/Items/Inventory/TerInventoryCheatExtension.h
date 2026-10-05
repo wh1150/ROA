@@ -1,0 +1,33 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "GameFramework/CheatManager.h"
+#include "TerInventoryCheatExtension.generated.h"
+
+class UTerInventoryManagerComponent;
+class UTerItemDefinition;
+
+/** Development-only inventory commands. Item selectors use PrimaryAssetId, for example TerItemDefinition:PDA_Item. */
+UCLASS()
+class TERGAME_API UTerInventoryCheatExtension : public UCheatManagerExtension
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION(Exec)
+	void TerInventoryAdd(const FString& ItemPrimaryAssetId, int32 Quantity = 1);
+
+	UFUNCTION(Exec)
+	void TerInventoryRemove(const FString& ItemPrimaryAssetId, int32 Quantity = 1);
+
+	UFUNCTION(Exec)
+	void TerInventoryRemoveIndex(int32 InventoryIndex, int32 Quantity = 1);
+
+	UFUNCTION(Exec)
+	void TerInventoryDump();
+
+private:
+	UTerInventoryManagerComponent* GetInventoryManager() const;
+	UTerItemDefinition* LoadItemDefinition(const FString& ItemPrimaryAssetId) const;
+};

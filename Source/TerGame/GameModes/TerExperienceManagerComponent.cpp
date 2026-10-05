@@ -5,6 +5,7 @@
 #include "Net/UnrealNetwork.h"
 #include "GameModes/TerExperienceDefinition.h"
 #include "GameModes/TerExperienceActionSet.h"
+#include "GameModes/TerExperienceActionAsync.h"
 #include "GameModes/TerGamePhaseDefinition.h"
 #include "GameModes/TerExperienceManager.h"
 #include "GameFeaturesSubsystem.h"
@@ -672,7 +673,15 @@ void UTerExperienceManagerComponent::OnExperienceFullLoadCompleted()
 		Context.SetRequiredWorldContextHandle(ExistingWorldContext->ContextHandle);
 	}
 
-	auto ActivateListOfActions = [&Context](const TArray<UGameFeatureAction*>& ActionList)
+	ActionActivationBarrier = MakeShared<FTerExperienceActionActivationBarrier>(FSimpleDelegate::CreateWeakLambda(this,
+		[this]()
+		{
+			if (LoadState != ETerExperienceLoadState::ExecutingActions) { return; }
+			ActionActivationBarrier.Reset();
+			BeginNiagaraWarmup();
+		}));
+	const TSharedRef<FTerExperienceActionActivationBarrier> Barrier = ActionActivationBarrier.ToSharedRef();
+	auto ActivateListOfActions = [&Context, &Barrier](const TArray<UGameFeatureAction*>& ActionList)
 	{
 		for (UGameFeatureAction* Action : ActionList)
 		{
@@ -680,7 +689,14 @@ void UTerExperienceManagerComponent::OnExperienceFullLoadCompleted()
 			{
 				Action->OnGameFeatureRegistering();
 				Action->OnGameFeatureLoading();
-				Action->OnGameFeatureActivating(Context);
+				if (UTerExperienceActionAsync* AsyncAction = Cast<UTerExperienceActionAsync>(Action))
+				{
+					AsyncAction->OnGameFeatureActivatingAsync(Context, Barrier->AddPendingAction());
+				}
+				else
+				{
+					Action->OnGameFeatureActivating(Context);
+				}
 			}
 		}
 	};
@@ -694,7 +710,7 @@ void UTerExperienceManagerComponent::OnExperienceFullLoadCompleted()
 		}
 	}
 
-	BeginNiagaraWarmup();
+	Barrier->Seal();
 }
 
 void UTerExperienceManagerComponent::BeginExperiencePSOPhase()
@@ -916,6 +932,7 @@ void UTerExperienceManagerComponent::GetLifetimeReplicatedProps(TArray<FLifetime
 
 void UTerExperienceManagerComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ActionActivationBarrier.Reset();
 	if (GetWorld())
 	{
 		GetWorld()->GetTimerManager().ClearTimer(ExperienceDelayTimerHandle);
@@ -936,7 +953,9 @@ void UTerExperienceManagerComponent::EndPlay(const EEndPlayReason::Type EndPlayR
 		}
 	}
 
-	if (LoadState == ETerExperienceLoadState::Loaded)
+	if (LoadState == ETerExperienceLoadState::Loaded
+		|| LoadState == ETerExperienceLoadState::ExecutingActions
+		|| LoadState == ETerExperienceLoadState::WarmingUp)
 	{
 		LoadState = ETerExperienceLoadState::Deactivating;
 		NumExpectedPausers = INDEX_NONE;

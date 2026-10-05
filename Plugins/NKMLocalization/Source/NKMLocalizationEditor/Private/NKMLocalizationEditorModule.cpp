@@ -4,6 +4,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "NKMLocalizationEditorLog.h"
 #include "SNKMLocalizationDashboard.h"
+#include "SNKMUITextMigration.h"
+#include "SNKMTextAuthoring.h"
 #include "ToolMenus.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "WorkspaceMenuStructure.h"
@@ -75,6 +77,12 @@ private:
 		}
 
 		FToolMenuSection& Section = ToolsMenu->FindOrAddSection(TEXT("NKMTools"));
+		Section.AddMenuEntry(TEXT("NKMTextAuthoring"), LOCTEXT("TextAuthoring", "Data Text Authoring"),
+			LOCTEXT("TextAuthoringTooltip", "Create and edit Profile + ID + Field source JSON without typing localization keys."),
+			FSlateIcon(), FUIAction(FExecuteAction::CreateStatic(&OpenNKMTextAuthoring)));
+		Section.AddMenuEntry(TEXT("NKMUITextMigration"), LOCTEXT("UITextMigration", "UI Text Migration"),
+			LOCTEXT("UITextMigrationTooltip", "Preview UI FText extraction and migrate Widget Blueprints to String Tables."),
+			FSlateIcon(), FUIAction(FExecuteAction::CreateStatic(&OpenNKMUITextMigration)));
 		Section.AddMenuEntry(
 			TEXT("OpenNKMLocalization"),
 			LOCTEXT("OpenDashboard", "NKM Localization"),

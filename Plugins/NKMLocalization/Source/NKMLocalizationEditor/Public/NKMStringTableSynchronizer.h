@@ -4,6 +4,7 @@
 #include "NKMLocalizationTypes.h"
 
 class UStringTable;
+class FNKMLocalizationPublishTransaction;
 
 struct FNKMStringTableDiff
 {
@@ -30,5 +31,6 @@ public:
 	static bool Sync(
 		const FNKMLocalizationDocument& Document,
 		TArray<FNKMStringTableDiff>& OutDiffs,
-		FNKMLocalizationResult& OutResult);
+		FNKMLocalizationResult& OutResult,
+		FNKMLocalizationPublishTransaction* Transaction = nullptr);
 };

@@ -1,0 +1,135 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Items/TerItemDefinition.h"
+
+#include "Items/TerItemRowData.h"
+#include "Items/TerItemFragment.h"
+
+#if WITH_EDITOR
+#include "Misc/DataValidation.h"
+#endif
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TerItemDefinition)
+
+#define LOCTEXT_NAMESPACE "TerItemDefinition"
+
+const FTerItemCommonRow* UTerItemDefinition::GetCommonData() const
+{
+	if (CommonDataRow.IsNull())
+	{
+		return nullptr;
+	}
+
+	return CommonDataRow.GetRow<FTerItemCommonRow>(TEXT("UTerItemDefinition::GetCommonData"));
+}
+
+int32 UTerItemDefinition::GetMaxStackCount() const
+{
+	const FTerItemCommonRow* CommonData = GetCommonData();
+	return CommonData ? FMath::Max(1, CommonData->MaxStackCount) : 1;
+}
+
+int32 UTerItemDefinition::GetPrice() const
+{
+	const FTerItemCommonRow* CommonData = GetCommonData();
+	return CommonData ? FMath::Max(0, CommonData->Price) : 0;
+}
+
+const UTerItemFragment* UTerItemDefinition::FindFragmentByClass(TSubclassOf<UTerItemFragment> FragmentClass) const
+{
+	if (!FragmentClass)
+	{
+		return nullptr;
+	}
+
+	for (const TObjectPtr<UTerItemFragment>& Fragment : Fragments)
+	{
+		if (Fragment && Fragment->IsA(FragmentClass))
+		{
+			return Fragment;
+		}
+	}
+
+	return nullptr;
+}
+
+#if WITH_EDITOR
+EDataValidationResult UTerItemDefinition::IsDataValid(FDataValidationContext& Context) const
+{
+	EDataValidationResult Result = CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
+
+	if (!ItemCategory.IsValid())
+	{
+		Context.AddError(LOCTEXT("MissingItemCategory", "ItemCategory must be valid."));
+		Result = EDataValidationResult::Invalid;
+	}
+
+	if (!CommonDataRow.DataTable)
+	{
+		Context.AddError(LOCTEXT("MissingCommonTable", "CommonDataRow must reference the item common DataTable."));
+		Result = EDataValidationResult::Invalid;
+	}
+	else if (CommonDataRow.DataTable->GetRowStruct() != FTerItemCommonRow::StaticStruct())
+	{
+		Context.AddError(FText::Format(
+			LOCTEXT("WrongCommonTableRowStruct", "CommonDataRow table {0} must use FTerItemCommonRow."),
+			FText::FromString(GetNameSafe(CommonDataRow.DataTable))));
+		Result = EDataValidationResult::Invalid;
+	}
+	else if (CommonDataRow.RowName.IsNone())
+	{
+		Context.AddError(LOCTEXT("MissingRowName", "CommonDataRow must select a RowName."));
+		Result = EDataValidationResult::Invalid;
+	}
+	else if (const FTerItemCommonRow* CommonData = CommonDataRow.DataTable->FindRow<FTerItemCommonRow>(CommonDataRow.RowName, TEXT("UTerItemDefinition::IsDataValid"), false))
+	{
+		if (CommonData->MaxStackCount < 1)
+		{
+			Context.AddError(LOCTEXT("InvalidMaxStackCount", "CommonDataRow MaxStackCount must be at least 1."));
+			Result = EDataValidationResult::Invalid;
+		}
+
+		if (CommonData->Price < 0)
+		{
+			Context.AddError(LOCTEXT("InvalidPrice", "CommonDataRow Price cannot be negative."));
+			Result = EDataValidationResult::Invalid;
+		}
+	}
+	else
+	{
+		Context.AddError(FText::Format(
+			LOCTEXT("MissingCommonRow", "RowName {0} has no row in {1}."),
+			FText::FromName(CommonDataRow.RowName),
+			FText::FromString(GetNameSafe(CommonDataRow.DataTable))));
+		Result = EDataValidationResult::Invalid;
+	}
+
+	TSet<const UClass*> FragmentClasses;
+	for (int32 Index = 0; Index < Fragments.Num(); ++Index)
+	{
+		const UTerItemFragment* Fragment = Fragments[Index];
+		if (!Fragment)
+		{
+			Context.AddError(FText::Format(LOCTEXT("NullFragment", "Null Fragment at index {0}."), FText::AsNumber(Index)));
+			Result = EDataValidationResult::Invalid;
+			continue;
+		}
+
+		bool bAlreadyInSet = false;
+		FragmentClasses.Add(Fragment->GetClass(), &bAlreadyInSet);
+		if (bAlreadyInSet)
+		{
+			Context.AddError(FText::Format(
+				LOCTEXT("DuplicateFragment", "Fragment class {0} is used more than once."),
+				FText::FromString(Fragment->GetClass()->GetName())));
+			Result = EDataValidationResult::Invalid;
+		}
+
+		Result = CombineDataValidationResults(Result, Fragment->ValidateFragment(*this, Context));
+	}
+
+	return Result;
+}
+#endif
+
+#undef LOCTEXT_NAMESPACE
