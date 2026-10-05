@@ -5,6 +5,7 @@
 #include "GameplayEffectTypes.h"
 #include "Items/TerItemDefinition.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
+#include "Player/Component/TerInventoryManagerComponent.h"
 
 ATerPlayerState::ATerPlayerState(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -14,6 +15,7 @@ ATerPlayerState::ATerPlayerState(const FObjectInitializer& ObjectInitializer)
 	AbilitySystemComponent->SetReplicationMode(EGameplayEffectReplicationMode::Mixed);
 
 	EquipmentManagerComponent = CreateDefaultSubobject<UTerEquipmentManagerComponent>(TEXT("EquipmentManagerComponent"));
+	InventoryManagerComponent = CreateDefaultSubobject<UTerInventoryManagerComponent>(TEXT("InventoryManagerComponent"));
 }
 
 UAbilitySystemComponent* ATerPlayerState::GetAbilitySystemComponent() const

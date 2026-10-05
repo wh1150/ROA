@@ -10,6 +10,7 @@ class UAbilitySystemComponent;
 class UTerAbilitySet;
 class UTerAbilitySystemComponent;
 class UTerEquipmentManagerComponent;
+class UTerInventoryManagerComponent;
 class UTerItemDefinition;
 
 /**
@@ -33,6 +34,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
 	UTerEquipmentManagerComponent* GetEquipmentManagerComponent() const { return EquipmentManagerComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Inventory")
+	UTerInventoryManagerComponent* GetInventoryManagerComponent() const { return InventoryManagerComponent; }
 
 	const FTerPlayerSpec& GetPlayerSpec() const { return Spec; }
 
@@ -64,6 +68,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category="Ter|Equipment")
 	TObjectPtr<UTerEquipmentManagerComponent> EquipmentManagerComponent;
+
+	UPROPERTY(VisibleAnywhere, Category="Ter|Inventory")
+	TObjectPtr<UTerInventoryManagerComponent> InventoryManagerComponent;
 
 	/** Always-granted player abilities. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|AbilitySystem")
