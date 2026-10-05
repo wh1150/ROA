@@ -1,4 +1,5 @@
 #include "NKMStringTableSynchronizer.h"
+#include "NKMLocalizationPublishTransaction.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "HAL/FileManager.h"
@@ -13,6 +14,7 @@
 #include "SourceControlOperations.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
+#include "UObject/MetaData.h"
 
 namespace
 {
@@ -53,6 +55,7 @@ namespace
 
 	UStringTable* LoadExistingAsset(const FString& PackageName)
 	{
+		if (UObject* Loaded = FindObject<UObject>(nullptr, *MakeObjectPath(PackageName))) { return Cast<UStringTable>(Loaded); }
 		if (!FPackageName::DoesPackageExist(PackageName))
 		{
 			return nullptr;
@@ -216,7 +219,21 @@ bool FNKMStringTableSynchronizer::Preview(
 	for (const FNKMLocalizationTable& DesiredTable : Document.Tables)
 	{
 		UStringTable* ExistingAsset = LoadExistingAsset(DesiredTable.AssetPath);
-		if (!ExistingAsset && FPackageName::DoesPackageExist(DesiredTable.AssetPath))
+		if (ExistingAsset)
+		{
+			auto& Metadata = ExistingAsset->GetPackage()->GetMetaData();
+			if ((!DesiredTable.OwnerSourceFiles.IsEmpty() && Metadata.GetValue(ExistingAsset, TEXT("NKM.Localization.Standalone")) == TEXT("1"))
+				|| (DesiredTable.bStandalone && !Metadata.GetValue(ExistingAsset, TEXT("NKM.Localization.SourceFiles")).IsEmpty()))
+			{ OutResult.AddError(TEXT("NKMLOC_TABLE_OWNER"), TEXT("Manual/generated ownership cannot be changed by synchronization."), DesiredTable.Id); }
+			TArray<FString> PreviousOwners;
+			Metadata.GetValue(ExistingAsset, TEXT("NKM.Localization.SourceFiles")).ParseIntoArrayLines(PreviousOwners, true);
+			for (const FString& Owner : PreviousOwners)
+			{
+				if (!DesiredTable.OwnerSourceFiles.ContainsByPredicate([&Owner](const FString& Current) { return FPaths::IsSamePath(Current, Owner); }))
+				{ OutResult.AddError(TEXT("NKMLOC_TABLE_OWNER_MISSING"), TEXT("A previously registered table owner is not in the merged publication: ") + Owner, DesiredTable.Id); }
+			}
+		}
+		if (!ExistingAsset && (FPackageName::DoesPackageExist(DesiredTable.AssetPath) || FindObject<UObject>(nullptr, *MakeObjectPath(DesiredTable.AssetPath))))
 		{
 			OutResult.AddError(TEXT("NKMLOC_ASSET_TYPE"), TEXT("Existing package does not contain a UStringTable with the expected name."), DesiredTable.Id);
 		}
@@ -228,8 +245,13 @@ bool FNKMStringTableSynchronizer::Preview(
 bool FNKMStringTableSynchronizer::Sync(
 	const FNKMLocalizationDocument& Document,
 	TArray<FNKMStringTableDiff>& OutDiffs,
-	FNKMLocalizationResult& OutResult)
+	FNKMLocalizationResult& OutResult,
+	FNKMLocalizationPublishTransaction* Transaction)
 {
+	FNKMLocalizationPublishTransaction LocalTransaction;
+	FNKMLocalizationPublishTransaction& Publication = Transaction ? *Transaction : LocalTransaction;
+	FString LockError;
+	if (!Publication.Begin(LockError)) { OutResult.AddError(TEXT("NKMLOC-TARGET-LOCK"), LockError); return false; }
 	if (!Preview(Document, OutDiffs, OutResult))
 	{
 		return false;
@@ -241,6 +263,8 @@ bool FNKMStringTableSynchronizer::Sync(
 	{
 		UStringTable* ExistingAsset = LoadExistingAsset(DesiredTable.AssetPath);
 		CanWritePackage(DesiredTable.AssetPath, OutResult, DesiredTable.Id);
+		if (ExistingAsset && ExistingAsset->GetPackage()->IsDirty())
+		{ OutResult.AddError(TEXT("NKMLOC_ASSET_UNSAVED"), TEXT("Save or revert the destination String Table before synchronization: ") + DesiredTable.AssetPath, DesiredTable.Id); }
 		ExistingAssets.Add(ExistingAsset);
 	}
 
@@ -252,7 +276,11 @@ bool FNKMStringTableSynchronizer::Sync(
 	for (int32 TableIndex = 0; TableIndex < Document.Tables.Num(); ++TableIndex)
 	{
 		const FNKMLocalizationTable& DesiredTable = Document.Tables[TableIndex];
-		if (!OutDiffs[TableIndex].HasChanges())
+		const FString Owners = FString::Join(DesiredTable.OwnerSourceFiles, TEXT("\n"));
+		UStringTable* Existing = ExistingAssets[TableIndex];
+		const bool bOwnerChanged = Existing && ((!Owners.IsEmpty() && Existing->GetPackage()->GetMetaData().GetValue(Existing, TEXT("NKM.Localization.SourceFiles")) != Owners)
+			|| (DesiredTable.bStandalone && Existing->GetPackage()->GetMetaData().GetValue(Existing, TEXT("NKM.Localization.Standalone")) != TEXT("1")));
+		if (!OutDiffs[TableIndex].HasChanges() && !bOwnerChanged)
 		{
 			continue;
 		}
@@ -267,7 +295,15 @@ bool FNKMStringTableSynchronizer::Sync(
 			bNewAsset = true;
 		}
 
+		FString CaptureError;
+		if (!Publication.CaptureAsset(Asset, bNewAsset, CaptureError))
+		{
+			OutResult.AddError(TEXT("NKMLOC-PUBLISH-BACKUP"), CaptureError, DesiredTable.Id);
+			return false;
+		}
 		ApplyToAsset(*Asset, DesiredTable);
+		if (!Owners.IsEmpty()) { Asset->GetPackage()->GetMetaData().SetValue(Asset, TEXT("NKM.Localization.SourceFiles"), *Owners); }
+		if (DesiredTable.bStandalone) { Asset->GetPackage()->GetMetaData().SetValue(Asset, TEXT("NKM.Localization.Standalone"), TEXT("1")); }
 
 		Asset->MarkPackageDirty();
 		if (bNewAsset)
@@ -279,6 +315,9 @@ bool FNKMStringTableSynchronizer::Sync(
 		{
 			return false;
 		}
+		const FString WrittenFile = FPackageName::LongPackageNameToFilename(DesiredTable.AssetPath, FPackageName::GetAssetPackageExtension());
+		if (!Publication.RecordFileWrite(WrittenFile, CaptureError))
+		{ OutResult.AddError(TEXT("NKMLOC-JOURNAL-WRITE"), CaptureError, DesiredTable.Id); return false; }
 		if (bNewAsset)
 		{
 			ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
@@ -291,5 +330,7 @@ bool FNKMStringTableSynchronizer::Sync(
 		}
 	}
 
+	if (!LocalTransaction.Commit(&LockError))
+	{ OutResult.AddError(TEXT("NKMLOC-JOURNAL-COMMIT"), LockError); return false; }
 	return true;
 }

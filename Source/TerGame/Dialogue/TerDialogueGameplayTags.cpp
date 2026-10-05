@@ -2,6 +2,7 @@
 
 namespace TerDialogueTags
 {
+	UE_DEFINE_GAMEPLAY_TAG(Action_Request, "Ter.Dialogue.Action.Request");
 	UE_DEFINE_GAMEPLAY_TAG(Condition_GameplayTag, "Ter.Dialogue.Condition.GameplayTag");
 	UE_DEFINE_GAMEPLAY_TAG(Condition_GameplayTagQuery, "Ter.Dialogue.Condition.GameplayTagQuery");
 

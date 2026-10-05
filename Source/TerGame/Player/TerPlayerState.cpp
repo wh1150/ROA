@@ -4,7 +4,9 @@
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 #include "GameplayEffectTypes.h"
 #include "Items/TerItemDefinition.h"
+#include "Items/TerItemInstance.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
+#include "Player/Component/TerInventoryManagerComponent.h"
 
 ATerPlayerState::ATerPlayerState(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -14,6 +16,7 @@ ATerPlayerState::ATerPlayerState(const FObjectInitializer& ObjectInitializer)
 	AbilitySystemComponent->SetReplicationMode(EGameplayEffectReplicationMode::Mixed);
 
 	EquipmentManagerComponent = CreateDefaultSubobject<UTerEquipmentManagerComponent>(TEXT("EquipmentManagerComponent"));
+	InventoryManagerComponent = CreateDefaultSubobject<UTerInventoryManagerComponent>(TEXT("InventoryManagerComponent"));
 }
 
 UAbilitySystemComponent* ATerPlayerState::GetAbilitySystemComponent() const
@@ -31,17 +34,23 @@ void ATerPlayerState::PostInitializeComponents()
 	AbilitySystemComponent->InitAbilityActorInfo(this, GetPawn());
 	GrantAbilitySets();
 
-	// Temporary debug-only gameplay entry scaffold. Inventory/UI equipment selection will replace this path.
-	if (HasAuthority() && EquipmentManagerComponent)
+	// Temporary default loadout scaffold. Definitions are granted to Inventory before the normal ItemInstance equip path.
+	if (HasAuthority() && EquipmentManagerComponent && InventoryManagerComponent)
 	{
-		if (DefaultWeaponItemDefinition)
+		const auto GrantAndEquipDefault = [this](const UTerItemDefinition* ItemDefinition)
 		{
-			EquipmentManagerComponent->ApplyItemDefinition(DefaultWeaponItemDefinition);
-		}
-		if (AdditionalDefaultWeaponItemDefinition)
-		{
-			EquipmentManagerComponent->ApplyItemDefinition(AdditionalDefaultWeaponItemDefinition);
-		}
+			if (!ItemDefinition || InventoryManagerComponent->AddItemDefinition(ItemDefinition, 1) != 1)
+			{
+				return;
+			}
+			const TArray<UTerItemInstance*> Items = InventoryManagerComponent->GetItemsByDefinition(ItemDefinition);
+			if (!Items.IsEmpty())
+			{
+				EquipmentManagerComponent->EquipItem(Items.Last());
+			}
+		};
+		GrantAndEquipDefault(DefaultWeaponItemDefinition);
+		GrantAndEquipDefault(AdditionalDefaultWeaponItemDefinition);
 	}
 }
 

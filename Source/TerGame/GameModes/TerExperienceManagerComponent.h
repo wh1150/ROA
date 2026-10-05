@@ -14,6 +14,7 @@ namespace UE::GameFeatures { struct FResult; }
 
 class UTerExperienceDefinition;
 class UNiagaraComponent;
+class FTerExperienceActionActivationBarrier;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnTerExperienceLoaded, const UTerExperienceDefinition* /*Experience*/);
 
@@ -188,6 +189,7 @@ private:
 
 	TSharedPtr<FStreamableHandle> ActiveLoadHandle;
 	TSharedPtr<FStreamableHandle> PendingPreloadHandle;
+	TSharedPtr<FTerExperienceActionActivationBarrier> ActionActivationBarrier;
 
 	int32 CurrentTotalAssetCount = 0;
 	int32 PendingTotalAssetCount = 0;

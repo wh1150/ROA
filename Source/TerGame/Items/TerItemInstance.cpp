@@ -44,3 +44,14 @@ UTerItemInstance* UTerItemInstance::Create(UObject* Outer, const UTerItemDefinit
 	Instance->InstanceId = FGuid::NewGuid();
 	return Instance;
 }
+
+bool UTerItemInstance::SetStackCount(const int32 NewStackCount)
+{
+	if (!Definition || NewStackCount < 1 || NewStackCount > Definition->GetMaxStackCount())
+	{
+		return false;
+	}
+
+	StackCount = NewStackCount;
+	return true;
+}

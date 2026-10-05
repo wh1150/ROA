@@ -4,8 +4,8 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: TerText\n"
-"POT-Creation-Date: 2026-10-02 06:20\n"
-"PO-Revision-Date: 2026-10-02 06:20\n"
+"POT-Creation-Date: 2026-10-03 10:57\n"
+"PO-Revision-Date: 2026-10-03 10:57\n"
 "Language-Team: \n"
 "Language: ko\n"
 "MIME-Version: 1.0\n"
@@ -13,13 +13,90 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+#. Key:	fef.DisplayName
+#. SourceLocation:	/Game/Ter/Localization/StringTables/ST_Ter_Dialogue.ST_Ter_Dialogue
+#. InfoMetaData:	"Kind" : "SpeakerDisplayName"
+#. InfoMetaData:	"SpeakerId" : "fef"
+#: /Game/Ter/Localization/StringTables/ST_Ter_Dialogue.ST_Ter_Dialogue
+msgctxt "Ter.Dialogue,fef.DisplayName"
+msgid "fef"
+msgstr "fef"
+
 #. Key:	Text.asdf
 #. SourceLocation:	/Game/Ter/Localization/StringTables/ST_Ter_Dialogue.ST_Ter_Dialogue
 #. InfoMetaData:	"DialogueId" : "NewDialogue"
+#. InfoMetaData:	"DialogueSource" : "Content/Ter/Localization/Dialogue/Source/NewDialogue.dialogue.json"
 #. InfoMetaData:	"NodeId" : "Node.482111B04FF9F650D47591BBD8DF2AB0"
 #. InfoMetaData:	"SpeakerId" : "fef"
 #: /Game/Ter/Localization/StringTables/ST_Ter_Dialogue.ST_Ter_Dialogue
 msgctxt "Ter.Dialogue,Text.asdf"
 msgid "qweqw"
 msgstr "qweqw"
+
+#. Key:	ItemLocalizationProfile.R_TestItem.Description
+#. SourceLocation:	/Game/Ter/Localization/StringTables/ST_Ter_ItemLocalizationProfile.ST_Ter_ItemLocalizationProfile
+#. InfoMetaData:	"BindingProfile" : "ItemLocalizationProfile"
+#. InfoMetaData:	"Field" : "Description"
+#. InfoMetaData:	"RecordId" : "TestItem"
+#: /Game/Ter/Localization/StringTables/ST_Ter_ItemLocalizationProfile.ST_Ter_ItemLocalizationProfile
+msgctxt "Ter.ItemLocalizationProfile,ItemLocalizationProfile.R_TestItem.Description"
+msgid "절대적 강자 안재관이 휘두르던 강검"
+msgstr "절대적 강자 안재관이 휘두르던 강검"
+
+#. Key:	ItemLocalizationProfile.R_TestItem.DisplayName
+#. SourceLocation:	/Game/Ter/Localization/StringTables/ST_Ter_ItemLocalizationProfile.ST_Ter_ItemLocalizationProfile
+#. InfoMetaData:	"BindingProfile" : "ItemLocalizationProfile"
+#. InfoMetaData:	"Field" : "DisplayName"
+#. InfoMetaData:	"RecordId" : "TestItem"
+#: /Game/Ter/Localization/StringTables/ST_Ter_ItemLocalizationProfile.ST_Ter_ItemLocalizationProfile
+msgctxt "Ter.ItemLocalizationProfile,ItemLocalizationProfile.R_TestItem.DisplayName"
+msgid "할머니의악몽"
+msgstr "할머니의악몽"
+
+#. Key:	ItemLocalizationProfile.R_TestItem.HelpText
+#. SourceLocation:	/Game/Ter/Localization/StringTables/ST_Ter_ItemLocalizationProfile.ST_Ter_ItemLocalizationProfile
+#. InfoMetaData:	"BindingProfile" : "ItemLocalizationProfile"
+#. InfoMetaData:	"Field" : "HelpText"
+#. InfoMetaData:	"RecordId" : "TestItem"
+#: /Game/Ter/Localization/StringTables/ST_Ter_ItemLocalizationProfile.ST_Ter_ItemLocalizationProfile
+msgctxt "Ter.ItemLocalizationProfile,ItemLocalizationProfile.R_TestItem.HelpText"
+msgid "무겁다"
+msgstr "무겁다"
+
+#. Key:	ItemLocalizationProfile.R_TestItem2.Description
+#. SourceLocation:	/Game/Ter/Localization/StringTables/ST_Ter_ItemLocalizationProfile.ST_Ter_ItemLocalizationProfile
+#. InfoMetaData:	"BindingProfile" : "ItemLocalizationProfile"
+#. InfoMetaData:	"Field" : "Description"
+#. InfoMetaData:	"RecordId" : "TestItem2"
+#: /Game/Ter/Localization/StringTables/ST_Ter_ItemLocalizationProfile.ST_Ter_ItemLocalizationProfile
+msgctxt "Ter.ItemLocalizationProfile,ItemLocalizationProfile.R_TestItem2.Description"
+msgid "절대적 강자 오진민이 휘두르던 쾌검"
+msgstr "절대적 강자 오진민이 휘두르던 쾌검"
+
+#. Key:	ItemLocalizationProfile.R_TestItem2.DisplayName
+#. SourceLocation:	/Game/Ter/Localization/StringTables/ST_Ter_ItemLocalizationProfile.ST_Ter_ItemLocalizationProfile
+#. InfoMetaData:	"BindingProfile" : "ItemLocalizationProfile"
+#. InfoMetaData:	"Field" : "DisplayName"
+#. InfoMetaData:	"RecordId" : "TestItem2"
+#: /Game/Ter/Localization/StringTables/ST_Ter_ItemLocalizationProfile.ST_Ter_ItemLocalizationProfile
+msgctxt "Ter.ItemLocalizationProfile,ItemLocalizationProfile.R_TestItem2.DisplayName"
+msgid "할버지의절망"
+msgstr "할버지의절망"
+
+#. Key:	ItemLocalizationProfile.R_TestItem2.HelpText
+#. SourceLocation:	/Game/Ter/Localization/StringTables/ST_Ter_ItemLocalizationProfile.ST_Ter_ItemLocalizationProfile
+#. InfoMetaData:	"BindingProfile" : "ItemLocalizationProfile"
+#. InfoMetaData:	"Field" : "HelpText"
+#. InfoMetaData:	"RecordId" : "TestItem2"
+#: /Game/Ter/Localization/StringTables/ST_Ter_ItemLocalizationProfile.ST_Ter_ItemLocalizationProfile
+msgctxt "Ter.ItemLocalizationProfile,ItemLocalizationProfile.R_TestItem2.HelpText"
+msgid "무섭다"
+msgstr "무섭다"
+
+#. Key:	TestKey
+#. SourceLocation:	/Game/Ter/Localization/StringTables/ST_Test.ST_Test
+#: /Game/Ter/Localization/StringTables/ST_Test.ST_Test
+msgctxt "ST_Test,TestKey"
+msgid "asdasdas"
+msgstr "asdasdas"
 

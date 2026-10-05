@@ -7,6 +7,11 @@
 // Editor 모듈의 시트 파서에서 공통으로 사용하는 DataTable 유틸입니다.
 namespace SheetDataTableUtils
 {
+	/** Apply a fully validated candidate. Preserves existing FText identities and restores rows on import-hook failure. Does not save assets. */
+	GOOGLESHEETLOADER_API bool ApplyParsedTable(UDataTable* TargetTable, const UDataTable* Candidate, FString& OutError);
+	/** Preserve old identities after a native CSV import; explicit serialized identities and table refs take precedence. */
+	GOOGLESHEETLOADER_API void PreserveNativeImportTextKeys(UDataTable* TargetTable, const UDataTable* Snapshot);
+
 	// DataTable과 RowStruct를 확인하고 실패 사유를 반환합니다.
 	inline bool ValidateTargetTable(
 		const TCHAR* ParserName,

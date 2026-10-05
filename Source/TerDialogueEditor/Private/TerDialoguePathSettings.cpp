@@ -1,4 +1,5 @@
 #include "TerDialoguePathSettings.h"
+#include "NKMLocalizationPublishTransaction.h"
 #include "TerDialogueProjectPaths.h"
 
 #include "Dom/JsonObject.h"
@@ -160,6 +161,31 @@ namespace TerDialoguePathSettings
 		return true;
 	}
 
+	bool ForgetSource(const FTerDialogueRule& Rule, const FString& SourcePath, const FString& RuleSetPath, FString& OutError)
+	{
+		const FString Root = Resolve(Rule.SourceRoot);
+		const FString Source = Resolve(SourcePath);
+		if (!FPaths::IsUnderDirectory(Source, Root)) { OutError = TEXT("Cannot forget a source outside its registered root."); return false; }
+		const FString File = Resolve(RuleSetPath) + TEXT(".inventory.json");
+		if (!IFileManager::Get().FileExists(*File)) { return true; }
+		FString Text;
+		TSharedPtr<FJsonObject> Inventory;
+		if (!FFileHelper::LoadFileToString(Text, *File) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Inventory) || !Inventory.IsValid())
+		{ OutError = TEXT("Cannot read Dialogue path inventory: ") + File; return false; }
+		FString Relative = Source;
+		FPaths::MakePathRelativeTo(Relative, *(Root / TEXT("")));
+		const TArray<TSharedPtr<FJsonValue>>* Existing = nullptr;
+		if (!Inventory->TryGetArrayField(Rule.Id.ToString(), Existing)) { return true; }
+		TArray<TSharedPtr<FJsonValue>> Remaining = *Existing;
+		Remaining.RemoveAll([&Relative](const auto& Value) { return Value->AsString().Equals(Relative, ESearchCase::IgnoreCase); });
+		Inventory->SetArrayField(Rule.Id.ToString(), Remaining);
+		FString Updated;
+		if (!FJsonSerializer::Serialize(Inventory.ToSharedRef(), TJsonWriterFactory<>::Create(&Updated))
+			|| !FFileHelper::SaveStringToFile(Updated, *File))
+		{ OutError = TEXT("Cannot save Dialogue path inventory: ") + File; return false; }
+		return true;
+	}
+
 	void Open(const FString& RuleSetPath,
 		TFunction<bool(const FString&, FString&)> PrepareWrite, TFunction<void()> OnApplied)
 	{
@@ -250,6 +276,10 @@ namespace TerDialoguePathSettings
 				FString Updated;
 				FJsonSerializer::Serialize(Json.ToSharedRef(), TJsonWriterFactory<>::Create(&Updated));
 				const FString Backup = File + TEXT(".bak");
+				FNKMLocalizationPublishTransaction Publication;
+				if (!Publication.CaptureFile(File, Error) || !Publication.CaptureFile(Backup, Error)
+					|| !Publication.CaptureFile(File + TEXT(".inventory.json"), Error))
+				{ Status->SetText(FText::FromString(Error)); return FReply::Handled(); }
 				if (!PrepareWrite(File, Error) || !PrepareWrite(Backup, Error))
 				{
 					Status->SetText(FText::FromString(Error.IsEmpty() ? TEXT("Apply cancelled; rules were not saved.") : Error));
@@ -277,6 +307,10 @@ namespace TerDialoguePathSettings
 					return FReply::Handled();
 				}
 				OnApplied();
+				if (!Publication.RecordFileWrite(File, Error) || !Publication.RecordFileWrite(Backup, Error)
+					|| !Publication.RecordFileWrite(File + TEXT(".inventory.json"), Error))
+				{ Status->SetText(FText::FromString(Error)); return FReply::Handled(); }
+				if (!Publication.Commit(&Error)) { Status->SetText(FText::FromString(Error)); return FReply::Handled(); }
 				Status->SetText(FText::FromString(TEXT("Applied. Close this window; reopen to edit again. Asset roots affect future compilation, not existing assets.")));
 				return FReply::Handled();
 			})]);

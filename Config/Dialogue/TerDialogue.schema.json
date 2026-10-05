@@ -56,7 +56,7 @@
       "type": "object",
       "required": ["source", "type"],
       "properties": {
-        "source": { "const": "TargetPlayerASC" },
+        "source": { "enum": ["TargetPlayerASC", "DialogueContextTags"] },
         "type": { "enum": ["GameplayTag", "GameplayTagQuery"] },
         "tag": { "type": "string", "minLength": 1 },
         "query": {
@@ -117,6 +117,7 @@
             "presentation": { "$ref": "#/$defs/linePresentation" },
             "voiceAsset": { "type": "string", "minLength": 1 },
             "minimumDisplaySeconds": { "type": "number", "minimum": 0 },
+            "advancePolicy": { "enum": ["Manual", "Timed"] },
             "next": { "type": "string" }
           }
         },
@@ -185,11 +186,15 @@
         },
         {
           "type": "object",
-          "required": ["nodeId", "type", "actionId", "next"],
+          "required": ["nodeId", "type", "next"],
+          "anyOf": [{ "required": ["actionId"] }, { "required": ["actionTag"] }],
           "properties": {
             "nodeId": { "type": "string" },
             "type": { "const": "Action" },
             "actionId": { "type": "string", "minLength": 1 },
+            "actionTag": { "type": "string", "minLength": 1 },
+            "waitPolicy": { "enum": ["FireAndForget", "WaitForCompletion"] },
+            "timeoutSeconds": { "type": "number", "exclusiveMinimum": 0 },
             "parameters": {
               "type": "object",
               "additionalProperties": { "type": "string" }

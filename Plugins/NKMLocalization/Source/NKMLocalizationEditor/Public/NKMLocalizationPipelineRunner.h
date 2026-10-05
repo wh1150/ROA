@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "NKMLocalizationTypes.h"
 
+class FNKMLocalizationPublishTransaction;
+
 struct FNKMLocalizationStageReport
 {
 	FString Name;
@@ -36,14 +38,37 @@ public:
 		TArray<FString>& OutChangedFiles);
 };
 
+/** Game-thread state machine: pumps a hidden commandlet without blocking Slate or touching UObjects on workers. */
+class NKMLOCALIZATIONEDITOR_API FNKMLocalizationPipelineTask
+{
+public:
+	FNKMLocalizationPipelineTask(const FString& Mode, bool bForcePOOverwrite, const TArray<FString>& CultureSubset = {});
+	~FNKMLocalizationPipelineTask();
+	void Advance();
+	bool IsFinished() const;
+	FString GetLiveStatus() const;
+	const FNKMLocalizationResult& GetResult() const;
+	const FNKMLocalizationPipelineReport& GetReport() const;
+	bool ForwardFileWrites(FNKMLocalizationPublishTransaction& Parent, FString& Error) const;
+private:
+	struct FImpl;
+	TUniquePtr<FImpl> Impl;
+};
+
 class NKMLOCALIZATIONEDITOR_API FNKMLocalizationPipelineRunner
 {
 public:
+	static bool CaptureArtifacts(FNKMLocalizationPublishTransaction& Publication, FNKMLocalizationResult& Result, bool bGuardExternalChanges = false);
+	static bool RecordArtifactWrites(FNKMLocalizationPublishTransaction& Publication, const FString& Stage, FNKMLocalizationResult& Result);
+	static FString GetConfigurationSignature();
+	/** Missing both archive and PO is new only if this culture was never recorded in the ledger. */
+	static bool GetExistingCultures(TArray<FString>& ExistingCultures, FNKMLocalizationResult& Result);
 	static bool Run(
 		const FString& Mode,
 		bool bForcePOOverwrite,
 		FNKMLocalizationResult& Result,
-		FNKMLocalizationPipelineReport& Report);
+		FNKMLocalizationPipelineReport& Report,
+		FNKMLocalizationPublishTransaction* Parent = nullptr);
 
 	static bool WriteReport(
 		const FString& ReportPath,

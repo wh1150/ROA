@@ -4,6 +4,7 @@
 #include "TerDialogueCompiler.h"
 #include "TerDialogueEditorSettings.h"
 #include "TerDialogueLocalizationAdapter.h"
+#include "NKMLocalizationPublishTransaction.h"
 
 UTerDialogueCompileCommandlet::UTerDialogueCompileCommandlet()
 {
@@ -31,7 +32,8 @@ int32 UTerDialogueCompileCommandlet::Main(const FString& Params)
 	}
 
 	TArray<FTerDialogueCompileOutput> Outputs;
-	if (!FTerDialogueCompiler::CompileRuleSet(RuleSet, Outputs, Error))
+	FNKMLocalizationPublishTransaction Publication;
+	if (!FTerDialogueCompiler::CompileRuleSet(RuleSet, Outputs, Error, &Publication))
 	{
 		for (const FTerDialogueCompileOutput& Output : Outputs)
 		{
@@ -47,13 +49,14 @@ int32 UTerDialogueCompileCommandlet::Main(const FString& Params)
 
 	const bool bSyncStringTableAssets = !FParse::Param(*Params, TEXT("NoStringTableSync"));
 	if (!FTerDialogueLocalizationAdapter::Sync(
-		RuleSet, Outputs, bSyncStringTableAssets, Error))
+		RuleSet, Outputs, bSyncStringTableAssets, Error, &Publication))
 	{
 		UE_LOG(LogTemp, Error, TEXT("Dialogue localization sync failed: %s"), *Error);
 		return 1;
 	}
 
 	int32 CompiledCount = 0;
+	if (!Publication.Commit(&Error)) { UE_LOG(LogTemp, Error, TEXT("Dialogue publication failed: %s"), *Error); return 1; }
 	int32 UpToDateCount = 0;
 	for (const FTerDialogueCompileOutput& Output : Outputs)
 	{

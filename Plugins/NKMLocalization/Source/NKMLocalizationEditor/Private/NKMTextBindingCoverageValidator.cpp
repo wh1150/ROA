@@ -1,6 +1,7 @@
 #include "NKMTextBindingCoverageValidator.h"
 
 #include "Misc/Paths.h"
+#include "Misc/PackageName.h"
 #include "NKMLocalizationSettings.h"
 #include "NKMLocalizationSourceReader.h"
 #include "NKMLocalizationValidator.h"
@@ -45,6 +46,7 @@ bool FNKMTextBindingCoverageValidator::Validate(
 				[&Reference](const FNKMLocalizationEntry& Candidate) { return Candidate.Key == Reference.Key; });
 			if (!Entry)
 			{
+				if (!Field.bRequired) { continue; }
 				OutReport.MissingKeys.Add(Reference.Key);
 				OutResult.AddError(TEXT("NKMLOC_COVERAGE_MISSING"), TEXT("Gameplay record has no generated localization entry."), Table->Id, Reference.Key);
 				continue;
@@ -83,7 +85,6 @@ bool FNKMTextBindingCoverageValidator::Validate(
 bool FNKMTextBindingCoverageValidator::ValidateConfiguredProfiles(FNKMLocalizationResult& OutResult)
 {
 	const UNKMLocalizationSettings* Settings = GetDefault<UNKMLocalizationSettings>();
-	bool bValidatedAny = false;
 	for (const FNKMTextBindingProfile& Profile : Settings->TextBindingProfiles)
 	{
 		if (Profile.AuthoringSourceFile.IsEmpty())
@@ -91,16 +92,24 @@ bool FNKMTextBindingCoverageValidator::ValidateConfiguredProfiles(FNKMLocalizati
 			continue;
 		}
 
+		const FString SourcePath = FPaths::ConvertRelativePathToFull(
+			FPaths::ProjectDir(),
+			Settings->GetNormalizedAuthoringSourceRoot() / Profile.AuthoringSourceFile);
+		FName TableObjectPath;
+		Settings->TryResolveOverride(Profile.TableId, TableObjectPath);
+		const FString TablePackage = TableObjectPath.IsNone() ? Settings->MakeConventionalTablePackagePath(Profile.TableId)
+			: FPackageName::ObjectPathToPackageName(TableObjectPath.ToString());
+		if (Profile.bAllowUnpublishedSource && !FPaths::FileExists(SourcePath) && !FPackageName::DoesPackageExist(TablePackage))
+		{
+			// A draft profile has not entered Gather yet; an existing generated table is never skipped.
+			continue;
+		}
 		TUniquePtr<INKMLocalizationRecordProvider> Provider = FNKMLocalizationRecordProviderFactory::Create(Profile, FString(), OutResult);
 		if (!Provider)
 		{
 			return false;
 		}
-		bValidatedAny = true;
 
-		const FString SourcePath = FPaths::ConvertRelativePathToFull(
-			FPaths::ProjectDir(),
-			Settings->GetNormalizedAuthoringSourceRoot() / Profile.AuthoringSourceFile);
 		FNKMLocalizationSourceContext Context;
 		Context.Target = Settings->LocalizationTargetName;
 		Context.NativeCulture = Settings->NativeCulture;
@@ -118,9 +127,5 @@ bool FNKMTextBindingCoverageValidator::ValidateConfiguredProfiles(FNKMLocalizati
 		}
 	}
 
-	if (!bValidatedAny)
-	{
-		OutResult.AddWarning(TEXT("NKMLOC_COVERAGE_NO_PROFILES"), TEXT("No configured binding profile has an authoring source and record provider."));
-	}
 	return !OutResult.HasErrors();
 }

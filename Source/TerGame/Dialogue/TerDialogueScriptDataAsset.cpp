@@ -1,4 +1,5 @@
 #include "Dialogue/TerDialogueScriptDataAsset.h"
+#include "Internationalization/LocKeyFuncs.h"
 
 #include "Dialogue/TerDialogueSpeakerDataAsset.h"
 
@@ -19,10 +20,10 @@ namespace
 		const FName OwnerId,
 		FText& OutError)
 	{
-		TSet<FName> ArgumentNames;
+		TSet<FString, FLocKeySetFuncs> ArgumentNames;
 		for (const FTerDialogueFormatBinding& Binding : Bindings)
 		{
-			if (Binding.ArgumentName.IsNone() || Binding.ProviderId.IsNone() || Binding.ValueKey.IsNone())
+			if (Binding.ArgumentName.IsEmpty() || Binding.ProviderId.IsNone() || Binding.ValueKey.IsNone())
 			{
 				return SetValidationError(OutError, FText::Format(
 					LOCTEXT("InvalidFormatBinding", "Text '{0}' has an incomplete format argument binding."),
@@ -32,7 +33,7 @@ namespace
 			{
 				return SetValidationError(OutError, FText::Format(
 					LOCTEXT("DuplicateFormatBinding", "Text '{0}' has duplicate format argument '{1}'."),
-					FText::FromName(OwnerId), FText::FromName(Binding.ArgumentName)));
+					FText::FromName(OwnerId), FText::FromString(Binding.ArgumentName)));
 			}
 			ArgumentNames.Add(Binding.ArgumentName);
 		}
@@ -77,6 +78,11 @@ bool UTerDialogueScriptDataAsset::ValidateDialogue(
 
 		if (Node.Type == ETerDialogueNodeType::Line)
 		{
+			if (!FMath::IsFinite(Node.MinimumDisplaySeconds) || Node.MinimumDisplaySeconds < 0.0f
+				|| (Node.AdvancePolicy == ETerDialogueAdvancePolicy::Timed && Node.MinimumDisplaySeconds <= 0.0f))
+			{
+				return SetValidationError(OutError, LOCTEXT("InvalidLineDuration", "Timed lines require a finite positive display duration."));
+			}
 			if (Node.SpeakerId.IsNone() || Node.TextId.IsNone() || Node.NextNodeId.IsNone())
 			{
 				return SetValidationError(OutError, FText::Format(
@@ -141,10 +147,16 @@ bool UTerDialogueScriptDataAsset::ValidateDialogue(
 			return SetValidationError(OutError, FText::Format(
 				LOCTEXT("InvalidSequentialNode", "Sequential node '{0}' requires a next target."), FText::FromName(Node.NodeId)));
 		}
-		else if (Node.Type == ETerDialogueNodeType::Action && Node.ActionId.IsNone())
+		else if (Node.Type == ETerDialogueNodeType::Action && Node.ActionId.IsNone() && !Node.ActionTag.IsValid())
 		{
 			return SetValidationError(OutError, FText::Format(
 				LOCTEXT("InvalidAction", "Action node '{0}' requires an ActionId."), FText::FromName(Node.NodeId)));
+		}
+		else if (Node.Type == ETerDialogueNodeType::Action
+			&& (!Node.ActionTag.IsValid() || Node.ActionWaitPolicy == ETerDialogueActionWaitPolicy::WaitForCompletion)
+			&& (!FMath::IsFinite(Node.ActionTimeoutSeconds) || Node.ActionTimeoutSeconds <= 0.0f))
+		{
+			return SetValidationError(OutError, LOCTEXT("InvalidActionTimeout", "Waiting message actions require a finite positive timeout."));
 		}
 		else if (Node.Type == ETerDialogueNodeType::SubDialogue && !Node.SubDialogueAsset.IsValid())
 		{

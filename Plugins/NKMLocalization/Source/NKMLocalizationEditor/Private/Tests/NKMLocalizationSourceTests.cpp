@@ -106,15 +106,16 @@ bool FNKMLocalizationUnrealTargetTest::RunTest(const FString& Parameters)
 
 	TestTrue(TEXT("Package gather is enabled"), Target->Settings.GatherFromPackages.IsEnabled);
 	TestFalse(TEXT("Source gather is disabled"), Target->Settings.GatherFromTextFiles.IsEnabled);
-	TestEqual(TEXT("One managed package include exists"), Target->Settings.GatherFromPackages.IncludePathWildcards.Num(), 1);
-	if (Target->Settings.GatherFromPackages.IncludePathWildcards.Num() == 1)
+	const TArray<FString> GatherRoots = Settings->GetGatherAssetRoots();
+	TestEqual(TEXT("Managed package includes match settings"), Target->Settings.GatherFromPackages.IncludePathWildcards.Num(), GatherRoots.Num());
+	for (int32 Index = 0; Index < GatherRoots.Num() && Index < Target->Settings.GatherFromPackages.IncludePathWildcards.Num(); ++Index)
 	{
-		FString ExpectedPath = Settings->GetNormalizedStringTableAssetRoot();
+		FString ExpectedPath = GatherRoots[Index];
 		ExpectedPath.RemoveFromStart(TEXT("/Game/"));
 		ExpectedPath = TEXT("Content/") + ExpectedPath + TEXT("/*");
 		TestEqual(
 			TEXT("Package gather points at generated String Tables"),
-			Target->Settings.GatherFromPackages.IncludePathWildcards[0].Pattern,
+			Target->Settings.GatherFromPackages.IncludePathWildcards[Index].Pattern,
 			ExpectedPath);
 	}
 
@@ -162,14 +163,16 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FNKMLocalizationStructuredJsonTest::RunTest(const FString& Parameters)
 {
-	const FString Source = TEXT(R"JSON(
+	const auto* Settings = GetDefault<UNKMLocalizationSettings>();
+	const FString TableId = Settings->TableIdPrefix.IsEmpty() ? TEXT("UI") : Settings->TableIdPrefix + TEXT(".UI");
+	const FString Source = FString::Printf(TEXT(R"JSON(
 {
   "schemaVersion": 1,
-  "target": "NKMText",
-  "nativeCulture": "ko",
+  "target": "%s",
+  "nativeCulture": "%s",
   "tables": [{
-    "id": "Ter.UI",
-    "assetPath": "/Game/Ter/Localization/StringTables/ST_Ter_UI",
+    "id": "%s",
+    "assetPath": "%s",
     "entries": [{
       "key": "Shop.BuyAction",
       "source": "구매",
@@ -178,7 +181,7 @@ bool FNKMLocalizationStructuredJsonTest::RunTest(const FString& Parameters)
     }]
   }]
 }
-)JSON");
+)JSON"), *Settings->LocalizationTargetName, *Settings->NativeCulture, *TableId, *Settings->MakeConventionalTablePackagePath(FName(*TableId)));
 
 	FNKMLocalizationDocument Document;
 	FNKMLocalizationResult Result;

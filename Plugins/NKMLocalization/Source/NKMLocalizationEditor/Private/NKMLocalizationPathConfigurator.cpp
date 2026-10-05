@@ -1,4 +1,8 @@
 #include "NKMLocalizationPathConfigurator.h"
+#include "NKMLocalizationPublishTransaction.h"
+#include "LocalizationSettings.h"
+#include "LocalizationTargetTypes.h"
+#include "Misc/ScopeExit.h"
 
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -134,7 +138,7 @@ namespace
 
 	bool RepairGatherConfig(
 		const FString& Filename,
-		const FString& StringTableContentRoot,
+		const UNKMLocalizationSettings& Settings,
 		const FString& TargetName,
 		FNKMLocalizationResult& OutResult)
 	{
@@ -157,26 +161,43 @@ namespace
 			TEXT("[GatherTextStep0]\n")
 			TEXT("CommandletClass=GatherTextFromAssets\n")
 			TEXT("IncludePathFilters=%s/*\n")
+			TEXT("ExcludeClasses=/Script/Engine.DataTable\n")
 			TEXT("ExcludePathFilters=Content/Ter/Localization/Targets/%s/*\n")
 			TEXT("PackageFileNameFilters=*.uasset\n")
-			TEXT("ShouldExcludeDerivedClasses=false\n")
+			TEXT("ShouldExcludeDerivedClasses=true\n")
 			TEXT("ShouldGatherFromEditorOnlyData=false\n")
 			TEXT("SkipGatherCache=false\n")
 			TEXT("ReportStaleGatherCache=true\n")
 			TEXT("FixStaleGatherCache=true\n")
-			TEXT("FixMissingGatherCache=true\n\n")
-			TEXT("[GatherTextStep1]\n")
-			TEXT("CommandletClass=GenerateGatherManifest\n\n")
-			TEXT("[GatherTextStep2]\n")
-			TEXT("CommandletClass=GenerateGatherArchive\n\n")
-			TEXT("[GatherTextStep3]\n")
+			TEXT("FixMissingGatherCache=true\n\n"),
+			*FNKMLocalizationPathConfigurator::ToProjectContentPath(Settings.GetNormalizedStringTableAssetRoot()), *TargetName);
+		int32 Step = 1;
+		if (!Settings.DataTableAssetRoots.IsEmpty())
+		{
+			Repaired += FString::Printf(TEXT("[GatherTextStep%d]\nCommandletClass=GatherTextFromAssets\n"), Step++);
+			TArray<FString> Roots;
+			for (const FDirectoryPath& Directory : Settings.DataTableAssetRoots)
+			{
+				FString Root = Directory.Path.TrimStartAndEnd().Replace(TEXT("\\"), TEXT("/"));
+				while (Root.EndsWith(TEXT("/"))) { Root.LeftChopInline(1); }
+				if (!Root.IsEmpty()) { Roots.AddUnique(Root); }
+			}
+			Roots.Sort();
+			for (const FString& Root : Roots)
+			{ Repaired += FString::Printf(TEXT("IncludePathFilters=%s/*\n"), *FNKMLocalizationPathConfigurator::ToProjectContentPath(Root)); }
+			// Never resave authoring DataTables just to repair package gather caches.
+			Repaired += TEXT("PackageFileNameFilters=*.uasset\nShouldGatherFromEditorOnlyData=false\nSkipGatherCache=true\nFixStaleGatherCache=false\nFixMissingGatherCache=false\n\n");
+		}
+		Repaired += FString::Printf(TEXT("[GatherTextStep%d]\nCommandletClass=GenerateGatherManifest\n\n"), Step++);
+		Repaired += FString::Printf(TEXT("[GatherTextStep%d]\nCommandletClass=GenerateGatherArchive\n\n"), Step++);
+		Repaired += FString::Printf(
+			TEXT("[GatherTextStep%d]\n")
 			TEXT("CommandletClass=GenerateTextLocalizationReport\n")
 			TEXT("bWordCountReport=true\n")
 			TEXT("WordCountReportName=%s.csv\n")
 			TEXT("bConflictReport=true\n")
 			TEXT("ConflictReportName=%s_Conflicts.txt\n"),
-			*StringTableContentRoot,
-			*TargetName,
+			Step,
 			*TargetName,
 			*TargetName);
 		if (Repaired != Text && !SaveTextAtomically(Filename, Repaired))
@@ -245,9 +266,10 @@ namespace
 			const bool bHasReflectedProvider = !Profile.RecordSourceAsset.IsNull()
 				&& !Profile.RecordMapProperty.IsNone()
 				&& !Profile.RecordIdProperty.IsNone();
-			if (!Profile.AuthoringSourceFile.IsEmpty() && !bHasCsvProvider && !bHasReflectedProvider)
+			const bool bHasDataTableProvider = !Profile.RecordDataTable.IsNull();
+			if (!Profile.AuthoringSourceFile.IsEmpty() && !bHasCsvProvider && !bHasReflectedProvider && !bHasDataTableProvider)
 			{
-				OutResult.AddError(TEXT("NKMLOC_BINDING_PROVIDER"), FString::Printf(TEXT("Binding profile '%s' has an authoring source but no CSV or reflected record provider."), *Profile.ProfileName.ToString()));
+				OutResult.AddError(TEXT("NKMLOC_BINDING_PROVIDER"), FString::Printf(TEXT("Binding profile '%s' has an authoring source but no DataTable, CSV or reflected record provider."), *Profile.ProfileName.ToString()));
 				return false;
 			}
 		}
@@ -367,11 +389,24 @@ namespace
 				break;
 			}
 		}
+		TArray<FString> ManagedCookLines;
+		for (const auto& Root : Settings.GetAppliedDataTableAssetRoots())
+		{ ManagedCookLines.Add(FString::Printf(TEXT("+DirectoriesToAlwaysCook=(Path=\"%s\")"), *Root.Path)); }
+		for (const FString& Root : Settings.GetGatherAssetRoots())
+		{ ManagedCookLines.Add(FString::Printf(TEXT("+DirectoriesToAlwaysCook=(Path=\"%s\")"), *Root)); }
+		FString RuntimeStageRoot = Settings.GetNormalizedLocalizationTargetRoot();
+		RuntimeStageRoot.RemoveFromStart(TEXT("Content/"));
+		FString PreviousStageRoot = Settings.GetAppliedLocalizationTargetRoot();
+		PreviousStageRoot.RemoveFromStart(TEXT("Content/"));
+		const FString StageLine = FString::Printf(TEXT("+DirectoriesToAlwaysStageAsUFS=(Path=\"%s\")"), *RuntimeStageRoot);
+		const FString PreviousStageLine = FString::Printf(TEXT("+DirectoriesToAlwaysStageAsUFS=(Path=\"%s\")"), *PreviousStageRoot);
 		for (int32 Index = SectionEnd - 1; Index > SectionIndex; --Index)
 		{
 			if (Lines[Index].StartsWith(TEXT("CulturesToStage="))
 				|| Lines[Index].StartsWith(TEXT("+CulturesToStage="))
 				|| Lines[Index].StartsWith(TEXT("InternationalizationPreset="))
+				|| ManagedCookLines.Contains(Lines[Index])
+				|| Lines[Index] == StageLine || Lines[Index] == PreviousStageLine
 				|| Lines[Index] == FString::Printf(TEXT("+DirectoriesToAlwaysCook=(Path=\"%s\")"), *Settings.GetNormalizedStringTableAssetRoot())
 				|| Lines[Index] == FString::Printf(TEXT("+DirectoriesToAlwaysCook=(Path=\"%s\")"), *Settings.GetAppliedStringTableAssetRoot()))
 			{
@@ -380,7 +415,9 @@ namespace
 		}
 
 		int32 InsertIndex = SectionIndex + 1;
-		Lines.Insert(FString::Printf(TEXT("+DirectoriesToAlwaysCook=(Path=\"%s\")"), *Settings.GetNormalizedStringTableAssetRoot()), InsertIndex++);
+		// RuntimeDependencies stages only .locres/.locmeta, never PO/archives/source files.
+		for (const FString& Root : Settings.GetGatherAssetRoots())
+		{ Lines.Insert(FString::Printf(TEXT("+DirectoriesToAlwaysCook=(Path=\"%s\")"), *Root), InsertIndex++); }
 		Lines.Insert(TEXT("InternationalizationPreset=All"), InsertIndex++);
 		for (const FString& Culture : Settings.SupportedCultures)
 		{
@@ -521,29 +558,77 @@ FString FNKMLocalizationPathConfigurator::ToProjectContentPath(const FString& Lo
 		: FString();
 }
 
-bool FNKMLocalizationPathConfigurator::Apply(FNKMLocalizationResult& OutResult)
+bool FNKMLocalizationPathConfigurator::ValidateSettings(const UNKMLocalizationSettings& Settings, FNKMLocalizationResult& OutResult)
 {
-	UNKMLocalizationSettings* Settings = GetMutableDefault<UNKMLocalizationSettings>();
-	if (!ValidateIdentity(*Settings, OutResult) || !ValidateCultures(*Settings, OutResult) || !ValidateBindings(*Settings, OutResult))
+	if (!ValidateIdentity(Settings, OutResult) || !ValidateCultures(Settings, OutResult) || !ValidateBindings(Settings, OutResult))
 	{
 		return false;
 	}
-	const FString CurrentRoot = Settings->GetNormalizedStringTableAssetRoot();
+	const FString CurrentRoot = Settings.GetNormalizedStringTableAssetRoot();
 	if (!FPackageName::IsValidLongPackageName(CurrentRoot) || !CurrentRoot.StartsWith(TEXT("/Game/")))
 	{
 		OutResult.AddError(TEXT("NKMLOC_PATH_ROOT"), TEXT("String Table Asset Root must be a valid /Game package path."));
 		return false;
 	}
-	const FString CurrentTargetRoot = Settings->GetNormalizedLocalizationTargetRoot();
-	const FString StandardTargetRoot = TEXT("Content/Ter/Localization/Targets") / Settings->LocalizationTargetName;
+	const FString CurrentTargetRoot = Settings.GetNormalizedLocalizationTargetRoot();
+	for (const FString& Root : Settings.GetGatherAssetRoots())
+	{
+		if (!Root.StartsWith(TEXT("/Game/")) || !FPackageName::IsValidLongPackageName(Root))
+		{
+			OutResult.AddError(TEXT("NKMLOC_PATH_DATATABLE_ROOT"), TEXT("DataTable gather folders must be valid /Game package paths: ") + Root);
+			return false;
+		}
+	}
+	const FString StandardTargetRoot = TEXT("Content/Ter/Localization/Targets") / Settings.LocalizationTargetName;
 	if (CurrentTargetRoot != StandardTargetRoot)
 	{
 		OutResult.AddError(TEXT("NKMLOC_PATH_TARGET_ROOT"), TEXT("Localization Target Root must use Content/Ter/Localization/Targets/{TargetName}."));
 		return false;
 	}
+	return !OutResult.HasErrors();
+}
 
+bool FNKMLocalizationPathConfigurator::Apply(FNKMLocalizationResult& OutResult)
+{
+	UNKMLocalizationSettings* Settings = GetMutableDefault<UNKMLocalizationSettings>();
+	if (!ValidateSettings(*Settings, OutResult)) { return false; }
+	FNKMLocalizationPublishTransaction Publication;
+	FString CaptureError;
+	if (!Publication.Begin(CaptureError)) { OutResult.AddError(TEXT("NKMLOC-TARGET-LOCK"), CaptureError); return false; }
+	TArray<FString> ManagedFiles = {FPaths::ProjectConfigDir() / TEXT("DefaultGame.ini"), FPaths::ProjectConfigDir() / TEXT("DefaultEditor.ini")};
+	for (const FString& Suffix : GetTargetConfigSuffixes()) { ManagedFiles.Add(TargetConfigPath(Settings->LocalizationTargetName, Suffix)); }
+	for (const FString& File : ManagedFiles)
+	{
+		if (!Publication.CaptureFile(File, CaptureError)) { OutResult.AddError(TEXT("NKMLOC-CONFIG-BACKUP"), CaptureError); return false; }
+	}
+	ULocalizationTargetSet* TargetSet = ULocalizationSettings::GetGameTargetSet();
+	const auto OriginalTargets = TargetSet->TargetObjects;
+	TArray<FLocalizationTargetSettings> OriginalTargetSettings;
+	for (ULocalizationTarget* Target : OriginalTargets) { OriginalTargetSettings.Add(Target ? Target->Settings : FLocalizationTargetSettings()); }
+	const FString OriginalRoot = Settings->GetAppliedStringTableAssetRoot();
+	const FString OriginalTargetRoot = Settings->GetAppliedLocalizationTargetRoot();
+	const FString OriginalTargetName = Settings->GetAppliedLocalizationTargetName();
+	const auto OriginalDataRoots = Settings->GetAppliedDataTableAssetRoots();
+	bool bApplied = false;
+	ON_SCOPE_EXIT
+	{
+		if (!bApplied)
+		{
+			TargetSet->TargetObjects = OriginalTargets;
+			for (int32 Index = 0; Index < OriginalTargets.Num(); ++Index) { if (OriginalTargets[Index]) { OriginalTargets[Index]->Settings = OriginalTargetSettings[Index]; } }
+			Settings->SetAppliedStringTableAssetRoot(OriginalRoot);
+			Settings->SetAppliedLocalizationTargetRoot(OriginalTargetRoot);
+			Settings->SetAppliedLocalizationTargetName(OriginalTargetName);
+			Settings->SetAppliedDataTableAssetRoots(OriginalDataRoots);
+			FString RollbackError;
+			if (!Publication.Rollback(RollbackError)) { OutResult.AddError(TEXT("NKMLOC-CONFIG-ROLLBACK"), RollbackError); }
+			for (const FString& File : ManagedFiles) { GConfig->UnloadFile(File); }
+		}
+	};
+	const FString CurrentRoot = Settings->GetNormalizedStringTableAssetRoot();
+	const FString CurrentTargetRoot = Settings->GetNormalizedLocalizationTargetRoot();
 	FNKMLocalizationTargetSyncReport TargetReport;
-	if (!FNKMLocalizationTargetManager::EnsureTarget(OutResult, &TargetReport))
+	if (!FNKMLocalizationTargetManager::EnsureTarget(OutResult, &TargetReport, true))
 	{
 		return false;
 	}
@@ -571,7 +656,7 @@ bool FNKMLocalizationPathConfigurator::Apply(FNKMLocalizationResult& OutResult)
 	}
 	if (!RepairGatherConfig(
 			TargetConfigPath(Settings->LocalizationTargetName, TEXT("Gather")),
-			ToProjectContentPath(CurrentRoot),
+			*Settings,
 			Settings->LocalizationTargetName,
 			OutResult))
 	{
@@ -589,6 +674,7 @@ bool FNKMLocalizationPathConfigurator::Apply(FNKMLocalizationResult& OutResult)
 	Settings->SetAppliedStringTableAssetRoot(CurrentRoot);
 	Settings->SetAppliedLocalizationTargetRoot(CurrentTargetRoot);
 	Settings->SetAppliedLocalizationTargetName(Settings->LocalizationTargetName);
+	Settings->SetAppliedDataTableAssetRoots(Settings->DataTableAssetRoots);
 	if (!Settings->TryUpdateDefaultConfigFile())
 	{
 		OutResult.AddError(TEXT("NKMLOC_PATH_SETTINGS_WRITE"), TEXT("Unable to persist the applied NKM Localization path settings."));
@@ -607,5 +693,9 @@ bool FNKMLocalizationPathConfigurator::Apply(FNKMLocalizationResult& OutResult)
 			return false;
 		}
 	}
+	for (const FString& File : ManagedFiles)
+	{ if (!Publication.RecordFileWrite(File, CaptureError)) { OutResult.AddError(TEXT("NKMLOC-JOURNAL-WRITE"), CaptureError); return false; } }
+	if (!Publication.Commit(&CaptureError)) { OutResult.AddError(TEXT("NKMLOC-JOURNAL-COMMIT"), CaptureError); return false; }
+	bApplied = true;
 	return true;
 }

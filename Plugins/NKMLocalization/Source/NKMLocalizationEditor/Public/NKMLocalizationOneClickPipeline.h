@@ -3,11 +3,13 @@
 #include "CoreMinimal.h"
 #include "NKMLocalizationPipelineRunner.h"
 #include "NKMLocalizationTextIndex.h"
+#include "NKMLocalizationPublishTransaction.h"
 
 class NKMLOCALIZATIONEDITOR_API FNKMLocalizationOneClickPipelineTask
 {
 public:
 	explicit FNKMLocalizationOneClickPipelineTask(bool bInForcePOOverwrite);
+	~FNKMLocalizationOneClickPipelineTask();
 
 	void Advance();
 	void RequestCancel() { bCancelRequested = true; }
@@ -23,6 +25,7 @@ public:
 	static int32 GetTotalStepCount();
 	static FString GetStageName(int32 StepIndex);
 	static float CalculateProgressFraction(int32 CompletedSteps);
+	static bool IsRunning();
 
 private:
 	bool ExecuteCurrentStep();
@@ -35,9 +38,13 @@ private:
 	bool bHasCompleteArtifacts = false;
 	int32 CompletedStepCount = 0;
 	FString LastStageName;
+	FString ConfigurationSignature;
+	TArray<FString> ExistingCultures;
 	FNKMLocalizationResult Result;
 	FNKMLocalizationPipelineReport Report;
 	FNKMLocalizationTextIndex Index;
+	FNKMLocalizationPublishTransaction Publication;
+	TUniquePtr<FNKMLocalizationPipelineTask> ActiveStage;
 };
 
 class NKMLOCALIZATIONEDITOR_API FNKMLocalizationOneClickPipeline

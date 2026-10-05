@@ -14,7 +14,7 @@ UTerEquipmentInstance* UTerEquipmentInstance::Create(
 	const ETerEquipmentSlot InEquipmentSlot,
 	const UTerItemDefinition* InSourceItemDefinition,
 	UStaticMesh* InResolvedPresentationMesh,
-	const UTerItemInstance* InSourceItemInstance)
+	UTerItemInstance* InSourceItemInstance)
 {
 	if (!IsValid(Outer))
 	{

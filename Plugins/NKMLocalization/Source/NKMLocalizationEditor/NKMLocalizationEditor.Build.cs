@@ -31,6 +31,10 @@ public class NKMLocalizationEditor : ModuleRules
 				"ToolMenus",
 				"TranslationEditor",
 				"UnrealEd",
+				"UMG",
+				"UMGEditor",
+				"Kismet",
+				"PropertyEditor",
 				"WorkspaceMenuStructure"
 			}
 		);

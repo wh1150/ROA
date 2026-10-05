@@ -28,6 +28,12 @@ struct NKMLOCALIZATION_API FNKMTextBindingField
 	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category="Binding")
 	FName FieldName;
 
+	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category="Binding")
+	FText DisplayLabel;
+
+	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category="Binding")
+	bool bRequired = true;
+
 	/** Optional legacy row property used only by the one-time JSON migration tool. */
 	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category="Binding")
 	FName LegacySourceProperty;
@@ -50,9 +56,21 @@ struct NKMLOCALIZATION_API FNKMTextBindingProfile
 	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category="Binding")
 	FString KeyPattern = TEXT("{Id}.{Field}");
 
+	/** Opt-in for new profiles; legacy keys remain unchanged. ASCII IDs use R_, others UTF-8 hex H_. */
+	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category="Binding")
+	bool bEncodeRecordIds = false;
+
+	/** Saved table produced by GoogleSheetLoader or another importer. Empty ID property uses RowName. */
+	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category="Record Provider", meta=(AllowedClasses="/Script/Engine.DataTable"))
+	FSoftObjectPath RecordDataTable;
+
 	/** Structured JSON filename relative to Authoring Source Root. */
 	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category="Migration")
 	FString AuthoringSourceFile;
+
+	/** New authoring profiles may remain drafts until their first JSON/table publication. */
+	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category="Binding", AdvancedDisplay)
+	bool bAllowUnpublishedSource = false;
 
 	/** Stable ID column used by the generic CSV record provider. */
 	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category="Record Provider")
@@ -126,9 +144,13 @@ public:
 		TEXT("ko"), TEXT("en"), TEXT("ar"), TEXT("fr"), TEXT("zh-Hans"), TEXT("de"), TEXT("it"),
 		TEXT("ja"), TEXT("pt-BR"), TEXT("pl"), TEXT("ru"), TEXT("es-419"), TEXT("es"), TEXT("tr")};
 
-	/** Root package path containing generated String Table assets. */
+	/** Root package path containing manual UI and generated String Table assets. */
 	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category="Paths", meta=(ContentDir))
 	FDirectoryPath StringTableAssetRoot = {TEXT("/Game/Ter/Localization/StringTables")};
+
+	/** DataTable asset folders gathered directly as FText, without profiles or source JSON. */
+	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category="Paths", meta=(ContentDir))
+	TArray<FDirectoryPath> DataTableAssetRoots;
 
 	/**
 	 * Project-relative directory containing authoring JSON/CSV files shown in the dashboard Texts tab.
@@ -156,9 +178,12 @@ public:
 	bool TryResolveOverride(FName Alias, FName& OutTableId) const;
 	const FNKMTextBindingProfile* FindTextBindingProfile(FName ProfileName) const;
 	bool TryMakeTextReference(FName ProfileName, FName RecordId, FName FieldName, FNKMTextRef& OutReference) const;
+	static bool TryMakeBindingKey(const FNKMTextBindingProfile& Profile, FName RecordId, FName FieldName, FString& OutKey);
 	FText ResolveBoundText(FName ProfileName, FName RecordId, FName FieldName) const;
 	bool IsAllowedTableId(const FString& TableId) const;
 	FString GetNormalizedStringTableAssetRoot() const;
+	/** Shared package gather roots used by both Unreal Target and Build All. */
+	TArray<FString> GetGatherAssetRoots() const;
 	FString GetNormalizedAuthoringSourceRoot() const;
 	FString GetNormalizedLocalizationTargetRoot() const;
 	static FString GetDefaultAuthoringSourceRoot();
@@ -173,8 +198,13 @@ public:
 	void SetAppliedLocalizationTargetRoot(FString Value) { AppliedLocalizationTargetRoot = MoveTemp(Value); }
 	const FString& GetAppliedLocalizationTargetName() const { return AppliedLocalizationTargetName; }
 	void SetAppliedLocalizationTargetName(FString Value) { AppliedLocalizationTargetName = MoveTemp(Value); }
+	const TArray<FDirectoryPath>& GetAppliedDataTableAssetRoots() const { return AppliedDataTableAssetRoots; }
+	void SetAppliedDataTableAssetRoots(TArray<FDirectoryPath> Value) { AppliedDataTableAssetRoots = MoveTemp(Value); }
 
 private:
+	UPROPERTY(Config)
+	TArray<FDirectoryPath> AppliedDataTableAssetRoots;
+
 	/** Last root propagated to cook/gather config by the Editor path configurator. */
 	UPROPERTY(Config)
 	FString AppliedStringTableAssetRoot = TEXT("/Game/Ter/Localization/StringTables");

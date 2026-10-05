@@ -6,6 +6,7 @@
 #include "Internationalization/StringTable.h"
 #include "Modules/ModuleManager.h"
 #include "NKMLocalizationSettings.h"
+#include "NKMTextRef.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NKMLocalizationSubsystem)
 
@@ -27,10 +28,27 @@ void UNKMLocalizationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		RequestedTablePaths.AddUnique(Asset.GetSoftObjectPath());
 	}
+	const UNKMLocalizationSettings* Settings = GetDefault<UNKMLocalizationSettings>();
+	for (const FNKMStringTableAliasOverride& Alias : Settings->TableAliasOverrides)
+	{
+		if (!Alias.TableAsset.IsNull()) { RequestedTablePaths.AddUnique(Alias.TableAsset); }
+	}
+	for (const FNKMTextBindingProfile& Profile : Settings->TextBindingProfiles)
+	{
+		// A key-template-only profile does not declare a published runtime asset.
+		if (Profile.bAllowUnpublishedSource || Profile.AuthoringSourceFile.IsEmpty()) { continue; }
+		FName TableId;
+		if (FNKMTextRef::ResolveTableId(Profile.TableId, TableId)) { RequestedTablePaths.AddUnique(FSoftObjectPath(TableId.ToString())); }
+		else
+		{
+			++FailedTableCount;
+			UE_LOG(LogNKMLocalizationRuntime, Error, TEXT("Cannot resolve required String Table for profile '%s'."), *Profile.ProfileName.ToString());
+		}
+	}
 
 	if (RequestedTablePaths.IsEmpty())
 	{
-		CompleteLoad(0);
+		CompleteLoad(FailedTableCount);
 		return;
 	}
 
@@ -39,7 +57,7 @@ void UNKMLocalizationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		FStreamableDelegate::CreateUObject(this, &ThisClass::HandleTablesLoaded));
 	if (!LoadHandle.IsValid())
 	{
-		CompleteLoad(RequestedTablePaths.Num());
+		CompleteLoad(FailedTableCount + RequestedTablePaths.Num());
 	}
 }
 
@@ -59,7 +77,7 @@ void UNKMLocalizationSubsystem::Deinitialize()
 
 void UNKMLocalizationSubsystem::HandleTablesLoaded()
 {
-	int32 FailedCount = 0;
+	int32 FailedCount = FailedTableCount;
 	for (const FSoftObjectPath& Path : RequestedTablePaths)
 	{
 		if (UStringTable* Table = Cast<UStringTable>(Path.ResolveObject()))

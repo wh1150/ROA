@@ -6,6 +6,8 @@
 #include "TerItemInstance.generated.h"
 
 class UTerItemDefinition;
+class UTerEquipmentManagerComponent;
+class UTerInventoryManagerComponent;
 
 UCLASS(BlueprintType, NotBlueprintable)
 class TERGAME_API UTerItemInstance : public UObject
@@ -24,7 +26,17 @@ public:
 	UFUNCTION(BlueprintPure, Category="Item")
 	const FGuid& GetInstanceId() const { return InstanceId; }
 
+	/** Runtime equipment state. The EquipmentManager is the authority for changing this value. */
+	UFUNCTION(BlueprintPure, Category="Item")
+	bool IsEquipped() const { return bEquipped; }
+
 private:
+	bool SetStackCount(int32 NewStackCount);
+	void SetEquipped(bool bInEquipped) { bEquipped = bInEquipped; }
+
+	friend class UTerEquipmentManagerComponent;
+	friend class UTerInventoryManagerComponent;
+
 	UPROPERTY()
 	TObjectPtr<const UTerItemDefinition> Definition;
 
@@ -33,4 +45,7 @@ private:
 
 	UPROPERTY()
 	FGuid InstanceId;
+
+	UPROPERTY(Transient)
+	bool bEquipped = false;
 };
