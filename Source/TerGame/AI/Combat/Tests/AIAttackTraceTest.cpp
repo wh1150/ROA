@@ -5,6 +5,8 @@
 #include "AI/Combat/AIAttackTraceData.h"
 #include "AI/Combat/AIAnimNotifyState_AttackTrace.h"
 #include "AI/Combat/AIHurtboxComponent.h"
+#include "AI/Combat/AICombatTestDummy.h"
+#include "Boss/Ability/GE/BossDamageEffect.h"
 #include "AI/Combat/Tests/AITraceTestReceiver.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
@@ -274,6 +276,32 @@ bool FAIAttackTraceTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("A box with zero half extent is rejected"), Start(TEXT("InvalidBox")));
 
 	Trace->EndAttack();
+	AAICombatTestDummy* Dummy = World->SpawnActor<AAICombatTestDummy>();
+	// A transient world without a GameMode may not dispatch actor BeginPlay.
+	if (!Dummy->HasActorBegunPlay()) { Dummy->DispatchBeginPlay(); }
+	FHitResult DamageHit;
+	DamageHit.HitObjectHandle = FActorInstanceHandle(Dummy);
+	const auto Apply = [&](float Damage, bool Parryable = true)
+	{
+		return UBossDamageLibrary::ApplyDamage(Dummy->GetAbilitySystemComponent(), Dummy, DamageHit,
+			Damage, Parryable, UBossDamageEffect::StaticClass());
+	};
+	TestTrue(TEXT("SetByCaller GE applies damage"), Apply(20.0f));
+	TestEqual(TEXT("First strike uses whole pattern damage"), Dummy->Health, 80.0f);
+	TestTrue(TEXT("Second strike applies the same damage"), Apply(20.0f));
+	TestEqual(TEXT("Two strikes each deal twenty"), Dummy->Health, 60.0f);
+	Dummy->bParryTestMode = true;
+	Dummy->ResetTest();
+	TestFalse(TEXT("Parryable hit is blocked by receiving ASC tag"), Apply(35.0f));
+	TestEqual(TEXT("Parry preserves health"), Dummy->Health, 100.0f);
+	TestTrue(TEXT("Unparryable hit ignores parry tag"), Apply(35.0f, false));
+	TestEqual(TEXT("Unparryable damage reaches health"), Dummy->Health, 65.0f);
+	TestFalse(TEXT("Zero damage is not applied"), Apply(0.0f));
+	TestFalse(TEXT("Negative damage cannot heal"), Apply(-10.0f));
+	TestTrue(TEXT("Lethal damage applies"), Apply(1000.0f, false));
+	TestEqual(TEXT("Health cannot become negative"), Dummy->Health, 0.0f);
+	Dummy->ResetTest();
+	TestEqual(TEXT("Reset restores test health"), Dummy->Health, 100.0f);
 	World->EndPlay(EEndPlayReason::Quit);
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);
