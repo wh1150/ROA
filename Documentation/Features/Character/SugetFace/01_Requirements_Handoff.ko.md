@@ -1,8 +1,8 @@
 # 스게봇 SDF 표정 — 기획 및 사람용 인수인계
 
 기준일: 2026-10-05
-상태: SDF P1 기본 눈·좌우 독립 MID 제어 구현 및 시뮬레이션 검증 완료.
-감정 윤곽·깜빡임·시선 연출은 후속 단계다.
+상태: P2 윤곽 옵션과 정지 포즈 갤러리 구현. 최종 형태는 사용자 비교·승인 대상이다.
+자동 깜빡임·감정 전환·시선 연출은 후속 단계다.
 
 ## 1. 구현 목적
 
@@ -106,7 +106,7 @@
 기준 포즈를 확인하는 재생과 실제 부드러운 보간 재생을 구분한다.
 깜빡임이 끝나면 요청한 감정으로 돌아가며, 기본 감정으로 강제 변경하지 않는다.
 
-기준 FPS와 전체 길이는 미정이다. 8프레임을 8초 또는 0.08초로 해석하지 않는다.
+전체 길이 방식으로 확정했다. Blink Duration 기본값은 0.2초이며 BP에서 조절한다.
 FPS·길이 설정의 관계는 AI 명세의 시간 계약을 따른다.
 
 ## 5.1. 감정 요청과 깜빡임 가능 간격
@@ -232,3 +232,93 @@ P1은 기본 둥근 사각형 눈과 설정 보간까지다. 감정·물방울·
 재현 스크립트는 Tools/SugetFace/setup_face_procedural.py이며 기존 P1 에셋을 덮어쓰지 않는다.
 런타임 검사는 Simulate 중 Tools/SugetFace/verify_face_runtime.py를 실행한다.
 결과는 Saved/SugetFace/P1_RuntimeReport.json에 기록된다.
+
+## P2 사용 — 윤곽 옵션 및 정지 포즈
+
+P2 머티리얼은 `/Game/Ter/Character/Suget/Face/M_SugetFaceShapes`다.
+기존 P1 머티리얼은 보존했으므로 새 윤곽 옵션을 사용하려면 Face Material에 P2를 지정한다.
+테스트 맵 `/Game/Ter/Character/Suget/Tests/L_SugetFaceP2`를 열고 Simulate를 실행한다.
+맵의 액터는 왼쪽부터 A~D / E·F·Smile 1·Smile 2 / Smile 3·Sad Full·Sad Curve 순서다.
+각 액터의 SugetFace → Face → Eyes → Left Eye / Right Eye에서 아래 값을 변경한다.
+
+| 설정 | 조절 내용 |
+|---|---|
+| Oval Blend | 0 둥근 네모, 1 타원. 물방울은 1을 기준으로 좁힘을 추가 |
+| Top Taper / Bottom Taper | 위쪽 / 아래쪽 폭을 독립적으로 좁힘. 0~0.95 |
+| Curve Blend | 0 기본 눈, 1 초승달. 중간값은 윤곽 전환 |
+| Curve Bend | 양수는 웃는 ∩, 음수는 처진 ∪. -1~1 |
+| Curve Thickness | 곡선 중앙 반두께. 반높이 기준 0.02~1 |
+| Upper Lid Height | 윗눈꺼풀 높이. -1 윗끝, 1 아랫끝 |
+| Upper Lid Tilt | 양수면 오른쪽으로 내려감. 슬픈 눈은 좌우에 반대 기울기 |
+| Upper Lid Curve | 양수면 윗눈꺼풀 중앙이 아래로 처짐 |
+
+물방울 예: Oval Blend=1, Top Taper=0.65, Bottom Taper=0.
+웃음 예: Curve Blend=1, Curve Bend=0.65, Curve Thickness=0.22.
+크기·위치는 Half Size와 Center로 함께 맞춘다. 기본 눈 옵션도 그대로 사용한다.
+새 옵션도 Set Eye Settings/좌우 BP Setter/PIE Details 편집에서 기존 보간을 사용한다.
+
+A~F와 웃음 3장·슬픔 2장의 비교용 수치는 조절 시작점이며 레퍼런스 일치 승인값이 아니다.
+B와 E는 폭·높이·좁힘이 서로 다르다. Smile은 양쪽에 같은 윤곽을 강제하지 않는다.
+자동 깜빡임과 감정 enum은 이번 P2에 추가하지 않았다.
+곡면 UV 왜곡과 강한 눈꺼풀/곡선 조합은 실제 카메라에서 조절해야 한다.
+
+생성 스크립트: Tools/SugetFace/setup_face_shapes.py / setup_face_shape_tests.py.
+셰이더 소스: Tools/SugetFace/SugetEyeShapeP2.hlsl.
+스크립트는 기존 에셋을 덮어쓰지 않는다. HLSL 파일 수정만으로 에셋이 자동 갱신되지는 않는다.
+런타임 검사: Simulate 중 Tools/SugetFace/verify_face_shapes_runtime.py.
+결과 파일: Saved/SugetFace/P2_RuntimeReport.json.
+
+## 이름별 표정 프리셋 저장 및 적용
+
+FaceComponent의 Face > Presets에서 Expression Presets 목록을 편집한다.
+목록 키는 직접 입력하는 이름이고 값은 Left Eye / Right Eye 전체 설정이다.
+별도 데이터 에셋이나 감정 enum 없이 사용자 정의 이름을 사용한다.
+
+에디터 배치 액터에서 생성하려면:
+1. SugetFace의 Left Eye / Right Eye 설정을 원하는 값으로 편집한다.
+2. New Preset Name에 Happy 같은 이름을 입력한다.
+3. Save Current Expression Preset 버튼으로 현재 좌우 설정을 목록에 넣는다.
+4. 맵을 저장한다. 같은 이름으로 저장하면 해당 항목을 갱신한다.
+
+BP 기본 프리셋은 BP 컴포넌트의 Expression Presets 목록에 이름/좌우 설정을 작성하고 BP를 저장한다.
+CallInEditor 버튼 노출은 에디터 배치 인스턴스를 기준으로 한다. BP 기본값은 목록 직접 편집도 가능하다.
+배치 액터에서 만든 목록을 모든 봇이 쓰게 하려면 에디터의 Apply Instance Changes to Blueprint로
+BP 기본값에 반영한 뒤 BP를 저장한다. 런타임 호출은 자동으로 BP 기본값을 변경하지 않는다.
+
+실행 중 Set Expression By Name(Expression Name, Interpolate) 노드로 이름을 적용한다.
+Preset Name은 Expression Presets의 이름 목록을 제공하는 드롭다운이다.
+에디터에서 선택하면 좌우 설정을 즉시 반영하고, PIE에서 선택하면 보간해서 반영한다.
+정지된 에디터의 배치 액터도 얼굴 MID를 만들어 뷰포트에 표시한다.
+Expression Presets에서 현재 선택한 항목을 편집하면 즉시 다시 적용한다.
+다른 항목 편집은 현재 표정을 바꾸지 않는다. BP 템플릿에는 MID를 만들지 않는다.
+BP의 Set Preset Name 속성 노드도 같은 적용 경로를 사용한다.
+저장된 선택은 BeginPlay에서 적용한다. None 선택은 현재 눈을 유지하며 선택만 해제한다.
+New Preset Name을 비워 저장하면 현재 선택한 이름을 갱신한다.
+On Expression Preset Changed는 유효한 이름 또는 목표 눈 설정이 변경될 때 이름을 전달한다.
+같은 목표의 반복 요청과 실패에는 알리지 않는다. 보간 완료 알림과는 구분한다.
+등록되지 않은 이름/None이면 false를 반환하며 현재 눈 설정은 유지한다.
+성공하면 저장된 좌우 위치·크기·형태·색상으로 보간한다. 시간은 Interpolation Duration이다.
+Save Expression Preset 노드는 현재 목표 설정을 이름으로 캡처한다. 보간 중간 프레임을 캡처하지 않는다.
+PIE/Simulate 중 목록 변경은 런타임 복사본에만 남는다. 영구 저장은 에디터 BP/맵에서 해야 한다.
+이름은 FName으로 대소문자를 구분하지 않는다. 감정 전환 깜빡임이나 완료 알림은 아직 없다.
+
+프리셋 생성기 재현: Tools/SugetFace/setup_face_presets.py.
+기존 P2 맵의 저장된 포즈 값을 읽고 별도 L_SugetFacePresets 맵의 P2_A_Basic에 11개 이름을 저장한다.
+P2 원본 맵과 BP 기본값은 덮어쓰지 않는다. 기존 프리셋 테스트 맵이 있으면 생성은 중단한다.
+런타임 검증 스크립트: Tools/SugetFace/verify_face_presets_runtime.py.
+
+## P3 사용 — 시간차 깜빡임
+
+Face > Blink의 Blink Poses에서 A~F를 저장된 프리셋 이름으로 연결한다.
+기본 연결은 A_Basic, B_ClosingDrop, C_Closed, D_OpeningMound, E_OpeningDrop, F_Oval이다.
+런타임 BP에서 Face 컴포넌트의 Blink 노드를 호출한다. Is Blinking으로 진행 여부를 확인한다.
+재생 중 재호출은 false이며 현재 재생을 다시 시작하지 않는다. 연결이 누락돼도 false다.
+8포즈 전체를 Blink Duration으로 나누며 마지막 열린 포즈 구간도 전체 길이에 포함한다.
+현재 표정의 위치·크기·회전·색상을 기준으로 A~F를 상대 적용한다. A는 현재 표정이다.
+재생 중 표정이 바뀌면 현재 표정 보간은 계속 진행하며, 깜빡임 종료 후 최신 표정으로 복귀한다.
+프리셋 값과 선택 이름을 덮어쓰지 않는다. 재생 도중 포즈/시간 편집은 다음 재생부터 반영한다.
+P3는 수동 Blink 재생이다. 자동 주기 및 감정 전환 전 깜빡임 간격 정책은 후속 범위다.
+몸동작과 맞출 때 시퀀서 Event Track 또는 Anim Notify에서 Blink를 호출한다.
+현재는 런타임 호출 방식이다. 정지 에디터 시퀀서 스크럽용 진행도 트랙은 아직 구현하지 않았다.
+BP_SugetFaceTest의 F Pressed는 Blink에 연결되어 있다. Auto Receive Input은 Player 0으로 설정한다.
+키 입력 테스트는 Play에서 뷰포트를 클릭하여 포커스를 준 뒤 실행한다.

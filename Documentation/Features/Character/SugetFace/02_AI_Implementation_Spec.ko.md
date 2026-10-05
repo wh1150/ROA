@@ -1,7 +1,7 @@
 # 스게봇 SDF 표정 — AI 개발 공유 명세
 
 기준일: 2026-10-05
-상태: P1 기본 눈 및 MID 제어 구현. 감정·깜빡임·시선 연출은 후속 단계다.
+상태: P2 연속 윤곽 옵션 및 정지 포즈 갤러리 구현. 형태 승인과 후속 연출은 별도로 관리한다.
 이 문서의 API·파라미터·시간 규칙은 구현 계약 또는 제안이며 구현 완료를 의미하지 않는다.
 감정 형태와 레퍼런스 포즈 표는 01_Requirements_Handoff.ko.md를 기준으로 한다.
 
@@ -120,12 +120,12 @@ EndPlay에서 타이머·요청 평가를 종료하며 초기화/재등록으로
 좌우 표를 함께 샘플링하므로 지연을 추가 적용해 시간차를 두 번 넣지 않는다.
 좌우 매핑과 아래쪽 닫힘 기준점은 실제 바이저에서 확인한다.
 
-기준 FPS는 미정이다. 다음 시간 계약은 문서 정리용 제안이며 승인 후 구현한다.
+2026-10-05: 전체 길이 D를 기준으로 확정했다. 기본 D=0.2초이며 BP에서 조절한다.
 
 - 8포즈 전체 구간을 하나의 시간축으로 관리한다.
 - 기준 FPS가 F이면 전체 구간은 8/F초, 마지막 포즈 시작은 7/F초다.
 - 전체 길이 D를 BP에서 조절하면 유효 기준 프레임 길이는 D/8초다.
-- FPS와 D를 독립적인 런타임 값으로 중복 입력하지 않는다. 어느 값을 기준 설정으로 노출할지는 확인 후 확정한다.
+- FPS는 런타임 설정으로 노출하지 않는다. BlinkDuration만 전체 길이를 제어한다.
 - 레퍼런스 시간차는 전체 8포즈 표에 이미 포함된다. 추가 시간차 편집은 후속 조절 기능으로 구분한다.
 
 현재의 BlinkDuration + 좌우 지연 방식과 8프레임 전체 길이 방식을 동시에 기본 계약으로 쓰지 않는다.
@@ -237,7 +237,7 @@ Tools/SugetFace/setup_face_calibration.py의 Python 문법 검증을 수행했�
 ## P1 실제 API 및 머티리얼 계약 — 2026-10-05
 
 TerSugetFaceTypes.h에 ETerSugetFaceEye(Both/Left/Right)와 FTerSugetEyeSettings를 정의했다.
-현재 구조체는 Center, HalfSize, Rotation, CornerRadius, Color, Emission만 가진다.
+P1 당시 구조체는 Center, HalfSize, Rotation, CornerRadius, Color, Emission으로 구성했다.
 감정·깜빡임용 파라미터는 P2 이후 필요할 때 추가하며 백업 enum은 사용하지 않는다.
 
 InitializeFace는 FaceMaterial이 지정되어야 하며 FaceMesh의 MaterialSlot에 개별 MID를 생성한다.
@@ -274,3 +274,83 @@ P0 검증 머티리얼과 기존 봇 BP는 수정하지 않는다. P1 BP는 Stat
 검증: 최종 빌드, 디스크에서 재실행, 머티리얼 파라미터 보존, 실제 바이저 캡처,
 시뮬레이션의 독립 MID·보간·재요청·반복 요청·Tick 정지 및 PIE 속성 변경을 확인했다.
 곡면 UV 왜곡과 원거리/근거리 비교는 캡처로 확인하며 모든 각도/해상도의 품질 보장으로 확대하지 않는다.
+
+## P2 실제 윤곽 계약 — 2026-10-05
+
+FTerSugetEyeSettings에 9개 float를 추가했다. 기본값은 P1 기본 눈을 유지한다.
+구조체·SetEyeSettings·BP Setter를 재사용하며 새 컴포넌트/감정 상태 머신은 만들지 않는다.
+AreEyesEqual, BlendEye, WriteEyeParameters에 모든 새 필드를 반영한다.
+동일 목표 요청은 새 필드만 달라지는 경우에도 구분하며 형태 보간도 Smoothstep을 사용한다.
+
+| 접미사 | 기본값 | 함수 적용 범위 |
+|---|---|---|
+| OvalBlend | 0 | 0~1 |
+| TopTaper / BottomTaper | 0 / 0 | 0~0.95 |
+| CurveBlend | 0 | 0~1 |
+| CurveBend | 0.6 | -1~1 |
+| CurveThickness | 0.25 | 0.02~1 |
+| UpperLidHeight | -1 | -1~1 |
+| UpperLidTilt / UpperLidCurve | 0 / 0 | -1~1 |
+
+MID scalar 이름은 위 접미사 앞에 LeftEye/RightEye를 붙인다.
+P2 머티리얼은 M_SugetFaceShapes, 함수는 MF_SugetEyeShapeP2다.
+P0/P1 머티리얼과 기존 테스트 BP는 보존한다. P2 맵은 기존 테스트 BP의 개별 인스턴스를 사용한다.
+P2 에셋 경로는 Python 생성 스크립트에만 있고 C++에 하드코딩하지 않는다.
+
+셰이더 평가:
+1. UV 중심 이동·종횡비·역회전은 P1과 동일하다.
+2. 로컬 Y 상하 절반에 Smoothstep 좁힘을 적용하고 X 거리를 해당 폭으로 나눈다.
+3. 둥근 네모 거리와 타원 거리 근사를 OvalBlend로 보간한다.
+4. 2차 곡선 중심선과 양끝이 얇아지는 두께로 곡선 띠를 평가한다.
+5. CurveBlend로 기본 윤곽과 곡선의 거리값을 섞고 윗눈꺼풀 거리와 max로 교차한다.
+6. 마지막 거리값에 fwidth AA를 한 번 적용한다. 두 이미지 마스크의 알파 페이드는 없다.
+
+물방울은 눈꺼풀로 자르는 방식이 아니라 폭 분포를 변형한다.
+타원·변형 윤곽·곡선 띠는 거리 근사이며 정확한 유클리드 SDF라고 주장하지 않는다.
+곡선의 폭·두께·휘어짐과 눈꺼풀은 함께 윤곽을 결정한다. 극단값 조합에서 잘림은 가능하다.
+픽셀 셰이더 명령 322, 버텍스 153을 컴파일 통계로 확인했다. GPU 시간 측정은 아니다.
+
+L_SugetFaceP2의 11개 액터는 A~F·비대칭 웃음 3포즈·슬픔 2포즈다.
+실제 보간 테스트는 Slate callback으로 현재 MID를 샘플링하고 Unreal Component Tick을 사용한다.
+백그라운드 에디터 3Hz에서 중간값을 놓치지 않도록 검사 보간 길이만 1.5초로 둔다.
+제품 기본 InterpolationDuration 0.12초는 바꾸지 않는다.
+각 새 필드 단독 요청·반복 요청 완료·중간값·Tick 종료·다른 봇/오른쪽 눈 유지가 검사 대상이다.
+
+## 이름 프리셋 API — 2026-10-05
+
+FTerSugetFacePreset는 LeftEye/RightEye 설정 쌍이다. 기본 오른쪽 중심은 U=0.71875다.
+컴포넌트의 ExpressionPresets는 TMap<FName, FTerSugetFacePreset>로 같은 이름 중복을 방지한다.
+PresetName은 GetOptions=GetExpressionPresetNames 드롭다운과 BlueprintSetter=SetPresetName을 쓴다.
+getter는 None 및 현재 유효 키를 정렬해 반환한다. 새 머티리얼 파라미터는 없다.
+NewPresetName은 저장 버튼의 별도 이름 입력이다. 비어 있으면 PresetName을 갱신한다.
+SaveExpressionPreset(Name)은 None을 거부하고 FindOrAdd로 현재 LeftEye/RightEye 목표를 저장한다.
+에디터 BP/맵 설정 변경은 Modify로 패키지를 dirty 처리한다. 자동 디스크 저장은 하지 않는다.
+SaveCurrentExpressionPreset은 CallInEditor 버튼이며 저장용 이름으로 저장 API를 호출한다.
+SetExpressionByName(Name, bInterpolate)는 이름을 찾고 좌우 SetEyeSettings를 각각 호출한다.
+이름 실패는 false와 상태 유지다. 저장 성공/적용 성공은 true다.
+초기화 전 적용은 좌우 목표 설정을 바꾸어 BeginPlay 초기화에 사용하며 MID를 강제 생성하지 않는다.
+같은 이름 반복 적용도 기존 동일 목표 검사로 시간을 재시작하지 않는다.
+SetExpressionByName은 선택/ActivePresetName을 동기화하고 유효한 목표 변경 시
+OnExpressionPresetChanged(FName)을 방송한다. ActivePresetName은 PIE Details의 선행 속성 대입과
+실제 적용 이름을 구분한다. 동일 이름이라도 저장된 눈 설정이 달라졌으면 알린다.
+SetPresetName의 None은 눈을 유지하고 선택만 해제한다. 없는 이름은 마지막 적용 이름을 복원한다.
+PreEditChange/PostEditChangeProperty는 PIE 선택 변경 시 MID 재생성을 막고 Setter로 연결한다.
+에디터 선택은 즉시 반영하고 BeginPlay는 저장된 선택을 MID 초기화 전에 적용한다.
+프리셋 목록/선택 편집은 에디터에서도 컴포넌트 재생성을 건너뛰고 선택을 재평가한다.
+배치 인스턴스는 InitializeFace로 미리보기를 생성하며 BP 템플릿은 설정만 갱신한다.
+
+## P3 런타임 평가
+
+FTerSugetBlinkPoses는 A~F 이름 연결이다. Blink는 6개 프리셋을 검증 후 복사한다.
+진행 중 재호출은 false로 거부하며 재생 시간은 최초 요청에서 고정한다.
+좌우 순서는 L=[A,A,B,C,D,E,F,A], R=[A,B,C,D,E,F,A,A]다.
+Frame=min(Elapsed/Duration*8,7), 정수 프레임 사이 Smoothstep으로 모든 형태 값을 보간한다.
+AppliedEyes는 현재 감정의 기본 평가값으로 유지한다. MID 기록 직전에 EvaluateBlinkEye를 적용한다.
+A는 AppliedEyes다. 나머지는 기준 A 대비 위치/크기 비율, 회전 차이를 현재 눈에 적용한다.
+색/발광은 현재 눈에서 유지한다. Duration 경계 이상이면 깜빡임을 종료하고 현재 감정을 기록한다.
+표정 Setter는 깜빡임 진행 중 Tick을 끄지 않는다. 감정 보간과 깜빡임은 독립 진행한다.
+자동 타이머/최소 간격/감정 전환 대기/완료 델리게이트는 이 단계에 추가하지 않는다.
+테스트 BP의 F Pressed → SugetFace.Blink는 액터 입력 등록이 필요하다.
+BP_SugetFaceTest AutoReceiveInput=Player0으로 테스트 입력을 활성화한다.
+상태 머신·깜빡임 간격·완료 이벤트는 도입하지 않으며 P4 감정 연출과 구분한다.
+PIE 복사본의 프리셋을 에디터 원본/디스크에 자동 전송하지 않는다.
