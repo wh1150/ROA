@@ -4,10 +4,41 @@
 
 #include "Components/ActorComponent.h"
 #include "GameplayTagContainer.h"
+#include "Save/TerSaveSectionParticipant.h"
 #include "TerInventoryManagerComponent.generated.h"
 
 class UTerItemDefinition;
 class UTerItemInstance;
+
+USTRUCT()
+struct TERGAME_API FTerInventorySaveEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString PrimaryAssetId;
+
+	UPROPERTY()
+	FString InstanceId;
+
+	UPROPERTY()
+	int32 StackCount = 1;
+
+	UPROPERTY()
+	int32 InventoryIndex = INDEX_NONE;
+};
+
+USTRUCT()
+struct TERGAME_API FTerInventorySaveData
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 NextInventoryIndex = 0;
+
+	UPROPERTY()
+	TArray<FTerInventorySaveEntry> Entries;
+};
 
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerInventoryEntry
@@ -43,9 +74,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(
 	UTerItemInstance*, ItemInstance,
 	int32, InventoryIndex);
 
-/** PlayerState-owned container for ItemInstances. Replication and persistence are intentionally deferred. */
+/** PlayerState-owned container for ItemInstances. Persistence is supported; replication remains deferred. */
 UCLASS(ClassGroup=(Ter), meta=(BlueprintSpawnableComponent))
-class TERGAME_API UTerInventoryManagerComponent : public UActorComponent
+class TERGAME_API UTerInventoryManagerComponent : public UActorComponent, public ITerSaveSectionParticipant
 {
 	GENERATED_BODY()
 
@@ -74,6 +105,8 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Inventory")
 	UTerItemInstance* FindItemByIndex(int32 InventoryIndex) const;
 
+	UTerItemInstance* FindItemByInstanceId(const FGuid& InstanceId) const;
+
 	/** Parent category tags include their child categories unless bExactMatch is true. */
 	UFUNCTION(BlueprintPure, Category="Ter|Inventory")
 	TArray<UTerItemInstance*> GetItemsByCategory(FGameplayTag ItemCategory, bool bExactMatch = false) const;
@@ -85,7 +118,31 @@ public:
 	FTerInventoryChanged OnInventoryChanged;
 
 private:
+	friend class UTerEquipmentManagerComponent;
+
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	virtual FName GetSaveCategory() const override;
+	virtual FName GetSaveSectionName() const override;
+	virtual int32 GetSaveSectionVersion() const override;
+	virtual int32 GetSaveLoadPriority() const override;
+	virtual bool CaptureSaveData(FString& OutDataJson, FString& OutError) const override;
+	virtual bool PrepareSaveData(const FString& DataJson, bool bResetToDefault, FString& OutError) override;
+	virtual bool ValidatePreparedSaveData(FString& OutError) const override;
+	virtual void ApplyPreparedSaveData() override;
+	virtual void DiscardPreparedSaveData() override;
+
+	struct FPreparedInventoryEntry
+	{
+		TObjectPtr<const UTerItemDefinition> Definition;
+		FGuid InstanceId;
+		int32 StackCount = 1;
+		int32 InventoryIndex = INDEX_NONE;
+	};
+
 	bool CanMutateInventory() const;
+	const UTerItemDefinition* FindPreparedItemDefinitionByInstanceId(const FGuid& InstanceId) const;
 	bool PrepareItemForRemoval(UTerItemInstance* ItemInstance) const;
 	void BroadcastChange(ETerInventoryChangeType ChangeType, UTerItemInstance* ItemInstance, int32 InventoryIndex);
 
@@ -94,4 +151,8 @@ private:
 
 	UPROPERTY(Transient)
 	int32 NextInventoryIndex = 0;
+
+	TArray<FPreparedInventoryEntry> PreparedInventoryEntries;
+	int32 PreparedNextInventoryIndex = 0;
+	bool bHasPreparedSaveData = false;
 };

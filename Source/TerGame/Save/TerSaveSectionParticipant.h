@@ -16,8 +16,8 @@ class TERGAME_API UTerSaveSectionParticipant : public UInterface
 /**
  * Supplies one independently versioned Category.Section payload to the save subsystem.
  *
- * Implementations validate all incoming data before ApplySaveData is called. ApplySaveData
- * therefore must not fail or perform validation that can leave its runtime owner partially changed.
+ * Implementations prepare and validate incoming data without changing their runtime owner. The
+ * save subsystem applies prepared data only after every registered section has succeeded.
  */
 class TERGAME_API ITerSaveSectionParticipant
 {
@@ -37,22 +37,22 @@ public:
 	/** Captures one JSON object represented as a string. */
 	virtual bool CaptureSaveData(FString& OutDataJson, FString& OutError) const = 0;
 
-	/** Validates data at the participant's current version without changing runtime state. */
-	virtual bool ValidateSaveData(const FString& DataJson, FString& OutError) const = 0;
-
-	/**
-	 * Migrates one version step from FromVersion to FromVersion + 1.
-	 * Return false when that migration is not supported.
-	 */
+	/** Migrates one version step from FromVersion to FromVersion + 1. */
 	virtual bool MigrateSaveData(int32 FromVersion, FString& InOutDataJson, FString& OutError)
 	{
 		OutError = FString::Printf(TEXT("No migration is available from version %d."), FromVersion);
 		return false;
 	}
 
-	/** Called only after every registered section has parsed, migrated, and validated successfully. */
-	virtual void ApplySaveData(const FString& DataJson) = 0;
+	/** Prepares a migrated payload without changing runtime state. bResetToDefault represents a missing section. */
+	virtual bool PrepareSaveData(const FString& DataJson, bool bResetToDefault, FString& OutError) = 0;
 
-	/** Called on a successful load when this registered section is absent from the save file. */
-	virtual void ResetSaveDataToDefault() = 0;
+	/** Cross-validates this prepared payload against other already-prepared sections. */
+	virtual bool ValidatePreparedSaveData(FString& OutError) const = 0;
+
+	/** Called only after every registered section has prepared and cross-validated successfully. */
+	virtual void ApplyPreparedSaveData() = 0;
+
+	/** Discards transient prepared state after failure or a completed load. */
+	virtual void DiscardPreparedSaveData() = 0;
 };

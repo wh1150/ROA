@@ -4,11 +4,31 @@
 
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/TerPlayerState.h"
+#include "Save/TerSaveGameSubsystem.h"
+#include "Save/TerSaveSectionSerialization.h"
+#include "System/TerAssetManager.h"
 #include "TerLogChannels.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerInventoryManagerComponent)
+
+namespace
+{
+	const UTerItemDefinition* LoadItemDefinitionSynchronously(const FPrimaryAssetId& ItemId)
+	{
+		if (!ItemId.IsValid())
+		{
+			return nullptr;
+		}
+
+		const FSoftObjectPath AssetPath = UTerAssetManager::Get().GetPrimaryAssetPath(ItemId);
+		const UTerItemDefinition* Definition = AssetPath.IsValid() ? Cast<UTerItemDefinition>(AssetPath.TryLoad()) : nullptr;
+		return Definition && Definition->GetPrimaryAssetId() == ItemId ? Definition : nullptr;
+	}
+}
 
 int32 UTerInventoryManagerComponent::AddItemDefinition(const UTerItemDefinition* ItemDefinition, const int32 Quantity)
 {
@@ -218,6 +238,23 @@ UTerItemInstance* UTerInventoryManagerComponent::FindItemByIndex(const int32 Inv
 	return Entry ? Entry->ItemInstance : nullptr;
 }
 
+UTerItemInstance* UTerInventoryManagerComponent::FindItemByInstanceId(const FGuid& InstanceId) const
+{
+	const FTerInventoryEntry* Entry = InventoryEntries.FindByPredicate(
+		[&InstanceId](const FTerInventoryEntry& Candidate)
+		{
+			return Candidate.ItemInstance && Candidate.ItemInstance->GetInstanceId() == InstanceId;
+		});
+	return Entry ? Entry->ItemInstance : nullptr;
+}
+
+const UTerItemDefinition* UTerInventoryManagerComponent::FindPreparedItemDefinitionByInstanceId(const FGuid& InstanceId) const
+{
+	const FPreparedInventoryEntry* Entry = PreparedInventoryEntries.FindByPredicate(
+		[&InstanceId](const FPreparedInventoryEntry& Candidate) { return Candidate.InstanceId == InstanceId; });
+	return Entry ? Entry->Definition.Get() : nullptr;
+}
+
 TArray<UTerItemInstance*> UTerInventoryManagerComponent::GetItemsByCategory(const FGameplayTag ItemCategory, const bool bExactMatch) const
 {
 	TArray<UTerItemInstance*> Result;
@@ -261,4 +298,186 @@ void UTerInventoryManagerComponent::BroadcastChange(
 	const int32 InventoryIndex)
 {
 	OnInventoryChanged.Broadcast(ChangeType, ItemInstance, InventoryIndex);
+}
+
+void UTerInventoryManagerComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
+	if (CanMutateInventory() && GameInstance)
+	{
+		GameInstance->GetSubsystem<UTerSaveGameSubsystem>()->RegisterSaveSectionParticipant(this);
+	}
+}
+
+void UTerInventoryManagerComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr)
+	{
+		GameInstance->GetSubsystem<UTerSaveGameSubsystem>()->UnregisterSaveSectionParticipant(this);
+	}
+	DiscardPreparedSaveData();
+	Super::EndPlay(EndPlayReason);
+}
+
+FName UTerInventoryManagerComponent::GetSaveCategory() const
+{
+	return FName(TEXT("Items"));
+}
+
+FName UTerInventoryManagerComponent::GetSaveSectionName() const
+{
+	return FName(TEXT("Inventory"));
+}
+
+int32 UTerInventoryManagerComponent::GetSaveSectionVersion() const
+{
+	return 1;
+}
+
+int32 UTerInventoryManagerComponent::GetSaveLoadPriority() const
+{
+	return 100;
+}
+
+bool UTerInventoryManagerComponent::CaptureSaveData(FString& OutDataJson, FString& OutError) const
+{
+	FTerInventorySaveData SaveData;
+	SaveData.NextInventoryIndex = NextInventoryIndex;
+	SaveData.Entries.Reserve(InventoryEntries.Num());
+	for (const FTerInventoryEntry& Entry : InventoryEntries)
+	{
+		const UTerItemInstance* ItemInstance = Entry.ItemInstance;
+		const UTerItemDefinition* Definition = ItemInstance ? ItemInstance->GetDefinition() : nullptr;
+		if (!ItemInstance || !Definition || !Definition->GetPrimaryAssetId().IsValid() || !ItemInstance->GetInstanceId().IsValid())
+		{
+			OutError = FString::Printf(TEXT("Inventory entry %d is invalid."), Entry.InventoryIndex);
+			return false;
+		}
+
+		FTerInventorySaveEntry& SaveEntry = SaveData.Entries.AddDefaulted_GetRef();
+		SaveEntry.PrimaryAssetId = Definition->GetPrimaryAssetId().ToString();
+		SaveEntry.InstanceId = ItemInstance->GetInstanceId().ToString(EGuidFormats::DigitsWithHyphens);
+		SaveEntry.StackCount = ItemInstance->GetStackCount();
+		SaveEntry.InventoryIndex = Entry.InventoryIndex;
+	}
+	return FTerSaveSectionSerialization::StructToJson(FTerInventorySaveData::StaticStruct(), &SaveData, OutDataJson, OutError);
+}
+
+bool UTerInventoryManagerComponent::PrepareSaveData(const FString& DataJson, const bool bResetToDefault, FString& OutError)
+{
+	DiscardPreparedSaveData();
+	bHasPreparedSaveData = true;
+	if (bResetToDefault)
+	{
+		return true;
+	}
+
+	FTerInventorySaveData SaveData;
+	if (!FTerSaveSectionSerialization::JsonToStruct(DataJson, FTerInventorySaveData::StaticStruct(), &SaveData, OutError))
+	{
+		return false;
+	}
+
+	PreparedNextInventoryIndex = SaveData.NextInventoryIndex;
+	if (PreparedNextInventoryIndex < 0)
+	{
+		OutError = TEXT("NextInventoryIndex must be a non-negative int32.");
+		return false;
+	}
+
+	TSet<FGuid> InstanceIds;
+	TSet<int32> InventoryIndices;
+	int32 HighestInventoryIndex = INDEX_NONE;
+	for (int32 EntryArrayIndex = 0; EntryArrayIndex < SaveData.Entries.Num(); ++EntryArrayIndex)
+	{
+		const FTerInventorySaveEntry& SaveEntry = SaveData.Entries[EntryArrayIndex];
+		FPreparedInventoryEntry& PreparedEntry = PreparedInventoryEntries.AddDefaulted_GetRef();
+		if (SaveEntry.PrimaryAssetId.IsEmpty())
+		{
+			OutError = FString::Printf(TEXT("Entries[%d].PrimaryAssetId is missing."), EntryArrayIndex);
+			return false;
+		}
+		if (!FGuid::Parse(SaveEntry.InstanceId, PreparedEntry.InstanceId) || !PreparedEntry.InstanceId.IsValid())
+		{
+			OutError = FString::Printf(TEXT("Entries[%d].InstanceId must be a valid GUID."), EntryArrayIndex);
+			return false;
+		}
+
+		PreparedEntry.StackCount = SaveEntry.StackCount;
+		PreparedEntry.InventoryIndex = SaveEntry.InventoryIndex;
+		const FPrimaryAssetId DefinitionId = FPrimaryAssetId::FromString(SaveEntry.PrimaryAssetId);
+		PreparedEntry.Definition = LoadItemDefinitionSynchronously(DefinitionId);
+		if (!PreparedEntry.Definition)
+		{
+			OutError = FString::Printf(TEXT("Entries[%d].PrimaryAssetId '%s' is not a registered ItemDefinition."), EntryArrayIndex, *SaveEntry.PrimaryAssetId);
+			return false;
+		}
+		if (PreparedEntry.StackCount < 1 || PreparedEntry.StackCount > PreparedEntry.Definition->GetMaxStackCount())
+		{
+			OutError = FString::Printf(TEXT("Entries[%d].StackCount must be in [1, %d]."), EntryArrayIndex, PreparedEntry.Definition->GetMaxStackCount());
+			return false;
+		}
+		if (PreparedEntry.InventoryIndex < 0)
+		{
+			OutError = FString::Printf(TEXT("Entries[%d].InventoryIndex must be non-negative."), EntryArrayIndex);
+			return false;
+		}
+		if (InstanceIds.Contains(PreparedEntry.InstanceId))
+		{
+			OutError = FString::Printf(TEXT("Entries[%d].InstanceId is duplicated."), EntryArrayIndex);
+			return false;
+		}
+		if (InventoryIndices.Contains(PreparedEntry.InventoryIndex))
+		{
+			OutError = FString::Printf(TEXT("Entries[%d].InventoryIndex is duplicated."), EntryArrayIndex);
+			return false;
+		}
+
+		InstanceIds.Add(PreparedEntry.InstanceId);
+		InventoryIndices.Add(PreparedEntry.InventoryIndex);
+		HighestInventoryIndex = FMath::Max(HighestInventoryIndex, PreparedEntry.InventoryIndex);
+	}
+
+	if (PreparedNextInventoryIndex <= HighestInventoryIndex)
+	{
+		OutError = TEXT("NextInventoryIndex must be greater than every InventoryIndex.");
+		return false;
+	}
+
+	return true;
+}
+
+bool UTerInventoryManagerComponent::ValidatePreparedSaveData(FString& OutError) const
+{
+	if (!bHasPreparedSaveData)
+	{
+		OutError = TEXT("Inventory data was not prepared.");
+		return false;
+	}
+	return true;
+}
+
+void UTerInventoryManagerComponent::ApplyPreparedSaveData()
+{
+	check(bHasPreparedSaveData);
+	InventoryEntries.Reset();
+	NextInventoryIndex = PreparedNextInventoryIndex;
+	for (const FPreparedInventoryEntry& PreparedEntry : PreparedInventoryEntries)
+	{
+		UTerItemInstance* ItemInstance = UTerItemInstance::CreateForRestore(this, PreparedEntry.Definition, PreparedEntry.StackCount, PreparedEntry.InstanceId);
+		check(ItemInstance);
+		FTerInventoryEntry& Entry = InventoryEntries.AddDefaulted_GetRef();
+		Entry.InventoryIndex = PreparedEntry.InventoryIndex;
+		Entry.ItemInstance = ItemInstance;
+		BroadcastChange(ETerInventoryChangeType::Added, ItemInstance, Entry.InventoryIndex);
+	}
+}
+
+void UTerInventoryManagerComponent::DiscardPreparedSaveData()
+{
+	PreparedInventoryEntries.Reset();
+	PreparedNextInventoryIndex = 0;
+	bHasPreparedSaveData = false;
 }

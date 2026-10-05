@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Save/TerSaveSectionParticipant.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 
 #include "TerSaveGameSubsystem.generated.h"
@@ -16,23 +15,11 @@ enum class ETerSaveReason : uint8
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTerSaveOperationCompleted, bool, bSuccess, const FString&, Message);
 
-USTRUCT()
-struct FTerDebugDummySaveData
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	int32 Value = 0;
-
-	UPROPERTY()
-	int32 Revision = 2;
-};
-
 /**
  * Owns local development save files for the current game instance.
  */
 UCLASS()
-class TERGAME_API UTerSaveGameSubsystem : public UGameInstanceSubsystem, public ITerSaveSectionParticipant
+class TERGAME_API UTerSaveGameSubsystem : public UGameInstanceSubsystem
 {
 	GENERATED_BODY()
 
@@ -57,12 +44,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
 	bool DumpSave(const FString& SlotName) const;
 
-	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
-	void SetDummyValue(int32 InDummyValue);
-
-	UFUNCTION(BlueprintPure, Category = "Ter|Save")
-	int32 GetDummyValue() const;
-
 	UFUNCTION(BlueprintPure, Category = "Ter|Save")
 	bool IsSaveInProgress() const;
 
@@ -73,15 +54,6 @@ public:
 	FTerSaveOperationCompleted OnLoadCompleted;
 
 private:
-	virtual FName GetSaveCategory() const override;
-	virtual FName GetSaveSectionName() const override;
-	virtual int32 GetSaveSectionVersion() const override;
-	virtual bool CaptureSaveData(FString& OutDataJson, FString& OutError) const override;
-	virtual bool ValidateSaveData(const FString& DataJson, FString& OutError) const override;
-	virtual bool MigrateSaveData(int32 FromVersion, FString& InOutDataJson, FString& OutError) override;
-	virtual void ApplySaveData(const FString& DataJson) override;
-	virtual void ResetSaveDataToDefault() override;
-
 	struct FPendingSaveRequest
 	{
 		ETerSaveReason Reason = ETerSaveReason::Manual;
@@ -107,7 +79,9 @@ private:
 
 	bool BuildSaveJson(ETerSaveReason Reason, FString& OutJson, FString& OutError) const;
 	bool ParseSaveJson(const FString& Json, TArray<FPreparedSaveSection>& OutPreparedSections, FString& OutError) const;
+	bool PrepareAndValidateSaveSections(const TArray<FPreparedSaveSection>& PreparedSections, FString& OutError) const;
 	void ApplyPreparedSaveSections(const TArray<FPreparedSaveSection>& PreparedSections);
+	void DiscardPreparedSaveSections(const TArray<FPreparedSaveSection>& PreparedSections) const;
 	void GetSortedRegisteredSaveSections(TArray<FRegisteredSaveSection>& OutSections) const;
 	void RemoveInvalidSaveSectionParticipants();
 	static FString MakeSaveSectionKey(FName Category, FName Section);
@@ -122,7 +96,6 @@ private:
 	FString AllocateManualSlotName() const;
 	bool IsValidSlotName(const FString& SlotName) const;
 
-	int32 DummyValue = 0;
 	bool bSaveInProgress = false;
 	TOptional<FPendingSaveRequest> PendingSaveRequest;
 	TArray<FRegisteredSaveSection> SaveSectionParticipants;

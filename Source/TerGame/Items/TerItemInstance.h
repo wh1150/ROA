@@ -31,6 +31,7 @@ public:
 	bool IsEquipped() const { return bEquipped; }
 
 private:
+	static UTerItemInstance* CreateForRestore(UObject* Outer, const UTerItemDefinition* Definition, int32 StackCount, const FGuid& InstanceId);
 	bool SetStackCount(int32 NewStackCount);
 	void SetEquipped(bool bInEquipped) { bEquipped = bInEquipped; }
 
