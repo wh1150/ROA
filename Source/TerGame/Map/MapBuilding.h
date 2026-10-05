@@ -9,7 +9,7 @@
 class UDynamicMeshComponent;
 
 UCLASS()
-class TEREDITOR_API AMapBuilding : public AActor
+class TERGAME_API AMapBuilding : public AActor
 {
 	GENERATED_BODY()
 
@@ -17,7 +17,9 @@ public:
 	AMapBuilding();
 
 	virtual void OnConstruction(const FTransform& Transform) override;
-	virtual bool IsEditorOnly() const override { return true; }
+#if WITH_EDITOR
+	virtual void PostEditUndo() override;
+#endif
 
 	void SetFootprint(const TArray<FVector2D>& InFootprint, double InHeight);
 

@@ -29,6 +29,14 @@ void AMapBuilding::SetFootprint(const TArray<FVector2D>& InFootprint, const doub
 	RebuildMesh();
 }
 
+#if WITH_EDITOR
+void AMapBuilding::PostEditUndo()
+{
+	Super::PostEditUndo();
+	RebuildMesh();
+}
+#endif
+
 void AMapBuilding::RebuildMesh()
 {
 	if (Footprint.Num() < 3 || Height <= 0.0)
