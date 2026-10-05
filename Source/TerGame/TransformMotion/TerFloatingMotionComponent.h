@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Components/SceneComponent.h"
-#include "Presentation/TerPresentationMotionTypes.h"
+#include "TransformMotion/TerPresentationMotionTypes.h"
 #include "TerFloatingMotionComponent.generated.h"
 
 /** Preserves its generic attach parent's position and rotation, then adds a world-Z sine offset. */

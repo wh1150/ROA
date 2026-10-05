@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Items/TerItemFragment.h"
-#include "Presentation/TerPresentationMotionTypes.h"
+#include "TransformMotion/TerPresentationMotionTypes.h"
 #include "UObject/SoftObjectPtr.h"
 #include "TerItemFragment_WeaponPresentation.generated.h"
 
