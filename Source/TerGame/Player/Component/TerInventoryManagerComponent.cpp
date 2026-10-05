@@ -4,6 +4,8 @@
 
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
+#include "Player/Component/TerEquipmentManagerComponent.h"
+#include "Player/TerPlayerState.h"
 #include "TerLogChannels.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerInventoryManagerComponent)
@@ -94,6 +96,24 @@ int32 UTerInventoryManagerComponent::RemoveItemDefinition(const UTerItemDefiniti
 		return 0;
 	}
 
+	int32 QuantityToPrepare = Quantity;
+	for (const FTerInventoryEntry& Entry : InventoryEntries)
+	{
+		if (Entry.ItemInstance && Entry.ItemInstance->GetDefinition() == ItemDefinition)
+		{
+			if (!PrepareItemForRemoval(Entry.ItemInstance))
+			{
+				UE_LOG(LogTer, Warning, TEXT("Cannot remove inventory item '%s': equipment could not be cleared."), *GetNameSafe(ItemDefinition));
+				return 0;
+			}
+			QuantityToPrepare -= FMath::Min(QuantityToPrepare, Entry.ItemInstance->GetStackCount());
+			if (QuantityToPrepare == 0)
+			{
+				break;
+			}
+		}
+	}
+
 	int32 RemainingQuantity = Quantity;
 	for (int32 EntryArrayIndex = 0; EntryArrayIndex < InventoryEntries.Num() && RemainingQuantity > 0;)
 	{
@@ -139,6 +159,11 @@ int32 UTerInventoryManagerComponent::RemoveItemByIndex(const int32 InventoryInde
 	}
 
 	FTerInventoryEntry& Entry = InventoryEntries[EntryArrayIndex];
+	if (!PrepareItemForRemoval(Entry.ItemInstance))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Cannot remove inventory index %d: equipment could not be cleared."), InventoryIndex);
+		return 0;
+	}
 	const int32 RemovedQuantity = FMath::Min(Quantity, Entry.ItemInstance->GetStackCount());
 	if (RemovedQuantity == Entry.ItemInstance->GetStackCount())
 	{
@@ -165,6 +190,25 @@ int32 UTerInventoryManagerComponent::GetQuantityByDefinition(const UTerItemDefin
 		}
 	}
 	return Quantity;
+}
+
+TArray<UTerItemInstance*> UTerInventoryManagerComponent::GetItemsByDefinition(const UTerItemDefinition* ItemDefinition) const
+{
+	TArray<UTerItemInstance*> Result;
+	for (const FTerInventoryEntry& Entry : InventoryEntries)
+	{
+		if (Entry.ItemInstance && Entry.ItemInstance->GetDefinition() == ItemDefinition)
+		{
+			Result.Add(Entry.ItemInstance);
+		}
+	}
+	return Result;
+}
+
+bool UTerInventoryManagerComponent::ContainsItem(const UTerItemInstance* ItemInstance) const
+{
+	return IsValid(ItemInstance) && InventoryEntries.ContainsByPredicate(
+		[ItemInstance](const FTerInventoryEntry& Entry) { return Entry.ItemInstance == ItemInstance; });
 }
 
 UTerItemInstance* UTerInventoryManagerComponent::FindItemByIndex(const int32 InventoryIndex) const
@@ -198,6 +242,17 @@ bool UTerInventoryManagerComponent::CanMutateInventory() const
 {
 	const AActor* Owner = GetOwner();
 	return Owner && Owner->HasAuthority();
+}
+
+bool UTerInventoryManagerComponent::PrepareItemForRemoval(UTerItemInstance* ItemInstance) const
+{
+	const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(GetOwner());
+	UTerEquipmentManagerComponent* EquipmentManager = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr;
+	if (!EquipmentManager)
+	{
+		return ItemInstance && !ItemInstance->IsEquipped();
+	}
+	return EquipmentManager->UnequipItem(ItemInstance);
 }
 
 void UTerInventoryManagerComponent::BroadcastChange(

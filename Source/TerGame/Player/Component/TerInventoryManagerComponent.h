@@ -66,6 +66,12 @@ public:
 	int32 GetQuantityByDefinition(const UTerItemDefinition* ItemDefinition) const;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Inventory")
+	TArray<UTerItemInstance*> GetItemsByDefinition(const UTerItemDefinition* ItemDefinition) const;
+
+	UFUNCTION(BlueprintPure, Category="Ter|Inventory")
+	bool ContainsItem(const UTerItemInstance* ItemInstance) const;
+
+	UFUNCTION(BlueprintPure, Category="Ter|Inventory")
 	UTerItemInstance* FindItemByIndex(int32 InventoryIndex) const;
 
 	/** Parent category tags include their child categories unless bExactMatch is true. */
@@ -80,6 +86,7 @@ public:
 
 private:
 	bool CanMutateInventory() const;
+	bool PrepareItemForRemoval(UTerItemInstance* ItemInstance) const;
 	void BroadcastChange(ETerInventoryChangeType ChangeType, UTerItemInstance* ItemInstance, int32 InventoryIndex);
 
 	UPROPERTY(Transient)

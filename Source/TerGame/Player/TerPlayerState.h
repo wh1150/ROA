@@ -76,11 +76,11 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Ter|AbilitySystem")
 	TArray<TObjectPtr<UTerAbilitySet>> AbilitySets;
 
-	/** Temporary debug-only gameplay entry scaffold. Replace with inventory/UI equipment selection. */
+	/** Temporary starting loadout scaffold. Granted to Inventory and equipped through its ItemInstance. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Equipment")
 	TObjectPtr<UTerItemDefinition> DefaultWeaponItemDefinition;
 
-	/** Temporary debug-only gameplay entry scaffold. Replace with inventory/UI equipment selection. */
+	/** Optional second starting item, using the same Inventory-to-Equipment path. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Equipment")
 	TObjectPtr<UTerItemDefinition> AdditionalDefaultWeaponItemDefinition;
 

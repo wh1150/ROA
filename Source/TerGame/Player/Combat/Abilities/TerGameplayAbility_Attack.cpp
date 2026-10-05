@@ -33,6 +33,19 @@ namespace
 		return ETerEquipmentSlot::None;
 	}
 
+	FGameplayTag GetRequiredEquippedTag(const ETerEquipmentSlot EquipmentSlot)
+	{
+		switch (EquipmentSlot)
+		{
+		case ETerEquipmentSlot::Katana:
+			return TerItemTags::Equipment_Equipped_Katana;
+		case ETerEquipmentSlot::GreatSword:
+			return TerItemTags::Equipment_Equipped_GreatSword;
+		default:
+			return FGameplayTag();
+		}
+	}
+
 	bool SetWeaponPresentationState(
 		AActor* Avatar,
 		const ETerEquipmentSlot EquipmentSlot,
@@ -66,7 +79,14 @@ bool UTerGameplayAbility_Attack::CanActivateAbility(const FGameplayAbilitySpecHa
 	}
 	const AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
 	const UTerComboComponent* Combo = Avatar ? Avatar->FindComponentByClass<UTerComboComponent>() : nullptr;
-	return Combo && !Combo->IsAttacking();
+	if (!Combo || Combo->IsAttacking())
+	{
+		return false;
+	}
+	const FGameplayTag AttackTag = Combo->ResolveAttack(AttackInput);
+	const FGameplayTag RequiredEquippedTag = GetRequiredEquippedTag(ResolveEquipmentSlot(AttackTag));
+	const UAbilitySystemComponent* AbilitySystem = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;
+	return RequiredEquippedTag.IsValid() && AbilitySystem && AbilitySystem->HasMatchingGameplayTag(RequiredEquippedTag);
 }
 
 void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandle Handle,

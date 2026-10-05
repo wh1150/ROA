@@ -26,7 +26,7 @@ public:
 		ETerEquipmentSlot EquipmentSlot,
 		const UTerItemDefinition* SourceItemDefinition,
 		UStaticMesh* ResolvedPresentationMesh,
-		const UTerItemInstance* SourceItemInstance = nullptr);
+		UTerItemInstance* SourceItemInstance = nullptr);
 
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
 	const UTerEquipmentDefinition* GetEquipmentDefinition() const { return EquipmentDefinition; }
@@ -35,7 +35,7 @@ public:
 	ETerEquipmentSlot GetEquipmentSlot() const { return EquipmentSlot; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
-	const UTerItemInstance* GetSourceItemInstance() const { return SourceItemInstance; }
+	UTerItemInstance* GetSourceItemInstance() const { return SourceItemInstance; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
 	const UTerItemDefinition* GetSourceItemDefinition() const { return SourceItemDefinition; }
@@ -51,7 +51,7 @@ private:
 
 	/** Null only for the temporary debug direct-definition equipment path. */
 	UPROPERTY()
-	TObjectPtr<const UTerItemInstance> SourceItemInstance;
+	TObjectPtr<UTerItemInstance> SourceItemInstance;
 
 	/** Hard reference used after the request handle is released; AssetManager keeps the bundle loaded until explicit unload. */
 	UPROPERTY()
