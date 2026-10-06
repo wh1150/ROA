@@ -2,6 +2,8 @@
 
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 #include "Camera/TerPlayerCameraManager.h"
+#include "Companion/TerSuget.h"
+#include "Companion/Scan/TerScanComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -127,6 +129,10 @@ void ATerPlayerController::SetupInputComponent()
 		{
 			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Started, this, &ThisClass::Input_LockOn);
 		}
+		else if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_Scan)
+		{
+			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Started, this, &ThisClass::Input_Scan);
+		}
 	}
 }
 
@@ -202,5 +208,34 @@ void ATerPlayerController::Input_LockOn()
 	if (UTerCombatComponent* CombatComponent = ControlledPawn ? ControlledPawn->FindComponentByClass<UTerCombatComponent>() : nullptr)
 	{
 		CombatComponent->ToggleLockOn();
+	}
+}
+
+void ATerPlayerController::Input_Scan()
+{
+	if (!IsLocalController() || !IsValid(ActiveSuget) || !ActiveSuget->CanScan())
+	{
+		return;
+	}
+
+	if (UTerScanComponent* ScanComponent = ActiveSuget->GetScanComponent())
+	{
+		ScanComponent->PulseScan(this);
+	}
+}
+
+void ATerPlayerController::RegisterActiveSuget(ATerSuget* Suget)
+{
+	if (IsValid(Suget))
+	{
+		ActiveSuget = Suget;
+	}
+}
+
+void ATerPlayerController::UnregisterActiveSuget(ATerSuget* Suget)
+{
+	if (ActiveSuget == Suget)
+	{
+		ActiveSuget = nullptr;
 	}
 }
