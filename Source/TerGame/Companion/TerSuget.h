@@ -184,6 +184,9 @@ private:
 	float GetReactionDuration(ETerSugetPresentationState State) const;
 
 	void UpdateCurrentBehavior(float DeltaSeconds);
+	void UpdateLeaderSightMemory();
+	void BeginLastSeenReturn();
+	FVector GetReturnLocation();
 	void UpdateInvestigateBehavior();
 	void UpdateIdleDialogue();
 	void StartDelayedInterestBreak();
@@ -199,88 +202,75 @@ private:
 	void UpdateCoverPresentation(float DeltaSeconds, bool bShouldPeek);
 	FRotator GetLeaderFacingRotation() const;
 	FVector GetFollowLocation() const;
+	bool IsInsideFollowHoldArea() const;
 	FVector GetCurrentInterestLocation() const;
 
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow")
 	FVector FollowOffset = FVector(-170.0f, 110.0f, 120.0f);
 
-	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="0.0"))
-	float FollowSpeed = 280.0f;
+	/** Half-size of the rear waiting box; centered at FollowOffset X/Z and the player's lateral center. */
+	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="0.0", Units="cm"))
+	FVector FollowHoldHalfExtent = FVector(80.0f, 180.0f, 35.0f);
+
+	float FollowSpeed = 700.0f;
 
 	/** Within this horizontal player distance, share their animated heading even while following. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Follow", meta=(ClampMin="0.0", Units="cm", AllowPrivateAccess="true"))
 	float ShareLeaderFacingDistance = 400.0f;
 
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="0.0"))
 	float CatchUpSpeed = 520.0f;
 
-	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="0.0"))
-	float CatchUpDistance = 700.0f;
+	float CatchUpDistance = 400.0f;
 
-	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="0.0"))
 	float ResumeFollowDistance = 260.0f;
 
-	UPROPERTY(EditAnywhere, Category="Ter|Suget|Interest", meta=(ClampMin="0.0"))
-	float InvestigateSpeed = 220.0f;
+	float InvestigateSpeed = 1000.0f;
 
-	UPROPERTY(EditAnywhere, Category="Ter|Suget|Interest", meta=(ClampMin="0.0"))
 	float InterestOrbitRadius = 120.0f;
 
 	/** Maximum vertical offset above the chest's interest point; keeps the existing height as the ceiling. */
-	UPROPERTY(EditAnywhere, Category="Ter|Suget|Interest", meta=(Units="cm"))
-	float InterestHeight = 80.0f;
+	float InterestHeight = 50.0f;
 
 	/** Minimum offset used when choosing the next inspection point. */
-	UPROPERTY(EditAnywhere, Category="Ter|Suget|Interest", meta=(Units="cm"))
-	float InterestMinimumHeight = 0.0f;
+	float InterestMinimumHeight = -30.0f;
 
 	/** Fast movement between stationary chest inspection performances. */
-	UPROPERTY(EditAnywhere, Category="Ter|Suget|Interest", meta=(ClampMin="0.0"))
 	float InterestRepositionSpeed = 900.0f;
 
 	/** Angular spacing between successive inspection points around the chest. */
-	UPROPERTY(EditAnywhere, Category="Ter|Suget|Interest", meta=(ClampMin="1.0", ClampMax="90.0", Units="deg"))
 	float InterestOrbitStepAngle = 60.0f;
 
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Interest", meta=(ClampMin="0.0"))
-	float InterestAbandonDistance = 850.0f;
+	float InterestAbandonDistance = 2200.0f;
 
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Interest")
-	FVector2D DistractionDelayRange = FVector2D(1.0f, 2.0f);
+	FVector2D DistractionDelayRange = FVector2D(0.01f, 0.01f);
 
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Interest", meta=(ClampMin="0.0"))
 	float StartledDuration = 0.7f;
 
-	UPROPERTY(EditAnywhere, Category="Ter|Suget|Combat", meta=(ClampMin="0.0"))
-	float FrightenedSpeed = 430.0f;
+	float FrightenedSpeed = 1000.0f;
 
-	UPROPERTY(EditAnywhere, Category="Ter|Suget|Combat", meta=(ClampMin="0.0"))
 	float FallbackFleeDistance = 1200.0f;
 
-	UPROPERTY(EditAnywhere, Category="Ter|Suget|Combat", meta=(ClampMin="0.0"))
 	float MaximumFallbackFleeDistance = 1500.0f;
 
-	UPROPERTY(EditAnywhere, Category="Ter|Suget|Combat", meta=(ClampMin="0.0"))
 	float CoverReevaluationInterval = 1.0f;
 
 	/** An invalid view or exposed body must persist this long before replacing the cover. */
-	UPROPERTY(EditAnywhere, Category="Ter|Suget|Combat", meta=(ClampMin="0.0"))
 	float CoverInvalidGracePeriod = 1.0f;
 
-	/** Kept under its original property name to preserve BP values; now a final correction range, not arrival tolerance. */
-	UPROPERTY(EditAnywhere, Category="Ter|Suget|Combat", meta=(ClampMin="0.01", DisplayName="Cover Final Approach Distance", Units="cm"))
+	/** Final correction range for exact cover arrival, not an arrival tolerance. */
 	float CoverArrivalRadius = 5.0f;
 
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Debug", meta=(DisplayName="엄폐 디버그 표시"))
 	bool bShowCoverDebug = false;
 
-	UPROPERTY(EditAnywhere, Category="Ter|Suget|Combat", meta=(ClampMin="0.0"))
 	float EncounterRecoveryDelay = 1.25f;
 
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Combat", meta=(ClampMin="0.0", ClampMax="80.0"))
 	float SidePeekLeanAngle = 52.5f;
 
-	UPROPERTY(EditAnywhere, Category="Ter|Suget|Combat", meta=(ClampMin="0.0"))
 	float PeekRotationInterpSpeed = 6.0f;
 
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Service", meta=(ClampMin="0.0"))
@@ -308,6 +298,12 @@ private:
 	TSet<TObjectPtr<AActor>> ActiveThreats;
 
 	FVector CachedInterestLocation = FVector::ZeroVector;
+	FVector LastSeenLeaderLocation = FVector::ZeroVector;
+	float LastSeenFlightHeightOffset = 0.0f;
+	float LeaderSightCheckElapsed = 0.0f;
+	bool bHasLastSeenLeaderLocation = false;
+	bool bLeaderVisible = false;
+	bool bReturningViaLastSeenLocation = false;
 	FVector HideLocation = FVector::ZeroVector;
 	UPROPERTY()
 	FTerCompanionPeekCoverResult ActiveCover;

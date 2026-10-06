@@ -87,15 +87,18 @@ private:
 		UPrimitiveComponent* OtherComponent, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
 
 	void EvaluateBehaviorRequests();
+	void CheckPendingInterestSources();
 	void ChangeActiveBehavior(const FTerCompanionBehaviorRequest& NewRequest);
 
 	UPROPERTY(EditAnywhere, Category="Ter|Companion", meta=(ClampMin="0.0"))
-	float AwarenessRadius = 750.0f;
+	float AwarenessRadius = 2000.0f;
 
 	UPROPERTY(EditInstanceOnly, Category="Ter|Companion")
 	TWeakObjectPtr<AActor> CompanionLeader;
 
 	TMap<FName, FTerCompanionBehaviorRequest> BehaviorRequests;
+	TSet<TWeakObjectPtr<AActor>> PendingInterestSources;
+	float InterestSightCheckElapsed = 0.0f;
 	FTerCompanionBehaviorRequest ActiveBehaviorRequest;
 	double ActiveBehaviorStartedAt = 0.0;
 };
