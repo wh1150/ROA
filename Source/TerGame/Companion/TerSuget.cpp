@@ -6,11 +6,20 @@
 #include "Companion/TerCompanionMovementComponent.h"
 #include "Companion/TerCompanionPeekCoverComponent.h"
 #include "Companion/TerCompanionTags.h"
+#include "Animation/AnimSequence.h"
 #include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/SkinnedAsset.h"
+#include "Engine/Texture2D.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "GameFramework/Character.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
 #include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace TerSugetRequestIds
 {
@@ -25,6 +34,88 @@ namespace TerSugetRequestIds
 ATerSuget::ATerSuget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+	SugetMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("SugetMesh"));
+	SugetMesh->SetupAttachment(GetVisualRoot());
+	SugetMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SugetMesh->SetGenerateOverlapEvents(false);
+
+	// Match BP_EmoRobot02_demo's face parts, attached to the animated body bone.
+	SugetEyes = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Eyes"));
+	SugetEyes->SetupAttachment(SugetMesh, TEXT("Body"));
+	SugetEyes->SetRelativeLocation(FVector(0.0f, 0.0f, 2.0f));
+	SugetEyes->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SugetEyes->SetGenerateOverlapEvents(false);
+
+	SugetMouth = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mouth"));
+	SugetMouth->SetupAttachment(SugetMesh, TEXT("Body"));
+	SugetMouth->SetRelativeLocation(FVector(0.0f, 0.0f, 1.0f));
+	SugetMouth->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SugetMouth->SetGenerateOverlapEvents(false);
+	SugetMouth->SetVisibility(false);
+
+	SugetSpeech = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Speach"));
+	SugetSpeech->SetupAttachment(SugetMesh, TEXT("Body"));
+	SugetSpeech->SetRelativeLocation(FVector(0.0f, 0.0f, 1.0f));
+	SugetSpeech->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SugetSpeech->SetGenerateOverlapEvents(false);
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> EyesAsset(
+		TEXT("/Game/EmoRobot02/Meshes/SM_EmoRobot02_Eyes.SM_EmoRobot02_Eyes"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> MouthAsset(
+		TEXT("/Game/EmoRobot02/Meshes/SM_EmoRobot02_Mouth.SM_EmoRobot02_Mouth"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> SpeechAsset(
+		TEXT("/Game/EmoRobot02/Meshes/SM_EmoRobot02_MouthSpeech.SM_EmoRobot02_MouthSpeech"));
+	if (EyesAsset.Succeeded())
+	{
+		SugetEyes->SetStaticMesh(EyesAsset.Object);
+	}
+	if (MouthAsset.Succeeded())
+	{
+		SugetMouth->SetStaticMesh(MouthAsset.Object);
+	}
+	if (SpeechAsset.Succeeded())
+	{
+		SugetSpeech->SetStaticMesh(SpeechAsset.Object);
+	}
+	static ConstructorHelpers::FObjectFinder<UTexture2D> DecalsAsset(
+		TEXT("/Game/EmoRobot02/Textures/T_EmoRobot02_DecalsMask00.T_EmoRobot02_DecalsMask00"));
+	if (DecalsAsset.Succeeded())
+	{
+		Decals = DecalsAsset.Object;
+	}
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> IdleAnimation(
+		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_Idle.A_EmoRobot02_Idle"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> Dance0Animation(
+		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_Dance0.A_EmoRobot02_Dance0"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> Dance1Animation(
+		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_Dance1.A_EmoRobot02_Dance1"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> JumpAnimation(
+		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_Jump.A_EmoRobot02_Jump"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> RunAnimation(
+		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_Run.A_EmoRobot02_Run"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> TalkAnimation(
+		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_EmoTalk.A_EmoRobot02_EmoTalk"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> HelloAnimation(
+		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_EmoHello.A_EmoRobot02_EmoHello"));
+	auto AddPresentation = [this](ETerSugetPresentationState State, UAnimSequence* Animation,
+		int32 Emotion, UAnimSequence* AlternateAnimation = nullptr)
+	{
+		FTerSugetPresentation& Presentation = StatePresentations.Add(State);
+		Presentation.Animation = Animation;
+		Presentation.AlternateAnimation = AlternateAnimation;
+		Presentation.Emotion = Emotion;
+	};
+	AddPresentation(ETerSugetPresentationState::Idle, IdleAnimation.Object, 1);
+	AddPresentation(ETerSugetPresentationState::ApproachInterest, Dance0Animation.Object, 10);
+	AddPresentation(ETerSugetPresentationState::OrbitInterest, Dance0Animation.Object, 10, Dance1Animation.Object);
+	StatePresentations.FindChecked(ETerSugetPresentationState::OrbitInterest).ThirdAnimation = HelloAnimation.Object;
+	AddPresentation(ETerSugetPresentationState::StartledByLeaderLeaving, JumpAnimation.Object, 5);
+	AddPresentation(ETerSugetPresentationState::ReturnFromInterest, RunAnimation.Object, 7);
+	AddPresentation(ETerSugetPresentationState::EncounterStart, JumpAnimation.Object, 5);
+	AddPresentation(ETerSugetPresentationState::MoveToCover, TalkAnimation.Object, 7);
+	AddPresentation(ETerSugetPresentationState::PeekFromCover, nullptr, 9);
+	AddPresentation(ETerSugetPresentationState::ReturnFromCombat, Dance0Animation.Object, 10);
+
 	PeekCoverFinder = CreateDefaultSubobject<UTerCompanionPeekCoverComponent>(TEXT("PeekCoverFinder"));
 
 	auto AddBehaviorPolicy = [this](const FGameplayTag& BehaviorTag, float Priority, float MinimumActiveTime)
@@ -50,9 +141,81 @@ ATerSuget::ATerSuget(const FObjectInitializer& ObjectInitializer)
 	};
 }
 
+void ATerSuget::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	ApplyAppearance();
+}
+
+void ATerSuget::ApplyAppearance()
+{
+	UpdateMeshVisibility();
+	SugetMouth->SetVisibility(!bMouthSpeaking);
+	SugetSpeech->SetVisibility(bMouthSpeaking);
+
+	// Slot zero is the customizable material on each demo component; leave the visor alone.
+	UMeshComponent* Meshes[] = { SugetMesh.Get(), SugetEyes.Get(), SugetMouth.Get(), SugetSpeech.Get() };
+	for (UMeshComponent* Mesh : Meshes)
+	{
+		if (Mesh->GetNumMaterials() == 0)
+		{
+			continue;
+		}
+		// This reuses the component's existing MID on subsequent updates.
+		UMaterialInstanceDynamic* Material = Mesh->CreateDynamicMaterialInstance(0);
+		if (!Material)
+		{
+			continue;
+		}
+		Material->SetVectorParameterValue(TEXT("Emission Color"), GlowColor);
+		Material->SetScalarParameterValue(TEXT("Emission Power"), EmissionPower);
+		if (Mesh == SugetMesh.Get())
+		{
+			Material->SetVectorParameterValue(TEXT("Body Color"), BodyColor);
+			Material->SetVectorParameterValue(TEXT("Decals Color"), DecalsColor);
+			Material->SetScalarParameterValue(TEXT("Metallic"), Metallic);
+			Material->SetScalarParameterValue(TEXT("RoughnessA"), Roughness);
+			Material->SetTextureParameterValue(TEXT("Decals"), Decals);
+			Material->SetScalarParameterValue(TEXT("Tiling X"), DecalTiling.X);
+			Material->SetScalarParameterValue(TEXT("Tiling Y"), DecalTiling.Y);
+		}
+		else if (Mesh == SugetEyes.Get() || Mesh == SugetMouth.Get())
+		{
+			// Index 11 is a composed Suget expression, not an extra row in the shared face textures.
+			const int32 FaceIndex = EmotionIndex == 11 ? (Mesh == SugetEyes.Get() ? 7 : 2) : EmotionIndex;
+			Material->SetScalarParameterValue(TEXT("Emotion index"), FMath::Max(1, FaceIndex) - 1);
+			Material->SetScalarParameterValue(TEXT("Face Vertical Offset"),
+				Mesh == SugetEyes.Get() && EmotionIndex == 9 ? Emotion9EyeVerticalOffset : 0.0f);
+		}
+	}
+}
+
+void ATerSuget::SetEmotionIndex(int32 NewEmotionIndex)
+{
+	EmotionIndex = FMath::Max(1, NewEmotionIndex);
+	ApplyAppearance();
+}
+
+void ATerSuget::SetMouthSpeaking(bool bNewMouthSpeaking)
+{
+	bMouthSpeaking = bNewMouthSpeaking;
+	ApplyAppearance();
+}
+
+void ATerSuget::UpdateMeshVisibility()
+{
+	const bool bHasSkeletalMesh = SugetMesh->GetSkeletalMeshAsset() != nullptr;
+	SugetMesh->SetVisibility(bHasSkeletalMesh);
+	SugetEyes->SetHiddenInGame(!bHasSkeletalMesh);
+	SugetMouth->SetHiddenInGame(!bHasSkeletalMesh);
+	SugetSpeech->SetHiddenInGame(!bHasSkeletalMesh);
+	PlaceholderMesh->SetVisibility(!bHasSkeletalMesh);
+}
+
 void ATerSuget::BeginPlay()
 {
 	Super::BeginPlay();
+	ApplyAppearance();
 	DefaultVisualRelativeRotation = GetVisualRoot()->GetRelativeRotation();
 
 	FTerCompanionBehaviorRequest FollowRequest;
@@ -62,13 +225,146 @@ void ATerSuget::BeginPlay()
 
 	const float DialogueDelay = FMath::FRandRange(IdleDialogueDelayRange.X, IdleDialogueDelayRange.Y);
 	NextIdleDialogueAt = GetWorld()->GetTimeSeconds() + DialogueDelay;
+	SetPresentationState(ETerSugetPresentationState::Idle);
 }
 
 void ATerSuget::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	UpdateCurrentBehavior(DeltaSeconds);
+	UpdateStatePresentation();
 	UpdateIdleDialogue();
+}
+
+float ATerSuget::GetReactionDuration(ETerSugetPresentationState State) const
+{
+	const FTerSugetPresentation* Presentation = StatePresentations.Find(State);
+	return FMath::Max(FMath::Max(0.01f, StartledDuration),
+		Presentation && Presentation->Animation ? Presentation->Animation->GetPlayLength() : 0.0f);
+}
+
+void ATerSuget::SetPresentationState(ETerSugetPresentationState NewState)
+{
+	if (bPresentationInitialized && PresentationState == NewState)
+	{
+		return;
+	}
+	bPresentationInitialized = true;
+	PresentationState = NewState;
+	bPlayingAlternateAnimation = false;
+	bInterestActionStarted = false;
+	if (NewState == ETerSugetPresentationState::OrbitInterest)
+	{
+		InterestAnimationIndex = 0;
+	}
+	if (const FTerSugetPresentation* Presentation = StatePresentations.Find(NewState))
+	{
+		SetEmotionIndex(Presentation->Emotion);
+	}
+	PlayPresentationAnimation();
+	OnPresentationStateChanged(NewState);
+}
+
+UAnimSequence* ATerSuget::GetInterestAnimation() const
+{
+	const FTerSugetPresentation* Presentation = StatePresentations.Find(ETerSugetPresentationState::OrbitInterest);
+	if (!Presentation)
+	{
+		return nullptr;
+	}
+	return InterestAnimationIndex == 2 ? Presentation->ThirdAnimation.Get()
+		: InterestAnimationIndex == 1 ? Presentation->AlternateAnimation.Get() : Presentation->Animation.Get();
+}
+
+bool ATerSuget::IsGreetingPlayer() const
+{
+	const UAnimSequence* Animation = GetInterestAnimation();
+	return !bEncounterActive && GetActiveBehaviorTag() == TerCompanionTags::Behavior_Investigate &&
+		bOrbitingInterest && bInterestActionStarted &&
+		Animation && Animation->GetFName() == FName(TEXT("A_EmoRobot02_EmoHello"));
+}
+
+void ATerSuget::PlayPresentationAnimation()
+{
+	const FTerSugetPresentation* Presentation = StatePresentations.Find(PresentationState);
+	UAnimSequence* Animation = Presentation
+		? (bPlayingAlternateAnimation ? Presentation->AlternateAnimation.Get() : Presentation->Animation.Get())
+		: nullptr;
+	const bool bInspectingChest = PresentationState == ETerSugetPresentationState::OrbitInterest;
+	if (bInspectingChest)
+	{
+		if (bMovingBetweenInterestPoints)
+		{
+			return;
+		}
+		Animation = GetInterestAnimation();
+		bInterestActionStarted = true;
+		if (Presentation)
+		{
+			SetEmotionIndex(IsGreetingPlayer() ? 11 : Presentation->Emotion);
+		}
+	}
+	if (!Animation)
+	{
+		SugetMesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+		SugetMesh->Stop();
+		SugetMesh->SetAnimation(nullptr);
+		return;
+	}
+	const bool bOneShot = PresentationState == ETerSugetPresentationState::StartledByLeaderLeaving ||
+		PresentationState == ETerSugetPresentationState::EncounterStart;
+	const bool bAlternate = Presentation->Animation && Presentation->AlternateAnimation && !bOneShot;
+	SugetMesh->PlayAnimation(Animation, !bOneShot && !bAlternate && !bInspectingChest);
+}
+
+void ATerSuget::UpdateStatePresentation()
+{
+	const FGameplayTag Behavior = GetActiveBehaviorTag();
+	ETerSugetPresentationState NewState = ETerSugetPresentationState::Idle;
+	if (bEncounterActive)
+	{
+		const UTerCompanionMovementComponent* Movement = GetCompanionMovement();
+		const bool bAtCover = bUsingPeekCover && CoverWaypointIndex == ActiveCover.MoveWaypoints.Num() - 1 &&
+			Movement && Movement->IsAtPreciseLocation(HideLocation);
+		NewState = GetWorld()->GetTimeSeconds() < EncounterStartReactionUntil
+			? ETerSugetPresentationState::EncounterStart
+			: bAtCover ? ETerSugetPresentationState::PeekFromCover : ETerSugetPresentationState::MoveToCover;
+	}
+	else if (Behavior == TerCompanionTags::Behavior_Startled)
+	{
+		NewState = ETerSugetPresentationState::StartledByLeaderLeaving;
+	}
+	else if (Behavior == TerCompanionTags::Behavior_Investigate)
+	{
+		NewState = bOrbitingInterest ? ETerSugetPresentationState::OrbitInterest
+			: ETerSugetPresentationState::ApproachInterest;
+	}
+	else if (bReturningFromCombat)
+	{
+		NewState = ETerSugetPresentationState::ReturnFromCombat;
+	}
+	else if (bReturningFromInterest)
+	{
+		NewState = ETerSugetPresentationState::ReturnFromInterest;
+	}
+	SetPresentationState(NewState);
+	if (PresentationState == ETerSugetPresentationState::OrbitInterest)
+	{
+		// Arrival starts one stationary performance. Its completion schedules the next move, not another clip here.
+		if (!bMovingBetweenInterestPoints && !bInterestActionStarted)
+		{
+			PlayPresentationAnimation();
+		}
+		return;
+	}
+	const FTerSugetPresentation* Presentation = StatePresentations.Find(PresentationState);
+	if (Presentation && Presentation->Animation && Presentation->AlternateAnimation &&
+		PresentationState != ETerSugetPresentationState::StartledByLeaderLeaving &&
+		PresentationState != ETerSugetPresentationState::EncounterStart && !SugetMesh->IsPlaying())
+	{
+		bPlayingAlternateAnimation = !bPlayingAlternateAnimation;
+		PlayPresentationAnimation();
+	}
 }
 
 void ATerSuget::NoticeInteractable(AActor* Interactable, FVector InterestLocation)
@@ -80,7 +376,13 @@ void ATerSuget::NoticeInteractable(AActor* Interactable, FVector InterestLocatio
 
 	InterestTarget = Interactable;
 	CachedInterestLocation = InterestLocation;
-	InterestOrbitAngle = FMath::FRandRange(0.0f, 360.0f);
+	const FVector ToSuget = GetActorLocation() - GetCurrentInterestLocation();
+	InterestOrbitAngle = ToSuget.Rotation().Yaw;
+	CurrentInterestHeight = FMath::FRandRange(FMath::Min(InterestMinimumHeight, InterestHeight), InterestHeight);
+	bOrbitingInterest = false;
+	bMovingBetweenInterestPoints = false;
+	bInterestActionStarted = false;
+	InterestAnimationIndex = 0;
 	bDistractionTimerActive = false;
 	GetWorldTimerManager().ClearTimer(DistractionTimerHandle);
 
@@ -163,6 +465,19 @@ void ATerSuget::BeginFrightenedResponse(AActor* ThreatActor, const FVector& Sugg
 	bEncounterActive = true;
 	CurrentThreat = ThreatActor;
 	GetWorldTimerManager().ClearTimer(EncounterRecoveryTimerHandle);
+	if (bStartingEncounter)
+	{
+		bReturningFromInterest = false;
+		bReturningFromCombat = false;
+		GetWorldTimerManager().ClearTimer(StartledTimerHandle);
+		RemoveBehaviorRequest(TerSugetRequestIds::Startled);
+		RemoveBehaviorRequest(TerSugetRequestIds::CatchUp);
+		RemoveBehaviorRequest(TerSugetRequestIds::Investigate);
+		EncounterStartReactionUntil = GetWorld()->GetTimeSeconds() +
+			GetReactionDuration(ETerSugetPresentationState::EncounterStart);
+		SetPresentationState(ETerSugetPresentationState::EncounterStart);
+		OnStartled.Broadcast();
+	}
 
 	if (PendingService != ETerCompanionService::None)
 	{
@@ -263,13 +578,19 @@ void ATerSuget::UpdateCurrentBehavior(float DeltaSeconds)
 #endif
 	if (ActiveBehavior == TerCompanionTags::Behavior_Frightened)
 	{
+		if (GetWorld()->GetTimeSeconds() < EncounterStartReactionUntil)
+		{
+			Movement->ClearMoveGoal();
+			Movement->StopMovementImmediately();
+			UpdateCoverPresentation(DeltaSeconds, false);
+			return;
+		}
 		Movement->MaxSpeed = FrightenedSpeed;
 		UpdateFrightenedCover();
 		if (bUsingPeekCover && ActiveCover.MoveWaypoints.IsValidIndex(CoverWaypointIndex))
 		{
 			if (CoverWaypointIndex < ActiveCover.MoveWaypoints.Num() - 1 &&
-				FVector::DistSquared(GetActorLocation(), ActiveCover.MoveWaypoints[CoverWaypointIndex]) <=
-				FMath::Square(CoverArrivalRadius))
+				Movement->IsAtPreciseLocation(ActiveCover.MoveWaypoints[CoverWaypointIndex]))
 			{
 				++CoverWaypointIndex;
 			}
@@ -282,7 +603,7 @@ void ATerSuget::UpdateCurrentBehavior(float DeltaSeconds)
 	}
 	else if (ActiveBehavior == TerCompanionTags::Behavior_Investigate)
 	{
-		UpdateInvestigateBehavior(DeltaSeconds);
+		UpdateInvestigateBehavior();
 	}
 	else if (ActiveBehavior == TerCompanionTags::Behavior_Startled)
 	{
@@ -315,12 +636,14 @@ void ATerSuget::UpdateCurrentBehavior(float DeltaSeconds)
 		if (ActiveBehavior == TerCompanionTags::Behavior_CatchUp && DistanceToLeader <= ResumeFollowDistance)
 		{
 			RemoveBehaviorRequest(TerSugetRequestIds::CatchUp);
+			bReturningFromInterest = false;
+			bReturningFromCombat = false;
 		}
 	}
 	UpdateCoverPresentation(DeltaSeconds, ActiveBehavior == TerCompanionTags::Behavior_Frightened);
 }
 
-void ATerSuget::UpdateInvestigateBehavior(float DeltaSeconds)
+void ATerSuget::UpdateInvestigateBehavior()
 {
 	if (!IsValid(InterestTarget))
 	{
@@ -329,13 +652,59 @@ void ATerSuget::UpdateInvestigateBehavior(float DeltaSeconds)
 	}
 
 	UTerCompanionMovementComponent* Movement = GetCompanionMovement();
-	Movement->MaxSpeed = InvestigateSpeed;
-	InterestOrbitAngle = FMath::Fmod(InterestOrbitAngle + InterestOrbitDegreesPerSecond * DeltaSeconds, 360.0f);
+	if (bOrbitingInterest && !bMovingBetweenInterestPoints)
+	{
+		Movement->ClearMoveGoal();
+		Movement->StopMovementImmediately();
+		if (bInterestActionStarted && !SugetMesh->IsPlaying())
+		{
+			bMovingBetweenInterestPoints = true;
+			InterestOrbitAngle = FMath::Fmod(InterestOrbitAngle + FMath::Clamp(InterestOrbitStepAngle, 1.0f, 90.0f), 360.0f);
+			CurrentInterestHeight = FMath::FRandRange(FMath::Min(InterestMinimumHeight, InterestHeight), InterestHeight);
+			// Keep dancing/greeting throughout the hop; the next clip starts only after arrival.
+			if (UAnimSequence* Animation = GetInterestAnimation())
+			{
+				SugetMesh->PlayAnimation(Animation, true);
+			}
+		}
+	}
 
-	const FVector InterestCenter = GetCurrentInterestLocation();
-	const FVector OrbitOffset = FVector(InterestOrbitRadius, 0.0f, InterestHeight)
-		.RotateAngleAxis(InterestOrbitAngle, FVector::UpVector);
-	Movement->SetMoveGoal(InterestCenter + OrbitOffset);
+	if (!bOrbitingInterest || bMovingBetweenInterestPoints)
+	{
+		Movement->MaxSpeed = bOrbitingInterest ? InterestRepositionSpeed : InvestigateSpeed;
+		const FVector OrbitOffset = FVector(InterestOrbitRadius, 0.0f, CurrentInterestHeight)
+			.RotateAngleAxis(InterestOrbitAngle, FVector::UpVector);
+		if (bMovingBetweenInterestPoints)
+		{
+			Movement->SetBurstMoveGoal(GetCurrentInterestLocation() + OrbitOffset);
+		}
+		else
+		{
+			Movement->SetMoveGoal(GetCurrentInterestLocation() + OrbitOffset);
+		}
+		if (Movement->IsAtMoveGoal())
+		{
+			if (bMovingBetweenInterestPoints)
+			{
+				const FTerSugetPresentation* Presentation = StatePresentations.Find(ETerSugetPresentationState::OrbitInterest);
+				// Keep the configured order, skipping optional empty second/third slots.
+				InterestAnimationIndex = (InterestAnimationIndex + 1) % 3;
+				if (InterestAnimationIndex == 1 && (!Presentation || !Presentation->AlternateAnimation))
+				{
+					InterestAnimationIndex = 2;
+				}
+				if (InterestAnimationIndex == 2 && (!Presentation || !Presentation->ThirdAnimation))
+				{
+					InterestAnimationIndex = 0;
+				}
+			}
+			bOrbitingInterest = true;
+			bMovingBetweenInterestPoints = false;
+			bInterestActionStarted = false;
+			Movement->ClearMoveGoal();
+			Movement->StopMovementImmediately();
+		}
+	}
 
 	if (IsValid(GetCompanionLeader()) &&
 		FVector::DistSquared(GetActorLocation(), GetCompanionLeader()->GetActorLocation()) > FMath::Square(InterestAbandonDistance))
@@ -395,13 +764,20 @@ void ATerSuget::RealizeLeaderIsGone()
 	StartledRequest.RequestId = TerSugetRequestIds::Startled;
 	StartledRequest.BehaviorTag = TerCompanionTags::Behavior_Startled;
 	SubmitBehaviorRequest(StartledRequest);
+	SetPresentationState(ETerSugetPresentationState::StartledByLeaderLeaving);
 	OnStartled.Broadcast();
-	GetWorldTimerManager().SetTimer(StartledTimerHandle, this, &ThisClass::FinishStartledReaction, StartledDuration, false);
+	GetWorldTimerManager().SetTimer(StartledTimerHandle, this, &ThisClass::FinishStartledReaction,
+		GetReactionDuration(ETerSugetPresentationState::StartledByLeaderLeaving), false);
 }
 
 void ATerSuget::FinishStartledReaction()
 {
 	RemoveBehaviorRequest(TerSugetRequestIds::Startled);
+	if (bEncounterActive)
+	{
+		return;
+	}
+	bReturningFromInterest = true;
 
 	FTerCompanionBehaviorRequest CatchUpRequest;
 	CatchUpRequest.RequestId = TerSugetRequestIds::CatchUp;
@@ -446,6 +822,12 @@ void ATerSuget::FinishEncounterRecovery()
 	CoverInvalidSince = -1.0;
 	CoverValidationStatus = TEXT("NO COMBAT");
 	RemoveBehaviorRequest(TerSugetRequestIds::Frightened);
+	bReturningFromCombat = true;
+	bReturningFromInterest = false;
+	FTerCompanionBehaviorRequest CatchUpRequest;
+	CatchUpRequest.RequestId = TerSugetRequestIds::CatchUp;
+	CatchUpRequest.BehaviorTag = TerCompanionTags::Behavior_CatchUp;
+	SubmitBehaviorRequest(CatchUpRequest);
 }
 
 void ATerSuget::SelectFrightenedDestination(AActor* ThreatActor, const FVector& SuggestedHideLocation,
@@ -538,8 +920,9 @@ void ATerSuget::UpdateFrightenedCover()
 		return;
 	}
 
+	const UTerCompanionMovementComponent* Movement = GetCompanionMovement();
 	const bool bAtCover = CoverWaypointIndex == ActiveCover.MoveWaypoints.Num() - 1 &&
-		FVector::DistSquared(GetActorLocation(), HideLocation) <= FMath::Square(CoverArrivalRadius);
+		Movement && Movement->IsAtPreciseLocation(HideLocation);
 	bool bValid = PeekCoverFinder->IsCoverValid(ActiveCover, GetCompanionLeader(), GetActiveThreatActors(),
 		bAtCover, CoverValidationStatus);
 	if (bValid && !bAtCover && ActiveCover.MoveWaypoints.IsValidIndex(CoverWaypointIndex) &&
@@ -574,8 +957,7 @@ void ATerSuget::UpdateCoverPresentation(float DeltaSeconds, bool bShouldPeek)
 	FRotator TargetRotation = DefaultVisualRelativeRotation;
 	const UTerCompanionMovementComponent* Movement = GetCompanionMovement();
 	const bool bAtCover = bShouldPeek && bUsingPeekCover && CoverWaypointIndex == ActiveCover.MoveWaypoints.Num() - 1 &&
-		Movement && FVector::DistSquared(GetActorLocation(), HideLocation) <=
-		FMath::Square(CoverArrivalRadius);
+		Movement && Movement->IsAtPreciseLocation(HideLocation);
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (bShowCoverDebug && bEncounterActive)
 	{
@@ -600,11 +982,75 @@ void ATerSuget::UpdateCoverPresentation(float DeltaSeconds, bool bShouldPeek)
 		GEngine->RemoveOnScreenDebugMessage(reinterpret_cast<uint64>(this));
 	}
 #endif
-	if (bAtCover && IsValid(GetCompanionLeader()))
+	AActor* StartledLookTarget = nullptr;
+	if (bEncounterActive && GetWorld()->GetTimeSeconds() < EncounterStartReactionUntil)
+	{
+		// CurrentThreat can be the last registered monster, so choose the nearest active one for the reaction.
+		float ClosestDistanceSquared = BIG_NUMBER;
+		for (AActor* Threat : ActiveThreats)
+		{
+			if (!IsValid(Threat))
+			{
+				continue;
+			}
+			const float DistanceSquared = FVector::DistSquared(GetActorLocation(), Threat->GetActorLocation());
+			if (DistanceSquared < ClosestDistanceSquared)
+			{
+				ClosestDistanceSquared = DistanceSquared;
+				StartledLookTarget = Threat;
+			}
+		}
+	}
+	else if (!bEncounterActive && GetActiveBehaviorTag() == TerCompanionTags::Behavior_Startled)
+	{
+		StartledLookTarget = GetCompanionLeader();
+	}
+	if (IsValid(StartledLookTarget))
+	{
+		const FRotator LocalLookRotation = GetActorTransform()
+			.InverseTransformVectorNoScale(StartledLookTarget->GetActorLocation() - GetActorLocation()).Rotation();
+		TargetRotation.Yaw += LocalLookRotation.Yaw;
+		TargetRotation.Pitch += LocalLookRotation.Pitch;
+	}
+	else if (bAtCover && IsValid(GetCompanionLeader()))
 	{
 		const float PlayerYaw = (GetCompanionLeader()->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
 		TargetRotation.Yaw = FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, PlayerYaw);
-		TargetRotation.Roll -= CoverPeekSide * SidePeekLeanAngle;
+		TargetRotation.Roll += CoverPeekSide * SidePeekLeanAngle;
+	}
+	else if (bShouldPeek && !bAtCover && Movement && Movement->HasMoveGoal() &&
+		GetWorld()->GetTimeSeconds() >= EncounterStartReactionUntil)
+	{
+		// Match the active movement goal, including corners on the way to cover.
+		const FVector MoveLookLocation = bUsingPeekCover && ActiveCover.MoveWaypoints.IsValidIndex(CoverWaypointIndex)
+			? ActiveCover.MoveWaypoints[CoverWaypointIndex] : HideLocation;
+		const FRotator LocalLookRotation = GetActorTransform()
+			.InverseTransformVectorNoScale(MoveLookLocation - GetActorLocation()).Rotation();
+		TargetRotation.Yaw += LocalLookRotation.Yaw;
+		TargetRotation.Pitch += LocalLookRotation.Pitch;
+	}
+	else if (!bShouldPeek && GetActiveBehaviorTag() == TerCompanionTags::Behavior_Investigate && IsValid(InterestTarget))
+	{
+		const FVector LookLocation = IsGreetingPlayer() && IsValid(GetCompanionLeader())
+			? GetCompanionLeader()->GetActorLocation() : GetCurrentInterestLocation();
+		const FRotator LocalLookRotation = GetActorTransform()
+			.InverseTransformVectorNoScale(LookLocation - GetActorLocation()).Rotation();
+		TargetRotation.Yaw += LocalLookRotation.Yaw;
+		TargetRotation.Pitch += LocalLookRotation.Pitch;
+	}
+	else if (!bShouldPeek && IsValid(GetCompanionLeader()))
+	{
+		const FGameplayTag Behavior = GetActiveBehaviorTag();
+		if (Behavior == TerCompanionTags::Behavior_Follow || Behavior == TerCompanionTags::Behavior_CatchUp ||
+			Behavior == TerCompanionTags::Behavior_ReturnToOwner)
+		{
+			// Nearby following should share the player's heading, not look at them on every small correction.
+			const bool bNearPlayer = FVector::DistSquared2D(GetActorLocation(), GetCompanionLeader()->GetActorLocation()) <=
+				FMath::Square(ShareLeaderFacingDistance);
+			const float FacingYaw = bNearPlayer ? GetLeaderFacingRotation().Yaw
+				: (GetCompanionLeader()->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
+			TargetRotation.Yaw += FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, FacingYaw);
+		}
 	}
 
 	const FQuat SmoothedRotation = FMath::QInterpTo(CompanionVisualRoot->GetRelativeRotation().Quaternion(),
@@ -612,10 +1058,39 @@ void ATerSuget::UpdateCoverPresentation(float DeltaSeconds, bool bShouldPeek)
 	CompanionVisualRoot->SetRelativeRotation(SmoothedRotation);
 }
 
+FRotator ATerSuget::GetLeaderFacingRotation() const
+{
+	const AActor* Leader = GetCompanionLeader();
+	if (!IsValid(Leader))
+	{
+		return FRotator::ZeroRotator;
+	}
+
+	if (const ACharacter* Character = Cast<ACharacter>(Leader))
+	{
+		const USkeletalMeshComponent* Mesh = Character->GetMesh();
+		if (Mesh && Mesh->GetSkinnedAsset() && Mesh->GetNumBones() > 0)
+		{
+			// GASP can rotate the capsule toward the controller while retaining a different animated heading.
+			// Remove the root's reference-pose orientation and the mesh's model-axis correction.
+			const FQuat ReferenceRoot = Mesh->GetSkinnedAsset()->GetRefSkeleton().GetRefBonePose()[0].GetRotation();
+			const FQuat FacingRotation = Mesh->GetSocketQuaternion(Mesh->GetBoneName(0)) *
+				ReferenceRoot.Inverse() * Mesh->GetRelativeRotation().Quaternion().Inverse();
+			const FVector Forward = FacingRotation.RotateVector(FVector::ForwardVector).GetSafeNormal2D();
+			if (!Forward.IsNearlyZero())
+			{
+				return FRotator(0.0f, Forward.Rotation().Yaw, 0.0f);
+			}
+		}
+	}
+	return FRotator(0.0f, Leader->GetActorRotation().Yaw, 0.0f);
+}
+
 FVector ATerSuget::GetFollowLocation() const
 {
 	const AActor* Leader = GetCompanionLeader();
-	return IsValid(Leader) ? Leader->GetActorTransform().TransformPositionNoScale(FollowOffset) : GetActorLocation();
+	return IsValid(Leader) ? Leader->GetActorLocation() + GetLeaderFacingRotation().RotateVector(FollowOffset)
+		: GetActorLocation();
 }
 
 FVector ATerSuget::GetCurrentInterestLocation() const

@@ -95,7 +95,7 @@ private:
 	FVector GetObservationTarget(const AActor* Actor) const;
 	FVector GetPeekOffset(const FTerCompanionPeekCoverResult& Cover, AActor* LeaderActor,
 		const FVector& Location) const;
-	bool IsPlayerVisible(const FVector& PeekLocation, AActor* LeaderActor,
+	bool IsPlayerVisible(const FVector& CenterLocation, AActor* LeaderActor,
 		const TArray<AActor*>& ThreatActors) const;
 	void BuildCandidates(UPrimitiveComponent* Component, AActor* LeaderActor,
 		const TArray<AActor*>& ThreatActors, TArray<FTerCompanionPeekCoverResult>& OutCandidates) const;

@@ -15,37 +15,72 @@ void UTerCompanionMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 	{
 		return;
 	}
+	if (IsAtMoveGoal())
+	{
+		StopMovementImmediately();
+		return;
+	}
 
 	FVector DesiredVelocity = FVector::ZeroVector;
+	FVector GoalDirection = FVector::ZeroVector;
+	float RemainingDistance = 0.0f;
+	float GoalSpeed = MaxSpeed;
+	bool bNormalBraking = false;
+	bool bPreciseBraking = false;
 	if (bHasMoveGoal)
 	{
 		const FVector ToGoal = MoveGoal - UpdatedComponent->GetComponentLocation();
-		const float GoalRadius = PreciseArrivalRadius >= 0.0f ? PreciseArrivalRadius : ArrivalRadius;
+		// Precise goals use the full remaining distance, never stop at the old acceptance-radius boundary.
+		const float GoalRadius = PreciseFinalApproachDistance >= 0.0f ? 0.0f : ArrivalRadius;
 		if (ToGoal.SizeSquared() > FMath::Square(GoalRadius))
 		{
-			float GoalSpeed = MaxSpeed;
-			if (PreciseArrivalRadius >= 0.0f)
+			RemainingDistance = FMath::Max(0.0f, ToGoal.Size() - GoalRadius);
+			GoalDirection = ToGoal.GetSafeNormal();
+			if (PreciseFinalApproachDistance >= 0.0f)
 			{
-				const float RemainingDistance = FMath::Max(0.0f, ToGoal.Size() - GoalRadius);
+				if (RemainingDistance <= PreciseFinalApproachDistance)
+				{
+					// Finish exactly without teleporting through an obstacle. A blocked sweep is not arrival.
+					FHitResult FinalHit;
+					SafeMoveUpdatedComponent(ToGoal, UpdatedComponent->GetComponentQuat(), true, FinalHit);
+					StopMovementImmediately();
+					return;
+				}
+				bPreciseBraking = RemainingDistance <= FMath::Max(BrakingDistance, PreciseFinalApproachDistance);
 				GoalSpeed = FMath::Min(GoalSpeed, FMath::Sqrt(2.0f * FMath::Max(Deceleration, 1.0f) * RemainingDistance));
 				GoalSpeed = FMath::Min(GoalSpeed, ToGoal.Size() / FMath::Max(DeltaTime, SMALL_NUMBER));
 			}
-			DesiredVelocity = ToGoal.GetSafeNormal() * GoalSpeed;
+			else
+			{
+				const float BrakeRange = FMath::Max(BrakingDistance, 1.0f);
+				bNormalBraking = !bBurstMoveGoal && RemainingDistance <= BrakeRange;
+				if (bNormalBraking)
+				{
+					GoalSpeed *= FMath::Sqrt(RemainingDistance / BrakeRange);
+				}
+			}
+			DesiredVelocity = GoalDirection * GoalSpeed;
 		}
-		else if (PreciseArrivalRadius >= 0.0f)
+		else
 		{
 			StopMovementImmediately();
 			return;
 		}
 	}
 
-	const bool bPreciseBraking = PreciseArrivalRadius >= 0.0f && DesiredVelocity.SizeSquared() < Velocity.SizeSquared();
-	const float ChangeRate = DesiredVelocity.IsNearlyZero() || bPreciseBraking ? Deceleration : Acceleration;
-	Velocity = FMath::VInterpConstantTo(Velocity, DesiredVelocity, DeltaTime, ChangeRate);
-	if (bHasMoveGoal && PreciseArrivalRadius >= 0.0f)
+	const bool bSlowingDown = DesiredVelocity.SizeSquared() < Velocity.SizeSquared();
+	const float ChangeRate = DesiredVelocity.IsNearlyZero() || bSlowingDown ? Deceleration : Acceleration;
+	Velocity = bBurstMoveGoal ? DesiredVelocity
+		: FMath::VInterpConstantTo(Velocity, DesiredVelocity, DeltaTime, ChangeRate);
+	if (bNormalBraking || bPreciseBraking)
 	{
-		const float Distance = FVector::Dist(MoveGoal, UpdatedComponent->GetComponentLocation());
-		Velocity = Velocity.GetClampedToMaxSize(Distance / FMath::Max(DeltaTime, SMALL_NUMBER));
+		// Remove lateral momentum near arrival and enforce the chosen braking profile even for short ranges.
+		Velocity = GoalDirection * FMath::Min(Velocity.Size(), GoalSpeed);
+	}
+	if (bHasMoveGoal)
+	{
+		// Never travel farther than the remaining gap in a single frame, regardless of braking strength.
+		Velocity = Velocity.GetClampedToMaxSize(RemainingDistance / FMath::Max(DeltaTime, SMALL_NUMBER));
 	}
 
 	if (Velocity.IsNearlyZero())
@@ -60,6 +95,10 @@ void UTerCompanionMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 	{
 		SlideAlongSurface(Velocity * DeltaTime, 1.0f - Hit.Time, Hit.Normal, Hit);
 	}
+	if (IsAtMoveGoal())
+	{
+		StopMovementImmediately();
+	}
 }
 
 void UTerCompanionMovementComponent::StopMovementImmediately()
@@ -70,27 +109,50 @@ void UTerCompanionMovementComponent::StopMovementImmediately()
 
 void UTerCompanionMovementComponent::SetMoveGoal(const FVector& NewMoveGoal)
 {
-	PreciseArrivalRadius = -1.0f;
+	bBurstMoveGoal = false;
+	PreciseFinalApproachDistance = -1.0f;
 	MoveGoal = NewMoveGoal;
 	bHasMoveGoal = true;
 }
 
-void UTerCompanionMovementComponent::SetPreciseMoveGoal(const FVector& NewMoveGoal, float AcceptanceRadius)
+void UTerCompanionMovementComponent::SetBurstMoveGoal(const FVector& NewMoveGoal)
 {
+	SetMoveGoal(NewMoveGoal);
+	bBurstMoveGoal = true;
+}
+
+void UTerCompanionMovementComponent::SetPreciseMoveGoal(const FVector& NewMoveGoal, float FinalApproachDistance)
+{
+	bBurstMoveGoal = false;
 	MoveGoal = NewMoveGoal;
-	PreciseArrivalRadius = FMath::Max(1.0f, AcceptanceRadius);
+	PreciseFinalApproachDistance = FMath::Max(0.01f, FinalApproachDistance);
 	bHasMoveGoal = true;
 }
 
 void UTerCompanionMovementComponent::ClearMoveGoal()
 {
-	PreciseArrivalRadius = -1.0f;
+	bBurstMoveGoal = false;
+	PreciseFinalApproachDistance = -1.0f;
 	bHasMoveGoal = false;
 }
 
 bool UTerCompanionMovementComponent::IsAtMoveGoal() const
 {
-	return bHasMoveGoal && UpdatedComponent &&
-		FVector::DistSquared(UpdatedComponent->GetComponentLocation(), MoveGoal) <=
-		FMath::Square(PreciseArrivalRadius >= 0.0f ? PreciseArrivalRadius : ArrivalRadius);
+	return bHasMoveGoal && (PreciseFinalApproachDistance >= 0.0f
+		? IsAtPreciseLocation(MoveGoal) : IsAtLocation(MoveGoal, ArrivalRadius));
+}
+
+bool UTerCompanionMovementComponent::IsAtPreciseLocation(const FVector& Location) const
+{
+	constexpr float PrecisionTolerance = 0.001f;
+	return UpdatedComponent && FVector::DistSquared(UpdatedComponent->GetComponentLocation(), Location) <=
+		FMath::Square(PrecisionTolerance);
+}
+
+bool UTerCompanionMovementComponent::IsAtLocation(const FVector& Location, float AcceptanceRadius) const
+{
+	// One millimetre absorbs float rounding and near-zero velocity without changing the braking boundary.
+	constexpr float ArrivalEpsilon = 0.1f;
+	return UpdatedComponent && FVector::DistSquared(UpdatedComponent->GetComponentLocation(), Location) <=
+		FMath::Square(FMath::Max(0.0f, AcceptanceRadius) + ArrivalEpsilon);
 }

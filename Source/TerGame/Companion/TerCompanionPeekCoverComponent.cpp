@@ -3,6 +3,7 @@
 #include "Companion/TerCompanionPeekCoverComponent.h"
 
 #include "Components/PrimitiveComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
@@ -42,6 +43,17 @@ float UTerCompanionPeekCoverComponent::GetCollisionRadius() const
 
 float UTerCompanionPeekCoverComponent::GetBodyRadius() const
 {
+	// Wings and animation bounds must not change the spherical body's cover samples.
+	TArray<USkeletalMeshComponent*> SkeletalMeshes;
+	GetOwner()->GetComponents<USkeletalMeshComponent>(SkeletalMeshes);
+	for (const USkeletalMeshComponent* Mesh : SkeletalMeshes)
+	{
+		if (Mesh->IsVisible() && Mesh->GetSkeletalMeshAsset())
+		{
+			return GetCollisionRadius();
+		}
+	}
+
 	// Use the visible body, excluding awareness and other collision volumes.
 	TArray<UStaticMeshComponent*> Meshes;
 	GetOwner()->GetComponents<UStaticMeshComponent>(Meshes);
@@ -83,7 +95,7 @@ FVector UTerCompanionPeekCoverComponent::GetPeekOffset(const FTerCompanionPeekCo
 	return PlayerRight * Side * Radius * FMath::Sin(Angle) + FVector::UpVector * Radius * FMath::Cos(Angle);
 }
 
-bool UTerCompanionPeekCoverComponent::IsPlayerVisible(const FVector& PeekLocation,
+bool UTerCompanionPeekCoverComponent::IsPlayerVisible(const FVector& CenterLocation,
 	AActor* LeaderActor, const TArray<AActor*>& ThreatActors) const
 {
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerCoverPlayerSight), false, GetOwner());
@@ -91,8 +103,8 @@ bool UTerCompanionPeekCoverComponent::IsPlayerVisible(const FVector& PeekLocatio
 	Params.AddIgnoredActors(ThreatActors);
 	FHitResult Hit;
 	const FVector Target = GetObservationTarget(LeaderActor);
-	const bool bBlocked = GetWorld()->LineTraceSingleByChannel(Hit, PeekLocation, Target, ECC_Visibility, Params);
-	DebugTrace(PeekLocation, Target, Hit, TEXT("PLAYER SIGHT"), FColor::Magenta);
+	const bool bBlocked = GetWorld()->LineTraceSingleByChannel(Hit, Target, CenterLocation, ECC_Visibility, Params);
+	DebugTrace(Target, CenterLocation, Hit, TEXT("PLAYER SIGHT CENTER"), FColor::Magenta);
 	return !bBlocked;
 }
 
@@ -117,7 +129,7 @@ bool UTerCompanionPeekCoverComponent::IsCoverValid(const FTerCompanionPeekCoverR
 		OutReason = TEXT("PLAYER TOO FAR");
 		return false;
 	}
-	if (!IsPlayerVisible(Location + GetPeekOffset(Cover, LeaderActor, Location), LeaderActor, ThreatActors))
+	if (!IsPlayerVisible(Location, LeaderActor, ThreatActors))
 	{
 		OutReason = TEXT("PLAYER SIGHT BLOCKED");
 		return false;
@@ -316,7 +328,7 @@ void UTerCompanionPeekCoverComponent::BuildCandidates(UPrimitiveComponent* Compo
 				bValid ? FColor::Green : FColor::Red, false, DebugDuration);
 			DrawDebugPoint(GetWorld(), Candidate.HideLocation, 10.0f,
 				FColor::Cyan, false, DebugDuration);
-			DrawDebugPoint(GetWorld(), Candidate.HideLocation + Candidate.PeekOffset, 10.0f,
+			DrawDebugPoint(GetWorld(), Candidate.HideLocation, 10.0f,
 				FColor::Magenta, false, DebugDuration);
 		}
 #endif
@@ -358,7 +370,7 @@ void UTerCompanionPeekCoverComponent::BuildCandidates(UPrimitiveComponent* Compo
 				const auto CanSeePlayer = [this, &MakeCandidate, LeaderActor, &ThreatActors](float Offset)
 				{
 					const FTerCompanionPeekCoverResult Candidate = MakeCandidate(Offset);
-					return IsPlayerVisible(Candidate.HideLocation + Candidate.PeekOffset, LeaderActor, ThreatActors);
+					return IsPlayerVisible(Candidate.HideLocation, LeaderActor, ThreatActors);
 				};
 				const float MaximumOffset = TangentExtent + Clearance + Radius;
 				// Find the first player-visible point across this edge, then refine to hug its silhouette.
