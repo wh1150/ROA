@@ -106,9 +106,9 @@ for name, color in (
     add_input(name, node)
 
 for name, value in (
-        ("ScanElapsed", 0.0), ("ScanDuration", 5.333333),
+        ("ScanElapsed", 0.0), ("ScanDuration", 2.0),
         ("ScanVisualRadius", 20000.0), ("ScanVisualFadeStartRadius", 10000.0),
-        ("ScanAfterglow", 1.65), ("FrontWidth", 300.0), ("FrontStrength", 1.0),
+        ("ScanAfterglow", 2.0), ("FrontWidth", 300.0), ("FrontStrength", 1.0),
         ("TintStrength", 1.0), ("EdgeStrength", 0.5)):
     node = lib.create_material_expression(material, unreal.MaterialExpressionScalarParameter, -450, len(inputs) * 160)
     node.set_editor_property("parameter_name", name)

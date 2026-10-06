@@ -60,14 +60,14 @@ protected:
 
 	/** Time for the wave to reach ScanVisualRadius, including the outer fading region. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan", meta=(ClampMin="0.1", Units="s"))
-	float ScanDuration = 5.333333f;
+	float ScanDuration = 2.0f;
 
 	/** Post-process parameters include ScanVisualRadius and ScanVisualFadeStartRadius, independent of ScanRadius. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Visual")
 	TObjectPtr<UMaterialInterface> ScanSurfaceMaterial;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Visual", meta=(ClampMin="0.1", Units="s"))
-	float ScanAfterglowDuration = 1.65f;
+	float ScanAfterglowDuration = 2.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Visual")
 	TObjectPtr<UMaterialInterface> ScanOrbitMaterial;
