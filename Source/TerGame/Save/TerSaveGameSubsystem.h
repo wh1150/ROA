@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Save/TerSaveMessages.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 
 #include "TerSaveGameSubsystem.generated.h"
@@ -12,8 +13,6 @@ enum class ETerSaveReason : uint8
 	Manual,
 	Auto
 };
-
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTerSaveOperationCompleted, bool, bSuccess, const FString&, Message);
 
 /**
  * Owns local development save files for the current game instance.
@@ -34,6 +33,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
 	bool RequestManualSave();
 
+	/** Saves to the specified managed manual slot, where SlotIndex is in the [1, 10] range. */
+	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
+	bool RequestManualSaveToSlot(int32 SlotIndex);
+
 	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
 	bool RequestAutoSave();
 
@@ -41,22 +44,33 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
 	bool LoadSave(const FString& SlotName);
 
+	/** Loads the specified managed manual slot, where SlotIndex is in the [1, 10] range. */
+	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
+	bool LoadSaveSlot(int32 SlotIndex);
+
 	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
 	bool DumpSave(const FString& SlotName) const;
 
 	UFUNCTION(BlueprintPure, Category = "Ter|Save")
 	bool IsSaveInProgress() const;
 
-	UPROPERTY(BlueprintAssignable, Category = "Ter|Save")
-	FTerSaveOperationCompleted OnSaveCompleted;
-
-	UPROPERTY(BlueprintAssignable, Category = "Ter|Save")
-	FTerSaveOperationCompleted OnLoadCompleted;
+	/** Development-only entry point used by console commands. */
+	bool RequestManualSaveForDebug(int32 SlotIndex = INDEX_NONE);
+	bool LoadSaveForDebug(const FString& SlotName);
 
 private:
 	struct FPendingSaveRequest
 	{
 		ETerSaveReason Reason = ETerSaveReason::Manual;
+		FString SlotName;
+		FGameplayTag RequestReason;
+		FGameplayTag SaveDataReason;
+	};
+
+	struct FSaveFileMetadata
+	{
+		FDateTime SavedAtUtc;
+		FGameplayTag SaveDataReason;
 	};
 
 	struct FRegisteredSaveSection
@@ -73,12 +87,15 @@ private:
 		bool bResetToDefault = false;
 	};
 
-	bool RequestSave(ETerSaveReason Reason);
-	void StartSave(const FPendingSaveRequest& Request);
-	void HandleSaveCompleted(bool bSuccess, const FString& Message);
+	bool RequestSave(const FPendingSaveRequest& Request);
+	bool RequestManualSaveToSlotInternal(int32 SlotIndex, FGameplayTag RequestReason);
+	bool LoadSaveInternal(const FString& SlotName, FGameplayTag RequestReason);
+	bool StartSave(const FPendingSaveRequest& Request);
+	void HandleSaveCompleted(const FPendingSaveRequest& Request, const FString& SlotName, const FDateTime& SavedAtUtc, bool bSuccess, ETerSaveFailureReason FailureReason, const FString& Message);
+	void BroadcastSaveOperationCompleted(const FTerSaveOperationCompletedMessage& Message);
 
-	bool BuildSaveJson(ETerSaveReason Reason, FString& OutJson, FString& OutError) const;
-	bool ParseSaveJson(const FString& Json, TArray<FPreparedSaveSection>& OutPreparedSections, FString& OutError) const;
+	bool BuildSaveJson(const FPendingSaveRequest& Request, FDateTime& OutSavedAtUtc, FString& OutJson, FString& OutError) const;
+	bool ParseSaveJson(const FString& Json, FSaveFileMetadata& OutMetadata, TArray<FPreparedSaveSection>& OutPreparedSections, FString& OutError) const;
 	bool PrepareAndValidateSaveSections(const TArray<FPreparedSaveSection>& PreparedSections, FString& OutError) const;
 	void ApplyPreparedSaveSections(const TArray<FPreparedSaveSection>& PreparedSections);
 	void DiscardPreparedSaveSections(const TArray<FPreparedSaveSection>& PreparedSections) const;
@@ -93,7 +110,9 @@ private:
 	FString GetSavePath(const FString& SlotName) const;
 	FString GetBackupPath(const FString& SlotName) const;
 	FString GetTemporaryPath(const FString& SlotName) const;
-	FString AllocateManualSlotName() const;
+	bool TryAllocateManualSlotName(FString& OutSlotName) const;
+	static FString GetManualSlotName(int32 SlotIndex);
+	static int32 GetManualSlotIndex(const FString& SlotName);
 	bool IsValidSlotName(const FString& SlotName) const;
 
 	bool bSaveInProgress = false;
