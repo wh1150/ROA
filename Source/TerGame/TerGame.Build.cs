@@ -50,6 +50,8 @@ public class TerGame : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] 
 			{
+				"Json",
+				"JsonUtilities",
 				"InputCore",
 				"Slate",
 				"SlateCore",

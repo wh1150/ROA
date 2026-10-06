@@ -4,7 +4,7 @@
 
 #include "Components/ActorComponent.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
-#include "Presentation/TerPresentationMotionTypes.h"
+#include "TransformMotion/TerPresentationMotionTypes.h"
 #include "TransformMotion/TerTransformTransitionTypes.h"
 #include "TerWeaponPresentationComponent.generated.h"
 

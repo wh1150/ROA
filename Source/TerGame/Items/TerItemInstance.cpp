@@ -45,6 +45,28 @@ UTerItemInstance* UTerItemInstance::Create(UObject* Outer, const UTerItemDefinit
 	return Instance;
 }
 
+UTerItemInstance* UTerItemInstance::CreateForRestore(
+	UObject* Outer,
+	const UTerItemDefinition* Definition,
+	const int32 StackCount,
+	const FGuid& InInstanceId)
+{
+	if (!InInstanceId.IsValid())
+	{
+		UE_LOG(LogTer, Error, TEXT("Cannot restore ItemInstance for '%s': InstanceId is invalid."), *GetNameSafe(Definition));
+		return nullptr;
+	}
+
+	UTerItemInstance* Instance = Create(Outer, Definition, StackCount);
+	if (!Instance)
+	{
+		return nullptr;
+	}
+
+	Instance->InstanceId = InInstanceId;
+	return Instance;
+}
+
 bool UTerItemInstance::SetStackCount(const int32 NewStackCount)
 {
 	if (!Definition || NewStackCount < 1 || NewStackCount > Definition->GetMaxStackCount())
