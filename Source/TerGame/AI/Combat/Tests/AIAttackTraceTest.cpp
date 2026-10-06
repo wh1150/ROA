@@ -140,7 +140,7 @@ bool FAIAttackTraceTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("The query hit identifies the configured body region"),
 			UAIHurtboxComponent::GetHitRegion(Receiver->Hits[0]) == EAIHitRegion::Head);
 		TestEqual(TEXT("Hit carries its attack interval ID"), Receiver->HitIds[0], FName(TEXT("Punch1")));
-		TestTrue(TEXT("Hit carries the parry policy"), Receiver->bLastCanBeParried);
+		TestTrue(TEXT("Hit carries the guard policy"), Receiver->bLastCanBeGuarded);
 	}
 	Trace->UpdateTrace(Source);
 	TestEqual(TEXT("Repeated overlap only hits an Actor once per interval"), Receiver->Hits.Num(), 1);
@@ -175,16 +175,16 @@ bool FAIAttackTraceTest::RunTest(const FString& Parameters)
 		&& Receiver->WindowStates[0] && !Receiver->WindowStates[1]);
 
 	Mesh->SetWorldLocation(FVector::ZeroVector);
-	Data->bCanBeParried = false;
+	Data->bCanBeGuarded = false;
 	Data->Parts[0].SampleCount = 3;
 	Data->Parts[0].TipSocket = TEXT("hand_l");
 	TestTrue(TEXT("The next hit interval can open"), Start(TEXT("Punch2")));
-	TestFalse(TEXT("An unparryable profile keeps the active trace unparryable"), Trace->IsCurrentTraceParryable());
+	TestFalse(TEXT("An unguardable profile keeps the active trace unguardable"), Trace->IsCurrentTraceGuardable());
 	TestEqual(TEXT("A later interval hits the same Actor once despite multiple samples"), Receiver->Hits.Num(), 3);
 	if (Receiver->HitIds.Num() == 3)
 	{
 		TestEqual(TEXT("The second hit has its own ID"), Receiver->HitIds.Last(), FName(TEXT("Punch2")));
-		TestFalse(TEXT("The next interval uses its own parry policy"), Receiver->bLastCanBeParried);
+		TestFalse(TEXT("The next interval uses its own guard policy"), Receiver->bLastCanBeGuarded);
 	}
 	Trace->EndTrace(Source);
 	Data->Parts[0].SampleCount = 1;
@@ -240,7 +240,7 @@ bool FAIAttackTraceTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Rejected data leaves the window closed"), Trace->IsTracing());
 
 	Data->MeshComponentName = NAME_None;
-	Data->bCanBeParried = true;
+	Data->bCanBeGuarded = true;
 	Data->Parts.SetNum(2);
 	Data->Parts[0] = FAIAttackTracePart();
 	Data->Parts[1] = FAIAttackTracePart();
@@ -252,11 +252,11 @@ bool FAIAttackTraceTest::RunTest(const FString& Parameters)
 	UBoxComponent* CenterTarget = AddTarget(FVector::ZeroVector, EAIHitRegion::Unknown);
 	Receiver->Hits.Reset();
 	TestTrue(TEXT("Two independently anchored fist parts open together"), Start(TEXT("DualArms")));
-	TestTrue(TEXT("A parryable active trace exposes its parry state"), Trace->IsCurrentTraceParryable());
+	TestTrue(TEXT("A guardable active trace exposes its guard state"), Trace->IsCurrentTraceGuardable());
 	Mesh->SetWorldLocation(FVector(300, 0, 0));
 	Trace->EndTrace(Source);
 	TestEqual(TEXT("Separate fists do not fill the empty space between the arms"), Receiver->Hits.Num(), 0);
-	TestFalse(TEXT("A closed trace has no parry window"), Trace->IsCurrentTraceParryable());
+	TestFalse(TEXT("A closed trace has no guardable window"), Trace->IsCurrentTraceGuardable());
 	CenterTarget->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 	Mesh->SetWorldLocation(FVector::ZeroVector);
@@ -329,21 +329,21 @@ bool FAIAttackTraceTest::RunTest(const FString& Parameters)
 	if (!Dummy->HasActorBegunPlay()) { Dummy->DispatchBeginPlay(); }
 	FHitResult DamageHit;
 	DamageHit.HitObjectHandle = FActorInstanceHandle(Dummy);
-	const auto Apply = [&](float Damage, bool Parryable = true)
+	const auto Apply = [&](float Damage, bool Guardable = true)
 	{
 		return UBossDamageLibrary::ApplyDamage(Dummy->GetAbilitySystemComponent(), Dummy, DamageHit,
-			Damage, Parryable, UBossDamageEffect::StaticClass());
+			Damage, Guardable, UBossDamageEffect::StaticClass());
 	};
 	TestTrue(TEXT("SetByCaller GE applies damage"), Apply(20.0f));
 	TestEqual(TEXT("First strike uses whole pattern damage"), Dummy->Health, 80.0f);
 	TestTrue(TEXT("Second strike applies the same damage"), Apply(20.0f));
 	TestEqual(TEXT("Two strikes each deal twenty"), Dummy->Health, 60.0f);
-	Dummy->bParryTestMode = true;
+	Dummy->bPerfectGuardTestMode = true;
 	Dummy->ResetTest();
-	TestFalse(TEXT("Parryable hit is blocked by receiving ASC tag"), Apply(35.0f));
-	TestEqual(TEXT("Parry preserves health"), Dummy->Health, 100.0f);
-	TestTrue(TEXT("Unparryable hit ignores parry tag"), Apply(35.0f, false));
-	TestEqual(TEXT("Unparryable damage reaches health"), Dummy->Health, 65.0f);
+	TestFalse(TEXT("Guardable hit is blocked by receiving ASC tag"), Apply(35.0f));
+	TestEqual(TEXT("Perfect Guard preserves health"), Dummy->Health, 100.0f);
+	TestTrue(TEXT("Unguardable hit ignores Perfect Guard tag"), Apply(35.0f, false));
+	TestEqual(TEXT("Unguardable damage reaches health"), Dummy->Health, 65.0f);
 	TestFalse(TEXT("Zero damage is not applied"), Apply(0.0f));
 	TestFalse(TEXT("Negative damage cannot heal"), Apply(-10.0f));
 	TestTrue(TEXT("Lethal damage applies"), Apply(1000.0f, false));

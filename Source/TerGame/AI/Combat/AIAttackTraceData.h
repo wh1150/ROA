@@ -55,7 +55,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Attack Trace")
 	FName MeshComponentName;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Attack Trace", meta=(TitleProperty="BaseSocket", ToolTip="Independent attack parts. All parts share one hit per target and the same parry policy."))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Attack Trace", meta=(TitleProperty="BaseSocket", ToolTip="Independent attack parts. All parts share one hit per target and the same guard policy."))
 	TArray<FAIAttackTracePart> Parts;
 
 	// Retained only to migrate existing single-part assets without changing their serialized names.
@@ -76,7 +76,7 @@ public:
 	TEnumAsByte<ECollisionChannel> TraceChannel = ECC_GameTraceChannel4;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Attack Trace")
-	bool bCanBeParried = true;
+	bool bCanBeGuarded = true;
 
 	bool IsTraceConfigurationValid() const;
 	virtual void PostLoad() override;

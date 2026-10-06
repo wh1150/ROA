@@ -2,17 +2,17 @@
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
 
-UE_DEFINE_GAMEPLAY_TAG(TAG_Combat_Data_Damage, "Combat.Data.Damage");
-UE_DEFINE_GAMEPLAY_TAG(TAG_Combat_State_Parrying, "Combat.State.Parrying");
+UE_DEFINE_GAMEPLAY_TAG(TAG_Ter_Combat_Data_Damage, "Ter.Combat.Data.Damage");
+UE_DEFINE_GAMEPLAY_TAG(TAG_Ter_Combat_State_PerfectGuard, "Ter.Combat.State.PerfectGuard");
 
 UBossDamageEffect::UBossDamageEffect()
 {
 	DurationPolicy = EGameplayEffectDurationType::Instant;
-	DamageSetByCallerTag = TAG_Combat_Data_Damage;
+	DamageSetByCallerTag = TAG_Ter_Combat_Data_Damage;
 }
 
 bool UBossDamageLibrary::ApplyDamage(UAbilitySystemComponent* SourceASC, AActor* Target, const FHitResult& Hit,
-	float Damage, bool bCanBeParried, TSubclassOf<UGameplayEffect> DamageEffect)
+	float Damage, bool bCanBeGuarded, TSubclassOf<UGameplayEffect> DamageEffect)
 {
 	if (!IsValid(SourceASC) || !SourceASC->GetOwner() || !SourceASC->GetOwner()->HasAuthority()
 		|| !IsValid(Target) || !FMath::IsFinite(Damage) || Damage <= 0.0f || !DamageEffect) { return false; }
@@ -24,7 +24,7 @@ bool UBossDamageLibrary::ApplyDamage(UAbilitySystemComponent* SourceASC, AActor*
 	}
 	UAbilitySystemComponent* TargetASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Target);
 	if (!TargetASC
-		|| (bCanBeParried && TargetASC->HasMatchingGameplayTag(TAG_Combat_State_Parrying))) { return false; }
+		|| (bCanBeGuarded && TargetASC->HasMatchingGameplayTag(TAG_Ter_Combat_State_PerfectGuard))) { return false; }
 	FGameplayEffectContextHandle Context = SourceASC->MakeEffectContext();
 	Context.AddHitResult(Hit);
 	const FGameplayEffectSpecHandle Spec = SourceASC->MakeOutgoingSpec(DamageEffect, 1.0f, Context);

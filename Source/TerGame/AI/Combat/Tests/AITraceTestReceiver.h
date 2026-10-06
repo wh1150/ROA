@@ -16,15 +16,15 @@ public:
 	TArray<FHitResult> Hits;
 	TArray<FName> HitIds;
 	TArray<bool> WindowStates;
-	bool bLastCanBeParried = false;
+	bool bLastCanBeGuarded = false;
 	bool bEndAttackOnHit = false;
 
 	UFUNCTION()
-	void ReceiveHit(const FHitResult& Hit, FName HitId, bool bCanBeParried)
+	void ReceiveHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded)
 	{
 		Hits.Add(Hit);
 		HitIds.Add(HitId);
-		bLastCanBeParried = bCanBeParried;
+		bLastCanBeGuarded = bCanBeGuarded;
 		if (bEndAttackOnHit && Trace) { Trace->EndAttack(); }
 	}
 

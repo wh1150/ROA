@@ -35,7 +35,7 @@ public:
 	EBossAttackPhase AttackPhase = EBossAttackPhase::Inactive;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|Combat")
-	bool bParryWindowOpen = false;
+	bool bGuardableWindowOpen = false;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Combat")
 	TSubclassOf<UGameplayEffect> DamageEffect;
@@ -80,13 +80,13 @@ public:
 
 	bool CanPrepareAtDistance(float Distance) const;
 
-	// Montage Notify가 보내는 Boss.Event 하위 이벤트.
+	// Montage Notify가 보내는 Boss.Event 또는 Ter.Combat.Event 하위 이벤트.
 	UFUNCTION(BlueprintImplementableEvent, Category="Boss")
 	void OnAttackEvent(const FGameplayEventData& EventData);
 
-	// 같은 접촉으로 피해/방어를 처리한다. bCanBeParried는 해당 공격 프로필의 허용값이다.
+	// 같은 접촉으로 피해/방어를 처리한다. bCanBeGuarded는 해당 공격 프로필의 허용값이다.
 	UFUNCTION(BlueprintImplementableEvent, Category="Boss|Combat")
-	void OnAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeParried);
+	void OnAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded);
 
 	// 취소로 Window End Notify가 생략되어도 파생 BP에서 판정/추가 상태를 정리한다.
 	UFUNCTION(BlueprintImplementableEvent, Category="Boss")
@@ -98,7 +98,7 @@ protected:
 
 private:
 	UFUNCTION()
-	void HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeParried);
+	void HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded);
 
 	UFUNCTION()
 	void HandleAttackTraceWindow(bool bActive);

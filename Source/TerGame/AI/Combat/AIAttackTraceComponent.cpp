@@ -247,10 +247,10 @@ void UAIAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 	PreviousPoints = MoveTemp(CurrentPoints);
 	const uint32 CurrentRevision = TraceRevision;
 	const FName CurrentHitId = ActiveHitId;
-	const bool bCanBeParried = TraceData->bCanBeParried;
+	const bool bCanBeGuarded = TraceData->bCanBeGuarded;
 	for (const FHitResult& Hit : NewHits)
 	{
-		OnTraceHit.Broadcast(Hit, CurrentHitId, bCanBeParried);
+		OnTraceHit.Broadcast(Hit, CurrentHitId, bCanBeGuarded);
 		if (TraceRevision != CurrentRevision)
 		{
 			break;
