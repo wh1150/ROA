@@ -1,0 +1,88 @@
+#pragma once
+
+#include "AbilitySystemInterface.h"
+#include "Items/Equipment/TerEquipmentTypes.h"
+#include "ModularPlayerState.h"
+#include "Player/Combat/Data/TerPlayerSpec.h"
+#include "TerPlayerState.generated.h"
+
+class UAbilitySystemComponent;
+class UTerAbilitySet;
+class UTerAbilitySystemComponent;
+class UTerEquipmentManagerComponent;
+class UTerInventoryManagerComponent;
+class UTerItemDefinition;
+
+/**
+ * Ter PlayerState owning the player's Ability System Component.
+ * Abilities granted here persist across respawns; the possessed character becomes the avatar.
+ */
+UCLASS()
+class TERGAME_API ATerPlayerState : public AModularPlayerState, public IAbilitySystemInterface
+{
+	GENERATED_BODY()
+
+public:
+	ATerPlayerState(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+
+	//~IAbilitySystemInterface
+	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
+	//~End of IAbilitySystemInterface
+
+	UFUNCTION(BlueprintPure, Category="Ter|AbilitySystem")
+	UTerAbilitySystemComponent* GetTerAbilitySystemComponent() const { return AbilitySystemComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
+	UTerEquipmentManagerComponent* GetEquipmentManagerComponent() const { return EquipmentManagerComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Inventory")
+	UTerInventoryManagerComponent* GetInventoryManagerComponent() const { return InventoryManagerComponent; }
+
+	const FTerPlayerSpec& GetPlayerSpec() const { return Spec; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Combat")
+	UTerAttackMotionPreset* GetCurrentAttackPreset() const { return Spec.GetCurrentAttackPreset(); }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Combat")
+	UTerAttackMotionData* GetAttackData(FGameplayTag AttackTag) const { return Spec.GetAttackData(AttackTag); }
+
+	void SetAttackPresetForSlot(ETerEquipmentSlot EquipmentSlot, const UTerAttackMotionPreset* Preset);
+
+	void ClearAttackPresetForSlot(ETerEquipmentSlot EquipmentSlot);
+
+	void ResetCurrentAttackPreset();
+
+	/** Grants AbilitySets on authority. Safe to call on every ASC init and possession; grants only once. */
+	void GrantAbilitySets();
+
+	//~AActor interface
+	virtual void PostInitializeComponents() override;
+	//~End of AActor interface
+
+private:
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Combat")
+	FTerPlayerSpec Spec;
+
+	UPROPERTY(VisibleAnywhere, Category="Ter|AbilitySystem")
+	TObjectPtr<UTerAbilitySystemComponent> AbilitySystemComponent;
+
+	UPROPERTY(VisibleAnywhere, Category="Ter|Equipment")
+	TObjectPtr<UTerEquipmentManagerComponent> EquipmentManagerComponent;
+
+	UPROPERTY(VisibleAnywhere, Category="Ter|Inventory")
+	TObjectPtr<UTerInventoryManagerComponent> InventoryManagerComponent;
+
+	/** Always-granted player abilities. */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|AbilitySystem")
+	TArray<TObjectPtr<UTerAbilitySet>> AbilitySets;
+
+	/** Temporary starting loadout scaffold. Granted to Inventory and equipped through its ItemInstance. */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Equipment")
+	TObjectPtr<UTerItemDefinition> DefaultWeaponItemDefinition;
+
+	/** Optional second starting item, using the same Inventory-to-Equipment path. */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Equipment")
+	TObjectPtr<UTerItemDefinition> AdditionalDefaultWeaponItemDefinition;
+
+	bool bAbilitySetsGranted = false;
+};

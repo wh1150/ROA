@@ -1,6 +1,10 @@
 #include "SNKMLocalizationDashboard.h"
+#include "SNKMUITextMigration.h"
+#include "SNKMTextAuthoring.h"
 
 #include "DesktopPlatformModule.h"
+#include "Editor.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
@@ -29,6 +33,7 @@
 #include "NKMLocalizationSourceWriter.h"
 #include "NKMLocalizationTargetManager.h"
 #include "NKMLocalizationTextIndex.h"
+#include "NKMLocalizationPublishTransaction.h"
 #include "NKMLocalizationValidator.h"
 #include "NKMGameplayTextCsvAuditor.h"
 #include "NKMStringTableSynchronizer.h"
@@ -176,15 +181,25 @@ void SNKMLocalizationDashboard::Construct(const FArguments& InArgs)
 			[
 				SNew(SButton).Text(LOCTEXT("AdvancedTab", "Advanced")).OnClicked(this, &SNKMLocalizationDashboard::SelectTab, 3)
 			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(6, 0)
+			[
+				SNew(SButton).Text(LOCTEXT("UITextMigration", "UI Text Migration"))
+				.OnClicked_Lambda([]() { OpenNKMUITextMigration(); return FReply::Handled(); })
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(6, 0)
+			[
+				SNew(SButton).Text(LOCTEXT("DataTextAuthoring", "Data Text Authoring"))
+				.OnClicked_Lambda([]() { OpenNKMTextAuthoring(); return FReply::Handled(); })
+			]
 		]
 		+ SVerticalBox::Slot().FillHeight(1.0f).Padding(8.0f, 0.0f)
 		[
 			SAssignNew(TabSwitcher, SWidgetSwitcher)
 			.WidgetIndex(ActiveTabIndex)
 			+ SWidgetSwitcher::Slot()[BuildOverviewTab()]
-			+ SWidgetSwitcher::Slot()[BuildSourceTab()]
-			+ SWidgetSwitcher::Slot()[BuildSetupTab()]
-			+ SWidgetSwitcher::Slot()[BuildAdvancedTab()]
+			+ SWidgetSwitcher::Slot()[SNew(SBox).IsEnabled_Lambda([this]() { return !bPipelineRunning; })[BuildSourceTab()]]
+			+ SWidgetSwitcher::Slot()[SNew(SBox).IsEnabled_Lambda([this]() { return !bPipelineRunning; })[BuildSetupTab()]]
+			+ SWidgetSwitcher::Slot()[SNew(SBox).IsEnabled_Lambda([this]() { return !bPipelineRunning; })[BuildAdvancedTab()]]
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(8.0f)
 		[
@@ -327,7 +342,15 @@ TSharedRef<SWidget> SNKMLocalizationDashboard::BuildSourceTab()
 		]
 		+ SHorizontalBox::Slot().FillWidth(1.0f)
 		[
-			SourceEditor
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().FillHeight(0.7f)[SourceEditor]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 8)[SNew(STextBlock).Text(LOCTEXT("DirectDataTexts", "DataTable FText (read-only; edit CSV/Sheet, reimport and save). Click the source location to open the table."))]
+			+ SVerticalBox::Slot().FillHeight(0.3f)
+			[
+				SAssignNew(DataTableList, SListView<TSharedPtr<FNKMTextIndexRow>>)
+				.ListItemsSource(&DataTableRows)
+				.OnGenerateRow(this, &SNKMLocalizationDashboard::GenerateIndexRow)
+			]
 		];
 }
 
@@ -377,6 +400,11 @@ TSharedRef<SWidget> SNKMLocalizationDashboard::BuildOverviewTab()
 				.OnClicked(this, &SNKMLocalizationDashboard::RunOneClickPipeline)
 			]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(6, 0)[SNew(SButton).Text(LOCTEXT("RefreshOverview", "Refresh Overview")).OnClicked(this, &SNKMLocalizationDashboard::RefreshDashboard)]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(6, 0)[SNew(SButton).Text(LOCTEXT("RecoverInterrupted", "Recover Interrupted Run"))
+				.ToolTipText(LOCTEXT("RecoverInterruptedTip", "Restore only recorded interrupted outputs. External/unknown edits are retained and reported."))
+				.IsEnabled_Lambda([this]() { return !bPipelineRunning && IsNKMTargetSelected(); }).OnClicked_Lambda([this]()
+				{ FString Error; const bool bOK = FNKMLocalizationTargetLock::Recover(Error); RefreshDashboard();
+					SetStatus(bOK ? TEXT("Interrupted publication recovery completed.") : Error); return FReply::Handled(); })]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(6, 0)
 			[
 				SNew(SButton)
@@ -682,7 +710,17 @@ TSharedRef<ITableRow> SNKMLocalizationDashboard::GenerateIndexRow(
 		+ SHorizontalBox::Slot().FillWidth(0.24f)[SNew(SBox).Padding(4)[SNew(STextBlock).Text(FText::FromString(Item->Key))]]
 		+ SHorizontalBox::Slot().FillWidth(0.36f)[SNew(SBox).Padding(4)[SNew(STextBlock).Text(FText::FromString(Item->SourceString))]]
 		+ SHorizontalBox::Slot().FillWidth(0.10f)[SNew(SBox).Padding(4)[SNew(STextBlock).Text(FText::FromString(Item->Origin))]]
-		+ SHorizontalBox::Slot().FillWidth(0.12f)[SNew(SBox).Padding(4)[SNew(STextBlock).Text(FText::FromString(Item->SourcePath)).ToolTipText(FText::FromString(Item->SourcePath))]]
+		+ SHorizontalBox::Slot().FillWidth(0.12f)
+		[
+			SNew(SButton).Text(FText::FromString(Item->SourcePath)).ToolTipText(FText::FromString(Item->SourcePath))
+			.IsEnabled(!Item->AssetPath.IsEmpty())
+			.OnClicked_Lambda([Item]()
+			{
+				const FString ObjectPath = Item->AssetPath + TEXT(".") + FPaths::GetBaseFilename(Item->AssetPath);
+				if (GEditor) { if (UObject* Asset = LoadObject<UObject>(nullptr, *ObjectPath)) { GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Asset); } }
+				return FReply::Handled();
+			})
+		]
 	];
 }
 
@@ -781,6 +819,7 @@ FReply SNKMLocalizationDashboard::RefreshDashboard()
 FReply SNKMLocalizationDashboard::RefreshSourceExplorer()
 {
 	RefreshSourceFiles();
+	RefreshTextIndex();
 	SetStatus(FString::Printf(TEXT("Found %d registered localization source file(s)."), SourceFiles.Num()));
 	return FReply::Handled();
 }
@@ -804,6 +843,7 @@ FReply SNKMLocalizationDashboard::BrowseSourceRoot()
 
 FReply SNKMLocalizationDashboard::ApplySourceRoot()
 {
+	if (bPipelineRunning || FNKMLocalizationOneClickPipelineTask::IsRunning()) { SetStatus(TEXT("Wait for the localization pipeline before changing settings.")); return FReply::Handled(); }
 	if (!SourceRootTextBox.IsValid()) return FReply::Handled();
 	UNKMLocalizationSettings* Settings = GetMutableDefault<UNKMLocalizationSettings>();
 	FString NewRoot;
@@ -859,6 +899,7 @@ FReply SNKMLocalizationDashboard::NextSetupStep()
 
 FReply SNKMLocalizationDashboard::ApplySetupWizard()
 {
+	if (bPipelineRunning || FNKMLocalizationOneClickPipelineTask::IsRunning()) { SetStatus(TEXT("Wait for the localization pipeline before changing settings.")); return FReply::Handled(); }
 	FNKMLocalizationResult Result;
 	if (!SetupTargetNameTextBox.IsValid()
 		|| !SetupTablePrefixTextBox.IsValid()
@@ -979,6 +1020,7 @@ FReply SNKMLocalizationDashboard::PreviewDiff()
 
 FReply SNKMLocalizationDashboard::ApplyPathSettings()
 {
+	if (bPipelineRunning || FNKMLocalizationOneClickPipelineTask::IsRunning()) { SetStatus(TEXT("Wait for the localization pipeline before changing settings.")); return FReply::Handled(); }
 	FNKMLocalizationResult Result;
 	const bool bSucceeded = FNKMLocalizationPathConfigurator::Apply(Result);
 	SetResultStatus(TEXT("Apply Path Settings"), Result, bSucceeded);
@@ -1074,6 +1116,7 @@ FReply SNKMLocalizationDashboard::SaveSource() { SaveCurrentSource(); return FRe
 
 FReply SNKMLocalizationDashboard::SyncSource()
 {
+	if (bPipelineRunning || FNKMLocalizationOneClickPipelineTask::IsRunning()) { SetStatus(TEXT("A localization pipeline operation is already running.")); return FReply::Handled(); }
 	FNKMLocalizationResult Result;
 	if (!FNKMLocalizationPathConfigurator::Apply(Result))
 	{
@@ -1082,7 +1125,9 @@ FReply SNKMLocalizationDashboard::SyncSource()
 	}
 	TArray<FNKMStringTableDiff> Diffs;
 	ApplyRowsToDocument();
-	if (!FNKMStringTableSynchronizer::Preview(Document, Diffs, Result))
+	FNKMLocalizationDocument Merged;
+	if (!FNKMLocalizationTextIndexBuilder::MergeRegisteredSource(GetSourcePath(), Document, Merged, Result)
+		|| !FNKMStringTableSynchronizer::Preview(Merged, Diffs, Result))
 	{
 		SetResultStatus(TEXT("Preview before Sync"), Result, false);
 		return FReply::Handled();
@@ -1108,16 +1153,29 @@ FReply SNKMLocalizationDashboard::SyncSource()
 	SlowTask.MakeDialog(false);
 
 	SlowTask.EnterProgressFrame(1.0f, LOCTEXT("SaveSourceProgress", "Saving canonical source..."));
+	FNKMLocalizationPublishTransaction Publication;
+	FString Error;
+	if (!Publication.CaptureFile(GetSourcePath(), Error) || !Publication.CaptureFile(GetSourcePath() + TEXT(".bak"), Error)
+		|| !FNKMLocalizationPipelineRunner::CaptureArtifacts(Publication, Result, true))
+	{ SetStatus(Error + DiagnosticsToString(Result)); return FReply::Handled(); }
 	if (!SaveCurrentSource()) return FReply::Handled();
+	if (!Publication.RecordFileWrite(GetSourcePath(), Error) || !Publication.RecordFileWrite(GetSourcePath() + TEXT(".bak"), Error))
+	{ SetStatus(Error); return FReply::Handled(); }
 	Diffs.Reset();
 	SlowTask.EnterProgressFrame(1.0f, LOCTEXT("SyncAssetProgress", "Synchronizing String Table Assets..."));
 	bool bSucceeded = FNKMTextBindingCoverageValidator::ValidateConfiguredProfiles(Result)
-		&& FNKMStringTableSynchronizer::Sync(Document, Diffs, Result);
+		&& FNKMStringTableSynchronizer::Sync(Merged, Diffs, Result, &Publication);
 	if (bSucceeded)
 	{
 		SlowTask.EnterProgressFrame(1.0f, LOCTEXT("GatherProgress", "Gathering and exporting PO files..."));
 		FNKMLocalizationPipelineReport Report;
-		bSucceeded = FNKMLocalizationPipelineRunner::Run(TEXT("GatherExport"), false, Result, Report);
+		bSucceeded = FNKMLocalizationPipelineRunner::Run(TEXT("GatherExport"), false, Result, Report, &Publication);
+	}
+	if (bSucceeded && !Publication.Commit(&Error)) { bSucceeded = false; Result.AddError(TEXT("NKMLOC-JOURNAL-COMMIT"), Error); }
+	if (!bSucceeded)
+	{
+		bIsDirty = true;
+		if (!Publication.Rollback(Error)) { Result.AddError(TEXT("NKMLOC-SYNC-ROLLBACK"), Error); }
 	}
 	SetResultStatus(TEXT("Save + Sync + Gather/Export"), Result, bSucceeded);
 	RefreshTranslationRows();
@@ -1187,7 +1245,7 @@ FReply SNKMLocalizationDashboard::AuditGameplayCsv()
 
 FReply SNKMLocalizationDashboard::RunPipeline(FString Mode)
 {
-	if (bPipelineRunning)
+	if (bPipelineRunning || FNKMLocalizationOneClickPipelineTask::IsRunning())
 	{
 		SetStatus(TEXT("A localization pipeline operation is already running."));
 		return FReply::Handled();
@@ -1210,7 +1268,7 @@ FReply SNKMLocalizationDashboard::RunPipeline(FString Mode)
 
 FReply SNKMLocalizationDashboard::RunOneClickPipeline()
 {
-	if (bPipelineRunning)
+	if (bPipelineRunning || FNKMLocalizationOneClickPipelineTask::IsRunning())
 	{
 		SetStatus(TEXT("A localization pipeline operation is already running."));
 		return FReply::Handled();
@@ -1258,8 +1316,7 @@ EActiveTimerReturnType SNKMLocalizationDashboard::AdvanceOneClickPipeline(
 		return EActiveTimerReturnType::Stop;
 	}
 
-	// Announce the next stage on one Slate tick, then execute it on the next. This gives
-	// the progress bar and label a chance to paint before a blocking GatherText stage.
+	// Stage execution polls a child process; Slate continues updating throughout GatherText.
 	if (!bOneClickStageAnnounced)
 	{
 		UpdateOneClickProgress();
@@ -1356,6 +1413,10 @@ bool SNKMLocalizationDashboard::LoadCurrentSource(const bool bRequireValid)
 
 bool SNKMLocalizationDashboard::SaveCurrentSource()
 {
+	if (FNKMLocalizationOneClickPipelineTask::IsRunning()) { SetStatus(TEXT("Wait for Build All Localization before saving source texts.")); return false; }
+	FNKMLocalizationTargetLock TargetLock;
+	FString LockError;
+	if (!TargetLock.Acquire(LockError)) { SetStatus(LockError); return false; }
 	SelectedSourcePath = GetSourcePath();
 	if (!FPaths::GetExtension(SelectedSourcePath).Equals(TEXT("json"), ESearchCase::IgnoreCase))
 	{
@@ -1495,8 +1556,7 @@ void SNKMLocalizationDashboard::RefreshGameTargets(const FString& PreferredTarge
 		{
 			if (Target && !Target->Settings.Name.IsEmpty())
 			{
-				Target->UpdateStatusFromConflictReport();
-				Target->UpdateWordCountsFromCSV();
+				FNKMLocalizationTargetManager::RefreshTargetStatus(*Target);
 				GameTargets.Add(MakeShared<FNKMGameTargetRow>(FNKMGameTargetRow{Target->Settings.Name, Target}));
 			}
 		}
@@ -1592,6 +1652,8 @@ bool SNKMLocalizationDashboard::IsNKMTargetSelected() const
 void SNKMLocalizationDashboard::RefreshTextIndex()
 {
 	IndexRows.Reset();
+	DataTableRows.Reset();
+	if (DataTableList.IsValid()) { DataTableList->RequestListRefresh(); }
 	const UNKMLocalizationSettings* Settings = GetDefault<UNKMLocalizationSettings>();
 	ULocalizationTarget* SelectedTarget = GetSelectedGameTarget();
 	if (!SelectedTarget)
@@ -1669,6 +1731,7 @@ void SNKMLocalizationDashboard::RefreshTextIndex()
 	const bool bIndexed = FNKMLocalizationTextIndexBuilder::Build(Index, Result);
 	if (bIndexed)
 	{
+		DataTableRows.Reset();
 		int32 NKMSourceCount = 0;
 		int32 UnrealGatheredCount = 0;
 		TSet<FString> Tables;
@@ -1677,14 +1740,22 @@ void SNKMLocalizationDashboard::RefreshTextIndex()
 			const bool bNKMSource = Entry.Origin == ENKMLocalizationTextOrigin::NKMSource;
 			NKMSourceCount += bNKMSource ? 1 : 0;
 			UnrealGatheredCount += bNKMSource ? 0 : 1;
-			if (bNKMSource) Tables.Add(Entry.Namespace);
+			if (Entry.Origin != ENKMLocalizationTextOrigin::DataTable && !Entry.AssetPath.IsEmpty()) { Tables.Add(Entry.AssetPath); }
+			FString Location = Entry.SourcePath.IsEmpty() ? TEXT("Gathered") : Entry.SourcePath;
+			if (Entry.Origin == ENKMLocalizationTextOrigin::DataTable)
+			{
+				for (const auto& Translation : Entry.Translations)
+				{ Location += FString::Printf(TEXT("\n%s: %s"), *Translation.Culture, *FNKMLocalizationTextIndexBuilder::LexToString(Translation.State)); }
+			}
 			IndexRows.Add(MakeShared<FNKMTextIndexRow>(FNKMTextIndexRow{
 				Entry.Namespace,
 				Entry.Key,
 				Entry.SourceString,
-				bNKMSource ? TEXT("NKM JSON") : TEXT("Unreal"),
-				Entry.SourcePath.IsEmpty() ? TEXT("Gathered") : FPaths::GetCleanFilename(Entry.SourcePath)}));
+				bNKMSource ? TEXT("NKM JSON") : Entry.Origin == ENKMLocalizationTextOrigin::ManualStringTable ? TEXT("String Table") : Entry.Origin == ENKMLocalizationTextOrigin::DataTable ? TEXT("DataTable") : TEXT("Unreal"),
+				Location, Entry.AssetPath}));
+			if (Entry.Origin == ENKMLocalizationTextOrigin::DataTable) { DataTableRows.Add(IndexRows.Last()); }
 		}
+		if (DataTableList.IsValid()) { DataTableList->RequestListRefresh(); }
 		if (OverviewSummaryText.IsValid())
 		{
 			OverviewSummaryText->SetText(FText::FromString(FString::Printf(

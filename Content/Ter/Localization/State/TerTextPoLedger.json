@@ -1,0 +1,11 @@
+{
+	"schemaVersion": 1,
+	"target": "TerText",
+	"hashAlgorithm": "BLAKE3-256",
+	"updatedAtUtc": "2026-10-03T18:25:26.594Z",
+	"files":
+	{
+		"en/TerText.po": "d4d950157913f291e20314f94d8587a3867d380b2e4ee5892b6cd2fff2cbaf83",
+		"ko/TerText.po": "93fc605284916d4ebc2c327db8a738c4f377eb898f9157ac607830c71ccf710c"
+	}
+}

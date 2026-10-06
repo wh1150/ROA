@@ -42,6 +42,9 @@ struct FNKMLocalizationTable
 	FString Id;
 	FString AssetPath;
 	TArray<FNKMLocalizationEntry> Entries;
+	/** Editor-only ownership, not serialized into authoring JSON. Paths are project-relative. */
+	TArray<FString> OwnerSourceFiles;
+	bool bStandalone = false;
 };
 
 struct FNKMLocalizationDocument

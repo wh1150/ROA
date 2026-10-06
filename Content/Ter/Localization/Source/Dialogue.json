@@ -1,0 +1,277 @@
+{
+	"schemaVersion": 1,
+	"target": "TerText",
+	"nativeCulture": "ko",
+	"tables": [
+		{
+			"id": "Ter.Dialogue",
+			"assetPath": "/Game/Ter/Localization/StringTables/ST_Ter_Dialogue",
+			"entries": [
+				{
+					"key": "fef.DisplayName",
+					"source": "fef",
+					"metadata":
+					{
+						"Kind": "SpeakerDisplayName",
+						"SpeakerId": "fef"
+					}
+				},
+				{
+					"key": "Node.G20B9BE214C851AE30B54298337D6C209.Text_01",
+					"source": "스겟을 개팬다",
+					"metadata":
+					{
+						"ChoiceId": "Option.01",
+						"DialogueId": "NewDialogue",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/NewDialogue.dialogue.json",
+						"NodeId": "Node.G20B9BE214C851AE30B54298337D6C209"
+					}
+				},
+				{
+					"key": "Node.G20B9BE214C851AE30B54298337D6C209.Text_02",
+					"source": "스겟을 안아준다.",
+					"metadata":
+					{
+						"ChoiceId": "Option.02",
+						"DialogueId": "NewDialogue",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/NewDialogue.dialogue.json",
+						"NodeId": "Node.G20B9BE214C851AE30B54298337D6C209"
+					}
+				},
+				{
+					"key": "Player.DisplayName",
+					"source": "Player",
+					"metadata":
+					{
+						"Kind": "SpeakerDisplayName",
+						"SpeakerId": "Player"
+					}
+				},
+				{
+					"key": "Suget.DisplayName",
+					"source": "Suget",
+					"metadata":
+					{
+						"Kind": "SpeakerDisplayName",
+						"SpeakerId": "Suget"
+					}
+				},
+				{
+					"key": "Text.asdf",
+					"source": "qweqw",
+					"metadata":
+					{
+						"DialogueId": "NewDialogue",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/NewDialogue.dialogue.json",
+						"NodeId": "Node.482111B04FF9F650D47591BBD8DF2AB0",
+						"SpeakerId": "fef"
+					}
+				},
+				{
+					"key": "Text.G4FABF37341F52929AD678A9766015A6B",
+					"source": "텍스트2",
+					"metadata":
+					{
+						"DialogueId": "NewDialogue",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/NewDialogue.dialogue.json",
+						"NodeId": "Node.G4FABF37341F52929AD678A9766015A6B",
+						"SpeakerId": "Player"
+					}
+				},
+				{
+					"key": "Text.GB1CF68414B94B7CF9F9CFDB4CF2155D2",
+					"source": "ㅅㅂ개아픔",
+					"metadata":
+					{
+						"DialogueId": "NewDialogue",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/NewDialogue.dialogue.json",
+						"NodeId": "Node.GB1CF68414B94B7CF9F9CFDB4CF2155D2",
+						"SpeakerId": "Suget"
+					}
+				},
+				{
+					"key": "UITest.Child.Line",
+					"source": "첫 번째 서브 다이얼로그입니다. 여기서 다시 중첩 서브 다이얼로그를 호출합니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestChild",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestChild.dialogue.json",
+						"NodeId": "Child.Line",
+						"SpeakerId": "UITestChildGuide"
+					}
+				},
+				{
+					"key": "UITest.Child.Resumed",
+					"source": "중첩 대화의 End는 전체 대화를 종료하지 않고 이 호출 지점으로 복귀했습니다. 이번에는 Return으로 최상위 대화에 돌아갑니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestChild",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestChild.dialogue.json",
+						"NodeId": "Child.Resumed",
+						"SpeakerId": "UITestChildGuide"
+					}
+				},
+				{
+					"key": "UITest.Choice.Default",
+					"source": "기본 분기 · 위로 이동",
+					"metadata":
+					{
+						"ChoiceId": "Default",
+						"DialogueId": "UITestAllNodes",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestAllNodes.dialogue.json",
+						"NodeId": "Root.Choice"
+					}
+				},
+				{
+					"key": "UITest.Choice.Left",
+					"source": "왼쪽으로 이동 · 완료까지 기다림",
+					"metadata":
+					{
+						"ChoiceId": "Left",
+						"DialogueId": "UITestAllNodes",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestAllNodes.dialogue.json",
+						"NodeId": "Root.Choice"
+					}
+				},
+				{
+					"key": "UITest.Choice.Right",
+					"source": "오른쪽으로 이동 · 완료까지 기다림",
+					"metadata":
+					{
+						"ChoiceId": "Right",
+						"DialogueId": "UITestAllNodes",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestAllNodes.dialogue.json",
+						"NodeId": "Root.Choice"
+					}
+				},
+				{
+					"key": "UITest.Nested.Line",
+					"source": "두 번째 깊이의 서브 다이얼로그입니다. End로 첫 번째 서브 다이얼로그에 복귀합니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestNested",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestNested.dialogue.json",
+						"NodeId": "Nested.Line",
+						"SpeakerId": "UITestNestedGuide"
+					}
+				},
+				{
+					"key": "UITest.Result.Line",
+					"source": "timeout 실험을 종료했습니다. 실제 PASS/FAIL 결과는 월드의 DialogueUITestActor TestReport와 LogTerDialogueUITest 로그에서 확인하세요. TerDialogueTestAll로 다시 시작하고 TerDialogueTestAllAuto로 세 분기를 모두 자동 검증할 수 있습니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestResult",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestResult.dialogue.json",
+						"NodeId": "Result.Line",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "UITest.Root.AfterWait",
+					"source": "선택한 분기의 큐브 애니메이션이 끝나고 나서 이 대사가 표시됩니다. 이제 서브 다이얼로그에 진입합니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestAllNodes",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestAllNodes.dialogue.json",
+						"NodeId": "Root.AfterWait",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "UITest.Root.Done",
+					"source": "정상 흐름의 모든 노드를 확인했습니다. 다음에는 3초 애니메이션에 0.5초 제한을 주어 의도적인 timeout과 늦은 완료 응답 거부를 실험합니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestAllNodes",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestAllNodes.dialogue.json",
+						"NodeId": "Root.Done",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "UITest.Root.ForgetLine",
+					"source": "Fire-and-Forget: 이 대화와 동시에 큐브가 3초 동안 움직입니다. 이 대사는 4초 후 자동 진행하며 키로 넘길 수 없습니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestAllNodes",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestAllNodes.dialogue.json",
+						"NodeId": "Root.ForgetLine",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "UITest.Root.Intro",
+					"source": "다이얼로그 종합 테스트입니다. 아무 키나 눌러 진행하세요. 선택지가 표시될 때 이 대사는 유지됩니다. 큐브가 움직일 방향을 선택하세요.",
+					"metadata":
+					{
+						"DialogueId": "UITestAllNodes",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestAllNodes.dialogue.json",
+						"NodeId": "Root.Intro",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "UITest.Root.Resumed",
+					"source": "서브 다이얼로그의 Return으로 원래 대화의 호출 다음 노드에 복귀했습니다. 다음은 Jump 후 기다리지 않는 이동입니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestAllNodes",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestAllNodes.dialogue.json",
+						"NodeId": "Root.Resumed",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "UITest.Timeout.Intro",
+					"source": "의도적인 실패 테스트: 다음 Action은 큐브를 3초 동안 움직이지만 0.5초까지만 기다립니다. timeout 후 대화는 실패하고 애니메이션의 늦은 응답은 무시되어야 합니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestTimeout",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestTimeout.dialogue.json",
+						"NodeId": "Timeout.Intro",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "UITest.Timeout.Unreachable",
+					"source": "오류: timeout 이후 이 대사는 표시되면 안 됩니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestTimeout",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestTimeout.dialogue.json",
+						"NodeId": "Timeout.Unreachable",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "UITestChildGuide.DisplayName",
+					"source": "UITestChildGuide",
+					"metadata":
+					{
+						"Kind": "SpeakerDisplayName",
+						"SpeakerId": "UITestChildGuide"
+					}
+				},
+				{
+					"key": "UITestGuide.DisplayName",
+					"source": "UITestGuide",
+					"metadata":
+					{
+						"Kind": "SpeakerDisplayName",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "UITestNestedGuide.DisplayName",
+					"source": "UITestNestedGuide",
+					"metadata":
+					{
+						"Kind": "SpeakerDisplayName",
+						"SpeakerId": "UITestNestedGuide"
+					}
+				}
+			]
+		}
+	],
+	"redirects": []
+}

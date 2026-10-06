@@ -1,4 +1,9 @@
 #include "TerDialogueCompiler.h"
+#include "NKMLocalizationPublishTransaction.h"
+#include "NKMLocalizationSettings.h"
+#include "NKMLocalizationOneClickPipeline.h"
+#include "Internationalization/LocKeyFuncs.h"
+#include "TerDialogueProjectPaths.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Dialogue/TerDialogueGameplayTags.h"
@@ -101,13 +106,16 @@ namespace TerDialogueCompilerPrivate
 			OutError = TEXT("Dialogue source contains an invalid FText format pattern.");
 			return false;
 		}
+		TArray<FString> PatternErrors, PatternWarnings;
+		if (!FNKMTextFormatValidator::Validate(SourceText, GetDefault<UNKMLocalizationSettings>()->NativeCulture, {}, PatternErrors, PatternWarnings))
+		{ OutError = FString::Join(PatternErrors, TEXT("\n")); return false; }
 
 		TArray<FString> FormatArgumentNames;
 		Format.GetFormatArgumentNames(FormatArgumentNames);
-		TSet<FName> RequiredNames;
+		TSet<FString, FLocKeySetFuncs> RequiredNames;
 		for (const FString& ArgumentName : FormatArgumentNames)
 		{
-			RequiredNames.Add(FName(*ArgumentName));
+			RequiredNames.Add(ArgumentName);
 		}
 
 		const TArray<TSharedPtr<FJsonValue>>* JsonBindings = nullptr;
@@ -126,7 +134,7 @@ namespace TerDialogueCompilerPrivate
 			return true;
 		}
 
-		TSet<FName> BoundNames;
+		TSet<FString, FLocKeySetFuncs> BoundNames;
 		for (int32 BindingIndex = 0; BindingIndex < JsonBindings->Num(); ++BindingIndex)
 		{
 			const TSharedPtr<FJsonObject> BindingObject = (*JsonBindings)[BindingIndex].IsValid()
@@ -146,7 +154,7 @@ namespace TerDialogueCompilerPrivate
 			}
 
 			FTerDialogueFormatBinding& Binding = OutBindings.AddDefaulted_GetRef();
-			Binding.ArgumentName = FName(*Name);
+			Binding.ArgumentName = Name;
 			Binding.ProviderId = FName(*Provider);
 			Binding.ValueKey = FName(*Key);
 			if (!ParseFormatArgumentType(Type, Binding.ArgumentType))
@@ -190,7 +198,7 @@ namespace TerDialogueCompilerPrivate
 		}
 
 		bool bArgumentsMatch = BoundNames.Num() == RequiredNames.Num();
-		for (const FName RequiredName : RequiredNames)
+		for (const FString& RequiredName : RequiredNames)
 		{
 			bArgumentsMatch &= BoundNames.Contains(RequiredName);
 		}
@@ -199,6 +207,11 @@ namespace TerDialogueCompilerPrivate
 			OutError = TEXT("Text format arguments do not match the source pattern.");
 			return false;
 		}
+		FNKMTextArgumentTypes Types;
+		for (const auto& Binding : OutBindings) { Types.Add(Binding.ArgumentName, Binding.ArgumentType); }
+		TArray<FString> Errors, Warnings;
+		if (!FNKMTextFormatValidator::Validate(SourceText, GetDefault<UNKMLocalizationSettings>()->NativeCulture, Types, Errors, Warnings))
+		{ OutError = FString::Join(Errors, TEXT("\n")); return false; }
 		return true;
 	}
 
@@ -260,14 +273,15 @@ namespace TerDialogueCompilerPrivate
 		{
 			return false;
 		}
-		if (Source != TEXT("TargetPlayerASC"))
+		if (Source != TEXT("TargetPlayerASC") && Source != TEXT("DialogueContextTags"))
 		{
 			OutError = FString::Printf(TEXT("Unsupported Dialogue condition source '%s'."), *Source);
 			return false;
 		}
 
 		OutCondition = FTerDialogueCondition();
-		OutCondition.Source = ETerDialogueConditionSource::TargetPlayerASC;
+		OutCondition.Source = Source == TEXT("DialogueContextTags")
+			? ETerDialogueConditionSource::DialogueContextTags : ETerDialogueConditionSource::TargetPlayerASC;
 		Object->TryGetBoolField(TEXT("negate"), OutCondition.bNegate);
 		if (Type == TEXT("GameplayTag"))
 		{
@@ -328,13 +342,7 @@ namespace TerDialogueCompilerPrivate
 
 	FString ResolveProjectPath(const FString& Path)
 	{
-		const FString ProjectDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
-		FString Resolved = FPaths::IsRelative(Path)
-			? FPaths::ConvertRelativePathToFull(ProjectDirectory, Path)
-			: FPaths::ConvertRelativePathToFull(Path);
-		FPaths::NormalizeFilename(Resolved);
-		FPaths::CollapseRelativeDirectories(Resolved);
-		return Resolved;
+		return TerDialogueProjectPaths::Resolve(Path);
 	}
 
 	bool IsInsideProject(const FString& Path)
@@ -361,7 +369,8 @@ namespace TerDialogueCompilerPrivate
 		const FTerDialogueRule& Rule,
 		const TArray<FName>& SpeakerIds,
 		UTerDialogueScriptDataAsset& Asset,
-		FString& OutError)
+		FString& OutError,
+		FNKMLocalizationPublishTransaction& Publication)
 	{
 		FAssetRegistryModule& AssetRegistryModule =
 			FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
@@ -374,6 +383,8 @@ namespace TerDialogueCompilerPrivate
 		TMap<FName, UTerDialogueSpeakerDataAsset*> SpeakersById;
 		for (const FAssetData& AssetData : SpeakerAssetData)
 		{
+			if (!AssetData.PackagePath.ToString().StartsWith(Rule.SpeakerAssetRoot + TEXT("/"))
+				&& AssetData.PackagePath.ToString() != Rule.SpeakerAssetRoot) { continue; }
 			UTerDialogueSpeakerDataAsset* Speaker = Cast<UTerDialogueSpeakerDataAsset>(AssetData.GetAsset());
 			if (!Speaker || Speaker->SpeakerId.IsNone())
 			{
@@ -409,10 +420,19 @@ namespace TerDialogueCompilerPrivate
 					return false;
 				}
 
+				if (FPackageName::DoesPackageExist(PackageName))
+				{
+					OutError = TEXT("Speaker output is already occupied: ") + PackageName;
+					return false;
+				}
+				const FString PackageFilename = FPackageName::LongPackageNameToFilename(
+					PackageName, FPackageName::GetAssetPackageExtension());
+				if (!PrepareFileForWrite(PackageFilename, OutError)) { return false; }
 				UPackage* Package = CreatePackage(*PackageName);
 				UTerDialogueSpeakerDataAsset* CreatedSpeaker =
 					NewObject<UTerDialogueSpeakerDataAsset>(
 						Package, *AssetName, RF_Public | RF_Standalone);
+				if (!Publication.CaptureAsset(CreatedSpeaker, true, OutError)) { return false; }
 				CreatedSpeaker->SpeakerId = SpeakerId;
 				CreatedSpeaker->DisplayNameText = FNKMTextRef(
 					Rule.LocalizationDomain,
@@ -421,12 +441,6 @@ namespace TerDialogueCompilerPrivate
 					TEXT("Ter.Dialogue.Emotion.Neutral"), false);
 				Package->MarkPackageDirty();
 
-				const FString PackageFilename = FPackageName::LongPackageNameToFilename(
-					PackageName, FPackageName::GetAssetPackageExtension());
-				if (!PrepareFileForWrite(PackageFilename, OutError))
-				{
-					return false;
-				}
 				FSavePackageArgs SaveArgs;
 				SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
 				SaveArgs.SaveFlags = SAVE_NoError;
@@ -437,6 +451,7 @@ namespace TerDialogueCompilerPrivate
 					return false;
 				}
 				FAssetRegistryModule::AssetCreated(CreatedSpeaker);
+				if (!Publication.RecordFileWrite(PackageFilename, OutError)) { return false; }
 				SpeakersById.Add(SpeakerId, CreatedSpeaker);
 				Speaker = SpeakersById.Find(SpeakerId);
 			}
@@ -451,6 +466,10 @@ namespace TerDialogueCompilerPrivate
 			UTerDialogueSpeakerDataAsset* ResolvedSpeaker = *Speaker;
 			if (ResolvedSpeaker->DisplayNameText.TableId != Rule.LocalizationDomain)
 			{
+				const FString SpeakerFilename = FPackageName::LongPackageNameToFilename(
+					ResolvedSpeaker->GetPackage()->GetName(), FPackageName::GetAssetPackageExtension());
+				if (!PrepareFileForWrite(SpeakerFilename, OutError)
+					|| !Publication.CaptureAsset(ResolvedSpeaker, false, OutError)) { return false; }
 				ResolvedSpeaker->Modify();
 				ResolvedSpeaker->DisplayNameText.TableId = Rule.LocalizationDomain;
 				if (ResolvedSpeaker->DisplayNameText.Key.IsEmpty())
@@ -459,12 +478,6 @@ namespace TerDialogueCompilerPrivate
 				}
 				UPackage* SpeakerPackage = ResolvedSpeaker->GetPackage();
 				SpeakerPackage->MarkPackageDirty();
-				const FString SpeakerFilename = FPackageName::LongPackageNameToFilename(
-					SpeakerPackage->GetName(), FPackageName::GetAssetPackageExtension());
-				if (!PrepareFileForWrite(SpeakerFilename, OutError))
-				{
-					return false;
-				}
 				FSavePackageArgs SaveArgs;
 				SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
 				SaveArgs.SaveFlags = SAVE_NoError;
@@ -474,6 +487,7 @@ namespace TerDialogueCompilerPrivate
 						TEXT("Failed to migrate speaker localization table in '%s'."), *SpeakerFilename);
 					return false;
 				}
+				if (!Publication.RecordFileWrite(SpeakerFilename, OutError)) { return false; }
 			}
 
 			Asset.SpeakerAssets.AddUnique(ResolvedSpeaker);
@@ -863,26 +877,37 @@ bool FTerDialogueCompiler::ParseSource(
 		|| Schema.SchemaVersion != UTerDialogueScriptDataAsset::SupportedSchemaVersion
 		|| !TerDialogueCompilerPrivate::ReadRequiredString(Root, TEXT("dialogueId"), DialogueId, OutError)
 		|| !TerDialogueCompilerPrivate::ReadRequiredString(Root, TEXT("entryNodeId"), EntryNodeId, OutError)
-		|| !Root->TryGetObjectField(TEXT("presentation"), PresentationObject)
 		|| !Root->TryGetArrayField(TEXT("nodes"), JsonNodes))
 	{
 		if (OutError.IsEmpty())
 		{
-			OutError = TEXT("Dialogue requires a supported schemaVersion, presentation, and nodes.");
+			OutError = TEXT("Dialogue requires a supported schemaVersion and nodes.");
 		}
 		return false;
 	}
 	const int32 SourceSchemaVersion = static_cast<int32>(SchemaVersion);
+	if (!Root->HasField(TEXT("presentation"))) Root->SetObjectField(TEXT("presentation"), MakeShared<FJsonObject>());
+	if (!Root->TryGetObjectField(TEXT("presentation"), PresentationObject))
+	{
+		OutError = TEXT("Dialogue presentation must be an object when provided.");
+		return false;
+	}
+	OutAsset.Presentation = {};
+	auto ReadOptionalTag = [&OutError](const TSharedPtr<FJsonObject>& Object, const TCHAR* Field, FGameplayTag& Tag)
+	{
+		if (!Object->HasField(Field)) return true;
+		FString Value;
+		if (!Object->TryGetStringField(Field, Value))
+		{
+			OutError = FString::Printf(TEXT("Presentation '%s' must be a string."), Field);
+			return false;
+		}
+		return Value.IsEmpty() || TerDialogueCompilerPrivate::ParseGameplayTag(Value, Tag, OutError);
+	};
 
-	FString StyleTag;
-	FString EnterCueTag;
-	FString ExitCueTag;
-	if (!TerDialogueCompilerPrivate::ReadRequiredString(*PresentationObject, TEXT("styleTag"), StyleTag, OutError)
-		|| !TerDialogueCompilerPrivate::ReadRequiredString(*PresentationObject, TEXT("enterCueTag"), EnterCueTag, OutError)
-		|| !TerDialogueCompilerPrivate::ReadRequiredString(*PresentationObject, TEXT("exitCueTag"), ExitCueTag, OutError)
-		|| !TerDialogueCompilerPrivate::ParseGameplayTag(StyleTag, OutAsset.Presentation.StyleTag, OutError)
-		|| !TerDialogueCompilerPrivate::ParseGameplayTag(EnterCueTag, OutAsset.Presentation.EnterCueTag, OutError)
-		|| !TerDialogueCompilerPrivate::ParseGameplayTag(ExitCueTag, OutAsset.Presentation.ExitCueTag, OutError))
+	if (!ReadOptionalTag(*PresentationObject, TEXT("styleTag"), OutAsset.Presentation.StyleTag)
+		|| !ReadOptionalTag(*PresentationObject, TEXT("enterCueTag"), OutAsset.Presentation.EnterCueTag)
+		|| !ReadOptionalTag(*PresentationObject, TEXT("exitCueTag"), OutAsset.Presentation.ExitCueTag))
 	{
 		return false;
 	}
@@ -935,6 +960,7 @@ bool FTerDialogueCompiler::ParseSource(
 			FString Next;
 			const TSharedPtr<FJsonObject>* TextObject = nullptr;
 			const TSharedPtr<FJsonObject>* LinePresentation = nullptr;
+			if (!NodeObject->HasField(TEXT("presentation"))) NodeObject->SetObjectField(TEXT("presentation"), MakeShared<FJsonObject>());
 			if (!TerDialogueCompilerPrivate::ReadRequiredString(NodeObject, TEXT("speakerId"), SpeakerId, OutError)
 				|| !TerDialogueCompilerPrivate::ReadRequiredString(NodeObject, TEXT("next"), Next, OutError)
 				|| !NodeObject->TryGetObjectField(TEXT("text"), TextObject)
@@ -942,22 +968,21 @@ bool FTerDialogueCompiler::ParseSource(
 			{
 				if (OutError.IsEmpty())
 				{
-					OutError = FString::Printf(TEXT("Line '%s' requires text and presentation."), *NodeId);
+					OutError = FString::Printf(TEXT("Line '%s' requires text and an object for presentation if supplied."), *NodeId);
 				}
 				return false;
 			}
 
 			FString TextId;
 			FString Source;
-			FString Emotion;
 			if (!TerDialogueCompilerPrivate::ReadRequiredString(*TextObject, TEXT("textId"), TextId, OutError)
 				|| !TerDialogueCompilerPrivate::ReadRequiredString(*TextObject, TEXT("source"), Source, OutError)
-				|| !TerDialogueCompilerPrivate::ReadRequiredString(*LinePresentation, TEXT("emotion"), Emotion, OutError)
-				|| !TerDialogueCompilerPrivate::ValidateSchemaTag(Schema, TEXT("emotion"), Emotion, OutError)
-				|| !TerDialogueCompilerPrivate::ParseGameplayTag(Emotion, Node.EmotionTag, OutError))
+				|| !ReadOptionalTag(*LinePresentation, TEXT("emotion"), Node.EmotionTag))
 			{
 				return false;
 			}
+			if (Node.EmotionTag.IsValid() && !TerDialogueCompilerPrivate::ValidateSchemaTag(
+				Schema, TEXT("emotion"), Node.EmotionTag.ToString(), OutError)) return false;
 			if (!TerDialogueCompilerPrivate::ParseFormatBindings(
 					*TextObject,
 					Source,
@@ -982,6 +1007,7 @@ bool FTerDialogueCompiler::ParseSource(
 			LocalizationRecord.DialogueId = OutAsset.DialogueId;
 			LocalizationRecord.NodeId = Node.NodeId;
 			LocalizationRecord.SpeakerId = Node.SpeakerId;
+			for (const auto& Binding : Node.FormatBindings) { LocalizationRecord.ArgumentTypes.Add(Binding.ArgumentName, Binding.ArgumentType); }
 
 			FString PresentationCue;
 			if ((*LinePresentation)->TryGetStringField(TEXT("presentationCue"), PresentationCue)
@@ -1035,6 +1061,16 @@ bool FTerDialogueCompiler::ParseSource(
 				}
 			}
 			double MinimumDisplaySeconds = 0.0;
+			FString AdvancePolicy;
+			if (NodeObject->TryGetStringField(TEXT("advancePolicy"), AdvancePolicy))
+			{
+				if (AdvancePolicy != TEXT("Manual") && AdvancePolicy != TEXT("Timed"))
+				{
+					OutError = TEXT("advancePolicy must be Manual or Timed.");
+					return false;
+				}
+				Node.AdvancePolicy = AdvancePolicy == TEXT("Timed") ? ETerDialogueAdvancePolicy::Timed : ETerDialogueAdvancePolicy::Manual;
+			}
 			if (NodeObject->TryGetNumberField(TEXT("minimumDisplaySeconds"), MinimumDisplaySeconds))
 			{
 				if (MinimumDisplaySeconds < 0.0)
@@ -1108,6 +1144,7 @@ bool FTerDialogueCompiler::ParseSource(
 				LocalizationRecord.DialogueId = OutAsset.DialogueId;
 				LocalizationRecord.NodeId = Node.NodeId;
 				LocalizationRecord.ChoiceId = Choice.ChoiceId;
+				for (const auto& Binding : Choice.FormatBindings) { LocalizationRecord.ArgumentTypes.Add(Binding.ArgumentName, Binding.ArgumentType); }
 			}
 		}
 		else if (Type == TEXT("Branch"))
@@ -1177,8 +1214,30 @@ bool FTerDialogueCompiler::ParseSource(
 			Node.Type = ETerDialogueNodeType::Action;
 			FString ActionId;
 			FString Next;
-			if (!TerDialogueCompilerPrivate::ReadRequiredString(NodeObject, TEXT("actionId"), ActionId, OutError)
-				|| !TerDialogueCompilerPrivate::ReadRequiredString(NodeObject, TEXT("next"), Next, OutError))
+			FString ActionTag;
+			if (NodeObject->TryGetStringField(TEXT("actionTag"), ActionTag))
+			{
+				if (!TerDialogueCompilerPrivate::ParseGameplayTag(ActionTag, Node.ActionTag, OutError)) { return false; }
+				FString WaitPolicy;
+				if (NodeObject->TryGetStringField(TEXT("waitPolicy"), WaitPolicy))
+				{
+					if (WaitPolicy != TEXT("FireAndForget") && WaitPolicy != TEXT("WaitForCompletion"))
+					{
+						OutError = TEXT("waitPolicy must be FireAndForget or WaitForCompletion.");
+						return false;
+					}
+					Node.ActionWaitPolicy = WaitPolicy == TEXT("WaitForCompletion")
+						? ETerDialogueActionWaitPolicy::WaitForCompletion : ETerDialogueActionWaitPolicy::FireAndForget;
+				}
+				double Timeout = Node.ActionTimeoutSeconds;
+				NodeObject->TryGetNumberField(TEXT("timeoutSeconds"), Timeout);
+				Node.ActionTimeoutSeconds = static_cast<float>(Timeout);
+			}
+			else if (!TerDialogueCompilerPrivate::ReadRequiredString(NodeObject, TEXT("actionId"), ActionId, OutError))
+			{
+				return false;
+			}
+			if (!TerDialogueCompilerPrivate::ReadRequiredString(NodeObject, TEXT("next"), Next, OutError))
 			{
 				return false;
 			}
@@ -1246,9 +1305,15 @@ bool FTerDialogueCompiler::ParseSource(
 
 FTerDialogueCompileOutput FTerDialogueCompiler::CompileFile(
 	const FTerDialogueRule& Rule,
-	const FString& SourcePath)
+	const FString& SourcePath,
+	FNKMLocalizationPublishTransaction* Transaction)
 {
+	FNKMLocalizationPublishTransaction LocalTransaction;
+	FNKMLocalizationPublishTransaction& Publication = Transaction ? *Transaction : LocalTransaction;
 	FTerDialogueCompileOutput Output;
+	if (!Publication.Begin(Output.Error)) { return Output; }
+	if (FNKMLocalizationOneClickPipelineTask::IsRunning())
+	{ Output.Error = TEXT("Wait for Build All Localization before compiling Dialogue assets."); return Output; }
 	Output.RuleId = Rule.Id;
 	Output.SourcePath = TerDialogueCompilerPrivate::ResolveProjectPath(SourcePath);
 	if (!BuildOutputAssetPath(Rule, Output.SourcePath, Output.GeneratedAssetPath, Output.Error))
@@ -1284,15 +1349,29 @@ FTerDialogueCompileOutput FTerDialogueCompiler::CompileFile(
 		return Output;
 	}
 	Output.DialogueId = ParsedAsset->DialogueId;
-	if (!TerDialogueCompilerPrivate::ResolveSpeakers(Rule, SpeakerIds, *ParsedAsset, Output.Error))
+	if (!TerDialogueCompilerPrivate::ResolveSpeakers(Rule, SpeakerIds, *ParsedAsset, Output.Error, Publication))
 	{
 		return Output;
+	}
+	for (const auto& SpeakerRef : ParsedAsset->SpeakerAssets)
+	{
+		const UTerDialogueSpeakerDataAsset* Speaker = SpeakerRef.Get();
+		if (!Speaker || Speaker->DisplayNameText.TableId != Rule.LocalizationDomain
+			|| !Speaker->DisplayNameText.Key.Equals(Speaker->SpeakerId.ToString() + TEXT(".DisplayName"), ESearchCase::CaseSensitive)) { continue; }
+		auto& Record = Output.LocalizationRecords.AddDefaulted_GetRef();
+		Record.Domain = Rule.LocalizationDomain;
+		Record.TextId = FName(*Speaker->DisplayNameText.Key);
+		Record.Source = Speaker->SpeakerId.ToString();
+		Record.SpeakerId = Speaker->SpeakerId;
+		Record.bSpeakerDisplayName = true;
 	}
 
 	UTerDialogueScriptDataAsset* ExistingAsset = LoadObject<UTerDialogueScriptDataAsset>(
 		nullptr, *Output.GeneratedAssetPath);
 #if WITH_EDITORONLY_DATA
 	if (ExistingAsset
+		&& !ExistingAsset->GetPackage()->IsDirty()
+		&& FPackageName::DoesPackageExist(ExistingAsset->GetPackage()->GetName())
 		&& ExistingAsset->GeneratedSourceHash == Output.SourceHash
 		&& ExistingAsset->GeneratedSchemaHash == Output.SchemaHash
 		&& ExistingAsset->GeneratedCompilerVersion == CompilerVersion
@@ -1302,6 +1381,7 @@ FTerDialogueCompileOutput FTerDialogueCompiler::CompileFile(
 		&& ExistingAsset->SpeakerAssets == ParsedAsset->SpeakerAssets)
 	{
 		Output.Result = ETerDialogueCompileResult::UpToDate;
+		if (!LocalTransaction.Commit(&Output.Error)) { Output.Result = ETerDialogueCompileResult::Failed; }
 		return Output;
 	}
 #endif
@@ -1314,6 +1394,19 @@ FTerDialogueCompileOutput FTerDialogueCompiler::CompileFile(
 	}
 	const FString PackageName = FPackageName::ObjectPathToPackageName(Output.GeneratedAssetPath);
 	const FString AssetName = FPackageName::ObjectPathToObjectName(Output.GeneratedAssetPath);
+	const FString PackageFilename = FPackageName::LongPackageNameToFilename(
+		PackageName, FPackageName::GetAssetPackageExtension());
+	if (!ExistingAsset && FPackageName::DoesPackageExist(PackageName))
+	{
+		Output.Error = TEXT("Dialogue output package is occupied by another asset type: ") + PackageName;
+		return Output;
+	}
+	if (ExistingAsset && ExistingAsset->GetPackage()->IsDirty())
+	{
+		Output.Error = TEXT("Save or reload unsaved generated Dialogue changes before compiling: ") + PackageName;
+		return Output;
+	}
+	if (!TerDialogueCompilerPrivate::PrepareFileForWrite(PackageFilename, Output.Error)) { return Output; }
 	UPackage* Package = ExistingAsset ? ExistingAsset->GetPackage() : CreatePackage(*PackageName);
 	if (!Package)
 	{
@@ -1330,8 +1423,7 @@ FTerDialogueCompileOutput FTerDialogueCompiler::CompileFile(
 			Package, *AssetName, RF_Public | RF_Standalone);
 		bCreatedAsset = true;
 	}
-	TStrongObjectPtr<UTerDialogueScriptDataAsset> BackupAsset(
-		ExistingAsset ? DuplicateObject(ExistingAsset, GetTransientPackage()) : nullptr);
+	if (!Publication.CaptureAsset(GeneratedAsset, bCreatedAsset, Output.Error)) { return Output; }
 
 	GeneratedAsset->Modify();
 	TerDialogueCompilerPrivate::ApplyCompiledAsset(*ParsedAsset, *GeneratedAsset);
@@ -1349,30 +1441,11 @@ FTerDialogueCompileOutput FTerDialogueCompiler::CompileFile(
 #endif
 	Package->MarkPackageDirty();
 
-	const FString PackageFilename = FPackageName::LongPackageNameToFilename(
-		PackageName, FPackageName::GetAssetPackageExtension());
-	if (!TerDialogueCompilerPrivate::PrepareFileForWrite(PackageFilename, Output.Error))
-	{
-		return Output;
-	}
 	FSavePackageArgs SaveArgs;
 	SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
 	SaveArgs.SaveFlags = SAVE_NoError;
 	if (!UPackage::SavePackage(Package, GeneratedAsset, *PackageFilename, SaveArgs))
 	{
-		if (BackupAsset.IsValid())
-		{
-			TerDialogueCompilerPrivate::ApplyCompiledAsset(*BackupAsset, *GeneratedAsset);
-#if WITH_EDITORONLY_DATA
-			GeneratedAsset->GeneratedSourcePath = BackupAsset->GeneratedSourcePath;
-			GeneratedAsset->GeneratedRuleId = BackupAsset->GeneratedRuleId;
-			GeneratedAsset->GeneratedSourceHash = BackupAsset->GeneratedSourceHash;
-			GeneratedAsset->GeneratedSchemaHash = BackupAsset->GeneratedSchemaHash;
-			GeneratedAsset->GeneratedAssetPath = BackupAsset->GeneratedAssetPath;
-			GeneratedAsset->GeneratedCompilerVersion = BackupAsset->GeneratedCompilerVersion;
-			GeneratedAsset->LastCompileResult = BackupAsset->LastCompileResult;
-#endif
-		}
 		Output.Error = FString::Printf(TEXT("Failed to save generated asset '%s'."), *PackageFilename);
 		return Output;
 	}
@@ -1381,16 +1454,63 @@ FTerDialogueCompileOutput FTerDialogueCompiler::CompileFile(
 	{
 		FAssetRegistryModule::AssetCreated(GeneratedAsset);
 	}
+	if (!Publication.RecordFileWrite(PackageFilename, Output.Error)) { return Output; }
 	Output.Result = ETerDialogueCompileResult::Succeeded;
+	if (!LocalTransaction.Commit(&Output.Error)) { Output.Result = ETerDialogueCompileResult::Failed; }
 	return Output;
+}
+
+namespace
+{
+	bool ValidateDialogueOwnership(const FTerDialogueRuleSet& RuleSet, FString& OutError)
+	{
+		TMap<FName, FString> DialogueSources;
+		TMap<FString, FString> TextSources;
+		for (const FTerDialogueRule& Rule : RuleSet.Rules)
+		{
+			TArray<FString> Sources;
+			if (!FTerDialogueCompiler::DiscoverSources(Rule, Sources, OutError)) { return false; }
+			for (const FString& Source : Sources)
+			{
+				FString Json;
+				TStrongObjectPtr<UTerDialogueScriptDataAsset> Parsed(NewObject<UTerDialogueScriptDataAsset>());
+				TArray<FName> Speakers;
+				TArray<FTerDialogueLocalizationSourceRecord> Records;
+				if (!FFileHelper::LoadFileToString(Json, *Source)
+					|| !FTerDialogueCompiler::ParseSource(Json, Rule, *Parsed, Speakers, Records, OutError)) { return false; }
+				if (const FString* Existing = DialogueSources.Find(Parsed->DialogueId))
+				{
+					OutError = FString::Printf(TEXT("DialogueId '%s' is shared by '%s' and '%s'."), *Parsed->DialogueId.ToString(), **Existing, *Source);
+					return false;
+				}
+				DialogueSources.Add(Parsed->DialogueId, Source);
+				for (const auto& Record : Records)
+				{
+					const FString Identity = Record.Domain.ToString() + TEXT("::") + Record.TextId.ToString();
+					if (const FString* Existing = TextSources.Find(Identity))
+					{
+						OutError = FString::Printf(TEXT("Localization key '%s' is shared by '%s' and '%s'."), *Identity, **Existing, *Source);
+						return false;
+					}
+					TextSources.Add(Identity, Source);
+				}
+			}
+		}
+		return true;
+	}
 }
 
 bool FTerDialogueCompiler::CompileRuleSet(
 	const FTerDialogueRuleSet& RuleSet,
 	TArray<FTerDialogueCompileOutput>& OutResults,
-	FString& OutError)
+	FString& OutError,
+	FNKMLocalizationPublishTransaction* Transaction)
 {
+	FNKMLocalizationPublishTransaction LocalTransaction;
+	FNKMLocalizationPublishTransaction& Publication = Transaction ? *Transaction : LocalTransaction;
 	OutResults.Reset();
+	if (!Publication.Begin(OutError)) { return false; }
+	if (!ValidateDialogueOwnership(RuleSet, OutError)) { return false; }
 	TMap<FString, FString> SourceByGeneratedPath;
 	TArray<TPair<const FTerDialogueRule*, FString>> PendingSources;
 	for (const FTerDialogueRule& Rule : RuleSet.Rules)
@@ -1425,16 +1545,18 @@ bool FTerDialogueCompiler::CompileRuleSet(
 	for (const TPair<const FTerDialogueRule*, FString>& PendingSource : PendingSources)
 	{
 		FTerDialogueCompileOutput& Result = OutResults.Add_GetRef(
-			CompileFile(*PendingSource.Key, PendingSource.Value));
+			CompileFile(*PendingSource.Key, PendingSource.Value, &Publication));
 		if (Result.Result == ETerDialogueCompileResult::Failed)
 		{
 			bAllSucceeded = false;
+			break;
 		}
 	}
 	if (!bAllSucceeded)
 	{
 		OutError = TEXT("One or more dialogue sources failed to compile.");
 	}
+	if (bAllSucceeded) { bAllSucceeded = LocalTransaction.Commit(&OutError); }
 	return bAllSucceeded;
 }
 
@@ -1443,7 +1565,8 @@ bool FTerDialogueCompiler::CompileSource(
 	const int32 RuleIndex,
 	const FString& SourcePath,
 	FTerDialogueCompileOutput& OutResult,
-	FString& OutError)
+	FString& OutError,
+	FNKMLocalizationPublishTransaction* Transaction)
 {
 	if (!RuleSet.Rules.IsValidIndex(RuleIndex))
 	{
@@ -1452,6 +1575,7 @@ bool FTerDialogueCompiler::CompileSource(
 	}
 
 	const FString RequestedSource = TerDialogueCompilerPrivate::ResolveProjectPath(SourcePath);
+	if (!ValidateDialogueOwnership(RuleSet, OutError)) { return false; }
 	TMap<FString, FString> SourceByGeneratedPath;
 	bool bRegistered = false;
 	for (int32 CurrentRuleIndex = 0; CurrentRuleIndex < RuleSet.Rules.Num(); ++CurrentRuleIndex)
@@ -1488,7 +1612,7 @@ bool FTerDialogueCompiler::CompileSource(
 		return false;
 	}
 
-	OutResult = CompileFile(RuleSet.Rules[RuleIndex], RequestedSource);
+	OutResult = CompileFile(RuleSet.Rules[RuleIndex], RequestedSource, Transaction);
 	if (OutResult.Result == ETerDialogueCompileResult::Failed)
 	{
 		OutError = OutResult.Error;

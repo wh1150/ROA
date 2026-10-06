@@ -1,0 +1,61 @@
+#pragma once
+
+#include "Components/ActorComponent.h"
+#include "Engine/HitResult.h"
+#include "TerAttackTraceTypes.h"
+#include "TerAttackTraceComponent.generated.h"
+
+class USceneComponent;
+class UAnimNotifyState;
+class UTerAttackTraceData;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerAttackTraceHitDelegate, const FHitResult&, HitResult);
+
+UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
+class TERGAME_API UTerAttackTraceComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UTerAttackTraceComponent();
+
+	UFUNCTION(BlueprintCallable, Category="Combat|Attack Trace")
+	void SetWeaponMesh(USceneComponent* InWeaponMesh);
+
+	UFUNCTION(BlueprintPure, Category="Combat|Attack Trace")
+	bool IsTracing() const { return bTracing; }
+
+	UPROPERTY(BlueprintAssignable, Category="Combat|Attack Trace")
+	FTerAttackTraceHitDelegate OnTraceHit;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Attack Trace")
+	FTerAttackTraceDebugSettings DebugSettings;
+
+	// Only one interval is active. The source keeps other Notify States from updating or ending it.
+	bool StartTrace(UTerAttackTraceData* InTraceData, UAnimNotifyState* Source = nullptr,
+		const FVector& InBaseOffset = FVector::ZeroVector, const FVector& InTipOffset = FVector::ZeroVector);
+	void UpdateTrace(UAnimNotifyState* Source = nullptr);
+	void EndTrace(UAnimNotifyState* Source = nullptr);
+
+protected:
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+private:
+	bool GetBladePositions(FVector& Base, FVector& Tip) const;
+	void DrawTraceDebug(const FVector& Base, const FVector& Tip, const TArray<FVector>& CurrentPoints) const;
+	void ResetTrace();
+
+	UPROPERTY(Transient)
+	TWeakObjectPtr<USceneComponent> WeaponMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerAttackTraceData> TraceData;
+
+	TArray<FVector> PreviousPoints;
+	TSet<TWeakObjectPtr<AActor>> HitActors;
+	TWeakObjectPtr<UAnimNotifyState> ActiveSource;
+	FVector BaseOffset = FVector::ZeroVector;
+	FVector TipOffset = FVector::ZeroVector;
+	uint32 TraceRevision = 0;
+	bool bTracing = false;
+};

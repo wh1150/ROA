@@ -2,9 +2,11 @@
 
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/PackageName.h"
 #include "NKMLocalizationSettings.h"
 #include "Serialization/Csv/CsvParser.h"
 #include "UObject/UnrealType.h"
+#include "Engine/DataTable.h"
 
 namespace
 {
@@ -16,7 +18,7 @@ namespace
 		FNKMLocalizationResult& OutResult)
 	{
 		const FString Id = RawId.TrimStartAndEnd();
-		if (Id.IsEmpty())
+		if (Id.IsEmpty() || FName(*Id).IsNone())
 		{
 			OutResult.AddError(TEXT("NKMLOC_RECORD_ID_EMPTY"), FString::Printf(TEXT("Record ID is empty at %s."), *SourceLocation));
 			return false;
@@ -120,8 +122,35 @@ namespace
 			OutId = StringProperty->GetPropertyValue(Value);
 			return true;
 		}
+		if (const FNumericProperty* Numeric = CastField<FNumericProperty>(Property); Numeric && Numeric->IsInteger())
+		{ OutId = Numeric->GetNumericPropertyValueToString(Value); return true; }
 		return false;
 	}
+
+	class FNKMDataTableRecordProvider final : public INKMLocalizationRecordProvider
+	{
+	public:
+		explicit FNKMDataTableRecordProvider(const FNKMTextBindingProfile& InProfile) : Profile(InProfile) {}
+		virtual bool EnumerateRecords(TArray<FNKMLocalizationRecord>& OutRecords, FNKMLocalizationResult& Result) const override
+		{
+			UDataTable* Table = Cast<UDataTable>(Profile.RecordDataTable.TryLoad());
+			if (!Table || !Table->GetRowStruct() || Table->GetPackage()->IsDirty() || !FPackageName::DoesPackageExist(Table->GetPackage()->GetName()))
+			{ Result.AddError(TEXT("NKMLOC_RECORD_DATATABLE"), TEXT("Record DataTable must exist and be saved: ") + Profile.RecordDataTable.ToString()); return false; }
+			TSet<FString> Ids;
+			TArray<FName> Names = Table->GetRowNames();
+			Names.Sort(FNameLexicalLess());
+			for (const FName Name : Names)
+			{
+				FString Id = Name.ToString();
+				if (!Profile.RecordIdProperty.IsNone() && !ReadRecordId(Table->GetRowStruct(), Table->GetRowMap().FindChecked(Name), Profile.RecordIdProperty, Id))
+				{ Result.AddError(TEXT("NKMLOC_RECORD_ID_PROPERTY"), TEXT("Cannot read DataTable ID field: ") + Profile.RecordIdProperty.ToString()); continue; }
+				AddUniqueRecord(Id, Table->GetPathName() + TEXT(":") + Name.ToString(), Ids, OutRecords, Result);
+			}
+			return !Result.HasErrors();
+		}
+	private:
+		FNKMTextBindingProfile Profile;
+	};
 
 	class FNKMReflectedMapRecordProvider final : public INKMLocalizationRecordProvider
 	{
@@ -184,11 +213,44 @@ namespace
 	};
 }
 
+bool FNKMLocalizationRecordProviderFactory::ReadDataTableTextColumns(const FNKMTextBindingProfile& Profile,
+	const TMap<FName, FName>& Columns, TMap<FName, TMap<FName, FString>>& Texts, FNKMLocalizationResult& Result)
+{
+	Texts.Reset();
+	TArray<FNKMLocalizationRecord> Records;
+	if (!FNKMDataTableRecordProvider(Profile).EnumerateRecords(Records, Result)) { return false; }
+	UDataTable* Table = Cast<UDataTable>(Profile.RecordDataTable.ResolveObject());
+	TMap<FName, const FProperty*> Properties;
+	for (const auto& Column : Columns)
+	{
+		const FProperty* Property = FindFProperty<FProperty>(Table->GetRowStruct(), Column.Value);
+		if (!Profile.Fields.ContainsByPredicate([&](const auto& Field) { return Field.FieldName == Column.Key; })
+			|| !Property || Property->ArrayDim != 1 || (!CastField<FStrProperty>(Property) && !CastField<FTextProperty>(Property)))
+		{ Result.AddError(TEXT("NKMLOC_AUTHOR_COLUMN"), TEXT("Choose an FString/FText source column for a configured field: ") + Column.Key.ToString() + TEXT(" <- ") + Column.Value.ToString()); return false; }
+		Properties.Add(Column.Key, Property);
+	}
+	for (const auto& Row : Table->GetRowMap())
+	{
+		FString Id = Row.Key.ToString();
+		if (!Profile.RecordIdProperty.IsNone()) { ReadRecordId(Table->GetRowStruct(), Row.Value, Profile.RecordIdProperty, Id); }
+		auto& Fields = Texts.Add(FName(*Id.TrimStartAndEnd()));
+		for (const auto& Property : Properties)
+		{
+			const void* Value = Property.Value->ContainerPtrToValuePtr<void>(Row.Value);
+			const auto* String = CastField<FStrProperty>(Property.Value);
+			Fields.Add(Property.Key, String ? String->GetPropertyValue(Value)
+				: CastFieldChecked<FTextProperty>(Property.Value)->GetPropertyValue(Value).BuildSourceString());
+		}
+	}
+	return true;
+}
+
 TUniquePtr<INKMLocalizationRecordProvider> FNKMLocalizationRecordProviderFactory::Create(
 	const FNKMTextBindingProfile& Profile,
 	const FString& CsvOverride,
 	FNKMLocalizationResult& OutResult)
 {
+	if (!Profile.RecordDataTable.IsNull() && CsvOverride.IsEmpty()) { return MakeUnique<FNKMDataTableRecordProvider>(Profile); }
 	FString CsvPath = CsvOverride.TrimStartAndEnd();
 	if (CsvPath.IsEmpty())
 	{

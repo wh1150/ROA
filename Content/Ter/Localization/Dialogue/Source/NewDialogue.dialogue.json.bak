@@ -1,0 +1,40 @@
+{
+	"schemaVersion": 5,
+	"dialogueId": "NewDialogue",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.482111B04FF9F650D47591BBD8DF2AB0"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.482111B04FF9F650D47591BBD8DF2AB0",
+			"type": "Line",
+			"speakerId": "fef",
+			"text":
+			{
+				"textId": "Text.482111B04FF9F650D47591BBD8DF2AB0",
+				"source": "qweqw"
+			},
+			"presentation":
+			{
+				"emotion": "Ter.Dialogue.Emotion",
+				"presentationCue": "Ter.Dialogue.Presentation",
+				"enterMotion": "Ter.Dialogue.Motion.Enter",
+				"textFormat": "Plain"
+			},
+			"next": "Node.End"
+		}
+	]
+}

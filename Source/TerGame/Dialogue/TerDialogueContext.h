@@ -31,7 +31,7 @@ struct TERGAME_API FTerDialogueDiagnostic
 	GENERATED_BODY()
 
 	UPROPERTY(BlueprintReadOnly, Category="Dialogue")
-	FName ArgumentName;
+	FString ArgumentName;
 
 	UPROPERTY(BlueprintReadOnly, Category="Dialogue")
 	FText Message;
@@ -115,6 +115,7 @@ public:
 		FText& OutError) const override;
 
 private:
+	friend class UTerDialogueRunner;
 	UPROPERTY(Transient)
 	TMap<FName, FNKMTextFormatArgument> Values;
 };
@@ -147,6 +148,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Dialogue")
 	UObject* GetActionHandler() const { return ActionHandler; }
 
+	/** Session-local state; does not grant abilities or modify the player's ASC. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Dialogue")
+	FGameplayTagContainer DialogueTags;
+
 	bool ResolveArguments(
 		const TArray<FTerDialogueFormatBinding>& Bindings,
 		TArray<FNKMTextFormatArgument>& OutArguments,
@@ -159,6 +164,7 @@ public:
 		TArray<FTerDialogueDiagnostic>& OutDiagnostics) const;
 
 private:
+	friend class UTerDialogueRunner;
 	UPROPERTY(Transient)
 	TMap<FName, TObjectPtr<UObject>> Providers;
 

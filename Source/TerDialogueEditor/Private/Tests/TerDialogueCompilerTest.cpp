@@ -94,13 +94,13 @@ bool FTerDialogueRuleSetTest::RunTest(const FString& Parameters)
 	FString AssetPath;
 	TestTrue(TEXT("Deterministic output path builds"), FTerDialogueCompiler::BuildOutputAssetPath(
 		RuleSet.Rules[0],
-		TEXT("Content/Ter/Dialogue/Source/Chapter01/Intro.dialogue.json"),
+		RuleSet.Rules[0].SourceRoot / TEXT("Chapter01/Intro.dialogue.json"),
 		AssetPath,
 		Error));
 	TestEqual(
 		TEXT("Project rule flattens source directories and strips .dialogue"),
 		AssetPath,
-		FString(TEXT("/Game/Ter/Localization/Dialogue/Scripts/PDA_TerDialogue_Intro.PDA_TerDialogue_Intro")));
+		RuleSet.Rules[0].OutputAssetRoot / (RuleSet.Rules[0].AssetNamePrefix + TEXT("Intro.") + RuleSet.Rules[0].AssetNamePrefix + TEXT("Intro")));
 	return true;
 }
 
@@ -329,13 +329,13 @@ bool FTerDialogueChoicePinTest::RunTest(const FString& Parameters)
 	Graph->AddNode(ChoiceNode, false, false);
 	ChoiceNode->AllocateDefaultPins();
 
-	TestEqual(TEXT("Legacy generated Choice TextId is migrated"),
+	TestEqual(TEXT("Legacy generated Choice TextId is retained until explicit translation-preserving migration"),
 		ChoiceNode->Choices[0].TextId,
-		FName(TEXT("Node._0123456789ABCDEF0123456789ABCDEF.Text_01")));
+		FName(TEXT("Node.0123456789ABCDEF0123456789ABCDEF.Text.01")));
 	TestEqual(TEXT("Custom Choice TextId is preserved"),
 		ChoiceNode->Choices[1].TextId,
 		FName(TEXT("Choice.Decline")));
-	TestEqual(TEXT("Migration is reported once"), ChoiceNode->GetLegacyChoiceTextIdMigrationCount(), 1);
+	TestEqual(TEXT("Loading does not silently migrate localization identity"), ChoiceNode->GetLegacyChoiceTextIdMigrationCount(), 0);
 	TestNotNull(TEXT("First choice has a stable output pin"),
 		ChoiceNode->GetOutputPin(UTerDialogueEdGraphNode::MakeChoicePinName(TEXT("Option.Accept"))));
 	TestNotNull(TEXT("Second choice has a stable output pin"),
@@ -418,6 +418,21 @@ bool FTerDialogueChoicePinTest::RunTest(const FString& Parameters)
 			MigratedJson, RemigratedJson, RemigratedCount, MigrationError));
 	TestEqual(TEXT("Repeated Choice JSON migration is a no-op"), RemigratedCount, 0);
 	TestEqual(TEXT("No-op migration preserves the source byte-for-byte"), RemigratedJson, MigratedJson);
+	const FString LegacyLine = TEXT(R"JSON({"nodes":[{"type":"Line","text":{"textId":"Text.0123456789ABCDEF0123456789ABCDEF","source":"Hello"}},{"type":"Line","text":{"textId":"Text.Custom","source":"Custom"}}]})JSON");
+	TestTrue(TEXT("Numeric GUID Line key migrates"), UTerDialogueEdGraphNode::MigrateLegacyChoiceTextIdsInJson(
+		LegacyLine, MigratedJson, MigratedCount, MigrationError));
+	TestEqual(TEXT("Only auto GUID key migrated"), MigratedCount, 1);
+	TestTrue(TEXT("Line GUID segment gets G prefix"), MigratedJson.Contains(TEXT("Text.G0123456789ABCDEF0123456789ABCDEF")));
+	TestTrue(TEXT("Custom Line key preserved"), MigratedJson.Contains(TEXT("Text.Custom")));
+	for (int32 Index = 0; Index < 64; ++Index)
+	{
+		UTerDialogueEdGraphNode* Generated = NewObject<UTerDialogueEdGraphNode>(Graph);
+		Generated->NodeType = ETerDialogueNodeType::Line;
+		Generated->PostPlacedNewNode();
+		Table.Entries = {{Generated->TextId.ToString(), TEXT("Hello"), {}}};
+		FNKMLocalizationResult GeneratedResult;
+		TestTrue(TEXT("Generated Line GUID key always validates"), FNKMLocalizationValidator::Validate(Document, GeneratedResult));
+	}
 	return true;
 }
 
@@ -425,6 +440,39 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FTerDialogueCompilerParseTest,
 	"Ter.Dialogue.Compiler.ParsesSchemaV4",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerDialogueExtendedPoliciesTest,
+	"Ter.Dialogue.Compiler.ParsesMessageActionsAndTimedPolicy",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerDialogueExtendedPoliciesTest::RunTest(const FString& Parameters)
+{
+	FTerDialogueRule Rule;
+	Rule.Id = TEXT("PolicyTest");
+	Rule.SchemaPath = TEXT("Config/Dialogue/TerDialogue.schema.json");
+	Rule.LocalizationDomain = TEXT("Ter.Dialogue");
+	const FString Source = TEXT(R"JSON({"schemaVersion":5,"dialogueId":"PolicyTest","entryNodeId":"Entry","nodes":[
+		{"nodeId":"Entry","type":"Entry","next":"Branch"},
+		{"nodeId":"Branch","type":"Branch","cases":[{"caseId":"HasState","condition":{"source":"DialogueContextTags","type":"GameplayTag","tag":"Ter.Dialogue.Emotion.Happy"},"target":"Line"}],"default":"End"},
+		{"nodeId":"Line","type":"Line","speakerId":"Guide","text":{"textId":"Text.G0123456789ABCDEF0123456789ABCDEF","source":"Hello"},"advancePolicy":"Timed","minimumDisplaySeconds":1,"next":"Action"},
+		{"nodeId":"Action","type":"Action","actionTag":"Ter.Dialogue.Action.Request","waitPolicy":"WaitForCompletion","timeoutSeconds":3,"next":"End"},
+		{"nodeId":"End","type":"End"}]})JSON");
+	UTerDialogueScriptDataAsset* Asset = NewObject<UTerDialogueScriptDataAsset>();
+	TArray<FName> Speakers;
+	TArray<FTerDialogueLocalizationSourceRecord> Records;
+	FString Error;
+	const bool bParsed = FTerDialogueCompiler::ParseSource(Source, Rule, *Asset, Speakers, Records, Error);
+	TestTrue(TEXT("New policies parse"), bParsed);
+	if (!bParsed) { AddError(Error); return false; }
+	TestEqual(TEXT("Context source persists"), Asset->Nodes[1].BranchCases[0].Condition.Source, ETerDialogueConditionSource::DialogueContextTags);
+	TestEqual(TEXT("Timed policy persists"), Asset->Nodes[2].AdvancePolicy, ETerDialogueAdvancePolicy::Timed);
+	TestEqual(TEXT("Message tag persists"), Asset->Nodes[3].ActionTag, FGameplayTag(TerDialogueTags::Action_Request));
+	TestEqual(TEXT("Wait policy persists"), Asset->Nodes[3].ActionWaitPolicy, ETerDialogueActionWaitPolicy::WaitForCompletion);
+	TestEqual(TEXT("Timeout persists"), Asset->Nodes[3].ActionTimeoutSeconds, 3.0f);
+	const FString Invalid = Source.Replace(TEXT("\"minimumDisplaySeconds\":1"), TEXT("\"minimumDisplaySeconds\":0"));
+	TestFalse(TEXT("Timed zero duration rejected at compilation"), FTerDialogueCompiler::ParseSource(Invalid, Rule, *Asset, Speakers, Records, Error));
+	return true;
+}
 
 bool FTerDialogueCompilerParseTest::RunTest(const FString& Parameters)
 {
@@ -795,6 +843,9 @@ bool FTerDialogueFormatBindingCompilerTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Provider id compiles"), Asset->Nodes[1].FormatBindings[0].ProviderId, FName(TEXT("BP_TestProvider")));
 	TestEqual(TEXT("Integer type compiles"), Asset->Nodes[1].FormatBindings[1].ArgumentType,
 		ENKMTextFormatArgumentType::Integer);
+	TestTrue(TEXT("Format argument types are carried into localization records"), LocalizationRecords[0].ArgumentTypes.FindChecked(TEXT("Count")) == ENKMTextFormatArgumentType::Integer);
+	const FString WrongModifier = Source.Replace(TEXT("{Count}|plural(one=item,other=items)"), TEXT("{Count}|gender(he,she,they)"));
+	TestFalse(TEXT("Compiler rejects a numeric binding feeding gender"), FTerDialogueCompiler::ParseSource(WrongModifier, Rule, *Asset, SpeakerIds, LocalizationRecords, Error));
 
 	const FString MismatchedSource = Source.Replace(TEXT("\"name\": \"Count\""), TEXT("\"name\": \"Other\""));
 	Asset = NewObject<UTerDialogueScriptDataAsset>();

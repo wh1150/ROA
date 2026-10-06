@@ -7,6 +7,7 @@ DEFINE_LOG_CATEGORY(LogTer);
 DEFINE_LOG_CATEGORY(LogTerExperience);
 DEFINE_LOG_CATEGORY(LogTerAbilitySystem);
 DEFINE_LOG_CATEGORY(LogTerTeams);
+DEFINE_LOG_CATEGORY(LogTerDialogue);
 
 FString GetClientServerContextString(UObject* ContextObject)
 {

@@ -24,6 +24,10 @@ void UTerAbilitySet::GiveToAbilitySystem(UTerAbilitySystemComponent* AbilitySyst
 		{
 			const int32 AbilityLevel = FMath::Max(1, AbilityEntry.AbilityLevel);
 			FGameplayAbilitySpec AbilitySpec(AbilityEntry.Ability, AbilityLevel, INDEX_NONE, SourceObject);
+			if (AbilityEntry.InputTag.IsValid())
+			{
+				AbilitySpec.GetDynamicSpecSourceTags().AddTag(AbilityEntry.InputTag);
+			}
 			AbilitySystemComponent->GiveAbility(AbilitySpec);
 		}
 	}
