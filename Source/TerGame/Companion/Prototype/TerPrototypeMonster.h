@@ -9,6 +9,7 @@
 class ATerSuget;
 class APawn;
 class UPrimitiveComponent;
+class UTerScannableComponent;
 class USphereComponent;
 class UStaticMeshComponent;
 
@@ -38,6 +39,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Prototype")
 	TObjectPtr<USphereComponent> DisengageRange;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Prototype")
+	TObjectPtr<UTerScannableComponent> ScannableComponent;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Prototype")
 	FLinearColor PrototypeColor = FLinearColor(0.9f, 0.02f, 0.02f);

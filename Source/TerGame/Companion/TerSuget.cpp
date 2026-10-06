@@ -2,10 +2,11 @@
 
 #include "Companion/TerSuget.h"
 
-#include "Companion/TerCompanionInterestSource.h"
+#include "Companion/TerCompanionInterestComponent.h"
 #include "Companion/TerCompanionMovementComponent.h"
 #include "Companion/TerCompanionPeekCoverComponent.h"
 #include "Companion/TerCompanionTags.h"
+#include "Companion/Scan/TerScanComponent.h"
 #include "Animation/AnimSequence.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -20,6 +21,7 @@
 #include "Engine/Engine.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Player/TerPlayerController.h"
 
 namespace TerSugetRequestIds
 {
@@ -117,6 +119,7 @@ ATerSuget::ATerSuget(const FObjectInitializer& ObjectInitializer)
 	AddPresentation(ETerSugetPresentationState::ReturnFromCombat, Dance0Animation.Object, 10);
 
 	PeekCoverFinder = CreateDefaultSubobject<UTerCompanionPeekCoverComponent>(TEXT("PeekCoverFinder"));
+	ScanComponent = CreateDefaultSubobject<UTerScanComponent>(TEXT("ScanComponent"));
 
 	auto AddBehaviorPolicy = [this](const FGameplayTag& BehaviorTag, float Priority, float MinimumActiveTime)
 	{
@@ -139,6 +142,31 @@ ATerSuget::ATerSuget(const FObjectInitializer& ObjectInitializer)
 		NSLOCTEXT("TerSuget", "IdleLine2", "잠깐만... 너무 빠르잖아."),
 		NSLOCTEXT("TerSuget", "IdleLine3", "이 근처엔 아무것도 없겠지...?"),
 	};
+}
+
+bool ATerSuget::CanScan() const
+{
+	return GetActiveBehaviorTag() != TerCompanionTags::Behavior_Investigate;
+}
+
+void ATerSuget::SetCompanionLeader(AActor* NewLeader)
+{
+	if (ATerPlayerController* PreviousLeaderController = RegisteredLeaderController.Get())
+	{
+		PreviousLeaderController->UnregisterActiveSuget(this);
+	}
+	RegisteredLeaderController.Reset();
+
+	Super::SetCompanionLeader(NewLeader);
+
+	APawn* LeaderPawn = Cast<APawn>(NewLeader);
+	ATerPlayerController* NewController = LeaderPawn ? LeaderPawn->GetController<ATerPlayerController>()
+		: Cast<ATerPlayerController>(NewLeader);
+	if (NewController)
+	{
+		NewController->RegisterActiveSuget(this);
+		RegisteredLeaderController = NewController;
+	}
 }
 
 void ATerSuget::OnConstruction(const FTransform& Transform)
@@ -226,6 +254,17 @@ void ATerSuget::BeginPlay()
 	const float DialogueDelay = FMath::FRandRange(IdleDialogueDelayRange.X, IdleDialogueDelayRange.Y);
 	NextIdleDialogueAt = GetWorld()->GetTimeSeconds() + DialogueDelay;
 	SetPresentationState(ETerSugetPresentationState::Idle);
+}
+
+void ATerSuget::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (ATerPlayerController* LeaderController = RegisteredLeaderController.Get())
+	{
+		LeaderController->UnregisterActiveSuget(this);
+	}
+	RegisteredLeaderController.Reset();
+
+	Super::EndPlay(EndPlayReason);
 }
 
 void ATerSuget::Tick(float DeltaSeconds)
@@ -393,7 +432,7 @@ void ATerSuget::NoticeInteractable(AActor* Interactable, FVector InterestLocatio
 	InterestRequest.BehaviorTag = TerCompanionTags::Behavior_Investigate;
 	InterestRequest.TargetActor = Interactable;
 	InterestRequest.TargetLocation = InterestLocation;
-	InterestRequest.bUseTargetLocation = true;
+	InterestRequest.bUseTargetLocation = true; 
 	SubmitBehaviorRequest(InterestRequest);
 }
 
@@ -1189,14 +1228,12 @@ bool ATerSuget::IsInsideFollowHoldArea() const
 
 FVector ATerSuget::GetCurrentInterestLocation() const
 {
-	if (IsValid(InterestTarget) &&
-		InterestTarget->GetClass()->ImplementsInterface(UTerCompanionInterestSource::StaticClass()))
+	if (IsValid(InterestTarget))
 	{
-		const FVector InterfaceLocation =
-			ITerCompanionInterestSource::Execute_GetCompanionInterestLocation(InterestTarget, this);
-		if (!InterfaceLocation.IsNearlyZero() || InterestTarget->GetActorLocation().IsNearlyZero())
+		if (const UTerCompanionInterestComponent* InterestComponent =
+			InterestTarget->FindComponentByClass<UTerCompanionInterestComponent>())
 		{
-			return InterfaceLocation;
+			return InterestComponent->GetCompanionInterestLocation();
 		}
 	}
 

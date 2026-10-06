@@ -11,6 +11,8 @@ class USkeletalMeshComponent;
 class UStaticMeshComponent;
 class UTexture2D;
 class UAnimSequence;
+class UTerScanComponent;
+class ATerPlayerController;
 
 /** Visual situations are more detailed than the shared companion behavior tags. */
 UENUM(BlueprintType)
@@ -68,6 +70,14 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Suget|Visual")
 	USkeletalMeshComponent* GetSugetMesh() const { return SugetMesh; }
 
+	UFUNCTION(BlueprintPure, Category="Ter|Suget|Scan")
+	UTerScanComponent* GetScanComponent() const { return ScanComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Suget|Scan")
+	bool CanScan() const;
+
+	virtual void SetCompanionLeader(AActor* NewLeader) override;
+
 	/** Apply editable appearance settings without modifying shared material assets. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Suget|Appearance")
 	void ApplyAppearance();
@@ -85,7 +95,7 @@ public:
 	UFUNCTION(BlueprintImplementableEvent, Category="Ter|Suget|Presentation")
 	void OnPresentationStateChanged(ETerSugetPresentationState NewState);
 
-	/** Explicit hook for an interaction system that does not use TerCompanionInterestSource overlaps. */
+	/** Explicit hook for an interaction system that does not use TerCompanionInterestComponent overlaps. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Suget")
 	void NoticeInteractable(AActor* Interactable, FVector InterestLocation);
 
@@ -135,6 +145,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Suget|Visual")
 	TObjectPtr<UStaticMeshComponent> SugetSpeech;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Suget|Scan")
+	TObjectPtr<UTerScanComponent> ScanComponent;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Appearance")
 	FLinearColor BodyColor = FLinearColor(0.940625f, 0.940625f, 0.940625f, 1.0f);
 
@@ -170,6 +183,7 @@ protected:
 	bool bMouthSpeaking = false;
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void HandleActiveBehaviorChanged(const FTerCompanionBehaviorRequest& PreviousRequest,
 		const FTerCompanionBehaviorRequest& NewRequest) override;
 	virtual void HandleInterestSourceDetected(AActor* InterestActor, const FVector& InterestLocation) override;
@@ -335,4 +349,6 @@ private:
 	FTimerHandle StartledTimerHandle;
 	FTimerHandle ServiceReactionTimerHandle;
 	FTimerHandle EncounterRecoveryTimerHandle;
+
+	TWeakObjectPtr<ATerPlayerController> RegisteredLeaderController;
 };

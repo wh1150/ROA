@@ -2,7 +2,8 @@
 
 #include "Companion/Prototype/TerPrototypeTreasure.h"
 
-#include "Components/SceneComponent.h"
+#include "Companion/Scan/TerScannableComponent.h"
+#include "Companion/TerCompanionInterestComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
@@ -33,18 +34,18 @@ ATerPrototypeTreasure::ATerPrototypeTreasure()
 		CubeMesh->SetMaterial(0, BasicMaterial.Object);
 	}
 
-	InterestPoint = CreateDefaultSubobject<USceneComponent>(TEXT("InterestPoint"));
+	InterestPoint = CreateDefaultSubobject<UTerCompanionInterestComponent>(TEXT("InterestPoint"));
 	InterestPoint->SetupAttachment(CubeMesh);
 	InterestPoint->SetRelativeLocation(FVector(0.0f, 0.0f, 100.0f));
+
+	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("Scannable"));
+	ScannableComponent->SetScannableInfo(
+		NSLOCTEXT("TerScan", "PrototypeTreasureName", "보물상자"),
+		NSLOCTEXT("TerScan", "PrototypeTreasureDescription", "스캔 가능한 테스트용 보물상자"));
 }
 
 void ATerPrototypeTreasure::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
 	CubeMesh->SetVectorParameterValueOnMaterials(TEXT("Color"), FVector(PrototypeColor));
-}
-
-FVector ATerPrototypeTreasure::GetCompanionInterestLocation_Implementation(const ATerCompanion* Companion) const
-{
-	return InterestPoint->GetComponentLocation();
 }

@@ -2,7 +2,7 @@
 
 #include "Companion/TerCompanion.h"
 
-#include "Companion/TerCompanionInterestSource.h"
+#include "Companion/TerCompanionInterestComponent.h"
 #include "Companion/TerCompanionMovementComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/SphereComponent.h"
@@ -61,16 +61,27 @@ void ATerCompanion::BeginPlay()
 	AwarenessSphere->SetWorldScale3D(FVector::OneVector);
 	AwarenessSphere->SetSphereRadius(AwarenessRadius);
 
-	if (!CompanionLeader.IsValid())
+	AActor* InitialLeader = CompanionLeader.Get();
+	if (!IsValid(InitialLeader))
 	{
-		if (const UWorld* World = GetWorld())
+		AActor* CompanionOwner = GetOwner();
+		if (const APlayerController* OwningController = Cast<APlayerController>(CompanionOwner))
+		{
+			InitialLeader = OwningController->GetPawn();
+		}
+		else if (APawn* OwningPawn = Cast<APawn>(CompanionOwner))
+		{
+			InitialLeader = OwningPawn;
+		}
+		else if (const UWorld* World = GetWorld(); World && World->GetNetMode() == NM_Standalone)
 		{
 			if (const APlayerController* PlayerController = World->GetFirstPlayerController())
 			{
-				CompanionLeader = PlayerController->GetPawn();
+				InitialLeader = PlayerController->GetPawn();
 			}
 		}
 	}
+	SetCompanionLeader(InitialLeader);
 
 	// Include sources already overlapping when this companion starts play.
 	TArray<AActor*> OverlappingActors;
@@ -78,7 +89,7 @@ void ATerCompanion::BeginPlay()
 	for (AActor* Actor : OverlappingActors)
 	{
 		if (IsValid(Actor) && Actor != this &&
-			Actor->GetClass()->ImplementsInterface(UTerCompanionInterestSource::StaticClass()))
+			Actor->FindComponentByClass<UTerCompanionInterestComponent>())
 		{
 			PendingInterestSources.Add(Actor);
 		}
@@ -163,7 +174,7 @@ void ATerCompanion::HandleAwarenessBeginOverlap(UPrimitiveComponent* OverlappedC
 	UPrimitiveComponent* OtherComponent, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
 {
 	if (!IsValid(OtherActor) || OtherActor == this ||
-		!OtherActor->GetClass()->ImplementsInterface(UTerCompanionInterestSource::StaticClass()))
+		!OtherActor->FindComponentByClass<UTerCompanionInterestComponent>())
 	{
 		return;
 	}
@@ -184,7 +195,8 @@ void ATerCompanion::CheckPendingInterestSources()
 	for (auto It = PendingInterestSources.CreateIterator(); It; ++It)
 	{
 		AActor* Actor = It->Get();
-		if (!IsValid(Actor) || !AwarenessSphere->IsOverlappingActor(Actor))
+		if (!IsValid(Actor) || !AwarenessSphere->IsOverlappingActor(Actor) ||
+			!Actor->FindComponentByClass<UTerCompanionInterestComponent>())
 		{
 			It.RemoveCurrent();
 			continue;
@@ -210,12 +222,12 @@ void ATerCompanion::CheckPendingInterestSources()
 		{
 			continue;
 		}
-		FVector InterestLocation = ITerCompanionInterestSource::Execute_GetCompanionInterestLocation(Actor, this);
-		if (InterestLocation.IsNearlyZero() && !Actor->GetActorLocation().IsNearlyZero())
+		const UTerCompanionInterestComponent* InterestComponent = Actor->FindComponentByClass<UTerCompanionInterestComponent>();
+		if (!InterestComponent)
 		{
-			InterestLocation = Actor->GetActorLocation();
+			continue;
 		}
-		HandleInterestSourceDetected(Actor, InterestLocation);
+		HandleInterestSourceDetected(Actor, InterestComponent->GetCompanionInterestLocation());
 	}
 }
 

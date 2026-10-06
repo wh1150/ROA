@@ -27,7 +27,7 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	UFUNCTION(BlueprintCallable, Category="Ter|Companion")
-	void SetCompanionLeader(AActor* NewLeader);
+	virtual void SetCompanionLeader(AActor* NewLeader);
 
 	UFUNCTION(BlueprintPure, Category="Ter|Companion")
 	AActor* GetCompanionLeader() const { return CompanionLeader.Get(); }

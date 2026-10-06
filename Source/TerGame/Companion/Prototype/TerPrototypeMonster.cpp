@@ -2,6 +2,7 @@
 
 #include "Companion/Prototype/TerPrototypeMonster.h"
 
+#include "Companion/Scan/TerScannableComponent.h"
 #include "Companion/TerSuget.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -52,6 +53,11 @@ ATerPrototypeMonster::ATerPrototypeMonster()
 	DisengageRange->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
 	DisengageRange->SetGenerateOverlapEvents(true);
 	DisengageRange->OnComponentEndOverlap.AddDynamic(this, &ThisClass::HandleDisengageEndOverlap);
+
+	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("Scannable"));
+	ScannableComponent->SetScannableInfo(
+		NSLOCTEXT("TerScan", "PrototypeMonsterName", "몬스터"),
+		NSLOCTEXT("TerScan", "PrototypeMonsterDescription", "스캔 가능한 테스트용 몬스터"));
 }
 
 void ATerPrototypeMonster::BeginPlay()
