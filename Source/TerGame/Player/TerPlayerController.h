@@ -10,6 +10,7 @@ class UTerAbilitySystemComponent;
 class UTerInputConfig;
 class UTerLockOnComponent;
 class UTerTargetInfoWidget;
+class ATerSuget;
 
 /**
  * Ter PlayerController. Registers the input config mappings per possession and
@@ -29,6 +30,12 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|AbilitySystem")
 	UTerAbilitySystemComponent* GetTerAbilitySystemComponent() const;
+
+	UFUNCTION(BlueprintPure, Category="Ter|Companion")
+	ATerSuget* GetActiveSuget() const { return ActiveSuget; }
+
+	void RegisterActiveSuget(ATerSuget* Suget);
+	void UnregisterActiveSuget(ATerSuget* Suget);
 
 protected:
 	virtual void BeginPlay() override;
@@ -67,7 +74,11 @@ private:
 	void Input_AbilityInputTagPressed(FGameplayTag InputTag);
 	void Input_AbilityInputTagReleased(FGameplayTag InputTag);
 	void Input_LockOn();
+	void Input_Scan();
 
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
 	TObjectPtr<const UTerInputConfig> InputConfig;
+
+	UPROPERTY(Transient, BlueprintReadOnly, Category="Ter|Companion", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<ATerSuget> ActiveSuget;
 };
