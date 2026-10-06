@@ -10,6 +10,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Player/Data/TerCharacterMovementProfile.h"
 #include "Player/TerPlayerTags.h"
+#include "System/TerRandomLibrary.h"
 #include "UObject/UObjectGlobals.h"
 
 const UTerCharacterMovementProfile* UTerCharacterMovementComponent::GetLocomotionData() const
@@ -78,7 +79,7 @@ void UTerCharacterMovementComponent::SetSprintRequested(bool bRequested)
 bool UTerCharacterMovementComponent::StartDash(const FVector& Direction, float Speed, float Duration,
 	const UCurveFloat* SpeedCurve)
 {
-	if (!HasValidData() || !IsMovingOnGround() || bIsDashing ||
+	if (!HasValidData() || !IsMovingOnGround() || bIsDashing || GetDashCharges() <= 0 ||
 		Speed <= 0.0f || Duration <= 0.0f || Direction.GetSafeNormal2D().IsNearlyZero())
 	{
 		return false;
@@ -87,6 +88,7 @@ bool UTerCharacterMovementComponent::StartDash(const FVector& Direction, float S
 	const FRotator FacingRotation(0.0, CharacterOwner->GetActorRotation().Yaw, 0.0);
 	const FVector LocalDirection = FacingRotation.UnrotateVector(DashDirection);
 	DashLocalDirection = FVector2D(LocalDirection.X, LocalDirection.Y);
+	DashAnimationIndex = UTerRandomLibrary::RandomIndexExcluding(GetLocomotionData()->DashAnimationCount, DashAnimationIndex);
 	DashBaseSpeed = Speed;
 	DashSpeedCurve = SpeedCurve;
 	DashSpeed = Speed * (SpeedCurve ? SpeedCurve->GetFloatValue(0.0f) : 1.0f);
@@ -94,6 +96,15 @@ bool UTerCharacterMovementComponent::StartDash(const FVector& Direction, float S
 	DashTimeRemaining = Duration;
 	DashStartTime = GetWorld()->GetTimeSeconds();
 	bIsDashing = true;
+	const float RechargeTime = GetLocomotionData()->DashRechargeTime;
+	if (RechargeTime > 0.0f)
+	{
+		if (UsedDashCharges == 0)
+		{
+			DashRechargeTimeRemaining = RechargeTime;
+		}
+		++UsedDashCharges;
+	}
 	SetSprintRequested(false);
 	CharacterOwner->ConsumeMovementInputVector();
 	return true;
@@ -117,6 +128,37 @@ void UTerCharacterMovementComponent::EndDash(bool bRequestSprint)
 	const bool bSprintHeld = InputComponent && SprintInputAction &&
 		InputComponent->GetBoundActionValue(SprintInputAction).Get<bool>();
 	SetSprintRequested(bRequestSprint && bSprintHeld);
+}
+
+int32 UTerCharacterMovementComponent::GetDashCharges() const
+{
+	const UTerCharacterMovementProfile* Data = GetLocomotionData();
+	return FMath::Max(0, Data->DashMaxCharges - (Data->DashRechargeTime > 0.0f ? UsedDashCharges : 0));
+}
+
+void UTerCharacterMovementComponent::UpdateDashCharges(float DeltaTime)
+{
+	if (UsedDashCharges == 0)
+	{
+		return;
+	}
+	const float RechargeTime = GetLocomotionData()->DashRechargeTime;
+	if (RechargeTime <= 0.0f)
+	{
+		UsedDashCharges = 0;
+		DashRechargeTimeRemaining = 0.0f;
+		return;
+	}
+	DashRechargeTimeRemaining -= DeltaTime;
+	while (UsedDashCharges > 0 && DashRechargeTimeRemaining <= 0.0f)
+	{
+		--UsedDashCharges;
+		DashRechargeTimeRemaining += RechargeTime;
+	}
+	if (UsedDashCharges == 0)
+	{
+		DashRechargeTimeRemaining = 0.0f;
+	}
 }
 
 float UTerCharacterMovementComponent::GetDashProgress() const
@@ -200,6 +242,7 @@ void UTerCharacterMovementComponent::ClearStateTags()
 void UTerCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	FActorComponentTickFunction* ThisTickFunction)
 {
+	UpdateDashCharges(DeltaTime);
 	// Keep input-dependent policy updates before Super consumes the pending input vector.
 	if (LocomotionInputComponent.IsValid() && HasValidData() && !ShouldSkipUpdate(DeltaTime))
 	{

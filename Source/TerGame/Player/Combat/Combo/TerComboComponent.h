@@ -50,6 +50,8 @@ public:
 	UFUNCTION(BlueprintPure, Category="Combat|Combo")
 	int32 GetComboIndex() const { return AttackHistory.Num(); }
 
+	FGameplayAbilitySpecHandle GetPendingAbility() const { return PendingAbility; }
+
 	UFUNCTION(BlueprintCallable, Category="Combat|Combo")
 	void ResetCombo();
 

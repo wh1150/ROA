@@ -29,11 +29,21 @@ void UTerAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCo
 	{
 		Movement->EndAttackRotation();
 	}
-	if (!MeshComp || !MeshComp->GetOwner() || !TraceData)
+	if (!MeshComp || !MeshComp->GetOwner())
 	{
 		return;
 	}
 	UTerAttackTraceComponent* Component = FindTraceComponent(MeshComp);
+	if (!TraceData)
+	{
+#if !UE_BUILD_SHIPPING
+		if (Component)
+		{
+			Component->StartTrace(TraceData, this, BaseOffset, TipOffset);
+		}
+#endif
+		return;
+	}
 #if WITH_EDITOR
 	if (MeshComp->GetWorld() && MeshComp->GetWorld()->WorldType == EWorldType::EditorPreview)
 	{
@@ -44,6 +54,7 @@ void UTerAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCo
 		}
 		if (Component->IsTracing())
 		{
+			Component->StartTrace(TraceData, this, BaseOffset, TipOffset);
 			return;
 		}
 		UMeshComponent* PreviewWeapon = nullptr;
@@ -62,9 +73,12 @@ void UTerAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCo
 		Component->SetWeaponMesh(PreviewWeapon);
 	}
 #endif
-	if (Component && !Component->IsTracing())
+	if (Component)
 	{
-		Component->DebugSettings = DebugSettings;
+		if (!Component->IsTracing())
+		{
+			Component->DebugSettings = DebugSettings;
+		}
 		Component->StartTrace(TraceData, this, BaseOffset, TipOffset);
 	}
 }

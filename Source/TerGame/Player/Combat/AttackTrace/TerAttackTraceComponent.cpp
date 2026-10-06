@@ -9,6 +9,11 @@
 #include "GameFramework/Actor.h"
 #include "TerAttackTraceData.h"
 
+#if !UE_BUILD_SHIPPING
+#include "Player/Combat/Combo/TerComboComponent.h"
+#include "Player/Component/TerPlayerDebugComponent.h"
+#endif
+
 UTerAttackTraceComponent::UTerAttackTraceComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
@@ -16,8 +21,23 @@ UTerAttackTraceComponent::UTerAttackTraceComponent()
 
 void UTerAttackTraceComponent::SetWeaponMesh(USceneComponent* InWeaponMesh)
 {
+#if !UE_BUILD_SHIPPING
+	if (bTracing)
+	{
+		RecordTraceDebug(TEXT("Aborted: weapon mesh reset"));
+	}
+#endif
 	ResetTrace();
 	WeaponMesh = InWeaponMesh;
+}
+
+void UTerAttackTraceComponent::ResetDebugHitCounts()
+{
+#if !UE_BUILD_SHIPPING
+	DebugHitCount = 0;
+	DebugDuplicateHitCount = 0;
+	DebugTraceResult = TEXT("Waiting for trace");
+#endif
 }
 
 bool UTerAttackTraceComponent::GetBladePositions(FVector& Base, FVector& Tip) const
@@ -42,6 +62,34 @@ bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAni
 		InTraceData->BaseSocket == InTraceData->TipSocket || InTraceData->SampleCount < 2 ||
 		!FMath::IsFinite(InTraceData->TraceRadius) || InTraceData->TraceRadius <= 0.0f)
 	{
+#if !UE_BUILD_SHIPPING
+		FString Reason;
+		if (bTracing)
+		{
+			Reason = TEXT("another trace interval is active");
+		}
+		else if (!InTraceData)
+		{
+			Reason = TEXT("TraceData is missing");
+		}
+		else if (InTraceData->BaseSocket.IsNone() || InTraceData->TipSocket.IsNone())
+		{
+			Reason = TEXT("base or tip socket name is empty");
+		}
+		else if (InTraceData->BaseSocket == InTraceData->TipSocket)
+		{
+			Reason = TEXT("base and tip socket names are identical");
+		}
+		else if (InTraceData->SampleCount < 2)
+		{
+			Reason = TEXT("SampleCount must be at least 2");
+		}
+		else
+		{
+			Reason = TEXT("TraceRadius must be finite and positive");
+		}
+		RecordTraceDebug(TEXT("Start rejected: ") + Reason);
+#endif
 		return false;
 	}
 	TraceData = InTraceData;
@@ -50,6 +98,9 @@ bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAni
 	FVector Base, Tip;
 	if (!GetBladePositions(Base, Tip))
 	{
+#if !UE_BUILD_SHIPPING
+		RecordTraceDebug(TEXT("Start rejected: ") + GetDebugBladeFailure());
+#endif
 		ResetTrace();
 		return false;
 	}
@@ -62,6 +113,14 @@ bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAni
 	ActiveSource = Source;
 	bTracing = true;
 	++TraceRevision;
+#if !UE_BUILD_SHIPPING
+	const UTerComboComponent* Combo = GetOwner() ? GetOwner()->FindComponentByClass<UTerComboComponent>() : nullptr;
+	if (!Combo || !Combo->IsAttacking() || (GetWorld() && GetWorld()->WorldType == EWorldType::EditorPreview))
+	{
+		ResetDebugHitCounts();
+	}
+	RecordTraceDebug(TEXT("Started: ") + TraceData->GetName());
+#endif
 	return true;
 }
 
@@ -75,6 +134,9 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 	UWorld* World = GetWorld();
 	if (!World || !GetBladePositions(Base, Tip))
 	{
+#if !UE_BUILD_SHIPPING
+		RecordTraceDebug(TEXT("Aborted: ") + (World ? GetDebugBladeFailure() : FString(TEXT("world is unavailable"))));
+#endif
 		ResetTrace();
 		return;
 	}
@@ -84,6 +146,9 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerAttackTrace), false, GetOwner());
 	QueryParams.AddIgnoredActor(WeaponMesh->GetOwner());
 	const FCollisionShape Shape = FCollisionShape::MakeSphere(TraceData->TraceRadius);
+#if !UE_BUILD_SHIPPING
+	TSet<TWeakObjectPtr<AActor>> DebugDuplicateActors;
+#endif
 	for (int32 Index = 0; Index < CurrentPoints.Num(); ++Index)
 	{
 		CurrentPoints[Index] = FMath::Lerp(Base, Tip, float(Index) / (CurrentPoints.Num() - 1));
@@ -102,6 +167,21 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 				HitActors.Add(Actor);
 				NewHits.Add(Hit);
 			}
+#if !UE_BUILD_SHIPPING
+			else if (IsValid(Actor) && !DebugDuplicateActors.Contains(Actor))
+			{
+				DebugDuplicateActors.Add(Actor);
+				++DebugDuplicateHitCount;
+#if ENABLE_DRAW_DEBUG
+				if (DebugSettings.bShowTrace)
+				{
+					DrawDebugPoint(World, Hit.ImpactPoint, 8.0f, FColor::Orange, false, 0.1f);
+					DrawDebugString(World, Hit.ImpactPoint + FVector(0.0, 0.0, 24.0),
+						TEXT("Duplicate ignored: ") + Actor->GetName(), nullptr, FColor::Orange, 0.1f);
+				}
+#endif
+			}
+#endif
 		}
 	}
 	DrawTraceDebug(Base, Tip, CurrentPoints);
@@ -109,6 +189,19 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 	const uint32 CurrentRevision = TraceRevision;
 	for (const FHitResult& Hit : NewHits)
 	{
+#if !UE_BUILD_SHIPPING
+		++DebugHitCount;
+		const FString ActorName = GetNameSafe(Hit.GetActor());
+		RecordTraceDebug(TEXT("Hit: ") + ActorName);
+#if ENABLE_DRAW_DEBUG
+		if (DebugSettings.bShowTrace)
+		{
+			DrawDebugPoint(World, Hit.ImpactPoint, 12.0f, FColor::Green, false, 0.5f);
+			DrawDebugString(World, Hit.ImpactPoint + FVector(0.0, 0.0, 12.0),
+				TEXT("Hit: ") + ActorName, nullptr, FColor::Green, 0.5f);
+		}
+#endif
+#endif
 		OnTraceHit.Broadcast(Hit);
 		if (TraceRevision != CurrentRevision)
 		{
@@ -120,7 +213,7 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 void UTerAttackTraceComponent::DrawTraceDebug(const FVector& Base, const FVector& Tip,
 	const TArray<FVector>& CurrentPoints) const
 {
-#if ENABLE_DRAW_DEBUG
+#if ENABLE_DRAW_DEBUG && !UE_BUILD_SHIPPING
 	if (!DebugSettings.bShowTrace)
 	{
 		return;
@@ -160,9 +253,49 @@ void UTerAttackTraceComponent::EndTrace(UAnimNotifyState* Source)
 {
 	if (bTracing && (!Source || ActiveSource.Get() == Source))
 	{
+#if !UE_BUILD_SHIPPING
+		RecordTraceDebug(FString::Printf(TEXT("Interval ended; totals: %d hits, %d duplicate exclusions"),
+			DebugHitCount, DebugDuplicateHitCount));
+#endif
 		ResetTrace();
 	}
 }
+
+#if !UE_BUILD_SHIPPING
+FString UTerAttackTraceComponent::GetDebugBladeFailure() const
+{
+	const USceneComponent* Mesh = WeaponMesh.Get();
+	if (!Mesh)
+	{
+		return TEXT("weapon mesh is missing");
+	}
+	if (!TraceData)
+	{
+		return TEXT("TraceData is missing");
+	}
+	if (!Mesh->DoesSocketExist(TraceData->BaseSocket))
+	{
+		return TEXT("base socket is missing: ") + TraceData->BaseSocket.ToString();
+	}
+	if (!Mesh->DoesSocketExist(TraceData->TipSocket))
+	{
+		return TEXT("tip socket is missing: ") + TraceData->TipSocket.ToString();
+	}
+	return TEXT("blade positions are invalid");
+}
+
+void UTerAttackTraceComponent::RecordTraceDebug(const FString& Result)
+{
+	DebugTraceResult = Result;
+	if (AActor* Owner = GetOwner())
+	{
+		if (UTerPlayerDebugComponent* Debug = Owner->FindComponentByClass<UTerPlayerDebugComponent>())
+		{
+			Debug->RecordEvent(TEXT("Trace: ") + Result);
+		}
+	}
+}
+#endif
 
 void UTerAttackTraceComponent::ResetTrace()
 {

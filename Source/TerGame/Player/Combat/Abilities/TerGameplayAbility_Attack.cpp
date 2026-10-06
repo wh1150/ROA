@@ -11,6 +11,9 @@
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Combat/Data/TerAttackMotionData.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
+#if !UE_BUILD_SHIPPING
+#include "Player/Component/TerPlayerDebugComponent.h"
+#endif
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
@@ -74,6 +77,9 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	const FGameplayEventData* TriggerEventData)
 {
 	AActor* Avatar = ActorInfo->AvatarActor.Get();
+#if !UE_BUILD_SHIPPING
+	UTerPlayerDebugComponent* Debug = Avatar ? Avatar->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr;
+#endif
 	UTerComboComponent* Combo = Avatar ? Avatar->FindComponentByClass<UTerComboComponent>() : nullptr;
 	const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(ActorInfo->OwnerActor.Get());
 	const FTerPlayerSpec* PlayerSpec = PlayerState ? &PlayerState->GetPlayerSpec() : nullptr;
@@ -83,20 +89,48 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	if (!Combo || !AttackData || !AttackData->Montage || EquipmentSlot == ETerEquipmentSlot::None ||
 		!CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
+#if !UE_BUILD_SHIPPING
+		if (Debug)
+		{
+			const TCHAR* Reason = !Combo ? TEXT("combo component missing") :
+				!PlayerSpec ? TEXT("player spec missing") : !AttackData ? TEXT("attack data missing") :
+				!AttackData->Montage ? TEXT("montage missing") : EquipmentSlot == ETerEquipmentSlot::None ?
+				TEXT("equipment slot unresolved") : TEXT("ability commit failed");
+			Debug->RecordEvent(FString::Printf(TEXT("Attack failed: %s"), Reason));
+		}
+#endif
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
 
 	ActiveCombo = Combo;
 	ActiveEquipmentSlot = EquipmentSlot;
+#if !UE_BUILD_SHIPPING
+	if (UTerAttackTraceComponent* Trace = Avatar->FindComponentByClass<UTerAttackTraceComponent>())
+	{
+		Trace->ResetDebugHitCounts();
+	}
+#endif
 	Combo->OnTransitionReady.AddUObject(this, &ThisClass::OnTransitionReady);
 	Combo->OnCanMove.AddUObject(this, &ThisClass::OnCanMove);
 	Combo->OnMovementRequested.AddUObject(this, &ThisClass::OnMontageCancelled);
 	Combo->BeginAttack(AttackInput);
 	if (!IsActive() || ActiveCombo.Get() != Combo)
 	{
+#if !UE_BUILD_SHIPPING
+		if (Debug)
+		{
+			Debug->RecordEvent(TEXT("Attack failed: ended during setup"));
+		}
+#endif
 		return;
 	}
+#if !UE_BUILD_SHIPPING
+	if (Debug)
+	{
+		Debug->RecordEvent(FString::Printf(TEXT("Attack started: %s"), *AttackTag.ToString()));
+	}
+#endif
 	if (!SetWeaponPresentationState(Avatar, EquipmentSlot, ETerWeaponPresentationState::Action))
 	{
 		UE_LOG(LogTer, Verbose, TEXT("Could not set weapon presentation to Action for '%s'."), *AttackTag.ToString());
@@ -113,12 +147,24 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	Task->ReadyForActivation();
 	if (!IsActive() || ActiveCombo.Get() != Combo)
 	{
+#if !UE_BUILD_SHIPPING
+		if (Debug)
+		{
+			Debug->RecordEvent(TEXT("Attack failed: ended while starting montage"));
+		}
+#endif
 		return;
 	}
 	UAnimInstance* AnimInstance = ActorInfo->GetAnimInstance();
 	FAnimMontageInstance* MontageInstance = AnimInstance ? AnimInstance->GetActiveInstanceForMontage(AttackData->Montage) : nullptr;
 	if (!MontageInstance)
 	{
+#if !UE_BUILD_SHIPPING
+		if (Debug)
+		{
+			Debug->RecordEvent(TEXT("Attack failed: montage did not start"));
+		}
+#endif
 		OnMontageCancelled();
 		return;
 	}
@@ -146,6 +192,14 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 	ActiveEquipmentSlot = ETerEquipmentSlot::None;
 	UTerComboComponent* Combo = ActiveCombo.Get();
 	ActiveCombo.Reset();
+#if !UE_BUILD_SHIPPING
+	AActor* DebugAvatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
+	UTerPlayerDebugComponent* Debug = DebugAvatar ? DebugAvatar->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr;
+	if (Debug && Combo)
+	{
+		Debug->RecordEvent(bWasCancelled ? TEXT("Attack cancelled") : TEXT("Attack completed"));
+	}
+#endif
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(MontageEndTimer);
@@ -171,6 +225,12 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 		AbilitySystem->TryActivateAbility(NextAbility) && Combo->IsAttacking();
 	if (Combo && NextAbility.IsValid() && !bHandoffSucceeded)
 	{
+#if !UE_BUILD_SHIPPING
+		if (Debug)
+		{
+			Debug->RecordEvent(TEXT("Combo handoff failed"));
+		}
+#endif
 		Combo->ResetCombo();
 	}
 	if (!bHandoffSucceeded)
@@ -182,6 +242,13 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 
 void UTerGameplayAbility_Attack::OnTransitionReady()
 {
+#if !UE_BUILD_SHIPPING
+	AActor* Avatar = GetAvatarActorFromActorInfo();
+	if (UTerPlayerDebugComponent* Debug = Avatar ? Avatar->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr)
+	{
+		Debug->RecordEvent(TEXT("Combo transition requested"));
+	}
+#endif
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 }
 
