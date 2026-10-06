@@ -4,12 +4,86 @@
 #include "AbilitySystemComponent.h"
 #include "Character/TerCharacter.h"
 #include "DrawDebugHelpers.h"
+#include "Engine/World.h"
+#include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/TerPlayerActionStateMessage.h"
+#include "Player/TerPlayerTags.h"
 
 UTerPlayerDebugComponent::UTerPlayerDebugComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
+}
+
+void UTerPlayerDebugComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+#if !UE_BUILD_SHIPPING
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		ActionStateListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			TerPlayerTags::Message_Player_ActionStateChanged, this, &ThisClass::OnActionStateChanged);
+	}
+#endif
+}
+
+void UTerPlayerDebugComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	ActionStateListener.Unregister();
+	Super::EndPlay(EndPlayReason);
+}
+
+void UTerPlayerDebugComponent::RecordEvent(const FString& Event)
+{
+#if !UE_BUILD_SHIPPING
+	const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+	if (DebugMode == ETerPlayerDebugMode::Off || !Character || !Character->IsLocallyControlled() || !GetWorld())
+	{
+		return;
+	}
+	constexpr int32 MaxEvents = 20;
+	if (RecentEvents.Num() == MaxEvents)
+	{
+		RecentEvents.RemoveAt(0);
+	}
+	RecentEvents.Add(FString::Printf(TEXT("[%.2f] %s"), GetWorld()->GetTimeSeconds(), *Event));
+#endif
+}
+
+void UTerPlayerDebugComponent::RecordInput(FGameplayTag InputTag, const FString& Result)
+{
+#if !UE_BUILD_SHIPPING
+	if (DebugMode != ETerPlayerDebugMode::Off)
+	{
+		LastInputTag = InputTag;
+		LastInputResult = Result;
+		RecordEvent(FString::Printf(TEXT("Input %s: %s"), *InputTag.ToString(), *Result));
+	}
+#endif
+}
+
+void UTerPlayerDebugComponent::OnActionStateChanged(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message)
+{
+#if !UE_BUILD_SHIPPING
+	if (Message.Character != GetOwner())
+	{
+		return;
+	}
+	FGameplayTagContainer Opened = Message.Windows;
+	Opened.RemoveTags(Message.PreviousWindows);
+	FGameplayTagContainer Closed = Message.PreviousWindows;
+	Closed.RemoveTags(Message.Windows);
+	if (!Opened.IsEmpty())
+	{
+		RecordEvent(FString::Printf(TEXT("Windows opened: %s"), *Opened.ToStringSimple()));
+	}
+	if (!Closed.IsEmpty())
+	{
+		RecordEvent(FString::Printf(TEXT("Windows closed: %s"), *Closed.ToStringSimple()));
+	}
+#endif
 }
 
 void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickType,
@@ -17,7 +91,7 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-#if ENABLE_DRAW_DEBUG
+#if ENABLE_DRAW_DEBUG && !UE_BUILD_SHIPPING
 	ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
 	if (DebugMode == ETerPlayerDebugMode::Off || !Character || !Character->IsLocallyControlled())
 	{
@@ -26,6 +100,8 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 
 	const UTerComboComponent* Combo = Character->GetComboComponent();
 	const UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement();
+	const UTerAttackTraceComponent* Trace = Character->GetAttackTraceComponent();
+	UAbilitySystemComponent* AbilitySystem = Character->GetAbilitySystemComponent();
 	FString Text;
 
 	if (Combo)
@@ -34,12 +110,26 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			*Combo->GetActionState().ToString(),
 			*StaticEnum<ETerComboState>()->GetNameStringByValue(static_cast<int64>(Combo->GetComboState())),
 			Combo->GetComboIndex());
+		const FGameplayAbilitySpec* PendingSpec = AbilitySystem
+			? AbilitySystem->FindAbilitySpecFromHandle(Combo->GetPendingAbility()) : nullptr;
+		Text += FString::Printf(TEXT("Buffer: %s  Pending: %s\n"),
+			Combo->IsInputBufferOpen() ? TEXT("Open") : TEXT("Closed"),
+			PendingSpec ? *GetNameSafe(PendingSpec->Ability.Get()) : TEXT("None"));
 	}
 	if (Movement)
 	{
 		Text += FString::Printf(TEXT("Gait: %s  Speed: %.0f / %.0f\n"),
 			*StaticEnum<ETerLocomotionGait>()->GetNameStringByValue(static_cast<int64>(Movement->GetLocomotionGait())),
 			Movement->Velocity.Size2D(), Movement->MaxWalkSpeed);
+	}
+	Text += FString::Printf(TEXT("Last input: %s | %s\n"),
+		LastInputTag.IsValid() ? *LastInputTag.ToString() : TEXT("None"),
+		LastInputResult.IsEmpty() ? TEXT("None") : *LastInputResult);
+	if (Trace)
+	{
+		Text += FString::Printf(TEXT("Trace: %s  Attack hits: %d  Duplicate exclusions: %d\n%s\n"),
+			Trace->IsTracing() ? TEXT("Active") : TEXT("Idle"), Trace->GetDebugHitCount(),
+			Trace->GetDebugDuplicateHitCount(), *Trace->GetDebugTraceResult());
 	}
 
 	if (DebugMode == ETerPlayerDebugMode::Full)
@@ -61,7 +151,7 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 				*LexToString(Movement->bOrientRotationToMovement),
 				*LexToString(Movement->bUseControllerDesiredRotation));
 		}
-		if (const UAbilitySystemComponent* AbilitySystem = Character->GetAbilitySystemComponent())
+		if (AbilitySystem)
 		{
 			FGameplayTagContainer OwnedTags;
 			AbilitySystem->GetOwnedGameplayTags(OwnedTags);
@@ -76,6 +166,11 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			}
 			Text += FString::Printf(TEXT("Tags: %s\nAbilities: %s\n"),
 				*OwnedTags.ToStringSimple(), *FString::Join(ActiveAbilities, TEXT(", ")));
+		}
+		Text += TEXT("Recent combat events:\n");
+		for (const FString& Event : RecentEvents)
+		{
+			Text += Event + TEXT("\n");
 		}
 	}
 
