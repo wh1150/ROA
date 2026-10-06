@@ -1,7 +1,7 @@
 # 스게봇 SDF 표정 — 개발 진행도 및 페이즈
 
 기준일: 2026-10-06
-신규 구현 기준: P3 깜빡임과 포즈/애니메이션 편집 프레임워크까지 구현·검증했다.
+신규 구현 기준: P4 감정 전환과 포즈/애니메이션 편집 프레임워크까지 구현·검증했다.
 백업의 빌드 성공이나 문서 작성 완료를 SDF 기능 완료로 집계하지 않는다.
 
 ## 1. 현재 상태
@@ -12,17 +12,18 @@
 | 신규 SDF 기본 눈 제어 | P1 구현 | 좌우 설정·MID·보간 API 및 시뮬레이션 검증 |
 | 감정 윤곽 | P2 구현·검증 | 최종 형태 승인 대기 |
 | 수동 시간차 깜빡임 | 구현·런타임 검증 | P3, 최종 움직임은 사용자 확인 대상 |
-| 자동 깜빡임·감정 전환·시선 연출 | 미구현 | 후속 구현 범위 |
+| 감정 전환 | P4 구현·검증 | 자동화 및 실제 바이저 MID 검증 통과, 연기는 BP 직접 호출 |
+| 자동 깜빡임·시선 연출 | 미구현 | 후속 구현 범위 |
 | 신규 기획 문서 3개 | 재작성 | 기획·AI 명세·진행도를 신규 기준으로 분리 |
 | P0 정적 좌표·기본 배치 검증 | 완료 | 별도 바이저의 에디터 캡처와 Reload 확인 |
 | 런타임 기본 눈 제어 검증 | 수행 | 독립 MID·설정 변경·보간·재요청·Tick 정지 검사 |
 | 구현 범위 | 확정 | 눈만 구현, 입 제외, 아이콘 후속 |
 | 감정 전환의 깜빡임 간격 정책 | 확정 | 마지막 종료 이후 간격 충족 시 깜빡임 후 전환, 미충족 시 직접 보간 |
-| 연출 시간 및 남은 동시 요청 처리 | 미정 | 첫 요청·진행 중 깜빡임·간격 공유 범위 확인 필요 |
+| 첫 요청·동시 요청·간격 공유 | 확정 | 첫 요청 허용·진행 중 유지 후 최신 표정·감정 전환 깜빡임만 계산 |
 
 초기 기획 정리는 문서 작업이었다. 이후 P0에서 독립 검증 맵·머티리얼·Python 스크립트를 추가했다.
 이후 P1에서 C++ 기본 눈 제어를 구현하고 시뮬레이션에서 검증했다.
-수동 깜빡임과 키 기반 얼굴 애니메이션을 구현했다. 자동 깜빡임·감정 전환 정책·시선 연출은 후속이다.
+수동 깜빡임·키 기반 얼굴 애니메이션·P4 감정 전환을 구현했다. 다음 신규 기능은 P5 시선 연출이다.
 현재 소스 확인과 과거 진행 기록에 적힌 검증 결과를 구분한다.
 
 ## 2. 신규 SDF 페이즈
@@ -35,22 +36,22 @@
 | SDF P1 | 좌우 기본 눈 렌더링 | 완료 | 실제 바이저·MID 독립 제어·보간·근/원거리 캡처 확인 |
 | SDF P2 | 감정과 레퍼런스 윤곽 | 구현, 형태 승인 대기 | A~F 및 감정별 정지 포즈 비교, 자연스러운 윤곽 보간 |
 | SDF P3 | 수동 시간차 깜빡임 | 구현·검증 | 8포즈·보간·감정 복귀 통과, 시각 승인 대기 |
-| SDF P4 | 감정 전환과 짧은 연기 | 예정 | 중간 요청·반복 요청·동시 요청 정책·완료 알림 및 대표 연기 확인 |
+| SDF P4 | 감정 전환과 짧은 연기 | 구현·검증 | 첫 요청·간격·중간 요청·완료 알림 통과, BP 연기 직접 호출 |
 | SDF P5 | 독립 시선과 바운스 | 예정 | 시선 모드·좌우 독립·방향 변형·대상 소멸·감정 유지 확인 |
 | SDF P6 | BP 통합·실제 플레이 검증 | 예정 | 사용법, 저장/Reload/PIE, 다수 봇·거리별 가독성과 비용 확인 |
 
 ### 얼굴 편집기 페이즈
 
-SDF 렌더링/연출 단계와 별도로 관리한다. 다음 작업은 E2이며 SDF P4보다 먼저 진행한다.
+SDF 렌더링/연출 단계와 별도로 관리한다. E2 종합 UI/저장 검증은 P4 이후에도 남은 확인 항목이다.
 
 | 단계 | 목표 | 상태 | 완료 기준 |
 |---|---|---|---|
 | 편집기 E1 | 포즈 라이브러리·독립 미리보기·좌우 키 편집 | 구현·검증 | 빌드, 런타임 평가, Slate 드롭/이동/편집 테스트 통과 |
-| 편집기 E2 | 언리얼 기본 Sequencer 전환 | 다음 단계 | 기본 UI, 좌우 포즈 트랙, 저장/복원, 기존 애니메이션 재생 결과 유지 |
+| 편집기 E2 | 언리얼 기본 Sequencer 전환 | 구현·자동 검증 완료 | 기본 UI·변환·Undo/Redo 통과, 종합 수동 조작 및 저장/재시작 검증 남음 |
 
 E2 순서는 기본 Sequencer 삽입 → 포즈 트랙/드롭 → 저장 및 기본 편집 기능 → 회귀 검증이다.
 기존 Blink/Sad/Smile 에셋과 BP 재생 흐름을 보존하는 방식을 우선한다.
-Sequencer 전용 트랙과 데이터 연결은 아직 미구현이다. 현재 커스텀 시간축을 완료된 Sequencer로 집계하지 않는다.
+기본 Sequencer와 전용 포즈 트랙을 구현했다. 전체 수동 조작/재시작 검증은 별도 완료 기준이다.
 
 ### SDF P0
 
@@ -87,7 +88,7 @@ B/E의 물방울을 균일 축소한 같은 모양으로 대체하지 않는다.
 | 시간 설정 기준 | 확정 | 전체 길이 Blink Duration 기본 0.2초, BP 조절 |
 | 슬픔 동작 타이밍 | SDF P4 | 제공된 설구 캡처의 두 윤곽 비교 |
 | 웃음 타이밍·반복 | SDF P4 | 오른쪽 눈 포함 제공된 설구 캡처 형태 비교 |
-| 첫 요청·진행 중 깜빡임 처리·자동/수동 간격 공유 | SDF P3/P4 | 확정된 간격 판정과 단독 전환 설계 |
+| 첫 요청·진행 중 깜빡임·간격 공유 | 확정 | 첫 요청 허용·진행 중 유지·감정 전환 깜빡임만 간격 계산 |
 | 이미 제공된 캡처의 저장 위치 연결 | 시각적 승인 | 기존 첨부·파일 위치 확인, 기본 눈 연결 |
 
 미정 사항은 사람용 문서에서 결정 상태를 관리한다.
@@ -305,3 +306,186 @@ Saved 경로의 캡처는 Git 공유 파일이 아니다. 다른 환경에서는
 - 에디터가 종료된 상태여서 사용자가 후속 저장한 얼굴 에셋의 런타임 재생 검증은 이번 턴에 수행하지 않았다.
 - 다음 단계 E2 계획을 인수인계·AI 명세·진행도 세 문서에 기록했다.
 - 사용자 지시대로 원격 푸시는 하지 않는다.
+
+### 2026-10-06 — 편집기 E2 기본 Sequencer
+
+- 기존 시간축을 기본 ISequencer 위젯으로 교체했다. 좌우 포즈 구간과 양쪽 드롭 트랙을 추가했다.
+- 저장은 기존 Data Asset을 유지하며 작업용 시퀀스를 에셋으로 만들지 않는다. 런타임 코드는 변경하지 않았다.
+- 구간 시작 시간·PoseName·Blend를 기존 키와 왕복하고 커서 시각을 독립 얼굴 미리보기에 연결했다.
+- SequencerEditing 자동화 테스트 통과: 왕복·빈 트랙·보간 유지·이동·삭제·Undo/Redo·양쪽 배치·누락 포즈 거부.
+- 실제 전용 탭에서 기본 Sequencer의 툴바·포즈 구간·재생 커서와 얼굴 미리보기 표시 확인.
+- 초기 구간 로딩에서 UE 5.8 AddSection 가상 API 누락을 확인해 엔진 래퍼 호출로 수정했다.
+- 커스텀 시간축 구현/테스트를 제거하고 드래그 항목은 STerSugetPoseTile로 유지한다.
+- TerGameEditor Win64 Development 최종 빌드 성공.
+- 사용자 Blink/Sad/Smile 에셋의 복사본으로 왕복 변환 후 키 개수·이름·보간·시간 정밀도 유지 확인.
+- 기본 Sequencer 트랙 이름과 독립 얼굴 미리보기 화면 확인. GC 후에도 미리보기 액터 유지 확인.
+- 미리보기의 약한 참조를 FGCObject 참조로 교체해 에셋 로딩 중 사라지는 문제를 수정했다.
+- 전체 드래그/복사/스냅/Properties 조작의 종합 수동 검증과 실제 저장 후 재시작 검증은 남아 있다.
+
+### 2026-10-06 — P4 감정 전환
+
+- 첫 요청 깜빡임 허용, 진행 중 동작 유지 후 최신 목표 전환, 감정 깜빡임만 간격 계산으로 확정했다.
+- ExpressionBlinkInterval 기본 0.5초, 요청별 Blink Before Change 우회, 완료 델리게이트를 추가했다.
+- 기존 눈 보간·8포즈 깜빡임·애니메이션 평가를 재사용한다. 연기는 BP에서 직접 호출한다.
+- TerGameEditor Win64 Development 빌드 통과. ExpressionTransition/AnimationEvaluation 자동화 통과.
+- 실제 바이저 PIE에서 7항목 통과: 첫 요청 깜빡임·Smile/Sad 도달·간격 내 직접 보간·반복 요청 억제·연기·MID 유지.
+- Saved/SugetFace/P4_RuntimeReport.json에 샘플과 결과를 기록했다. 실제 속도의 감상은 사용자 확인 대상이다.
+- 테스트 전용 월드의 중복 초기화 오류를 수정했다. 원본 맵/얼굴 에셋에는 저장하지 않았다.
+- 최종 빌드와 ExpressionTransition 재검증 통과. BP_SugetFaceTest 컴파일 오류 0개 확인.
+- 사용자 얼굴 에셋과 E2 편집기 변경을 보존한다. 자동 깜빡임과 P5 시선은 추가하지 않았다.
+
+## 컴포넌트 작성 UI 정리 — 2026-10-06
+
+- 생성 이름·저장 함수·저장 버튼 제거, 로컬 목록과 좌우 눈 모양 Details 숨김.
+- 전용 에디터 작성 / BP 라이브러리 선택·런타임 제어로 역할 분리.
+- 이전 프리셋 데이터와 에디터 가져오기, 런타임 좌우 눈 Setter 보존.
+- 검증: TerGameEditor Win64 Development 빌드 성공.
+- BP_SugetBot / BP_SugetFaceTest 컴파일 오류 0개.
+- Ter.SugetFace.ExpressionTransition 통과: 작성용 속성/함수 제거와 런타임 전환 검증.
+- 정지 에디터 표정 선택 검사 통과. 라이브러리 연결 없이 이전 저장 포즈 11개 유지 확인.
+- 관련 Python 스크립트 문법 검사 통과. 원본 BP·맵·라이브러리 에셋은 재저장하지 않았다.
+- 사람용·AI 구현·진척 문서 3종 갱신 완료.
+
+## 감정 블링크 복귀 수정 — 2026-10-06
+
+감정 전환은 기존 표정 → 블링크 → 다음 표정으로 이어진다.
+좌우 눈의 닫힘 프레임 이후 최신 목표로 Smoothstep 보간하며, 다시 뜬 포즈와 종료 시 목표가 일치한다.
+블링크가 끝난 뒤 기존 표정으로 돌아가 별도 보간하는 단계는 제거했다.
+수동 블링크만 현재 표정으로 복귀한다. 진행 중 새 요청은 블링크를 재시작하지 않고 목표만 갱신한다.
+깜빡임 없는 전환은 기존 Interpolation Duration을 사용한다.
+
+검증 완료: TerGameEditor 빌드, Ter.SugetFace.ExpressionTransition 회귀 테스트 통과.
+실제 PIE/MID 8항목 통과: 종료 후 이전 표정 보간 없음, 다음 표정 정확 적용, 반복 요청 및 연기 재생 유지.
+결과: Saved/SugetFace/P4_RuntimeReport.json. 원본 BP·맵·얼굴 에셋에 검사 변경을 저장하지 않았다.
+
+## 랜덤 자동 깜빡임 — 2026-10-06
+
+Face > Blink > Auto의 Auto Blink Enabled는 기본 켜짐이다.
+Auto Blink Min Interval / Max Interval은 기본 2~5초이며 매 예약마다 균등 무작위로 선택한다.
+간격은 깜빡임을 마친 뒤부터 계산한다. 시작 시에도 무작위 시간을 기다린다.
+최소 0.1초로 제한하고 역전된 범위는 정렬한다. 같은 값이면 고정 간격이 된다.
+대기는 단발 월드 타이머로 처리하며 컴포넌트 Tick은 대기 때문에 켜지지 않는다.
+표정 전환·좌우 눈 보간·얼굴 애니메이션 중에는 자동 깜빡임을 건너뛰고 다음 시점을 예약한다.
+수동/감정 깜빡임이 시작하면 기존 자동 예약을 취소하고 종료 시 새 간격을 예약한다.
+자동 깜빡임은 현재 표정으로 복귀하며 감정 전환의 Expression Blink Interval을 갱신하지 않는다.
+BP의 Set Auto Blink Enabled로 런타임에 켜고 끈다. 끄더라도 진행 중 깜빡임은 마친다.
+BP로 간격만 바꾸면 다음 예약부터 적용하며, 런타임 Details 편집은 즉시 새로 예약한다.
+EndPlay에서 타이머를 해제한다. 정지 에디터에서는 자동 깜빡임을 실행하지 않는다.
+
+검증 완료: TerGameEditor 빌드 성공, BP_SugetBot / BP_SugetFaceTest 컴파일 오류 0개.
+ExpressionTransition 회귀 테스트에서 랜덤 범위·재예약·연출/보간 중 회피·비활성화·EndPlay 해제 통과.
+실제 PIE 자동 깜빡임 검사 6항목과 기존 감정 전환 8항목 통과.
+검사 범위 0.25~0.4초에서 실제 대기 간격 0.300 / 0.383 / 0.350초 확인.
+결과: Saved/SugetFace/AutoBlink_RuntimeReport.json 및 P4_RuntimeReport.json.
+
+## 애니메이션 이후 동일 표정 요청 수정 — 2026-10-06
+
+재현: 저장 표정 A_Basic → 얼굴 애니메이션 재생·교체 → A_Basic 보간 요청.
+기존 코드는 저장된 이름과 목표 눈이 같으면 성공을 반환하며 재생 중 애니메이션을 유지했다.
+실제 화면 CurveBlend=1인데 목표는 0이며, 요청 후 전환 상태도 false로 남는 것을 PIE에서 확인했다.
+SetExpressionByName의 동일 목표 조기 종료는 PlayingAnimation이 없을 때만 적용하도록 수정한다.
+재생 중 요청은 실제 표시 포즈를 시작값으로 복사하고 애니메이션을 중단해 요청 표정으로 전환한다.
+SetPresetName도 같은 경로를 사용한다. 연기 중이 아닌 반복 요청의 재시작 방지는 유지한다.
+동일 목표 복귀는 목표 변경 알림을 반복하지 않으며 실제 전환 완료 알림은 발생한다.
+
+검증 완료: 수정 전 PIE/MID에서 동일 이름 요청이 무시되는 원인 재현.
+수정 후 TerGameEditor 빌드·두 BP 컴파일·ExpressionTransition 회귀 테스트 통과.
+실제 PIE/MID 8항목 통과: 애니메이션 교체, 동일 이름 복귀, BP Setter, 다른 표정, 잘못된 이름, MID 유지.
+결과: Saved/SugetFace/AnimationExpression_RuntimeReport.json. 에디터 포즈/애니메이션 에셋은 수정하지 않았다.
+
+## Skeletal Mesh Details 변경 후 표정 복원 — 2026-10-06
+
+사용자 오류는 얼굴 애니메이션이 아니라 PIE/Simulate 중 Skeletal Mesh의 Animation 값 변경이다.
+실제 BP_SugetBot에서 AnimationData 변경으로 Face Component가 재생성되는 것을 확인했다.
+Smile 이름은 유지됐지만 LeftEye 목표와 MID CurveBlend가 1에서 Basic의 0으로 초기화됐다.
+엔진 경로: SkeletalMeshComponent::PostEditChangeProperty → ActorComponent의
+ConsolidatedPostEditChange → RerunConstructionScripts → BeginPlay → 캐시 속성 복원.
+PresetName은 나중에 복원되고 MID·비공개 보간값은 앞서 BP 기본값으로 초기화되어 서로 어긋났다.
+PostApplyToComponent에서 복원된 PresetName으로 목표 눈과 표시값을 즉시 맞추고 자동 타이머를 재예약한다.
+재생성 복원은 감정 변경/완료 알림을 발생시키지 않는다. 정지 에디터에는 실행하지 않는다.
+스켈레탈 애니메이션·엔진 코드·BP 그래프는 수정하지 않는다.
+이전 동일 이름/얼굴 애니메이션 수정은 별도 재현된 문제이며 이번 사용자 오류 원인과 구분한다.
+
+추가 원인: FaceMaterial도 BeginPlay 뒤 인스턴스 값으로 복원된다.
+실제 오류 상태에서 FaceMaterial=M_SugetFaceShapes인데 MID.Parent=M_SugetFaceProcedural이었다.
+CurveBlend=1 기록만으로는 곡선 셰이더가 사용되는지 증명할 수 없어 이전 검증이 불충분했다.
+InitializeFace는 MID 존재뿐 아니라 Parent가 현재 FaceMaterial과 일치하는지 확인한다.
+다르면 MID를 다시 생성하고 복원된 눈 설정을 적용한다. 기존 머티리얼 에셋은 수정하지 않는다.
+회귀 검증에는 MID.Parent 일치와 곡선 파라미터의 실제 존재 여부, 화면 검사를 추가한다.
+
+추가 수정 검증 완료: TerGameEditor 빌드·두 BP 컴파일·ExpressionTransition 통과.
+실제 Skeletal AnimationData 2회 변경 후 MID.Parent 일치·표정 전환 회귀 4항목 통과.
+오류 PIE에서 같은 Smile 입력의 MID 부모만 바꾸자 초승달 눈이 화면에 나타났다.
+수정 DLL 재시작 후에는 실제 바이저 MID를 RenderTarget으로 렌더링하여 곡선 눈을 확인했다.
+이미지: Saved/SugetFace/SmileShader_AfterReconstruction.png.
+
+검증 완료: TerGameEditor 빌드, BP_SugetBot·BP_SugetFaceTest 컴파일,
+Ter.SugetFace.ExpressionTransition 자동화 회귀 테스트 통과.
+L_HUDTest의 실제 BP_SugetBot에서 PIE AnimationData 변경을 두 번 수행했다.
+Smile·Sad_Curve 유지와 변경 후 Details·BP Setter 표정 전환의 4항목이 통과했다.
+검증 스크립트: Tools/SugetFace/verify_face_skeletal_animation_runtime.py.
+실제 MID 값과 바이저 슬롯 연결을 검사했으며 결과는
+Saved/SugetFace/SkeletalAnimation_RuntimeReport.json에 기록한다.
+재생성 중 깜빡임·연기의 중간 진행도는 보존하지 않고 선택된 표정으로 복원한다.
+
+## Lower Lid 추가 — 2026-10-06
+
+좌우 Eye Settings의 Eye|Lid에 LowerLidHeight, LowerLidTilt, LowerLidCurve를 추가한다.
+높이는 1에서 아랫끝으로 열리고 -1로 낮추면 아래에서 위로 가린다.
+기울기는 양수일 때 오른쪽으로 내려가며 곡률은 양수일 때 중앙이 아래로 휜다.
+기본값 1/0/0은 기존 포즈의 모양을 유지한다. Upper Lid와 독립적으로 함께 적용한다.
+공통 BlendEyes·동일 목표 비교·MID 전달에 포함하여 표정 전환과 애니메이션에서 보간한다.
+기존 표정 에디터의 구조체 Details에 자동 노출되어 라이브러리 포즈로 저장한다.
+MF_SugetEyeShapeP2와 M_SugetFaceShapes에 입력과 좌우 파라미터만 추가한다.
+기존 그래프 연결과 포즈 에셋을 유지하며 원본 머티리얼은 Saved/SugetFace/LowerLidBackup에 보관한다.
+검증 스크립트: Tools/SugetFace/verify_face_lower_lid_runtime.py.
+검증 완료: 최종 TerGameEditor 빌드·BP 2개 컴파일·ExpressionTransition 회귀 통과.
+PIE에서 Lower Lid 3개 값의 중간 보간, 동일 요청 반복 후 완료, 우측 눈 불변을 확인했다.
+실제 MID 렌더링의 아래쪽 곡선 잘림을 LowerLid_Clipped.png로 확인했다.
+기존 12개 포즈의 좌우 LowerLidHeight 기본값이 모두 1로 로드되는 것도 확인했다.
+결과: Saved/SugetFace/LowerLid_RuntimeReport.json.
+
+## 점형 포즈 타임라인 — 2026-10-06
+
+포즈마다 길이를 가진 섹션 바를 만들던 UI를 점형 Sequencer 키로 교체한다.
+좌우 눈마다 무한 섹션 하나와 FTerSugetPoseChannel을 두고 배경 바·길이 핸들을 숨긴다.
+각 키는 시각과 포즈 이름·Blend를 가진다. 양쪽 배치는 두 눈에 같은 시각의 키를 추가한다.
+같은 시각의 드롭은 기존 키를 교체한다. 포즈 목록 드래그, 기본 키 이동·삭제·Undo를 유지한다.
+기존 Data Asset의 LeftKeys/RightKeys 형식과 런타임 보간은 변경하지 않는다.
+기존 애니메이션을 열 때 자동으로 점형 키에 변환하며 저장은 기존 배열로 되돌린다.
+점 사이에 공간이 충분하면 포즈 이름을 표시한다. 키 속성은 기본 Sequencer 키 메뉴로 편집한다.
+검증 완료: TerGameEditor 최종 빌드 및 Ter.SugetFace.SequencerEditing 회귀 통과.
+기본 키 속성 생성, 키 이동·삭제·Undo/Redo, 양쪽 동시 배치를 확인했다.
+Blink/Sad/Smile 에셋의 포즈·Blend·타이밍과 편집하지 않은 배열 순서가 유지된다.
+초↔내부 프레임 변환의 반 틱 이하 오차는 변경으로 보지 않는다.
+실제 얼굴 편집기 화면에서 구간 바 대신 마름모 키와 포즈 이름을 확인했다.
+
+## 얼굴 편집기 배치 정리 — 2026-10-06
+
+STerSugetFaceEditor의 Slate 배치만 변경한다. 상단은 PoseDetails / Preview 두 영역이다.
+하단 300px은 AnimationList / NativeTimeline / PoseList 순서의 가로 Splitter다.
+AnimationDetails 생성·바인딩·갱신·멤버를 제거한다. 원본 키 데이터 및 평가기는 유지한다.
+상단 선택값에 포즈 라이브러리·편집할 애니메이션·미리볼 포즈 라벨을 붙이고 버튼 툴팁을 제공한다.
+Duration은 타임라인 위의 숫자 입력으로 유지한다. 확정 시 에셋의 Pre/PostEditChange를 호출해
+기존 비례 키 조절 및 Undo 규칙을 사용하고 Sequencer를 다시 로드한다.
+검증 완료: TerGameEditor 빌드 통과. 실제 편집기 화면에서 상단 라벨,
+왼쪽 전체 포즈 편집, 하단 좌측 애니메이션/중앙 타임라인/우측 포즈 목록,
+애니메이션 Details 제거 및 재생 길이 입력 표시를 확인했다.
+화면: Saved/Screenshots/MCP_20261006_144403.png.
+
+## 점형 타임라인 드롭·키 포즈 선택 수정 — 2026-10-06
+
+드래그 중 SequencerCore의 STrackAreaView::OnPaint가 열린 FrameRange의 끝점을 읽어
+RangeBound.h의 Type != Open assert로 종료되었다. OnAllowDrop에서 허용 여부와 별도로
+FrameNumber~FrameNumber+1의 유한 범위를 제공하여 점형 드롭 미리보기를 안전하게 그린다.
+
+기본 키 Edit는 UObject Details가 아닌 독립 구조체 Details다. GetOptions는 OuterObjects로
+함수를 찾으므로 섹션의 WeakOwningObject만 지정해도 포즈 목록을 얻지 못한다.
+FTerSugetPoseValue에 원천 애니메이션 참조를 담고 전용 구조체 속성 선택기로 해당 라이브러리의
+포즈와 None을 제공한다. 선택값은 PropertyHandle로 변경하여 기본 키 저장·Undo를 유지한다.
+시퀀스 로드/포즈 드롭 모두 원천을 설정한다. 런타임 Data Asset의 키 형식은 변경하지 않는다.
+회귀 테스트에 실제 트랙 편집기의 OnAllowDrop/OnDrop과 유한 범위, 키 목록 원천을 추가한다.
+검증 완료: TerGameEditor 빌드 및 Ter.SugetFace.SequencerEditing 통과.
+실제 TrackEditor OnAllowDrop/OnDrop 호출, 열린 입력 범위의 유한화,
+로드·드롭 키의 라이브러리 포즈 목록, 이동·삭제·Undo/Redo 및 기존 에셋 보존 확인.
+실제 마우스 드래그 및 우클릭 선택기 클릭은 미검증이며 코드 경로 회귀 검증 결과와 구분한다.

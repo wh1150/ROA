@@ -15,6 +15,9 @@ FIELDS = [
     ("upper_lid_height", "UpperLidHeight", -0.3),
     ("upper_lid_tilt", "UpperLidTilt", 0.2),
     ("upper_lid_curve", "UpperLidCurve", 0.15),
+    ("lower_lid_height", "LowerLidHeight", 0.3),
+    ("lower_lid_tilt", "LowerLidTilt", -0.2),
+    ("lower_lid_curve", "LowerLidCurve", -0.15),
 ]
 
 

@@ -79,6 +79,21 @@ struct TERGAME_API FTerSugetEyeSettings
         meta=(ClampMin="-1", ClampMax="1"))
     float UpperLidCurve = 0.0f;
 
+    // --- BP: 아랫눈꺼풀 높이. 1은 아랫끝으로 자르지 않으며 -1 쪽으로 올리면 눈이 닫힌다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Eye|Lid",
+        meta=(ClampMin="-1", ClampMax="1"))
+    float LowerLidHeight = 1.0f;
+
+    // --- BP: 아랫눈꺼풀 기울기. 양수는 화면 오른쪽으로 내려간다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Eye|Lid",
+        meta=(ClampMin="-1", ClampMax="1"))
+    float LowerLidTilt = 0.0f;
+
+    // --- BP: 아랫눈꺼풀 중앙의 휘어짐. 양수는 아래로, 음수는 위로 휘게 한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Eye|Lid",
+        meta=(ClampMin="-1", ClampMax="1"))
+    float LowerLidCurve = 0.0f;
+
     // --- BP: 눈의 발광 색상. 밝기는 Emission으로 별도 조절한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Eye")
     FLinearColor Color = FLinearColor(0.1f, 0.8f, 1.0f);

@@ -1,5 +1,6 @@
 #include "STerSugetFaceEditor.h"
-#include "STerSugetFaceTimeline.h"
+#include "STerSugetPoseTile.h"
+#include "TerSugetFaceSequencer.h"
 
 #include "AssetToolsModule.h"
 #include "Algo/Sort.h"
@@ -27,13 +28,14 @@
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSlider.h"
+#include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
 
 // 얼굴이 적용되는 실제 메시를 독립 Preview World에 복제한다. 원본 액터에는 쓰지 않는다.
-class STerSugetFacePreview final : public SEditorViewport
+class STerSugetFacePreview final : public SEditorViewport, public FGCObject
 {
 public:
     SLATE_BEGIN_ARGS(STerSugetFacePreview) {}
@@ -63,7 +65,7 @@ public:
             }
         }
         if (!SourceMesh) return false;
-        if (PreviewActor.IsValid()) PreviewActor->Destroy();
+        if (IsValid(PreviewActor)) PreviewActor->Destroy();
         AActor* Actor = Scene->GetWorld()->SpawnActor<AActor>();
         PreviewActor = Actor;
         UMeshComponent* Mesh = DuplicateObject<UMeshComponent>(SourceMesh, Actor);
@@ -92,11 +94,20 @@ public:
 
     void Apply(const FTerSugetFacePreset& Pose)
     {
-        if (!PreviewFace.IsValid()) return;
+        if (!IsValid(PreviewFace)) return;
         PreviewFace->SetEyeSettings(ETerSugetFaceEye::Left, Pose.LeftEye, false);
         PreviewFace->SetEyeSettings(ETerSugetFaceEye::Right, Pose.RightEye, false);
         Client->Invalidate();
     }
+
+    // 에셋 로딩/Sequencer 편집 중 GC가 실행되어도 독립 미리보기 액터를 유지한다.
+    virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+    {
+        Collector.AddReferencedObject(PreviewActor);
+        Collector.AddReferencedObject(PreviewFace);
+    }
+
+    virtual FString GetReferencerName() const override { return TEXT("SugetFacePreview"); }
 
 private:
     virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override
@@ -109,8 +120,8 @@ private:
 
     TUniquePtr<FPreviewScene> Scene;
     TSharedPtr<FEditorViewportClient> Client;
-    TWeakObjectPtr<AActor> PreviewActor;
-    TWeakObjectPtr<UTerSugetFaceComponent> PreviewFace;
+    TObjectPtr<AActor> PreviewActor;
+    TObjectPtr<UTerSugetFaceComponent> PreviewFace;
 };
 
 class STerSugetFaceEditor final : public SCompoundWidget, public FGCObject, public FEditorUndoClient
@@ -126,9 +137,7 @@ public:
         FPropertyEditorModule& Properties = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(
             TEXT("PropertyEditor"));
         PoseDetails = Properties.CreateDetailView(DetailsArgs);
-        AnimationDetails = Properties.CreateDetailView(DetailsArgs);
         PoseDetails->OnFinishedChangingProperties().AddSP(this, &STerSugetFaceEditor::OnEdited);
-        AnimationDetails->OnFinishedChangingProperties().AddSP(this, &STerSugetFaceEditor::OnEdited);
         ChildSlot
         [
             SNew(SVerticalBox)
@@ -137,24 +146,33 @@ public:
                 SNew(SHorizontalBox)
                 + SHorizontalBox::Slot().AutoWidth()
                 [SNew(SButton).Text(FText::FromString(TEXT("선택한 봇 가져오기")))
+                    .ToolTipText(FText::FromString(
+                        TEXT("레벨에서 선택한 봇의 얼굴을 미리보기로 복사합니다. 원본 봇은 변경하지 않습니다.")))
                     .OnClicked(this, &STerSugetFaceEditor::UseSelectedBot)]
                 + SHorizontalBox::Slot().AutoWidth()
                 [SNew(SButton).Text(FText::FromString(TEXT("새 포즈 라이브러리")))
+                    .ToolTipText(FText::FromString(TEXT("이름별 좌우 눈 모양을 저장할 새 포즈 라이브러리 에셋을 만듭니다.")))
                     .OnClicked(this, &STerSugetFaceEditor::NewLibrary)]
                 + SHorizontalBox::Slot().AutoWidth()
                 [SNew(SButton).Text(FText::FromString(TEXT("새 얼굴 애니메이션")))
+                    .ToolTipText(FText::FromString(TEXT("현재 라이브러리를 사용하는 빈 얼굴 애니메이션 에셋을 만듭니다.")))
                     .OnClicked(this, &STerSugetFaceEditor::NewAnimation)]
                 + SHorizontalBox::Slot().AutoWidth()
                 [SNew(SButton).Text(FText::FromString(TEXT("에셋 저장")))
+                    .ToolTipText(FText::FromString(TEXT("편집 중인 포즈 라이브러리와 얼굴 애니메이션을 저장합니다.")))
                     .OnClicked(this, &STerSugetFaceEditor::SaveAssets)]
             ]
             + SVerticalBox::Slot().AutoHeight()
             [
                 SNew(SHorizontalBox)
+                + SHorizontalBox::Slot().AutoWidth().Padding(6, 0)
+                [SNew(STextBlock).Text(FText::FromString(TEXT("포즈 라이브러리")))]
                 + SHorizontalBox::Slot().FillWidth(1)
                 [SNew(SObjectPropertyEntryBox).AllowedClass(UTerSugetFaceLibrary::StaticClass())
                     .ObjectPath(this, &STerSugetFaceEditor::LibraryPath)
                     .OnObjectChanged(this, &STerSugetFaceEditor::ChooseLibrary)]
+                + SHorizontalBox::Slot().AutoWidth().Padding(6, 0)
+                [SNew(STextBlock).Text(FText::FromString(TEXT("편집할 애니메이션")))]
                 + SHorizontalBox::Slot().FillWidth(1)
                 [SNew(SObjectPropertyEntryBox).AllowedClass(UTerSugetFaceAnimation::StaticClass())
                     .ObjectPath(this, &STerSugetFaceEditor::AnimationPath)
@@ -163,43 +181,38 @@ public:
             + SVerticalBox::Slot().AutoHeight()
             [
                 SNew(SHorizontalBox)
+                + SHorizontalBox::Slot().AutoWidth().Padding(6, 0)
+                [SNew(STextBlock).Text(FText::FromString(TEXT("미리볼 포즈")))]
                 + SHorizontalBox::Slot().FillWidth(1)
                 [SAssignNew(PoseCombo, SComboBox<TSharedPtr<FString>>).OptionsSource(&PoseNames)
                     .OnGenerateWidget(this, &STerSugetFaceEditor::PoseRow)
                     .OnSelectionChanged(this, &STerSugetFaceEditor::SelectPose)
                     [SNew(STextBlock).Text(this, &STerSugetFaceEditor::SelectedPoseText)]]
                 + SHorizontalBox::Slot().FillWidth(1)
-                [SAssignNew(NameInput, SEditableTextBox).HintText(FText::FromString(TEXT("저장 이름")))]
+                [SAssignNew(NameInput, SEditableTextBox)
+                    .HintText(FText::FromString(TEXT("복제할 새 포즈 이름")))]
                 + SHorizontalBox::Slot().AutoWidth()
                 [SNew(SButton).Text(FText::FromString(TEXT("현재 포즈 복제")))
+                    .ToolTipText(FText::FromString(
+                        TEXT("현재 미리보기 포즈를 새 이름으로 복제합니다. 기존 이름은 덮어쓰지 않습니다.")))
                     .OnClicked(this, &STerSugetFaceEditor::CapturePose)]
                 + SHorizontalBox::Slot().AutoWidth()
                 [SNew(SButton).Text(FText::FromString(TEXT("기존 프리셋 가져오기")))
+                    .ToolTipText(FText::FromString(
+                        TEXT("가져온 봇의 기존 프리셋을 라이브러리로 복사합니다. 같은 이름은 유지합니다.")))
                     .OnClicked(this, &STerSugetFaceEditor::ImportPresets)]
             ]
             + SVerticalBox::Slot().FillHeight(1)
             [
                 SNew(SSplitter)
-                + SSplitter::Slot().Value(0.2f)
+                + SSplitter::Slot().Value(0.4f)
                 [
                     SNew(SVerticalBox)
                     + SVerticalBox::Slot().AutoHeight()
-                    [SNew(STextBlock).Text(FText::FromString(TEXT("포즈 목록 · 타임라인으로 드래그")))]
-                    + SVerticalBox::Slot().FillHeight(1)
-                    [SAssignNew(PoseList, SListView<TSharedPtr<FString>>).ListItemsSource(&PoseNames)
-                        .OnGenerateRow(this, &STerSugetFaceEditor::PoseListRow)]
-                    + SVerticalBox::Slot().AutoHeight()
-                    [SNew(SButton).Text(FText::FromString(TEXT("애니메이션 목록 새로고침")))
-                        .OnClicked(this, &STerSugetFaceEditor::RefreshAnimations)]
-                    + SVerticalBox::Slot().FillHeight(1)
-                    [SAssignNew(AnimationList, SListView<TSharedPtr<FAssetData>>)
-                        .ListItemsSource(&AnimationAssets)
-                        .OnGenerateRow(this, &STerSugetFaceEditor::AnimationRow)
-                        .OnSelectionChanged(this, &STerSugetFaceEditor::SelectAnimation)]
+                    [SNew(STextBlock).Text(FText::FromString(TEXT("페이스 포즈 편집")))]
+                    + SVerticalBox::Slot().FillHeight(1)[PoseDetails.ToSharedRef()]
                 ]
-                + SSplitter::Slot().Value(0.25f)[PoseDetails.ToSharedRef()]
-                + SSplitter::Slot().Value(0.3f)[SAssignNew(Preview, STerSugetFacePreview)]
-                + SSplitter::Slot().Value(0.25f)[AnimationDetails.ToSharedRef()]
+                + SSplitter::Slot().Value(0.6f)[SAssignNew(Preview, STerSugetFacePreview)]
             ]
             + SVerticalBox::Slot().AutoHeight()
             [
@@ -216,6 +229,13 @@ public:
                 + SHorizontalBox::Slot().AutoWidth()
                 [SNew(SButton).Text(FText::FromString(TEXT("깜빡임 키 채우기")))
                     .OnClicked(this, &STerSugetFaceEditor::CreateBlinkKeys)]
+                + SHorizontalBox::Slot().AutoWidth().Padding(8, 0)
+                [SNew(STextBlock).Text(FText::FromString(TEXT("재생 길이(초)")))]
+                + SHorizontalBox::Slot().AutoWidth()
+                [SNew(SNumericEntryBox<float>).MinDesiredValueWidth(70).MinValue(0.001f)
+                    .Value(this, &STerSugetFaceEditor::AnimationDuration)
+                    .OnValueCommitted(this, &STerSugetFaceEditor::SetAnimationDuration)
+                    .ToolTipText(FText::FromString(TEXT("전체 길이를 변경하면 모든 키 시각도 같은 비율로 조절합니다.")))]
                 + SHorizontalBox::Slot().FillWidth(1)
                 [SNew(SSlider).Value(this, &STerSugetFaceEditor::TimelinePosition)
                     .OnValueChanged(this, &STerSugetFaceEditor::Scrub)]
@@ -223,10 +243,41 @@ public:
                 [SNew(STextBlock).Text(this, &STerSugetFaceEditor::TimeText)]
             ]
             + SVerticalBox::Slot().AutoHeight()
-            [SNew(STerSugetFaceTimeline).Animation(this, &STerSugetFaceEditor::TimelineAnimation)
-                .Position(this, &STerSugetFaceEditor::TimelineTime)
-                .OnChanged(this, &STerSugetFaceEditor::OnTimelineEdited)
-                .OnScrub(this, &STerSugetFaceEditor::ScrubSeconds)]
+            [
+                SNew(SBox).HeightOverride(300)
+                [
+                    SNew(SSplitter)
+                    + SSplitter::Slot().Value(0.18f)
+                    [
+                        SNew(SVerticalBox)
+                        + SVerticalBox::Slot().AutoHeight()
+                        [SNew(SButton).Text(FText::FromString(TEXT("애니메이션 목록 새로고침")))
+                            .ToolTipText(FText::FromString(
+                                TEXT("모든 얼굴 애니메이션을 다시 찾습니다. 선택하면 편집 대상으로 열립니다.")))
+                            .OnClicked(this, &STerSugetFaceEditor::RefreshAnimations)]
+                        + SVerticalBox::Slot().FillHeight(1)
+                        [SAssignNew(AnimationList, SListView<TSharedPtr<FAssetData>>)
+                            .ListItemsSource(&AnimationAssets)
+                            .OnGenerateRow(this, &STerSugetFaceEditor::AnimationRow)
+                            .OnSelectionChanged(this, &STerSugetFaceEditor::SelectAnimation)]
+                    ]
+                    + SSplitter::Slot().Value(0.64f)
+                    [SAssignNew(NativeTimeline, STerSugetFaceSequencer)
+                        .OnChanged(this, &STerSugetFaceEditor::OnTimelineEdited)
+                        .OnInvalid(this, &STerSugetFaceEditor::OnInvalidTimeline)
+                        .OnScrub(this, &STerSugetFaceEditor::ScrubSeconds)]
+                    + SSplitter::Slot().Value(0.18f)
+                    [
+                        SNew(SVerticalBox)
+                        + SVerticalBox::Slot().AutoHeight()
+                        [SNew(STextBlock).Text(FText::FromString(TEXT("포즈 목록 · 타임라인으로 드래그")))]
+                        + SVerticalBox::Slot().FillHeight(1)
+                        [SAssignNew(PoseList, SListView<TSharedPtr<FString>>)
+                            .ListItemsSource(&PoseNames)
+                            .OnGenerateRow(this, &STerSugetFaceEditor::PoseListRow)]
+                    ]
+                ]
+            ]
             + SVerticalBox::Slot().AutoHeight()
             [SNew(STextBlock).Text(this, &STerSugetFaceEditor::StatusText)]
         ];
@@ -261,19 +312,11 @@ public:
         if (!bSuccess) return;
         RefreshNames();
         PoseDetails->ForceRefresh();
+        NativeTimeline->LoadAnimation(Animation);
         OnTimelineEdited();
     }
 
     virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
-
-    virtual void Tick(const FGeometry& Geometry, double CurrentTime, float DeltaTime) override
-    {
-        SCompoundWidget::Tick(Geometry, CurrentTime, DeltaTime);
-        if (!bPlaying || !Animation) return;
-        Position = FMath::Min(Position + DeltaTime, FMath::Max(0.001f, Animation->Duration));
-        EvaluatePreview();
-        if (Position >= Animation->Duration) bPlaying = false;
-    }
 
     virtual void AddReferencedObjects(FReferenceCollector& Collector) override
     {
@@ -352,6 +395,11 @@ private:
 
     FReply SaveAssets()
     {
+        if (Animation && !NativeTimeline->SaveToAnimation())
+        {
+            Status = TEXT("포즈 이름/시간 범위를 확인하세요. 잘못된 Sequencer 편집은 저장하지 않습니다.");
+            return FReply::Handled();
+        }
         TArray<UPackage*> Packages;
         if (Library) Packages.AddUnique(Library->GetOutermost());
         if (Animation) Packages.AddUnique(Animation->GetOutermost());
@@ -375,9 +423,8 @@ private:
     void ChooseAnimation(const FAssetData& Asset)
     {
         Animation = Cast<UTerSugetFaceAnimation>(Asset.GetAsset());
-        AnimationDetails->SetObject(Animation);
-        bPlaying = false;
         Position = 0;
+        NativeTimeline->LoadAnimation(Animation);
         if (Animation) ChooseLibrary(FAssetData(Animation->Library));
     }
 
@@ -390,7 +437,7 @@ private:
         }
         const FScopedTransaction Transaction(FText::FromString(TEXT("Import Suget Face Presets")));
         Library->Modify();
-        for (const auto& Pose : SourceFace->ExpressionPresets)
+        for (const auto& Pose : SourceFace->GetLegacyExpressionPresets())
         {
             if (!Library->Poses.Contains(Pose.Key)) Library->Poses.Add(Pose.Key, Pose.Value);
         }
@@ -462,8 +509,8 @@ private:
 
     void PreviewNamedPose(FName Name)
     {
+        NativeTimeline->Stop();
         SelectedName = Name;
-        bPlaying = false;
         ApplySelectedPose();
     }
 
@@ -480,19 +527,18 @@ private:
         if (Asset.IsValid()) ChooseAnimation(*Asset);
     }
 
-    UTerSugetFaceAnimation* TimelineAnimation() const { return Animation; }
-    float TimelineTime() const { return Position; }
-
     void OnTimelineEdited()
     {
-        bPlaying = false;
-        AnimationDetails->ForceRefresh();
         EvaluatePreview();
+    }
+
+    void OnInvalidTimeline()
+    {
+        Status = TEXT("키 시각을 재생 길이 안에 놓고 포즈 이름을 확인하세요. 저장 원본은 유지됩니다.");
     }
 
     void ScrubSeconds(float Time)
     {
-        bPlaying = false;
         Position = Time;
         EvaluatePreview();
     }
@@ -505,8 +551,8 @@ private:
     void SelectPose(TSharedPtr<FString> Name, ESelectInfo::Type Selection)
     {
         if (!Name.IsValid()) return;
+        NativeTimeline->Stop();
         SelectedName = FName(**Name);
-        bPlaying = false;
         ApplySelectedPose();
     }
 
@@ -524,17 +570,14 @@ private:
     void OnEdited(const FPropertyChangedEvent& Event)
     {
         RefreshNames();
-        const bool bAnimationEdited = Event.MemberProperty
-            && Event.MemberProperty->GetOwnerClass() == UTerSugetFaceAnimation::StaticClass();
-        if (bPlaying || bAnimationEdited) EvaluatePreview();
+        if (NativeTimeline->IsPlaying()) EvaluatePreview();
         else ApplySelectedPose();
     }
 
     FReply TogglePlay()
     {
         if (!Animation) return FReply::Handled();
-        bPlaying = !bPlaying;
-        if (bPlaying && Position >= Animation->Duration) Position = 0;
+        NativeTimeline->TogglePlay();
         return FReply::Handled();
     }
 
@@ -579,7 +622,7 @@ private:
                 Keys.Add(Key);
             }
         }
-        AnimationDetails->ForceRefresh();
+        NativeTimeline->LoadAnimation(Animation);
         EvaluatePreview();
         return FReply::Handled();
     }
@@ -599,15 +642,41 @@ private:
         Key.PoseName = SelectedName;
         TArray<FTerSugetFaceKey>& Keys = bRight ? Animation->RightKeys : Animation->LeftKeys;
         Keys.Add(Key);
-        AnimationDetails->ForceRefresh();
+        NativeTimeline->LoadAnimation(Animation);
         EvaluatePreview();
         return FReply::Handled();
     }
 
+    TOptional<float> AnimationDuration() const
+    {
+        return Animation ? TOptional<float>(Animation->Duration) : TOptional<float>();
+    }
+
+    // 전체 길이 변경은 기존 에셋의 비례 시간 조절 규칙과 Undo를 그대로 사용한다.
+    void SetAnimationDuration(float Value, ETextCommit::Type Commit)
+    {
+        if (!Animation || !FMath::IsFinite(Value)) return;
+        Value = FMath::Max(0.001f, Value);
+        if (FMath::IsNearlyEqual(Animation->Duration, Value)) return;
+        const FScopedTransaction Transaction(FText::FromString(TEXT("Set Suget Animation Duration")));
+        FProperty* Property = FindFProperty<FProperty>(
+            UTerSugetFaceAnimation::StaticClass(), TEXT("Duration"));
+        Animation->Modify();
+        UObject* EditedAsset = Animation;
+        EditedAsset->PreEditChange(Property);
+        Animation->Duration = Value;
+        FPropertyChangedEvent Event(Property, EPropertyChangeType::ValueSet);
+        EditedAsset->PostEditChangeProperty(Event);
+        NativeTimeline->LoadAnimation(Animation);
+        Position = FMath::Clamp(Position, 0.0f, Value);
+        NativeTimeline->SetTime(Position);
+        EvaluatePreview();
+    }
+
     void Scrub(float Value)
     {
-        bPlaying = false;
         Position = Animation ? Value * FMath::Max(0.001f, Animation->Duration) : 0;
+        NativeTimeline->SetTime(Position);
         EvaluatePreview();
     }
 
@@ -639,14 +708,13 @@ private:
     FTerSugetFacePreset CurrentPose;
     FName SelectedName;
     FString Status;
-    bool bPlaying = false;
     float Position = 0;
     TArray<TSharedPtr<FString>> PoseNames;
     TSharedPtr<SComboBox<TSharedPtr<FString>>> PoseCombo;
     TSharedPtr<SEditableTextBox> NameInput;
     TSharedPtr<IDetailsView> PoseDetails;
-    TSharedPtr<IDetailsView> AnimationDetails;
     TSharedPtr<STerSugetFacePreview> Preview;
+    TSharedPtr<STerSugetFaceSequencer> NativeTimeline;
     TSharedPtr<SListView<TSharedPtr<FString>>> PoseList;
     TArray<TSharedPtr<FAssetData>> AnimationAssets;
     TSharedPtr<SListView<TSharedPtr<FAssetData>>> AnimationList;

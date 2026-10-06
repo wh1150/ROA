@@ -41,6 +41,15 @@ float lidSlope = (lidTilt - 2.0 * lidCurve * x) * size.y / size.x;
 float lidDistance = (lidY - local.y) * size.y / sqrt(1.0 + lidSlope * lidSlope);
 d = max(d, lidDistance);
 
+// The lower lid keeps the area above its curve, independently of the upper lid.
+float lowerTilt = clamp(LowerLidTilt, -1.0, 1.0);
+float lowerCurve = clamp(LowerLidCurve, -1.0, 1.0);
+float lowerY = clamp(LowerLidHeight, -1.0, 1.0) + lowerTilt * x
+    + lowerCurve * (1.0 - x * x);
+float lowerSlope = (lowerTilt - 2.0 * lowerCurve * x) * size.y / size.x;
+float lowerDistance = (local.y - lowerY) * size.y / sqrt(1.0 + lowerSlope * lowerSlope);
+d = max(d, lowerDistance);
+
 // Warp/ellipse/lens distances are approximations; pixel derivatives keep edges antialiased.
 float aa = clamp(fwidth(d), 0.00001, 0.01);
 return 1.0 - smoothstep(-aa, aa, d);

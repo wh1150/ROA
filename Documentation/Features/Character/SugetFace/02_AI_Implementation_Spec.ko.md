@@ -25,7 +25,7 @@
 음성·몸·네트워크는 이번 범위 밖이다.
 AI 감정 판단은 외부에서 수행하며 컴포넌트는 전달받은 연출 요청만 처리한다.
 사용자 답변이 필요한 항목은 사람용 문서의 미정 표에 모은다.
-미정 FPS·동작 타이밍·첫 요청 및 진행 중 깜빡임의 처리 정책을 임의로 확정하지 않는다.
+미정 동작 타이밍은 임의로 확정하지 않는다. 첫 요청·진행 중 깜빡임 처리는 P4 확정 계약을 따른다.
 형태는 사용자가 이미 제공한 설구 캡처·재작성 도식이 기준이며 미제공으로 취급하지 않는다.
 
 아틀라스 enum과 신규 감정 타입은 분리한다. 신규 enum에 셀 번호 의미를 부여하지 않는다.
@@ -96,7 +96,7 @@ EndPlay에서 타이머·요청 평가를 종료하며 초기화/재등록으로
 
 ### 감정 전환의 깜빡임 간격 판정 — 확정
 
-마지막 깜빡임 완료 시각과 최소 깜빡임 간격을 관리한다.
+마지막 감정 전환용 깜빡임 완료 시각과 최소 깜빡임 간격을 관리한다.
 가능 조건은 요청 시각 - 마지막 완료 시각 >= 최소 간격이다.
 최소 간격은 BP에서 초 단위로 노출하며 깜빡임 재생 길이와 구분한다.
 감정 요청만으로 마지막 완료 시각을 갱신하거나 쿨다운을 연장하지 않는다.
@@ -109,9 +109,9 @@ EndPlay에서 타이머·요청 평가를 종료하며 초기화/재등록으로
 미충족 요청을 큐에 쌓거나 가능 시각까지 지연한 후 깜빡임으로 처리하지 않는다.
 직접 보간 중 재요청은 현재 평가 파라미터를 출발점으로 최신 요청에 이어진다.
 표정 적용 완료 알림은 깜빡임 종료가 아니라 최종 감정 보간 완료 시 전달한다.
-최소 간격의 기본 수치는 미정이며 특정 빈도로 확정하지 않는다.
-첫 깜빡임 전의 가능 판정과 진행 중 깜빡임에 들어온 감정 요청의 처리는 추가 확인 대상이다.
-자동/수동 깜빡임과 감정 전환 깜빡임의 간격 공유 범위도 구현 전에 확인한다.
+최소 간격 기본값은 0.5초이며 BP에서 조절한다. 첫 요청도 깜빡임을 허용한다.
+진행 중 깜빡임은 유지하고 종료 후 최신 표정 하나로 보간한다.
+감정 전환용 깜빡임만 종료 시각을 기록하며 수동 Blink는 간격을 갱신하지 않는다.
 
 ## 6. 깜빡임 시간과 레퍼런스
 
@@ -322,12 +322,11 @@ FTerSugetFacePreset는 LeftEye/RightEye 설정 쌍이다. 기본 오른쪽 중�
 컴포넌트의 ExpressionPresets는 TMap<FName, FTerSugetFacePreset>로 같은 이름 중복을 방지한다.
 PresetName은 GetOptions=GetExpressionPresetNames 드롭다운과 BlueprintSetter=SetPresetName을 쓴다.
 getter는 None 및 현재 유효 키를 정렬해 반환한다. 새 머티리얼 파라미터는 없다.
-NewPresetName은 저장 버튼의 별도 이름 입력이다. 비어 있으면 PresetName을 갱신한다.
-SaveExpressionPreset(Name)은 None을 거부하고 FindOrAdd로 현재 LeftEye/RightEye 목표를 저장한다.
-에디터 BP/맵 설정 변경은 Modify로 패키지를 dirty 처리한다. 자동 디스크 저장은 하지 않는다.
-SaveCurrentExpressionPreset은 CallInEditor 버튼이며 저장용 이름으로 저장 API를 호출한다.
+기존 컴포넌트 작성용 이름·저장 API·CallInEditor 버튼은 2026-10-06 제거했다.
+ExpressionPresets는 비공개 직렬화 데이터로만 보존하며 신규 작성에는 사용하지 않는다.
+전용 에디터의 가져오기는 GetLegacyExpressionPresets()로 이전 데이터를 읽는다.
 SetExpressionByName(Name, bInterpolate)는 이름을 찾고 좌우 SetEyeSettings를 각각 호출한다.
-이름 실패는 false와 상태 유지다. 저장 성공/적용 성공은 true다.
+이름 실패는 false와 상태 유지다. 적용 성공은 true다.
 초기화 전 적용은 좌우 목표 설정을 바꾸어 BeginPlay 초기화에 사용하며 MID를 강제 생성하지 않는다.
 같은 이름 반복 적용도 기존 동일 목표 검사로 시간을 재시작하지 않는다.
 SetExpressionByName은 선택/ActivePresetName을 동기화하고 유효한 목표 변경 시
@@ -367,6 +366,8 @@ BlendEyes를 기존 컴포넌트 보간과 공유한다. Duration 에디터 변�
 같은 에셋 진행 중 재요청은 false다. 다른 애니메이션은 새 요청으로 교체한다.
 완료 시 현재 표정을 기록하고 Tick은 다른 연출/보간이 없을 때 중단한다.
 
+### 편집기 E1 구현 이력
+
 Editor: 기존 TerEditor 모듈의 STerSugetFaceEditor 전용 탭과 STerSugetFacePreview를 사용한다.
 창은 FGCObject로 선택 에셋 수명을 유지한다. 복제 메시와 MID는 FPreviewScene 월드에만 만든다.
 라이브러리/애니메이션 Details, 포즈 선택·복제·가져오기, 키 추가, 깜빡임 생성, 재생·스크럽을 제공한다.
@@ -374,7 +375,8 @@ Editor: 기존 TerEditor 모듈의 STerSugetFaceEditor 전용 탭과 STerSugetFa
 에셋 편집은 Modify/ScopedTransaction과 기본 Details Undo를 사용한다. 저장은 선택한 두 에셋에 한정한다.
 게임 모듈에는 편집기 의존성을 추가하지 않는다. 시퀀서 전용 트랙/AnimNotify 클래스는 추가하지 않는다.
 STerSugetPoseTile은 포즈 이름을 FDecoratedDragDropOp로 전달한다.
-STerSugetFaceTimeline은 시간 눈금, LeftKeys/RightKeys, 양쪽 배치 행을 그린다.
+현재 E2는 다음 절의 기본 Sequencer를 사용한다.
+이전 STerSugetFaceTimeline은 시간 눈금, LeftKeys/RightKeys, 양쪽 배치 행을 그렸다.
 드롭 위치를 Duration 범위의 초로 변환하고 양쪽 배치 시 독립 키 두 개를 생성한다.
 키 드래그는 최초 실제 이동에서 ScopedTransaction을 시작하고 마우스 해제/캡처 상실 시 끝낸다.
 우클릭 메뉴로 포즈/보간 변경·삭제, Delete로 선택 키 삭제를 지원한다.
@@ -387,7 +389,7 @@ AssetRegistry에서 UTerSugetFaceAnimation 클래스의 모든 에셋을 조회�
 상태 머신·깜빡임 간격·완료 이벤트는 도입하지 않으며 P4 감정 연출과 구분한다.
 PIE 복사본의 프리셋을 에디터 원본/디스크에 자동 전송하지 않는다.
 
-## 편집기 E2 — 기본 Sequencer 전환 계획
+## 편집기 E2 — 기본 Sequencer 구현
 
 요청: 커스텀 SLeafWidget 시간축을 언리얼 기본 Sequencer로 교체한다.
 ISequencerModule::CreateSequencer로 독립 인스턴스를 만들고 GetSequencerWidget을 전용 탭에 넣는다.
@@ -406,4 +408,146 @@ UI만 교체해서 기본 기능이 자동으로 포즈 데이터까지 처리�
 순수 MovieSceneSequence 저장 형식으로 옮길 필요가 생기면 기존 BP 재생 API와 에셋 참조에
 영향이 있으므로 구현 전에 전환 범위와 이전 방식을 확인한다. 두 영구 저장 원천을 동시에 두지 않는다.
 기존 커스텀 시간축은 기본 Sequencer와 저장/재생의 동등성이 확인된 후에 제거한다.
-아직 전용 트랙 클래스·채널 형식·저장 어댑터를 구현하거나 확정하지 않았다.
+구현: STerSugetFaceSequencer에 독립 ISequencer를 삽입하고 transient ULevelSequence를 사용한다.
+UTerSugetPoseTrack(Eye=0/1/2)과 UTerSugetPoseSection(PoseName/Blend/Source)을 편집기에만 둔다.
+Eye=2는 양쪽 드롭을 전달하는 빈 트랙이며 0/1 트랙에 독립 구간을 만든다.
+구간 시작 프레임을 기존 FTerSugetFaceKey.Time으로 읽으며 길이 리사이즈 UI는 비활성화한다.
+구간 제목은 포즈 이름이고 Properties에서 라이브러리 드롭다운과 Blend를 편집한다.
+MakeSequence/ReadSequence가 기존 키·None·빈 트랙을 왕복한다. TickResolution=24000, DisplayRate=60.
+프레임 변환은 최대 1/48000초의 반올림 오차가 있다. 저장 원천은 기존 Data Asset 하나다.
+OnGlobalTimeChanged는 기존 EvaluatePreview에 시각을 전달한다. 재생 Tick은 기본 Sequencer가 담당한다.
+OnMovieSceneDataChanged는 키를 Data Asset으로 반영하고 Details·미리보기를 갱신한다.
+OnObjectModified는 시퀀스 객체의 변경 전에 Data Asset을 같은 트랜잭션에 기록해 Undo/Redo를 보존한다.
+로드·Undo 중에는 역방향 동기화를 막는다. Undo/Redo 후 원본 Data Asset에서 편집 화면을 재구성한다.
+원래 STerSugetFaceTimeline은 제거하고 드래그 항목만 STerSugetPoseTile로 분리했다.
+STerSugetFacePreview는 FGCObject로 복제 액터/컴포넌트를 참조해 GC 중에도 미리보기를 유지한다.
+UE 5.8에서는 IMovieSceneTrackVirtualAPI의 AddSection/RemoveSection/RemoveSectionAt 구현이 필요하다.
+UMovieSceneTrack의 파라미터 래퍼를 통해 호출하여 엔진의 OnAddedToTrack/OnRemovedFromTrack도 수행한다.
+
+## P4 런타임 계약 — 2026-10-06
+
+기존 SetExpressionByName을 확장하며 별도 상태 머신 클래스는 추가하지 않는다.
+PresetName/ActivePresetName/LeftEye/RightEye는 최신 요청 목표, AppliedEyes는 현재 보간값이다.
+bExpressionPending/bWaitingForBlink는 완료 예약과 깜빡임 대기 상태다.
+첫 런타임 보간 요청은 깜빡임을 허용하고 진행 중 깜빡임에는 최신 목표만 교체한다.
+bExpressionBlink로 감정 요청이 시작한 깜빡임만 종료 시각을 기록한다. 수동 Blink는 공유하지 않는다.
+간격은 World 게임 시간으로 계산한다. 감정 블링크는 다시 뜨는 구간에서 목표를 보간하고 종료 시 확정한다.
+SetExpressionByName의 bBlinkBeforeChange=false는 새 깜빡임을 생략하고 기존 깜빡임은 유지한다.
+bInterpolate=false는 일시적 연출을 취소하고 즉시 목표를 표시한다. 에디터/BeginPlay도 즉시 적용한다.
+포즈 누락으로 Blink가 실패하면 직접 보간한다. 없는 감정 이름은 상태를 변경하지 않고 false다.
+동일 목표의 반복 보간 요청은 재시작/알림이 없다. 다른 요청은 GetDisplayedPose에서 이어진다.
+연기 중 감정 요청은 연기를 중단한다. 깜빡임 중에는 기존 기준 눈을 유지한다.
+직접 눈 Setter는 감정 예약을 취소하며 BeginExpressionInterpolation은 내부 호출 후 예약을 복원한다.
+CompleteExpression은 예약을 먼저 해제하고 OnExpressionApplied를 방송한다.
+완료 핸들러의 새 표정/연기 요청을 보존하도록 Tick 활성 여부는 방송 후 현재 상태에서 계산한다.
+연기 에셋은 BP에서 PlayFaceAnimation으로 직접 재생한다. 자동 연결 목록/새 타이밍은 만들지 않는다.
+
+## 컴포넌트 작성 UI 제거 — 2026-10-06
+
+LeftEye/RightEye는 CPF_Edit 없이 BP Setter와 직렬화를 유지한다.
+ExpressionPresets는 private UPROPERTY로 이전 저장값과 FindPose의 하위 호환만 유지한다.
+SaveExpressionPreset / SaveCurrentExpressionPreset / NewPresetName은 제거한다.
+에디터 가져오기는 const GetLegacyExpressionPresets로 읽으며 데이터 삭제·에셋 재저장은 없다.
+PresetName·PoseLibrary 편집 미리보기와 P4 감정 전환, Blink·PlayFaceAnimation은 유지한다.
+과거 P2 컴포넌트 생성 스크립트는 사용 중단 안내만 반환한다. 검사 스크립트는 라이브러리를 사용한다.
+
+## 감정 블링크 복귀 수정 — 2026-10-06
+
+감정 전환은 기존 표정 → 블링크 → 다음 표정으로 이어진다.
+좌우 눈의 닫힘 프레임 이후 최신 목표로 Smoothstep 보간하며, 다시 뜬 포즈와 종료 시 목표가 일치한다.
+블링크가 끝난 뒤 기존 표정으로 돌아가 별도 보간하는 단계는 제거했다.
+수동 블링크만 현재 표정으로 복귀한다. 진행 중 새 요청은 블링크를 재시작하지 않고 목표만 갱신한다.
+깜빡임 없는 전환은 기존 Interpolation Duration을 사용한다.
+
+## 랜덤 자동 깜빡임 — 2026-10-06
+
+Face > Blink > Auto의 Auto Blink Enabled는 기본 켜짐이다.
+Auto Blink Min Interval / Max Interval은 기본 2~5초이며 매 예약마다 균등 무작위로 선택한다.
+간격은 깜빡임을 마친 뒤부터 계산한다. 시작 시에도 무작위 시간을 기다린다.
+최소 0.1초로 제한하고 역전된 범위는 정렬한다. 같은 값이면 고정 간격이 된다.
+대기는 단발 월드 타이머로 처리하며 컴포넌트 Tick은 대기 때문에 켜지지 않는다.
+표정 전환·좌우 눈 보간·얼굴 애니메이션 중에는 자동 깜빡임을 건너뛰고 다음 시점을 예약한다.
+수동/감정 깜빡임이 시작하면 기존 자동 예약을 취소하고 종료 시 새 간격을 예약한다.
+자동 깜빡임은 현재 표정으로 복귀하며 감정 전환의 Expression Blink Interval을 갱신하지 않는다.
+BP의 Set Auto Blink Enabled로 런타임에 켜고 끈다. 끄더라도 진행 중 깜빡임은 마친다.
+BP로 간격만 바꾸면 다음 예약부터 적용하며, 런타임 Details 편집은 즉시 새로 예약한다.
+EndPlay에서 타이머를 해제한다. 정지 에디터에서는 자동 깜빡임을 실행하지 않는다.
+
+구현: FTimerHandle AutoBlinkTimer, ScheduleAutoBlink / TryAutoBlink.
+SetAutoBlinkEnabled는 BP Setter이며 Details 변경도 같은 예약 경로를 사용한다.
+Blink 성공 시 대기 타이머 해제, Tick의 깜빡임 종료에서 재예약, EndPlay에서 해제한다.
+자동 실행은 감정 전환의 완료 델리게이트를 발생시키지 않는다.
+
+## 애니메이션 이후 동일 표정 요청 수정 — 2026-10-06
+
+재현: 저장 표정 A_Basic → 얼굴 애니메이션 재생·교체 → A_Basic 보간 요청.
+기존 코드는 저장된 이름과 목표 눈이 같으면 성공을 반환하며 재생 중 애니메이션을 유지했다.
+실제 화면 CurveBlend=1인데 목표는 0이며, 요청 후 전환 상태도 false로 남는 것을 PIE에서 확인했다.
+SetExpressionByName의 동일 목표 조기 종료는 PlayingAnimation이 없을 때만 적용하도록 수정한다.
+재생 중 요청은 실제 표시 포즈를 시작값으로 복사하고 애니메이션을 중단해 요청 표정으로 전환한다.
+SetPresetName도 같은 경로를 사용한다. 연기 중이 아닌 반복 요청의 재시작 방지는 유지한다.
+동일 목표 복귀는 목표 변경 알림을 반복하지 않으며 실제 전환 완료 알림은 발생한다.
+
+## Skeletal Mesh Details 변경 후 표정 복원 — 2026-10-06
+
+사용자 오류는 얼굴 애니메이션이 아니라 PIE/Simulate 중 Skeletal Mesh의 Animation 값 변경이다.
+실제 BP_SugetBot에서 AnimationData 변경으로 Face Component가 재생성되는 것을 확인했다.
+Smile 이름은 유지됐지만 LeftEye 목표와 MID CurveBlend가 1에서 Basic의 0으로 초기화됐다.
+엔진 경로: SkeletalMeshComponent::PostEditChangeProperty → ActorComponent의
+ConsolidatedPostEditChange → RerunConstructionScripts → BeginPlay → 캐시 속성 복원.
+PresetName은 나중에 복원되고 MID·비공개 보간값은 앞서 BP 기본값으로 초기화되어 서로 어긋났다.
+PostApplyToComponent에서 복원된 PresetName으로 목표 눈과 표시값을 즉시 맞추고 자동 타이머를 재예약한다.
+재생성 복원은 감정 변경/완료 알림을 발생시키지 않는다. 정지 에디터에는 실행하지 않는다.
+스켈레탈 애니메이션·엔진 코드·BP 그래프는 수정하지 않는다.
+이전 동일 이름/얼굴 애니메이션 수정은 별도 재현된 문제이며 이번 사용자 오류 원인과 구분한다.
+
+추가 원인: FaceMaterial도 BeginPlay 뒤 인스턴스 값으로 복원된다.
+실제 오류 상태에서 FaceMaterial=M_SugetFaceShapes인데 MID.Parent=M_SugetFaceProcedural이었다.
+CurveBlend=1 기록만으로는 곡선 셰이더가 사용되는지 증명할 수 없어 이전 검증이 불충분했다.
+InitializeFace는 MID 존재뿐 아니라 Parent가 현재 FaceMaterial과 일치하는지 확인한다.
+다르면 MID를 다시 생성하고 복원된 눈 설정을 적용한다. 기존 머티리얼 에셋은 수정하지 않는다.
+회귀 검증에는 MID.Parent 일치와 곡선 파라미터의 실제 존재 여부, 화면 검사를 추가한다.
+
+## Lower Lid 추가 — 2026-10-06
+
+좌우 Eye Settings의 Eye|Lid에 LowerLidHeight, LowerLidTilt, LowerLidCurve를 추가한다.
+높이는 1에서 아랫끝으로 열리고 -1로 낮추면 아래에서 위로 가린다.
+기울기는 양수일 때 오른쪽으로 내려가며 곡률은 양수일 때 중앙이 아래로 휜다.
+기본값 1/0/0은 기존 포즈의 모양을 유지한다. Upper Lid와 독립적으로 함께 적용한다.
+공통 BlendEyes·동일 목표 비교·MID 전달에 포함하여 표정 전환과 애니메이션에서 보간한다.
+기존 표정 에디터의 구조체 Details에 자동 노출되어 라이브러리 포즈로 저장한다.
+MF_SugetEyeShapeP2와 M_SugetFaceShapes에 입력과 좌우 파라미터만 추가한다.
+기존 그래프 연결과 포즈 에셋을 유지하며 원본 머티리얼은 Saved/SugetFace/LowerLidBackup에 보관한다.
+검증 스크립트: Tools/SugetFace/verify_face_lower_lid_runtime.py.
+
+## 점형 포즈 타임라인 — 2026-10-06
+
+포즈마다 길이를 가진 섹션 바를 만들던 UI를 점형 Sequencer 키로 교체한다.
+좌우 눈마다 무한 섹션 하나와 FTerSugetPoseChannel을 두고 배경 바·길이 핸들을 숨긴다.
+각 키는 시각과 포즈 이름·Blend를 가진다. 양쪽 배치는 두 눈에 같은 시각의 키를 추가한다.
+같은 시각의 드롭은 기존 키를 교체한다. 포즈 목록 드래그, 기본 키 이동·삭제·Undo를 유지한다.
+기존 Data Asset의 LeftKeys/RightKeys 형식과 런타임 보간은 변경하지 않는다.
+기존 애니메이션을 열 때 자동으로 점형 키에 변환하며 저장은 기존 배열로 되돌린다.
+점 사이에 공간이 충분하면 포즈 이름을 표시한다. 키 속성은 기본 Sequencer 키 메뉴로 편집한다.
+
+## 얼굴 편집기 배치 정리 — 2026-10-06
+
+STerSugetFaceEditor의 Slate 배치만 변경한다. 상단은 PoseDetails / Preview 두 영역이다.
+하단 300px은 AnimationList / NativeTimeline / PoseList 순서의 가로 Splitter다.
+AnimationDetails 생성·바인딩·갱신·멤버를 제거한다. 원본 키 데이터 및 평가기는 유지한다.
+상단 선택값에 포즈 라이브러리·편집할 애니메이션·미리볼 포즈 라벨을 붙이고 버튼 툴팁을 제공한다.
+Duration은 타임라인 위의 숫자 입력으로 유지한다. 확정 시 에셋의 Pre/PostEditChange를 호출해
+기존 비례 키 조절 및 Undo 규칙을 사용하고 Sequencer를 다시 로드한다.
+
+## 점형 타임라인 드롭·키 포즈 선택 수정 — 2026-10-06
+
+드래그 중 SequencerCore의 STrackAreaView::OnPaint가 열린 FrameRange의 끝점을 읽어
+RangeBound.h의 Type != Open assert로 종료되었다. OnAllowDrop에서 허용 여부와 별도로
+FrameNumber~FrameNumber+1의 유한 범위를 제공하여 점형 드롭 미리보기를 안전하게 그린다.
+
+기본 키 Edit는 UObject Details가 아닌 독립 구조체 Details다. GetOptions는 OuterObjects로
+함수를 찾으므로 섹션의 WeakOwningObject만 지정해도 포즈 목록을 얻지 못한다.
+FTerSugetPoseValue에 원천 애니메이션 참조를 담고 전용 구조체 속성 선택기로 해당 라이브러리의
+포즈와 None을 제공한다. 선택값은 PropertyHandle로 변경하여 기본 키 저장·Undo를 유지한다.
+시퀀스 로드/포즈 드롭 모두 원천을 설정한다. 런타임 Data Asset의 키 형식은 변경하지 않는다.
+회귀 테스트에 실제 트랙 편집기의 OnAllowDrop/OnDrop과 유한 범위, 키 목록 원천을 추가한다.

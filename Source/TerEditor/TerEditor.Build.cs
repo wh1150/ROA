@@ -30,7 +30,11 @@ public class TerEditor : ModuleRules
 			"AssetTools",
 			"AssetRegistry",
 			"ToolMenus",
-			"InputCore"
+			"InputCore",
+			"Sequencer",
+			"SequencerCore",
+			"MovieScene",
+			"LevelSequence"
 		});
 	}
 }

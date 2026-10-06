@@ -110,6 +110,9 @@ FTerSugetEyeSettings UTerSugetFaceAnimation::BlendEyes(const FTerSugetEyeSetting
     Result.UpperLidHeight = FMath::Lerp(Start.UpperLidHeight, Target.UpperLidHeight, Alpha);
     Result.UpperLidTilt = FMath::Lerp(Start.UpperLidTilt, Target.UpperLidTilt, Alpha);
     Result.UpperLidCurve = FMath::Lerp(Start.UpperLidCurve, Target.UpperLidCurve, Alpha);
+    Result.LowerLidHeight = FMath::Lerp(Start.LowerLidHeight, Target.LowerLidHeight, Alpha);
+    Result.LowerLidTilt = FMath::Lerp(Start.LowerLidTilt, Target.LowerLidTilt, Alpha);
+    Result.LowerLidCurve = FMath::Lerp(Start.LowerLidCurve, Target.LowerLidCurve, Alpha);
     Result.Color = FMath::Lerp(Start.Color, Target.Color, Alpha);
     Result.Emission = FMath::Lerp(Start.Emission, Target.Emission, Alpha);
     return Result;

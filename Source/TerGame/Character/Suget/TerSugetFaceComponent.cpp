@@ -4,6 +4,8 @@
 #include "Components/MeshComponent.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/World.h"
+#include "TimerManager.h"
 #include "UObject/UnrealType.h"
 
 static bool AreEyesEqual(const FTerSugetEyeSettings& A, const FTerSugetEyeSettings& B);
@@ -28,7 +30,9 @@ UTerSugetFaceComponent::UTerSugetFaceComponent()
 
 bool UTerSugetFaceComponent::InitializeFace()
 {
-    if (DynamicMaterial) return true;
+    // BP 재생성 후 FaceMaterial은 늦게 복원될 수 있으므로 MID 부모도 확인한다.
+    if (DynamicMaterial && DynamicMaterial->Parent == FaceMaterial) return true;
+    DynamicMaterial = nullptr;
 
     if (!FaceMaterial || !GetOwner())
     {
@@ -79,20 +83,56 @@ bool UTerSugetFaceComponent::InitializeFace()
     return true;
 }
 
-bool UTerSugetFaceComponent::SetExpressionByName(FName ExpressionName, bool bInterpolate)
+bool UTerSugetFaceComponent::SetExpressionByName(FName ExpressionName, bool bInterpolate,
+    bool bBlinkBeforeChange)
 {
     const FTerSugetFacePreset* Preset = FindPose(ExpressionName);
     if (!Preset || ExpressionName.IsNone()) return false;
-
+    const FTerSugetFacePreset Goal = *Preset;
     const bool bChanged = ActivePresetName != ExpressionName
-        || !AreEyesEqual(LeftEye, Preset->LeftEye) || !AreEyesEqual(RightEye, Preset->RightEye);
+        || !AreEyesEqual(LeftEye, Goal.LeftEye) || !AreEyesEqual(RightEye, Goal.RightEye);
+    // 저장된 이름이 같아도 연기 중 화면은 다를 수 있으므로 현재 표시에서 복귀시킨다.
+    if (!bChanged && bInterpolate && !PlayingAnimation) return true;
+    if (HasBegunPlay() && !InitializeFace()) return false;
+
+    // 연기 중 새 감정도 실제 표시된 형태에서 출발한다. 깜빡임 중에는 기존 기준 눈을 유지한다.
+    if (!bBlinking)
+    {
+        const FTerSugetFacePreset Displayed = GetDisplayedPose();
+        AppliedEyes[0] = Displayed.LeftEye;
+        AppliedEyes[1] = Displayed.RightEye;
+    }
+    PlayingAnimation = nullptr;
+    EyeDuration[0] = EyeDuration[1] = 0.0f;
+    bExpressionPending = false;
+    bWaitingForBlink = false;
     PresetName = ExpressionName;
     ActivePresetName = ExpressionName;
-    // 눈별 요청으로 저장된 좌우 위치를 유지하고 기존 보간을 그대로 사용한다.
-    SetEyeSettings(ETerSugetFaceEye::Left, Preset->LeftEye, bInterpolate);
-    SetEyeSettings(ETerSugetFaceEye::Right, Preset->RightEye, bInterpolate);
-    // 동일 목표의 반복 호출은 보간을 재시작하거나 변경 이벤트를 반복 발생시키지 않는다.
+    if (!HasBegunPlay() || !bInterpolate)
+    {
+        bBlinking = false;
+        bExpressionBlink = false;
+        SetEyeSettings(ETerSugetFaceEye::Left, Goal.LeftEye, false);
+        SetEyeSettings(ETerSugetFaceEye::Right, Goal.RightEye, false);
+        bExpressionPending = HasBegunPlay() && bChanged;
+        ScheduleAutoBlink();
+    }
+    else
+    {
+        LeftEye = Goal.LeftEye;
+        RightEye = Goal.RightEye;
+        const bool bCanBlink = !bHasExpressionBlinkEnded || GetWorld()->GetTimeSeconds()
+            - LastExpressionBlinkEnd >= FMath::Max(0.0f, ExpressionBlinkInterval);
+        if (!bBlinking && bBlinkBeforeChange && bCanBlink && Blink()) bExpressionBlink = true;
+        // 새 요청은 진행 중 깜빡임을 다시 시작하지 않고 최신 목표만 교체한다.
+        bWaitingForBlink = bBlinking;
+        bExpressionPending = true;
+        if (!bWaitingForBlink) BeginExpressionInterpolation();
+    }
     if (bChanged) OnExpressionPresetChanged.Broadcast(ExpressionName);
+    // 변경 델리게이트에서 다른 요청이 들어왔으면 이전 요청의 완료를 알리지 않는다.
+    if (ActivePresetName == ExpressionName && bExpressionPending && !bWaitingForBlink
+        && EyeDuration[0] <= 0.0f && EyeDuration[1] <= 0.0f) CompleteExpression();
     return true;
 }
 
@@ -112,8 +152,15 @@ bool UTerSugetFaceComponent::Blink()
     ActiveBlinkDuration = FMath::Max(0.001f, BlinkDuration);
     BlinkElapsed = 0.0f;
     bBlinking = true;
+    GetWorld()->GetTimerManager().ClearTimer(AutoBlinkTimer);
     SetComponentTickEnabled(true);
     return true;
+}
+
+void UTerSugetFaceComponent::SetAutoBlinkEnabled(bool bEnabled)
+{
+    bAutoBlinkEnabled = bEnabled;
+    ScheduleAutoBlink();
 }
 
 const FTerSugetFacePreset* UTerSugetFaceComponent::FindPose(FName Name) const
@@ -152,6 +199,8 @@ void UTerSugetFaceComponent::SetPresetName(FName ExpressionName)
 {
     if (ExpressionName.IsNone())
     {
+        bExpressionPending = false;
+        bWaitingForBlink = false;
         PresetName = NAME_None;
         ActivePresetName = NAME_None;
         return;
@@ -178,36 +227,20 @@ TArray<FString> UTerSugetFaceComponent::GetExpressionPresetNames() const
     return Names;
 }
 
-bool UTerSugetFaceComponent::SaveExpressionPreset(FName ExpressionName)
-{
-    if (ExpressionName.IsNone()) return false;
-
-#if WITH_EDITOR
-    // 에디터에서 변경한 목록은 해당 BP/맵 패키지의 저장 대상으로 표시한다.
-    if (!GetWorld() || !GetWorld()->IsGameWorld()) Modify();
-#endif
-
-    FTerSugetFacePreset& Preset = ExpressionPresets.FindOrAdd(ExpressionName);
-    Preset.LeftEye = LeftEye;
-    Preset.RightEye = RightEye;
-    return true;
-}
-
-void UTerSugetFaceComponent::SaveCurrentExpressionPreset()
-{
-    SaveExpressionPreset(NewPresetName.IsNone() ? PresetName : NewPresetName);
-}
-
 void UTerSugetFaceComponent::SetEyeSettings(ETerSugetFaceEye Eye,
     const FTerSugetEyeSettings& Settings, bool bInterpolate)
 {
+    // 직접 눈을 편집하면 이전 감정 요청은 취소한다. 감정 내부 호출은 끝난 뒤 예약을 복원한다.
+    bExpressionPending = false;
+    bWaitingForBlink = false;
     // 선택한 눈만 갱신한다. Both이면 좌우 눈 모두 같은 요청을 받는다.
     const int32 First = Eye == ETerSugetFaceEye::Right ? 1 : 0;
     const int32 Last = Eye == ETerSugetFaceEye::Left ? 0 : 1;
     for (int32 Index = First; Index <= Last; ++Index)
     {
         // 같은 목표의 반복 요청은 보간 시간을 다시 시작하지 않는다.
-        if (DynamicMaterial && bInterpolate && AreEyesEqual(TargetEyes[Index], Settings)) continue;
+        if (DynamicMaterial && bInterpolate && AreEyesEqual(TargetEyes[Index], Settings)
+            && (EyeDuration[Index] > 0.0f || AreEyesEqual(AppliedEyes[Index], Settings))) continue;
         FTerSugetEyeSettings& Target = Index == 0 ? LeftEye : RightEye;
         Target = Settings;
         TargetEyes[Index] = Settings;
@@ -246,13 +279,37 @@ void UTerSugetFaceComponent::BeginPlay()
     // 저장된 선택을 먼저 적용하여 시작 시 기본 눈으로 되돌아가지 않게 한다.
     SetExpressionByName(PresetName, false);
     InitializeFace();
+    ScheduleAutoBlink();
 }
 
 void UTerSugetFaceComponent::TickComponent(float DeltaTime, ELevelTick TickType,
     FActorComponentTickFunction* ThisTickFunction)
 {
     Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-    bool bMoving = false;
+    DeltaTime = FMath::Max(0.0f, DeltaTime);
+    // 예약 표정은 눈을 뜨면서 적용한다. 종료 후 기존 표정에서 보간을 다시 시작하지 않는다.
+    if (bBlinking)
+    {
+        BlinkElapsed += DeltaTime;
+        bBlinking = BlinkElapsed < ActiveBlinkDuration;
+        if (!bBlinking)
+        {
+            if (bExpressionBlink)
+            {
+                bHasExpressionBlinkEnded = true;
+                LastExpressionBlinkEnd = GetWorld()->GetTimeSeconds()
+                    - FMath::Max(0.0f, BlinkElapsed - ActiveBlinkDuration);
+                bExpressionBlink = false;
+            }
+            if (bWaitingForBlink)
+            {
+                AppliedEyes[0] = TargetEyes[0] = LeftEye;
+                AppliedEyes[1] = TargetEyes[1] = RightEye;
+                bWaitingForBlink = false;
+            }
+            ScheduleAutoBlink();
+        }
+    }
     for (int32 Index = 0; Index < 2; ++Index)
     {
         if (EyeDuration[Index] <= 0.0f) continue;
@@ -266,16 +323,6 @@ void UTerSugetFaceComponent::TickComponent(float DeltaTime, ELevelTick TickType,
         {
             EyeDuration[Index] = 0.0f;
         }
-        else
-        {
-            bMoving = true;
-        }
-    }
-    // 포즈 표에 이미 좌우 시간차가 있다. 추가 지연 없이 전체 길이 하나로 평가한다.
-    if (bBlinking)
-    {
-        BlinkElapsed += DeltaTime;
-        bBlinking = BlinkElapsed < ActiveBlinkDuration;
     }
     if (PlayingAnimation)
     {
@@ -286,8 +333,11 @@ void UTerSugetFaceComponent::TickComponent(float DeltaTime, ELevelTick TickType,
         }
     }
     WriteEyeParameters();
+    if (bExpressionPending && !bWaitingForBlink && !bBlinking
+        && EyeDuration[0] <= 0.0f && EyeDuration[1] <= 0.0f) CompleteExpression();
     // 표정 보간과 일시적인 깜빡임이 모두 끝나면 불필요한 Tick을 멈춘다.
-    SetComponentTickEnabled(bMoving || bBlinking || PlayingAnimation);
+    SetComponentTickEnabled(bBlinking || PlayingAnimation
+        || EyeDuration[0] > 0.0f || EyeDuration[1] > 0.0f);
 }
 
 // -------------------- 내부 머티리얼 처리 및 종료 --------------------
@@ -299,20 +349,12 @@ void UTerSugetFaceComponent::WriteEyeParameters()
     DynamicMaterial->SetScalarParameterValue(TEXT("UVAspectRatio"),
         FMath::Max(0.0001f, UVAspectRatio));
 
-    FTerSugetFacePreset Animated;
-    Animated.LeftEye = AppliedEyes[0];
-    Animated.RightEye = AppliedEyes[1];
-    if (PlayingAnimation)
-    {
-        const FTerSugetFacePreset Base = Animated;
-        PlayingAnimation->Evaluate(AnimationElapsed, Base, Animated);
-    }
+    const FTerSugetFacePreset Displayed = GetDisplayedPose();
     for (int32 Index = 0; Index < 2; ++Index)
     {
         // 좌우 접두사로 머티리얼 파라미터를 나누어 각 눈을 독립 제어한다.
         const FString Prefix = Index == 0 ? TEXT("LeftEye") : TEXT("RightEye");
-        const FTerSugetEyeSettings Eye = PlayingAnimation
-            ? (Index == 0 ? Animated.LeftEye : Animated.RightEye) : EvaluateBlinkEye(Index);
+        const FTerSugetEyeSettings& Eye = Index == 0 ? Displayed.LeftEye : Displayed.RightEye;
         DynamicMaterial->SetVectorParameterValue(FName(Prefix + TEXT("Center")),
             FLinearColor(Eye.Center.X, Eye.Center.Y, 0.0f, 0.0f));
         DynamicMaterial->SetVectorParameterValue(FName(Prefix + TEXT("HalfSize")),
@@ -340,6 +382,12 @@ void UTerSugetFaceComponent::WriteEyeParameters()
             Eye.UpperLidTilt);
         DynamicMaterial->SetScalarParameterValue(FName(Prefix + TEXT("UpperLidCurve")),
             Eye.UpperLidCurve);
+        DynamicMaterial->SetScalarParameterValue(FName(Prefix + TEXT("LowerLidHeight")),
+            Eye.LowerLidHeight);
+        DynamicMaterial->SetScalarParameterValue(FName(Prefix + TEXT("LowerLidTilt")),
+            Eye.LowerLidTilt);
+        DynamicMaterial->SetScalarParameterValue(FName(Prefix + TEXT("LowerLidCurve")),
+            Eye.LowerLidCurve);
         DynamicMaterial->SetVectorParameterValue(FName(Prefix + TEXT("Color")), Eye.Color);
         DynamicMaterial->SetScalarParameterValue(FName(Prefix + TEXT("Emission")),
             FMath::Max(0.0f, Eye.Emission));
@@ -348,7 +396,13 @@ void UTerSugetFaceComponent::WriteEyeParameters()
 
 void UTerSugetFaceComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(AutoBlinkTimer);
     bBlinking = false;
+    bExpressionPending = false;
+    bWaitingForBlink = false;
+    bExpressionBlink = false;
+    bHasExpressionBlinkEnded = false;
+    LastExpressionBlinkEnd = 0.0;
     PlayingAnimation = nullptr;
     SetComponentTickEnabled(false);
     DynamicMaterial = nullptr;
@@ -356,6 +410,20 @@ void UTerSugetFaceComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 }
 
 // -------------------- 에디터 속성 변경 처리 --------------------
+
+void UTerSugetFaceComponent::PostApplyToComponent()
+{
+    Super::PostApplyToComponent();
+    if (!HasBegunPlay()) return;
+    const FTerSugetFacePreset* Preset = FindPose(PresetName);
+    if (!Preset || PresetName.IsNone()) return;
+    // 메시 Details 변경은 BeginPlay 후 저장 이름을 복원한다. 변경/완료 알림 없이 동기화한다.
+    ActivePresetName = PresetName;
+    SetEyeSettings(ETerSugetFaceEye::Left, Preset->LeftEye, false);
+    SetEyeSettings(ETerSugetFaceEye::Right, Preset->RightEye, false);
+    InitializeFace();
+    ScheduleAutoBlink();
+}
 
 #if WITH_EDITOR
 void UTerSugetFaceComponent::PreEditChange(FProperty* PropertyAboutToChange)
@@ -378,8 +446,11 @@ void UTerSugetFaceComponent::PreEditChange(FProperty* PropertyAboutToChange)
             || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, LeftEye)
             || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, RightEye)
             || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, PresetName)
-            || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, NewPresetName)
+            || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, bAutoBlinkEnabled)
+            || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, AutoBlinkMinInterval)
+            || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, AutoBlinkMaxInterval)
             || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, BlinkDuration)
+            || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, ExpressionBlinkInterval)
             || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, BlinkPoses)
             || PropertyAboutToChange->GetOwnerStruct() == FTerSugetBlinkPoses::StaticStruct()
             || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, UVAspectRatio)
@@ -410,10 +481,16 @@ void UTerSugetFaceComponent::PostEditChangeProperty(FPropertyChangedEvent& Prope
     }
     if (HasBegunPlay())
     {
-        // 저장 이름 편집은 실행 중인 얼굴을 재생성할 이유가 없다.
-        if (Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, NewPresetName)) return;
+        if (Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, bAutoBlinkEnabled)
+            || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, AutoBlinkMinInterval)
+            || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, AutoBlinkMaxInterval))
+        {
+            ScheduleAutoBlink();
+            return;
+        }
         if (Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, BlinkDuration)
-            || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, BlinkPoses)) return;
+            || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, BlinkPoses)
+            || Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, ExpressionBlinkInterval)) return;
         if (Name == GET_MEMBER_NAME_CHECKED(UTerSugetFaceComponent, LeftEye))
         {
             SetLeftEye(LeftEye);
@@ -437,6 +514,58 @@ void UTerSugetFaceComponent::PostEditChangeProperty(FPropertyChangedEvent& Prope
 
 // -------------------- 내부 비교 및 보간 보조 함수 --------------------
 
+void UTerSugetFaceComponent::ScheduleAutoBlink()
+{
+    if (!GetWorld() || !HasBegunPlay()) return;
+    FTimerManager& Timers = GetWorld()->GetTimerManager();
+    Timers.ClearTimer(AutoBlinkTimer);
+    if (!bAutoBlinkEnabled || bBlinking) return;
+    const float Minimum = FMath::Max(0.1f, FMath::Min(AutoBlinkMinInterval, AutoBlinkMaxInterval));
+    const float Maximum = FMath::Max(Minimum, FMath::Max(AutoBlinkMinInterval, AutoBlinkMaxInterval));
+    // 매번 새 간격을 뽑는다. 기다리는 동안 얼굴 컴포넌트 Tick은 켜지 않는다.
+    Timers.SetTimer(AutoBlinkTimer, this, &UTerSugetFaceComponent::TryAutoBlink,
+        FMath::FRandRange(Minimum, Maximum), false);
+}
+
+void UTerSugetFaceComponent::TryAutoBlink()
+{
+    if (!bAutoBlinkEnabled) return;
+    // 수동 연기와 표정/시선 보간을 방해하지 않는다. 바쁘면 다음 무작위 시점에 다시 시도한다.
+    if (bExpressionPending || PlayingAnimation || EyeDuration[0] > 0.0f
+        || EyeDuration[1] > 0.0f || !Blink()) ScheduleAutoBlink();
+}
+
+void UTerSugetFaceComponent::BeginExpressionInterpolation()
+{
+    FTerSugetFacePreset Goal;
+    Goal.LeftEye = LeftEye;
+    Goal.RightEye = RightEye;
+    SetEyeSettings(ETerSugetFaceEye::Left, Goal.LeftEye, true);
+    SetEyeSettings(ETerSugetFaceEye::Right, Goal.RightEye, true);
+    bWaitingForBlink = false;
+    bExpressionPending = true;
+}
+
+void UTerSugetFaceComponent::CompleteExpression()
+{
+    bExpressionPending = false;
+    bWaitingForBlink = false;
+    OnExpressionApplied.Broadcast(ActivePresetName);
+}
+
+FTerSugetFacePreset UTerSugetFaceComponent::GetDisplayedPose() const
+{
+    FTerSugetFacePreset Result;
+    Result.LeftEye = EvaluateBlinkEye(0);
+    Result.RightEye = EvaluateBlinkEye(1);
+    if (PlayingAnimation)
+    {
+        const FTerSugetFacePreset Base = Result;
+        PlayingAnimation->Evaluate(AnimationElapsed, Base, Result);
+    }
+    return Result;
+}
+
 FTerSugetEyeSettings UTerSugetFaceComponent::EvaluateBlinkEye(int32 EyeIndex) const
 {
     const FTerSugetEyeSettings& Base = AppliedEyes[EyeIndex];
@@ -456,9 +585,21 @@ FTerSugetEyeSettings UTerSugetFaceComponent::EvaluateBlinkEye(int32 EyeIndex) co
         ? BlinkPoseSnapshots[FirstPose].LeftEye : BlinkPoseSnapshots[FirstPose].RightEye;
     const FTerSugetEyeSettings& End = EyeIndex == 0
         ? BlinkPoseSnapshots[LastPose].LeftEye : BlinkPoseSnapshots[LastPose].RightEye;
-    // A는 현재 표정이다. 색상과 위치 기준도 현재 표정에 맞춰 기본 눈으로 돌아가지 않는다.
-    return BlendEye(FirstPose == 0 ? Base : PlaceBlinkPose(Base, Open, Start),
+    // 수동 깜빡임은 현재 표정으로 복귀한다. 감정 요청은 좌우가 닫힌 뒤 최신 표정으로 열린다.
+    FTerSugetEyeSettings Result = BlendEye(
+        FirstPose == 0 ? Base : PlaceBlinkPose(Base, Open, Start),
         LastPose == 0 ? Base : PlaceBlinkPose(Base, Open, End), Alpha);
+    if (bWaitingForBlink)
+    {
+        const float ClosedFrame = EyeIndex == 0 ? 3.0f : 2.0f;
+        const float OpenFrame = EyeIndex == 0 ? 7.0f : 6.0f;
+        const float Reveal = FMath::Clamp((Frame - ClosedFrame) / (OpenFrame - ClosedFrame),
+            0.0f, 1.0f);
+        const FTerSugetEyeSettings& Goal = EyeIndex == 0 ? LeftEye : RightEye;
+        Result = Reveal >= 1.0f ? Goal
+            : BlendEye(Result, Goal, Reveal * Reveal * (3.0f - 2.0f * Reveal));
+    }
+    return Result;
 }
 
 static FTerSugetEyeSettings PlaceBlinkPose(const FTerSugetEyeSettings& Base,
@@ -489,6 +630,9 @@ static bool AreEyesEqual(const FTerSugetEyeSettings& A, const FTerSugetEyeSettin
         && A.UpperLidHeight == B.UpperLidHeight
         && A.UpperLidTilt == B.UpperLidTilt
         && A.UpperLidCurve == B.UpperLidCurve
+        && A.LowerLidHeight == B.LowerLidHeight
+        && A.LowerLidTilt == B.LowerLidTilt
+        && A.LowerLidCurve == B.LowerLidCurve
         && A.Color == B.Color && A.Emission == B.Emission;
 }
 

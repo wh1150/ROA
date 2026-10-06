@@ -23,16 +23,17 @@ def run():
     face = actor.get_component_by_class(unreal.TerSugetFaceComponent)
     mid = face.get_face_material()
     original_duration = face.get_editor_property("interpolation_duration")
-    assert len(face.get_editor_property("expression_presets")) == 11
+    library = unreal.load_asset("/Game/Ter/Character/Suget/Face/DA_SugetFacePoses")
+    face.set_editor_property("pose_library", library)
     names = list(face.get_expression_preset_names())
-    assert names == sorted(names) and len(names) == 12 and "Smile_2" in names
+    assert names == sorted(names) and "Smile" in names
     observer = SugetPresetObserver()
     delegate = face.get_editor_property("on_expression_preset_changed")
     delegate.add_function(observer, "on_changed")
-    assert face.set_expression_by_name("smile_2", False)
-    assert str(face.get_editor_property("preset_name")).lower() == "smile_2"
+    assert face.set_expression_by_name("smile", False)
+    assert str(face.get_editor_property("preset_name")).lower() == "smile"
     assert len(events) == 1
-    face.call_method("SetPresetName", (unreal.Name("Smile_2"),))
+    face.call_method("SetPresetName", (unreal.Name("Smile"),))
     assert len(events) == 1
     assert abs(mid.get_scalar_parameter_value("LeftEyeCurveBlend") - 1.0) < 0.001
     assert abs(mid.get_scalar_parameter_value("RightEyeOvalBlend") - 1.0) < 0.001
@@ -40,19 +41,9 @@ def run():
     assert not face.set_expression_by_name("MissingPreset")
     assert not face.set_expression_by_name("None")
     assert abs(mid.get_scalar_parameter_value("LeftEyeCurveBlend") - 1.0) < 0.001
-    assert not face.save_expression_preset("None")
-    assert face.save_expression_preset("RuntimeOnly")
-    assert face.save_expression_preset("runtimeonly")
-    assert len(face.get_editor_property("expression_presets")) == 12
-    assert "RuntimeOnly" in face.get_expression_preset_names()
-    face.set_editor_property("new_preset_name", "SavedByButton")
-    assert face.get_face_material() == mid
-    face.call_method("SaveCurrentExpressionPreset")
-    assert "SavedByButton" in face.get_expression_preset_names()
     report = {"passed": False, "checks": ["saved_list_loaded", "case_insensitive_name",
               "independent_left_right", "missing_name_preserves_state", "none_rejected",
-              "same_name_updates", "sorted_dynamic_options", "setter_delegate_no_repeat",
-              "separate_capture_name"], "samples": []}
+              "sorted_dynamic_options", "setter_delegate_no_repeat"], "samples": []}
     face.set_editor_property("interpolation_duration", 1.5)
     face.set_editor_property("preset_name", "A_Basic")
     assert len(events) == 2 and events[-1] == "A_Basic"

@@ -6,6 +6,7 @@
 #include "Engine/Engine.h"
 #include "GameModes/TerExperienceManager.h"
 #include "SugetFace/STerSugetFaceEditor.h"
+#include "SugetFace/TerSugetFaceSequencer.h"
 #include "Framework/Docking/TabManager.h"
 #include "ToolMenus.h"
 #include "HAL/IConsoleManager.h"
@@ -30,6 +31,7 @@ class FTerEditorModule final : public IModuleInterface
 public:
 	virtual void StartupModule() override
 	{
+		RegisterSugetFaceSequencer();
 		FEditorDelegates::BeginPIE.AddRaw(this, &FTerEditorModule::OnBeginPIE);
 		// 얼굴 편집 도구는 에디터에서만 등록한다. 런타임 모듈에는 UI 의존성을 추가하지 않는다.
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(FName("TerSugetFaceEditor"),
@@ -41,6 +43,7 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		UnregisterSugetFaceSequencer();
 		FEditorDelegates::BeginPIE.RemoveAll(this);
 		UToolMenus::UnRegisterStartupCallback(this);
 		UToolMenus::UnregisterOwner(this);

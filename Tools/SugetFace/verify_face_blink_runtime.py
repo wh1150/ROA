@@ -7,7 +7,7 @@ import unreal
 
 def snapshot_presets(face):
     result = {}
-    for name, preset in face.get_editor_property("expression_presets").items():
+    for name, preset in face.get_editor_property("pose_library").get_editor_property("poses").items():
         values = []
         for prop in ("left_eye", "right_eye"):
             eye = preset.get_editor_property(prop)
@@ -16,7 +16,8 @@ def snapshot_presets(face):
             values.extend(eye.get_editor_property(p) for p in ("rotation", "corner_radius",
                           "oval_blend", "top_taper", "bottom_taper", "curve_blend",
                           "curve_bend", "curve_thickness", "upper_lid_height",
-                          "upper_lid_tilt", "upper_lid_curve", "emission"))
+                          "upper_lid_tilt", "upper_lid_curve", "lower_lid_height",
+                          "lower_lid_tilt", "lower_lid_curve", "emission"))
         result[str(name)] = values
     return result
 
@@ -26,8 +27,10 @@ def run():
     actors = unreal.GameplayStatics.get_all_actors_of_class(world, unreal.StaticMeshActor)
     actor = next(a for a in actors if a.get_actor_label() == "P2_A_Basic")
     face = actor.get_component_by_class(unreal.TerSugetFaceComponent)
+    face.set_editor_property("pose_library",
+        unreal.load_asset("/Game/Ter/Character/Suget/Face/DA_SugetFacePoses"))
     mid = face.get_face_material()
-    presets = dict(face.get_editor_property("expression_presets"))
+    presets = dict(face.get_editor_property("pose_library").get_editor_property("poses"))
     original_values = snapshot_presets(face)
     original_duration = face.get_editor_property("blink_duration")
     poses = face.get_editor_property("blink_poses").copy()

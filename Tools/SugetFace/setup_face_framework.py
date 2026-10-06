@@ -13,7 +13,10 @@ def run():
     assets = unreal.EditorAssetLibrary
     if assets.does_asset_exist(library_path) or assets.does_asset_exist(animation_path):
         raise RuntimeError("Framework assets already exist; preserve them.")
-    source_presets = dict(source.get_editor_property("expression_presets"))
+    source_library = source.get_editor_property("pose_library")
+    if not source_library:
+        raise RuntimeError("Import existing presets into a library in the Face Editor first.")
+    source_presets = dict(source_library.get_editor_property("poses"))
     links = source.get_editor_property("blink_poses")
     names = ["None"] + [str(links.get_editor_property(p)) for p in
                         ("closing_drop", "closed", "opening_mound", "opening_drop", "oval")]

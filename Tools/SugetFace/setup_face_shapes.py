@@ -29,6 +29,7 @@ def run():
         ("Aspect", unreal.FunctionInputType.FUNCTION_INPUT_SCALAR),
     ]
     shape_parameters = [('OvalBlend', 0.0), ('TopTaper', 0.0), ('BottomTaper', 0.0), ('CurveBlend', 0.0), ('CurveBend', 0.6), ('CurveThickness', 0.25), ('UpperLidHeight', -1.0), ('UpperLidTilt', 0.0), ('UpperLidCurve', 0.0)]
+    shape_parameters += [('LowerLidHeight', 1.0), ('LowerLidTilt', 0.0), ('LowerLidCurve', 0.0)]
     specifications += [(name, unreal.FunctionInputType.FUNCTION_INPUT_SCALAR)
                        for name, _ in shape_parameters]
     inputs = []
