@@ -10,7 +10,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Player/Data/TerCharacterMovementProfile.h"
 #include "Player/TerPlayerTags.h"
-#include "System/TerRandomLibrary.h"
+#include "System/TerUtilLibrary.h"
 #include "UObject/UObjectGlobals.h"
 
 const UTerCharacterMovementProfile* UTerCharacterMovementComponent::GetLocomotionData() const
@@ -88,7 +88,7 @@ bool UTerCharacterMovementComponent::StartDash(const FVector& Direction, float S
 	const FRotator FacingRotation(0.0, CharacterOwner->GetActorRotation().Yaw, 0.0);
 	const FVector LocalDirection = FacingRotation.UnrotateVector(DashDirection);
 	DashLocalDirection = FVector2D(LocalDirection.X, LocalDirection.Y);
-	DashAnimationIndex = UTerRandomLibrary::RandomIndexExcluding(GetLocomotionData()->DashAnimationCount, DashAnimationIndex);
+	DashAnimationIndex = UTerUtilLibrary::RandomIndexExcluding(GetLocomotionData()->DashAnimationCount, DashAnimationIndex);
 	DashBaseSpeed = Speed;
 	DashSpeedCurve = SpeedCurve;
 	DashSpeed = Speed * (SpeedCurve ? SpeedCurve->GetFloatValue(0.0f) : 1.0f);
