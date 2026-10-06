@@ -4,6 +4,7 @@
 #include "EnhancedInputComponent.h"
 #include "InputActionValue.h"
 #include "Camera/TerCameraComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Player/Component/TerCombatComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
@@ -16,6 +17,7 @@
 ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
+	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Player"));
 	WeaponPresentationComponent = CreateDefaultSubobject<UTerWeaponPresentationComponent>(TEXT("PresentationComponent"));
 	ComboComponent = CreateDefaultSubobject<UTerComboComponent>(TEXT("ComboComponent"));
 	AttackTraceComponent = CreateDefaultSubobject<UTerAttackTraceComponent>(TEXT("AttackTraceComponent"));

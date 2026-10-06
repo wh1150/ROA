@@ -26,8 +26,9 @@ AAICombatTestDummy::AAICombatTestDummy()
 	SetRootComponent(HitBox);
 	HitBox->SetBoxExtent(FVector(50.0f));
 	HitBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	HitBox->SetCollisionObjectType(ECC_GameTraceChannel5);
 	HitBox->SetCollisionResponseToAllChannels(ECR_Ignore);
-	HitBox->SetCollisionResponseToChannel(ECC_GameTraceChannel4, ECR_Overlap);
+	HitBox->SetCollisionResponseToChannel(ECC_GameTraceChannel7, ECR_Overlap);
 	HitBox->SetGenerateOverlapEvents(false);
 	HitBox->SetCanEverAffectNavigation(false);
 	Cube = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Cube"));

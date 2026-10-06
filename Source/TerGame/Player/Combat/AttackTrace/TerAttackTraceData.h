@@ -23,7 +23,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Trace", meta=(ClampMin="0.1", Units="cm"))
 	float TraceRadius = 5.0f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Trace")
+	// Retained for assets serialized before attack traces moved to the PlayerAttack profile.
+	UPROPERTY(BlueprintReadOnly, Category="Trace", meta=(DeprecatedProperty, DeprecationMessage="Attack traces use the PlayerAttack collision profile."))
 	TEnumAsByte<ECollisionChannel> TraceChannel = ECC_Visibility;
 
 #if WITH_EDITOR

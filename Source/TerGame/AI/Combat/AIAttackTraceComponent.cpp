@@ -10,6 +10,11 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 
+namespace
+{
+	const FName EnemyAttackProfile(TEXT("EnemyAttack"));
+}
+
 UAIAttackTraceComponent::UAIAttackTraceComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
@@ -208,8 +213,8 @@ void UAIAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 			CurrentPoints[Index] = FMath::Lerp(Base, Tip, Alpha);
 			SweepHits.Reset();
 			// The return value only reports blocking hits; overlap-only results still matter.
-			World->SweepMultiByChannel(SweepHits, PreviousPoints[Index], CurrentPoints[Index], Rotation,
-				TraceData->TraceChannel, Part.Shape, QueryParams);
+			World->SweepMultiByProfile(SweepHits, PreviousPoints[Index], CurrentPoints[Index], Rotation,
+				EnemyAttackProfile, Part.Shape, QueryParams);
 			for (const FHitResult& Hit : SweepHits)
 			{
 				AActor* Actor = Hit.GetActor();

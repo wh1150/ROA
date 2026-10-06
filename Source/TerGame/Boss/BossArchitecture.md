@@ -1,6 +1,6 @@
 # 보스 기반 코드와 UML
 
-2026-10-02 현재 C++ 구현 기준이다. StateTree는 패턴을 예약하고 준비한 뒤 실행하며, GA가 준비·공격·이동·후딜을 소유한다. 최초 설계 대화와 개편 계획은 `docs`에 참고 자료로 보존한다.
+2026-10-07 현재 C++ 구현 기준이다. StateTree는 패턴을 예약하고 준비한 뒤 실행하며, GA가 준비·공격·이동·후딜을 소유한다. 최초 설계 대화와 개편 계획은 `docs`에 참고 자료로 보존한다.
 
 ## 범위
 
@@ -17,7 +17,7 @@ UE 5.8 / 단일 플레이 프로토타입의 C++ 기반이다. 현재 보스는 
 |---|---|
 | BossBaseCharacter.h/.cpp | ASC 소유·초기화, Ability 부여, HP/Poise 상태 전환, 경직·사망 |
 | Crunch/CrunchBossCharacter.h | Crunch 전용 파생 클래스. BP에서 에셋 지정 |
-| BossAttributeSet.h/.cpp | Health/MaxHealth/Poise/MaxPoise, 값 범위 보정 |
+| BossAttributeSet.h/.cpp | `UTerMonsterAttributeSet`의 보스 에셋 호환용 하위 타입과 보스 기본값 |
 | BossAIController.h/.cpp | 명시적 타겟 지정, StateTree 시작/종료, 거리·각도, 공격 준비 중 회전 |
 | BossPatternData.h | Ability 클래스, 이상적/물리적 거리, 점수, 태그 조건 |
 | BossPatternSelectorComponent.h/.cpp | GAS 활성화 가능 여부 필터, 거리 점수, 최근 패턴 감점, 가중치 추첨 |
@@ -68,12 +68,14 @@ classDiagram
     }
     class UTerAbilitySystemComponent
     class UTerAttributeSet
-    class UBossAttributeSet {
+    class UTerCharacterAttributeSet {
         Health
         MaxHealth
         Poise
         MaxPoise
     }
+    class UTerMonsterAttributeSet
+    class UBossAttributeSet
     class UTerAbilitySet
     class UBossPatternSelectorComponent {
         Patterns
@@ -140,7 +142,9 @@ classDiagram
     ABossBaseCharacter *-- UBossAttributeSet
     ABossBaseCharacter *-- UBossPatternSelectorComponent
     ABossBaseCharacter --> UTerAbilitySet : initial grants
-    UTerAttributeSet <|-- UBossAttributeSet
+    UTerAttributeSet <|-- UTerCharacterAttributeSet
+    UTerCharacterAttributeSet <|-- UTerMonsterAttributeSet
+    UTerMonsterAttributeSet <|-- UBossAttributeSet
     UBossPatternSelectorComponent --> UBossPatternData : candidates
     UBossPatternData --> UGameplayAbility : configured class
     AAIController <|-- ABossAIController

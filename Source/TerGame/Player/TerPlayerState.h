@@ -9,6 +9,7 @@
 class UAbilitySystemComponent;
 class UTerAbilitySet;
 class UTerAbilitySystemComponent;
+class UTerPlayerAttributeSet;
 class UTerEquipmentManagerComponent;
 class UTerInventoryManagerComponent;
 class UTerItemDefinition;
@@ -31,6 +32,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|AbilitySystem")
 	UTerAbilitySystemComponent* GetTerAbilitySystemComponent() const { return AbilitySystemComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|AbilitySystem")
+	UTerPlayerAttributeSet* GetPlayerAttributes() const { return PlayerAttributes; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
 	UTerEquipmentManagerComponent* GetEquipmentManagerComponent() const { return EquipmentManagerComponent; }
@@ -65,6 +69,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category="Ter|AbilitySystem")
 	TObjectPtr<UTerAbilitySystemComponent> AbilitySystemComponent;
+
+	UPROPERTY(VisibleAnywhere, Category="Ter|AbilitySystem")
+	TObjectPtr<UTerPlayerAttributeSet> PlayerAttributes;
 
 	UPROPERTY(VisibleAnywhere, Category="Ter|Equipment")
 	TObjectPtr<UTerEquipmentManagerComponent> EquipmentManagerComponent;

@@ -18,7 +18,7 @@
 
 패턴별 확인은 GA의 AttackMontage에서 해당 `AI Attack Trace` Notify의 `bShowDebug`를 켜고 실제 범위와 큐브 접촉을 비교한다. 양팔 사이 빈 공간, 공격 범위 밖, 취소 이후에는 접촉 로그가 없어야 한다. Start Boss Test는 정상 AI 선택을 사용하므로 모든 패턴을 정해진 순서로 강제 실행하는 기능은 아니다.
 
-큐브는 Tick·물리·Overlap 이벤트·Navigation 영향을 사용하지 않는다. CombatTrace에만 Query Overlap으로 응답하므로 이동 장애물이 되지 않는다. 모양을 늘릴 때는 Actor Scale로 시각 큐브와 HitBox를 함께 조절한다. 테스트용 Actor는 실제 플레이 맵에 상시 배치하지 않는다.
+큐브는 Tick·물리·Overlap 이벤트·Navigation 영향을 사용하지 않는다. `Player` Object Type으로서 `EnemyAttack` 프로필 Sweep에만 공격 대상으로 잡히므로 이동 장애물이 되지 않는다. 모양을 늘릴 때는 Actor Scale로 시각 큐브와 HitBox를 함께 조절한다. 테스트용 Actor는 실제 플레이 맵에 상시 배치하지 않는다.
 
 공격은 플레이어 코드와 별개인 `UAIAttackTraceComponent`를 사용한다. 보스와 일반 AI가 사용할 수 있다. 데미지 후보와 패링 허용 여부는 **같은 접촉 결과와 같은 타격 구간**을 사용한다. 별도의 큰 패링 범위는 없다.
 
@@ -47,7 +47,7 @@ Parts는 한 타격에서 함께 사용할 부위 목록이다. 각 부위를 �
 | BoxHalfExtent / BoxRotation | 각 축 반크기(cm) / 소켓 회전에 더할 박스 회전. |
 | bCanBeParried | 같은 접촉에 패링을 허용할지. 패링 성공을 뜻하지 않는다. |
 
-MeshComponentName을 비우면 SetTraceMesh()에 등록한 메시를 사용한다. TraceChannel은 기본 CombatTrace다. 모양의 크기는 월드 cm, 오프셋은 소켓 로컬 좌표다.
+MeshComponentName을 비우면 SetTraceMesh()에 등록한 메시를 사용한다. AI 공격은 `EnemyAttack` 프로필로 Sweep한다. 기존 TraceChannel 필드는 에셋 호환을 위해 deprecated 상태로 남아 있으며 런타임 판정에는 사용하지 않는다. 모양의 크기는 월드 cm, 오프셋은 소켓 로컬 좌표다.
 
 몸통 돌진은 Parts에 Box 하나를 추가해 몸통 소켓, 중심 오프셋, 반크기를 설정하면 된다. BoxHalfExtent (30,40,50)은 전체 크기 60×80×100cm다. 박스의 이동은 연속 검사하고 회전은 현재 방향을 사용하므로 크게 회전하는 공격은 모션과 범위를 따로 확인한다.
 
@@ -123,8 +123,8 @@ bParryWindowOpen은 실제 Trace 구간과 프로필의 허용값을 따른다. 
 - 모든 Part가 같은 타격의 Actor 중복 목록을 공유한다. 여러 팔/피격 박스가 닿아도 한 번 전달하고 다음 타격에서는 다시 맞힐 수 있다.
 - 접촉 callback에서 공격을 취소하면 남은 후보 전달도 중단한다.
 - 기본 SkeletalMesh는 공격 중에만 화면 밖에서도 뼈를 갱신하고 종료 시 원래 Tick 정책을 복원한다.
-- 피격 박스는 QueryOnly이며 Overlap 이벤트·물리 시뮬레이션·Navigation 영향이 없다. CombatTrace와 기존 플레이어 Trace의 Visibility에 Overlap 응답한다.
-- 이동 충돌은 캡슐이 담당하고 보스 캡슐은 CombatTrace/Visibility를 무시하며 메시 충돌은 꺼 둔다.
+- 피격 박스는 `Enemy` Object Type의 QueryOnly 컴포넌트이며 Overlap 이벤트·물리 시뮬레이션·Navigation 영향이 없다. `Attack`에만 Overlap 응답하므로 `PlayerAttack` 프로필 Sweep의 대상이 된다.
+- 이동 충돌은 캡슐이 담당하고, 보스 캡슐 설정은 기존대로 유지하며 메시 충돌은 꺼 둔다.
 
 공격하지 않는 AI의 화면 밖 피격 박스는 기존 메시의 뼈 갱신 정책을 따른다. 모든 AI의 뼈를 상시 갱신하는 정책은 추가하지 않았다. 프레임 개선량은 측정하지 않았다.
 

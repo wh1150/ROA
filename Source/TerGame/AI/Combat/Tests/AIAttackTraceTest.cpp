@@ -7,10 +7,12 @@
 #include "AI/Combat/AIHurtboxComponent.h"
 #include "AI/Combat/AICombatTestDummy.h"
 #include "Boss/Ability/GE/BossDamageEffect.h"
+#include "Character/TerCharacter.h"
 #include "AI/Combat/Tests/AITraceTestReceiver.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
@@ -57,24 +59,69 @@ bool FAIAttackTraceTest::RunTest(const FString& Parameters)
 	Trace->OnTraceHit.AddDynamic(Receiver, &UAITraceTestReceiver::ReceiveHit);
 	Trace->OnTraceWindowChanged.AddDynamic(Receiver, &UAITraceTestReceiver::ReceiveWindow);
 
-	const auto AddTarget = [World, Data](const FVector& Location, EAIHitRegion Region)
+	const auto AddTarget = [this, World, Data](const FVector& Location, EAIHitRegion Region)
 	{
 		AActor* Actor = World->SpawnActor<AActor>();
 		UBoxComponent* Box = Region == EAIHitRegion::Unknown
 			? NewObject<UBoxComponent>(Actor) : NewObject<UAIHurtboxComponent>(Actor);
-		if (UAIHurtboxComponent* Hurtbox = Cast<UAIHurtboxComponent>(Box)) { Hurtbox->Region = Region; }
+		if (UAIHurtboxComponent* Hurtbox = Cast<UAIHurtboxComponent>(Box))
+		{
+			TestEqual(TEXT("AI hurtboxes use the Enemy object type"), Hurtbox->GetCollisionObjectType(), ECC_GameTraceChannel6);
+			TestTrue(TEXT("AI hurtboxes only participate in queries"), Hurtbox->GetCollisionEnabled() == ECollisionEnabled::QueryOnly);
+			TestTrue(TEXT("AI hurtboxes overlap attack queries"),
+				Hurtbox->GetCollisionResponseToChannel(ECC_GameTraceChannel7) == ECR_Overlap);
+			Hurtbox->Region = Region;
+		}
 		Actor->SetRootComponent(Box);
 		Box->SetBoxExtent(FVector(20.0f));
 		Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		Box->SetCollisionObjectType(ECC_GameTraceChannel5);
 		Box->SetCollisionResponseToAllChannels(ECR_Ignore);
-		Box->SetCollisionResponseToChannel(Data->TraceChannel, ECR_Overlap);
+		Box->SetCollisionResponseToChannel(ECC_GameTraceChannel7, ECR_Overlap);
 		Box->RegisterComponent();
 		Box->SetWorldLocation(Location);
 		return Box;
 	};
 	UBoxComponent* FirstTarget = AddTarget(FVector::ZeroVector, EAIHitRegion::Head);
 	UBoxComponent* SecondTarget = AddTarget(FVector(300, 0, 0), EAIHitRegion::Unknown);
+	AActor* EnemyTargetActor = World->SpawnActor<AActor>();
+	UBoxComponent* EnemyTarget = NewObject<UBoxComponent>(EnemyTargetActor);
+	EnemyTargetActor->SetRootComponent(EnemyTarget);
+	EnemyTarget->SetBoxExtent(FVector(20.0f));
+	EnemyTarget->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	EnemyTarget->SetCollisionObjectType(ECC_GameTraceChannel6);
+	EnemyTarget->SetCollisionResponseToAllChannels(ECR_Ignore);
+	EnemyTarget->SetCollisionResponseToChannel(ECC_GameTraceChannel7, ECR_Overlap);
+	EnemyTarget->RegisterComponent();
+	EnemyTarget->SetWorldLocation(FVector(1000, 0, 0));
 	World->Tick(LEVELTICK_All, 0.01f);
+	const auto ProfileHitsActor = [World, Attacker](FName ProfileName, const FVector& Location, const AActor* Target)
+	{
+		TArray<FHitResult> Hits;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(AITraceProfileTest), false, Attacker);
+		Params.bFindInitialOverlaps = true;
+		World->SweepMultiByProfile(Hits, Location, Location, FQuat::Identity, ProfileName,
+			FCollisionShape::MakeSphere(10.0f), Params);
+		return Hits.ContainsByPredicate([Target](const FHitResult& Hit) { return Hit.GetActor() == Target; });
+	};
+	TestTrue(TEXT("PlayerAttack hits Enemy targets"),
+		ProfileHitsActor(TEXT("PlayerAttack"), EnemyTarget->GetComponentLocation(), EnemyTargetActor));
+	TestFalse(TEXT("PlayerAttack ignores Player targets"),
+		ProfileHitsActor(TEXT("PlayerAttack"), FirstTarget->GetComponentLocation(), FirstTarget->GetOwner()));
+	TestTrue(TEXT("EnemyAttack hits Player targets"),
+		ProfileHitsActor(TEXT("EnemyAttack"), FirstTarget->GetComponentLocation(), FirstTarget->GetOwner()));
+	TestFalse(TEXT("EnemyAttack ignores Enemy targets"),
+		ProfileHitsActor(TEXT("EnemyAttack"), EnemyTarget->GetComponentLocation(), EnemyTargetActor));
+	const ATerCharacter* PlayerCharacterCDO = GetDefault<ATerCharacter>();
+	const UCapsuleComponent* PlayerCapsule = PlayerCharacterCDO ? PlayerCharacterCDO->GetCapsuleComponent() : nullptr;
+	if (TestNotNull(TEXT("Player character CDO has a capsule"), PlayerCapsule))
+	{
+		TestEqual(TEXT("Player capsule uses the Player profile"), PlayerCapsule->GetCollisionProfileName(), FName(TEXT("Player")));
+		TestEqual(TEXT("Player capsule uses the Player object type"), PlayerCapsule->GetCollisionObjectType(), ECC_GameTraceChannel5);
+		TestTrue(TEXT("Player capsule accepts collision queries"), PlayerCapsule->IsQueryCollisionEnabled());
+		TestTrue(TEXT("Player capsule ignores Visibility"), PlayerCapsule->GetCollisionResponseToChannel(ECC_Visibility) == ECR_Ignore);
+		TestTrue(TEXT("Player capsule ignores Camera"), PlayerCapsule->GetCollisionResponseToChannel(ECC_Camera) == ECR_Ignore);
+	}
 	const auto Start = [Trace, Data, Source](FName HitId)
 	{
 		return Trace->StartTrace(Data, Source, HitId, FVector::ZeroVector, FVector::ZeroVector);
@@ -101,8 +148,8 @@ bool FAIAttackTraceTest::RunTest(const FString& Parameters)
 	TArray<FHitResult> Overlaps;
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(AITraceTest), false, Attacker);
 	QueryParams.bFindInitialOverlaps = true;
-	const bool bBlockingHit = World->SweepMultiByChannel(Overlaps, FVector::ZeroVector, FVector::ZeroVector,
-		FQuat::Identity, Data->TraceChannel, FCollisionShape::MakeSphere(Data->Parts[0].TraceRadius), QueryParams);
+	const bool bBlockingHit = World->SweepMultiByProfile(Overlaps, FVector::ZeroVector, FVector::ZeroVector,
+		FQuat::Identity, TEXT("EnemyAttack"), FCollisionShape::MakeSphere(Data->Parts[0].TraceRadius), QueryParams);
 	TestFalse(TEXT("An overlap-only sweep returns false"), bBlockingHit);
 	TestTrue(TEXT("Overlap-only sweep still supplies hit results"), Overlaps.Num() > 0);
 
@@ -220,8 +267,9 @@ bool FAIAttackTraceTest::RunTest(const FString& Parameters)
 	OtherArmBox->SetRelativeLocation(FVector(0, 120, 0));
 	OtherArmBox->SetBoxExtent(FVector(20.0f));
 	OtherArmBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	OtherArmBox->SetCollisionObjectType(ECC_GameTraceChannel5);
 	OtherArmBox->SetCollisionResponseToAllChannels(ECR_Ignore);
-	OtherArmBox->SetCollisionResponseToChannel(Data->TraceChannel, ECR_Overlap);
+	OtherArmBox->SetCollisionResponseToChannel(ECC_GameTraceChannel7, ECR_Overlap);
 	OtherArmBox->RegisterComponent();
 	TestTrue(TEXT("Both arms may contact two boxes on the same target"), Start(TEXT("SharedTarget")));
 	Trace->UpdateTrace(Source);
