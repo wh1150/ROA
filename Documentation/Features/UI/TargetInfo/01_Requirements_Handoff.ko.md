@@ -125,7 +125,7 @@ Bounds Error로 설정/CPU 데이터 오류를 확인한다. 사용자 메시 �
 3. 게임 모드의 PlayerController를 `TerPlayerController` 또는 그 BP 자식으로 지정한다.
    컨트롤러 BP의 `Ter > UI > LockOn > Lock On HUD Class`에 `WBP_TargetInfoHUD`를 지정한다.
    C++이 지정된 클래스만 생성하고 Add to Player Screen한다. 미지정이면 생성하지 않는다.
-4. 플레이어의 `TerCombatComponent`가 선택한 대상의 TargetInfoComponent로 HUD를 자동 연결한다.
+4. 플레이어의 `TerLockOnComponent`가 선택한 대상의 TargetInfoComponent로 HUD를 자동 연결한다.
    락온 시 전체/장갑 HUD를 표시하고, 대상 전환·해제·Pawn 교체도 자동 반영한다.
 5. 데이터 변경은 컴포넌트의 `Set Health`, `Set Display Name`을 사용한다.
    이름·체력·체력바는 C++이 갱신하므로 별도 BP 이벤트가 필요하지 않다.

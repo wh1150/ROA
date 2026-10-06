@@ -10,7 +10,7 @@ class UTerCharacterMovementComponent;
 class UTerWeaponPresentationComponent;
 class UTerComboComponent;
 class UTerCameraComponent;
-class UTerCombatComponent;
+class UTerLockOnComponent;
 class UTerAttackTraceComponent;
 class UInputAction;
 struct FInputActionValue;
@@ -47,7 +47,7 @@ public:
 	UTerAttackTraceComponent* GetAttackTraceComponent() const { return AttackTraceComponent; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
-	UTerCombatComponent* GetCombatComponent() const { return CombatComponent; }
+	UTerLockOnComponent* GetLockOnComponent() const { return LockOnComponent; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Camera")
 	UTerCameraComponent* GetTerCameraComponent() const { return CameraComponent; }
@@ -68,7 +68,7 @@ private:
 	TObjectPtr<UTerAttackTraceComponent> AttackTraceComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
-	TObjectPtr<UTerCombatComponent> CombatComponent;
+	TObjectPtr<UTerLockOnComponent> LockOnComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Camera", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerCameraComponent> CameraComponent;
