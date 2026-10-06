@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Character/Suget/TerSugetFaceLibrary.h"
@@ -21,11 +21,11 @@ struct FTerSugetPoseValue
 {
     GENERATED_BODY()
     // --- 라이브러리 포즈. None은 기준 얼굴로 돌아간다.
-    UPROPERTY(EditAnywhere, Category="Face")
+    UPROPERTY(EditAnywhere, Category = "Face")
     FName PoseName;
 
     // --- 이 키에서 다음 키로 이동할 때 사용하는 보간.
-    UPROPERTY(EditAnywhere, Category="Face")
+    UPROPERTY(EditAnywhere, Category = "Face")
     ETerSugetFaceBlend Blend = ETerSugetFaceBlend::Smooth;
 
     // --- 구조체 키 속성 창에는 UObject 소유자가 없으므로 목록 원천을 직접 보관한다.
@@ -51,12 +51,12 @@ struct FTerSugetPoseChannel : public FMovieSceneChannel
     }
     virtual void GetKeys(const TRange<FFrameNumber>& Range, TArray<FFrameNumber>* OutTimes,
         TArray<FKeyHandle>* OutHandles) override;
-    virtual void GetKeyTimes(TArrayView<const FKeyHandle> Keys,
-        TArrayView<FFrameNumber> OutTimes) override;
-    virtual void SetKeyTimes(TArrayView<const FKeyHandle> Keys,
-        TArrayView<const FFrameNumber> NewTimes) override;
-    virtual void DuplicateKeys(TArrayView<const FKeyHandle> Keys,
-        TArrayView<FKeyHandle> NewHandles) override;
+    virtual void GetKeyTimes(
+        TArrayView<const FKeyHandle> Keys, TArrayView<FFrameNumber> OutTimes) override;
+    virtual void SetKeyTimes(
+        TArrayView<const FKeyHandle> Keys, TArrayView<const FFrameNumber> NewTimes) override;
+    virtual void DuplicateKeys(
+        TArrayView<const FKeyHandle> Keys, TArrayView<FKeyHandle> NewHandles) override;
     virtual void DeleteKeys(TArrayView<const FKeyHandle> Keys) override;
     virtual void DeleteKeysFrom(FFrameNumber Time, bool bBefore) override;
     virtual void RemapTimes(const UE::MovieScene::IRetimingInterface& Retimer) override;
@@ -66,24 +66,29 @@ struct FTerSugetPoseChannel : public FMovieSceneChannel
     virtual void Offset(FFrameNumber Delta) override;
     virtual FKeyHandle GetHandle(int32 Index) override { return GetData().GetHandle(Index); }
     virtual int32 GetIndex(FKeyHandle Handle) override { return GetData().GetIndex(Handle); }
-private:
-    UPROPERTY(meta=(KeyTimes))
+
+  private:
+    UPROPERTY(meta = (KeyTimes))
     TArray<FFrameNumber> Times;
-    UPROPERTY(meta=(KeyValues))
+    UPROPERTY(meta = (KeyValues))
     TArray<FTerSugetPoseValue> Values;
     UPROPERTY(Transient)
     FMovieSceneKeyHandleMap Handles;
 };
 
-template<>
+template <>
 struct TMovieSceneChannelTraits<FTerSugetPoseChannel>
     : TMovieSceneChannelTraitsBase<FTerSugetPoseChannel>
 {
-    enum { SupportsDefaults = false };
+    enum
+    {
+        SupportsDefaults = false
+    };
 };
 
-inline bool EvaluateChannel(const FTerSugetPoseChannel* Channel, FFrameTime Time,
-    FTerSugetPoseValue& Value)
+// --- 포즈 채널은 보간 숫자가 아니다. 실제 눈 형태는 얼굴 애니메이션 평가기에서 계산한다.
+inline bool EvaluateChannel(
+    const FTerSugetPoseChannel* Channel, FFrameTime Time, FTerSugetPoseValue& Value)
 {
     return false;
 }
@@ -93,7 +98,7 @@ UCLASS()
 class UTerSugetPoseSection : public UMovieSceneSection
 {
     GENERATED_BODY()
-public:
+  public:
     UTerSugetPoseSection();
     UPROPERTY()
     FTerSugetPoseChannel Poses;
@@ -110,7 +115,7 @@ UCLASS()
 class UTerSugetPoseTrack : public UMovieSceneNameableTrack
 {
     GENERATED_BODY()
-public:
+  public:
     UPROPERTY()
     int32 Eye = 0;
     UPROPERTY()
@@ -123,7 +128,7 @@ public:
     virtual bool HasSection(const UMovieSceneSection& Section) const override;
     virtual void RemoveAllAnimationData() override { Sections.Empty(); }
 
-private:
+  private:
     virtual void AddSection(UMovieSceneSection& Section) override;
     virtual void RemoveSection(UMovieSceneSection& Section) override;
     virtual void RemoveSectionAt(int32 Index) override;
@@ -134,16 +139,21 @@ private:
 // --- 기본 Sequencer UI와 기존 얼굴 Data Asset의 저장/평가를 연결하는 에디터 어댑터.
 class STerSugetFaceSequencer final : public SCompoundWidget, public FGCObject
 {
-public:
+  public:
     SLATE_BEGIN_ARGS(STerSugetFaceSequencer) {}
-        SLATE_EVENT(FSimpleDelegate, OnChanged)
-        SLATE_EVENT(FSimpleDelegate, OnInvalid)
-        SLATE_EVENT(FOnFloatValueChanged, OnScrub)
+    SLATE_EVENT(FSimpleDelegate, OnChanged)
+    SLATE_EVENT(FSimpleDelegate, OnInvalid)
+    SLATE_EVENT(FOnFloatValueChanged, OnScrub)
     SLATE_END_ARGS()
     void Construct(const FArguments& Args);
     virtual ~STerSugetFaceSequencer() override;
+    // --- 선택 에셋으로 작업용 시퀀스를 교체한다. 로딩 콜백은 에셋 변경으로 취급하지 않는다.
     void LoadAnimation(UTerSugetFaceAnimation* Asset);
+
+    // --- 점형 채널의 키를 원본 애니메이션에 반영한다. 잘못된 포즈/시간은 거부한다.
     bool SaveToAnimation();
+
+    // --- 초 단위 스크럽과 기본 Sequencer 재생을 제어한다. 얼굴 평가는 외부 콜백이 수행한다.
     void SetTime(float Seconds);
     void TogglePlay();
     void Stop();
@@ -156,19 +166,22 @@ public:
     static bool ReadSequence(ULevelSequence* Sequence, UTerSugetFaceAnimation* Asset);
     static void PlacePose(ULevelSequence* Sequence, int32 Eye, FName Pose, FFrameNumber Time);
 
-private:
+  private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FTerSugetSequencerTest;
 #endif
     void TimeChanged();
     void DataChanged(EMovieSceneDataChangeType Type);
     void ObjectModified(UObject* Object);
+
+    // --- Sequencer는 작업 UI, Sequence는 임시 시퀀스, Animation은 실제 저장 에셋이다.
     TSharedPtr<ISequencer> Sequencer;
     TObjectPtr<ULevelSequence> Sequence;
     TObjectPtr<UTerSugetFaceAnimation> Animation;
     FSimpleDelegate OnChanged;
     FSimpleDelegate OnInvalid;
     FOnFloatValueChanged OnScrub;
+    // --- 로딩·Undo 복원 중 발생한 변경 통지가 다시 에셋을 덮어쓰지 않게 막는다.
     bool bLoading = false;
 };
 

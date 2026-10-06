@@ -1,4 +1,4 @@
-# 스게봇 SDF 표정 — AI 개발 공유 명세
+﻿# 스게봇 SDF 표정 — AI 개발 공유 명세
 
 기준일: 2026-10-05
 상태: P2 연속 윤곽 옵션 및 정지 포즈 갤러리 구현. 형태 승인과 후속 연출은 별도로 관리한다.
@@ -551,3 +551,148 @@ FTerSugetPoseValue에 원천 애니메이션 참조를 담고 전용 구조체 �
 포즈와 None을 제공한다. 선택값은 PropertyHandle로 변경하여 기본 키 저장·Undo를 유지한다.
 시퀀스 로드/포즈 드롭 모두 원천을 설정한다. 런타임 Data Asset의 키 형식은 변경하지 않는다.
 회귀 테스트에 실제 트랙 편집기의 OnAllowDrop/OnDrop과 유한 범위, 키 목록 원천을 추가한다.
+
+## 점·핸들 윤곽 C0 구현 계약 — 2026-10-06
+
+FTerSugetContourPoint: Position, Incoming/Outgoing(상대 벡터), bSmooth(편집 시 대칭 연결).
+UTerSugetEyeContour: EditFixedSize 8점 배열, PreviewMaterial, IsValidContour,
+닫힌 cubic EvaluateSegment, 같은 번호별 위치/핸들 BlendPoints. 잘못된 입력은 출력 보존.
+STerSugetContourEditor는 별도 탭/메뉴/콘솔 Ter.SugetContourEditor로 연다.
+캔버스는 UI MID 브러시로 눈을 채우고 별도 Slate 가이드로 선·점·번호를 표시한다.
+MouseDown에서 가장 가까운 점/핸들을 선택하고 트랜잭션을 시작한다. 상대 핸들이므로
+점 이동은 핸들의 형태를 보존한다. CaptureLost/Up에서 트랜잭션을 종료한다.
+GC에서 윤곽 에셋/MID를 참조하고 Undo/Redo 시 실제 파라미터를 갱신한다.
+Point0~7(float4: anchor.xy/incoming.xy), Handle0~7(float4: outgoing.xy/unused)를 전달한다.
+HLSL은 구간당 16개의 선분, 총 128개의 선분 거리와 even-odd 안팎으로 근사 SDF를 계산한다.
+fwidth AA를 적용한다. 정확한 cubic 거리해가 아니며 고곡률에서 샘플링 오차가 남는다.
+첫 단계는 UI에서 한 눈만 렌더링한다. 여러 봇용 비용 최적화, 교차 방지, 포즈/애니메이션
+라이브러리·실제 바이저 통합은 후속 범위다. 기존 타입/셰이더/에셋을 자동 변환하지 않는다.
+setup_eye_contour.py는 새 폴더/에셋만 생성하고 기존 에셋 발견 시 중단한다.
+검증 완료: TerGameEditor 빌드, Ter.SugetFace.ContourGeometry/ContourEditing 통과.
+편집 테스트는 MouseMove와 공유하는 이동 경로를 사용하며 실제 마우스 입력 테스트는 아니다.
+에셋 저장/재시작 후 참조와 8점 유지, UI SDF 렌더링을 실제 화면에서 확인했다.
+
+## 윤곽 포즈·타임라인 C1/C2 계약 — 2026-10-06
+
+FTerSugetEyeSettings.ContourPoints는 빈 배열이면 기존 수치 모양, 8점이면 윤곽이다.
+UTerSugetFaceLibrary.ContourPreviewMaterial은 UI MID 원천이다. 기존 머티리얼은 유지한다.
+UTerSugetFaceAnimation의 기존 키/포즈 이름/Duration 형식을 유지한다. BlendEyes는
+ContourPoints의 같은 번호 Position/Incoming/Outgoing을 보간한다. bSmooth는 편집 설정이다.
+EvaluateEye는 보간할 윤곽 양쪽의 8점/유한 값을 검증하며 혼합 수치-윤곽 보간을 거부한다.
+재생 실패 시 전체 출력은 Base다. Hold는 기존처럼 시작 모양을 유지하고 키 시각에 교체한다.
+STerSugetContourCanvas 재사용 함수로 기존 얼굴 편집기에 편집 1개/미리보기 2개를 넣는다.
+편집 캔버스는 일시적인 단일 눈 에셋과 Library/PoseName/RightEye를 보유한다.
+TMap 값 포인터는 보관하지 않는다. 드래그/대칭 변경 시 Library도 Modify하고 이름으로 재조회한다.
+변경 콜백에서 Base/CurrentPose/미리보기만 갱신하며 드래그 중 버퍼를 재생성하지 않는다.
+Undo/Redo/포즈 선택 때는 라이브러리에서 편집 버퍼를 다시 가져온다. MID/에셋은 GC 참조한다.
+미리보기 캔버스는 원본 라이브러리에 쓰지 않는다. 잘못된 윤곽은 이전 눈 대신 배경만 그린다.
+STerSugetFaceSequencer와 STerSugetPoseTile을 그대로 재사용한다. 별도 타임라인은 만들지 않는다.
+setup_contour_poses.py는 새 예제 라이브러리+3개 애니메이션만 생성하며 존재하면 중단한다.
+반사된 슬픔 눈은 반사 후 순서도 뒤집어 0=상단/2=우측의 대응을 유지한다.
+실제 Surface 머티리얼/FaceComponent의 파라미터 전달/깜빡임 합성은 이번 범위 밖이다.
+
+검증: ContourGeometry/Editing/Animation/Framework, AnimationEvaluation,
+SequencerEditing의 자동 테스트 6개 통과. 샘플 3개 전체 길이 363시각 평가 통과.
+실제 UI SDF/가이드와 타임라인 키 표시 확인. 물리적 마우스 조작 검증과 구분한다.
+Undo/Redo는 라이브러리 버퍼를 다시 읽고, 타임라인 미리보기였다면 이전 시각을 복구한다.
+
+## 다중 선택·현재 눈 반사 계약 — 2026-10-06
+
+STerSugetContourCanvas.SelectedPoints는 앵커 번호 집합이다. 빈 공간은 BoxStart/End로
+영역을 선택하고 Shift는 시작 선택 집합과 합친다. 앵커 이동은 선택점에 동일 Delta를
+적용하고 Incoming/Outgoing 상대 벡터를 변경하지 않는다. 핸들 이동은 기존 단일점 방식이다.
+선택은 트랜잭션을 만들지 않으며 이동 드래그는 Contour/Owner를 한 번 Modify한다.
+MirrorEye는 현재 편집 버퍼를 읽고 반대 눈 ContourPoints만 변경한다. 반사 X=1-X,
+순서 (8-Index)%8, Incoming/Outgoing 교환 후 X 부호 반전으로 점 역할과 접선을 보존한다.
+Owner의 단일 트랜잭션과 OnEdited를 사용하여 기존 미리보기/Undo 경로를 따른다.
+
+## C3 BP·Surface 연결 — 2026-10-06
+
+새 Surface M_SugetFaceContours는 수치 P2와 컨투어 마스크를 눈별 UseContour로 분기한다.
+윤곽 좌표는 회전·Aspect·HalfSize 적용 후 eye-local [-1,1]을 [0,1]로 옮겨 평가한다.
+WriteEyeParameters는 LeftEye/RightEye 접두사의 UseContour, Point0~7(Position.xy,Incoming.xy),
+Handle0~7(Outgoing.xy)를 기록한다. 점 수·유한 값 검사를 통과해야 컨투어를 켠다.
+수치 포즈를 적용하면 UseContour=0으로 이전 윤곽을 비활성화한다.
+AreEyesEqual은 위치와 두 핸들도 비교하여 동일 이름 포즈의 윤곽 변경 요청을 무시하지 않는다.
+기존 FaceMaterial/PoseLibrary/PresetName·보간·Blink·PlayFaceAnimation 경로를 재사용한다.
+Surface 에셋 경로를 C++에 하드코딩하지 않으며 UI 머티리얼과 기존 Surface를 보존한다.
+
+## 컨투어 Surface 척도 보정 — 2026-10-06
+
+Surface Custom의 ContourUV는 local*float2(0.2,0.32)+0.5다. 기존 local*0.5+0.5는
+기본 제작 영역을 추가 축소하여 같은 HalfSize에서도 수치 눈보다 작게 그렸다.
+기준은 기본 제작 반경이며 포즈별 동적 bbox 정규화는 사용하지 않는다. 좌우에 동일 적용한다.
+UI 편집 좌표/기존 포즈/상대 핸들/컴포넌트 설정은 변경하지 않는다.
+
+## Expression entry framework — 2026-10-06
+
+UTerSugetFaceLibrary.Expressions: TMap<FName, FTerSugetFaceExpression>.
+Definition: FinalPose raw Poses key + optional EntryAnimation. EntryAnimationInterval defaults 0.5s.
+Pose lookup resolves expression FinalPose directly, without recursive expression aliases.
+Authoring UI creates/selects expressions, assigns final pose, links or creates entry animations,
+and edits intermediate poses using existing contour editor and native Sequencer tracks.
+Save collects linked animation packages; assignment rejects another library; writes support Undo.
+
+Runtime mapped request captures GetDisplayedPose before cancelling the previous entry/manual animation.
+Only interpolated requests update LastExpressionRequestTime; initial immediate startup does not consume it.
+Entry allowed on first request or after interval, only when no previous expression entry is active.
+Valid same-library entry evaluates with frozen EntryStartPose. None keys mean this captured start pose.
+Completion evaluates last animation pose then calls BeginExpressionInterpolation toward final goal.
+Rapid/interrupted requests skip entry, interpolate from displayed pose. Same target request is ignored.
+CompleteExpression schedules auto blink and broadcasts only after final interpolation completes.
+Existing unmapped library path retains P4 expression blink behavior. Manual Play Face Animation remains separate.
+Editor preview uses native animation evaluator; it does not simulate runtime request cooldown.
+
+## Contour-only renderer and unified editor — 2026-10-06
+
+Current rendering: SugetFaceContour.hlsl computes placement/rotation/scale then cubic Bezier contour mask.
+M_SugetFaceContours has no UseContour selector or numeric shape inputs/parameter nodes.
+WriteEyeParameters sends eight anchors/handles and placement/style; invalid points suppress emission.
+FTerSugetEyeSettings initializes eight anchors via UTerSugetEyeContour::MakeDefaultPoints.
+Old numeric reflected fields are DeprecatedProperty serialization storage without Edit/Blueprint exposure.
+BlendEyes/AreEyesEqual/PlaceBlinkPose no longer use these retired fields. EvaluateEye rejects missing points.
+Linear/Smooth/Hold are animation timing interpolation modes and remain supported.
+
+Separate contour tab/menu/command and its standalone editor class are removed; the contour canvas is an
+internal Face Editor widget. Face Editor shows contour canvas + library Details + visor and eye previews.
+Numeric preview switching was removed. Legacy animations are excluded from the animation list.
+The live bot BP/loaded level bindings were migrated to the contour library and surface material.
+Retired assets moved with Unreal rename to Face/Legacy, retaining redirectors and historic test references.
+Backups before material/BP changes are in Saved/SugetFace/BeforeContourOnly. Atlas backup remains intact.
+
+Code cleanup: BP-editable members and expression APIs first; legacy import/storage last.
+Removed BlendEye forwarding wrapper in favor of shared BlendEyes. Private lookup/EndPlay definitions
+were regrouped; duration editor hooks placed below runtime animation evaluation.
+Contour widget files renamed STerSugetFaceContourCanvas; no independent editor exists.
+Allman/100 columns, short guards, scoped comments and BP tooltips standardized for face sources.
+Pose Undo deliberately reapplies its selected pose after SetTime fires the scrub callback; timeline Undo re-evaluates the preserved time.
+Sequencer asset round-trip fixtures now use the live contour animation assets.
+
+Expression automatic blink permission: FTerSugetFaceExpression.bAllowAutoBlink defaults to true
+for existing serialized entries. TryAutoBlink reads the active expression on every timer attempt;
+false reschedules without changing the visible face. This permits live library flag edits without
+enabling idle Tick. Raw/legacy poses retain previous behavior. Manual Blink and EntryAnimation
+remain independent of this flag. Contour samples set Base/Surprise=true, Smile/Sad=false.
+
+## P5 implementation contract — 2026-10-07
+
+FTerSugetGazeRequest + ETerSugetGazeMode are BP data; SetGaze(Request, Eye) submits per-eye requests.
+FGazeState uses weak actor references and per-eye start/current/goal/time. Same finite goal does not
+restart; retarget starts at current offset. Finite motion uses normalized optional CurveFloat or
+Smoothstep; continuous tracking uses 1-exp(-dt/responseTime), without arrival bounce.
+Target direction is transformed through FaceMesh local forward/right/up axes and normalized into
+an ellipse bounded by MaxGazeOffset. Clock input specifies a direction, never an orbit.
+
+TerSugetFaceGaze.cpp contains gaze evaluation. GetDisplayedPose remains the unmodified expression/
+animation/blink layer used for transition snapshots. GetGazePose composes final display and is used
+by GetCurrentPose and WriteEyeParameters. Therefore retargeting expressions never bakes gaze twice.
+Arrival squash transforms contour points and relative handles through eye size, UV aspect and
+rotation into screen space, compresses along movement and expands perpendicular, then inverts.
+Zero/end bounce envelope restores exact authored geometry; no shader asset changes are required.
+All existing Tick activation paths retain HasActiveGaze; idle finite motion stops and EndPlay clears
+states. Target loss returns only the affected eye and suppresses bounce.
+
+Comment maintenance (2026-10-07): clarify pre-gaze snapshots versus final output, automatic versus
+manual blink, finite motion versus tracking, fixed contour coordinate radii and atomic asset writes.
+Document weak target lifetime, per-eye seconds/UV units, mirrored point correspondence and temporary
+Sequencer ownership. Comment-only pass preserves all C++ tokens across the 16 runtime/editor files.

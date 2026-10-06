@@ -1,4 +1,4 @@
-#include "TerSugetFaceSequencer.h"
+﻿#include "TerSugetFaceSequencer.h"
 #include "STerSugetPoseTile.h"
 
 #include "Editor.h"
@@ -32,13 +32,15 @@ TArray<FString> FTerSugetPoseValue::GetPoseNames() const
 // 기본 키 속성은 독립 구조체다. GetOptions 대신 키의 원천으로 포즈 선택기를 구성한다.
 class FTerSugetPoseValueDetails final : public IPropertyTypeCustomization
 {
-public:
+  public:
     static TSharedRef<IPropertyTypeCustomization> Create()
     {
         return MakeShared<FTerSugetPoseValueDetails>();
     }
-    virtual void CustomizeHeader(TSharedRef<IPropertyHandle> Handle,
-        FDetailWidgetRow& Row, IPropertyTypeCustomizationUtils& Utils) override {}
+    virtual void CustomizeHeader(TSharedRef<IPropertyHandle> Handle, FDetailWidgetRow& Row,
+        IPropertyTypeCustomizationUtils& Utils) override
+    {
+    }
     virtual void CustomizeChildren(TSharedRef<IPropertyHandle> Handle,
         IDetailChildrenBuilder& Builder, IPropertyTypeCustomizationUtils& Utils) override
     {
@@ -55,15 +57,18 @@ public:
         }
         Builder.AddCustomRow(FText::FromString(TEXT("포즈")))
             .NameContent()[PoseHandle->CreatePropertyNameWidget()]
-            .ValueContent().MinDesiredWidth(180)
-            [SNew(SComboBox<TSharedPtr<FString>>).OptionsSource(&Names)
-                .OnGenerateWidget(this, &FTerSugetPoseValueDetails::MakeRow)
-                .OnSelectionChanged(this, &FTerSugetPoseValueDetails::Select)
-                [SNew(STextBlock).Text(this, &FTerSugetPoseValueDetails::SelectedText)]];
-        Builder.AddProperty(Handle->GetChildHandle(
-            GET_MEMBER_NAME_CHECKED(FTerSugetPoseValue, Blend)).ToSharedRef());
+            .ValueContent()
+            .MinDesiredWidth(180)[SNew(SComboBox<TSharedPtr<FString>>)
+                    .OptionsSource(&Names)
+                    .OnGenerateWidget(this, &FTerSugetPoseValueDetails::MakeRow)
+                    .OnSelectionChanged(this, &FTerSugetPoseValueDetails::Select)[SNew(STextBlock)
+                            .Text(this, &FTerSugetPoseValueDetails::SelectedText)]];
+        Builder.AddProperty(
+            Handle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTerSugetPoseValue, Blend))
+                .ToSharedRef());
     }
-private:
+
+  private:
     TSharedRef<SWidget> MakeRow(TSharedPtr<FString> Name)
     {
         return SNew(STextBlock).Text(FText::FromString(*Name));
@@ -82,7 +87,7 @@ private:
     TArray<TSharedPtr<FString>> Names;
 };
 
-template<> FName MovieSceneClipboard::GetKeyTypeName<FTerSugetPoseValue>()
+template <> FName MovieSceneClipboard::GetKeyTypeName<FTerSugetPoseValue>()
 {
     return TEXT("TerSugetPoseValue");
 }
@@ -93,20 +98,20 @@ void FTerSugetPoseChannel::GetKeys(const TRange<FFrameNumber>& Range,
     GetData().GetKeys(Range, OutTimes, OutHandles);
 }
 
-void FTerSugetPoseChannel::GetKeyTimes(TArrayView<const FKeyHandle> Keys,
-    TArrayView<FFrameNumber> OutTimes)
+void FTerSugetPoseChannel::GetKeyTimes(
+    TArrayView<const FKeyHandle> Keys, TArrayView<FFrameNumber> OutTimes)
 {
     GetData().GetKeyTimes(Keys, OutTimes);
 }
 
-void FTerSugetPoseChannel::SetKeyTimes(TArrayView<const FKeyHandle> Keys,
-    TArrayView<const FFrameNumber> NewTimes)
+void FTerSugetPoseChannel::SetKeyTimes(
+    TArrayView<const FKeyHandle> Keys, TArrayView<const FFrameNumber> NewTimes)
 {
     GetData().SetKeyTimes(Keys, NewTimes);
 }
 
-void FTerSugetPoseChannel::DuplicateKeys(TArrayView<const FKeyHandle> Keys,
-    TArrayView<FKeyHandle> NewHandles)
+void FTerSugetPoseChannel::DuplicateKeys(
+    TArrayView<const FKeyHandle> Keys, TArrayView<FKeyHandle> NewHandles)
 {
     GetData().DuplicateKeys(Keys, NewHandles);
 }
@@ -168,8 +173,8 @@ bool UTerSugetPoseTrack::SupportsType(TSubclassOf<UMovieSceneSection> Class) con
 
 UMovieSceneSection* UTerSugetPoseTrack::CreateNewSection()
 {
-    UTerSugetPoseSection* Section = NewObject<UTerSugetPoseSection>(this, NAME_None,
-        RF_Transactional);
+    UTerSugetPoseSection* Section
+        = NewObject<UTerSugetPoseSection>(this, NAME_None, RF_Transactional);
     Section->Source = Source;
     return Section;
 }
@@ -196,12 +201,9 @@ void UTerSugetPoseTrack::RemoveSectionAt(int32 Index)
 
 class FTerSugetPoseSectionUI final : public FSequencerSection
 {
-public:
+  public:
     explicit FTerSugetPoseSectionUI(UMovieSceneSection& Section) : FSequencerSection(Section) {}
-    virtual FText GetSectionTitle() const override
-    {
-        return FText::GetEmpty();
-    }
+    virtual FText GetSectionTitle() const override { return FText::GetEmpty(); }
     // 섹션 배경과 길이 핸들을 숨긴다. 점은 기본 Sequencer 키 렌더러가 그린다.
     virtual bool SectionIsResizable() const override { return false; }
     virtual int32 OnPaintSection(FSequencerSectionPainter& Painter) const override
@@ -214,12 +216,12 @@ public:
         for (int32 Index = 0; Index < Times.Num(); ++Index)
         {
             const float X = Converter.FrameToPixel(Times[Index]);
-            const float NextX = Index + 1 < Times.Num()
-                ? Converter.FrameToPixel(Times[Index + 1]) : Painter.SectionGeometry.GetLocalSize().X;
+            const float NextX = Index + 1 < Times.Num() ? Converter.FrameToPixel(Times[Index + 1])
+                                                        : Painter.SectionGeometry.GetLocalSize().X;
             if (NextX - X < 85) continue;
             FSlateDrawElement::MakeText(Painter.DrawElements, Painter.LayerId,
-                Painter.SectionGeometry.ToPaintGeometry(FVector2D(80, 14),
-                    FSlateLayoutTransform(FVector2D(X + 8, 3))),
+                Painter.SectionGeometry.ToPaintGeometry(
+                    FVector2D(80, 14), FSlateLayoutTransform(FVector2D(X + 8, 3))),
                 Values[Index].PoseName.ToString(), FAppStyle::GetFontStyle("SmallFont"),
                 ESlateDrawEffect::None, FLinearColor(0.7f, 0.7f, 0.7f));
         }
@@ -229,9 +231,11 @@ public:
 
 class FTerSugetPoseTrackEditor final : public FMovieSceneTrackEditor
 {
-public:
+  public:
     explicit FTerSugetPoseTrackEditor(TSharedRef<ISequencer> Sequencer)
-        : FMovieSceneTrackEditor(Sequencer) {}
+        : FMovieSceneTrackEditor(Sequencer)
+    {
+    }
     static TSharedRef<ISequencerTrackEditor> Create(TSharedRef<ISequencer> Sequencer)
     {
         return MakeShared<FTerSugetPoseTrackEditor>(Sequencer);
@@ -240,8 +244,8 @@ public:
     {
         return Class == UTerSugetPoseTrack::StaticClass();
     }
-    virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& Section,
-        UMovieSceneTrack& Track, FGuid Binding) override
+    virtual TSharedRef<ISequencerSection> MakeSectionInterface(
+        UMovieSceneSection& Section, UMovieSceneTrack& Track, FGuid Binding) override
     {
         return MakeShared<FTerSugetPoseSectionUI>(Section);
     }
@@ -254,14 +258,14 @@ public:
         return Drag && Track && Track->Source && Track->Source->Library
             && Track->Source->Library->Poses.Contains(Drag->PoseName);
     }
-    virtual FReply OnDrop(const FDragDropEvent& Event,
-        const FSequencerDragDropParams& Params) override
+    virtual FReply OnDrop(
+        const FDragDropEvent& Event, const FSequencerDragDropParams& Params) override
     {
         FSequencerDragDropParams Check = Params;
         if (!OnAllowDrop(Event, Check)) return FReply::Unhandled();
         UTerSugetPoseTrack* Track = CastChecked<UTerSugetPoseTrack>(Params.Track.Get());
-        ULevelSequence* Sequence = Cast<ULevelSequence>(
-            GetSequencer()->GetFocusedMovieSceneSequence());
+        ULevelSequence* Sequence
+            = Cast<ULevelSequence>(GetSequencer()->GetFocusedMovieSceneSequence());
         STerSugetFaceSequencer::PlacePose(Sequence, Track->Eye,
             Event.GetOperationAs<FTerSugetPoseDrag>()->PoseName, Params.FrameNumber);
         GetSequencer()->NotifyMovieSceneDataChanged(
@@ -276,15 +280,16 @@ void RegisterSugetFaceSequencer()
     Module.RegisterChannelInterface<FTerSugetPoseChannel>();
     FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor")
         .RegisterCustomPropertyTypeLayout(TEXT("TerSugetPoseValue"),
-            FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FTerSugetPoseValueDetails::Create));
+            FOnGetPropertyTypeCustomizationInstance::CreateStatic(
+                &FTerSugetPoseValueDetails::Create));
     SugetTrackEditorHandle = Module.RegisterTrackEditor(
         FOnCreateTrackEditor::CreateStatic(&FTerSugetPoseTrackEditor::Create));
 }
 
 void UnregisterSugetFaceSequencer()
 {
-    if (FPropertyEditorModule* Properties =
-        FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+    if (FPropertyEditorModule* Properties
+        = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
     {
         Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerSugetPoseValue"));
     }
@@ -297,8 +302,8 @@ void UnregisterSugetFaceSequencer()
 // 작업용 시퀀스는 영구 저장하지 않는다. 기존 Data Asset이 유일한 저장 원천이다.
 ULevelSequence* STerSugetFaceSequencer::MakeSequence(UTerSugetFaceAnimation* Asset)
 {
-    ULevelSequence* Result = NewObject<ULevelSequence>(GetTransientPackage(), NAME_None,
-        RF_Transient | RF_Transactional);
+    ULevelSequence* Result = NewObject<ULevelSequence>(
+        GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional);
     Result->Initialize();
     UMovieScene* Scene = Result->GetMovieScene();
     Scene->SetFlags(RF_Transactional);
@@ -319,8 +324,8 @@ ULevelSequence* STerSugetFaceSequencer::MakeSequence(UTerSugetFaceAnimation* Ass
         Track->SetDisplayName(FText::FromString(Names[Eye]));
         if (!Asset || Eye == 2) continue;
         const TArray<FTerSugetFaceKey>& Keys = Eye == 0 ? Asset->LeftKeys : Asset->RightKeys;
-        UTerSugetPoseSection* Section = CastChecked<UTerSugetPoseSection>(
-            Track->CreateNewSection());
+        UTerSugetPoseSection* Section
+            = CastChecked<UTerSugetPoseSection>(Track->CreateNewSection());
         Track->UMovieSceneTrack::AddSection(*Section);
         for (const FTerSugetFaceKey& Key : Keys)
         {
@@ -336,6 +341,7 @@ ULevelSequence* STerSugetFaceSequencer::MakeSequence(UTerSugetFaceAnimation* Ass
 
 bool STerSugetFaceSequencer::ReadSequence(ULevelSequence* Sequence, UTerSugetFaceAnimation* Asset)
 {
+    // 좌우 키를 임시 배열에 검증한 뒤 원본에 반영한다. 양쪽 배치 트랙은 저장 대상이 아니다.
     if (!Sequence || !Asset) return false;
     UMovieScene* Scene = Sequence->GetMovieScene();
     const FFrameRate Rate = Scene->GetTickResolution();
@@ -387,7 +393,8 @@ bool STerSugetFaceSequencer::ReadSequence(ULevelSequence* Sequence, UTerSugetFac
             {
                 const FTerSugetFaceKey& B = (*New[Eye])[Index];
                 if (Matched[Index] || !FMath::IsNearlyEqual(A.Time, B.Time, TimeTolerance)
-                    || A.PoseName != B.PoseName || A.Blend != B.Blend) continue;
+                    || A.PoseName != B.PoseName || A.Blend != B.Blend)
+                    continue;
                 Matched[Index] = true;
                 bFound = true;
                 break;
@@ -404,8 +411,8 @@ bool STerSugetFaceSequencer::ReadSequence(ULevelSequence* Sequence, UTerSugetFac
     return true;
 }
 
-void STerSugetFaceSequencer::PlacePose(ULevelSequence* Sequence, int32 Eye,
-    FName Pose, FFrameNumber Time)
+void STerSugetFaceSequencer::PlacePose(
+    ULevelSequence* Sequence, int32 Eye, FName Pose, FFrameNumber Time)
 {
     if (!Sequence) return;
     UMovieScene* Scene = Sequence->GetMovieScene();
@@ -423,7 +430,8 @@ void STerSugetFaceSequencer::PlacePose(ULevelSequence* Sequence, int32 Eye,
             Section = CastChecked<UTerSugetPoseSection>(Track->CreateNewSection());
             Track->UMovieSceneTrack::AddSection(*Section);
         }
-        else Section = CastChecked<UTerSugetPoseSection>(Track->GetAllSections()[0]);
+        else
+            Section = CastChecked<UTerSugetPoseSection>(Track->GetAllSections()[0]);
         Section->Modify();
         FTerSugetPoseValue Value;
         Value.PoseName = Pose;
@@ -451,11 +459,11 @@ void STerSugetFaceSequencer::Construct(const FArguments& Args)
     FSequencerInitParams Params;
     Params.RootSequence = Sequence;
     Params.ViewParams.UniqueName = "TerSugetFace";
-    USequencerSettings* Settings = USequencerSettingsContainer::GetOrCreate<USequencerSettings>(
-        TEXT("TerSugetFace"));
+    USequencerSettings* Settings
+        = USequencerSettingsContainer::GetOrCreate<USequencerSettings>(TEXT("TerSugetFace"));
     if (Settings->GetTreeViewWidth() < 400) Settings->SetTreeViewWidth(400);
-    Sequencer = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer")
-        .CreateSequencer(Params);
+    Sequencer
+        = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer").CreateSequencer(Params);
     Sequencer->OnGlobalTimeChanged().AddSP(this, &STerSugetFaceSequencer::TimeChanged);
     Sequencer->OnMovieSceneDataChanged().AddSP(this, &STerSugetFaceSequencer::DataChanged);
     FCoreUObjectDelegates::OnObjectModified.AddSP(this, &STerSugetFaceSequencer::ObjectModified);
@@ -483,8 +491,8 @@ void STerSugetFaceSequencer::LoadAnimation(UTerSugetFaceAnimation* Asset)
     Stop();
     Sequence = MakeSequence(Asset);
     Sequencer->ResetToNewRootSequence(*Sequence);
-    Sequencer->SetViewRange(TRange<double>(0, Asset ? Asset->Duration : 1),
-        EViewRangeInterpolation::Immediate);
+    Sequencer->SetViewRange(
+        TRange<double>(0, Asset ? Asset->Duration : 1), EViewRangeInterpolation::Immediate);
 }
 
 bool STerSugetFaceSequencer::SaveToAnimation()
@@ -500,8 +508,10 @@ void STerSugetFaceSequencer::TimeChanged()
 void STerSugetFaceSequencer::DataChanged(EMovieSceneDataChangeType Type)
 {
     if (bLoading || GIsTransacting || !Animation) return;
-    if (SaveToAnimation()) OnChanged.ExecuteIfBound();
-    else OnInvalid.ExecuteIfBound();
+    if (SaveToAnimation())
+        OnChanged.ExecuteIfBound();
+    else
+        OnInvalid.ExecuteIfBound();
 }
 
 // Sequencer가 구간/트랙을 변경하기 전에 원본 키도 같은 트랜잭션에 기록한다.
@@ -555,8 +565,8 @@ bool FTerSugetSequencerTest::RunTest(const FString& Parameters)
     FTerSugetFacePreset TestPose;
     TestPose.LeftEye.HalfSize = FVector2D(0.05, 0.08);
     Library->Poses.Add(TEXT("Pose"), TestPose);
-    UTerSugetFaceAnimation* Asset = NewObject<UTerSugetFaceAnimation>(GetTransientPackage(),
-        NAME_None, RF_Transactional);
+    UTerSugetFaceAnimation* Asset
+        = NewObject<UTerSugetFaceAnimation>(GetTransientPackage(), NAME_None, RF_Transactional);
     Asset->Library = Library;
     Asset->Duration = 2;
     FTerSugetFaceKey Key;
@@ -576,27 +586,30 @@ bool FTerSugetSequencerTest::RunTest(const FString& Parameters)
         Section->Poses.GetData().GetValues()[0].GetPoseNames().Contains(TEXT("Pose")));
     FTerSugetPoseTrackEditor TrackEditor(Editor->Sequencer.ToSharedRef());
     FDragDropEvent DropEvent(FPointerEvent(), FTerSugetPoseDrag::New(TEXT("Pose")));
-    FSequencerDragDropParams DropParams(Left, 0, FGuid(), FFrameNumber(12000),
-        TRange<FFrameNumber>::All());
+    FSequencerDragDropParams DropParams(
+        Left, 0, FGuid(), FFrameNumber(12000), TRange<FFrameNumber>::All());
     TestTrue(TEXT("Native drag accepted"), TrackEditor.OnAllowDrop(DropEvent, DropParams));
     TestEqual(TEXT("Drop preview lower bound"), DropParams.FrameRange.GetLowerBoundValue(),
         FFrameNumber(12000));
     TestEqual(TEXT("Drop preview upper bound"), DropParams.FrameRange.GetUpperBoundValue(),
         FFrameNumber(12001));
-    TestTrue(TEXT("Native drop handled"), TrackEditor.OnDrop(DropEvent, DropParams).IsEventHandled());
+    TestTrue(
+        TEXT("Native drop handled"), TrackEditor.OnDrop(DropEvent, DropParams).IsEventHandled());
     TestTrue(TEXT("Dropped key dropdown uses animation library"),
         Section->Poses.GetData().GetValues()[0].GetPoseNames().Contains(TEXT("Pose")));
-    TestTrue(TEXT("Section has no duration bar"), Section->GetRange().GetLowerBound().IsOpen()
-        && Section->GetRange().GetUpperBound().IsOpen());
+    TestTrue(TEXT("Section has no duration bar"),
+        Section->GetRange().GetLowerBound().IsOpen()
+            && Section->GetRange().GetUpperBound().IsOpen());
     FKeyHandle Handle = Section->Poses.GetHandle(0);
-    TestTrue(TEXT("Native pose key properties available"), Sequencer::GetKeyStruct(
-        Section->GetChannelProxy().MakeHandle<FTerSugetPoseChannel>(0), Handle).IsValid());
+    TestTrue(TEXT("Native pose key properties available"),
+        Sequencer::GetKeyStruct(
+            Section->GetChannelProxy().MakeHandle<FTerSugetPoseChannel>(0), Handle)
+            .IsValid());
     {
         const FScopedTransaction Move(FText::FromString(TEXT("Test Suget Sequencer Move")));
         Section->Modify();
         const FFrameNumber NewTime(24000);
-        Section->Poses.SetKeyTimes(MakeArrayView(&Handle, 1),
-            MakeArrayView(&NewTime, 1));
+        Section->Poses.SetKeyTimes(MakeArrayView(&Handle, 1), MakeArrayView(&NewTime, 1));
         Editor->Sequencer->NotifyMovieSceneDataChanged(
             EMovieSceneDataChangeType::TrackValueChanged);
     }
@@ -611,8 +624,8 @@ bool FTerSugetSequencerTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Both time"), Asset->RightKeys[0].Time, 1.5f);
     Section->Poses.GetData().GetValues()[0].PoseName = TEXT("Missing");
     TestFalse(TEXT("Missing pose refused"), Editor->SaveToAnimation());
-    TestEqual(TEXT("Bad edits leave asset intact"),
-        Asset->LeftKeys[0].PoseName, FName(TEXT("Pose")));
+    TestEqual(
+        TEXT("Bad edits leave asset intact"), Asset->LeftKeys[0].PoseName, FName(TEXT("Pose")));
     Section->Poses.GetData().GetValues()[0].PoseName = TEXT("Pose");
     {
         const FScopedTransaction Delete(FText::FromString(TEXT("Test Suget Sequencer Delete")));
@@ -632,12 +645,12 @@ bool FTerSugetSequencerTest::RunTest(const FString& Parameters)
     Editor->SaveToAnimation();
     Asset->Evaluate(1.25f, FTerSugetFacePreset(), After);
     TestEqual(TEXT("Evaluation after reload"), After.LeftEye.HalfSize, Before.LeftEye.HalfSize);
-    static const TCHAR* AssetNames[] = {TEXT("DA_SugetBlink"), TEXT("DA_SugetSad"),
-        TEXT("DA_SugetSmile")};
+    static const TCHAR* AssetNames[]
+        = {TEXT("DA_SugetContourBlink"), TEXT("DA_SugetContourSad"), TEXT("DA_SugetContourSmile")};
     for (const TCHAR* Name : AssetNames)
     {
-        const FString Path = FString::Printf(TEXT("/Game/Ter/Character/Suget/Face/%s.%s"),
-            Name, Name);
+        const FString Path
+            = FString::Printf(TEXT("/Game/Ter/Character/Suget/Face/Contour/%s.%s"), Name, Name);
         UTerSugetFaceAnimation* Original = LoadObject<UTerSugetFaceAnimation>(nullptr, *Path);
         if (!TestNotNull(Path, Original)) continue;
         UTerSugetFaceAnimation* Copy = DuplicateObject(Original, GetTransientPackage());

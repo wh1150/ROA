@@ -1,4 +1,4 @@
-#include "Character/Suget/TerSugetFaceComponent.h"
+﻿#include "Character/Suget/TerSugetFaceComponent.h"
 #include "Character/Suget/TerSugetFaceLibrary.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -29,6 +29,11 @@ bool FTerSugetExpressionTest::RunTest(const FString& Parameters)
     TestNull(TEXT("Creation API removed"), FaceClass->FindFunctionByName(TEXT("SaveExpressionPreset")));
     TestNull(TEXT("Save button removed"),
         FaceClass->FindFunctionByName(TEXT("SaveCurrentExpressionPreset")));
+    TestFalse(TEXT("Old shape controls are not editable"),
+        FTerSugetEyeSettings::StaticStruct()->FindPropertyByName(TEXT("TopTaper"))
+            ->HasAnyPropertyFlags(CPF_Edit | CPF_BlueprintVisible));
+    TestEqual(TEXT("Default eyes have eight contour points"),
+        FTerSugetEyeSettings().ContourPoints.Num(), 8);
     TestNotNull(TEXT("Runtime eye setter preserved"),
         FaceClass->FindFunctionByName(TEXT("SetEyeSettings")));
 
@@ -43,7 +48,10 @@ bool FTerSugetExpressionTest::RunTest(const FString& Parameters)
     Actor->AddInstanceComponent(Face);
     Face->FaceMesh = Mesh;
     Face->MaterialSlot = Mesh->GetMaterialSlotNames()[0];
-    Face->FaceMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+    Face->FaceMaterial = LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Ter/Character/Suget/Face/Contour/M_SugetFaceContours"));
+    if (!TestNotNull(TEXT("Numeric and contour surface material"),
+        Face->FaceMaterial.Get())) return false;
     Face->InterpolationDuration = 0.2f;
     Face->ExpressionBlinkInterval = 10;
     Face->bAutoBlinkEnabled = false;
@@ -56,7 +64,7 @@ bool FTerSugetExpressionTest::RunTest(const FString& Parameters)
     for (const TCHAR* Name : BlinkNames) Library->Poses.Add(Name, Open);
     FTerSugetFacePreset Happy = Open;
     Happy.LeftEye.HalfSize.Y = 0.04;
-    Happy.RightEye.TopTaper = 0.7f;
+    Happy.RightEye.Rotation = 0.7f;
     FTerSugetFacePreset Sad = Open;
     Sad.LeftEye.HalfSize.Y = 0.02;
     Library->Poses.Add(TEXT("Happy"), Happy);
@@ -235,21 +243,102 @@ bool FTerSugetExpressionTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Disabling auto blink preserves active blink"), Face->IsBlinking());
     Face->TickComponent(1, LEVELTICK_All, nullptr);
     TestFalse(TEXT("Disabled auto blink has no timer"), Timers.TimerExists(Face->AutoBlinkTimer));
+    // 컨투어 포즈도 기존 이름 Setter/MID/깜빡임 경로를 사용하며 같은 이름의 점 변경을 읽는다.
+    UTerSugetEyeContour* Contour = NewObject<UTerSugetEyeContour>();
+    FTerSugetFacePreset ContourPose = Open;
+    ContourPose.LeftEye.ContourPoints = Contour->Points;
+    ContourPose.RightEye.ContourPoints = Contour->Points;
+    Library->Poses.Add(TEXT("Contour"), ContourPose);
+    Face->SetExpressionByName(TEXT("Contour"), false);
+    const FTerSugetContourPoint& Point = Contour->Points[2];
+    TestTrue(TEXT("Contour point and incoming handle reach MID"),
+        Face->DynamicMaterial->K2_GetVectorParameterValue(TEXT("LeftEyePoint2"))
+            .Equals(FLinearColor(Point.Position.X, Point.Position.Y,
+                Point.Incoming.X, Point.Incoming.Y)));
+    Library->Poses[TEXT("Contour")].LeftEye.ContourPoints[2].Position.X += 0.08;
+    Face->SetExpressionByName(TEXT("Contour"), true, false);
+    Face->TickComponent(0.1f, LEVELTICK_All, nullptr);
+    TestTrue(TEXT("Same-name contour edit interpolates matching anchors"),
+        FMath::IsNearlyEqual(Face->AppliedEyes[0].ContourPoints[2].Position.X,
+            Point.Position.X + 0.04, 0.0001));
+    Face->TickComponent(1, LEVELTICK_All, nullptr);
+    for (const TCHAR* Name : BlinkNames) Library->Poses[Name] = ContourPose;
+    TestTrue(TEXT("Contour library supports blink"), Face->Blink());
+    Face->TickComponent(0.1f, LEVELTICK_All, nullptr);
+    TestEqual(TEXT("Blink retains eight contour anchors"),
+        Face->GetDisplayedPose().LeftEye.ContourPoints.Num(), 8);
+    Face->TickComponent(1, LEVELTICK_All, nullptr);
+    TestEqual(TEXT("Contour blink restores requested shape"),
+        Face->AppliedEyes[0].ContourPoints[2].Position.X, Point.Position.X + 0.08);
+    Face->SetExpressionByName(TEXT("Happy"), false);
+    // 표정별 진입 연출, 재요청 생략, 현재 표시에서의 연속 보간을 실제 컴포넌트로 확인한다.
+    UTerSugetFaceAnimation* HappyEntry = NewObject<UTerSugetFaceAnimation>(Library);
+    HappyEntry->Library = Library;
+    HappyEntry->Duration = 0.4f;
+    FTerSugetFaceKey End;
+    End.Time = 0.4f;
+    End.PoseName = TEXT("Sad");
+    HappyEntry->LeftKeys = {FTerSugetFaceKey(), End};
+    HappyEntry->RightKeys = HappyEntry->LeftKeys;
+    UTerSugetFaceAnimation* SadEntry = DuplicateObject<UTerSugetFaceAnimation>(HappyEntry, Library);
+    FTerSugetFaceExpression HappyDefinition;
+    HappyDefinition.FinalPose = TEXT("Happy");
+    HappyDefinition.EntryAnimation = HappyEntry;
+    Library->Expressions.Add(TEXT("Smile"), HappyDefinition);
+    FTerSugetFaceExpression SadDefinition;
+    SadDefinition.FinalPose = TEXT("Sad");
+    SadDefinition.EntryAnimation = SadEntry;
+    Library->Expressions.Add(TEXT("SadExpression"), SadDefinition);
+    TestTrue(TEXT("Mapped first expression request succeeds"),
+        Face->SetExpressionByName(TEXT("Smile")));
+    TestTrue(TEXT("First expression uses its own entry"), Face->PlayingAnimation == HappyEntry);
+    Face->TickComponent(0.1f, LEVELTICK_All, nullptr);
+    Face->SetExpressionByName(TEXT("Smile"));
+    TestEqual(TEXT("Repeated expression preserves entry time"), Face->AnimationElapsed, 0.1f);
+    const FTerSugetFacePreset EntryVisible = Face->GetCurrentPose();
+    Face->SetExpressionByName(TEXT("SadExpression"));
+    TestNull(TEXT("New request during entry skips animation"), Face->PlayingAnimation.Get());
+    TestTrue(TEXT("Interruption begins from visible pose"),
+        Face->StartEyes[0].HalfSize.Equals(EntryVisible.LeftEye.HalfSize));
+    Face->TickComponent(1, LEVELTICK_All, nullptr);
+    TestEqual(TEXT("Interrupted entry reaches latest final pose"),
+        Face->AppliedEyes[0].HalfSize, Sad.LeftEye.HalfSize);
+    Face->SetExpressionByName(TEXT("Smile"));
+    TestNull(TEXT("Rapid request skips entry"), Face->PlayingAnimation.Get());
+    Face->TickComponent(1, LEVELTICK_All, nullptr);
+    Face->LastExpressionRequestTime -= Library->EntryAnimationInterval + 1;
+    Face->SetExpressionByName(TEXT("SadExpression"));
+    TestTrue(TEXT("Spaced request uses different entry"), Face->PlayingAnimation == SadEntry);
+    Face->TickComponent(1, LEVELTICK_All, nullptr);
+    Face->TickComponent(1, LEVELTICK_All, nullptr);
+    TestEqual(TEXT("Entry ends at selected final pose"),
+        Face->AppliedEyes[0].HalfSize, Sad.LeftEye.HalfSize);
+    Face->LastExpressionRequestTime -= Library->EntryAnimationInterval + 1;
+    Face->SetExpressionByName(TEXT("Smile"));
+    Face->TickComponent(1, LEVELTICK_All, nullptr);
+    Face->TickComponent(1, LEVELTICK_All, nullptr);
+    TestEqual(TEXT("Entry's last intermediate is replaced by final goal"),
+        Face->AppliedEyes[0].HalfSize, Happy.LeftEye.HalfSize);
+    TestFalse(TEXT("Expression completes after final interpolation"),
+        Face->IsExpressionTransitioning());
+    TestFalse(TEXT("BP expression dropdown excludes intermediate poses"),
+        Face->GetExpressionPresetNames().Contains(TEXT("B_ClosingDrop")));
     Face->SetAutoBlinkEnabled(true);
+    Library->Expressions.FindChecked(TEXT("Smile")).bAllowAutoBlink = false;
+    const FTerSugetFacePreset BeforeBlockedBlink = Face->GetCurrentPose();
+    Face->TryAutoBlink();
+    TestFalse(TEXT("Expression disables automatic blink"), Face->bBlinking);
+    TestTrue(TEXT("Blocked auto blink preserves the visible expression"),
+        Face->GetCurrentPose().LeftEye.ContourPoints[0].Position.Equals(
+            BeforeBlockedBlink.LeftEye.ContourPoints[0].Position));
+    TestTrue(TEXT("Blocked auto blink still observes later library edits"),
+        Timers.TimerExists(Face->AutoBlinkTimer));
+    TestTrue(TEXT("Manual blink ignores expression auto permission"), Face->Blink());
+    Face->TickComponent(1, LEVELTICK_All, nullptr);
+    Library->Expressions.FindChecked(TEXT("Smile")).bAllowAutoBlink = true;
+    Face->TryAutoBlink();
+    TestTrue(TEXT("Re-enabled expression permits automatic blink"), Face->bBlinking);
     Face->EndPlay(EEndPlayReason::Destroyed);
-    // 애니메이션과 감정 전환이 공유하는 보간은 아랫눈꺼풀의 세 값도 함께 이동한다.
-    FTerSugetEyeSettings LowerLidGoal;
-    LowerLidGoal.LowerLidHeight = -0.2f;
-    LowerLidGoal.LowerLidTilt = 0.4f;
-    LowerLidGoal.LowerLidCurve = -0.6f;
-    const FTerSugetEyeSettings LowerLidMid = UTerSugetFaceAnimation::BlendEyes(
-        FTerSugetEyeSettings(), LowerLidGoal, 0.5f);
-    TestTrue(TEXT("Lower lid height interpolates"),
-        FMath::IsNearlyEqual(LowerLidMid.LowerLidHeight, 0.4f, 0.0001f));
-    TestTrue(TEXT("Lower lid tilt interpolates"),
-        FMath::IsNearlyEqual(LowerLidMid.LowerLidTilt, 0.2f, 0.0001f));
-    TestTrue(TEXT("Lower lid curve interpolates"),
-        FMath::IsNearlyEqual(LowerLidMid.LowerLidCurve, -0.3f, 0.0001f));
     TestFalse(TEXT("EndPlay clears auto timer"), Timers.TimerExists(Face->AutoBlinkTimer));
     World->GetOutermost()->SetDirtyFlag(false);
     World->DestroyWorld(false);

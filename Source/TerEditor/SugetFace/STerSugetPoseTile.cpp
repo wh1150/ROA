@@ -1,4 +1,4 @@
-#include "STerSugetPoseTile.h"
+﻿#include "STerSugetPoseTile.h"
 
 #include "InputCoreTypes.h"
 #include "Styling/AppStyle.h"
@@ -17,9 +17,8 @@ void STerSugetPoseTile::Construct(const FArguments& Args)
 {
     PoseName = Args._PoseName;
     OnSelected = Args._OnSelected;
-    SBorder::Construct(SBorder::FArguments().Padding(6)
-        .BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-        [SNew(STextBlock).Text(FText::FromName(PoseName))]);
+    SBorder::Construct(SBorder::FArguments().Padding(6).BorderImage(FAppStyle::GetBrush(
+        "ToolPanel.GroupBorder"))[SNew(STextBlock).Text(FText::FromName(PoseName))]);
     SetToolTipText(FText::FromString(TEXT("클릭: 미리보기 / 드래그: 시간축에 포즈 배치")));
 }
 

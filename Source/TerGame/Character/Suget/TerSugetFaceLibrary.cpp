@@ -1,29 +1,10 @@
-#include "Character/Suget/TerSugetFaceLibrary.h"
+﻿#include "Character/Suget/TerSugetFaceLibrary.h"
 #include "UObject/UnrealType.h"
 
-#if WITH_EDITOR
-void UTerSugetFaceAnimation::PreEditChange(FProperty* PropertyAboutToChange)
+bool UTerSugetFaceAnimation::Evaluate(
+    float Time, const FTerSugetFacePreset& Base, FTerSugetFacePreset& Result) const
 {
-    PreviousDuration = FMath::Max(0.001f, Duration);
-    Super::PreEditChange(PropertyAboutToChange);
-}
-
-void UTerSugetFaceAnimation::PostEditChangeProperty(FPropertyChangedEvent& Event)
-{
-    if (Event.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UTerSugetFaceAnimation, Duration))
-    {
-        Duration = FMath::Max(0.001f, Duration);
-        const float Scale = Duration / PreviousDuration;
-        for (FTerSugetFaceKey& Key : LeftKeys) Key.Time *= Scale;
-        for (FTerSugetFaceKey& Key : RightKeys) Key.Time *= Scale;
-    }
-    Super::PostEditChangeProperty(Event);
-}
-#endif
-
-bool UTerSugetFaceAnimation::Evaluate(float Time, const FTerSugetFacePreset& Base,
-    FTerSugetFacePreset& Result) const
-{
+    // 좌우 중 하나라도 실패하면 기준 얼굴을 반환하여 절반만 적용된 포즈를 만들지 않는다.
     Result = Base;
     const float Position = FMath::Clamp(Time, 0.0f, FMath::Max(0.001f, Duration));
     if (!EvaluateEye(LeftKeys, Position, Base.LeftEye, false, Result.LeftEye)
@@ -59,14 +40,13 @@ bool UTerSugetFaceAnimation::EvaluateEye(const TArray<FTerSugetFaceKey>& Keys, f
     {
         if (Key.Time < 0.0f || Key.Time > Duration) return false;
         if (!Key.PoseName.IsNone() && (!Library || !Library->Poses.Contains(Key.PoseName)))
-        {
             return false;
-        }
         if (Key.Time <= Time && (!Previous || Key.Time >= Previous->Time)) Previous = &Key;
         if (Key.Time > Time && (!Next || Key.Time < Next->Time)) Next = &Key;
     }
     FTerSugetEyeSettings Start = Base;
     FTerSugetEyeSettings End = Base;
+    // None 키는 재생 시작 얼굴이다. 키 이후 구간이 없으면 마지막 포즈를 그대로 유지한다.
     if (Previous && !Previous->PoseName.IsNone())
     {
         const FTerSugetFacePreset& Pose = Library->Poses.FindChecked(Previous->PoseName);
@@ -74,6 +54,9 @@ bool UTerSugetFaceAnimation::EvaluateEye(const TArray<FTerSugetFaceKey>& Keys, f
     }
     if (!Next)
     {
+        TArray<FTerSugetContourPoint> Checked;
+        if (!UTerSugetEyeContour::BlendPoints(Start.ContourPoints, Start.ContourPoints, 0, Checked))
+            return false;
         Result = Start;
         return true;
     }
@@ -87,33 +70,55 @@ bool UTerSugetFaceAnimation::EvaluateEye(const TArray<FTerSugetFaceKey>& Keys, f
     const ETerSugetFaceBlend Blend = Previous ? Previous->Blend : ETerSugetFaceBlend::Smooth;
     if (Blend == ETerSugetFaceBlend::Hold) Alpha = 0.0f;
     if (Blend == ETerSugetFaceBlend::Smooth) Alpha = Alpha * Alpha * (3.0f - 2.0f * Alpha);
+    // 모든 눈 모양은 같은 번호의 8점과 핸들을 보간한다.
+    TArray<FTerSugetContourPoint> Checked;
+    if (!UTerSugetEyeContour::BlendPoints(Start.ContourPoints, End.ContourPoints, Alpha, Checked))
+        return false;
     Result = BlendEyes(Start, End, Alpha);
     return true;
 }
 
-FTerSugetEyeSettings UTerSugetFaceAnimation::BlendEyes(const FTerSugetEyeSettings& Start,
-    const FTerSugetEyeSettings& Target, float Alpha)
+FTerSugetEyeSettings UTerSugetFaceAnimation::BlendEyes(
+    const FTerSugetEyeSettings& Start, const FTerSugetEyeSettings& Target, float Alpha)
 {
     FTerSugetEyeSettings Result;
+    Result.ContourPoints = Start.ContourPoints;
+    if (Alpha >= 1)
+        Result.ContourPoints = Target.ContourPoints;
+    else if (!Start.ContourPoints.IsEmpty() && !Target.ContourPoints.IsEmpty())
+    {
+        UTerSugetEyeContour::BlendPoints(
+            Start.ContourPoints, Target.ContourPoints, Alpha, Result.ContourPoints);
+    }
     Result.Center = FMath::Lerp(Start.Center, Target.Center, Alpha);
     Result.HalfSize = FMath::Lerp(Start.HalfSize, Target.HalfSize, Alpha);
     // 회전은 0도/360도 경계를 넘어도 최단 각도로 보간한다.
-    Result.Rotation = Start.Rotation
-        + FMath::FindDeltaAngleDegrees(Start.Rotation, Target.Rotation) * Alpha;
-    Result.CornerRadius = FMath::Lerp(Start.CornerRadius, Target.CornerRadius, Alpha);
-    Result.OvalBlend = FMath::Lerp(Start.OvalBlend, Target.OvalBlend, Alpha);
-    Result.TopTaper = FMath::Lerp(Start.TopTaper, Target.TopTaper, Alpha);
-    Result.BottomTaper = FMath::Lerp(Start.BottomTaper, Target.BottomTaper, Alpha);
-    Result.CurveBlend = FMath::Lerp(Start.CurveBlend, Target.CurveBlend, Alpha);
-    Result.CurveBend = FMath::Lerp(Start.CurveBend, Target.CurveBend, Alpha);
-    Result.CurveThickness = FMath::Lerp(Start.CurveThickness, Target.CurveThickness, Alpha);
-    Result.UpperLidHeight = FMath::Lerp(Start.UpperLidHeight, Target.UpperLidHeight, Alpha);
-    Result.UpperLidTilt = FMath::Lerp(Start.UpperLidTilt, Target.UpperLidTilt, Alpha);
-    Result.UpperLidCurve = FMath::Lerp(Start.UpperLidCurve, Target.UpperLidCurve, Alpha);
-    Result.LowerLidHeight = FMath::Lerp(Start.LowerLidHeight, Target.LowerLidHeight, Alpha);
-    Result.LowerLidTilt = FMath::Lerp(Start.LowerLidTilt, Target.LowerLidTilt, Alpha);
-    Result.LowerLidCurve = FMath::Lerp(Start.LowerLidCurve, Target.LowerLidCurve, Alpha);
+    Result.Rotation
+        = Start.Rotation + FMath::FindDeltaAngleDegrees(Start.Rotation, Target.Rotation) * Alpha;
     Result.Color = FMath::Lerp(Start.Color, Target.Color, Alpha);
     Result.Emission = FMath::Lerp(Start.Emission, Target.Emission, Alpha);
     return Result;
 }
+
+// 에디터 전체 길이 변경은 기존 키의 비율을 유지한다.
+#if WITH_EDITOR
+void UTerSugetFaceAnimation::PreEditChange(FProperty* PropertyAboutToChange)
+{
+    PreviousDuration = FMath::Max(0.001f, Duration);
+    Super::PreEditChange(PropertyAboutToChange);
+}
+
+void UTerSugetFaceAnimation::PostEditChangeProperty(FPropertyChangedEvent& Event)
+{
+    if (Event.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UTerSugetFaceAnimation, Duration))
+    {
+        Duration = FMath::Max(0.001f, Duration);
+        const float Scale = Duration / PreviousDuration;
+        for (FTerSugetFaceKey& Key : LeftKeys)
+            Key.Time *= Scale;
+        for (FTerSugetFaceKey& Key : RightKeys)
+            Key.Time *= Scale;
+    }
+    Super::PostEditChangeProperty(Event);
+}
+#endif
