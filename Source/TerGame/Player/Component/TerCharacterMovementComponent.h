@@ -86,6 +86,15 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Dash")
 	float GetDashProgress() const;
 
+	UFUNCTION(BlueprintPure, Category="Ter|Dash")
+	int32 GetDashAnimationIndex() const { return DashAnimationIndex == INDEX_NONE ? 0 : DashAnimationIndex; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Dash")
+	int32 GetDashCharges() const;
+
+	UFUNCTION(BlueprintPure, Category="Ter|Dash")
+	float GetDashRechargeTimeRemaining() const { return DashRechargeTimeRemaining; }
+
 	virtual float GetMaxSpeed() const override;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Locomotion")
@@ -108,6 +117,7 @@ protected:
 	virtual void PhysicsRotation(float DeltaTime) override;
 
 private:
+	void UpdateDashCharges(float DeltaTime);
 	void UpdateLocomotion(const FVector& PendingInput);
 	ETerLocomotionGait CalculateDesiredGait(const FVector& PendingInput) const;
 	float CalculateDirectionalSpeed(const FTerDirectionalSpeeds& Speeds, bool bUseDirectionalSpeed) const;
@@ -142,6 +152,9 @@ private:
 
 	TWeakObjectPtr<UEnhancedInputComponent> LocomotionInputComponent;
 	bool bIsDashing = false;
+	int32 DashAnimationIndex = INDEX_NONE;
+	int32 UsedDashCharges = 0;
+	float DashRechargeTimeRemaining = 0.0f;
 	bool bAttackRotationAllowed = false;
 	FVector DashDirection = FVector::ZeroVector;
 	FVector2D DashLocalDirection = FVector2D::ZeroVector;

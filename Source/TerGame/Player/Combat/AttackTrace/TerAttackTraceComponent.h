@@ -25,6 +25,12 @@ public:
 	UFUNCTION(BlueprintPure, Category="Combat|Attack Trace")
 	bool IsTracing() const { return bTracing; }
 
+	int32 GetDebugHitCount() const { return DebugHitCount; }
+	// Counted once per actor per update to avoid repeated blade sample reports.
+	int32 GetDebugDuplicateHitCount() const { return DebugDuplicateHitCount; }
+	const FString& GetDebugTraceResult() const { return DebugTraceResult; }
+	void ResetDebugHitCounts();
+
 	UPROPERTY(BlueprintAssignable, Category="Combat|Attack Trace")
 	FTerAttackTraceHitDelegate OnTraceHit;
 
@@ -45,6 +51,11 @@ private:
 	void DrawTraceDebug(const FVector& Base, const FVector& Tip, const TArray<FVector>& CurrentPoints) const;
 	void ResetTrace();
 
+#if !UE_BUILD_SHIPPING
+	FString GetDebugBladeFailure() const;
+	void RecordTraceDebug(const FString& Result);
+#endif
+
 	UPROPERTY(Transient)
 	TWeakObjectPtr<USceneComponent> WeaponMesh;
 
@@ -58,4 +69,7 @@ private:
 	FVector TipOffset = FVector::ZeroVector;
 	uint32 TraceRevision = 0;
 	bool bTracing = false;
+	int32 DebugHitCount = 0;
+	int32 DebugDuplicateHitCount = 0;
+	FString DebugTraceResult = TEXT("Idle");
 };
