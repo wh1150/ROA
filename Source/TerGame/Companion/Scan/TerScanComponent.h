@@ -2,6 +2,7 @@
 
 #include "Components/ActorComponent.h"
 #include "Companion/Scan/TerScanTypes.h"
+#include "Curves/CurveFloat.h"
 
 #include "TerScanComponent.generated.h"
 
@@ -12,6 +13,7 @@ class UMaterialInterface;
 class UMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UTerScanMarkerWidget;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTerScanCompletedSignature, APlayerController*, RequestingPlayer,
 	const TArray<FTerScanResult>&, Results);
@@ -78,17 +80,21 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Visual", meta=(ClampMin="0.1", Units="cm"))
 	float ScanOrbitHeight = 8.0f;
 
-	/** Temporary target markers for verifying reveals before a scan HUD is connected. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Debug")
-	bool bShowDebugVisualization = true;
+	/** Inline-editable curve: X is seconds since scan start; Y is diameter scale (0 = zero, 1 = normal). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Scan|Visual|Orbit")
+	FRuntimeFloatCurve ScanOrbitGrowCurve;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Debug", meta=(ClampMin="0.0", Units="s"))
-	float DebugVisualizationDuration = 2.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Visual", meta=(ClampMin="0.1", Units="s"))
+	float ScanMarkerDuration = 6.0f;
 
 private:
+	UPROPERTY(Transient)
+	TObjectPtr<UTerScanMarkerWidget> MarkerWidget;
+
 	TArray<FTerScanResult> GatherScanResults(APlayerController* RequestingPlayer) const;
 	void CreateWaveVisualization();
 	void UpdateWaveVisualization();
+	float GetOrbitGrowthScale() const;
 	void RevealReachedTargets(float CurrentRadius);
 	void FinishScan();
 	void CancelScan();
@@ -106,10 +112,10 @@ private:
 	TObjectPtr<UStaticMesh> OrbitBandMesh;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UStaticMeshComponent> ActiveOrbitMesh;
+	TArray<TObjectPtr<UStaticMeshComponent>> ActiveOrbitMeshes;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> ActiveOrbitMaterial;
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> ActiveOrbitMaterials;
 
 	UPROPERTY(Transient)
 	TArray<FTerScanResult> PendingResults;
