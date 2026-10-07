@@ -55,7 +55,7 @@ UTerUIActivatableWidget* UTerUIPolicy::PushWidgetToLayer(
 	return nullptr;
 }
 
-void UTerUIPolicy::RemoveWidgetFromLayer(FGameplayTag LayerTag, UTerUIActivatableWidget* Widget)
+void UTerUIPolicy::RemoveWidgetFromLayer(FGameplayTag LayerTag, UTerUIActivatableWidget* Widget, bool bInstant)
 {
 	if (!RootLayoutInstance || !Widget)
 	{
@@ -64,7 +64,10 @@ void UTerUIPolicy::RemoveWidgetFromLayer(FGameplayTag LayerTag, UTerUIActivatabl
 
 	if (UCommonActivatableWidgetContainerBase* TargetLayer = RootLayoutInstance->GetLayerWidget(LayerTag))
 	{
+		const float Duration = TargetLayer->GetTransitionDuration();
+		if (bInstant) { TargetLayer->SetTransitionDuration(0.f); }
 		TargetLayer->RemoveWidget(*Widget);
+		if (bInstant) { TargetLayer->SetTransitionDuration(Duration); }
 	}
 }
 

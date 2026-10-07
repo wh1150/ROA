@@ -15,7 +15,27 @@ DEFINE_LOG_CATEGORY_STATIC(LogNKMLocalizationRuntime, Log, All);
 void UNKMLocalizationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	auto& Registry = FAssetRegistryModule::GetRegistry();
+#if WITH_EDITOR
+	// Editor -game may create the GameInstance before the initial search is even queued.
+	if (!Registry.IsSearchAllAssets()) { Registry.SearchAllAssets(false); }
+#endif
+	if (Registry.IsLoadingAssets())
+	{
+		RegistryReadyHandle = Registry.OnFilesLoaded().AddUObject(this, &ThisClass::BeginTableLoad);
+		UE_LOG(LogNKMLocalizationRuntime, Display, TEXT("Waiting for Asset Registry before discovering String Tables."));
+		return;
+	}
+	BeginTableLoad();
+}
 
+void UNKMLocalizationSubsystem::BeginTableLoad()
+{
+	if (RegistryReadyHandle.IsValid())
+	{
+		FAssetRegistryModule::GetRegistry().OnFilesLoaded().Remove(RegistryReadyHandle);
+		RegistryReadyHandle.Reset();
+	}
 	FARFilter Filter;
 	Filter.PackagePaths.Add(*GetDefault<UNKMLocalizationSettings>()->GetNormalizedStringTableAssetRoot());
 	Filter.ClassPaths.Add(UStringTable::StaticClass()->GetClassPathName());
@@ -46,6 +66,7 @@ void UNKMLocalizationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		}
 	}
 
+	UE_LOG(LogNKMLocalizationRuntime, Display, TEXT("Discovered %d runtime String Tables."), RequestedTablePaths.Num());
 	if (RequestedTablePaths.IsEmpty())
 	{
 		CompleteLoad(FailedTableCount);
@@ -63,6 +84,11 @@ void UNKMLocalizationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UNKMLocalizationSubsystem::Deinitialize()
 {
+	if (RegistryReadyHandle.IsValid())
+	{
+		FAssetRegistryModule::GetRegistry().OnFilesLoaded().Remove(RegistryReadyHandle);
+		RegistryReadyHandle.Reset();
+	}
 	if (LoadHandle.IsValid() && LoadHandle->IsActive())
 	{
 		LoadHandle->CancelHandle();

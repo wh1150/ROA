@@ -39,11 +39,13 @@ public:
 	FNKMLocalizationTablesReadyNative OnStringTablesReadyNative;
 
 private:
+	void BeginTableLoad();
 	void HandleTablesLoaded();
 	void CompleteLoad(int32 InFailedTableCount);
 
 	TArray<FSoftObjectPath> RequestedTablePaths;
 	TSharedPtr<FStreamableHandle> LoadHandle;
+	FDelegateHandle RegistryReadyHandle;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStringTable>> LoadedTables;
