@@ -10,11 +10,24 @@
 
 class UMeshComponent;
 class USkeletalMesh;
-class UStaticMesh;
+class USkeletalMeshComponent;
+class ATerPresentationActor;
+class UTerAttackMotionData;
 class UTerFloatingMotionComponent;
 class UTerTransformFollowComponent;
 class UTerTransformTransitionComponent;
 class UTerTransformTransitionStrategy;
+struct FAnimNotifyEvent;
+struct FAnimNotifyEventReference;
+
+struct FTerWeaponSmearNotifyRequest
+{
+	TWeakObjectPtr<USkeletalMeshComponent> MeshComponent;
+	TWeakObjectPtr<ATerPresentationActor> PresentationActor;
+	const FAnimNotifyEvent* NotifyEvent = nullptr;
+	int32 MontageInstanceId = INDEX_NONE;
+	int32 RequestId = INDEX_NONE;
+};
 
 UENUM(BlueprintType)
 enum class ETerWeaponPresentationState : uint8
@@ -36,6 +49,9 @@ struct FTerPresentedMeshEntry
 	GENERATED_BODY()
 
 	UPROPERTY(Transient)
+	TObjectPtr<ATerPresentationActor> PresentationActor;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UMeshComponent> MeshComponent;
 
 	UPROPERTY(Transient)
@@ -53,6 +69,7 @@ struct FTerPresentedMeshEntry
 	FTerFloatingMotionSettings FloatingMotionSettings;
 	FName ActionSocketName;
 	FTransform ActionRelativeTransform;
+	FTransform ActiveActionRelativeTransform = FTransform::Identity;
 	ETerWeaponPresentationState PresentationState = ETerWeaponPresentationState::Stowed;
 };
 
@@ -68,12 +85,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|WeaponPresentation")
 	bool SetEquipmentVisual(
 		ETerEquipmentSlot EquipmentSlot,
-		UStaticMesh* PresentationMesh,
+		TSubclassOf<ATerPresentationActor> PresentationActorClass,
 		FName StowedTargetSocketName,
 		const FTransform& StowedTargetTransform,
 		const FTerTransformFollowSettings& FollowSettings,
 		const FTerFloatingMotionSettings& FloatingMotionSettings,
-		FName ActionSocketName,
 		const FTransform& ActionRelativeTransform);
 
 	UFUNCTION(BlueprintCallable, Category="Ter|WeaponPresentation")
@@ -84,7 +100,6 @@ public:
 		const FTransform& StowedTargetTransform,
 		const FTerTransformFollowSettings& FollowSettings,
 		const FTerFloatingMotionSettings& FloatingMotionSettings,
-		FName ActionSocketName,
 		const FTransform& ActionRelativeTransform);
 
 	UFUNCTION(BlueprintCallable, Category="Ter|WeaponPresentation")
@@ -92,10 +107,17 @@ public:
 
 	/** Only one weapon may be in Action state. Transitioning one stows the previous Action weapon. */
 	UFUNCTION(BlueprintCallable, Category="Ter|WeaponPresentation")
-	bool SetWeaponPresentationState(ETerEquipmentSlot EquipmentSlot, ETerWeaponPresentationState PresentationState);
+	bool SetWeaponPresentationState(ETerEquipmentSlot EquipmentSlot, ETerWeaponPresentationState PresentationState,
+		const UTerAttackMotionData* AttackMotion = nullptr);
 
 	UFUNCTION(BlueprintPure, Category="Ter|WeaponPresentation")
 	UMeshComponent* GetPresentedMesh(ETerEquipmentSlot EquipmentSlot) const;
+
+	UFUNCTION(BlueprintPure, Category="Ter|WeaponPresentation")
+	ATerPresentationActor* GetPresentedActor(ETerEquipmentSlot EquipmentSlot) const;
+
+	void StartNotifySmear(USkeletalMeshComponent* MeshComponent, const FAnimNotifyEventReference& EventReference);
+	void EndNotifySmear(USkeletalMeshComponent* MeshComponent, const FAnimNotifyEventReference& EventReference);
 
 	UPROPERTY(BlueprintAssignable, Category="Ter|WeaponPresentation")
 	FTerWeaponPresentationStateChanged OnWeaponPresentationStateChanged;
@@ -115,6 +137,8 @@ public:
 		ETerWeaponPresentationState PresentationState);
 
 private:
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
 	bool InitializePresentedMesh(
 		ETerEquipmentSlot EquipmentSlot,
 		UMeshComponent* MeshComponent,
@@ -122,8 +146,8 @@ private:
 		const FTransform& StowedTargetTransform,
 		const FTerTransformFollowSettings& FollowSettings,
 		const FTerFloatingMotionSettings& FloatingMotionSettings,
-		FName ActionSocketName,
-		const FTransform& ActionRelativeTransform);
+		const FTransform& ActionRelativeTransform,
+		ATerPresentationActor* PresentationActor = nullptr);
 	bool AttachPresentedMesh(
 		FTerPresentedMeshEntry& Entry,
 		ETerWeaponPresentationState PresentationState,
@@ -132,6 +156,8 @@ private:
 
 	UPROPERTY(Transient)
 	TMap<ETerEquipmentSlot, FTerPresentedMeshEntry> PresentedMeshes;
+
+	TArray<FTerWeaponSmearNotifyRequest> SmearNotifyRequests;
 
 	ETerEquipmentSlot ActionEquipmentSlot = ETerEquipmentSlot::None;
 };

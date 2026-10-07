@@ -7,11 +7,11 @@
 #include "UObject/SoftObjectPtr.h"
 #include "TerItemFragment_WeaponPresentation.generated.h"
 
-class UStaticMesh;
+class ATerPresentationActor;
 class UTerItemDefinition;
 class FDataValidationContext;
 
-/** Static weapon visual data used by UTerWeaponPresentationComponent. */
+/** Weapon actor presentation data used by UTerWeaponPresentationComponent. */
 UCLASS()
 class TERGAME_API UTerItemFragment_WeaponPresentation : public UTerItemFragment
 {
@@ -19,7 +19,7 @@ class TERGAME_API UTerItemFragment_WeaponPresentation : public UTerItemFragment
 
 public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Weapon|Presentation", meta=(AssetBundles="Equipped"))
-	TSoftObjectPtr<UStaticMesh> PresentationMesh;
+	TSoftClassPtr<ATerPresentationActor> PresentationActorClass;
 
 	/** Optional character mesh socket used as the Stowed reference. Missing or unset sockets fall back to the owner root. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Weapon|Presentation")
@@ -35,9 +35,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Weapon|Presentation")
 	FTerFloatingMotionSettings FloatingMotionSettings;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Weapon|Presentation")
-	FName ActionSocketName;
-
+	/** Weapon actor alignment applied before the attack motion's socket-relative offset. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Weapon|Presentation")
 	FTransform ActionRelativeTransform;
 

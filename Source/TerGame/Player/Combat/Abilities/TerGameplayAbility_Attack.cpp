@@ -52,7 +52,8 @@ namespace
 	bool SetWeaponPresentationState(
 		AActor* Avatar,
 		const ETerEquipmentSlot EquipmentSlot,
-		const ETerWeaponPresentationState PresentationState)
+		const ETerWeaponPresentationState PresentationState,
+		const UTerAttackMotionData* AttackMotion = nullptr)
 	{
 		if (EquipmentSlot == ETerEquipmentSlot::None)
 		{
@@ -62,7 +63,7 @@ namespace
 		UTerWeaponPresentationComponent* Presentation = Avatar
 			? Avatar->FindComponentByClass<UTerWeaponPresentationComponent>()
 			: nullptr;
-		return Presentation && Presentation->SetWeaponPresentationState(EquipmentSlot, PresentationState);
+		return Presentation && Presentation->SetWeaponPresentationState(EquipmentSlot, PresentationState, AttackMotion);
 	}
 }
 
@@ -151,7 +152,7 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 		Debug->RecordEvent(FString::Printf(TEXT("Attack started: %s"), *AttackTag.ToString()));
 	}
 #endif
-	if (!SetWeaponPresentationState(Avatar, EquipmentSlot, ETerWeaponPresentationState::Action))
+	if (!SetWeaponPresentationState(Avatar, EquipmentSlot, ETerWeaponPresentationState::Action, AttackData))
 	{
 		UE_LOG(LogTer, Verbose, TEXT("Could not set weapon presentation to Action for '%s'."), *AttackTag.ToString());
 	}
