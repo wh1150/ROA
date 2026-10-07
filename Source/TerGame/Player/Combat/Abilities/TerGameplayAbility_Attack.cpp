@@ -83,6 +83,8 @@ bool UTerGameplayAbility_Attack::CanActivateAbility(const FGameplayAbilitySpecHa
 		return false;
 	}
 	const AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
+	const ATerCharacter* Character = Cast<ATerCharacter>(Avatar);
+	const UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
 	const UTerComboComponent* Combo = Avatar ? Avatar->FindComponentByClass<UTerComboComponent>() : nullptr;
 	if (!Combo || Combo->IsAttacking())
 	{
@@ -91,7 +93,8 @@ bool UTerGameplayAbility_Attack::CanActivateAbility(const FGameplayAbilitySpecHa
 	const FGameplayTag AttackTag = Combo->ResolveAttack(AttackInput);
 	const FGameplayTag RequiredEquippedTag = GetRequiredEquippedTag(ResolveEquipmentSlot(AttackTag));
 	const UAbilitySystemComponent* AbilitySystem = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;
-	return RequiredEquippedTag.IsValid() && AbilitySystem && AbilitySystem->HasMatchingGameplayTag(RequiredEquippedTag);
+	return RequiredEquippedTag.IsValid() && AbilitySystem && AbilitySystem->HasMatchingGameplayTag(RequiredEquippedTag)
+		&& Movement && Movement->IsMovingOnGround();
 }
 
 void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandle Handle,

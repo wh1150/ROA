@@ -8,6 +8,7 @@
 
 class UTerComboComponent;
 
+/** Ground-only combo attacks. */
 UCLASS(Abstract)
 class TERGAME_API UTerGameplayAbility_Attack : public UTerGameplayAbility
 {
