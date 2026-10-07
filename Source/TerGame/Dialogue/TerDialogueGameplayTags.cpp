@@ -2,6 +2,7 @@
 
 namespace TerDialogueTags
 {
+	UE_DEFINE_GAMEPLAY_TAG(Action_Skip_Request, "Ter.Dialogue.Action.Skip.Request");
 	UE_DEFINE_GAMEPLAY_TAG(Play_Request, "Ter.Dialogue.Play.Request");
 	UE_DEFINE_GAMEPLAY_TAG(Stop_Request, "Ter.Dialogue.Stop.Request");
 	UE_DEFINE_GAMEPLAY_TAG(Play_Started, "Ter.Dialogue.Play.Started");

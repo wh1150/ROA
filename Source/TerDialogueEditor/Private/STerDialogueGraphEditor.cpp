@@ -6,6 +6,7 @@
 #include "DesktopPlatformModule.h"
 #include "DirectoryWatcherModule.h"
 #include "Dom/JsonObject.h"
+#include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "EdGraphUtilities.h"
@@ -15,6 +16,7 @@
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GraphEditor.h"
+#include "GraphEditAction.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "IDesktopPlatform.h"
@@ -257,6 +259,7 @@ void STerDialogueGraphEditor::Construct(const FArguments& InArgs)
 	DetailsArgs.bHideSelectionTip = true;
 	DetailsArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 	DetailsView = PropertyEditor.CreateDetailView(DetailsArgs);
+	DetailsView->OnFinishedChangingProperties().AddSP(this, &STerDialogueGraphEditor::HandleDetailsChanged);
 
 	ChildSlot
 	[
@@ -600,6 +603,7 @@ void STerDialogueGraphEditor::RefreshSources(const bool bCheckUnsavedChanges)
 	Sources.Reset();
 	RebuildSourceTree();
 	CurrentSource.Reset();
+	if (DetailsView.IsValid()) { DetailsView->SetObject(nullptr); }
 	Graph.Reset();
 	GraphEditor.Reset();
 	if (Palette.IsValid())
@@ -758,6 +762,7 @@ bool STerDialogueGraphEditor::LoadGraphFromSource(const FTerDialogueSourceItem& 
 	}
 	GraphChangedHandle.Reset();
 	UTerDialogueEdGraphNode::ClearLocalizationStatus();
+	if (DetailsView.IsValid()) { DetailsView->SetObject(nullptr); }
 	Graph.Reset(NewObject<UTerDialogueEdGraph>(GetTransientPackage(), NAME_None, RF_Transactional));
 	Graph->Schema = UTerDialogueEdGraphSchema::StaticClass();
 	Graph->DialogueId = ParsedAsset->DialogueId;
@@ -793,6 +798,9 @@ bool STerDialogueGraphEditor::LoadGraphFromSource(const FTerDialogueSourceItem& 
 		Node->ActionWaitPolicy = Data.ActionWaitPolicy;
 		Node->ActionTimeoutSeconds = Data.ActionTimeoutSeconds;
 		Node->ActionPayload = Data.ActionPayload;
+		Node->ResultKey = Data.ResultKey; Node->ExecutionFailureTarget = Data.ExecutionFailureTarget;
+		Node->bAllowActionSkip = Data.bAllowActionSkip; Node->bSkipFireAndForget = Data.bSkipFireAndForget;
+		Node->SubDialogueResultExports = Data.SubDialogueResultExports;
 		Node->ActionPayloadVersion = Data.ActionPayloadVersion;
 		Node->SubDialogueAsset = Data.SubDialogueAsset;
 		for (const FTerDialogueMetadataValue& Parameter : Data.ActionData)
@@ -824,6 +832,7 @@ bool STerDialogueGraphEditor::LoadGraphFromSource(const FTerDialogueSourceItem& 
 			EditorCase.AllTags = RuntimeCase.Condition.AllTags;
 			EditorCase.AnyTags = RuntimeCase.Condition.AnyTags;
 			EditorCase.ConditionSource = RuntimeCase.Condition.Source;
+			EditorCase.Result = RuntimeCase.Condition.Result;
 			EditorCase.NoneTags = RuntimeCase.Condition.NoneTags;
 			EditorCase.bNegate = RuntimeCase.Condition.bNegate;
 		}
@@ -930,8 +939,25 @@ void STerDialogueGraphEditor::RebuildGraphWidget()
 	RefreshTranslationStatus();
 }
 
+void STerDialogueGraphEditor::HandleDetailsChanged(const FPropertyChangedEvent& Event)
+{
+	if (Event.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UTerDialogueEdGraphNode, ActionTag))
+	{ RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &STerDialogueGraphEditor::RefreshPayloadDetails)); }
+}
+EActiveTimerReturnType STerDialogueGraphEditor::RefreshPayloadDetails(double, float)
+{
+	if (DetailsView.IsValid()) { DetailsView->ForceRefresh(); }
+	return EActiveTimerReturnType::Stop;
+}
+
 void STerDialogueGraphEditor::HandleGraphChanged(const FEdGraphEditAction& Action)
 {
+	// Rebuild nested StructUtils handles after a CallInEditor payload type reset, outside its callback.
+	for (const UEdGraphNode* Raw : Action.Nodes)
+	{
+		if (const auto* Node = Cast<UTerDialogueEdGraphNode>(Raw); Node && Node->NodeType == ETerDialogueNodeType::Action)
+		{ RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &STerDialogueGraphEditor::RefreshPayloadDetails)); break; }
+	}
 	RefreshJumpTargets();
 	if (!bUpdatingTranslationStatus)
 	{
@@ -1436,7 +1462,13 @@ bool STerDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 				Condition->SetStringField(TEXT("source"), BranchCase.ConditionSource == ETerDialogueConditionSource::DialogueContextTags
 					? TEXT("DialogueContextTags") : TEXT("TargetPlayerASC"));
 				Condition->SetBoolField(TEXT("negate"), BranchCase.bNegate);
-				if (BranchCase.ConditionType == ETerDialogueEditorConditionType::GameplayTag)
+				if (BranchCase.ConditionSource == ETerDialogueConditionSource::ActionResult)
+				{
+					Condition->SetStringField(TEXT("source"), TEXT("ActionResult"));
+					Condition->SetStringField(TEXT("type"), TEXT("ActionResult"));
+					Condition->SetObjectField(TEXT("result"), TerDialogueActionResults::ExportPredicate(BranchCase.Result));
+				}
+				else if (BranchCase.ConditionType == ETerDialogueEditorConditionType::GameplayTag)
 				{
 					if (!BranchCase.ConditionTag.IsValid())
 					{
@@ -1539,6 +1571,10 @@ bool STerDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 				return false;
 			}
 			JsonNode->SetStringField(TEXT("actionId"), Node->ActionId.ToString());
+			if (!Node->ResultKey.IsNone()) { JsonNode->SetStringField(TEXT("resultKey"), Node->ResultKey.ToString()); }
+			if (!Node->ExecutionFailureTarget.IsNone()) { JsonNode->SetStringField(TEXT("executionFailureTarget"), Node->ExecutionFailureTarget.ToString()); }
+			JsonNode->SetBoolField(TEXT("allowSkip"), Node->bAllowActionSkip);
+			JsonNode->SetBoolField(TEXT("skipFireAndForget"), Node->bSkipFireAndForget);
 			if (Node->ActionTag.IsValid())
 			{
 				JsonNode->SetStringField(TEXT("actionTag"), Node->ActionTag.ToString());
@@ -1576,6 +1612,12 @@ bool STerDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 			break;
 		}
 		case ETerDialogueNodeType::SubDialogue:
+			if (!Node->SubDialogueResultExports.IsEmpty())
+			{
+				auto Exports = MakeShared<FJsonObject>();
+				for (const auto& Pair : Node->SubDialogueResultExports) { Exports->SetStringField(Pair.Key.ToString(), Pair.Value.ToString()); }
+				JsonNode->SetObjectField(TEXT("resultExports"), Exports);
+			}
 			if (!Node->SubDialogueAsset.IsValid())
 			{
 				OutError = FString::Printf(TEXT("SubDialogue '%s' requires an asset."), *Node->NodeId.ToString());
@@ -2585,9 +2627,9 @@ FReply STerDialogueGraphEditor::HandleDeleteSourceClicked()
 	if (Graph.IsValid()) { Graph->RemoveOnGraphChangedHandler(GraphChangedHandle); }
 	GraphChangedHandle.Reset();
 	GraphEditor.Reset();
+	DetailsView->SetObject(nullptr);
 	Graph.Reset();
 	CurrentSource.Reset();
-	DetailsView->SetObject(nullptr);
 	GraphHost->SetContent(SNew(STextBlock).Text(LOCTEXT("DeletedGraph", "Source removed. Use Restore Deleted JSON to recover it.")));
 	if (Palette.IsValid()) { Palette->SetGraph(nullptr); }
 	bSemanticDirty = bLayoutDirty = bChoiceKeyMigrationPending = bExternalChangePending = false;

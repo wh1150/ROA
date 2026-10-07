@@ -4,6 +4,7 @@
 #include "GameplayTagContainer.h"
 #include "NKMTextRef.h"
 #include "StructUtils/InstancedStruct.h"
+#include "Dialogue/TerDialogueActionResult.h"
 #include "TerDialogueTypes.generated.h"
 
 UENUM(BlueprintType)
@@ -37,7 +38,8 @@ UENUM(BlueprintType)
 enum class ETerDialogueConditionSource : uint8
 {
 	TargetPlayerASC,
-	DialogueContextTags
+	DialogueContextTags,
+	ActionResult
 };
 
 UENUM(BlueprintType)
@@ -98,6 +100,8 @@ USTRUCT(BlueprintType)
 struct TERGAME_API FTerDialogueCondition
 {
 	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Result", meta=(EditCondition="Source == ETerDialogueConditionSource::ActionResult", EditConditionHides))
+	FTerDialogueResultPredicate Result;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue")
 	ETerDialogueConditionSource Source = ETerDialogueConditionSource::TargetPlayerASC;
@@ -278,6 +282,12 @@ struct TERGAME_API FTerDialogueNodeData
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Action", meta=(ClampMin="0.01"))
 	float ActionTimeoutSeconds = 30.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Result") FName ResultKey;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Result") FName ExecutionFailureTarget;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Skip") bool bAllowActionSkip = true;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Skip") bool bSkipFireAndForget = false;
+	/** Child result key -> caller result key. Explicit exports only. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Result") TMap<FName, FName> SubDialogueResultExports;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Action")
 	TArray<FTerDialogueMetadataValue> ActionData;

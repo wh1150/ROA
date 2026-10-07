@@ -48,6 +48,336 @@
 					}
 				},
 				{
+					"key": "QTE.Choice.Cube",
+					"source": "큐브 이동과 클릭 스킵",
+					"metadata":
+					{
+						"ChoiceId": "Cube",
+						"DialogueId": "UITestQTEAndSkip",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestQTEAndSkip.dialogue.json",
+						"NodeId": "Select"
+					}
+				},
+				{
+					"key": "QTE.Choice.Play",
+					"source": "QTE 플레이 (스킵 불가)",
+					"metadata":
+					{
+						"ChoiceId": "QTE",
+						"DialogueId": "UITestQTEAndSkip",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestQTEAndSkip.dialogue.json",
+						"NodeId": "Select"
+					}
+				},
+				{
+					"key": "QTE.Choice.Skip",
+					"source": "QTE 플레이 (명시적 스킵 허용)",
+					"metadata":
+					{
+						"ChoiceId": "QTESkip",
+						"DialogueId": "UITestQTEAndSkip",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestQTEAndSkip.dialogue.json",
+						"NodeId": "Select"
+					}
+				},
+				{
+					"key": "QTE.Expired",
+					"source": "QTE 입력 시간이 만료되었습니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestQTEAndSkip",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestQTEAndSkip.dialogue.json",
+						"NodeId": "Expired",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "QTE.Failure",
+					"source": "QTE 플레이 실패입니다. 시스템 오류가 아니라 정상 결과 분기입니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestQTEAndSkip",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestQTEAndSkip.dialogue.json",
+						"NodeId": "Failure",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "QTE.Intro",
+					"source": "QTE 테스트: TerDialogueQTEInput true/false 로 입력합니다. 연출 스킵은 TerDialogueSkip 입니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestQTEAndSkip",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestQTEAndSkip.dialogue.json",
+						"NodeId": "Intro",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "QTE.Skipped",
+					"source": "리시버가 최종 상태를 적용한 뒤 스킵 결과를 반환했습니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestQTEAndSkip",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestQTEAndSkip.dialogue.json",
+						"NodeId": "Skipped",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "QTE.Success",
+					"source": "성공 결과 또는 큐브 연출 완료가 정상적으로 분기되었습니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestQTEAndSkip",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestQTEAndSkip.dialogue.json",
+						"NodeId": "Success",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "Sample.QTE.Choice.Expiry",
+					"source": "입력 시간 만료 테스트 (3초)",
+					"metadata":
+					{
+						"ChoiceId": "Expiry",
+						"DialogueId": "UITestQTE",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestQTE.dialogue.json",
+						"NodeId": "Select"
+					}
+				},
+				{
+					"key": "Sample.QTE.Choice.Input",
+					"source": "성공 / 실패 입력 테스트 (8초, 스킵 불가)",
+					"metadata":
+					{
+						"ChoiceId": "Input",
+						"DialogueId": "UITestQTE",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestQTE.dialogue.json",
+						"NodeId": "Select"
+					}
+				},
+				{
+					"key": "Sample.QTE.Choice.Skip",
+					"source": "명시적 QTE 스킵 테스트 (8초)",
+					"metadata":
+					{
+						"ChoiceId": "Skip",
+						"DialogueId": "UITestQTE",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestQTE.dialogue.json",
+						"NodeId": "Select"
+					}
+				},
+				{
+					"key": "Sample.QTE.Expired",
+					"source": "입력 시간 만료: Completed + QTE.Expired 결과로 분기했습니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestQTE",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestQTE.dialogue.json",
+						"NodeId": "Expired",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "Sample.QTE.ExpiryGuide",
+					"source": "다음으로 진행한 뒤 입력 없이 3초 기다리세요. 리시버가 Completed + QTE.Expired를 반환합니다. 러너의 기술적 TimedOut과는 다른 정상 결과입니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestQTE",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestQTE.dialogue.json",
+						"NodeId": "Expiry.Guide",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "Sample.QTE.Failure",
+					"source": "플레이 실패: Completed + QTE.Failure 결과로 분기했습니다. 세션 실행 오류가 아닙니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestQTE",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestQTE.dialogue.json",
+						"NodeId": "Failure",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "Sample.QTE.InputGuide",
+					"source": "다음으로 진행하면 QTE가 시작됩니다. 성공 입력 두 번 또는 실패 입력 한 번을 보내세요. 일반 진행 클릭과 TerDialogueSkip은 QTE를 종료하지 않습니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestQTE",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestQTE.dialogue.json",
+						"NodeId": "Input.Guide",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "Sample.QTE.Intro",
+					"source": "QTE 결과 페이로드 테스트입니다. Action 실행 중 콘솔에서 TerDialogueQTEInput true를 두 번 입력하면 성공, false를 입력하면 실패합니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestQTE",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestQTE.dialogue.json",
+						"NodeId": "Intro",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "Sample.QTE.SkipGuide",
+					"source": "다음으로 진행한 뒤 TerDialogueSkip을 입력하세요. 일반 진행 입력은 QTE 스킵으로 취급하지 않습니다. 리시버의 Skipped 응답을 받은 뒤 분기합니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestQTE",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestQTE.dialogue.json",
+						"NodeId": "Skip.Guide",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "Sample.QTE.Skipped",
+					"source": "QTE 스킵: 리시버가 요청을 처리하고 Skipped 결과를 반환했습니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestQTE",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestQTE.dialogue.json",
+						"NodeId": "Skipped",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "Sample.QTE.Success",
+					"source": "성공: 결과 페이로드 Score가 100 이상입니다. 성공 입력마다 큐브가 위로 이동합니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestQTE",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestQTE.dialogue.json",
+						"NodeId": "Success",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "Sample.QTE.TechnicalFailure",
+					"source": "예상하지 않은 결과 또는 Action 실행 오류입니다. Output Log의 SessionId / RequestId와 오류를 확인하세요.",
+					"metadata":
+					{
+						"DialogueId": "UITestQTE",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestQTE.dialogue.json",
+						"NodeId": "TechnicalFailure",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "Sample.Skip.BlockedGuide",
+					"source": "다음으로 진행한 뒤 이동 중 클릭 또는 TerDialogueSkip을 입력하세요. 노드의 allowSkip=false이므로 이동이 계속되고 6초 후 Completed 대사가 나와야 합니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestSkip",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestSkip.dialogue.json",
+						"NodeId": "Blocked.Guide",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "Sample.Skip.Choice.Blocked",
+					"source": "스킵 금지 확인",
+					"metadata":
+					{
+						"ChoiceId": "Blocked",
+						"DialogueId": "UITestSkip",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestSkip.dialogue.json",
+						"NodeId": "Select"
+					}
+				},
+				{
+					"key": "Sample.Skip.Choice.Complete",
+					"source": "6초 정상 완료 기다리기",
+					"metadata":
+					{
+						"ChoiceId": "Complete",
+						"DialogueId": "UITestSkip",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestSkip.dialogue.json",
+						"NodeId": "Select"
+					}
+				},
+				{
+					"key": "Sample.Skip.Choice.Skip",
+					"source": "이동 중 클릭 / 명시적 스킵",
+					"metadata":
+					{
+						"ChoiceId": "Skip",
+						"DialogueId": "UITestSkip",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestSkip.dialogue.json",
+						"NodeId": "Select"
+					}
+				},
+				{
+					"key": "Sample.Skip.Completed",
+					"source": "정상 완료: 큐브 이동이 끝난 뒤 Completed 응답으로 대화가 이어졌습니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestSkip",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestSkip.dialogue.json",
+						"NodeId": "Completed",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "Sample.Skip.CompleteGuide",
+					"source": "다음으로 진행한 뒤 큐브 이동이 끝날 때까지 기다리세요. Completed 결과를 받은 뒤에만 다음 대사가 나옵니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestSkip",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestSkip.dialogue.json",
+						"NodeId": "Complete.Guide",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "Sample.Skip.Intro",
+					"source": "큐브 연출 스킵 테스트입니다. 정상 완료, 스킵 허용, 스킵 금지를 비교합니다. 이동은 6초이며 목적지는 시작 위치에서 X +250입니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestSkip",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestSkip.dialogue.json",
+						"NodeId": "Intro",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "Sample.Skip.SkipGuide",
+					"source": "다음으로 진행한 뒤 이동 중 아무 키 / 클릭 또는 TerDialogueSkip을 입력하세요. 큐브가 목적 위치에 도착한 후에만 Skipped 대사가 나와야 합니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestSkip",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestSkip.dialogue.json",
+						"NodeId": "Skip.Guide",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "Sample.Skip.Skipped",
+					"source": "스킵 완료: 큐브의 목적 위치를 먼저 적용한 뒤 Skipped 응답으로 대화가 이어졌습니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestSkip",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestSkip.dialogue.json",
+						"NodeId": "Skipped",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "Sample.Skip.TechnicalFailure",
+					"source": "Action 실행 오류 또는 예상하지 않은 결과입니다. Output Log에서 스킵 ACK와 실행 오류를 확인하세요.",
+					"metadata":
+					{
+						"DialogueId": "UITestSkip",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestSkip.dialogue.json",
+						"NodeId": "TechnicalFailure",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
 					"key": "Suget.DisplayName",
 					"source": "Suget",
 					"metadata":
@@ -95,7 +425,7 @@
 					"metadata":
 					{
 						"DialogueId": "UITestChild",
-						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestChild.dialogue.json",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestChild.dialogue.json",
 						"NodeId": "Child.Line",
 						"SpeakerId": "UITestChildGuide"
 					}
@@ -106,7 +436,7 @@
 					"metadata":
 					{
 						"DialogueId": "UITestChild",
-						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestChild.dialogue.json",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestChild.dialogue.json",
 						"NodeId": "Child.Resumed",
 						"SpeakerId": "UITestChildGuide"
 					}
@@ -194,7 +524,7 @@
 					"metadata":
 					{
 						"DialogueId": "UITestResult",
-						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestResult.dialogue.json",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestResult.dialogue.json",
 						"NodeId": "Result.Line",
 						"SpeakerId": "UITestGuide"
 					}
@@ -260,7 +590,7 @@
 					"metadata":
 					{
 						"DialogueId": "UITestTimeout",
-						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestTimeout.dialogue.json",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestTimeout.dialogue.json",
 						"NodeId": "Timeout.Intro",
 						"SpeakerId": "UITestGuide"
 					}
@@ -271,7 +601,7 @@
 					"metadata":
 					{
 						"DialogueId": "UITestTimeout",
-						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestTimeout.dialogue.json",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestTimeout.dialogue.json",
 						"NodeId": "Timeout.Unreachable",
 						"SpeakerId": "UITestGuide"
 					}

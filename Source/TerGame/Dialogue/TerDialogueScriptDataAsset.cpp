@@ -1,5 +1,6 @@
 #include "Dialogue/TerDialogueScriptDataAsset.h"
 #include "Dialogue/TerDialogueActionPayload.h"
+#include "Dialogue/TerDialogueSettings.h"
 #include "Internationalization/LocKeyFuncs.h"
 
 #include "Dialogue/TerDialogueSpeakerDataAsset.h"
@@ -281,6 +282,64 @@ bool UTerDialogueScriptDataAsset::ValidateDialogue(
 		}
 	}
 
+	TMap<FName, FGameplayTag> ResultTags;
+	for (const auto& Node : Nodes)
+	{
+		if (Node.Type == ETerDialogueNodeType::SubDialogue)
+		{
+			TSet<FName> ExportTargets;
+			for (const auto& Pair : Node.SubDialogueResultExports)
+			{
+				if (SchemaVersion < 10 || Pair.Key.IsNone() || Pair.Value.IsNone() || ExportTargets.Contains(Pair.Value))
+				{ OutError = FText::FromString(TEXT("Result exports require schema 10, non-empty keys and unique output keys.")); return false; }
+				ExportTargets.Add(Pair.Value);
+			}
+		}
+		if (Node.Type == ETerDialogueNodeType::Action)
+		{
+			if (!Node.ExecutionFailureTarget.IsNone() && (SchemaVersion < 10 || !Node.ActionTag.IsValid() || Node.ActionWaitPolicy != ETerDialogueActionWaitPolicy::WaitForCompletion))
+			{ OutError = FText::FromString(TEXT("ExecutionFailureTarget requires schema 10 and a waiting message Action.")); return false; }
+			if (!ValidateTarget(Node.NodeId, Node.ExecutionFailureTarget)) { return false; }
+			if (!Node.ResultKey.IsNone())
+			{
+				if (SchemaVersion < 10 || !Node.ActionTag.IsValid() || Node.ActionWaitPolicy != ETerDialogueActionWaitPolicy::WaitForCompletion
+					|| !GetDefault<UTerDialogueSettings>()->FindActionSchema(Node.ActionTag))
+				{ OutError = FText::FromString(TEXT("ResultKey requires schema 10 and a registered waiting Action.")); return false; }
+				if (ResultTags.Contains(Node.ResultKey) && ResultTags[Node.ResultKey] != Node.ActionTag)
+				{ OutError = FText::FromString(TEXT("ResultKey has ambiguous Action schemas.")); return false; }
+				ResultTags.Add(Node.ResultKey, Node.ActionTag);
+			}
+		}
+	}
+	for (const auto& Node : Nodes)
+	{
+		if (Node.Type != ETerDialogueNodeType::Branch) { continue; }
+		for (const auto& Case : Node.BranchCases)
+		{
+			if (Case.Condition.Source != ETerDialogueConditionSource::ActionResult) { continue; }
+			const auto& P = Case.Condition.Result;
+			FGameplayTag Tag = ResultTags.FindRef(P.ResultKey);
+			FName LocalKey = P.ResultKey;
+			// Nested Join results carry one lane prefix per group. Prefer exact local keys,
+			// then remove only known lane IDs (longest first), never arbitrary segments.
+			for (int32 Depth = 0; !Tag.IsValid() && Depth < 16; ++Depth)
+			{
+				FString Prefix;
+				for (const auto& Producer : Nodes) { for (const FName Lane : Producer.ParallelTargets)
+				{ const FString Candidate = Lane.ToString() + TEXT("."); if (Candidate.Len() > Prefix.Len() && LocalKey.ToString().StartsWith(Candidate)) { Prefix = Candidate; } } }
+				if (Prefix.IsEmpty()) { break; }
+				LocalKey = FName(*LocalKey.ToString().RightChop(Prefix.Len())); Tag = ResultTags.FindRef(LocalKey);
+			}
+			bool bExported = false;
+			for (const auto& Producer : Nodes)
+			{
+				if (Producer.Type == ETerDialogueNodeType::SubDialogue && Producer.SubDialogueResultExports.FindKey(LocalKey)) { bExported = true; }
+			}
+			if (!Tag.IsValid() && bExported) { Tag = P.ActionTag; }
+			if (SchemaVersion < 10 || !Tag.IsValid() || (P.ActionTag.IsValid() && P.ActionTag != Tag) || !TerDialogueActionResults::ValidatePredicate(Tag, P, OutError))
+			{ if (OutError.IsEmpty()) { OutError = FText::FromString(TEXT("Unknown/ambiguous ActionResult producer. Exported results require ActionTag.")); } return false; }
+		}
+	}
 	// Validate graph semantics after all structural targets are known.
 	auto GatherTargets = [](const FTerDialogueNodeData& Node, TArray<FName>& OutTargets)
 	{
@@ -296,6 +355,7 @@ bool UTerDialogueScriptDataAsset::ValidateDialogue(
 		case ETerDialogueNodeType::Action:
 		case ETerDialogueNodeType::SubDialogue:
 			OutTargets.Add(Node.NextNodeId);
+			if (Node.Type == ETerDialogueNodeType::Action && !Node.ExecutionFailureTarget.IsNone()) { OutTargets.Add(Node.ExecutionFailureTarget); }
 			break;
 		case ETerDialogueNodeType::Fork:
 		case ETerDialogueNodeType::Parallel:

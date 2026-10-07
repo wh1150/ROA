@@ -9,4 +9,5 @@ ETerDialogueReceiverPreparation ITerDialogueActionReceiver::PrepareDialogue_Impl
 	return ETerDialogueReceiverPreparation::Failed;
 }
 void ITerDialogueActionReceiver::CancelDialogueAction_Implementation(const FTerDialogueActionRequest&) {}
+bool ITerDialogueActionReceiver::SupportsDialogueActionSkip_Implementation(const FTerDialogueActionRequest&) const { return false; }
 void ITerDialogueActionReceiver::ReleaseDialogue_Implementation(FGuid, UTerDialogueRunner*, bool) {}

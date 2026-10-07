@@ -246,6 +246,7 @@ void UTerDialoguePlaybackSubsystem::TryStart(FGuid RequestId)
 	Session->Runner = NewObject<UTerDialogueRunner>(Session);
 	Session->Runner->ApplyUIVisibility.BindWeakLambda(this, [this, RequestId](bool bVisible, FText& UIError) { return ApplyUIVisibility(RequestId, bVisible, UIError); });
 	Session->Runner->PrepareMessageAction.BindWeakLambda(this, [this, RequestId](FTerDialogueActionRequest& Action, FText& ActionError) { return PrepareAction(RequestId, Action, ActionError); });
+	Session->Runner->SkipActions.BindWeakLambda(this, [this, RequestId](UTerDialogueRunner*, bool bExplicit) { return RequestSkip(RequestId, bExplicit); });
 	Session->Runner->OnMessageActionSettled.AddWeakLambda(this, [this, RequestId](FGuid ActionId) { ActionSettled(RequestId, ActionId); });
 	Session->Runner->OnMessageActionCancelled.AddWeakLambda(this, [this, RequestId](FGuid ActionId)
 	{
@@ -282,6 +283,7 @@ void UTerDialoguePlaybackSubsystem::Finish(UTerDialoguePlaybackSession* Session,
 	if (!Session || FindSession(Session->RequestId) != Session) { return; }
 	TStrongObjectPtr<UTerDialoguePlaybackSession> KeepAlive(Session);
 	Sessions.Remove(Session->RequestId);
+	for (auto It = PendingSkips.CreateIterator(); It; ++It) { if (It.Value().SessionId == Session->RequestId) { It.RemoveCurrent(); } }
 	Session->State = State; Session->Error = Error;
 	GetWorld()->GetTimerManager().ClearTimer(Session->PreparationTimer);
 	if (Session->LoadHandle.IsValid()) { Session->LoadHandle->CancelHandle(); Session->LoadHandle.Reset(); }
@@ -290,6 +292,7 @@ void UTerDialoguePlaybackSubsystem::Finish(UTerDialoguePlaybackSession* Session,
 		Session->Runner->OnDialogueCompleted.RemoveAll(Session);
 		Session->Runner->OnDialogueFailed.RemoveAll(Session);
 		Session->Runner->PrepareMessageAction.Unbind();
+		Session->Runner->SkipActions.Unbind();
 		Session->Runner->ApplyUIVisibility.Unbind();
 		Session->Runner->OnMessageActionSettled.Clear();
 		Session->Runner->OnMessageActionCancelled.Clear();
@@ -421,6 +424,7 @@ bool UTerDialoguePlaybackSubsystem::PrepareAction(FGuid SessionId, FTerDialogueA
 	}
 	if (!Match) { Error = LOCTEXT("NoActionReceiver", "No ready receiver is registered for this Action Tag and target."); return false; }
 	Request.SessionId = SessionId; Request.CompletionOwner = Match->Receiver.Get();
+	Request.ReceiverGeneration = Match->Generation;
 	Session->DispatchedRequests.Add(Request);
 	// Keep the release contract even after a waiting action has successfully completed.
 	if (!Session->PreparedReceivers.ContainsByPredicate([Match](const auto& Item) { return Item.Generation == Match->Generation; }))
@@ -430,20 +434,98 @@ bool UTerDialoguePlaybackSubsystem::PrepareAction(FGuid SessionId, FTerDialogueA
 
 void UTerDialoguePlaybackSubsystem::ActionSettled(FGuid SessionId, FGuid RequestId)
 {
+	PendingSkips.Remove(RequestId);
 	if (auto* Session = FindSession(SessionId))
 	{ Session->DispatchedRequests.RemoveAll([RequestId](const auto& Item) { return Item.RequestId == RequestId; }); }
 }
 
 bool UTerDialoguePlaybackSubsystem::CompleteReceiverAction(FGuid SessionId, FGuid RequestId, UObject* Receiver, bool bSucceeded, FText Error)
 {
+	FTerDialogueActionCompletion Completion; Completion.SessionId = SessionId; Completion.RequestId = RequestId;
+	Completion.Status = bSucceeded ? ETerDialogueActionStatus::Completed : ETerDialogueActionStatus::Failed; Completion.Error = Error;
+	return CompleteReceiverActionWithResult(Receiver, Completion);
+}
+
+bool UTerDialoguePlaybackSession::RequestSkip(bool bExplicitInput)
+{
+	auto* Manager = GetWorld() ? GetWorld()->GetSubsystem<UTerDialoguePlaybackSubsystem>() : nullptr;
+	return Manager && Manager->RequestSkip(RequestId, bExplicitInput);
+}
+bool UTerDialoguePlaybackSubsystem::CompleteReceiverActionWithResult(UObject* Receiver, const FTerDialogueActionCompletion& Completion)
+{
 	if (!IsInGameThread()) { return false; }
-	auto* Session = FindSession(SessionId);
+	auto* Session = FindSession(Completion.SessionId);
 	if (!Session || Session->State != ETerDialoguePlaybackState::Running || !IsValid(Receiver)) { return false; }
-	const auto* Action = Session->DispatchedRequests.FindByPredicate([&](const auto& Item) { return Item.RequestId == RequestId && Item.CompletionOwner == Receiver; });
-	if (!Action) { return false; }
-	if (Action->bWaitForCompletion) { return IsValid(Action->Runner) && Action->Runner->CompleteMessageAction(RequestId, bSucceeded, Error); }
-	// Fire-and-forget completion never advances or fails the dialogue.
-	ActionSettled(SessionId, RequestId); return true;
+	const auto* Found = Session->DispatchedRequests.FindByPredicate([&](const auto& Item) { return Item.RequestId == Completion.RequestId && Item.CompletionOwner == Receiver; });
+	if (!Found || !Receivers.ContainsByPredicate([&](const auto& Item) { return Item.Receiver == Receiver && Item.Generation == Found->ReceiverGeneration; })) { return false; }
+	const auto Action = *Found; // Receiver/runner callbacks may retire the session and its request array.
+	if (Completion.Status == ETerDialogueActionStatus::Cancelled) { return false; }
+	if (Completion.Status == ETerDialogueActionStatus::Skipped)
+	{
+		const auto* Skip = PendingSkips.Find(Completion.RequestId);
+		if (!Skip || Skip->SessionId != Completion.SessionId || Skip->SkipId != Completion.SkipRequestId) { return false; }
+	}
+	FTerDialogueStoredActionResult Result; Result.ActionTag = Action.ActionTag; Result.Status = Completion.Status;
+	Result.OutcomeTag = Completion.OutcomeTag; Result.PayloadVersion = Completion.PayloadVersion; Result.Payload = Completion.Payload;
+	FText Error;
+	if (!TerDialogueActionResults::Validate(Action.ActionTag, Result, Error))
+	{ Finish(Session, ETerDialoguePlaybackState::Failed, Error); return false; }
+	if (Action.bWaitForCompletion) { return IsValid(Action.Runner) && Action.Runner->CompleteActionWithResult(Completion); }
+	// FireAndForget result only retires its operation; never changes a branch or advances the runner.
+	ActionSettled(Completion.SessionId, Completion.RequestId); return true;
+}
+bool UTerDialoguePlaybackSubsystem::RequestSkip(FGuid SessionId, bool bExplicitInput)
+{
+	if (!IsInGameThread() || !UGameplayMessageSubsystem::HasInstance(this)) { return false; }
+	auto* Session = FindSession(SessionId);
+	if (!Session || Session->State != ETerDialoguePlaybackState::Running || !Session->Request.Policy) { return false; }
+	const double Timeout = Session->Request.Policy->SkipAcknowledgementTimeoutSeconds;
+	if (!FMath::IsFinite(Timeout) || Timeout <= 0) { return false; }
+	// Freeze the dispatch set. A synchronous skip must not include the next Action it starts.
+	const auto Requests = Session->DispatchedRequests;
+	bool bAccepted = false;
+	for (const auto& Action : Requests)
+	{
+		Session = FindSession(SessionId);
+		if (!Session || !Session->DispatchedRequests.ContainsByPredicate([&](const auto& R) { return R.RequestId == Action.RequestId; })) { continue; }
+		if (PendingSkips.Contains(Action.RequestId)) { bAccepted = true; continue; }
+		const auto* Schema = GetDefault<UTerDialogueSettings>()->FindActionSchema(Action.ActionTag);
+		if (!Action.bAllowSkip || !Schema || !Schema->bAllowSkip || (!bExplicitInput && Schema->bConsumesAdvanceInput)
+			|| (!Action.bWaitForCompletion && !Action.bSkipFireAndForget) || !IsValid(Action.CompletionOwner)
+			|| !Action.CompletionOwner->Implements<UTerDialogueActionReceiver>()) { continue; }
+		if (!ITerDialogueActionReceiver::Execute_SupportsDialogueActionSkip(Action.CompletionOwner, Action)) { continue; }
+		Session = FindSession(SessionId);
+		if (!Session || !Session->DispatchedRequests.ContainsByPredicate([&](const auto& R) { return R.RequestId == Action.RequestId; })) { continue; }
+		const FGuid SkipId = FGuid::NewGuid();
+		PendingSkips.Add(Action.RequestId, {SessionId, SkipId, FPlatformTime::Seconds() + Timeout});
+		FTerDialogueActionSkipRequest Message; Message.World = GetWorld(); Message.SessionId = SessionId;
+		Message.RequestId = Action.RequestId; Message.SkipRequestId = SkipId; Message.CompletionOwner = Action.CompletionOwner;
+		bAccepted = true;
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerDialogueTags::Action_Skip_Request, Message);
+	}
+	return bAccepted;
+}
+TStatId UTerDialoguePlaybackSubsystem::GetStatId() const
+{ RETURN_QUICK_DECLARE_CYCLE_STAT(UTerDialoguePlaybackSubsystem, STATGROUP_Tickables); }
+void UTerDialoguePlaybackSubsystem::Tick(float)
+{
+	TArray<TPair<FGuid, FPendingSkip>> Expired;
+	const double Now = FPlatformTime::Seconds();
+	for (const auto& Pair : PendingSkips) { if (Now >= Pair.Value.Deadline) { Expired.Emplace(Pair.Key, Pair.Value); } }
+	for (const auto& Pair : Expired)
+	{
+		const auto* Pending = PendingSkips.Find(Pair.Key);
+		if (!Pending || Pending->SkipId != Pair.Value.SkipId) { continue; }
+		auto* Session = FindSession(Pair.Value.SessionId);
+		if (!Session) { PendingSkips.Remove(Pair.Key); continue; }
+		const auto* Found = Session->DispatchedRequests.FindByPredicate([&](const auto& R) { return R.RequestId == Pair.Key; });
+		if (!Found) { PendingSkips.Remove(Pair.Key); continue; }
+		const auto Action = *Found;
+		FTerDialogueActionCompletion Completion; Completion.SessionId = Action.SessionId; Completion.RequestId = Action.RequestId;
+		Completion.Status = ETerDialogueActionStatus::TimedOut; Completion.Error = FText::FromString(TEXT("Receiver did not acknowledge Dialogue skip."));
+		if (Action.bWaitForCompletion) { CompleteReceiverActionWithResult(Action.CompletionOwner, Completion); }
+		else { Finish(Session, ETerDialoguePlaybackState::Failed, Completion.Error); }
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

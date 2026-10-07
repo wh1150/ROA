@@ -28,6 +28,9 @@ public:
 	UFUNCTION(Exec) void TerDialogueTestAllAuto();
 	/** L_UITest: automated Delay/Fork/Parallel/Join/Merge/UI visibility scenario. */
 	UFUNCTION(Exec) void TerDialogueTestExpandedAuto();
+	UFUNCTION(Exec) void TerDialogueSkip();
+	UFUNCTION(Exec) void TerDialogueQTEInput(bool bSuccess);
+	UFUNCTION(Exec) void TerDialogueTestQTEAuto();
 	UFUNCTION(Exec)
 	void TerDialogueStop();
 	UFUNCTION(Exec)

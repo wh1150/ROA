@@ -39,4 +39,6 @@ public:
 	ETerDialogueReceiverLoadPolicy ReceiverLoadPolicy = ETerDialogueReceiverLoadPolicy::OnDemand;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Preparation", meta=(ClampMin="0.01"))
 	float PreparationTimeoutSeconds = 30.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Skip", meta=(ClampMin="0.01"))
+	float SkipAcknowledgementTimeoutSeconds = 2.f;
 };

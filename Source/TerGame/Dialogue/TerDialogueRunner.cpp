@@ -123,25 +123,9 @@ bool UTerDialogueRunner::CompletePendingAction(const bool bSucceeded, const FTex
 
 bool UTerDialogueRunner::CompleteAction(const FGuid RequestId, const bool bSucceeded, const FText Error)
 {
-	if (!IsInGameThread()) { return false; }
-	if (!RequestId.IsValid() || RequestId != PendingActionRequestId
-		|| State != ETerDialogueRunnerState::WaitingForAction || Frames.IsEmpty())
-	{
-		return false;
-	}
-	ClearPendingTimers();
-	if (!bSucceeded)
-	{
-		return FailDialogue(Error.IsEmpty() ? LOCTEXT("ActionFailed", "The Dialogue action failed.") : Error);
-	}
-	const uint64 ExpectedSession = SessionGeneration;
-	DispatchedActionIds.Remove(RequestId);
-	OnMessageActionSettled.Broadcast(RequestId);
-	if (ExpectedSession != SessionGeneration || State != ETerDialogueRunnerState::WaitingForAction || Frames.IsEmpty()) { return false; }
-	Frames.Last().CurrentNodeId = PendingNextNodeId;
-	PendingNextNodeId = NAME_None;
-	State = ETerDialogueRunnerState::Idle;
-	return AdvanceUntilPresentation();
+	FTerDialogueActionCompletion Completion; Completion.RequestId = RequestId; Completion.Error = Error;
+	Completion.Status = bSucceeded ? ETerDialogueActionStatus::Completed : ETerDialogueActionStatus::Failed;
+	return CompleteActionWithResult(Completion);
 }
 
 void UTerDialogueRunner::StopDialogue()
@@ -160,6 +144,7 @@ void UTerDialogueRunner::StopDialogue()
 	}
 	Frames.Reset();
 	RuntimeContext = nullptr;
+	CompletedLaneResults.Reset();
 	PendingNextNodeId = NAME_None;
 	PendingSubDialoguePath.Reset();
 	PendingSubDialogueReturnNodeId = NAME_None;
@@ -492,6 +477,12 @@ void UTerDialogueRunner::PublishChoices(const FTerDialogueChoiceSetViewData& Vie
 
 bool UTerDialogueRunner::EvaluateCondition(const FTerDialogueCondition& Condition) const
 {
+	if (Condition.Source == ETerDialogueConditionSource::ActionResult)
+	{
+		const auto* Result = Frames.IsEmpty() ? nullptr : Frames.Last().Results.Find(Condition.Result.ResultKey);
+		const bool bPassed = TerDialogueActionResults::Matches(Result, Condition.Result);
+		return Condition.bNegate ? !bPassed : bPassed;
+	}
 	if (!RuntimeContext)
 	{
 		return false;
@@ -600,13 +591,25 @@ void UTerDialogueRunner::CompleteCurrentFrame()
 		return;
 	}
 	const FName ReturnNodeId = Frames.Last().ReturnNodeId;
+	const auto ChildResults = Frames.Last().Results;
 	Frames.Pop();
+	if (const auto* Caller = FindCurrentNode())
+	{
+		for (const auto& Export : Caller->SubDialogueResultExports)
+		{
+			Frames.Last().Results.Remove(Export.Value);
+			Frames.Last().ProducedResultKeys.Remove(Export.Value);
+			if (const auto* Result = ChildResults.Find(Export.Key)) { Frames.Last().Results.Add(Export.Value, *Result); Frames.Last().ProducedResultKeys.Add(Export.Value); }
+		}
+	}
 	Frames.Last().CurrentNodeId = ReturnNodeId;
 	PublishUIVisibility();
 }
 
 void UTerDialogueRunner::CompleteDialogue()
 {
+	CompletedLaneResults.Reset();
+	if (!Frames.IsEmpty()) { for (const FName Key : Frames.Last().ProducedResultKeys) { if (const auto* Result = Frames.Last().Results.Find(Key)) { CompletedLaneResults.Add(Key, *Result); } } }
 	const uint64 CompletingSession = SessionGeneration;
 	CancelParallel();
 	if (SessionGeneration != CompletingSession) { return; }
@@ -717,6 +720,9 @@ bool UTerDialogueRunner::DispatchMessageAction(const FTerDialogueNodeData& Node)
 	Request.ActionTag = Node.ActionTag;
 	Request.Payload = Node.ActionPayload;
 	Request.PayloadVersion = Node.ActionPayloadVersion;
+	Request.bAllowSkip = Node.bAllowActionSkip;
+	Request.bSkipFireAndForget = Node.bSkipFireAndForget;
+	if (!Node.ResultKey.IsNone()) { Frames.Last().Results.Remove(Node.ResultKey); Frames.Last().ProducedResultKeys.Remove(Node.ResultKey); }
 	FText DispatchError;
 	if (PrepareMessageAction.IsBound() && !PrepareMessageAction.Execute(Request, DispatchError))
 	{ return FailDialogue(DispatchError); }
@@ -784,6 +790,12 @@ bool UTerDialogueRunner::BeginParallel(const FTerDialogueNodeData& Node)
 	bMergeFirst = Boundary->Type == ETerDialogueNodeType::Merge;
 	PendingNextNodeId = Boundary->NextNodeId;
 	FinishedLanes.Init(false, Node.ParallelTargets.Num());
+	ParallelLaneNames = Node.ParallelTargets; WinningLane = INDEX_NONE;
+	for (const FName LaneName : ParallelLaneNames)
+	{
+		for (auto It = Frames.Last().Results.CreateIterator(); It; ++It)
+		{ if (It.Key().ToString().StartsWith(LaneName.ToString() + TEXT("."))) { Frames.Last().ProducedResultKeys.Remove(It.Key()); It.RemoveCurrent(); } }
+	}
 	State = ETerDialogueRunnerState::WaitingForJoin;
 	// Build every lane before dispatch: synchronous completion must not skip later outputs.
 	for (int32 Index = 0; Index < Node.ParallelTargets.Num(); ++Index)
@@ -792,11 +804,13 @@ bool UTerDialogueRunner::BeginParallel(const FTerDialogueNodeData& Node)
 		ParallelRunners.Add(Child);
 		++Root->ActiveParallelLanes;
 		Child->RuntimeContext = RuntimeContext; Child->Frames = Frames;
+		Child->Frames.Last().ProducedResultKeys.Reset();
 		Child->Frames.Last().CurrentNodeId = Node.ParallelTargets[Index];
 		Child->LaneBoundary = Node.JoinNodeId; Child->LaneFrameDepth = Frames.Num();
 		Child->ParallelDepth = ParallelDepth + 1;
 		Child->ParallelRoot = Root;
 		Child->PrepareMessageAction = PrepareMessageAction;
+		Child->SkipActions = SkipActions;
 		Child->OnMessageActionSettled.AddWeakLambda(this, [this](FGuid Id) { OnMessageActionSettled.Broadcast(Id); });
 		Child->OnMessageActionCancelled.AddWeakLambda(this, [this](FGuid Id) { OnMessageActionCancelled.Broadcast(Id); });
 		Child->OnLaneFinished.BindWeakLambda(this, [this, Group, Index](bool bSuccess, FText Error) { LaneFinished(Group, Index, bSuccess, Error); });
@@ -819,6 +833,7 @@ void UTerDialogueRunner::LaneFinished(FGuid Group, int32 Lane, bool bSucceeded, 
 {
 	if (ParallelGroup != Group || State != ETerDialogueRunnerState::WaitingForJoin || !FinishedLanes.IsValidIndex(Lane) || FinishedLanes[Lane]) { return; }
 	FinishedLanes[Lane] = true;
+	if (bSucceeded && WinningLane == INDEX_NONE) { WinningLane = Lane; }
 	if (!bSucceeded && ParallelError.IsEmpty()) { ParallelError = Error.IsEmpty() ? LOCTEXT("ParallelFailed", "A parallel lane failed.") : Error; }
 	if (!bStartingParallel) { ResolveParallel(); }
 }
@@ -831,6 +846,15 @@ void UTerDialogueRunner::ResolveParallel()
 	if (!bFinished) { return; }
 	const uint64 ExpectedSession = SessionGeneration;
 	const FName Next = PendingNextNodeId;
+	for (int32 Lane = 0; Lane < ParallelRunners.Num(); ++Lane)
+	{
+		if (bMergeFirst && Lane != WinningLane) { continue; }
+		for (const auto& Pair : ParallelRunners[Lane]->CompletedLaneResults)
+		{
+			const FName Key(*(ParallelLaneNames[Lane].ToString() + TEXT(".") + Pair.Key.ToString()));
+			Frames.Last().Results.Add(Key, Pair.Value); Frames.Last().ProducedResultKeys.Add(Key);
+		}
+	}
 	CancelParallel(); // Invalidates correlation before receiver cancellation can call back.
 	if (ExpectedSession != SessionGeneration || Frames.IsEmpty() || State != ETerDialogueRunnerState::WaitingForJoin) { return; }
 	Frames.Last().CurrentNodeId = Next; PendingNextNodeId = NAME_None;
@@ -840,8 +864,51 @@ void UTerDialogueRunner::ResolveParallel()
 
 void UTerDialogueRunner::HandleActionTimeout(const FGuid ExpectedRequest)
 {
-	CompleteAction(ExpectedRequest, false,
-		LOCTEXT("ActionTimeout", "Dialogue Action timed out waiting for its completion receiver."));
+	FTerDialogueActionCompletion Completion; Completion.RequestId = ExpectedRequest;
+	Completion.Status = ETerDialogueActionStatus::TimedOut;
+	Completion.Error = LOCTEXT("ActionTimeout", "Dialogue Action timed out waiting for its completion receiver.");
+	CompleteActionWithResult(Completion);
+}
+
+bool UTerDialogueRunner::GetActionResult(FName Key, FTerDialogueStoredActionResult& Result) const
+{
+	const auto* Found = Frames.IsEmpty() ? nullptr : Frames.Last().Results.Find(Key);
+	if (!Found) { return false; } Result = *Found; return true;
+}
+bool UTerDialogueRunner::IsSkipScopeActive() const
+{
+	if (State == ETerDialogueRunnerState::WaitingForAction) { return true; }
+	return State == ETerDialogueRunnerState::WaitingForJoin && ParallelRunners.ContainsByPredicate([](const auto& Child) { return Child && Child->IsSkipScopeActive(); });
+}
+bool UTerDialogueRunner::RequestActionSkip(bool bExplicitInput)
+{ return IsInGameThread() && SkipActions.IsBound() && SkipActions.Execute(this, bExplicitInput); }
+
+bool UTerDialogueRunner::CompleteActionWithResult(const FTerDialogueActionCompletion& Completion)
+{
+	if (!IsInGameThread() || !Completion.RequestId.IsValid() || Completion.RequestId != PendingActionRequestId
+		|| State != ETerDialogueRunnerState::WaitingForAction || Frames.IsEmpty()) { return false; }
+	const auto* Node = FindCurrentNode(); if (!Node || Node->Type != ETerDialogueNodeType::Action) { return false; }
+	FTerDialogueStoredActionResult Result;
+	Result.ActionTag = Node->ActionTag; Result.Status = Completion.Status; Result.OutcomeTag = Completion.OutcomeTag;
+	Result.PayloadVersion = Completion.PayloadVersion; Result.Payload = Completion.Payload;
+	FText Error;
+	if (!TerDialogueActionResults::Validate(Node->ActionTag, Result, Error)) { return FailDialogue(Error); }
+	if (Result.Status == ETerDialogueActionStatus::Cancelled) { return false; }
+	const bool bFailed = Result.Status == ETerDialogueActionStatus::Failed || Result.Status == ETerDialogueActionStatus::TimedOut;
+	if (bFailed && Node->ExecutionFailureTarget.IsNone()) { return FailDialogue(Completion.Error.IsEmpty() ? FText::FromString(TEXT("Action execution failed.")) : Completion.Error); }
+	const FName Next = bFailed ? Node->ExecutionFailureTarget : PendingNextNodeId;
+	const FName Key = Node->ResultKey;
+	ClearPendingTimers();
+	if (!Key.IsNone()) { Frames.Last().Results.Add(Key, MoveTemp(Result)); Frames.Last().ProducedResultKeys.Add(Key); }
+	DispatchedActionIds.Remove(Completion.RequestId);
+	const uint64 ExpectedSession = SessionGeneration;
+	// Technical failure still asks the owner to clean up its live operation.
+	if (bFailed) { OnMessageActionCancelled.Broadcast(Completion.RequestId); }
+	else { OnMessageActionSettled.Broadcast(Completion.RequestId); }
+	if (ExpectedSession != SessionGeneration || State != ETerDialogueRunnerState::WaitingForAction || Frames.IsEmpty()) { return false; }
+	Frames.Last().CurrentNodeId = Next; PendingNextNodeId = NAME_None; bPendingMessageAction = false;
+	State = ETerDialogueRunnerState::Idle;
+	return AdvanceUntilPresentation();
 }
 
 #undef LOCTEXT_NAMESPACE

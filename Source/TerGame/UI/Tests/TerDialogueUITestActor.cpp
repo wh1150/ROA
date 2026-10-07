@@ -61,7 +61,7 @@ void ATerDialogueUITestActor::BeginPlay()
 {
 	Super::BeginPlay();
 #if !UE_BUILD_SHIPPING
-	bCommandLineSmoke = FParse::Param(FCommandLine::Get(), TEXT("TerDialogueSmoke")) || FParse::Param(FCommandLine::Get(), TEXT("TerDialogueExpandedSmoke"));
+	bCommandLineSmoke = FParse::Param(FCommandLine::Get(), TEXT("TerDialogueSmoke")) || FParse::Param(FCommandLine::Get(), TEXT("TerDialogueExpandedSmoke")) || FParse::Param(FCommandLine::Get(), TEXT("TerDialogueQTESmoke"));
 	CommandLineSmokeStartedAt = FPlatformTime::Seconds();
 #endif
 	auto& Messages = UGameplayMessageSubsystem::Get(this);
@@ -71,8 +71,14 @@ void ATerDialogueUITestActor::BeginPlay()
 	LightListener = Messages.RegisterListener<FTerDialogueActionRequest>(LightAction, this, &ThisClass::ReceiveExpandedAction);
 	CubePayloadListener = Messages.RegisterListener<FTerDialogueActionRequest>(CubePayloadAction, this, &ThisClass::ReceiveExpandedAction);
 	LightPayloadListener = Messages.RegisterListener<FTerDialogueActionRequest>(LightPayloadAction, this, &ThisClass::ReceiveExpandedAction);
+	const FGameplayTag QTE = FGameplayTag::RequestGameplayTag(TEXT("Ter.Dialogue.Test.Action.QTE"));
+	const FGameplayTag SkippableCube = FGameplayTag::RequestGameplayTag(TEXT("Ter.Dialogue.Test.Action.SkippableCube"));
+	QTEListener = Messages.RegisterListener<FTerDialogueActionRequest>(QTE, this, &ThisClass::ReceiveResultAction);
+	SkippableCubeListener = Messages.RegisterListener<FTerDialogueActionRequest>(SkippableCube, this, &ThisClass::ReceiveResultAction);
+	SkipListener = Messages.RegisterListener<FTerDialogueActionSkipRequest>(TerDialogueTags::Action_Skip_Request, this, &ThisClass::ReceiveSkipAction);
 	FGameplayTagContainer Actions(CubeAction); Actions.AddTag(LightAction);
 	Actions.AddTag(CubePayloadAction); Actions.AddTag(LightPayloadAction);
+	Actions.AddTag(QTE); Actions.AddTag(SkippableCube);
 	GetWorld()->GetSubsystem<UTerDialoguePlaybackSubsystem>()->RegisterReadyReceiver(this, this, Actions);
 }
 
@@ -80,6 +86,7 @@ void ATerDialogueUITestActor::EndPlay(const EEndPlayReason::Type Reason)
 {
 	StartListener.Unregister(); ActionListener.Unregister(); LightListener.Unregister();
 	CubePayloadListener.Unregister(); LightPayloadListener.Unregister();
+	QTEListener.Unregister(); SkippableCubeListener.Unregister(); SkipListener.Unregister();
 	if (auto* Playback = GetWorld()->GetSubsystem<UTerDialoguePlaybackSubsystem>()) { Playback->UnregisterReceiver(this); }
 	GetWorld()->GetTimerManager().ClearAllTimersForObject(this);
 	ClearSession();
@@ -138,6 +145,7 @@ void ATerDialogueUITestActor::ClearSession()
 	Runner = nullptr; Context = nullptr; Presentation = nullptr; Widget = nullptr;
 	MovingRunner.Reset(); MovingRequest.Invalidate(); MoveDuration = 0;
 	ExpandedActions.Reset();
+	ResultActions.Reset();
 }
 
 void ATerDialogueUITestActor::StartSession(FName Id)
@@ -262,7 +270,8 @@ void ATerDialogueUITestActor::Tick(float DeltaSeconds)
 			if (UGameplayStatics::GetPlayerController(this, 0) && Manager && Manager->IsPolicyInitialized())
 			{
 				bCommandLineSmokeStarted = true;
-				if (FParse::Param(FCommandLine::Get(), TEXT("TerDialogueExpandedSmoke")))
+				if (FParse::Param(FCommandLine::Get(), TEXT("TerDialogueQTESmoke"))) { RunQTEResultTests(); }
+				else if (FParse::Param(FCommandLine::Get(), TEXT("TerDialogueExpandedSmoke")))
 				{
 					auto* Player = UGameplayStatics::GetPlayerController(this, 0);
 					Player->EnableCheats();
@@ -289,6 +298,13 @@ void ATerDialogueUITestActor::Tick(float DeltaSeconds)
 	}
 #endif
 	TickExpandedActions(DeltaSeconds);
+	TickResultActions(DeltaSeconds);
+	if (bAutomated && Session == TEXT("UITestQTEAndSkip") && !ResultActions.IsEmpty())
+	{
+		if (AutoRoute == 0) { SubmitQTEInput(true); SubmitQTEInput(true); }
+		else if (AutoRoute == 1) { SubmitQTEInput(false); }
+		else if (AutoRoute >= 3) { SkipTestDialogue(); }
+	}
 	if (MoveDuration > 0)
 	{
 		MoveElapsed += DeltaSeconds;
@@ -323,13 +339,19 @@ void ATerDialogueUITestActor::Tick(float DeltaSeconds)
 			if (Runner->GetState() == ETerDialogueRunnerState::WaitingForContinue && Runner->GetCurrentLine().AdvancePolicy == ETerDialogueAdvancePolicy::Manual)
 			{ Presentation->RequestAdvance(Runner->GetCurrentPresentationId()); }
 			else if (Runner->GetState() == ETerDialogueRunnerState::WaitingForChoice)
-			{ Presentation->ChooseChoice(Runner->GetCurrentPresentationId(), AutoRoute == 0 ? TEXT("Left") : AutoRoute == 1 ? TEXT("Right") : TEXT("Default")); }
+			{ Presentation->ChooseChoice(Runner->GetCurrentPresentationId(), Session == TEXT("UITestQTEAndSkip")
+				? (AutoRoute == 4 ? TEXT("Cube") : AutoRoute == 3 ? TEXT("QTESkip") : TEXT("QTE"))
+				: AutoRoute == 0 ? TEXT("Left") : AutoRoute == 1 ? TEXT("Right") : TEXT("Default")); }
 		}
 	}
 }
 
 void ATerDialogueUITestActor::HandleLine(const FTerDialogueLineViewData& Line)
 {
+	if (bAutomated && Session == TEXT("UITestQTEAndSkip") && Line.NodeId != TEXT("Intro"))
+	{
+		Check(Line.NodeId == (AutoRoute == 0 ? TEXT("Success") : AutoRoute == 1 ? TEXT("Failure") : AutoRoute == 2 ? TEXT("Expired") : TEXT("Skipped")), TEXT("Result Branch chooses the expected QTE/skip line"));
+	}
 	if (bExpanded)
 	{
 		// Visibility restore creates a fresh widget; inspect the session, not a cached UI pointer.
@@ -369,6 +391,13 @@ void ATerDialogueUITestActor::HandleChoices(const FTerDialogueChoiceSetViewData&
 
 void ATerDialogueUITestActor::HandleCompleted()
 {
+	if (Session == TEXT("UITestQTEAndSkip") && bAutomated)
+	{
+		Check(ResultActions.IsEmpty(), TEXT("Result/skip operations are retired before session completion"));
+		if (++AutoRoute < 5) { SessionTimer = GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this] { StartSession(TEXT("UITestQTEAndSkip")); })); }
+		else { bSuiteRunning = false; bSuitePassed = ChecksFailed == 0; }
+		return;
+	}
 	if (Session != TEXT("UITestAllNodes") && Session != TEXT("UITestTimeout") && Session != TEXT("UITestResult"))
 	{
 		if (bExpanded)

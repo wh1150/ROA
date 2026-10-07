@@ -30,6 +30,10 @@ public:
 	/** Named compiled scripts use the normal playback subsystem, not a standalone runner. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Dialogue|Test") void PlayTestDialogue(const FString& DialogueName);
 	UFUNCTION(BlueprintCallable, Category="Ter|Dialogue|Test") void RunExpandedTests();
+	UFUNCTION(BlueprintCallable, Category="Ter|Dialogue|Test") void SubmitQTEInput(bool bSuccess);
+	UFUNCTION(BlueprintCallable, Category="Ter|Dialogue|Test") void SkipTestDialogue();
+	UFUNCTION(BlueprintCallable, Category="Ter|Dialogue|Test") void RunQTEResultTests();
+	virtual bool SupportsDialogueActionSkip_Implementation(const FTerDialogueActionRequest& Request) const override;
 	virtual void CancelDialogueAction_Implementation(const FTerDialogueActionRequest& Request) override;
 	virtual void ReleaseDialogue_Implementation(FGuid SessionId, UTerDialogueRunner* InRunner, bool bCancelled) override;
 	UPROPERTY(EditAnywhere, Category="Ter|Dialogue|Test") TSoftObjectPtr<UTerDialogueScriptDataAsset> MainDialogue;
@@ -56,6 +60,10 @@ private:
 	void ReceiveAction(FGameplayTag Channel, const FTerDialogueActionRequest& Request);
 	void ReceiveExpandedAction(FGameplayTag Channel, const FTerDialogueActionRequest& Request);
 	void TickExpandedActions(float DeltaSeconds);
+	void ReceiveResultAction(FGameplayTag Channel, const FTerDialogueActionRequest& Request);
+	void ReceiveSkipAction(FGameplayTag Channel, const struct FTerDialogueActionSkipRequest& Request);
+	void TickResultActions(float DeltaSeconds);
+	void FinishResultAction(FGuid RequestId, ETerDialogueActionStatus Status, FGameplayTag Outcome, FGuid SkipId = FGuid());
 	void LogSessionRelationship(const TCHAR* Phase) const;
 	void Check(bool bPassed, const FString& Description);
 	UFUNCTION() void HandleLine(const FTerDialogueLineViewData& Line);
@@ -73,6 +81,16 @@ private:
 	FGameplayMessageListenerHandle LightListener;
 	FGameplayMessageListenerHandle CubePayloadListener;
 	FGameplayMessageListenerHandle LightPayloadListener;
+	FGameplayMessageListenerHandle QTEListener, SkippableCubeListener, SkipListener;
+	struct FResultAction
+	{
+		FGuid SessionId;
+		bool bCube = false;
+		FVector From, To;
+		float Elapsed = 0, Duration = 0;
+		int32 Required = 2, Successes = 0, Failures = 0;
+	};
+	TMap<FGuid, FResultAction> ResultActions;
 	// Each concurrent lane owns a request; the receiver never equates lane Runner with root Runner.
 	struct FExpandedAction
 	{

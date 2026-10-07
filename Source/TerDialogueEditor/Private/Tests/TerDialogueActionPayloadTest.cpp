@@ -5,10 +5,13 @@
 #include "Dialogue/TerDialogueScriptDataAsset.h"
 #include "Dialogue/TerDialogueSettings.h"
 #include "Dom/JsonObject.h"
+#include "EdGraph/EdGraphPin.h"
 #include "Misc/AutomationTest.h"
 #include "TerDialogueCompiler.h"
 #include "TerDialogueGraphEditorTypes.h"
 #include "UObject/UnrealType.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UI/Tests/TerDialogueUITestPayload.h"
 #include <limits>
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerDialogueActionPayloadTest, "Ter.Dialogue.Actions.TypedPayloadRoundTripAndValidation",
@@ -106,7 +109,48 @@ bool FTerDialogueActionAuthoringTest::RunTest(const FString&)
 	TestFalse(TEXT("Legacy action is not silently migrated"), Node->ActionPayload.IsValid());
 	Node->UseRegisteredActionPayload();
 	TestTrue(TEXT("Explicit schema button adopts registered type"), Node->ActionPayload.IsValid());
+	const uint8* PayloadAddress = Node->ActionPayload.GetMemory();
+	Node->UseRegisteredActionPayload();
+	TestEqual(TEXT("Same-type reset keeps StructUtils child memory valid"), Node->ActionPayload.GetMemory(), PayloadAddress);
 	TestEqual(TEXT("Explicit typed initialization preserves legacy data"), Node->ActionParameters.Num(), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerDialogueResultOptionsTest, "Ter.Dialogue.Results.EditorNestedKeyAndFieldOptions",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerDialogueResultOptionsTest::RunTest(const FString&)
+{
+	TGuardValue<TArray<FTerDialogueActionSchema>> Guard(GetMutableDefault<UTerDialogueSettings>()->ActionSchemas, {});
+	FTerDialogueActionSchema Schema; Schema.ActionTag = TerDialogueTags::Action_Request;
+	Schema.DefaultResultPayload.InitializeAs<FTerDialogueUITestQTEResult>(); GetMutableDefault<UTerDialogueSettings>()->ActionSchemas.Add(Schema);
+	TStrongObjectPtr<UTerDialogueEdGraph> Graph(NewObject<UTerDialogueEdGraph>());
+	auto Add = [&](FName Id, ETerDialogueNodeType Type)
+	{
+		auto* Node = NewObject<UTerDialogueEdGraphNode>(Graph.Get()); Node->NodeId = Id; Node->NodeType = Type;
+		Node->AllocateDefaultPins(); Graph->Nodes.Add(Node); return Node;
+	};
+	auto* Outer = Add(TEXT("Outer"), ETerDialogueNodeType::Parallel); auto* Nested = Add(TEXT("Nested"), ETerDialogueNodeType::Parallel);
+	auto* A = Add(TEXT("A"), ETerDialogueNodeType::Action); auto* B = Add(TEXT("B"), ETerDialogueNodeType::Action);
+	auto* Other = Add(TEXT("Other"), ETerDialogueNodeType::Delay); auto* InnerJoin = Add(TEXT("InnerJoin"), ETerDialogueNodeType::Join);
+	auto* Join = Add(TEXT("Join"), ETerDialogueNodeType::Join); auto* Branch = Add(TEXT("Branch"), ETerDialogueNodeType::Branch);
+	A->ResultKey = B->ResultKey = TEXT("QTE"); A->ActionTag = B->ActionTag = Schema.ActionTag;
+	auto Link = [](UTerDialogueEdGraphNode* From, FName Pin, UTerDialogueEdGraphNode* To)
+	{ From->FindPin(Pin)->MakeLinkTo(To->FindPin(UTerDialogueEdGraphNode::InputPinName)); };
+	Link(Outer, Outer->MakeParallelPinName(0), Nested); Link(Outer, Outer->MakeParallelPinName(1), Other);
+	Link(Outer, TEXT("JoinBoundary"), Join); Link(Nested, TEXT("JoinBoundary"), InnerJoin);
+	Link(Nested, Nested->MakeParallelPinName(0), A); Link(Nested, Nested->MakeParallelPinName(1), B);
+	Link(A, A->NextPinName, InnerJoin); Link(B, B->NextPinName, InnerJoin);
+	Link(InnerJoin, InnerJoin->NextPinName, Join); Link(Other, Other->NextPinName, Join);
+	const auto Keys = Branch->GetActionResultKeys();
+	TestTrue(TEXT("Dropdown includes outer/inner lane key"), Keys.Contains(TEXT("Nested.A.QTE")));
+	TestTrue(TEXT("Dropdown includes nested scope key"), Keys.Contains(TEXT("B.QTE")));
+	TestFalse(TEXT("Dropdown does not invent unrelated lane results"), Keys.Contains(TEXT("Other.QTE")));
+	Branch->BranchCases[0].ConditionSource = ETerDialogueConditionSource::ActionResult;
+	Branch->BranchCases[0].Result.ResultKey = TEXT("Nested.A.QTE");
+	TestTrue(TEXT("Qualified result resolves registered scalar fields"), Branch->GetActionResultFields().Contains(TEXT("Score")));
+	// Editing can temporarily create a cycle: option discovery must remain bounded.
+	Nested->FindPin(Nested->MakeParallelPinName(0))->BreakAllPinLinks(); Link(Nested, Nested->MakeParallelPinName(0), Nested);
+	TestTrue(TEXT("Incomplete cyclic graph still returns safe option list"), Branch->GetActionResultKeys().Num() < 20);
 	return true;
 }
 

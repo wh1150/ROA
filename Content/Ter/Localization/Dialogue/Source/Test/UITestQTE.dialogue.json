@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 10,
+  "dialogueId": "UITestQTE",
+  "entryNodeId": "Entry",
+  "nodes": [
+    {"nodeId":"Entry","type":"Entry","next":"Intro"},
+    {"nodeId":"Intro","type":"Line","speakerId":"UITestGuide","text":{"textId":"Sample.QTE.Intro","source":"QTE 결과 페이로드 테스트입니다. Action 실행 중 콘솔에서 TerDialogueQTEInput true를 두 번 입력하면 성공, false를 입력하면 실패합니다."},"next":"Select"},
+    {"nodeId":"Select","type":"Choice","choices":[
+      {"choiceId":"Input","text":{"textId":"Sample.QTE.Choice.Input","source":"성공 / 실패 입력 테스트 (8초, 스킵 불가)"},"target":"Input.Guide"},
+      {"choiceId":"Skip","text":{"textId":"Sample.QTE.Choice.Skip","source":"명시적 QTE 스킵 테스트 (8초)"},"target":"Skip.Guide"},
+      {"choiceId":"Expiry","text":{"textId":"Sample.QTE.Choice.Expiry","source":"입력 시간 만료 테스트 (3초)"},"target":"Expiry.Guide"}
+    ]},
+    {"nodeId":"Input.Guide","type":"Line","speakerId":"UITestGuide","text":{"textId":"Sample.QTE.InputGuide","source":"다음으로 진행하면 QTE가 시작됩니다. 성공 입력 두 번 또는 실패 입력 한 번을 보내세요. 일반 진행 클릭과 TerDialogueSkip은 QTE를 종료하지 않습니다."},"next":"Input"},
+    {"nodeId":"Input","type":"Action","actionTag":"Ter.Dialogue.Test.Action.QTE","payloadVersion":1,"payload":{"RequiredSuccesses":2,"Duration":8},"resultKey":"QTE","waitPolicy":"WaitForCompletion","timeoutSeconds":12,"allowSkip":false,"executionFailureTarget":"TechnicalFailure","next":"Result"},
+    {"nodeId":"Skip.Guide","type":"Line","speakerId":"UITestGuide","text":{"textId":"Sample.QTE.SkipGuide","source":"다음으로 진행한 뒤 TerDialogueSkip을 입력하세요. 일반 진행 입력은 QTE 스킵으로 취급하지 않습니다. 리시버의 Skipped 응답을 받은 뒤 분기합니다."},"next":"Skip"},
+    {"nodeId":"Skip","type":"Action","actionTag":"Ter.Dialogue.Test.Action.QTE","payloadVersion":1,"payload":{"RequiredSuccesses":2,"Duration":8},"resultKey":"QTE","waitPolicy":"WaitForCompletion","timeoutSeconds":12,"allowSkip":true,"executionFailureTarget":"TechnicalFailure","next":"Result"},
+    {"nodeId":"Expiry.Guide","type":"Line","speakerId":"UITestGuide","text":{"textId":"Sample.QTE.ExpiryGuide","source":"다음으로 진행한 뒤 입력 없이 3초 기다리세요. 리시버가 Completed + QTE.Expired를 반환합니다. 러너의 기술적 TimedOut과는 다른 정상 결과입니다."},"next":"Expiry"},
+    {"nodeId":"Expiry","type":"Action","actionTag":"Ter.Dialogue.Test.Action.QTE","payloadVersion":1,"payload":{"RequiredSuccesses":2,"Duration":3},"resultKey":"QTE","waitPolicy":"WaitForCompletion","timeoutSeconds":7,"allowSkip":false,"executionFailureTarget":"TechnicalFailure","next":"Result"},
+    {"nodeId":"Result","type":"Branch","cases":[
+      {"caseId":"Skipped","condition":{"source":"ActionResult","type":"ActionResult","result":{"resultKey":"QTE","field":"Status","comparison":"Equal","value":"Skipped"}},"target":"Skipped"},
+      {"caseId":"Success","condition":{"source":"ActionResult","type":"ActionResult","result":{"resultKey":"QTE","field":"Score","comparison":"GreaterOrEqual","value":"100"}},"target":"Success"},
+      {"caseId":"Failure","condition":{"source":"ActionResult","type":"ActionResult","result":{"resultKey":"QTE","field":"OutcomeTag","comparison":"Equal","value":"Ter.Dialogue.Result.QTE.Failure"}},"target":"Failure"},
+      {"caseId":"Expired","condition":{"source":"ActionResult","type":"ActionResult","result":{"resultKey":"QTE","field":"OutcomeTag","comparison":"Equal","value":"Ter.Dialogue.Result.QTE.Expired"}},"target":"Expired"}
+    ],"default":"TechnicalFailure"},
+    {"nodeId":"Success","type":"Line","speakerId":"UITestGuide","text":{"textId":"Sample.QTE.Success","source":"성공: 결과 페이로드 Score가 100 이상입니다. 성공 입력마다 큐브가 위로 이동합니다."},"next":"End"},
+    {"nodeId":"Failure","type":"Line","speakerId":"UITestGuide","text":{"textId":"Sample.QTE.Failure","source":"플레이 실패: Completed + QTE.Failure 결과로 분기했습니다. 세션 실행 오류가 아닙니다."},"next":"End"},
+    {"nodeId":"Expired","type":"Line","speakerId":"UITestGuide","text":{"textId":"Sample.QTE.Expired","source":"입력 시간 만료: Completed + QTE.Expired 결과로 분기했습니다."},"next":"End"},
+    {"nodeId":"Skipped","type":"Line","speakerId":"UITestGuide","text":{"textId":"Sample.QTE.Skipped","source":"QTE 스킵: 리시버가 요청을 처리하고 Skipped 결과를 반환했습니다."},"next":"End"},
+    {"nodeId":"TechnicalFailure","type":"Line","speakerId":"UITestGuide","text":{"textId":"Sample.QTE.TechnicalFailure","source":"예상하지 않은 결과 또는 Action 실행 오류입니다. Output Log의 SessionId / RequestId와 오류를 확인하세요."},"next":"End"},
+    {"nodeId":"End","type":"End"}
+  ]
+}

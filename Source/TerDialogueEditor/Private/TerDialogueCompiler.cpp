@@ -274,6 +274,14 @@ namespace TerDialogueCompilerPrivate
 		{
 			return false;
 		}
+		if (Source == TEXT("ActionResult") && Type == TEXT("ActionResult"))
+		{
+			OutCondition = FTerDialogueCondition(); OutCondition.Source = ETerDialogueConditionSource::ActionResult;
+			Object->TryGetBoolField(TEXT("negate"), OutCondition.bNegate);
+			const TSharedPtr<FJsonObject>* Result = nullptr;
+			if (!Object->TryGetObjectField(TEXT("result"), Result)) { OutError = TEXT("ActionResult requires result object."); return false; }
+			return TerDialogueActionResults::ImportPredicate(*Result, OutCondition.Result, OutError);
+		}
 		if (Source != TEXT("TargetPlayerASC") && Source != TEXT("DialogueContextTags"))
 		{
 			OutError = FString::Printf(TEXT("Unsupported Dialogue condition source '%s'."), *Source);
@@ -1215,6 +1223,8 @@ bool FTerDialogueCompiler::ParseSource(
 						TEXT("Branch '%s' case '%s': %s"), *NodeId, *CaseId, *OutError);
 					return false;
 				}
+				if (BranchCase.Condition.Source == ETerDialogueConditionSource::ActionResult && SourceSchemaVersion < 10)
+				{ OutError = TEXT("ActionResult requires schemaVersion 10."); return false; }
 			}
 		}
 		else if (Type == TEXT("Jump"))
@@ -1230,6 +1240,9 @@ bool FTerDialogueCompiler::ParseSource(
 		else if (Type == TEXT("Action"))
 		{
 			Node.Type = ETerDialogueNodeType::Action;
+			if (SourceSchemaVersion < 10 && (NodeObject->HasField(TEXT("resultKey")) || NodeObject->HasField(TEXT("executionFailureTarget"))
+				|| NodeObject->HasField(TEXT("allowSkip")) || NodeObject->HasField(TEXT("skipFireAndForget"))))
+			{ OutError = TEXT("Action results and skip policy require schemaVersion 10."); return false; }
 			FString ActionId;
 			FString Next;
 			FString ActionTag;
@@ -1260,6 +1273,11 @@ bool FTerDialogueCompiler::ParseSource(
 				return false;
 			}
 			Node.ActionId = FName(*ActionId);
+			FString ResultKey, FailureTarget;
+			NodeObject->TryGetStringField(TEXT("resultKey"), ResultKey); Node.ResultKey = FName(*ResultKey);
+			NodeObject->TryGetStringField(TEXT("executionFailureTarget"), FailureTarget); Node.ExecutionFailureTarget = FName(*FailureTarget);
+			NodeObject->TryGetBoolField(TEXT("allowSkip"), Node.bAllowActionSkip);
+			NodeObject->TryGetBoolField(TEXT("skipFireAndForget"), Node.bSkipFireAndForget);
 			Node.NextNodeId = FName(*Next);
 			const TSharedPtr<FJsonObject>* Parameters = nullptr;
 			if (NodeObject->HasField(TEXT("payload")) || NodeObject->HasField(TEXT("payloadVersion")))
@@ -1304,6 +1322,13 @@ bool FTerDialogueCompiler::ParseSource(
 				return false;
 			}
 			Node.SubDialogueAsset = FSoftObjectPath(AssetPath);
+			const TSharedPtr<FJsonObject>* Exports = nullptr;
+			if (NodeObject->TryGetObjectField(TEXT("resultExports"), Exports))
+			{
+				if (SourceSchemaVersion < 10) { OutError = TEXT("Result exports require schemaVersion 10."); return false; }
+				for (const auto& Pair : (*Exports)->Values)
+				{ FString Target; if (!Pair.Value->TryGetString(Target) || Pair.Key.IsEmpty() || Target.IsEmpty()) { OutError = TEXT("Result exports require source/target keys."); return false; } Node.SubDialogueResultExports.Add(FName(*Pair.Key), FName(*Target)); }
+			}
 			Node.NextNodeId = FName(*Next);
 			if (!Node.SubDialogueAsset.IsValid())
 			{

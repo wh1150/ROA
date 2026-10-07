@@ -75,7 +75,7 @@ struct TERDIALOGUEEDITOR_API FTerDialogueCompileOutput
 class TERDIALOGUEEDITOR_API FTerDialogueCompiler
 {
 public:
-	static constexpr int32 CompilerVersion = 8;
+	static constexpr int32 CompilerVersion = 9;
 
 	static bool LoadRuleSet(const FString& RuleSetPath, FTerDialogueRuleSet& OutRuleSet, FString& OutError);
 	static bool LoadProjectSchema(

@@ -40,6 +40,11 @@ namespace TerDialogueActionPayload
 		if (!Tag.IsValid() || !Schema || !Schema->DefaultPayload.IsValid() || Version < 1 || Schema->Version != Version
 			|| !Payload.IsValid() || Payload.GetScriptStruct() != Schema->DefaultPayload.GetScriptStruct())
 		{ return Fail(Error, TEXT("Action payload requires one registered tag, matching schema version and USTRUCT type.")); }
+		return ValidateValue(Payload, Error);
+	}
+	bool ValidateValue(const FInstancedStruct& Payload, FText& Error)
+	{
+		if (!Payload.IsValid()) { return Fail(Error, TEXT("Missing typed payload.")); }
 		for (TFieldIterator<FProperty> It(Payload.GetScriptStruct()); It; ++It)
 		{
 			if (!Supported(*It) || !Finite(*It, It->ContainerPtrToValuePtr<void>(Payload.GetMemory())))

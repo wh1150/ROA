@@ -30,6 +30,8 @@ struct TERDIALOGUEEDITOR_API FTerDialogueEditorBranchCase
 	FName CaseId;
 	UPROPERTY(EditAnywhere, Category="Branch")
 	ETerDialogueConditionSource ConditionSource = ETerDialogueConditionSource::TargetPlayerASC;
+	UPROPERTY(EditAnywhere, Category="Branch|Result", meta=(EditCondition="ConditionSource == ETerDialogueConditionSource::ActionResult", EditConditionHides))
+	FTerDialogueResultPredicate Result;
 
 	UPROPERTY(EditAnywhere, Category="Branch")
 	ETerDialogueEditorConditionType ConditionType = ETerDialogueEditorConditionType::GameplayTag;
@@ -200,8 +202,15 @@ public:
 	UPROPERTY(EditAnywhere, Category="Action", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides))
 	TMap<FName, FName> ActionParameters;
 	/** Type is selected by the Action Tag schema; inner fields use native typed property editors. */
-	UPROPERTY(EditAnywhere, Category="Action", meta=(StructTypeConst, EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category="Action", meta=(StructTypeConst))
 	FInstancedStruct ActionPayload;
+	UPROPERTY(EditAnywhere, Category="Action|Result", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides)) FName ResultKey;
+	UPROPERTY(EditAnywhere, Category="Action|Result", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides)) FName ExecutionFailureTarget;
+	UPROPERTY(EditAnywhere, Category="Action|Skip", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides)) bool bAllowActionSkip = true;
+	UPROPERTY(EditAnywhere, Category="Action|Skip", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides)) bool bSkipFireAndForget = false;
+	UPROPERTY(EditAnywhere, Category="SubDialogue|Result", meta=(EditCondition="NodeType == ETerDialogueNodeType::SubDialogue", EditConditionHides)) TMap<FName, FName> SubDialogueResultExports;
+	UFUNCTION() TArray<FString> GetActionResultKeys() const;
+	UFUNCTION() TArray<FString> GetActionResultFields() const;
 	UPROPERTY(VisibleAnywhere, Category="Action", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides))
 	int32 ActionPayloadVersion = 0;
 	/** Explicitly replaces the typed payload with the current registry defaults; legacy fields are untouched. */

@@ -34,12 +34,16 @@ struct TERGAME_API FTerDialogueActionRequest
 	UPROPERTY(BlueprintReadOnly, Category="Dialogue") TObjectPtr<UObject> CompletionOwner;
 	UPROPERTY(BlueprintReadOnly, Category="Dialogue") FInstancedStruct Payload;
 	UPROPERTY(BlueprintReadOnly, Category="Dialogue") int32 PayloadVersion = 0;
+	UPROPERTY(BlueprintReadOnly, Category="Dialogue") bool bAllowSkip = false;
+	UPROPERTY(BlueprintReadOnly, Category="Dialogue") bool bSkipFireAndForget = false;
+	UPROPERTY() uint64 ReceiverGeneration = 0;
 };
 
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FTerDialoguePrepareAction, FTerDialogueActionRequest&, FText&);
 DECLARE_MULTICAST_DELEGATE_OneParam(FTerDialogueActionSettled, FGuid);
 DECLARE_MULTICAST_DELEGATE_OneParam(FTerDialogueActionCancelled, FGuid);
 DECLARE_DELEGATE_TwoParams(FTerDialogueLaneFinished, bool, FText);
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FTerDialogueSkipAction, UTerDialogueRunner*, bool);
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FTerDialogueApplyUIVisibility, bool, FText&);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerDialogueUIVisibilityChanged, bool, bVisible);
 
@@ -146,6 +150,8 @@ struct FTerDialogueRuntimeFrame
 	FName ReturnNodeId;
 	UPROPERTY()
 	bool bUIVisible = true;
+	UPROPERTY() TMap<FName, FTerDialogueStoredActionResult> Results;
+	TSet<FName> ProducedResultKeys;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(
@@ -167,6 +173,11 @@ class TERGAME_API UTerDialogueRunner : public UObject
 public:
 	/** Native manager hooks. Standalone runners preserve the legacy listener contract. */
 	FTerDialoguePrepareAction PrepareMessageAction;
+	FTerDialogueSkipAction SkipActions;
+	UFUNCTION(BlueprintCallable, Category="Ter|Dialogue|Skip") bool RequestActionSkip(bool bExplicitInput = true);
+	UFUNCTION(BlueprintPure, Category="Ter|Dialogue|Result") bool GetActionResult(FName Key, FTerDialogueStoredActionResult& Result) const;
+	bool CompleteActionWithResult(const FTerDialogueActionCompletion& Completion);
+	bool IsSkipScopeActive() const;
 	FTerDialogueActionSettled OnMessageActionSettled;
 	FTerDialogueActionCancelled OnMessageActionCancelled;
 	/** Managed UI adapter runs before publishing the visibility event; failures stop flow. */
@@ -292,6 +303,9 @@ private:
 	TArray<TObjectPtr<UTerDialogueRunner>> ParallelRunners;
 	TArray<bool> FinishedLanes;
 	TArray<FGuid> DispatchedActionIds;
+	UPROPERTY(Transient) TMap<FName, FTerDialogueStoredActionResult> CompletedLaneResults;
+	TArray<FName> ParallelLaneNames;
+	int32 WinningLane = INDEX_NONE;
 	FTerDialogueLaneFinished OnLaneFinished;
 	FGuid ParallelGroup;
 	FName LaneBoundary;

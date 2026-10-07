@@ -262,6 +262,17 @@ void UTerDialogueCheatExtension::TerDialogueChoose(FName ChoiceId)
 	if (!Current || (!Current->ChooseChoice(Id, ChoiceId) && Presentation == Current && Current->GetPresentation().PresentationId == Id))
 	{ UE_LOG(LogTerDialogue, Log, TEXT("DIALOGUE CHEAT: choice '%s' rejected."), *ChoiceId.ToString()); }
 }
+void UTerDialogueCheatExtension::TerDialogueSkip()
+{
+	for (TActorIterator<ATerDialogueUITestActor> It(GetWorld()); It; ++It) { It->SkipTestDialogue(); return; }
+	if (PlaybackSession) { PlaybackSession->RequestSkip(true); }
+}
+void UTerDialogueCheatExtension::TerDialogueQTEInput(bool bSuccess)
+{
+	for (TActorIterator<ATerDialogueUITestActor> It(GetWorld()); It; ++It) { It->SubmitQTEInput(bSuccess); return; }
+}
+void UTerDialogueCheatExtension::TerDialogueTestQTEAuto()
+{ for (TActorIterator<ATerDialogueUITestActor> It(GetWorld()); It; ++It) { It->RunQTEResultTests(); return; } }
 void UTerDialogueCheatExtension::TerDialogueStatus()
 {
 	if (PlaybackSession)

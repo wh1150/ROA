@@ -38,6 +38,8 @@ private:
 	bool LoadGraphFromSource(const FTerDialogueSourceItem& Item, FString& OutError);
 	void RebuildGraphWidget();
 	void HandleGraphChanged(const FEdGraphEditAction& Action);
+	void HandleDetailsChanged(const FPropertyChangedEvent& Event);
+	EActiveTimerReturnType RefreshPayloadDetails(double, float);
 	void HandleGraphSelectionChanged(const TSet<UObject*>& Selection);
 	void DeleteSelectedNodes();
 	bool CanDeleteSelectedNodes() const;

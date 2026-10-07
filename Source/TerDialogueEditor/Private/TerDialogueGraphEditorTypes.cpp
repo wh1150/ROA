@@ -513,6 +513,7 @@ FText UTerDialogueEdGraphNode::GetNodeTitle(const ENodeTitleType::Type TitleType
 	case ETerDialogueNodeType::Delay:
 		return FText::Format(LOCTEXT("DelayNodeTitle", "DELAY - {0}s\n{1}"), FText::AsNumber(DelaySeconds), NodeIdText);
 	case ETerDialogueNodeType::Fork:
+		return FText::Format(LOCTEXT("ForkNodeTitle", "FORK - {0} lanes\n{1}"), FText::AsNumber(ParallelLaneCount), NodeIdText);
 	case ETerDialogueNodeType::Parallel:
 		return FText::Format(LOCTEXT("ParallelNodeTitle", "PARALLEL - {0} lanes\n{1}"), FText::AsNumber(ParallelLaneCount), NodeIdText);
 	case ETerDialogueNodeType::Join:
@@ -696,9 +697,82 @@ void UTerDialogueEdGraphNode::UseRegisteredActionPayload()
 	if (NodeType != ETerDialogueNodeType::Action) { return; }
 	if (const auto* Schema = GetDefault<UTerDialogueSettings>()->FindActionSchema(ActionTag))
 	{
-		Modify(); ActionPayload = Schema->DefaultPayload; ActionPayloadVersion = Schema->Version;
+		Modify();
+		// Keep the address stable while StructUtils child property handles are alive.
+		if (ActionPayload.IsValid() && ActionPayload.GetScriptStruct() == Schema->DefaultPayload.GetScriptStruct())
+		{ ActionPayload.GetScriptStruct()->CopyScriptStruct(ActionPayload.GetMutableMemory(), Schema->DefaultPayload.GetMemory()); }
+		else { ActionPayload = Schema->DefaultPayload; }
+		ActionPayloadVersion = Schema->Version;
 		if (UEdGraph* Graph = GetGraph()) { Graph->NotifyNodeChanged(this); }
 	}
+}
+
+TArray<FString> UTerDialogueEdGraphNode::GetActionResultKeys() const
+{
+	TArray<FString> Keys;
+	if (const auto* Graph = GetGraph())
+	{
+		for (const UEdGraphNode* Raw : Graph->Nodes)
+		{
+			if (const auto* Node = Cast<UTerDialogueEdGraphNode>(Raw))
+			{
+				if (!Node->ResultKey.IsNone()) { Keys.AddUnique(Node->ResultKey.ToString()); }
+				for (const auto& Pair : Node->SubDialogueResultExports) { Keys.AddUnique(Pair.Value.ToString()); }
+			}
+		}
+		auto Linked = [](const UTerDialogueEdGraphNode* Node, FName PinName) -> const UTerDialogueEdGraphNode*
+		{ const auto* Pin = Node->FindPin(PinName); return Pin && !Pin->LinkedTo.IsEmpty() ? Cast<UTerDialogueEdGraphNode>(Pin->LinkedTo[0]->GetOwningNode()) : nullptr; };
+		TFunction<void(const UTerDialogueEdGraphNode*, const FString&, int32)> CollectGroup;
+		TSet<const UTerDialogueEdGraphNode*> ActiveGroups;
+		CollectGroup = [&](const UTerDialogueEdGraphNode* Group, const FString& Prefix, int32 Depth)
+		{
+			if (Depth >= 16 || ActiveGroups.Contains(Group)) { return; }
+			const auto* Boundary = Linked(Group, TEXT("JoinBoundary"));
+			if (!Boundary) { return; }
+			ActiveGroups.Add(Group);
+			for (int32 Lane = 0; Lane < FMath::Clamp(Group->ParallelLaneCount, 2, 16); ++Lane)
+			{
+				const auto* Start = Linked(Group, MakeParallelPinName(Lane)); if (!Start) { continue; }
+				const FString Scope = Prefix + Start->NodeId.ToString() + TEXT(".");
+				TArray<const UTerDialogueEdGraphNode*> Pending{Start}; TSet<const UTerDialogueEdGraphNode*> Visited;
+				while (!Pending.IsEmpty())
+				{
+					const auto* Node = Pending.Pop(EAllowShrinking::No);
+					if (Node == Boundary || Visited.Contains(Node)) { continue; } Visited.Add(Node);
+					if (!Node->ResultKey.IsNone()) { Keys.AddUnique(Scope + Node->ResultKey.ToString()); }
+					for (const auto& Pair : Node->SubDialogueResultExports) { Keys.AddUnique(Scope + Pair.Value.ToString()); }
+					if (Node->NodeType == ETerDialogueNodeType::Fork || Node->NodeType == ETerDialogueNodeType::Parallel)
+					{
+						CollectGroup(Node, Scope, Depth + 1);
+						if (const auto* Join = Linked(Node, TEXT("JoinBoundary"))) { if (const auto* Next = Linked(Join, NextPinName)) { Pending.Add(Next); } }
+						continue;
+					}
+					for (const auto* Pin : Node->Pins) { if (Pin->Direction == EGPD_Output) { for (const auto* Target : Pin->LinkedTo)
+					{ if (const auto* Next = Cast<UTerDialogueEdGraphNode>(Target->GetOwningNode())) { Pending.Add(Next); } } } }
+				}
+			}
+			ActiveGroups.Remove(Group);
+		};
+		for (const UEdGraphNode* Raw : Graph->Nodes) { if (const auto* Group = Cast<UTerDialogueEdGraphNode>(Raw);
+			Group && (Group->NodeType == ETerDialogueNodeType::Fork || Group->NodeType == ETerDialogueNodeType::Parallel)) { CollectGroup(Group, FString(), 0); } }
+	}
+	Keys.Sort(); return Keys;
+}
+TArray<FString> UTerDialogueEdGraphNode::GetActionResultFields() const
+{
+	TArray<FString> Fields{TEXT("Status"), TEXT("OutcomeTag")};
+	for (const auto& Case : BranchCases)
+	{
+		FGameplayTag Tag = Case.Result.ActionTag;
+		if (const auto* Graph = GetGraph())
+		{
+			for (const UEdGraphNode* Raw : Graph->Nodes)
+			{ if (const auto* Node = Cast<UTerDialogueEdGraphNode>(Raw); Node && !Node->ResultKey.IsNone()
+				&& (Node->ResultKey == Case.Result.ResultKey || Case.Result.ResultKey.ToString().EndsWith(TEXT(".") + Node->ResultKey.ToString()))) { Tag = Node->ActionTag; } }
+		}
+		for (const auto& Field : TerDialogueActionResults::GetFields(Tag)) { Fields.AddUnique(Field); }
+	}
+	return Fields;
 }
 
 void UTerDialogueEdGraphNode::NormalizeBranchCaseIds()
@@ -806,6 +880,8 @@ void UTerDialogueEdGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder&
 	for (int64 Value = 0; NodeTypeEnum && Value < NodeTypeEnum->NumEnums() - 1; ++Value)
 	{
 		const ETerDialogueNodeType NodeType = static_cast<ETerDialogueNodeType>(Value);
+		// Keep the serialized alias for existing graphs, but offer only Parallel for new nodes.
+		if (NodeType == ETerDialogueNodeType::Fork) { continue; }
 		FText Category;
 		FText Tooltip;
 		switch (NodeType)

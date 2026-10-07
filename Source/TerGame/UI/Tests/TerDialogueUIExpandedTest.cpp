@@ -110,6 +110,7 @@ void ATerDialogueUITestActor::TickExpandedActions(float DeltaSeconds)
 
 void ATerDialogueUITestActor::CancelDialogueAction_Implementation(const FTerDialogueActionRequest& Request)
 {
+	ResultActions.Remove(Request.RequestId);
 	if (const auto* Job = ExpandedActions.Find(Request.RequestId); Job && Job->SessionId == Request.SessionId)
 	{
 		ExpandedActions.Remove(Request.RequestId); ++ExpandedCancelled;

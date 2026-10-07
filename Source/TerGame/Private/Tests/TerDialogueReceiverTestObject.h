@@ -10,6 +10,8 @@ class UTerDialogueReceiverTestObject : public UObject, public ITerDialogueAction
 {
 	GENERATED_BODY()
 public:
+	virtual bool SupportsDialogueActionSkip_Implementation(const FTerDialogueActionRequest&) const override { return bSupportsSkip; }
+	bool bSupportsSkip = false;
 	virtual UWorld* GetWorld() const override { return GetOuter() ? GetOuter()->GetWorld() : nullptr; }
 	virtual ETerDialogueReceiverPreparation PrepareDialogue_Implementation(FGuid Id, UTerDialogueScriptDataAsset*, UTerDialogueContext*, FText&) override
 	{ ++PrepareCount; if (OnPrepare) { OnPrepare(Id); } return PreparationResult; }

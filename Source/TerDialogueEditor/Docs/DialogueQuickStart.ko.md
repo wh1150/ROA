@@ -1,5 +1,7 @@
 # Ter Dialogue 핵심 사용 가이드
 
+현재 Action 결과·QTE·Skip·프로젝트 설정까지 포함한 통합 사용법은 [Ter Dialogue · 연출 사용 가이드](DialogueUsageGuidelines.ko.md)를 참고한다.
+
 ## 1. 서브시스템과 재생 시작
 
 `UTerDialoguePlaybackSubsystem`은 **Game/PIE 월드 생성 시 자동 생성**된다.
@@ -58,7 +60,7 @@ Session = Playback->PlayDialogue(Request);
 | Delay | `Delay Seconds` 후 NEXT 실행. 게임 시간 기준이므로 일시정지·시간 배율의 영향을 받는다. |
 | Jump | 드롭다운으로 같은 다이얼로그의 목적 노드를 선택한다. 복귀 지점은 저장하지 않는다. |
 | SubDialogue / Return | 다른 Dialogue를 호출 / 호출 다음 노드로 복귀. 서브 노드에서 원본 파일로 이동할 수 있다. |
-| Fork / Parallel | LANE 출력을 동시에 시작. 별도로 JOIN/MERGE BOUNDARY를 지정한다. |
+| Parallel | LANE 출력을 동시에 시작. 별도로 JOIN/MERGE BOUNDARY를 지정한다. 기존 Fork는 호환 목적으로만 유지한다. |
 | Join (AND) | 모든 레인이 경계에 도착하면 NEXT를 한 번 실행한다. |
 | Merge (OR) | 먼저 도착한 레인으로 NEXT 실행. 나머지 레인의 진행 중 요청은 취소한다. |
 | SetUIVisibility | 대화 UI를 숨기거나 복원. 카메라·다른 HUD·이동 입력은 변경하지 않는다. |

@@ -10,6 +10,17 @@ class UTerDialoguePlaybackSubsystem;
 class UTerUIManagerSubsystem;
 class APlayerController;
 
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerDialogueActionSkipRequest
+{
+	GENERATED_BODY()
+	UPROPERTY(BlueprintReadOnly) TObjectPtr<UWorld> World;
+	UPROPERTY(BlueprintReadOnly) FGuid SessionId;
+	UPROPERTY(BlueprintReadOnly) FGuid RequestId;
+	UPROPERTY(BlueprintReadOnly) FGuid SkipRequestId;
+	UPROPERTY(BlueprintReadOnly) TObjectPtr<UObject> CompletionOwner;
+};
+
 UENUM(BlueprintType)
 enum class ETerDialoguePlaybackState : uint8
 {
@@ -65,6 +76,7 @@ class TERGAME_API UTerDialoguePlaybackSession : public UObject
 {
 	GENERATED_BODY()
 public:
+	UFUNCTION(BlueprintCallable, Category="Dialogue|Skip") bool RequestSkip(bool bExplicitInput = true);
 	UPROPERTY(BlueprintReadOnly, Category="Dialogue") FGuid RequestId;
 	UPROPERTY(BlueprintReadOnly, Category="Dialogue") ETerDialoguePlaybackState State = ETerDialoguePlaybackState::Preparing;
 	UPROPERTY(BlueprintReadOnly, Category="Dialogue") FText Error;
@@ -101,10 +113,16 @@ private:
 
 /** World-scoped playback entry point; owns a root runner and its structured concurrent lanes. */
 UCLASS()
-class TERGAME_API UTerDialoguePlaybackSubsystem : public UWorldSubsystem
+class TERGAME_API UTerDialoguePlaybackSubsystem : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
 public:
+	virtual void Tick(float DeltaTime) override;
+	virtual TStatId GetStatId() const override;
+	virtual bool IsTickableWhenPaused() const override { return true; }
+	UFUNCTION(BlueprintCallable, Category="Ter|Dialogue|Skip") bool RequestSkip(FGuid SessionId, bool bExplicitInput = true);
+	UFUNCTION(BlueprintCallable, Category="Ter|Dialogue|Receiver")
+	bool CompleteReceiverActionWithResult(UObject* Receiver, const FTerDialogueActionCompletion& Completion);
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
@@ -155,4 +173,6 @@ private:
 	bool bShuttingDown = false;
 	uint64 NextSequence = 0;
 	uint64 NextReceiverGeneration = 0;
+	struct FPendingSkip { FGuid SessionId; FGuid SkipId; double Deadline = 0; };
+	TMap<FGuid, FPendingSkip> PendingSkips;
 };

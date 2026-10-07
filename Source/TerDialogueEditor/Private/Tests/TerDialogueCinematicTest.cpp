@@ -6,6 +6,42 @@
 #include "TerDialogueGraphEditorTypes.h"
 #include "EdGraph/EdGraphPin.h"
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerDialogueParallelPaletteIdentityTest, "Ter.Dialogue.Authoring.PalettePreservesForkAndParallel",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerDialogueParallelPaletteIdentityTest::RunTest(const FString&)
+{
+	auto* Graph = NewObject<UTerDialogueEdGraph>(); Graph->Schema = UTerDialogueEdGraphSchema::StaticClass();
+	FGraphContextMenuBuilder Actions(Graph);
+	Graph->GetSchema()->GetGraphContextActions(Actions);
+	for (const auto Type : {ETerDialogueNodeType::Fork, ETerDialogueNodeType::Parallel})
+	{
+		const FString Label = StaticEnum<ETerDialogueNodeType>()->GetDisplayNameTextByValue(static_cast<int64>(Type)).ToString();
+		TSharedPtr<FEdGraphSchemaAction> PaletteAction;
+		for (int32 Index = 0; Index < Actions.GetNumActions(); ++Index)
+		{
+			const auto& Action = Actions.GetSchemaAction(Index);
+			if (Action->GetMenuDescription().ToString() == Label) { PaletteAction = Action; break; }
+		}
+		if (Type == ETerDialogueNodeType::Fork)
+		{
+			TestFalse(TEXT("Legacy Fork is not offered in the palette or context menu"), PaletteAction.IsValid());
+			auto* LegacyFork = NewObject<UTerDialogueEdGraphNode>(Graph); LegacyFork->NodeType = Type;
+			LegacyFork->AllocateDefaultPins();
+			TestNotNull(TEXT("Existing Fork retains lane outputs"), LegacyFork->GetOutputPin(UTerDialogueEdGraphNode::MakeParallelPinName(0)));
+			TestNotNull(TEXT("Existing Fork retains its Join/Merge boundary"), LegacyFork->GetOutputPin(TEXT("JoinBoundary")));
+			continue;
+		}
+		if (!TestTrue(*FString::Printf(TEXT("%s palette action exists"), *Label), PaletteAction.IsValid())) { continue; }
+		auto* Node = Cast<UTerDialogueEdGraphNode>(PaletteAction->PerformAction(Graph, nullptr, FVector2f::ZeroVector, false));
+		if (!TestNotNull(*FString::Printf(TEXT("%s palette action creates a node"), *Label), Node)) { continue; }
+		TestEqual(TEXT("Palette preserves the selected node type"), Node->NodeType, Type);
+		TestTrue(TEXT("Node title matches the selected palette entry"), Node->GetNodeTitle(ENodeTitleType::FullTitle).ToString().StartsWith(TEXT("PARALLEL - ")));
+		TestNotNull(TEXT("Parallel retains lane outputs"), Node->GetOutputPin(UTerDialogueEdGraphNode::MakeParallelPinName(0)));
+		TestNotNull(TEXT("Parallel retains the Join/Merge boundary"), Node->GetOutputPin(TEXT("JoinBoundary")));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerDialogueParallelAuthoringTest, "Ter.Dialogue.Authoring.StructuredParallelSchemaAndPins",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTerDialogueParallelAuthoringTest::RunTest(const FString&)

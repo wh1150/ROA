@@ -20,6 +20,10 @@ class TERGAME_API ITerDialogueActionReceiver
 {
 	GENERATED_BODY()
 public:
+	/** Declaration only: receiver must also listen for Action_Skip_Request and acknowledge Skipped. */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category="Ter|Dialogue|Receiver")
+	bool SupportsDialogueActionSkip(const FTerDialogueActionRequest& Request) const;
+	virtual bool SupportsDialogueActionSkip_Implementation(const FTerDialogueActionRequest& Request) const;
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category="Ter|Dialogue|Receiver")
 	ETerDialogueReceiverPreparation PrepareDialogue(FGuid SessionId, UTerDialogueScriptDataAsset* Script, UTerDialogueContext* Context, FText& OutError);
 	virtual ETerDialogueReceiverPreparation PrepareDialogue_Implementation(FGuid SessionId, UTerDialogueScriptDataAsset* Script, UTerDialogueContext* Context, FText& OutError);

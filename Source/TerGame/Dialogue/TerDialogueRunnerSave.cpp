@@ -58,13 +58,17 @@ namespace
 
 	bool ValidateStructure(const FTerDialogueSnapshot& Snapshot, FText& Error)
 	{
-		if (Snapshot.Version != FTerDialogueSnapshot::CurrentVersion || Snapshot.Frames.IsEmpty() || Snapshot.Frames.Num() > 32
+		if ((Snapshot.Version != FTerDialogueSnapshot::CurrentVersion && Snapshot.Version != 2) || Snapshot.Frames.IsEmpty() || Snapshot.Frames.Num() > 32
 			|| (Snapshot.Presentation != ETerDialogueSnapshotPresentation::Line && Snapshot.Presentation != ETerDialogueSnapshotPresentation::Choice)
 			|| !FMath::IsFinite(Snapshot.RemainingDisplaySeconds) || Snapshot.RemainingDisplaySeconds < 0.0f)
 		{ Error = LOCTEXT("InvalidSnapshot", "Invalid or unsupported Dialogue snapshot version/state."); return false; }
 		for (int32 Index = 0; Index < Snapshot.Frames.Num(); ++Index)
 		{
 			const auto& Frame = Snapshot.Frames[Index];
+			for (const auto& Pair : Frame.Results)
+			{
+				if (Snapshot.Version < 3 || Pair.Key.IsNone() || !TerDialogueActionResults::Validate(Pair.Value.ActionTag, Pair.Value, Error)) { return false; }
+			}
 			if (!PersistentScriptPath(Frame.Script) || Frame.DialogueId.IsNone() || Frame.CurrentNodeId.IsNone()
 				|| Frame.RuntimeFingerprint.Len() != 32 || (Index == 0 ? !Frame.ReturnNodeId.IsNone() : Frame.ReturnNodeId.IsNone()))
 			{ Error = LOCTEXT("InvalidFrame", "Dialogue snapshot has a missing/non-persistent asset or invalid call frame."); return false; }
@@ -112,6 +116,7 @@ namespace
 			auto& Frame = Frames.AddDefaulted_GetRef();
 			Frame.Script = Script; Frame.CurrentNodeId = Saved.CurrentNodeId; Frame.ReturnNodeId = Saved.ReturnNodeId;
 			Frame.bUIVisible = Saved.bUIVisible;
+			Frame.Results = Saved.Results;
 		}
 		return true;
 	}
@@ -167,6 +172,7 @@ bool UTerDialogueRunner::CaptureSnapshot(FTerDialogueSnapshot& OutSnapshot, FTex
 		Saved.Script = FSoftObjectPath(Frame.Script); Saved.DialogueId = Frame.Script->DialogueId;
 		Saved.CurrentNodeId = Frame.CurrentNodeId; Saved.ReturnNodeId = Frame.ReturnNodeId;
 		Saved.bUIVisible = Frame.bUIVisible;
+		Saved.Results = Frame.Results;
 		Saved.RuntimeFingerprint = RuntimeFingerprint(*Frame.Script);
 	}
 	if (State == ETerDialogueRunnerState::WaitingForContinue && CurrentLine.AdvancePolicy == ETerDialogueAdvancePolicy::Timed)

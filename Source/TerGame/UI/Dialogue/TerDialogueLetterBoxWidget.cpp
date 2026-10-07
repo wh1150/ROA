@@ -114,6 +114,8 @@ bool UTerDialogueLetterBoxWidget::HandleAdvanceInput(bool bRepeat)
 {
 	if (!bConstructed || !IsActivated() || !IsValid(Controller)) { return false; }
 	const auto& Current = Controller->GetPresentation();
+	if (auto* Runner = Controller->GetRunner(); Runner && Runner->IsSkipScopeActive())
+	{ return !bRepeat && Runner->RequestActionSkip(false); }
 	if (Current.PresentationId != DisplayedId || Current.Phase != ETerDialoguePresentationPhase::Line
 		|| Current.Line.AdvancePolicy != ETerDialogueAdvancePolicy::Manual) { return false; }
 	// Consume key repeats without advancing; a held key must not skip subsequent lines.

@@ -13,3 +13,20 @@ struct TERGAME_API FTerDialogueUITestLightPayload
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Action", meta=(ClampMin="0.0")) float TargetIntensity = 18000.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Action", meta=(ClampMin="0.01")) float Duration = 1.f;
 };
+
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerDialogueUITestQTEPayload
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 RequiredSuccesses = 2;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) float Duration = 8.f;
+};
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerDialogueUITestQTEResult
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Score = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 SuccessCount = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 FailureCount = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) float ElapsedSeconds = 0.f;
+};

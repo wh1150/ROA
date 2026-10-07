@@ -15,6 +15,8 @@
 #include "NKMLocalizationSettings.h"
 #include "UObject/StrongObjectPtr.h"
 #include "TerDialogueReceiverTestObject.h"
+#include "UI/Tests/TerDialogueUITestPayload.h"
+#include <limits>
 
 namespace TerDialoguePlaybackTests
 {
@@ -645,6 +647,208 @@ bool FTerPlaybackVisibilityScopesTest::RunTest(const FString&)
 	TestEqual(TEXT("Replacement does not remain idle behind old loop"), Runner->GetState(), ETerDialogueRunnerState::Completed);
 	Runner->ApplyUIVisibility.Unbind();
 	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerActionResultBranchTest, "Ter.Dialogue.Results.TypedQTEBranchAndCorrelation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerActionResultBranchTest::RunTest(const FString&)
+{
+	using namespace TerDialoguePlaybackTests; FFixture F;
+	TGuardValue<TArray<FTerDialogueActionSchema>> Schemas(GetMutableDefault<UTerDialogueSettings>()->ActionSchemas, {});
+	FTerDialogueActionSchema Schema; Schema.ActionTag = TerDialogueTags::Action_Request;
+	Schema.DefaultResultPayload.InitializeAs<FTerDialogueUITestQTEResult>();
+	Schema.AllowedOutcomes.AddTag(TerDialogueTags::Emotion_Happy); Schema.AllowedOutcomes.AddTag(TerDialogueTags::Emotion_Angry);
+	GetMutableDefault<UTerDialogueSettings>()->ActionSchemas.Add(Schema);
+	TStrongObjectPtr<UTerDialogueReceiverTestObject> Receiver(NewObject<UTerDialogueReceiverTestObject>(F.Instance->GetWorld()));
+	F.Manager->RegisterReadyReceiver(Receiver.Get(), nullptr, FGameplayTagContainer(Schema.ActionTag));
+	FTerDialogueActionRequest Request;
+	auto Listener = UGameplayMessageSubsystem::Get(F.Instance.Get()).RegisterListener<FTerDialogueActionRequest>(Schema.ActionTag,
+		[&](FGameplayTag, const FTerDialogueActionRequest& R) { Request = R; });
+	auto Action = Flow(TEXT("Action"), ETerDialogueNodeType::Action, TEXT("Branch"));
+	Action.ActionTag = Schema.ActionTag; Action.ActionWaitPolicy = ETerDialogueActionWaitPolicy::WaitForCompletion; Action.ResultKey = TEXT("QTE");
+	auto Branch = Flow(TEXT("Branch"), ETerDialogueNodeType::Branch); Branch.DefaultNodeId = TEXT("Failure");
+	FTerDialogueBranchCase Case; Case.CaseId = TEXT("Score"); Case.TargetNodeId = TEXT("Success");
+	Case.Condition.Source = ETerDialogueConditionSource::ActionResult; Case.Condition.Result.ResultKey = TEXT("QTE");
+	Case.Condition.Result.Field = TEXT("Score"); Case.Condition.Result.Comparison = ETerDialogueResultComparison::GreaterOrEqual; Case.Condition.Result.Value = TEXT("80");
+	Branch.BranchCases.Add(Case);
+	auto Success = Flow(TEXT("Success"), ETerDialogueNodeType::Delay, TEXT("End")); Success.DelaySeconds = .1f;
+	auto Failure = Flow(TEXT("Failure"), ETerDialogueNodeType::Delay, TEXT("End")); Failure.DelaySeconds = 5.f;
+	F.Script->Nodes = {Flow(TEXT("Entry"), ETerDialogueNodeType::Entry, TEXT("Action")), Action, Branch, Success, Failure, Flow(TEXT("End"), ETerDialogueNodeType::End)};
+	TStrongObjectPtr<UTerDialoguePlaybackSession> Session(F.Manager->PlayDialogue(F.Request())); F.Tick(.01f);
+	if (!TestNotNull(TEXT("Runner prepared"), Session->Runner.Get())) { Listener.Unregister(); return false; }
+	FTerDialogueActionCompletion Completion; Completion.SessionId = Request.SessionId; Completion.RequestId = Request.RequestId;
+	Completion.OutcomeTag = TerDialogueTags::Emotion_Happy; Completion.PayloadVersion = 1; Completion.Payload = Schema.DefaultResultPayload;
+	Completion.Payload.GetMutable<FTerDialogueUITestQTEResult>().Score = 100;
+	TestFalse(TEXT("Wrong owner rejected"), F.Manager->CompleteReceiverActionWithResult(F.Instance.Get(), Completion));
+	FTerDialogueStoredActionResult Contract; Contract.ActionTag = Schema.ActionTag; Contract.PayloadVersion = 1;
+	Contract.Payload = Completion.Payload; Contract.OutcomeTag = Completion.OutcomeTag; FText ContractError;
+	TestTrue(TEXT("Registered typed result validates"), TerDialogueActionResults::Validate(Schema.ActionTag, Contract, ContractError));
+	Contract.PayloadVersion = 2;
+	TestFalse(TEXT("Wrong result version rejected"), TerDialogueActionResults::Validate(Schema.ActionTag, Contract, ContractError)); Contract.PayloadVersion = 1;
+	Contract.Payload.GetMutable<FTerDialogueUITestQTEResult>().ElapsedSeconds = std::numeric_limits<float>::quiet_NaN();
+	TestFalse(TEXT("Non-finite result field rejected"), TerDialogueActionResults::Validate(Schema.ActionTag, Contract, ContractError));
+	auto Predicate = Case.Condition.Result; Predicate.Field = TEXT("MissingField");
+	TestFalse(TEXT("Unknown result branch field rejected"), TerDialogueActionResults::ValidatePredicate(Schema.ActionTag, Predicate, ContractError));
+	Predicate.Field = TEXT("Status"); Predicate.Value = TEXT("Completed");
+	TestFalse(TEXT("Non-equality status comparison rejected"), TerDialogueActionResults::ValidatePredicate(Schema.ActionTag, Predicate, ContractError));
+	TestTrue(TEXT("QTE completion accepted"), F.Manager->CompleteReceiverActionWithResult(Receiver.Get(), Completion));
+	FTerDialogueStoredActionResult Stored;
+	TestTrue(TEXT("Typed result retained in call frame"), Session->Runner->GetActionResult(TEXT("QTE"), Stored));
+	TestEqual(TEXT("Stored score"), Stored.Payload.Get<FTerDialogueUITestQTEResult>().Score, 100);
+	TestFalse(TEXT("Duplicate result rejected"), F.Manager->CompleteReceiverActionWithResult(Receiver.Get(), Completion));
+	F.Tick(.2f); TestEqual(TEXT("Score selects short successful branch"), Session->State, ETerDialoguePlaybackState::Completed);
+	Session.Reset(F.Manager->PlayDialogue(F.Request())); F.Tick(.01f);
+	Completion.SessionId = Request.SessionId; Completion.RequestId = Request.RequestId;
+	Completion.OutcomeTag = TerDialogueTags::Emotion_Angry; Completion.Payload.GetMutable<FTerDialogueUITestQTEResult>().Score = 0;
+	TestTrue(TEXT("Player failure is a completed QTE"), F.Manager->CompleteReceiverActionWithResult(Receiver.Get(), Completion));
+	F.Tick(.2f); TestEqual(TEXT("Failure takes fallback without failing session"), Session->State, ETerDialoguePlaybackState::Running);
+	F.Manager->StopDialogue(Session->RequestId);
+	TestFalse(TEXT("Late response after cancellation rejected"), F.Manager->CompleteReceiverActionWithResult(Receiver.Get(), Completion));
+	F.Script->Nodes[1].ExecutionFailureTarget = TEXT("Failure");
+	Session.Reset(F.Manager->PlayDialogue(F.Request())); F.Tick(.01f);
+	Completion = FTerDialogueActionCompletion(); Completion.SessionId = Request.SessionId; Completion.RequestId = Request.RequestId;
+	Completion.Status = ETerDialogueActionStatus::Failed; Completion.Error = FText::FromString(TEXT("Expected receiver load failure"));
+	TestTrue(TEXT("Technical failure enters explicit recovery"), F.Manager->CompleteReceiverActionWithResult(Receiver.Get(), Completion));
+	TestEqual(TEXT("Recovery keeps session alive"), Session->State, ETerDialoguePlaybackState::Running);
+	TestTrue(TEXT("Recovery can inspect failure status"), Session->Runner->GetActionResult(TEXT("QTE"), Stored));
+	TestEqual(TEXT("Technical status is separate from QTE outcome"), Stored.Status, ETerDialogueActionStatus::Failed);
+	F.Manager->StopDialogue(Session->RequestId);
+	Listener.Unregister(); return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerActionSkipTest, "Ter.Dialogue.Results.SkipAcknowledgementFrozenRequestsAndTimeout",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerActionSkipTest::RunTest(const FString&)
+{
+	using namespace TerDialoguePlaybackTests; FFixture F;
+	TGuardValue<TArray<FTerDialogueActionSchema>> Schemas(GetMutableDefault<UTerDialogueSettings>()->ActionSchemas, {});
+	FTerDialogueActionSchema Schema; Schema.ActionTag = TerDialogueTags::Action_Request; Schema.bAllowSkip = true;
+	GetMutableDefault<UTerDialogueSettings>()->ActionSchemas.Add(Schema);
+	TStrongObjectPtr<UTerDialogueReceiverTestObject> Receiver(NewObject<UTerDialogueReceiverTestObject>(F.Instance->GetWorld())); Receiver->bSupportsSkip = true;
+	F.Manager->RegisterReadyReceiver(Receiver.Get(), nullptr, FGameplayTagContainer(Schema.ActionTag));
+	auto Action = Flow(TEXT("A"), ETerDialogueNodeType::Action, TEXT("B")); Action.ActionTag = Schema.ActionTag;
+	Action.ActionWaitPolicy = ETerDialogueActionWaitPolicy::WaitForCompletion;
+	auto Second = Action; Second.NodeId = TEXT("B"); Second.NextNodeId = TEXT("End");
+	F.Script->Nodes = {Flow(TEXT("Entry"), ETerDialogueNodeType::Entry, TEXT("A")), Action, Second, Flow(TEXT("End"), ETerDialogueNodeType::End)};
+	FTerDialogueActionRequest Current;
+	auto ActionListener = UGameplayMessageSubsystem::Get(F.Instance.Get()).RegisterListener<FTerDialogueActionRequest>(Schema.ActionTag,
+		[&](FGameplayTag, const FTerDialogueActionRequest& R) { Current = R; });
+	int32 SkipCount = 0; bool bAcknowledge = true;
+	auto SkipListener = UGameplayMessageSubsystem::Get(F.Instance.Get()).RegisterListener<FTerDialogueActionSkipRequest>(TerDialogueTags::Action_Skip_Request,
+		[&](FGameplayTag, const FTerDialogueActionSkipRequest& R)
+		{
+			++SkipCount;
+			if (!bAcknowledge) { return; }
+			FTerDialogueActionCompletion C; C.SessionId = R.SessionId; C.RequestId = R.RequestId; C.SkipRequestId = R.SkipRequestId; C.Status = ETerDialogueActionStatus::Skipped;
+			TestTrue(TEXT("Receiver acknowledges skip after cleanup"), F.Manager->CompleteReceiverActionWithResult(Receiver.Get(), C));
+		});
+	TStrongObjectPtr<UTerDialoguePlaybackSession> Session(F.Manager->PlayDialogue(F.Request())); F.Tick(.01f);
+	Receiver->bSupportsSkip = false;
+	TestFalse(TEXT("Unsupported receiver is not forced forward"), Session->RequestSkip());
+	Receiver->bSupportsSkip = true;
+	GetMutableDefault<UTerDialogueSettings>()->ActionSchemas[0].bConsumesAdvanceInput = true;
+	TestFalse(TEXT("QTE-owned advance input cannot implicitly skip"), Session->RequestSkip(false));
+	TestTrue(TEXT("First skip accepted"), Session->RequestSkip());
+	TestEqual(TEXT("New Action is not included in same click"), SkipCount, 1);
+	TestEqual(TEXT("Runner now waits on B"), Current.NodeId, FName(TEXT("B")));
+	TestTrue(TEXT("Second deliberate click completes B"), Session->RequestSkip());
+	TestEqual(TEXT("Skip resumes normal flow"), Session->State, ETerDialoguePlaybackState::Completed);
+	bAcknowledge = false; SkipCount = 0;
+	F.Policy->SkipAcknowledgementTimeoutSeconds = .001f;
+	Session.Reset(F.Manager->PlayDialogue(F.Request())); F.Tick(.01f);
+	TestTrue(TEXT("Pending skip accepted"), Session->RequestSkip());
+	TestTrue(TEXT("Duplicate click reports pending"), Session->RequestSkip());
+	TestEqual(TEXT("Duplicate request not dispatched"), SkipCount, 1);
+	FPlatformProcess::Sleep(.01f); F.Manager->Tick(0.f);
+	TestEqual(TEXT("Skip acknowledgement watchdog fails session"), Session->State, ETerDialoguePlaybackState::Failed);
+	TestTrue(TEXT("Unresponsive operation cancelled"), Receiver->CancelCount > 0);
+	bAcknowledge = true;
+	auto Fire = Action; Fire.ActionWaitPolicy = ETerDialogueActionWaitPolicy::FireAndForget; Fire.NextNodeId = TEXT("Pause");
+	auto Pause = Flow(TEXT("Pause"), ETerDialogueNodeType::Delay, TEXT("End")); Pause.DelaySeconds = 1.f;
+	F.Script->Nodes = {Flow(TEXT("Entry"), ETerDialogueNodeType::Entry, TEXT("A")), Fire, Pause, Flow(TEXT("End"), ETerDialogueNodeType::End)};
+	Session.Reset(F.Manager->PlayDialogue(F.Request())); F.Tick(.01f);
+	TestFalse(TEXT("FireAndForget excluded without explicit participation"), Session->RequestSkip());
+	F.Manager->StopDialogue(Session->RequestId); F.Script->Nodes[1].bSkipFireAndForget = true;
+	Session.Reset(F.Manager->PlayDialogue(F.Request())); F.Tick(.01f);
+	TestTrue(TEXT("Explicit FireAndForget skip accepted"), Session->RequestSkip());
+	TestEqual(TEXT("FireAndForget acknowledgement does not advance flow"), Session->Runner->GetState(), ETerDialogueRunnerState::WaitingForDelay);
+	F.Manager->StopDialogue(Session->RequestId);
+	ActionListener.Unregister(); SkipListener.Unregister(); return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerActionResultScopesTest, "Ter.Dialogue.Results.JoinMergeSubDialogueAndRepeatedSlots",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerActionResultScopesTest::RunTest(const FString&)
+{
+	using namespace TerDialoguePlaybackTests; FFixture F;
+	TGuardValue<TArray<FTerDialogueActionSchema>> Schemas(GetMutableDefault<UTerDialogueSettings>()->ActionSchemas, {});
+	FTerDialogueActionSchema Schema; Schema.ActionTag = TerDialogueTags::Action_Request;
+	GetMutableDefault<UTerDialogueSettings>()->ActionSchemas.Add(Schema);
+	TStrongObjectPtr<UTerDialogueReceiverTestObject> Receiver(NewObject<UTerDialogueReceiverTestObject>(F.Instance.Get()));
+	F.Manager->RegisterReadyReceiver(Receiver.Get(), nullptr, FGameplayTagContainer(Schema.ActionTag));
+	auto Fork = Flow(TEXT("Fork"), ETerDialogueNodeType::Parallel); Fork.ParallelTargets = {TEXT("A"), TEXT("B")}; Fork.JoinNodeId = TEXT("Join");
+	auto A = Flow(TEXT("A"), ETerDialogueNodeType::Action, TEXT("Join")); A.ActionTag = Schema.ActionTag;
+	A.ActionWaitPolicy = ETerDialogueActionWaitPolicy::WaitForCompletion; A.ResultKey = TEXT("Value");
+	auto B = A; B.NodeId = TEXT("B");
+	auto Pause = Flow(TEXT("Pause"), ETerDialogueNodeType::Delay, TEXT("End")); Pause.DelaySeconds = 1.f;
+	F.Script->Nodes = {Flow(TEXT("Entry"), ETerDialogueNodeType::Entry, TEXT("Fork")), Fork, A, B,
+		Flow(TEXT("Join"), ETerDialogueNodeType::Join, TEXT("Pause")), Pause, Flow(TEXT("End"), ETerDialogueNodeType::End)};
+	TArray<FTerDialogueActionRequest> Requests;
+	auto Listener = UGameplayMessageSubsystem::Get(F.Instance.Get()).RegisterListener<FTerDialogueActionRequest>(Schema.ActionTag,
+		[&](FGameplayTag, const FTerDialogueActionRequest& R) { Requests.Add(R); });
+	auto Complete = [&](const FTerDialogueActionRequest& R)
+	{ return F.Manager->CompleteReceiverAction(R.SessionId, R.RequestId, Receiver.Get(), true, FText()); };
+	TStrongObjectPtr<UTerDialoguePlaybackSession> Session(F.Manager->PlayDialogue(F.Request())); F.Tick(.01f);
+	if (!TestEqual(TEXT("Two requests dispatched"), Requests.Num(), 2)) { Listener.Unregister(); return false; }
+	Complete(Requests[1]); Complete(Requests[0]);
+	FTerDialogueStoredActionResult Result;
+	TestTrue(TEXT("Join retains stable A slot independent of completion order"), Session->Runner->GetActionResult(TEXT("A.Value"), Result));
+	TestTrue(TEXT("Join retains stable B slot"), Session->Runner->GetActionResult(TEXT("B.Value"), Result));
+	TestFalse(TEXT("Lane-local slot does not leak as unqualified result"), Session->Runner->GetActionResult(TEXT("Value"), Result));
+	F.Manager->StopDialogue(Session->RequestId);
+	F.Script->Nodes[4].Type = ETerDialogueNodeType::Merge; Requests.Reset();
+	Session.Reset(F.Manager->PlayDialogue(F.Request())); F.Tick(.01f);
+	Complete(Requests[1]);
+	TestTrue(TEXT("Merge retains winning B result"), Session->Runner->GetActionResult(TEXT("B.Value"), Result));
+	TestFalse(TEXT("Merge excludes losing A result"), Session->Runner->GetActionResult(TEXT("A.Value"), Result));
+	TestFalse(TEXT("Late loser cannot change merged state"), Complete(Requests[0]));
+	F.Manager->StopDialogue(Session->RequestId);
+	TStrongObjectPtr<UTerDialogueScriptDataAsset> Child(NewObject<UTerDialogueScriptDataAsset>());
+	Child->DialogueId = TEXT("ChildResults"); Child->EntryNodeId = TEXT("Entry"); A.NextNodeId = TEXT("Return");
+	Child->Nodes = {Flow(TEXT("Entry"), ETerDialogueNodeType::Entry, TEXT("A")), A, Flow(TEXT("Return"), ETerDialogueNodeType::Return)};
+	auto Call = Flow(TEXT("Call"), ETerDialogueNodeType::SubDialogue, TEXT("Pause")); Call.SubDialogueAsset = FSoftObjectPath(Child.Get());
+	Call.SubDialogueResultExports.Add(TEXT("Value"), TEXT("ChildResult"));
+	F.Script->Nodes = {Flow(TEXT("Entry"), ETerDialogueNodeType::Entry, TEXT("Call")), Call, Pause, Flow(TEXT("End"), ETerDialogueNodeType::End)};
+	Requests.Reset(); Session.Reset(F.Manager->PlayDialogue(F.Request())); F.Tick(.01f); Complete(Requests.Last());
+	TestTrue(TEXT("Child exports explicit output to parent"), Session->Runner->GetActionResult(TEXT("ChildResult"), Result));
+	TestFalse(TEXT("Child's local slot remains isolated"), Session->Runner->GetActionResult(TEXT("Value"), Result));
+	F.Manager->StopDialogue(Session->RequestId);
+	A.NextNodeId = TEXT("B"); B.NextNodeId = TEXT("End");
+	F.Script->Nodes = {Flow(TEXT("Entry"), ETerDialogueNodeType::Entry, TEXT("A")), A, B, Flow(TEXT("End"), ETerDialogueNodeType::End)};
+	Requests.Reset(); Session.Reset(F.Manager->PlayDialogue(F.Request())); F.Tick(.01f); Complete(Requests[0]);
+	TestEqual(TEXT("Second Action reuses result slot"), Requests.Last().NodeId, FName(TEXT("B")));
+	TestFalse(TEXT("Repeated result is cleared before second dispatch"), Session->Runner->GetActionResult(TEXT("Value"), Result));
+	F.Manager->StopDialogue(Session->RequestId);
+	// Results from a group nested inside an outer lane keep both stable prefixes.
+	Fork.ParallelTargets = {TEXT("Nested"), TEXT("Other")}; Fork.JoinNodeId = TEXT("Join");
+	auto Nested = Fork; Nested.NodeId = TEXT("Nested"); Nested.ParallelTargets = {TEXT("A"), TEXT("B")}; Nested.JoinNodeId = TEXT("InnerJoin");
+	A.NextNodeId = B.NextNodeId = TEXT("InnerJoin");
+	auto Other = Flow(TEXT("Other"), ETerDialogueNodeType::Delay, TEXT("Join")); Other.DelaySeconds = .1f;
+	auto Branch = Flow(TEXT("Branch"), ETerDialogueNodeType::Branch); Branch.DefaultNodeId = TEXT("Failure");
+	FTerDialogueBranchCase Case; Case.CaseId = TEXT("NestedResult"); Case.TargetNodeId = TEXT("Pause");
+	Case.Condition.Source = ETerDialogueConditionSource::ActionResult; Case.Condition.Result.ResultKey = TEXT("Nested.A.Value");
+	Case.Condition.Result.Field = TEXT("Status"); Case.Condition.Result.Value = TEXT("Completed"); Branch.BranchCases.Add(Case);
+	auto Failure = Pause; Failure.NodeId = TEXT("Failure"); Failure.DelaySeconds = 5.f;
+	F.Script->Nodes = {Flow(TEXT("Entry"), ETerDialogueNodeType::Entry, TEXT("Fork")), Fork, Nested, A, B, Other,
+		Flow(TEXT("InnerJoin"), ETerDialogueNodeType::Join, TEXT("Join")), Flow(TEXT("Join"), ETerDialogueNodeType::Join, TEXT("Branch")), Branch, Pause, Failure, Flow(TEXT("End"), ETerDialogueNodeType::End)};
+	Requests.Reset(); Session.Reset(F.Manager->PlayDialogue(F.Request())); F.Tick(.01f);
+	if (TestEqual(TEXT("Nested result Branch validates and dispatches lanes"), Requests.Num(), 2))
+	{
+		Complete(Requests[0]); Complete(Requests[1]); F.Tick(.2f);
+		TestTrue(TEXT("Nested Join publishes both lane prefixes"), Session->Runner->GetActionResult(TEXT("Nested.A.Value"), Result));
+		F.Tick(1.1f); TestEqual(TEXT("Nested result selects success branch"), Session->State, ETerDialoguePlaybackState::Completed);
+	}
+	F.Manager->StopDialogue(Session->RequestId); Listener.Unregister(); return true;
 }
 
 #endif
