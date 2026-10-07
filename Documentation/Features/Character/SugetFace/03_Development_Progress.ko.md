@@ -650,3 +650,19 @@ P5 이전 Tick/표시값 설명을 갱신하고 BP 툴팁 및 내부 시선 상�
 주석·공백을 제외한 C++ 토큰 비교에서 관련 런타임/에디터 16개 파일이 모두 동일했다.
 Development Editor 빌드 및 git diff --check 통과. 로그: Saved/SugetFace/build-comment-cleanup.log.
 실행 코드가 동일한 주석 작업이므로 새 테스트는 추가하지 않았다.
+
+
+## 2026-10-07 기존 데모 얼굴 메시 제거
+
+사용자가 제거한 얼굴 메시 선언에 맞춰 cpp의 생성·에셋 로드·가시성 제어를 제거했다. 사용처가 사라진 Emotion 설정과 SetEmotionIndex/SetMouthSpeaking도 제거했다. 검증 결과는 아래 기록한다.
+
+- TerGameEditor Win64 Development 빌드 성공.
+- 새 DLL로 BP_SugetBot 로드 및 컴파일 확인: 오류 로그 없음. 기존 TerSugetFace와 DA_SugetContourPoses 연결 유지, 기존 Eyes/Mouth/Speach 하위 컴포넌트 없음. BP 에셋은 저장하거나 수정하지 않았다.
+- PIE에서 실제 표정과 몸체 애니메이션 동시 재생은 이번 확인에 포함하지 않았다.
+
+
+## 2026-10-07 상황별 표정 이름 연결
+
+숫자 Emotion 대신 BP 편집 가능한 ExpressionName으로 상황과 새 Face를 연결했다. None은 표정 요청을 생략한다. Face 컴포넌트는 새로 생성하지 않는다.
+
+- 최종 TerGameEditor 빌드 성공. BP_SugetBot 컴파일 오류 없음, 9개 상황 모두 Expression Name 속성 등록 확인(None). BP 에셋의 표정 이름 배정과 PIE 상황별 시각 확인은 수행하지 않았다.

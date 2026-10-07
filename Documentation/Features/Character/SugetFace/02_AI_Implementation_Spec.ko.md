@@ -696,3 +696,13 @@ Comment maintenance (2026-10-07): clarify pre-gaze snapshots versus final output
 manual blink, finite motion versus tracking, fixed contour coordinate radii and atomic asset writes.
 Document weak target lifetime, per-eye seconds/UV units, mirrored point correspondence and temporary
 Sequencer ownership. Comment-only pass preserves all C++ tokens across the 16 runtime/editor files.
+
+
+## 2026-10-07 기존 데모 얼굴 메시 제거
+
+ATerSuget은 더 이상 얼굴 메시를 생성하거나 Emotion index 머티리얼 파라미터를 쓰지 않는다. ApplyAppearance는 SugetMesh 슬롯 0의 몸체 외형만 갱신한다. 상태 애니메이션은 표정을 덮어쓰지 않으며 BP OnPresentationStateChanged에서 Face 표정 요청을 연결할 수 있다. 기존 BP Face 컴포넌트를 중복 생성하지 않는다.
+
+
+## 2026-10-07 상황별 표정 이름 연결
+
+FTerSugetPresentation.ExpressionName을 추가했다. SetPresentationState는 몸체 애니메이션 적용 후 소유 액터의 기존 UTerSugetFaceComponent를 찾아 SetExpressionByName을 한 번 요청한다. 보간·진입 연출은 Face의 기존 정책을 따른다. 같은 상황을 반복 평가하는 Tick과 조사 중 몸체 애니메이션 교체는 표정을 재요청하지 않는다. 별도 인사 표정은 자동 지정하지 않는다.

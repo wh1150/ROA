@@ -2,6 +2,8 @@
 
 #include "Companion/TerSuget.h"
 
+#include "Character/Suget/TerSugetFaceComponent.h"
+
 #include "Companion/TerCompanionInterestComponent.h"
 #include "Companion/TerCompanionMovementComponent.h"
 #include "Companion/TerCompanionPeekCoverComponent.h"
@@ -11,7 +13,6 @@
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "Engine/StaticMesh.h"
 #include "Engine/SkinnedAsset.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -41,44 +42,6 @@ ATerSuget::ATerSuget(const FObjectInitializer& ObjectInitializer)
 	SugetMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	SugetMesh->SetGenerateOverlapEvents(false);
 
-	// Match BP_EmoRobot02_demo's face parts, attached to the animated body bone.
-	SugetEyes = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Eyes"));
-	SugetEyes->SetupAttachment(SugetMesh, TEXT("Body"));
-	SugetEyes->SetRelativeLocation(FVector(0.0f, 0.0f, 2.0f));
-	SugetEyes->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	SugetEyes->SetGenerateOverlapEvents(false);
-
-	SugetMouth = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mouth"));
-	SugetMouth->SetupAttachment(SugetMesh, TEXT("Body"));
-	SugetMouth->SetRelativeLocation(FVector(0.0f, 0.0f, 1.0f));
-	SugetMouth->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	SugetMouth->SetGenerateOverlapEvents(false);
-	SugetMouth->SetVisibility(false);
-
-	SugetSpeech = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Speach"));
-	SugetSpeech->SetupAttachment(SugetMesh, TEXT("Body"));
-	SugetSpeech->SetRelativeLocation(FVector(0.0f, 0.0f, 1.0f));
-	SugetSpeech->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	SugetSpeech->SetGenerateOverlapEvents(false);
-
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> EyesAsset(
-		TEXT("/Game/EmoRobot02/Meshes/SM_EmoRobot02_Eyes.SM_EmoRobot02_Eyes"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> MouthAsset(
-		TEXT("/Game/EmoRobot02/Meshes/SM_EmoRobot02_Mouth.SM_EmoRobot02_Mouth"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> SpeechAsset(
-		TEXT("/Game/EmoRobot02/Meshes/SM_EmoRobot02_MouthSpeech.SM_EmoRobot02_MouthSpeech"));
-	if (EyesAsset.Succeeded())
-	{
-		SugetEyes->SetStaticMesh(EyesAsset.Object);
-	}
-	if (MouthAsset.Succeeded())
-	{
-		SugetMouth->SetStaticMesh(MouthAsset.Object);
-	}
-	if (SpeechAsset.Succeeded())
-	{
-		SugetSpeech->SetStaticMesh(SpeechAsset.Object);
-	}
 	static ConstructorHelpers::FObjectFinder<UTexture2D> DecalsAsset(
 		TEXT("/Game/EmoRobot02/Textures/T_EmoRobot02_DecalsMask00.T_EmoRobot02_DecalsMask00"));
 	if (DecalsAsset.Succeeded())
@@ -100,23 +63,22 @@ ATerSuget::ATerSuget(const FObjectInitializer& ObjectInitializer)
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> HelloAnimation(
 		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_EmoHello.A_EmoRobot02_EmoHello"));
 	auto AddPresentation = [this](ETerSugetPresentationState State, UAnimSequence* Animation,
-		int32 Emotion, UAnimSequence* AlternateAnimation = nullptr)
+		UAnimSequence* AlternateAnimation = nullptr)
 	{
 		FTerSugetPresentation& Presentation = StatePresentations.Add(State);
 		Presentation.Animation = Animation;
 		Presentation.AlternateAnimation = AlternateAnimation;
-		Presentation.Emotion = Emotion;
 	};
-	AddPresentation(ETerSugetPresentationState::Idle, IdleAnimation.Object, 1);
-	AddPresentation(ETerSugetPresentationState::ApproachInterest, Dance0Animation.Object, 10);
-	AddPresentation(ETerSugetPresentationState::OrbitInterest, Dance0Animation.Object, 10, Dance1Animation.Object);
+	AddPresentation(ETerSugetPresentationState::Idle, IdleAnimation.Object);
+	AddPresentation(ETerSugetPresentationState::ApproachInterest, Dance0Animation.Object);
+	AddPresentation(ETerSugetPresentationState::OrbitInterest, Dance0Animation.Object, Dance1Animation.Object);
 	StatePresentations.FindChecked(ETerSugetPresentationState::OrbitInterest).ThirdAnimation = HelloAnimation.Object;
-	AddPresentation(ETerSugetPresentationState::StartledByLeaderLeaving, JumpAnimation.Object, 5);
-	AddPresentation(ETerSugetPresentationState::ReturnFromInterest, RunAnimation.Object, 7);
-	AddPresentation(ETerSugetPresentationState::EncounterStart, JumpAnimation.Object, 5);
-	AddPresentation(ETerSugetPresentationState::MoveToCover, TalkAnimation.Object, 7);
-	AddPresentation(ETerSugetPresentationState::PeekFromCover, nullptr, 9);
-	AddPresentation(ETerSugetPresentationState::ReturnFromCombat, Dance0Animation.Object, 10);
+	AddPresentation(ETerSugetPresentationState::StartledByLeaderLeaving, JumpAnimation.Object);
+	AddPresentation(ETerSugetPresentationState::ReturnFromInterest, RunAnimation.Object);
+	AddPresentation(ETerSugetPresentationState::EncounterStart, JumpAnimation.Object);
+	AddPresentation(ETerSugetPresentationState::MoveToCover, TalkAnimation.Object);
+	AddPresentation(ETerSugetPresentationState::PeekFromCover, nullptr);
+	AddPresentation(ETerSugetPresentationState::ReturnFromCombat, Dance0Animation.Object);
 
 	PeekCoverFinder = CreateDefaultSubobject<UTerCompanionPeekCoverComponent>(TEXT("PeekCoverFinder"));
 	ScanComponent = CreateDefaultSubobject<UTerScanComponent>(TEXT("ScanComponent"));
@@ -178,65 +140,27 @@ void ATerSuget::OnConstruction(const FTransform& Transform)
 void ATerSuget::ApplyAppearance()
 {
 	UpdateMeshVisibility();
-	SugetMouth->SetVisibility(!bMouthSpeaking);
-	SugetSpeech->SetVisibility(bMouthSpeaking);
+	if (SugetMesh->GetNumMaterials() == 0) return;
 
-	// Slot zero is the customizable material on each demo component; leave the visor alone.
-	UMeshComponent* Meshes[] = { SugetMesh.Get(), SugetEyes.Get(), SugetMouth.Get(), SugetSpeech.Get() };
-	for (UMeshComponent* Mesh : Meshes)
-	{
-		if (Mesh->GetNumMaterials() == 0)
-		{
-			continue;
-		}
-		// This reuses the component's existing MID on subsequent updates.
-		UMaterialInstanceDynamic* Material = Mesh->CreateDynamicMaterialInstance(0);
-		if (!Material)
-		{
-			continue;
-		}
-		Material->SetVectorParameterValue(TEXT("Emission Color"), GlowColor);
-		Material->SetScalarParameterValue(TEXT("Emission Power"), EmissionPower);
-		if (Mesh == SugetMesh.Get())
-		{
-			Material->SetVectorParameterValue(TEXT("Body Color"), BodyColor);
-			Material->SetVectorParameterValue(TEXT("Decals Color"), DecalsColor);
-			Material->SetScalarParameterValue(TEXT("Metallic"), Metallic);
-			Material->SetScalarParameterValue(TEXT("RoughnessA"), Roughness);
-			Material->SetTextureParameterValue(TEXT("Decals"), Decals);
-			Material->SetScalarParameterValue(TEXT("Tiling X"), DecalTiling.X);
-			Material->SetScalarParameterValue(TEXT("Tiling Y"), DecalTiling.Y);
-		}
-		else if (Mesh == SugetEyes.Get() || Mesh == SugetMouth.Get())
-		{
-			// Index 11 is a composed Suget expression, not an extra row in the shared face textures.
-			const int32 FaceIndex = EmotionIndex == 11 ? (Mesh == SugetEyes.Get() ? 7 : 2) : EmotionIndex;
-			Material->SetScalarParameterValue(TEXT("Emotion index"), FMath::Max(1, FaceIndex) - 1);
-			Material->SetScalarParameterValue(TEXT("Face Vertical Offset"),
-				Mesh == SugetEyes.Get() && EmotionIndex == 9 ? Emotion9EyeVerticalOffset : 0.0f);
-		}
-	}
-}
+	// 몸체 외형만 갱신한다. 바이저 표정은 BP의 TerSugetFaceComponent가 제어한다.
+	UMaterialInstanceDynamic* Material = SugetMesh->CreateDynamicMaterialInstance(0);
+	if (!Material) return;
 
-void ATerSuget::SetEmotionIndex(int32 NewEmotionIndex)
-{
-	EmotionIndex = FMath::Max(1, NewEmotionIndex);
-	ApplyAppearance();
-}
-
-void ATerSuget::SetMouthSpeaking(bool bNewMouthSpeaking)
-{
-	bMouthSpeaking = bNewMouthSpeaking;
-	ApplyAppearance();
+	Material->SetVectorParameterValue(TEXT("Emission Color"), GlowColor);
+	Material->SetScalarParameterValue(TEXT("Emission Power"), EmissionPower);
+	Material->SetVectorParameterValue(TEXT("Body Color"), BodyColor);
+	Material->SetVectorParameterValue(TEXT("Decals Color"), DecalsColor);
+	Material->SetScalarParameterValue(TEXT("Metallic"), Metallic);
+	Material->SetScalarParameterValue(TEXT("RoughnessA"), Roughness);
+	Material->SetTextureParameterValue(TEXT("Decals"), Decals);
+	Material->SetScalarParameterValue(TEXT("Tiling X"), DecalTiling.X);
+	Material->SetScalarParameterValue(TEXT("Tiling Y"), DecalTiling.Y);
 }
 
 void ATerSuget::UpdateMeshVisibility()
 {
 	const bool bHasSkeletalMesh = SugetMesh->GetSkeletalMeshAsset() != nullptr;
 	SugetMesh->SetVisibility(bHasSkeletalMesh);
-	SugetEyes->SetHiddenInGame(!bHasSkeletalMesh);
-	SugetMouth->SetHiddenInGame(!bHasSkeletalMesh);
-	SugetSpeech->SetHiddenInGame(!bHasSkeletalMesh);
 	PlaceholderMesh->SetVisibility(!bHasSkeletalMesh);
 }
 
@@ -296,11 +220,16 @@ void ATerSuget::SetPresentationState(ETerSugetPresentationState NewState)
 	{
 		InterestAnimationIndex = 0;
 	}
-	if (const FTerSugetPresentation* Presentation = StatePresentations.Find(NewState))
-	{
-		SetEmotionIndex(Presentation->Emotion);
-	}
 	PlayPresentationAnimation();
+	// 상황 변경 시에만 표정을 요청하여 매 Tick 진입 연출이 다시 시작되지 않게 한다.
+	const FTerSugetPresentation* Presentation = StatePresentations.Find(NewState);
+	if (Presentation && !Presentation->ExpressionName.IsNone())
+	{
+		if (UTerSugetFaceComponent* Face = FindComponentByClass<UTerSugetFaceComponent>())
+		{
+			Face->SetExpressionByName(Presentation->ExpressionName);
+		}
+	}
 	OnPresentationStateChanged(NewState);
 }
 
@@ -338,10 +267,6 @@ void ATerSuget::PlayPresentationAnimation()
 		}
 		Animation = GetInterestAnimation();
 		bInterestActionStarted = true;
-		if (Presentation)
-		{
-			SetEmotionIndex(IsGreetingPlayer() ? 11 : Presentation->Emotion);
-		}
 	}
 	if (!Animation)
 	{
