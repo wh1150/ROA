@@ -41,7 +41,10 @@ public:
 	void UninitializeFromAbilitySystem();
 
 	/** Applies a positive Ter.Combat.Data.PoiseDamage value after mitigation. Authority only. */
-	FTerPoiseDamageResult ApplyPoiseDamage(const FGameplayEffectSpecHandle& PoiseDamageSpec, bool bHasArmor);
+	FTerPoiseDamageResult ApplyPoiseDamage(
+		const FGameplayEffectSpecHandle& PoiseDamageSpec,
+		bool bHasArmor,
+		float DamageMultiplier = 1.0f);
 
 	/** Registers one independently removable animation/ability contribution. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Combat|Poise")

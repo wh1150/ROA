@@ -1,0 +1,36 @@
+#pragma once
+
+#include "Combat/Component/TerDamageReceiverComponent.h"
+#include "TerPlayerDamageReceiverComponent.generated.h"
+
+/** Resolves player perfect guard, regenerative-armor guard, and Health distribution. */
+UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
+class TERGAME_API UTerPlayerDamageReceiverComponent : public UTerDamageReceiverComponent
+{
+	GENERATED_BODY()
+
+protected:
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Damage", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float UnguardedArmorDamageRatio = 0.7f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Damage", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float GuardedDamageRatio = 0.5f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Damage", meta=(ClampMin="0.0"))
+	float PerfectGuardPoiseDamage = 30.0f;
+
+private:
+	virtual bool ResolveCombatHit(
+		const FTerCombatHitRequest& Request,
+		const FTerGameplayEffectContext& EffectContext,
+		const FTerCombatHitData& CombatHitData,
+		float IncomingDamage) override;
+
+	void ApplyResolvedAttributeDamage(
+		float HealthDamage,
+		float RegenerativeArmorDamage,
+		FTerDamageResolution& OutResolution) const;
+	void ApplyPerfectGuardCounter(
+		const FTerGameplayEffectContext& EffectContext,
+		const FTerCombatHitData& CombatHitData) const;
+};

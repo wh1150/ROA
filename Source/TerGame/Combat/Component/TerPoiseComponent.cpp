@@ -39,7 +39,8 @@ void UTerPoiseComponent::UninitializeFromAbilitySystem()
 
 FTerPoiseDamageResult UTerPoiseComponent::ApplyPoiseDamage(
 	const FGameplayEffectSpecHandle& PoiseDamageSpec,
-	const bool bHasArmor)
+	const bool bHasArmor,
+	const float DamageMultiplier)
 {
 	FTerPoiseDamageResult Result;
 	UAbilitySystemComponent* AbilitySystem = GetInitializedAbilitySystem();
@@ -68,7 +69,12 @@ FTerPoiseDamageResult UTerPoiseComponent::ApplyPoiseDamage(
 		return Result;
 	}
 
-	const float MitigatedDamage = RequestedDamage * GetEffectiveHyperArmorMultiplier(bHasArmor);
+	const float SafeDamageMultiplier = FMath::IsFinite(DamageMultiplier)
+		? FMath::Clamp(DamageMultiplier, 0.0f, 1.0f)
+		: 1.0f;
+	const float MitigatedDamage = RequestedDamage
+		* GetEffectiveHyperArmorMultiplier(bHasArmor)
+		* SafeDamageMultiplier;
 	if (MitigatedDamage <= 0.0f)
 	{
 		return Result;
