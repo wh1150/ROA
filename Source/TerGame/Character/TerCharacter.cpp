@@ -194,6 +194,7 @@ void ATerCharacter::InitializeAbilitySystem()
 	if (UTerAbilitySystemComponent* AbilitySystemComponent = TerPlayerState->GetTerAbilitySystemComponent())
 	{
 		AbilitySystemComponent->InitAbilityActorInfo(TerPlayerState, this);
+		PoiseComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 		TerPlayerState->GrantAbilitySets();
 	}
 
@@ -206,6 +207,7 @@ void ATerCharacter::InitializeAbilitySystem()
 void ATerCharacter::UninitializeAbilitySystem()
 {
 	UTerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent();
+	PoiseComponent->UninitializeFromAbilitySystem();
 
 	// Another pawn may already have become the avatar.
 	if (!AbilitySystemComponent || AbilitySystemComponent->GetAvatarActor() != this)

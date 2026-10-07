@@ -95,6 +95,7 @@ void ABossBaseCharacter::BeginPlay()
 		Armor->InitArmor(Values.WeakArmor, Values.StrongArmor, Values.SpecialArmor, Values.ArmorDamageReduction / 100.0f);
 	}
 	AbilitySystemComponent->InitAbilityActorInfo(this, this);
+	PoiseComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 	if (!HasAuthority())
 	{
 		return;
@@ -140,6 +141,7 @@ void ABossBaseCharacter::BeginPlay()
 void ABossBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	AttackTrace->EndAttack();
+	PoiseComponent->UninitializeFromAbilitySystem();
 	AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(UBossAttributeSet::GetHealthAttribute()).Remove(HealthChangedHandle);
 	AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(UBossAttributeSet::GetPoiseAttribute()).Remove(PoiseChangedHandle);
 	AbilitySystemComponent->OnAbilityEnded.Remove(AbilityEndedHandle);

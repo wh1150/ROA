@@ -1,9 +1,8 @@
 #pragma once
 
+#include "Combat/Damage/TerDamageTypes.h"
 #include "UObject/Interface.h"
 #include "TerDamageable.generated.h"
-
-struct FTerDamageContext;
 
 UINTERFACE()
 class TERGAME_API UTerDamageable : public UInterface
