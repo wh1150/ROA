@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Components/SceneComponent.h"
-#include "Presentation/TerPresentationMotionTypes.h"
+#include "TransformMotion/TerPresentationMotionTypes.h"
 #include "TerTransformFollowComponent.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTerTransformFollowTargetReached);

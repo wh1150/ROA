@@ -8,8 +8,9 @@
 class UAbilitySystemComponent;
 class UTerAbilitySystemComponent;
 class UTerInputConfig;
-class UTerCombatComponent;
+class UTerLockOnComponent;
 class UTerTargetInfoWidget;
+class ATerSuget;
 
 /**
  * Ter PlayerController. Registers the input config mappings per possession and
@@ -29,6 +30,12 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|AbilitySystem")
 	UTerAbilitySystemComponent* GetTerAbilitySystemComponent() const;
+
+	UFUNCTION(BlueprintPure, Category="Ter|Companion")
+	ATerSuget* GetActiveSuget() const { return ActiveSuget; }
+
+	void RegisterActiveSuget(ATerSuget* Suget);
+	void UnregisterActiveSuget(ATerSuget* Suget);
 
 protected:
 	virtual void BeginPlay() override;
@@ -53,13 +60,13 @@ protected:
 	//~End of AController interface
 
 private:
-	/** Pawn 교체 시 이전 전투 컴포넌트 구독을 해제하고 새 대상과 동기화한다. */
+	/** Pawn 교체 시 이전 락온 컴포넌트 구독을 해제하고 새 대상과 동기화한다. */
 	void BindLockOnHUD(APawn* InPawn);
 
 	UFUNCTION()
 	void HandleLockOnTargetChanged(AActor* NewTarget);
 
-	TWeakObjectPtr<UTerCombatComponent> HUDCombatComponent;
+	TWeakObjectPtr<UTerLockOnComponent> HUDLockOnComponent;
 
 	void AddInputMappings();
 	void RemoveInputMappings();
@@ -67,7 +74,11 @@ private:
 	void Input_AbilityInputTagPressed(FGameplayTag InputTag);
 	void Input_AbilityInputTagReleased(FGameplayTag InputTag);
 	void Input_LockOn();
+	void Input_Scan();
 
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
 	TObjectPtr<const UTerInputConfig> InputConfig;
+
+	UPROPERTY(Transient, BlueprintReadOnly, Category="Ter|Companion", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<ATerSuget> ActiveSuget;
 };

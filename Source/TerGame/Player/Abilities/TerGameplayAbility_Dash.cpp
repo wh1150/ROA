@@ -6,6 +6,9 @@
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
+#if !UE_BUILD_SHIPPING
+#include "Player/Component/TerPlayerDebugComponent.h"
+#endif
 #include "Player/Data/TerCharacterMovementProfile.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
@@ -29,7 +32,7 @@ bool UTerGameplayAbility_Dash::CanActivateAbility(const FGameplayAbilitySpecHand
 	const UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
 	const UTerComboComponent* Combo = Character ? Character->GetComboComponent() : nullptr;
 	const UTerCharacterMovementProfile* Data = Movement ? Movement->GetLocomotionData() : nullptr;
-	return Movement && Movement->IsMovingOnGround() && !Movement->IsDashing() &&
+	return Movement && Movement->IsMovingOnGround() && !Movement->IsDashing() && Movement->GetDashCharges() > 0 &&
 		Data && Data->DashSpeed > 0.0f && Data->DashDuration > 0.0f && Combo &&
 		Combo->CanDash();
 }
@@ -39,16 +42,33 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 	const FGameplayEventData* TriggerEventData)
 {
 	ATerCharacter* Character = Cast<ATerCharacter>(ActorInfo->AvatarActor.Get());
+#if !UE_BUILD_SHIPPING
+	UTerPlayerDebugComponent* Debug = Character ? Character->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr;
+#endif
 	UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
 	UTerComboComponent* Combo = Character ? Character->GetComboComponent() : nullptr;
 	const UTerCharacterMovementProfile* Data = Movement ? Movement->GetLocomotionData() : nullptr;
 	if (!Movement || !Combo || !Data || !CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
+#if !UE_BUILD_SHIPPING
+		if (Debug)
+		{
+			const TCHAR* Reason = !Movement ? TEXT("movement component missing") : !Combo ?
+				TEXT("combo component missing") : !Data ? TEXT("movement data missing") : TEXT("ability commit failed");
+			Debug->RecordEvent(FString::Printf(TEXT("Dash failed: %s"), Reason));
+		}
+#endif
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
 	if (!IsActive())
 	{
+#if !UE_BUILD_SHIPPING
+		if (Debug)
+		{
+			Debug->RecordEvent(TEXT("Dash failed: ended during setup"));
+		}
+#endif
 		return;
 	}
 	FVector Direction = Movement->GetWorldMovementInput();
@@ -58,20 +78,44 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 	}
 	if (!Combo->RequestDash())
 	{
+#if !UE_BUILD_SHIPPING
+		if (Debug)
+		{
+			Debug->RecordEvent(TEXT("Dash failed: combo denied cancellation"));
+		}
+#endif
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
 	if (!IsActive())
 	{
+#if !UE_BUILD_SHIPPING
+		if (Debug)
+		{
+			Debug->RecordEvent(TEXT("Dash failed: ended during attack cancellation"));
+		}
+#endif
 		return;
 	}
 	const float DashDuration = Data->DashDuration;
 	if (!Movement->StartDash(Direction, Data->DashSpeed, DashDuration, Data->DashSpeedCurve))
 	{
+#if !UE_BUILD_SHIPPING
+		if (Debug)
+		{
+			Debug->RecordEvent(TEXT("Dash failed: movement could not start dash"));
+		}
+#endif
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
 	ActiveMovement = Movement;
+#if !UE_BUILD_SHIPPING
+	if (Debug)
+	{
+		Debug->RecordEvent(TEXT("Dash started"));
+	}
+#endif
 	if (UAnimInstance* AnimInstance = ActorInfo->GetAnimInstance())
 	{
 		DashAnimInstance = AnimInstance;
@@ -104,6 +148,14 @@ void UTerGameplayAbility_Dash::EndAbility(const FGameplayAbilitySpecHandle Handl
 		return;
 	}
 	const bool bStarted = ActiveMovement.IsValid();
+#if !UE_BUILD_SHIPPING
+	AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
+	UTerPlayerDebugComponent* Debug = Avatar ? Avatar->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr;
+	if (Debug && bStarted)
+	{
+		Debug->RecordEvent(bWasCancelled ? TEXT("Dash cancelled") : TEXT("Dash completed"));
+	}
+#endif
 	if (UTerCharacterMovementComponent* Movement = ActiveMovement.Get())
 	{
 		Movement->EndDash(!bWasCancelled);

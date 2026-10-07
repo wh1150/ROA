@@ -2,7 +2,7 @@
 
 #include "Camera/TerCameraComponent.h"
 #include "Components/ActorComponent.h"
-#include "TerCombatComponent.generated.h"
+#include "TerLockOnComponent.generated.h"
 
 class APlayerController;
 class UTerCameraMode;
@@ -10,16 +10,16 @@ class UTerCameraMode;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerLockOnTargetChangedSignature, AActor*, NewTarget);
 
 /**
- * Player combat state owner. Currently holds only lock-on: target selection, switching,
+ * Player lock-on state owner: target selection, switching,
  * automatic release, and the lock-on camera request.
  */
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
-class TERGAME_API UTerCombatComponent : public UActorComponent
+class TERGAME_API UTerLockOnComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
 public:
-	UTerCombatComponent();
+	UTerLockOnComponent();
 
 	UFUNCTION(BlueprintCallable, Category="Combat|LockOn")
 	void ToggleLockOn();

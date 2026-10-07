@@ -1,0 +1,121 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Save/TerSaveMessages.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+
+#include "TerSaveGameSubsystem.generated.h"
+
+UENUM(BlueprintType)
+enum class ETerSaveReason : uint8
+{
+	Manual,
+	Auto
+};
+
+/**
+ * Owns local development save files for the current game instance.
+ */
+UCLASS()
+class TERGAME_API UTerSaveGameSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+
+	/** Registers a weak UObject-owned save section. Duplicate Category.Section keys are rejected. */
+	bool RegisterSaveSectionParticipant(UObject* Participant);
+	void UnregisterSaveSectionParticipant(UObject* Participant);
+
+	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
+	bool RequestManualSave();
+
+	/** Saves to the specified managed manual slot, where SlotIndex is in the [1, 10] range. */
+	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
+	bool RequestManualSaveToSlot(int32 SlotIndex);
+
+	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
+	bool RequestAutoSave();
+
+	/** Loads one save file synchronously. This is rejected while an asynchronous save is writing. */
+	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
+	bool LoadSave(const FString& SlotName);
+
+	/** Loads the specified managed manual slot, where SlotIndex is in the [1, 10] range. */
+	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
+	bool LoadSaveSlot(int32 SlotIndex);
+
+	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
+	bool DumpSave(const FString& SlotName) const;
+
+	UFUNCTION(BlueprintPure, Category = "Ter|Save")
+	bool IsSaveInProgress() const;
+
+	/** Development-only entry point used by console commands. */
+	bool RequestManualSaveForDebug(int32 SlotIndex = INDEX_NONE);
+	bool LoadSaveForDebug(const FString& SlotName);
+
+private:
+	struct FPendingSaveRequest
+	{
+		ETerSaveReason Reason = ETerSaveReason::Manual;
+		FString SlotName;
+		FGameplayTag RequestReason;
+		FGameplayTag SaveDataReason;
+	};
+
+	struct FSaveFileMetadata
+	{
+		FDateTime SavedAtUtc;
+		FGameplayTag SaveDataReason;
+	};
+
+	struct FRegisteredSaveSection
+	{
+		FName Category;
+		FName Section;
+		TWeakObjectPtr<UObject> Participant;
+	};
+
+	struct FPreparedSaveSection
+	{
+		FRegisteredSaveSection RegisteredSection;
+		FString DataJson;
+		bool bResetToDefault = false;
+	};
+
+	bool RequestSave(const FPendingSaveRequest& Request);
+	bool RequestManualSaveToSlotInternal(int32 SlotIndex, FGameplayTag RequestReason);
+	bool LoadSaveInternal(const FString& SlotName, FGameplayTag RequestReason);
+	bool StartSave(const FPendingSaveRequest& Request);
+	void HandleSaveCompleted(const FPendingSaveRequest& Request, const FString& SlotName, const FDateTime& SavedAtUtc, bool bSuccess, ETerSaveFailureReason FailureReason, const FString& Message);
+	void BroadcastSaveOperationCompleted(const FTerSaveOperationCompletedMessage& Message);
+
+	bool BuildSaveJson(const FPendingSaveRequest& Request, FDateTime& OutSavedAtUtc, FString& OutJson, FString& OutError) const;
+	bool ParseSaveJson(const FString& Json, FSaveFileMetadata& OutMetadata, TArray<FPreparedSaveSection>& OutPreparedSections, FString& OutError) const;
+	bool PrepareAndValidateSaveSections(const TArray<FPreparedSaveSection>& PreparedSections, FString& OutError) const;
+	void ApplyPreparedSaveSections(const TArray<FPreparedSaveSection>& PreparedSections);
+	void DiscardPreparedSaveSections(const TArray<FPreparedSaveSection>& PreparedSections) const;
+	void GetSortedRegisteredSaveSections(TArray<FRegisteredSaveSection>& OutSections) const;
+	void RemoveInvalidSaveSectionParticipants();
+	static FString MakeSaveSectionKey(FName Category, FName Section);
+	static bool IsValidSaveSectionName(FName Name);
+	bool ReadSaveJson(const FString& SlotName, FString& OutJson, FString& OutError) const;
+	bool ReadJsonFile(const FString& Path, FString& OutJson, FString& OutError) const;
+
+	FString GetSaveDirectory() const;
+	FString GetSavePath(const FString& SlotName) const;
+	FString GetBackupPath(const FString& SlotName) const;
+	FString GetTemporaryPath(const FString& SlotName) const;
+	bool TryAllocateManualSlotName(FString& OutSlotName) const;
+	static FString GetManualSlotName(int32 SlotIndex);
+	static int32 GetManualSlotIndex(const FString& SlotName);
+	bool IsValidSlotName(const FString& SlotName) const;
+
+	bool bSaveInProgress = false;
+	TOptional<FPendingSaveRequest> PendingSaveRequest;
+	TArray<FRegisteredSaveSection> SaveSectionParticipants;
+};

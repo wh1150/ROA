@@ -7,6 +7,10 @@
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
 
+#if !UE_BUILD_SHIPPING
+#include "Player/Component/TerPlayerDebugComponent.h"
+#endif
+
 UTerComboComponent::UTerComboComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
@@ -178,6 +182,12 @@ bool UTerComboComponent::RequestMovement()
 	}
 	if (IsAttacking())
 	{
+#if !UE_BUILD_SHIPPING
+		if (UTerPlayerDebugComponent* Debug = GetOwner() ? GetOwner()->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr)
+		{
+			Debug->RecordEvent(TEXT("Attack cancel requested: movement"));
+		}
+#endif
 		OnMovementRequested.Broadcast();
 	}
 	return !IsAttacking();
@@ -236,6 +246,12 @@ bool UTerComboComponent::RequestDash()
 	}
 	if (IsAttacking())
 	{
+#if !UE_BUILD_SHIPPING
+		if (UTerPlayerDebugComponent* Debug = GetOwner() ? GetOwner()->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr)
+		{
+			Debug->RecordEvent(TEXT("Attack cancel requested: dash"));
+		}
+#endif
 		OnMovementRequested.Broadcast();
 	}
 	return !IsAttacking();

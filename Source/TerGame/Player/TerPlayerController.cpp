@@ -2,11 +2,13 @@
 
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 #include "Camera/TerPlayerCameraManager.h"
+#include "Companion/TerSuget.h"
+#include "Companion/Scan/TerScanComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/Pawn.h"
-#include "Player/Component/TerCombatComponent.h"
+#include "Player/Component/TerLockOnComponent.h"
 #include "Player/Input/TerInputConfig.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
@@ -33,7 +35,7 @@ void ATerPlayerController::BeginPlay()
 		LockOnHUD = CreateWidget<UTerTargetInfoWidget>(this, LockOnHUDClass);
 		if (LockOnHUD)
 		{
-			// 표시 입력은 전투 컴포넌트의 락온 상태로 제어한다. WBP 기본값은 유지한다.
+			// 표시 입력은 락온 컴포넌트의 상태로 제어한다. WBP 기본값은 유지한다.
 			LockOnHUD->ToggleInputAction = nullptr;
 			LockOnHUD->SetTargetInfoEnabled(false);
 			LockOnHUD->AddToPlayerScreen();
@@ -61,20 +63,20 @@ void ATerPlayerController::SetPawn(APawn* InPawn)
 
 void ATerPlayerController::BindLockOnHUD(APawn* InPawn)
 {
-	if (UTerCombatComponent* PreviousCombat = HUDCombatComponent.Get())
+	if (UTerLockOnComponent* PreviousLockOn = HUDLockOnComponent.Get())
 	{
-		PreviousCombat->OnLockOnTargetChanged.RemoveDynamic(
+		PreviousLockOn->OnLockOnTargetChanged.RemoveDynamic(
 			this, &ThisClass::HandleLockOnTargetChanged);
 	}
-	UTerCombatComponent* Combat = IsLocalController() && InPawn
-		? InPawn->FindComponentByClass<UTerCombatComponent>() : nullptr;
-	HUDCombatComponent = Combat;
-	if (Combat)
+	UTerLockOnComponent* LockOn = IsLocalController() && InPawn
+		? InPawn->FindComponentByClass<UTerLockOnComponent>() : nullptr;
+	HUDLockOnComponent = LockOn;
+	if (LockOn)
 	{
-		Combat->OnLockOnTargetChanged.AddUniqueDynamic(
+		LockOn->OnLockOnTargetChanged.AddUniqueDynamic(
 			this, &ThisClass::HandleLockOnTargetChanged);
 	}
-	HandleLockOnTargetChanged(Combat ? Combat->GetLockOnTarget() : nullptr);
+	HandleLockOnTargetChanged(LockOn ? LockOn->GetLockOnTarget() : nullptr);
 }
 
 void ATerPlayerController::HandleLockOnTargetChanged(AActor* NewTarget)
@@ -126,6 +128,10 @@ void ATerPlayerController::SetupInputComponent()
 		if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_LockOn)
 		{
 			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Started, this, &ThisClass::Input_LockOn);
+		}
+		else if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_Scan)
+		{
+			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Started, this, &ThisClass::Input_Scan);
 		}
 	}
 }
@@ -199,8 +205,37 @@ void ATerPlayerController::Input_AbilityInputTagReleased(FGameplayTag InputTag)
 void ATerPlayerController::Input_LockOn()
 {
 	const APawn* ControlledPawn = GetPawn();
-	if (UTerCombatComponent* CombatComponent = ControlledPawn ? ControlledPawn->FindComponentByClass<UTerCombatComponent>() : nullptr)
+	if (UTerLockOnComponent* LockOnComponent = ControlledPawn ? ControlledPawn->FindComponentByClass<UTerLockOnComponent>() : nullptr)
 	{
-		CombatComponent->ToggleLockOn();
+		LockOnComponent->ToggleLockOn();
+	}
+}
+
+void ATerPlayerController::Input_Scan()
+{
+	if (!IsLocalController() || !IsValid(ActiveSuget) || !ActiveSuget->CanScan())
+	{
+		return;
+	}
+
+	if (UTerScanComponent* ScanComponent = ActiveSuget->GetScanComponent())
+	{
+		ScanComponent->PulseScan(this);
+	}
+}
+
+void ATerPlayerController::RegisterActiveSuget(ATerSuget* Suget)
+{
+	if (IsValid(Suget))
+	{
+		ActiveSuget = Suget;
+	}
+}
+
+void ATerPlayerController::UnregisterActiveSuget(ATerSuget* Suget)
+{
+	if (ActiveSuget == Suget)
+	{
+		ActiveSuget = nullptr;
 	}
 }

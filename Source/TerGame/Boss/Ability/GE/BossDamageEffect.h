@@ -5,8 +5,8 @@
 #include "NativeGameplayTags.h"
 #include "BossDamageEffect.generated.h"
 
-TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_Combat_Data_Damage);
-TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_Combat_State_Parrying);
+TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_Ter_Combat_Data_Damage);
+TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_Ter_Combat_State_PerfectGuard);
 
 // Boss GE spec carries positive SetByCaller damage. Receiver attributes are player-owned.
 UCLASS(Blueprintable)
@@ -27,8 +27,8 @@ class TERGAME_API UBossDamageLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
-	// Server only. Parry state is supplied by the receiver's ASC, not a second trace.
+	// Server only. Perfect Guard state is supplied by the receiver's ASC, not a second trace.
 	UFUNCTION(BlueprintCallable, Category="Combat")
 	static bool ApplyDamage(UAbilitySystemComponent* SourceASC, AActor* Target, const FHitResult& Hit,
-		float Damage, bool bCanBeParried, TSubclassOf<UGameplayEffect> DamageEffect);
+		float Damage, bool bCanBeGuarded, TSubclassOf<UGameplayEffect> DamageEffect);
 };

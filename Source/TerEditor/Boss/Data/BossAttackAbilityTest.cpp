@@ -174,39 +174,39 @@ bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Movement window drives CharacterMovement"), Movement->Velocity.X > 250.0f);
 	Send(BossGameplayTags::Event_AttackWindow_Begin);
 	TestTrue(TEXT("Hit window sets active phase"), Ability->AttackPhase == EBossAttackPhase::Active);
-	Send(BossGameplayTags::Event_ParryWindow_Begin);
-	TestFalse(TEXT("A separate Parry Begin cannot open a window without an actual trace"), Ability->bParryWindowOpen);
+	Send(BossGameplayTags::Event_GuardableWindow_Begin);
+	TestFalse(TEXT("A separate Guardable Begin cannot open a window without an actual trace"), Ability->bGuardableWindowOpen);
 	TestTrue(TEXT("Attack montage grants permission to trace Crunch hand_r"), StartTrace());
 	Send(BossGameplayTags::Event_Tracking_Begin);
 	TestFalse(TEXT("Active damage cannot reopen target tracking"), Boss->IsTrackingAttackTarget());
 	TestTrue(TEXT("An actual trace window is open before recovery"), Boss->AttackTrace->IsTracing());
-	TestTrue(TEXT("The parryable trace opens the ability parry window"), Ability->bParryWindowOpen);
-	Send(BossGameplayTags::Event_ParryWindow_End);
-	TestTrue(TEXT("A separate Parry End cannot close an active parryable trace window"), Ability->bParryWindowOpen);
-	Send(BossGameplayTags::Event_ParryWindow_Begin);
+	TestTrue(TEXT("The guardable trace opens the ability guardable window"), Ability->bGuardableWindowOpen);
+	Send(BossGameplayTags::Event_GuardableWindow_End);
+	TestTrue(TEXT("A separate Guardable End cannot close an active guardable trace window"), Ability->bGuardableWindowOpen);
+	Send(BossGameplayTags::Event_GuardableWindow_Begin);
 	Boss->AttackTrace->EndTrace(TraceSource);
-	TestFalse(TEXT("Ending the trace closes the same parry window"), Ability->bParryWindowOpen);
+	TestFalse(TEXT("Ending the trace closes the same guardable window"), Ability->bGuardableWindowOpen);
 	TestTrue(TEXT("Trace end is follow-through, not a new windup"), Ability->AttackPhase == EBossAttackPhase::FollowThrough);
 	Send(BossGameplayTags::Event_Tracking_Begin);
 	TestTrue(TEXT("The next combo windup explicitly resumes tracking"), Boss->IsTrackingAttackTarget());
 	TestTrue(TEXT("Tracking Begin identifies the next windup"), Ability->AttackPhase == EBossAttackPhase::Windup);
-	TraceData->bCanBeParried = false;
-	TestTrue(TEXT("An unparryable trace can still open for hit detection"), StartTrace());
+	TraceData->bCanBeGuarded = false;
+	TestTrue(TEXT("An unguardable trace can still open for hit detection"), StartTrace());
 	TestFalse(TEXT("Real trace Begin locks tracking even without Commit"), Boss->IsTrackingAttackTarget());
-	Send(BossGameplayTags::Event_ParryWindow_Begin);
-	TestFalse(TEXT("A separate Parry Begin cannot override an unparryable trace"), Ability->bParryWindowOpen);
+	Send(BossGameplayTags::Event_GuardableWindow_Begin);
+	TestFalse(TEXT("A separate Guardable Begin cannot override an unguardable trace"), Ability->bGuardableWindowOpen);
 	Boss->AttackTrace->EndTrace(TraceSource);
-	TraceData->bCanBeParried = true;
-	TestTrue(TEXT("A parryable trace reopens before Recovery"), StartTrace());
+	TraceData->bCanBeGuarded = true;
+	TestTrue(TEXT("A guardable trace reopens before Recovery"), StartTrace());
 	Send(BossGameplayTags::Event_Recovery);
 	TestTrue(TEXT("Recovery restores the original animation tick policy"),
 		Boss->GetMesh()->VisibilityBasedAnimTickOption == OriginalAnimTickOption);
 	TestFalse(TEXT("Recovery closes an active trace"), Boss->AttackTrace->IsTracing());
-	TestFalse(TEXT("Recovery closes an active parry window"), Ability->bParryWindowOpen);
+	TestFalse(TEXT("Recovery closes an active guardable window"), Ability->bGuardableWindowOpen);
 	TestFalse(TEXT("Recovery prevents a late trace Begin"), StartTrace());
 	Send(BossGameplayTags::Event_AttackWindow_Begin);
-	Send(BossGameplayTags::Event_ParryWindow_Begin);
-	TestFalse(TEXT("Recovery prevents a late parry Begin"), Ability->bParryWindowOpen);
+	Send(BossGameplayTags::Event_GuardableWindow_Begin);
+	TestFalse(TEXT("Recovery prevents a late Guardable Begin"), Ability->bGuardableWindowOpen);
 	Send(BossGameplayTags::Event_Tracking_Begin);
 	Send(BossGameplayTags::Event_Movement_Begin);
 	Movement->TickComponent(0.1f, LEVELTICK_All, nullptr);
@@ -221,13 +221,13 @@ bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A fresh attack resumes offscreen bone refresh"),
 		Boss->GetMesh()->VisibilityBasedAnimTickOption == EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones);
 	TestTrue(TEXT("A fresh activation permits another trace"), StartTrace());
-	TestTrue(TEXT("Trace and parry are both open before cancellation"),
-		Boss->AttackTrace->IsTracing() && Ability->bParryWindowOpen);
+	TestTrue(TEXT("Trace and guardable window are both open before cancellation"),
+		Boss->AttackTrace->IsTracing() && Ability->bGuardableWindowOpen);
 	ASC->CancelAbilityHandle(Handle);
 	TestFalse(TEXT("Cancellation closes the live trace"), Boss->AttackTrace->IsTracing());
 	TestTrue(TEXT("Cancellation restores the original animation tick policy"),
 		Boss->GetMesh()->VisibilityBasedAnimTickOption == OriginalAnimTickOption);
-	TestFalse(TEXT("Cancellation closes the live parry window"), Ability->bParryWindowOpen);
+	TestFalse(TEXT("Cancellation closes the live guardable window"), Ability->bGuardableWindowOpen);
 	TestFalse(TEXT("Cancellation removes permission for late trace notifies"), StartTrace());
 
 	Ability->AttackMontage = nullptr;
@@ -266,9 +266,9 @@ bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Too-close pattern starts its preparation"), Boss->ActivatePattern(Pattern, Handle));
 	TestTrue(TEXT("Preparation owns a separate montage phase"), Ability->AttackPhase == EBossAttackPhase::Preparation);
 	TestFalse(TEXT("Preparation montage does not grant attack trace permission"), StartTrace());
-	Send(BossGameplayTags::Event_ParryWindow_Begin);
+	Send(BossGameplayTags::Event_GuardableWindow_Begin);
 	Send(BossGameplayTags::Event_AttackWindow_Begin);
-	TestFalse(TEXT("Preparation cannot open a parry window"), Ability->bParryWindowOpen);
+	TestFalse(TEXT("Preparation cannot open a guardable window"), Ability->bGuardableWindowOpen);
 	TestTrue(TEXT("Attack Begin cannot replace the preparation phase"), Ability->AttackPhase == EBossAttackPhase::Preparation);
 	Send(BossGameplayTags::Event_Movement_Begin);
 	Movement->TickComponent(0.1f, LEVELTICK_All, nullptr);

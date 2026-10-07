@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Presentation/TerFloatingMotionComponent.h"
+#include "TransformMotion/TerFloatingMotionComponent.h"
 
 #include "Engine/World.h"
 

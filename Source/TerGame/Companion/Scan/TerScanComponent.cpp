@@ -1,0 +1,332 @@
+#include "Companion/Scan/TerScanComponent.h"
+
+#include "Companion/Scan/TerScannableComponent.h"
+#include "Companion/TerSuget.h"
+#include "CollisionQueryParams.h"
+#include "Camera/CameraComponent.h"
+#include "Components/MeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "DrawDebugHelpers.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/OverlapResult.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/Pawn.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/ConstructorHelpers.h"
+
+UTerScanComponent::UTerScanComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
+
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> WaveMaterial(
+		TEXT("/Game/Ter/Companion/Scan/M_ScanSurface.M_ScanSurface"));
+	if (WaveMaterial.Succeeded())
+	{
+		ScanSurfaceMaterial = WaveMaterial.Object;
+	}
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> OrbitMaterial(
+		TEXT("/Game/Ter/Companion/Scan/M_ScanOrbit.M_ScanOrbit"));
+	if (OrbitMaterial.Succeeded())
+	{
+		ScanOrbitMaterial = OrbitMaterial.Object;
+	}
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	if (Cylinder.Succeeded())
+	{
+		OrbitBandMesh = Cylinder.Object;
+	}
+}
+
+bool UTerScanComponent::PulseScan(APlayerController* RequestingPlayer)
+{
+	AActor* Scanner = GetOwner();
+	UWorld* World = GetWorld();
+	if (bScanActive || !IsValid(Scanner) || !IsValid(RequestingPlayer) ||
+		!RequestingPlayer->IsLocalController() || !World)
+	{
+		return false;
+	}
+	if (const ATerSuget* Suget = Cast<ATerSuget>(Scanner); Suget && !Suget->CanScan())
+	{
+		return false;
+	}
+
+	ScanOrigin = Scanner->GetActorLocation();
+	ScanElapsed = 0.0f;
+	NextResultIndex = 0;
+	bTargetsCompleted = false;
+	ActiveRequestingPlayer = RequestingPlayer;
+	PendingResults = GatherScanResults(RequestingPlayer);
+	RevealedResults.Reset(PendingResults.Num());
+	bScanActive = true;
+	CreateWaveVisualization();
+	SetComponentTickEnabled(true);
+	return true;
+}
+
+void UTerScanComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	CancelScan();
+	Super::EndPlay(EndPlayReason);
+}
+
+void UTerScanComponent::TickComponent(float DeltaTime, ELevelTick TickType,
+	FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	const ATerSuget* Suget = Cast<ATerSuget>(GetOwner());
+	if (!bScanActive || !IsValid(ActiveRequestingPlayer) || !ActiveRequestingPlayer->IsLocalController() ||
+		(Suget && !Suget->CanScan()))
+	{
+		CancelScan();
+		return;
+	}
+
+	ScanElapsed += DeltaTime;
+	const float Progress = FMath::Clamp(ScanElapsed / FMath::Max(ScanDuration, 0.1f), 0.0f, 1.0f);
+	const float CurrentRadius = FMath::Max(ScanVisualRadius, 1.0f) * Progress;
+	UpdateWaveVisualization();
+	if (!bTargetsCompleted)
+	{
+		RevealReachedTargets(FMath::Min(CurrentRadius, ScanRadius));
+		if (CurrentRadius >= ScanRadius || Progress >= 1.0f)
+		{
+			FinishScan();
+		}
+	}
+
+	if (ScanElapsed >= FMath::Max(ScanDuration, 0.1f) + FMath::Max(ScanAfterglowDuration, 0.1f))
+	{
+		CancelScan();
+	}
+}
+
+TArray<FTerScanResult> UTerScanComponent::GatherScanResults(APlayerController* RequestingPlayer) const
+{
+	TArray<FTerScanResult> Results;
+	AActor* Scanner = GetOwner();
+	UWorld* World = GetWorld();
+	if (!IsValid(Scanner) || !IsValid(RequestingPlayer) || !World)
+	{
+		return Results;
+	}
+
+	FCollisionObjectQueryParams ObjectQuery;
+	ObjectQuery.AddObjectTypesToQuery(ECC_WorldStatic);
+	ObjectQuery.AddObjectTypesToQuery(ECC_WorldDynamic);
+	ObjectQuery.AddObjectTypesToQuery(ECC_Pawn);
+
+	FCollisionQueryParams OverlapParams(SCENE_QUERY_STAT(TerScanPulse), false, Scanner);
+	if (APawn* RequestingPawn = RequestingPlayer->GetPawn())
+	{
+		OverlapParams.AddIgnoredActor(RequestingPawn);
+	}
+
+	TArray<FOverlapResult> Overlaps;
+	World->OverlapMultiByObjectType(Overlaps, ScanOrigin, FQuat::Identity, ObjectQuery,
+		FCollisionShape::MakeSphere(ScanRadius), OverlapParams);
+
+	TSet<TObjectPtr<AActor>> ProcessedActors;
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		AActor* Candidate = Overlap.GetActor();
+		if (!IsValid(Candidate) || ProcessedActors.Contains(Candidate))
+		{
+			continue;
+		}
+		ProcessedActors.Add(Candidate);
+
+		UTerScannableComponent* Scannable = Candidate->FindComponentByClass<UTerScannableComponent>();
+		if (!Scannable)
+		{
+			continue;
+		}
+
+		const FVector ScanLocation = Scannable->GetScanWorldLocation();
+		const float Distance = FVector::Distance(ScanOrigin, ScanLocation);
+		if (Distance > ScanRadius)
+		{
+			continue;
+		}
+		FTerScanResult& Result = Results.AddDefaulted_GetRef();
+		Result.TargetActor = Candidate;
+		Result.ScannableComponent = Scannable;
+		Result.Info = Scannable->GetScannableInfo();
+		Result.WorldLocation = ScanLocation;
+		Result.Distance = Distance;
+	}
+
+	Results.Sort([](const FTerScanResult& Left, const FTerScanResult& Right)
+	{
+		return Left.Distance < Right.Distance;
+	});
+	return Results;
+}
+
+void UTerScanComponent::CreateWaveVisualization()
+{
+	AActor* ViewTarget = ActiveRequestingPlayer->GetViewTarget();
+	if (!IsValid(ViewTarget) || !ScanSurfaceMaterial)
+	{
+		return;
+	}
+
+	TInlineComponentArray<UCameraComponent*> Cameras(ViewTarget);
+	for (UCameraComponent* Camera : Cameras)
+	{
+		if (Camera->IsActive())
+		{
+			ActiveScanCamera = Camera;
+			break;
+		}
+	}
+	if (!ActiveScanCamera)
+	{
+		return;
+	}
+
+	ActiveScanMaterial = UMaterialInstanceDynamic::Create(ScanSurfaceMaterial, this);
+	if (APawn* Pawn = ActiveRequestingPlayer->GetPawn())
+	{
+		TInlineComponentArray<UMeshComponent*> Meshes(Pawn);
+		for (UMeshComponent* Mesh : Meshes)
+		{
+			ScanCharacterMeshes.Add(Mesh);
+			PreviousCharacterCustomDepth.Add(Mesh->bRenderCustomDepth);
+			Mesh->SetRenderCustomDepth(true);
+		}
+	}
+	ActiveScanMaterial->SetVectorParameterValue(TEXT("ScanOrigin"), FLinearColor(ScanOrigin));
+	ActiveScanMaterial->SetScalarParameterValue(TEXT("ScanDuration"), FMath::Max(ScanDuration, 0.1f));
+	ActiveScanMaterial->SetScalarParameterValue(TEXT("ScanVisualRadius"), FMath::Max(ScanVisualRadius, 1.0f));
+	ActiveScanMaterial->SetScalarParameterValue(TEXT("ScanVisualFadeStartRadius"),
+		FMath::Clamp(ScanVisualFadeStartRadius, 0.0f, FMath::Max(ScanVisualRadius, 1.0f)));
+	ActiveScanMaterial->SetScalarParameterValue(TEXT("ScanAfterglow"), FMath::Max(ScanAfterglowDuration, 0.1f));
+	PreviousPostProcessBlendWeight = ActiveScanCamera->PostProcessBlendWeight;
+	ActiveScanCamera->SetPostProcessBlendWeight(1.0f);
+	ActiveScanCamera->AddOrUpdateBlendable(ActiveScanMaterial, 1.0f);
+	if (const ATerSuget* Suget = Cast<ATerSuget>(GetOwner()); Suget && ScanOrbitMaterial && OrbitBandMesh)
+	{
+		if (APawn* Pawn = ActiveRequestingPlayer->GetPawn())
+		{
+			ActiveOrbitMesh = NewObject<UStaticMeshComponent>(Pawn);
+			ActiveOrbitMesh->SetStaticMesh(OrbitBandMesh);
+			ActiveOrbitMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			ActiveOrbitMesh->SetGenerateOverlapEvents(false);
+			ActiveOrbitMesh->SetCastShadow(false);
+			ActiveOrbitMesh->SetOnlyOwnerSee(true);
+			ActiveOrbitMesh->SetupAttachment(Suget->GetSugetMesh(), TEXT("Body"));
+			ActiveOrbitMesh->SetAbsolute(false, true, true);
+			ActiveOrbitMesh->SetWorldScale3D(FVector(ScanOrbitRadius / 50.0f, ScanOrbitRadius / 50.0f,
+				ScanOrbitHeight / 100.0f));
+			ActiveOrbitMaterial = UMaterialInstanceDynamic::Create(ScanOrbitMaterial, this);
+			ActiveOrbitMesh->SetMaterial(0, ActiveOrbitMaterial);
+			ActiveOrbitMesh->RegisterComponent();
+		}
+	}
+	UpdateWaveVisualization();
+}
+
+void UTerScanComponent::UpdateWaveVisualization()
+{
+	if (IsValid(ActiveOrbitMesh))
+	{
+		if (ScanElapsed >= 2.4f)
+		{
+			ActiveOrbitMesh->DestroyComponent();
+			ActiveOrbitMesh = nullptr;
+			ActiveOrbitMaterial = nullptr;
+		}
+		else
+		{
+			// Negative yaw turns counterclockwise when viewed from above in Unreal's coordinates.
+			ActiveOrbitMesh->SetWorldRotation(FRotator(0.0f, -18.0f * ScanElapsed, 0.0f));
+			const float Growth = FMath::Lerp(0.85f, 1.0f, FMath::Clamp(ScanElapsed / 0.18f, 0.0f, 1.0f));
+			ActiveOrbitMesh->SetWorldScale3D(FVector(ScanOrbitRadius * Growth / 50.0f,
+				ScanOrbitRadius * Growth / 50.0f, ScanOrbitHeight / 100.0f));
+			ActiveOrbitMaterial->SetScalarParameterValue(TEXT("OrbitElapsed"), ScanElapsed);
+		}
+	}
+	if (!IsValid(ActiveScanMaterial))
+	{
+		return;
+	}
+
+	ActiveScanMaterial->SetScalarParameterValue(TEXT("ScanElapsed"), ScanElapsed);
+	if (IsValid(ActiveRequestingPlayer))
+	{
+		if (APawn* Pawn = ActiveRequestingPlayer->GetPawn())
+		{
+			ActiveScanMaterial->SetVectorParameterValue(TEXT("PlayerOrigin"), FLinearColor(Pawn->GetActorLocation()));
+		}
+	}
+}
+
+void UTerScanComponent::RevealReachedTargets(float CurrentRadius)
+{
+	UWorld* World = GetWorld();
+	while (NextResultIndex < PendingResults.Num() && PendingResults[NextResultIndex].Distance <= CurrentRadius)
+	{
+		const FTerScanResult& Result = PendingResults[NextResultIndex++];
+		if (!IsValid(Result.TargetActor) || !IsValid(Result.ScannableComponent))
+		{
+			continue;
+		}
+
+		RevealedResults.Add(Result);
+		OnScanTargetRevealed.Broadcast(ActiveRequestingPlayer, Result);
+		if (bShowDebugVisualization && World)
+		{
+			DrawDebugSphere(World, Result.WorldLocation, 35.0f, 16, FColor::Cyan, false, DebugVisualizationDuration);
+			DrawDebugString(World, Result.WorldLocation + FVector(0.0f, 0.0f, 50.0f),
+				Result.Info.DisplayName.ToString(), nullptr, FColor::Cyan, DebugVisualizationDuration);
+		}
+	}
+}
+
+void UTerScanComponent::FinishScan()
+{
+	APlayerController* RequestingPlayer = ActiveRequestingPlayer;
+	const TArray<FTerScanResult> CompletedResults = RevealedResults;
+	bTargetsCompleted = true;
+	OnScanCompleted.Broadcast(RequestingPlayer, CompletedResults);
+}
+
+void UTerScanComponent::CancelScan()
+{
+	if (IsValid(ActiveOrbitMesh))
+	{
+		ActiveOrbitMesh->DestroyComponent();
+	}
+	ActiveOrbitMesh = nullptr;
+	ActiveOrbitMaterial = nullptr;
+	for (int32 Index = 0; Index < ScanCharacterMeshes.Num(); ++Index)
+	{
+		if (UMeshComponent* Mesh = ScanCharacterMeshes[Index].Get())
+		{
+			Mesh->SetRenderCustomDepth(PreviousCharacterCustomDepth[Index]);
+		}
+	}
+	ScanCharacterMeshes.Reset();
+	PreviousCharacterCustomDepth.Reset();
+	bScanActive = false;
+	SetComponentTickEnabled(false);
+	if (IsValid(ActiveScanCamera) && IsValid(ActiveScanMaterial))
+	{
+		ActiveScanCamera->RemoveBlendable(ActiveScanMaterial);
+		ActiveScanCamera->SetPostProcessBlendWeight(PreviousPostProcessBlendWeight);
+	}
+	ActiveScanMaterial = nullptr;
+	ActiveScanCamera = nullptr;
+	ActiveRequestingPlayer = nullptr;
+	PendingResults.Reset();
+	RevealedResults.Reset();
+	ScanElapsed = 0.0f;
+	NextResultIndex = 0;
+	bTargetsCompleted = false;
+}

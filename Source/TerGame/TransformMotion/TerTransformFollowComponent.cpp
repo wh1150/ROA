@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Presentation/TerTransformFollowComponent.h"
+#include "TransformMotion/TerTransformFollowComponent.h"
 
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"

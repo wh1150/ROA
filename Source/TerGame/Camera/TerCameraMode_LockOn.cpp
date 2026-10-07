@@ -2,7 +2,7 @@
 
 #include "Camera/TerCameraComponent.h"
 #include "Engine/World.h"
-#include "Player/Component/TerCombatComponent.h"
+#include "Player/Component/TerLockOnComponent.h"
 
 UTerCameraMode_LockOn::UTerCameraMode_LockOn()
 {
@@ -17,25 +17,25 @@ void UTerCameraMode_LockOn::OnActivation()
 	SwitchPressure = FVector2D::ZeroVector;
 }
 
-UTerCombatComponent* UTerCameraMode_LockOn::GetCombatComponent() const
+UTerLockOnComponent* UTerCameraMode_LockOn::GetLockOnComponent() const
 {
-	if (!CachedCombatComponent.IsValid())
+	if (!CachedLockOnComponent.IsValid())
 	{
 		if (const AActor* TargetActor = GetTargetActor())
 		{
-			CachedCombatComponent = TargetActor->FindComponentByClass<UTerCombatComponent>();
+			CachedLockOnComponent = TargetActor->FindComponentByClass<UTerLockOnComponent>();
 		}
 	}
 
-	return CachedCombatComponent.Get();
+	return CachedLockOnComponent.Get();
 }
 
 FRotator UTerCameraMode_LockOn::ComputeViewRotation(const FVector& PivotLocation, float DeltaTime)
 {
-	const UTerCombatComponent* CombatComponent = GetCombatComponent();
+	const UTerLockOnComponent* LockOnComponent = GetLockOnComponent();
 
 	FVector TargetLocation;
-	if (!CombatComponent || !CombatComponent->GetLockOnTargetLocation(TargetLocation))
+	if (!LockOnComponent || !LockOnComponent->GetLockOnTargetLocation(TargetLocation))
 	{
 		// No target (for example while blending out after release): behave like the shoulder view.
 		SmoothedLookAtRotation = Super::ComputeViewRotation(PivotLocation, DeltaTime);
@@ -129,9 +129,9 @@ void UTerCameraMode_LockOn::UpdateSoftZone(float DeltaTime)
 	LastSwitchRequestTime = Now;
 	SwitchPressure = FVector2D::ZeroVector;
 
-	if (UTerCombatComponent* CombatComponent = GetCombatComponent())
+	if (UTerLockOnComponent* LockOnComponent = GetLockOnComponent())
 	{
-		if (CombatComponent->RequestSwitchLockOnTarget(ScreenDirection))
+		if (LockOnComponent->RequestSwitchLockOnTarget(ScreenDirection))
 		{
 			// The look-at rotation now travels to the new target; drop the offset that pointed past the old one.
 			SoftOffset = FVector2D::ZeroVector;

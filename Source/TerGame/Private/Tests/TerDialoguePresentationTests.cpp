@@ -346,9 +346,9 @@ bool FTerLetterBoxLayerPipeline::RunTest(const FString& Parameters)
 	FPresentationFixture F;
 	UClass* PolicyClass = LoadClass<UTerUIPolicy>(nullptr, TEXT("/Game/Ter/UI/Tests/BP_TerUITestPolicy.BP_TerUITestPolicy_C"));
 	UClass* RootClass = LoadClass<UTerUIRootLayout>(nullptr, TEXT("/Game/Ter/UI/WBP_TerUIRootLayout.WBP_TerUIRootLayout_C"));
-	UClass* LetterBoxClass = LoadClass<UTerDialogueLetterBoxWidget>(nullptr, TEXT("/Game/Ter/UI/WBP_LetterBox.WBP_LetterBox_C"));
+	UClass* LetterBoxWidgetClass = LoadClass<UTerDialogueLetterBoxWidget>(nullptr, TEXT("/Game/Ter/UI/WBP_LetterBox.WBP_LetterBox_C"));
 	if (!TestNotNull(TEXT("Migrated Ter Policy"), PolicyClass) || !TestNotNull(TEXT("Migrated Ter RootLayout"), RootClass)
-		|| !TestNotNull(TEXT("LetterBox class"), LetterBoxClass)) { return false; }
+		|| !TestNotNull(TEXT("LetterBox class"), LetterBoxWidgetClass)) { return false; }
 	TestTrue(TEXT("No global test Policy leaks into external levels"), GetDefault<UTerUIManagerSettings>()->DefaultPolicyClass.IsNull());
 	TestEqual(TEXT("Policy uses migrated RootLayout"), PolicyClass->GetDefaultObject<UTerUIPolicy>()->GetLayoutClass().Get(), RootClass);
 	UClass* ExperienceClass = LoadClass<UTerExperienceDefinition>(nullptr, TEXT("/Game/Ter/Experiences/B_UITestExperience.B_UITestExperience_C"));
@@ -364,7 +364,7 @@ bool FTerLetterBoxLayerPipeline::RunTest(const FString& Parameters)
 	TestNotNull(TEXT("Modal layer bound"), Root->GetLayerWidget(UITags::UI_Layer_Modal));
 	auto* Layer = Root->GetLayerWidget(UITags::UI_Layer_Menu);
 	if (!TestNotNull(TEXT("Menu layer bound"), Layer)) { return false; }
-	auto* LetterBox = Layer->AddWidget<UTerDialogueLetterBoxWidget>(LetterBoxClass);
+	auto* LetterBox = Layer->AddWidget<UTerDialogueLetterBoxWidget>(LetterBoxWidgetClass);
 	if (!TestNotNull(TEXT("LetterBox pushed into Menu stack"), LetterBox)) { return false; }
 	TestTrue(TEXT("Layer owns LetterBox"), Layer->GetWidgetList().Contains(LetterBox));
 	LetterBox->SetPresentationController(F.Controller.Get());

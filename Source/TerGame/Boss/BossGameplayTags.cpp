@@ -22,10 +22,10 @@ namespace BossGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Category_Heavy, "Boss.Pattern.Category.Heavy");
 	UE_DEFINE_GAMEPLAY_TAG(Category_GapClose, "Boss.Pattern.Category.GapClose");
 	UE_DEFINE_GAMEPLAY_TAG(Category_Reposition, "Boss.Pattern.Category.Reposition");
-	UE_DEFINE_GAMEPLAY_TAG(Event_AttackWindow_Begin, "Boss.Event.AttackWindow.Begin");
-	UE_DEFINE_GAMEPLAY_TAG(Event_AttackWindow_End, "Boss.Event.AttackWindow.End");
-	UE_DEFINE_GAMEPLAY_TAG(Event_ParryWindow_Begin, "Boss.Event.ParryWindow.Begin");
-	UE_DEFINE_GAMEPLAY_TAG(Event_ParryWindow_End, "Boss.Event.ParryWindow.End");
+	UE_DEFINE_GAMEPLAY_TAG(Event_AttackWindow_Begin, "Ter.Combat.Event.AttackWindow.Begin");
+	UE_DEFINE_GAMEPLAY_TAG(Event_AttackWindow_End, "Ter.Combat.Event.AttackWindow.End");
+	UE_DEFINE_GAMEPLAY_TAG(Event_GuardableWindow_Begin, "Ter.Combat.Event.GuardableWindow.Begin");
+	UE_DEFINE_GAMEPLAY_TAG(Event_GuardableWindow_End, "Ter.Combat.Event.GuardableWindow.End");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Flight_Begin, "Boss.Event.Flight.Begin");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Flight_End, "Boss.Event.Flight.End");
 }
