@@ -4,9 +4,14 @@
 #include "EnhancedInputComponent.h"
 #include "InputActionValue.h"
 #include "Camera/TerCameraComponent.h"
-#include "Player/Component/TerCombatComponent.h"
+#include "Combat/Component/TerCombatComponent.h"
+#include "Combat/Component/TerPlayerDamageReceiverComponent.h"
+#include "Combat/Component/TerPoiseComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Player/Component/TerLockOnComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
+#include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
@@ -16,9 +21,17 @@
 ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
+	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Player"));
 	WeaponPresentationComponent = CreateDefaultSubobject<UTerWeaponPresentationComponent>(TEXT("PresentationComponent"));
 	ComboComponent = CreateDefaultSubobject<UTerComboComponent>(TEXT("ComboComponent"));
+
 	AttackTraceComponent = CreateDefaultSubobject<UTerAttackTraceComponent>(TEXT("AttackTraceComponent"));
+	AttackAreaComponent = CreateDefaultSubobject<UTerAttackAreaComponent>(TEXT("AttackAreaComponent"));
+
+	// Keep the legacy subobject FName so existing Blueprint component templates retain identity.
+	LockOnComponent = CreateDefaultSubobject<UTerLockOnComponent>(TEXT("LockOnComponent"));
+	DamageReceiverComponent = CreateDefaultSubobject<UTerPlayerDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
+	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
 
 	// The camera computes its own world transform each frame; the attachment only keeps it with the pawn.
@@ -30,6 +43,11 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 UAbilitySystemComponent* ATerCharacter::GetAbilitySystemComponent() const
 {
 	return GetTerAbilitySystemComponent();
+}
+
+bool ATerCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
+{
+	return DamageReceiverComponent && DamageReceiverComponent->ReceiveCombatHit(Request);
 }
 
 UTerAbilitySystemComponent* ATerCharacter::GetTerAbilitySystemComponent() const
@@ -181,6 +199,9 @@ void ATerCharacter::InitializeAbilitySystem()
 	if (UTerAbilitySystemComponent* AbilitySystemComponent = TerPlayerState->GetTerAbilitySystemComponent())
 	{
 		AbilitySystemComponent->InitAbilityActorInfo(TerPlayerState, this);
+		PoiseComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
+		CombatComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
+		DamageReceiverComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 		TerPlayerState->GrantAbilitySets();
 	}
 
@@ -193,6 +214,9 @@ void ATerCharacter::InitializeAbilitySystem()
 void ATerCharacter::UninitializeAbilitySystem()
 {
 	UTerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent();
+	DamageReceiverComponent->UninitializeFromAbilitySystem();
+	CombatComponent->UninitializeFromAbilitySystem();
+	PoiseComponent->UninitializeFromAbilitySystem();
 
 	// Another pawn may already have become the avatar.
 	if (!AbilitySystemComponent || AbilitySystemComponent->GetAvatarActor() != this)

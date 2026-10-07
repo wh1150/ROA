@@ -9,6 +9,9 @@
 #include "Boss/BossPatternData.h"
 #include "Boss/BossPatternSelectorComponent.h"
 #include "Boss/Data/BossBalanceData.h"
+#include "Combat/Component/TerCombatComponent.h"
+#include "Combat/Component/TerMonsterDamageReceiverComponent.h"
+#include "Combat/Component/TerPoiseComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "MotionWarpingComponent.h"
 #include "AI/Combat/AIAttackTraceComponent.h"
@@ -24,6 +27,9 @@ ABossBaseCharacter::ABossBaseCharacter()
 	MotionWarping = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarping"));
 	AttackTrace = CreateDefaultSubobject<UAIAttackTraceComponent>(TEXT("AIAttackTrace"));
 	Armor = CreateDefaultSubobject<UBossArmorComponent>(TEXT("Armor"));
+	DamageReceiverComponent = CreateDefaultSubobject<UTerMonsterDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
+	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
+	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
 	// 이동은 캡슐, 피격은 파생 AI에 배치한 단순 Hurtbox만 사용한다.
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_GameTraceChannel4, ECR_Ignore);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
@@ -37,6 +43,21 @@ ABossBaseCharacter::ABossBaseCharacter()
 UAbilitySystemComponent* ABossBaseCharacter::GetAbilitySystemComponent() const
 {
 	return AbilitySystemComponent;
+}
+
+bool ABossBaseCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
+{
+	return DamageReceiverComponent && DamageReceiverComponent->ReceiveCombatHit(Request);
+}
+
+bool ABossBaseCharacter::IsDead() const
+{
+	return CombatComponent && CombatComponent->IsDead();
+}
+
+bool ABossBaseCharacter::IsStaggered() const
+{
+	return CombatComponent && CombatComponent->IsStaggered();
 }
 
 const FBossBalanceTableRow* ABossBaseCharacter::GetBalanceValues() const
@@ -58,7 +79,7 @@ void ABossBaseCharacter::SetAttackTracking(bool bEnabled)
 
 void ABossBaseCharacter::TrackAttackTarget(float TargetYaw, float DefaultTurnSpeed, float DeltaSeconds)
 {
-	if (!bTrackingAttackTarget || bDead || bStaggered) { return; }
+	if (!bTrackingAttackTarget || IsDead() || IsStaggered()) { return; }
 	const float Speed = TrackingTurnSpeed >= 0.0f ? TrackingTurnSpeed : DefaultTurnSpeed;
 	const float Limit = FMath::Min(FMath::Max(0.0f, Speed * DeltaSeconds), FMath::Max(0.0f, TrackingMaxAngle - TrackingAngleUsed));
 	FRotator Rotation = GetActorRotation();
@@ -84,6 +105,10 @@ void ABossBaseCharacter::BeginPlay()
 		Armor->InitArmor(Values.WeakArmor, Values.StrongArmor, Values.SpecialArmor, Values.ArmorDamageReduction / 100.0f);
 	}
 	AbilitySystemComponent->InitAbilityActorInfo(this, this);
+	PoiseComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
+	CombatComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
+	DamageReceiverComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
+	CombatComponent->OnReactionRequested.AddDynamic(this, &ThisClass::HandleCombatReaction);
 	if (!HasAuthority())
 	{
 		return;
@@ -110,27 +135,16 @@ void ABossBaseCharacter::BeginPlay()
 		AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(StaggerAbilityClass, 1, INDEX_NONE, this));
 	}
 
-	HealthChangedHandle = AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(UBossAttributeSet::GetHealthAttribute())
-		.AddUObject(this, &ThisClass::OnHealthChanged);
-	PoiseChangedHandle = AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(UBossAttributeSet::GetPoiseAttribute())
-		.AddUObject(this, &ThisClass::OnPoiseChanged);
 	AbilityEndedHandle = AbilitySystemComponent->OnAbilityEnded.AddUObject(this, &ThisClass::OnAbilityEnded);
-
-	if (Attributes->GetHealth() <= 0.0f)
-	{
-		Die();
-	}
-	else if (Attributes->GetPoise() <= 0.0f)
-	{
-		BeginStagger();
-	}
 }
 
 void ABossBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	AttackTrace->EndAttack();
-	AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(UBossAttributeSet::GetHealthAttribute()).Remove(HealthChangedHandle);
-	AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(UBossAttributeSet::GetPoiseAttribute()).Remove(PoiseChangedHandle);
+	DamageReceiverComponent->UninitializeFromAbilitySystem();
+	CombatComponent->OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleCombatReaction);
+	CombatComponent->UninitializeFromAbilitySystem();
+	PoiseComponent->UninitializeFromAbilitySystem();
 	AbilitySystemComponent->OnAbilityEnded.Remove(AbilityEndedHandle);
 	AbilitySystemComponent->CancelAllAbilities();
 	Super::EndPlay(EndPlayReason);
@@ -138,7 +152,7 @@ void ABossBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 bool ABossBaseCharacter::ActivatePattern(UBossPatternData* Pattern, FGameplayAbilitySpecHandle& OutHandle)
 {
-	if (!HasAuthority() || bDead || bStaggered || !Pattern || !Pattern->AbilityClass || ActivePatternHandle.IsValid()
+	if (!HasAuthority() || IsDead() || IsStaggered() || !Pattern || !Pattern->AbilityClass || ActivePatternHandle.IsValid()
 		|| !PatternSelector->IsPatternCooldownReady(Pattern))
 	{
 		return false;
@@ -183,22 +197,16 @@ void ABossBaseCharacter::OnAbilityEnded(const FAbilityEndedData& Data)
 	}
 }
 
-void ABossBaseCharacter::OnHealthChanged(const FOnAttributeChangeData& Data)
+void ABossBaseCharacter::HandleCombatReaction(
+	const ETerCombatReaction Reaction,
+	const FVector AttackDirection)
 {
-	if (Data.NewValue <= 0.0f)
+	(void)AttackDirection;
+	if (Reaction == ETerCombatReaction::Death)
 	{
 		Die();
 	}
-}
-
-void ABossBaseCharacter::OnPoiseChanged(const FOnAttributeChangeData& Data)
-{
-	// HP와 Poise가 같은 GE에서 감소한 경우 사망을 경직보다 우선한다.
-	if (Attributes->GetHealth() <= 0.0f)
-	{
-		Die();
-	}
-	else if (Data.NewValue <= 0.0f)
+	else if (Reaction == ETerCombatReaction::PoiseBroken || Reaction == ETerCombatReaction::ArmorDepleted)
 	{
 		BeginStagger();
 	}
@@ -206,11 +214,10 @@ void ABossBaseCharacter::OnPoiseChanged(const FOnAttributeChangeData& Data)
 
 void ABossBaseCharacter::BeginStagger()
 {
-	if (bDead || bStaggered)
+	if (IsDead() || !IsStaggered())
 	{
 		return;
 	}
-	bStaggered = true;
 	AbilitySystemComponent->AddLooseGameplayTag(BossGameplayTags::State_Staggered);
 	bTrackingAttackTarget = false;
 	if (ActivePatternHandle.IsValid())
@@ -222,7 +229,7 @@ void ABossBaseCharacter::BeginStagger()
 		AI->StopMovement();
 	}
 	OnStaggerStarted();
-	if (!bStaggered || bDead)
+	if (!IsStaggered() || IsDead())
 	{
 		return;
 	}
@@ -241,32 +248,27 @@ void ABossBaseCharacter::BeginStagger()
 
 void ABossBaseCharacter::FinishStagger()
 {
-	if (!HasAuthority() || bDead || !bStaggered || ActiveStaggerHandle.IsValid())
+	if (!HasAuthority() || IsDead() || !IsStaggered() || ActiveStaggerHandle.IsValid())
 	{
 		return;
 	}
-	AbilitySystemComponent->SetNumericAttributeBase(UBossAttributeSet::GetPoiseAttribute(), Attributes->GetMaxPoise());
-	bStaggered = false;
+	CombatComponent->FinishReaction();
 	AbilitySystemComponent->RemoveLooseGameplayTag(BossGameplayTags::State_Staggered);
 }
 
 void ABossBaseCharacter::Die()
 {
-	if (bDead)
+	if (!IsDead() || AbilitySystemComponent->HasMatchingGameplayTag(BossGameplayTags::State_Dead))
 	{
 		return;
 	}
-	bDead = true;
 	AttackTrace->EndAttack();
-	if (bStaggered)
+	if (AbilitySystemComponent->HasMatchingGameplayTag(BossGameplayTags::State_Staggered))
 	{
-		bStaggered = false;
 		AbilitySystemComponent->RemoveLooseGameplayTag(BossGameplayTags::State_Staggered);
 	}
 	bTrackingAttackTarget = false;
 	AbilitySystemComponent->AddLooseGameplayTag(BossGameplayTags::State_Dead);
-	AbilitySystemComponent->CancelAllAbilities();
-	GetCharacterMovement()->DisableMovement();
 	if (ABossAIController* AI = Cast<ABossAIController>(GetController()))
 	{
 		AI->EndCombat();

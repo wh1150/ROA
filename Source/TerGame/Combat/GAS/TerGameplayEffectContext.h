@@ -1,0 +1,77 @@
+#pragma once
+
+#include "GameplayEffectTypes.h"
+#include "TerGameplayEffectContext.generated.h"
+
+/** Optional replicated metadata that identifies an effect as one confirmed combat hit. */
+USTRUCT()
+struct TERGAME_API FTerCombatHitData
+{
+	GENERATED_BODY()
+
+	bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
+
+	void SetHitId(const FName InHitId) { HitId = InHitId; }
+	FName GetHitId() const { return HitId; }
+
+	void SetAttackDirection(const FVector& InAttackDirection);
+	FVector GetAttackDirection() const { return AttackDirection; }
+
+	void SetCanBeGuarded(const bool bInCanBeGuarded) { bCanBeGuarded = bInCanBeGuarded; }
+	bool CanBeGuarded() const { return bCanBeGuarded; }
+
+private:
+	UPROPERTY()
+	FName HitId = NAME_None;
+
+	UPROPERTY()
+	FVector_NetQuantizeNormal AttackDirection = FVector::ZeroVector;
+
+	UPROPERTY()
+	bool bCanBeGuarded = false;
+};
+
+template<>
+struct TStructOpsTypeTraits<FTerCombatHitData> : public TStructOpsTypeTraitsBase2<FTerCombatHitData>
+{
+	enum
+	{
+		WithNetSerializer = true
+	};
+};
+
+/** Project-wide effect context with optional payloads for specialized gameplay flows. */
+USTRUCT()
+struct TERGAME_API FTerGameplayEffectContext : public FGameplayEffectContext
+{
+	GENERATED_BODY()
+
+	virtual UScriptStruct* GetScriptStruct() const override;
+	virtual FGameplayEffectContext* Duplicate() const override;
+	virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
+
+	void SetCombatHitData(const FTerCombatHitData& InCombatHitData);
+	void ClearCombatHitData();
+	bool HasCombatHitData() const { return bHasCombatHitData; }
+	const FTerCombatHitData* GetCombatHitData() const;
+
+	static FTerGameplayEffectContext* Extract(FGameplayEffectContextHandle& Handle);
+	static const FTerGameplayEffectContext* Extract(const FGameplayEffectContextHandle& Handle);
+
+private:
+	UPROPERTY()
+	FTerCombatHitData CombatHitData;
+
+	UPROPERTY()
+	bool bHasCombatHitData = false;
+};
+
+template<>
+struct TStructOpsTypeTraits<FTerGameplayEffectContext> : public TStructOpsTypeTraitsBase2<FTerGameplayEffectContext>
+{
+	enum
+	{
+		WithCopy = true,
+		WithNetSerializer = true
+	};
+};

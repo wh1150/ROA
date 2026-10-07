@@ -7,6 +7,7 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(Input_LockOn, "Ter.Player.Input.LockOn");
 	UE_DEFINE_GAMEPLAY_TAG(Input_Scan, "Ter.Player.Input.Scan");
 	UE_DEFINE_GAMEPLAY_TAG(Input_Dash, "Ter.Player.Input.Dash");
+	UE_DEFINE_GAMEPLAY_TAG(Input_Jump, "Ter.Player.Input.Jump");
 
 	UE_DEFINE_GAMEPLAY_TAG(Message_CombatState, "Ter.Player.Message.CombatState");
 	

@@ -43,7 +43,7 @@ public:
 	float MaxHealth = 100.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat Test")
-	bool bParryTestMode = false;
+	bool bPerfectGuardTestMode = false;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category="Combat Test")
 	float Health = 100.0f;
@@ -52,7 +52,7 @@ public:
 	int32 DamageHitCount = 0;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category="Combat Test")
-	int32 ParryCount = 0;
+	int32 PerfectGuardCount = 0;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category="Combat Test")
 	FName LastHitId;
@@ -73,8 +73,8 @@ protected:
 
 private:
 	UFUNCTION()
-	void ReceiveTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeParried);
-	void ReportTraceHit(FName HitId, bool bCanBeParried, float PreviousHealth, FString Pattern);
+	void ReceiveTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded);
+	void ReportTraceHit(FName HitId, bool bCanBeGuarded, float PreviousHealth, FString Pattern);
 	void ReceiveDamageEffect(UAbilitySystemComponent* Source, const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle);
 	void UpdateStatusText();
 	TWeakObjectPtr<UAIAttackTraceComponent> BoundTrace;

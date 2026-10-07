@@ -46,8 +46,9 @@ struct FTerSugetPresentation
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Presentation")
 	TObjectPtr<UAnimSequence> ThirdAnimation;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Presentation", meta=(ClampMin="1"))
-	int32 Emotion = 1;
+	// --- BP: Face 라이브러리 Expressions의 이름. None이면 현재 표정을 유지한다.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Presentation")
+	FName ExpressionName = NAME_None;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTerSugetServiceResponse, ETerCompanionService, Service,
@@ -81,13 +82,6 @@ public:
 	/** Apply editable appearance settings without modifying shared material assets. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Suget|Appearance")
 	void ApplyAppearance();
-
-	/** One-based demo indices. Suget's additional index 11 combines eyes 7 with mouth 2. */
-	UFUNCTION(BlueprintCallable, Category="Ter|Suget|Appearance")
-	void SetEmotionIndex(int32 NewEmotionIndex);
-
-	UFUNCTION(BlueprintCallable, Category="Ter|Suget|Appearance")
-	void SetMouthSpeaking(bool bNewMouthSpeaking);
 
 	UFUNCTION(BlueprintPure, Category="Ter|Suget|Presentation")
 	ETerSugetPresentationState GetPresentationState() const { return PresentationState; }
@@ -136,15 +130,6 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Suget|Visual")
 	TObjectPtr<USkeletalMeshComponent> SugetMesh;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Suget|Visual")
-	TObjectPtr<UStaticMeshComponent> SugetEyes;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Suget|Visual")
-	TObjectPtr<UStaticMeshComponent> SugetMouth;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Suget|Visual")
-	TObjectPtr<UStaticMeshComponent> SugetSpeech;
-
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Suget|Scan")
 	TObjectPtr<UTerScanComponent> ScanComponent;
 
@@ -172,15 +157,6 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Appearance")
 	FVector2D DecalTiling = FVector2D(1.0f, 1.0f);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Appearance", meta=(ClampMin="1"))
-	int32 EmotionIndex = 1;
-
-	/** Vertical UV offset for expression 9's eyes only. Positive values move the artwork down. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Appearance", meta=(ClampMin="-0.25", ClampMax="0.25"))
-	float Emotion9EyeVerticalOffset = 0.04f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Appearance", meta=(DisplayName="Mouth Speak"))
-	bool bMouthSpeaking = false;
 
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -217,6 +193,8 @@ private:
 	FRotator GetLeaderFacingRotation() const;
 	FVector GetFollowLocation() const;
 	bool IsInsideFollowHoldArea() const;
+	void UpdateFollowArrival(float DeltaSeconds, const FVector& FollowLocation);
+	void UpdateFollowHover(float DeltaSeconds);
 	FVector GetCurrentInterestLocation() const;
 
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow")
@@ -224,12 +202,26 @@ private:
 
 	/** Half-size of the rear waiting box; centered at FollowOffset X/Z and the player's lateral center. */
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="0.0", Units="cm"))
-	FVector FollowHoldHalfExtent = FVector(80.0f, 180.0f, 35.0f);
+	FVector FollowHoldHalfExtent = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="1.0", Units="cm"))
+	float FollowBrakingDistance = 250.0f;
+
+	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="1.0", Units="cm"))
+	float FollowOvershootDistance = 30.0f;
+
+	/** Visual-only world-space amplitudes; collision and waiting-area checks do not bob. */
+	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="0.0", Units="cm"))
+	FVector FollowHoverAmplitude = FVector(3.0f, 3.0f, 5.0f);
 
 	float FollowSpeed = 700.0f;
 
 	/** Within this horizontal player distance, share their animated heading even while following. */
 	float ShareLeaderFacingDistance = 400.0f;
+
+	/** Smoothly turn toward the player's heading after entering the nearby follow area. */
+	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="0.1"))
+	float FollowFacingInterpSpeed = 1.5f;
 
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="0.0"))
 	float CatchUpSpeed = 520.0f;
@@ -325,6 +317,13 @@ private:
 	FString CoverValidationStatus = TEXT("NO COVER");
 	double CoverInvalidSince = -1.0;
 	FRotator DefaultVisualRelativeRotation = FRotator::ZeroRotator;
+	FVector DefaultVisualRelativeLocation = FVector::ZeroVector;
+	float FollowHoverWeight = 0.0f;
+	enum class EFollowArrivalPhase : uint8 { None, Passing, Returning };
+	EFollowArrivalPhase FollowArrivalPhase = EFollowArrivalPhase::None;
+	FVector FollowArrivalAnchor = FVector::ZeroVector;
+	FVector FollowOvershootGoal = FVector::ZeroVector;
+	float FollowArrivalElapsed = 0.0f;
 	float InterestOrbitAngle = 0.0f;
 	float CurrentInterestHeight = 0.0f;
 	float CoverPeekSide = 0.0f;

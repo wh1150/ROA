@@ -13,7 +13,7 @@ class USkeletalMeshComponent;
 enum class EVisibilityBasedAnimTickOption : uint8;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FAIAttackTraceHitDelegate, const FHitResult&, Hit,
-	FName, HitId, bool, bCanBeParried);
+	FName, HitId, bool, bCanBeGuarded);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FAIAttackTraceWindowDelegate, bool, bActive);
 
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
@@ -48,7 +48,7 @@ public:
 	bool IsTracing() const { return bTracing; }
 
 	UFUNCTION(BlueprintPure, Category="AI|Attack Trace")
-	bool IsCurrentTraceParryable() const { return bTracing && TraceData && TraceData->bCanBeParried; }
+	bool IsCurrentTraceGuardable() const { return bTracing && TraceData && TraceData->bCanBeGuarded; }
 
 	UPROPERTY(BlueprintAssignable, Category="AI|Attack Trace")
 	FAIAttackTraceHitDelegate OnTraceHit;

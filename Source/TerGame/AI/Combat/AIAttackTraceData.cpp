@@ -15,7 +15,7 @@ bool FAIAttackTracePart::IsConfigurationValid() const
 
 bool UAIAttackTraceData::IsTraceConfigurationValid() const
 {
-	if (Parts.IsEmpty() || TraceChannel >= ECC_OverlapAll_Deprecated) { return false; }
+	if (Parts.IsEmpty()) { return false; }
 	int32 QueryCount = 0;
 	for (const FAIAttackTracePart& Part : Parts)
 	{
@@ -72,10 +72,6 @@ EDataValidationResult UAIAttackTraceData::IsDataValid(FDataValidationContext& Co
 	if (QueryCount > 32)
 	{
 		Context.AddError(NSLOCTEXT("AIAttackTrace", "Samples", "All parts together may use at most 32 sweep queries."));
-	}
-	if (TraceChannel >= ECC_OverlapAll_Deprecated)
-	{
-		Context.AddError(NSLOCTEXT("AIAttackTrace", "Channel", "Select a valid collision channel."));
 	}
 	return Context.GetNumErrors() > 0 || SuperResult == EDataValidationResult::Invalid
 		? EDataValidationResult::Invalid : EDataValidationResult::Valid;

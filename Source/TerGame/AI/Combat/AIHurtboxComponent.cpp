@@ -9,9 +9,9 @@ UAIHurtboxComponent::UAIHurtboxComponent(const FObjectInitializer& ObjectInitial
 	SetCanEverAffectNavigation(false);
 	SetSimulatePhysics(false);
 	SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	SetCollisionObjectType(ECC_GameTraceChannel6);
 	SetCollisionResponseToAllChannels(ECR_Ignore);
-	SetCollisionResponseToChannel(ECC_GameTraceChannel4, ECR_Overlap);
-	SetCollisionResponseToChannel(ECC_Visibility, ECR_Overlap);
+	SetCollisionResponseToChannel(ECC_GameTraceChannel7, ECR_Overlap);
 }
 
 EAIHitRegion UAIHurtboxComponent::GetHitRegion(const FHitResult& Hit)

@@ -1,4 +1,4 @@
-#include "Player/Component/TerCombatComponent.h"
+#include "Player/Component/TerLockOnComponent.h"
 
 #include "Camera/TerCameraMode_LockOn.h"
 #include "Components/CapsuleComponent.h"
@@ -6,7 +6,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 
-UTerCombatComponent::UTerCombatComponent()
+UTerLockOnComponent::UTerLockOnComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
@@ -14,7 +14,7 @@ UTerCombatComponent::UTerCombatComponent()
 	LockOnCameraModeClass = UTerCameraMode_LockOn::StaticClass();
 }
 
-void UTerCombatComponent::ToggleLockOn()
+void UTerLockOnComponent::ToggleLockOn()
 {
 	if (IsLockedOn())
 	{
@@ -26,7 +26,7 @@ void UTerCombatComponent::ToggleLockOn()
 	}
 }
 
-bool UTerCombatComponent::StartLockOn()
+bool UTerLockOnComponent::StartLockOn()
 {
 	AActor* NewTarget = FindBestTarget();
 	if (!NewTarget)
@@ -47,7 +47,7 @@ bool UTerCombatComponent::StartLockOn()
 	return true;
 }
 
-void UTerCombatComponent::EndLockOn()
+void UTerLockOnComponent::EndLockOn()
 {
 	if (UTerCameraComponent* CameraComponent = UTerCameraComponent::FindCameraComponent(GetOwner()))
 	{
@@ -59,7 +59,7 @@ void UTerCombatComponent::EndLockOn()
 	SetLockOnTarget(nullptr);
 }
 
-bool UTerCombatComponent::GetLockOnTargetLocation(FVector& OutLocation) const
+bool UTerLockOnComponent::GetLockOnTargetLocation(FVector& OutLocation) const
 {
 	const AActor* Target = LockOnTarget.Get();
 	if (!Target)
@@ -71,7 +71,7 @@ bool UTerCombatComponent::GetLockOnTargetLocation(FVector& OutLocation) const
 	return true;
 }
 
-bool UTerCombatComponent::RequestSwitchLockOnTarget(const FVector2D& ScreenDirection)
+bool UTerLockOnComponent::RequestSwitchLockOnTarget(const FVector2D& ScreenDirection)
 {
 	const AActor* CurrentTarget = LockOnTarget.Get();
 	const FVector2D Direction = ScreenDirection.GetSafeNormal();
@@ -132,7 +132,7 @@ bool UTerCombatComponent::RequestSwitchLockOnTarget(const FVector2D& ScreenDirec
 	return true;
 }
 
-void UTerCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+void UTerLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
@@ -158,19 +158,19 @@ void UTerCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	}
 }
 
-void UTerCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+void UTerLockOnComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	EndLockOn();
 
 	Super::EndPlay(EndPlayReason);
 }
 
-bool UTerCombatComponent::IsLockOnCandidate(const AActor* Actor) const
+bool UTerLockOnComponent::IsLockOnCandidate(const AActor* Actor) const
 {
 	return IsValid(Actor) && Actor != GetOwner() && Actor->IsA<APawn>();
 }
 
-FVector UTerCombatComponent::GetTargetPoint(const AActor* Actor) const
+FVector UTerLockOnComponent::GetTargetPoint(const AActor* Actor) const
 {
 	if (const ACharacter* Character = Cast<ACharacter>(Actor))
 	{
@@ -181,13 +181,13 @@ FVector UTerCombatComponent::GetTargetPoint(const AActor* Actor) const
 	return Actor->GetActorLocation();
 }
 
-APlayerController* UTerCombatComponent::GetOwningPlayerController() const
+APlayerController* UTerLockOnComponent::GetOwningPlayerController() const
 {
 	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
 	return OwnerPawn ? OwnerPawn->GetController<APlayerController>() : nullptr;
 }
 
-bool UTerCombatComponent::ProjectToScreen(const FVector& WorldLocation, FVector2D& OutScreenPosition, FVector2D& OutViewportSize) const
+bool UTerLockOnComponent::ProjectToScreen(const FVector& WorldLocation, FVector2D& OutScreenPosition, FVector2D& OutViewportSize) const
 {
 	const APlayerController* PlayerController = GetOwningPlayerController();
 	if (!PlayerController || !PlayerController->ProjectWorldLocationToScreen(WorldLocation, OutScreenPosition, true))
@@ -202,7 +202,7 @@ bool UTerCombatComponent::ProjectToScreen(const FVector& WorldLocation, FVector2
 	return ViewportX > 0 && ViewportY > 0;
 }
 
-AActor* UTerCombatComponent::FindBestTarget() const
+AActor* UTerLockOnComponent::FindBestTarget() const
 {
 	const AActor* Owner = GetOwner();
 	if (!Owner)
@@ -252,7 +252,7 @@ AActor* UTerCombatComponent::FindBestTarget() const
 	return BestTarget;
 }
 
-void UTerCombatComponent::SetLockOnTarget(AActor* NewTarget)
+void UTerLockOnComponent::SetLockOnTarget(AActor* NewTarget)
 {
 	if (LockOnTarget.Get() == NewTarget)
 	{

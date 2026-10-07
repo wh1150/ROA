@@ -34,7 +34,37 @@ EBossArmorType UBossArmorComponent::GetArmorTypeForAttack(ETerAttackInput Input,
 
 float UBossArmorComponent::ResolveHit(EBossArmorType ArmorType, int32 BreakCount, float RawDamage)
 {
-	const float Damage = RawDamage * (1.0f - GetDamageReduction());
+	const float Damage = MitigateDamage(RawDamage);
+	BreakArmor(ArmorType, BreakCount);
+	return Damage;
+}
+
+float UBossArmorComponent::MitigateDamage(const float RawDamage) const
+{
+	return FMath::Max(0.0f, RawDamage) * (1.0f - GetDamageReduction());
+}
+
+bool UBossArmorComponent::ApplyArmorDamage(const int32 Weak, const int32 Strong, const int32 Special)
+{
+	return BreakArmor(EBossArmorType::Weak, Weak)
+		+ BreakArmor(EBossArmorType::Strong, Strong)
+		+ BreakArmor(EBossArmorType::Special, Special) > 0;
+}
+
+bool UBossArmorComponent::HasAnyArmor() const
+{
+	for (const int32 Armor : CurrentArmor)
+	{
+		if (Armor > 0)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+int32 UBossArmorComponent::BreakArmor(const EBossArmorType ArmorType, const int32 BreakCount)
+{
 	int32& Armor = CurrentArmor[static_cast<uint8>(ArmorType)];
 	const int32 Broken = FMath::Min(Armor, FMath::Max(0, BreakCount));
 	if (Broken > 0)
@@ -42,7 +72,7 @@ float UBossArmorComponent::ResolveHit(EBossArmorType ArmorType, int32 BreakCount
 		Armor -= Broken;
 		OnArmorChanged.Broadcast(ArmorType, Armor);
 	}
-	return Damage;
+	return Broken;
 }
 
 float UBossArmorComponent::GetDamageReduction() const

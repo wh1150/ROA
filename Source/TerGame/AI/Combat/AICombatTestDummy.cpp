@@ -26,8 +26,9 @@ AAICombatTestDummy::AAICombatTestDummy()
 	SetRootComponent(HitBox);
 	HitBox->SetBoxExtent(FVector(50.0f));
 	HitBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	HitBox->SetCollisionObjectType(ECC_GameTraceChannel5);
 	HitBox->SetCollisionResponseToAllChannels(ECR_Ignore);
-	HitBox->SetCollisionResponseToChannel(ECC_GameTraceChannel4, ECR_Overlap);
+	HitBox->SetCollisionResponseToChannel(ECC_GameTraceChannel7, ECR_Overlap);
 	HitBox->SetGenerateOverlapEvents(false);
 	HitBox->SetCanEverAffectNavigation(false);
 	Cube = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Cube"));
@@ -96,10 +97,10 @@ void AAICombatTestDummy::ResetTest()
 	Health = FMath::Max(1.0f, MaxHealth);
 	if (AbilitySystem && AbilitySystem->GetAvatarActor())
 	{
-		AbilitySystem->SetLooseGameplayTagCount(TAG_Combat_State_Parrying, bParryTestMode ? 1 : 0);
+		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_PerfectGuard, bPerfectGuardTestMode ? 1 : 0);
 	}
 	DamageHitCount = 0;
-	ParryCount = 0;
+	PerfectGuardCount = 0;
 	LastHitId = NAME_None;
 	if (GetWorld()) { GetWorld()->GetTimerManager().ClearTimer(FeedbackTimer); }
 	UpdateStatusText();
@@ -107,8 +108,8 @@ void AAICombatTestDummy::ResetTest()
 
 void AAICombatTestDummy::UpdateStatusText()
 {
-	StatusText->SetText(FText::FromString(FString::Printf(TEXT("HP %.0f / %.0f\nHits %d | Parries %d\nParry test: %s"),
-		Health, MaxHealth, DamageHitCount, ParryCount, bParryTestMode ? TEXT("ON") : TEXT("OFF"))));
+	StatusText->SetText(FText::FromString(FString::Printf(TEXT("HP %.0f / %.0f\nHits %d | Perfect Guards %d\nPerfect Guard test: %s"),
+		Health, MaxHealth, DamageHitCount, PerfectGuardCount, bPerfectGuardTestMode ? TEXT("ON") : TEXT("OFF"))));
 	StatusText->SetTextRenderColor(FColor::White);
 }
 
@@ -138,7 +139,7 @@ void AAICombatTestDummy::StartBossTest()
 	Controller->StartCombat(this);
 }
 
-void AAICombatTestDummy::ReceiveTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeParried)
+void AAICombatTestDummy::ReceiveTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded)
 {
 	if (Hit.GetActor() != this) { return; }
 	const float PreviousHealth = Health;
@@ -152,19 +153,19 @@ void AAICombatTestDummy::ReceiveTraceHit(const FHitResult& Hit, FName HitId, boo
 	}
 	// The ability applies its GE later in this broadcast. Read the result next tick.
 	GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this,
-		[this, HitId, bCanBeParried, PreviousHealth, Pattern]() { ReportTraceHit(HitId, bCanBeParried, PreviousHealth, Pattern); }));
+		[this, HitId, bCanBeGuarded, PreviousHealth, Pattern]() { ReportTraceHit(HitId, bCanBeGuarded, PreviousHealth, Pattern); }));
 }
 
-void AAICombatTestDummy::ReportTraceHit(FName HitId, bool bCanBeParried, float PreviousHealth, FString Pattern)
+void AAICombatTestDummy::ReportTraceHit(FName HitId, bool bCanBeGuarded, float PreviousHealth, FString Pattern)
 {
 	LastHitId = HitId;
-	const bool bParried = bCanBeParried && AbilitySystem->HasMatchingGameplayTag(TAG_Combat_State_Parrying);
-	if (bParried) { ++ParryCount; }
+	const bool bPerfectGuarded = bCanBeGuarded && AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_PerfectGuard);
+	if (bPerfectGuarded) { ++PerfectGuardCount; }
 	else if (PreviousHealth > Health) { ++DamageHitCount; }
-	const FColor Color = bParried ? FColor::Green : FColor::Red;
-	const FString Message = FString::Printf(TEXT("[AICombatTest] %s | %s | HitId=%s | t=%.3f | CanParry=%d | %s | Damage=%.0f | HP=%.0f/%.0f | Hits=%d Parries=%d"),
-		*GetName(), *Pattern, *HitId.ToString(), GetWorld()->GetTimeSeconds(), bCanBeParried,
-		bParried ? TEXT("PARRY") : TEXT("HIT"), PreviousHealth - Health, Health, MaxHealth, DamageHitCount, ParryCount);
+	const FColor Color = bPerfectGuarded ? FColor::Green : FColor::Red;
+	const FString Message = FString::Printf(TEXT("[AICombatTest] %s | %s | HitId=%s | t=%.3f | CanGuard=%d | %s | Damage=%.0f | HP=%.0f/%.0f | Hits=%d PerfectGuards=%d"),
+		*GetName(), *Pattern, *HitId.ToString(), GetWorld()->GetTimeSeconds(), bCanBeGuarded,
+		bPerfectGuarded ? TEXT("PERFECT GUARD") : TEXT("HIT"), PreviousHealth - Health, Health, MaxHealth, DamageHitCount, PerfectGuardCount);
 	UE_LOG(LogTemp, Log, TEXT("%s"), *Message);
 	if (GEngine) { GEngine->AddOnScreenDebugMessage(uint64(GetUniqueID()), 4.0f, Color, Message); }
 	UpdateStatusText();

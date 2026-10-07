@@ -2,6 +2,8 @@
 
 #include "GameFramework/Character.h"
 #include "AbilitySystemInterface.h"
+#include "Combat/Component/TerCombatComponent.h"
+#include "Combat/Damage/TerDamageable.h"
 #include "GameplayAbilitySpec.h"
 #include "Engine/DataTable.h"
 #include "BossBaseCharacter.generated.h"
@@ -14,19 +16,22 @@ class UBossPatternData;
 class UMotionWarpingComponent;
 class UAIAttackTraceComponent;
 class UBossArmorComponent;
+class UTerDamageReceiverComponent;
+class UTerPoiseComponent;
 struct FBossBalanceTableRow;
 struct FOnAttributeChangeData;
 struct FAbilityEndedData;
 
 // 보스 한 개체의 생명주기와 GAS를 소유한다. 모델/패턴은 파생 BP에서 설정한다.
 UCLASS(Abstract, Blueprintable)
-class TERGAME_API ABossBaseCharacter : public ACharacter, public IAbilitySystemInterface
+class TERGAME_API ABossBaseCharacter : public ACharacter, public IAbilitySystemInterface, public ITerDamageable
 {
 	GENERATED_BODY()
 
 public:
 	ABossBaseCharacter();
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
+	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -49,6 +54,15 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
 	TObjectPtr<UBossArmorComponent> Armor;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
+	TObjectPtr<UTerDamageReceiverComponent> DamageReceiverComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
+	TObjectPtr<UTerPoiseComponent> PoiseComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
+	TObjectPtr<UTerCombatComponent> CombatComponent;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
 	TObjectPtr<UTerAbilitySet> InitialAbilitySet;
 
@@ -69,10 +83,10 @@ public:
 	TSubclassOf<UGameplayAbility> StaggerAbilityClass;
 
 	UFUNCTION(BlueprintPure, Category="Boss")
-	bool IsDead() const { return bDead; }
+	bool IsDead() const;
 
 	UFUNCTION(BlueprintPure, Category="Boss")
-	bool IsStaggered() const { return bStaggered; }
+	bool IsStaggered() const;
 
 	UFUNCTION(BlueprintPure, Category="Boss")
 	bool IsTrackingAttackTarget() const { return bTrackingAttackTarget; }
@@ -97,19 +111,16 @@ public:
 	bool WasLastPatternCancelled() const { return bLastPatternCancelled; }
 
 private:
-	void OnHealthChanged(const FOnAttributeChangeData& Data);
-	void OnPoiseChanged(const FOnAttributeChangeData& Data);
+	UFUNCTION()
+	void HandleCombatReaction(ETerCombatReaction Reaction, FVector AttackDirection);
+
 	void OnAbilityEnded(const FAbilityEndedData& Data);
 	void BeginStagger();
 	void Die();
 
-	FDelegateHandle HealthChangedHandle;
-	FDelegateHandle PoiseChangedHandle;
 	FDelegateHandle AbilityEndedHandle;
 	FGameplayAbilitySpecHandle ActivePatternHandle;
 	FGameplayAbilitySpecHandle ActiveStaggerHandle;
-	bool bDead = false;
-	bool bStaggered = false;
 	bool bTrackingAttackTarget = false;
 	bool bLastPatternCancelled = false;
 	float TrackingTurnSpeed = -1.0f;

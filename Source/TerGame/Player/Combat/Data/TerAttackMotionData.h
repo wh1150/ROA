@@ -26,10 +26,26 @@ public:
 	float DamageMultiplier = 1.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack", meta=(ClampMin="0"))
+	float PoiseMultiplier = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack", meta=(ClampMin="0"))
 	float PoiseDamage = 0.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack")
 	TObjectPtr<UAnimMontage> Montage = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack")
+	ETerAttackType AttackType = ETerAttackType::Weak;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack", meta=(ClampMin="1"))
+	int32 AttackIndex = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Weapon Presentation")
+	FName ActionSocketName;
+
+	/** Additional weapon offset in the selected socket's local space. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Weapon Presentation")
+	FTransform ActionRelativeTransform = FTransform::Identity;
 
 	UTerAttackMotionData* CreateRuntimeCopy(UObject* Outer) const;
 };
