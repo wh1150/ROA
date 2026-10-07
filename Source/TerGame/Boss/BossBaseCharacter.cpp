@@ -12,13 +12,17 @@
 #include "Combat/Component/TerCombatComponent.h"
 #include "Combat/Component/TerMonsterDamageReceiverComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
+#include "Character/Movement/TerGroundingCharacterMovementComponent.h"
+#include "Physics/TerPhysics.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "MotionWarpingComponent.h"
 #include "AI/Combat/AIAttackTraceComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 
-ABossBaseCharacter::ABossBaseCharacter()
+ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
+		ACharacter::CharacterMovementComponentName))
 {
 	PrimaryActorTick.bCanEverTick = false;
 	AbilitySystemComponent = CreateDefaultSubobject<UTerAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
@@ -31,7 +35,8 @@ ABossBaseCharacter::ABossBaseCharacter()
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
 	// 이동은 캡슐, 피격은 파생 AI에 배치한 단순 Hurtbox만 사용한다.
-	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_GameTraceChannel4, ECR_Ignore);
+	GetCapsuleComponent()->SetCollisionObjectType(TerObjectType::Enemy);
+	GetCapsuleComponent()->SetCollisionResponseToChannel(TerTraceChannel::Combat, ECR_Ignore);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
 	GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	AIControllerClass = ABossAIController::StaticClass();

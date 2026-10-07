@@ -20,6 +20,7 @@
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/GAS/TerGE_Damage.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Physics/TerPhysics.h"
 
 AAICombatTestDummy::AAICombatTestDummy()
 {
@@ -29,9 +30,9 @@ AAICombatTestDummy::AAICombatTestDummy()
 	SetRootComponent(HitBox);
 	HitBox->SetBoxExtent(FVector(50.0f));
 	HitBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-	HitBox->SetCollisionObjectType(ECC_GameTraceChannel5);
+	HitBox->SetCollisionObjectType(TerObjectType::Player);
 	HitBox->SetCollisionResponseToAllChannels(ECR_Ignore);
-	HitBox->SetCollisionResponseToChannel(ECC_GameTraceChannel7, ECR_Overlap);
+	HitBox->SetCollisionResponseToChannel(TerObjectType::Attack, ECR_Overlap);
 	HitBox->SetGenerateOverlapEvents(false);
 	HitBox->SetCanEverAffectNavigation(false);
 	Cube = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Cube"));

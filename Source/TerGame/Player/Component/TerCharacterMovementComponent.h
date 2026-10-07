@@ -1,6 +1,6 @@
 #pragma once
 
-#include "GameFramework/CharacterMovementComponent.h"
+#include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "GameplayTagContainer.h"
 #include "TerCharacterMovementComponent.generated.h"
 
@@ -50,7 +50,7 @@ struct TERGAME_API FTerLocomotionInputState
 
 /** Applies the GASP locomotion policy before CharacterMovement consumes input. */
 UCLASS()
-class TERGAME_API UTerCharacterMovementComponent : public UCharacterMovementComponent
+class TERGAME_API UTerCharacterMovementComponent : public UTerGroundingCharacterMovementComponent
 {
 	GENERATED_BODY()
 

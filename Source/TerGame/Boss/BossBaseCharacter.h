@@ -29,7 +29,7 @@ class TERGAME_API ABossBaseCharacter : public ACharacter, public IAbilitySystemI
 	GENERATED_BODY()
 
 public:
-	ABossBaseCharacter();
+	ABossBaseCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 	virtual void BeginPlay() override;
