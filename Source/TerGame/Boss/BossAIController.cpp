@@ -225,7 +225,8 @@ void ABossAIController::DecideNextAction(bool bForce)
 		DesiredAction = EBossAction::Approach;
 		DecisionReason = TEXT("Preparing reserved pattern distance");
 	}
-	else if (FMath::Abs(AngleToTarget) > GetPendingFacingTolerance())
+	else if ((!PendingAttack || PendingAttack->CanPrepareAtDistance(DistanceToTarget)
+		|| PendingAttack->RequiresAttackPreAlignment()) && FMath::Abs(AngleToTarget) > GetPendingFacingTolerance())
 	{
 		DesiredAction = EBossAction::TurnToTarget;
 		DecisionReason = TEXT("Aligning reserved pattern");

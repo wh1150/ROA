@@ -23,6 +23,7 @@ public class TerEditor : ModuleRules
 			"GameplayTags",
 			"UnrealEd",
 			"GameplayAbilities",
+			"MotionWarping",
 			"Projects"
 		});
 	}

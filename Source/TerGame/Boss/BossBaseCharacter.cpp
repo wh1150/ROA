@@ -52,8 +52,8 @@ void ABossBaseCharacter::ConfigureAttackTracking(float TurnSpeed, float MaxAngle
 
 void ABossBaseCharacter::SetAttackTracking(bool bEnabled)
 {
+	if (bEnabled && !bTrackingAttackTarget) { TrackingAngleUsed = 0.0f; }
 	bTrackingAttackTarget = bEnabled;
-	if (bEnabled) { TrackingAngleUsed = 0.0f; }
 }
 
 void ABossBaseCharacter::TrackAttackTarget(float TargetYaw, float DefaultTurnSpeed, float DeltaSeconds)

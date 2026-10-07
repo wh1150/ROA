@@ -182,10 +182,11 @@ void UBossAttackAbility::PlayPatternMontage(UAnimMontage* Montage, bool bPrepara
 	bPlayingPreparation = bPreparation;
 	PlayingMontage = Montage;
 	AttackPhase = bPreparation ? EBossAttackPhase::Preparation : EBossAttackPhase::Windup;
-	// 루트 회전은 애니메이션이 소유한다. 수동 Yaw 보정을 같은 구간에 겹치지 않는다.
+	bDirectionCommitted = false;
+	// WindupWindows는 첫 타부터 Notify가 추적을 소유한다. 원본 루트 이동/회전은 보존한다.
 	if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo()))
 	{
-		Boss->SetAttackTracking(!bLeapMontage && bTrackDuringWindup && !Montage->HasRootMotion());
+		Boss->SetAttackTracking(RequiresAttackPreAlignment() && CanTrackAttackTarget());
 	}
 
 	UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
@@ -208,7 +209,7 @@ void UBossAttackAbility::StartAttackMontage()
 	if (!Boss || Boss->IsDead() || Boss->IsStaggered()
 		|| (AI && !IsValid(AI->TargetActor))
 		|| (Pattern && AI && (!Pattern->IsInExecutionRange(Offset.Size2D())
-			|| (Pattern->Purpose == EBossPatternPurpose::Attack && FMath::Abs(Angle)
+			|| (Pattern->Purpose == EBossPatternPurpose::Attack && RequiresAttackPreAlignment() && FMath::Abs(Angle)
 				> (Pattern->StartFacingTolerance >= 0.0f ? Pattern->StartFacingTolerance : AI->AttackFacingTolerance)))))
 	{
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
@@ -241,10 +242,31 @@ void UBossAttackAbility::HandleAttackTraceWindow(bool bActive)
 {
 	if (IsActive() && !bEndingAttack && AttackPhase != EBossAttackPhase::Recovery)
 	{
-		AttackPhase = bActive ? EBossAttackPhase::Active : EBossAttackPhase::Windup;
+		LockAttackDirection();
+		AttackPhase = bActive ? EBossAttackPhase::Active : EBossAttackPhase::FollowThrough;
+		// 다음 타의 명시적 선딜만 새 조준을 열 수 있다. 특수 이동은 파생 클래스에서도 잠근다.
+		bDirectionCommitted = bActive;
 		const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
 		bParryWindowOpen = bActive && Boss && Boss->AttackTrace->IsCurrentTraceParryable();
 	}
+}
+
+void UBossAttackAbility::LockAttackDirection()
+{
+	bDirectionCommitted = true;
+	if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo()))
+	{
+		Boss->SetAttackTracking(false);
+	}
+}
+
+bool UBossAttackAbility::CanTrackAttackTarget() const
+{
+	const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
+	return bTrackDuringWindup && !bPlayingPreparation && !bLeapMontage && !bDirectionCommitted
+		&& PlayingMontage && Boss && !Boss->IsDead() && !Boss->IsStaggered() && !Boss->AttackTrace->IsTracing()
+		&& (AttackPhase == EBossAttackPhase::Windup || AttackPhase == EBossAttackPhase::FollowThrough)
+		&& (FacingPolicy == EBossAttackFacingPolicy::WindupWindows || !PlayingMontage->HasRootMotion());
 }
 
 void UBossAttackAbility::OnPreparationCompleted()
@@ -304,20 +326,31 @@ void UBossAttackAbility::OnGameplayEvent(FGameplayEventData EventData)
 	if (EventData.EventTag == BossGameplayTags::Event_Commit || EventData.EventTag == BossGameplayTags::Event_Tracking_End
 		|| EventData.EventTag == BossGameplayTags::Event_Recovery)
 	{
-		if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo()))
-		{
-			Boss->SetAttackTracking(false);
-		}
+		LockAttackDirection();
 	}
-	else if (!bLeapMontage && EventData.EventTag == BossGameplayTags::Event_Tracking_Begin && AttackPhase != EBossAttackPhase::Recovery
-		&& PlayingMontage && !PlayingMontage->HasRootMotion())
+	else if (EventData.EventTag == BossGameplayTags::Event_Tracking_Begin && CanTrackAttackTarget())
 	{
+		AttackPhase = EBossAttackPhase::Windup;
 		if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo())) { Boss->SetAttackTracking(true); }
 	}
 	if (EventData.EventTag == BossGameplayTags::Event_Movement_Begin) { StartPatternMovement(); }
 	if (EventData.EventTag == BossGameplayTags::Event_Movement_End) { StopPatternMovement(); }
 	if (EventData.EventTag == BossGameplayTags::Event_AttackWindow_Begin && !bPlayingPreparation
-		&& AttackPhase != EBossAttackPhase::Recovery) { AttackPhase = EBossAttackPhase::Active; }
+		&& AttackPhase != EBossAttackPhase::Recovery)
+	{
+		LockAttackDirection();
+		AttackPhase = EBossAttackPhase::Active;
+	}
+	if (EventData.EventTag == BossGameplayTags::Event_AttackWindow_End && !bPlayingPreparation
+		&& AttackPhase != EBossAttackPhase::Recovery)
+	{
+		LockAttackDirection();
+		if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo()); Boss && !Boss->AttackTrace->IsTracing())
+		{
+			AttackPhase = EBossAttackPhase::FollowThrough;
+			bDirectionCommitted = false;
+		}
+	}
 	if (EventData.EventTag == BossGameplayTags::Event_Recovery)
 	{
 		AttackPhase = EBossAttackPhase::Recovery;
@@ -358,6 +391,7 @@ void UBossAttackAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 	bLeapStarted = false;
 	StopPatternMovement();
 	PlayingMontage = nullptr;
+	bDirectionCommitted = false;
 	AttackPhase = EBossAttackPhase::Inactive;
 	bParryWindowOpen = false;
 	if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo()))

@@ -10,7 +10,10 @@ class UAbilityTask_ApplyRootMotionConstantForce;
 class UAbilityTask_ApplyRootMotionJumpForce;
 
 UENUM(BlueprintType)
-enum class EBossAttackPhase : uint8 { Inactive, Preparation, Windup, Active, Recovery };
+enum class EBossAttackPhase : uint8 { Inactive, Preparation, Windup, Active, Recovery, FollowThrough };
+
+UENUM(BlueprintType)
+enum class EBossAttackFacingPolicy : uint8 { PreAlign, WindupWindows };
 
 // Montage 공격의 공통 실행 기반. 준비 이동/특수 판정은 파생 Ability에서 확장한다.
 UCLASS(Abstract, Blueprintable)
@@ -30,6 +33,10 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
 	bool bTrackDuringWindup = true;
+
+	// 본 공격은 각 타의 Tracking Notify 구간에서 조준한다. 준비 이동의 사전 정렬은 별개다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Tracking")
+	EBossAttackFacingPolicy FacingPolicy = EBossAttackFacingPolicy::WindupWindows;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss")
 	EBossAttackPhase AttackPhase = EBossAttackPhase::Inactive;
@@ -79,6 +86,7 @@ public:
 	float TrackingMaxAngle = 60.0f;
 
 	bool CanPrepareAtDistance(float Distance) const;
+	bool RequiresAttackPreAlignment() const { return FacingPolicy == EBossAttackFacingPolicy::PreAlign; }
 
 	// Montage Notify가 보내는 Boss.Event 하위 이벤트.
 	UFUNCTION(BlueprintImplementableEvent, Category="Boss")
@@ -93,6 +101,10 @@ public:
 	void OnAttackFinished(bool bWasCancelled);
 
 protected:
+	// 방향 확정은 공통 처리하고, 특수 이동은 확정 후 추적 재개를 차단한다.
+	void LockAttackDirection();
+	virtual bool CanTrackAttackTarget() const;
+
 	// C++ 파생 Ability용 이벤트 연결점. BP의 OnAttackEvent보다 먼저 호출된다.
 	virtual void HandleBossEvent(const FGameplayEventData& EventData) {}
 
@@ -146,4 +158,5 @@ private:
 	bool bPreviousUseControllerRotationYaw = false;
 	bool bMovementPolicySaved = false;
 	bool bEndingAttack = false;
+	bool bDirectionCommitted = false;
 };
