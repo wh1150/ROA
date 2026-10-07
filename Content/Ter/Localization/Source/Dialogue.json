@@ -118,7 +118,7 @@
 					{
 						"ChoiceId": "Default",
 						"DialogueId": "UITestAllNodes",
-						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestAllNodes.dialogue.json",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestAllNodes.dialogue.json",
 						"NodeId": "Root.Choice"
 					}
 				},
@@ -129,7 +129,7 @@
 					{
 						"ChoiceId": "Left",
 						"DialogueId": "UITestAllNodes",
-						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestAllNodes.dialogue.json",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestAllNodes.dialogue.json",
 						"NodeId": "Root.Choice"
 					}
 				},
@@ -140,8 +140,41 @@
 					{
 						"ChoiceId": "Right",
 						"DialogueId": "UITestAllNodes",
-						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestAllNodes.dialogue.json",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestAllNodes.dialogue.json",
 						"NodeId": "Root.Choice"
+					}
+				},
+				{
+					"key": "UITest.Expanded.AfterJoin",
+					"source": "Join(AND) 완료: 큐브와 라이트가 모두 끝나고 UI가 복원되었습니다. 다음 Parallel에서는 라이트(0.5초)가 먼저 도착하여 Merge(OR)가 큐브(3초)를 취소합니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestExpandedNodes",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestExpandedNodes.dialogue.json",
+						"NodeId": "Expanded.AfterJoin",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "UITest.Expanded.AfterMerge",
+					"source": "Merge(OR) 완료: 먼저 끝난 라이트만 완료 처리되고 느린 큐브 이동은 중간에서 멈췄습니다. 로그에서 세션 ID, 요청 ID, 루트·레인 러너, 리시버와 취소·해제를 확인하세요.",
+					"metadata":
+					{
+						"DialogueId": "UITestExpandedNodes",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestExpandedNodes.dialogue.json",
+						"NodeId": "Expanded.AfterMerge",
+						"SpeakerId": "UITestGuide"
+					}
+				},
+				{
+					"key": "UITest.Expanded.Intro",
+					"source": "확장 노드 테스트: 0.75초 Delay 후 UI를 숨기고 큐브(2초)와 라이트(1초)를 동시에 시작합니다. Join은 둘 다 끝날 때까지 기다립니다.",
+					"metadata":
+					{
+						"DialogueId": "UITestExpandedNodes",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestExpandedNodes.dialogue.json",
+						"NodeId": "Expanded.Intro",
+						"SpeakerId": "UITestGuide"
 					}
 				},
 				{
@@ -150,7 +183,7 @@
 					"metadata":
 					{
 						"DialogueId": "UITestNested",
-						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestNested.dialogue.json",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestNested.dialogue.json",
 						"NodeId": "Nested.Line",
 						"SpeakerId": "UITestNestedGuide"
 					}
@@ -172,7 +205,7 @@
 					"metadata":
 					{
 						"DialogueId": "UITestAllNodes",
-						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestAllNodes.dialogue.json",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestAllNodes.dialogue.json",
 						"NodeId": "Root.AfterWait",
 						"SpeakerId": "UITestGuide"
 					}
@@ -183,7 +216,7 @@
 					"metadata":
 					{
 						"DialogueId": "UITestAllNodes",
-						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestAllNodes.dialogue.json",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestAllNodes.dialogue.json",
 						"NodeId": "Root.Done",
 						"SpeakerId": "UITestGuide"
 					}
@@ -194,7 +227,7 @@
 					"metadata":
 					{
 						"DialogueId": "UITestAllNodes",
-						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestAllNodes.dialogue.json",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestAllNodes.dialogue.json",
 						"NodeId": "Root.ForgetLine",
 						"SpeakerId": "UITestGuide"
 					}
@@ -205,7 +238,7 @@
 					"metadata":
 					{
 						"DialogueId": "UITestAllNodes",
-						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestAllNodes.dialogue.json",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestAllNodes.dialogue.json",
 						"NodeId": "Root.Intro",
 						"SpeakerId": "UITestGuide"
 					}
@@ -216,7 +249,7 @@
 					"metadata":
 					{
 						"DialogueId": "UITestAllNodes",
-						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/UITestAllNodes.dialogue.json",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/UITestAllNodes.dialogue.json",
 						"NodeId": "Root.Resumed",
 						"SpeakerId": "UITestGuide"
 					}
