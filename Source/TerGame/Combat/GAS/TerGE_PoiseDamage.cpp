@@ -1,4 +1,4 @@
-#include "Combat/Damage/TerGE_PoiseDamage.h"
+#include "Combat/GAS/TerGE_PoiseDamage.h"
 
 #include "AbilitySystem/TerCharacterAttributeSet.h"
 #include "Combat/TerCombatGameplayTags.h"

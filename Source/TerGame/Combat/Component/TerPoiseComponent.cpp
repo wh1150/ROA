@@ -2,7 +2,7 @@
 
 #include "AbilitySystem/TerCharacterAttributeSet.h"
 #include "AbilitySystemComponent.h"
-#include "Combat/Damage/TerGE_PoiseDamage.h"
+#include "Combat/GAS/TerGE_PoiseDamage.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -33,7 +33,7 @@ void UTerPoiseComponent::UninitializeFromAbilitySystem()
 	}
 
 	AbilitySystemComponent.Reset();
-	AttackHyperArmorMultiplier = 1.0f;
+	ClearAttackHyperArmor();
 	bReactionImmune = false;
 }
 
@@ -106,16 +106,52 @@ FTerPoiseDamageResult UTerPoiseComponent::ApplyPoiseDamage(
 	return Result;
 }
 
+FTerHyperArmorHandle UTerPoiseComponent::AddAttackHyperArmor(const float Multiplier)
+{
+	FTerHyperArmorHandle Handle;
+	Handle.Id = FGuid::NewGuid();
+	AttackHyperArmorModifiers.Add(
+		Handle.Id,
+		FMath::IsFinite(Multiplier) ? FMath::Clamp(Multiplier, 0.0f, 1.0f) : 1.0f);
+	return Handle;
+}
+
+bool UTerPoiseComponent::UpdateAttackHyperArmor(const FTerHyperArmorHandle Handle, const float Multiplier)
+{
+	float* ExistingMultiplier = AttackHyperArmorModifiers.Find(Handle.Id);
+	if (!ExistingMultiplier)
+	{
+		return false;
+	}
+	*ExistingMultiplier = FMath::IsFinite(Multiplier) ? FMath::Clamp(Multiplier, 0.0f, 1.0f) : 1.0f;
+	return true;
+}
+
+void UTerPoiseComponent::RemoveAttackHyperArmor(const FTerHyperArmorHandle Handle)
+{
+	AttackHyperArmorModifiers.Remove(Handle.Id);
+}
+
+void UTerPoiseComponent::ClearAttackHyperArmor()
+{
+	AttackHyperArmorModifiers.Reset();
+	CompatibilityHyperArmorHandle = FTerHyperArmorHandle();
+}
+
 void UTerPoiseComponent::SetAttackHyperArmorMultiplier(const float InMultiplier)
 {
-	AttackHyperArmorMultiplier = FMath::IsFinite(InMultiplier)
-		? FMath::Clamp(InMultiplier, 0.0f, 1.0f)
-		: 1.0f;
+	if (!CompatibilityHyperArmorHandle.IsValid())
+	{
+		CompatibilityHyperArmorHandle = AddAttackHyperArmor(InMultiplier);
+		return;
+	}
+	UpdateAttackHyperArmor(CompatibilityHyperArmorHandle, InMultiplier);
 }
 
 void UTerPoiseComponent::ResetAttackHyperArmorMultiplier()
 {
-	AttackHyperArmorMultiplier = 1.0f;
+	RemoveAttackHyperArmor(CompatibilityHyperArmorHandle);
+	CompatibilityHyperArmorHandle = FTerHyperArmorHandle();
 }
 
 float UTerPoiseComponent::GetEffectiveHyperArmorMultiplier(const bool bHasArmor) const
@@ -123,7 +159,12 @@ float UTerPoiseComponent::GetEffectiveHyperArmorMultiplier(const bool bHasArmor)
 	const float ArmorMultiplier = bHasArmor
 		? FMath::Clamp(ArmorHyperArmorMultiplier, 0.0f, 1.0f)
 		: 1.0f;
-	return FMath::Min(AttackHyperArmorMultiplier, ArmorMultiplier);
+	float EffectiveMultiplier = ArmorMultiplier;
+	for (const TPair<FGuid, float>& Modifier : AttackHyperArmorModifiers)
+	{
+		EffectiveMultiplier = FMath::Min(EffectiveMultiplier, Modifier.Value);
+	}
+	return EffectiveMultiplier;
 }
 
 bool UTerPoiseComponent::IsReactionImmune() const

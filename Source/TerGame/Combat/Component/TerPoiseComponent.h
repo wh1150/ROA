@@ -6,6 +6,21 @@
 
 class UAbilitySystemComponent;
 
+/** Opaque ownership token for one temporary attack hyper-armor contribution. */
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerHyperArmorHandle
+{
+	GENERATED_BODY()
+
+	bool IsValid() const { return Id.IsValid(); }
+
+private:
+	UPROPERTY(Transient)
+	FGuid Id;
+
+	friend class UTerPoiseComponent;
+};
+
 /** Result of one accepted Poise damage spec. */
 struct TERGAME_API FTerPoiseDamageResult
 {
@@ -28,11 +43,24 @@ public:
 	/** Applies a positive Ter.Combat.Data.PoiseDamage value after mitigation. Authority only. */
 	FTerPoiseDamageResult ApplyPoiseDamage(const FGameplayEffectSpecHandle& PoiseDamageSpec, bool bHasArmor);
 
-	/** Temporary attack-state multiplier. Lower values provide stronger hyper armor. */
+	/** Registers one independently removable animation/ability contribution. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Combat|Poise")
-	void SetAttackHyperArmorMultiplier(float InMultiplier);
+	FTerHyperArmorHandle AddAttackHyperArmor(float Multiplier);
 
 	UFUNCTION(BlueprintCallable, Category="Ter|Combat|Poise")
+	bool UpdateAttackHyperArmor(FTerHyperArmorHandle Handle, float Multiplier);
+
+	UFUNCTION(BlueprintCallable, Category="Ter|Combat|Poise")
+	void RemoveAttackHyperArmor(FTerHyperArmorHandle Handle);
+
+	UFUNCTION(BlueprintCallable, Category="Ter|Combat|Poise")
+	void ClearAttackHyperArmor();
+
+	/** Compatibility slot for simple callers. Prefer the handle API for overlapping animation states. */
+	UFUNCTION(BlueprintCallable, Category="Ter|Combat|Poise", meta=(DeprecatedFunction, DeprecationMessage="Use Add/Update/RemoveAttackHyperArmor with a handle."))
+	void SetAttackHyperArmorMultiplier(float InMultiplier);
+
+	UFUNCTION(BlueprintCallable, Category="Ter|Combat|Poise", meta=(DeprecatedFunction, DeprecationMessage="Use RemoveAttackHyperArmor with a handle."))
 	void ResetAttackHyperArmorMultiplier();
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat|Poise")
@@ -64,7 +92,8 @@ private:
 	UAbilitySystemComponent* GetInitializedAbilitySystem() const;
 
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
-	float AttackHyperArmorMultiplier = 1.0f;
+	TMap<FGuid, float> AttackHyperArmorModifiers;
+	FTerHyperArmorHandle CompatibilityHyperArmorHandle;
 	bool bReactionImmune = false;
 	FTimerHandle RecoveryTimerHandle;
 	FTimerHandle ReactionImmunityTimerHandle;
