@@ -3,6 +3,7 @@
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "Animation/AnimInstance.h"
 #include "Character/TerCharacter.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
@@ -18,6 +19,8 @@ UTerGameplayAbility_Dash::UTerGameplayAbility_Dash()
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalOnly;
 	ActivationOwnedTags.AddTag(TerPlayerTags::State_Action_Dash);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Dash);
+	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Reacting);
+	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Dead);
 }
 
 bool UTerGameplayAbility_Dash::CanActivateAbility(const FGameplayAbilitySpecHandle Handle,

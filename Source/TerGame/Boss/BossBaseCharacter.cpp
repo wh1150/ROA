@@ -109,6 +109,7 @@ void ABossBaseCharacter::BeginPlay()
 	CombatComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 	DamageReceiverComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 	CombatComponent->OnReactionRequested.AddDynamic(this, &ThisClass::HandleCombatReaction);
+	CombatComponent->OnReactionFinished.AddDynamic(this, &ThisClass::HandleCombatReactionFinished);
 	if (!HasAuthority())
 	{
 		return;
@@ -143,6 +144,7 @@ void ABossBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	AttackTrace->EndAttack();
 	DamageReceiverComponent->UninitializeFromAbilitySystem();
 	CombatComponent->OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleCombatReaction);
+	CombatComponent->OnReactionFinished.RemoveDynamic(this, &ThisClass::HandleCombatReactionFinished);
 	CombatComponent->UninitializeFromAbilitySystem();
 	PoiseComponent->UninitializeFromAbilitySystem();
 	AbilitySystemComponent->OnAbilityEnded.Remove(AbilityEndedHandle);
@@ -213,6 +215,15 @@ void ABossBaseCharacter::HandleCombatReaction(
 	}
 }
 
+void ABossBaseCharacter::HandleCombatReactionFinished(const ETerCombatReaction Reaction)
+{
+	if (Reaction == ETerCombatReaction::GuardBroken || Reaction == ETerCombatReaction::PoiseBroken
+		|| Reaction == ETerCombatReaction::ArmorDepleted)
+	{
+		AbilitySystemComponent->RemoveLooseGameplayTag(BossGameplayTags::State_Staggered);
+	}
+}
+
 void ABossBaseCharacter::BeginStagger()
 {
 	if (IsDead() || !IsStaggered())
@@ -231,6 +242,10 @@ void ABossBaseCharacter::BeginStagger()
 	}
 	OnStaggerStarted();
 	if (!IsStaggered() || IsDead())
+	{
+		return;
+	}
+	if (CombatComponent->IsPlayingReactionAnimation())
 	{
 		return;
 	}

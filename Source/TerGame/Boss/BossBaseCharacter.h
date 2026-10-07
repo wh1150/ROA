@@ -113,6 +113,8 @@ public:
 private:
 	UFUNCTION()
 	void HandleCombatReaction(ETerCombatReaction Reaction, FVector AttackDirection);
+	UFUNCTION()
+	void HandleCombatReactionFinished(ETerCombatReaction Reaction);
 
 	void OnAbilityEnded(const FAbilityEndedData& Data);
 	void BeginStagger();

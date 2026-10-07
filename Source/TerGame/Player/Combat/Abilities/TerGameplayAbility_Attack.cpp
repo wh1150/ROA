@@ -6,6 +6,7 @@
 #include "Animation/AnimMontage.h"
 #include "Character/TerCharacter.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
@@ -72,6 +73,8 @@ UTerGameplayAbility_Attack::UTerGameplayAbility_Attack()
 {
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalOnly;
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Dash);
+	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Reacting);
+	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Dead);
 }
 
 bool UTerGameplayAbility_Attack::CanActivateAbility(const FGameplayAbilitySpecHandle Handle,

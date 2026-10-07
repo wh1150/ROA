@@ -2,13 +2,45 @@
 
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "AbilitySystemComponent.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "TimerManager.h"
+
+UAnimMontage* FTerCombatReactionMontages::Resolve(
+	const AActor* Target,
+	const FVector& AttackDirection) const
+{
+	if (!Target)
+	{
+		return Fallback;
+	}
+
+	const FVector DirectionToAttacker = -AttackDirection.GetSafeNormal2D();
+	if (DirectionToAttacker.IsNearlyZero())
+	{
+		return Fallback;
+	}
+
+	const float ForwardDot = FVector::DotProduct(Target->GetActorForwardVector(), DirectionToAttacker);
+	const float RightDot = FVector::DotProduct(Target->GetActorRightVector(), DirectionToAttacker);
+	UAnimMontage* DirectionalMontage = nullptr;
+	if (FMath::Abs(ForwardDot) >= FMath::Abs(RightDot))
+	{
+		DirectionalMontage = ForwardDot >= 0.0f ? Front.Get() : Back.Get();
+	}
+	else
+	{
+		DirectionalMontage = RightDot >= 0.0f ? Right.Get() : Left.Get();
+	}
+	return DirectionalMontage ? DirectionalMontage : Fallback.Get();
+}
 
 UTerCombatComponent::UTerCombatComponent()
 {
@@ -34,6 +66,7 @@ void UTerCombatComponent::InitializeWithAbilitySystem(UAbilitySystemComponent* I
 
 void UTerCombatComponent::UninitializeFromAbilitySystem()
 {
+	StopReactionAnimation();
 	ClearArmorRecoveryTimers();
 	if (UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get())
 	{
@@ -116,12 +149,15 @@ void UTerCombatComponent::FinishReaction()
 		return;
 	}
 
+	const ETerCombatReaction FinishedReaction = ActiveReaction;
+	StopReactionAnimation();
 	if (UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get())
 	{
 		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Reacting, 0);
 		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Staggered, 0);
 	}
 	ActiveReaction = ETerCombatReaction::None;
+	OnReactionFinished.Broadcast(FinishedReaction);
 }
 
 void UTerCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -156,6 +192,7 @@ void UTerCombatComponent::BeginReaction(const ETerCombatReaction Reaction, const
 	{
 		Poise->ClearAttackHyperArmor();
 	}
+	PlayReactionAnimation(Reaction, AttackDirection);
 	OnReactionRequested.Broadcast(Reaction, AttackDirection);
 }
 
@@ -169,6 +206,7 @@ void UTerCombatComponent::EnterDeath(const FVector& AttackDirection)
 
 	bDead = true;
 	ActiveReaction = ETerCombatReaction::Death;
+	StopReactionAnimation();
 	ClearArmorRecoveryTimers();
 	AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Reacting, 0);
 	AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Staggered, 0);
@@ -182,7 +220,65 @@ void UTerCombatComponent::EnterDeath(const FVector& AttackDirection)
 	{
 		Character->GetCharacterMovement()->DisableMovement();
 	}
+	PlayReactionAnimation(ETerCombatReaction::Death, AttackDirection);
 	OnReactionRequested.Broadcast(ETerCombatReaction::Death, AttackDirection);
+}
+
+bool UTerCombatComponent::PlayReactionAnimation(
+	const ETerCombatReaction Reaction,
+	const FVector& AttackDirection)
+{
+	const FTerCombatReactionMontages* Montages = ReactionMontages.Find(Reaction);
+	ACharacter* Character = Cast<ACharacter>(GetOwner());
+	UAnimInstance* AnimInstance = Character && Character->GetMesh()
+		? Character->GetMesh()->GetAnimInstance()
+		: nullptr;
+	UAnimMontage* Montage = Montages ? Montages->Resolve(Character, AttackDirection) : nullptr;
+	if (!AnimInstance || !Montage)
+	{
+		return false;
+	}
+
+	StopReactionAnimation();
+	if (AnimInstance->Montage_Play(Montage) <= 0.0f)
+	{
+		return false;
+	}
+
+	ReactionAnimInstance = AnimInstance;
+	ActiveReactionMontage = Montage;
+	FOnMontageEnded EndDelegate;
+	EndDelegate.BindUObject(this, &ThisClass::HandleReactionMontageEnded);
+	AnimInstance->Montage_SetEndDelegate(EndDelegate, Montage);
+	return true;
+}
+
+void UTerCombatComponent::StopReactionAnimation()
+{
+	UAnimInstance* AnimInstance = ReactionAnimInstance.Get();
+	UAnimMontage* Montage = ActiveReactionMontage;
+	ReactionAnimInstance.Reset();
+	ActiveReactionMontage = nullptr;
+	if (AnimInstance && Montage && AnimInstance->Montage_IsActive(Montage))
+	{
+		AnimInstance->Montage_Stop(0.1f, Montage);
+	}
+}
+
+void UTerCombatComponent::HandleReactionMontageEnded(UAnimMontage* Montage, const bool bInterrupted)
+{
+	(void)bInterrupted;
+	if (Montage != ActiveReactionMontage)
+	{
+		return;
+	}
+
+	ReactionAnimInstance.Reset();
+	ActiveReactionMontage = nullptr;
+	if (!bDead)
+	{
+		FinishReaction();
+	}
 }
 
 void UTerCombatComponent::ScheduleArmorRecovery()
