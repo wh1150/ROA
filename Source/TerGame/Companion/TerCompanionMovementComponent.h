@@ -22,6 +22,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|Companion|Movement")
 	void SetMoveGoal(const FVector& NewMoveGoal);
 
+	/** Follow-only braking; an optional acceleration limit preserves momentum during the gentle return. */
+	void SetSoftMoveGoal(const FVector& NewMoveGoal, float SlowdownDistance, float AccelerationLimit = -1.0f);
+
 	/** Immediate full-speed repositioning; collision and the no-overshoot limit still apply. */
 	void SetBurstMoveGoal(const FVector& NewMoveGoal);
 
@@ -64,4 +67,7 @@ private:
 	FVector MoveGoal = FVector::ZeroVector;
 	bool bHasMoveGoal = false;
 	bool bBurstMoveGoal = false;
+	bool bSoftMoveGoal = false;
+	float SoftBrakingDistance = 250.0f;
+	float SoftAccelerationLimit = -1.0f;
 };

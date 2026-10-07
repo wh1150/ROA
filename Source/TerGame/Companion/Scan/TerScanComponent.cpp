@@ -22,6 +22,13 @@ UTerScanComponent::UTerScanComponent()
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
 
+	// Preserve the previous quadratic ease-in as editable inline keys and tangents.
+	FRichCurveKey StartKey(0.0f, 0.0f, 0.0f, 0.0f, RCIM_Cubic);
+	FRichCurveKey EndKey(1.0f, 1.0f, 2.0f, 2.0f, RCIM_Cubic);
+	StartKey.TangentMode = RCTM_User;
+	EndKey.TangentMode = RCTM_User;
+	ScanOrbitGrowCurve.GetRichCurve()->SetKeys({StartKey, EndKey});
+
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> WaveMaterial(
 		TEXT("/Game/Ter/Companion/Scan/M_ScanSurface.M_ScanSurface"));
 	if (WaveMaterial.Succeeded())
@@ -241,6 +248,7 @@ void UTerScanComponent::CreateWaveVisualization()
 	{
 		if (APawn* Pawn = ActiveRequestingPlayer->GetPawn())
 		{
+			const float GrowthScale = GetOrbitGrowthScale();
 			for (int32 Index = 0; Index < 3; ++Index)
 			{
 				UMaterialInstanceDynamic* OrbitMaterial = UMaterialInstanceDynamic::Create(ScanOrbitMaterial, this);
@@ -260,7 +268,7 @@ void UTerScanComponent::CreateWaveVisualization()
 				const float Radius = ScanOrbitRadius * (Index == 0 ? 1.0f : (Index == 1 ? 0.85f : 0.95f));
 				const float Offset = Index == 0 ? 0.0f : (Index == 1 ? 1.0f : -1.0f) * ScanOrbitHeight * 0.8f;
 				ActiveOrbitMesh->SetRelativeLocation(FVector(0.0f, 0.0f, Offset));
-				ActiveOrbitMesh->SetWorldScale3D(FVector(Radius / 50.0f, Radius / 50.0f,
+				ActiveOrbitMesh->SetWorldScale3D(FVector(Radius * GrowthScale / 50.0f, Radius * GrowthScale / 50.0f,
 					Height / 100.0f));
 				ActiveOrbitMesh->SetMaterial(0, OrbitMaterial);
 				ActiveOrbitMesh->RegisterComponent();
@@ -270,6 +278,11 @@ void UTerScanComponent::CreateWaveVisualization()
 		}
 	}
 	UpdateWaveVisualization();
+}
+
+float UTerScanComponent::GetOrbitGrowthScale() const
+{
+	return FMath::Max(0.0f, ScanOrbitGrowCurve.GetRichCurveConst()->Eval(ScanElapsed));
 }
 
 void UTerScanComponent::UpdateWaveVisualization()
@@ -290,6 +303,7 @@ void UTerScanComponent::UpdateWaveVisualization()
 		}
 		else
 		{
+			const float GrowthScale = GetOrbitGrowthScale();
 			// Hold 0.3s, turn 180 degrees over 0.15s, hold 0.3s, then reverse 180 degrees over 0.15s.
 			const float OrbitAngle = 180.0f * FMath::Clamp((ScanElapsed - 0.3f) / 0.15f, 0.0f, 1.0f)
 				- 180.0f * FMath::Clamp((ScanElapsed - 0.75f) / 0.15f, 0.0f, 1.0f);
@@ -308,8 +322,8 @@ void UTerScanComponent::UpdateWaveVisualization()
 				Mesh->SetWorldRotation(FRotator(0.0f, Yaw, 0.0f));
 				const float Height = Index == 0 ? ScanOrbitHeight : ScanOrbitHeight * 0.30f;
 				const float Radius = ScanOrbitRadius * (Index == 0 ? 1.0f : (Index == 1 ? 0.85f : 0.95f));
-				Mesh->SetWorldScale3D(FVector(Radius / 50.0f,
-					Radius / 50.0f, Height / 100.0f));
+				Mesh->SetWorldScale3D(FVector(Radius * GrowthScale / 50.0f,
+					Radius * GrowthScale / 50.0f, Height / 100.0f));
 				ActiveOrbitMaterials[Index]->SetScalarParameterValue(TEXT("OrbitElapsed"), ScanElapsed);
 			}
 		}

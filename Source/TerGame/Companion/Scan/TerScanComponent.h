@@ -2,6 +2,7 @@
 
 #include "Components/ActorComponent.h"
 #include "Companion/Scan/TerScanTypes.h"
+#include "Curves/CurveFloat.h"
 
 #include "TerScanComponent.generated.h"
 
@@ -79,6 +80,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Visual", meta=(ClampMin="0.1", Units="cm"))
 	float ScanOrbitHeight = 8.0f;
 
+	/** Inline-editable curve: X is seconds since scan start; Y is diameter scale (0 = zero, 1 = normal). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Scan|Visual|Orbit")
+	FRuntimeFloatCurve ScanOrbitGrowCurve;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Visual", meta=(ClampMin="0.1", Units="s"))
 	float ScanMarkerDuration = 6.0f;
 
@@ -89,6 +94,7 @@ private:
 	TArray<FTerScanResult> GatherScanResults(APlayerController* RequestingPlayer) const;
 	void CreateWaveVisualization();
 	void UpdateWaveVisualization();
+	float GetOrbitGrowthScale() const;
 	void RevealReachedTargets(float CurrentRadius);
 	void FinishScan();
 	void CancelScan();
