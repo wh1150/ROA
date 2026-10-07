@@ -755,3 +755,56 @@ FTerSugetFaceKey와 FTerSugetPoseValue의 UPROPERTY FRichCurve TransitionBlend�
 패널은 안정적인 멤버 EditingTransition 복사본을 FRichCurveEditorModelRaw에 연결한다. 모델 Owner는 원본 키가 있는 Section이므로 편집 전 Modify가 기존 ObjectModified 경로에서 원본 Animation도 트랜잭션에 기록한다. OnCurveModified에서 검증 후 키의 TransitionBlend/Blend를 갱신하고 외부 에셋 참조를 해제한 뒤 기존 저장/미리보기 콜백을 호출한다. 외부 에셋 자체는 변경하지 않는다. bEditingTransition으로 이벤트 도중 모델 재생성을 막는다. 모델의 X 입력은 0~1로 제한하고 비유한 값은 원본에 쓰지 않는다.
 
 선택만으로 Smooth/Linear/Hold의 미리보기 커브를 만들며 원본 데이터는 수정하지 않는다. 기본 네이티브 커브 모델과 툴바를 재사용하고, 트리 선택 없이도 편집되도록 모델을 PinCurve한다. 마지막 키/다중 선택/다른 채널 선택에는 그래프 대신 안내한다. 기존 LeftCurves/RightCurves 데이터와 평가 경로는 호환성을 위해 보존한다.
+
+## 2026-10-08 포즈·애니메이션 이름 마이그레이션
+
+포즈 키는 FText가 아니라 `TMap<FName, FTerSugetFacePreset>`의 FName이다. 이름 변경 시
+Expressions.FinalPose, 모든 애니메이션 LeftKeys/RightKeys.PoseName, BP와 배치된 Face의
+BlinkPoses를 함께 갱신한다. Expressions 맵의 공개 키는 유지한다.
+애니메이션은 파일 이동 대신 Unreal AssetTools.rename_assets로 변경하여 UObject 참조를 갱신한다.
+C++ FTerSugetBlinkPoses 기본값 및 기존 테스트의 포즈/에셋 이름도 새 규칙을 사용한다.
+
+### 포즈 이름 대응표
+
+| 모드 | 이전 | 변경 후 |
+| --- | --- | --- |
+| contour | A_Basic | Blink_Basic_1 |
+| contour | B_ClosingDrop | Blink_ClosingDrop_2 |
+| contour | C_Closed | Blink_Closed_3 |
+| contour | D_OpeningMound | Blink_OpeningMound_4 |
+| contour | E_OpeningDrop | Blink_OpeningDrop_5 |
+| contour | F_Oval | Blink_Oval_6 |
+| contour | Smile | Smile_Final_2 |
+| contour | Smile_Transition | Smile_Transition_1 |
+| contour | Sad_Transition | Sad_Transition_1 |
+| contour | Sad_Full | Sad_Full_2 |
+| contour | Sad_Small | Sad_Small_3 |
+| contour | A_Surprise | Surprise_Basic_1 |
+| contour | B_Surprise | Surprise_Variant_2 |
+| contour | A_Cry | Cry_Basic_1 |
+| contour | B_Cry | Cry_Variant_2 |
+| contour | C_Cry | Cry_Variant_3 |
+| atlas | Base | Blink_Basic_1 |
+| atlas | Closed | Blink_Closed_3 |
+| atlas | Smile | Smile_Final_2 |
+| atlas | Angry | Angry_Final_1 |
+| atlas | Sad | Sad_Final_1 |
+| atlas | Surprise | Surprise_Basic_1 |
+| atlas | Suspicious | Suspicious_Final_1 |
+| atlas | Transition | Transition_Basic_1 |
+
+### 애니메이션 이름 대응표
+
+| 이전 | 변경 후 |
+| --- | --- |
+| DA_SugetContourBlink | DAC_SugetBlink |
+| DA_SugetContourSad | DAC_SugetSad |
+| DA_SugetContourSmile | DAC_SugetSmile |
+| DA_SugetAtlasBlink | DAA_SugetBlink |
+| DA_SugetEntryBase | DAC_SugetEntryBase |
+| DA_SugetEntryCry | DAC_SugetEntryCry |
+| DA_SugetEntrySad | DAC_SugetEntrySad |
+| DA_SugetEntrySmile | DAC_SugetEntrySmile |
+| DA_SugetEntrySurprise | DAC_SugetEntrySurprise |
+| DA_SugetLoopCry | DAC_SugetLoopCry |
+| DA_SugetLoopSurprise | DAC_SugetLoopSurprise |

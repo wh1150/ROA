@@ -1,4 +1,4 @@
-﻿#include "Character/Suget/TerSugetFaceComponent.h"
+#include "Character/Suget/TerSugetFaceComponent.h"
 #include "Character/Suget/TerSugetFaceLibrary.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -59,8 +59,8 @@ bool FTerSugetExpressionTest::RunTest(const FString& Parameters)
     FTerSugetFacePreset Open;
     Open.LeftEye = Face->LeftEye;
     Open.RightEye = Face->RightEye;
-    static const TCHAR* BlinkNames[] = {TEXT("A_Basic"), TEXT("B_ClosingDrop"), TEXT("C_Closed"),
-        TEXT("D_OpeningMound"), TEXT("E_OpeningDrop"), TEXT("F_Oval")};
+    static const TCHAR* BlinkNames[] = {TEXT("Blink_Basic_1"), TEXT("Blink_ClosingDrop_2"), TEXT("Blink_Closed_3"),
+        TEXT("Blink_OpeningMound_4"), TEXT("Blink_OpeningDrop_5"), TEXT("Blink_Oval_6")};
     for (const TCHAR* Name : BlinkNames) Library->Poses.Add(Name, Open);
     FTerSugetFacePreset Happy = Open;
     Happy.LeftEye.HalfSize.Y = 0.04;
@@ -70,7 +70,7 @@ bool FTerSugetExpressionTest::RunTest(const FString& Parameters)
     Library->Poses.Add(TEXT("Happy"), Happy);
     Library->Poses.Add(TEXT("Sad"), Sad);
     Face->PoseLibrary = Library;
-    Face->PresetName = TEXT("A_Basic");
+    Face->PresetName = TEXT("Blink_Basic_1");
     Face->RegisterComponent();
     Face->RegisterAllComponentTickFunctions(true);
     Face->BeginPlay();
@@ -178,7 +178,7 @@ bool FTerSugetExpressionTest::RunTest(const FString& Parameters)
     TestNull(TEXT("BP preset setter also cancels same-name acting"), Face->PlayingAnimation.Get());
     Face->TickComponent(1, LEVELTICK_All, nullptr);
     // Construction Script 재실행은 BeginPlay 뒤 PresetName만 복원할 수 있다.
-    Face->SetExpressionByName(TEXT("A_Basic"), false);
+    Face->SetExpressionByName(TEXT("Blink_Basic_1"), false);
     Face->PresetName = TEXT("Happy");
     // 캐시는 표정뿐 아니라 BeginPlay에서 사용한 기본 머티리얼도 나중에 교체한다.
     UMaterialInstanceDynamic* TemplateMID = Face->GetFaceMaterial();
@@ -322,7 +322,7 @@ bool FTerSugetExpressionTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Expression completes after final interpolation"),
         Face->IsExpressionTransitioning());
     TestFalse(TEXT("BP expression dropdown excludes intermediate poses"),
-        Face->GetExpressionPresetNames().Contains(TEXT("B_ClosingDrop")));
+        Face->GetExpressionPresetNames().Contains(TEXT("Blink_ClosingDrop_2")));
     Face->SetAutoBlinkEnabled(true);
     Library->Expressions.FindChecked(TEXT("Smile")).bAllowAutoBlink = false;
     const FTerSugetFacePreset BeforeBlockedBlink = Face->GetCurrentPose();

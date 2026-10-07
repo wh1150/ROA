@@ -1106,7 +1106,7 @@ bool FTerSugetSequencerTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Clearing animation removes stale transition models"),
         Editor->CurveEditor->GetCurves().Num(), 0);
     static const TCHAR* AssetNames[]
-        = {TEXT("DA_SugetContourBlink"), TEXT("DA_SugetContourSad"), TEXT("DA_SugetContourSmile")};
+        = {TEXT("DAC_SugetBlink"), TEXT("DAC_SugetSad"), TEXT("DAC_SugetSmile")};
     for (const TCHAR* Name : AssetNames)
     {
         const FString Path

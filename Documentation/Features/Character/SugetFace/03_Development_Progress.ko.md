@@ -716,3 +716,19 @@ Development Editor 빌드 및 git diff --check 통과. 로그: Saved/SugetFace/b
 - 최종 TerGameEditor Win64 Development 빌드 성공(`Saved/SugetFace/build-pose-transition.log`).
 - 최종 DLL의 `Ter.SugetFace` 테스트 8/8 통과(`Saved/SugetFace/test-pose-transition.log`). 실제 FKeySelection.Select 이벤트에서 그래프 활성화를 확인했고, 내장 전환 커브 편집→원본/런타임 반영, Undo/Redo, 외부 에셋 보존/참조 복원, 재로드, 마지막 키 제외 및 기존 수치 커브 보존을 검증했다.
 - PIE에서 실제 봇의 전환 연출을 눈으로 확인하는 검증은 수행하지 않았다.
+## 2026-10-08 포즈·애니메이션 이름 정리
+
+- 두 라이브러리의 포즈 24개, 애니메이션 11개를 새 규칙으로 변경하고 에셋 저장 완료.
+- 에디터에 있던 미저장 LoopSurprise 애니메이션도 DAC_SugetLoopSurprise로 저장했다.
+- BP_SugetBot 깜빡임 설정과 Expressions 최종 포즈 및 애니메이션 키 참조 갱신.
+- Surprise의 없는 포즈 참조를 사용자 승인에 따라 Surprise_Basic_1로 수정.
+- 포즈 export_text 비교로 모양·크기·아틀라스 프레임 보존 확인. 이름을 제외한 전체 키
+  export_text 비교로 시간·보간 방식·전환 커브 보존 확인.
+- 애니메이션별 21시점, 총 231회 Evaluate 성공. 실제 BP에서 표정 6개 호출 결과와
+  깜빡임 포즈 이름 6개 해석을 확인했다. PIE의 자동 깜빡임 시각 검증은 수행하지 않았다.
+- 백업: Saved/SugetFace/rename-backup-20261008-081913. 계획/결과: rename-plan.json, rename-result.json.
+- C++ 기본 이름과 회귀 테스트 참조 갱신. 새 소스의 DLL 빌드·자동화 테스트는 아직 미실행.
+- 현재 L_Test_Suget 맵에는 기존 미저장 변경이 있어 자동 승인 검토가 저장을 차단했다.
+  맵은 저장하지 않았으며, 별도 사용자 응답 또는 직접 저장이 필요하다.
+
+- 별도 UnrealEditor-Cmd 프로세스로 저장된 에셋을 재로드하여 24개 포즈 보존과 231회 평가를 재검증했다. 명령렛 종료 코드 0, 로그: Saved/SugetFace/verify-renamed-assets.log.
