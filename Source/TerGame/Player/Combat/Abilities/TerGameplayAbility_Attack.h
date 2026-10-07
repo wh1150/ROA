@@ -1,12 +1,14 @@
 #pragma once
 
 #include "AbilitySystem/TerGameplayAbility.h"
+#include "Engine/HitResult.h"
 #include "Engine/TimerHandle.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerGameplayAbility_Attack.generated.h"
 
 class UTerComboComponent;
+class UTerAttackTraceComponent;
 
 UCLASS(Abstract)
 class TERGAME_API UTerGameplayAbility_Attack : public UTerGameplayAbility
@@ -33,6 +35,11 @@ protected:
 	ETerAttackInput AttackInput = ETerAttackInput::Weak;
 
 private:
+	void ResolveArmorDamage(const FGameplayTag& AttackTag);
+
+	UFUNCTION()
+	void HandleAttackTraceHit(const FHitResult& HitResult);
+
 	void OnTransitionReady();
 	void OnCanMove();
 	void CheckMontageEnd();
@@ -44,6 +51,13 @@ private:
 	void OnMontageCancelled();
 
 	TWeakObjectPtr<UTerComboComponent> ActiveCombo;
+	TWeakObjectPtr<UTerAttackTraceComponent> ActiveTrace;
 	FTimerHandle MontageEndTimer;
 	ETerEquipmentSlot ActiveEquipmentSlot = ETerEquipmentSlot::None;
+	FGameplayTag ActiveAttackTag;
+	float ActiveDamageMultiplier = 0.0f;
+	float ActivePoiseDamage = 0.0f;
+	int32 ActiveWeakArmorDamage = 0;
+	int32 ActiveStrongArmorDamage = 0;
+	int32 ActiveSpecialArmorDamage = 0;
 };

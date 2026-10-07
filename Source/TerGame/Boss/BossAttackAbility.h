@@ -1,13 +1,13 @@
 #pragma once
 
 #include "AbilitySystem/TerGameplayAbility.h"
-#include "GameplayEffectTypes.h"
 #include "Boss/BossPrepareMovement.h"
 #include "BossAttackAbility.generated.h"
 
 class UAnimMontage;
 class UAbilityTask_ApplyRootMotionConstantForce;
 class UAbilityTask_ApplyRootMotionJumpForce;
+class UGameplayEffect;
 
 UENUM(BlueprintType)
 enum class EBossAttackPhase : uint8 { Inactive, Preparation, Windup, Active, Recovery };
@@ -37,7 +37,9 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|Combat")
 	bool bGuardableWindowOpen = false;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Combat")
+	// Retained for existing Blueprint defaults. Combat damage now uses FTerCombatHitDispatcher.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Combat",
+		meta=(DeprecatedProperty, DeprecationMessage="Combat hits use the shared Ter combat-hit dispatcher."))
 	TSubclassOf<UGameplayEffect> DamageEffect;
 
 	// 배열 순서대로 범위가 맞는 준비 동작 하나를 선택한다. 도약 중에는 다시 선택하지 않는다.

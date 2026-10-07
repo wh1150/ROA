@@ -206,7 +206,8 @@ void ABossBaseCharacter::HandleCombatReaction(
 	{
 		Die();
 	}
-	else if (Reaction == ETerCombatReaction::PoiseBroken || Reaction == ETerCombatReaction::ArmorDepleted)
+	else if (Reaction == ETerCombatReaction::GuardBroken || Reaction == ETerCombatReaction::PoiseBroken
+		|| Reaction == ETerCombatReaction::ArmorDepleted)
 	{
 		BeginStagger();
 	}

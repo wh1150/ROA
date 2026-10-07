@@ -50,7 +50,8 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	bool IsStaggered() const
 	{
-		return ActiveReaction == ETerCombatReaction::PoiseBroken
+		return ActiveReaction == ETerCombatReaction::GuardBroken
+			|| ActiveReaction == ETerCombatReaction::PoiseBroken
 			|| ActiveReaction == ETerCombatReaction::ArmorDepleted;
 	}
 

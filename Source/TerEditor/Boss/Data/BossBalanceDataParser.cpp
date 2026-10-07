@@ -131,9 +131,9 @@ bool UBossBalanceDataParser::OnParseComplete(FString& OutError)
 bool UBossPatternBalanceDataParser::OnParseComplete(FString& OutError)
 {
 	using namespace SheetDataTableUtils;
-	if (!GetHeaders().Contains(TEXT("Damage")))
+	if (!GetHeaders().Contains(TEXT("Damage")) || !GetHeaders().Contains(TEXT("PoiseDamage")))
 	{
-		OutError = TEXT("Damage 열이 없습니다. 헤더 이름과 Google Sheet 범위의 끝 열을 확인하세요. Crunch 패턴 시트는 M열까지 포함해야 합니다.");
+		OutError = TEXT("Damage 또는 PoiseDamage 열이 없습니다. 헤더 이름과 Google Sheet 범위의 끝 열을 확인하세요.");
 		return false;
 	}
 	if (!ValidateTargetTable(TEXT("BossPatternBalance"), TargetTable, FBossPatternBalanceTableRow::StaticStruct(), OutError)) { return false; }
@@ -177,6 +177,7 @@ bool UBossPatternBalanceDataParser::OnParseComplete(FString& OutError)
 		Asset->HardMaxDistance = Row.HardMaxDistance;
 		Asset->CooldownTime = Row.CooldownTime;
 		Asset->Damage = Row.Damage;
+		Asset->PoiseDamage = Row.PoiseDamage;
 		if (GetHeaders().Contains(TEXT("StartFacingTolerance"))) { Asset->StartFacingTolerance = Row.StartFacingTolerance; }
 		if (GetHeaders().Contains(TEXT("CategoryTag"))) { Asset->CategoryTag = Row.CategoryTag; }
 		Asset->PostEditChange();
