@@ -4,6 +4,9 @@
 #include "EnhancedInputComponent.h"
 #include "InputActionValue.h"
 #include "Camera/TerCameraComponent.h"
+#include "Combat/Component/TerCombatComponent.h"
+#include "Combat/Component/TerDamageReceiverComponent.h"
+#include "Combat/Component/TerPoiseComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Player/Component/TerLockOnComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
@@ -21,8 +24,10 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 	WeaponPresentationComponent = CreateDefaultSubobject<UTerWeaponPresentationComponent>(TEXT("PresentationComponent"));
 	ComboComponent = CreateDefaultSubobject<UTerComboComponent>(TEXT("ComboComponent"));
 	AttackTraceComponent = CreateDefaultSubobject<UTerAttackTraceComponent>(TEXT("AttackTraceComponent"));
-	// Keep the legacy subobject FName so existing Blueprint component templates retain identity.
-	LockOnComponent = CreateDefaultSubobject<UTerLockOnComponent>(TEXT("CombatComponent"));
+	LockOnComponent = CreateDefaultSubobject<UTerLockOnComponent>(TEXT("LockOnComponent"));
+	DamageReceiverComponent = CreateDefaultSubobject<UTerDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
+	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
+	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
 
 	// The camera computes its own world transform each frame; the attachment only keeps it with the pawn.
 	CameraComponent = CreateDefaultSubobject<UTerCameraComponent>(TEXT("TerCameraComponent"));

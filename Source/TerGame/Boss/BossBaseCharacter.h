@@ -14,6 +14,9 @@ class UBossPatternData;
 class UMotionWarpingComponent;
 class UAIAttackTraceComponent;
 class UBossArmorComponent;
+class UTerDamageReceiverComponent;
+class UTerPoiseComponent;
+class UTerCombatComponent;
 struct FBossBalanceTableRow;
 struct FOnAttributeChangeData;
 struct FAbilityEndedData;
@@ -48,6 +51,15 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
 	TObjectPtr<UBossArmorComponent> Armor;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
+	TObjectPtr<UTerDamageReceiverComponent> DamageReceiverComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
+	TObjectPtr<UTerPoiseComponent> PoiseComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
+	TObjectPtr<UTerCombatComponent> CombatComponent;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
 	TObjectPtr<UTerAbilitySet> InitialAbilitySet;

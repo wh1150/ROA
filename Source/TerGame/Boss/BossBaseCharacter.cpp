@@ -9,6 +9,9 @@
 #include "Boss/BossPatternData.h"
 #include "Boss/BossPatternSelectorComponent.h"
 #include "Boss/Data/BossBalanceData.h"
+#include "Combat/Component/TerCombatComponent.h"
+#include "Combat/Component/TerDamageReceiverComponent.h"
+#include "Combat/Component/TerPoiseComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "MotionWarpingComponent.h"
 #include "AI/Combat/AIAttackTraceComponent.h"
@@ -24,6 +27,9 @@ ABossBaseCharacter::ABossBaseCharacter()
 	MotionWarping = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarping"));
 	AttackTrace = CreateDefaultSubobject<UAIAttackTraceComponent>(TEXT("AIAttackTrace"));
 	Armor = CreateDefaultSubobject<UBossArmorComponent>(TEXT("Armor"));
+	DamageReceiverComponent = CreateDefaultSubobject<UTerDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
+	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
+	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
 	// 이동은 캡슐, 피격은 파생 AI에 배치한 단순 Hurtbox만 사용한다.
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_GameTraceChannel4, ECR_Ignore);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);

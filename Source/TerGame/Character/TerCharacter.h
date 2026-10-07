@@ -12,6 +12,9 @@ class UTerComboComponent;
 class UTerCameraComponent;
 class UTerLockOnComponent;
 class UTerAttackTraceComponent;
+class UTerDamageReceiverComponent;
+class UTerPoiseComponent;
+class UTerCombatComponent;
 class UInputAction;
 struct FInputActionValue;
 
@@ -49,6 +52,15 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerLockOnComponent* GetLockOnComponent() const { return LockOnComponent; }
 
+	UFUNCTION(BlueprintPure, Category="Ter|Combat")
+	UTerDamageReceiverComponent* GetDamageReceiverComponent() const { return DamageReceiverComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Combat")
+	UTerPoiseComponent* GetPoiseComponent() const { return PoiseComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Combat")
+	UTerCombatComponent* GetCombatComponent() const { return CombatComponent; }
+
 	UFUNCTION(BlueprintPure, Category="Ter|Camera")
 	UTerCameraComponent* GetTerCameraComponent() const { return CameraComponent; }
 
@@ -69,6 +81,15 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerLockOnComponent> LockOnComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerDamageReceiverComponent> DamageReceiverComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerPoiseComponent> PoiseComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerCombatComponent> CombatComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Camera", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerCameraComponent> CameraComponent;
