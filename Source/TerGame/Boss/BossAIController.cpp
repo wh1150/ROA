@@ -1,5 +1,6 @@
 #include "Boss/BossAIController.h"
 #include "Boss/BossAttackAbility.h"
+#include "AbilitySystemComponent.h"
 
 #include "Boss/BossBaseCharacter.h"
 #include "Boss/BossPatternSelectorComponent.h"
@@ -98,6 +99,19 @@ void ABossAIController::Tick(float DeltaSeconds)
 	{
 		Boss->TrackAttackTarget((TargetActor->GetActorLocation() - Boss->GetActorLocation()).Rotation().Yaw,
 			AttackTurnSpeed, DeltaSeconds);
+	}
+	if (HasAuthority() && Boss && Boss->IsPatternActive())
+	{
+		for (const FGameplayAbilitySpec& Spec : Boss->GetAbilitySystemComponent()->GetActivatableAbilities())
+		{
+			if (Spec.IsActive())
+			{
+				if (UBossAttackAbility* Attack = Cast<UBossAttackAbility>(Spec.GetPrimaryInstance()))
+				{
+					Attack->UpdateWindupApproach(DeltaSeconds);
+				}
+			}
+		}
 	}
 }
 
@@ -218,6 +232,7 @@ void ABossAIController::DecideNextAction(bool bForce)
 		DecisionReason = TEXT("Rear target held: reposition reserved");
 	}
 	else if (!(PendingAttack && PendingAttack->CanPrepareAtDistance(DistanceToTarget))
+		&& !(PendingAttack && PendingAttack->CanWindupApproachAtDistance(PendingPattern, DistanceToTarget))
 		&& DistanceToTarget > (PendingPattern->bUseHardRange
 		? FMath::Clamp(PendingPattern->IdealMaxDistance, PendingPattern->HardMinDistance, PendingPattern->HardMaxDistance)
 		: PendingPattern->IdealMaxDistance) + 40.0f)

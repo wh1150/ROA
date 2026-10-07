@@ -28,7 +28,8 @@ float UBossPatternSelectorComponent::GetPatternWeight(const UBossPatternData* Pa
 	const UBossAttackAbility* Attack = Cast<UBossAttackAbility>(Pattern->AbilityClass->GetDefaultObject());
 	// 해당 거리에서 준비 이동이 가능한 공격은 하드 범위 밖에서도 예약할 수 있다.
 	const bool bCanPrepare = Attack && Attack->CanPrepareAtDistance(DistanceToTarget);
-	if (!Pattern->IsInExecutionRange(DistanceToTarget) && !bCanPrepare)
+	if (!Pattern->IsInExecutionRange(DistanceToTarget) && !bCanPrepare
+		&& !(Attack && Attack->CanWindupApproachAtDistance(Pattern, DistanceToTarget)))
 	{
 		return 0.0f;
 	}

@@ -321,7 +321,7 @@ Controller의 공통 수치는 StartCombat 때 생성된 인스턴스에 적용�
 | StartFacingTolerance | 공격 예약 후 정렬할 허용각, -1은 공통값 사용 |
 | CooldownTime 및 기존 수치 열 | DT/DA에 함께 갱신 |
 
-열 이름은 공백 없이 정확히 작성한다. CategoryTag/StartFacingTolerance 열이 없는 기존 시트는 DA의 수동 설정을 보존한다. 존재하는 열의 빈 셀이나 미등록 태그·잘못된 범위·대상 ID 오류는 전체 로드를 거부하며 DT/DA를 수정하지 않는다. PatternID·Purpose·GA 클래스·몽타주 연결은 시트에서 바꾸지 않는다. 로드 후 DT와 DA를 저장한다.
+열 이름은 공백 없이 정확히 작성한다. CategoryTag/StartFacingTolerance 열이 없는 기존 시트는 DA의 수동 설정을 보존한다. 선택 열 TrackingTurnSpeed(-1 이상)/TrackingMaxAngle(0~180도)은 DT와 연결된 BossAttackAbility Blueprint 기본값을 갱신하며, 열이 없으면 GA 수동 설정을 보존한다. 존재하는 열의 빈 셀이나 미등록 태그·잘못된 범위·대상 ID/GA 연결 오류는 전체 로드를 거부하며 DT/DA/GA를 수정하지 않는다. PatternID·Purpose·GA 클래스·몽타주 연결은 시트에서 바꾸지 않는다. 로드 후 DT·DA·변경 GA를 저장한다.
 
 | 패턴 | CategoryTag | StartFacingTolerance 시작값 |
 |---|---|---:|

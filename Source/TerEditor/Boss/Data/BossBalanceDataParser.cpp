@@ -2,6 +2,8 @@
 
 #include "Boss/Data/BossBalanceData.h"
 #include "Boss/BossPatternData.h"
+#include "Boss/BossAttackAbility.h"
+#include "Engine/Blueprint.h"
 #include "Editor.h"
 #include "ScopedTransaction.h"
 #include "Parser/SheetValidation.h"
@@ -140,6 +142,8 @@ bool UBossPatternBalanceDataParser::OnParseComplete(FString& OutError)
 	TMap<FName, FBossPatternBalanceTableRow> Rows;
 	if (!ParseRows(GetHeaders(), ParsedRows, Rows, OutError)) { return false; }
 	TSet<FName> PatternIDs;
+	const bool bImportTrackingSpeed = GetHeaders().Contains(TEXT("TrackingTurnSpeed"));
+	const bool bImportTrackingAngle = GetHeaders().Contains(TEXT("TrackingMaxAngle"));
 	for (const UBossPatternData* Pattern : TargetPatterns)
 	{
 		if (!IsValid(Pattern) || Pattern->GetPackage() == GetTransientPackage()
@@ -155,8 +159,19 @@ bool UBossPatternBalanceDataParser::OnParseComplete(FString& OutError)
 			return false;
 		}
 		PatternIDs.Add(Pattern->PatternID);
+		if (bImportTrackingSpeed || bImportTrackingAngle)
+		{
+			const UClass* AbilityClass = Pattern->AbilityClass.Get();
+			const UBlueprint* Blueprint = AbilityClass ? Cast<UBlueprint>(AbilityClass->ClassGeneratedBy) : nullptr;
+			if (!AbilityClass || !AbilityClass->IsChildOf(UBossAttackAbility::StaticClass()) || !IsValid(Blueprint)
+				|| Blueprint->GetPackage() == GetTransientPackage() || Blueprint->HasAnyFlags(RF_Transient))
+			{
+				OutError = FString::Printf(TEXT("추적 수치를 적용할 저장 가능한 BossAttackAbility Blueprint를 연결하세요: %s"), *Pattern->GetName());
+				return false;
+			}
+		}
 	}
-	// 행과 모든 대상 ID를 먼저 검증한다. 실패 시 DT/DA 어느 쪽도 수정하지 않는다.
+	// 행과 모든 대상 ID/GA를 먼저 검증한다. 실패 시 DT/DA/GA 모두 수정하지 않는다.
 	const FScopedTransaction Transaction(NSLOCTEXT("Ter", "ImportBossPatternBalance", "Import Boss Pattern Balance"));
 	FScopedDataTableEditNotification TableEdit(TargetTable);
 	for (const auto& Entry : Rows)
@@ -181,6 +196,17 @@ bool UBossPatternBalanceDataParser::OnParseComplete(FString& OutError)
 		if (GetHeaders().Contains(TEXT("CategoryTag"))) { Asset->CategoryTag = Row.CategoryTag; }
 		Asset->PostEditChange();
 		Asset->MarkPackageDirty();
+		if (bImportTrackingSpeed || bImportTrackingAngle)
+		{
+			UBlueprint* Blueprint = CastChecked<UBlueprint>(Asset->AbilityClass->ClassGeneratedBy);
+			UBossAttackAbility* Ability = CastChecked<UBossAttackAbility>(Asset->AbilityClass->GetDefaultObject());
+			Blueprint->Modify();
+			Ability->Modify();
+			if (bImportTrackingSpeed) { Ability->TrackingTurnSpeed = Row.TrackingTurnSpeed; }
+			if (bImportTrackingAngle) { Ability->TrackingMaxAngle = Row.TrackingMaxAngle; }
+			Ability->PostEditChange();
+			Blueprint->MarkPackageDirty();
+		}
 	}
 	return true;
 }

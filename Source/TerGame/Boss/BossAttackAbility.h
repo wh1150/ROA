@@ -6,6 +6,7 @@
 #include "BossAttackAbility.generated.h"
 
 class UAnimMontage;
+class UBossPatternData;
 class UAbilityTask_ApplyRootMotionConstantForce;
 class UAbilityTask_ApplyRootMotionJumpForce;
 
@@ -90,6 +91,22 @@ public:
 	float TrackingMaxAngle = 60.0f;
 
 	bool CanPrepareAtDistance(float Distance) const;
+	bool CanWindupApproachAtDistance(const UBossPatternData* Pattern, float Distance) const;
+	void UpdateWindupApproach(float DeltaSeconds);
+
+	// 0은 기존 동작. 첫 선딜의 Root Motion만 거리/속도/총 이동량에 맞춰 줄인다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Windup", meta=(ClampMin="0"))
+	float WindupApproachSpeed = 0.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Windup", meta=(ClampMin="0"))
+	float WindupApproachStopDistance = 250.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Windup", meta=(ClampMin="0"))
+	float WindupApproachMaxDistance = 300.0f;
+
+	// 타격 사이의 추적 구간(Tracking.Begin)마다 접근을 다시 연다. 이동 거리 한도도 구간마다 새로 센다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Windup")
+	bool bWindupApproachEveryWindow = false;
 	bool RequiresAttackPreAlignment() const { return FacingPolicy == EBossAttackFacingPolicy::PreAlign; }
 
 	// Montage Notify가 보내는 Boss.Event 또는 Ter.Combat.Event 하위 이벤트.
@@ -167,4 +184,10 @@ private:
 	bool bMovementPolicySaved = false;
 	bool bEndingAttack = false;
 	bool bDirectionCommitted = false;
+	bool bWindupApproachFinished = false;
+	bool bWindupRootScaleSaved = false;
+	float PreviousWindupRootScale = 1.0f;
+	float WindupApproachTravelled = 0.0f;
+	FVector LastWindupApproachLocation = FVector::ZeroVector;
+	void StopWindupApproach();
 };
