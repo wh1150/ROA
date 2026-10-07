@@ -386,4 +386,28 @@ bool FTerDialogueSnapshotAsync::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerDialogueHiddenSnapshot, "Ter.Dialogue.Save.HiddenTimedLineVisibility", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerDialogueHiddenSnapshot::RunTest(const FString&)
+{
+	FSnapshotFixture F(true);
+	auto Hide = Flow(TEXT("Hide"), ETerDialogueNodeType::SetUIVisibility, TEXT("Line")); Hide.bUIVisible = false;
+	auto Show = Flow(TEXT("Show"), ETerDialogueNodeType::SetUIVisibility, TEXT("End")); Show.bUIVisible = true;
+	auto Line = F.Line(TEXT("Line"), TEXT("Show")); Line.AdvancePolicy = ETerDialogueAdvancePolicy::Timed; Line.MinimumDisplaySeconds = 1.f;
+	F.Parent->Nodes = {Flow(TEXT("Entry"), ETerDialogueNodeType::Entry, TEXT("Hide")), Hide, Line, Show, Flow(TEXT("End"), ETerDialogueNodeType::End)};
+	if (!F.SaveAssets() || !F.Start()) { AddError(F.Error.ToString()); return false; }
+	F.Tick(.01f); F.Tick(.2f);
+	FTerDialogueSnapshot Snapshot;
+	if (!Require(*this, F.Runner->CaptureSnapshot(Snapshot, F.Error), F.Error)) { return false; }
+	TestFalse(TEXT("Hidden frame saved"), Snapshot.Frames.Last().bUIVisible);
+	F.Runner->StopDialogue();
+	if (!Require(*this, F.Runner->RestoreSnapshot(Snapshot, F.Context.Get(), F.Error), F.Error)) { return false; }
+	TestFalse(TEXT("Restore preserves hidden UI"), F.Runner->IsUIVisible());
+	TestFalse(TEXT("Restored hidden timed line rejects click"), F.Runner->ContinueDialogue());
+	F.Tick(.01f); F.Tick(.9f);
+	TestEqual(TEXT("Restored hidden line resumes through Show and End"), F.Runner->GetState(), ETerDialogueRunnerState::Completed);
+	Snapshot.Version = 1;
+	TestFalse(TEXT("Old visibility-free checkpoint explicitly rejected"), F.Runner->RestoreSnapshot(Snapshot, F.Context.Get(), F.Error));
+	return true;
+}
+
 #endif

@@ -3,6 +3,7 @@
 #include "EngineUtils.h"
 
 #include "Dialogue/TerDialoguePresentationController.h"
+#include "Dialogue/TerDialoguePlaybackSubsystem.h"
 #include "Dialogue/TerDialogueScriptDataAsset.h"
 #include "Dialogue/TerDialogueSettings.h"
 #include "Dialogue/TerDialogueGameplayTags.h"
@@ -27,7 +28,7 @@
 namespace
 {
 	const FSoftObjectPath LetterBoxClass(TEXT("/Game/Ter/UI/WBP_LetterBox.WBP_LetterBox_C"));
-	const TCHAR* DefaultScript = TEXT("/Game/Ter/Localization/Dialogue/Scripts/PDA_TerDialogue_NewDialogue.PDA_TerDialogue_NewDialogue");
+	const TCHAR* DefaultScript = TEXT("/Game/Ter/Localization/Dialogue/Scripts/Test/PDA_TerDialogue_NewDialogue.PDA_TerDialogue_NewDialogue");
 }
 
 void UTerDialogueCheatExtension::TerDialoguePlay(const FString& ScriptPath)
@@ -37,17 +38,33 @@ void UTerDialogueCheatExtension::TerDialoguePlay(const FString& ScriptPath)
 	if (!IsValid(Player) || !Player->IsLocalController() || !Player->GetLocalPlayer())
 	{ UE_LOG(LogTerDialogue, Warning, TEXT("DIALOGUE CHEAT: playback requires a local player.")); return; }
 	FString Path = ScriptPath.IsEmpty() ? FString(DefaultScript) : ScriptPath.TrimStartAndEnd();
+	if (!Path.StartsWith(TEXT("/")) && !Path.IsEmpty())
+	{
+		for (TActorIterator<ATerDialogueUITestActor> It(GetWorld()); It; ++It)
+		{ Cleanup(); It->PlayTestDialogue(Path); return; }
+		bool bValidName = true;
+		for (const TCHAR C : Path) { bValidName &= FChar::IsAlnum(C) || C == TEXT('_'); }
+		if (!bValidName)
+		{ UE_LOG(LogTerDialogue, Warning, TEXT("Invalid Dialogue name.")); return; }
+		Path = FString::Printf(TEXT("/Game/Ter/Localization/Dialogue/Scripts/Test/PDA_TerDialogue_%s.PDA_TerDialogue_%s"), *Path, *Path);
+	}
 	if (!Path.StartsWith(TEXT("/Game/")) || !FPackageName::IsValidLongPackageName(FPackageName::ObjectPathToPackageName(Path)))
 	{ UE_LOG(LogTerDialogue, Warning, TEXT("DIALOGUE CHEAT: use a compiled /Game/... Dialogue asset, not source JSON: %s"), *Path); return; }
 	if (!Path.Contains(TEXT("."))) { Path += TEXT(".") + FPackageName::GetShortName(Path); }
-	Cleanup(); PendingScript = FSoftObjectPath(Path);
-	TArray<FSoftObjectPath> Paths{PendingScript, LetterBoxClass};
-	for (const auto& Provider : GetDefault<UTerDialogueSettings>()->Providers) { Paths.AddUnique(Provider.ProviderClass.ToSoftObjectPath()); }
-	Paths.RemoveAll([](const auto& Item) { return Item.IsNull(); });
-	UE_LOG(LogTerDialogue, Log, TEXT("DIALOGUE CHEAT: loading script=%s UI=%s"), *PendingScript.ToString(), *LetterBoxClass.ToString());
-	LoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths,
-		FStreamableDelegate::CreateUObject(this, &ThisClass::HandleLoaded, Generation));
-	if (!LoadHandle.IsValid()) { UE_LOG(LogTerDialogue, Warning, TEXT("DIALOGUE CHEAT: could not start asset loading.")); Cleanup(); }
+	Cleanup();
+	auto* Policy = NewObject<UTerDialoguePlaybackPolicy>(this);
+	Policy->WidgetClass = TSoftClassPtr<UTerDialogueLetterBoxWidget>(LetterBoxClass);
+	Policy->LayerTag = UITags::UI_Layer_Menu;
+	FTerDialoguePlayRequest Request;
+	Request.Script = TSoftObjectPtr<UTerDialogueScriptDataAsset>(FSoftObjectPath(Path));
+	Request.Policy = Policy; Request.Player = Player; Request.Owner = this;
+	Request.TargetActor = Player->GetPawn() ? static_cast<AActor*>(Player->GetPawn()) : Player;
+	Request.bCreateDefaultProviders = true;
+	PlaybackSession = GetWorld()->GetSubsystem<UTerDialoguePlaybackSubsystem>()->PlayDialogue(Request);
+	if (!PlaybackSession) { UE_LOG(LogTerDialogue, Warning, TEXT("DIALOGUE CHEAT: playback request rejected.")); return; }
+	PlaybackSession->OnStarted.AddDynamic(this, &ThisClass::HandlePlaybackStarted);
+	PlaybackSession->OnFinished.AddDynamic(this, &ThisClass::HandlePlaybackFinished);
+	UE_LOG(LogTerDialogue, Log, TEXT("DIALOGUE CHEAT: preparing request=%s script=%s"), *PlaybackSession->RequestId.ToString(), *Path);
 #endif
 }
 
@@ -66,6 +83,15 @@ void UTerDialogueCheatExtension::TerDialogueTestAllAuto()
 	Cleanup();
 	for (TActorIterator<ATerDialogueUITestActor> It(GetWorld()); It; ++It) { It->RunAutomatedTests(); return; }
 	UE_LOG(LogTemp, Warning, TEXT("TerDialogueTestAllAuto requires L_UITest and its DialogueUITestActor."));
+#endif
+}
+
+void UTerDialogueCheatExtension::TerDialogueTestExpandedAuto()
+{
+#if !UE_BUILD_SHIPPING
+	Cleanup();
+	for (TActorIterator<ATerDialogueUITestActor> It(GetWorld()); It; ++It) { It->RunExpandedTests(); return; }
+	UE_LOG(LogTerDialogue, Warning, TEXT("TerDialogueTestExpandedAuto requires L_UITest."));
 #endif
 }
 
@@ -186,6 +212,14 @@ void UTerDialogueCheatExtension::HandleLoaded(const uint64 ExpectedGeneration)
 void UTerDialogueCheatExtension::Cleanup()
 {
 	++Generation;
+	const bool bManaged = PlaybackSession != nullptr;
+	if (PlaybackSession)
+	{
+		PlaybackSession->OnStarted.RemoveAll(this); PlaybackSession->OnFinished.RemoveAll(this);
+		if (GetWorld())
+		{ if (auto* Manager = GetWorld()->GetSubsystem<UTerDialoguePlaybackSubsystem>()) { Manager->StopDialogue(PlaybackSession->RequestId); } }
+		PlaybackSession = nullptr;
+	}
 	ChoiceTestListener.Unregister();
 	if (GetWorld()) { GetWorld()->GetTimerManager().ClearTimer(ChoiceTestActionTimer); }
 	if (LoadHandle.IsValid()) { LoadHandle->CancelHandle(); LoadHandle.Reset(); }
@@ -195,7 +229,7 @@ void UTerDialogueCheatExtension::Cleanup()
 		Runner->OnChoicesReady.RemoveDynamic(this, &ThisClass::HandleChoices);
 		Runner->OnDialogueCompleted.RemoveDynamic(this, &ThisClass::HandleCompleted);
 		Runner->OnDialogueFailed.RemoveDynamic(this, &ThisClass::HandleFailed);
-		Runner->StopDialogue();
+		if (!bManaged) { Runner->StopDialogue(); }
 	}
 	if (Presentation) { Presentation->OnVoiceFailed.RemoveDynamic(this, &ThisClass::HandleVoiceFailed); Presentation->Detach(); }
 	if (Widget)
@@ -230,9 +264,25 @@ void UTerDialogueCheatExtension::TerDialogueChoose(FName ChoiceId)
 }
 void UTerDialogueCheatExtension::TerDialogueStatus()
 {
+	if (PlaybackSession)
+	{ UE_LOG(LogTerDialogue, Log, TEXT("DIALOGUE CHEAT: request=%s playback=%s"), *PlaybackSession->RequestId.ToString(), *UEnum::GetValueAsString(PlaybackSession->State)); }
 	UE_LOG(LogTerDialogue, Log, TEXT("DIALOGUE CHEAT: loading=%s runner=%s presentation=%s"), LoadHandle.IsValid() ? TEXT("true") : TEXT("false"),
 		Runner ? *UEnum::GetValueAsString(Runner->GetState()) : TEXT("None"),
 		Presentation ? *Presentation->GetPresentation().PresentationId.ToString() : TEXT("None"));
+}
+void UTerDialogueCheatExtension::HandlePlaybackStarted()
+{
+	if (!PlaybackSession) { return; }
+	Runner = PlaybackSession->Runner; Presentation = PlaybackSession->Presentation;
+	Runner->OnLineReady.AddDynamic(this, &ThisClass::HandleLine);
+	Runner->OnChoicesReady.AddDynamic(this, &ThisClass::HandleChoices);
+	Presentation->OnVoiceFailed.AddDynamic(this, &ThisClass::HandleVoiceFailed);
+	UE_LOG(LogTerDialogue, Log, TEXT("DIALOGUE CHEAT: prepared request=%s"), *PlaybackSession->RequestId.ToString());
+}
+void UTerDialogueCheatExtension::HandlePlaybackFinished(ETerDialoguePlaybackState State, FText Error)
+{
+	UE_LOG(LogTerDialogue, Log, TEXT("DIALOGUE CHEAT: playback=%s error=%s"), *UEnum::GetValueAsString(State), *Error.ToString());
+	Cleanup();
 }
 void UTerDialogueCheatExtension::HandleLine(const FTerDialogueLineViewData& Line)
 {

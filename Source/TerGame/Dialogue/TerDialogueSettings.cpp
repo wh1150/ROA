@@ -6,6 +6,18 @@
 
 #define LOCTEXT_NAMESPACE "TerDialogueSettings"
 
+const FTerDialogueActionSchema* UTerDialogueSettings::FindActionSchema(FGameplayTag Tag) const
+{
+	const FTerDialogueActionSchema* Found = nullptr;
+	for (const auto& Schema : ActionSchemas)
+	{
+		if (Schema.ActionTag != Tag) { continue; }
+		if (Found) { return nullptr; } // Ambiguous registrations must not silently pick an owner/type.
+		Found = &Schema;
+	}
+	return Found;
+}
+
 const FTerDialogueProviderRegistration* UTerDialogueSettings::FindProvider(const FName ProviderId) const
 {
 	return Providers.FindByPredicate([ProviderId](const FTerDialogueProviderRegistration& Registration)

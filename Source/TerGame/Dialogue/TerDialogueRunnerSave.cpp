@@ -32,6 +32,8 @@ namespace
 		int32 Schema = Script.SchemaVersion;
 		FName Id = Script.DialogueId, Entry = Script.EntryNodeId, Table = Script.LocalizationTableId;
 		Archive << Schema << Id << Entry << Table;
+		uint8 Mode = static_cast<uint8>(Script.ExecutionMode);
+		Archive << Mode;
 		FTerDialoguePresentation::StaticStruct()->SerializeItem(Archive, const_cast<FTerDialoguePresentation*>(&Script.Presentation), nullptr);
 		int32 Count = Script.Nodes.Num();
 		Archive << Count;
@@ -97,6 +99,11 @@ namespace
 			if (Index == Snapshot.Frames.Num() - 1)
 			{
 				const bool bChoice = Snapshot.Presentation == ETerDialogueSnapshotPresentation::Choice;
+				const bool bCinematic = Script->ExecutionMode == ETerDialogueExecutionMode::CinematicOnly
+					|| Frames.ContainsByPredicate([](const FTerDialogueRuntimeFrame& Frame)
+					{ return Frame.Script->ExecutionMode == ETerDialogueExecutionMode::CinematicOnly; });
+				if ((bCinematic || !Saved.bUIVisible) && (bChoice || Node->AdvancePolicy == ETerDialogueAdvancePolicy::Manual))
+				{ Error = LOCTEXT("HiddenCheckpointInput", "CinematicOnly checkpoints cannot restore manual Lines or Choices."); return false; }
 				if (Node->Type != (bChoice ? ETerDialogueNodeType::Choice : ETerDialogueNodeType::Line)
 					|| ((bChoice || Node->AdvancePolicy == ETerDialogueAdvancePolicy::Manual) && Snapshot.RemainingDisplaySeconds != 0.0f)
 					|| (!bChoice && Snapshot.RemainingDisplaySeconds > Node->MinimumDisplaySeconds + KINDA_SMALL_NUMBER))
@@ -104,6 +111,7 @@ namespace
 			}
 			auto& Frame = Frames.AddDefaulted_GetRef();
 			Frame.Script = Script; Frame.CurrentNodeId = Saved.CurrentNodeId; Frame.ReturnNodeId = Saved.ReturnNodeId;
+			Frame.bUIVisible = Saved.bUIVisible;
 		}
 		return true;
 	}
@@ -158,6 +166,7 @@ bool UTerDialogueRunner::CaptureSnapshot(FTerDialogueSnapshot& OutSnapshot, FTex
 		auto& Saved = Snapshot.Frames.AddDefaulted_GetRef();
 		Saved.Script = FSoftObjectPath(Frame.Script); Saved.DialogueId = Frame.Script->DialogueId;
 		Saved.CurrentNodeId = Frame.CurrentNodeId; Saved.ReturnNodeId = Frame.ReturnNodeId;
+		Saved.bUIVisible = Frame.bUIVisible;
 		Saved.RuntimeFingerprint = RuntimeFingerprint(*Frame.Script);
 	}
 	if (State == ETerDialogueRunnerState::WaitingForContinue && CurrentLine.AdvancePolicy == ETerDialogueAdvancePolicy::Timed)
@@ -311,6 +320,7 @@ bool UTerDialogueRunner::ApplySnapshot(const FTerDialogueSnapshot& Snapshot, UTe
 	}
 	for (auto& Original : Originals) { Original.Provider->Values = MoveTemp(Original.StagedValues); }
 	RuntimeContext = Context; Frames = MoveTemp(Restored); Context->DialogueTags = Snapshot.DialogueTags;
+	if (!PublishUIVisibility()) { OutError = LOCTEXT("RestoreUIFailed", "Dialogue UI could not be restored."); return false; }
 	{
 		TGuardValue<bool> Guard(bAdvancing, true);
 		bAdvanceRequested = false;

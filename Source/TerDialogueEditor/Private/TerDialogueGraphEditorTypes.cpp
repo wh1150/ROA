@@ -1,5 +1,6 @@
 #include "TerDialogueGraphEditorTypes.h"
 #include "Internationalization/LocKeyFuncs.h"
+#include "Dialogue/TerDialogueSettings.h"
 
 #include "Dom/JsonObject.h"
 #include "EdGraph/EdGraphPin.h"
@@ -322,6 +323,10 @@ void UTerDialogueEdGraphNode::AllocateDefaultPins()
 	{
 	case ETerDialogueNodeType::Entry:
 	case ETerDialogueNodeType::Line:
+	case ETerDialogueNodeType::Delay:
+	case ETerDialogueNodeType::SetUIVisibility:
+	case ETerDialogueNodeType::Join:
+	case ETerDialogueNodeType::Merge:
 	case ETerDialogueNodeType::Action:
 	case ETerDialogueNodeType::SubDialogue:
 		CreateFlowOutput(
@@ -329,6 +334,12 @@ void UTerDialogueEdGraphNode::AllocateDefaultPins()
 			NextFlowPinSubCategory,
 			LOCTEXT("NextFlowLabel", "NEXT FLOW"),
 			LOCTEXT("NextFlowTooltip", "Sequential flow output. Connect it to the next node's FLOW IN pin."));
+		break;
+	case ETerDialogueNodeType::Fork:
+	case ETerDialogueNodeType::Parallel:
+		for (int32 Index = 0; Index < FMath::Clamp(ParallelLaneCount, 2, 16); ++Index)
+		{ CreateFlowOutput(MakeParallelPinName(Index), NextFlowPinSubCategory, FText::FromString(FString::Printf(TEXT("LANE %d"), Index + 1)), LOCTEXT("LanePin", "Concurrent control-flow lane. Route it to the configured Join/Merge.")); }
+		CreateFlowOutput(TEXT("JoinBoundary"), TEXT("ParallelBoundary"), LOCTEXT("BoundaryPin", "JOIN/MERGE BOUNDARY"), LOCTEXT("BoundaryPinHelp", "Configuration link, not another lane. Connect to the group's exclusive Join or Merge."));
 		break;
 	case ETerDialogueNodeType::Branch:
 		for (int32 CaseIndex = 0; CaseIndex < BranchCases.Num(); ++CaseIndex)
@@ -499,6 +510,17 @@ FText UTerDialogueEdGraphNode::GetNodeTitle(const ENodeTitleType::Type TitleType
 		return FText::Format(LOCTEXT("ReturnNodeTitle", "RETURN - resume caller\n{0}"), NodeIdText);
 	case ETerDialogueNodeType::End:
 		return FText::Format(LOCTEXT("EndNodeTitle", "END - stop Dialogue\n{0}"), NodeIdText);
+	case ETerDialogueNodeType::Delay:
+		return FText::Format(LOCTEXT("DelayNodeTitle", "DELAY - {0}s\n{1}"), FText::AsNumber(DelaySeconds), NodeIdText);
+	case ETerDialogueNodeType::Fork:
+	case ETerDialogueNodeType::Parallel:
+		return FText::Format(LOCTEXT("ParallelNodeTitle", "PARALLEL - {0} lanes\n{1}"), FText::AsNumber(ParallelLaneCount), NodeIdText);
+	case ETerDialogueNodeType::Join:
+		return FText::Format(LOCTEXT("JoinNodeTitle", "JOIN - wait for ALL\n{0}"), NodeIdText);
+	case ETerDialogueNodeType::Merge:
+		return FText::Format(LOCTEXT("MergeNodeTitle", "MERGE - FIRST, cancel remaining\n{0}"), NodeIdText);
+	case ETerDialogueNodeType::SetUIVisibility:
+		return FText::Format(LOCTEXT("VisibilityNodeTitle", "UI - {0}\n{1}"), bUIVisible ? LOCTEXT("ShowUI", "SHOW") : LOCTEXT("HideUI", "HIDE"), NodeIdText);
 	}
 	return NodeIdText;
 }
@@ -554,6 +576,17 @@ FText UTerDialogueEdGraphNode::GetTooltipText() const
 		return LOCTEXT("ReturnNodeTooltip", "Returns from the current sub-dialogue to its caller.");
 	case ETerDialogueNodeType::End:
 		return LOCTEXT("EndNodeTooltip", "Ends the current Dialogue session.");
+	case ETerDialogueNodeType::Delay:
+		return LOCTEXT("DelayNodeTooltip", "Waits for game-time seconds, then continues through NEXT FLOW. Zero continues immediately.");
+	case ETerDialogueNodeType::Fork:
+	case ETerDialogueNodeType::Parallel:
+		return LOCTEXT("ParallelTooltip", "Starts all lanes on the game thread. Use Action/Delay/Branch/SubDialogue; place Line/Choice after the boundary. Fork and Parallel are aliases.");
+	case ETerDialogueNodeType::Join:
+		return LOCTEXT("JoinTooltip", "AND barrier: resumes NEXT once all lanes in the owning group arrive.");
+	case ETerDialogueNodeType::Merge:
+		return LOCTEXT("MergeTooltip", "OR barrier: resumes NEXT once the first lane arrives, cancelling unfinished lane requests and timers. Any lane failure fails the group.");
+	case ETerDialogueNodeType::SetUIVisibility:
+		return LOCTEXT("VisibilityNodeTooltip", "Hides or restores Dialogue UI. Hidden manual Lines and Choices are invalid. SubDialogue restores caller visibility on return.");
 	}
 	return FText::GetEmpty();
 }
@@ -579,6 +612,12 @@ FLinearColor UTerDialogueEdGraphNode::GetNodeTitleColor() const
 	case ETerDialogueNodeType::SubDialogue: return FLinearColor(0.22f, 0.48f, 0.62f);
 	case ETerDialogueNodeType::Return: return FLinearColor(0.48f, 0.22f, 0.55f);
 	case ETerDialogueNodeType::End: return FLinearColor(0.62f, 0.10f, 0.12f);
+	case ETerDialogueNodeType::Delay: return FLinearColor(0.38f, 0.42f, 0.68f);
+	case ETerDialogueNodeType::Fork:
+	case ETerDialogueNodeType::Parallel:
+	case ETerDialogueNodeType::Join:
+	case ETerDialogueNodeType::Merge: return FLinearColor(0.55f, 0.30f, 0.70f);
+	case ETerDialogueNodeType::SetUIVisibility: return FLinearColor(0.20f, 0.60f, 0.45f);
 	}
 	return FLinearColor::Gray;
 }
@@ -619,6 +658,14 @@ void UTerDialogueEdGraphNode::AutowireNewNode(UEdGraphPin* FromPin)
 void UTerDialogueEdGraphNode::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+	if (NodeType == ETerDialogueNodeType::Fork || NodeType == ETerDialogueNodeType::Parallel)
+	{ ParallelLaneCount = FMath::Clamp(ParallelLaneCount, 2, 16); ReconstructNode(); }
+	if (NodeType == ETerDialogueNodeType::Action && !ActionPayload.IsValid() && ActionParameters.IsEmpty()
+		&& PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UTerDialogueEdGraphNode, ActionTag))
+	{
+		if (const auto* Schema = GetDefault<UTerDialogueSettings>()->FindActionSchema(ActionTag))
+		{ ActionPayload = Schema->DefaultPayload; ActionPayloadVersion = Schema->Version; }
+	}
 	if (NodeType == ETerDialogueNodeType::Line)
 	{
 		SynchronizeFormatBindings(SourceText, FormatBindings);
@@ -643,6 +690,16 @@ void UTerDialogueEdGraphNode::PostEditChangeProperty(FPropertyChangedEvent& Prop
 	}
 }
 #endif
+
+void UTerDialogueEdGraphNode::UseRegisteredActionPayload()
+{
+	if (NodeType != ETerDialogueNodeType::Action) { return; }
+	if (const auto* Schema = GetDefault<UTerDialogueSettings>()->FindActionSchema(ActionTag))
+	{
+		Modify(); ActionPayload = Schema->DefaultPayload; ActionPayloadVersion = Schema->Version;
+		if (UEdGraph* Graph = GetGraph()) { Graph->NotifyNodeChanged(this); }
+	}
+}
 
 void UTerDialogueEdGraphNode::NormalizeBranchCaseIds()
 {
@@ -766,6 +823,12 @@ void UTerDialogueEdGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder&
 		case ETerDialogueNodeType::Action:
 		case ETerDialogueNodeType::SubDialogue:
 		case ETerDialogueNodeType::Return:
+		case ETerDialogueNodeType::Delay:
+		case ETerDialogueNodeType::SetUIVisibility:
+		case ETerDialogueNodeType::Fork:
+		case ETerDialogueNodeType::Parallel:
+		case ETerDialogueNodeType::Join:
+		case ETerDialogueNodeType::Merge:
 			Category = LOCTEXT("ControlFlowCategory", "Control Flow");
 			break;
 		}
@@ -780,6 +843,12 @@ void UTerDialogueEdGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder&
 		case ETerDialogueNodeType::SubDialogue: Tooltip = LOCTEXT("AddSubDialogueTooltip", "Call another compiled Dialogue asset and resume afterward."); break;
 		case ETerDialogueNodeType::Return: Tooltip = LOCTEXT("AddReturnTooltip", "Return from a sub-dialogue to its caller."); break;
 		case ETerDialogueNodeType::End: Tooltip = LOCTEXT("AddEndTooltip", "Add a node that ends the current Dialogue."); break;
+		case ETerDialogueNodeType::Delay: Tooltip = LOCTEXT("AddDelayTooltip", "Wait for game-time seconds before following NEXT."); break;
+		case ETerDialogueNodeType::SetUIVisibility: Tooltip = LOCTEXT("AddVisibilityTooltip", "Hide or show the Dialogue UI, then follow NEXT."); break;
+		case ETerDialogueNodeType::Fork:
+		case ETerDialogueNodeType::Parallel: Tooltip = LOCTEXT("AddParallelTooltip", "Start concurrent lanes with a configured Join/Merge boundary."); break;
+		case ETerDialogueNodeType::Join: Tooltip = LOCTEXT("AddJoinTooltip", "Wait for all concurrent lanes (AND)."); break;
+		case ETerDialogueNodeType::Merge: Tooltip = LOCTEXT("AddMergeTooltip", "Wait for the first lane and cancel remaining lanes (OR)."); break;
 		}
 		TSharedPtr<FEdGraphSchemaAction_NewNode> Action = MakeShared<FEdGraphSchemaAction_NewNode>(
 			Category,
@@ -808,6 +877,13 @@ const FPinConnectionResponse UTerDialogueEdGraphSchema::CanCreateConnection(
 	}
 
 	const UEdGraphPin* OutputPin = A->Direction == EGPD_Output ? A : B;
+	if (OutputPin->PinType.PinSubCategory == FName(TEXT("ParallelBoundary")))
+	{
+		const UEdGraphPin* InputPin = OutputPin == A ? B : A;
+		const auto* Boundary = Cast<UTerDialogueEdGraphNode>(InputPin->GetOwningNode());
+		if (!Boundary || (Boundary->NodeType != ETerDialogueNodeType::Join && Boundary->NodeType != ETerDialogueNodeType::Merge))
+		{ return FPinConnectionResponse(CONNECT_RESPONSE_DISALLOW, LOCTEXT("BoundaryTypeRequired", "Configuration boundary must be a Join or Merge node.")); }
+	}
 	FText ResponseText = LOCTEXT("ReplaceConnection", "Connect flow to this node, replacing the previous target if necessary.");
 	if (OutputPin->PinType.PinSubCategory == UTerDialogueEdGraphNode::CaseFlowPinSubCategory)
 	{

@@ -7,6 +7,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Dialogue/TerDialogueGameplayTags.h"
+#include "Dialogue/TerDialogueActionPayload.h"
 #include "Dialogue/TerDialogueScriptDataAsset.h"
 #include "Dialogue/TerDialogueSettings.h"
 #include "Dialogue/TerDialogueSpeakerDataAsset.h"
@@ -360,6 +361,7 @@ namespace TerDialogueCompilerPrivate
 		Destination.DialogueId = Source.DialogueId;
 		Destination.LocalizationTableId = Source.LocalizationTableId;
 		Destination.Presentation = Source.Presentation;
+		Destination.ExecutionMode = Source.ExecutionMode;
 		Destination.EntryNodeId = Source.EntryNodeId;
 		Destination.Nodes = Source.Nodes;
 		Destination.SpeakerAssets = Source.SpeakerAssets;
@@ -689,6 +691,12 @@ bool FTerDialogueCompiler::LoadProjectSchema(
 		{
 			OutSchema.NodeTypes.Add(MoveTemp(Type));
 		}
+		else if (TypeProperty && TypeProperty->IsValid())
+		{
+			const TArray<TSharedPtr<FJsonValue>>* Types = nullptr;
+			if ((*TypeProperty)->TryGetArrayField(TEXT("enum"), Types))
+			{ for (const auto& Value : *Types) { if (Value.IsValid() && Value->Type == EJson::String) { OutSchema.NodeTypes.Add(Value->AsString()); } } }
+		}
 	}
 	if (OutSchema.SchemaVersion <= 0 || OutSchema.NodeTypes.IsEmpty())
 	{
@@ -872,6 +880,7 @@ bool FTerDialogueCompiler::ParseSource(
 	const TSharedPtr<FJsonObject>* PresentationObject = nullptr;
 	const TArray<TSharedPtr<FJsonValue>>* JsonNodes = nullptr;
 	if (!Root->TryGetNumberField(TEXT("schemaVersion"), SchemaVersion)
+		|| !FMath::IsFinite(SchemaVersion) || SchemaVersion < 0 || SchemaVersion > MAX_int32 || FMath::FloorToDouble(SchemaVersion) != SchemaVersion
 		|| static_cast<int32>(SchemaVersion) < UTerDialogueScriptDataAsset::MinimumSupportedSchemaVersion
 		|| static_cast<int32>(SchemaVersion) > Schema.SchemaVersion
 		|| Schema.SchemaVersion != UTerDialogueScriptDataAsset::SupportedSchemaVersion
@@ -886,6 +895,15 @@ bool FTerDialogueCompiler::ParseSource(
 		return false;
 	}
 	const int32 SourceSchemaVersion = static_cast<int32>(SchemaVersion);
+	OutAsset.ExecutionMode = ETerDialogueExecutionMode::Dialogue;
+	if (Root->HasField(TEXT("executionMode")))
+	{
+		FString Mode;
+		if (SourceSchemaVersion < 7 || !Root->TryGetStringField(TEXT("executionMode"), Mode)
+			|| (Mode != TEXT("Dialogue") && Mode != TEXT("CinematicOnly")))
+		{ OutError = TEXT("executionMode requires schemaVersion 7 and Dialogue or CinematicOnly."); return false; }
+		OutAsset.ExecutionMode = Mode == TEXT("CinematicOnly") ? ETerDialogueExecutionMode::CinematicOnly : ETerDialogueExecutionMode::Dialogue;
+	}
 	if (!Root->HasField(TEXT("presentation"))) Root->SetObjectField(TEXT("presentation"), MakeShared<FJsonObject>());
 	if (!Root->TryGetObjectField(TEXT("presentation"), PresentationObject))
 	{
@@ -1244,6 +1262,20 @@ bool FTerDialogueCompiler::ParseSource(
 			Node.ActionId = FName(*ActionId);
 			Node.NextNodeId = FName(*Next);
 			const TSharedPtr<FJsonObject>* Parameters = nullptr;
+			if (NodeObject->HasField(TEXT("payload")) || NodeObject->HasField(TEXT("payloadVersion")))
+			{
+				if (SourceSchemaVersion < 6) { OutError = TEXT("Typed Action payload requires schemaVersion 6."); return false; }
+				const TSharedPtr<FJsonObject>* Payload = nullptr;
+				double Version = 0;
+				FText PayloadError;
+				if (!NodeObject->TryGetObjectField(TEXT("payload"), Payload)
+					|| !NodeObject->TryGetNumberField(TEXT("payloadVersion"), Version)
+					|| !FMath::IsFinite(Version) || Version < 1 || Version > MAX_int32 || FMath::FloorToDouble(Version) != Version)
+				{ OutError = TEXT("Typed Action requires payload object and a positive integer payloadVersion."); return false; }
+				Node.ActionPayloadVersion = static_cast<int32>(Version);
+				if (!TerDialogueActionPayload::Import(Node.ActionTag, Node.ActionPayloadVersion, *Payload, Node.ActionPayload, PayloadError))
+				{ OutError = PayloadError.ToString(); return false; }
+			}
 			if (NodeObject->TryGetObjectField(TEXT("parameters"), Parameters))
 			{
 				for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : (*Parameters)->Values)
@@ -1278,6 +1310,54 @@ bool FTerDialogueCompiler::ParseSource(
 				OutError = FString::Printf(TEXT("SubDialogue '%s' has an invalid asset path."), *NodeId);
 				return false;
 			}
+		}
+		else if (Type == TEXT("Fork") || Type == TEXT("Parallel"))
+		{
+			Node.Type = Type == TEXT("Fork") ? ETerDialogueNodeType::Fork : ETerDialogueNodeType::Parallel;
+			const TArray<TSharedPtr<FJsonValue>>* Targets = nullptr; FString Join;
+			if (SourceSchemaVersion < 9 || !NodeObject->TryGetArrayField(TEXT("lanes"), Targets)
+				|| !NodeObject->TryGetStringField(TEXT("join"), Join) || Join.IsEmpty())
+			{ OutError = TEXT("Fork/Parallel requires schemaVersion 9, lanes and join."); return false; }
+			for (const auto& Target : *Targets)
+			{
+				FString Id;
+				if (!Target.IsValid() || Target->Type != EJson::String || !Target->TryGetString(Id) || Id.IsEmpty())
+				{ OutError = TEXT("Parallel lane entries must be non-empty node ID strings."); return false; }
+				Node.ParallelTargets.Add(FName(*Id));
+			}
+			Node.JoinNodeId = FName(*Join);
+		}
+		else if (Type == TEXT("Join") || Type == TEXT("Merge"))
+		{
+			Node.Type = Type == TEXT("Join") ? ETerDialogueNodeType::Join : ETerDialogueNodeType::Merge;
+			FString Next;
+			if (SourceSchemaVersion < 9 || !NodeObject->TryGetStringField(TEXT("next"), Next) || Next.IsEmpty())
+			{ OutError = TEXT("Join/Merge requires schemaVersion 9 and next."); return false; }
+			Node.NextNodeId = FName(*Next);
+		}
+		else if (Type == TEXT("SetUIVisibility"))
+		{
+			Node.Type = ETerDialogueNodeType::SetUIVisibility;
+			FString Next;
+			const TSharedPtr<FJsonValue> VisibleValue = NodeObject->Values.FindRef(TEXT("visible"));
+			if (SourceSchemaVersion < 8 || !VisibleValue.IsValid() || VisibleValue->Type != EJson::Boolean
+				|| !NodeObject->TryGetBoolField(TEXT("visible"), Node.bUIVisible)
+				|| !TerDialogueCompilerPrivate::ReadRequiredString(NodeObject, TEXT("next"), Next, OutError))
+			{ OutError = TEXT("SetUIVisibility requires schemaVersion 8, boolean visible and next."); return false; }
+			Node.NextNodeId = FName(*Next);
+		}
+		else if (Type == TEXT("Delay"))
+		{
+			Node.Type = ETerDialogueNodeType::Delay;
+			FString Next; double Seconds = 0;
+			const TSharedPtr<FJsonValue> SecondsValue = NodeObject->Values.FindRef(TEXT("seconds"));
+			if (SourceSchemaVersion < 7 || !SecondsValue.IsValid() || SecondsValue->Type != EJson::Number
+				|| !NodeObject->TryGetNumberField(TEXT("seconds"), Seconds)
+				|| !FMath::IsFinite(Seconds) || Seconds < 0 || Seconds > MAX_flt
+				|| !TerDialogueCompilerPrivate::ReadRequiredString(NodeObject, TEXT("next"), Next, OutError))
+			{ OutError = TEXT("Delay requires schemaVersion 7, finite non-negative seconds and next."); return false; }
+			Node.DelaySeconds = static_cast<float>(Seconds);
+			Node.NextNodeId = FName(*Next);
 		}
 		else if (Type == TEXT("Return"))
 		{

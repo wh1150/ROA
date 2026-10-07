@@ -14,7 +14,7 @@ class TERGAME_API UTerDialogueScriptDataAsset : public UPrimaryDataAsset
 
 public:
 	static constexpr int32 MinimumSupportedSchemaVersion = 4;
-	static constexpr int32 SupportedSchemaVersion = 5;
+	static constexpr int32 SupportedSchemaVersion = 9;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Dialogue")
 	int32 SchemaVersion = SupportedSchemaVersion;
@@ -27,6 +27,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Dialogue|Presentation")
 	FTerDialoguePresentation Presentation;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Dialogue|Presentation")
+	ETerDialogueExecutionMode ExecutionMode = ETerDialogueExecutionMode::Dialogue;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Dialogue")
 	FName EntryNodeId;
@@ -60,5 +63,5 @@ public:
 	FString LastCompileResult;
 #endif
 
-	bool ValidateDialogue(FText& OutError, bool bValidateLocalization = true, bool bRequireSpeakerAssets = true) const;
+	bool ValidateDialogue(FText& OutError, bool bValidateLocalization = true, bool bRequireSpeakerAssets = true, bool bInitiallyVisible = true) const;
 };

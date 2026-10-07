@@ -76,6 +76,8 @@ void UTerDialogueLetterBoxWidget::HandlePresentation(const FTerDialoguePresentat
 	DisplayedId = Data.PresentationId;
 	if (Data.Phase == ETerDialoguePresentationPhase::Line)
 	{ LastLineText = Data.Line.Content; LastLineSpeakerName = Data.Line.SpeakerDisplayName; }
+	if (Data.Phase == ETerDialoguePresentationPhase::Choices && Data.Line.PresentationId.IsValid())
+	{ LastLineText = Data.Line.Content; LastLineSpeakerName = Data.Line.SpeakerDisplayName; }
 	if (Data.Phase == ETerDialoguePresentationPhase::None)
 	{
 		const auto* Runner = IsValid(Controller) ? Controller->GetRunner() : nullptr;

@@ -8,6 +8,8 @@ class UTerDialoguePresentationController;
 class UTerDialogueLetterBoxWidget;
 class UStringTable;
 class UTerUIManagerSubsystem;
+class UTerDialoguePlaybackSession;
+enum class ETerDialoguePlaybackState : uint8;
 
 /** Local, development-only console playback; does not replace the project's PlayerController. */
 UCLASS()
@@ -24,6 +26,8 @@ public:
 	/** L_UITest only: authored all-node demo with world cube message receivers. */
 	UFUNCTION(Exec) void TerDialogueTestAll();
 	UFUNCTION(Exec) void TerDialogueTestAllAuto();
+	/** L_UITest: automated Delay/Fork/Parallel/Join/Merge/UI visibility scenario. */
+	UFUNCTION(Exec) void TerDialogueTestExpandedAuto();
 	UFUNCTION(Exec)
 	void TerDialogueStop();
 	UFUNCTION(Exec)
@@ -39,6 +43,8 @@ private:
 	void Cleanup();
 	UTerDialogueScriptDataAsset* CreateChoiceTestScript();
 	void CompleteChoiceTestAction(uint64 ExpectedGeneration, FGuid RequestId);
+	UFUNCTION() void HandlePlaybackStarted();
+	UFUNCTION() void HandlePlaybackFinished(ETerDialoguePlaybackState State, FText Error);
 	UFUNCTION()
 	void HandleLine(const FTerDialogueLineViewData& Line);
 	UFUNCTION()
@@ -51,6 +57,8 @@ private:
 	void HandleVoiceFailed(FGuid PresentationId, FText Error);
 	UPROPERTY(Transient)
 	TObjectPtr<UTerDialogueRunner> Runner;
+	UPROPERTY(Transient)
+	TObjectPtr<UTerDialoguePlaybackSession> PlaybackSession;
 	UPROPERTY(Transient)
 	TObjectPtr<UTerDialogueContext> Context;
 	UPROPERTY(Transient)

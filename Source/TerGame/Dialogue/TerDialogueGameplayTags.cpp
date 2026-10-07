@@ -2,6 +2,12 @@
 
 namespace TerDialogueTags
 {
+	UE_DEFINE_GAMEPLAY_TAG(Play_Request, "Ter.Dialogue.Play.Request");
+	UE_DEFINE_GAMEPLAY_TAG(Stop_Request, "Ter.Dialogue.Stop.Request");
+	UE_DEFINE_GAMEPLAY_TAG(Play_Started, "Ter.Dialogue.Play.Started");
+	UE_DEFINE_GAMEPLAY_TAG(Play_Completed, "Ter.Dialogue.Play.Completed");
+	UE_DEFINE_GAMEPLAY_TAG(Play_Failed, "Ter.Dialogue.Play.Failed");
+	UE_DEFINE_GAMEPLAY_TAG(Play_Cancelled, "Ter.Dialogue.Play.Cancelled");
 	UE_DEFINE_GAMEPLAY_TAG(Action_Request, "Ter.Dialogue.Action.Request");
 	UE_DEFINE_GAMEPLAY_TAG(Condition_GameplayTag, "Ter.Dialogue.Condition.GameplayTag");
 	UE_DEFINE_GAMEPLAY_TAG(Condition_GameplayTagQuery, "Ter.Dialogue.Condition.GameplayTagQuery");
