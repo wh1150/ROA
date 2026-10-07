@@ -64,6 +64,10 @@ struct TERGAME_API FTerSugetEyeSettings
 
     FTerSugetEyeSettings() : ContourPoints(UTerSugetEyeContour::MakeDefaultPoints()) {}
 
+    // --- BP: 아틀라스 칸 번호. 왼쪽 위가 0이며 오른쪽, 다음 행 순서로 센다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eye|Atlas", meta = (ClampMin = "0"))
+    int32 AtlasFrame = 0;
+
     // --- BP: 눈 모양은 항상 고정 8점 윤곽이다. 윤곽 포즈는 번호 0~7의 위치와 핸들을 저장한다.
     UPROPERTY(EditAnywhere, EditFixedSize, BlueprintReadWrite, Category = "Eye|Contour")
     TArray<FTerSugetContourPoint> ContourPoints;

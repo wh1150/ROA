@@ -2,10 +2,14 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "Curves/RichCurve.h"
 #include "TerSugetFaceTypes.h"
 #include "TerSugetFaceLibrary.generated.h"
 
 class UTerSugetFaceAnimation;
+class UTexture2D;
+class UMaterialInstanceDynamic;
+class UCurveFloat;
 
 // --- 표정 하나의 최종 포즈와 그 표정에 진입할 때 재생할 애니메이션.
 USTRUCT(BlueprintType)
@@ -20,6 +24,10 @@ struct TERGAME_API FTerSugetFaceExpression
     // --- BP: 진입 애니메이션. 비어 있으면 현재 얼굴에서 최종 포즈로 보간한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Expression")
     TObjectPtr<UTerSugetFaceAnimation> EntryAnimation;
+
+    // --- BP: 최종 포즈에 도달한 뒤 반복할 연출. None이면 최종 포즈를 유지한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Expression")
+    TObjectPtr<UTerSugetFaceAnimation> LoopAnimation;
 
     // --- BP: 눈을 뜬 표정에서 자동 깜빡임을 허용한다. 수동 Blink와 진입 연출에는 영향이 없다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Expression")
@@ -43,12 +51,46 @@ class TERGAME_API UTerSugetFaceLibrary : public UDataAsset
     float EntryAnimationInterval = 0.5f;
 
     // --- BP: 윤곽 편집기의 UI 미리보기 머티리얼. 기존 봇 머티리얼은 변경하지 않는다.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Contour")
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Contour",
+        meta = (EditCondition = "!bUseTextureAtlas", EditConditionHides))
     TObjectPtr<UMaterialInterface> ContourPreviewMaterial;
 
     // --- BP: 이름별 좌우 눈 설정. 기존 컴포넌트 목록을 편집기에서 복사하여 가져올 수 있다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Poses")
     TMap<FName, FTerSugetFacePreset> Poses;
+
+    // --- BP: 컨투어 대신 텍스처 아틀라스를 사용한다. 한 칸에 양쪽 눈이 들어간다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Atlas")
+    bool bUseTextureAtlas = false;
+
+    // --- BP: 검은 배경에 그린 얼굴 아틀라스. RGB에 눈 색상을 곱해 발광한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Atlas",
+        meta = (EditCondition = "bUseTextureAtlas", EditConditionHides))
+    TObjectPtr<UTexture2D> AtlasTexture;
+
+    // --- BP: 가로 칸 개수. 프레임 번호는 왼쪽 위부터 행 단위로 증가한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Atlas",
+        meta = (ClampMin = "1", EditCondition = "bUseTextureAtlas", EditConditionHides))
+    int32 AtlasColumns = 4;
+
+    // --- BP: 세로 칸 개수. 칸 경계는 반 텍셀 안쪽에서 샘플링한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Atlas",
+        meta = (ClampMin = "1", EditCondition = "bUseTextureAtlas", EditConditionHides))
+    int32 AtlasRows = 2;
+
+    // --- BP: 원본 칸에 그린 눈의 기준 반 크기. 포즈 HalfSize는 이 크기와 비교하여 확대한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Atlas",
+        meta = (EditCondition = "bUseTextureAtlas", EditConditionHides))
+    FVector2D AtlasReferenceHalfSize = FVector2D(0.09375, 0.125);
+
+    // --- BP: 바이저용 아틀라스 Surface 머티리얼. 컨투어용 FaceMaterial과 별도로 지정한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Atlas",
+        meta = (EditCondition = "bUseTextureAtlas", EditConditionHides))
+    TObjectPtr<UMaterialInterface> AtlasMaterial;
+
+    // --- 런타임과 얼굴 편집기에 같은 아틀라스 설정과 좌우 프레임을 전달한다.
+    void WriteAtlasParameters(UMaterialInstanceDynamic* Material,
+        const FTerSugetFacePreset& Pose) const;
 };
 
 // --- 다음 키로 이동할 때의 형태 보간 방식.
@@ -57,7 +99,8 @@ enum class ETerSugetFaceBlend : uint8
 {
     Smooth,
     Linear,
-    Hold
+    Hold,
+    Curve
 };
 
 // --- 눈 트랙의 키. None은 애니메이션 시작 기준 표정을 사용한다.
@@ -77,6 +120,28 @@ struct TERGAME_API FTerSugetFaceKey
     // --- BP: 이 키에서 다음 키까지 사용할 보간. Hold는 다음 키 전까지 유지한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
     ETerSugetFaceBlend Blend = ETerSugetFaceBlend::Smooth;
+
+    // --- BP: Curve 모드의 전환 비율. X는 구간 진행도 0~1, Y는 포즈 혼합 비율 0~1이다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite,
+        meta = (EditCondition = "Blend == ETerSugetFaceBlend::Curve", EditConditionHides))
+    TObjectPtr<UCurveFloat> TransitionCurve;
+
+    // --- Face Editor에서 직접 편집하는 전환 비율. Curve 모드에서는 에셋보다 우선한다.
+    UPROPERTY()
+    FRichCurve TransitionBlend;
+};
+
+// --- 눈의 절대 위치·반 크기·회전 커브. 키가 없는 항목은 포즈 평가값을 유지한다.
+USTRUCT()
+struct TERGAME_API FTerSugetEyeAnimationCurves
+{
+    GENERATED_BODY()
+
+    // --- 순서: Center X/Y, HalfSize X/Y, Rotation. 초 단위 키와 탄젠트를 저장한다.
+    UPROPERTY()
+    FRichCurve Channels[5];
+
+    void Apply(float Time, FTerSugetEyeSettings& Eye) const;
 };
 
 // --- 좌우 눈 트랙을 시간으로 평가한다. 편집기 스크럽과 런타임 재생에서 같은 함수를 쓴다.
@@ -102,6 +167,14 @@ class TERGAME_API UTerSugetFaceAnimation : public UDataAsset
     // --- BP: 화면 오른쪽 눈의 키 목록. 왼쪽 눈과 독립적으로 평가한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Animation")
     TArray<FTerSugetFaceKey> RightKeys;
+
+    // --- 기본 Sequencer 커브 에디터로 작성하는 왼쪽 눈의 수치 애니메이션.
+    UPROPERTY()
+    FTerSugetEyeAnimationCurves LeftCurves;
+
+    // --- 오른쪽 눈도 독립 커브로 평가하며 기존 포즈를 수정하지 않는다.
+    UPROPERTY()
+    FTerSugetEyeAnimationCurves RightCurves;
 
     // --- 같은 시각의 얼굴을 평가한다. 누락된 포즈가 있으면 false이며 출력은 기준 표정이다.
     UFUNCTION(BlueprintPure, Category = "Face|Animation")

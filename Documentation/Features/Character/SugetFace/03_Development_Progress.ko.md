@@ -1,4 +1,4 @@
-﻿# 스게봇 SDF 표정 — 개발 진행도 및 페이즈
+# 스게봇 SDF 표정 — 개발 진행도 및 페이즈
 
 기준일: 2026-10-07
 신규 구현 기준: P5 시선·도착 바운스 구현 및 회귀 검증 완료. 실제 연기 감상은 확인 대상이다.
@@ -666,3 +666,53 @@ Development Editor 빌드 및 git diff --check 통과. 로그: Saved/SugetFace/b
 숫자 Emotion 대신 BP 편집 가능한 ExpressionName으로 상황과 새 Face를 연결했다. None은 표정 요청을 생략한다. Face 컴포넌트는 새로 생성하지 않는다.
 
 - 최종 TerGameEditor 빌드 성공. BP_SugetBot 컴파일 오류 없음, 9개 상황 모두 Expression Name 속성 등록 확인(None). BP 에셋의 표정 이름 배정과 PIE 상황별 시각 확인은 수행하지 않았다.
+
+
+## 2026-10-07 아틀라스 얼굴과 감정 루프
+
+구현: 아틀라스 파라미터 및 Surface 셰이더, 라이브러리 렌더 선택, 좌우 프레임 키, 감정 LoopAnimation, 고정 기준 포즈·긴 프레임 래핑·깜빡임 병행, Face Editor 루프 선택/타임라인 연결을 추가했다. 회귀 테스트에 Entry→최종→Loop, 같은 감정 요청, 루프 깜빡임, 수동 Stop/재생, Loop 미지정 감정, 프레임 교체 경계를 추가했다.
+
+- 최종 TerGameEditor Win64 Development 빌드 성공 (`Saved/SugetFace/build-atlas-loop-final.log`).
+- 최종 DLL에서 `Ter.SugetFace` 자동화 테스트 8/8 성공. 초기 저장 표정의 Loop 시작, Entry/Loop 전환, 반복 요청·깜빡임·수동 중단, 편집기의 Loop 연결·다른 라이브러리 거부·해제를 포함한다 (`test-atlas-loop-final.log`).
+- 실제 봇에 임시 라이브러리를 연결한 MID를 GPU 렌더 타깃으로 검증했다. 좌우 프레임 0/0, 0/1, 1/0, 2/4 출력 성공. 열린 눈 높이 64px, 닫힌 눈 10px이며 좌우 독립 선택을 확인했다 (`render-atlas.log`, `AtlasVerification/Verification.json`).
+- 명령줄에서는 텍스처 비동기 컴파일의 대체 리소스가 검게 출력될 수 있어 검증 스크립트가 엔진의 `Editor.AsyncAssetCompilationFinishAll` 완료 후 렌더한다. 런타임 코드에 동기 컴파일 대기는 추가하지 않았다.
+- 신규 샘플은 `Face/Atlas`의 M_SugetFaceAtlas, DA_SugetAtlasPoses, DA_SugetAtlasBaseLoop 3개다. 기존 BP·컨투어 라이브러리·원본 텍스처는 수정하지 않았다.
+- PIE에서 몸체 애니메이션과 함께 재생하는 시각 검증은 수행하지 않았다. 시작 로그의 기존 TargetInfoWidget 머티리얼 경로 오류는 얼굴 작업과 별개이며 수정하지 않았다.
+
+
+## 2026-10-07 렌더 방식별 Details 분리
+
+모드별 Details 표시 조건과 중첩 눈 속성 표시를 추가했다. 기존 사용자 표정·애니메이션 에셋 변경은 유지했다. TerGameEditor Development 빌드 성공(`Saved/SugetFace/build-mode-details.log`), 기존 Face Editor ContourFramework 테스트 통과(`test-mode-details.log`). 테스트 로그에 EditCondition 오류 없음. 실제 에디터 화면에서 모드 전환 후 표시 항목의 시각 확인은 수행하지 않았다.
+
+
+## 2026-10-07 전환·눈 수치 커브 편집
+
+구현: 포즈 키 전환 CurveFloat 선택, 좌우 독립 수치 커브 5개, 기본 Sequencer Curve Editor 채널 등록, 초/프레임·탄젠트 변환, 저장/Undo 연동, Duration 비례 조절, 전환 커브 에셋 동반 저장.
+
+검증 항목: 사용자 전환 비율과 빈 커브 fallback, 키 없는 채널 보존, 좌우 독립 수치 덮어쓰기, 크기 하한, 원본 포즈 불변, 아틀라스의 실제 키 시각 교체, 가중 탄젠트의 native/runtime 일치, 수치 키 편집/Undo, 기존 얼굴 회귀 테스트.
+
+- 최종 TerGameEditor Win64 Development 빌드 성공(`Saved/SugetFace/build-face-curves.log`).
+- 최종 DLL에서 `Ter.SugetFace` 자동화 테스트 8/8 통과(`Saved/SugetFace/test-face-curves.log`).
+- 초기 테스트에서 Sequencer 기본 옵션이 수치 커브의 마지막 키까지 재생 길이를 줄이는 문제를 발견했다. 얼굴 편집기의 전용 설정에서 자동 범위 조정을 끄고, 수치 편집 후 Duration 유지와 뒤쪽 포즈 키 배치를 재검증했다.
+- PIE에서 실제 봇의 커브 연출을 눈으로 확인하는 검증은 수행하지 않았다.
+
+
+## 2026-10-08 편집기 레이아웃과 커브 접근성
+
+요청한 네 열 배치와 하단 타임라인/고정 커브 창을 구현했다. 중복 상단 컨트롤 및 전용 콜백과 하단 개별 눈 미리보기를 제거하고, 기존 Details 및 오른쪽 목록으로 편집 경로를 정리했다. ToolkitHost 부재로 기본 커브 창이 생성되지 않는 엔진 경로를 확인하고 네이티브 채널 모델/패널을 연결했다.
+
+실제 패널 캡처에서 네 열 배치·목록·타임라인·커브 창을 확인했다. 커브 트리 선택이 없는 상태에서 안내 오버레이가 그래프 입력을 막는 문제를 발견해, 드롭다운 선택 모델을 PinCurve로 활성화했다. 전체 보기는 애니메이션 Duration에 맞춰 X축을 표시한다. 최종 빌드·회귀 테스트 결과는 아래 기록한다. 사용자 포즈/애니메이션 데이터는 이번 화면 정리에서 수정하지 않았다.
+
+- 최종 TerGameEditor Win64 Development 빌드 성공(`Saved/SugetFace/build-editor-layout.log`).
+- 최종 DLL의 `Ter.SugetFace` 자동화 테스트 8/8 통과(`Saved/SugetFace/test-editor-layout.log`). 고정 모델 표시/활성화, 10개 채널 선택, 실제 네이티브 모델의 키 수정→원본 저장/Undo, 현재 포즈 기반 첫 키, 좌우 독립성, 애니메이션 해제 시 모델 제거를 확인했다.
+- 실제 편집기 캡처에서 요청 레이아웃과 안내 오버레이 제거를 확인했다(`Saved/Screenshots/MCP/capture_editor_panel_result_20261008_002307_694.png`). 검사 당시 선택한 레벨 봇이 없어 3D 뷰포트의 실제 얼굴 출력은 확인하지 않았다. PIE 연출 검증은 이번 UI 작업에 포함하지 않았다.
+
+## 2026-10-08 포즈 전환 속도 커브로 수정
+
+사용자 확인: 커브의 목적은 포즈 to 포즈의 전환 속도다. 오른쪽 고정 패널을 포즈 키 선택 기반 전환 그래프로 변경하고, 키별 내장 커브 저장과 기존 외부 커브 호환을 추가했다. 수치 채널 선택 UI는 제거했으며 사용자 수치 커브/포즈 에셋 데이터는 삭제하지 않았다.
+
+검증: 구간 선택·선택만으로 변경 없음·자동 Curve 전환·키별 저장·런타임 중간값·Undo/Redo·재로드·마지막 키 제외·기존 수치 데이터 보존을 확인 중이다. 최종 빌드와 테스트 결과는 아래 기록한다.
+
+- 최종 TerGameEditor Win64 Development 빌드 성공(`Saved/SugetFace/build-pose-transition.log`).
+- 최종 DLL의 `Ter.SugetFace` 테스트 8/8 통과(`Saved/SugetFace/test-pose-transition.log`). 실제 FKeySelection.Select 이벤트에서 그래프 활성화를 확인했고, 내장 전환 커브 편집→원본/런타임 반영, Undo/Redo, 외부 에셋 보존/참조 복원, 재로드, 마지막 키 제외 및 기존 수치 커브 보존을 검증했다.
+- PIE에서 실제 봇의 전환 연출을 눈으로 확인하는 검증은 수행하지 않았다.
