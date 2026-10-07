@@ -134,6 +134,7 @@ void ABossAIController::ClearPendingPattern(float RetryDelay)
 {
 	PendingPattern = nullptr;
 	PendingSince = 0.0;
+	bPendingTurnDone = false;
 	DesiredAction = EBossAction::Inactive;
 	RetryDecisionAt = GetWorld() ? GetWorld()->GetTimeSeconds() + RetryDelay : 0.0;
 	NextDecisionAt = 0.0;
@@ -141,11 +142,9 @@ void ABossAIController::ClearPendingPattern(float RetryDelay)
 
 float ABossAIController::GetPendingFacingTolerance() const
 {
-	const float Tolerance = PendingPattern && PendingPattern->StartFacingTolerance >= 0.0f
+	// 준비 이동은 도약 중 타겟을 향해 돌기 때문에 별도로 좁히지 않는다.
+	return PendingPattern && PendingPattern->StartFacingTolerance >= 0.0f
 		? PendingPattern->StartFacingTolerance : AttackFacingTolerance;
-	const UBossAttackAbility* Attack = PendingPattern && PendingPattern->AbilityClass
-		? Cast<UBossAttackAbility>(PendingPattern->AbilityClass->GetDefaultObject()) : nullptr;
-	return Attack && Attack->CanPrepareAtDistance(DistanceToTarget) ? FMath::Min(Tolerance, 30.0f) : Tolerance;
 }
 
 float ABossAIController::GetSpacingDistance(float Margin) const
@@ -204,6 +203,7 @@ void ABossAIController::DecideNextAction(bool bForce)
 		}
 		if (!PendingPattern) { PendingPattern = Boss->PatternSelector->SelectPattern(DistanceToTarget); }
 		PendingSince = Now;
+		bPendingTurnDone = false;
 	}
 	if (!PendingPattern)
 	{
@@ -225,8 +225,10 @@ void ABossAIController::DecideNextAction(bool bForce)
 		DesiredAction = EBossAction::Approach;
 		DecisionReason = TEXT("Preparing reserved pattern distance");
 	}
-	else if ((!PendingAttack || PendingAttack->CanPrepareAtDistance(DistanceToTarget)
-		|| PendingAttack->RequiresAttackPreAlignment()) && FMath::Abs(AngleToTarget) > GetPendingFacingTolerance())
+	// 허용각 밖이면 회전 몽타주로 한 번 돈다. 그 뒤 남은 오차는 선딜 추적/준비 도약 중 회전이 맡는다.
+	// 시작 전 정렬이 필수인 PreAlign 공격만 다시 정렬한다.
+	else if ((!bPendingTurnDone || (PendingAttack && PendingAttack->RequiresAttackPreAlignment()))
+		&& FMath::Abs(AngleToTarget) > GetPendingFacingTolerance())
 	{
 		DesiredAction = EBossAction::TurnToTarget;
 		DecisionReason = TEXT("Aligning reserved pattern");

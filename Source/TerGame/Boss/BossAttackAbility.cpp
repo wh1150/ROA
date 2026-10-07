@@ -81,19 +81,18 @@ void UBossAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle
 		? AI->TargetActor->GetActorLocation() - Boss->GetActorLocation() : FVector::ZeroVector;
 	if (const FBossPrepareOption* Option = AI && IsValid(AI->TargetActor) ? FindPrepareOption(Offset.Size2D()) : nullptr)
 	{
-		const float Tolerance = Pattern && Pattern->StartFacingTolerance >= 0.0f
-			? Pattern->StartFacingTolerance : AI->AttackFacingTolerance;
-		if (FMath::Abs(FMath::FindDeltaAngleDegrees(Boss->GetActorRotation().Yaw, Offset.Rotation().Yaw)) > FMath::Min(Tolerance, 30.0f))
-		{
-			EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
-			return;
-		}
+		// 방향 정렬을 기다리지 않고 출발한다. 웅크림~체공 동안 타겟 쪽으로 돌고, 도약 방향은 이륙 때 다시 맞춘다.
 		bLeapMontage = true;
+		bPrepareToTarget = true;
+		PrepareMove = Option->Move;
+		PrepareTargetDistance = Option->TargetDistance;
 		PrepareLeapParams = BossPrepareMovement::ToTarget(Option->Move, Offset.Size2D(), Option->TargetDistance);
 		PrepareDirection = Offset.GetSafeNormal2D();
 		if (PrepareDirection.IsNearlyZero()) { PrepareDirection = Boss->GetActorForwardVector().GetSafeNormal2D(); }
 		if (BossPrepareMovement::IsBackward(Option->Move)) { PrepareDirection *= -1.0f; }
 		PlayPatternMontage(Option->Montage, true);
+		Boss->ConfigureAttackTracking(PrepareTurnSpeed, 180.0f);
+		Boss->SetAttackTracking(true);
 		return;
 	}
 	if (AI && IsValid(AI->TargetActor)
@@ -129,7 +128,18 @@ void UBossAttackAbility::StartPrepareLeap()
 	ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
 	if (!Boss || !bLeapMontage || bLeapStarted || !PlayingMontage || PlayingMontage->HasRootMotion()) { return; }
 	bLeapStarted = true;
-	Boss->SetAttackTracking(false);
+	const ABossAIController* AI = Cast<ABossAIController>(Boss->GetController());
+	if (bPrepareToTarget && AI && IsValid(AI->TargetActor))
+	{
+		// 웅크리는 동안 타겟이 움직였으면 이륙 순간의 위치로 방향과 거리를 맞춘다. 몸은 체공 중에도 계속 타겟을 향해 돈다.
+		const FVector Offset = AI->TargetActor->GetActorLocation() - Boss->GetActorLocation();
+		if (!Offset.GetSafeNormal2D().IsNearlyZero())
+		{
+			PrepareLeapParams = BossPrepareMovement::ToTarget(PrepareMove, Offset.Size2D(), PrepareTargetDistance);
+			PrepareDirection = Offset.GetSafeNormal2D() * (BossPrepareMovement::IsBackward(PrepareMove) ? -1.0f : 1.0f);
+		}
+	}
+	else { Boss->SetAttackTracking(false); }
 	PrepareJumpTask = UAbilityTask_ApplyRootMotionJumpForce::ApplyRootMotionJumpForce(this, TEXT("BossPrepareLeap"),
 		PrepareDirection.Rotation(), PrepareLeapParams.Distance, PrepareLeapParams.Height, PrepareLeapParams.Duration,
 		0.8f, true, ERootMotionFinishVelocityMode::SetVelocity, FVector::ZeroVector, 0.0f, nullptr, nullptr);
@@ -218,6 +228,8 @@ void UBossAttackAbility::StartAttackMontage()
 	Boss->AttackTrace->OnTraceHit.AddUniqueDynamic(this, &ThisClass::HandleAttackTraceHit);
 	Boss->AttackTrace->OnTraceWindowChanged.AddUniqueDynamic(this, &ThisClass::HandleAttackTraceWindow);
 	Boss->AttackTrace->BeginAttack();
+	// 준비 도약용 회전 설정을 본 공격의 추적 값으로 되돌린다.
+	Boss->ConfigureAttackTracking(TrackingTurnSpeed, TrackingMaxAngle);
 	PlayPatternMontage(AttackMontage, false);
 }
 
@@ -280,6 +292,7 @@ void UBossAttackAbility::OnPreparationCompleted()
 	StopPrepareLeap();
 	bLeapMontage = false;
 	bLeapStarted = false;
+	bPrepareToTarget = false;
 	StopPatternMovement();
 	if (IsActive()) { StartAttackMontage(); }
 }
@@ -389,6 +402,7 @@ void UBossAttackAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 	StopPrepareLeap();
 	bLeapMontage = false;
 	bLeapStarted = false;
+	bPrepareToTarget = false;
 	StopPatternMovement();
 	PlayingMontage = nullptr;
 	bDirectionCommitted = false;

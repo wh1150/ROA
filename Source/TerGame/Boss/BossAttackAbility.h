@@ -58,6 +58,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Reposition", meta=(ClampMin="0"))
 	float RepositionMoveDistance = 0.0f;
 
+	// 준비 도약(PrepareOptions) 동안 타겟을 향해 도는 속도(deg/s). 정렬 없이 출발하고 도약 중에 방향을 맞춘다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Preparation", meta=(ClampMin="0"))
+	float PrepareTurnSpeed = 540.0f;
+
 	// 준비 이동이 필요한 공격만 지정한다. 가까운 타겟에게 준비 동작 후 본 공격을 재검사한다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Preparation")
 	TObjectPtr<UAnimMontage> PreparationMontage;
@@ -129,6 +133,10 @@ private:
 	FTimerHandle PrepareLeapTimeout;
 	bool bLeapMontage = false;
 	bool bLeapStarted = false;
+	// 타겟 기준 준비 도약은 이륙 순간의 타겟 위치로 방향/거리를 다시 계산한다.
+	bool bPrepareToTarget = false;
+	EBossPrepareMove PrepareMove = EBossPrepareMove::FrontHop;
+	float PrepareTargetDistance = 0.0f;
 
 	void PlayPatternMontage(UAnimMontage* Montage, bool bPreparation);
 	void StartAttackMontage();

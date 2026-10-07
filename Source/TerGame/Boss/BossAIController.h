@@ -78,11 +78,12 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss", meta=(ClampMin="0", ClampMax="180"))
 	float RepositionAngle = 100.0f;
 
-	// 회전 몽타주가 없을 때의 보정 속도(deg/s). 몽타주 회전은 재생 시간에 맞춘다.
+	// 회전 몽타주가 없을 때의 보정 속도(deg/s). 몽타주 회전은 재생 시간 동안 현재 타겟 방향까지 돈다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss", meta=(ClampMin="1"))
 	float TurnToTargetSpeed = 180.0f;
 
 	// 회전 전용 Slot을 사용하는 몽타주. 실제 회전은 StateTree Task에서 처리한다.
+	// 타겟과의 각도가 90도 미만이면 90도 몽타주, 이상이면 180도 몽타주를 쓴다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Turn")
 	TObjectPtr<UAnimMontage> Turn90LeftMontage;
 
@@ -95,6 +96,15 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Turn")
 	TObjectPtr<UAnimMontage> Turn180RightMontage;
 
+	// Observe 동안 반복 재생하는 옆걸음 몽타주 후보(좌/우 등). 진입할 때마다 하나를 무작위로 고른다.
+	// 루트모션으로 이동하고 회전은 StateTree Task에서 처리한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Observe")
+	TArray<TObjectPtr<UAnimMontage>> ObserveMontages;
+
+	// Observe 중 타겟을 바라보는 회전 속도(deg/s). 옆걸음이 타겟 주위를 도는 원이 된다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Observe", meta=(ClampMin="1"))
+	float ObserveTurnSpeed = 360.0f;
+
 	void TurnTowardsTarget(float DeltaSeconds);
 
 	// 새 패턴은 완료/실패 후에 고른다. 준비 중에는 같은 예약을 유지한다.
@@ -102,6 +112,8 @@ public:
 	void DecideNextAction(bool bForce = false);
 
 	void ClearPendingPattern(float RetryDelay = 0.0f);
+	// 예약 하나당 회전 몽타주는 한 번만 쓴다. 나머지 방향 오차는 선딜 추적/준비 이동 중 회전이 맡는다.
+	void MarkPendingTurnDone() { bPendingTurnDone = true; }
 	float GetPendingFacingTolerance() const;
 	float GetSpacingDistance(float Margin) const;
 
@@ -117,6 +129,7 @@ public:
 private:
 	void UpdateCombatContext();
 	bool bCombatActive = false;
+	bool bPendingTurnDone = false;
 	double NextDecisionAt = 0.0;
 	double RetryDecisionAt = 0.0;
 	double PendingSince = 0.0;

@@ -1,6 +1,7 @@
 #include "Boss/BossJumpAttackAbility.h"
 
 #include "Boss/BossAIController.h"
+#include "Engine/World.h"
 #include "Boss/BossBaseCharacter.h"
 #include "Boss/BossGameplayTags.h"
 #include "GameFramework/CharacterMovementComponent.h"
