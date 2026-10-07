@@ -630,3 +630,13 @@ Move Curve는 진행률 0~1 → 위치 보간률, Bounce Curve는 진행률 0~1 
 주석의 표시값 구분: GetCurrentPose는 시선·바운스를 포함한 최종 얼굴이다.
 내부 GetDisplayedPose는 시선 합성 전 평가값이며 표정 재요청의 시작값으로만 사용한다.
 헤더의 BP 설정 설명은 Details/노드 툴팁의 기준이고, cpp 주석은 평가·저장 순서와 이유를 설명한다.
+
+
+## 2026-10-07 기존 데모 얼굴 메시 제거
+
+기존 ATerSuget의 Eyes/Mouth/Speach 메시와 숫자 기반 표정 설정을 제거했다. 몸체 외형·스켈레탈 상태 애니메이션은 유지한다. 표정은 BP에 구성된 TerSugetFaceComponent의 라이브러리와 Set Expression by Name으로 제어한다.
+
+
+## 2026-10-07 상황별 표정 이름 연결
+
+BP State Presentations의 각 상황에 Expression Name을 입력한다. Face 라이브러리 Expressions에 등록한 FName을 사용하며 None은 현재 표정 유지다. 예: 평상시 Base, 상자 발견 Smile, 몬스터 조우 Surprise. 기본값은 모두 None으로 유지하여 기존 BP 설정을 임의로 바꾸지 않는다.

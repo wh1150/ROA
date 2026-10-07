@@ -1,6 +1,7 @@
 #include "Companion/Scan/TerScannableComponent.h"
 
 #include "GameFramework/Actor.h"
+#include "Components/MeshComponent.h"
 
 UTerScannableComponent::UTerScannableComponent()
 {
@@ -17,4 +18,26 @@ void UTerScannableComponent::SetScannableInfo(const FText& DisplayName, const FT
 {
 	ScannableInfo.DisplayName = DisplayName;
 	ScannableInfo.Description = Description;
+}
+
+FVector UTerScannableComponent::GetMarkerWorldLocation() const
+{
+	const AActor* Owner = GetOwner();
+	if (!Owner)
+	{
+		return FVector::ZeroVector;
+	}
+	FBox Bounds(ForceInit);
+	TInlineComponentArray<UMeshComponent*> Meshes(Owner);
+	for (const UMeshComponent* Mesh : Meshes)
+	{
+		if (Mesh->IsVisible())
+		{
+			Bounds += Mesh->Bounds.GetBox();
+		}
+	}
+	const FVector Origin = Bounds.IsValid ? Bounds.GetCenter() : Owner->GetActorLocation();
+	const FVector Extent = Bounds.IsValid ? Bounds.GetExtent() : FVector::ZeroVector;
+	return FVector(Origin.X, Origin.Y, Origin.Z + Extent.Z + 30.0f) +
+		Owner->GetActorTransform().TransformVector(MarkerOffset);
 }
