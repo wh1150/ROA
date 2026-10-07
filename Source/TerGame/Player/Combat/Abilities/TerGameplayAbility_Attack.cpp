@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
+#include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Combat/Data/TerAttackMotionData.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
@@ -237,6 +238,10 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 		if (UTerAttackTraceComponent* Trace = Combo->GetOwner()->FindComponentByClass<UTerAttackTraceComponent>())
 		{
 			Trace->EndTrace();
+		}
+		if (UTerAttackAreaComponent* Area = Combo->GetOwner()->FindComponentByClass<UTerAttackAreaComponent>())
+		{
+			Area->EndArea();
 		}
 	}
 	UAbilitySystemComponent* AbilitySystem = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;
