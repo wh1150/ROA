@@ -97,7 +97,7 @@ void AAICombatTestDummy::ResetTest()
 	Health = FMath::Max(1.0f, MaxHealth);
 	if (AbilitySystem && AbilitySystem->GetAvatarActor())
 	{
-		AbilitySystem->SetLooseGameplayTagCount(TAG_Ter_Combat_State_PerfectGuard, bPerfectGuardTestMode ? 1 : 0);
+		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_PerfectGuard, bPerfectGuardTestMode ? 1 : 0);
 	}
 	DamageHitCount = 0;
 	PerfectGuardCount = 0;
@@ -159,7 +159,7 @@ void AAICombatTestDummy::ReceiveTraceHit(const FHitResult& Hit, FName HitId, boo
 void AAICombatTestDummy::ReportTraceHit(FName HitId, bool bCanBeGuarded, float PreviousHealth, FString Pattern)
 {
 	LastHitId = HitId;
-	const bool bPerfectGuarded = bCanBeGuarded && AbilitySystem->HasMatchingGameplayTag(TAG_Ter_Combat_State_PerfectGuard);
+	const bool bPerfectGuarded = bCanBeGuarded && AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_PerfectGuard);
 	if (bPerfectGuarded) { ++PerfectGuardCount; }
 	else if (PreviousHealth > Health) { ++DamageHitCount; }
 	const FColor Color = bPerfectGuarded ? FColor::Green : FColor::Red;

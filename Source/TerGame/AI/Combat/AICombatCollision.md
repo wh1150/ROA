@@ -98,7 +98,7 @@ bGuardableWindowOpen은 실제 Trace 구간과 프로필의 허용값을 따른�
 
 ## 보스 GE 피해 연결
 
-`GE_BossDamage`의 Details → Boss → Damage → `Damage SetByCaller Tag`에서 피해 태그를 확인하고 수정한다. 기본값은 `Ter.Combat.Data.Damage`다. 보스 코드와 테스트 큐브 모두 선택한 GE의 이 속성을 읽으므로 태그를 코드에 별도로 맞춰 넣지 않는다. 실제 타격 수치는 패턴 DA의 Damage에 둔다. 플레이어 Modifier/Execution도 이 태그를 읽어야 한다. 대상 Attribute가 없는 빈 Modifier는 GE 적용을 막으므로 추가하지 않는다.
+`GE_BossDamage`의 Details → Boss → Damage → `Damage SetByCaller Tag`에서 피해 태그를 확인하고 수정한다. 기본값은 `Ter.Combat.Data.Damage.Fixed`다. 보스 코드와 테스트 큐브 모두 선택한 GE의 이 속성을 읽으므로 태그를 코드에 별도로 맞춰 넣지 않는다. 실제 타격 수치는 패턴 DA의 Damage에 둔다. 플레이어 Modifier/Execution도 이 태그를 읽어야 한다. 대상 Attribute가 없는 빈 Modifier는 GE 적용을 막으므로 추가하지 않는다.
 
 에셋 폴더는 `/Game/Ter/Boss/Ability/GA`와 `/Game/Ter/Boss/Ability/GE`를 사용한다. 기존 GA는 Content Browser에서 이동하여 DA의 AbilityClass 참조를 보존한다. `GE/GE_BossDamage`는 네이티브 `BossDamageEffect`를 부모로 생성하고 각 공격 GA의 DamageEffect에 같은 GE 클래스를 지정한다. 네이티브 기본 GE는 Instant이며 플레이어 AttributeSet을 가정하는 Modifier/Execution은 없다. 플레이어 체력 속성이 준비되면 이 한 GE의 수신 Attribute/Execution을 연결한다. 보스 측은 플레이어 HealthAttributeSet을 만들거나 등록하지 않는다.
 
@@ -106,7 +106,7 @@ bGuardableWindowOpen은 실제 Trace 구간과 프로필의 허용값을 따른�
 
 `Data/Parser/BossPartternDataParser`의 범위는 Damage가 있는 M열을 포함해야 한다(예: A1:M10). DataParser의 TargetTable은 DT_BossPattern, TargetPatterns는 기존 패턴 DA 목록이다. Load Google Sheet Data 성공 후 DT와 대상 DA를 저장한다. DT만 CSV로 재가져오기하면 DA는 갱신되지 않는다. bSaveNormalizedJson을 켜면 가져온 헤더와 피해 수치를 Saved/GoogleSheetLoader의 JSON으로 확인할 수 있다.
 
-`UBossAttackAbility`는 Spec의 SourceObject인 Pattern DA에서 Damage를 읽고 서버에서 `UBossDamageLibrary::ApplyDamage`를 호출한다. `Ter.Combat.Data.Damage`에 양수 SetByCaller 값을 넣고 HitResult를 EffectContext에 보존하여 대상 ASC에 GE를 적용한다. 대상 Actor는 IAbilitySystemInterface로 실제 ASC를 반환해야 한다. 플레이어 담당자가 GE의 Modifier/Execution과 자신의 AttributeSet을 연결해야 실제 플레이어 HP가 줄어든다. 메시지 버스는 피해 적용에 사용하지 않는다.
+`UBossAttackAbility`는 Spec의 SourceObject인 Pattern DA에서 Damage를 읽고 서버에서 `UBossDamageLibrary::ApplyDamage`를 호출한다. `Ter.Combat.Data.Damage.Fixed`에 양수 SetByCaller 값을 넣고 HitResult를 EffectContext에 보존하여 대상 ASC에 GE를 적용한다. 대상 Actor는 IAbilitySystemInterface로 실제 ASC를 반환해야 한다. 플레이어 담당자가 GE의 Modifier/Execution과 자신의 AttributeSet을 연결해야 실제 플레이어 HP가 줄어든다. 메시지 버스는 피해 적용에 사용하지 않는다.
 
 테스트 큐브는 ASC의 OnGameplayEffectAppliedDelegateToSelf에서 BossDamageEffect 계열 GE의 SetByCaller 값을 읽어 임시 HP를 계산한다. 게임용 Health AttributeSet을 사용하지 않는다. GE가 실제로 적용되지 않으면 큐브 HP도 차감하지 않는다. BP_AICombatTestDummy는 Compile 후 저장한다.
 

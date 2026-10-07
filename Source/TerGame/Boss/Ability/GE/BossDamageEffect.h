@@ -2,11 +2,8 @@
 
 #include "GameplayEffect.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
-#include "NativeGameplayTags.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "BossDamageEffect.generated.h"
-
-TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_Ter_Combat_Data_Damage);
-TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_Ter_Combat_State_PerfectGuard);
 
 // Boss GE spec carries positive SetByCaller damage. Receiver attributes are player-owned.
 UCLASS(Blueprintable)
