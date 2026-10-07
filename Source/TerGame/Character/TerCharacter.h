@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AbilitySystemInterface.h"
+#include "Combat/Damage/TerDamageable.h"
 #include "ModularCharacter.h"
 #include "TerCharacter.generated.h"
 
@@ -23,7 +24,7 @@ struct FInputActionValue;
  * this character becomes its avatar while possessed.
  */
 UCLASS()
-class TERGAME_API ATerCharacter : public AModularCharacter, public IAbilitySystemInterface
+class TERGAME_API ATerCharacter : public AModularCharacter, public IAbilitySystemInterface, public ITerDamageable
 {
 	GENERATED_BODY()
 
@@ -33,6 +34,10 @@ public:
 	//~IAbilitySystemInterface
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	//~End of IAbilitySystemInterface
+
+	//~ITerDamageable
+	virtual bool ReceiveDamage(const FTerDamageContext& Context) override;
+	//~End of ITerDamageable
 
 	UFUNCTION(BlueprintPure, Category="Ter|AbilitySystem")
 	UTerAbilitySystemComponent* GetTerAbilitySystemComponent() const;

@@ -45,6 +45,11 @@ UAbilitySystemComponent* ABossBaseCharacter::GetAbilitySystemComponent() const
 	return AbilitySystemComponent;
 }
 
+bool ABossBaseCharacter::ReceiveDamage(const FTerDamageContext& Context)
+{
+	return DamageReceiverComponent && DamageReceiverComponent->ReceiveDamage(Context);
+}
+
 const FBossBalanceTableRow* ABossBaseCharacter::GetBalanceValues() const
 {
 	return BalanceRow.IsNull() ? nullptr : BalanceRow.GetRow<FBossBalanceTableRow>(TEXT("BossBalance"));

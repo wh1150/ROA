@@ -40,6 +40,11 @@ UAbilitySystemComponent* ATerCharacter::GetAbilitySystemComponent() const
 	return GetTerAbilitySystemComponent();
 }
 
+bool ATerCharacter::ReceiveDamage(const FTerDamageContext& Context)
+{
+	return DamageReceiverComponent && DamageReceiverComponent->ReceiveDamage(Context);
+}
+
 UTerAbilitySystemComponent* ATerCharacter::GetTerAbilitySystemComponent() const
 {
 	const ATerPlayerState* TerPlayerState = GetPlayerState<ATerPlayerState>();

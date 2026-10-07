@@ -2,6 +2,7 @@
 
 #include "GameFramework/Character.h"
 #include "AbilitySystemInterface.h"
+#include "Combat/Damage/TerDamageable.h"
 #include "GameplayAbilitySpec.h"
 #include "Engine/DataTable.h"
 #include "BossBaseCharacter.generated.h"
@@ -23,13 +24,14 @@ struct FAbilityEndedData;
 
 // 보스 한 개체의 생명주기와 GAS를 소유한다. 모델/패턴은 파생 BP에서 설정한다.
 UCLASS(Abstract, Blueprintable)
-class TERGAME_API ABossBaseCharacter : public ACharacter, public IAbilitySystemInterface
+class TERGAME_API ABossBaseCharacter : public ACharacter, public IAbilitySystemInterface, public ITerDamageable
 {
 	GENERATED_BODY()
 
 public:
 	ABossBaseCharacter();
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
+	virtual bool ReceiveDamage(const FTerDamageContext& Context) override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
