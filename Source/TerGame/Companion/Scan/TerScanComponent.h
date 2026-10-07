@@ -106,10 +106,10 @@ private:
 	TObjectPtr<UStaticMesh> OrbitBandMesh;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UStaticMeshComponent> ActiveOrbitMesh;
+	TArray<TObjectPtr<UStaticMeshComponent>> ActiveOrbitMeshes;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> ActiveOrbitMaterial;
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> ActiveOrbitMaterials;
 
 	UPROPERTY(Transient)
 	TArray<FTerScanResult> PendingResults;
