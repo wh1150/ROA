@@ -2,6 +2,7 @@
 
 #include "GameFramework/Character.h"
 #include "AbilitySystemInterface.h"
+#include "Combat/Component/TerCombatComponent.h"
 #include "Combat/Damage/TerDamageable.h"
 #include "GameplayAbilitySpec.h"
 #include "Engine/DataTable.h"
@@ -17,7 +18,6 @@ class UAIAttackTraceComponent;
 class UBossArmorComponent;
 class UTerDamageReceiverComponent;
 class UTerPoiseComponent;
-class UTerCombatComponent;
 struct FBossBalanceTableRow;
 struct FOnAttributeChangeData;
 struct FAbilityEndedData;
@@ -31,7 +31,7 @@ class TERGAME_API ABossBaseCharacter : public ACharacter, public IAbilitySystemI
 public:
 	ABossBaseCharacter();
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
-	virtual bool ReceiveDamage(const FTerDamageContext& Context) override;
+	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -83,10 +83,10 @@ public:
 	TSubclassOf<UGameplayAbility> StaggerAbilityClass;
 
 	UFUNCTION(BlueprintPure, Category="Boss")
-	bool IsDead() const { return bDead; }
+	bool IsDead() const;
 
 	UFUNCTION(BlueprintPure, Category="Boss")
-	bool IsStaggered() const { return bStaggered; }
+	bool IsStaggered() const;
 
 	UFUNCTION(BlueprintPure, Category="Boss")
 	bool IsTrackingAttackTarget() const { return bTrackingAttackTarget; }
@@ -111,19 +111,16 @@ public:
 	bool WasLastPatternCancelled() const { return bLastPatternCancelled; }
 
 private:
-	void OnHealthChanged(const FOnAttributeChangeData& Data);
-	void OnPoiseChanged(const FOnAttributeChangeData& Data);
+	UFUNCTION()
+	void HandleCombatReaction(ETerCombatReaction Reaction, FVector AttackDirection);
+
 	void OnAbilityEnded(const FAbilityEndedData& Data);
 	void BeginStagger();
 	void Die();
 
-	FDelegateHandle HealthChangedHandle;
-	FDelegateHandle PoiseChangedHandle;
 	FDelegateHandle AbilityEndedHandle;
 	FGameplayAbilitySpecHandle ActivePatternHandle;
 	FGameplayAbilitySpecHandle ActiveStaggerHandle;
-	bool bDead = false;
-	bool bStaggered = false;
 	bool bTrackingAttackTarget = false;
 	bool bLastPatternCancelled = false;
 	float TrackingTurnSpeed = -1.0f;

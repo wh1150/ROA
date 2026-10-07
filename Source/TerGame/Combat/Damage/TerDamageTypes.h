@@ -1,11 +1,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/EngineTypes.h"
 #include "GameplayEffectTypes.h"
 #include "TerDamageTypes.generated.h"
-
-class AActor;
 
 /** Defensive branch selected while resolving one damage request. */
 UENUM()
@@ -18,31 +15,13 @@ enum class ETerDamageDefenseResult : uint8
 };
 
 /**
- * Synchronous, non-persistent input for one damage request.
- * The source builds the GameplayEffect specs; the receiver decides whether and how to apply them.
+ * Synchronous, non-persistent specs that make up one confirmed combat hit.
+ * Each spec carries the shared FTerGameplayEffectContext and its combat-hit payload.
  */
 USTRUCT()
-struct TERGAME_API FTerDamageContext
+struct TERGAME_API FTerCombatHitRequest
 {
 	GENERATED_BODY()
-
-	/** Actor responsible for the attack. Does not keep the source alive. */
-	UPROPERTY(Transient)
-	TWeakObjectPtr<AActor> SourceActor;
-
-	UPROPERTY(Transient)
-	FHitResult HitResult;
-
-	/** Identifies the active hit interval that produced this request. */
-	UPROPERTY(Transient)
-	FName HitId = NAME_None;
-
-	/** Authored attack direction transformed into world space. Zero means unspecified. */
-	UPROPERTY(Transient)
-	FVector AttackDirection = FVector::ZeroVector;
-
-	UPROPERTY(Transient)
-	bool bCanBeGuarded = false;
 
 	UPROPERTY(Transient)
 	FGameplayEffectSpecHandle DamageSpec;
@@ -57,7 +36,7 @@ struct TERGAME_API FTerDamageContext
 	FGameplayEffectSpecHandle KnockbackSpec;
 };
 
-/** Facts produced by the receiver after resolving one FTerDamageContext. */
+/** Facts produced by the receiver after resolving one FTerCombatHitRequest. */
 USTRUCT()
 struct TERGAME_API FTerDamageResolution
 {

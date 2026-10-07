@@ -40,9 +40,9 @@ UAbilitySystemComponent* ATerCharacter::GetAbilitySystemComponent() const
 	return GetTerAbilitySystemComponent();
 }
 
-bool ATerCharacter::ReceiveDamage(const FTerDamageContext& Context)
+bool ATerCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
-	return DamageReceiverComponent && DamageReceiverComponent->ReceiveDamage(Context);
+	return DamageReceiverComponent && DamageReceiverComponent->ReceiveCombatHit(Request);
 }
 
 UTerAbilitySystemComponent* ATerCharacter::GetTerAbilitySystemComponent() const
@@ -195,6 +195,8 @@ void ATerCharacter::InitializeAbilitySystem()
 	{
 		AbilitySystemComponent->InitAbilityActorInfo(TerPlayerState, this);
 		PoiseComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
+		CombatComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
+		DamageReceiverComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 		TerPlayerState->GrantAbilitySets();
 	}
 
@@ -207,6 +209,8 @@ void ATerCharacter::InitializeAbilitySystem()
 void ATerCharacter::UninitializeAbilitySystem()
 {
 	UTerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent();
+	DamageReceiverComponent->UninitializeFromAbilitySystem();
+	CombatComponent->UninitializeFromAbilitySystem();
 	PoiseComponent->UninitializeFromAbilitySystem();
 
 	// Another pawn may already have become the avatar.

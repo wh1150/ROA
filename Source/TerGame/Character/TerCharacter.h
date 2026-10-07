@@ -36,7 +36,7 @@ public:
 	//~End of IAbilitySystemInterface
 
 	//~ITerDamageable
-	virtual bool ReceiveDamage(const FTerDamageContext& Context) override;
+	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 	//~End of ITerDamageable
 
 	UFUNCTION(BlueprintPure, Category="Ter|AbilitySystem")

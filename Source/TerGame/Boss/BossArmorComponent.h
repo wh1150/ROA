@@ -38,6 +38,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Combat|Armor")
 	float ResolveHit(EBossArmorType ArmorType, int32 BreakCount, float RawDamage);
 
+	/** Returns damage reduced by the current pre-hit armor state without mutating armor. */
+	float MitigateDamage(float RawDamage) const;
+
+	/** Applies all armor break counts as one hit and reports whether any armor was actually removed. */
+	bool ApplyArmorDamage(int32 Weak, int32 Strong, int32 Special);
+
+	UFUNCTION(BlueprintPure, Category="Combat|Armor")
+	bool HasAnyArmor() const;
+
 	UFUNCTION(BlueprintPure, Category="Combat|Armor")
 	int32 GetArmor(EBossArmorType ArmorType) const { return CurrentArmor[static_cast<uint8>(ArmorType)]; }
 
@@ -51,6 +60,8 @@ public:
 	FBossArmorChangedDelegate OnArmorChanged;
 
 private:
+	int32 BreakArmor(EBossArmorType ArmorType, int32 BreakCount);
+
 	static constexpr int32 ArmorTypeCount = 3;
 	// 콤보 3타(인덱스 2)가 버스트다. UTerComboComponent는 3타 후 콤보를 리셋한다.
 	static constexpr int32 BurstComboIndex = 2;

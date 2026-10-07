@@ -17,5 +17,5 @@ class TERGAME_API ITerDamageable
 
 public:
 	/** Returns true when the request was valid and resolved, even if defense reduced its damage to zero. */
-	virtual bool ReceiveDamage(const FTerDamageContext& Context) = 0;
+	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) = 0;
 };
