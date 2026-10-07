@@ -1,13 +1,13 @@
 #include "Companion/Scan/TerScanComponent.h"
 
 #include "Companion/Scan/TerScannableComponent.h"
+#include "UI/Scan/TerScanMarkerWidget.h"
 #include "Companion/TerSuget.h"
 #include "CollisionQueryParams.h"
 #include "Camera/CameraComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "DrawDebugHelpers.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
@@ -60,6 +60,24 @@ bool UTerScanComponent::PulseScan(APlayerController* RequestingPlayer)
 	NextResultIndex = 0;
 	bTargetsCompleted = false;
 	ActiveRequestingPlayer = RequestingPlayer;
+	if (MarkerWidget && MarkerWidget->GetOwningPlayer() != RequestingPlayer)
+	{
+		MarkerWidget->ClearMarkers();
+		MarkerWidget->RemoveFromParent();
+		MarkerWidget = nullptr;
+	}
+	if (!MarkerWidget)
+	{
+		MarkerWidget = CreateWidget<UTerScanMarkerWidget>(RequestingPlayer);
+		if (MarkerWidget)
+		{
+			MarkerWidget->AddToPlayerScreen(20);
+		}
+	}
+	if (MarkerWidget)
+	{
+		MarkerWidget->ClearMarkers();
+	}
 	PendingResults = GatherScanResults(RequestingPlayer);
 	RevealedResults.Reset(PendingResults.Num());
 	bScanActive = true;
@@ -71,6 +89,12 @@ bool UTerScanComponent::PulseScan(APlayerController* RequestingPlayer)
 void UTerScanComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	CancelScan();
+	if (MarkerWidget)
+	{
+		MarkerWidget->ClearMarkers();
+		MarkerWidget->RemoveFromParent();
+		MarkerWidget = nullptr;
+	}
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -269,7 +293,6 @@ void UTerScanComponent::UpdateWaveVisualization()
 
 void UTerScanComponent::RevealReachedTargets(float CurrentRadius)
 {
-	UWorld* World = GetWorld();
 	while (NextResultIndex < PendingResults.Num() && PendingResults[NextResultIndex].Distance <= CurrentRadius)
 	{
 		const FTerScanResult& Result = PendingResults[NextResultIndex++];
@@ -279,13 +302,11 @@ void UTerScanComponent::RevealReachedTargets(float CurrentRadius)
 		}
 
 		RevealedResults.Add(Result);
-		OnScanTargetRevealed.Broadcast(ActiveRequestingPlayer, Result);
-		if (bShowDebugVisualization && World)
+		if (MarkerWidget)
 		{
-			DrawDebugSphere(World, Result.WorldLocation, 35.0f, 16, FColor::Cyan, false, DebugVisualizationDuration);
-			DrawDebugString(World, Result.WorldLocation + FVector(0.0f, 0.0f, 50.0f),
-				Result.Info.DisplayName.ToString(), nullptr, FColor::Cyan, DebugVisualizationDuration);
+			MarkerWidget->RevealTarget(Result.ScannableComponent, ScanMarkerDuration);
 		}
+		OnScanTargetRevealed.Broadcast(ActiveRequestingPlayer, Result);
 	}
 }
 
@@ -319,7 +340,8 @@ void UTerScanComponent::CancelScan()
 	if (IsValid(ActiveScanCamera) && IsValid(ActiveScanMaterial))
 	{
 		ActiveScanCamera->RemoveBlendable(ActiveScanMaterial);
-		ActiveScanCamera->SetPostProcessBlendWeight(PreviousPostProcessBlendWeight);
+		ActiveScanCamera->SetPostProcessBlendWeight(MarkerWidget && MarkerWidget->HasMarkers() ?
+			1.0f : PreviousPostProcessBlendWeight);
 	}
 	ActiveScanMaterial = nullptr;
 	ActiveScanCamera = nullptr;

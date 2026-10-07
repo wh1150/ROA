@@ -12,6 +12,7 @@ class UMaterialInterface;
 class UMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UTerScanMarkerWidget;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTerScanCompletedSignature, APlayerController*, RequestingPlayer,
 	const TArray<FTerScanResult>&, Results);
@@ -78,14 +79,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Visual", meta=(ClampMin="0.1", Units="cm"))
 	float ScanOrbitHeight = 8.0f;
 
-	/** Temporary target markers for verifying reveals before a scan HUD is connected. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Debug")
-	bool bShowDebugVisualization = true;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Debug", meta=(ClampMin="0.0", Units="s"))
-	float DebugVisualizationDuration = 2.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Visual", meta=(ClampMin="0.1", Units="s"))
+	float ScanMarkerDuration = 6.0f;
 
 private:
+	UPROPERTY(Transient)
+	TObjectPtr<UTerScanMarkerWidget> MarkerWidget;
+
 	TArray<FTerScanResult> GatherScanResults(APlayerController* RequestingPlayer) const;
 	void CreateWaveVisualization();
 	void UpdateWaveVisualization();
