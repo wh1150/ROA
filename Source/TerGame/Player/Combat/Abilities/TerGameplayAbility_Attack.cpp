@@ -231,6 +231,7 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 		if (ATerCharacter* Character = Cast<ATerCharacter>(Combo->GetOwner()))
 		{
 			Character->GetTerCharacterMovement()->EndAttackRotation();
+			Character->GetTerCharacterMovement()->EndAttackRotationWindow();
 		}
 		Combo->OnTransitionReady.RemoveAll(this);
 		Combo->OnCanMove.RemoveAll(this);
