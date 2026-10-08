@@ -8,6 +8,7 @@
 #include "Items/TerItemTags.h"
 #include "Player/Combat/Data/TerAttackMotionData.h"
 #include "Player/Combat/Data/TerAttackMotionPreset.h"
+#include "Player/Combat/Data/TerGuardMotionData.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -23,6 +24,11 @@ EDataValidationResult UTerItemFragment_AnimationData::ValidateFragment(
 	FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = EDataValidationResult::Valid;
+	if (!GuardMotionData.IsNull() && !GuardMotionData.LoadSynchronous())
+	{
+		Context.AddError(LOCTEXT("UnresolvedGuardMotionData", "The AnimationData Fragment's GuardMotionData could not be loaded."));
+		Result = EDataValidationResult::Invalid;
+	}
 	if (AttackMotionPreset.IsNull())
 	{
 		return Result;
