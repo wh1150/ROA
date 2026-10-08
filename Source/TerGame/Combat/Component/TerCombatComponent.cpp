@@ -220,6 +220,8 @@ void UTerCombatComponent::EnterDeath(const FVector& AttackDirection)
 	{
 		Character->GetCharacterMovement()->DisableMovement();
 	}
+	// 시체는 남기되 이동 차단과 공격 판정 대상에서 제외한다.
+	GetOwner()->SetActorEnableCollision(false);
 	PlayReactionAnimation(ETerCombatReaction::Death, AttackDirection);
 	OnReactionRequested.Broadcast(ETerCombatReaction::Death, AttackDirection);
 }
@@ -243,6 +245,14 @@ bool UTerCombatComponent::PlayReactionAnimation(
 	if (AnimInstance->Montage_Play(Montage) <= 0.0f)
 	{
 		return false;
+	}
+	if (Reaction == ETerCombatReaction::Death)
+	{
+		// 사망 자세를 유지하도록 이 재생 인스턴스만 마지막 프레임에서 멈춘다.
+		if (FAnimMontageInstance* MontageInstance = AnimInstance->GetActiveInstanceForMontage(Montage))
+		{
+			MontageInstance->bEnableAutoBlendOut = false;
+		}
 	}
 
 	ReactionAnimInstance = AnimInstance;
