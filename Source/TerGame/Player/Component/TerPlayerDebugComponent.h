@@ -11,7 +11,8 @@ enum class ETerPlayerDebugMode : uint8
 {
 	Off,
 	Simple,
-	Full
+	Full,
+	Charge
 };
 
 /** Draws the owning player's state, input results and recent combat events above its head. */

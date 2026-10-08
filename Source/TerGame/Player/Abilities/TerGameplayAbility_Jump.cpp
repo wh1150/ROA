@@ -8,6 +8,8 @@ UTerGameplayAbility_Jump::UTerGameplayAbility_Jump()
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalOnly;
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Dash);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Attack);
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_ChargeInput);
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Charge);
 }
 
 bool UTerGameplayAbility_Jump::CanActivateAbility(const FGameplayAbilitySpecHandle Handle,

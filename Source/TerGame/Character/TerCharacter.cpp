@@ -61,6 +61,11 @@ UTerCharacterMovementComponent* ATerCharacter::GetTerCharacterMovement() const
 	return Cast<UTerCharacterMovementComponent>(GetCharacterMovement());
 }
 
+UTerComboComponent* ATerCharacter::GetComboComponent() const
+{
+	return UTerComboComponent::FindActiveCombo(this);
+}
+
 void ATerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
 	Super::SetupPlayerInputComponent(PlayerInputComponent);
@@ -112,7 +117,7 @@ void ATerCharacter::FaceRotation(FRotator NewControlRotation, float DeltaTime)
 
 void ATerCharacter::Input_Move(const FInputActionValue& Value)
 {
-	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || !ComboComponent->RequestMovement())
+	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || !GetComboComponent()->RequestMovement())
 	{
 		return;
 	}
@@ -124,7 +129,7 @@ void ATerCharacter::Input_Move(const FInputActionValue& Value)
 
 void ATerCharacter::Input_MoveWorldSpace(const FInputActionValue& Value)
 {
-	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || !ComboComponent->RequestMovement())
+	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || !GetComboComponent()->RequestMovement())
 	{
 		return;
 	}
@@ -225,7 +230,7 @@ void ATerCharacter::UninitializeAbilitySystem()
 	}
 
 	AbilitySystemComponent->CancelAbilities();
-	ComboComponent->ResetCombo();
+	GetComboComponent()->ResetCombo();
 	GetTerCharacterMovement()->ClearStateTags();
 	AbilitySystemComponent->RemoveAllGameplayCues();
 

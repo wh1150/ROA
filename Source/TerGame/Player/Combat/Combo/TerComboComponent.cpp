@@ -1,7 +1,9 @@
 #include "TerComboComponent.h"
+#include "TerChargeComboComponent.h"
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Items/TerItemTags.h"
 #include "Player/TerPlayerActionStateMessage.h"
@@ -14,6 +16,19 @@
 UTerComboComponent::UTerComboComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
+}
+
+UTerComboComponent* UTerComboComponent::FindActiveCombo(const AActor* Actor)
+{
+	if (!Actor)
+	{
+		return nullptr;
+	}
+	if (UTerChargeComboComponent* ChargeCombo = Actor->FindComponentByClass<UTerChargeComboComponent>())
+	{
+		return ChargeCombo;
+	}
+	return Actor->FindComponentByClass<UTerComboComponent>();
 }
 
 FGameplayTag UTerComboComponent::ResolveAttack(const ETerAttackInput Input) const
