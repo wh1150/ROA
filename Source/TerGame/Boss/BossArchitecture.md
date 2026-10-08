@@ -278,7 +278,7 @@ Combat
 ├─ TurnToTarget   Boss Turn To Target Task, 공격 전 제자리 방향 정렬
 ├─ Reposition     Boss Attack Task, Purpose=Reposition 후보 실행
 ├─ Attack         Boss Attack Task
-├─ Observe        짧은 Delay/도발 → Evaluate
+├─ Observe        Boss Observe Task, 타겟을 바라보며 옆걸음 → Evaluate
 └─ Stagger        Stagger 상태가 해제될 때까지 대기 → Evaluate
 ```
 
@@ -288,12 +288,14 @@ Combat
 - 준비 중에는 같은 예약을 유지한다. 후보가 무효가 되거나 PreparationTimeout(기본 3초)이 지나면 예약을 해제하고 잠시 기다린다. GA 실행 중에는 타겟 이동만으로 행동을 바꾸지 않는다.
 - 가까운 측후방 상황이 RearTargetHoldTime(기본 0.35초) 이상 유지되면 실행 가능한 Reposition 후보를 먼저 확인한다. 없으면 일반 공격을 예약하고 방향을 정렬한다.
 - Approach 성공은 Evaluate, 실패는 Observe다. On Tick → Evaluate 조건은 DesiredAction == Attack / Reposition / TurnToTarget이다. 일반 Move To Task는 제거하고 Boss Combat Spacing만 둔다.
-- TurnToTarget 성공은 Evaluate, 실패는 Observe다. Observe는 Delay 0.5 후 Evaluate다. Stagger는 상태가 해제되면 Evaluate로 돌아간다.
+- TurnToTarget 성공은 Evaluate, 실패는 Observe다. Observe는 Boss Observe Task로 타겟을 바라본 채 ObserveMontages(좌/우 옆걸음 루트모션) 중 하나를 무작위로 골라 반복 재생하고, MinDuration(0.5초) 이후 DesiredAction이 Inactive가 아니면 Evaluate로 돌아간다. 회전은 ObserveTurnSpeed를 쓰며 타겟을 계속 바라보므로 옆걸음이 타겟 주위를 도는 원이 된다. Stagger는 상태가 해제되면 Evaluate로 돌아간다.
 - 실행/이동/회전/대기 상태에서 DesiredAction == Stagger를 High 우선순위로 검사한다.
 - 사망은 Character가 직접 StateTree를 중지한다. 사망 Montage/잔해 연출은 OnBossDied에서 처리한다.
 - PhaseTransition/Intro는 실제 패턴·아레나 요구가 정해지면 추가한다.
 - 기존 Recover 상태는 참조 전이를 제거한 뒤 삭제한다. 후딜은 GA/몽타주에 있고 공통 Delay를 더하지 않는다.
-- TurnToTarget은 공격 전 정렬이며 공격 중에는 재진입하지 않는다. 큰 회전은 몽타주 재생 시간에 맞추고, 몽타주가 없으면 TurnToTargetSpeed로 보정한다.
+- TurnToTarget은 공격 전 정렬이며 공격 중에는 재진입하지 않는다. 예약 패턴의 시작 허용각 밖이면 90도 미만은 90도, 90도 이상은 180도 회전 몽타주를 재생하고, 재생 시간 동안 현재 타겟 방향까지 돈다. 몽타주가 없으면 TurnToTargetSpeed로 보정한다.
+- 회전 몽타주는 예약 하나당 한 번만 쓴다. 그 뒤 남은 방향 오차는 공격 선딜의 Tracking 구간이 맡는다. PreAlign 공격만 다시 정렬한다.
+- 준비 도약(PrepareOptions)은 사전 정렬 없이 출발한다. 웅크림~체공 동안 PrepareTurnSpeed로 타겟을 향해 돌고, 도약 방향과 거리는 이륙(Prepare.LiftOff) 순간의 타겟 위치로 다시 계산한다.
 
 ## 공격 중 추적·이동
 
@@ -319,7 +321,7 @@ Controller의 공통 수치는 StartCombat 때 생성된 인스턴스에 적용�
 | StartFacingTolerance | 공격 예약 후 정렬할 허용각, -1은 공통값 사용 |
 | CooldownTime 및 기존 수치 열 | DT/DA에 함께 갱신 |
 
-열 이름은 공백 없이 정확히 작성한다. CategoryTag/StartFacingTolerance 열이 없는 기존 시트는 DA의 수동 설정을 보존한다. 존재하는 열의 빈 셀이나 미등록 태그·잘못된 범위·대상 ID 오류는 전체 로드를 거부하며 DT/DA를 수정하지 않는다. PatternID·Purpose·GA 클래스·몽타주 연결은 시트에서 바꾸지 않는다. 로드 후 DT와 DA를 저장한다.
+열 이름은 공백 없이 정확히 작성한다. CategoryTag/StartFacingTolerance 열이 없는 기존 시트는 DA의 수동 설정을 보존한다. 선택 열 TrackingTurnSpeed(-1 이상)/TrackingMaxAngle(0~180도)은 DT와 연결된 BossAttackAbility Blueprint 기본값을 갱신하며, 열이 없으면 GA 수동 설정을 보존한다. 존재하는 열의 빈 셀이나 미등록 태그·잘못된 범위·대상 ID/GA 연결 오류는 전체 로드를 거부하며 DT/DA/GA를 수정하지 않는다. PatternID·Purpose·GA 클래스·몽타주 연결은 시트에서 바꾸지 않는다. 로드 후 DT·DA·변경 GA를 저장한다.
 
 | 패턴 | CategoryTag | StartFacingTolerance 시작값 |
 |---|---|---:|

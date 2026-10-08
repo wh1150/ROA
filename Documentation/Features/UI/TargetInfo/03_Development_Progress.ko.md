@@ -598,3 +598,63 @@ NarshaMCP 의존성 경고와 기존 TerPlayerSpec Python 이름 충돌도 별�
 - Ter.UI.TargetInfo.ArmorShields 자동화 테스트: 성공 1 / 실패 0.
 - staged diff 공백 검사 통과. 실제 PIE 휠클릭·표시 연출의 시각 검증은 미수행이다.
 - 기존 TransformMotion 코드의 최적화 매크로 deprecated 경고와 NarshaMCP 의존성 경고는 유지했다.
+
+## 2026-10-08 — 3행 정보와 시간차 문자 복원
+
+- 구현: 이름·HP, S/H/W 전체 쉴드 합계, 미터 거리 3행. TargetInfo·장갑 이름에 공통 복원 적용.
+- 기존 사용자 WBP/머티리얼 변경은 유지하며, 에셋 트리는 직접 수정하지 않았다.
+- BP 조절값: TextRevealDuration, TextRowStartInterval, TextShuffleInterval,
+  TextScrambleCharacters. 기존 위젯 글꼴/색을 동적으로 생성한 두 행에 적용한다.
+- 추가 테스트 Ter.UI.TargetInfo.TextReveal: 타입별 쉴드 합산·감소, 음수 보정,
+  행별 겹침 시작, 최신 원문 갱신, 재활성화, 숨김 시 정지, 0초 복원, 빈 문자 목록,
+  한글·이모지 글자 경계와 공백 보존.
+- UHT/C++ -NoLink 및 전체 DLL 링크 성공. 초기 테스트는 Slate 패널을 만들지 않아
+  UWidget::IsVisible이 false인 문제를 확인했고, 테스트에 실제 Slate 패널을 구성했다.
+- 최종 자동화 테스트: ArmorShields, TextReveal 모두 Success (2개 성공 / 실패 0).
+- L_HUDTest PIE의 실제 WBP_TargetInfoHUD에서 이름·HP, S4 H5 W23, 거리 3행과
+  장갑 이름 표시를 확인했다. 실제 게임 창 캡처에서 문자 복원 중인 모습도 확인했다.
+- 시각 확인을 위해 PIE 인스턴스의 복원 시간을 일시적으로 늘렸으며, PIE 종료로 폐기했다.
+  에셋 기본값은 변경하지 않았다. 타이밍 겹침과 한글 처리는 자동화 테스트로 검증했다.
+- 기존 M_TargetInfoLeader의 오래된 경로를 찾지 못하는 CDO 로그는 별도 기존 문제로 남겼다.
+
+### 후속 요구 — 네모 옆의 임시 소형 정보 위젯
+
+- 기존 리드라인의 이름·HP는 유지하며 새 3행만 MarkerInfoPanel로 분리했다.
+- RoundedSquare에서 문자 복원 시작, Shrink에서 함께 페이드, Settled에서 숨김.
+- 기본 글꼴 크기 9 / 오른쪽 간격 6을 BP에서 조절한다. 에셋 트리는 수정하지 않았다.
+- 두 문자 복원 시계를 분리하고, 네모 단계·축소·독립 시계 자동화 검증을 추가했다.
+- 전체 DLL 빌드 성공. ArmorShields / TextReveal 자동화 테스트 모두 Success.
+  TextReveal은 원문 복원 외에 네모 단계 시작·리드라인 독립 시계·축소 페이드·Settled 숨김을 검증한다.
+- L_HUDTest PIE 시각 검증: 네모 오른쪽 위의 작은 3행과 리드라인 끝의 기존 Monster 1/HP 바를
+  동시에 확인했다. 글꼴은 임시 정보 9 / 기존 이름 13.5이며, Settled에서 임시 정보만 숨겨졌다.
+  캡처를 위한 Hold 시간 변경은 PIE에만 적용하고 종료했다. 에셋 기본값은 유지했다.
+
+### 후속 요구 — WBP Designer에서 텍스트 디자인 편집
+
+- 별도 WBP_TargetScanInfo를 생성했다. VerticalBox 아래 3개 TextBlock으로 구성한다.
+- HUD의 MarkerInfoWidgetClass로 WBP를 선택하고 내부 텍스트를 이름으로 연결한다.
+- 코드의 텍스트 생성·스타일 지정 및 MarkerInfoFontSize 속성은 제거했다.
+  글꼴·색·행 간격·내부 배치는 WBP에서 조절하며 기존 문자 복원·마커 수명은 유지한다.
+- 기존 WBP_TargetInfoHUD를 연결 전 Saved/Backups/TargetInfoWidget에 복사하여 보존했다.
+- 전체 DLL 빌드 성공. 에디터에서 ArmorShields / TextReveal 모두 Success를 확인했다.
+- WBP_TargetInfoHUD에 MarkerInfoWidgetClass를 지정하여 저장하고 PIE에서
+  WBP_TargetScanInfo_C 인스턴스 생성, 3행 데이터, 네모 옆 표시와 Settled 숨김을 확인했다.
+- 검증 시 Designer 템플릿과 런타임 글꼴 값 모두 4.5로 일치했다. 편집 중 변경된 스타일은
+  초기 9로 되돌리지 않았다. 디자인 값은 C++에서 덮어쓰지 않는다.
+
+### 후속 요구 — 행 내부도 비순차 문자 복원
+
+- 왼쪽부터 복원하던 조건을 글자별 랜덤 복원 시점으로 교체했다.
+- 행마다 고정한 시드로 복원 시점을 재현하여 이미 맞춘 글자가 다시 섞이지 않는다.
+  새 표시 때는 시드를 갱신하고, 원문 데이터 갱신 때는 유지한다.
+- 테스트에 중간 글자 우선 복원·복원 자리 유지·최종 원문을 추가했다.
+- 전체 DLL 빌드 성공. NullRHI 자동화에서 ArmorShields / TextReveal 모두 Success를 확인했다.
+  비순차 복원·복원 자리 유지·행별 시작 간격·네모와 함께 표시/숨김을 검증했다.
+
+### 후속 요구 — ScanInfo도 정보 패널 회피 대상으로 등록
+
+- 표시 중인 ScanInfo의 현재 위치와 Designer 크기로 기존 ExtraAvoidanceBounds를 채운다.
+- 전체 정보와 장갑 정보에 공통 적용하며, 숨김 단계에는 영역을 예약하지 않는다.
+- 테스트에 표시 중 영역/위치/크기 일치와 숨김 후 영역 해제를 추가했다.
+- DLL 빌드 성공. NullRHI에서 ArmorShields / TextReveal 모두 Success를 확인했다.
+  실제 PIE에서 패널 이동의 시각 확인은 아직 수행하지 않았다.

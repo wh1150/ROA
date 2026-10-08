@@ -27,6 +27,7 @@ public:
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 protected:
+	virtual bool CanTrackAttackTarget() const override;
 	virtual void HandleBossEvent(const FGameplayEventData& EventData) override;
 
 private:

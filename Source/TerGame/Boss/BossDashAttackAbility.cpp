@@ -8,13 +8,18 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
 
+bool UBossDashAttackAbility::CanTrackAttackTarget() const
+{
+	return DashDirection.IsNearlyZero() && Super::CanTrackAttackTarget();
+}
+
 void UBossDashAttackAbility::StartDash()
 {
 	ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
 	if (!Boss || AttackPhase == EBossAttackPhase::Preparation || AttackPhase == EBossAttackPhase::Recovery
 		|| !AttackMontage || AttackMontage->HasRootMotion() || DashDistance <= 0.0f || DashSpeed <= 0.0f) { return; }
 	StopDashMovement();
-	Boss->SetAttackTracking(false);
+	LockAttackDirection();
 	DashDirection = Boss->GetActorForwardVector().GetSafeNormal2D();
 	DashMovementTask = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(this, TEXT("BossDashMovement"),
 		DashDirection, DashSpeed, DashDistance / DashSpeed, false, nullptr,
@@ -36,7 +41,7 @@ void UBossDashAttackAbility::StartSlide()
 	}
 	// 착지 직전의 전방 속도를 유지한 채 이동 소스만 교체한다.
 	StopDashMovement(false);
-	Boss->SetAttackTracking(false);
+	LockAttackDirection();
 	bSliding = true;
 	SlideSpeedCurve = NewObject<UCurveFloat>(this);
 	const FKeyHandle StartKey = SlideSpeedCurve->FloatCurve.AddKey(0.0f, 1.0f);
