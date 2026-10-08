@@ -101,12 +101,10 @@ bool UTerTransformTransitionComponent::GetResolvedTargetTransform(FTransform& Ou
 	return TransitionState == ETerTransformTransitionState::Transitioning && GetTargetWorldTransform(OutTargetWorldTransform);
 }
 
-PRAGMA_DISABLE_OPTIMIZATION
 UTerTransformTransitionStrategy* UTerTransformTransitionComponent::GetDefaultStrategy() const
 {
 	return IsValid(DefaultStrategy) ? DefaultStrategy.Get() : LinearFallbackStrategy.Get();
 }
-PRAGMA_ENABLE_OPTIMIZATION
 
 void UTerTransformTransitionComponent::TickComponent(
 	const float DeltaTime,
