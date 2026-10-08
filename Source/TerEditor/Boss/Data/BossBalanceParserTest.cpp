@@ -5,8 +5,11 @@
 #include "Boss/BossPatternData.h"
 #include "Boss/BossAttackAbility.h"
 #include "Boss/BossGameplayTags.h"
+#include "Engine/Blueprint.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBossBalanceParserTest, "Ter.Boss.SheetImport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -17,6 +20,8 @@ bool FBossBalanceParserTest::RunTest(const FString& Parameters)
 	UBossPatternData* First = NewObject<UBossPatternData>(Package, NAME_None, RF_Transactional);
 	UBossPatternData* Second = NewObject<UBossPatternData>(Package, NAME_None, RF_Transactional);
 	UBossPatternBalanceDataParser* Parser = NewObject<UBossPatternBalanceDataParser>();
+	TStrongObjectPtr<UBossPatternBalanceDataParser> ParserGuard(Parser);
+	TStrongObjectPtr<UBossPatternData> SecondGuard(Second);
 	UDataTable* PatternTable = NewObject<UDataTable>(Package, NAME_None, RF_Transactional);
 	PatternTable->RowStruct = FBossPatternBalanceTableRow::StaticStruct();
 	Parser->TargetTable = PatternTable;
@@ -145,6 +150,54 @@ bool FBossBalanceParserTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Negative damage rejects import"), Parser->Parse(Headers + NegativeDamageBasic + TEXT("]}"), Result));
 	TestEqual(TEXT("Failed damage import preserves DA"), First->Damage, 20.0f);
 	TestEqual(TEXT("Failed damage import preserves DT"), PatternTable->FindRow<FBossPatternBalanceTableRow>(TEXT("Basic01"), TEXT("Test"))->Damage, 20.0f);
+
+	UBlueprint* AbilityBlueprint = FKismetEditorUtilities::CreateBlueprint(UBossAttackAbility::StaticClass(), Package,
+		MakeUniqueObjectName(Package, UBlueprint::StaticClass(), TEXT("TrackingAbility")), BPTYPE_Normal,
+		UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+	TStrongObjectPtr<UBlueprint> AbilityBlueprintGuard(AbilityBlueprint);
+	FKismetEditorUtilities::CompileBlueprint(AbilityBlueprint);
+	First->AbilityClass = AbilityBlueprint->GeneratedClass;
+	UBossAttackAbility* Ability = CastChecked<UBossAttackAbility>(First->AbilityClass->GetDefaultObject());
+	FString TrackingHeaders = Headers;
+	TrackingHeaders.ReplaceInline(TEXT("\"CooldownTime\""), TEXT("\"CooldownTime\",\"TrackingTurnSpeed\",\"TrackingMaxAngle\""));
+	FString TrackingBasic = Basic;
+	TrackingBasic.ReplaceInline(TEXT("\"6\"]"), TEXT("\"6\",\"360\",\"120\"]"));
+	Package->SetDirtyFlag(false);
+	TestTrue(TEXT("Tracking columns import into DT and GA"), Parser->Parse(TrackingHeaders + TrackingBasic + TEXT("]}"), Result));
+	TestEqual(TEXT("Tracking speed copied to GA"), Ability->TrackingTurnSpeed, 360.0f);
+	TestEqual(TEXT("Tracking angle copied to GA"), Ability->TrackingMaxAngle, 120.0f);
+	TestEqual(TEXT("Tracking speed stored in DT"), PatternTable->FindRow<FBossPatternBalanceTableRow>(TEXT("Basic01"), TEXT("Test"))->TrackingTurnSpeed, 360.0f);
+	TestTrue(TEXT("GA package marked for existing auto-save"), AbilityBlueprint->GetPackage()->IsDirty());
+	FKismetEditorUtilities::CompileBlueprint(AbilityBlueprint);
+	Ability = CastChecked<UBossAttackAbility>(First->AbilityClass->GetDefaultObject());
+	TestEqual(TEXT("Imported tracking survives Blueprint compile"), Ability->TrackingMaxAngle, 120.0f);
+	TestTrue(TEXT("Old sheet still imports with GA connected"), Parser->Parse(Headers + Basic + TEXT("]}"), Result));
+	TestEqual(TEXT("Missing tracking columns preserve GA speed"), Ability->TrackingTurnSpeed, 360.0f);
+	TestEqual(TEXT("Missing tracking columns preserve GA angle"), Ability->TrackingMaxAngle, 120.0f);
+
+	for (const FString& BadTracking : { TEXT("\"-2\",\"120\""), TEXT("\"360\",\"181\""), TEXT("\"\",\"120\"") })
+	{
+		FString InvalidTracking = TrackingBasic;
+		InvalidTracking.ReplaceInline(TEXT("\"360\",\"120\""), *BadTracking);
+		if (BadTracking.StartsWith(TEXT("\"\"")))
+		{
+			AddExpectedError(TEXT("필수 셀이 비어 있습니다:"), EAutomationExpectedErrorFlags::Contains, 1);
+		}
+		AddExpectedError(TEXT("값의 타입 또는 허용 범위가 잘못되었습니다."), EAutomationExpectedErrorFlags::Contains, 1);
+		TestFalse(TEXT("Invalid tracking rejects import"), Parser->Parse(TrackingHeaders + InvalidTracking + TEXT("]}"), Result));
+		TestEqual(TEXT("Rejected tracking preserves GA"), Ability->TrackingTurnSpeed, 360.0f);
+	}
+	First->BaseUtility = 7.0f;
+	Parser->TargetPatterns.Add(Second);
+	FString TrackingSecond = TrackingBasic;
+	TrackingSecond.ReplaceInline(TEXT("Basic01"), TEXT("Heavy01"));
+	TestFalse(TEXT("Missing later GA rejects entire import"), Parser->Parse(TrackingHeaders + TrackingBasic + TEXT(",") + TrackingSecond + TEXT("]}"), Result));
+	TestEqual(TEXT("Missing GA preserves first DA"), First->BaseUtility, 7.0f);
+	TestEqual(TEXT("Missing GA preserves DT"), PatternTable->GetRowNames().Num(), 1);
+	TestEqual(TEXT("Missing GA preserves first GA"), Ability->TrackingMaxAngle, 120.0f);
+	Parser->TargetPatterns.Remove(Second);
+	First->AbilityClass = UBossAttackAbility::StaticClass();
+	TestFalse(TEXT("Native class defaults cannot be overwritten by sheet"), Parser->Parse(TrackingHeaders + TrackingBasic + TEXT("]}"), Result));
 	Package->SetDirtyFlag(false);
 	return true;
 }

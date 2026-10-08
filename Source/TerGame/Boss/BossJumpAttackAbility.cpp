@@ -1,6 +1,7 @@
 #include "Boss/BossJumpAttackAbility.h"
 
 #include "Boss/BossAIController.h"
+#include "Engine/World.h"
 #include "Boss/BossBaseCharacter.h"
 #include "Boss/BossGameplayTags.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -43,15 +44,14 @@ void UBossJumpAttackAbility::HandleBossEvent(const FGameplayEventData& EventData
 	// 도약 시작
 	if (EventData.EventTag == BossGameplayTags::Event_Commit)
 	{
-		UpdateWarpTarget();
-		if (UWorld* World = GetWorld())
-		{
-			World->GetTimerManager().ClearTimer(TrackTimer);
-		}
+		if (AttackPhase != EBossAttackPhase::Preparation && AttackPhase != EBossAttackPhase::Recovery) { LockLandingTarget(); }
 	}
 	// 이동 모드를 Flying으로 전환(Walking 모드는 Root Motion의 위아래 이동을 버려서 점프가 안됨)
-	else if (EventData.EventTag == BossGameplayTags::Event_Flight_Begin)
+	else if (EventData.EventTag == BossGameplayTags::Event_Flight_Begin
+		&& AttackPhase != EBossAttackPhase::Preparation && AttackPhase != EBossAttackPhase::Recovery)
 	{
+		// Commit이 늦거나 누락되어도 이륙 시 착지 목표를 한 번만 확정한다.
+		LockLandingTarget();
 		SetAirborne(true);
 	}
 	// 이동 모드를 Falling으로 전환. CharacterMovement가 바닥을 찾아 바로 Walking이 된다.
@@ -59,6 +59,22 @@ void UBossJumpAttackAbility::HandleBossEvent(const FGameplayEventData& EventData
 	{
 		SetAirborne(false);
 	}
+}
+
+bool UBossJumpAttackAbility::CanTrackAttackTarget() const
+{
+	return !bLandingCommitted && Super::CanTrackAttackTarget();
+}
+
+void UBossJumpAttackAbility::LockLandingTarget()
+{
+	if (!bLandingCommitted)
+	{
+		UpdateWarpTarget();
+		bLandingCommitted = true;
+	}
+	LockAttackDirection();
+	if (UWorld* World = GetWorld()) { World->GetTimerManager().ClearTimer(TrackTimer); }
 }
 
 void UBossJumpAttackAbility::UpdateWarpTarget() const
@@ -70,6 +86,7 @@ void UBossJumpAttackAbility::UpdateWarpTarget() const
 		// 타겟이 없으면 Warp Target을 두지 않는다. Montage에 구운 기본 거리로 이동한다.
 		return;
 	}
+	if (bLandingCommitted) { return; }
 	const FVector Landing = ComputeLandingLocation(Boss->GetActorLocation(), AI->TargetActor->GetActorLocation(), LandingOffset);
 	
 	// MotionWarping 컴포넌트에 WarpTargetName 라는 이름으로 목표 지점을 등록한다.
@@ -105,4 +122,5 @@ void UBossJumpAttackAbility::EndAbility(const FGameplayAbilitySpecHandle Handle,
 		}
 	}
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+	bLandingCommitted = false;
 }

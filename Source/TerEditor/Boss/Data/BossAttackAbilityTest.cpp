@@ -3,6 +3,7 @@
 #include "Misc/AutomationTest.h"
 #include "Boss/BossAttackAbility.h"
 #include "Boss/BossDashAttackAbility.h"
+#include "Boss/BossJumpAttackAbility.h"
 #include "Boss/BossAIController.h"
 #include "Boss/BossGameplayTags.h"
 #include "Boss/BossPatternSelectorComponent.h"
@@ -20,6 +21,7 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "MotionWarpingComponent.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBossAttackAbilityTest, "Ter.Boss.MontageExecution",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -166,7 +168,7 @@ bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 	Send(BossGameplayTags::Event_Commit);
 	TestFalse(TEXT("Commit ends tracking"), Boss->IsTrackingAttackTarget());
 	Send(BossGameplayTags::Event_Tracking_Begin);
-	TestTrue(TEXT("A later combo window can track again"), Boss->IsTrackingAttackTarget());
+	TestFalse(TEXT("A late Begin cannot undo commitment before the hit"), Boss->IsTrackingAttackTarget());
 	Send(BossGameplayTags::Event_Movement_Begin);
 	Movement->TickComponent(0.1f, LEVELTICK_All, nullptr);
 	TestTrue(TEXT("Movement window drives CharacterMovement"), Movement->Velocity.X > 250.0f);
@@ -175,6 +177,8 @@ bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 	Send(BossGameplayTags::Event_GuardableWindow_Begin);
 	TestFalse(TEXT("A separate Guardable Begin cannot open a window without an actual trace"), Ability->bGuardableWindowOpen);
 	TestTrue(TEXT("Attack montage grants permission to trace Crunch hand_r"), StartTrace());
+	Send(BossGameplayTags::Event_Tracking_Begin);
+	TestFalse(TEXT("Active damage cannot reopen target tracking"), Boss->IsTrackingAttackTarget());
 	TestTrue(TEXT("An actual trace window is open before recovery"), Boss->AttackTrace->IsTracing());
 	TestTrue(TEXT("The guardable trace opens the ability guardable window"), Ability->bGuardableWindowOpen);
 	Send(BossGameplayTags::Event_GuardableWindow_End);
@@ -182,8 +186,13 @@ bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 	Send(BossGameplayTags::Event_GuardableWindow_Begin);
 	Boss->AttackTrace->EndTrace(TraceSource);
 	TestFalse(TEXT("Ending the trace closes the same guardable window"), Ability->bGuardableWindowOpen);
+	TestTrue(TEXT("Trace end is follow-through, not a new windup"), Ability->AttackPhase == EBossAttackPhase::FollowThrough);
+	Send(BossGameplayTags::Event_Tracking_Begin);
+	TestTrue(TEXT("The next combo windup explicitly resumes tracking"), Boss->IsTrackingAttackTarget());
+	TestTrue(TEXT("Tracking Begin identifies the next windup"), Ability->AttackPhase == EBossAttackPhase::Windup);
 	TraceData->bCanBeGuarded = false;
 	TestTrue(TEXT("An unguardable trace can still open for hit detection"), StartTrace());
+	TestFalse(TEXT("Real trace Begin locks tracking even without Commit"), Boss->IsTrackingAttackTarget());
 	Send(BossGameplayTags::Event_GuardableWindow_Begin);
 	TestFalse(TEXT("A separate Guardable Begin cannot override an unguardable trace"), Ability->bGuardableWindowOpen);
 	Boss->AttackTrace->EndTrace(TraceSource);
@@ -230,7 +239,22 @@ bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 	Boss->SetActorLocation(FVector::ZeroVector);
 	Boss->SetActorRotation(FRotator::ZeroRotator);
 	Target->SetActorLocation(FVector(-200, 0, 0));
+	Ability->FacingPolicy = EBossAttackFacingPolicy::PreAlign;
 	TestFalse(TEXT("Execution rechecks current target angle"), Boss->ActivatePattern(Pattern, Handle));
+	Ability->FacingPolicy = EBossAttackFacingPolicy::WindupWindows;
+	TestTrue(TEXT("Windup policy also skips the execution angle gate"), Boss->ActivatePattern(Pattern, Handle));
+	TestFalse(TEXT("Windup policy waits for its first tracking notify"), Boss->IsTrackingAttackTarget());
+	Ability->bTrackDuringWindup = false;
+	Send(BossGameplayTags::Event_Tracking_Begin);
+	TestFalse(TEXT("Tracking Begin respects the disabled tracking option"), Boss->IsTrackingAttackTarget());
+	Ability->bTrackDuringWindup = true;
+	Send(BossGameplayTags::Event_Tracking_Begin);
+	TestTrue(TEXT("The rear attack can track during windup"), Boss->IsTrackingAttackTarget());
+	Send(BossGameplayTags::Event_Tracking_End);
+	TestFalse(TEXT("Tracking End commits the strike"), Boss->IsTrackingAttackTarget());
+	Send(BossGameplayTags::Event_Tracking_Begin);
+	TestFalse(TEXT("Tracking End cannot be undone before a strike finishes"), Boss->IsTrackingAttackTarget());
+	ASC->CancelAbilityHandle(Handle);
 
 	Target->SetActorLocation(FVector(200, 0, 0));
 	Pattern->HardMinDistance = 500.0f;
@@ -266,6 +290,8 @@ bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Distance dash activates"), Boss->ActivatePattern(Pattern, Handle));
 	Send(BossGameplayTags::Event_Commit);
 	Send(BossGameplayTags::Event_Dash_Begin);
+	Send(BossGameplayTags::Event_Tracking_Begin);
+	TestFalse(TEXT("Dash direction cannot reopen target tracking"), Boss->IsTrackingAttackTarget());
 	for (int32 Frame = 0; Frame < 50; ++Frame) { Movement->TickComponent(0.01f, LEVELTICK_All, nullptr); }
 	TestTrue(TEXT("Dash reaches 2500 cm without a target-distance dependency"),
 		FMath::IsNearlyEqual(Boss->GetActorLocation().X, 2500.0f, 10.0f));
@@ -273,6 +299,9 @@ bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 	Boss->SetActorRotation(FRotator(0, 90, 0));
 	const FVector LandingVelocity = Movement->Velocity;
 	Send(BossGameplayTags::Event_Slide_Begin);
+	Send(BossGameplayTags::Event_AttackWindow_End);
+	Send(BossGameplayTags::Event_Tracking_Begin);
+	TestFalse(TEXT("A late combo window cannot retarget the slide"), Boss->IsTrackingAttackTarget());
 	TestTrue(TEXT("Landing transition preserves velocity immediately"), Movement->Velocity.Equals(LandingVelocity, 0.1f));
 	Send(BossGameplayTags::Event_Dash_End);
 	Send(BossGameplayTags::Event_Recovery);
@@ -323,6 +352,62 @@ bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Crunch braking ends at rest"), Movement->Velocity.Size2D() < 1.0f);
 	ASC->CancelAbilityHandle(Handle);
 	DashAbility->DashSpeed = 5000.0f;
+	// 특수 공격도 같은 선딜 추적을 사용하지만, 이륙 이후에는 타깃/착지 목표를 다시 열지 않는다.
+	UAnimSequence* RootSequence = DuplicateObject<UAnimSequence>(Original, GetTransientPackage());
+	RootSequence->bEnableRootMotion = true;
+	RootSequence->Notifies.Reset();
+	UAnimMontage* RootMontage = UAnimMontage::CreateSlotAnimationAsDynamicMontage(RootSequence, TEXT("DefaultSlot"), 0.0f, 0.0f);
+	TestTrue(TEXT("Jump test montage contains root motion"), RootMontage->HasRootMotion());
+	UBlueprint* JumpBlueprint = FKismetEditorUtilities::CreateBlueprint(UBossJumpAttackAbility::StaticClass(), GetTransientPackage(),
+		MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), TEXT("BossTrackingJumpTest")), BPTYPE_Normal);
+	JumpBlueprint->GeneratedClass->GetDefaultObject<UBossJumpAttackAbility>()->AttackMontage = RootMontage;
+	FKismetEditorUtilities::CompileBlueprint(JumpBlueprint);
+	UBossPatternData* JumpPattern = NewObject<UBossPatternData>(Boss);
+	JumpPattern->AbilityClass = JumpBlueprint->GeneratedClass;
+	JumpPattern->bUseHardRange = true;
+	JumpPattern->HardMaxDistance = 2000.0f;
+	ASC->GiveAbility(FGameplayAbilitySpec(JumpPattern->AbilityClass, 1, INDEX_NONE, JumpPattern));
+	FGameplayAbilitySpecHandle JumpHandle;
+	Target->SetActorLocation(Boss->GetActorLocation() + FVector(1000, 0, 0));
+	if (!TestTrue(TEXT("Root-motion jump begins without pre-alignment"), Boss->ActivatePattern(JumpPattern, JumpHandle)))
+	{
+		World->EndPlay(EEndPlayReason::Quit);
+		GEngine->DestroyWorldContext(World);
+		World->DestroyWorld(false);
+		return false;
+	}
+	UBossJumpAttackAbility* JumpAbility = CastChecked<UBossJumpAttackAbility>(ASC->FindAbilitySpecFromHandle(JumpHandle)->GetPrimaryInstance());
+	Send(BossGameplayTags::Event_Tracking_Begin);
+	TestTrue(TEXT("Root-motion windup can explicitly track"), Boss->IsTrackingAttackTarget());
+	Target->SetActorLocation(Boss->GetActorLocation() + FVector(0, 1000, 0));
+	const FMotionWarpingTarget* WarpTarget = Boss->MotionWarping->FindWarpTarget(JumpAbility->WarpTargetName);
+	if (TestNotNull(TEXT("Jump has a landing target during windup"), WarpTarget))
+	{
+		Send(BossGameplayTags::Event_Flight_Begin);
+		const FVector LockedLanding = Boss->MotionWarping->FindWarpTarget(JumpAbility->WarpTargetName)->GetLocation();
+		TestTrue(TEXT("Takeoff captures the latest player position"), LockedLanding.Equals(
+			UBossJumpAttackAbility::ComputeLandingLocation(Boss->GetActorLocation(), Target->GetActorLocation(), JumpAbility->LandingOffset), 0.1f));
+		TestFalse(TEXT("Takeoff locks tracking even without Commit"), Boss->IsTrackingAttackTarget());
+		Target->SetActorLocation(Boss->GetActorLocation() + FVector(-1000, 0, 0));
+		Send(BossGameplayTags::Event_Commit);
+		Send(BossGameplayTags::Event_AttackWindow_End);
+		Send(BossGameplayTags::Event_Tracking_Begin);
+		TestFalse(TEXT("Flight cannot reopen tracking after late events"), Boss->IsTrackingAttackTarget());
+		TestTrue(TEXT("A late Commit cannot retarget the airborne landing"),
+			Boss->MotionWarping->FindWarpTarget(JumpAbility->WarpTargetName)->GetLocation().Equals(LockedLanding, 0.1f));
+		Send(BossGameplayTags::Event_Flight_End);
+		Send(BossGameplayTags::Event_Recovery);
+		Send(BossGameplayTags::Event_Flight_Begin);
+		TestTrue(TEXT("Recovery cannot reopen flight from a late Begin"), Movement->MovementMode != MOVE_Flying);
+	}
+	ASC->CancelAbilityHandle(JumpHandle);
+	TestNull(TEXT("Jump cancellation removes the landing target"), Boss->MotionWarping->FindWarpTarget(JumpAbility->WarpTargetName));
+	TestTrue(TEXT("Cancellation permits a fresh jump"), Boss->ActivatePattern(JumpPattern, JumpHandle));
+	Send(BossGameplayTags::Event_Tracking_Begin);
+	TestTrue(TEXT("Fresh jump resets its committed state"), Boss->IsTrackingAttackTarget());
+	ASC->CancelAbilityHandle(JumpHandle);
+	Boss->SetActorRotation(FRotator::ZeroRotator);
+	Movement->SetMovementMode(MOVE_Flying);
 	DashAbility->SlideDuration = 0.2f;
 	Target->SetActorLocation(Boss->GetActorLocation() + FVector(200, 0, 0));
 	TestTrue(TEXT("Dash starts with delayed landing notify"), Boss->ActivatePattern(Pattern, Handle));
