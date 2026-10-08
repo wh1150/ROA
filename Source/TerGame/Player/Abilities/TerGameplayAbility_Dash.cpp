@@ -21,6 +21,8 @@ UTerGameplayAbility_Dash::UTerGameplayAbility_Dash()
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Dash);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Reacting);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Dead);
+	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_GuardStun);
+	CancelAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_Guard);
 }
 
 bool UTerGameplayAbility_Dash::CanActivateAbility(const FGameplayAbilitySpecHandle Handle,

@@ -97,7 +97,7 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 
 	Resolution.bKilled = AbilitySystem->GetNumericAttribute(
 		UTerCharacterAttributeSet::GetHealthAttribute()) <= 0.0f;
-	NotifyCombatResolved(CombatHitData, Resolution);
+	NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
 	return true;
 }
 

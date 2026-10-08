@@ -77,6 +77,8 @@ UTerGameplayAbility_Attack::UTerGameplayAbility_Attack()
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Dash);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Reacting);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Dead);
+	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_GuardStun);
+	CancelAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_Guard);
 }
 
 bool UTerGameplayAbility_Attack::CanActivateAbility(const FGameplayAbilitySpecHandle Handle,
@@ -135,6 +137,7 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 
 	ActiveCombo = Combo;
 	ActiveEquipmentSlot = EquipmentSlot;
+	Combo->SetLastAttackEquipmentSlot(EquipmentSlot);
 	ActiveAttackTag = AttackTag;
 	ActiveDamageMultiplier = FMath::IsFinite(AttackData->DamageMultiplier)
 		? FMath::Max(0.0f, AttackData->DamageMultiplier) : 0.0f;

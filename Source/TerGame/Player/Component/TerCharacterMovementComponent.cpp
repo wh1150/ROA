@@ -264,7 +264,7 @@ void UTerCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 
 void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInput)
 {
-	bUseControllerDesiredRotation = LocomotionInputState.bWantsToStrafe || LocomotionInputState.bWantsToAim;
+	bUseControllerDesiredRotation = LocomotionInputState.bWantsToStrafe || LocomotionInputState.bWantsToAim || bGuardMovement;
 	bOrientRotationToMovement = !bUseControllerDesiredRotation;
 	const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
 	if (bIsDashing || (AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Attack)))
@@ -301,6 +301,10 @@ void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInpu
 
 ETerLocomotionGait UTerCharacterMovementComponent::CalculateDesiredGait(const FVector& PendingInput) const
 {
+	if (bGuardMovement)
+	{
+		return ETerLocomotionGait::Walk;
+	}
 	const UEnhancedInputComponent* InputComponent = LocomotionInputComponent.Get();
 	const bool bSingleGait = MovementStickMode == ETerMovementStickMode::FixedSpeedSingleGait ||
 		MovementStickMode == ETerMovementStickMode::VariableSpeedSingleGait;

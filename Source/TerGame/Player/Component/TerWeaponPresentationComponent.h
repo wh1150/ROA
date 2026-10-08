@@ -110,6 +110,9 @@ public:
 	bool SetWeaponPresentationState(ETerEquipmentSlot EquipmentSlot, ETerWeaponPresentationState PresentationState,
 		const UTerAttackMotionData* AttackMotion = nullptr);
 
+	/** Action state for a non-attack action (for example guard) with its own hand socket and offset. */
+	bool SetWeaponActionState(ETerEquipmentSlot EquipmentSlot, FName ActionSocketName, const FTransform& ActionRelativeTransform);
+
 	UFUNCTION(BlueprintPure, Category="Ter|WeaponPresentation")
 	UMeshComponent* GetPresentedMesh(ETerEquipmentSlot EquipmentSlot) const;
 
@@ -148,6 +151,11 @@ private:
 		const FTerFloatingMotionSettings& FloatingMotionSettings,
 		const FTransform& ActionRelativeTransform,
 		ATerPresentationActor* PresentationActor = nullptr);
+	bool SetWeaponPresentationStateWithAction(
+		ETerEquipmentSlot EquipmentSlot,
+		ETerWeaponPresentationState PresentationState,
+		FName MotionActionSocketName,
+		const FTransform& MotionActionRelativeTransform);
 	bool AttachPresentedMesh(
 		FTerPresentedMeshEntry& Entry,
 		ETerWeaponPresentationState PresentationState,

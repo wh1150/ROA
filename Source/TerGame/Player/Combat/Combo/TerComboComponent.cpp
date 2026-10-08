@@ -257,6 +257,25 @@ bool UTerComboComponent::RequestDash()
 	return !IsAttacking();
 }
 
+bool UTerComboComponent::RequestGuard()
+{
+	if (!CanDash())
+	{
+		return false;
+	}
+	if (IsAttacking())
+	{
+#if !UE_BUILD_SHIPPING
+		if (UTerPlayerDebugComponent* Debug = GetOwner() ? GetOwner()->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr)
+		{
+			Debug->RecordEvent(TEXT("Attack cancel requested: guard"));
+		}
+#endif
+		OnMovementRequested.Broadcast();
+	}
+	return !IsAttacking();
+}
+
 void UTerComboComponent::ResetCombo()
 {
 	ActiveDashWindows.Reset();

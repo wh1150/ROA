@@ -31,6 +31,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard")
 	TObjectPtr<UAnimMontage> GuardHitMontage = nullptr;
 
+	/** Hand socket that holds the weapon while guarding. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Weapon Presentation")
+	FName ActionSocketName;
+
+	/** Additional weapon offset in the selected socket's local space. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Weapon Presentation")
+	FTransform ActionRelativeTransform = FTransform::Identity;
+
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif

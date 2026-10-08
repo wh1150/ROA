@@ -3,6 +3,7 @@
 #include "Components/ActorComponent.h"
 #include "GameplayAbilitySpecHandle.h"
 #include "GameplayTagContainer.h"
+#include "Items/Equipment/TerEquipmentTypes.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerComboComponent.generated.h"
 
@@ -52,6 +53,10 @@ public:
 
 	FGameplayAbilitySpecHandle GetPendingAbility() const { return PendingAbility; }
 
+	/** Weapon slot of the most recent attack; None until the first attack. */
+	ETerEquipmentSlot GetLastAttackEquipmentSlot() const { return LastAttackEquipmentSlot; }
+	void SetLastAttackEquipmentSlot(ETerEquipmentSlot EquipmentSlot) { LastAttackEquipmentSlot = EquipmentSlot; }
+
 	UFUNCTION(BlueprintCallable, Category="Combat|Combo")
 	void ResetCombo();
 
@@ -68,6 +73,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Combat|Combo")
 	bool RequestMovement();
 	bool RequestDash();
+	/** Guard cancels attacks in the same windows as dash. */
+	bool RequestGuard();
 
 	FSimpleMulticastDelegate OnTransitionReady;
 	FSimpleMulticastDelegate OnCanMove;
@@ -88,6 +95,7 @@ private:
 
 	TArray<ETerAttackInput> AttackHistory;
 	ETerAttackInput CurrentAttackInput = ETerAttackInput::Weak;
+	ETerEquipmentSlot LastAttackEquipmentSlot = ETerEquipmentSlot::None;
 	FGameplayAbilitySpecHandle PendingAbility;
 	TWeakObjectPtr<UAbilitySystemComponent> StateAbilitySystem;
 	TSet<const UTerAnimNotifyState_CanDash*> ActiveDashWindows;

@@ -7,6 +7,7 @@
 #include "Combat/Component/TerCombatComponent.h"
 #include "Combat/Component/TerPlayerDamageReceiverComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Components/CapsuleComponent.h"
 #include "Player/Component/TerLockOnComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
@@ -112,7 +113,8 @@ void ATerCharacter::FaceRotation(FRotator NewControlRotation, float DeltaTime)
 
 void ATerCharacter::Input_Move(const FInputActionValue& Value)
 {
-	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || !ComboComponent->RequestMovement())
+	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || IsGuardStunned() ||
+		!ComboComponent->RequestMovement())
 	{
 		return;
 	}
@@ -124,7 +126,8 @@ void ATerCharacter::Input_Move(const FInputActionValue& Value)
 
 void ATerCharacter::Input_MoveWorldSpace(const FInputActionValue& Value)
 {
-	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || !ComboComponent->RequestMovement())
+	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || IsGuardStunned() ||
+		!ComboComponent->RequestMovement())
 	{
 		return;
 	}
@@ -164,6 +167,12 @@ void ATerCharacter::Input_Strafe()
 void ATerCharacter::Input_Aim(const FInputActionValue& Value)
 {
 	GetTerCharacterMovement()->SetAimRequested(Value.Get<bool>());
+}
+
+bool ATerCharacter::IsGuardStunned() const
+{
+	const UTerAbilitySystemComponent* AbilitySystem = GetTerAbilitySystemComponent();
+	return AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_GuardStun);
 }
 
 void ATerCharacter::PossessedBy(AController* NewController)
