@@ -1,6 +1,7 @@
 #include "Player/Component/TerLockOnComponent.h"
 
 #include "Camera/TerCameraMode_LockOn.h"
+#include "Combat/Component/TerCombatComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
@@ -167,7 +168,13 @@ void UTerLockOnComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 bool UTerLockOnComponent::IsLockOnCandidate(const AActor* Actor) const
 {
-	return IsValid(Actor) && Actor != GetOwner() && Actor->IsA<APawn>();
+	if (!IsValid(Actor) || Actor == GetOwner() || !Actor->IsA<APawn>())
+	{
+		return false;
+	}
+
+	const UTerCombatComponent* CombatComponent = Actor->FindComponentByClass<UTerCombatComponent>();
+	return !CombatComponent || !CombatComponent->IsDead();
 }
 
 FVector UTerLockOnComponent::GetTargetPoint(const AActor* Actor) const

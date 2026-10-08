@@ -2,7 +2,7 @@
 
 UTerPlayerAttributeSet::UTerPlayerAttributeSet()
 {
-	InitAttackPower(1.0f);
+	InitAttackPower(300.0f);
 	InitImpactPower(30.0f);
 	InitMaxRegenerativeArmor(50.0f);
 	InitRegenerativeArmor(50.0f);
