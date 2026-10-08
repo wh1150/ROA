@@ -32,6 +32,7 @@ public class TerDialogueEditor : ModuleRules
 				"LevelEditor",
 				"NKMLocalizationEditor",
 				"PropertyEditor",
+				"StructUtilsEditor",
 				"Projects",
 				"Slate",
 				"SlateCore",

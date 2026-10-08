@@ -6,7 +6,7 @@ Development/PIE에서 플레이어 콘솔로 실행합니다. 기존 PlayerContr
 | --- | --- |
 | `TerDialoguePlay` | 기본 `PDA_TerDialogue_NewDialogue` 재생 |
 | `TerDialogueTestChoices` | 왼쪽/오른쪽 선택 → 1초 테스트 Action 완료 → 서로 다른 결과 대사를 재생 |
-| `TerDialoguePlay /Game/Ter/Localization/Dialogue/Scripts/PDA_TerDialogue_Intro` | 지정한 **컴파일된 Dialogue 에셋** 재생. JSON 파일 경로가 아닙니다. |
+| `TerDialoguePlay /Game/Ter/Localization/Dialogue/Scripts/Test/PDA_TerDialogue_Intro` | 지정한 **컴파일된 Dialogue 에셋** 재생. JSON 파일 경로가 아닙니다. |
 | `TerDialogueNext` | Manual 대사 펼치기 / 다음 노드 진행 |
 | `TerDialogueChoose ChoiceId` | 현재 선택지의 고유 Choice ID 선택 |
 | `TerDialogueStatus` | 비동기 로드 여부, Runner 상태, 표시 ID 출력 |
@@ -27,7 +27,7 @@ Development/PIE에서 플레이어 콘솔로 실행합니다. 기존 PlayerContr
 
 일반 게임 코드에서도 `Set Presentation Controller`로 연결할 수 있습니다. 치트도 `TerUIManagerSubsystem.PushWidget(Ter.UI.Layer.Menu, WBP_LetterBox)`를 사용하며 Stop·완료·실패 시 같은 레이어에서 제거합니다. 화면에 직접 AddToPlayerScreen하지 않습니다.
 
-`/Game/Ter/Map/Tests/L_UITest`를 열고 PIE로 실행합니다. `B_UITestExperience`의 `Activate Ter UI` Action이 String Table 준비 → Policy·RootLayout 비동기 로드 → UIExtension 등록 → FrontEnd/HUD 및 MainMenu/Menu Push를 완료한 뒤 Experience 활성화를 완료합니다. START를 누르면 같은 레벨에서 메뉴만 닫히며 이후 위 명령을 실행할 수 있습니다. 활성화 전에 Play하면 Not Ready 오류를 출력하며 별도 Policy나 화면을 임의 생성하지 않습니다. 기존 `L_Main`/`L_MainMenu`에는 테스트 UI를 연결하지 않습니다.
+`/Game/Ter/UI/L_UITest`를 열고 PIE로 실행합니다. `B_UITestExperience`의 `Activate Ter UI` Action이 String Table 준비 → Policy·RootLayout 비동기 로드 → UIExtension 등록 → FrontEnd/HUD 및 MainMenu/Menu Push를 완료한 뒤 Experience 활성화를 완료합니다. START를 누르면 같은 레벨에서 메뉴만 닫히며 이후 위 명령을 실행할 수 있습니다. 활성화 전에 Play하면 Not Ready 오류를 출력하며 별도 Policy나 화면을 임의 생성하지 않습니다. 기존 `L_Main`/`L_MainMenu`에는 테스트 UI를 연결하지 않습니다.
 
 테스트 전용 Policy는 `/Game/Ter/UI/Tests/BP_TerUITestPolicy`, RootLayout은 `/Game/Ter/UI/WBP_TerUIRootLayout`입니다. 이전 NetKarma의 HUD·FrontEnd 호스트도 각각 `/Game/Ter/UI/Hud/WBP_TerUIHUDScreen`, `/Game/Ter/UI/FrontEnd/WBP_TerUIFrontEndScreen`으로 이전했고 UIExtension 태그는 `Ter.UI.Extension.*`을 사용합니다. 이 호스트들은 확장 등록용이며 LetterBox 자체를 교체하지 않습니다. 대화 JSON → 컴파일된 Script·String Table → PO 파이프라인과 경로는 변경하지 않습니다.
 

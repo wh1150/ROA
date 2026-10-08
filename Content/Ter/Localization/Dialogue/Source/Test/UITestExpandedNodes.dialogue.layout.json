@@ -1,0 +1,96 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "UITestExpandedNodes",
+	"nodes": [
+		{
+			"nodeId": "Expanded.AfterJoin",
+			"x": 336,
+			"y": 336
+		},
+		{
+			"nodeId": "Expanded.AfterMerge",
+			"x": 336,
+			"y": 656
+		},
+		{
+			"nodeId": "Expanded.Delay",
+			"x": 600,
+			"y": 0
+		},
+		{
+			"nodeId": "Expanded.End",
+			"x": 704,
+			"y": 800
+		},
+		{
+			"nodeId": "Expanded.Entry",
+			"x": 0,
+			"y": 0
+		},
+		{
+			"nodeId": "Expanded.Fork",
+			"x": 1152,
+			"y": 0
+		},
+		{
+			"nodeId": "Expanded.HideJoin",
+			"x": 900,
+			"y": 0
+		},
+		{
+			"nodeId": "Expanded.HideMerge",
+			"x": 636,
+			"y": 336
+		},
+		{
+			"nodeId": "Expanded.Intro",
+			"x": 300,
+			"y": 0
+		},
+		{
+			"nodeId": "Expanded.Join",
+			"x": 1824,
+			"y": 64
+		},
+		{
+			"nodeId": "Expanded.JoinCube",
+			"x": 1500,
+			"y": 0
+		},
+		{
+			"nodeId": "Expanded.JoinLight",
+			"x": 1504,
+			"y": 144
+		},
+		{
+			"nodeId": "Expanded.Merge",
+			"x": 1772,
+			"y": 384
+		},
+		{
+			"nodeId": "Expanded.MergeCube",
+			"x": 1484,
+			"y": 320
+		},
+		{
+			"nodeId": "Expanded.MergeLight",
+			"x": 1484,
+			"y": 432
+		},
+		{
+			"nodeId": "Expanded.Parallel",
+			"x": 1184,
+			"y": 320
+		},
+		{
+			"nodeId": "Expanded.ShowJoin",
+			"x": 36,
+			"y": 336
+		},
+		{
+			"nodeId": "Expanded.ShowMerge",
+			"x": 32,
+			"y": 656
+		}
+	]
+}

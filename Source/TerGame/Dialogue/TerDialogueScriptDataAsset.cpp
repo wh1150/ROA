@@ -1,4 +1,6 @@
 #include "Dialogue/TerDialogueScriptDataAsset.h"
+#include "Dialogue/TerDialogueActionPayload.h"
+#include "Dialogue/TerDialogueSettings.h"
 #include "Internationalization/LocKeyFuncs.h"
 
 #include "Dialogue/TerDialogueSpeakerDataAsset.h"
@@ -44,9 +46,12 @@ namespace
 bool UTerDialogueScriptDataAsset::ValidateDialogue(
 	FText& OutError,
 	const bool bValidateLocalization,
-	const bool bRequireSpeakerAssets) const
+	const bool bRequireSpeakerAssets,
+	const bool bInitiallyVisible) const
 {
 	OutError = FText::GetEmpty();
+	if (ExecutionMode != ETerDialogueExecutionMode::Dialogue && ExecutionMode != ETerDialogueExecutionMode::CinematicOnly)
+	{ return SetValidationError(OutError, LOCTEXT("UnknownExecutionMode", "Unknown Dialogue execution mode.")); }
 	if (SchemaVersion < MinimumSupportedSchemaVersion || SchemaVersion > SupportedSchemaVersion)
 	{
 		return SetValidationError(OutError, FText::Format(
@@ -75,6 +80,19 @@ bool UTerDialogueScriptDataAsset::ValidateDialogue(
 				FText::FromName(Node.NodeId)));
 		}
 		NodesById.Add(Node.NodeId, &Node);
+		if ((Node.Type == ETerDialogueNodeType::Fork || Node.Type == ETerDialogueNodeType::Parallel || Node.Type == ETerDialogueNodeType::Join || Node.Type == ETerDialogueNodeType::Merge) && SchemaVersion < 9)
+		{ return SetValidationError(OutError, LOCTEXT("ParallelSchema", "Fork/Parallel/Join/Merge require schema version 9.")); }
+		if (Node.Type == ETerDialogueNodeType::SetUIVisibility && SchemaVersion < 8)
+		{ return SetValidationError(OutError, LOCTEXT("VisibilitySchema", "SetUIVisibility requires schema version 8.")); }
+		if (ExecutionMode == ETerDialogueExecutionMode::CinematicOnly && Node.Type == ETerDialogueNodeType::SetUIVisibility && Node.bUIVisible)
+		{ return SetValidationError(OutError, LOCTEXT("CinematicShowUI", "CinematicOnly cannot show Dialogue UI.")); }
+		if ((Node.Type == ETerDialogueNodeType::Delay || ExecutionMode != ETerDialogueExecutionMode::Dialogue) && SchemaVersion < 7)
+		{ return SetValidationError(OutError, LOCTEXT("ModeSchema", "Delay and CinematicOnly require schema version 7.")); }
+		if (ExecutionMode == ETerDialogueExecutionMode::CinematicOnly
+			&& (Node.Type == ETerDialogueNodeType::Choice || (Node.Type == ETerDialogueNodeType::Line && Node.AdvancePolicy == ETerDialogueAdvancePolicy::Manual)))
+		{ return SetValidationError(OutError, LOCTEXT("CinematicInput", "CinematicOnly cannot contain a manual Line or Choice. Use timed Lines or control-flow nodes.")); }
+		if (Node.Type == ETerDialogueNodeType::Delay && (!FMath::IsFinite(Node.DelaySeconds) || Node.DelaySeconds < 0.f))
+		{ return SetValidationError(OutError, LOCTEXT("DelayDuration", "Delay requires finite non-negative seconds.")); }
 
 		if (Node.Type == ETerDialogueNodeType::Line)
 		{
@@ -140,6 +158,10 @@ bool UTerDialogueScriptDataAsset::ValidateDialogue(
 			}
 		}
 		else if ((Node.Type == ETerDialogueNodeType::Entry
+			|| Node.Type == ETerDialogueNodeType::Delay
+			|| Node.Type == ETerDialogueNodeType::SetUIVisibility
+			|| Node.Type == ETerDialogueNodeType::Join
+			|| Node.Type == ETerDialogueNodeType::Merge
 			|| Node.Type == ETerDialogueNodeType::Action
 			|| Node.Type == ETerDialogueNodeType::SubDialogue)
 			&& Node.NextNodeId.IsNone())
@@ -157,6 +179,12 @@ bool UTerDialogueScriptDataAsset::ValidateDialogue(
 			&& (!FMath::IsFinite(Node.ActionTimeoutSeconds) || Node.ActionTimeoutSeconds <= 0.0f))
 		{
 			return SetValidationError(OutError, LOCTEXT("InvalidActionTimeout", "Waiting message actions require a finite positive timeout."));
+		}
+		else if (Node.Type == ETerDialogueNodeType::Action && (Node.ActionPayload.IsValid() || Node.ActionPayloadVersion != 0)
+			&& (SchemaVersion < 6 || !TerDialogueActionPayload::Validate(Node.ActionTag, Node.ActionPayloadVersion, Node.ActionPayload, OutError)))
+		{
+			if (OutError.IsEmpty()) { OutError = LOCTEXT("TypedPayloadSchema", "Typed Action payload requires Dialogue schema version 6."); }
+			return false;
 		}
 		else if (Node.Type == ETerDialogueNodeType::SubDialogue && !Node.SubDialogueAsset.IsValid())
 		{
@@ -212,6 +240,10 @@ bool UTerDialogueScriptDataAsset::ValidateDialogue(
 	for (const FTerDialogueNodeData& Node : Nodes)
 	{
 		if ((Node.Type == ETerDialogueNodeType::Entry
+			|| Node.Type == ETerDialogueNodeType::Delay
+			|| Node.Type == ETerDialogueNodeType::SetUIVisibility
+			|| Node.Type == ETerDialogueNodeType::Join
+			|| Node.Type == ETerDialogueNodeType::Merge
 			|| Node.Type == ETerDialogueNodeType::Line
 			|| Node.Type == ETerDialogueNodeType::Action
 			|| Node.Type == ETerDialogueNodeType::SubDialogue)
@@ -250,6 +282,64 @@ bool UTerDialogueScriptDataAsset::ValidateDialogue(
 		}
 	}
 
+	TMap<FName, FGameplayTag> ResultTags;
+	for (const auto& Node : Nodes)
+	{
+		if (Node.Type == ETerDialogueNodeType::SubDialogue)
+		{
+			TSet<FName> ExportTargets;
+			for (const auto& Pair : Node.SubDialogueResultExports)
+			{
+				if (SchemaVersion < 10 || Pair.Key.IsNone() || Pair.Value.IsNone() || ExportTargets.Contains(Pair.Value))
+				{ OutError = FText::FromString(TEXT("Result exports require schema 10, non-empty keys and unique output keys.")); return false; }
+				ExportTargets.Add(Pair.Value);
+			}
+		}
+		if (Node.Type == ETerDialogueNodeType::Action)
+		{
+			if (!Node.ExecutionFailureTarget.IsNone() && (SchemaVersion < 10 || !Node.ActionTag.IsValid() || Node.ActionWaitPolicy != ETerDialogueActionWaitPolicy::WaitForCompletion))
+			{ OutError = FText::FromString(TEXT("ExecutionFailureTarget requires schema 10 and a waiting message Action.")); return false; }
+			if (!ValidateTarget(Node.NodeId, Node.ExecutionFailureTarget)) { return false; }
+			if (!Node.ResultKey.IsNone())
+			{
+				if (SchemaVersion < 10 || !Node.ActionTag.IsValid() || Node.ActionWaitPolicy != ETerDialogueActionWaitPolicy::WaitForCompletion
+					|| !GetDefault<UTerDialogueSettings>()->FindActionSchema(Node.ActionTag))
+				{ OutError = FText::FromString(TEXT("ResultKey requires schema 10 and a registered waiting Action.")); return false; }
+				if (ResultTags.Contains(Node.ResultKey) && ResultTags[Node.ResultKey] != Node.ActionTag)
+				{ OutError = FText::FromString(TEXT("ResultKey has ambiguous Action schemas.")); return false; }
+				ResultTags.Add(Node.ResultKey, Node.ActionTag);
+			}
+		}
+	}
+	for (const auto& Node : Nodes)
+	{
+		if (Node.Type != ETerDialogueNodeType::Branch) { continue; }
+		for (const auto& Case : Node.BranchCases)
+		{
+			if (Case.Condition.Source != ETerDialogueConditionSource::ActionResult) { continue; }
+			const auto& P = Case.Condition.Result;
+			FGameplayTag Tag = ResultTags.FindRef(P.ResultKey);
+			FName LocalKey = P.ResultKey;
+			// Nested Join results carry one lane prefix per group. Prefer exact local keys,
+			// then remove only known lane IDs (longest first), never arbitrary segments.
+			for (int32 Depth = 0; !Tag.IsValid() && Depth < 16; ++Depth)
+			{
+				FString Prefix;
+				for (const auto& Producer : Nodes) { for (const FName Lane : Producer.ParallelTargets)
+				{ const FString Candidate = Lane.ToString() + TEXT("."); if (Candidate.Len() > Prefix.Len() && LocalKey.ToString().StartsWith(Candidate)) { Prefix = Candidate; } } }
+				if (Prefix.IsEmpty()) { break; }
+				LocalKey = FName(*LocalKey.ToString().RightChop(Prefix.Len())); Tag = ResultTags.FindRef(LocalKey);
+			}
+			bool bExported = false;
+			for (const auto& Producer : Nodes)
+			{
+				if (Producer.Type == ETerDialogueNodeType::SubDialogue && Producer.SubDialogueResultExports.FindKey(LocalKey)) { bExported = true; }
+			}
+			if (!Tag.IsValid() && bExported) { Tag = P.ActionTag; }
+			if (SchemaVersion < 10 || !Tag.IsValid() || (P.ActionTag.IsValid() && P.ActionTag != Tag) || !TerDialogueActionResults::ValidatePredicate(Tag, P, OutError))
+			{ if (OutError.IsEmpty()) { OutError = FText::FromString(TEXT("Unknown/ambiguous ActionResult producer. Exported results require ActionTag.")); } return false; }
+		}
+	}
 	// Validate graph semantics after all structural targets are known.
 	auto GatherTargets = [](const FTerDialogueNodeData& Node, TArray<FName>& OutTargets)
 	{
@@ -257,10 +347,19 @@ bool UTerDialogueScriptDataAsset::ValidateDialogue(
 		switch (Node.Type)
 		{
 		case ETerDialogueNodeType::Entry:
+		case ETerDialogueNodeType::Delay:
+		case ETerDialogueNodeType::SetUIVisibility:
+		case ETerDialogueNodeType::Join:
+		case ETerDialogueNodeType::Merge:
 		case ETerDialogueNodeType::Line:
 		case ETerDialogueNodeType::Action:
 		case ETerDialogueNodeType::SubDialogue:
 			OutTargets.Add(Node.NextNodeId);
+			if (Node.Type == ETerDialogueNodeType::Action && !Node.ExecutionFailureTarget.IsNone()) { OutTargets.Add(Node.ExecutionFailureTarget); }
+			break;
+		case ETerDialogueNodeType::Fork:
+		case ETerDialogueNodeType::Parallel:
+			OutTargets.Append(Node.ParallelTargets);
 			break;
 		case ETerDialogueNodeType::Jump:
 			OutTargets.Add(Node.JumpTargetNodeId);
@@ -283,6 +382,109 @@ bool UTerDialogueScriptDataAsset::ValidateDialogue(
 			break;
 		}
 	};
+
+	// Structured ownership prevents cross-lane input, early End and unscoped joins.
+	TMap<FName, FName> JoinOwners;
+	for (const auto& Node : Nodes)
+	{
+		if (Node.Type != ETerDialogueNodeType::Fork && Node.Type != ETerDialogueNodeType::Parallel) { continue; }
+		const auto* Boundary = NodesById.Find(Node.JoinNodeId);
+		if (Node.ParallelTargets.Num() < 2 || Node.ParallelTargets.Num() > 16 || !Boundary
+			|| ((*Boundary)->Type != ETerDialogueNodeType::Join && (*Boundary)->Type != ETerDialogueNodeType::Merge)
+			|| JoinOwners.Contains(Node.JoinNodeId))
+		{ return SetValidationError(OutError, LOCTEXT("InvalidParallelGroup", "Fork/Parallel requires 2-16 distinct lanes and an exclusive Join/Merge boundary.")); }
+		TSet<FName> Starts;
+		for (FName Target : Node.ParallelTargets)
+		{
+			if (Target.IsNone() || Target == Node.JoinNodeId || Starts.Contains(Target) || !ValidateTarget(Node.NodeId, Target))
+			{ return SetValidationError(OutError, LOCTEXT("InvalidParallelTarget", "Parallel lane entries must be distinct existing nodes, not the boundary.")); }
+			Starts.Add(Target);
+		}
+		JoinOwners.Add(Node.JoinNodeId, Node.NodeId);
+	}
+	TMap<FName, TPair<FName, int32>> Regions;
+	for (const auto& Fork : Nodes)
+	{
+		if (Fork.Type != ETerDialogueNodeType::Fork && Fork.Type != ETerDialogueNodeType::Parallel) { continue; }
+		for (int32 Lane = 0; Lane < Fork.ParallelTargets.Num(); ++Lane)
+		{
+			TSet<FName> Visiting, Visited;
+			// Iterative DFS keeps validation safe even for long externally authored lanes.
+			TArray<TPair<FName, bool>> Pending;
+			Pending.Emplace(Fork.ParallelTargets[Lane], false);
+			while (!Pending.IsEmpty())
+			{
+				const auto Item = Pending.Pop(EAllowShrinking::No);
+				const FName Id = Item.Key;
+				if (Item.Value) { Visiting.Remove(Id); Visited.Add(Id); continue; }
+				if (Id == Fork.JoinNodeId) { continue; }
+				if (Visiting.Contains(Id)) { OutError = LOCTEXT("ParallelCycle", "Parallel lanes cannot contain cycles or recursive Forks."); return false; }
+				if (Visited.Contains(Id)) { continue; }
+				const auto Region = TPair<FName, int32>(Fork.NodeId, Lane);
+				if (const auto* Existing = Regions.Find(Id); Existing && *Existing != Region)
+				{ OutError = LOCTEXT("CrossedParallelLane", "Parallel lanes cannot share flow nodes before their Join/Merge."); return false; }
+				Regions.Add(Id, Region);
+				const auto& Current = *NodesById.FindChecked(Id);
+				if (Current.Type == ETerDialogueNodeType::Line || Current.Type == ETerDialogueNodeType::Choice || Current.Type == ETerDialogueNodeType::SetUIVisibility
+					|| Current.Type == ETerDialogueNodeType::Entry || Current.Type == ETerDialogueNodeType::End || Current.Type == ETerDialogueNodeType::Return
+					|| Current.Type == ETerDialogueNodeType::Join || Current.Type == ETerDialogueNodeType::Merge)
+				{ OutError = FText::Format(LOCTEXT("InvalidParallelLaneNode", "Parallel node '{0}' requires control flow to its configured boundary, without presentation or early End/Return."), FText::FromName(Id)); return false; }
+				Visiting.Add(Id);
+				TArray<FName> Next;
+				if (Current.Type == ETerDialogueNodeType::Fork || Current.Type == ETerDialogueNodeType::Parallel)
+				{
+					// A nested group returns at its own boundary's next, not through its child lanes.
+					if (Current.JoinNodeId == Fork.JoinNodeId) { OutError = LOCTEXT("SharedBoundary", "Nested groups require their own boundary."); return false; }
+					const auto& Boundary = *NodesById.FindChecked(Current.JoinNodeId);
+					if (const auto* Existing = Regions.Find(Boundary.NodeId); Existing && *Existing != Region)
+					{ OutError = LOCTEXT("CrossedBoundary", "Nested boundaries cannot be shared across parallel lanes."); return false; }
+					Regions.Add(Boundary.NodeId, Region);
+					Next.Add(Boundary.NextNodeId);
+				}
+				else { GatherTargets(Current, Next); }
+				Pending.Emplace(Id, true);
+				for (int32 Index = Next.Num() - 1; Index >= 0; --Index) { Pending.Emplace(Next[Index], false); }
+			}
+		}
+	}
+	auto RegionOf = [&Regions](FName Id) { const auto* Region = Regions.Find(Id); return Region ? *Region : TPair<FName, int32>(NAME_None, INDEX_NONE); };
+	for (const auto& Node : Nodes)
+	{
+		if ((Node.Type == ETerDialogueNodeType::Join || Node.Type == ETerDialogueNodeType::Merge) && !JoinOwners.Contains(Node.NodeId))
+		{ return SetValidationError(OutError, LOCTEXT("OrphanJoin", "Join/Merge requires exactly one owning Fork/Parallel.")); }
+		if (Node.Type == ETerDialogueNodeType::Fork || Node.Type == ETerDialogueNodeType::Parallel) { continue; }
+		TArray<FName> Next; GatherTargets(Node, Next);
+		const auto Region = RegionOf(Node.NodeId);
+		for (FName Target : Next)
+		{
+			if (const FName* Owner = JoinOwners.Find(Target))
+			{
+				if (Region.Key == *Owner) { continue; }
+			}
+			else if (RegionOf(Target) == Region) { continue; }
+			return SetValidationError(OutError, LOCTEXT("CrossScopeEdge", "Flow cannot enter or leave a parallel lane except through its Fork and configured Join/Merge."));
+		}
+	}
+
+	// Track both visibility states at merges; a visible route must not mask a hidden input route.
+	TSet<FName> VisitedVisible, VisitedHidden;
+	TArray<TPair<FName, bool>> PendingVisibility;
+	PendingVisibility.Emplace(EntryNodeId, bInitiallyVisible && ExecutionMode != ETerDialogueExecutionMode::CinematicOnly);
+	TArray<FName> VisibilityTargets;
+	while (!PendingVisibility.IsEmpty())
+	{
+		const auto Item = PendingVisibility.Pop(EAllowShrinking::No);
+		auto& Visited = Item.Value ? VisitedVisible : VisitedHidden;
+		if (Visited.Contains(Item.Key)) { continue; }
+		Visited.Add(Item.Key);
+		const auto& Node = *NodesById.FindChecked(Item.Key);
+		if (!Item.Value && (Node.Type == ETerDialogueNodeType::Choice
+			|| (Node.Type == ETerDialogueNodeType::Line && Node.AdvancePolicy == ETerDialogueAdvancePolicy::Manual)))
+		{ return SetValidationError(OutError, FText::Format(LOCTEXT("HiddenInput", "Node '{0}' waits for input while Dialogue UI is hidden. Show UI first or use a timed Line."), FText::FromName(Node.NodeId))); }
+		const bool bNextVisible = Node.Type == ETerDialogueNodeType::SetUIVisibility ? Node.bUIVisible : Item.Value;
+		GatherTargets(Node, VisibilityTargets);
+		for (FName Target : VisibilityTargets) { if (!Target.IsNone()) { PendingVisibility.Emplace(Target, bNextVisible); } }
+	}
 
 	TSet<FName> Reachable;
 	TArray<FName> PendingNodes{EntryNodeId};

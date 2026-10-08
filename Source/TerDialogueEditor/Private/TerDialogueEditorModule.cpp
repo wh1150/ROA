@@ -134,6 +134,7 @@ public:
 		{
 			return;
 		}
+		FModuleManager::LoadModuleChecked<IModuleInterface>(TEXT("StructUtilsEditor"));
 
 		GraphNodeFactory = MakeShared<FTerDialogueGraphNodeFactory>();
 		FEdGraphUtilities::RegisterVisualNodeFactory(GraphNodeFactory);

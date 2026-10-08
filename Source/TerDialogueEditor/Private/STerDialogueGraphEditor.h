@@ -4,6 +4,7 @@
 #include "TerDialogueCompiler.h"
 #include "TerDialogueGraphEditorTypes.h"
 #include "NKMLocalizationTextIndex.h"
+#include "TerDialogueSourceBrowser.h"
 #include "Widgets/SCompoundWidget.h"
 
 class IDetailsView;
@@ -14,14 +15,10 @@ class STerDialogueGraphPalette;
 class STableViewBase;
 struct FFileChangeData;
 template <typename ItemType> class SListView;
+template <typename ItemType> class STreeView;
+class SSearchableComboBox;
 template <typename OptionType> class SComboBox;
 struct FEdGraphEditAction;
-
-struct FTerDialogueSourceItem
-{
-	FString Path;
-	int32 RuleIndex = INDEX_NONE;
-};
 
 /** JSON-backed Dialogue graph authoring surface. */
 class STerDialogueGraphEditor final : public SCompoundWidget
@@ -41,6 +38,8 @@ private:
 	bool LoadGraphFromSource(const FTerDialogueSourceItem& Item, FString& OutError);
 	void RebuildGraphWidget();
 	void HandleGraphChanged(const FEdGraphEditAction& Action);
+	void HandleDetailsChanged(const FPropertyChangedEvent& Event);
+	EActiveTimerReturnType RefreshPayloadDetails(double, float);
 	void HandleGraphSelectionChanged(const TSet<UObject*>& Selection);
 	void DeleteSelectedNodes();
 	bool CanDeleteSelectedNodes() const;
@@ -101,12 +100,27 @@ private:
 		TSharedPtr<FTerDialogueSourceItem> Item,
 		const TSharedRef<STableViewBase>& OwnerTable) const;
 	void HandleSourceDoubleClicked(TSharedPtr<FTerDialogueSourceItem> Item);
+	void RebuildSourceTree();
+	void SyncSourceSelection(bool bReveal = false);
+	void HandleNodeDoubleClicked(UEdGraphNode* Node);
+	FReply HandleOpenSubDialogue();
+	UTerDialogueEdGraphNode* GetSelectedDialogueNode() const;
+	void RefreshJumpTargets();
+	FText GetJumpTargetText() const;
+	void HandleJumpTargetChanged(TSharedPtr<FString> Id, ESelectInfo::Type SelectInfo);
 
 	FTerDialogueRuleSet RuleSet;
 	TArray<TSharedPtr<FTerDialogueSourceItem>> Sources;
 	TSharedPtr<FTerDialogueSourceItem> CurrentSource;
 	TStrongObjectPtr<UTerDialogueEdGraph> Graph;
-	TSharedPtr<SListView<TSharedPtr<FTerDialogueSourceItem>>> SourceList;
+	TSharedPtr<STreeView<TSharedPtr<FTerDialogueSourceItem>>> SourceList;
+	TArray<TSharedPtr<FTerDialogueSourceItem>> SourceRoots;
+	TSet<FString> ExpandedSourceFolders;
+	FString SourceQuery;
+	TSharedPtr<SSearchBox> SourceSearchBox;
+	bool bRestoringSourceTree = false;
+	TSharedPtr<SSearchableComboBox> JumpTargetCombo;
+	TArray<TSharedPtr<FString>> JumpTargetOptions;
 	TSharedPtr<STerDialogueGraphPalette> Palette;
 	TSharedPtr<SGraphEditor> GraphEditor;
 	TSharedPtr<SBox> GraphHost;
