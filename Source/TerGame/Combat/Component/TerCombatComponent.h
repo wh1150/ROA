@@ -89,6 +89,9 @@ public:
 	/** Stops a Perfect Guard or GuardHit reaction early, for example when the guard is released. */
 	void StopGuardReaction();
 
+	/** Disable when another system finishes reactions that have no montage, such as the boss stagger ability. */
+	void SetFinishReactionWithoutMontage(bool bEnabled) { bFinishReactionWithoutMontage = bEnabled; }
+
 	UFUNCTION(BlueprintCallable, Category="Ter|Combat")
 	void FinishReaction();
 
@@ -142,6 +145,10 @@ protected:
 	/** Optional per-reaction animations. A directional entry falls back to Fallback when it is unset. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Reaction")
 	TMap<ETerCombatReaction, FTerCombatReactionMontages> ReactionMontages;
+
+	/** Finishes a stagger reaction at once when no reaction montage plays, instead of leaving it active. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Reaction")
+	bool bFinishReactionWithoutMontage = true;
 
 private:
 	void BeginReaction(ETerCombatReaction Reaction, const FVector& AttackDirection);

@@ -35,6 +35,8 @@ ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializ
 	DamageReceiverComponent = CreateDefaultSubobject<UTerMonsterDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
+	// 리액션 Montage가 없으면 Stagger Ability가 FinishStagger로 리액션을 끝낸다.
+	CombatComponent->SetFinishReactionWithoutMontage(false);
 	TargetInfo = CreateDefaultSubobject<UTerTargetInfoComponent>(TEXT("TargetInfo"));
 	// 이동은 캡슐, 피격은 파생 AI에 배치한 단순 Hurtbox만 사용한다.
 	GetCapsuleComponent()->SetCollisionObjectType(TerObjectType::Enemy);

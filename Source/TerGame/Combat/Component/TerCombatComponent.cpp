@@ -13,6 +13,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "TerLogChannels.h"
 #include "TimerManager.h"
 
 UAnimMontage* FTerCombatReactionMontages::Resolve(
@@ -280,8 +281,15 @@ void UTerCombatComponent::BeginReaction(const ETerCombatReaction Reaction, const
 	{
 		Poise->ClearAttackHyperArmor();
 	}
-	PlayReactionAnimation(Reaction, AttackDirection);
+	const bool bPlaying = PlayReactionAnimation(Reaction, AttackDirection);
 	OnReactionRequested.Broadcast(Reaction, AttackDirection);
+	// Without a montage nothing ends the reaction, which would leave State_Reacting on the owner.
+	if (!bPlaying && bFinishReactionWithoutMontage && ActiveReaction == Reaction)
+	{
+		UE_LOG(LogTer, Warning, TEXT("'%s' has no playable montage for reaction %s; finishing it immediately."),
+			*GetNameSafe(GetOwner()), *UEnum::GetValueAsString(Reaction));
+		FinishReaction();
+	}
 }
 
 void UTerCombatComponent::EnterDeath(const FVector& AttackDirection)
