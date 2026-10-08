@@ -1,6 +1,6 @@
 {
-	"schemaVersion": 5,
-	"dialogueId": "NewDialogue2",
+	"schemaVersion": 10,
+	"dialogueId": "Test.NodeExample",
 	"entryNodeId": "Node.Entry",
 	"presentation":
 	{

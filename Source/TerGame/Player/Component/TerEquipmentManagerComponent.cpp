@@ -19,6 +19,7 @@
 #include "Items/TerItemInstance.h"
 #include "Items/TerItemTags.h"
 #include "Player/Combat/Data/TerAttackMotionPreset.h"
+#include "Player/Combat/Data/TerGuardMotionData.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
 #include "Player/TerPlayerState.h"
@@ -356,7 +357,8 @@ bool UTerEquipmentManagerComponent::CommitLoadedItemDefinition(
 		? ItemDefinition->FindFragment<UTerItemFragment_AnimationData>()
 		: nullptr;
 	const UTerAttackMotionPreset* AttackMotionPreset = AnimationData ? AnimationData->AttackMotionPreset.Get() : nullptr;
-	const bool bAnimationLoadFailed = AnimationData && !AnimationData->AttackMotionPreset.IsNull() && !AttackMotionPreset;
+	const bool bAnimationLoadFailed = AnimationData && ((!AnimationData->AttackMotionPreset.IsNull() && !AttackMotionPreset) ||
+		(!AnimationData->GuardMotionData.IsNull() && !AnimationData->GuardMotionData.Get()));
 	if (!Equippable || Equippable->EquipmentSlot != EquipmentSlot || !EquipmentDefinition ||
 		!WeaponPresentation || !PresentationActorClass || bAnimationLoadFailed)
 	{
@@ -692,7 +694,9 @@ bool UTerEquipmentManagerComponent::ResolveEquippedItemForSaveLoad(
 	const UTerEquipmentDefinition* EquipmentDefinition = Equippable ? Equippable->EquipmentDefinition.Get() : nullptr;
 	TSubclassOf<ATerPresentationActor> PresentationActorClass = WeaponPresentation ? WeaponPresentation->PresentationActorClass.Get() : nullptr;
 	const UTerItemFragment_AnimationData* AnimationData = ItemDefinition->FindFragment<UTerItemFragment_AnimationData>();
-	const bool bAnimationLoadFailed = AnimationData && !AnimationData->AttackMotionPreset.IsNull() && !AnimationData->AttackMotionPreset.Get();
+	const bool bAnimationLoadFailed = AnimationData &&
+		((!AnimationData->AttackMotionPreset.IsNull() && !AnimationData->AttackMotionPreset.Get()) ||
+		(!AnimationData->GuardMotionData.IsNull() && !AnimationData->GuardMotionData.Get()));
 	if (!Equippable || Equippable->EquipmentSlot != EquipmentSlot || !EquipmentDefinition || !WeaponPresentation || !PresentationActorClass || bAnimationLoadFailed)
 	{
 		OutError = FString::Printf(TEXT("Item '%s' could not resolve its Equipped bundle for slot %s."), *GetNameSafe(ItemDefinition), *GetEquipmentSlotName(EquipmentSlot));

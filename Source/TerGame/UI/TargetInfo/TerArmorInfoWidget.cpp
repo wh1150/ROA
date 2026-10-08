@@ -96,7 +96,7 @@ void UTerArmorInfoWidget::HandleModelChanged(UObject* Object, UE::FieldNotificat
     {
         if (ArmorName)
         {
-            ArmorName->SetText(ViewModel->DisplayName);
+            SetInfoText(ArmorName, ViewModel->DisplayName, 0);
         }
         if (!Field.IsValid()
             || Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::Shields)

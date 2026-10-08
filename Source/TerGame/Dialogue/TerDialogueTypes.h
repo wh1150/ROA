@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "GameplayTagContainer.h"
 #include "NKMTextRef.h"
+#include "StructUtils/InstancedStruct.h"
+#include "Dialogue/TerDialogueActionResult.h"
 #include "TerDialogueTypes.generated.h"
 
 UENUM(BlueprintType)
@@ -16,14 +18,28 @@ enum class ETerDialogueNodeType : uint8
 	Action,
 	SubDialogue,
 	Return,
-	End
+	End,
+	Delay,
+	SetUIVisibility,
+	Fork,
+	Parallel,
+	Join,
+	Merge
+};
+
+UENUM(BlueprintType)
+enum class ETerDialogueExecutionMode : uint8
+{
+	Dialogue,
+	CinematicOnly
 };
 
 UENUM(BlueprintType)
 enum class ETerDialogueConditionSource : uint8
 {
 	TargetPlayerASC,
-	DialogueContextTags
+	DialogueContextTags,
+	ActionResult
 };
 
 UENUM(BlueprintType)
@@ -84,6 +100,8 @@ USTRUCT(BlueprintType)
 struct TERGAME_API FTerDialogueCondition
 {
 	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Result", meta=(EditCondition="Source == ETerDialogueConditionSource::ActionResult", EditConditionHides))
+	FTerDialogueResultPredicate Result;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue")
 	ETerDialogueConditionSource Source = ETerDialogueConditionSource::TargetPlayerASC;
@@ -195,6 +213,19 @@ struct TERGAME_API FTerDialogueNodeData
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue")
 	FName NextNodeId;
 
+	/** Game-time delay; zero continues immediately without scheduling a timer. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Delay", meta=(ClampMin="0.0"))
+	float DelaySeconds = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Presentation")
+	bool bUIVisible = true;
+
+	/** Structured concurrent lanes. Each lane must reach the configured Join/Merge. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Parallel")
+	TArray<FName> ParallelTargets;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Parallel")
+	FName JoinNodeId;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue")
 	FName SpeakerId;
 
@@ -251,9 +282,20 @@ struct TERGAME_API FTerDialogueNodeData
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Action", meta=(ClampMin="0.01"))
 	float ActionTimeoutSeconds = 30.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Result") FName ResultKey;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Result") FName ExecutionFailureTarget;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Skip") bool bAllowActionSkip = true;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Skip") bool bSkipFireAndForget = false;
+	/** Child result key -> caller result key. Explicit exports only. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Result") TMap<FName, FName> SubDialogueResultExports;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Action")
 	TArray<FTerDialogueMetadataValue> ActionData;
+	/** Optional typed payload. Legacy ActionData is retained separately and is not guessed/migrated. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Action")
+	FInstancedStruct ActionPayload;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Action")
+	int32 ActionPayloadVersion = 0;
 
 	/** Compiled Dialogue asset to call; Return/End resumes at this node's Next target. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|SubDialogue")

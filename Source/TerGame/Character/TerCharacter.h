@@ -50,7 +50,7 @@ public:
 	UTerWeaponPresentationComponent* GetWeaponPresentationComponent() const { return WeaponPresentationComponent; }
 	
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
-	UTerComboComponent* GetComboComponent() const { return ComboComponent; }
+	UTerComboComponent* GetComboComponent() const;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerAttackTraceComponent* GetAttackTraceComponent() const { return AttackTraceComponent; }
@@ -116,6 +116,7 @@ private:
 	void Input_Walk();
 	void Input_Strafe();
 	void Input_Aim(const FInputActionValue& Value);
+	bool IsGuardStunned() const;
 
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
 	TObjectPtr<const UInputAction> MoveInputAction;

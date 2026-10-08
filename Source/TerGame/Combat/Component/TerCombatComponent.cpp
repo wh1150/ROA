@@ -6,11 +6,14 @@
 #include "Animation/AnimMontage.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
+#include "Combat/TerCombatDefenseMessage.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Engine/World.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "TerLogChannels.h"
 #include "TimerManager.h"
 
 UAnimMontage* FTerCombatReactionMontages::Resolve(
@@ -78,12 +81,16 @@ void UTerCombatComponent::UninitializeFromAbilitySystem()
 
 	AbilitySystemComponent.Reset();
 	PoiseComponent.Reset();
+	StateWindows.Reset();
+	ReactionMontageOverrides.Reset();
 	ActiveReaction = ETerCombatReaction::None;
+	ActiveGuardReaction = ETerCombatReaction::None;
 	bDead = false;
 	bRegenerativeArmorBroken = false;
 }
 
 void UTerCombatComponent::HandleDamageResolved(
+	const FTerGameplayEffectContext& EffectContext,
 	const FTerCombatHitData& CombatHitData,
 	const FTerDamageResolution& Resolution)
 {
@@ -123,6 +130,11 @@ void UTerCombatComponent::HandleDamageResolved(
 		}
 	}
 
+	if (Resolution.DefenseResult != ETerDamageDefenseResult::None)
+	{
+		BroadcastDefenseMessage(EffectContext, CombatHitData, Resolution.DefenseResult);
+	}
+
 	if (Resolution.bKilled)
 	{
 		EnterDeath(CombatHitData.GetAttackDirection());
@@ -140,6 +152,81 @@ void UTerCombatComponent::HandleDamageResolved(
 	{
 		BeginReaction(ETerCombatReaction::PoiseBroken, CombatHitData.GetAttackDirection());
 	}
+	else if (Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard)
+	{
+		BeginGuardReaction(ETerCombatReaction::PerfectGuard, CombatHitData.GetAttackDirection());
+	}
+	else if (Resolution.DefenseResult == ETerDamageDefenseResult::Guarded)
+	{
+		BeginGuardReaction(ETerCombatReaction::GuardHit, CombatHitData.GetAttackDirection());
+	}
+}
+
+void UTerCombatComponent::SetReactionMontageOverride(const ETerCombatReaction Reaction, UAnimMontage* Montage)
+{
+	if (Montage)
+	{
+		ReactionMontageOverrides.Add(Reaction, Montage);
+	}
+	else
+	{
+		ReactionMontageOverrides.Remove(Reaction);
+	}
+}
+
+void UTerCombatComponent::ClearReactionMontageOverrides()
+{
+	ReactionMontageOverrides.Reset();
+}
+
+FGuid UTerCombatComponent::AddStateWindow(const FGameplayTag StateTag)
+{
+	if (!StateTag.IsValid() || !AbilitySystemComponent.IsValid() || bDead)
+	{
+		return FGuid();
+	}
+
+	const FGuid Handle = FGuid::NewGuid();
+	StateWindows.Add(Handle, StateTag);
+	RefreshStateWindowTag(StateTag);
+	return Handle;
+}
+
+void UTerCombatComponent::RemoveStateWindow(const FGuid& Handle)
+{
+	FGameplayTag StateTag;
+	if (StateWindows.RemoveAndCopyValue(Handle, StateTag))
+	{
+		RefreshStateWindowTag(StateTag);
+	}
+}
+
+void UTerCombatComponent::ClearStateWindows(const FGameplayTag StateTag)
+{
+	TArray<FGameplayTag> ClearedTags;
+	for (auto It = StateWindows.CreateIterator(); It; ++It)
+	{
+		if (!StateTag.IsValid() || It.Value() == StateTag)
+		{
+			ClearedTags.AddUnique(It.Value());
+			It.RemoveCurrent();
+		}
+	}
+	for (const FGameplayTag& ClearedTag : ClearedTags)
+	{
+		RefreshStateWindowTag(ClearedTag);
+	}
+}
+
+void UTerCombatComponent::StopGuardReaction()
+{
+	if (ActiveGuardReaction == ETerCombatReaction::None)
+	{
+		return;
+	}
+
+	StopReactionAnimation();
+	FinishGuardReaction();
 }
 
 void UTerCombatComponent::FinishReaction()
@@ -181,6 +268,8 @@ void UTerCombatComponent::BeginReaction(const ETerCombatReaction Reaction, const
 		return;
 	}
 
+	ClearGuardReaction();
+	ClearStateWindows();
 	ActiveReaction = Reaction;
 	AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Reacting, 1);
 	if (IsStaggered())
@@ -192,8 +281,15 @@ void UTerCombatComponent::BeginReaction(const ETerCombatReaction Reaction, const
 	{
 		Poise->ClearAttackHyperArmor();
 	}
-	PlayReactionAnimation(Reaction, AttackDirection);
+	const bool bPlaying = PlayReactionAnimation(Reaction, AttackDirection);
 	OnReactionRequested.Broadcast(Reaction, AttackDirection);
+	// Without a montage nothing ends the reaction, which would leave State_Reacting on the owner.
+	if (!bPlaying && bFinishReactionWithoutMontage && ActiveReaction == Reaction)
+	{
+		UE_LOG(LogTer, Warning, TEXT("'%s' has no playable montage for reaction %s; finishing it immediately."),
+			*GetNameSafe(GetOwner()), *UEnum::GetValueAsString(Reaction));
+		FinishReaction();
+	}
 }
 
 void UTerCombatComponent::EnterDeath(const FVector& AttackDirection)
@@ -204,6 +300,8 @@ void UTerCombatComponent::EnterDeath(const FVector& AttackDirection)
 		return;
 	}
 
+	ClearGuardReaction();
+	ClearStateWindows();
 	bDead = true;
 	ActiveReaction = ETerCombatReaction::Death;
 	StopReactionAnimation();
@@ -230,12 +328,14 @@ bool UTerCombatComponent::PlayReactionAnimation(
 	const ETerCombatReaction Reaction,
 	const FVector& AttackDirection)
 {
+	const TObjectPtr<UAnimMontage>* OverrideMontage = ReactionMontageOverrides.Find(Reaction);
 	const FTerCombatReactionMontages* Montages = ReactionMontages.Find(Reaction);
 	ACharacter* Character = Cast<ACharacter>(GetOwner());
 	UAnimInstance* AnimInstance = Character && Character->GetMesh()
 		? Character->GetMesh()->GetAnimInstance()
 		: nullptr;
-	UAnimMontage* Montage = Montages ? Montages->Resolve(Character, AttackDirection) : nullptr;
+	UAnimMontage* Montage = OverrideMontage ? OverrideMontage->Get()
+		: Montages ? Montages->Resolve(Character, AttackDirection) : nullptr;
 	if (!AnimInstance || !Montage)
 	{
 		return false;
@@ -277,18 +377,113 @@ void UTerCombatComponent::StopReactionAnimation()
 
 void UTerCombatComponent::HandleReactionMontageEnded(UAnimMontage* Montage, const bool bInterrupted)
 {
-	(void)bInterrupted;
 	if (Montage != ActiveReactionMontage)
+	{
+		return;
+	}
+	// Replaying the same montage interrupts its previous instance; keep tracking the new one.
+	if (bInterrupted && ReactionAnimInstance.IsValid() && ReactionAnimInstance->Montage_IsActive(Montage))
 	{
 		return;
 	}
 
 	ReactionAnimInstance.Reset();
 	ActiveReactionMontage = nullptr;
-	if (!bDead)
+	if (ActiveGuardReaction != ETerCombatReaction::None)
+	{
+		FinishGuardReaction();
+	}
+	else if (!bDead)
 	{
 		FinishReaction();
 	}
+}
+
+void UTerCombatComponent::BeginGuardReaction(const ETerCombatReaction Reaction, const FVector& AttackDirection)
+{
+	UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get();
+	if (!AbilitySystem || bDead || ActiveReaction != ETerCombatReaction::None)
+	{
+		return;
+	}
+
+	ClearGuardReaction();
+	ActiveGuardReaction = Reaction;
+	if (Reaction == ETerCombatReaction::GuardHit)
+	{
+		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_GuardStun, 1);
+	}
+	const bool bPlaying = PlayReactionAnimation(Reaction, AttackDirection);
+	OnReactionRequested.Broadcast(Reaction, AttackDirection);
+	if (!bPlaying && ActiveGuardReaction == Reaction)
+	{
+		FinishGuardReaction();
+	}
+}
+
+void UTerCombatComponent::FinishGuardReaction()
+{
+	const ETerCombatReaction FinishedReaction = ActiveGuardReaction;
+	if (FinishedReaction == ETerCombatReaction::None)
+	{
+		return;
+	}
+
+	ClearGuardReaction();
+	OnReactionFinished.Broadcast(FinishedReaction);
+}
+
+void UTerCombatComponent::ClearGuardReaction()
+{
+	if (ActiveGuardReaction == ETerCombatReaction::None)
+	{
+		return;
+	}
+
+	ActiveGuardReaction = ETerCombatReaction::None;
+	if (UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get())
+	{
+		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_GuardStun, 0);
+	}
+}
+
+void UTerCombatComponent::BroadcastDefenseMessage(
+	const FTerGameplayEffectContext& EffectContext,
+	const FTerCombatHitData& CombatHitData,
+	const ETerDamageDefenseResult DefenseResult)
+{
+	if (!GetWorld() || !UGameplayMessageSubsystem::HasInstance(this))
+	{
+		return;
+	}
+
+	FTerCombatDefenseMessage Message;
+	Message.Defender = GetOwner();
+	Message.Attacker = EffectContext.GetEffectCauser()
+		? EffectContext.GetEffectCauser()
+		: EffectContext.GetOriginalInstigator();
+	Message.DefenseResult = DefenseResult;
+	Message.AttackDirection = CombatHitData.GetAttackDirection();
+	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCombatGameplayTags::Message_Defense, Message);
+}
+
+void UTerCombatComponent::RefreshStateWindowTag(const FGameplayTag& StateTag)
+{
+	UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get();
+	if (!AbilitySystem)
+	{
+		return;
+	}
+
+	int32 OpenWindowCount = 0;
+	for (const TPair<FGuid, FGameplayTag>& Window : StateWindows)
+	{
+		if (Window.Value == StateTag)
+		{
+			++OpenWindowCount;
+		}
+	}
+	AbilitySystem->SetLooseGameplayTagCount(StateTag, OpenWindowCount);
 }
 
 void UTerCombatComponent::ScheduleArmorRecovery()
@@ -384,5 +579,8 @@ void UTerCombatComponent::ClearOwnedStateTags()
 		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Reacting, 0);
 		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Staggered, 0);
 		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Dead, 0);
+		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_GuardStun, 0);
+		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_PerfectGuard, 0);
+		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_GuardRecovery, 0);
 	}
 }

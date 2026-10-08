@@ -14,6 +14,23 @@ class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UCurveFloat;
 
+// --- 한 행의 원문과 시작 순서. HUD와 장갑 이름이 같은 복원 시간을 공유한다.
+USTRUCT()
+struct FTerTargetTextLine
+{
+    GENERATED_BODY()
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> Widget;
+
+    UPROPERTY(Transient)
+    FText FinalText;
+
+    int32 Row = 0;
+    bool bMarkerText = false;
+    int32 RevealSeed = 0;
+};
+
 UENUM(BlueprintType)
 enum class ETerTargetInfoKind : uint8
 {
@@ -274,6 +291,34 @@ public:
             ToolTip = "최초 이름과 체력 내용의 블링크 시간(초)."))
     float InfoBlinkDuration = 0.13f;
 
+    // --- BP: 한 행의 무작위 문자가 원문으로 복원되는 시간. 0이면 즉시 표시한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Widget|Animation|Text",
+        meta = (ClampMin = "0", Units = "s"))
+    float TextRevealDuration = 0.6f;
+
+    // --- BP: 앞 행 완료와 무관한 행별 시작 간격. 복원 시간보다 작으면 연출이 겹친다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Widget|Animation|Text",
+        meta = (ClampMin = "0", Units = "s"))
+    float TextRowStartInterval = 0.2f;
+
+    // --- BP: 무작위 문자를 교체할 주기. 최종 원문과 실시간 데이터는 별도로 갱신한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Widget|Animation|Text",
+        meta = (ClampMin = "0.01", Units = "s"))
+    float TextShuffleInterval = 0.035f;
+
+    // --- BP: 복원 중 사용할 문자 목록. 비어 있으면 물음표를 사용한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Widget|Animation|Text")
+    FString TextScrambleCharacters = TEXT("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789%$^&#?");
+
+    // --- BP: 네모 옆 3행 정보의 WBP. 글꼴·색·간격·배치는 해당 WBP Designer에서 편집한다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|Widget|Text")
+    TSubclassOf<UUserWidget> MarkerInfoWidgetClass;
+
+    // --- BP: 네모 오른쪽 가장자리와 임시 정보 사이의 간격. HUD 로컬 좌표 기준이다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Widget|Animation|Text",
+        meta = (ClampMin = "0"))
+    float MarkerInfoGap = 6.0f;
+
     // Target
     /** BP: Screen pixel clearance from monster bounds and registered avoidance actors. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target",
@@ -391,6 +436,30 @@ protected:
             Category = "Target Info|Widget|Bindings")
     TObjectPtr<UTextBlock> TargetHealthText;
 
+    // --- 선택한 WBP의 런타임 인스턴스. 네모 위치와 생성·소멸 타이밍을 따라간다.
+    UPROPERTY(Transient, BlueprintReadOnly,
+        Category = "Target Info|Widget|Bindings")
+    TObjectPtr<UWidget> MarkerInfoPanel;
+
+    // --- 선택한 WBP의 MarkerNameText. Designer에서 이름을 유지해야 데이터가 연결된다.
+    UPROPERTY(Transient, BlueprintReadOnly,
+        Category = "Target Info|Widget|Bindings")
+    TObjectPtr<UTextBlock> MarkerNameText;
+
+    // --- 선택한 WBP의 TargetShieldText. S/H/W 쉴드 합계를 표시한다.
+    UPROPERTY(Transient, BlueprintReadOnly,
+        Category = "Target Info|Widget|Bindings")
+    TObjectPtr<UTextBlock> TargetShieldText;
+
+    // --- 선택한 WBP의 TargetDistanceText. 플레이어 Pawn과 적 Actor 간 미터 거리를 표시한다.
+    UPROPERTY(Transient, BlueprintReadOnly,
+        Category = "Target Info|Widget|Bindings")
+    TObjectPtr<UTextBlock> TargetDistanceText;
+
+    // --- 장갑 ViewModel도 직접 SetText 대신 원문만 전달하여 복원 연출을 유지한다.
+    void SetInfoText(UTextBlock* Text, const FText& FinalText, int32 Row,
+        bool bMarkerText = false);
+
     /** 현재 정보 갱신. Armor 전용 View는 ViewModel로 데이터를 반영한다. */
     UFUNCTION()
     virtual void HandleInfoChanged();
@@ -401,6 +470,27 @@ protected:
     void OnTargetInfoChanged(UTerTargetInfoComponent* Target);
 
 private:
+    friend class FTerTargetTextRevealTest;
+
+    // --- 리드라인 패널과 독립된 임시 정보 위젯을 네모의 생성·소멸 단계에 맞춘다.
+    void CreateTargetInfoRows();
+    void UpdateMarkerInfo();
+    void RefreshTargetInfoRows();
+    void UpdateTextReveal(float DeltaTime);
+    void ResetTextReveal();
+    static FText MakeShieldSummary(const UTerTargetInfoComponent* Target);
+    static FString MakeScrambledText(const FString& Text, float Progress,
+        const FString& Characters, int32 RevealSeed = 0);
+
+    UPROPERTY(Transient)
+    TArray<FTerTargetTextLine> TextLines;
+    float TextRevealElapsed = 0.0f;
+    int32 LastTextShuffleStep = INDEX_NONE;
+    bool bTextRevealStarted = false;
+    float MarkerTextElapsed = 0.0f;
+    int32 LastMarkerTextShuffleStep = INDEX_NONE;
+    bool bMarkerTextStarted = false;
+
     // ---------------- 함수 ----------------
     // Target / Armor 정보 갱신
     /** 장갑 목록 변경 시 기존 자식 위젯을 정리한다. */

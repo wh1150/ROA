@@ -98,9 +98,10 @@ bool FTerDialogueRuleSetTest::RunTest(const FString& Parameters)
 		AssetPath,
 		Error));
 	TestEqual(
-		TEXT("Project rule flattens source directories and strips .dialogue"),
+		TEXT("Project rule respects source directory policy and strips .dialogue"),
 		AssetPath,
-		RuleSet.Rules[0].OutputAssetRoot / (RuleSet.Rules[0].AssetNamePrefix + TEXT("Intro.") + RuleSet.Rules[0].AssetNamePrefix + TEXT("Intro")));
+		(RuleSet.Rules[0].bPreserveSourceSubdirectories ? RuleSet.Rules[0].OutputAssetRoot / TEXT("Chapter01") : RuleSet.Rules[0].OutputAssetRoot)
+			/ (RuleSet.Rules[0].AssetNamePrefix + TEXT("Intro.") + RuleSet.Rules[0].AssetNamePrefix + TEXT("Intro")));
 	return true;
 }
 

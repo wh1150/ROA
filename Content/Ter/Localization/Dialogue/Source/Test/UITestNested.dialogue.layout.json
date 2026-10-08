@@ -1,0 +1,21 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "UITestNested",
+	"nodes": [
+		{
+			"nodeId": "Nested.End",
+			"x": 600,
+			"y": 0
+		},
+		{
+			"nodeId": "Nested.Entry",
+			"x": 0,
+			"y": 0
+		},
+		{
+			"nodeId": "Nested.Line",
+			"x": 300,
+			"y": 0
+		}
+	]
+}

@@ -5,7 +5,7 @@
 #include "TerDamageTypes.generated.h"
 
 /** Defensive branch selected while resolving one damage request. */
-UENUM()
+UENUM(BlueprintType)
 enum class ETerDamageDefenseResult : uint8
 {
 	None,

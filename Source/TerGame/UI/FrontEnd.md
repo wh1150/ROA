@@ -2,7 +2,7 @@
 
 - 메인: `/Game/Ter/UI/FrontEnd/WBP_MainMenu`
 - 옵션: `/Game/Ter/UI/FrontEnd/WBP_Options`
-- UI 전용 테스트 맵: `/Game/Ter/Map/Tests/L_UITest`
+- UI 전용 테스트 맵: `/Game/Ter/UI/L_UITest`
 - 테스트 Experience: `/Game/Ter/Experiences/B_UITestExperience`
 - 테스트 Policy: `/Game/Ter/UI/Tests/BP_TerUITestPolicy`
 - START는 `bStartInCurrentLevel=true`로 메뉴만 닫습니다. 외부 맵으로 이동하지 않습니다.

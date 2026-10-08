@@ -13,7 +13,7 @@ void UTerAnimNotify_CanMove::Notify(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
 	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
-	if (UTerComboComponent* Combo = Owner ? Owner->FindComponentByClass<UTerComboComponent>() : nullptr)
+	if (UTerComboComponent* Combo = UTerComboComponent::FindActiveCombo(Owner))
 	{
 		Combo->EnterCanMove();
 	}

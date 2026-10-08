@@ -1,0 +1,20 @@
+{
+  "layoutVersion": 1,
+  "dialogueId": "UITestSkip",
+  "nodes": [
+    {"nodeId":"Entry","x":0,"y":0},
+    {"nodeId":"Intro","x":320,"y":0},
+    {"nodeId":"Select","x":820,"y":0},
+    {"nodeId":"Complete.Guide","x":1200,"y":-400},
+    {"nodeId":"Complete","x":1720,"y":-400},
+    {"nodeId":"Skip.Guide","x":1200,"y":0},
+    {"nodeId":"Skip","x":1720,"y":0},
+    {"nodeId":"Blocked.Guide","x":1200,"y":400},
+    {"nodeId":"Blocked","x":1720,"y":400},
+    {"nodeId":"Result","x":2300,"y":0},
+    {"nodeId":"Completed","x":2800,"y":-300},
+    {"nodeId":"Skipped","x":2800,"y":0},
+    {"nodeId":"TechnicalFailure","x":2800,"y":300},
+    {"nodeId":"End","x":3360,"y":0}
+  ]
+}

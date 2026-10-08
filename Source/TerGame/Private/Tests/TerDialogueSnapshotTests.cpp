@@ -6,6 +6,7 @@
 #include "Dialogue/TerDialogueScriptDataAsset.h"
 #include "Dialogue/TerDialogueSettings.h"
 #include "Dialogue/TerDialogueSpeakerDataAsset.h"
+#include "UI/Tests/TerDialogueUITestPayload.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -384,6 +385,70 @@ bool FTerDialogueSnapshotAsync::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Loading cannot checkpoint"), F->Runner->CaptureSnapshot(Saved, F->Error));
 	ADD_LATENT_AUTOMATION_COMMAND(FTerSnapshotAsyncLoad(this, F, Saved));
 	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerDialogueHiddenSnapshot, "Ter.Dialogue.Save.HiddenTimedLineVisibility", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerDialogueHiddenSnapshot::RunTest(const FString&)
+{
+	FSnapshotFixture F(true);
+	auto Hide = Flow(TEXT("Hide"), ETerDialogueNodeType::SetUIVisibility, TEXT("Line")); Hide.bUIVisible = false;
+	auto Show = Flow(TEXT("Show"), ETerDialogueNodeType::SetUIVisibility, TEXT("End")); Show.bUIVisible = true;
+	auto Line = F.Line(TEXT("Line"), TEXT("Show")); Line.AdvancePolicy = ETerDialogueAdvancePolicy::Timed; Line.MinimumDisplaySeconds = 1.f;
+	F.Parent->Nodes = {Flow(TEXT("Entry"), ETerDialogueNodeType::Entry, TEXT("Hide")), Hide, Line, Show, Flow(TEXT("End"), ETerDialogueNodeType::End)};
+	if (!F.SaveAssets() || !F.Start()) { AddError(F.Error.ToString()); return false; }
+	F.Tick(.01f); F.Tick(.2f);
+	FTerDialogueSnapshot Snapshot;
+	if (!Require(*this, F.Runner->CaptureSnapshot(Snapshot, F.Error), F.Error)) { return false; }
+	TestFalse(TEXT("Hidden frame saved"), Snapshot.Frames.Last().bUIVisible);
+	F.Runner->StopDialogue();
+	if (!Require(*this, F.Runner->RestoreSnapshot(Snapshot, F.Context.Get(), F.Error), F.Error)) { return false; }
+	TestFalse(TEXT("Restore preserves hidden UI"), F.Runner->IsUIVisible());
+	TestFalse(TEXT("Restored hidden timed line rejects click"), F.Runner->ContinueDialogue());
+	F.Tick(.01f); F.Tick(.9f);
+	TestEqual(TEXT("Restored hidden line resumes through Show and End"), F.Runner->GetState(), ETerDialogueRunnerState::Completed);
+	Snapshot.Version = 1;
+	TestFalse(TEXT("Old visibility-free checkpoint explicitly rejected"), F.Runner->RestoreSnapshot(Snapshot, F.Context.Get(), F.Error));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerDialogueResultSnapshotTest, "Ter.Dialogue.Results.CheckpointTypedResultRoundTrip",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerDialogueResultSnapshotTest::RunTest(const FString&)
+{
+	FSnapshotFixture F(true);
+	TGuardValue<TArray<FTerDialogueActionSchema>> Schemas(GetMutableDefault<UTerDialogueSettings>()->ActionSchemas, {});
+	FTerDialogueActionSchema Schema; Schema.ActionTag = TerDialogueTags::Action_Request;
+	Schema.DefaultResultPayload.InitializeAs<FTerDialogueUITestQTEResult>();
+	GetMutableDefault<UTerDialogueSettings>()->ActionSchemas.Add(Schema);
+	auto& Action = F.Parent->Nodes[1]; Action.ActionId = NAME_None; Action.ActionTag = Schema.ActionTag;
+	Action.ActionWaitPolicy = ETerDialogueActionWaitPolicy::WaitForCompletion; Action.ResultKey = TEXT("QTE");
+	FTerDialogueActionRequest Request;
+	auto Listener = UGameplayMessageSubsystem::Get(F.Instance.Get()).RegisterListener<FTerDialogueActionRequest>(Schema.ActionTag,
+		[&](FGameplayTag, const FTerDialogueActionRequest& R) { Request = R; });
+	if (!TestTrue(TEXT("Persistent fixtures saved"), F.SaveAssets()) || !TestTrue(TEXT("Start waiting Action"), F.Start())) { Listener.Unregister(); return false; }
+	FTerDialogueSnapshot Snapshot;
+	TestFalse(TEXT("In-flight QTE cannot be checkpointed"), F.Runner->CaptureSnapshot(Snapshot, F.Error));
+	FTerDialogueActionCompletion C; C.RequestId = Request.RequestId; C.PayloadVersion = 1; C.Payload = Schema.DefaultResultPayload;
+	C.Payload.GetMutable<FTerDialogueUITestQTEResult>().Score = 95;
+	TestTrue(TEXT("Completed result advances to safe Line"), F.Runner->CompleteActionWithResult(C));
+	if (!TestTrue(TEXT("Capture completed result"), F.Runner->CaptureSnapshot(Snapshot, F.Error))) { Listener.Unregister(); return false; }
+	TestEqual(TEXT("Result snapshot version"), Snapshot.Version, 3);
+	TStrongObjectPtr<UTerDialogueSnapshotTestSave> Save(NewObject<UTerDialogueSnapshotTestSave>());
+	Save->Snapshot = Snapshot;
+	TArray<uint8> Bytes;
+	FMemoryWriter Writer(Bytes); FObjectAndNameAsStringProxyArchive WriteArchive(Writer, false); WriteArchive.ArIsSaveGame = true; Save->Serialize(WriteArchive);
+	TStrongObjectPtr<UTerDialogueSnapshotTestSave> Loaded(NewObject<UTerDialogueSnapshotTestSave>());
+	FMemoryReader Reader(Bytes); FObjectAndNameAsStringProxyArchive ReadArchive(Reader, false); ReadArchive.ArIsSaveGame = true; Loaded->Serialize(ReadArchive);
+	F.Runner->StopDialogue();
+	TestTrue(TEXT("Restore typed result at safe checkpoint"), F.Runner->RestoreSnapshot(Loaded->Snapshot, F.Context.Get(), F.Error));
+	FTerDialogueStoredActionResult Result;
+	if (TestTrue(TEXT("Restored slot exists"), F.Runner->GetActionResult(TEXT("QTE"), Result)) && TestTrue(TEXT("Restored typed payload exists"), Result.Payload.IsValid()))
+	{ TestEqual(TEXT("Score survives SaveGame filtering without field flags"), Result.Payload.Get<FTerDialogueUITestQTEResult>().Score, 95); }
+	auto Bad = Loaded->Snapshot; Bad.Frames[0].Results[TEXT("QTE")].PayloadVersion = 99;
+	TestFalse(TEXT("Mismatched result schema rejects restore"), F.Runner->RestoreSnapshot(Bad, F.Context.Get(), F.Error));
+	Bad = Loaded->Snapshot; Bad.Version = 2;
+	TestFalse(TEXT("Older checkpoints cannot contain new result state"), F.Runner->RestoreSnapshot(Bad, F.Context.Get(), F.Error));
+	Listener.Unregister(); return true;
 }
 
 #endif

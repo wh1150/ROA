@@ -2,6 +2,8 @@
 
 #include "Combat/Damage/TerDamageTypes.h"
 #include "Components/ActorComponent.h"
+#include "GameplayTagContainer.h"
+#include "Misc/Guid.h"
 #include "TerCombatComponent.generated.h"
 
 class UAbilitySystemComponent;
@@ -10,6 +12,7 @@ class UAnimMontage;
 class UTerPoiseComponent;
 class AActor;
 struct FTerCombatHitData;
+struct FTerGameplayEffectContext;
 
 UENUM(BlueprintType)
 enum class ETerCombatReaction : uint8
@@ -18,7 +21,10 @@ enum class ETerCombatReaction : uint8
 	GuardBroken,
 	PoiseBroken,
 	ArmorDepleted,
-	Death
+	Death,
+	/** Guard reactions keep the guard ability running. GuardHit adds guard stun while it plays. */
+	GuardHit,
+	PerfectGuard
 };
 
 /** Directional animation choices for one reaction. Direction names describe where the attacker is relative to the target. */
@@ -66,8 +72,25 @@ public:
 	void InitializeWithAbilitySystem(UAbilitySystemComponent* InAbilitySystemComponent);
 	void UninitializeFromAbilitySystem();
 	void HandleDamageResolved(
+		const FTerGameplayEffectContext& EffectContext,
 		const FTerCombatHitData& CombatHitData,
 		const FTerDamageResolution& Resolution);
+
+	/** Replaces the ReactionMontages entry for one reaction, such as the player's weapon guard motions. Null clears it. */
+	void SetReactionMontageOverride(ETerCombatReaction Reaction, UAnimMontage* Montage);
+	void ClearReactionMontageOverrides();
+
+	/** Holds StateTag while at least one window is open. Reactions and death close every window. */
+	FGuid AddStateWindow(FGameplayTag StateTag);
+	void RemoveStateWindow(const FGuid& Handle);
+	/** Closes the windows holding StateTag, or every window when StateTag is invalid. */
+	void ClearStateWindows(FGameplayTag StateTag = FGameplayTag());
+
+	/** Stops a Perfect Guard or GuardHit reaction early, for example when the guard is released. */
+	void StopGuardReaction();
+
+	/** Disable when another system finishes reactions that have no montage, such as the boss stagger ability. */
+	void SetFinishReactionWithoutMontage(bool bEnabled) { bFinishReactionWithoutMontage = bEnabled; }
 
 	UFUNCTION(BlueprintCallable, Category="Ter|Combat")
 	void FinishReaction();
@@ -83,6 +106,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	bool IsPlayingReactionAnimation() const { return ActiveReactionMontage != nullptr; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Combat")
+	ETerCombatReaction GetActiveGuardReaction() const { return ActiveGuardReaction; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	bool IsStaggered() const
@@ -120,8 +146,20 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Reaction")
 	TMap<ETerCombatReaction, FTerCombatReactionMontages> ReactionMontages;
 
+	/** Finishes a stagger reaction at once when no reaction montage plays, instead of leaving it active. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Reaction")
+	bool bFinishReactionWithoutMontage = true;
+
 private:
 	void BeginReaction(ETerCombatReaction Reaction, const FVector& AttackDirection);
+	void BeginGuardReaction(ETerCombatReaction Reaction, const FVector& AttackDirection);
+	void FinishGuardReaction();
+	void ClearGuardReaction();
+	void BroadcastDefenseMessage(
+		const FTerGameplayEffectContext& EffectContext,
+		const FTerCombatHitData& CombatHitData,
+		ETerDamageDefenseResult DefenseResult);
+	void RefreshStateWindowTag(const FGameplayTag& StateTag);
 	void EnterDeath(const FVector& AttackDirection);
 	bool PlayReactionAnimation(ETerCombatReaction Reaction, const FVector& AttackDirection);
 	void StopReactionAnimation();
@@ -141,7 +179,11 @@ private:
 	TWeakObjectPtr<UAnimInstance> ReactionAnimInstance;
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimMontage> ActiveReactionMontage;
+	UPROPERTY(Transient)
+	TMap<ETerCombatReaction, TObjectPtr<UAnimMontage>> ReactionMontageOverrides;
+	TMap<FGuid, FGameplayTag> StateWindows;
 	ETerCombatReaction ActiveReaction = ETerCombatReaction::None;
+	ETerCombatReaction ActiveGuardReaction = ETerCombatReaction::None;
 	bool bDead = false;
 	bool bRegenerativeArmorBroken = false;
 	FTimerHandle ArmorRecoveryDelayTimerHandle;

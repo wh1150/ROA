@@ -1,0 +1,22 @@
+{
+  "layoutVersion": 1,
+  "dialogueId": "UITestQTE",
+  "nodes": [
+    {"nodeId":"Entry","x":0,"y":0},
+    {"nodeId":"Intro","x":320,"y":0},
+    {"nodeId":"Select","x":820,"y":0},
+    {"nodeId":"Input.Guide","x":1200,"y":-400},
+    {"nodeId":"Input","x":1720,"y":-400},
+    {"nodeId":"Skip.Guide","x":1200,"y":0},
+    {"nodeId":"Skip","x":1720,"y":0},
+    {"nodeId":"Expiry.Guide","x":1200,"y":400},
+    {"nodeId":"Expiry","x":1720,"y":400},
+    {"nodeId":"Result","x":2300,"y":0},
+    {"nodeId":"Success","x":2800,"y":-600},
+    {"nodeId":"Failure","x":2800,"y":-300},
+    {"nodeId":"Expired","x":2800,"y":0},
+    {"nodeId":"Skipped","x":2800,"y":300},
+    {"nodeId":"TechnicalFailure","x":2800,"y":600},
+    {"nodeId":"End","x":3360,"y":0}
+  ]
+}

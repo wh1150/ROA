@@ -34,11 +34,16 @@ void FTerDialogueFormatBindingCustomization::CustomizeHeader(
 		SNew(STextBlock)
 		.Text_Lambda([StructPropertyHandle]()
 		{
+			if (!StructPropertyHandle->IsValidHandle())
+			{
+				return LOCTEXT("UnboundArgument", "Unbound Argument");
+			}
 			const TSharedPtr<IPropertyHandle> NameHandle =
 				StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTerDialogueFormatBinding, ArgumentName));
-			FName Name;
-			return NameHandle.IsValid() && NameHandle->GetValue(Name) == FPropertyAccess::Success && !Name.IsNone()
-				? FText::FromName(Name)
+			FString Name;
+			return NameHandle.IsValid() && NameHandle->IsValidHandle()
+				&& NameHandle->GetValue(Name) == FPropertyAccess::Success && !Name.IsEmpty()
+				? FText::FromString(Name)
 				: LOCTEXT("UnboundArgument", "Unbound Argument");
 		})
 	];

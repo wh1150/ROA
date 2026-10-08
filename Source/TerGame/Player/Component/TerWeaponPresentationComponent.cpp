@@ -107,7 +107,33 @@ bool UTerWeaponPresentationComponent::ClearEquipmentVisual(const ETerEquipmentSl
 bool UTerWeaponPresentationComponent::SetWeaponPresentationState(
 	const ETerEquipmentSlot EquipmentSlot,
 	const ETerWeaponPresentationState PresentationState,
-	const UTerAttackMotionData* AttackMotion)
+	const UTerAttackMotionData* AttackMotion,
+	const FName ActionSocketOverride)
+{
+	return SetWeaponPresentationStateWithAction(
+		EquipmentSlot,
+		PresentationState,
+		AttackMotion ? AttackMotion->ActionSocketName : NAME_None,
+		AttackMotion ? AttackMotion->ActionRelativeTransform : FTransform::Identity);
+}
+
+bool UTerWeaponPresentationComponent::SetWeaponActionState(
+	const ETerEquipmentSlot EquipmentSlot,
+	const FName ActionSocketName,
+	const FTransform& ActionRelativeTransform)
+{
+	return SetWeaponPresentationStateWithAction(
+		EquipmentSlot,
+		ETerWeaponPresentationState::Action,
+		ActionSocketName,
+		ActionRelativeTransform);
+}
+
+bool UTerWeaponPresentationComponent::SetWeaponPresentationStateWithAction(
+	const ETerEquipmentSlot EquipmentSlot,
+	const ETerWeaponPresentationState PresentationState,
+	const FName MotionActionSocketName,
+	const FTransform& MotionActionRelativeTransform)
 {
 	if (PresentationState == ETerWeaponPresentationState::Action &&
 		ActionEquipmentSlot != ETerEquipmentSlot::None && ActionEquipmentSlot != EquipmentSlot)
@@ -124,10 +150,8 @@ bool UTerWeaponPresentationComponent::SetWeaponPresentationState(
 		return false;
 	}
 
-	const FName ActionSocketName = AttackMotion ? AttackMotion->ActionSocketName : NAME_None;
-	const FTransform ActionRelativeTransform = AttackMotion
-		? Entry->ActionRelativeTransform * AttackMotion->ActionRelativeTransform
-		: Entry->ActionRelativeTransform;
+	const FName ActionSocketName = MotionActionSocketName;
+	const FTransform ActionRelativeTransform = Entry->ActionRelativeTransform * MotionActionRelativeTransform;
 	const bool bStateChanged = Entry->PresentationState != PresentationState;
 	if (!bStateChanged && (PresentationState != ETerWeaponPresentationState::Action ||
 		(Entry->ActionSocketName == ActionSocketName &&

@@ -7,12 +7,13 @@
 #include "Combat/Component/TerCombatComponent.h"
 #include "Combat/Component/TerPlayerDamageReceiverComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Components/CapsuleComponent.h"
 #include "Player/Component/TerLockOnComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
-#include "Player/Combat/Combo/TerComboComponent.h"
+#include "Player/Combat/Combo/TerChargeComboComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerState.h"
@@ -23,7 +24,7 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 {
 	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Player"));
 	WeaponPresentationComponent = CreateDefaultSubobject<UTerWeaponPresentationComponent>(TEXT("PresentationComponent"));
-	ComboComponent = CreateDefaultSubobject<UTerComboComponent>(TEXT("ComboComponent"));
+	ComboComponent = CreateDefaultSubobject<UTerChargeComboComponent>(TEXT("ComboComponent"));
 
 	AttackTraceComponent = CreateDefaultSubobject<UTerAttackTraceComponent>(TEXT("AttackTraceComponent"));
 	AttackAreaComponent = CreateDefaultSubobject<UTerAttackAreaComponent>(TEXT("AttackAreaComponent"));
@@ -59,6 +60,11 @@ UTerAbilitySystemComponent* ATerCharacter::GetTerAbilitySystemComponent() const
 UTerCharacterMovementComponent* ATerCharacter::GetTerCharacterMovement() const
 {
 	return Cast<UTerCharacterMovementComponent>(GetCharacterMovement());
+}
+
+UTerComboComponent* ATerCharacter::GetComboComponent() const
+{
+	return UTerComboComponent::FindActiveCombo(this);
 }
 
 void ATerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -112,7 +118,8 @@ void ATerCharacter::FaceRotation(FRotator NewControlRotation, float DeltaTime)
 
 void ATerCharacter::Input_Move(const FInputActionValue& Value)
 {
-	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || !ComboComponent->RequestMovement())
+	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || IsGuardStunned() ||
+		!GetComboComponent()->RequestMovement())
 	{
 		return;
 	}
@@ -124,7 +131,8 @@ void ATerCharacter::Input_Move(const FInputActionValue& Value)
 
 void ATerCharacter::Input_MoveWorldSpace(const FInputActionValue& Value)
 {
-	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || !ComboComponent->RequestMovement())
+	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || IsGuardStunned() ||
+		!GetComboComponent()->RequestMovement())
 	{
 		return;
 	}
@@ -164,6 +172,12 @@ void ATerCharacter::Input_Strafe()
 void ATerCharacter::Input_Aim(const FInputActionValue& Value)
 {
 	GetTerCharacterMovement()->SetAimRequested(Value.Get<bool>());
+}
+
+bool ATerCharacter::IsGuardStunned() const
+{
+	const UTerAbilitySystemComponent* AbilitySystem = GetTerAbilitySystemComponent();
+	return AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_GuardStun);
 }
 
 void ATerCharacter::PossessedBy(AController* NewController)
@@ -225,7 +239,7 @@ void ATerCharacter::UninitializeAbilitySystem()
 	}
 
 	AbilitySystemComponent->CancelAbilities();
-	ComboComponent->ResetCombo();
+	GetComboComponent()->ResetCombo();
 	GetTerCharacterMovement()->ClearStateTags();
 	AbilitySystemComponent->RemoveAllGameplayCues();
 

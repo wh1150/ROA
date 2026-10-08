@@ -384,3 +384,52 @@ UI 머티리얼 ShieldColor가 같은 값으로 갱신된다. 기본 sRGB 색상
 - 컨트롤러가 만든 HUD는 Tab 입력을 구독하지 않는다. 기존 CombatComponent의
   Ter.Player.Input.LockOn 액션(휠클릭)과 대상 변경 이벤트로 표시·해제를 제어한다.
 - HUD 자체 입력 토글 설정은 다른 독립 인스턴스용으로 남아 있으며 WBP 에셋은 변경하지 않는다.
+
+## 2026-10-08 — 3행 정보·시간차 텍스트 구현
+
+### 데이터와 표시 경로
+
+기존 TargetInfoComponent의 DisplayName/Health/MaxHealth/ArmorBindings를 읽는다.
+MakeShieldSummary는 모든 장갑의 쉴드 개수를 int64로 합산하며 음수는 0으로 보정한다.
+RefreshTargetInfoRows는 이름·체력, S/H/W 합계, 거리(m, 소수점 1자리)를 갱신한다.
+플레이어나 대상 Actor가 없으면 거리는 `DISTANCE: -- m`이다.
+
+기존 InfoContent와 이름·HP 바는 유지한다. NativeConstruct에서 MarkerInfoWidgetClass로
+UUserWidget을 생성하여 전체 화면 Overlay/Canvas의 직접 자식으로 연결한다.
+기본 에셋은 WBP_TargetScanInfo이며 별도 C++ 뷰 클래스는 추가하지 않는다.
+GetWidgetFromName으로 MarkerNameText/TargetShieldText/TargetDistanceText를 찾는다.
+3행의 글꼴·색·간격·내부 계층은 Designer에서 편집한다. TextBlock을 코드로 생성하거나
+스타일을 덮어쓰지 않는다. 초기 글꼴 크기는 WBP에서 9로 설정한다.
+MarkerInfoWidgetClass를 비우면 임시 정보는 생성하지 않고 기존 리드라인만 유지한다.
+UpdateMarkerInfo는 ScreenBounds.Max.X + MarkerInfoGap(기본 6), ScreenBounds.Min.Y에
+배치한다. 리드라인 패널의 회피 배치와 독립적이다. RoundedSquare부터 표시하고,
+Shrink 중 투명해지며 Settled에서 숨긴다. 재활성화 시 네모 연출이 생략되는 기존 동작은 유지한다.
+
+### 문자 복원 시계
+
+FTerTargetTextLine은 TextBlock, 최종 FText, 행 순서, 네모 정보 여부를 보관한다.
+SetInfoText는 원문만 갱신하고 진행 중 시계를 리셋하지 않는다. 리드라인 텍스트는
+UpdateInfoReveal의 Info 단계 이후, 네모 텍스트는 MarkerInfoPanel 표시 이후에
+서로 독립된 시계를 진행한다. 행 시작은 Row × TextRowStartInterval,
+완료는 시작 + TextRevealDuration이며 이전 행 완료 이벤트와 연결하지 않는다.
+
+각 행에 고정한 RevealSeed로 글자별 복원 시점을 전체 복원 시간의 5~95% 사이에 분산한다.
+TextShuffleInterval마다 아직 시점에 도달하지 않은 자리만 무작위 문자로 표시한다.
+같은 시드를 다시 사용하므로 복원된 글자는 다시 섞이지 않는다. HUD 재활성화 때 시드를
+새로 정하며, HP·거리 등 원문 변경 중에는 유지한다.
+FBreakIterator의 글자 경계로 한글·UTF-16 이모지를 분리하고 공백을 보존한다.
+완료 후에는 원본 FText를 반환하여 지역화 정보를 유지한다. 0초 복원은 해당 행 시작
+시점에 즉시 원문을 표시한다. 빈 문자 목록은 물음표를 사용한다.
+
+장갑 이름은 ViewModel의 직접 SetText 대신 공통 SetInfoText를 사용한다. 부모 HUD가
+장갑 위젯을 갱신할 때 같은 복원 설정을 전달하며, 각 장갑은 자기 패널 표시 이후 시작한다.
+마커/토글 초기화에서 복원 상태도 초기화한다. 체력 등 자주 바뀌는 정보 이벤트에서는
+초기화하지 않는다. Armor List 교체 시 합계 행도 다시 갱신한다.
+
+## ScanInfo 회피 영역
+
+- UpdateMarkerInfo에서 현재 RenderTranslation과 GetDesiredSize로 HUD 로컬 FBox2D를 만든다.
+- 표시 중이고 크기가 유효할 때만 ExtraAvoidanceBounds에 추가한다.
+- UpdateDisplay는 UpdateMarkerInfo 후 UpdateInfoPlacement를 호출하므로 전체 정보부터 적용된다.
+  장갑 위젯은 부모의 ExtraAvoidanceBounds를 복사하여 같은 영역과 WidgetGap을 회피한다.
+- UpdateScreenBounds가 매 프레임 목록을 초기화하므로 숨긴 ScanInfo 영역은 남지 않는다.
