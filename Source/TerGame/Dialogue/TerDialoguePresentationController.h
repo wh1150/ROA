@@ -108,6 +108,9 @@ private:
 	UPROPERTY(Transient)
 	FTerDialoguePresentationState Presentation;
 	UPROPERTY(Transient)
+	FTerDialogueLineViewData LastLine;
+	uint64 LastLineSessionGeneration = 0;
+	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> VoiceComponent;
 	FTerDialoguePresentationOptions Options;
 	TArray<int32> CharacterEnds;

@@ -6,7 +6,8 @@
   "additionalProperties": false,
   "required": ["schemaVersion", "dialogueId", "entryNodeId", "nodes"],
   "properties": {
-    "schemaVersion": { "const": 5 },
+    "schemaVersion": { "const": 10 },
+    "executionMode": { "enum": ["Dialogue", "CinematicOnly"], "default": "Dialogue" },
     "dialogueId": { "type": "string", "minLength": 1 },
     "entryNodeId": { "type": "string", "minLength": 1 },
     "presentation": { "$ref": "#/$defs/dialoguePresentation" },
@@ -56,8 +57,19 @@
       "type": "object",
       "required": ["source", "type"],
       "properties": {
-        "source": { "enum": ["TargetPlayerASC", "DialogueContextTags"] },
-        "type": { "enum": ["GameplayTag", "GameplayTagQuery"] },
+        "source": { "enum": ["TargetPlayerASC", "DialogueContextTags", "ActionResult"] },
+        "type": { "enum": ["GameplayTag", "GameplayTagQuery", "ActionResult"] },
+        "result": {
+          "type": "object", "required": ["resultKey", "field", "comparison"],
+          "properties": {
+            "resultKey": { "type": "string", "minLength": 1 },
+            "actionTag": { "type": "string" },
+            "field": { "type": "string", "minLength": 1 },
+            "comparison": { "enum": ["Equal", "NotEqual", "Less", "LessOrEqual", "Greater", "GreaterOrEqual", "Exists", "NotExists"] },
+            "value": { "type": "string" },
+            "tolerance": { "type": "number", "minimum": 0 }
+          }
+        },
         "tag": { "type": "string", "minLength": 1 },
         "query": {
           "type": "object",
@@ -86,6 +98,45 @@
     },
     "node": {
       "oneOf": [
+        {
+          "type": "object",
+          "required": ["nodeId", "type", "lanes", "join"],
+          "properties": {
+            "nodeId": { "type": "string", "minLength": 1 },
+            "type": { "enum": ["Fork", "Parallel"] },
+            "lanes": { "type": "array", "minItems": 2, "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+            "join": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["nodeId", "type", "next"],
+          "properties": {
+            "nodeId": { "type": "string", "minLength": 1 },
+            "type": { "enum": ["Join", "Merge"] },
+            "next": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["nodeId", "type", "visible", "next"],
+          "properties": {
+            "nodeId": { "type": "string" },
+            "type": { "const": "SetUIVisibility" },
+            "visible": { "type": "boolean" },
+            "next": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["nodeId", "type", "seconds", "next"],
+          "properties": {
+            "nodeId": { "type": "string" },
+            "type": { "const": "Delay" },
+            "seconds": { "type": "number", "minimum": 0 },
+            "next": { "type": "string", "minLength": 1 }
+          }
+        },
         {
           "type": "object",
           "required": ["nodeId", "type", "next"],
@@ -194,7 +245,13 @@
             "actionId": { "type": "string", "minLength": 1 },
             "actionTag": { "type": "string", "minLength": 1 },
             "waitPolicy": { "enum": ["FireAndForget", "WaitForCompletion"] },
+            "resultKey": { "type": "string" },
+            "executionFailureTarget": { "type": "string" },
+            "allowSkip": { "type": "boolean" },
+            "skipFireAndForget": { "type": "boolean" },
             "timeoutSeconds": { "type": "number", "exclusiveMinimum": 0 },
+            "payloadVersion": { "type": "integer", "minimum": 1 },
+            "payload": { "type": "object" },
             "parameters": {
               "type": "object",
               "additionalProperties": { "type": "string" }
@@ -209,6 +266,7 @@
             "nodeId": { "type": "string" },
             "type": { "const": "SubDialogue" },
             "asset": { "type": "string", "minLength": 1 },
+            "resultExports": { "type": "object", "additionalProperties": { "type": "string", "minLength": 1 } },
             "next": { "type": "string", "minLength": 1 }
           }
         },

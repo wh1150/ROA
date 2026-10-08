@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 10,
+  "dialogueId": "UITestSkip",
+  "entryNodeId": "Entry",
+  "nodes": [
+    {"nodeId":"Entry","type":"Entry","next":"Intro"},
+    {"nodeId":"Intro","type":"Line","speakerId":"UITestGuide","text":{"textId":"Sample.Skip.Intro","source":"큐브 연출 스킵 테스트입니다. 정상 완료, 스킵 허용, 스킵 금지를 비교합니다. 이동은 6초이며 목적지는 시작 위치에서 X +250입니다."},"next":"Select"},
+    {"nodeId":"Select","type":"Choice","choices":[
+      {"choiceId":"Complete","text":{"textId":"Sample.Skip.Choice.Complete","source":"6초 정상 완료 기다리기"},"target":"Complete.Guide"},
+      {"choiceId":"Skip","text":{"textId":"Sample.Skip.Choice.Skip","source":"이동 중 클릭 / 명시적 스킵"},"target":"Skip.Guide"},
+      {"choiceId":"Blocked","text":{"textId":"Sample.Skip.Choice.Blocked","source":"스킵 금지 확인"},"target":"Blocked.Guide"}
+    ]},
+    {"nodeId":"Complete.Guide","type":"Line","speakerId":"UITestGuide","text":{"textId":"Sample.Skip.CompleteGuide","source":"다음으로 진행한 뒤 큐브 이동이 끝날 때까지 기다리세요. Completed 결과를 받은 뒤에만 다음 대사가 나옵니다."},"next":"Complete"},
+    {"nodeId":"Complete","type":"Action","actionTag":"Ter.Dialogue.Test.Action.SkippableCube","payloadVersion":1,"payload":{"TargetKey":"Cube","Offset":{"X":250,"Y":0,"Z":0},"Duration":6,"bRelative":true},"resultKey":"Cube","waitPolicy":"WaitForCompletion","timeoutSeconds":10,"allowSkip":false,"executionFailureTarget":"TechnicalFailure","next":"Result"},
+    {"nodeId":"Skip.Guide","type":"Line","speakerId":"UITestGuide","text":{"textId":"Sample.Skip.SkipGuide","source":"다음으로 진행한 뒤 이동 중 아무 키 / 클릭 또는 TerDialogueSkip을 입력하세요. 큐브가 목적 위치에 도착한 후에만 Skipped 대사가 나와야 합니다."},"next":"Skip"},
+    {"nodeId":"Skip","type":"Action","actionTag":"Ter.Dialogue.Test.Action.SkippableCube","payloadVersion":1,"payload":{"TargetKey":"Cube","Offset":{"X":250,"Y":0,"Z":0},"Duration":6,"bRelative":true},"resultKey":"Cube","waitPolicy":"WaitForCompletion","timeoutSeconds":10,"allowSkip":true,"executionFailureTarget":"TechnicalFailure","next":"Result"},
+    {"nodeId":"Blocked.Guide","type":"Line","speakerId":"UITestGuide","text":{"textId":"Sample.Skip.BlockedGuide","source":"다음으로 진행한 뒤 이동 중 클릭 또는 TerDialogueSkip을 입력하세요. 노드의 allowSkip=false이므로 이동이 계속되고 6초 후 Completed 대사가 나와야 합니다."},"next":"Blocked"},
+    {"nodeId":"Blocked","type":"Action","actionTag":"Ter.Dialogue.Test.Action.SkippableCube","payloadVersion":1,"payload":{"TargetKey":"Cube","Offset":{"X":250,"Y":0,"Z":0},"Duration":6,"bRelative":true},"resultKey":"Cube","waitPolicy":"WaitForCompletion","timeoutSeconds":10,"allowSkip":false,"executionFailureTarget":"TechnicalFailure","next":"Result"},
+    {"nodeId":"Result","type":"Branch","cases":[
+      {"caseId":"Skipped","condition":{"source":"ActionResult","type":"ActionResult","result":{"resultKey":"Cube","field":"Status","comparison":"Equal","value":"Skipped"}},"target":"Skipped"},
+      {"caseId":"Completed","condition":{"source":"ActionResult","type":"ActionResult","result":{"resultKey":"Cube","field":"Status","comparison":"Equal","value":"Completed"}},"target":"Completed"}
+    ],"default":"TechnicalFailure"},
+    {"nodeId":"Completed","type":"Line","speakerId":"UITestGuide","text":{"textId":"Sample.Skip.Completed","source":"정상 완료: 큐브 이동이 끝난 뒤 Completed 응답으로 대화가 이어졌습니다."},"next":"End"},
+    {"nodeId":"Skipped","type":"Line","speakerId":"UITestGuide","text":{"textId":"Sample.Skip.Skipped","source":"스킵 완료: 큐브의 목적 위치를 먼저 적용한 뒤 Skipped 응답으로 대화가 이어졌습니다."},"next":"End"},
+    {"nodeId":"TechnicalFailure","type":"Line","speakerId":"UITestGuide","text":{"textId":"Sample.Skip.TechnicalFailure","source":"Action 실행 오류 또는 예상하지 않은 결과입니다. Output Log에서 스킵 ACK와 실행 오류를 확인하세요."},"next":"End"},
+    {"nodeId":"End","type":"End"}
+  ]
+}

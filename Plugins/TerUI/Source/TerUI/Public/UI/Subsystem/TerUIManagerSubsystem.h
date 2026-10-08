@@ -79,6 +79,8 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Ter|UI")
 	void RemoveWidget(FGameplayTag LayerTag, UTerUIActivatableWidget* Widget);
+	/** Immediate native removal for runtime visibility changes; preserves the existing Blueprint API. */
+	void RemoveWidgetImmediately(FGameplayTag LayerTag, UTerUIActivatableWidget* Widget);
 
 	UFUNCTION(BlueprintCallable, Category = "Ter|UI")
 	void PushWidgetAsync(

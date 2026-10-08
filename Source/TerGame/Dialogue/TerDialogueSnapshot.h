@@ -26,6 +26,10 @@ struct TERGAME_API FTerDialogueSnapshotFrame
 	FName CurrentNodeId;
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category="Dialogue|Save")
 	FName ReturnNodeId;
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category="Dialogue|Save")
+	bool bUIVisible = true;
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category="Dialogue|Save")
+	TMap<FName, FTerDialogueStoredActionResult> Results;
 };
 
 USTRUCT(BlueprintType)
@@ -64,7 +68,7 @@ USTRUCT(BlueprintType)
 struct TERGAME_API FTerDialogueSnapshot
 {
 	GENERATED_BODY()
-	static constexpr int32 CurrentVersion = 1;
+	static constexpr int32 CurrentVersion = 3;
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category="Dialogue|Save")
 	int32 Version = CurrentVersion;
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category="Dialogue|Save")
