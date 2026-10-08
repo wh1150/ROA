@@ -108,7 +108,7 @@ public:
 	/** Only one weapon may be in Action state. Transitioning one stows the previous Action weapon. */
 	UFUNCTION(BlueprintCallable, Category="Ter|WeaponPresentation")
 	bool SetWeaponPresentationState(ETerEquipmentSlot EquipmentSlot, ETerWeaponPresentationState PresentationState,
-		const UTerAttackMotionData* AttackMotion = nullptr);
+		const UTerAttackMotionData* AttackMotion = nullptr, FName ActionSocketOverride = NAME_None);
 
 	UFUNCTION(BlueprintPure, Category="Ter|WeaponPresentation")
 	UMeshComponent* GetPresentedMesh(ETerEquipmentSlot EquipmentSlot) const;

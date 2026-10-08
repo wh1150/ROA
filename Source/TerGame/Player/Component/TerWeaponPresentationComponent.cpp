@@ -107,7 +107,8 @@ bool UTerWeaponPresentationComponent::ClearEquipmentVisual(const ETerEquipmentSl
 bool UTerWeaponPresentationComponent::SetWeaponPresentationState(
 	const ETerEquipmentSlot EquipmentSlot,
 	const ETerWeaponPresentationState PresentationState,
-	const UTerAttackMotionData* AttackMotion)
+	const UTerAttackMotionData* AttackMotion,
+	const FName ActionSocketOverride)
 {
 	if (PresentationState == ETerWeaponPresentationState::Action &&
 		ActionEquipmentSlot != ETerEquipmentSlot::None && ActionEquipmentSlot != EquipmentSlot)
@@ -124,7 +125,8 @@ bool UTerWeaponPresentationComponent::SetWeaponPresentationState(
 		return false;
 	}
 
-	const FName ActionSocketName = AttackMotion ? AttackMotion->ActionSocketName : NAME_None;
+	const FName ActionSocketName = !ActionSocketOverride.IsNone() ? ActionSocketOverride :
+		(AttackMotion ? AttackMotion->ActionSocketName : NAME_None);
 	const FTransform ActionRelativeTransform = AttackMotion
 		? Entry->ActionRelativeTransform * AttackMotion->ActionRelativeTransform
 		: Entry->ActionRelativeTransform;
