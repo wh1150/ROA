@@ -26,79 +26,83 @@ struct FTerArmorShieldVisual
     TObjectPtr<UMaterialInstanceDynamic> Material;
 };
 
-/** 장갑 전용 View. 배치·마커·리드라인은 기존 TargetInfo HUD를 재사용한다. */
+// --- 장갑 전용 View. 배치·마커·리드라인은 기존 TargetInfo HUD를 재사용한다.
 UCLASS(Blueprintable)
 class TERGAME_API UTerArmorInfoWidget : public UTerTargetInfoWidget
 {
     GENERATED_BODY()
 
 public:
-    // ---------------- 속성 ----------------
-    /** BP: 깨지지 않은 쉴드의 흰색/알파 마스크 이미지입니다. */
+    UTerArmorInfoWidget(const FObjectInitializer& ObjectInitializer);
+
+    // --- 속성 --------------------------------------------------------------------------------------
+    // --- BP: 깨지지 않은 쉴드의 흰색/알파 마스크 이미지입니다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|Armor|Shield")
     TObjectPtr<UTexture2D> IntactShieldImage;
 
-    /** BP: 깨진 쉴드의 흰색/알파 마스크 이미지입니다. */
+    // --- BP: 깨진 쉴드의 흰색/알파 마스크 이미지입니다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|Armor|Shield")
     TObjectPtr<UTexture2D> BrokenShieldImage;
 
-    /** BP: UI 머티리얼의 ShieldTexture / ShieldColor / DissolveAmount 파라미터를 사용합니다. */
+    // --- BP: UI 머티리얼의 ShieldTexture / ShieldColor / DissolveAmount 파라미터를 사용합니다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|Armor|Shield")
     TObjectPtr<UMaterialInterface> ShieldMaterial;
 
-    /** BP: WeakShield 아이콘과 UI 머티리얼에 적용할 색상입니다. */
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|Armor|Shield|Colors")
-    FLinearColor WeakShieldColor = FLinearColor::FromSRGBColor(FColor(56, 183, 248, 255));
-
-    /** BP: HardShield 아이콘과 UI 머티리얼에 적용할 색상입니다. */
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|Armor|Shield|Colors")
-    FLinearColor HardShieldColor = FLinearColor::FromSRGBColor(FColor(172, 21, 33, 255));
-
-    /** BP: SkillShield 아이콘과 UI 머티리얼에 적용할 색상입니다. */
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|Armor|Shield|Colors")
-    FLinearColor SkillShieldColor = FLinearColor::FromSRGBColor(FColor(160, 0, 248, 255));
-
-    /** BP: 쉴드가 깨진 뒤 디졸브하여 사라지는 시간입니다. */
+    // --- BP: 쉴드가 깨진 뒤 디졸브하여 사라지는 시간입니다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Armor|Shield",
         meta = (ClampMin = "0", Units = "s"))
     float ShieldDissolveDuration = 0.25f;
 
-    /** BP: 개별 쉴드 아이콘의 크기입니다. */
+    // --- BP: 개별 쉴드 아이콘의 크기입니다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|Armor|Shield")
     FVector2D ShieldIconSize = FVector2D(32.0);
 
-    /** BP: 쉴드 아이콘 사이의 간격입니다. */
+    // --- BP: 쉴드 아이콘 사이의 간격입니다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|Armor|Shield",
         meta = (ClampMin = "0"))
     float ShieldIconGap = 4.0f;
 
-    /** BP: FieldNotify로 이름·쉴드 목록·아이콘 상태를 제공하는 MVVM 모델입니다. */
+    // --- BP: WeakShield 아이콘과 UI 머티리얼에 적용할 색상입니다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|Armor|Shield|Colors")
+    FLinearColor WeakShieldColor = FLinearColor::FromSRGBColor(FColor(56, 183, 248, 255));
+
+    // --- BP: HardShield 아이콘과 UI 머티리얼에 적용할 색상입니다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|Armor|Shield|Colors")
+    FLinearColor HardShieldColor = FLinearColor::FromSRGBColor(FColor(172, 21, 33, 255));
+
+    // --- BP: SkillShield 아이콘과 UI 머티리얼에 적용할 색상입니다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|Armor|Shield|Colors")
+    FLinearColor SkillShieldColor = FLinearColor::FromSRGBColor(FColor(160, 0, 248, 255));
+
+    // --- BP: FieldNotify로 이름·쉴드 목록·아이콘 상태를 제공하는 MVVM 모델입니다.
     UPROPERTY(Transient, BlueprintReadOnly, Category = "Target Info|Armor|ViewModel")
     TObjectPtr<UTerArmorInfoViewModel> ViewModel;
 
 protected:
-    // ---------------- 함수 ----------------
+    // --- 함수 --------------------------------------------------------------------------------------
     virtual TSharedRef<SWidget> RebuildWidget() override;
     virtual void NativeConstruct() override;
     virtual void NativeDestruct() override;
     virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
     virtual void HandleInfoChanged() override;
 
-    // ---------------- 속성 ----------------
-    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Target Info|Armor|Bindings")
+    // --- 속성 --------------------------------------------------------------------------------------
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional),
+        Category = "Target Info|Armor|Bindings")
     TObjectPtr<UTextBlock> ArmorName;
 
-    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Target Info|Armor|Bindings")
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional),
+        Category = "Target Info|Armor|Bindings")
     TObjectPtr<UHorizontalBox> ShieldRow;
 
 private:
-    /** ViewModel의 FieldNotify 변경만 구독한다. */
+    // --- ViewModel의 FieldNotify 변경만 구독한다.
     void HandleModelChanged(UObject* Object, UE::FieldNotification::FFieldId Field);
     void RebuildShieldImages();
     void RefreshShieldImage(FTerArmorShieldVisual& Visual);
     void ClearShieldBindings();
 
-    // ---------------- 속성 ----------------
+    // --- 속성 --------------------------------------------------------------------------------------
     UPROPERTY(Transient)
     TArray<FTerArmorShieldVisual> ShieldVisuals;
 };

@@ -10,6 +10,44 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerTargetTextRevealTest, "Ter.UI.TargetInfo.Te
 
 bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
 {
+    UTerArmorInfoWidget* Disappear = NewObject<UTerArmorInfoWidget>();
+    TestEqual(TEXT("Scan row remains hidden before its appearance delay"),
+        Disappear->GetScanInfoRowAppearAlpha(-0.01f), 0.0f);
+    TestEqual(TEXT("Appearing row blinks off at thirty FPS"),
+        Disappear->GetScanInfoRowAppearAlpha(1.0f / 30.0f), 0.0f);
+    TestEqual(TEXT("Appearing row lights again at thirty FPS"),
+        Disappear->GetScanInfoRowAppearAlpha(2.0f / 30.0f), 1.0f);
+    TestEqual(TEXT("Completed appearance stays visible"),
+        Disappear->GetScanInfoRowAppearAlpha(0.12f), 1.0f);
+    const float ThirdRowDelay = Disappear->GetScanInfoRowDelay(2, 123, 0.035f);
+    TestTrue(TEXT("Appearance delay retains per-row timing variation"),
+        ThirdRowDelay >= 0.042f && ThirdRowDelay <= 0.098f);
+    Disappear->MarkerAnimation = ETerTargetMarkerAnimation::CornerScan;
+    Disappear->MarkerPhase = ETerTargetMarkerPhase::Shrink;
+    Disappear->ScanInfoDisappearElapsed = 0.035f;
+    TestEqual(TEXT("First scan row blinks off"),
+        Disappear->GetScanInfoRowDisappearAlpha(0, 123), 0.0f);
+    TestEqual(TEXT("Later scan row waits independently"),
+        Disappear->GetScanInfoRowDisappearAlpha(2, 123), 1.0f);
+    Disappear->ScanInfoDisappearElapsed = 0.065f;
+    TestTrue(TEXT("Blinking scan row lights up again before disappearing"),
+        Disappear->GetScanInfoRowDisappearAlpha(0, 123) > 0.0f);
+    Disappear->ScanInfoDisappearElapsed = 0.12f;
+    TestEqual(TEXT("Finished scan row stays hidden"),
+        Disappear->GetScanInfoRowDisappearAlpha(0, 123), 0.0f);
+    Disappear->MarkerPhase = ETerTargetMarkerPhase::Settled;
+    Disappear->ScanInfoDisappearElapsed = 0.065f;
+    Disappear->CornerScan.EraseDuration = 0.01f;
+    Disappear->CornerScan.EraseStagger = 0.0f;
+    TestTrue(TEXT("Short marker erase cannot truncate row blinking"),
+        Disappear->GetScanInfoRowDisappearAlpha(0, 123) > 0.0f);
+    Disappear->ScanInfoDisappearElapsed = 1.0f / 30.0f;
+    TestEqual(TEXT("Thirty FPS captures the off pulse"),
+        Disappear->GetScanInfoRowDisappearAlpha(0, 123), 0.0f);
+    Disappear->ScanInfoDisappearElapsed = 2.0f / 30.0f;
+    TestTrue(TEXT("Thirty FPS captures the next on pulse"),
+        Disappear->GetScanInfoRowDisappearAlpha(0, 123) > 0.0f);
+
     UTerTargetInfoComponent* Source = NewObject<UTerTargetInfoComponent>();
     FTerTargetArmorBinding A, B;
     A.Shields = {{ETerArmorShieldType::SkillShield, 2}, {ETerArmorShieldType::HardShield, -1}};
@@ -45,6 +83,7 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     Widget->bTargetInfoEnabled = true;
     Widget->TextRevealDuration = 1.0f;
     Widget->TextRowStartInterval = 0.3f;
+    Widget->TextAppearBlinkDuration = 0.0f;
     Widget->TextScrambleCharacters = TEXT("X");
     UTextBlock* First = NewObject<UTextBlock>(Widget);
     UTextBlock* Second = NewObject<UTextBlock>(Widget);
@@ -57,6 +96,15 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     Widget->SetInfoText(Second, FText::FromString(TEXT("SHIELD")), 1);
     Widget->UpdateTextReveal(0);
     TestEqual(TEXT("First line starts scrambled"), First->GetText().ToString(), TEXT("XXXXX"));
+    Widget->TextAppearBlinkDuration = 0.12f;
+    Widget->TextRevealElapsed = 0.035f;
+    Widget->UpdateTextReveal(0.0f);
+    TestEqual(TEXT("Normal information text also blinks off"), First->GetRenderOpacity(), 0.0f);
+    Widget->TextRevealElapsed = 0.065f;
+    Widget->UpdateTextReveal(0.0f);
+    TestEqual(TEXT("Normal information text lights again"), First->GetRenderOpacity(), 1.0f);
+    Widget->TextRevealElapsed = 0.0f;
+    Widget->TextAppearBlinkDuration = 0.0f;
     TestEqual(TEXT("Second line waits for its own delay"), Second->GetRenderOpacity(), 0.0f);
     Widget->UpdateTextReveal(0.4f);
     TestEqual(TEXT("Second begins before first completes"), Second->GetRenderOpacity(), 1.0f);
@@ -116,21 +164,46 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Marker text starts before the leader"),
         MarkerText->GetText().ToString(), TEXT("XXXXX"));
     TestFalse(TEXT("Leader text still waits"), Widget->bTextRevealStarted);
+    Widget->MarkerTextElapsed = 0.035f;
+    Widget->UpdateTextReveal(0.0f);
+    TestEqual(TEXT("Actual scan text blinks off while appearing"),
+        MarkerText->GetRenderOpacity(), 0.0f);
+    Widget->MarkerTextElapsed = 0.065f;
+    Widget->UpdateTextReveal(0.0f);
+    TestEqual(TEXT("Actual scan text lights again while appearing"),
+        MarkerText->GetRenderOpacity(), 1.0f);
+    Widget->MarkerTextElapsed = 0.0f;
     Widget->UpdateTextReveal(0.4f);
     TestEqual(TEXT("Marker text resolves on its own clock"),
         MarkerText->GetText().ToString(), TEXT("EXXXY"));
     Widget->MarkerPhase = ETerTargetMarkerPhase::Shrink;
-    Widget->MarkerElapsed = Widget->MarkerShrinkDuration * 0.5f;
     Widget->UpdateMarkerInfo();
-    TestEqual(TEXT("Temporary information fades with square shrink"),
-        Widget->MarkerInfoPanel->GetRenderOpacity(), 0.5f);
+    Widget->ScanInfoDisappearElapsed = 0.035f;
+    Widget->UpdateTextReveal(0.0f);
+    TestEqual(TEXT("Scan panel preserves independent row opacity"),
+        Widget->MarkerInfoPanel->GetRenderOpacity(), 1.0f);
+    TestEqual(TEXT("Actual scan text blinks off during shrink"),
+        MarkerText->GetRenderOpacity(), 0.0f);
+    Widget->ScanInfoDisappearElapsed = 0.065f;
+    Widget->UpdateTextReveal(0.0f);
+    TestTrue(TEXT("Actual scan text lights again before disappearing"),
+        MarkerText->GetRenderOpacity() > 0.0f);
     Widget->MarkerPhase = ETerTargetMarkerPhase::Settled;
+    Widget->UpdateMarkerInfo();
+    TestTrue(TEXT("Settled marker keeps pending scan row animation visible"),
+        Widget->MarkerInfoPanel->IsVisible());
+    Widget->ScanInfoDisappearElapsed = Widget->GetScanInfoDisappearDuration();
     Widget->ExtraAvoidanceBounds.Reset();
     Widget->UpdateMarkerInfo();
     TestTrue(TEXT("Hidden scan information reserves no avoidance area"),
         Widget->ExtraAvoidanceBounds.IsEmpty());
     TestFalse(TEXT("Settled dot has no temporary information"),
         Widget->MarkerInfoPanel->IsVisible());
+    Widget->SetInfoText(MarkerText, Widget->TextLines.Last().FinalText, 2, false);
+    TestEqual(TEXT("Reused text updates its row even when content is unchanged"),
+        Widget->TextLines.Last().Row, 2);
+    TestFalse(TEXT("Reused text updates its animation clock ownership"),
+        Widget->TextLines.Last().bMarkerText);
     return true;
 }
 #endif

@@ -433,3 +433,230 @@ FBreakIterator의 글자 경계로 한글·UTF-16 이모지를 분리하고 공�
 - UpdateDisplay는 UpdateMarkerInfo 후 UpdateInfoPlacement를 호출하므로 전체 정보부터 적용된다.
   장갑 위젯은 부모의 ExtraAvoidanceBounds를 복사하여 같은 영역과 WidgetGap을 회피한다.
 - UpdateScreenBounds가 매 프레임 목록을 초기화하므로 숨긴 ScanInfo 영역은 남지 않는다.
+
+## 표시 조합 구현 계약
+
+- FTerTargetInfoPresentation은 DisplayMode / LeaderStart / MarkerEnd / AttachedHoldDuration이다.
+  부모 HUD는 TargetPresentation / ArmorPresentation을 소유한다. 장갑 자식의 GetPresentation은
+  부모 ArmorPresentation을 조회하므로 런타임 설정 복제 지연이 없다.
+- IsInfoAttached는 MarkerBox 또는 AttachedThenDetach의 미분리 상태를 판정한다.
+  UpdateInfoPlacement에서 실제 마커 확장률에 따른 좌상단 - 패널 높이 위치에 부착한다.
+- Hold 이후 AttachmentElapsed가 지정 시간에 도달하면 bInfoDetached를 설정한다.
+  기존 위치 초기화를 유지한 채 회피/경유점/지수 보간으로 분리한다.
+- 부착 중에는 UpdateLeader 및 리드라인 페인트를 억제하고 정보 내용을 즉시 표시한다.
+  문자 복원은 기존 행별 비순차 연출을 유지한다. 화면 밖 대체 HUD는 기존 동작을 따른다.
+- KeepBox는 마커 단계 진행을 Hold에서 멈춘다. 재표시도 Hold로 복귀한다.
+  부모와 장갑이 모두 ShrinkToDot일 때만 기존 축소 시계를 공유한다.
+- SetTargetPresentation은 전체 패널 시작 상태를, SetArmorPresentation은 소유한 장갑들의
+  시작 상태를 초기화한다. 단독 Armor 위젯도 Armor setter로 초기화한다.
+- 기존 첫 표시 이후 인트로 생략 정책은 유지한다. 명시적 설정 변경은 인트로를 재생한다.
+
+### 모서리 결합 구현
+
+- Square → Hold 진입 시 CornerElapsed를 시작하고, Hold 진입 시 남은 프레임 시간을 보존한다.
+- 접근 진행률에는 cubic ease-out을 적용한다. NativePaint에서 Slate 사각형 두 개로 각 ㄱ자를
+  그리고, 4방향 점은 주기의 전반부에만 표시한다. 기존 머티리얼은 수정하지 않는다.
+- 픽셀 설정을 Geometry.Scale로 나누어 로컬 좌표로 변환하고, 길이는 상자 짧은 변의 절반으로 제한한다.
+- 자체 Hold 시간은 MarkerHoldDuration과 CornerDuration 중 큰 값이다. 전체/장갑이 모두 축소하는
+  기존 조합에서는 부모의 공유 축소 시계를 유지한다.
+- 기존 재표시 정책은 유지한다. 이미 등장한 KeepBox는 완성된 모서리로 표시하고,
+  Presentation setter로 재설정한 경우에는 처음부터 재생한다. Duration=0이면 즉시 결합하며 점은 없다.
+
+### 모서리 이동 커브 / 마지막 점등
+
+- CornerMovementCurve(UCurveFloat)를 Presentation에 노출한다. 중간 진행률은 커브 평가 후
+  0~1로 제한하며, 시간 양 끝은 0/1로 고정하여 커브의 끝값과 무관하게 정확히 결합한다.
+- IsCornerDotVisible은 마지막 반 주기와 결합 후 CornerDotFinishDuration에서 true다.
+  이 종료 점등 시간까지 자체 Hold에 포함한다. 이미 등장한 상자의 재표시 시에는 종료 시간까지
+  완료한 상태로 초기화하여 점이 다시 켜지지 않는다. 접근 시간 0은 기존처럼 점을 생략한다.
+
+### 이름·체력 배치 경로
+
+- ETerTargetHealthPlacement 및 HealthBarPlacement BP setter를 추가한다. 기본 LeaderLine은 기존 경로다.
+- UpdateInfoPlacement의 전체 적 고정 분기는 회피/부착 처리 전에 실행한다. ScreenTopCenter는
+  화면 크기와 패널 DesiredSize로 중앙을 계산하고 AboveTarget은 ScreenBounds 상단 중앙을 따른다.
+- 여백은 Geometry.Scale로 보정한다. 패널 위치는 화면 안으로 제한한다.
+- 고정 모드는 정보 표시를 Complete로 처리하여 없는 리드라인을 기다리지 않고,
+  UpdateLeader와 NativePaint의 정보 밑줄을 억제한다. 기존 문자 복원은 유지한다.
+- 모드 전환 시 위치 보간 초기화와 부착 대기 상태만 초기화한다. 마커 연출은 다시 시작하지 않는다.
+
+### 부착 정보 테두리 상태 및 렌더링
+
+- UpdateInfoReveal에서 UpdateInfoBorder를 호출하므로 전체/장갑이 같은 경로를 사용한다.
+- 실제 부착 상태는 IsInfoAttached && !IsHealthInfoFixed && !bInfoFallback이다.
+  숨긴 패널에는 테두리가 없고 상태를 초기화한다. 부착 중 alpha=1, 분리 첫 프레임 elapsed=0,
+  이후 alpha=(1-t)*GetBlinkPulse(t)로 기존 두 번의 점멸 파형을 재사용한다.
+- NativePaint에서 패널 위치/DesiredSize에 픽셀 여백을 더한 닫힌 사각형을 Slate MakeLines로
+  그린다. 색상은 리드라인 색을 따르고 패널 투명도와 HUD tint를 반영한다.
+- 타겟/시작 연출 초기화는 테두리 상태도 초기화한다. Presentation setter는 직전 부착 여부를
+  보존하여 런타임 표시 조합 변경도 다음 갱신에서 소멸 전환을 판정할 수 있게 한다.
+
+### 부착 보더 정렬 수정
+
+- 부착 내용 위치를 (Corner.X + Padding, Corner.Y - ContentHeight - Padding)로 변경한다.
+  PaintInfoBorder의 외곽은 (Corner.X, Corner.Y - ContentHeight - 2*Padding)부터
+  (Corner.X + ContentWidth + 2*Padding, Corner.Y)까지다. Corner는 기존 마커 확장 좌상단이다.
+- 패딩은 Geometry.Scale로 나눈다. 속성 이름을 유지하고 표시명만 Inner Padding으로 변경했다.
+  분리 후 테두리 점멸과 기존 내용 배치는 유지한다.
+
+### Shrink 부착 해제 수정
+
+- IsInfoAttached는 MarkerEnd=ShrinkToDot && MarkerPhase>=Shrink이면 false를 반환한다.
+  MarkerBox가 축소 이후까지 무조건 true를 반환하던 것이 중심 부착의 원인이었다.
+- IsHealthInfoFixed는 MarkerBox+ShrinkToDot의 Shrink 이전에 false를 반환한다.
+  이 조합의 상자 부착이 우선하며, Shrink 이후 선택된 화면 상단/머리 위 분기로 전환한다.
+- 배치/리드라인/보더는 기존 공통 판정을 사용하므로 축소 후 부착 경로가 함께 해제된다.
+
+### Corner Scan 구현 계약
+
+- ETerTargetMarkerAnimation(Scale=0, CornerScan=1)과 FTerTargetCornerScanSettings를 추가한다.
+  기존 에셋은 Scale 기본값을 유지하며, 새 모드에서는 머티리얼 상자와 기존 모서리 강조를 생략한다.
+- ScanElapsed는 유효한 ScreenBounds에서만 진행한다. DotDuration 후 생성하고,
+  DotDuration + GrowDuration에서 Hold(아머 시작 게이트)에 진입한다.
+- 내부 확장은 GrowDuration*0.95 이하로 제한해 외부 생성 완료 전 도착한다.
+  GetScanInnerEndTime = DotDuration + Expand + Blink + Fade. IsScanInfoReady로 표시를 지연한다.
+- EraseStart = max(외부 생성 완료, 내부 점 소멸 완료) + HoldDuration.
+  각 ㄱ자의 소멸 지연은 EraseStagger * {0, .65, .25, 1}이며,
+  사각형 둘레를 시계방향으로 샘플링해 선 조각의 위치/길이를 변경한다.
+- 모든 소멸 완료 시 Settled에서 아무 마커도 그리지 않는다. 선 조각은 고정 바운드에서 소멸한다. MarkerExpansion은 리드라인 중앙 수렴에 사용한다.
+  Shrink 진입 시 기존 공통 배치 판정을 통해 정보 패널을 선택 목적지로 분리한다.
+- 자식 아머는 MarkerAnimation/CornerScan 설정을 복사하되 ScanElapsed는 독립적이다.
+  부모와 축소 시계를 공유하지 않으며 부모 소멸 후에도 아직 시작하지 않은 아머의 지연을 유지한다.
+- ArmorStartDelay는 생성 순서를 한 번 섞은 뒤 랜덤 간격을 누적한다. 범위 역전/음수는 보정한다.
+  활성화 시 아머를 먼저 숨겨 두고 외부 ㄱ자 완료 이후 지연 조건을 통과한 항목만 활성화한다.
+- Scale은 기존 최초 연출 정책을 유지한다. Corner Scan은 재활성화 시에도 처음부터 재생한다.
+
+### 독립 커브와 중앙 연결 보정
+
+- GrowthCurve는 외부 생성에만 적용하고 내부 확장은 InnerExpansionCurve로 분리한다.
+  미지정 확장/생성은 기존 EaseOut, 나머지 진행은 선형, 점멸은 기존 BlinkInterval을 사용한다.
+- EvaluateScanProgress는 시간/결과를 0~1로 제한하고 시간 양 끝에서 정확한 0/1을 반환한다.
+  DotOpacityCurve와 InnerBlinkCurve는 불투명도 곡선이므로 끝값을 강제하지 않는다.
+- UpdateCornerScan의 MarkerExpansion은 1 - LeaderConvergeCurve(전체 소멸 진행률)이다.
+  PaintCornerScan은 ScreenBounds를 직접 사용하므로 선 조각 크기는 바뀌지 않는다.
+  기존 GetLeaderPoints가 MarkerExpansion을 사용해 바운드 접점에서 중앙으로 연결점을 옮긴다.
+- bShowAttachedBorder=false이면 GetInfoBorderAlpha=0. 내용·배치·패딩 및 분리 시계는 변경하지 않는다.
+
+### WBP별 독립 설정 (이전 부모 복사 계약을 대체)
+
+- CreateArmorWidgets는 ParentHUD / ArmorIndex / 시작 지연만 연결한다.
+  기존 Marker/CornerScan/머티리얼/두께/연출/텍스트/배치 기본값 복사는 제거했다.
+- UpdateArmorWidgets의 배치/회피 변수 상시 복사, GetPresentation과 GetInfoLinePlacement의
+  부모 설정 조회, Scale 부모 축소 시계 공유를 제거했다. 아머는 자기 설정과 시계를 사용한다.
+- 부모가 재생을 다시 시작해도 이미 활성화된 아머의 시계는 계속 진행한다.
+  아직 비활성인 아머만 부모 Hold 이후의 누적 지연을 기다린다.
+- GetArmorLeaderDirection 및 실제 회피 대상 바운드는 화면 배치 협력을 위해 부모 좌표를 사용한다.
+  이는 설정값 공유가 아니다. 아머 리드라인 각도 모드는 자신의 ArmorLeaderAngleMode를 사용한다.
+- SetMarkerAnimation은 호출한 위젯만 초기화한다. SetArmorPresentation도 호출한 아머에만 적용한다.
+- SetWidgetMaterials는 호출한 위젯만 변경한다. 기존 SetInfoMaterials는 BP 호환용 deprecated wrapper로
+  남겼으며 부모로 전달하거나 자식 머티리얼을 덮어쓰지 않는다.
+- UTerArmorInfoWidget 생성자에서 InfoKind=Armor로 초기화한다. 아머 BP는 Target/HUD 카테고리를
+  숨기고 Armor를 표시하며, 타겟 BP는 Armor/Legacy를 숨긴다.
+
+### 마커 연출 메타데이터 노출 조건
+
+- MarkerStageDuration / MarkerHoldDuration / MarkerShrinkDuration / MarkerTransitionCurve /
+  MarkerShrinkCurve에 EditCondition=MarkerAnimation == ETerTargetMarkerAnimation::Scale,
+  EditConditionHides를 추가했다. CornerScan의 기존 반대 조건과 상호 배타적으로 표시한다.
+- 런타임 동작/직렬화된 값/타겟과 아머의 독립 설정은 변경하지 않는다.
+
+- 중첩 Presentation의 기존 모서리 강조 설정은 Scale Corners로 구분하고,
+  Scale 선택 시에만 노출한다. Marker End도 Scale에서만 표시한다.
+- 중첩 구조체는 외부 enum을 직접 참조할 수 없어 임시 노출 상태를 생성/로드/편집 시 갱신한다.
+  저장된 모서리 값과 실제 재생 설정은 보존한다.
+
+### Corner Scan 점의 외곽 확장
+
+- Inner End Ratio로 내부 점의 도착 반경을 조절한다. 기본 1은 기존 테두리 위치를 유지한다.
+- 시작/도착 비율은 1 초과를 허용한다. 1.2는 중심 기준 반경의 120%이며, 타겟과 아머가 각각 설정한다.
+- 이동 진행률은 기존 Inner Expansion Curve를 적용한다. 블링크/페이드 타이밍은 유지한다.
+
+### 마커 Details 그룹 정리
+
+- Corner Scan: Visual(길이·점 크기·시작/도착 반경), Animation > Inner Square / Outer Square / Dots.
+- Animation > Coordination은 아머 시작 간격·리드라인 수렴·스캔 정보 소멸 커브를 모은다.
+- Scale: Animation > Shape / Hold / Shrink. Presentation의 Scale도 Visual / Animation > Corners / Dots / Shrink로 구분한다.
+- 각 대상의 시간과 커브를 같은 카테고리에서 편집한다. 속성 이름·저장값·노출 조건·동작은 유지한다.
+
+### Appearance 트리 재분류
+
+- Appearance 바로 아래 Marker Animation과 Corner Scan을 두고, Scale 설정도 Appearance > Scale에 둔다.
+- Corner Scan은 Inner Dot Appearance / Inner Dot Animation / Corner Appearance / Corner Animation으로 구분한다.
+  내부 블링크도 Inner Dot Animation에 포함한다. Leader Converge Curve와 Scan Info Fade Curve는 Corner Scan 직속이다.
+- Scale은 Marker Animation으로 변형/유지/축소를 묶고, 기존 Presentation > Scale의 모서리/점 설정도 Appearance와 Animation으로 구분한다.
+- 기존 속성 이름, 저장값과 조건부 노출은 유지한다. Dot Size는 내부와 최초 외부 점이 함께 사용하는 값이다.
+
+### 역할별 미사용 속성 숨김
+
+- 타겟 전용 속성은 WholeTarget에서만, 아머 전용 속성은 Armor에서만 Details에 노출한다.
+- HUD 입력/전체 표시/자식 클래스는 타겟에서만 표시한다. 스캔 정보 간격도 타겟 전용으로 분류한다.
+- 중첩 Corner Scan의 Armor Interval은 아머에서만, Scan Info Fade Curve는 타겟에서만 표시한다.
+- Armor Reveal Interval은 Scale 아머에서만 표시한다. Corner Scan 아머는 자체 Armor Interval을 사용한다.
+- 속성이나 저장값은 삭제하지 않는다. 기존 HideCategories 외에 역할 조건과 중첩 필터를 적용한다.
+
+### 보더 설정 누락 원인 수정
+
+- 엔진 GetClassHideCategories는 공백으로 목록을 분리한다. Target Info 경로가 Target 토큰으로 분리되어 타겟 그룹까지 숨겼다.
+- 두 위젯의 HideCategories/ShowCategories를 제거하고 역할별 EditConditionHides를 유지한다.
+- 좌상단 보더 설정은 Target/Armor Presentation > Info Border의 Show Attached Border다.
+- Corner Scan에서는 Erase Duration이 소멸 시간이며 Scale의 Marker Shrink Duration은 숨긴다.
+
+### 스캔 정보 줄별 비동기 소멸
+
+- Shrink 시작부터 세 줄이 독립적으로 깜빡이며 빠르게 소멸한다. 앞줄 완료를 기다리지 않는다.
+- Target > Scan Info > Disappear에서 한 줄 시간(기본 0.12초), 시작 간격(0.035초), 깜빡임 주기(0.04초)를 조절한다.
+- 시작 간격은 표시마다 줄별 시드로 60~140% 변주한다. 마커 전체 소멸보다 긴 설정은 함께 압축한다.
+- Corner Scan의 Scan Info Fade Curve는 각 줄의 로컬 소멸 진행률에 적용한다. 리드라인 이름/체력은 영향받지 않는다.
+
+### 내부 점 도착 시 리드라인 시작
+
+- Corner Scan 리드라인은 Dot Duration + Inner Expand Duration 직후 시작한다. 확장 시간은 외부 Grow Duration의 95% 이내로 제한한다.
+- 내부 점의 블링크·페이드와 리드라인을 동시에 진행한다. 부착 후 분리 모드도 내부 점 도착 시 분리를 시작한다.
+- Attached Hold Duration은 Scale 전용으로 숨김 처리한다. Scale의 기존 시작/대기 시간은 유지한다.
+- 스캔 정보는 내부 점 페이드 종료 후, 아머 연출은 외부 코너 성장 완료 후 시작하는 기존 기준을 유지한다.
+
+### 2026-10-08 코드 정리 — 에디터·빌드 실행 제외
+
+- 범위: TargetInfoWidget, ArmorInfoWidget, 마커 Details 커스터마이징과 관련 회귀 테스트.
+- 헤더는 BP 속성을 카테고리별로 모으고 공개 함수, 내부 함수, 실행 상태 변수를 차례로 배치한다.
+- BP 공개 속성·함수 이름, 기본값, 메타데이터는 유지한다. 블록 주석은 // --- 형식으로 통일하고 핵심 동작 설명을 갱신한다.
+- 내부 점 확장/도착 및 코너 소멸 시간 계산을 공통 함수로 모아 렌더링과 시작 판정이 같은 기준을 사용한다.
+- 읽히지 않는 bArmorIntroEnabled를 제거한다. 대상 해제 시 대체 배치 상태를 초기화하고, 재사용 텍스트는 원문이 같아도 행 번호와 복원 시계 소속을 갱신한다.
+- 무효 아머·쉴드 참조와 플레이어가 없는 투영을 방어한다. 0 크기 뷰포트 배치를 중단하고 DPI 나눗셈의 최소값과 쉴드 간격의 하한을 적용한다.
+- Details 커스터마이징은 속성 이름/카테고리를 한 번 읽고 사용하지 않는 소유자가 확인되면 검사를 종료한다.
+- Corner Scan 소멸 속도: Appearance > Corner Scan > Corner Animation > Erase Duration. 중앙 수렴은 Erase Duration + Erase Stagger를 사용한다.
+- Scale 축소 속도: Appearance > Scale > Marker Animation > Marker Shrink Duration. 두 모드의 설정은 조건에 따라 숨긴다.
+- 검증은 소스 수준 API/메타데이터 비교, 선언·정의 및 구분자 검사, diff 공백 검사만 수행한다.
+- 대상 해제와 텍스트 재사용 회귀 검증을 테스트 코드에 추가했으나 실행하지 않았다. 이번 정리 이후 컴파일·런타임 검증은 미수행이며 이전 빌드 성공 기록과 구분한다.
+- 사용자 요청에 따라 에디터 실행·조작·종료와 빌드를 수행하지 않는다.
+
+### 2026-10-08 스캔 정보 소멸 블링크 보정
+
+- 대상은 마커 종료 시 스캔 정보가 줄별로 사라지는 경로다. Tab 숨김 동작은 이번 변경 범위에 포함하지 않는다.
+- 이전의 마커 소멸 시간에 맞춘 줄별 시간 압축을 제거한다. ScanInfoDisappearElapsed로 독립 진행하고 마커가 Settled여도 예정된 줄별 점멸이 끝날 때까지 패널을 유지한다.
+- 한 줄의 점멸 주기는 소멸 시간의 절반 이하로 제한한다. 최소 주기는 min(0.06초, 한 줄 시간의 절반)으로 보정하여 기본 30fps 샘플에서도 꺼짐·재점등을 구분한다.
+- 첫 점멸 주기는 밝기를 유지하고 이후 Scan Info Fade Curve로 소멸한다. 전체 패널은 최대 행 지연 + 한 줄 소멸 시간 후 숨긴다.
+- 기존 BP 속성 이름과 설정값은 보존하며 표시마다 줄별 랜덤 시작 간격은 유지한다. 재표시 시 독립 소멸 시계를 초기화한다.
+- 30fps의 꺼짐·재점등, 짧은 마커 종료 후 점멸 유지, 패널 최종 숨김 회귀 테스트 코드를 갱신했다. 실행은 하지 않았다.
+- 소스/diff 검사와 기본 시간식의 PowerShell 샘플 검증만 수행했다. 사용자 요청대로 에디터·빌드·Unreal 테스트는 실행하지 않았으며 실행 중 DLL에는 아직 반영되지 않는다.
+
+### 2026-10-08 스캔 정보 생성 점멸
+
+- 소멸과 동일하게 각 줄이 60~140%의 랜덤 시작 간격으로 겹쳐 나타나며 생성 중 켜짐·꺼짐을 반복한다. 생성 점멸 완료 후에는 계속 표시한다.
+- Target > Scan Info > Appear에 Scan Info Row Appear Duration(0.12초), Scan Info Row Appear Interval(0.035초), Scan Info Appear Blink Interval(0.04초)을 추가한다.
+- 생성·소멸은 GetScanInfoRowDelay와 GetScanInfoBlinkPeriod를 공유한다. 생성 설정과 소멸 설정값은 독립적이다.
+- 스캔 정보의 문자 복원도 생성과 같은 줄별 지연을 사용한다. Text Reveal Duration은 문자 복원 시간이며 생성 점멸 시간과 별도로 조절한다. 일반 정보 행은 기존 Text Row Start Interval을 유지한다.
+- 생성 중 꺼짐·재점등, 시작 지연, 완료 후 표시 유지, 실제 TextBlock 불투명도 회귀 테스트 코드를 추가했다. Unreal 테스트는 실행하지 않았다.
+- 소스 구분자/선언 검사, 기본 30fps 시간식 샘플, diff 공백 검사만 수행한다. 사용자 요청대로 에디터 조작·종료와 빌드는 하지 않는다.
+
+### 2026-10-08 락온 on/off와 타겟 교체 연출 분리
+
+- BP 공개 함수 PlayLockOnAnimation은 기존 모드의 표시 재생 상태를 복원한다. Corner Scan은 다시 시작하고 Scale의 최초 표시/재표시 규칙은 유지한다.
+- BP 공개 함수 PlayTargetChangeAnimation은 마커 생성·축소 단계를 생략하고 리드라인 블링크와 정보 텍스트를 다시 시작한다. Scale KeepBox는 정적 상자 상태를 유지한다.
+- SetLockOnTarget은 유효한 타겟 A에서 B로 교체하는 경우만 타겟 변경 연출을 선택한다. 같은 타겟 재지정은 연출을 재시작하지 않는다. null을 포함한 락온 획득/해제와 표시 on/off는 기존 전체 연출 경로를 사용한다.
+- PlayerController의 기존 호출은 유지한다. 부모 HUD의 타겟 변경 상태를 새 아머 위젯의 최초 지정/활성화에 반영하여 아머 박스 연출도 반복하지 않는다.
+- 타겟 이름·HP·아머 이름은 Appearance > Text Reveal의 Text Appear Blink Duration / Text Appear Blink Interval로 생성 점멸을 조절한다. HP는 이름 다음 행으로 시작하며 Text Row Start Interval을 따른다.
+- 스캔 정보 3줄도 타겟 교체 때 시간차·점멸·문자 복원으로 나타난다. 마지막 행의 생성/해독 완료 시간을 확보한 뒤 기존 줄별 소멸을 재생한다. 생성/소멸 설정은 Scan Info의 Appear/Disappear를 사용한다.
+- ResetLeaderAnimation과 공통 생성 불투명도 계산을 분리하여 전체 재생과 타겟 교체가 같은 블링크 초기화 규칙을 사용한다.
+- 일반 텍스트 꺼짐/재점등, A→B 교체, 같은 타겟 반복, 전체 연출 복귀 회귀 테스트를 소스에 추가했다. 테스트 실행은 하지 않았다.
+- 선언/정의·구분자 검사와 diff 공백 검사만 수행한다. 에디터와 빌드는 실행하지 않아 컴파일 및 화면 연출은 미검증이다.

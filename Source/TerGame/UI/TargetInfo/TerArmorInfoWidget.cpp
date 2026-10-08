@@ -14,14 +14,21 @@
 #include "UI/TargetInfo/TerArmorInfoViewModel.h"
 #include "UI/TargetInfo/TerTargetInfoComponent.h"
 
-// ---------------- Widget 생명주기 ----------------
+// --- Widget 생명주기 ---------------------------------------------------------------------------------
+
+UTerArmorInfoWidget::UTerArmorInfoWidget(const FObjectInitializer& ObjectInitializer)
+    : Super(ObjectInitializer)
+{
+    InfoKind = ETerTargetInfoKind::Armor;
+}
 
 TSharedRef<SWidget> UTerArmorInfoWidget::RebuildWidget()
 {
     if (WidgetTree && !WidgetTree->RootWidget)
     {
         // 빈 WBP도 바로 사용할 수 있는 기본 레이아웃. 직접 작성한 WBP 트리는 유지한다.
-        UOverlay* Root = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Root"));
+        UOverlay* Root = WidgetTree->ConstructWidget<UOverlay>(
+            UOverlay::StaticClass(), TEXT("Root"));
         WidgetTree->RootWidget = Root;
         UVerticalBox* Content = WidgetTree->ConstructWidget<UVerticalBox>(
             UVerticalBox::StaticClass(), TEXT("InfoContent"));
@@ -29,7 +36,8 @@ TSharedRef<SWidget> UTerArmorInfoWidget::RebuildWidget()
         ContentSlot->SetHorizontalAlignment(HAlign_Left);
         ContentSlot->SetVerticalAlignment(VAlign_Top);
         InfoPanel = Content;
-        ArmorName = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("ArmorName"));
+        ArmorName = WidgetTree->ConstructWidget<UTextBlock>(
+            UTextBlock::StaticClass(), TEXT("ArmorName"));
         ShieldRow = WidgetTree->ConstructWidget<UHorizontalBox>(
             UHorizontalBox::StaticClass(), TEXT("ShieldRow"));
         Content->AddChildToVerticalBox(ArmorName);
@@ -74,21 +82,22 @@ void UTerArmorInfoWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
     }
 }
 
-// ---------------- Component → ViewModel ----------------
+// --- Component → ViewModel -----------------------------------------------------------------------
 
 void UTerArmorInfoWidget::HandleInfoChanged()
 {
     if (ViewModel)
     {
         const UTerTargetInfoComponent* Target = GetLockOnTarget();
-        const FTerTargetArmorBinding* Armor = Target && Target->ArmorBindings.IsValidIndex(ArmorIndex)
+        const FTerTargetArmorBinding* Armor = Target
+            && Target->ArmorBindings.IsValidIndex(ArmorIndex)
             ? &Target->ArmorBindings[ArmorIndex] : nullptr;
         ViewModel->SetArmorData(Armor);
     }
     Super::HandleInfoChanged();
 }
 
-// ---------------- ViewModel → View 네이티브 FieldNotify 바인딩 ----------------
+// --- ViewModel → View 네이티브 FieldNotify 바인딩 -------------------------------------------------------
 
 void UTerArmorInfoWidget::HandleModelChanged(UObject* Object, UE::FieldNotification::FFieldId Field)
 {
@@ -119,7 +128,7 @@ void UTerArmorInfoWidget::ClearShieldBindings()
 {
     for (FTerArmorShieldVisual& Visual : ShieldVisuals)
     {
-        Visual.Model->RemoveAllFieldValueChangedDelegates(this);
+        if (Visual.Model) Visual.Model->RemoveAllFieldValueChangedDelegates(this);
     }
     ShieldVisuals.Reset();
 }
@@ -127,15 +136,13 @@ void UTerArmorInfoWidget::ClearShieldBindings()
 void UTerArmorInfoWidget::RebuildShieldImages()
 {
     ClearShieldBindings();
-    if (!ShieldRow || !ViewModel || !WidgetTree)
-    {
-        return;
-    }
+    if (!ShieldRow || !ViewModel || !WidgetTree) return;
     ShieldRow->ClearChildren();
     const auto Changed = INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateUObject(
         this, &ThisClass::HandleModelChanged);
     for (UTerArmorShieldViewModel* Model : ViewModel->Shields)
     {
+        if (!IsValid(Model)) continue;
         // BP 기본값을 모델에 반영하여 이미지와 머티리얼이 같은 색상을 사용한다.
         const FLinearColor& Color = Model->ArmorType == ETerArmorShieldType::SkillShield
             ? SkillShieldColor : Model->ArmorType == ETerArmorShieldType::HardShield
@@ -148,7 +155,8 @@ void UTerArmorInfoWidget::RebuildShieldImages()
         Size->SetWidthOverride(FMath::Max(1.0, ShieldIconSize.X));
         Size->SetHeightOverride(FMath::Max(1.0, ShieldIconSize.Y));
         Size->AddChild(Visual.Image);
-        ShieldRow->AddChildToHorizontalBox(Size)->SetPadding(FMargin(ShieldIconGap * 0.5f, 0.0f));
+        ShieldRow->AddChildToHorizontalBox(Size)->SetPadding(
+            FMargin(FMath::Max(0.0f, ShieldIconGap) * 0.5f, 0.0f));
         if (ShieldMaterial)
         {
             Visual.Material = UMaterialInstanceDynamic::Create(ShieldMaterial, this);
@@ -166,6 +174,7 @@ void UTerArmorInfoWidget::RebuildShieldImages()
 
 void UTerArmorInfoWidget::RefreshShieldImage(FTerArmorShieldVisual& Visual)
 {
+    if (!Visual.Model || !Visual.Image) return;
     UTexture2D* Texture = Visual.Model->bBroken ? BrokenShieldImage : IntactShieldImage;
     if (!Texture)
     {
@@ -175,7 +184,8 @@ void UTerArmorInfoWidget::RefreshShieldImage(FTerArmorShieldVisual& Visual)
     {
         Visual.Material->SetTextureParameterValue(TEXT("ShieldTexture"), Texture);
         Visual.Material->SetVectorParameterValue(TEXT("ShieldColor"), Visual.Model->ShieldColor);
-        Visual.Material->SetScalarParameterValue(TEXT("DissolveAmount"), Visual.Model->DissolveAmount);
+        Visual.Material->SetScalarParameterValue(TEXT("DissolveAmount"),
+            Visual.Model->DissolveAmount);
         Visual.Image->SetColorAndOpacity(FLinearColor::White);
     }
     else
