@@ -124,7 +124,9 @@ bool UBossAttackAbility::CanWindupApproachAtDistance(const UBossPatternData* Pat
 
 void UBossAttackAbility::UpdateWindupApproach(float DeltaSeconds)
 {
-	if (!IsActive() || WindupApproachSpeed <= 0.0f || bPlayingPreparation || bLeapMontage || bWindupApproachFinished) { return; }
+	// 최대 이동 0은 접근을 쓰지 않는 것으로 본다(선택 판정과 동일). 속도만 남아 루트 모션이 멈추지 않게 한다.
+	if (!IsActive() || WindupApproachSpeed <= 0.0f || WindupApproachMaxDistance <= 0.0f || bPlayingPreparation || bLeapMontage
+		|| bWindupApproachFinished) { return; }
 	ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
 	ABossAIController* AI = Boss ? Cast<ABossAIController>(Boss->GetController()) : nullptr;
 	UAnimInstance* Anim = Boss ? Boss->GetMesh()->GetAnimInstance() : nullptr;

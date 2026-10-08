@@ -175,6 +175,24 @@ bool FBossBalanceParserTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Missing tracking columns preserve GA speed"), Ability->TrackingTurnSpeed, 360.0f);
 	TestEqual(TEXT("Missing tracking columns preserve GA angle"), Ability->TrackingMaxAngle, 120.0f);
 
+	FString ChasingHeaders = TrackingHeaders;
+	ChasingHeaders.ReplaceInline(TEXT("\"TrackingMaxAngle\""), TEXT("\"TrackingMaxAngle\",\"ChasingSpeed\",\"ChasingStopDistance\",\"ChasingMaxDistance\",\"WindupApproachEveryWindow\""));
+	FString ChasingBasic = TrackingBasic;
+	ChasingBasic.ReplaceInline(TEXT("\"360\",\"120\"]"), TEXT("\"360\",\"120\",\"300\",\"220\",\"200\",\"TRUE\"]"));
+	TestTrue(TEXT("Chasing columns import into DT and GA"), Parser->Parse(ChasingHeaders + ChasingBasic + TEXT("]}"), Result));
+	TestTrue(TEXT("Every-window chasing copied to GA"), Ability->bWindupApproachEveryWindow);
+	TestEqual(TEXT("Chasing speed copied to GA"), Ability->WindupApproachSpeed, 300.0f);
+	TestEqual(TEXT("Chasing stop distance copied to GA"), Ability->WindupApproachStopDistance, 220.0f);
+	TestEqual(TEXT("Chasing max distance copied to GA"), Ability->WindupApproachMaxDistance, 200.0f);
+	TestEqual(TEXT("Chasing stop distance stored in DT"), PatternTable->FindRow<FBossPatternBalanceTableRow>(TEXT("Basic01"), TEXT("Test"))->ChasingStopDistance, 220.0f);
+	TestTrue(TEXT("Sheet without chasing columns still imports"), Parser->Parse(TrackingHeaders + TrackingBasic + TEXT("]}"), Result));
+	TestEqual(TEXT("Missing chasing columns preserve GA speed"), Ability->WindupApproachSpeed, 300.0f);
+	FString NegativeChasing = ChasingBasic;
+	NegativeChasing.ReplaceInline(TEXT("\"300\",\"220\",\"200\",\"TRUE\"]"), TEXT("\"300\",\"-1\",\"200\",\"TRUE\"]"));
+	AddExpectedError(TEXT("값의 타입 또는 허용 범위가 잘못되었습니다."), EAutomationExpectedErrorFlags::Contains, 1);
+	TestFalse(TEXT("Negative chasing distance rejects import"), Parser->Parse(ChasingHeaders + NegativeChasing + TEXT("]}"), Result));
+	TestEqual(TEXT("Rejected chasing preserves GA"), Ability->WindupApproachStopDistance, 220.0f);
+
 	for (const FString& BadTracking : { TEXT("\"-2\",\"120\""), TEXT("\"360\",\"181\""), TEXT("\"\",\"120\"") })
 	{
 		FString InvalidTracking = TrackingBasic;
