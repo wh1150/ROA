@@ -10,7 +10,9 @@ void UTerAnimNotifyState_Smear::NotifyBegin(USkeletalMeshComponent* MeshComp, UA
 	float TotalDuration, const FAnimNotifyEventReference& EventReference)
 {
 	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
-	if (UTerWeaponPresentationComponent* Presentation = Owner ? Owner->FindComponentByClass<UTerWeaponPresentationComponent>() : nullptr)
+	UTerWeaponPresentationComponent* Presentation = Owner ? Owner->FindComponentByClass<UTerWeaponPresentationComponent>() : nullptr;
+	// The weapon uses its own AttackSmearEffectPreset; EffectPreset/TargetPreset drive the character body smear.
+	if (Presentation)
 	{
 		Presentation->StartNotifySmear(MeshComp, EventReference);
 	}
@@ -24,7 +26,8 @@ void UTerAnimNotifyState_Smear::NotifyEnd(USkeletalMeshComponent* MeshComp, UAni
 	const FAnimNotifyEventReference& EventReference)
 {
 	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
-	if (UTerWeaponPresentationComponent* Presentation = Owner ? Owner->FindComponentByClass<UTerWeaponPresentationComponent>() : nullptr)
+	UTerWeaponPresentationComponent* Presentation = Owner ? Owner->FindComponentByClass<UTerWeaponPresentationComponent>() : nullptr;
+	if (Presentation)
 	{
 		Presentation->EndNotifySmear(MeshComp, EventReference);
 	}

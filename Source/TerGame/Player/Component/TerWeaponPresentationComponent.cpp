@@ -113,7 +113,7 @@ bool UTerWeaponPresentationComponent::SetWeaponPresentationState(
 	return SetWeaponPresentationStateWithAction(
 		EquipmentSlot,
 		PresentationState,
-		AttackMotion ? AttackMotion->ActionSocketName : NAME_None,
+		!ActionSocketOverride.IsNone() ? ActionSocketOverride : (AttackMotion ? AttackMotion->ActionSocketName : NAME_None),
 		AttackMotion ? AttackMotion->ActionRelativeTransform : FTransform::Identity);
 }
 
@@ -179,6 +179,11 @@ bool UTerWeaponPresentationComponent::SetWeaponPresentationStateWithAction(
 	SyncAttackTraceWeaponMesh();
 	if (bStateChanged)
 	{
+		// Weapon smears only live in the Action state, so leaving it cuts them off immediately.
+		if (PresentationState != ETerWeaponPresentationState::Action && Entry->PresentationActor)
+		{
+			Entry->PresentationActor->ResetSmearRequests();
+		}
 		OnWeaponPresentationStateChanged.Broadcast(EquipmentSlot, PresentationState);
 		ReceiveWeaponPresentationStateChanged(EquipmentSlot, PresentationState);
 	}
@@ -197,13 +202,13 @@ ATerPresentationActor* UTerWeaponPresentationComponent::GetPresentedActor(const 
 	return Entry ? Entry->PresentationActor : nullptr;
 }
 
-void UTerWeaponPresentationComponent::StartNotifySmear(USkeletalMeshComponent* MeshComponent,
-	const FAnimNotifyEventReference& EventReference)
+bool UTerWeaponPresentationComponent::StartNotifySmear(USkeletalMeshComponent* MeshComponent,
+	const FAnimNotifyEventReference& EventReference, UTerSmearEffectPreset* EffectPreset)
 {
 	ATerPresentationActor* PresentationActor = GetPresentedActor(ActionEquipmentSlot);
 	if (!IsValid(PresentationActor) || !MeshComponent || !EventReference.GetNotify())
 	{
-		return;
+		return false;
 	}
 
 	SmearNotifyRequests.RemoveAll([](const FTerWeaponSmearNotifyRequest& Request)
@@ -219,22 +224,25 @@ void UTerWeaponPresentationComponent::StartNotifySmear(USkeletalMeshComponent* M
 			Request.MontageInstanceId == MontageInstanceId;
 	}))
 	{
-		return;
+		return true;
 	}
 
-	const int32 RequestId = PresentationActor->StartSmearRequest(PresentationActor->AttackSmearEffectPreset);
-	if (RequestId != INDEX_NONE)
+	const int32 RequestId = PresentationActor->StartSmearRequest(
+		EffectPreset ? EffectPreset : PresentationActor->AttackSmearEffectPreset.Get());
+	if (RequestId == INDEX_NONE)
 	{
-		FTerWeaponSmearNotifyRequest& Request = SmearNotifyRequests.AddDefaulted_GetRef();
-		Request.MeshComponent = MeshComponent;
-		Request.PresentationActor = PresentationActor;
-		Request.NotifyEvent = EventReference.GetNotify();
-		Request.MontageInstanceId = MontageInstanceId;
-		Request.RequestId = RequestId;
+		return false;
 	}
+	FTerWeaponSmearNotifyRequest& Request = SmearNotifyRequests.AddDefaulted_GetRef();
+	Request.MeshComponent = MeshComponent;
+	Request.PresentationActor = PresentationActor;
+	Request.NotifyEvent = EventReference.GetNotify();
+	Request.MontageInstanceId = MontageInstanceId;
+	Request.RequestId = RequestId;
+	return true;
 }
 
-void UTerWeaponPresentationComponent::EndNotifySmear(USkeletalMeshComponent* MeshComponent,
+bool UTerWeaponPresentationComponent::EndNotifySmear(USkeletalMeshComponent* MeshComponent,
 	const FAnimNotifyEventReference& EventReference)
 {
 	const UE::Anim::FAnimNotifyMontageInstanceContext* MontageContext =
@@ -245,15 +253,17 @@ void UTerWeaponPresentationComponent::EndNotifySmear(USkeletalMeshComponent* Mes
 		return Request.MeshComponent.Get() == MeshComponent && Request.NotifyEvent == EventReference.GetNotify() &&
 			Request.MontageInstanceId == MontageInstanceId;
 	});
-	if (Index != INDEX_NONE)
+	if (Index == INDEX_NONE)
 	{
-		const FTerWeaponSmearNotifyRequest Request = SmearNotifyRequests[Index];
-		SmearNotifyRequests.RemoveAt(Index);
-		if (ATerPresentationActor* PresentationActor = Request.PresentationActor.Get())
-		{
-			PresentationActor->EndSmearRequest(Request.RequestId);
-		}
+		return false;
 	}
+	const FTerWeaponSmearNotifyRequest Request = SmearNotifyRequests[Index];
+	SmearNotifyRequests.RemoveAt(Index);
+	if (ATerPresentationActor* PresentationActor = Request.PresentationActor.Get())
+	{
+		PresentationActor->EndSmearRequest(Request.RequestId);
+	}
+	return true;
 }
 
 void UTerWeaponPresentationComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -317,10 +327,6 @@ bool UTerWeaponPresentationComponent::InitializePresentedMesh(
 	Owner->AddInstanceComponent(TransitionComponent);
 	TransitionComponent->SetupAttachment(FloatingMotionComponent);
 	TransitionComponent->RegisterComponent();
-	if (PresentationActor)
-	{
-		TransitionComponent->OnTransitionFinished.AddDynamic(PresentationActor, &ATerPresentationActor::OnPresentationTransitionFinished);
-	}
 	bool bAttached = true;
 	if (PresentationActor)
 	{
@@ -448,11 +454,6 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 	else
 	{
 		TransitionComponent->CancelTransition();
-		if (Entry.PresentationActor && Entry.PresentationState == ETerWeaponPresentationState::Stowed &&
-			PresentationState == ETerWeaponPresentationState::Action)
-		{
-			Entry.PresentationActor->StartTransitionSmear();
-		}
 		int32 TransitionRevision = INDEX_NONE;
 		if (!TransitionComponent->BeginTransitionToComponent(
 			TransitionTargetComponent,
@@ -462,10 +463,6 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 			TransitionRevision,
 			TransitionStrategy))
 		{
-			if (Entry.PresentationActor)
-			{
-				Entry.PresentationActor->EndTransitionSmear();
-			}
 			UE_LOG(LogTer, Warning, TEXT("Equipment presentation on '%s' could not begin its transform transition."), *GetNameSafe(Owner));
 			return false;
 		}

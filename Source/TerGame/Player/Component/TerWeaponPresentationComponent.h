@@ -14,6 +14,7 @@ class USkeletalMeshComponent;
 class ATerPresentationActor;
 class UTerAttackMotionData;
 class UTerFloatingMotionComponent;
+class UTerSmearEffectPreset;
 class UTerTransformFollowComponent;
 class UTerTransformTransitionComponent;
 class UTerTransformTransitionStrategy;
@@ -119,8 +120,11 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|WeaponPresentation")
 	ATerPresentationActor* GetPresentedActor(ETerEquipmentSlot EquipmentSlot) const;
 
-	void StartNotifySmear(USkeletalMeshComponent* MeshComponent, const FAnimNotifyEventReference& EventReference);
-	void EndNotifySmear(USkeletalMeshComponent* MeshComponent, const FAnimNotifyEventReference& EventReference);
+	/** Returns true when the action weapon handles the smear. Null EffectPreset uses the weapon's AttackSmearEffectPreset. */
+	bool StartNotifySmear(USkeletalMeshComponent* MeshComponent, const FAnimNotifyEventReference& EventReference,
+		UTerSmearEffectPreset* EffectPreset = nullptr);
+	/** Returns true when a weapon smear started by StartNotifySmear was ended. */
+	bool EndNotifySmear(USkeletalMeshComponent* MeshComponent, const FAnimNotifyEventReference& EventReference);
 
 	UPROPERTY(BlueprintAssignable, Category="Ter|WeaponPresentation")
 	FTerWeaponPresentationStateChanged OnWeaponPresentationStateChanged;
