@@ -317,10 +317,11 @@ void UTerGameplayAbility_Attack::ResolveArmorDamage(const FGameplayTag& AttackTa
 	else if (AttackTag.MatchesTag(TerItemTags::Equipment_GreatSword))
 	{
 		ActiveStrongArmorDamage = ComboDamage;
-		if (AttackTag == TerItemTags::Equipment_GreatSword_SSS)
-		{
-			ActiveSpecialArmorDamage = 1;
-		}
+	}
+
+	if (ComboDamage == 3)
+	{
+		ActiveSpecialArmorDamage = 1;
 	}
 }
 
