@@ -150,7 +150,7 @@ void UTerCombatComponent::HandleDamageResolved(
 	}
 	else if (Resolution.bPoiseBroken)
 	{
-		BeginReaction(ETerCombatReaction::PoiseBroken, CombatHitData.GetAttackDirection());
+		BeginReaction(ResolvePoiseBreakReaction(Resolution.PoiseBreakOverflow), CombatHitData.GetAttackDirection());
 	}
 	else if (Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard)
 	{
@@ -227,6 +227,26 @@ void UTerCombatComponent::StopGuardReaction()
 
 	StopReactionAnimation();
 	FinishGuardReaction();
+}
+
+bool UTerCombatComponent::IsStaggerReaction(const ETerCombatReaction Reaction)
+{
+	return Reaction == ETerCombatReaction::GuardBroken
+		|| Reaction == ETerCombatReaction::PoiseBrokenSmall
+		|| Reaction == ETerCombatReaction::PoiseBrokenMiddle
+		|| Reaction == ETerCombatReaction::PoiseBrokenLarge
+		|| Reaction == ETerCombatReaction::ArmorDepleted;
+}
+
+ETerCombatReaction UTerCombatComponent::ResolvePoiseBreakReaction(const float PoiseBreakOverflow) const
+{
+	if (PoiseBreakOverflow >= PoiseBreakLargeOverflow)
+	{
+		return ETerCombatReaction::PoiseBrokenLarge;
+	}
+	return PoiseBreakOverflow >= PoiseBreakMiddleOverflow
+		? ETerCombatReaction::PoiseBrokenMiddle
+		: ETerCombatReaction::PoiseBrokenSmall;
 }
 
 void UTerCombatComponent::FinishReaction()
@@ -330,6 +350,14 @@ bool UTerCombatComponent::PlayReactionAnimation(
 {
 	const TObjectPtr<UAnimMontage>* OverrideMontage = ReactionMontageOverrides.Find(Reaction);
 	const FTerCombatReactionMontages* Montages = ReactionMontages.Find(Reaction);
+	if (!Montages && Reaction == ETerCombatReaction::PoiseBrokenLarge)
+	{
+		Montages = ReactionMontages.Find(ETerCombatReaction::PoiseBrokenMiddle);
+	}
+	if (!Montages && (Reaction == ETerCombatReaction::PoiseBrokenLarge || Reaction == ETerCombatReaction::PoiseBrokenMiddle))
+	{
+		Montages = ReactionMontages.Find(ETerCombatReaction::PoiseBrokenSmall);
+	}
 	ACharacter* Character = Cast<ACharacter>(GetOwner());
 	UAnimInstance* AnimInstance = Character && Character->GetMesh()
 		? Character->GetMesh()->GetAnimInstance()

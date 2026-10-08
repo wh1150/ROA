@@ -290,8 +290,7 @@ void ABossBaseCharacter::HandleCombatReaction(
 	{
 		Die();
 	}
-	else if (Reaction == ETerCombatReaction::GuardBroken || Reaction == ETerCombatReaction::PoiseBroken
-		|| Reaction == ETerCombatReaction::ArmorDepleted)
+	else if (UTerCombatComponent::IsStaggerReaction(Reaction))
 	{
 		BeginStagger();
 	}
@@ -299,8 +298,7 @@ void ABossBaseCharacter::HandleCombatReaction(
 
 void ABossBaseCharacter::HandleCombatReactionFinished(const ETerCombatReaction Reaction)
 {
-	if (Reaction == ETerCombatReaction::GuardBroken || Reaction == ETerCombatReaction::PoiseBroken
-		|| Reaction == ETerCombatReaction::ArmorDepleted)
+	if (UTerCombatComponent::IsStaggerReaction(Reaction))
 	{
 		AbilitySystemComponent->RemoveLooseGameplayTag(BossGameplayTags::State_Staggered);
 	}

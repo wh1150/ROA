@@ -112,6 +112,7 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 				Request.PoiseDamageSpec, false);
 			Resolution.PoiseDamage = PoiseResult.AppliedDamage;
 			Resolution.bPoiseBroken = PoiseResult.bBroken;
+			Resolution.PoiseBreakOverflow = PoiseResult.BreakOverflow;
 		}
 	}
 

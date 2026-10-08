@@ -88,6 +88,7 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 				GuardMultiplier);
 			Resolution.PoiseDamage = PoiseResult.AppliedDamage;
 			Resolution.bPoiseBroken = PoiseResult.bBroken;
+			Resolution.PoiseBreakOverflow = PoiseResult.BreakOverflow;
 			if (bGuarding && PoiseResult.bBroken)
 			{
 				Resolution.DefenseResult = ETerDamageDefenseResult::GuardBroken;

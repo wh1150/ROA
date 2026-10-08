@@ -19,12 +19,16 @@ enum class ETerCombatReaction : uint8
 {
 	None,
 	GuardBroken,
-	PoiseBroken,
+	/** Poise break sizes, chosen by how far Poise would have dropped below zero. */
+	PoiseBrokenSmall,
 	ArmorDepleted,
 	Death,
 	/** Guard reactions keep the guard ability running. GuardHit adds guard stun while it plays. */
 	GuardHit,
-	PerfectGuard
+	PerfectGuard,
+	/** Larger Poise break sizes. A size without montages falls back to the next smaller one. */
+	PoiseBrokenMiddle,
+	PoiseBrokenLarge
 };
 
 /** Directional animation choices for one reaction. Direction names describe where the attacker is relative to the target. */
@@ -111,12 +115,10 @@ public:
 	ETerCombatReaction GetActiveGuardReaction() const { return ActiveGuardReaction; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
-	bool IsStaggered() const
-	{
-		return ActiveReaction == ETerCombatReaction::GuardBroken
-			|| ActiveReaction == ETerCombatReaction::PoiseBroken
-			|| ActiveReaction == ETerCombatReaction::ArmorDepleted;
-	}
+	bool IsStaggered() const { return IsStaggerReaction(ActiveReaction); }
+
+	/** Guard break, every Poise break size, and armor depletion interrupt the owner. */
+	static bool IsStaggerReaction(ETerCombatReaction Reaction);
 
 	UPROPERTY(BlueprintAssignable, Category="Ter|Combat")
 	FTerCombatReactionDelegate OnReactionRequested;
@@ -150,8 +152,17 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Reaction")
 	bool bFinishReactionWithoutMontage = true;
 
+	/** Poise overflow at or above this plays PoiseBrokenMiddle. Below it plays PoiseBrokenSmall. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Reaction", meta=(ClampMin="0.0"))
+	float PoiseBreakMiddleOverflow = 30.0f;
+
+	/** Poise overflow at or above this plays PoiseBrokenLarge. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Reaction", meta=(ClampMin="0.0"))
+	float PoiseBreakLargeOverflow = 75.0f;
+
 private:
 	void BeginReaction(ETerCombatReaction Reaction, const FVector& AttackDirection);
+	ETerCombatReaction ResolvePoiseBreakReaction(float PoiseBreakOverflow) const;
 	void BeginGuardReaction(ETerCombatReaction Reaction, const FVector& AttackDirection);
 	void FinishGuardReaction();
 	void ClearGuardReaction();
