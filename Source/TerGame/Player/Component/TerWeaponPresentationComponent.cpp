@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"
+#include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
 #include "TransformMotion/TerFloatingMotionComponent.h"
 #include "TransformMotion/TerTransformFollowComponent.h"
 #include "TransformMotion/TerPresentationActor.h"
@@ -132,7 +133,9 @@ bool UTerWeaponPresentationComponent::SetWeaponPresentationState(
 		(Entry->ActionSocketName == ActionSocketName &&
 			Entry->ActiveActionRelativeTransform.Equals(ActionRelativeTransform))))
 	{
-		ActionEquipmentSlot = PresentationState == ETerWeaponPresentationState::Action ? EquipmentSlot : ActionEquipmentSlot;
+		ActionEquipmentSlot = PresentationState == ETerWeaponPresentationState::Action ? EquipmentSlot :
+			(ActionEquipmentSlot == EquipmentSlot ? ETerEquipmentSlot::None : ActionEquipmentSlot);
+		SyncAttackTraceWeaponMesh();
 		return true;
 	}
 
@@ -149,6 +152,7 @@ bool UTerWeaponPresentationComponent::SetWeaponPresentationState(
 
 	ActionEquipmentSlot = PresentationState == ETerWeaponPresentationState::Action ? EquipmentSlot :
 		(ActionEquipmentSlot == EquipmentSlot ? ETerEquipmentSlot::None : ActionEquipmentSlot);
+	SyncAttackTraceWeaponMesh();
 	if (bStateChanged)
 	{
 		OnWeaponPresentationStateChanged.Broadcast(EquipmentSlot, PresentationState);
@@ -447,6 +451,23 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 	return true;
 }
 
+void UTerWeaponPresentationComponent::SyncAttackTraceWeaponMesh() const
+{
+	AActor* Owner = GetOwner();
+	if (!Owner)
+	{
+		return;
+	}
+
+	if (UTerAttackTraceComponent* AttackTraceComponent = Owner->FindComponentByClass<UTerAttackTraceComponent>())
+	{
+		UMeshComponent* ActionMesh = ActionEquipmentSlot != ETerEquipmentSlot::None
+			? GetPresentedMesh(ActionEquipmentSlot)
+			: nullptr;
+		AttackTraceComponent->SetWeaponMesh(ActionMesh);
+	}
+}
+
 void UTerWeaponPresentationComponent::RemovePresentedMesh(const ETerEquipmentSlot EquipmentSlot)
 {
 	if (FTerPresentedMeshEntry* Entry = PresentedMeshes.Find(EquipmentSlot))
@@ -463,6 +484,7 @@ void UTerWeaponPresentationComponent::RemovePresentedMesh(const ETerEquipmentSlo
 			{
 				ActionEquipmentSlot = ETerEquipmentSlot::None;
 			}
+			SyncAttackTraceWeaponMesh();
 			OnWeaponPresentationStateChanged.Broadcast(EquipmentSlot, ETerWeaponPresentationState::Stowed);
 			ReceiveWeaponPresentationStateChanged(EquipmentSlot, ETerWeaponPresentationState::Stowed);
 		}
@@ -501,4 +523,5 @@ void UTerWeaponPresentationComponent::RemovePresentedMesh(const ETerEquipmentSlo
 	{
 		ActionEquipmentSlot = ETerEquipmentSlot::None;
 	}
+	SyncAttackTraceWeaponMesh();
 }

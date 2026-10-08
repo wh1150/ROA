@@ -5,6 +5,8 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Character/TerCharacter.h"
+#include "Combat/Damage/TerCombatHitDispatcher.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
@@ -17,6 +19,7 @@
 #endif
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerState.h"
+#include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "Player/TerPlayerTags.h"
 #include "TimerManager.h"
 #include "Items/TerItemTags.h"
@@ -72,6 +75,8 @@ UTerGameplayAbility_Attack::UTerGameplayAbility_Attack()
 {
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalOnly;
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Dash);
+	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Reacting);
+	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Dead);
 }
 
 bool UTerGameplayAbility_Attack::CanActivateAbility(const FGameplayAbilitySpecHandle Handle,
@@ -130,6 +135,20 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 
 	ActiveCombo = Combo;
 	ActiveEquipmentSlot = EquipmentSlot;
+	ActiveAttackTag = AttackTag;
+	ActiveDamageMultiplier = FMath::IsFinite(AttackData->DamageMultiplier)
+		? FMath::Max(0.0f, AttackData->DamageMultiplier) : 0.0f;
+	const UAbilitySystemComponent* AbilitySystem = ActorInfo->AbilitySystemComponent.Get();
+	const float ImpactPower = AbilitySystem ? AbilitySystem->GetNumericAttribute(
+		UTerPlayerAttributeSet::GetImpactPowerAttribute()) : 0.0f;
+	ActivePoiseDamage = FMath::IsFinite(ImpactPower) && FMath::IsFinite(AttackData->PoiseDamage)
+		? FMath::Max(0.0f, ImpactPower) * FMath::Max(0.0f, AttackData->PoiseDamage) : 0.0f;
+	ResolveArmorDamage(AttackTag);
+	if (UTerAttackTraceComponent* Trace = Avatar->FindComponentByClass<UTerAttackTraceComponent>())
+	{
+		ActiveTrace = Trace;
+		Trace->OnTraceHit.AddUniqueDynamic(this, &ThisClass::HandleAttackTraceHit);
+	}
 #if !UE_BUILD_SHIPPING
 	if (UTerAttackTraceComponent* Trace = Avatar->FindComponentByClass<UTerAttackTraceComponent>())
 	{
@@ -215,6 +234,17 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 
 	const ETerEquipmentSlot EquipmentSlot = ActiveEquipmentSlot;
 	ActiveEquipmentSlot = ETerEquipmentSlot::None;
+	if (UTerAttackTraceComponent* Trace = ActiveTrace.Get())
+	{
+		Trace->OnTraceHit.RemoveDynamic(this, &ThisClass::HandleAttackTraceHit);
+	}
+	ActiveTrace.Reset();
+	ActiveAttackTag = FGameplayTag();
+	ActiveDamageMultiplier = 0.0f;
+	ActivePoiseDamage = 0.0f;
+	ActiveWeakArmorDamage = 0;
+	ActiveStrongArmorDamage = 0;
+	ActiveSpecialArmorDamage = 0;
 	UTerComboComponent* Combo = ActiveCombo.Get();
 	ActiveCombo.Reset();
 #if !UE_BUILD_SHIPPING
@@ -268,6 +298,54 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 		AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
 		SetWeaponPresentationState(Avatar, EquipmentSlot, ETerWeaponPresentationState::Stowed);
 	}
+}
+
+void UTerGameplayAbility_Attack::ResolveArmorDamage(const FGameplayTag& AttackTag)
+{
+	ActiveWeakArmorDamage = 0;
+	ActiveStrongArmorDamage = 0;
+	ActiveSpecialArmorDamage = 0;
+
+	const int32 ComboDamage = AttackTag == TerItemTags::Equipment_Katana_Attack1
+		|| AttackTag == TerItemTags::Equipment_GreatSword_Attack1 ? 1
+		: AttackTag == TerItemTags::Equipment_Katana_Attack2
+			|| AttackTag == TerItemTags::Equipment_GreatSword_Attack2 ? 2 : 3;
+	if (AttackTag.MatchesTag(TerItemTags::Equipment_Katana))
+	{
+		ActiveWeakArmorDamage = ComboDamage;
+	}
+	else if (AttackTag.MatchesTag(TerItemTags::Equipment_GreatSword))
+	{
+		ActiveStrongArmorDamage = ComboDamage;
+	}
+
+	if (ComboDamage == 3)
+	{
+		ActiveSpecialArmorDamage = 1;
+	}
+}
+
+void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResult)
+{
+	if (!IsActive() || !HitResult.GetActor())
+	{
+		return;
+	}
+
+	AActor* Avatar = GetAvatarActorFromActorInfo();
+	FTerCombatHitDispatchParams Params;
+	Params.SourceAbilitySystem = GetAbilitySystemComponentFromActorInfo();
+	Params.Target = HitResult.GetActor();
+	Params.HitResult = HitResult;
+	Params.HitId = ActiveAttackTag.GetTagName();
+	Params.AttackDirection = Avatar ? HitResult.GetActor()->GetActorLocation() - Avatar->GetActorLocation() : FVector::ZeroVector;
+	Params.bCanBeGuarded = true;
+	Params.AttackPowerMultiplier = ActiveDamageMultiplier;
+	Params.PoiseDamage = ActivePoiseDamage;
+	Params.WeakArmorDamage = ActiveWeakArmorDamage;
+	Params.StrongArmorDamage = ActiveStrongArmorDamage;
+	Params.SpecialArmorDamage = ActiveSpecialArmorDamage;
+	FTerCombatHitDispatcher::Dispatch(Params);
 }
 
 void UTerGameplayAbility_Attack::OnTransitionReady()

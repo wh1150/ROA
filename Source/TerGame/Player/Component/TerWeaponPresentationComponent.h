@@ -152,6 +152,7 @@ private:
 		FTerPresentedMeshEntry& Entry,
 		ETerWeaponPresentationState PresentationState,
 		bool bSnapToTarget = false);
+	void SyncAttackTraceWeaponMesh() const;
 	void RemovePresentedMesh(ETerEquipmentSlot EquipmentSlot);
 
 	UPROPERTY(Transient)

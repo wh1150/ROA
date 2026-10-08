@@ -6,12 +6,15 @@
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/CanvasPanel.h"
+#include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/PanelWidget.h"
 #include "Components/MeshComponent.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
 #include "Curves/CurveFloat.h"
+#include "Internationalization/BreakIterator.h"
 #include "EnhancedInputComponent.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/Pawn.h"
@@ -27,7 +30,7 @@ UTerTargetInfoWidget::UTerTargetInfoWidget(const FObjectInitializer& ObjectIniti
     : Super(ObjectInitializer)
 {
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> DefaultLeaderMaterial(
-        TEXT("/Game/Ter/UI/TargetInfo/M_TargetInfoLeader.M_TargetInfoLeader"));
+        TEXT("/Game/Ter/UI/Hud/TargetInfo/M_TargetInfoLeader.M_TargetInfoLeader"));
     LeaderMaterial = DefaultLeaderMaterial.Object;
 }
 
@@ -39,6 +42,7 @@ void UTerTargetInfoWidget::NativeConstruct()
         // The borderless layout uses its existing information container as the moving panel.
         InfoPanel = WidgetTree->FindWidget(TEXT("InfoContent"));
     }
+    CreateTargetInfoRows();
     RefreshMaterials();
     APlayerController* Player = GetOwningPlayer();
     if (!ParentHUD.IsValid() && !ToggleInputComponent && Player
@@ -64,6 +68,7 @@ void UTerTargetInfoWidget::NativeConstruct()
 
 void UTerTargetInfoWidget::NativeDestruct()
 {
+    TextLines.Reset();
     ClearArmorWidgets();
     if (APlayerController* Player = ToggleInputPlayer.Get())
     {
@@ -161,6 +166,7 @@ void UTerTargetInfoWidget::SetLockOnTarget(UTerTargetInfoComponent* NewTarget)
         PreviousTarget->OnArmorListChanged.RemoveDynamic(this, &ThisClass::HandleArmorListChanged);
     }
     LockOnTarget = NewTarget;
+    TextLines.Reset();
     if (!ParentHUD.IsValid())
     {
         ArmorIndex = INDEX_NONE;
@@ -215,7 +221,7 @@ void UTerTargetInfoWidget::HandleInfoChanged()
     const float MaximumHealth = bValidInfo && !Armor ? Target->MaxHealth : 1.0f;
     if (TargetName)
     {
-        TargetName->SetText(Name);
+        SetInfoText(TargetName, Name, 0);
     }
     if (TargetHealth)
     {
@@ -228,8 +234,9 @@ void UTerTargetInfoWidget::HandleInfoChanged()
             ? FText::Format(NSLOCTEXT("TerTargetInfo", "Health", "{0} / {1}"),
                 FText::AsNumber(CurrentHealth), FText::AsNumber(MaximumHealth))
             : FText::GetEmpty();
-        TargetHealthText->SetText(Health);
+        SetInfoText(TargetHealthText, Health, 0);
     }
+    RefreshTargetInfoRows();
     if (InfoPanel)
     {
         InfoPanel->SetVisibility(ESlateVisibility::Hidden);
@@ -241,6 +248,7 @@ void UTerTargetInfoWidget::HandleArmorListChanged()
 {
     // Replacing armor data rebuilds indexed widgets without resetting the whole target.
     ClearArmorWidgets();
+    HandleInfoChanged();
 }
 
 // ---------------- Widget 설정 / 추가 회피 등록 ----------------
@@ -362,9 +370,11 @@ void UTerTargetInfoWidget::UpdateDisplay(const FGeometry& Geometry, float DeltaT
 {
     UpdateScreenBounds(Geometry);
     UpdateMarker(Geometry, DeltaTime);
+    UpdateMarkerInfo();
     UpdateInfoPlacement(Geometry, DeltaTime);
     UpdateLeader(Geometry, DeltaTime);
     UpdateInfoReveal(DeltaTime);
+    UpdateTextReveal(DeltaTime);
 }
 
 void UTerTargetInfoWidget::CreateArmorWidgets(UTerTargetInfoComponent* Target)
@@ -407,6 +417,10 @@ void UTerTargetInfoWidget::CreateArmorWidgets(UTerTargetInfoComponent* Target)
         Widget->InfoLineDuration = InfoLineDuration;
         Widget->InfoBoxDuration = InfoBoxDuration;
         Widget->InfoBlinkDuration = InfoBlinkDuration;
+        Widget->TextRevealDuration = TextRevealDuration;
+        Widget->TextRowStartInterval = TextRowStartInterval;
+        Widget->TextShuffleInterval = TextShuffleInterval;
+        Widget->TextScrambleCharacters = TextScrambleCharacters;
         Widget->InfoGap = InfoGap;
         Widget->InfoFollowDistance = InfoFollowDistance;
         Widget->InfoFollowSpeed = InfoFollowSpeed;
@@ -498,6 +512,7 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
         Widget->UpdateInfoPlacement(Geometry, DeltaTime);
         Widget->UpdateLeader(Geometry, DeltaTime);
         Widget->UpdateInfoReveal(DeltaTime);
+        Widget->UpdateTextReveal(DeltaTime);
         if (Widget->InfoPanel && Widget->InfoPanel->IsVisible())
         {
             const FVector2D Min = Widget->InfoPositionRatio * Geometry.GetLocalSize();
@@ -1187,6 +1202,7 @@ void UTerTargetInfoWidget::UpdateToggleAnimation(float DeltaTime)
 
 void UTerTargetInfoWidget::ResetMarkerAnimation()
 {
+    ResetTextReveal();
     MarkerPhase = !GetLockOnTarget() ? ETerTargetMarkerPhase::None
         : bHasPlayedIntro ? ETerTargetMarkerPhase::Settled : ETerTargetMarkerPhase::Dot;
     MarkerElapsed = 0.0f;
@@ -1338,9 +1354,228 @@ void UTerTargetInfoWidget::UpdateInfoReveal(float DeltaTime)
             : InfoRevealPhase == EInfoRevealPhase::Info ? Progress * Pulse : 0.0f;
         for (UWidget* Content : Panel->GetAllChildren())
         {
-            Content->SetRenderOpacity(Alpha);
+            // 텍스트는 행별 복원 시계로 표시하고, 바와 아이콘은 기존 연출을 유지한다.
+            if (!Cast<UTextBlock>(Content)) Content->SetRenderOpacity(Alpha);
         }
     }
+}
+
+// ---------------- 적 정보 행 / 시간차 문자 복원 ----------------
+
+void UTerTargetInfoWidget::CreateTargetInfoRows()
+{
+    if (InfoKind == ETerTargetInfoKind::Armor || !WidgetTree || !MarkerInfoWidgetClass) return;
+    if (MarkerInfoPanel) return;
+    UUserWidget* Panel = CreateWidget<UUserWidget>(GetOwningPlayer(), MarkerInfoWidgetClass);
+    if (!Panel) return;
+    if (UOverlay* Root = Cast<UOverlay>(WidgetTree->RootWidget))
+    {
+        UOverlaySlot* PanelSlot = Root->AddChildToOverlay(Panel);
+        PanelSlot->SetHorizontalAlignment(HAlign_Left);
+        PanelSlot->SetVerticalAlignment(VAlign_Top);
+    }
+    else if (UCanvasPanel* CanvasRoot = Cast<UCanvasPanel>(WidgetTree->RootWidget))
+    {
+        CanvasRoot->AddChildToCanvas(Panel)->SetAutoSize(true);
+    }
+    else return;
+    // WBP의 디자인을 그대로 사용하고, 이름으로 찾은 텍스트에 데이터와 복원 연출만 적용한다.
+    MarkerInfoPanel = Panel;
+    MarkerInfoPanel->SetVisibility(ESlateVisibility::Hidden);
+    MarkerNameText = Cast<UTextBlock>(Panel->GetWidgetFromName(TEXT("MarkerNameText")));
+    TargetShieldText = Cast<UTextBlock>(Panel->GetWidgetFromName(TEXT("TargetShieldText")));
+    TargetDistanceText = Cast<UTextBlock>(Panel->GetWidgetFromName(TEXT("TargetDistanceText")));
+}
+
+void UTerTargetInfoWidget::UpdateMarkerInfo()
+{
+    if (!MarkerInfoPanel) return;
+    const bool bVisible = bTargetInfoEnabled && ScreenBounds.bIsValid
+        && MarkerPhase >= ETerTargetMarkerPhase::RoundedSquare
+        && MarkerPhase < ETerTargetMarkerPhase::Settled;
+    MarkerInfoPanel->SetVisibility(bVisible
+        ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+    if (!bVisible) return;
+    // 리드라인 회피 배치와 분리하여 네모 오른쪽 위에 고정하고, 네모 축소 중 함께 숨긴다.
+    MarkerInfoPanel->SetRenderTranslation(FVector2D(
+        ScreenBounds.Max.X + MarkerInfoGap, ScreenBounds.Min.Y));
+    const float Fade = MarkerPhase == ETerTargetMarkerPhase::Shrink
+        ? 1.0f - FMath::Clamp(MarkerElapsed / FMath::Max(UE_SMALL_NUMBER,
+            MarkerShrinkDuration), 0.0f, 1.0f) : 1.0f;
+    MarkerInfoPanel->SetRenderOpacity(Fade);
+    // 현재 프레임의 스캔 정보 영역을 예약하여 전체/장갑 정보 패널이 함께 피하게 한다.
+    const FVector2D Size = MarkerInfoPanel->GetDesiredSize();
+    if (Size.X <= 0.0 || Size.Y <= 0.0) return;
+    const FVector2D Min = MarkerInfoPanel->GetRenderTransform().Translation;
+    ExtraAvoidanceBounds.Add(FBox2D(Min, Min + Size));
+}
+
+FText UTerTargetInfoWidget::MakeShieldSummary(const UTerTargetInfoComponent* Target)
+{
+    if (!Target) return FText::GetEmpty();
+    int64 Skill = 0, Hard = 0, Weak = 0;
+    for (const FTerTargetArmorBinding& Armor : Target->ArmorBindings)
+    {
+        for (const FTerArmorShieldValue& Shield : Armor.Shields)
+        {
+            const int32 Count = FMath::Max(0, Shield.ShieldValue);
+            if (Shield.ArmorType == ETerArmorShieldType::SkillShield) Skill += Count;
+            else if (Shield.ArmorType == ETerArmorShieldType::HardShield) Hard += Count;
+            else if (Shield.ArmorType == ETerArmorShieldType::WeakShield) Weak += Count;
+        }
+    }
+    return FText::Format(NSLOCTEXT("TerTargetInfo", "ShieldSummary",
+        "S{0} H{1} W{2}"),
+        FText::AsNumber(Skill), FText::AsNumber(Hard), FText::AsNumber(Weak));
+}
+
+void UTerTargetInfoWidget::RefreshTargetInfoRows()
+{
+    if (InfoKind == ETerTargetInfoKind::Armor) return;
+    const UTerTargetInfoComponent* Target = GetLockOnTarget();
+    if (!Target) return;
+    SetInfoText(MarkerNameText, FText::Format(NSLOCTEXT("TerTargetInfo", "NameAndHealth",
+        "{0}  HP {1} / {2}"), Target->DisplayName,
+        FText::AsNumber(Target->Health), FText::AsNumber(Target->MaxHealth)), 0, true);
+    SetInfoText(TargetShieldText, MakeShieldSummary(Target), 1, true);
+    const APawn* Player = GetOwningPlayerPawn();
+    const AActor* Enemy = Target->GetOwner();
+    FText Distance = NSLOCTEXT("TerTargetInfo", "UnknownDistance", "DISTANCE: -- m");
+    if (Player && Enemy)
+    {
+        FNumberFormattingOptions Format;
+        Format.MinimumFractionalDigits = 1;
+        Format.MaximumFractionalDigits = 1;
+        const double Meters = FVector::Distance(Player->GetActorLocation(),
+            Enemy->GetActorLocation()) / 100.0;
+        Distance = FText::Format(NSLOCTEXT("TerTargetInfo", "Distance", "DISTANCE: {0} m"),
+            FText::AsNumber(Meters, &Format));
+    }
+    SetInfoText(TargetDistanceText, Distance, 2, true);
+}
+
+void UTerTargetInfoWidget::SetInfoText(UTextBlock* Text, const FText& FinalText, int32 Row,
+    bool bMarkerText)
+{
+    if (!Text) return;
+    FTerTargetTextLine* Line = nullptr;
+    for (FTerTargetTextLine& Existing : TextLines)
+    {
+        if (Existing.Widget == Text) Line = &Existing;
+    }
+    if (!Line)
+    {
+        Line = &TextLines.AddDefaulted_GetRef();
+        Line->Widget = Text;
+        Line->Row = Row;
+        Line->bMarkerText = bMarkerText;
+        Line->RevealSeed = FMath::Rand();
+        Text->SetRenderOpacity(0.0f);
+    }
+    if (Line->FinalText.EqualTo(FinalText)) return;
+    Line->FinalText = FinalText;
+    const float End = Row * FMath::Max(0.0f, TextRowStartInterval)
+        + FMath::Max(0.0f, TextRevealDuration);
+    const bool bStarted = bMarkerText ? bMarkerTextStarted : bTextRevealStarted;
+    const float Elapsed = bMarkerText ? MarkerTextElapsed : TextRevealElapsed;
+    if (!bStarted || Elapsed >= End) Text->SetText(FinalText);
+}
+
+FString UTerTargetInfoWidget::MakeScrambledText(const FString& Text, float Progress,
+    const FString& Characters, int32 RevealSeed)
+{
+    if (Progress >= 1.0f) return Text;
+    // 한글 조합과 UTF-16 이모지를 글자 경계 단위로 처리하여 잘린 문자를 만들지 않는다.
+    const TSharedRef<IBreakIterator> Iterator = FBreakIterator::CreateCharacterBoundaryIterator();
+    TArray<FString> Letters;
+    Iterator->SetString(Text);
+    int32 Start = Iterator->ResetToBeginning();
+    for (int32 End = Iterator->MoveToNext(); End != INDEX_NONE; End = Iterator->MoveToNext())
+    {
+        Letters.Add(Text.Mid(Start, End - Start));
+        Start = End;
+    }
+    TArray<FString> RandomLetters;
+    Iterator->SetString(Characters.IsEmpty() ? FString(TEXT("?")) : Characters);
+    Start = Iterator->ResetToBeginning();
+    const FString Palette = Characters.IsEmpty() ? TEXT("?") : Characters;
+    for (int32 End = Iterator->MoveToNext(); End != INDEX_NONE; End = Iterator->MoveToNext())
+    {
+        RandomLetters.Add(Palette.Mid(Start, End - Start));
+        Start = End;
+    }
+    // 행별 시드를 고정하여 글자마다 다른 복원 시점을 주고, 복원된 자리는 다시 섞지 않는다.
+    FRandomStream RevealRandom(RevealSeed);
+    FString Result;
+    for (int32 Index = 0; Index < Letters.Num(); ++Index)
+    {
+        const FString& Letter = Letters[Index];
+        const float RevealAt = 0.05f + RevealRandom.FRand() * 0.9f;
+        Result += Progress >= RevealAt || FChar::IsWhitespace(Letter[0])
+            ? Letter : RandomLetters[FMath::RandRange(0, RandomLetters.Num() - 1)];
+    }
+    return Result;
+}
+
+void UTerTargetInfoWidget::ResetTextReveal()
+{
+    TextRevealElapsed = 0.0f;
+    LastTextShuffleStep = INDEX_NONE;
+    bTextRevealStarted = false;
+    MarkerTextElapsed = 0.0f;
+    LastMarkerTextShuffleStep = INDEX_NONE;
+    bMarkerTextStarted = false;
+    if (MarkerInfoPanel) MarkerInfoPanel->SetVisibility(ESlateVisibility::Hidden);
+    for (FTerTargetTextLine& Line : TextLines)
+    {
+        Line.RevealSeed = FMath::Rand();
+        if (!Line.Widget) continue;
+        Line.Widget->SetText(Line.FinalText);
+        Line.Widget->SetRenderOpacity(0.0f);
+    }
+}
+
+void UTerTargetInfoWidget::UpdateTextReveal(float DeltaTime)
+{
+    RefreshTargetInfoRows();
+    if (!bTargetInfoEnabled) return;
+    const bool bInfoReady = InfoPanel && InfoPanel->IsVisible()
+        && InfoRevealPhase >= EInfoRevealPhase::Info;
+    const bool bMarkerReady = MarkerInfoPanel && MarkerInfoPanel->IsVisible();
+    // 네모와 리드라인의 시작 시점이 다르므로 문자 복원 시계도 독립적으로 진행한다.
+    if (bInfoReady)
+    {
+        if (bTextRevealStarted) TextRevealElapsed += FMath::Max(0.0f, DeltaTime);
+        bTextRevealStarted = true;
+    }
+    if (bMarkerReady)
+    {
+        if (bMarkerTextStarted) MarkerTextElapsed += FMath::Max(0.0f, DeltaTime);
+        bMarkerTextStarted = true;
+    }
+    const float Interval = FMath::Max(0.01f, TextShuffleInterval);
+    const int32 InfoStep = FMath::FloorToInt(TextRevealElapsed / Interval);
+    const int32 MarkerStep = FMath::FloorToInt(MarkerTextElapsed / Interval);
+    for (FTerTargetTextLine& Line : TextLines)
+    {
+        if (!Line.Widget) continue;
+        if (Line.bMarkerText ? !bMarkerReady : !bInfoReady) continue;
+        const float Elapsed = Line.bMarkerText ? MarkerTextElapsed : TextRevealElapsed;
+        const int32 Step = Line.bMarkerText ? MarkerStep : InfoStep;
+        const int32 LastStep = Line.bMarkerText ? LastMarkerTextShuffleStep : LastTextShuffleStep;
+        const float Age = Elapsed - Line.Row * FMath::Max(0.0f, TextRowStartInterval);
+        Line.Widget->SetRenderOpacity(Age >= 0.0f ? 1.0f : 0.0f);
+        if (Age < 0.0f) continue;
+        const float Duration = FMath::Max(0.0f, TextRevealDuration);
+        if (Duration <= 0.0f || Age >= Duration) Line.Widget->SetText(Line.FinalText);
+        else if (Step != LastStep)
+        {
+            Line.Widget->SetText(FText::FromString(MakeScrambledText(
+                Line.FinalText.ToString(), Age / Duration, TextScrambleCharacters, Line.RevealSeed)));
+        }
+    }
+    if (bInfoReady) LastTextShuffleStep = InfoStep;
+    if (bMarkerReady) LastMarkerTextShuffleStep = MarkerStep;
 }
 
 float UTerTargetInfoWidget::GetLineThickness() const

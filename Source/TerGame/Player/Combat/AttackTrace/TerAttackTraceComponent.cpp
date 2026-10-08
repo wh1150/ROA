@@ -26,6 +26,11 @@ UTerAttackTraceComponent::UTerAttackTraceComponent()
 
 void UTerAttackTraceComponent::SetWeaponMesh(USceneComponent* InWeaponMesh)
 {
+	if (!WeaponMesh.IsStale() && WeaponMesh.Get() == InWeaponMesh)
+	{
+		return;
+	}
+
 #if !UE_BUILD_SHIPPING
 	if (bTracing)
 	{

@@ -4,6 +4,7 @@
 #include "AbilitySystemInterface.h"
 #include "Combat/Component/TerCombatComponent.h"
 #include "Combat/Damage/TerDamageable.h"
+#include "Boss/BossArmorComponent.h"
 #include "GameplayAbilitySpec.h"
 #include "Engine/DataTable.h"
 #include "BossBaseCharacter.generated.h"
@@ -15,9 +16,9 @@ class UBossPatternSelectorComponent;
 class UBossPatternData;
 class UMotionWarpingComponent;
 class UAIAttackTraceComponent;
-class UBossArmorComponent;
 class UTerDamageReceiverComponent;
 class UTerPoiseComponent;
+class UTerTargetInfoComponent;
 struct FBossBalanceTableRow;
 struct FOnAttributeChangeData;
 struct FAbilityEndedData;
@@ -29,7 +30,7 @@ class TERGAME_API ABossBaseCharacter : public ACharacter, public IAbilitySystemI
 	GENERATED_BODY()
 
 public:
-	ABossBaseCharacter();
+	ABossBaseCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 	virtual void BeginPlay() override;
@@ -63,8 +64,15 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
 	TObjectPtr<UTerCombatComponent> CombatComponent;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|UI")
+	TObjectPtr<UTerTargetInfoComponent> TargetInfo;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
 	TObjectPtr<UTerAbilitySet> InitialAbilitySet;
+
+	/** 장갑 HUD에 반영할 Armor List 인덱스입니다. -1이면 첫 번째 장갑을 사용합니다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|UI", meta=(ClampMin="-1"))
+	int32 ArmorHUDBindingIndex = INDEX_NONE;
 
 	// 보스별 공통 수치는 DT의 한 행에서 읽는다. 미지정이면 기존 BP 값을 사용한다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
@@ -113,12 +121,22 @@ public:
 private:
 	UFUNCTION()
 	void HandleCombatReaction(ETerCombatReaction Reaction, FVector AttackDirection);
+	UFUNCTION()
+	void HandleCombatReactionFinished(ETerCombatReaction Reaction);
+	UFUNCTION()
+	void HandleArmorChanged(EBossArmorType ArmorType, int32 Remaining);
 
 	void OnAbilityEnded(const FAbilityEndedData& Data);
 	void BeginStagger();
 	void Die();
+	void SyncArmorHUD();
+	void SyncHealthHUD();
+	void HandleHealthAttributeChanged(const FOnAttributeChangeData& Data);
+	int32 GetArmorHUDBindingIndex() const;
 
 	FDelegateHandle AbilityEndedHandle;
+	FDelegateHandle HealthChangedHandle;
+	FDelegateHandle MaxHealthChangedHandle;
 	FGameplayAbilitySpecHandle ActivePatternHandle;
 	FGameplayAbilitySpecHandle ActiveStaggerHandle;
 	bool bTrackingAttackTarget = false;
@@ -126,4 +144,5 @@ private:
 	float TrackingTurnSpeed = -1.0f;
 	float TrackingMaxAngle = 180.0f;
 	float TrackingAngleUsed = 0.0f;
+
 };

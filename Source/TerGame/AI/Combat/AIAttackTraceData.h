@@ -2,6 +2,7 @@
 
 #include "Engine/DataAsset.h"
 #include "Engine/EngineTypes.h"
+#include "Physics/TerPhysics.h"
 #include "AIAttackTraceData.generated.h"
 
 UENUM(BlueprintType)
@@ -73,7 +74,7 @@ public:
 
 	// Retained for assets serialized before attack traces moved to the EnemyAttack profile.
 	UPROPERTY(BlueprintReadOnly, Category="Attack Trace", meta=(DeprecatedProperty, DeprecationMessage="Attack traces use the EnemyAttack collision profile."))
-	TEnumAsByte<ECollisionChannel> TraceChannel = ECC_GameTraceChannel4;
+	TEnumAsByte<ECollisionChannel> TraceChannel = TerTraceChannel::Combat;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Attack Trace")
 	bool bCanBeGuarded = true;

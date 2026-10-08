@@ -34,14 +34,14 @@ bool FTerSugetGazeTest::RunTest(const FString& Parameters)
     FTerSugetFacePreset Base;
     Base.LeftEye = Face->LeftEye;
     Base.RightEye = Face->RightEye;
-    for (const TCHAR* Name : {TEXT("A_Basic"), TEXT("B_ClosingDrop"), TEXT("C_Closed"),
-             TEXT("D_OpeningMound"), TEXT("E_OpeningDrop"), TEXT("F_Oval")})
+    for (const TCHAR* Name : {TEXT("Blink_Basic_1"), TEXT("Blink_ClosingDrop_2"), TEXT("Blink_Closed_3"),
+             TEXT("Blink_OpeningMound_4"), TEXT("Blink_OpeningDrop_5"), TEXT("Blink_Oval_6")})
         Library->Poses.Add(Name, Base);
     FTerSugetFacePreset Smile = Base;
     Smile.LeftEye.HalfSize.Y *= 0.5;
     Library->Poses.Add(TEXT("Smile"), Smile);
     Face->PoseLibrary = Library;
-    Face->PresetName = TEXT("A_Basic");
+    Face->PresetName = TEXT("Blink_Basic_1");
     Face->RegisterComponent();
     Face->RegisterAllComponentTickFunctions(true);
     Face->BeginPlay();

@@ -5,10 +5,7 @@
 #include "Boss/BossAttributeSet.h"
 #include "Boss/BossGameplayTags.h"
 #include "AbilitySystemComponent.h"
-#include "Combat/Damage/TerDamageTypes.h"
-#include "Combat/GAS/TerGE_Damage.h"
-#include "Combat/GAS/TerGE_PoiseDamage.h"
-#include "Combat/TerCombatGameplayTags.h"
+#include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 
@@ -37,29 +34,14 @@ bool FBossLifecycleTest::RunTest(const FString& Parameters)
 		Boss->DispatchBeginPlay();
 	}
 	TestTrue(TEXT("Boss lifecycle initialized"), Boss->HasActorBegunPlay());
-	auto MakeSpec = [ASC](const TSubclassOf<UGameplayEffect> EffectClass, const FGameplayTag& DataTag, const float Value)
+	auto ApplyDamage = [ASC, Boss](const float HealthDamage, const float PoiseDamage)
 	{
-		FGameplayEffectSpecHandle Spec = ASC->MakeOutgoingSpec(EffectClass, 1.0f, ASC->MakeEffectContext());
-		if (Spec.IsValid())
-		{
-			Spec.Data->SetSetByCallerMagnitude(DataTag, Value);
-		}
-		return Spec;
-	};
-	auto ApplyDamage = [Boss, &MakeSpec](const float HealthDamage, const float PoiseDamage)
-	{
-		FTerCombatHitRequest HitRequest;
-		if (HealthDamage > 0.0f)
-		{
-			HitRequest.DamageSpec = MakeSpec(
-				UTerGE_Damage::StaticClass(), TerCombatGameplayTags::Data_Damage_Fixed, HealthDamage);
-		}
-		if (PoiseDamage > 0.0f)
-		{
-			HitRequest.PoiseDamageSpec = MakeSpec(
-				UTerGE_PoiseDamage::StaticClass(), TerCombatGameplayTags::Data_PoiseDamage, PoiseDamage);
-		}
-		return Boss->ReceiveCombatHit(HitRequest);
+		FTerCombatHitDispatchParams Params;
+		Params.SourceAbilitySystem = ASC;
+		Params.Target = Boss;
+		Params.FixedDamage = HealthDamage;
+		Params.PoiseDamage = PoiseDamage;
+		return FTerCombatHitDispatcher::Dispatch(Params);
 	};
 
 	TestEqual(TEXT("Initial health"), Boss->Attributes->GetHealth(), 1000.0f);
