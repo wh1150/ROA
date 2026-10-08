@@ -193,6 +193,8 @@ private:
 	FRotator GetLeaderFacingRotation() const;
 	FVector GetFollowLocation() const;
 	bool IsInsideFollowHoldArea() const;
+	void UpdateFollowArrival(float DeltaSeconds, const FVector& FollowLocation);
+	void UpdateFollowHover(float DeltaSeconds);
 	FVector GetCurrentInterestLocation() const;
 
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow")
@@ -200,12 +202,26 @@ private:
 
 	/** Half-size of the rear waiting box; centered at FollowOffset X/Z and the player's lateral center. */
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="0.0", Units="cm"))
-	FVector FollowHoldHalfExtent = FVector(80.0f, 180.0f, 35.0f);
+	FVector FollowHoldHalfExtent = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="1.0", Units="cm"))
+	float FollowBrakingDistance = 250.0f;
+
+	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="1.0", Units="cm"))
+	float FollowOvershootDistance = 30.0f;
+
+	/** Visual-only world-space amplitudes; collision and waiting-area checks do not bob. */
+	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="0.0", Units="cm"))
+	FVector FollowHoverAmplitude = FVector(3.0f, 3.0f, 5.0f);
 
 	float FollowSpeed = 700.0f;
 
 	/** Within this horizontal player distance, share their animated heading even while following. */
 	float ShareLeaderFacingDistance = 400.0f;
+
+	/** Smoothly turn toward the player's heading after entering the nearby follow area. */
+	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="0.1"))
+	float FollowFacingInterpSpeed = 1.5f;
 
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="0.0"))
 	float CatchUpSpeed = 520.0f;
@@ -301,6 +317,13 @@ private:
 	FString CoverValidationStatus = TEXT("NO COVER");
 	double CoverInvalidSince = -1.0;
 	FRotator DefaultVisualRelativeRotation = FRotator::ZeroRotator;
+	FVector DefaultVisualRelativeLocation = FVector::ZeroVector;
+	float FollowHoverWeight = 0.0f;
+	enum class EFollowArrivalPhase : uint8 { None, Passing, Returning };
+	EFollowArrivalPhase FollowArrivalPhase = EFollowArrivalPhase::None;
+	FVector FollowArrivalAnchor = FVector::ZeroVector;
+	FVector FollowOvershootGoal = FVector::ZeroVector;
+	float FollowArrivalElapsed = 0.0f;
 	float InterestOrbitAngle = 0.0f;
 	float CurrentInterestHeight = 0.0f;
 	float CoverPeekSide = 0.0f;

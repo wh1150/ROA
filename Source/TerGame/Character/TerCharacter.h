@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AbilitySystemInterface.h"
+#include "Combat/Damage/TerDamageable.h"
 #include "ModularCharacter.h"
 #include "TerCharacter.generated.h"
 
@@ -12,6 +13,10 @@ class UTerComboComponent;
 class UTerCameraComponent;
 class UTerLockOnComponent;
 class UTerAttackTraceComponent;
+class UTerAttackAreaComponent;
+class UTerDamageReceiverComponent;
+class UTerPoiseComponent;
+class UTerCombatComponent;
 class UInputAction;
 struct FInputActionValue;
 
@@ -20,7 +25,7 @@ struct FInputActionValue;
  * this character becomes its avatar while possessed.
  */
 UCLASS()
-class TERGAME_API ATerCharacter : public AModularCharacter, public IAbilitySystemInterface
+class TERGAME_API ATerCharacter : public AModularCharacter, public IAbilitySystemInterface, public ITerDamageable
 {
 	GENERATED_BODY()
 
@@ -30,6 +35,10 @@ public:
 	//~IAbilitySystemInterface
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	//~End of IAbilitySystemInterface
+
+	//~ITerDamageable
+	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
+	//~End of ITerDamageable
 
 	UFUNCTION(BlueprintPure, Category="Ter|AbilitySystem")
 	UTerAbilitySystemComponent* GetTerAbilitySystemComponent() const;
@@ -47,7 +56,19 @@ public:
 	UTerAttackTraceComponent* GetAttackTraceComponent() const { return AttackTraceComponent; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
+	UTerAttackAreaComponent* GetAttackAreaComponent() const { return AttackAreaComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerLockOnComponent* GetLockOnComponent() const { return LockOnComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Combat")
+	UTerDamageReceiverComponent* GetDamageReceiverComponent() const { return DamageReceiverComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Combat")
+	UTerPoiseComponent* GetPoiseComponent() const { return PoiseComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Combat")
+	UTerCombatComponent* GetCombatComponent() const { return CombatComponent; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Camera")
 	UTerCameraComponent* GetTerCameraComponent() const { return CameraComponent; }
@@ -68,7 +89,19 @@ private:
 	TObjectPtr<UTerAttackTraceComponent> AttackTraceComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerAttackAreaComponent> AttackAreaComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerLockOnComponent> LockOnComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerDamageReceiverComponent> DamageReceiverComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerPoiseComponent> PoiseComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerCombatComponent> CombatComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Camera", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerCameraComponent> CameraComponent;

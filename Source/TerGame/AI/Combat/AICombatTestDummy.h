@@ -4,6 +4,7 @@
 #include "Engine/HitResult.h"
 #include "AbilitySystemInterface.h"
 #include "AbilitySystemComponent.h"
+#include "Combat/Damage/TerDamageable.h"
 #include "AICombatTestDummy.generated.h"
 
 class UBoxComponent;
@@ -12,9 +13,9 @@ class UTextRenderComponent;
 class UAIAttackTraceComponent;
 class UAbilitySystemComponent;
 
-// Observes boss GE delivery; only this debug actor calculates its own test HP.
+// Observes boss CombatHit delivery; only this debug actor calculates its own test HP.
 UCLASS(Blueprintable)
-class TERGAME_API AAICombatTestDummy : public AActor, public IAbilitySystemInterface
+class TERGAME_API AAICombatTestDummy : public AActor, public IAbilitySystemInterface, public ITerDamageable
 {
 	GENERATED_BODY()
 
@@ -22,6 +23,7 @@ public:
 	AAICombatTestDummy();
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override { return AbilitySystem; }
+	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat Test")
 	TObjectPtr<UAbilitySystemComponent> AbilitySystem;

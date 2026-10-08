@@ -1,13 +1,13 @@
 #include "Companion/Scan/TerScanComponent.h"
 
 #include "Companion/Scan/TerScannableComponent.h"
+#include "UI/Scan/TerScanMarkerWidget.h"
 #include "Companion/TerSuget.h"
 #include "CollisionQueryParams.h"
 #include "Camera/CameraComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "DrawDebugHelpers.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
@@ -21,6 +21,13 @@ UTerScanComponent::UTerScanComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
+
+	// Preserve the previous quadratic ease-in as editable inline keys and tangents.
+	FRichCurveKey StartKey(0.0f, 0.0f, 0.0f, 0.0f, RCIM_Cubic);
+	FRichCurveKey EndKey(1.0f, 1.0f, 2.0f, 2.0f, RCIM_Cubic);
+	StartKey.TangentMode = RCTM_User;
+	EndKey.TangentMode = RCTM_User;
+	ScanOrbitGrowCurve.GetRichCurve()->SetKeys({StartKey, EndKey});
 
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> WaveMaterial(
 		TEXT("/Game/Ter/Companion/Scan/M_ScanSurface.M_ScanSurface"));
@@ -60,6 +67,24 @@ bool UTerScanComponent::PulseScan(APlayerController* RequestingPlayer)
 	NextResultIndex = 0;
 	bTargetsCompleted = false;
 	ActiveRequestingPlayer = RequestingPlayer;
+	if (MarkerWidget && MarkerWidget->GetOwningPlayer() != RequestingPlayer)
+	{
+		MarkerWidget->ClearMarkers();
+		MarkerWidget->RemoveFromParent();
+		MarkerWidget = nullptr;
+	}
+	if (!MarkerWidget)
+	{
+		MarkerWidget = CreateWidget<UTerScanMarkerWidget>(RequestingPlayer);
+		if (MarkerWidget)
+		{
+			MarkerWidget->AddToPlayerScreen(20);
+		}
+	}
+	if (MarkerWidget)
+	{
+		MarkerWidget->ClearMarkers();
+	}
 	PendingResults = GatherScanResults(RequestingPlayer);
 	RevealedResults.Reset(PendingResults.Num());
 	bScanActive = true;
@@ -71,6 +96,12 @@ bool UTerScanComponent::PulseScan(APlayerController* RequestingPlayer)
 void UTerScanComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	CancelScan();
+	if (MarkerWidget)
+	{
+		MarkerWidget->ClearMarkers();
+		MarkerWidget->RemoveFromParent();
+		MarkerWidget = nullptr;
+	}
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -191,8 +222,11 @@ void UTerScanComponent::CreateWaveVisualization()
 	}
 
 	ActiveScanMaterial = UMaterialInstanceDynamic::Create(ScanSurfaceMaterial, this);
+	ActiveScanMaterial->SetVectorParameterValue(TEXT("StampOrigin"), FLinearColor(ScanOrigin));
 	if (APawn* Pawn = ActiveRequestingPlayer->GetPawn())
 	{
+		// Freeze the cylinder center at launch so stamped lines stay on their original surfaces.
+		ActiveScanMaterial->SetVectorParameterValue(TEXT("StampOrigin"), FLinearColor(Pawn->GetActorLocation()));
 		TInlineComponentArray<UMeshComponent*> Meshes(Pawn);
 		for (UMeshComponent* Mesh : Meshes)
 		{
@@ -214,42 +248,84 @@ void UTerScanComponent::CreateWaveVisualization()
 	{
 		if (APawn* Pawn = ActiveRequestingPlayer->GetPawn())
 		{
-			ActiveOrbitMesh = NewObject<UStaticMeshComponent>(Pawn);
-			ActiveOrbitMesh->SetStaticMesh(OrbitBandMesh);
-			ActiveOrbitMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			ActiveOrbitMesh->SetGenerateOverlapEvents(false);
-			ActiveOrbitMesh->SetCastShadow(false);
-			ActiveOrbitMesh->SetOnlyOwnerSee(true);
-			ActiveOrbitMesh->SetupAttachment(Suget->GetSugetMesh(), TEXT("Body"));
-			ActiveOrbitMesh->SetAbsolute(false, true, true);
-			ActiveOrbitMesh->SetWorldScale3D(FVector(ScanOrbitRadius / 50.0f, ScanOrbitRadius / 50.0f,
-				ScanOrbitHeight / 100.0f));
-			ActiveOrbitMaterial = UMaterialInstanceDynamic::Create(ScanOrbitMaterial, this);
-			ActiveOrbitMesh->SetMaterial(0, ActiveOrbitMaterial);
-			ActiveOrbitMesh->RegisterComponent();
+			const float GrowthScale = GetOrbitGrowthScale();
+			for (int32 Index = 0; Index < 3; ++Index)
+			{
+				UMaterialInstanceDynamic* OrbitMaterial = UMaterialInstanceDynamic::Create(ScanOrbitMaterial, this);
+				OrbitMaterial->SetScalarParameterValue(TEXT("SolidBand"), static_cast<float>(Index));
+				UStaticMeshComponent* ActiveOrbitMesh = NewObject<UStaticMeshComponent>(Pawn);
+				ActiveOrbitMesh->SetStaticMesh(OrbitBandMesh);
+				ActiveOrbitMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				ActiveOrbitMesh->SetGenerateOverlapEvents(false);
+				ActiveOrbitMesh->SetCastShadow(false);
+				ActiveOrbitMesh->SetOnlyOwnerSee(true);
+				// 255 is reserved for orbit lines, outside the target outline style range.
+				ActiveOrbitMesh->SetRenderCustomDepth(true);
+				ActiveOrbitMesh->SetCustomDepthStencilValue(255);
+				ActiveOrbitMesh->SetupAttachment(Suget->GetSugetMesh(), TEXT("Body"));
+				ActiveOrbitMesh->SetAbsolute(false, true, true);
+				const float Height = Index == 0 ? ScanOrbitHeight : ScanOrbitHeight * 0.30f;
+				const float Radius = ScanOrbitRadius * (Index == 0 ? 1.0f : (Index == 1 ? 0.85f : 0.95f));
+				const float Offset = Index == 0 ? 0.0f : (Index == 1 ? 1.0f : -1.0f) * ScanOrbitHeight * 0.8f;
+				ActiveOrbitMesh->SetRelativeLocation(FVector(0.0f, 0.0f, Offset));
+				ActiveOrbitMesh->SetWorldScale3D(FVector(Radius * GrowthScale / 50.0f, Radius * GrowthScale / 50.0f,
+					Height / 100.0f));
+				ActiveOrbitMesh->SetMaterial(0, OrbitMaterial);
+				ActiveOrbitMesh->RegisterComponent();
+				ActiveOrbitMeshes.Add(ActiveOrbitMesh);
+				ActiveOrbitMaterials.Add(OrbitMaterial);
+			}
 		}
 	}
 	UpdateWaveVisualization();
 }
 
+float UTerScanComponent::GetOrbitGrowthScale() const
+{
+	return FMath::Max(0.0f, ScanOrbitGrowCurve.GetRichCurveConst()->Eval(ScanElapsed));
+}
+
 void UTerScanComponent::UpdateWaveVisualization()
 {
-	if (IsValid(ActiveOrbitMesh))
+	if (!ActiveOrbitMeshes.IsEmpty())
 	{
 		if (ScanElapsed >= 2.4f)
 		{
-			ActiveOrbitMesh->DestroyComponent();
-			ActiveOrbitMesh = nullptr;
-			ActiveOrbitMaterial = nullptr;
+			for (UStaticMeshComponent* Mesh : ActiveOrbitMeshes)
+			{
+				if (IsValid(Mesh))
+				{
+					Mesh->DestroyComponent();
+				}
+			}
+			ActiveOrbitMeshes.Reset();
+			ActiveOrbitMaterials.Reset();
 		}
 		else
 		{
-			// Negative yaw turns counterclockwise when viewed from above in Unreal's coordinates.
-			ActiveOrbitMesh->SetWorldRotation(FRotator(0.0f, -18.0f * ScanElapsed, 0.0f));
-			const float Growth = FMath::Lerp(0.85f, 1.0f, FMath::Clamp(ScanElapsed / 0.18f, 0.0f, 1.0f));
-			ActiveOrbitMesh->SetWorldScale3D(FVector(ScanOrbitRadius * Growth / 50.0f,
-				ScanOrbitRadius * Growth / 50.0f, ScanOrbitHeight / 100.0f));
-			ActiveOrbitMaterial->SetScalarParameterValue(TEXT("OrbitElapsed"), ScanElapsed);
+			const float GrowthScale = GetOrbitGrowthScale();
+			// Hold 0.3s, turn 180 degrees over 0.15s, hold 0.3s, then reverse 180 degrees over 0.15s.
+			const float OrbitAngle = 180.0f * FMath::Clamp((ScanElapsed - 0.3f) / 0.15f, 0.0f, 1.0f)
+				- 180.0f * FMath::Clamp((ScanElapsed - 0.75f) / 0.15f, 0.0f, 1.0f);
+			for (int32 Index = 0; Index < ActiveOrbitMeshes.Num(); ++Index)
+			{
+				UStaticMeshComponent* Mesh = ActiveOrbitMeshes[Index];
+				if (!IsValid(Mesh))
+				{
+					continue;
+				}
+				// The lower data band keeps its original constant forward rotation.
+				// The center holds until 1.2s, then turns forward at 1200 degrees/s until 1.9s.
+				const float CenterFinishAngle = 1200.0f * FMath::Clamp(ScanElapsed - 1.2f, 0.0f, 0.7f);
+				const float Yaw = Index == 2 ? 18.0f * ScanElapsed
+					: (Index == 0 ? -OrbitAngle - CenterFinishAngle : OrbitAngle);
+				Mesh->SetWorldRotation(FRotator(0.0f, Yaw, 0.0f));
+				const float Height = Index == 0 ? ScanOrbitHeight : ScanOrbitHeight * 0.30f;
+				const float Radius = ScanOrbitRadius * (Index == 0 ? 1.0f : (Index == 1 ? 0.85f : 0.95f));
+				Mesh->SetWorldScale3D(FVector(Radius * GrowthScale / 50.0f,
+					Radius * GrowthScale / 50.0f, Height / 100.0f));
+				ActiveOrbitMaterials[Index]->SetScalarParameterValue(TEXT("OrbitElapsed"), ScanElapsed);
+			}
 		}
 	}
 	if (!IsValid(ActiveScanMaterial))
@@ -269,7 +345,6 @@ void UTerScanComponent::UpdateWaveVisualization()
 
 void UTerScanComponent::RevealReachedTargets(float CurrentRadius)
 {
-	UWorld* World = GetWorld();
 	while (NextResultIndex < PendingResults.Num() && PendingResults[NextResultIndex].Distance <= CurrentRadius)
 	{
 		const FTerScanResult& Result = PendingResults[NextResultIndex++];
@@ -279,13 +354,11 @@ void UTerScanComponent::RevealReachedTargets(float CurrentRadius)
 		}
 
 		RevealedResults.Add(Result);
-		OnScanTargetRevealed.Broadcast(ActiveRequestingPlayer, Result);
-		if (bShowDebugVisualization && World)
+		if (MarkerWidget)
 		{
-			DrawDebugSphere(World, Result.WorldLocation, 35.0f, 16, FColor::Cyan, false, DebugVisualizationDuration);
-			DrawDebugString(World, Result.WorldLocation + FVector(0.0f, 0.0f, 50.0f),
-				Result.Info.DisplayName.ToString(), nullptr, FColor::Cyan, DebugVisualizationDuration);
+			MarkerWidget->RevealTarget(Result.ScannableComponent, ScanMarkerDuration);
 		}
+		OnScanTargetRevealed.Broadcast(ActiveRequestingPlayer, Result);
 	}
 }
 
@@ -299,12 +372,15 @@ void UTerScanComponent::FinishScan()
 
 void UTerScanComponent::CancelScan()
 {
-	if (IsValid(ActiveOrbitMesh))
+	for (UStaticMeshComponent* Mesh : ActiveOrbitMeshes)
 	{
-		ActiveOrbitMesh->DestroyComponent();
+		if (IsValid(Mesh))
+		{
+			Mesh->DestroyComponent();
+		}
 	}
-	ActiveOrbitMesh = nullptr;
-	ActiveOrbitMaterial = nullptr;
+	ActiveOrbitMeshes.Reset();
+	ActiveOrbitMaterials.Reset();
 	for (int32 Index = 0; Index < ScanCharacterMeshes.Num(); ++Index)
 	{
 		if (UMeshComponent* Mesh = ScanCharacterMeshes[Index].Get())
@@ -319,7 +395,8 @@ void UTerScanComponent::CancelScan()
 	if (IsValid(ActiveScanCamera) && IsValid(ActiveScanMaterial))
 	{
 		ActiveScanCamera->RemoveBlendable(ActiveScanMaterial);
-		ActiveScanCamera->SetPostProcessBlendWeight(PreviousPostProcessBlendWeight);
+		ActiveScanCamera->SetPostProcessBlendWeight(MarkerWidget && MarkerWidget->HasMarkers() ?
+			1.0f : PreviousPostProcessBlendWeight);
 	}
 	ActiveScanMaterial = nullptr;
 	ActiveScanCamera = nullptr;

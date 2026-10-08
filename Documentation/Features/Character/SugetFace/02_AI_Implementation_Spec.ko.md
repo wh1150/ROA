@@ -706,3 +706,105 @@ ATerSuget은 더 이상 얼굴 메시를 생성하거나 Emotion index 머티리
 ## 2026-10-07 상황별 표정 이름 연결
 
 FTerSugetPresentation.ExpressionName을 추가했다. SetPresentationState는 몸체 애니메이션 적용 후 소유 액터의 기존 UTerSugetFaceComponent를 찾아 SetExpressionByName을 한 번 요청한다. 보간·진입 연출은 Face의 기존 정책을 따른다. 같은 상황을 반복 평가하는 Tick과 조사 중 몸체 애니메이션 교체는 표정을 재요청하지 않는다. 별도 인사 표정은 자동 지정하지 않는다.
+
+
+## 2026-10-07 아틀라스 얼굴과 감정 루프
+
+FTerSugetEyeSettings.AtlasFrame은 좌우 눈 트랙에 저장되는 정수이며 BlendEyes는 Alpha=1에서만 목표 프레임으로 교체한다. 라이브러리의 bUseTextureAtlas는 렌더 경로를 선택한다. WriteAtlasParameters는 행·열/텍셀/기준 크기와 클램프한 프레임 번호를 MID에 전달한다. AtlasMaterial은 Surface 전용이다. 누락된 텍스처는 AtlasVisible=0으로 숨긴다. 셀 내부 반 텍셀 클램프와 mip0 샘플링으로 인접 칸 유입을 막는다.
+
+FTerSugetFaceExpression.LoopAnimation은 동일 라이브러리의 애니메이션이어야 한다. CompleteExpression은 고정 최종 포즈를 EntryStartPose에 저장하고 루프를 시작한 후 완료를 한 번 통지한다. Tick은 Fmod로 여러 주기의 긴 프레임도 래핑한다. 루프와 Entry 플래그를 구분하여 반복 요청/수동 재생/직접 눈 편집/Stop/EndPlay에서 이전 루프 상태를 남기지 않는다. 루프 중 Blink는 현재 루프 평가 포즈를 복사하고 루프 평가를 잠시 제외한다. 수동 얼굴 애니메이션은 기존 단발 정책을 유지한다.
+
+전용 setup_face_atlas.py는 새 Atlas 폴더에 머티리얼과 독립 샘플 라이브러리·Base 루프를 생성한다. 기존 에셋이 있으면 덮어쓰지 않고 중단한다. 기존 컨투어/백업/봇 BP를 자동 전환하지 않는다. 샘플 Base 루프는 자체 Closed 프레임을 사용하므로 자동 깜빡임을 꺼 두었다.
+
+
+## 2026-10-07 렌더 방식별 Details 분리
+
+라이브러리 전용 속성은 EditCondition + EditConditionHides를 사용한다. 중첩 Eye 구조체는 TerSugetEyeSettings 프로퍼티 커스터마이징으로 소유 Library 또는 Face.PoseLibrary를 확인해 ContourPoints/AtlasFrame 행 표시를 결정한다. 행 visibility는 현재 모드를 읽으므로 모드 변경 후에도 갱신되며 서로 다른 모드의 다중 선택에서는 양쪽 항목을 허용한다. 컴포넌트 FaceMaterial은 UsesTextureAtlas() EditCondition으로 제어한다. 값과 런타임 렌더 경로는 변경하지 않는다.
+
+
+## 2026-10-07 전환·눈 수치 커브 편집
+
+FTerSugetFaceKey/FTerSugetPoseValue에 TransitionCurve를 추가하고 ETerSugetFaceBlend::Curve는 정규화 구간 시간을 CurveFloat로 매핑한다. 보간 Alpha는 0~1로 제한하며 아틀라스 인덱스는 Alpha와 무관하게 다음 키 시각까지 유지한다.
+
+FTerSugetEyeAnimationCurves의 고정 5개 FRichCurve는 순서대로 CenterX/Y, HalfSizeX/Y, Rotation이다. UTerSugetFaceAnimation의 LeftCurves/RightCurves는 직렬화만 하고 편집은 Sequencer에서 수행한다. 키 없는 채널은 영향이 없고 유효 수치만 포즈 위에 적용한다. 런타임에는 MovieScene 의존성이 없다.
+
+얼굴 편집기 전용 USequencerSettings의 KeepPlayRangeInSectionBounds는 false다. 수치 커브 편집 시 마지막 키까지 재생 범위가 자동 축소되는 것을 막고, 명시적인 Duration을 유지한다. 다른 Sequencer 편집기의 설정은 변경하지 않는다.
+
+UTerSugetPoseSection은 포즈 채널과 표준 FMovieSceneFloatChannel 5개를 같은 무한 섹션의 채널 프록시에 등록한다. MakeSequence/ReadSequence는 초↔24000fps 프레임 키·탄젠트 기울기를 변환하고 가중 길이·보간/탄젠트 모드·외삽을 보존한다. 프레임 정밀도와 탄젠트 부동소수점 오차는 재로딩 시 변경으로 취급하지 않는다. 잘못된 수치/시간/포즈가 있으면 전체 저장을 거부한다.
+
+기존 ObjectModified 트랜잭션 경로로 수치 키의 Undo/Redo도 원본 에셋에 반영된다. Duration 직접 변경은 포즈·수치 키의 시간을 비례 조절하고 기울기/가중 핸들 길이도 시간 축 변경에 맞춘다. 전환 커브의 정규화 시간은 변경하지 않는다.
+
+
+## 2026-10-08 고정 커브 패널과 중복 UI 제거
+
+STerSugetFaceEditor는 가변 세로 Splitter 안에 상단 작업영역과 하단 Sequencer를 배치한다. 상단 작업영역의 네 열은 PoseDetails, ContourEdit, Preview, PoseList/AnimationList다. 목록에서 에셋을 선택하며 기존 라이브러리 Details가 Expressions/Poses 편집의 유일한 설정 원천이다. 삭제된 상단 UI 전용 콜백과 추가 눈 미리보기는 제거했다.
+
+원인: 임베디드 Sequencer에는 ToolkitHost가 없어 FCurveEditorExtension::CreateCurveEditor가 기본 팝업 모델을 만들 수 없다. 따라서 별도 ToolkitHost나 커스텀 커브 렌더러 대신 공개 ISequencerChannelInterface::CreateCurveEditorModel_Raw를 사용한다. STerSugetFaceSequencer의 FCurveEditor/SCurveEditorPanel은 같은 작업용 Sequence의 선택된 FMovieSceneFloatChannel을 편집한다. CurveEditor 모듈만 의존성에 추가했다.
+
+좌우 5개 채널을 드롭다운으로 선택하고 모델 변경은 OnCurveModified → NotifyMovieSceneDataChanged → 기존 ReadSequence/OnChanged로 전달한다. 기존 ObjectModified 트랜잭션 연동으로 원본 에셋도 Undo된다. 시퀀스 교체 시 모델을 다시 연결하며, 종료 시 커브 모델을 먼저 제거한다. 현재 시각 키 추가는 시간 범위를 제한하고, 빈 채널은 PreviewPose 속성에서 현재 값을 읽어 초기화한다. 런타임 평가·에셋 포맷은 변경하지 않는다.
+
+드롭다운으로 선택된 모델은 PinCurve로 활성화한다. SCurveEditorPanel은 트리 선택 또는 핀된 커브가 없으면 입력을 덮는 안내 오버레이를 표시하므로 모델 등록만으로는 충분하지 않다. 전체 보기의 시간축은 0~Duration이다.
+
+
+## 2026-10-08 키별 내장 포즈 전환 커브
+
+이전 고정 수치 커브 UI는 요구 해석 오류로 교체했다. STerSugetFaceSequencer는 FSequencerSelection::KeySelection.OnChanged를 구독하고 FChannelModel의 Section/Channel 및 FKeyHandle로 선택된 포즈 키를 찾는다. 포즈 키 하나와 그 다음 키가 있을 때만 전환 모델을 표시한다. 키 이동/삭제/배열 재정렬은 핸들로 다시 조회한다.
+
+FTerSugetFaceKey와 FTerSugetPoseValue의 UPROPERTY FRichCurve TransitionBlend는 키별 값 데이터다. MakeSequence/ReadSequence가 모든 탄젠트·가중치를 그대로 복사/비교한다. 런타임 Curve 모드는 내장 커브 → 기존 외부 CurveFloat → 선형 순으로 평가한다. 정규화 시간축이므로 Duration 변경 시 전환 커브의 X는 변경하지 않는다.
+
+패널은 안정적인 멤버 EditingTransition 복사본을 FRichCurveEditorModelRaw에 연결한다. 모델 Owner는 원본 키가 있는 Section이므로 편집 전 Modify가 기존 ObjectModified 경로에서 원본 Animation도 트랜잭션에 기록한다. OnCurveModified에서 검증 후 키의 TransitionBlend/Blend를 갱신하고 외부 에셋 참조를 해제한 뒤 기존 저장/미리보기 콜백을 호출한다. 외부 에셋 자체는 변경하지 않는다. bEditingTransition으로 이벤트 도중 모델 재생성을 막는다. 모델의 X 입력은 0~1로 제한하고 비유한 값은 원본에 쓰지 않는다.
+
+선택만으로 Smooth/Linear/Hold의 미리보기 커브를 만들며 원본 데이터는 수정하지 않는다. 기본 네이티브 커브 모델과 툴바를 재사용하고, 트리 선택 없이도 편집되도록 모델을 PinCurve한다. 마지막 키/다중 선택/다른 채널 선택에는 그래프 대신 안내한다. 기존 LeftCurves/RightCurves 데이터와 평가 경로는 호환성을 위해 보존한다.
+
+## 2026-10-08 포즈·애니메이션 이름 마이그레이션
+
+포즈 키는 FText가 아니라 `TMap<FName, FTerSugetFacePreset>`의 FName이다. 이름 변경 시
+Expressions.FinalPose, 모든 애니메이션 LeftKeys/RightKeys.PoseName, BP와 배치된 Face의
+BlinkPoses를 함께 갱신한다. Expressions 맵의 공개 키는 유지한다.
+애니메이션은 파일 이동 대신 Unreal AssetTools.rename_assets로 변경하여 UObject 참조를 갱신한다.
+C++ FTerSugetBlinkPoses 기본값 및 기존 테스트의 포즈/에셋 이름도 새 규칙을 사용한다.
+
+### 포즈 이름 대응표
+
+| 모드 | 이전 | 변경 후 |
+| --- | --- | --- |
+| contour | A_Basic | Blink_Basic_1 |
+| contour | B_ClosingDrop | Blink_ClosingDrop_2 |
+| contour | C_Closed | Blink_Closed_3 |
+| contour | D_OpeningMound | Blink_OpeningMound_4 |
+| contour | E_OpeningDrop | Blink_OpeningDrop_5 |
+| contour | F_Oval | Blink_Oval_6 |
+| contour | Smile | Smile_Final_2 |
+| contour | Smile_Transition | Smile_Transition_1 |
+| contour | Sad_Transition | Sad_Transition_1 |
+| contour | Sad_Full | Sad_Full_2 |
+| contour | Sad_Small | Sad_Small_3 |
+| contour | A_Surprise | Surprise_Basic_1 |
+| contour | B_Surprise | Surprise_Variant_2 |
+| contour | A_Cry | Cry_Basic_1 |
+| contour | B_Cry | Cry_Variant_2 |
+| contour | C_Cry | Cry_Variant_3 |
+| atlas | Base | Blink_Basic_1 |
+| atlas | Closed | Blink_Closed_3 |
+| atlas | Smile | Smile_Final_2 |
+| atlas | Angry | Angry_Final_1 |
+| atlas | Sad | Sad_Final_1 |
+| atlas | Surprise | Surprise_Basic_1 |
+| atlas | Suspicious | Suspicious_Final_1 |
+| atlas | Transition | Transition_Basic_1 |
+
+### 애니메이션 이름 대응표
+
+| 이전 | 변경 후 |
+| --- | --- |
+| DA_SugetContourBlink | DAC_SugetBlink |
+| DA_SugetContourSad | DAC_SugetSad |
+| DA_SugetContourSmile | DAC_SugetSmile |
+| DA_SugetAtlasBlink | DAA_SugetBlink |
+| DA_SugetEntryBase | DAC_SugetEntryBase |
+| DA_SugetEntryCry | DAC_SugetEntryCry |
+| DA_SugetEntrySad | DAC_SugetEntrySad |
+| DA_SugetEntrySmile | DAC_SugetEntrySmile |
+| DA_SugetEntrySurprise | DAC_SugetEntrySurprise |
+| DA_SugetLoopCry | DAC_SugetLoopCry |
+| DA_SugetLoopSurprise | DAC_SugetLoopSurprise |

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "GameFramework/CharacterMovementComponent.h"
+#include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "GameplayTagContainer.h"
 #include "TerCharacterMovementComponent.generated.h"
 
@@ -50,7 +50,7 @@ struct TERGAME_API FTerLocomotionInputState
 
 /** Applies the GASP locomotion policy before CharacterMovement consumes input. */
 UCLASS()
-class TERGAME_API UTerCharacterMovementComponent : public UCharacterMovementComponent
+class TERGAME_API UTerCharacterMovementComponent : public UTerGroundingCharacterMovementComponent
 {
 	GENERATED_BODY()
 
@@ -70,6 +70,8 @@ public:
 	void SetAimRequested(bool bRequested);
 	void BeginAttackRotation() { bAttackRotationAllowed = true; }
 	void EndAttackRotation() { bAttackRotationAllowed = false; }
+	void BeginAttackRotationWindow() { bAttackRotationWindowActive = true; }
+	void EndAttackRotationWindow() { bAttackRotationWindowActive = false; }
 	bool StartDash(const FVector& Direction, float Speed, float Duration, const UCurveFloat* SpeedCurve);
 	void EndDash(bool bRequestSprint);
 
@@ -156,6 +158,7 @@ private:
 	int32 UsedDashCharges = 0;
 	float DashRechargeTimeRemaining = 0.0f;
 	bool bAttackRotationAllowed = false;
+	bool bAttackRotationWindowActive = false;
 	FVector DashDirection = FVector::ZeroVector;
 	FVector2D DashLocalDirection = FVector2D::ZeroVector;
 	float DashBaseSpeed = 0.0f;

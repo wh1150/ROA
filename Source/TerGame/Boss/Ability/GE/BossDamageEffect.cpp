@@ -2,13 +2,10 @@
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
 
-UE_DEFINE_GAMEPLAY_TAG(TAG_Ter_Combat_Data_Damage, "Ter.Combat.Data.Damage");
-UE_DEFINE_GAMEPLAY_TAG(TAG_Ter_Combat_State_PerfectGuard, "Ter.Combat.State.PerfectGuard");
-
 UBossDamageEffect::UBossDamageEffect()
 {
 	DurationPolicy = EGameplayEffectDurationType::Instant;
-	DamageSetByCallerTag = TAG_Ter_Combat_Data_Damage;
+	DamageSetByCallerTag = TerCombatGameplayTags::Data_Damage_Fixed;
 }
 
 bool UBossDamageLibrary::ApplyDamage(UAbilitySystemComponent* SourceASC, AActor* Target, const FHitResult& Hit,
@@ -24,7 +21,7 @@ bool UBossDamageLibrary::ApplyDamage(UAbilitySystemComponent* SourceASC, AActor*
 	}
 	UAbilitySystemComponent* TargetASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Target);
 	if (!TargetASC
-		|| (bCanBeGuarded && TargetASC->HasMatchingGameplayTag(TAG_Ter_Combat_State_PerfectGuard))) { return false; }
+		|| (bCanBeGuarded && TargetASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_PerfectGuard))) { return false; }
 	FGameplayEffectContextHandle Context = SourceASC->MakeEffectContext();
 	Context.AddHitResult(Hit);
 	const FGameplayEffectSpecHandle Spec = SourceASC->MakeOutgoingSpec(DamageEffect, 1.0f, Context);

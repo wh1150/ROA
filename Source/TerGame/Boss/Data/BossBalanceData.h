@@ -48,7 +48,10 @@ struct TERGAME_API FBossPatternBalanceTableRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(SheetOptional)) FGameplayTag CategoryTag;
 	// 동일 패턴의 각 타격에 적용한다. 범위에서 누락되지 않도록 필수 열이다.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float Damage = 0.0f;
+	// 동일 패턴의 각 타격에 적용하는 강인도 피해다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float PoiseDamage = 0.0f;
 	// 열이 없으면 연결된 GA의 수동 설정을 보존한다.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="-1", SheetOptional)) float TrackingTurnSpeed = -1.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", ClampMax="180", SheetOptional)) float TrackingMaxAngle = 60.0f;
+
 };

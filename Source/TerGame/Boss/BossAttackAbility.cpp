@@ -4,6 +4,7 @@
 #include "Boss/BossAIController.h"
 #include "Boss/BossGameplayTags.h"
 #include "Boss/BossPatternData.h"
+#include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
 #include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
@@ -16,12 +17,10 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
 #include "AI/Combat/AIAttackTraceComponent.h"
-#include "Boss/Ability/GE/BossDamageEffect.h"
 
 UBossAttackAbility::UBossAttackAbility()
 {
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::ServerOnly;
-	DamageEffect = UBossDamageEffect::StaticClass();
 	ActivationOwnedTags.AddTag(BossGameplayTags::State_Attacking);
 	ActivationBlockedTags.AddTag(BossGameplayTags::State_Staggered);
 	ActivationBlockedTags.AddTag(BossGameplayTags::State_Dead);
@@ -296,7 +295,7 @@ void UBossAttackAbility::StartAttackMontage()
 
 void UBossAttackAbility::HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded)
 {
-	if (IsActive() && !bEndingAttack && AttackPhase != EBossAttackPhase::Recovery)
+	if (IsActive() && !bEndingAttack && AttackPhase != EBossAttackPhase::Recovery && Hit.GetActor())
 	{
 		OnAttackTraceHit(Hit, HitId, bCanBeGuarded);
 		// BP may cancel the attack while resolving contact.
@@ -305,8 +304,17 @@ void UBossAttackAbility::HandleAttackTraceHit(const FHitResult& Hit, FName HitId
 		const UBossPatternData* Pattern = Spec ? Cast<UBossPatternData>(Spec->SourceObject.Get()) : nullptr;
 		if (Pattern)
 		{
-			UBossDamageLibrary::ApplyDamage(GetAbilitySystemComponentFromActorInfo(), Hit.GetActor(), Hit,
-				Pattern->Damage, bCanBeGuarded, DamageEffect);
+			ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
+			FTerCombatHitDispatchParams Params;
+			Params.SourceAbilitySystem = GetAbilitySystemComponentFromActorInfo();
+			Params.Target = Hit.GetActor();
+			Params.HitResult = Hit;
+			Params.HitId = HitId;
+			Params.AttackDirection = Boss ? Hit.GetActor()->GetActorLocation() - Boss->GetActorLocation() : FVector::ZeroVector;
+			Params.bCanBeGuarded = bCanBeGuarded;
+			Params.FixedDamage = Pattern->Damage;
+			Params.PoiseDamage = Pattern->PoiseDamage;
+			FTerCombatHitDispatcher::Dispatch(Params);
 		}
 	}
 }

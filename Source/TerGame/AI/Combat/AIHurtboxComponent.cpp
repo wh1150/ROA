@@ -1,5 +1,7 @@
 #include "AIHurtboxComponent.h"
 
+#include "Physics/TerPhysics.h"
+
 UAIHurtboxComponent::UAIHurtboxComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -9,9 +11,9 @@ UAIHurtboxComponent::UAIHurtboxComponent(const FObjectInitializer& ObjectInitial
 	SetCanEverAffectNavigation(false);
 	SetSimulatePhysics(false);
 	SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-	SetCollisionObjectType(ECC_GameTraceChannel6);
+	SetCollisionObjectType(TerObjectType::Enemy);
 	SetCollisionResponseToAllChannels(ECR_Ignore);
-	SetCollisionResponseToChannel(ECC_GameTraceChannel7, ECR_Overlap);
+	SetCollisionResponseToChannel(TerObjectType::Attack, ECR_Overlap);
 }
 
 EAIHitRegion UAIHurtboxComponent::GetHitRegion(const FHitResult& Hit)

@@ -2,6 +2,9 @@
 
 #include "GameFramework/Character.h"
 #include "AbilitySystemInterface.h"
+#include "Combat/Component/TerCombatComponent.h"
+#include "Combat/Damage/TerDamageable.h"
+#include "Boss/BossArmorComponent.h"
 #include "GameplayAbilitySpec.h"
 #include "Engine/DataTable.h"
 #include "BossBaseCharacter.generated.h"
@@ -13,20 +16,23 @@ class UBossPatternSelectorComponent;
 class UBossPatternData;
 class UMotionWarpingComponent;
 class UAIAttackTraceComponent;
-class UBossArmorComponent;
+class UTerDamageReceiverComponent;
+class UTerPoiseComponent;
+class UTerTargetInfoComponent;
 struct FBossBalanceTableRow;
 struct FOnAttributeChangeData;
 struct FAbilityEndedData;
 
 // 보스 한 개체의 생명주기와 GAS를 소유한다. 모델/패턴은 파생 BP에서 설정한다.
 UCLASS(Abstract, Blueprintable)
-class TERGAME_API ABossBaseCharacter : public ACharacter, public IAbilitySystemInterface
+class TERGAME_API ABossBaseCharacter : public ACharacter, public IAbilitySystemInterface, public ITerDamageable
 {
 	GENERATED_BODY()
 
 public:
-	ABossBaseCharacter();
+	ABossBaseCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
+	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -49,8 +55,24 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
 	TObjectPtr<UBossArmorComponent> Armor;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
+	TObjectPtr<UTerDamageReceiverComponent> DamageReceiverComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
+	TObjectPtr<UTerPoiseComponent> PoiseComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
+	TObjectPtr<UTerCombatComponent> CombatComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|UI")
+	TObjectPtr<UTerTargetInfoComponent> TargetInfo;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
 	TObjectPtr<UTerAbilitySet> InitialAbilitySet;
+
+	/** 장갑 HUD에 반영할 Armor List 인덱스입니다. -1이면 첫 번째 장갑을 사용합니다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|UI", meta=(ClampMin="-1"))
+	int32 ArmorHUDBindingIndex = INDEX_NONE;
 
 	// 보스별 공통 수치는 DT의 한 행에서 읽는다. 미지정이면 기존 BP 값을 사용한다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
@@ -69,10 +91,10 @@ public:
 	TSubclassOf<UGameplayAbility> StaggerAbilityClass;
 
 	UFUNCTION(BlueprintPure, Category="Boss")
-	bool IsDead() const { return bDead; }
+	bool IsDead() const;
 
 	UFUNCTION(BlueprintPure, Category="Boss")
-	bool IsStaggered() const { return bStaggered; }
+	bool IsStaggered() const;
 
 	UFUNCTION(BlueprintPure, Category="Boss")
 	bool IsTrackingAttackTarget() const { return bTrackingAttackTarget; }
@@ -97,22 +119,30 @@ public:
 	bool WasLastPatternCancelled() const { return bLastPatternCancelled; }
 
 private:
-	void OnHealthChanged(const FOnAttributeChangeData& Data);
-	void OnPoiseChanged(const FOnAttributeChangeData& Data);
+	UFUNCTION()
+	void HandleCombatReaction(ETerCombatReaction Reaction, FVector AttackDirection);
+	UFUNCTION()
+	void HandleCombatReactionFinished(ETerCombatReaction Reaction);
+	UFUNCTION()
+	void HandleArmorChanged(EBossArmorType ArmorType, int32 Remaining);
+
 	void OnAbilityEnded(const FAbilityEndedData& Data);
 	void BeginStagger();
 	void Die();
+	void SyncArmorHUD();
+	void SyncHealthHUD();
+	void HandleHealthAttributeChanged(const FOnAttributeChangeData& Data);
+	int32 GetArmorHUDBindingIndex() const;
 
-	FDelegateHandle HealthChangedHandle;
-	FDelegateHandle PoiseChangedHandle;
 	FDelegateHandle AbilityEndedHandle;
+	FDelegateHandle HealthChangedHandle;
+	FDelegateHandle MaxHealthChangedHandle;
 	FGameplayAbilitySpecHandle ActivePatternHandle;
 	FGameplayAbilitySpecHandle ActiveStaggerHandle;
-	bool bDead = false;
-	bool bStaggered = false;
 	bool bTrackingAttackTarget = false;
 	bool bLastPatternCancelled = false;
 	float TrackingTurnSpeed = -1.0f;
 	float TrackingMaxAngle = 180.0f;
 	float TrackingAngleUsed = 0.0f;
+
 };

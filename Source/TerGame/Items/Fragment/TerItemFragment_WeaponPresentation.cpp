@@ -16,9 +16,9 @@ EDataValidationResult UTerItemFragment_WeaponPresentation::ValidateFragment(
 	FDataValidationContext& Context) const
 {
 	(void)OwnerDefinition;
-	if (PresentationMesh.IsNull())
+	if (PresentationActorClass.IsNull())
 	{
-		Context.AddError(LOCTEXT("MissingPresentationMesh", "WeaponPresentation Fragment PresentationMesh must be set."));
+		Context.AddError(LOCTEXT("MissingPresentationActorClass", "WeaponPresentation Fragment PresentationActorClass must be set."));
 		return EDataValidationResult::Invalid;
 	}
 

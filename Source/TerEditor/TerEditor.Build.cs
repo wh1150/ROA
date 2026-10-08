@@ -34,6 +34,7 @@ public class TerEditor : ModuleRules
 			"InputCore",
 			"Sequencer",
 			"SequencerCore",
+			"CurveEditor",
 			"MovieScene",
 			"LevelSequence"
 		});
