@@ -16,7 +16,7 @@ class UCurveFloat;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(
     FTerSugetExpressionPresetChanged, FName, ExpressionName);
 
-// --- 컨투어 얼굴의 표정·애니메이션·깜빡임·시선을 평가하여 봇별 MID에 전달한다.
+// --- 컨투어·아틀라스 얼굴의 표정·애니메이션·깜빡임·시선을 평가하여 봇별 MID에 전달한다.
 UCLASS(ClassGroup = (Ter), meta = (BlueprintSpawnableComponent, DisplayName = "Suget Face (SDF)"))
 class TERGAME_API UTerSugetFaceComponent : public UActorComponent
 {
@@ -50,7 +50,8 @@ class TERGAME_API UTerSugetFaceComponent : public UActorComponent
     FName MaterialSlot = TEXT("MI_EmoRobot_GlassVisor");
 
     // --- BP: 바이저 Surface 머티리얼. 컨투어 포즈는 점 파라미터를 지원하는 머티리얼을 지정한다.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Material")
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face|Material",
+        meta = (EditCondition = "!UsesTextureAtlas()", EditConditionHides))
     TObjectPtr<UMaterialInterface> FaceMaterial;
 
     // --- BP: UV의 가로/세로 길이 비율. 곡면의 비선형 UV 왜곡까지 보정하는 값은 아니다.
@@ -296,6 +297,8 @@ class TERGAME_API UTerSugetFaceComponent : public UActorComponent
 
     // --- 진입 연출은 요청 시 화면을 기준으로 평가하며 끝나면 최종 표정으로 연결한다.
     bool bPlayingExpressionEntry = false;
+    // --- 루프는 고정된 최종 포즈 기준으로 평가하며 깜빡임 동안 재생 시간을 잠시 멈춘다.
+    bool bPlayingExpressionLoop = false;
     bool bHasExpressionRequest = false;
     double LastExpressionRequestTime = 0.0;
     FTerSugetFacePreset EntryStartPose;
@@ -345,6 +348,10 @@ class TERGAME_API UTerSugetFaceComponent : public UActorComponent
 
     // --- 내부 보조 함수 --------------------------------------------------------------------------------
 
+    // --- Details는 현재 라이브러리의 렌더 방식에 해당하는 머티리얼만 노출한다.
+    UFUNCTION()
+    bool UsesTextureAtlas() const;
+
     // --- 모든 표시 레이어를 합성하여 좌우 컨투어·배치·색상 파라미터를 MID에 전달한다.
     void WriteEyeParameters();
 
@@ -359,6 +366,9 @@ class TERGAME_API UTerSugetFaceComponent : public UActorComponent
 
     // --- 최종 포즈 도달을 알리고 다음 자동 깜빡임을 예약한다.
     void CompleteExpression();
+
+    // --- 현재 감정의 루프를 검증하고 시작한다. 수동 Stop은 루프도 종료한다.
+    void StartExpressionLoop();
 
     // --- 시선 합성 전 표정·애니메이션·깜빡임 평가값. 재요청 시 시선의 중복 적용을 막는다.
     FTerSugetFacePreset GetDisplayedPose() const;

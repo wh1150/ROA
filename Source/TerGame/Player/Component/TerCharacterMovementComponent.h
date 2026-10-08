@@ -70,6 +70,8 @@ public:
 	void SetAimRequested(bool bRequested);
 	void BeginAttackRotation() { bAttackRotationAllowed = true; }
 	void EndAttackRotation() { bAttackRotationAllowed = false; }
+	void BeginAttackRotationWindow() { bAttackRotationWindowActive = true; }
+	void EndAttackRotationWindow() { bAttackRotationWindowActive = false; }
 	bool StartDash(const FVector& Direction, float Speed, float Duration, const UCurveFloat* SpeedCurve);
 	void EndDash(bool bRequestSprint);
 
@@ -156,6 +158,7 @@ private:
 	int32 UsedDashCharges = 0;
 	float DashRechargeTimeRemaining = 0.0f;
 	bool bAttackRotationAllowed = false;
+	bool bAttackRotationWindowActive = false;
 	FVector DashDirection = FVector::ZeroVector;
 	FVector2D DashLocalDirection = FVector2D::ZeroVector;
 	float DashBaseSpeed = 0.0f;

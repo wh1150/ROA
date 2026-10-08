@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
+#include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Combat/Data/TerAttackMotionData.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
@@ -55,7 +56,8 @@ namespace
 	bool SetWeaponPresentationState(
 		AActor* Avatar,
 		const ETerEquipmentSlot EquipmentSlot,
-		const ETerWeaponPresentationState PresentationState)
+		const ETerWeaponPresentationState PresentationState,
+		const UTerAttackMotionData* AttackMotion = nullptr)
 	{
 		if (EquipmentSlot == ETerEquipmentSlot::None)
 		{
@@ -65,7 +67,7 @@ namespace
 		UTerWeaponPresentationComponent* Presentation = Avatar
 			? Avatar->FindComponentByClass<UTerWeaponPresentationComponent>()
 			: nullptr;
-		return Presentation && Presentation->SetWeaponPresentationState(EquipmentSlot, PresentationState);
+		return Presentation && Presentation->SetWeaponPresentationState(EquipmentSlot, PresentationState, AttackMotion);
 	}
 }
 
@@ -86,6 +88,8 @@ bool UTerGameplayAbility_Attack::CanActivateAbility(const FGameplayAbilitySpecHa
 		return false;
 	}
 	const AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
+	const ATerCharacter* Character = Cast<ATerCharacter>(Avatar);
+	const UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
 	const UTerComboComponent* Combo = Avatar ? Avatar->FindComponentByClass<UTerComboComponent>() : nullptr;
 	if (!Combo || Combo->IsAttacking())
 	{
@@ -94,7 +98,8 @@ bool UTerGameplayAbility_Attack::CanActivateAbility(const FGameplayAbilitySpecHa
 	const FGameplayTag AttackTag = Combo->ResolveAttack(AttackInput);
 	const FGameplayTag RequiredEquippedTag = GetRequiredEquippedTag(ResolveEquipmentSlot(AttackTag));
 	const UAbilitySystemComponent* AbilitySystem = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;
-	return RequiredEquippedTag.IsValid() && AbilitySystem && AbilitySystem->HasMatchingGameplayTag(RequiredEquippedTag);
+	return RequiredEquippedTag.IsValid() && AbilitySystem && AbilitySystem->HasMatchingGameplayTag(RequiredEquippedTag)
+		&& Movement && Movement->IsMovingOnGround();
 }
 
 void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandle Handle,
@@ -170,7 +175,7 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 		Debug->RecordEvent(FString::Printf(TEXT("Attack started: %s"), *AttackTag.ToString()));
 	}
 #endif
-	if (!SetWeaponPresentationState(Avatar, EquipmentSlot, ETerWeaponPresentationState::Action))
+	if (!SetWeaponPresentationState(Avatar, EquipmentSlot, ETerWeaponPresentationState::Action, AttackData))
 	{
 		UE_LOG(LogTer, Verbose, TEXT("Could not set weapon presentation to Action for '%s'."), *AttackTag.ToString());
 	}
@@ -259,6 +264,7 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 		if (ATerCharacter* Character = Cast<ATerCharacter>(Combo->GetOwner()))
 		{
 			Character->GetTerCharacterMovement()->EndAttackRotation();
+			Character->GetTerCharacterMovement()->EndAttackRotationWindow();
 		}
 		Combo->OnTransitionReady.RemoveAll(this);
 		Combo->OnCanMove.RemoveAll(this);
@@ -266,6 +272,10 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 		if (UTerAttackTraceComponent* Trace = Combo->GetOwner()->FindComponentByClass<UTerAttackTraceComponent>())
 		{
 			Trace->EndTrace();
+		}
+		if (UTerAttackAreaComponent* Area = Combo->GetOwner()->FindComponentByClass<UTerAttackAreaComponent>())
+		{
+			Area->EndArea();
 		}
 	}
 	UAbilitySystemComponent* AbilitySystem = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;

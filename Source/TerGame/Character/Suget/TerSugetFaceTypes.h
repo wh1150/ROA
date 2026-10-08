@@ -64,6 +64,10 @@ struct TERGAME_API FTerSugetEyeSettings
 
     FTerSugetEyeSettings() : ContourPoints(UTerSugetEyeContour::MakeDefaultPoints()) {}
 
+    // --- BP: 아틀라스 칸 번호. 왼쪽 위가 0이며 오른쪽, 다음 행 순서로 센다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eye|Atlas", meta = (ClampMin = "0"))
+    int32 AtlasFrame = 0;
+
     // --- BP: 눈 모양은 항상 고정 8점 윤곽이다. 윤곽 포즈는 번호 0~7의 위치와 핸들을 저장한다.
     UPROPERTY(EditAnywhere, EditFixedSize, BlueprintReadWrite, Category = "Eye|Contour")
     TArray<FTerSugetContourPoint> ContourPoints;
@@ -146,33 +150,33 @@ struct TERGAME_API FTerSugetFacePreset
     FTerSugetEyeSettings RightEye;
 };
 
-// --- BP: 깜빡임의 A~F 포즈 이름. 형태만 일시적으로 사용하며 현재 표정과 원본은 유지한다.
+// --- BP: 깜빡임의 1~6단계 포즈 이름. 형태만 일시적으로 사용하며 현재 표정과 원본은 유지한다.
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerSugetBlinkPoses
 {
     GENERATED_BODY()
 
-    // --- BP: A. 크기와 위치의 상대 변환 기준이며 열린 프레임은 현재 표정을 사용한다.
+    // --- BP: 1. 크기와 위치의 상대 변환 기준이며 열린 프레임은 현재 표정을 사용한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (GetOptions = "GetExpressionPresetNames"))
-    FName Open = TEXT("A_Basic");
+    FName Open = TEXT("Blink_Basic_1");
 
-    // --- BP: B. 아래가 넓은 닫힘 물방울.
+    // --- BP: 2. 아래가 넓은 닫힘 물방울.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (GetOptions = "GetExpressionPresetNames"))
-    FName ClosingDrop = TEXT("B_ClosingDrop");
+    FName ClosingDrop = TEXT("Blink_ClosingDrop_2");
 
-    // --- BP: C. 낮고 가로로 넓은 닫힌 눈.
+    // --- BP: 3. 낮고 가로로 넓은 닫힌 눈.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (GetOptions = "GetExpressionPresetNames"))
-    FName Closed = TEXT("C_Closed");
+    FName Closed = TEXT("Blink_Closed_3");
 
-    // --- BP: D. 열리기 시작하는 둥근 봉우리.
+    // --- BP: 4. 열리기 시작하는 둥근 봉우리.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (GetOptions = "GetExpressionPresetNames"))
-    FName OpeningMound = TEXT("D_OpeningMound");
+    FName OpeningMound = TEXT("Blink_OpeningMound_4");
 
-    // --- BP: E. 위로 늘어나는 가느다란 물방울.
+    // --- BP: 5. 위로 늘어나는 가느다란 물방울.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (GetOptions = "GetExpressionPresetNames"))
-    FName OpeningDrop = TEXT("E_OpeningDrop");
+    FName OpeningDrop = TEXT("Blink_OpeningDrop_5");
 
-    // --- BP: F. 현재 표정으로 복귀하기 전 세로 타원.
+    // --- BP: 6. 현재 표정으로 복귀하기 전 세로 타원.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (GetOptions = "GetExpressionPresetNames"))
-    FName Oval = TEXT("F_Oval");
+    FName Oval = TEXT("Blink_Oval_6");
 };

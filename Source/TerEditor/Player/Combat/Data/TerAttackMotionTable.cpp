@@ -47,7 +47,8 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 	}
 	const TArray<FString> RequiredHeaders = {
 		TEXT("RowName"), TEXT("DisplayName"), TEXT("Description"), TEXT("DamageMultiplier"),
-		TEXT("PoiseDamage"), TEXT("AttackTag"), TEXT("Montage")
+		TEXT("PoiseMultiplier"), TEXT("PoiseDamage"), TEXT("AttackTag"), TEXT("Montage"),
+		TEXT("AttackType"), TEXT("AttackIndex"), TEXT("SocketName")
 	};
 	const TArray<FString> SheetHeaders = GetHeaders();
 	for (const FString& Header : RequiredHeaders)
@@ -65,9 +66,13 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 		FText DisplayName;
 		FText Description;
 		float DamageMultiplier = 1.0f;
+		float PoiseMultiplier = 1.0f;
 		float PoiseDamage = 0.0f;
 		FGameplayTag AttackTag;
 		UAnimMontage* Montage = nullptr;
+		ETerAttackType AttackType = ETerAttackType::Weak;
+		int32 AttackIndex = 1;
+		FName SocketName;
 	};
 	TArray<FParsedMotion> ParsedMotions;
 	TSet<FName> RowNames;
@@ -115,11 +120,18 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 			return false;
 		}
 		const FString DamageString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("DamageMultiplier")));
+		const FString PoiseMultiplierString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("PoiseMultiplier")));
 		const FString PoiseString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("PoiseDamage")));
 		if (!LexTryParseString(Motion.DamageMultiplier, *DamageString) ||
 			!FMath::IsFinite(Motion.DamageMultiplier) || Motion.DamageMultiplier < 0.0f)
 		{
 			OutError = FString::Printf(TEXT("Invalid DamageMultiplier in row %s: %s"), *RowNameString, *DamageString);
+			return false;
+		}
+		if (!LexTryParseString(Motion.PoiseMultiplier, *PoiseMultiplierString) ||
+			!FMath::IsFinite(Motion.PoiseMultiplier) || Motion.PoiseMultiplier < 0.0f)
+		{
+			OutError = FString::Printf(TEXT("Invalid PoiseMultiplier in row %s: %s"), *RowNameString, *PoiseMultiplierString);
 			return false;
 		}
 		if (!LexTryParseString(Motion.PoiseDamage, *PoiseString) ||
@@ -128,6 +140,33 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 			OutError = FString::Printf(TEXT("Invalid PoiseDamage in row %s: %s"), *RowNameString, *PoiseString);
 			return false;
 		}
+		const FString AttackTypeString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("AttackType")));
+		if (AttackTypeString == TEXT("Weak"))
+		{
+			Motion.AttackType = ETerAttackType::Weak;
+		}
+		else if (AttackTypeString == TEXT("Strong"))
+		{
+			Motion.AttackType = ETerAttackType::Strong;
+		}
+		else if (AttackTypeString == TEXT("Burst"))
+		{
+			Motion.AttackType = ETerAttackType::Burst;
+		}
+		else
+		{
+			OutError = FString::Printf(TEXT("Invalid AttackType in row %s: %s. Expected Weak, Strong or Burst."),
+				*RowNameString, *AttackTypeString);
+			return false;
+		}
+		const FString AttackIndexString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("AttackIndex")));
+		if (!LexTryParseString(Motion.AttackIndex, *AttackIndexString) || Motion.AttackIndex < 1)
+		{
+			OutError = FString::Printf(TEXT("Invalid AttackIndex in row %s: %s. Expected a positive integer."),
+				*RowNameString, *AttackIndexString);
+			return false;
+		}
+		Motion.SocketName = SheetParserUtils::ParseNameValue(RowData.FindRef(TEXT("SocketName")));
 		const FString MontageString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("Montage")));
 		if (!SheetParserUtils::IsUnsetValue(MontageString))
 		{
@@ -179,9 +218,13 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 		Asset->Name = Motion.DisplayName;
 		Asset->Description = Motion.Description;
 		Asset->DamageMultiplier = Motion.DamageMultiplier;
+		Asset->PoiseMultiplier = Motion.PoiseMultiplier;
 		Asset->PoiseDamage = Motion.PoiseDamage;
 		Asset->AttackTag = Motion.AttackTag;
 		Asset->Montage = Motion.Montage;
+		Asset->AttackType = Motion.AttackType;
+		Asset->AttackIndex = Motion.AttackIndex;
+		Asset->ActionSocketName = Motion.SocketName;
 		Asset->MarkPackageDirty();
 		FTerAttackMotionTableRow TableRow;
 		TableRow.DisplayName = Motion.DisplayName;

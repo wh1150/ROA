@@ -247,7 +247,7 @@ void UTerCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 	if (LocomotionInputComponent.IsValid() && HasValidData() && !ShouldSkipUpdate(DeltaTime))
 	{
 		UpdateLocomotion(CharacterOwner->GetPendingMovementInputVector());
-		if (bAttackRotationAllowed && !bIsDashing)
+		if ((bAttackRotationAllowed || bAttackRotationWindowActive) && !bIsDashing)
 		{
 			FRotator Rotation = UpdatedComponent->GetComponentRotation();
 			Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, CharacterOwner->GetControlRotation().Yaw,

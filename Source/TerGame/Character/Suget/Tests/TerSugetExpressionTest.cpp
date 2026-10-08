@@ -1,4 +1,4 @@
-﻿#include "Character/Suget/TerSugetFaceComponent.h"
+#include "Character/Suget/TerSugetFaceComponent.h"
 #include "Character/Suget/TerSugetFaceLibrary.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -59,8 +59,8 @@ bool FTerSugetExpressionTest::RunTest(const FString& Parameters)
     FTerSugetFacePreset Open;
     Open.LeftEye = Face->LeftEye;
     Open.RightEye = Face->RightEye;
-    static const TCHAR* BlinkNames[] = {TEXT("A_Basic"), TEXT("B_ClosingDrop"), TEXT("C_Closed"),
-        TEXT("D_OpeningMound"), TEXT("E_OpeningDrop"), TEXT("F_Oval")};
+    static const TCHAR* BlinkNames[] = {TEXT("Blink_Basic_1"), TEXT("Blink_ClosingDrop_2"), TEXT("Blink_Closed_3"),
+        TEXT("Blink_OpeningMound_4"), TEXT("Blink_OpeningDrop_5"), TEXT("Blink_Oval_6")};
     for (const TCHAR* Name : BlinkNames) Library->Poses.Add(Name, Open);
     FTerSugetFacePreset Happy = Open;
     Happy.LeftEye.HalfSize.Y = 0.04;
@@ -70,7 +70,7 @@ bool FTerSugetExpressionTest::RunTest(const FString& Parameters)
     Library->Poses.Add(TEXT("Happy"), Happy);
     Library->Poses.Add(TEXT("Sad"), Sad);
     Face->PoseLibrary = Library;
-    Face->PresetName = TEXT("A_Basic");
+    Face->PresetName = TEXT("Blink_Basic_1");
     Face->RegisterComponent();
     Face->RegisterAllComponentTickFunctions(true);
     Face->BeginPlay();
@@ -178,7 +178,7 @@ bool FTerSugetExpressionTest::RunTest(const FString& Parameters)
     TestNull(TEXT("BP preset setter also cancels same-name acting"), Face->PlayingAnimation.Get());
     Face->TickComponent(1, LEVELTICK_All, nullptr);
     // Construction Script 재실행은 BeginPlay 뒤 PresetName만 복원할 수 있다.
-    Face->SetExpressionByName(TEXT("A_Basic"), false);
+    Face->SetExpressionByName(TEXT("Blink_Basic_1"), false);
     Face->PresetName = TEXT("Happy");
     // 캐시는 표정뿐 아니라 BeginPlay에서 사용한 기본 머티리얼도 나중에 교체한다.
     UMaterialInstanceDynamic* TemplateMID = Face->GetFaceMaterial();
@@ -322,7 +322,7 @@ bool FTerSugetExpressionTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Expression completes after final interpolation"),
         Face->IsExpressionTransitioning());
     TestFalse(TEXT("BP expression dropdown excludes intermediate poses"),
-        Face->GetExpressionPresetNames().Contains(TEXT("B_ClosingDrop")));
+        Face->GetExpressionPresetNames().Contains(TEXT("Blink_ClosingDrop_2")));
     Face->SetAutoBlinkEnabled(true);
     Library->Expressions.FindChecked(TEXT("Smile")).bAllowAutoBlink = false;
     const FTerSugetFacePreset BeforeBlockedBlink = Face->GetCurrentPose();
@@ -338,6 +338,60 @@ bool FTerSugetExpressionTest::RunTest(const FString& Parameters)
     Library->Expressions.FindChecked(TEXT("Smile")).bAllowAutoBlink = true;
     Face->TryAutoBlink();
     TestTrue(TEXT("Re-enabled expression permits automatic blink"), Face->bBlinking);
+    Face->TickComponent(1, LEVELTICK_All, nullptr);
+    Face->SetAutoBlinkEnabled(false);
+    Library->Expressions.FindChecked(TEXT("Smile")).LoopAnimation = HappyEntry;
+    Face->SetExpressionByName(TEXT("SadExpression"), false);
+    Face->LastExpressionRequestTime -= Library->EntryAnimationInterval + 1;
+    Face->SetExpressionByName(TEXT("Smile"));
+    TestTrue(TEXT("Entry precedes loop"), Face->bPlayingExpressionEntry);
+    Face->TickComponent(0.4f, LEVELTICK_All, nullptr);
+    TestFalse(TEXT("Loop waits for final interpolation"), Face->bPlayingExpressionLoop);
+    Face->TickComponent(0.2f, LEVELTICK_All, nullptr);
+    TestTrue(TEXT("Final expression starts loop"), Face->bPlayingExpressionLoop);
+    TestFalse(TEXT("Loop is not an unfinished transition"), Face->IsExpressionTransitioning());
+    Face->TickComponent(1.05f, LEVELTICK_All, nullptr);
+    TestTrue(TEXT("Long frame wraps loop time"),
+        FMath::IsNearlyEqual(Face->AnimationElapsed, 0.25f, 0.0001f));
+    TestEqual(TEXT("Loop None reference stays at final pose"),
+        Face->EntryStartPose.LeftEye.HalfSize, Happy.LeftEye.HalfSize);
+    Face->SetExpressionByName(TEXT("Smile"));
+    TestTrue(TEXT("Repeated expression preserves loop time"),
+        FMath::IsNearlyEqual(Face->AnimationElapsed, 0.25f, 0.0001f));
+    Face->SetAutoBlinkEnabled(true);
+    Face->TryAutoBlink();
+    TestTrue(TEXT("Auto blink can interrupt expression loop"), Face->IsBlinking());
+    Face->TickComponent(0.01f, LEVELTICK_All, nullptr);
+    TestTrue(TEXT("Loop pauses during blink"),
+        FMath::IsNearlyEqual(Face->AnimationElapsed, 0.25f, 0.0001f));
+    Face->TickComponent(0.3f, LEVELTICK_All, nullptr);
+    TestTrue(TEXT("Loop remains after blink"), Face->bPlayingExpressionLoop);
+    Face->StopFaceAnimation();
+    TestFalse(TEXT("Explicit stop clears loop"), Face->bPlayingExpressionLoop);
+    TestEqual(TEXT("Explicit stop restores final pose"),
+        Face->GetDisplayedPose().LeftEye.HalfSize, Happy.LeftEye.HalfSize);
+    Face->SetExpressionByName(TEXT("SadExpression"), false);
+    TestNull(TEXT("Expression without loop holds final pose"), Face->PlayingAnimation.Get());
+    Face->SetExpressionByName(TEXT("Smile"), false);
+    TestTrue(TEXT("Immediate expression also starts its loop"), Face->bPlayingExpressionLoop);
+    Face->StopFaceAnimation();
+    Face->SetExpressionByName(TEXT("Smile"), false);
+    TestTrue(TEXT("Saved expression starts loop even when final pose is unchanged"),
+        Face->bPlayingExpressionLoop);
+    Face->PlayFaceAnimation(Replacement);
+    TestFalse(TEXT("Manual animation replaces loop"), Face->bPlayingExpressionLoop);
+    Face->SetExpressionByName(TEXT("SadExpression"), false);
+    // 아틀라스 프레임 번호는 다음 키에서만 교체하며 값 사이를 순회하지 않는다.
+    Library->bUseTextureAtlas = true;
+    FTerSugetEyeSettings AtlasStart = Open.LeftEye;
+    FTerSugetEyeSettings AtlasEnd = Open.LeftEye;
+    AtlasStart.AtlasFrame = 1;
+    AtlasEnd.AtlasFrame = 7;
+    TestEqual(TEXT("Atlas frame does not blend intermediate indices"),
+        UTerSugetFaceAnimation::BlendEyes(AtlasStart, AtlasEnd, 0.5f).AtlasFrame, 1);
+    TestEqual(TEXT("Atlas target frame is exact at key"),
+        UTerSugetFaceAnimation::BlendEyes(AtlasStart, AtlasEnd, 1).AtlasFrame, 7);
+    Library->bUseTextureAtlas = false;
     Face->EndPlay(EEndPlayReason::Destroyed);
     TestFalse(TEXT("EndPlay clears auto timer"), Timers.TimerExists(Face->AutoBlinkTimer));
     World->GetOutermost()->SetDirtyFlag(false);

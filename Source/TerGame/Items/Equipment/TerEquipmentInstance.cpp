@@ -5,6 +5,7 @@
 #include "Items/Equipment/TerEquipmentDefinition.h"
 #include "Items/TerItemDefinition.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
+#include "TransformMotion/TerPresentationActor.h"
 #include "TerLogChannels.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -13,7 +14,7 @@ UTerEquipmentInstance* UTerEquipmentInstance::Create(
 	const UTerEquipmentDefinition* InEquipmentDefinition,
 	const ETerEquipmentSlot InEquipmentSlot,
 	const UTerItemDefinition* InSourceItemDefinition,
-	UStaticMesh* InResolvedPresentationMesh,
+	TSubclassOf<ATerPresentationActor> InResolvedPresentationActorClass,
 	UTerItemInstance* InSourceItemInstance)
 {
 	if (!IsValid(Outer))
@@ -38,9 +39,9 @@ UTerEquipmentInstance* UTerEquipmentInstance::Create(
 		UE_LOG(LogTer, Error, TEXT("Cannot create EquipmentInstance for '%s': SourceItemDefinition is invalid."), *GetNameSafe(InEquipmentDefinition));
 		return nullptr;
 	}
-	if (!IsValid(InResolvedPresentationMesh))
+	if (!InResolvedPresentationActorClass)
 	{
-		UE_LOG(LogTer, Error, TEXT("Cannot create EquipmentInstance for '%s': ResolvedPresentationMesh is invalid."), *GetNameSafe(InEquipmentDefinition));
+		UE_LOG(LogTer, Error, TEXT("Cannot create EquipmentInstance for '%s': ResolvedPresentationActorClass is invalid."), *GetNameSafe(InEquipmentDefinition));
 		return nullptr;
 	}
 
@@ -52,9 +53,9 @@ UTerEquipmentInstance* UTerEquipmentInstance::Create(
 	}
 
 	Instance->EquipmentDefinition = InEquipmentDefinition;
-	Instance->EquipmentSlot = InEquipmentSlot;
+	Instance->EquipmentSlotType = InEquipmentSlot;
 	Instance->SourceItemInstance = InSourceItemInstance;
 	Instance->SourceItemDefinition = InSourceItemDefinition;
-	Instance->ResolvedPresentationMesh = InResolvedPresentationMesh;
+	Instance->ResolvedPresentationActorClass = InResolvedPresentationActorClass;
 	return Instance;
 }
