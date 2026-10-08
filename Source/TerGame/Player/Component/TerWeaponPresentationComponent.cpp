@@ -107,7 +107,8 @@ bool UTerWeaponPresentationComponent::ClearEquipmentVisual(const ETerEquipmentSl
 bool UTerWeaponPresentationComponent::SetWeaponPresentationState(
 	const ETerEquipmentSlot EquipmentSlot,
 	const ETerWeaponPresentationState PresentationState,
-	const UTerAttackMotionData* AttackMotion)
+	const UTerAttackMotionData* AttackMotion,
+	const FName ActionSocketOverride)
 {
 	return SetWeaponPresentationStateWithAction(
 		EquipmentSlot,

@@ -124,7 +124,7 @@ bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAni
 	bTracing = true;
 	++TraceRevision;
 #if !UE_BUILD_SHIPPING
-	const UTerComboComponent* Combo = GetOwner() ? GetOwner()->FindComponentByClass<UTerComboComponent>() : nullptr;
+	const UTerComboComponent* Combo = UTerComboComponent::FindActiveCombo(GetOwner());
 	if (!Combo || !Combo->IsAttacking() || (GetWorld() && GetWorld()->WorldType == EWorldType::EditorPreview))
 	{
 		ResetDebugHitCounts();

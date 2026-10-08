@@ -5,8 +5,11 @@
 #include "Character/TerCharacter.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
 #include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
+#include "Player/Combat/Combo/TerChargeComboComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
@@ -103,6 +106,72 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	const UTerAttackTraceComponent* Trace = Character->GetAttackTraceComponent();
 	UAbilitySystemComponent* AbilitySystem = Character->GetAbilitySystemComponent();
 	FString Text;
+	if (DebugMode == ETerPlayerDebugMode::Charge)
+	{
+		const APlayerController* Controller = Cast<APlayerController>(Character->GetController());
+		Text += FString::Printf(TEXT("Charge Debug\nMouse hold: LMB=%s  RMB=%s\n"),
+			Controller && Controller->IsInputKeyDown(EKeys::LeftMouseButton) ? TEXT("Yes") : TEXT("No"),
+			Controller && Controller->IsInputKeyDown(EKeys::RightMouseButton) ? TEXT("Yes") : TEXT("No"));
+
+		bool bWeakHeld = false;
+		bool bStrongHeld = false;
+		if (AbilitySystem)
+		{
+			bool bFoundWeak = false;
+			bool bFoundStrong = false;
+			for (const FGameplayAbilitySpec& Spec : AbilitySystem->GetActivatableAbilities())
+			{
+				if (!Spec.Ability)
+				{
+					continue;
+				}
+				if (!bFoundWeak && Spec.GetDynamicSpecSourceTags().HasTagExact(TerPlayerTags::Input_Katana))
+				{
+					bWeakHeld = Spec.InputPressed;
+					bFoundWeak = true;
+				}
+				if (!bFoundStrong && Spec.GetDynamicSpecSourceTags().HasTagExact(TerPlayerTags::Input_GreatSword))
+				{
+					bStrongHeld = Spec.InputPressed;
+					bFoundStrong = true;
+				}
+			}
+		}
+		Text += FString::Printf(TEXT("Attack hold (GAS): Weak=%s  Strong=%s\n"),
+			bWeakHeld ? TEXT("Yes") : TEXT("No"), bStrongHeld ? TEXT("Yes") : TEXT("No"));
+
+		const UTerChargeComboComponent* ChargeCombo = Cast<UTerChargeComboComponent>(Combo);
+		if (ChargeCombo)
+		{
+			TArray<FString> CachedInputs;
+			for (const ETerAttackInput Input : ChargeCombo->GetCachedAttackInputs())
+			{
+				CachedInputs.Add(Input == ETerAttackInput::Weak ? TEXT("Weak") : TEXT("Strong"));
+			}
+			Text += FString::Printf(TEXT("Charge cache: [%s]\n"), *FString::Join(CachedInputs, TEXT(", ")));
+			const FGameplayAbilitySpec* PendingSpec = AbilitySystem
+				? AbilitySystem->FindAbilitySpecFromHandle(Combo->GetPendingAbility()) : nullptr;
+			Text += FString::Printf(TEXT("Input buffer: %s  Transition: %s\nQueued: %s  Queued hold: %s\n"),
+				Combo->IsInputBufferOpen() ? TEXT("Open") : TEXT("Closed"),
+				Combo->GetActionWindows().HasTagExact(TerPlayerTags::Phase_Attack_Transition) ? TEXT("Open") : TEXT("Closed"),
+				PendingSpec ? *GetNameSafe(PendingSpec->Ability.Get()) : TEXT("None"),
+				PendingSpec && PendingSpec->InputPressed ? TEXT("Yes") : TEXT("No"));
+			const FGameplayTag State = Combo->GetActionState();
+			const TCHAR* ChargeState = State == TerPlayerTags::State_Action_ChargeInput ? TEXT("ChargeInput (minimum hold)")
+				: State == TerPlayerTags::State_Action_Charge
+					? (ChargeCombo->IsChargeComplete() ? TEXT("Charged (waiting for release)") : TEXT("Charging"))
+					: TEXT("Idle");
+			Text += FString::Printf(TEXT("Charge opportunity: %s\nCharge state: %s\nCharged attack: %s\n"),
+				ChargeCombo->IsChargeAvailable() ? TEXT("Available") : TEXT("Unavailable"), ChargeState,
+				ChargeCombo->IsCurrentAttackCharged() ? TEXT("Yes") : TEXT("No"));
+		}
+		else
+		{
+			Text += TEXT("Charge combo component: Missing\n");
+		}
+		DrawDebugString(GetWorld(), TextOffset, Text, Character, FColor::White, 0.0f, true);
+		return;
+	}
 
 	if (Combo)
 	{

@@ -34,6 +34,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack")
 	TObjectPtr<UAnimMontage> Montage = nullptr;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Charge", meta=(ClampMin="0.01"))
+	float ChargeDuration = 0.6f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack")
 	ETerAttackType AttackType = ETerAttackType::Weak;
 

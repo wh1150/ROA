@@ -5,6 +5,7 @@
 #include "GameFramework/Actor.h"
 #include "Player/Combat/Abilities/TerGameplayAbility_Attack.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
+#include "Player/Combat/Combo/TerChargeComboComponent.h"
 
 #if !UE_BUILD_SHIPPING
 #include "Character/TerCharacter.h"
@@ -42,7 +43,12 @@ void UTerAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag& Inpu
 	if (Spec->Ability && Spec->Ability->IsA<UTerGameplayAbility_Attack>())
 	{
 		AActor* Avatar = GetAvatarActor();
-		UTerComboComponent* Combo = Avatar ? Avatar->FindComponentByClass<UTerComboComponent>() : nullptr;
+		UTerComboComponent* Combo = UTerComboComponent::FindActiveCombo(Avatar);
+		if (const UTerChargeComboComponent* ChargeCombo = Cast<UTerChargeComboComponent>(Combo);
+			ChargeCombo && ChargeCombo->IsChargeActive())
+		{
+			return;
+		}
 		if (Combo && Combo->IsAttacking())
 		{
 #if !UE_BUILD_SHIPPING

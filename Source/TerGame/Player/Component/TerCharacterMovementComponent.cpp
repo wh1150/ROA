@@ -247,7 +247,9 @@ void UTerCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 	if (LocomotionInputComponent.IsValid() && HasValidData() && !ShouldSkipUpdate(DeltaTime))
 	{
 		UpdateLocomotion(CharacterOwner->GetPendingMovementInputVector());
-		if ((bAttackRotationAllowed || bAttackRotationWindowActive) && !bIsDashing)
+		const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
+		const bool bIsCharging = AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Charge);
+		if ((bAttackRotationAllowed || bAttackRotationWindowActive || bIsCharging) && !bIsDashing)
 		{
 			FRotator Rotation = UpdatedComponent->GetComponentRotation();
 			Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, CharacterOwner->GetControlRotation().Yaw,
@@ -267,7 +269,10 @@ void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInpu
 	bUseControllerDesiredRotation = LocomotionInputState.bWantsToStrafe || LocomotionInputState.bWantsToAim || bGuardMovement;
 	bOrientRotationToMovement = !bUseControllerDesiredRotation;
 	const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
-	if (bIsDashing || (AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Attack)))
+	if (bIsDashing || (AbilitySystem &&
+		(AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Attack) ||
+		 AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_ChargeInput) ||
+		 AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Charge))))
 	{
 		bUseControllerDesiredRotation = false;
 		bOrientRotationToMovement = false;

@@ -2,6 +2,7 @@
 
 #include "AbilitySystem/TerGameplayAbility.h"
 #include "Engine/HitResult.h"
+#include "Animation/AnimEnums.h"
 #include "Engine/TimerHandle.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
@@ -9,6 +10,9 @@
 
 class UTerComboComponent;
 class UTerAttackTraceComponent;
+class UTerAttackMotionData;
+class UAbilityTask_WaitDelay;
+class UAnimInstance;
 
 /** Ground-only combo attacks. */
 UCLASS(Abstract)
@@ -44,6 +48,17 @@ private:
 	void OnTransitionReady();
 	void OnCanMove();
 	void CheckMontageEnd();
+	void PlayAttackMontage();
+	void RestoreChargeRootMotion();
+
+	UFUNCTION()
+	void OnChargeInputAccepted();
+
+	UFUNCTION()
+	void OnChargeCompleted();
+
+	UFUNCTION()
+	void OnChargeReleased(float TimeHeld);
 
 	UFUNCTION()
 	void OnMontageCompleted();
@@ -53,6 +68,15 @@ private:
 
 	TWeakObjectPtr<UTerComboComponent> ActiveCombo;
 	TWeakObjectPtr<UTerAttackTraceComponent> ActiveTrace;
+	TWeakObjectPtr<const UTerAttackMotionData> ActiveAttackData;
+	TWeakObjectPtr<UAnimInstance> ChargeAnimInstance;
+	TEnumAsByte<ERootMotionMode::Type> PreviousChargeRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
+
+	UPROPERTY()
+	TObjectPtr<UAbilityTask_WaitDelay> ChargeDelayTask;
+
+	double ChargeInputStartTime = 0.0;
+	double ChargeStartTime = 0.0;
 	FTimerHandle MontageEndTimer;
 	ETerEquipmentSlot ActiveEquipmentSlot = ETerEquipmentSlot::None;
 	FGameplayTag ActiveAttackTag;

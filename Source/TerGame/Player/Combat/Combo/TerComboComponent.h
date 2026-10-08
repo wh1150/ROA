@@ -16,7 +16,10 @@ enum class ETerComboState : uint8
 	Attacking,
 	InputBuffer,
 	ComboTransition,
-	CanMove
+	CanMove,
+	ChargeInput,
+	Charging,
+	Charged
 };
 
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
@@ -26,6 +29,7 @@ class TERGAME_API UTerComboComponent : public UActorComponent
 
 public:
 	UTerComboComponent();
+	static UTerComboComponent* FindActiveCombo(const AActor* Actor);
 
 	UFUNCTION(BlueprintPure, Category="Combat|Combo")
 	FGameplayTag ResolveAttack(ETerAttackInput Input) const;
@@ -40,13 +44,13 @@ public:
 	FGameplayTagContainer GetActionWindows() const { return ActionWindows; }
 
 	UFUNCTION(BlueprintPure, Category="Combat|Combo")
-	ETerComboState GetComboState() const;
+	virtual ETerComboState GetComboState() const;
 
 	UFUNCTION(BlueprintPure, Category="Combat|Combo")
 	bool IsInputBufferOpen() const;
 
 	UFUNCTION(BlueprintPure, Category="Combat|Combo")
-	bool CanDash() const;
+	virtual bool CanDash() const;
 
 	UFUNCTION(BlueprintPure, Category="Combat|Combo")
 	int32 GetComboIndex() const { return AttackHistory.Num(); }
@@ -58,21 +62,21 @@ public:
 	void SetLastAttackEquipmentSlot(ETerEquipmentSlot EquipmentSlot) { LastAttackEquipmentSlot = EquipmentSlot; }
 
 	UFUNCTION(BlueprintCallable, Category="Combat|Combo")
-	void ResetCombo();
+	virtual void ResetCombo();
 
 	void BeginAttack(ETerAttackInput AttackInput);
-	FGameplayAbilitySpecHandle FinishAttack(bool bWasCancelled);
+	virtual FGameplayAbilitySpecHandle FinishAttack(bool bWasCancelled);
 	void QueueAttack(FGameplayAbilitySpecHandle AbilityHandle);
 	void OpenInputBuffer();
-	void OpenTransition();
-	void EnterCanMove();
+	virtual void OpenTransition();
+	virtual void EnterCanMove();
 	void OpenDash();
 	void BeginDashWindow(const UTerAnimNotifyState_CanDash* Source);
 	void EndDashWindow(const UTerAnimNotifyState_CanDash* Source);
 
 	UFUNCTION(BlueprintCallable, Category="Combat|Combo")
-	bool RequestMovement();
-	bool RequestDash();
+	virtual bool RequestMovement();
+	virtual bool RequestDash();
 	/** Guard cancels attacks in the same windows as dash. */
 	bool RequestGuard();
 
@@ -82,6 +86,9 @@ public:
 
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	void SetActionState(FGameplayTag State, const FGameplayTagContainer& Windows);
+	TArray<ETerAttackInput> AttackHistory;
+	ETerAttackInput CurrentAttackInput = ETerAttackInput::Weak;
 
 private:
 	UPROPERTY(VisibleInstanceOnly, Category="Combat|Combo")
@@ -90,11 +97,8 @@ private:
 	UPROPERTY(VisibleInstanceOnly, Category="Combat|Combo")
 	FGameplayTagContainer ActionWindows;
 
-	void SetActionState(FGameplayTag State, const FGameplayTagContainer& Windows);
 	void UpdateDashWindow();
-
-	TArray<ETerAttackInput> AttackHistory;
-	ETerAttackInput CurrentAttackInput = ETerAttackInput::Weak;
+	
 	ETerEquipmentSlot LastAttackEquipmentSlot = ETerEquipmentSlot::None;
 	FGameplayAbilitySpecHandle PendingAbility;
 	TWeakObjectPtr<UAbilitySystemComponent> StateAbilitySystem;
