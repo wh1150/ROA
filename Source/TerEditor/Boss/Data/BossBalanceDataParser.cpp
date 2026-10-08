@@ -144,6 +144,12 @@ bool UBossPatternBalanceDataParser::OnParseComplete(FString& OutError)
 	TSet<FName> PatternIDs;
 	const bool bImportTrackingSpeed = GetHeaders().Contains(TEXT("TrackingTurnSpeed"));
 	const bool bImportTrackingAngle = GetHeaders().Contains(TEXT("TrackingMaxAngle"));
+	const bool bImportChasingSpeed = GetHeaders().Contains(TEXT("ChasingSpeed"));
+	const bool bImportChasingStop = GetHeaders().Contains(TEXT("ChasingStopDistance"));
+	const bool bImportChasingMax = GetHeaders().Contains(TEXT("ChasingMaxDistance"));
+	const bool bImportEveryWindow = GetHeaders().Contains(TEXT("WindupApproachEveryWindow"));
+	const bool bImportAbility = bImportTrackingSpeed || bImportTrackingAngle || bImportChasingSpeed || bImportChasingStop || bImportChasingMax
+		|| bImportEveryWindow;
 	for (const UBossPatternData* Pattern : TargetPatterns)
 	{
 		if (!IsValid(Pattern) || Pattern->GetPackage() == GetTransientPackage()
@@ -159,14 +165,14 @@ bool UBossPatternBalanceDataParser::OnParseComplete(FString& OutError)
 			return false;
 		}
 		PatternIDs.Add(Pattern->PatternID);
-		if (bImportTrackingSpeed || bImportTrackingAngle)
+		if (bImportAbility)
 		{
 			const UClass* AbilityClass = Pattern->AbilityClass.Get();
 			const UBlueprint* Blueprint = AbilityClass ? Cast<UBlueprint>(AbilityClass->ClassGeneratedBy) : nullptr;
 			if (!AbilityClass || !AbilityClass->IsChildOf(UBossAttackAbility::StaticClass()) || !IsValid(Blueprint)
 				|| Blueprint->GetPackage() == GetTransientPackage() || Blueprint->HasAnyFlags(RF_Transient))
 			{
-				OutError = FString::Printf(TEXT("추적 수치를 적용할 저장 가능한 BossAttackAbility Blueprint를 연결하세요: %s"), *Pattern->GetName());
+				OutError = FString::Printf(TEXT("추적/접근 수치를 적용할 저장 가능한 BossAttackAbility Blueprint를 연결하세요: %s"), *Pattern->GetName());
 				return false;
 			}
 		}
@@ -197,7 +203,7 @@ bool UBossPatternBalanceDataParser::OnParseComplete(FString& OutError)
 		if (GetHeaders().Contains(TEXT("CategoryTag"))) { Asset->CategoryTag = Row.CategoryTag; }
 		Asset->PostEditChange();
 		Asset->MarkPackageDirty();
-		if (bImportTrackingSpeed || bImportTrackingAngle)
+		if (bImportAbility)
 		{
 			UBlueprint* Blueprint = CastChecked<UBlueprint>(Asset->AbilityClass->ClassGeneratedBy);
 			UBossAttackAbility* Ability = CastChecked<UBossAttackAbility>(Asset->AbilityClass->GetDefaultObject());
@@ -205,6 +211,10 @@ bool UBossPatternBalanceDataParser::OnParseComplete(FString& OutError)
 			Ability->Modify();
 			if (bImportTrackingSpeed) { Ability->TrackingTurnSpeed = Row.TrackingTurnSpeed; }
 			if (bImportTrackingAngle) { Ability->TrackingMaxAngle = Row.TrackingMaxAngle; }
+			if (bImportChasingSpeed) { Ability->WindupApproachSpeed = Row.ChasingSpeed; }
+			if (bImportChasingStop) { Ability->WindupApproachStopDistance = Row.ChasingStopDistance; }
+			if (bImportChasingMax) { Ability->WindupApproachMaxDistance = Row.ChasingMaxDistance; }
+			if (bImportEveryWindow) { Ability->bWindupApproachEveryWindow = Row.WindupApproachEveryWindow; }
 			Ability->PostEditChange();
 			Blueprint->MarkPackageDirty();
 		}
