@@ -588,3 +588,19 @@ WBP_ArmorInfoHUD 클래스 기본값의 `Armor > Shield`에서 다음을 지정�
 - ResetLeaderAnimation과 공통 생성 불투명도 계산을 분리하여 전체 재생과 타겟 교체가 같은 블링크 초기화 규칙을 사용한다.
 - 일반 텍스트 꺼짐/재점등, A→B 교체, 같은 타겟 반복, 전체 연출 복귀 회귀 테스트를 소스에 추가했다. 테스트 실행은 하지 않았다.
 - 선언/정의·구분자 검사와 diff 공백 검사만 수행한다. 에디터와 빌드는 실행하지 않아 컴파일 및 화면 연출은 미검증이다.
+
+
+## 2026-10-09 — Corner Scan 단일 연출
+
+현재 마커 연출은 Corner Scan만 사용한다. Scale 선택, 확대·축소 단계/커브, KeepBox/ShrinkToDot 선택, 기존 외부 모서리 접근 연출은 제거했다. BP에서는 Appearance > Corner Scan에서 내부 점·외부 코너·커브를 조절한다. 타겟과 아머는 각 WBP의 설정을 독립적으로 유지한다.
+
+
+## 2026-10-09 — 고정 체력 패널 이동 보간
+
+이름·체력 패널은 적 머리 위/화면 중앙 상단 배치에서도 현재 위치부터 보간한다. SetHealthBarPlacement는 기존 위치를 초기화하지 않는다. Appearance > Layout > Movement Interpolation Speed를 공통으로 사용하며, 머리 위 배치는 적 이동도 부드럽게 추적한다. 최초 위치가 없을 때만 즉시 초기 배치한다. 프레임 시간 0은 현재 위치를 유지한다. TerGameEditor 빌드 성공. Ter.UI.TargetInfo 자동화 테스트 3개 통과. PIE 시각 검증은 미실행.
+
+## 2026-10-09 — 선택형 아머 합류
+
+기존 리드라인 연출은 유지한다. WBP_ArmorInfoHUD의 Target Info > Armor > Docking > Armor End Mode에서 Stay On Leader(기본) 또는 Dock Below Health를 선택한다. 합류 모드는 정보 표시 후 Armor Leader Hold Duration 동안 대기하고, 이름과 기존 쉴드를 한 줄로 배치하여 체력 패널 아래로 이동한다. Armor Dock Move Duration / Curve로 속도와 보간을 설정한다. 커브 X는 정규화 시간 0~1, Y는 진행률 0~1이다.
+
+WBP_TargetInfoHUD의 Target > Armor Docking에서 패널·행 간격, 추가 상승 여백, 체력 상승 시간·커브를 조절한다. 합류하는 행이 있을 때만 체력 패널을 목록 높이만큼 올린다. 락온 재표시 시 원래 Designer 배치를 복원한다. 이름·쉴드를 InfoContent VerticalBox의 직접 자식으로 배치한 기존 WBP를 지원한다.

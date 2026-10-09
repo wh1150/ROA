@@ -896,3 +896,19 @@ NarshaMCP 의존성 경고와 기존 TerPlayerSpec Python 이름 충돌도 별�
 - ResetLeaderAnimation과 공통 생성 불투명도 계산을 분리하여 전체 재생과 타겟 교체가 같은 블링크 초기화 규칙을 사용한다.
 - 일반 텍스트 꺼짐/재점등, A→B 교체, 같은 타겟 반복, 전체 연출 복귀 회귀 테스트를 소스에 추가했다. 테스트 실행은 하지 않았다.
 - 선언/정의·구분자 검사와 diff 공백 검사만 수행한다. 에디터와 빌드는 실행하지 않아 컴파일 및 화면 연출은 미검증이다.
+
+
+## 2026-10-09 — Corner Scan 단일 연출
+
+Scale 제거 구현 완료. 기존 Scale 전용 테스트는 제거하고 Corner Scan 시점·부착 정렬·체력 패널 이동·타겟/아머 독립성·중앙 수렴·타겟 변경 동작을 검증하도록 갱신했다. TerGameEditor 빌드 성공. Ter.UI.TargetInfo의 ArmorShields, Presentation, TextReveal 3개 테스트 통과. WBP_TargetInfoHUD와 WBP_ArmorInfoHUD 컴파일 BS_UP_TO_DATE 확인 및 저장 완료. 기존 CornerScan 크기·시간·커브 설정 유지 확인. HUDTest 에디터 재실행 완료. PIE 시각 검증은 미실행.
+
+
+## 2026-10-09 — 고정 체력 패널 이동 보간
+
+이름·체력 패널은 적 머리 위/화면 중앙 상단 배치에서도 현재 위치부터 보간한다. SetHealthBarPlacement는 기존 위치를 초기화하지 않는다. Appearance > Layout > Movement Interpolation Speed를 공통으로 사용하며, 머리 위 배치는 적 이동도 부드럽게 추적한다. 최초 위치가 없을 때만 즉시 초기 배치한다. 프레임 시간 0은 현재 위치를 유지한다. TerGameEditor 빌드 성공. Ter.UI.TargetInfo 자동화 테스트 3개 통과. PIE 시각 검증은 미실행.
+
+## 2026-10-09 — 선택형 아머 합류
+
+리드라인 유지/체력바 아래 합류 enum, 대기·이동 커브, 수평 배치/원래 슬롯 복원, 리드라인 페이드, 합류 순서 고정, 체력 패널 상승과 공간 확보 구현. 기존 WBP 기본값은 변경하지 않는다. ArmorDocking 회귀 테스트는 기본 모드, 대기, 위젯 동일성, 커브 이동, 완료 후 추적, 원래 슬롯 복원과 상승 해제를 검증한다. 빌드·테스트 결과는 아래 검증 기록에 추가한다.
+
+검증: TerGameEditor 빌드 성공(Saved/Logs/ArmorDocking-build.log). Ter.UI.TargetInfo의 ArmorDocking, ArmorShields, Presentation, TextReveal 4개 테스트 Success 확인(Saved/Logs/ArmorDocking-tests.log). 테스트용 부모 패널의 Slate 생성 누락을 수정한 뒤 재검증했다. 요청 범위 소스·문서 diff 공백 검사 통과. PIE 시각 검증 및 새 모드로 WBP 기본값 변경은 하지 않았다.

@@ -44,9 +44,7 @@ void FTerTargetInfoDetails::CustomizeChildren(TSharedRef<IPropertyHandle> Proper
             if (!Widget) continue;
             const bool bArmor = Widget->InfoKind == ETerTargetInfoKind::Armor;
             if ((PropertyName == TEXT("ArmorInterval") && !bArmor)
-                || (PropertyName == TEXT("ScanInfoFadeCurve") && bArmor)
-                || (Category.StartsWith(TEXT("Presentation|Scale"))
-                    && Widget->MarkerAnimation != ETerTargetMarkerAnimation::Scale))
+                || (PropertyName == TEXT("ScanInfoFadeCurve") && bArmor))
             {
                 bUsedByOwners = false;
                 break;
