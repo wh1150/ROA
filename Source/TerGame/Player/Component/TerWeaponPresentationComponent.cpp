@@ -114,7 +114,7 @@ bool UTerWeaponPresentationComponent::SetWeaponPresentationState(
 		EquipmentSlot,
 		PresentationState,
 		!ActionSocketOverride.IsNone() ? ActionSocketOverride : (AttackMotion ? AttackMotion->ActionSocketName : NAME_None),
-		AttackMotion ? AttackMotion->ActionRelativeTransform : FTransform::Identity);
+		FTransform::Identity);
 }
 
 bool UTerWeaponPresentationComponent::SetWeaponActionState(
