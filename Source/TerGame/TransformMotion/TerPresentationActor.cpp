@@ -5,6 +5,7 @@
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Player/Data/TerSmearEffectPreset.h"
+#include "TransformMotion/TerWeaponSmearComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerPresentationActor)
 
@@ -19,6 +20,14 @@ ATerPresentationActor::ATerPresentationActor()
 	MeshComponent->SetMobility(EComponentMobility::Movable);
 	MeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	MeshComponent->SetGenerateOverlapEvents(false);
+	SmearComponent = CreateDefaultSubobject<UTerWeaponSmearComponent>(TEXT("SmearComponent"));
+}
+
+void ATerPresentationActor::BeginPlay()
+{
+	// The smear component reads the mesh materials in its own BeginPlay.
+	SmearComponent->SetTargetMesh(MeshComponent);
+	Super::BeginPlay();
 }
 
 int32 ATerPresentationActor::StartSmearRequest(UTerSmearEffectPreset* EffectPreset)
@@ -32,7 +41,7 @@ int32 ATerPresentationActor::StartSmearRequest(UTerSmearEffectPreset* EffectPres
 	const int32 RequestId = ++LastSmearRequestId;
 	Request.Id = RequestId;
 	Request.EffectPreset = EffectPreset;
-	ReceiveSmearChanged(true, EffectPreset, false);
+	ApplySmearChange(true, EffectPreset, false);
 	return RequestId;
 }
 
@@ -53,7 +62,7 @@ void ATerPresentationActor::EndSmearRequest(const int32 RequestId)
 	if (bWasNewest)
 	{
 		const bool bActive = !SmearRequests.IsEmpty();
-		ReceiveSmearChanged(bActive, bActive ? SmearRequests.Last().EffectPreset.Get() : PreviousPreset, false);
+		ApplySmearChange(bActive, bActive ? SmearRequests.Last().EffectPreset.Get() : PreviousPreset, false);
 	}
 }
 
@@ -61,27 +70,20 @@ void ATerPresentationActor::ResetSmearRequests()
 {
 	UTerSmearEffectPreset* PreviousPreset = SmearRequests.IsEmpty() ? nullptr : SmearRequests.Last().EffectPreset.Get();
 	SmearRequests.Reset();
-	TransitionSmearRequestId = INDEX_NONE;
-	ReceiveSmearChanged(false, PreviousPreset, true);
+	ApplySmearChange(false, PreviousPreset, true);
 }
 
-void ATerPresentationActor::StartTransitionSmear()
+void ATerPresentationActor::ApplySmearChange(const bool bActive, UTerSmearEffectPreset* EffectPreset, const bool bImmediate)
 {
-	EndTransitionSmear();
-	TransitionSmearRequestId = StartSmearRequest(TransitionSmearEffectPreset);
-}
-
-void ATerPresentationActor::EndTransitionSmear()
-{
-	const int32 RequestId = TransitionSmearRequestId;
-	TransitionSmearRequestId = INDEX_NONE;
-	EndSmearRequest(RequestId);
-}
-
-void ATerPresentationActor::OnPresentationTransitionFinished(
-	ETerTransformTransitionResult, int32, FTransform)
-{
-	EndTransitionSmear();
+	if (bActive)
+	{
+		SmearComponent->StartSmear(EffectPreset);
+	}
+	else
+	{
+		SmearComponent->StopSmear(bImmediate);
+	}
+	ReceiveSmearChanged(bActive, EffectPreset, bImmediate);
 }
 
 void ATerPresentationActor::EndPlay(const EEndPlayReason::Type EndPlayReason)

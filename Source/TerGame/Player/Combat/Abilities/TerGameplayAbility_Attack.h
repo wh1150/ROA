@@ -12,7 +12,9 @@ class UTerComboComponent;
 class UTerAttackTraceComponent;
 class UTerAttackMotionData;
 class UAbilityTask_WaitDelay;
+class UAbilityTask_ApplyRootMotionConstantForce;
 class UAnimInstance;
+class UTerAnimNotifyState_AttackMovement;
 
 /** Ground-only combo attacks. */
 UCLASS(Abstract)
@@ -22,6 +24,9 @@ class TERGAME_API UTerGameplayAbility_Attack : public UTerGameplayAbility
 
 public:
 	UTerGameplayAbility_Attack();
+
+	void BeginAttackMovement(const UTerAnimNotifyState_AttackMovement* Source, float TotalDuration);
+	void EndAttackMovement(const UTerAnimNotifyState_AttackMovement* Source);
 
 	virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle,
 		const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTagContainer* SourceTags = nullptr,
@@ -70,10 +75,16 @@ private:
 	TWeakObjectPtr<UTerAttackTraceComponent> ActiveTrace;
 	TWeakObjectPtr<const UTerAttackMotionData> ActiveAttackData;
 	TWeakObjectPtr<UAnimInstance> ChargeAnimInstance;
+	TWeakObjectPtr<const UTerAnimNotifyState_AttackMovement> ActiveMovementWindow;
+	TWeakObjectPtr<UAnimInstance> MovementAnimInstance;
+	TEnumAsByte<ERootMotionMode::Type> PreviousMovementRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
 	TEnumAsByte<ERootMotionMode::Type> PreviousChargeRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
 
 	UPROPERTY()
 	TObjectPtr<UAbilityTask_WaitDelay> ChargeDelayTask;
+
+	UPROPERTY()
+	TObjectPtr<UAbilityTask_ApplyRootMotionConstantForce> AttackMovementTask;
 
 	double ChargeInputStartTime = 0.0;
 	double ChargeStartTime = 0.0;

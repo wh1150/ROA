@@ -3,11 +3,11 @@
 #pragma once
 
 #include "GameFramework/Actor.h"
-#include "TransformMotion/TerTransformTransitionTypes.h"
 #include "TerPresentationActor.generated.h"
 
 class UStaticMeshComponent;
 class UTerSmearEffectPreset;
+class UTerWeaponSmearComponent;
 
 USTRUCT()
 struct FTerSmearRequest
@@ -31,6 +31,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Presentation")
 	UStaticMeshComponent* GetMeshComponent() const { return MeshComponent; }
 
+	UFUNCTION(BlueprintPure, Category="Ter|Presentation|Smear")
+	UTerWeaponSmearComponent* GetSmearComponent() const { return SmearComponent; }
+
 	UFUNCTION(BlueprintCallable, Category="Ter|Presentation|Smear")
 	int32 StartSmearRequest(UTerSmearEffectPreset* EffectPreset);
 
@@ -40,31 +43,29 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|Presentation|Smear")
 	void ResetSmearRequests();
 
-	/** Active requests use the newest preset. Reset requests stop the effect immediately. */
+	/** Optional hook for extra presentation; SmearComponent already handles the smear itself. */
 	UFUNCTION(BlueprintImplementableEvent, Category="Ter|Presentation|Smear")
 	void ReceiveSmearChanged(bool bActive, UTerSmearEffectPreset* EffectPreset, bool bImmediate);
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation|Smear")
 	TObjectPtr<UTerSmearEffectPreset> AttackSmearEffectPreset;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation|Smear")
-	TObjectPtr<UTerSmearEffectPreset> TransitionSmearEffectPreset;
-
-	void StartTransitionSmear();
-	void EndTransitionSmear();
-
-	UFUNCTION()
-	void OnPresentationTransitionFinished(ETerTransformTransitionResult Result, int32 Revision, FTransform FinalTransform);
+protected:
+	virtual void BeginPlay() override;
 
 private:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	/** Active requests use the newest preset. Inactive changes fade out unless bImmediate. */
+	void ApplySmearChange(bool bActive, UTerSmearEffectPreset* EffectPreset, bool bImmediate);
 
 	UPROPERTY(Transient)
 	TArray<FTerSmearRequest> SmearRequests;
 
 	int32 LastSmearRequestId = 0;
-	int32 TransitionSmearRequestId = INDEX_NONE;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Presentation", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UStaticMeshComponent> MeshComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Presentation|Smear", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerWeaponSmearComponent> SmearComponent;
 };
