@@ -912,3 +912,9 @@ Scale 제거 구현 완료. 기존 Scale 전용 테스트는 제거하고 Corner
 리드라인 유지/체력바 아래 합류 enum, 대기·이동 커브, 수평 배치/원래 슬롯 복원, 리드라인 페이드, 합류 순서 고정, 체력 패널 상승과 공간 확보 구현. 기존 WBP 기본값은 변경하지 않는다. ArmorDocking 회귀 테스트는 기본 모드, 대기, 위젯 동일성, 커브 이동, 완료 후 추적, 원래 슬롯 복원과 상승 해제를 검증한다. 빌드·테스트 결과는 아래 검증 기록에 추가한다.
 
 검증: TerGameEditor 빌드 성공(Saved/Logs/ArmorDocking-build.log). Ter.UI.TargetInfo의 ArmorDocking, ArmorShields, Presentation, TextReveal 4개 테스트 Success 확인(Saved/Logs/ArmorDocking-tests.log). 테스트용 부모 패널의 Slate 생성 누락을 수정한 뒤 재검증했다. 요청 범위 소스·문서 diff 공백 검사 통과. PIE 시각 검증 및 새 모드로 WBP 기본값 변경은 하지 않았다.
+
+## 2026-10-09 — TargetInfo·ArmorInfo 코드 정리
+
+공개 BP API와 선택형 아머 연출 유지. 중간 함수/미사용 파라미터/파생 상태 제거, 프레임별 정보 문자열 계산 축소, 배열 제거 및 문자열 할당 정리, 공개 속성 우선 헤더 배치와 주석 형식 통일. 검증 결과는 아래 기록한다.
+
+검증 완료: TerGameEditor 빌드 성공(Saved/Logs/TargetInfoCleanup-build.log). ArmorDocking, ArmorShields, Presentation, TextReveal 4개 자동화 테스트 Success 확인(Saved/Logs/TargetInfoCleanup-tests.log). 요청 범위 diff 공백 검사 통과. PIE 화면 검증과 성능 프로파일링은 미실행. 범위 밖 TerScanMarkerWidget.cpp의 기존 C4701 Direction 경고는 수정하지 않았다.

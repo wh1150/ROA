@@ -23,11 +23,11 @@ struct FTerArmorShieldValue
     {
     }
 
-    /** BP: 표시할 쉴드 타입. 표시 순서는 Skill → Hard → Weak로 고정됩니다. */
+    // --- BP: 표시할 쉴드 타입. 표시 순서는 Skill → Hard → Weak로 고정됩니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Armor|Shield")
     ETerArmorShieldType ArmorType = ETerArmorShieldType::WeakShield;
 
-    /** BP: 이 타입의 남은 쉴드 아이콘 개수입니다. */
+    // --- BP: 이 타입의 남은 쉴드 아이콘 개수입니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Armor|Shield", meta = (ClampMin = "0"))
     int32 ShieldValue = 1;
 };

@@ -421,7 +421,7 @@ void UTerTargetInfoWidget::ClearAvoidanceTargets()
 void UTerTargetInfoWidget::UpdateDisplay(const FGeometry& Geometry, float DeltaTime)
 {
     UpdateScreenBounds(Geometry);
-    UpdateMarker(Geometry, DeltaTime);
+    UpdateMarker(DeltaTime);
     UpdateMarkerInfo(DeltaTime);
     UpdateHealthDocking(Geometry, DeltaTime);
     UpdateInfoPlacement(Geometry, DeltaTime);
@@ -433,6 +433,7 @@ void UTerTargetInfoWidget::UpdateDisplay(const FGeometry& Geometry, float DeltaT
 void UTerTargetInfoWidget::CreateArmorWidgets(UTerTargetInfoComponent* Target)
 {
     TArray<int32> ArmorIndices;
+    ArmorIndices.Reserve(Target->ArmorBindings.Num());
     for (int32 Index = 0; Index < Target->ArmorBindings.Num(); ++Index)
     {
         ArmorIndices.Add(Index);
@@ -443,10 +444,10 @@ void UTerTargetInfoWidget::CreateArmorWidgets(UTerTargetInfoComponent* Target)
         ArmorIndices.Swap(Index, FMath::RandRange(0, Index));
     }
     float RandomDelay = 0.0f;
+    UClass* PanelClass = ArmorWidgetClass
+        ? ArmorWidgetClass.Get() : UTerArmorInfoWidget::StaticClass();
     for (int32 Index = 0; Index < ArmorIndices.Num(); ++Index)
     {
-        UClass* PanelClass = ArmorWidgetClass
-            ? ArmorWidgetClass.Get() : UTerArmorInfoWidget::StaticClass();
         UTerTargetInfoWidget* Widget = CreateWidget<UTerTargetInfoWidget>(
             GetOwningPlayer(), PanelClass);
         if (!Widget) continue;
@@ -538,7 +539,7 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
         }
         Widget->SetTargetInfoEnabled(true);
         Widget->ExtraAvoidanceBounds.Append(Panels);
-        Widget->UpdateMarker(Geometry, DeltaTime);
+        Widget->UpdateMarker(DeltaTime);
         Widget->UpdateInfoPlacement(Geometry, DeltaTime);
         Widget->UpdateArmorDocking(Geometry, DeltaTime);
         Widget->UpdateLeader(Geometry, DeltaTime);
@@ -1239,7 +1240,7 @@ bool UTerTargetInfoWidget::IsPlacementAreaClear(const FBox2D& Area,
 
 FVector2D UTerTargetInfoWidget::FindInfoMovementWaypoint(const FVector2D& PreviousPosition,
     const FVector2D& Goal, const FVector2D& PanelSize, const FVector2D& HUDSize,
-    const TArray<FBox2D>& Obstacles) const
+    const TArray<FBox2D>& Obstacles)
 {
     const auto IsSweepClear = [&](const FVector2D& Start, const FVector2D& Finish)
     {
@@ -1405,7 +1406,6 @@ void UTerTargetInfoWidget::ResetMarkerAnimation()
     ResetTextReveal();
     bInfoDetached = false;
     MarkerPhase = GetLockOnTarget() ? ETerTargetMarkerPhase::Dot : ETerTargetMarkerPhase::None;
-    MarkerElapsed = 0.0f;
     MarkerExpansion = 0.0f;
     ResetLeaderAnimation();
     InfoRevealPhase = EInfoRevealPhase::Waiting;
@@ -1441,16 +1441,6 @@ void UTerTargetInfoWidget::ResetLeaderAnimation()
     LeaderBounds.Init();
     bLeaderConnectionInitialized = false;
     bLeaderAngleInitialized = false;
-}
-
-void UTerTargetInfoWidget::UpdateMarker(const FGeometry& Geometry, float DeltaTime)
-{
-    if (!GetLockOnTarget())
-    {
-        MarkerPhase = ETerTargetMarkerPhase::None;
-        return;
-    }
-    UpdateCornerScan(DeltaTime);
 }
 
 // --- Corner Scan 시간 / 그리기 ------------------------------------------------------------------------
@@ -1504,8 +1494,13 @@ float UTerTargetInfoWidget::EvaluateScanProgress(const UCurveFloat* Curve, float
     return bEaseOut ? FMath::InterpEaseOut(0.0f, 1.0f, Time, 3.0f) : Time;
 }
 
-void UTerTargetInfoWidget::UpdateCornerScan(float DeltaTime)
+void UTerTargetInfoWidget::UpdateMarker(float DeltaTime)
 {
+    if (!GetLockOnTarget())
+    {
+        MarkerPhase = ETerTargetMarkerPhase::None;
+        return;
+    }
     if (!ScreenBounds.bIsValid) return;
     ScanElapsed += FMath::Max(0.0f, DeltaTime);
     const float DotEnd = FMath::Max(0.0f, CornerScan.DotDuration);
@@ -1518,11 +1513,11 @@ void UTerTargetInfoWidget::UpdateCornerScan(float DeltaTime)
         : ScanElapsed < EraseStart ? ETerTargetMarkerPhase::Hold
         : ScanElapsed < EraseEnd ? ETerTargetMarkerPhase::Shrink
         : ETerTargetMarkerPhase::Settled;
-    MarkerElapsed = FMath::Max(0.0f, ScanElapsed - EraseStart);
+    const float EraseElapsed = FMath::Max(0.0f, ScanElapsed - EraseStart);
     // 선 조각은 원래 바운드에서 소멸하고, 리드라인 연결점만 렌더 바운드 중앙으로 수렴한다.
     const float EraseDuration = EraseEnd - EraseStart;
     MarkerExpansion = 1.0f - EvaluateScanProgress(CornerScan.LeaderConvergeCurve,
-        MarkerElapsed / FMath::Max(UE_SMALL_NUMBER, EraseDuration));
+        EraseElapsed / FMath::Max(UE_SMALL_NUMBER, EraseDuration));
 }
 
 FVector2D UTerTargetInfoWidget::GetMarkerPerimeterPoint(double Distance) const
@@ -1886,6 +1881,13 @@ void UTerTargetInfoWidget::RefreshTargetInfoRows()
         "{0}  HP {1} / {2}"), Target->DisplayName,
         FText::AsNumber(Target->Health), FText::AsNumber(Target->MaxHealth)), 0, true);
     SetInfoText(TargetShieldText, MakeShieldSummary(Target), 1, true);
+    RefreshTargetDistanceText();
+}
+
+void UTerTargetInfoWidget::RefreshTargetDistanceText()
+{
+    const UTerTargetInfoComponent* Target = GetLockOnTarget();
+    if (!Target || !TargetDistanceText) return;
     const APawn* Player = GetOwningPlayerPawn();
     const AActor* Enemy = Target->GetOwner();
     FText Distance = NSLOCTEXT("TerTargetInfo", "UnknownDistance", "DISTANCE: -- m");
@@ -1948,9 +1950,9 @@ FString UTerTargetInfoWidget::MakeScrambledText(const FString& Text, float Progr
         Start = End;
     }
     TArray<FString> RandomLetters;
-    Iterator->SetString(Characters.IsEmpty() ? FString(TEXT("?")) : Characters);
-    Start = Iterator->ResetToBeginning();
     const FString Palette = Characters.IsEmpty() ? TEXT("?") : Characters;
+    Iterator->SetString(Palette);
+    Start = Iterator->ResetToBeginning();
     for (int32 End = Iterator->MoveToNext(); End != INDEX_NONE; End = Iterator->MoveToNext())
     {
         RandomLetters.Add(Palette.Mid(Start, End - Start));
@@ -1959,6 +1961,7 @@ FString UTerTargetInfoWidget::MakeScrambledText(const FString& Text, float Progr
     // 행별 시드를 고정하여 글자마다 다른 복원 시점을 주고, 복원된 자리는 다시 섞지 않는다.
     FRandomStream RevealRandom(RevealSeed);
     FString Result;
+    Result.Reserve(Text.Len());
     for (int32 Index = 0; Index < Letters.Num(); ++Index)
     {
         const FString& Letter = Letters[Index];
@@ -1990,11 +1993,11 @@ void UTerTargetInfoWidget::ResetTextReveal()
 
 void UTerTargetInfoWidget::UpdateTextReveal(float DeltaTime)
 {
-    RefreshTargetInfoRows();
     if (!bTargetInfoEnabled) return;
     const bool bInfoReady = InfoPanel && InfoPanel->IsVisible()
         && InfoRevealPhase >= EInfoRevealPhase::Info;
     const bool bMarkerReady = MarkerInfoPanel && MarkerInfoPanel->IsVisible();
+    if (bMarkerReady) RefreshTargetDistanceText();
     // 네모와 리드라인의 시작 시점이 다르므로 문자 복원 시계도 독립적으로 진행한다.
     if (bInfoReady)
     {

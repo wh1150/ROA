@@ -804,9 +804,9 @@ private:
     // --- 패널 또는 이동 영역이 장애물과 겹치지 않는지 검사한다.
     static bool IsPlacementAreaClear(const FBox2D& Area, const TArray<FBox2D>& Obstacles);
     // --- 직선 이동이 막히면 화면 안의 안전한 모서리 경유점을 찾는다.
-    FVector2D FindInfoMovementWaypoint(const FVector2D& PreviousPosition, const FVector2D& Goal,
+    static FVector2D FindInfoMovementWaypoint(const FVector2D& PreviousPosition, const FVector2D& Goal,
         const FVector2D& PanelSize, const FVector2D& HUDSize,
-        const TArray<FBox2D>& Obstacles) const;
+        const TArray<FBox2D>& Obstacles);
     // --- 일반 배치가 불가능한 전체 TargetInfo를 중앙 상단으로 보간한다.
     void UpdateFallbackInfoPlacement(const FGeometry& Geometry, float DeltaTime);
     // --- Canvas와 Overlay의 정보 패널 위치를 같은 기준으로 반영한다.
@@ -827,7 +827,7 @@ private:
     void ResetMarkerAnimation();
     void ResetLeaderAnimation();
     // --- 현재 WBP의 독립 시계와 커브로 마커 모양과 크기를 갱신한다.
-    void UpdateMarker(const FGeometry& Geometry, float DeltaTime);
+    void UpdateMarker(float DeltaTime);
     // --- 내부 점 도착, 스캔 정보 시작, 외부 코너 소멸 시점을 한 기준으로 계산한다.
     float GetScanInnerExpandDuration() const;
     float GetScanInnerArrivalTime() const;
@@ -836,7 +836,6 @@ private:
     float GetScanEraseDuration() const;
     bool IsScanInfoReady() const;
     bool IsLeaderReady() const;
-    void UpdateCornerScan(float DeltaTime);
     // --- 진행 커브를 0~1로 제한하고 시작/종료 값을 보장한다. 점멸 커브는 별도로 평가한다.
     static float EvaluateScanProgress(const UCurveFloat* Curve, float Time, bool bEaseOut = false);
     void PaintCornerScan(const FGeometry& Geometry, FSlateWindowElementList& OutDrawElements,
@@ -860,6 +859,8 @@ private:
     float GetScanInfoDisappearDuration() const;
     float GetScanInfoRowDisappearAlpha(int32 Row, int32 Seed) const;
     void RefreshTargetInfoRows();
+    // --- 이름·HP·쉴드는 데이터 이벤트로 갱신하고, 거리만 표시 중 매 프레임 추적한다.
+    void RefreshTargetDistanceText();
     void UpdateTextReveal(float DeltaTime);
     void ResetTextReveal();
     static FText MakeShieldSummary(const UTerTargetInfoComponent* Target);
@@ -932,7 +933,6 @@ private:
     bool bInfoDetached = false; // 이번 시작 연출의 패널 분리 완료 여부
     bool bWasInfoBorderAttached = false; // 직전 갱신에서 실제 상자에 부착되어 있던 테두리
     float InfoBorderFadeElapsed = -1.0f; // 음수는 소멸 연출 비활성
-    float MarkerElapsed = 0.0f; // 현재 마커 단계의 경과 시간
     float ScanElapsed = 0.0f; // Corner Scan 전체 연출의 독립 경과 시간
     float MarkerExpansion = 0.0f; // 마커 바운드 확장 비율
     bool bLeaderVisible = false; // 각도 조건으로 결정된 리드라인 목표 표시 여부

@@ -31,7 +31,7 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
     Settings.DisplayMode = ETerTargetInfoDisplayMode::MarkerBox;
     Settings.AttachedBorderPadding = 12.0f;
     HUD->SetTargetPresentation(Settings);
-    HUD->UpdateMarker(Geometry, HUD->CornerScan.DotDuration + HUD->CornerScan.GrowDuration);
+    HUD->UpdateMarker(HUD->CornerScan.DotDuration + HUD->CornerScan.GrowDuration);
     TestTrue(TEXT("Corner scan attaches marker-box information during hold"), HUD->IsInfoAttached());
     HUD->UpdateInfoPlacement(Geometry, 0.0f);
     const FVector2D PanelSize = HUD->InfoPanel->GetDesiredSize();
@@ -46,7 +46,7 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
     // 소멸 시작 후 이름·체력 패널은 선택한 목적지로 이동한다.
     HUD->SetHealthBarPlacement(ETerTargetHealthPlacement::ScreenTopCenter);
     TestFalse(TEXT("Fixed health waits for corner erase"), HUD->IsHealthInfoFixed());
-    HUD->UpdateMarker(Geometry, 10.0f);
+    HUD->UpdateMarker(10.0f);
     TestFalse(TEXT("Erased corners release attachment"), HUD->IsInfoAttached());
     TestTrue(TEXT("Erased corners enable fixed health placement"), HUD->IsHealthInfoFixed());
     HUD->UpdateInfoPlacement(Geometry, 0.0f);
@@ -94,7 +94,7 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
     Armor->CornerScan.HoldDuration = 5.0f;
     Armor->MarkerThickness = 7.0f;
     Armor->TextRevealDuration = 1.7f;
-    Armor->UpdateMarker(Geometry, 0.1f);
+    Armor->UpdateMarker(0.1f);
     HUD->ArmorWidgets.Add(Armor);
     const float ArmorTime = Armor->ScanElapsed;
     HUD->SetCornerScanSettings(FTerTargetCornerScanSettings());
@@ -107,23 +107,23 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
     FTerTargetCornerScanSettings Scan;
     HUD->SetTargetPresentation(Settings);
     HUD->SetCornerScanSettings(Scan);
-    HUD->UpdateMarker(Geometry, Scan.DotDuration * 0.5f);
+    HUD->UpdateMarker(Scan.DotDuration * 0.5f);
     TestTrue(TEXT("Corner scan starts with dots"), HUD->MarkerPhase == ETerTargetMarkerPhase::Dot);
     TestFalse(TEXT("Scan text waits for inner blink and fade"), HUD->IsScanInfoReady());
     TestFalse(TEXT("Leader waits while inner dots expand"), HUD->IsLeaderReady());
-    HUD->UpdateMarker(Geometry, Scan.DotDuration + Scan.InnerExpandDuration
+    HUD->UpdateMarker(Scan.DotDuration + Scan.InnerExpandDuration
         - HUD->ScanElapsed + 0.001f);
     TestTrue(TEXT("Leader begins as soon as inner dots arrive"), HUD->IsLeaderReady());
     TestTrue(TEXT("Leader can begin before outer corners complete"),
         HUD->MarkerPhase == ETerTargetMarkerPhase::RoundedSquare);
     TestFalse(TEXT("Leader arrival does not reveal scan text early"), HUD->IsScanInfoReady());
-    HUD->UpdateMarker(Geometry, Scan.DotDuration + Scan.GrowDuration - HUD->ScanElapsed + 0.001f);
+    HUD->UpdateMarker(Scan.DotDuration + Scan.GrowDuration - HUD->ScanElapsed + 0.001f);
     TestTrue(TEXT("Armor gate opens when outer corners complete"),
         HUD->MarkerPhase == ETerTargetMarkerPhase::Hold);
     TestFalse(TEXT("Outer completion does not prematurely reveal scan text"), HUD->IsScanInfoReady());
-    HUD->UpdateMarker(Geometry, HUD->GetScanInnerEndTime() - HUD->ScanElapsed + 0.001f);
+    HUD->UpdateMarker(HUD->GetScanInnerEndTime() - HUD->ScanElapsed + 0.001f);
     TestTrue(TEXT("Scan text begins after inner fade completes"), HUD->IsScanInfoReady());
-    HUD->UpdateMarker(Geometry, HUD->GetScanEraseStartTime() - HUD->ScanElapsed + 0.001f);
+    HUD->UpdateMarker(HUD->GetScanEraseStartTime() - HUD->ScanElapsed + 0.001f);
     TestTrue(TEXT("Corner scan erases after hold"),
         HUD->MarkerPhase == ETerTargetMarkerPhase::Shrink);
     TestFalse(TEXT("Corner scan releases attached information on erase"), HUD->IsInfoAttached());
@@ -138,10 +138,10 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
     ScanArmor->LockOnTarget = Target;
     ScanArmor->ScreenBounds = HUD->ScreenBounds;
     ScanArmor->SetCornerScanSettings(Scan);
-    ScanArmor->UpdateMarker(Geometry, 0.01f);
+    ScanArmor->UpdateMarker(0.01f);
     TestTrue(TEXT("Armor clock stays independent while parent erases"),
         ScanArmor->MarkerPhase == ETerTargetMarkerPhase::Dot);
-    HUD->UpdateMarker(Geometry, 10.0f);
+    HUD->UpdateMarker(10.0f);
     TestTrue(TEXT("All corner strokes eventually disappear"),
         HUD->MarkerPhase == ETerTargetMarkerPhase::Settled);
     FVector2D Start, Elbow, End, Connection;
@@ -169,7 +169,7 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
         HUD->EvaluateScanProgress(ScanCurve, 1.0f), 1.0f);
     Scan.LeaderConvergeCurve = ScanCurve;
     HUD->SetCornerScanSettings(Scan);
-    HUD->UpdateMarker(Geometry, HUD->GetScanEraseStartTime()
+    HUD->UpdateMarker(HUD->GetScanEraseStartTime()
         + (Scan.EraseDuration + Scan.EraseStagger) * 0.5f);
     TestTrue(TEXT("Leader converge curve controls inward progress"),
         FMath::IsNearlyEqual(HUD->MarkerExpansion, 0.2f, KINDA_SMALL_NUMBER));
@@ -188,7 +188,7 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
     Settings.LeaderStart = ETerTargetLeaderStartMode::AttachedThenDetach;
     HUD->SetTargetPresentation(Settings);
     HUD->SetCornerScanSettings(Scan);
-    HUD->UpdateMarker(Geometry, HUD->GetScanInnerEndTime() + 0.001f);
+    HUD->UpdateMarker(HUD->GetScanInnerEndTime() + 0.001f);
     HUD->UpdateInfoPlacement(Geometry, 0.0f);
     TestFalse(TEXT("Corner scan detaches at dot arrival without an extra hold"), HUD->IsInfoAttached());
     HUD->bInfoFallback = true;

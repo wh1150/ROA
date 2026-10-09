@@ -604,3 +604,7 @@ WBP_ArmorInfoHUD 클래스 기본값의 `Armor > Shield`에서 다음을 지정�
 기존 리드라인 연출은 유지한다. WBP_ArmorInfoHUD의 Target Info > Armor > Docking > Armor End Mode에서 Stay On Leader(기본) 또는 Dock Below Health를 선택한다. 합류 모드는 정보 표시 후 Armor Leader Hold Duration 동안 대기하고, 이름과 기존 쉴드를 한 줄로 배치하여 체력 패널 아래로 이동한다. Armor Dock Move Duration / Curve로 속도와 보간을 설정한다. 커브 X는 정규화 시간 0~1, Y는 진행률 0~1이다.
 
 WBP_TargetInfoHUD의 Target > Armor Docking에서 패널·행 간격, 추가 상승 여백, 체력 상승 시간·커브를 조절한다. 합류하는 행이 있을 때만 체력 패널을 목록 높이만큼 올린다. 락온 재표시 시 원래 Designer 배치를 복원한다. 이름·쉴드를 InfoContent VerticalBox의 직접 자식으로 배치한 기존 WBP를 지원한다.
+
+## 2026-10-09 — 코드 정리
+
+BP 공개 함수·속성 이름과 기존 리드라인/선택형 아머 합류 설정은 유지한다. 이름·HP·쉴드 문자열은 TargetInfoComponent의 변경 이벤트로 갱신하고, 이동에 따라 변하는 거리만 스캔 패널 표시 중 갱신한다. 런타임 데이터 변경은 기존 SetDisplayName/SetHealth/SetArmorList/SetArmorShieldValue 함수를 사용한다. 컴포넌트·ViewModel 헤더는 공개 속성, 공개 함수, 비공개 구현 순서로 정리한다.

@@ -25,10 +25,7 @@ void UTerArmorShieldViewModel::BreakShield()
 
 bool UTerArmorShieldViewModel::AdvanceDissolve(float DeltaTime, float Duration)
 {
-    if (!bBroken)
-    {
-        return false;
-    }
+    if (!bBroken) return false;
     const float Progress = Duration > 0.0f
         ? FMath::Min(1.0f, DissolveAmount + FMath::Max(0.0f, DeltaTime) / Duration) : 1.0f;
     UE_MVVM_SET_PROPERTY_VALUE(DissolveAmount, Progress);
@@ -98,16 +95,12 @@ void UTerArmorInfoViewModel::SetArmorData(const FTerTargetArmorBinding* Armor)
 
 void UTerArmorInfoViewModel::AdvanceDissolve(float DeltaTime, float Duration)
 {
-    bool bRemoved = false;
-    for (int32 Index = Shields.Num() - 1; Index >= 0; --Index)
+    // 한 번의 안정적 압축으로 완료된 아이콘만 제거하고, 목록 변경은 한 번 통지한다.
+    const int32 Removed = Shields.RemoveAll([DeltaTime, Duration](UTerArmorShieldViewModel* Shield)
     {
-        if (Shields[Index]->AdvanceDissolve(DeltaTime, Duration))
-        {
-            Shields.RemoveAt(Index);
-            bRemoved = true;
-        }
-    }
-    if (bRemoved)
+        return Shield->AdvanceDissolve(DeltaTime, Duration);
+    });
+    if (Removed > 0)
     {
         UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Shields);
     }
