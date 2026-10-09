@@ -660,3 +660,25 @@ FBreakIterator의 글자 경계로 한글·UTF-16 이모지를 분리하고 공�
 - ResetLeaderAnimation과 공통 생성 불투명도 계산을 분리하여 전체 재생과 타겟 교체가 같은 블링크 초기화 규칙을 사용한다.
 - 일반 텍스트 꺼짐/재점등, A→B 교체, 같은 타겟 반복, 전체 연출 복귀 회귀 테스트를 소스에 추가했다. 테스트 실행은 하지 않았다.
 - 선언/정의·구분자 검사와 diff 공백 검사만 수행한다. 에디터와 빌드는 실행하지 않아 컴파일 및 화면 연출은 미검증이다.
+
+
+## 2026-10-09 — Corner Scan 단일 연출
+
+MarkerAnimation과 Scale 전용 enum/property/state/render path를 제거했다. SetCornerScanSettings(Settings)가 호출한 위젯의 설정과 시계만 갱신한다. UpdateMarker는 UpdateCornerScan만 호출하고 NativePaint는 PaintCornerScan만 그린다. MarkerMaterial은 코너 색상 참조에 계속 사용한다. ArmorInterval은 CornerScan 설정만 사용한다. Corner Scan 값은 기존 직렬화 이름을 유지하여 WBP 설정을 보존한다.
+
+
+## 2026-10-09 — 고정 체력 패널 이동 보간
+
+이름·체력 패널은 적 머리 위/화면 중앙 상단 배치에서도 현재 위치부터 보간한다. SetHealthBarPlacement는 기존 위치를 초기화하지 않는다. Appearance > Layout > Movement Interpolation Speed를 공통으로 사용하며, 머리 위 배치는 적 이동도 부드럽게 추적한다. 최초 위치가 없을 때만 즉시 초기 배치한다. 프레임 시간 0은 현재 위치를 유지한다. TerGameEditor 빌드 성공. Ter.UI.TargetInfo 자동화 테스트 3개 통과. PIE 시각 검증은 미실행.
+
+## 2026-10-09 — 아머 합류 구현
+
+ETerArmorInfoEndMode 기본값은 StayOnLeader이다. DockBelowHealth만 UpdateArmorDocking을 통해 표시 완료/리드라인 완료 후 대기 시간을 누적한다. 자식 아머는 Leader → Moving → Docked 상태를 사용한다. 원래 자식·VerticalBoxSlot을 보관하고, 같은 ArmorName/ShieldRow를 HorizontalBox에 배치한다. 합류 순서를 부모가 할당하여 이미 합류한 행의 순서가 바뀌지 않는다.
+
+이동은 시작 화면 비율에서 부모의 실제 체력 패널 위치+높이+행 간격으로 보간한다. 합류 후 매 프레임 목적지를 갱신해 체력 패널을 따라간다. Moving 동안 리드라인 알파를 줄이고 Docked에서는 마커와 리드라인을 그리지 않는다. 위젯 소유권/MVVM 구독은 유지한다. 부모는 실제 행 높이 합만큼 별도 커브로 상승한다. ResetMarkerAnimation은 합류 상태와 Designer 배치를 복원한다.
+
+## 2026-10-09 — 정리 및 계산량 축소
+
+UpdateMarker에서 Corner Scan을 직접 갱신하도록 합쳐 미사용 Geometry 파라미터와 UpdateCornerScan 중간 함수를 제거했다. 소멸 경과 시간은 ScanElapsed에서 계산하는 지역 값으로 바꿔 MarkerElapsed 멤버를 제거했다. 상태를 읽지 않는 FindInfoMovementWaypoint는 static으로 명시한다.
+
+RefreshTargetInfoRows는 정보 이벤트에서 이름/HP/쉴드를 포맷한다. 매 프레임 UpdateTextReveal에서는 표시 중인 스캔 패널의 거리만 RefreshTargetDistanceText로 갱신한다. 아머 생성에서 공통 클래스 선택을 반복문 밖으로 옮기고 인덱스 배열 용량을 확보한다. 문자 팔레트 중복 계산을 제거하고 복원 문자열 용량을 미리 확보한다. 완료 쉴드는 RemoveAll의 안정적 배열 압축으로 한 번에 제거하며 목록 변경 통지는 한 번 유지한다. BP 서명/에셋/배치 로직은 변경하지 않는다.

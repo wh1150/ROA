@@ -10,6 +10,7 @@ class UTerArmorShieldViewModel;
 class UHorizontalBox;
 class UImage;
 class UTexture2D;
+class UVerticalBoxSlot;
 
 USTRUCT()
 struct FTerArmorShieldVisual
@@ -34,6 +35,11 @@ class TERGAME_API UTerArmorInfoWidget : public UTerTargetInfoWidget
 
 public:
     UTerArmorInfoWidget(const FObjectInitializer& ObjectInitializer);
+
+    // --- 체력바 아래 한 줄 배치에서 이름과 쉴드 사이의 간격(px).
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Armor|Docking",
+        meta = (ClampMin = "0", EditCondition = "ArmorEndMode == ETerArmorInfoEndMode::DockBelowHealth", EditConditionHides))
+    float CompactNameGap = 8.0f;
 
     // --- 속성 --------------------------------------------------------------------------------------
     // --- BP: 깨지지 않은 쉴드의 흰색/알파 마스크 이미지입니다.
@@ -78,6 +84,9 @@ public:
     UPROPERTY(Transient, BlueprintReadOnly, Category = "Target Info|Armor|ViewModel")
     TObjectPtr<UTerArmorInfoViewModel> ViewModel;
 
+    // --- 기존 이름·쉴드를 한 줄로 재배치하거나 Designer의 원래 순서·슬롯 설정으로 복원한다.
+    bool SetCompactLayout(bool bCompact);
+
 protected:
     // --- 함수 --------------------------------------------------------------------------------------
     virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -96,6 +105,7 @@ protected:
     TObjectPtr<UHorizontalBox> ShieldRow;
 
 private:
+    friend class FTerTargetArmorDockingTest;
     // --- ViewModel의 FieldNotify 변경만 구독한다.
     void HandleModelChanged(UObject* Object, UE::FieldNotification::FFieldId Field);
     void RebuildShieldImages();
@@ -105,4 +115,11 @@ private:
     // --- 속성 --------------------------------------------------------------------------------------
     UPROPERTY(Transient)
     TArray<FTerArmorShieldVisual> ShieldVisuals;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UHorizontalBox> CompactRow;
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UWidget>> OriginalArmorChildren;
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UVerticalBoxSlot>> OriginalArmorSlots;
 };

@@ -22,7 +22,6 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     const float ThirdRowDelay = Disappear->GetScanInfoRowDelay(2, 123, 0.035f);
     TestTrue(TEXT("Appearance delay retains per-row timing variation"),
         ThirdRowDelay >= 0.042f && ThirdRowDelay <= 0.098f);
-    Disappear->MarkerAnimation = ETerTargetMarkerAnimation::CornerScan;
     Disappear->MarkerPhase = ETerTargetMarkerPhase::Shrink;
     Disappear->ScanInfoDisappearElapsed = 0.035f;
     TestEqual(TEXT("First scan row blinks off"),
@@ -141,12 +140,13 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     Widget->ResetTextReveal();
     Widget->TextLines.Last().RevealSeed = 0;
     Widget->ScreenBounds = FBox2D(FVector2D(10, 20), FVector2D(110, 120));
-    Widget->MarkerPhase = ETerTargetMarkerPhase::Circle;
+    Widget->MarkerPhase = ETerTargetMarkerPhase::Dot;
     Widget->UpdateMarkerInfo();
     Widget->UpdateTextReveal(0);
-    TestFalse(TEXT("Circle has no temporary information"), Widget->MarkerInfoPanel->IsVisible());
-    TestFalse(TEXT("Circle never starts marker text"), Widget->bMarkerTextStarted);
+    TestFalse(TEXT("Initial dots have no scan information"), Widget->MarkerInfoPanel->IsVisible());
+    TestFalse(TEXT("Initial dots never start scan text"), Widget->bMarkerTextStarted);
     Widget->MarkerPhase = ETerTargetMarkerPhase::RoundedSquare;
+    Widget->ScanElapsed = Widget->GetScanInnerEndTime();
     Widget->MarkerInfoPanel->ForceLayoutPrepass();
     Widget->UpdateMarkerInfo();
     TestEqual(TEXT("Visible scan information reserves one avoidance area"),

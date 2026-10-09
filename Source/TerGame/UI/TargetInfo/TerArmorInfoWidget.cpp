@@ -9,6 +9,7 @@
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UI/TargetInfo/TerArmorInfoViewModel.h"
@@ -83,6 +84,54 @@ void UTerArmorInfoWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
 }
 
 // --- Component → ViewModel -----------------------------------------------------------------------
+
+bool UTerArmorInfoWidget::SetCompactLayout(bool bCompact)
+{
+    UVerticalBox* Content = Cast<UVerticalBox>(InfoPanel);
+    if (!Content || !ArmorName || !ShieldRow || !WidgetTree) return false;
+    if (bCompact)
+    {
+        if (!OriginalArmorChildren.IsEmpty()) return true;
+        if (ArmorName->GetParent() != Content || ShieldRow->GetParent() != Content) return false;
+        // 스페이서와 슬롯 설정도 보관하여 락온 재표시 때 원래 Designer 배치를 복원한다.
+        for (UWidget* Child : Content->GetAllChildren())
+        {
+            OriginalArmorChildren.Add(Child);
+            OriginalArmorSlots.Add(CastChecked<UVerticalBoxSlot>(Child->Slot));
+        }
+        if (!CompactRow)
+        {
+            CompactRow = WidgetTree->ConstructWidget<UHorizontalBox>(
+                UHorizontalBox::StaticClass(), TEXT("ArmorCompactRow"));
+        }
+        Content->ClearChildren();
+        UHorizontalBoxSlot* NameSlot = CompactRow->AddChildToHorizontalBox(ArmorName);
+        NameSlot->SetVerticalAlignment(VAlign_Center);
+        NameSlot->SetPadding(FMargin(0.0f, 0.0f, FMath::Max(0.0f, CompactNameGap), 0.0f));
+        CompactRow->AddChildToHorizontalBox(ShieldRow)->SetVerticalAlignment(VAlign_Center);
+        Content->AddChildToVerticalBox(CompactRow);
+    }
+    else
+    {
+        if (OriginalArmorChildren.IsEmpty()) return true;
+        CompactRow->ClearChildren();
+        Content->ClearChildren();
+        for (int32 Index = 0; Index < OriginalArmorChildren.Num(); ++Index)
+        {
+            UVerticalBoxSlot* RestoredSlot = Content->AddChildToVerticalBox(
+                OriginalArmorChildren[Index]);
+            const UVerticalBoxSlot* Original = OriginalArmorSlots[Index];
+            RestoredSlot->SetPadding(Original->GetPadding());
+            RestoredSlot->SetSize(Original->GetSize());
+            RestoredSlot->SetHorizontalAlignment(Original->GetHorizontalAlignment());
+            RestoredSlot->SetVerticalAlignment(Original->GetVerticalAlignment());
+        }
+        OriginalArmorChildren.Reset();
+        OriginalArmorSlots.Reset();
+    }
+    InfoPanel->ForceLayoutPrepass();
+    return true;
+}
 
 void UTerArmorInfoWidget::HandleInfoChanged()
 {
