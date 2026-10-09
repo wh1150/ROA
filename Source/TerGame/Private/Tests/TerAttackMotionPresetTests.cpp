@@ -20,7 +20,7 @@ bool FTerAttackMotionPresetIsolationTest::RunTest(const FString& Parameters)
 	OriginalMotion->Name = FText::FromString(TEXT("Original"));
 	OriginalMotion->Description = FText::FromString(TEXT("Description"));
 	OriginalMotion->DamageMultiplier = 2.0f;
-	OriginalMotion->PoiseDamage = 10.0f;
+	OriginalMotion->PoiseDamageMultiplier = 10.0f;
 	OriginalMotion->Montage = NewObject<UAnimMontage>();
 
 	UTerAttackMotionPreset* DefaultPreset = NewObject<UTerAttackMotionPreset>();
@@ -69,7 +69,7 @@ bool FTerAttackMotionPresetIsolationTest::RunTest(const FString& Parameters)
 			FirstMotion != OriginalMotion && FirstMotion != SecondMotion);
 		TestTrue(TEXT("Attack tag is preserved"), FirstMotion->AttackTag == OriginalMotion->AttackTag);
 		TestEqual(TEXT("Damage is preserved"), FirstMotion->DamageMultiplier, 2.0f);
-		TestEqual(TEXT("Poise damage is preserved"), FirstMotion->PoiseDamage, 10.0f);
+		TestEqual(TEXT("Poise damage multiplier is preserved"), FirstMotion->PoiseDamageMultiplier, 10.0f);
 		TestEqual(TEXT("Name is preserved"), FirstMotion->Name.ToString(), FString(TEXT("Original")));
 		TestEqual(TEXT("Description is preserved"), FirstMotion->Description.ToString(), FString(TEXT("Description")));
 		TestTrue(TEXT("Montage asset is referenced without duplication"), FirstMotion->Montage == OriginalMotion->Montage);
@@ -78,7 +78,7 @@ bool FTerAttackMotionPresetIsolationTest::RunTest(const FString& Parameters)
 	UTerAttackMotionData* ChangedMotion = FirstSpec.GetAttackData(TerItemTags::Equipment_Katana_Attack1);
 	ChangedMotion->AttackTag = TerItemTags::Equipment_GreatSword_Attack1;
 	ChangedMotion->DamageMultiplier = 9.0f;
-	ChangedMotion->PoiseDamage = 99.0f;
+	ChangedMotion->PoiseDamageMultiplier = 99.0f;
 	ChangedMotion->Name = FText::FromString(TEXT("Changed"));
 	ChangedMotion->Description = FText::FromString(TEXT("Changed description"));
 	ChangedMotion->Montage = nullptr;
@@ -86,7 +86,7 @@ bool FTerAttackMotionPresetIsolationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Other character attack tag is unchanged"),
 		SecondSpec.GetAttackData(TerItemTags::Equipment_Katana_Attack1)->AttackTag == TerItemTags::Equipment_GreatSword_WSS);
 	TestEqual(TEXT("Default damage is unchanged"), OriginalMotion->DamageMultiplier, 2.0f);
-	TestEqual(TEXT("Default poise damage is unchanged"), OriginalMotion->PoiseDamage, 10.0f);
+	TestEqual(TEXT("Default poise damage multiplier is unchanged"), OriginalMotion->PoiseDamageMultiplier, 10.0f);
 	TestEqual(TEXT("Default name is unchanged"), OriginalMotion->Name.ToString(), FString(TEXT("Original")));
 	TestEqual(TEXT("Default description is unchanged"), OriginalMotion->Description.ToString(), FString(TEXT("Description")));
 	TestNotNull(TEXT("Default Montage is unchanged"), OriginalMotion->Montage.Get());

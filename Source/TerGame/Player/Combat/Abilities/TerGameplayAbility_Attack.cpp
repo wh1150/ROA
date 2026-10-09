@@ -1,6 +1,7 @@
 #include "TerGameplayAbility_Attack.h"
 
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
+#include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "Abilities/Tasks/AbilityTask_WaitInputRelease.h"
 #include "AbilitySystemComponent.h"
@@ -11,10 +12,12 @@
 #include "Combat/TerCombatGameplayTags.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/RootMotionSource.h"
 #include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
+#include "Player/Combat/Combo/TerAnimNotifyState_AttackMovement.h"
 #include "Player/Combat/Data/TerAttackMotionData.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #if !UE_BUILD_SHIPPING
@@ -163,8 +166,8 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	const UAbilitySystemComponent* AbilitySystem = ActorInfo->AbilitySystemComponent.Get();
 	const float ImpactPower = AbilitySystem ? AbilitySystem->GetNumericAttribute(
 		UTerPlayerAttributeSet::GetImpactPowerAttribute()) : 0.0f;
-	ActivePoiseDamage = FMath::IsFinite(ImpactPower) && FMath::IsFinite(AttackData->PoiseDamage)
-		? FMath::Max(0.0f, ImpactPower) * FMath::Max(0.0f, AttackData->PoiseDamage) : 0.0f;
+	ActivePoiseDamage = FMath::IsFinite(ImpactPower) && FMath::IsFinite(AttackData->PoiseDamageMultiplier)
+		? FMath::Max(0.0f, ImpactPower) * FMath::Max(0.0f, AttackData->PoiseDamageMultiplier) : 0.0f;
 	ResolveArmorDamage(AttackTag);
 	if (UTerAttackTraceComponent* Trace = Avatar->FindComponentByClass<UTerAttackTraceComponent>())
 	{
@@ -381,6 +384,81 @@ void UTerGameplayAbility_Attack::OnChargeReleased(float TimeHeld)
 	PlayAttackMontage();
 }
 
+void UTerGameplayAbility_Attack::BeginAttackMovement(const UTerAnimNotifyState_AttackMovement* Source, float TotalDuration)
+{
+	if (!IsActive() || !Source || ActiveMovementWindow.IsValid())
+	{
+		return;
+	}
+	ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo());
+	UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
+	if (!Movement)
+	{
+		return;
+	}
+	if (Source->MovementType == ETerAttackMovementType::Airborne)
+	{
+		if (Movement->MovementMode != MOVE_Flying)
+		{
+			ActiveMovementWindow = Source;
+			Movement->SetMovementMode(MOVE_Flying);
+		}
+		return;
+	}
+	UAnimInstance* AnimInstance = CurrentActorInfo->GetAnimInstance();
+	const UAnimMontage* Montage = GetCurrentMontage();
+	if (!AnimInstance || !Montage || Source->MoveOffset.IsNearlyZero() || TotalDuration <= 0.0f)
+	{
+		return;
+	}
+	const float PlayRate = FMath::Abs(AnimInstance->Montage_GetPlayRate(Montage) * Montage->RateScale);
+	if (PlayRate <= UE_SMALL_NUMBER)
+	{
+		return;
+	}
+	const float Duration = TotalDuration / PlayRate;
+	const FVector MoveOffset = Character->GetActorForwardVector().GetSafeNormal2D() * Source->MoveOffset.X
+		+ Character->GetActorRightVector().GetSafeNormal2D() * Source->MoveOffset.Y;
+	ActiveMovementWindow = Source;
+	MovementAnimInstance = AnimInstance;
+	PreviousMovementRootMotionMode = AnimInstance->RootMotionMode;
+	AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+	AttackMovementTask = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(this,
+		TEXT("AttackMovement"), MoveOffset.GetSafeNormal(), MoveOffset.Size() / Duration,
+		Duration, false, nullptr, ERootMotionFinishVelocityMode::ClampVelocity, FVector::ZeroVector, 0.0f, true);
+	AttackMovementTask->ReadyForActivation();
+}
+
+void UTerGameplayAbility_Attack::EndAttackMovement(const UTerAnimNotifyState_AttackMovement* Source)
+{
+	if (!ActiveMovementWindow.IsValid() || ActiveMovementWindow.Get() != Source)
+	{
+		return;
+	}
+	ActiveMovementWindow.Reset();
+	ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo());
+	UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
+	if (AttackMovementTask)
+	{
+		AttackMovementTask->EndTask();
+		AttackMovementTask = nullptr;
+		if (Movement)
+		{
+			Movement->Velocity.X = 0.0;
+			Movement->Velocity.Y = 0.0;
+		}
+	}
+	if (UAnimInstance* AnimInstance = MovementAnimInstance.Get())
+	{
+		AnimInstance->SetRootMotionMode(PreviousMovementRootMotionMode);
+	}
+	MovementAnimInstance.Reset();
+	if (Source->MovementType == ETerAttackMovementType::Airborne && Movement && Movement->MovementMode == MOVE_Flying)
+	{
+		Movement->SetMovementMode(MOVE_Falling);
+	}
+}
+
 void UTerGameplayAbility_Attack::RestoreChargeRootMotion()
 {
 	if (UAnimInstance* AnimInstance = ChargeAnimInstance.Get())
@@ -406,6 +484,7 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 	}
 
 	const ETerEquipmentSlot EquipmentSlot = ActiveEquipmentSlot;
+	EndAttackMovement(ActiveMovementWindow.Get());
 	if (UTerChargeComboComponent* ChargeCombo = Cast<UTerChargeComboComponent>(ActiveCombo.Get()))
 	{
 		ChargeCombo->StopChargeMotion();

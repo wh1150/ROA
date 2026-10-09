@@ -47,8 +47,8 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 	}
 	const TArray<FString> RequiredHeaders = {
 		TEXT("RowName"), TEXT("DisplayName"), TEXT("Description"), TEXT("DamageMultiplier"),
-		TEXT("PoiseMultiplier"), TEXT("PoiseDamage"), TEXT("AttackTag"), TEXT("Montage"),
-		TEXT("AttackType"), TEXT("AttackIndex"), TEXT("SocketName")
+		TEXT("PoiseMultiplier"), TEXT("PoiseDamageMultiplier"), TEXT("ChargeDuration"), TEXT("AttackTag"), TEXT("Montage"),
+		TEXT("AttackType"), TEXT("AttackIndex"), TEXT("ActionSocketName")
 	};
 	const TArray<FString> SheetHeaders = GetHeaders();
 	for (const FString& Header : RequiredHeaders)
@@ -67,12 +67,13 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 		FText Description;
 		float DamageMultiplier = 1.0f;
 		float PoiseMultiplier = 1.0f;
-		float PoiseDamage = 0.0f;
+		float PoiseDamageMultiplier = 0.0f;
+		float ChargeDuration = 0.6f;
 		FGameplayTag AttackTag;
 		UAnimMontage* Montage = nullptr;
 		ETerAttackType AttackType = ETerAttackType::Weak;
 		int32 AttackIndex = 1;
-		FName SocketName;
+		FName ActionSocketName;
 	};
 	TArray<FParsedMotion> ParsedMotions;
 	TSet<FName> RowNames;
@@ -121,7 +122,7 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 		}
 		const FString DamageString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("DamageMultiplier")));
 		const FString PoiseMultiplierString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("PoiseMultiplier")));
-		const FString PoiseString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("PoiseDamage")));
+		const FString PoiseDamageMultiplierString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("PoiseDamageMultiplier")));
 		if (!LexTryParseString(Motion.DamageMultiplier, *DamageString) ||
 			!FMath::IsFinite(Motion.DamageMultiplier) || Motion.DamageMultiplier < 0.0f)
 		{
@@ -134,10 +135,10 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 			OutError = FString::Printf(TEXT("Invalid PoiseMultiplier in row %s: %s"), *RowNameString, *PoiseMultiplierString);
 			return false;
 		}
-		if (!LexTryParseString(Motion.PoiseDamage, *PoiseString) ||
-			!FMath::IsFinite(Motion.PoiseDamage) || Motion.PoiseDamage < 0.0f)
+		if (!LexTryParseString(Motion.PoiseDamageMultiplier, *PoiseDamageMultiplierString) ||
+			!FMath::IsFinite(Motion.PoiseDamageMultiplier) || Motion.PoiseDamageMultiplier < 0.0f)
 		{
-			OutError = FString::Printf(TEXT("Invalid PoiseDamage in row %s: %s"), *RowNameString, *PoiseString);
+			OutError = FString::Printf(TEXT("Invalid PoiseDamageMultiplier in row %s: %s"), *RowNameString, *PoiseDamageMultiplierString);
 			return false;
 		}
 		const FString AttackTypeString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("AttackType")));
@@ -159,6 +160,17 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 				*RowNameString, *AttackTypeString);
 			return false;
 		}
+		const FString ChargeDurationString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("ChargeDuration")));
+		if (Motion.AttackType == ETerAttackType::Burst || !SheetParserUtils::IsUnsetValue(ChargeDurationString))
+		{
+			if (!LexTryParseString(Motion.ChargeDuration, *ChargeDurationString) ||
+				!FMath::IsFinite(Motion.ChargeDuration) || Motion.ChargeDuration <= 0.0f)
+			{
+				OutError = FString::Printf(TEXT("Invalid ChargeDuration in row %s: %s. Expected a positive number."),
+					*RowNameString, *ChargeDurationString);
+				return false;
+			}
+		}
 		const FString AttackIndexString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("AttackIndex")));
 		if (!LexTryParseString(Motion.AttackIndex, *AttackIndexString) || Motion.AttackIndex < 1)
 		{
@@ -166,7 +178,7 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 				*RowNameString, *AttackIndexString);
 			return false;
 		}
-		Motion.SocketName = SheetParserUtils::ParseNameValue(RowData.FindRef(TEXT("SocketName")));
+		Motion.ActionSocketName = SheetParserUtils::ParseNameValue(RowData.FindRef(TEXT("ActionSocketName")));
 		const FString MontageString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("Montage")));
 		if (!SheetParserUtils::IsUnsetValue(MontageString))
 		{
@@ -219,12 +231,13 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 		Asset->Description = Motion.Description;
 		Asset->DamageMultiplier = Motion.DamageMultiplier;
 		Asset->PoiseMultiplier = Motion.PoiseMultiplier;
-		Asset->PoiseDamage = Motion.PoiseDamage;
+		Asset->PoiseDamageMultiplier = Motion.PoiseDamageMultiplier;
+		Asset->ChargeDuration = Motion.ChargeDuration;
 		Asset->AttackTag = Motion.AttackTag;
 		Asset->Montage = Motion.Montage;
 		Asset->AttackType = Motion.AttackType;
 		Asset->AttackIndex = Motion.AttackIndex;
-		Asset->ActionSocketName = Motion.SocketName;
+		Asset->ActionSocketName = Motion.ActionSocketName;
 		Asset->MarkPackageDirty();
 		FTerAttackMotionTableRow TableRow;
 		TableRow.DisplayName = Motion.DisplayName;
