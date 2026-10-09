@@ -6,6 +6,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "GameplayEffect.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "HAL/IConsoleManager.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/PhysicalAnimationComponent.h"
@@ -62,6 +63,9 @@ ACrunchBossCharacter::ACrunchBossCharacter()
 void ACrunchBossCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	// 캐릭터와 겹쳐도 보스가 밀려나지 않게 한다. 지형 겹침 보정은 유지한다.
+	GetCharacterMovement()->MaxDepenetrationWithPawn = 0.0f;
+	GetCharacterMovement()->MaxDepenetrationWithPawnAsProxy = 0.0f;
 	// 이동 캡슐이 Hurtbox보다 먼저 공격 적중을 소비하지 않도록 한다.
 	GetCapsuleComponent()->SetCollisionResponseToChannel(TerObjectType::Attack, ECR_Ignore);
 	USkeletalMeshComponent* BossMesh = GetMesh();

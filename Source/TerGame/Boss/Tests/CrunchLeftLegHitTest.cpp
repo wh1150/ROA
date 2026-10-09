@@ -194,7 +194,7 @@ public:
 					(RelativeBone(Bosses[Index], Bone) - RelativeBone(Bosses[0], Bone)).Size());
 			}
 		}
-		if (++Frames < 20) return false;
+		if (++Frames < FMath::CeilToInt(Bosses[1]->RightArmHitDuration * 60.0f) + 2) return false;
 		Test->AddInfo(FString::Printf(TEXT("%s sideways delta: damage15=%.4f cm, damage30=%.4f cm; other bones=%.4f cm"),
 			*Tip.ToString(), MaxSideways[0], MaxSideways[1], MaxOtherMovement));
 		Test->TestTrue(TEXT("Velocity change moves the struck limb sideways"), MaxSideways[0] > 0.01f);
