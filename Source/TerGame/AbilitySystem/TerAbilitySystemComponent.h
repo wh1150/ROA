@@ -25,7 +25,18 @@ public:
 	/** Forwards the release to the first spec carrying InputTag when it is active. */
 	void AbilityInputTagReleased(const FGameplayTag& InputTag);
 
+	/** Rechecks held guard after the current action has finished cleaning up. */
+	void RequestActionEvaluation();
+	void ResetActionInput();
+
+protected:
+	virtual void NotifyAbilityEnded(FGameplayAbilitySpecHandle Handle, UGameplayAbility* Ability, bool bWasCancelled) override;
+
 private:
+	void EvaluateNextAction();
 	FGameplayAbilitySpec* FindAbilitySpecForInputTag(const FGameplayTag& InputTag);
 	FPredictionKey GetActivationPredictionKey(const FGameplayAbilitySpec& Spec) const;
+
+	FTimerHandle ActionEvaluationTimer;
+	bool bGuardInputHeld = false;
 };

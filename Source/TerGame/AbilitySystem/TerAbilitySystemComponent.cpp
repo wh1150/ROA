@@ -2,22 +2,29 @@
 
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 
+#include "Character/TerCharacter.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Player/Abilities/TerGameplayAbility_Dash.h"
 #include "Player/Combat/Abilities/TerGameplayAbility_Attack.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/TerPlayerTags.h"
+#include "TimerManager.h"
 
 #if !UE_BUILD_SHIPPING
-#include "Character/TerCharacter.h"
-#include "Player/Abilities/TerGameplayAbility_Dash.h"
-#include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Component/TerPlayerDebugComponent.h"
-#include "Player/TerPlayerTags.h"
 #endif
 
 void UTerAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag& InputTag)
 {
 	ABILITYLIST_SCOPE_LOCK();
+
+	if (InputTag == TerPlayerTags::Input_Guard)
+	{
+		bGuardInputHeld = true;
+	}
 
 #if !UE_BUILD_SHIPPING
 	AActor* DebugAvatar = GetAvatarActor();
@@ -122,6 +129,11 @@ void UTerAbilitySystemComponent::AbilityInputTagReleased(const FGameplayTag& Inp
 {
 	ABILITYLIST_SCOPE_LOCK();
 
+	if (InputTag == TerPlayerTags::Input_Guard)
+	{
+		bGuardInputHeld = false;
+	}
+
 #if !UE_BUILD_SHIPPING
 	AActor* Avatar = GetAvatarActor();
 	if (UTerPlayerDebugComponent* Debug = Avatar ? Avatar->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr)
@@ -143,6 +155,62 @@ void UTerAbilitySystemComponent::AbilityInputTagReleased(const FGameplayTag& Inp
 		// Lets WaitInputRelease tasks in the active ability observe the release.
 		InvokeReplicatedEvent(EAbilityGenericReplicatedEvent::InputReleased, Spec->Handle, GetActivationPredictionKey(*Spec));
 	}
+}
+
+void UTerAbilitySystemComponent::NotifyAbilityEnded(FGameplayAbilitySpecHandle Handle, UGameplayAbility* Ability,
+	bool bWasCancelled)
+{
+	const bool bEvaluate = Ability &&
+		(Ability->IsA<UTerGameplayAbility_Attack>() || Ability->IsA<UTerGameplayAbility_Dash>());
+	Super::NotifyAbilityEnded(Handle, Ability, bWasCancelled);
+	if (bEvaluate)
+	{
+		RequestActionEvaluation();
+	}
+}
+
+void UTerAbilitySystemComponent::RequestActionEvaluation()
+{
+	if (UWorld* World = GetWorld(); World && bGuardInputHeld && !ActionEvaluationTimer.IsValid())
+	{
+		// Attack cleanup may hand off to another combo ability before this callback runs.
+		ActionEvaluationTimer = World->GetTimerManager().SetTimerForNextTick(this, &ThisClass::EvaluateNextAction);
+	}
+}
+
+void UTerAbilitySystemComponent::EvaluateNextAction()
+{
+	ActionEvaluationTimer.Invalidate();
+	const ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActor());
+	if (!bGuardInputHeld || !Character || !Character->IsLocallyControlled())
+	{
+		return;
+	}
+	const UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement();
+	const UTerComboComponent* Combo = Character->GetComboComponent();
+	if (!Movement || !Movement->IsMovingOnGround() || Movement->IsDashing() ||
+		!Combo || Combo->GetActionState().IsValid())
+	{
+		return;
+	}
+
+	ABILITYLIST_SCOPE_LOCK();
+	if (FGameplayAbilitySpec* Spec = FindAbilitySpecForInputTag(TerPlayerTags::Input_Guard);
+		Spec && !Spec->IsActive())
+	{
+		Spec->InputPressed = true;
+		TryActivateAbility(Spec->Handle);
+	}
+}
+
+void UTerAbilitySystemComponent::ResetActionInput()
+{
+	bGuardInputHeld = false;
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(ActionEvaluationTimer);
+	}
+	ActionEvaluationTimer.Invalidate();
 }
 
 FGameplayAbilitySpec* UTerAbilitySystemComponent::FindAbilitySpecForInputTag(const FGameplayTag& InputTag)

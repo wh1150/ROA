@@ -116,6 +116,18 @@ void ATerCharacter::FaceRotation(FRotator NewControlRotation, float DeltaTime)
 	}
 }
 
+void ATerCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode)
+{
+	Super::OnMovementModeChanged(PrevMovementMode, PreviousCustomMode);
+	if (GetTerCharacterMovement()->IsMovingOnGround())
+	{
+		if (UTerAbilitySystemComponent* AbilitySystem = GetTerAbilitySystemComponent())
+		{
+			AbilitySystem->RequestActionEvaluation();
+		}
+	}
+}
+
 void ATerCharacter::Input_Move(const FInputActionValue& Value)
 {
 	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || IsGuardStunned() ||
@@ -238,6 +250,7 @@ void ATerCharacter::UninitializeAbilitySystem()
 		return;
 	}
 
+	AbilitySystemComponent->ResetActionInput();
 	AbilitySystemComponent->CancelAbilities();
 	GetComboComponent()->ResetCombo();
 	GetTerCharacterMovement()->ClearStateTags();
