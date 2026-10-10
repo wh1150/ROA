@@ -2,6 +2,7 @@
 
 #include "UI/TargetInfo/TerTargetInfoComponent.h"
 #include "UI/TargetInfo/TerArmorInfoWidget.h"
+#include "UI/Foundation/TerHUDSurfaceWidget.h"
 
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Blueprint/WidgetTree.h"
@@ -33,8 +34,24 @@ UTerTargetInfoWidget::UTerTargetInfoWidget(const FObjectInitializer& ObjectIniti
     : Super(ObjectInitializer)
 {
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> DefaultLeaderMaterial(
-        TEXT("/Game/Ter/UI/Hud/TargetInfo/M_TargetInfoLeader.M_TargetInfoLeader"));
+        TEXT("/Game/Ter/UI/Hud/TargetInfo/Material/M_TargetInfoLeader.M_TargetInfoLeader"));
     LeaderMaterial = DefaultLeaderMaterial.Object;
+}
+
+bool UTerTargetInfoWidget::AddHUDToPlayerScreen(int32 ZOrder)
+{
+    return HUDRoot ? HUDRoot->AddToPlayerScreen(ZOrder) : AddToPlayerScreen(ZOrder);
+}
+
+void UTerTargetInfoWidget::RemoveFromParent()
+{
+    if (HUDRoot)
+    {
+        UUserWidget* Root = HUDRoot;
+        HUDRoot = nullptr;
+        Root->RemoveFromParent();
+    }
+    Super::RemoveFromParent();
 }
 
 void UTerTargetInfoWidget::NativeConstruct()
@@ -461,9 +478,11 @@ void UTerTargetInfoWidget::CreateArmorWidgets(UTerTargetInfoComponent* Target)
         ? ArmorWidgetClass.Get() : UTerArmorInfoWidget::StaticClass();
     for (int32 Index = 0; Index < ArmorIndices.Num(); ++Index)
     {
-        UTerTargetInfoWidget* Widget = CreateWidget<UTerTargetInfoWidget>(
-            GetOwningPlayer(), PanelClass);
+        UUserWidget* Root = CreateWidget<UUserWidget>(GetOwningPlayer(), PanelClass);
+        UTerTargetInfoWidget* Widget = Cast<UTerTargetInfoWidget>(
+            UTerHUDSurfaceWidget::FindHUDContent(Root));
         if (!Widget) continue;
+        if (Root != Widget) Widget->SetHUDRoot(Root);
         Widget->ParentHUD = this;
         Widget->ArmorIndex = ArmorIndices[Index];
         if (UTerArmorInfoWidget* Armor = Cast<UTerArmorInfoWidget>(Widget))
@@ -481,7 +500,7 @@ void UTerTargetInfoWidget::CreateArmorWidgets(UTerTargetInfoComponent* Target)
         }
         Widget->ArmorStartDelay = RandomDelay;
         Widget->SetLockOnTarget(Target);
-        Widget->AddToPlayerScreen();
+        Widget->AddHUDToPlayerScreen();
         Widget->SetTargetInfoEnabled(false);
         ArmorWidgets.Add(Widget);
     }
@@ -892,11 +911,16 @@ double UTerTargetInfoWidget::GetInfoFollowAlpha(float DeltaTime) const
     return 1.0 - FMath::Exp(-FMath::Max(0.1f, InfoFollowSpeed) * FMath::Max(0.0f, DeltaTime));
 }
 
-void UTerTargetInfoWidget::UpdateHealthAutoPlacement(const FGeometry& Geometry)
+void UTerTargetInfoWidget::UpdateHealthAutoPlacement(const FGeometry& Geometry, float DeltaTime)
 {
     if (ParentHUD.IsValid() || InfoKind != ETerTargetInfoKind::WholeTarget) return;
     const FVector2D ViewportSize = Geometry.GetLocalSize();
     const bool bWasAtScreenTop = bHealthAtScreenTop;
+    if (bWasAtScreenTop && HealthTopHoldElapsed >= 0.0f)
+    {
+        HealthTopHoldElapsed = FMath::Min(2.0f,
+            HealthTopHoldElapsed + FMath::Max(0.0f, DeltaTime));
+    }
     bHealthAtScreenTop = false;
     if (ScreenBounds.bIsValid
         && HealthBarPlacement != ETerTargetHealthPlacement::ScreenTopCenter)
@@ -928,7 +952,14 @@ void UTerTargetInfoWidget::UpdateHealthAutoPlacement(const FGeometry& Geometry)
         // 임시 고정 좌표가 아닌 원래 배치의 높이로 판단해야 내려왔을 때 복귀할 수 있다.
         bHealthAtScreenTop = PanelTop - HealthDockLift < ViewportSize.Y * 0.15;
     }
-    if (bWasAtScreenTop && !bHealthAtScreenTop) bHealthReturning = true;
+    // 이동 중에 타겟이 내려와도 목적지까지 이동하고, 도착한 뒤 2초를 채워야 복귀한다.
+    if (bWasAtScreenTop && HealthTopHoldElapsed < 2.0f) bHealthAtScreenTop = true;
+    if (bWasAtScreenTop && !bHealthAtScreenTop)
+    {
+        bHealthReturning = true;
+        HealthTopHoldElapsed = -1.0f;
+    }
+    if (!bWasAtScreenTop && bHealthAtScreenTop) HealthTopHoldElapsed = -1.0f;
     if (bHealthAtScreenTop) bHealthReturning = false;
 }
 
@@ -957,7 +988,12 @@ void UTerTargetInfoWidget::UpdateFixedInfoPlacement(const FGeometry& Geometry, f
         Position = FMath::Lerp(InfoPositionRatio * HUDSize, Position, Alpha);
     }
     InfoPositionRatio = Position / HUDSize;
-    if (Position.Equals(Goal, 0.5)) bHealthReturning = false;
+    const bool bArrived = Position.Equals(Goal, 0.5);
+    if (bArrived) bHealthReturning = false;
+    if (bHealthAtScreenTop && HealthTopHoldElapsed < 0.0f && bArrived)
+    {
+        HealthTopHoldElapsed = 0.0f;
+    }
     bHasInfoPosition = true;
     SetInfoPanelPosition(Position);
     InfoPanel->SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -971,7 +1007,7 @@ void UTerTargetInfoWidget::UpdateInfoPlacement(const FGeometry& Geometry, float 
     const FVector2D ViewportSize = Geometry.GetLocalSize();
     if (!GetLockOnTarget() || ViewportSize.X <= 0.0 || ViewportSize.Y <= 0.0) return;
     if (UpdateArmorDockPlacement(Geometry, DeltaTime)) return;
-    UpdateHealthAutoPlacement(Geometry);
+    UpdateHealthAutoPlacement(Geometry, DeltaTime);
     if (IsHealthInfoFixed())
     {
         UpdateFixedInfoPlacement(Geometry, DeltaTime);
@@ -1463,6 +1499,7 @@ void UTerTargetInfoWidget::ResetMarkerAnimation()
 {
     bHealthAtScreenTop = false;
     bHealthReturning = false;
+    HealthTopHoldElapsed = -1.0f;
     ResetArmorDocking();
     if (!ParentHUD.IsValid())
     {
@@ -1477,6 +1514,7 @@ void UTerTargetInfoWidget::ResetMarkerAnimation()
         HealthDockElapsed = 0.0f;
     }
     bTargetChangeAnimation = false;
+    bLockOnEntryPending = GetLockOnTarget() != nullptr && !ParentHUD.IsValid();
     ScanElapsed = 0.0f;
     bWasInfoBorderAttached = false;
     InfoBorderFadeElapsed = -1.0f;
@@ -1501,6 +1539,7 @@ void UTerTargetInfoWidget::PlayTargetChangeAnimation()
     // 박스 생성·축소는 생략하고, 연결점과 정보 텍스트만 새 대상에 맞춰 재생한다.
     ResetMarkerAnimation();
     bTargetChangeAnimation = true;
+    bLockOnEntryPending = false;
     bHasInfoPosition = false;
     bInfoDetached = true;
     ScanElapsed = GetScanEraseStartTime() + GetScanEraseDuration();
@@ -1595,6 +1634,12 @@ void UTerTargetInfoWidget::UpdateMarker(float DeltaTime)
     const float EraseDuration = EraseEnd - EraseStart;
     MarkerExpansion = 1.0f - EvaluateScanProgress(CornerScan.LeaderConvergeCurve,
         EraseElapsed / FMath::Max(UE_SMALL_NUMBER, EraseDuration));
+    if (bTargetInfoEnabled && bLockOnEntryPending && ScanElapsed >= EraseStart)
+    {
+        // Tick이 Shrink 구간을 건너뛰어도 완료를 놓치지 않으며 아머는 완료를 통보하지 않는다.
+        bLockOnEntryPending = false;
+        OnLockOnEntryFinished.Broadcast(GetLockOnTarget()->GetOwner());
+    }
 }
 
 FVector2D UTerTargetInfoWidget::GetMarkerPerimeterPoint(double Distance) const

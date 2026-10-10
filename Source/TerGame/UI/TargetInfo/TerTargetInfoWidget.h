@@ -16,6 +16,8 @@ class UMaterialInstanceDynamic;
 class UCurveFloat;
 class FSlateTextLayout;
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerLockOnEntryFinished, AActor*, Target);
+
 // --- 한 행의 원문·시드·글자 캐시. 리드라인과 스캔 정보는 독립된 복원 시계를 사용한다.
 USTRUCT()
 struct FTerTargetTextLine
@@ -257,6 +259,15 @@ class TERGAME_API UTerTargetInfoWidget : public UTerUIUserWidget
 
 public:
     UTerTargetInfoWidget(const FObjectInitializer& ObjectInitializer);
+
+    // --- Designer에서 구성한 HUD 루트를 표시한다. 별도 효과 호스트를 자동 생성하지 않는다.
+    UFUNCTION(BlueprintCallable, Category = "Target Info|HUD")
+    bool AddHUDToPlayerScreen(int32 ZOrder = 0);
+
+    // --- BP로 구성한 외부 HUD와 내용 위젯의 수명을 함께 관리한다.
+    void SetHUDRoot(UUserWidget* Root) { HUDRoot = Root; }
+
+    virtual void RemoveFromParent() override;
 
     // --- BP 설정 / 카테고리별 속성
 
@@ -604,12 +615,12 @@ public:
         meta = (ToolTip = "이 위젯의 Armor List 인덱스. -1은 전체 타겟 정보입니다."))
     int32 ArmorIndex = INDEX_NONE;
 
-    // --- 독립 기본값을 사용할 아머 WBP 클래스. 미지정이면 기본 C++ 아머 위젯을 사용한다.
+    // --- 아머 내용 WBP 또는 WBP_HUDSurface에 아머를 탑재한 외부 WBP.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|HUD|Children",
         meta = (EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides,
             DisplayName = "Vertical Armor Widget Class",
-            ToolTip = "리드라인에 표시할 세로 장갑 WBP 클래스. 표시/연출 값은 해당 WBP에서 설정합니다."))
-    TSubclassOf<UTerTargetInfoWidget> ArmorWidgetClass;
+            ToolTip = "아머 내용 WBP 또는 공통 효과 위젯에 아머 내용을 넣은 WBP. 블러·색수차는 효과 위젯에서 설정합니다."))
+    TSubclassOf<UUserWidget> ArmorWidgetClass;
 
     // --- 체력바 아래 합류 시 사용할 가로 아머 WBP. 미지정이면 기존 자동 가로 배치를 사용한다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|HUD|Children",
@@ -697,6 +708,10 @@ public:
     // --- 락온 on/off 재표시용. 현재 모드의 마커·리드라인·문자 복원 연출을 재설정한다.
     UFUNCTION(BlueprintCallable, Category = "Target Info|Target|Animation")
     void PlayLockOnAnimation();
+
+    // --- 전체 타겟 박스가 소멸·축소를 시작할 때 최초 입장 완료를 한 번 알린다.
+    UPROPERTY(BlueprintAssignable, Category = "Target Info|Target|Animation")
+    FTerLockOnEntryFinished OnLockOnEntryFinished;
 
     // --- 타겟 교체용. 박스 연출을 건너뛰고 리드라인 블링크와 모든 정보 텍스트를 다시 재생한다.
     UFUNCTION(BlueprintCallable, Category = "Target Info|Target|Animation")
@@ -801,9 +816,13 @@ protected:
     void OnTargetInfoChanged(UTerTargetInfoComponent* Target);
 
 private:
+    UPROPERTY(Transient)
+    TObjectPtr<UUserWidget> HUDRoot;
+
     friend class UTerArmorInfoWidget;
     friend class FTerTargetTextRevealTest;
     friend class FTerTargetPresentationTest;
+    friend class FTerLockOnEntryTest;
     friend class FTerTargetArmorDockingTest;
 
     // --- 함수 --------------------------------------------------------------------------------------
@@ -847,8 +866,8 @@ private:
     // 배치: 회피 시간 / 경유점 / 일반 및 대체 위치
     // --- 일반 위치 후보를 선정하고 수평 보정·회피·이동 보간을 적용한다.
     void UpdateInfoPlacement(const FGeometry& Geometry, float DeltaTime);
-    // --- 기본 배치값을 유지하고 상단 15% 진입·복귀 상태만 갱신한다.
-    void UpdateHealthAutoPlacement(const FGeometry& Geometry);
+    // --- 상단 15% 진입 후 목적지에 도착하면 최소 2초 유지하고 기본 배치로 복귀한다.
+    void UpdateHealthAutoPlacement(const FGeometry& Geometry, float DeltaTime);
     // --- 이름·체력 패널을 중앙 상단 또는 타겟 상단 목적지로 보간한다.
     void UpdateFixedInfoPlacement(const FGeometry& Geometry, float DeltaTime);
     // --- 모든 패널 이동에서 동일한 속도와 음수 DeltaTime 처리를 사용한다.
@@ -1012,6 +1031,7 @@ private:
     bool bWasInfoBorderAttached = false; // 직전 갱신에서 실제 상자에 부착되어 있던 테두리
     float InfoBorderFadeElapsed = -1.0f; // 음수는 소멸 연출 비활성
     float ScanElapsed = 0.0f; // Corner Scan 전체 연출의 독립 경과 시간
+    bool bLockOnEntryPending = false;
     float MarkerExpansion = 0.0f; // 마커 바운드 확장 비율
     bool bLeaderVisible = false; // 각도 조건으로 결정된 리드라인 목표 표시 여부
     float LeaderElapsed = 0.0f; // 리드라인 표시 전환의 경과 시간
@@ -1052,6 +1072,7 @@ private:
     bool bInfoFallback = false; // 중앙 상단 대체 HUD 사용 여부
     bool bHealthAtScreenTop = false; // 원래 패널 위치가 상단 15%에 진입한 임시 고정 상태
     bool bHealthReturning = false; // 원래 배치로 복귀하는 동안 보간을 유지한다
+    float HealthTopHoldElapsed = -1.0f; // 도착 후 유지 시간. 음수이면 아직 중앙 상단으로 이동 중
     FVector2D InfoPositionRatio = FVector2D::ZeroVector; // HUD 크기에 대한 현재 패널 위치 비율
     // HUD가 숨겨져도 토글 입력을 유지하며 NativeDestruct에서 입력 스택을 해제한다.
     UPROPERTY(Transient)

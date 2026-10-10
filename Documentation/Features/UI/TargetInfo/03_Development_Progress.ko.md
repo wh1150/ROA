@@ -982,3 +982,58 @@ Ver/Hor 에셋 구조 확인 후 BP 클래스 속성, 합류 시작 시 Designer
 
 상단 임시 고정 상태와 고정 패널 배치를 별도 함수로 분리하고 반복된 지수 보간 계산을 공통화했다. 원문 글자 경계·시드별 복원 순서·BP 문자 목록을 변경 시에만 계산하고, Tick의 표시 글자를 Paint에서 재사용한다. 원문 길이/시드/문자 목록 변경 및 재시작 회귀 검증을 추가했다. 장갑 아이콘 크기·간격 계산을 루프 밖으로 이동하고 배열 용량을 예약했다. 기존 BP 속성 이름·기본값과 연출 시간을 유지한다. 실제 성능 수치는 프로파일링하지 않았으며 반복 계산 제거를 기준으로 정리했다.
 검증: TargetInfoCleanup-build.log 빌드 성공. TargetInfoCleanup-tests.log에서 TargetInfo 4개 테스트 Success 확인. 일반/스캔 독립 복호화, 글자별 생성·완료·소멸, HP 생성, 세 배치의 상단 고정·복귀, Ver/Hor 합류 및 원문 길이/시드/문자 목록 변경 검증. PIE 시각 검증과 성능 프로파일링은 미실행.
+
+## 2026-10-10 — 중앙 상단 도착 후 최소 2초 유지
+
+상단 15% 진입으로 중앙 상단에 임시 고정할 때 목적지 도착 후 최소 2초를 유지한다. 이동 중 타겟이 내려와도 중앙 상단 이동을 끝내고 대기한다. 이동 시간은 유지 시간에서 제외하며 0.5 HUD 로컬 단위 이내를 도착으로 판정한다. 2초 이후 타겟이 내려왔다면 기존 설정 배치로 보간 복귀한다. 계속 상단 영역에 있으면 고정을 유지한다. 새 락온 및 타겟 변경의 기존 초기화 경로에서 유지 시계도 초기화한다.
+검증: HealthTopHold-build.log 빌드 성공. HealthTopHold-tests.log에서 Presentation/ArmorShields/TextReveal Success 확인. 이동 시간 제외·도착 후 1초 유지·2초 후 복귀·재활성화 초기화 검증 포함. ArmorDocking은 사용자 에셋 이름 변경 후 남은 WBP_ArmorInfo_Hor_HUD 옛 경로 참조로 실패했다. 기본 M_TargetInfoLeader 생성자 경로도 에셋 이동으로 로드 오류가 발생했다. 이 작업에서는 기존 에셋 경로를 변경하지 않았다. PIE 시각 검증은 미실행.
+
+## 2026-10-10 — HUD Surface / MainHUD 효과 연결
+
+공통 Retainer 탑재 위젯, 타겟·아머 독립 효과 인스턴스, 블러 뒷면·픽셀 단위 색수차 합성을 구현했다. MainHUD 두 호스트의 기존 뒤쪽 Retainer에 블러 효과를 넣고 앞쪽 내용에 SharpHUDRetainer를 추가했다. 기존 자산 이름 변경을 유지하며 이동된 LeaderMaterial과 Hor 아머 테스트 경로를 갱신했다. MainHUD 원본 호스트 자산은 Saved/Backups/HUDSurface에 보관했다.
+
+검증: HUDSurface-build.log 빌드 Succeeded. HUDSurface-tests.log에서 ArmorDocking/ArmorShields/HUDSurface/Presentation/TextReveal 5개 Success. 두 MainHUD Blueprint 컴파일 성공. 에디터 재실행 후 저장 상태·실제 화면 검증은 아래 결과에 기록한다.
+
+추가 검증: MainHUD 효과 지정이 최초 저장에서 누락된 문제를 발견해 effect_material 속성을 직접 설정하고 강제 저장했다. 미저장 패키지가 없는 상태에서 두 MainHUD 패키지를 재로드하여 앞쪽 Sharp·뒤쪽 Blur 인스턴스가 디스크에 유지되는 것을 확인했다. PIE Shot SHOWUI 캡처에서 Retainer 초기 숨김 캐시로 이름·HP가 누락되는 현상을 확인하고 내용 위젯 ForceVolatile(true)로 수정했다. 수정 상태에서 이름·HP·아머·리드라인·스캔 정보가 함께 표시되고 RGB 분리도 보이는 것을 확인했다. MainHUD는 연결·컴파일·저장 검증까지 수행했으며 실제 플레이 배치의 시각 검증과 GPU 프로파일링은 남아 있다.
+
+최종 검증: HUDSurface-final-build.log Succeeded. HUDSurface-final-tests.log에서 TargetInfo 5개 테스트 모두 Success. PIE의 실험 설정은 저장하지 않았고 세션을 종료했다. 사용자 작업 중인 위젯 이름·배치와 다른 미커밋 변경은 유지했다.
+
+최종 에디터 재실행에서도 MainHUD 두 호스트의 Sharp/Blur 인스턴스 로드를 확인했다. Designer 캡처에서 PlayerState·PlayerCharging 내용 표시와 PlayerState 앞면 RGB 분리를 확인했다. 실제 게임 화면의 MainHUD 배치 검증은 수행하지 않았다.
+
+## 2026-10-10 — Designer 공통 효과 위젯 및 Experience 연결
+
+C++ 자동 Retainer 생성 대신 WBP_HUDSurface의 HUDRetainer + HUDContent NamedSlot을 사용하도록 교체했다. 블러 반경·불투명도·오프셋·색수차·효과 활성화를 BP Details와 setter에서 제어한다. SetBlur / SetChromaticAberration은 같은 설정 적용 경로를 공유한다. 타겟/아머 외부 WBP와 PlayerState/Charging 호스트에 공통 효과 위젯을 배치했고, PlayerController 및 아머 생성은 외부 루트와 기존 내용 위젯의 수명을 함께 관리한다.
+
+B_HUDTestExperience의 ActivateHUDTestUI.ExtensionDataAssets가 비어 있어 MainHUD가 생성되지 않는 원인을 확인했다. 기존 DA_HUDTestExtensions를 연결했다. 재실행한 L_HUDTest PIE에서 PlayerStateHUD 1개와 PlayerChargingHUD 1개 생성, 원래 내용 위젯 연결, SetChromaticAberration(0.8)의 실제 MID 반영을 확인했다. ScreenShot00013.png에서 왼쪽 아래 PlayerState와 아래 중앙 Charging 표시를 확인했다. 런타임 검증 값은 저장하지 않고 PIE를 종료했다.
+
+전체 화면 NativePaint 콘텐츠는 외부 HUDSurface 및 내부 Retainer의 Overlay 슬롯이 Fill이어야 한다. Left/Top 기본값에서 HUD가 잘리는 것을 재현했고 Fill로 수정 후 타겟·아머 및 MainHUD가 표시됐다. Blueprint 위젯 삭제 과정의 GUID 매핑은 컴파일 후 강제 저장했고, 재실행 후 해당 Ensure가 재발하지 않았다. 백업은 Saved/Backups/HUDSurfaceBP에 있다.
+
+HUDSurfaceBP-complete-build.log 빌드 성공. 첫 NullRHI 테스트에서 기존 4개는 성공했으나 새 HUDSurface 테스트의 Slate 참조가 즉시 해제되어 MID 확인이 실패했다. 테스트가 Slate 공유 참조를 유지하도록 보완했다. 별도 기본 시작 맵의 미등록 B_TerPhaseTestExperience 오류는 이 작업 범위 밖이며 수정하지 않았다. HUD 검증은 L_HUDTest에서 수행했다.
+
+최종 검증: HUDSurfaceBP-verified-build.log Succeeded. HUDSurfaceBP-verified-tests.log의 ArmorDocking, ArmorShields, HUDSurface, Presentation, TextReveal 5개 모두 Success. git diff --check 통과. 에디터는 L_HUDTest로 다시 열어 두며 PIE는 종료 상태다.
+
+## 2026-10-10 — 공통 Surface AA
+
+공통 Surface 설정·런타임 함수에 AA 활성화/강도 제어를 추가하고 M_HUDSurface에 알파 검사 FXAA를 적용했다. 블러·색수차의 최종 합성 결과를 필터링하며 강도 0은 추가 AA 샘플링을 우회한다. 기존 HUDSurface 테스트에 MID 강도 전달, 비활성화 우회, 범위 제한 검증을 추가했다. 검증 결과는 아래에 기록한다.
+
+검증: HUDSurfaceAA-build.log 빌드 Succeeded. HUDSurfaceAA-tests.log에서 ArmorDocking/ArmorShields/HUDSurface/Presentation/TextReveal 5개 모두 Success. 공통 Surface 및 MainHUD/Target/Armor 외부 WBP 5개 컴파일 성공. 재실행 후 최종 머티리얼의 셰이더 컴파일 오류 없음. PIE에서 초기 MID AA 강도 0.5, 타겟·아머 포함 Surface 7개의 함수 비활성화(0) 및 재활성화(0.5) 전달을 확인했다. ScreenShot00014~00016에서 UI 표시와 AA on/off 화면을 확인했다. AA 품질·GPU 비용의 정량 측정은 하지 않았다. 런타임 검증 설정은 저장하지 않았고 PIE를 종료했다.
+
+## 2026-10-10 — AA Border 생성 및 확인
+
+M_UIBorderAA/MI_UIBorderAA와 재현용 생성 스크립트를 추가했다. 숫자 폰트·Grid 머티리얼·WBP 배치는 수정하지 않았다. 머티리얼 파라미터 5개와 그래프 연결을 확인했고 셰이더 컴파일 오류 없이 저장했다. 실행 중이던 사용자 PIE에서 PlayerState의 HPBarBackground/LeftBorder/RightBorder 3개에 임시 적용해 ScreenShot00017.png로 회전된 HUD 표시를 확인한 후 기존 Brush를 복원했다. PIE 세션은 유지했다. C++ 변경이 없어 DLL 빌드는 하지 않았다. 정량 AA 품질/성능 측정은 미실행이다.
+
+저장 확인: PIE가 에셋 저장을 막아 런타임 Brush 복원 후 플레이를 종료했다. M_UIBorderAA/MI_UIBorderAA 각각 save_loaded_asset=True와 실제 uasset 파일 존재를 확인했다. 생성 스크립트도 저장 실패 시 assert로 중단하도록 보완했다. 최종 에디터 상태는 PIE 종료다.
+
+AA Border 축소 소실 수정: 사용자 증상은 Designer 축소 시 Border 자체가 사라짐이다. 기존 수식에서 3px 이하 크기의 HalfSize가 0이 되는 것을 확인했다. 각 축의 여백 제한과 최소 AA 폭을 수정하고 M_UIBorderAA를 저장(True)했다. 128/16/8/4/2/1/0.5px 수치 검증에서 모든 HalfSize가 양수이고 전체 크기의 75% 이상이 남음을 확인했다. 셰이더 컴파일 오류 없음. Designer 줌의 실제 화면 재현/비교는 아직 수행하지 않았다. 백업: Saved/Backups/UIBorderAA/M_UIBorderAA-before-inset-fix.uasset.
+
+AA Border 뭉개짐 보정: Surface AA가 실제 WBP에서 비활성임을 확인했다. MI 값은 ThicknessPixels=2, InsetPixels=1.5, AAWidth=1이었다. Border 셰이더를 축별 box coverage로 변경하고 저장(True)했다. 내부 coverage=1, 경계=.5, 외부=0 및 0/0.1/0.5/1/2/4px stroke의 적분 면적 보존을 수치 확인했다. 셰이더 컴파일 오류 없음. get_preview는 Designer 대신 주 에디터 화면을 캡처해 사용자 증상인 줌별 품질을 검증하지 못했다. 실제 Designer 확대/축소 품질 확인은 남아 있다. 백업: Saved/Backups/UIBorderAA/M_UIBorderAA-before-coverage-fix.uasset.
+
+## 2026-10-10 — 최초 락온 입장 완료 기록
+
+TerLockOnComponent에 오너별 완료 액터 weak set, IsLockOnComplete, HasCompletedLockOnEntry, OnLockOnCompleted를 추가했다. Controller가 완료 기록에 따라 타겟 전환 중에도 전체 입장을 선택한다. TargetInfoWidget은 Shrink 시작에서 한 번 완료를 통보하고 Controller가 오너 기록을 갱신한다. 취소/이전 대상/중복 알림은 기록하지 않는다. 기존 카메라 타겟 선택과 완료 판정은 분리했다.
+
+빌드: LockOnEntry-build.log Succeeded. 신규 테스트 최초 실행은 추상 TargetInfoWidget 생성 ensure로 실패하여 기존 테스트와 같은 구체 ArmorInfoWidget으로 수정했다. 수정 후 재실행 결과는 아래에 기록한다. 테스트는 취소·이전 대상 알림·Shrink 경계·중복 기록·재락온 즉시 완료·오너별 독립·미방문 타겟 전환·큰 DeltaTime을 확인한다.
+
+최종 검증: 재빌드 Succeeded. LockOnEntry-tests.log에서 ArmorDocking/ArmorShields/HUDSurface/LockOnEntry/Presentation/TextReveal 6개 모두 Success. HUDTest PIE에서 최초 StartLockOn 직후 완료 false, 연출 진행 후 완료 true, 해제 후 동일 액터 재획득 즉시 true를 확인했다. 다른 미방문 몬스터 획득 및 같은 프레임 내 취소/재획득은 false, 이후 실제 HUD 연출 종료 알림으로 true가 됨을 확인했다. 테스트를 위한 몬스터 이동은 PIE 인스턴스에만 적용하고 플레이를 종료했다. 실제 방향 입력에 의한 타겟 교체 화면은 별도로 검증하지 않았으며 동일 SetLockOnTarget 콜백 경로와 신규 자동화 테스트로 확인했다. 에디터는 HUDTest 맵으로 열어두었다.
+
+종료 검증 정정: stop_play 요청 중 에디터가 PlayLevel.cpp:553 assertion으로 종료됐다. TerGame.log의 shortest root path는 UnrealEdEngine.Trans → TransBuffer.AddReferencedObjects → WBP_ArmorInfoVerWidget.InfoContent(VerticalBox) → GameInstance다. 완료 판정 관련 PIE assert는 모두 통과했으나 정상 PIE 종료는 통과하지 않았다. 이 별도 Undo/위젯 수명 문제는 이번 완료 기록 변경에 포함하여 수정하지 않았다. 에디터를 다시 시작했다.
