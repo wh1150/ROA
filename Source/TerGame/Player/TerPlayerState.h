@@ -8,7 +8,7 @@
 
 class UAbilitySystemComponent;
 class UTerAbilitySet;
-class UTerAbilitySystemComponent;
+class UTerPlayerAbilitySystemComponent;
 class UTerPlayerAttributeSet;
 class UTerEquipmentManagerComponent;
 class UTerInventoryManagerComponent;
@@ -31,7 +31,7 @@ public:
 	//~End of IAbilitySystemInterface
 
 	UFUNCTION(BlueprintPure, Category="Ter|AbilitySystem")
-	UTerAbilitySystemComponent* GetTerAbilitySystemComponent() const { return AbilitySystemComponent; }
+	UTerPlayerAbilitySystemComponent* GetTerAbilitySystemComponent() const { return AbilitySystemComponent; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|AbilitySystem")
 	UTerPlayerAttributeSet* GetPlayerAttributes() const { return PlayerAttributes; }
@@ -68,7 +68,7 @@ private:
 	FTerPlayerSpec Spec;
 
 	UPROPERTY(VisibleAnywhere, Category="Ter|AbilitySystem")
-	TObjectPtr<UTerAbilitySystemComponent> AbilitySystemComponent;
+	TObjectPtr<UTerPlayerAbilitySystemComponent> AbilitySystemComponent;
 
 	UPROPERTY(VisibleAnywhere, Category="Ter|AbilitySystem")
 	TObjectPtr<UTerPlayerAttributeSet> PlayerAttributes;

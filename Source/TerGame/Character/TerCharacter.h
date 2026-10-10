@@ -6,7 +6,7 @@
 #include "TerCharacter.generated.h"
 
 class UAbilitySystemComponent;
-class UTerAbilitySystemComponent;
+class UTerPlayerAbilitySystemComponent;
 class UTerCharacterMovementComponent;
 class UTerWeaponPresentationComponent;
 class UTerComboComponent;
@@ -41,7 +41,7 @@ public:
 	//~End of ITerDamageable
 
 	UFUNCTION(BlueprintPure, Category="Ter|AbilitySystem")
-	UTerAbilitySystemComponent* GetTerAbilitySystemComponent() const;
+	UTerPlayerAbilitySystemComponent* GetTerAbilitySystemComponent() const;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Character")
 	UTerCharacterMovementComponent* GetTerCharacterMovement() const;

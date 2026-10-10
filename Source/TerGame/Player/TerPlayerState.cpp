@@ -1,7 +1,7 @@
 #include "Player/TerPlayerState.h"
 
 #include "AbilitySystem/TerAbilitySet.h"
-#include "AbilitySystem/TerAbilitySystemComponent.h"
+#include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "GameplayEffectTypes.h"
 #include "Items/TerItemDefinition.h"
@@ -12,7 +12,7 @@
 ATerPlayerState::ATerPlayerState(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	AbilitySystemComponent = CreateDefaultSubobject<UTerAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
+	AbilitySystemComponent = CreateDefaultSubobject<UTerPlayerAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	AbilitySystemComponent->SetIsReplicated(true);
 	AbilitySystemComponent->SetReplicationMode(EGameplayEffectReplicationMode::Mixed);
 	PlayerAttributes = CreateDefaultSubobject<UTerPlayerAttributeSet>(TEXT("PlayerAttributes"));
