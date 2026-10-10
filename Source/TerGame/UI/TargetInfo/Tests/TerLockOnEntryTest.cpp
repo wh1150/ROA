@@ -54,6 +54,36 @@ bool FTerLockOnEntryTest::RunTest(const FString& Parameters)
     HUD->PlayLockOnAnimation();
     HUD->UpdateMarker(CompleteTime + 10.0f);
     TestFalse(TEXT("Large frame delta does not miss completion"), HUD->bLockOnEntryPending);
+
+    UTerTargetInfoWidget* Armor = NewObject<UTerArmorInfoWidget>();
+    Armor->ParentHUD = HUD;
+    Armor->bTargetInfoEnabled = true;
+    HUD->ArmorWidgets.Add(Armor);
+    HUD->LeaderBlinkDuration = 0.3f;
+    Armor->LeaderBlinkDuration = 0.3f;
+    HUD->HideLockOnTarget();
+    Armor->ToggleDelay = 0.2f;
+    TestEqual(TEXT("Hide retains target until animation ends"), HUD->GetLockOnTarget(), Info);
+    TestEqual(TEXT("Hide retains armor widgets"), HUD->ArmorWidgets.Num(), 1);
+    TestFalse(TEXT("Hide cancels entry completion"), HUD->bLockOnEntryPending);
+    HUD->UpdateToggleAnimation(0.075f);
+    TestTrue(TEXT("Hide blink goes dark"), HUD->GetRenderOpacity() < 0.01f);
+    HUD->UpdateToggleAnimation(0.075f);
+    TestTrue(TEXT("Hide blink lights up again"), HUD->GetRenderOpacity() > 0.4f);
+    HUD->UpdateToggleAnimation(0.2f);
+    TestEqual(TEXT("Parent waits for delayed armor"), HUD->GetLockOnTarget(), Info);
+    Armor->UpdateToggleAnimation(1.0f);
+    HUD->UpdateToggleAnimation(0.0f);
+    TestNull(TEXT("Hide completion releases target"), HUD->GetLockOnTarget());
+    TestEqual(TEXT("Hide completion removes armor"), HUD->ArmorWidgets.Num(), 0);
+
+    HUD->SetLockOnTarget(Info);
+    HUD->SetTargetInfoEnabled(true);
+    HUD->HideLockOnTarget();
+    HUD->SetLockOnTarget(Info);
+    HUD->SetTargetInfoEnabled(true);
+    HUD->UpdateToggleAnimation(1.0f);
+    TestEqual(TEXT("Reacquisition cancels deferred clear"), HUD->GetLockOnTarget(), Info);
     World->DestroyWorld(false);
     return true;
 }

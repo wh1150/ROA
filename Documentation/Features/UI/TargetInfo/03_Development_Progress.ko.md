@@ -1037,3 +1037,51 @@ TerLockOnComponent에 오너별 완료 액터 weak set, IsLockOnComplete, HasCom
 최종 검증: 재빌드 Succeeded. LockOnEntry-tests.log에서 ArmorDocking/ArmorShields/HUDSurface/LockOnEntry/Presentation/TextReveal 6개 모두 Success. HUDTest PIE에서 최초 StartLockOn 직후 완료 false, 연출 진행 후 완료 true, 해제 후 동일 액터 재획득 즉시 true를 확인했다. 다른 미방문 몬스터 획득 및 같은 프레임 내 취소/재획득은 false, 이후 실제 HUD 연출 종료 알림으로 true가 됨을 확인했다. 테스트를 위한 몬스터 이동은 PIE 인스턴스에만 적용하고 플레이를 종료했다. 실제 방향 입력에 의한 타겟 교체 화면은 별도로 검증하지 않았으며 동일 SetLockOnTarget 콜백 경로와 신규 자동화 테스트로 확인했다. 에디터는 HUDTest 맵으로 열어두었다.
 
 종료 검증 정정: stop_play 요청 중 에디터가 PlayLevel.cpp:553 assertion으로 종료됐다. TerGame.log의 shortest root path는 UnrealEdEngine.Trans → TransBuffer.AddReferencedObjects → WBP_ArmorInfoVerWidget.InfoContent(VerticalBox) → GameInstance다. 완료 판정 관련 PIE assert는 모두 통과했으나 정상 PIE 종료는 통과하지 않았다. 이 별도 Undo/위젯 수명 문제는 이번 완료 기록 변경에 포함하여 수정하지 않았다. 에디터를 다시 시작했다.
+
+## 2026-10-11 — 락온 해제 블링크 복구
+
+HideLockOnTarget과 숨김 완료 후 정리 플래그를 추가하고 Controller 해제 경로를 연결했다. 기존 시간차/블링크 속성을 재사용하고 BP 툴팁을 수정했다. LockOnEntry 테스트에 표시 보존·어두워졌다 재점등·지연 아머 대기·최종 정리·숨김 도중 재락온 취소 검증을 추가했다. 검증 결과는 아래에 기록한다.
+
+검증: LockOnHide-build.log Succeeded. LockOnHide-tests.log에서 TargetInfo 자동화 테스트 6개(ArmorDocking/ArmorShields/HUDSurface/LockOnEntry/Presentation/TextReveal) 모두 Success. 신규 숨김 검증에서 블링크 알파 재점등, 지연 아머 대기, 종료 후 정리, 동일 타겟 재락온 시 지연 정리 취소가 통과했다. git diff --check 통과. 이번 변경의 PIE 화면 검증은 수행하지 않았다. 사용자 자산은 수정하지 않았다.
+
+## 2026-10-11 — 스캔 인포 소멸 타이밍 수정
+
+현재 TargetInfo WBP의 Row Disappear Duration=0.08, Disappear Blink Interval=0.13을 읽어 기존 주기 압축 원인을 확인했다. 양수 소멸의 최소 두 주기 보장 및 완료 블링크 종료 대기를 구현했다. TextReveal 테스트에 짧은 소멸/긴 주기 조합, 0초 유지, Shrink/Settled에서 완료 블링크 대기 검증을 추가했다. 결과는 아래 기록한다.
+
+검증: ScanInfoBlinkEnd-build.log Succeeded. ScanInfoBlinkEnd-tests.log TargetInfo 자동화 테스트 6개 모두 Success. 0.08초/0.13초 조합의 최소 0.26초 유지, 두 번째 재점등, 즉시 소멸 옵션, Shrink/Settled 완료 점멸 대기 및 소멸 시작을 검증했다. git diff --check 통과. 실제 PIE 화면 품질은 이번 턴에 검증하지 않았다. 에디터를 저장 후 종료해 빌드했으며 검증 후 HUDTest 맵으로 재실행한다.
+
+## 2026-10-11 — 프레임 추적 후 스캔/축소 동기화
+
+Saved/Logs/ScanInfoTiming-before.json에 PIE Slate 프레임별 패널 표시와 3행 알파를 기록했다. 백그라운드 CPU 제한을 측정 중에만 비활성화하고 원래 true로 복원했다. 약 120fps 측정에서 축소 시작 약4.57초, 마지막 행 점등 종료 약4.82초, 패널 숨김4.928초로 확인했다. 박스 축소 종료 예정5.445초보다 스캔이 먼저 끝났다. 별도 WBP 애니메이션은 없고 시계 중복 증가도 코드 경로에 없다. 양수 최초 소멸 시간을 박스 축소 시간으로 하한 연결했다.
+
+PIE 종료에서 이전과 같은 PlayLevel.cpp:553 assertion(TransBuffer → Armor WidgetTree → GameInstance 참조)이 재현됐다. 로그는 ScanInfoTiming-PIE.log에 보존했다. 이 종료 문제는 스캔 시계 수정과 별도이며 원인 수정은 하지 않았다. TextReveal 테스트에 박스 축소 길이 하한 및 타겟 교체의 독립 시간 검증을 추가했다.
+
+최종 검증: ScanInfoShrinkSync-build.log Succeeded. ScanInfoShrinkSync-tests.log TargetInfo 6개 테스트 모두 Success. 최초 소멸 0.88초 하한, 이전 조기 종료 이후 재점등, 타겟 교체 독립 시간 검증을 통과했다. diff --check 통과. 수정 전 PIE 프레임 측정은 수행했으며 수정 후 PIE 화면 재측정은 하지 않았다. 에디터는 HUDTest로 다시 실행한다.
+
+
+## 2026-10-11 — 스캔 비텍스트 점멸 / 이미 스캔한 대상 재락온
+
+이미지·보더는 기존 TextLines 알파 갱신에서 제외되어 있었고, 재락온은 bTargetChangeAnimation 시간 하한 예외를 사용했다. 스캔 위젯 시각 요소를 행에 연결해 생성·소멸 점멸을 적용하고 재락온 예외를 제거했다. 원래 색상/투명도 보존, Border 자식 텍스트 중복 알파 방지, 재표시 시 알파 누적 방지 및 재락온 0.88초 하한 검증을 TextReveal 테스트에 추가했다.
+
+최종 검증: ScanInfoVisuals-build.log Succeeded. ScanInfoVisuals-tests.log에서 Ter.UI.TargetInfo 자동화 테스트 6개 모두 Success. 이미지/보더 생성·소멸 점멸, Designer 알파 유지, 자식 텍스트 중복 적용 방지, 재표시 알파 복원, 재락온 소멸 시간 하한을 검증했다. 실제 PIE 화면 비교는 이번 턴에 수행하지 않았다. 에디터는 HUDTest로 다시 실행한다.
+
+
+## 2026-10-11 — 스캔 BP 속성 정리
+
+이미지/보더 독립 점멸 스위치와 박스 축소 시간 일치 스위치를 추가했다. 기존 기본 동작을 유지하고 텍스트·행 시간 설정은 공유한다. TextReveal 테스트에 이미지/보더 독립 제어 및 시간 보정 해제 검증을 추가했다. 검증 결과는 아래 기록한다.
+
+검증: ScanInfoBPControls-build.log Succeeded. ScanInfoBPControls-tests.log에서 TargetInfo 테스트 6개 모두 Success. 새 스위치별 독립 동작과 시간 보정 해제를 검증했다. git diff --check 통과. Designer 화면 확인은 미실행이며 HUDTest 에디터를 재실행했다.
+
+
+## 2026-10-11 — 스캔 소멸 비동기 시간차 강화
+
+짧은 행 간격에 긴 행별 소멸 구간이 겹치던 원인을 수정했다. 전체 길이 계산을 바꾸지 않고 대기/점멸 구간을 재배분하는 BP 비율 속성을 추가했다. TextReveal 테스트는 비율 변경 전후 전체 시간 동일, 두 점멸 주기 보존, 앞 행 종료 뒤 뒷 행 재점등, 여러 시드/전체 행의 기존 종료 시각 준수를 검증한다.
+
+검증: ScanInfoStagger-build.log Succeeded. ScanInfoStagger-tests.log TargetInfo 자동화 테스트 6개 모두 Success. 전체 소멸 길이 보존, 최소 두 주기, 앞 행 종료 뒤 뒷 행 재점등, 32개 시드의 3개 행 종료 시각 검증 통과. diff --check 통과. 실제 PIE 화면 비교는 미실행. HUDTest 에디터를 다시 실행했다.
+
+
+## 2026-10-11 — 마지막 소멸 끊김 완화
+
+Narsha 읽기 검사로 실제 WBP의 ScanInfoFadeCurve=C_EaseInOut과 끝 구간 샘플, 이미지/보더 스위치 true를 확인했다. 이진 블링크 전환 경계를 완화하고 전체 시간 안에 최종 페이드를 추가했다. BP 속성 2개와 툴팁을 노출했다. TextReveal에 재점등/소등 경계 밝기, 평탄 커브의 종료 직전 알파, 기존 시간 보존, BP로 기존 즉시 전환 복원 테스트를 추가했다.
+
+검증: ScanInfoSoftEnd-build.log Succeeded. ScanInfoSoftEnd-tests.log TargetInfo 자동화 테스트 6개 모두 Success. 점멸 경계 알파 완화, 평탄 커브에서도 종료 직전 알파 0.001 미만, 기존 전체 길이 및 BP 0값 복원 동작 검증 통과. diff --check 통과. 실제 WBP 커브는 읽기 확인했으며 수정 후 PIE 화면 비교는 미실행. HUDTest 에디터를 다시 실행한다.

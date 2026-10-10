@@ -1,5 +1,8 @@
 #include "Misc/AutomationTest.h"
 #include "Components/ProgressBar.h"
+#include "Components/Border.h"
+#include "Components/Image.h"
+#include "Curves/CurveFloat.h"
 #include "UI/TargetInfo/TerArmorInfoWidget.h"
 #include "UI/TargetInfo/TerTargetInfoComponent.h"
 #include "Components/TextBlock.h"
@@ -16,6 +19,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerTargetTextRevealTest, "Ter.UI.TargetInfo.Te
 bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
 {
     UTerArmorInfoWidget* Disappear = NewObject<UTerArmorInfoWidget>();
+    Disappear->bTargetChangeAnimation = true;
+    Disappear->CornerScan.EraseDuration = 0.01f;
+    Disappear->CornerScan.EraseStagger = 0.0f;
     TestEqual(TEXT("Scan row remains hidden before its appearance delay"),
         Disappear->GetScanInfoRowAppearAlpha(-0.01f), 0.0f);
     TestEqual(TEXT("Appearing row blinks off at thirty FPS"),
@@ -51,6 +57,153 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     Disappear->ScanInfoDisappearElapsed = 2.0f / 30.0f;
     TestTrue(TEXT("Thirty FPS captures the next on pulse"),
         Disappear->GetScanInfoRowDisappearAlpha(0, 123) > 0.0f);
+    Disappear->ScanInfoRowDisappearDuration = 0.08f;
+    Disappear->ScanInfoDisappearBlinkInterval = 0.13f;
+    TestEqual(TEXT("Short disappearance preserves two configured blink periods"),
+        Disappear->GetScanInfoRowDisappearDuration(), 0.26f);
+    Disappear->ScanInfoDisappearElapsed = 0.14f;
+    TestTrue(TEXT("Second configured blink remains visible past the old duration"),
+        Disappear->GetScanInfoRowDisappearAlpha(0, 123) > 0.0f);
+    Disappear->ScanInfoRowDisappearDuration = 0.0f;
+    TestEqual(TEXT("Zero duration still disables disappearance blinking"),
+        Disappear->GetScanInfoRowDisappearDuration(), 0.0f);
+    Disappear->ScanInfoRowDisappearDuration = 0.08f;
+    Disappear->CornerScan.EraseDuration = 0.8f;
+    Disappear->CornerScan.EraseStagger = 0.08f;
+    Disappear->bTargetChangeAnimation = false;
+    TestTrue(TEXT("Initial scan disappearance lasts through outer box shrink"),
+        FMath::IsNearlyEqual(Disappear->GetScanInfoRowDisappearDuration(), 0.88f));
+    Disappear->ScanInfoDisappearElapsed = 0.4f;
+    TestTrue(TEXT("Scan row can blink again after the previously premature end"),
+        Disappear->GetScanInfoRowDisappearAlpha(0, 123) > 0.0f);
+    Disappear->bTargetChangeAnimation = true;
+    TestTrue(TEXT("Scanned target reacquisition retains the same disappearance duration"),
+        FMath::IsNearlyEqual(Disappear->GetScanInfoRowDisappearDuration(), 0.88f));
+    TestTrue(TEXT("Scanned target can blink again past the old early cutoff"),
+        Disappear->GetScanInfoRowDisappearAlpha(0, 123) > 0.0f);
+    Disappear->bScanInfoMatchMarkerShrinkDuration = false;
+    TestEqual(TEXT("BP can disable marker duration matching"),
+        Disappear->GetScanInfoRowDisappearDuration(), 0.26f);
+
+    Disappear->bScanInfoMatchMarkerShrinkDuration = true;
+    const float TotalDisappear = Disappear->GetScanInfoDisappearDuration();
+    Disappear->ScanInfoDisappearStaggerRatio = 0.65f;
+    TestEqual(TEXT("Stronger stagger does not extend total disappearance"),
+        Disappear->GetScanInfoDisappearDuration(), TotalDisappear);
+    const float StaggerWindow = Disappear->GetScanInfoDisappearStaggerWindow();
+    const float RowDuration = TotalDisappear - StaggerWindow;
+    TestTrue(TEXT("Stagger reserves two blink periods"), RowDuration >= 0.26f);
+    const float LastRowDelay = Disappear->GetScanInfoRowDelay(2, 123, StaggerWindow / 2.8f);
+    TestTrue(TEXT("Later scan row starts perceptibly later"), LastRowDelay > 0.2f);
+    Disappear->ScanInfoDisappearElapsed = RowDuration + 0.01f;
+    TestEqual(TEXT("First row finishes while later rows still have time remaining"),
+        Disappear->GetScanInfoRowDisappearAlpha(0, 123), 0.0f);
+    bool bLaterRowRelights = false;
+    for (float Time = RowDuration + 0.01f; Time < TotalDisappear; Time += 0.01f)
+    {
+        Disappear->ScanInfoDisappearElapsed = Time;
+        bLaterRowRelights |= Disappear->GetScanInfoRowDisappearAlpha(2, 123) > 0.0f;
+    }
+    TestTrue(TEXT("Later row remains animated after first row disappears"), bLaterRowRelights);
+    Disappear->ScanInfoDisappearElapsed = TotalDisappear;
+    for (int32 Seed = 0; Seed < 32; ++Seed)
+    {
+        for (int32 Row = 0; Row < 3; ++Row)
+        {
+            TestEqual(TEXT("Every row completes within the unchanged total duration"),
+                Disappear->GetScanInfoRowDisappearAlpha(Row, Seed), 0.0f);
+        }
+    }
+
+    UTerArmorInfoWidget* SoftEnd = NewObject<UTerArmorInfoWidget>();
+    SoftEnd->bScanInfoMatchMarkerShrinkDuration = false;
+    SoftEnd->ScanInfoRowDisappearDuration = 0.4f;
+    SoftEnd->ScanInfoRowDisappearInterval = 0.0f;
+    SoftEnd->ScanInfoDisappearStaggerRatio = 0.0f;
+    SoftEnd->ScanInfoDisappearBlinkInterval = 0.13f;
+    UCurveFloat* HoldCurve = NewObject<UCurveFloat>(SoftEnd);
+    HoldCurve->FloatCurve.AddKey(0.0f, 0.0f);
+    HoldCurve->FloatCurve.AddKey(1.0f, 0.0f);
+    SoftEnd->CornerScan.ScanInfoFadeCurve = HoldCurve;
+    SoftEnd->ScanInfoDisappearElapsed = 0.13f * 0.49f;
+    const float SoftOff = SoftEnd->GetScanInfoRowDisappearAlpha(0, 0);
+    TestTrue(TEXT("Blink brightness approaches zero before its off edge"),
+        SoftOff > 0.0f && SoftOff < 0.01f);
+    SoftEnd->ScanInfoDisappearElapsed = 0.13f * 1.01f;
+    const float SoftOn = SoftEnd->GetScanInfoRowDisappearAlpha(0, 0);
+    TestTrue(TEXT("Relighting ramps from zero instead of jumping to full brightness"),
+        SoftOn > 0.0f && SoftOn < 0.01f);
+    SoftEnd->ScanInfoDisappearElapsed = 0.399f;
+    TestTrue(TEXT("Final fade reaches near zero even when the assigned curve holds brightness"),
+        SoftEnd->GetScanInfoRowDisappearAlpha(0, 0) < 0.001f);
+    TestEqual(TEXT("Smooth ending does not extend total duration"),
+        SoftEnd->GetScanInfoDisappearDuration(), 0.4f);
+    SoftEnd->ScanInfoDisappearBlinkSoftness = 0.0f;
+    SoftEnd->ScanInfoDisappearEndFadeDuration = 0.0f;
+    TestEqual(TEXT("BP can restore the original hard blinking"),
+        SoftEnd->GetScanInfoRowDisappearAlpha(0, 0), 1.0f);
+    SoftEnd->ScanInfoDisappearElapsed = 0.4f;
+    TestEqual(TEXT("Completed rows are fully transparent"),
+        SoftEnd->GetScanInfoRowDisappearAlpha(0, 0), 0.0f);
+
+    UTerArmorInfoWidget* VisualHUD = NewObject<UTerArmorInfoWidget>();
+    UVerticalBox* VisualRoot = NewObject<UVerticalBox>(VisualHUD);
+    UBorder* VisualBorder = NewObject<UBorder>(VisualHUD);
+    UTextBlock* VisualText = NewObject<UTextBlock>(VisualHUD);
+    UImage* VisualImage = NewObject<UImage>(VisualHUD);
+    VisualRoot->AddChild(VisualBorder);
+    VisualBorder->SetContent(VisualText);
+    VisualRoot->AddChild(VisualImage);
+    VisualHUD->MarkerNameText = VisualText;
+    VisualBorder->SetBrushColor(FLinearColor(0.2f, 0.3f, 0.4f, 0.8f));
+    VisualImage->SetColorAndOpacity(FLinearColor(0.4f, 0.3f, 0.2f, 0.7f));
+    VisualImage->SetRenderOpacity(0.6f);
+    VisualHUD->SetInfoText(VisualText, FText::FromString(TEXT("SCAN")), 0, true);
+    VisualText->SetRenderOpacity(1.0f);
+    VisualHUD->CacheScanInfoVisuals(VisualRoot);
+    TestEqual(TEXT("Scan discovery caches images and border backgrounds"),
+        VisualHUD->ScanInfoVisuals.Num(), 2);
+    VisualHUD->MarkerTextElapsed = 1.0f / 30.0f;
+    VisualHUD->UpdateScanInfoVisuals();
+    TestEqual(TEXT("Image follows row appearance off pulse"),
+        VisualImage->GetColorAndOpacity().A, 0.0f);
+    TestEqual(TEXT("Border background follows row appearance off pulse"),
+        VisualBorder->GetBrushColor().A, 0.0f);
+    TestEqual(TEXT("Border does not multiply child text opacity"),
+        VisualText->GetRenderOpacity(), 1.0f);
+    VisualHUD->MarkerTextElapsed = 1.0f;
+    VisualHUD->UpdateScanInfoVisuals();
+    TestEqual(TEXT("Image restores Designer color alpha"),
+        VisualImage->GetColorAndOpacity().A, 0.7f);
+    TestEqual(TEXT("Border restores Designer brush alpha"),
+        VisualBorder->GetBrushColor().A, 0.8f);
+    TestEqual(TEXT("Image preserves Designer render opacity"),
+        VisualImage->GetRenderOpacity(), 0.6f);
+    VisualHUD->ScanInfoDisappearElapsed = 0.035f;
+    VisualHUD->UpdateScanInfoVisuals();
+    TestEqual(TEXT("Image follows row disappearance off pulse"),
+        VisualImage->GetColorAndOpacity().A, 0.0f);
+    TestEqual(TEXT("Border follows row disappearance off pulse"),
+        VisualBorder->GetBrushColor().A, 0.0f);
+    VisualHUD->bScanInfoBlinkImages = false;
+    VisualHUD->UpdateScanInfoVisuals();
+    TestEqual(TEXT("BP can disable image blinking independently"),
+        VisualImage->GetColorAndOpacity().A, 0.7f);
+    TestEqual(TEXT("Image setting does not disable border blinking"),
+        VisualBorder->GetBrushColor().A, 0.0f);
+    VisualHUD->bScanInfoBlinkImages = true;
+    VisualHUD->bScanInfoBlinkBorders = false;
+    VisualHUD->UpdateScanInfoVisuals();
+    TestEqual(TEXT("BP can disable border blinking independently"),
+        VisualBorder->GetBrushColor().A, 0.8f);
+    TestEqual(TEXT("Border setting does not disable image blinking"),
+        VisualImage->GetColorAndOpacity().A, 0.0f);
+    VisualHUD->bScanInfoBlinkBorders = true;
+    VisualHUD->ResetTextReveal();
+    VisualHUD->MarkerTextElapsed = 1.0f;
+    VisualHUD->UpdateScanInfoVisuals();
+    TestEqual(TEXT("Reacquisition restores the original alpha without accumulation"),
+        VisualImage->GetColorAndOpacity().A, 0.7f);
 
     UTerTargetInfoComponent* Source = NewObject<UTerTargetInfoComponent>();
     FTerTargetArmorBinding A, B;
@@ -332,6 +485,16 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
         MarkerText->GetText().ToString(), Half);
     Widget->MarkerPhase = ETerTargetMarkerPhase::Shrink;
     Widget->UpdateMarkerInfo();
+    TestEqual(TEXT("Shrink waits for scan text completion blinking"),
+        Widget->ScanInfoDisappearElapsed, -1.0f);
+    Widget->MarkerPhase = ETerTargetMarkerPhase::Settled;
+    Widget->UpdateMarkerInfo();
+    TestTrue(TEXT("Settled marker preserves unfinished completion blinking"),
+        Widget->MarkerInfoPanel->IsVisible());
+    Widget->MarkerTextElapsed = Widget->GetScanInfoRevealEndTime();
+    Widget->UpdateMarkerInfo();
+    TestEqual(TEXT("Disappearance starts after the last completion blink"),
+        Widget->ScanInfoDisappearElapsed, 0.0f);
     Widget->ScanInfoDisappearElapsed = 0.035f;
     Widget->UpdateTextReveal(0.0f);
     TestEqual(TEXT("Scan panel preserves independent row opacity"),

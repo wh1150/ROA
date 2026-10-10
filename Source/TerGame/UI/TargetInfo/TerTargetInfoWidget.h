@@ -45,6 +45,19 @@ struct FTerTargetTextLine
     float PaintAlpha = 1.0f;
 };
 
+// --- 스캔 정보 이미지·보더의 원래 색상과 연결된 행을 보관한다.
+USTRUCT()
+struct FTerTargetScanVisual
+{
+    GENERATED_BODY()
+
+    UPROPERTY(Transient)
+    TObjectPtr<UWidget> Widget;
+
+    FLinearColor BaseColor = FLinearColor::White;
+    int32 Row = 0;
+};
+
 UENUM(BlueprintType)
 enum class ETerTargetInfoKind : uint8
 {
@@ -342,13 +355,13 @@ public:
             ToolTip = "몬스터 및 등록 Actor 바운드와의 간격(px). 기존 InfoGap 값입니다."))
     float InfoGap = 24.0f;
 
-    // --- 리드라인 표시/숨김의 블링크 시간(초).
+    // --- 리드라인 및 락온 해제 시 HUD 숨김 블링크 시간(초).
     UPROPERTY(EditAnywhere, BlueprintReadWrite,
         Category = "Target Info|Appearance|Leader",
         meta = (ClampMin = "0",
             Units = "s",
             DisplayName = "Leader Blink Duration",
-            ToolTip = "리드라인 표시/숨김의 블링크 시간(초)."))
+            ToolTip = "리드라인 표시/숨김 및 락온 해제 시 HUD 블링크 시간(초)."))
     float LeaderBlinkDuration = 0.3f;
 
     // --- 리드라인 연결점 보간 속도. 좌우 모서리와 상하 연결 변경에 적용합니다.
@@ -357,10 +370,10 @@ public:
             ToolTip = "리드라인 연결점 보간 속도. 좌우 모서리와 상하 연결 변경에 적용합니다."))
     float LeaderConnectionInterpSpeed = 12.0f;
 
-    // --- Tab 표시/숨김 시 장갑별 무작위 시간차의 최댓값(초). 0이면 동시에 전환합니다.
+    // --- 락온/Tab 표시·숨김 시 장갑별 무작위 시간차의 최댓값(초). 0이면 동시 전환합니다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Leader",
         meta = (ClampMin = "0", Units = "s", DisplayName = "Toggle Blink Timing Variation",
-            ToolTip = "Tab 표시/숨김 시 장갑별 무작위 시간차의 최댓값(초). 0이면 동시에 전환합니다."))
+            ToolTip = "락온/Tab 표시·숨김 시 장갑별 무작위 시간차의 최댓값(초). 0이면 동시 전환합니다."))
     float ToggleBlinkTimingVariation = 0.06f;
 
     // --- 이 WBP 인스턴스 전용 마커 머티리얼. 다른 WBP에서 복사하지 않는다.
@@ -509,6 +522,18 @@ public:
             EditConditionHides))
     float MarkerInfoGap = 6.0f;
 
+    // --- 이미지에 행별 생성·소멸 점멸을 적용한다. 끄면 패널이 숨겨질 때 함께 사라진다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Scan Info|Visuals",
+        meta = (DisplayName = "Blink Images",
+            EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides))
+    bool bScanInfoBlinkImages = true;
+
+    // --- 보더 배경에 행별 점멸을 적용한다. 자식 텍스트는 독립적으로 점멸한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Scan Info|Visuals",
+        meta = (DisplayName = "Blink Borders",
+            EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides))
+    bool bScanInfoBlinkBorders = true;
+
     // --- 스캔 정보 한 줄의 생성 점멸 시간(초). 완료 후 계속 표시하며 문자 복원은 별도로 진행한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Scan Info|Appear",
         meta = (ClampMin = "0", Units = "s",
@@ -527,23 +552,47 @@ public:
             EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides))
     float ScanInfoAppearBlinkInterval = 0.04f;
 
-    // --- 스캔 정보 한 줄의 소멸 시간(초). 마커 종료와 독립적으로 점멸을 끝까지 진행한다.
+    // --- 소멸 기준 시간. 재락온도 동일하며, 전체 시간 안에서 줄별 대기·점멸 구간을 배분한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Scan Info|Disappear",
         meta = (ClampMin = "0", Units = "s",
             EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides))
     float ScanInfoRowDisappearDuration = 0.12f;
 
-    // --- 줄별 소멸 시작 간격(초). 매 표시마다 60~140%로 변주하며 앞줄 완료를 기다리지 않는다.
+    // --- 켜면 박스 축소 시간 이상 소멸한다. 재락온에도 적용하며 0초 즉시 소멸은 유지한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Scan Info|Disappear",
+        meta = (DisplayName = "Match Marker Shrink Duration",
+            EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides))
+    bool bScanInfoMatchMarkerShrinkDuration = true;
+
+    // --- 소멸 시간 예산의 기준 간격(초). 실제 행별 시간차는 Stagger Ratio로 배분한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Scan Info|Disappear",
         meta = (ClampMin = "0", Units = "s",
             EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides))
     float ScanInfoRowDisappearInterval = 0.035f;
 
-    // --- 켜짐·꺼짐 주기(초). 최대 소멸 시간의 절반이며, 짧은 주기는 0.06초 이내로 보정한다.
+    // --- 전체 소멸 시간 중 줄별 시작 시간차에 배분할 비율. 높여도 전체 길이는 늘지 않는다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Scan Info|Disappear",
+        meta = (DisplayName = "Disappear Stagger Ratio", ClampMin = "0", ClampMax = "0.8",
+            EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides))
+    float ScanInfoDisappearStaggerRatio = 0.45f;
+
+    // --- 소멸 시 켜짐·꺼짐 주기(초). 소멸 시간이 짧아도 이 주기의 두 번 점멸을 보장한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Scan Info|Disappear",
         meta = (ClampMin = "0.01", Units = "s",
             EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides))
     float ScanInfoDisappearBlinkInterval = 0.04f;
+
+    // --- 소멸 점멸의 켜짐·꺼짐 경계를 부드럽게 할 비율. 0은 기존의 즉시 전환이다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Scan Info|Disappear",
+        meta = (DisplayName = "Disappear Blink Softness", ClampMin = "0", ClampMax = "0.49",
+            EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides))
+    float ScanInfoDisappearBlinkSoftness = 0.2f;
+
+    // --- 행 소멸 마지막에 밝기를 0으로 내릴 시간. 전체 길이 안에서 최대 25%만 사용한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Scan Info|Disappear",
+        meta = (DisplayName = "Disappear End Fade Duration", ClampMin = "0", Units = "s",
+            EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides))
+    float ScanInfoDisappearEndFadeDuration = 0.1f;
 
     // --- 체력 패널과 합류한 아머 목록 사이의 간격(px).
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Armor Docking",
@@ -701,6 +750,10 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "Target Info|Target|Control")
     void ClearLockOnTarget();
+
+    // --- 마지막 표시를 유지한 채 타겟·아머를 시간차 블링크로 숨기고 끝나면 대상을 해제한다.
+    UFUNCTION(BlueprintCallable, Category = "Target Info|Target|Control")
+    void HideLockOnTarget();
 
     UFUNCTION(BlueprintPure, Category = "Target Info|Target|Control")
     UTerTargetInfoComponent* GetLockOnTarget() const;
@@ -929,12 +982,18 @@ private:
     // --- 문자 복원 / 스캔 정보 표시
     // --- 리드라인 패널과 독립된 임시 정보 위젯을 네모의 생성·소멸 단계에 맞춘다.
     void CreateTargetInfoRows();
+    void CacheScanInfoVisuals(UWidget* Widget);
+    int32 GetScanInfoVisualRow(const UWidget* Widget) const;
+    void UpdateScanInfoVisuals();
     void UpdateMarkerInfo(float DeltaTime = 0.0f);
     float GetScanInfoRowAppearAlpha(float Age) const;
     static float GetTextAppearAlpha(float Age, float Duration, float BlinkInterval);
     static float GetScanInfoRowDelay(int32 Row, int32 Seed, float Interval);
     static float GetScanInfoBlinkPeriod(float Duration, float Interval);
     float GetScanInfoDisappearDuration() const;
+    float GetScanInfoDisappearStaggerWindow() const;
+    float GetScanInfoRowDisappearDuration() const;
+    float GetScanInfoRevealEndTime() const;
     float GetScanInfoRowDisappearAlpha(int32 Row, int32 Seed) const;
     void RefreshTargetInfoRows();
     // --- 이름·HP·쉴드는 데이터 이벤트로 갱신하고, 거리만 표시 중 매 프레임 추적한다.
@@ -977,6 +1036,9 @@ private:
     // --- 문자 복원 / 줄별 소멸 시계
     UPROPERTY(Transient)
     TArray<FTerTargetTextLine> TextLines;
+
+    UPROPERTY(Transient)
+    TArray<FTerTargetScanVisual> ScanInfoVisuals;
     float TextRevealElapsed = 0.0f; // 리드라인 이름·체력 복원 경과 시간
     int32 LastTextShuffleStep = INDEX_NONE; // 같은 프레임 구간의 중복 문자 교체 방지
     bool bTextRevealStarted = false; // 패널 내용 표시 단계에서 시계 시작
@@ -1042,6 +1104,7 @@ private:
     float ToggleDelay = 0.0f; // 장갑별 Tab 전환 지연
     float ToggleStartOpacity = 1.0f; // 숨김 전환 시작 시 위젯 불투명도
     bool bToggleAnimating = false; // Tab 표시 전환 진행 여부
+    bool bClearTargetAfterHide = false; // 숨김 완료 후 타겟 구독과 아머 위젯 정리
     // 최초 정보 패널 연출
     enum class EInfoRevealPhase : uint8
     {

@@ -792,3 +792,37 @@ UTerLockOnComponent.CompletedLockOnTargets는 TSet<TWeakObjectPtr<AActor>>이며
 PlayerController.HandleLockOnTargetChanged는 HUD 대상/가시성을 갱신한 뒤 오너 기록에 따라 PlayLockOnAnimation 또는 PlayTargetChangeAnimation을 명시적으로 호출한다. 미완료 대상 교체에도 전체 연출을 다시 시작한다. HUD ResetMarkerAnimation은 전체 타겟에만 완료 대기를 설정하고, PlayTargetChangeAnimation은 이를 해제한다. UpdateMarker에서 ScanElapsed >= GetScanEraseStartTime이면 완료 대기를 먼저 해제하고 OnLockOnEntryFinished(TargetActor)를 통보한다. Controller가 이를 오너 CompleteLockOnEntry로 전달한다. 프레임이 Shrink를 건너뛰어도 완료 판정은 누락되지 않는다. 아머/숨긴 HUD는 완료를 통보하지 않는다.
 
 IsLockedOn의 기존 카메라/입력 선택 의미는 유지한다. 완료가 필요한 게임 로직은 IsLockOnComplete 또는 OnLockOnCompleted를 사용한다. 기록은 비복제·비저장 로컬 오너 상태이며 HUD 없는 서버의 완료 동기화는 이 작업 범위에 포함하지 않는다.
+
+## 2026-10-11 — Deferred lock-on hide
+
+Controller의 null/정보 없는 타겟 콜백은 SetLockOnTarget(nullptr) 대신 HideLockOnTarget을 호출한다. 기존 즉시 Clear는 아머 삭제·바운드 초기화·텍스트 초기화로 숨김 연출 내용을 없애던 원인이었다. Hide는 bLockOnEntryPending=false, bClearTargetAfterHide=true를 설정하고 기존 SetTargetInfoEnabled(false)/UpdateToggleAnimation 시간차·공통 GetBlinkPulse를 재사용한다. 비활성 HUD는 표시 갱신을 멈추고 마지막 프레임을 페이드한다. 부모는 모든 아머의 숨김 종료까지 기다린 뒤 ClearLockOnTarget을 실행한다. 새 대상 지정 또는 재활성화는 지연 정리 플래그를 취소한다. 게임플레이 타겟 및 완료 판정은 해제 즉시 종료되고 HUD에만 이전 표시가 잠시 남는다.
+
+## 2026-10-11 — Scan info completion timing
+
+GetScanInfoRevealEndTime은 실제 marker text 행의 최대 GetTextRowDelay에 max(생성시간+글자지연, 복원시간+완료블링크시간)를 더한다. UpdateMarkerInfo는 이 시점과 마커 Shrink 진입을 모두 만족해야 소멸을 시작한다(타겟 교체는 텍스트 시점만 적용). 소멸 대기 중 이미 시작한 marker text는 Settled에서도 표시한다. GetScanInfoRowDisappearDuration은 양수 설정에 max(설정시간, 2*max(0.01,설정주기))를 적용하며, 행 알파와 패널 숨김 시계 모두 같은 보정 시간을 사용한다.
+
+## 2026-10-11 — Shrink duration lower bound
+
+GetScanInfoRowDisappearDuration의 최초 입장 경로는 max(ScanInfoRowDisappearDuration, GetScanEraseDuration(), 2*BlinkInterval)를 사용한다. bTargetChangeAnimation 경로는 박스 시간 하한을 적용하지 않는다. 소멸 알파와 패널 종료는 기존 공통 getter를 사용하므로 같은 시간 하한을 따른다. 실제 사용자 값의 행 소멸 0.26초와 박스 축소 0.88초의 독립 실행이 조기 종료 인상을 만들었다.
+
+
+## 2026-10-11 — Scan visual row binding and reacquisition
+
+CreateTargetInfoRows에서 스캔 WBP 루트를 재귀 순회해 UImage/UBorder, 원래 색상, 가장 가까운 텍스트 행을 ScanInfoVisuals에 캐시한다. UpdateTextReveal의 행 시계 갱신 후 UpdateScanInfoVisuals에서 GetScanInfoRowAppearAlpha * GetScanInfoRowDisappearAlpha를 원래 색상 알파에 곱한다. UImage::SetColorAndOpacity / UBorder::SetBrushColor만 사용하여 Designer RenderOpacity와 자식 텍스트 opacity를 유지한다. 시드와 행 지연은 현재 TextLines에서 읽어 재락온 초기화에도 일치시킨다.
+
+GetScanInfoRowDisappearDuration에서 bTargetChangeAnimation 예외를 제거한다. 최초·재락온·타겟 교체 모두 같은 양수 시간 하한을 사용한다. 앞 절의 교체 경로 제외 설명을 대체한다.
+
+
+## 2026-10-11 — Scan visual BP controls
+
+bScanInfoBlinkImages / bScanInfoBlinkBorders: EditAnywhere, BlueprintReadWrite, Scan Info|Visuals. UpdateScanInfoVisuals가 매 갱신 때 값을 읽으며 false이면 캐시된 BaseColor를 그대로 복원한다. bScanInfoMatchMarkerShrinkDuration: Scan Info|Disappear. GetScanInfoRowDisappearDuration에서 GetScanEraseDuration 하한만 조건부 적용한다. 전체/재락온 경로 모두 같은 설정을 따른다. 새 설정은 WholeTarget EditConditionHides로 제한한다.
+
+
+## 2026-10-11 — Fixed-budget disappearance staggering
+
+GetScanInfoDisappearDuration은 기존 계산을 유지한다. Window=min(Total*clamp(StaggerRatio,0,0.8),max(0,Total-2*BlinkInterval)). 행 점멸 길이는 Total-Window, 지연은 GetScanInfoRowDelay(clamp(Row,0,2),Seed,Window/2.8)이다. 기존 60~140% 시드 변주를 유지하고 최대 지연을 Window 안에 제한해 모든 행이 기존 Total 이전에 종료된다. 소멸 설정 0은 행 알파를 즉시 0으로 만든다. 헤더 BP 메타데이터와 툴팁에 시간 예산 배분 의미를 반영했다.
+
+
+## 2026-10-11 — Smooth blink edges and terminal fade
+
+실제 WBP_TargetInfoHUD의 C_EaseInOut은 X=0.9에서 약0.9895, 0.99에서 약0.99987, 1에서1이었다. 커브 종료값보다 GetScanInfoRowDisappearAlpha의 이진 점멸 게이트가 밝기 불연속을 만드는 코드 경로를 확인했다. Phase>=0.5는 0으로 유지한다. 켜짐 구간의 시작/끝은 Softness 폭으로 SmoothStep을 적용하고 최초 점등은 밝게 시작한다. 최종 알파는 Pulse * EndAlpha * (1-EvaluateScanProgress). Tail=clamp(EndFadeDuration,0,Duration*0.25), EndAlpha=1-SmoothStep(Duration-Tail,Duration,Age). 원래 Total/Window/Delay 계산과 패널 숨김 시점은 유지한다. 끝까지 밝기를 유지하는 사용자 커브도 종료 직전에0에 접근한다.

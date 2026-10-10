@@ -94,9 +94,13 @@ void ATerPlayerController::HandleLockOnTargetChanged(AActor* NewTarget)
 	}
 	UTerTargetInfoComponent* Info = IsValid(NewTarget)
 		? NewTarget->FindComponentByClass<UTerTargetInfoComponent>() : nullptr;
+	if (!Info)
+	{
+		LockOnHUD->HideLockOnTarget();
+		return;
+	}
 	LockOnHUD->SetLockOnTarget(Info);
 	LockOnHUD->SetTargetInfoEnabled(Info != nullptr);
-	if (!Info) return;
 	// on/off와 타겟 교체 모두 오너의 완료 기록으로 전체 입장 연출 여부를 결정한다.
 	const UTerLockOnComponent* LockOn = HUDLockOnComponent.Get();
 	if (LockOn && LockOn->HasCompletedLockOnEntry(NewTarget))
