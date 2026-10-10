@@ -1,0 +1,271 @@
+#include "Player/Component/TerLockOnComponent.h"
+
+#include "Camera/TerCameraMode_LockOn.h"
+#include "Combat/Component/TerCombatComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "EngineUtils.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
+
+UTerLockOnComponent::UTerLockOnComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
+
+	LockOnCameraModeClass = UTerCameraMode_LockOn::StaticClass();
+}
+
+void UTerLockOnComponent::ToggleLockOn()
+{
+	if (IsLockedOn())
+	{
+		EndLockOn();
+	}
+	else
+	{
+		StartLockOn();
+	}
+}
+
+bool UTerLockOnComponent::StartLockOn()
+{
+	AActor* NewTarget = FindBestTarget();
+	if (!NewTarget)
+	{
+		return false;
+	}
+
+	SetLockOnTarget(NewTarget);
+
+	if (UTerCameraComponent* CameraComponent = UTerCameraComponent::FindCameraComponent(GetOwner()))
+	{
+		CameraComponent->RemoveCameraRequest(LockOnCameraRequest);
+		LockOnCameraRequest = CameraComponent->PushCameraRequest(LockOnCameraModeClass, FGameplayTag(), LockOnCameraPriority);
+	}
+
+	OffScreenTime = 0.0f;
+	SetComponentTickEnabled(true);
+	return true;
+}
+
+void UTerLockOnComponent::EndLockOn()
+{
+	if (UTerCameraComponent* CameraComponent = UTerCameraComponent::FindCameraComponent(GetOwner()))
+	{
+		CameraComponent->RemoveCameraRequest(LockOnCameraRequest);
+	}
+	LockOnCameraRequest.Reset();
+
+	SetComponentTickEnabled(false);
+	SetLockOnTarget(nullptr);
+}
+
+bool UTerLockOnComponent::GetLockOnTargetLocation(FVector& OutLocation) const
+{
+	const AActor* Target = LockOnTarget.Get();
+	if (!Target)
+	{
+		return false;
+	}
+
+	OutLocation = GetTargetPoint(Target);
+	return true;
+}
+
+bool UTerLockOnComponent::RequestSwitchLockOnTarget(const FVector2D& ScreenDirection)
+{
+	const AActor* CurrentTarget = LockOnTarget.Get();
+	const FVector2D Direction = ScreenDirection.GetSafeNormal();
+	const AActor* Owner = GetOwner();
+	if (!CurrentTarget || !Owner || Direction.IsNearlyZero())
+	{
+		return false;
+	}
+
+	FVector2D CurrentScreenPosition;
+	FVector2D ViewportSize;
+	if (!ProjectToScreen(GetTargetPoint(CurrentTarget), CurrentScreenPosition, ViewportSize))
+	{
+		return false;
+	}
+
+	const float MinAlignment = FMath::Cos(FMath::DegreesToRadians(SwitchMaxAngle));
+	AActor* BestTarget = nullptr;
+	double BestScore = TNumericLimits<double>::Max();
+
+	for (APawn* Candidate : TActorRange<APawn>(GetWorld()))
+	{
+		if (Candidate == CurrentTarget || !IsLockOnCandidate(Candidate)
+			|| FVector::Dist(Owner->GetActorLocation(), Candidate->GetActorLocation()) > SearchRadius)
+		{
+			continue;
+		}
+
+		FVector2D CandidateScreenPosition;
+		if (!ProjectToScreen(GetTargetPoint(Candidate), CandidateScreenPosition, ViewportSize))
+		{
+			continue;
+		}
+
+		const FVector2D Offset = CandidateScreenPosition - CurrentScreenPosition;
+		const double Alignment = Offset.GetSafeNormal() | Direction;
+		if (Alignment < MinAlignment)
+		{
+			continue;
+		}
+
+		// Prefer candidates that are close on screen and well aligned with the push direction.
+		const double Score = Offset.Size() / Alignment;
+		if (Score < BestScore)
+		{
+			BestScore = Score;
+			BestTarget = Candidate;
+		}
+	}
+
+	if (!BestTarget)
+	{
+		return false;
+	}
+
+	SetLockOnTarget(BestTarget);
+	OffScreenTime = 0.0f;
+	return true;
+}
+
+void UTerLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	const AActor* Target = LockOnTarget.Get();
+	const AActor* Owner = GetOwner();
+	if (!Target || !Owner || !IsLockOnCandidate(Target)
+		|| FVector::Dist(Owner->GetActorLocation(), Target->GetActorLocation()) > BreakDistance)
+	{
+		EndLockOn();
+		return;
+	}
+
+	FVector2D ScreenPosition;
+	FVector2D ViewportSize;
+	const bool bOnScreen = ProjectToScreen(GetTargetPoint(Target), ScreenPosition, ViewportSize)
+		&& ScreenPosition.X >= 0.0 && ScreenPosition.X <= ViewportSize.X
+		&& ScreenPosition.Y >= 0.0 && ScreenPosition.Y <= ViewportSize.Y;
+
+	OffScreenTime = bOnScreen ? 0.0f : OffScreenTime + DeltaTime;
+	if (OffScreenTime > OffScreenReleaseTime)
+	{
+		EndLockOn();
+	}
+}
+
+void UTerLockOnComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	EndLockOn();
+
+	Super::EndPlay(EndPlayReason);
+}
+
+bool UTerLockOnComponent::IsLockOnCandidate(const AActor* Actor) const
+{
+	if (!IsValid(Actor) || Actor == GetOwner() || !Actor->IsA<APawn>())
+	{
+		return false;
+	}
+
+	const UTerCombatComponent* CombatComponent = Actor->FindComponentByClass<UTerCombatComponent>();
+	return !CombatComponent || !CombatComponent->IsDead();
+}
+
+FVector UTerLockOnComponent::GetTargetPoint(const AActor* Actor) const
+{
+	if (const ACharacter* Character = Cast<ACharacter>(Actor))
+	{
+		const UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
+		return Capsule->GetComponentLocation() + (FVector::UpVector * Capsule->GetScaledCapsuleHalfHeight() * TargetHeightRatio);
+	}
+
+	return Actor->GetActorLocation();
+}
+
+APlayerController* UTerLockOnComponent::GetOwningPlayerController() const
+{
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	return OwnerPawn ? OwnerPawn->GetController<APlayerController>() : nullptr;
+}
+
+bool UTerLockOnComponent::ProjectToScreen(const FVector& WorldLocation, FVector2D& OutScreenPosition, FVector2D& OutViewportSize) const
+{
+	const APlayerController* PlayerController = GetOwningPlayerController();
+	if (!PlayerController || !PlayerController->ProjectWorldLocationToScreen(WorldLocation, OutScreenPosition, true))
+	{
+		return false;
+	}
+
+	int32 ViewportX = 0;
+	int32 ViewportY = 0;
+	PlayerController->GetViewportSize(ViewportX, ViewportY);
+	OutViewportSize = FVector2D(ViewportX, ViewportY);
+	return ViewportX > 0 && ViewportY > 0;
+}
+
+AActor* UTerLockOnComponent::FindBestTarget() const
+{
+	const AActor* Owner = GetOwner();
+	if (!Owner)
+	{
+		return nullptr;
+	}
+
+	AActor* BestTarget = nullptr;
+	double BestScore = TNumericLimits<double>::Max();
+
+	for (APawn* Candidate : TActorRange<APawn>(GetWorld()))
+	{
+		if (!IsLockOnCandidate(Candidate))
+		{
+			continue;
+		}
+
+		const double Distance = FVector::Dist(Owner->GetActorLocation(), Candidate->GetActorLocation());
+		if (Distance > SearchRadius)
+		{
+			continue;
+		}
+
+		FVector2D ScreenPosition;
+		FVector2D ViewportSize;
+		if (!ProjectToScreen(GetTargetPoint(Candidate), ScreenPosition, ViewportSize))
+		{
+			continue;
+		}
+
+		const FVector2D Normalized = ScreenPosition / ViewportSize;
+		if (Normalized.X < AcquireScreenMargin || Normalized.X > 1.0 - AcquireScreenMargin
+			|| Normalized.Y < AcquireScreenMargin || Normalized.Y > 1.0 - AcquireScreenMargin)
+		{
+			continue;
+		}
+
+		// Prefer what the player is looking at, then what is near.
+		const double Score = FVector2D::Distance(Normalized, FVector2D(0.5, 0.5)) + 0.25 * (Distance / FMath::Max(SearchRadius, 1.0f));
+		if (Score < BestScore)
+		{
+			BestScore = Score;
+			BestTarget = Candidate;
+		}
+	}
+
+	return BestTarget;
+}
+
+void UTerLockOnComponent::SetLockOnTarget(AActor* NewTarget)
+{
+	if (LockOnTarget.Get() == NewTarget)
+	{
+		return;
+	}
+
+	LockOnTarget = NewTarget;
+	OnLockOnTargetChanged.Broadcast(NewTarget);
+}

@@ -2,12 +2,20 @@
 
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Actor.h"
+#include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/Data/TerSmearEffectPreset.h"
 #include "Player/Data/TerSmearTargetPreset.h"
 
 void UTerAnimNotifyState_Smear::NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
 	float TotalDuration, const FAnimNotifyEventReference& EventReference)
 {
+	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
+	UTerWeaponPresentationComponent* Presentation = Owner ? Owner->FindComponentByClass<UTerWeaponPresentationComponent>() : nullptr;
+	// The weapon uses its own AttackSmearEffectPreset; EffectPreset/TargetPreset drive the character body smear.
+	if (Presentation)
+	{
+		Presentation->StartNotifySmear(MeshComp, EventReference);
+	}
 	if (TargetPreset && EffectPreset)
 	{
 		Super::NotifyBegin(MeshComp, Animation, TotalDuration, EventReference);
@@ -17,6 +25,12 @@ void UTerAnimNotifyState_Smear::NotifyBegin(USkeletalMeshComponent* MeshComp, UA
 void UTerAnimNotifyState_Smear::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
 	const FAnimNotifyEventReference& EventReference)
 {
+	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
+	UTerWeaponPresentationComponent* Presentation = Owner ? Owner->FindComponentByClass<UTerWeaponPresentationComponent>() : nullptr;
+	if (Presentation)
+	{
+		Presentation->EndNotifySmear(MeshComp, EventReference);
+	}
 	if (TargetPreset && EffectPreset)
 	{
 		Super::NotifyEnd(MeshComp, Animation, EventReference);

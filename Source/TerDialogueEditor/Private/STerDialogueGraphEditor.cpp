@@ -1,10 +1,12 @@
 #include "STerDialogueGraphEditor.h"
+#include "Dialogue/TerDialogueActionPayload.h"
 
 #include "Dialogue/TerDialogueGameplayTags.h"
 #include "Dialogue/TerDialogueScriptDataAsset.h"
 #include "DesktopPlatformModule.h"
 #include "DirectoryWatcherModule.h"
 #include "Dom/JsonObject.h"
+#include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "EdGraphUtilities.h"
@@ -14,6 +16,7 @@
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GraphEditor.h"
+#include "GraphEditAction.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "IDesktopPlatform.h"
@@ -47,11 +50,13 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
+#include "Widgets/Views/STreeView.h"
 
 #define LOCTEXT_NAMESPACE "STerDialogueGraphEditor"
 
@@ -254,6 +259,7 @@ void STerDialogueGraphEditor::Construct(const FArguments& InArgs)
 	DetailsArgs.bHideSelectionTip = true;
 	DetailsArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 	DetailsView = PropertyEditor.CreateDetailView(DetailsArgs);
+	DetailsView->OnFinishedChangingProperties().AddSP(this, &STerDialogueGraphEditor::HandleDetailsChanged);
 
 	ChildSlot
 	[
@@ -429,6 +435,26 @@ void STerDialogueGraphEditor::Construct(const FArguments& InArgs)
 			[
 				SNew(SButton).Text(LOCTEXT("OpenLocalizationForNode", "Localization / Copy Key")).OnClicked(this, &STerDialogueGraphEditor::HandleOpenLocalizationClicked)
 			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2.0f)
+			[
+				SNew(SButton).Text(LOCTEXT("OpenSubDialogue", "Open Sub-Dialogue"))
+				.IsEnabled_Lambda([this]() { const auto* Node = GetSelectedDialogueNode(); return Node && Node->NodeType == ETerDialogueNodeType::SubDialogue; })
+				.OnClicked(this, &STerDialogueGraphEditor::HandleOpenSubDialogue)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2.0f)
+			[
+				SNew(SBox).WidthOverride(240.f)
+				.Visibility_Lambda([this]() { const auto* Node = GetSelectedDialogueNode(); return Node && Node->NodeType == ETerDialogueNodeType::Jump ? EVisibility::Visible : EVisibility::Collapsed; })
+				[
+					SAssignNew(JumpTargetCombo, SSearchableComboBox)
+					.OptionsSource(&JumpTargetOptions)
+					.bAlwaysSelectItem(true) // Enter must commit an item previously highlighted by keyboard navigation.
+					.OnComboBoxOpening(this, &STerDialogueGraphEditor::RefreshJumpTargets)
+					.OnGenerateWidget_Lambda([](TSharedPtr<FString> Id) { return SNew(STextBlock).Text(FText::FromString(Id ? *Id : FString())); })
+					.OnSelectionChanged(this, &STerDialogueGraphEditor::HandleJumpTargetChanged)
+					[ SNew(STextBlock).Text(this, &STerDialogueGraphEditor::GetJumpTargetText) ]
+				]
+			]
 		]
 		+ SVerticalBox::Slot()
 		.FillHeight(1.0f)
@@ -444,16 +470,29 @@ void STerDialogueGraphEditor::Construct(const FArguments& InArgs)
 					[
 						SNew(STextBlock).Text(LOCTEXT("SourcesHeading", "Dialogue Sources"))
 					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(2.0f)
+					[
+						SAssignNew(SourceSearchBox, SSearchBox).HintText(LOCTEXT("SourceSearchHint", "Search file or folder name..."))
+						.OnTextChanged_Lambda([this](const FText& Text) { SourceQuery = Text.ToString().TrimStartAndEnd(); RebuildSourceTree(); })
+					]
 					+ SVerticalBox::Slot().FillHeight(0.58f).Padding(2.0f)
 					[
-						SAssignNew(SourceList, SListView<TSharedPtr<FTerDialogueSourceItem>>)
-						.ListItemsSource(&Sources)
+						SAssignNew(SourceList, STreeView<TSharedPtr<FTerDialogueSourceItem>>)
+						.TreeItemsSource(&SourceRoots)
+						.OnGetChildren_Lambda([](TSharedPtr<FTerDialogueSourceItem> Item, TArray<TSharedPtr<FTerDialogueSourceItem>>& Children) { if (Item) { Children = Item->Children; } })
+						.OnExpansionChanged_Lambda([this](TSharedPtr<FTerDialogueSourceItem> Item, bool bExpanded)
+						{
+							if (!bRestoringSourceTree && SourceQuery.IsEmpty() && Item && Item->bFolder)
+							{ if (bExpanded) { ExpandedSourceFolders.Add(Item->Key); } else { ExpandedSourceFolders.Remove(Item->Key); } }
+						})
+						.OnSelectionChanged_Lambda([this](TSharedPtr<FTerDialogueSourceItem> Item, ESelectInfo::Type Info)
+						{ if (Info == ESelectInfo::OnMouseClick && Item && !Item->bFolder) { OpenSource(Item); SyncSourceSelection(); } })
 						.OnGenerateRow(this, &STerDialogueGraphEditor::GenerateSourceRow)
 						.OnMouseButtonDoubleClick(this, &STerDialogueGraphEditor::HandleSourceDoubleClicked)
 						.OnContextMenuOpening_Lambda([this]() -> TSharedPtr<SWidget>
 						{
 							const auto Selected = SourceList->GetSelectedItems();
-							if (Selected.Num() != 1) { return nullptr; }
+							if (Selected.Num() != 1 || Selected[0]->bFolder) { return nullptr; }
 							const auto Item = Selected[0];
 							FMenuBuilder Menu(true, nullptr);
 							Menu.AddMenuEntry(LOCTEXT("DeleteSelectedSource", "Delete JSON"), LOCTEXT("DeleteSelectedSourceTooltip", "Remove this JSON with a recoverable backup; generated assets and translations remain."),
@@ -559,9 +598,12 @@ void STerDialogueGraphEditor::RefreshSources(const bool bCheckUnsavedChanges)
 		Graph->RemoveOnGraphChangedHandler(GraphChangedHandle);
 	}
 	GraphChangedHandle.Reset();
+	GraphEditor.Reset(); RefreshJumpTargets();
 	UTerDialogueEdGraphNode::ClearLocalizationStatus();
 	Sources.Reset();
+	RebuildSourceTree();
 	CurrentSource.Reset();
+	if (DetailsView.IsValid()) { DetailsView->SetObject(nullptr); }
 	Graph.Reset();
 	GraphEditor.Reset();
 	if (Palette.IsValid())
@@ -612,10 +654,7 @@ void STerDialogueGraphEditor::RefreshSources(const bool bCheckUnsavedChanges)
 	{
 		return A->Path < B->Path;
 	});
-	if (SourceList.IsValid())
-	{
-		SourceList->RequestListRefresh();
-	}
+	RebuildSourceTree();
 	RebuildLocalizationIndex();
 	if (!TerDialoguePathSettings::CheckInventory(RuleSet, RuleSetPath, !Sources.IsEmpty(), Error))
 	{
@@ -645,10 +684,11 @@ void STerDialogueGraphEditor::OpenSource(
 	const TSharedPtr<FTerDialogueSourceItem>& Item,
 	const bool bCheckUnsavedChanges)
 {
-	if (!Item.IsValid())
+	if (!Item.IsValid() || Item->bFolder)
 	{
 		return;
 	}
+	if (bCheckUnsavedChanges && CurrentSource && CurrentSource->RuleIndex == Item->RuleIndex && FPaths::IsSamePath(CurrentSource->Path, Item->Path)) { return; }
 	if (bCheckUnsavedChanges && CurrentSource.IsValid()
 		&& !ConfirmSaveOrDiscard(LOCTEXT("OpenSourceAction", "opening another Dialogue source")))
 	{
@@ -661,6 +701,7 @@ void STerDialogueGraphEditor::OpenSource(
 		return;
 	}
 	CurrentSource = Item;
+	SyncSourceSelection(true);
 	RebuildGraphWidget();
 	CaptureSavedState(LastObservedSourceText);
 	StartWatchingCurrentSource();
@@ -721,9 +762,11 @@ bool STerDialogueGraphEditor::LoadGraphFromSource(const FTerDialogueSourceItem& 
 	}
 	GraphChangedHandle.Reset();
 	UTerDialogueEdGraphNode::ClearLocalizationStatus();
+	if (DetailsView.IsValid()) { DetailsView->SetObject(nullptr); }
 	Graph.Reset(NewObject<UTerDialogueEdGraph>(GetTransientPackage(), NAME_None, RF_Transactional));
 	Graph->Schema = UTerDialogueEdGraphSchema::StaticClass();
 	Graph->DialogueId = ParsedAsset->DialogueId;
+	Graph->ExecutionMode = ParsedAsset->ExecutionMode;
 	Graph->StyleTag = ParsedAsset->Presentation.StyleTag;
 	Graph->EnterCueTag = ParsedAsset->Presentation.EnterCueTag;
 	Graph->ExitCueTag = ParsedAsset->Presentation.ExitCueTag;
@@ -738,6 +781,9 @@ bool STerDialogueGraphEditor::LoadGraphFromSource(const FTerDialogueSourceItem& 
 		UTerDialogueEdGraphNode* Node = NewObject<UTerDialogueEdGraphNode>(Graph.Get(), NAME_None, RF_Transactional);
 		Node->NodeType = Data.Type;
 		Node->NodeId = Data.NodeId;
+		Node->DelaySeconds = Data.DelaySeconds;
+		Node->ParallelLaneCount = Data.ParallelTargets.IsEmpty() ? 2 : Data.ParallelTargets.Num();
+		Node->bUIVisible = Data.bUIVisible;
 		Node->SpeakerId = Data.SpeakerId;
 		Node->TextId = Data.TextId;
 		Node->SourceText = SourceByTextId.FindRef(Data.TextId);
@@ -751,6 +797,11 @@ bool STerDialogueGraphEditor::LoadGraphFromSource(const FTerDialogueSourceItem& 
 		Node->ActionTag = Data.ActionTag;
 		Node->ActionWaitPolicy = Data.ActionWaitPolicy;
 		Node->ActionTimeoutSeconds = Data.ActionTimeoutSeconds;
+		Node->ActionPayload = Data.ActionPayload;
+		Node->ResultKey = Data.ResultKey; Node->ExecutionFailureTarget = Data.ExecutionFailureTarget;
+		Node->bAllowActionSkip = Data.bAllowActionSkip; Node->bSkipFireAndForget = Data.bSkipFireAndForget;
+		Node->SubDialogueResultExports = Data.SubDialogueResultExports;
+		Node->ActionPayloadVersion = Data.ActionPayloadVersion;
 		Node->SubDialogueAsset = Data.SubDialogueAsset;
 		for (const FTerDialogueMetadataValue& Parameter : Data.ActionData)
 		{
@@ -781,6 +832,7 @@ bool STerDialogueGraphEditor::LoadGraphFromSource(const FTerDialogueSourceItem& 
 			EditorCase.AllTags = RuntimeCase.Condition.AllTags;
 			EditorCase.AnyTags = RuntimeCase.Condition.AnyTags;
 			EditorCase.ConditionSource = RuntimeCase.Condition.Source;
+			EditorCase.Result = RuntimeCase.Condition.Result;
 			EditorCase.NoneTags = RuntimeCase.Condition.NoneTags;
 			EditorCase.bNegate = RuntimeCase.Condition.bNegate;
 		}
@@ -823,9 +875,19 @@ bool STerDialogueGraphEditor::LoadGraphFromSource(const FTerDialogueSourceItem& 
 		{
 		case ETerDialogueNodeType::Entry:
 		case ETerDialogueNodeType::Line:
+		case ETerDialogueNodeType::Delay:
+		case ETerDialogueNodeType::SetUIVisibility:
+		case ETerDialogueNodeType::Join:
+		case ETerDialogueNodeType::Merge:
 		case ETerDialogueNodeType::Action:
 		case ETerDialogueNodeType::SubDialogue:
 			Link(UTerDialogueEdGraphNode::NextPinName, Data.NextNodeId);
+			break;
+		case ETerDialogueNodeType::Fork:
+		case ETerDialogueNodeType::Parallel:
+			for (int32 Index = 0; Index < Data.ParallelTargets.Num(); ++Index)
+			{ Link(UTerDialogueEdGraphNode::MakeParallelPinName(Index), Data.ParallelTargets[Index]); }
+			Link(TEXT("JoinBoundary"), Data.JoinNodeId);
 			break;
 		case ETerDialogueNodeType::Branch:
 			for (const FTerDialogueBranchCase& BranchCase : Data.BranchCases)
@@ -859,6 +921,7 @@ void STerDialogueGraphEditor::RebuildGraphWidget()
 	SGraphEditor::FGraphEditorEvents Events;
 	Events.OnSelectionChanged = SGraphEditor::FOnSelectionChanged::CreateSP(
 		this, &STerDialogueGraphEditor::HandleGraphSelectionChanged);
+	Events.OnNodeDoubleClicked = FSingleNodeEvent::CreateSP(this, &STerDialogueGraphEditor::HandleNodeDoubleClicked);
 	GraphEditor = SNew(SGraphEditor)
 		.AdditionalCommands(CommandList)
 		.GraphToEdit(Graph.Get())
@@ -876,8 +939,26 @@ void STerDialogueGraphEditor::RebuildGraphWidget()
 	RefreshTranslationStatus();
 }
 
+void STerDialogueGraphEditor::HandleDetailsChanged(const FPropertyChangedEvent& Event)
+{
+	if (Event.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UTerDialogueEdGraphNode, ActionTag))
+	{ RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &STerDialogueGraphEditor::RefreshPayloadDetails)); }
+}
+EActiveTimerReturnType STerDialogueGraphEditor::RefreshPayloadDetails(double, float)
+{
+	if (DetailsView.IsValid()) { DetailsView->ForceRefresh(); }
+	return EActiveTimerReturnType::Stop;
+}
+
 void STerDialogueGraphEditor::HandleGraphChanged(const FEdGraphEditAction& Action)
 {
+	// Rebuild nested StructUtils handles after a CallInEditor payload type reset, outside its callback.
+	for (const UEdGraphNode* Raw : Action.Nodes)
+	{
+		if (const auto* Node = Cast<UTerDialogueEdGraphNode>(Raw); Node && Node->NodeType == ETerDialogueNodeType::Action)
+		{ RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &STerDialogueGraphEditor::RefreshPayloadDetails)); break; }
+	}
+	RefreshJumpTargets();
 	if (!bUpdatingTranslationStatus)
 	{
 		RefreshTranslationStatus();
@@ -902,6 +983,7 @@ void STerDialogueGraphEditor::HandleGraphSelectionChanged(const TSet<UObject*>& 
 		SelectedObjects.Add(Graph.Get());
 	}
 	DetailsView->SetObjects(SelectedObjects);
+	RefreshJumpTargets();
 }
 
 void STerDialogueGraphEditor::DeleteSelectedNodes()
@@ -1260,6 +1342,7 @@ bool STerDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 
 	const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
 	Root->SetNumberField(TEXT("schemaVersion"), UTerDialogueScriptDataAsset::SupportedSchemaVersion);
+	Root->SetStringField(TEXT("executionMode"), Graph->ExecutionMode == ETerDialogueExecutionMode::CinematicOnly ? TEXT("CinematicOnly") : TEXT("Dialogue"));
 	Root->SetStringField(TEXT("dialogueId"), Graph->DialogueId.ToString());
 	Root->SetStringField(TEXT("entryNodeId"), EntryNode->NodeId.ToString());
 	const TSharedRef<FJsonObject> RootPresentation = MakeShared<FJsonObject>();
@@ -1276,6 +1359,35 @@ bool STerDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 		JsonNode->SetStringField(TEXT("type"), NodeTypeToString(Node->NodeType));
 		switch (Node->NodeType)
 		{
+		case ETerDialogueNodeType::Fork:
+		case ETerDialogueNodeType::Parallel:
+		{
+			if (Node->ParallelLaneCount < 2 || Node->ParallelLaneCount > 16) { OutError = TEXT("Parallel groups require 2-16 lanes."); return false; }
+			TArray<TSharedPtr<FJsonValue>> Lanes;
+			for (int32 Index = 0; Index < Node->ParallelLaneCount; ++Index)
+			{
+				auto Target = MakeShared<FJsonObject>();
+				if (!AddTargetField(*Node, UTerDialogueEdGraphNode::MakeParallelPinName(Index), TEXT("target"), Target, OutError)) { return false; }
+				Lanes.Add(MakeShared<FJsonValueString>(Target->GetStringField(TEXT("target"))));
+			}
+			JsonNode->SetArrayField(TEXT("lanes"), Lanes);
+			if (!AddTargetField(*Node, TEXT("JoinBoundary"), TEXT("join"), JsonNode, OutError)) { return false; }
+			break;
+		}
+		case ETerDialogueNodeType::Join:
+		case ETerDialogueNodeType::Merge:
+			if (!AddTargetField(*Node, UTerDialogueEdGraphNode::NextPinName, TEXT("next"), JsonNode, OutError)) { return false; }
+			break;
+		case ETerDialogueNodeType::SetUIVisibility:
+			JsonNode->SetBoolField(TEXT("visible"), Node->bUIVisible);
+			if (!AddTargetField(*Node, UTerDialogueEdGraphNode::NextPinName, TEXT("next"), JsonNode, OutError)) return false;
+			break;
+		case ETerDialogueNodeType::Delay:
+			if (!FMath::IsFinite(Node->DelaySeconds) || Node->DelaySeconds < 0.f)
+			{ OutError = TEXT("Delay requires finite non-negative seconds."); return false; }
+			JsonNode->SetNumberField(TEXT("seconds"), Node->DelaySeconds);
+			if (!AddTargetField(*Node, UTerDialogueEdGraphNode::NextPinName, TEXT("next"), JsonNode, OutError)) return false;
+			break;
 		case ETerDialogueNodeType::Entry:
 			if (!AddTargetField(*Node, UTerDialogueEdGraphNode::NextPinName, TEXT("next"), JsonNode, OutError)) return false;
 			break;
@@ -1350,7 +1462,13 @@ bool STerDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 				Condition->SetStringField(TEXT("source"), BranchCase.ConditionSource == ETerDialogueConditionSource::DialogueContextTags
 					? TEXT("DialogueContextTags") : TEXT("TargetPlayerASC"));
 				Condition->SetBoolField(TEXT("negate"), BranchCase.bNegate);
-				if (BranchCase.ConditionType == ETerDialogueEditorConditionType::GameplayTag)
+				if (BranchCase.ConditionSource == ETerDialogueConditionSource::ActionResult)
+				{
+					Condition->SetStringField(TEXT("source"), TEXT("ActionResult"));
+					Condition->SetStringField(TEXT("type"), TEXT("ActionResult"));
+					Condition->SetObjectField(TEXT("result"), TerDialogueActionResults::ExportPredicate(BranchCase.Result));
+				}
+				else if (BranchCase.ConditionType == ETerDialogueEditorConditionType::GameplayTag)
 				{
 					if (!BranchCase.ConditionTag.IsValid())
 					{
@@ -1453,12 +1571,25 @@ bool STerDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 				return false;
 			}
 			JsonNode->SetStringField(TEXT("actionId"), Node->ActionId.ToString());
+			if (!Node->ResultKey.IsNone()) { JsonNode->SetStringField(TEXT("resultKey"), Node->ResultKey.ToString()); }
+			if (!Node->ExecutionFailureTarget.IsNone()) { JsonNode->SetStringField(TEXT("executionFailureTarget"), Node->ExecutionFailureTarget.ToString()); }
+			JsonNode->SetBoolField(TEXT("allowSkip"), Node->bAllowActionSkip);
+			JsonNode->SetBoolField(TEXT("skipFireAndForget"), Node->bSkipFireAndForget);
 			if (Node->ActionTag.IsValid())
 			{
 				JsonNode->SetStringField(TEXT("actionTag"), Node->ActionTag.ToString());
 				JsonNode->SetStringField(TEXT("waitPolicy"), Node->ActionWaitPolicy == ETerDialogueActionWaitPolicy::WaitForCompletion
 					? TEXT("WaitForCompletion") : TEXT("FireAndForget"));
 				JsonNode->SetNumberField(TEXT("timeoutSeconds"), Node->ActionTimeoutSeconds);
+			}
+			if (Node->ActionPayload.IsValid() || Node->ActionPayloadVersion != 0)
+			{
+				TSharedPtr<FJsonObject> Payload;
+				FText PayloadError;
+				if (!TerDialogueActionPayload::Export(Node->ActionTag, Node->ActionPayloadVersion, Node->ActionPayload, Payload, PayloadError))
+				{ OutError = PayloadError.ToString(); return false; }
+				JsonNode->SetNumberField(TEXT("payloadVersion"), Node->ActionPayloadVersion);
+				JsonNode->SetObjectField(TEXT("payload"), Payload);
 			}
 			if (!Node->ActionParameters.IsEmpty())
 			{
@@ -1481,6 +1612,12 @@ bool STerDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 			break;
 		}
 		case ETerDialogueNodeType::SubDialogue:
+			if (!Node->SubDialogueResultExports.IsEmpty())
+			{
+				auto Exports = MakeShared<FJsonObject>();
+				for (const auto& Pair : Node->SubDialogueResultExports) { Exports->SetStringField(Pair.Key.ToString(), Pair.Value.ToString()); }
+				JsonNode->SetObjectField(TEXT("resultExports"), Exports);
+			}
 			if (!Node->SubDialogueAsset.IsValid())
 			{
 				OutError = FString::Printf(TEXT("SubDialogue '%s' requires an asset."), *Node->NodeId.ToString());
@@ -2169,7 +2306,16 @@ FReply STerDialogueGraphEditor::HandlePreviewPathClicked()
 		case ETerDialogueNodeType::Line:
 		case ETerDialogueNodeType::Action:
 		case ETerDialogueNodeType::SubDialogue:
+		case ETerDialogueNodeType::Delay:
+		case ETerDialogueNodeType::SetUIVisibility:
+		case ETerDialogueNodeType::Join:
+		case ETerDialogueNodeType::Merge:
 			Current = GetLinkedTarget(*Current, UTerDialogueEdGraphNode::NextPinName);
+			break;
+		case ETerDialogueNodeType::Fork:
+		case ETerDialogueNodeType::Parallel:
+			Trace.Add(TEXT("     previewing first concurrent lane only; use runtime tests for join timing"));
+			Current = GetLinkedTarget(*Current, UTerDialogueEdGraphNode::MakeParallelPinName(0));
 			break;
 		case ETerDialogueNodeType::Jump:
 			Current = GetLinkedTarget(*Current, UTerDialogueEdGraphNode::TargetPinName);
@@ -2481,9 +2627,9 @@ FReply STerDialogueGraphEditor::HandleDeleteSourceClicked()
 	if (Graph.IsValid()) { Graph->RemoveOnGraphChangedHandler(GraphChangedHandle); }
 	GraphChangedHandle.Reset();
 	GraphEditor.Reset();
+	DetailsView->SetObject(nullptr);
 	Graph.Reset();
 	CurrentSource.Reset();
-	DetailsView->SetObject(nullptr);
 	GraphHost->SetContent(SNew(STextBlock).Text(LOCTEXT("DeletedGraph", "Source removed. Use Restore Deleted JSON to recover it.")));
 	if (Palette.IsValid()) { Palette->SetGraph(nullptr); }
 	bSemanticDirty = bLayoutDirty = bChoiceKeyMigrationPending = bExternalChangePending = false;
@@ -2776,19 +2922,106 @@ TSharedRef<ITableRow> STerDialogueGraphEditor::GenerateSourceRow(
 	TSharedPtr<FTerDialogueSourceItem> Item,
 	const TSharedRef<STableViewBase>& OwnerTable) const
 {
-	FString RelativePath = Item.IsValid() ? Item->Path : FString();
-	FPaths::MakePathRelativeTo(RelativePath, *FPaths::ProjectDir());
 	return SNew(STableRow<TSharedPtr<FTerDialogueSourceItem>>, OwnerTable)
 	[
 		SNew(STextBlock)
-		.Text(FText::FromString(RelativePath))
+		.Text(FText::FromString(Item ? Item->Label : FString()))
+		.Font(Item && Item->bFolder ? FAppStyle::GetFontStyle(TEXT("BoldFont")) : FAppStyle::GetFontStyle(TEXT("NormalFont")))
 		.ToolTipText(FText::FromString(Item.IsValid() ? Item->Path : FString()))
 	];
 }
 
 void STerDialogueGraphEditor::HandleSourceDoubleClicked(TSharedPtr<FTerDialogueSourceItem> Item)
 {
-	OpenSource(Item);
+	if (Item && Item->bFolder) { SourceList->SetItemExpansion(Item, !SourceList->IsItemExpanded(Item)); }
+	else { OpenSource(Item); SyncSourceSelection(); }
+}
+
+void STerDialogueGraphEditor::RebuildSourceTree()
+{
+	TerDialogueSourceBrowser::BuildTree(Sources, RuleSet, SourceQuery, SourceRoots);
+	if (!SourceList) { return; }
+	TGuardValue<bool> RestoreGuard(bRestoringSourceTree, true);
+	SourceList->RequestTreeRefresh();
+	TFunction<void(const TArray<TSharedPtr<FTerDialogueSourceItem>>&)> Expand = [&](const auto& Items)
+	{
+		for (const auto& Item : Items)
+		{
+			if (!Item->bFolder) { continue; }
+			SourceList->SetItemExpansion(Item, !SourceQuery.IsEmpty() || ExpandedSourceFolders.Contains(Item->Key));
+			Expand(Item->Children);
+		}
+	};
+	Expand(SourceRoots);
+	SyncSourceSelection();
+}
+
+void STerDialogueGraphEditor::SyncSourceSelection(bool bReveal)
+{
+	if (!SourceList || !CurrentSource) { return; }
+	TFunction<bool(const TArray<TSharedPtr<FTerDialogueSourceItem>>&)> Find = [&](const auto& Items)
+	{
+		for (const auto& Item : Items)
+		{
+			if (Item == CurrentSource) { return true; }
+			if (Item->bFolder && Find(Item->Children))
+			{ if (bReveal) { SourceList->SetItemExpansion(Item, true); } return true; }
+		}
+		return false;
+	};
+	if (Find(SourceRoots))
+	{ SourceList->SetSelection(CurrentSource, ESelectInfo::Direct); if (bReveal) { SourceList->RequestScrollIntoView(CurrentSource); } }
+	else { SourceList->ClearSelection(); }
+}
+
+UTerDialogueEdGraphNode* STerDialogueGraphEditor::GetSelectedDialogueNode() const
+{
+	if (!GraphEditor) { return nullptr; }
+	const auto Selection = GraphEditor->GetSelectedNodes();
+	return Selection.Num() == 1 ? Cast<UTerDialogueEdGraphNode>(*Selection.CreateConstIterator()) : nullptr;
+}
+
+void STerDialogueGraphEditor::RefreshJumpTargets()
+{
+	TerDialogueSourceBrowser::GetJumpTargets(GetSelectedDialogueNode(), JumpTargetOptions);
+	if (JumpTargetCombo) { JumpTargetCombo->RefreshOptions(); }
+}
+
+FText STerDialogueGraphEditor::GetJumpTargetText() const
+{
+	const auto* Node = GetSelectedDialogueNode();
+	const auto* Output = Node ? Node->GetOutputPin(UTerDialogueEdGraphNode::TargetPinName) : nullptr;
+	const auto* Target = Output && Output->LinkedTo.Num() == 1 ? Cast<UTerDialogueEdGraphNode>(Output->LinkedTo[0]->GetOwningNode()) : nullptr;
+	return Target ? FText::FromString(TEXT("Jump: ") + Target->NodeId.ToString()) : LOCTEXT("ChooseJumpTarget", "Choose Jump target...");
+}
+
+void STerDialogueGraphEditor::HandleJumpTargetChanged(TSharedPtr<FString> Id, ESelectInfo::Type SelectInfo)
+{
+	if (!Id || SelectInfo == ESelectInfo::Direct || SelectInfo == ESelectInfo::OnNavigation) { return; }
+	const FScopedTransaction Transaction(LOCTEXT("SelectJumpTarget", "Select Dialogue Jump Target"));
+	if (!TerDialogueSourceBrowser::ConnectJump(GetSelectedDialogueNode(), FName(**Id)))
+	{ SetStatus(TEXT("Jump target is missing, ambiguous or cannot accept a flow connection."), true); }
+}
+
+void STerDialogueGraphEditor::HandleNodeDoubleClicked(UEdGraphNode* Object)
+{
+	auto* Node = Cast<UTerDialogueEdGraphNode>(Object);
+	if (Node && Node->NodeType == ETerDialogueNodeType::SubDialogue)
+	{ GraphEditor->ClearSelectionSet(); GraphEditor->SetNodeSelection(Node, true); HandleOpenSubDialogue(); }
+}
+
+FReply STerDialogueGraphEditor::HandleOpenSubDialogue()
+{
+	const auto* Node = GetSelectedDialogueNode();
+	if (!Node || Node->NodeType != ETerDialogueNodeType::SubDialogue) { return FReply::Handled(); }
+	const auto* Script = Cast<UTerDialogueScriptDataAsset>(Node->SubDialogueAsset.TryLoad());
+	if (!Script) { SetStatus(TEXT("Could not load the selected Sub-Dialogue script asset."), true); return FReply::Handled(); }
+	const auto Source = TerDialogueSourceBrowser::FindGeneratedSource(Sources, RuleSet, Script->GeneratedSourcePath, Script->GeneratedRuleId);
+	if (!Source) { SetStatus(TEXT("Sub-Dialogue source is missing, ambiguous or not registered. Refresh Sources / check path rules and recompile its JSON. Generated assets cannot reconstruct missing source."), true); return FReply::Handled(); }
+	OpenSource(Source); // Existing Save / Discard / Cancel confirmation remains authoritative.
+	if (CurrentSource == Source)
+	{ if (SourceSearchBox) { SourceSearchBox->SetText(FText()); } SyncSourceSelection(true); }
+	return FReply::Handled();
 }
 
 #undef LOCTEXT_NAMESPACE

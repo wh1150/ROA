@@ -29,7 +29,20 @@ public class TerEditor : ModuleRules
 			"GameplayTags",
 			"UnrealEd",
 			"GameplayAbilities",
-			"Projects"
+			"MotionWarping",
+			"Projects",
+			"Slate",
+			"SlateCore",
+			"PropertyEditor",
+			"AssetTools",
+			"AssetRegistry",
+			"ToolMenus",
+			"InputCore",
+			"Sequencer",
+			"SequencerCore",
+			"CurveEditor",
+			"MovieScene",
+			"LevelSequence"
 		});
 	}
 }

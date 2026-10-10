@@ -2,6 +2,7 @@
 
 #include "AbilitySystem/TerAbilitySet.h"
 #include "AbilitySystem/TerAbilitySystemComponent.h"
+#include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "GameplayEffectTypes.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
@@ -14,6 +15,7 @@ ATerPlayerState::ATerPlayerState(const FObjectInitializer& ObjectInitializer)
 	AbilitySystemComponent = CreateDefaultSubobject<UTerAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	AbilitySystemComponent->SetIsReplicated(true);
 	AbilitySystemComponent->SetReplicationMode(EGameplayEffectReplicationMode::Mixed);
+	PlayerAttributes = CreateDefaultSubobject<UTerPlayerAttributeSet>(TEXT("PlayerAttributes"));
 
 	EquipmentManagerComponent = CreateDefaultSubobject<UTerEquipmentManagerComponent>(TEXT("EquipmentManagerComponent"));
 	InventoryManagerComponent = CreateDefaultSubobject<UTerInventoryManagerComponent>(TEXT("InventoryManagerComponent"));

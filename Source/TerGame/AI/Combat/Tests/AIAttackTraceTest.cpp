@@ -7,10 +7,13 @@
 #include "AI/Combat/AIHurtboxComponent.h"
 #include "AI/Combat/AICombatTestDummy.h"
 #include "Boss/Ability/GE/BossDamageEffect.h"
+#include "Character/TerCharacter.h"
+#include "Physics/TerPhysics.h"
 #include "AI/Combat/Tests/AITraceTestReceiver.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
@@ -57,24 +60,69 @@ bool FAIAttackTraceTest::RunTest(const FString& Parameters)
 	Trace->OnTraceHit.AddDynamic(Receiver, &UAITraceTestReceiver::ReceiveHit);
 	Trace->OnTraceWindowChanged.AddDynamic(Receiver, &UAITraceTestReceiver::ReceiveWindow);
 
-	const auto AddTarget = [World, Data](const FVector& Location, EAIHitRegion Region)
+	const auto AddTarget = [this, World, Data](const FVector& Location, EAIHitRegion Region)
 	{
 		AActor* Actor = World->SpawnActor<AActor>();
 		UBoxComponent* Box = Region == EAIHitRegion::Unknown
 			? NewObject<UBoxComponent>(Actor) : NewObject<UAIHurtboxComponent>(Actor);
-		if (UAIHurtboxComponent* Hurtbox = Cast<UAIHurtboxComponent>(Box)) { Hurtbox->Region = Region; }
+		if (UAIHurtboxComponent* Hurtbox = Cast<UAIHurtboxComponent>(Box))
+		{
+			TestEqual(TEXT("AI hurtboxes use the Enemy object type"), Hurtbox->GetCollisionObjectType(), TerObjectType::Enemy);
+			TestTrue(TEXT("AI hurtboxes only participate in queries"), Hurtbox->GetCollisionEnabled() == ECollisionEnabled::QueryOnly);
+			TestTrue(TEXT("AI hurtboxes overlap attack queries"),
+				Hurtbox->GetCollisionResponseToChannel(TerObjectType::Attack) == ECR_Overlap);
+			Hurtbox->Region = Region;
+		}
 		Actor->SetRootComponent(Box);
 		Box->SetBoxExtent(FVector(20.0f));
 		Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		Box->SetCollisionObjectType(TerObjectType::Player);
 		Box->SetCollisionResponseToAllChannels(ECR_Ignore);
-		Box->SetCollisionResponseToChannel(Data->TraceChannel, ECR_Overlap);
+		Box->SetCollisionResponseToChannel(TerObjectType::Attack, ECR_Overlap);
 		Box->RegisterComponent();
 		Box->SetWorldLocation(Location);
 		return Box;
 	};
 	UBoxComponent* FirstTarget = AddTarget(FVector::ZeroVector, EAIHitRegion::Head);
 	UBoxComponent* SecondTarget = AddTarget(FVector(300, 0, 0), EAIHitRegion::Unknown);
+	AActor* EnemyTargetActor = World->SpawnActor<AActor>();
+	UBoxComponent* EnemyTarget = NewObject<UBoxComponent>(EnemyTargetActor);
+	EnemyTargetActor->SetRootComponent(EnemyTarget);
+	EnemyTarget->SetBoxExtent(FVector(20.0f));
+	EnemyTarget->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	EnemyTarget->SetCollisionObjectType(TerObjectType::Enemy);
+	EnemyTarget->SetCollisionResponseToAllChannels(ECR_Ignore);
+	EnemyTarget->SetCollisionResponseToChannel(TerObjectType::Attack, ECR_Overlap);
+	EnemyTarget->RegisterComponent();
+	EnemyTarget->SetWorldLocation(FVector(1000, 0, 0));
 	World->Tick(LEVELTICK_All, 0.01f);
+	const auto ProfileHitsActor = [World, Attacker](FName ProfileName, const FVector& Location, const AActor* Target)
+	{
+		TArray<FHitResult> Hits;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(AITraceProfileTest), false, Attacker);
+		Params.bFindInitialOverlaps = true;
+		World->SweepMultiByProfile(Hits, Location, Location, FQuat::Identity, ProfileName,
+			FCollisionShape::MakeSphere(10.0f), Params);
+		return Hits.ContainsByPredicate([Target](const FHitResult& Hit) { return Hit.GetActor() == Target; });
+	};
+	TestTrue(TEXT("PlayerAttack hits Enemy targets"),
+		ProfileHitsActor(TEXT("PlayerAttack"), EnemyTarget->GetComponentLocation(), EnemyTargetActor));
+	TestFalse(TEXT("PlayerAttack ignores Player targets"),
+		ProfileHitsActor(TEXT("PlayerAttack"), FirstTarget->GetComponentLocation(), FirstTarget->GetOwner()));
+	TestTrue(TEXT("EnemyAttack hits Player targets"),
+		ProfileHitsActor(TEXT("EnemyAttack"), FirstTarget->GetComponentLocation(), FirstTarget->GetOwner()));
+	TestFalse(TEXT("EnemyAttack ignores Enemy targets"),
+		ProfileHitsActor(TEXT("EnemyAttack"), EnemyTarget->GetComponentLocation(), EnemyTargetActor));
+	const ATerCharacter* PlayerCharacterCDO = GetDefault<ATerCharacter>();
+	const UCapsuleComponent* PlayerCapsule = PlayerCharacterCDO ? PlayerCharacterCDO->GetCapsuleComponent() : nullptr;
+	if (TestNotNull(TEXT("Player character CDO has a capsule"), PlayerCapsule))
+	{
+		TestEqual(TEXT("Player capsule uses the Player profile"), PlayerCapsule->GetCollisionProfileName(), FName(TEXT("Player")));
+		TestEqual(TEXT("Player capsule uses the Player object type"), PlayerCapsule->GetCollisionObjectType(), TerObjectType::Player);
+		TestTrue(TEXT("Player capsule accepts collision queries"), PlayerCapsule->IsQueryCollisionEnabled());
+		TestTrue(TEXT("Player capsule ignores Visibility"), PlayerCapsule->GetCollisionResponseToChannel(ECC_Visibility) == ECR_Ignore);
+		TestTrue(TEXT("Player capsule ignores Camera"), PlayerCapsule->GetCollisionResponseToChannel(ECC_Camera) == ECR_Ignore);
+	}
 	const auto Start = [Trace, Data, Source](FName HitId)
 	{
 		return Trace->StartTrace(Data, Source, HitId, FVector::ZeroVector, FVector::ZeroVector);
@@ -93,7 +141,7 @@ bool FAIAttackTraceTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("The query hit identifies the configured body region"),
 			UAIHurtboxComponent::GetHitRegion(Receiver->Hits[0]) == EAIHitRegion::Head);
 		TestEqual(TEXT("Hit carries its attack interval ID"), Receiver->HitIds[0], FName(TEXT("Punch1")));
-		TestTrue(TEXT("Hit carries the parry policy"), Receiver->bLastCanBeParried);
+		TestTrue(TEXT("Hit carries the guard policy"), Receiver->bLastCanBeGuarded);
 	}
 	Trace->UpdateTrace(Source);
 	TestEqual(TEXT("Repeated overlap only hits an Actor once per interval"), Receiver->Hits.Num(), 1);
@@ -101,8 +149,8 @@ bool FAIAttackTraceTest::RunTest(const FString& Parameters)
 	TArray<FHitResult> Overlaps;
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(AITraceTest), false, Attacker);
 	QueryParams.bFindInitialOverlaps = true;
-	const bool bBlockingHit = World->SweepMultiByChannel(Overlaps, FVector::ZeroVector, FVector::ZeroVector,
-		FQuat::Identity, Data->TraceChannel, FCollisionShape::MakeSphere(Data->Parts[0].TraceRadius), QueryParams);
+	const bool bBlockingHit = World->SweepMultiByProfile(Overlaps, FVector::ZeroVector, FVector::ZeroVector,
+		FQuat::Identity, TEXT("EnemyAttack"), FCollisionShape::MakeSphere(Data->Parts[0].TraceRadius), QueryParams);
 	TestFalse(TEXT("An overlap-only sweep returns false"), bBlockingHit);
 	TestTrue(TEXT("Overlap-only sweep still supplies hit results"), Overlaps.Num() > 0);
 
@@ -128,16 +176,16 @@ bool FAIAttackTraceTest::RunTest(const FString& Parameters)
 		&& Receiver->WindowStates[0] && !Receiver->WindowStates[1]);
 
 	Mesh->SetWorldLocation(FVector::ZeroVector);
-	Data->bCanBeParried = false;
+	Data->bCanBeGuarded = false;
 	Data->Parts[0].SampleCount = 3;
 	Data->Parts[0].TipSocket = TEXT("hand_l");
 	TestTrue(TEXT("The next hit interval can open"), Start(TEXT("Punch2")));
-	TestFalse(TEXT("An unparryable profile keeps the active trace unparryable"), Trace->IsCurrentTraceParryable());
+	TestFalse(TEXT("An unguardable profile keeps the active trace unguardable"), Trace->IsCurrentTraceGuardable());
 	TestEqual(TEXT("A later interval hits the same Actor once despite multiple samples"), Receiver->Hits.Num(), 3);
 	if (Receiver->HitIds.Num() == 3)
 	{
 		TestEqual(TEXT("The second hit has its own ID"), Receiver->HitIds.Last(), FName(TEXT("Punch2")));
-		TestFalse(TEXT("The next interval uses its own parry policy"), Receiver->bLastCanBeParried);
+		TestFalse(TEXT("The next interval uses its own guard policy"), Receiver->bLastCanBeGuarded);
 	}
 	Trace->EndTrace(Source);
 	Data->Parts[0].SampleCount = 1;
@@ -193,7 +241,7 @@ bool FAIAttackTraceTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Rejected data leaves the window closed"), Trace->IsTracing());
 
 	Data->MeshComponentName = NAME_None;
-	Data->bCanBeParried = true;
+	Data->bCanBeGuarded = true;
 	Data->Parts.SetNum(2);
 	Data->Parts[0] = FAIAttackTracePart();
 	Data->Parts[1] = FAIAttackTracePart();
@@ -205,11 +253,11 @@ bool FAIAttackTraceTest::RunTest(const FString& Parameters)
 	UBoxComponent* CenterTarget = AddTarget(FVector::ZeroVector, EAIHitRegion::Unknown);
 	Receiver->Hits.Reset();
 	TestTrue(TEXT("Two independently anchored fist parts open together"), Start(TEXT("DualArms")));
-	TestTrue(TEXT("A parryable active trace exposes its parry state"), Trace->IsCurrentTraceParryable());
+	TestTrue(TEXT("A guardable active trace exposes its guard state"), Trace->IsCurrentTraceGuardable());
 	Mesh->SetWorldLocation(FVector(300, 0, 0));
 	Trace->EndTrace(Source);
 	TestEqual(TEXT("Separate fists do not fill the empty space between the arms"), Receiver->Hits.Num(), 0);
-	TestFalse(TEXT("A closed trace has no parry window"), Trace->IsCurrentTraceParryable());
+	TestFalse(TEXT("A closed trace has no guardable window"), Trace->IsCurrentTraceGuardable());
 	CenterTarget->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 	Mesh->SetWorldLocation(FVector::ZeroVector);
@@ -220,8 +268,9 @@ bool FAIAttackTraceTest::RunTest(const FString& Parameters)
 	OtherArmBox->SetRelativeLocation(FVector(0, 120, 0));
 	OtherArmBox->SetBoxExtent(FVector(20.0f));
 	OtherArmBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	OtherArmBox->SetCollisionObjectType(TerObjectType::Player);
 	OtherArmBox->SetCollisionResponseToAllChannels(ECR_Ignore);
-	OtherArmBox->SetCollisionResponseToChannel(Data->TraceChannel, ECR_Overlap);
+	OtherArmBox->SetCollisionResponseToChannel(TerObjectType::Attack, ECR_Overlap);
 	OtherArmBox->RegisterComponent();
 	TestTrue(TEXT("Both arms may contact two boxes on the same target"), Start(TEXT("SharedTarget")));
 	Trace->UpdateTrace(Source);
@@ -281,21 +330,21 @@ bool FAIAttackTraceTest::RunTest(const FString& Parameters)
 	if (!Dummy->HasActorBegunPlay()) { Dummy->DispatchBeginPlay(); }
 	FHitResult DamageHit;
 	DamageHit.HitObjectHandle = FActorInstanceHandle(Dummy);
-	const auto Apply = [&](float Damage, bool Parryable = true)
+	const auto Apply = [&](float Damage, bool Guardable = true)
 	{
 		return UBossDamageLibrary::ApplyDamage(Dummy->GetAbilitySystemComponent(), Dummy, DamageHit,
-			Damage, Parryable, UBossDamageEffect::StaticClass());
+			Damage, Guardable, UBossDamageEffect::StaticClass());
 	};
 	TestTrue(TEXT("SetByCaller GE applies damage"), Apply(20.0f));
 	TestEqual(TEXT("First strike uses whole pattern damage"), Dummy->Health, 80.0f);
 	TestTrue(TEXT("Second strike applies the same damage"), Apply(20.0f));
 	TestEqual(TEXT("Two strikes each deal twenty"), Dummy->Health, 60.0f);
-	Dummy->bParryTestMode = true;
+	Dummy->bPerfectGuardTestMode = true;
 	Dummy->ResetTest();
-	TestFalse(TEXT("Parryable hit is blocked by receiving ASC tag"), Apply(35.0f));
-	TestEqual(TEXT("Parry preserves health"), Dummy->Health, 100.0f);
-	TestTrue(TEXT("Unparryable hit ignores parry tag"), Apply(35.0f, false));
-	TestEqual(TEXT("Unparryable damage reaches health"), Dummy->Health, 65.0f);
+	TestFalse(TEXT("Guardable hit is blocked by receiving ASC tag"), Apply(35.0f));
+	TestEqual(TEXT("Perfect Guard preserves health"), Dummy->Health, 100.0f);
+	TestTrue(TEXT("Unguardable hit ignores Perfect Guard tag"), Apply(35.0f, false));
+	TestEqual(TEXT("Unguardable damage reaches health"), Dummy->Health, 65.0f);
 	TestFalse(TEXT("Zero damage is not applied"), Apply(0.0f));
 	TestFalse(TEXT("Negative damage cannot heal"), Apply(-10.0f));
 	TestTrue(TEXT("Lethal damage applies"), Apply(1000.0f, false));

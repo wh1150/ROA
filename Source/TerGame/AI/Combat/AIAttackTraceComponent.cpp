@@ -10,6 +10,11 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 
+namespace
+{
+	const FName EnemyAttackProfile(TEXT("EnemyAttack"));
+}
+
 UAIAttackTraceComponent::UAIAttackTraceComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
@@ -208,8 +213,8 @@ void UAIAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 			CurrentPoints[Index] = FMath::Lerp(Base, Tip, Alpha);
 			SweepHits.Reset();
 			// The return value only reports blocking hits; overlap-only results still matter.
-			World->SweepMultiByChannel(SweepHits, PreviousPoints[Index], CurrentPoints[Index], Rotation,
-				TraceData->TraceChannel, Part.Shape, QueryParams);
+			World->SweepMultiByProfile(SweepHits, PreviousPoints[Index], CurrentPoints[Index], Rotation,
+				EnemyAttackProfile, Part.Shape, QueryParams);
 			for (const FHitResult& Hit : SweepHits)
 			{
 				AActor* Actor = Hit.GetActor();
@@ -242,10 +247,10 @@ void UAIAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 	PreviousPoints = MoveTemp(CurrentPoints);
 	const uint32 CurrentRevision = TraceRevision;
 	const FName CurrentHitId = ActiveHitId;
-	const bool bCanBeParried = TraceData->bCanBeParried;
+	const bool bCanBeGuarded = TraceData->bCanBeGuarded;
 	for (const FHitResult& Hit : NewHits)
 	{
-		OnTraceHit.Broadcast(Hit, CurrentHitId, bCanBeParried);
+		OnTraceHit.Broadcast(Hit, CurrentHitId, bCanBeGuarded);
 		if (TraceRevision != CurrentRevision)
 		{
 			break;

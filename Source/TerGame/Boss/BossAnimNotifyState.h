@@ -4,7 +4,7 @@
 #include "GameplayTagContainer.h"
 #include "BossAnimNotifyState.generated.h"
 
-// 타격/패링 구간의 시작과 끝을 이벤트로 전달한다. 실제 규칙은 공격 Ability가 처리한다.
+// 타격/가드 가능 구간의 시작과 끝을 이벤트로 전달한다. 실제 규칙은 공격 Ability가 처리한다.
 UCLASS(meta=(DisplayName="Boss Gameplay Window"))
 class TERGAME_API UBossAnimNotifyState : public UAnimNotifyState
 {

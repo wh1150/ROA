@@ -1,6 +1,6 @@
 #pragma once
 
-#include "GameFramework/CharacterMovementComponent.h"
+#include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "GameplayTagContainer.h"
 #include "TerCharacterMovementComponent.generated.h"
 
@@ -50,7 +50,7 @@ struct TERGAME_API FTerLocomotionInputState
 
 /** Applies the GASP locomotion policy before CharacterMovement consumes input. */
 UCLASS()
-class TERGAME_API UTerCharacterMovementComponent : public UCharacterMovementComponent
+class TERGAME_API UTerCharacterMovementComponent : public UTerGroundingCharacterMovementComponent
 {
 	GENERATED_BODY()
 
@@ -70,6 +70,14 @@ public:
 	void SetAimRequested(bool bRequested);
 	void BeginAttackRotation() { bAttackRotationAllowed = true; }
 	void EndAttackRotation() { bAttackRotationAllowed = false; }
+	void BeginAttackRotationWindow() { bAttackRotationWindowActive = true; }
+	void EndAttackRotationWindow() { bAttackRotationWindowActive = false; }
+	/** Guard forces the walk gait and faces the control rotation (lock-on target or camera). */
+	void SetGuardMovement(bool bEnabled) { bGuardMovement = bEnabled; }
+
+	/** True while guarding (including guard stun); the AnimBP uses it for the shared guard blend space. */
+	UFUNCTION(BlueprintPure, Category="Ter|Locomotion", meta=(BlueprintThreadSafe))
+	bool IsGuardMovement() const { return bGuardMovement; }
 	bool StartDash(const FVector& Direction, float Speed, float Duration, const UCurveFloat* SpeedCurve);
 	void EndDash(bool bRequestSprint);
 
@@ -85,6 +93,15 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|Dash")
 	float GetDashProgress() const;
+
+	UFUNCTION(BlueprintPure, Category="Ter|Dash")
+	int32 GetDashAnimationIndex() const { return DashAnimationIndex == INDEX_NONE ? 0 : DashAnimationIndex; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Dash")
+	int32 GetDashCharges() const;
+
+	UFUNCTION(BlueprintPure, Category="Ter|Dash")
+	float GetDashRechargeTimeRemaining() const { return DashRechargeTimeRemaining; }
 
 	virtual float GetMaxSpeed() const override;
 
@@ -108,6 +125,7 @@ protected:
 	virtual void PhysicsRotation(float DeltaTime) override;
 
 private:
+	void UpdateDashCharges(float DeltaTime);
 	void UpdateLocomotion(const FVector& PendingInput);
 	ETerLocomotionGait CalculateDesiredGait(const FVector& PendingInput) const;
 	float CalculateDirectionalSpeed(const FTerDirectionalSpeeds& Speeds, bool bUseDirectionalSpeed) const;
@@ -142,7 +160,12 @@ private:
 
 	TWeakObjectPtr<UEnhancedInputComponent> LocomotionInputComponent;
 	bool bIsDashing = false;
+	int32 DashAnimationIndex = INDEX_NONE;
+	int32 UsedDashCharges = 0;
+	float DashRechargeTimeRemaining = 0.0f;
 	bool bAttackRotationAllowed = false;
+	bool bAttackRotationWindowActive = false;
+	bool bGuardMovement = false;
 	FVector DashDirection = FVector::ZeroVector;
 	FVector2D DashLocalDirection = FVector2D::ZeroVector;
 	float DashBaseSpeed = 0.0f;

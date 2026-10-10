@@ -4,6 +4,7 @@
 #include "Engine/HitResult.h"
 #include "AbilitySystemInterface.h"
 #include "AbilitySystemComponent.h"
+#include "Combat/Damage/TerDamageable.h"
 #include "AICombatTestDummy.generated.h"
 
 class UBoxComponent;
@@ -12,9 +13,9 @@ class UTextRenderComponent;
 class UAIAttackTraceComponent;
 class UAbilitySystemComponent;
 
-// Observes boss GE delivery; only this debug actor calculates its own test HP.
+// Observes boss CombatHit delivery; only this debug actor calculates its own test HP.
 UCLASS(Blueprintable)
-class TERGAME_API AAICombatTestDummy : public AActor, public IAbilitySystemInterface
+class TERGAME_API AAICombatTestDummy : public AActor, public IAbilitySystemInterface, public ITerDamageable
 {
 	GENERATED_BODY()
 
@@ -22,6 +23,7 @@ public:
 	AAICombatTestDummy();
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override { return AbilitySystem; }
+	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat Test")
 	TObjectPtr<UAbilitySystemComponent> AbilitySystem;
@@ -43,7 +45,7 @@ public:
 	float MaxHealth = 100.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat Test")
-	bool bParryTestMode = false;
+	bool bPerfectGuardTestMode = false;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category="Combat Test")
 	float Health = 100.0f;
@@ -52,7 +54,7 @@ public:
 	int32 DamageHitCount = 0;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category="Combat Test")
-	int32 ParryCount = 0;
+	int32 PerfectGuardCount = 0;
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category="Combat Test")
 	FName LastHitId;
@@ -73,8 +75,8 @@ protected:
 
 private:
 	UFUNCTION()
-	void ReceiveTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeParried);
-	void ReportTraceHit(FName HitId, bool bCanBeParried, float PreviousHealth, FString Pattern);
+	void ReceiveTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded);
+	void ReportTraceHit(FName HitId, bool bCanBeGuarded, float PreviousHealth, FString Pattern);
 	void ReceiveDamageEffect(UAbilitySystemComponent* Source, const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle);
 	void UpdateStatusText();
 	TWeakObjectPtr<UAIAttackTraceComponent> BoundTrace;

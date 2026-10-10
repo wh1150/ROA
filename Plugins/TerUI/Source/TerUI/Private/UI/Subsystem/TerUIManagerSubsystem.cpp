@@ -436,6 +436,11 @@ void UTerUIManagerSubsystem::RemoveWidget(
 	}
 }
 
+void UTerUIManagerSubsystem::RemoveWidgetImmediately(FGameplayTag LayerTag, UTerUIActivatableWidget* Widget)
+{
+	if (CurrentPolicy) { CurrentPolicy->RemoveWidgetFromLayer(LayerTag, Widget, true); }
+}
+
 void UTerUIManagerSubsystem::PushWidgetAsync(
 	FGameplayTag LayerTag,
 	TSoftClassPtr<UTerUIActivatableWidget> WidgetClass)

@@ -1,0 +1,207 @@
+#include "Combat/Component/TerDamageReceiverComponent.h"
+
+#include "AbilitySystem/TerCharacterAttributeSet.h"
+#include "AbilitySystemComponent.h"
+#include "Combat/Component/TerCombatComponent.h"
+#include "Combat/Component/TerPoiseComponent.h"
+#include "Combat/GAS/TerGameplayEffectContext.h"
+#include "Combat/GAS/TerGE_ArmorDamage.h"
+#include "Combat/GAS/TerGE_Damage.h"
+#include "Combat/GAS/TerGE_PoiseDamage.h"
+#include "GameFramework/Actor.h"
+
+UTerDamageReceiverComponent::UTerDamageReceiverComponent()
+{
+	PrimaryComponentTick.bCanEverTick = false;
+}
+
+void UTerDamageReceiverComponent::InitializeWithAbilitySystem(
+	UAbilitySystemComponent* InAbilitySystemComponent)
+{
+	if (AbilitySystemComponent.Get() == InAbilitySystemComponent)
+	{
+		return;
+	}
+
+	UninitializeFromAbilitySystem();
+	AbilitySystemComponent = InAbilitySystemComponent;
+	if (InAbilitySystemComponent)
+	{
+		CharacterAttributes = const_cast<UTerCharacterAttributeSet*>(
+			InAbilitySystemComponent->GetSet<UTerCharacterAttributeSet>());
+		if (UTerCharacterAttributeSet* Attributes = CharacterAttributes.Get())
+		{
+			IncomingDamageDelegateHandle = Attributes->GetIncomingDamageDelegate().AddUObject(
+				this, &ThisClass::HandleIncomingDamageExecuted);
+		}
+	}
+	if (AActor* Owner = GetOwner())
+	{
+		PoiseComponent = Owner->FindComponentByClass<UTerPoiseComponent>();
+		CombatComponent = Owner->FindComponentByClass<UTerCombatComponent>();
+	}
+}
+
+void UTerDamageReceiverComponent::UninitializeFromAbilitySystem()
+{
+	if (UTerCharacterAttributeSet* Attributes = CharacterAttributes.Get(); IncomingDamageDelegateHandle.IsValid())
+	{
+		Attributes->GetIncomingDamageDelegate().Remove(IncomingDamageDelegateHandle);
+	}
+	IncomingDamageDelegateHandle.Reset();
+	PendingDamageExecutions.Reset();
+	AbilitySystemComponent.Reset();
+	CharacterAttributes.Reset();
+	PoiseComponent.Reset();
+	CombatComponent.Reset();
+}
+
+bool UTerDamageReceiverComponent::ReceiveCombatHit(const FTerCombatHitRequest& Request)
+{
+	UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get();
+	AActor* Owner = GetOwner();
+	if (!AbilitySystem || !Owner || !Owner->HasAuthority())
+	{
+		return false;
+	}
+	if (const UTerCombatComponent* Combat = CombatComponent.Get(); Combat && Combat->IsDead())
+	{
+		return false;
+	}
+
+	const bool bHasDamageSpec = Request.DamageSpec.IsValid()
+		&& Request.DamageSpec.Data->Def
+		&& Request.DamageSpec.Data->Def->IsA<UTerGE_Damage>();
+	const bool bHasPoiseSpec = Request.PoiseDamageSpec.IsValid()
+		&& Request.PoiseDamageSpec.Data->Def
+		&& Request.PoiseDamageSpec.Data->Def->IsA<UTerGE_PoiseDamage>();
+	const bool bHasArmorSpec = Request.ArmorDamageSpec.IsValid()
+		&& Request.ArmorDamageSpec.Data->Def
+		&& Request.ArmorDamageSpec.Data->Def->IsA<UTerGE_ArmorDamage>();
+	if (!bHasDamageSpec && !bHasPoiseSpec && !bHasArmorSpec)
+	{
+		return false;
+	}
+
+	if (bHasDamageSpec)
+	{
+		FPendingDamageExecution PendingExecution;
+		PendingDamageExecutions.Add(&PendingExecution);
+		AbilitySystem->ApplyGameplayEffectSpecToSelf(*Request.DamageSpec.Data.Get());
+		PendingDamageExecutions.Pop(EAllowShrinking::No);
+
+		const FTerGameplayEffectContext* EffectContext = FTerGameplayEffectContext::Extract(
+			PendingExecution.EffectContext);
+		const FTerCombatHitData* CombatHitData = EffectContext
+			? EffectContext->GetCombatHitData()
+			: nullptr;
+		return PendingExecution.bExecuted && EffectContext && CombatHitData
+			&& ResolveCombatHit(Request, *EffectContext, *CombatHitData, PendingExecution.IncomingDamage);
+	}
+
+	const FTerGameplayEffectContext* EffectContext = GetGameplayEffectContext(Request);
+	const FTerCombatHitData* CombatHitData = EffectContext
+		? EffectContext->GetCombatHitData()
+		: nullptr;
+	return EffectContext && CombatHitData
+		&& ResolveCombatHit(Request, *EffectContext, *CombatHitData, 0.0f);
+}
+
+void UTerDamageReceiverComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	UninitializeFromAbilitySystem();
+	Super::EndPlay(EndPlayReason);
+}
+
+bool UTerDamageReceiverComponent::IsSourceInGuardArc(
+	const FTerGameplayEffectContext& EffectContext) const
+{
+	const AActor* Owner = GetOwner();
+	const AActor* Source = EffectContext.GetEffectCauser();
+	if (!Source)
+	{
+		Source = EffectContext.GetOriginalInstigator();
+	}
+	if (!Owner || !Source || Source == Owner)
+	{
+		return false;
+	}
+
+	const FVector ToSource = (Source->GetActorLocation() - Owner->GetActorLocation()).GetSafeNormal2D();
+	return !ToSource.IsNearlyZero()
+		&& FVector::DotProduct(Owner->GetActorForwardVector(), ToSource) >= 0.0f;
+}
+
+void UTerDamageReceiverComponent::ApplyHealthDamage(
+	const float HealthDamage,
+	FTerDamageResolution& OutResolution) const
+{
+	UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get();
+	if (!AbilitySystem || HealthDamage <= 0.0f)
+	{
+		return;
+	}
+
+	const float HealthBefore = AbilitySystem->GetNumericAttribute(
+		UTerCharacterAttributeSet::GetHealthAttribute());
+	AbilitySystem->ApplyModToAttribute(
+		UTerCharacterAttributeSet::GetHealthAttribute(),
+		EGameplayModOp::Additive,
+		-FMath::Max(0.0f, HealthDamage));
+	const float HealthAfter = AbilitySystem->GetNumericAttribute(
+		UTerCharacterAttributeSet::GetHealthAttribute());
+	OutResolution.HealthDamage = FMath::Max(0.0f, HealthBefore - HealthAfter);
+}
+
+void UTerDamageReceiverComponent::NotifyCombatResolved(
+	const FTerGameplayEffectContext& EffectContext,
+	const FTerCombatHitData& CombatHitData,
+	const FTerDamageResolution& Resolution) const
+{
+	if (UTerCombatComponent* Combat = CombatComponent.Get())
+	{
+		Combat->HandleDamageResolved(EffectContext, CombatHitData, Resolution);
+	}
+}
+
+void UTerDamageReceiverComponent::HandleIncomingDamageExecuted(
+	const FGameplayEffectSpec& DamageSpec,
+	const float IncomingDamage)
+{
+	if (PendingDamageExecutions.IsEmpty())
+	{
+		return;
+	}
+
+	FPendingDamageExecution* PendingExecution = PendingDamageExecutions.Last();
+	if (!PendingExecution || !DamageSpec.Def || !DamageSpec.Def->IsA<UTerGE_Damage>())
+	{
+		return;
+	}
+
+	PendingExecution->EffectContext = DamageSpec.GetContext();
+	PendingExecution->IncomingDamage += FMath::IsFinite(IncomingDamage)
+		? FMath::Max(0.0f, IncomingDamage)
+		: 0.0f;
+	PendingExecution->bExecuted = true;
+}
+
+const FTerGameplayEffectContext* UTerDamageReceiverComponent::GetGameplayEffectContext(
+	const FTerCombatHitRequest& Request) const
+{
+	const FGameplayEffectSpecHandle* Specs[] =
+	{
+		&Request.DamageSpec,
+		&Request.PoiseDamageSpec,
+		&Request.ArmorDamageSpec,
+		&Request.KnockbackSpec
+	};
+	for (const FGameplayEffectSpecHandle* Spec : Specs)
+	{
+		if (Spec->IsValid())
+		{
+			return FTerGameplayEffectContext::Extract(Spec->Data->GetContext());
+		}
+	}
+	return nullptr;
+}

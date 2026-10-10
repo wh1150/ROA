@@ -4,6 +4,7 @@
 
 #include "Async/Async.h"
 #include "Dom/JsonObject.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "HAL/FileManager.h"
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
@@ -13,6 +14,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "Save/TerSaveSectionParticipant.h"
+#include "Save/TerSaveTags.h"
 #include "TerLogChannels.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerSaveGameSubsystem)
@@ -20,6 +22,7 @@
 namespace TerSaveGame
 {
 	constexpr int32 FormatVersion = 1;
+	constexpr int32 MaxManualSlots = 10;
 	const TCHAR* AutoSaveSlotName = TEXT("AutoSave");
 
 	UTerSaveGameSubsystem* GetSaveSubsystem(UWorld* World)
@@ -35,15 +38,28 @@ namespace TerSaveGame
 
 	void SaveCommand(const TArray<FString>& Args, UWorld* World)
 	{
-		if (!Args.IsEmpty())
+		if (Args.Num() > 1)
 		{
-			LogConsoleUsage(TEXT("Ter.SaveGame.Save"), TEXT("Ter.SaveGame.Save"));
+			LogConsoleUsage(TEXT("Ter.SaveGame.Save"), TEXT("Ter.SaveGame.Save [SlotIndex]"));
 			return;
 		}
 
 		if (UTerSaveGameSubsystem* SaveSubsystem = GetSaveSubsystem(World))
 		{
-			SaveSubsystem->RequestManualSave();
+			if (Args.IsEmpty())
+			{
+				SaveSubsystem->RequestManualSaveForDebug();
+				return;
+			}
+
+			int32 SlotIndex = INDEX_NONE;
+			if (!LexTryParseString(SlotIndex, *Args[0]))
+			{
+				LogConsoleUsage(TEXT("Ter.SaveGame.Save"), TEXT("Ter.SaveGame.Save [SlotIndex]"));
+				return;
+			}
+
+			SaveSubsystem->RequestManualSaveForDebug(SlotIndex);
 		}
 	}
 
@@ -71,7 +87,7 @@ namespace TerSaveGame
 
 		if (UTerSaveGameSubsystem* SaveSubsystem = GetSaveSubsystem(World))
 		{
-			SaveSubsystem->LoadSave(Args[0]);
+			SaveSubsystem->LoadSaveForDebug(Args[0]);
 		}
 	}
 
@@ -92,7 +108,7 @@ namespace TerSaveGame
 #if !UE_BUILD_SHIPPING
 	FAutoConsoleCommandWithWorldAndArgs SaveConsoleCommand(
 		TEXT("Ter.SaveGame.Save"),
-		TEXT("Creates the next numbered Ter development save."),
+		TEXT("Creates the next empty managed save, or overwrites the specified slot index."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&SaveCommand));
 
 	FAutoConsoleCommandWithWorldAndArgs AutoSaveConsoleCommand(
@@ -115,7 +131,43 @@ namespace TerSaveGame
 
 bool UTerSaveGameSubsystem::RequestManualSave()
 {
-	return RequestSave(ETerSaveReason::Manual);
+	return RequestSave({ ETerSaveReason::Manual, FString(), TerSaveTags::Reason_Save_Manual, TerSaveTags::Reason_Save_Manual });
+}
+
+bool UTerSaveGameSubsystem::RequestManualSaveToSlot(const int32 SlotIndex)
+{
+	return RequestManualSaveToSlotInternal(SlotIndex, TerSaveTags::Reason_Save_Manual);
+}
+
+bool UTerSaveGameSubsystem::RequestManualSaveForDebug(const int32 SlotIndex)
+{
+	if (SlotIndex == INDEX_NONE)
+	{
+		return RequestSave({ ETerSaveReason::Manual, FString(), TerSaveTags::Reason_Debug, TerSaveTags::Reason_Save_Manual });
+	}
+
+	return RequestManualSaveToSlotInternal(SlotIndex, TerSaveTags::Reason_Debug);
+}
+
+bool UTerSaveGameSubsystem::RequestManualSaveToSlotInternal(const int32 SlotIndex, const FGameplayTag RequestReason)
+{
+	const FString SlotName = GetManualSlotName(SlotIndex);
+	if (SlotName.IsEmpty())
+	{
+		FTerSaveOperationCompletedMessage Message;
+		Message.Operation = ETerSaveOperation::Save;
+		Message.Result = ETerSaveOperationResult::Rejected;
+		Message.SlotIndex = SlotIndex;
+		Message.RequestReason = RequestReason;
+		Message.SaveDataReason = TerSaveTags::Reason_Save_Manual;
+		Message.FailureReason = ETerSaveFailureReason::InvalidSlot;
+		Message.DiagnosticMessage = FString::Printf(TEXT("Manual save slot index %d is outside the supported range."), SlotIndex);
+		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame: %s"), *Message.DiagnosticMessage);
+		BroadcastSaveOperationCompleted(Message);
+		return false;
+	}
+
+	return RequestSave({ ETerSaveReason::Manual, SlotName, RequestReason, TerSaveTags::Reason_Save_Manual });
 }
 
 void UTerSaveGameSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -172,16 +224,49 @@ void UTerSaveGameSubsystem::UnregisterSaveSectionParticipant(UObject* Participan
 
 bool UTerSaveGameSubsystem::RequestAutoSave()
 {
-	return RequestSave(ETerSaveReason::Auto);
+	return RequestSave({ ETerSaveReason::Auto, TerSaveGame::AutoSaveSlotName, TerSaveTags::Reason_Save_Auto, TerSaveTags::Reason_Save_Auto });
 }
 
 bool UTerSaveGameSubsystem::LoadSave(const FString& SlotName)
+{
+	return LoadSaveInternal(SlotName, TerSaveTags::Reason_Load_UserSelection);
+}
+
+bool UTerSaveGameSubsystem::LoadSaveForDebug(const FString& SlotName)
+{
+	return LoadSaveInternal(SlotName, TerSaveTags::Reason_Debug);
+}
+
+bool UTerSaveGameSubsystem::LoadSaveInternal(const FString& SlotName, const FGameplayTag RequestReason)
 {
 	if (bSaveInProgress)
 	{
 		const FString Message = TEXT("Load rejected because an asynchronous save is in progress.");
 		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame: %s"), *Message);
-		OnLoadCompleted.Broadcast(false, Message);
+		FTerSaveOperationCompletedMessage CompletionMessage;
+		CompletionMessage.Operation = ETerSaveOperation::Load;
+		CompletionMessage.Result = ETerSaveOperationResult::Rejected;
+		CompletionMessage.SlotName = SlotName;
+		CompletionMessage.SlotIndex = GetManualSlotIndex(SlotName);
+		CompletionMessage.RequestReason = RequestReason;
+		CompletionMessage.FailureReason = ETerSaveFailureReason::SaveInProgress;
+		CompletionMessage.DiagnosticMessage = Message;
+		BroadcastSaveOperationCompleted(CompletionMessage);
+		return false;
+	}
+	if (!IsValidSlotName(SlotName))
+	{
+		const FString Message = FString::Printf(TEXT("Slot name '%s' is invalid. Use only letters, numbers, '_' and '-'."), *SlotName);
+		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame: %s"), *Message);
+		FTerSaveOperationCompletedMessage CompletionMessage;
+		CompletionMessage.Operation = ETerSaveOperation::Load;
+		CompletionMessage.Result = ETerSaveOperationResult::Rejected;
+		CompletionMessage.SlotName = SlotName;
+		CompletionMessage.SlotIndex = GetManualSlotIndex(SlotName);
+		CompletionMessage.RequestReason = RequestReason;
+		CompletionMessage.FailureReason = ETerSaveFailureReason::InvalidSlot;
+		CompletionMessage.DiagnosticMessage = Message;
+		BroadcastSaveOperationCompleted(CompletionMessage);
 		return false;
 	}
 
@@ -189,38 +274,66 @@ bool UTerSaveGameSubsystem::LoadSave(const FString& SlotName)
 	FString Error;
 	FString PrimaryError;
 	TArray<FPreparedSaveSection> PreparedSections;
+	FSaveFileMetadata SaveMetadata;
 	bool bLoadedFromBackup = false;
-	const auto TryPrepareSave = [this](const FString& InJson, TArray<FPreparedSaveSection>& OutSections, FString& OutError)
+	ETerSaveFailureReason FailureReason = ETerSaveFailureReason::ReadFailed;
+	const auto TryPrepareSave = [this](const FString& InJson, FSaveFileMetadata& OutMetadata, TArray<FPreparedSaveSection>& OutSections, FString& OutError, ETerSaveFailureReason& OutFailureReason)
 	{
 		DiscardPreparedSaveSections(OutSections);
 		OutSections.Reset();
-		return ParseSaveJson(InJson, OutSections, OutError) && PrepareAndValidateSaveSections(OutSections, OutError);
+		if (!ParseSaveJson(InJson, OutMetadata, OutSections, OutError))
+		{
+			OutFailureReason = ETerSaveFailureReason::ParseFailed;
+			return false;
+		}
+		if (!PrepareAndValidateSaveSections(OutSections, OutError))
+		{
+			OutFailureReason = ETerSaveFailureReason::SectionValidationFailed;
+			return false;
+		}
+		return true;
 	};
 
-	if (!ReadSaveJson(SlotName, Json, PrimaryError) || !TryPrepareSave(Json, PreparedSections, PrimaryError))
+	if (!ReadSaveJson(SlotName, Json, PrimaryError) || !TryPrepareSave(Json, SaveMetadata, PreparedSections, PrimaryError, FailureReason))
 	{
 		DiscardPreparedSaveSections(PreparedSections);
 		PreparedSections.Reset();
 		FString BackupJson;
 		FString BackupError;
 		bool bBackupValid = false;
+		FSaveFileMetadata BackupMetadata;
 		if (!IsValidSlotName(SlotName))
 		{
 			BackupError = TEXT("Backup was not attempted because the slot name is invalid.");
 		}
 		else
 		{
-			bBackupValid = ReadJsonFile(GetBackupPath(SlotName), BackupJson, BackupError)
-				&& TryPrepareSave(BackupJson, PreparedSections, BackupError);
+			if (!ReadJsonFile(GetBackupPath(SlotName), BackupJson, BackupError))
+			{
+				FailureReason = ETerSaveFailureReason::ReadFailed;
+			}
+			else
+			{
+				bBackupValid = TryPrepareSave(BackupJson, BackupMetadata, PreparedSections, BackupError, FailureReason);
+			}
 		}
 		if (!bBackupValid)
 		{
 			DiscardPreparedSaveSections(PreparedSections);
 			Error = FString::Printf(TEXT("Primary save failed: %s Backup failed: %s"), *PrimaryError, *BackupError);
 			UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame load failed for '%s': %s"), *SlotName, *Error);
-			OnLoadCompleted.Broadcast(false, Error);
+			FTerSaveOperationCompletedMessage CompletionMessage;
+			CompletionMessage.Operation = ETerSaveOperation::Load;
+			CompletionMessage.Result = ETerSaveOperationResult::Failed;
+			CompletionMessage.SlotName = SlotName;
+			CompletionMessage.SlotIndex = GetManualSlotIndex(SlotName);
+			CompletionMessage.RequestReason = RequestReason;
+			CompletionMessage.FailureReason = FailureReason;
+			CompletionMessage.DiagnosticMessage = Error;
+			BroadcastSaveOperationCompleted(CompletionMessage);
 			return false;
 		}
+		SaveMetadata = BackupMetadata;
 		bLoadedFromBackup = true;
 		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame primary '%s' was invalid; loaded '%s' instead. Primary error: %s"),
 			*GetSavePath(SlotName), *GetBackupPath(SlotName), *PrimaryError);
@@ -232,8 +345,39 @@ bool UTerSaveGameSubsystem::LoadSave(const FString& SlotName)
 		*SlotName,
 		bLoadedFromBackup ? TEXT(" from backup") : TEXT(""));
 	UE_LOG(LogTer, Log, TEXT("Ter.SaveGame: %s"), *Message);
-	OnLoadCompleted.Broadcast(true, Message);
+	FTerSaveOperationCompletedMessage CompletionMessage;
+	CompletionMessage.Operation = ETerSaveOperation::Load;
+	CompletionMessage.Result = ETerSaveOperationResult::Success;
+	CompletionMessage.SlotName = SlotName;
+	CompletionMessage.SlotIndex = GetManualSlotIndex(SlotName);
+	CompletionMessage.RequestReason = RequestReason;
+	CompletionMessage.SaveDataReason = SaveMetadata.SaveDataReason;
+	CompletionMessage.SavedAtUtc = SaveMetadata.SavedAtUtc;
+	CompletionMessage.bHasSavedAtUtc = true;
+	CompletionMessage.bLoadedFromBackup = bLoadedFromBackup;
+	CompletionMessage.DiagnosticMessage = Message;
+	BroadcastSaveOperationCompleted(CompletionMessage);
 	return true;
+}
+
+bool UTerSaveGameSubsystem::LoadSaveSlot(const int32 SlotIndex)
+{
+	const FString SlotName = GetManualSlotName(SlotIndex);
+	if (!SlotName.IsEmpty())
+	{
+		return LoadSave(SlotName);
+	}
+
+	FTerSaveOperationCompletedMessage CompletionMessage;
+	CompletionMessage.Operation = ETerSaveOperation::Load;
+	CompletionMessage.Result = ETerSaveOperationResult::Rejected;
+	CompletionMessage.SlotIndex = SlotIndex;
+	CompletionMessage.RequestReason = TerSaveTags::Reason_Load_UserSelection;
+	CompletionMessage.FailureReason = ETerSaveFailureReason::InvalidSlot;
+	CompletionMessage.DiagnosticMessage = FString::Printf(TEXT("Manual load slot index %d is outside the supported range."), SlotIndex);
+	UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame: %s"), *CompletionMessage.DiagnosticMessage);
+	BroadcastSaveOperationCompleted(CompletionMessage);
+	return false;
 }
 
 bool UTerSaveGameSubsystem::DumpSave(const FString& SlotName) const
@@ -255,31 +399,58 @@ bool UTerSaveGameSubsystem::IsSaveInProgress() const
 	return bSaveInProgress;
 }
 
-bool UTerSaveGameSubsystem::RequestSave(const ETerSaveReason Reason)
+bool UTerSaveGameSubsystem::RequestSave(const FPendingSaveRequest& Request)
 {
-	const FPendingSaveRequest Request{ Reason };
 	if (bSaveInProgress)
 	{
 		PendingSaveRequest = Request;
-		UE_LOG(LogTer, Log, TEXT("Ter.SaveGame queued a %s save request."), Reason == ETerSaveReason::Manual ? TEXT("manual") : TEXT("automatic"));
+		UE_LOG(LogTer, Log, TEXT("Ter.SaveGame queued a %s save request."), Request.Reason == ETerSaveReason::Manual ? TEXT("manual") : TEXT("automatic"));
 		return true;
 	}
 
-	StartSave(Request);
-	return true;
+	return StartSave(Request);
 }
 
-void UTerSaveGameSubsystem::StartSave(const FPendingSaveRequest& Request)
+bool UTerSaveGameSubsystem::StartSave(const FPendingSaveRequest& Request)
 {
-	const FString SlotName = Request.Reason == ETerSaveReason::Manual ? AllocateManualSlotName() : TerSaveGame::AutoSaveSlotName;
+	FString SlotName = Request.SlotName;
+	if (Request.Reason == ETerSaveReason::Manual && SlotName.IsEmpty() && !TryAllocateManualSlotName(SlotName))
+	{
+		const FString Message = TEXT("All managed manual save slots are occupied.");
+		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame save rejected: %s"), *Message);
+		FTerSaveOperationCompletedMessage CompletionMessage;
+		CompletionMessage.Operation = ETerSaveOperation::Save;
+		CompletionMessage.Result = ETerSaveOperationResult::Rejected;
+		CompletionMessage.RequestReason = Request.RequestReason;
+		CompletionMessage.SaveDataReason = Request.SaveDataReason;
+		CompletionMessage.FailureReason = ETerSaveFailureReason::NoFreeManualSlot;
+		CompletionMessage.DiagnosticMessage = Message;
+		BroadcastSaveOperationCompleted(CompletionMessage);
+		return false;
+	}
+	if (SlotName.IsEmpty())
+	{
+		SlotName = TerSaveGame::AutoSaveSlotName;
+	}
+
 	FString Json;
 	FString BuildError;
-	if (!BuildSaveJson(Request.Reason, Json, BuildError))
+	FDateTime SavedAtUtc;
+	if (!BuildSaveJson(Request, SavedAtUtc, Json, BuildError))
 	{
 		const FString Message = FString::Printf(TEXT("Could not build save '%s': %s"), *SlotName, *BuildError);
 		UE_LOG(LogTer, Error, TEXT("Ter.SaveGame save failed: %s"), *Message);
-		OnSaveCompleted.Broadcast(false, Message);
-		return;
+		FTerSaveOperationCompletedMessage CompletionMessage;
+		CompletionMessage.Operation = ETerSaveOperation::Save;
+		CompletionMessage.Result = ETerSaveOperationResult::Failed;
+		CompletionMessage.SlotName = SlotName;
+		CompletionMessage.SlotIndex = GetManualSlotIndex(SlotName);
+		CompletionMessage.RequestReason = Request.RequestReason;
+		CompletionMessage.SaveDataReason = Request.SaveDataReason;
+		CompletionMessage.FailureReason = ETerSaveFailureReason::BuildFailed;
+		CompletionMessage.DiagnosticMessage = Message;
+		BroadcastSaveOperationCompleted(CompletionMessage);
+		return false;
 	}
 
 	const FString MainPath = GetSavePath(SlotName);
@@ -290,32 +461,45 @@ void UTerSaveGameSubsystem::StartSave(const FPendingSaveRequest& Request)
 	{
 		const FString Message = FString::Printf(TEXT("Could not create save directory '%s'."), *GetSaveDirectory());
 		UE_LOG(LogTer, Error, TEXT("Ter.SaveGame save failed: %s"), *Message);
-		OnSaveCompleted.Broadcast(false, Message);
-		return;
+		FTerSaveOperationCompletedMessage CompletionMessage;
+		CompletionMessage.Operation = ETerSaveOperation::Save;
+		CompletionMessage.Result = ETerSaveOperationResult::Failed;
+		CompletionMessage.SlotName = SlotName;
+		CompletionMessage.SlotIndex = GetManualSlotIndex(SlotName);
+		CompletionMessage.RequestReason = Request.RequestReason;
+		CompletionMessage.SaveDataReason = Request.SaveDataReason;
+		CompletionMessage.FailureReason = ETerSaveFailureReason::SaveDirectoryUnavailable;
+		CompletionMessage.DiagnosticMessage = Message;
+		BroadcastSaveOperationCompleted(CompletionMessage);
+		return false;
 	}
 
 	bSaveInProgress = true;
 	TWeakObjectPtr<UTerSaveGameSubsystem> WeakThis(this);
-	Async(EAsyncExecution::ThreadPool, [WeakThis, Json, MainPath, BackupPath, TemporaryPath, SlotName]()
+	Async(EAsyncExecution::ThreadPool, [WeakThis, Request, Json, MainPath, BackupPath, TemporaryPath, SlotName, SavedAtUtc]()
 	{
 		bool bSuccess = FFileHelper::SaveStringToFile(Json, *TemporaryPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		ETerSaveFailureReason FailureReason = ETerSaveFailureReason::None;
 		FString Message;
 		IFileManager& FileManager = IFileManager::Get();
 
 		if (!bSuccess)
 		{
+			FailureReason = ETerSaveFailureReason::TemporaryWriteFailed;
 			Message = FString::Printf(TEXT("Could not write temporary save '%s'."), *TemporaryPath);
 		}
 		else if (FileManager.FileExists(*MainPath) && FileManager.Copy(*BackupPath, *MainPath, true, true) != COPY_OK)
 		{
 			FileManager.Delete(*TemporaryPath, false, true, true);
 			bSuccess = false;
+			FailureReason = ETerSaveFailureReason::BackupFailed;
 			Message = FString::Printf(TEXT("Could not back up save '%s'."), *MainPath);
 		}
 		else if (!FileManager.Move(*MainPath, *TemporaryPath, true, true, true, true))
 		{
 			FileManager.Delete(*TemporaryPath, false, true, true);
 			bSuccess = false;
+			FailureReason = ETerSaveFailureReason::ReplaceFailed;
 			Message = FString::Printf(TEXT("Could not replace save '%s'."), *MainPath);
 		}
 		else
@@ -323,19 +507,19 @@ void UTerSaveGameSubsystem::StartSave(const FPendingSaveRequest& Request)
 			Message = FString::Printf(TEXT("Saved '%s'."), *SlotName);
 		}
 
-		AsyncTask(ENamedThreads::GameThread, [WeakThis, bSuccess, Message]()
+		AsyncTask(ENamedThreads::GameThread, [WeakThis, Request, SlotName, SavedAtUtc, bSuccess, FailureReason, Message]()
 		{
 			if (UTerSaveGameSubsystem* SaveSubsystem = WeakThis.Get())
 			{
-				SaveSubsystem->HandleSaveCompleted(bSuccess, Message);
+				SaveSubsystem->HandleSaveCompleted(Request, SlotName, SavedAtUtc, bSuccess, FailureReason, Message);
 			}
 		});
 	});
+	return true;
 }
 
-void UTerSaveGameSubsystem::HandleSaveCompleted(const bool bSuccess, const FString& Message)
+void UTerSaveGameSubsystem::HandleSaveCompleted(const FPendingSaveRequest& Request, const FString& SlotName, const FDateTime& SavedAtUtc, const bool bSuccess, const ETerSaveFailureReason FailureReason, const FString& Message)
 {
-	bSaveInProgress = false;
 	if (bSuccess)
 	{
 		UE_LOG(LogTer, Log, TEXT("Ter.SaveGame: %s"), *Message);
@@ -344,8 +528,20 @@ void UTerSaveGameSubsystem::HandleSaveCompleted(const bool bSuccess, const FStri
 	{
 		UE_LOG(LogTer, Error, TEXT("Ter.SaveGame: %s"), *Message);
 	}
-	OnSaveCompleted.Broadcast(bSuccess, Message);
+	FTerSaveOperationCompletedMessage CompletionMessage;
+	CompletionMessage.Operation = ETerSaveOperation::Save;
+	CompletionMessage.Result = bSuccess ? ETerSaveOperationResult::Success : ETerSaveOperationResult::Failed;
+	CompletionMessage.SlotName = SlotName;
+	CompletionMessage.SlotIndex = GetManualSlotIndex(SlotName);
+	CompletionMessage.RequestReason = Request.RequestReason;
+	CompletionMessage.SaveDataReason = Request.SaveDataReason;
+	CompletionMessage.SavedAtUtc = SavedAtUtc;
+	CompletionMessage.bHasSavedAtUtc = bSuccess;
+	CompletionMessage.FailureReason = FailureReason;
+	CompletionMessage.DiagnosticMessage = Message;
+	BroadcastSaveOperationCompleted(CompletionMessage);
 
+	bSaveInProgress = false;
 	if (PendingSaveRequest.IsSet())
 	{
 		const FPendingSaveRequest NextRequest = PendingSaveRequest.GetValue();
@@ -354,14 +550,34 @@ void UTerSaveGameSubsystem::HandleSaveCompleted(const bool bSuccess, const FStri
 	}
 }
 
-bool UTerSaveGameSubsystem::BuildSaveJson(const ETerSaveReason Reason, FString& OutJson, FString& OutError) const
+void UTerSaveGameSubsystem::BroadcastSaveOperationCompleted(const FTerSaveOperationCompletedMessage& Message)
+{
+	if (!UGameplayMessageSubsystem::HasInstance(this))
+	{
+		return;
+	}
+
+	const FGameplayTag Channel = Message.Operation == ETerSaveOperation::Save
+		? TerSaveTags::Message_SaveCompleted
+		: TerSaveTags::Message_LoadCompleted;
+	UGameplayMessageSubsystem::Get(this).BroadcastMessage(Channel, Message);
+}
+
+bool UTerSaveGameSubsystem::BuildSaveJson(const FPendingSaveRequest& Request, FDateTime& OutSavedAtUtc, FString& OutJson, FString& OutError) const
 {
 	TSharedRef<FJsonObject> RootObject = MakeShared<FJsonObject>();
 
 	TSharedRef<FJsonObject> HeaderObject = MakeShared<FJsonObject>();
 	HeaderObject->SetNumberField(TEXT("FormatVersion"), TerSaveGame::FormatVersion);
-	HeaderObject->SetStringField(TEXT("SavedAtUtc"), FDateTime::UtcNow().ToIso8601());
-	HeaderObject->SetStringField(TEXT("Reason"), Reason == ETerSaveReason::Manual ? TEXT("Manual") : TEXT("Auto"));
+	const FString SavedAtUtcText = FDateTime::UtcNow().ToIso8601();
+	if (!FDateTime::ParseIso8601(*SavedAtUtcText, OutSavedAtUtc))
+	{
+		OutError = TEXT("Could not normalize the save timestamp.");
+		return false;
+	}
+	HeaderObject->SetStringField(TEXT("SavedAtUtc"), SavedAtUtcText);
+	HeaderObject->SetStringField(TEXT("Reason"), Request.Reason == ETerSaveReason::Manual ? TEXT("Manual") : TEXT("Auto"));
+	HeaderObject->SetStringField(TEXT("SaveDataReason"), Request.SaveDataReason.ToString());
 	RootObject->SetObjectField(TEXT("Header"), HeaderObject);
 
 	TSharedRef<FJsonObject> CategoriesObject = MakeShared<FJsonObject>();
@@ -413,9 +629,10 @@ bool UTerSaveGameSubsystem::BuildSaveJson(const ETerSaveReason Reason, FString& 
 	return true;
 }
 
-bool UTerSaveGameSubsystem::ParseSaveJson(const FString& Json, TArray<FPreparedSaveSection>& OutPreparedSections, FString& OutError) const
+bool UTerSaveGameSubsystem::ParseSaveJson(const FString& Json, FSaveFileMetadata& OutMetadata, TArray<FPreparedSaveSection>& OutPreparedSections, FString& OutError) const
 {
 	OutPreparedSections.Reset();
+	OutMetadata = FSaveFileMetadata();
 
 	TSharedPtr<FJsonObject> RootObject;
 	const TSharedRef<TJsonReader<TCHAR>> Reader = TJsonReaderFactory<TCHAR>::Create(Json);
@@ -447,12 +664,30 @@ bool UTerSaveGameSubsystem::ParseSaveJson(const FString& Json, TArray<FPreparedS
 		return false;
 	}
 
-	FString SavedReason;
-	if (!(*HeaderObject)->TryGetStringField(TEXT("Reason"), SavedReason)
-		|| (SavedReason != TEXT("Manual") && SavedReason != TEXT("Auto")))
+	OutMetadata.SavedAtUtc = SavedAt;
+	FString SaveDataReasonName;
+	if ((*HeaderObject)->TryGetStringField(TEXT("SaveDataReason"), SaveDataReasonName))
 	{
-		OutError = TEXT("Header.Reason must be 'Manual' or 'Auto'.");
-		return false;
+		OutMetadata.SaveDataReason = FGameplayTag::RequestGameplayTag(FName(*SaveDataReasonName), false);
+		if (!OutMetadata.SaveDataReason.IsValid())
+		{
+			OutError = TEXT("Header.SaveDataReason must be a valid GameplayTag.");
+			return false;
+		}
+	}
+	else
+	{
+		FString SavedReason;
+		if (!(*HeaderObject)->TryGetStringField(TEXT("Reason"), SavedReason)
+			|| (SavedReason != TEXT("Manual") && SavedReason != TEXT("Auto")))
+		{
+			OutError = TEXT("Header.Reason must be 'Manual' or 'Auto' when Header.SaveDataReason is absent.");
+			return false;
+		}
+
+		OutMetadata.SaveDataReason = SavedReason == TEXT("Manual")
+			? TerSaveTags::Reason_Save_Manual
+			: TerSaveTags::Reason_Save_Auto;
 	}
 
 	const TSharedPtr<FJsonObject>* CategoriesObject = nullptr;
@@ -747,28 +982,40 @@ FString UTerSaveGameSubsystem::GetTemporaryPath(const FString& SlotName) const
 	return FPaths::Combine(GetSaveDirectory(), FString::Printf(TEXT("%s.tmp.json"), *SlotName));
 }
 
-FString UTerSaveGameSubsystem::AllocateManualSlotName() const
+bool UTerSaveGameSubsystem::TryAllocateManualSlotName(FString& OutSlotName) const
 {
-	int32 HighestSlotNumber = 0;
-	TArray<FString> Files;
-	IFileManager::Get().FindFiles(Files, *FPaths::Combine(GetSaveDirectory(), TEXT("Save*.json")), true, false);
-	for (const FString& FileName : Files)
+	OutSlotName.Reset();
+	for (int32 SlotIndex = 1; SlotIndex <= TerSaveGame::MaxManualSlots; ++SlotIndex)
 	{
-		const FString BaseName = FPaths::GetBaseFilename(FileName);
-		if (!BaseName.StartsWith(TEXT("Save"), ESearchCase::IgnoreCase))
+		const FString SlotName = GetManualSlotName(SlotIndex);
+		if (!IFileManager::Get().FileExists(*GetSavePath(SlotName)))
 		{
-			continue;
-		}
-
-		int32 SlotNumber = 0;
-		const FString NumberText = BaseName.RightChop(4);
-		if (LexTryParseString(SlotNumber, *NumberText) && SlotNumber > HighestSlotNumber)
-		{
-			HighestSlotNumber = SlotNumber;
+			OutSlotName = SlotName;
+			return true;
 		}
 	}
 
-	return FString::Printf(TEXT("Save%d"), HighestSlotNumber + 1);
+	return false;
+}
+
+FString UTerSaveGameSubsystem::GetManualSlotName(const int32 SlotIndex)
+{
+	return SlotIndex >= 1 && SlotIndex <= TerSaveGame::MaxManualSlots
+		? FString::Printf(TEXT("Save%d"), SlotIndex)
+		: FString();
+}
+
+int32 UTerSaveGameSubsystem::GetManualSlotIndex(const FString& SlotName)
+{
+	for (int32 SlotIndex = 1; SlotIndex <= TerSaveGame::MaxManualSlots; ++SlotIndex)
+	{
+		if (SlotName == GetManualSlotName(SlotIndex))
+		{
+			return SlotIndex;
+		}
+	}
+
+	return INDEX_NONE;
 }
 
 bool UTerSaveGameSubsystem::IsValidSlotName(const FString& SlotName) const

@@ -48,4 +48,16 @@ struct TERGAME_API FBossPatternBalanceTableRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(SheetOptional)) FGameplayTag CategoryTag;
 	// 동일 패턴의 각 타격에 적용한다. 범위에서 누락되지 않도록 필수 열이다.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float Damage = 0.0f;
+	// 동일 패턴의 각 타격에 적용하는 강인도 피해다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float PoiseDamage = 0.0f;
+	// 열이 없으면 연결된 GA의 수동 설정을 보존한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="-1", SheetOptional)) float TrackingTurnSpeed = -1.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", ClampMax="180", SheetOptional)) float TrackingMaxAngle = 60.0f;
+	// 선딜 추적 구간의 루트 모션 접근(GA의 WindupApproach). 열이 없으면 GA의 수동 설정을 보존한다. 속도 0이면 접근하지 않는다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", SheetOptional)) float ChasingSpeed = 0.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", SheetOptional)) float ChasingStopDistance = 250.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", SheetOptional)) float ChasingMaxDistance = 300.0f;
+	// 타격 사이 추적 구간마다 접근을 다시 연다(GA의 bWindupApproachEveryWindow).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(SheetOptional)) bool WindupApproachEveryWindow = false;
+
 };

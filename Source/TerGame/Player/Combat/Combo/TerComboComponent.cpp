@@ -1,15 +1,34 @@
 #include "TerComboComponent.h"
+#include "TerChargeComboComponent.h"
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Items/TerItemTags.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
 
+#if !UE_BUILD_SHIPPING
+#include "Player/Component/TerPlayerDebugComponent.h"
+#endif
+
 UTerComboComponent::UTerComboComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
+}
+
+UTerComboComponent* UTerComboComponent::FindActiveCombo(const AActor* Actor)
+{
+	if (!Actor)
+	{
+		return nullptr;
+	}
+	if (UTerChargeComboComponent* ChargeCombo = Actor->FindComponentByClass<UTerChargeComboComponent>())
+	{
+		return ChargeCombo;
+	}
+	return Actor->FindComponentByClass<UTerComboComponent>();
 }
 
 FGameplayTag UTerComboComponent::ResolveAttack(const ETerAttackInput Input) const
@@ -178,6 +197,12 @@ bool UTerComboComponent::RequestMovement()
 	}
 	if (IsAttacking())
 	{
+#if !UE_BUILD_SHIPPING
+		if (UTerPlayerDebugComponent* Debug = GetOwner() ? GetOwner()->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr)
+		{
+			Debug->RecordEvent(TEXT("Attack cancel requested: movement"));
+		}
+#endif
 		OnMovementRequested.Broadcast();
 	}
 	return !IsAttacking();
@@ -236,6 +261,31 @@ bool UTerComboComponent::RequestDash()
 	}
 	if (IsAttacking())
 	{
+#if !UE_BUILD_SHIPPING
+		if (UTerPlayerDebugComponent* Debug = GetOwner() ? GetOwner()->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr)
+		{
+			Debug->RecordEvent(TEXT("Attack cancel requested: dash"));
+		}
+#endif
+		OnMovementRequested.Broadcast();
+	}
+	return !IsAttacking();
+}
+
+bool UTerComboComponent::RequestGuard()
+{
+	if (!CanDash())
+	{
+		return false;
+	}
+	if (IsAttacking())
+	{
+#if !UE_BUILD_SHIPPING
+		if (UTerPlayerDebugComponent* Debug = GetOwner() ? GetOwner()->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr)
+		{
+			Debug->RecordEvent(TEXT("Attack cancel requested: guard"));
+		}
+#endif
 		OnMovementRequested.Broadcast();
 	}
 	return !IsAttacking();

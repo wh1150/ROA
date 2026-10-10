@@ -4,10 +4,16 @@
 #include "EnhancedInputComponent.h"
 #include "InputActionValue.h"
 #include "Camera/TerCameraComponent.h"
-#include "Player/Component/TerCombatComponent.h"
+#include "Combat/Component/TerCombatComponent.h"
+#include "Combat/Component/TerPlayerDamageReceiverComponent.h"
+#include "Combat/Component/TerPoiseComponent.h"
+#include "Combat/TerCombatGameplayTags.h"
+#include "Components/CapsuleComponent.h"
+#include "Player/Component/TerLockOnComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
-#include "Player/Combat/Combo/TerComboComponent.h"
+#include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
+#include "Player/Combat/Combo/TerChargeComboComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerState.h"
@@ -16,9 +22,17 @@
 ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
+	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Player"));
 	WeaponPresentationComponent = CreateDefaultSubobject<UTerWeaponPresentationComponent>(TEXT("PresentationComponent"));
-	ComboComponent = CreateDefaultSubobject<UTerComboComponent>(TEXT("ComboComponent"));
+	ComboComponent = CreateDefaultSubobject<UTerChargeComboComponent>(TEXT("ComboComponent"));
+
 	AttackTraceComponent = CreateDefaultSubobject<UTerAttackTraceComponent>(TEXT("AttackTraceComponent"));
+	AttackAreaComponent = CreateDefaultSubobject<UTerAttackAreaComponent>(TEXT("AttackAreaComponent"));
+
+	// Keep the legacy subobject FName so existing Blueprint component templates retain identity.
+	LockOnComponent = CreateDefaultSubobject<UTerLockOnComponent>(TEXT("LockOnComponent"));
+	DamageReceiverComponent = CreateDefaultSubobject<UTerPlayerDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
+	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
 
 	// The camera computes its own world transform each frame; the attachment only keeps it with the pawn.
@@ -32,6 +46,11 @@ UAbilitySystemComponent* ATerCharacter::GetAbilitySystemComponent() const
 	return GetTerAbilitySystemComponent();
 }
 
+bool ATerCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
+{
+	return DamageReceiverComponent && DamageReceiverComponent->ReceiveCombatHit(Request);
+}
+
 UTerAbilitySystemComponent* ATerCharacter::GetTerAbilitySystemComponent() const
 {
 	const ATerPlayerState* TerPlayerState = GetPlayerState<ATerPlayerState>();
@@ -41,6 +60,11 @@ UTerAbilitySystemComponent* ATerCharacter::GetTerAbilitySystemComponent() const
 UTerCharacterMovementComponent* ATerCharacter::GetTerCharacterMovement() const
 {
 	return Cast<UTerCharacterMovementComponent>(GetCharacterMovement());
+}
+
+UTerComboComponent* ATerCharacter::GetComboComponent() const
+{
+	return UTerComboComponent::FindActiveCombo(this);
 }
 
 void ATerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -94,7 +118,8 @@ void ATerCharacter::FaceRotation(FRotator NewControlRotation, float DeltaTime)
 
 void ATerCharacter::Input_Move(const FInputActionValue& Value)
 {
-	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || !ComboComponent->RequestMovement())
+	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || IsGuardStunned() ||
+		!GetComboComponent()->RequestMovement())
 	{
 		return;
 	}
@@ -106,7 +131,8 @@ void ATerCharacter::Input_Move(const FInputActionValue& Value)
 
 void ATerCharacter::Input_MoveWorldSpace(const FInputActionValue& Value)
 {
-	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || !ComboComponent->RequestMovement())
+	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || IsGuardStunned() ||
+		!GetComboComponent()->RequestMovement())
 	{
 		return;
 	}
@@ -148,6 +174,12 @@ void ATerCharacter::Input_Aim(const FInputActionValue& Value)
 	GetTerCharacterMovement()->SetAimRequested(Value.Get<bool>());
 }
 
+bool ATerCharacter::IsGuardStunned() const
+{
+	const UTerAbilitySystemComponent* AbilitySystem = GetTerAbilitySystemComponent();
+	return AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_GuardStun);
+}
+
 void ATerCharacter::PossessedBy(AController* NewController)
 {
 	Super::PossessedBy(NewController);
@@ -181,6 +213,9 @@ void ATerCharacter::InitializeAbilitySystem()
 	if (UTerAbilitySystemComponent* AbilitySystemComponent = TerPlayerState->GetTerAbilitySystemComponent())
 	{
 		AbilitySystemComponent->InitAbilityActorInfo(TerPlayerState, this);
+		PoiseComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
+		CombatComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
+		DamageReceiverComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 		TerPlayerState->GrantAbilitySets();
 	}
 
@@ -193,6 +228,9 @@ void ATerCharacter::InitializeAbilitySystem()
 void ATerCharacter::UninitializeAbilitySystem()
 {
 	UTerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent();
+	DamageReceiverComponent->UninitializeFromAbilitySystem();
+	CombatComponent->UninitializeFromAbilitySystem();
+	PoiseComponent->UninitializeFromAbilitySystem();
 
 	// Another pawn may already have become the avatar.
 	if (!AbilitySystemComponent || AbilitySystemComponent->GetAvatarActor() != this)
@@ -201,7 +239,7 @@ void ATerCharacter::UninitializeAbilitySystem()
 	}
 
 	AbilitySystemComponent->CancelAbilities();
-	ComboComponent->ResetCombo();
+	GetComboComponent()->ResetCombo();
 	GetTerCharacterMovement()->ClearStateTags();
 	AbilitySystemComponent->RemoveAllGameplayCues();
 

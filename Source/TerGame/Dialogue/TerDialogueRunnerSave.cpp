@@ -32,6 +32,8 @@ namespace
 		int32 Schema = Script.SchemaVersion;
 		FName Id = Script.DialogueId, Entry = Script.EntryNodeId, Table = Script.LocalizationTableId;
 		Archive << Schema << Id << Entry << Table;
+		uint8 Mode = static_cast<uint8>(Script.ExecutionMode);
+		Archive << Mode;
 		FTerDialoguePresentation::StaticStruct()->SerializeItem(Archive, const_cast<FTerDialoguePresentation*>(&Script.Presentation), nullptr);
 		int32 Count = Script.Nodes.Num();
 		Archive << Count;
@@ -56,13 +58,17 @@ namespace
 
 	bool ValidateStructure(const FTerDialogueSnapshot& Snapshot, FText& Error)
 	{
-		if (Snapshot.Version != FTerDialogueSnapshot::CurrentVersion || Snapshot.Frames.IsEmpty() || Snapshot.Frames.Num() > 32
+		if ((Snapshot.Version != FTerDialogueSnapshot::CurrentVersion && Snapshot.Version != 2) || Snapshot.Frames.IsEmpty() || Snapshot.Frames.Num() > 32
 			|| (Snapshot.Presentation != ETerDialogueSnapshotPresentation::Line && Snapshot.Presentation != ETerDialogueSnapshotPresentation::Choice)
 			|| !FMath::IsFinite(Snapshot.RemainingDisplaySeconds) || Snapshot.RemainingDisplaySeconds < 0.0f)
 		{ Error = LOCTEXT("InvalidSnapshot", "Invalid or unsupported Dialogue snapshot version/state."); return false; }
 		for (int32 Index = 0; Index < Snapshot.Frames.Num(); ++Index)
 		{
 			const auto& Frame = Snapshot.Frames[Index];
+			for (const auto& Pair : Frame.Results)
+			{
+				if (Snapshot.Version < 3 || Pair.Key.IsNone() || !TerDialogueActionResults::Validate(Pair.Value.ActionTag, Pair.Value, Error)) { return false; }
+			}
 			if (!PersistentScriptPath(Frame.Script) || Frame.DialogueId.IsNone() || Frame.CurrentNodeId.IsNone()
 				|| Frame.RuntimeFingerprint.Len() != 32 || (Index == 0 ? !Frame.ReturnNodeId.IsNone() : Frame.ReturnNodeId.IsNone()))
 			{ Error = LOCTEXT("InvalidFrame", "Dialogue snapshot has a missing/non-persistent asset or invalid call frame."); return false; }
@@ -97,6 +103,11 @@ namespace
 			if (Index == Snapshot.Frames.Num() - 1)
 			{
 				const bool bChoice = Snapshot.Presentation == ETerDialogueSnapshotPresentation::Choice;
+				const bool bCinematic = Script->ExecutionMode == ETerDialogueExecutionMode::CinematicOnly
+					|| Frames.ContainsByPredicate([](const FTerDialogueRuntimeFrame& Frame)
+					{ return Frame.Script->ExecutionMode == ETerDialogueExecutionMode::CinematicOnly; });
+				if ((bCinematic || !Saved.bUIVisible) && (bChoice || Node->AdvancePolicy == ETerDialogueAdvancePolicy::Manual))
+				{ Error = LOCTEXT("HiddenCheckpointInput", "CinematicOnly checkpoints cannot restore manual Lines or Choices."); return false; }
 				if (Node->Type != (bChoice ? ETerDialogueNodeType::Choice : ETerDialogueNodeType::Line)
 					|| ((bChoice || Node->AdvancePolicy == ETerDialogueAdvancePolicy::Manual) && Snapshot.RemainingDisplaySeconds != 0.0f)
 					|| (!bChoice && Snapshot.RemainingDisplaySeconds > Node->MinimumDisplaySeconds + KINDA_SMALL_NUMBER))
@@ -104,6 +115,8 @@ namespace
 			}
 			auto& Frame = Frames.AddDefaulted_GetRef();
 			Frame.Script = Script; Frame.CurrentNodeId = Saved.CurrentNodeId; Frame.ReturnNodeId = Saved.ReturnNodeId;
+			Frame.bUIVisible = Saved.bUIVisible;
+			Frame.Results = Saved.Results;
 		}
 		return true;
 	}
@@ -158,6 +171,8 @@ bool UTerDialogueRunner::CaptureSnapshot(FTerDialogueSnapshot& OutSnapshot, FTex
 		auto& Saved = Snapshot.Frames.AddDefaulted_GetRef();
 		Saved.Script = FSoftObjectPath(Frame.Script); Saved.DialogueId = Frame.Script->DialogueId;
 		Saved.CurrentNodeId = Frame.CurrentNodeId; Saved.ReturnNodeId = Frame.ReturnNodeId;
+		Saved.bUIVisible = Frame.bUIVisible;
+		Saved.Results = Frame.Results;
 		Saved.RuntimeFingerprint = RuntimeFingerprint(*Frame.Script);
 	}
 	if (State == ETerDialogueRunnerState::WaitingForContinue && CurrentLine.AdvancePolicy == ETerDialogueAdvancePolicy::Timed)
@@ -311,6 +326,7 @@ bool UTerDialogueRunner::ApplySnapshot(const FTerDialogueSnapshot& Snapshot, UTe
 	}
 	for (auto& Original : Originals) { Original.Provider->Values = MoveTemp(Original.StagedValues); }
 	RuntimeContext = Context; Frames = MoveTemp(Restored); Context->DialogueTags = Snapshot.DialogueTags;
+	if (!PublishUIVisibility()) { OutError = LOCTEXT("RestoreUIFailed", "Dialogue UI could not be restored."); return false; }
 	{
 		TGuardValue<bool> Guard(bAdvancing, true);
 		bAdvanceRequested = false;

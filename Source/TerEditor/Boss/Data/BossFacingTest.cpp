@@ -80,6 +80,7 @@ bool FBossFacingTest::RunTest(const FString& Parameters)
 		UBossAttackAbility* Defaults = Cast<UBossAttackAbility>(Blueprint->GeneratedClass->GetDefaultObject());
 		Defaults->AttackMontage = Montage;
 		Defaults->bTrackDuringWindup = false;
+		Defaults->FacingPolicy = EBossAttackFacingPolicy::PreAlign;
 		FKismetEditorUtilities::CompileBlueprint(Blueprint);
 		return Blueprint->GeneratedClass;
 	};
@@ -133,6 +134,17 @@ bool FBossFacingTest::RunTest(const FString& Parameters)
 	Target->SetActorLocation(FVector(-200, 0, 0));
 	Controller->DecideNextAction(true);
 	TestTrue(TEXT("Rear target requires turn"), Controller->GetDesiredAction() == EBossAction::TurnToTarget);
+	UBossAttackAbility* MeleeDefaults = MeleeClass->GetDefaultObject<UBossAttackAbility>();
+	MeleeDefaults->FacingPolicy = EBossAttackFacingPolicy::WindupWindows;
+	Controller->DecideNextAction(true);
+	TestTrue(TEXT("Windup windows start the reserved attack without chasing rear alignment"), Controller->GetDesiredAction() == EBossAction::Attack);
+	TestEqual(TEXT("Changing facing policy keeps the reservation"), Controller->PendingPattern.Get(), Melee);
+	MeleeDefaults->PreparationMontage = Montage;
+	Controller->DecideNextAction(true);
+	TestTrue(TEXT("Preparation still requires initial alignment with windup windows"), Controller->GetDesiredAction() == EBossAction::TurnToTarget);
+	MeleeDefaults->PreparationMontage = nullptr;
+	MeleeDefaults->FacingPolicy = EBossAttackFacingPolicy::PreAlign;
+	Controller->DecideNextAction(true);
 	Controller->TurnTowardsTarget(0.25f);
 	TestTrue(TEXT("Turn is gradual"), FMath::IsNearlyEqual(FMath::Abs(Boss->GetActorRotation().Yaw), 45.0f, 0.1f));
 	TestTrue(TEXT("Partial turn does not permit attack"), Controller->GetDesiredAction() == EBossAction::TurnToTarget);
@@ -240,6 +252,7 @@ bool FBossFacingTest::RunTest(const FString& Parameters)
 	Boss->TrackAttackTarget(180.0f, 180.0f, 0.25f);
 	TestTrue(TEXT("Tracking obeys turn speed"), FMath::IsNearlyEqual(Boss->GetActorRotation().Yaw, 45.0f));
 	Boss->TrackAttackTarget(180.0f, 180.0f, 1.0f);
+	Boss->SetAttackTracking(true);
 	Boss->TrackAttackTarget(0.0f, 180.0f, 1.0f);
 	TestTrue(TEXT("Tracking has a total angle budget"), FMath::IsNearlyEqual(Boss->GetActorRotation().Yaw, 60.0f));
 	Boss->SetAttackTracking(false);

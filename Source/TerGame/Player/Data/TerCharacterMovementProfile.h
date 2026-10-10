@@ -85,6 +85,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(ClampMin="0.01", Units="s"))
 	float DashDuration = 0.3f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(ClampMin="1"))
+	int32 DashAnimationCount = 2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(ClampMin="1"))
+	int32 DashMaxCharges = 2;
+
+	/** Time to restore one charge. Zero disables the recharge wait. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(ClampMin="0.0", Units="s"))
+	float DashRechargeTime = 3.0f;
+
 	/** Speed multiplier over normalized time. A constant value of 1 preserves DashSpeed. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash")
 	TObjectPtr<UCurveFloat> DashSpeedCurve;

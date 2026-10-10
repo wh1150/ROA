@@ -9,3 +9,11 @@ enum class ETerAttackInput : uint8
 	Weak,
 	Strong
 };
+
+UENUM(BlueprintType)
+enum class ETerAttackType : uint8
+{
+	Weak,
+	Strong,
+	Burst
+};

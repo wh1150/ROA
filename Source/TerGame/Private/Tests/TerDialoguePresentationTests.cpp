@@ -8,6 +8,7 @@
 #include "Dialogue/TerDialogueCheatExtension.h"
 #include "UI/Dialogue/TerDialogueLetterBoxWidget.h"
 #include "UI/TerUIPolicy.h"
+#include "UObject/UnrealType.h"
 #include "UI/TerUIRootLayout.h"
 #include "UI/TerUIManagerSettings.h"
 #include "UI/TerUITagList.h"
@@ -346,10 +347,10 @@ bool FTerLetterBoxLayerPipeline::RunTest(const FString& Parameters)
 	FPresentationFixture F;
 	UClass* PolicyClass = LoadClass<UTerUIPolicy>(nullptr, TEXT("/Game/Ter/UI/Tests/BP_TerUITestPolicy.BP_TerUITestPolicy_C"));
 	UClass* RootClass = LoadClass<UTerUIRootLayout>(nullptr, TEXT("/Game/Ter/UI/WBP_TerUIRootLayout.WBP_TerUIRootLayout_C"));
-	UClass* LetterBoxClass = LoadClass<UTerDialogueLetterBoxWidget>(nullptr, TEXT("/Game/Ter/UI/WBP_LetterBox.WBP_LetterBox_C"));
+	UClass* LetterBoxWidgetClass = LoadClass<UTerDialogueLetterBoxWidget>(nullptr, TEXT("/Game/Ter/UI/WBP_LetterBox.WBP_LetterBox_C"));
 	if (!TestNotNull(TEXT("Migrated Ter Policy"), PolicyClass) || !TestNotNull(TEXT("Migrated Ter RootLayout"), RootClass)
-		|| !TestNotNull(TEXT("LetterBox class"), LetterBoxClass)) { return false; }
-	TestTrue(TEXT("No global test Policy leaks into external levels"), GetDefault<UTerUIManagerSettings>()->DefaultPolicyClass.IsNull());
+		|| !TestNotNull(TEXT("LetterBox class"), LetterBoxWidgetClass)) { return false; }
+	TestTrue(TEXT("No global test Policy leaks into external levels"), GetDefault<UTerUIManagerSettings>()->DefaultPolicyClass.ToSoftObjectPath() != FSoftObjectPath(PolicyClass));
 	TestEqual(TEXT("Policy uses migrated RootLayout"), PolicyClass->GetDefaultObject<UTerUIPolicy>()->GetLayoutClass().Get(), RootClass);
 	UClass* ExperienceClass = LoadClass<UTerExperienceDefinition>(nullptr, TEXT("/Game/Ter/Experiences/B_UITestExperience.B_UITestExperience_C"));
 	if (!TestNotNull(TEXT("UI Test Experience"), ExperienceClass)) { return false; }
@@ -364,7 +365,7 @@ bool FTerLetterBoxLayerPipeline::RunTest(const FString& Parameters)
 	TestNotNull(TEXT("Modal layer bound"), Root->GetLayerWidget(UITags::UI_Layer_Modal));
 	auto* Layer = Root->GetLayerWidget(UITags::UI_Layer_Menu);
 	if (!TestNotNull(TEXT("Menu layer bound"), Layer)) { return false; }
-	auto* LetterBox = Layer->AddWidget<UTerDialogueLetterBoxWidget>(LetterBoxClass);
+	auto* LetterBox = Layer->AddWidget<UTerDialogueLetterBoxWidget>(LetterBoxWidgetClass);
 	if (!TestNotNull(TEXT("LetterBox pushed into Menu stack"), LetterBox)) { return false; }
 	TestTrue(TEXT("Layer owns LetterBox"), Layer->GetWidgetList().Contains(LetterBox));
 	LetterBox->SetPresentationController(F.Controller.Get());
@@ -424,6 +425,83 @@ bool FTerLetterBoxActionBranches::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Stop clears retained prompt"), Text->GetText().IsEmpty());
 	}
 	Listener.Unregister(); Widget->SetPresentationController(nullptr);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerLetterBoxVisibility, "Ter.Dialogue.LetterBox.HideRestoreAndChoiceContext", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerLetterBoxVisibility::RunTest(const FString&)
+{
+	FPresentationFixture F;
+	UClass* RootClass = LoadClass<UTerUIRootLayout>(nullptr, TEXT("/Game/Ter/UI/WBP_TerUIRootLayout.WBP_TerUIRootLayout_C"));
+	UClass* WidgetClass = LoadClass<UTerDialogueLetterBoxWidget>(nullptr, TEXT("/Game/Ter/UI/WBP_LetterBox.WBP_LetterBox_C"));
+	if (!RootClass || !WidgetClass) { AddError(TEXT("Authored UI classes unavailable")); return false; }
+	UClass* PolicyClass = LoadClass<UTerUIPolicy>(nullptr, TEXT("/Game/Ter/UI/Tests/BP_TerUITestPolicy.BP_TerUITestPolicy_C"));
+	if (!PolicyClass) { AddError(TEXT("Authored UI policy unavailable")); return false; }
+	TStrongObjectPtr<UTerUIPolicy> Policy(NewObject<UTerUIPolicy>(F.Instance.Get(), PolicyClass));
+	TStrongObjectPtr<UTerUIRootLayout> Root(CreateWidget<UTerUIRootLayout>(F.Instance.Get(), RootClass));
+	// Attach only the transient test root; no local-player viewport or asset mutation is needed.
+	auto* RootProperty = FindFProperty<FObjectPropertyBase>(UTerUIPolicy::StaticClass(), TEXT("RootLayoutInstance"));
+	if (!RootProperty) { AddError(TEXT("UI policy root property unavailable")); return false; }
+	RootProperty->SetObjectPropertyValue_InContainer(Policy.Get(), Root.Get());
+	auto SlateRoot = Root->TakeWidget(); auto* Layer = Root->GetLayerWidget(UITags::UI_Layer_Menu);
+	if (!TestNotNull(TEXT("Menu stack exists"), Layer)) { return false; }
+	Layer->SetTransitionDuration(0.f);
+	TStrongObjectPtr<UTerDialogueLetterBoxWidget> Widget;
+	TStrongObjectPtr<UTerDialogueLetterBoxWidget> HiddenWidget;
+	F.Runner->ApplyUIVisibility.BindLambda([&](bool bVisible, FText&)
+	{
+		if (!bVisible && Widget.IsValid())
+		{
+			HiddenWidget.Reset(Widget.Get()); Widget->SetVisibility(ESlateVisibility::Collapsed);
+			Widget->SetPresentationController(nullptr); Layer->SetTransitionDuration(.4f);
+			Policy->RemoveWidgetFromLayer(UITags::UI_Layer_Menu, Widget.Get(), true); Widget->DeactivateWidget(); Widget.Reset();
+		}
+		else if (bVisible && !Widget.IsValid())
+		{
+			const float Duration = Layer->GetTransitionDuration(); Layer->SetTransitionDuration(0.f);
+			Widget.Reset(Cast<UTerDialogueLetterBoxWidget>(Policy->PushWidgetToLayer(UITags::UI_Layer_Menu, WidgetClass)));
+			Layer->SetTransitionDuration(Duration);
+			if (Widget.IsValid()) { Widget->SetPresentationController(F.Controller.Get()); }
+			return Widget.IsValid();
+		}
+		return true;
+	});
+	auto Hide = F.Flow(TEXT("Hide"), ETerDialogueNodeType::SetUIVisibility, TEXT("Pause")); Hide.bUIVisible = false;
+	auto Pause = F.Flow(TEXT("Pause"), ETerDialogueNodeType::Delay, TEXT("Show")); Pause.DelaySeconds = .2f;
+	auto Show = F.Flow(TEXT("Show"), ETerDialogueNodeType::SetUIVisibility, TEXT("Choice")); Show.bUIVisible = true;
+	F.Script->Nodes[1].NextNodeId = Hide.NodeId; F.Script->Nodes.Append({Hide, Pause, Show});
+	if (!TestTrue(TEXT("Visibility graph starts"), F.Start(0))) { F.Runner->ApplyUIVisibility.Unbind(); return false; }
+	const FGuid PreviousLine = F.Controller->GetPresentation().PresentationId;
+	TestTrue(TEXT("Line advances into hidden delay"), F.Controller->RequestAdvance(PreviousLine));
+	TestFalse(TEXT("Runner reports hidden UI"), F.Runner->IsUIVisible());
+	TestFalse(TEXT("Hidden widget relinquishes activation/input"), HiddenWidget->IsActivated());
+	TestEqual(TEXT("Dialogue removed from stack while hidden"), Layer->GetWidgetList().Num(), 0);
+	TestEqual(TEXT("Instant hide preserves the layer's animation configuration"), Layer->GetTransitionDuration(), .4f);
+	TestFalse(TEXT("Retired line token rejected"), F.Controller->RequestAdvance(PreviousLine));
+	// Reuse the same runner/controller without rebinding while no presentation token is active.
+	TStrongObjectPtr<UTerDialogueScriptDataAsset> Replacement(NewObject<UTerDialogueScriptDataAsset>());
+	Replacement->DialogueId = TEXT("DirectChoice"); Replacement->EntryNodeId = TEXT("Entry");
+	auto DirectChoice = F.Script->Nodes[2];
+	for (auto& Choice : DirectChoice.Choices) { Choice.TargetNodeId = TEXT("End"); }
+	Replacement->Nodes = {F.Flow(TEXT("Entry"), ETerDialogueNodeType::Entry, TEXT("Choice")), DirectChoice, F.Flow(TEXT("End"), ETerDialogueNodeType::End)};
+	F.Runner->StopDialogue();
+	TestTrue(TEXT("Same runner starts directly at a new-session Choice"), F.Runner->StartDialogue(Replacement.Get(), F.Context.Get()));
+	TestTrue(TEXT("New session never inherits retired line cache"), F.Controller->GetPresentation().Line.Content.IsEmpty());
+	F.Controller->ChooseChoice(F.Controller->GetPresentation().PresentationId, TEXT("End"));
+	TestTrue(TEXT("Original graph restarts after cache test"), F.Runner->StartDialogue(F.Script.Get(), F.Context.Get()));
+	F.Controller->RequestAdvance(F.Controller->GetPresentation().PresentationId);
+	F.Tick(.01f); F.Tick(.3f);
+	if (TestTrue(TEXT("UI restored"), Widget.IsValid()))
+	{
+		TestTrue(TEXT("Runner reports visible UI"), F.Runner->IsUIVisible());
+		TestEqual(TEXT("Restoration has one widget, no duplicates"), Layer->GetWidgetList().Num(), 1);
+		TestTrue(TEXT("Restored stack widget is activated"), Widget->IsActivated());
+		TestEqual(TEXT("Prior line survives hide and Choice restore"), CastChecked<UTextBlock>(Widget->GetWidgetFromName(TEXT("DialogueText")))->GetText().ToString(), FString(TEXT("Hello")));
+		TestEqual(TEXT("Restored presentation is Choice"), F.Controller->GetPresentation().Phase, ETerDialoguePresentationPhase::Choices);
+		TestTrue(TEXT("Restored Choice can complete"), F.Controller->ChooseChoice(F.Controller->GetPresentation().PresentationId, TEXT("End")));
+		Widget->SetPresentationController(nullptr); Layer->RemoveWidget(*Widget);
+	}
+	F.Runner->ApplyUIVisibility.Unbind();
 	return true;
 }
 

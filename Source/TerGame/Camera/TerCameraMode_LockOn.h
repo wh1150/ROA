@@ -3,14 +3,14 @@
 #include "Camera/TerCameraMode_Shoulder.h"
 #include "TerCameraMode_LockOn.generated.h"
 
-class UTerCombatComponent;
+class UTerLockOnComponent;
 
 /**
- * Shoulder view that aims the control rotation at the combat component's lock-on target.
+ * Shoulder view that aims the control rotation at the lock-on component's target.
  *
  * Look input is read as the change in control rotation since the camera last wrote it, so the
  * existing look bindings keep working. Inside the soft zone the input offsets the view freely,
- * near the edge it meets resistance, and pushing further asks the combat component to switch
+ * near the edge it meets resistance, and pushing further asks the lock-on component to switch
  * to a target in that direction.
  */
 UCLASS(Blueprintable)
@@ -27,7 +27,7 @@ protected:
 	virtual FRotator ComputeViewRotation(const FVector& PivotLocation, float DeltaTime) override;
 
 	void UpdateSoftZone(float DeltaTime);
-	UTerCombatComponent* GetCombatComponent() const;
+	UTerLockOnComponent* GetLockOnComponent() const;
 
 	/** Pitch added to the look-at rotation. Negative values look slightly down at the target. */
 	UPROPERTY(EditDefaultsOnly, Category="Lock On")
@@ -62,7 +62,7 @@ protected:
 	float ReturnSpeed = 3.0f;
 
 private:
-	mutable TWeakObjectPtr<UTerCombatComponent> CachedCombatComponent;
+	mutable TWeakObjectPtr<UTerLockOnComponent> CachedLockOnComponent;
 
 	FRotator SmoothedLookAtRotation = FRotator::ZeroRotator;
 

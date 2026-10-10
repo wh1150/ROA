@@ -21,6 +21,8 @@ public:
 	bool Rollback(FString& OutError);
 	/** Persist child identity before allowing it to write any target outputs. */
 	bool SetChildProcess(uint32 ProcessId, FString& OutError);
+	/** Exact before/after blobs remain in the journal after commit for explicit recovery. */
+	const FString& GetJournalPath() const { return JournalPath; }
 
 private:
 	struct FFileSnapshot
