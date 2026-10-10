@@ -105,7 +105,11 @@ protected:
     TObjectPtr<UHorizontalBox> ShieldRow;
 
 private:
+    friend class UTerTargetInfoWidget;
     friend class FTerTargetArmorDockingTest;
+    // --- HUD 상태·ViewModel은 유지하고 지정한 WBP의 정보 패널만 교체한다.
+    bool SetDesignedLayout(bool bHorizontal);
+    const UTerArmorInfoWidget* GetShieldAppearance() const;
     // --- ViewModel의 FieldNotify 변경만 구독한다.
     void HandleModelChanged(UObject* Object, UE::FieldNotification::FFieldId Field);
     void RebuildShieldImages();
@@ -122,4 +126,16 @@ private:
     TArray<TObjectPtr<UWidget>> OriginalArmorChildren;
     UPROPERTY(Transient)
     TArray<TObjectPtr<UVerticalBoxSlot>> OriginalArmorSlots;
+
+    UPROPERTY(Transient)
+    TSubclassOf<UTerArmorInfoWidget> HorizontalLayoutClass;
+    UPROPERTY(Transient)
+    TObjectPtr<UTerArmorInfoWidget> HorizontalLayout;
+    UPROPERTY(Transient)
+    TObjectPtr<UWidget> VerticalInfoPanel;
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> VerticalArmorName;
+    UPROPERTY(Transient)
+    TObjectPtr<UHorizontalBox> VerticalShieldRow;
+    bool bHorizontalLayoutActive = false;
 };

@@ -608,3 +608,54 @@ WBP_TargetInfoHUD의 Target > Armor Docking에서 패널·행 간격, 추가 상
 ## 2026-10-09 — 코드 정리
 
 BP 공개 함수·속성 이름과 기존 리드라인/선택형 아머 합류 설정은 유지한다. 이름·HP·쉴드 문자열은 TargetInfoComponent의 변경 이벤트로 갱신하고, 이동에 따라 변하는 거리만 스캔 패널 표시 중 갱신한다. 런타임 데이터 변경은 기존 SetDisplayName/SetHealth/SetArmorList/SetArmorShieldValue 함수를 사용한다. 컴포넌트·ViewModel 헤더는 공개 속성, 공개 함수, 비공개 구현 순서로 정리한다.
+
+## 2026-10-09 — 복호화 완료 점멸
+
+모든 락온 정보 텍스트는 줄별 복호화 완료 후 한 번 꺼졌다 켜지고 선명한 상태를 유지한다. Appearance > Text Reveal > Text Complete Blink Duration으로 시간을 조절하며 기본값은 0.16초, 0이면 생략한다. 타겟과 아머 WBP의 값은 독립적이다.
+
+2026-10-09 정정: 복호화 완료 연출은 단일 점멸 대신 기존 GetBlinkPulse의 두 번 연속 점멸을 사용한다. Text Complete Blink Duration은 두 번 점멸의 전체 길이이며, 기본 0.16초를 유지한다. 줄별 완료 시점과 원문 유지 동작은 동일하다.
+
+## 2026-10-09 — 글자별 복원 블링크
+
+완료 블링크는 줄 전체가 아니라 각 글자가 올바른 문자로 복원된 시점에 적용한다. 복원된 글자는 두 번 점멸 후 유지되고 나머지 글자는 계속 해독된다. Text Complete Blink Duration은 글자 하나의 전체 점멸 시간이다. 기존 TextBlock과 BP 위젯 에셋은 유지하며 폰트·색·그림자·윤곽선·정렬·여백·줄바꿈 설정을 사용한다. 생성/소멸 시의 행별 블링크는 기존대로 적용한다.
+
+## 2026-10-10 — 상황별 복호화 시간
+
+BP Class Defaults > Target Info > Appearance > Text Reveal에서 Lock On Text Reveal Duration(락온 시작)과 Target Change Text Reveal Duration(타겟 변경)을 각각 설정한다. 단위는 초이며 작을수록 빠르고 0이면 즉시 복원한다. 기본값은 둘 다 0.6초. 타겟·아머 위젯은 각 BP 값으로 독립 설정하며 이름·HP·아머 이름·스캔 정보 및 글자별 복원 시점에 적용한다. 생성/완료 점멸 길이와 줄 시작 간격은 기존 속성을 유지한다.
+
+## 2026-10-10 — Ver/Hor 아머 BP와 스캔 복호화 시간
+
+TargetInfo HUD의 HUD > Children에서 Vertical Armor Widget Class에는 WBP_ArmorInfo_Ver_HUD, Horizontal Armor Widget Class에는 WBP_ArmorInfo_Hor_HUD를 지정한다. 세로 BP의 Armor End Mode를 Dock Below Health로 설정하면 리드라인에서 Ver를 표시하다가 합류 이동 시작 시 Hor의 Designer 패널로 전환한다. Hor 미지정 시 기존 자동 가로 배치를 유지한다. 두 BP는 TerArmorInfoWidget 기반이며 Overlay 아래 InfoContent, ArmorName(TextBlock), ShieldRow(HorizontalBox)를 유지한다.
+
+Scan Info > Text Reveal의 Scan Info Text Reveal Duration은 락온 시작, Scan Info Target Change Text Reveal Duration은 타겟 변경 시 스캔 3줄 복호화 시간이다. 기본 0.6초, 작을수록 빠르며 0이면 즉시 복원한다. 생성/소멸 블링크 시간과 줄 지연은 별도 속성이다.
+
+## 2026-10-10 — 글자별 생성 블링크
+
+이름·HP·아머 이름·스캔 정보는 줄 시작 이후 각 글자가 고정된 랜덤 지연으로 생성되고 점멸한다. Appearance > Text Reveal > Text Appear Glyph Delay는 최대 지연(기본 0.08초), 0이면 동시에 시작한다. 일반 텍스트 생성 길이·주기는 기존 Text Appear Blink Duration/Interval, 스캔 정보는 기존 Scan Info > Appear의 길이·주기를 사용한다. 생성 길이가 0이면 글자 생성 지연도 생략한다. 완료 블링크와 복호화 시간은 기존 설정을 유지한다.
+
+## 2026-10-10 — HP 바 생성 블링크
+
+Target > Health > Health Appear Blink Duration에서 HP 바 생성 시 두 번 점멸하는 전체 시간을 설정한다. 기본 0.16초, 0이면 생략. 락온 시작 및 타겟 변경의 정보 생성 시계에 맞춰 재생하며 HP 값 갱신·배치 이동은 재시작하지 않는다. TargetHealthPanel 컨테이너가 있으면 사용하며, 현재 WBP_TargetHPInfoWidget은 이름으로 자동 연결되어 테두리와 함께 점멸한다.
+
+## 2026-10-10 — 복호화 중 불투명도
+
+복호화 중인 개별 글자는 기존 스타일 알파의 70%, 원문으로 복원된 글자는 100%로 표시한다. 한 줄이 전부 끝날 때까지 기다리지 않고 각 글자의 복원 시점에 맞춰 선명해진다. 생성·완료 블링크와 스캔 소멸 알파는 해당 기준 알파에 곱해 유지한다. 별도 BP 속성은 추가하지 않는다.
+
+## 2026-10-10 — 복호화 시점 가속
+
+각 줄의 duration 50%에서 첫 글자를 복원하고 100%까지 점점 짧은 간격으로 나머지 글자를 복원한다. 위치는 줄 시드로 섞고 시점은 글자 수에 맞춰 배분하므로 무작위 시점의 우연한 몰림을 줄인다. 5글자 예시: 50%, 75%, 약 85%, 약 93%, 100%. 공백은 복원 순서에서 제외하며 한 글자는 50%에 복원한다. 기존 상황별 duration, 현재 설정된 글자별 알파와 완료 점멸 유지.
+
+## 2026-10-10 — 복호화 시작 30%로 조정
+
+첫 글자 복원은 duration 30%부터 시작한다. 위치를 섞는 방식과 후반 가속은 유지하며, 시점은 0.3 + 0.7 * sqrt(순위 비율)로 계산한다. 5글자는 약 30/65/79.5/90.6/100%에 복원된다. 기존 독립 duration과 사용자 수정 알파는 유지한다.
+검증: TextReveal30-build.log 빌드 성공. TextReveal30-tests.log에서 TargetInfo 4개 테스트 Success 확인. 30% 시작 경계와 기존 가속·일반/스캔 독립 시계 검증. PIE 시각 검증은 미실행.
+
+## 2026-10-10 — 타겟 이름·체력 패널의 상단 임시 고정
+
+원래 배치의 패널 상단이 화면 위쪽 25%에 진입하면 중앙 상단으로 임시 고정한다. Health Bar Placement는 덮어쓰지 않으며, 타겟이 내려오면 리드라인/중앙 상단/타겟 상단 중 설정된 배치로 복귀한다. 임시 고정 위치를 판단 기준으로 사용하지 않아 고정 상태에 갇히지 않는다. 기존 Info Follow Speed로 진입·복귀를 보간한다. Health Bar Top Margin은 모든 전체 타겟 배치에서 노출한다. 아머의 독립 배치 설정은 유지한다.
+검증: HealthAutoPin-final-build.log 빌드 성공. HealthAutoPin-final-tests.log에서 TargetInfo 4개 테스트 Success 확인. 세 기본 배치의 진입·설정 유지·복귀, 25% 경계, 마크 박스 부착 해제·보간 복귀를 검증했다. PIE 시각 검증은 미실행.
+
+## 2026-10-10 — 상단 자동 고정 기준 15%
+
+상단 임시 고정 기준을 25%에서 15%로 변경했다. 기존 보간과 기본 배치 복귀는 유지한다. 일반 회피 배치의 Top Excluded Ratio(25%)는 별도 설정이므로 변경하지 않는다. 경계 회귀 검증도 15%에 맞췄다.
+검증: HealthAutoPin15-build.log 빌드 성공. HealthAutoPin15-tests.log에서 TargetInfo 4개 테스트 Success 확인. 15% 경계·세 기본 배치 복귀·마크 박스 부착 보간 검증. PIE 시각 검증은 미실행.

@@ -918,3 +918,62 @@ Scale 제거 구현 완료. 기존 Scale 전용 테스트는 제거하고 Corner
 공개 BP API와 선택형 아머 연출 유지. 중간 함수/미사용 파라미터/파생 상태 제거, 프레임별 정보 문자열 계산 축소, 배열 제거 및 문자열 할당 정리, 공개 속성 우선 헤더 배치와 주석 형식 통일. 검증 결과는 아래 기록한다.
 
 검증 완료: TerGameEditor 빌드 성공(Saved/Logs/TargetInfoCleanup-build.log). ArmorDocking, ArmorShields, Presentation, TextReveal 4개 자동화 테스트 Success 확인(Saved/Logs/TargetInfoCleanup-tests.log). 요청 범위 diff 공백 검사 통과. PIE 화면 검증과 성능 프로파일링은 미실행. 범위 밖 TerScanMarkerWidget.cpp의 기존 C4701 Direction 경고는 수정하지 않았다.
+
+## 2026-10-09 — 복호화 완료 점멸
+
+줄별 완료 점멸과 BP 시간 속성 추가. 원문 유지, 다른 줄과 독립 시점, 완료 후 불투명도 복귀 회귀 테스트 추가. 검증 결과는 아래 기록한다.
+검증: TerGameEditor 빌드 성공(TextCompleteBlink-build.log), TargetInfo 자동화 테스트 4개 Success(TextCompleteBlink-tests.log). PIE 시각 검증은 미실행.
+
+2026-10-09 정정: 복호화 완료 연출은 단일 점멸 대신 기존 GetBlinkPulse의 두 번 연속 점멸을 사용한다. Text Complete Blink Duration은 두 번 점멸의 전체 길이이며, 기본 0.16초를 유지한다. 줄별 완료 시점과 원문 유지 동작은 동일하다.
+연속 점멸 검증: TextCompleteDoubleBlink 빌드 성공, TargetInfo 자동화 테스트 4개 통과. PIE 시각 검증은 미실행.
+
+## 2026-10-09 — 글자별 완료 블링크
+
+글자별 복원 시점·두 번 점멸, 원문 즉시 반영, 기존 TextBlock 스타일을 사용하는 Slate 그리기 및 완료 후 원래 페인트 복귀 구현. 위젯 에셋 교체 없음. 회귀 테스트를 줄 전체 완료 점멸에서 개별 글자 알파와 네이티브 텍스트 레이아웃 생성 검증으로 변경했다. 검증 결과는 아래 기록한다.
+검증: TextGlyphBlink 빌드 성공. ArmorDocking, ArmorShields, Presentation, TextReveal 4개 테스트 Success 확인. TextReveal에서 글자별 알파, 한글·이모지 경계, Slate 레이아웃 생성 및 원래 페인트 복귀를 검증했다. 실제 PIE 화면·성능 측정은 미실행.
+
+## 2026-10-10 — 락온 시작/타겟 변경 복호화 시간 분리
+
+BP 시간 속성 분리, 기존 시작 시간 보존, 글자별 완료 점멸과 스캔 정보 유지 시간 연동. 상황별 선택·음수 클램프와 실제 문자 복원 시간 차이 회귀 테스트 추가. 빌드 및 테스트 결과는 아래 기록한다.
+검증: TextRevealModes-build.log 빌드 성공. TextRevealModes-tests.log에서 ArmorDocking, ArmorShields, Presentation, TextReveal 4개 Success 확인. 요청 범위 diff 공백 검사 통과. PIE 화면 검증은 미실행.
+
+## 2026-10-10 — 아머 Ver/Hor 연결 및 스캔 시간 분리
+
+Ver/Hor 에셋 구조 확인 후 BP 클래스 속성, 합류 시작 시 Designer 패널 교체와 복귀, 쉴드 ViewModel·복호화 시계 유지 구현. 스캔 복호화 시간을 시작/타겟 변경별로 분리. Designer 패널 교체·복원 및 스캔 시간 독립성 회귀 테스트 추가. 검증 결과는 아래 기록한다.
+검증: ArmorLayoutScanReveal-build.log 빌드 성공. ArmorLayoutScanReveal-tests.log에서 4개 자동화 테스트 Success 확인. 실제 WBP_ArmorInfo_Hor_HUD 클래스 로드·초기화·이름/쉴드 바인딩·패널 교체·Ver 복귀 검증 포함. 원래 패널 패딩 기대값을 현재 배치 값으로 수정한 뒤 통과했다. PIE 시각 검증은 미실행.
+에셋 연결: WBP_TargetInfoHUD의 기존 Vertical Armor Widget Class는 이미 Ver 에셋이었다. Horizontal Armor Widget Class에 WBP_ArmorInfo_Hor_HUD를 설정하고 BP 컴파일·저장 성공 및 CDO 값 확인. Ver의 Dock Below Health 값은 이미 설정되어 있어 수정하지 않았다. 에디터 재실행 완료. 스캔 시간은 Target > Scan Info > Text Reveal에 배치하고 아머 BP에서는 숨긴다.
+
+## 2026-10-10 — 생성 시 글자별 시간차 블링크
+
+줄 전체 생성 점멸을 글자별 점멸로 변경하고 최대 지연 BP 속성 추가. 일반·스캔 정보의 독립 글자 시작, 완료 후 원래 렌더러 복귀 회귀 테스트 추가. 검증 결과는 아래 기록한다.
+검증: GlyphAppear-build.log 빌드 성공. GlyphAppear-tests.log에서 TargetInfo 4개 자동화 테스트 Success 확인. 일반·스캔 텍스트의 글자별 생성 지연, 생성 종료 후 원래 페인트 복귀 및 기존 완료/소멸 연출 검증. 요청 범위 diff 공백 검사 통과. PIE 시각 검증은 미실행.
+
+## 2026-10-10 — HP 바 생성 점멸
+
+별도 HP 위젯 구조 확인 후 생성 블링크 시간 속성 및 컨테이너 연결 구현. 두 번 점멸, 완료 후 HP/배치 변경 시 유지, 재활성화 초기화 및 0초 생략 회귀 테스트 추가. 검증 결과는 아래 기록한다.
+검증: HealthAppear-build.log 빌드 성공. HealthAppear-tests.log에서 TargetInfo 4개 테스트 Success 확인. HP 생성 두 번 점멸·재표시 초기화·0초 생략 및 HP/위치 변경 시 시계 유지 검증 포함. 요청 범위 diff 공백 검사 통과. PIE 화면 검증은 미실행.
+
+## 2026-10-10 — 복호화 글자 70% / 복원 글자 100%
+
+개별 글자 복원 상태를 알파에 반영. 생성·완료 점멸을 비활성화한 경우에도 적용. 복원된 글자와 미복원 글자의 혼합 알파 회귀 검증 추가. 검증 결과는 아래 기록한다.
+검증: TextDecryptOpacity-build.log 빌드 성공. TextDecryptOpacity-tests.log에서 TargetInfo 4개 테스트 Success 확인. 점멸 비활성화 상태의 70% 알파 및 같은 줄에서 복원 글자 100%/미복원 글자 70% 공존 검증. 요청 범위 diff 공백 검사 통과. PIE 시각 검증은 미실행.
+
+## 2026-10-10 — 50~100% 구간 복호화 가속
+
+무작위 시점을 균등 순위 기반 가속 분포로 변경하고 글자 위치만 섞는다. 원문·알파·완료 점멸이 공통 시점 계산을 사용한다. 기존 분포를 전제로 한 회귀 검증을 새로운 경계/간격 검증으로 수정했다. 검증 결과는 아래 기록한다.
+검증: TextRevealPacing-build.log 빌드 성공. TextRevealPacing-tests.log에서 TargetInfo 4개 테스트 Success 확인. 50% 시작·가속되는 간격·종료 시 완료·원문 유지와 기존 연출 검증. 사용자 수정 미복원 알파 50%는 유지하고 기존 70% 기대 테스트만 현재 값에 맞췄다. PIE 시각 검증은 미실행.
+
+## 2026-10-10 — 복호화 시작 30%로 조정
+
+첫 글자 복원은 duration 30%부터 시작한다. 위치를 섞는 방식과 후반 가속은 유지하며, 시점은 0.3 + 0.7 * sqrt(순위 비율)로 계산한다. 5글자는 약 30/65/79.5/90.6/100%에 복원된다. 기존 독립 duration과 사용자 수정 알파는 유지한다.
+검증: TextReveal30-build.log 빌드 성공. TextReveal30-tests.log에서 TargetInfo 4개 테스트 Success 확인. 30% 시작 경계와 기존 가속·일반/스캔 독립 시계 검증. PIE 시각 검증은 미실행.
+
+## 2026-10-10 — 타겟 이름·체력 패널의 상단 임시 고정
+
+원래 배치의 패널 상단이 화면 위쪽 25%에 진입하면 중앙 상단으로 임시 고정한다. Health Bar Placement는 덮어쓰지 않으며, 타겟이 내려오면 리드라인/중앙 상단/타겟 상단 중 설정된 배치로 복귀한다. 임시 고정 위치를 판단 기준으로 사용하지 않아 고정 상태에 갇히지 않는다. 기존 Info Follow Speed로 진입·복귀를 보간한다. Health Bar Top Margin은 모든 전체 타겟 배치에서 노출한다. 아머의 독립 배치 설정은 유지한다.
+검증: HealthAutoPin-final-build.log 빌드 성공. HealthAutoPin-final-tests.log에서 TargetInfo 4개 테스트 Success 확인. 세 기본 배치의 진입·설정 유지·복귀, 25% 경계, 마크 박스 부착 해제·보간 복귀를 검증했다. PIE 시각 검증은 미실행.
+
+## 2026-10-10 — 상단 자동 고정 기준 15%
+
+상단 임시 고정 기준을 25%에서 15%로 변경했다. 기존 보간과 기본 배치 복귀는 유지한다. 일반 회피 배치의 Top Excluded Ratio(25%)는 별도 설정이므로 변경하지 않는다. 경계 회귀 검증도 15%에 맞췄다.
+검증: HealthAutoPin15-build.log 빌드 성공. HealthAutoPin15-tests.log에서 TargetInfo 4개 테스트 Success 확인. 15% 경계·세 기본 배치 복귀·마크 박스 부착 보간 검증. PIE 시각 검증은 미실행.

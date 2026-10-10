@@ -6,6 +6,7 @@
 #include "TerTargetInfoWidget.generated.h"
 
 class UTerTargetInfoComponent;
+class UTerArmorInfoWidget;
 class UProgressBar;
 class UTextBlock;
 class UInputAction;
@@ -13,6 +14,7 @@ class UEnhancedInputComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UCurveFloat;
+class FSlateTextLayout;
 
 // --- 한 행의 원문·순서·시드. 리드라인과 스캔 정보는 서로 다른 복원 시계를 사용한다.
 USTRUCT()
@@ -29,6 +31,9 @@ struct FTerTargetTextLine
     int32 Row = 0;
     bool bMarkerText = false;
     int32 RevealSeed = 0;
+    TArray<float> GlyphAlphas;
+    TSharedPtr<FSlateTextLayout> GlyphLayout;
+    float PaintAlpha = 1.0f;
 };
 
 UENUM(BlueprintType)
@@ -385,17 +390,37 @@ public:
         meta = (ClampMin = "0.1", DisplayName = "Line Thickness"))
     float MarkerThickness = 2.0f;
 
-    // --- 무작위 문자가 최종 원문으로 복원되는 시간(초). 스캔 정보 생성 점멸과 별도로 진행한다.
+    // --- 락온 시작 시 문자를 복호화하는 시간(초). 작을수록 빠르고 0이면 즉시 복원한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Text Reveal",
+        meta = (ClampMin = "0", Units = "s", DisplayName = "Lock On Text Reveal Duration"))
+    float TextRevealDuration = 0.6f;
+
+    // --- 락온 타겟 변경 시 복호화하는 시간(초). 락온 시작 시간과 독립적으로 적용한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Text Reveal",
         meta = (ClampMin = "0", Units = "s"))
-    float TextRevealDuration = 0.6f;
+    float TargetChangeTextRevealDuration = 0.6f;
+
+    // --- 스캔 정보만의 락온 시작 복호화 시간(초). 이름·HP·아머 복호화 시간과 독립적이다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Scan Info|Text Reveal",
+        meta = (ClampMin = "0", Units = "s", EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides))
+    float ScanInfoTextRevealDuration = 0.6f;
+
+    // --- 타겟 변경 시 스캔 정보만 복호화하는 시간(초). 0이면 즉시 복원한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Scan Info|Text Reveal",
+        meta = (ClampMin = "0", Units = "s", EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides))
+    float ScanInfoTargetChangeTextRevealDuration = 0.6f;
+
+    // --- 각 글자가 복원된 순간 두 번 깜빡이는 전체 시간(초). 0이면 점멸을 생략한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Text Reveal",
+        meta = (ClampMin = "0", Units = "s"))
+    float TextCompleteBlinkDuration = 0.16f;
 
     // --- 일반 정보 행의 시작 간격(초). 스캔 정보는 Scan Info > Appear의 랜덤 시작 간격을 쓴다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Text Reveal",
         meta = (ClampMin = "0", Units = "s"))
     float TextRowStartInterval = 0.2f;
 
-    // --- 이름·HP·아머 이름이 생성될 때 깜빡이는 시간(초). 완료 후 문자 복원은 계속 진행한다.
+    // --- 이름·HP·아머 이름의 각 글자가 생성될 때 깜빡이는 시간(초). 복호화와 동시에 진행한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Text Reveal",
         meta = (ClampMin = "0", Units = "s"))
     float TextAppearBlinkDuration = 0.12f;
@@ -404,6 +429,11 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Text Reveal",
         meta = (ClampMin = "0.01", Units = "s"))
     float TextAppearBlinkInterval = 0.04f;
+
+    // --- 글자별 생성 시작을 무작위로 늦출 최대 시간(초). 스캔 정보에도 적용하며 0이면 동시 시작한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Text Reveal",
+        meta = (ClampMin = "0", Units = "s"))
+    float TextAppearGlyphDelay = 0.08f;
 
     // --- BP: 무작위 문자를 교체할 주기. 최종 원문과 실시간 데이터는 별도로 갱신한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Text Reveal",
@@ -414,16 +444,16 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Text Reveal")
     FString TextScrambleCharacters = TEXT("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789%$^&#?");
 
-    // --- 전체 적 이름·체력 위치. 외부 코너 소멸 시작 후 이 배치로 전환한다.
+    // --- 전체 적 이름·체력의 기본 배치. 상단 15%에서는 임시 고정하고 내려오면 이 값으로 복귀한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = SetHealthBarPlacement,
         Category = "Target Info|Target|Health",
         meta = (EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides))
     ETerTargetHealthPlacement HealthBarPlacement = ETerTargetHealthPlacement::LeaderLine;
 
-    // --- 화면 중앙 상단 모드의 위쪽 여백(px).
+    // --- 화면 중앙 상단 및 상단 15% 진입 시 임시 고정 위치의 위쪽 여백(px).
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Health",
         meta = (EditConditionHides, ClampMin = "0",
-            EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget && (HealthBarPlacement == ETerTargetHealthPlacement::ScreenTopCenter)"))
+            EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget"))
     float HealthBarTopMargin = 40.0f;
 
     // --- 적 머리 위 모드에서 적 바운드 상단과 패널 사이 간격(px).
@@ -431,6 +461,11 @@ public:
         meta = (EditConditionHides, ClampMin = "0",
             EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget && (HealthBarPlacement == ETerTargetHealthPlacement::AboveTarget)"))
     float HealthBarHeadGap = 12.0f;
+
+    // --- HP 바 생성 시 두 번 깜빡이는 전체 시간(초). 0이면 생성 점멸을 생략한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Health",
+        meta = (ClampMin = "0", Units = "s", EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides))
+    float HealthAppearBlinkDuration = 0.16f;
 
     // --- 전체 정보 위젯을 가로 리드라인 위/아래에 배치합니다. 위=하단 연결, 아래=상단 연결.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Layout",
@@ -565,9 +600,15 @@ public:
     // --- 독립 기본값을 사용할 아머 WBP 클래스. 미지정이면 기본 C++ 아머 위젯을 사용한다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|HUD|Children",
         meta = (EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides,
-            DisplayName = "Armor Widget Class",
-            ToolTip = "장갑 정보 WBP 클래스. 표시/연출 값은 해당 WBP에서 설정합니다."))
+            DisplayName = "Vertical Armor Widget Class",
+            ToolTip = "리드라인에 표시할 세로 장갑 WBP 클래스. 표시/연출 값은 해당 WBP에서 설정합니다."))
     TSubclassOf<UTerTargetInfoWidget> ArmorWidgetClass;
+
+    // --- 체력바 아래 합류 시 사용할 가로 아머 WBP. 미지정이면 기존 자동 가로 배치를 사용한다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|HUD|Children",
+        meta = (EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides,
+            DisplayName = "Horizontal Armor Widget Class"))
+    TSubclassOf<UTerArmorInfoWidget> HorizontalArmorWidgetClass;
 
     // --- 속성 --------------------------------------------------------------------------------------
     // --- 플레이어 IMC에 연결된 액션. Started에서 전체 HUD를 토글합니다.
@@ -709,6 +750,10 @@ protected:
             Category = "Target Info|Bindings")
     TObjectPtr<UProgressBar> TargetHealth;
 
+    // --- HP 바와 테두리를 함께 점멸할 컨테이너. 없으면 WBP_TargetHPInfoWidget 또는 TargetHealth를 쓴다.
+    UPROPERTY(BlueprintReadOnly, Category = "Target Info|Bindings", meta = (BindWidgetOptional))
+    TObjectPtr<UWidget> TargetHealthPanel;
+
     UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional,
             DisplayName = "Target Health Text",
             ToolTip = "현재 체력과 최대 체력을 표시할 TextBlock입니다."),
@@ -749,6 +794,7 @@ protected:
     void OnTargetInfoChanged(UTerTargetInfoComponent* Target);
 
 private:
+    friend class UTerArmorInfoWidget;
     friend class FTerTargetTextRevealTest;
     friend class FTerTargetPresentationTest;
     friend class FTerTargetArmorDockingTest;
@@ -863,9 +909,20 @@ private:
     void RefreshTargetDistanceText();
     void UpdateTextReveal(float DeltaTime);
     void ResetTextReveal();
+    // --- 타겟·아머 각각의 현재 연출에 맞는 복호화 시간을 선택한다.
+    float GetTextRevealDuration(bool bScanInfo = false) const;
     static FText MakeShieldSummary(const UTerTargetInfoComponent* Target);
     static FString MakeScrambledText(const FString& Text, float Progress,
         const FString& Characters, int32 RevealSeed = 0);
+    // --- 한글 조합·이모지 경계를 보존하며 글자별 복원 시점과 점멸을 계산한다.
+    static TArray<FString> SplitTextCharacters(const FString& Text);
+    // --- 복원 위치는 섞고, 시점은 30~100%에 배분하여 후반으로 갈수록 간격을 줄인다.
+    static TArray<float> GetGlyphRestoreProgress(const TArray<FString>& Letters, int32 Seed);
+    void UpdateGlyphBlink(FTerTargetTextLine& Line, float Age);
+    // --- 원래 TextBlock 배치를 유지하고 글자별 복호화·점멸 알파를 Slate에 적용한다.
+    int32 PaintGlyphText(const FPaintArgs& Args, const FSlateRect& CullingRect,
+        FSlateWindowElementList& DrawElements, int32 LayerId,
+        const FWidgetStyle& Style, bool bParentEnabled) const;
 
     // 리드라인: 연결 모서리 / 방향 / 점 계산
     // --- 연결점을 계산하고 표시 각도·블링크·머티리얼을 갱신한다.
@@ -972,6 +1029,8 @@ private:
     float PlayerAvoidanceElapsed = 0.0f; // 플레이어 외곽 영역 연속 접촉 시간
     bool bAvoidanceMoving = false; // 외곽을 완전히 벗어날 때까지 회피를 이어가는 상태
     bool bInfoFallback = false; // 중앙 상단 대체 HUD 사용 여부
+    bool bHealthAtScreenTop = false; // 원래 패널 위치가 상단 15%에 진입한 임시 고정 상태
+    bool bHealthReturning = false; // 원래 배치로 복귀하는 동안 보간을 유지한다
     FVector2D InfoPositionRatio = FVector2D::ZeroVector; // HUD 크기에 대한 현재 패널 위치 비율
     // HUD가 숨겨져도 토글 입력을 유지하며 NativeDestruct에서 입력 스택을 해제한다.
     UPROPERTY(Transient)

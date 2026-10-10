@@ -2,11 +2,14 @@
 #include "UI/TargetInfo/TerArmorInfoWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/HorizontalBox.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
 #include "Components/Spacer.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Curves/CurveFloat.h"
+#include "UI/TargetInfo/TerArmorInfoViewModel.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerTargetArmorDockingTest, "Ter.UI.TargetInfo.ArmorDocking",
@@ -23,7 +26,9 @@ bool FTerTargetArmorDockingTest::RunTest(const FString& Parameters)
     Armor->ParentHUD = Parent;
     Armor->WidgetTree = NewObject<UWidgetTree>(Armor);
     UVerticalBox* Content = Armor->WidgetTree->ConstructWidget<UVerticalBox>();
-    Armor->WidgetTree->RootWidget = Content;
+    UOverlay* Root = Armor->WidgetTree->ConstructWidget<UOverlay>();
+    Armor->WidgetTree->RootWidget = Root;
+    Root->AddChildToOverlay(Content)->SetPadding(FMargin(2, 3, 4, 5));
     Armor->InfoPanel = Content;
     Armor->ArmorName = Armor->WidgetTree->ConstructWidget<UTextBlock>();
     Armor->ArmorName->SetText(FText::FromString(TEXT("Left Arm")));
@@ -92,6 +97,61 @@ bool FTerTargetArmorDockingTest::RunTest(const FString& Parameters)
         CastChecked<UVerticalBoxSlot>(Armor->ArmorName->Slot)->GetPadding(), FMargin(3, 4, 5, 6));
     Parent->UpdateHealthDocking(Geometry, 1.0f);
     TestEqual(TEXT("Health lift clears when no rows are docked"), Parent->HealthDockLift, 0.0f);
+
+    // 지정한 가로 WBP 패널은 상태를 가진 HUD를 교체하지 않고 레이아웃만 교체한다.
+    UTerArmorInfoWidget* Horizontal = NewObject<UTerArmorInfoWidget>();
+    Horizontal->WidgetTree = NewObject<UWidgetTree>(Horizontal);
+    UHorizontalBox* HorizontalPanel = Horizontal->WidgetTree->ConstructWidget<UHorizontalBox>();
+    Horizontal->WidgetTree->RootWidget = HorizontalPanel;
+    Horizontal->InfoPanel = HorizontalPanel;
+    Horizontal->ArmorName = Horizontal->WidgetTree->ConstructWidget<UTextBlock>();
+    Horizontal->ArmorName->SetMinDesiredWidth(60.0f);
+    Horizontal->ShieldRow = Horizontal->WidgetTree->ConstructWidget<UHorizontalBox>();
+    HorizontalPanel->AddChildToHorizontalBox(Horizontal->ArmorName);
+    HorizontalPanel->AddChildToHorizontalBox(Horizontal->ShieldRow);
+    Armor->HorizontalLayoutClass = UTerArmorInfoWidget::StaticClass();
+    Armor->HorizontalLayout = Horizontal;
+    Armor->ViewModel = NewObject<UTerArmorInfoViewModel>(Armor);
+    Armor->ViewModel->DisplayName = FText::FromString(TEXT("Left Arm"));
+    UTerArmorShieldViewModel* Shield = NewObject<UTerArmorShieldViewModel>(Armor->ViewModel);
+    Shield->Initialize(ETerArmorShieldType::WeakShield);
+    Shield->BreakShield();
+    Shield->AdvanceDissolve(0.1f, 1.0f);
+    Armor->ViewModel->Shields.Add(Shield);
+    Armor->SetInfoText(Armor->ArmorName, Armor->ViewModel->DisplayName, 0);
+    const int32 Seed = Armor->TextLines[0].RevealSeed;
+    const FMargin PanelPadding = CastChecked<UOverlaySlot>(Content->Slot)->GetPadding();
+    Armor->TextRevealElapsed = 0.4f;
+    TestTrue(TEXT("Designer horizontal layout can be activated"), Armor->SetCompactLayout(true));
+    TestTrue(TEXT("Horizontal BP panel is displayed"), Armor->InfoPanel == HorizontalPanel);
+    TestTrue(TEXT("Text animation transfers to the horizontal name"),
+        Armor->TextLines[0].Widget == Horizontal->ArmorName);
+    TestEqual(TEXT("Text seed survives layout switching"), Armor->TextLines[0].RevealSeed, Seed);
+    TestEqual(TEXT("Text clock survives layout switching"), Armor->TextRevealElapsed, 0.4f);
+    TestEqual(TEXT("Broken shield state survives layout switching"), Shield->DissolveAmount, 0.1f);
+    TestTrue(TEXT("The same shield model feeds the horizontal icons"),
+        Armor->ShieldVisuals[0].Model == Shield);
+    TestEqual(TEXT("Horizontal designer name width is preserved"),
+        Horizontal->ArmorName->GetMinDesiredWidth(), 60.0f);
+    TestTrue(TEXT("Designer vertical layout can be restored"), Armor->SetCompactLayout(false));
+    TestTrue(TEXT("Vertical BP panel is restored"), Armor->InfoPanel == Content);
+    TestEqual(TEXT("Outer panel padding is restored"),
+        CastChecked<UOverlaySlot>(Content->Slot)->GetPadding(), PanelPadding);
+
+    UClass* HorizontalClass = LoadClass<UTerArmorInfoWidget>(nullptr,
+        TEXT("/Game/Ter/UI/Hud/TargetInfo/WBP_ArmorInfo_Hor_HUD.WBP_ArmorInfo_Hor_HUD_C"));
+    if (!TestNotNull(TEXT("User horizontal WBP class loads"), HorizontalClass)) return false;
+    UTerArmorInfoWidget* Designed = NewObject<UTerArmorInfoWidget>(GetTransientPackage(),
+        HorizontalClass);
+    TestTrue(TEXT("User horizontal WBP initializes"), Designed->Initialize());
+    TestNotNull(TEXT("User horizontal WBP binds its name"), Designed->ArmorName.Get());
+    TestNotNull(TEXT("User horizontal WBP binds its shield row"), Designed->ShieldRow.Get());
+    Designed->InfoPanel = Designed->WidgetTree->FindWidget(TEXT("InfoContent"));
+    Armor->HorizontalLayout = Designed;
+    TestTrue(TEXT("Actual horizontal WBP layout can be activated"), Armor->SetCompactLayout(true));
+    TestTrue(TEXT("Actual WBP supplies the displayed horizontal panel"),
+        Armor->InfoPanel == Designed->InfoPanel);
+    TestTrue(TEXT("Actual WBP restores the original vertical panel"), Armor->SetCompactLayout(false));
     return true;
 }
 #endif

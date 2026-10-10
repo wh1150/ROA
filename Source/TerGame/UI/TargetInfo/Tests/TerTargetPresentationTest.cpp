@@ -86,6 +86,105 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
     HUD->SetHealthBarPlacement(ETerTargetHealthPlacement::LeaderLine);
     TestFalse(TEXT("Leader placement is not fixed"), HUD->IsHealthInfoFixed());
 
+    // 상단 임시 고정은 설정 enum을 유지하며 내려오면 원래 배치로 보간 복귀한다.
+    UTerArmorInfoWidget* AutoHUD = NewObject<UTerArmorInfoWidget>();
+    AutoHUD->InfoKind = ETerTargetInfoKind::WholeTarget;
+    AutoHUD->LockOnTarget = Target;
+    AutoHUD->InfoPanel = NewObject<UVerticalBox>(AutoHUD);
+    UTextBlock* AutoText = NewObject<UTextBlock>(AutoHUD);
+    AutoText->SetText(FText::FromString(TEXT("Auto Target")));
+    CastChecked<UVerticalBox>(AutoHUD->InfoPanel)->AddChildToVerticalBox(AutoText);
+    const TSharedRef<SWidget> AutoPanel = AutoHUD->InfoPanel->TakeWidget();
+    AutoHUD->InfoPanel->ForceLayoutPrepass();
+    const ETerTargetHealthPlacement Placements[] = { ETerTargetHealthPlacement::LeaderLine,
+        ETerTargetHealthPlacement::AboveTarget, ETerTargetHealthPlacement::ScreenTopCenter };
+    for (ETerTargetHealthPlacement Placement : Placements)
+    {
+        AutoHUD->ResetMarkerAnimation();
+        AutoHUD->MarkerPhase = ETerTargetMarkerPhase::Settled;
+        AutoHUD->SetHealthBarPlacement(Placement);
+        AutoHUD->ScreenBounds = FBox2D(FVector2D(100, 450), FVector2D(400, 650));
+        AutoHUD->bHasInfoPosition = false;
+        AutoHUD->UpdateInfoPlacement(Geometry, 10.0f);
+        const FVector2D Original = AutoHUD->InfoPositionRatio * Geometry.GetLocalSize();
+        AutoHUD->ScreenBounds = FBox2D(FVector2D(100, 100), FVector2D(400, 300));
+        AutoHUD->UpdateInfoPlacement(Geometry, 0.0f);
+        TestTrue(TEXT("Automatic pin preserves configured placement"),
+            AutoHUD->HealthBarPlacement == Placement);
+        TestTrue(TEXT("Upper fifteen percent uses fixed screen-top placement"),
+            AutoHUD->IsHealthInfoFixed());
+        TestTrue(TEXT("Zero delta preserves position on automatic pin"),
+            (AutoHUD->InfoPositionRatio * Geometry.GetLocalSize()).Equals(Original, 0.01f));
+        AutoHUD->UpdateInfoPlacement(Geometry, 0.05f);
+        const FVector2D AutoGoal((1000.0 - AutoHUD->InfoPanel->GetDesiredSize().X) * 0.5,
+            AutoHUD->HealthBarTopMargin);
+        const FVector2D AutoStep = AutoHUD->InfoPositionRatio * Geometry.GetLocalSize();
+        if (Placement != ETerTargetHealthPlacement::ScreenTopCenter)
+        {
+            TestTrue(TEXT("Automatic pin interpolates toward screen top"),
+                FVector2D::Distance(AutoStep, AutoGoal) < FVector2D::Distance(Original, AutoGoal)
+                && !AutoStep.Equals(AutoGoal, 0.01));
+        }
+        AutoHUD->UpdateInfoPlacement(Geometry, 10.0f);
+        TestTrue(TEXT("Automatic pin reaches screen-top goal"),
+            (AutoHUD->InfoPositionRatio * Geometry.GetLocalSize()).Equals(AutoGoal, 0.01f));
+        AutoHUD->ScreenBounds = FBox2D(FVector2D(100, 450), FVector2D(400, 650));
+        AutoHUD->UpdateInfoPlacement(Geometry, 0.0f);
+        TestFalse(TEXT("Returning target releases automatic pin"), AutoHUD->bHealthAtScreenTop);
+        TestTrue(TEXT("Return keeps original placement setting"),
+            AutoHUD->HealthBarPlacement == Placement);
+        TestTrue(TEXT("Return begins at the current position"),
+            (AutoHUD->InfoPositionRatio * Geometry.GetLocalSize()).Equals(AutoGoal, 0.01f));
+        AutoHUD->UpdateInfoPlacement(Geometry, 0.05f);
+        const FVector2D ReturnStep = AutoHUD->InfoPositionRatio * Geometry.GetLocalSize();
+        if (Placement != ETerTargetHealthPlacement::ScreenTopCenter)
+        {
+            TestTrue(TEXT("Return interpolates downward without snapping"),
+                ReturnStep.Y > AutoGoal.Y && ReturnStep.Y < Original.Y);
+        }
+        AutoHUD->UpdateInfoPlacement(Geometry, 10.0f);
+        if (Placement == ETerTargetHealthPlacement::LeaderLine)
+        {
+            TestFalse(TEXT("Leader placement resumes after temporary pin"),
+                AutoHUD->IsHealthInfoFixed());
+        }
+        else
+        {
+            TestTrue(TEXT("Configured fixed placement resumes after temporary pin"),
+                (AutoHUD->InfoPositionRatio * Geometry.GetLocalSize()).Equals(Original, 0.01f));
+        }
+    }
+    AutoHUD->SetHealthBarPlacement(ETerTargetHealthPlacement::AboveTarget);
+    const double Threshold = 800.0 * 0.15 + AutoHUD->InfoPanel->GetDesiredSize().Y
+        + AutoHUD->HealthBarHeadGap;
+    AutoHUD->ScreenBounds = FBox2D(FVector2D(100, Threshold), FVector2D(400, Threshold + 200));
+    AutoHUD->UpdateInfoPlacement(Geometry, 10.0f);
+    TestFalse(TEXT("Exactly fifteen percent stays in configured mode"),
+        AutoHUD->bHealthAtScreenTop);
+    AutoHUD->ScreenBounds.Min.Y -= 1.0;
+    AutoHUD->UpdateInfoPlacement(Geometry, 0.0f);
+    TestTrue(TEXT("Above fifteen percent enters automatic pin"), AutoHUD->bHealthAtScreenTop);
+
+    AutoHUD->SetTargetPresentation(Settings);
+    AutoHUD->SetHealthBarPlacement(ETerTargetHealthPlacement::LeaderLine);
+    AutoHUD->MarkerPhase = ETerTargetMarkerPhase::Hold;
+    AutoHUD->MarkerExpansion = 1.0f;
+    AutoHUD->ScreenBounds = FBox2D(FVector2D(100, 450), FVector2D(400, 650));
+    AutoHUD->UpdateInfoPlacement(Geometry, 10.0f);
+    const FVector2D AttachedGoal = AutoHUD->InfoPositionRatio * Geometry.GetLocalSize();
+    AutoHUD->ScreenBounds = FBox2D(FVector2D(100, 100), FVector2D(400, 300));
+    AutoHUD->UpdateInfoPlacement(Geometry, 10.0f);
+    TestFalse(TEXT("Temporary pin releases marker attachment"), AutoHUD->IsInfoAttached());
+    const FVector2D PinnedPosition = AutoHUD->InfoPositionRatio * Geometry.GetLocalSize();
+    AutoHUD->ScreenBounds = FBox2D(FVector2D(100, 450), FVector2D(400, 650));
+    AutoHUD->UpdateInfoPlacement(Geometry, 0.05f);
+    const FVector2D AttachedStep = AutoHUD->InfoPositionRatio * Geometry.GetLocalSize();
+    TestTrue(TEXT("Marker attachment returns without snapping"), AutoHUD->IsInfoAttached()
+        && AttachedStep.Y > PinnedPosition.Y && AttachedStep.Y < AttachedGoal.Y);
+    AutoHUD->UpdateInfoPlacement(Geometry, 10.0f);
+    TestTrue(TEXT("Marker attachment reaches its original goal"),
+        (AutoHUD->InfoPositionRatio * Geometry.GetLocalSize()).Equals(AttachedGoal, 0.01f));
+
     // 타겟의 설정 변경은 아머의 독립 시간·설정과 기존 인스턴스를 유지한다.
     UTerArmorInfoWidget* Armor = NewObject<UTerArmorInfoWidget>();
     Armor->ParentHUD = HUD;

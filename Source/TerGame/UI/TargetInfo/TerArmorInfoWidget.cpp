@@ -87,6 +87,7 @@ void UTerArmorInfoWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
 
 bool UTerArmorInfoWidget::SetCompactLayout(bool bCompact)
 {
+    if (HorizontalLayoutClass || bHorizontalLayoutActive) return SetDesignedLayout(bCompact);
     UVerticalBox* Content = Cast<UVerticalBox>(InfoPanel);
     if (!Content || !ArmorName || !ShieldRow || !WidgetTree) return false;
     if (bCompact)
@@ -131,6 +132,76 @@ bool UTerArmorInfoWidget::SetCompactLayout(bool bCompact)
     }
     InfoPanel->ForceLayoutPrepass();
     return true;
+}
+
+bool UTerArmorInfoWidget::SetDesignedLayout(bool bHorizontal)
+{
+    if (bHorizontal == bHorizontalLayoutActive) return true;
+    UOverlay* Host = InfoPanel ? Cast<UOverlay>(InfoPanel->GetParent()) : nullptr;
+    UOverlaySlot* PreviousSlot = InfoPanel ? Cast<UOverlaySlot>(InfoPanel->Slot) : nullptr;
+    if (!Host || !PreviousSlot || !ArmorName || !ShieldRow) return false;
+    if (bHorizontal && !HorizontalLayout)
+    {
+        // 템플릿 WBP는 화면에 등록하지 않는다. 마커·연출·쉴드 모델은 원래 HUD가 담당한다.
+        HorizontalLayout = CreateWidget<UTerArmorInfoWidget>(
+            GetOwningPlayer(), HorizontalLayoutClass);
+        if (!HorizontalLayout || !HorizontalLayout->WidgetTree) return false;
+        HorizontalLayout->InfoPanel = HorizontalLayout->WidgetTree->FindWidget(TEXT("InfoContent"));
+        if (!HorizontalLayout->InfoPanel || !HorizontalLayout->ArmorName
+            || !HorizontalLayout->ShieldRow)
+        {
+            HorizontalLayout = nullptr;
+            return false;
+        }
+    }
+    UWidget* NextPanel = bHorizontal ? HorizontalLayout->InfoPanel.Get() : VerticalInfoPanel.Get();
+    if (!NextPanel) return false;
+    if (bHorizontal)
+    {
+        VerticalInfoPanel = InfoPanel;
+        VerticalArmorName = ArmorName;
+        VerticalShieldRow = ShieldRow;
+    }
+    const FWidgetTransform Transform = InfoPanel->GetRenderTransform();
+    const ESlateVisibility PanelVisibility = InfoPanel->GetVisibility();
+    const float Opacity = InfoPanel->GetRenderOpacity();
+    const FMargin PanelPadding = PreviousSlot->GetPadding();
+    const EHorizontalAlignment Horizontal = PreviousSlot->GetHorizontalAlignment();
+    const EVerticalAlignment Vertical = PreviousSlot->GetVerticalAlignment();
+    const FVector2D Pivot = InfoPanel->GetRenderTransformPivot();
+    UTextBlock* PreviousName = ArmorName;
+    InfoPanel->RemoveFromParent();
+    NextPanel->RemoveFromParent();
+    InfoPanel = NextPanel;
+    ArmorName = bHorizontal ? HorizontalLayout->ArmorName : VerticalArmorName;
+    ShieldRow = bHorizontal ? HorizontalLayout->ShieldRow : VerticalShieldRow;
+    UOverlaySlot* PanelSlot = Host->AddChildToOverlay(InfoPanel);
+    PanelSlot->SetPadding(PanelPadding);
+    PanelSlot->SetHorizontalAlignment(Horizontal);
+    PanelSlot->SetVerticalAlignment(Vertical);
+    InfoPanel->SetRenderTransform(Transform);
+    InfoPanel->SetRenderTransformPivot(Pivot);
+    InfoPanel->SetVisibility(PanelVisibility);
+    InfoPanel->SetRenderOpacity(Opacity);
+    bHorizontalLayoutActive = bHorizontal;
+    // 복호화 시드와 진행 시계를 보존하여 레이아웃 교체가 타이포그래피를 재시작하지 않는다.
+    for (FTerTargetTextLine& Line : TextLines)
+    {
+        if (Line.Widget != PreviousName) continue;
+        ArmorName->SetText(PreviousName->GetText());
+        Line.Widget = ArmorName;
+        Line.GlyphLayout.Reset();
+    }
+    if (ViewModel) HandleModelChanged(ViewModel, {});
+    LastTextShuffleStep = INDEX_NONE;
+    UpdateTextReveal(0.0f);
+    ForceLayoutPrepass();
+    return true;
+}
+
+const UTerArmorInfoWidget* UTerArmorInfoWidget::GetShieldAppearance() const
+{
+    return bHorizontalLayoutActive && HorizontalLayout ? HorizontalLayout.Get() : this;
 }
 
 void UTerArmorInfoWidget::HandleInfoChanged()
@@ -187,6 +258,7 @@ void UTerArmorInfoWidget::RebuildShieldImages()
     ClearShieldBindings();
     if (!ShieldRow || !ViewModel || !WidgetTree) return;
     ShieldRow->ClearChildren();
+    const UTerArmorInfoWidget* Appearance = GetShieldAppearance();
     const auto Changed = INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateUObject(
         this, &ThisClass::HandleModelChanged);
     for (UTerArmorShieldViewModel* Model : ViewModel->Shields)
@@ -194,21 +266,21 @@ void UTerArmorInfoWidget::RebuildShieldImages()
         if (!IsValid(Model)) continue;
         // BP 기본값을 모델에 반영하여 이미지와 머티리얼이 같은 색상을 사용한다.
         const FLinearColor& Color = Model->ArmorType == ETerArmorShieldType::SkillShield
-            ? SkillShieldColor : Model->ArmorType == ETerArmorShieldType::HardShield
-            ? HardShieldColor : WeakShieldColor;
+            ? Appearance->SkillShieldColor : Model->ArmorType == ETerArmorShieldType::HardShield
+            ? Appearance->HardShieldColor : Appearance->WeakShieldColor;
         Model->SetShieldColor(Color);
         FTerArmorShieldVisual& Visual = ShieldVisuals.AddDefaulted_GetRef();
         Visual.Model = Model;
         Visual.Image = WidgetTree->ConstructWidget<UImage>();
         USizeBox* Size = WidgetTree->ConstructWidget<USizeBox>();
-        Size->SetWidthOverride(FMath::Max(1.0, ShieldIconSize.X));
-        Size->SetHeightOverride(FMath::Max(1.0, ShieldIconSize.Y));
+        Size->SetWidthOverride(FMath::Max(1.0, Appearance->ShieldIconSize.X));
+        Size->SetHeightOverride(FMath::Max(1.0, Appearance->ShieldIconSize.Y));
         Size->AddChild(Visual.Image);
         ShieldRow->AddChildToHorizontalBox(Size)->SetPadding(
-            FMargin(FMath::Max(0.0f, ShieldIconGap) * 0.5f, 0.0f));
-        if (ShieldMaterial)
+            FMargin(FMath::Max(0.0f, Appearance->ShieldIconGap) * 0.5f, 0.0f));
+        if (Appearance->ShieldMaterial)
         {
-            Visual.Material = UMaterialInstanceDynamic::Create(ShieldMaterial, this);
+            Visual.Material = UMaterialInstanceDynamic::Create(Appearance->ShieldMaterial, this);
             Visual.Image->SetBrushFromMaterial(Visual.Material);
         }
         Model->AddFieldValueChangedDelegate(
@@ -224,10 +296,12 @@ void UTerArmorInfoWidget::RebuildShieldImages()
 void UTerArmorInfoWidget::RefreshShieldImage(FTerArmorShieldVisual& Visual)
 {
     if (!Visual.Model || !Visual.Image) return;
-    UTexture2D* Texture = Visual.Model->bBroken ? BrokenShieldImage : IntactShieldImage;
+    const UTerArmorInfoWidget* Appearance = GetShieldAppearance();
+    UTexture2D* Texture = Visual.Model->bBroken
+        ? Appearance->BrokenShieldImage : Appearance->IntactShieldImage;
     if (!Texture)
     {
-        Texture = IntactShieldImage;
+        Texture = Appearance->IntactShieldImage;
     }
     if (Visual.Material)
     {

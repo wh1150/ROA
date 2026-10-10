@@ -1,8 +1,13 @@
 #include "Misc/AutomationTest.h"
+#include "Components/ProgressBar.h"
 #include "UI/TargetInfo/TerArmorInfoWidget.h"
 #include "UI/TargetInfo/TerTargetInfoComponent.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
+#include "Framework/Text/SlateTextLayout.h"
+#include "Input/HittestGrid.h"
+#include "Rendering/DrawElements.h"
+#include "Types/PaintArgs.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerTargetTextRevealTest, "Ter.UI.TargetInfo.TextReveal",
@@ -63,15 +68,39 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
         UTerTargetInfoWidget::MakeScrambledText(TEXT("ENEMY"), 0, TEXT("X")), TEXT("XXXXX"));
     TestEqual(TEXT("Spaces survive scrambling"),
         UTerTargetInfoWidget::MakeScrambledText(TEXT("A B"), 0, TEXT("X")), TEXT("X X"));
-    TestEqual(TEXT("Korean and emoji resolve as complete characters"),
-        UTerTargetInfoWidget::MakeScrambledText(TEXT("눈🙂"), 0.5f, TEXT("X")), TEXT("눈X"));
+    const FString Korean = UTerTargetInfoWidget::MakeScrambledText(TEXT("눈🙂"), 0.5f, TEXT("X"));
+    TestTrue(TEXT("Korean and emoji resolve as complete characters"),
+        Korean == TEXT("눈X") || Korean == TEXT("X🙂"));
     TestEqual(TEXT("Empty palette remains usable"),
         UTerTargetInfoWidget::MakeScrambledText(TEXT("ENEMY"), 0, TEXT("")), TEXT("?????"));
 
-    TestEqual(TEXT("A later character resolves before earlier positions"),
-        UTerTargetInfoWidget::MakeScrambledText(TEXT("ENEMY"), 0.4f, TEXT("X")), TEXT("EXXXY"));
-    TestEqual(TEXT("Resolved positions remain correct at a later time"),
-        UTerTargetInfoWidget::MakeScrambledText(TEXT("ENEMY"), 0.8f, TEXT("X")), TEXT("ENXXY"));
+    TestEqual(TEXT("No characters restore before thirty percent"),
+        UTerTargetInfoWidget::MakeScrambledText(TEXT("ENEMY"), 0.29f, TEXT("X")), TEXT("XXXXX"));
+    const TArray<float> RestoreTimes = UTerTargetInfoWidget::GetGlyphRestoreProgress(
+        UTerTargetInfoWidget::SplitTextCharacters(TEXT("ENEMY")), 0);
+    TArray<float> SortedTimes = RestoreTimes;
+    SortedTimes.Sort();
+    TestEqual(TEXT("First character restores at thirty percent"), SortedTimes[0], 0.3f);
+    TestEqual(TEXT("Last character restores at the end"), SortedTimes.Last(), 1.0f);
+    for (int32 Index = 2; Index < SortedTimes.Num(); ++Index)
+    {
+        TestTrue(TEXT("Restoration intervals get shorter towards the end"),
+            SortedTimes[Index] - SortedTimes[Index - 1]
+            < SortedTimes[Index - 1] - SortedTimes[Index - 2]);
+    }
+    const FString Half = UTerTargetInfoWidget::MakeScrambledText(TEXT("ENEMY"), 0.5f, TEXT("X"));
+    int32 RestoredCount = 0;
+    for (TCHAR Character : Half) RestoredCount += Character != TEXT('X') ? 1 : 0;
+    TestEqual(TEXT("Only one character restores at halfway"), RestoredCount, 1);
+    const FString Later = UTerTargetInfoWidget::MakeScrambledText(TEXT("ENEMY"), 0.94f, TEXT("X"));
+    RestoredCount = 0;
+    for (int32 Index = 0; Index < Later.Len(); ++Index)
+    {
+        RestoredCount += Later[Index] != TEXT('X') ? 1 : 0;
+        if (Half[Index] != TEXT('X')) TestEqual(TEXT("Restored glyph stays correct"),
+            Later[Index], Half[Index]);
+    }
+    TestEqual(TEXT("More characters restore near the end"), RestoredCount, 4);
     TestEqual(TEXT("Complete text uses the original spelling"),
         UTerTargetInfoWidget::MakeScrambledText(TEXT("Enemy"), 1, TEXT("X")), TEXT("Enemy"));
 
@@ -80,9 +109,28 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     Widget->InfoPanel = NewObject<UVerticalBox>(Widget);
     Widget->InfoRevealPhase = UTerTargetInfoWidget::EInfoRevealPhase::Complete;
     Widget->bTargetInfoEnabled = true;
+    Widget->TextCompleteBlinkDuration = 0.0f;
     Widget->TextRevealDuration = 1.0f;
+    Widget->TargetChangeTextRevealDuration = 0.2f;
+    Widget->ScanInfoTextRevealDuration = 0.1f;
+    Widget->ScanInfoTargetChangeTextRevealDuration = 0.05f;
+    TestEqual(TEXT("Initial scan reveal is independent of normal text"),
+        Widget->GetTextRevealDuration(true), 0.1f);
+    TestEqual(TEXT("Initial lock-on uses its own reveal duration"),
+        Widget->GetTextRevealDuration(), 1.0f);
+    Widget->bTargetChangeAnimation = true;
+    TestEqual(TEXT("Target change scan reveal uses its own duration"),
+        Widget->GetTextRevealDuration(true), 0.05f);
+    TestEqual(TEXT("Target changes use their independent reveal duration"),
+        Widget->GetTextRevealDuration(), 0.2f);
+    Widget->TargetChangeTextRevealDuration = -1.0f;
+    TestEqual(TEXT("Negative target change duration resolves immediately"),
+        Widget->GetTextRevealDuration(), 0.0f);
+    Widget->TargetChangeTextRevealDuration = 0.2f;
+    Widget->bTargetChangeAnimation = false;
     Widget->TextRowStartInterval = 0.3f;
     Widget->TextAppearBlinkDuration = 0.0f;
+    Widget->TextAppearGlyphDelay = 0.0f;
     Widget->TextScrambleCharacters = TEXT("X");
     UTextBlock* First = NewObject<UTextBlock>(Widget);
     UTextBlock* Second = NewObject<UTextBlock>(Widget);
@@ -95,26 +143,115 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     Widget->SetInfoText(Second, FText::FromString(TEXT("SHIELD")), 1);
     Widget->UpdateTextReveal(0);
     TestEqual(TEXT("First line starts scrambled"), First->GetText().ToString(), TEXT("XXXXX"));
+    TestEqual(TEXT("Unresolved glyphs start at fifty percent opacity"),
+        Widget->TextLines[0].GlyphAlphas[0], 0.5f);
     Widget->TextAppearBlinkDuration = 0.12f;
     Widget->TextRevealElapsed = 0.035f;
     Widget->UpdateTextReveal(0.0f);
     TestEqual(TEXT("Normal information text also blinks off"), First->GetRenderOpacity(), 0.0f);
     Widget->TextRevealElapsed = 0.065f;
     Widget->UpdateTextReveal(0.0f);
-    TestEqual(TEXT("Normal information text lights again"), First->GetRenderOpacity(), 1.0f);
+    TestEqual(TEXT("Normal information text lights again at unresolved opacity"),
+        Widget->TextLines[0].GlyphAlphas[0], 0.5f);
+    Widget->TextAppearGlyphDelay = 0.08f;
+    FRandomStream AppearRandom(Widget->TextLines[0].RevealSeed ^ 0x45A1);
+    TArray<float> AppearDelays;
+    for (int32 Index = 0; Index < 5; ++Index)
+    {
+        AppearDelays.Add(AppearRandom.FRand() * Widget->TextAppearGlyphDelay);
+    }
+    int32 Earliest = 0;
+    int32 Latest = 0;
+    for (int32 Index = 1; Index < AppearDelays.Num(); ++Index)
+    {
+        if (AppearDelays[Index] < AppearDelays[Earliest]) Earliest = Index;
+        if (AppearDelays[Index] > AppearDelays[Latest]) Latest = Index;
+    }
+    Widget->TextRevealElapsed = AppearDelays[Earliest];
+    Widget->UpdateTextReveal(0.0f);
+    TestEqual(TEXT("Earliest appearing character lights independently"),
+        Widget->TextLines[0].GlyphAlphas[Earliest], 0.5f);
+    TestEqual(TEXT("Later appearing character still waits"),
+        Widget->TextLines[0].GlyphAlphas[Latest], 0.0f);
+    TestTrue(TEXT("Appearance uses glyph painting without completion blink"),
+        Widget->TextLines[0].GlyphLayout.IsValid());
+    Widget->TextRevealElapsed = 1.0f;
+    Widget->UpdateTextReveal(0.0f);
+    TestFalse(TEXT("Decryption finishes back on the original text renderer"),
+        Widget->TextLines[0].GlyphLayout.IsValid());
+    TestEqual(TEXT("Appearance finishes fully visible"), First->GetRenderOpacity(), 1.0f);
+    Widget->TextAppearGlyphDelay = 0.0f;
     Widget->TextRevealElapsed = 0.0f;
     Widget->TextAppearBlinkDuration = 0.0f;
     TestEqual(TEXT("Second line waits for its own delay"), Second->GetRenderOpacity(), 0.0f);
     Widget->UpdateTextReveal(0.4f);
-    TestEqual(TEXT("Second begins before first completes"), Second->GetRenderOpacity(), 1.0f);
+    TestEqual(TEXT("Second begins before first completes"), Widget->TextLines[1].PaintAlpha, 1.0f);
     TestEqual(TEXT("First still resolving during second line"),
-        First->GetText().ToString(), TEXT("EXXXY"));
+        First->GetText().ToString(), Half);
+    int32 FirstIndex = 0;
+    int32 LastIndex = 0;
+    for (int32 Index = 0; Index < RestoreTimes.Num(); ++Index)
+    {
+        if (RestoreTimes[Index] == 0.3f) FirstIndex = Index;
+        if (RestoreTimes[Index] == 1.0f) LastIndex = Index;
+    }
+    Widget->TextRevealElapsed = 0.75f;
+    Widget->UpdateTextReveal(0.0f);
+    TestEqual(TEXT("Restored characters become fully opaque before the row completes"),
+        Widget->TextLines[0].GlyphAlphas[FirstIndex], 1.0f);
+    TestEqual(TEXT("Other characters remain translucent until individually restored"),
+        Widget->TextLines[0].GlyphAlphas[LastIndex], 0.5f);
+    Widget->TextRevealElapsed = 0.4f;
+    Widget->bTargetChangeAnimation = true;
+    Widget->UpdateTextReveal(0.0f);
+    TestEqual(TEXT("Target change finishes with its shorter duration"),
+        First->GetText().ToString(), TEXT("ENEMY"));
+    Widget->bTargetChangeAnimation = false;
+    Widget->LastTextShuffleStep = INDEX_NONE;
+    Widget->UpdateTextReveal(0.0f);
+    TestEqual(TEXT("Initial lock-on keeps the independently slower duration"),
+        First->GetText().ToString(), Half);
     Widget->SetInfoText(First, FText::FromString(TEXT("ALIEN")), 0);
     TestEqual(TEXT("Live updates preserve elapsed time"), Widget->TextRevealElapsed, 0.4f);
     Widget->UpdateTextReveal(1.0f);
     TestEqual(TEXT("Completion uses the latest original text"),
         First->GetText().ToString(), TEXT("ALIEN"));
     TestEqual(TEXT("All delayed rows finish"), Second->GetText().ToString(), TEXT("SHIELD"));
+    Widget->TextCompleteBlinkDuration = 0.16f;
+    const float FirstRestoreAt = UTerTargetInfoWidget::GetGlyphRestoreProgress(
+        Widget->SplitTextCharacters(TEXT("ALIEN")), Widget->TextLines[0].RevealSeed)[0];
+    Widget->TextRevealElapsed = FirstRestoreAt + Widget->TextCompleteBlinkDuration * 0.25f;
+    Widget->UpdateTextReveal(0.0f);
+    TestTrue(TEXT("Restored glyph blinks off"), Widget->TextLines[0].GlyphAlphas[0] < 0.001f);
+    TestTrue(TEXT("Other glyphs retain their independent opacity"),
+        !FMath::IsNearlyEqual(Widget->TextLines[0].GlyphAlphas[0],
+            Widget->TextLines[0].GlyphAlphas[1]));
+    TestEqual(TEXT("Korean and emoji retain two grapheme boundaries"),
+        Widget->SplitTextCharacters(TEXT("눈🙂")).Num(), 2);
+    TestTrue(TEXT("Native glyph layout replaces painting only while blinking"),
+        Widget->TextLines[0].GlyphLayout.IsValid());
+    FHittestGrid HitTestGrid;
+    FSlateWindowElementList Elements(nullptr);
+    const FPaintArgs PaintArgs(&Panel.Get(), HitTestGrid, FVector2D::ZeroVector, 0.0, 0.0f);
+    Widget->PaintGlyphText(PaintArgs, FSlateRect(0, 0, 1000, 1000), Elements,
+        0, FWidgetStyle(), true);
+    TestEqual(TEXT("Glyph painting builds the native text layout"),
+        Widget->TextLines[0].GlyphLayout->GetLineModels().Num(), 1);
+    TestTrue(TEXT("Restored letter remains correct during its blink"),
+        First->GetText().ToString().StartsWith(TEXT("A")));
+    Widget->TextRevealElapsed += Widget->TextCompleteBlinkDuration * 0.25f;
+    Widget->UpdateTextReveal(0.0f);
+    TestTrue(TEXT("Restored glyph lights between pulses"),
+        Widget->TextLines[0].GlyphAlphas[0] > 0.999f);
+    Widget->TextRevealElapsed += Widget->TextCompleteBlinkDuration * 0.25f;
+    Widget->UpdateTextReveal(0.0f);
+    TestTrue(TEXT("Restored glyph has a second off pulse"),
+        Widget->TextLines[0].GlyphAlphas[0] < 0.001f);
+    Widget->TextRevealElapsed = 1.0f + Widget->TextCompleteBlinkDuration;
+    Widget->UpdateTextReveal(0.0f);
+    TestFalse(TEXT("Finished glyph animation returns to the original TextBlock"),
+        Widget->TextLines[0].GlyphLayout.IsValid());
+    TestTrue(TEXT("Completed row returns to full opacity"), First->GetRenderOpacity() > 0.999f);
     Widget->ResetTextReveal();
     TestEqual(TEXT("Reactivation clears the text clock"), Widget->TextRevealElapsed, 0.0f);
     TestEqual(TEXT("Reactivation hides the later row"), Second->GetRenderOpacity(), 0.0f);
@@ -130,7 +267,9 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
 
     // 네모 옆 텍스트는 리드라인 표시를 기다리지 않고 네모 단계에서만 재생한다.
     Widget->InfoKind = ETerTargetInfoKind::WholeTarget;
+    Widget->TextCompleteBlinkDuration = 0.0f;
     Widget->TextRevealDuration = 1.0f;
+    Widget->ScanInfoTextRevealDuration = 1.0f;
     Widget->InfoRevealPhase = UTerTargetInfoWidget::EInfoRevealPhase::Waiting;
     Widget->MarkerInfoPanel = NewObject<UVerticalBox>(Widget);
     UTextBlock* MarkerText = NewObject<UTextBlock>(Widget);
@@ -163,6 +302,21 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Forming square starts temporary information"), Widget->bMarkerTextStarted);
     TestEqual(TEXT("Marker text starts before the leader"),
         MarkerText->GetText().ToString(), TEXT("XXXXX"));
+    Widget->TextAppearGlyphDelay = 0.08f;
+    Widget->MarkerTextElapsed = AppearDelays[Earliest];
+    Widget->UpdateTextReveal(0.0f);
+    TestEqual(TEXT("Scan information also staggers character appearance"),
+        Widget->TextLines.Last().GlyphAlphas[Latest], 0.0f);
+    TestEqual(TEXT("First scan character appears independently"),
+        Widget->TextLines.Last().GlyphAlphas[Earliest], 0.5f);
+    Widget->TextAppearGlyphDelay = 0.0f;
+    Widget->ScanInfoTextRevealDuration = 0.1f;
+    Widget->MarkerTextElapsed = 0.2f;
+    Widget->UpdateTextReveal(0.0f);
+    TestEqual(TEXT("Short scan duration finishes while normal text duration stays long"),
+        MarkerText->GetText().ToString(), TEXT("ENEMY"));
+    Widget->ScanInfoTextRevealDuration = 1.0f;
+    Widget->LastMarkerTextShuffleStep = INDEX_NONE;
     TestFalse(TEXT("Leader text still waits"), Widget->bTextRevealStarted);
     Widget->MarkerTextElapsed = 0.035f;
     Widget->UpdateTextReveal(0.0f);
@@ -171,11 +325,11 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     Widget->MarkerTextElapsed = 0.065f;
     Widget->UpdateTextReveal(0.0f);
     TestEqual(TEXT("Actual scan text lights again while appearing"),
-        MarkerText->GetRenderOpacity(), 1.0f);
+        Widget->TextLines.Last().GlyphAlphas[0], 0.5f);
     Widget->MarkerTextElapsed = 0.0f;
     Widget->UpdateTextReveal(0.4f);
     TestEqual(TEXT("Marker text resolves on its own clock"),
-        MarkerText->GetText().ToString(), TEXT("EXXXY"));
+        MarkerText->GetText().ToString(), Half);
     Widget->MarkerPhase = ETerTargetMarkerPhase::Shrink;
     Widget->UpdateMarkerInfo();
     Widget->ScanInfoDisappearElapsed = 0.035f;
@@ -187,7 +341,7 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     Widget->ScanInfoDisappearElapsed = 0.065f;
     Widget->UpdateTextReveal(0.0f);
     TestTrue(TEXT("Actual scan text lights again before disappearing"),
-        MarkerText->GetRenderOpacity() > 0.0f);
+        Widget->TextLines.Last().PaintAlpha > 0.0f);
     Widget->MarkerPhase = ETerTargetMarkerPhase::Settled;
     Widget->UpdateMarkerInfo();
     TestTrue(TEXT("Settled marker keeps pending scan row animation visible"),
@@ -204,6 +358,38 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
         Widget->TextLines.Last().Row, 2);
     TestFalse(TEXT("Reused text updates its animation clock ownership"),
         Widget->TextLines.Last().bMarkerText);
+    UTerArmorInfoWidget* HealthHUD = NewObject<UTerArmorInfoWidget>();
+    HealthHUD->InfoKind = ETerTargetInfoKind::WholeTarget;
+    UVerticalBox* HealthContent = NewObject<UVerticalBox>(HealthHUD);
+    UProgressBar* HealthBar = NewObject<UProgressBar>(HealthHUD);
+    HealthContent->AddChildToVerticalBox(HealthBar);
+    HealthHUD->InfoPanel = HealthContent;
+    HealthHUD->TargetHealthPanel = HealthBar;
+    const TSharedRef<SWidget> HealthSlate = HealthContent->TakeWidget();
+    HealthHUD->bTargetInfoEnabled = true;
+    HealthHUD->InfoRevealPhase = UTerTargetInfoWidget::EInfoRevealPhase::Complete;
+    HealthHUD->UpdateTextReveal(0.0f);
+    HealthHUD->UpdateTextReveal(0.04f);
+    TestTrue(TEXT("Health appearance has its first off pulse"),
+        HealthBar->GetRenderOpacity() < 0.001f);
+    HealthHUD->UpdateTextReveal(0.04f);
+    TestTrue(TEXT("Health appearance lights between pulses"),
+        HealthBar->GetRenderOpacity() > 0.999f);
+    HealthHUD->UpdateTextReveal(0.04f);
+    TestTrue(TEXT("Health appearance has its second off pulse"),
+        HealthBar->GetRenderOpacity() < 0.001f);
+    HealthHUD->UpdateTextReveal(0.04f);
+    HealthBar->SetPercent(0.5f);
+    HealthHUD->SetHealthBarPlacement(ETerTargetHealthPlacement::AboveTarget);
+    HealthHUD->UpdateTextReveal(0.0f);
+    TestTrue(TEXT("HP updates and movement do not restart appearance"),
+        HealthBar->GetRenderOpacity() > 0.999f);
+    HealthHUD->ResetTextReveal();
+    TestEqual(TEXT("New activation resets health visibility"), HealthBar->GetRenderOpacity(), 0.0f);
+    HealthHUD->HealthAppearBlinkDuration = 0.0f;
+    HealthHUD->UpdateTextReveal(0.0f);
+    TestTrue(TEXT("Zero health blink duration shows the bar immediately"),
+        HealthBar->GetRenderOpacity() > 0.999f);
     return true;
 }
 #endif

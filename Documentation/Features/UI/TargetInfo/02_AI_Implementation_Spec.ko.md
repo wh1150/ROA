@@ -682,3 +682,56 @@ ETerArmorInfoEndMode 기본값은 StayOnLeader이다. DockBelowHealth만 UpdateA
 UpdateMarker에서 Corner Scan을 직접 갱신하도록 합쳐 미사용 Geometry 파라미터와 UpdateCornerScan 중간 함수를 제거했다. 소멸 경과 시간은 ScanElapsed에서 계산하는 지역 값으로 바꿔 MarkerElapsed 멤버를 제거했다. 상태를 읽지 않는 FindInfoMovementWaypoint는 static으로 명시한다.
 
 RefreshTargetInfoRows는 정보 이벤트에서 이름/HP/쉴드를 포맷한다. 매 프레임 UpdateTextReveal에서는 표시 중인 스캔 패널의 거리만 RefreshTargetDistanceText로 갱신한다. 아머 생성에서 공통 클래스 선택을 반복문 밖으로 옮기고 인덱스 배열 용량을 확보한다. 문자 팔레트 중복 계산을 제거하고 복원 문자열 용량을 미리 확보한다. 완료 쉴드는 RemoveAll의 안정적 배열 압축으로 한 번에 제거하며 목록 변경 통지는 한 번 유지한다. BP 서명/에셋/배치 로직은 변경하지 않는다.
+
+## 2026-10-09 — 완료 점멸 처리
+
+UpdateTextReveal에서 줄별 Age - TextRevealDuration을 기준으로 0~1 진행률을 계산하고 한 주기 코사인 알파를 생성/소멸 알파에 곱한다. 별도 상태/타이머 없이 기존 줄별 지연과 시계를 사용한다. 원문이 복원된 상태에서 점멸하며 종료 후 알파는 1이다. 타겟 교체의 스캔 정보 유지 시간에는 완료 점멸 시간을 더한다.
+
+2026-10-09 정정: 복호화 완료 연출은 단일 점멸 대신 기존 GetBlinkPulse의 두 번 연속 점멸을 사용한다. Text Complete Blink Duration은 두 번 점멸의 전체 길이이며, 기본 0.16초를 유지한다. 줄별 완료 시점과 원문 유지 동작은 동일하다.
+
+## 2026-10-09 — 글자별 Slate 페인트
+
+SplitTextCharacters는 ICU 글자 경계로 한글 조합과 UTF-16 이모지를 분리한다. UpdateGlyphBlink는 기존 행 시드와 같은 복원 임계값을 사용하여 글자별 알파를 계산하고, 복원 시점에는 셔플 간격을 기다리지 않고 원문을 반영한다. 미복원 문자는 마지막 셔플 내용을 유지한다. 줄별 완료 알파는 제거한다.
+
+일부 글자 알파가 1 미만인 동안 기존 TextBlock의 실제 페인트만 억제한다. 같은 TextBlock의 배치 좌표와 스타일로 FSlateTextLayout/FSlateTextRun을 그려 글자별 알파를 적용한다. 레이아웃과 폰트 렌더링은 Slate에 맡긴다. 부모 가시성/알파와 행 생성·소멸 알파도 반영한다. 전부 완료되거나 완료 점멸 시간 0이면 원래 TextBlock 그리기로 복귀한다. ResetTextReveal은 글자 페인트 상태도 비운다.
+
+## 2026-10-10 — 복호화 시간 선택
+
+기존 TextRevealDuration의 직렬화 이름은 유지하고 BP 표시명만 Lock On Text Reveal Duration으로 변경한다. TargetChangeTextRevealDuration을 추가하고 GetTextRevealDuration에서 bTargetChangeAnimation으로 선택·음수 클램프한다. 문자 복원, 갱신 중 원문 판정, 글자별 완료 점멸 시작 시점, 타겟 변경 스캔 정보 유지 시간 모두 동일한 선택 함수를 사용한다. 아머 자식은 기존 타겟 변경 상태 전달을 사용하며 부모의 시간 값을 복사하지 않는다.
+
+## 2026-10-10 — 아머 Designer 패널 교체
+
+ArmorWidgetClass 직렬화 이름을 보존하고 세로 표시명만 변경. HorizontalArmorWidgetClass를 자식 HUD에 연결한다. SetDesignedLayout은 화면에 추가하지 않은 가로 BP의 InfoContent를 기존 Overlay에 삽입하며 원래 패널을 보관한다. 이름·쉴드 바인딩을 활성 패널로 변경하고 TextLines의 시드·시간을 유지한다. ViewModel, 타겟, 이동/리드라인 상태는 기존 HUD에 남기며 Hor의 쉴드 이미지·머티리얼·색·크기를 사용한다. 재표시 시 Ver 패널 복원. Hor 미지정 시 기존 SetCompactLayout 사용.
+
+GetTextRevealDuration(bScanInfo)은 상황 및 텍스트 종류별 네 가지 시간을 선택한다. 스캔 유지·복원·글자 점멸 판정에서 스캔 전용 시간을 사용한다.
+
+## 2026-10-10 — 생성 알파를 글자별로 적용
+
+UpdateTextReveal의 PaintAlpha는 행 시작 여부와 기존 소멸 알파만 반영한다. UpdateGlyphBlink에서 RevealSeed xor 0x45A1의 별도 고정 난수열로 글자별 생성 지연을 계산하고 생성 점멸 알파와 완료 점멸 알파를 곱한다. 기존 복원 난수열은 유지하며 한글/이모지 경계도 동일하다. 생성/완료 효과 종료 후 원래 TextBlock 페인트로 복귀한다. 타겟 변경의 스캔 정보 유지 시간에는 마지막 생성 지연도 포함한다.
+
+## 2026-10-10 — HP 생성 알파
+
+NativeConstruct에서 선택적 TargetHealthPanel, 이름이 WBP_TargetHPInfoWidget인 자식, 기존 TargetHealth 순으로 연결한다. ResetTextReveal은 해당 컨테이너를 숨긴다. UpdateTextReveal에서 bInfoReady 및 TextRevealElapsed 기반의 GetBlinkPulse를 적용한다. 기존 패널 생성 단계 뒤에 적용하여 고정/부착 배치에서도 두 번 점멸을 유지한다. HP 갱신 및 배치 함수에서는 시계를 초기화하지 않는다.
+
+## 2026-10-10 — 미복원 글자 알파
+
+UpdateGlyphBlink에서 bRestored 판정에 따라 각 글자 알파에 1.0 또는 0.7을 곱한다. 블링크가 비활성화되어도 복호화 중에는 글자별 Slate 페인트를 유지하고 종료 후 원래 TextBlock으로 복귀한다. 기존 복원 난수열·타이밍·HP 생성 블링크는 유지한다.
+
+## 2026-10-10 — 순위별 복원 시간
+
+GetGlyphRestoreProgress는 비공백 글자 위치를 시드 기반 Fisher-Yates로 섞은 뒤 rank/(count-1)의 제곱근을 0.5~1.0으로 매핑한다. MakeScrambledText와 UpdateGlyphBlink가 같은 시간 배열을 사용해 원문 표시·100% 알파·완료 점멸의 판정을 일치시킨다. 생성 지연 난수열은 변경하지 않는다. 50% 전 미복원, 50% 첫 복원, 종료 전 밀도 증가, 원문 유지 회귀 검증 추가.
+
+## 2026-10-10 — 복호화 시작 30%로 조정
+
+첫 글자 복원은 duration 30%부터 시작한다. 위치를 섞는 방식과 후반 가속은 유지하며, 시점은 0.3 + 0.7 * sqrt(순위 비율)로 계산한다. 5글자는 약 30/65/79.5/90.6/100%에 복원된다. 기존 독립 duration과 사용자 수정 알파는 유지한다.
+검증: TextReveal30-build.log 빌드 성공. TextReveal30-tests.log에서 TargetInfo 4개 테스트 Success 확인. 30% 시작 경계와 기존 가속·일반/스캔 독립 시계 검증. PIE 시각 검증은 미실행.
+
+## 2026-10-10 — 타겟 이름·체력 패널의 상단 임시 고정
+
+원래 배치의 패널 상단이 화면 위쪽 25%에 진입하면 중앙 상단으로 임시 고정한다. Health Bar Placement는 덮어쓰지 않으며, 타겟이 내려오면 리드라인/중앙 상단/타겟 상단 중 설정된 배치로 복귀한다. 임시 고정 위치를 판단 기준으로 사용하지 않아 고정 상태에 갇히지 않는다. 기존 Info Follow Speed로 진입·복귀를 보간한다. Health Bar Top Margin은 모든 전체 타겟 배치에서 노출한다. 아머의 독립 배치 설정은 유지한다.
+검증: HealthAutoPin-final-build.log 빌드 성공. HealthAutoPin-final-tests.log에서 TargetInfo 4개 테스트 Success 확인. 세 기본 배치의 진입·설정 유지·복귀, 25% 경계, 마크 박스 부착 해제·보간 복귀를 검증했다. PIE 시각 검증은 미실행.
+
+## 2026-10-10 — 상단 자동 고정 기준 15%
+
+상단 임시 고정 기준을 25%에서 15%로 변경했다. 기존 보간과 기본 배치 복귀는 유지한다. 일반 회피 배치의 Top Excluded Ratio(25%)는 별도 설정이므로 변경하지 않는다. 경계 회귀 검증도 15%에 맞췄다.
+검증: HealthAutoPin15-build.log 빌드 성공. HealthAutoPin15-tests.log에서 TargetInfo 4개 테스트 Success 확인. 15% 경계·세 기본 배치 복귀·마크 박스 부착 보간 검증. PIE 시각 검증은 미실행.
