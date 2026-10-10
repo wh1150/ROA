@@ -16,7 +16,7 @@ class UMaterialInstanceDynamic;
 class UCurveFloat;
 class FSlateTextLayout;
 
-// --- 한 행의 원문·순서·시드. 리드라인과 스캔 정보는 서로 다른 복원 시계를 사용한다.
+// --- 한 행의 원문·시드·글자 캐시. 리드라인과 스캔 정보는 독립된 복원 시계를 사용한다.
 USTRUCT()
 struct FTerTargetTextLine
 {
@@ -31,6 +31,13 @@ struct FTerTargetTextLine
     int32 Row = 0;
     bool bMarkerText = false;
     int32 RevealSeed = 0;
+    // --- 원문과 시드가 바뀔 때만 글자 경계와 복원 순서를 다시 계산한다.
+    TArray<FString> OriginalGlyphs;
+    TArray<float> RestoreProgress;
+    int32 CachedRestoreSeed = INDEX_NONE;
+    // --- Tick에서 만든 표시 글자를 Paint에서도 재사용한다.
+    FString DisplayText;
+    TArray<FString> DisplayGlyphs;
     TArray<float> GlyphAlphas;
     TSharedPtr<FSlateTextLayout> GlyphLayout;
     float PaintAlpha = 1.0f;
@@ -840,6 +847,12 @@ private:
     // 배치: 회피 시간 / 경유점 / 일반 및 대체 위치
     // --- 일반 위치 후보를 선정하고 수평 보정·회피·이동 보간을 적용한다.
     void UpdateInfoPlacement(const FGeometry& Geometry, float DeltaTime);
+    // --- 기본 배치값을 유지하고 상단 15% 진입·복귀 상태만 갱신한다.
+    void UpdateHealthAutoPlacement(const FGeometry& Geometry);
+    // --- 이름·체력 패널을 중앙 상단 또는 타겟 상단 목적지로 보간한다.
+    void UpdateFixedInfoPlacement(const FGeometry& Geometry, float DeltaTime);
+    // --- 모든 패널 이동에서 동일한 속도와 음수 DeltaTime 처리를 사용한다.
+    double GetInfoFollowAlpha(float DeltaTime) const;
     // --- 현재 WBP 역할의 표시 설정만 사용한다. 부모의 연출 설정은 읽지 않는다.
     const FTerTargetInfoPresentation& GetPresentation() const;
     bool IsInfoAttached() const;
@@ -911,13 +924,19 @@ private:
     void ResetTextReveal();
     // --- 타겟·아머 각각의 현재 연출에 맞는 복호화 시간을 선택한다.
     float GetTextRevealDuration(bool bScanInfo = false) const;
+    // --- 행의 시작 지연을 원문 갱신과 매 프레임 복원에서 동일하게 적용한다.
+    float GetTextRowDelay(const FTerTargetTextLine& Line) const;
     static FText MakeShieldSummary(const UTerTargetInfoComponent* Target);
     static FString MakeScrambledText(const FString& Text, float Progress,
         const FString& Characters, int32 RevealSeed = 0);
+    static FString MakeScrambledText(const TArray<FString>& Glyphs,
+        const TArray<float>& RestoreProgress, const TArray<FString>& RandomGlyphs, float Progress);
     // --- 한글 조합·이모지 경계를 보존하며 글자별 복원 시점과 점멸을 계산한다.
     static TArray<FString> SplitTextCharacters(const FString& Text);
     // --- 복원 위치는 섞고, 시점은 30~100%에 배분하여 후반으로 갈수록 간격을 줄인다.
     static TArray<float> GetGlyphRestoreProgress(const TArray<FString>& Letters, int32 Seed);
+    // --- 시드 변경은 복원 순서만, 표시 문자열 변경은 표시 글자 캐시만 갱신한다.
+    static void PrepareGlyphCache(FTerTargetTextLine& Line);
     void UpdateGlyphBlink(FTerTargetTextLine& Line, float Age);
     // --- 원래 TextBlock 배치를 유지하고 글자별 복호화·점멸 알파를 Slate에 적용한다.
     int32 PaintGlyphText(const FPaintArgs& Args, const FSlateRect& CullingRect,
@@ -946,6 +965,8 @@ private:
     int32 LastMarkerTextShuffleStep = INDEX_NONE; // 스캔 정보의 마지막 문자 교체 구간
     bool bMarkerTextStarted = false; // 임시 정보 위젯이 보일 때 시계 시작
     float ScanInfoDisappearElapsed = -1.0f; // 마커 종료와 독립된 줄별 소멸 시계. 음수는 대기
+    FString CachedScrambleCharacters;
+    TArray<FString> ScrambleGlyphs; // BP 문자 목록이 변경될 때만 경계를 계산한다
 
     // Armor: 자식 위젯 / 순차 시작 상태
     UPROPERTY(Transient)

@@ -83,7 +83,7 @@ void UTerArmorInfoWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
     }
 }
 
-// --- Component → ViewModel -----------------------------------------------------------------------
+// 정보 패널의 세로·가로 배치
 
 bool UTerArmorInfoWidget::SetCompactLayout(bool bCompact)
 {
@@ -259,6 +259,10 @@ void UTerArmorInfoWidget::RebuildShieldImages()
     if (!ShieldRow || !ViewModel || !WidgetTree) return;
     ShieldRow->ClearChildren();
     const UTerArmorInfoWidget* Appearance = GetShieldAppearance();
+    const float IconWidth = static_cast<float>(FMath::Max(1.0, Appearance->ShieldIconSize.X));
+    const float IconHeight = static_cast<float>(FMath::Max(1.0, Appearance->ShieldIconSize.Y));
+    const float HalfGap = FMath::Max(0.0f, Appearance->ShieldIconGap) * 0.5f;
+    ShieldVisuals.Reserve(ViewModel->Shields.Num());
     const auto Changed = INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateUObject(
         this, &ThisClass::HandleModelChanged);
     for (UTerArmorShieldViewModel* Model : ViewModel->Shields)
@@ -273,11 +277,10 @@ void UTerArmorInfoWidget::RebuildShieldImages()
         Visual.Model = Model;
         Visual.Image = WidgetTree->ConstructWidget<UImage>();
         USizeBox* Size = WidgetTree->ConstructWidget<USizeBox>();
-        Size->SetWidthOverride(FMath::Max(1.0, Appearance->ShieldIconSize.X));
-        Size->SetHeightOverride(FMath::Max(1.0, Appearance->ShieldIconSize.Y));
+        Size->SetWidthOverride(IconWidth);
+        Size->SetHeightOverride(IconHeight);
         Size->AddChild(Visual.Image);
-        ShieldRow->AddChildToHorizontalBox(Size)->SetPadding(
-            FMargin(FMath::Max(0.0f, Appearance->ShieldIconGap) * 0.5f, 0.0f));
+        ShieldRow->AddChildToHorizontalBox(Size)->SetPadding(FMargin(HalfGap, 0.0f));
         if (Appearance->ShieldMaterial)
         {
             Visual.Material = UMaterialInstanceDynamic::Create(Appearance->ShieldMaterial, this);
@@ -299,15 +302,16 @@ void UTerArmorInfoWidget::RefreshShieldImage(FTerArmorShieldVisual& Visual)
     const UTerArmorInfoWidget* Appearance = GetShieldAppearance();
     UTexture2D* Texture = Visual.Model->bBroken
         ? Appearance->BrokenShieldImage : Appearance->IntactShieldImage;
-    if (!Texture)
-    {
-        Texture = Appearance->IntactShieldImage;
-    }
+    if (!Texture) Texture = Appearance->IntactShieldImage;
     if (Visual.Material)
     {
-        Visual.Material->SetTextureParameterValue(TEXT("ShieldTexture"), Texture);
-        Visual.Material->SetVectorParameterValue(TEXT("ShieldColor"), Visual.Model->ShieldColor);
-        Visual.Material->SetScalarParameterValue(TEXT("DissolveAmount"),
+        // FieldNotify가 반복되어도 같은 파라미터 이름을 다시 생성하지 않는다.
+        static const FName TextureParameter(TEXT("ShieldTexture"));
+        static const FName ColorParameter(TEXT("ShieldColor"));
+        static const FName DissolveParameter(TEXT("DissolveAmount"));
+        Visual.Material->SetTextureParameterValue(TextureParameter, Texture);
+        Visual.Material->SetVectorParameterValue(ColorParameter, Visual.Model->ShieldColor);
+        Visual.Material->SetScalarParameterValue(DissolveParameter,
             Visual.Model->DissolveAmount);
         Visual.Image->SetColorAndOpacity(FLinearColor::White);
     }

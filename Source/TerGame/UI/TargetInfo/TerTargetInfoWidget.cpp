@@ -887,17 +887,20 @@ void UTerTargetInfoWidget::UpdateExtraAvoidanceBounds(const FGeometry& Geometry)
 
 // --- 패널 배치 / 지연 회피 / 경유점 -------------------------------------------------------------------------
 
-void UTerTargetInfoWidget::UpdateInfoPlacement(const FGeometry& Geometry, float DeltaTime)
+double UTerTargetInfoWidget::GetInfoFollowAlpha(float DeltaTime) const
 {
-    bInfoFallback = false;
-    if (!InfoPanel) return;
-    InfoPanel->SetVisibility(ESlateVisibility::Hidden);
+    return 1.0 - FMath::Exp(-FMath::Max(0.1f, InfoFollowSpeed) * FMath::Max(0.0f, DeltaTime));
+}
+
+void UTerTargetInfoWidget::UpdateHealthAutoPlacement(const FGeometry& Geometry)
+{
+    if (ParentHUD.IsValid() || InfoKind != ETerTargetInfoKind::WholeTarget) return;
     const FVector2D ViewportSize = Geometry.GetLocalSize();
-    if (!GetLockOnTarget() || ViewportSize.X <= 0.0 || ViewportSize.Y <= 0.0) return;
-    if (UpdateArmorDockPlacement(Geometry, DeltaTime)) return;
-    if (!ParentHUD.IsValid() && InfoKind == ETerTargetInfoKind::WholeTarget)
+    const bool bWasAtScreenTop = bHealthAtScreenTop;
+    bHealthAtScreenTop = false;
+    if (ScreenBounds.bIsValid
+        && HealthBarPlacement != ETerTargetHealthPlacement::ScreenTopCenter)
     {
-        const bool bWasAtScreenTop = bHealthAtScreenTop;
         const float Scale = FMath::Max(Geometry.Scale, UE_SMALL_NUMBER);
         const FTerTargetInfoPresentation& Settings = GetPresentation();
         const bool bAttached = MarkerPhase < ETerTargetMarkerPhase::Shrink
@@ -923,43 +926,55 @@ void UTerTargetInfoWidget::UpdateInfoPlacement(const FGeometry& Geometry, float 
                 + FMath::Max(0.0f, InfoGap) / Scale;
         }
         // 임시 고정 좌표가 아닌 원래 배치의 높이로 판단해야 내려왔을 때 복귀할 수 있다.
-        bHealthAtScreenTop = ScreenBounds.bIsValid
-            && HealthBarPlacement != ETerTargetHealthPlacement::ScreenTopCenter
-            && PanelTop - HealthDockLift < ViewportSize.Y * 0.15;
-        if (bWasAtScreenTop && !bHealthAtScreenTop) bHealthReturning = true;
-        if (bHealthAtScreenTop) bHealthReturning = false;
+        bHealthAtScreenTop = PanelTop - HealthDockLift < ViewportSize.Y * 0.15;
     }
-    // 이름과 체력은 같은 패널로 이동한다. 고정 배치도 현재 위치에서 목적지까지 보간한다.
+    if (bWasAtScreenTop && !bHealthAtScreenTop) bHealthReturning = true;
+    if (bHealthAtScreenTop) bHealthReturning = false;
+}
+
+void UTerTargetInfoWidget::UpdateFixedInfoPlacement(const FGeometry& Geometry, float DeltaTime)
+{
+    const FVector2D HUDSize = Geometry.GetLocalSize();
+    const FVector2D Size = InfoPanel->GetDesiredSize();
+    if (HUDSize.IsNearlyZero() || Size.IsNearlyZero()) return;
+    const float Scale = FMath::Max(Geometry.Scale, UE_SMALL_NUMBER);
+    FVector2D Position((HUDSize.X - Size.X) * 0.5,
+        FMath::Max(0.0f, HealthBarTopMargin) / Scale);
+    if (!bHealthAtScreenTop && HealthBarPlacement == ETerTargetHealthPlacement::AboveTarget)
+    {
+        if (!ScreenBounds.bIsValid || ScreenBounds.Max.X <= 0.0
+            || ScreenBounds.Min.X >= HUDSize.X || ScreenBounds.Max.Y <= 0.0
+            || ScreenBounds.Min.Y >= HUDSize.Y) return;
+        Position = FVector2D(ScreenBounds.GetCenter().X - Size.X * 0.5,
+            ScreenBounds.Min.Y - Size.Y - FMath::Max(0.0f, HealthBarHeadGap) / Scale);
+    }
+    Position.X = FMath::Clamp(Position.X, 0.0, FMath::Max(0.0, HUDSize.X - Size.X));
+    Position.Y = FMath::Clamp(Position.Y, 0.0, FMath::Max(0.0, HUDSize.Y - Size.Y));
+    const FVector2D Goal = Position;
+    if (bHasInfoPosition)
+    {
+        const double Alpha = GetInfoFollowAlpha(DeltaTime);
+        Position = FMath::Lerp(InfoPositionRatio * HUDSize, Position, Alpha);
+    }
+    InfoPositionRatio = Position / HUDSize;
+    if (Position.Equals(Goal, 0.5)) bHealthReturning = false;
+    bHasInfoPosition = true;
+    SetInfoPanelPosition(Position);
+    InfoPanel->SetVisibility(ESlateVisibility::HitTestInvisible);
+}
+
+void UTerTargetInfoWidget::UpdateInfoPlacement(const FGeometry& Geometry, float DeltaTime)
+{
+    bInfoFallback = false;
+    if (!InfoPanel) return;
+    InfoPanel->SetVisibility(ESlateVisibility::Hidden);
+    const FVector2D ViewportSize = Geometry.GetLocalSize();
+    if (!GetLockOnTarget() || ViewportSize.X <= 0.0 || ViewportSize.Y <= 0.0) return;
+    if (UpdateArmorDockPlacement(Geometry, DeltaTime)) return;
+    UpdateHealthAutoPlacement(Geometry);
     if (IsHealthInfoFixed())
     {
-        const FVector2D HUDSize = Geometry.GetLocalSize();
-        const FVector2D Size = InfoPanel->GetDesiredSize();
-        if (HUDSize.IsNearlyZero() || Size.IsNearlyZero()) return;
-        const float Scale = FMath::Max(Geometry.Scale, UE_SMALL_NUMBER);
-        FVector2D Position((HUDSize.X - Size.X) * 0.5,
-            FMath::Max(0.0f, HealthBarTopMargin) / Scale);
-        if (!bHealthAtScreenTop && HealthBarPlacement == ETerTargetHealthPlacement::AboveTarget)
-        {
-            if (!ScreenBounds.bIsValid || ScreenBounds.Max.X <= 0.0
-                || ScreenBounds.Min.X >= HUDSize.X || ScreenBounds.Max.Y <= 0.0
-                || ScreenBounds.Min.Y >= HUDSize.Y) return;
-            Position = FVector2D(ScreenBounds.GetCenter().X - Size.X * 0.5,
-                ScreenBounds.Min.Y - Size.Y - FMath::Max(0.0f, HealthBarHeadGap) / Scale);
-        }
-        Position.X = FMath::Clamp(Position.X, 0.0, FMath::Max(0.0, HUDSize.X - Size.X));
-        Position.Y = FMath::Clamp(Position.Y, 0.0, FMath::Max(0.0, HUDSize.Y - Size.Y));
-        const FVector2D Goal = Position;
-        if (bHasInfoPosition)
-        {
-            const double Alpha = 1.0 - FMath::Exp(-FMath::Max(0.1f, InfoFollowSpeed)
-                * FMath::Max(0.0f, DeltaTime));
-            Position = FMath::Lerp(InfoPositionRatio * HUDSize, Position, Alpha);
-        }
-        InfoPositionRatio = Position / HUDSize;
-        if (Position.Equals(Goal, 0.5)) bHealthReturning = false;
-        bHasInfoPosition = true;
-        SetInfoPanelPosition(Position);
-        InfoPanel->SetVisibility(ESlateVisibility::HitTestInvisible);
+        UpdateFixedInfoPlacement(Geometry, DeltaTime);
         return;
     }
     if (!ScreenBounds.bIsValid)
@@ -989,8 +1004,7 @@ void UTerTargetInfoWidget::UpdateInfoPlacement(const FGeometry& Geometry, float 
             if (bHealthReturning && bHasInfoPosition)
             {
                 const FVector2D Goal = Position;
-                const double Alpha = 1.0 - FMath::Exp(-FMath::Max(0.1f, InfoFollowSpeed)
-                    * FMath::Max(0.0f, DeltaTime));
+                const double Alpha = GetInfoFollowAlpha(DeltaTime);
                 Position = FMath::Lerp(InfoPositionRatio * HUDSize, Goal, Alpha);
                 if (Position.Equals(Goal, 0.5)) bHealthReturning = false;
             }
@@ -1233,8 +1247,7 @@ void UTerTargetInfoWidget::UpdateInfoPlacement(const FGeometry& Geometry, float 
     if (bHasInfoPosition)
     {
         Goal = FindInfoMovementWaypoint(PreviousPosition, Goal, PanelSize, HUDSize, Obstacles);
-        const double Alpha = 1.0 - FMath::Exp(-FMath::Max(0.1f, InfoFollowSpeed)
-            * FMath::Max(0.0f, DeltaTime));
+        const double Alpha = GetInfoFollowAlpha(DeltaTime);
         Position = FMath::Lerp(PreviousPosition, Goal, Alpha);
     }
     else
@@ -1361,8 +1374,7 @@ void UTerTargetInfoWidget::UpdateFallbackInfoPlacement(const FGeometry& Geometry
     const double Gap = FMath::Max(0.0f, InfoGap) / FMath::Max(Geometry.Scale, UE_SMALL_NUMBER);
     const FVector2D Goal(FMath::Max(0.0, (Size.X - PanelSize.X) * 0.5),
         FMath::Min(Gap, FMath::Max(0.0, Size.Y - PanelSize.Y)));
-    const double Alpha = 1.0 - FMath::Exp(-FMath::Max(0.1f, InfoFollowSpeed)
-        * FMath::Max(0.0f, DeltaTime));
+    const double Alpha = GetInfoFollowAlpha(DeltaTime);
     const FVector2D Position = bHasInfoPosition
         ? FMath::Lerp(InfoPositionRatio * Size, Goal, Alpha) : Goal;
     bInfoFallback = true;
@@ -1994,10 +2006,9 @@ void UTerTargetInfoWidget::SetInfoText(UTextBlock* Text, const FText& FinalText,
     Line->bMarkerText = bMarkerText;
     if (Line->FinalText.EqualTo(FinalText)) return;
     Line->FinalText = FinalText;
-    const float Delay = bMarkerText
-        ? GetScanInfoRowDelay(Row, Line->RevealSeed, ScanInfoRowAppearInterval)
-        : Row * FMath::Max(0.0f, TextRowStartInterval);
-    const float End = Delay + GetTextRevealDuration(bMarkerText);
+    Line->OriginalGlyphs = SplitTextCharacters(FinalText.ToString());
+    Line->RestoreProgress.Reset();
+    const float End = GetTextRowDelay(*Line) + GetTextRevealDuration(bMarkerText);
     const bool bStarted = bMarkerText ? bMarkerTextStarted : bTextRevealStarted;
     const float Elapsed = bMarkerText ? MarkerTextElapsed : TextRevealElapsed;
     if (!bStarted || Elapsed >= End) Text->SetText(FinalText);
@@ -2010,15 +2021,21 @@ FString UTerTargetInfoWidget::MakeScrambledText(const FString& Text, float Progr
     const TArray<FString> Letters = SplitTextCharacters(Text);
     const TArray<FString> RandomLetters = SplitTextCharacters(
         Characters.IsEmpty() ? TEXT("?") : Characters);
-    // 행별 시드를 고정하여 글자마다 다른 복원 시점을 주고, 복원된 자리는 다시 섞지 않는다.
     const TArray<float> RestoreProgress = GetGlyphRestoreProgress(Letters, RevealSeed);
+    return MakeScrambledText(Letters, RestoreProgress, RandomLetters, Progress);
+}
+
+FString UTerTargetInfoWidget::MakeScrambledText(const TArray<FString>& Glyphs,
+    const TArray<float>& RestoreProgress, const TArray<FString>& RandomGlyphs, float Progress)
+{
+    // 원문·복원 순서·문자 목록은 캐시에서 읽고 미복원 자리의 문자만 다시 뽑는다.
     FString Result;
-    Result.Reserve(Text.Len());
-    for (int32 Index = 0; Index < Letters.Num(); ++Index)
+    Result.Reserve(Glyphs.Num());
+    for (int32 Index = 0; Index < Glyphs.Num(); ++Index)
     {
-        const FString& Letter = Letters[Index];
+        const FString& Letter = Glyphs[Index];
         Result += Progress >= RestoreProgress[Index] || FChar::IsWhitespace(Letter[0])
-            ? Letter : RandomLetters[FMath::RandRange(0, RandomLetters.Num() - 1)];
+            ? Letter : RandomGlyphs[FMath::RandRange(0, RandomGlyphs.Num() - 1)];
     }
     return Result;
 }
@@ -2073,29 +2090,53 @@ float UTerTargetInfoWidget::GetTextRevealDuration(bool bScanInfo) const
         bTargetChangeAnimation ? TargetChangeTextRevealDuration : TextRevealDuration);
 }
 
+float UTerTargetInfoWidget::GetTextRowDelay(const FTerTargetTextLine& Line) const
+{
+    return Line.bMarkerText
+        ? GetScanInfoRowDelay(Line.Row, Line.RevealSeed, ScanInfoRowAppearInterval)
+        : Line.Row * FMath::Max(0.0f, TextRowStartInterval);
+}
+
+void UTerTargetInfoWidget::PrepareGlyphCache(FTerTargetTextLine& Line)
+{
+    if (Line.CachedRestoreSeed != Line.RevealSeed
+        || Line.RestoreProgress.Num() != Line.OriginalGlyphs.Num())
+    {
+        Line.RestoreProgress = GetGlyphRestoreProgress(Line.OriginalGlyphs, Line.RevealSeed);
+        Line.CachedRestoreSeed = Line.RevealSeed;
+    }
+    const FString Display = Line.Widget->GetText().ToString();
+    if (Line.DisplayText == Display) return;
+    Line.DisplayText = Display;
+    Line.DisplayGlyphs = SplitTextCharacters(Display);
+}
+
 void UTerTargetInfoWidget::UpdateGlyphBlink(FTerTargetTextLine& Line, float Age)
 {
+    const float RevealDuration = GetTextRevealDuration(Line.bMarkerText);
     const float AppearDuration = Line.bMarkerText
         ? ScanInfoRowAppearDuration : TextAppearBlinkDuration;
     const float AppearDelay = AppearDuration > 0.0f ? FMath::Max(0.0f, TextAppearGlyphDelay) : 0.0f;
     const float End = FMath::Max(AppearDuration + AppearDelay,
-        GetTextRevealDuration(Line.bMarkerText) + FMath::Max(0.0f, TextCompleteBlinkDuration));
+        RevealDuration + FMath::Max(0.0f, TextCompleteBlinkDuration));
     if (Age >= End)
     {
         Line.GlyphLayout.Reset();
         Line.GlyphAlphas.Reset();
         return;
     }
-    const TArray<FString> Original = SplitTextCharacters(Line.FinalText.ToString());
-    TArray<FString> Shown = SplitTextCharacters(Line.Widget->GetText().ToString());
+    PrepareGlyphCache(Line);
+    const TArray<FString>& Original = Line.OriginalGlyphs;
+    TArray<FString>& Shown = Line.DisplayGlyphs;
+    if (Shown.Num() > Original.Num()) Shown.SetNum(Original.Num());
     Line.GlyphAlphas.Init(1.0f, Original.Num());
-    const TArray<float> RestoreProgress = GetGlyphRestoreProgress(Original, Line.RevealSeed);
     FRandomStream AppearRandom(Line.RevealSeed ^ 0x45A1);
     bool bNeedsGlyphPaint = false;
     FString Display;
+    Display.Reserve(Line.DisplayText.Len());
     for (int32 Index = 0; Index < Original.Num(); ++Index)
     {
-        const float RestoreAt = RestoreProgress[Index] * GetTextRevealDuration(Line.bMarkerText);
+        const float RestoreAt = Line.RestoreProgress[Index] * RevealDuration;
         const bool bWhitespace = FChar::IsWhitespace(Original[Index][0]);
         const bool bRestored = Age >= RestoreAt || bWhitespace;
         // 생성 시점은 복원 시드와 분리해 고정한다. 줄 전체 대신 각 글자가 독립적으로 점멸한다.
@@ -2113,11 +2154,14 @@ void UTerTargetInfoWidget::UpdateGlyphBlink(FTerTargetTextLine& Line, float Age)
                 (Age - RestoreAt) / TextCompleteBlinkDuration, 0.0f, 1.0f));
         }
         bNeedsGlyphPaint |= Line.GlyphAlphas[Index] < 0.9999f;
-        Display += bRestored || !Shown.IsValidIndex(Index) ? Original[Index] : Shown[Index];
+        if (!Shown.IsValidIndex(Index)) Shown.Add(Original[Index]);
+        if (bRestored) Shown[Index] = Original[Index];
+        Display += Shown[Index];
     }
     // 복원은 셔플 간격을 기다리지 않는다. 미복원 글자는 마지막 셔플 문자를 유지한다.
-    if (Display != Line.Widget->GetText().ToString())
+    if (Display != Line.DisplayText)
     {
+        Line.DisplayText = Display;
         Line.Widget->SetText(FText::FromString(Display));
     }
     if (bNeedsGlyphPaint && !Line.GlyphLayout)
@@ -2139,8 +2183,13 @@ int32 UTerTargetInfoWidget::PaintGlyphText(const FPaintArgs& Args, const FSlateR
         float ParentAlpha = 1.0f;
         for (UWidget* Parent = Line.Widget->GetParent(); Parent; Parent = Parent->GetParent())
         {
-            if (!Parent->IsVisible()) ParentAlpha = 0.0f;
+            if (!Parent->IsVisible())
+            {
+                ParentAlpha = 0.0f;
+                break;
+            }
             ParentAlpha *= Parent->GetRenderOpacity();
+            if (ParentAlpha <= 0.0f) break;
         }
         if (!Line.Widget->IsVisible() || ParentAlpha <= 0.0f) continue;
         FTextBlockStyle TextStyle;
@@ -2165,7 +2214,7 @@ int32 UTerTargetInfoWidget::PaintGlyphText(const FPaintArgs& Args, const FSlateR
         Line.GlyphLayout->SetLineHeightPercentage(
             *Height->ContainerPtrToValuePtr<float>(Line.Widget));
         Line.GlyphLayout->ClearLines();
-        const TArray<FString> Letters = SplitTextCharacters(Line.Widget->GetText().ToString());
+        const TArray<FString>& Letters = Line.DisplayGlyphs;
         TSharedRef<FString> Text = MakeShared<FString>();
         TArray<TSharedRef<IRun>> Runs;
         for (int32 Index = 0; Index < Letters.Num(); ++Index)
@@ -2180,7 +2229,8 @@ int32 UTerTargetInfoWidget::PaintGlyphText(const FPaintArgs& Args, const FSlateR
             const int32 Start = Text->Len();
             *Text += Letters[Index];
             FTextBlockStyle GlyphStyle = TextStyle;
-            const float Alpha = Line.GlyphAlphas.IsValidIndex(Index) ? Line.GlyphAlphas[Index] : 1.0f;
+            const float Alpha = Line.GlyphAlphas.IsValidIndex(Index)
+                ? Line.GlyphAlphas[Index] : 1.0f;
             FLinearColor Color = TextStyle.ColorAndOpacity.GetColor(Style);
             Color.A *= Alpha;
             GlyphStyle.SetColorAndOpacity(Color);
@@ -2243,6 +2293,12 @@ void UTerTargetInfoWidget::UpdateTextReveal(float DeltaTime)
         bMarkerTextStarted = true;
     }
     const float Interval = FMath::Max(0.01f, TextShuffleInterval);
+    if (ScrambleGlyphs.IsEmpty() || CachedScrambleCharacters != TextScrambleCharacters)
+    {
+        CachedScrambleCharacters = TextScrambleCharacters;
+        ScrambleGlyphs = SplitTextCharacters(TextScrambleCharacters.IsEmpty()
+            ? TEXT("?") : TextScrambleCharacters);
+    }
     if (InfoKind == ETerTargetInfoKind::WholeTarget && TargetHealthPanel)
     {
         // 정보 생성 시계만 사용하여 HP 갱신이나 위치 이동이 점멸을 재시작하지 않게 한다.
@@ -2260,10 +2316,7 @@ void UTerTargetInfoWidget::UpdateTextReveal(float DeltaTime)
         const int32 Step = Line.bMarkerText ? MarkerStep : InfoStep;
         const int32 LastStep = Line.bMarkerText ? LastMarkerTextShuffleStep : LastTextShuffleStep;
         // 스캔 정보는 줄별 랜덤 지연을 문자 복원과 생성 점멸에 함께 사용한다.
-        const float Delay = Line.bMarkerText
-            ? GetScanInfoRowDelay(Line.Row, Line.RevealSeed, ScanInfoRowAppearInterval)
-            : Line.Row * FMath::Max(0.0f, TextRowStartInterval);
-        const float Age = Elapsed - Delay;
+        const float Age = Elapsed - GetTextRowDelay(Line);
         const float DisappearAlpha = Line.bMarkerText
             ? GetScanInfoRowDisappearAlpha(Line.Row, Line.RevealSeed) : 1.0f;
         const float Duration = GetTextRevealDuration(Line.bMarkerText);
@@ -2273,9 +2326,9 @@ void UTerTargetInfoWidget::UpdateTextReveal(float DeltaTime)
         if (Duration <= 0.0f || Age >= Duration) Line.Widget->SetText(Line.FinalText);
         else if (Step != LastStep)
         {
+            PrepareGlyphCache(Line);
             Line.Widget->SetText(FText::FromString(MakeScrambledText(
-                Line.FinalText.ToString(), Age / Duration,
-                TextScrambleCharacters, Line.RevealSeed)));
+                Line.OriginalGlyphs, Line.RestoreProgress, ScrambleGlyphs, Age / Duration)));
         }
         UpdateGlyphBlink(Line, Age);
     }

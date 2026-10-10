@@ -390,6 +390,34 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     HealthHUD->UpdateTextReveal(0.0f);
     TestTrue(TEXT("Zero health blink duration shows the bar immediately"),
         HealthBar->GetRenderOpacity() > 0.999f);
+
+    // 진행 중 원문 길이·시드·문자 목록이 바뀌어도 이전 글자나 복원 순서가 남지 않는다.
+    Widget->InfoPanel->SetVisibility(ESlateVisibility::HitTestInvisible);
+    Widget->InfoRevealPhase = UTerTargetInfoWidget::EInfoRevealPhase::Complete;
+    Widget->bTargetChangeAnimation = false;
+    Widget->TextRevealDuration = 1.0f;
+    Widget->TextRevealElapsed = 0.4f;
+    Widget->TextAppearBlinkDuration = 0.0f;
+    const FString ChangingTexts[] = { TEXT("눈🙂"), TEXT("ENEMY"), TEXT("E") };
+    for (const FString& ChangingText : ChangingTexts)
+    {
+        Widget->SetInfoText(First, FText::FromString(ChangingText), 0);
+        Widget->TextLines[0].RevealSeed = 77;
+        Widget->LastTextShuffleStep = INDEX_NONE;
+        Widget->UpdateTextReveal(0.0f);
+        TestEqual(TEXT("Live text changes preserve current decryption progress"),
+            First->GetText().ToString(),
+            UTerTargetInfoWidget::MakeScrambledText(ChangingText, 0.4f, TEXT("X"), 77));
+        TestEqual(TEXT("Shorter text leaves no trailing glyphs in the paint data"),
+            Widget->TextLines[0].DisplayGlyphs.Num(),
+            UTerTargetInfoWidget::SplitTextCharacters(ChangingText).Num());
+    }
+    Widget->SetInfoText(First, FText::FromString(TEXT("ENEMY")), 0);
+    Widget->TextScrambleCharacters = TEXT("Z");
+    Widget->ResetTextReveal();
+    Widget->UpdateTextReveal(0.0f);
+    TestEqual(TEXT("Restart uses the updated scramble alphabet"),
+        First->GetText().ToString(), TEXT("ZZZZZ"));
     return true;
 }
 #endif
