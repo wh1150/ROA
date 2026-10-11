@@ -85,7 +85,7 @@ float stampGradient = length(float2(ddx(cylinderDistance), ddy(cylinderDistance)
 float stampPixelDistance = abs(cylinderDistance - stampRadius) / max(stampGradient, 0.0001);
 float stampLine = 1.0 - smoothstep(0.5, 1.0, stampPixelDistance);
 // Each stamp ages independently: inner rings fade and disappear before the outer rings.
-float stampFade = 1.0 - smoothstep(0.04, afterglow * 0.5, stampAge);
+float stampFade = 1.0 - smoothstep(0.55, max(0.56, afterglow * 0.8 + 0.3), stampAge);
 float stampMask = stampValid * stampLine * stampFade * (1.0 - playerPixel);
 float3 scannedScene = lerp(Scene, result, distanceStrength);
 float3 scannedWithStamps = lerp(scannedScene, float3(0.03, 0.42, 0.88), saturate(stampMask));
