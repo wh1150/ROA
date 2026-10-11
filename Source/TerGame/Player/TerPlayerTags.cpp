@@ -9,6 +9,8 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(Input_Dash, "Ter.Player.Input.Dash");
 	UE_DEFINE_GAMEPLAY_TAG(Input_Jump, "Ter.Player.Input.Jump");
 	UE_DEFINE_GAMEPLAY_TAG(Input_Guard, "Ter.Player.Input.Guard");
+	UE_DEFINE_GAMEPLAY_TAG(Input_Interact, "Ter.Player.Input.Interact");
+	UE_DEFINE_GAMEPLAY_TAG(Input_InteractionWheel, "Ter.Player.Input.InteractionWheel");
 
 	UE_DEFINE_GAMEPLAY_TAG(Message_CombatState, "Ter.Player.Message.CombatState");
 	
@@ -36,4 +38,6 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(Phase_Attack_CanDash, "Ter.Player.Phase.Attack.CanDash");
 	
 	UE_DEFINE_GAMEPLAY_TAG(Message_Player_ActionStateChanged, "Ter.Player.Message.ActionStateChanged");
+	UE_DEFINE_GAMEPLAY_TAG(Message_Interaction_PromptChanged, "Ter.Interaction.Message.PromptChanged");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Interaction_Apply, "Ter.Interaction.Event.Apply");
 }

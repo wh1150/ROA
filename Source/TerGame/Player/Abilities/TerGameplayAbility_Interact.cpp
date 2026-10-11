@@ -1,0 +1,91 @@
+#include "Player/Abilities/TerGameplayAbility_Interact.h"
+
+#include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
+#include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
+#include "Character/TerCharacter.h"
+#include "Combat/TerCombatGameplayTags.h"
+#include "Interaction/TerInteractable.h"
+#include "Player/Component/TerInteractionComponent.h"
+#include "Player/TerPlayerTags.h"
+#include "TerLogChannels.h"
+
+UTerGameplayAbility_Interact::UTerGameplayAbility_Interact()
+{
+	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalOnly;
+	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Reacting);
+	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Dead);
+	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_GuardStun);
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Attack);
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_ChargeInput);
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Charge);
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Dash);
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Guard);
+}
+
+void UTerGameplayAbility_Interact::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
+{
+	ATerCharacter* Character = Cast<ATerCharacter>(ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr);
+	const UTerInteractionComponent* Interaction = Character ? Character->GetInteractionComponent() : nullptr;
+	const FTerInteractionOption* SelectedOption = Interaction ? Interaction->GetSelectedOption() : nullptr;
+	if (!Character || !SelectedOption || !Interaction->IsCurrentOptionValid(*SelectedOption)
+		|| !CommitAbility(Handle, ActorInfo, ActivationInfo))
+	{
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+	ActiveOption = *SelectedOption;
+	bApplied = false;
+	if (AActor* Target = ActiveOption.Target.Get())
+	{
+		FVector Direction = Target->GetActorLocation() - Character->GetActorLocation();
+		Direction.Z = 0.0f;
+		if (!Direction.IsNearlyZero()) Character->SetActorRotation(Direction.Rotation());
+	}
+	if (!ActiveOption.Montage)
+	{
+		ExecuteSnapshot();
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, !bApplied);
+		return;
+	}
+	UAbilityTask_WaitGameplayEvent* EventTask = UAbilityTask_WaitGameplayEvent::WaitGameplayEvent(this, TerPlayerTags::Event_Interaction_Apply, nullptr, true, true);
+	EventTask->EventReceived.AddDynamic(this, &ThisClass::HandleApplyEvent);
+	EventTask->ReadyForActivation();
+	UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, ActiveOption.Montage, 1.0f, NAME_None, true);
+	MontageTask->OnCompleted.AddDynamic(this, &ThisClass::HandleMontageCompleted);
+	MontageTask->OnInterrupted.AddDynamic(this, &ThisClass::HandleMontageInterrupted);
+	MontageTask->OnCancelled.AddDynamic(this, &ThisClass::HandleMontageInterrupted);
+	MontageTask->ReadyForActivation();
+}
+
+bool UTerGameplayAbility_Interact::ExecuteSnapshot()
+{
+	if (bApplied) return false;
+	ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo());
+	AActor* Target = ActiveOption.Target.Get();
+	const UTerInteractionComponent* Interaction = Character ? Character->GetInteractionComponent() : nullptr;
+	if (!Character || !Interaction || !Interaction->IsCurrentOptionValid(ActiveOption) || !IsValid(Target) || !Target->GetClass()->ImplementsInterface(UTerInteractable::StaticClass())) return false;
+	bApplied = ITerInteractable::Execute_ExecuteInteractionOption(Target, Character, ActiveOption);
+	return bApplied;
+}
+
+void UTerGameplayAbility_Interact::HandleApplyEvent(FGameplayEventData Payload)
+{
+	if (!IsActive()) return;
+	ExecuteSnapshot();
+}
+
+void UTerGameplayAbility_Interact::HandleMontageCompleted()
+{
+	if (!bApplied)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Ter.Interaction: Montage '%s' completed without receiving the apply event '%s'."),
+			*GetNameSafe(ActiveOption.Montage), *TerPlayerTags::Event_Interaction_Apply.GetTag().ToString());
+	}
+	if (IsActive()) EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, !bApplied);
+}
+
+void UTerGameplayAbility_Interact::HandleMontageInterrupted()
+{
+	if (IsActive()) EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+}

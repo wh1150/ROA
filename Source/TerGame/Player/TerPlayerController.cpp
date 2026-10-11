@@ -7,8 +7,11 @@
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "InputActionValue.h"
 #include "GameFramework/Pawn.h"
 #include "Player/Component/TerLockOnComponent.h"
+#include "Player/Component/TerInteractionComponent.h"
+#include "Character/TerCharacter.h"
 #include "Player/Input/TerInputConfig.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
@@ -163,6 +166,10 @@ void ATerPlayerController::SetupInputComponent()
 		{
 			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Started, this, &ThisClass::Input_Scan);
 		}
+		else if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_InteractionWheel)
+		{
+			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Triggered, this, &ThisClass::Input_InteractionWheel);
+		}
 	}
 }
 
@@ -251,6 +258,16 @@ void ATerPlayerController::Input_Scan()
 	if (UTerScanComponent* ScanComponent = ActiveSuget->GetScanComponent())
 	{
 		ScanComponent->PulseScan(this);
+	}
+}
+
+void ATerPlayerController::Input_InteractionWheel(const FInputActionValue& Value)
+{
+	ATerCharacter* TerCharacter = Cast<ATerCharacter>(GetPawn());
+	const float WheelDelta = Value.Get<float>();
+	if (UTerInteractionComponent* Interaction = TerCharacter ? TerCharacter->GetInteractionComponent() : nullptr; Interaction && Interaction->HasOptions() && !FMath::IsNearlyZero(WheelDelta))
+	{
+		Interaction->CycleSelection(WheelDelta > 0.0f ? -1 : 1);
 	}
 }
 

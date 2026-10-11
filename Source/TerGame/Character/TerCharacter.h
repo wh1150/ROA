@@ -17,6 +17,7 @@ class UTerAttackAreaComponent;
 class UTerDamageReceiverComponent;
 class UTerPoiseComponent;
 class UTerCombatComponent;
+class UTerInteractionComponent;
 class UInputAction;
 struct FInputActionValue;
 
@@ -72,6 +73,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|Camera")
 	UTerCameraComponent* GetTerCameraComponent() const { return CameraComponent; }
+	UTerInteractionComponent* GetInteractionComponent() const { return InteractionComponent; }
 
 	//~APawn interface
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
@@ -105,6 +107,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Camera", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerCameraComponent> CameraComponent;
+
+	UPROPERTY(VisibleAnywhere, Category="Ter|Interaction")
+	TObjectPtr<UTerInteractionComponent> InteractionComponent;
 
 	void InitializeAbilitySystem();
 	void UninitializeAbilitySystem();

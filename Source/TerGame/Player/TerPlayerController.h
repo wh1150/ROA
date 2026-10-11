@@ -12,6 +12,7 @@ class UTerLockOnComponent;
 class UTerTargetInfoWidget;
 class UUserWidget;
 class ATerSuget;
+struct FInputActionValue;
 
 /**
  * Ter PlayerController. Registers the input config mappings per possession and
@@ -83,6 +84,7 @@ private:
 	void Input_AbilityInputTagReleased(FGameplayTag InputTag);
 	void Input_LockOn();
 	void Input_Scan();
+	void Input_InteractionWheel(const FInputActionValue& Value);
 
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
 	TObjectPtr<const UTerInputConfig> InputConfig;
