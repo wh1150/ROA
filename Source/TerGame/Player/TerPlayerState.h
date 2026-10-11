@@ -13,6 +13,9 @@ class UTerPlayerAttributeSet;
 class UTerEquipmentManagerComponent;
 class UTerInventoryManagerComponent;
 class UTerItemDefinition;
+class ATerPlayerState;
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FTerSaveSectionBundleReady, ATerPlayerState*);
 
 /**
  * Ter PlayerState owning the player's Ability System Component.
@@ -59,8 +62,13 @@ public:
 	/** Grants AbilitySets on authority. Safe to call on every ASC init and possession; grants only once. */
 	void GrantAbilitySets();
 
+	bool IsSaveSectionBundleReady() const { return bSaveSectionBundleReady; }
+	FTerSaveSectionBundleReady OnSaveSectionBundleReady;
+
 	//~AActor interface
 	virtual void PostInitializeComponents() override;
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	//~End of AActor interface
 
 private:
@@ -92,4 +100,7 @@ private:
 	TObjectPtr<UTerItemDefinition> AdditionalDefaultWeaponItemDefinition;
 
 	bool bAbilitySetsGranted = false;
+	bool bSaveSectionBundleReady = false;
+
+	void UpdateSaveSectionBundleReady();
 };
