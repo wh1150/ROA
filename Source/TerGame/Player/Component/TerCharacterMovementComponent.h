@@ -107,6 +107,9 @@ public:
 	virtual float GetMaxSpeed() const override;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Locomotion")
+	bool ShouldBlockMovementInput() const;
+
+	UFUNCTION(BlueprintPure, Category="Ter|Locomotion")
 	ETerLocomotionGait GetLocomotionGait() const { return Gait; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Locomotion")

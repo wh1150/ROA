@@ -120,7 +120,8 @@ void ATerCharacter::FaceRotation(FRotator NewControlRotation, float DeltaTime)
 
 void ATerCharacter::Input_Move(const FInputActionValue& Value)
 {
-	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || IsGuardStunned() ||
+	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() ||
+		GetTerCharacterMovement()->ShouldBlockMovementInput() || IsGuardStunned() ||
 		!GetComboComponent()->RequestMovement())
 	{
 		return;
@@ -133,7 +134,8 @@ void ATerCharacter::Input_Move(const FInputActionValue& Value)
 
 void ATerCharacter::Input_MoveWorldSpace(const FInputActionValue& Value)
 {
-	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || IsGuardStunned() ||
+	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() ||
+		GetTerCharacterMovement()->ShouldBlockMovementInput() || IsGuardStunned() ||
 		!GetComboComponent()->RequestMovement())
 	{
 		return;

@@ -28,6 +28,23 @@ float UTerMovementModifierSet::CalculateSpeedMultiplier(const UAbilitySystemComp
 	return Result;
 }
 
+bool UTerMovementModifierSet::ShouldBlockMovementInput(const UAbilitySystemComponent* AbilitySystem) const
+{
+	if (!AbilitySystem)
+	{
+		return false;
+	}
+
+	for (const FTerMovementSpeedRule& Rule : SpeedRules)
+	{
+		if (Rule.bBlockMovementInput && Rule.RequiredTag.IsValid() && AbilitySystem->HasMatchingGameplayTag(Rule.RequiredTag))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 #if WITH_EDITOR
 EDataValidationResult UTerMovementModifierSet::IsDataValid(FDataValidationContext& Context) const
 {

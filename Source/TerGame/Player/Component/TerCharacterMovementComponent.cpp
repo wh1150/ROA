@@ -195,6 +195,16 @@ float UTerCharacterMovementComponent::GetMaxSpeed() const
 	return Super::GetMaxSpeed() * SpeedMultiplier;
 }
 
+bool UTerCharacterMovementComponent::ShouldBlockMovementInput() const
+{
+	if (!MovementModifierSet)
+	{
+		return false;
+	}
+	const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
+	return MovementModifierSet->ShouldBlockMovementInput(AbilitySystem);
+}
+
 void UTerCharacterMovementComponent::CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration)
 {
 	if (!bIsDashing || !IsMovingOnGround() || DashTimeRemaining <= 0.0f)

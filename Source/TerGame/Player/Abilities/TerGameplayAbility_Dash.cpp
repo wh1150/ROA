@@ -24,6 +24,7 @@ UTerGameplayAbility_Dash::UTerGameplayAbility_Dash()
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_GuardStun);
 	CancelAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_Guard);
 	CancelAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_UseItem);
+	CancelAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_Interact);
 }
 
 bool UTerGameplayAbility_Dash::CanActivateAbility(const FGameplayAbilitySpecHandle Handle,
