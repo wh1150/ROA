@@ -78,9 +78,32 @@ float stampIndex = floor(cylinderDistance / 500.0 + 0.5);
 float stampRadius = stampIndex * 500.0;
 float stampAge = ScanElapsed - stampRadius / speed;
 float stampValid = step(1.0, stampIndex) * step(stampIndex, 10.0) * step(0.0, stampAge);
-// Normalize world-space distance by its screen gradient: constant pixel width even
-// where the cylinder grazes a wall. No minimum world width that can grow into a band.
-float stampGradient = length(float2(ddx(cylinderDistance), ddy(cylinderDistance)));
+// Estimate pixel spacing on this surface's tangent plane, never across adjacent
+// scene depths. Screen derivatives of scene positions create false lines at silhouettes.
+float2 stampScreen = ViewportUVToScreenPos(BufferUVToViewportUV(uv));
+float3 stampCenter = mul(float4(GetScreenPositionForProjectionType(stampScreen, centerDepth),
+    centerDepth, 1.0), PrimaryView.ScreenToTranslatedWorld).xyz;
+float3 stampCamera = PrimaryView.TranslatedWorldCameraOrigin;
+float3 stampNormal = normalize(Normal);
+float planeDistance = dot(stampCenter - stampCamera, stampNormal);
+float2 radialDirection = (Position.xy - StampOrigin.xy) / max(cylinderDistance, 0.0001);
+float2 stampPixelGradient = float2(0.0, 0.0);
+float2 stampAxes[2] = {float2(1,0), float2(0,1)};
+[unroll] for (int i = 0; i < 2; ++i)
+{
+    float2 neighborScreen = ViewportUVToScreenPos(BufferUVToViewportUV(uv + stampAxes[i] * texel));
+    float3 neighborAtDepth = mul(float4(GetScreenPositionForProjectionType(neighborScreen, centerDepth),
+        centerDepth, 1.0), PrimaryView.ScreenToTranslatedWorld).xyz;
+    // Ortho rays have distinct origins; perspective rays share the camera origin.
+    float3 rayOrigin = IsOrthoProjection() ? neighborAtDepth : stampCamera;
+    float3 rayDirection = IsOrthoProjection() ? PrimaryView.ViewForward : neighborAtDepth - stampCamera;
+    float denominator = dot(rayDirection, stampNormal);
+    float safeDenominator = (denominator < 0.0 ? -1.0 : 1.0) * max(abs(denominator), 0.0001);
+    float alongRay = (planeDistance - dot(rayOrigin - stampCamera, stampNormal)) / safeDenominator;
+    float3 neighborOnPlane = rayOrigin + rayDirection * alongRay;
+    stampPixelGradient[i] = dot(neighborOnPlane.xy - stampCenter.xy, radialDirection);
+}
+float stampGradient = length(stampPixelGradient);
 float stampPixelDistance = abs(cylinderDistance - stampRadius) / max(stampGradient, 0.0001);
 float stampLine = 1.0 - smoothstep(0.5, 1.0, stampPixelDistance);
 // Each stamp ages independently: inner rings fade and disappear before the outer rings.
