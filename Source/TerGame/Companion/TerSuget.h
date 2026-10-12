@@ -4,6 +4,7 @@
 
 #include "Companion/TerCompanion.h"
 #include "Companion/TerCompanionPeekCoverComponent.h"
+#include "Combat/Damage/TerDamageable.h"
 
 #include "TerSuget.generated.h"
 
@@ -61,7 +62,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTerSugetReaction);
 
 /** First companion: cowardly, slow, easily distracted, and late to notice the player leaving. */
 UCLASS(Blueprintable)
-class TERGAME_API ATerSuget : public ATerCompanion
+class TERGAME_API ATerSuget : public ATerCompanion, public ITerDamageable
 {
 	GENERATED_BODY()
 
@@ -72,6 +73,7 @@ public:
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp,
 		bool bSelfMoved, FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit) override;
+	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Suget|Visual")
 	USkeletalMeshComponent* GetSugetMesh() const { return SugetMesh; }
@@ -142,6 +144,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Presentation")
 	TObjectPtr<UAnimSequence> HitLeftAnimation;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Presentation")
+	TObjectPtr<UAnimSequence> HitFrontAnimation;
+
+	/** Expression from the face library, restored after the attack reaction. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Presentation")
+	FName AttackHitExpression = TEXT("Cry");
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Presentation", meta=(ClampMin="0.0", Units="cm"))
 	float HitDodgeDistance = 40.0f;
 
@@ -186,7 +195,7 @@ private:
 	UFUNCTION()
 	void HandlePlayerBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
 		UPrimitiveComponent* OtherComponent, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
-	void PlayPlayerHitReaction(const FVector& HitLocation);
+	void PlayPlayerHitReaction(const FVector& HitLocation, bool bAttackHit = false);
 	void UpdateHitDodge(float DeltaSeconds);
 	void UpdatePlayerCollision();
 
@@ -368,6 +377,7 @@ private:
 	bool bPresentationInitialized = false;
 	bool bPlayingAlternateAnimation = false;
 	double HitReactionUntil = 0.0;
+	FName PreAttackHitExpression;
 	FVector HitDodgeDirection = FVector::ZeroVector;
 	float HitDodgeElapsed = 0.0f;
 	ETerSugetPresentationState PresentationState = ETerSugetPresentationState::Idle;

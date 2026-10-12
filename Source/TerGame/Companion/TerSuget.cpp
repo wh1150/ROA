@@ -3,6 +3,8 @@
 #include "Companion/TerSuget.h"
 
 #include "Character/Suget/TerSugetFaceComponent.h"
+#include "Combat/GAS/TerGameplayEffectContext.h"
+#include "GameplayEffect.h"
 
 #include "Companion/TerCompanionInterestComponent.h"
 #include "Companion/TerCompanionMovementComponent.h"
@@ -85,8 +87,11 @@ ATerSuget::ATerSuget(const FObjectInitializer& ObjectInitializer)
 		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_getHitRight.A_EmoRobot02_getHitRight"));
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> HitLeftAsset(
 		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_getHitLeft.A_EmoRobot02_getHitLeft"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> HitFrontAsset(
+		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_getHitfront.A_EmoRobot02_getHitfront"));
 	HitRightAnimation = HitRightAsset.Object;
 	HitLeftAnimation = HitLeftAsset.Object;
+	HitFrontAnimation = HitFrontAsset.Object;
 	auto AddPresentation = [this](ETerSugetPresentationState State, UAnimSequence* Animation,
 		UAnimSequence* AlternateAnimation = nullptr)
 	{
@@ -257,6 +262,14 @@ void ATerSuget::Tick(float DeltaSeconds)
 	{
 		HitReactionUntil = 0.0;
 		GetCompanionMovement()->SetComponentTickEnabled(true);
+		if (!PreAttackHitExpression.IsNone())
+		{
+			if (UTerSugetFaceComponent* Face = FindComponentByClass<UTerSugetFaceComponent>())
+			{
+				Face->SetExpressionByName(PreAttackHitExpression, true, false);
+			}
+			PreAttackHitExpression = NAME_None;
+		}
 		bPresentationInitialized = false;
 		// A chest-to-chest hop normally keeps its clip, so restore it explicitly after a hit.
 		if (PresentationState == ETerSugetPresentationState::OrbitInterest && bMovingBetweenInterestPoints)
@@ -299,20 +312,58 @@ void ATerSuget::HandlePlayerBeginOverlap(UPrimitiveComponent* OverlappedComponen
 	PlayPlayerHitReaction(Character->GetActorLocation());
 }
 
-void ATerSuget::PlayPlayerHitReaction(const FVector& HitLocation)
+bool ATerSuget::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
-	if (GetWorld()->GetTimeSeconds() < HitReactionUntil)
+	const FGameplayEffectSpecHandle* Specs[] =
+	{
+		&Request.DamageSpec, &Request.PoiseDamageSpec, &Request.ArmorDamageSpec, &Request.KnockbackSpec
+	};
+	for (const FGameplayEffectSpecHandle* Spec : Specs)
+	{
+		if (!Spec->IsValid())
+		{
+			continue;
+		}
+		const FTerGameplayEffectContext* Context = FTerGameplayEffectContext::Extract(Spec->Data->GetContext());
+		const FTerCombatHitData* HitData = Context ? Context->GetCombatHitData() : nullptr;
+		const APawn* Attacker = Context
+			? Cast<APawn>(Context->GetEffectCauser() ? Context->GetEffectCauser() : Context->GetOriginalInstigator())
+			: nullptr;
+		if (!HitData || !Attacker || !Attacker->IsPlayerControlled())
+		{
+			return false;
+		}
+		// AttackDirection points from the attacker to us; reactions classify the incoming side.
+		const FVector Direction = -HitData->GetAttackDirection();
+		const FVector HitLocation = Direction.IsNearlyZero() ? Attacker->GetActorLocation()
+			: CollisionComponent->GetComponentLocation() + Direction;
+		PlayPlayerHitReaction(HitLocation, true);
+		return true;
+	}
+	return false;
+}
+
+void ATerSuget::PlayPlayerHitReaction(const FVector& HitLocation, bool bAttackHit)
+{
+	if (!bAttackHit && GetWorld()->GetTimeSeconds() < HitReactionUntil)
 	{
 		return;
 	}
 
 	const FVector ToImpact = HitLocation - CollisionComponent->GetComponentLocation();
-	const bool bHitRight = FVector::DotProduct(ToImpact, GetVisualRoot()->GetRightVector()) >= 0.0f;
-	UAnimSequence* Animation = bHitRight ? HitRightAnimation.Get() : HitLeftAnimation.Get();
+	const FVector IncomingSide = ToImpact.GetSafeNormal2D();
+	const FVector Right = GetVisualRoot()->GetRightVector().GetSafeNormal2D();
+	const float SideAmount = FVector::DotProduct(IncomingSide, Right);
+	const float FrontAmount = FVector::DotProduct(IncomingSide, GetVisualRoot()->GetForwardVector().GetSafeNormal2D());
+	// Only frontal attacks use the front clip; rear hits select their nearest left/right side.
+	const bool bHitFront = bAttackHit && FrontAmount > 0.0f && FrontAmount >= FMath::Abs(SideAmount);
+	const bool bHitRight = SideAmount >= 0.0f;
+	UAnimSequence* Animation = bHitFront ? HitFrontAnimation.Get()
+		: bHitRight ? HitRightAnimation.Get() : HitLeftAnimation.Get();
 	if (Animation)
 	{
 		HitReactionUntil = GetWorld()->GetTimeSeconds() + Animation->GetPlayLength();
-		HitDodgeDirection = GetVisualRoot()->GetRightVector().GetSafeNormal2D() * (bHitRight ? -1.0f : 1.0f);
+		HitDodgeDirection = bHitFront ? -IncomingSide : Right * (bHitRight ? -1.0f : 1.0f);
 		HitDodgeElapsed = 0.0f;
 		UTerCompanionMovementComponent* Movement = GetCompanionMovement();
 		Movement->ClearMoveGoal();
@@ -321,6 +372,19 @@ void ATerSuget::PlayPlayerHitReaction(const FVector& HitLocation)
 		FollowArrivalPhase = EFollowArrivalPhase::None;
 		UpdatePlayerCollision();
 		SugetMesh->PlayAnimation(Animation, false);
+		if (bAttackHit)
+		{
+			// Every confirmed attack restarts the reaction, even when it selects the same clip.
+			SugetMesh->SetPosition(0.0f, false);
+			if (UTerSugetFaceComponent* Face = FindComponentByClass<UTerSugetFaceComponent>())
+			{
+				if (PreAttackHitExpression.IsNone())
+				{
+					PreAttackHitExpression = Face->PresetName;
+				}
+				Face->SetExpressionByName(AttackHitExpression, true, false);
+			}
+		}
 	}
 }
 
