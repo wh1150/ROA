@@ -11,7 +11,7 @@
 #include "Player/TerPlayerTags.h"
 
 #if !UE_BUILD_SHIPPING
-namespace
+namespace TerInteractionComponentPrivate
 {
 	TAutoConsoleVariable<int32> CVarInteractionDebugOverlay(
 		TEXT("ter.Interaction.DebugOverlay"),
@@ -223,7 +223,7 @@ void UTerInteractionComponent::DrawDebugOverlay()
 	}
 
 	const uint64 MessageKey = reinterpret_cast<uint64>(this);
-	if (CVarInteractionDebugOverlay.GetValueOnGameThread() == 0 || !IsLocallyControlledCharacter())
+	if (TerInteractionComponentPrivate::CVarInteractionDebugOverlay.GetValueOnGameThread() == 0 || !IsLocallyControlledCharacter())
 	{
 		GEngine->RemoveOnScreenDebugMessage(MessageKey);
 		return;

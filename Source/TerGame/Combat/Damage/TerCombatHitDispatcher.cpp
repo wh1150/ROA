@@ -9,7 +9,7 @@
 #include "Combat/GAS/TerGE_PoiseDamage.h"
 #include "Combat/TerCombatGameplayTags.h"
 
-namespace
+namespace TerCombatHitDispatcherPrivate
 {
 	float GetNonNegativeFinite(const float Value)
 	{
@@ -26,9 +26,9 @@ bool FTerCombatHitDispatcher::Dispatch(const FTerCombatHitDispatchParams& Params
 		return false;
 	}
 
-	const float FixedDamage = GetNonNegativeFinite(Params.FixedDamage);
-	const float AttackPowerMultiplier = GetNonNegativeFinite(Params.AttackPowerMultiplier);
-	const float PoiseDamage = GetNonNegativeFinite(Params.PoiseDamage);
+	const float FixedDamage = TerCombatHitDispatcherPrivate::GetNonNegativeFinite(Params.FixedDamage);
+	const float AttackPowerMultiplier = TerCombatHitDispatcherPrivate::GetNonNegativeFinite(Params.AttackPowerMultiplier);
+	const float PoiseDamage = TerCombatHitDispatcherPrivate::GetNonNegativeFinite(Params.PoiseDamage);
 	const int32 WeakArmorDamage = FMath::Max(0, Params.WeakArmorDamage);
 	const int32 StrongArmorDamage = FMath::Max(0, Params.StrongArmorDamage);
 	const int32 SpecialArmorDamage = FMath::Max(0, Params.SpecialArmorDamage);

@@ -15,7 +15,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerInventoryManagerComponent)
 
-namespace
+namespace TerInventoryManagerComponentPrivate
 {
 	const UTerItemDefinition* LoadItemDefinitionSynchronously(const FPrimaryAssetId& ItemId)
 	{
@@ -443,7 +443,7 @@ bool UTerInventoryManagerComponent::PrepareSaveData(const FString& DataJson, con
 		PreparedEntry.StackCount = SaveEntry.StackCount;
 		PreparedEntry.InventoryIndex = SaveEntry.InventoryIndex;
 		const FPrimaryAssetId DefinitionId = FPrimaryAssetId::FromString(SaveEntry.PrimaryAssetId);
-		PreparedEntry.Definition = LoadItemDefinitionSynchronously(DefinitionId);
+		PreparedEntry.Definition = TerInventoryManagerComponentPrivate::LoadItemDefinitionSynchronously(DefinitionId);
 		if (!PreparedEntry.Definition)
 		{
 			OutError = FString::Printf(TEXT("Entries[%d].PrimaryAssetId '%s' is not a registered ItemDefinition."), EntryArrayIndex, *SaveEntry.PrimaryAssetId);

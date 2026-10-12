@@ -31,7 +31,7 @@
 #include "Items/TerItemTags.h"
 #include "TerLogChannels.h"
 
-namespace
+namespace TerGameplayAbilityAttackPrivate
 {
 	ETerEquipmentSlot ResolveEquipmentSlot(const FGameplayTag AttackTag)
 	{
@@ -108,7 +108,8 @@ bool UTerGameplayAbility_Attack::CanActivateAbility(const FGameplayAbilitySpecHa
 		return false;
 	}
 	const FGameplayTag AttackTag = Combo->ResolveAttack(AttackInput);
-	const FGameplayTag RequiredEquippedTag = GetRequiredEquippedTag(ResolveEquipmentSlot(AttackTag));
+	const FGameplayTag RequiredEquippedTag = TerGameplayAbilityAttackPrivate::GetRequiredEquippedTag(
+		TerGameplayAbilityAttackPrivate::ResolveEquipmentSlot(AttackTag));
 	const UAbilitySystemComponent* AbilitySystem = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;
 	return RequiredEquippedTag.IsValid() && AbilitySystem && AbilitySystem->HasMatchingGameplayTag(RequiredEquippedTag)
 		&& Movement && Movement->IsMovingOnGround();
@@ -134,7 +135,7 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(ActorInfo->OwnerActor.Get());
 	const FTerPlayerSpec* PlayerSpec = PlayerState ? &PlayerState->GetPlayerSpec() : nullptr;
 	const FGameplayTag AttackTag = Combo ? Combo->ResolveAttack(AttackInput) : FGameplayTag();
-	const ETerEquipmentSlot EquipmentSlot = ResolveEquipmentSlot(AttackTag);
+	const ETerEquipmentSlot EquipmentSlot = TerGameplayAbilityAttackPrivate::ResolveEquipmentSlot(AttackTag);
 	const UTerAttackMotionData* AttackData = PlayerSpec ? PlayerSpec->GetAttackData(AttackTag) : nullptr;
 	if (!Combo || !AttackData || !AttackData->Montage || EquipmentSlot == ETerEquipmentSlot::None ||
 		!CommitAbility(Handle, ActorInfo, ActivationInfo))
@@ -256,7 +257,8 @@ void UTerGameplayAbility_Attack::PlayAttackMontage()
 		Debug->RecordEvent(FString::Printf(TEXT("Attack started: %s"), *AttackTag.ToString()));
 	}
 #endif
-	if (!SetWeaponPresentationState(Avatar, EquipmentSlot, ETerWeaponPresentationState::Action, AttackData))
+	if (!TerGameplayAbilityAttackPrivate::SetWeaponPresentationState(
+		Avatar, EquipmentSlot, ETerWeaponPresentationState::Action, AttackData))
 	{
 		UE_LOG(LogTer, Verbose, TEXT("Could not set weapon presentation to Action for '%s'."), *AttackTag.ToString());
 	}
@@ -321,7 +323,7 @@ void UTerGameplayAbility_Attack::OnChargeInputAccepted()
 		ChargeDelayTask = nullptr;
 	}
 	ChargeStartTime = GetWorld()->GetTimeSeconds();
-	SetWeaponPresentationState(GetAvatarActorFromActorInfo(), ActiveEquipmentSlot,
+	TerGameplayAbilityAttackPrivate::SetWeaponPresentationState(GetAvatarActorFromActorInfo(), ActiveEquipmentSlot,
 		ETerWeaponPresentationState::Action, AttackData, Combo->ChargeSocketName);
 	Combo->PlayChargeMotion(this);
 	if (!IsActive() || !Combo->IsChargeActive())
@@ -562,7 +564,8 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 	if (!bHandoffSucceeded)
 	{
 		AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
-		SetWeaponPresentationState(Avatar, EquipmentSlot, ETerWeaponPresentationState::Stowed);
+		TerGameplayAbilityAttackPrivate::SetWeaponPresentationState(
+			Avatar, EquipmentSlot, ETerWeaponPresentationState::Stowed);
 	}
 }
 

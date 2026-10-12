@@ -10,7 +10,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 
-namespace
+namespace AIAttackTraceComponentPrivate
 {
 	const FName EnemyAttackProfile(TEXT("EnemyAttack"));
 }
@@ -214,7 +214,7 @@ void UAIAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 			SweepHits.Reset();
 			// The return value only reports blocking hits; overlap-only results still matter.
 			World->SweepMultiByProfile(SweepHits, PreviousPoints[Index], CurrentPoints[Index], Rotation,
-				EnemyAttackProfile, Part.Shape, QueryParams);
+				AIAttackTraceComponentPrivate::EnemyAttackProfile, Part.Shape, QueryParams);
 			for (const FHitResult& Hit : SweepHits)
 			{
 				AActor* Actor = Hit.GetActor();

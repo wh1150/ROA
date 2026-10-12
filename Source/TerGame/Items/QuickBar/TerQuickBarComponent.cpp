@@ -15,7 +15,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerQuickBarComponent)
 
-namespace
+namespace TerQuickBarComponentPrivate
 {
 	const UTerItemDefinition* LoadItemDefinitionSynchronously(const FPrimaryAssetId& ItemId)
 	{
@@ -211,16 +211,19 @@ bool UTerQuickBarComponent::PrepareSaveData(const FString& DataJson, const bool 
 	FTerQuickBarSaveData SaveData;
 	if (!FTerSaveSectionSerialization::JsonToStruct(DataJson, FTerQuickBarSaveData::StaticStruct(), &SaveData, OutError))
 	{
-		return false;
+		UE_LOG(LogTer, Warning, TEXT("QuickBar save data is invalid and all slots will be cleared: %s"), *OutError);
+		OutError.Reset();
+		return true;
 	}
 	if (SaveData.Slots.Num() != NumSlots)
 	{
-		OutError = FString::Printf(TEXT("QuickBar must contain exactly %d slots."), NumSlots);
-		return false;
+		UE_LOG(LogTer, Warning, TEXT("QuickBar save data has %d slots; expected %d. Extra slots will be ignored and missing slots cleared."),
+			SaveData.Slots.Num(), NumSlots);
 	}
 
 	TSet<const UTerItemDefinition*> Definitions;
-	for (int32 SlotIndex = 0; SlotIndex < SaveData.Slots.Num(); ++SlotIndex)
+	const int32 SlotsToPrepare = FMath::Min(SaveData.Slots.Num(), NumSlots);
+	for (int32 SlotIndex = 0; SlotIndex < SlotsToPrepare; ++SlotIndex)
 	{
 		const FTerQuickBarSaveSlot& SaveSlot = SaveData.Slots[SlotIndex];
 		FPreparedQuickBarSlot& PreparedSlot = PreparedSlots[SlotIndex];
@@ -228,31 +231,41 @@ bool UTerQuickBarComponent::PrepareSaveData(const FString& DataJson, const bool 
 		{
 			if (!SaveSlot.InstanceId.IsEmpty())
 			{
-				OutError = FString::Printf(TEXT("Slots[%d].InstanceId requires a PrimaryAssetId."), SlotIndex);
-				return false;
+				UE_LOG(LogTer, Warning, TEXT("QuickBar slot %d has an InstanceId without a PrimaryAssetId and will be cleared."), SlotIndex);
 			}
 			continue;
 		}
 
-		PreparedSlot.Definition = LoadItemDefinitionSynchronously(FPrimaryAssetId::FromString(SaveSlot.PrimaryAssetId));
-		if (!PreparedSlot.Definition || !PreparedSlot.Definition->FindFragment<UTerItemFragment_Consumable>())
+		PreparedSlot.Definition = TerQuickBarComponentPrivate::LoadItemDefinitionSynchronously(
+			FPrimaryAssetId::FromString(SaveSlot.PrimaryAssetId));
+		if (!PreparedSlot.Definition)
 		{
-			OutError = FString::Printf(TEXT("Slots[%d].PrimaryAssetId '%s' is not a registered consumable ItemDefinition."),
+			UE_LOG(LogTer, Warning, TEXT("QuickBar slot %d Definition '%s' could not be resolved and will be cleared."),
 				SlotIndex, *SaveSlot.PrimaryAssetId);
-			return false;
+			continue;
+		}
+		if (!PreparedSlot.Definition->FindFragment<UTerItemFragment_Consumable>())
+		{
+			UE_LOG(LogTer, Warning, TEXT("QuickBar slot %d Definition '%s' is not consumable and will be cleared."),
+				SlotIndex, *SaveSlot.PrimaryAssetId);
+			PreparedSlot = FPreparedQuickBarSlot();
+			continue;
 		}
 		if (Definitions.Contains(PreparedSlot.Definition))
 		{
-			OutError = FString::Printf(TEXT("Slots[%d].PrimaryAssetId is duplicated."), SlotIndex);
-			return false;
+			UE_LOG(LogTer, Warning, TEXT("QuickBar slot %d duplicates Definition '%s' from an earlier slot and will be cleared."),
+				SlotIndex, *SaveSlot.PrimaryAssetId);
+			PreparedSlot = FPreparedQuickBarSlot();
+			continue;
 		}
 		Definitions.Add(PreparedSlot.Definition);
 
 		if (!SaveSlot.InstanceId.IsEmpty()
 			&& (!FGuid::Parse(SaveSlot.InstanceId, PreparedSlot.InstanceId) || !PreparedSlot.InstanceId.IsValid()))
 		{
-			OutError = FString::Printf(TEXT("Slots[%d].InstanceId must be empty or a valid GUID."), SlotIndex);
-			return false;
+			UE_LOG(LogTer, Warning, TEXT("QuickBar slot %d InstanceId '%s' is invalid; another stack of the same Definition will be used."),
+				SlotIndex, *SaveSlot.InstanceId);
+			PreparedSlot.InstanceId.Invalidate();
 		}
 	}
 	return true;
