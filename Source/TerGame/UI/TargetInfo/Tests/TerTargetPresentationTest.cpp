@@ -130,6 +130,18 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
             (AutoHUD->InfoPositionRatio * Geometry.GetLocalSize()).Equals(AutoGoal, 0.01f));
         AutoHUD->ScreenBounds = FBox2D(FVector2D(100, 450), FVector2D(400, 650));
         AutoHUD->UpdateInfoPlacement(Geometry, 0.0f);
+        if (Placement != ETerTargetHealthPlacement::ScreenTopCenter)
+        {
+            TestTrue(TEXT("Returning target remains pinned before the minimum hold"),
+                AutoHUD->bHealthAtScreenTop);
+            AutoHUD->UpdateInfoPlacement(Geometry, 1.0f);
+            TestTrue(TEXT("One second after arrival still holds screen top"),
+                AutoHUD->bHealthAtScreenTop);
+            TestTrue(TEXT("Hold keeps the panel at screen top"),
+                (AutoHUD->InfoPositionRatio * Geometry.GetLocalSize()).Equals(AutoGoal, 0.01f));
+            AutoHUD->UpdateHealthAutoPlacement(Geometry, 1.0f);
+            AutoHUD->UpdateInfoPlacement(Geometry, 0.0f);
+        }
         TestFalse(TEXT("Returning target releases automatic pin"), AutoHUD->bHealthAtScreenTop);
         TestTrue(TEXT("Return keeps original placement setting"),
             AutoHUD->HealthBarPlacement == Placement);
@@ -154,7 +166,27 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
                 (AutoHUD->InfoPositionRatio * Geometry.GetLocalSize()).Equals(Original, 0.01f));
         }
     }
+    // 이동 도중 타겟이 내려와도 이동 시간을 대기에 포함하지 않는다.
+    AutoHUD->ResetMarkerAnimation();
+    AutoHUD->MarkerPhase = ETerTargetMarkerPhase::Settled;
     AutoHUD->SetHealthBarPlacement(ETerTargetHealthPlacement::AboveTarget);
+    AutoHUD->ScreenBounds = FBox2D(FVector2D(100, 100), FVector2D(400, 300));
+    AutoHUD->InfoPositionRatio = FVector2D(0.1, 0.55);
+    AutoHUD->bHasInfoPosition = true;
+    AutoHUD->UpdateInfoPlacement(Geometry, 0.01f);
+    TestTrue(TEXT("Travel does not start the minimum hold timer"),
+        AutoHUD->HealthTopHoldElapsed < 0.0f);
+    AutoHUD->ScreenBounds = FBox2D(FVector2D(100, 450), FVector2D(400, 650));
+    AutoHUD->UpdateInfoPlacement(Geometry, 0.01f);
+    TestTrue(TEXT("Early target descent does not cancel screen-top travel"),
+        AutoHUD->bHealthAtScreenTop);
+    AutoHUD->UpdateInfoPlacement(Geometry, 10.0f);
+    TestEqual(TEXT("Arrival starts the hold at zero even after a long travel frame"),
+        AutoHUD->HealthTopHoldElapsed, 0.0f);
+    AutoHUD->UpdateInfoPlacement(Geometry, 1.0f);
+    TestTrue(TEXT("Hold lasts at least one second after arrival"), AutoHUD->bHealthAtScreenTop);
+    AutoHUD->UpdateInfoPlacement(Geometry, 1.0f);
+    TestFalse(TEXT("Hold allows return at two seconds after arrival"), AutoHUD->bHealthAtScreenTop);
     const double Threshold = 800.0 * 0.15 + AutoHUD->InfoPanel->GetDesiredSize().Y
         + AutoHUD->HealthBarHeadGap;
     AutoHUD->ScreenBounds = FBox2D(FVector2D(100, Threshold), FVector2D(400, Threshold + 200));
@@ -177,6 +209,10 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Temporary pin releases marker attachment"), AutoHUD->IsInfoAttached());
     const FVector2D PinnedPosition = AutoHUD->InfoPositionRatio * Geometry.GetLocalSize();
     AutoHUD->ScreenBounds = FBox2D(FVector2D(100, 450), FVector2D(400, 650));
+    AutoHUD->UpdateInfoPlacement(Geometry, 1.0f);
+    TestFalse(TEXT("Marker attachment waits for the minimum screen-top hold"),
+        AutoHUD->IsInfoAttached());
+    AutoHUD->UpdateHealthAutoPlacement(Geometry, 1.0f);
     AutoHUD->UpdateInfoPlacement(Geometry, 0.05f);
     const FVector2D AttachedStep = AutoHUD->InfoPositionRatio * Geometry.GetLocalSize();
     TestTrue(TEXT("Marker attachment returns without snapping"), AutoHUD->IsInfoAttached()
@@ -184,6 +220,9 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
     AutoHUD->UpdateInfoPlacement(Geometry, 10.0f);
     TestTrue(TEXT("Marker attachment reaches its original goal"),
         (AutoHUD->InfoPositionRatio * Geometry.GetLocalSize()).Equals(AttachedGoal, 0.01f));
+    AutoHUD->ResetMarkerAnimation();
+    TestEqual(TEXT("New activation clears the screen-top hold clock"),
+        AutoHUD->HealthTopHoldElapsed, -1.0f);
 
     // 타겟의 설정 변경은 아머의 독립 시간·설정과 기존 인스턴스를 유지한다.
     UTerArmorInfoWidget* Armor = NewObject<UTerArmorInfoWidget>();

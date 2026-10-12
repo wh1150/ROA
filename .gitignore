@@ -233,9 +233,12 @@ Source/**/*FTTemp*.h
 
 # End of https://www.toptal.com/developers/gitignore/api/unrealengine,rider,c++,windows
 .claude/settings.local.json
+.claude/
 
 # Machine-local MCP and AI assistant configuration
 .mcp.json
 .narshamcp/
 .antigravity/
 .cursor/
+
+# Test Commit Content

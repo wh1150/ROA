@@ -9,7 +9,7 @@
 
 #include "Engine/DataTable.h"
 
-namespace
+namespace TerItemCommonSheetParser
 {
 	constexpr TCHAR ParserName[] = TEXT("TerItemCommonSheetParser");
 	const FString RowNameHeader = TEXT("RowName");
@@ -33,11 +33,11 @@ namespace
 bool UTerItemCommonSheetParser::OnParseComplete(FString& OutError)
 {
 	SheetValidation::FParseReport Report;
-	SheetDataTableUtils::LogHeaders(ParserName, Headers);
+	SheetDataTableUtils::LogHeaders(TerItemCommonSheetParser::ParserName, Headers);
 
 	FString TargetTableError;
 	if (!SheetDataTableUtils::ValidateTargetTable(
-		ParserName,
+		TerItemCommonSheetParser::ParserName,
 		TargetTable,
 		FTerItemCommonRow::StaticStruct(),
 		TargetTableError))
@@ -48,22 +48,22 @@ bool UTerItemCommonSheetParser::OnParseComplete(FString& OutError)
 
 	SheetValidation::ValidateRequiredHeaders(
 		Headers,
-		{ RowNameHeader, MaxStackCountHeader, PriceHeader },
+		{ TerItemCommonSheetParser::RowNameHeader, TerItemCommonSheetParser::MaxStackCountHeader, TerItemCommonSheetParser::PriceHeader },
 		&Report);
 
 	TMap<FName, FTerItemCommonRow> ParsedItemRows;
 	for (int32 RowIndex = 0; RowIndex < ParsedRows.Num(); ++RowIndex)
 	{
 		const TMap<FString, FString>& RowData = ParsedRows[RowIndex];
-		if (IsCompletelyEmptyRow(RowData))
+		if (TerItemCommonSheetParser::IsCompletelyEmptyRow(RowData))
 		{
 			continue;
 		}
 
 		SheetValidation::FSheetRowReader Reader(RowData, RowIndex, Report);
-		const FName RowName = Reader.GetRequiredName(RowNameHeader);
-		const int32 MaxStackCount = Reader.GetRequiredInt(MaxStackCountHeader);
-		const int32 Price = Reader.GetRequiredInt(PriceHeader);
+		const FName RowName = Reader.GetRequiredName(TerItemCommonSheetParser::RowNameHeader);
+		const int32 MaxStackCount = Reader.GetRequiredInt(TerItemCommonSheetParser::MaxStackCountHeader);
+		const int32 Price = Reader.GetRequiredInt(TerItemCommonSheetParser::PriceHeader);
 
 		if (Reader.IsValid() && MaxStackCount < 1)
 		{
@@ -72,7 +72,7 @@ bool UTerItemCommonSheetParser::OnParseComplete(FString& OutError)
 				TEXT("MaxStackCount는 1 이상이어야 합니다."),
 				RowIndex,
 				RowName,
-				MaxStackCountHeader,
+				TerItemCommonSheetParser::MaxStackCountHeader,
 				FString::FromInt(MaxStackCount));
 		}
 
@@ -83,7 +83,7 @@ bool UTerItemCommonSheetParser::OnParseComplete(FString& OutError)
 				TEXT("Price는 0 이상이어야 합니다."),
 				RowIndex,
 				RowName,
-				PriceHeader,
+				TerItemCommonSheetParser::PriceHeader,
 				FString::FromInt(Price));
 		}
 
@@ -94,7 +94,7 @@ bool UTerItemCommonSheetParser::OnParseComplete(FString& OutError)
 				TEXT("중복된 RowName입니다."),
 				RowIndex,
 				RowName,
-				RowNameHeader,
+				TerItemCommonSheetParser::RowNameHeader,
 				RowName.ToString());
 		}
 
@@ -116,7 +116,7 @@ bool UTerItemCommonSheetParser::OnParseComplete(FString& OutError)
 			TEXT("유효한 아이템 행이 없습니다."));
 	}
 
-	if (!SheetValidation::FinalizeParseReport(ParserName, Report, OutError))
+	if (!SheetValidation::FinalizeParseReport(TerItemCommonSheetParser::ParserName, Report, OutError))
 	{
 		return false;
 	}

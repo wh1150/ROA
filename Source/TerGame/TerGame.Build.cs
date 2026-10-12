@@ -64,6 +64,8 @@ public class TerGame : ModuleRules
 				"ModularGameplayActors",
 				"Niagara",
 				"RenderCore",
+				"GeometryCore",
+				"GeometryFramework",
 			}
 		);
 

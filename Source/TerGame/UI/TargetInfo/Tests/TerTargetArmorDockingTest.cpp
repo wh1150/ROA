@@ -139,7 +139,7 @@ bool FTerTargetArmorDockingTest::RunTest(const FString& Parameters)
         CastChecked<UOverlaySlot>(Content->Slot)->GetPadding(), PanelPadding);
 
     UClass* HorizontalClass = LoadClass<UTerArmorInfoWidget>(nullptr,
-        TEXT("/Game/Ter/UI/Hud/TargetInfo/WBP_ArmorInfo_Hor_HUD.WBP_ArmorInfo_Hor_HUD_C"));
+        TEXT("/Game/Ter/UI/Hud/TargetInfo/WBP_ArmorInfoHorWidget.WBP_ArmorInfoHorWidget_C"));
     if (!TestNotNull(TEXT("User horizontal WBP class loads"), HorizontalClass)) return false;
     UTerArmorInfoWidget* Designed = NewObject<UTerArmorInfoWidget>(GetTransientPackage(),
         HorizontalClass);

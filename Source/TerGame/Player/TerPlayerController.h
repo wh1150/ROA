@@ -10,6 +10,7 @@ class UTerPlayerAbilitySystemComponent;
 class UTerInputConfig;
 class UTerLockOnComponent;
 class UTerTargetInfoWidget;
+class UUserWidget;
 class ATerSuget;
 
 /**
@@ -42,9 +43,9 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void SetPawn(APawn* InPawn) override;
 
-	/** BP: 생성할 락온 HUD 클래스를 지정합니다. 비워두면 HUD를 생성하지 않습니다. */
+	/** BP: 타겟 내용 WBP 또는 공통 효과 위젯에 타겟 내용을 탑재한 HUD WBP. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|UI|LockOn")
-	TSubclassOf<UTerTargetInfoWidget> LockOnHUDClass;
+	TSubclassOf<UUserWidget> LockOnHUDClass;
 
 	/** BP: 컨트롤러가 소유하는 전체 타겟·장갑 HUD입니다. */
 	UPROPERTY(Transient, BlueprintReadOnly, Category="Ter|UI|LockOn")
@@ -60,11 +61,18 @@ protected:
 	//~End of AController interface
 
 private:
+	/** Designer에서 구성한 락온 HUD 루트. 내용 위젯의 수명도 함께 유지합니다. */
+	UPROPERTY(Transient)
+	TObjectPtr<UUserWidget> LockOnHUDRoot;
+
 	/** Pawn 교체 시 이전 락온 컴포넌트 구독을 해제하고 새 대상과 동기화한다. */
 	void BindLockOnHUD(APawn* InPawn);
 
 	UFUNCTION()
 	void HandleLockOnTargetChanged(AActor* NewTarget);
+
+	UFUNCTION()
+	void HandleLockOnEntryFinished(AActor* Target);
 
 	TWeakObjectPtr<UTerLockOnComponent> HUDLockOnComponent;
 
