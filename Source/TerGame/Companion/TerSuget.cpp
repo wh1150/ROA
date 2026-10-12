@@ -11,9 +11,11 @@
 #include "Companion/Scan/TerScanComponent.h"
 #include "Animation/AnimSequence.h"
 #include "Components/SceneComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/MaterialBillboardComponent.h"
 #include "Engine/SkinnedAsset.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
@@ -79,6 +81,12 @@ ATerSuget::ATerSuget(const FObjectInitializer& ObjectInitializer)
 		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_EmoTalk.A_EmoRobot02_EmoTalk"));
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> HelloAnimation(
 		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_EmoHello.A_EmoRobot02_EmoHello"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> HitRightAsset(
+		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_getHitRight.A_EmoRobot02_getHitRight"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> HitLeftAsset(
+		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_getHitLeft.A_EmoRobot02_getHitLeft"));
+	HitRightAnimation = HitRightAsset.Object;
+	HitLeftAnimation = HitLeftAsset.Object;
 	auto AddPresentation = [this](ETerSugetPresentationState State, UAnimSequence* Animation,
 		UAnimSequence* AlternateAnimation = nullptr)
 	{
@@ -99,6 +107,9 @@ ATerSuget::ATerSuget(const FObjectInitializer& ObjectInitializer)
 
 	PeekCoverFinder = CreateDefaultSubobject<UTerCompanionPeekCoverComponent>(TEXT("PeekCoverFinder"));
 	ScanComponent = CreateDefaultSubobject<UTerScanComponent>(TEXT("ScanComponent"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> NoteMaterial(
+		TEXT("/Game/Ter/Character/Suget/Effects/M_SugetExcitedNote.M_SugetExcitedNote"));
+	ExcitedNoteMaterial = NoteMaterial.Object;
 
 	auto AddBehaviorPolicy = [this](const FGameplayTag& BehaviorTag, float Priority, float MinimumActiveTime)
 	{
@@ -187,6 +198,25 @@ void ATerSuget::BeginPlay()
 	ApplyAppearance();
 	DefaultVisualRelativeRotation = GetVisualRoot()->GetRelativeRotation();
 	DefaultVisualRelativeLocation = GetVisualRoot()->GetRelativeLocation();
+	CollisionComponent->SetGenerateOverlapEvents(true);
+	CollisionComponent->OnComponentBeginOverlap.AddDynamic(this, &ThisClass::HandlePlayerBeginOverlap);
+	// Only the movement sphere blocks the player; attached visuals must allow passage too.
+	TArray<UPrimitiveComponent*> Primitives;
+	GetComponents(Primitives);
+	for (UPrimitiveComponent* Primitive : Primitives)
+	{
+		if (Primitive != CollisionComponent)
+		{
+			for (ECollisionChannel Channel : {ECC_Pawn, ECC_GameTraceChannel5})
+			{
+				if (Primitive->GetCollisionResponseToChannel(Channel) == ECR_Block)
+				{
+					Primitive->SetCollisionResponseToChannel(Channel, ECR_Overlap);
+				}
+			}
+		}
+	}
+	UpdatePlayerCollision();
 
 	FTerCompanionBehaviorRequest FollowRequest;
 	FollowRequest.RequestId = TerSugetRequestIds::Follow;
@@ -200,6 +230,7 @@ void ATerSuget::BeginPlay()
 
 void ATerSuget::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ClearExcitedNotes();
 	if (ATerPlayerController* LeaderController = RegisteredLeaderController.Get())
 	{
 		LeaderController->UnregisterActiveSuget(this);
@@ -212,10 +243,130 @@ void ATerSuget::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void ATerSuget::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (HitReactionUntil > 0.0)
+	{
+		UpdateHitDodge(DeltaSeconds);
+	}
+	if (GetWorld()->GetTimeSeconds() < HitReactionUntil)
+	{
+		ClearExcitedNotes();
+		UpdatePlayerCollision();
+		return;
+	}
+	if (HitReactionUntil > 0.0 && GetWorld()->GetTimeSeconds() >= HitReactionUntil)
+	{
+		HitReactionUntil = 0.0;
+		GetCompanionMovement()->SetComponentTickEnabled(true);
+		bPresentationInitialized = false;
+		// A chest-to-chest hop normally keeps its clip, so restore it explicitly after a hit.
+		if (PresentationState == ETerSugetPresentationState::OrbitInterest && bMovingBetweenInterestPoints)
+		{
+			SugetMesh->PlayAnimation(GetInterestAnimation(), true);
+		}
+	}
 	UpdateCurrentBehavior(DeltaSeconds);
+	UpdatePlayerCollision();
 	UpdateFollowHover(DeltaSeconds);
 	UpdateStatePresentation();
+	UpdateExcitedNotes(DeltaSeconds);
 	UpdateIdleDialogue();
+}
+
+void ATerSuget::NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp,
+	bool bSelfMoved, FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit)
+{
+	Super::NotifyHit(MyComp, Other, OtherComp, bSelfMoved, HitLocation, HitNormal, NormalImpulse, Hit);
+	const ACharacter* Character = Cast<ACharacter>(Other);
+	// Swept character movement (including dodge) notifies the stationary recipient with bSelfMoved=false.
+	if (bSelfMoved || !Character || !Character->IsPlayerControlled() ||
+		GetWorld()->GetTimeSeconds() < HitReactionUntil)
+	{
+		return;
+	}
+	PlayPlayerHitReaction(HitLocation);
+}
+
+void ATerSuget::HandlePlayerBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
+	UPrimitiveComponent* OtherComponent, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
+{
+	const ACharacter* Character = Cast<ACharacter>(OtherActor);
+	if (!Character || !Character->IsPlayerControlled() || OtherComponent != Character->GetCapsuleComponent() ||
+		FVector::DotProduct(Character->GetVelocity(), GetActorLocation() - Character->GetActorLocation()) <= 0.0f)
+	{
+		return;
+	}
+	// Overlap results need not contain an impact point; use the entering capsule's side instead.
+	PlayPlayerHitReaction(Character->GetActorLocation());
+}
+
+void ATerSuget::PlayPlayerHitReaction(const FVector& HitLocation)
+{
+	if (GetWorld()->GetTimeSeconds() < HitReactionUntil)
+	{
+		return;
+	}
+
+	const FVector ToImpact = HitLocation - CollisionComponent->GetComponentLocation();
+	const bool bHitRight = FVector::DotProduct(ToImpact, GetVisualRoot()->GetRightVector()) >= 0.0f;
+	UAnimSequence* Animation = bHitRight ? HitRightAnimation.Get() : HitLeftAnimation.Get();
+	if (Animation)
+	{
+		HitReactionUntil = GetWorld()->GetTimeSeconds() + Animation->GetPlayLength();
+		HitDodgeDirection = GetVisualRoot()->GetRightVector().GetSafeNormal2D() * (bHitRight ? -1.0f : 1.0f);
+		HitDodgeElapsed = 0.0f;
+		UTerCompanionMovementComponent* Movement = GetCompanionMovement();
+		Movement->ClearMoveGoal();
+		Movement->StopMovementImmediately();
+		Movement->SetComponentTickEnabled(false);
+		FollowArrivalPhase = EFollowArrivalPhase::None;
+		UpdatePlayerCollision();
+		SugetMesh->PlayAnimation(Animation, false);
+	}
+}
+
+void ATerSuget::UpdateHitDodge(float DeltaSeconds)
+{
+	constexpr float DodgeDuration = 0.25f;
+	const float PreviousAlpha = FMath::Clamp(HitDodgeElapsed / DodgeDuration, 0.0f, 1.0f);
+	HitDodgeElapsed = FMath::Min(HitDodgeElapsed + DeltaSeconds, DodgeDuration);
+	const float Alpha = HitDodgeElapsed / DodgeDuration;
+	// Ease out independently of frame rate, keeping the direction captured when the player hit us.
+	const float Distance = HitDodgeDistance * (FMath::Square(1.0f - PreviousAlpha) - FMath::Square(1.0f - Alpha));
+	if (Distance > 0.0f)
+	{
+		FHitResult Hit;
+		GetCompanionMovement()->SafeMoveUpdatedComponent(HitDodgeDirection * Distance,
+			CollisionComponent->GetComponentQuat(), true, Hit);
+	}
+}
+
+void ATerSuget::UpdatePlayerCollision()
+{
+	const FGameplayTag Behavior = GetActiveBehaviorTag();
+	const UTerCompanionMovementComponent* Movement = GetCompanionMovement();
+	bool bBlockPlayer = GetWorld()->GetTimeSeconds() >= HitReactionUntil &&
+		(Behavior == TerCompanionTags::Behavior_Follow || Behavior == TerCompanionTags::Behavior_CatchUp ||
+			Behavior == TerCompanionTags::Behavior_ReturnToOwner) && Movement->HasMoveGoal() && !Movement->IsAtMoveGoal();
+	// Do not restore blocking inside the player when the reaction finishes.
+	TArray<AActor*> OverlappingCharacters;
+	CollisionComponent->GetOverlappingActors(OverlappingCharacters, ACharacter::StaticClass());
+	for (AActor* Actor : OverlappingCharacters)
+	{
+		if (CastChecked<ACharacter>(Actor)->IsPlayerControlled())
+		{
+			bBlockPlayer = false;
+			break;
+		}
+	}
+	const ECollisionResponse Response = bBlockPlayer ? ECR_Block : ECR_Overlap;
+	// DefaultEngine.ini defines the custom Player object channel as GameTraceChannel5.
+	for (ECollisionChannel Channel : {ECC_Pawn, ECC_GameTraceChannel5})
+	{
+		if (CollisionComponent->GetCollisionResponseToChannel(Channel) != Response)
+		{
+			CollisionComponent->SetCollisionResponseToChannel(Channel, Response);
+		}
+	}
 }
 
 float ATerSuget::GetReactionDuration(ETerSugetPresentationState State) const
@@ -250,6 +401,76 @@ void ATerSuget::SetPresentationState(ETerSugetPresentationState NewState)
 		}
 	}
 	OnPresentationStateChanged(NewState);
+	if (NewState != ETerSugetPresentationState::OrbitInterest) ClearExcitedNotes();
+}
+
+void ATerSuget::UpdateExcitedNotes(float DeltaSeconds)
+{
+	if (PresentationState != ETerSugetPresentationState::OrbitInterest || !ExcitedNoteMaterial ||
+		GetNetMode() == NM_DedicatedServer)
+	{
+		ClearExcitedNotes();
+		return;
+	}
+	if (ExcitedNotes.IsEmpty())
+	{
+		for (int32 Index = 0; Index < 5; ++Index)
+		{
+			UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(ExcitedNoteMaterial, this);
+			Material->SetScalarParameterValue(TEXT("NoteVariant"), Index % 2);
+			Material->SetScalarParameterValue(TEXT("NoteOpacity"), 0.0f);
+			UMaterialBillboardComponent* Note = NewObject<UMaterialBillboardComponent>(this);
+			Note->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Note->SetGenerateOverlapEvents(false);
+			Note->SetCastShadow(false);
+			// The material-sprite proxy uses BaseSizeX vertically and BaseSizeY horizontally.
+			Note->AddElement(Material, nullptr, false, 7.0f, 5.0f, nullptr);
+			Note->RegisterComponent();
+			ExcitedNotes.Add(Note);
+			ExcitedNoteMaterials.Add(Material);
+			ExcitedNoteOrigins.Add(GetVisualRoot()->GetComponentLocation());
+			ExcitedNoteCycles.Add(INDEX_NONE);
+		}
+	}
+	ExcitedNoteElapsed += DeltaSeconds;
+	const FVector Center = GetVisualRoot()->GetComponentLocation();
+	const float Scale = GetActorScale3D().GetAbsMax();
+	for (int32 Index = 0; Index < ExcitedNotes.Num(); ++Index)
+	{
+		const float Age = ExcitedNoteElapsed - Index * 0.32f;
+		const int32 Cycle = Age >= 0.0f ? FMath::FloorToInt(Age / 2.0f) : INDEX_NONE;
+		if (Cycle != INDEX_NONE && Cycle != ExcitedNoteCycles[Index])
+		{
+			// Capture the emission position once; existing notes do not follow the bot.
+			ExcitedNoteOrigins[Index] = Center;
+			ExcitedNoteCycles[Index] = Cycle;
+		}
+		const float Phase = Age >= 0.0f ? FMath::Fmod(Age, 2.0f) / 2.0f : 0.0f;
+		const float Angle = Index * 2.399963f + FMath::Sin(Age * 2.0f) * 0.12f;
+		// A short outward pop settles into the existing slow upward drift.
+		const float Burst = 1.0f - FMath::Exp(-Phase * 12.0f);
+		const float Radius = (46.0f + 38.0f * Burst + 8.0f * Phase) * Scale;
+		const float BurstHeight = (Index % 3 - 1) * 12.0f * Burst;
+		ExcitedNotes[Index]->SetWorldLocation(ExcitedNoteOrigins[Index] + FVector(
+			FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius, (8.0f + BurstHeight + 48.0f * Phase) * Scale));
+		const float Opacity = Age >= 0.0f ?
+			FMath::Clamp(Phase / 0.03f, 0.0f, 1.0f) * FMath::Clamp((1.0f - Phase) / 0.25f, 0.0f, 1.0f) : 0.0f;
+		ExcitedNoteMaterials[Index]->SetScalarParameterValue(TEXT("NoteOpacity"), Opacity);
+		ExcitedNoteMaterials[Index]->SetScalarParameterValue(TEXT("NoteTilt"), FMath::Sin(Age * 3.0f + Index) * 0.15f);
+	}
+}
+
+void ATerSuget::ClearExcitedNotes()
+{
+	for (UMaterialBillboardComponent* Note : ExcitedNotes)
+	{
+		if (IsValid(Note)) Note->DestroyComponent();
+	}
+	ExcitedNotes.Reset();
+	ExcitedNoteMaterials.Reset();
+	ExcitedNoteOrigins.Reset();
+	ExcitedNoteCycles.Reset();
+	ExcitedNoteElapsed = 0.0f;
 }
 
 UAnimSequence* ATerSuget::GetInterestAnimation() const
@@ -273,6 +494,10 @@ bool ATerSuget::IsGreetingPlayer() const
 
 void ATerSuget::PlayPresentationAnimation()
 {
+	if (GetWorld()->GetTimeSeconds() < HitReactionUntil)
+	{
+		return;
+	}
 	const FTerSugetPresentation* Presentation = StatePresentations.Find(PresentationState);
 	UAnimSequence* Animation = Presentation
 		? (bPlayingAlternateAnimation ? Presentation->AlternateAnimation.Get() : Presentation->Animation.Get())
@@ -302,6 +527,10 @@ void ATerSuget::PlayPresentationAnimation()
 
 void ATerSuget::UpdateStatePresentation()
 {
+	if (GetWorld()->GetTimeSeconds() < HitReactionUntil)
+	{
+		return;
+	}
 	const FGameplayTag Behavior = GetActiveBehaviorTag();
 	ETerSugetPresentationState NewState = ETerSugetPresentationState::Idle;
 	if (bEncounterActive)
@@ -718,7 +947,7 @@ void ATerSuget::UpdateInvestigateBehavior()
 	{
 		Movement->ClearMoveGoal();
 		Movement->StopMovementImmediately();
-		if (bInterestActionStarted && !SugetMesh->IsPlaying())
+		if (bInterestActionStarted && !SugetMesh->IsPlaying() && GetWorld()->GetTimeSeconds() >= HitReactionUntil)
 		{
 			bMovingBetweenInterestPoints = true;
 			InterestOrbitAngle = FMath::Fmod(InterestOrbitAngle + FMath::Clamp(InterestOrbitStepAngle, 1.0f, 90.0f), 360.0f);

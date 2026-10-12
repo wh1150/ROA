@@ -9,6 +9,9 @@
 
 class USkeletalMeshComponent;
 class UStaticMeshComponent;
+class UMaterialBillboardComponent;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
 class UTexture2D;
 class UAnimSequence;
 class UTerScanComponent;
@@ -67,6 +70,8 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp,
+		bool bSelfMoved, FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit) override;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Suget|Visual")
 	USkeletalMeshComponent* GetSugetMesh() const { return SugetMesh; }
@@ -127,6 +132,19 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Presentation")
 	TMap<ETerSugetPresentationState, FTerSugetPresentation> StatePresentations;
 
+	/** Floating music notes while happily inspecting a chest. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Suget|Presentation")
+	TObjectPtr<UMaterialInterface> ExcitedNoteMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Presentation")
+	TObjectPtr<UAnimSequence> HitRightAnimation;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Presentation")
+	TObjectPtr<UAnimSequence> HitLeftAnimation;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Presentation", meta=(ClampMin="0.0", Units="cm"))
+	float HitDodgeDistance = 40.0f;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Suget|Visual")
 	TObjectPtr<USkeletalMeshComponent> SugetMesh;
 
@@ -165,10 +183,19 @@ protected:
 	virtual void HandleInterestSourceDetected(AActor* InterestActor, const FVector& InterestLocation) override;
 
 private:
+	UFUNCTION()
+	void HandlePlayerBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
+		UPrimitiveComponent* OtherComponent, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
+	void PlayPlayerHitReaction(const FVector& HitLocation);
+	void UpdateHitDodge(float DeltaSeconds);
+	void UpdatePlayerCollision();
+
 	void UpdateMeshVisibility();
 	void UpdateStatePresentation();
 	void SetPresentationState(ETerSugetPresentationState NewState);
 	void PlayPresentationAnimation();
+	void UpdateExcitedNotes(float DeltaSeconds);
+	void ClearExcitedNotes();
 	UAnimSequence* GetInterestAnimation() const;
 	bool IsGreetingPlayer() const;
 	float GetReactionDuration(ETerSugetPresentationState State) const;
@@ -217,7 +244,7 @@ private:
 	float FollowSpeed = 700.0f;
 
 	/** Within this horizontal player distance, share their animated heading even while following. */
-	float ShareLeaderFacingDistance = 400.0f;
+	float ShareLeaderFacingDistance = 200.0f;
 
 	/** Smoothly turn toward the player's heading after entering the nearby follow area. */
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="0.1"))
@@ -340,6 +367,9 @@ private:
 	bool bReturningFromCombat = false;
 	bool bPresentationInitialized = false;
 	bool bPlayingAlternateAnimation = false;
+	double HitReactionUntil = 0.0;
+	FVector HitDodgeDirection = FVector::ZeroVector;
+	float HitDodgeElapsed = 0.0f;
 	ETerSugetPresentationState PresentationState = ETerSugetPresentationState::Idle;
 	double EncounterStartReactionUntil = 0.0;
 	ETerCompanionService PendingService = ETerCompanionService::None;
@@ -350,4 +380,14 @@ private:
 	FTimerHandle EncounterRecoveryTimerHandle;
 
 	TWeakObjectPtr<ATerPlayerController> RegisteredLeaderController;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialBillboardComponent>> ExcitedNotes;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> ExcitedNoteMaterials;
+
+	TArray<FVector> ExcitedNoteOrigins;
+	TArray<int32> ExcitedNoteCycles;
+	float ExcitedNoteElapsed = 0.0f;
 };

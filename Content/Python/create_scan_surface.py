@@ -31,12 +31,12 @@ front *= step(distanceToOrigin, ScanVisualRadius) * smoothstep(0.0, 0.04, ScanEl
 front *= 1.0 - smoothstep(ScanDuration - 0.08, ScanDuration + 0.08, ScanElapsed);
 
 // Inverse depth is linear across a projected plane. Its symmetric second difference
-// rejects perspective gradients on flat floors/walls while keeping true depth breaks.
+// rejects perspective gradients. Only substantial depth breaks produce outlines;
+// normal changes alone must not draw creases across rocks and rough terrain.
 float2 uv = GetDefaultSceneTextureUV(Parameters, 1);
 float2 texel = GetSceneTextureBufferSize(1).zw;
 float centerDepth = SceneTextureLookup(Parameters, uv, 1, false).r;
 float centerInverseDepth = rcp(max(centerDepth, 1.0));
-float3 centerNormal = SceneTextureLookup(Parameters, uv, 8, false).rgb;
 float edge = 0.0;
 float2 axes[2] = {float2(1,0), float2(0,1)};
 [unroll] for (int i = 0; i < 2; ++i)
@@ -45,11 +45,10 @@ float2 axes[2] = {float2(1,0), float2(0,1)};
     float2 minusUV = ClampSceneTextureUV(uv - axes[i] * texel, 1);
     float plusInverseDepth = rcp(max(SceneTextureLookup(Parameters, plusUV, 1, false).r, 1.0));
     float minusInverseDepth = rcp(max(SceneTextureLookup(Parameters, minusUV, 1, false).r, 1.0));
-    float3 plusNormal = SceneTextureLookup(Parameters, plusUV, 8, false).rgb;
-    float3 minusNormal = SceneTextureLookup(Parameters, minusUV, 8, false).rgb;
     float depthEdge = abs(plusInverseDepth + minusInverseDepth - 2.0 * centerInverseDepth) / max(centerInverseDepth, 0.00000001);
-    float normalEdge = max(length(plusNormal - centerNormal), length(minusNormal - centerNormal));
-    edge = max(edge, max(smoothstep(0.002, 0.015, depthEdge), smoothstep(0.15, 0.55, normalEdge)));
+    float depthBreak = depthEdge * centerDepth;
+    float depthThreshold = max(15.0, centerDepth * 0.01);
+    edge = max(edge, smoothstep(depthThreshold, depthThreshold * 3.0, depthBreak));
 }
 
 // Display-space color keeps sunlit surfaces blue without exposure or bloom washing them out.

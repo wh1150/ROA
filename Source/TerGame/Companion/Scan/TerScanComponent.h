@@ -98,6 +98,20 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Visual", meta=(ClampMin="0.1", Units="s"))
 	float ScanMarkerDuration = 6.0f;
 
+	/** Select one of the three scan displays; the normal face returns when the pulse ends. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Scan|Visual|Face")
+	ETerScanFaceDisplay ScanFaceDisplay = ETerScanFaceDisplay::EyesOverlay;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Visual|Face")
+	TObjectPtr<UMaterialInterface> ScanFacePanelMaterial;
+
+	/** Panel center in visor-local centimeters. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Visual|Face")
+	FVector ScanFacePanelOffset = FVector(0.0f, 18.0f, 0.0f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Visual|Face", meta=(ClampMin="1.0", Units="cm"))
+	FVector2D ScanFacePanelSize = FVector2D(32.0f, 20.0f);
+
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTerScanMarkerWidget> MarkerWidget;
@@ -107,6 +121,9 @@ private:
 	void UpdateWaveVisualization();
 	void CreateAmbientVisualization();
 	void UpdateAmbientVisualization();
+	void CreateFaceVisualization();
+	void UpdateFaceVisualization();
+	void ClearFaceVisualization();
 	bool FindAmbientFloor(const FVector& Location, FHitResult& Hit) const;
 	float GetOrbitGrowthScale() const;
 	void RevealReachedTargets(float CurrentRadius);
@@ -121,6 +138,12 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UCameraComponent> ActiveScanCamera;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ActiveFaceMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> ActiveFacePanel;
 
 	UPROPERTY()
 	TObjectPtr<UStaticMesh> OrbitBandMesh;
