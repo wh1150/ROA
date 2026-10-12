@@ -12,13 +12,18 @@
 #include "Combat/Component/TerCombatComponent.h"
 #include "Combat/Component/TerMonsterDamageReceiverComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
+#include "Character/Movement/TerGroundingCharacterMovementComponent.h"
+#include "Physics/TerPhysics.h"
+#include "UI/TargetInfo/TerTargetInfoComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "MotionWarpingComponent.h"
 #include "AI/Combat/AIAttackTraceComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 
-ABossBaseCharacter::ABossBaseCharacter()
+ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
+		ACharacter::CharacterMovementComponentName))
 {
 	PrimaryActorTick.bCanEverTick = false;
 	AbilitySystemComponent = CreateDefaultSubobject<UTerAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
@@ -30,8 +35,12 @@ ABossBaseCharacter::ABossBaseCharacter()
 	DamageReceiverComponent = CreateDefaultSubobject<UTerMonsterDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
+	// 리액션 Montage가 없으면 Stagger Ability가 FinishStagger로 리액션을 끝낸다.
+	CombatComponent->SetFinishReactionWithoutMontage(false);
+	TargetInfo = CreateDefaultSubobject<UTerTargetInfoComponent>(TEXT("TargetInfo"));
 	// 이동은 캡슐, 피격은 파생 AI에 배치한 단순 Hurtbox만 사용한다.
-	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_GameTraceChannel4, ECR_Ignore);
+	GetCapsuleComponent()->SetCollisionObjectType(TerObjectType::Enemy);
+	GetCapsuleComponent()->SetCollisionResponseToChannel(TerTraceChannel::Combat, ECR_Ignore);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
 	GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	AIControllerClass = ABossAIController::StaticClass();
@@ -73,8 +82,8 @@ void ABossBaseCharacter::ConfigureAttackTracking(float TurnSpeed, float MaxAngle
 
 void ABossBaseCharacter::SetAttackTracking(bool bEnabled)
 {
+	if (bEnabled && !bTrackingAttackTarget) { TrackingAngleUsed = 0.0f; }
 	bTrackingAttackTarget = bEnabled;
-	if (bEnabled) { TrackingAngleUsed = 0.0f; }
 }
 
 void ABossBaseCharacter::TrackAttackTarget(float TargetYaw, float DefaultTurnSpeed, float DeltaSeconds)
@@ -104,11 +113,25 @@ void ABossBaseCharacter::BeginPlay()
 		PatternSelector->RecentPatternPenalty = Values.RecentPatternPenalty;
 		Armor->InitArmor(Values.WeakArmor, Values.StrongArmor, Values.SpecialArmor, Values.ArmorDamageReduction / 100.0f);
 	}
+	if (ArmorHUDBindingIndex == INDEX_NONE && TargetInfo->ArmorBindings.IsEmpty())
+	{
+		TArray<FTerTargetArmorBinding> DefaultArmorBindings;
+		DefaultArmorBindings.Emplace();
+		TargetInfo->SetArmorList(DefaultArmorBindings);
+	}
+	Armor->OnArmorChanged.AddUniqueDynamic(this, &ThisClass::HandleArmorChanged);
+	SyncArmorHUD();
 	AbilitySystemComponent->InitAbilityActorInfo(this, this);
+	HealthChangedHandle = AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+		UBossAttributeSet::GetHealthAttribute()).AddUObject(this, &ThisClass::HandleHealthAttributeChanged);
+	MaxHealthChangedHandle = AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+		UBossAttributeSet::GetMaxHealthAttribute()).AddUObject(this, &ThisClass::HandleHealthAttributeChanged);
+	SyncHealthHUD();
 	PoiseComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 	CombatComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 	DamageReceiverComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 	CombatComponent->OnReactionRequested.AddDynamic(this, &ThisClass::HandleCombatReaction);
+	CombatComponent->OnReactionFinished.AddDynamic(this, &ThisClass::HandleCombatReactionFinished);
 	if (!HasAuthority())
 	{
 		return;
@@ -141,13 +164,74 @@ void ABossBaseCharacter::BeginPlay()
 void ABossBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	AttackTrace->EndAttack();
+	Armor->OnArmorChanged.RemoveDynamic(this, &ThisClass::HandleArmorChanged);
 	DamageReceiverComponent->UninitializeFromAbilitySystem();
 	CombatComponent->OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleCombatReaction);
+	CombatComponent->OnReactionFinished.RemoveDynamic(this, &ThisClass::HandleCombatReactionFinished);
 	CombatComponent->UninitializeFromAbilitySystem();
 	PoiseComponent->UninitializeFromAbilitySystem();
 	AbilitySystemComponent->OnAbilityEnded.Remove(AbilityEndedHandle);
+	AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+		UBossAttributeSet::GetHealthAttribute()).Remove(HealthChangedHandle);
+	AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+		UBossAttributeSet::GetMaxHealthAttribute()).Remove(MaxHealthChangedHandle);
 	AbilitySystemComponent->CancelAllAbilities();
 	Super::EndPlay(EndPlayReason);
+}
+
+int32 ABossBaseCharacter::GetArmorHUDBindingIndex() const
+{
+	return ArmorHUDBindingIndex == INDEX_NONE ? 0 : ArmorHUDBindingIndex;
+}
+
+void ABossBaseCharacter::SyncArmorHUD()
+{
+	HandleArmorChanged(EBossArmorType::Weak, Armor->GetArmor(EBossArmorType::Weak));
+	HandleArmorChanged(EBossArmorType::Strong, Armor->GetArmor(EBossArmorType::Strong));
+	HandleArmorChanged(EBossArmorType::Special, Armor->GetArmor(EBossArmorType::Special));
+}
+
+void ABossBaseCharacter::SyncHealthHUD()
+{
+	if (TargetInfo && AbilitySystemComponent)
+	{
+		TargetInfo->SetHealth(
+			AbilitySystemComponent->GetNumericAttribute(UBossAttributeSet::GetHealthAttribute()),
+			AbilitySystemComponent->GetNumericAttribute(UBossAttributeSet::GetMaxHealthAttribute()));
+	}
+}
+
+void ABossBaseCharacter::HandleHealthAttributeChanged(const FOnAttributeChangeData& Data)
+{
+	(void)Data;
+	SyncHealthHUD();
+}
+
+void ABossBaseCharacter::HandleArmorChanged(const EBossArmorType ArmorType, const int32 Remaining)
+{
+	const int32 BindingIndex = GetArmorHUDBindingIndex();
+	if (!TargetInfo || !TargetInfo->ArmorBindings.IsValidIndex(BindingIndex))
+	{
+		return;
+	}
+
+	ETerArmorShieldType ShieldType;
+	switch (ArmorType)
+	{
+	case EBossArmorType::Weak:
+		ShieldType = ETerArmorShieldType::WeakShield;
+		break;
+	case EBossArmorType::Strong:
+		ShieldType = ETerArmorShieldType::HardShield;
+		break;
+	case EBossArmorType::Special:
+		ShieldType = ETerArmorShieldType::SkillShield;
+		break;
+	default:
+		return;
+	}
+
+	TargetInfo->SetArmorShieldValue(BindingIndex, ShieldType, Remaining);
 }
 
 bool ABossBaseCharacter::ActivatePattern(UBossPatternData* Pattern, FGameplayAbilitySpecHandle& OutHandle)
@@ -206,9 +290,17 @@ void ABossBaseCharacter::HandleCombatReaction(
 	{
 		Die();
 	}
-	else if (Reaction == ETerCombatReaction::PoiseBroken || Reaction == ETerCombatReaction::ArmorDepleted)
+	else if (UTerCombatComponent::IsStaggerReaction(Reaction))
 	{
 		BeginStagger();
+	}
+}
+
+void ABossBaseCharacter::HandleCombatReactionFinished(const ETerCombatReaction Reaction)
+{
+	if (UTerCombatComponent::IsStaggerReaction(Reaction))
+	{
+		AbilitySystemComponent->RemoveLooseGameplayTag(BossGameplayTags::State_Staggered);
 	}
 }
 
@@ -230,6 +322,10 @@ void ABossBaseCharacter::BeginStagger()
 	}
 	OnStaggerStarted();
 	if (!IsStaggered() || IsDead())
+	{
+		return;
+	}
+	if (CombatComponent->IsPlayingReactionAnimation())
 	{
 		return;
 	}

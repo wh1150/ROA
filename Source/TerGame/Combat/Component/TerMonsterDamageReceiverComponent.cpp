@@ -88,6 +88,7 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 				GuardMultiplier);
 			Resolution.PoiseDamage = PoiseResult.AppliedDamage;
 			Resolution.bPoiseBroken = PoiseResult.bBroken;
+			Resolution.PoiseBreakOverflow = PoiseResult.BreakOverflow;
 			if (bGuarding && PoiseResult.bBroken)
 			{
 				Resolution.DefenseResult = ETerDamageDefenseResult::GuardBroken;
@@ -97,7 +98,7 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 
 	Resolution.bKilled = AbilitySystem->GetNumericAttribute(
 		UTerCharacterAttributeSet::GetHealthAttribute()) <= 0.0f;
-	NotifyCombatResolved(CombatHitData, Resolution);
+	NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
 	return true;
 }
 

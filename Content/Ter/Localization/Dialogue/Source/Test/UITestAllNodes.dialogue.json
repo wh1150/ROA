@@ -1,0 +1,265 @@
+{
+	"schemaVersion": 9,
+	"executionMode": "Dialogue",
+	"dialogueId": "UITestAllNodes",
+	"entryNodeId": "Root.Entry",
+	"presentation":
+	{
+	},
+	"nodes": [
+		{
+			"nodeId": "Root.Entry",
+			"type": "Entry",
+			"next": "Root.Intro"
+		},
+		{
+			"nodeId": "Root.Intro",
+			"type": "Line",
+			"speakerId": "UITestGuide",
+			"text":
+			{
+				"textId": "UITest.Root.Intro",
+				"source": "다이얼로그 종합 테스트입니다. 아무 키나 눌러 진행하세요. 선택지가 표시될 때 이 대사는 유지됩니다. 큐브가 움직일 방향을 선택하세요."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Manual",
+			"next": "Root.Choice"
+		},
+		{
+			"nodeId": "Root.Choice",
+			"type": "Choice",
+			"choices": [
+				{
+					"choiceId": "Left",
+					"text":
+					{
+						"textId": "UITest.Choice.Left",
+						"source": "왼쪽으로 이동 · 완료까지 기다림"
+					},
+					"target": "Root.SelectLeft"
+				},
+				{
+					"choiceId": "Right",
+					"text":
+					{
+						"textId": "UITest.Choice.Right",
+						"source": "오른쪽으로 이동 · 완료까지 기다림"
+					},
+					"target": "Root.SelectRight"
+				},
+				{
+					"choiceId": "Default",
+					"text":
+					{
+						"textId": "UITest.Choice.Default",
+						"source": "기본 분기 · 위로 이동"
+					},
+					"target": "Root.SelectDefault"
+				}
+			]
+		},
+		{
+			"nodeId": "Root.SelectLeft",
+			"type": "Action",
+			"actionId": "None",
+			"actionTag": "Ter.Dialogue.Test.Action.Cube",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"parameters":
+			{
+				"operation": "SelectLeft"
+			},
+			"next": "Root.Branch"
+		},
+		{
+			"nodeId": "Root.SelectRight",
+			"type": "Action",
+			"actionId": "None",
+			"actionTag": "Ter.Dialogue.Test.Action.Cube",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"parameters":
+			{
+				"operation": "SelectRight"
+			},
+			"next": "Root.Branch"
+		},
+		{
+			"nodeId": "Root.SelectDefault",
+			"type": "Action",
+			"actionId": "None",
+			"actionTag": "Ter.Dialogue.Test.Action.Cube",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"parameters":
+			{
+				"operation": "SelectDefault"
+			},
+			"next": "Root.Branch"
+		},
+		{
+			"nodeId": "Root.Branch",
+			"type": "Branch",
+			"cases": [
+				{
+					"caseId": "Left",
+					"condition":
+					{
+						"source": "DialogueContextTags",
+						"negate": false,
+						"type": "GameplayTag",
+						"tag": "Ter.Dialogue.Test.Route.Left"
+					},
+					"target": "Root.MoveLeft"
+				},
+				{
+					"caseId": "Right",
+					"condition":
+					{
+						"source": "DialogueContextTags",
+						"negate": false,
+						"type": "GameplayTag",
+						"tag": "Ter.Dialogue.Test.Route.Right"
+					},
+					"target": "Root.MoveRight"
+				}
+			],
+			"default": "Root.MoveDefault"
+		},
+		{
+			"nodeId": "Root.MoveLeft",
+			"type": "Action",
+			"actionId": "None",
+			"actionTag": "Ter.Dialogue.Test.Action.Cube",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 5,
+			"parameters":
+			{
+				"operation": "MoveLeft"
+			},
+			"next": "Root.AfterWait"
+		},
+		{
+			"nodeId": "Root.MoveRight",
+			"type": "Action",
+			"actionId": "None",
+			"actionTag": "Ter.Dialogue.Test.Action.Cube",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 5,
+			"parameters":
+			{
+				"operation": "MoveRight"
+			},
+			"next": "Root.AfterWait"
+		},
+		{
+			"nodeId": "Root.MoveDefault",
+			"type": "Action",
+			"actionId": "None",
+			"actionTag": "Ter.Dialogue.Test.Action.Cube",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 5,
+			"parameters":
+			{
+				"operation": "MoveDefault"
+			},
+			"next": "Root.AfterWait"
+		},
+		{
+			"nodeId": "Root.AfterWait",
+			"type": "Line",
+			"speakerId": "UITestGuide",
+			"text":
+			{
+				"textId": "UITest.Root.AfterWait",
+				"source": "선택한 분기의 큐브 애니메이션이 끝나고 나서 이 대사가 표시됩니다. 이제 서브 다이얼로그에 진입합니다."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Manual",
+			"next": "Root.Sub"
+		},
+		{
+			"nodeId": "Root.Sub",
+			"type": "SubDialogue",
+			"asset": "/Game/Ter/Localization/Dialogue/Scripts/Test/PDA_TerDialogue_UITestChild.PDA_TerDialogue_UITestChild",
+			"next": "Root.Resumed"
+		},
+		{
+			"nodeId": "Root.Resumed",
+			"type": "Line",
+			"speakerId": "UITestGuide",
+			"text":
+			{
+				"textId": "UITest.Root.Resumed",
+				"source": "서브 다이얼로그의 Return으로 원래 대화의 호출 다음 노드에 복귀했습니다. 다음은 Jump 후 기다리지 않는 이동입니다."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Manual",
+			"next": "Root.Jump"
+		},
+		{
+			"nodeId": "Root.Jump",
+			"type": "Jump",
+			"target": "Root.Forget"
+		},
+		{
+			"nodeId": "Root.Forget",
+			"type": "Action",
+			"actionId": "None",
+			"actionTag": "Ter.Dialogue.Test.Action.Cube",
+			"waitPolicy": "FireAndForget",
+			"timeoutSeconds": 30,
+			"parameters":
+			{
+				"operation": "Forget"
+			},
+			"next": "Root.ForgetLine"
+		},
+		{
+			"nodeId": "Root.ForgetLine",
+			"type": "Line",
+			"speakerId": "UITestGuide",
+			"text":
+			{
+				"textId": "UITest.Root.ForgetLine",
+				"source": "Fire-and-Forget: 이 대화와 동시에 큐브가 3초 동안 움직입니다. 이 대사는 4초 후 자동 진행하며 키로 넘길 수 없습니다."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 4,
+			"next": "Root.Done"
+		},
+		{
+			"nodeId": "Root.Done",
+			"type": "Line",
+			"speakerId": "UITestGuide",
+			"text":
+			{
+				"textId": "UITest.Root.Done",
+				"source": "정상 흐름의 모든 노드를 확인했습니다. 다음에는 3초 애니메이션에 0.5초 제한을 주어 의도적인 timeout과 늦은 완료 응답 거부를 실험합니다."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Manual",
+			"next": "Root.End"
+		},
+		{
+			"nodeId": "Root.End",
+			"type": "End"
+		}
+	]
+}

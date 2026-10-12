@@ -30,6 +30,8 @@ struct TERDIALOGUEEDITOR_API FTerDialogueEditorBranchCase
 	FName CaseId;
 	UPROPERTY(EditAnywhere, Category="Branch")
 	ETerDialogueConditionSource ConditionSource = ETerDialogueConditionSource::TargetPlayerASC;
+	UPROPERTY(EditAnywhere, Category="Branch|Result", meta=(EditCondition="ConditionSource == ETerDialogueConditionSource::ActionResult", EditConditionHides))
+	FTerDialogueResultPredicate Result;
 
 	UPROPERTY(EditAnywhere, Category="Branch")
 	ETerDialogueEditorConditionType ConditionType = ETerDialogueEditorConditionType::GameplayTag;
@@ -78,6 +80,10 @@ public:
 	UPROPERTY(EditAnywhere, Category="Dialogue")
 	FName DialogueId;
 
+	/** CinematicOnly runs without creating a dialogue UI; manual Lines and Choices are rejected. */
+	UPROPERTY(EditAnywhere, Category="Presentation")
+	ETerDialogueExecutionMode ExecutionMode = ETerDialogueExecutionMode::Dialogue;
+
 	UPROPERTY(EditAnywhere, Category="Presentation")
 	FGameplayTag StyleTag;
 
@@ -120,6 +126,7 @@ public:
 	static const FName TargetPinName;
 	static FName MakeCasePinName(FName CaseId);
 	static FName MakeChoicePinName(FName ChoiceId);
+	static FName MakeParallelPinName(int32 Index) { return FName(*FString::Printf(TEXT("Lane.%d"), Index)); }
 	static FName MakeChoiceTextId(FName NodeId, int32 Suffix);
 	static bool TryMigrateLegacyChoiceTextId(FName NodeId, FName TextId, FName& OutMigratedTextId);
 	/** Rewrites legacy generated Line/Choice text IDs in one Dialogue JSON string. Unchanged input is returned verbatim. */
@@ -134,6 +141,15 @@ public:
 
 	UPROPERTY(EditAnywhere, Category="Node")
 	FName NodeId;
+
+	UPROPERTY(EditAnywhere, Category="Delay", meta=(EditCondition="NodeType == ETerDialogueNodeType::Delay", EditConditionHides, ClampMin="0.0"))
+	float DelaySeconds = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category="Presentation", meta=(EditCondition="NodeType == ETerDialogueNodeType::SetUIVisibility", EditConditionHides))
+	bool bUIVisible = true;
+
+	UPROPERTY(EditAnywhere, Category="Parallel", meta=(EditCondition="NodeType == ETerDialogueNodeType::Fork || NodeType == ETerDialogueNodeType::Parallel", EditConditionHides, ClampMin="2", ClampMax="16"))
+	int32 ParallelLaneCount = 2;
 
 	UPROPERTY(EditAnywhere, Category="Line", meta=(EditCondition="NodeType == ETerDialogueNodeType::Line", EditConditionHides))
 	FName SpeakerId;
@@ -185,6 +201,21 @@ public:
 
 	UPROPERTY(EditAnywhere, Category="Action", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides))
 	TMap<FName, FName> ActionParameters;
+	/** Type is selected by the Action Tag schema; inner fields use native typed property editors. */
+	UPROPERTY(EditAnywhere, Category="Action", meta=(StructTypeConst))
+	FInstancedStruct ActionPayload;
+	UPROPERTY(EditAnywhere, Category="Action|Result", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides)) FName ResultKey;
+	UPROPERTY(EditAnywhere, Category="Action|Result", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides)) FName ExecutionFailureTarget;
+	UPROPERTY(EditAnywhere, Category="Action|Skip", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides)) bool bAllowActionSkip = true;
+	UPROPERTY(EditAnywhere, Category="Action|Skip", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides)) bool bSkipFireAndForget = false;
+	UPROPERTY(EditAnywhere, Category="SubDialogue|Result", meta=(EditCondition="NodeType == ETerDialogueNodeType::SubDialogue", EditConditionHides)) TMap<FName, FName> SubDialogueResultExports;
+	UFUNCTION() TArray<FString> GetActionResultKeys() const;
+	UFUNCTION() TArray<FString> GetActionResultFields() const;
+	UPROPERTY(VisibleAnywhere, Category="Action", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides))
+	int32 ActionPayloadVersion = 0;
+	/** Explicitly replaces the typed payload with the current registry defaults; legacy fields are untouched. */
+	UFUNCTION(CallInEditor, Category="Action")
+	void UseRegisteredActionPayload();
 
 	UPROPERTY(EditAnywhere, Category="SubDialogue", meta=(EditCondition="NodeType == ETerDialogueNodeType::SubDialogue", EditConditionHides, AllowedClasses="/Script/TerGame.TerDialogueScriptDataAsset"))
 	FSoftObjectPath SubDialogueAsset;

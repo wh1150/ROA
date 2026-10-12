@@ -1,0 +1,96 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "UITestAllNodes",
+	"nodes": [
+		{
+			"nodeId": "Root.AfterWait",
+			"x": 3000,
+			"y": 0
+		},
+		{
+			"nodeId": "Root.Branch",
+			"x": 1800,
+			"y": -120
+		},
+		{
+			"nodeId": "Root.Choice",
+			"x": 600,
+			"y": 0
+		},
+		{
+			"nodeId": "Root.Done",
+			"x": 4800,
+			"y": 0
+		},
+		{
+			"nodeId": "Root.End",
+			"x": 5100,
+			"y": 0
+		},
+		{
+			"nodeId": "Root.Entry",
+			"x": 0,
+			"y": 0
+		},
+		{
+			"nodeId": "Root.Forget",
+			"x": 4200,
+			"y": 0
+		},
+		{
+			"nodeId": "Root.ForgetLine",
+			"x": 4500,
+			"y": 0
+		},
+		{
+			"nodeId": "Root.Intro",
+			"x": 300,
+			"y": 0
+		},
+		{
+			"nodeId": "Root.Jump",
+			"x": 3900,
+			"y": 0
+		},
+		{
+			"nodeId": "Root.MoveDefault",
+			"x": 2700,
+			"y": 0
+		},
+		{
+			"nodeId": "Root.MoveLeft",
+			"x": 2100,
+			"y": 0
+		},
+		{
+			"nodeId": "Root.MoveRight",
+			"x": 2400,
+			"y": 0
+		},
+		{
+			"nodeId": "Root.Resumed",
+			"x": 3600,
+			"y": 0
+		},
+		{
+			"nodeId": "Root.SelectDefault",
+			"x": 992,
+			"y": 256
+		},
+		{
+			"nodeId": "Root.SelectLeft",
+			"x": 980,
+			"y": 0
+		},
+		{
+			"nodeId": "Root.SelectRight",
+			"x": 992,
+			"y": 128
+		},
+		{
+			"nodeId": "Root.Sub",
+			"x": 3300,
+			"y": 0
+		}
+	]
+}

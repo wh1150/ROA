@@ -42,6 +42,7 @@ protected:
 	bool IsSourceInGuardArc(const FTerGameplayEffectContext& EffectContext) const;
 	void ApplyHealthDamage(float HealthDamage, FTerDamageResolution& OutResolution) const;
 	void NotifyCombatResolved(
+		const FTerGameplayEffectContext& EffectContext,
 		const FTerCombatHitData& CombatHitData,
 		const FTerDamageResolution& Resolution) const;
 

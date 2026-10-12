@@ -17,6 +17,10 @@
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Boss/Ability/GE/BossDamageEffect.h"
+#include "Combat/GAS/TerGameplayEffectContext.h"
+#include "Combat/GAS/TerGE_Damage.h"
+#include "Combat/TerCombatGameplayTags.h"
+#include "Physics/TerPhysics.h"
 
 AAICombatTestDummy::AAICombatTestDummy()
 {
@@ -26,9 +30,9 @@ AAICombatTestDummy::AAICombatTestDummy()
 	SetRootComponent(HitBox);
 	HitBox->SetBoxExtent(FVector(50.0f));
 	HitBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-	HitBox->SetCollisionObjectType(ECC_GameTraceChannel5);
+	HitBox->SetCollisionObjectType(TerObjectType::Player);
 	HitBox->SetCollisionResponseToAllChannels(ECR_Ignore);
-	HitBox->SetCollisionResponseToChannel(ECC_GameTraceChannel7, ECR_Overlap);
+	HitBox->SetCollisionResponseToChannel(TerObjectType::Attack, ECR_Overlap);
 	HitBox->SetGenerateOverlapEvents(false);
 	HitBox->SetCanEverAffectNavigation(false);
 	Cube = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Cube"));
@@ -111,6 +115,49 @@ void AAICombatTestDummy::UpdateStatusText()
 	StatusText->SetText(FText::FromString(FString::Printf(TEXT("HP %.0f / %.0f\nHits %d | Perfect Guards %d\nPerfect Guard test: %s"),
 		Health, MaxHealth, DamageHitCount, PerfectGuardCount, bPerfectGuardTestMode ? TEXT("ON") : TEXT("OFF"))));
 	StatusText->SetTextRenderColor(FColor::White);
+}
+
+bool AAICombatTestDummy::ReceiveCombatHit(const FTerCombatHitRequest& Request)
+{
+	const FGameplayEffectSpecHandle* ContextSpec = Request.DamageSpec.IsValid()
+		? &Request.DamageSpec
+		: Request.PoiseDamageSpec.IsValid()
+			? &Request.PoiseDamageSpec
+			: Request.ArmorDamageSpec.IsValid()
+				? &Request.ArmorDamageSpec
+				: nullptr;
+	if (!ContextSpec)
+	{
+		return false;
+	}
+
+	const FTerGameplayEffectContext* EffectContext = FTerGameplayEffectContext::Extract(
+		ContextSpec->Data->GetContext());
+	const FTerCombatHitData* CombatHitData = EffectContext
+		? EffectContext->GetCombatHitData()
+		: nullptr;
+	if (!CombatHitData)
+	{
+		return false;
+	}
+	if (CombatHitData->CanBeGuarded()
+		&& AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_PerfectGuard))
+	{
+		return true;
+	}
+
+	if (Request.DamageSpec.IsValid() && Request.DamageSpec.Data->Def
+		&& Request.DamageSpec.Data->Def->IsA<UTerGE_Damage>())
+	{
+		const float Damage = Request.DamageSpec.Data->GetSetByCallerMagnitude(
+			TerCombatGameplayTags::Data_Damage_Fixed, false, 0.0f);
+		if (FMath::IsFinite(Damage) && Damage > 0.0f)
+		{
+			Health = FMath::Max(0.0f, Health - Damage);
+			UpdateStatusText();
+		}
+	}
+	return true;
 }
 
 void AAICombatTestDummy::ReceiveDamageEffect(UAbilitySystemComponent* Source, const FGameplayEffectSpec& Spec,

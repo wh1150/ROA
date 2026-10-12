@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 10,
+  "dialogueId": "UITestQTEAndSkip",
+  "entryNodeId": "Entry",
+  "nodes": [
+    {"nodeId":"Entry","type":"Entry","next":"Intro"},
+    {"nodeId":"Intro","type":"Line","speakerId":"UITestGuide","text":{"textId":"QTE.Intro","source":"QTE 테스트: TerDialogueQTEInput true/false 로 입력합니다. 연출 스킵은 TerDialogueSkip 입니다."},"next":"Select"},
+    {"nodeId":"Select","type":"Choice","choices":[
+      {"choiceId":"QTE","text":{"textId":"QTE.Choice.Play","source":"QTE 플레이 (스킵 불가)"},"target":"QTE.Hide"},
+      {"choiceId":"QTESkip","text":{"textId":"QTE.Choice.Skip","source":"QTE 플레이 (명시적 스킵 허용)"},"target":"QTESkip.Hide"},
+      {"choiceId":"Cube","text":{"textId":"QTE.Choice.Cube","source":"큐브 이동과 클릭 스킵"},"target":"Cube"}
+    ]},
+    {"nodeId":"QTE.Hide","type":"SetUIVisibility","visible":false,"next":"QTE"},
+    {"nodeId":"QTE","type":"Action","actionTag":"Ter.Dialogue.Test.Action.QTE","payloadVersion":1,"payload":{"RequiredSuccesses":2,"Duration":8},"resultKey":"QTE","waitPolicy":"WaitForCompletion","timeoutSeconds":12,"allowSkip":false,"next":"QTE.Show"},
+    {"nodeId":"QTESkip.Hide","type":"SetUIVisibility","visible":false,"next":"QTESkip"},
+    {"nodeId":"QTESkip","type":"Action","actionTag":"Ter.Dialogue.Test.Action.QTE","payloadVersion":1,"payload":{"RequiredSuccesses":2,"Duration":8},"resultKey":"QTE","waitPolicy":"WaitForCompletion","timeoutSeconds":12,"allowSkip":true,"next":"QTE.Show"},
+    {"nodeId":"QTE.Show","type":"SetUIVisibility","visible":true,"next":"QTE.Branch"},
+    {"nodeId":"QTE.Branch","type":"Branch","cases":[
+      {"caseId":"Skipped","condition":{"source":"ActionResult","type":"ActionResult","result":{"resultKey":"QTE","field":"Status","comparison":"Equal","value":"Skipped"}},"target":"Skipped"},
+      {"caseId":"Success","condition":{"source":"ActionResult","type":"ActionResult","result":{"resultKey":"QTE","field":"Score","comparison":"GreaterOrEqual","value":"100"}},"target":"Success"},
+      {"caseId":"Failure","condition":{"source":"ActionResult","type":"ActionResult","result":{"resultKey":"QTE","field":"OutcomeTag","comparison":"Equal","value":"Ter.Dialogue.Result.QTE.Failure"}},"target":"Failure"}
+    ],"default":"Expired"},
+    {"nodeId":"Cube","type":"Action","actionTag":"Ter.Dialogue.Test.Action.SkippableCube","payloadVersion":1,"payload":{"TargetKey":"Cube","Offset":{"X":250,"Y":0,"Z":0},"Duration":6,"bRelative":true},"resultKey":"Cube","waitPolicy":"WaitForCompletion","timeoutSeconds":10,"next":"Cube.Branch"},
+    {"nodeId":"Cube.Branch","type":"Branch","cases":[{"caseId":"Skipped","condition":{"source":"ActionResult","type":"ActionResult","result":{"resultKey":"Cube","field":"Status","comparison":"Equal","value":"Skipped"}},"target":"Skipped"}],"default":"Success"},
+    {"nodeId":"Success","type":"Line","speakerId":"UITestGuide","text":{"textId":"QTE.Success","source":"성공 결과 또는 큐브 연출 완료가 정상적으로 분기되었습니다."},"next":"End"},
+    {"nodeId":"Failure","type":"Line","speakerId":"UITestGuide","text":{"textId":"QTE.Failure","source":"QTE 플레이 실패입니다. 시스템 오류가 아니라 정상 결과 분기입니다."},"next":"End"},
+    {"nodeId":"Expired","type":"Line","speakerId":"UITestGuide","text":{"textId":"QTE.Expired","source":"QTE 입력 시간이 만료되었습니다."},"next":"End"},
+    {"nodeId":"Skipped","type":"Line","speakerId":"UITestGuide","text":{"textId":"QTE.Skipped","source":"리시버가 최종 상태를 적용한 뒤 스킵 결과를 반환했습니다."},"next":"End"},
+    {"nodeId":"End","type":"End"}
+  ]
+}

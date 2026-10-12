@@ -1,6 +1,6 @@
 #pragma once
 
-#include "GameFramework/CharacterMovementComponent.h"
+#include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "GameplayTagContainer.h"
 #include "TerCharacterMovementComponent.generated.h"
 
@@ -50,7 +50,7 @@ struct TERGAME_API FTerLocomotionInputState
 
 /** Applies the GASP locomotion policy before CharacterMovement consumes input. */
 UCLASS()
-class TERGAME_API UTerCharacterMovementComponent : public UCharacterMovementComponent
+class TERGAME_API UTerCharacterMovementComponent : public UTerGroundingCharacterMovementComponent
 {
 	GENERATED_BODY()
 
@@ -72,6 +72,12 @@ public:
 	void EndAttackRotation() { bAttackRotationAllowed = false; }
 	void BeginAttackRotationWindow() { bAttackRotationWindowActive = true; }
 	void EndAttackRotationWindow() { bAttackRotationWindowActive = false; }
+	/** Guard forces the walk gait and faces the control rotation (lock-on target or camera). */
+	void SetGuardMovement(bool bEnabled) { bGuardMovement = bEnabled; }
+
+	/** True while guarding (including guard stun); the AnimBP uses it for the shared guard blend space. */
+	UFUNCTION(BlueprintPure, Category="Ter|Locomotion", meta=(BlueprintThreadSafe))
+	bool IsGuardMovement() const { return bGuardMovement; }
 	bool StartDash(const FVector& Direction, float Speed, float Duration, const UCurveFloat* SpeedCurve);
 	void EndDash(bool bRequestSprint);
 
@@ -159,6 +165,7 @@ private:
 	float DashRechargeTimeRemaining = 0.0f;
 	bool bAttackRotationAllowed = false;
 	bool bAttackRotationWindowActive = false;
+	bool bGuardMovement = false;
 	FVector DashDirection = FVector::ZeroVector;
 	FVector2D DashLocalDirection = FVector2D::ZeroVector;
 	float DashBaseSpeed = 0.0f;

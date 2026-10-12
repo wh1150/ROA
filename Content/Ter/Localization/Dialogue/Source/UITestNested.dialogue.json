@@ -1,8 +1,0 @@
-{
-  "schemaVersion":5,"dialogueId":"UITestNested","entryNodeId":"Nested.Entry",
-  "nodes":[
-    {"nodeId":"Nested.Entry","type":"Entry","next":"Nested.Line"},
-    {"nodeId":"Nested.Line","type":"Line","speakerId":"UITestNestedGuide","text":{"textId":"UITest.Nested.Line","source":"두 번째 깊이의 서브 다이얼로그입니다. End로 첫 번째 서브 다이얼로그에 복귀합니다."},"next":"Nested.End"},
-    {"nodeId":"Nested.End","type":"End"}
-  ]
-}

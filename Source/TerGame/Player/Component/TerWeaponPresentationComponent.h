@@ -14,6 +14,7 @@ class USkeletalMeshComponent;
 class ATerPresentationActor;
 class UTerAttackMotionData;
 class UTerFloatingMotionComponent;
+class UTerSmearEffectPreset;
 class UTerTransformFollowComponent;
 class UTerTransformTransitionComponent;
 class UTerTransformTransitionStrategy;
@@ -108,7 +109,10 @@ public:
 	/** Only one weapon may be in Action state. Transitioning one stows the previous Action weapon. */
 	UFUNCTION(BlueprintCallable, Category="Ter|WeaponPresentation")
 	bool SetWeaponPresentationState(ETerEquipmentSlot EquipmentSlot, ETerWeaponPresentationState PresentationState,
-		const UTerAttackMotionData* AttackMotion = nullptr);
+		const UTerAttackMotionData* AttackMotion = nullptr, FName ActionSocketOverride = NAME_None);
+
+	/** Action state for a non-attack action (for example guard) with its own hand socket and offset. */
+	bool SetWeaponActionState(ETerEquipmentSlot EquipmentSlot, FName ActionSocketName, const FTransform& ActionRelativeTransform);
 
 	UFUNCTION(BlueprintPure, Category="Ter|WeaponPresentation")
 	UMeshComponent* GetPresentedMesh(ETerEquipmentSlot EquipmentSlot) const;
@@ -116,8 +120,11 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|WeaponPresentation")
 	ATerPresentationActor* GetPresentedActor(ETerEquipmentSlot EquipmentSlot) const;
 
-	void StartNotifySmear(USkeletalMeshComponent* MeshComponent, const FAnimNotifyEventReference& EventReference);
-	void EndNotifySmear(USkeletalMeshComponent* MeshComponent, const FAnimNotifyEventReference& EventReference);
+	/** Returns true when the action weapon handles the smear. Null EffectPreset uses the weapon's AttackSmearEffectPreset. */
+	bool StartNotifySmear(USkeletalMeshComponent* MeshComponent, const FAnimNotifyEventReference& EventReference,
+		UTerSmearEffectPreset* EffectPreset = nullptr);
+	/** Returns true when a weapon smear started by StartNotifySmear was ended. */
+	bool EndNotifySmear(USkeletalMeshComponent* MeshComponent, const FAnimNotifyEventReference& EventReference);
 
 	UPROPERTY(BlueprintAssignable, Category="Ter|WeaponPresentation")
 	FTerWeaponPresentationStateChanged OnWeaponPresentationStateChanged;
@@ -148,10 +155,16 @@ private:
 		const FTerFloatingMotionSettings& FloatingMotionSettings,
 		const FTransform& ActionRelativeTransform,
 		ATerPresentationActor* PresentationActor = nullptr);
+	bool SetWeaponPresentationStateWithAction(
+		ETerEquipmentSlot EquipmentSlot,
+		ETerWeaponPresentationState PresentationState,
+		FName MotionActionSocketName,
+		const FTransform& MotionActionRelativeTransform);
 	bool AttachPresentedMesh(
 		FTerPresentedMeshEntry& Entry,
 		ETerWeaponPresentationState PresentationState,
 		bool bSnapToTarget = false);
+	void SyncAttackTraceWeaponMesh() const;
 	void RemovePresentedMesh(ETerEquipmentSlot EquipmentSlot);
 
 	UPROPERTY(Transient)

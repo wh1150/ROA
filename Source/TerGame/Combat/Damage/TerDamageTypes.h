@@ -5,7 +5,7 @@
 #include "TerDamageTypes.generated.h"
 
 /** Defensive branch selected while resolving one damage request. */
-UENUM()
+UENUM(BlueprintType)
 enum class ETerDamageDefenseResult : uint8
 {
 	None,
@@ -59,6 +59,10 @@ struct TERGAME_API FTerDamageResolution
 
 	UPROPERTY(Transient)
 	bool bPoiseBroken = false;
+
+	/** How far Poise would have dropped below zero on a break; selects the Poise break reaction size. */
+	UPROPERTY(Transient)
+	float PoiseBreakOverflow = 0.0f;
 
 	/** True when all monster armor types are depleted by this resolution. */
 	UPROPERTY(Transient)

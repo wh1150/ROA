@@ -92,6 +92,41 @@ struct TERGAME_API FBossTurnToTargetTask : public FStateTreeTaskCommonBase
 };
 
 USTRUCT()
+struct FBossObserveTaskInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Context")
+	TObjectPtr<ABossAIController> AIController;
+
+	// 이 시간 전에는 행동이 정해져도 대기를 끝내지 않는다. 기존 Observe Delay와 같은 값이다.
+	UPROPERTY(EditAnywhere, Category="Parameter", meta=(ClampMin="0"))
+	float MinDuration = 0.5f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> ActiveObserveMontage;
+
+	float Elapsed = 0.0f;
+
+	bool bRotationPolicySaved = false;
+	bool bPreviousOrientRotationToMovement = false;
+	bool bPreviousUseControllerDesiredRotation = false;
+	bool bPreviousUseControllerRotationYaw = false;
+};
+
+// 타겟을 바라본 채 Observe 몽타주(옆걸음 루트모션)를 반복 재생한다. 바라보며 옆으로 걸어 타겟 주위를 돈다.
+USTRUCT(meta=(DisplayName="Boss Observe"))
+struct TERGAME_API FBossObserveTask : public FStateTreeTaskCommonBase
+{
+	GENERATED_BODY()
+	using FInstanceDataType = FBossObserveTaskInstanceData;
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, float DeltaTime) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+};
+
+USTRUCT()
 struct FBossAttackTaskInstanceData
 {
 	GENERATED_BODY()

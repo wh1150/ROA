@@ -1,0 +1,203 @@
+{
+	"schemaVersion": 9,
+	"executionMode": "Dialogue",
+	"dialogueId": "UITestExpandedNodes",
+	"entryNodeId": "Expanded.Entry",
+	"presentation":
+	{
+	},
+	"nodes": [
+		{
+			"nodeId": "Expanded.Entry",
+			"type": "Entry",
+			"next": "Expanded.Intro"
+		},
+		{
+			"nodeId": "Expanded.Intro",
+			"type": "Line",
+			"speakerId": "UITestGuide",
+			"text":
+			{
+				"textId": "UITest.Expanded.Intro",
+				"source": "확장 노드 테스트: 0.75초 Delay 후 UI를 숨기고 큐브(2초)와 라이트(1초)를 동시에 시작합니다. Join은 둘 다 끝날 때까지 기다립니다."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Manual",
+			"next": "Expanded.Delay"
+		},
+		{
+			"nodeId": "Expanded.Delay",
+			"type": "Delay",
+			"seconds": 0.75,
+			"next": "Expanded.HideJoin"
+		},
+		{
+			"nodeId": "Expanded.HideJoin",
+			"type": "SetUIVisibility",
+			"visible": false,
+			"next": "Expanded.Fork"
+		},
+		{
+			"nodeId": "Expanded.Fork",
+			"type": "Fork",
+			"lanes": [
+				"Expanded.JoinCube",
+				"Expanded.JoinLight"
+			],
+			"join": "Expanded.Join"
+		},
+		{
+			"nodeId": "Expanded.JoinCube",
+			"type": "Action",
+			"actionId": "None",
+			"actionTag": "Ter.Dialogue.Test.Action.CubePayload",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 5,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"TargetKey": "Cube",
+				"Offset":
+				{
+					"x": 0,
+					"y": 250,
+					"z": 0
+				},
+				"Duration": 2,
+				"bRelative": true
+			},
+			"next": "Expanded.Join"
+		},
+		{
+			"nodeId": "Expanded.JoinLight",
+			"type": "Action",
+			"actionId": "None",
+			"actionTag": "Ter.Dialogue.Test.Action.LightPayload",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 5,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"TargetKey": "Light",
+				"TargetIntensity": 5000,
+				"Duration": 1
+			},
+			"next": "Expanded.Join"
+		},
+		{
+			"nodeId": "Expanded.Join",
+			"type": "Join",
+			"next": "Expanded.ShowJoin"
+		},
+		{
+			"nodeId": "Expanded.ShowJoin",
+			"type": "SetUIVisibility",
+			"visible": true,
+			"next": "Expanded.AfterJoin"
+		},
+		{
+			"nodeId": "Expanded.AfterJoin",
+			"type": "Line",
+			"speakerId": "UITestGuide",
+			"text":
+			{
+				"textId": "UITest.Expanded.AfterJoin",
+				"source": "Join(AND) 완료: 큐브와 라이트가 모두 끝나고 UI가 복원되었습니다. 다음 Parallel에서는 라이트(0.5초)가 먼저 도착하여 Merge(OR)가 큐브(3초)를 취소합니다."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Manual",
+			"next": "Expanded.HideMerge"
+		},
+		{
+			"nodeId": "Expanded.HideMerge",
+			"type": "SetUIVisibility",
+			"visible": false,
+			"next": "Expanded.Parallel"
+		},
+		{
+			"nodeId": "Expanded.Parallel",
+			"type": "Parallel",
+			"lanes": [
+				"Expanded.MergeCube",
+				"Expanded.MergeLight"
+			],
+			"join": "Expanded.Merge"
+		},
+		{
+			"nodeId": "Expanded.MergeCube",
+			"type": "Action",
+			"actionId": "None",
+			"actionTag": "Ter.Dialogue.Test.Action.CubePayload",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 5,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"TargetKey": "Cube",
+				"Offset":
+				{
+					"x": 0,
+					"y": 500,
+					"z": 0
+				},
+				"Duration": 3,
+				"bRelative": true
+			},
+			"next": "Expanded.Merge"
+		},
+		{
+			"nodeId": "Expanded.MergeLight",
+			"type": "Action",
+			"actionId": "None",
+			"actionTag": "Ter.Dialogue.Test.Action.LightPayload",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 5,
+			"payloadVersion": 1,
+			"payload":
+			{
+				"TargetKey": "Light",
+				"TargetIntensity": 18000,
+				"Duration": 0.5
+			},
+			"next": "Expanded.Merge"
+		},
+		{
+			"nodeId": "Expanded.Merge",
+			"type": "Merge",
+			"next": "Expanded.ShowMerge"
+		},
+		{
+			"nodeId": "Expanded.ShowMerge",
+			"type": "SetUIVisibility",
+			"visible": true,
+			"next": "Expanded.AfterMerge"
+		},
+		{
+			"nodeId": "Expanded.AfterMerge",
+			"type": "Line",
+			"speakerId": "UITestGuide",
+			"text":
+			{
+				"textId": "UITest.Expanded.AfterMerge",
+				"source": "Merge(OR) 완료: 먼저 끝난 라이트만 완료 처리되고 느린 큐브 이동은 중간에서 멈췄습니다. 로그에서 세션 ID, 요청 ID, 루트·레인 러너, 리시버와 취소·해제를 확인하세요."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 1,
+			"next": "Expanded.End"
+		},
+		{
+			"nodeId": "Expanded.End",
+			"type": "End"
+		}
+	]
+}

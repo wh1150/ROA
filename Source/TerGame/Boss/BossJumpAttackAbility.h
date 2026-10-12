@@ -29,12 +29,15 @@ public:
 	static FVector ComputeLandingLocation(const FVector& BossLocation, const FVector& TargetLocation, float Offset);
 
 protected:
+	virtual bool CanTrackAttackTarget() const override;
 	virtual void HandleBossEvent(const FGameplayEventData& EventData) override;
 
 private:
 	void UpdateWarpTarget() const;
+	void LockLandingTarget();
 	void SetAirborne(bool bInAirborne);
 
 	FTimerHandle TrackTimer;
 	bool bAirborne = false;
+	bool bLandingCommitted = false;
 };

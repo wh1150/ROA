@@ -26,6 +26,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat", meta=(ClampMin="0"))
 	float Damage = 0.0f;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat", meta=(ClampMin="0"))
+	float PoiseDamage = 0.0f;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Pattern")
 	EBossPatternPurpose Purpose = EBossPatternPurpose::Attack;
 

@@ -42,7 +42,7 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	{
 		Resolution.DefenseResult = ETerDamageDefenseResult::PerfectGuard;
 		ApplyPerfectGuardCounter(EffectContext, CombatHitData);
-		NotifyCombatResolved(CombatHitData, Resolution);
+		NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
 		return true;
 	}
 
@@ -112,12 +112,13 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 				Request.PoiseDamageSpec, false);
 			Resolution.PoiseDamage = PoiseResult.AppliedDamage;
 			Resolution.bPoiseBroken = PoiseResult.bBroken;
+			Resolution.PoiseBreakOverflow = PoiseResult.BreakOverflow;
 		}
 	}
 
 	Resolution.bKilled = AbilitySystem->GetNumericAttribute(
 		UTerCharacterAttributeSet::GetHealthAttribute()) <= 0.0f;
-	NotifyCombatResolved(CombatHitData, Resolution);
+	NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
 	return true;
 }
 

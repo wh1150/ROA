@@ -14,6 +14,7 @@
 #include "Player/TerPlayerTags.h"
 #include "UI/TargetInfo/TerTargetInfoComponent.h"
 #include "UI/TargetInfo/TerTargetInfoWidget.h"
+#include "UI/Foundation/TerHUDSurfaceWidget.h"
 
 ATerPlayerController::ATerPlayerController(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -32,13 +33,18 @@ void ATerPlayerController::BeginPlay()
 	}
 	if (LockOnHUDClass)
 	{
-		LockOnHUD = CreateWidget<UTerTargetInfoWidget>(this, LockOnHUDClass);
+		LockOnHUDRoot = CreateWidget<UUserWidget>(this, LockOnHUDClass);
+		LockOnHUD = Cast<UTerTargetInfoWidget>(
+			UTerHUDSurfaceWidget::FindHUDContent(LockOnHUDRoot));
 		if (LockOnHUD)
 		{
 			// 표시 입력은 락온 컴포넌트의 상태로 제어한다. WBP 기본값은 유지한다.
 			LockOnHUD->ToggleInputAction = nullptr;
+			LockOnHUD->OnLockOnEntryFinished.AddUniqueDynamic(
+				this, &ThisClass::HandleLockOnEntryFinished);
 			LockOnHUD->SetTargetInfoEnabled(false);
-			LockOnHUD->AddToPlayerScreen();
+			if (LockOnHUDRoot != LockOnHUD) LockOnHUD->SetHUDRoot(LockOnHUDRoot);
+			LockOnHUD->AddHUDToPlayerScreen();
 		}
 	}
 	BindLockOnHUD(GetPawn());
@@ -52,6 +58,7 @@ void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		LockOnHUD->RemoveFromParent();
 		LockOnHUD = nullptr;
 	}
+	LockOnHUDRoot = nullptr;
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -87,8 +94,31 @@ void ATerPlayerController::HandleLockOnTargetChanged(AActor* NewTarget)
 	}
 	UTerTargetInfoComponent* Info = IsValid(NewTarget)
 		? NewTarget->FindComponentByClass<UTerTargetInfoComponent>() : nullptr;
+	if (!Info)
+	{
+		LockOnHUD->HideLockOnTarget();
+		return;
+	}
 	LockOnHUD->SetLockOnTarget(Info);
 	LockOnHUD->SetTargetInfoEnabled(Info != nullptr);
+	// on/off와 타겟 교체 모두 오너의 완료 기록으로 전체 입장 연출 여부를 결정한다.
+	const UTerLockOnComponent* LockOn = HUDLockOnComponent.Get();
+	if (LockOn && LockOn->HasCompletedLockOnEntry(NewTarget))
+	{
+		LockOnHUD->PlayTargetChangeAnimation();
+	}
+	else
+	{
+		LockOnHUD->PlayLockOnAnimation();
+	}
+}
+
+void ATerPlayerController::HandleLockOnEntryFinished(AActor* Target)
+{
+	if (UTerLockOnComponent* LockOn = HUDLockOnComponent.Get())
+	{
+		LockOn->CompleteLockOnEntry(Target);
+	}
 }
 
 UAbilitySystemComponent* ATerPlayerController::GetAbilitySystemComponent() const

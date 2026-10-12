@@ -94,6 +94,7 @@ FTerPoiseDamageResult UTerPoiseComponent::ApplyPoiseDamage(
 	Result.bBroken = PoiseAfter <= 0.0f;
 	if (Result.bBroken)
 	{
+		Result.BreakOverflow = FMath::Max(0.0f, MitigatedDamage - PoiseBefore);
 		RestorePoiseByRatio(BreakRecoveryRatio);
 		UWorld* World = GetWorld();
 		bReactionImmune = World && ReactionImmunityDuration > 0.0f;

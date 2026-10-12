@@ -10,6 +10,8 @@
 #include "Framework/Docking/TabManager.h"
 #include "ToolMenus.h"
 #include "HAL/IConsoleManager.h"
+#include "PropertyEditorModule.h"
+#include "TargetInfo/TerTargetInfoDetails.h"
 
 static void OpenSugetFaceEditor()
 {
@@ -32,6 +34,12 @@ public:
 	virtual void StartupModule() override
 	{
 		RegisterSugetFaceSequencer();
+		FPropertyEditorModule& Properties =
+			FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		Properties.RegisterCustomPropertyTypeLayout(TEXT("TerTargetCornerScanSettings"),
+			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FTerTargetInfoDetails::MakeInstance));
+		Properties.RegisterCustomPropertyTypeLayout(TEXT("TerTargetInfoPresentation"),
+			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FTerTargetInfoDetails::MakeInstance));
 		FEditorDelegates::BeginPIE.AddRaw(this, &FTerEditorModule::OnBeginPIE);
 		// 얼굴 편집 도구는 에디터에서만 등록한다. 런타임 모듈에는 UI 의존성을 추가하지 않는다.
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(FName("TerSugetFaceEditor"),
@@ -44,6 +52,12 @@ public:
 	virtual void ShutdownModule() override
 	{
 		UnregisterSugetFaceSequencer();
+		if (FPropertyEditorModule* Properties =
+			FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+		{
+			Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerTargetCornerScanSettings"));
+			Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerTargetInfoPresentation"));
+		}
 		FEditorDelegates::BeginPIE.RemoveAll(this);
 		UToolMenus::UnRegisterStartupCallback(this);
 		UToolMenus::UnregisterOwner(this);

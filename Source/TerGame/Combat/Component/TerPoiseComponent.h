@@ -26,6 +26,8 @@ struct TERGAME_API FTerPoiseDamageResult
 {
 	float AppliedDamage = 0.0f;
 	bool bBroken = false;
+	/** On a break, how far Poise would have dropped below zero (mitigated damage minus Poise before the hit). */
+	float BreakOverflow = 0.0f;
 };
 
 /** Owns Poise mitigation, recovery timing, and post-break immunity. Numeric Poise lives in the AttributeSet. */

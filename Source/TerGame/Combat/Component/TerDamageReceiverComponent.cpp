@@ -154,12 +154,13 @@ void UTerDamageReceiverComponent::ApplyHealthDamage(
 }
 
 void UTerDamageReceiverComponent::NotifyCombatResolved(
+	const FTerGameplayEffectContext& EffectContext,
 	const FTerCombatHitData& CombatHitData,
 	const FTerDamageResolution& Resolution) const
 {
 	if (UTerCombatComponent* Combat = CombatComponent.Get())
 	{
-		Combat->HandleDamageResolved(CombatHitData, Resolution);
+		Combat->HandleDamageResolved(EffectContext, CombatHitData, Resolution);
 	}
 }
 

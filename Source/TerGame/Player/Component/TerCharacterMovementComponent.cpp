@@ -247,7 +247,9 @@ void UTerCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 	if (LocomotionInputComponent.IsValid() && HasValidData() && !ShouldSkipUpdate(DeltaTime))
 	{
 		UpdateLocomotion(CharacterOwner->GetPendingMovementInputVector());
-		if ((bAttackRotationAllowed || bAttackRotationWindowActive) && !bIsDashing)
+		const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
+		const bool bIsCharging = AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Charge);
+		if ((bAttackRotationAllowed || bAttackRotationWindowActive || bIsCharging) && !bIsDashing)
 		{
 			FRotator Rotation = UpdatedComponent->GetComponentRotation();
 			Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, CharacterOwner->GetControlRotation().Yaw,
@@ -264,10 +266,13 @@ void UTerCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 
 void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInput)
 {
-	bUseControllerDesiredRotation = LocomotionInputState.bWantsToStrafe || LocomotionInputState.bWantsToAim;
+	bUseControllerDesiredRotation = LocomotionInputState.bWantsToStrafe || LocomotionInputState.bWantsToAim || bGuardMovement;
 	bOrientRotationToMovement = !bUseControllerDesiredRotation;
 	const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
-	if (bIsDashing || (AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Attack)))
+	if (bIsDashing || (AbilitySystem &&
+		(AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Attack) ||
+		 AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_ChargeInput) ||
+		 AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Charge))))
 	{
 		bUseControllerDesiredRotation = false;
 		bOrientRotationToMovement = false;
@@ -301,6 +306,10 @@ void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInpu
 
 ETerLocomotionGait UTerCharacterMovementComponent::CalculateDesiredGait(const FVector& PendingInput) const
 {
+	if (bGuardMovement)
+	{
+		return ETerLocomotionGait::Walk;
+	}
 	const UEnhancedInputComponent* InputComponent = LocomotionInputComponent.Get();
 	const bool bSingleGait = MovementStickMode == ETerMovementStickMode::FixedSpeedSingleGait ||
 		MovementStickMode == ETerMovementStickMode::VariableSpeedSingleGait;

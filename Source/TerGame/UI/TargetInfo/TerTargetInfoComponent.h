@@ -13,7 +13,7 @@ class USkeletalMeshComponent;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTerTargetInfoChanged);
 
 // ---------------- Armor 데이터 ----------------
-/** Armor information authored directly in TargetInfo's BP list. */
+// --- Armor information authored directly in TargetInfo's BP list.
 USTRUCT(BlueprintType)
 struct FTerTargetArmorBinding
 {
@@ -23,7 +23,7 @@ struct FTerTargetArmorBinding
         meta = (ToolTip = "이 장갑의 표시 이름입니다."))
     FText DisplayName;
 
-    /** BP: 한 장갑 안의 타입별 쉴드 개수. Skill → Hard → Weak 순으로 표시합니다. */
+    // --- BP: 한 장갑 안의 타입별 쉴드 개수. Skill → Hard → Weak 순으로 표시합니다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Armor|Shield",
         meta = (TitleProperty = "ArmorType"))
     TArray<FTerArmorShieldValue> Shields = {
@@ -45,7 +45,7 @@ struct FTerTargetArmorBinding
 };
 
 // ---------------- Armor 바운드 캐시 ----------------
-/** Runtime-only geometry cache for one entry in Armor List. */
+// --- Runtime-only geometry cache for one entry in Armor List.
 struct FTerArmorBoundsCache
 {
     // 메시/소켓 변경 시 본·정점 경로를 다시 계산하기 위한 키
@@ -58,7 +58,7 @@ struct FTerArmorBoundsCache
     FString Error;
 };
 
-/** Rough target data source. The HUD reads this component without owning gameplay values. */
+// --- Rough target data source. The HUD reads this component without owning gameplay values.
 UCLASS(ClassGroup = (Ter), meta = (BlueprintSpawnableComponent))
 class TERGAME_API UTerTargetInfoComponent : public UActorComponent
 {
@@ -67,70 +67,27 @@ class TERGAME_API UTerTargetInfoComponent : public UActorComponent
 public:
     UTerTargetInfoComponent();
 
-    // ---------------- 함수 ----------------
-    // Target: 이름 / 체력 / 메시 바운드
-    UFUNCTION(BlueprintCallable, Category = "Ter|Target Info|Target|Data")
-    void SetDisplayName(const FText& NewName);
-
-    UFUNCTION(BlueprintCallable, Category = "Ter|Target Info|Target|Data")
-    void SetHealth(float NewHealth, float NewMaxHealth);
-
-    UFUNCTION(BlueprintPure, Category = "Ter|Target Info|Target|Bounds")
-    TArray<UMeshComponent*> GetTrackedMeshes() const;
-
-    /** BP: Whole-target world bounds consumed by the HUD. */
-    UFUNCTION(BlueprintPure, Category = "Ter|Target Info|Target|Bounds")
-    virtual bool GetWorldBounds(FVector& Min, FVector& Max);
-
-    // Armor: 장갑 목록 / 정보 / 소켓 구간 바운드
-    /** BP: Replace the armor data list; no component references or injection are required. */
-    UFUNCTION(BlueprintCallable, Category = "Ter|Target Info|Armor|Sources")
-    void SetArmorList(const TArray<FTerTargetArmorBinding>& NewArmors);
-
-    /** BP: Current armor data, owned entirely by this component. */
-    UFUNCTION(BlueprintPure, Category = "Ter|Target Info|Armor|Sources")
-    TArray<FTerTargetArmorBinding> GetArmorList() const;
-
-    /** BP: 해당 장갑의 지정 타입 쉴드 개수를 갱신하고 HUD에 통지합니다. */
-    UFUNCTION(BlueprintCallable, Category = "Ter|Target Info|Armor|Data")
-    bool SetArmorShieldValue(int32 ArmorIndex, ETerArmorShieldType ArmorType, int32 ShieldValue);
-
-    /** BP: Change an armor name directly through the single information component. */
-    UFUNCTION(BlueprintCallable, Category = "Ter|Target Info|Armor|Data")
-    bool SetArmorDisplayName(int32 ArmorIndex, const FText& NewName);
-
-    /** BP: Bone/socket bounds for an Armor List index, without creating another component. */
-    UFUNCTION(BlueprintCallable, Category = "Ter|Target Info|Armor|Bounds")
-    bool GetArmorWorldBounds(int32 ArmorIndex, FVector& Min, FVector& Max);
-
-    UFUNCTION(BlueprintPure, Category = "Ter|Target Info|Armor|Bounds")
-    FString GetArmorBoundsError(int32 ArmorIndex) const;
-
-    /** BP: Clear cached bone/vertex paths after changing meshes or skin-weight profiles. */
-    UFUNCTION(BlueprintCallable, Category = "Ter|Target Info|Armor|Bounds")
-    void RebuildBoundsCache();
-
-    // ---------------- 속성 ----------------
+    // --- 속성 --------------------------------------------------------------------------------------
     // Target: 초기 정보 / 추적 메시
-    /** BP: Name displayed beside the target or at the top of the HUD. */
+    // --- BP: Name displayed beside the target or at the top of the HUD.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ter|Target Info|Target|Data",
         meta = (DisplayName = "Display Name",
             ToolTip = "전체 적 또는 장갑 정보 원천의 이름입니다. 런타임 변경은 Set Display Name을 사용합니다."))
     FText DisplayName;
 
-    /** BP: Initial rough health. Runtime changes should use SetHealth. */
+    // --- BP: Initial rough health. Runtime changes should use SetHealth.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ter|Target Info|Target|Data",
         meta = (ClampMin = "0",
             DisplayName = "Initial Health",
             ToolTip = "초기 러프 체력. 런타임 변경은 Set Health를 사용합니다."))
     float Health = 100.0f;
 
-    /** BP: Initial rough maximum health. Runtime changes should use SetHealth. */
+    // --- BP: Initial rough maximum health. Runtime changes should use SetHealth.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ter|Target Info|Target|Data",
         meta = (ClampMin = "1", DisplayName = "Initial Max Health", ToolTip = "초기 최대 체력. 최소 1입니다."))
     float MaxHealth = 100.0f;
 
-    /** BP: Explicit visible meshes on this actor; weapons and capsules are not auto-included. */
+    // --- BP: Explicit visible meshes on this actor; weapons and capsules are not auto-included.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ter|Target Info|Target|Bounds",
         meta = (UseComponentPicker,
             AllowedClasses = "/Script/Engine.MeshComponent",
@@ -148,7 +105,7 @@ public:
     FTerTargetInfoChanged OnArmorListChanged;
 
     // Armor: 공통 Robot 메시 / 직접 작성하는 장갑 목록
-    /** BP: Robot mesh shared by the list's bone/socket bindings. */
+    // --- BP: Robot mesh shared by the list's bone/socket bindings.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ter|Target Info|Armor|Bounds",
         meta = (UseComponentPicker, AllowedClasses = "/Script/Engine.SkeletalMeshComponent",
             ToolTip = "Armor List의 본/소켓을 가진 Robot SkeletalMeshComponent입니다."))
@@ -159,28 +116,70 @@ public:
             ToolTip = "장갑 이름·체력·본/소켓·최소 바운드를 직접 입력합니다. 원천 선택은 필요 없습니다."))
     TArray<FTerTargetArmorBinding> ArmorBindings;
 
+    // --- 함수 --------------------------------------------------------------------------------------
+    // Target: 이름 / 체력 / 메시 바운드
+    UFUNCTION(BlueprintCallable, Category = "Ter|Target Info|Target|Data")
+    void SetDisplayName(const FText& NewName);
+
+    UFUNCTION(BlueprintCallable, Category = "Ter|Target Info|Target|Data")
+    void SetHealth(float NewHealth, float NewMaxHealth);
+
+    UFUNCTION(BlueprintPure, Category = "Ter|Target Info|Target|Bounds")
+    TArray<UMeshComponent*> GetTrackedMeshes() const;
+
+    // --- BP: Whole-target world bounds consumed by the HUD.
+    UFUNCTION(BlueprintPure, Category = "Ter|Target Info|Target|Bounds")
+    virtual bool GetWorldBounds(FVector& Min, FVector& Max);
+
+    // Armor: 장갑 목록 / 정보 / 소켓 구간 바운드
+    // --- BP: Replace the armor data list; no component references or injection are required.
+    UFUNCTION(BlueprintCallable, Category = "Ter|Target Info|Armor|Sources")
+    void SetArmorList(const TArray<FTerTargetArmorBinding>& NewArmors);
+
+    // --- BP: Current armor data, owned entirely by this component.
+    UFUNCTION(BlueprintPure, Category = "Ter|Target Info|Armor|Sources")
+    TArray<FTerTargetArmorBinding> GetArmorList() const;
+
+    // --- BP: 해당 장갑의 지정 타입 쉴드 개수를 갱신하고 HUD에 통지합니다.
+    UFUNCTION(BlueprintCallable, Category = "Ter|Target Info|Armor|Data")
+    bool SetArmorShieldValue(int32 ArmorIndex, ETerArmorShieldType ArmorType, int32 ShieldValue);
+
+    // --- BP: Change an armor name directly through the single information component.
+    UFUNCTION(BlueprintCallable, Category = "Ter|Target Info|Armor|Data")
+    bool SetArmorDisplayName(int32 ArmorIndex, const FText& NewName);
+
+    // --- BP: Bone/socket bounds for an Armor List index, without creating another component.
+    UFUNCTION(BlueprintCallable, Category = "Ter|Target Info|Armor|Bounds")
+    bool GetArmorWorldBounds(int32 ArmorIndex, FVector& Min, FVector& Max);
+
+    UFUNCTION(BlueprintPure, Category = "Ter|Target Info|Armor|Bounds")
+    FString GetArmorBoundsError(int32 ArmorIndex) const;
+
+    // --- BP: Clear cached bone/vertex paths after changing meshes or skin-weight profiles.
+    UFUNCTION(BlueprintCallable, Category = "Ter|Target Info|Armor|Bounds")
+    void RebuildBoundsCache();
 
 protected:
-    // ---------------- 함수 ----------------
+    // --- 함수 --------------------------------------------------------------------------------------
     // Component 생명주기
     virtual void BeginPlay() override;
 
 private:
-    // ---------------- 함수 ----------------
+    // --- 함수 --------------------------------------------------------------------------------------
     // Armor: 메시 선택 / 본-정점 캐시 / 실제 바운드
-    /** 직접 지정한 Robot 메시 또는 추적 목록의 첫 스켈레탈 메시를 선택한다. */
+    // --- 직접 지정한 Robot 메시 또는 추적 목록의 첫 스켈레탈 메시를 선택한다.
     USkeletalMeshComponent* GetArmorSocketMesh() const;
-    /** 두 본 사이 계층과 LOD0 영향 정점을 캐시한다. */
+    // --- 두 본 사이 계층과 LOD0 영향 정점을 캐시한다.
     void BuildArmorBoundsCache(USkeletalMeshComponent* Mesh,
         const FTerTargetArmorBinding& Armor, FTerArmorBoundsCache& Cache);
-    /** 소켓/본 경로에 부착된 가시 메시의 바운드를 합친다. */
+    // --- 소켓/본 경로에 부착된 가시 메시의 바운드를 합친다.
     FBox GetAttachedArmorBounds(USkeletalMeshComponent* Mesh,
         const FTerTargetArmorBinding& Armor, const FTerArmorBoundsCache& Cache) const;
-    /** 현재 포즈의 스키닝 정점과 양 끝 소켓으로 바운드를 확장한다. */
+    // --- 현재 포즈의 스키닝 정점과 양 끝 소켓으로 바운드를 확장한다.
     bool UpdateSkinnedArmorBounds(USkeletalMeshComponent* Mesh,
         const FTerTargetArmorBinding& Armor, FTerArmorBoundsCache& Cache, FBox& Bounds);
 
-    // ---------------- 속성 ----------------
+    // --- 속성 --------------------------------------------------------------------------------------
     // Armor List 인덱스에 대응하는 런타임 전용 캐시
     TArray<FTerArmorBoundsCache> ArmorBoundsCaches;
 };

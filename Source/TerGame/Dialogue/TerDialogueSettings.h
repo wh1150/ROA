@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Dialogue/TerDialogueTypes.h"
+#include "Dialogue/TerDialogueActionPayload.h"
 #include "Engine/DeveloperSettings.h"
 #include "UObject/SoftObjectPtr.h"
 #include "TerDialogueSettings.generated.h"
@@ -32,6 +33,9 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category="Providers", meta=(TitleProperty="ProviderId"))
 	TArray<FTerDialogueProviderRegistration> Providers;
+	UPROPERTY(Config, EditAnywhere, Category="Actions", meta=(TitleProperty="ActionTag"))
+	TArray<FTerDialogueActionSchema> ActionSchemas;
+	const FTerDialogueActionSchema* FindActionSchema(FGameplayTag Tag) const;
 
 	const FTerDialogueProviderRegistration* FindProvider(FName ProviderId) const;
 
