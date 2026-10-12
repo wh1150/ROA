@@ -14,6 +14,7 @@ class UMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 class UTerScanMarkerWidget;
+struct FHitResult;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTerScanCompletedSignature, APlayerController*, RequestingPlayer,
 	const TArray<FTerScanResult>&, Results);
@@ -84,6 +85,16 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Scan|Visual|Orbit")
 	FRuntimeFloatCurve ScanOrbitGrowCurve;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Visual|Ambient")
+	TObjectPtr<UMaterialInterface> ScanAmbientMaterial;
+
+	/** X: seconds since display arrival. Y: rise progress (0 = 18 cm below, 1 = resting height). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Scan|Visual|Ambient")
+	FRuntimeFloatCurve ScanDisplayRiseCurve;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Visual|Ambient", meta=(ClampMin="1.0", Units="cm"))
+	float ScanFloorBandRadius = 100.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Visual", meta=(ClampMin="0.1", Units="s"))
 	float ScanMarkerDuration = 6.0f;
 
@@ -94,6 +105,9 @@ private:
 	TArray<FTerScanResult> GatherScanResults(APlayerController* RequestingPlayer) const;
 	void CreateWaveVisualization();
 	void UpdateWaveVisualization();
+	void CreateAmbientVisualization();
+	void UpdateAmbientVisualization();
+	bool FindAmbientFloor(const FVector& Location, FHitResult& Hit) const;
 	float GetOrbitGrowthScale() const;
 	void RevealReachedTargets(float CurrentRadius);
 	void FinishScan();
@@ -116,6 +130,20 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> ActiveOrbitMaterials;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMesh> HologramPanelMesh;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> ActiveAmbientMeshes;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> ActiveAmbientMaterials;
+
+	TArray<float> AmbientArrivalTimes;
+	TArray<int32> AmbientModes;
+	TArray<FVector> AmbientSurfaceNormals;
+	int32 AmbientPatternIndex = 0;
 
 	UPROPERTY(Transient)
 	TArray<FTerScanResult> PendingResults;

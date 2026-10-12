@@ -25,6 +25,15 @@ public:
 	void TerInventoryRemoveIndex(int32 InventoryIndex, int32 Quantity = 1);
 
 	UFUNCTION(Exec)
+	void TerInventoryUseIndex(int32 InventoryIndex);
+
+	UFUNCTION(Exec)
+	void TerQuickBarAssign(int32 SlotIndex, int32 InventoryIndex);
+
+	UFUNCTION(Exec)
+	void TerQuickBarClear(int32 SlotIndex);
+
+	UFUNCTION(Exec)
 	void TerInventoryDump();
 
 private:

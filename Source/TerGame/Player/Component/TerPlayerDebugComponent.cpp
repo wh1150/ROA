@@ -6,13 +6,21 @@
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
-#include "InputCoreTypes.h"
 #include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
+
+#if !UE_BUILD_SHIPPING
+#include "AbilitySystem/TerCharacterAttributeSet.h"
+#include "AbilitySystem/TerPlayerAttributeSet.h"
+#include "Combat/Damage/TerCombatHitDispatcher.h"
+#include "Combat/TerCombatDefenseMessage.h"
+#include "Combat/TerCombatGameplayTags.h"
+#include "Engine/TargetPoint.h"
+#endif
 
 UTerPlayerDebugComponent::UTerPlayerDebugComponent()
 {
@@ -34,6 +42,14 @@ void UTerPlayerDebugComponent::BeginPlay()
 
 void UTerPlayerDebugComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (GetWorld())
+	{
+		GetWorld()->GetTimerManager().ClearTimer(DebugHitTimer);
+	}
+	if (AActor* Source = DebugHitSource.Get())
+	{
+		Source->Destroy();
+	}
 	ActionStateListener.Unregister();
 	Super::EndPlay(EndPlayReason);
 }
@@ -64,6 +80,89 @@ void UTerPlayerDebugComponent::RecordInput(FGameplayTag InputTag, const FString&
 		LastInputResult = Result;
 		RecordEvent(FString::Printf(TEXT("Input %s: %s"), *InputTag.ToString(), *Result));
 	}
+#endif
+}
+
+void UTerPlayerDebugComponent::ExecuteDebugHit()
+{
+#if !UE_BUILD_SHIPPING
+	const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+	if (DebugMode != ETerPlayerDebugMode::Hit || !Character || !Character->IsLocallyControlled())
+	{
+		GetWorld()->GetTimerManager().ClearTimer(DebugHitTimer);
+		RemainingDebugHits = 0;
+		return;
+	}
+	SimulateGuardHit();
+	if (--RemainingDebugHits <= 0)
+	{
+		GetWorld()->GetTimerManager().ClearTimer(DebugHitTimer);
+	}
+#endif
+}
+
+void UTerPlayerDebugComponent::SimulateGuardHit()
+{
+#if !UE_BUILD_SHIPPING
+	ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+	UAbilitySystemComponent* AbilitySystem = Character ? Character->GetAbilitySystemComponent() : nullptr;
+	if (!Character || !AbilitySystem || !GetWorld() || !Character->HasAuthority())
+	{
+		DebugHitStatus = TEXT("Debug hit requires standalone or the local server player");
+		return;
+	}
+	if (!DebugHitSource.IsValid())
+	{
+		FActorSpawnParameters SpawnParameters;
+		SpawnParameters.ObjectFlags |= RF_Transient;
+		DebugHitSource = GetWorld()->SpawnActor<ATargetPoint>(SpawnParameters);
+		if (AActor* Source = DebugHitSource.Get())
+		{
+			UAbilitySystemComponent* SourceAbilitySystem = NewObject<UAbilitySystemComponent>(Source);
+			Source->AddInstanceComponent(SourceAbilitySystem);
+			SourceAbilitySystem->RegisterComponent();
+			SourceAbilitySystem->InitAbilityActorInfo(Source, Source);
+		}
+	}
+	AActor* Source = DebugHitSource.Get();
+	if (!Source)
+	{
+		DebugHitStatus = TEXT("Debug hit source could not be created");
+		return;
+	}
+	Source->SetActorLocation(Character->GetActorLocation() + Character->GetActorForwardVector() * 100.0f);
+
+	FTerCombatHitDispatchParams Hit;
+	Hit.SourceAbilitySystem = Source->FindComponentByClass<UAbilitySystemComponent>();
+	Hit.Target = Character;
+	Hit.HitId = TEXT("DebugGuardHit");
+	Hit.AttackDirection = -Character->GetActorForwardVector();
+	Hit.bCanBeGuarded = true;
+	Hit.FixedDamage = DebugHitDamage;
+	Hit.PoiseDamage = DebugHitPoiseDamage;
+
+	ETerDamageDefenseResult DefenseResult = ETerDamageDefenseResult::None;
+	FGameplayMessageListenerHandle Listener;
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		Listener = UGameplayMessageSubsystem::Get(this).RegisterListener<FTerCombatDefenseMessage>(
+			TerCombatGameplayTags::Message_Defense,
+			[Character, Source, &DefenseResult](FGameplayTag, const FTerCombatDefenseMessage& Message)
+			{
+				if (Message.Defender == Character && Message.Attacker == Source)
+				{
+					DefenseResult = Message.DefenseResult;
+				}
+			});
+	}
+	const float HealthBefore = AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute());
+	const float ArmorBefore = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
+	const bool bReceived = FTerCombatHitDispatcher::Dispatch(Hit);
+	Listener.Unregister();
+	DebugHitStatus = FString::Printf(TEXT("%s | HP -%.1f | Armor -%.1f"),
+		bReceived ? *UEnum::GetValueAsString(DefenseResult) : TEXT("Hit rejected"),
+		HealthBefore - AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute()),
+		ArmorBefore - AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()));
 #endif
 }
 
@@ -106,6 +205,36 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	const UTerAttackTraceComponent* Trace = Character->GetAttackTraceComponent();
 	UAbilitySystemComponent* AbilitySystem = Character->GetAbilitySystemComponent();
 	FString Text;
+	if (DebugMode == ETerPlayerDebugMode::Hit)
+	{
+		const APlayerController* DebugController = Cast<APlayerController>(Character->GetController());
+		if (DebugController && DebugController->WasInputKeyJustPressed(DebugHitKey)
+			&& !GetWorld()->GetTimerManager().IsTimerActive(DebugHitTimer))
+		{
+			RemainingDebugHits = FMath::Max(1, DebugHitCount);
+			DebugHitStatus.Reset();
+			GetWorld()->GetTimerManager().SetTimer(DebugHitTimer, this, &ThisClass::ExecuteDebugHit,
+				FMath::Max(0.01f, DebugHitInterval), true, FMath::Max(0.0f, DebugHitStartDelay));
+		}
+		Text = FString::Printf(TEXT("Hit Debug\n%s: front guardable hits (%.1f damage, %.1f poise damage each)\nCount: %d  Delay: %.2fs  Interval: %.2fs  Remaining: %d\n"),
+			*DebugHitKey.GetDisplayName().ToString(), DebugHitDamage, DebugHitPoiseDamage, DebugHitCount, DebugHitStartDelay,
+			DebugHitInterval, RemainingDebugHits);
+		if (AbilitySystem)
+		{
+			Text += FString::Printf(TEXT("HP: %.1f / %.1f\n"),
+				AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute()),
+				AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetMaxHealthAttribute()));
+			Text += FString::Printf(TEXT("Poise: %.1f / %.1f\n"),
+				AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetPoiseAttribute()),
+				AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetMaxPoiseAttribute()));
+		}
+		if (!DebugHitStatus.IsEmpty())
+		{
+			Text += DebugHitStatus + TEXT("\n");
+		}
+		DrawDebugString(GetWorld(), TextOffset, Text, Character, FColor::White, 0.0f, true);
+		return;
+	}
 	if (DebugMode == ETerPlayerDebugMode::Charge)
 	{
 		const APlayerController* Controller = Cast<APlayerController>(Character->GetController());

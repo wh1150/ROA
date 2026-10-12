@@ -664,3 +664,88 @@ Target > Health > Health Appear Blink Duration에서 HP 바 생성 시 두 번 �
 
 상단 임시 고정 상태와 고정 패널 배치를 별도 함수로 분리하고 반복된 지수 보간 계산을 공통화했다. 원문 글자 경계·시드별 복원 순서·BP 문자 목록을 변경 시에만 계산하고, Tick의 표시 글자를 Paint에서 재사용한다. 원문 길이/시드/문자 목록 변경 및 재시작 회귀 검증을 추가했다. 장갑 아이콘 크기·간격 계산을 루프 밖으로 이동하고 배열 용량을 예약했다. 기존 BP 속성 이름·기본값과 연출 시간을 유지한다. 실제 성능 수치는 프로파일링하지 않았으며 반복 계산 제거를 기준으로 정리했다.
 검증: TargetInfoCleanup-build.log 빌드 성공. TargetInfoCleanup-tests.log에서 TargetInfo 4개 테스트 Success 확인. 일반/스캔 독립 복호화, 글자별 생성·완료·소멸, HP 생성, 세 배치의 상단 고정·복귀, Ver/Hor 합류 및 원문 길이/시드/문자 목록 변경 검증. PIE 시각 검증과 성능 프로파일링은 미실행.
+
+## 2026-10-10 — 중앙 상단 도착 후 최소 2초 유지
+
+상단 15% 진입으로 중앙 상단에 임시 고정할 때 목적지 도착 후 최소 2초를 유지한다. 이동 중 타겟이 내려와도 중앙 상단 이동을 끝내고 대기한다. 이동 시간은 유지 시간에서 제외하며 0.5 HUD 로컬 단위 이내를 도착으로 판정한다. 2초 이후 타겟이 내려왔다면 기존 설정 배치로 보간 복귀한다. 계속 상단 영역에 있으면 고정을 유지한다. 새 락온 및 타겟 변경의 기존 초기화 경로에서 유지 시계도 초기화한다.
+검증: HealthTopHold-build.log 빌드 성공. HealthTopHold-tests.log에서 Presentation/ArmorShields/TextReveal Success 확인. 이동 시간 제외·도착 후 1초 유지·2초 후 복귀·재활성화 초기화 검증 포함. ArmorDocking은 사용자 에셋 이름 변경 후 남은 WBP_ArmorInfo_Hor_HUD 옛 경로 참조로 실패했다. 기본 M_TargetInfoLeader 생성자 경로도 에셋 이동으로 로드 오류가 발생했다. 이 작업에서는 기존 에셋 경로를 변경하지 않았다. PIE 시각 검증은 미실행.
+
+## 2026-10-10 — HUD Retainer 블러와 색수차
+
+타겟·아머 HUD는 UTerHUDSurfaceWidget의 RetainerBox 안에 기존 내용 위젯을 탑재한다. 원본을 한 번만 실행하고, 같은 캡처로 흐린 뒷면과 선명한 앞면을 합성한다. 복호화 글자·마커·리드라인도 모두 포함한다. 타겟·아머 WBP의 Target Info → Appearance → HUD Effect → HUD Surface Material에서 머티리얼을 선택한다. None이면 기존 직접 표시 방식이다.
+
+Content/Ter/UI/Hud/Material의 MI_TargetHUDSurface, MI_ArmorHUDSurface를 각각 수정한다. BlurRadius는 픽셀 단위 블러 반경(기본 3), BlurOpacity는 뒷면 불투명도(0.12), BlurOffsetX/Y는 뒷면 이동(1.5/2px), ChromaticPixels는 가로 RGB 분리 거리(0.65px)다. 0이면 해당 효과가 없어진다. 월드 화면에는 색수차를 적용하지 않는다.
+
+MainHUD의 PlayerStateHUD·PlayerChargingHUD는 기존 두 위젯과 크기·뒤쪽 이동·불투명도를 유지한다. 뒤쪽 Retainer에 MI_HUDSurfaceBlur, 선명한 앞쪽 Retainer에 MI_HUDSurfaceSharp를 연결했다. 앞쪽 인스턴스의 ChromaticPixels로 MainHUD 색수차를 조절한다.
+
+## 2026-10-10 — Designer에서 공통 HUD 효과 위젯 배치
+
+앞의 C++ 자동 감싸기 방식은 BP 배치 방식으로 교체한다. 공통 WBP_HUDSurface를 Designer에 배치하고 HUDContent 슬롯에 기존 내용 위젯을 넣는다. 배치한 효과 위젯을 선택해 HUD → Effect의 Effect Settings에서 Blur Radius, Blur Opacity, Blur Offset, Chromatic Pixels를 수정한다. Effect Enabled는 효과 전체를 켜고 끄며, Blur Opacity=0은 뒷면을, Chromatic Pixels=0은 색수차를 끈다. Designer PreConstruct에서도 같은 설정을 적용한다.
+
+BP에서는 Set Effect Settings, Set Effect Material, Set Effect Enabled로 런타임 변경한다. 설정은 각 배치 인스턴스의 동적 머티리얼에만 적용되므로 다른 HUD의 값이 같이 바뀌지 않는다. 내용은 한 번만 실행되며 복호화·점멸·NativePaint까지 함께 캡처한다. 타겟 컨트롤러의 Lock On HUD Class와 타겟 내용의 Vertical Armor Widget Class는 효과를 포함한 외부 WBP도 선택할 수 있다. Horizontal Armor Widget Class는 기존 내용 레이아웃을 지정한다.
+
+PlayerState도 같은 BP 배치 방식이다. MainHUD/WBP_PlayerStateHUD의 HUDSurface → HUDContent에 WBP_PlayerStateWidget을 넣고, HUDSurface의 HUD → Effect에서 효과를 수정한다. PlayerChargingHUD도 같은 구조다. 런타임에서는 Set Blur / Set Chromatic Aberration을 호출할 수 있다.
+
+HUDTest 연결: B_HUDTestExperience → ActivateHUDTestUI → Extension Data Assets → DA_HUDTestExtensions. 해당 데이터의 Extension Entries에서 BottomLeft는 WBP_PlayerStateHUD, BottomCenter는 WBP_PlayerChargingHUD를 선택한다. Initial Widgets의 WBP_TerUIHUDScreen이 같은 태그의 표시 지점을 제공한다. 화면별 위젯 클래스 교체는 이 데이터에서 하고, 내용 배치·효과 수정은 각 HUD WBP에서 한다.
+
+타겟 외부 위젯은 TargetInfo/WBP_TargetInfoHUDSurface, 아머 외부 위젯은 TargetInfo/WBP_ArmorInfoHUDSurface다. 각각 HUDSurface 안에 기존 내용 WBP가 들어 있다. 외부 Overlay에 배치한 HUDSurface와 공통 위젯의 Retainer 슬롯은 가로·세로 Fill이어야 화면 좌표 기반 HUD가 잘리지 않는다.
+
+## 2026-10-10 — 공통 Surface 안티앨리어싱
+
+각 HUD WBP의 HUDSurface를 선택하고 HUD → Effect → Effect Settings → Anti Aliasing에서 Anti Aliasing Enabled와 Anti Aliasing Strength(0~1, 기본 0.5)를 조절한다. BP의 Set Anti Aliasing(Enabled, Strength)으로 런타임 변경한다. false 또는 강도 0이면 AA를 우회한다. Effect Enabled=false는 블러·색수차·AA를 포함한 Surface 효과 전체를 끈다.
+
+Surface 안의 UI를 블러·색수차까지 합성한 결과에 알파를 함께 검사하는 FXAA를 적용한다. 화면 전체 월드 AA나 고해상도 렌더링을 대체하지 않으며, 작은 글자가 흐려지면 강도를 낮춘다. MainHUD, TargetInfo, ArmorInfo에서 같은 공통 머티리얼을 사용하므로 각 Surface의 인스턴스 값으로 조절한다.
+
+## 2026-10-10 — 재사용 AA Border
+
+/Game/Ter/UI/Hud/Material/M_UIBorderAA와 MI_UIBorderAA를 추가했다. Designer의 Border → Appearance → Brush에서 Draw As를 Image로 선택하고 Image에 MI_UIBorderAA를 지정한다. 기존 RoundedBox Outline은 사용하지 않는다. Border의 Brush Color는 머티리얼 색상에 곱해지므로 원래 색을 보려면 흰색/알파 1을 사용한다.
+
+인스턴스에서 BorderColor(RGBA), FillColor(RGBA), ThicknessPixels(기본 2), InsetPixels(1.5), AAWidth(1)를 조절한다. 기본은 흰 테두리와 투명 내부다. 바 끝을 가리는 채운 사각형은 인스턴스를 복제하고 FillColor 알파를 1로 설정한다. 별도 색/두께가 필요하면 MI를 복제하거나 BP에서 Border의 Get Dynamic Material로 파라미터를 수정한다.
+
+회전된 위젯의 외곽에서 잘리지 않도록 머티리얼 사각형을 브러시 안쪽에 그린다. 투명 여백은 최소 AAWidth × 1.5를 확보한다. 매우 좁은 끝막이 위젯은 여백까지 들어갈 크기로 넓히고 내부 패딩/배치를 조절해야 한다. 이것은 다른 위젯의 거친 경계를 제거하는 화면 마스크가 아니다. Grid 채움 자체가 바깥으로 노출되면 그 부분은 별도 처리해야 한다. 기존 WBP 자산에는 자동 적용하지 않았다.
+
+AA Border 축소 보정: Designer에서 축소할 때 고정 여백이 사각형 전체를 잠식하는 계산을 수정했다. 여백은 각 축 크기의 12.5% 이하로 제한해 형태를 유지한다. 아주 작은 픽셀 이하 도형의 옅어짐까지 제거하는 기능은 아니다. 기존 MI_UIBorderAA는 부모 머티리얼 갱신을 그대로 받는다.
+
+AA Border 선명도 보정: 거리 기반 SmoothStep 대신 축별 픽셀 coverage 계산으로 변경했다. AAWidth는 이제 경계 coverage 폭만 변경하고 사각형 크기에는 영향을 주지 않는다. 기본 1은 약 한 픽셀 범위의 경계 처리이며 작은 값은 더 날카롭지만 계단이 다시 보일 수 있다. 픽셀 이하로 축소된 선이 옅어지는 현상은 남을 수 있다.
+
+## 2026-10-10 — 오너별 최초 락온 입장 기록
+
+몬스터 액터 인스턴스마다 최초 입장 연출이 완료될 때만 기록한다. 해제 후 재락온 및 타겟 교체 모두 같은 기록을 사용한다. 기록이 없는 몬스터는 전체 Corner Scan을 실행하고, 기록된 몬스터는 박스 입장을 생략하여 즉시 완료 상태가 된다. 후자의 리드라인/문자 복원 연출은 기존 타겟 변경 연출을 유지한다.
+
+완료 시점은 외부 박스 소멸 및 연결점 축소가 시작되는 Shrink 진입이다. 그 전에 해제하거나 다른 대상으로 이동하면 완료 기록이 생기지 않는다. BP에서 락온 오너의 TerLockOnComponent → Is Lock On Complete / Has Completed Lock On Entry로 조회하고, On Lock On Completed로 완료를 받는다. Is Locked On은 카메라 추적용 대상 선택 여부다.
+
+기록은 오너 컴포넌트 수명 동안만 유지한다. 같은 종류라도 새로 생성된 몬스터 액터는 별도 대상이다. HUD가 없는 환경에는 시각 연출 완료를 대신 판정하는 타이머를 추가하지 않는다.
+
+## 2026-10-11 — 락온 해제 시간차 블링크
+
+락온을 끌 때 마지막 타겟/아머 표시를 유지하며 두 번 블링크 후 사라진다. 아머는 각 WBP의 Appearance → Leader → Toggle Blink Timing Variation 범위 안에서 개별 무작위 지연을 적용한다. 블링크 길이는 Leader Blink Duration을 사용한다. 모든 아머가 숨겨진 뒤 타겟 구독과 아머 위젯을 정리한다. 중간에 다시 락온하면 숨김 정리를 취소한다. ClearLockOnTarget은 기존 즉시 해제를 유지하고, 연출이 필요한 BP 호출은 HideLockOnTarget을 사용한다.
+
+## 2026-10-11 — 스캔 인포 마지막 블링크 보존
+
+최초 락온의 스캔 인포는 마지막 줄의 생성·복원·완료 블링크가 모두 끝난 뒤 줄별 소멸을 시작한다. 마커가 먼저 Settled가 되어도 미완료 텍스트는 유지한다. Scan Info → Disappear의 Row Disappear Duration이 양수이면 Disappear Blink Interval 두 주기 이상의 시간을 확보한다. 예: 0.08초 소멸/0.13초 주기는 실제 최소 0.26초로 진행한다. 소멸 시간 0은 즉시 소멸을 유지한다.
+
+## 2026-10-11 — 스캔 인포와 박스 축소 시간 동기화
+
+최초 락온에서는 양수로 설정한 스캔 소멸 시간이 박스 축소 시간(Erase Duration + Erase Stagger)보다 짧아지지 않도록 연결했다. 이전에는 두 블링크 주기만 보장해도 박스보다 먼저 끝날 수 있었다. 현재 박스 설정 0.8+0.08초에서는 스캔의 한 줄도 최소 0.88초 동안 소멸하고, 줄별 시작 시간차는 유지한다. 타겟 교체에는 박스 축소가 없으므로 스캔 전용 시간을 유지한다. 0초 즉시 소멸 옵션도 유지한다.
+
+
+## 2026-10-11 — 스캔 이미지·보더 점멸 및 재락온 보정
+
+스캔 위젯의 Image와 Border 배경도 생성·소멸 블링크에 연결한다. 가장 가까운 공통 부모를 가진 이름/쉴드/거리 행을 따르며 공통 배경은 첫 행을 따른다. Designer의 색상 알파와 Render Opacity는 기준값으로 보존한다. Border 배경만 제어하므로 자식 텍스트의 점멸 알파가 중복 적용되지 않는다. 기존 Scan Info의 Appear/Disappear 속성을 그대로 사용한다.
+
+이미 스캔한 타겟의 재락온/타겟 교체에도 소멸 시간 하한을 동일하게 적용한다. 위의 '타겟 교체는 스캔 전용 시간 유지' 설명을 대체한다. 최초 입장 애니메이션을 다시 실행하지 않고, 양수 스캔 소멸 시간만 max(설정시간, 박스 축소시간, 두 블링크 주기)로 보정한다. 0초 즉시 소멸은 유지한다.
+
+
+## 2026-10-11 — 스캔 인포 BP 제어
+
+Target Info → Target → Scan Info → Visuals에 Blink Images / Blink Borders를 노출했다. 기본값은 모두 true이며 생성·소멸은 해당 행과 기존 Appear/Disappear 시간을 공유한다. false이면 해당 시각 요소는 원래 색상으로 표시하다 패널 숨김 때 함께 사라진다. 텍스트 점멸은 영향을 받지 않는다. Disappear → Match Marker Shrink Duration(기본 true)을 끄면 박스 축소 시간 하한만 제거한다. 두 블링크 주기 보장과 0초 즉시 소멸 규칙은 유지한다. 모든 새 속성은 런타임 BP Get/Set을 지원하고 아머 인포에서는 숨긴다.
+
+
+## 2026-10-11 — 전체 길이를 유지하는 스캔 소멸 시간차
+
+Scan Info → Disappear → Disappear Stagger Ratio(기본 0.45, 범위 0~0.8)를 추가했다. 기존 전체 소멸 시간 안에서 행별 시작 대기와 실제 점멸 구간을 나눠 사용한다. 비율을 높이면 뒤쪽 행은 늦게 시작하고 앞쪽 행은 먼저 끝나며, 전체 종료 시각은 늘어나지 않는다. 각 행의 최소 두 블링크 주기는 유지하므로 짧은 전체 시간/긴 주기에서는 시간차가 제한된다. 기존 Row Disappear Interval은 전체 시간 예산의 기준 간격이며 실제 시작 지연은 새 비율로 배분한다. 이미지·보더도 같은 행 시계를 따른다. 최초/재락온 경로에 공통 적용한다.
+
+
+## 2026-10-11 — 소멸 마지막 점멸의 끊김 완화
+
+Scan Info → Disappear에 Disappear Blink Softness(기본 0.2)와 Disappear End Fade Duration(기본 0.1초)을 추가했다. Softness는 점멸 켜짐 구간의 재점등/소등 경계를 부드럽게 한다. End Fade는 각 행 마지막 구간에서 밝기를 0으로 내려 종료 시 갑자기 사라지지 않게 하며 행 길이의 최대 25% 안에서 재생한다. 전체 길이와 행별 시작 시간차는 늘어나지 않는다. 두 값을 0으로 두면 기존 즉시 점멸/커브 소멸 방식이다. 텍스트·이미지·보더는 같은 소멸 알파를 따른다.

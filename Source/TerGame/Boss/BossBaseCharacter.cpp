@@ -20,6 +20,9 @@
 #include "AI/Combat/AIAttackTraceComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "TimerManager.h"
 
 ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
@@ -327,6 +330,7 @@ void ABossBaseCharacter::BeginStagger()
 	}
 	if (CombatComponent->IsPlayingReactionAnimation())
 	{
+		RepeatStaggerLoop();
 		return;
 	}
 	if (StaggerAbilityClass)
@@ -340,6 +344,37 @@ void ABossBaseCharacter::BeginStagger()
 			}
 		}
 	}
+}
+
+void ABossBaseCharacter::RepeatStaggerLoop()
+{
+	static const FName LoopSection(TEXT("Loop"));
+	GetWorldTimerManager().ClearTimer(StaggerLoopTimer);
+	UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
+	UAnimMontage* Montage = AnimInstance ? AnimInstance->GetCurrentActiveMontage() : nullptr;
+	const int32 LoopIndex = Montage ? Montage->GetSectionIndex(LoopSection) : INDEX_NONE;
+	const float PlayRate = Montage ? AnimInstance->Montage_GetPlayRate(Montage) * Montage->RateScale : 0.0f;
+	if (LoopIndex == INDEX_NONE || StaggerLoopCount <= 1 || PlayRate <= 0.0f)
+	{
+		return;
+	}
+	// Loop를 자기 자신에 연결해 반복하고, 마지막 반복이 시작되면 몽타주에 지정된 다음 섹션으로 되돌린다.
+	const FName ExitSection = Montage->CompositeSections[LoopIndex].NextSectionName;
+	AnimInstance->Montage_SetNextSection(LoopSection, LoopSection, Montage);
+	float LoopStart = 0.0f;
+	float LoopEnd = 0.0f;
+	Montage->GetSectionStartAndEndTime(LoopIndex, LoopStart, LoopEnd);
+	const float LastLoopStart = LoopStart + (LoopEnd - LoopStart) * (StaggerLoopCount - 1);
+	const float Delay = (LastLoopStart - AnimInstance->Montage_GetPosition(Montage)) / PlayRate + 0.1f;
+	TWeakObjectPtr<UAnimInstance> WeakAnimInstance = AnimInstance;
+	TWeakObjectPtr<UAnimMontage> WeakMontage = Montage;
+	GetWorldTimerManager().SetTimer(StaggerLoopTimer, [WeakAnimInstance, WeakMontage, ExitSection]()
+	{
+		if (WeakAnimInstance.IsValid() && WeakMontage.IsValid() && WeakAnimInstance->Montage_IsPlaying(WeakMontage.Get()))
+		{
+			WeakAnimInstance->Montage_SetNextSection(LoopSection, ExitSection, WeakMontage.Get());
+		}
+	}, Delay, false);
 }
 
 void ABossBaseCharacter::FinishStagger()
@@ -359,6 +394,7 @@ void ABossBaseCharacter::Die()
 		return;
 	}
 	AttackTrace->EndAttack();
+	GetWorldTimerManager().ClearTimer(StaggerLoopTimer);
 	if (AbilitySystemComponent->HasMatchingGameplayTag(BossGameplayTags::State_Staggered))
 	{
 		AbilitySystemComponent->RemoveLooseGameplayTag(BossGameplayTags::State_Staggered);

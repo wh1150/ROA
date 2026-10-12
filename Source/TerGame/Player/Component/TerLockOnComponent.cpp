@@ -267,5 +267,26 @@ void UTerLockOnComponent::SetLockOnTarget(AActor* NewTarget)
 	}
 
 	LockOnTarget = NewTarget;
+	for (auto It = CompletedLockOnTargets.CreateIterator(); It; ++It)
+	{
+		if (!It->IsValid()) It.RemoveCurrent();
+	}
 	OnLockOnTargetChanged.Broadcast(NewTarget);
+	if (LockOnTarget.Get() == NewTarget && HasCompletedLockOnEntry(NewTarget))
+	{
+		OnLockOnCompleted.Broadcast(NewTarget);
+	}
+}
+
+bool UTerLockOnComponent::HasCompletedLockOnEntry(AActor* Target) const
+{
+	return IsValid(Target) && CompletedLockOnTargets.Contains(TWeakObjectPtr<AActor>(Target));
+}
+
+void UTerLockOnComponent::CompleteLockOnEntry(AActor* Target)
+{
+	if (!IsValid(Target) || LockOnTarget.Get() != Target || HasCompletedLockOnEntry(Target)) return;
+	// 해제나 교체로 끊긴 연출은 등록하지 않는다. HUD의 완료 시점에서만 기록한다.
+	CompletedLockOnTargets.Add(Target);
+	OnLockOnCompleted.Broadcast(Target);
 }

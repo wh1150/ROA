@@ -15,7 +15,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerInventoryManagerComponent)
 
-namespace
+namespace TerInventoryManagerComponentPrivate
 {
 	const UTerItemDefinition* LoadItemDefinitionSynchronously(const FPrimaryAssetId& ItemId)
 	{
@@ -197,6 +197,41 @@ int32 UTerInventoryManagerComponent::RemoveItemByIndex(const int32 InventoryInde
 		BroadcastChange(ETerInventoryChangeType::StackChanged, Entry.ItemInstance, InventoryIndex);
 	}
 	return RemovedQuantity;
+}
+
+int32 UTerInventoryManagerComponent::ConsumeItem(UTerItemInstance* ItemInstance, const int32 Count)
+{
+	if (!CanMutateInventory() || !IsValid(ItemInstance) || Count <= 0)
+	{
+		return 0;
+	}
+
+	const int32 EntryArrayIndex = InventoryEntries.IndexOfByPredicate(
+		[ItemInstance](const FTerInventoryEntry& Entry) { return Entry.ItemInstance == ItemInstance; });
+	if (EntryArrayIndex == INDEX_NONE || ItemInstance->GetStackCount() < Count)
+	{
+		return 0;
+	}
+
+	FTerInventoryEntry& Entry = InventoryEntries[EntryArrayIndex];
+	if (ItemInstance->GetStackCount() == Count)
+	{
+		if (!PrepareItemForRemoval(ItemInstance))
+		{
+			UE_LOG(LogTer, Warning, TEXT("Cannot consume inventory item '%s': equipment could not be cleared."), *GetNameSafe(ItemInstance));
+			return 0;
+		}
+
+		const int32 RemovedIndex = Entry.InventoryIndex;
+		InventoryEntries.RemoveAt(EntryArrayIndex);
+		BroadcastChange(ETerInventoryChangeType::Removed, ItemInstance, RemovedIndex);
+	}
+	else
+	{
+		ItemInstance->SetStackCount(ItemInstance->GetStackCount() - Count);
+		BroadcastChange(ETerInventoryChangeType::StackChanged, ItemInstance, Entry.InventoryIndex);
+	}
+	return Count;
 }
 
 int32 UTerInventoryManagerComponent::GetQuantityByDefinition(const UTerItemDefinition* ItemDefinition) const
@@ -408,7 +443,7 @@ bool UTerInventoryManagerComponent::PrepareSaveData(const FString& DataJson, con
 		PreparedEntry.StackCount = SaveEntry.StackCount;
 		PreparedEntry.InventoryIndex = SaveEntry.InventoryIndex;
 		const FPrimaryAssetId DefinitionId = FPrimaryAssetId::FromString(SaveEntry.PrimaryAssetId);
-		PreparedEntry.Definition = LoadItemDefinitionSynchronously(DefinitionId);
+		PreparedEntry.Definition = TerInventoryManagerComponentPrivate::LoadItemDefinitionSynchronously(DefinitionId);
 		if (!PreparedEntry.Definition)
 		{
 			OutError = FString::Printf(TEXT("Entries[%d].PrimaryAssetId '%s' is not a registered ItemDefinition."), EntryArrayIndex, *SaveEntry.PrimaryAssetId);

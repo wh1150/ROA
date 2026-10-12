@@ -37,6 +37,20 @@ public:
 	UFUNCTION(BlueprintPure, Category="Combat|LockOn")
 	AActor* GetLockOnTarget() const { return LockOnTarget.Get(); }
 
+	// --- 현재 대상의 최초 입장 연출이 완료됐는지 확인한다. 타겟 선택과 구분한다.
+	UFUNCTION(BlueprintPure, Category="Combat|LockOn")
+	bool IsLockOnComplete() const { return HasCompletedLockOnEntry(LockOnTarget.Get()); }
+
+	// --- 이 오너가 해당 몬스터의 입장 연출을 끝낸 기록. 해제 후에도 유지한다.
+	UFUNCTION(BlueprintPure, Category="Combat|LockOn")
+	bool HasCompletedLockOnEntry(AActor* Target) const;
+
+	// --- HUD의 Shrink 진입 알림. 현재 대상만 기록하며 중복/이전 대상 알림은 무시한다.
+	void CompleteLockOnEntry(AActor* Target);
+
+	UPROPERTY(BlueprintAssignable, Category="Combat|LockOn")
+	FTerLockOnTargetChangedSignature OnLockOnCompleted;
+
 	/** World location the camera aims at on the current target. */
 	bool GetLockOnTargetLocation(FVector& OutLocation) const;
 
@@ -90,6 +104,11 @@ protected:
 	float SwitchMaxAngle = 60.0f;
 
 private:
+	friend class FTerLockOnEntryTest;
+
+	// --- 액터 인스턴스별 기록은 오너 컴포넌트 수명 동안만 유지하며 몬스터 수명을 연장하지 않는다.
+	TSet<TWeakObjectPtr<AActor>> CompletedLockOnTargets;
+
 	APlayerController* GetOwningPlayerController() const;
 	bool ProjectToScreen(const FVector& WorldLocation, FVector2D& OutScreenPosition, FVector2D& OutViewportSize) const;
 	AActor* FindBestTarget() const;

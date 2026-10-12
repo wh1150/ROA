@@ -9,7 +9,7 @@
 #include "GameFramework/Actor.h"
 #include "TerAttackTraceData.h"
 
-namespace
+namespace TerAttackTraceComponentPrivate
 {
 	const FName PlayerAttackProfile(TEXT("PlayerAttack"));
 }
@@ -168,7 +168,7 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 		}
 		TArray<FHitResult> Hits;
 		World->SweepMultiByProfile(Hits, PreviousPoints[Index], CurrentPoints[Index], FQuat::Identity,
-			PlayerAttackProfile, Shape, QueryParams);
+			TerAttackTraceComponentPrivate::PlayerAttackProfile, Shape, QueryParams);
 		for (const FHitResult& Hit : Hits)
 		{
 			AActor* Actor = Hit.GetActor();

@@ -134,7 +134,7 @@ protected:
 	TObjectPtr<UTerScanComponent> ScanComponent;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Appearance")
-	FLinearColor BodyColor = FLinearColor(0.940625f, 0.940625f, 0.940625f, 1.0f);
+	FLinearColor BodyColor = FLinearColor(0.671875f, 0.671875f, 0.671875f, 1.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Appearance")
 	FLinearColor DecalsColor = FLinearColor(0.050502f, 0.348183f, 0.794792f, 0.8f);
@@ -198,7 +198,7 @@ private:
 	FVector GetCurrentInterestLocation() const;
 
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow")
-	FVector FollowOffset = FVector(-170.0f, 110.0f, 120.0f);
+	FVector FollowOffset = FVector(-100.0f, -50.0f, 60.0f);
 
 	/** Half-size of the rear waiting box; centered at FollowOffset X/Z and the player's lateral center. */
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="0.0", Units="cm"))
@@ -212,7 +212,7 @@ private:
 
 	/** Visual-only world-space amplitudes; collision and waiting-area checks do not bob. */
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="0.0", Units="cm"))
-	FVector FollowHoverAmplitude = FVector(3.0f, 3.0f, 5.0f);
+	FVector FollowHoverAmplitude = FVector(5.0f, 5.0f, 10.0f);
 
 	float FollowSpeed = 700.0f;
 
@@ -224,7 +224,7 @@ private:
 	float FollowFacingInterpSpeed = 1.5f;
 
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="0.0"))
-	float CatchUpSpeed = 520.0f;
+	float CatchUpSpeed = 1000.0f;
 
 	float CatchUpDistance = 400.0f;
 
@@ -247,10 +247,10 @@ private:
 	float InterestOrbitStepAngle = 60.0f;
 
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Interest", meta=(ClampMin="0.0"))
-	float InterestAbandonDistance = 2200.0f;
+	float InterestAbandonDistance = 2000.0f;
 
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Interest")
-	FVector2D DistractionDelayRange = FVector2D(0.01f, 0.01f);
+	FVector2D DistractionDelayRange = FVector2D(0.1f, 0.1f);
 
 	UPROPERTY(EditAnywhere, Category="Ter|Suget|Interest", meta=(ClampMin="0.0"))
 	float StartledDuration = 0.7f;

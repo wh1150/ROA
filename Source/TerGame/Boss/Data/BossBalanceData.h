@@ -13,9 +13,11 @@ struct TERGAME_API FBossBalanceTableRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="1")) float MaxPoise = 100.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float MoveSpeed = 600.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float MoveRotationSpeed = 360.0f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float AttackTurnSpeed = 180.0f;
+	// 패턴 시트의 TrackingTurnSpeed가 -1일 때만 쓰는 기본값. 열을 생략하면 이 값을 쓴다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", SheetOptional)) float AttackTurnSpeed = 180.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="1")) float TurnToTargetSpeed = 180.0f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", ClampMax="180")) float AttackFacingTolerance = 15.0f;
+	// 패턴 시트의 StartFacingTolerance가 -1일 때만 쓰는 기본값. 열을 생략하면 이 값을 쓴다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", ClampMax="180", SheetOptional)) float AttackFacingTolerance = 15.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float ApproachDistance = 650.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float RepositionDistance = 650.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", ClampMax="180")) float RepositionAngle = 100.0f;

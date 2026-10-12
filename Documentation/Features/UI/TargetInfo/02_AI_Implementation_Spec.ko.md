@@ -740,3 +740,89 @@ GetGlyphRestoreProgress는 비공백 글자 위치를 시드 기반 Fisher-Yates
 
 상단 임시 고정 상태와 고정 패널 배치를 별도 함수로 분리하고 반복된 지수 보간 계산을 공통화했다. 원문 글자 경계·시드별 복원 순서·BP 문자 목록을 변경 시에만 계산하고, Tick의 표시 글자를 Paint에서 재사용한다. 원문 길이/시드/문자 목록 변경 및 재시작 회귀 검증을 추가했다. 장갑 아이콘 크기·간격 계산을 루프 밖으로 이동하고 배열 용량을 예약했다. 기존 BP 속성 이름·기본값과 연출 시간을 유지한다. 실제 성능 수치는 프로파일링하지 않았으며 반복 계산 제거를 기준으로 정리했다.
 검증: TargetInfoCleanup-build.log 빌드 성공. TargetInfoCleanup-tests.log에서 TargetInfo 4개 테스트 Success 확인. 일반/스캔 독립 복호화, 글자별 생성·완료·소멸, HP 생성, 세 배치의 상단 고정·복귀, Ver/Hor 합류 및 원문 길이/시드/문자 목록 변경 검증. PIE 시각 검증과 성능 프로파일링은 미실행.
+
+## 2026-10-10 — 중앙 상단 도착 후 최소 2초 유지
+
+상단 15% 진입으로 중앙 상단에 임시 고정할 때 목적지 도착 후 최소 2초를 유지한다. 이동 중 타겟이 내려와도 중앙 상단 이동을 끝내고 대기한다. 이동 시간은 유지 시간에서 제외하며 0.5 HUD 로컬 단위 이내를 도착으로 판정한다. 2초 이후 타겟이 내려왔다면 기존 설정 배치로 보간 복귀한다. 계속 상단 영역에 있으면 고정을 유지한다. 새 락온 및 타겟 변경의 기존 초기화 경로에서 유지 시계도 초기화한다.
+검증: HealthTopHold-build.log 빌드 성공. HealthTopHold-tests.log에서 Presentation/ArmorShields/TextReveal Success 확인. 이동 시간 제외·도착 후 1초 유지·2초 후 복귀·재활성화 초기화 검증 포함. ArmorDocking은 사용자 에셋 이름 변경 후 남은 WBP_ArmorInfo_Hor_HUD 옛 경로 참조로 실패했다. 기본 M_TargetInfoLeader 생성자 경로도 에셋 이동으로 로드 오류가 발생했다. 이 작업에서는 기존 에셋 경로를 변경하지 않았다. PIE 시각 검증은 미실행.
+
+## 2026-10-10 — HUD Surface 구현 계약
+
+- UTerHUDSurfaceWidget.SetHUDContent: WidgetTree 루트 URetainerBox에 원래 UUserWidget을 연결. Texture 파라미터, Phase=0/PhaseCount=1. 별도 복제 상태 머신을 만들지 않는다.
+- UTerTargetInfoWidget.AddHUDToPlayerScreen: Surface를 생성하고 내용 연결 후 호스트 소유 참조를 보관한다. SetContent가 호출하는 RemoveFromParent와 재귀하지 않도록 연결 순서를 지킨다. RemoveFromParent는 호스트 참조를 먼저 비운 뒤 화면·내용을 제거한다.
+- PlayerController의 락온 HUD 및 CreateArmorWidgets 경로가 AddHUDToPlayerScreen을 사용한다. 기존 Layout/InfoContent 부모와 NativePaint는 유지하여 Ver/Hor 교체·좌표 계산·글자별 Paint를 모두 캡처한다.
+- M_HUDSurface: UI/AlphaComposite. TextureObjectParameter(Texture) → Custom. 실제 텍스처 크기로 픽셀 단위 오프셋을 계산한다. RGB 채널별 샘플과 최대 알파로 앞면을 구성하고, 3×3 가중 블러의 premultiplied 색·알파를 뒤에 합성한다. 샘플 경계 밖의 블러는 0으로 처리한다.
+- 앞면 + 뒷면 × (1 - 앞면 알파)로 합성한다. RGB/알파를 함께 처리하여 투명 배경이 사각 배경으로 변하지 않게 한다.
+- 독립 MI_TargetHUDSurface/MI_ArmorHUDSurface. MainHUD는 기존 후면 Retainer의 MI_HUDSurfaceBlur와 새 SharpHUDRetainer의 MI_HUDSurfaceSharp를 사용한다.
+- Scripts/Editor/CreateHUDSurfaceMaterial.py는 없는 공통 머티리얼·인스턴스만 생성하며 이미 저장된 자산을 덮어쓰지 않는다.
+- 에셋 이동 이후 남아 있던 기본 LeaderMaterial과 ArmorDocking 테스트의 Hor WBP 참조를 현재 경로로 수정했다.
+- Retainer는 HUD별 매 프레임 렌더 타겟을 갱신한다. 다수 아머 표시 시 GPU 비용은 별도 프로파일링이 필요하며, 현재 성능 수치를 주장하지 않는다.
+- 내용 위젯은 ForceVolatile(true)로 지정한다. Retainer의 무효화 캐시에 초기 숨김 상태가 남아 이름·HP가 빠지는 현상을 PIE에서 재현했고, 이 설정으로 앞면·블러·색수차를 켠 상태에서도 표시되는 것을 확인했다.
+
+## 2026-10-10 — BP가 소유하는 HUD Surface
+
+UTerHUDSurfaceWidget은 HUDRetainer(RetainerBox), HUDContent(NamedSlot)를 BindWidget으로 연결한다. C++에서 트리를 생성하지 않는다. SetHUDContent는 UE의 SetContentForSlot을 사용하므로 Designer 배치와 같은 NamedSlotBinding 경로를 사용한다. NativePreConstruct/BlueprintSetter에서 효과 설정을 각 Retainer의 MID에 적용하며 같은 머티리얼이면 기존 MID를 재사용한다. FTerHUDSurfaceSettings는 BlueprintType이며 블러 반경·불투명도·오프셋·색수차를 제공한다.
+
+FindHUDContent는 직접 배치한 내용 위젯 또는 공통 효과 위젯이 포함된 외부 HUD WBP의 내용을 반환한다. PlayerController와 아머 생성은 외부 UUserWidget을 생성하고 원래 UTerTargetInfoWidget 내용에 기존 게임 로직을 연결한다. 외부 루트는 별도 참조로 수명을 유지하고 RemoveFromParent 때 함께 제거한다. 기존 직접 내용 WBP 설정도 지원하되 자동 효과는 적용하지 않는다. 효과·레이아웃 선택은 BP 자산이 담당한다.
+
+MainHUD/WBP_PlayerStateHUD와 WBP_PlayerChargingHUD도 WBP_HUDSurface를 직접 배치하고 기존 내용 WBP를 NamedSlot에 연결한다. B_HUDTestExperience의 ActivateHUDTestUI.ExtensionDataAssets에 기존 DA_HUDTestExtensions를 명시적으로 등록한다. 이 목록이 비어 있고 전역 확장 목록도 없으면 HUDScreen만 생성되고 PlayerState/Charging은 생성되지 않는다. Experience 종료 시 기존 TerUI 등록 해제 경로를 사용하며 별도 AddToViewport 경로를 만들지 않는다.
+
+SetBlur와 SetChromaticAberration은 BlueprintCallable로 제공하고 SetEffectSettings의 값 검증·MID 적용 경로를 공유한다. 외부 Overlay의 HUDSurface 슬롯 및 공통 Overlay의 Retainer 슬롯을 Fill로 두어 전체 화면 좌표로 그리는 NativePaint 콘텐츠가 작은 DesiredSize로 잘리지 않게 한다.
+
+## 2026-10-10 — HUD Surface AA 구현
+
+FTerHUDSurfaceSettings에 bAntiAliasingEnabled=true, AntiAliasingStrength=0.5를 추가한다. SetAntiAliasing은 기존 SetEffectSettings를 공유하며 강도를 0~1로 제한한다. ApplyEffectSettings는 비활성 시 MID의 AntiAliasingStrength를 0으로 전달한다.
+
+Scripts/Editor/HUDSurface.hlsl은 M_HUDSurface Custom 노드에 삽입되는 소스다. premultiplied RGB/알파 블러·색수차를 Composite로 합성한 뒤 FXAA를 수행한다. 대각 4샘플의 luminance + alpha로 방향을 구하고, 저대비 영역을 우회한다. 방향 샘플 A/B 중 이웃 범위를 벗어나지 않는 결과를 선택해 강도만큼 혼합한다. 강도 0에서는 중심 합성만 수행한다. AA는 샘플 수를 늘리므로 다수 아머 표시 성능은 별도 프로파일링이 필요하다.
+
+CreateHUDSurfaceMaterial.py는 기존 파라미터와 인스턴스 오버라이드를 유지하며 공통 Custom 코드 및 AA 입력을 갱신한다. MaterialExpressionCustom 1개임을 확인한 뒤 AA Scalar를 중복 생성하지 않는다. 백업 M_HUDSurface는 Saved/Backups/HUDSurfaceAA에 보관한다.
+
+## 2026-10-10 — AA Border 머티리얼 계약
+
+Scripts/Editor/CreateUIBorderAAMaterial.py는 없는 M_UIBorderAA와 MI_UIBorderAA만 생성한다. UI/Translucent 머티리얼에 UV 도함수로 측정한 캡처 픽셀 크기와 사각형 signed distance를 사용한다. fwidth(distance)로 AA 폭을 계산해 Outer/Inner coverage를 구하고 테두리/채움 RGBA를 합성한다. 최종 RGB는 straight color로 반환한다. 투명 여백은 max(InsetPixels, AAWidth × 1.5)이다. ThicknessPixels=0이면 테두리를 제거하고 FillColor만 남는다. 별도 렌더 타깃이나 전체 화면 샘플링을 추가하지 않는다.
+
+AA Border 축소 보정: Inset은 float2 min(max(InsetPixels, AAWidth × 1.5), Size × 0.125)로 변경한다. Width는 max(fwidth(Distance), 1) × Feather로 계산해 도함수가 작아지는 축소/퇴화 영역의 보정 폭이 0에 수렴하지 않도록 한다. 기존 고정 여백 수식은 이 변경으로 대체된다.
+
+AA Border coverage 변경: 이전 signed distance/SmoothStep 구현을 대체한다. pixel footprint와 outer/inner rectangle의 축별 교집합 길이를 적분하여 coverage를 계산한다. 축별 coverage 곱으로 outer/inner 알파를 구한다. 회전된 픽셀 footprint를 축별 박스로 근사하므로 회전된 사각형과 픽셀의 정확한 다각형 교집합 계산은 아니다. 형태/AA 폭을 분리하고 얇은 선의 면적 기여를 보존한다. 추가 텍스처 샘플이나 렌더 타깃은 없다.
+
+## 2026-10-10 — LockOn entry history
+
+UTerLockOnComponent.CompletedLockOnTargets는 TSet<TWeakObjectPtr<AActor>>이며 오너별 완료 인스턴스만 보관한다. 대상 선택 시 무효 weak key를 정리한다. CompleteLockOnEntry는 현재 대상·유효성·중복을 검사하고 기록 후 OnLockOnCompleted를 통보한다. 재선택한 완료 대상도 OnLockOnTargetChanged 이후 OnLockOnCompleted를 통보한다.
+
+PlayerController.HandleLockOnTargetChanged는 HUD 대상/가시성을 갱신한 뒤 오너 기록에 따라 PlayLockOnAnimation 또는 PlayTargetChangeAnimation을 명시적으로 호출한다. 미완료 대상 교체에도 전체 연출을 다시 시작한다. HUD ResetMarkerAnimation은 전체 타겟에만 완료 대기를 설정하고, PlayTargetChangeAnimation은 이를 해제한다. UpdateMarker에서 ScanElapsed >= GetScanEraseStartTime이면 완료 대기를 먼저 해제하고 OnLockOnEntryFinished(TargetActor)를 통보한다. Controller가 이를 오너 CompleteLockOnEntry로 전달한다. 프레임이 Shrink를 건너뛰어도 완료 판정은 누락되지 않는다. 아머/숨긴 HUD는 완료를 통보하지 않는다.
+
+IsLockedOn의 기존 카메라/입력 선택 의미는 유지한다. 완료가 필요한 게임 로직은 IsLockOnComplete 또는 OnLockOnCompleted를 사용한다. 기록은 비복제·비저장 로컬 오너 상태이며 HUD 없는 서버의 완료 동기화는 이 작업 범위에 포함하지 않는다.
+
+## 2026-10-11 — Deferred lock-on hide
+
+Controller의 null/정보 없는 타겟 콜백은 SetLockOnTarget(nullptr) 대신 HideLockOnTarget을 호출한다. 기존 즉시 Clear는 아머 삭제·바운드 초기화·텍스트 초기화로 숨김 연출 내용을 없애던 원인이었다. Hide는 bLockOnEntryPending=false, bClearTargetAfterHide=true를 설정하고 기존 SetTargetInfoEnabled(false)/UpdateToggleAnimation 시간차·공통 GetBlinkPulse를 재사용한다. 비활성 HUD는 표시 갱신을 멈추고 마지막 프레임을 페이드한다. 부모는 모든 아머의 숨김 종료까지 기다린 뒤 ClearLockOnTarget을 실행한다. 새 대상 지정 또는 재활성화는 지연 정리 플래그를 취소한다. 게임플레이 타겟 및 완료 판정은 해제 즉시 종료되고 HUD에만 이전 표시가 잠시 남는다.
+
+## 2026-10-11 — Scan info completion timing
+
+GetScanInfoRevealEndTime은 실제 marker text 행의 최대 GetTextRowDelay에 max(생성시간+글자지연, 복원시간+완료블링크시간)를 더한다. UpdateMarkerInfo는 이 시점과 마커 Shrink 진입을 모두 만족해야 소멸을 시작한다(타겟 교체는 텍스트 시점만 적용). 소멸 대기 중 이미 시작한 marker text는 Settled에서도 표시한다. GetScanInfoRowDisappearDuration은 양수 설정에 max(설정시간, 2*max(0.01,설정주기))를 적용하며, 행 알파와 패널 숨김 시계 모두 같은 보정 시간을 사용한다.
+
+## 2026-10-11 — Shrink duration lower bound
+
+GetScanInfoRowDisappearDuration의 최초 입장 경로는 max(ScanInfoRowDisappearDuration, GetScanEraseDuration(), 2*BlinkInterval)를 사용한다. bTargetChangeAnimation 경로는 박스 시간 하한을 적용하지 않는다. 소멸 알파와 패널 종료는 기존 공통 getter를 사용하므로 같은 시간 하한을 따른다. 실제 사용자 값의 행 소멸 0.26초와 박스 축소 0.88초의 독립 실행이 조기 종료 인상을 만들었다.
+
+
+## 2026-10-11 — Scan visual row binding and reacquisition
+
+CreateTargetInfoRows에서 스캔 WBP 루트를 재귀 순회해 UImage/UBorder, 원래 색상, 가장 가까운 텍스트 행을 ScanInfoVisuals에 캐시한다. UpdateTextReveal의 행 시계 갱신 후 UpdateScanInfoVisuals에서 GetScanInfoRowAppearAlpha * GetScanInfoRowDisappearAlpha를 원래 색상 알파에 곱한다. UImage::SetColorAndOpacity / UBorder::SetBrushColor만 사용하여 Designer RenderOpacity와 자식 텍스트 opacity를 유지한다. 시드와 행 지연은 현재 TextLines에서 읽어 재락온 초기화에도 일치시킨다.
+
+GetScanInfoRowDisappearDuration에서 bTargetChangeAnimation 예외를 제거한다. 최초·재락온·타겟 교체 모두 같은 양수 시간 하한을 사용한다. 앞 절의 교체 경로 제외 설명을 대체한다.
+
+
+## 2026-10-11 — Scan visual BP controls
+
+bScanInfoBlinkImages / bScanInfoBlinkBorders: EditAnywhere, BlueprintReadWrite, Scan Info|Visuals. UpdateScanInfoVisuals가 매 갱신 때 값을 읽으며 false이면 캐시된 BaseColor를 그대로 복원한다. bScanInfoMatchMarkerShrinkDuration: Scan Info|Disappear. GetScanInfoRowDisappearDuration에서 GetScanEraseDuration 하한만 조건부 적용한다. 전체/재락온 경로 모두 같은 설정을 따른다. 새 설정은 WholeTarget EditConditionHides로 제한한다.
+
+
+## 2026-10-11 — Fixed-budget disappearance staggering
+
+GetScanInfoDisappearDuration은 기존 계산을 유지한다. Window=min(Total*clamp(StaggerRatio,0,0.8),max(0,Total-2*BlinkInterval)). 행 점멸 길이는 Total-Window, 지연은 GetScanInfoRowDelay(clamp(Row,0,2),Seed,Window/2.8)이다. 기존 60~140% 시드 변주를 유지하고 최대 지연을 Window 안에 제한해 모든 행이 기존 Total 이전에 종료된다. 소멸 설정 0은 행 알파를 즉시 0으로 만든다. 헤더 BP 메타데이터와 툴팁에 시간 예산 배분 의미를 반영했다.
+
+
+## 2026-10-11 — Smooth blink edges and terminal fade
+
+실제 WBP_TargetInfoHUD의 C_EaseInOut은 X=0.9에서 약0.9895, 0.99에서 약0.99987, 1에서1이었다. 커브 종료값보다 GetScanInfoRowDisappearAlpha의 이진 점멸 게이트가 밝기 불연속을 만드는 코드 경로를 확인했다. Phase>=0.5는 0으로 유지한다. 켜짐 구간의 시작/끝은 Softness 폭으로 SmoothStep을 적용하고 최초 점등은 밝게 시작한다. 최종 알파는 Pulse * EndAlpha * (1-EvaluateScanProgress). Tail=clamp(EndFadeDuration,0,Duration*0.25), EndAlpha=1-SmoothStep(Duration-Tail,Duration,Age). 원래 Total/Window/Delay 계산과 패널 숨김 시점은 유지한다. 끝까지 밝기를 유지하는 사용자 커브도 종료 직전에0에 접근한다.

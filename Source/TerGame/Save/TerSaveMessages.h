@@ -25,6 +25,7 @@ UENUM(BlueprintType)
 enum class ETerSaveFailureReason : uint8
 {
 	None,
+	RuntimeNotReady,
 	SaveInProgress,
 	NoFreeManualSlot,
 	InvalidSlot,
@@ -37,6 +38,8 @@ enum class ETerSaveFailureReason : uint8
 	ParseFailed,
 	SectionValidationFailed
 };
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerPendingLoadFailed, const FString&, SlotName);
 
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerSaveOperationCompletedMessage

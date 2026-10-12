@@ -31,7 +31,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerEquipmentManagerComponent)
 
-namespace
+namespace TerEquipmentManagerComponentPrivate
 {
 	bool TryGetEquipmentSlot(const FString& SlotName, ETerEquipmentSlot& OutSlot)
 	{
@@ -66,7 +66,7 @@ namespace
 }
 
 #if !UE_BUILD_SHIPPING
-namespace
+namespace TerEquipmentManagerComponentPrivate
 {
 	ATerPlayerState* GetFirstTerPlayerState(UWorld* World)
 	{
@@ -546,7 +546,7 @@ bool UTerEquipmentManagerComponent::CaptureSaveData(FString& OutDataJson, FStrin
 	for (const TPair<ETerEquipmentSlot, TObjectPtr<UTerEquipmentInstance>>& Pair : EquipmentInstances)
 	{
 		const UTerItemInstance* ItemInstance = Pair.Value ? Pair.Value->GetSourceItemInstance() : nullptr;
-		const FString SlotName = GetEquipmentSlotName(Pair.Key);
+		const FString SlotName = TerEquipmentManagerComponentPrivate::GetEquipmentSlotName(Pair.Key);
 		if (!ItemInstance || !ItemInstance->GetInstanceId().IsValid() || SlotName.IsEmpty())
 		{
 			OutError = FString::Printf(TEXT("Committed equipment in slot %d is invalid."), static_cast<int32>(Pair.Key));
@@ -585,7 +585,7 @@ bool UTerEquipmentManagerComponent::PrepareSaveData(const FString& DataJson, con
 	{
 		const FTerEquipmentSaveEntry& SaveEntry = SaveData.Entries[EntryArrayIndex];
 		FPreparedEquipmentEntry& PreparedEntry = PreparedEquipmentEntries.AddDefaulted_GetRef();
-		if (!TryGetEquipmentSlot(SaveEntry.Slot, PreparedEntry.EquipmentSlot))
+		if (!TerEquipmentManagerComponentPrivate::TryGetEquipmentSlot(SaveEntry.Slot, PreparedEntry.EquipmentSlot))
 		{
 			OutError = FString::Printf(TEXT("Entries[%d].Slot '%s' is invalid."), EntryArrayIndex, *SaveEntry.Slot);
 			return false;
@@ -699,7 +699,8 @@ bool UTerEquipmentManagerComponent::ResolveEquippedItemForSaveLoad(
 		(!AnimationData->GuardMotionData.IsNull() && !AnimationData->GuardMotionData.Get()));
 	if (!Equippable || Equippable->EquipmentSlot != EquipmentSlot || !EquipmentDefinition || !WeaponPresentation || !PresentationActorClass || bAnimationLoadFailed)
 	{
-		OutError = FString::Printf(TEXT("Item '%s' could not resolve its Equipped bundle for slot %s."), *GetNameSafe(ItemDefinition), *GetEquipmentSlotName(EquipmentSlot));
+		OutError = FString::Printf(TEXT("Item '%s' could not resolve its Equipped bundle for slot %s."),
+			*GetNameSafe(ItemDefinition), *TerEquipmentManagerComponentPrivate::GetEquipmentSlotName(EquipmentSlot));
 		return false;
 	}
 
