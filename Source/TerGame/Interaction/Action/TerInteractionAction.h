@@ -28,15 +28,15 @@ public:
 	UAnimMontage* GetMontage() const { return Montage; }
 
 protected:
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Action")
 	FText Verb;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Action")
 	int32 Priority = 0;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction", meta=(ClampMin="0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Action", meta=(ClampMin="0.0"))
 	float HoldDuration = 0.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Action")
 	TObjectPtr<UAnimMontage> Montage;
 };
