@@ -520,10 +520,17 @@ bool UTerSaveGameSubsystem::IsSaveInProgress() const
 
 bool UTerSaveGameSubsystem::RequestSave(const FPendingSaveRequest& Request)
 {
+#if UE_BUILD_SHIPPING
 	if (!IsRuntimeReady())
 	{
 		return RejectRuntimeNotReady(ETerSaveOperation::Save, Request.SlotName, Request.RequestReason, Request.SaveDataReason);
 	}
+#else
+	if (!IsRuntimeReady())
+	{
+		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame debug save bypass: RequestSave is proceeding without runtime/section readiness."));
+	}
+#endif
 	if (bSaveInProgress)
 	{
 		PendingSaveRequest = Request;
@@ -536,10 +543,17 @@ bool UTerSaveGameSubsystem::RequestSave(const FPendingSaveRequest& Request)
 
 bool UTerSaveGameSubsystem::StartSave(const FPendingSaveRequest& Request)
 {
+#if UE_BUILD_SHIPPING
 	if (!IsRuntimeReady())
 	{
 		return RejectRuntimeNotReady(ETerSaveOperation::Save, Request.SlotName, Request.RequestReason, Request.SaveDataReason);
 	}
+#else
+	if (!IsRuntimeReady())
+	{
+		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame debug save bypass: StartSave is proceeding without runtime/section readiness."));
+	}
+#endif
 	FString SlotName = Request.SlotName;
 	if (Request.Reason == ETerSaveReason::Manual && SlotName.IsEmpty() && !TryAllocateManualSlotName(SlotName))
 	{
