@@ -44,9 +44,12 @@ void UTerDamageReceiverComponent::InitializeWithAbilitySystem(
 
 void UTerDamageReceiverComponent::UninitializeFromAbilitySystem()
 {
-	if (UTerCharacterAttributeSet* Attributes = CharacterAttributes.Get(); IncomingDamageDelegateHandle.IsValid())
+	if (UTerCharacterAttributeSet* Attributes = CharacterAttributes.Get())
 	{
-		Attributes->GetIncomingDamageDelegate().Remove(IncomingDamageDelegateHandle);
+		if (IncomingDamageDelegateHandle.IsValid())
+		{
+			Attributes->GetIncomingDamageDelegate().Remove(IncomingDamageDelegateHandle);
+		}
 	}
 	IncomingDamageDelegateHandle.Reset();
 	PendingDamageExecutions.Reset();
