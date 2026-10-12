@@ -93,11 +93,18 @@ public:
 	/** Stops a Perfect Guard or GuardHit reaction early, for example when the guard is released. */
 	void StopGuardReaction();
 
+	float GetGuardImpactPoiseDamage() const { return GuardImpactPoiseDamage; }
+	void SetGuardReactionPlayRate(float PlayRate);
+
 	/** Disable when another system finishes reactions that have no montage, such as the boss stagger ability. */
 	void SetFinishReactionWithoutMontage(bool bEnabled) { bFinishReactionWithoutMontage = bEnabled; }
 
 	UFUNCTION(BlueprintCallable, Category="Ter|Combat")
 	void FinishReaction();
+
+	/** Guard may interrupt only small and middle Poise reactions. */
+	bool CanEnterGuard() const;
+	bool TryInterruptReactionForGuard();
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	bool IsDead() const { return bDead; }
@@ -163,7 +170,7 @@ protected:
 private:
 	void BeginReaction(ETerCombatReaction Reaction, const FVector& AttackDirection);
 	ETerCombatReaction ResolvePoiseBreakReaction(float PoiseBreakOverflow) const;
-	void BeginGuardReaction(ETerCombatReaction Reaction, const FVector& AttackDirection);
+	void BeginGuardReaction(ETerCombatReaction Reaction, const FVector& AttackDirection, float IncomingPoiseDamage);
 	void FinishGuardReaction();
 	void ClearGuardReaction();
 	void BroadcastDefenseMessage(
@@ -195,6 +202,7 @@ private:
 	TMap<FGuid, FGameplayTag> StateWindows;
 	ETerCombatReaction ActiveReaction = ETerCombatReaction::None;
 	ETerCombatReaction ActiveGuardReaction = ETerCombatReaction::None;
+	float GuardImpactPoiseDamage = 0.0f;
 	bool bDead = false;
 	bool bRegenerativeArmorBroken = false;
 	FTimerHandle ArmorRecoveryDelayTimerHandle;

@@ -1,6 +1,6 @@
 #include "Player/TerPlayerController.h"
 
-#include "AbilitySystem/TerAbilitySystemComponent.h"
+#include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Camera/TerPlayerCameraManager.h"
 #include "Companion/TerSuget.h"
 #include "Companion/Scan/TerScanComponent.h"
@@ -130,7 +130,7 @@ UAbilitySystemComponent* ATerPlayerController::GetAbilitySystemComponent() const
 	return GetTerAbilitySystemComponent();
 }
 
-UTerAbilitySystemComponent* ATerPlayerController::GetTerAbilitySystemComponent() const
+UTerPlayerAbilitySystemComponent* ATerPlayerController::GetTerAbilitySystemComponent() const
 {
 	const ATerPlayerState* TerPlayerState = GetPlayerState<ATerPlayerState>();
 	return TerPlayerState ? TerPlayerState->GetTerAbilitySystemComponent() : nullptr;
@@ -234,7 +234,7 @@ void ATerPlayerController::RemoveInputMappings()
 
 void ATerPlayerController::Input_AbilityInputTagPressed(FGameplayTag InputTag)
 {
-	if (UTerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent())
+	if (UTerPlayerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent())
 	{
 		AbilitySystemComponent->AbilityInputTagPressed(InputTag);
 	}
@@ -242,7 +242,7 @@ void ATerPlayerController::Input_AbilityInputTagPressed(FGameplayTag InputTag)
 
 void ATerPlayerController::Input_AbilityInputTagReleased(FGameplayTag InputTag)
 {
-	if (UTerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent())
+	if (UTerPlayerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent())
 	{
 		AbilitySystemComponent->AbilityInputTagReleased(InputTag);
 	}

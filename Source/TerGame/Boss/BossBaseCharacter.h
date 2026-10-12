@@ -90,6 +90,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
 	TSubclassOf<UGameplayAbility> StaggerAbilityClass;
 
+	// 경직 리액션 몽타주의 "Loop" 섹션을 반복할 횟수. Loop 섹션이 없는 몽타주는 그대로 재생한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss", meta=(ClampMin="1"))
+	int32 StaggerLoopCount = 2;
+
 	UFUNCTION(BlueprintPure, Category="Boss")
 	bool IsDead() const;
 
@@ -128,6 +132,7 @@ private:
 
 	void OnAbilityEnded(const FAbilityEndedData& Data);
 	void BeginStagger();
+	void RepeatStaggerLoop();
 	void Die();
 	void SyncArmorHUD();
 	void SyncHealthHUD();
@@ -139,6 +144,7 @@ private:
 	FDelegateHandle MaxHealthChangedHandle;
 	FGameplayAbilitySpecHandle ActivePatternHandle;
 	FGameplayAbilitySpecHandle ActiveStaggerHandle;
+	FTimerHandle StaggerLoopTimer;
 	bool bTrackingAttackTarget = false;
 	bool bLastPatternCancelled = false;
 	float TrackingTurnSpeed = -1.0f;

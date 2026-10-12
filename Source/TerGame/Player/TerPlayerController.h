@@ -6,7 +6,7 @@
 #include "TerPlayerController.generated.h"
 
 class UAbilitySystemComponent;
-class UTerAbilitySystemComponent;
+class UTerPlayerAbilitySystemComponent;
 class UTerInputConfig;
 class UTerLockOnComponent;
 class UTerTargetInfoWidget;
@@ -31,7 +31,7 @@ public:
 	//~End of IAbilitySystemInterface
 
 	UFUNCTION(BlueprintPure, Category="Ter|AbilitySystem")
-	UTerAbilitySystemComponent* GetTerAbilitySystemComponent() const;
+	UTerPlayerAbilitySystemComponent* GetTerAbilitySystemComponent() const;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Companion")
 	ATerSuget* GetActiveSuget() const { return ActiveSuget; }

@@ -7,12 +7,13 @@
 
 class UAbilitySystemComponent;
 class UAnimMontage;
-class UTerAbilitySystemComponent;
+class UTerPlayerAbilitySystemComponent;
 class UTerCharacterMovementComponent;
 class UTerWeaponPresentationComponent;
 class UTerComboComponent;
 class UTerCameraComponent;
 class UTerLockOnComponent;
+class UTerLookAtComponent;
 class UTerAttackTraceComponent;
 class UTerAttackAreaComponent;
 class UTerDamageReceiverComponent;
@@ -43,7 +44,7 @@ public:
 	//~End of ITerDamageable
 
 	UFUNCTION(BlueprintPure, Category="Ter|AbilitySystem")
-	UTerAbilitySystemComponent* GetTerAbilitySystemComponent() const;
+	UTerPlayerAbilitySystemComponent* GetTerAbilitySystemComponent() const;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Character")
 	UTerCharacterMovementComponent* GetTerCharacterMovement() const;
@@ -63,6 +64,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerLockOnComponent* GetLockOnComponent() const { return LockOnComponent; }
 
+	UFUNCTION(BlueprintPure, Category="Ter|LookAt")
+	UTerLookAtComponent* GetLookAtComponent() const { return LookAtComponent; }
+
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerDamageReceiverComponent* GetDamageReceiverComponent() const { return DamageReceiverComponent; }
 
@@ -80,6 +84,7 @@ public:
 	//~APawn interface
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 	virtual void FaceRotation(FRotator NewControlRotation, float DeltaTime = 0.0f) override;
+	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
 	virtual void PossessedBy(AController* NewController) override;
 	virtual void UnPossessed() override;
 	virtual void OnRep_PlayerState() override;
@@ -97,6 +102,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerLockOnComponent> LockOnComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|LookAt", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerLookAtComponent> LookAtComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerDamageReceiverComponent> DamageReceiverComponent;

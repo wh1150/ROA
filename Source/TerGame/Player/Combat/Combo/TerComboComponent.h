@@ -78,7 +78,7 @@ public:
 	virtual bool RequestMovement();
 	virtual bool RequestDash();
 	/** Guard cancels attacks in the same windows as dash. */
-	bool RequestGuard();
+	virtual bool RequestGuard();
 
 	FSimpleMulticastDelegate OnTransitionReady;
 	FSimpleMulticastDelegate OnCanMove;

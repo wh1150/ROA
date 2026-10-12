@@ -12,8 +12,10 @@
 #include "Animation/AnimSequence.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "GameFramework/Character.h"
@@ -37,13 +39,28 @@ namespace TerSugetRequestIds
 ATerSuget::ATerSuget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+	AwarenessRadius = 1800.0f;
+	AwarenessSphere->InitSphereRadius(AwarenessRadius);
+	CollisionComponent->SetRelativeScale3D(FVector(0.5f));
+	CompanionMovement->Acceleration = 800.0f;
+	CompanionMovement->ArrivalRadius = 0.0f;
+	CompanionMovement->MaxSpeed = 700.0f;
+
 	SugetMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("SugetMesh"));
 	SugetMesh->SetupAttachment(GetVisualRoot());
 	SugetMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	SugetMesh->SetGenerateOverlapEvents(false);
+	SugetMesh->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
+	SugetMesh->SetRelativeScale3D(FVector(2.7625f));
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SugetMeshAsset(
+		TEXT("/Game/EmoRobot02/Meshes/SKM_EmoRobot02.SKM_EmoRobot02"));
+	if (SugetMeshAsset.Succeeded())
+	{
+		SugetMesh->SetSkeletalMeshAsset(SugetMeshAsset.Object);
+	}
 
 	static ConstructorHelpers::FObjectFinder<UTexture2D> DecalsAsset(
-		TEXT("/Game/EmoRobot02/Textures/T_EmoRobot02_DecalsMask00.T_EmoRobot02_DecalsMask00"));
+		TEXT("/Game/EmoRobot02/Textures/T_EmoRobot02_DecalsMask03.T_EmoRobot02_DecalsMask03"));
 	if (DecalsAsset.Succeeded())
 	{
 		Decals = DecalsAsset.Object;

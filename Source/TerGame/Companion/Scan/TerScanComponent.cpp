@@ -22,12 +22,21 @@ UTerScanComponent::UTerScanComponent()
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
 
-	// Preserve the previous quadratic ease-in as editable inline keys and tangents.
-	FRichCurveKey StartKey(0.0f, 0.0f, 0.0f, 0.0f, RCIM_Cubic);
-	FRichCurveKey EndKey(1.0f, 1.0f, 2.0f, 2.0f, RCIM_Cubic);
+	// BP_Suget's tuned growth: expand past the resting radius, then settle.
+	FRichCurveKey StartKey(0.0f, 0.4f, -0.002005f, -0.002003f, RCIM_Cubic);
+	FRichCurveKey PeakKey(0.157012f, 1.191786f, 1.705235f, 1.705235f, RCIM_Cubic);
+	FRichCurveKey EndKey(0.3f, 1.0f, -0.058814f, -0.019047f, RCIM_Cubic);
 	StartKey.TangentMode = RCTM_User;
+	PeakKey.TangentMode = RCTM_User;
 	EndKey.TangentMode = RCTM_User;
-	ScanOrbitGrowCurve.GetRichCurve()->SetKeys({StartKey, EndKey});
+	ScanOrbitGrowCurve.GetRichCurve()->SetKeys({StartKey, PeakKey, EndKey});
+
+	// BP_Suget's one-second display rise, retaining its edited tangents.
+	FRichCurveKey DisplayStartKey(0.025f, 0.0f, 2.575340f, 2.575329f, RCIM_Cubic);
+	FRichCurveKey DisplayEndKey(1.0f, 1.0f, 0.0f, 0.0f, RCIM_Cubic);
+	DisplayStartKey.TangentMode = RCTM_User;
+	DisplayEndKey.TangentMode = RCTM_User;
+	ScanDisplayRiseCurve.GetRichCurve()->SetKeys({DisplayStartKey, DisplayEndKey});
 
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> WaveMaterial(
 		TEXT("/Game/Ter/Companion/Scan/M_ScanSurface.M_ScanSurface"));
@@ -40,6 +49,17 @@ UTerScanComponent::UTerScanComponent()
 	if (OrbitMaterial.Succeeded())
 	{
 		ScanOrbitMaterial = OrbitMaterial.Object;
+	}
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> AmbientMaterial(
+		TEXT("/Game/Ter/Companion/Scan/M_ScanAmbient.M_ScanAmbient"));
+	if (AmbientMaterial.Succeeded())
+	{
+		ScanAmbientMaterial = AmbientMaterial.Object;
+	}
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	if (Plane.Succeeded())
+	{
+		HologramPanelMesh = Plane.Object;
 	}
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	if (Cylinder.Succeeded())
@@ -89,6 +109,7 @@ bool UTerScanComponent::PulseScan(APlayerController* RequestingPlayer)
 	RevealedResults.Reset(PendingResults.Num());
 	bScanActive = true;
 	CreateWaveVisualization();
+	CreateAmbientVisualization();
 	SetComponentTickEnabled(true);
 	return true;
 }
@@ -122,6 +143,7 @@ void UTerScanComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	const float Progress = FMath::Clamp(ScanElapsed / FMath::Max(ScanDuration, 0.1f), 0.0f, 1.0f);
 	const float CurrentRadius = FMath::Max(ScanVisualRadius, 1.0f) * Progress;
 	UpdateWaveVisualization();
+	UpdateAmbientVisualization();
 	if (!bTargetsCompleted)
 	{
 		RevealReachedTargets(FMath::Min(CurrentRadius, ScanRadius));
@@ -285,6 +307,164 @@ float UTerScanComponent::GetOrbitGrowthScale() const
 	return FMath::Max(0.0f, ScanOrbitGrowCurve.GetRichCurveConst()->Eval(ScanElapsed));
 }
 
+bool UTerScanComponent::FindAmbientFloor(const FVector& Location, FHitResult& Hit) const
+{
+	FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(TerScanAmbientFloor), true,
+		ActiveRequestingPlayer->GetPawn());
+	TraceParams.AddIgnoredActor(GetOwner());
+	TArray<AActor*> AttachedActors;
+	ActiveRequestingPlayer->GetPawn()->GetAttachedActors(AttachedActors, true, true);
+	TraceParams.AddIgnoredActors(AttachedActors);
+	FCollisionObjectQueryParams FloorObjects;
+	FloorObjects.AddObjectTypesToQuery(ECC_WorldStatic);
+	FloorObjects.AddObjectTypesToQuery(ECC_WorldDynamic);
+	TArray<FHitResult> Hits;
+	GetWorld()->LineTraceMultiByObjectType(Hits, Location,
+		Location - FVector(0, 0, 2000), FloorObjects, TraceParams);
+	for (const FHitResult& SurfaceHit : Hits)
+	{
+		const UPrimitiveComponent* Surface = SurfaceHit.GetComponent();
+		if (SurfaceHit.IsValidBlockingHit() && Surface &&
+			Surface->GetCollisionResponseToChannel(ECC_Visibility) == ECR_Block &&
+			SurfaceHit.ImpactNormal.Z > 0.65f)
+		{
+			Hit = SurfaceHit;
+			return true;
+		}
+	}
+	return false;
+}
+
+void UTerScanComponent::CreateAmbientVisualization()
+{
+	APawn* Pawn = ActiveRequestingPlayer->GetPawn();
+	if (!Pawn || !ScanAmbientMaterial || !OrbitBandMesh || !HologramPanelMesh)
+	{
+		return;
+	}
+	const FVector PlayerLocation = Pawn->GetActorLocation();
+	auto AddVisual = [&](int32 Mode, const FVector& Location, const FVector& Scale, float Arrival, float Seed,
+		const FVector& SurfaceNormal)
+	{
+		UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(ScanAmbientMaterial, this);
+		Material->SetScalarParameterValue(TEXT("AmbientMode"), static_cast<float>(Mode));
+		Material->SetScalarParameterValue(TEXT("AmbientSeed"), Seed);
+		Material->SetScalarParameterValue(TEXT("AmbientElapsed"), -Arrival);
+		Material->SetScalarParameterValue(TEXT("AmbientDisplayRise"), ScanDisplayRiseCurve.GetRichCurveConst()->Eval(0.0f));
+		Material->SetVectorParameterValue(TEXT("AmbientColor"), Mode >= 2
+			? FLinearColor(1.2f, 1.1f, 0.48f) : FLinearColor(0.12f, 1.4f, 2.4f));
+		UStaticMeshComponent* Mesh = NewObject<UStaticMeshComponent>(Pawn);
+		Mesh->SetStaticMesh(Mode == 3 ? HologramPanelMesh : OrbitBandMesh);
+		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Mesh->SetGenerateOverlapEvents(false);
+		Mesh->SetCastShadow(false);
+		Mesh->SetOnlyOwnerSee(true);
+		Mesh->SetRenderCustomDepth(true);
+		Mesh->SetCustomDepthStencilValue(255);
+		Mesh->SetMaterial(0, Material);
+		Mesh->RegisterComponent();
+		Mesh->SetWorldLocation(Location);
+		Mesh->SetWorldScale3D(Scale);
+		ActiveAmbientMeshes.Add(Mesh);
+		ActiveAmbientMaterials.Add(Material);
+		AmbientArrivalTimes.Add(Arrival);
+		AmbientModes.Add(Mode);
+		AmbientSurfaceNormals.Add(SurfaceNormal);
+	};
+	FHitResult FloorHit;
+	if (FindAmbientFloor(PlayerLocation, FloorHit))
+	{
+		AddVisual(0, FloorHit.ImpactPoint + FVector(0, 0, 13),
+			FVector(ScanFloorBandRadius / 50, ScanFloorBandRadius / 50, 0.24f), 0, 0, FloorHit.ImpactNormal);
+	}
+	// Three alternating sets of eight candidates, starting close to the player.
+	const int32 Pattern = AmbientPatternIndex++ % 3;
+	const float FacingYaw = Pawn->GetActorRotation().Yaw;
+	const float MaximumProbeRadius = 1025.0f + Pattern * 50.0f;
+	for (int32 Index = 0; Index < 8; ++Index)
+	{
+		const int32 Candidate = Index * 3 + Pattern;
+		const float Angle = FMath::DegreesToRadians(FacingYaw + (Index % 3) * 120.0f
+			+ (Index / 3) * 30.0f + Pattern * 20.0f + 15.0f);
+		const float Radius = 250.0f + FMath::Min(Index / 3, 1) * 700.0f
+			+ Pattern * 50.0f + (Index % 2) * 75.0f;
+		const FVector Location = PlayerLocation + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0) * Radius;
+		if (FVector::Distance(ScanOrigin, Location) > ScanVisualRadius || !FindAmbientFloor(Location, FloorHit))
+		{
+			continue;
+		}
+		const FVector Base = FloorHit.ImpactPoint;
+		const float WaveArrival = FVector::Distance(ScanOrigin, Base) / FMath::Max(ScanVisualRadius, 1.0f)
+			* FMath::Max(ScanDuration, 0.1f);
+		// Spread nearby decorative probes across a half-second sweep from the player,
+		// without revealing them before the full-range scan wave reaches the surface.
+		const float ProbeArrival = FMath::Clamp(FVector::Dist2D(PlayerLocation, Base) / MaximumProbeRadius,
+			0.0f, 1.0f) * 0.5f;
+		const float Arrival = FMath::Max(WaveArrival, ProbeArrival);
+		AddVisual(1, Base + FloorHit.ImpactNormal * 6.0f, FVector(0.9f, 0.9f, 0.10f),
+			Arrival + 0.30f, Candidate, FloorHit.ImpactNormal);
+		AddVisual(2, Base + FVector(0, 0, 32.5f), FVector(0.012f, 0.012f, 0.65f), Arrival, Candidate, FVector::UpVector);
+		AddVisual(3, Base + FVector(0, 0, 70), FVector(1.368f, 0.864f, 1), Arrival, Candidate, FVector::UpVector);
+	}
+	UpdateAmbientVisualization();
+}
+
+void UTerScanComponent::UpdateAmbientVisualization()
+{
+	FVector CameraLocation;
+	FRotator CameraRotation;
+	ActiveRequestingPlayer->GetPlayerViewPoint(CameraLocation, CameraRotation);
+	for (int32 Index = 0; Index < ActiveAmbientMeshes.Num(); ++Index)
+	{
+		UStaticMeshComponent* Mesh = ActiveAmbientMeshes[Index];
+		if (!IsValid(Mesh))
+		{
+			continue;
+		}
+		const float Age = ScanElapsed - AmbientArrivalTimes[Index];
+		ActiveAmbientMaterials[Index]->SetScalarParameterValue(TEXT("AmbientElapsed"), Age);
+		if (AmbientModes[Index] <= 1)
+		{
+			const float GrowDuration = 1.0f;
+			const float Progress = FMath::Clamp(Age / GrowDuration, 0.0f, 1.0f);
+			const float Remaining = 1.0f - Progress;
+			const float Growth = FMath::Lerp(0.55f,
+				1.0f, 1.0f - Remaining * Remaining * Remaining);
+			const float RadiusScale = AmbientModes[Index] == 0 ? ScanFloorBandRadius / 50.0f : 0.9f;
+			Mesh->SetWorldScale3D(FVector(RadiusScale * Growth, RadiusScale * Growth,
+				AmbientModes[Index] == 0 ? 0.24f : 0.10f));
+		}
+		if (AmbientModes[Index] == 3)
+		{
+			ActiveAmbientMaterials[Index]->SetScalarParameterValue(TEXT("AmbientDisplayRise"),
+				ScanDisplayRiseCurve.GetRichCurveConst()->Eval(FMath::Max(Age, 0.0f)));
+			Mesh->SetWorldRotation(FRotationMatrix::MakeFromZY(
+				CameraLocation - Mesh->GetComponentLocation(), FVector::UpVector).Rotator());
+		}
+		else if (AmbientModes[Index] == 1)
+		{
+			Mesh->SetWorldRotation(FRotationMatrix::MakeFromZ(AmbientSurfaceNormals[Index]).ToQuat());
+		}
+		else
+		{
+			if (AmbientModes[Index] == 0)
+			{
+				FHitResult FloorHit;
+				APawn* Pawn = ActiveRequestingPlayer->GetPawn();
+				if (!Pawn || !FindAmbientFloor(Pawn->GetActorLocation(), FloorHit))
+				{
+					Mesh->SetVisibility(false);
+					continue;
+				}
+				Mesh->SetWorldLocation(FloorHit.ImpactPoint + FVector(0, 0, 13));
+			}
+			// The player ribbon's dots stay fixed; its rails rotate independently in the material.
+			Mesh->SetWorldRotation(FRotator(0, AmbientModes[Index] == 0 ? 0.0f : -Age * 28.0f, 0));
+		}
+		Mesh->SetVisibility(Age >= 0 && Age < 2.6f);
+	}
+}
+
 void UTerScanComponent::UpdateWaveVisualization()
 {
 	if (!ActiveOrbitMeshes.IsEmpty())
@@ -372,6 +552,18 @@ void UTerScanComponent::FinishScan()
 
 void UTerScanComponent::CancelScan()
 {
+	for (UStaticMeshComponent* Mesh : ActiveAmbientMeshes)
+	{
+		if (IsValid(Mesh))
+		{
+			Mesh->DestroyComponent();
+		}
+	}
+	ActiveAmbientMeshes.Reset();
+	ActiveAmbientMaterials.Reset();
+	AmbientArrivalTimes.Reset();
+	AmbientModes.Reset();
+	AmbientSurfaceNormals.Reset();
 	for (UStaticMeshComponent* Mesh : ActiveOrbitMeshes)
 	{
 		if (IsValid(Mesh))
