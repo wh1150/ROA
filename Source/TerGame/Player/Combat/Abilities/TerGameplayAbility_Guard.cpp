@@ -1,4 +1,6 @@
 #include "TerGameplayAbility_Guard.h"
+#include "TransformMotion/TerPresentationActor.h"
+#include "Combat/Component/TerGuardEffectComponent.h"
 
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
@@ -294,6 +296,21 @@ void UTerGameplayAbility_Guard::HandleCombatReaction(const ETerCombatReaction Re
 	if (Reaction == ETerCombatReaction::PerfectGuard)
 	{
 		bRecentPerfectGuard = true;
+	}
+	if (Reaction != ETerCombatReaction::GuardHit && Reaction != ETerCombatReaction::PerfectGuard)
+	{
+		return;
+	}
+
+	AActor* Avatar = GetAvatarActorFromActorInfo();
+	const UTerWeaponPresentationComponent* Presentation = Avatar
+		? Avatar->FindComponentByClass<UTerWeaponPresentationComponent>()
+		: nullptr;
+	const ATerPresentationActor* Weapon = Presentation ? Presentation->GetPresentedActor(ActiveEquipmentSlot) : nullptr;
+	UTerGuardEffectComponent* GuardEffect = Weapon ? Weapon->FindComponentByClass<UTerGuardEffectComponent>() : nullptr;
+	if (GuardEffect)
+	{
+		GuardEffect->PlayGuardEffect(Reaction == ETerCombatReaction::PerfectGuard, Avatar->GetActorRotation());
 	}
 }
 
