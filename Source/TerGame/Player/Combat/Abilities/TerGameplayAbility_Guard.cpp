@@ -263,9 +263,10 @@ void UTerGameplayAbility_Guard::EnterGuard(const bool bPlayStartMontage)
 void UTerGameplayAbility_Guard::ReleaseGuard()
 {
 	UTerCombatComponent* Combat = ActiveCombat.Get();
-	if (Combat && Combat->GetActiveGuardReaction() == ETerCombatReaction::GuardHit)
+	if (Combat && (Combat->GetActiveGuardReaction() == ETerCombatReaction::GuardHit
+		|| Combat->GetActiveGuardReaction() == ETerCombatReaction::PerfectGuard))
 	{
-		// Guard stun finishes first; HandleCombatReactionFinished releases afterwards.
+		// The guard reaction finishes first; HandleCombatReactionFinished releases afterwards.
 		bReleasePending = true;
 		return;
 	}
@@ -489,7 +490,8 @@ void UTerGameplayAbility_Guard::HandleCombatReaction(const ETerCombatReaction Re
 
 void UTerGameplayAbility_Guard::HandleCombatReactionFinished(const ETerCombatReaction Reaction)
 {
-	if (Reaction == ETerCombatReaction::GuardHit && bReleasePending)
+	if (bReleasePending && (Reaction == ETerCombatReaction::GuardHit
+		|| Reaction == ETerCombatReaction::PerfectGuard))
 	{
 		ReleaseGuard();
 	}
