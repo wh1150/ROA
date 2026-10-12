@@ -12,6 +12,7 @@ class UTerAbilitySystemComponent;
 class UTerPlayerAttributeSet;
 class UTerEquipmentManagerComponent;
 class UTerInventoryManagerComponent;
+class UTerQuickBarComponent;
 class UTerItemDefinition;
 class ATerPlayerState;
 
@@ -44,6 +45,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|Inventory")
 	UTerInventoryManagerComponent* GetInventoryManagerComponent() const { return InventoryManagerComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|QuickBar")
+	UTerQuickBarComponent* GetQuickBarComponent() const { return QuickBarComponent; }
 
 	const FTerPlayerSpec& GetPlayerSpec() const { return Spec; }
 
@@ -86,6 +90,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category="Ter|Inventory")
 	TObjectPtr<UTerInventoryManagerComponent> InventoryManagerComponent;
+
+	UPROPERTY(VisibleAnywhere, Category="Ter|QuickBar")
+	TObjectPtr<UTerQuickBarComponent> QuickBarComponent;
 
 	/** Always-granted player abilities. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|AbilitySystem")

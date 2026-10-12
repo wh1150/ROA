@@ -85,6 +85,7 @@ private:
 	void Input_LockOn();
 	void Input_Scan();
 	void Input_InteractionWheel(const FInputActionValue& Value);
+	void Input_QuickBarSlot(int32 SlotIndex);
 
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
 	TObjectPtr<const UTerInputConfig> InputConfig;

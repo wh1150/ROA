@@ -11,6 +11,7 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Event_Use, "Ter.Item.Event.Use");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Apply, "Ter.Item.Event.Apply");
 	UE_DEFINE_GAMEPLAY_TAG(Data_HealAmount, "Ter.Item.Data.HealAmount");
+	UE_DEFINE_GAMEPLAY_TAG(Message_QuickBarChanged, "Ter.Item.Message.QuickBarChanged");
 
 	UE_DEFINE_GAMEPLAY_TAG(Equipment, "Ter.Item.Equipment");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana, "Ter.Item.Equipment.Katana");

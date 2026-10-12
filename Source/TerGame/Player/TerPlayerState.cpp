@@ -7,6 +7,7 @@
 #include "GameplayEffectTypes.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
+#include "Items/QuickBar/TerQuickBarComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
 #include "Save/TerSaveGameSubsystem.h"
@@ -22,6 +23,7 @@ ATerPlayerState::ATerPlayerState(const FObjectInitializer& ObjectInitializer)
 
 	EquipmentManagerComponent = CreateDefaultSubobject<UTerEquipmentManagerComponent>(TEXT("EquipmentManagerComponent"));
 	InventoryManagerComponent = CreateDefaultSubobject<UTerInventoryManagerComponent>(TEXT("InventoryManagerComponent"));
+	QuickBarComponent = CreateDefaultSubobject<UTerQuickBarComponent>(TEXT("QuickBarComponent"));
 }
 
 UAbilitySystemComponent* ATerPlayerState::GetAbilitySystemComponent() const
@@ -65,7 +67,7 @@ void ATerPlayerState::BeginPlay()
 	UpdateSaveSectionBundleReady();
 	if (HasAuthority() && !bSaveSectionBundleReady)
 	{
-		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame: PlayerState '%s' began play before its Inventory and Equipment save sections were ready."), *GetNameSafe(this));
+		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame: PlayerState '%s' began play before its Inventory, Equipment, and QuickBar save sections were ready."), *GetNameSafe(this));
 	}
 }
 
@@ -81,7 +83,7 @@ void ATerPlayerState::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ATerPlayerState::UpdateSaveSectionBundleReady()
 {
-	if (bSaveSectionBundleReady || !HasAuthority() || !InventoryManagerComponent || !EquipmentManagerComponent)
+	if (bSaveSectionBundleReady || !HasAuthority() || !InventoryManagerComponent || !EquipmentManagerComponent || !QuickBarComponent)
 	{
 		return;
 	}
@@ -89,7 +91,8 @@ void ATerPlayerState::UpdateSaveSectionBundleReady()
 	UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
 	UTerSaveGameSubsystem* SaveSubsystem = GameInstance ? GameInstance->GetSubsystem<UTerSaveGameSubsystem>() : nullptr;
 	if (!SaveSubsystem || !SaveSubsystem->IsSaveSectionParticipantRegistered(InventoryManagerComponent)
-		|| !SaveSubsystem->IsSaveSectionParticipantRegistered(EquipmentManagerComponent))
+		|| !SaveSubsystem->IsSaveSectionParticipantRegistered(EquipmentManagerComponent)
+		|| !SaveSubsystem->IsSaveSectionParticipantRegistered(QuickBarComponent))
 	{
 		return;
 	}

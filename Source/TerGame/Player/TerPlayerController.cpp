@@ -9,6 +9,7 @@
 #include "EnhancedInputSubsystems.h"
 #include "InputActionValue.h"
 #include "GameFramework/Pawn.h"
+#include "Items/QuickBar/TerQuickBarComponent.h"
 #include "Player/Component/TerLockOnComponent.h"
 #include "Player/Component/TerInteractionComponent.h"
 #include "Character/TerCharacter.h"
@@ -170,6 +171,14 @@ void ATerPlayerController::SetupInputComponent()
 		{
 			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Triggered, this, &ThisClass::Input_InteractionWheel);
 		}
+		else if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_QuickBarSlot1)
+		{
+			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Started, this, &ThisClass::Input_QuickBarSlot, 0);
+		}
+		else if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_QuickBarSlot2)
+		{
+			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Started, this, &ThisClass::Input_QuickBarSlot, 1);
+		}
 	}
 }
 
@@ -268,6 +277,15 @@ void ATerPlayerController::Input_InteractionWheel(const FInputActionValue& Value
 	if (UTerInteractionComponent* Interaction = TerCharacter ? TerCharacter->GetInteractionComponent() : nullptr; Interaction && Interaction->HasOptions() && !FMath::IsNearlyZero(WheelDelta))
 	{
 		Interaction->CycleSelection(WheelDelta > 0.0f ? -1 : 1);
+	}
+}
+
+void ATerPlayerController::Input_QuickBarSlot(const int32 SlotIndex)
+{
+	ATerPlayerState* TerPlayerState = GetPlayerState<ATerPlayerState>();
+	if (UTerQuickBarComponent* QuickBar = TerPlayerState ? TerPlayerState->GetQuickBarComponent() : nullptr)
+	{
+		QuickBar->UseSlot(SlotIndex, this);
 	}
 }
 
