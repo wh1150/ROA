@@ -270,6 +270,11 @@ void UBossAttackAbility::PlayPatternMontage(UAnimMontage* Montage, bool bPrepara
 	MontageTask->ReadyForActivation();
 }
 
+UAnimMontage* UBossAttackAbility::SelectAttackMontage(float TargetAngle) const
+{
+	return AttackMontage;
+}
+
 void UBossAttackAbility::StartAttackMontage()
 {
 	ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
@@ -292,7 +297,7 @@ void UBossAttackAbility::StartAttackMontage()
 	Boss->AttackTrace->BeginAttack();
 	// 준비 도약용 회전 설정을 본 공격의 추적 값으로 되돌린다.
 	Boss->ConfigureAttackTracking(TrackingTurnSpeed, TrackingMaxAngle);
-	PlayPatternMontage(AttackMontage, false);
+	PlayPatternMontage(SelectAttackMontage(Angle), false);
 }
 
 void UBossAttackAbility::HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded)
