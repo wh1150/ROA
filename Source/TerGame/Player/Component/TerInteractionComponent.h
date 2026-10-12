@@ -26,6 +26,10 @@ private:
 	bool IsLocallyControlledCharacter() const;
 	bool IsPromptUnchanged(const FTerInteractionPromptMessage& Message) const;
 
+#if !UE_BUILD_SHIPPING
+	void DrawDebugOverlay();
+#endif
+
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Interaction", meta=(ClampMin="1.0"))
 	float SearchRadius = 250.0f;
 
@@ -40,4 +44,10 @@ private:
 	int32 SelectedIndex = INDEX_NONE;
 	int32 WindowOffset = 0;
 	bool bHasBroadcastPrompt = false;
+
+#if !UE_BUILD_SHIPPING
+	int32 DebugRefreshCount = 0;
+	int32 DebugPromptBroadcastCount = 0;
+	int32 LastDebugWheelDirection = 0;
+#endif
 };

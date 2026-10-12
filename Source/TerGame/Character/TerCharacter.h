@@ -6,6 +6,7 @@
 #include "TerCharacter.generated.h"
 
 class UAbilitySystemComponent;
+class UAnimMontage;
 class UTerAbilitySystemComponent;
 class UTerCharacterMovementComponent;
 class UTerWeaponPresentationComponent;
@@ -74,6 +75,7 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Camera")
 	UTerCameraComponent* GetTerCameraComponent() const { return CameraComponent; }
 	UTerInteractionComponent* GetInteractionComponent() const { return InteractionComponent; }
+	UAnimMontage* GetCommonPickupMontage() const { return CommonPickupMontage; }
 
 	//~APawn interface
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
@@ -110,6 +112,10 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category="Ter|Interaction")
 	TObjectPtr<UTerInteractionComponent> InteractionComponent;
+
+	/** Player-owned fallback motion shared by pickups whose Fragment uses UseCommon. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Interaction", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UAnimMontage> CommonPickupMontage;
 
 	void InitializeAbilitySystem();
 	void UninitializeAbilitySystem();

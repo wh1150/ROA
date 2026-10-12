@@ -81,7 +81,7 @@ class TERGAME_API UTerInventoryManagerComponent : public UActorComponent, public
 	GENERATED_BODY()
 
 public:
-	/** Adds all requested items, filling the oldest compatible stacks before creating new stacks. */
+	/** Adds all requested items, filling the oldest compatible stacks before creating new stacks. Returns Quantity or 0; never partially adds. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Inventory")
 	int32 AddItemDefinition(const UTerItemDefinition* ItemDefinition, int32 Quantity = 1);
 

@@ -1,12 +1,24 @@
 #include "Player/Component/TerInteractionComponent.h"
 
 #include "Character/TerCharacter.h"
+#include "Engine/Engine.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
+#include "HAL/IConsoleManager.h"
 #include "Interaction/Action/TerInteractionAction.h"
 #include "Interaction/TerInteractable.h"
 #include "Player/TerPlayerTags.h"
+
+#if !UE_BUILD_SHIPPING
+namespace
+{
+	TAutoConsoleVariable<int32> CVarInteractionDebugOverlay(
+		TEXT("ter.Interaction.DebugOverlay"),
+		1,
+		TEXT("Draw the local player's interaction candidates, selection, wheel input, and refresh counters."));
+}
+#endif
 
 UTerInteractionComponent::UTerInteractionComponent()
 {
@@ -30,6 +42,9 @@ void UTerInteractionComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	SelectedIndex = INDEX_NONE;
 	WindowOffset = 0;
 	BroadcastPrompt(true);
+#if !UE_BUILD_SHIPPING
+	if (GEngine) GEngine->RemoveOnScreenDebugMessage(reinterpret_cast<uint64>(this));
+#endif
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -43,7 +58,13 @@ void UTerInteractionComponent::CycleSelection(const int32 Direction)
 	if (Options.IsEmpty() || Direction == 0) return;
 	SelectedIndex = (SelectedIndex + Direction + Options.Num()) % Options.Num();
 	WindowOffset = FMath::Clamp(SelectedIndex - 4, 0, FMath::Max(0, Options.Num() - 5));
+#if !UE_BUILD_SHIPPING
+	LastDebugWheelDirection = Direction;
+#endif
 	BroadcastPrompt();
+#if !UE_BUILD_SHIPPING
+	DrawDebugOverlay();
+#endif
 }
 
 void UTerInteractionComponent::RefreshOptions()
@@ -51,6 +72,9 @@ void UTerInteractionComponent::RefreshOptions()
 	ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
 	UWorld* World = GetWorld();
 	if (!Character || !World) return;
+#if !UE_BUILD_SHIPPING
+	++DebugRefreshCount;
+#endif
 	if (!IsLocallyControlledCharacter())
 	{
 		const bool bHadVisiblePrompt = !Options.IsEmpty() || (bHasBroadcastPrompt && LastPromptMessage.TotalOptionCount > 0);
@@ -58,6 +82,9 @@ void UTerInteractionComponent::RefreshOptions()
 		SelectedIndex = INDEX_NONE;
 		WindowOffset = 0;
 		if (bHadVisiblePrompt) BroadcastPrompt(true);
+#if !UE_BUILD_SHIPPING
+		DrawDebugOverlay();
+#endif
 		return;
 	}
 	const TWeakObjectPtr<AActor> PreviousTarget = GetSelectedOption() ? GetSelectedOption()->Target.Get() : nullptr;
@@ -106,6 +133,9 @@ void UTerInteractionComponent::RefreshOptions()
 	if (SelectedIndex == INDEX_NONE && !Options.IsEmpty()) SelectedIndex = 0;
 	WindowOffset = FMath::Clamp(SelectedIndex - 4, 0, FMath::Max(0, Options.Num() - 5));
 	BroadcastPrompt();
+#if !UE_BUILD_SHIPPING
+	DrawDebugOverlay();
+#endif
 }
 
 bool UTerInteractionComponent::IsCurrentOptionValid(const FTerInteractionOption& Option) const
@@ -162,6 +192,9 @@ void UTerInteractionComponent::BroadcastPrompt(const bool bForceClear)
 	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::Message_Interaction_PromptChanged, Message);
 	LastPromptMessage = Message;
 	bHasBroadcastPrompt = true;
+#if !UE_BUILD_SHIPPING
+	++DebugPromptBroadcastCount;
+#endif
 }
 
 bool UTerInteractionComponent::IsPromptUnchanged(const FTerInteractionPromptMessage& Message) const
@@ -180,3 +213,57 @@ bool UTerInteractionComponent::IsPromptUnchanged(const FTerInteractionPromptMess
 	}
 	return true;
 }
+
+#if !UE_BUILD_SHIPPING
+void UTerInteractionComponent::DrawDebugOverlay()
+{
+	if (!GEngine)
+	{
+		return;
+	}
+
+	const uint64 MessageKey = reinterpret_cast<uint64>(this);
+	if (CVarInteractionDebugOverlay.GetValueOnGameThread() == 0 || !IsLocallyControlledCharacter())
+	{
+		GEngine->RemoveOnScreenDebugMessage(MessageKey);
+		return;
+	}
+
+	const TCHAR* WheelText = LastDebugWheelDirection < 0
+		? TEXT("Up (-1)")
+		: LastDebugWheelDirection > 0 ? TEXT("Down (+1)") : TEXT("None");
+	FString Text = FString::Printf(
+		TEXT("INTERACTION DEBUG | Refresh:%d Broadcast:%d | Options:%d Selected:%d Window:%d | Last Wheel:%s"),
+		DebugRefreshCount,
+		DebugPromptBroadcastCount,
+		Options.Num(),
+		SelectedIndex,
+		WindowOffset,
+		WheelText);
+
+	const AActor* OwnerActor = GetOwner();
+	for (int32 Index = WindowOffset; Index < FMath::Min(WindowOffset + 5, Options.Num()); ++Index)
+	{
+		const FTerInteractionOption& Option = Options[Index];
+		const AActor* Target = Option.Target.Get();
+		const float Distance = OwnerActor && Target
+			? FVector::Distance(OwnerActor->GetActorLocation(), Target->GetActorLocation())
+			: 0.0f;
+		Text += FString::Printf(
+			TEXT("\n%s [%d] %s | %s | Priority:%d Distance:%.0f"),
+			Index == SelectedIndex ? TEXT(">") : TEXT(" "),
+			Index,
+			*GetNameSafe(Target),
+			*Option.Prompt.ToString(),
+			Option.Priority,
+			Distance);
+	}
+
+	if (Options.IsEmpty())
+	{
+		Text += TEXT("\n  <No interaction candidates>");
+	}
+
+	GEngine->AddOnScreenDebugMessage(MessageKey, 0.2f, FColor::Cyan, Text, false);
+}
+#endif
