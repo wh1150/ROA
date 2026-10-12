@@ -8,6 +8,7 @@ class UCurveFloat;
 class UEnhancedInputComponent;
 class UInputAction;
 class UTerCharacterMovementProfile;
+class UTerMovementModifierSet;
 struct FTerDirectionalSpeeds;
 
 UENUM(BlueprintType)
@@ -118,6 +119,7 @@ public:
 	void ClearStateTags();
 
 protected:
+	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType,
 		FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration) override;
@@ -133,6 +135,9 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Locomotion")
 	TObjectPtr<UTerCharacterMovementProfile> LocomotionData;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Locomotion")
+	TObjectPtr<UTerMovementModifierSet> MovementModifierSet;
 
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Locomotion")
 	ETerMovementStickMode MovementStickMode = ETerMovementStickMode::FixedSpeedSingleGait;

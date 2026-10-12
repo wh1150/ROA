@@ -93,6 +93,10 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Inventory")
 	int32 RemoveItemByIndex(int32 InventoryIndex, int32 Quantity = 1);
 
+	/** Consumes only the specified instance. Returns Count on success or 0 without partial consumption. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Inventory")
+	int32 ConsumeItem(UTerItemInstance* ItemInstance, int32 Count = 1);
+
 	UFUNCTION(BlueprintPure, Category="Ter|Inventory")
 	int32 GetQuantityByDefinition(const UTerItemDefinition* ItemDefinition) const;
 

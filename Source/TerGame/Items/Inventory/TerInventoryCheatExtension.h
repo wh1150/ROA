@@ -25,6 +25,9 @@ public:
 	void TerInventoryRemoveIndex(int32 InventoryIndex, int32 Quantity = 1);
 
 	UFUNCTION(Exec)
+	void TerInventoryUseIndex(int32 InventoryIndex);
+
+	UFUNCTION(Exec)
 	void TerInventoryDump();
 
 private:

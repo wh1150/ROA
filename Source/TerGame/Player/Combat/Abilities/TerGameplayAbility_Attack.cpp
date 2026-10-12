@@ -86,6 +86,7 @@ UTerGameplayAbility_Attack::UTerGameplayAbility_Attack()
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Dead);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_GuardStun);
 	CancelAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_Guard);
+	CancelAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_UseItem);
 }
 
 bool UTerGameplayAbility_Attack::CanActivateAbility(const FGameplayAbilitySpecHandle Handle,

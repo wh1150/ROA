@@ -199,6 +199,41 @@ int32 UTerInventoryManagerComponent::RemoveItemByIndex(const int32 InventoryInde
 	return RemovedQuantity;
 }
 
+int32 UTerInventoryManagerComponent::ConsumeItem(UTerItemInstance* ItemInstance, const int32 Count)
+{
+	if (!CanMutateInventory() || !IsValid(ItemInstance) || Count <= 0)
+	{
+		return 0;
+	}
+
+	const int32 EntryArrayIndex = InventoryEntries.IndexOfByPredicate(
+		[ItemInstance](const FTerInventoryEntry& Entry) { return Entry.ItemInstance == ItemInstance; });
+	if (EntryArrayIndex == INDEX_NONE || ItemInstance->GetStackCount() < Count)
+	{
+		return 0;
+	}
+
+	FTerInventoryEntry& Entry = InventoryEntries[EntryArrayIndex];
+	if (ItemInstance->GetStackCount() == Count)
+	{
+		if (!PrepareItemForRemoval(ItemInstance))
+		{
+			UE_LOG(LogTer, Warning, TEXT("Cannot consume inventory item '%s': equipment could not be cleared."), *GetNameSafe(ItemInstance));
+			return 0;
+		}
+
+		const int32 RemovedIndex = Entry.InventoryIndex;
+		InventoryEntries.RemoveAt(EntryArrayIndex);
+		BroadcastChange(ETerInventoryChangeType::Removed, ItemInstance, RemovedIndex);
+	}
+	else
+	{
+		ItemInstance->SetStackCount(ItemInstance->GetStackCount() - Count);
+		BroadcastChange(ETerInventoryChangeType::StackChanged, ItemInstance, Entry.InventoryIndex);
+	}
+	return Count;
+}
+
 int32 UTerInventoryManagerComponent::GetQuantityByDefinition(const UTerItemDefinition* ItemDefinition) const
 {
 	int32 Quantity = 0;

@@ -9,13 +9,25 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "Player/Data/TerCharacterMovementProfile.h"
+#include "Player/Data/TerMovementModifierSet.h"
 #include "Player/TerPlayerTags.h"
 #include "System/TerUtilLibrary.h"
+#include "TerLogChannels.h"
 #include "UObject/UObjectGlobals.h"
 
 const UTerCharacterMovementProfile* UTerCharacterMovementComponent::GetLocomotionData() const
 {
 	return LocomotionData ? LocomotionData.Get() : GetDefault<UTerCharacterMovementProfile>();
+}
+
+void UTerCharacterMovementComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	if (!MovementModifierSet)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Movement modifier set is not configured on '%s'; tag-driven speed multiplier defaults to 1.0."),
+			*GetNameSafe(GetOwner()));
+	}
 }
 
 void UTerCharacterMovementComponent::InitializeLocomotion(UEnhancedInputComponent* InputComponent,
@@ -169,7 +181,18 @@ float UTerCharacterMovementComponent::GetDashProgress() const
 
 float UTerCharacterMovementComponent::GetMaxSpeed() const
 {
-	return bIsDashing && DashTimeRemaining > 0.0f && IsMovingOnGround() ? DashSpeed : Super::GetMaxSpeed();
+	if (bIsDashing && DashTimeRemaining > 0.0f && IsMovingOnGround())
+	{
+		return DashSpeed;
+	}
+
+	if (!MovementModifierSet)
+	{
+		return Super::GetMaxSpeed();
+	}
+	const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
+	const float SpeedMultiplier = MovementModifierSet->CalculateSpeedMultiplier(AbilitySystem);
+	return Super::GetMaxSpeed() * SpeedMultiplier;
 }
 
 void UTerCharacterMovementComponent::CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration)

@@ -12,6 +12,7 @@
 UTerGameplayAbility_Interact::UTerGameplayAbility_Interact()
 {
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalOnly;
+	ActivationOwnedTags.AddTag(TerPlayerTags::State_Action_Interact);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Reacting);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Dead);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_GuardStun);
@@ -20,6 +21,7 @@ UTerGameplayAbility_Interact::UTerGameplayAbility_Interact()
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Charge);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Dash);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Guard);
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_UseItem);
 }
 
 void UTerGameplayAbility_Interact::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
