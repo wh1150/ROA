@@ -10,6 +10,7 @@
 #include "Combat/TerCombatGameplayTags.h"
 #include "Components/CapsuleComponent.h"
 #include "Player/Component/TerLockOnComponent.h"
+#include "Player/Component/TerLookAtComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
@@ -31,6 +32,7 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 
 	// Keep the legacy subobject FName so existing Blueprint component templates retain identity.
 	LockOnComponent = CreateDefaultSubobject<UTerLockOnComponent>(TEXT("LockOnComponent"));
+	LookAtComponent = CreateDefaultSubobject<UTerLookAtComponent>(TEXT("LookAtComponent"));
 	DamageReceiverComponent = CreateDefaultSubobject<UTerPlayerDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));

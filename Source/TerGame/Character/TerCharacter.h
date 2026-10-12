@@ -12,6 +12,7 @@ class UTerWeaponPresentationComponent;
 class UTerComboComponent;
 class UTerCameraComponent;
 class UTerLockOnComponent;
+class UTerLookAtComponent;
 class UTerAttackTraceComponent;
 class UTerAttackAreaComponent;
 class UTerDamageReceiverComponent;
@@ -61,6 +62,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerLockOnComponent* GetLockOnComponent() const { return LockOnComponent; }
 
+	UFUNCTION(BlueprintPure, Category="Ter|LookAt")
+	UTerLookAtComponent* GetLookAtComponent() const { return LookAtComponent; }
+
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerDamageReceiverComponent* GetDamageReceiverComponent() const { return DamageReceiverComponent; }
 
@@ -94,6 +98,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerLockOnComponent> LockOnComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|LookAt", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerLookAtComponent> LookAtComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerDamageReceiverComponent> DamageReceiverComponent;
