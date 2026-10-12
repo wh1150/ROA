@@ -20,6 +20,8 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "ShaderPipelineCache.h"
+#include "ContentStreaming.h"
+#include "GameFramework/PlayerController.h"
 #include "Performance/TerPSOPrecacheSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerExperienceManagerComponent)
@@ -39,6 +41,12 @@ namespace TerConsoleVariables
 		TEXT("ter.Experience.NiagaraWarmupDuration"),
 		NiagaraWarmupDuration,
 		TEXT("How long Niagara warmup components remain active before the experience is marked loaded."),
+		ECVF_Default);
+	static float TextureStreamingTimeout = 5.0f;
+	static FAutoConsoleVariableRef CVarTextureStreamingTimeout(
+		TEXT("ter.Experience.TextureStreamingTimeout"),
+		TextureStreamingTimeout,
+		TEXT("Maximum seconds the loading screen waits for texture streaming around local player views before the experience is marked loaded. 0 disables the wait."),
 		ECVF_Default);
 	static float ExperienceLoadRandomDelayMin = 0.0f;
 	static FAutoConsoleVariableRef CVarExperienceLoadRandomDelayMin(
@@ -82,10 +90,7 @@ namespace TerConsoleVariables
 	{
 		return FMath::Max(0.0f, DebugExperiencePreloadMinVisibleDelay);
 	}
-}
-
-namespace
-{
+	
 	constexpr float PSOPrecachePollIntervalSeconds = 0.05f;
 
 	bool DoesPSOMatchActiveExperience(uint64 ReferenceMask, uint64 PSOMask)
@@ -387,7 +392,9 @@ void UTerExperienceManagerComponent::SetCurrentExperience(FPrimaryAssetId Experi
 		GetWorld()->GetTimerManager().ClearTimer(ExperienceDelayTimerHandle);
 		GetWorld()->GetTimerManager().ClearTimer(NiagaraWarmupTimerHandle);
 		GetWorld()->GetTimerManager().ClearTimer(PSOPrecacheTimerHandle);
+		GetWorld()->GetTimerManager().ClearTimer(TextureStreamingTimerHandle);
 	}
+	bWaitingForTextureStreaming = false;
 	ReleaseNiagaraWarmupComponents();
 	bWaitingForExperiencePSOPrecache = false;
 	PSOState = ETerExperiencePSOState::Disabled;
@@ -454,9 +461,11 @@ void UTerExperienceManagerComponent::OnRep_CurrentExperience()
 		GetWorld()->GetTimerManager().ClearTimer(ExperienceDelayTimerHandle);
 		GetWorld()->GetTimerManager().ClearTimer(NiagaraWarmupTimerHandle);
 		GetWorld()->GetTimerManager().ClearTimer(PSOPrecacheTimerHandle);
+		GetWorld()->GetTimerManager().ClearTimer(TextureStreamingTimerHandle);
 	}
 	ReleaseNiagaraWarmupComponents();
 	bWaitingForExperiencePSOPrecache = false;
+	bWaitingForTextureStreaming = false;
 	PSOState = ETerExperiencePSOState::Disabled;
 	RemainingPSOPrecompileCount = 0;
 	LoadState = ETerExperienceLoadState::Unloaded;
@@ -730,7 +739,7 @@ void UTerExperienceManagerComponent::BeginExperiencePSOPhase()
 	{
 		ActivePSOUsageMask = static_cast<uint64>(CurrentExperience->PSOUsageMask);
 		PSOState = ETerExperiencePSOState::ProfileSelected;
-		const bool bMaskChanged = FShaderPipelineCache::SetGameUsageMaskWithComparison(ActivePSOUsageMask, &DoesPSOMatchActiveExperience);
+		const bool bMaskChanged = FShaderPipelineCache::SetGameUsageMaskWithComparison(ActivePSOUsageMask, &TerConsoleVariables::DoesPSOMatchActiveExperience);
 		UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: Selected PSO profile %s (Mask=%llu, Changed=%s)."),
 			*CurrentExperience->PSOProfileTag.ToString(), ActivePSOUsageMask, bMaskChanged ? TEXT("true") : TEXT("false"));
 	}
@@ -858,7 +867,7 @@ void UTerExperienceManagerComponent::PollExperiencePSOPrecache()
 	}
 
 	GetWorld()->GetTimerManager().SetTimer(PSOPrecacheTimerHandle, this, &ThisClass::PollExperiencePSOPrecache,
-		PSOPrecachePollIntervalSeconds, false);
+		TerConsoleVariables::PSOPrecachePollIntervalSeconds, false);
 }
 
 void UTerExperienceManagerComponent::FinishExperiencePSOPrecache()
@@ -875,6 +884,73 @@ void UTerExperienceManagerComponent::FinishExperiencePSOPrecache()
 		FShaderPipelineCache::SetBatchMode(FShaderPipelineCache::BatchMode::Background);
 	}
 	ReleaseNiagaraWarmupComponents();
+	BeginTextureStreamingWait();
+}
+
+void UTerExperienceManagerComponent::BeginTextureStreamingWait()
+{
+	check(LoadState == ETerExperienceLoadState::WarmingUp);
+	if (GetOwner()->GetNetMode() == NM_DedicatedServer
+		|| TerConsoleVariables::TextureStreamingTimeout <= 0.0f
+		|| !IStreamingManager::Get().IsTextureStreamingEnabled())
+	{
+		CompleteExperienceLoad();
+		return;
+	}
+
+	// The loading screen disables world rendering, so the streamer gets no views unless we feed it the local player views.
+	bWaitingForTextureStreaming = true;
+	TextureStreamingStartUpdateId = IStreamingManager::Get().GetNumWantingResourcesID();
+	TextureStreamingWaitStartTime = FPlatformTime::Seconds();
+	PollTextureStreamingWait();
+}
+
+void UTerExperienceManagerComponent::PollTextureStreamingWait()
+{
+	if (LoadState != ETerExperienceLoadState::WarmingUp)
+	{
+		return;
+	}
+
+	IStreamingManager& StreamingManager = IStreamingManager::Get();
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		const APlayerController* PlayerController = It->Get();
+		if (PlayerController && PlayerController->IsLocalController())
+		{
+			FVector ViewLocation;
+			FRotator ViewRotation;
+			PlayerController->GetPlayerViewPoint(ViewLocation, ViewRotation);
+			StreamingManager.AddViewLocation(ViewLocation, 1.0f, false, TerConsoleVariables::PSOPrecachePollIntervalSeconds * 4.0f);
+		}
+	}
+
+	RemainingTextureStreamingCount = StreamingManager.GetNumWantingResources();
+	BroadcastDebugStateChanged();
+
+	// Require at least one streamer update after the views were added before trusting the wanting count.
+	const bool bStreamerUpdated = StreamingManager.GetNumWantingResourcesID() > TextureStreamingStartUpdateId + 1;
+	const double ElapsedSeconds = FPlatformTime::Seconds() - TextureStreamingWaitStartTime;
+	if ((bStreamerUpdated && RemainingTextureStreamingCount == 0) || ElapsedSeconds >= TerConsoleVariables::TextureStreamingTimeout)
+	{
+		UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: Texture streaming wait finished in %.2f seconds (%d resources still wanting)."),
+			ElapsedSeconds, RemainingTextureStreamingCount);
+		FinishTextureStreamingWait();
+		return;
+	}
+
+	GetWorld()->GetTimerManager().SetTimer(TextureStreamingTimerHandle, this, &ThisClass::PollTextureStreamingWait,
+		TerConsoleVariables::PSOPrecachePollIntervalSeconds, false);
+}
+
+void UTerExperienceManagerComponent::FinishTextureStreamingWait()
+{
+	if (GetWorld())
+	{
+		GetWorld()->GetTimerManager().ClearTimer(TextureStreamingTimerHandle);
+	}
+	bWaitingForTextureStreaming = false;
+	RemainingTextureStreamingCount = 0;
 	CompleteExperienceLoad();
 }
 
@@ -939,6 +1015,7 @@ void UTerExperienceManagerComponent::EndPlay(const EEndPlayReason::Type EndPlayR
 		GetWorld()->GetTimerManager().ClearTimer(PendingPreloadDelayTimerHandle);
 		GetWorld()->GetTimerManager().ClearTimer(NiagaraWarmupTimerHandle);
 		GetWorld()->GetTimerManager().ClearTimer(PSOPrecacheTimerHandle);
+		GetWorld()->GetTimerManager().ClearTimer(TextureStreamingTimerHandle);
 	}
 	ReleaseNiagaraWarmupComponents();
 	bPendingPreloadReadyPending = false;
@@ -1008,7 +1085,11 @@ bool UTerExperienceManagerComponent::ShouldShowLoadingScreen(FString& OutReason)
 {
 	if (LoadState == ETerExperienceLoadState::WarmingUp)
 	{
-		if (bWaitingForExperiencePSOPrecache)
+		if (bWaitingForTextureStreaming)
+		{
+			OutReason = FString::Printf(TEXT("Streaming textures (%d remaining)"), RemainingTextureStreamingCount);
+		}
+		else if (bWaitingForExperiencePSOPrecache)
 		{
 			OutReason = FString::Printf(TEXT("Precaching shader pipelines (%u remaining)"), RemainingPSOPrecompileCount);
 		}
