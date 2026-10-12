@@ -21,6 +21,8 @@ public:
 	/** Rechecks held guard after the current action has finished cleaning up. */
 	void RequestActionEvaluation();
 	void ResetActionInput();
+	/** Actual button press time; automatic held-guard restoration does not update it. */
+	double GetLastGuardInputTime() const { return LastGuardInputTime; }
 
 protected:
 	virtual void NotifyAbilityEnded(FGameplayAbilitySpecHandle Handle, UGameplayAbility* Ability, bool bWasCancelled) override;
@@ -32,4 +34,5 @@ private:
 
 	FTimerHandle ActionEvaluationTimer;
 	bool bGuardInputHeld = false;
+	double LastGuardInputTime = -1.0;
 };

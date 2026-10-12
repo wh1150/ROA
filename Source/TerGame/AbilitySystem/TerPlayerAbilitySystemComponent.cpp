@@ -3,6 +3,7 @@
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 
 #include "Character/TerCharacter.h"
+#include "Combat/Component/TerCombatComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Player/Abilities/TerGameplayAbility_Dash.h"
@@ -24,6 +25,10 @@ void UTerPlayerAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag
 	if (InputTag == TerPlayerTags::Input_Guard)
 	{
 		bGuardInputHeld = true;
+		if (const UWorld* World = GetWorld())
+		{
+			LastGuardInputTime = World->GetTimeSeconds();
+		}
 	}
 
 #if !UE_BUILD_SHIPPING
@@ -132,6 +137,7 @@ void UTerPlayerAbilitySystemComponent::AbilityInputTagReleased(const FGameplayTa
 	if (InputTag == TerPlayerTags::Input_Guard)
 	{
 		bGuardInputHeld = false;
+		LastGuardInputTime = -1.0;
 	}
 
 #if !UE_BUILD_SHIPPING
@@ -188,8 +194,9 @@ void UTerPlayerAbilitySystemComponent::EvaluateNextAction()
 	}
 	const UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement();
 	const UTerComboComponent* Combo = Character->GetComboComponent();
+	const UTerCombatComponent* Combat = Character->GetCombatComponent();
 	if (!Movement || !Movement->IsMovingOnGround() || Movement->IsDashing() ||
-		!Combo || Combo->GetActionState().IsValid())
+		!Combo || Combo->GetActionState().IsValid() || (Combat && Combat->IsReacting()))
 	{
 		return;
 	}
@@ -206,6 +213,7 @@ void UTerPlayerAbilitySystemComponent::EvaluateNextAction()
 void UTerPlayerAbilitySystemComponent::ResetActionInput()
 {
 	bGuardInputHeld = false;
+	LastGuardInputTime = -1.0;
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(ActionEvaluationTimer);

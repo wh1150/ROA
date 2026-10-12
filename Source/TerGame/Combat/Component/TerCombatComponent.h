@@ -102,6 +102,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|Combat")
 	void FinishReaction();
 
+	/** Guard may interrupt only small and middle Poise reactions. */
+	bool CanEnterGuard() const;
+	bool TryInterruptReactionForGuard();
+
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	bool IsDead() const { return bDead; }
 

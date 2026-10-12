@@ -3,6 +3,7 @@
 #include "AbilitySystem/TerGameplayAbility.h"
 #include "Animation/AnimEnums.h"
 #include "Combat/Component/TerCombatComponent.h"
+#include "Engine/TimerHandle.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "TerGameplayAbility_Guard.generated.h"
 
@@ -13,7 +14,7 @@ class UTerGuardMotionData;
 
 /**
  * Hold-to-guard on the ground.
- * Perfect Guard and recovery windows come from notifies on the weapon's guard montages,
+ * Perfect Guard windows follow player input; recovery windows come from montage notifies,
  * and the hold pose and guard locomotion come from the shared AnimBP blend space.
  */
 UCLASS()
@@ -50,6 +51,8 @@ private:
 	void EnterGuard(bool bPlayStartMontage);
 	void ReleaseGuard();
 	void SetGuarding(bool bEnable);
+	void OpenPerfectGuardWindow();
+	void ClosePerfectGuardWindow();
 	void PreparePerfectGuardMontage();
 	void PrepareGuardHitMontage();
 	void ApplyGuardImpact(bool bPerfectGuard, const FVector& AttackDirection);
@@ -66,6 +69,8 @@ private:
 	void HandleEndMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 
 	TWeakObjectPtr<UTerCombatComponent> ActiveCombat;
+	FGuid PerfectGuardWindowHandle;
+	FTimerHandle PerfectGuardTimer;
 	TWeakObjectPtr<UAnimInstance> GuardAnimInstance;
 	TEnumAsByte<ERootMotionMode::Type> PreviousPushbackRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
 

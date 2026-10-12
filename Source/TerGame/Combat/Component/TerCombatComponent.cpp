@@ -249,6 +249,26 @@ ETerCombatReaction UTerCombatComponent::ResolvePoiseBreakReaction(const float Po
 		: ETerCombatReaction::PoiseBrokenSmall;
 }
 
+bool UTerCombatComponent::CanEnterGuard() const
+{
+	return !bDead && (ActiveReaction == ETerCombatReaction::None
+		|| ActiveReaction == ETerCombatReaction::PoiseBrokenSmall
+		|| ActiveReaction == ETerCombatReaction::PoiseBrokenMiddle);
+}
+
+bool UTerCombatComponent::TryInterruptReactionForGuard()
+{
+	if (!CanEnterGuard())
+	{
+		return false;
+	}
+	if (IsReacting())
+	{
+		FinishReaction();
+	}
+	return !bDead && !IsReacting();
+}
+
 void UTerCombatComponent::FinishReaction()
 {
 	if (bDead || ActiveReaction == ETerCombatReaction::None)

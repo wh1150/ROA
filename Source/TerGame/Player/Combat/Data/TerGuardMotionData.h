@@ -15,7 +15,7 @@ class TERGAME_API UTerGuardMotionData : public UDataAsset
 	GENERATED_BODY()
 
 public:
-	/** Plays when guard starts. Place the Perfect Guard window notify here. */
+	/** Plays when guard starts. Perfect Guard timing is controlled by input, not this montage. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard")
 	TObjectPtr<UAnimMontage> StartMontage = nullptr;
 
@@ -30,6 +30,10 @@ public:
 	/** Randomly selected after a normal guarded hit. Guard stun lasts while it plays. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard")
 	TArray<TObjectPtr<UAnimMontage>> GuardHitMontages;
+
+	/** Window measured from the actual guard button press, independent of montage play rate. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard", meta=(ClampMin="0.0", Units="s"))
+	float PerfectGuardDuration = 0.2f;
 
 	/** Damage at which pushback reaches its maximum and the reaction plays at its minimum rate. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Impact", meta=(ClampMin="0.01"))
