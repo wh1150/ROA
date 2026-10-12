@@ -107,6 +107,16 @@ bool UTerChargeComboComponent::RequestDash()
 	return Super::RequestDash();
 }
 
+bool UTerChargeComboComponent::RequestGuard()
+{
+	if (IsChargeActive())
+	{
+		OnMovementRequested.Broadcast();
+		return !IsChargeActive() && !IsAttacking();
+	}
+	return Super::RequestGuard();
+}
+
 bool UTerChargeComboComponent::RequestMovement()
 {
 	return !IsChargeActive() && Super::RequestMovement();
