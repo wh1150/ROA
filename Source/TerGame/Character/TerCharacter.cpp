@@ -119,6 +119,14 @@ void ATerCharacter::FaceRotation(FRotator NewControlRotation, float DeltaTime)
 void ATerCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode)
 {
 	Super::OnMovementModeChanged(PrevMovementMode, PreviousCustomMode);
+	if (GetTerCharacterMovement()->IsFalling())
+	{
+		if (UTerPlayerAbilitySystemComponent* AbilitySystem = GetTerAbilitySystemComponent())
+		{
+			const FGameplayTagContainer GuardTags(TerPlayerTags::State_Action_Guard);
+			AbilitySystem->CancelAbilities(&GuardTags);
+		}
+	}
 	if (GetTerCharacterMovement()->IsMovingOnGround())
 	{
 		if (UTerPlayerAbilitySystemComponent* AbilitySystem = GetTerAbilitySystemComponent())
