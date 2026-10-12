@@ -1,11 +1,13 @@
 #pragma once
 
 #include "AbilitySystem/TerGameplayAbility.h"
+#include "Animation/AnimEnums.h"
 #include "Combat/Component/TerCombatComponent.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "TerGameplayAbility_Guard.generated.h"
 
 class UAnimInstance;
+class UAbilityTask_ApplyRootMotionMoveToForce;
 class UAnimMontage;
 class UTerGuardMotionData;
 
@@ -48,6 +50,12 @@ private:
 	void EnterGuard(bool bPlayStartMontage);
 	void ReleaseGuard();
 	void SetGuarding(bool bEnable);
+	void PreparePerfectGuardMontage();
+	void PrepareGuardHitMontage();
+	void ApplyGuardImpact(bool bPerfectGuard, const FVector& AttackDirection);
+
+	UFUNCTION()
+	void EndGuardPushback();
 
 	UFUNCTION()
 	void HandleCombatReaction(ETerCombatReaction Reaction, FVector AttackDirection);
@@ -59,6 +67,14 @@ private:
 
 	TWeakObjectPtr<UTerCombatComponent> ActiveCombat;
 	TWeakObjectPtr<UAnimInstance> GuardAnimInstance;
+	TEnumAsByte<ERootMotionMode::Type> PreviousPushbackRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAbilityTask_ApplyRootMotionMoveToForce> GuardPushbackTask;
+
+	TWeakObjectPtr<UAnimMontage> PreparedPerfectGuardMontage;
+	// Keep the last played montage across guard activations and weapon changes.
+	TWeakObjectPtr<UAnimMontage> LastPerfectGuardMontage;
 
 	UPROPERTY(Transient)
 	TObjectPtr<const UTerGuardMotionData> ActiveGuardMotion;

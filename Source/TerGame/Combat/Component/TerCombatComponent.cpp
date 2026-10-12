@@ -154,11 +154,11 @@ void UTerCombatComponent::HandleDamageResolved(
 	}
 	else if (Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard)
 	{
-		BeginGuardReaction(ETerCombatReaction::PerfectGuard, CombatHitData.GetAttackDirection());
+		BeginGuardReaction(ETerCombatReaction::PerfectGuard, CombatHitData.GetAttackDirection(), Resolution.IncomingPoiseDamage);
 	}
 	else if (Resolution.DefenseResult == ETerDamageDefenseResult::Guarded)
 	{
-		BeginGuardReaction(ETerCombatReaction::GuardHit, CombatHitData.GetAttackDirection());
+		BeginGuardReaction(ETerCombatReaction::GuardHit, CombatHitData.GetAttackDirection(), Resolution.IncomingPoiseDamage);
 	}
 }
 
@@ -427,7 +427,17 @@ void UTerCombatComponent::HandleReactionMontageEnded(UAnimMontage* Montage, cons
 	}
 }
 
-void UTerCombatComponent::BeginGuardReaction(const ETerCombatReaction Reaction, const FVector& AttackDirection)
+void UTerCombatComponent::SetGuardReactionPlayRate(const float PlayRate)
+{
+	UAnimInstance* AnimInstance = ReactionAnimInstance.Get();
+	if (AnimInstance && ActiveReactionMontage && ActiveGuardReaction != ETerCombatReaction::None)
+	{
+		AnimInstance->Montage_SetPlayRate(ActiveReactionMontage, PlayRate);
+	}
+}
+
+void UTerCombatComponent::BeginGuardReaction(const ETerCombatReaction Reaction, const FVector& AttackDirection,
+	const float IncomingPoiseDamage)
 {
 	UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get();
 	if (!AbilitySystem || bDead || ActiveReaction != ETerCombatReaction::None)
@@ -437,6 +447,7 @@ void UTerCombatComponent::BeginGuardReaction(const ETerCombatReaction Reaction, 
 
 	ClearGuardReaction();
 	ActiveGuardReaction = Reaction;
+	GuardImpactPoiseDamage = IncomingPoiseDamage;
 	if (Reaction == ETerCombatReaction::GuardHit)
 	{
 		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_GuardStun, 1);

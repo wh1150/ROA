@@ -1,12 +1,14 @@
 #include "TerGameplayAbility_Guard.h"
-#include "TransformMotion/TerPresentationActor.h"
-#include "Combat/Component/TerGuardEffectComponent.h"
 
 #include "AbilitySystemComponent.h"
+#include "Abilities/Tasks/AbilityTask_ApplyRootMotionMoveToForce.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Character/TerCharacter.h"
+#include "Combat/Component/TerGuardEffectComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Engine/World.h"
+#include "GameFramework/RootMotionSource.h"
 #include "Items/Fragment/TerItemFragment_AnimationData.h"
 #include "Items/TerItemDefinition.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
@@ -16,6 +18,8 @@
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
+#include "System/TerUtilLibrary.h"
+#include "TransformMotion/TerPresentationActor.h"
 
 UTerGameplayAbility_Guard::UTerGameplayAbility_Guard()
 {
@@ -74,8 +78,8 @@ void UTerGameplayAbility_Guard::ActivateAbility(const FGameplayAbilitySpecHandle
 	ActiveGuardMotion = GuardMotion;
 	ActiveEquipmentSlot = EquipmentSlot;
 	// Guard reactions play this weapon's motions; monsters keep their component montages.
-	Combat->SetReactionMontageOverride(ETerCombatReaction::PerfectGuard, GuardMotion->PerfectGuardMontage);
-	Combat->SetReactionMontageOverride(ETerCombatReaction::GuardHit, GuardMotion->GuardHitMontage);
+	PreparePerfectGuardMontage();
+	PrepareGuardHitMontage();
 	Combat->OnReactionRequested.AddUniqueDynamic(this, &ThisClass::HandleCombatReaction);
 	Combat->OnReactionFinished.AddUniqueDynamic(this, &ThisClass::HandleCombatReactionFinished);
 	if (UTerWeaponPresentationComponent* Presentation = Character->FindComponentByClass<UTerWeaponPresentationComponent>())
@@ -100,6 +104,7 @@ void UTerGameplayAbility_Guard::EndAbility(const FGameplayAbilitySpecHandle Hand
 		return;
 	}
 
+	EndGuardPushback();
 	SetGuarding(false);
 	if (UTerCombatComponent* Combat = ActiveCombat.Get())
 	{
@@ -131,6 +136,7 @@ void UTerGameplayAbility_Guard::EndAbility(const FGameplayAbilitySpecHandle Hand
 
 	ActiveCombat.Reset();
 	GuardAnimInstance.Reset();
+	PreparedPerfectGuardMontage.Reset();
 	ActiveGuardMotion = nullptr;
 	ActiveEquipmentSlot = ETerEquipmentSlot::None;
 	bReleasing = false;
@@ -251,6 +257,7 @@ void UTerGameplayAbility_Guard::ReleaseGuard()
 	{
 		Combat->StopGuardReaction();
 	}
+	EndGuardPushback();
 	SetGuarding(false);
 	bReleasing = true;
 
@@ -291,16 +298,124 @@ void UTerGameplayAbility_Guard::SetGuarding(const bool bEnable)
 	}
 }
 
+void UTerGameplayAbility_Guard::PreparePerfectGuardMontage()
+{
+	UTerCombatComponent* Combat = ActiveCombat.Get();
+	if (!Combat || !ActiveGuardMotion)
+	{
+		return;
+	}
+
+	TArray<UAnimMontage*> Montages;
+	for (UAnimMontage* Montage : ActiveGuardMotion->PerfectGuardMontages)
+	{
+		if (Montage)
+		{
+			Montages.AddUnique(Montage);
+		}
+	}
+	const int32 Index = UTerUtilLibrary::RandomIndexExcluding(
+		Montages.Num(), Montages.Find(LastPerfectGuardMontage.Get()));
+	PreparedPerfectGuardMontage = Montages.IsValidIndex(Index) ? Montages[Index] : nullptr;
+	Combat->SetReactionMontageOverride(ETerCombatReaction::PerfectGuard, PreparedPerfectGuardMontage.Get());
+}
+
+void UTerGameplayAbility_Guard::PrepareGuardHitMontage()
+{
+	UTerCombatComponent* Combat = ActiveCombat.Get();
+	if (!Combat || !ActiveGuardMotion)
+	{
+		return;
+	}
+
+	TArray<UAnimMontage*> Montages;
+	for (UAnimMontage* Montage : ActiveGuardMotion->GuardHitMontages)
+	{
+		if (Montage)
+		{
+			Montages.AddUnique(Montage);
+		}
+	}
+	const int32 Index = FMath::RandHelper(Montages.Num());
+	UAnimMontage* Montage = Montages.IsValidIndex(Index) ? Montages[Index] : nullptr;
+	Combat->SetReactionMontageOverride(ETerCombatReaction::GuardHit, Montage);
+}
+
+void UTerGameplayAbility_Guard::ApplyGuardImpact(const bool bPerfectGuard, const FVector& AttackDirection)
+{
+	UTerCombatComponent* Combat = ActiveCombat.Get();
+	if (!Combat || !ActiveGuardMotion)
+	{
+		return;
+	}
+
+	const UTerGuardMotionData* GuardMotion = ActiveGuardMotion;
+	const float Strength = FMath::Clamp(Combat->GetGuardImpactPoiseDamage()
+		/ FMath::Max(GuardMotion->ImpactReferencePoiseDamage, 0.01f), 0.0f, 1.0f);
+	const float MinPlayRate = FMath::Max(GuardMotion->MinGuardPlayRate, 0.01f);
+	const float MaxPlayRate = FMath::Max(GuardMotion->MaxGuardPlayRate, MinPlayRate);
+	Combat->SetGuardReactionPlayRate(FMath::Lerp(MaxPlayRate, MinPlayRate, Strength));
+
+	EndGuardPushback();
+	ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo());
+	UAnimInstance* AnimInstance = GuardAnimInstance.Get();
+	const FVector Direction = AttackDirection.GetSafeNormal2D();
+	const float Distance = FMath::Max(0.0f, GuardMotion->MaxGuardPushbackDistance) * Strength
+		* (bPerfectGuard ? FMath::Clamp(GuardMotion->PerfectGuardPushbackMultiplier, 0.0f, 1.0f) : 1.0f);
+	if (!Character || !AnimInstance || Direction.IsNearlyZero() || Distance <= UE_SMALL_NUMBER
+		|| GuardMotion->GuardPushbackDuration <= UE_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	PreviousPushbackRootMotionMode = AnimInstance->RootMotionMode;
+	AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+	GuardPushbackTask = UAbilityTask_ApplyRootMotionMoveToForce::ApplyRootMotionMoveToForce(this,
+		TEXT("GuardPushback"), Character->GetActorLocation() + Direction * Distance,
+		GuardMotion->GuardPushbackDuration, false, MOVE_Walking, true, nullptr,
+		ERootMotionFinishVelocityMode::ClampVelocity, FVector::ZeroVector, 0.0f);
+	GuardPushbackTask->OnTimedOut.AddDynamic(this, &ThisClass::EndGuardPushback);
+	GuardPushbackTask->OnTimedOutAndDestinationReached.AddDynamic(this, &ThisClass::EndGuardPushback);
+	GuardPushbackTask->ReadyForActivation();
+}
+
+void UTerGameplayAbility_Guard::EndGuardPushback()
+{
+	if (!GuardPushbackTask)
+	{
+		return;
+	}
+
+	GuardPushbackTask->EndTask();
+	GuardPushbackTask = nullptr;
+	if (UAnimInstance* AnimInstance = GuardAnimInstance.Get())
+	{
+		AnimInstance->SetRootMotionMode(PreviousPushbackRootMotionMode);
+	}
+}
+
 void UTerGameplayAbility_Guard::HandleCombatReaction(const ETerCombatReaction Reaction, const FVector AttackDirection)
 {
 	if (Reaction == ETerCombatReaction::PerfectGuard)
 	{
 		bRecentPerfectGuard = true;
+		// The combat component starts the prepared montage before broadcasting this reaction.
+		if (UAnimInstance* AnimInstance = GuardAnimInstance.Get(); AnimInstance && PreparedPerfectGuardMontage.IsValid()
+			&& AnimInstance->Montage_IsActive(PreparedPerfectGuardMontage.Get()))
+		{
+			LastPerfectGuardMontage = PreparedPerfectGuardMontage;
+		}
+		PreparePerfectGuardMontage();
+	}
+	else if (Reaction == ETerCombatReaction::GuardHit)
+	{
+		PrepareGuardHitMontage();
 	}
 	if (Reaction != ETerCombatReaction::GuardHit && Reaction != ETerCombatReaction::PerfectGuard)
 	{
 		return;
 	}
+	ApplyGuardImpact(Reaction == ETerCombatReaction::PerfectGuard, AttackDirection);
 
 	AActor* Avatar = GetAvatarActorFromActorInfo();
 	const UTerWeaponPresentationComponent* Presentation = Avatar

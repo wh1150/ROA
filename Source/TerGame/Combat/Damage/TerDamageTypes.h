@@ -57,6 +57,10 @@ struct TERGAME_API FTerDamageResolution
 	UPROPERTY(Transient)
 	float PoiseDamage = 0.0f;
 
+	/** Incoming strength before guard suppression or Poise mitigation, used for guard presentation. */
+	UPROPERTY(Transient)
+	float IncomingPoiseDamage = 0.0f;
+
 	UPROPERTY(Transient)
 	bool bPoiseBroken = false;
 
