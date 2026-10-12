@@ -8,7 +8,6 @@ class UAnimMontage;
 class UBossPatternData;
 class UAbilityTask_ApplyRootMotionConstantForce;
 class UAbilityTask_ApplyRootMotionJumpForce;
-class UGameplayEffect;
 
 UENUM(BlueprintType)
 enum class EBossAttackPhase : uint8 { Inactive, Preparation, Windup, Active, Recovery, FollowThrough };
@@ -44,11 +43,6 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|Combat")
 	bool bGuardableWindowOpen = false;
-
-	// Retained for existing Blueprint defaults. Combat damage now uses FTerCombatHitDispatcher.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Combat",
-		meta=(DeprecatedProperty, DeprecationMessage="Combat hits use the shared Ter combat-hit dispatcher."))
-	TSubclassOf<UGameplayEffect> DamageEffect;
 
 	// 배열 순서대로 범위가 맞는 준비 동작 하나를 선택한다. 도약 중에는 다시 선택하지 않는다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Preparation")
@@ -130,6 +124,9 @@ protected:
 
 	// C++ 파생 Ability용 이벤트 연결점. BP의 OnAttackEvent보다 먼저 호출된다.
 	virtual void HandleBossEvent(const FGameplayEventData& EventData) {}
+
+	// 본 공격으로 재생할 Montage. TargetAngle은 보스 정면 기준 타겟 각도(+는 오른쪽).
+	virtual UAnimMontage* SelectAttackMontage(float TargetAngle) const;
 
 private:
 	UFUNCTION()

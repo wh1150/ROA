@@ -209,6 +209,13 @@ void ABossAIController::DecideNextAction(bool bForce)
 		DecisionReason = TEXT("Preparation expired or pattern unavailable");
 		return;
 	}
+	// 후방 패턴은 타겟이 계속 뒤에 있을 때만 유지한다. 앞으로 돌아오면 일반 패턴을 다시 고른다.
+	if (PendingPattern && PendingPattern->Purpose == EBossPatternPurpose::Reposition && RearTargetSince < 0.0)
+	{
+		ClearPendingPattern();
+		DecisionReason = TEXT("Target left the rear: reposition cancelled");
+		return;
+	}
 	if (!PendingPattern)
 	{
 		if (RearTargetSince >= 0.0 && Now - RearTargetSince >= RearTargetHoldTime)
