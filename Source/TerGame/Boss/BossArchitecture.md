@@ -309,6 +309,18 @@ Combat
 - 착지 Slide가 시작된 뒤 Recovery를 보내면 후딜 상태에서도 Slide는 유지된다. Slide.End, GA 취소/완료는 이동을 정리한다. 수평 수치 이동이며 캡슐을 공중으로 띄우지는 않는다.
 - 취소·경직·사망으로 End Notify가 생략돼도 GA 종료 시 이동 Task와 추적을 해제하고 회전 정책을 복구한다.
 
+## 1인치 펀치
+
+- 보스 Ability 소스는 `Boss/Ability`에 둔다. 클래스 이름은 그대로 유지한다.
+- `UBossInchPunchAbility` → `GA_Crunch_InchPunch` → `DA_Crunch_InchPunch`로 연결하고 PatternSelector에 등록한다.
+- `AM_Crunch_Heavy05_Stagger`의 오른손 Trace(0.6~0.767초)는 기존 공통 피해 처리를 사용한다.
+- 2.7초의 `Boss.Event.Explosion` Notify에서 `Muzzle_01`의 현재 월드 위치에 폭발을 한 번 발생시킨다. 펀치 판정 종료부터 약 1.93초 뒤다.
+- GA의 Explosion 설정: 반경 600cm, 피해 70, Poise 피해 300, 가드 가능. ExplosionEffect는 비워 두고, 전용 NS를 만든 뒤 GA Class Defaults에서 지정한다. 이펙트 배율은 ExplosionEffectScale(기본 3)로 조정한다. 펀치 피해는 패턴 DA에 둔다.
+- 폭발은 EnemyAttack 프로필로 판정하고 같은 대상의 여러 Hurtbox를 한 번만 처리한다. HitId는 `InchPunchExplosion`이다.
+- 경직/사망/취소로 GA가 종료되면 이후 폭발은 발생하지 않는다. 정상 실행은 4.033초 몽타주 완료까지 유지한다.
+- 검증: `Ter.Boss.InchPunch`는 실제 GA/몽타주를 재생하여 폭발 전 대기, 범위 안/밖, 중복 이벤트/다중 Hurtbox, 취소 및 후딜 종료를 확인한다.
+- 애니메이션 검증은 Automation 창 또는 `Automation RunTests Ter.Boss.InchPunch`로 실제 에디터 프레임에서 실행한다. 동기 MCP 테스트 루프에서는 AnimInstance가 같은 엔진 프레임에 머물러 몽타주가 진행되지 않는다.
+
 ## 시트와 DT/DA
 
 보스 공통 값은 `Boss Balance Data Parser.TargetTable`에 지정한 DT에 저장한다. BP_BossCrunch의 BalanceRow로 자신의 행을 선택한다.

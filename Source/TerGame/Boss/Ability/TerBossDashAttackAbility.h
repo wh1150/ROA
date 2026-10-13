@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Boss/TerBossAttackAbility.h"
+#include "Boss/Ability/TerBossAttackAbility.h"
 #include "TerBossDashAttackAbility.generated.h"
 
 class UCurveFloat;

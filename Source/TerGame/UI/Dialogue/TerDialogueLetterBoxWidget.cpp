@@ -1,10 +1,12 @@
 #include "UI/Dialogue/TerDialogueLetterBoxWidget.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "CommonTextBlock.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "GameFramework/InputSettings.h"
+#include "UObject/ConstructorHelpers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerDialogueLetterBoxWidget)
 
@@ -26,6 +28,9 @@ UTerDialogueLetterBoxWidget::UTerDialogueLetterBoxWidget(const FObjectInitialize
 	InputConfig = ETerUIWidgetInputMode::Menu;
 	GameMouseCaptureMode = EMouseCaptureMode::NoCapture;
 	SetIsFocusable(true);
+	static ConstructorHelpers::FClassFinder<UCommonTextStyle> TextStyle(
+		TEXT("/Game/Ter/UI/Style/CTS_Body"));
+	ChoiceTextStyle = TextStyle.Class;
 }
 
 void UTerDialogueLetterBoxWidget::Unbind()
@@ -100,7 +105,8 @@ void UTerDialogueLetterBoxWidget::HandlePresentation(const FTerDialoguePresentat
 		for (const auto& Choice : Data.Choices.Choices)
 		{
 			auto* Button = WidgetTree->ConstructWidget<UTerDialogueLetterBoxChoiceButton>();
-			auto* Label = WidgetTree->ConstructWidget<UTextBlock>(); Label->SetText(Choice.Label);
+			auto* Label = WidgetTree->ConstructWidget<UCommonTextBlock>(); Label->SetText(Choice.Label);
+			Label->SetStyle(ChoiceTextStyle);
 			Label->SetAutoWrapText(true); Label->SetJustification(ETextJustify::Right);
 			Button->AddChild(Label); Button->BindChoice(Controller, Data.PresentationId, Choice.ChoiceId);
 			auto* ChoiceSlot = DialogueChoices->AddChildToVerticalBox(Button);

@@ -14,6 +14,7 @@
 #include "Components/MeshComponent.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
+#include "CommonTextBlock.h"
 #include "Components/Border.h"
 #include "Components/Image.h"
 #include "Curves/CurveFloat.h"
@@ -2333,13 +2334,16 @@ void UTerTargetInfoWidget::UpdateGlyphBlink(FTerTargetTextLine& Line, float Age)
         Line.DisplayText = Display;
         Line.Widget->SetText(FText::FromString(Display));
     }
-    if (bNeedsGlyphPaint && !Line.GlyphLayout)
+    // CommonTextBlock은 스타일/스크롤 래퍼에 따라 캐시된 Slate 위젯이 STextBlock이 아닐 수 있다.
+    // 이 경우 원본을 숨기는 커스텀 글리프 페인트 대신 SetText 기반 복호화를 그대로 표시한다.
+    const bool bCanUseGlyphPaint = !Line.Widget->IsA<UCommonTextBlock>();
+    if (bNeedsGlyphPaint && bCanUseGlyphPaint && !Line.GlyphLayout)
     {
         Line.GlyphLayout = FSlateTextLayout::Create(Line.Widget->GetCachedWidget().Get(),
             FTextBlockStyle());
     }
-    if (!bNeedsGlyphPaint) Line.GlyphLayout.Reset();
-    Line.Widget->SetRenderOpacity(bNeedsGlyphPaint ? 0.0f : Line.PaintAlpha);
+    if (!bNeedsGlyphPaint || !bCanUseGlyphPaint) Line.GlyphLayout.Reset();
+    Line.Widget->SetRenderOpacity(bNeedsGlyphPaint && bCanUseGlyphPaint ? 0.0f : Line.PaintAlpha);
 }
 
 int32 UTerTargetInfoWidget::PaintGlyphText(const FPaintArgs& Args, const FSlateRect& CullingRect,

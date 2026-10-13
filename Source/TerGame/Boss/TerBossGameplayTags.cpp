@@ -18,6 +18,7 @@ namespace BossGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Event_Dash_Begin, "Boss.Event.Dash.Begin");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Dash_End, "Boss.Event.Dash.End");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Recovery, "Boss.Event.Recovery");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Explosion, "Boss.Event.Explosion");
 	UE_DEFINE_GAMEPLAY_TAG(Category_Basic, "Boss.Pattern.Category.Basic");
 	UE_DEFINE_GAMEPLAY_TAG(Category_Heavy, "Boss.Pattern.Category.Heavy");
 	UE_DEFINE_GAMEPLAY_TAG(Category_GapClose, "Boss.Pattern.Category.GapClose");

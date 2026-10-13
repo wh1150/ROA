@@ -1,7 +1,7 @@
 #include "Boss/TerBossPatternSelectorComponent.h"
 
 #include "Boss/TerBossBaseCharacter.h"
-#include "Boss/TerBossAttackAbility.h"
+#include "Boss/Ability/TerBossAttackAbility.h"
 #include "Boss/TerBossPatternData.h"
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 #include "Abilities/GameplayAbility.h"

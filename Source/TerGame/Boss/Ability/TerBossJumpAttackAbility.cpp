@@ -1,4 +1,4 @@
-#include "Boss/TerBossJumpAttackAbility.h"
+#include "Boss/Ability/TerBossJumpAttackAbility.h"
 
 #include "Boss/TerBossAIController.h"
 #include "Engine/World.h"
