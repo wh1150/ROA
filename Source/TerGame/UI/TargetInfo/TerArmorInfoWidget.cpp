@@ -114,9 +114,14 @@ bool UTerArmorInfoWidget::SetCompactLayout(bool bCompact)
         }
         Content->ClearChildren();
         UHorizontalBoxSlot* NameSlot = CompactRow->AddChildToHorizontalBox(ArmorName);
+        NameSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+        NameSlot->SetHorizontalAlignment(HAlign_Left);
         NameSlot->SetVerticalAlignment(VAlign_Center);
         NameSlot->SetPadding(FMargin(0.0f, 0.0f, FMath::Max(0.0f, CompactNameGap), 0.0f));
-        CompactRow->AddChildToHorizontalBox(ShieldRow)->SetVerticalAlignment(VAlign_Center);
+        UHorizontalBoxSlot* ShieldSlot = CompactRow->AddChildToHorizontalBox(ShieldRow);
+        ShieldSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+        ShieldSlot->SetHorizontalAlignment(HAlign_Left);
+        ShieldSlot->SetVerticalAlignment(VAlign_Center);
         Content->AddChildToVerticalBox(CompactRow);
     }
     else
@@ -287,7 +292,11 @@ void UTerArmorInfoWidget::RebuildShieldImages()
         Size->SetWidthOverride(IconWidth);
         Size->SetHeightOverride(IconHeight);
         Size->AddChild(Visual.Image);
-        ShieldRow->AddChildToHorizontalBox(Size)->SetPadding(FMargin(HalfGap, 0.0f));
+        UHorizontalBoxSlot* ShieldIconSlot = ShieldRow->AddChildToHorizontalBox(Size);
+        ShieldIconSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+        ShieldIconSlot->SetHorizontalAlignment(HAlign_Center);
+        ShieldIconSlot->SetVerticalAlignment(VAlign_Center);
+        ShieldIconSlot->SetPadding(FMargin(HalfGap, 0.0f));
         if (Appearance->ShieldMaterial)
         {
             Visual.Material = UMaterialInstanceDynamic::Create(Appearance->ShieldMaterial, this);
