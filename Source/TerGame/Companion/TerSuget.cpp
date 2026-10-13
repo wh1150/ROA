@@ -1196,7 +1196,7 @@ void ATerSuget::PrepareCurrentBehavior(float DeltaSeconds)
 		ActiveBehavior == TerCompanionTags::Behavior_Investigate || bAtPeekCover || bReturningViaLastSeenLocation)
 	{
 		LeaderSightCheckElapsed += DeltaSeconds;
-		if (LeaderSightCheckElapsed >= 0.2f)
+		if (LeaderSightCheckElapsed >= 0.05f)
 		{
 			LeaderSightCheckElapsed = 0.0f;
 			UpdateLeaderSightMemory();
@@ -1621,6 +1621,12 @@ void ATerSuget::UpdateCoverPresentation(float DeltaSeconds, bool bShouldPeek)
 		GEngine->RemoveOnScreenDebugMessage(reinterpret_cast<uint64>(this));
 	}
 #endif
+	FVector LeaderLookLocation = FVector::ZeroVector;
+	if (IsValid(GetCompanionLeader()))
+	{
+		FRotator EyeRotation;
+		GetCompanionLeader()->GetActorEyesViewPoint(LeaderLookLocation, EyeRotation);
+	}
 	AActor* StartledLookTarget = nullptr;
 	if (bEncounterActive && GetWorld()->GetTimeSeconds() < EncounterStartReactionUntil)
 	{
@@ -1646,15 +1652,19 @@ void ATerSuget::UpdateCoverPresentation(float DeltaSeconds, bool bShouldPeek)
 	}
 	if (IsValid(StartledLookTarget))
 	{
+		const FVector LookLocation = StartledLookTarget == GetCompanionLeader()
+			? LeaderLookLocation : StartledLookTarget->GetActorLocation();
 		const FRotator LocalLookRotation = GetActorTransform()
-			.InverseTransformVectorNoScale(StartledLookTarget->GetActorLocation() - GetActorLocation()).Rotation();
+			.InverseTransformVectorNoScale(LookLocation - GetActorLocation()).Rotation();
 		TargetRotation.Yaw += LocalLookRotation.Yaw;
 		TargetRotation.Pitch += LocalLookRotation.Pitch;
 	}
 	else if (bAtCover && IsValid(GetCompanionLeader()))
 	{
-		const float PlayerYaw = (GetCompanionLeader()->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
-		TargetRotation.Yaw = FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, PlayerYaw);
+		const FRotator LocalLookRotation = GetActorTransform()
+			.InverseTransformVectorNoScale(LeaderLookLocation - GetActorLocation()).Rotation();
+		TargetRotation.Yaw = LocalLookRotation.Yaw;
+		TargetRotation.Pitch += LocalLookRotation.Pitch;
 		TargetRotation.Roll += CoverPeekSide * SidePeekLeanAngle;
 	}
 	else if (bShouldPeek && !bAtCover && Movement && Movement->HasMoveGoal() &&
@@ -1670,7 +1680,7 @@ void ATerSuget::UpdateCoverPresentation(float DeltaSeconds, bool bShouldPeek)
 	}
 	else if (GetActiveBehaviorTag() == TerCompanionTags::Behavior_IdlePlay && IsValid(GetCompanionLeader()))
 	{
-		FVector LookLocation = GetCompanionLeader()->GetActorLocation();
+		FVector LookLocation = LeaderLookLocation;
 		const FVector AwayDirection = (IdlePlayForward - IdleBumpSide).GetSafeNormal();
 		if (IdleBumpStage == EIdleBumpStage::Leave || IdleBumpStage == EIdleBumpStage::AwayWait)
 			LookLocation = GetActorLocation() + AwayDirection * 200.0f;
@@ -1689,11 +1699,6 @@ void ATerSuget::UpdateCoverPresentation(float DeltaSeconds, bool bShouldPeek)
 			if (IdleBumpStage == EIdleBumpStage::GroundPlay)
 				TargetRotation.Roll += FMath::Sin(IdleBumpPauseElapsed * 2.0f * PI / 1.6f) * 10.0f;
 		}
-		else
-		{
-			FRotator EyeRotation;
-			GetCompanionLeader()->GetActorEyesViewPoint(LookLocation, EyeRotation);
-		}
 		if (IdleBumpStage == EIdleBumpStage::TiltWatch) TargetRotation.Roll += 30.0f;
 		RotationInterpSpeed = 5.0f;
 		const FRotator LocalLookRotation = GetActorTransform()
@@ -1704,7 +1709,7 @@ void ATerSuget::UpdateCoverPresentation(float DeltaSeconds, bool bShouldPeek)
 	else if (!bShouldPeek && GetActiveBehaviorTag() == TerCompanionTags::Behavior_Investigate && IsValid(InterestTarget))
 	{
 		const FVector LookLocation = IsGreetingPlayer() && IsValid(GetCompanionLeader())
-			? GetCompanionLeader()->GetActorLocation() : GetCurrentInterestLocation();
+			? LeaderLookLocation : GetCurrentInterestLocation();
 		const FRotator LocalLookRotation = GetActorTransform()
 			.InverseTransformVectorNoScale(LookLocation - GetActorLocation()).Rotation();
 		TargetRotation.Yaw += LocalLookRotation.Yaw;
@@ -1722,10 +1727,15 @@ void ATerSuget::UpdateCoverPresentation(float DeltaSeconds, bool bShouldPeek)
 			if (bNearPlayer)
 			{
 				RotationInterpSpeed = FollowFacingInterpSpeed;
+				TargetRotation.Yaw += FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, GetLeaderFacingRotation().Yaw);
 			}
-			const float FacingYaw = bNearPlayer ? GetLeaderFacingRotation().Yaw
-				: (GetCompanionLeader()->GetActorLocation() - GetActorLocation()).Rotation().Yaw;
-			TargetRotation.Yaw += FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, FacingYaw);
+			else
+			{
+				const FRotator LocalLookRotation = GetActorTransform()
+					.InverseTransformVectorNoScale(LeaderLookLocation - GetActorLocation()).Rotation();
+				TargetRotation.Yaw += LocalLookRotation.Yaw;
+				TargetRotation.Pitch += LocalLookRotation.Pitch;
+			}
 		}
 	}
 
