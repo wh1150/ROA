@@ -95,6 +95,14 @@ protected:
 	float CollisionRecoveryInterpSpeed = 6.67f;
 
 private:
+	enum class ERequestContextChange : uint8
+	{
+		None,
+		Initialized,
+		TargetChanged,
+		RequestIdChanged
+	};
+
 	struct FRequestContext
 	{
 		int32 Id = INDEX_NONE;
@@ -104,7 +112,7 @@ private:
 		bool bTargetWasProvided = false;
 	};
 
-	bool UpdateRequestContext();
+	ERequestContextChange UpdateRequestContext();
 	AActor* ResolveFocusTarget() const;
 	FVector ResolveProfileFocusPoint(const FTerFocusCameraProfile& Profile, AActor* FocusTarget, float DeltaTime);
 	bool TryResolveSocketLocation(const AActor* FocusTarget, FName SocketName, FVector& OutLocation) const;

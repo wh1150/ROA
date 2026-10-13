@@ -14,7 +14,6 @@ FTerFocusCameraProfile FTerFocusCameraProfile::Lerp(const FTerFocusCameraProfile
 	Result.OrbitPitch = FMath::Lerp(A.OrbitPitch, B.OrbitPitch, Alpha);
 	Result.OrbitDistance = FMath::Lerp(A.OrbitDistance, B.OrbitDistance, Alpha);
 	Result.FieldOfView = FMath::Lerp(A.FieldOfView, B.FieldOfView, Alpha);
-	Result.SocketLocationLagSpeed = FMath::Lerp(A.SocketLocationLagSpeed, B.SocketLocationLagSpeed, Alpha);
 	return Result;
 }
 
@@ -36,9 +35,17 @@ void UTerCameraMode_Focus::OnActivation()
 
 void UTerCameraMode_Focus::UpdateView(float DeltaTime)
 {
-	const bool bRequestChanged = UpdateRequestContext();
+	const float PreviousCapturedTargetYaw = CapturedTargetYaw;
+	const ERequestContextChange RequestContextChange = UpdateRequestContext();
+	const bool bRequestChanged = RequestContextChange != ERequestContextChange::None;
+	if (RequestContextChange == ERequestContextChange::RequestIdChanged)
+	{
+		CaptureControlRotation();
+	}
+
 	const FTerFocusCameraProfile& TargetProfile = ResolveProfile(RequestContext.ProfileTag);
 	AActor* FocusTarget = ResolveFocusTarget();
+	const bool bProfileChanged = bProfileInitialized && RequestContext.ProfileTag != ActiveProfileTag;
 
 	if (!bProfileInitialized)
 	{
@@ -47,15 +54,20 @@ void UTerCameraMode_Focus::UpdateView(float DeltaTime)
 		CurrentProfile = TargetProfile;
 		ProfileBlendAlpha = 1.0f;
 	}
-	else if (bRequestChanged || RequestContext.ProfileTag != ActiveProfileTag)
+	else if (bRequestChanged || bProfileChanged)
 	{
 		ActiveProfileTag = RequestContext.ProfileTag;
 		BlendFromProfile = CurrentProfile;
+		if (bRequestChanged)
+		{
+			const float PreviousAbsoluteOrbitYaw = PreviousCapturedTargetYaw + CurrentProfile.OrbitYaw;
+			BlendFromProfile.OrbitYaw = FMath::FindDeltaAngleDegrees(CapturedTargetYaw, PreviousAbsoluteOrbitYaw);
+		}
 		BlendFromFocusPoint = CurrentFocusPoint;
 		ProfileBlendAlpha = 0.0f;
 	}
 
-	if (bRequestChanged)
+	if (bRequestChanged || bProfileChanged)
 	{
 		bSocketLagInitialized = false;
 	}
@@ -84,7 +96,7 @@ void UTerCameraMode_Focus::UpdateView(float DeltaTime)
 	}
 
 	const FRotator OrbitRotation(
-		FMath::ClampAngle(CurrentProfile.OrbitPitch, ViewPitchMin, ViewPitchMax),
+		FMath::Clamp(CurrentProfile.OrbitPitch, -89.9f, 89.9f),
 		CapturedTargetYaw + CurrentProfile.OrbitYaw,
 		0.0f);
 	const FVector DesiredLocation = CurrentFocusPoint + OrbitRotation.Vector() * FMath::Max(0.0f, CurrentProfile.OrbitDistance);
@@ -104,7 +116,7 @@ void UTerCameraMode_Focus::UpdateView(float DeltaTime)
 	View.FieldOfView = CurrentProfile.FieldOfView;
 }
 
-bool UTerCameraMode_Focus::UpdateRequestContext()
+UTerCameraMode_Focus::ERequestContextChange UTerCameraMode_Focus::UpdateRequestContext()
 {
 	const FTerCameraRequest* WinningRequest = GetTerCameraComponent()->GetWinningRequestForMode(GetClass());
 	if (!WinningRequest)
@@ -112,7 +124,7 @@ bool UTerCameraMode_Focus::UpdateRequestContext()
 		if (bRequestContextInitialized)
 		{
 			// Preserve the last value context while this mode blends out after its request is removed.
-			return false;
+			return ERequestContextChange::None;
 		}
 
 		bRequestContextInitialized = true;
@@ -121,10 +133,11 @@ bool UTerCameraMode_Focus::UpdateRequestContext()
 		{
 			CapturedTargetYaw = CameraOwner->GetActorRotation().Yaw;
 		}
-		return true;
+		return ERequestContextChange::Initialized;
 	}
 
-	const bool bRequestChanged = !bRequestContextInitialized || WinningRequest->Id != RequestContext.Id;
+	const bool bRequestIdChanged = !bRequestContextInitialized || WinningRequest->Id != RequestContext.Id;
+	const bool bTargetChanged = bRequestContextInitialized && WinningRequest->TargetActor != RequestContext.TargetActor;
 	bRequestContextInitialized = true;
 	RequestContext.Id = WinningRequest->Id;
 	RequestContext.ProfileTag = WinningRequest->ProfileTag;
@@ -132,21 +145,30 @@ bool UTerCameraMode_Focus::UpdateRequestContext()
 	RequestContext.AnchorActor = WinningRequest->AnchorActor;
 	RequestContext.bTargetWasProvided = !WinningRequest->TargetActor.IsExplicitlyNull();
 
-	if (bRequestChanged)
+	if (bRequestIdChanged || bTargetChanged)
 	{
 		const AActor* YawTarget = RequestContext.bTargetWasProvided ? RequestContext.TargetActor.Get() : GetTargetActor();
+		if (!YawTarget && !bFocusPointInitialized)
+		{
+			YawTarget = GetTargetActor();
+		}
 		if (YawTarget)
 		{
 			CapturedTargetYaw = YawTarget->GetActorRotation().Yaw;
 		}
 	}
 
-	return bRequestChanged;
+	if (bRequestIdChanged)
+	{
+		return ERequestContextChange::RequestIdChanged;
+	}
+
+	return bTargetChanged ? ERequestContextChange::TargetChanged : ERequestContextChange::None;
 }
 
 AActor* UTerCameraMode_Focus::ResolveFocusTarget() const
 {
-	if (!RequestContext.bTargetWasProvided)
+	if (!RequestContext.bTargetWasProvided || (!RequestContext.TargetActor.IsValid() && !bFocusPointInitialized))
 	{
 		return GetTargetActor();
 	}
