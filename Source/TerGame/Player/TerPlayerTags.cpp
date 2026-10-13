@@ -9,6 +9,10 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(Input_Dash, "Ter.Player.Input.Dash");
 	UE_DEFINE_GAMEPLAY_TAG(Input_Jump, "Ter.Player.Input.Jump");
 	UE_DEFINE_GAMEPLAY_TAG(Input_Guard, "Ter.Player.Input.Guard");
+	UE_DEFINE_GAMEPLAY_TAG(Input_Interact, "Ter.Player.Input.Interact");
+	UE_DEFINE_GAMEPLAY_TAG(Input_InteractionWheel, "Ter.Player.Input.InteractionWheel");
+	UE_DEFINE_GAMEPLAY_TAG(Input_QuickBarSlot1, "Ter.Player.Input.QuickBarSlot1");
+	UE_DEFINE_GAMEPLAY_TAG(Input_QuickBarSlot2, "Ter.Player.Input.QuickBarSlot2");
 
 	UE_DEFINE_GAMEPLAY_TAG(Message_CombatState, "Ter.Player.Message.CombatState");
 	
@@ -17,6 +21,8 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(State_Action_Charge, "Ter.Player.State.Action.Charge");
 	UE_DEFINE_GAMEPLAY_TAG(State_Action_Dash, "Ter.Player.State.Action.Dash");
 	UE_DEFINE_GAMEPLAY_TAG(State_Action_Guard, "Ter.Player.State.Action.Guard");
+	UE_DEFINE_GAMEPLAY_TAG(State_Action_Interact, "Ter.Player.State.Action.Interact");
+	UE_DEFINE_GAMEPLAY_TAG(State_Action_UseItem, "Ter.Player.State.Action.UseItem");
 	
 	UE_DEFINE_GAMEPLAY_TAG(State_Movement_Grounded, "Ter.Player.State.Movement.Grounded");
 	UE_DEFINE_GAMEPLAY_TAG(State_Movement_InAir, "Ter.Player.State.Movement.InAir");
@@ -36,4 +42,6 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(Phase_Attack_CanDash, "Ter.Player.Phase.Attack.CanDash");
 	
 	UE_DEFINE_GAMEPLAY_TAG(Message_Player_ActionStateChanged, "Ter.Player.Message.ActionStateChanged");
+	UE_DEFINE_GAMEPLAY_TAG(Message_Interaction_PromptChanged, "Ter.Interaction.Message.PromptChanged");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Interaction_Apply, "Ter.Interaction.Event.Apply");
 }

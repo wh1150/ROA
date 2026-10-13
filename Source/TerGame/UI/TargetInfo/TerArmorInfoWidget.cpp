@@ -1,6 +1,7 @@
 #include "UI/TargetInfo/TerArmorInfoWidget.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "CommonTextBlock.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
@@ -12,8 +13,9 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "UI/TargetInfo/TerArmorInfoViewModel.h"
+#include "UI/Viewmodel/TerArmorInfoViewModel.h"
 #include "UI/TargetInfo/TerTargetInfoComponent.h"
+#include "UObject/ConstructorHelpers.h"
 
 // --- Widget 생명주기 ---------------------------------------------------------------------------------
 
@@ -21,6 +23,9 @@ UTerArmorInfoWidget::UTerArmorInfoWidget(const FObjectInitializer& ObjectInitial
     : Super(ObjectInitializer)
 {
     InfoKind = ETerTargetInfoKind::Armor;
+    static ConstructorHelpers::FClassFinder<UCommonTextStyle> TextStyle(
+        TEXT("/Game/Ter/UI/Style/CTS_BodySmall"));
+    ArmorNameTextStyle = TextStyle.Class;
 }
 
 TSharedRef<SWidget> UTerArmorInfoWidget::RebuildWidget()
@@ -37,8 +42,10 @@ TSharedRef<SWidget> UTerArmorInfoWidget::RebuildWidget()
         ContentSlot->SetHorizontalAlignment(HAlign_Left);
         ContentSlot->SetVerticalAlignment(VAlign_Top);
         InfoPanel = Content;
-        ArmorName = WidgetTree->ConstructWidget<UTextBlock>(
-            UTextBlock::StaticClass(), TEXT("ArmorName"));
+        UCommonTextBlock* CommonArmorName = WidgetTree->ConstructWidget<UCommonTextBlock>(
+            UCommonTextBlock::StaticClass(), TEXT("ArmorName"));
+        CommonArmorName->SetStyle(ArmorNameTextStyle);
+        ArmorName = CommonArmorName;
         ShieldRow = WidgetTree->ConstructWidget<UHorizontalBox>(
             UHorizontalBox::StaticClass(), TEXT("ShieldRow"));
         Content->AddChildToVerticalBox(ArmorName);
@@ -107,9 +114,14 @@ bool UTerArmorInfoWidget::SetCompactLayout(bool bCompact)
         }
         Content->ClearChildren();
         UHorizontalBoxSlot* NameSlot = CompactRow->AddChildToHorizontalBox(ArmorName);
+        NameSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+        NameSlot->SetHorizontalAlignment(HAlign_Left);
         NameSlot->SetVerticalAlignment(VAlign_Center);
         NameSlot->SetPadding(FMargin(0.0f, 0.0f, FMath::Max(0.0f, CompactNameGap), 0.0f));
-        CompactRow->AddChildToHorizontalBox(ShieldRow)->SetVerticalAlignment(VAlign_Center);
+        UHorizontalBoxSlot* ShieldSlot = CompactRow->AddChildToHorizontalBox(ShieldRow);
+        ShieldSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+        ShieldSlot->SetHorizontalAlignment(HAlign_Left);
+        ShieldSlot->SetVerticalAlignment(VAlign_Center);
         Content->AddChildToVerticalBox(CompactRow);
     }
     else
@@ -280,7 +292,11 @@ void UTerArmorInfoWidget::RebuildShieldImages()
         Size->SetWidthOverride(IconWidth);
         Size->SetHeightOverride(IconHeight);
         Size->AddChild(Visual.Image);
-        ShieldRow->AddChildToHorizontalBox(Size)->SetPadding(FMargin(HalfGap, 0.0f));
+        UHorizontalBoxSlot* ShieldIconSlot = ShieldRow->AddChildToHorizontalBox(Size);
+        ShieldIconSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+        ShieldIconSlot->SetHorizontalAlignment(HAlign_Center);
+        ShieldIconSlot->SetVerticalAlignment(VAlign_Center);
+        ShieldIconSlot->SetPadding(FMargin(HalfGap, 0.0f));
         if (Appearance->ShieldMaterial)
         {
             Visual.Material = UMaterialInstanceDynamic::Create(Appearance->ShieldMaterial, this);

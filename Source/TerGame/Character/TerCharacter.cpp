@@ -1,6 +1,6 @@
 #include "Character/TerCharacter.h"
 
-#include "AbilitySystem/TerAbilitySystemComponent.h"
+#include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "EnhancedInputComponent.h"
 #include "InputActionValue.h"
 #include "Camera/TerCameraComponent.h"
@@ -10,6 +10,8 @@
 #include "Combat/TerCombatGameplayTags.h"
 #include "Components/CapsuleComponent.h"
 #include "Player/Component/TerLockOnComponent.h"
+#include "Player/Component/TerLookAtComponent.h"
+#include "Player/Component/TerInteractionComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
@@ -31,9 +33,11 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 
 	// Keep the legacy subobject FName so existing Blueprint component templates retain identity.
 	LockOnComponent = CreateDefaultSubobject<UTerLockOnComponent>(TEXT("LockOnComponent"));
+	LookAtComponent = CreateDefaultSubobject<UTerLookAtComponent>(TEXT("LookAtComponent"));
 	DamageReceiverComponent = CreateDefaultSubobject<UTerPlayerDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
+	InteractionComponent = CreateDefaultSubobject<UTerInteractionComponent>(TEXT("InteractionComponent"));
 
 	// The camera computes its own world transform each frame; the attachment only keeps it with the pawn.
 	CameraComponent = CreateDefaultSubobject<UTerCameraComponent>(TEXT("TerCameraComponent"));
@@ -51,7 +55,7 @@ bool ATerCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 	return DamageReceiverComponent && DamageReceiverComponent->ReceiveCombatHit(Request);
 }
 
-UTerAbilitySystemComponent* ATerCharacter::GetTerAbilitySystemComponent() const
+UTerPlayerAbilitySystemComponent* ATerCharacter::GetTerAbilitySystemComponent() const
 {
 	const ATerPlayerState* TerPlayerState = GetPlayerState<ATerPlayerState>();
 	return TerPlayerState ? TerPlayerState->GetTerAbilitySystemComponent() : nullptr;
@@ -116,9 +120,30 @@ void ATerCharacter::FaceRotation(FRotator NewControlRotation, float DeltaTime)
 	}
 }
 
+void ATerCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode)
+{
+	Super::OnMovementModeChanged(PrevMovementMode, PreviousCustomMode);
+	if (GetTerCharacterMovement()->IsFalling())
+	{
+		if (UTerPlayerAbilitySystemComponent* AbilitySystem = GetTerAbilitySystemComponent())
+		{
+			const FGameplayTagContainer GuardTags(TerPlayerTags::State_Action_Guard);
+			AbilitySystem->CancelAbilities(&GuardTags);
+		}
+	}
+	if (GetTerCharacterMovement()->IsMovingOnGround())
+	{
+		if (UTerPlayerAbilitySystemComponent* AbilitySystem = GetTerAbilitySystemComponent())
+		{
+			AbilitySystem->RequestActionEvaluation();
+		}
+	}
+}
+
 void ATerCharacter::Input_Move(const FInputActionValue& Value)
 {
-	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || IsGuardStunned() ||
+	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() ||
+		GetTerCharacterMovement()->ShouldBlockMovementInput() || IsGuardStunned() ||
 		!GetComboComponent()->RequestMovement())
 	{
 		return;
@@ -131,7 +156,8 @@ void ATerCharacter::Input_Move(const FInputActionValue& Value)
 
 void ATerCharacter::Input_MoveWorldSpace(const FInputActionValue& Value)
 {
-	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() || IsGuardStunned() ||
+	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() ||
+		GetTerCharacterMovement()->ShouldBlockMovementInput() || IsGuardStunned() ||
 		!GetComboComponent()->RequestMovement())
 	{
 		return;
@@ -144,7 +170,7 @@ void ATerCharacter::Input_MoveWorldSpace(const FInputActionValue& Value)
 void ATerCharacter::Input_Dash()
 {
 	GetTerCharacterMovement()->SetSprintRequested(false);
-	if (UTerAbilitySystemComponent* AbilitySystem = GetTerAbilitySystemComponent())
+	if (UTerPlayerAbilitySystemComponent* AbilitySystem = GetTerAbilitySystemComponent())
 	{
 		AbilitySystem->AbilityInputTagPressed(TerPlayerTags::Input_Dash);
 	}
@@ -153,7 +179,7 @@ void ATerCharacter::Input_Dash()
 void ATerCharacter::Input_Sprint()
 {
 	GetTerCharacterMovement()->SetSprintRequested(false);
-	if (UTerAbilitySystemComponent* AbilitySystem = GetTerAbilitySystemComponent())
+	if (UTerPlayerAbilitySystemComponent* AbilitySystem = GetTerAbilitySystemComponent())
 	{
 		AbilitySystem->AbilityInputTagReleased(TerPlayerTags::Input_Dash);
 	}
@@ -176,7 +202,7 @@ void ATerCharacter::Input_Aim(const FInputActionValue& Value)
 
 bool ATerCharacter::IsGuardStunned() const
 {
-	const UTerAbilitySystemComponent* AbilitySystem = GetTerAbilitySystemComponent();
+	const UTerPlayerAbilitySystemComponent* AbilitySystem = GetTerAbilitySystemComponent();
 	return AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_GuardStun);
 }
 
@@ -210,7 +236,7 @@ void ATerCharacter::InitializeAbilitySystem()
 		return;
 	}
 
-	if (UTerAbilitySystemComponent* AbilitySystemComponent = TerPlayerState->GetTerAbilitySystemComponent())
+	if (UTerPlayerAbilitySystemComponent* AbilitySystemComponent = TerPlayerState->GetTerAbilitySystemComponent())
 	{
 		AbilitySystemComponent->InitAbilityActorInfo(TerPlayerState, this);
 		PoiseComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
@@ -227,7 +253,7 @@ void ATerCharacter::InitializeAbilitySystem()
 
 void ATerCharacter::UninitializeAbilitySystem()
 {
-	UTerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent();
+	UTerPlayerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent();
 	DamageReceiverComponent->UninitializeFromAbilitySystem();
 	CombatComponent->UninitializeFromAbilitySystem();
 	PoiseComponent->UninitializeFromAbilitySystem();
@@ -238,6 +264,7 @@ void ATerCharacter::UninitializeAbilitySystem()
 		return;
 	}
 
+	AbilitySystemComponent->ResetActionInput();
 	AbilitySystemComponent->CancelAbilities();
 	GetComboComponent()->ResetCombo();
 	GetTerCharacterMovement()->ClearStateTags();

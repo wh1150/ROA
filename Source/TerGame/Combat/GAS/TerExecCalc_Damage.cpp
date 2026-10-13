@@ -5,7 +5,7 @@
 #include "AbilitySystemComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
 
-namespace
+namespace TerExecCalcDamagePrivate
 {
 	float ReadNonNegativeSetByCaller(const FGameplayEffectSpec& Spec, const FGameplayTag& Tag)
 	{
@@ -23,8 +23,9 @@ void UTerExecCalc_Damage::Execute_Implementation(
 	FGameplayEffectCustomExecutionOutput& OutExecutionOutput) const
 {
 	const FGameplayEffectSpec& Spec = ExecutionParams.GetOwningSpec();
-	const float FixedDamage = ReadNonNegativeSetByCaller(Spec, TerCombatGameplayTags::Data_Damage_Fixed);
-	const float AttackPowerMultiplier = ReadNonNegativeSetByCaller(
+	const float FixedDamage = TerExecCalcDamagePrivate::ReadNonNegativeSetByCaller(
+		Spec, TerCombatGameplayTags::Data_Damage_Fixed);
+	const float AttackPowerMultiplier = TerExecCalcDamagePrivate::ReadNonNegativeSetByCaller(
 		Spec, TerCombatGameplayTags::Data_Damage_AttackPowerMultiplier);
 
 	float AttackPower = 0.0f;

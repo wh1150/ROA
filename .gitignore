@@ -240,5 +240,6 @@ Source/**/*FTTemp*.h
 .narshamcp/
 .antigravity/
 .cursor/
+.uecodegen/
 
 # Test Commit Content

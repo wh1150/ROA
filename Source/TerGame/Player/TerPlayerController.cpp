@@ -1,6 +1,6 @@
 #include "Player/TerPlayerController.h"
 
-#include "AbilitySystem/TerAbilitySystemComponent.h"
+#include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Camera/TerPlayerCameraManager.h"
 #include "Companion/TerSuget.h"
 #include "Companion/Customization/TerSugetPaintWidget.h"
@@ -10,8 +10,12 @@
 #include "InputKeyEventArgs.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "InputActionValue.h"
 #include "GameFramework/Pawn.h"
+#include "Items/QuickBar/TerQuickBarComponent.h"
 #include "Player/Component/TerLockOnComponent.h"
+#include "Player/Component/TerInteractionComponent.h"
+#include "Character/TerCharacter.h"
 #include "Player/Input/TerInputConfig.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
@@ -198,7 +202,7 @@ UAbilitySystemComponent* ATerPlayerController::GetAbilitySystemComponent() const
 	return GetTerAbilitySystemComponent();
 }
 
-UTerAbilitySystemComponent* ATerPlayerController::GetTerAbilitySystemComponent() const
+UTerPlayerAbilitySystemComponent* ATerPlayerController::GetTerAbilitySystemComponent() const
 {
 	const ATerPlayerState* TerPlayerState = GetPlayerState<ATerPlayerState>();
 	return TerPlayerState ? TerPlayerState->GetTerAbilitySystemComponent() : nullptr;
@@ -234,6 +238,18 @@ void ATerPlayerController::SetupInputComponent()
 		else if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_Scan)
 		{
 			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Started, this, &ThisClass::Input_Scan);
+		}
+		else if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_InteractionWheel)
+		{
+			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Triggered, this, &ThisClass::Input_InteractionWheel);
+		}
+		else if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_QuickBarSlot1)
+		{
+			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Started, this, &ThisClass::Input_QuickBarSlot, 0);
+		}
+		else if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_QuickBarSlot2)
+		{
+			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Started, this, &ThisClass::Input_QuickBarSlot, 1);
 		}
 	}
 }
@@ -290,7 +306,7 @@ void ATerPlayerController::RemoveInputMappings()
 
 void ATerPlayerController::Input_AbilityInputTagPressed(FGameplayTag InputTag)
 {
-	if (UTerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent())
+	if (UTerPlayerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent())
 	{
 		AbilitySystemComponent->AbilityInputTagPressed(InputTag);
 	}
@@ -298,7 +314,7 @@ void ATerPlayerController::Input_AbilityInputTagPressed(FGameplayTag InputTag)
 
 void ATerPlayerController::Input_AbilityInputTagReleased(FGameplayTag InputTag)
 {
-	if (UTerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent())
+	if (UTerPlayerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent())
 	{
 		AbilitySystemComponent->AbilityInputTagReleased(InputTag);
 	}
@@ -323,6 +339,25 @@ void ATerPlayerController::Input_Scan()
 	if (UTerScanComponent* ScanComponent = ActiveSuget->GetScanComponent())
 	{
 		ScanComponent->PulseScan(this);
+	}
+}
+
+void ATerPlayerController::Input_InteractionWheel(const FInputActionValue& Value)
+{
+	ATerCharacter* TerCharacter = Cast<ATerCharacter>(GetPawn());
+	const float WheelDelta = Value.Get<float>();
+	if (UTerInteractionComponent* Interaction = TerCharacter ? TerCharacter->GetInteractionComponent() : nullptr; Interaction && Interaction->HasOptions() && !FMath::IsNearlyZero(WheelDelta))
+	{
+		Interaction->CycleSelection(WheelDelta > 0.0f ? -1 : 1);
+	}
+}
+
+void ATerPlayerController::Input_QuickBarSlot(const int32 SlotIndex)
+{
+	ATerPlayerState* TerPlayerState = GetPlayerState<ATerPlayerState>();
+	if (UTerQuickBarComponent* QuickBar = TerPlayerState ? TerPlayerState->GetQuickBarComponent() : nullptr)
+	{
+		QuickBar->UseSlot(SlotIndex, this);
 	}
 }
 
