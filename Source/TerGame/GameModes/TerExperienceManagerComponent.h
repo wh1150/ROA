@@ -154,6 +154,9 @@ private:
 	void BeginExperiencePSOPrecacheWait();
 	void PollExperiencePSOPrecache();
 	void FinishExperiencePSOPrecache();
+	void BeginTextureStreamingWait();
+	void PollTextureStreamingWait();
+	void FinishTextureStreamingWait();
 	void ReleaseNiagaraWarmupComponents();
 	void CompleteExperienceLoad();
 
@@ -184,6 +187,10 @@ private:
 	bool bWaitingForExperiencePSOPrecache = false;
 	uint64 ActivePSOUsageMask = 0;
 	uint32 RemainingPSOPrecompileCount = 0;
+	bool bWaitingForTextureStreaming = false;
+	int32 RemainingTextureStreamingCount = 0;
+	int32 TextureStreamingStartUpdateId = 0;
+	double TextureStreamingWaitStartTime = 0.0;
 
 	TObjectPtr<const UTerExperienceDefinition> PendingExperience;
 
@@ -199,6 +206,7 @@ private:
 	FTimerHandle PendingPreloadDelayTimerHandle;
 	FTimerHandle NiagaraWarmupTimerHandle;
 	FTimerHandle PSOPrecacheTimerHandle;
+	FTimerHandle TextureStreamingTimerHandle;
 	TArray<TObjectPtr<UNiagaraComponent>> NiagaraWarmupComponents;
 	bool bPendingPreloadReadyPending = false;
 

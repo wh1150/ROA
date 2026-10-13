@@ -29,6 +29,29 @@ public:
 	/** Registers a weak UObject-owned save section. Duplicate Category.Section keys are rejected. */
 	bool RegisterSaveSectionParticipant(UObject* Participant);
 	void UnregisterSaveSectionParticipant(UObject* Participant);
+	bool IsSaveSectionParticipantRegistered(const UObject* Participant) const;
+
+	/** Opens the active gameplay runtime after its save participants are ready. */
+	bool BeginRuntime(UObject* RuntimeOwner);
+	void EndRuntime(UObject* RuntimeOwner);
+
+	/** Queues a menu-selected save to load after the next gameplay runtime opens. */
+	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
+	bool RequestLoadForNextRuntime(const FString& SlotName);
+
+	UFUNCTION(BlueprintPure, Category = "Ter|Save")
+	bool IsRuntimeReady() const;
+
+	/** Returns the last queued-load failure after gameplay travel so the destination menu can present it. */
+	UFUNCTION(BlueprintPure, Category = "Ter|Save")
+	bool GetLastPendingLoadFailure(FTerSaveOperationCompletedMessage& OutFailure) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
+	void ClearLastPendingLoadFailure();
+
+	/** Broadcast after a queued menu load fails. Listen to Ter.Save.Message.LoadCompleted for failure details. */
+	UPROPERTY(BlueprintAssignable, Category = "Ter|Save")
+	FTerPendingLoadFailed OnPendingLoadFailed;
 
 	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
 	bool RequestManualSave();
@@ -89,7 +112,7 @@ private:
 
 	bool RequestSave(const FPendingSaveRequest& Request);
 	bool RequestManualSaveToSlotInternal(int32 SlotIndex, FGameplayTag RequestReason);
-	bool LoadSaveInternal(const FString& SlotName, FGameplayTag RequestReason);
+	bool LoadSaveInternal(const FString& SlotName, FGameplayTag RequestReason, bool bRequireRuntimeReady = true);
 	bool StartSave(const FPendingSaveRequest& Request);
 	void HandleSaveCompleted(const FPendingSaveRequest& Request, const FString& SlotName, const FDateTime& SavedAtUtc, bool bSuccess, ETerSaveFailureReason FailureReason, const FString& Message);
 	void BroadcastSaveOperationCompleted(const FTerSaveOperationCompletedMessage& Message);
@@ -114,8 +137,13 @@ private:
 	static FString GetManualSlotName(int32 SlotIndex);
 	static int32 GetManualSlotIndex(const FString& SlotName);
 	bool IsValidSlotName(const FString& SlotName) const;
+	bool RejectRuntimeNotReady(ETerSaveOperation Operation, const FString& SlotName, FGameplayTag RequestReason, FGameplayTag SaveDataReason);
 
 	bool bSaveInProgress = false;
+	TWeakObjectPtr<UObject> RuntimeOwner;
+	TOptional<FString> PendingLoadSlotName;
 	TOptional<FPendingSaveRequest> PendingSaveRequest;
+	TOptional<FTerSaveOperationCompletedMessage> LastPendingLoadFailure;
 	TArray<FRegisteredSaveSection> SaveSectionParticipants;
+	bool bCapturingPendingLoadFailure = false;
 };

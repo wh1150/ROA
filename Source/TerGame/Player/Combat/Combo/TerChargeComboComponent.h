@@ -21,6 +21,7 @@ public:
 	virtual void ResetCombo() override;
 	virtual bool CanDash() const override;
 	virtual bool RequestDash() override;
+	virtual bool RequestGuard() override;
 	virtual bool RequestMovement() override;
 	virtual ETerComboState GetComboState() const override;
 

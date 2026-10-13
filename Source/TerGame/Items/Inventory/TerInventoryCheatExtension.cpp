@@ -4,6 +4,8 @@
 
 #include "Engine/AssetManager.h"
 #include "GameFramework/PlayerController.h"
+#include "Items/QuickBar/TerQuickBarComponent.h"
+#include "Items/TerItemActionDispatcher.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
@@ -49,6 +51,62 @@ void UTerInventoryCheatExtension::TerInventoryRemoveIndex(const int32 InventoryI
 	{
 		const int32 Removed = Inventory->RemoveItemByIndex(InventoryIndex, Quantity);
 		UE_LOG(LogTer, Log, TEXT("INVENTORY CHEAT: removed %d/%d from index %d."), Removed, Quantity, InventoryIndex);
+	}
+#endif
+}
+
+void UTerInventoryCheatExtension::TerInventoryUseIndex(const int32 InventoryIndex)
+{
+#if !UE_BUILD_SHIPPING
+	APlayerController* PlayerController = GetPlayerController();
+	ATerPlayerState* PlayerState = PlayerController ? PlayerController->GetPlayerState<ATerPlayerState>() : nullptr;
+	UTerInventoryManagerComponent* Inventory = PlayerState ? PlayerState->GetInventoryManagerComponent() : nullptr;
+	UTerItemInstance* ItemInstance = Inventory ? Inventory->FindItemByIndex(InventoryIndex) : nullptr;
+	if (!PlayerState || !PlayerState->HasAuthority() || !ItemInstance || !PlayerState->GetAbilitySystemComponent())
+	{
+		UE_LOG(LogTer, Warning, TEXT("INVENTORY CHEAT: cannot use index %d; authority, item, or AbilitySystem is unavailable."), InventoryIndex);
+		return;
+	}
+
+	const int32 TriggeredAbilityCount = TerItemActionDispatcher::SendUseEvent(PlayerState, PlayerController, ItemInstance);
+	UE_LOG(LogTer, Log, TEXT("INVENTORY CHEAT: use index %d triggered %d ability(s)."), InventoryIndex, TriggeredAbilityCount);
+#endif
+}
+
+void UTerInventoryCheatExtension::TerQuickBarAssign(const int32 SlotIndex, const int32 InventoryIndex)
+{
+#if !UE_BUILD_SHIPPING
+	APlayerController* PlayerController = GetPlayerController();
+	ATerPlayerState* PlayerState = PlayerController ? PlayerController->GetPlayerState<ATerPlayerState>() : nullptr;
+	UTerInventoryManagerComponent* Inventory = PlayerState ? PlayerState->GetInventoryManagerComponent() : nullptr;
+	UTerQuickBarComponent* QuickBar = PlayerState ? PlayerState->GetQuickBarComponent() : nullptr;
+	UTerItemInstance* ItemInstance = Inventory ? Inventory->FindItemByIndex(InventoryIndex) : nullptr;
+	const bool bAssigned = QuickBar && QuickBar->AssignItemToSlot(SlotIndex, ItemInstance);
+	if (bAssigned)
+	{
+		UE_LOG(LogTer, Log, TEXT("QUICKBAR CHEAT: assigned inventory index %d to slot %d."), InventoryIndex, SlotIndex);
+	}
+	else
+	{
+		UE_LOG(LogTer, Warning, TEXT("QUICKBAR CHEAT: failed to assign inventory index %d to slot %d."), InventoryIndex, SlotIndex);
+	}
+#endif
+}
+
+void UTerInventoryCheatExtension::TerQuickBarClear(const int32 SlotIndex)
+{
+#if !UE_BUILD_SHIPPING
+	APlayerController* PlayerController = GetPlayerController();
+	ATerPlayerState* PlayerState = PlayerController ? PlayerController->GetPlayerState<ATerPlayerState>() : nullptr;
+	UTerQuickBarComponent* QuickBar = PlayerState ? PlayerState->GetQuickBarComponent() : nullptr;
+	const bool bCleared = QuickBar && QuickBar->ClearSlot(SlotIndex);
+	if (bCleared)
+	{
+		UE_LOG(LogTer, Log, TEXT("QUICKBAR CHEAT: cleared slot %d."), SlotIndex);
+	}
+	else
+	{
+		UE_LOG(LogTer, Warning, TEXT("QUICKBAR CHEAT: failed to clear slot %d."), SlotIndex);
 	}
 #endif
 }

@@ -20,13 +20,31 @@ EDataValidationResult UTerGuardMotionData::IsDataValid(FDataValidationContext& C
 		Context.AddError(LOCTEXT("MissingEndMontage", "EndMontage is required to release guard."));
 		Result = EDataValidationResult::Invalid;
 	}
-	if (!PerfectGuardMontage)
+	if (PerfectGuardMontages.IsEmpty())
 	{
-		Context.AddWarning(LOCTEXT("MissingPerfectGuardMontage", "PerfectGuardMontage is unset; a Perfect Guard plays no success animation."));
+		Context.AddWarning(LOCTEXT("MissingPerfectGuardMontages", "PerfectGuardMontages is empty; a Perfect Guard plays no success animation."));
 	}
-	if (!GuardHitMontage)
+	for (const UAnimMontage* Montage : PerfectGuardMontages)
 	{
-		Context.AddWarning(LOCTEXT("MissingGuardHitMontage", "GuardHitMontage is unset; a guarded hit causes no guard stun."));
+		if (!Montage)
+		{
+			Context.AddError(LOCTEXT("EmptyPerfectGuardMontage", "PerfectGuardMontages contains an unset montage."));
+			Result = EDataValidationResult::Invalid;
+			break;
+		}
+	}
+	if (GuardHitMontages.IsEmpty())
+	{
+		Context.AddWarning(LOCTEXT("MissingGuardHitMontages", "GuardHitMontages is empty; a guarded hit causes no guard stun."));
+	}
+	for (const UAnimMontage* Montage : GuardHitMontages)
+	{
+		if (!Montage)
+		{
+			Context.AddError(LOCTEXT("EmptyGuardHitMontage", "GuardHitMontages contains an unset montage."));
+			Result = EDataValidationResult::Invalid;
+			break;
+		}
 	}
 	return Result;
 }

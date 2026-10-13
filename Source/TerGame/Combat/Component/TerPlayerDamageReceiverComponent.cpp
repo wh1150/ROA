@@ -38,6 +38,11 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 		&& (bPerfectGuard || AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Guarding));
 
 	FTerDamageResolution Resolution;
+	const float IncomingPoiseDamage = bHasPoiseSpec
+		? Request.PoiseDamageSpec.Data->GetSetByCallerMagnitude(TerCombatGameplayTags::Data_PoiseDamage, false, 0.0f)
+		: 0.0f;
+	Resolution.IncomingPoiseDamage = FMath::IsFinite(IncomingPoiseDamage)
+		? FMath::Max(0.0f, IncomingPoiseDamage) : 0.0f;
 	if (bPerfectGuard)
 	{
 		Resolution.DefenseResult = ETerDamageDefenseResult::PerfectGuard;

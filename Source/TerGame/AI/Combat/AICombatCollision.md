@@ -1,27 +1,5 @@
 # AI 공격 Trace와 피격 박스
 
-## 테스트 큐브로 확인하기
-
-`BP_AICombatTestDummy`는 `AAICombatTestDummy`를 사용하는 테스트 전용 큐브다. 보스의 실제 `OnTraceHit`를 구독하고 `ITerDamageable`로 전달된 CombatHit 요청에서 테스트용 HP를 계산한다. 기본 체력은 100이고 타격당 피해는 패턴의 Damage를 사용한다.
-
-`L_OJMTest`에는 보스 앞 180cm에 `AICombatTestDummy`를 배치하고 `BP_BossCrunch1`에 연결해 두었다. 이 맵에서는 아래 3번부터 진행하면 된다.
-
-1. 테스트 맵에 `/Game/Ter/AI/Debug/BP_AICombatTestDummy`를 배치한다. 큐브 중앙을 보스의 주먹이 지나갈 높이에 둔다.
-2. 큐브의 Details → Combat Test → `Trace Source`에서 테스트할 보스를 지정한다. 비워두면 PIE 시작 때 AI Trace 소유자가 정확히 하나인 경우만 자동 연결한다.
-3. PIE를 시작하고 F8로 마우스 제어를 풀어 Outliner의 실행 중 큐브를 선택한다. Combat Test의 `Start Boss Test` 버튼을 누르면 지정한 보스가 이 큐브를 목표로 정상 AI 패턴을 선택한다. 이 버튼은 에디터 미리보기에서는 동작하지 않는다.
-4. 큐브 위 체력/횟수 표시와 화면 로그를 확인한다. Output Log에서 `AICombatTest`로 필터하면 전체 타격 기록을 볼 수 있다.
-5. 실행 중 `Perfect Guard Test Mode`를 변경한 뒤 `Reset Test`를 눌러 ASC의 Perfect Guard 태그를 갱신하고 체력과 횟수를 초기화한다.
-
-피해는 빨간 테두리와 `HIT`, 테스트 Perfect Guard는 초록 테두리와 `PERFECT GUARD`로 약 0.35초 표시한다. 로그에는 실제 재생 GA 이름, HitId, 월드 시간, 가드 허용 여부, 실제 감소량, 남은 HP와 횟수를 기록한다. 같은 타격에서 여러 샘플/팔이 닿아도 한 번, 연타의 다음 구간에서는 다시 피해가 들어가야 한다.
-
-테스트 Perfect Guard는 큐브 ASC의 `Ter.Combat.State.PerfectGuard` 태그와 공격의 `bCanBeGuarded`로 GE 적용을 막는 모의 판정이다. 플레이어 입력·방향·Perfect Guard 성공 경직은 검사하지 않는다. 가드 불가 프로필이면 이 모드를 켜도 피해를 받는다. 체력 0에서 큐브는 사라지지 않으며 Reset Test로 계속 시험할 수 있다.
-
-패턴별 확인은 GA의 AttackMontage에서 해당 `AI Attack Trace` Notify의 `bShowDebug`를 켜고 실제 범위와 큐브 접촉을 비교한다. 양팔 사이 빈 공간, 공격 범위 밖, 취소 이후에는 접촉 로그가 없어야 한다. Start Boss Test는 정상 AI 선택을 사용하므로 모든 패턴을 정해진 순서로 강제 실행하는 기능은 아니다.
-
-큐브는 Tick·물리·Overlap 이벤트·Navigation 영향을 사용하지 않는다. `Player` Object Type으로서 `EnemyAttack` 프로필 Sweep에만 공격 대상으로 잡히므로 이동 장애물이 되지 않는다. 모양을 늘릴 때는 Actor Scale로 시각 큐브와 HitBox를 함께 조절한다. 테스트용 Actor는 실제 플레이 맵에 상시 배치하지 않는다.
-
-공격은 플레이어 코드와 별개인 `UAIAttackTraceComponent`를 사용한다. 보스와 일반 AI가 사용할 수 있다. 데미지 후보와 가드 허용 여부는 **같은 접촉 결과와 같은 타격 구간**을 사용한다. 별도의 큰 가드 범위는 없다.
-
 ## 에디터에서 조절할 곳
 
 | 위치 | 역할 | 조절할 항목 |
@@ -100,7 +78,6 @@ bGuardableWindowOpen은 실제 Trace 구간과 프로필의 허용값을 따른�
 
 보스 공격은 패턴 DA의 `Damage`를 `Ter.Combat.Data.Damage.Fixed`, `PoiseDamage`를 `Ter.Combat.Data.PoiseDamage`로 담아 공용 Dispatcher에 전달한다. Dispatcher는 `UTerGE_Damage`와 `UTerGE_PoiseDamage` Spec을 같은 `FTerGameplayEffectContext`로 만들고 HitResult, HitId, 가드 가능 여부와 공격 방향을 함께 보낸다.
 
-기존 `BossDamageEffect`와 공격 GA의 `DamageEffect` 프로퍼티는 이전 에셋 및 직접 테스트 호환을 위해 남아 있지만 실제 `UBossAttackAbility` 타격에서는 사용하지 않는다.
 
 패턴 시트의 `Damage`와 `PoiseDamage`는 각 타격의 체력 원본 피해와 강인도 피해다. 연타는 매 구간에서 같은 패턴 값을 적용한다. 두 열은 필수이며 0 이상 유한 숫자만 허용한다.
 
@@ -108,11 +85,9 @@ bGuardableWindowOpen은 실제 Trace 구간과 프로필의 허용값을 따른�
 
 `UBossAttackAbility`는 서버에서 Pattern DA 값을 읽고 Dispatcher를 호출한다. 대상 Actor는 `ITerDamageable`을 구현해야 하며, 실제 캐릭터는 자신의 DamageReceiver로 요청을 위임한다.
 
-테스트 큐브는 `ITerDamageable`에서 새 CombatHit 요청의 고정 피해와 Perfect Guard 태그를 읽어 임시 HP를 계산한다. 레거시 `BossDamageEffect` 직접 테스트 경로도 당분간 유지한다.
 
-Perfect Guard GA가 유효한 방어 구간에 `Ter.Combat.State.PerfectGuard`를 부여하면 플레이어 DamageReceiver가 가드 가능 여부와 정면 판정을 확인한다. 테스트 큐브는 방향 판정 없이 같은 태그를 모의한다.
+Perfect Guard GA가 유효한 방어 구간에 `Ter.Combat.State.PerfectGuard`를 부여하면 플레이어 DamageReceiver가 가드 가능 여부와 정면 판정을 확인한다.
 
-에디터 검증은 `Ter.AI.AttackTrace`, `Ter.Boss.SheetImport`와 실제 패턴 큐브 테스트로 진행한다.
 ## 받는 부위와 비용
 
 피격은 AIHurtboxComponent의 단순 박스다. Crunch는 몸통·머리·좌우 상완/전완·좌우 다리의 8개 박스이며 상완과 전완은 같은 팔 Region을 공유한다. Get Hit Region(Hit)은 맞은 박스의 Region을 직접 읽는다. 적중 후 BoneName 조회, 부모 뼈 순회, PhysicsAsset 부위 판정은 하지 않는다. 부위별 피해 배율이나 별도 체력은 없다.
@@ -127,5 +102,3 @@ Perfect Guard GA가 유효한 방어 구간에 `Ter.Combat.State.PerfectGuard`�
 - 이동 충돌은 캡슐이 담당하고, 보스 캡슐 설정은 기존대로 유지하며 메시 충돌은 꺼 둔다.
 
 공격하지 않는 AI의 화면 밖 피격 박스는 기존 메시의 뼈 갱신 정책을 따른다. 모든 AI의 뼈를 상시 갱신하는 정책은 추가하지 않았다. 프레임 개선량은 측정하지 않았다.
-
-검증: TerGameEditor Win64 Development 빌드, Ter.AI.AttackTrace, Ter.Boss.MontageExecution 통과. 독립 팔 사이 빈 공간, 중복 차단, Box 크기·회전·오프셋·이동, 초기/최종 접촉, 취소, 뼈 갱신 복원을 검사한다. Boss 테스트는 실제 에디터 프레임이 진행되는 Automation RunTests Ter.Boss.MontageExecution 큐로 실행한다.

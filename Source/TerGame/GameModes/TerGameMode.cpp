@@ -10,6 +10,11 @@
 #include "GameModes/TerGameFlowTags.h"
 #include "GameModes/TerGameState.h"
 #include "GameModes/TerWorldSettings.h"
+#include "Engine/GameInstance.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
+#include "Player/TerPlayerState.h"
+#include "Save/TerSaveGameSubsystem.h"
 #include "System/TerAssetManager.h"
 #include "System/TerDeveloperSettings.h"
 #include "TerLogChannels.h"
@@ -47,6 +52,14 @@ void ATerGameMode::InitGameState()
 	{
 		ExperienceManager->CallOrRegister_OnExperienceLoaded(FOnTerExperienceLoaded::FDelegate::CreateUObject(this, &ThisClass::OnExperienceLoaded));
 	}
+}
+
+void ATerGameMode::PostLogin(APlayerController* NewPlayer)
+{
+	Super::PostLogin(NewPlayer);
+
+	RegisterSaveSectionBundle(NewPlayer ? NewPlayer->GetPlayerState<ATerPlayerState>() : nullptr);
+	TryStartGameplayRuntime();
 }
 
 void ATerGameMode::HandleMatchAssignmentIfNotExpectingOne()
@@ -148,13 +161,76 @@ void ATerGameMode::OnExperienceLoaded(const UTerExperienceDefinition* Experience
 	{
 		return;
 	}
+	LoadedExperience = Experience;
+	if (ATerGameState* TerGameState = GetGameState<ATerGameState>())
+	{
+		for (APlayerState* PlayerState : TerGameState->PlayerArray)
+		{
+			RegisterSaveSectionBundle(Cast<ATerPlayerState>(PlayerState));
+		}
+	}
+	TryStartGameplayRuntime();
+}
+
+void ATerGameMode::HandleSaveSectionBundleReady(ATerPlayerState* PlayerState)
+{
+	(void)PlayerState;
+	TryStartGameplayRuntime();
+}
+
+void ATerGameMode::RegisterSaveSectionBundle(ATerPlayerState* PlayerState)
+{
+	if (!PlayerState)
+	{
+		return;
+	}
+
+	PlayerState->OnSaveSectionBundleReady.RemoveAll(this);
+	PlayerState->OnSaveSectionBundleReady.AddUObject(this, &ThisClass::HandleSaveSectionBundleReady);
+}
+
+void ATerGameMode::TryStartGameplayRuntime()
+{
+	if (bGameplayRuntimeStarted || bSaveRuntimeFailureLatched || !HasAuthority() || !LoadedExperience || !GetWorld())
+	{
+		return;
+	}
+
+	if (LoadedExperience->bSupportsSaveRuntime)
+	{
+		ATerPlayerState* ReadyPlayerState = nullptr;
+		if (ATerGameState* TerGameState = GetGameState<ATerGameState>())
+		{
+			for (APlayerState* PlayerState : TerGameState->PlayerArray)
+			{
+				if (ATerPlayerState* TerPlayerState = Cast<ATerPlayerState>(PlayerState); TerPlayerState && TerPlayerState->IsSaveSectionBundleReady())
+				{
+					ReadyPlayerState = TerPlayerState;
+					break;
+				}
+			}
+		}
+		if (!ReadyPlayerState) return;
+
+		UGameInstance* GameInstance = GetGameInstance();
+		UTerSaveGameSubsystem* SaveSubsystem = GameInstance ? GameInstance->GetSubsystem<UTerSaveGameSubsystem>() : nullptr;
+		if (!SaveSubsystem || !SaveSubsystem->BeginRuntime(ReadyPlayerState))
+		{
+			bSaveRuntimeFailureLatched = true;
+			UE_LOG(LogTerExperience, Error, TEXT("EXPERIENCE: Save runtime could not open. Returning to the main menu."));
+			UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/Ter/Map/L_MainMenu")), true);
+			return;
+		}
+	}
+
+	bGameplayRuntimeStarted = true;
 
 	if (UTerGamePhaseSubsystem* PhaseSubsystem = GetWorld()->GetSubsystem<UTerGamePhaseSubsystem>())
 	{
-		PhaseSubsystem->SetExperiencePhaseAbilities(Experience->PhaseAbilities);
-		if (Experience->InitialPhaseAbility)
+		PhaseSubsystem->SetExperiencePhaseAbilities(LoadedExperience->PhaseAbilities);
+		if (LoadedExperience->InitialPhaseAbility)
 		{
-			PhaseSubsystem->StartPhase(Experience->InitialPhaseAbility);
+			PhaseSubsystem->StartPhase(LoadedExperience->InitialPhaseAbility);
 			return;
 		}
 	}
@@ -162,7 +238,7 @@ void ATerGameMode::OnExperienceLoaded(const UTerExperienceDefinition* Experience
 	// Temporary compatibility path while existing Experiences still use DA_TerPhase_* assets.
 	if (UTerGameFlowSubsystem* FlowSubsystem = GetWorld()->GetSubsystem<UTerGameFlowSubsystem>())
 	{
-		FlowSubsystem->SetExperiencePhaseDefinitions(Experience->PhaseDefinitions);
+		FlowSubsystem->SetExperiencePhaseDefinitions(LoadedExperience->PhaseDefinitions);
 		FlowSubsystem->TryStartPhase(TerGameTags::GamePhase_Ter_WaitingForPlayers);
 	}
 }

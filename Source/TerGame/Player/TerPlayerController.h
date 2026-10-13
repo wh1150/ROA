@@ -6,12 +6,13 @@
 #include "TerPlayerController.generated.h"
 
 class UAbilitySystemComponent;
-class UTerAbilitySystemComponent;
+class UTerPlayerAbilitySystemComponent;
 class UTerInputConfig;
 class UTerLockOnComponent;
 class UTerTargetInfoWidget;
 class UUserWidget;
 class ATerSuget;
+struct FInputActionValue;
 
 /**
  * Ter PlayerController. Registers the input config mappings per possession and
@@ -30,7 +31,7 @@ public:
 	//~End of IAbilitySystemInterface
 
 	UFUNCTION(BlueprintPure, Category="Ter|AbilitySystem")
-	UTerAbilitySystemComponent* GetTerAbilitySystemComponent() const;
+	UTerPlayerAbilitySystemComponent* GetTerAbilitySystemComponent() const;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Companion")
 	ATerSuget* GetActiveSuget() const { return ActiveSuget; }
@@ -83,6 +84,8 @@ private:
 	void Input_AbilityInputTagReleased(FGameplayTag InputTag);
 	void Input_LockOn();
 	void Input_Scan();
+	void Input_InteractionWheel(const FInputActionValue& Value);
+	void Input_QuickBarSlot(int32 SlotIndex);
 
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
 	TObjectPtr<const UTerInputConfig> InputConfig;
