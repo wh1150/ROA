@@ -1,0 +1,66 @@
+#pragma once
+
+#include "Combat/Damage/TerDamageTypes.h"
+#include "Components/ActorComponent.h"
+#include "TerDamageReceiverComponent.generated.h"
+
+class UAbilitySystemComponent;
+class UTerCharacterAttributeSet;
+class UTerCombatComponent;
+class UTerPoiseComponent;
+struct FGameplayEffectSpec;
+struct FTerCombatHitData;
+struct FTerGameplayEffectContext;
+
+/** Executes the common GAS damage bridge and delegates target-specific resolution to subclasses. */
+UCLASS(Abstract, ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
+class TERGAME_API UTerDamageReceiverComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UTerDamageReceiverComponent();
+
+	virtual void InitializeWithAbilitySystem(UAbilitySystemComponent* InAbilitySystemComponent);
+	virtual void UninitializeFromAbilitySystem();
+
+	/** Executes and resolves recognized combat-hit specs on authority. */
+	bool ReceiveCombatHit(const FTerCombatHitRequest& Request);
+
+protected:
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	virtual bool ResolveCombatHit(
+		const FTerCombatHitRequest& Request,
+		const FTerGameplayEffectContext& EffectContext,
+		const FTerCombatHitData& CombatHitData,
+		float IncomingDamage)
+		PURE_VIRTUAL(UTerDamageReceiverComponent::ResolveCombatHit, return false;);
+
+	UAbilitySystemComponent* GetInitializedAbilitySystem() const { return AbilitySystemComponent.Get(); }
+	UTerPoiseComponent* GetPoiseComponent() const { return PoiseComponent.Get(); }
+	bool IsSourceInGuardArc(const FTerGameplayEffectContext& EffectContext) const;
+	void ApplyHealthDamage(float HealthDamage, FTerDamageResolution& OutResolution) const;
+	void NotifyCombatResolved(
+		const FTerGameplayEffectContext& EffectContext,
+		const FTerCombatHitData& CombatHitData,
+		const FTerDamageResolution& Resolution) const;
+
+private:
+	struct FPendingDamageExecution
+	{
+		FGameplayEffectContextHandle EffectContext;
+		float IncomingDamage = 0.0f;
+		bool bExecuted = false;
+	};
+
+	void HandleIncomingDamageExecuted(const FGameplayEffectSpec& DamageSpec, float IncomingDamage);
+	const FTerGameplayEffectContext* GetGameplayEffectContext(const FTerCombatHitRequest& Request) const;
+
+	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
+	TWeakObjectPtr<UTerCharacterAttributeSet> CharacterAttributes;
+	TWeakObjectPtr<UTerPoiseComponent> PoiseComponent;
+	TWeakObjectPtr<UTerCombatComponent> CombatComponent;
+	FDelegateHandle IncomingDamageDelegateHandle;
+	TArray<FPendingDamageExecution*> PendingDamageExecutions;
+};

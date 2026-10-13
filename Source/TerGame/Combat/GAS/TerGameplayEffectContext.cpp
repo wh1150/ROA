@@ -1,0 +1,98 @@
+#include "Combat/GAS/TerGameplayEffectContext.h"
+
+bool FTerCombatHitData::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
+{
+	Ar << HitId;
+	bool bDirectionSuccess = false;
+	AttackDirection.NetSerialize(Ar, Map, bDirectionSuccess);
+
+	uint8 GuardableBit = bCanBeGuarded ? 1 : 0;
+	Ar.SerializeBits(&GuardableBit, 1);
+	if (Ar.IsLoading())
+	{
+		bCanBeGuarded = GuardableBit != 0;
+	}
+
+	bOutSuccess = bDirectionSuccess;
+	return true;
+}
+
+void FTerCombatHitData::SetAttackDirection(const FVector& InAttackDirection)
+{
+	AttackDirection = InAttackDirection.GetSafeNormal();
+}
+
+UScriptStruct* FTerGameplayEffectContext::GetScriptStruct() const
+{
+	return StaticStruct();
+}
+
+FGameplayEffectContext* FTerGameplayEffectContext::Duplicate() const
+{
+	FTerGameplayEffectContext* NewContext = new FTerGameplayEffectContext();
+	*NewContext = *this;
+	if (const FHitResult* ExistingHitResult = GetHitResult())
+	{
+		NewContext->AddHitResult(*ExistingHitResult, true);
+	}
+	return NewContext;
+}
+
+bool FTerGameplayEffectContext::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
+{
+	bool bParentSuccess = false;
+	FGameplayEffectContext::NetSerialize(Ar, Map, bParentSuccess);
+
+	uint8 HasCombatHitDataBit = bHasCombatHitData ? 1 : 0;
+	Ar.SerializeBits(&HasCombatHitDataBit, 1);
+	if (Ar.IsLoading())
+	{
+		bHasCombatHitData = HasCombatHitDataBit != 0;
+		if (!bHasCombatHitData)
+		{
+			CombatHitData = FTerCombatHitData();
+		}
+	}
+
+	bool bCombatHitDataSuccess = true;
+	if (bHasCombatHitData)
+	{
+		CombatHitData.NetSerialize(Ar, Map, bCombatHitDataSuccess);
+	}
+
+	bOutSuccess = bParentSuccess && bCombatHitDataSuccess;
+	return true;
+}
+
+void FTerGameplayEffectContext::SetCombatHitData(const FTerCombatHitData& InCombatHitData)
+{
+	CombatHitData = InCombatHitData;
+	bHasCombatHitData = true;
+}
+
+void FTerGameplayEffectContext::ClearCombatHitData()
+{
+	CombatHitData = FTerCombatHitData();
+	bHasCombatHitData = false;
+}
+
+const FTerCombatHitData* FTerGameplayEffectContext::GetCombatHitData() const
+{
+	return bHasCombatHitData ? &CombatHitData : nullptr;
+}
+
+FTerGameplayEffectContext* FTerGameplayEffectContext::Extract(FGameplayEffectContextHandle& Handle)
+{
+	FGameplayEffectContext* Context = Handle.Get();
+	return Context && Context->GetScriptStruct()->IsChildOf(StaticStruct())
+		? static_cast<FTerGameplayEffectContext*>(Context)
+		: nullptr;
+}
+
+const FTerGameplayEffectContext* FTerGameplayEffectContext::Extract(const FGameplayEffectContextHandle& Handle)
+{
+	const FGameplayEffectContext* Context = Handle.Get();
+	return Context && Context->GetScriptStruct()->IsChildOf(StaticStruct())
+		? static_cast<const FTerGameplayEffectContext*>(Context)
+		: nullptr;
+}

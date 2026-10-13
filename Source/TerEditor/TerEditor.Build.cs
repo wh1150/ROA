@@ -20,9 +20,16 @@ public class TerEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"EditorFramework",
+			"DataValidation",
+			"GeometryCore",
+			"GeometryFramework",
+			"ImageCore",
+			"ImageWrapper",
+			"PCG",
 			"GameplayTags",
 			"UnrealEd",
 			"GameplayAbilities",
+			"MotionWarping",
 			"Projects",
 			"Slate",
 			"SlateCore",
@@ -33,6 +40,7 @@ public class TerEditor : ModuleRules
 			"InputCore",
 			"Sequencer",
 			"SequencerCore",
+			"CurveEditor",
 			"MovieScene",
 			"LevelSequence"
 		});

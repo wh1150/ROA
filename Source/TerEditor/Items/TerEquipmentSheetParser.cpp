@@ -9,7 +9,7 @@
 
 #include "Engine/DataTable.h"
 
-namespace
+namespace TerEquipmentSheetParser
 {
 	constexpr TCHAR ParserName[] = TEXT("TerEquipmentSheetParser");
 	const FString RowNameHeader = TEXT("RowName");
@@ -31,11 +31,11 @@ namespace
 bool UTerEquipmentSheetParser::OnParseComplete(FString& OutError)
 {
 	SheetValidation::FParseReport Report;
-	SheetDataTableUtils::LogHeaders(ParserName, Headers);
+	SheetDataTableUtils::LogHeaders(TerEquipmentSheetParser::ParserName, Headers);
 
 	FString TargetTableError;
 	if (!SheetDataTableUtils::ValidateTargetTable(
-		ParserName,
+		TerEquipmentSheetParser::ParserName,
 		TargetTable,
 		FTerEquipmentRow::StaticStruct(),
 		TargetTableError))
@@ -44,19 +44,19 @@ bool UTerEquipmentSheetParser::OnParseComplete(FString& OutError)
 		return false;
 	}
 
-	SheetValidation::ValidateRequiredHeaders(Headers, { RowNameHeader }, &Report);
+	SheetValidation::ValidateRequiredHeaders(Headers, {TerEquipmentSheetParser::RowNameHeader }, &Report);
 
 	TMap<FName, FTerEquipmentRow> ParsedEquipmentRows;
 	for (int32 RowIndex = 0; RowIndex < ParsedRows.Num(); ++RowIndex)
 	{
 		const TMap<FString, FString>& RowData = ParsedRows[RowIndex];
-		if (IsCompletelyEmptyRow(RowData))
+		if (TerEquipmentSheetParser::IsCompletelyEmptyRow(RowData))
 		{
 			continue;
 		}
 
 		SheetValidation::FSheetRowReader Reader(RowData, RowIndex, Report);
-		const FName RowName = Reader.GetRequiredName(RowNameHeader);
+		const FName RowName = Reader.GetRequiredName(TerEquipmentSheetParser::RowNameHeader);
 
 		if (!RowName.IsNone() && ParsedEquipmentRows.Contains(RowName))
 		{
@@ -65,7 +65,7 @@ bool UTerEquipmentSheetParser::OnParseComplete(FString& OutError)
 				TEXT("중복된 RowName입니다."),
 				RowIndex,
 				RowName,
-				RowNameHeader,
+				TerEquipmentSheetParser::RowNameHeader,
 				RowName.ToString());
 		}
 
@@ -85,7 +85,7 @@ bool UTerEquipmentSheetParser::OnParseComplete(FString& OutError)
 			TEXT("유효한 장비 행이 없습니다."));
 	}
 
-	if (!SheetValidation::FinalizeParseReport(ParserName, Report, OutError))
+	if (!SheetValidation::FinalizeParseReport(TerEquipmentSheetParser::ParserName, Report, OutError))
 	{
 		return false;
 	}

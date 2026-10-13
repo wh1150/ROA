@@ -1,0 +1,78 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameplayEffectTypes.h"
+#include "TerDamageTypes.generated.h"
+
+/** Defensive branch selected while resolving one damage request. */
+UENUM(BlueprintType)
+enum class ETerDamageDefenseResult : uint8
+{
+	None,
+	PerfectGuard,
+	Guarded,
+	GuardBroken
+};
+
+/**
+ * Synchronous, non-persistent specs that make up one confirmed combat hit.
+ * Each spec carries the shared FTerGameplayEffectContext and its combat-hit payload.
+ */
+USTRUCT()
+struct TERGAME_API FTerCombatHitRequest
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	FGameplayEffectSpecHandle DamageSpec;
+
+	UPROPERTY(Transient)
+	FGameplayEffectSpecHandle PoiseDamageSpec;
+
+	UPROPERTY(Transient)
+	FGameplayEffectSpecHandle ArmorDamageSpec;
+
+	UPROPERTY(Transient)
+	FGameplayEffectSpecHandle KnockbackSpec;
+};
+
+/** Facts produced by the receiver after resolving one FTerCombatHitRequest. */
+USTRUCT()
+struct TERGAME_API FTerDamageResolution
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	ETerDamageDefenseResult DefenseResult = ETerDamageDefenseResult::None;
+
+	/** Final amount applied to Health. */
+	UPROPERTY(Transient)
+	float HealthDamage = 0.0f;
+
+	/** Final amount absorbed by the player's regenerative armor. */
+	UPROPERTY(Transient)
+	float RegenerativeArmorDamage = 0.0f;
+
+	/** Final amount accepted by the Poise component after its mitigation rules. */
+	UPROPERTY(Transient)
+	float PoiseDamage = 0.0f;
+
+	/** Incoming strength before guard suppression or Poise mitigation, used for guard presentation. */
+	UPROPERTY(Transient)
+	float IncomingPoiseDamage = 0.0f;
+
+	UPROPERTY(Transient)
+	bool bPoiseBroken = false;
+
+	/** How far Poise would have dropped below zero on a break; selects the Poise break reaction size. */
+	UPROPERTY(Transient)
+	float PoiseBreakOverflow = 0.0f;
+
+	/** True when all monster armor types are depleted by this resolution. */
+	UPROPERTY(Transient)
+	bool bArmorDepleted = false;
+
+	/** Combat flow gives this priority over every other reaction flag. */
+	UPROPERTY(Transient)
+	bool bKilled = false;
+};

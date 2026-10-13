@@ -1,0 +1,36 @@
+{
+	"schemaVersion": 9,
+	"executionMode": "Dialogue",
+	"dialogueId": "UITestNested",
+	"entryNodeId": "Nested.Entry",
+	"presentation":
+	{
+	},
+	"nodes": [
+		{
+			"nodeId": "Nested.Entry",
+			"type": "Entry",
+			"next": "Nested.Line"
+		},
+		{
+			"nodeId": "Nested.Line",
+			"type": "Line",
+			"speakerId": "UITestNestedGuide",
+			"text":
+			{
+				"textId": "UITest.Nested.Line",
+				"source": "두 번째 깊이의 서브 다이얼로그입니다. End로 첫 번째 서브 다이얼로그에 복귀합니다."
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Manual",
+			"next": "Nested.End"
+		},
+		{
+			"nodeId": "Nested.End",
+			"type": "End"
+		}
+	]
+}

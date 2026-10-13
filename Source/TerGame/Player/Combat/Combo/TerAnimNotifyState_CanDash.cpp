@@ -13,7 +13,7 @@ void UTerAnimNotifyState_CanDash::NotifyBegin(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference)
 {
 	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
-	if (UTerComboComponent* Combo = Owner ? Owner->FindComponentByClass<UTerComboComponent>() : nullptr)
+	if (UTerComboComponent* Combo = UTerComboComponent::FindActiveCombo(Owner))
 	{
 		Combo->BeginDashWindow(this);
 	}
@@ -23,7 +23,7 @@ void UTerAnimNotifyState_CanDash::NotifyEnd(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
 	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
-	if (UTerComboComponent* Combo = Owner ? Owner->FindComponentByClass<UTerComboComponent>() : nullptr)
+	if (UTerComboComponent* Combo = UTerComboComponent::FindActiveCombo(Owner))
 	{
 		Combo->EndDashWindow(this);
 	}

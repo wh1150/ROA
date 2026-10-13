@@ -22,6 +22,7 @@ public class TerGame : ModuleRules
 				"GameplayTags",
 				"GameplayAbilities",
 				"GameplayTasks",
+				"NiagaraAnimNotifies",
 				"EnhancedInput",
                 "GameFeatures",
                 "CommonLoadingScreen",
@@ -63,6 +64,8 @@ public class TerGame : ModuleRules
 				"ModularGameplayActors",
 				"Niagara",
 				"RenderCore",
+				"GeometryCore",
+				"GeometryFramework",
 			}
 		);
 

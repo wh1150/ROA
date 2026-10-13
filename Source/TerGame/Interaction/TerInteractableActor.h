@@ -1,0 +1,48 @@
+#pragma once
+
+#include "GameFramework/Actor.h"
+#include "Interaction/TerInteractable.h"
+#include "TerInteractableActor.generated.h"
+
+class UBoxComponent;
+class UTerInteractionAction;
+class UTerScannableComponent;
+
+UCLASS(Abstract, Blueprintable)
+class TERGAME_API ATerInteractableActor : public AActor, public ITerInteractable
+{
+	GENERATED_BODY()
+
+public:
+	ATerInteractableActor();
+
+	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void BeginPlay() override;
+
+	virtual bool CanInteract_Implementation(const ATerCharacter* Interactor) const override;
+	virtual void GetInteractionOptions_Implementation(const ATerCharacter* Interactor, TArray<FTerInteractionOption>& OutOptions) const override;
+	virtual bool ExecuteInteractionOption_Implementation(ATerCharacter* Interactor, const FTerInteractionOption& Option) override;
+
+protected:
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Interaction")
+	TObjectPtr<UBoxComponent> InteractionBounds;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Scan")
+	TObjectPtr<UTerScannableComponent> ScannableComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction")
+	FText DisplayNameText;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction", meta=(MultiLine="true"))
+	FText DescriptionText;
+
+	/** Stable authored identifier reserved for persistence in a later slice. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction")
+	FName InteractionId;
+
+	UPROPERTY(EditAnywhere, Instanced, BlueprintReadOnly, Category="Ter|Interaction")
+	TArray<TObjectPtr<UTerInteractionAction>> Actions;
+
+private:
+	void SyncScannableInfo();
+};

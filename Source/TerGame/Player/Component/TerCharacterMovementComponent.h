@@ -1,6 +1,6 @@
 #pragma once
 
-#include "GameFramework/CharacterMovementComponent.h"
+#include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "GameplayTagContainer.h"
 #include "TerCharacterMovementComponent.generated.h"
 
@@ -8,6 +8,7 @@ class UCurveFloat;
 class UEnhancedInputComponent;
 class UInputAction;
 class UTerCharacterMovementProfile;
+class UTerMovementModifierSet;
 struct FTerDirectionalSpeeds;
 
 UENUM(BlueprintType)
@@ -50,7 +51,7 @@ struct TERGAME_API FTerLocomotionInputState
 
 /** Applies the GASP locomotion policy before CharacterMovement consumes input. */
 UCLASS()
-class TERGAME_API UTerCharacterMovementComponent : public UCharacterMovementComponent
+class TERGAME_API UTerCharacterMovementComponent : public UTerGroundingCharacterMovementComponent
 {
 	GENERATED_BODY()
 
@@ -70,6 +71,14 @@ public:
 	void SetAimRequested(bool bRequested);
 	void BeginAttackRotation() { bAttackRotationAllowed = true; }
 	void EndAttackRotation() { bAttackRotationAllowed = false; }
+	void BeginAttackRotationWindow() { bAttackRotationWindowActive = true; }
+	void EndAttackRotationWindow() { bAttackRotationWindowActive = false; }
+	/** Guard forces the walk gait and faces the control rotation (lock-on target or camera). */
+	void SetGuardMovement(bool bEnabled) { bGuardMovement = bEnabled; }
+
+	/** True while guarding (including guard stun); the AnimBP uses it for the shared guard blend space. */
+	UFUNCTION(BlueprintPure, Category="Ter|Locomotion", meta=(BlueprintThreadSafe))
+	bool IsGuardMovement() const { return bGuardMovement; }
 	bool StartDash(const FVector& Direction, float Speed, float Duration, const UCurveFloat* SpeedCurve);
 	void EndDash(bool bRequestSprint);
 
@@ -98,6 +107,9 @@ public:
 	virtual float GetMaxSpeed() const override;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Locomotion")
+	bool ShouldBlockMovementInput() const;
+
+	UFUNCTION(BlueprintPure, Category="Ter|Locomotion")
 	ETerLocomotionGait GetLocomotionGait() const { return Gait; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Locomotion")
@@ -110,6 +122,7 @@ public:
 	void ClearStateTags();
 
 protected:
+	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType,
 		FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration) override;
@@ -125,6 +138,9 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Locomotion")
 	TObjectPtr<UTerCharacterMovementProfile> LocomotionData;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Locomotion")
+	TObjectPtr<UTerMovementModifierSet> MovementModifierSet;
 
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Locomotion")
 	ETerMovementStickMode MovementStickMode = ETerMovementStickMode::FixedSpeedSingleGait;
@@ -156,6 +172,8 @@ private:
 	int32 UsedDashCharges = 0;
 	float DashRechargeTimeRemaining = 0.0f;
 	bool bAttackRotationAllowed = false;
+	bool bAttackRotationWindowActive = false;
+	bool bGuardMovement = false;
 	FVector DashDirection = FVector::ZeroVector;
 	FVector2D DashLocalDirection = FVector2D::ZeroVector;
 	float DashBaseSpeed = 0.0f;

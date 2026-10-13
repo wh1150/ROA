@@ -6,6 +6,7 @@
 #include "MovieSceneSection.h"
 #include "Channels/MovieSceneChannelData.h"
 #include "Channels/MovieSceneChannelTraits.h"
+#include "Channels/MovieSceneFloatChannel.h"
 #include "Widgets/SCompoundWidget.h"
 #include "UObject/GCObject.h"
 #include "Widgets/Input/SSlider.h"
@@ -27,6 +28,15 @@ struct FTerSugetPoseValue
     // --- 이 키에서 다음 키로 이동할 때 사용하는 보간.
     UPROPERTY(EditAnywhere, Category = "Face")
     ETerSugetFaceBlend Blend = ETerSugetFaceBlend::Smooth;
+
+    // --- 전환 커브 에셋은 키 이동·복제·Undo 후에도 원본 애니메이션과 함께 유지한다.
+    UPROPERTY(EditAnywhere, Category = "Face",
+        meta = (EditCondition = "Blend == ETerSugetFaceBlend::Curve", EditConditionHides))
+    TObjectPtr<UCurveFloat> TransitionCurve;
+
+    // --- 키별 전환 커브는 값으로 보관하여 키 복제·이동·Undo에 함께 따라간다.
+    UPROPERTY()
+    FRichCurve TransitionBlend;
 
     // --- 구조체 키 속성 창에는 UObject 소유자가 없으므로 목록 원천을 직접 보관한다.
     UPROPERTY()
@@ -103,6 +113,10 @@ class UTerSugetPoseSection : public UMovieSceneSection
     UPROPERTY()
     FTerSugetPoseChannel Poses;
 
+    // --- 기본 커브 에디터가 직접 편집하는 Center X/Y, HalfSize X/Y, Rotation 채널.
+    UPROPERTY()
+    FMovieSceneFloatChannel Motion[5];
+
     UPROPERTY()
     TObjectPtr<UTerSugetFaceAnimation> Source;
 
@@ -174,8 +188,24 @@ class STerSugetFaceSequencer final : public SCompoundWidget, public FGCObject
     void DataChanged(EMovieSceneDataChangeType Type);
     void ObjectModified(UObject* Object);
 
+    // --- 포즈 키 하나를 선택하면 다음 키까지의 정규화 전환 커브를 표시한다.
+    void TransitionSelectionChanged();
+    void SelectTransitionKey(UTerSugetPoseSection* Section, FKeyHandle Key);
+    void RefreshTransitionCurve();
+    void TransitionCurveChanged();
+    FReply FitTransitionCurve();
+    FText TransitionCurveText() const;
+    int32 TransitionWidgetIndex() const;
+
     // --- Sequencer는 작업 UI, Sequence는 임시 시퀀스, Animation은 실제 저장 에셋이다.
     TSharedPtr<ISequencer> Sequencer;
+    TSharedPtr<class FCurveEditor> CurveEditor;
+    TSharedPtr<class SCurveEditorPanel> CurvePanel;
+    TWeakObjectPtr<UTerSugetPoseSection> TransitionSection;
+    FKeyHandle TransitionKey;
+    FRichCurve EditingTransition;
+    FString TransitionLabel;
+    bool bEditingTransition = false;
     TObjectPtr<ULevelSequence> Sequence;
     TObjectPtr<UTerSugetFaceAnimation> Animation;
     FSimpleDelegate OnChanged;

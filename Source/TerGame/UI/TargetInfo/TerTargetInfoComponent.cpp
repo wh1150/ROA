@@ -3,6 +3,7 @@
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "GameFramework/Character.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkinWeightVertexBuffer.h"
 
@@ -43,6 +44,18 @@ void UTerTargetInfoComponent::SetHealth(float NewHealth, float NewMaxHealth)
 TArray<UMeshComponent*> UTerTargetInfoComponent::GetTrackedMeshes() const
 {
     TArray<UMeshComponent*> Meshes;
+    if (TrackedMeshes.IsEmpty())
+    {
+        if (const ACharacter* Character = Cast<ACharacter>(GetOwner()))
+        {
+            if (UMeshComponent* Mesh = Character->GetMesh())
+            {
+                Meshes.Add(Mesh);
+            }
+        }
+        return Meshes;
+    }
+
     for (const FComponentReference& Reference : TrackedMeshes)
     {
         UMeshComponent* Mesh = Cast<UMeshComponent>(Reference.GetComponent(GetOwner()));
@@ -303,6 +316,12 @@ bool UTerTargetInfoComponent::GetArmorWorldBounds(int32 ArmorIndex, FVector& Min
     ArmorBoundsCaches.SetNum(ArmorBindings.Num());
     const FTerTargetArmorBinding& Armor = ArmorBindings[ArmorIndex];
     FTerArmorBoundsCache& Cache = ArmorBoundsCaches[ArmorIndex];
+    if (Armor.StartSocket.IsNone() && Armor.EndSocket.IsNone())
+    {
+        Cache.Error.Reset();
+        Cache.Asset.Reset();
+        return GetWorldBounds(Min, Max);
+    }
     USkeletalMeshComponent* Mesh = GetArmorSocketMesh();
     if (!Mesh || !Mesh->GetSkeletalMeshAsset() || Mesh->GetOwner() != GetOwner()
         || !Mesh->IsRegistered() || !Mesh->IsVisible() || Mesh->bHiddenInGame

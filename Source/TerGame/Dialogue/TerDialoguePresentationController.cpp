@@ -68,6 +68,7 @@ void UTerDialoguePresentationController::UnbindRunner()
 		Runner->OnPresentationInvalidated.RemoveDynamic(this, &ThisClass::HandleInvalidated);
 	}
 	Runner = nullptr;
+	LastLine = FTerDialogueLineViewData();
 }
 
 void UTerDialoguePresentationController::Detach()
@@ -123,6 +124,8 @@ void UTerDialoguePresentationController::HandleLine(const FTerDialogueLineViewDa
 	Presentation.Phase = ETerDialoguePresentationPhase::Line;
 	Presentation.PresentationId = Copy.PresentationId;
 	Presentation.Line = Copy;
+	LastLine = Copy;
+	LastLineSessionGeneration = Runner->GetSessionGeneration();
 	PlainText = Copy.Content.ToString();
 	const auto Iterator = FBreakIterator::CreateCharacterBoundaryIterator();
 	Iterator->SetString(PlainText); Iterator->ResetToBeginning();
@@ -159,11 +162,14 @@ void UTerDialoguePresentationController::HandleChoices(const FTerDialogueChoiceS
 	Presentation.Phase = ETerDialoguePresentationPhase::Choices;
 	Presentation.PresentationId = Copy.PresentationId;
 	Presentation.Choices = Copy;
+	Presentation.Line = LastLineSessionGeneration == Runner->GetSessionGeneration() ? LastLine : FTerDialogueLineViewData();
 	NotifyChanged();
 }
 
 void UTerDialoguePresentationController::HandleInvalidated(const FGuid Id)
 {
+	if (Runner && (Runner->GetState() == ETerDialogueRunnerState::Completed || Runner->GetState() == ETerDialogueRunnerState::Stopped || Runner->GetState() == ETerDialogueRunnerState::Failed))
+	{ LastLine = FTerDialogueLineViewData(); }
 	if (Presentation.PresentationId == Id) { ResetPresentation(true); }
 }
 

@@ -9,13 +9,25 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "Player/Data/TerCharacterMovementProfile.h"
+#include "Player/Data/TerMovementModifierSet.h"
 #include "Player/TerPlayerTags.h"
 #include "System/TerUtilLibrary.h"
+#include "TerLogChannels.h"
 #include "UObject/UObjectGlobals.h"
 
 const UTerCharacterMovementProfile* UTerCharacterMovementComponent::GetLocomotionData() const
 {
 	return LocomotionData ? LocomotionData.Get() : GetDefault<UTerCharacterMovementProfile>();
+}
+
+void UTerCharacterMovementComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	if (!MovementModifierSet)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Movement modifier set is not configured on '%s'; tag-driven speed multiplier defaults to 1.0."),
+			*GetNameSafe(GetOwner()));
+	}
 }
 
 void UTerCharacterMovementComponent::InitializeLocomotion(UEnhancedInputComponent* InputComponent,
@@ -169,7 +181,28 @@ float UTerCharacterMovementComponent::GetDashProgress() const
 
 float UTerCharacterMovementComponent::GetMaxSpeed() const
 {
-	return bIsDashing && DashTimeRemaining > 0.0f && IsMovingOnGround() ? DashSpeed : Super::GetMaxSpeed();
+	if (bIsDashing && DashTimeRemaining > 0.0f && IsMovingOnGround())
+	{
+		return DashSpeed;
+	}
+
+	if (!MovementModifierSet)
+	{
+		return Super::GetMaxSpeed();
+	}
+	const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
+	const float SpeedMultiplier = MovementModifierSet->CalculateSpeedMultiplier(AbilitySystem);
+	return Super::GetMaxSpeed() * SpeedMultiplier;
+}
+
+bool UTerCharacterMovementComponent::ShouldBlockMovementInput() const
+{
+	if (!MovementModifierSet)
+	{
+		return false;
+	}
+	const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
+	return MovementModifierSet->ShouldBlockMovementInput(AbilitySystem);
 }
 
 void UTerCharacterMovementComponent::CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration)
@@ -247,7 +280,9 @@ void UTerCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 	if (LocomotionInputComponent.IsValid() && HasValidData() && !ShouldSkipUpdate(DeltaTime))
 	{
 		UpdateLocomotion(CharacterOwner->GetPendingMovementInputVector());
-		if (bAttackRotationAllowed && !bIsDashing)
+		const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
+		const bool bIsCharging = AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Charge);
+		if ((bAttackRotationAllowed || bAttackRotationWindowActive || bIsCharging) && !bIsDashing)
 		{
 			FRotator Rotation = UpdatedComponent->GetComponentRotation();
 			Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, CharacterOwner->GetControlRotation().Yaw,
@@ -264,10 +299,13 @@ void UTerCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 
 void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInput)
 {
-	bUseControllerDesiredRotation = LocomotionInputState.bWantsToStrafe || LocomotionInputState.bWantsToAim;
+	bUseControllerDesiredRotation = LocomotionInputState.bWantsToStrafe || LocomotionInputState.bWantsToAim || bGuardMovement;
 	bOrientRotationToMovement = !bUseControllerDesiredRotation;
 	const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
-	if (bIsDashing || (AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Attack)))
+	if (bIsDashing || (AbilitySystem &&
+		(AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Attack) ||
+		 AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_ChargeInput) ||
+		 AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Charge))))
 	{
 		bUseControllerDesiredRotation = false;
 		bOrientRotationToMovement = false;
@@ -301,6 +339,10 @@ void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInpu
 
 ETerLocomotionGait UTerCharacterMovementComponent::CalculateDesiredGait(const FVector& PendingInput) const
 {
+	if (bGuardMovement)
+	{
+		return ETerLocomotionGait::Walk;
+	}
 	const UEnhancedInputComponent* InputComponent = LocomotionInputComponent.Get();
 	const bool bSingleGait = MovementStickMode == ETerMovementStickMode::FixedSpeedSingleGait ||
 		MovementStickMode == ETerMovementStickMode::VariableSpeedSingleGait;

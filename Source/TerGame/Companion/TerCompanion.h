@@ -81,6 +81,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Companion")
 	TObjectPtr<UTerCompanionMovementComponent> CompanionMovement;
 
+	UPROPERTY(EditAnywhere, Category="Ter|Companion", meta=(ClampMin="0.0"))
+	float AwarenessRadius = 2000.0f;
+
 private:
 	UFUNCTION()
 	void HandleAwarenessBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
@@ -89,9 +92,6 @@ private:
 	void EvaluateBehaviorRequests();
 	void CheckPendingInterestSources();
 	void ChangeActiveBehavior(const FTerCompanionBehaviorRequest& NewRequest);
-
-	UPROPERTY(EditAnywhere, Category="Ter|Companion", meta=(ClampMin="0.0"))
-	float AwarenessRadius = 2000.0f;
 
 	UPROPERTY(EditInstanceOnly, Category="Ter|Companion")
 	TWeakObjectPtr<AActor> CompanionLeader;

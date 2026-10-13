@@ -1,13 +1,22 @@
 #pragma once
 
 #include "AbilitySystem/TerGameplayAbility.h"
+#include "Engine/HitResult.h"
+#include "Animation/AnimEnums.h"
 #include "Engine/TimerHandle.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerGameplayAbility_Attack.generated.h"
 
 class UTerComboComponent;
+class UTerAttackTraceComponent;
+class UTerAttackMotionData;
+class UAbilityTask_WaitDelay;
+class UAbilityTask_ApplyRootMotionConstantForce;
+class UAnimInstance;
+class UTerAnimNotifyState_AttackMovement;
 
+/** Ground-only combo attacks. */
 UCLASS(Abstract)
 class TERGAME_API UTerGameplayAbility_Attack : public UTerGameplayAbility
 {
@@ -15,6 +24,9 @@ class TERGAME_API UTerGameplayAbility_Attack : public UTerGameplayAbility
 
 public:
 	UTerGameplayAbility_Attack();
+
+	void BeginAttackMovement(const UTerAnimNotifyState_AttackMovement* Source, float TotalDuration);
+	void EndAttackMovement(const UTerAnimNotifyState_AttackMovement* Source);
 
 	virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle,
 		const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTagContainer* SourceTags = nullptr,
@@ -33,9 +45,25 @@ protected:
 	ETerAttackInput AttackInput = ETerAttackInput::Weak;
 
 private:
+	void ResolveArmorDamage(const FGameplayTag& AttackTag);
+
+	UFUNCTION()
+	void HandleAttackTraceHit(const FHitResult& HitResult);
+
 	void OnTransitionReady();
 	void OnCanMove();
 	void CheckMontageEnd();
+	void PlayAttackMontage();
+	void RestoreChargeRootMotion();
+
+	UFUNCTION()
+	void OnChargeInputAccepted();
+
+	UFUNCTION()
+	void OnChargeCompleted();
+
+	UFUNCTION()
+	void OnChargeReleased(float TimeHeld);
 
 	UFUNCTION()
 	void OnMontageCompleted();
@@ -44,6 +72,28 @@ private:
 	void OnMontageCancelled();
 
 	TWeakObjectPtr<UTerComboComponent> ActiveCombo;
+	TWeakObjectPtr<UTerAttackTraceComponent> ActiveTrace;
+	TWeakObjectPtr<const UTerAttackMotionData> ActiveAttackData;
+	TWeakObjectPtr<UAnimInstance> ChargeAnimInstance;
+	TWeakObjectPtr<const UTerAnimNotifyState_AttackMovement> ActiveMovementWindow;
+	TWeakObjectPtr<UAnimInstance> MovementAnimInstance;
+	TEnumAsByte<ERootMotionMode::Type> PreviousMovementRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
+	TEnumAsByte<ERootMotionMode::Type> PreviousChargeRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
+
+	UPROPERTY()
+	TObjectPtr<UAbilityTask_WaitDelay> ChargeDelayTask;
+
+	UPROPERTY()
+	TObjectPtr<UAbilityTask_ApplyRootMotionConstantForce> AttackMovementTask;
+
+	double ChargeInputStartTime = 0.0;
+	double ChargeStartTime = 0.0;
 	FTimerHandle MontageEndTimer;
 	ETerEquipmentSlot ActiveEquipmentSlot = ETerEquipmentSlot::None;
+	FGameplayTag ActiveAttackTag;
+	float ActiveDamageMultiplier = 0.0f;
+	float ActivePoiseDamage = 0.0f;
+	int32 ActiveWeakArmorDamage = 0;
+	int32 ActiveStrongArmorDamage = 0;
+	int32 ActiveSpecialArmorDamage = 0;
 };

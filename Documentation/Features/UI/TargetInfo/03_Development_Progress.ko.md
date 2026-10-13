@@ -598,3 +598,490 @@ NarshaMCP 의존성 경고와 기존 TerPlayerSpec Python 이름 충돌도 별�
 - Ter.UI.TargetInfo.ArmorShields 자동화 테스트: 성공 1 / 실패 0.
 - staged diff 공백 검사 통과. 실제 PIE 휠클릭·표시 연출의 시각 검증은 미수행이다.
 - 기존 TransformMotion 코드의 최적화 매크로 deprecated 경고와 NarshaMCP 의존성 경고는 유지했다.
+
+## 2026-10-08 — 3행 정보와 시간차 문자 복원
+
+- 구현: 이름·HP, S/H/W 전체 쉴드 합계, 미터 거리 3행. TargetInfo·장갑 이름에 공통 복원 적용.
+- 기존 사용자 WBP/머티리얼 변경은 유지하며, 에셋 트리는 직접 수정하지 않았다.
+- BP 조절값: TextRevealDuration, TextRowStartInterval, TextShuffleInterval,
+  TextScrambleCharacters. 기존 위젯 글꼴/색을 동적으로 생성한 두 행에 적용한다.
+- 추가 테스트 Ter.UI.TargetInfo.TextReveal: 타입별 쉴드 합산·감소, 음수 보정,
+  행별 겹침 시작, 최신 원문 갱신, 재활성화, 숨김 시 정지, 0초 복원, 빈 문자 목록,
+  한글·이모지 글자 경계와 공백 보존.
+- UHT/C++ -NoLink 및 전체 DLL 링크 성공. 초기 테스트는 Slate 패널을 만들지 않아
+  UWidget::IsVisible이 false인 문제를 확인했고, 테스트에 실제 Slate 패널을 구성했다.
+- 최종 자동화 테스트: ArmorShields, TextReveal 모두 Success (2개 성공 / 실패 0).
+- L_HUDTest PIE의 실제 WBP_TargetInfoHUD에서 이름·HP, S4 H5 W23, 거리 3행과
+  장갑 이름 표시를 확인했다. 실제 게임 창 캡처에서 문자 복원 중인 모습도 확인했다.
+- 시각 확인을 위해 PIE 인스턴스의 복원 시간을 일시적으로 늘렸으며, PIE 종료로 폐기했다.
+  에셋 기본값은 변경하지 않았다. 타이밍 겹침과 한글 처리는 자동화 테스트로 검증했다.
+- 기존 M_TargetInfoLeader의 오래된 경로를 찾지 못하는 CDO 로그는 별도 기존 문제로 남겼다.
+
+### 후속 요구 — 네모 옆의 임시 소형 정보 위젯
+
+- 기존 리드라인의 이름·HP는 유지하며 새 3행만 MarkerInfoPanel로 분리했다.
+- RoundedSquare에서 문자 복원 시작, Shrink에서 함께 페이드, Settled에서 숨김.
+- 기본 글꼴 크기 9 / 오른쪽 간격 6을 BP에서 조절한다. 에셋 트리는 수정하지 않았다.
+- 두 문자 복원 시계를 분리하고, 네모 단계·축소·독립 시계 자동화 검증을 추가했다.
+- 전체 DLL 빌드 성공. ArmorShields / TextReveal 자동화 테스트 모두 Success.
+  TextReveal은 원문 복원 외에 네모 단계 시작·리드라인 독립 시계·축소 페이드·Settled 숨김을 검증한다.
+- L_HUDTest PIE 시각 검증: 네모 오른쪽 위의 작은 3행과 리드라인 끝의 기존 Monster 1/HP 바를
+  동시에 확인했다. 글꼴은 임시 정보 9 / 기존 이름 13.5이며, Settled에서 임시 정보만 숨겨졌다.
+  캡처를 위한 Hold 시간 변경은 PIE에만 적용하고 종료했다. 에셋 기본값은 유지했다.
+
+### 후속 요구 — WBP Designer에서 텍스트 디자인 편집
+
+- 별도 WBP_TargetScanInfo를 생성했다. VerticalBox 아래 3개 TextBlock으로 구성한다.
+- HUD의 MarkerInfoWidgetClass로 WBP를 선택하고 내부 텍스트를 이름으로 연결한다.
+- 코드의 텍스트 생성·스타일 지정 및 MarkerInfoFontSize 속성은 제거했다.
+  글꼴·색·행 간격·내부 배치는 WBP에서 조절하며 기존 문자 복원·마커 수명은 유지한다.
+- 기존 WBP_TargetInfoHUD를 연결 전 Saved/Backups/TargetInfoWidget에 복사하여 보존했다.
+- 전체 DLL 빌드 성공. 에디터에서 ArmorShields / TextReveal 모두 Success를 확인했다.
+- WBP_TargetInfoHUD에 MarkerInfoWidgetClass를 지정하여 저장하고 PIE에서
+  WBP_TargetScanInfo_C 인스턴스 생성, 3행 데이터, 네모 옆 표시와 Settled 숨김을 확인했다.
+- 검증 시 Designer 템플릿과 런타임 글꼴 값 모두 4.5로 일치했다. 편집 중 변경된 스타일은
+  초기 9로 되돌리지 않았다. 디자인 값은 C++에서 덮어쓰지 않는다.
+
+### 후속 요구 — 행 내부도 비순차 문자 복원
+
+- 왼쪽부터 복원하던 조건을 글자별 랜덤 복원 시점으로 교체했다.
+- 행마다 고정한 시드로 복원 시점을 재현하여 이미 맞춘 글자가 다시 섞이지 않는다.
+  새 표시 때는 시드를 갱신하고, 원문 데이터 갱신 때는 유지한다.
+- 테스트에 중간 글자 우선 복원·복원 자리 유지·최종 원문을 추가했다.
+- 전체 DLL 빌드 성공. NullRHI 자동화에서 ArmorShields / TextReveal 모두 Success를 확인했다.
+  비순차 복원·복원 자리 유지·행별 시작 간격·네모와 함께 표시/숨김을 검증했다.
+
+### 후속 요구 — ScanInfo도 정보 패널 회피 대상으로 등록
+
+- 표시 중인 ScanInfo의 현재 위치와 Designer 크기로 기존 ExtraAvoidanceBounds를 채운다.
+- 전체 정보와 장갑 정보에 공통 적용하며, 숨김 단계에는 영역을 예약하지 않는다.
+- 테스트에 표시 중 영역/위치/크기 일치와 숨김 후 영역 해제를 추가했다.
+- DLL 빌드 성공. NullRHI에서 ArmorShields / TextReveal 모두 Success를 확인했다.
+  실제 PIE에서 패널 이동의 시각 확인은 아직 수행하지 않았다.
+
+### 표시 방식 / 리드라인 시작 / 상자 유지 enum 추가
+
+- 전체 타겟과 장갑별 표시 구조체와 BP/C++ setter를 추가했다.
+- 좌상단 테두리 위 부착, Hold 이후 분리, KeepBox 및 독립적인 장갑 축소를 구현했다.
+- Presentation 자동화에 기본 동작, 부착 위치, 분리 대기, 정보 표시, 리드라인 억제,
+  재표시 상자 유지, 전체/장갑의 서로 다른 축소 설정을 추가했다.
+- DLL/UHT 빌드 성공. ArmorShields / Presentation / TextReveal 자동화 3개 모두 Success.
+- L_HUDTest PIE에서 전체 상자+좌상단 부착, 부착 후 리드라인 분리, 장갑 상자 유지,
+  전체 마커만 점으로 축소되는 독립 조합을 시각 확인했다.
+  캡처: MCP_20261008_161900 / 161931 / 161938 / 161956 / 162004.png.
+- 테스트 설정은 PIE 인스턴스에만 적용했다. 종료 후 성능 설정을 원복하고 L_Main을 다시 열었다.
+
+### 직각 네모 완성 후 모서리 결합
+
+- 전체/장갑 Presentation에 Corners 설정을 추가하고, Square → Hold에 접근 연출을 연결했다.
+- 모서리 감속 접근, 이동 중 4방향 점 깜빡임, 완료 후 점 제거 및 반복 방지를 구현했다.
+- DLL/UHT 빌드 성공. ArmorShields / Presentation / TextReveal 자동화 3개 모두 Success.
+- Presentation 테스트에서 시작 단계, Hold 진입 잔여 시간, 점의 점멸, 완료 상태 유지,
+  0초 즉시 결합 및 비활성화를 확인했다.
+- L_HUDTest PIE에서 바깥 모서리/네 방향 점과 결합 후 모서리 유지·점 제거를 시각 확인했다.
+  캡처: MCP_20261008_163825 / 163840 / 163845.png. 접근 관찰용 긴 시간은 PIE에만 적용했다.
+- PIE 종료 후 에디터 성능 설정을 원복하고 L_Main을 다시 열었다.
+
+### 모서리 커브와 점 깜빡임 개선
+
+- 기본 접근 0.15초, 점 크기 3px, 점멸 주기 0.06초로 조정했다.
+- BP/C++ Presentation에 CornerMovementCurve와 CornerDotFinishDuration을 추가했다.
+- 결합 직전부터 점을 켜고 결합 후 기본 0.04초 유지한 다음 제거한다.
+- 커브 평가, 끝값 보정, 결합 직후 점등과 최종 제거를 기존 Presentation 테스트에 추가했다.
+- DLL/UHT 빌드 및 ArmorShields / Presentation / TextReveal 자동화 3개 모두 통과했다.
+- WBP_TargetInfoHUD 기본값에 0.15초 / 0.06초 / 3px / 종료 점등 0.04초 반영을 확인했다.
+- PIE에서 결합한 모서리와 켜진 네 방향 점, 이후 점 제거를 캡처했다(165746 / 165755).
+  관찰용 종료 점등 8초는 PIE에만 적용했다. 종료 후 성능 설정과 L_Main을 복원했다.
+
+### 이름·체력 패널 위치 선택
+
+- 기존 InfoContent를 함께 이동하는 HealthBarPlacement enum과 BP/C++ setter를 추가했다.
+- 중앙 상단/적 머리 위 모드는 리드라인을 억제하고 고정 배치한다. 장갑 배치는 유지한다.
+- 위쪽 여백과 머리 위 간격을 BP에 노출했다. WBP 스타일이나 계층은 변경하지 않았다.
+- Presentation 테스트에 중앙 정렬, 머리 위 정렬, 화면 밖 표시 정책, 리드라인 억제,
+  장갑 독립성과 기존 배치 복귀를 추가했다. DLL/UHT 빌드가 통과했다.
+- DLL/UHT 빌드 성공. ArmorShields / Presentation / TextReveal 자동화 3개 모두 Success.
+- L_HUDTest PIE에서 중앙 상단 → 적 머리 위 → 기존 리드라인으로 런타임 전환하며
+  이름·체력바 동반 이동과 장갑 정보 유지를 시각 확인했다.
+  캡처: MCP_20261008_171737 / 171747 / 171758.png.
+- 테스트는 PIE 인스턴스에서만 적용했다. 종료 후 성능 설정과 L_Main을 복원했다.
+
+### 마크 박스 부착 정보 테두리
+
+- 부착 상태의 패널에 Slate 테두리를 추가하고, 분리 후 두 번 점멸하며 제거하도록 연결했다.
+- 전체/장갑별 두께·여백·소멸 시간을 BP에 노출했다. 머리 위/화면 고정 모드에는 표시하지 않는다.
+- Presentation 자동화에 부착 유지, 분리 첫 프레임, 점멸 off/on, 최종 제거,
+  내용 유지 및 머리 위 모드 제외를 추가했다.
+- DLL/UHT 빌드 성공. ArmorShields / Presentation / TextReveal 자동화 3개 모두 Success.
+- L_HUDTest PIE에서 좌상단 부착 테두리와 자동 분리 후 리드라인·정보 유지/테두리 제거를
+  시각 확인했다(캡처 MCP_20261008_174006 / 174015.png).
+- PIE 설정은 저장하지 않았다. 종료 후 성능 설정을 원복하고 L_Main을 다시 열었다.
+
+### 부착 정보 보더 좌상단 정렬 보정
+
+- 내용 좌상단 기준으로 테두리를 바깥에 두던 배치를 수정했다.
+- 보더 왼쪽/아래쪽을 마크 박스 좌상단에 고정하고 내용에 내부 패딩을 적용한다.
+- 기존 패딩 속성은 Inner Padding으로 표시한다. 값 4/12px에서 위치와 접점 유지 테스트를 추가했다.
+- DLL/UHT 빌드 성공. ArmorShields / Presentation / TextReveal 자동화 3개 모두 Success.
+- L_HUDTest PIE에서 내부 패딩 4/12px의 보더 좌상단 접점과 내부 여백을 시각 확인했다.
+  캡처 MCP_20261008_175318 / 175333.png. 테스트 값은 PIE에만 적용했다.
+- 종료 후 성능 설정과 L_Main을 복원했다.
+
+### Shrink to Dot 중심 부착 오류 수정
+
+- 축소 후에도 MarkerBox가 부착 상태로 남아 MarkerExpansion=0인 중심을 따르던 원인을 확인했다.
+- Shrink 진입에서 부착을 해제하고 선택한 최종 배치로 전환하도록 수정했다.
+- 축소 전 부착 유지, Shrink/Settled에서 세 목적지 전환 회귀 검증을 Presentation 테스트에 추가했다.
+- DLL/UHT 빌드 및 ArmorShields / Presentation / TextReveal 자동화 3개 모두 통과했다.
+- L_HUDTest PIE에서 ShrinkToDot 이후 머리 위 / 중앙 상단 / 리드라인 전환을 시각 확인했다.
+  캡처 MCP_20261008_180227 / 180234 / 180248.png. 현재 WBP의 MarkerHoldDuration=4초를 유지했다.
+- 테스트 설정은 PIE에만 적용했다. 종료 후 성능 설정과 L_Main을 복원했다.
+
+### Corner Scan 선택형 마크 연출
+
+- 기존 Scale 모드를 유지하고 Corner Scan enum, 단계별 BP 설정, 런타임 변경 함수를 추가했다.
+- 외부 점→ㄱ자 생성, 내부 마름모 점 확장/점멸/소멸, 시간차 시계방향 소멸을 Slate로 구현했다.
+- 아머 독립 시계와 누적 랜덤 시작 간격, 내부 소멸 완료 후 ScanInfo 표시 게이트를 연결했다.
+- Presentation 자동화에 단계 순서, 정보 표시 게이트, 부모/아머 독립 시계, 재활성화,
+  최종 소멸 및 외부보다 늦는 내부 확장값 보정 검증을 추가했다.
+- DLL/UHT 빌드 및 ArmorShields / Presentation / TextReveal 자동화 3개 모두 통과했다.
+
+### Corner Scan 커브와 중앙 연결 추가
+
+- 단계별 커브 및 좌상단 보더 토글을 BP/C++ 설정에 추가했다.
+- 외부 소멸 중 리드라인 시작점이 중앙으로 수렴하도록 MarkerExpansion을 연결했다.
+- 진행 커브의 끝값 보장, 커브 중간값 적용, 실제 GetLeaderPoints의 중앙 연결,
+  보더 토글 회귀 검증을 Presentation 자동화에 추가했다.
+- DLL/UHT 빌드 및 ArmorShields / Presentation / TextReveal 자동화 3개 모두 통과했다.
+- PIE에서 보더 ON/OFF와 내용 유지, Curve Float 연결 후 소멸 및 전체/아머 중앙 연결을 확인했다.
+  캡처 MCP_20261008_185154 / 185208 / 185224 / 185234.png.
+- 테스트 시간/커브/표시 설정은 PIE 인스턴스에만 적용했다. PIE 종료 후 백그라운드 성능 설정을 원복했다.
+- 이번 요청은 위젯 C++/테스트와 3개 문서만 수정했다. 기존 에셋 및 사용자 변경은 유지했다.
+
+### 타겟 / 아머 설정 분리와 Details 카테고리 정리
+
+- 생성 시 기본값 복사와 매 프레임 배치값 복사가 동기화 원인임을 확인하고 제거했다.
+- WBP별 표시/연출/머티리얼/문자/배치 설정과 Scale 소멸 시계를 독립화했다.
+- Appearance / Target / Armor / HUD / Runtime / Bindings로 카테고리를 정리했다.
+- 타겟 연출 변경 후 아머 인스턴스·값·시계 유지 및 자체 리드라인 배치 회귀 테스트를 추가했다.
+- 최종 DLL/UHT 빌드 성공. ArmorShields / Presentation / TextReveal 자동화 3개 모두 통과했다.
+- PIE에서 실제 WBP_ArmorInfoHUD 인스턴스 3개의 연출/시간/두께/문자/배치/머티리얼이
+  해당 WBP 기본값과 일치함을 assert로 확인했다. 타겟 유지 시간 4→9초 변경 후에도
+  아머의 자체 2초 값과 인스턴스가 유지됐다.
+- 반대로 아머 한 개의 연출/보더 변경도 타겟과 다른 아머에 전파되지 않음을 확인했다.
+- 테스트는 PIE 인스턴스에만 적용했다. 종료 후 백그라운드 성능 설정을 복원했다.
+- WBP에 이미 저장된 자체 값은 변경하지 않았다. 기존 부모의 머티리얼 덮어쓰기를 제거했으므로
+  실제 아머 머티리얼 선택은 WBP_ArmorInfoHUD의 Appearance > Materials에서 한다.
+
+### Corner Scan / Scale 설정 동시 노출 수정
+
+- Scale 속성 5개에 연출 enum 조건과 숨김 메타데이터가 누락되어 있던 원인을 수정했다.
+- CornerScan의 기존 숨김 조건과 함께 선택한 방식만 노출한다.
+- DLL/UHT 빌드 성공. ArmorShields / Presentation / TextReveal 자동화 3개 통과.
+
+- 중첩 Presentation의 기존 모서리 강조 설정은 Scale Corners로 구분하고,
+  Scale 선택 시에만 노출한다. Marker End도 Scale에서만 표시한다.
+- 중첩 구조체는 외부 enum을 직접 참조할 수 없어 임시 노출 상태를 생성/로드/편집 시 갱신한다.
+  저장된 모서리 값과 실제 재생 설정은 보존한다.
+
+### Corner Scan 점의 외곽 확장
+
+- Inner End Ratio로 내부 점의 도착 반경을 조절한다. 기본 1은 기존 테두리 위치를 유지한다.
+- 시작/도착 비율은 1 초과를 허용한다. 1.2는 중심 기준 반경의 120%이며, 타겟과 아머가 각각 설정한다.
+- 이동 진행률은 기존 Inner Expansion Curve를 적용한다. 블링크/페이드 타이밍은 유지한다.
+- DLL/UHT 빌드 성공. 신규 Inner End Ratio의 BP 편집 메타데이터 생성을 확인했다.
+- PIE에서 Inner End Ratio=1.35로 네 방향 점이 외부 사각형보다 밖에 표시됨을 확인했다.
+  캡처 MCP_20261008_194149.png. 테스트 값은 PIE에만 적용했으며 종료 후 성능 설정을 복원했다.
+
+### 마커 Details 그룹 정리
+
+- Corner Scan: Visual(길이·점 크기·시작/도착 반경), Animation > Inner Square / Outer Square / Dots.
+- Animation > Coordination은 아머 시작 간격·리드라인 수렴·스캔 정보 소멸 커브를 모은다.
+- Scale: Animation > Shape / Hold / Shrink. Presentation의 Scale도 Visual / Animation > Corners / Dots / Shrink로 구분한다.
+- 각 대상의 시간과 커브를 같은 카테고리에서 편집한다. 속성 이름·저장값·노출 조건·동작은 유지한다.
+- DLL/UHT 빌드 성공. 생성된 UHT 메타데이터에서 전체 카테고리 매핑을 확인했다.
+- 이번 수정은 헤더의 분류/선언 순서와 문서에 한정한다. Details 실제 화면 배치는 미확인이다.
+
+### Appearance 트리 재분류
+
+- Appearance 바로 아래 Marker Animation과 Corner Scan을 두고, Scale 설정도 Appearance > Scale에 둔다.
+- Corner Scan은 Inner Dot Appearance / Inner Dot Animation / Corner Appearance / Corner Animation으로 구분한다.
+  내부 블링크도 Inner Dot Animation에 포함한다. Leader Converge Curve와 Scan Info Fade Curve는 Corner Scan 직속이다.
+- Scale은 Marker Animation으로 변형/유지/축소를 묶고, 기존 Presentation > Scale의 모서리/점 설정도 Appearance와 Animation으로 구분한다.
+- 기존 속성 이름, 저장값과 조건부 노출은 유지한다. Dot Size는 내부와 최초 외부 점이 함께 사용하는 값이다.
+- DLL/UHT 빌드 성공. 생성 메타데이터의 새 카테고리 및 조건부 노출을 확인했다.
+  실제 Details 화면 배치는 미확인이다.
+
+### 역할별 미사용 속성 숨김
+
+- 타겟 전용 속성은 WholeTarget에서만, 아머 전용 속성은 Armor에서만 Details에 노출한다.
+- HUD 입력/전체 표시/자식 클래스는 타겟에서만 표시한다. 스캔 정보 간격도 타겟 전용으로 분류한다.
+- 중첩 Corner Scan의 Armor Interval은 아머에서만, Scan Info Fade Curve는 타겟에서만 표시한다.
+- Armor Reveal Interval은 Scale 아머에서만 표시한다. Corner Scan 아머는 자체 Armor Interval을 사용한다.
+- 속성이나 저장값은 삭제하지 않는다. 기존 HideCategories 외에 역할 조건과 중첩 필터를 적용한다.
+- DLL/UHT 빌드 성공. 역할별 EditCondition 및 EditConditionHides 생성을 확인했다.
+
+### 보더 설정 누락 원인 수정
+
+- 엔진 GetClassHideCategories는 공백으로 목록을 분리한다. Target Info 경로가 Target 토큰으로 분리되어 타겟 그룹까지 숨겼다.
+- 두 위젯의 HideCategories/ShowCategories를 제거하고 역할별 EditConditionHides를 유지한다.
+- 좌상단 보더 설정은 Target/Armor Presentation > Info Border의 Show Attached Border다.
+- Corner Scan에서는 Erase Duration이 소멸 시간이며 Scale의 Marker Shrink Duration은 숨긴다.
+
+### 스캔 정보 줄별 비동기 소멸
+
+- Shrink 시작부터 세 줄이 독립적으로 깜빡이며 빠르게 소멸한다. 앞줄 완료를 기다리지 않는다.
+- Target > Scan Info > Disappear에서 한 줄 시간(기본 0.12초), 시작 간격(0.035초), 깜빡임 주기(0.04초)를 조절한다.
+- 시작 간격은 표시마다 줄별 시드로 60~140% 변주한다. 마커 전체 소멸보다 긴 설정은 함께 압축한다.
+- Corner Scan의 Scan Info Fade Curve는 각 줄의 로컬 소멸 진행률에 적용한다. 리드라인 이름/체력은 영향받지 않는다.
+
+### 내부 점 도착 시 리드라인 시작
+
+- Corner Scan 리드라인은 Dot Duration + Inner Expand Duration 직후 시작한다. 확장 시간은 외부 Grow Duration의 95% 이내로 제한한다.
+- 내부 점의 블링크·페이드와 리드라인을 동시에 진행한다. 부착 후 분리 모드도 내부 점 도착 시 분리를 시작한다.
+- Attached Hold Duration은 Scale 전용으로 숨김 처리한다. Scale의 기존 시작/대기 시간은 유지한다.
+- 스캔 정보는 내부 점 페이드 종료 후, 아머 연출은 외부 코너 성장 완료 후 시작하는 기존 기준을 유지한다.
+
+### 검증: 줄별 소멸 / 내부 점 도착 리드라인
+
+- UE 5.8 TerGameEditor Win64 Development 빌드 성공.
+- Ter.UI.TargetInfo의 ArmorShields / Presentation / TextReveal 자동 테스트 모두 성공(3개).
+- 내부 점 도착 전후 리드라인 준비 상태, 외부 코너 완료 전 시작, 부착 패널 분리 시점을 검증했다.
+- 실제 UTextBlock 줄의 소멸 중 꺼짐/재점등과 긴 설정의 소멸 시간 압축을 검증했다.
+- Computer Use는 사용하지 않았다. 최종 화면 연출 및 Details 화면 배치는 직접 확인하지 않았다.
+- 로그: Saved/Logs/ScanInfoLeaderArrival-build.log, ScanInfoLeaderArrival-tests.log.
+
+### 2026-10-08 코드 정리 — 에디터·빌드 실행 제외
+
+- 범위: TargetInfoWidget, ArmorInfoWidget, 마커 Details 커스터마이징과 관련 회귀 테스트.
+- 헤더는 BP 속성을 카테고리별로 모으고 공개 함수, 내부 함수, 실행 상태 변수를 차례로 배치한다.
+- BP 공개 속성·함수 이름, 기본값, 메타데이터는 유지한다. 블록 주석은 // --- 형식으로 통일하고 핵심 동작 설명을 갱신한다.
+- 내부 점 확장/도착 및 코너 소멸 시간 계산을 공통 함수로 모아 렌더링과 시작 판정이 같은 기준을 사용한다.
+- 읽히지 않는 bArmorIntroEnabled를 제거한다. 대상 해제 시 대체 배치 상태를 초기화하고, 재사용 텍스트는 원문이 같아도 행 번호와 복원 시계 소속을 갱신한다.
+- 무효 아머·쉴드 참조와 플레이어가 없는 투영을 방어한다. 0 크기 뷰포트 배치를 중단하고 DPI 나눗셈의 최소값과 쉴드 간격의 하한을 적용한다.
+- Details 커스터마이징은 속성 이름/카테고리를 한 번 읽고 사용하지 않는 소유자가 확인되면 검사를 종료한다.
+- Corner Scan 소멸 속도: Appearance > Corner Scan > Corner Animation > Erase Duration. 중앙 수렴은 Erase Duration + Erase Stagger를 사용한다.
+- Scale 축소 속도: Appearance > Scale > Marker Animation > Marker Shrink Duration. 두 모드의 설정은 조건에 따라 숨긴다.
+- 검증은 소스 수준 API/메타데이터 비교, 선언·정의 및 구분자 검사, diff 공백 검사만 수행한다.
+- 대상 해제와 텍스트 재사용 회귀 검증을 테스트 코드에 추가했으나 실행하지 않았다. 이번 정리 이후 컴파일·런타임 검증은 미수행이며 이전 빌드 성공 기록과 구분한다.
+- 사용자 요청에 따라 에디터 실행·조작·종료와 빌드를 수행하지 않는다.
+
+### 2026-10-08 스캔 정보 소멸 블링크 보정
+
+- 대상은 마커 종료 시 스캔 정보가 줄별로 사라지는 경로다. Tab 숨김 동작은 이번 변경 범위에 포함하지 않는다.
+- 이전의 마커 소멸 시간에 맞춘 줄별 시간 압축을 제거한다. ScanInfoDisappearElapsed로 독립 진행하고 마커가 Settled여도 예정된 줄별 점멸이 끝날 때까지 패널을 유지한다.
+- 한 줄의 점멸 주기는 소멸 시간의 절반 이하로 제한한다. 최소 주기는 min(0.06초, 한 줄 시간의 절반)으로 보정하여 기본 30fps 샘플에서도 꺼짐·재점등을 구분한다.
+- 첫 점멸 주기는 밝기를 유지하고 이후 Scan Info Fade Curve로 소멸한다. 전체 패널은 최대 행 지연 + 한 줄 소멸 시간 후 숨긴다.
+- 기존 BP 속성 이름과 설정값은 보존하며 표시마다 줄별 랜덤 시작 간격은 유지한다. 재표시 시 독립 소멸 시계를 초기화한다.
+- 30fps의 꺼짐·재점등, 짧은 마커 종료 후 점멸 유지, 패널 최종 숨김 회귀 테스트 코드를 갱신했다. 실행은 하지 않았다.
+- 소스/diff 검사와 기본 시간식의 PowerShell 샘플 검증만 수행했다. 사용자 요청대로 에디터·빌드·Unreal 테스트는 실행하지 않았으며 실행 중 DLL에는 아직 반영되지 않는다.
+
+### 2026-10-08 스캔 정보 생성 점멸
+
+- 소멸과 동일하게 각 줄이 60~140%의 랜덤 시작 간격으로 겹쳐 나타나며 생성 중 켜짐·꺼짐을 반복한다. 생성 점멸 완료 후에는 계속 표시한다.
+- Target > Scan Info > Appear에 Scan Info Row Appear Duration(0.12초), Scan Info Row Appear Interval(0.035초), Scan Info Appear Blink Interval(0.04초)을 추가한다.
+- 생성·소멸은 GetScanInfoRowDelay와 GetScanInfoBlinkPeriod를 공유한다. 생성 설정과 소멸 설정값은 독립적이다.
+- 스캔 정보의 문자 복원도 생성과 같은 줄별 지연을 사용한다. Text Reveal Duration은 문자 복원 시간이며 생성 점멸 시간과 별도로 조절한다. 일반 정보 행은 기존 Text Row Start Interval을 유지한다.
+- 생성 중 꺼짐·재점등, 시작 지연, 완료 후 표시 유지, 실제 TextBlock 불투명도 회귀 테스트 코드를 추가했다. Unreal 테스트는 실행하지 않았다.
+- 소스 구분자/선언 검사, 기본 30fps 시간식 샘플, diff 공백 검사만 수행한다. 사용자 요청대로 에디터 조작·종료와 빌드는 하지 않는다.
+
+### 2026-10-08 락온 on/off와 타겟 교체 연출 분리
+
+- BP 공개 함수 PlayLockOnAnimation은 기존 모드의 표시 재생 상태를 복원한다. Corner Scan은 다시 시작하고 Scale의 최초 표시/재표시 규칙은 유지한다.
+- BP 공개 함수 PlayTargetChangeAnimation은 마커 생성·축소 단계를 생략하고 리드라인 블링크와 정보 텍스트를 다시 시작한다. Scale KeepBox는 정적 상자 상태를 유지한다.
+- SetLockOnTarget은 유효한 타겟 A에서 B로 교체하는 경우만 타겟 변경 연출을 선택한다. 같은 타겟 재지정은 연출을 재시작하지 않는다. null을 포함한 락온 획득/해제와 표시 on/off는 기존 전체 연출 경로를 사용한다.
+- PlayerController의 기존 호출은 유지한다. 부모 HUD의 타겟 변경 상태를 새 아머 위젯의 최초 지정/활성화에 반영하여 아머 박스 연출도 반복하지 않는다.
+- 타겟 이름·HP·아머 이름은 Appearance > Text Reveal의 Text Appear Blink Duration / Text Appear Blink Interval로 생성 점멸을 조절한다. HP는 이름 다음 행으로 시작하며 Text Row Start Interval을 따른다.
+- 스캔 정보 3줄도 타겟 교체 때 시간차·점멸·문자 복원으로 나타난다. 마지막 행의 생성/해독 완료 시간을 확보한 뒤 기존 줄별 소멸을 재생한다. 생성/소멸 설정은 Scan Info의 Appear/Disappear를 사용한다.
+- ResetLeaderAnimation과 공통 생성 불투명도 계산을 분리하여 전체 재생과 타겟 교체가 같은 블링크 초기화 규칙을 사용한다.
+- 일반 텍스트 꺼짐/재점등, A→B 교체, 같은 타겟 반복, 전체 연출 복귀 회귀 테스트를 소스에 추가했다. 테스트 실행은 하지 않았다.
+- 선언/정의·구분자 검사와 diff 공백 검사만 수행한다. 에디터와 빌드는 실행하지 않아 컴파일 및 화면 연출은 미검증이다.
+
+
+## 2026-10-09 — Corner Scan 단일 연출
+
+Scale 제거 구현 완료. 기존 Scale 전용 테스트는 제거하고 Corner Scan 시점·부착 정렬·체력 패널 이동·타겟/아머 독립성·중앙 수렴·타겟 변경 동작을 검증하도록 갱신했다. TerGameEditor 빌드 성공. Ter.UI.TargetInfo의 ArmorShields, Presentation, TextReveal 3개 테스트 통과. WBP_TargetInfoHUD와 WBP_ArmorInfoHUD 컴파일 BS_UP_TO_DATE 확인 및 저장 완료. 기존 CornerScan 크기·시간·커브 설정 유지 확인. HUDTest 에디터 재실행 완료. PIE 시각 검증은 미실행.
+
+
+## 2026-10-09 — 고정 체력 패널 이동 보간
+
+이름·체력 패널은 적 머리 위/화면 중앙 상단 배치에서도 현재 위치부터 보간한다. SetHealthBarPlacement는 기존 위치를 초기화하지 않는다. Appearance > Layout > Movement Interpolation Speed를 공통으로 사용하며, 머리 위 배치는 적 이동도 부드럽게 추적한다. 최초 위치가 없을 때만 즉시 초기 배치한다. 프레임 시간 0은 현재 위치를 유지한다. TerGameEditor 빌드 성공. Ter.UI.TargetInfo 자동화 테스트 3개 통과. PIE 시각 검증은 미실행.
+
+## 2026-10-09 — 선택형 아머 합류
+
+리드라인 유지/체력바 아래 합류 enum, 대기·이동 커브, 수평 배치/원래 슬롯 복원, 리드라인 페이드, 합류 순서 고정, 체력 패널 상승과 공간 확보 구현. 기존 WBP 기본값은 변경하지 않는다. ArmorDocking 회귀 테스트는 기본 모드, 대기, 위젯 동일성, 커브 이동, 완료 후 추적, 원래 슬롯 복원과 상승 해제를 검증한다. 빌드·테스트 결과는 아래 검증 기록에 추가한다.
+
+검증: TerGameEditor 빌드 성공(Saved/Logs/ArmorDocking-build.log). Ter.UI.TargetInfo의 ArmorDocking, ArmorShields, Presentation, TextReveal 4개 테스트 Success 확인(Saved/Logs/ArmorDocking-tests.log). 테스트용 부모 패널의 Slate 생성 누락을 수정한 뒤 재검증했다. 요청 범위 소스·문서 diff 공백 검사 통과. PIE 시각 검증 및 새 모드로 WBP 기본값 변경은 하지 않았다.
+
+## 2026-10-09 — TargetInfo·ArmorInfo 코드 정리
+
+공개 BP API와 선택형 아머 연출 유지. 중간 함수/미사용 파라미터/파생 상태 제거, 프레임별 정보 문자열 계산 축소, 배열 제거 및 문자열 할당 정리, 공개 속성 우선 헤더 배치와 주석 형식 통일. 검증 결과는 아래 기록한다.
+
+검증 완료: TerGameEditor 빌드 성공(Saved/Logs/TargetInfoCleanup-build.log). ArmorDocking, ArmorShields, Presentation, TextReveal 4개 자동화 테스트 Success 확인(Saved/Logs/TargetInfoCleanup-tests.log). 요청 범위 diff 공백 검사 통과. PIE 화면 검증과 성능 프로파일링은 미실행. 범위 밖 TerScanMarkerWidget.cpp의 기존 C4701 Direction 경고는 수정하지 않았다.
+
+## 2026-10-09 — 복호화 완료 점멸
+
+줄별 완료 점멸과 BP 시간 속성 추가. 원문 유지, 다른 줄과 독립 시점, 완료 후 불투명도 복귀 회귀 테스트 추가. 검증 결과는 아래 기록한다.
+검증: TerGameEditor 빌드 성공(TextCompleteBlink-build.log), TargetInfo 자동화 테스트 4개 Success(TextCompleteBlink-tests.log). PIE 시각 검증은 미실행.
+
+2026-10-09 정정: 복호화 완료 연출은 단일 점멸 대신 기존 GetBlinkPulse의 두 번 연속 점멸을 사용한다. Text Complete Blink Duration은 두 번 점멸의 전체 길이이며, 기본 0.16초를 유지한다. 줄별 완료 시점과 원문 유지 동작은 동일하다.
+연속 점멸 검증: TextCompleteDoubleBlink 빌드 성공, TargetInfo 자동화 테스트 4개 통과. PIE 시각 검증은 미실행.
+
+## 2026-10-09 — 글자별 완료 블링크
+
+글자별 복원 시점·두 번 점멸, 원문 즉시 반영, 기존 TextBlock 스타일을 사용하는 Slate 그리기 및 완료 후 원래 페인트 복귀 구현. 위젯 에셋 교체 없음. 회귀 테스트를 줄 전체 완료 점멸에서 개별 글자 알파와 네이티브 텍스트 레이아웃 생성 검증으로 변경했다. 검증 결과는 아래 기록한다.
+검증: TextGlyphBlink 빌드 성공. ArmorDocking, ArmorShields, Presentation, TextReveal 4개 테스트 Success 확인. TextReveal에서 글자별 알파, 한글·이모지 경계, Slate 레이아웃 생성 및 원래 페인트 복귀를 검증했다. 실제 PIE 화면·성능 측정은 미실행.
+
+## 2026-10-10 — 락온 시작/타겟 변경 복호화 시간 분리
+
+BP 시간 속성 분리, 기존 시작 시간 보존, 글자별 완료 점멸과 스캔 정보 유지 시간 연동. 상황별 선택·음수 클램프와 실제 문자 복원 시간 차이 회귀 테스트 추가. 빌드 및 테스트 결과는 아래 기록한다.
+검증: TextRevealModes-build.log 빌드 성공. TextRevealModes-tests.log에서 ArmorDocking, ArmorShields, Presentation, TextReveal 4개 Success 확인. 요청 범위 diff 공백 검사 통과. PIE 화면 검증은 미실행.
+
+## 2026-10-10 — 아머 Ver/Hor 연결 및 스캔 시간 분리
+
+Ver/Hor 에셋 구조 확인 후 BP 클래스 속성, 합류 시작 시 Designer 패널 교체와 복귀, 쉴드 ViewModel·복호화 시계 유지 구현. 스캔 복호화 시간을 시작/타겟 변경별로 분리. Designer 패널 교체·복원 및 스캔 시간 독립성 회귀 테스트 추가. 검증 결과는 아래 기록한다.
+검증: ArmorLayoutScanReveal-build.log 빌드 성공. ArmorLayoutScanReveal-tests.log에서 4개 자동화 테스트 Success 확인. 실제 WBP_ArmorInfo_Hor_HUD 클래스 로드·초기화·이름/쉴드 바인딩·패널 교체·Ver 복귀 검증 포함. 원래 패널 패딩 기대값을 현재 배치 값으로 수정한 뒤 통과했다. PIE 시각 검증은 미실행.
+에셋 연결: WBP_TargetInfoHUD의 기존 Vertical Armor Widget Class는 이미 Ver 에셋이었다. Horizontal Armor Widget Class에 WBP_ArmorInfo_Hor_HUD를 설정하고 BP 컴파일·저장 성공 및 CDO 값 확인. Ver의 Dock Below Health 값은 이미 설정되어 있어 수정하지 않았다. 에디터 재실행 완료. 스캔 시간은 Target > Scan Info > Text Reveal에 배치하고 아머 BP에서는 숨긴다.
+
+## 2026-10-10 — 생성 시 글자별 시간차 블링크
+
+줄 전체 생성 점멸을 글자별 점멸로 변경하고 최대 지연 BP 속성 추가. 일반·스캔 정보의 독립 글자 시작, 완료 후 원래 렌더러 복귀 회귀 테스트 추가. 검증 결과는 아래 기록한다.
+검증: GlyphAppear-build.log 빌드 성공. GlyphAppear-tests.log에서 TargetInfo 4개 자동화 테스트 Success 확인. 일반·스캔 텍스트의 글자별 생성 지연, 생성 종료 후 원래 페인트 복귀 및 기존 완료/소멸 연출 검증. 요청 범위 diff 공백 검사 통과. PIE 시각 검증은 미실행.
+
+## 2026-10-10 — HP 바 생성 점멸
+
+별도 HP 위젯 구조 확인 후 생성 블링크 시간 속성 및 컨테이너 연결 구현. 두 번 점멸, 완료 후 HP/배치 변경 시 유지, 재활성화 초기화 및 0초 생략 회귀 테스트 추가. 검증 결과는 아래 기록한다.
+검증: HealthAppear-build.log 빌드 성공. HealthAppear-tests.log에서 TargetInfo 4개 테스트 Success 확인. HP 생성 두 번 점멸·재표시 초기화·0초 생략 및 HP/위치 변경 시 시계 유지 검증 포함. 요청 범위 diff 공백 검사 통과. PIE 화면 검증은 미실행.
+
+## 2026-10-10 — 복호화 글자 70% / 복원 글자 100%
+
+개별 글자 복원 상태를 알파에 반영. 생성·완료 점멸을 비활성화한 경우에도 적용. 복원된 글자와 미복원 글자의 혼합 알파 회귀 검증 추가. 검증 결과는 아래 기록한다.
+검증: TextDecryptOpacity-build.log 빌드 성공. TextDecryptOpacity-tests.log에서 TargetInfo 4개 테스트 Success 확인. 점멸 비활성화 상태의 70% 알파 및 같은 줄에서 복원 글자 100%/미복원 글자 70% 공존 검증. 요청 범위 diff 공백 검사 통과. PIE 시각 검증은 미실행.
+
+## 2026-10-10 — 50~100% 구간 복호화 가속
+
+무작위 시점을 균등 순위 기반 가속 분포로 변경하고 글자 위치만 섞는다. 원문·알파·완료 점멸이 공통 시점 계산을 사용한다. 기존 분포를 전제로 한 회귀 검증을 새로운 경계/간격 검증으로 수정했다. 검증 결과는 아래 기록한다.
+검증: TextRevealPacing-build.log 빌드 성공. TextRevealPacing-tests.log에서 TargetInfo 4개 테스트 Success 확인. 50% 시작·가속되는 간격·종료 시 완료·원문 유지와 기존 연출 검증. 사용자 수정 미복원 알파 50%는 유지하고 기존 70% 기대 테스트만 현재 값에 맞췄다. PIE 시각 검증은 미실행.
+
+## 2026-10-10 — 복호화 시작 30%로 조정
+
+첫 글자 복원은 duration 30%부터 시작한다. 위치를 섞는 방식과 후반 가속은 유지하며, 시점은 0.3 + 0.7 * sqrt(순위 비율)로 계산한다. 5글자는 약 30/65/79.5/90.6/100%에 복원된다. 기존 독립 duration과 사용자 수정 알파는 유지한다.
+검증: TextReveal30-build.log 빌드 성공. TextReveal30-tests.log에서 TargetInfo 4개 테스트 Success 확인. 30% 시작 경계와 기존 가속·일반/스캔 독립 시계 검증. PIE 시각 검증은 미실행.
+
+## 2026-10-10 — 타겟 이름·체력 패널의 상단 임시 고정
+
+원래 배치의 패널 상단이 화면 위쪽 25%에 진입하면 중앙 상단으로 임시 고정한다. Health Bar Placement는 덮어쓰지 않으며, 타겟이 내려오면 리드라인/중앙 상단/타겟 상단 중 설정된 배치로 복귀한다. 임시 고정 위치를 판단 기준으로 사용하지 않아 고정 상태에 갇히지 않는다. 기존 Info Follow Speed로 진입·복귀를 보간한다. Health Bar Top Margin은 모든 전체 타겟 배치에서 노출한다. 아머의 독립 배치 설정은 유지한다.
+검증: HealthAutoPin-final-build.log 빌드 성공. HealthAutoPin-final-tests.log에서 TargetInfo 4개 테스트 Success 확인. 세 기본 배치의 진입·설정 유지·복귀, 25% 경계, 마크 박스 부착 해제·보간 복귀를 검증했다. PIE 시각 검증은 미실행.
+
+## 2026-10-10 — 상단 자동 고정 기준 15%
+
+상단 임시 고정 기준을 25%에서 15%로 변경했다. 기존 보간과 기본 배치 복귀는 유지한다. 일반 회피 배치의 Top Excluded Ratio(25%)는 별도 설정이므로 변경하지 않는다. 경계 회귀 검증도 15%에 맞췄다.
+검증: HealthAutoPin15-build.log 빌드 성공. HealthAutoPin15-tests.log에서 TargetInfo 4개 테스트 Success 확인. 15% 경계·세 기본 배치 복귀·마크 박스 부착 보간 검증. PIE 시각 검증은 미실행.
+
+## 2026-10-10 — TargetInfo / ArmorInfo 코드 정리
+
+상단 임시 고정 상태와 고정 패널 배치를 별도 함수로 분리하고 반복된 지수 보간 계산을 공통화했다. 원문 글자 경계·시드별 복원 순서·BP 문자 목록을 변경 시에만 계산하고, Tick의 표시 글자를 Paint에서 재사용한다. 원문 길이/시드/문자 목록 변경 및 재시작 회귀 검증을 추가했다. 장갑 아이콘 크기·간격 계산을 루프 밖으로 이동하고 배열 용량을 예약했다. 기존 BP 속성 이름·기본값과 연출 시간을 유지한다. 실제 성능 수치는 프로파일링하지 않았으며 반복 계산 제거를 기준으로 정리했다.
+검증: TargetInfoCleanup-build.log 빌드 성공. TargetInfoCleanup-tests.log에서 TargetInfo 4개 테스트 Success 확인. 일반/스캔 독립 복호화, 글자별 생성·완료·소멸, HP 생성, 세 배치의 상단 고정·복귀, Ver/Hor 합류 및 원문 길이/시드/문자 목록 변경 검증. PIE 시각 검증과 성능 프로파일링은 미실행.
+
+## 2026-10-10 — 중앙 상단 도착 후 최소 2초 유지
+
+상단 15% 진입으로 중앙 상단에 임시 고정할 때 목적지 도착 후 최소 2초를 유지한다. 이동 중 타겟이 내려와도 중앙 상단 이동을 끝내고 대기한다. 이동 시간은 유지 시간에서 제외하며 0.5 HUD 로컬 단위 이내를 도착으로 판정한다. 2초 이후 타겟이 내려왔다면 기존 설정 배치로 보간 복귀한다. 계속 상단 영역에 있으면 고정을 유지한다. 새 락온 및 타겟 변경의 기존 초기화 경로에서 유지 시계도 초기화한다.
+검증: HealthTopHold-build.log 빌드 성공. HealthTopHold-tests.log에서 Presentation/ArmorShields/TextReveal Success 확인. 이동 시간 제외·도착 후 1초 유지·2초 후 복귀·재활성화 초기화 검증 포함. ArmorDocking은 사용자 에셋 이름 변경 후 남은 WBP_ArmorInfo_Hor_HUD 옛 경로 참조로 실패했다. 기본 M_TargetInfoLeader 생성자 경로도 에셋 이동으로 로드 오류가 발생했다. 이 작업에서는 기존 에셋 경로를 변경하지 않았다. PIE 시각 검증은 미실행.
+
+## 2026-10-10 — HUD Surface / MainHUD 효과 연결
+
+공통 Retainer 탑재 위젯, 타겟·아머 독립 효과 인스턴스, 블러 뒷면·픽셀 단위 색수차 합성을 구현했다. MainHUD 두 호스트의 기존 뒤쪽 Retainer에 블러 효과를 넣고 앞쪽 내용에 SharpHUDRetainer를 추가했다. 기존 자산 이름 변경을 유지하며 이동된 LeaderMaterial과 Hor 아머 테스트 경로를 갱신했다. MainHUD 원본 호스트 자산은 Saved/Backups/HUDSurface에 보관했다.
+
+검증: HUDSurface-build.log 빌드 Succeeded. HUDSurface-tests.log에서 ArmorDocking/ArmorShields/HUDSurface/Presentation/TextReveal 5개 Success. 두 MainHUD Blueprint 컴파일 성공. 에디터 재실행 후 저장 상태·실제 화면 검증은 아래 결과에 기록한다.
+
+추가 검증: MainHUD 효과 지정이 최초 저장에서 누락된 문제를 발견해 effect_material 속성을 직접 설정하고 강제 저장했다. 미저장 패키지가 없는 상태에서 두 MainHUD 패키지를 재로드하여 앞쪽 Sharp·뒤쪽 Blur 인스턴스가 디스크에 유지되는 것을 확인했다. PIE Shot SHOWUI 캡처에서 Retainer 초기 숨김 캐시로 이름·HP가 누락되는 현상을 확인하고 내용 위젯 ForceVolatile(true)로 수정했다. 수정 상태에서 이름·HP·아머·리드라인·스캔 정보가 함께 표시되고 RGB 분리도 보이는 것을 확인했다. MainHUD는 연결·컴파일·저장 검증까지 수행했으며 실제 플레이 배치의 시각 검증과 GPU 프로파일링은 남아 있다.
+
+최종 검증: HUDSurface-final-build.log Succeeded. HUDSurface-final-tests.log에서 TargetInfo 5개 테스트 모두 Success. PIE의 실험 설정은 저장하지 않았고 세션을 종료했다. 사용자 작업 중인 위젯 이름·배치와 다른 미커밋 변경은 유지했다.
+
+최종 에디터 재실행에서도 MainHUD 두 호스트의 Sharp/Blur 인스턴스 로드를 확인했다. Designer 캡처에서 PlayerState·PlayerCharging 내용 표시와 PlayerState 앞면 RGB 분리를 확인했다. 실제 게임 화면의 MainHUD 배치 검증은 수행하지 않았다.
+
+## 2026-10-10 — Designer 공통 효과 위젯 및 Experience 연결
+
+C++ 자동 Retainer 생성 대신 WBP_HUDSurface의 HUDRetainer + HUDContent NamedSlot을 사용하도록 교체했다. 블러 반경·불투명도·오프셋·색수차·효과 활성화를 BP Details와 setter에서 제어한다. SetBlur / SetChromaticAberration은 같은 설정 적용 경로를 공유한다. 타겟/아머 외부 WBP와 PlayerState/Charging 호스트에 공통 효과 위젯을 배치했고, PlayerController 및 아머 생성은 외부 루트와 기존 내용 위젯의 수명을 함께 관리한다.
+
+B_HUDTestExperience의 ActivateHUDTestUI.ExtensionDataAssets가 비어 있어 MainHUD가 생성되지 않는 원인을 확인했다. 기존 DA_HUDTestExtensions를 연결했다. 재실행한 L_HUDTest PIE에서 PlayerStateHUD 1개와 PlayerChargingHUD 1개 생성, 원래 내용 위젯 연결, SetChromaticAberration(0.8)의 실제 MID 반영을 확인했다. ScreenShot00013.png에서 왼쪽 아래 PlayerState와 아래 중앙 Charging 표시를 확인했다. 런타임 검증 값은 저장하지 않고 PIE를 종료했다.
+
+전체 화면 NativePaint 콘텐츠는 외부 HUDSurface 및 내부 Retainer의 Overlay 슬롯이 Fill이어야 한다. Left/Top 기본값에서 HUD가 잘리는 것을 재현했고 Fill로 수정 후 타겟·아머 및 MainHUD가 표시됐다. Blueprint 위젯 삭제 과정의 GUID 매핑은 컴파일 후 강제 저장했고, 재실행 후 해당 Ensure가 재발하지 않았다. 백업은 Saved/Backups/HUDSurfaceBP에 있다.
+
+HUDSurfaceBP-complete-build.log 빌드 성공. 첫 NullRHI 테스트에서 기존 4개는 성공했으나 새 HUDSurface 테스트의 Slate 참조가 즉시 해제되어 MID 확인이 실패했다. 테스트가 Slate 공유 참조를 유지하도록 보완했다. 별도 기본 시작 맵의 미등록 B_TerPhaseTestExperience 오류는 이 작업 범위 밖이며 수정하지 않았다. HUD 검증은 L_HUDTest에서 수행했다.
+
+최종 검증: HUDSurfaceBP-verified-build.log Succeeded. HUDSurfaceBP-verified-tests.log의 ArmorDocking, ArmorShields, HUDSurface, Presentation, TextReveal 5개 모두 Success. git diff --check 통과. 에디터는 L_HUDTest로 다시 열어 두며 PIE는 종료 상태다.
+
+## 2026-10-10 — 공통 Surface AA
+
+공통 Surface 설정·런타임 함수에 AA 활성화/강도 제어를 추가하고 M_HUDSurface에 알파 검사 FXAA를 적용했다. 블러·색수차의 최종 합성 결과를 필터링하며 강도 0은 추가 AA 샘플링을 우회한다. 기존 HUDSurface 테스트에 MID 강도 전달, 비활성화 우회, 범위 제한 검증을 추가했다. 검증 결과는 아래에 기록한다.
+
+검증: HUDSurfaceAA-build.log 빌드 Succeeded. HUDSurfaceAA-tests.log에서 ArmorDocking/ArmorShields/HUDSurface/Presentation/TextReveal 5개 모두 Success. 공통 Surface 및 MainHUD/Target/Armor 외부 WBP 5개 컴파일 성공. 재실행 후 최종 머티리얼의 셰이더 컴파일 오류 없음. PIE에서 초기 MID AA 강도 0.5, 타겟·아머 포함 Surface 7개의 함수 비활성화(0) 및 재활성화(0.5) 전달을 확인했다. ScreenShot00014~00016에서 UI 표시와 AA on/off 화면을 확인했다. AA 품질·GPU 비용의 정량 측정은 하지 않았다. 런타임 검증 설정은 저장하지 않았고 PIE를 종료했다.
+
+## 2026-10-10 — AA Border 생성 및 확인
+
+M_UIBorderAA/MI_UIBorderAA와 재현용 생성 스크립트를 추가했다. 숫자 폰트·Grid 머티리얼·WBP 배치는 수정하지 않았다. 머티리얼 파라미터 5개와 그래프 연결을 확인했고 셰이더 컴파일 오류 없이 저장했다. 실행 중이던 사용자 PIE에서 PlayerState의 HPBarBackground/LeftBorder/RightBorder 3개에 임시 적용해 ScreenShot00017.png로 회전된 HUD 표시를 확인한 후 기존 Brush를 복원했다. PIE 세션은 유지했다. C++ 변경이 없어 DLL 빌드는 하지 않았다. 정량 AA 품질/성능 측정은 미실행이다.
+
+저장 확인: PIE가 에셋 저장을 막아 런타임 Brush 복원 후 플레이를 종료했다. M_UIBorderAA/MI_UIBorderAA 각각 save_loaded_asset=True와 실제 uasset 파일 존재를 확인했다. 생성 스크립트도 저장 실패 시 assert로 중단하도록 보완했다. 최종 에디터 상태는 PIE 종료다.
+
+AA Border 축소 소실 수정: 사용자 증상은 Designer 축소 시 Border 자체가 사라짐이다. 기존 수식에서 3px 이하 크기의 HalfSize가 0이 되는 것을 확인했다. 각 축의 여백 제한과 최소 AA 폭을 수정하고 M_UIBorderAA를 저장(True)했다. 128/16/8/4/2/1/0.5px 수치 검증에서 모든 HalfSize가 양수이고 전체 크기의 75% 이상이 남음을 확인했다. 셰이더 컴파일 오류 없음. Designer 줌의 실제 화면 재현/비교는 아직 수행하지 않았다. 백업: Saved/Backups/UIBorderAA/M_UIBorderAA-before-inset-fix.uasset.
+
+AA Border 뭉개짐 보정: Surface AA가 실제 WBP에서 비활성임을 확인했다. MI 값은 ThicknessPixels=2, InsetPixels=1.5, AAWidth=1이었다. Border 셰이더를 축별 box coverage로 변경하고 저장(True)했다. 내부 coverage=1, 경계=.5, 외부=0 및 0/0.1/0.5/1/2/4px stroke의 적분 면적 보존을 수치 확인했다. 셰이더 컴파일 오류 없음. get_preview는 Designer 대신 주 에디터 화면을 캡처해 사용자 증상인 줌별 품질을 검증하지 못했다. 실제 Designer 확대/축소 품질 확인은 남아 있다. 백업: Saved/Backups/UIBorderAA/M_UIBorderAA-before-coverage-fix.uasset.
+
+## 2026-10-10 — 최초 락온 입장 완료 기록
+
+TerLockOnComponent에 오너별 완료 액터 weak set, IsLockOnComplete, HasCompletedLockOnEntry, OnLockOnCompleted를 추가했다. Controller가 완료 기록에 따라 타겟 전환 중에도 전체 입장을 선택한다. TargetInfoWidget은 Shrink 시작에서 한 번 완료를 통보하고 Controller가 오너 기록을 갱신한다. 취소/이전 대상/중복 알림은 기록하지 않는다. 기존 카메라 타겟 선택과 완료 판정은 분리했다.
+
+빌드: LockOnEntry-build.log Succeeded. 신규 테스트 최초 실행은 추상 TargetInfoWidget 생성 ensure로 실패하여 기존 테스트와 같은 구체 ArmorInfoWidget으로 수정했다. 수정 후 재실행 결과는 아래에 기록한다. 테스트는 취소·이전 대상 알림·Shrink 경계·중복 기록·재락온 즉시 완료·오너별 독립·미방문 타겟 전환·큰 DeltaTime을 확인한다.
+
+최종 검증: 재빌드 Succeeded. LockOnEntry-tests.log에서 ArmorDocking/ArmorShields/HUDSurface/LockOnEntry/Presentation/TextReveal 6개 모두 Success. HUDTest PIE에서 최초 StartLockOn 직후 완료 false, 연출 진행 후 완료 true, 해제 후 동일 액터 재획득 즉시 true를 확인했다. 다른 미방문 몬스터 획득 및 같은 프레임 내 취소/재획득은 false, 이후 실제 HUD 연출 종료 알림으로 true가 됨을 확인했다. 테스트를 위한 몬스터 이동은 PIE 인스턴스에만 적용하고 플레이를 종료했다. 실제 방향 입력에 의한 타겟 교체 화면은 별도로 검증하지 않았으며 동일 SetLockOnTarget 콜백 경로와 신규 자동화 테스트로 확인했다. 에디터는 HUDTest 맵으로 열어두었다.
+
+종료 검증 정정: stop_play 요청 중 에디터가 PlayLevel.cpp:553 assertion으로 종료됐다. TerGame.log의 shortest root path는 UnrealEdEngine.Trans → TransBuffer.AddReferencedObjects → WBP_ArmorInfoVerWidget.InfoContent(VerticalBox) → GameInstance다. 완료 판정 관련 PIE assert는 모두 통과했으나 정상 PIE 종료는 통과하지 않았다. 이 별도 Undo/위젯 수명 문제는 이번 완료 기록 변경에 포함하여 수정하지 않았다. 에디터를 다시 시작했다.
+
+## 2026-10-11 — 락온 해제 블링크 복구
+
+HideLockOnTarget과 숨김 완료 후 정리 플래그를 추가하고 Controller 해제 경로를 연결했다. 기존 시간차/블링크 속성을 재사용하고 BP 툴팁을 수정했다. LockOnEntry 테스트에 표시 보존·어두워졌다 재점등·지연 아머 대기·최종 정리·숨김 도중 재락온 취소 검증을 추가했다. 검증 결과는 아래에 기록한다.
+
+검증: LockOnHide-build.log Succeeded. LockOnHide-tests.log에서 TargetInfo 자동화 테스트 6개(ArmorDocking/ArmorShields/HUDSurface/LockOnEntry/Presentation/TextReveal) 모두 Success. 신규 숨김 검증에서 블링크 알파 재점등, 지연 아머 대기, 종료 후 정리, 동일 타겟 재락온 시 지연 정리 취소가 통과했다. git diff --check 통과. 이번 변경의 PIE 화면 검증은 수행하지 않았다. 사용자 자산은 수정하지 않았다.
+
+## 2026-10-11 — 스캔 인포 소멸 타이밍 수정
+
+현재 TargetInfo WBP의 Row Disappear Duration=0.08, Disappear Blink Interval=0.13을 읽어 기존 주기 압축 원인을 확인했다. 양수 소멸의 최소 두 주기 보장 및 완료 블링크 종료 대기를 구현했다. TextReveal 테스트에 짧은 소멸/긴 주기 조합, 0초 유지, Shrink/Settled에서 완료 블링크 대기 검증을 추가했다. 결과는 아래 기록한다.
+
+검증: ScanInfoBlinkEnd-build.log Succeeded. ScanInfoBlinkEnd-tests.log TargetInfo 자동화 테스트 6개 모두 Success. 0.08초/0.13초 조합의 최소 0.26초 유지, 두 번째 재점등, 즉시 소멸 옵션, Shrink/Settled 완료 점멸 대기 및 소멸 시작을 검증했다. git diff --check 통과. 실제 PIE 화면 품질은 이번 턴에 검증하지 않았다. 에디터를 저장 후 종료해 빌드했으며 검증 후 HUDTest 맵으로 재실행한다.
+
+## 2026-10-11 — 프레임 추적 후 스캔/축소 동기화
+
+Saved/Logs/ScanInfoTiming-before.json에 PIE Slate 프레임별 패널 표시와 3행 알파를 기록했다. 백그라운드 CPU 제한을 측정 중에만 비활성화하고 원래 true로 복원했다. 약 120fps 측정에서 축소 시작 약4.57초, 마지막 행 점등 종료 약4.82초, 패널 숨김4.928초로 확인했다. 박스 축소 종료 예정5.445초보다 스캔이 먼저 끝났다. 별도 WBP 애니메이션은 없고 시계 중복 증가도 코드 경로에 없다. 양수 최초 소멸 시간을 박스 축소 시간으로 하한 연결했다.
+
+PIE 종료에서 이전과 같은 PlayLevel.cpp:553 assertion(TransBuffer → Armor WidgetTree → GameInstance 참조)이 재현됐다. 로그는 ScanInfoTiming-PIE.log에 보존했다. 이 종료 문제는 스캔 시계 수정과 별도이며 원인 수정은 하지 않았다. TextReveal 테스트에 박스 축소 길이 하한 및 타겟 교체의 독립 시간 검증을 추가했다.
+
+최종 검증: ScanInfoShrinkSync-build.log Succeeded. ScanInfoShrinkSync-tests.log TargetInfo 6개 테스트 모두 Success. 최초 소멸 0.88초 하한, 이전 조기 종료 이후 재점등, 타겟 교체 독립 시간 검증을 통과했다. diff --check 통과. 수정 전 PIE 프레임 측정은 수행했으며 수정 후 PIE 화면 재측정은 하지 않았다. 에디터는 HUDTest로 다시 실행한다.
+
+
+## 2026-10-11 — 스캔 비텍스트 점멸 / 이미 스캔한 대상 재락온
+
+이미지·보더는 기존 TextLines 알파 갱신에서 제외되어 있었고, 재락온은 bTargetChangeAnimation 시간 하한 예외를 사용했다. 스캔 위젯 시각 요소를 행에 연결해 생성·소멸 점멸을 적용하고 재락온 예외를 제거했다. 원래 색상/투명도 보존, Border 자식 텍스트 중복 알파 방지, 재표시 시 알파 누적 방지 및 재락온 0.88초 하한 검증을 TextReveal 테스트에 추가했다.
+
+최종 검증: ScanInfoVisuals-build.log Succeeded. ScanInfoVisuals-tests.log에서 Ter.UI.TargetInfo 자동화 테스트 6개 모두 Success. 이미지/보더 생성·소멸 점멸, Designer 알파 유지, 자식 텍스트 중복 적용 방지, 재표시 알파 복원, 재락온 소멸 시간 하한을 검증했다. 실제 PIE 화면 비교는 이번 턴에 수행하지 않았다. 에디터는 HUDTest로 다시 실행한다.
+
+
+## 2026-10-11 — 스캔 BP 속성 정리
+
+이미지/보더 독립 점멸 스위치와 박스 축소 시간 일치 스위치를 추가했다. 기존 기본 동작을 유지하고 텍스트·행 시간 설정은 공유한다. TextReveal 테스트에 이미지/보더 독립 제어 및 시간 보정 해제 검증을 추가했다. 검증 결과는 아래 기록한다.
+
+검증: ScanInfoBPControls-build.log Succeeded. ScanInfoBPControls-tests.log에서 TargetInfo 테스트 6개 모두 Success. 새 스위치별 독립 동작과 시간 보정 해제를 검증했다. git diff --check 통과. Designer 화면 확인은 미실행이며 HUDTest 에디터를 재실행했다.
+
+
+## 2026-10-11 — 스캔 소멸 비동기 시간차 강화
+
+짧은 행 간격에 긴 행별 소멸 구간이 겹치던 원인을 수정했다. 전체 길이 계산을 바꾸지 않고 대기/점멸 구간을 재배분하는 BP 비율 속성을 추가했다. TextReveal 테스트는 비율 변경 전후 전체 시간 동일, 두 점멸 주기 보존, 앞 행 종료 뒤 뒷 행 재점등, 여러 시드/전체 행의 기존 종료 시각 준수를 검증한다.
+
+검증: ScanInfoStagger-build.log Succeeded. ScanInfoStagger-tests.log TargetInfo 자동화 테스트 6개 모두 Success. 전체 소멸 길이 보존, 최소 두 주기, 앞 행 종료 뒤 뒷 행 재점등, 32개 시드의 3개 행 종료 시각 검증 통과. diff --check 통과. 실제 PIE 화면 비교는 미실행. HUDTest 에디터를 다시 실행했다.
+
+
+## 2026-10-11 — 마지막 소멸 끊김 완화
+
+Narsha 읽기 검사로 실제 WBP의 ScanInfoFadeCurve=C_EaseInOut과 끝 구간 샘플, 이미지/보더 스위치 true를 확인했다. 이진 블링크 전환 경계를 완화하고 전체 시간 안에 최종 페이드를 추가했다. BP 속성 2개와 툴팁을 노출했다. TextReveal에 재점등/소등 경계 밝기, 평탄 커브의 종료 직전 알파, 기존 시간 보존, BP로 기존 즉시 전환 복원 테스트를 추가했다.
+
+검증: ScanInfoSoftEnd-build.log Succeeded. ScanInfoSoftEnd-tests.log TargetInfo 자동화 테스트 6개 모두 Success. 점멸 경계 알파 완화, 평탄 커브에서도 종료 직전 알파 0.001 미만, 기존 전체 길이 및 BP 0값 복원 동작 검증 통과. diff --check 통과. 실제 WBP 커브는 읽기 확인했으며 수정 후 PIE 화면 비교는 미실행. HUDTest 에디터를 다시 실행한다.

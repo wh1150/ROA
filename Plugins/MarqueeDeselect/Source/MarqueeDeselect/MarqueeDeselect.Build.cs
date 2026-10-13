@@ -1,0 +1,29 @@
+using UnrealBuildTool;
+
+public class MarqueeDeselect : ModuleRules
+{
+	public MarqueeDeselect(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+
+		PublicDependencyModuleNames.AddRange(new string[]
+		{
+			"Core",
+			"CoreUObject",
+			"Engine",
+			"DeveloperSettings",
+		});
+
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"InputCore",
+			"Slate",
+			"SlateCore",
+			"UnrealEd",
+			"LevelEditor",
+			"EditorInteractiveToolsFramework",
+			"TypedElementFramework",
+			"TypedElementRuntime",
+		});
+	}
+}

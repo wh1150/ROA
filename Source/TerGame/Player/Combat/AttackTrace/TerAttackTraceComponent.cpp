@@ -9,7 +9,7 @@
 #include "GameFramework/Actor.h"
 #include "TerAttackTraceData.h"
 
-namespace
+namespace TerAttackTraceComponentPrivate
 {
 	const FName PlayerAttackProfile(TEXT("PlayerAttack"));
 }
@@ -26,6 +26,11 @@ UTerAttackTraceComponent::UTerAttackTraceComponent()
 
 void UTerAttackTraceComponent::SetWeaponMesh(USceneComponent* InWeaponMesh)
 {
+	if (!WeaponMesh.IsStale() && WeaponMesh.Get() == InWeaponMesh)
+	{
+		return;
+	}
+
 #if !UE_BUILD_SHIPPING
 	if (bTracing)
 	{
@@ -119,7 +124,7 @@ bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAni
 	bTracing = true;
 	++TraceRevision;
 #if !UE_BUILD_SHIPPING
-	const UTerComboComponent* Combo = GetOwner() ? GetOwner()->FindComponentByClass<UTerComboComponent>() : nullptr;
+	const UTerComboComponent* Combo = UTerComboComponent::FindActiveCombo(GetOwner());
 	if (!Combo || !Combo->IsAttacking() || (GetWorld() && GetWorld()->WorldType == EWorldType::EditorPreview))
 	{
 		ResetDebugHitCounts();
@@ -163,7 +168,7 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 		}
 		TArray<FHitResult> Hits;
 		World->SweepMultiByProfile(Hits, PreviousPoints[Index], CurrentPoints[Index], FQuat::Identity,
-			PlayerAttackProfile, Shape, QueryParams);
+			TerAttackTraceComponentPrivate::PlayerAttackProfile, Shape, QueryParams);
 		for (const FHitResult& Hit : Hits)
 		{
 			AActor* Actor = Hit.GetActor();

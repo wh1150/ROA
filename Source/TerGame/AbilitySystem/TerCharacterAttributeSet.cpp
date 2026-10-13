@@ -8,6 +8,7 @@ UTerCharacterAttributeSet::UTerCharacterAttributeSet()
 	InitHealth(100.0f);
 	InitMaxPoise(100.0f);
 	InitPoise(100.0f);
+	InitIncomingDamage(0.0f);
 }
 
 void UTerCharacterAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue)
@@ -24,6 +25,10 @@ void UTerCharacterAttributeSet::PreAttributeChange(const FGameplayAttribute& Att
 	else if (Attribute == GetMaxHealthAttribute() || Attribute == GetMaxPoiseAttribute())
 	{
 		NewValue = FMath::Max(1.0f, NewValue);
+	}
+	else if (Attribute == GetIncomingDamageAttribute())
+	{
+		NewValue = FMath::Max(0.0f, NewValue);
 	}
 }
 
@@ -42,6 +47,12 @@ void UTerCharacterAttributeSet::PostAttributeChange(
 void UTerCharacterAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data)
 {
 	Super::PostGameplayEffectExecute(Data);
+	if (Data.EvaluatedData.Attribute == GetIncomingDamageAttribute())
+	{
+		const float ExecutedDamage = FMath::Max(0.0f, GetIncomingDamage());
+		SetIncomingDamage(0.0f);
+		IncomingDamageDelegate.Broadcast(Data.EffectSpec, ExecutedDamage);
+	}
 	ClampCurrentAttributes();
 }
 

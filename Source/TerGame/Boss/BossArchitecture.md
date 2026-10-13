@@ -278,7 +278,7 @@ Combat
 ├─ TurnToTarget   Boss Turn To Target Task, 공격 전 제자리 방향 정렬
 ├─ Reposition     Boss Attack Task, Purpose=Reposition 후보 실행
 ├─ Attack         Boss Attack Task
-├─ Observe        짧은 Delay/도발 → Evaluate
+├─ Observe        Boss Observe Task, 타겟을 바라보며 옆걸음 → Evaluate
 └─ Stagger        Stagger 상태가 해제될 때까지 대기 → Evaluate
 ```
 
@@ -288,12 +288,14 @@ Combat
 - 준비 중에는 같은 예약을 유지한다. 후보가 무효가 되거나 PreparationTimeout(기본 3초)이 지나면 예약을 해제하고 잠시 기다린다. GA 실행 중에는 타겟 이동만으로 행동을 바꾸지 않는다.
 - 가까운 측후방 상황이 RearTargetHoldTime(기본 0.35초) 이상 유지되면 실행 가능한 Reposition 후보를 먼저 확인한다. 없으면 일반 공격을 예약하고 방향을 정렬한다.
 - Approach 성공은 Evaluate, 실패는 Observe다. On Tick → Evaluate 조건은 DesiredAction == Attack / Reposition / TurnToTarget이다. 일반 Move To Task는 제거하고 Boss Combat Spacing만 둔다.
-- TurnToTarget 성공은 Evaluate, 실패는 Observe다. Observe는 Delay 0.5 후 Evaluate다. Stagger는 상태가 해제되면 Evaluate로 돌아간다.
+- TurnToTarget 성공은 Evaluate, 실패는 Observe다. Observe는 Boss Observe Task로 타겟을 바라본 채 ObserveMontages(좌/우 옆걸음 루트모션) 중 하나를 무작위로 골라 반복 재생하고, MinDuration(0.5초) 이후 DesiredAction이 Inactive가 아니면 Evaluate로 돌아간다. 회전은 ObserveTurnSpeed를 쓰며 타겟을 계속 바라보므로 옆걸음이 타겟 주위를 도는 원이 된다. Stagger는 상태가 해제되면 Evaluate로 돌아간다.
 - 실행/이동/회전/대기 상태에서 DesiredAction == Stagger를 High 우선순위로 검사한다.
 - 사망은 Character가 직접 StateTree를 중지한다. 사망 Montage/잔해 연출은 OnBossDied에서 처리한다.
 - PhaseTransition/Intro는 실제 패턴·아레나 요구가 정해지면 추가한다.
 - 기존 Recover 상태는 참조 전이를 제거한 뒤 삭제한다. 후딜은 GA/몽타주에 있고 공통 Delay를 더하지 않는다.
-- TurnToTarget은 공격 전 정렬이며 공격 중에는 재진입하지 않는다. 큰 회전은 몽타주 재생 시간에 맞추고, 몽타주가 없으면 TurnToTargetSpeed로 보정한다.
+- TurnToTarget은 공격 전 정렬이며 공격 중에는 재진입하지 않는다. 예약 패턴의 시작 허용각 밖이면 90도 미만은 90도, 90도 이상은 180도 회전 몽타주를 재생하고, 재생 시간 동안 현재 타겟 방향까지 돈다. 몽타주가 없으면 TurnToTargetSpeed로 보정한다.
+- 회전 몽타주는 예약 하나당 한 번만 쓴다. 그 뒤 남은 방향 오차는 공격 선딜의 Tracking 구간이 맡는다. PreAlign 공격만 다시 정렬한다.
+- 준비 도약(PrepareOptions)은 사전 정렬 없이 출발한다. 웅크림~체공 동안 PrepareTurnSpeed로 타겟을 향해 돌고, 도약 방향과 거리는 이륙(Prepare.LiftOff) 순간의 타겟 위치로 다시 계산한다.
 
 ## 공격 중 추적·이동
 
@@ -307,6 +309,18 @@ Combat
 - 착지 Slide가 시작된 뒤 Recovery를 보내면 후딜 상태에서도 Slide는 유지된다. Slide.End, GA 취소/완료는 이동을 정리한다. 수평 수치 이동이며 캡슐을 공중으로 띄우지는 않는다.
 - 취소·경직·사망으로 End Notify가 생략돼도 GA 종료 시 이동 Task와 추적을 해제하고 회전 정책을 복구한다.
 
+## 1인치 펀치
+
+- 보스 Ability 소스는 `Boss/Ability`에 둔다. 클래스 이름은 그대로 유지한다.
+- `UBossInchPunchAbility` → `GA_Crunch_InchPunch` → `DA_Crunch_InchPunch`로 연결하고 PatternSelector에 등록한다.
+- `AM_Crunch_Heavy05_Stagger`의 오른손 Trace(0.6~0.767초)는 기존 공통 피해 처리를 사용한다.
+- 2.7초의 `Boss.Event.Explosion` Notify에서 `Muzzle_01`의 현재 월드 위치에 폭발을 한 번 발생시킨다. 펀치 판정 종료부터 약 1.93초 뒤다.
+- GA의 Explosion 설정: 반경 600cm, 피해 70, Poise 피해 300, 가드 가능. ExplosionEffect는 비워 두고, 전용 NS를 만든 뒤 GA Class Defaults에서 지정한다. 이펙트 배율은 ExplosionEffectScale(기본 3)로 조정한다. 펀치 피해는 패턴 DA에 둔다.
+- 폭발은 EnemyAttack 프로필로 판정하고 같은 대상의 여러 Hurtbox를 한 번만 처리한다. HitId는 `InchPunchExplosion`이다.
+- 경직/사망/취소로 GA가 종료되면 이후 폭발은 발생하지 않는다. 정상 실행은 4.033초 몽타주 완료까지 유지한다.
+- 검증: `Ter.Boss.InchPunch`는 실제 GA/몽타주를 재생하여 폭발 전 대기, 범위 안/밖, 중복 이벤트/다중 Hurtbox, 취소 및 후딜 종료를 확인한다.
+- 애니메이션 검증은 Automation 창 또는 `Automation RunTests Ter.Boss.InchPunch`로 실제 에디터 프레임에서 실행한다. 동기 MCP 테스트 루프에서는 AnimInstance가 같은 엔진 프레임에 머물러 몽타주가 진행되지 않는다.
+
 ## 시트와 DT/DA
 
 보스 공통 값은 `Boss Balance Data Parser.TargetTable`에 지정한 DT에 저장한다. BP_BossCrunch의 BalanceRow로 자신의 행을 선택한다.
@@ -319,7 +333,7 @@ Controller의 공통 수치는 StartCombat 때 생성된 인스턴스에 적용�
 | StartFacingTolerance | 공격 예약 후 정렬할 허용각, -1은 공통값 사용 |
 | CooldownTime 및 기존 수치 열 | DT/DA에 함께 갱신 |
 
-열 이름은 공백 없이 정확히 작성한다. CategoryTag/StartFacingTolerance 열이 없는 기존 시트는 DA의 수동 설정을 보존한다. 존재하는 열의 빈 셀이나 미등록 태그·잘못된 범위·대상 ID 오류는 전체 로드를 거부하며 DT/DA를 수정하지 않는다. PatternID·Purpose·GA 클래스·몽타주 연결은 시트에서 바꾸지 않는다. 로드 후 DT와 DA를 저장한다.
+열 이름은 공백 없이 정확히 작성한다. CategoryTag/StartFacingTolerance 열이 없는 기존 시트는 DA의 수동 설정을 보존한다. 선택 열 TrackingTurnSpeed(-1 이상)/TrackingMaxAngle(0~180도)은 DT와 연결된 BossAttackAbility Blueprint 기본값을 갱신하며, 열이 없으면 GA 수동 설정을 보존한다. 존재하는 열의 빈 셀이나 미등록 태그·잘못된 범위·대상 ID/GA 연결 오류는 전체 로드를 거부하며 DT/DA/GA를 수정하지 않는다. PatternID·Purpose·GA 클래스·몽타주 연결은 시트에서 바꾸지 않는다. 로드 후 DT·DA·변경 GA를 저장한다.
 
 | 패턴 | CategoryTag | StartFacingTolerance 시작값 |
 |---|---|---:|

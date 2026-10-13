@@ -2,6 +2,8 @@
 
 #include "Components/ActorComponent.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
+#include "InputCoreTypes.h"
+#include "TimerManager.h"
 #include "TerPlayerDebugComponent.generated.h"
 
 struct FTerPlayerActionStateMessage;
@@ -11,7 +13,9 @@ enum class ETerPlayerDebugMode : uint8
 {
 	Off,
 	Simple,
-	Full
+	Full,
+	Charge,
+	Hit
 };
 
 /** Draws the owning player's state, input results and recent combat events above its head. */
@@ -29,8 +33,26 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug")
 	ETerPlayerDebugMode DebugMode = ETerPlayerDebugMode::Simple;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode != ETerPlayerDebugMode::Off", EditConditionHides))
 	FVector TextOffset = FVector(0.0, 0.0, 120.0);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode == ETerPlayerDebugMode::Hit", EditConditionHides))
+	FKey DebugHitKey = EKeys::F9;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode == ETerPlayerDebugMode::Hit", EditConditionHides, ClampMin="0.0"))
+	float DebugHitDamage = 20.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode == ETerPlayerDebugMode::Hit", EditConditionHides, ClampMin="0.0"))
+	float DebugHitPoiseDamage = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode == ETerPlayerDebugMode::Hit", EditConditionHides, ClampMin="1"))
+	int32 DebugHitCount = 3;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode == ETerPlayerDebugMode::Hit", EditConditionHides, ClampMin="0.0", Units="s"))
+	float DebugHitStartDelay = 0.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode == ETerPlayerDebugMode::Hit", EditConditionHides, ClampMin="0.01", Units="s"))
+	float DebugHitInterval = 0.5f;
 
 protected:
 	virtual void BeginPlay() override;
@@ -39,8 +61,14 @@ protected:
 		FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
+	void ExecuteDebugHit();
+	void SimulateGuardHit();
 	void OnActionStateChanged(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message);
 
+	TWeakObjectPtr<AActor> DebugHitSource;
+	FString DebugHitStatus;
+	FTimerHandle DebugHitTimer;
+	int32 RemainingDebugHits = 0;
 	FGameplayMessageListenerHandle ActionStateListener;
 	TArray<FString> RecentEvents;
 	FGameplayTag LastInputTag;

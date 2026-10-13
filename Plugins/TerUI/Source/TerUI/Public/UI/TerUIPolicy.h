@@ -25,7 +25,7 @@ public:
 	UTerUIActivatableWidget* PushWidgetToLayer(
 		FGameplayTag LayerTag,
 		TSubclassOf<UTerUIActivatableWidget> WidgetClass);
-	void RemoveWidgetFromLayer(FGameplayTag LayerTag, UTerUIActivatableWidget* Widget);
+	void RemoveWidgetFromLayer(FGameplayTag LayerTag, UTerUIActivatableWidget* Widget, bool bInstant = false);
 	void ClearLayer(FGameplayTag LayerTag);
 	void DestroyLayout();
 

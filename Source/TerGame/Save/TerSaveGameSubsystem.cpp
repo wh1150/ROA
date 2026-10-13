@@ -177,6 +177,10 @@ void UTerSaveGameSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UTerSaveGameSubsystem::Deinitialize()
 {
+	RuntimeOwner.Reset();
+	PendingLoadSlotName.Reset();
+	PendingSaveRequest.Reset();
+	LastPendingLoadFailure.Reset();
 	SaveSectionParticipants.Reset();
 	Super::Deinitialize();
 }
@@ -222,6 +226,117 @@ void UTerSaveGameSubsystem::UnregisterSaveSectionParticipant(UObject* Participan
 	});
 }
 
+bool UTerSaveGameSubsystem::IsSaveSectionParticipantRegistered(const UObject* Participant) const
+{
+	return IsValid(Participant) && SaveSectionParticipants.ContainsByPredicate([Participant](const FRegisteredSaveSection& RegisteredSection)
+	{
+		return RegisteredSection.Participant.Get() == Participant;
+	});
+}
+
+bool UTerSaveGameSubsystem::BeginRuntime(UObject* InRuntimeOwner)
+{
+	if (!IsValid(InRuntimeOwner))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame could not open a runtime without a valid owner."));
+		return false;
+	}
+	if (RuntimeOwner.IsValid())
+	{
+		return RuntimeOwner.Get() == InRuntimeOwner;
+	}
+
+	RuntimeOwner = InRuntimeOwner;
+	if (!PendingLoadSlotName.IsSet())
+	{
+		return true;
+	}
+
+	const FString SlotName = PendingLoadSlotName.GetValue();
+	PendingLoadSlotName.Reset();
+	LastPendingLoadFailure.Reset();
+	bCapturingPendingLoadFailure = true;
+	const bool bLoadSucceeded = LoadSaveInternal(SlotName, TerSaveTags::Reason_Load_UserSelection, false);
+	bCapturingPendingLoadFailure = false;
+	if (bLoadSucceeded)
+	{
+		return true;
+	}
+	if (!LastPendingLoadFailure.IsSet())
+	{
+		FTerSaveOperationCompletedMessage Failure;
+		Failure.Operation = ETerSaveOperation::Load;
+		Failure.Result = ETerSaveOperationResult::Failed;
+		Failure.SlotName = SlotName;
+		Failure.SlotIndex = GetManualSlotIndex(SlotName);
+		Failure.RequestReason = TerSaveTags::Reason_Load_UserSelection;
+		Failure.DiagnosticMessage = TEXT("Queued load failed without a detailed completion message.");
+		LastPendingLoadFailure = MoveTemp(Failure);
+	}
+
+	RuntimeOwner.Reset();
+	OnPendingLoadFailed.Broadcast(SlotName);
+	return false;
+}
+
+void UTerSaveGameSubsystem::EndRuntime(UObject* InRuntimeOwner)
+{
+	if (RuntimeOwner.Get() == InRuntimeOwner)
+	{
+		RuntimeOwner.Reset();
+		if (PendingSaveRequest.IsSet())
+		{
+			const FPendingSaveRequest RejectedRequest = PendingSaveRequest.GetValue();
+			PendingSaveRequest.Reset();
+			RejectRuntimeNotReady(ETerSaveOperation::Save, RejectedRequest.SlotName, RejectedRequest.RequestReason, RejectedRequest.SaveDataReason);
+		}
+	}
+}
+
+bool UTerSaveGameSubsystem::RequestLoadForNextRuntime(const FString& SlotName)
+{
+	if (!IsValidSlotName(SlotName))
+	{
+		FTerSaveOperationCompletedMessage CompletionMessage;
+		CompletionMessage.Operation = ETerSaveOperation::Load;
+		CompletionMessage.Result = ETerSaveOperationResult::Rejected;
+		CompletionMessage.SlotName = SlotName;
+		CompletionMessage.SlotIndex = GetManualSlotIndex(SlotName);
+		CompletionMessage.RequestReason = TerSaveTags::Reason_Load_UserSelection;
+		CompletionMessage.FailureReason = ETerSaveFailureReason::InvalidSlot;
+		CompletionMessage.DiagnosticMessage = FString::Printf(TEXT("Slot name '%s' is invalid. Use only letters, numbers, '_' and '-'."), *SlotName);
+		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame: %s"), *CompletionMessage.DiagnosticMessage);
+		BroadcastSaveOperationCompleted(CompletionMessage);
+		return false;
+	}
+	if (IsRuntimeReady())
+	{
+		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame rejected queued load for '%s' because a runtime is already active."), *SlotName);
+		return false;
+	}
+
+	PendingLoadSlotName = SlotName;
+	LastPendingLoadFailure.Reset();
+	return true;
+}
+
+bool UTerSaveGameSubsystem::IsRuntimeReady() const
+{
+	return RuntimeOwner.IsValid();
+}
+
+bool UTerSaveGameSubsystem::GetLastPendingLoadFailure(FTerSaveOperationCompletedMessage& OutFailure) const
+{
+	if (!LastPendingLoadFailure.IsSet()) return false;
+	OutFailure = LastPendingLoadFailure.GetValue();
+	return true;
+}
+
+void UTerSaveGameSubsystem::ClearLastPendingLoadFailure()
+{
+	LastPendingLoadFailure.Reset();
+}
+
 bool UTerSaveGameSubsystem::RequestAutoSave()
 {
 	return RequestSave({ ETerSaveReason::Auto, TerSaveGame::AutoSaveSlotName, TerSaveTags::Reason_Save_Auto, TerSaveTags::Reason_Save_Auto });
@@ -237,8 +352,12 @@ bool UTerSaveGameSubsystem::LoadSaveForDebug(const FString& SlotName)
 	return LoadSaveInternal(SlotName, TerSaveTags::Reason_Debug);
 }
 
-bool UTerSaveGameSubsystem::LoadSaveInternal(const FString& SlotName, const FGameplayTag RequestReason)
+bool UTerSaveGameSubsystem::LoadSaveInternal(const FString& SlotName, const FGameplayTag RequestReason, const bool bRequireRuntimeReady)
 {
+	if (bRequireRuntimeReady && !IsRuntimeReady())
+	{
+		return RejectRuntimeNotReady(ETerSaveOperation::Load, SlotName, RequestReason, FGameplayTag());
+	}
 	if (bSaveInProgress)
 	{
 		const FString Message = TEXT("Load rejected because an asynchronous save is in progress.");
@@ -401,6 +520,17 @@ bool UTerSaveGameSubsystem::IsSaveInProgress() const
 
 bool UTerSaveGameSubsystem::RequestSave(const FPendingSaveRequest& Request)
 {
+#if UE_BUILD_SHIPPING
+	if (!IsRuntimeReady())
+	{
+		return RejectRuntimeNotReady(ETerSaveOperation::Save, Request.SlotName, Request.RequestReason, Request.SaveDataReason);
+	}
+#else
+	if (!IsRuntimeReady())
+	{
+		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame debug save bypass: RequestSave is proceeding without runtime/section readiness."));
+	}
+#endif
 	if (bSaveInProgress)
 	{
 		PendingSaveRequest = Request;
@@ -413,6 +543,17 @@ bool UTerSaveGameSubsystem::RequestSave(const FPendingSaveRequest& Request)
 
 bool UTerSaveGameSubsystem::StartSave(const FPendingSaveRequest& Request)
 {
+#if UE_BUILD_SHIPPING
+	if (!IsRuntimeReady())
+	{
+		return RejectRuntimeNotReady(ETerSaveOperation::Save, Request.SlotName, Request.RequestReason, Request.SaveDataReason);
+	}
+#else
+	if (!IsRuntimeReady())
+	{
+		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame debug save bypass: StartSave is proceeding without runtime/section readiness."));
+	}
+#endif
 	FString SlotName = Request.SlotName;
 	if (Request.Reason == ETerSaveReason::Manual && SlotName.IsEmpty() && !TryAllocateManualSlotName(SlotName))
 	{
@@ -552,6 +693,10 @@ void UTerSaveGameSubsystem::HandleSaveCompleted(const FPendingSaveRequest& Reque
 
 void UTerSaveGameSubsystem::BroadcastSaveOperationCompleted(const FTerSaveOperationCompletedMessage& Message)
 {
+	if (bCapturingPendingLoadFailure && Message.Operation == ETerSaveOperation::Load && Message.Result != ETerSaveOperationResult::Success)
+	{
+		LastPendingLoadFailure = Message;
+	}
 	if (!UGameplayMessageSubsystem::HasInstance(this))
 	{
 		return;
@@ -694,6 +839,11 @@ bool UTerSaveGameSubsystem::ParseSaveJson(const FString& Json, FSaveFileMetadata
 	if (!RootObject->TryGetObjectField(TEXT("Categories"), CategoriesObject) || !CategoriesObject || !CategoriesObject->IsValid())
 	{
 		OutError = TEXT("Categories is missing or invalid.");
+		return false;
+	}
+	if ((*CategoriesObject)->Values.IsEmpty())
+	{
+		OutError = TEXT("Categories must contain at least one saved section.");
 		return false;
 	}
 
@@ -1034,4 +1184,20 @@ bool UTerSaveGameSubsystem::IsValidSlotName(const FString& SlotName) const
 	}
 
 	return true;
+}
+
+bool UTerSaveGameSubsystem::RejectRuntimeNotReady(const ETerSaveOperation Operation, const FString& SlotName, const FGameplayTag RequestReason, const FGameplayTag SaveDataReason)
+{
+	FTerSaveOperationCompletedMessage CompletionMessage;
+	CompletionMessage.Operation = Operation;
+	CompletionMessage.Result = ETerSaveOperationResult::Rejected;
+	CompletionMessage.SlotName = SlotName;
+	CompletionMessage.SlotIndex = GetManualSlotIndex(SlotName);
+	CompletionMessage.RequestReason = RequestReason;
+	CompletionMessage.SaveDataReason = SaveDataReason;
+	CompletionMessage.FailureReason = ETerSaveFailureReason::RuntimeNotReady;
+	CompletionMessage.DiagnosticMessage = TEXT("Save runtime is not ready.");
+	UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame: %s"), *CompletionMessage.DiagnosticMessage);
+	BroadcastSaveOperationCompleted(CompletionMessage);
+	return false;
 }

@@ -1,0 +1,232 @@
+#include "Combat/Component/TerPlayerDamageReceiverComponent.h"
+
+#include "AbilitySystem/TerCharacterAttributeSet.h"
+#include "AbilitySystem/TerPlayerAttributeSet.h"
+#include "AbilitySystemBlueprintLibrary.h"
+#include "AbilitySystemComponent.h"
+#include "Combat/Component/TerPoiseComponent.h"
+#include "Combat/Damage/TerDamageable.h"
+#include "Combat/GAS/TerGameplayEffectContext.h"
+#include "Combat/GAS/TerGE_PoiseDamage.h"
+#include "Combat/TerCombatGameplayTags.h"
+#include "GameFramework/Actor.h"
+
+bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
+	const FTerCombatHitRequest& Request,
+	const FTerGameplayEffectContext& EffectContext,
+	const FTerCombatHitData& CombatHitData,
+	const float IncomingDamage)
+{
+	UAbilitySystemComponent* AbilitySystem = GetInitializedAbilitySystem();
+	AActor* Owner = GetOwner();
+	if (!AbilitySystem || !Owner || !Owner->HasAuthority())
+	{
+		return false;
+	}
+
+	const bool bHasPoiseSpec = Request.PoiseDamageSpec.IsValid()
+		&& Request.PoiseDamageSpec.Data->Def
+		&& Request.PoiseDamageSpec.Data->Def->IsA<UTerGE_PoiseDamage>();
+	const bool bHasRegenerativeArmor = AbilitySystem->HasAttributeSetForAttribute(
+		UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
+	const bool bInGuardArc = bHasRegenerativeArmor
+		&& CombatHitData.CanBeGuarded()
+		&& IsSourceInGuardArc(EffectContext);
+	const bool bPerfectGuard = bInGuardArc
+		&& AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_PerfectGuard);
+	const bool bGuarding = bInGuardArc
+		&& (bPerfectGuard || AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Guarding));
+
+	FTerDamageResolution Resolution;
+	const float IncomingPoiseDamage = bHasPoiseSpec
+		? Request.PoiseDamageSpec.Data->GetSetByCallerMagnitude(TerCombatGameplayTags::Data_PoiseDamage, false, 0.0f)
+		: 0.0f;
+	Resolution.IncomingPoiseDamage = FMath::IsFinite(IncomingPoiseDamage)
+		? FMath::Max(0.0f, IncomingPoiseDamage) : 0.0f;
+	if (bPerfectGuard)
+	{
+		Resolution.DefenseResult = ETerDamageDefenseResult::PerfectGuard;
+		ApplyPerfectGuardCounter(EffectContext, CombatHitData);
+		NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
+		return true;
+	}
+
+	const float FinalDamage = FMath::IsFinite(IncomingDamage)
+		? FMath::Max(0.0f, IncomingDamage)
+		: 0.0f;
+	bool bSuppressPoiseDamage = false;
+	bool bGuardedWithArmor = false;
+	float HealthDamageToApply = 0.0f;
+	float RegenerativeArmorDamageToApply = 0.0f;
+	if (bGuarding)
+	{
+		bSuppressPoiseDamage = true;
+		const float CurrentArmor = AbilitySystem->GetNumericAttribute(
+			UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
+		if (CurrentArmor > 0.0f)
+		{
+			bGuardedWithArmor = true;
+			RegenerativeArmorDamageToApply = FinalDamage
+				* FMath::Clamp(GuardedDamageRatio, 0.0f, 1.0f);
+		}
+		else
+		{
+			Resolution.DefenseResult = ETerDamageDefenseResult::GuardBroken;
+			HealthDamageToApply = FinalDamage;
+		}
+	}
+	else if (bHasRegenerativeArmor)
+	{
+		const float CurrentArmor = AbilitySystem->GetNumericAttribute(
+			UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
+		if (CurrentArmor > 0.0f)
+		{
+			const float ArmorRatio = FMath::Clamp(UnguardedArmorDamageRatio, 0.0f, 1.0f);
+			RegenerativeArmorDamageToApply = FinalDamage * ArmorRatio;
+			HealthDamageToApply = FinalDamage * (1.0f - ArmorRatio);
+		}
+		else
+		{
+			HealthDamageToApply = FinalDamage;
+		}
+	}
+	else
+	{
+		HealthDamageToApply = FinalDamage;
+	}
+
+	ApplyResolvedAttributeDamage(
+		HealthDamageToApply,
+		RegenerativeArmorDamageToApply,
+		Resolution);
+
+	if (bGuardedWithArmor)
+	{
+		const float RemainingArmor = AbilitySystem->GetNumericAttribute(
+			UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
+		Resolution.DefenseResult = RemainingArmor <= 0.0f
+			? ETerDamageDefenseResult::GuardBroken
+			: ETerDamageDefenseResult::Guarded;
+	}
+
+	if (!bSuppressPoiseDamage && bHasPoiseSpec)
+	{
+		if (UTerPoiseComponent* Poise = GetPoiseComponent())
+		{
+			const FTerPoiseDamageResult PoiseResult = Poise->ApplyPoiseDamage(
+				Request.PoiseDamageSpec, false);
+			Resolution.PoiseDamage = PoiseResult.AppliedDamage;
+			Resolution.bPoiseBroken = PoiseResult.bBroken;
+			Resolution.PoiseBreakOverflow = PoiseResult.BreakOverflow;
+		}
+	}
+
+	Resolution.bKilled = AbilitySystem->GetNumericAttribute(
+		UTerCharacterAttributeSet::GetHealthAttribute()) <= 0.0f;
+	NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
+	return true;
+}
+
+void UTerPlayerDamageReceiverComponent::ApplyResolvedAttributeDamage(
+	const float HealthDamage,
+	const float RegenerativeArmorDamage,
+	FTerDamageResolution& OutResolution) const
+{
+	UAbilitySystemComponent* AbilitySystem = GetInitializedAbilitySystem();
+	if (!AbilitySystem || (HealthDamage <= 0.0f && RegenerativeArmorDamage <= 0.0f))
+	{
+		return;
+	}
+
+	const float HealthBefore = AbilitySystem->GetNumericAttribute(
+		UTerCharacterAttributeSet::GetHealthAttribute());
+	const bool bHasRegenerativeArmor = AbilitySystem->HasAttributeSetForAttribute(
+		UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
+	const float RegenerativeArmorBefore = bHasRegenerativeArmor
+		? AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute())
+		: 0.0f;
+
+	if (HealthDamage > 0.0f)
+	{
+		AbilitySystem->ApplyModToAttribute(
+			UTerCharacterAttributeSet::GetHealthAttribute(),
+			EGameplayModOp::Additive,
+			-FMath::Max(0.0f, HealthDamage));
+	}
+	if (bHasRegenerativeArmor && RegenerativeArmorDamage > 0.0f)
+	{
+		AbilitySystem->ApplyModToAttribute(
+			UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(),
+			EGameplayModOp::Additive,
+			-FMath::Max(0.0f, RegenerativeArmorDamage));
+	}
+
+	const float HealthAfter = AbilitySystem->GetNumericAttribute(
+		UTerCharacterAttributeSet::GetHealthAttribute());
+	OutResolution.HealthDamage = FMath::Max(0.0f, HealthBefore - HealthAfter);
+	if (bHasRegenerativeArmor)
+	{
+		const float RegenerativeArmorAfter = AbilitySystem->GetNumericAttribute(
+			UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
+		OutResolution.RegenerativeArmorDamage = FMath::Max(
+			0.0f, RegenerativeArmorBefore - RegenerativeArmorAfter);
+	}
+}
+
+void UTerPlayerDamageReceiverComponent::ApplyPerfectGuardCounter(
+	const FTerGameplayEffectContext& EffectContext,
+	const FTerCombatHitData& CombatHitData) const
+{
+	UAbilitySystemComponent* AbilitySystem = GetInitializedAbilitySystem();
+	AActor* SourceActor = EffectContext.GetEffectCauser();
+	if (!SourceActor)
+	{
+		SourceActor = EffectContext.GetOriginalInstigator();
+	}
+	AActor* Owner = GetOwner();
+	if (!AbilitySystem || !SourceActor || SourceActor == Owner)
+	{
+		return;
+	}
+
+	FGameplayEventData EventData;
+	EventData.EventTag = TerCombatGameplayTags::Event_PerfectGuard;
+	EventData.Instigator = Owner;
+	EventData.Target = SourceActor;
+	EventData.EventMagnitude = PerfectGuardPoiseDamage;
+	UAbilitySystemBlueprintLibrary::SendGameplayEventToActor(
+		SourceActor, TerCombatGameplayTags::Event_PerfectGuard, EventData);
+
+	ITerDamageable* Damageable = Cast<ITerDamageable>(SourceActor);
+	if (!Damageable || PerfectGuardPoiseDamage <= 0.0f)
+	{
+		return;
+	}
+
+	FGameplayEffectContextHandle CounterEffectContext = AbilitySystem->MakeEffectContext();
+	CounterEffectContext.AddSourceObject(Owner);
+	if (FTerGameplayEffectContext* MutableContext = FTerGameplayEffectContext::Extract(CounterEffectContext))
+	{
+		FTerCombatHitData CounterCombatHitData;
+		CounterCombatHitData.SetHitId(CombatHitData.GetHitId());
+		CounterCombatHitData.SetAttackDirection(-CombatHitData.GetAttackDirection());
+		CounterCombatHitData.SetCanBeGuarded(false);
+		MutableContext->SetCombatHitData(CounterCombatHitData);
+		if (const FHitResult* HitResult = EffectContext.GetHitResult())
+		{
+			MutableContext->AddHitResult(*HitResult, true);
+		}
+	}
+	const FGameplayEffectSpecHandle PoiseSpec = AbilitySystem->MakeOutgoingSpec(
+		UTerGE_PoiseDamage::StaticClass(), 1.0f, CounterEffectContext);
+	if (!PoiseSpec.IsValid())
+	{
+		return;
+	}
+	PoiseSpec.Data->SetSetByCallerMagnitude(
+		TerCombatGameplayTags::Data_PoiseDamage, PerfectGuardPoiseDamage);
+
+	FTerCombatHitRequest CounterRequest;
+	CounterRequest.PoiseDamageSpec = PoiseSpec;
+	Damageable->ReceiveCombatHit(CounterRequest);
+}

@@ -1,15 +1,23 @@
 {
 	"GameDialogue": [
 		"@localization",
-		"NewDialogue.dialogue.json",
-		"NewDialogue.dialogue.layout.json",
-		"NewDialogue2.dialogue.json",
-		"NewDialogue2.dialogue.layout.json",
-		"UITestAllNodes.dialogue.json",
-		"UITestChild.dialogue.json",
-		"UITestNested.dialogue.json",
-		"UITestResult.dialogue.json",
-		"UITestTimeout.dialogue.json"
+		"Test/NewDialogue.dialogue.layout.json",
+		"Test/NewDialogue2.dialogue.layout.json",
+		"Test/NodeExample.dialogue.json",
+		"Test/UITestAllNodes.dialogue.json",
+		"Test/UITestAllNodes.dialogue.layout.json",
+		"Test/UITestChild.dialogue.json",
+		"Test/UITestExpandedNodes.dialogue.json",
+		"Test/UITestExpandedNodes.dialogue.layout.json",
+		"Test/UITestNested.dialogue.json",
+		"Test/UITestNested.dialogue.layout.json",
+		"Test/UITestQTE.dialogue.json",
+		"Test/UITestQTE.dialogue.layout.json",
+		"Test/UITestQTEAndSkip.dialogue.json",
+		"Test/UITestResult.dialogue.json",
+		"Test/UITestSkip.dialogue.json",
+		"Test/UITestSkip.dialogue.layout.json",
+		"Test/UITestTimeout.dialogue.json"
 	],
 	"@po": [
 		"en/TerText.po",

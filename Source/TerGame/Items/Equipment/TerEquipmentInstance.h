@@ -11,7 +11,7 @@ class UTerEquipmentDefinition;
 class UTerEquipmentManagerComponent;
 class UTerItemDefinition;
 class UTerItemInstance;
-class UStaticMesh;
+class ATerPresentationActor;
 
 /** Runtime state for equipment committed to an equipment manager slot. */
 UCLASS(BlueprintType, NotBlueprintable)
@@ -25,14 +25,14 @@ public:
 		const UTerEquipmentDefinition* EquipmentDefinition,
 		ETerEquipmentSlot EquipmentSlot,
 		const UTerItemDefinition* SourceItemDefinition,
-		UStaticMesh* ResolvedPresentationMesh,
+		TSubclassOf<ATerPresentationActor> ResolvedPresentationActorClass,
 		UTerItemInstance* SourceItemInstance = nullptr);
 
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
 	const UTerEquipmentDefinition* GetEquipmentDefinition() const { return EquipmentDefinition; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
-	ETerEquipmentSlot GetEquipmentSlot() const { return EquipmentSlot; }
+	ETerEquipmentSlot GetEquipmentSlot() const { return EquipmentSlotType; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
 	UTerItemInstance* GetSourceItemInstance() const { return SourceItemInstance; }
@@ -40,14 +40,14 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
 	const UTerItemDefinition* GetSourceItemDefinition() const { return SourceItemDefinition; }
 
-	UStaticMesh* GetResolvedPresentationMesh() const { return ResolvedPresentationMesh; }
+	TSubclassOf<ATerPresentationActor> GetResolvedPresentationActorClass() const { return ResolvedPresentationActorClass; }
 
 private:
 	UPROPERTY()
 	TObjectPtr<const UTerEquipmentDefinition> EquipmentDefinition;
 
 	UPROPERTY()
-	ETerEquipmentSlot EquipmentSlot = ETerEquipmentSlot::None;
+	ETerEquipmentSlot EquipmentSlotType = ETerEquipmentSlot::None;
 
 	/** Null only for the temporary debug direct-definition equipment path. */
 	UPROPERTY()
@@ -59,5 +59,5 @@ private:
 
 	/** Hard reference used to rebuild presentation independently of the completed request handle. */
 	UPROPERTY()
-	TObjectPtr<UStaticMesh> ResolvedPresentationMesh;
+	TSubclassOf<ATerPresentationActor> ResolvedPresentationActorClass;
 };

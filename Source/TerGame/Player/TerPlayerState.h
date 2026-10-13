@@ -8,11 +8,15 @@
 
 class UAbilitySystemComponent;
 class UTerAbilitySet;
-class UTerAbilitySystemComponent;
+class UTerPlayerAbilitySystemComponent;
 class UTerPlayerAttributeSet;
 class UTerEquipmentManagerComponent;
 class UTerInventoryManagerComponent;
+class UTerQuickBarComponent;
 class UTerItemDefinition;
+class ATerPlayerState;
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FTerSaveSectionBundleReady, ATerPlayerState*);
 
 /**
  * Ter PlayerState owning the player's Ability System Component.
@@ -31,7 +35,7 @@ public:
 	//~End of IAbilitySystemInterface
 
 	UFUNCTION(BlueprintPure, Category="Ter|AbilitySystem")
-	UTerAbilitySystemComponent* GetTerAbilitySystemComponent() const { return AbilitySystemComponent; }
+	UTerPlayerAbilitySystemComponent* GetTerAbilitySystemComponent() const { return AbilitySystemComponent; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|AbilitySystem")
 	UTerPlayerAttributeSet* GetPlayerAttributes() const { return PlayerAttributes; }
@@ -41,6 +45,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|Inventory")
 	UTerInventoryManagerComponent* GetInventoryManagerComponent() const { return InventoryManagerComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|QuickBar")
+	UTerQuickBarComponent* GetQuickBarComponent() const { return QuickBarComponent; }
 
 	const FTerPlayerSpec& GetPlayerSpec() const { return Spec; }
 
@@ -59,8 +66,13 @@ public:
 	/** Grants AbilitySets on authority. Safe to call on every ASC init and possession; grants only once. */
 	void GrantAbilitySets();
 
+	bool IsSaveSectionBundleReady() const { return bSaveSectionBundleReady; }
+	FTerSaveSectionBundleReady OnSaveSectionBundleReady;
+
 	//~AActor interface
 	virtual void PostInitializeComponents() override;
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	//~End of AActor interface
 
 private:
@@ -68,7 +80,7 @@ private:
 	FTerPlayerSpec Spec;
 
 	UPROPERTY(VisibleAnywhere, Category="Ter|AbilitySystem")
-	TObjectPtr<UTerAbilitySystemComponent> AbilitySystemComponent;
+	TObjectPtr<UTerPlayerAbilitySystemComponent> AbilitySystemComponent;
 
 	UPROPERTY(VisibleAnywhere, Category="Ter|AbilitySystem")
 	TObjectPtr<UTerPlayerAttributeSet> PlayerAttributes;
@@ -78,6 +90,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category="Ter|Inventory")
 	TObjectPtr<UTerInventoryManagerComponent> InventoryManagerComponent;
+
+	UPROPERTY(VisibleAnywhere, Category="Ter|QuickBar")
+	TObjectPtr<UTerQuickBarComponent> QuickBarComponent;
 
 	/** Always-granted player abilities. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|AbilitySystem")
@@ -92,4 +107,7 @@ private:
 	TObjectPtr<UTerItemDefinition> AdditionalDefaultWeaponItemDefinition;
 
 	bool bAbilitySetsGranted = false;
+	bool bSaveSectionBundleReady = false;
+
+	void UpdateSaveSectionBundleReady();
 };

@@ -4,6 +4,10 @@
 #include "AbilitySystemComponent.h"
 #include "TerCharacterAttributeSet.generated.h"
 
+struct FGameplayEffectSpec;
+
+DECLARE_MULTICAST_DELEGATE_TwoParams(FTerIncomingDamageDelegate, const FGameplayEffectSpec&, float);
+
 #define TER_CHARACTER_ATTRIBUTE_ACCESSORS(Name) \
 	GAMEPLAYATTRIBUTE_PROPERTY_GETTER(UTerCharacterAttributeSet, Name) \
 	GAMEPLAYATTRIBUTE_VALUE_GETTER(Name) \
@@ -38,8 +42,18 @@ public:
 	FGameplayAttributeData MaxPoise;
 	TER_CHARACTER_ATTRIBUTE_ACCESSORS(MaxPoise)
 
+	/** Transient GE execution output consumed during PostGameplayEffectExecute. */
+	UPROPERTY()
+	FGameplayAttributeData IncomingDamage;
+	TER_CHARACTER_ATTRIBUTE_ACCESSORS(IncomingDamage)
+
+	FTerIncomingDamageDelegate& GetIncomingDamageDelegate() { return IncomingDamageDelegate; }
+
 protected:
 	void ClampCurrentAttributes();
+
+private:
+	FTerIncomingDamageDelegate IncomingDamageDelegate;
 };
 
 #undef TER_CHARACTER_ATTRIBUTE_ACCESSORS

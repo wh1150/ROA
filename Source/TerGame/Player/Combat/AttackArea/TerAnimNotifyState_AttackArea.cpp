@@ -1,0 +1,141 @@
+#include "TerAnimNotifyState_AttackArea.h"
+
+#include "Character/TerPresentationMesh.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "TerAttackAreaComponent.h"
+
+#if WITH_EDITOR
+#include "Animation/AnimSingleNodeInstance.h"
+#include "Animation/AnimTypes.h"
+#include "PrimitiveDrawingUtils.h"
+#endif
+
+UTerAnimNotifyState_AttackArea::UTerAnimNotifyState_AttackArea()
+{
+#if WITH_EDITORONLY_DATA
+	bShouldFireInEditor = true;
+#endif
+}
+
+bool UTerAnimNotifyState_AttackArea::GetAreaTransform(USkeletalMeshComponent* MeshComp,
+	FTransform& OutTransform) const
+{
+	if (!MeshComp)
+	{
+		return false;
+	}
+	// Socket areas follow the visible mesh when it carries the socket; otherwise the animated mesh.
+	const USkeletalMeshComponent* SourceMesh = MeshComp;
+	if (!SocketName.IsNone())
+	{
+		const USkeletalMeshComponent* PresentationMesh = TerPresentationMesh::Find(MeshComp->GetOwner());
+		if (PresentationMesh && PresentationMesh->DoesSocketExist(SocketName))
+		{
+			SourceMesh = PresentationMesh;
+		}
+		else if (!MeshComp->DoesSocketExist(SocketName))
+		{
+			return false;
+		}
+	}
+	const FTransform Transform = SocketName.IsNone() ? SourceMesh->GetComponentTransform()
+		: SourceMesh->GetSocketTransform(SocketName, RTS_World);
+	const FQuat Rotation = Shape == ETerAttackAreaShape::Box
+		? Transform.GetRotation() * LocalRotation.Quaternion() : FQuat::Identity;
+	OutTransform = FTransform(Rotation, Transform.TransformPosition(LocalOffset));
+	return !OutTransform.ContainsNaN();
+}
+
+void UTerAnimNotifyState_AttackArea::NotifyBegin(USkeletalMeshComponent* MeshComp,
+	UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference)
+{
+	FTransform Transform;
+	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
+	if (!Owner || !GetAreaTransform(MeshComp, Transform))
+	{
+		return;
+	}
+	UTerAttackAreaComponent* Component = Owner->FindComponentByClass<UTerAttackAreaComponent>();
+#if WITH_EDITOR
+	if (!Component && MeshComp->GetWorld() && MeshComp->GetWorld()->WorldType == EWorldType::EditorPreview)
+	{
+		Component = NewObject<UTerAttackAreaComponent>(Owner, NAME_None, RF_Transient);
+		Component->RegisterComponent();
+	}
+#endif
+	if (Component)
+	{
+		const FCollisionShape CollisionShape = Shape == ETerAttackAreaShape::Box
+			? FCollisionShape::MakeBox(BoxSize * 0.5) : FCollisionShape::MakeSphere(Radius);
+		Component->StartArea(Transform, CollisionShape, CollisionChannel, this);
+	}
+}
+
+void UTerAnimNotifyState_AttackArea::NotifyTick(USkeletalMeshComponent* MeshComp,
+	UAnimSequenceBase* Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference)
+{
+	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
+	if (UTerAttackAreaComponent* Component = Owner ? Owner->FindComponentByClass<UTerAttackAreaComponent>() : nullptr)
+	{
+		Component->UpdateArea(this);
+	}
+}
+
+void UTerAnimNotifyState_AttackArea::NotifyEnd(USkeletalMeshComponent* MeshComp,
+	UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
+{
+	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
+	if (UTerAttackAreaComponent* Component = Owner ? Owner->FindComponentByClass<UTerAttackAreaComponent>() : nullptr)
+	{
+		Component->EndArea(this);
+	}
+}
+
+FString UTerAnimNotifyState_AttackArea::GetNotifyName_Implementation() const
+{
+	return TEXT("Ter Attack Area");
+}
+
+#if WITH_EDITOR
+void UTerAnimNotifyState_AttackArea::DrawInEditor(FPrimitiveDrawInterface* PDI,
+	USkeletalMeshComponent* MeshComp, const UAnimSequenceBase* Animation, const FAnimNotifyEvent& NotifyEvent) const
+{
+	UAnimSingleNodeInstance* Preview = MeshComp ? MeshComp->GetSingleNodeInstance() : nullptr;
+	if (!PDI || !Preview)
+	{
+		return;
+	}
+	const float Time = Preview->GetCurrentTime();
+	if (Time < NotifyEvent.GetTriggerTime() || Time >= NotifyEvent.GetEndTriggerTime())
+	{
+		return;
+	}
+	FTransform Transform;
+	if (!GetAreaTransform(MeshComp, Transform))
+	{
+		return;
+	}
+	AActor* Owner = MeshComp->GetOwner();
+	const UTerAttackAreaComponent* Component = Owner ? Owner->FindComponentByClass<UTerAttackAreaComponent>() : nullptr;
+	if (Component && Component->IsAreaActive(this))
+	{
+		Transform.SetLocation(Component->GetAreaCenter());
+		Transform.SetRotation(Component->GetAreaRotation());
+	}
+	if (Shape == ETerAttackAreaShape::Box)
+	{
+		if (!BoxSize.ContainsNaN() && BoxSize.GetMin() > 0.0)
+		{
+			const FVector HalfExtent = BoxSize * 0.5;
+			DrawWireBox(PDI, Transform.ToMatrixNoScale(), FBox(-HalfExtent, HalfExtent),
+				FLinearColor::Yellow, SDPG_Foreground, 1.0f);
+		}
+	}
+	else if (FMath::IsFinite(Radius) && Radius > 0.0f)
+	{
+		DrawWireSphere(PDI, Transform.GetLocation(), FLinearColor::Yellow, Radius, 32, SDPG_Foreground, 1.0f);
+	}
+}
+#endif
