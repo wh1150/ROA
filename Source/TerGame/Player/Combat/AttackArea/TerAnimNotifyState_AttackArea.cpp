@@ -1,5 +1,6 @@
 #include "TerAnimNotifyState_AttackArea.h"
 
+#include "Character/TerPresentationMesh.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -21,12 +22,26 @@ UTerAnimNotifyState_AttackArea::UTerAnimNotifyState_AttackArea()
 bool UTerAnimNotifyState_AttackArea::GetAreaTransform(USkeletalMeshComponent* MeshComp,
 	FTransform& OutTransform) const
 {
-	if (!MeshComp || (!SocketName.IsNone() && !MeshComp->DoesSocketExist(SocketName)))
+	if (!MeshComp)
 	{
 		return false;
 	}
-	const FTransform Transform = SocketName.IsNone() ? MeshComp->GetComponentTransform()
-		: MeshComp->GetSocketTransform(SocketName, RTS_World);
+	// Socket areas follow the visible mesh when it carries the socket; otherwise the animated mesh.
+	const USkeletalMeshComponent* SourceMesh = MeshComp;
+	if (!SocketName.IsNone())
+	{
+		const USkeletalMeshComponent* PresentationMesh = TerPresentationMesh::Find(MeshComp->GetOwner());
+		if (PresentationMesh && PresentationMesh->DoesSocketExist(SocketName))
+		{
+			SourceMesh = PresentationMesh;
+		}
+		else if (!MeshComp->DoesSocketExist(SocketName))
+		{
+			return false;
+		}
+	}
+	const FTransform Transform = SocketName.IsNone() ? SourceMesh->GetComponentTransform()
+		: SourceMesh->GetSocketTransform(SocketName, RTS_World);
 	const FQuat Rotation = Shape == ETerAttackAreaShape::Box
 		? Transform.GetRotation() * LocalRotation.Quaternion() : FQuat::Identity;
 	OutTransform = FTransform(Rotation, Transform.TransformPosition(LocalOffset));
