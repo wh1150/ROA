@@ -1,8 +1,8 @@
 #include "Camera/TerCameraComponent.h"
 
 #include "Camera/TerCameraMessages.h"
-#include "Camera/TerCameraMode.h"
-#include "Camera/TerCameraMode_Shoulder.h"
+#include "Camera/Mode/TerCameraMode.h"
+#include "Camera/Mode/TerCameraMode_Shoulder.h"
 #include "Camera/TerCameraTags.h"
 #include "Curves/CurveFloat.h"
 #include "Engine/Canvas.h"
@@ -139,9 +139,14 @@ void UTerCameraComponent::RemoveCameraRequest(FTerCameraRequestHandle& Handle)
 
 bool UTerCameraComponent::SetCameraRequestProfile(FTerCameraRequestHandle Handle, FGameplayTag ProfileTag)
 {
+	if (!Handle.IsValid())
+	{
+		return false;
+	}
+
 	FTerCameraRequest* Request = CameraRequests.FindByPredicate(
 		[Id = Handle.Id](const FTerCameraRequest& Candidate) { return Candidate.Id == Id; });
-	if (!Handle.IsValid() || !Request)
+	if (!Request)
 	{
 		return false;
 	}
@@ -150,21 +155,20 @@ bool UTerCameraComponent::SetCameraRequestProfile(FTerCameraRequestHandle Handle
 	return true;
 }
 
+bool UTerCameraComponent::IsExternalRequestKey(
+	const FTerCameraRequest& Request,
+	UObject* Requester,
+	TSubclassOf<UTerCameraMode> NormalizedModeClass) const
+{
+	return Request.bRequesterBound && Request.Requester == Requester && Request.ModeClass == NormalizedModeClass;
+}
+
 FTerCameraRequest* UTerCameraComponent::FindExternalRequest(UObject* Requester, TSubclassOf<UTerCameraMode> ModeClass)
 {
 	const TSubclassOf<UTerCameraMode> NormalizedModeClass = NormalizeModeClass(ModeClass);
-	return CameraRequests.FindByPredicate([Requester, NormalizedModeClass](const FTerCameraRequest& Request)
+	return CameraRequests.FindByPredicate([this, Requester, NormalizedModeClass](const FTerCameraRequest& Request)
 	{
-		return Request.bRequesterBound && Request.Requester == Requester && Request.ModeClass == NormalizedModeClass;
-	});
-}
-
-const FTerCameraRequest* UTerCameraComponent::FindExternalRequest(UObject* Requester, TSubclassOf<UTerCameraMode> ModeClass) const
-{
-	const TSubclassOf<UTerCameraMode> NormalizedModeClass = NormalizeModeClass(ModeClass);
-	return CameraRequests.FindByPredicate([Requester, NormalizedModeClass](const FTerCameraRequest& Request)
-	{
-		return Request.bRequesterBound && Request.Requester == Requester && Request.ModeClass == NormalizedModeClass;
+		return IsExternalRequestKey(Request, Requester, NormalizedModeClass);
 	});
 }
 
@@ -351,9 +355,9 @@ void UTerCameraComponent::OnRemoveRequestMessage(FGameplayTag Channel, const FTe
 	}
 
 	const TSubclassOf<UTerCameraMode> NormalizedModeClass = NormalizeModeClass(Message.ModeClass);
-	CameraRequests.RemoveAll([&Message, NormalizedModeClass](const FTerCameraRequest& Request)
+	CameraRequests.RemoveAll([this, &Message, NormalizedModeClass](const FTerCameraRequest& Request)
 	{
-		return Request.bRequesterBound && Request.Requester == Message.Requester && Request.ModeClass == NormalizedModeClass;
+		return IsExternalRequestKey(Request, Message.Requester, NormalizedModeClass);
 	});
 }
 
@@ -387,8 +391,9 @@ void UTerCameraComponent::DrawDebug(UCanvas* Canvas) const
 
 	for (const FTerCameraRequest& Request : CameraRequests)
 	{
-		DisplayDebugManager.DrawString(FString::Printf(TEXT("   Request %d: %s [%s] priority %d"),
-			Request.Id, *GetNameSafe(Request.ModeClass.Get()), *Request.ProfileTag.ToString(), Request.Priority));
+		DisplayDebugManager.DrawString(FString::Printf(TEXT("   Request %d: %s [%s] priority %d requester=%s target=%s"),
+			Request.Id, *GetNameSafe(Request.ModeClass.Get()), *Request.ProfileTag.ToString(), Request.Priority,
+			*GetNameSafe(Request.Requester.Get()), *GetNameSafe(Request.TargetActor.Get())));
 	}
 
 	CameraModeStack->DrawDebug(Canvas);

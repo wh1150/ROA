@@ -28,8 +28,6 @@ struct FTerCameraRequestHandle
 
 	UPROPERTY()
 	int32 Id = INDEX_NONE;
-
-	friend struct FTerCameraRequest;
 };
 
 /** A request for a camera mode and profile. The highest priority wins; ties go to the newest request. */
@@ -107,7 +105,7 @@ public:
 	/** Profile tag from the highest-priority request for the given mode class. */
 	FGameplayTag GetProfileTagForMode(TSubclassOf<UTerCameraMode> ModeClass) const;
 
-	/** Winning request context for a mode, reserved for target-aware camera modes. */
+	/** Winning request context for a mode. The returned pointer is valid only within the current call scope and must not be cached. */
 	const FTerCameraRequest* GetWinningRequestForMode(TSubclassOf<UTerCameraMode> ModeClass) const;
 
 	/** Change in control rotation since the camera last wrote it, i.e. this frame's look input. */
@@ -142,8 +140,6 @@ protected:
 	float SpeedFieldOfViewInterpSpeed = 6.0f;
 
 private:
-	friend class FTerCameraRequestTests;
-
 	TSubclassOf<UTerCameraMode> NormalizeModeClass(TSubclassOf<UTerCameraMode> ModeClass) const;
 	FTerCameraRequestHandle AddCameraRequest(
 		TSubclassOf<UTerCameraMode> ModeClass,
@@ -152,8 +148,8 @@ private:
 		UObject* Requester,
 		AActor* TargetActor,
 		AActor* AnchorActor);
+	bool IsExternalRequestKey(const FTerCameraRequest& Request, UObject* Requester, TSubclassOf<UTerCameraMode> NormalizedModeClass) const;
 	FTerCameraRequest* FindExternalRequest(UObject* Requester, TSubclassOf<UTerCameraMode> ModeClass);
-	const FTerCameraRequest* FindExternalRequest(UObject* Requester, TSubclassOf<UTerCameraMode> ModeClass) const;
 	void PruneInvalidRequesterRequests();
 	const FTerCameraRequest* FindTopRequest() const;
 	void UpdateCameraModes();

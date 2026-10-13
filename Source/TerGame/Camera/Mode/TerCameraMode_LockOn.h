@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Camera/TerCameraMode_Shoulder.h"
+#include "Camera/Mode/TerCameraMode_Shoulder.h"
 #include "TerCameraMode_LockOn.generated.h"
 
 class UTerLockOnComponent;

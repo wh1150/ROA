@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CoreMinimal.h"
 #include "TerCameraPriority.generated.h"
 
 /** Central priority order for gameplay camera requests. Cinematics use a separate view-target path. */

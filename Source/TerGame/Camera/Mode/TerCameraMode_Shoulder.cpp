@@ -1,4 +1,4 @@
-#include "Camera/TerCameraMode_Shoulder.h"
+#include "Camera/Mode/TerCameraMode_Shoulder.h"
 
 #include "Camera/TerCameraComponent.h"
 
@@ -6,8 +6,9 @@ FTerShoulderCameraProfile FTerShoulderCameraProfile::Lerp(const FTerShoulderCame
 {
 	FTerShoulderCameraProfile Result = B;
 	Result.ArmLength = FMath::Lerp(A.ArmLength, B.ArmLength, Alpha);
-	Result.SocketOffset = FMath::Lerp(A.SocketOffset, B.SocketOffset, Alpha);
-	Result.TargetOffset = FMath::Lerp(A.TargetOffset, B.TargetOffset, Alpha);
+	Result.CameraRightOffset = FMath::Lerp(A.CameraRightOffset, B.CameraRightOffset, Alpha);
+	Result.CameraUpOffset = FMath::Lerp(A.CameraUpOffset, B.CameraUpOffset, Alpha);
+	Result.PivotHeightOffset = FMath::Lerp(A.PivotHeightOffset, B.PivotHeightOffset, Alpha);
 	Result.FieldOfView = FMath::Lerp(A.FieldOfView, B.FieldOfView, Alpha);
 	Result.LocationLagSpeed = FMath::Lerp(A.LocationLagSpeed, B.LocationLagSpeed, Alpha);
 	return Result;
@@ -28,15 +29,33 @@ void UTerCameraMode_Shoulder::OnActivation()
 
 void UTerCameraMode_Shoulder::UpdateView(float DeltaTime)
 {
+	// Fixed D7 order: profile -> base distance -> rotation -> final distance/location -> collision.
 	UpdateProfile(DeltaTime);
 
-	const FVector PivotLocation = GetLaggedPivotLocation(DeltaTime) + CurrentProfile.TargetOffset;
+	const float BaseArmLength = ComputeBaseArmLength(DeltaTime);
+	const FVector PivotLocation = GetLaggedPivotLocation(DeltaTime) + FVector::UpVector * CurrentProfile.PivotHeightOffset;
 	const FRotator ViewRotation = ComputeViewRotation(PivotLocation, DeltaTime);
+	const float FinalArmLength = ComputeFinalArmLength(PivotLocation, ViewRotation, BaseArmLength, DeltaTime);
+	const FVector ViewSpaceOffset(0.0f, CurrentProfile.CameraRightOffset, CurrentProfile.CameraUpOffset);
+	const FVector DesiredLocation = PivotLocation
+		- ViewRotation.Vector() * FMath::Max(0.0f, FinalArmLength)
+		+ ViewRotation.RotateVector(ViewSpaceOffset);
 
 	View.Rotation = ViewRotation;
 	View.ControlRotation = ViewRotation;
-	View.Location = PivotLocation - (ViewRotation.Vector() * CurrentProfile.ArmLength) + ViewRotation.RotateVector(CurrentProfile.SocketOffset);
+	View.Location = ResolveCameraCollision(
+		PivotLocation,
+		DesiredLocation,
+		DeltaTime,
+		true,
+		CollisionSweepRadius,
+		CollisionRecoveryInterpSpeed);
 	View.FieldOfView = CurrentProfile.FieldOfView;
+}
+
+float UTerCameraMode_Shoulder::ComputeBaseArmLength(float)
+{
+	return CurrentProfile.ArmLength;
 }
 
 FRotator UTerCameraMode_Shoulder::ComputeViewRotation(const FVector& PivotLocation, float DeltaTime)
@@ -44,6 +63,15 @@ FRotator UTerCameraMode_Shoulder::ComputeViewRotation(const FVector& PivotLocati
 	FRotator PivotRotation = GetPivotRotation();
 	PivotRotation.Pitch = FMath::ClampAngle(PivotRotation.Pitch, ViewPitchMin, ViewPitchMax);
 	return PivotRotation;
+}
+
+float UTerCameraMode_Shoulder::ComputeFinalArmLength(
+	const FVector&,
+	const FRotator&,
+	float BaseArmLength,
+	float)
+{
+	return BaseArmLength;
 }
 
 FVector UTerCameraMode_Shoulder::GetLaggedPivotLocation(float DeltaTime)

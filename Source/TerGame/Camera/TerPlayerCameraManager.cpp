@@ -1,7 +1,7 @@
 #include "Camera/TerPlayerCameraManager.h"
 
 #include "Camera/TerCameraComponent.h"
-#include "Camera/TerCameraMode.h"
+#include "Camera/Mode/TerCameraMode.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "GameFramework/Pawn.h"

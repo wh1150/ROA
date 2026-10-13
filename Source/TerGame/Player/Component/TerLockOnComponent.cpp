@@ -1,6 +1,6 @@
 #include "Player/Component/TerLockOnComponent.h"
 
-#include "Camera/TerCameraMode_LockOn.h"
+#include "Camera/Mode/TerCameraMode_LockOn.h"
 #include "Combat/Component/TerCombatComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "EngineUtils.h"

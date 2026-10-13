@@ -1,26 +1,30 @@
 #pragma once
 
-#include "Camera/TerCameraMode.h"
+#include "Camera/Mode/TerCameraMode.h"
 #include "GameplayTagContainer.h"
 #include "TerCameraMode_Shoulder.generated.h"
 
-/** Camera placement for one shoulder-view profile. Offsets follow USpringArmComponent conventions. */
+/** Camera placement for one shoulder-view profile. */
 USTRUCT(BlueprintType)
 struct FTerShoulderCameraProfile
 {
 	GENERATED_BODY()
 
-	/** Distance from the pivot back along the view direction. */
+	/** Distance from the pivot opposite the view direction. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shoulder", meta=(ClampMin="0.0", Units="cm"))
 	float ArmLength = 300.0f;
 
-	/** Offset at the end of the arm in view space (Y = right shoulder, Z = up). */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shoulder")
-	FVector SocketOffset = FVector(0.0f, 50.0f, 10.0f);
+	/** View-space offset to the right from the end of the camera arm. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shoulder", meta=(Units="cm"))
+	float CameraRightOffset = 50.0f;
 
-	/** Offset added to the pivot in world space. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shoulder")
-	FVector TargetOffset = FVector::ZeroVector;
+	/** View-space offset upward from the end of the camera arm. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shoulder", meta=(Units="cm"))
+	float CameraUpOffset = 10.0f;
+
+	/** World-up offset applied to the lagged pivot. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shoulder", meta=(Units="cm"))
+	float PivotHeightOffset = 0.0f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shoulder", meta=(UIMin="5.0", UIMax="170", ClampMin="5.0", ClampMax="170.0"))
 	float FieldOfView = TER_CAMERA_DEFAULT_FOV;
@@ -52,10 +56,20 @@ public:
 	virtual void OnActivation() override;
 
 protected:
-	virtual void UpdateView(float DeltaTime) override;
+	virtual void UpdateView(float DeltaTime) override final;
+
+	/** Base arm length. R3 speed adjustment and R8 wheel zoom extend this stage. */
+	virtual float ComputeBaseArmLength(float DeltaTime);
 
 	/** Rotation the shoulder arm is built around. The base mode follows the control rotation. */
 	virtual FRotator ComputeViewRotation(const FVector& PivotLocation, float DeltaTime);
+
+	/** Final arm length. Lock-on framing can extend this stage without changing control rotation. */
+	virtual float ComputeFinalArmLength(
+		const FVector& PivotLocation,
+		const FRotator& ViewRotation,
+		float BaseArmLength,
+		float DeltaTime);
 
 	FVector GetLaggedPivotLocation(float DeltaTime);
 	void UpdateProfile(float DeltaTime);
@@ -68,6 +82,14 @@ protected:
 	/** Profiles selected by the camera request's profile tag (for example Ter.Camera.Profile.Combat). */
 	UPROPERTY(EditDefaultsOnly, Category="Shoulder", meta=(Categories="Ter.Camera.Profile"))
 	TMap<FGameplayTag, FTerShoulderCameraProfile> Profiles;
+
+	/** Radius of the pivot-to-camera ECC_Camera sphere sweep. */
+	UPROPERTY(EditDefaultsOnly, Category="Shoulder|Collision", meta=(ClampMin="0.1", Units="cm"))
+	float CollisionSweepRadius = 12.0f;
+
+	/** Speed used only while the camera recovers outward after an obstruction clears. Zero snaps. */
+	UPROPERTY(EditDefaultsOnly, Category="Shoulder|Collision", meta=(ClampMin="0.0"))
+	float CollisionRecoveryInterpSpeed = 6.67f;
 
 	FTerShoulderCameraProfile CurrentProfile;
 
