@@ -44,6 +44,9 @@ struct FTerSugetStateTreeTestAccess
 	}
 	static void RequestIdleReturn(ATerSuget& Suget) { Suget.bIdleReturnRequested = true; }
 	static int32 Bumps(const ATerSuget& Suget) { return Suget.IdleBumpCount; }
+	static void CheckInterestSight(ATerSuget& Suget) { Suget.UpdateInterestSight(0.21f); }
+	static bool CanNotice(const ATerSuget& Suget) { return Suget.CanNoticeInterestSource(); }
+	static void BeginReturn(ATerSuget& Suget) { Suget.BeginLastSeenReturn(); }
 	static bool Returning(const ATerSuget& Suget) { return Suget.bReturningViaLastSeenLocation; }
 	static FVector RememberedGoal(ATerSuget& Suget) { return Suget.GetReturnLocation(); }
 	static void ServiceReady(ATerSuget& Suget) { Suget.ServiceReactionReadyAt = Suget.GetWorld()->GetTimeSeconds(); }
@@ -308,6 +311,45 @@ bool FTerSugetTreeArrivalTest::RunTest(const FString& Parameters)
 	FTerSugetStateTreeTestAccess::ReactToHit(*F.Suget);
 	F.Select();
 	TestTrue(TEXT("Hit cancels arrival sequence through a StateTree event"), F.HasState(TEXT("MoveToWaitingPosition")));
+	return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerSugetTreeInterestSightTest, "Ter.Suget.StateTree.InterestSightAndReturn", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerSugetTreeInterestSightTest::RunTest(const FString& Parameters)
+{
+	FSugetTreeFixture F;
+	AActor* Treasure = F.World->SpawnActor<ATerPrototypeTreasure>();
+	Treasure->SetActorLocation(F.Suget->GetActorLocation() + FVector(500,0,0));
+	const FVector Home = FTerSugetStateTreeTestAccess::Follow(*F.Suget);
+	F.Suget->SetActorLocation(Home + FVector(0,100,0));
+	TestFalse(TEXT("First return tick cannot acquire interest before prepare"), FTerSugetStateTreeTestAccess::CanNotice(*F.Suget));
+	FTerSugetStateTreeTestAccess::BeginReturn(*F.Suget);
+	const FVector Remembered = FTerSugetStateTreeTestAccess::RememberedGoal(*F.Suget);
+	F.Suget->NoticeInteractable(Treasure, Treasure->GetActorLocation());
+	F.Select();
+	TestTrue(TEXT("Chest cannot interrupt remembered return"), F.HasState(TEXT("Follow")));
+	TestTrue(TEXT("Chest preserves return flag"), FTerSugetStateTreeTestAccess::Returning(*F.Suget));
+	TestTrue(TEXT("Chest preserves remembered goal"), FTerSugetStateTreeTestAccess::RememberedGoal(*F.Suget).Equals(Remembered));
+	F.Suget->SetActorLocation(Home);
+	F.Step();
+	TestTrue(TEXT("Interest becomes available after return"), FTerSugetStateTreeTestAccess::CanNotice(*F.Suget));
+	F.Suget->NoticeInteractable(Treasure, Treasure->GetActorLocation());
+	F.Select();
+	TestTrue(TEXT("Visible chest begins investigation"), F.HasState(TEXT("Investigate")));
+	AActor* Wall = F.World->SpawnActor<AActor>();
+	UBoxComponent* Box = NewObject<UBoxComponent>(Wall);
+	Wall->SetRootComponent(Box);
+	Box->SetBoxExtent(FVector(20,300,300));
+	Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Box->SetCollisionResponseToAllChannels(ECR_Ignore);
+	Box->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	Box->RegisterComponent();
+	Wall->SetActorLocation((F.Suget->GetActorLocation() + Treasure->GetActorLocation()) * 0.5f);
+	FTerSugetStateTreeTestAccess::CheckInterestSight(*F.Suget);
+	F.Select();
+	TestTrue(TEXT("Wall cancels an already discovered chest"), F.HasState(TEXT("Follow")));
+	F.Suget->NoticeInteractable(Treasure, Treasure->GetActorLocation());
+	F.Select();
+	TestFalse(TEXT("Direct notification cannot acquire chest through wall"), F.HasState(TEXT("Investigate")));
 	return true;
 }
 #endif

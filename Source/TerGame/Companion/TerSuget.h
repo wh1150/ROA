@@ -238,6 +238,7 @@ protected:
 	virtual void HandleActiveBehaviorChanged(const FTerCompanionBehaviorRequest& PreviousRequest,
 		const FTerCompanionBehaviorRequest& NewRequest) override;
 	virtual void HandleInterestSourceDetected(AActor* InterestActor, const FVector& InterestLocation) override;
+	virtual bool CanNoticeInterestSource() const override;
 
 private:
 	friend struct FTerSugetStateTreeAccess;
@@ -269,6 +270,7 @@ private:
 	void UpdateServiceBehavior();
 	void UpdateFrightenedBehavior(float DeltaSeconds);
 	void UpdateLeaderSightMemory();
+	void UpdateInterestSight(float DeltaSeconds);
 	void BeginLastSeenReturn();
 	FVector GetReturnLocation();
 	bool UpdateInvestigateMovement();
@@ -400,6 +402,7 @@ private:
 	FVector CachedInterestLocation = FVector::ZeroVector;
 	FVector LastSeenFollowLocation = FVector::ZeroVector;
 	float LeaderSightCheckElapsed = 0.0f;
+	float InterestVisibilityElapsed = 0.0f;
 	bool bHasLastSeenLeaderLocation = false;
 	bool bLeaderVisible = false;
 	bool bReturningViaLastSeenLocation = false;

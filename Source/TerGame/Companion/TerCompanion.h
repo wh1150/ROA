@@ -60,6 +60,8 @@ protected:
 	virtual bool IsBehaviorRequestValid(const FTerCompanionBehaviorRequest& Request) const;
 	virtual void HandleActiveBehaviorChanged(const FTerCompanionBehaviorRequest& PreviousRequest, const FTerCompanionBehaviorRequest& NewRequest);
 	virtual void HandleInterestSourceDetected(AActor* InterestActor, const FVector& InterestLocation);
+	virtual bool CanNoticeInterestSource() const { return true; }
+	bool IsInterestSourceVisible(AActor* Actor) const;
 
 	const FTerCompanionBehaviorRequest& GetActiveBehaviorRequest() const { return ActiveBehaviorRequest; }
 	const FTerCompanionBehaviorPolicy* FindBehaviorPolicy(const FGameplayTag& BehaviorTag) const;

@@ -266,6 +266,7 @@ void ATerSuget::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void ATerSuget::Tick(float DeltaSeconds)
 {
 	UpdateIdlePlayRequest();
+	UpdateInterestSight(DeltaSeconds);
 	Super::Tick(DeltaSeconds);
 	BehaviorStateTree->SelectBehavior();
 	if (HitReactionUntil > 0.0)
@@ -587,6 +588,7 @@ bool ATerSuget::UpdateIdlePlay(float DeltaSeconds)
 		break;
 	}
 	case EIdleBumpStage::ReturnHome:
+		Movement->MaxSpeed = CatchUpSpeed;
 		Movement->SetPreciseMoveGoal(GetReturnLocation(), 2.0f);
 		if (!bReturningViaLastSeenLocation && Movement->IsAtLocation(GetFollowLocation(), 12.0f))
 		{
@@ -924,13 +926,13 @@ void ATerSuget::UpdateStatePresentation()
 
 void ATerSuget::NoticeInteractable(AActor* Interactable, FVector InterestLocation)
 {
-	if (!IsValid(Interactable) || bEncounterActive)
+	if (!IsValid(Interactable) || !CanNoticeInterestSource() || !IsInterestSourceVisible(Interactable))
 	{
 		return;
 	}
 
 	InterestTarget = Interactable;
-	bReturningViaLastSeenLocation = false;
+	InterestVisibilityElapsed = 0.0f;
 	UpdateLeaderSightMemory();
 	CachedInterestLocation = InterestLocation;
 	const FVector ToSuget = GetActorLocation() - GetCurrentInterestLocation();
@@ -1115,6 +1117,35 @@ void ATerSuget::HandleActiveBehaviorChanged(const FTerCompanionBehaviorRequest& 
 	{
 		bDistractionTimerActive = false;
 		DistractionReadyAt = -1.0;
+	}
+}
+
+bool ATerSuget::CanNoticeInterestSource() const
+{
+	if (bEncounterActive || bReturningViaLastSeenLocation) return false;
+	const FGameplayTag Behavior = GetActiveBehaviorTag();
+	const bool bReturning = Behavior == TerCompanionTags::Behavior_Follow ||
+		Behavior == TerCompanionTags::Behavior_CatchUp || Behavior == TerCompanionTags::Behavior_ReturnToOwner ||
+		(Behavior == TerCompanionTags::Behavior_IdlePlay && IdleBumpStage == EIdleBumpStage::ReturnHome);
+	// Detection precedes the StateTree prepare task, so also guard the first return tick.
+	return !bReturning || (IsValid(GetCompanionLeader()) &&
+		FVector::DistSquared(GetActorLocation(), GetFollowLocation()) <= FMath::Square(ResumeFollowDistance));
+}
+
+void ATerSuget::UpdateInterestSight(float DeltaSeconds)
+{
+	InterestVisibilityElapsed += DeltaSeconds;
+	if (InterestVisibilityElapsed < 0.2f) return;
+	InterestVisibilityElapsed = 0.0f;
+	if (InterestTarget && !IsInterestSourceVisible(InterestTarget))
+	{
+		const bool bWasInvestigating = GetActiveBehaviorTag() == TerCompanionTags::Behavior_Investigate;
+		RemoveBehaviorRequest(TerSugetRequestIds::Investigate);
+		InterestTarget = nullptr;
+		bOrbitingInterest = false;
+		bMovingBetweenInterestPoints = false;
+		bInterestActionStarted = false;
+		if (bWasInvestigating) GetCompanionMovement()->StopMovementImmediately();
 	}
 }
 
