@@ -12,9 +12,13 @@
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "Companion/Prototype/TerPrototypeTreasure.h"
+#include "Player/TerPlayerController.h"
 
 struct FTerSugetStateTreeTestAccess
 {
+	static void Recover(ATerSuget& Suget) { Suget.UpdateFollowStuckRecovery(); }
+	static void RecoveryController(ATerSuget& Suget, ATerPlayerController* Controller) { Suget.RegisteredLeaderController = Controller; }
+	static bool RecoverAtCamera(ATerSuget& Suget, FVector Location) { return Suget.TeleportBehindCamera(Location, FRotator::ZeroRotator); }
 	static void AgeActive(ATerSuget& Suget) { Suget.ActiveBehaviorStartedAt = Suget.GetWorld()->GetTimeSeconds() - 2.0; }
 	static void SetPolicy(ATerSuget& Suget, FGameplayTag Tag, float Score, float Threshold, bool bInterruptible)
 	{
@@ -239,6 +243,61 @@ bool FTerSugetTreeReturnSteeringTest::RunTest(const FString& Parameters)
 	Direction = (FTerSugetStateTreeTestAccess::RememberedGoal(*F.Suget) - F.Suget->GetActorLocation()).GetSafeNormal();
 	Movement->TickComponent(0.01f, LEVELTICK_All, nullptr);
 	TestTrue(TEXT("Updated sight goal turns return immediately toward the new direction"), FVector::DotProduct(Movement->Velocity.GetSafeNormal(), Direction) > 0.999f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerSugetTreeStuckRecoveryTest, "Ter.Suget.StateTree.StuckRecovery", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerSugetTreeStuckRecoveryTest::RunTest(const FString& Parameters)
+{
+	FSugetTreeFixture F;
+	F.Leader->SetActorLocation(FVector(1000,500,100));
+	F.Suget->SetActorLocation(FVector(-555,0,100));
+	AActor* Wall = F.World->SpawnActor<AActor>();
+	UBoxComponent* Box = NewObject<UBoxComponent>(Wall);
+	Wall->SetRootComponent(Box);
+	Box->SetBoxExtent(FVector(20,500,500));
+	Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Box->SetCollisionResponseToAllChannels(ECR_Block);
+	Box->RegisterComponent();
+	Wall->SetActorLocation(FVector(-500,0,100));
+	UTerCompanionMovementComponent* Movement = F.Suget->GetCompanionMovement();
+	Movement->SetComponentTickEnabled(true);
+	Movement->SetBurstMoveGoal(FVector(1000,0,100));
+	Movement->Velocity = FVector(400,0,0);
+	for (int32 Tick = 0; Tick < 18; ++Tick) Movement->TickComponent(0.1f, LEVELTICK_All, nullptr);
+	TestTrue(TEXT("Blocked sweeps accumulate despite a high commanded velocity"), Movement->GetBlockedMoveSeconds() >= 1.7f);
+	const FVector StuckLocation = F.Suget->GetActorLocation();
+	FTerSugetStateTreeTestAccess::Recover(*F.Suget);
+	TestTrue(TEXT("Under two seconds does not teleport"), F.Suget->GetActorLocation().Equals(StuckLocation));
+	F.Request(TEXT("Suget.Investigate"), TerCompanionTags::Behavior_Investigate);
+	F.Select();
+	FTerSugetStateTreeTestAccess::Recover(*F.Suget);
+	TestTrue(TEXT("Interest clears follow recovery accumulation"), Movement->GetBlockedMoveSeconds() == 0.0f);
+	TestTrue(TEXT("Interest never teleports"), F.Suget->GetActorLocation().Equals(StuckLocation));
+	F.Suget->RemoveBehaviorRequest(TEXT("Suget.Investigate"));
+	F.Select();
+	ATerPlayerController* Controller = F.World->SpawnActor<ATerPlayerController>();
+	FTerSugetStateTreeTestAccess::RecoveryController(*F.Suget, Controller);
+	FVector CameraLocation;
+	FRotator CameraRotation;
+	Controller->GetPlayerViewPoint(CameraLocation, CameraRotation);
+	for (int32 Tick = 0; Tick < 21; ++Tick) Movement->TickComponent(0.1f, LEVELTICK_All, nullptr);
+	FTerSugetStateTreeTestAccess::Recover(*F.Suget);
+	TestFalse(TEXT("Two seconds of blocked follow triggers recovery"), F.Suget->GetActorLocation().Equals(StuckLocation));
+	TestTrue(TEXT("Recovery lands behind the player camera"), FVector::DotProduct(F.Suget->GetActorLocation() - CameraLocation, CameraRotation.Vector()) < 0.0f);
+	TestTrue(TEXT("Recovery clears velocity"), Movement->Velocity.IsNearlyZero());
+	TestFalse(TEXT("Recovery clears the stale movement goal"), Movement->HasMoveGoal());
+	TestTrue(TEXT("Recovery resets blockage time"), Movement->GetBlockedMoveSeconds() == 0.0f);
+	const FVector RecoveredLocation = F.Suget->GetActorLocation();
+	Box->SetBoxExtent(FVector(1000,1000,1000));
+	Wall->SetActorLocation(CameraLocation);
+	TestFalse(TEXT("Obstructed camera space refuses teleport"), FTerSugetStateTreeTestAccess::RecoverAtCamera(*F.Suget, CameraLocation));
+	TestTrue(TEXT("Unsafe candidates preserve current position"), F.Suget->GetActorLocation().Equals(RecoveredLocation));
+	Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Movement->SetSoftMoveGoal(RecoveredLocation + FVector(10,0,0), 250.0f);
+	Movement->Velocity = FVector(20,0,0);
+	for (int32 Tick = 0; Tick < 25; ++Tick) Movement->TickComponent(0.1f, LEVELTICK_All, nullptr);
+	TestTrue(TEXT("Normal near-arrival slowdown is not blockage"), Movement->GetBlockedMoveSeconds() == 0.0f);
 	return true;
 }
 

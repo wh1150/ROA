@@ -31,6 +31,7 @@
 #include "Engine/Engine.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Player/TerPlayerController.h"
+#include "Physics/TerPhysics.h"
 
 namespace TerSugetRequestIds
 {
@@ -276,6 +277,7 @@ void ATerSuget::Tick(float DeltaSeconds)
 	if (GetWorld()->GetTimeSeconds() < HitReactionUntil)
 	{
 		ClearExcitedNotes();
+		GetCompanionMovement()->ResetBlockedMoveTime();
 		UpdatePlayerCollision();
 		return;
 	}
@@ -299,11 +301,74 @@ void ATerSuget::Tick(float DeltaSeconds)
 		}
 	}
 	BehaviorStateTree->TickBehavior(DeltaSeconds);
+	UpdateFollowStuckRecovery();
 	UpdatePlayerCollision();
 	UpdateFollowHover(DeltaSeconds);
 	UpdateStatePresentation();
 	UpdateExcitedNotes(DeltaSeconds);
 	UpdateIdleDialogue();
+}
+
+void ATerSuget::UpdateFollowStuckRecovery()
+{
+	UTerCompanionMovementComponent* Movement = GetCompanionMovement();
+	const FGameplayTag Behavior = GetActiveBehaviorTag();
+	const bool bFollowing = Behavior == TerCompanionTags::Behavior_Follow || Behavior == TerCompanionTags::Behavior_CatchUp ||
+		Behavior == TerCompanionTags::Behavior_ReturnToOwner;
+	if (!bFollowing || bEncounterActive || FollowArrivalPhase != EFollowArrivalPhase::None ||
+		!IsValid(GetCompanionLeader()) || !Movement->IsComponentTickEnabled() ||
+		!Movement->HasMoveGoal() || Movement->IsAtMoveGoal() ||
+		GetWorld()->GetTimeSeconds() < HitReactionUntil || (ScanComponent && ScanComponent->IsScanActive()))
+	{
+		Movement->ResetBlockedMoveTime();
+		return;
+	}
+	if (Movement->GetBlockedMoveSeconds() < 2.0f) return;
+	// Retry at most once per two seconds if every camera-side candidate is obstructed.
+	Movement->ResetBlockedMoveTime();
+	if (ATerPlayerController* Controller = RegisteredLeaderController.Get())
+	{
+		FVector CameraLocation;
+		FRotator CameraRotation;
+		Controller->GetPlayerViewPoint(CameraLocation, CameraRotation);
+		TeleportBehindCamera(CameraLocation, CameraRotation);
+	}
+}
+
+bool ATerSuget::TeleportBehindCamera(const FVector& CameraLocation, const FRotator& CameraRotation)
+{
+	const float Radius = GetCollisionComponent()->GetScaledSphereRadius() + 5.0f;
+	const FCollisionShape Shape = FCollisionShape::MakeSphere(Radius);
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(SugetStuckRecovery), false, this);
+	FCollisionResponseContainer Responses = GetCollisionComponent()->GetCollisionResponseToChannels();
+	Responses.SetResponse(ECC_Pawn, ECR_Block);
+	Responses.SetResponse(TerObjectType::Player, ECR_Block);
+	const FCollisionResponseParams ResponseParams(Responses);
+	const ECollisionChannel Channel = GetCollisionComponent()->GetCollisionObjectType();
+	const FVector Back = -CameraRotation.Vector();
+	const FVector Right = FRotationMatrix(CameraRotation).GetUnitAxis(EAxis::Y);
+	for (float Distance : {Radius + 100.0f, Radius + 200.0f, Radius + 300.0f})
+	{
+		for (float Side : {0.0f, -2.0f * Radius, 2.0f * Radius})
+		{
+			const FVector Candidate = CameraLocation + Back * Distance + Right * Side;
+			FHitResult Hit;
+			if (GetWorld()->SweepSingleByChannel(Hit, CameraLocation, Candidate, FQuat::Identity,
+				Channel, Shape, QueryParams, ResponseParams) ||
+				GetWorld()->OverlapBlockingTestByChannel(Candidate, FQuat::Identity, Channel, Shape, QueryParams, ResponseParams))
+				continue;
+			if (!TeleportTo(Candidate, GetActorRotation(), false, true)) continue;
+			GetCompanionMovement()->ClearMoveGoal();
+			GetCompanionMovement()->StopMovementImmediately();
+			FollowArrivalPhase = EFollowArrivalPhase::None;
+			bHasLastSeenLeaderLocation = false;
+			BeginLastSeenReturn();
+			if (BehaviorStateTree->IsRunning()) BehaviorStateTree->SendStateTreeEvent(TerCompanionTags::Event_FollowInterrupted);
+			bPresentationInitialized = false;
+			return true;
+		}
+	}
+	return false;
 }
 
 void ATerSuget::NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp,

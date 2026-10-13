@@ -249,6 +249,8 @@ private:
 		UPrimitiveComponent* OtherComponent, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
 	void PlayPlayerHitReaction(const FVector& HitLocation, bool bAttackHit = false);
 	void UpdateHitDodge(float DeltaSeconds);
+	void UpdateFollowStuckRecovery();
+	bool TeleportBehindCamera(const FVector& CameraLocation, const FRotator& CameraRotation);
 	void UpdatePlayerCollision();
 	void UpdateIdlePlayRequest();
 	bool UpdateIdlePlay(float DeltaSeconds);
