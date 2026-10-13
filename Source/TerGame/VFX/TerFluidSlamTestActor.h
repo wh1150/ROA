@@ -11,8 +11,10 @@ class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UTexture;
 class UTextureRenderTarget2D;
+class UTerFluidInteractionProfile;
+class UTerFluidInteractionReceiverComponent;
 
-/** Test-map controller for a FluidNinja slam: push, erase, suppress source, recover. */
+/** Existing test-map controls retained; production input is handled by the reusable receiver. */
 UCLASS(Blueprintable)
 class TERGAME_API ATerFluidSlamTestActor : public AActor
 {
@@ -24,6 +26,10 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category="Ter|Fluid Slam")
 	void TriggerSlam();
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Fluid Slam") TObjectPtr<UTerFluidInteractionProfile> InteractionProfile;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Fluid Slam") TObjectPtr<UTerFluidInteractionReceiverComponent> FluidReceiver;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Fluid Slam", meta=(ClampMin="0")) float PushSpeed = 1000.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Fluid Slam", meta=(ClampMin="0")) float RecoverySpeed = 150.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Fluid Slam")
 	TObjectPtr<AActor> NinjaLiveActor;
@@ -62,19 +68,9 @@ protected:
 
 private:
 	bool InitializeFluid();
-	void UpdateDensityInput(float Radius, float Strength);
-	void WriteEraser(float Radius, float Strength, float DeltaSeconds);
-	void ApplyInputBindings();
-
-	UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> NinjaComponent;
 	UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> PushComponent;
-	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> DensityMID;
-	UPROPERTY(Transient) TObjectPtr<UTexture> OriginalInputTexture;
-	FVector SimCenter = FVector::ZeroVector;
-	FVector SimSize = FVector(3200,3200,400);
-	FVector SlamCenter = FVector::ZeroVector;
+	UPROPERTY(Transient) TObjectPtr<UTerFluidInteractionProfile> RuntimeProfile;
 	float Elapsed = 0.0f;
 	float NextSlamTime = 0.0f;
-	int32 OriginalDensityFilter = 2;
 	bool bInitialized = false;
 };
