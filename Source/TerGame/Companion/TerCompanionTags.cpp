@@ -11,4 +11,6 @@ namespace TerCompanionTags
 	UE_DEFINE_GAMEPLAY_TAG(Behavior_Startled, "Companion.Behavior.Startled");
 	UE_DEFINE_GAMEPLAY_TAG(Behavior_CatchUp, "Companion.Behavior.CatchUp");
 	UE_DEFINE_GAMEPLAY_TAG(Behavior_IdlePlay, "Companion.Behavior.IdlePlay");
+	UE_DEFINE_GAMEPLAY_TAG(Event_InterestChanged, "Companion.Event.InterestChanged");
+	UE_DEFINE_GAMEPLAY_TAG(Event_FollowInterrupted, "Companion.Event.FollowInterrupted");
 }

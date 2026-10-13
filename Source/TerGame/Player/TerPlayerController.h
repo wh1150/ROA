@@ -12,6 +12,7 @@ class UTerLockOnComponent;
 class UTerTargetInfoWidget;
 class UUserWidget;
 class ATerSuget;
+class UTerSugetPaintWidget;
 
 /**
  * Ter PlayerController. Registers the input config mappings per possession and
@@ -39,6 +40,13 @@ public:
 	void UnregisterActiveSuget(ATerSuget* Suget);
 	float GetPlayerInactivitySeconds() const;
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
+
+	UFUNCTION(BlueprintCallable, Category="Ter|Companion")
+	bool OpenSugetCustomization();
+
+	/** Development console: SugetCustomize */
+	UFUNCTION(Exec)
+	void SugetCustomize();
 
 protected:
 	virtual void BeginPlay() override;
@@ -93,4 +101,7 @@ private:
 	TObjectPtr<ATerSuget> ActiveSuget;
 	double LastPlayerInputAt = 0.0;
 	TSet<FKey> HeldInputKeys;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerSugetPaintWidget> SugetPaintWidget;
 };

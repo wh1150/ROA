@@ -3,6 +3,7 @@
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 #include "Camera/TerPlayerCameraManager.h"
 #include "Companion/TerSuget.h"
+#include "Companion/Customization/TerSugetPaintWidget.h"
 #include "Companion/Scan/TerScanComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
@@ -55,6 +56,8 @@ void ATerPlayerController::BeginPlay()
 
 void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (SugetPaintWidget) SugetPaintWidget->RemoveFromParent();
+	SugetPaintWidget = nullptr;
 	BindLockOnHUD(nullptr);
 	if (LockOnHUD)
 	{
@@ -75,6 +78,12 @@ void ATerPlayerController::SetPawn(APawn* InPawn)
 
 bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+	// Temporary shortcut for the companion customization prototype.
+	if (Params.Key == EKeys::G && Params.Event == IE_Pressed && OpenSugetCustomization())
+	{
+		return true;
+	}
+
 	// Looking around must not end the companion's idle play. Include component axes of paired keys.
 	const bool bCameraLook = Params.Key == EKeys::MouseX || Params.Key == EKeys::MouseY || Params.Key == EKeys::Mouse2D ||
 		Params.Key == EKeys::Gamepad_RightX || Params.Key == EKeys::Gamepad_RightY || Params.Key == EKeys::Gamepad_Right2D;
@@ -101,6 +110,34 @@ float ATerPlayerController::GetPlayerInactivitySeconds() const
 		if (IsInputKeyDown(Key)) return 0.0f;
 	}
 	return GetWorld() ? FMath::Max(0.0, GetWorld()->GetTimeSeconds() - LastPlayerInputAt) : 0.0f;
+}
+
+bool ATerPlayerController::OpenSugetCustomization()
+{
+	if (!IsLocalController() || !IsValid(ActiveSuget)) return false;
+	if (SugetPaintWidget && SugetPaintWidget->IsInViewport()) return true;
+	SugetPaintWidget = CreateWidget<UTerSugetPaintWidget>(this);
+	if (!SugetPaintWidget->InitializePainter(ActiveSuget))
+	{
+		SugetPaintWidget = nullptr;
+		return false;
+	}
+	SugetPaintWidget->AddToViewport(100);
+	SetIgnoreMoveInput(true);
+	SetIgnoreLookInput(true);
+	HeldInputKeys.Reset();
+	bShowMouseCursor = true;
+	FInputModeUIOnly InputMode;
+	InputMode.SetWidgetToFocus(SugetPaintWidget->TakeWidget());
+	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	SetInputMode(InputMode);
+	return true;
+}
+
+void ATerPlayerController::SugetCustomize()
+{
+	if (!OpenSugetCustomization())
+		ClientMessage(TEXT("Suget customization could not open: no active Suget or missing paint preview assets."));
 }
 
 void ATerPlayerController::BindLockOnHUD(APawn* InPawn)

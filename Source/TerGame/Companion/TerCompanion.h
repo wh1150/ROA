@@ -54,6 +54,7 @@ public:
 	FTerCompanionBehaviorChanged OnBehaviorChanged;
 
 protected:
+	virtual bool UsesBehaviorStateTree() const { return false; }
 	virtual void BeginPlay() override;
 	virtual float ScoreBehaviorRequest(const FTerCompanionBehaviorRequest& Request) const;
 	virtual bool IsBehaviorRequestValid(const FTerCompanionBehaviorRequest& Request) const;
@@ -85,6 +86,8 @@ protected:
 	float AwarenessRadius = 2000.0f;
 
 private:
+	friend struct FTerSugetStateTreeAccess;
+	friend struct FTerSugetStateTreeTestAccess;
 	UFUNCTION()
 	void HandleAwarenessBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
 		UPrimitiveComponent* OtherComponent, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);

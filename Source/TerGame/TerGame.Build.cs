@@ -64,12 +64,18 @@ public class TerGame : ModuleRules
 				"ModularGameplayActors",
 				"Niagara",
 				"RenderCore",
+				"RHI",
+				"TerPaintShaders",
 				"GeometryCore",
 				"GeometryFramework",
 			}
 		);
 
 		// Uncomment if you are using Slate UI
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[] { "StateTreeEditorModule", "StateTreeDeveloper", "PropertyBindingUtils" });
+		}
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 		
 		// Uncomment if you are using online features

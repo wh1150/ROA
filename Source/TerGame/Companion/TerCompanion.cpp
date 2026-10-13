@@ -105,7 +105,17 @@ void ATerCompanion::Tick(float DeltaSeconds)
 		InterestSightCheckElapsed = 0.0f;
 		CheckPendingInterestSources();
 	}
-	EvaluateBehaviorRequests();
+	if (!UsesBehaviorStateTree())
+	{
+		EvaluateBehaviorRequests();
+	}
+	else
+	{
+		for (auto It = BehaviorRequests.CreateIterator(); It; ++It)
+		{
+			if (!IsBehaviorRequestValid(It.Value())) It.RemoveCurrent();
+		}
+	}
 }
 
 void ATerCompanion::SetCompanionLeader(AActor* NewLeader)

@@ -1,5 +1,6 @@
 ﻿#include "Character/Suget/TerSugetFaceComponent.h"
 #include "Character/Suget/TerSugetFaceLibrary.h"
+#include "Companion/Customization/TerSugetPaintComponent.h"
 
 #include "Components/MeshComponent.h"
 #include "GameFramework/Actor.h"
@@ -31,6 +32,8 @@ bool UTerSugetFaceComponent::InitializeFace()
     // BP 재생성 후 FaceMaterial은 늦게 복원될 수 있으므로 MID 부모도 확인한다.
     UMaterialInterface* Material = PoseLibrary && PoseLibrary->bUseTextureAtlas
         ? PoseLibrary->AtlasMaterial.Get() : FaceMaterial.Get();
+    UTerSugetPaintComponent* Paint = GetOwner() ? GetOwner()->FindComponentByClass<UTerSugetPaintComponent>() : nullptr;
+    if (Paint) Material = Paint->GetVisorMaterial(Material);
     if (DynamicMaterial && DynamicMaterial->Parent == Material) return true;
     DynamicMaterial = nullptr;
 
@@ -68,6 +71,7 @@ bool UTerSugetFaceComponent::InitializeFace()
     DynamicMaterial = FaceMesh->CreateDynamicMaterialInstance(Slot, Material);
 
     if (!DynamicMaterial) return false;
+    if (Paint) Paint->BindVisorMaterial(DynamicMaterial);
 
     // 표정 시작값을 즉시 맞춘다. 이미 진행 중인 시선이 있으면 Tick을 유지한다.
     AppliedEyes[0] = LeftEye;

@@ -1,0 +1,313 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#include "Misc/AutomationTest.h"
+#include "Companion/TerSuget.h"
+#include "Companion/TerCompanionTags.h"
+#include "Companion/TerCompanionMovementComponent.h"
+#include "Companion/StateTree/TerSugetStateTreeComponent.h"
+#include "Components/SceneComponent.h"
+#include "Components/BoxComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "Companion/Prototype/TerPrototypeTreasure.h"
+
+struct FTerSugetStateTreeTestAccess
+{
+	static void AgeActive(ATerSuget& Suget) { Suget.ActiveBehaviorStartedAt = Suget.GetWorld()->GetTimeSeconds() - 2.0; }
+	static void SetPolicy(ATerSuget& Suget, FGameplayTag Tag, float Score, float Threshold, bool bInterruptible)
+	{
+		for (auto& Policy : Suget.BehaviorPolicies)
+			if (Policy.BehaviorTag == Tag) { Policy.BasePriority = Score; Policy.SwitchThreshold = Threshold; Policy.bInterruptible = bInterruptible; }
+	}
+	static auto Stage(const ATerSuget& Suget) { return Suget.IdleBumpStage; }
+	static FVector Follow(const ATerSuget& Suget) { return Suget.GetFollowLocation(); }
+	static FVector Front(const ATerSuget& Suget, bool bRight = false)
+	{
+		return Suget.GetCompanionLeader()->GetActorLocation() +
+			(Suget.IdlePlayForward + Suget.IdleBumpSide * (bRight ? 1.0f : -1.0f)).GetSafeNormal() * Suget.IdlePlayRadius + FVector(0,0,25);
+	}
+	static void PositionForStage(ATerSuget& Suget)
+	{
+		switch (Stage(Suget))
+		{
+		case ETerSugetIdleStage::HomeApproach:
+		case ETerSugetIdleStage::ReturnHome: Suget.SetActorLocation(Follow(Suget)); break;
+		case ETerSugetIdleStage::RightApproach: Suget.SetActorLocation(Front(Suget, true)); break;
+		case ETerSugetIdleStage::Charge: Suget.SetActorLocation(Suget.GetCompanionLeader()->GetActorLocation() + FVector(0,0,25)); break;
+		case ETerSugetIdleStage::GroundApproach: Suget.SetActorLocation(Suget.IdleGroundLocation); break;
+		case ETerSugetIdleStage::Leave: Suget.SetActorLocation(Front(Suget) + (Suget.IdlePlayForward - Suget.IdleBumpSide).GetSafeNormal() * 60.0f); break;
+		default: Suget.SetActorLocation(Front(Suget)); break;
+		}
+		Suget.SugetMesh->Stop();
+	}
+	static void RequestIdleReturn(ATerSuget& Suget) { Suget.bIdleReturnRequested = true; }
+	static int32 Bumps(const ATerSuget& Suget) { return Suget.IdleBumpCount; }
+	static bool Returning(const ATerSuget& Suget) { return Suget.bReturningViaLastSeenLocation; }
+	static FVector RememberedGoal(ATerSuget& Suget) { return Suget.GetReturnLocation(); }
+	static void ServiceReady(ATerSuget& Suget) { Suget.ServiceReactionReadyAt = Suget.GetWorld()->GetTimeSeconds(); }
+	static void RecoveryReady(ATerSuget& Suget) { Suget.EncounterRecoveryReadyAt = Suget.GetWorld()->GetTimeSeconds(); }
+	static void ReactionReady(ATerSuget& Suget) { Suget.EncounterStartReactionUntil = Suget.GetWorld()->GetTimeSeconds(); }
+	static auto Pending(const ATerSuget& Suget) { return Suget.PendingService; }
+	static void Presentation(ATerSuget& Suget) { Suget.UpdateStatePresentation(); }
+	static FVector InterestGoal(const ATerSuget& Suget)
+	{
+		return Suget.GetCurrentInterestLocation() + FVector(Suget.InterestOrbitRadius, 0.0f, Suget.CurrentInterestHeight).RotateAngleAxis(Suget.InterestOrbitAngle, FVector::UpVector);
+	}
+	static void StopAnimation(ATerSuget& Suget) { Suget.SugetMesh->Stop(); }
+	static int32 InterestClip(const ATerSuget& Suget) { return Suget.InterestAnimationIndex; }
+	static void HitReaction(ATerSuget& Suget, bool bActive) { Suget.HitReactionUntil = bActive ? Suget.GetWorld()->GetTimeSeconds() + 1.0 : 0.0; }
+	static void DistractionReady(ATerSuget& Suget) { Suget.DistractionReadyAt = Suget.GetWorld()->GetTimeSeconds(); }
+	static void StartledReady(ATerSuget& Suget) { Suget.StartledReadyAt = Suget.GetWorld()->GetTimeSeconds(); }
+	static FName ActiveRequest(const ATerSuget& Suget) { return Suget.ActiveBehaviorRequest.RequestId; }
+	static void ReactToHit(ATerSuget& Suget) { Suget.PlayPlayerHitReaction(Suget.GetActorLocation() + FVector(100,0,0), true); }
+};
+
+namespace
+{
+	struct FSugetTreeFixture
+	{
+		UWorld* World = nullptr;
+		AActor* Leader = nullptr;
+		ATerSuget* Suget = nullptr;
+		FSugetTreeFixture()
+		{
+			const UWorld::InitializationValues Settings = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(true)
+				.RequiresHitProxies(false).CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false).SetTransactional(false);
+			World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Settings);
+			Leader = World->SpawnActor<ACharacter>();
+			Leader->SetActorLocation(FVector(0,0,100));
+			Suget = World->SpawnActor<ATerSuget>();
+			Suget->SetCompanionLeader(Leader);
+			Suget->SetActorLocation(FTerSugetStateTreeTestAccess::Follow(*Suget));
+			Suget->SetActorTickEnabled(false);
+			Suget->GetCompanionMovement()->SetComponentTickEnabled(false);
+			Request(TEXT("Suget.Follow"), TerCompanionTags::Behavior_Follow);
+			Suget->GetBehaviorStateTree()->StartBehavior();
+		}
+		~FSugetTreeFixture()
+		{
+			Suget->GetBehaviorStateTree()->StopLogic(TEXT("Automation complete"));
+			UPackage* Package = World->GetPackage();
+			World->DestroyWorld(false);
+			Package->SetDirtyFlag(false);
+		}
+		void Request(FName Id, FGameplayTag Tag)
+		{
+			FTerCompanionBehaviorRequest Request;
+			Request.RequestId = Id;
+			Request.BehaviorTag = Tag;
+			Suget->SubmitBehaviorRequest(Request);
+		}
+		void Select() { Suget->GetBehaviorStateTree()->SelectBehavior(); }
+		void Step(float Delta = 0.21f) { Select(); Suget->GetBehaviorStateTree()->TickBehavior(Delta); FTerSugetStateTreeTestAccess::Presentation(*Suget); }
+		bool HasState(FName Name) const { return Suget->GetBehaviorStateTree()->GetBehaviorStates().Contains(Name); }
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerSugetTreeArbitrationTest, "Ter.Suget.StateTree.Arbitration", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerSugetTreeArbitrationTest::RunTest(const FString& Parameters)
+{
+	FSugetTreeFixture F;
+	TestTrue(TEXT("Compiled StateTree starts"), F.Suget->GetBehaviorStateTree()->IsRunning());
+	TestTrue(TEXT("Default follow selected"), F.HasState(TEXT("Follow")));
+	F.Request(TEXT("Suget.Investigate"), TerCompanionTags::Behavior_Investigate);
+	F.Select();
+	TestTrue(TEXT("Interest outranks follow"), F.HasState(TEXT("Investigate")));
+	F.Request(TEXT("Suget.Frightened"), TerCompanionTags::Behavior_Frightened);
+	F.Select();
+	TestTrue(TEXT("Interest minimum active time is preserved"), F.HasState(TEXT("Investigate")));
+	FTerSugetStateTreeTestAccess::AgeActive(*F.Suget);
+	F.Select();
+	TestTrue(TEXT("Threat wins after minimum hold"), F.HasState(TEXT("Frightened")));
+	F.Suget->RemoveBehaviorRequest(TEXT("Suget.Frightened"));
+	F.Select();
+	TestTrue(TEXT("Removing active request resumes pending interest"), F.HasState(TEXT("Investigate")));
+	FTerSugetStateTreeTestAccess::AgeActive(*F.Suget);
+	FTerSugetStateTreeTestAccess::SetPolicy(*F.Suget, TerCompanionTags::Behavior_ReturnToOwner, 53.0f, 5.0f, true);
+	F.Request(TEXT("Suget.ReturnToOwner"), TerCompanionTags::Behavior_ReturnToOwner);
+	F.Select();
+	TestTrue(TEXT("Switch threshold prevents small priority difference"), F.HasState(TEXT("Investigate")));
+	FTerSugetStateTreeTestAccess::SetPolicy(*F.Suget, TerCompanionTags::Behavior_ReturnToOwner, 60.0f, 5.0f, true);
+	FTerSugetStateTreeTestAccess::SetPolicy(*F.Suget, TerCompanionTags::Behavior_Investigate, 50.0f, 5.0f, false);
+	F.Select();
+	TestTrue(TEXT("Noninterruptible policy is respected"), F.HasState(TEXT("Investigate")));
+	FTerSugetStateTreeTestAccess::SetPolicy(*F.Suget, TerCompanionTags::Behavior_Investigate, 50.0f, 5.0f, true);
+	F.Select();
+	TestTrue(TEXT("Service return wins when interruptible"), F.HasState(TEXT("ReturnService")));
+	F.Request(TEXT("SecondService"), TerCompanionTags::Behavior_ReturnToOwner);
+	F.Suget->RemoveBehaviorRequest(TEXT("Suget.ReturnToOwner"));
+	F.Select();
+	TestEqual(TEXT("Reselection in the same behavior activates replacement request"), FTerSugetStateTreeTestAccess::ActiveRequest(*F.Suget), FName(TEXT("SecondService")));
+	F.Suget->GetBehaviorStateTree()->PauseLogic(TEXT("Customization"));
+	F.Request(TEXT("Suget.Frightened"), TerCompanionTags::Behavior_Frightened);
+	F.Step();
+	TestTrue(TEXT("Paused tree does not consume new behavior"), F.HasState(TEXT("ReturnService")));
+	F.Suget->GetBehaviorStateTree()->ResumeLogic(TEXT("Customization finished"));
+	F.Select();
+	TestTrue(TEXT("Resume evaluates pending threat"), F.HasState(TEXT("Frightened")));
+	TestFalse(TEXT("Pawn-driven StateTree has no independent component tick"), F.Suget->GetBehaviorStateTree()->IsComponentTickEnabled());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerSugetTreeIdleTest, "Ter.Suget.StateTree.IdleSequence", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerSugetTreeIdleTest::RunTest(const FString& Parameters)
+{
+	FSugetTreeFixture F;
+	F.Request(TEXT("Suget.IdlePlay"), TerCompanionTags::Behavior_IdlePlay);
+	F.Select();
+	TestTrue(TEXT("Idle sequence enters HomeApproach"), F.HasState(TEXT("HomeApproach")));
+	TArray<ETerSugetIdleStage> Visited;
+	for (int32 Step = 0; Step < 80 && FTerSugetStateTreeTestAccess::Stage(*F.Suget) != ETerSugetIdleStage::GroundPlay; ++Step)
+	{
+		Visited.Add(FTerSugetStateTreeTestAccess::Stage(*F.Suget));
+		FTerSugetStateTreeTestAccess::PositionForStage(*F.Suget);
+		F.Step(1.1f);
+	}
+	TestEqual(TEXT("Original four bump contacts preserved"), FTerSugetStateTreeTestAccess::Bumps(*F.Suget), 4);
+	TestTrue(TEXT("First retreat enters dazed watch"), Visited.Contains(ETerSugetIdleStage::DazedWatch));
+	TestTrue(TEXT("Double-bump sequence enters bounce"), Visited.Contains(ETerSugetIdleStage::Bounce));
+	TestTrue(TEXT("Glance and final sad sequence retained"), Visited.Contains(ETerSugetIdleStage::GlanceHold) && Visited.Contains(ETerSugetIdleStage::SadWatch));
+	TestTrue(TEXT("Ground play remains active until input"), F.HasState(TEXT("GroundPlay")));
+	F.Step(2.0f);
+	TestTrue(TEXT("Ground play does not finish on its own"), F.HasState(TEXT("GroundPlay")));
+	FTerSugetStateTreeTestAccess::RequestIdleReturn(*F.Suget);
+	F.Select();
+	TestTrue(TEXT("Input transitions directly to ReturnHome"), F.HasState(TEXT("ReturnHome")));
+	FTerSugetStateTreeTestAccess::PositionForStage(*F.Suget);
+	F.Step();
+	TestTrue(TEXT("Completed return resumes follow"), F.HasState(TEXT("Follow")));
+	TestEqual(TEXT("Idle action is cleared on exit"), F.Suget->GetIdlePlayAction(), ETerSugetIdlePlay::None);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerSugetTreeMemoryTest, "Ter.Suget.StateTree.ReturnMemory", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerSugetTreeMemoryTest::RunTest(const FString& Parameters)
+{
+	FSugetTreeFixture F;
+	F.Suget->SetActorLocation(FTerSugetStateTreeTestAccess::Follow(*F.Suget) + FVector(-200,0,0));
+	F.Step();
+	const FVector Remembered = FTerSugetStateTreeTestAccess::RememberedGoal(*F.Suget);
+	TestTrue(TEXT("Visible leader supplies waiting goal"), Remembered.Equals(FTerSugetStateTreeTestAccess::Follow(*F.Suget)));
+	AActor* Wall = F.World->SpawnActor<AActor>();
+	auto* Box = NewObject<UBoxComponent>(Wall);
+	Wall->SetRootComponent(Box);
+	Box->SetBoxExtent(FVector(20,500,500));
+	Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Box->SetCollisionResponseToAllChannels(ECR_Ignore);
+	Box->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	Box->RegisterComponent();
+	Wall->SetActorLocation(FVector(300,0,150));
+	F.Leader->SetActorLocation(FVector(600,0,100));
+	F.Step();
+	TestTrue(TEXT("Hidden leader does not overwrite memory"), FTerSugetStateTreeTestAccess::RememberedGoal(*F.Suget).Equals(Remembered));
+	F.Suget->SetActorLocation(Remembered);
+	F.Step();
+	TestTrue(TEXT("Arrival at old goal waits while leader remains hidden"), FTerSugetStateTreeTestAccess::Returning(*F.Suget));
+	Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	F.Step();
+	TestTrue(TEXT("Sight reacquisition refreshes waiting position"), FTerSugetStateTreeTestAccess::RememberedGoal(*F.Suget).Equals(FTerSugetStateTreeTestAccess::Follow(*F.Suget)));
+	F.Suget->SetActorLocation(FTerSugetStateTreeTestAccess::Follow(*F.Suget) + FVector(0,60.1,0));
+	F.Step();
+	TestTrue(TEXT("Outside 60cm keeps return mode"), FTerSugetStateTreeTestAccess::Returning(*F.Suget));
+	F.Suget->SetActorLocation(FTerSugetStateTreeTestAccess::Follow(*F.Suget) + FVector(0,59.9,0));
+	F.Step();
+	TestFalse(TEXT("Within 60cm of waiting position finishes return"), FTerSugetStateTreeTestAccess::Returning(*F.Suget));
+	TestTrue(TEXT("Waiting position threshold differs from character-center distance"), FVector::Dist(F.Suget->GetActorLocation(), F.Leader->GetActorLocation()) > 60.0f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerSugetTreeCombatServiceTest, "Ter.Suget.StateTree.CombatAndService", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerSugetTreeCombatServiceTest::RunTest(const FString& Parameters)
+{
+	FSugetTreeFixture F;
+	F.Suget->SetActorLocation(FVector(800,0,160));
+	F.Suget->RequestService(ETerCompanionService::Settings);
+	FTerSugetStateTreeTestAccess::ServiceReady(*F.Suget);
+	F.Step();
+	TestTrue(TEXT("Service reaction deadline produces return request"), F.HasState(TEXT("ReturnService")));
+	AActor* Threat = F.World->SpawnActor<AActor>();
+	F.Suget->NotifyEncounterStarted(Threat, FVector(500,0,160), true);
+	FTerSugetStateTreeTestAccess::ReactionReady(*F.Suget);
+	F.Step();
+	TestTrue(TEXT("Combat interrupts service"), F.HasState(TEXT("Frightened")));
+	TestEqual(TEXT("Blocked service is cleared"), FTerSugetStateTreeTestAccess::Pending(*F.Suget), ETerCompanionService::None);
+	F.Suget->NotifyEncounterEnded();
+	FTerSugetStateTreeTestAccess::RecoveryReady(*F.Suget);
+	F.Step();
+	TestTrue(TEXT("Recovery deadline selects catch-up"), F.HasState(TEXT("CatchUp")));
+	F.Suget->SetActorLocation(FTerSugetStateTreeTestAccess::Follow(*F.Suget));
+	F.Step();
+	TestTrue(TEXT("Nearby catch-up completes and resumes follow"), F.HasState(TEXT("Follow")));
+	TestFalse(TEXT("Encounter cleared after recovery"), F.Suget->IsFrightened());
+	return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerSugetTreeInterestTest, "Ter.Suget.StateTree.InterestSequence", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerSugetTreeInterestTest::RunTest(const FString& Parameters)
+{
+	FSugetTreeFixture F;
+	AActor* Treasure = F.World->SpawnActor<ATerPrototypeTreasure>();
+	Treasure->SetActorLocation(FVector(500,0,100));
+	F.Suget->NoticeInteractable(Treasure, Treasure->GetActorLocation());
+	F.Select();
+	TestTrue(TEXT("Interest begins with approach"), F.HasState(TEXT("ApproachInterest")));
+	F.Suget->SetActorLocation(FTerSugetStateTreeTestAccess::InterestGoal(*F.Suget));
+	F.Step();
+	TestTrue(TEXT("Arrival starts stationary performance"), F.HasState(TEXT("PerformInterest")));
+	FTerSugetStateTreeTestAccess::HitReaction(*F.Suget, true);
+	FTerSugetStateTreeTestAccess::StopAnimation(*F.Suget);
+	F.Step();
+	TestTrue(TEXT("Hit reaction freezes action progress"), F.HasState(TEXT("PerformInterest")));
+	FTerSugetStateTreeTestAccess::HitReaction(*F.Suget, false);
+	for (int32 Clip = 1; Clip <= 3; ++Clip)
+	{
+		FTerSugetStateTreeTestAccess::StopAnimation(*F.Suget);
+		F.Step();
+		TestTrue(TEXT("Completed clip schedules reposition"), F.HasState(TEXT("RepositionInterest")));
+		F.Suget->SetActorLocation(FTerSugetStateTreeTestAccess::InterestGoal(*F.Suget));
+		F.Step();
+		TestTrue(TEXT("Reposition arrival resumes performance"), F.HasState(TEXT("PerformInterest")));
+		TestEqual(TEXT("Dance, dance, greeting clip order retained"), FTerSugetStateTreeTestAccess::InterestClip(*F.Suget), Clip % 3);
+	}
+	Treasure->SetActorLocation(FVector(800,200,100));
+	F.Suget->NoticeInteractable(Treasure, Treasure->GetActorLocation());
+	F.Select();
+	TestTrue(TEXT("A new interest notification restarts approach during performance"), F.HasState(TEXT("ApproachInterest")));
+	F.Suget->SetActorLocation(FTerSugetStateTreeTestAccess::InterestGoal(*F.Suget));
+	F.Step();
+	TestTrue(TEXT("Changed target reaches a new performance"), F.HasState(TEXT("PerformInterest")));
+	F.Leader->SetActorLocation(FVector(5000,0,100));
+	F.Step();
+	FTerSugetStateTreeTestAccess::DistractionReady(*F.Suget);
+	F.Select();
+	TestTrue(TEXT("Leader leaving triggers startled state after delay"), F.HasState(TEXT("Startled")));
+	FTerSugetStateTreeTestAccess::StartledReady(*F.Suget);
+	F.Select();
+	TestTrue(TEXT("Startled completion transitions to catch-up"), F.HasState(TEXT("CatchUp")));
+	return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerSugetTreeArrivalTest, "Ter.Suget.StateTree.FollowArrival", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerSugetTreeArrivalTest::RunTest(const FString& Parameters)
+{
+	FSugetTreeFixture F;
+	const FVector Goal = FTerSugetStateTreeTestAccess::Follow(*F.Suget);
+	F.Suget->SetActorLocation(Goal + FVector(-20,0,0));
+	F.Suget->GetCompanionMovement()->Velocity = FVector(100,0,0);
+	F.Step(0.1f);
+	TestTrue(TEXT("Near arrival transitions to pass phase"), F.HasState(TEXT("PassWaitingPosition")));
+	F.Suget->SetActorLocation(Goal + FVector(20,0,0));
+	F.Step(3.1f);
+	TestTrue(TEXT("Pass timeout transitions to gentle settling"), F.HasState(TEXT("SettleAtWaitingPosition")));
+	F.Suget->SetActorLocation(Goal);
+	F.Step();
+	TestTrue(TEXT("Settling arrival returns to normal follow movement"), F.HasState(TEXT("MoveToWaitingPosition")));
+	F.Suget->SetActorLocation(Goal + FVector(-20,0,0));
+	F.Suget->GetCompanionMovement()->Velocity = FVector(100,0,0);
+	F.Step(0.1f);
+	FTerSugetStateTreeTestAccess::ReactToHit(*F.Suget);
+	F.Select();
+	TestTrue(TEXT("Hit cancels arrival sequence through a StateTree event"), F.HasState(TEXT("MoveToWaitingPosition")));
+	return true;
+}
+#endif
