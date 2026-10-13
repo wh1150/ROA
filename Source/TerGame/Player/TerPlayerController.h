@@ -37,6 +37,8 @@ public:
 
 	void RegisterActiveSuget(ATerSuget* Suget);
 	void UnregisterActiveSuget(ATerSuget* Suget);
+	float GetPlayerInactivitySeconds() const;
+	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 
 protected:
 	virtual void BeginPlay() override;
@@ -89,4 +91,6 @@ private:
 
 	UPROPERTY(Transient, BlueprintReadOnly, Category="Ter|Companion", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<ATerSuget> ActiveSuget;
+	double LastPlayerInputAt = 0.0;
+	TSet<FKey> HeldInputKeys;
 };

@@ -5,6 +5,8 @@
 #include "Companion/TerSuget.h"
 #include "Companion/Scan/TerScanComponent.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
+#include "InputKeyEventArgs.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/Pawn.h"
@@ -27,6 +29,7 @@ ATerPlayerController::ATerPlayerController(const FObjectInitializer& ObjectIniti
 void ATerPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+	LastPlayerInputAt = GetWorld()->GetTimeSeconds();
 	if (!IsLocalController())
 	{
 		return;
@@ -65,7 +68,39 @@ void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void ATerPlayerController::SetPawn(APawn* InPawn)
 {
 	Super::SetPawn(InPawn);
+	LastPlayerInputAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	HeldInputKeys.Reset();
 	BindLockOnHUD(InPawn);
+}
+
+bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
+{
+	// Looking around must not end the companion's idle play. Include component axes of paired keys.
+	const bool bCameraLook = Params.Key == EKeys::MouseX || Params.Key == EKeys::MouseY || Params.Key == EKeys::Mouse2D ||
+		Params.Key == EKeys::Gamepad_RightX || Params.Key == EKeys::Gamepad_RightY || Params.Key == EKeys::Gamepad_Right2D;
+	if (GetWorld() && !bCameraLook)
+	{
+		if (!Params.Key.IsAnalog())
+		{
+			if (Params.Event == IE_Pressed || Params.Event == IE_Repeat) HeldInputKeys.Add(Params.Key);
+			else if (Params.Event == IE_Released) HeldInputKeys.Remove(Params.Key);
+			LastPlayerInputAt = GetWorld()->GetTimeSeconds();
+		}
+		else if (FMath::Abs(Params.AmountDepressed) > 0.1f || !Params.AmountDepressed2D.IsNearlyZero(0.1f))
+		{
+			LastPlayerInputAt = GetWorld()->GetTimeSeconds();
+		}
+	}
+	return Super::InputKey(Params);
+}
+
+float ATerPlayerController::GetPlayerInactivitySeconds() const
+{
+	for (const FKey& Key : HeldInputKeys)
+	{
+		if (IsInputKeyDown(Key)) return 0.0f;
+	}
+	return GetWorld() ? FMath::Max(0.0, GetWorld()->GetTimeSeconds() - LastPlayerInputAt) : 0.0f;
 }
 
 void ATerPlayerController::BindLockOnHUD(APawn* InPawn)

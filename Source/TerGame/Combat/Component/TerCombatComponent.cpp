@@ -69,6 +69,7 @@ void UTerCombatComponent::InitializeWithAbilitySystem(UAbilitySystemComponent* I
 
 void UTerCombatComponent::UninitializeFromAbilitySystem()
 {
+	if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(HarmlessStaggerTimerHandle);
 	StopReactionAnimation();
 	ClearArmorRecoveryTimers();
 	if (UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get())
@@ -179,6 +180,24 @@ void UTerCombatComponent::ClearReactionMontageOverrides()
 	ReactionMontageOverrides.Reset();
 }
 
+bool UTerCombatComponent::IsHarmlessStaggerActive() const
+{
+	return GetWorld() && GetWorld()->GetTimerManager().IsTimerActive(HarmlessStaggerTimerHandle);
+}
+
+bool UTerCombatComponent::PlayHarmlessStagger(const FVector& AttackDirection, float Duration)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !GetWorld() || IsDead() || IsReacting() || Duration <= 0.0f)
+	{
+		return false;
+	}
+	BeginReaction(ETerCombatReaction::PoiseBrokenSmall, AttackDirection);
+	if (ActiveReaction != ETerCombatReaction::PoiseBrokenSmall) return false;
+	GetWorld()->GetTimerManager().SetTimer(HarmlessStaggerTimerHandle,
+		this, &ThisClass::FinishReaction, Duration, false);
+	return true;
+}
+
 FGuid UTerCombatComponent::AddStateWindow(const FGameplayTag StateTag)
 {
 	if (!StateTag.IsValid() || !AbilitySystemComponent.IsValid() || bDead)
@@ -251,6 +270,7 @@ ETerCombatReaction UTerCombatComponent::ResolvePoiseBreakReaction(const float Po
 
 void UTerCombatComponent::FinishReaction()
 {
+	if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(HarmlessStaggerTimerHandle);
 	if (bDead || ActiveReaction == ETerCombatReaction::None)
 	{
 		return;
@@ -275,6 +295,8 @@ void UTerCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void UTerCombatComponent::BeginReaction(const ETerCombatReaction Reaction, const FVector& AttackDirection)
 {
+	// A real combat hit takes priority over the companion's harmless interruption.
+	if (GetWorld() && GetWorld()->GetTimerManager().IsTimerActive(HarmlessStaggerTimerHandle)) FinishReaction();
 	UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get();
 	if (!AbilitySystem || bDead || Reaction == ETerCombatReaction::None || Reaction == ETerCombatReaction::Death)
 	{
@@ -314,6 +336,7 @@ void UTerCombatComponent::BeginReaction(const ETerCombatReaction Reaction, const
 
 void UTerCombatComponent::EnterDeath(const FVector& AttackDirection)
 {
+	if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(HarmlessStaggerTimerHandle);
 	UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get();
 	if (!AbilitySystem || bDead)
 	{

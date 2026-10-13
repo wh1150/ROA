@@ -4,6 +4,7 @@
 
 #include "Character/Suget/TerSugetFaceComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
+#include "Combat/Component/TerCombatComponent.h"
 #include "GameplayEffect.h"
 
 #include "Companion/TerCompanionInterestComponent.h"
@@ -38,6 +39,7 @@ namespace TerSugetRequestIds
 	const FName Frightened(TEXT("Suget.Frightened"));
 	const FName Startled(TEXT("Suget.Startled"));
 	const FName CatchUp(TEXT("Suget.CatchUp"));
+	const FName IdlePlay(TEXT("Suget.IdlePlay"));
 }
 
 ATerSuget::ATerSuget(const FObjectInitializer& ObjectInitializer)
@@ -92,6 +94,10 @@ ATerSuget::ATerSuget(const FObjectInitializer& ObjectInitializer)
 	HitRightAnimation = HitRightAsset.Object;
 	HitLeftAnimation = HitLeftAsset.Object;
 	HitFrontAnimation = HitFrontAsset.Object;
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> BumpAnimation(
+		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_JumpForward.A_EmoRobot02_JumpForward"));
+	IdleBumpAnimation = BumpAnimation.Object;
+	IdleBumpBounceAnimation = JumpAnimation.Object;
 	auto AddPresentation = [this](ETerSugetPresentationState State, UAnimSequence* Animation,
 		UAnimSequence* AlternateAnimation = nullptr)
 	{
@@ -126,6 +132,7 @@ ATerSuget::ATerSuget(const FObjectInitializer& ObjectInitializer)
 		Policy.bInterruptible = true;
 	};
 	AddBehaviorPolicy(TerCompanionTags::Behavior_Follow, 10.0f, 0.0f);
+	AddBehaviorPolicy(TerCompanionTags::Behavior_IdlePlay, 25.0f, 0.0f);
 	AddBehaviorPolicy(TerCompanionTags::Behavior_Investigate, 50.0f, 1.0f);
 	AddBehaviorPolicy(TerCompanionTags::Behavior_ReturnToOwner, 60.0f, 0.0f);
 	AddBehaviorPolicy(TerCompanionTags::Behavior_CatchUp, 70.0f, 0.0f);
@@ -247,6 +254,7 @@ void ATerSuget::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ATerSuget::Tick(float DeltaSeconds)
 {
+	UpdateIdlePlayRequest();
 	Super::Tick(DeltaSeconds);
 	if (HitReactionUntil > 0.0)
 	{
@@ -362,6 +370,7 @@ void ATerSuget::PlayPlayerHitReaction(const FVector& HitLocation, bool bAttackHi
 		: bHitRight ? HitRightAnimation.Get() : HitLeftAnimation.Get();
 	if (Animation)
 	{
+		RemoveBehaviorRequest(TerSugetRequestIds::IdlePlay);
 		HitReactionUntil = GetWorld()->GetTimeSeconds() + Animation->GetPlayLength();
 		HitDodgeDirection = bHitFront ? -IncomingSide : Right * (bHitRight ? -1.0f : 1.0f);
 		HitDodgeElapsed = 0.0f;
@@ -384,6 +393,298 @@ void ATerSuget::PlayPlayerHitReaction(const FVector& HitLocation, bool bAttackHi
 				}
 				Face->SetExpressionByName(AttackHitExpression, true, false);
 			}
+		}
+	}
+}
+
+void ATerSuget::UpdateIdlePlayRequest()
+{
+	ATerPlayerController* LeaderController = RegisteredLeaderController.Get();
+	AActor* Leader = GetCompanionLeader();
+	const FGameplayTag Behavior = GetActiveBehaviorTag();
+	const UTerCombatComponent* Combat = Leader ? Leader->FindComponentByClass<UTerCombatComponent>() : nullptr;
+	const bool bPerforming = Behavior == TerCompanionTags::Behavior_IdlePlay && IdlePlayAction != ETerSugetIdlePlay::None;
+	if (bPerforming && LeaderController && LeaderController->GetPlayerInactivitySeconds() < IdlePlayDelay &&
+		IdleBumpStage != EIdleBumpStage::ReturnHome)
+	{
+		SetIdleBumpStage(EIdleBumpStage::ReturnHome);
+	}
+	const bool bReturningHome = bPerforming && IdleBumpStage == EIdleBumpStage::ReturnHome;
+	const bool bOwnBumpReaction = Behavior == TerCompanionTags::Behavior_IdlePlay &&
+		IdlePlayAction == ETerSugetIdlePlay::BodyBump &&
+		Combat && Combat->IsHarmlessStaggerActive();
+	const bool bCanPlay = LeaderController && LeaderController->IsLocalController() && IsValid(Leader) &&
+		(bReturningHome || LeaderController->GetPlayerInactivitySeconds() >= IdlePlayDelay) &&
+		GetWorld()->GetTimeSeconds() >= NextIdlePlayAt && !bEncounterActive && !bReturningViaLastSeenLocation &&
+		GetWorld()->GetTimeSeconds() >= HitReactionUntil && (!ScanComponent || !ScanComponent->IsScanActive()) &&
+		(Behavior == TerCompanionTags::Behavior_Follow || Behavior == TerCompanionTags::Behavior_IdlePlay) &&
+		(!Combat || (!Combat->IsDead() && (!Combat->IsReacting() || bOwnBumpReaction))) &&
+		(Behavior == TerCompanionTags::Behavior_IdlePlay ||
+			FVector::DistSquared(GetActorLocation(), Leader->GetActorLocation()) <= FMath::Square(350.0f));
+	if (!bCanPlay)
+	{
+		RemoveBehaviorRequest(TerSugetRequestIds::IdlePlay);
+		return;
+	}
+	FTerCompanionBehaviorRequest Request;
+	Request.RequestId = TerSugetRequestIds::IdlePlay;
+	Request.BehaviorTag = TerCompanionTags::Behavior_IdlePlay;
+	Request.TargetActor = Leader;
+	SubmitBehaviorRequest(Request);
+}
+
+void ATerSuget::StopIdlePlay()
+{
+	if (IdleBumpStage == EIdleBumpStage::GlanceTurn || IdleBumpStage == EIdleBumpStage::GlanceHold)
+	{
+		if (UTerSugetFaceComponent* Face = FindComponentByClass<UTerSugetFaceComponent>())
+			Face->SetGaze(FTerSugetGazeRequest());
+	}
+	IdlePlayAction = ETerSugetIdlePlay::None;
+	NextIdlePlayAt = GetWorld()->GetTimeSeconds() + IdlePlayDelay;
+	GetCompanionMovement()->ClearMoveGoal();
+	GetCompanionMovement()->StopMovementImmediately();
+	bPresentationInitialized = false;
+	if (!PreIdlePlayExpression.IsNone())
+	{
+		if (UTerSugetFaceComponent* Face = FindComponentByClass<UTerSugetFaceComponent>())
+		{
+			Face->SetExpressionByName(PreIdlePlayExpression, true, false);
+		}
+		PreIdlePlayExpression = NAME_None;
+	}
+}
+
+void ATerSuget::UpdateIdlePlay(float DeltaSeconds)
+{
+	ACharacter* Leader = Cast<ACharacter>(GetCompanionLeader());
+	UTerCompanionMovementComponent* Movement = GetCompanionMovement();
+	if (!Leader)
+	{
+		RemoveBehaviorRequest(TerSugetRequestIds::IdlePlay);
+		return;
+	}
+	const FVector Center = Leader->GetActorLocation();
+	if (IdlePlayAction == ETerSugetIdlePlay::None)
+	{
+		IdlePlayAction = ETerSugetIdlePlay::BodyBump;
+		IdleBumpCount = 0;
+		const FRotator LeaderFacing = GetLeaderFacingRotation();
+		IdlePlayForward = LeaderFacing.Vector();
+		IdleBumpSide = LeaderFacing.RotateVector(FVector::RightVector);
+		if (UTerSugetFaceComponent* Face = FindComponentByClass<UTerSugetFaceComponent>())
+			PreIdlePlayExpression = Face->PresetName;
+		SetIdleBumpStage(EIdleBumpStage::HomeApproach);
+	}
+	IdleBumpPauseElapsed += DeltaSeconds;
+	if (IdleBumpStage == EIdleBumpStage::GlanceTurn || IdleBumpStage == EIdleBumpStage::GlanceHold)
+	{
+		if (UTerSugetFaceComponent* Face = FindComponentByClass<UTerSugetFaceComponent>())
+		{
+			const float TurnTime = IdleBumpStage == EIdleBumpStage::GlanceHold ? 1.0f
+				: FMath::Clamp(IdleBumpPauseElapsed, 0.0f, 1.0f);
+			const FVector LocalTarget = GetVisualRoot()->GetComponentTransform()
+				.InverseTransformVectorNoScale(Center - GetVisualRoot()->GetComponentLocation());
+			FTerSugetGazeRequest GazeRequest;
+			GazeRequest.Mode = ETerSugetGazeMode::Direct;
+			// Screen right on the robot's visor is the body's left.
+			GazeRequest.Direction = FVector2D(-FMath::Sign(LocalTarget.Y), 0.0f);
+			GazeRequest.Distance = 0.5f * TurnTime * TurnTime * (3.0f - 2.0f * TurnTime);
+			Face->SetGaze(GazeRequest);
+		}
+	}
+	Movement->MaxSpeed = 300.0f;
+	const FVector FrontLeftDirection = (IdlePlayForward - IdleBumpSide).GetSafeNormal();
+	const FVector FrontLeft = Center + FrontLeftDirection * IdlePlayRadius + FVector(0.0f, 0.0f, 25.0f);
+	const FVector FrontRight = Center + (IdlePlayForward + IdleBumpSide).GetSafeNormal() * IdlePlayRadius + FVector(0.0f, 0.0f, 25.0f);
+	const auto MoveTo = [&](const FVector& Goal, EIdleBumpStage NextStage)
+	{
+		Movement->SetPreciseMoveGoal(Goal, 2.0f);
+		if (Movement->IsAtPreciseLocation(Goal)) SetIdleBumpStage(NextStage);
+	};
+	const auto WaitThen = [&](EIdleBumpStage NextStage)
+	{
+		if (IdleBumpPauseElapsed >= 1.0f) SetIdleBumpStage(NextStage);
+	};
+	switch (IdleBumpStage)
+	{
+	case EIdleBumpStage::HomeApproach:
+		MoveTo(GetFollowLocation(), EIdleBumpStage::InitialWatch);
+		break;
+	case EIdleBumpStage::InitialWatch:
+		WaitThen(EIdleBumpStage::LeftApproach);
+		break;
+	case EIdleBumpStage::LeftApproach:
+		MoveTo(FrontLeft, EIdleBumpStage::LeftWatch);
+		break;
+	case EIdleBumpStage::LeftWatch:
+		WaitThen(EIdleBumpStage::TiltWatch);
+		break;
+	case EIdleBumpStage::TiltWatch:
+		WaitThen(EIdleBumpStage::RightApproach);
+		break;
+	case EIdleBumpStage::RightApproach:
+		MoveTo(FrontRight, EIdleBumpStage::RightWatch);
+		break;
+	case EIdleBumpStage::RightWatch:
+		WaitThen(EIdleBumpStage::LeftReturn);
+		break;
+	case EIdleBumpStage::LeftReturn:
+		MoveTo(FrontLeft, EIdleBumpStage::LeftReturnWatch);
+		break;
+	case EIdleBumpStage::LeftReturnWatch:
+	case EIdleBumpStage::AngryWatch:
+		WaitThen(EIdleBumpStage::Charge);
+		break;
+	case EIdleBumpStage::DazedWatch:
+		WaitThen(EIdleBumpStage::AngryWatch);
+		break;
+	case EIdleBumpStage::Charge:
+	{
+		Movement->MaxSpeed = 500.0f;
+		Movement->SetSoftMoveGoal(Center + FVector(0.0f, 0.0f, 25.0f), 20.0f);
+		const float ContactDistance = GetCollisionComponent()->GetScaledSphereRadius() + Leader->GetCapsuleComponent()->GetScaledCapsuleRadius() + 5.0f;
+		if (FVector::DistSquared2D(GetActorLocation(), Center) <= FMath::Square(ContactDistance) &&
+			FMath::Abs(GetActorLocation().Z - Center.Z) <= Leader->GetCapsuleComponent()->GetScaledCapsuleHalfHeight())
+		{
+			++IdleBumpCount;
+			SetIdleBumpStage(EIdleBumpStage::Retreat);
+			if (UTerCombatComponent* Combat = Leader->FindComponentByClass<UTerCombatComponent>())
+				Combat->PlayHarmlessStagger(Center - GetActorLocation(), 0.35f);
+		}
+		break;
+	}
+	case EIdleBumpStage::Retreat:
+		Movement->SetPreciseMoveGoal(FrontLeft, 2.0f);
+		if (Movement->IsAtPreciseLocation(FrontLeft))
+		{
+			Movement->ClearMoveGoal();
+			Movement->StopMovementImmediately();
+			if (!IdleBumpAnimation || !SugetMesh->IsPlaying())
+			{
+				SetIdleBumpStage(IdleBumpCount == 1 ? EIdleBumpStage::DazedWatch
+					: IdleBumpCount == 2 ? EIdleBumpStage::Charge
+					: IdleBumpCount == 3 ? EIdleBumpStage::AfterDoubleWatch : EIdleBumpStage::FinalAngryWatch);
+			}
+		}
+		break;
+	case EIdleBumpStage::AfterDoubleWatch:
+		WaitThen(EIdleBumpStage::Bounce);
+		break;
+	case EIdleBumpStage::Bounce:
+		if (!IdleBumpBounceAnimation || !SugetMesh->IsPlaying()) SetIdleBumpStage(EIdleBumpStage::Leave);
+		break;
+	case EIdleBumpStage::Leave:
+		MoveTo(FrontLeft + FrontLeftDirection * 60.0f, EIdleBumpStage::AwayWait);
+		break;
+	case EIdleBumpStage::AwayWait:
+		WaitThen(EIdleBumpStage::GlanceTurn);
+		break;
+	case EIdleBumpStage::GlanceTurn:
+		WaitThen(EIdleBumpStage::GlanceHold);
+		break;
+	case EIdleBumpStage::GlanceHold:
+		WaitThen(EIdleBumpStage::ReturnFront);
+		break;
+	case EIdleBumpStage::ReturnFront:
+		Movement->MaxSpeed = InterestRepositionSpeed;
+		MoveTo(FrontLeft, EIdleBumpStage::Charge);
+		break;
+	case EIdleBumpStage::FinalAngryWatch:
+		WaitThen(EIdleBumpStage::FinalDazedWatch);
+		break;
+	case EIdleBumpStage::FinalDazedWatch:
+		WaitThen(EIdleBumpStage::SadWatch);
+		break;
+	case EIdleBumpStage::SadWatch:
+		WaitThen(EIdleBumpStage::GroundApproach);
+		break;
+	case EIdleBumpStage::GroundApproach:
+		MoveTo(IdleGroundLocation, EIdleBumpStage::GroundPlay);
+		break;
+	case EIdleBumpStage::GroundPlay:
+	{
+		// Keep rubbing the same patch until a non-camera input requests ReturnHome.
+		const float Phase = IdleBumpPauseElapsed * 2.0f * PI / 1.6f;
+		Movement->MaxSpeed = 40.0f;
+		Movement->SetPreciseMoveGoal(IdleGroundLocation + IdleBumpSide * (FMath::Sin(Phase) * 8.0f), 2.0f);
+		break;
+	}
+	case EIdleBumpStage::ReturnHome:
+		Movement->SetPreciseMoveGoal(GetFollowLocation(), 2.0f);
+		if (Movement->IsAtLocation(GetFollowLocation(), 12.0f))
+		{
+			StopIdlePlay();
+			RemoveBehaviorRequest(TerSugetRequestIds::IdlePlay);
+			SetPresentationState(ETerSugetPresentationState::Idle);
+		}
+		break;
+	}
+}
+
+void ATerSuget::SetIdleBumpStage(EIdleBumpStage NewStage)
+{
+	const bool bWasGlancing = IdleBumpStage == EIdleBumpStage::GlanceTurn || IdleBumpStage == EIdleBumpStage::GlanceHold;
+	if (bWasGlancing && NewStage != EIdleBumpStage::GlanceTurn && NewStage != EIdleBumpStage::GlanceHold)
+	{
+		if (UTerSugetFaceComponent* Face = FindComponentByClass<UTerSugetFaceComponent>())
+			Face->SetGaze(FTerSugetGazeRequest());
+	}
+	IdleBumpStage = NewStage;
+	IdleBumpPauseElapsed = 0.0f;
+	GetCompanionMovement()->ClearMoveGoal();
+	GetCompanionMovement()->StopMovementImmediately();
+	if (NewStage == EIdleBumpStage::Retreat) return;
+	FName Expression = IdleBumpRepeatExpression;
+	switch (NewStage)
+	{
+	case EIdleBumpStage::HomeApproach:
+	case EIdleBumpStage::InitialWatch:
+	case EIdleBumpStage::LeftApproach:
+	case EIdleBumpStage::LeftWatch:
+	case EIdleBumpStage::ReturnHome:
+		Expression = TEXT("Base");
+		break;
+	case EIdleBumpStage::TiltWatch:
+	case EIdleBumpStage::RightApproach:
+	case EIdleBumpStage::RightWatch:
+	case EIdleBumpStage::LeftReturn:
+	case EIdleBumpStage::LeftReturnWatch:
+		Expression = TEXT("FlatEyes");
+		break;
+	case EIdleBumpStage::DazedWatch:
+	case EIdleBumpStage::FinalDazedWatch:
+		Expression = TEXT("Dazed");
+		break;
+	case EIdleBumpStage::SadWatch:
+	case EIdleBumpStage::GroundApproach:
+	case EIdleBumpStage::GroundPlay:
+		Expression = TEXT("Sad_Small");
+		break;
+	case EIdleBumpStage::Charge:
+		Expression = IdleBumpCount == 0 ? FName(TEXT("Dazed")) : IdleBumpRepeatExpression;
+		break;
+	default:
+		break;
+	}
+	if (UTerSugetFaceComponent* Face = FindComponentByClass<UTerSugetFaceComponent>())
+		Face->SetExpressionByName(Expression, true, false);
+	UAnimSequence* Animation = nullptr;
+	const bool bOneShot = NewStage == EIdleBumpStage::Charge || NewStage == EIdleBumpStage::Bounce;
+	if (NewStage == EIdleBumpStage::Charge) Animation = IdleBumpAnimation;
+	else if (NewStage == EIdleBumpStage::Bounce) Animation = IdleBumpBounceAnimation;
+	else if (const FTerSugetPresentation* Idle = StatePresentations.Find(ETerSugetPresentationState::Idle)) Animation = Idle->Animation;
+	if (Animation) SugetMesh->PlayAnimation(Animation, !bOneShot);
+	if (NewStage == EIdleBumpStage::GroundApproach)
+	{
+		IdleGroundLocation = GetActorLocation();
+		FHitResult GroundHit;
+		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(SugetIdleGround), false, this);
+		QueryParams.AddIgnoredActor(GetCompanionLeader());
+		if (GetWorld()->LineTraceSingleByChannel(GroundHit, IdleGroundLocation,
+			IdleGroundLocation - FVector(0.0f, 0.0f, 500.0f), ECC_Visibility, QueryParams))
+		{
+			IdleGroundLocation = GroundHit.ImpactPoint + FVector(0.0f, 0.0f, GetCollisionComponent()->GetScaledSphereRadius() + 2.0f);
 		}
 	}
 }
@@ -591,7 +892,7 @@ void ATerSuget::PlayPresentationAnimation()
 
 void ATerSuget::UpdateStatePresentation()
 {
-	if (GetWorld()->GetTimeSeconds() < HitReactionUntil)
+	if (GetWorld()->GetTimeSeconds() < HitReactionUntil || GetActiveBehaviorTag() == TerCompanionTags::Behavior_IdlePlay)
 	{
 		return;
 	}
@@ -820,6 +1121,11 @@ void ATerSuget::HandleActiveBehaviorChanged(const FTerCompanionBehaviorRequest& 
 	const FTerCompanionBehaviorRequest& NewRequest)
 {
 	Super::HandleActiveBehaviorChanged(PreviousRequest, NewRequest);
+	if (PreviousRequest.BehaviorTag == TerCompanionTags::Behavior_IdlePlay &&
+		NewRequest.BehaviorTag != TerCompanionTags::Behavior_IdlePlay)
+	{
+		StopIdlePlay();
+	}
 	if (NewRequest.BehaviorTag != TerCompanionTags::Behavior_Follow &&
 		NewRequest.BehaviorTag != TerCompanionTags::Behavior_CatchUp)
 	{
@@ -855,6 +1161,12 @@ void ATerSuget::UpdateCurrentBehavior(float DeltaSeconds)
 	}
 
 	const FGameplayTag ActiveBehavior = GetActiveBehaviorTag();
+	if (ActiveBehavior == TerCompanionTags::Behavior_IdlePlay)
+	{
+		UpdateIdlePlay(DeltaSeconds);
+		UpdateCoverPresentation(DeltaSeconds, false);
+		return;
+	}
 	const bool bAtPeekCover = ActiveBehavior == TerCompanionTags::Behavior_Frightened && bUsingPeekCover &&
 		CoverWaypointIndex == ActiveCover.MoveWaypoints.Num() - 1 && Movement->IsAtPreciseLocation(HideLocation);
 	if (ActiveBehavior == TerCompanionTags::Behavior_Investigate || bAtPeekCover || bReturningViaLastSeenLocation)
@@ -1391,6 +1703,39 @@ void ATerSuget::UpdateCoverPresentation(float DeltaSeconds, bool bShouldPeek)
 		TargetRotation.Yaw += LocalLookRotation.Yaw;
 		TargetRotation.Pitch += LocalLookRotation.Pitch;
 	}
+	else if (GetActiveBehaviorTag() == TerCompanionTags::Behavior_IdlePlay && IsValid(GetCompanionLeader()))
+	{
+		FVector LookLocation = GetCompanionLeader()->GetActorLocation();
+		const FVector AwayDirection = (IdlePlayForward - IdleBumpSide).GetSafeNormal();
+		if (IdleBumpStage == EIdleBumpStage::Leave || IdleBumpStage == EIdleBumpStage::AwayWait)
+			LookLocation = GetActorLocation() + AwayDirection * 200.0f;
+		else if (IdleBumpStage == EIdleBumpStage::GlanceTurn || IdleBumpStage == EIdleBumpStage::GlanceHold)
+		{
+			// Turn partway over one second, then hold the same sidelong glare.
+			const float TurnTime = IdleBumpStage == EIdleBumpStage::GlanceHold ? 1.0f
+				: FMath::Clamp(IdleBumpPauseElapsed, 0.0f, 1.0f);
+			const float TurnAlpha = TurnTime * TurnTime * (3.0f - 2.0f * TurnTime);
+			LookLocation = GetActorLocation() + FRotator(0.0f, 110.0f * TurnAlpha, 0.0f).RotateVector(AwayDirection) * 200.0f;
+			TargetRotation.Roll -= 20.0f * TurnAlpha;
+		}
+		else if (IdleBumpStage == EIdleBumpStage::GroundApproach || IdleBumpStage == EIdleBumpStage::GroundPlay)
+		{
+			LookLocation = GetActorLocation() + IdlePlayForward * 100.0f - FVector(0.0f, 0.0f, 60.0f);
+			if (IdleBumpStage == EIdleBumpStage::GroundPlay)
+				TargetRotation.Roll += FMath::Sin(IdleBumpPauseElapsed * 2.0f * PI / 1.6f) * 10.0f;
+		}
+		else
+		{
+			FRotator EyeRotation;
+			GetCompanionLeader()->GetActorEyesViewPoint(LookLocation, EyeRotation);
+		}
+		if (IdleBumpStage == EIdleBumpStage::TiltWatch) TargetRotation.Roll += 30.0f;
+		RotationInterpSpeed = 5.0f;
+		const FRotator LocalLookRotation = GetActorTransform()
+			.InverseTransformVectorNoScale(LookLocation - GetActorLocation()).Rotation();
+		TargetRotation.Yaw += LocalLookRotation.Yaw;
+		TargetRotation.Pitch += LocalLookRotation.Pitch;
+	}
 	else if (!bShouldPeek && GetActiveBehaviorTag() == TerCompanionTags::Behavior_Investigate && IsValid(InterestTarget))
 	{
 		const FVector LookLocation = IsGreetingPlayer() && IsValid(GetCompanionLeader())
@@ -1419,8 +1764,12 @@ void ATerSuget::UpdateCoverPresentation(float DeltaSeconds, bool bShouldPeek)
 		}
 	}
 
-	const FQuat SmoothedRotation = FMath::QInterpTo(CompanionVisualRoot->GetRelativeRotation().Quaternion(),
-		TargetRotation.Quaternion(), DeltaSeconds, RotationInterpSpeed);
+	const bool bTimedIdleRotation = GetActiveBehaviorTag() == TerCompanionTags::Behavior_IdlePlay &&
+		(IdleBumpStage == EIdleBumpStage::GlanceTurn || IdleBumpStage == EIdleBumpStage::GlanceHold ||
+			IdleBumpStage == EIdleBumpStage::ReturnFront);
+	const FQuat SmoothedRotation = bTimedIdleRotation ? TargetRotation.Quaternion()
+		: FMath::QInterpTo(CompanionVisualRoot->GetRelativeRotation().Quaternion(),
+			TargetRotation.Quaternion(), DeltaSeconds, RotationInterpSpeed);
 	CompanionVisualRoot->SetRelativeRotation(SmoothedRotation);
 }
 

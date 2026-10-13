@@ -60,6 +60,15 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTerSugetServiceResponse, ETerCompa
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerSugetDialogueRequested, const FText&, Dialogue);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTerSugetReaction);
 
+UENUM(BlueprintType)
+enum class ETerSugetIdlePlay : uint8
+{
+	None,
+	BodyBump,
+	CirclePlayer,
+	FacePester
+};
+
 /** First companion: cowardly, slow, easily distracted, and late to notice the player leaving. */
 UCLASS(Blueprintable)
 class TERGAME_API ATerSuget : public ATerCompanion, public ITerDamageable
@@ -74,6 +83,9 @@ public:
 	virtual void NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp,
 		bool bSelfMoved, FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit) override;
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
+
+	UFUNCTION(BlueprintPure, Category="Ter|Suget|IdlePlay")
+	ETerSugetIdlePlay GetIdlePlayAction() const { return IdlePlayAction; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Suget|Visual")
 	USkeletalMeshComponent* GetSugetMesh() const { return SugetMesh; }
@@ -154,6 +166,21 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|Presentation", meta=(ClampMin="0.0", Units="cm"))
 	float HitDodgeDistance = 40.0f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|IdlePlay", meta=(ClampMin="1.0", Units="s"))
+	float IdlePlayDelay = 15.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|IdlePlay", meta=(ClampMin="80.0", Units="cm"))
+	float IdlePlayRadius = 140.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|IdlePlay")
+	TObjectPtr<UAnimSequence> IdleBumpAnimation;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|IdlePlay")
+	TObjectPtr<UAnimSequence> IdleBumpBounceAnimation;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Suget|IdlePlay")
+	FName IdleBumpRepeatExpression = TEXT("Angry");
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Suget|Visual")
 	TObjectPtr<USkeletalMeshComponent> SugetMesh;
 
@@ -198,6 +225,18 @@ private:
 	void PlayPlayerHitReaction(const FVector& HitLocation, bool bAttackHit = false);
 	void UpdateHitDodge(float DeltaSeconds);
 	void UpdatePlayerCollision();
+	void UpdateIdlePlayRequest();
+	void UpdateIdlePlay(float DeltaSeconds);
+	enum class EIdleBumpStage : uint8
+	{
+		HomeApproach, InitialWatch, LeftApproach, LeftWatch, TiltWatch,
+		RightApproach, RightWatch, LeftReturn, LeftReturnWatch, Charge, Retreat,
+		DazedWatch, AngryWatch, AfterDoubleWatch, Bounce,
+		Leave, AwayWait, GlanceTurn, GlanceHold, ReturnFront, FinalAngryWatch, FinalDazedWatch, SadWatch,
+		GroundApproach, GroundPlay, ReturnHome
+	};
+	void SetIdleBumpStage(EIdleBumpStage NewStage);
+	void StopIdlePlay();
 
 	void UpdateMeshVisibility();
 	void UpdateStatePresentation();
@@ -380,6 +419,15 @@ private:
 	FName PreAttackHitExpression;
 	FVector HitDodgeDirection = FVector::ZeroVector;
 	float HitDodgeElapsed = 0.0f;
+	ETerSugetIdlePlay IdlePlayAction = ETerSugetIdlePlay::None;
+	double NextIdlePlayAt = 0.0;
+	EIdleBumpStage IdleBumpStage = EIdleBumpStage::HomeApproach;
+	int32 IdleBumpCount = 0;
+	float IdleBumpPauseElapsed = 0.0f;
+	FVector IdleGroundLocation = FVector::ZeroVector;
+	FVector IdleBumpSide = FVector::ForwardVector;
+	FVector IdlePlayForward = FVector::ForwardVector;
+	FName PreIdlePlayExpression;
 	ETerSugetPresentationState PresentationState = ETerSugetPresentationState::Idle;
 	double EncounterStartReactionUntil = 0.0;
 	ETerCompanionService PendingService = ETerCompanionService::None;
