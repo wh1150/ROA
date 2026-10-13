@@ -12,6 +12,7 @@
 #include "Combat/TerCombatGameplayTags.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameFramework/RootMotionSource.h"
 #include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
@@ -25,6 +26,7 @@
 #endif
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerState.h"
+#include "Player/TerPlayerAttackMessage.h"
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "Player/TerPlayerTags.h"
 #include "TimerManager.h"
@@ -298,6 +300,13 @@ void UTerGameplayAbility_Attack::PlayAttackMontage()
 	// Hold only this playback instance; the shared montage asset is unchanged.
 	MontageInstance->bEnableAutoBlendOut = false;
 	GetWorld()->GetTimerManager().SetTimer(MontageEndTimer, this, &ThisClass::CheckMontageEnd, 0.02f, true);
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		FTerPlayerAttackStartedMessage Message;
+		Message.Character = Avatar;
+		Message.AttackTag = AttackTag;
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::Message_Player_AttackStarted, Message);
+	}
 }
 
 void UTerGameplayAbility_Attack::OnChargeInputAccepted()
