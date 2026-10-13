@@ -13,6 +13,7 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(Input_InteractionWheel, "Ter.Player.Input.InteractionWheel");
 	UE_DEFINE_GAMEPLAY_TAG(Input_QuickBarSlot1, "Ter.Player.Input.QuickBarSlot1");
 	UE_DEFINE_GAMEPLAY_TAG(Input_QuickBarSlot2, "Ter.Player.Input.QuickBarSlot2");
+	UE_DEFINE_GAMEPLAY_TAG(Input_UI_Inventory, "Ter.Player.Input.UI.Inventory");
 
 	UE_DEFINE_GAMEPLAY_TAG(Message_CombatState, "Ter.Player.Message.CombatState");
 	
