@@ -4,6 +4,7 @@
 
 #include "Animation/ActiveMontageInstanceScope.h"
 #include "Animation/AnimNotifyQueue.h"
+#include "Character/TerPresentationMesh.h"
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -383,10 +384,8 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 
 	if (PresentationState == ETerWeaponPresentationState::Stowed)
 	{
-		ACharacter* CharacterOwner = Cast<ACharacter>(Owner);
-		USceneComponent* StowedTargetComponent = CharacterOwner && CharacterOwner->GetMesh()
-			? CharacterOwner->GetMesh()
-			: Owner->GetRootComponent();
+		USkeletalMeshComponent* AttachMesh = TerPresentationMesh::FindWithSocket(Owner, Entry.StowedTargetSocketName);
+		USceneComponent* StowedTargetComponent = AttachMesh ? AttachMesh : Owner->GetRootComponent();
 		if (!Entry.FollowComponent->ConfigureFollow(
 			StowedTargetComponent,
 			Entry.StowedTargetSocketName,
@@ -413,8 +412,7 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 		FName AttachSocketName = NAME_None;
 		if (!Entry.ActionSocketName.IsNone())
 		{
-			ACharacter* CharacterOwner = Cast<ACharacter>(Owner);
-			if (USkeletalMeshComponent* CharacterMesh = CharacterOwner ? CharacterOwner->GetMesh() : nullptr;
+			if (USkeletalMeshComponent* CharacterMesh = TerPresentationMesh::FindWithSocket(Owner, Entry.ActionSocketName);
 				CharacterMesh && CharacterMesh->DoesSocketExist(Entry.ActionSocketName))
 			{
 				AttachParent = CharacterMesh;
