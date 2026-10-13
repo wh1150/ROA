@@ -6,6 +6,7 @@
 #include "TerDialogueLetterBoxWidget.generated.h"
 
 class UTextBlock;
+class UCommonTextStyle;
 class UVerticalBox;
 
 /** A choice button retains the display token with which it was created. */
@@ -59,6 +60,8 @@ private:
 	FText LastLineText;
 	UPROPERTY(Transient)
 	FText LastLineSpeakerName;
+	UPROPERTY()
+	TSubclassOf<UCommonTextStyle> ChoiceTextStyle;
 	FGuid DisplayedId;
 	bool bConstructed = false;
 };
