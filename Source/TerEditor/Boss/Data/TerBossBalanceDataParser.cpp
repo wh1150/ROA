@@ -2,7 +2,7 @@
 
 #include "Boss/Data/TerBossBalanceData.h"
 #include "Boss/TerBossPatternData.h"
-#include "Boss/TerBossAttackAbility.h"
+#include "Boss/Ability/TerBossAttackAbility.h"
 #include "Engine/Blueprint.h"
 #include "Editor.h"
 #include "ScopedTransaction.h"

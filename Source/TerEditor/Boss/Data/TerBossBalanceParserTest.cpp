@@ -3,7 +3,7 @@
 #include "TerBossBalanceDataParser.h"
 #include "Boss/Data/TerBossBalanceData.h"
 #include "Boss/TerBossPatternData.h"
-#include "Boss/TerBossAttackAbility.h"
+#include "Boss/Ability/TerBossAttackAbility.h"
 #include "Boss/TerBossGameplayTags.h"
 #include "Engine/Blueprint.h"
 #include "Kismet2/KismetEditorUtilities.h"

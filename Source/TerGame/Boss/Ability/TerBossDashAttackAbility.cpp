@@ -1,4 +1,4 @@
-#include "Boss/TerBossDashAttackAbility.h"
+#include "Boss/Ability/TerBossDashAttackAbility.h"
 
 #include "Boss/TerBossBaseCharacter.h"
 #include "Boss/TerBossGameplayTags.h"
