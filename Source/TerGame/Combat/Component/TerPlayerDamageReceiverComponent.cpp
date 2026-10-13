@@ -4,7 +4,7 @@
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
-#include "Combat/Component/TerCombatComponent.h"
+#include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/Damage/TerDamageable.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
@@ -25,7 +25,7 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 		return false;
 	}
 
-	if (const UTerCombatComponent* Combat = Owner->FindComponentByClass<UTerCombatComponent>();
+	if (const UTerPlayerCombatComponent* Combat = Owner->FindComponentByClass<UTerPlayerCombatComponent>();
 		Combat && Combat->IsDodgeInvulnerable())
 	{
 		FTerDamageResolution Resolution;

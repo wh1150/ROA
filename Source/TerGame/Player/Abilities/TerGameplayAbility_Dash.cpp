@@ -3,7 +3,7 @@
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "Animation/AnimInstance.h"
 #include "Character/TerCharacter.h"
-#include "Combat/Component/TerCombatComponent.h"
+#include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
@@ -117,8 +117,8 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 		return;
 	}
 	ActiveMovement = Movement;
-	ActiveCombat = Character->GetCombatComponent();
-	if (UTerCombatComponent* Combat = ActiveCombat.Get())
+	ActiveCombat = Character->GetPlayerCombatComponent();
+	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())
 	{
 		Combat->BeginDodgeInvulnerability(DashDuration,
 			Data->DashInvulnerabilityStartRatio, Data->DashInvulnerabilityEndRatio);
@@ -161,7 +161,7 @@ void UTerGameplayAbility_Dash::EndAbility(const FGameplayAbilitySpecHandle Handl
 		return;
 	}
 	const bool bStarted = ActiveMovement.IsValid();
-	if (UTerCombatComponent* Combat = ActiveCombat.Get())
+	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())
 	{
 		Combat->EndDodgeInvulnerability();
 	}

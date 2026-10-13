@@ -1,6 +1,5 @@
 #include "Combat/Component/TerCombatComponent.h"
 
-#include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -15,7 +14,6 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "TerLogChannels.h"
-#include "TimerManager.h"
 
 UAnimMontage* FTerCombatReactionMontages::Resolve(
 	const AActor* Target,
@@ -49,14 +47,6 @@ UAnimMontage* FTerCombatReactionMontages::Resolve(
 UTerCombatComponent::UTerCombatComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
-	FRichCurve* SlowMotionCurve = PerfectGuardSlowMotionCurve.GetRichCurve();
-	SlowMotionCurve->AddKey(0.0f, 0.2f);
-	SlowMotionCurve->AddKey(0.4f, 0.2f);
-	SlowMotionCurve->AddKey(1.0f, 1.0f);
-	FRichCurve* DodgeCurve = DodgeSlowMotionCurve.GetRichCurve();
-	DodgeCurve->AddKey(0.0f, 0.2f);
-	DodgeCurve->AddKey(0.4f, 0.2f);
-	DodgeCurve->AddKey(1.0f, 1.0f);
 }
 
 void UTerCombatComponent::InitializeWithAbilitySystem(UAbilitySystemComponent* InAbilitySystemComponent)
@@ -73,7 +63,6 @@ void UTerCombatComponent::InitializeWithAbilitySystem(UAbilitySystemComponent* I
 	{
 		ClearOwnedStateTags();
 	}
-	bRegenerativeArmorBroken = false;
 }
 
 void UTerCombatComponent::UninitializeFromAbilitySystem()
@@ -85,9 +74,7 @@ void UTerCombatComponent::UninitializeFromAbilitySystem()
 			TimeControl->CancelHitStop(GetOwner());
 		}
 	}
-	EndDodgeInvulnerability();
 	StopReactionAnimation();
-	ClearArmorRecoveryTimers();
 	if (UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get())
 	{
 		if (GetOwner() && GetOwner()->HasAuthority() && AbilitySystem->GetAvatarActor() == GetOwner())
@@ -103,7 +90,6 @@ void UTerCombatComponent::UninitializeFromAbilitySystem()
 	ActiveReaction = ETerCombatReaction::None;
 	ActiveGuardReaction = ETerCombatReaction::None;
 	bDead = false;
-	bRegenerativeArmorBroken = false;
 }
 
 void UTerCombatComponent::HandleDamageResolved(
@@ -115,50 +101,6 @@ void UTerCombatComponent::HandleDamageResolved(
 	if (!AbilitySystem || !GetOwner() || !GetOwner()->HasAuthority() || bDead)
 	{
 		return;
-	}
-
-	if (Resolution.DefenseResult == ETerDamageDefenseResult::Dodged)
-	{
-		if (!bDodgeSucceeded)
-		{
-			bDodgeSucceeded = true;
-			BroadcastDefenseMessage(EffectContext, CombatHitData, Resolution.DefenseResult);
-			if (UTerTimeControlSubsystem* TimeControl = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>())
-			{
-				TimeControl->RequestSlowMotion(*DodgeSlowMotionCurve.GetRichCurveConst(), DodgeSlowMotionDuration);
-			}
-		}
-		return;
-	}
-
-	if (Resolution.RegenerativeArmorDamage > 0.0f)
-	{
-		const float Armor = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
-		if (Armor <= 0.0f)
-		{
-			if (!bRegenerativeArmorBroken)
-			{
-				bRegenerativeArmorBroken = true;
-				ClearArmorRecoveryTimers();
-				if (BrokenArmorRecoveryDelay <= 0.0f)
-				{
-					RecoverBrokenArmor();
-				}
-				else if (UWorld* World = GetWorld())
-				{
-					World->GetTimerManager().SetTimer(
-						BrokenArmorRecoveryTimerHandle,
-						this,
-						&ThisClass::RecoverBrokenArmor,
-						BrokenArmorRecoveryDelay,
-						false);
-				}
-			}
-		}
-		else if (!bRegenerativeArmorBroken)
-		{
-			ScheduleArmorRecovery();
-		}
 	}
 
 	if (Resolution.DefenseResult != ETerDamageDefenseResult::None)
@@ -185,10 +127,6 @@ void UTerCombatComponent::HandleDamageResolved(
 	else if (Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard)
 	{
 		BeginGuardReaction(ETerCombatReaction::PerfectGuard, CombatHitData.GetAttackDirection(), Resolution.IncomingPoiseDamage);
-		if (UTerTimeControlSubsystem* TimeControl = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>())
-		{
-			TimeControl->RequestSlowMotion(*PerfectGuardSlowMotionCurve.GetRichCurveConst(), PerfectGuardSlowMotionDuration);
-		}
 	}
 	else if (Resolution.DefenseResult == ETerDamageDefenseResult::Guarded)
 	{
@@ -276,72 +214,6 @@ void UTerCombatComponent::StopGuardReaction()
 	FinishGuardReaction();
 }
 
-void UTerCombatComponent::BeginDodgeInvulnerability(const float DashDuration, const float StartRatio, const float EndRatio)
-{
-	EndDodgeInvulnerability();
-	bDodgeSucceeded = false;
-	UWorld* World = GetWorld();
-	if (!World || !FMath::IsFinite(DashDuration) || DashDuration <= 0.0f
-		|| !FMath::IsFinite(StartRatio) || !FMath::IsFinite(EndRatio))
-	{
-		return;
-	}
-
-	const float Start = FMath::Clamp(StartRatio, 0.0f, 1.0f);
-	const float End = FMath::Clamp(EndRatio, 0.0f, 1.0f);
-	if (End <= Start)
-	{
-		return;
-	}
-
-	DodgeInvulnerabilityEndTime = World->GetTimeSeconds() + DashDuration * End;
-	const float StartDelay = DashDuration * Start;
-	if (StartDelay > 0.0f)
-	{
-		World->GetTimerManager().SetTimer(DodgeInvulnerabilityTimerHandle, this,
-			&ThisClass::OpenDodgeInvulnerabilityWindow, StartDelay, false);
-	}
-	else
-	{
-		OpenDodgeInvulnerabilityWindow();
-	}
-}
-
-void UTerCombatComponent::OpenDodgeInvulnerabilityWindow()
-{
-	UWorld* World = GetWorld();
-	const float RemainingTime = World ? static_cast<float>(DodgeInvulnerabilityEndTime - World->GetTimeSeconds()) : 0.0f;
-	if (RemainingTime <= 0.0f)
-	{
-		EndDodgeInvulnerability();
-		return;
-	}
-
-	DodgeInvulnerabilityHandle = AddStateWindow(TerCombatGameplayTags::State_DodgeInvulnerable);
-	if (DodgeInvulnerabilityHandle.IsValid())
-	{
-		World->GetTimerManager().SetTimer(DodgeInvulnerabilityTimerHandle, this,
-			&ThisClass::EndDodgeInvulnerability, RemainingTime, false);
-	}
-}
-
-void UTerCombatComponent::EndDodgeInvulnerability()
-{
-	if (UWorld* World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(DodgeInvulnerabilityTimerHandle);
-	}
-	RemoveStateWindow(DodgeInvulnerabilityHandle);
-	DodgeInvulnerabilityHandle.Invalidate();
-	DodgeInvulnerabilityEndTime = 0.0;
-}
-
-bool UTerCombatComponent::IsDodgeInvulnerable() const
-{
-	return !bDead && StateWindows.Contains(DodgeInvulnerabilityHandle)
-		&& GetWorld() && GetWorld()->GetTimeSeconds() < DodgeInvulnerabilityEndTime;
-}
-
 bool UTerCombatComponent::IsStaggerReaction(const ETerCombatReaction Reaction)
 {
 	return Reaction == ETerCombatReaction::GuardBroken
@@ -360,26 +232,6 @@ ETerCombatReaction UTerCombatComponent::ResolvePoiseBreakReaction(const float Po
 	return PoiseBreakOverflow >= PoiseBreakMiddleOverflow
 		? ETerCombatReaction::PoiseBrokenMiddle
 		: ETerCombatReaction::PoiseBrokenSmall;
-}
-
-bool UTerCombatComponent::CanEnterGuard() const
-{
-	return !bDead && (ActiveReaction == ETerCombatReaction::None
-		|| ActiveReaction == ETerCombatReaction::PoiseBrokenSmall
-		|| ActiveReaction == ETerCombatReaction::PoiseBrokenMiddle);
-}
-
-bool UTerCombatComponent::TryInterruptReactionForGuard()
-{
-	if (!CanEnterGuard())
-	{
-		return false;
-	}
-	if (IsReacting())
-	{
-		FinishReaction();
-	}
-	return !bDead && !IsReacting();
 }
 
 void UTerCombatComponent::FinishReaction()
@@ -463,7 +315,6 @@ void UTerCombatComponent::EnterDeath(const FVector& AttackDirection)
 	bDead = true;
 	ActiveReaction = ETerCombatReaction::Death;
 	StopReactionAnimation();
-	ClearArmorRecoveryTimers();
 	AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Reacting, 0);
 	AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Staggered, 0);
 	AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Dead, 1);
@@ -663,92 +514,6 @@ void UTerCombatComponent::RefreshStateWindowTag(const FGameplayTag& StateTag)
 	AbilitySystem->SetLooseGameplayTagCount(StateTag, OpenWindowCount);
 }
 
-void UTerCombatComponent::ScheduleArmorRecovery()
-{
-	if (ArmorRecoveryDelay <= 0.0f)
-	{
-		BeginArmorRecovery();
-		return;
-	}
-
-	if (UWorld* World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(ArmorRecoveryTickTimerHandle);
-		World->GetTimerManager().SetTimer(
-			ArmorRecoveryDelayTimerHandle,
-			this,
-			&ThisClass::BeginArmorRecovery,
-			ArmorRecoveryDelay,
-			false);
-	}
-}
-
-void UTerCombatComponent::BeginArmorRecovery()
-{
-	if (bDead || bRegenerativeArmorBroken)
-	{
-		return;
-	}
-	if (UWorld* World = GetWorld())
-	{
-		const float Interval = FMath::Max(0.01f, ArmorRecoveryTickInterval);
-		World->GetTimerManager().SetTimer(
-			ArmorRecoveryTickTimerHandle,
-			this,
-			&ThisClass::RecoverArmorTick,
-			Interval,
-			true);
-	}
-}
-
-void UTerCombatComponent::RecoverArmorTick()
-{
-	UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get();
-	if (!AbilitySystem || bDead || bRegenerativeArmorBroken)
-	{
-		ClearArmorRecoveryTimers();
-		return;
-	}
-
-	const float MaxArmor = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute());
-	const float CurrentArmor = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
-	const float RecoveredArmor = FMath::Min(
-		MaxArmor,
-		CurrentArmor + MaxArmor * FMath::Max(0.0f, ArmorRecoveryRatePerSecond) * FMath::Max(0.01f, ArmorRecoveryTickInterval));
-	AbilitySystem->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), RecoveredArmor);
-	if (RecoveredArmor >= MaxArmor)
-	{
-		ClearArmorRecoveryTimers();
-	}
-}
-
-void UTerCombatComponent::RecoverBrokenArmor()
-{
-	UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get();
-	if (!AbilitySystem || bDead)
-	{
-		return;
-	}
-
-	const float MaxArmor = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute());
-	const float CurrentArmor = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
-	AbilitySystem->SetNumericAttributeBase(
-		UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(),
-		FMath::Max(CurrentArmor, MaxArmor * FMath::Clamp(BrokenArmorRecoveryRatio, 0.0f, 1.0f)));
-	bRegenerativeArmorBroken = false;
-	BeginArmorRecovery();
-}
-
-void UTerCombatComponent::ClearArmorRecoveryTimers()
-{
-	if (UWorld* World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(ArmorRecoveryDelayTimerHandle);
-		World->GetTimerManager().ClearTimer(ArmorRecoveryTickTimerHandle);
-		World->GetTimerManager().ClearTimer(BrokenArmorRecoveryTimerHandle);
-	}
-}
-
 void UTerCombatComponent::ClearOwnedStateTags()
 {
 	if (UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get())
@@ -757,8 +522,5 @@ void UTerCombatComponent::ClearOwnedStateTags()
 		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Staggered, 0);
 		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Dead, 0);
 		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_GuardStun, 0);
-		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_PerfectGuard, 0);
-		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_DodgeInvulnerable, 0);
-		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_GuardRecovery, 0);
 	}
 }
