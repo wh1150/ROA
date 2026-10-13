@@ -64,7 +64,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(
 	FTerCombatReactionFinishedDelegate,
 	ETerCombatReaction, Reaction);
 
-/** Coordinates combat reactions, action cancellation, state tags, and player regenerative-armor recovery. */
+/** Coordinates shared combat reactions, action cancellation, state tags, and hit stop. */
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
 class TERGAME_API UTerCombatComponent : public UActorComponent
 {
@@ -74,8 +74,8 @@ public:
 	UTerCombatComponent();
 
 	void InitializeWithAbilitySystem(UAbilitySystemComponent* InAbilitySystemComponent);
-	void UninitializeFromAbilitySystem();
-	void HandleDamageResolved(
+	virtual void UninitializeFromAbilitySystem();
+	virtual void HandleDamageResolved(
 		const FTerGameplayEffectContext& EffectContext,
 		const FTerCombatHitData& CombatHitData,
 		const FTerDamageResolution& Resolution);
@@ -101,10 +101,6 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category="Ter|Combat")
 	void FinishReaction();
-
-	/** Guard may interrupt only small and middle Poise reactions. */
-	bool CanEnterGuard() const;
-	bool TryInterruptReactionForGuard();
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	bool IsDead() const { return bDead; }
@@ -134,22 +130,20 @@ public:
 	FTerCombatReactionFinishedDelegate OnReactionFinished;
 
 protected:
+	UAbilitySystemComponent* GetInitializedAbilitySystem() const { return AbilitySystemComponent.Get(); }
+	bool HasStateWindow(const FGuid& Handle) const { return StateWindows.Contains(Handle); }
+	virtual void EnterDeath(const FVector& AttackDirection);
+	virtual void ClearOwnedStateTags();
+	void BroadcastDefenseMessage(
+		const FTerGameplayEffectContext& EffectContext,
+		const FTerCombatHitData& CombatHitData,
+		ETerDamageDefenseResult DefenseResult);
+
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.0"))
-	float ArmorRecoveryDelay = 3.0f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.0"))
-	float ArmorRecoveryRatePerSecond = 0.2f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.01"))
-	float ArmorRecoveryTickInterval = 0.1f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.0"))
-	float BrokenArmorRecoveryDelay = 5.0f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.0", ClampMax="1.0"))
-	float BrokenArmorRecoveryRatio = 0.25f;
+	/** Real-time hit stop for both participants after an unguarded damaging hit. Zero disables it. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Hit Stop", meta=(ClampMin="0.0", Units="s"))
+	float HitStopDuration = 0.05f;
 
 	/** Optional per-reaction animations. A directional entry falls back to Fallback when it is unset. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Reaction")
@@ -173,24 +167,12 @@ private:
 	void BeginGuardReaction(ETerCombatReaction Reaction, const FVector& AttackDirection, float IncomingPoiseDamage);
 	void FinishGuardReaction();
 	void ClearGuardReaction();
-	void BroadcastDefenseMessage(
-		const FTerGameplayEffectContext& EffectContext,
-		const FTerCombatHitData& CombatHitData,
-		ETerDamageDefenseResult DefenseResult);
 	void RefreshStateWindowTag(const FGameplayTag& StateTag);
-	void EnterDeath(const FVector& AttackDirection);
 	bool PlayReactionAnimation(ETerCombatReaction Reaction, const FVector& AttackDirection);
 	void StopReactionAnimation();
 
 	UFUNCTION()
 	void HandleReactionMontageEnded(UAnimMontage* Montage, bool bInterrupted);
-
-	void ScheduleArmorRecovery();
-	void BeginArmorRecovery();
-	void RecoverArmorTick();
-	void RecoverBrokenArmor();
-	void ClearArmorRecoveryTimers();
-	void ClearOwnedStateTags();
 
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
 	TWeakObjectPtr<UTerPoiseComponent> PoiseComponent;
@@ -204,8 +186,4 @@ private:
 	ETerCombatReaction ActiveGuardReaction = ETerCombatReaction::None;
 	float GuardImpactPoiseDamage = 0.0f;
 	bool bDead = false;
-	bool bRegenerativeArmorBroken = false;
-	FTimerHandle ArmorRecoveryDelayTimerHandle;
-	FTimerHandle ArmorRecoveryTickTimerHandle;
-	FTimerHandle BrokenArmorRecoveryTimerHandle;
 };
