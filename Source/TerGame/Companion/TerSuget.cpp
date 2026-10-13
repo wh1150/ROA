@@ -1122,14 +1122,21 @@ void ATerSuget::HandleActiveBehaviorChanged(const FTerCompanionBehaviorRequest& 
 
 bool ATerSuget::CanNoticeInterestSource() const
 {
-	if (bEncounterActive || bReturningViaLastSeenLocation) return false;
-	const FGameplayTag Behavior = GetActiveBehaviorTag();
-	const bool bReturning = Behavior == TerCompanionTags::Behavior_Follow ||
-		Behavior == TerCompanionTags::Behavior_CatchUp || Behavior == TerCompanionTags::Behavior_ReturnToOwner ||
-		(Behavior == TerCompanionTags::Behavior_IdlePlay && IdleBumpStage == EIdleBumpStage::ReturnHome);
-	// Detection precedes the StateTree prepare task, so also guard the first return tick.
-	return !bReturning || (IsValid(GetCompanionLeader()) &&
-		FVector::DistSquared(GetActorLocation(), GetFollowLocation()) <= FMath::Square(ResumeFollowDistance));
+	return !bEncounterActive && IsValid(GetCompanionLeader()) &&
+		FVector::DistSquared(GetActorLocation(), GetCompanionLeader()->GetActorLocation()) <= FMath::Square(600.0f);
+}
+
+float ATerSuget::ScoreBehaviorRequest(const FTerCompanionBehaviorRequest& Request) const
+{
+	// Allow nearby interest to interrupt return, then retain it until the normal distraction/recovery sequence.
+	if (Request.BehaviorTag == TerCompanionTags::Behavior_CatchUp &&
+		bReturningViaLastSeenLocation &&
+		(CanNoticeInterestSource() || GetActiveBehaviorTag() == TerCompanionTags::Behavior_Investigate))
+	{
+		if (const FTerCompanionBehaviorPolicy* Policy = FindBehaviorPolicy(TerCompanionTags::Behavior_Follow))
+			return Policy->BasePriority;
+	}
+	return Super::ScoreBehaviorRequest(Request);
 }
 
 void ATerSuget::UpdateInterestSight(float DeltaSeconds)
@@ -1137,7 +1144,8 @@ void ATerSuget::UpdateInterestSight(float DeltaSeconds)
 	InterestVisibilityElapsed += DeltaSeconds;
 	if (InterestVisibilityElapsed < 0.2f) return;
 	InterestVisibilityElapsed = 0.0f;
-	if (InterestTarget && !IsInterestSourceVisible(InterestTarget))
+	if (InterestTarget && (!IsValid(GetCompanionLeader()) ||
+		!IsInterestSourceVisible(InterestTarget)))
 	{
 		const bool bWasInvestigating = GetActiveBehaviorTag() == TerCompanionTags::Behavior_Investigate;
 		RemoveBehaviorRequest(TerSugetRequestIds::Investigate);
@@ -1264,7 +1272,7 @@ bool ATerSuget::UpdateFollowBehavior(float DeltaSeconds)
 	bool bPhaseComplete = false;
 	if (bReturningViaLastSeenLocation)
 	{
-		Movement->SetMoveGoal(ReturnLocation);
+		Movement->SetSoftMoveGoal(ReturnLocation, FollowBrakingDistance);
 	}
 	else
 	{

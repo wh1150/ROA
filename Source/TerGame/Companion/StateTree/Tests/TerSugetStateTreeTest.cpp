@@ -221,6 +221,27 @@ bool FTerSugetTreeMemoryTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerSugetTreeReturnSteeringTest, "Ter.Suget.StateTree.ReturnSteering", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerSugetTreeReturnSteeringTest::RunTest(const FString& Parameters)
+{
+	FSugetTreeFixture F;
+	F.Suget->SetActorLocation(FTerSugetStateTreeTestAccess::Follow(*F.Suget) + FVector(-1000,0,0));
+	UTerCompanionMovementComponent* Movement = F.Suget->GetCompanionMovement();
+	Movement->Velocity = FVector(0,700,0);
+	F.Step();
+	TestTrue(TEXT("Far follow uses remembered return"), FTerSugetStateTreeTestAccess::Returning(*F.Suget));
+	FVector Direction = (FTerSugetStateTreeTestAccess::RememberedGoal(*F.Suget) - F.Suget->GetActorLocation()).GetSafeNormal();
+	Movement->TickComponent(0.01f, LEVELTICK_All, nullptr);
+	TestTrue(TEXT("Return removes lateral momentum even far from arrival"), FVector::DotProduct(Movement->Velocity.GetSafeNormal(), Direction) > 0.999f);
+	TestTrue(TEXT("Return retains forward movement"), Movement->Velocity.Size() > 0.0f);
+	F.Leader->SetActorLocation(F.Leader->GetActorLocation() + FVector(0,-1000,0));
+	F.Step();
+	Direction = (FTerSugetStateTreeTestAccess::RememberedGoal(*F.Suget) - F.Suget->GetActorLocation()).GetSafeNormal();
+	Movement->TickComponent(0.01f, LEVELTICK_All, nullptr);
+	TestTrue(TEXT("Updated sight goal turns return immediately toward the new direction"), FVector::DotProduct(Movement->Velocity.GetSafeNormal(), Direction) > 0.999f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerSugetTreeCombatServiceTest, "Ter.Suget.StateTree.CombatAndService", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTerSugetTreeCombatServiceTest::RunTest(const FString& Parameters)
 {
@@ -321,20 +342,48 @@ bool FTerSugetTreeInterestSightTest::RunTest(const FString& Parameters)
 	Treasure->SetActorLocation(F.Suget->GetActorLocation() + FVector(500,0,0));
 	const FVector Home = FTerSugetStateTreeTestAccess::Follow(*F.Suget);
 	F.Suget->SetActorLocation(Home + FVector(0,100,0));
-	TestFalse(TEXT("First return tick cannot acquire interest before prepare"), FTerSugetStateTreeTestAccess::CanNotice(*F.Suget));
+	TestTrue(TEXT("Nearby first return tick can acquire interest"), FTerSugetStateTreeTestAccess::CanNotice(*F.Suget));
 	FTerSugetStateTreeTestAccess::BeginReturn(*F.Suget);
 	const FVector Remembered = FTerSugetStateTreeTestAccess::RememberedGoal(*F.Suget);
+	const FVector OriginalLeaderLocation = F.Leader->GetActorLocation();
+	F.Leader->SetActorLocation(F.Suget->GetActorLocation() + FVector(601,0,0));
+	F.Request(TEXT("Suget.CatchUp"), TerCompanionTags::Behavior_CatchUp);
+	F.Select();
+	TestTrue(TEXT("Far remembered return selects catch-up"), F.HasState(TEXT("CatchUp")));
+	F.Leader->SetActorLocation(OriginalLeaderLocation);
 	F.Suget->NoticeInteractable(Treasure, Treasure->GetActorLocation());
 	F.Select();
-	TestTrue(TEXT("Chest cannot interrupt remembered return"), F.HasState(TEXT("Follow")));
-	TestTrue(TEXT("Chest preserves return flag"), FTerSugetStateTreeTestAccess::Returning(*F.Suget));
-	TestTrue(TEXT("Chest preserves remembered goal"), FTerSugetStateTreeTestAccess::RememberedGoal(*F.Suget).Equals(Remembered));
-	F.Suget->SetActorLocation(Home);
+	TestTrue(TEXT("Nearby chest interrupts remembered catch-up"), F.HasState(TEXT("Investigate")));
+	TestTrue(TEXT("Interest preserves remembered return for resuming"), FTerSugetStateTreeTestAccess::Returning(*F.Suget));
+	TestTrue(TEXT("Interest preserves remembered goal"), FTerSugetStateTreeTestAccess::RememberedGoal(*F.Suget).Equals(Remembered));
+	F.Leader->SetActorLocation(F.Suget->GetActorLocation() + FVector(600,0,0));
+	TestTrue(TEXT("Exactly 600cm permits new interest"), FTerSugetStateTreeTestAccess::CanNotice(*F.Suget));
+	F.Leader->SetActorLocation(F.Suget->GetActorLocation() + FVector(601,0,0));
+	TestFalse(TEXT("Beyond 600cm blocks new interest"), FTerSugetStateTreeTestAccess::CanNotice(*F.Suget));
+	FTerSugetStateTreeTestAccess::CheckInterestSight(*F.Suget);
+	F.Select();
+	TestTrue(TEXT("Crossing acquisition range retains existing interest despite pending catch-up"), F.HasState(TEXT("Investigate")));
+	F.Suget->NoticeInteractable(Treasure, Treasure->GetActorLocation());
+	F.Select();
+	TestTrue(TEXT("Rejected far notification does not cancel existing interest"), F.HasState(TEXT("Investigate")));
+	F.Leader->SetActorLocation(F.Suget->GetActorLocation() + FVector(5000,0,0));
+	FTerSugetStateTreeTestAccess::CheckInterestSight(*F.Suget);
 	F.Step();
-	TestTrue(TEXT("Interest becomes available after return"), FTerSugetStateTreeTestAccess::CanNotice(*F.Suget));
+	TestTrue(TEXT("Wide abandonment range first waits for realization"), F.HasState(TEXT("Investigate")));
+	FTerSugetStateTreeTestAccess::DistractionReady(*F.Suget);
+	F.Select();
+	TestTrue(TEXT("Realization uses existing startled sequence"), F.HasState(TEXT("Startled")));
+	FTerSugetStateTreeTestAccess::StartledReady(*F.Suget);
+	F.Select();
+	TestTrue(TEXT("Startled completion restores catch-up"), F.HasState(TEXT("CatchUp")));
 	F.Suget->NoticeInteractable(Treasure, Treasure->GetActorLocation());
 	F.Select();
-	TestTrue(TEXT("Visible chest begins investigation"), F.HasState(TEXT("Investigate")));
+	TestFalse(TEXT("New far notification cannot interrupt catch-up"), F.HasState(TEXT("Investigate")));
+	F.Leader->SetActorLocation(F.Suget->GetActorLocation() + FVector(599,0,0));
+	TestTrue(TEXT("599cm allows interest during return"), FTerSugetStateTreeTestAccess::CanNotice(*F.Suget));
+	F.Suget->NoticeInteractable(Treasure, Treasure->GetActorLocation());
+	F.Select();
+	TestTrue(TEXT("Visible nearby chest begins investigation again"), F.HasState(TEXT("Investigate")));
 	AActor* Wall = F.World->SpawnActor<AActor>();
 	UBoxComponent* Box = NewObject<UBoxComponent>(Wall);
 	Wall->SetRootComponent(Box);
@@ -346,7 +395,7 @@ bool FTerSugetTreeInterestSightTest::RunTest(const FString& Parameters)
 	Wall->SetActorLocation((F.Suget->GetActorLocation() + Treasure->GetActorLocation()) * 0.5f);
 	FTerSugetStateTreeTestAccess::CheckInterestSight(*F.Suget);
 	F.Select();
-	TestTrue(TEXT("Wall cancels an already discovered chest"), F.HasState(TEXT("Follow")));
+	TestTrue(TEXT("Wall cancels interest and resumes catch-up"), F.HasState(TEXT("CatchUp")));
 	F.Suget->NoticeInteractable(Treasure, Treasure->GetActorLocation());
 	F.Select();
 	TestFalse(TEXT("Direct notification cannot acquire chest through wall"), F.HasState(TEXT("Investigate")));

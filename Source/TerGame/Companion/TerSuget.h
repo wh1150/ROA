@@ -239,6 +239,7 @@ protected:
 		const FTerCompanionBehaviorRequest& NewRequest) override;
 	virtual void HandleInterestSourceDetected(AActor* InterestActor, const FVector& InterestLocation) override;
 	virtual bool CanNoticeInterestSource() const override;
+	virtual float ScoreBehaviorRequest(const FTerCompanionBehaviorRequest& Request) const override;
 
 private:
 	friend struct FTerSugetStateTreeAccess;
