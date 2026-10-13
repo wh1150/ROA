@@ -7,6 +7,7 @@
 
 class UTerArmorInfoViewModel;
 class UTerArmorShieldViewModel;
+class UCommonTextStyle;
 class UHorizontalBox;
 class UImage;
 class UTexture2D;
@@ -129,6 +130,8 @@ private:
 
     UPROPERTY(Transient)
     TSubclassOf<UTerArmorInfoWidget> HorizontalLayoutClass;
+    UPROPERTY()
+    TSubclassOf<UCommonTextStyle> ArmorNameTextStyle;
     UPROPERTY(Transient)
     TObjectPtr<UTerArmorInfoWidget> HorizontalLayout;
     UPROPERTY(Transient)

@@ -9,7 +9,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Curves/CurveFloat.h"
-#include "UI/TargetInfo/TerArmorInfoViewModel.h"
+#include "UI/Viewmodel/TerArmorInfoViewModel.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerTargetArmorDockingTest, "Ter.UI.TargetInfo.ArmorDocking",

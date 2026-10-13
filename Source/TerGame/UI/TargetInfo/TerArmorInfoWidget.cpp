@@ -1,6 +1,7 @@
 #include "UI/TargetInfo/TerArmorInfoWidget.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "CommonTextBlock.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
@@ -12,8 +13,9 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "UI/TargetInfo/TerArmorInfoViewModel.h"
+#include "UI/Viewmodel/TerArmorInfoViewModel.h"
 #include "UI/TargetInfo/TerTargetInfoComponent.h"
+#include "UObject/ConstructorHelpers.h"
 
 // --- Widget 생명주기 ---------------------------------------------------------------------------------
 
@@ -21,6 +23,9 @@ UTerArmorInfoWidget::UTerArmorInfoWidget(const FObjectInitializer& ObjectInitial
     : Super(ObjectInitializer)
 {
     InfoKind = ETerTargetInfoKind::Armor;
+    static ConstructorHelpers::FClassFinder<UCommonTextStyle> TextStyle(
+        TEXT("/Game/Ter/UI/Style/CTS_BodySmall"));
+    ArmorNameTextStyle = TextStyle.Class;
 }
 
 TSharedRef<SWidget> UTerArmorInfoWidget::RebuildWidget()
@@ -37,8 +42,10 @@ TSharedRef<SWidget> UTerArmorInfoWidget::RebuildWidget()
         ContentSlot->SetHorizontalAlignment(HAlign_Left);
         ContentSlot->SetVerticalAlignment(VAlign_Top);
         InfoPanel = Content;
-        ArmorName = WidgetTree->ConstructWidget<UTextBlock>(
-            UTextBlock::StaticClass(), TEXT("ArmorName"));
+        UCommonTextBlock* CommonArmorName = WidgetTree->ConstructWidget<UCommonTextBlock>(
+            UCommonTextBlock::StaticClass(), TEXT("ArmorName"));
+        CommonArmorName->SetStyle(ArmorNameTextStyle);
+        ArmorName = CommonArmorName;
         ShieldRow = WidgetTree->ConstructWidget<UHorizontalBox>(
             UHorizontalBox::StaticClass(), TEXT("ShieldRow"));
         Content->AddChildToVerticalBox(ArmorName);
