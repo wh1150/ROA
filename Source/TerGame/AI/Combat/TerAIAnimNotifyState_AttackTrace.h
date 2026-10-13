@@ -1,0 +1,48 @@
+#pragma once
+
+#include "Animation/AnimNotifies/AnimNotifyState.h"
+#include "TerAIAnimNotifyState_AttackTrace.generated.h"
+
+class UAIAttackTraceComponent;
+class UAIAttackTraceData;
+
+UCLASS(meta=(DisplayName="AI Attack Trace"))
+class TERGAME_API UAIAnimNotifyState_AttackTrace : public UAnimNotifyState
+{
+	GENERATED_BODY()
+
+public:
+	UAIAnimNotifyState_AttackTrace();
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace")
+	TObjectPtr<UAIAttackTraceData> TraceData;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace")
+	FName HitId;
+
+	// Legacy notify offsets are added to every part. New profiles should put offsets in Parts.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category="Attack Trace|Offsets", meta=(Units="cm"))
+	FVector BaseOffset = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category="Attack Trace|Offsets", meta=(Units="cm"))
+	FVector TipOffset = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace|Debug")
+	bool bShowDebug = false;
+
+	virtual FString GetNotifyName_Implementation() const override;
+	virtual void NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
+		float TotalDuration, const FAnimNotifyEventReference& EventReference) override;
+	virtual void NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
+		float FrameDeltaTime, const FAnimNotifyEventReference& EventReference) override;
+	virtual void NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
+		const FAnimNotifyEventReference& EventReference) override;
+
+#if WITH_EDITOR
+	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+#endif
+
+private:
+	UAIAttackTraceComponent* FindTraceComponent(USkeletalMeshComponent* MeshComp) const;
+	void DrawPreview(USkeletalMeshComponent* MeshComp) const;
+};

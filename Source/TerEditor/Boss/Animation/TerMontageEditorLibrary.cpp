@@ -1,8 +1,8 @@
 #include "TerMontageEditorLibrary.h"
 
 #include "Animation/AnimMontage.h"
-#include "Boss/BossAnimNotify.h"
-#include "Boss/BossGameplayTags.h"
+#include "Boss/TerBossAnimNotify.h"
+#include "Boss/TerBossGameplayTags.h"
 
 bool UTerMontageEditorLibrary::SetNotifyLinkMethod(UAnimMontage* Montage, int32 NotifyIndex, TEnumAsByte<EAnimLinkMethod::Type> LinkMethod)
 {
