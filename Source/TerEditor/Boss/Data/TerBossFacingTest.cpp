@@ -3,7 +3,7 @@
 #include "Misc/AutomationTest.h"
 #include "Boss/TerBossAIController.h"
 #include "Boss/Crunch/TerCrunchBossCharacter.h"
-#include "Boss/TerBossAttackAbility.h"
+#include "Boss/Ability/TerBossAttackAbility.h"
 #include "Boss/TerBossPatternSelectorComponent.h"
 #include "Boss/TerBossGameplayTags.h"
 #include "AbilitySystemComponent.h"

@@ -1,4 +1,4 @@
-#include "Boss/TerBossStaggerAbility.h"
+#include "Boss/Ability/TerBossStaggerAbility.h"
 
 #include "Boss/TerBossGameplayTags.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"

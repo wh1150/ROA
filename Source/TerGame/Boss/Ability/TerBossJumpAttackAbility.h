@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Boss/TerBossAttackAbility.h"
+#include "Boss/Ability/TerBossAttackAbility.h"
 #include "TerBossJumpAttackAbility.generated.h"
 
 // 도약 후 타겟 앞에 착지하는 Montage 공격. Montage의 Motion Warping 구간이 착지 지점으로 수평 이동을 늘리고 줄인다.

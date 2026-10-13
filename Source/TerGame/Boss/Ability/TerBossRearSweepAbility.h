@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Boss/TerBossAttackAbility.h"
+#include "Boss/Ability/TerBossAttackAbility.h"
 #include "TerBossRearSweepAbility.generated.h"
 
 // 후방 리포지션 휩쓸기. 타겟이 있는 쪽으로 돌며 휩쓸도록 좌우 Montage를 고른다.
