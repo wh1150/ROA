@@ -141,7 +141,7 @@ protected:
 
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
-	/** Real-time hit stop for both participants after an unguarded damaging hit. Zero disables it. */
+	/** Base real-time hit stop for both participants, scaled by applied poise damage and global settings. Zero disables it. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Hit Stop", meta=(ClampMin="0.0", Units="s"))
 	float HitStopDuration = 0.05f;
 

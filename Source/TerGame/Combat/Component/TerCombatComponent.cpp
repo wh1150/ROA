@@ -142,7 +142,7 @@ void UTerCombatComponent::HandleDamageResolved(
 			AActor* Attacker = SourceAbilitySystem
 				? SourceAbilitySystem->GetAvatarActor()
 				: EffectContext.GetOriginalInstigator();
-			TimeControl->RequestHitStop(Attacker, GetOwner(), HitStopDuration);
+			TimeControl->RequestHitStop(Attacker, GetOwner(), HitStopDuration, Resolution.PoiseDamage);
 		}
 	}
 }
