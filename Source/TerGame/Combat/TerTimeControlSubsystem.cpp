@@ -1,5 +1,6 @@
 #include "Combat/TerTimeControlSubsystem.h"
 
+#include "Combat/TerTimeControlSettings.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -105,13 +106,23 @@ void UTerTimeControlSubsystem::UpdateSlowMotion()
 	GetWorld()->GetWorldSettings()->SetTimeDilation(OriginalTimeDilation * SelectedMultiplier);
 }
 
-void UTerTimeControlSubsystem::RequestHitStop(AActor* Attacker, AActor* Victim, const float Duration)
+void UTerTimeControlSubsystem::RequestHitStop(AActor* Attacker, AActor* Victim, const float Duration, const float PoiseDamage)
 {
 	if (!FMath::IsFinite(Duration) || Duration <= 0.0f)
 	{
 		return;
 	}
-	const double EndTime = GetWorld()->GetRealTimeSeconds() + Duration;
+	const UTerTimeControlSettings* Settings = GetDefault<UTerTimeControlSettings>();
+	const float MaxPoiseDamage = FMath::Max(Settings->MaxPoiseDamage, 0.01f);
+	const float PoiseRatio = FMath::IsFinite(PoiseDamage) ? FMath::Clamp(PoiseDamage / MaxPoiseDamage, 0.0f, 1.0f) : 0.0f;
+	const float MinMultiplier = FMath::Max(Settings->MinHitStopMultiplier, 0.0f);
+	const float MaxMultiplier = FMath::Max(Settings->MaxHitStopMultiplier, MinMultiplier);
+	const float ScaledDuration = Duration * FMath::Lerp(MinMultiplier, MaxMultiplier, PoiseRatio);
+	if (!FMath::IsFinite(ScaledDuration) || ScaledDuration <= 0.0f)
+	{
+		return;
+	}
+	const double EndTime = GetWorld()->GetRealTimeSeconds() + ScaledDuration;
 	ApplyHitStop(Cast<ACharacter>(Attacker), EndTime);
 	if (Victim != Attacker)
 	{

@@ -26,8 +26,8 @@ public:
 	FGuid RequestSlowMotion(const FRichCurve& Curve, float Duration, int32 Priority = 0);
 	void CancelSlowMotion(const FGuid& Handle);
 
-	/** Pauses character animation and movement only. Overlaps extend each character's real-time deadline. */
-	void RequestHitStop(AActor* Attacker, AActor* Victim, float Duration);
+	/** Scales base duration by applied poise damage and global settings. Overlaps extend each character's real-time deadline. */
+	void RequestHitStop(AActor* Attacker, AActor* Victim, float Duration, float PoiseDamage);
 	void CancelHitStop(AActor* Actor);
 
 private:
