@@ -1,5 +1,6 @@
 #include "Camera/TerCameraComponent.h"
 
+#include "Camera/TerCameraMessages.h"
 #include "Camera/TerCameraMode.h"
 #include "Camera/TerCameraMode_Shoulder.h"
 #include "Camera/TerCameraTags.h"
@@ -58,28 +59,72 @@ void UTerCameraComponent::BeginPlay()
 
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
-		CombatStateListener = UGameplayMessageSubsystem::Get(this).RegisterListener(TerPlayerTags::Message_CombatState, this, &ThisClass::OnCombatStateMessage);
+		UGameplayMessageSubsystem& MessageSubsystem = UGameplayMessageSubsystem::Get(this);
+		CombatStateListener = MessageSubsystem.RegisterListener(TerPlayerTags::Message_CombatState, this, &ThisClass::OnCombatStateMessage);
+
+		FGameplayMessageListenerParams<FTerCameraPushRequestMessage> PushParams;
+		PushParams.MatchType = EGameplayMessageMatch::ExactMatch;
+		PushParams.SetMessageReceivedCallback(this, &ThisClass::OnPushRequestMessage);
+		PushRequestListener = MessageSubsystem.RegisterListener(TerCameraTags::Message_Request_Push, PushParams);
+
+		FGameplayMessageListenerParams<FTerCameraRemoveRequestMessage> RemoveParams;
+		RemoveParams.MatchType = EGameplayMessageMatch::ExactMatch;
+		RemoveParams.SetMessageReceivedCallback(this, &ThisClass::OnRemoveRequestMessage);
+		RemoveRequestListener = MessageSubsystem.RegisterListener(TerCameraTags::Message_Request_Remove, RemoveParams);
+
+		FGameplayMessageListenerParams<FTerCameraSetRequestProfileMessage> SetProfileParams;
+		SetProfileParams.MatchType = EGameplayMessageMatch::ExactMatch;
+		SetProfileParams.SetMessageReceivedCallback(this, &ThisClass::OnSetRequestProfileMessage);
+		SetRequestProfileListener = MessageSubsystem.RegisterListener(TerCameraTags::Message_Request_SetProfile, SetProfileParams);
 	}
 }
 
 void UTerCameraComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	CombatStateListener.Unregister();
+	PushRequestListener.Unregister();
+	RemoveRequestListener.Unregister();
+	SetRequestProfileListener.Unregister();
 
 	Super::EndPlay(EndPlayReason);
 }
 
-FTerCameraRequestHandle UTerCameraComponent::PushCameraRequest(TSubclassOf<UTerCameraMode> ModeClass, FGameplayTag ProfileTag, int32 Priority)
+TSubclassOf<UTerCameraMode> UTerCameraComponent::NormalizeModeClass(TSubclassOf<UTerCameraMode> ModeClass) const
+{
+	return ModeClass ? ModeClass : DefaultCameraModeClass;
+}
+
+FTerCameraRequestHandle UTerCameraComponent::AddCameraRequest(
+	TSubclassOf<UTerCameraMode> ModeClass,
+	FGameplayTag ProfileTag,
+	ETerCameraRequestPriority Priority,
+	UObject* Requester,
+	AActor* TargetActor,
+	AActor* AnchorActor)
 {
 	FTerCameraRequest& Request = CameraRequests.AddDefaulted_GetRef();
-	Request.ModeClass = ModeClass ? ModeClass : DefaultCameraModeClass;
+	Request.ModeClass = NormalizeModeClass(ModeClass);
 	Request.ProfileTag = ProfileTag;
-	Request.Priority = Priority;
+	Request.Priority = static_cast<int32>(Priority);
 	Request.Id = NextRequestId++;
+	Request.Requester = Requester;
+	Request.TargetActor = TargetActor;
+	Request.AnchorActor = AnchorActor;
+	Request.bRequesterBound = Requester != nullptr;
 
 	FTerCameraRequestHandle Handle;
 	Handle.Id = Request.Id;
 	return Handle;
+}
+
+FTerCameraRequestHandle UTerCameraComponent::PushCameraRequest(
+	TSubclassOf<UTerCameraMode> ModeClass,
+	FGameplayTag ProfileTag,
+	ETerCameraRequestPriority Priority,
+	AActor* TargetActor,
+	AActor* AnchorActor)
+{
+	return AddCameraRequest(ModeClass, ProfileTag, Priority, nullptr, TargetActor, AnchorActor);
 }
 
 void UTerCameraComponent::RemoveCameraRequest(FTerCameraRequestHandle& Handle)
@@ -90,6 +135,45 @@ void UTerCameraComponent::RemoveCameraRequest(FTerCameraRequestHandle& Handle)
 	}
 
 	Handle.Reset();
+}
+
+bool UTerCameraComponent::SetCameraRequestProfile(FTerCameraRequestHandle Handle, FGameplayTag ProfileTag)
+{
+	FTerCameraRequest* Request = CameraRequests.FindByPredicate(
+		[Id = Handle.Id](const FTerCameraRequest& Candidate) { return Candidate.Id == Id; });
+	if (!Handle.IsValid() || !Request)
+	{
+		return false;
+	}
+
+	Request->ProfileTag = ProfileTag;
+	return true;
+}
+
+FTerCameraRequest* UTerCameraComponent::FindExternalRequest(UObject* Requester, TSubclassOf<UTerCameraMode> ModeClass)
+{
+	const TSubclassOf<UTerCameraMode> NormalizedModeClass = NormalizeModeClass(ModeClass);
+	return CameraRequests.FindByPredicate([Requester, NormalizedModeClass](const FTerCameraRequest& Request)
+	{
+		return Request.bRequesterBound && Request.Requester == Requester && Request.ModeClass == NormalizedModeClass;
+	});
+}
+
+const FTerCameraRequest* UTerCameraComponent::FindExternalRequest(UObject* Requester, TSubclassOf<UTerCameraMode> ModeClass) const
+{
+	const TSubclassOf<UTerCameraMode> NormalizedModeClass = NormalizeModeClass(ModeClass);
+	return CameraRequests.FindByPredicate([Requester, NormalizedModeClass](const FTerCameraRequest& Request)
+	{
+		return Request.bRequesterBound && Request.Requester == Requester && Request.ModeClass == NormalizedModeClass;
+	});
+}
+
+void UTerCameraComponent::PruneInvalidRequesterRequests()
+{
+	CameraRequests.RemoveAll([](const FTerCameraRequest& Request)
+	{
+		return Request.bRequesterBound && !Request.Requester.IsValid();
+	});
 }
 
 const FTerCameraRequest* UTerCameraComponent::FindTopRequest() const
@@ -110,27 +194,36 @@ const FTerCameraRequest* UTerCameraComponent::FindTopRequest() const
 
 FGameplayTag UTerCameraComponent::GetProfileTagForMode(TSubclassOf<UTerCameraMode> ModeClass) const
 {
-	const FTerCameraRequest* BestRequest = nullptr;
-
-	for (const FTerCameraRequest& Request : CameraRequests)
-	{
-		if (Request.ModeClass == ModeClass
-			&& (!BestRequest || Request.Priority > BestRequest->Priority || (Request.Priority == BestRequest->Priority && Request.Id > BestRequest->Id)))
-		{
-			BestRequest = &Request;
-		}
-	}
+	const FTerCameraRequest* BestRequest = GetWinningRequestForMode(ModeClass);
 
 	if (BestRequest)
 	{
 		return BestRequest->ProfileTag;
 	}
 
-	return (ModeClass == DefaultCameraModeClass) ? DefaultProfileTag : FGameplayTag();
+	return (NormalizeModeClass(ModeClass) == DefaultCameraModeClass) ? DefaultProfileTag : FGameplayTag();
+}
+
+const FTerCameraRequest* UTerCameraComponent::GetWinningRequestForMode(TSubclassOf<UTerCameraMode> ModeClass) const
+{
+	const TSubclassOf<UTerCameraMode> NormalizedModeClass = NormalizeModeClass(ModeClass);
+	const FTerCameraRequest* BestRequest = nullptr;
+
+	for (const FTerCameraRequest& Request : CameraRequests)
+	{
+		if (Request.ModeClass == NormalizedModeClass
+			&& (!BestRequest || Request.Priority > BestRequest->Priority || (Request.Priority == BestRequest->Priority && Request.Id > BestRequest->Id)))
+		{
+			BestRequest = &Request;
+		}
+	}
+
+	return BestRequest;
 }
 
 void UTerCameraComponent::UpdateCameraModes()
 {
+	PruneInvalidRequesterRequests();
 	const FTerCameraRequest* TopRequest = FindTopRequest();
 	CameraModeStack->PushCameraMode(TopRequest ? TopRequest->ModeClass : DefaultCameraModeClass);
 }
@@ -215,11 +308,66 @@ void UTerCameraComponent::OnCombatStateMessage(FGameplayTag Channel, const FTerC
 
 	if (Message.bInCombat && !CombatProfileRequest.IsValid())
 	{
-		CombatProfileRequest = PushCameraRequest(DefaultCameraModeClass, CombatProfileTag, CombatProfilePriority);
+		CombatProfileRequest = PushCameraRequest(DefaultCameraModeClass, CombatProfileTag, ETerCameraRequestPriority::Combat);
 	}
 	else if (!Message.bInCombat)
 	{
 		RemoveCameraRequest(CombatProfileRequest);
+	}
+}
+
+void UTerCameraComponent::OnPushRequestMessage(FGameplayTag Channel, const FTerCameraPushRequestMessage& Message)
+{
+	ensure(IsInGameThread());
+	if (Message.CameraOwner != GetOwner() || !IsValid(Message.Requester))
+	{
+		return;
+	}
+
+	if (FTerCameraRequest* Request = FindExternalRequest(Message.Requester, Message.ModeClass))
+	{
+		Request->ProfileTag = Message.ProfileTag;
+		Request->Priority = static_cast<int32>(Message.Priority);
+		Request->TargetActor = Message.TargetActor;
+		Request->AnchorActor = Message.AnchorActor;
+		return;
+	}
+
+	AddCameraRequest(
+		Message.ModeClass,
+		Message.ProfileTag,
+		Message.Priority,
+		Message.Requester,
+		Message.TargetActor,
+		Message.AnchorActor);
+}
+
+void UTerCameraComponent::OnRemoveRequestMessage(FGameplayTag Channel, const FTerCameraRemoveRequestMessage& Message)
+{
+	ensure(IsInGameThread());
+	if (Message.CameraOwner != GetOwner() || !IsValid(Message.Requester))
+	{
+		return;
+	}
+
+	const TSubclassOf<UTerCameraMode> NormalizedModeClass = NormalizeModeClass(Message.ModeClass);
+	CameraRequests.RemoveAll([&Message, NormalizedModeClass](const FTerCameraRequest& Request)
+	{
+		return Request.bRequesterBound && Request.Requester == Message.Requester && Request.ModeClass == NormalizedModeClass;
+	});
+}
+
+void UTerCameraComponent::OnSetRequestProfileMessage(FGameplayTag Channel, const FTerCameraSetRequestProfileMessage& Message)
+{
+	ensure(IsInGameThread());
+	if (Message.CameraOwner != GetOwner() || !IsValid(Message.Requester))
+	{
+		return;
+	}
+
+	if (FTerCameraRequest* Request = FindExternalRequest(Message.Requester, Message.ModeClass))
+	{
+		Request->ProfileTag = Message.ProfileTag;
 	}
 }
 

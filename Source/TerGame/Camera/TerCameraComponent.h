@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Camera/TerCameraPriority.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
@@ -10,6 +11,9 @@ class UCanvas;
 class UCurveFloat;
 class UTerCameraMode;
 class UTerCameraModeStack;
+struct FTerCameraPushRequestMessage;
+struct FTerCameraRemoveRequestMessage;
+struct FTerCameraSetRequestProfileMessage;
 struct FTerCombatStateMessage;
 
 /** Handle returned by UTerCameraComponent::PushCameraRequest. */
@@ -19,10 +23,13 @@ struct FTerCameraRequestHandle
 	GENERATED_BODY()
 
 	bool IsValid() const { return Id != INDEX_NONE; }
+	int32 GetId() const { return Id; }
 	void Reset() { Id = INDEX_NONE; }
 
 	UPROPERTY()
 	int32 Id = INDEX_NONE;
+
+	friend struct FTerCameraRequest;
 };
 
 /** A request for a camera mode and profile. The highest priority wins; ties go to the newest request. */
@@ -42,6 +49,19 @@ struct FTerCameraRequest
 
 	UPROPERTY()
 	int32 Id = INDEX_NONE;
+
+	/** External requests are automatically removed when this weak producer becomes invalid. */
+	UPROPERTY()
+	TWeakObjectPtr<UObject> Requester;
+
+	UPROPERTY()
+	TWeakObjectPtr<AActor> TargetActor;
+
+	UPROPERTY()
+	TWeakObjectPtr<AActor> AnchorActor;
+
+	UPROPERTY()
+	bool bRequesterBound = false;
 };
 
 /**
@@ -66,17 +86,29 @@ public:
 	virtual AActor* GetTargetActor() const { return GetOwner(); }
 
 	/** Adds a request. A null ModeClass uses the default camera mode. */
-	UFUNCTION(BlueprintCallable, Category="Ter|Camera")
-	FTerCameraRequestHandle PushCameraRequest(TSubclassOf<UTerCameraMode> ModeClass, FGameplayTag ProfileTag, int32 Priority);
+	UFUNCTION(BlueprintCallable, Category="Ter|Camera", meta=(AdvancedDisplay="TargetActor,AnchorActor"))
+	FTerCameraRequestHandle PushCameraRequest(
+		TSubclassOf<UTerCameraMode> ModeClass,
+		FGameplayTag ProfileTag,
+		ETerCameraRequestPriority Priority,
+		AActor* TargetActor = nullptr,
+		AActor* AnchorActor = nullptr);
 
 	/** Removes a request and resets the handle. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Camera")
 	void RemoveCameraRequest(UPARAM(ref) FTerCameraRequestHandle& Handle);
 
+	/** Updates only the profile; request id, priority, and target context are preserved. */
+	UFUNCTION(BlueprintCallable, Category="Ter|Camera")
+	bool SetCameraRequestProfile(FTerCameraRequestHandle Handle, FGameplayTag ProfileTag);
+
 	TSubclassOf<UTerCameraMode> GetDefaultCameraModeClass() const { return DefaultCameraModeClass; }
 
 	/** Profile tag from the highest-priority request for the given mode class. */
 	FGameplayTag GetProfileTagForMode(TSubclassOf<UTerCameraMode> ModeClass) const;
+
+	/** Winning request context for a mode, reserved for target-aware camera modes. */
+	const FTerCameraRequest* GetWinningRequestForMode(TSubclassOf<UTerCameraMode> ModeClass) const;
 
 	/** Change in control rotation since the camera last wrote it, i.e. this frame's look input. */
 	FRotator GetLookInputDelta() const { return LookInputDelta; }
@@ -101,9 +133,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera", meta=(Categories="Ter.Camera.Profile"))
 	FGameplayTag CombatProfileTag;
 
-	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera")
-	int32 CombatProfilePriority = 10;
-
 	/** Maps horizontal owner speed (cm/s) to a field of view offset (degrees), applied after mode blending. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera|Speed")
 	TObjectPtr<const UCurveFloat> SpeedFieldOfViewCurve;
@@ -113,12 +142,28 @@ protected:
 	float SpeedFieldOfViewInterpSpeed = 6.0f;
 
 private:
+	friend class FTerCameraRequestTests;
+
+	TSubclassOf<UTerCameraMode> NormalizeModeClass(TSubclassOf<UTerCameraMode> ModeClass) const;
+	FTerCameraRequestHandle AddCameraRequest(
+		TSubclassOf<UTerCameraMode> ModeClass,
+		FGameplayTag ProfileTag,
+		ETerCameraRequestPriority Priority,
+		UObject* Requester,
+		AActor* TargetActor,
+		AActor* AnchorActor);
+	FTerCameraRequest* FindExternalRequest(UObject* Requester, TSubclassOf<UTerCameraMode> ModeClass);
+	const FTerCameraRequest* FindExternalRequest(UObject* Requester, TSubclassOf<UTerCameraMode> ModeClass) const;
+	void PruneInvalidRequesterRequests();
 	const FTerCameraRequest* FindTopRequest() const;
 	void UpdateCameraModes();
 	void UpdateLookInputDelta(const APlayerController* PlayerController);
 	float UpdateSpeedFieldOfViewOffset(float DeltaTime);
 
 	void OnCombatStateMessage(FGameplayTag Channel, const FTerCombatStateMessage& Message);
+	void OnPushRequestMessage(FGameplayTag Channel, const FTerCameraPushRequestMessage& Message);
+	void OnRemoveRequestMessage(FGameplayTag Channel, const FTerCameraRemoveRequestMessage& Message);
+	void OnSetRequestProfileMessage(FGameplayTag Channel, const FTerCameraSetRequestProfileMessage& Message);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTerCameraModeStack> CameraModeStack;
@@ -130,6 +175,9 @@ private:
 
 	FTerCameraRequestHandle CombatProfileRequest;
 	FGameplayMessageListenerHandle CombatStateListener;
+	FGameplayMessageListenerHandle PushRequestListener;
+	FGameplayMessageListenerHandle RemoveRequestListener;
+	FGameplayMessageListenerHandle SetRequestProfileListener;
 
 	FRotator LookInputDelta = FRotator::ZeroRotator;
 	FRotator LastControlRotation = FRotator::ZeroRotator;

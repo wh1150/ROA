@@ -40,7 +40,8 @@ bool UTerLockOnComponent::StartLockOn()
 	if (UTerCameraComponent* CameraComponent = UTerCameraComponent::FindCameraComponent(GetOwner()))
 	{
 		CameraComponent->RemoveCameraRequest(LockOnCameraRequest);
-		LockOnCameraRequest = CameraComponent->PushCameraRequest(LockOnCameraModeClass, FGameplayTag(), LockOnCameraPriority);
+		LockOnCameraRequest = CameraComponent->PushCameraRequest(
+			LockOnCameraModeClass, FGameplayTag(), ETerCameraRequestPriority::LockOn);
 	}
 
 	OffScreenTime = 0.0f;

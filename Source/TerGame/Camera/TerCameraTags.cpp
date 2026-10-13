@@ -2,6 +2,10 @@
 
 namespace TerCameraTags
 {
+	UE_DEFINE_GAMEPLAY_TAG(Message_Request_Push, "Ter.Camera.Message.Request.Push");
+	UE_DEFINE_GAMEPLAY_TAG(Message_Request_Remove, "Ter.Camera.Message.Request.Remove");
+	UE_DEFINE_GAMEPLAY_TAG(Message_Request_SetProfile, "Ter.Camera.Message.Request.SetProfile");
+
 	UE_DEFINE_GAMEPLAY_TAG(Profile_NonCombat, "Ter.Camera.Profile.NonCombat");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_Combat, "Ter.Camera.Profile.Combat");
 	
