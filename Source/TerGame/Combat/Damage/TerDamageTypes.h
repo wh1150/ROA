@@ -11,7 +11,8 @@ enum class ETerDamageDefenseResult : uint8
 	None,
 	PerfectGuard,
 	Guarded,
-	GuardBroken
+	GuardBroken,
+	Dodged
 };
 
 /**

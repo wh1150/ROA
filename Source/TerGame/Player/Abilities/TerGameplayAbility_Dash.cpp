@@ -3,6 +3,7 @@
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "Animation/AnimInstance.h"
 #include "Character/TerCharacter.h"
+#include "Combat/Component/TerCombatComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
@@ -21,7 +22,6 @@ UTerGameplayAbility_Dash::UTerGameplayAbility_Dash()
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Dash);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Reacting);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Dead);
-	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_GuardStun);
 	CancelAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_Guard);
 	CancelAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_UseItem);
 	CancelAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_Interact);
@@ -117,6 +117,12 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 		return;
 	}
 	ActiveMovement = Movement;
+	ActiveCombat = Character->GetCombatComponent();
+	if (UTerCombatComponent* Combat = ActiveCombat.Get())
+	{
+		Combat->BeginDodgeInvulnerability(DashDuration,
+			Data->DashInvulnerabilityStartRatio, Data->DashInvulnerabilityEndRatio);
+	}
 #if !UE_BUILD_SHIPPING
 	if (Debug)
 	{
@@ -155,6 +161,11 @@ void UTerGameplayAbility_Dash::EndAbility(const FGameplayAbilitySpecHandle Handl
 		return;
 	}
 	const bool bStarted = ActiveMovement.IsValid();
+	if (UTerCombatComponent* Combat = ActiveCombat.Get())
+	{
+		Combat->EndDodgeInvulnerability();
+	}
+	ActiveCombat.Reset();
 #if !UE_BUILD_SHIPPING
 	AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
 	UTerPlayerDebugComponent* Debug = Avatar ? Avatar->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr;
