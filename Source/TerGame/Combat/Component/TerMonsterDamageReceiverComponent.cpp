@@ -2,7 +2,7 @@
 
 #include "AbilitySystem/TerCharacterAttributeSet.h"
 #include "AbilitySystemComponent.h"
-#include "Boss/BossArmorComponent.h"
+#include "Boss/TerBossArmorComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/GAS/TerGE_ArmorDamage.h"
