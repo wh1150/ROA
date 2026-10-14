@@ -4,7 +4,7 @@
 #include "EnhancedInputComponent.h"
 #include "InputActionValue.h"
 #include "Camera/TerCameraComponent.h"
-#include "Combat/Component/TerCombatComponent.h"
+#include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Combat/Component/TerPlayerDamageReceiverComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
@@ -36,13 +36,18 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 	LookAtComponent = CreateDefaultSubobject<UTerLookAtComponent>(TEXT("LookAtComponent"));
 	DamageReceiverComponent = CreateDefaultSubobject<UTerPlayerDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
-	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
+	CombatComponent = CreateDefaultSubobject<UTerPlayerCombatComponent>(TEXT("CombatComponent"));
 	InteractionComponent = CreateDefaultSubobject<UTerInteractionComponent>(TEXT("InteractionComponent"));
 
 	// The camera computes its own world transform each frame; the attachment only keeps it with the pawn.
 	CameraComponent = CreateDefaultSubobject<UTerCameraComponent>(TEXT("TerCameraComponent"));
 	CameraComponent->SetupAttachment(GetRootComponent());
 	CameraComponent->SetRelativeLocation(FVector(-300.0f, 0.0f, 75.0f));
+}
+
+UTerPlayerCombatComponent* ATerCharacter::GetPlayerCombatComponent() const
+{
+	return Cast<UTerPlayerCombatComponent>(CombatComponent);
 }
 
 UAbilitySystemComponent* ATerCharacter::GetAbilitySystemComponent() const

@@ -2,7 +2,7 @@
 
 #include "AbilitySystem/TerGameplayAbility.h"
 #include "Animation/AnimEnums.h"
-#include "Combat/Component/TerCombatComponent.h"
+#include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Engine/TimerHandle.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "TerGameplayAbility_Guard.generated.h"
@@ -68,7 +68,7 @@ private:
 
 	void HandleEndMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 
-	TWeakObjectPtr<UTerCombatComponent> ActiveCombat;
+	TWeakObjectPtr<UTerPlayerCombatComponent> ActiveCombat;
 	FGuid PerfectGuardWindowHandle;
 	FTimerHandle PerfectGuardTimer;
 	TWeakObjectPtr<UAnimInstance> GuardAnimInstance;

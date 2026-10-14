@@ -43,6 +43,8 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(Phase_Attack_CanDash, "Ter.Player.Phase.Attack.CanDash");
 	
 	UE_DEFINE_GAMEPLAY_TAG(Message_Player_ActionStateChanged, "Ter.Player.Message.ActionStateChanged");
+	UE_DEFINE_GAMEPLAY_TAG(Message_Player_AttackStarted, "Ter.Player.Message.AttackStarted");
+	UE_DEFINE_GAMEPLAY_TAG(Message_Player_AttackTiming, "Ter.Player.Message.AttackTiming");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Interaction_PromptChanged, "Ter.Interaction.Message.PromptChanged");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Interaction_Apply, "Ter.Interaction.Event.Apply");
 }

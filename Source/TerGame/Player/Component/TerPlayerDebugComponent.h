@@ -19,7 +19,7 @@ enum class ETerPlayerDebugMode : uint8
 };
 
 /** Draws the owning player's state, input results and recent combat events above its head. */
-UCLASS(ClassGroup=(Ter), meta=(BlueprintSpawnableComponent))
+UCLASS(Blueprintable, ClassGroup=(Ter), meta=(BlueprintSpawnableComponent))
 class TERGAME_API UTerPlayerDebugComponent : public UActorComponent
 {
 	GENERATED_BODY()

@@ -4,6 +4,7 @@
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
+#include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/Damage/TerDamageable.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
@@ -22,6 +23,15 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	if (!AbilitySystem || !Owner || !Owner->HasAuthority())
 	{
 		return false;
+	}
+
+	if (const UTerPlayerCombatComponent* Combat = Owner->FindComponentByClass<UTerPlayerCombatComponent>();
+		Combat && Combat->IsDodgeInvulnerable())
+	{
+		FTerDamageResolution Resolution;
+		Resolution.DefenseResult = ETerDamageDefenseResult::Dodged;
+		NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
+		return true;
 	}
 
 	const bool bHasPoiseSpec = Request.PoiseDamageSpec.IsValid()

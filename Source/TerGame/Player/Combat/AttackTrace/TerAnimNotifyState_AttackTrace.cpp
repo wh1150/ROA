@@ -4,7 +4,10 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/TerPlayerAttackMessage.h"
+#include "Player/TerPlayerTags.h"
 #include "TerAttackTraceComponent.h"
 #include "TerAttackTraceData.h"
 
@@ -34,6 +37,14 @@ void UTerAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCo
 		return;
 	}
 	UTerAttackTraceComponent* Component = FindTraceComponent(MeshComp);
+	if (UWorld* World = MeshComp->GetWorld(); World && World->IsGameWorld() &&
+		UGameplayMessageSubsystem::HasInstance(Owner))
+	{
+		FTerPlayerAttackTimingMessage Message;
+		Message.Character = Owner;
+		UGameplayMessageSubsystem::Get(Owner).BroadcastMessage(TerPlayerTags::Message_Player_AttackTiming, Message);
+	}
+
 	if (!TraceData)
 	{
 #if !UE_BUILD_SHIPPING

@@ -85,6 +85,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(ClampMin="0.01", Units="s"))
 	float DashDuration = 0.3f;
 
+	/** Normalized dash progress at which invulnerability begins. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float DashInvulnerabilityStartRatio = 0.2f;
+
+	/** Normalized dash progress at which invulnerability ends. End <= Start disables the window. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float DashInvulnerabilityEndRatio = 0.6f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(ClampMin="1"))
 	int32 DashAnimationCount = 2;
 

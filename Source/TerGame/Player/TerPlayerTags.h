@@ -19,6 +19,8 @@ namespace TerPlayerTags
 
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Message_CombatState);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Message_Player_ActionStateChanged);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Message_Player_AttackStarted);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Message_Player_AttackTiming);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Message_Interaction_PromptChanged);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Interaction_Apply);
 
