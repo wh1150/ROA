@@ -55,9 +55,11 @@ public:
     TArray<TObjectPtr<UTerArmorShieldViewModel>> Shields;
 
     // --- 함수 --------------------------------------------------------------------------------------
-    // --- R2에서는 VM 조립 시점의 엔트리 상태를 바로 표시한다.
+    // --- 초기 엔트리 상태를 표시하고 R3 실시간 비교 갱신의 기준을 만든다.
     void Initialize(UTerTargetInfoViewModel* Target,
         const FBossArmorEntryState& State);
+    // --- 현재 엔트리 상태와 비교해 감소분은 파괴하고 증가분은 새 아이콘으로 추가한다.
+    void SetArmorData(const FBossArmorEntryState& State);
     // --- 깨진 아이콘만 갱신하고 디졸브가 끝난 항목을 제거한다.
     void AdvanceDissolve(float DeltaTime, float Duration);
 

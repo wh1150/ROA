@@ -10,12 +10,6 @@
 #include "Engine/SimpleConstructionScript.h"
 #endif
 
-#if !UE_BUILD_SHIPPING
-// D23 TEMP: Debug-only includes for the temporary armor entry display.
-#include "DrawDebugHelpers.h"
-#include "HAL/IConsoleManager.h"
-#endif
-
 namespace TerBossArmorComponentPrivate
 {
 	int32 GetDefinedArmor(const FBossArmorEntryDefinition& Definition, const EBossArmorType ArmorType)
@@ -32,25 +26,11 @@ namespace TerBossArmorComponentPrivate
 			return 0;
 		}
 	}
-
-#if !UE_BUILD_SHIPPING
-	// D23 TEMP: Console switch for the temporary armor entry display.
-	TAutoConsoleVariable<int32> CVarArmorDebugText(
-		TEXT("ter.Combat.Armor.DebugText"),
-		1,
-		TEXT("Draw temporary boss armor entry state text. 0: disabled, 1: enabled."));
-#endif
 }
 
 UBossArmorComponent::UBossArmorComponent()
 {
-#if !UE_BUILD_SHIPPING
-	// D23 TEMP: Tick exists only for the temporary armor entry display.
-	PrimaryComponentTick.bCanEverTick = true;
-	PrimaryComponentTick.TickInterval = 0.1f;
-#else
 	PrimaryComponentTick.bCanEverTick = false;
-#endif
 }
 
 void UBossArmorComponent::BeginPlay()
@@ -513,82 +493,3 @@ FBossArmorEntryState UBossArmorComponent::MakeEntryState(const int32 EntryIndex)
 	State.MaxSpecialArmor = GetMaxArmorAtIndex(EntryIndex, EBossArmorType::Special);
 	return State;
 }
-
-#if !UE_BUILD_SHIPPING
-// D23 TEMP DEBUG BLOCK: Remove after the user verifies the R3 armor HUD in editor/PIE.
-void UBossArmorComponent::TickComponent(
-	const float DeltaTime,
-	const ELevelTick TickType,
-	FActorComponentTickFunction* ThisTickFunction)
-{
-	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-	if (TerBossArmorComponentPrivate::CVarArmorDebugText.GetValueOnGameThread() != 0)
-	{
-		DrawArmorDebugText();
-	}
-}
-
-void UBossArmorComponent::DrawArmorDebugText() const
-{
-	const AActor* Owner = GetOwner();
-	if (!Owner || !GetWorld())
-	{
-		return;
-	}
-
-	FVector ActorOrigin;
-	FVector ActorExtent;
-	Owner->GetActorBounds(false, ActorOrigin, ActorExtent, true);
-	int32 ActorStackIndex = 0;
-
-	for (int32 EntryIndex = 0; EntryIndex < ArmorEntries.Num(); ++EntryIndex)
-	{
-		if (!RuntimeStates.IsValidIndex(EntryIndex))
-		{
-			continue;
-		}
-
-		const FBossArmorEntryState State = MakeEntryState(EntryIndex);
-		const bool bDepleted = State.WeakArmor + State.StrongArmor + State.SpecialArmor == 0;
-		const FString Label = State.DisplayName.IsEmpty()
-			? State.EntryId.ToString()
-			: FString::Printf(TEXT("%s(%s)"), *State.EntryId.ToString(), *State.DisplayName.ToString());
-		const FString Text = FString::Printf(
-			TEXT("%s [%s] W %d/%d S %d/%d Sp %d/%d Invalid=%s AllDestroyed=%s"),
-			*Label,
-			State.bGlobal ? TEXT("Global") : TEXT("Part"),
-			State.WeakArmor, State.MaxWeakArmor,
-			State.StrongArmor, State.MaxStrongArmor,
-			State.SpecialArmor, State.MaxSpecialArmor,
-			State.bValid ? TEXT("No") : TEXT("Yes"),
-			bDepleted ? TEXT("Yes") : TEXT("No"));
-
-		FVector Location;
-		FBox HurtBoxBounds(ForceInit);
-		if (!State.bGlobal)
-		{
-			for (const TWeakObjectPtr<UAIHurtboxComponent>& HurtBox : RuntimeStates[EntryIndex].HurtBoxes)
-			{
-				if (HurtBox.IsValid())
-				{
-					HurtBoxBounds += HurtBox->Bounds.GetBox();
-				}
-			}
-		}
-
-		if (HurtBoxBounds.IsValid)
-		{
-			Location = HurtBoxBounds.GetCenter();
-		}
-		else
-		{
-			Location = ActorOrigin + FVector(0.0f, 0.0f, ActorExtent.Z + ActorStackIndex * 25.0f);
-			++ActorStackIndex;
-		}
-
-		const FColor Color = !State.bValid ? FColor::Red : bDepleted ? FColor::Orange : FColor::Cyan;
-		DrawDebugString(GetWorld(), Location, Text, nullptr, Color, 0.12f, true, 1.0f);
-	}
-}
-// END D23 TEMP DEBUG BLOCK.
-#endif

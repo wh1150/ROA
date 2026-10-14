@@ -1,11 +1,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Boss/TerBossArmorComponent.h"
 #include "MVVMViewModelBase.h"
 #include "TerTargetInfoViewModel.generated.h"
 
 class AActor;
-class UBossArmorComponent;
 class UMeshComponent;
 class UTerArmorInfoViewModel;
 
@@ -64,8 +64,14 @@ public:
 
     UBossArmorComponent* GetArmorComponent() const { return ArmorComponent.Get(); }
 
+protected:
+    virtual void BeginDestroy() override;
+
 private:
-    void RefreshShieldCounts();
+    UFUNCTION()
+    void HandleArmorEntryChanged(FName EntryId, EBossArmorType ArmorType, int32 Remaining);
+
+    bool RefreshShieldCounts();
 
     UPROPERTY(Transient)
     TWeakObjectPtr<AActor> TargetActor;

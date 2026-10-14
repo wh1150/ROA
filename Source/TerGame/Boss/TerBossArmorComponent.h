@@ -136,11 +136,6 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
-#if !UE_BUILD_SHIPPING
-	// D23 TEMP: Remove with the temporary armor debug display after R3 HUD verification.
-	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
-#endif
-
 private:
 	struct FArmorEntryRuntimeState
 	{
@@ -162,11 +157,6 @@ private:
 	int32 BreakArmorAtIndex(int32 EntryIndex, EBossArmorType ArmorType, int32 BreakCount);
 	float GetDamageMultiplierAtIndex(int32 EntryIndex) const;
 	FBossArmorEntryState MakeEntryState(int32 EntryIndex) const;
-
-#if !UE_BUILD_SHIPPING
-	// D23 TEMP: Remove with the temporary armor debug display after R3 HUD verification.
-	void DrawArmorDebugText() const;
-#endif
 
 	static constexpr int32 ArmorTypeCount = 3;
 	/** Combo indices at or above this value are treated as burst finishers. */

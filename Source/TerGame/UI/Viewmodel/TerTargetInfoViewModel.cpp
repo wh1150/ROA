@@ -8,8 +8,16 @@ void UTerTargetInfoViewModel::Initialize(AActor* Target, UBossArmorComponent* Ar
     const FText& NewDisplayName, float NewHealth, float NewMaxHealth,
     const TArray<UMeshComponent*>& Meshes)
 {
+    if (UBossArmorComponent* PreviousArmor = ArmorComponent.Get())
+    {
+        PreviousArmor->OnArmorEntryChanged.RemoveDynamic(this, &ThisClass::HandleArmorEntryChanged);
+    }
     TargetActor = Target;
     ArmorComponent = Armor;
+    if (Armor)
+    {
+        Armor->OnArmorEntryChanged.AddUniqueDynamic(this, &ThisClass::HandleArmorEntryChanged);
+    }
     TrackedMeshes.Reset(Meshes.Num());
     for (UMeshComponent* Mesh : Meshes)
     {
@@ -65,13 +73,52 @@ void UTerTargetInfoViewModel::RebuildArmorList()
     OnArmorListChanged.Broadcast();
 }
 
+void UTerTargetInfoViewModel::HandleArmorEntryChanged(
+    const FName EntryId, const EBossArmorType ArmorType, const int32 Remaining)
+{
+    (void)ArmorType;
+    (void)Remaining;
+
+    UBossArmorComponent* Armor = ArmorComponent.Get();
+    if (!Armor)
+    {
+        return;
+    }
+
+    UTerArmorInfoViewModel* MatchingViewModel = nullptr;
+    for (UTerArmorInfoViewModel* ArmorViewModel : ArmorViewModels)
+    {
+        if (ArmorViewModel && ArmorViewModel->EntryId == EntryId)
+        {
+            MatchingViewModel = ArmorViewModel;
+            break;
+        }
+    }
+    if (!MatchingViewModel)
+    {
+        return;
+    }
+
+    FBossArmorEntryState State;
+    if (!Armor->GetArmorEntryState(EntryId, State) || !State.bValid)
+    {
+        return;
+    }
+
+    MatchingViewModel->SetArmorData(State);
+    if (RefreshShieldCounts())
+    {
+        OnInfoChanged.Broadcast();
+    }
+}
+
 bool UTerTargetInfoViewModel::GetWorldBounds(FVector& Min, FVector& Max)
 {
     return UTerLockOnComponent::CalculateTargetWorldBounds(
         TargetActor.Get(), TrackedMeshes, Min, Max);
 }
 
-void UTerTargetInfoViewModel::RefreshShieldCounts()
+bool UTerTargetInfoViewModel::RefreshShieldCounts()
 {
     int32 Skill = 0;
     int32 Hard = 0;
@@ -87,7 +134,20 @@ void UTerTargetInfoViewModel::RefreshShieldCounts()
             else if (Shield->ArmorType == ETerArmorShieldType::WeakShield) ++Weak;
         }
     }
+    const bool bChanged = SkillShieldCount != Skill
+        || HardShieldCount != Hard
+        || WeakShieldCount != Weak;
     UE_MVVM_SET_PROPERTY_VALUE(SkillShieldCount, Skill);
     UE_MVVM_SET_PROPERTY_VALUE(HardShieldCount, Hard);
     UE_MVVM_SET_PROPERTY_VALUE(WeakShieldCount, Weak);
+    return bChanged;
+}
+
+void UTerTargetInfoViewModel::BeginDestroy()
+{
+    if (UBossArmorComponent* Armor = ArmorComponent.Get())
+    {
+        Armor->OnArmorEntryChanged.RemoveDynamic(this, &ThisClass::HandleArmorEntryChanged);
+    }
+    Super::BeginDestroy();
 }
