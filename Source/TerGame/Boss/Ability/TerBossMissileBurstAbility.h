@@ -21,6 +21,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Missile")
 	TSubclassOf<ABossMissileActor> MissileClass;
 
+	// 발사 노티파이마다 착탄 영역을 현재 타깃 위치로 갱신한다. 이미 발사한 미사일은 유지한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Missile")
+	bool bTrackTargetPerVolley = true;
+
 	// Crunch 메시의 FX_BackJet_r이 보스 왼쪽 어깨, FX_BackJet_l이 오른쪽 어깨에 붙어 있다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Missile")
 	FName LeftLaunchSocket = TEXT("FX_BackJet_r");
@@ -38,7 +42,7 @@ public:
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Boss|Missile")
 	int32 FiredMissileCount = 0;
 
-	// Commit 시 고정한 플레이어 위치와 보스->플레이어 수평 방향. 투사체 BP가 착탄 배치에 사용한다.
+	// Commit 시 저장하며 추적 옵션을 켜면 발사마다 갱신하는 착탄 중심과 수평 방향.
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Boss|Missile")
 	FVector ImpactCenter = FVector::ZeroVector;
 

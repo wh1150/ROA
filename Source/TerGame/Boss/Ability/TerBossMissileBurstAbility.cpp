@@ -138,6 +138,17 @@ void UBossMissileBurstAbility::HandleBossEvent(const FGameplayEventData& EventDa
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 		return;
 	}
+	if (bTrackTargetPerVolley)
+	{
+		const ABossAIController* AI = Cast<ABossAIController>(Boss->GetController());
+		if (!AI || !IsValid(AI->TargetActor))
+		{
+			EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+			return;
+		}
+		ImpactCenter = AI->TargetActor->GetActorLocation();
+		ImpactRotation = (ImpactCenter - Boss->GetActorLocation()).GetSafeNormal2D().Rotation();
+	}
 	const int32 FirstIndex = FiredMissileCount;
 	const int32 Count = FMath::Min(2, MissileCount - FiredMissileCount);
 	FiredMissileCount += Count;
