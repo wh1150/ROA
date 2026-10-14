@@ -11,6 +11,7 @@
 #endif
 
 #if !UE_BUILD_SHIPPING
+// D23 TEMP: Debug-only includes for the temporary armor entry display.
 #include "DrawDebugHelpers.h"
 #include "HAL/IConsoleManager.h"
 #endif
@@ -33,6 +34,7 @@ namespace TerBossArmorComponentPrivate
 	}
 
 #if !UE_BUILD_SHIPPING
+	// D23 TEMP: Console switch for the temporary armor entry display.
 	TAutoConsoleVariable<int32> CVarArmorDebugText(
 		TEXT("ter.Combat.Armor.DebugText"),
 		1,
@@ -43,6 +45,7 @@ namespace TerBossArmorComponentPrivate
 UBossArmorComponent::UBossArmorComponent()
 {
 #if !UE_BUILD_SHIPPING
+	// D23 TEMP: Tick exists only for the temporary armor entry display.
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.TickInterval = 0.1f;
 #else

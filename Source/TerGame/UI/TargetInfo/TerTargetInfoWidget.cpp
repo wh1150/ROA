@@ -1,11 +1,11 @@
 #include "UI/TargetInfo/TerTargetInfoWidget.h"
 
-#include "UI/TargetInfo/TerTargetInfoComponent.h"
+#include "UI/Viewmodel/TerArmorInfoViewModel.h"
+#include "UI/Viewmodel/TerTargetInfoViewModel.h"
 #include "UI/TargetInfo/TerArmorInfoWidget.h"
 #include "UI/TargetInfo/TerTargetInfoMessages.h"
 #include "UI/TargetInfo/TerTargetInfoTags.h"
 #include "UI/Foundation/TerHUDSurfaceWidget.h"
-#include "UI/Viewmodel/TerTargetInfoViewModel.h"
 
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Blueprint/WidgetTree.h"
@@ -96,7 +96,7 @@ void UTerTargetInfoWidget::NativeConstruct()
                 TerTargetInfoTags::Message_LockOn_TargetChanged,
                 this, &ThisClass::HandleLockOnTargetChangedMessage);
     }
-    if (UTerTargetInfoComponent* Target = GetLockOnTarget())
+    if (UTerTargetInfoViewModel* Target = GetLockOnTarget())
     {
         Target->OnInfoChanged.AddUniqueDynamic(this, &ThisClass::HandleInfoChanged);
         if (!ParentHUD.IsValid())
@@ -118,7 +118,7 @@ void UTerTargetInfoWidget::NativeDestruct()
     ToggleInputComponent = nullptr;
     ToggleInputPlayer.Reset();
     TargetChangedListener.Unregister();
-    if (UTerTargetInfoComponent* Target = GetLockOnTarget())
+    if (UTerTargetInfoViewModel* Target = GetLockOnTarget())
     {
         Target->OnInfoChanged.RemoveDynamic(this, &ThisClass::HandleInfoChanged);
         Target->OnArmorListChanged.RemoveDynamic(this, &ThisClass::HandleArmorListChanged);
@@ -256,14 +256,13 @@ bool UTerTargetInfoWidget::IsInfoAttached() const
 
 // --- Target 제어 / 정보 갱신 ---------------------------------------------------------------------------
 
-void UTerTargetInfoWidget::SetLockOnTarget(UTerTargetInfoComponent* NewTarget)
+void UTerTargetInfoWidget::SetLockOnTarget(UTerTargetInfoViewModel* NewTarget)
 {
     if (!IsValid(NewTarget))
     {
         NewTarget = nullptr;
     }
-    TargetViewModel = NewTarget ? NewTarget->GetTargetViewModel() : nullptr;
-    UTerTargetInfoComponent* PreviousTarget = GetLockOnTarget();
+    UTerTargetInfoViewModel* PreviousTarget = GetLockOnTarget();
     bClearTargetAfterHide = false;
     if (NewTarget && NewTarget == PreviousTarget) return;
     const UTerTargetInfoWidget* Parent = ParentHUD.Get();
@@ -276,7 +275,7 @@ void UTerTargetInfoWidget::SetLockOnTarget(UTerTargetInfoComponent* NewTarget)
         PreviousTarget->OnInfoChanged.RemoveDynamic(this, &ThisClass::HandleInfoChanged);
         PreviousTarget->OnArmorListChanged.RemoveDynamic(this, &ThisClass::HandleArmorListChanged);
     }
-    LockOnTarget = NewTarget;
+    TargetViewModel = NewTarget;
     TextLines.Reset();
     if (!ParentHUD.IsValid())
     {
@@ -314,7 +313,7 @@ void UTerTargetInfoWidget::HandleLockOnTargetChangedMessage(FGameplayTag,
         HideLockOnTarget();
         return;
     }
-    SetLockOnTarget(Message.TargetViewModel->GetSourceComponent());
+    SetLockOnTarget(Message.TargetViewModel);
     SetTargetInfoEnabled(true);
     if (Message.bHasCompletedEntry) PlayTargetChangeAnimation();
     else PlayLockOnAnimation();
@@ -337,9 +336,9 @@ void UTerTargetInfoWidget::HideLockOnTarget()
     }
 }
 
-UTerTargetInfoComponent* UTerTargetInfoWidget::GetLockOnTarget() const
+UTerTargetInfoViewModel* UTerTargetInfoWidget::GetLockOnTarget() const
 {
-    return LockOnTarget.Get();
+    return TargetViewModel;
 }
 
 bool UTerTargetInfoWidget::GetTargetScreenBounds(FVector2D& Min, FVector2D& Max) const
@@ -351,9 +350,9 @@ bool UTerTargetInfoWidget::GetTargetScreenBounds(FVector2D& Min, FVector2D& Max)
 
 void UTerTargetInfoWidget::HandleInfoChanged()
 {
-    UTerTargetInfoComponent* Target = GetLockOnTarget();
-    const FTerTargetArmorBinding* Armor = Target && Target->ArmorBindings.IsValidIndex(ArmorIndex)
-        ? &Target->ArmorBindings[ArmorIndex] : nullptr;
+    UTerTargetInfoViewModel* Target = GetLockOnTarget();
+    const UTerArmorInfoViewModel* Armor = Target && Target->ArmorViewModels.IsValidIndex(ArmorIndex)
+        ? Target->ArmorViewModels[ArmorIndex] : nullptr;
     const bool bValidInfo = Target && (ArmorIndex == INDEX_NONE || Armor);
     const FText Name = bValidInfo ? (Armor ? Armor->DisplayName : Target->DisplayName) : FText();
     const float CurrentHealth = bValidInfo && !Armor ? Target->Health : 0.0f;
@@ -506,11 +505,11 @@ void UTerTargetInfoWidget::UpdateDisplay(const FGeometry& Geometry, float DeltaT
     UpdateTextReveal(DeltaTime);
 }
 
-void UTerTargetInfoWidget::CreateArmorWidgets(UTerTargetInfoComponent* Target)
+void UTerTargetInfoWidget::CreateArmorWidgets(UTerTargetInfoViewModel* Target)
 {
     TArray<int32> ArmorIndices;
-    ArmorIndices.Reserve(Target->ArmorBindings.Num());
-    for (int32 Index = 0; Index < Target->ArmorBindings.Num(); ++Index)
+    ArmorIndices.Reserve(Target->ArmorViewModels.Num());
+    for (int32 Index = 0; Index < Target->ArmorViewModels.Num(); ++Index)
     {
         ArmorIndices.Add(Index);
     }
@@ -555,7 +554,7 @@ void UTerTargetInfoWidget::CreateArmorWidgets(UTerTargetInfoComponent* Target)
 
 void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float DeltaTime)
 {
-    UTerTargetInfoComponent* Target = GetLockOnTarget();
+    UTerTargetInfoViewModel* Target = GetLockOnTarget();
     if (!Target || InfoKind == ETerTargetInfoKind::Armor || !GetOwningPlayer())
     {
         ClearArmorWidgets();
@@ -574,7 +573,7 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
             continue;
         }
         if (!Widget->GetLockOnTarget()
-            || !Target->ArmorBindings.IsValidIndex(Widget->ArmorIndex))
+            || !Target->ArmorViewModels.IsValidIndex(Widget->ArmorIndex))
         {
             Widget->ClearLockOnTarget();
             Widget->RemoveFromParent();
@@ -816,7 +815,7 @@ void UTerTargetInfoWidget::UpdateScreenBounds(const FGeometry& Geometry)
     ExtraActorAvoidanceBounds.Reset();
     AvoidanceActors.RemoveAll([](const auto& Actor) { return !Actor.IsValid(); });
     AvoidanceWidgets.RemoveAll([](const auto& Widget) { return !Widget.IsValid(); });
-    UTerTargetInfoComponent* Target = GetLockOnTarget();
+    UTerTargetInfoViewModel* Target = GetLockOnTarget();
     APlayerController* Player = GetOwningPlayer();
     if (!Target || !Player || Geometry.GetLocalSize().IsNearlyZero()) return;
 
@@ -824,7 +823,8 @@ void UTerTargetInfoWidget::UpdateScreenBounds(const FGeometry& Geometry)
     FVector WorldMax;
     const bool bValidBounds = ArmorIndex == INDEX_NONE
         ? Target->GetWorldBounds(WorldMin, WorldMax)
-        : Target->GetArmorWorldBounds(ArmorIndex, WorldMin, WorldMax);
+        : Target->ArmorViewModels.IsValidIndex(ArmorIndex)
+            && Target->ArmorViewModels[ArmorIndex]->GetWorldBounds(WorldMin, WorldMax);
     if (!bValidBounds) return;
     const FBox WorldBounds(WorldMin, WorldMax);
     TargetWorldBounds = WorldBounds;
@@ -886,12 +886,12 @@ void UTerTargetInfoWidget::UpdatePlayerScreenBounds(const FGeometry& Geometry)
 void UTerTargetInfoWidget::UpdateExtraAvoidanceBounds(const FGeometry& Geometry)
 {
     APlayerController* Player = GetOwningPlayer();
-    UTerTargetInfoComponent* Target = GetLockOnTarget();
+    UTerTargetInfoViewModel* Target = GetLockOnTarget();
     for (const TWeakObjectPtr<AActor>& Entry : AvoidanceActors)
     {
         AActor* Actor = Entry.Get();
         if (!Actor || Actor->IsHidden() || Actor->GetWorld() != GetWorld()
-            || Actor == Target->GetOwner() || Actor == Player->GetPawn())
+            || Actor == Target->GetTargetActor() || Actor == Player->GetPawn())
         {
             continue;
         }
@@ -1685,7 +1685,7 @@ void UTerTargetInfoWidget::UpdateMarker(float DeltaTime)
     {
         // Tick이 Shrink 구간을 건너뛰어도 완료를 놓치지 않으며 아머는 완료를 통보하지 않는다.
         bLockOnEntryPending = false;
-        AActor* TargetActor = GetLockOnTarget()->GetOwner();
+        AActor* TargetActor = GetLockOnTarget()->GetTargetActor();
         OnLockOnEntryFinished.Broadcast(TargetActor);
         if (TargetActor && GetOwningPlayer() && UGameplayMessageSubsystem::HasInstance(this))
         {
@@ -2141,20 +2141,12 @@ float UTerTargetInfoWidget::GetScanInfoRowDisappearAlpha(int32 Row, int32 Seed) 
     return Pulse * EndAlpha * (1.0f - EvaluateScanProgress(Curve, FadeProgress));
 }
 
-FText UTerTargetInfoWidget::MakeShieldSummary(const UTerTargetInfoComponent* Target)
+FText UTerTargetInfoWidget::MakeShieldSummary(const UTerTargetInfoViewModel* Target)
 {
     if (!Target) return FText::GetEmpty();
-    int64 Skill = 0, Hard = 0, Weak = 0;
-    for (const FTerTargetArmorBinding& Armor : Target->ArmorBindings)
-    {
-        for (const FTerArmorShieldValue& Shield : Armor.Shields)
-        {
-            const int32 Count = FMath::Max(0, Shield.ShieldValue);
-            if (Shield.ArmorType == ETerArmorShieldType::SkillShield) Skill += Count;
-            else if (Shield.ArmorType == ETerArmorShieldType::HardShield) Hard += Count;
-            else if (Shield.ArmorType == ETerArmorShieldType::WeakShield) Weak += Count;
-        }
-    }
+    const int64 Skill = Target->SkillShieldCount;
+    const int64 Hard = Target->HardShieldCount;
+    const int64 Weak = Target->WeakShieldCount;
     return FText::Format(NSLOCTEXT("TerTargetInfo", "ShieldSummary",
         "S{0} H{1} W{2}"),
         FText::AsNumber(Skill), FText::AsNumber(Hard), FText::AsNumber(Weak));
@@ -2163,7 +2155,7 @@ FText UTerTargetInfoWidget::MakeShieldSummary(const UTerTargetInfoComponent* Tar
 void UTerTargetInfoWidget::RefreshTargetInfoRows()
 {
     if (InfoKind == ETerTargetInfoKind::Armor) return;
-    const UTerTargetInfoComponent* Target = GetLockOnTarget();
+    const UTerTargetInfoViewModel* Target = GetLockOnTarget();
     if (!Target) return;
     SetInfoText(MarkerNameText, FText::Format(NSLOCTEXT("TerTargetInfo", "NameAndHealth",
         "{0}  HP {1} / {2}"), Target->DisplayName,
@@ -2174,10 +2166,10 @@ void UTerTargetInfoWidget::RefreshTargetInfoRows()
 
 void UTerTargetInfoWidget::RefreshTargetDistanceText()
 {
-    const UTerTargetInfoComponent* Target = GetLockOnTarget();
+    const UTerTargetInfoViewModel* Target = GetLockOnTarget();
     if (!Target || !TargetDistanceText) return;
     const APawn* Player = GetOwningPlayerPawn();
-    const AActor* Enemy = Target->GetOwner();
+    const AActor* Enemy = Target->GetTargetActor();
     FText Distance = NSLOCTEXT("TerTargetInfo", "UnknownDistance", "DISTANCE: -- m");
     if (Player && Enemy)
     {

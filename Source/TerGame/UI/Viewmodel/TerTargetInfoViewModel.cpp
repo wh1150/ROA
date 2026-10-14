@@ -1,14 +1,23 @@
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
 
-#include "UI/TargetInfo/TerTargetInfoComponent.h"
+#include "Boss/TerBossArmorComponent.h"
+#include "Player/Component/TerLockOnComponent.h"
 #include "UI/Viewmodel/TerArmorInfoViewModel.h"
 
-void UTerTargetInfoViewModel::Initialize(UTerTargetInfoComponent* Source)
+void UTerTargetInfoViewModel::Initialize(AActor* Target, UBossArmorComponent* Armor,
+    const FText& NewDisplayName, float NewHealth, float NewMaxHealth,
+    const TArray<UMeshComponent*>& Meshes)
 {
-    SourceComponent = Source;
-    SetDisplayName(Source ? Source->DisplayName : FText::GetEmpty());
-    SetHealth(Source ? Source->Health : 0.0f, Source ? Source->MaxHealth : 1.0f);
-    SetArmorList(Source ? Source->ArmorBindings : TArray<FTerTargetArmorBinding>());
+    TargetActor = Target;
+    ArmorComponent = Armor;
+    TrackedMeshes.Reset(Meshes.Num());
+    for (UMeshComponent* Mesh : Meshes)
+    {
+        TrackedMeshes.Add(Mesh);
+    }
+    SetDisplayName(NewDisplayName);
+    SetHealth(NewHealth, NewMaxHealth);
+    RebuildArmorList();
 }
 
 void UTerTargetInfoViewModel::SetDisplayName(const FText& NewName)
@@ -17,54 +26,49 @@ void UTerTargetInfoViewModel::SetDisplayName(const FText& NewName)
     {
         DisplayName = NewName;
         UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(DisplayName);
+        OnInfoChanged.Broadcast();
     }
 }
 
 void UTerTargetInfoViewModel::SetHealth(float NewHealth, float NewMaxHealth)
 {
     const float SafeMaxHealth = FMath::Max(1.0f, NewMaxHealth);
+    const float SafeHealth = FMath::Clamp(NewHealth, 0.0f, SafeMaxHealth);
+    const bool bChanged = !FMath::IsNearlyEqual(MaxHealth, SafeMaxHealth)
+        || !FMath::IsNearlyEqual(Health, SafeHealth);
     UE_MVVM_SET_PROPERTY_VALUE(MaxHealth, SafeMaxHealth);
-    UE_MVVM_SET_PROPERTY_VALUE(Health, FMath::Clamp(NewHealth, 0.0f, SafeMaxHealth));
+    UE_MVVM_SET_PROPERTY_VALUE(Health, SafeHealth);
+    if (bChanged)
+    {
+        OnInfoChanged.Broadcast();
+    }
 }
 
-void UTerTargetInfoViewModel::SetArmorList(const TArray<FTerTargetArmorBinding>& NewArmors)
+void UTerTargetInfoViewModel::RebuildArmorList()
 {
-    ArmorViewModels.Reset(NewArmors.Num());
-    for (int32 Index = 0; Index < NewArmors.Num(); ++Index)
+    ArmorViewModels.Reset();
+    if (UBossArmorComponent* Armor = ArmorComponent.Get())
     {
-        UTerArmorInfoViewModel* ArmorViewModel = NewObject<UTerArmorInfoViewModel>(this);
-        ArmorViewModel->Initialize(SourceComponent.Get(), Index, &NewArmors[Index]);
-        ArmorViewModels.Add(ArmorViewModel);
+        for (const FBossArmorEntryState& State : Armor->GetArmorEntryStates())
+        {
+            if (!State.bValid)
+            {
+                continue;
+            }
+            UTerArmorInfoViewModel* ArmorViewModel = NewObject<UTerArmorInfoViewModel>(this);
+            ArmorViewModel->Initialize(this, State);
+            ArmorViewModels.Add(ArmorViewModel);
+        }
     }
     UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(ArmorViewModels);
     RefreshShieldCounts();
-}
-
-void UTerTargetInfoViewModel::SetArmorData(int32 ArmorIndex, const FTerTargetArmorBinding* Armor)
-{
-    if (!ArmorViewModels.IsValidIndex(ArmorIndex))
-    {
-        return;
-    }
-    ArmorViewModels[ArmorIndex]->Initialize(SourceComponent.Get(), ArmorIndex, Armor);
-    RefreshShieldCounts();
-}
-
-AActor* UTerTargetInfoViewModel::GetTargetActor() const
-{
-    const UTerTargetInfoComponent* Source = SourceComponent.Get();
-    return Source ? Source->GetOwner() : nullptr;
+    OnArmorListChanged.Broadcast();
 }
 
 bool UTerTargetInfoViewModel::GetWorldBounds(FVector& Min, FVector& Max)
 {
-    if (UTerTargetInfoComponent* Source = SourceComponent.Get())
-    {
-        return Source->GetWorldBounds(Min, Max);
-    }
-    Min = FVector::ZeroVector;
-    Max = FVector::ZeroVector;
-    return false;
+    return UTerLockOnComponent::CalculateTargetWorldBounds(
+        TargetActor.Get(), TrackedMeshes, Min, Max);
 }
 
 void UTerTargetInfoViewModel::RefreshShieldCounts()

@@ -48,8 +48,9 @@ struct TERGAME_API FBossArmorEntryDefinition
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor", meta=(ClampMin="0.0"))
 	float DestroyedDamageMultiplier = 1.0f;
 
-	/** Optional one-shot ArmorDepleted reaction. Fallback is required; directional slots only override it. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor")
+	/** Optional one-shot ArmorDepleted reaction. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor",
+		meta=(ToolTip="Fallback이 있어야 엔트리 몽타주가 쓰인다. 방향 슬롯은 Fallback을 덮어쓰는 용도"))
 	FTerCombatReactionMontages DepletionReactionMontages;
 };
 
@@ -136,6 +137,7 @@ protected:
 	virtual void BeginPlay() override;
 
 #if !UE_BUILD_SHIPPING
+	// D23 TEMP: Remove with the temporary armor debug display after R3 HUD verification.
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 #endif
 
@@ -162,6 +164,7 @@ private:
 	FBossArmorEntryState MakeEntryState(int32 EntryIndex) const;
 
 #if !UE_BUILD_SHIPPING
+	// D23 TEMP: Remove with the temporary armor debug display after R3 HUD verification.
 	void DrawArmorDebugText() const;
 #endif
 

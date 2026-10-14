@@ -5,8 +5,11 @@
 #include "Combat/Component/TerCombatComponent.h"
 #include "Combat/Damage/TerDamageable.h"
 #include "Boss/TerBossArmorComponent.h"
+#include "Player/Component/TerLockOnTarget.h"
+#include "UI/TargetInfo/TerTargetInfoProvider.h"
 #include "GameplayAbilitySpec.h"
 #include "Engine/DataTable.h"
+#include "Engine/EngineTypes.h"
 #include "TerBossBaseCharacter.generated.h"
 
 class UTerAbilitySystemComponent;
@@ -18,14 +21,16 @@ class UMotionWarpingComponent;
 class UAIAttackTraceComponent;
 class UTerDamageReceiverComponent;
 class UTerPoiseComponent;
-class UTerTargetInfoComponent;
+class UMeshComponent;
+class UTerTargetInfoViewModel;
 struct FBossBalanceTableRow;
 struct FOnAttributeChangeData;
 struct FAbilityEndedData;
 
 // 보스 한 개체의 생명주기와 GAS를 소유한다. 모델/패턴은 파생 BP에서 설정한다.
 UCLASS(Abstract, Blueprintable)
-class TERGAME_API ABossBaseCharacter : public ACharacter, public IAbilitySystemInterface, public ITerDamageable
+class TERGAME_API ABossBaseCharacter : public ACharacter, public IAbilitySystemInterface,
+	public ITerDamageable, public ITerLockOnTarget, public ITerTargetInfoProvider
 {
 	GENERATED_BODY()
 
@@ -33,6 +38,8 @@ public:
 	ABossBaseCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
+	virtual bool TryGetLockOnLocation(FVector& OutLocation) const override;
+	virtual UTerTargetInfoViewModel* CreateTargetInfoViewModel(UObject* Outer) override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -64,8 +71,21 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
 	TObjectPtr<UTerCombatComponent> CombatComponent;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|UI")
-	TObjectPtr<UTerTargetInfoComponent> TargetInfo;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|UI")
+	FText DisplayName;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|UI",
+		meta=(UseComponentPicker, AllowedClasses="/Script/Engine.MeshComponent"))
+	TArray<FComponentReference> TargetInfoMeshes;
+
+	/** Optional mesh socket or bone used as the lock-on aim point. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LockOn")
+	FName LockOnSocketName;
+
+	/** Capsule half-height ratio used when LockOnSocketName is not valid. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LockOn",
+		meta=(ClampMin="-1.0", ClampMax="1.0"))
+	float LockOnHeightRatio = 0.6f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
 	TObjectPtr<UTerAbilitySet> InitialAbilitySet;
@@ -133,6 +153,7 @@ private:
 	FDelegateHandle AbilityEndedHandle;
 	FDelegateHandle HealthChangedHandle;
 	FDelegateHandle MaxHealthChangedHandle;
+	TArray<TWeakObjectPtr<UTerTargetInfoViewModel>> TargetInfoViewModels;
 	FGameplayAbilitySpecHandle ActivePatternHandle;
 	FGameplayAbilitySpecHandle ActiveStaggerHandle;
 	FTimerHandle StaggerLoopTimer;

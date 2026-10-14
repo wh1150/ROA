@@ -108,6 +108,9 @@ protected:
 private:
     friend class UTerTargetInfoWidget;
     friend class FTerTargetArmorDockingTest;
+    // --- 현재 ArmorVM의 FieldNotify 구독을 안전하게 교체하고 표시를 즉시 갱신한다.
+    void SetArmorViewModel(UTerArmorInfoViewModel* NewViewModel);
+    bool bViewModelDelegatesBound = false;
     // --- HUD 상태·ViewModel은 유지하고 지정한 WBP의 정보 패널만 교체한다.
     bool SetDesignedLayout(bool bHorizontal);
     const UTerArmorInfoWidget* GetShieldAppearance() const;

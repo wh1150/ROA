@@ -14,7 +14,7 @@
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "Physics/TerPhysics.h"
-#include "UI/TargetInfo/TerTargetInfoComponent.h"
+#include "UI/Viewmodel/TerTargetInfoViewModel.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "MotionWarpingComponent.h"
 #include "AI/Combat/TerAIAttackTraceComponent.h"
@@ -40,7 +40,6 @@ ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializ
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
 	// 리액션 Montage가 없으면 Stagger Ability가 FinishStagger로 리액션을 끝낸다.
 	CombatComponent->SetFinishReactionWithoutMontage(false);
-	TargetInfo = CreateDefaultSubobject<UTerTargetInfoComponent>(TEXT("TargetInfo"));
 	// 이동은 캡슐, 피격은 파생 AI에 배치한 단순 Hurtbox만 사용한다.
 	GetCapsuleComponent()->SetCollisionObjectType(TerObjectType::Enemy);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(TerTraceChannel::Combat, ECR_Ignore);
@@ -61,6 +60,53 @@ UAbilitySystemComponent* ABossBaseCharacter::GetAbilitySystemComponent() const
 bool ABossBaseCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
 	return DamageReceiverComponent && DamageReceiverComponent->ReceiveCombatHit(Request);
+}
+
+bool ABossBaseCharacter::TryGetLockOnLocation(FVector& OutLocation) const
+{
+	if (IsDead()) return false;
+	if (!LockOnSocketName.IsNone() && GetMesh()->DoesSocketExist(LockOnSocketName))
+	{
+		OutLocation = GetMesh()->GetSocketLocation(LockOnSocketName);
+		return true;
+	}
+	OutLocation = GetCapsuleComponent()->GetComponentLocation()
+		+ FVector::UpVector * GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * LockOnHeightRatio;
+	return true;
+}
+
+UTerTargetInfoViewModel* ABossBaseCharacter::CreateTargetInfoViewModel(UObject* Outer)
+{
+	if (!Outer) return nullptr;
+	TArray<UMeshComponent*> Meshes;
+	if (TargetInfoMeshes.IsEmpty())
+	{
+		Meshes.Add(GetMesh());
+	}
+	else
+	{
+		for (const FComponentReference& Reference : TargetInfoMeshes)
+		{
+			if (UMeshComponent* TargetMesh = Cast<UMeshComponent>(Reference.GetComponent(this)))
+			{
+				Meshes.AddUnique(TargetMesh);
+			}
+		}
+	}
+	if (Meshes.IsEmpty())
+	{
+		Meshes.Add(GetMesh());
+	}
+	UTerTargetInfoViewModel* ViewModel = NewObject<UTerTargetInfoViewModel>(Outer);
+	ViewModel->Initialize(this, Armor, DisplayName,
+		AbilitySystemComponent->GetNumericAttribute(UBossAttributeSet::GetHealthAttribute()),
+		AbilitySystemComponent->GetNumericAttribute(UBossAttributeSet::GetMaxHealthAttribute()), Meshes);
+	TargetInfoViewModels.RemoveAll([](const TWeakObjectPtr<UTerTargetInfoViewModel>& Entry)
+	{
+		return !Entry.IsValid();
+	});
+	TargetInfoViewModels.Add(ViewModel);
+	return ViewModel;
 }
 
 bool ABossBaseCharacter::IsDead() const
@@ -175,11 +221,15 @@ void ABossBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ABossBaseCharacter::SyncHealthHUD()
 {
-	if (TargetInfo && AbilitySystemComponent)
+	if (AbilitySystemComponent)
 	{
-		TargetInfo->SetHealth(
-			AbilitySystemComponent->GetNumericAttribute(UBossAttributeSet::GetHealthAttribute()),
-			AbilitySystemComponent->GetNumericAttribute(UBossAttributeSet::GetMaxHealthAttribute()));
+		TargetInfoViewModels.RemoveAll([](const TWeakObjectPtr<UTerTargetInfoViewModel>& Entry) { return !Entry.IsValid(); });
+		const float Current = AbilitySystemComponent->GetNumericAttribute(UBossAttributeSet::GetHealthAttribute());
+		const float Maximum = AbilitySystemComponent->GetNumericAttribute(UBossAttributeSet::GetMaxHealthAttribute());
+		for (const TWeakObjectPtr<UTerTargetInfoViewModel>& Entry : TargetInfoViewModels)
+		{
+			Entry->SetHealth(Current, Maximum);
+		}
 	}
 }
 

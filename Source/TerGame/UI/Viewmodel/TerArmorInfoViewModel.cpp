@@ -1,6 +1,8 @@
 #include "UI/Viewmodel/TerArmorInfoViewModel.h"
 
-#include "UI/TargetInfo/TerTargetInfoComponent.h"
+#include "Boss/TerBossArmorComponent.h"
+#include "Player/Component/TerLockOnComponent.h"
+#include "UI/Viewmodel/TerTargetInfoViewModel.h"
 
 // ---------------- 쉴드 아이콘 상태 ----------------
 
@@ -34,71 +36,31 @@ bool UTerArmorShieldViewModel::AdvanceDissolve(float DeltaTime, float Duration)
 
 // ---------------- Armor 표시 데이터 ----------------
 
-void UTerArmorInfoViewModel::Initialize(UTerTargetInfoComponent* Source, int32 Index,
-    const FTerTargetArmorBinding* Armor)
+void UTerArmorInfoViewModel::Initialize(UTerTargetInfoViewModel* Target,
+    const FBossArmorEntryState& State)
 {
-    SourceComponent = Source;
-    ArmorIndex = Index;
-    SetArmorData(Armor);
-}
-
-void UTerArmorInfoViewModel::SetArmorData(const FTerTargetArmorBinding* Armor)
-{
-    const FText Name = Armor ? Armor->DisplayName : FText::GetEmpty();
-    if (!DisplayName.EqualTo(Name))
+    TargetViewModel = Target;
+    UE_MVVM_SET_PROPERTY_VALUE(EntryId, State.EntryId);
+    if (!DisplayName.EqualTo(State.DisplayName))
     {
-        DisplayName = Name;
+        DisplayName = State.DisplayName;
         UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(DisplayName);
     }
-    if (!Armor)
+
+    Shields.Reset();
+    const auto AddShields = [this](ETerArmorShieldType Type, int32 Count)
     {
-        Shields.Reset();
-        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Shields);
-        return;
-    }
-    bool bListChanged = false;
-    const ETerArmorShieldType Order[] = { ETerArmorShieldType::SkillShield,
-        ETerArmorShieldType::HardShield, ETerArmorShieldType::WeakShield };
-    for (ETerArmorShieldType Type : Order)
-    {
-        int32 DesiredCount = 0;
-        for (const FTerArmorShieldValue& Value : Armor->Shields)
-        {
-            if (Value.ArmorType == Type)
-            {
-                DesiredCount += FMath::Max(0, Value.ShieldValue);
-            }
-        }
-        TArray<UTerArmorShieldViewModel*> Active;
-        for (UTerArmorShieldViewModel* Shield : Shields)
-        {
-            if (Shield->ArmorType == Type && !Shield->bBroken)
-            {
-                Active.Add(Shield);
-            }
-        }
-        for (int32 Index = DesiredCount; Index < Active.Num(); ++Index)
-        {
-            Active[Index]->BreakShield();
-        }
-        for (int32 Index = Active.Num(); Index < DesiredCount; ++Index)
+        for (int32 Index = 0; Index < FMath::Max(0, Count); ++Index)
         {
             UTerArmorShieldViewModel* Shield = NewObject<UTerArmorShieldViewModel>(this);
             Shield->Initialize(Type);
             Shields.Add(Shield);
-            bListChanged = true;
         }
-    }
-    if (bListChanged)
-    {
-        // enum 선언 순서의 역순이 요구된 Skill → Hard → Weak 순서다.
-        Shields.StableSort([](const UTerArmorShieldViewModel& A,
-            const UTerArmorShieldViewModel& B)
-        {
-            return uint8(A.ArmorType) > uint8(B.ArmorType);
-        });
-        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Shields);
-    }
+    };
+    AddShields(ETerArmorShieldType::SkillShield, State.SpecialArmor);
+    AddShields(ETerArmorShieldType::HardShield, State.StrongArmor);
+    AddShields(ETerArmorShieldType::WeakShield, State.WeakArmor);
+    UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Shields);
 }
 
 void UTerArmorInfoViewModel::AdvanceDissolve(float DeltaTime, float Duration)
@@ -116,17 +78,14 @@ void UTerArmorInfoViewModel::AdvanceDissolve(float DeltaTime, float Duration)
 
 AActor* UTerArmorInfoViewModel::GetTargetActor() const
 {
-    const UTerTargetInfoComponent* Source = SourceComponent.Get();
-    return Source ? Source->GetOwner() : nullptr;
+    const UTerTargetInfoViewModel* Target = TargetViewModel.Get();
+    return Target ? Target->GetTargetActor() : nullptr;
 }
 
 bool UTerArmorInfoViewModel::GetWorldBounds(FVector& Min, FVector& Max)
 {
-    if (UTerTargetInfoComponent* Source = SourceComponent.Get())
-    {
-        return Source->GetArmorWorldBounds(ArmorIndex, Min, Max);
-    }
-    Min = FVector::ZeroVector;
-    Max = FVector::ZeroVector;
-    return false;
+    UTerTargetInfoViewModel* Target = TargetViewModel.Get();
+    return Target && UTerLockOnComponent::CalculateArmorWorldBounds(
+        Target->GetTargetActor(), Target->GetTrackedMeshes(),
+        Target->GetArmorComponent(), EntryId, Min, Max);
 }

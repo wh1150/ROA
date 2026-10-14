@@ -5,9 +5,9 @@
 #include "UI/TargetInfo/TerArmorShieldTypes.h"
 #include "TerArmorInfoViewModel.generated.h"
 
-struct FTerTargetArmorBinding;
+struct FBossArmorEntryState;
 class AActor;
-class UTerTargetInfoComponent;
+class UTerTargetInfoViewModel;
 
 // --- 한 쉴드 아이콘의 표시 상태. UI 에셋은 View에서 선택한다.
 UCLASS(BlueprintType)
@@ -37,7 +37,7 @@ public:
     bool AdvanceDissolve(float DeltaTime, float Duration);
 };
 
-// --- TargetInfoComponent가 소유하고 Armor HUD에 주입하는 표시 모델.
+// --- TargetVM이 소유하고 Armor HUD에 주입하는 장갑 엔트리 표시 모델.
 UCLASS(BlueprintType)
 class TERGAME_API UTerArmorInfoViewModel : public UMVVMViewModelBase
 {
@@ -46,21 +46,20 @@ class TERGAME_API UTerArmorInfoViewModel : public UMVVMViewModelBase
 public:
     // --- 속성 --------------------------------------------------------------------------------------
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Armor|Data")
+    FName EntryId;
+
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Armor|Data")
     FText DisplayName;
 
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Armor|Shield")
     TArray<TObjectPtr<UTerArmorShieldViewModel>> Shields;
 
     // --- 함수 --------------------------------------------------------------------------------------
-    // --- 초기 데이터는 바로 표시하고, 이후 개수 감소만 파괴 연출로 전환한다.
-    void SetArmorData(const FTerTargetArmorBinding* Armor);
-    void Initialize(UTerTargetInfoComponent* Source, int32 Index,
-        const FTerTargetArmorBinding* Armor);
+    // --- R2에서는 VM 조립 시점의 엔트리 상태를 바로 표시한다.
+    void Initialize(UTerTargetInfoViewModel* Target,
+        const FBossArmorEntryState& State);
     // --- 깨진 아이콘만 갱신하고 디졸브가 끝난 항목을 제거한다.
     void AdvanceDissolve(float DeltaTime, float Duration);
-
-    UFUNCTION(BlueprintPure, Category = "Armor|Source")
-    UTerTargetInfoComponent* GetSourceComponent() const { return SourceComponent.Get(); }
 
     UFUNCTION(BlueprintPure, Category = "Armor|Source")
     AActor* GetTargetActor() const;
@@ -70,7 +69,5 @@ public:
 
 private:
     UPROPERTY(Transient)
-    TWeakObjectPtr<UTerTargetInfoComponent> SourceComponent;
-
-    int32 ArmorIndex = INDEX_NONE;
+    TWeakObjectPtr<UTerTargetInfoViewModel> TargetViewModel;
 };

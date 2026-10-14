@@ -5,9 +5,11 @@
 #include "TerTargetInfoViewModel.generated.h"
 
 class AActor;
+class UBossArmorComponent;
+class UMeshComponent;
 class UTerArmorInfoViewModel;
-class UTerTargetInfoComponent;
-struct FTerTargetArmorBinding;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTerTargetInfoChanged);
 
 UCLASS(BlueprintType)
 class TERGAME_API UTerTargetInfoViewModel : public UMVVMViewModelBase
@@ -36,24 +38,40 @@ public:
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Target|Armor")
     int32 WeakShieldCount = 0;
 
-    void Initialize(UTerTargetInfoComponent* Source);
+    UPROPERTY(BlueprintAssignable, Category = "Target|Events")
+    FTerTargetInfoChanged OnInfoChanged;
+
+    UPROPERTY(BlueprintAssignable, Category = "Target|Events")
+    FTerTargetInfoChanged OnArmorListChanged;
+
+    void Initialize(AActor* Target, UBossArmorComponent* Armor,
+        const FText& NewDisplayName, float NewHealth, float NewMaxHealth,
+        const TArray<UMeshComponent*>& Meshes);
     void SetDisplayName(const FText& NewName);
     void SetHealth(float NewHealth, float NewMaxHealth);
-    void SetArmorList(const TArray<FTerTargetArmorBinding>& NewArmors);
-    void SetArmorData(int32 ArmorIndex, const FTerTargetArmorBinding* Armor);
+    void RebuildArmorList();
 
     UFUNCTION(BlueprintPure, Category = "Target|Source")
-    UTerTargetInfoComponent* GetSourceComponent() const { return SourceComponent.Get(); }
-
-    UFUNCTION(BlueprintPure, Category = "Target|Source")
-    AActor* GetTargetActor() const;
+    AActor* GetTargetActor() const { return TargetActor.Get(); }
 
     UFUNCTION(BlueprintCallable, Category = "Target|Bounds")
     bool GetWorldBounds(FVector& Min, FVector& Max);
+
+    const TArray<TWeakObjectPtr<UMeshComponent>>& GetTrackedMeshes() const
+    {
+        return TrackedMeshes;
+    }
+
+    UBossArmorComponent* GetArmorComponent() const { return ArmorComponent.Get(); }
 
 private:
     void RefreshShieldCounts();
 
     UPROPERTY(Transient)
-    TWeakObjectPtr<UTerTargetInfoComponent> SourceComponent;
+    TWeakObjectPtr<AActor> TargetActor;
+
+    UPROPERTY(Transient)
+    TWeakObjectPtr<UBossArmorComponent> ArmorComponent;
+
+    TArray<TWeakObjectPtr<UMeshComponent>> TrackedMeshes;
 };
