@@ -2,6 +2,7 @@
 
 #include "AbilitySystemInterface.h"
 #include "GameplayTagContainer.h"
+#include "Camera/TerCameraComponent.h"
 #include "ModularPlayerController.h"
 #include "TerPlayerController.generated.h"
 
@@ -13,6 +14,7 @@ class UTerTargetInfoWidget;
 class UUserWidget;
 class ATerSuget;
 class UTerSugetPaintWidget;
+class UTerSugetPingWidget;
 struct FInputActionValue;
 
 /**
@@ -41,6 +43,8 @@ public:
 	void UnregisterActiveSuget(ATerSuget* Suget);
 	float GetPlayerInactivitySeconds() const;
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
+	bool IsAimingSugetPing() const { return PingCameraRequest.IsValid(); }
+	bool GetSugetPingAimHit(FHitResult& Hit) const;
 
 	UFUNCTION(BlueprintCallable, Category="Ter|Companion")
 	bool OpenSugetCustomization();
@@ -72,6 +76,19 @@ protected:
 	//~End of AController interface
 
 private:
+	void BeginSugetPingAim();
+	void EndSugetPingAim();
+	void ConfirmSugetPing();
+	FTerCameraRequestHandle PingCameraRequest;
+	TWeakObjectPtr<UTerCameraComponent> PingCamera;
+	TSet<FKey> ConsumedPingKeys;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Companion|Ping")
+	TSubclassOf<UTerCameraMode> PingCameraModeClass;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerSugetPingWidget> SugetPingWidget;
+
 	/** Designer에서 구성한 락온 HUD 루트. 내용 위젯의 수명도 함께 유지합니다. */
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> LockOnHUDRoot;

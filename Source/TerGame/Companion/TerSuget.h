@@ -112,6 +112,21 @@ public:
 
 	virtual void SetCompanionLeader(AActor* NewLeader) override;
 
+	static constexpr float PingMaximumRange = 3000.0f;
+	static constexpr float PingStructureMaximumRange = 5000.0f;
+
+	UFUNCTION(BlueprintCallable, Category="Ter|Suget|Ping")
+	bool MoveToPing(FVector Location, FVector SurfaceNormal, bool bSurfaceDestination = true);
+
+	UFUNCTION(BlueprintCallable, Category="Ter|Suget|Ping")
+	void RecallToLeader();
+
+	UFUNCTION(BlueprintPure, Category="Ter|Suget|Ping")
+	bool HasPingDestination() const { return bHasPingDestination; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Suget|Ping")
+	FVector GetPingLocation() const { return PingLocation; }
+
 	/** Apply editable appearance settings without modifying shared material assets. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Suget|Appearance")
 	void ApplyAppearance();
@@ -242,6 +257,16 @@ protected:
 	virtual float ScoreBehaviorRequest(const FTerCompanionBehaviorRequest& Request) const override;
 
 private:
+	bool bHasPingDestination = false;
+	FVector PingLocation = FVector::ZeroVector;
+	FVector PingMoveGoal = FVector::ZeroVector;
+	TArray<FVector> PingWaypoints;
+	int32 PingWaypointIndex = 0;
+	double NextPingRouteCheckAt = 0.0;
+	bool IsPingSegmentClear(const FVector& Start, const FVector& End, FHitResult& Hit) const;
+	bool BuildPingRoute(const FVector& Goal, TArray<FVector>& OutWaypoints) const;
+	void UpdatePingMovement(float DeltaSeconds);
+
 	friend struct FTerSugetStateTreeAccess;
 	friend struct FTerSugetStateTreeTestAccess;
 	UFUNCTION()

@@ -16,6 +16,17 @@
 
 struct FTerSugetStateTreeTestAccess
 {
+	static bool PingRoute(const ATerSuget& Suget, FVector Goal, TArray<FVector>& Route) { return Suget.BuildPingRoute(Goal, Route); }
+	static void CheckPingRouteNow(ATerSuget& Suget) { Suget.NextPingRouteCheckAt = 0.0; Suget.UpdatePingMovement(1.0f / 60.0f); }
+	static bool PingUsesFinalWaypoint(const ATerSuget& Suget)
+	{
+		return !Suget.PingWaypoints.IsEmpty() && Suget.PingWaypointIndex == Suget.PingWaypoints.Num() - 1;
+	}
+	static bool PingSegment(const ATerSuget& Suget, FVector Start, FVector End)
+	{
+		FHitResult Hit;
+		return Suget.IsPingSegmentClear(Start, End, Hit);
+	}
 	static void Recover(ATerSuget& Suget) { Suget.UpdateFollowStuckRecovery(); }
 	static void RecoveryController(ATerSuget& Suget, ATerPlayerController* Controller) { Suget.RegisteredLeaderController = Controller; }
 	static bool RecoverAtCamera(ATerSuget& Suget, FVector Location) { return Suget.TeleportBehindCamera(Location, FRotator::ZeroRotator); }
@@ -111,6 +122,175 @@ namespace
 		void Step(float Delta = 0.21f) { Select(); Suget->GetBehaviorStateTree()->TickBehavior(Delta); FTerSugetStateTreeTestAccess::Presentation(*Suget); }
 		bool HasState(FName Name) const { return Suget->GetBehaviorStateTree()->GetBehaviorStates().Contains(Name); }
 	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerSugetPingTest, "Ter.Suget.Ping.MoveHoldRetarget", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerSugetPingTest::RunTest(const FString& Parameters)
+{
+	FSugetTreeFixture F;
+	const FVector Ping(1000, 0, 100);
+	const FVector Goal = Ping + FVector(0, 0, 80);
+	TestFalse(TEXT("Empty normal rejects a command"), F.Suget->MoveToPing(Ping, FVector::ZeroVector));
+	TestFalse(TEXT("Invalid command does not stop follow"), F.Suget->GetBehaviorStateTree()->IsPaused());
+	TestTrue(TEXT("Surface ping accepted"), F.Suget->MoveToPing(Ping, FVector::UpVector));
+	TestTrue(TEXT("Command pauses autonomous behavior"), F.Suget->GetBehaviorStateTree()->IsPaused());
+	UTerCompanionMovementComponent* Movement = F.Suget->GetCompanionMovement();
+	F.Suget->Tick(1.0f);
+	TestTrue(TEXT("Flying bot looks at the surface ping, including pitch"),
+		FVector::DotProduct(F.Suget->GetVisualRoot()->GetForwardVector(),
+			(Ping - F.Suget->GetActorLocation()).GetSafeNormal()) > 0.99f);
+	for (int32 Frame = 0; Frame < 600 && !Movement->IsAtPreciseLocation(Goal); ++Frame)
+	{
+		F.Suget->Tick(1.0f / 60.0f);
+		Movement->TickComponent(1.0f / 60.0f, LEVELTICK_All, nullptr);
+	}
+	TestTrue(TEXT("Collision-aware flight reaches surface clearance goal"), Movement->IsAtPreciseLocation(Goal));
+	F.Leader->SetActorLocation(FVector(-2000, 0, 100));
+	F.Request(TEXT("Suget.Investigate"), TerCompanionTags::Behavior_Investigate);
+	for (int32 Frame = 0; Frame < 60; ++Frame)
+	{
+		F.Suget->Tick(1.0f / 60.0f);
+		Movement->TickComponent(1.0f / 60.0f, LEVELTICK_All, nullptr);
+	}
+	TestTrue(TEXT("Leader movement and interest cannot pull bot away"), Movement->IsAtPreciseLocation(Goal));
+	TestFalse(TEXT("Arrival clears the movement goal"), Movement->HasMoveGoal());
+	FVector LeaderEyes;
+	FRotator LeaderEyeRotation;
+	F.Leader->GetActorEyesViewPoint(LeaderEyes, LeaderEyeRotation);
+	TestTrue(TEXT("Waiting bot turns toward the character's eyes"),
+		FVector::DotProduct(F.Suget->GetVisualRoot()->GetForwardVector(),
+			(LeaderEyes - F.Suget->GetActorLocation()).GetSafeNormal()) > 0.99f);
+	TestTrue(TEXT("Ping remains after arrival"), F.Suget->HasPingDestination());
+	F.Leader->SetActorLocation(FVector(0, 0, 100));
+	const FVector NextPing(1200, 300, 100);
+	TestTrue(TEXT("New ping replaces the destination"), F.Suget->MoveToPing(NextPing, FVector::UpVector));
+	TestTrue(TEXT("Marker follows the replacement ping"), F.Suget->GetPingLocation().Equals(NextPing));
+	TestTrue(TEXT("Retarget starts movement again"), Movement->HasMoveGoal());
+	F.Suget->RecallToLeader();
+	TestFalse(TEXT("Recall removes the ping marker"), F.Suget->HasPingDestination());
+	TestFalse(TEXT("Recall resumes autonomous behavior"), F.Suget->GetBehaviorStateTree()->IsPaused());
+	TestTrue(TEXT("Recall selects the return behavior"), F.HasState(TEXT("ReturnService")));
+	F.Suget->Tick(1.0f / 60.0f);
+	TestTrue(TEXT("Recall starts flying back"), Movement->HasMoveGoal());
+	TestTrue(TEXT("A new ping can interrupt return"), F.Suget->MoveToPing(NextPing, FVector::UpVector));
+	const FVector AirPing(500, 500, 600);
+	TestTrue(TEXT("Air ping accepts no surface normal"), F.Suget->MoveToPing(AirPing, FVector::ZeroVector, false));
+	F.Suget->SetActorLocation(AirPing);
+	F.Suget->Tick(1.0f / 60.0f);
+	TestFalse(TEXT("Air ping arrives without surface clearance"), Movement->HasMoveGoal());
+	TestTrue(TEXT("Distant air ping is clamped"), F.Suget->MoveToPing(FVector(10000, 0, 100), FVector::ZeroVector, false));
+	const FVector Boundary(3000, 0, 100);
+	TestTrue(TEXT("Clamped marker is exactly 30m from the leader"), F.Suget->GetPingLocation().Equals(Boundary));
+	F.Suget->SetActorLocation(Boundary);
+	F.Suget->Tick(1.0f / 60.0f);
+	TestFalse(TEXT("Boundary destination has no extra clearance offset"), Movement->HasMoveGoal());
+	const FVector DistantSurface(4500, 0, 100);
+	TestTrue(TEXT("Surface ping beyond 30m is accepted"), F.Suget->MoveToPing(DistantSurface, FVector::UpVector));
+	TestTrue(TEXT("Surface ping stays on the structure instead of the 30m sphere"), F.Suget->GetPingLocation().Equals(DistantSurface));
+	F.Suget->SetActorLocation(DistantSurface + FVector(0, 0, 80));
+	F.Suget->Tick(1.0f / 60.0f);
+	TestFalse(TEXT("Distant surface destination retains clearance above the structure"), Movement->HasMoveGoal());
+	F.Suget->SetCompanionLeader(nullptr);
+	TestFalse(TEXT("Leader removal clears the command"), F.Suget->HasPingDestination());
+	TestFalse(TEXT("Leader removal resumes behavior"), F.Suget->GetBehaviorStateTree()->IsPaused());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerSugetPingRouteTest, "Ter.Suget.Ping.ObstacleRoute", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerSugetPingRouteTest::RunTest(const FString& Parameters)
+{
+	FSugetTreeFixture F;
+	const FVector Start(-500, 0, 200);
+	const FVector Goal(500, 0, 200);
+	F.Suget->SetActorLocation(Start);
+	TArray<FVector> Route;
+	TestTrue(TEXT("Open air has a direct route"), FTerSugetStateTreeTestAccess::PingRoute(*F.Suget, Goal, Route));
+	TestEqual(TEXT("Open air needs only the destination"), Route.Num(), 1);
+	AActor* Wall = F.World->SpawnActor<AActor>();
+	UBoxComponent* Box = NewObject<UBoxComponent>(Wall);
+	Wall->SetRootComponent(Box);
+	Box->SetBoxExtent(FVector(30, 250, 250));
+	Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Box->SetCollisionResponseToAllChannels(ECR_Block);
+	Box->RegisterComponent();
+	Wall->SetActorLocation(FVector(0, 0, 200));
+	TestFalse(TEXT("Wall blocks the direct flight"), FTerSugetStateTreeTestAccess::PingSegment(*F.Suget, Start, Goal));
+	TestTrue(TEXT("Flight planner finds a route around the wall"), FTerSugetStateTreeTestAccess::PingRoute(*F.Suget, Goal, Route));
+	TestTrue(TEXT("Obstacle route contains a detour"), Route.Num() > 1);
+	FVector Previous = Start;
+	for (const FVector& Point : Route)
+	{
+		TestTrue(TEXT("Every planned segment clears the flying body"), FTerSugetStateTreeTestAccess::PingSegment(*F.Suget, Previous, Point));
+		Previous = Point;
+	}
+	TestTrue(TEXT("Detour still ends at the original ping"), Previous.Equals(Goal));
+	AActor* SecondWall = F.World->SpawnActor<AActor>();
+	UBoxComponent* SecondBox = NewObject<UBoxComponent>(SecondWall);
+	SecondWall->SetRootComponent(SecondBox);
+	SecondBox->SetBoxExtent(FVector(30, 250, 250));
+	SecondBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	SecondBox->SetCollisionResponseToAllChannels(ECR_Block);
+	SecondBox->RegisterComponent();
+	SecondWall->SetActorLocation(FVector(250, -150, 200));
+	TestTrue(TEXT("Planner handles a second wall on the route"), FTerSugetStateTreeTestAccess::PingRoute(*F.Suget, Goal, Route));
+	Previous = Start;
+	for (const FVector& Point : Route)
+	{
+		TestTrue(TEXT("Multi-obstacle route clears both walls"), FTerSugetStateTreeTestAccess::PingSegment(*F.Suget, Previous, Point));
+		Previous = Point;
+	}
+	TestTrue(TEXT("Ping accepts the obstacle route"), F.Suget->MoveToPing(Goal, FVector::ZeroVector, false));
+	UTerCompanionMovementComponent* Movement = F.Suget->GetCompanionMovement();
+	for (int32 Frame = 0; Frame < 900 && !Movement->IsAtPreciseLocation(Goal); ++Frame)
+	{
+		F.Suget->Tick(1.0f / 60.0f);
+		Movement->TickComponent(1.0f / 60.0f, LEVELTICK_All, nullptr);
+	}
+	TestTrue(TEXT("Bot follows the detour and reaches the ping"), Movement->IsAtPreciseLocation(Goal));
+	const FVector PreviousPing = F.Suget->GetPingLocation();
+	TestFalse(TEXT("A destination inside solid geometry is rejected"), F.Suget->MoveToPing(Wall->GetActorLocation(), FVector::ZeroVector, false));
+	TestTrue(TEXT("Rejected destination preserves the previous command"), F.Suget->GetPingLocation().Equals(PreviousPing));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerSugetPingShortRouteTest, "Ter.Suget.Ping.NearbyEdgesAndShortcut", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerSugetPingShortRouteTest::RunTest(const FString& Parameters)
+{
+	FSugetTreeFixture F;
+	const FVector Start(-100, 0, 200);
+	const FVector Goal(100, 0, 200);
+	F.Suget->SetActorLocation(Start);
+	AActor* Wall = F.World->SpawnActor<AActor>();
+	UBoxComponent* Box = NewObject<UBoxComponent>(Wall);
+	Wall->SetRootComponent(Box);
+	Box->SetBoxExtent(FVector(20, 2000, 100));
+	Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Box->SetCollisionResponseToAllChannels(ECR_Block);
+	Box->RegisterComponent();
+	Wall->SetActorLocation(FVector(0, 0, 200));
+	TArray<FVector> Route;
+	TestTrue(TEXT("Wide low wall has a nearby route"), FTerSugetStateTreeTestAccess::PingRoute(*F.Suget, Goal, Route));
+	FVector Previous = Start;
+	float Length = 0.0f;
+	for (const FVector& Point : Route)
+	{
+		Length += FVector::Dist(Previous, Point);
+		TestTrue(TEXT("Nearby route clears the flying body"), FTerSugetStateTreeTestAccess::PingSegment(*F.Suget, Previous, Point));
+		TestTrue(TEXT("Route does not visit the far ends of the wide wall"), FMath::Abs(Point.Y) < 300.0f);
+		Previous = Point;
+	}
+	TestTrue(TEXT("Wide wall detour stays below 6m instead of exceeding 40m"), Length < 600.0f);
+	TestTrue(TEXT("Nearby route reaches the original goal"), Previous.Equals(Goal));
+	TestTrue(TEXT("Ping accepts the nearby route"), F.Suget->MoveToPing(Goal, FVector::ZeroVector, false));
+	FTerSugetStateTreeTestAccess::CheckPingRouteNow(*F.Suget);
+	TestFalse(TEXT("Shortcut cannot pass through the wall"), FTerSugetStateTreeTestAccess::PingUsesFinalWaypoint(*F.Suget));
+	Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FTerSugetStateTreeTestAccess::CheckPingRouteNow(*F.Suget);
+	TestTrue(TEXT("Opening the path skips obsolete waypoints immediately"), FTerSugetStateTreeTestAccess::PingUsesFinalWaypoint(*F.Suget));
+	F.Suget->SetActorLocation(Goal);
+	F.Suget->Tick(1.0f / 60.0f);
+	TestFalse(TEXT("Shortcut still stops at the final destination"), F.Suget->GetCompanionMovement()->HasMoveGoal());
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerSugetTreeArbitrationTest, "Ter.Suget.StateTree.Arbitration", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

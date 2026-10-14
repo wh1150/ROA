@@ -159,6 +159,14 @@ void ATerSuget::SetCompanionLeader(AActor* NewLeader)
 {
 	if (NewLeader != GetCompanionLeader())
 	{
+		if (bHasPingDestination)
+		{
+			bHasPingDestination = false;
+			PingWaypoints.Reset();
+			GetCompanionMovement()->ClearMoveGoal();
+			GetCompanionMovement()->StopMovementImmediately();
+			BehaviorStateTree->ResumeLogic(TEXT("Ping leader changed"));
+		}
 		bHasLastSeenLeaderLocation = false;
 		bLeaderVisible = false;
 		bReturningViaLastSeenLocation = false;
@@ -266,10 +274,13 @@ void ATerSuget::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ATerSuget::Tick(float DeltaSeconds)
 {
-	UpdateIdlePlayRequest();
-	UpdateInterestSight(DeltaSeconds);
+	if (!bHasPingDestination)
+	{
+		UpdateIdlePlayRequest();
+		UpdateInterestSight(DeltaSeconds);
+	}
 	Super::Tick(DeltaSeconds);
-	BehaviorStateTree->SelectBehavior();
+	if (!bHasPingDestination) BehaviorStateTree->SelectBehavior();
 	if (HitReactionUntil > 0.0)
 	{
 		UpdateHitDodge(DeltaSeconds);
@@ -300,6 +311,13 @@ void ATerSuget::Tick(float DeltaSeconds)
 			SugetMesh->PlayAnimation(GetInterestAnimation(), true);
 		}
 	}
+	if (bHasPingDestination)
+	{
+		SetPresentationState(ETerSugetPresentationState::Idle);
+		UpdatePingMovement(DeltaSeconds);
+		UpdatePlayerCollision();
+		return;
+	}
 	BehaviorStateTree->TickBehavior(DeltaSeconds);
 	UpdateFollowStuckRecovery();
 	UpdatePlayerCollision();
@@ -307,6 +325,266 @@ void ATerSuget::Tick(float DeltaSeconds)
 	UpdateStatePresentation();
 	UpdateExcitedNotes(DeltaSeconds);
 	UpdateIdleDialogue();
+}
+
+bool ATerSuget::MoveToPing(FVector Location, FVector SurfaceNormal, bool bSurfaceDestination)
+{
+	if (!GetWorld() || !IsValid(GetCompanionLeader()) || Location.ContainsNaN() || SurfaceNormal.ContainsNaN() ||
+		(bSurfaceDestination && SurfaceNormal.IsNearlyZero()) || (!bHasPingDestination && BehaviorStateTree->IsPaused())) return false;
+	const float Radius = CollisionComponent->GetScaledSphereRadius();
+	FVector Goal = bSurfaceDestination
+		? Location + SurfaceNormal.GetSafeNormal() * FMath::Max(80.0f, Radius + 10.0f) : Location;
+	// Surface pings use the separate 50m aim trace; only air pings are constrained to 30m.
+	const FVector LeaderLocation = GetCompanionLeader()->GetActorLocation();
+	const FVector Offset = Goal - LeaderLocation;
+	if (!bSurfaceDestination && Offset.SizeSquared() > FMath::Square(PingMaximumRange))
+	{
+		Goal = LeaderLocation + Offset.GetSafeNormal() * PingMaximumRange;
+		Location = Goal;
+	}
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(SugetPingDestination), false, this);
+	Params.AddIgnoredActor(GetCompanionLeader());
+	if (GetWorld()->OverlapBlockingTestByProfile(Goal, FQuat::Identity, CollisionComponent->GetCollisionProfileName(),
+		FCollisionShape::MakeSphere(Radius), Params)) return false;
+	TArray<FVector> Route;
+	if (!BuildPingRoute(Goal, Route)) return false;
+	if (!bHasPingDestination)
+	{
+		BehaviorStateTree->PauseLogic(TEXT("Player ping command"));
+		StopIdlePlay();
+		ClearExcitedNotes();
+		// Remove the old follow hover offset before the command takes over the visual.
+		GetVisualRoot()->SetRelativeLocation(DefaultVisualRelativeLocation);
+		FollowHoverWeight = 0.0f;
+	}
+	bHasPingDestination = true;
+	PingLocation = Location;
+	PingMoveGoal = Goal;
+	PingWaypoints = MoveTemp(Route);
+	PingWaypointIndex = 0;
+	NextPingRouteCheckAt = GetWorld()->GetTimeSeconds() + 0.25;
+	GetCompanionMovement()->ResetBlockedMoveTime();
+	SetPresentationState(ETerSugetPresentationState::Idle);
+	UpdatePingMovement(0.0f);
+	return true;
+}
+
+void ATerSuget::RecallToLeader()
+{
+	if (!IsValid(GetCompanionLeader())) return;
+	if (bHasPingDestination)
+	{
+		bHasPingDestination = false;
+		PingWaypoints.Reset();
+		BehaviorStateTree->ResumeLogic(TEXT("Player recalled Suget"));
+	}
+	GetCompanionMovement()->ClearMoveGoal();
+	GetCompanionMovement()->StopMovementImmediately();
+	StopIdlePlay();
+	RemoveBehaviorRequest(TerSugetRequestIds::IdlePlay);
+	RemoveBehaviorRequest(TerSugetRequestIds::Investigate);
+	RemoveBehaviorRequest(TerSugetRequestIds::Startled);
+	RemoveBehaviorRequest(TerSugetRequestIds::CatchUp);
+	StartledReadyAt = -1.0;
+	DistractionReadyAt = -1.0;
+	bDistractionTimerActive = false;
+	// An explicit recall returns to the character's current follow point.
+	bReturningViaLastSeenLocation = false;
+	FollowArrivalPhase = EFollowArrivalPhase::None;
+	FTerCompanionBehaviorRequest ReturnRequest;
+	ReturnRequest.RequestId = TerSugetRequestIds::ReturnToOwner;
+	ReturnRequest.BehaviorTag = TerCompanionTags::Behavior_ReturnToOwner;
+	ReturnRequest.TargetActor = GetCompanionLeader();
+	SubmitBehaviorRequest(ReturnRequest);
+	BehaviorStateTree->SelectBehavior();
+}
+
+bool ATerSuget::IsPingSegmentClear(const FVector& Start, const FVector& End, FHitResult& Hit) const
+{
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(SugetPingRoute), false, this);
+	Params.AddIgnoredActor(GetCompanionLeader());
+	return !GetWorld()->SweepSingleByProfile(Hit, Start, End, FQuat::Identity,
+		CollisionComponent->GetCollisionProfileName(),
+		FCollisionShape::MakeSphere(CollisionComponent->GetScaledSphereRadius()), Params);
+}
+
+bool ATerSuget::BuildPingRoute(const FVector& Goal, TArray<FVector>& OutWaypoints) const
+{
+	OutWaypoints.Reset();
+	const FVector Start = GetActorLocation();
+	FHitResult DirectHit;
+	if (IsPingSegmentClear(Start, Goal, DirectHit))
+	{
+		OutWaypoints.Add(Goal);
+		return true;
+	}
+	// Expand a visibility graph around blocking components. Every edge uses the flying body's sweep.
+	constexpr int32 MaximumNodes = 128;
+	constexpr int32 MaximumPasses = 8;
+	TArray<FVector> Nodes = {Start, Goal};
+	TArray<FVector> BestRoute;
+	float BestDistance = BIG_NUMBER;
+	TMap<uint64, float> Edges;
+	TSet<TWeakObjectPtr<UPrimitiveComponent>> Expanded;
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> Blockers;
+	Blockers.Add(DirectHit.GetComponent());
+	const float Clearance = CollisionComponent->GetScaledSphereRadius() + 15.0f;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(SugetPingRouteNode), false, this);
+	Params.AddIgnoredActor(GetCompanionLeader());
+	const auto AddNode = [&](const FVector& Point)
+	{
+		if (Nodes.Num() >= MaximumNodes) return;
+		for (const FVector& Existing : Nodes) if (Existing.Equals(Point, 1.0f)) return;
+		if (!GetWorld()->OverlapBlockingTestByProfile(Point, FQuat::Identity,
+			CollisionComponent->GetCollisionProfileName(), FCollisionShape::MakeSphere(Clearance), Params))
+		{
+			Nodes.Add(Point);
+		}
+	};
+	for (int32 Pass = 0; Pass < MaximumPasses; ++Pass)
+	{
+		const int32 PreviousNodeCount = Nodes.Num();
+		for (const TWeakObjectPtr<UPrimitiveComponent>& WeakBlocker : Blockers)
+		{
+			UPrimitiveComponent* Component = WeakBlocker.Get();
+			if (!Component || Expanded.Contains(WeakBlocker)) continue;
+			Expanded.Add(WeakBlocker);
+			const FVector Center = Component->Bounds.Origin;
+			const FVector Extent = Component->Bounds.BoxExtent + FVector(Clearance);
+			// Nearby face/edge points allow short overflights without visiting distant box corners.
+			for (const FVector& Anchor : {Start, Goal})
+			{
+				const FVector Near(
+					FMath::Clamp(Anchor.X, Center.X - Extent.X, Center.X + Extent.X),
+					FMath::Clamp(Anchor.Y, Center.Y - Extent.Y, Center.Y + Extent.Y),
+					FMath::Clamp(Anchor.Z, Center.Z - Extent.Z, Center.Z + Extent.Z));
+				for (int32 Side : {-1, 1})
+				{
+					AddNode(FVector(Near.X, Near.Y, Center.Z + Side * Extent.Z));
+					AddNode(FVector(Center.X + Side * Extent.X, Near.Y, Near.Z));
+					AddNode(FVector(Near.X, Center.Y + Side * Extent.Y, Near.Z));
+				}
+			}
+			for (int32 X : {-1, 1})
+			{
+				for (int32 Y : {-1, 1})
+				{
+					for (double Z : {Center.Z - Extent.Z, Center.Z + Extent.Z, Start.Z, Goal.Z})
+					{
+						AddNode(FVector(Center.X + X * Extent.X, Center.Y + Y * Extent.Y, Z));
+					}
+				}
+			}
+			AddNode(Center + FVector(0.0f, 0.0f, Extent.Z));
+		}
+		Blockers.Reset();
+		if (Nodes.Num() == PreviousNodeCount) break;
+		TArray<float> Distances;
+		TArray<int32> Previous;
+		TArray<bool> Visited;
+		Distances.Init(BIG_NUMBER, Nodes.Num());
+		Previous.Init(INDEX_NONE, Nodes.Num());
+		Visited.Init(false, Nodes.Num());
+		Distances[0] = 0.0f;
+		for (int32 Step = 0; Step < Nodes.Num(); ++Step)
+		{
+			int32 Nearest = INDEX_NONE;
+			for (int32 Index = 0; Index < Nodes.Num(); ++Index)
+			{
+				if (!Visited[Index] && Distances[Index] < BIG_NUMBER &&
+					(Nearest == INDEX_NONE || Distances[Index] < Distances[Nearest])) Nearest = Index;
+			}
+			if (Nearest == INDEX_NONE) break;
+			if (Nearest == 1)
+			{
+				if (Distances[1] < BestDistance)
+				{
+					BestDistance = Distances[1];
+					BestRoute.Reset();
+					for (int32 Index = 1; Index != 0; Index = Previous[Index]) BestRoute.Add(Nodes[Index]);
+					for (int32 A = 0, B = BestRoute.Num() - 1; A < B; ++A, --B) BestRoute.Swap(A, B);
+				}
+				// Expand newly discovered blockers before settling for the first feasible route.
+				break;
+			}
+			Visited[Nearest] = true;
+			for (int32 Index = 0; Index < Nodes.Num(); ++Index)
+			{
+				if (Visited[Index]) continue;
+				const uint64 Key = (static_cast<uint64>(FMath::Min(Nearest, Index)) << 32) |
+					static_cast<uint64>(FMath::Max(Nearest, Index));
+				float* Cost = Edges.Find(Key);
+				if (!Cost)
+				{
+					FHitResult Hit;
+					const bool bClear = IsPingSegmentClear(Nodes[Nearest], Nodes[Index], Hit);
+					Cost = &Edges.Add(Key, bClear ? static_cast<float>(FVector::Dist(Nodes[Nearest], Nodes[Index])) : BIG_NUMBER);
+					if (!bClear && Hit.GetComponent()) Blockers.AddUnique(Hit.GetComponent());
+				}
+				const float Distance = Distances[Nearest] + *Cost;
+				if (Distance < Distances[Index])
+				{
+					Distances[Index] = Distance;
+					Previous[Index] = Nearest;
+				}
+			}
+		}
+	}
+	OutWaypoints = MoveTemp(BestRoute);
+	return !OutWaypoints.IsEmpty();
+}
+
+void ATerSuget::UpdatePingMovement(float DeltaSeconds)
+{
+	UTerCompanionMovementComponent* Movement = GetCompanionMovement();
+	Movement->MaxSpeed = CatchUpSpeed;
+	if (PingWaypoints.IsValidIndex(PingWaypointIndex) &&
+		Movement->IsAtPreciseLocation(PingWaypoints[PingWaypointIndex])) ++PingWaypointIndex;
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!Movement->IsAtPreciseLocation(PingMoveGoal) && Now >= NextPingRouteCheckAt)
+	{
+		FHitResult Hit;
+		// Skip obsolete detours as soon as a later waypoint (including the goal) is reachable.
+		for (int32 Index = PingWaypoints.Num() - 1; Index > PingWaypointIndex; --Index)
+		{
+			if (IsPingSegmentClear(GetActorLocation(), PingWaypoints[Index], Hit))
+			{
+				PingWaypointIndex = Index;
+				break;
+			}
+		}
+		if (!PingWaypoints.IsValidIndex(PingWaypointIndex) ||
+			!IsPingSegmentClear(GetActorLocation(), PingWaypoints[PingWaypointIndex], Hit) ||
+			Movement->GetBlockedMoveSeconds() >= 0.5f)
+		{
+			BuildPingRoute(PingMoveGoal, PingWaypoints);
+			PingWaypointIndex = 0;
+			Movement->ClearMoveGoal();
+			Movement->StopMovementImmediately();
+		}
+		NextPingRouteCheckAt = Now + (PingWaypoints.IsValidIndex(PingWaypointIndex) ? 0.25 : 1.0);
+	}
+	if (PingWaypoints.IsValidIndex(PingWaypointIndex))
+		Movement->SetPreciseMoveGoal(PingWaypoints[PingWaypointIndex], 5.0f);
+	else
+	{
+		Movement->ClearMoveGoal();
+		Movement->StopMovementImmediately();
+	}
+	const FVector Direction = PingWaypoints.IsValidIndex(PingWaypointIndex)
+		? PingWaypoints[PingWaypointIndex] - GetActorLocation() : FVector::ZeroVector;
+	if (!Direction.IsNearlyZero(1.0f))
+	{
+		const FRotator Rotation(0.0f, Direction.Rotation().Yaw, 0.0f);
+		SetActorRotation(FMath::RInterpTo(GetActorRotation(), Rotation, DeltaSeconds, 6.0f));
+	}
+	if (Movement->IsAtPreciseLocation(PingMoveGoal))
+	{
+		Movement->ClearMoveGoal();
+		Movement->StopMovementImmediately();
+	}
+	UpdateCoverPresentation(DeltaSeconds, false);
+	// Keep the StateTree paused after arrival so neither follow nor interest can reclaim the goal.
 }
 
 void ATerSuget::UpdateFollowStuckRecovery()
@@ -1190,7 +1468,7 @@ void ATerSuget::HandleActiveBehaviorChanged(const FTerCompanionBehaviorRequest& 
 
 bool ATerSuget::CanNoticeInterestSource() const
 {
-	return !bEncounterActive && IsValid(GetCompanionLeader()) &&
+	return !bHasPingDestination && !bEncounterActive && IsValid(GetCompanionLeader()) &&
 		FVector::DistSquared(GetActorLocation(), GetCompanionLeader()->GetActorLocation()) <= FMath::Square(600.0f);
 }
 
@@ -1718,7 +1996,16 @@ void ATerSuget::UpdateCoverPresentation(float DeltaSeconds, bool bShouldPeek)
 	{
 		StartledLookTarget = GetCompanionLeader();
 	}
-	if (IsValid(StartledLookTarget))
+	if (bHasPingDestination)
+	{
+		const bool bArrived = Movement && Movement->IsAtPreciseLocation(PingMoveGoal);
+		const FVector LookLocation = bArrived && IsValid(GetCompanionLeader()) ? LeaderLookLocation : PingLocation;
+		const FRotator LocalLookRotation = GetActorTransform()
+			.InverseTransformVectorNoScale(LookLocation - GetActorLocation()).Rotation();
+		TargetRotation.Yaw += LocalLookRotation.Yaw;
+		TargetRotation.Pitch += LocalLookRotation.Pitch;
+	}
+	else if (IsValid(StartledLookTarget))
 	{
 		const FVector LookLocation = StartledLookTarget == GetCompanionLeader()
 			? LeaderLookLocation : StartledLookTarget->GetActorLocation();
@@ -1807,7 +2094,7 @@ void ATerSuget::UpdateCoverPresentation(float DeltaSeconds, bool bShouldPeek)
 		}
 	}
 
-	const bool bTimedIdleRotation = GetActiveBehaviorTag() == TerCompanionTags::Behavior_IdlePlay &&
+	const bool bTimedIdleRotation = !bHasPingDestination && GetActiveBehaviorTag() == TerCompanionTags::Behavior_IdlePlay &&
 		(IdleBumpStage == EIdleBumpStage::GlanceTurn || IdleBumpStage == EIdleBumpStage::GlanceHold ||
 			IdleBumpStage == EIdleBumpStage::ReturnFront);
 	const FQuat SmoothedRotation = bTimedIdleRotation ? TargetRotation.Quaternion()
