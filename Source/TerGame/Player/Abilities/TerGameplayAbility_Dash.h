@@ -6,6 +6,7 @@
 
 class UAnimInstance;
 class UTerCharacterMovementComponent;
+class UTerPlayerCombatComponent;
 
 UCLASS()
 class TERGAME_API UTerGameplayAbility_Dash : public UTerGameplayAbility
@@ -35,6 +36,7 @@ private:
 	void BroadcastDashState(bool bStarted);
 
 	TWeakObjectPtr<UTerCharacterMovementComponent> ActiveMovement;
+	TWeakObjectPtr<UTerPlayerCombatComponent> ActiveCombat;
 	TWeakObjectPtr<UAnimInstance> DashAnimInstance;
 	TEnumAsByte<ERootMotionMode::Type> PreviousRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
 };

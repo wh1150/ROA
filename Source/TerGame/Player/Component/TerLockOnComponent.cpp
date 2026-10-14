@@ -1,6 +1,6 @@
 #include "Player/Component/TerLockOnComponent.h"
 
-#include "Camera/TerCameraMode_LockOn.h"
+#include "Camera/Mode/TerCameraMode_LockOn.h"
 #include "Combat/Component/TerCombatComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "EngineUtils.h"
@@ -40,7 +40,8 @@ bool UTerLockOnComponent::StartLockOn()
 	if (UTerCameraComponent* CameraComponent = UTerCameraComponent::FindCameraComponent(GetOwner()))
 	{
 		CameraComponent->RemoveCameraRequest(LockOnCameraRequest);
-		LockOnCameraRequest = CameraComponent->PushCameraRequest(LockOnCameraModeClass, FGameplayTag(), LockOnCameraPriority);
+		LockOnCameraRequest = CameraComponent->PushCameraRequest(
+			LockOnCameraModeClass, FGameplayTag(), ETerCameraRequestPriority::LockOn);
 	}
 
 	OffScreenTime = 0.0f;

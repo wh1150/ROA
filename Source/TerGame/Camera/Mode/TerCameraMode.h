@@ -71,6 +71,14 @@ public:
 protected:
 	virtual FVector GetPivotLocation() const;
 	virtual FRotator GetPivotRotation() const;
+	FVector ResolveCameraCollision(
+		const FVector& SweepStart,
+		const FVector& DesiredLocation,
+		float DeltaTime,
+		bool bCollisionEnabled,
+		float SweepRadius,
+		float RecoveryInterpSpeed,
+		const AActor* AdditionalIgnoredActor = nullptr);
 
 	virtual void UpdateView(float DeltaTime);
 	virtual void UpdateBlending(float DeltaTime);
@@ -103,6 +111,8 @@ protected:
 	/** If true, skips interpolation for one update and snaps to the ideal view. */
 	UPROPERTY(Transient)
 	uint32 bResetInterpolation : 1;
+
+	float CollisionDistanceAlpha = 1.0f;
 };
 
 /** Weighted stack of camera modes (ported from Lyra's ULyraCameraModeStack). */

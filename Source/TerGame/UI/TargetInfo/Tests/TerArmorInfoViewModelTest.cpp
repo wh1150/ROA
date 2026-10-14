@@ -1,7 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
-#include "UI/TargetInfo/TerArmorInfoViewModel.h"
+#include "UI/Viewmodel/TerArmorInfoViewModel.h"
 #include "UI/TargetInfo/TerTargetInfoComponent.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerArmorShieldTest, "Ter.UI.TargetInfo.ArmorShields",

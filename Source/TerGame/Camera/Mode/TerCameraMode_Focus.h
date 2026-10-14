@@ -1,0 +1,139 @@
+#pragma once
+
+#include "Camera/Mode/TerCameraMode.h"
+#include "GameplayTagContainer.h"
+#include "TerCameraMode_Focus.generated.h"
+
+class AActor;
+
+/** Selects how a Focus profile resolves the point that the camera orbits and looks at. */
+UENUM(BlueprintType)
+enum class ETerFocusPointSource : uint8
+{
+	LocalOffset,
+	Socket
+};
+
+/** Camera placement for one target-focused orbit profile. */
+USTRUCT(BlueprintType)
+struct FTerFocusCameraProfile
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus")
+	ETerFocusPointSource FocusPointSource = ETerFocusPointSource::LocalOffset;
+
+	/** Socket on the target actor. Missing sockets fall back to TargetLocalOffset. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus", meta=(EditCondition="FocusPointSource == ETerFocusPointSource::Socket", EditConditionHides))
+	FName TargetSocketName;
+
+	/** Target-local point used by LocalOffset and as the fallback for a missing socket. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus", meta=(Units="cm"))
+	FVector TargetLocalOffset = FVector::ZeroVector;
+
+	/** Yaw of the target-to-camera orbit direction, relative to the target yaw captured for the request. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus", meta=(Units="deg"))
+	float OrbitYaw = 180.0f;
+
+	/** Pitch of the target-to-camera orbit direction. Positive values place the camera above the target. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus", meta=(UIMin="-89.9", UIMax="89.9", ClampMin="-89.9", ClampMax="89.9", Units="deg"))
+	float OrbitPitch = 0.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus", meta=(ClampMin="0.0", Units="cm"))
+	float OrbitDistance = 300.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus", meta=(UIMin="5.0", UIMax="170", ClampMin="5.0", ClampMax="170.0"))
+	float FieldOfView = TER_CAMERA_DEFAULT_FOV;
+
+	/** Time to blend into this profile from the previous profile of the same mode. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus", meta=(ClampMin="0.0", Units="s"))
+	float BlendTime = 0.4f;
+
+	/** World-space socket follow speed. Zero disables lag. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus", meta=(EditCondition="FocusPointSource == ETerFocusPointSource::Socket", EditConditionHides, ClampMin="0.0"))
+	float SocketLocationLagSpeed = 12.0f;
+
+	/** Enables a focus-point-to-camera collision sweep for this profile. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus|Collision")
+	bool bEnableCollision = false;
+
+	static FTerFocusCameraProfile Lerp(const FTerFocusCameraProfile& A, const FTerFocusCameraProfile& B, float Alpha);
+};
+
+/**
+ * Target-focused orbit camera. The winning request supplies only actor context; authored profiles
+ * own all camera placement values. Profile changes blend inside the mode, while mode changes blend
+ * through the camera stack.
+ */
+UCLASS(Blueprintable)
+class TERGAME_API UTerCameraMode_Focus : public UTerCameraMode
+{
+	GENERATED_BODY()
+
+public:
+	UTerCameraMode_Focus();
+
+	virtual void OnActivation() override;
+
+protected:
+	virtual void UpdateView(float DeltaTime) override;
+
+	/** Profile used when the request carries no tag or an unknown tag. */
+	UPROPERTY(EditDefaultsOnly, Category="Focus")
+	FTerFocusCameraProfile DefaultProfile;
+
+	/** Profiles selected by the winning camera request's profile tag. */
+	UPROPERTY(EditDefaultsOnly, Category="Focus", meta=(Categories="Ter.Camera.Profile"))
+	TMap<FGameplayTag, FTerFocusCameraProfile> Profiles;
+
+	/** Radius of the focus-point-to-camera ECC_Camera sphere sweep. */
+	UPROPERTY(EditDefaultsOnly, Category="Focus|Collision", meta=(ClampMin="0.1", Units="cm"))
+	float CollisionSweepRadius = 12.0f;
+
+	/** Speed used only while the camera recovers outward after an obstruction clears. Zero snaps. */
+	UPROPERTY(EditDefaultsOnly, Category="Focus|Collision", meta=(ClampMin="0.0"))
+	float CollisionRecoveryInterpSpeed = 6.67f;
+
+private:
+	enum class ERequestContextChange : uint8
+	{
+		None,
+		Initialized,
+		TargetChanged,
+		RequestIdChanged
+	};
+
+	struct FRequestContext
+	{
+		int32 Id = INDEX_NONE;
+		FGameplayTag ProfileTag;
+		TWeakObjectPtr<AActor> TargetActor;
+		TWeakObjectPtr<AActor> AnchorActor;
+		bool bTargetWasProvided = false;
+	};
+
+	ERequestContextChange UpdateRequestContext();
+	AActor* ResolveFocusTarget() const;
+	FVector ResolveProfileFocusPoint(const FTerFocusCameraProfile& Profile, AActor* FocusTarget, float DeltaTime);
+	bool TryResolveSocketLocation(const AActor* FocusTarget, FName SocketName, FVector& OutLocation) const;
+	const FTerFocusCameraProfile& ResolveProfile(const FGameplayTag& ProfileTag) const;
+	void CaptureControlRotation();
+
+	FRequestContext RequestContext;
+	bool bRequestContextInitialized = false;
+	float CapturedTargetYaw = 0.0f;
+	FRotator CapturedControlRotation = FRotator::ZeroRotator;
+
+	FTerFocusCameraProfile CurrentProfile;
+	FTerFocusCameraProfile BlendFromProfile;
+	FGameplayTag ActiveProfileTag;
+	float ProfileBlendAlpha = 1.0f;
+	bool bProfileInitialized = false;
+
+	FVector CurrentFocusPoint = FVector::ZeroVector;
+	FVector BlendFromFocusPoint = FVector::ZeroVector;
+	bool bFocusPointInitialized = false;
+
+	FVector LaggedSocketWorldLocation = FVector::ZeroVector;
+	bool bSocketLagInitialized = false;
+};

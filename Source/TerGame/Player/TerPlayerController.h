@@ -25,6 +25,8 @@ class TERGAME_API ATerPlayerController : public AModularPlayerController, public
 
 public:
 	ATerPlayerController(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	using AModularPlayerController::SetCinematicMode;
+	virtual void SetCinematicMode(bool bInCinematicMode, bool bAffectsMovement, bool bAffectsTurning) override;
 
 	//~IAbilitySystemInterface
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;

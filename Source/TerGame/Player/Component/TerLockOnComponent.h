@@ -76,9 +76,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn")
 	TSubclassOf<UTerCameraMode> LockOnCameraModeClass;
 
-	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn")
-	int32 LockOnCameraPriority = 100;
-
 	/** Maximum distance to acquire or switch to a target. */
 	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn", meta=(ClampMin="0.0", Units="cm"))
 	float SearchRadius = 1500.0f;
