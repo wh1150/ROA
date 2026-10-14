@@ -3,7 +3,8 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
 #include "Player/Component/TerLockOnComponent.h"
-#include "UI/TargetInfo/TerTargetInfoComponent.h"
+#include "Boss/Crunch/TerCrunchBossCharacter.h"
+#include "Components/CapsuleComponent.h"
 #include "UI/TargetInfo/TerTargetInfoMessages.h"
 #include "UI/TargetInfo/TerTargetInfoWidget.h"
 #include "UI/TargetInfo/TerArmorInfoWidget.h"
@@ -20,9 +21,10 @@ bool FTerLockOnEntryTest::RunTest(const FString& Parameters)
     AActor* Second = World->SpawnActor<AActor>();
     UTerLockOnComponent* Owner = NewObject<UTerLockOnComponent>();
     UTerLockOnComponent* OtherOwner = NewObject<UTerLockOnComponent>();
-    UTerTargetInfoComponent* Info = NewObject<UTerTargetInfoComponent>(First);
+    UTerTargetInfoViewModel* Info = NewObject<UTerTargetInfoViewModel>();
+    Info->Initialize(First, nullptr, FText::GetEmpty(), 1.0f, 1.0f, {});
     UTerTargetInfoWidget* HUD = NewObject<UTerArmorInfoWidget>();
-    HUD->LockOnTarget = Info;
+    HUD->TargetViewModel = Info;
     HUD->bTargetInfoEnabled = true;
     HUD->ScreenBounds = FBox2D(FVector2D(100, 100), FVector2D(400, 500));
 
@@ -88,26 +90,27 @@ bool FTerLockOnEntryTest::RunTest(const FString& Parameters)
     HUD->UpdateToggleAnimation(1.0f);
     TestEqual(TEXT("Reacquisition cancels deferred clear"), HUD->GetLockOnTarget(), Info);
     TestEqual(TEXT("Direct target path keeps the target view model"),
-        HUD->GetTargetViewModel(), Info->GetTargetViewModel());
+        HUD->GetTargetViewModel(), Info);
 
-    // 대상 변경 메시지는 소유 플레이어가 같을 때만 반영하고, VM의 원천 컴포넌트로 기존 경로를 탄다.
-    UTerTargetInfoComponent* SecondInfo = NewObject<UTerTargetInfoComponent>(Second);
+    // 대상 변경 메시지는 소유 플레이어가 같을 때만 반영하고, 받은 TargetVM으로 기존 경로를 탄다.
+    UTerTargetInfoViewModel* SecondInfo = NewObject<UTerTargetInfoViewModel>();
+    SecondInfo->Initialize(Second, nullptr, FText::GetEmpty(), 1.0f, 1.0f, {});
     APlayerController* OtherPlayer = World->SpawnActor<APlayerController>();
     FTerLockOnTargetChangedMessage Message;
     Message.PlayerController = OtherPlayer;
     Message.TargetActor = Second;
-    Message.TargetViewModel = SecondInfo->GetTargetViewModel();
+    Message.TargetViewModel = SecondInfo;
     HUD->HandleLockOnTargetChangedMessage(FGameplayTag(), Message);
     TestEqual(TEXT("Other player's message is ignored"), HUD->GetLockOnTarget(), Info);
     Message.PlayerController = HUD->GetOwningPlayer();
     HUD->HandleLockOnTargetChangedMessage(FGameplayTag(), Message);
     TestEqual(TEXT("Owner message targets the view model source"), HUD->GetLockOnTarget(), SecondInfo);
     TestEqual(TEXT("Owner message keeps the received view model"),
-        HUD->GetTargetViewModel(), SecondInfo->GetTargetViewModel());
+        HUD->GetTargetViewModel(), SecondInfo);
     TestTrue(TEXT("Message enables the HUD"), HUD->bTargetInfoEnabled);
     TestTrue(TEXT("Unvisited target plays full entry"), HUD->bLockOnEntryPending);
     Message.TargetActor = First;
-    Message.TargetViewModel = Info->GetTargetViewModel();
+    Message.TargetViewModel = Info;
     Message.bHasCompletedEntry = true;
     HUD->HandleLockOnTargetChangedMessage(FGameplayTag(), Message);
     TestEqual(TEXT("Switch message changes target"), HUD->GetLockOnTarget(), Info);
@@ -130,6 +133,59 @@ bool FTerLockOnEntryTest::RunTest(const FString& Parameters)
     Completed.PlayerController = nullptr;
     Receiver->HandleEntryCompletedMessage(FGameplayTag(), Completed);
     TestTrue(TEXT("Owner completion records the current target"), Receiver->HasCompletedLockOnEntry(First));
+    // R2: 후보는 락온 대상 인터페이스 구현 Actor만, HUD VM은 Provider가 LockOn 소유로 만든다.
+    ACrunchBossCharacter* Boss = World->SpawnActor<ACrunchBossCharacter>();
+    APawn* PlainPawn = World->SpawnActor<APawn>();
+    UTerLockOnComponent* Seeker = NewObject<UTerLockOnComponent>();
+    TestTrue(TEXT("Interface target is a candidate"), Seeker->IsLockOnCandidate(Boss));
+    TestFalse(TEXT("Plain pawn without interface is not a candidate"), Seeker->IsLockOnCandidate(PlainPawn));
+    TestFalse(TEXT("Plain actor without interface is not a candidate"), Seeker->IsLockOnCandidate(First));
+    Seeker->SetLockOnTarget(Boss);
+    UTerTargetInfoViewModel* BossViewModel = Seeker->TargetViewModel;
+    TestNotNull(TEXT("Provider target creates a view model"), BossViewModel);
+    TestTrue(TEXT("View model is owned by the lock-on component"), BossViewModel && BossViewModel->GetOuter() == Seeker);
+    TestTrue(TEXT("View model points at the target"), BossViewModel && BossViewModel->GetTargetActor() == Boss);
+    Seeker->SetLockOnTarget(Boss);
+    TestEqual(TEXT("Same target keeps the view model"), Seeker->TargetViewModel.Get(), BossViewModel);
+    Seeker->SetLockOnTarget(First);
+    TestNull(TEXT("Target without provider has no view model"), Seeker->TargetViewModel.Get());
+    Seeker->SetLockOnTarget(nullptr);
+    TestNull(TEXT("Release clears the view model"), Seeker->TargetViewModel.Get());
+
+    // R2-fix D17: 해제 직후 같은 대상 재락온은 직전 VM을 재사용하고, 다른 대상은 새 VM을 만든다.
+    Seeker->SetLockOnTarget(Boss);
+    UTerTargetInfoViewModel* FirstLockViewModel = Seeker->TargetViewModel;
+    Seeker->SetLockOnTarget(nullptr);
+    Seeker->SetLockOnTarget(Boss);
+    TestEqual(TEXT("Re-locking the same target reuses the previous view model"),
+        Seeker->TargetViewModel.Get(), FirstLockViewModel);
+    UTerTargetInfoWidget* ReuseHUD = NewObject<UTerArmorInfoWidget>();
+    ReuseHUD->SetLockOnTarget(FirstLockViewModel);
+    ReuseHUD->TextRevealElapsed = 0.1f;
+    ReuseHUD->SetLockOnTarget(Seeker->TargetViewModel);
+    TestEqual(TEXT("Reused view model keeps the HUD state instead of restarting"),
+        ReuseHUD->TextRevealElapsed, 0.1f);
+    ACrunchBossCharacter* OtherBoss = World->SpawnActor<ACrunchBossCharacter>();
+    Seeker->SetLockOnTarget(nullptr);
+    Seeker->SetLockOnTarget(OtherBoss);
+    TestTrue(TEXT("Different target gets a new view model"),
+        Seeker->TargetViewModel.Get() && Seeker->TargetViewModel.Get() != FirstLockViewModel
+        && Seeker->TargetViewModel->GetTargetActor() == OtherBoss);
+    Seeker->SetLockOnTarget(Boss);
+    TestTrue(TEXT("Switching back without release creates a fresh view model"),
+        Seeker->TargetViewModel.Get() != FirstLockViewModel);
+
+    // R2-fix D6: 소켓이 없거나 무효면 캡슐 높이 비율, 위치 전달은 인터페이스 반환값을 따른다.
+    Boss->LockOnHeightRatio = 0.5f;
+    Boss->LockOnSocketName = TEXT("NoSuchSocket");
+    FVector AimLocation;
+    TestTrue(TEXT("Living boss exposes a lock-on location"), Boss->TryGetLockOnLocation(AimLocation));
+    const UCapsuleComponent* Capsule = Boss->GetCapsuleComponent();
+    TestTrue(TEXT("Invalid socket falls back to capsule height ratio"), AimLocation.Equals(
+        Capsule->GetComponentLocation() + FVector::UpVector * Capsule->GetScaledCapsuleHalfHeight() * 0.5f, 0.01));
+    FVector CameraLocation;
+    TestTrue(TEXT("Lock-on location forwards the interface result"),
+        Seeker->GetLockOnTargetLocation(CameraLocation) && CameraLocation.Equals(AimLocation, 0.01));
     World->DestroyWorld(false);
     return true;
 }
