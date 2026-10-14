@@ -3,6 +3,7 @@
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/DecalComponent.h"
+#include "Curves/CurveVector.h"
 #include "Kismet/GameplayStatics.h"
 #include "Physics/TerPhysics.h"
 #include "AbilitySystemBlueprintLibrary.h"
@@ -77,7 +78,16 @@ void ABossMissileActor::Tick(float DeltaSeconds)
 	// 초반 진행을 늦추고 후반을 빠르게 한다. 포물선의 정점도 비행 후반으로 이동한다.
 	const float Progress = Time * Time;
 	FVector Position = FMath::Lerp(StartLocation, TargetLocation, Progress);
-	Position.Z += 4.0f * ArcHeight * Progress * (1.0f - Progress);
+	if (FlightPathCurve)
+	{
+		const FVector Shape = FlightPathCurve->GetVectorValue(Progress);
+		const FVector Forward = (TargetLocation - StartLocation).GetSafeNormal2D();
+		const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
+		Position = FMath::Lerp(StartLocation, TargetLocation, Shape.X)
+			+ Right * (Shape.Y * ArcHeight) + FVector::UpVector * (Shape.Z * ArcHeight);
+		if (Time >= 1.0f) { Position = TargetLocation; }
+	}
+	else { Position.Z += 4.0f * ArcHeight * Progress * (1.0f - Progress); }
 	const FVector Direction = Position - GetActorLocation();
 	FHitResult Hit;
 	SetActorLocationAndRotation(Position, Direction.IsNearlyZero() ? GetActorRotation() : Direction.Rotation(), true, &Hit);
@@ -131,6 +141,7 @@ void ABossMissileActor::ApplyExplosionDamage(const FVector& Origin)
 		Params.HitResult = Hit;
 		Params.HitId = TEXT("MissileExplosion");
 		Params.AttackDirection = Target->GetActorLocation() - Origin;
+		Params.bCanBeGuarded = false;
 		Params.FixedDamage = ExplosionDamage;
 		Params.PoiseDamage = ExplosionPoiseDamage;
 		FTerCombatHitDispatcher::Dispatch(Params);

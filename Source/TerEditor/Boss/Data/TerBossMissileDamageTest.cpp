@@ -5,6 +5,13 @@
 #include "Boss/Crunch/TerCrunchBossCharacter.h"
 #include "Boss/TerBossAttributeSet.h"
 #include "AbilitySystemComponent.h"
+#include "AbilitySystem/TerPlayerAttributeSet.h"
+#include "Character/TerCharacter.h"
+#include "Player/TerPlayerState.h"
+#include "Combat/Component/TerPlayerCombatComponent.h"
+#include "Combat/Component/TerDamageReceiverComponent.h"
+#include "Combat/Component/TerPoiseComponent.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SphereComponent.h"
@@ -84,6 +91,53 @@ bool FBossMissileDamageTest::RunTest(const FString& Parameters)
 	ABossMissileActor* Second = SpawnMissile();
 	Second->Tick(Second->FlightDuration);
 	TestEqual(TEXT("Another missile can deal its own hit"), Target->Attributes->GetHealth(), HealthBefore - 30);
+
+	FActorSpawnParameters PlayerSpawn;
+	PlayerSpawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ATerCharacter* Player = World->SpawnActor<ATerCharacter>(Origin + FVector(0, 100, 0), FRotator(0, -90, 0), PlayerSpawn);
+	ATerPlayerState* PlayerState = World->SpawnActor<ATerPlayerState>();
+	UAbilitySystemComponent* PlayerASC = PlayerState->GetAbilitySystemComponent();
+	PlayerASC->InitAbilityActorInfo(PlayerState, Player);
+	PlayerASC->AddAttributeSetSubobject(PlayerState->GetPlayerAttributes());
+	PlayerASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetMaxHealthAttribute(), 1000);
+	PlayerASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetHealthAttribute(), 1000);
+	PlayerASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetMaxPoiseAttribute(), 1000);
+	PlayerASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetPoiseAttribute(), 1000);
+	PlayerASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute(), 1000);
+	PlayerASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), 1000);
+	Player->GetPoiseComponent()->InitializeWithAbilitySystem(PlayerASC);
+	Player->GetPlayerCombatComponent()->InitializeWithAbilitySystem(PlayerASC);
+	Player->GetDamageReceiverComponent()->InitializeWithAbilitySystem(PlayerASC);
+	Player->GetCapsuleComponent()->SetCollisionObjectType(TerObjectType::Player);
+	Player->GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Player->GetCapsuleComponent()->SetCollisionResponseToAllChannels(ECR_Overlap);
+	const auto Explode = [&SpawnMissile]()
+	{
+		ABossMissileActor* Shot = SpawnMissile();
+		Shot->Tick(Shot->FlightDuration);
+	};
+	PlayerASC->AddLooseGameplayTag(TerCombatGameplayTags::State_Guarding);
+	Explode();
+	TestTrue(TEXT("Ordinary guard cannot stop missile health damage"), PlayerState->GetPlayerAttributes()->GetHealth() < 1000);
+	TestEqual(TEXT("Ordinary guard cannot suppress missile poise damage"), PlayerState->GetPlayerAttributes()->GetPoise(), 950.0f);
+	PlayerASC->AddLooseGameplayTag(TerCombatGameplayTags::State_PerfectGuard);
+	const float BeforePerfectGuard = PlayerState->GetPlayerAttributes()->GetHealth();
+	const float SourcePoise = Source->Attributes->GetPoise();
+	Explode();
+	TestTrue(TEXT("Perfect guard cannot stop missile damage"), PlayerState->GetPlayerAttributes()->GetHealth() < BeforePerfectGuard);
+	TestEqual(TEXT("Missiles do not trigger a perfect guard counter"), Source->Attributes->GetPoise(), SourcePoise);
+	Player->GetPlayerCombatComponent()->BeginDodgeInvulnerability(10.0f, 0.0f, 1.0f);
+	TestTrue(TEXT("The real dodge window opens"), Player->GetPlayerCombatComponent()->IsDodgeInvulnerable());
+	const float DodgeHealth = PlayerState->GetPlayerAttributes()->GetHealth();
+	const float DodgePoise = PlayerState->GetPlayerAttributes()->GetPoise();
+	const float DodgeArmor = PlayerState->GetPlayerAttributes()->GetRegenerativeArmor();
+	Explode();
+	TestEqual(TEXT("Dodge invulnerability prevents health damage"), PlayerState->GetPlayerAttributes()->GetHealth(), DodgeHealth);
+	TestEqual(TEXT("Dodge invulnerability prevents poise damage"), PlayerState->GetPlayerAttributes()->GetPoise(), DodgePoise);
+	TestEqual(TEXT("Dodge invulnerability prevents armor damage"), PlayerState->GetPlayerAttributes()->GetRegenerativeArmor(), DodgeArmor);
+	Player->GetPlayerCombatComponent()->EndDodgeInvulnerability();
+	Explode();
+	TestTrue(TEXT("Damage resumes after the dodge window closes"), PlayerState->GetPlayerAttributes()->GetHealth() < DodgeHealth);
 	World->EndPlay(EEndPlayReason::Quit);
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);

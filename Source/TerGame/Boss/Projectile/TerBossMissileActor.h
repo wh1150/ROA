@@ -7,6 +7,7 @@ class USphereComponent;
 class UStaticMeshComponent;
 class UDecalComponent;
 class UMaterialInterface;
+class UCurveVector;
 
 // 한 발의 비행, 착탄과 범위 피해를 담당한다. 메시와 착탄 연출은 파생 BP에서 지정한다.
 UCLASS(Blueprintable)
@@ -32,6 +33,10 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Missile|Flight", meta=(ClampMin="0", Units="cm"))
 	float ArcHeight = 600.0f;
+
+	// 0~1 진행에 대해 X=착탄점까지 진행률, Y=좌우 편차, Z=높이. Y/Z는 ArcHeight 배율이다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Missile|Flight")
+	TObjectPtr<UCurveVector> FlightPathCurve;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Missile|Indicator")
 	TObjectPtr<UMaterialInterface> ImpactIndicatorMaterial;
