@@ -1,0 +1,411 @@
+#include "Camera/Mode/TerCameraMode.h"
+
+#include "Camera/TerCameraCollision.h"
+#include "Camera/TerCameraComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Engine/Canvas.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
+
+FTerCameraModeView::FTerCameraModeView()
+	: Location(ForceInit)
+	, Rotation(ForceInit)
+	, ControlRotation(ForceInit)
+	, FieldOfView(TER_CAMERA_DEFAULT_FOV)
+{
+}
+
+void FTerCameraModeView::Blend(const FTerCameraModeView& Other, float OtherWeight)
+{
+	if (OtherWeight <= 0.0f)
+	{
+		return;
+	}
+
+	if (OtherWeight >= 1.0f)
+	{
+		*this = Other;
+		return;
+	}
+
+	Location = FMath::Lerp(Location, Other.Location, OtherWeight);
+
+	const FRotator DeltaRotation = (Other.Rotation - Rotation).GetNormalized();
+	Rotation = Rotation + (OtherWeight * DeltaRotation);
+
+	const FRotator DeltaControlRotation = (Other.ControlRotation - ControlRotation).GetNormalized();
+	ControlRotation = ControlRotation + (OtherWeight * DeltaControlRotation);
+
+	FieldOfView = FMath::Lerp(FieldOfView, Other.FieldOfView, OtherWeight);
+}
+
+UTerCameraMode::UTerCameraMode()
+{
+	FieldOfView = TER_CAMERA_DEFAULT_FOV;
+	ViewPitchMin = TER_CAMERA_DEFAULT_PITCH_MIN;
+	ViewPitchMax = TER_CAMERA_DEFAULT_PITCH_MAX;
+
+	BlendTime = 0.5f;
+	BlendFunction = ETerCameraModeBlendFunction::EaseOut;
+	BlendExponent = 4.0f;
+	BlendAlpha = 1.0f;
+	BlendWeight = 1.0f;
+	bResetInterpolation = false;
+}
+
+UTerCameraComponent* UTerCameraMode::GetTerCameraComponent() const
+{
+	return CastChecked<UTerCameraComponent>(GetOuter());
+}
+
+UWorld* UTerCameraMode::GetWorld() const
+{
+	return HasAnyFlags(RF_ClassDefaultObject) ? nullptr : GetOuter()->GetWorld();
+}
+
+AActor* UTerCameraMode::GetTargetActor() const
+{
+	return GetTerCameraComponent()->GetTargetActor();
+}
+
+void UTerCameraMode::OnActivation()
+{
+	bResetInterpolation = true;
+}
+
+FVector UTerCameraMode::GetPivotLocation() const
+{
+	const AActor* TargetActor = GetTargetActor();
+	check(TargetActor);
+
+	if (const ACharacter* TargetCharacter = Cast<ACharacter>(TargetActor))
+	{
+		// Keep the pivot at standing eye height while the capsule shrinks.
+		const ACharacter* TargetCharacterCDO = TargetCharacter->GetClass()->GetDefaultObject<ACharacter>();
+		const float DefaultHalfHeight = TargetCharacterCDO->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
+		const float ActualHalfHeight = TargetCharacter->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
+		const float HeightAdjustment = (DefaultHalfHeight - ActualHalfHeight) + TargetCharacterCDO->BaseEyeHeight;
+
+		return TargetCharacter->GetActorLocation() + (FVector::UpVector * HeightAdjustment);
+	}
+
+	if (const APawn* TargetPawn = Cast<APawn>(TargetActor))
+	{
+		return TargetPawn->GetPawnViewLocation();
+	}
+
+	return TargetActor->GetActorLocation();
+}
+
+FRotator UTerCameraMode::GetPivotRotation() const
+{
+	const AActor* TargetActor = GetTargetActor();
+	check(TargetActor);
+
+	if (const APawn* TargetPawn = Cast<APawn>(TargetActor))
+	{
+		return TargetPawn->GetViewRotation();
+	}
+
+	return TargetActor->GetActorRotation();
+}
+
+FVector UTerCameraMode::ResolveCameraCollision(
+	const FVector& SweepStart,
+	const FVector& DesiredLocation,
+	float DeltaTime,
+	bool bCollisionEnabled,
+	float SweepRadius,
+	float RecoveryInterpSpeed,
+	const AActor* AdditionalIgnoredActor)
+{
+	if (!bCollisionEnabled)
+	{
+		CollisionDistanceAlpha = 1.0f;
+		return DesiredLocation;
+	}
+
+	const UWorld* World = GetWorld();
+	if (!World || SweepRadius <= 0.0f || SweepStart.Equals(DesiredLocation))
+	{
+		CollisionDistanceAlpha = 1.0f;
+		return DesiredLocation;
+	}
+
+	TArray<const AActor*, TInlineAllocator<2>> IgnoredActors;
+	IgnoredActors.Add(GetTerCameraComponent()->GetOwner());
+	if (AdditionalIgnoredActor)
+	{
+		IgnoredActors.Add(AdditionalIgnoredActor);
+	}
+
+	const float DesiredDistanceAlpha = TerCameraCollision::SweepSegment(
+		World,
+		SweepStart,
+		DesiredLocation,
+		SweepRadius,
+		IgnoredActors);
+	if (bResetInterpolation || DesiredDistanceAlpha <= CollisionDistanceAlpha)
+	{
+		CollisionDistanceAlpha = DesiredDistanceAlpha;
+	}
+	else
+	{
+		CollisionDistanceAlpha = (RecoveryInterpSpeed > 0.0f)
+			? FMath::FInterpTo(CollisionDistanceAlpha, DesiredDistanceAlpha, DeltaTime, RecoveryInterpSpeed)
+			: DesiredDistanceAlpha;
+	}
+
+	return FMath::Lerp(SweepStart, DesiredLocation, CollisionDistanceAlpha);
+}
+
+void UTerCameraMode::UpdateCameraMode(float DeltaTime)
+{
+	UpdateView(DeltaTime);
+	UpdateBlending(DeltaTime);
+
+	bResetInterpolation = false;
+}
+
+void UTerCameraMode::UpdateView(float DeltaTime)
+{
+	const FVector PivotLocation = GetPivotLocation();
+	FRotator PivotRotation = GetPivotRotation();
+	PivotRotation.Pitch = FMath::ClampAngle(PivotRotation.Pitch, ViewPitchMin, ViewPitchMax);
+
+	View.Location = PivotLocation;
+	View.Rotation = PivotRotation;
+	View.ControlRotation = View.Rotation;
+	View.FieldOfView = FieldOfView;
+}
+
+void UTerCameraMode::SetBlendWeight(float Weight)
+{
+	BlendWeight = FMath::Clamp(Weight, 0.0f, 1.0f);
+
+	// Recover the linear alpha that produces this weight under the blend function.
+	const float InvExponent = (BlendExponent > 0.0f) ? (1.0f / BlendExponent) : 1.0f;
+
+	switch (BlendFunction)
+	{
+	case ETerCameraModeBlendFunction::Linear:
+		BlendAlpha = BlendWeight;
+		break;
+	case ETerCameraModeBlendFunction::EaseIn:
+		BlendAlpha = FMath::InterpEaseIn(0.0f, 1.0f, BlendWeight, InvExponent);
+		break;
+	case ETerCameraModeBlendFunction::EaseOut:
+		BlendAlpha = FMath::InterpEaseOut(0.0f, 1.0f, BlendWeight, InvExponent);
+		break;
+	case ETerCameraModeBlendFunction::EaseInOut:
+		BlendAlpha = FMath::InterpEaseInOut(0.0f, 1.0f, BlendWeight, InvExponent);
+		break;
+	default:
+		checkf(false, TEXT("SetBlendWeight: Invalid BlendFunction [%d]"), static_cast<uint8>(BlendFunction));
+		break;
+	}
+}
+
+void UTerCameraMode::UpdateBlending(float DeltaTime)
+{
+	if (BlendTime > 0.0f)
+	{
+		BlendAlpha = FMath::Min(BlendAlpha + (DeltaTime / BlendTime), 1.0f);
+	}
+	else
+	{
+		BlendAlpha = 1.0f;
+	}
+
+	const float Exponent = (BlendExponent > 0.0f) ? BlendExponent : 1.0f;
+
+	switch (BlendFunction)
+	{
+	case ETerCameraModeBlendFunction::Linear:
+		BlendWeight = BlendAlpha;
+		break;
+	case ETerCameraModeBlendFunction::EaseIn:
+		BlendWeight = FMath::InterpEaseIn(0.0f, 1.0f, BlendAlpha, Exponent);
+		break;
+	case ETerCameraModeBlendFunction::EaseOut:
+		BlendWeight = FMath::InterpEaseOut(0.0f, 1.0f, BlendAlpha, Exponent);
+		break;
+	case ETerCameraModeBlendFunction::EaseInOut:
+		BlendWeight = FMath::InterpEaseInOut(0.0f, 1.0f, BlendAlpha, Exponent);
+		break;
+	default:
+		checkf(false, TEXT("UpdateBlending: Invalid BlendFunction [%d]"), static_cast<uint8>(BlendFunction));
+		break;
+	}
+}
+
+void UTerCameraMode::DrawDebug(UCanvas* Canvas) const
+{
+	check(Canvas);
+
+	FDisplayDebugManager& DisplayDebugManager = Canvas->DisplayDebugManager;
+	DisplayDebugManager.SetDrawColor(FColor::White);
+	DisplayDebugManager.DrawString(FString::Printf(TEXT("      TerCameraMode: %s (%f)"), *GetName(), BlendWeight));
+}
+
+void UTerCameraModeStack::PushCameraMode(TSubclassOf<UTerCameraMode> CameraModeClass)
+{
+	if (!CameraModeClass)
+	{
+		return;
+	}
+
+	UTerCameraMode* CameraMode = GetCameraModeInstance(CameraModeClass);
+	check(CameraMode);
+
+	int32 StackSize = CameraModeStack.Num();
+	if ((StackSize > 0) && (CameraModeStack[0] == CameraMode))
+	{
+		return;
+	}
+
+	// If the mode is already in the stack, keep its current contribution as the starting weight.
+	int32 ExistingStackIndex = INDEX_NONE;
+	float ExistingStackContribution = 1.0f;
+
+	for (int32 StackIndex = 0; StackIndex < StackSize; ++StackIndex)
+	{
+		if (CameraModeStack[StackIndex] == CameraMode)
+		{
+			ExistingStackIndex = StackIndex;
+			ExistingStackContribution *= CameraMode->GetBlendWeight();
+			break;
+		}
+
+		ExistingStackContribution *= (1.0f - CameraModeStack[StackIndex]->GetBlendWeight());
+	}
+
+	if (ExistingStackIndex != INDEX_NONE)
+	{
+		CameraModeStack.RemoveAt(ExistingStackIndex);
+		StackSize--;
+	}
+	else
+	{
+		ExistingStackContribution = 0.0f;
+	}
+
+	const bool bShouldBlend = (CameraMode->GetBlendTime() > 0.0f) && (StackSize > 0);
+	CameraMode->SetBlendWeight(bShouldBlend ? ExistingStackContribution : 1.0f);
+
+	CameraModeStack.Insert(CameraMode, 0);
+
+	// The bottom of the stack is always fully weighted.
+	CameraModeStack.Last()->SetBlendWeight(1.0f);
+
+	if (ExistingStackIndex == INDEX_NONE)
+	{
+		CameraMode->OnActivation();
+	}
+}
+
+bool UTerCameraModeStack::EvaluateStack(float DeltaTime, FTerCameraModeView& OutCameraModeView)
+{
+	if (CameraModeStack.IsEmpty())
+	{
+		return false;
+	}
+
+	UpdateStack(DeltaTime);
+	BlendStack(OutCameraModeView);
+	return true;
+}
+
+UTerCameraMode* UTerCameraModeStack::FindCameraModeInstance(TSubclassOf<UTerCameraMode> CameraModeClass) const
+{
+	for (UTerCameraMode* CameraMode : CameraModeInstances)
+	{
+		if (CameraMode && CameraMode->GetClass() == CameraModeClass)
+		{
+			return CameraMode;
+		}
+	}
+
+	return nullptr;
+}
+
+UTerCameraMode* UTerCameraModeStack::GetCameraModeInstance(TSubclassOf<UTerCameraMode> CameraModeClass)
+{
+	check(CameraModeClass);
+
+	if (UTerCameraMode* ExistingCameraMode = FindCameraModeInstance(CameraModeClass))
+	{
+		return ExistingCameraMode;
+	}
+
+	UTerCameraMode* NewCameraMode = NewObject<UTerCameraMode>(GetOuter(), CameraModeClass, NAME_None, RF_NoFlags);
+	check(NewCameraMode);
+
+	CameraModeInstances.Add(NewCameraMode);
+	return NewCameraMode;
+}
+
+void UTerCameraModeStack::UpdateStack(float DeltaTime)
+{
+	const int32 StackSize = CameraModeStack.Num();
+
+	int32 RemoveCount = 0;
+	int32 RemoveIndex = INDEX_NONE;
+
+	for (int32 StackIndex = 0; StackIndex < StackSize; ++StackIndex)
+	{
+		UTerCameraMode* CameraMode = CameraModeStack[StackIndex];
+		check(CameraMode);
+
+		CameraMode->UpdateCameraMode(DeltaTime);
+
+		if (CameraMode->GetBlendWeight() >= 1.0f)
+		{
+			// Everything below a fully blended mode no longer contributes.
+			RemoveIndex = StackIndex + 1;
+			RemoveCount = StackSize - RemoveIndex;
+			break;
+		}
+	}
+
+	if (RemoveCount > 0)
+	{
+		for (int32 StackIndex = RemoveIndex; StackIndex < StackSize; ++StackIndex)
+		{
+			CameraModeStack[StackIndex]->OnDeactivation();
+		}
+
+		CameraModeStack.RemoveAt(RemoveIndex, RemoveCount);
+	}
+}
+
+void UTerCameraModeStack::BlendStack(FTerCameraModeView& OutCameraModeView) const
+{
+	const int32 StackSize = CameraModeStack.Num();
+
+	// Start at the bottom and blend up the stack.
+	OutCameraModeView = CameraModeStack[StackSize - 1]->GetCameraModeView();
+
+	for (int32 StackIndex = StackSize - 2; StackIndex >= 0; --StackIndex)
+	{
+		const UTerCameraMode* CameraMode = CameraModeStack[StackIndex];
+		OutCameraModeView.Blend(CameraMode->GetCameraModeView(), CameraMode->GetBlendWeight());
+	}
+}
+
+void UTerCameraModeStack::DrawDebug(UCanvas* Canvas) const
+{
+	check(Canvas);
+
+	FDisplayDebugManager& DisplayDebugManager = Canvas->DisplayDebugManager;
+	DisplayDebugManager.SetDrawColor(FColor::Green);
+	DisplayDebugManager.DrawString(TEXT("   --- Camera Modes (Begin) ---"));
+
+	for (const UTerCameraMode* CameraMode : CameraModeStack)
+	{
+		CameraMode->DrawDebug(Canvas);
+	}
+
+	DisplayDebugManager.SetDrawColor(FColor::Green);
+	DisplayDebugManager.DrawString(TEXT("   --- Camera Modes (End) ---"));
+}

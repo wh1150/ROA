@@ -16,7 +16,6 @@
 #include "Player/Input/TerInputConfig.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
-#include "UI/TargetInfo/TerTargetInfoComponent.h"
 #include "UI/TargetInfo/TerTargetInfoWidget.h"
 #include "UI/Foundation/TerHUDSurfaceWidget.h"
 
@@ -24,6 +23,18 @@ ATerPlayerController::ATerPlayerController(const FObjectInitializer& ObjectIniti
 	: Super(ObjectInitializer)
 {
 	PlayerCameraManagerClass = ATerPlayerCameraManager::StaticClass();
+}
+
+void ATerPlayerController::SetCinematicMode(
+	const bool bInCinematicMode,
+	const bool bAffectsMovement,
+	const bool bAffectsTurning)
+{
+	Super::SetCinematicMode(bInCinematicMode, bAffectsMovement, bAffectsTurning);
+	if (ATerPlayerCameraManager* CameraManager = Cast<ATerPlayerCameraManager>(PlayerCameraManager))
+	{
+		CameraManager->SetCinematicEffectBlocked(this, bInCinematicMode);
+	}
 }
 
 // ---------------- 락온 HUD 소유 및 대상 연결 ----------------
@@ -44,19 +55,15 @@ void ATerPlayerController::BeginPlay()
 		{
 			// 표시 입력은 락온 컴포넌트의 상태로 제어한다. WBP 기본값은 유지한다.
 			LockOnHUD->ToggleInputAction = nullptr;
-			LockOnHUD->OnLockOnEntryFinished.AddUniqueDynamic(
-				this, &ThisClass::HandleLockOnEntryFinished);
 			LockOnHUD->SetTargetInfoEnabled(false);
 			if (LockOnHUDRoot != LockOnHUD) LockOnHUD->SetHUDRoot(LockOnHUDRoot);
 			LockOnHUD->AddHUDToPlayerScreen();
 		}
 	}
-	BindLockOnHUD(GetPawn());
 }
 
 void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	BindLockOnHUD(nullptr);
 	if (LockOnHUD)
 	{
 		LockOnHUD->RemoveFromParent();
@@ -65,66 +72,6 @@ void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	LockOnHUDRoot = nullptr;
 	Super::EndPlay(EndPlayReason);
 }
-
-void ATerPlayerController::SetPawn(APawn* InPawn)
-{
-	Super::SetPawn(InPawn);
-	BindLockOnHUD(InPawn);
-}
-
-void ATerPlayerController::BindLockOnHUD(APawn* InPawn)
-{
-	if (UTerLockOnComponent* PreviousLockOn = HUDLockOnComponent.Get())
-	{
-		PreviousLockOn->OnLockOnTargetChanged.RemoveDynamic(
-			this, &ThisClass::HandleLockOnTargetChanged);
-	}
-	UTerLockOnComponent* LockOn = IsLocalController() && InPawn
-		? InPawn->FindComponentByClass<UTerLockOnComponent>() : nullptr;
-	HUDLockOnComponent = LockOn;
-	if (LockOn)
-	{
-		LockOn->OnLockOnTargetChanged.AddUniqueDynamic(
-			this, &ThisClass::HandleLockOnTargetChanged);
-	}
-	HandleLockOnTargetChanged(LockOn ? LockOn->GetLockOnTarget() : nullptr);
-}
-
-void ATerPlayerController::HandleLockOnTargetChanged(AActor* NewTarget)
-{
-	if (!LockOnHUD)
-	{
-		return;
-	}
-	UTerTargetInfoComponent* Info = IsValid(NewTarget)
-		? NewTarget->FindComponentByClass<UTerTargetInfoComponent>() : nullptr;
-	if (!Info)
-	{
-		LockOnHUD->HideLockOnTarget();
-		return;
-	}
-	LockOnHUD->SetLockOnTarget(Info);
-	LockOnHUD->SetTargetInfoEnabled(Info != nullptr);
-	// on/off와 타겟 교체 모두 오너의 완료 기록으로 전체 입장 연출 여부를 결정한다.
-	const UTerLockOnComponent* LockOn = HUDLockOnComponent.Get();
-	if (LockOn && LockOn->HasCompletedLockOnEntry(NewTarget))
-	{
-		LockOnHUD->PlayTargetChangeAnimation();
-	}
-	else
-	{
-		LockOnHUD->PlayLockOnAnimation();
-	}
-}
-
-void ATerPlayerController::HandleLockOnEntryFinished(AActor* Target)
-{
-	if (UTerLockOnComponent* LockOn = HUDLockOnComponent.Get())
-	{
-		LockOn->CompleteLockOnEntry(Target);
-	}
-}
-
 UAbilitySystemComponent* ATerPlayerController::GetAbilitySystemComponent() const
 {
 	return GetTerAbilitySystemComponent();

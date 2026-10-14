@@ -1,7 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
-#include "Boss/TerBossAttackAbility.h"
+#include "Boss/Ability/TerBossAttackAbility.h"
 #include "Boss/TerBossAIController.h"
 #include "Boss/TerBossPatternSelectorComponent.h"
 #include "Boss/TerBossGameplayTags.h"

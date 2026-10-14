@@ -1,11 +1,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "UI/TerUIUserWidget.h"
 #include "Styling/SlateBrush.h"
 #include "TerTargetInfoWidget.generated.h"
 
-class UTerTargetInfoComponent;
+class UTerTargetInfoViewModel;
 class UTerArmorInfoWidget;
 class UProgressBar;
 class UTextBlock;
@@ -15,6 +16,7 @@ class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UCurveFloat;
 class FSlateTextLayout;
+struct FTerLockOnTargetChangedMessage;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerLockOnEntryFinished, AActor*, Target);
 
@@ -744,9 +746,12 @@ public:
     bool GetTargetScreenBounds(FVector2D& Min, FVector2D& Max) const;
 
     // --- 함수 --------------------------------------------------------------------------------------
-    // --- 표시할 타겟 정보 컴포넌트. nullptr이면 구독과 아머 위젯을 해제하고 정보를 숨긴다.
+    // --- 표시할 TargetVM. nullptr이면 구독과 아머 위젯을 해제하고 정보를 숨긴다.
     UFUNCTION(BlueprintCallable, Category = "Target Info|Target|Control")
-    void SetLockOnTarget(UTerTargetInfoComponent* NewTarget);
+    void SetLockOnTarget(UTerTargetInfoViewModel* NewTarget);
+
+    UFUNCTION(BlueprintPure, Category = "Target Info|Target|ViewModel")
+    UTerTargetInfoViewModel* GetTargetViewModel() const { return TargetViewModel; }
 
     UFUNCTION(BlueprintCallable, Category = "Target Info|Target|Control")
     void ClearLockOnTarget();
@@ -756,7 +761,7 @@ public:
     void HideLockOnTarget();
 
     UFUNCTION(BlueprintPure, Category = "Target Info|Target|Control")
-    UTerTargetInfoComponent* GetLockOnTarget() const;
+    UTerTargetInfoViewModel* GetLockOnTarget() const;
 
     // --- 락온 on/off 재표시용. 현재 모드의 마커·리드라인·문자 복원 연출을 재설정한다.
     UFUNCTION(BlueprintCallable, Category = "Target Info|Target|Animation")
@@ -866,7 +871,7 @@ protected:
     // Widget 변경 이벤트
     // --- 타겟 데이터 변경 시 BP 레이아웃을 갱신한다. nullptr이면 모든 타겟 정보를 비운다.
     UFUNCTION(BlueprintImplementableEvent, Category = "Target Info|Events")
-    void OnTargetInfoChanged(UTerTargetInfoComponent* Target);
+    void OnTargetInfoChanged(UTerTargetInfoViewModel* Target);
 
 private:
     UPROPERTY(Transient)
@@ -883,12 +888,14 @@ private:
     // --- 장갑 목록 변경 시 기존 자식 위젯을 정리한다.
     UFUNCTION()
     void HandleArmorListChanged();
+    void HandleLockOnTargetChangedMessage(FGameplayTag Channel,
+        const FTerLockOnTargetChangedMessage& Message);
 
     // Widget 프레임 갱신 / Armor 자식 관리
     // --- 전체 HUD 한 프레임의 바운드·배치·연출 순서를 실행한다.
     void UpdateDisplay(const FGeometry& Geometry, float DeltaTime);
     // --- 장갑 인덱스별 위젯과 최초 연출 설정을 생성한다.
-    void CreateArmorWidgets(UTerTargetInfoComponent* Target);
+    void CreateArmorWidgets(UTerTargetInfoViewModel* Target);
     // --- 장갑 우선순위를 정렬하고 높이 구간을 예약하며 갱신한다.
     void UpdateArmorWidgets(const FGeometry& Geometry, float DeltaTime);
     // --- 자식 위젯의 구독을 해제하고 화면에서 제거한다.
@@ -1004,7 +1011,7 @@ private:
     float GetTextRevealDuration(bool bScanInfo = false) const;
     // --- 행의 시작 지연을 원문 갱신과 매 프레임 복원에서 동일하게 적용한다.
     float GetTextRowDelay(const FTerTargetTextLine& Line) const;
-    static FText MakeShieldSummary(const UTerTargetInfoComponent* Target);
+    static FText MakeShieldSummary(const UTerTargetInfoViewModel* Target);
     static FString MakeScrambledText(const FString& Text, float Progress,
         const FString& Characters, int32 RevealSeed = 0);
     static FString MakeScrambledText(const TArray<FString>& Glyphs,
@@ -1141,8 +1148,9 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UEnhancedInputComponent> ToggleInputComponent; // HUD 토글 전용 로컬 입력 컴포넌트
     TWeakObjectPtr<APlayerController> ToggleInputPlayer; // 입력 스택 등록에 사용한 플레이어의 약한 참조
-    // Target: 약한 참조로 대상의 수명을 연장하지 않음
-    // 표시 대상은 약한 참조로 보관하여 수명을 연장하지 않는다.
+    // TargetVM은 숨김 연출이 끝날 때까지 마지막 표시 데이터를 유지하도록 강참조한다.
     UPROPERTY(Transient)
-    TWeakObjectPtr<UTerTargetInfoComponent> LockOnTarget; // 정보 구독 대상의 약한 참조
+    TObjectPtr<UTerTargetInfoViewModel> TargetViewModel;
+
+    FGameplayMessageListenerHandle TargetChangedListener;
 };

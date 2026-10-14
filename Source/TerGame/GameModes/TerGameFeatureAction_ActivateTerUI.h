@@ -7,10 +7,13 @@
 #include "TerGameFeatureAction_ActivateTerUI.generated.h"
 
 class UTerUIExtensionData;
+class UTerUIFontLease;
+class UTerUIFontPreloadSet;
 class UTerUIManagerSubsystem;
 class UTerUIPolicy;
 class UNKMLocalizationSubsystem;
 class UTerUIActivatableWidget;
+enum class ETerUIFontLoadResult : uint8;
 
 /** Widgets pushed in order after the Experience policy is ready. */
 USTRUCT()
@@ -32,6 +35,7 @@ class TERGAME_API UTerGameFeatureAction_ActivateTerUI final : public UTerExperie
 	GENERATED_BODY()
 
 public:
+	virtual void OnGameFeatureActivating(FGameFeatureActivatingContext& Context) override;
 	virtual void OnGameFeatureActivatingAsync(
 		FGameFeatureActivatingContext& Context,
 		FSimpleDelegate OnComplete) override;
@@ -49,14 +53,49 @@ private:
 	struct FActiveUIContext
 	{
 		TWeakObjectPtr<UTerUIManagerSubsystem> Manager;
+		TWeakObjectPtr<ULocalPlayer> LocalPlayer;
 		int32 Handle = INDEX_NONE;
 	};
 
 	struct FPendingLocalizationContext
 	{
 		TWeakObjectPtr<UNKMLocalizationSubsystem> Localization;
+		TWeakObjectPtr<UTerUIManagerSubsystem> Manager;
+		TWeakObjectPtr<ULocalPlayer> LocalPlayer;
 		FDelegateHandle ReadyHandle;
+		TArray<FSimpleDelegate> Completions;
 	};
+
+	struct FObservedGameInstanceContext
+	{
+		struct FPendingPlayerActivation
+		{
+			TWeakObjectPtr<ULocalPlayer> LocalPlayer;
+			TArray<FSimpleDelegate> Completions;
+		};
+
+		TWeakObjectPtr<UGameInstance> GameInstance;
+		TWeakObjectPtr<UTerUIManagerSubsystem> Manager;
+		TWeakObjectPtr<UTerUIFontLease> FontLease;
+		TArray<FPendingPlayerActivation> PendingFontActivations;
+		FDelegateHandle LocalPlayerAddedHandle;
+		FDelegateHandle LocalPlayerRemovedHandle;
+		bool bFontsReady = false;
+	};
+
+	void ObserveGameInstance(UGameInstance* GameInstance, UTerUIManagerSubsystem* Manager);
+	void ActivateForLocalPlayer(
+		UTerUIManagerSubsystem* Manager,
+		ULocalPlayer* LocalPlayer,
+		FSimpleDelegate OnComplete);
+	void ActivateForLocalPlayerNow(
+		UTerUIManagerSubsystem* Manager,
+		ULocalPlayer* LocalPlayer,
+		FSimpleDelegate OnComplete);
+	void HandleFontSetsReady(
+		UTerUIManagerSubsystem* Manager,
+		ETerUIFontLoadResult Result);
+	void HandleLocalPlayerRemoved(UTerUIManagerSubsystem* Manager, ULocalPlayer* LocalPlayer);
 
 	UPROPERTY(EditAnywhere, Category="Ter UI", meta=(AssetBundles="Client"))
 	TSoftClassPtr<UTerUIPolicy> PolicyClass;
@@ -64,9 +103,16 @@ private:
 	UPROPERTY(EditAnywhere, Category="Ter UI", meta=(AssetBundles="Client"))
 	TArray<TSoftObjectPtr<UTerUIExtensionData>> ExtensionDataAssets;
 
+	UPROPERTY(EditAnywhere, Category="Ter UI|Fonts", meta=(AssetBundles="Client"))
+	TArray<TSoftObjectPtr<UTerUIFontPreloadSet>> FontPreloadSets;
+
 	UPROPERTY(EditAnywhere, Category="Ter UI", meta=(TitleProperty="WidgetClass"))
 	TArray<FTerExperienceUIWidget> InitialWidgets;
 
 	TArray<FActiveUIContext> ActiveUIContexts;
 	TArray<FPendingLocalizationContext> PendingLocalizationContexts;
+	TArray<FObservedGameInstanceContext> ObservedGameInstanceContexts;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTerUIFontLease>> ActiveFontLeases;
 };

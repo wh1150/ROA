@@ -8,6 +8,7 @@ class UMeshComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UCameraComponent;
+class UFont;
 
 USTRUCT()
 struct FTerScanMarkerEntry
@@ -53,6 +54,8 @@ private:
 	TArray<FTerScanMarkerEntry> Markers;
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> OutlineMaterial;
+	UPROPERTY(EditDefaultsOnly, Category = "Scan|Presentation")
+	TSoftObjectPtr<UFont> MarkerFont;
 	UPROPERTY(Transient)
 	TObjectPtr<UCameraComponent> OutlineCamera;
 	float PreviousBlendWeight = 0.0f;

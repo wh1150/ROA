@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Combat/Data/TerCombatReactionTypes.h"
 #include "CoreMinimal.h"
 #include "GameplayEffectTypes.h"
 #include "TerDamageTypes.generated.h"
@@ -11,7 +12,8 @@ enum class ETerDamageDefenseResult : uint8
 	None,
 	PerfectGuard,
 	Guarded,
-	GuardBroken
+	GuardBroken,
+	Dodged
 };
 
 /**
@@ -68,9 +70,20 @@ struct TERGAME_API FTerDamageResolution
 	UPROPERTY(Transient)
 	float PoiseBreakOverflow = 0.0f;
 
-	/** True when all monster armor types are depleted by this resolution. */
+	/** True when at least one applicable armor entry changed from remaining armor to fully depleted. */
 	UPROPERTY(Transient)
 	bool bArmorDepleted = false;
+
+	/** D14 reaction policy may suppress a global depletion that has no entry montage. */
+	UPROPERTY(Transient)
+	bool bShouldReactToArmorDepletion = false;
+
+	/** True when ArmorDepletedReactionMontages should be preferred for this one reaction. */
+	UPROPERTY(Transient)
+	bool bHasArmorDepletedReactionMontages = false;
+
+	UPROPERTY(Transient)
+	FTerCombatReactionMontages ArmorDepletedReactionMontages;
 
 	/** Combat flow gives this priority over every other reaction flag. */
 	UPROPERTY(Transient)

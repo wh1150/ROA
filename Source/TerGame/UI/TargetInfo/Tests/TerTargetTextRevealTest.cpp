@@ -1,10 +1,14 @@
 #include "Misc/AutomationTest.h"
+#include "CommonTextBlock.h"
 #include "Components/ProgressBar.h"
 #include "Components/Border.h"
 #include "Components/Image.h"
 #include "Curves/CurveFloat.h"
 #include "UI/TargetInfo/TerArmorInfoWidget.h"
-#include "UI/TargetInfo/TerTargetInfoComponent.h"
+#include "Boss/TerBossArmorComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "UI/Viewmodel/TerTargetInfoViewModel.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Framework/Text/SlateTextLayout.h"
@@ -205,17 +209,28 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Reacquisition restores the original alpha without accumulation"),
         VisualImage->GetColorAndOpacity().A, 0.7f);
 
-    UTerTargetInfoComponent* Source = NewObject<UTerTargetInfoComponent>();
-    FTerTargetArmorBinding A, B;
-    A.Shields = {{ETerArmorShieldType::SkillShield, 2}, {ETerArmorShieldType::HardShield, -1}};
-    B.Shields = {{ETerArmorShieldType::SkillShield, 3}, {ETerArmorShieldType::WeakShield, 4}};
-    Source->SetArmorList({A, B});
+    UWorld* ShieldWorld = UWorld::CreateWorld(EWorldType::Game, false);
+    AActor* ShieldOwner = ShieldWorld->SpawnActor<AActor>();
+    UBossArmorComponent* ShieldArmor = NewObject<UBossArmorComponent>(ShieldOwner);
+    FBossArmorEntryDefinition A, B;
+    A.EntryId = TEXT("A");
+    A.SpecialArmor = 2;
+    A.StrongArmor = -1;
+    B.EntryId = TEXT("B");
+    B.SpecialArmor = 3;
+    B.WeakArmor = 4;
+    ShieldArmor->ArmorEntries = {A, B};
+    ShieldArmor->RestoreArmor();
+    UTerTargetInfoViewModel* Source = NewObject<UTerTargetInfoViewModel>();
+    Source->Initialize(ShieldOwner, ShieldArmor, FText::GetEmpty(), {});
     const FString Summary = UTerTargetInfoWidget::MakeShieldSummary(Source).ToString();
     TestEqual(TEXT("Whole-target shields include every armor and clamp negatives"),
         Summary, TEXT("S5 H0 W4"));
-    Source->SetArmorShieldValue(1, ETerArmorShieldType::SkillShield, 1);
+    ShieldArmor->ResolveArmorHit(nullptr, 0, 0, 2, 0.0f);
+    Source->RebuildArmorList(); // R2 snapshot; R3 replaces this with live entry events.
     TestTrue(TEXT("Shield changes appear in the next summary"),
-        UTerTargetInfoWidget::MakeShieldSummary(Source).ToString().Contains(TEXT("S3")));
+        UTerTargetInfoWidget::MakeShieldSummary(Source).ToString().Contains(TEXT("S1")));
+    ShieldWorld->DestroyWorld(false);
 
     TestEqual(TEXT("Unresolved characters use the palette"),
         UTerTargetInfoWidget::MakeScrambledText(TEXT("ENEMY"), 0, TEXT("X")), TEXT("XXXXX"));
@@ -581,6 +596,33 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     Widget->UpdateTextReveal(0.0f);
     TestEqual(TEXT("Restart uses the updated scramble alphabet"),
         First->GetText().ToString(), TEXT("ZZZZZ"));
+
+    // CommonUI 스타일 전환 뒤에도 SetText 기반 복호화는 유지한다. 스타일 래퍼의 내부
+    // Slate 타입에는 의존하지 않고 원본 CommonTextBlock을 표시한다.
+    UTerArmorInfoWidget* StyledHUD = NewObject<UTerArmorInfoWidget>();
+    UVerticalBox* StyledRoot = NewObject<UVerticalBox>(StyledHUD);
+    UCommonTextBlock* StyledText = NewObject<UCommonTextBlock>(StyledHUD);
+    StyledText->SetStyle(LoadClass<UCommonTextStyle>(nullptr,
+        TEXT("/Game/Ter/UI/Style/CTS_BodySmall.CTS_BodySmall_C")));
+    StyledRoot->AddChildToVerticalBox(StyledText);
+    StyledHUD->InfoPanel = StyledRoot;
+    StyledHUD->InfoRevealPhase = UTerTargetInfoWidget::EInfoRevealPhase::Complete;
+    StyledHUD->bTargetInfoEnabled = true;
+    StyledHUD->TextRevealDuration = 1.0f;
+    StyledHUD->TextAppearBlinkDuration = 0.0f;
+    StyledHUD->TextCompleteBlinkDuration = 0.0f;
+    StyledHUD->TextAppearGlyphDelay = 0.0f;
+    StyledHUD->TextScrambleCharacters = TEXT("X");
+    const TSharedRef<SWidget> StyledSlate = StyledRoot->TakeWidget();
+    StyledHUD->SetInfoText(StyledText, FText::FromString(TEXT("ENEMY")), 0);
+    StyledHUD->TextLines.Last().RevealSeed = 0;
+    StyledHUD->UpdateTextReveal(0.0f);
+    TestEqual(TEXT("CommonTextBlock starts with scrambled text"),
+        StyledText->GetText().ToString(), TEXT("XXXXX"));
+    TestFalse(TEXT("CommonTextBlock avoids the UTextBlock-specific glyph paint path"),
+        StyledHUD->TextLines.Last().GlyphLayout.IsValid());
+    TestEqual(TEXT("CommonTextBlock remains visible during reveal"),
+        StyledText->GetRenderOpacity(), 1.0f);
     return true;
 }
 #endif
