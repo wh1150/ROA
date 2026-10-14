@@ -8,7 +8,7 @@ class UStaticMeshComponent;
 class UDecalComponent;
 class UMaterialInterface;
 
-// 한 발의 비행과 착탄만 담당한다. 메시와 착탄 연출은 파생 BP에서 지정한다.
+// 한 발의 비행, 착탄과 범위 피해를 담당한다. 메시와 착탄 연출은 파생 BP에서 지정한다.
 UCLASS(Blueprintable)
 class TERGAME_API ABossMissileActor : public AActor
 {
@@ -39,6 +39,12 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Missile|Indicator", meta=(ClampMin="1", Units="cm"))
 	float ExplosionRadius = 200.0f;
 
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Missile|Combat")
+	float ExplosionDamage = 0.0f;
+
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Missile|Combat")
+	float ExplosionPoiseDamage = 0.0f;
+
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Missile|Indicator")
 	TObjectPtr<UDecalComponent> ImpactIndicator;
 
@@ -58,6 +64,7 @@ public:
 
 private:
 	void Impact(const FHitResult& Hit);
+	void ApplyExplosionDamage(const FVector& Origin);
 	void ClearImpactIndicator();
 	FVector StartLocation = FVector::ZeroVector;
 	FVector TargetLocation = FVector::ZeroVector;

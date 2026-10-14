@@ -4,6 +4,7 @@
 #include "Boss/TerBossAnimNotify.h"
 #include "Boss/TerBossBaseCharacter.h"
 #include "Boss/TerBossGameplayTags.h"
+#include "Boss/TerBossPatternData.h"
 #include "Boss/Projectile/TerBossMissileActor.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -28,6 +29,8 @@ void UBossMissileBurstAbility::OnMissileVolley_Implementation(FName LaunchSocket
 	ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
 	UWorld* World = Boss ? Boss->GetWorld() : nullptr;
 	if (!World || !Boss->HasAuthority() || !MissileClass) { return; }
+	const FGameplayAbilitySpec* Spec = GetCurrentAbilitySpec();
+	const UBossPatternData* Pattern = Spec ? Cast<UBossPatternData>(Spec->SourceObject.Get()) : nullptr;
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(BossMissileGround), false, Boss);
 	FCollisionObjectQueryParams ObjectParams;
 	ObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);
@@ -53,6 +56,8 @@ void UBossMissileBurstAbility::OnMissileVolley_Implementation(FName LaunchSocket
 		if (Missile)
 		{
 			Missile->ExplosionRadius = ExplosionRadius;
+			Missile->ExplosionDamage = Pattern ? Pattern->Damage : 0.0f;
+			Missile->ExplosionPoiseDamage = Pattern ? Pattern->PoiseDamage : 0.0f;
 			if (!Missile->Launch(GroundHit.ImpactPoint, GroundHit.ImpactNormal)) { Missile->Destroy(); }
 		}
 	}
