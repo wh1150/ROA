@@ -326,11 +326,11 @@ void ATerSuget::UpdateFollowStuckRecovery()
 	if (Movement->GetBlockedMoveSeconds() < 2.0f) return;
 	// Retry at most once per two seconds if every camera-side candidate is obstructed.
 	Movement->ResetBlockedMoveTime();
-	if (ATerPlayerController* Controller = RegisteredLeaderController.Get())
+	if (ATerPlayerController* LeaderController = RegisteredLeaderController.Get())
 	{
 		FVector CameraLocation;
 		FRotator CameraRotation;
-		Controller->GetPlayerViewPoint(CameraLocation, CameraRotation);
+		LeaderController->GetPlayerViewPoint(CameraLocation, CameraRotation);
 		TeleportBehindCamera(CameraLocation, CameraRotation);
 	}
 }
@@ -845,17 +845,20 @@ void ATerSuget::UpdateExcitedNotes(float DeltaSeconds)
 	ExcitedNoteElapsed += DeltaSeconds;
 	const FVector Center = GetVisualRoot()->GetComponentLocation();
 	const float Scale = GetActorScale3D().GetAbsMax();
+	const float NoteInterval = 0.5f;
+	const float NoteLifetime = 2.0f;
+	const float CycleDuration = ExcitedNotes.Num() * NoteInterval;
 	for (int32 Index = 0; Index < ExcitedNotes.Num(); ++Index)
 	{
-		const float Age = ExcitedNoteElapsed - Index * 0.32f;
-		const int32 Cycle = Age >= 0.0f ? FMath::FloorToInt(Age / 2.0f) : INDEX_NONE;
+		const float Age = ExcitedNoteElapsed - Index * NoteInterval;
+		const int32 Cycle = Age >= 0.0f ? FMath::FloorToInt(Age / CycleDuration) : INDEX_NONE;
 		if (Cycle != INDEX_NONE && Cycle != ExcitedNoteCycles[Index])
 		{
 			// Capture the emission position once; existing notes do not follow the bot.
 			ExcitedNoteOrigins[Index] = Center;
 			ExcitedNoteCycles[Index] = Cycle;
 		}
-		const float Phase = Age >= 0.0f ? FMath::Fmod(Age, 2.0f) / 2.0f : 0.0f;
+		const float Phase = Age >= 0.0f ? FMath::Clamp(FMath::Fmod(Age, CycleDuration) / NoteLifetime, 0.0f, 1.0f) : 0.0f;
 		const float Angle = Index * 2.399963f + FMath::Sin(Age * 2.0f) * 0.12f;
 		// A short outward pop settles into the existing slow upward drift.
 		const float Burst = 1.0f - FMath::Exp(-Phase * 12.0f);

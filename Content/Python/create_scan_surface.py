@@ -37,19 +37,27 @@ float2 uv = GetDefaultSceneTextureUV(Parameters, 1);
 float2 texel = GetSceneTextureBufferSize(1).zw;
 float centerDepth = SceneTextureLookup(Parameters, uv, 1, false).r;
 float centerInverseDepth = rcp(max(centerDepth, 1.0));
+// Perspective width is measured in pixels; subpixel widths use fractional coverage.
+float minOutlineWidth = max(OutlineMinThickness, 0.0);
+float maxOutlineWidth = max(OutlineMaxThickness, minOutlineWidth);
+float outlineWidth = clamp(max(OutlineReferenceThickness, 0.0) * max(OutlineReferenceDistance, 1.0)
+    / max(centerDepth, 1.0), minOutlineWidth, maxOutlineWidth);
+float outlineSampleRadius = max(outlineWidth, 1.0);
 float edge = 0.0;
 float2 axes[2] = {float2(1,0), float2(0,1)};
 [unroll] for (int i = 0; i < 2; ++i)
 {
-    float2 plusUV = ClampSceneTextureUV(uv + axes[i] * texel, 1);
-    float2 minusUV = ClampSceneTextureUV(uv - axes[i] * texel, 1);
+    float2 plusUV = ClampSceneTextureUV(uv + axes[i] * texel * outlineSampleRadius, 1);
+    float2 minusUV = ClampSceneTextureUV(uv - axes[i] * texel * outlineSampleRadius, 1);
     float plusInverseDepth = rcp(max(SceneTextureLookup(Parameters, plusUV, 1, false).r, 1.0));
     float minusInverseDepth = rcp(max(SceneTextureLookup(Parameters, minusUV, 1, false).r, 1.0));
     float depthEdge = abs(plusInverseDepth + minusInverseDepth - 2.0 * centerInverseDepth) / max(centerInverseDepth, 0.00000001);
     float depthBreak = depthEdge * centerDepth;
-    float depthThreshold = max(15.0, centerDepth * 0.01);
+    float depthThreshold = max(max(OutlineMinDepthThreshold, 0.001), centerDepth * max(OutlineRelativeDepthThreshold, 0.0));
     edge = max(edge, smoothstep(depthThreshold, depthThreshold * 3.0, depthBreak));
 }
+
+edge *= saturate(outlineWidth);
 
 // Display-space color keeps sunlit surfaces blue without exposure or bloom washing them out.
 float luminance = dot(Scene, float3(0.2126, 0.7152, 0.0722));
@@ -157,14 +165,32 @@ for name, color in (
     node.set_editor_property("default_value", unreal.LinearColor(*color, 1.0))
     add_input(name, node)
 
+outline_groups = {
+    "OutlineMinDepthThreshold": ("01 외곽선 검출", 0),
+    "OutlineRelativeDepthThreshold": ("01 외곽선 검출", 1),
+    "OutlineReferenceDistance": ("02 외곽선 원근감", 0),
+    "OutlineReferenceThickness": ("02 외곽선 원근감", 1),
+    "OutlineMinThickness": ("02 외곽선 원근감", 2),
+    "OutlineMaxThickness": ("02 외곽선 원근감", 3),
+}
+
 for name, value in (
         ("ScanElapsed", 0.0), ("ScanDuration", 2.0),
         ("ScanVisualRadius", 20000.0), ("ScanVisualFadeStartRadius", 10000.0),
         ("ScanAfterglow", 2.0), ("FrontWidth", 300.0), ("FrontStrength", 1.0),
-        ("TintStrength", 1.0), ("EdgeStrength", 0.5)):
+        ("TintStrength", 1.0), ("EdgeStrength", 0.5),
+        ("OutlineMinDepthThreshold", 40.0), ("OutlineRelativeDepthThreshold", 0.025),
+        ("OutlineReferenceThickness", 1.5), ("OutlineReferenceDistance", 1000.0),
+        ("OutlineMinThickness", 0.5), ("OutlineMaxThickness", 3.0)):
     node = lib.create_material_expression(material, unreal.MaterialExpressionScalarParameter, -450, len(inputs) * 160)
     node.set_editor_property("parameter_name", name)
     node.set_editor_property("default_value", value)
+    if name in outline_groups:
+        group, priority = outline_groups[name]
+        node.set_editor_property("group", group)
+        node.set_editor_property("sort_priority", priority)
+        node.set_editor_property("slider_min", 0.0)
+        node.set_editor_property("slider_max", 10000.0 if name in ("OutlineMinDepthThreshold", "OutlineReferenceDistance") else 10.0)
     add_input(name, node)
 
 effect.set_editor_property("inputs", inputs)
