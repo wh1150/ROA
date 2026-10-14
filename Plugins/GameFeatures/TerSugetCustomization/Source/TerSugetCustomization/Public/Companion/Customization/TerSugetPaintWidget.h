@@ -14,13 +14,18 @@ class AActor;
 class ACameraActor;
 class STextBlock;
 class SEditableTextBox;
+class USkeletalMesh;
+class UStaticMesh;
 
 UCLASS()
-class TERGAME_API UTerSugetPaintWidget : public UUserWidget
+class TERSUGETCUSTOMIZATION_API UTerSugetPaintWidget : public UUserWidget
 {
 	GENERATED_BODY()
 public:
+	UTerSugetPaintWidget(const FObjectInitializer& ObjectInitializer);
 	bool InitializePainter(ATerSuget* InSuget);
+	void ActivatePainterInput();
+	void ShutdownPainter();
 	void PaintAt(const FVector2D& ScreenUV);
 	void Orbit(const FVector2D& Delta);
 	void Zoom(float Delta);
@@ -62,10 +67,13 @@ private:
 	void SetBrushHSV(const FLinearColor& HSV);
 	void UpdateHexText();
 	UPROPERTY(Transient) TObjectPtr<ATerSuget> Suget;
+	UPROPERTY() TObjectPtr<USkeletalMesh> PreviewMesh;
+	UPROPERTY() TObjectPtr<UStaticMesh> PreviewVisorMesh;
 	UPROPERTY(Transient) TObjectPtr<UTerSugetPaintComponent> PaintComponent;
 	UPROPERTY(Transient) TObjectPtr<ACameraActor> PaintCamera;
 	TWeakObjectPtr<AActor> OriginalViewTarget;
 	bool bOriginalAutoManageCamera = true;
+	bool bOwnsCamera = false;
 	UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> PaintBody;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> PaintVisor;
 	UPROPERTY(Transient) TObjectPtr<USceneCaptureComponent2D> DepthCapture;
@@ -98,4 +106,8 @@ private:
 	bool bErase = false;
 	bool bHasPreviousPoint = false;
 	bool bCommitted = false;
+	bool bHasPaintBaseline = false;
+	bool bPainterShutdown = false;
+	bool bOwnsInputMode = false;
+	bool bOriginalShowMouseCursor = false;
 };

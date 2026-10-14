@@ -65,7 +65,6 @@ public class TerGame : ModuleRules
 				"Niagara",
 				"RenderCore",
 				"RHI",
-				"TerPaintShaders",
 				"GeometryCore",
 				"GeometryFramework",
 			}

@@ -8,8 +8,6 @@ class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UTexture2D;
 class UTexture;
-class UStaticMesh;
-class USkeletalMesh;
 class USkeletalMeshComponent;
 
 UCLASS()
@@ -34,14 +32,12 @@ public:
 	void ApplyToMesh(USkeletalMeshComponent* Mesh);
 	UMaterialInterface* GetVisorMaterial(UMaterialInterface* Source) const;
 	void BindVisorMaterial(UMaterialInstanceDynamic* Material);
-	UStaticMesh* GetPreviewVisorMesh() const { return PreviewVisorMesh; }
 	TArray<FColor>& GetVisorPixels() { return VisorPixels; }
 	UTexture* GetVisorTexture() const { return ActiveVisorTexture; }
 	void SetVisorTexture(UTexture* Texture);
 	void UploadPaint();
 	void ClearPaint();
 	bool SavePaint();
-	USkeletalMesh* GetPreviewMesh() const { return PreviewMesh; }
 	TArray<FColor>& GetPixels(bool bPositive) { return bPositive ? PositivePixels : NegativePixels; }
 	UTexture* GetPaintTexture(bool bPositive) const;
 	void SetPaintTextures(UTexture* Positive, UTexture* Negative);
@@ -52,8 +48,6 @@ protected:
 private:
 	void EnsureTextures();
 	UPROPERTY() TObjectPtr<UMaterialInterface> PaintMaterial;
-	UPROPERTY() TObjectPtr<USkeletalMesh> PreviewMesh;
-	UPROPERTY() TObjectPtr<UStaticMesh> PreviewVisorMesh;
 	UPROPERTY() TObjectPtr<UMaterialInterface> VisorMaterial;
 	UPROPERTY() TObjectPtr<UMaterialInterface> OriginalVisorMaterial;
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> VisorTexture;

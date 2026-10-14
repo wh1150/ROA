@@ -2,8 +2,6 @@
 
 #include "Companion/TerSuget.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Engine/SkeletalMesh.h"
-#include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Kismet/GameplayStatics.h"
@@ -21,14 +19,9 @@ UTerSugetPaintComponent::UTerSugetPaintComponent()
 	PrimaryComponentTick.bCanEverTick = false;
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Material(
 		TEXT("/Game/Ter/Character/Suget/Customization/MI_SugetPaint.MI_SugetPaint"));
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> Mesh(
-		TEXT("/Game/Ter/Character/Suget/Customization/SKM_SugetBodyPaintPreview.SKM_SugetBodyPaintPreview"));
 	PaintMaterial = Material.Object;
-	PreviewMesh = Mesh.Object;
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> VisorMesh(TEXT("/Game/Ter/Character/Suget/Customization/SM_SugetVisorPaintPreview.SM_SugetVisorPaintPreview"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Visor(TEXT("/Game/Ter/Character/Suget/Customization/M_SugetVisorPaint.M_SugetVisorPaint"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Original(TEXT("/Game/Ter/Character/Suget/Face/Scan/M_SugetScanFace.M_SugetScanFace"));
-	PreviewVisorMesh = VisorMesh.Object;
 	VisorMaterial = Visor.Object;
 	OriginalVisorMaterial = Original.Object;
 }

@@ -235,7 +235,8 @@ bool FTerSugetPaintSurfaceTest::RunTest(const FString& Parameters)
 	for (const FColor& Pixel : VisorPixels) Remaining += Pixel.A > 128;
 	TestEqual(TEXT("Visor eraser reveals the expression again"), Remaining, 0);
 	// Cancel restores the original pixels without writing the user's cosmetic save slot.
-	Painter->NativeDestruct();
+	Painter->ShutdownPainter();
+	Painter->NativeDestruct(); // Feature removal and Slate teardown may both request cleanup.
 	TestEqual(TEXT("Closing restores companion tick state"), Suget->IsActorTickEnabled(), bActorTickBefore);
 	TestEqual(TEXT("Closing restores mesh tick state"), Suget->GetSugetMesh()->IsComponentTickEnabled(), bMeshTickBefore);
 	TestEqual(TEXT("Closing restores animation pause state"), bool(Suget->GetSugetMesh()->bPauseAnims), bPausedBefore);

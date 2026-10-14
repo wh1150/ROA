@@ -6,7 +6,7 @@
 #include "UI/Companion/TerSugetPingWidget.h"
 #include "GameFramework/PlayerInput.h"
 #include "Companion/TerSuget.h"
-#include "Companion/Customization/TerSugetPaintWidget.h"
+#include "Companion/Customization/TerSugetCustomizationProvider.h"
 #include "Companion/Scan/TerScanComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/LocalPlayer.h"
@@ -68,8 +68,7 @@ void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	EndSugetPingAim();
 	if (SugetPingWidget) SugetPingWidget->RemoveFromParent();
 	SugetPingWidget = nullptr;
-	if (SugetPaintWidget) SugetPaintWidget->RemoveFromParent();
-	SugetPaintWidget = nullptr;
+	CloseSugetCustomization();
 	BindLockOnHUD(nullptr);
 	if (LockOnHUD)
 	{
@@ -82,6 +81,7 @@ void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ATerPlayerController::SetPawn(APawn* InPawn)
 {
+	if (InPawn != GetPawn()) CloseSugetCustomization();
 	EndSugetPingAim();
 	ConsumedPingKeys.Reset();
 	Super::SetPawn(InPawn);
@@ -117,12 +117,6 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 			return true;
 		}
 	}
-	// Temporary shortcut for the companion customization prototype.
-	if (Params.Key == EKeys::G && Params.Event == IE_Pressed && OpenSugetCustomization())
-	{
-		return true;
-	}
-
 	// Looking around must not end the companion's idle play. Include component axes of paired keys.
 	const bool bCameraLook = Params.Key == EKeys::MouseX || Params.Key == EKeys::MouseY || Params.Key == EKeys::Mouse2D ||
 		Params.Key == EKeys::Gamepad_RightX || Params.Key == EKeys::Gamepad_RightY || Params.Key == EKeys::Gamepad_Right2D;
@@ -154,30 +148,36 @@ float ATerPlayerController::GetPlayerInactivitySeconds() const
 bool ATerPlayerController::OpenSugetCustomization()
 {
 	if (!IsLocalController() || !IsValid(ActiveSuget)) return false;
-	if (SugetPaintWidget && SugetPaintWidget->IsInViewport()) return true;
-	SugetPaintWidget = CreateWidget<UTerSugetPaintWidget>(this);
-	if (!SugetPaintWidget->InitializePainter(ActiveSuget))
+	TArray<UActorComponent*> Components;
+	GetComponents(Components);
+	for (UActorComponent* Component : Components)
 	{
-		SugetPaintWidget = nullptr;
-		return false;
+		if (Component->GetClass()->ImplementsInterface(UTerSugetCustomizationProvider::StaticClass()) &&
+			ITerSugetCustomizationProvider::Execute_OpenCustomization(Component, ActiveSuget))
+		{
+			EndSugetPingAim();
+			HeldInputKeys.Reset();
+			return true;
+		}
 	}
-	EndSugetPingAim();
-	SugetPaintWidget->AddToViewport(100);
-	SetIgnoreMoveInput(true);
-	SetIgnoreLookInput(true);
-	HeldInputKeys.Reset();
-	bShowMouseCursor = true;
-	FInputModeUIOnly InputMode;
-	InputMode.SetWidgetToFocus(SugetPaintWidget->TakeWidget());
-	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-	SetInputMode(InputMode);
-	return true;
+	return false;
+}
+
+void ATerPlayerController::CloseSugetCustomization()
+{
+	TArray<UActorComponent*> Components;
+	GetComponents(Components);
+	for (UActorComponent* Component : Components)
+	{
+		if (Component->GetClass()->ImplementsInterface(UTerSugetCustomizationProvider::StaticClass()))
+			ITerSugetCustomizationProvider::Execute_CloseCustomization(Component);
+	}
 }
 
 void ATerPlayerController::SugetCustomize()
 {
 	if (!OpenSugetCustomization())
-		ClientMessage(TEXT("Suget customization could not open: no active Suget or missing paint preview assets."));
+		ClientMessage(TEXT("Suget customization could not open: feature inactive, no active Suget, or missing preview assets."));
 }
 
 void ATerPlayerController::BindLockOnHUD(APawn* InPawn)
@@ -410,6 +410,7 @@ void ATerPlayerController::UnregisterActiveSuget(ATerSuget* Suget)
 {
 	if (ActiveSuget == Suget)
 	{
+		CloseSugetCustomization();
 		EndSugetPingAim();
 		ActiveSuget = nullptr;
 	}

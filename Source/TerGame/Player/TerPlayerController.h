@@ -13,7 +13,6 @@ class UTerLockOnComponent;
 class UTerTargetInfoWidget;
 class UUserWidget;
 class ATerSuget;
-class UTerSugetPaintWidget;
 class UTerSugetPingWidget;
 struct FInputActionValue;
 
@@ -76,6 +75,7 @@ protected:
 	//~End of AController interface
 
 private:
+	void CloseSugetCustomization();
 	void BeginSugetPingAim();
 	void EndSugetPingAim();
 	void ConfirmSugetPing();
@@ -122,6 +122,4 @@ private:
 	double LastPlayerInputAt = 0.0;
 	TSet<FKey> HeldInputKeys;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UTerSugetPaintWidget> SugetPaintWidget;
 };

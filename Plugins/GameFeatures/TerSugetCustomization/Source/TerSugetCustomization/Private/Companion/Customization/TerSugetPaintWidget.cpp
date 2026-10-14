@@ -37,6 +37,7 @@
 #include "Styling/CoreStyle.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/SlateDelegates.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -223,14 +224,26 @@ namespace
 	};
 }
 
+UTerSugetPaintWidget::UTerSugetPaintWidget(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> Body(
+		TEXT("/TerSugetCustomization/Preview/SKM_SugetBodyPaintPreview.SKM_SugetBodyPaintPreview"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Visor(
+		TEXT("/TerSugetCustomization/Preview/SM_SugetVisorPaintPreview.SM_SugetVisorPaintPreview"));
+	PreviewMesh = Body.Object;
+	PreviewVisorMesh = Visor.Object;
+}
+
 bool UTerSugetPaintWidget::InitializePainter(ATerSuget* InSuget)
 {
 	Suget = InSuget;
 	PaintComponent = IsValid(Suget) ? Suget->FindComponentByClass<UTerSugetPaintComponent>() : nullptr;
-	if (!PaintComponent || !PaintComponent->GetPreviewMesh()) return false;
+	if (!PaintComponent || !PreviewMesh || !PreviewVisorMesh) return false;
 	OriginalPositive = PaintComponent->GetPixels(true);
 	OriginalNegative = PaintComponent->GetPixels(false);
 	OriginalVisor = PaintComponent->GetVisorPixels();
+	bHasPaintBaseline = true;
 	PaintBody = Suget->GetSugetMesh();
 	if (!PaintBody || !PaintBody->GetSkeletalMeshAsset()) return false;
 	// Keep the actual in-game pose while editing, then restore every tick setting on close.
@@ -276,6 +289,7 @@ bool UTerSugetPaintWidget::InitializePainter(ATerSuget* InSuget)
 		}
 		Player->bAutoManageActiveCameraTarget = false;
 		Player->SetViewTarget(PaintCamera);
+		bOwnsCamera = true;
 	}
 	// Only depth is captured offscreen. Visible colour is the player's real game viewport.
 	DepthTexture = NewObject<UTextureRenderTarget2D>(this);
@@ -319,7 +333,7 @@ bool UTerSugetPaintWidget::InitializePainter(ATerSuget* InSuget)
 
 bool UTerSugetPaintWidget::BuildTriangles()
 {
-	FSkeletalMeshRenderData* RenderData = PaintComponent->GetPreviewMesh()->GetResourceForRendering();
+	FSkeletalMeshRenderData* RenderData = PreviewMesh->GetResourceForRendering();
 	if (!RenderData || RenderData->LODRenderData.IsEmpty()) return false;
 	FSkeletalMeshLODRenderData& LOD = RenderData->LODRenderData[0];
 	// The CPU-accessible copy supplies geometry only; the game mesh supplies current bone matrices.
@@ -353,7 +367,7 @@ bool UTerSugetPaintWidget::BuildTriangles()
 	}
 	if (PaintVisor)
 	{
-		const FStaticMeshLODResources& VisorLOD = PaintComponent->GetPreviewVisorMesh()->GetRenderData()->LODResources[0];
+		const FStaticMeshLODResources& VisorLOD = PreviewVisorMesh->GetRenderData()->LODResources[0];
 		const FTransform ToBody = PaintVisor->GetComponentTransform().GetRelativeTransform(PaintBody->GetComponentTransform());
 		for (int32 Index = 0; Index < VisorLOD.IndexBuffer.GetNumIndices(); Index += 3)
 		{
@@ -690,6 +704,7 @@ void UTerSugetPaintWidget::Close(bool bSave)
 		return;
 	}
 	bCommitted = bSave;
+	ShutdownPainter();
 	RemoveFromParent();
 }
 
@@ -701,11 +716,12 @@ FReply UTerSugetPaintWidget::NativeOnKeyDown(const FGeometry& Geometry, const FK
 
 void UTerSugetPaintWidget::CleanupPainterScene()
 {
-	if (APlayerController* Player = GetOwningPlayer())
+	if (APlayerController* Player = GetOwningPlayer(); Player && bOwnsCamera)
 	{
 		if (Player->GetViewTarget() == PaintCamera && OriginalViewTarget.IsValid()) Player->SetViewTarget(OriginalViewTarget.Get());
 		Player->bAutoManageActiveCameraTarget = bOriginalAutoManageCamera;
 	}
+	bOwnsCamera = false;
 	if (IsValid(PaintCamera)) PaintCamera->Destroy();
 	if (bActorFrozen)
 	{
@@ -726,9 +742,29 @@ void UTerSugetPaintWidget::CleanupPainterScene()
 	DepthCapture = nullptr;
 }
 
-void UTerSugetPaintWidget::NativeDestruct()
+void UTerSugetPaintWidget::ActivatePainterInput()
 {
-	if (!bCommitted && IsValid(PaintComponent))
+	if (bOwnsInputMode) return;
+	if (APlayerController* Player = GetOwningPlayer())
+	{
+		bOriginalShowMouseCursor = Player->bShowMouseCursor;
+		Player->SetIgnoreMoveInput(true);
+		Player->SetIgnoreLookInput(true);
+		Player->bShowMouseCursor = true;
+		FInputModeUIOnly InputMode;
+		InputMode.SetWidgetToFocus(TakeWidget());
+		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		Player->SetInputMode(InputMode);
+		bOwnsInputMode = true;
+	}
+}
+
+void UTerSugetPaintWidget::ShutdownPainter()
+{
+	if (bPainterShutdown) return;
+	bPainterShutdown = true;
+	PendingSegments.Reset();
+	if (!bCommitted && bHasPaintBaseline && IsValid(PaintComponent))
 	{
 		PaintComponent->GetPixels(true) = OriginalPositive;
 		PaintComponent->GetPixels(false) = OriginalNegative;
@@ -736,12 +772,18 @@ void UTerSugetPaintWidget::NativeDestruct()
 		PaintComponent->UploadPaint();
 	}
 	CleanupPainterScene();
-	if (APlayerController* Player = GetOwningPlayer())
+	if (APlayerController* Player = GetOwningPlayer(); Player && bOwnsInputMode)
 	{
 		Player->SetInputMode(FInputModeGameOnly());
-		Player->bShowMouseCursor = false;
+		Player->bShowMouseCursor = bOriginalShowMouseCursor;
 		Player->SetIgnoreMoveInput(false);
 		Player->SetIgnoreLookInput(false);
 	}
+	bOwnsInputMode = false;
+}
+
+void UTerSugetPaintWidget::NativeDestruct()
+{
+	ShutdownPainter();
 	Super::NativeDestruct();
 }

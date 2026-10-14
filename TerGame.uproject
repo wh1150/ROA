@@ -88,6 +88,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "TerSugetCustomization",
+			"Enabled": true
+		},
+		{
 			"Name": "CommonLoadingScreen",
 			"Enabled": true
 		},
