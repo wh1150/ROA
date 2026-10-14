@@ -143,6 +143,43 @@ bool FTerUIManagerSubsystemContractTest::RunTest(const FString& Parameters)
 		ReleasedRequestResult,
 		ETerUIAsyncResult::Cancelled);
 
+	UTerUIExtensionData* SharedExtensionData = NewObject<UTerUIExtensionData>(Manager);
+	int32 SharedCompletionCount = 0;
+	Manager->AcquireExtensionsFromData(
+		TSoftObjectPtr<UTerUIExtensionData>(SharedExtensionData),
+		FTerUIExtensionRegistrationCompleted::CreateLambda(
+			[&SharedCompletionCount](ETerUIAsyncResult)
+			{
+				++SharedCompletionCount;
+			}));
+	Manager->AcquireExtensionsFromData(
+		TSoftObjectPtr<UTerUIExtensionData>(SharedExtensionData),
+		FTerUIExtensionRegistrationCompleted::CreateLambda(
+			[&SharedCompletionCount](ETerUIAsyncResult)
+			{
+				++SharedCompletionCount;
+			}));
+	TestEqual(
+		TEXT("Shared extension remains pending before policy initialization"),
+		SharedCompletionCount,
+		0);
+	TestEqual(
+		TEXT("First shared owner release preserves registration"),
+		Manager->ReleaseExtensionsFromData(SharedExtensionData),
+		ETerUIAsyncResult::Succeeded);
+	TestEqual(
+		TEXT("First shared owner release does not cancel waiters"),
+		SharedCompletionCount,
+		0);
+	TestEqual(
+		TEXT("Last shared owner release unregisters the extension"),
+		Manager->ReleaseExtensionsFromData(SharedExtensionData),
+		ETerUIAsyncResult::Succeeded);
+	TestEqual(
+		TEXT("Last shared owner release completes all waiters"),
+		SharedCompletionCount,
+		2);
+
 	UTerUIExtensionData* ExtensionData = NewObject<UTerUIExtensionData>(Manager);
 	bool bPendingRequestCompleted = false;
 	ETerUIAsyncResult PendingRequestResult = ETerUIAsyncResult::Succeeded;

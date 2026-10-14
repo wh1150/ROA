@@ -54,8 +54,8 @@ private:
 	TArray<FTerScanMarkerEntry> Markers;
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> OutlineMaterial;
-	UPROPERTY()
-	TObjectPtr<UFont> MarkerFontObject;
+	UPROPERTY(EditDefaultsOnly, Category = "Scan|Presentation")
+	TSoftObjectPtr<UFont> MarkerFont;
 	UPROPERTY(Transient)
 	TObjectPtr<UCameraComponent> OutlineCamera;
 	float PreviousBlendWeight = 0.0f;
