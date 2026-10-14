@@ -1,10 +1,13 @@
 #include "Misc/AutomationTest.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/PlayerController.h"
 #include "Player/Component/TerLockOnComponent.h"
 #include "UI/TargetInfo/TerTargetInfoComponent.h"
+#include "UI/TargetInfo/TerTargetInfoMessages.h"
 #include "UI/TargetInfo/TerTargetInfoWidget.h"
 #include "UI/TargetInfo/TerArmorInfoWidget.h"
+#include "UI/Viewmodel/TerTargetInfoViewModel.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerLockOnEntryTest, "Ter.UI.TargetInfo.LockOnEntry",
@@ -84,6 +87,49 @@ bool FTerLockOnEntryTest::RunTest(const FString& Parameters)
     HUD->SetTargetInfoEnabled(true);
     HUD->UpdateToggleAnimation(1.0f);
     TestEqual(TEXT("Reacquisition cancels deferred clear"), HUD->GetLockOnTarget(), Info);
+    TestEqual(TEXT("Direct target path keeps the target view model"),
+        HUD->GetTargetViewModel(), Info->GetTargetViewModel());
+
+    // 대상 변경 메시지는 소유 플레이어가 같을 때만 반영하고, VM의 원천 컴포넌트로 기존 경로를 탄다.
+    UTerTargetInfoComponent* SecondInfo = NewObject<UTerTargetInfoComponent>(Second);
+    APlayerController* OtherPlayer = World->SpawnActor<APlayerController>();
+    FTerLockOnTargetChangedMessage Message;
+    Message.PlayerController = OtherPlayer;
+    Message.TargetActor = Second;
+    Message.TargetViewModel = SecondInfo->GetTargetViewModel();
+    HUD->HandleLockOnTargetChangedMessage(FGameplayTag(), Message);
+    TestEqual(TEXT("Other player's message is ignored"), HUD->GetLockOnTarget(), Info);
+    Message.PlayerController = HUD->GetOwningPlayer();
+    HUD->HandleLockOnTargetChangedMessage(FGameplayTag(), Message);
+    TestEqual(TEXT("Owner message targets the view model source"), HUD->GetLockOnTarget(), SecondInfo);
+    TestEqual(TEXT("Owner message keeps the received view model"),
+        HUD->GetTargetViewModel(), SecondInfo->GetTargetViewModel());
+    TestTrue(TEXT("Message enables the HUD"), HUD->bTargetInfoEnabled);
+    TestTrue(TEXT("Unvisited target plays full entry"), HUD->bLockOnEntryPending);
+    Message.TargetActor = First;
+    Message.TargetViewModel = Info->GetTargetViewModel();
+    Message.bHasCompletedEntry = true;
+    HUD->HandleLockOnTargetChangedMessage(FGameplayTag(), Message);
+    TestEqual(TEXT("Switch message changes target"), HUD->GetLockOnTarget(), Info);
+    TestFalse(TEXT("Visited target skips full entry"), HUD->bLockOnEntryPending);
+    Message.TargetActor = nullptr;
+    Message.TargetViewModel = nullptr;
+    HUD->HandleLockOnTargetChangedMessage(FGameplayTag(), Message);
+    HUD->UpdateToggleAnimation(1.0f);
+    TestNull(TEXT("Release message clears target after hide"), HUD->GetLockOnTarget());
+    TestNull(TEXT("Release message clears view model after hide"), HUD->GetTargetViewModel());
+
+    // 입장 완료 메시지는 같은 소유 플레이어일 때만 현재 대상의 완료로 기록한다.
+    UTerLockOnComponent* Receiver = NewObject<UTerLockOnComponent>();
+    Receiver->SetLockOnTarget(First);
+    FTerLockOnEntryCompletedMessage Completed;
+    Completed.PlayerController = OtherPlayer;
+    Completed.TargetActor = First;
+    Receiver->HandleEntryCompletedMessage(FGameplayTag(), Completed);
+    TestFalse(TEXT("Other player's completion is ignored"), Receiver->HasCompletedLockOnEntry(First));
+    Completed.PlayerController = nullptr;
+    Receiver->HandleEntryCompletedMessage(FGameplayTag(), Completed);
+    TestTrue(TEXT("Owner completion records the current target"), Receiver->HasCompletedLockOnEntry(First));
     World->DestroyWorld(false);
     return true;
 }

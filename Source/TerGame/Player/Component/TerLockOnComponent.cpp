@@ -6,6 +6,9 @@
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
+#include "UI/TargetInfo/TerTargetInfoComponent.h"
+#include "UI/TargetInfo/TerTargetInfoMessages.h"
+#include "UI/TargetInfo/TerTargetInfoTags.h"
 
 UTerLockOnComponent::UTerLockOnComponent()
 {
@@ -13,6 +16,17 @@ UTerLockOnComponent::UTerLockOnComponent()
 	PrimaryComponentTick.bStartWithTickEnabled = false;
 
 	LockOnCameraModeClass = UTerCameraMode_LockOn::StaticClass();
+}
+
+void UTerLockOnComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	if (APawn* OwnerPawn = Cast<APawn>(GetOwner()))
+	{
+		OwnerPawn->ReceiveControllerChangedDelegate.AddUniqueDynamic(
+			this, &ThisClass::HandleOwnerControllerChanged);
+		HandleOwnerControllerChanged(OwnerPawn, nullptr, OwnerPawn->GetController());
+	}
 }
 
 void UTerLockOnComponent::ToggleLockOn()
@@ -163,6 +177,13 @@ void UTerLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 void UTerLockOnComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	EndLockOn();
+	if (APawn* OwnerPawn = Cast<APawn>(GetOwner()))
+	{
+		OwnerPawn->ReceiveControllerChangedDelegate.RemoveDynamic(
+			this, &ThisClass::HandleOwnerControllerChanged);
+	}
+	EntryCompletedListener.Unregister();
+	PresentationPlayerController.Reset();
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -193,6 +214,77 @@ APlayerController* UTerLockOnComponent::GetOwningPlayerController() const
 {
 	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
 	return OwnerPawn ? OwnerPawn->GetController<APlayerController>() : nullptr;
+}
+
+void UTerLockOnComponent::SetPresentationOwner(APlayerController* NewPlayerController)
+{
+	if (NewPlayerController && !NewPlayerController->IsLocalController())
+	{
+		NewPlayerController = nullptr;
+	}
+	APlayerController* PreviousPlayerController = PresentationPlayerController.Get();
+	if (PreviousPlayerController == NewPlayerController)
+	{
+		return;
+	}
+	if (PreviousPlayerController)
+	{
+		BroadcastTargetChanged(PreviousPlayerController, nullptr);
+	}
+	EntryCompletedListener.Unregister();
+	PresentationPlayerController = NewPlayerController;
+	if (!NewPlayerController || !UGameplayMessageSubsystem::HasInstance(this))
+	{
+		return;
+	}
+	EntryCompletedListener = UGameplayMessageSubsystem::Get(this)
+		.RegisterListener<FTerLockOnEntryCompletedMessage>(
+			TerTargetInfoTags::Message_LockOn_EntryCompleted,
+			this, &ThisClass::HandleEntryCompletedMessage);
+	BroadcastTargetChanged(NewPlayerController, LockOnTarget.Get());
+}
+
+void UTerLockOnComponent::BroadcastTargetChanged(APlayerController* PlayerController,
+	AActor* Target)
+{
+	if (!PlayerController || !PlayerController->IsLocalController()
+		|| !UGameplayMessageSubsystem::HasInstance(this))
+	{
+		return;
+	}
+	FTerLockOnTargetChangedMessage Message;
+	Message.PlayerController = PlayerController;
+	Message.TargetActor = Target;
+	if (IsValid(Target))
+	{
+		if (UTerTargetInfoComponent* TargetInfo =
+			Target->FindComponentByClass<UTerTargetInfoComponent>())
+		{
+			Message.TargetViewModel = TargetInfo->GetTargetViewModel();
+		}
+		Message.bHasCompletedEntry = HasCompletedLockOnEntry(Target);
+	}
+	UGameplayMessageSubsystem::Get(this).BroadcastMessage(
+		TerTargetInfoTags::Message_LockOn_TargetChanged, Message);
+}
+
+void UTerLockOnComponent::HandleEntryCompletedMessage(FGameplayTag,
+	const FTerLockOnEntryCompletedMessage& Message)
+{
+	if (Message.PlayerController == PresentationPlayerController.Get())
+	{
+		CompleteLockOnEntry(Message.TargetActor);
+	}
+}
+
+void UTerLockOnComponent::HandleOwnerControllerChanged(APawn* Pawn,
+	AController*, AController* NewController)
+{
+	if (Pawn != GetOwner())
+	{
+		return;
+	}
+	SetPresentationOwner(Cast<APlayerController>(NewController));
 }
 
 bool UTerLockOnComponent::ProjectToScreen(const FVector& WorldLocation, FVector2D& OutScreenPosition, FVector2D& OutViewportSize) const
@@ -262,7 +354,7 @@ AActor* UTerLockOnComponent::FindBestTarget() const
 
 void UTerLockOnComponent::SetLockOnTarget(AActor* NewTarget)
 {
-	if (LockOnTarget.Get() == NewTarget)
+	if (!LockOnTarget.IsStale() && LockOnTarget.Get() == NewTarget)
 	{
 		return;
 	}
@@ -272,7 +364,7 @@ void UTerLockOnComponent::SetLockOnTarget(AActor* NewTarget)
 	{
 		if (!It->IsValid()) It.RemoveCurrent();
 	}
-	OnLockOnTargetChanged.Broadcast(NewTarget);
+	BroadcastTargetChanged(PresentationPlayerController.Get(), NewTarget);
 	if (LockOnTarget.Get() == NewTarget && HasCompletedLockOnEntry(NewTarget))
 	{
 		OnLockOnCompleted.Broadcast(NewTarget);

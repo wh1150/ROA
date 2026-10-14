@@ -1,11 +1,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "UI/TerUIUserWidget.h"
 #include "Styling/SlateBrush.h"
 #include "TerTargetInfoWidget.generated.h"
 
 class UTerTargetInfoComponent;
+class UTerTargetInfoViewModel;
 class UTerArmorInfoWidget;
 class UProgressBar;
 class UTextBlock;
@@ -15,6 +17,7 @@ class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UCurveFloat;
 class FSlateTextLayout;
+struct FTerLockOnTargetChangedMessage;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerLockOnEntryFinished, AActor*, Target);
 
@@ -748,6 +751,9 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Target Info|Target|Control")
     void SetLockOnTarget(UTerTargetInfoComponent* NewTarget);
 
+    UFUNCTION(BlueprintPure, Category = "Target Info|Target|ViewModel")
+    UTerTargetInfoViewModel* GetTargetViewModel() const { return TargetViewModel; }
+
     UFUNCTION(BlueprintCallable, Category = "Target Info|Target|Control")
     void ClearLockOnTarget();
 
@@ -883,6 +889,8 @@ private:
     // --- 장갑 목록 변경 시 기존 자식 위젯을 정리한다.
     UFUNCTION()
     void HandleArmorListChanged();
+    void HandleLockOnTargetChangedMessage(FGameplayTag Channel,
+        const FTerLockOnTargetChangedMessage& Message);
 
     // Widget 프레임 갱신 / Armor 자식 관리
     // --- 전체 HUD 한 프레임의 바운드·배치·연출 순서를 실행한다.
@@ -1145,4 +1153,9 @@ private:
     // 표시 대상은 약한 참조로 보관하여 수명을 연장하지 않는다.
     UPROPERTY(Transient)
     TWeakObjectPtr<UTerTargetInfoComponent> LockOnTarget; // 정보 구독 대상의 약한 참조
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTerTargetInfoViewModel> TargetViewModel;
+
+    FGameplayMessageListenerHandle TargetChangedListener;
 };

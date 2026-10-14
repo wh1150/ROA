@@ -2,7 +2,10 @@
 
 #include "UI/TargetInfo/TerTargetInfoComponent.h"
 #include "UI/TargetInfo/TerArmorInfoWidget.h"
+#include "UI/TargetInfo/TerTargetInfoMessages.h"
+#include "UI/TargetInfo/TerTargetInfoTags.h"
 #include "UI/Foundation/TerHUDSurfaceWidget.h"
+#include "UI/Viewmodel/TerTargetInfoViewModel.h"
 
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Blueprint/WidgetTree.h"
@@ -84,6 +87,15 @@ void UTerTargetInfoWidget::NativeConstruct()
         ToggleInputPlayer = Player;
     }
     SetTargetInfoEnabled(bTargetInfoEnabled);
+    if (!ParentHUD.IsValid() && Player && Player->IsLocalController()
+        && UGameplayMessageSubsystem::HasInstance(this))
+    {
+        TargetChangedListener.Unregister();
+        TargetChangedListener = UGameplayMessageSubsystem::Get(this)
+            .RegisterListener<FTerLockOnTargetChangedMessage>(
+                TerTargetInfoTags::Message_LockOn_TargetChanged,
+                this, &ThisClass::HandleLockOnTargetChangedMessage);
+    }
     if (UTerTargetInfoComponent* Target = GetLockOnTarget())
     {
         Target->OnInfoChanged.AddUniqueDynamic(this, &ThisClass::HandleInfoChanged);
@@ -105,6 +117,7 @@ void UTerTargetInfoWidget::NativeDestruct()
     }
     ToggleInputComponent = nullptr;
     ToggleInputPlayer.Reset();
+    TargetChangedListener.Unregister();
     if (UTerTargetInfoComponent* Target = GetLockOnTarget())
     {
         Target->OnInfoChanged.RemoveDynamic(this, &ThisClass::HandleInfoChanged);
@@ -249,6 +262,7 @@ void UTerTargetInfoWidget::SetLockOnTarget(UTerTargetInfoComponent* NewTarget)
     {
         NewTarget = nullptr;
     }
+    TargetViewModel = NewTarget ? NewTarget->GetTargetViewModel() : nullptr;
     UTerTargetInfoComponent* PreviousTarget = GetLockOnTarget();
     bClearTargetAfterHide = false;
     if (NewTarget && NewTarget == PreviousTarget) return;
@@ -288,6 +302,21 @@ void UTerTargetInfoWidget::SetLockOnTarget(UTerTargetInfoComponent* NewTarget)
     }
     HandleInfoChanged();
     if (bTargetChanged) PlayTargetChangeAnimation();
+    else PlayLockOnAnimation();
+}
+
+void UTerTargetInfoWidget::HandleLockOnTargetChangedMessage(FGameplayTag,
+    const FTerLockOnTargetChangedMessage& Message)
+{
+    if (ParentHUD.IsValid() || Message.PlayerController != GetOwningPlayer()) return;
+    if (!Message.TargetViewModel)
+    {
+        HideLockOnTarget();
+        return;
+    }
+    SetLockOnTarget(Message.TargetViewModel->GetSourceComponent());
+    SetTargetInfoEnabled(true);
+    if (Message.bHasCompletedEntry) PlayTargetChangeAnimation();
     else PlayLockOnAnimation();
 }
 
@@ -1656,7 +1685,16 @@ void UTerTargetInfoWidget::UpdateMarker(float DeltaTime)
     {
         // Tick이 Shrink 구간을 건너뛰어도 완료를 놓치지 않으며 아머는 완료를 통보하지 않는다.
         bLockOnEntryPending = false;
-        OnLockOnEntryFinished.Broadcast(GetLockOnTarget()->GetOwner());
+        AActor* TargetActor = GetLockOnTarget()->GetOwner();
+        OnLockOnEntryFinished.Broadcast(TargetActor);
+        if (TargetActor && GetOwningPlayer() && UGameplayMessageSubsystem::HasInstance(this))
+        {
+            FTerLockOnEntryCompletedMessage Message;
+            Message.PlayerController = GetOwningPlayer();
+            Message.TargetActor = TargetActor;
+            UGameplayMessageSubsystem::Get(this).BroadcastMessage(
+                TerTargetInfoTags::Message_LockOn_EntryCompleted, Message);
+        }
     }
 }
 

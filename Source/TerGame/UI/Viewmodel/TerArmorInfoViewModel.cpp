@@ -34,6 +34,14 @@ bool UTerArmorShieldViewModel::AdvanceDissolve(float DeltaTime, float Duration)
 
 // ---------------- Armor 표시 데이터 ----------------
 
+void UTerArmorInfoViewModel::Initialize(UTerTargetInfoComponent* Source, int32 Index,
+    const FTerTargetArmorBinding* Armor)
+{
+    SourceComponent = Source;
+    ArmorIndex = Index;
+    SetArmorData(Armor);
+}
+
 void UTerArmorInfoViewModel::SetArmorData(const FTerTargetArmorBinding* Armor)
 {
     const FText Name = Armor ? Armor->DisplayName : FText::GetEmpty();
@@ -104,4 +112,21 @@ void UTerArmorInfoViewModel::AdvanceDissolve(float DeltaTime, float Duration)
     {
         UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Shields);
     }
+}
+
+AActor* UTerArmorInfoViewModel::GetTargetActor() const
+{
+    const UTerTargetInfoComponent* Source = SourceComponent.Get();
+    return Source ? Source->GetOwner() : nullptr;
+}
+
+bool UTerArmorInfoViewModel::GetWorldBounds(FVector& Min, FVector& Max)
+{
+    if (UTerTargetInfoComponent* Source = SourceComponent.Get())
+    {
+        return Source->GetArmorWorldBounds(ArmorIndex, Min, Max);
+    }
+    Min = FVector::ZeroVector;
+    Max = FVector::ZeroVector;
+    return false;
 }

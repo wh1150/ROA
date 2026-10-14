@@ -9,6 +9,7 @@
 class UMeshComponent;
 class USkeletalMesh;
 class USkeletalMeshComponent;
+class UTerTargetInfoViewModel;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTerTargetInfoChanged);
 
@@ -58,7 +59,7 @@ struct FTerArmorBoundsCache
     FString Error;
 };
 
-// --- Rough target data source. The HUD reads this component without owning gameplay values.
+// --- Rough target data source and owner of the local Target HUD ViewModel graph.
 UCLASS(ClassGroup = (Ter), meta = (BlueprintSpawnableComponent))
 class TERGAME_API UTerTargetInfoComponent : public UActorComponent
 {
@@ -124,6 +125,9 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Ter|Target Info|Target|Data")
     void SetHealth(float NewHealth, float NewMaxHealth);
 
+    UFUNCTION(BlueprintPure, Category = "Ter|Target Info|Target|Data")
+    UTerTargetInfoViewModel* GetTargetViewModel();
+
     UFUNCTION(BlueprintPure, Category = "Ter|Target Info|Target|Bounds")
     TArray<UMeshComponent*> GetTrackedMeshes() const;
 
@@ -165,6 +169,11 @@ protected:
     virtual void BeginPlay() override;
 
 private:
+    void EnsureTargetViewModel();
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTerTargetInfoViewModel> TargetViewModel;
+
     // --- 함수 --------------------------------------------------------------------------------------
     // Armor: 메시 선택 / 본-정점 캐시 / 실제 바운드
     // --- 직접 지정한 Robot 메시 또는 추적 목록의 첫 스켈레탈 메시를 선택한다.

@@ -41,6 +41,7 @@ public class TerGame : ModuleRules
 				"DeveloperSettings",
 				"NKMLocalization",
 				"TerUI",
+                "FieldNotification",
                 "ModelViewViewModel",
 
 				"LevelSequence",

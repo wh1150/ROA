@@ -2,10 +2,14 @@
 
 #include "Camera/TerCameraComponent.h"
 #include "Components/ActorComponent.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "TerLockOnComponent.generated.h"
 
+class AController;
+class APawn;
 class APlayerController;
 class UTerCameraMode;
+struct FTerLockOnEntryCompletedMessage;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerLockOnTargetChangedSignature, AActor*, NewTarget);
 
@@ -60,10 +64,8 @@ public:
 	 */
 	bool RequestSwitchLockOnTarget(const FVector2D& ScreenDirection);
 
-	UPROPERTY(BlueprintAssignable, Category="Combat|LockOn")
-	FTerLockOnTargetChangedSignature OnLockOnTargetChanged;
-
 protected:
+    virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -107,11 +109,22 @@ private:
 	TSet<TWeakObjectPtr<AActor>> CompletedLockOnTargets;
 
 	APlayerController* GetOwningPlayerController() const;
+	void SetPresentationOwner(APlayerController* NewPlayerController);
+	void BroadcastTargetChanged(APlayerController* PlayerController, AActor* Target);
+	void HandleEntryCompletedMessage(FGameplayTag Channel,
+		const FTerLockOnEntryCompletedMessage& Message);
+
+	UFUNCTION()
+	void HandleOwnerControllerChanged(APawn* Pawn, AController* OldController,
+		AController* NewController);
+
 	bool ProjectToScreen(const FVector& WorldLocation, FVector2D& OutScreenPosition, FVector2D& OutViewportSize) const;
 	AActor* FindBestTarget() const;
 	void SetLockOnTarget(AActor* NewTarget);
 
 	TWeakObjectPtr<AActor> LockOnTarget;
+	TWeakObjectPtr<APlayerController> PresentationPlayerController;
+	FGameplayMessageListenerHandle EntryCompletedListener;
 	FTerCameraRequestHandle LockOnCameraRequest;
 	float OffScreenTime = 0.0f;
 };

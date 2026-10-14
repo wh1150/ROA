@@ -6,6 +6,7 @@
 #include "GameFramework/Character.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkinWeightVertexBuffer.h"
+#include "UI/Viewmodel/TerTargetInfoViewModel.h"
 
 // ---------------- Component 생명주기 ----------------
 
@@ -24,6 +25,14 @@ void UTerTargetInfoComponent::BeginPlay()
             Shield.ShieldValue = FMath::Max(0, Shield.ShieldValue);
         }
     }
+    if (TargetViewModel)
+    {
+        TargetViewModel->Initialize(this);
+    }
+    else
+    {
+        EnsureTargetViewModel();
+    }
 }
 
 // ---------------- Target 정보 / 전체 바운드 ----------------
@@ -31,6 +40,8 @@ void UTerTargetInfoComponent::BeginPlay()
 void UTerTargetInfoComponent::SetDisplayName(const FText& NewName)
 {
     DisplayName = NewName;
+    EnsureTargetViewModel();
+    TargetViewModel->SetDisplayName(DisplayName);
     OnInfoChanged.Broadcast();
 }
 
@@ -38,7 +49,24 @@ void UTerTargetInfoComponent::SetHealth(float NewHealth, float NewMaxHealth)
 {
     MaxHealth = FMath::Max(1.0f, NewMaxHealth);
     Health = FMath::Clamp(NewHealth, 0.0f, MaxHealth);
+    EnsureTargetViewModel();
+    TargetViewModel->SetHealth(Health, MaxHealth);
     OnInfoChanged.Broadcast();
+}
+
+UTerTargetInfoViewModel* UTerTargetInfoComponent::GetTargetViewModel()
+{
+    EnsureTargetViewModel();
+    return TargetViewModel;
+}
+
+void UTerTargetInfoComponent::EnsureTargetViewModel()
+{
+    if (!TargetViewModel)
+    {
+        TargetViewModel = NewObject<UTerTargetInfoViewModel>(this);
+        TargetViewModel->Initialize(this);
+    }
 }
 
 TArray<UMeshComponent*> UTerTargetInfoComponent::GetTrackedMeshes() const
@@ -98,6 +126,8 @@ void UTerTargetInfoComponent::SetArmorList(const TArray<FTerTargetArmorBinding>&
         }
     }
     ArmorBoundsCaches.Reset();
+    EnsureTargetViewModel();
+    TargetViewModel->SetArmorList(ArmorBindings);
     OnArmorListChanged.Broadcast();
 }
 
@@ -120,6 +150,8 @@ bool UTerTargetInfoComponent::SetArmorShieldValue(int32 ArmorIndex,
         return Value.ArmorType == ArmorType;
     });
     Shields.Emplace(ArmorType, FMath::Max(0, ShieldValue));
+    EnsureTargetViewModel();
+    TargetViewModel->SetArmorData(ArmorIndex, &ArmorBindings[ArmorIndex]);
     OnInfoChanged.Broadcast();
     return true;
 }
@@ -131,6 +163,8 @@ bool UTerTargetInfoComponent::SetArmorDisplayName(int32 ArmorIndex, const FText&
         return false;
     }
     ArmorBindings[ArmorIndex].DisplayName = NewName;
+    EnsureTargetViewModel();
+    TargetViewModel->SetArmorData(ArmorIndex, &ArmorBindings[ArmorIndex]);
     OnInfoChanged.Broadcast();
     return true;
 }
