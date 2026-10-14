@@ -1,8 +1,11 @@
 #pragma once
 
+#include "Combat/Data/TerCombatReactionTypes.h"
 #include "Components/ActorComponent.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerBossArmorComponent.generated.h"
+
+class UAIHurtboxComponent;
 
 UENUM(BlueprintType)
 enum class EBossArmorType : uint8
@@ -12,9 +15,79 @@ enum class EBossArmorType : uint8
 	Special
 };
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FBossArmorChangedDelegate, EBossArmorType, ArmorType, int32, Remaining);
+USTRUCT(BlueprintType)
+struct TERGAME_API FBossArmorEntryDefinition
+{
+	GENERATED_BODY()
 
-// 약공/강공/버스트가 각각 자기 종류의 장갑만 부순다. 남은 장갑 수에 비례해 피해를 줄인다.
+	/** Stable identity used by events, runtime resolution, and later VM binding. Must be unique and non-None. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor")
+	FName EntryId;
+
+	/** Player-facing label. It is intentionally independent from the stable EntryId. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor")
+	FText DisplayName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor", meta=(ClampMin="0"))
+	int32 WeakArmor = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor", meta=(ClampMin="0"))
+	int32 StrongArmor = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor", meta=(ClampMin="0"))
+	int32 SpecialArmor = 0;
+
+	/** Empty means global armor. Non-empty entries apply only when one of these named owner HurtBoxes is hit. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor", meta=(GetOptions="GetHurtBoxNameOptions"))
+	TArray<FName> HurtBoxes;
+
+	/** Maximum damage reduction as a 0-1 ratio while all armor in this entry remains. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float MaxDamageReduction = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor", meta=(ClampMin="0.0"))
+	float DestroyedDamageMultiplier = 1.0f;
+
+	/** Optional one-shot ArmorDepleted reaction. Fallback is required; directional slots only override it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor")
+	FTerCombatReactionMontages DepletionReactionMontages;
+};
+
+USTRUCT(BlueprintType)
+struct TERGAME_API FBossArmorEntryState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category="Combat|Armor") FName EntryId;
+	UPROPERTY(BlueprintReadOnly, Category="Combat|Armor") FText DisplayName;
+	UPROPERTY(BlueprintReadOnly, Category="Combat|Armor") bool bGlobal = true;
+	UPROPERTY(BlueprintReadOnly, Category="Combat|Armor") bool bValid = false;
+	UPROPERTY(BlueprintReadOnly, Category="Combat|Armor") int32 WeakArmor = 0;
+	UPROPERTY(BlueprintReadOnly, Category="Combat|Armor") int32 StrongArmor = 0;
+	UPROPERTY(BlueprintReadOnly, Category="Combat|Armor") int32 SpecialArmor = 0;
+	UPROPERTY(BlueprintReadOnly, Category="Combat|Armor") int32 MaxWeakArmor = 0;
+	UPROPERTY(BlueprintReadOnly, Category="Combat|Armor") int32 MaxStrongArmor = 0;
+	UPROPERTY(BlueprintReadOnly, Category="Combat|Armor") int32 MaxSpecialArmor = 0;
+};
+
+struct TERGAME_API FBossArmorHitResult
+{
+	float Damage = 0.0f;
+	bool bHadApplicableArmor = false;
+	bool bAnyEntryDepleted = false;
+	bool bShouldReactToDepletion = false;
+	bool bHasDepletionReactionMontages = false;
+	FName DepletedEntryId;
+	FTerCombatReactionMontages DepletionReactionMontages;
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(
+	FBossArmorEntryChangedDelegate,
+	FName, EntryId,
+	EBossArmorType, ArmorType,
+	int32, Remaining);
+
+/** Owns authored armor definitions, per-entry runtime state, and one-hit armor resolution. */
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
 class TERGAME_API UBossArmorComponent : public UActorComponent
 {
@@ -23,50 +96,79 @@ class TERGAME_API UBossArmorComponent : public UActorComponent
 public:
 	UBossArmorComponent();
 
-	// 페이즈 전환 시 다른 수치로 다시 호출해도 된다. 현재 장갑은 새 최대치로 채워진다.
-	void InitArmor(int32 Weak, int32 Strong, int32 Special, float InMaxDamageReduction);
+	FBossArmorHitResult ResolveArmorHit(
+		const UActorComponent* HitComponent,
+		int32 WeakDamage,
+		int32 StrongDamage,
+		int32 SpecialDamage,
+		float RawDamage);
 
-	// 페이즈 전환 등에서 모든 장갑을 최대치로 되돌린다.
+	UFUNCTION(BlueprintCallable, Category="Combat|Armor")
+	bool InitArmorEntry(FName EntryId);
+
+	UFUNCTION(BlueprintCallable, Category="Combat|Armor")
+	bool RestoreArmorEntry(FName EntryId);
+
 	UFUNCTION(BlueprintCallable, Category="Combat|Armor")
 	void RestoreArmor();
 
-	// 콤보 마지막 타(버스트)는 특수 장갑, 그 외는 입력 종류의 장갑에 대응한다.
+	UFUNCTION(BlueprintPure, Category="Combat|Armor")
+	bool GetArmorEntryState(FName EntryId, FBossArmorEntryState& OutState) const;
+
+	UFUNCTION(BlueprintPure, Category="Combat|Armor")
+	TArray<FBossArmorEntryState> GetArmorEntryStates() const;
+
+	/** Returns HurtBox component names available on the owner, including Blueprint SCS components in editor builds. */
+	UFUNCTION()
+	TArray<FName> GetHurtBoxNameOptions() const;
+
+	/** Maps normal weak/strong attacks and burst finishers to the armor channel they can break. */
 	UFUNCTION(BlueprintPure, Category="Combat|Armor")
 	static EBossArmorType GetArmorTypeForAttack(ETerAttackInput Input, int32 ComboIndex);
 
-	// 피격 전 장갑 기준으로 감소한 피해를 반환하고, 해당 종류의 장갑을 BreakCount만큼 부순다.
-	UFUNCTION(BlueprintCallable, Category="Combat|Armor")
-	float ResolveHit(EBossArmorType ArmorType, int32 BreakCount, float RawDamage);
-
-	/** Returns damage reduced by the current pre-hit armor state without mutating armor. */
-	float MitigateDamage(float RawDamage) const;
-
-	/** Applies all armor break counts as one hit and reports whether any armor was actually removed. */
-	bool ApplyArmorDamage(int32 Weak, int32 Strong, int32 Special);
-
-	UFUNCTION(BlueprintPure, Category="Combat|Armor")
-	bool HasAnyArmor() const;
-
-	UFUNCTION(BlueprintPure, Category="Combat|Armor")
-	int32 GetArmor(EBossArmorType ArmorType) const { return CurrentArmor[static_cast<uint8>(ArmorType)]; }
-
-	UFUNCTION(BlueprintPure, Category="Combat|Armor")
-	int32 GetMaxArmor(EBossArmorType ArmorType) const { return MaxArmor[static_cast<uint8>(ArmorType)]; }
-
-	UFUNCTION(BlueprintPure, Category="Combat|Armor")
-	float GetDamageReduction() const;
-
 	UPROPERTY(BlueprintAssignable, Category="Combat|Armor")
-	FBossArmorChangedDelegate OnArmorChanged;
+	FBossArmorEntryChangedDelegate OnArmorEntryChanged;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Armor")
+	TArray<FBossArmorEntryDefinition> ArmorEntries;
+
+protected:
+	virtual void BeginPlay() override;
+
+#if !UE_BUILD_SHIPPING
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+#endif
 
 private:
-	int32 BreakArmor(EBossArmorType ArmorType, int32 BreakCount);
+	struct FArmorEntryRuntimeState
+	{
+		int32 CurrentArmor[3] = {};
+		TArray<TWeakObjectPtr<UAIHurtboxComponent>> HurtBoxes;
+		bool bReferencesResolved = true;
+		bool bValid = false;
+	};
+
+	void InitializeArmorEntries();
+	void InitializeEntryAtIndex(int32 EntryIndex, bool bBroadcast);
+	void RebuildHurtBoxLookup();
+	bool RestoreEntryAtIndex(int32 EntryIndex);
+	int32 FindEntryIndex(FName EntryId) const;
+	int32 GetArmorAtIndex(int32 EntryIndex, EBossArmorType ArmorType) const;
+	int32 GetMaxArmorAtIndex(int32 EntryIndex, EBossArmorType ArmorType) const;
+	int32 GetTotalArmorAtIndex(int32 EntryIndex) const;
+	int32 GetTotalMaxArmorAtIndex(int32 EntryIndex) const;
+	int32 BreakArmorAtIndex(int32 EntryIndex, EBossArmorType ArmorType, int32 BreakCount);
+	float GetDamageMultiplierAtIndex(int32 EntryIndex) const;
+	FBossArmorEntryState MakeEntryState(int32 EntryIndex) const;
+
+#if !UE_BUILD_SHIPPING
+	void DrawArmorDebugText() const;
+#endif
 
 	static constexpr int32 ArmorTypeCount = 3;
-	// 콤보 3타(인덱스 2)가 버스트다. UTerComboComponent는 3타 후 콤보를 리셋한다.
+	/** Combo indices at or above this value are treated as burst finishers. */
 	static constexpr int32 BurstComboIndex = 2;
 
-	int32 MaxArmor[ArmorTypeCount] = {};
-	int32 CurrentArmor[ArmorTypeCount] = {};
-	float MaxDamageReduction = 0.0f;
+	TArray<FArmorEntryRuntimeState> RuntimeStates;
+	TMap<TWeakObjectPtr<UAIHurtboxComponent>, int32> HurtBoxToEntryIndex;
 };
