@@ -22,7 +22,7 @@ bool FTerLockOnEntryTest::RunTest(const FString& Parameters)
     UTerLockOnComponent* Owner = NewObject<UTerLockOnComponent>();
     UTerLockOnComponent* OtherOwner = NewObject<UTerLockOnComponent>();
     UTerTargetInfoViewModel* Info = NewObject<UTerTargetInfoViewModel>();
-    Info->Initialize(First, nullptr, FText::GetEmpty(), 1.0f, 1.0f, {});
+    Info->Initialize(First, nullptr, FText::GetEmpty(), {});
     UTerTargetInfoWidget* HUD = NewObject<UTerArmorInfoWidget>();
     HUD->TargetViewModel = Info;
     HUD->bTargetInfoEnabled = true;
@@ -94,7 +94,7 @@ bool FTerLockOnEntryTest::RunTest(const FString& Parameters)
 
     // 대상 변경 메시지는 소유 플레이어가 같을 때만 반영하고, 받은 TargetVM으로 기존 경로를 탄다.
     UTerTargetInfoViewModel* SecondInfo = NewObject<UTerTargetInfoViewModel>();
-    SecondInfo->Initialize(Second, nullptr, FText::GetEmpty(), 1.0f, 1.0f, {});
+    SecondInfo->Initialize(Second, nullptr, FText::GetEmpty(), {});
     APlayerController* OtherPlayer = World->SpawnActor<APlayerController>();
     FTerLockOnTargetChangedMessage Message;
     Message.PlayerController = OtherPlayer;

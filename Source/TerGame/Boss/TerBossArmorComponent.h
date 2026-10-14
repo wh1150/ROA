@@ -2,6 +2,7 @@
 
 #include "Combat/Data/TerCombatReactionTypes.h"
 #include "Components/ActorComponent.h"
+#include "Containers/ArrayView.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerBossArmorComponent.generated.h"
 
@@ -87,6 +88,14 @@ struct TERGAME_API FBossArmorHitResult
 	FTerCombatReactionMontages DepletionReactionMontages;
 };
 
+/** Read-only, synchronous view of the resolved presentation data for one valid armor entry. */
+struct TERGAME_API FBossArmorEntryRuntimeView
+{
+	bool bGlobal = true;
+	FName HUDLeaderSocketName;
+	TConstArrayView<TWeakObjectPtr<UAIHurtboxComponent>> HurtBoxes;
+};
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(
 	FBossArmorEntryChangedDelegate,
 	FName, EntryId,
@@ -123,6 +132,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Combat|Armor")
 	TArray<FBossArmorEntryState> GetArmorEntryStates() const;
+
+	/** Returns the current resolved cache. OutView remains valid only for the duration of the caller's synchronous use. */
+	bool GetArmorEntryRuntimeView(FName EntryId, FBossArmorEntryRuntimeView& OutView) const;
 
 	/** Returns HurtBox component names available on the owner, including Blueprint SCS components in editor builds. */
 	UFUNCTION()

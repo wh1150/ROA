@@ -24,7 +24,6 @@ class UTerPoiseComponent;
 class UMeshComponent;
 class UTerTargetInfoViewModel;
 struct FBossBalanceTableRow;
-struct FOnAttributeChangeData;
 struct FAbilityEndedData;
 
 // 보스 한 개체의 생명주기와 GAS를 소유한다. 모델/패턴은 파생 BP에서 설정한다.
@@ -147,13 +146,8 @@ private:
 	void BeginStagger();
 	void RepeatStaggerLoop();
 	void Die();
-	void SyncHealthHUD();
-	void HandleHealthAttributeChanged(const FOnAttributeChangeData& Data);
 
 	FDelegateHandle AbilityEndedHandle;
-	FDelegateHandle HealthChangedHandle;
-	FDelegateHandle MaxHealthChangedHandle;
-	TArray<TWeakObjectPtr<UTerTargetInfoViewModel>> TargetInfoViewModels;
 	FGameplayAbilitySpecHandle ActivePatternHandle;
 	FGameplayAbilitySpecHandle ActiveStaggerHandle;
 	FTimerHandle StaggerLoopTimer;

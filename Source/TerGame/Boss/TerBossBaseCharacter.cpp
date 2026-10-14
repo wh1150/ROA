@@ -77,36 +77,8 @@ bool ABossBaseCharacter::TryGetLockOnLocation(FVector& OutLocation) const
 
 UTerTargetInfoViewModel* ABossBaseCharacter::CreateTargetInfoViewModel(UObject* Outer)
 {
-	if (!Outer) return nullptr;
-	TArray<UMeshComponent*> Meshes;
-	if (TargetInfoMeshes.IsEmpty())
-	{
-		Meshes.Add(GetMesh());
-	}
-	else
-	{
-		for (const FComponentReference& Reference : TargetInfoMeshes)
-		{
-			if (UMeshComponent* TargetMesh = Cast<UMeshComponent>(Reference.GetComponent(this)))
-			{
-				Meshes.AddUnique(TargetMesh);
-			}
-		}
-	}
-	if (Meshes.IsEmpty())
-	{
-		Meshes.Add(GetMesh());
-	}
-	UTerTargetInfoViewModel* ViewModel = NewObject<UTerTargetInfoViewModel>(Outer);
-	ViewModel->Initialize(this, Armor, DisplayName,
-		AbilitySystemComponent->GetNumericAttribute(UBossAttributeSet::GetHealthAttribute()),
-		AbilitySystemComponent->GetNumericAttribute(UBossAttributeSet::GetMaxHealthAttribute()), Meshes);
-	TargetInfoViewModels.RemoveAll([](const TWeakObjectPtr<UTerTargetInfoViewModel>& Entry)
-	{
-		return !Entry.IsValid();
-	});
-	TargetInfoViewModels.Add(ViewModel);
-	return ViewModel;
+	return UTerTargetInfoViewModel::CreateFromActor(
+		Outer, this, DisplayName, TargetInfoMeshes);
 }
 
 bool ABossBaseCharacter::IsDead() const
@@ -163,11 +135,6 @@ void ABossBaseCharacter::BeginPlay()
 		PatternSelector->RecentPatternPenalty = Values.RecentPatternPenalty;
 	}
 	AbilitySystemComponent->InitAbilityActorInfo(this, this);
-	HealthChangedHandle = AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
-		UBossAttributeSet::GetHealthAttribute()).AddUObject(this, &ThisClass::HandleHealthAttributeChanged);
-	MaxHealthChangedHandle = AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
-		UBossAttributeSet::GetMaxHealthAttribute()).AddUObject(this, &ThisClass::HandleHealthAttributeChanged);
-	SyncHealthHUD();
 	PoiseComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 	CombatComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 	DamageReceiverComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
@@ -211,32 +178,8 @@ void ABossBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	CombatComponent->UninitializeFromAbilitySystem();
 	PoiseComponent->UninitializeFromAbilitySystem();
 	AbilitySystemComponent->OnAbilityEnded.Remove(AbilityEndedHandle);
-	AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
-		UBossAttributeSet::GetHealthAttribute()).Remove(HealthChangedHandle);
-	AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
-		UBossAttributeSet::GetMaxHealthAttribute()).Remove(MaxHealthChangedHandle);
 	AbilitySystemComponent->CancelAllAbilities();
 	Super::EndPlay(EndPlayReason);
-}
-
-void ABossBaseCharacter::SyncHealthHUD()
-{
-	if (AbilitySystemComponent)
-	{
-		TargetInfoViewModels.RemoveAll([](const TWeakObjectPtr<UTerTargetInfoViewModel>& Entry) { return !Entry.IsValid(); });
-		const float Current = AbilitySystemComponent->GetNumericAttribute(UBossAttributeSet::GetHealthAttribute());
-		const float Maximum = AbilitySystemComponent->GetNumericAttribute(UBossAttributeSet::GetMaxHealthAttribute());
-		for (const TWeakObjectPtr<UTerTargetInfoViewModel>& Entry : TargetInfoViewModels)
-		{
-			Entry->SetHealth(Current, Maximum);
-		}
-	}
-}
-
-void ABossBaseCharacter::HandleHealthAttributeChanged(const FOnAttributeChangeData& Data)
-{
-	(void)Data;
-	SyncHealthHUD();
 }
 
 bool ABossBaseCharacter::ActivatePattern(UBossPatternData* Pattern, FGameplayAbilitySpecHandle& OutHandle)

@@ -355,15 +355,7 @@ bool UBossArmorComponent::RestoreArmorEntry(const FName EntryId)
 
 void UBossArmorComponent::RestoreArmor()
 {
-	if (RuntimeStates.Num() != ArmorEntries.Num())
-	{
-		InitializeArmorEntries();
-		return;
-	}
-	for (int32 EntryIndex = 0; EntryIndex < ArmorEntries.Num(); ++EntryIndex)
-	{
-		RestoreEntryAtIndex(EntryIndex);
-	}
+	InitializeArmorEntries();
 }
 
 bool UBossArmorComponent::RestoreEntryAtIndex(const int32 EntryIndex)
@@ -404,6 +396,26 @@ TArray<FBossArmorEntryState> UBossArmorComponent::GetArmorEntryStates() const
 		States.Add(MakeEntryState(EntryIndex));
 	}
 	return States;
+}
+
+bool UBossArmorComponent::GetArmorEntryRuntimeView(
+	const FName EntryId,
+	FBossArmorEntryRuntimeView& OutView) const
+{
+	OutView = FBossArmorEntryRuntimeView();
+	const int32 EntryIndex = FindEntryIndex(EntryId);
+	if (!ArmorEntries.IsValidIndex(EntryIndex)
+		|| !RuntimeStates.IsValidIndex(EntryIndex)
+		|| !RuntimeStates[EntryIndex].bValid)
+	{
+		return false;
+	}
+
+	const FBossArmorEntryDefinition& Definition = ArmorEntries[EntryIndex];
+	OutView.bGlobal = Definition.HurtBoxes.IsEmpty();
+	OutView.HUDLeaderSocketName = Definition.HUDLeaderSocketName;
+	OutView.HurtBoxes = MakeArrayView(RuntimeStates[EntryIndex].HurtBoxes);
+	return true;
 }
 
 EBossArmorType UBossArmorComponent::GetArmorTypeForAttack(const ETerAttackInput Input, const int32 ComboIndex)

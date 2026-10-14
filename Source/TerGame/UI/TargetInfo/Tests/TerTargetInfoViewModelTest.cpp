@@ -1,4 +1,6 @@
 #include "Misc/AutomationTest.h"
+#include "AbilitySystem/TerCharacterAttributeSet.h"
+#include "AbilitySystemComponent.h"
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Boss/TerBossArmorComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -22,6 +24,14 @@ bool FTerTargetInfoViewModelTest::RunTest(const FString& Parameters)
     UStaticMeshComponent* BodyMesh = NewObject<UStaticMeshComponent>(Actor, TEXT("BodyMesh"));
     BodyMesh->RegisterComponent();
 
+    // R5: 체력 원천은 ASC 컴포넌트만 붙은 일반 Actor(인터페이스 미구현)다.
+    UAbilitySystemComponent* AbilitySystem = NewObject<UAbilitySystemComponent>(Actor);
+    AbilitySystem->RegisterComponent();
+    AbilitySystem->InitAbilityActorInfo(Actor, Actor);
+    AbilitySystem->InitStats(UTerCharacterAttributeSet::StaticClass(), nullptr);
+    AbilitySystem->SetNumericAttributeBase(UTerCharacterAttributeSet::GetMaxHealthAttribute(), 120.0f);
+    AbilitySystem->SetNumericAttributeBase(UTerCharacterAttributeSet::GetHealthAttribute(), 30.0f);
+
     UBossArmorComponent* Armor = NewObject<UBossArmorComponent>(Actor);
     FBossArmorEntryDefinition Arm;
     Arm.EntryId = TEXT("Arm");
@@ -42,7 +52,7 @@ bool FTerTargetInfoViewModelTest::RunTest(const FString& Parameters)
     Armor->RestoreArmor();
 
     UTerTargetInfoViewModel* Target = NewObject<UTerTargetInfoViewModel>();
-    Target->Initialize(Actor, Armor, FText::FromString(TEXT("Crunch")), 30.0f, 120.0f, { BodyMesh });
+    Target->Initialize(Actor, Armor, FText::FromString(TEXT("Crunch")), { BodyMesh });
 
     // 조립 시점 값: 이름, 체력, 유효 엔트리만 ArmorVM, EntryId 짝, 쉴드 매핑과 합계.
     TestTrue(TEXT("Display name is assigned"), Target->DisplayName.EqualTo(FText::FromString(TEXT("Crunch"))));
@@ -67,17 +77,63 @@ bool FTerTargetInfoViewModelTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Hard count"), Target->HardShieldCount, 2);
     TestEqual(TEXT("Weak count"), Target->WeakShieldCount, 4);
 
-    // 체력 변경은 FieldNotify와 호환 델리게이트 경로 모두에서 보인다. 같은 값은 통지하지 않는다.
+    // R5: 체력은 VM이 ASC를 직접 구독한다. 같은 값은 통지하지 않는다.
     int32 HealthNotifications = 0;
     Target->AddFieldValueChangedDelegate(UTerTargetInfoViewModel::FFieldNotificationClassDescriptor::Health,
         INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateLambda(
             [&HealthNotifications](UObject*, UE::FieldNotification::FFieldId) { ++HealthNotifications; }));
-    Target->SetHealth(20.0f, 120.0f);
-    Target->SetHealth(20.0f, 120.0f);
-    TestEqual(TEXT("Health change notifies once"), HealthNotifications, 1);
+    UTerTargetInfoViewModel* Reused = UTerTargetInfoViewModel::CreateFromActor(
+        GetTransientPackage(), Actor, FText::FromString(TEXT("Crunch")), {});
+    AbilitySystem->SetNumericAttributeBase(UTerCharacterAttributeSet::GetHealthAttribute(), 20.0f);
+    AbilitySystem->SetNumericAttributeBase(UTerCharacterAttributeSet::GetHealthAttribute(), 20.0f);
+    TestEqual(TEXT("ASC health change reaches the VM"), Target->Health, 20.0f);
+    TestEqual(TEXT("ASC health change notifies once"), HealthNotifications, 1);
+    TestEqual(TEXT("Every live VM receives ASC health"), Reused ? Reused->Health : -1.0f, 20.0f);
+    AbilitySystem->SetNumericAttributeBase(UTerCharacterAttributeSet::GetMaxHealthAttribute(), 200.0f);
+    TestEqual(TEXT("ASC max health change reaches the VM"), Target->MaxHealth, 200.0f);
+
+    // 조립 헬퍼: ASC와 장갑 컴포넌트를 Actor에서 찾는다. 둘 다 없는 Actor도 기본값으로 만든다.
+    if (TestNotNull(TEXT("Helper creates a VM"), Reused))
+    {
+        TestEqual(TEXT("Helper finds the armor component"), Reused->ArmorViewModels.Num(), 2);
+        TestEqual(TEXT("Helper reads ASC max health"), Reused->MaxHealth, 200.0f);
+    }
+    AActor* Plain = World->SpawnActor<AActor>();
+    UTerTargetInfoViewModel* PlainVM = UTerTargetInfoViewModel::CreateFromActor(
+        GetTransientPackage(), Plain, FText::GetEmpty(), {});
+    if (TestNotNull(TEXT("Helper handles an actor without ASC or armor"), PlainVM))
+    {
+        TestEqual(TEXT("No ASC keeps default health"), PlainVM->Health, 0.0f);
+        TestEqual(TEXT("No ASC keeps default max health"), PlainVM->MaxHealth, 1.0f);
+        TestEqual(TEXT("No armor means no armor VMs"), PlainVM->ArmorViewModels.Num(), 0);
+    }
+
+    // 재초기화하면 이전 ASC 구독이 풀린다.
+    if (Reused)
+    {
+        Reused->Initialize(Plain, nullptr, FText::GetEmpty(), {});
+        AbilitySystem->SetNumericAttributeBase(UTerCharacterAttributeSet::GetHealthAttribute(), 10.0f);
+        TestEqual(TEXT("Rebound VM ignores the old ASC"), Reused->Health, 0.0f);
+        TestEqual(TEXT("Bound VM still follows the ASC"), Target->Health, 10.0f);
+    }
+
+    // 직접 호출 시 클램프는 유지한다.
     Target->SetHealth(500.0f, 0.0f);
     TestEqual(TEXT("Max health clamps to one"), Target->MaxHealth, 1.0f);
     TestEqual(TEXT("Health clamps to max"), Target->Health, 1.0f);
+
+    // R5: LockOn 계산기가 쓰는 장갑 컴포넌트의 해석 결과.
+    FBossArmorEntryRuntimeView ArmView;
+    if (TestTrue(TEXT("Part entry exposes runtime view"), Armor->GetArmorEntryRuntimeView(TEXT("Arm"), ArmView)))
+    {
+        TestFalse(TEXT("Part entry is not global"), ArmView.bGlobal);
+        TestTrue(TEXT("Part entry exposes resolved HurtBox"),
+            ArmView.HurtBoxes.Num() == 1 && ArmView.HurtBoxes[0].Get() == ArmBox);
+    }
+    FBossArmorEntryRuntimeView BodyView;
+    TestTrue(TEXT("Global entry is global"), Armor->GetArmorEntryRuntimeView(TEXT("Body"), BodyView) && BodyView.bGlobal);
+    FBossArmorEntryRuntimeView BrokenView;
+    TestFalse(TEXT("Invalid entry has no runtime view"), Armor->GetArmorEntryRuntimeView(TEXT("Broken"), BrokenView));
 
     // 바운드: 전체 = 추적 메시, 부위 = 연결 HurtBox, 전역 = 전체.
     FVector Min, Max;
@@ -100,7 +156,7 @@ bool FTerTargetInfoViewModelTest::RunTest(const FString& Parameters)
 
     // R3: 장갑 이벤트로 살아 있는 VM 전부가 실시간 갱신된다. 아이콘 인스턴스는 유지한다.
     UTerTargetInfoViewModel* Second = NewObject<UTerTargetInfoViewModel>();
-    Second->Initialize(Actor, Armor, FText::FromString(TEXT("Crunch")), 30.0f, 120.0f, { BodyMesh });
+    Second->Initialize(Actor, Armor, FText::FromString(TEXT("Crunch")), { BodyMesh });
     if (Target->ArmorViewModels.Num() == 2 && Second->ArmorViewModels.Num() == 2)
     {
         UTerArmorInfoViewModel* ArmVM = Target->ArmorViewModels[0];

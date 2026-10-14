@@ -222,7 +222,7 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     ShieldArmor->ArmorEntries = {A, B};
     ShieldArmor->RestoreArmor();
     UTerTargetInfoViewModel* Source = NewObject<UTerTargetInfoViewModel>();
-    Source->Initialize(ShieldOwner, ShieldArmor, FText::GetEmpty(), 1.0f, 1.0f, {});
+    Source->Initialize(ShieldOwner, ShieldArmor, FText::GetEmpty(), {});
     const FString Summary = UTerTargetInfoWidget::MakeShieldSummary(Source).ToString();
     TestEqual(TEXT("Whole-target shields include every armor and clamp negatives"),
         Summary, TEXT("S5 H0 W4"));

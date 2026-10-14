@@ -1,13 +1,51 @@
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
 
+#include "AbilitySystem/TerCharacterAttributeSet.h"
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "Boss/TerBossArmorComponent.h"
+#include "Components/MeshComponent.h"
+#include "GameFramework/Character.h"
 #include "Player/Component/TerLockOnComponent.h"
 #include "UI/Viewmodel/TerArmorInfoViewModel.h"
 
-void UTerTargetInfoViewModel::Initialize(AActor* Target, UBossArmorComponent* Armor,
-    const FText& NewDisplayName, float NewHealth, float NewMaxHealth,
-    const TArray<UMeshComponent*>& Meshes)
+UTerTargetInfoViewModel* UTerTargetInfoViewModel::CreateFromActor(
+    UObject* Outer,
+    AActor* Target,
+    const FText& NewDisplayName,
+    const TArray<FComponentReference>& MeshReferences)
 {
+    if (!Outer || !Target)
+    {
+        return nullptr;
+    }
+
+    TArray<UMeshComponent*> Meshes;
+    for (const FComponentReference& Reference : MeshReferences)
+    {
+        if (UMeshComponent* Mesh = Cast<UMeshComponent>(Reference.GetComponent(Target)))
+        {
+            Meshes.AddUnique(Mesh);
+        }
+    }
+    if (Meshes.IsEmpty())
+    {
+        if (const ACharacter* Character = Cast<ACharacter>(Target))
+        {
+            Meshes.Add(Character->GetMesh());
+        }
+    }
+
+    UTerTargetInfoViewModel* ViewModel = NewObject<UTerTargetInfoViewModel>(Outer);
+    ViewModel->Initialize(Target, Target->FindComponentByClass<UBossArmorComponent>(),
+        NewDisplayName, Meshes);
+    return ViewModel;
+}
+
+void UTerTargetInfoViewModel::Initialize(AActor* Target, UBossArmorComponent* Armor,
+    const FText& NewDisplayName, const TArray<UMeshComponent*>& Meshes)
+{
+    UnbindHealthSource();
     if (UBossArmorComponent* PreviousArmor = ArmorComponent.Get())
     {
         PreviousArmor->OnArmorEntryChanged.RemoveDynamic(this, &ThisClass::HandleArmorEntryChanged);
@@ -24,8 +62,58 @@ void UTerTargetInfoViewModel::Initialize(AActor* Target, UBossArmorComponent* Ar
         TrackedMeshes.Add(Mesh);
     }
     SetDisplayName(NewDisplayName);
-    SetHealth(NewHealth, NewMaxHealth);
+    BindHealthSource(Target);
     RebuildArmorList();
+}
+
+void UTerTargetInfoViewModel::BindHealthSource(AActor* Target)
+{
+    // 인터페이스 구현 Actor와 ASC 컴포넌트만 붙은 Actor를 모두 지원한다.
+    UAbilitySystemComponent* AbilitySystem =
+        UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target);
+    if (!AbilitySystem
+        || !AbilitySystem->HasAttributeSetForAttribute(UTerCharacterAttributeSet::GetHealthAttribute())
+        || !AbilitySystem->HasAttributeSetForAttribute(UTerCharacterAttributeSet::GetMaxHealthAttribute()))
+    {
+        SetHealth(0.0f, 1.0f);
+        return;
+    }
+
+    AbilitySystemComponent = AbilitySystem;
+    HealthChangedHandle = AbilitySystem->GetGameplayAttributeValueChangeDelegate(
+        UTerCharacterAttributeSet::GetHealthAttribute()).AddUObject(
+            this, &ThisClass::HandleHealthAttributeChanged);
+    MaxHealthChangedHandle = AbilitySystem->GetGameplayAttributeValueChangeDelegate(
+        UTerCharacterAttributeSet::GetMaxHealthAttribute()).AddUObject(
+            this, &ThisClass::HandleHealthAttributeChanged);
+    SetHealth(
+        AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute()),
+        AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetMaxHealthAttribute()));
+}
+
+void UTerTargetInfoViewModel::UnbindHealthSource()
+{
+    if (UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get())
+    {
+        AbilitySystem->GetGameplayAttributeValueChangeDelegate(
+            UTerCharacterAttributeSet::GetHealthAttribute()).Remove(HealthChangedHandle);
+        AbilitySystem->GetGameplayAttributeValueChangeDelegate(
+            UTerCharacterAttributeSet::GetMaxHealthAttribute()).Remove(MaxHealthChangedHandle);
+    }
+    HealthChangedHandle.Reset();
+    MaxHealthChangedHandle.Reset();
+    AbilitySystemComponent.Reset();
+}
+
+void UTerTargetInfoViewModel::HandleHealthAttributeChanged(const FOnAttributeChangeData& Data)
+{
+    (void)Data;
+    if (const UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get())
+    {
+        SetHealth(
+            AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute()),
+            AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetMaxHealthAttribute()));
+    }
 }
 
 void UTerTargetInfoViewModel::SetDisplayName(const FText& NewName)
@@ -145,6 +233,7 @@ bool UTerTargetInfoViewModel::RefreshShieldCounts()
 
 void UTerTargetInfoViewModel::BeginDestroy()
 {
+    UnbindHealthSource();
     if (UBossArmorComponent* Armor = ArmorComponent.Get())
     {
         Armor->OnArmorEntryChanged.RemoveDynamic(this, &ThisClass::HandleArmorEntryChanged);

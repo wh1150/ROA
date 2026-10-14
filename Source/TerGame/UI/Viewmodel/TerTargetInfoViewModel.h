@@ -6,8 +6,11 @@
 #include "TerTargetInfoViewModel.generated.h"
 
 class AActor;
+class UAbilitySystemComponent;
 class UMeshComponent;
 class UTerArmorInfoViewModel;
+struct FComponentReference;
+struct FOnAttributeChangeData;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTerTargetInfoChanged);
 
@@ -44,9 +47,10 @@ public:
     UPROPERTY(BlueprintAssignable, Category = "Target|Events")
     FTerTargetInfoChanged OnArmorListChanged;
 
+    static UTerTargetInfoViewModel* CreateFromActor(UObject* Outer, AActor* Target,
+        const FText& NewDisplayName, const TArray<FComponentReference>& MeshReferences);
     void Initialize(AActor* Target, UBossArmorComponent* Armor,
-        const FText& NewDisplayName, float NewHealth, float NewMaxHealth,
-        const TArray<UMeshComponent*>& Meshes);
+        const FText& NewDisplayName, const TArray<UMeshComponent*>& Meshes);
     void SetDisplayName(const FText& NewName);
     void SetHealth(float NewHealth, float NewMaxHealth);
     void RebuildArmorList();
@@ -71,6 +75,9 @@ private:
     UFUNCTION()
     void HandleArmorEntryChanged(FName EntryId, EBossArmorType ArmorType, int32 Remaining);
 
+    void BindHealthSource(AActor* Target);
+    void UnbindHealthSource();
+    void HandleHealthAttributeChanged(const FOnAttributeChangeData& Data);
     bool RefreshShieldCounts();
 
     UPROPERTY(Transient)
@@ -79,5 +86,10 @@ private:
     UPROPERTY(Transient)
     TWeakObjectPtr<UBossArmorComponent> ArmorComponent;
 
+    UPROPERTY(Transient)
+    TWeakObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
+
     TArray<TWeakObjectPtr<UMeshComponent>> TrackedMeshes;
+    FDelegateHandle HealthChangedHandle;
+    FDelegateHandle MaxHealthChangedHandle;
 };

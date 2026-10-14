@@ -419,29 +419,23 @@ bool UTerLockOnComponent::CalculateArmorWorldBounds(const AActor* Target,
 		Min = Max = FVector::ZeroVector;
 		return false;
 	}
-	const FBossArmorEntryDefinition* Definition = ArmorComponent->ArmorEntries.FindByPredicate(
-		[EntryId](const FBossArmorEntryDefinition& Entry) { return Entry.EntryId == EntryId; });
-	if (!Definition)
+	FBossArmorEntryRuntimeView EntryView;
+	if (!ArmorComponent->GetArmorEntryRuntimeView(EntryId, EntryView))
 	{
 		Min = Max = FVector::ZeroVector;
 		return false;
 	}
-	if (Definition->HurtBoxes.IsEmpty())
+	if (EntryView.bGlobal)
 	{
 		return CalculateTargetWorldBounds(Target, TrackedMeshes, Min, Max);
 	}
 	FBox Bounds(ForceInit);
-	TArray<UAIHurtboxComponent*> HurtBoxes;
-	Target->GetComponents(HurtBoxes);
-	for (const FName HurtBoxName : Definition->HurtBoxes)
+	for (const TWeakObjectPtr<UAIHurtboxComponent>& HurtBoxPtr : EntryView.HurtBoxes)
 	{
-		for (const UAIHurtboxComponent* HurtBox : HurtBoxes)
+		const UAIHurtboxComponent* HurtBox = HurtBoxPtr.Get();
+		if (HurtBox && HurtBox->GetOwner() == Target && HurtBox->IsRegistered())
 		{
-			if (HurtBox && HurtBox->GetFName() == HurtBoxName)
-			{
-				Bounds += HurtBox->Bounds.GetBox();
-				break;
-			}
+			Bounds += HurtBox->Bounds.GetBox();
 		}
 	}
 	Min = Bounds.IsValid ? Bounds.Min : FVector::ZeroVector;
@@ -458,21 +452,21 @@ bool UTerLockOnComponent::CalculateArmorLeaderWorldLocation(const AActor* Target
 		return false;
 	}
 
-	const FBossArmorEntryDefinition* Definition = ArmorComponent->ArmorEntries.FindByPredicate(
-		[EntryId](const FBossArmorEntryDefinition& Entry) { return Entry.EntryId == EntryId; });
-	if (!Definition || Definition->HUDLeaderSocketName.IsNone())
+	FBossArmorEntryRuntimeView EntryView;
+	if (!ArmorComponent->GetArmorEntryRuntimeView(EntryId, EntryView)
+		|| EntryView.HUDLeaderSocketName.IsNone())
 	{
 		return false;
 	}
 
 	const ACharacter* Character = Cast<ACharacter>(Target);
 	const USkeletalMeshComponent* MainMesh = Character ? Character->GetMesh() : nullptr;
-	if (!MainMesh || !MainMesh->DoesSocketExist(Definition->HUDLeaderSocketName))
+	if (!MainMesh || !MainMesh->DoesSocketExist(EntryView.HUDLeaderSocketName))
 	{
 		return false;
 	}
 
-	OutLocation = MainMesh->GetSocketLocation(Definition->HUDLeaderSocketName);
+	OutLocation = MainMesh->GetSocketLocation(EntryView.HUDLeaderSocketName);
 	return true;
 }
 
