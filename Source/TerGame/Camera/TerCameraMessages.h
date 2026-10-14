@@ -73,3 +73,16 @@ struct TERGAME_API FTerCameraSetRequestProfileMessage
 	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera", meta=(Categories="Ter.Camera.Profile"))
 	FGameplayTag ProfileTag;
 };
+
+/** Plays one named, data-driven camera effect from the actor that triggered it. */
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerCameraPlayEffectMessage
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera")
+	TObjectPtr<AActor> Instigator = nullptr;
+
+	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera", meta=(Categories="Ter.Camera.Effect"))
+	FGameplayTag EffectTag;
+};

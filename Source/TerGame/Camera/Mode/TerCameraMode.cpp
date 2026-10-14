@@ -1,7 +1,7 @@
 #include "Camera/Mode/TerCameraMode.h"
 
+#include "Camera/TerCameraCollision.h"
 #include "Camera/TerCameraComponent.h"
-#include "CollisionShape.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/Canvas.h"
 #include "Engine/World.h"
@@ -132,24 +132,19 @@ FVector UTerCameraMode::ResolveCameraCollision(
 		return DesiredLocation;
 	}
 
-	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerCameraCollision), false);
-	QueryParams.AddIgnoredActor(GetTerCameraComponent()->GetOwner());
+	TArray<const AActor*, TInlineAllocator<2>> IgnoredActors;
+	IgnoredActors.Add(GetTerCameraComponent()->GetOwner());
 	if (AdditionalIgnoredActor)
 	{
-		QueryParams.AddIgnoredActor(AdditionalIgnoredActor);
+		IgnoredActors.Add(AdditionalIgnoredActor);
 	}
 
-	FHitResult Hit;
-	const bool bHit = World->SweepSingleByChannel(
-		Hit,
+	const float DesiredDistanceAlpha = TerCameraCollision::SweepSegment(
+		World,
 		SweepStart,
 		DesiredLocation,
-		FQuat::Identity,
-		ECC_Camera,
-		FCollisionShape::MakeSphere(SweepRadius),
-		QueryParams);
-
-	const float DesiredDistanceAlpha = bHit ? FMath::Clamp(Hit.Time, 0.0f, 1.0f) : 1.0f;
+		SweepRadius,
+		IgnoredActors);
 	if (bResetInterpolation || DesiredDistanceAlpha <= CollisionDistanceAlpha)
 	{
 		CollisionDistanceAlpha = DesiredDistanceAlpha;

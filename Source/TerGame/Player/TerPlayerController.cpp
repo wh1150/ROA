@@ -26,6 +26,18 @@ ATerPlayerController::ATerPlayerController(const FObjectInitializer& ObjectIniti
 	PlayerCameraManagerClass = ATerPlayerCameraManager::StaticClass();
 }
 
+void ATerPlayerController::SetCinematicMode(
+	const bool bInCinematicMode,
+	const bool bAffectsMovement,
+	const bool bAffectsTurning)
+{
+	Super::SetCinematicMode(bInCinematicMode, bAffectsMovement, bAffectsTurning);
+	if (ATerPlayerCameraManager* CameraManager = Cast<ATerPlayerCameraManager>(PlayerCameraManager))
+	{
+		CameraManager->SetCinematicEffectBlocked(this, bInCinematicMode);
+	}
+}
+
 // ---------------- 락온 HUD 소유 및 대상 연결 ----------------
 
 void ATerPlayerController::BeginPlay()
