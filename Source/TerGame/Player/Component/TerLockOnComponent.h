@@ -72,6 +72,8 @@ public:
 	static bool CalculateArmorWorldBounds(const AActor* Target,
 		const TArray<TWeakObjectPtr<UMeshComponent>>& TrackedMeshes,
 		const UBossArmorComponent* ArmorComponent, FName EntryId, FVector& Min, FVector& Max);
+	static bool CalculateArmorLeaderWorldLocation(const AActor* Target,
+		const UBossArmorComponent* ArmorComponent, FName EntryId, FVector& OutLocation);
 
 protected:
     virtual void BeginPlay() override;

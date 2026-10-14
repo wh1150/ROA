@@ -2597,6 +2597,25 @@ void UTerTargetInfoWidget::GetLeaderPoints(const FGeometry& Geometry, float Delt
     const double Ratio = FMath::Max(FMath::Abs(Direction.X) / FMath::Max(HalfSize.X, 1.0),
         FMath::Abs(Direction.Y) / FMath::Max(HalfSize.Y, 1.0));
     Start = Center + Direction / FMath::Max(Ratio, 1.0) * MarkerExpansion;
+    if (InfoKind == ETerTargetInfoKind::Armor)
+    {
+        const UTerTargetInfoViewModel* Target = GetLockOnTarget();
+        const UTerArmorInfoViewModel* Armor = Target
+            && Target->ArmorViewModels.IsValidIndex(ArmorIndex)
+            ? Target->ArmorViewModels[ArmorIndex] : nullptr;
+        APlayerController* Player = GetOwningPlayer();
+        FVector LeaderWorldLocation;
+        FVector2D LeaderPixels;
+        if (Armor && Player && Armor->TryGetLeaderWorldLocation(LeaderWorldLocation)
+            && Player->ProjectWorldLocationToScreen(LeaderWorldLocation, LeaderPixels, true))
+        {
+            const FGeometry PlayerGeometry = UWidgetLayoutLibrary::GetPlayerScreenWidgetGeometry(Player);
+            const float Scale = FMath::Max(
+                UWidgetLayoutLibrary::GetViewportScale(this), UE_SMALL_NUMBER);
+            Start = Geometry.AbsoluteToLocal(
+                PlayerGeometry.LocalToAbsolute(LeaderPixels / Scale));
+        }
+    }
     const double Side = Connection.X >= Start.X ? 1.0 : -1.0;
     const double Width = FMath::Abs(Connection.X - Start.X);
     const float Scale = FMath::Max(Geometry.Scale, UE_SMALL_NUMBER);

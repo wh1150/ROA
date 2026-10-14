@@ -1,7 +1,9 @@
 #include "Boss/TerBossArmorComponent.h"
 
 #include "AI/Combat/TerAIHurtboxComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
 #include "TerLogChannels.h"
 
 #if WITH_EDITOR
@@ -162,6 +164,27 @@ TArray<FName> UBossArmorComponent::GetHurtBoxNameOptions() const
 	}
 #endif
 
+	Options.Sort([](const FName Left, const FName Right)
+	{
+		return Left.LexicalLess(Right);
+	});
+	return Options;
+}
+
+TArray<FName> UBossArmorComponent::GetHUDLeaderSocketNameOptions() const
+{
+	TArray<FName> Options;
+	const ACharacter* Character = Cast<ACharacter>(GetOwner());
+	const USkeletalMeshComponent* MainMesh = Character ? Character->GetMesh() : nullptr;
+	if (!MainMesh)
+	{
+		return Options;
+	}
+
+	for (const FName Name : MainMesh->GetAllSocketNames())
+	{
+		Options.AddUnique(Name);
+	}
 	Options.Sort([](const FName Left, const FName Right)
 	{
 		return Left.LexicalLess(Right);

@@ -4,7 +4,9 @@
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Boss/TerBossArmorComponent.h"
 #include "Components/MeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "EngineUtils.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "Player/Component/TerLockOnTarget.h"
 #include "UI/TargetInfo/TerTargetInfoMessages.h"
@@ -445,6 +447,33 @@ bool UTerLockOnComponent::CalculateArmorWorldBounds(const AActor* Target,
 	Min = Bounds.IsValid ? Bounds.Min : FVector::ZeroVector;
 	Max = Bounds.IsValid ? Bounds.Max : FVector::ZeroVector;
 	return Bounds.IsValid != 0;
+}
+
+bool UTerLockOnComponent::CalculateArmorLeaderWorldLocation(const AActor* Target,
+	const UBossArmorComponent* ArmorComponent, const FName EntryId, FVector& OutLocation)
+{
+	OutLocation = FVector::ZeroVector;
+	if (!Target || !ArmorComponent)
+	{
+		return false;
+	}
+
+	const FBossArmorEntryDefinition* Definition = ArmorComponent->ArmorEntries.FindByPredicate(
+		[EntryId](const FBossArmorEntryDefinition& Entry) { return Entry.EntryId == EntryId; });
+	if (!Definition || Definition->HUDLeaderSocketName.IsNone())
+	{
+		return false;
+	}
+
+	const ACharacter* Character = Cast<ACharacter>(Target);
+	const USkeletalMeshComponent* MainMesh = Character ? Character->GetMesh() : nullptr;
+	if (!MainMesh || !MainMesh->DoesSocketExist(Definition->HUDLeaderSocketName))
+	{
+		return false;
+	}
+
+	OutLocation = MainMesh->GetSocketLocation(Definition->HUDLeaderSocketName);
+	return true;
 }
 
 bool UTerLockOnComponent::HasCompletedLockOnEntry(AActor* Target) const

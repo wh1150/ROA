@@ -197,3 +197,11 @@ bool UTerArmorInfoViewModel::GetWorldBounds(FVector& Min, FVector& Max)
         Target->GetTargetActor(), Target->GetTrackedMeshes(),
         Target->GetArmorComponent(), EntryId, Min, Max);
 }
+
+bool UTerArmorInfoViewModel::TryGetLeaderWorldLocation(FVector& OutLocation) const
+{
+    OutLocation = FVector::ZeroVector;
+    const UTerTargetInfoViewModel* Target = TargetViewModel.Get();
+    return Target && UTerLockOnComponent::CalculateArmorLeaderWorldLocation(
+        Target->GetTargetActor(), Target->GetArmorComponent(), EntryId, OutLocation);
+}

@@ -41,6 +41,11 @@ struct TERGAME_API FBossArmorEntryDefinition
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor", meta=(GetOptions="GetHurtBoxNameOptions"))
 	TArray<FName> HurtBoxes;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor",
+		meta=(GetOptions="GetHUDLeaderSocketNameOptions",
+			ToolTip="비우면 표시 박스 가장자리에서 자동 연결, 지정하면 이 소켓에서 연결선이 시작된다"))
+	FName HUDLeaderSocketName;
+
 	/** Maximum damage reduction as a 0-1 ratio while all armor in this entry remains. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor", meta=(ClampMin="0.0", ClampMax="1.0"))
 	float MaxDamageReduction = 0.0f;
@@ -122,6 +127,10 @@ public:
 	/** Returns HurtBox component names available on the owner, including Blueprint SCS components in editor builds. */
 	UFUNCTION()
 	TArray<FName> GetHurtBoxNameOptions() const;
+
+	/** Returns socket and bone names from the owner's main skeletal mesh. */
+	UFUNCTION()
+	TArray<FName> GetHUDLeaderSocketNameOptions() const;
 
 	/** Maps normal weak/strong attacks and burst finishers to the armor channel they can break. */
 	UFUNCTION(BlueprintPure, Category="Combat|Armor")

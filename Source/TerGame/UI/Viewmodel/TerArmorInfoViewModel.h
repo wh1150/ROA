@@ -69,6 +69,9 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Armor|Bounds")
     bool GetWorldBounds(FVector& Min, FVector& Max);
 
+    UFUNCTION(BlueprintCallable, Category = "Armor|Bounds")
+    bool TryGetLeaderWorldLocation(FVector& OutLocation) const;
+
 private:
     UPROPERTY(Transient)
     TWeakObjectPtr<UTerTargetInfoViewModel> TargetViewModel;
