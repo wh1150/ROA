@@ -44,13 +44,21 @@ namespace
 	};
 }
 
+void UTerGameFeatureAction_ActivateTerUI::OnGameFeatureActivating(
+	FGameFeatureActivatingContext& Context)
+{
+	// The Experience manager calls the async entry point directly. GameFeatureData uses
+	// this standard callback, so bridge it to the same implementation without blocking
+	// the Game Features state machine on project-specific readiness semantics.
+	OnGameFeatureActivatingAsync(Context, FSimpleDelegate());
+}
+
 void UTerGameFeatureAction_ActivateTerUI::OnGameFeatureActivatingAsync(
 	FGameFeatureActivatingContext& Context,
 	FSimpleDelegate OnComplete)
 {
 	struct FActivationTarget
 	{
-		TWeakObjectPtr<UGameInstance> GameInstance;
 		TWeakObjectPtr<UTerUIManagerSubsystem> Manager;
 		TWeakObjectPtr<ULocalPlayer> LocalPlayer;
 	};
@@ -67,25 +75,29 @@ void UTerGameFeatureAction_ActivateTerUI::OnGameFeatureActivatingAsync(
 			continue;
 		}
 
-		ULocalPlayer* LocalPlayer = WorldContext.OwningGameInstance->GetFirstGamePlayer();
 		UTerUIManagerSubsystem* Manager =
 			WorldContext.OwningGameInstance->GetSubsystem<UTerUIManagerSubsystem>();
-		if (!LocalPlayer || !Manager)
+		if (!Manager)
 		{
 			UE_LOG(LogTerExperience, Error,
-				TEXT("EXPERIENCE: TerUI activation skipped for world '%s'; LocalPlayer=%s Manager=%s"),
-				*GetNameSafe(World), *GetNameSafe(LocalPlayer), *GetNameSafe(Manager));
+				TEXT("EXPERIENCE: TerUI activation skipped for world '%s'; Manager=%s"),
+				*GetNameSafe(World), *GetNameSafe(Manager));
 			continue;
 		}
-		if (ActiveUIContexts.ContainsByPredicate(
-			[Manager](const FActiveUIContext& ActiveContext)
-			{
-				return ActiveContext.Manager.Get() == Manager;
-			}))
+		ObserveGameInstance(WorldContext.OwningGameInstance, Manager);
+		for (ULocalPlayer* LocalPlayer : WorldContext.OwningGameInstance->GetLocalPlayers())
 		{
-			continue;
+			if (!LocalPlayer || ActiveUIContexts.ContainsByPredicate(
+				[Manager, LocalPlayer](const FActiveUIContext& ActiveContext)
+				{
+					return ActiveContext.Manager.Get() == Manager
+						&& ActiveContext.LocalPlayer.Get() == LocalPlayer;
+				}))
+			{
+				continue;
+			}
+			Targets.Add({Manager, LocalPlayer});
 		}
-		Targets.Add({WorldContext.OwningGameInstance, Manager, LocalPlayer});
 	}
 
 	if (Targets.IsEmpty())
@@ -101,88 +113,216 @@ void UTerGameFeatureAction_ActivateTerUI::OnGameFeatureActivatingAsync(
 
 	for (const FActivationTarget& Target : Targets)
 	{
-		auto ActivateTarget = [this, Target, CompletionState]()
-		{
-			UTerUIManagerSubsystem* Manager = Target.Manager.Get();
-			ULocalPlayer* LocalPlayer = Target.LocalPlayer.Get();
-			if (!Manager || !LocalPlayer)
+		ActivateForLocalPlayer(
+			Target.Manager.Get(),
+			Target.LocalPlayer.Get(),
+			FSimpleDelegate::CreateLambda([CompletionState]()
 			{
 				CompletionState->CompleteOne();
+			}));
+	}
+}
+
+void UTerGameFeatureAction_ActivateTerUI::ObserveGameInstance(
+	UGameInstance* GameInstance,
+	UTerUIManagerSubsystem* Manager)
+{
+	if (!GameInstance || !Manager || ObservedGameInstanceContexts.ContainsByPredicate(
+		[GameInstance](const FObservedGameInstanceContext& Entry)
+		{
+			return Entry.GameInstance.Get() == GameInstance;
+		}))
+	{
+		return;
+	}
+
+	FObservedGameInstanceContext& Observed = ObservedGameInstanceContexts.AddDefaulted_GetRef();
+	Observed.GameInstance = GameInstance;
+	Observed.Manager = Manager;
+	const TWeakObjectPtr<UTerUIManagerSubsystem> WeakManager(Manager);
+	Observed.LocalPlayerAddedHandle = GameInstance->OnLocalPlayerAddedEvent.AddWeakLambda(
+		this,
+		[this, WeakManager](ULocalPlayer* LocalPlayer)
+		{
+			ActivateForLocalPlayer(WeakManager.Get(), LocalPlayer, FSimpleDelegate());
+		});
+	Observed.LocalPlayerRemovedHandle = GameInstance->OnLocalPlayerRemovedEvent.AddWeakLambda(
+		this,
+		[this, WeakManager](ULocalPlayer* LocalPlayer)
+		{
+			HandleLocalPlayerRemoved(WeakManager.Get(), LocalPlayer);
+		});
+}
+
+void UTerGameFeatureAction_ActivateTerUI::ActivateForLocalPlayer(
+	UTerUIManagerSubsystem* Manager,
+	ULocalPlayer* LocalPlayer,
+	FSimpleDelegate OnComplete)
+{
+	if (!Manager || !LocalPlayer)
+	{
+		OnComplete.ExecuteIfBound();
+		return;
+	}
+	if (ActiveUIContexts.ContainsByPredicate(
+		[Manager, LocalPlayer](const FActiveUIContext& Entry)
+		{
+			return Entry.Manager.Get() == Manager && Entry.LocalPlayer.Get() == LocalPlayer;
+		}))
+	{
+		OnComplete.ExecuteIfBound();
+		return;
+	}
+
+	UGameInstance* GameInstance = Manager->GetGameInstance();
+	UNKMLocalizationSubsystem* Localization = GameInstance
+		? GameInstance->GetSubsystem<UNKMLocalizationSubsystem>()
+		: nullptr;
+	if (!Localization || Localization->HasFinishedLoadingStringTables())
+	{
+		if (Localization && !Localization->AreStringTablesReady())
+		{
+			UE_LOG(LogTerExperience, Error,
+				TEXT("EXPERIENCE: TerUI activation continues after %d String Table preload failure(s)."),
+				Localization->GetFailedTableCount());
+		}
+		ActivateForLocalPlayerNow(Manager, LocalPlayer, MoveTemp(OnComplete));
+		return;
+	}
+
+	if (FPendingLocalizationContext* Existing = PendingLocalizationContexts.FindByPredicate(
+		[Manager, LocalPlayer](const FPendingLocalizationContext& Entry)
+		{
+			return Entry.Manager.Get() == Manager && Entry.LocalPlayer.Get() == LocalPlayer;
+		}))
+	{
+		Existing->Completions.Add(MoveTemp(OnComplete));
+		return;
+	}
+
+	FPendingLocalizationContext& Pending = PendingLocalizationContexts.AddDefaulted_GetRef();
+	Pending.Localization = Localization;
+	Pending.Manager = Manager;
+	Pending.LocalPlayer = LocalPlayer;
+	Pending.Completions.Add(MoveTemp(OnComplete));
+	Pending.ReadyHandle = Localization->OnStringTablesReadyNative.AddWeakLambda(
+		this,
+		[this, Localization, WeakManager = TWeakObjectPtr<UTerUIManagerSubsystem>(Manager),
+			WeakLocalPlayer = TWeakObjectPtr<ULocalPlayer>(LocalPlayer)]()
+		{
+			const int32 PendingIndex = PendingLocalizationContexts.IndexOfByPredicate(
+				[WeakManager, WeakLocalPlayer](const FPendingLocalizationContext& Entry)
+				{
+					return Entry.Manager == WeakManager && Entry.LocalPlayer == WeakLocalPlayer;
+				});
+			if (PendingIndex == INDEX_NONE)
+			{
 				return;
 			}
-
-			const int32 Handle = Manager->ActivateExperienceUI(
-				LocalPlayer,
-				PolicyClass,
-				ExtensionDataAssets,
-				FTerUIExperienceActivationCompleted::CreateWeakLambda(
-					this,
-					[this, Target, CompletionState](const ETerUIAsyncResult Result, const int32 ExperienceHandle)
-					{
-						if (Result != ETerUIAsyncResult::Succeeded)
-						{
-							UE_LOG(LogTerExperience, Error,
-								TEXT("EXPERIENCE: TerUI activation %d completed with result %d."),
-								ExperienceHandle, static_cast<int32>(Result));
-						}
-						else if (UTerUIManagerSubsystem* ReadyManager = Target.Manager.Get())
-						{
-							// The Client bundle has already loaded these classes. Never display
-							// initial screens before the policy/layout activation completes.
-							for (const FTerExperienceUIWidget& Entry : InitialWidgets)
-							{
-								if (!Entry.WidgetClass.Get() || !ReadyManager->PushWidget(Entry.LayerTag, Entry.WidgetClass.Get()))
-								{
-									UE_LOG(LogTerExperience, Error, TEXT("EXPERIENCE: Failed to push initial UI '%s' to '%s'."),
-										*Entry.WidgetClass.ToString(), *Entry.LayerTag.ToString());
-								}
-							}
-						}
-						CompletionState->CompleteOne();
-					}));
-
-			if (Handle != INDEX_NONE)
-			{
-				ActiveUIContexts.Add({Manager, Handle});
-			}
-		};
-
-		UGameInstance* GameInstance = Target.GameInstance.Get();
-		UNKMLocalizationSubsystem* Localization = GameInstance
-			? GameInstance->GetSubsystem<UNKMLocalizationSubsystem>()
-			: nullptr;
-		if (!Localization || Localization->HasFinishedLoadingStringTables())
-		{
-			if (Localization && !Localization->AreStringTablesReady())
+			FPendingLocalizationContext Completed = MoveTemp(PendingLocalizationContexts[PendingIndex]);
+			PendingLocalizationContexts.RemoveAtSwap(PendingIndex);
+			Localization->OnStringTablesReadyNative.Remove(Completed.ReadyHandle);
+			if (!Localization->AreStringTablesReady())
 			{
 				UE_LOG(LogTerExperience, Error,
 					TEXT("EXPERIENCE: TerUI activation continues after %d String Table preload failure(s)."),
 					Localization->GetFailedTableCount());
 			}
-			ActivateTarget();
-			continue;
-		}
+			FSimpleDelegate CombinedCompletion = FSimpleDelegate::CreateLambda(
+				[Completions = MoveTemp(Completed.Completions)]() mutable
+				{
+					for (FSimpleDelegate& Completion : Completions)
+					{
+						Completion.ExecuteIfBound();
+					}
+				});
+			ActivateForLocalPlayerNow(
+				Completed.Manager.Get(), Completed.LocalPlayer.Get(), MoveTemp(CombinedCompletion));
+		});
+}
 
-		FPendingLocalizationContext& Pending = PendingLocalizationContexts.AddDefaulted_GetRef();
-		Pending.Localization = Localization;
-		Pending.ReadyHandle = Localization->OnStringTablesReadyNative.AddWeakLambda(
+void UTerGameFeatureAction_ActivateTerUI::ActivateForLocalPlayerNow(
+	UTerUIManagerSubsystem* Manager,
+	ULocalPlayer* LocalPlayer,
+	FSimpleDelegate OnComplete)
+{
+	if (!Manager || !LocalPlayer)
+	{
+		OnComplete.ExecuteIfBound();
+		return;
+	}
+	const TWeakObjectPtr<UTerUIManagerSubsystem> WeakManager(Manager);
+	const TWeakObjectPtr<ULocalPlayer> WeakLocalPlayer(LocalPlayer);
+	const int32 Handle = Manager->ActivateExperienceUI(
+		LocalPlayer,
+		PolicyClass,
+		ExtensionDataAssets,
+		FTerUIExperienceActivationCompleted::CreateWeakLambda(
 			this,
-			[this, Localization, ActivateTarget]() mutable
+			[this, WeakManager, WeakLocalPlayer, Completion = MoveTemp(OnComplete)](
+				const ETerUIAsyncResult Result,
+				const int32 ExperienceHandle) mutable
 			{
-				if (!Localization->AreStringTablesReady())
+				if (Result != ETerUIAsyncResult::Succeeded)
 				{
 					UE_LOG(LogTerExperience, Error,
-						TEXT("EXPERIENCE: TerUI activation continues after %d String Table preload failure(s)."),
-						Localization->GetFailedTableCount());
+						TEXT("EXPERIENCE: TerUI activation %d completed with result %d."),
+						ExperienceHandle, static_cast<int32>(Result));
 				}
-				PendingLocalizationContexts.RemoveAllSwap(
-					[Localization](const FPendingLocalizationContext& Entry)
+				else if (UTerUIManagerSubsystem* ReadyManager = WeakManager.Get())
+				{
+					for (const FTerExperienceUIWidget& Entry : InitialWidgets)
 					{
-						return Entry.Localization.Get() == Localization;
-					});
-				ActivateTarget();
-			});
+						if (!Entry.WidgetClass.Get()
+							|| !ReadyManager->PushWidgetForPlayer(
+								WeakLocalPlayer.Get(), Entry.LayerTag, Entry.WidgetClass.Get()))
+						{
+							UE_LOG(LogTerExperience, Error,
+								TEXT("EXPERIENCE: Failed to push initial UI '%s' to '%s' for '%s'."),
+								*Entry.WidgetClass.ToString(), *Entry.LayerTag.ToString(),
+								*GetNameSafe(WeakLocalPlayer.Get()));
+						}
+					}
+				}
+				Completion.ExecuteIfBound();
+			}));
+	if (Handle != INDEX_NONE)
+	{
+		ActiveUIContexts.Add({Manager, LocalPlayer, Handle});
 	}
+}
+
+void UTerGameFeatureAction_ActivateTerUI::HandleLocalPlayerRemoved(
+	UTerUIManagerSubsystem* Manager,
+	ULocalPlayer* LocalPlayer)
+{
+	PendingLocalizationContexts.RemoveAllSwap(
+		[Manager, LocalPlayer](FPendingLocalizationContext& Entry)
+		{
+			if (Entry.Manager.Get() != Manager || Entry.LocalPlayer.Get() != LocalPlayer)
+			{
+				return false;
+			}
+			if (UNKMLocalizationSubsystem* Localization = Entry.Localization.Get())
+			{
+				Localization->OnStringTablesReadyNative.Remove(Entry.ReadyHandle);
+			}
+			for (FSimpleDelegate& Completion : Entry.Completions)
+			{
+				Completion.ExecuteIfBound();
+			}
+			return true;
+		});
+	ActiveUIContexts.RemoveAllSwap(
+		[Manager, LocalPlayer](const FActiveUIContext& Entry)
+		{
+			if (Entry.Manager.Get() == Manager && Entry.LocalPlayer.Get() == LocalPlayer)
+			{
+				Manager->DeactivateExperienceUI(Entry.Handle);
+				return true;
+			}
+			return false;
+		});
 }
 
 void UTerGameFeatureAction_ActivateTerUI::OnGameFeatureDeactivating(
@@ -194,8 +334,28 @@ void UTerGameFeatureAction_ActivateTerUI::OnGameFeatureDeactivating(
 		{
 			Localization->OnStringTablesReadyNative.Remove(Pending.ReadyHandle);
 		}
+		for (const FSimpleDelegate& Completion : Pending.Completions)
+		{
+			Completion.ExecuteIfBound();
+		}
 	}
 	PendingLocalizationContexts.Reset();
+	ObservedGameInstanceContexts.RemoveAllSwap([&Context](const FObservedGameInstanceContext& Observed)
+	{
+		UGameInstance* GameInstance = Observed.GameInstance.Get();
+		UWorld* World = GameInstance ? GameInstance->GetWorld() : nullptr;
+		const FWorldContext* WorldContext = World ? GEngine->GetWorldContextFromWorld(World) : nullptr;
+		if (!GameInstance || !WorldContext || Context.ShouldApplyToWorldContext(*WorldContext))
+		{
+			if (GameInstance)
+			{
+				GameInstance->OnLocalPlayerAddedEvent.Remove(Observed.LocalPlayerAddedHandle);
+				GameInstance->OnLocalPlayerRemovedEvent.Remove(Observed.LocalPlayerRemovedHandle);
+			}
+			return true;
+		}
+		return false;
+	});
 	ActiveUIContexts.RemoveAllSwap([&Context](const FActiveUIContext& ActiveContext)
 	{
 		UTerUIManagerSubsystem* Manager = ActiveContext.Manager.Get();

@@ -8,6 +8,7 @@
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "GameModes/TerExperienceDefinition.h"
 #include "GameModes/TerGameFeatureAction_ActivateTerUI.h"
+#include "GameModes/TerGameFeatureAction_AddTerUIExtensions.h"
 #include "GameFeaturesSubsystemSettings.h"
 #include "AssetRegistry/AssetBundleData.h"
 #include "Widgets/CommonActivatableWidgetContainer.h"
@@ -94,6 +95,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerFrontEndExperienceIsolation, "Ter.FrontEnd.
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTerFrontEndExperienceIsolation::RunTest(const FString&)
 {
+	auto AddExtensionsAction = TStrongObjectPtr<UTerGameFeatureAction_AddTerUIExtensions>(
+		NewObject<UTerGameFeatureAction_AddTerUIExtensions>());
+	TestNotNull(TEXT("Additive GameFeature UI action is constructible"), AddExtensionsAction.Get());
+	TestFalse(
+		TEXT("Additive GameFeature UI action does not own Experience policy activation"),
+		AddExtensionsAction->IsA<UTerExperienceActionAsync>());
+
 	UClass* ExperienceClass = LoadClass<UTerExperienceDefinition>(nullptr, TEXT("/Game/Ter/Experiences/B_UITestExperience.B_UITestExperience_C"));
 	UClass* PolicyClass = LoadClass<UTerUIPolicy>(nullptr, TEXT("/Game/Ter/UI/Tests/BP_TerUITestPolicy.BP_TerUITestPolicy_C"));
 	if (!TestNotNull(TEXT("UI test Experience"), ExperienceClass) || !TestNotNull(TEXT("UI test Policy"), PolicyClass)) { return false; }

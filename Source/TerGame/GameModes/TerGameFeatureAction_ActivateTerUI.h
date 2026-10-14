@@ -32,6 +32,7 @@ class TERGAME_API UTerGameFeatureAction_ActivateTerUI final : public UTerExperie
 	GENERATED_BODY()
 
 public:
+	virtual void OnGameFeatureActivating(FGameFeatureActivatingContext& Context) override;
 	virtual void OnGameFeatureActivatingAsync(
 		FGameFeatureActivatingContext& Context,
 		FSimpleDelegate OnComplete) override;
@@ -49,14 +50,37 @@ private:
 	struct FActiveUIContext
 	{
 		TWeakObjectPtr<UTerUIManagerSubsystem> Manager;
+		TWeakObjectPtr<ULocalPlayer> LocalPlayer;
 		int32 Handle = INDEX_NONE;
 	};
 
 	struct FPendingLocalizationContext
 	{
 		TWeakObjectPtr<UNKMLocalizationSubsystem> Localization;
+		TWeakObjectPtr<UTerUIManagerSubsystem> Manager;
+		TWeakObjectPtr<ULocalPlayer> LocalPlayer;
 		FDelegateHandle ReadyHandle;
+		TArray<FSimpleDelegate> Completions;
 	};
+
+	struct FObservedGameInstanceContext
+	{
+		TWeakObjectPtr<UGameInstance> GameInstance;
+		TWeakObjectPtr<UTerUIManagerSubsystem> Manager;
+		FDelegateHandle LocalPlayerAddedHandle;
+		FDelegateHandle LocalPlayerRemovedHandle;
+	};
+
+	void ObserveGameInstance(UGameInstance* GameInstance, UTerUIManagerSubsystem* Manager);
+	void ActivateForLocalPlayer(
+		UTerUIManagerSubsystem* Manager,
+		ULocalPlayer* LocalPlayer,
+		FSimpleDelegate OnComplete);
+	void ActivateForLocalPlayerNow(
+		UTerUIManagerSubsystem* Manager,
+		ULocalPlayer* LocalPlayer,
+		FSimpleDelegate OnComplete);
+	void HandleLocalPlayerRemoved(UTerUIManagerSubsystem* Manager, ULocalPlayer* LocalPlayer);
 
 	UPROPERTY(EditAnywhere, Category="Ter UI", meta=(AssetBundles="Client"))
 	TSoftClassPtr<UTerUIPolicy> PolicyClass;
@@ -69,4 +93,5 @@ private:
 
 	TArray<FActiveUIContext> ActiveUIContexts;
 	TArray<FPendingLocalizationContext> PendingLocalizationContexts;
+	TArray<FObservedGameInstanceContext> ObservedGameInstanceContexts;
 };

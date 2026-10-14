@@ -16,10 +16,17 @@ class TERUI_API UTerUIRootLayout : public UCommonUserWidget
 public:
 	UTerUIRootLayout(const FObjectInitializer& ObjectInitializer);
 
+	UFUNCTION(BlueprintCallable, Category="Ter|UI")
+	void RegisterLayer(FGameplayTag LayerTag, UCommonActivatableWidgetContainerBase* LayerWidget);
+
+	UFUNCTION(BlueprintCallable, Category="Ter|UI")
+	void UnregisterLayer(FGameplayTag LayerTag);
+
 	// 태그에 대응하는 레이어 위젯(Stack)을 반환하는 유틸리티
 	virtual UCommonActivatableWidgetContainerBase* GetLayerWidget(FGameplayTag LayerTag) const;
 
 protected:
+	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
@@ -50,4 +57,7 @@ private:
 	float HUDVisibilityFadeTargetOpacity = 1.f;
 	float HUDVisibilityFadeElapsedTime = 0.f;
 	bool bHUDVisibilityFadeActive = false;
+
+	UPROPERTY(Transient)
+	TMap<FGameplayTag, TObjectPtr<UCommonActivatableWidgetContainerBase>> Layers;
 };
