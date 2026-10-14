@@ -11,7 +11,10 @@ class UGameInstance;
 class ULocalPlayer;
 class UTerUIActivatableWidget;
 class UTerUIExtensionData;
+class UTerUIFontLease;
+class UTerUIFontPreloadSet;
 class UTerUIManagerSubsystem;
+enum class ETerUIFontLoadResult : uint8;
 
 /** A screen pushed into a local player's existing TerUI root layout. */
 USTRUCT()
@@ -56,13 +59,16 @@ private:
 		{
 			TWeakObjectPtr<ULocalPlayer> LocalPlayer;
 			FGameplayTag LayerTag;
+			FSoftObjectPath WidgetClassPath;
 			TWeakObjectPtr<UTerUIActivatableWidget> Widget;
 		};
 
 		TWeakObjectPtr<UTerUIManagerSubsystem> Manager;
+		TWeakObjectPtr<UTerUIFontLease> FontLease;
 		TArray<TSoftObjectPtr<UTerUIExtensionData>> AcquiredExtensionData;
 		TArray<FActiveLayoutWidget> ActiveLayoutWidgets;
 		FDelegateHandle RootLayoutAddedHandle;
+		bool bFontsReady = false;
 	};
 
 	struct FPerContextData
@@ -77,6 +83,7 @@ private:
 		FActiveManagerContext& ActiveManager,
 		ULocalPlayer* LocalPlayer);
 	void HandleRootLayoutAdded(UTerUIManagerSubsystem* Manager, ULocalPlayer* LocalPlayer);
+	void HandleFontSetsReady(UTerUIManagerSubsystem* Manager, ETerUIFontLoadResult Result);
 	void HandleGameInstanceStart(
 		UGameInstance* GameInstance,
 		FGameFeatureStateChangeContext ChangeContext);
@@ -88,5 +95,11 @@ private:
 	UPROPERTY(EditAnywhere, Category="Ter UI", meta=(AssetBundles="Client"))
 	TArray<TSoftObjectPtr<UTerUIExtensionData>> ExtensionDataAssets;
 
+	UPROPERTY(EditAnywhere, Category="Ter UI|Fonts", meta=(AssetBundles="Client"))
+	TArray<TSoftObjectPtr<UTerUIFontPreloadSet>> FontPreloadSets;
+
 	TMap<FGameFeatureStateChangeContext, FPerContextData> ContextDataByActivation;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTerUIFontLease>> ActiveFontLeases;
 };

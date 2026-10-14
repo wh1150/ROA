@@ -118,7 +118,9 @@ bool FTerFrontEndExperienceIsolation::RunTest(const FString&)
 		for (const TCHAR* Path : {TEXT("/Game/Ter/UI/Tests/BP_TerUITestPolicy.BP_TerUITestPolicy_C"),
 			TEXT("/Game/Ter/UI/WBP_TerUIRootLayout.WBP_TerUIRootLayout_C"),
 			TEXT("/Game/Ter/UI/FrontEnd/WBP_TerUIFrontEndScreen.WBP_TerUIFrontEndScreen_C"),
-			TEXT("/Game/Ter/UI/FrontEnd/WBP_MainMenu.WBP_MainMenu_C")})
+			TEXT("/Game/Ter/UI/FrontEnd/WBP_MainMenu.WBP_MainMenu_C"),
+			TEXT("/Game/Ter/UI/Fonts/Preload/DA_FontPreload_Display.DA_FontPreload_Display"),
+			TEXT("/Game/Ter/UI/Fonts/FNT_Display.FNT_Display")})
 		{ TestTrue(FString::Printf(TEXT("Client preloads %s"), Path), Client->AssetPaths.Contains(FTopLevelAssetPath(Path))); }
 	}
 	for (const TCHAR* Path : {TEXT("/Game/Ter/Experiences/B_MainExperience.B_MainExperience_C"), TEXT("/Game/Ter/Experiences/B_MainMenuExperience.B_MainMenuExperience_C")})

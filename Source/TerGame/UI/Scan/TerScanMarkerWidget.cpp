@@ -7,6 +7,7 @@
 #include "Components/Overlay.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -20,9 +21,8 @@ UTerScanMarkerWidget::UTerScanMarkerWidget(const FObjectInitializer& ObjectIniti
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Material(
 		TEXT("/Game/Ter/Companion/Scan/M_ScanTargetOutline.M_ScanTargetOutline"));
 	OutlineMaterial = Material.Object;
-	static ConstructorHelpers::FObjectFinder<UFont> MarkerFont(
-		TEXT("/Game/Ter/UI/Fonts/FNT_Presentation.FNT_Presentation"));
-	MarkerFontObject = MarkerFont.Object;
+	MarkerFont = TSoftObjectPtr<UFont>(
+		FSoftObjectPath(TEXT("/Game/Ter/UI/Fonts/FNT_Presentation.FNT_Presentation")));
 }
 
 void UTerScanMarkerWidget::NativeOnInitialized()
@@ -253,7 +253,15 @@ int32 UTerScanMarkerWidget::NativePaint(const FPaintArgs& Args, const FGeometry&
 	const FVector Forward = CameraBasis.GetUnitAxis(EAxis::X);
 	const FVector Right = CameraBasis.GetUnitAxis(EAxis::Y);
 	const FVector Up = CameraBasis.GetUnitAxis(EAxis::Z);
-	const FSlateFontInfo Font(MarkerFontObject, 18, FName(TEXT("SystemLog")));
+	UFont* FontObject = MarkerFont.Get();
+	if (!FontObject && GEngine)
+	{
+		FontObject = GEngine->GetSmallFont();
+	}
+	const FSlateFontInfo Font(
+		FontObject,
+		18,
+		MarkerFont.IsValid() ? FName(TEXT("SystemLog")) : NAME_None);
 	for (const FTerScanMarkerEntry& Entry : Markers)
 	{
 		UTerScannableComponent* Target = Entry.Target.Get();

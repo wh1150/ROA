@@ -12,11 +12,13 @@
 #include "TerLogChannels.h"
 #include "UI/TerUIExtensionData.h"
 #include "UI/TerUIManagerSettings.h"
+#include "UI/Fonts/TerUIFontPreloadSet.h"
 #include "UI/TerUIPolicy.h"
 #include "UI/TerUIRootLayout.h"
 #include "UI/TerUIActivatableWidget.h"
 #include "UI/TerUITagList.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
+#include "UI/Subsystem/TerUIFontSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerGameFeatureAction_ActivateTerUI)
 
@@ -139,6 +141,7 @@ void UTerGameFeatureAction_ActivateTerUI::ObserveGameInstance(
 	FObservedGameInstanceContext& Observed = ObservedGameInstanceContexts.AddDefaulted_GetRef();
 	Observed.GameInstance = GameInstance;
 	Observed.Manager = Manager;
+	Observed.bFontsReady = FontPreloadSets.IsEmpty();
 	const TWeakObjectPtr<UTerUIManagerSubsystem> WeakManager(Manager);
 	Observed.LocalPlayerAddedHandle = GameInstance->OnLocalPlayerAddedEvent.AddWeakLambda(
 		this,
@@ -152,6 +155,30 @@ void UTerGameFeatureAction_ActivateTerUI::ObserveGameInstance(
 		{
 			HandleLocalPlayerRemoved(WeakManager.Get(), LocalPlayer);
 		});
+
+	if (!Observed.bFontsReady)
+	{
+		if (UTerUIFontSubsystem* FontSubsystem = GameInstance->GetSubsystem<UTerUIFontSubsystem>())
+		{
+			UTerUIFontLease* FontLease = FontSubsystem->AcquireFontSetsAsync(
+				FontPreloadSets,
+				FTerUIFontLeaseCompleted::CreateWeakLambda(
+					this,
+					[this, WeakManager](ETerUIFontLoadResult Result, UTerUIFontLease*)
+					{
+						HandleFontSetsReady(WeakManager.Get(), Result);
+					}));
+			Observed.FontLease = FontLease;
+			ActiveFontLeases.Add(FontLease);
+		}
+		else
+		{
+			Observed.bFontsReady = true;
+			UE_LOG(LogTerExperience, Error,
+				TEXT("EXPERIENCE: TerUI font preload continues without a FontSubsystem for '%s'."),
+				*GetNameSafe(GameInstance));
+		}
+	}
 }
 
 void UTerGameFeatureAction_ActivateTerUI::ActivateForLocalPlayer(
@@ -171,6 +198,26 @@ void UTerGameFeatureAction_ActivateTerUI::ActivateForLocalPlayer(
 		}))
 	{
 		OnComplete.ExecuteIfBound();
+		return;
+	}
+	if (FObservedGameInstanceContext* Observed = ObservedGameInstanceContexts.FindByPredicate(
+		[Manager](const FObservedGameInstanceContext& Entry)
+		{
+			return Entry.Manager.Get() == Manager;
+		}); Observed && !Observed->bFontsReady)
+	{
+		FObservedGameInstanceContext::FPendingPlayerActivation* Pending =
+			Observed->PendingFontActivations.FindByPredicate(
+				[LocalPlayer](const FObservedGameInstanceContext::FPendingPlayerActivation& Entry)
+				{
+					return Entry.LocalPlayer.Get() == LocalPlayer;
+				});
+		if (!Pending)
+		{
+			Pending = &Observed->PendingFontActivations.AddDefaulted_GetRef();
+			Pending->LocalPlayer = LocalPlayer;
+		}
+		Pending->Completions.Add(MoveTemp(OnComplete));
 		return;
 	}
 
@@ -241,6 +288,44 @@ void UTerGameFeatureAction_ActivateTerUI::ActivateForLocalPlayer(
 		});
 }
 
+void UTerGameFeatureAction_ActivateTerUI::HandleFontSetsReady(
+	UTerUIManagerSubsystem* Manager,
+	ETerUIFontLoadResult Result)
+{
+	FObservedGameInstanceContext* Observed = ObservedGameInstanceContexts.FindByPredicate(
+		[Manager](const FObservedGameInstanceContext& Entry)
+		{
+			return Entry.Manager.Get() == Manager;
+		});
+	if (!Observed)
+	{
+		return;
+	}
+	Observed->bFontsReady = true;
+	if (Result != ETerUIFontLoadResult::Succeeded)
+	{
+		UE_LOG(LogTerExperience, Error,
+			TEXT("EXPERIENCE: TerUI font preload completed with result %d for '%s'; continuing with font fallback."),
+			static_cast<int32>(Result), *GetNameSafe(Manager ? Manager->GetGameInstance() : nullptr));
+	}
+
+	TArray<FObservedGameInstanceContext::FPendingPlayerActivation> PendingActivations =
+		MoveTemp(Observed->PendingFontActivations);
+	Observed->PendingFontActivations.Reset();
+	for (FObservedGameInstanceContext::FPendingPlayerActivation& Pending : PendingActivations)
+	{
+		FSimpleDelegate CombinedCompletion = FSimpleDelegate::CreateLambda(
+			[Completions = MoveTemp(Pending.Completions)]() mutable
+			{
+				for (FSimpleDelegate& Completion : Completions)
+				{
+					Completion.ExecuteIfBound();
+				}
+			});
+		ActivateForLocalPlayer(Manager, Pending.LocalPlayer.Get(), MoveTemp(CombinedCompletion));
+	}
+}
+
 void UTerGameFeatureAction_ActivateTerUI::ActivateForLocalPlayerNow(
 	UTerUIManagerSubsystem* Manager,
 	ULocalPlayer* LocalPlayer,
@@ -296,6 +381,26 @@ void UTerGameFeatureAction_ActivateTerUI::HandleLocalPlayerRemoved(
 	UTerUIManagerSubsystem* Manager,
 	ULocalPlayer* LocalPlayer)
 {
+	for (FObservedGameInstanceContext& Observed : ObservedGameInstanceContexts)
+	{
+		if (Observed.Manager.Get() != Manager)
+		{
+			continue;
+		}
+		Observed.PendingFontActivations.RemoveAllSwap(
+			[LocalPlayer](FObservedGameInstanceContext::FPendingPlayerActivation& Pending)
+			{
+				if (Pending.LocalPlayer.Get() != LocalPlayer)
+				{
+					return false;
+				}
+				for (FSimpleDelegate& Completion : Pending.Completions)
+				{
+					Completion.ExecuteIfBound();
+				}
+				return true;
+			});
+	}
 	PendingLocalizationContexts.RemoveAllSwap(
 		[Manager, LocalPlayer](FPendingLocalizationContext& Entry)
 		{
@@ -340,17 +445,30 @@ void UTerGameFeatureAction_ActivateTerUI::OnGameFeatureDeactivating(
 		}
 	}
 	PendingLocalizationContexts.Reset();
-	ObservedGameInstanceContexts.RemoveAllSwap([&Context](const FObservedGameInstanceContext& Observed)
+	ObservedGameInstanceContexts.RemoveAllSwap([this, &Context](const FObservedGameInstanceContext& Observed)
 	{
 		UGameInstance* GameInstance = Observed.GameInstance.Get();
 		UWorld* World = GameInstance ? GameInstance->GetWorld() : nullptr;
 		const FWorldContext* WorldContext = World ? GEngine->GetWorldContextFromWorld(World) : nullptr;
 		if (!GameInstance || !WorldContext || Context.ShouldApplyToWorldContext(*WorldContext))
 		{
+			for (const FObservedGameInstanceContext::FPendingPlayerActivation& Pending :
+				Observed.PendingFontActivations)
+			{
+				for (const FSimpleDelegate& Completion : Pending.Completions)
+				{
+					Completion.ExecuteIfBound();
+				}
+			}
 			if (GameInstance)
 			{
 				GameInstance->OnLocalPlayerAddedEvent.Remove(Observed.LocalPlayerAddedHandle);
 				GameInstance->OnLocalPlayerRemovedEvent.Remove(Observed.LocalPlayerRemovedHandle);
+			}
+			if (UTerUIFontLease* FontLease = Observed.FontLease.Get())
+			{
+				ActiveFontLeases.RemoveSingleSwap(FontLease);
+				FontLease->Release();
 			}
 			return true;
 		}
@@ -423,6 +541,25 @@ EDataValidationResult UTerGameFeatureAction_ActivateTerUI::IsDataValid(
 			Result = EDataValidationResult::Invalid;
 		}
 	}
+	TSet<FSoftObjectPath> SeenFontSetPaths;
+	for (const TSoftObjectPtr<UTerUIFontPreloadSet>& FontSet : FontPreloadSets)
+	{
+		if (FontSet.IsNull())
+		{
+			Context.AddError(NSLOCTEXT("TerExperience", "TerUINullFontSet",
+				"Activate Ter UI contains an empty Font Preload Set entry."));
+			Result = EDataValidationResult::Invalid;
+			continue;
+		}
+		const FSoftObjectPath Path = FontSet.ToSoftObjectPath();
+		if (SeenFontSetPaths.Contains(Path))
+		{
+			Context.AddWarning(FText::Format(
+				NSLOCTEXT("TerExperience", "TerUIDuplicateFontSet", "Duplicate Font Preload Set: {0}"),
+				FText::FromString(Path.ToString())));
+		}
+		SeenFontSetPaths.Add(Path);
+	}
 	return Result;
 }
 #endif
@@ -483,6 +620,26 @@ void UTerGameFeatureAction_ActivateTerUI::AddAdditionalAssetBundleData(
 					AssetBundleData.AddBundleAsset(
 						ClientBundle,
 						Entry.WidgetClass.ToSoftObjectPath().GetAssetPath());
+				}
+			}
+		}
+	}
+
+	for (const TSoftObjectPtr<UTerUIFontPreloadSet>& FontSet : FontPreloadSets)
+	{
+		if (FontSet.IsNull())
+		{
+			continue;
+		}
+		AssetBundleData.AddBundleAsset(ClientBundle, FontSet.ToSoftObjectPath().GetAssetPath());
+		if (const UTerUIFontPreloadSet* LoadedSet = FontSet.LoadSynchronous())
+		{
+			for (const FTerUIFontWarmupEntry& Entry : LoadedSet->GetEntries())
+			{
+				if (!Entry.Font.IsNull())
+				{
+					AssetBundleData.AddBundleAsset(
+						ClientBundle, Entry.Font.ToSoftObjectPath().GetAssetPath());
 				}
 			}
 		}

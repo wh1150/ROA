@@ -8,6 +8,8 @@
 #include "Misc/DataValidation.h"
 #include "UI/TerUIActivatableWidget.h"
 #include "UI/TerUIExtensionData.h"
+#include "UI/Fonts/TerUIFontPreloadSet.h"
+#include "UI/Subsystem/TerUIFontSubsystem.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerGameFeatureAction_AddTerUIExtensions)
@@ -66,6 +68,7 @@ void UTerGameFeatureAction_AddTerUIExtensions::AddToGameInstance(
 
 	FActiveManagerContext& ActiveManager = ContextData.ActiveManagers.AddDefaulted_GetRef();
 	ActiveManager.Manager = Manager;
+	ActiveManager.bFontsReady = FontPreloadSets.IsEmpty();
 	const TWeakObjectPtr<UTerUIManagerSubsystem> WeakManager(Manager);
 	ActiveManager.RootLayoutAddedHandle = Manager->OnRootLayoutAdded().AddWeakLambda(
 		this,
@@ -81,9 +84,32 @@ void UTerGameFeatureAction_AddTerUIExtensions::AddToGameInstance(
 			Manager->AcquireExtensionsFromData(ExtensionData);
 		}
 	}
+	if (!ActiveManager.bFontsReady)
+	{
+		if (UTerUIFontSubsystem* FontSubsystem = GameInstance->GetSubsystem<UTerUIFontSubsystem>())
+		{
+			UTerUIFontLease* FontLease = FontSubsystem->AcquireFontSetsAsync(
+				FontPreloadSets,
+				FTerUIFontLeaseCompleted::CreateWeakLambda(
+					this,
+					[this, WeakManager](ETerUIFontLoadResult Result, UTerUIFontLease*)
+					{
+						HandleFontSetsReady(WeakManager.Get(), Result);
+					}));
+			ActiveManager.FontLease = FontLease;
+			ActiveFontLeases.Add(FontLease);
+		}
+		else
+		{
+			ActiveManager.bFontsReady = true;
+			UE_LOG(LogTemp, Error,
+				TEXT("GAMEFEATURE: Add Ter UI continues without a FontSubsystem for '%s'."),
+				*GetNameSafe(GameInstance));
+		}
+	}
 	for (ULocalPlayer* LocalPlayer : GameInstance->GetLocalPlayers())
 	{
-		if (Manager->IsPolicyInitializedForPlayer(LocalPlayer))
+		if (ActiveManager.bFontsReady && Manager->IsPolicyInitializedForPlayer(LocalPlayer))
 		{
 			AddLayoutWidgetsForPlayer(Manager, ActiveManager, LocalPlayer);
 		}
@@ -101,6 +127,18 @@ void UTerGameFeatureAction_AddTerUIExtensions::AddLayoutWidgetsForPlayer(
 	}
 	for (const FTerGameFeatureUILayout& Entry : LayoutWidgets)
 	{
+		const FSoftObjectPath WidgetClassPath = Entry.WidgetClass.ToSoftObjectPath();
+		if (ActiveManager.ActiveLayoutWidgets.ContainsByPredicate(
+			[LocalPlayer, &WidgetClassPath, &Entry](const FActiveManagerContext::FActiveLayoutWidget& ActiveWidget)
+			{
+				return ActiveWidget.LocalPlayer.Get() == LocalPlayer
+					&& ActiveWidget.WidgetClassPath == WidgetClassPath
+					&& ActiveWidget.LayerTag == Entry.LayerTag
+					&& ActiveWidget.Widget.IsValid();
+			}))
+		{
+			continue;
+		}
 		const TSubclassOf<UTerUIActivatableWidget> WidgetClass = Entry.WidgetClass.Get();
 		UTerUIActivatableWidget* Widget = WidgetClass
 			? Manager->PushWidgetForPlayer(LocalPlayer, Entry.LayerTag, WidgetClass)
@@ -116,6 +154,7 @@ void UTerGameFeatureAction_AddTerUIExtensions::AddLayoutWidgetsForPlayer(
 			ActiveManager.ActiveLayoutWidgets.AddDefaulted_GetRef();
 		ActiveWidget.LocalPlayer = LocalPlayer;
 		ActiveWidget.LayerTag = Entry.LayerTag;
+		ActiveWidget.WidgetClassPath = WidgetClassPath;
 		ActiveWidget.Widget = Widget;
 	}
 }
@@ -132,9 +171,49 @@ void UTerGameFeatureAction_AddTerUIExtensions::HandleRootLayoutAdded(
 	{
 		for (FActiveManagerContext& ActiveManager : Pair.Value.ActiveManagers)
 		{
-			if (ActiveManager.Manager.Get() == Manager)
+			if (ActiveManager.Manager.Get() == Manager && ActiveManager.bFontsReady)
 			{
 				AddLayoutWidgetsForPlayer(Manager, ActiveManager, LocalPlayer);
+			}
+		}
+	}
+}
+
+void UTerGameFeatureAction_AddTerUIExtensions::HandleFontSetsReady(
+	UTerUIManagerSubsystem* Manager,
+	ETerUIFontLoadResult Result)
+{
+	if (!Manager)
+	{
+		return;
+	}
+	if (Result != ETerUIFontLoadResult::Succeeded)
+	{
+		UE_LOG(LogTemp, Error,
+			TEXT("GAMEFEATURE: Add Ter UI font preload completed with result %d for '%s'; continuing with font fallback."),
+			static_cast<int32>(Result), *GetNameSafe(Manager->GetGameInstance()));
+	}
+
+	for (TPair<FGameFeatureStateChangeContext, FPerContextData>& Pair : ContextDataByActivation)
+	{
+		for (FActiveManagerContext& ActiveManager : Pair.Value.ActiveManagers)
+		{
+			if (ActiveManager.Manager.Get() != Manager)
+			{
+				continue;
+			}
+			ActiveManager.bFontsReady = true;
+			UGameInstance* GameInstance = Manager->GetGameInstance();
+			if (!GameInstance)
+			{
+				continue;
+			}
+			for (ULocalPlayer* LocalPlayer : GameInstance->GetLocalPlayers())
+			{
+				if (Manager->IsPolicyInitializedForPlayer(LocalPlayer))
+				{
+					AddLayoutWidgetsForPlayer(Manager, ActiveManager, LocalPlayer);
+				}
 			}
 		}
 	}
@@ -180,6 +259,11 @@ void UTerGameFeatureAction_AddTerUIExtensions::ReleaseContext(FPerContextData& C
 				Manager->ReleaseExtensionsFromData(ExtensionData);
 			}
 		}
+		if (UTerUIFontLease* FontLease = ActiveManager.FontLease.Get())
+		{
+			ActiveFontLeases.RemoveSingleSwap(FontLease);
+			FontLease->Release();
+		}
 	}
 	ContextData.ActiveManagers.Reset();
 }
@@ -224,6 +308,25 @@ EDataValidationResult UTerGameFeatureAction_AddTerUIExtensions::IsDataValid(
 		}
 		SeenPaths.Add(Path);
 	}
+	TSet<FSoftObjectPath> SeenFontSetPaths;
+	for (const TSoftObjectPtr<UTerUIFontPreloadSet>& FontSet : FontPreloadSets)
+	{
+		if (FontSet.IsNull())
+		{
+			Context.AddError(NSLOCTEXT("TerGameFeature", "NullUIFontSet",
+				"Add Ter UI contains an empty Font Preload Set entry."));
+			Result = EDataValidationResult::Invalid;
+			continue;
+		}
+		const FSoftObjectPath Path = FontSet.ToSoftObjectPath();
+		if (SeenFontSetPaths.Contains(Path))
+		{
+			Context.AddWarning(FText::Format(
+				NSLOCTEXT("TerGameFeature", "DuplicateUIFontSet", "Duplicate Font Preload Set: {0}"),
+				FText::FromString(Path.ToString())));
+		}
+		SeenFontSetPaths.Add(Path);
+	}
 	return Result;
 }
 #endif
@@ -263,6 +366,25 @@ void UTerGameFeatureAction_AddTerUIExtensions::AddAdditionalAssetBundleData(
 					AssetBundleData.AddBundleAsset(
 						ClientBundle,
 						Entry.WidgetClass.ToSoftObjectPath().GetAssetPath());
+				}
+			}
+		}
+	}
+	for (const TSoftObjectPtr<UTerUIFontPreloadSet>& FontSet : FontPreloadSets)
+	{
+		if (FontSet.IsNull())
+		{
+			continue;
+		}
+		AssetBundleData.AddBundleAsset(ClientBundle, FontSet.ToSoftObjectPath().GetAssetPath());
+		if (const UTerUIFontPreloadSet* LoadedSet = FontSet.LoadSynchronous())
+		{
+			for (const FTerUIFontWarmupEntry& Entry : LoadedSet->GetEntries())
+			{
+				if (!Entry.Font.IsNull())
+				{
+					AssetBundleData.AddBundleAsset(
+						ClientBundle, Entry.Font.ToSoftObjectPath().GetAssetPath());
 				}
 			}
 		}
