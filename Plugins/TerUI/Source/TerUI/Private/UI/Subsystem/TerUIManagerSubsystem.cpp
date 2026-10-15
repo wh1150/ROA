@@ -1,7 +1,9 @@
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 
 #include "Engine/AssetManager.h"
+#include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
 #include "UI/TerUIActivatableWidget.h"
 #include "UI/TerUIExtensionData.h"
 #include "UI/TerUIPolicy.h"
@@ -26,6 +28,15 @@ bool UTerUIManagerSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 void UTerUIManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		LocalPlayerAddedHandle = GameInstance->OnLocalPlayerAddedEvent.AddUObject(
+			this, &ThisClass::HandleLocalPlayerAdded);
+		LocalPlayerRemovedHandle = GameInstance->OnLocalPlayerRemovedEvent.AddUObject(
+			this, &ThisClass::HandleLocalPlayerRemoved);
+	}
+	GameInstanceWorldChangedHandle = FWorldDelegates::OnGameInstanceWorldChanged.AddUObject(
+		this, &ThisClass::HandleGameInstanceWorldChanged);
 
 	TArray<TSoftObjectPtr<UTerUIExtensionData>> ExtensionAssets;
 	GetConfiguredExtensionDataAssets(ExtensionAssets);
@@ -41,6 +52,15 @@ void UTerUIManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UTerUIManagerSubsystem::Deinitialize()
 {
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		GameInstance->OnLocalPlayerAddedEvent.Remove(LocalPlayerAddedHandle);
+		GameInstance->OnLocalPlayerRemovedEvent.Remove(LocalPlayerRemovedHandle);
+	}
+	LocalPlayerAddedHandle.Reset();
+	LocalPlayerRemovedHandle.Reset();
+	FWorldDelegates::OnGameInstanceWorldChanged.Remove(GameInstanceWorldChangedHandle);
+	GameInstanceWorldChangedHandle.Reset();
 	ResetPolicy();
 	for (TPair<FSoftObjectPath, TSharedPtr<FStreamableHandle>>& Pair : RetainedWidgetClassHandles)
 	{
@@ -57,7 +77,7 @@ void UTerUIManagerSubsystem::Deinitialize()
 	ActiveExtensionRequestIds.Reset();
 	RegisteredExtensionDataPaths.Reset();
 	ExperienceUIContexts.Reset();
-	ExperienceExtensionRefCounts.Reset();
+	ExtensionOwnerRefCounts.Reset();
 	BootstrapExtensionDataPaths.Reset();
 	Super::Deinitialize();
 }
@@ -93,8 +113,15 @@ void UTerUIManagerSubsystem::InitializePolicyClassWithResult(
 		const bool bMatchesCurrentPolicy = PolicyClass.Get()
 			? CurrentPolicy->IsA(PolicyClass.Get())
 			: FSoftObjectPath(CurrentPolicy->GetClass()) == PolicyClass.ToSoftObjectPath();
-		OnComplete.ExecuteIfBound(
-			bMatchesCurrentPolicy ? ETerUIAsyncResult::Succeeded : ETerUIAsyncResult::InvalidRequest);
+		const bool bHadLayout = CurrentPolicy->GetRootLayout(LocalPlayer) != nullptr;
+		const bool bLayoutReady = bMatchesCurrentPolicy && CurrentPolicy->CreateLayout(LocalPlayer);
+		if (bLayoutReady && !bHadLayout)
+		{
+			RootLayoutAdded.Broadcast(LocalPlayer);
+		}
+		OnComplete.ExecuteIfBound(bLayoutReady
+			? ETerUIAsyncResult::Succeeded
+			: (bMatchesCurrentPolicy ? ETerUIAsyncResult::NotReady : ETerUIAsyncResult::InvalidRequest));
 		return;
 	}
 	if (bPolicyInitializationInFlight && PendingPolicyClass != PolicyClass)
@@ -104,6 +131,7 @@ void UTerUIManagerSubsystem::InitializePolicyClassWithResult(
 	}
 
 	PendingPolicyInitializationRequests.Add(MoveTemp(OnComplete));
+	PendingPolicyLocalPlayers.Add(LocalPlayer);
 	if (bPolicyInitializationInFlight)
 	{
 		return;
@@ -112,19 +140,17 @@ void UTerUIManagerSubsystem::InitializePolicyClassWithResult(
 	bPolicyInitializationInFlight = true;
 	PendingPolicyClass = PolicyClass;
 	const uint64 RequestGeneration = LifecycleGeneration;
-	const TWeakObjectPtr<ULocalPlayer> WeakLocalPlayer(LocalPlayer);
-
 	if (PolicyClass.Get())
 	{
-		HandlePolicyClassLoaded(RequestGeneration, WeakLocalPlayer, PolicyClass);
+		HandlePolicyClassLoaded(RequestGeneration, PolicyClass);
 		return;
 	}
 
 	TSharedPtr<FStreamableHandle> Handle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
 		PolicyClass.ToSoftObjectPath(),
-		FStreamableDelegate::CreateWeakLambda(this, [this, RequestGeneration, WeakLocalPlayer, PolicyClass]()
+		FStreamableDelegate::CreateWeakLambda(this, [this, RequestGeneration, PolicyClass]()
 		{
-			HandlePolicyClassLoaded(RequestGeneration, WeakLocalPlayer, PolicyClass);
+			HandlePolicyClassLoaded(RequestGeneration, PolicyClass);
 		}));
 	TrackLifecycleHandle(Handle);
 
@@ -139,20 +165,13 @@ void UTerUIManagerSubsystem::InitializePolicyClassWithResult(
 
 void UTerUIManagerSubsystem::HandlePolicyClassLoaded(
 	uint64 RequestGeneration,
-	TWeakObjectPtr<ULocalPlayer> LocalPlayer,
 	TSoftClassPtr<UTerUIPolicy> PolicyClass)
 {
 	PruneCompletedLifecycleHandles();
-	if (RequestGeneration != LifecycleGeneration || !LocalPlayer.IsValid())
+	if (RequestGeneration != LifecycleGeneration)
 	{
-		UE_LOG(LogTemp, Error, TEXT("[NKMStartup][UI] Policy class callback became stale. Generation=%llu Current=%llu LocalPlayerValid=%s"),
-			RequestGeneration, LifecycleGeneration, LocalPlayer.IsValid() ? TEXT("true") : TEXT("false"));
-		if (RequestGeneration == LifecycleGeneration)
-		{
-			bPolicyInitializationInFlight = false;
-			PendingPolicyClass.Reset();
-			CompletePolicyInitializationRequests(ETerUIAsyncResult::InvalidRequest);
-		}
+		UE_LOG(LogTemp, Error, TEXT("[NKMStartup][UI] Policy class callback became stale. Generation=%llu Current=%llu"),
+			RequestGeneration, LifecycleGeneration);
 		return;
 	}
 
@@ -189,15 +208,15 @@ void UTerUIManagerSubsystem::HandlePolicyClassLoaded(
 
 	if (LayoutClass.Get())
 	{
-		CompletePolicyInitialization(RequestGeneration, LocalPlayer.Get());
+		CompletePolicyInitialization(RequestGeneration);
 		return;
 	}
 
 	TSharedPtr<FStreamableHandle> Handle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
 		LayoutClass.ToSoftObjectPath(),
-		FStreamableDelegate::CreateWeakLambda(this, [this, RequestGeneration, LocalPlayer]()
+		FStreamableDelegate::CreateWeakLambda(this, [this, RequestGeneration]()
 		{
-			HandleLayoutClassLoaded(RequestGeneration, LocalPlayer);
+			HandleLayoutClassLoaded(RequestGeneration);
 		}));
 	TrackLifecycleHandle(Handle);
 
@@ -211,33 +230,24 @@ void UTerUIManagerSubsystem::HandlePolicyClassLoaded(
 }
 
 void UTerUIManagerSubsystem::HandleLayoutClassLoaded(
-	uint64 RequestGeneration,
-	TWeakObjectPtr<ULocalPlayer> LocalPlayer)
+	uint64 RequestGeneration)
 {
 	PruneCompletedLifecycleHandles();
-	if (RequestGeneration != LifecycleGeneration || !LocalPlayer.IsValid())
+	if (RequestGeneration != LifecycleGeneration)
 	{
-		if (RequestGeneration == LifecycleGeneration)
-		{
-			CurrentPolicy = nullptr;
-			bPolicyInitializationInFlight = false;
-			PendingPolicyClass.Reset();
-			CompletePolicyInitializationRequests(ETerUIAsyncResult::InvalidRequest);
-		}
 		return;
 	}
 
-	CompletePolicyInitialization(RequestGeneration, LocalPlayer.Get());
+	CompletePolicyInitialization(RequestGeneration);
 }
 
 void UTerUIManagerSubsystem::CompletePolicyInitialization(
-	uint64 RequestGeneration,
-	ULocalPlayer* LocalPlayer)
+	uint64 RequestGeneration)
 {
-	if (RequestGeneration != LifecycleGeneration || !CurrentPolicy || !CurrentPolicy->CreateLayout(LocalPlayer))
+	if (RequestGeneration != LifecycleGeneration || !CurrentPolicy)
 	{
-		UE_LOG(LogTemp, Error, TEXT("[NKMStartup][UI] RootLayout creation failed. Generation=%llu Current=%llu Policy=%s LocalPlayer=%s"),
-			RequestGeneration, LifecycleGeneration, *GetNameSafe(CurrentPolicy), *GetNameSafe(LocalPlayer));
+		UE_LOG(LogTemp, Error, TEXT("[NKMStartup][UI] RootLayout creation failed. Generation=%llu Current=%llu Policy=%s"),
+			RequestGeneration, LifecycleGeneration, *GetNameSafe(CurrentPolicy));
 		CurrentPolicy = nullptr;
 		bPolicyInitializationInFlight = false;
 		PendingPolicyClass.Reset();
@@ -247,10 +257,32 @@ void UTerUIManagerSubsystem::CompletePolicyInitialization(
 
 	bPolicyInitializationInFlight = false;
 	PendingPolicyClass.Reset();
+	TArray<FTerUIPolicyInitializationCompleted> Waiters = MoveTemp(PendingPolicyInitializationRequests);
+	TArray<TWeakObjectPtr<ULocalPlayer>> LocalPlayers = MoveTemp(PendingPolicyLocalPlayers);
+	PendingPolicyInitializationRequests.Reset();
+	PendingPolicyLocalPlayers.Reset();
+	bool bAnyLayoutCreated = false;
+	for (int32 Index = 0; Index < Waiters.Num(); ++Index)
+	{
+		ULocalPlayer* LocalPlayer = LocalPlayers.IsValidIndex(Index) ? LocalPlayers[Index].Get() : nullptr;
+		const bool bHadLayout = LocalPlayer && CurrentPolicy->GetRootLayout(LocalPlayer);
+		const bool bLayoutCreated = LocalPlayer && CurrentPolicy->CreateLayout(LocalPlayer);
+		bAnyLayoutCreated |= bLayoutCreated;
+		if (bLayoutCreated && !bHadLayout)
+		{
+			RootLayoutAdded.Broadcast(LocalPlayer);
+		}
+		Waiters[Index].ExecuteIfBound(
+			bLayoutCreated ? ETerUIAsyncResult::Succeeded : ETerUIAsyncResult::NotReady);
+	}
+	if (!bAnyLayoutCreated)
+	{
+		CurrentPolicy = nullptr;
+		return;
+	}
 	UE_LOG(LogTemp, Display, TEXT("[NKMStartup][UI] Policy and RootLayout initialized. Policy=%s CachedExtensions=%d"),
 		*GetNameSafe(CurrentPolicy), CachedExtensionData.Num());
 	RegisterCachedExtensions();
-	CompletePolicyInitializationRequests(ETerUIAsyncResult::Succeeded);
 }
 
 int32 UTerUIManagerSubsystem::ActivateExperienceUI(
@@ -327,8 +359,7 @@ void UTerUIManagerSubsystem::HandleExperiencePolicyInitialized(
 
 	for (const TSoftObjectPtr<UTerUIExtensionData>& ExtensionData : ExperienceContext->ExtensionDataAssets)
 	{
-		++ExperienceExtensionRefCounts.FindOrAdd(ExtensionData.ToSoftObjectPath());
-		RegisterExtensionsFromData(
+		AcquireExtensionsFromData(
 			ExtensionData,
 			FTerUIExtensionRegistrationCompleted::CreateUObject(
 				this,
@@ -383,21 +414,7 @@ void UTerUIManagerSubsystem::DeactivateExperienceUI(const int32 ExperienceHandle
 
 	for (const TSoftObjectPtr<UTerUIExtensionData>& ExtensionData : ExperienceContext.ExtensionDataAssets)
 	{
-		const FSoftObjectPath DataPath = ExtensionData.ToSoftObjectPath();
-		int32* RefCount = ExperienceExtensionRefCounts.Find(DataPath);
-		if (!RefCount)
-		{
-			continue;
-		}
-		--(*RefCount);
-		if (*RefCount <= 0)
-		{
-			ExperienceExtensionRefCounts.Remove(DataPath);
-			if (!BootstrapExtensionDataPaths.Contains(DataPath))
-			{
-				UnregisterExtensionsFromData(ExtensionData, true);
-			}
-		}
+		ReleaseExtensionsFromData(ExtensionData);
 	}
 
 	if (ExperienceUIContexts.IsEmpty() && bExperiencePolicyManaged)
@@ -411,6 +428,7 @@ void UTerUIManagerSubsystem::CompletePolicyInitializationRequests(ETerUIAsyncRes
 {
 	TArray<FTerUIPolicyInitializationCompleted> Waiters = MoveTemp(PendingPolicyInitializationRequests);
 	PendingPolicyInitializationRequests.Reset();
+	PendingPolicyLocalPlayers.Reset();
 	for (FTerUIPolicyInitializationCompleted& Waiter : Waiters)
 	{
 		Waiter.ExecuteIfBound(Result);
@@ -426,6 +444,21 @@ UTerUIActivatableWidget* UTerUIManagerSubsystem::PushWidget(
 		: nullptr;
 }
 
+UTerUIActivatableWidget* UTerUIManagerSubsystem::PushWidgetForPlayer(
+	ULocalPlayer* LocalPlayer,
+	FGameplayTag LayerTag,
+	TSubclassOf<UTerUIActivatableWidget> WidgetClass)
+{
+	return CurrentPolicy && WidgetClass
+		? CurrentPolicy->PushWidgetToLayerForPlayer(LocalPlayer, LayerTag, WidgetClass)
+		: nullptr;
+}
+
+bool UTerUIManagerSubsystem::IsPolicyInitializedForPlayer(ULocalPlayer* LocalPlayer) const
+{
+	return CurrentPolicy && CurrentPolicy->GetRootLayout(LocalPlayer);
+}
+
 void UTerUIManagerSubsystem::RemoveWidget(
 	FGameplayTag LayerTag,
 	UTerUIActivatableWidget* Widget)
@@ -433,6 +466,17 @@ void UTerUIManagerSubsystem::RemoveWidget(
 	if (CurrentPolicy)
 	{
 		CurrentPolicy->RemoveWidgetFromLayer(LayerTag, Widget);
+	}
+}
+
+void UTerUIManagerSubsystem::RemoveWidgetForPlayer(
+	ULocalPlayer* LocalPlayer,
+	FGameplayTag LayerTag,
+	UTerUIActivatableWidget* Widget)
+{
+	if (CurrentPolicy)
+	{
+		CurrentPolicy->RemoveWidgetFromLayerForPlayer(LocalPlayer, LayerTag, Widget);
 	}
 }
 
@@ -453,6 +497,29 @@ int32 UTerUIManagerSubsystem::PushWidgetAsyncWithResult(
 	TSoftClassPtr<UTerUIActivatableWidget> WidgetClass,
 	FTerUIWidgetPushCompleted OnComplete)
 {
+	return PushWidgetAsyncInternal(nullptr, LayerTag, WidgetClass, MoveTemp(OnComplete));
+}
+
+int32 UTerUIManagerSubsystem::PushWidgetAsyncForPlayerWithResult(
+	ULocalPlayer* LocalPlayer,
+	FGameplayTag LayerTag,
+	TSoftClassPtr<UTerUIActivatableWidget> WidgetClass,
+	FTerUIWidgetPushCompleted OnComplete)
+{
+	if (!IsValid(LocalPlayer))
+	{
+		OnComplete.ExecuteIfBound(ETerUIAsyncResult::InvalidRequest, nullptr);
+		return INDEX_NONE;
+	}
+	return PushWidgetAsyncInternal(LocalPlayer, LayerTag, WidgetClass, MoveTemp(OnComplete));
+}
+
+int32 UTerUIManagerSubsystem::PushWidgetAsyncInternal(
+	ULocalPlayer* LocalPlayer,
+	FGameplayTag LayerTag,
+	TSoftClassPtr<UTerUIActivatableWidget> WidgetClass,
+	FTerUIWidgetPushCompleted OnComplete)
+{
 	if (WidgetClass.IsNull())
 	{
 		OnComplete.ExecuteIfBound(ETerUIAsyncResult::InvalidRequest, nullptr);
@@ -467,7 +534,9 @@ int32 UTerUIManagerSubsystem::PushWidgetAsyncWithResult(
 
 	if (const TSubclassOf<UTerUIActivatableWidget> LoadedClass = WidgetClass.Get())
 	{
-		UTerUIActivatableWidget* Widget = PushWidget(LayerTag, LoadedClass);
+		UTerUIActivatableWidget* Widget = LocalPlayer
+			? PushWidgetForPlayer(LocalPlayer, LayerTag, LoadedClass)
+			: PushWidget(LayerTag, LoadedClass);
 		OnComplete.ExecuteIfBound(
 			Widget ? ETerUIAsyncResult::Succeeded : ETerUIAsyncResult::NotReady,
 			Widget);
@@ -477,6 +546,7 @@ int32 UTerUIManagerSubsystem::PushWidgetAsyncWithResult(
 	const int32 RequestId = NextRequestId++;
 	FPendingWidgetRequest& Request = PendingWidgetRequests.Add(RequestId);
 	Request.Generation = LifecycleGeneration;
+	Request.LocalPlayer = LocalPlayer;
 	Request.LayerTag = LayerTag;
 	Request.WidgetClass = WidgetClass;
 	Request.Completion = OnComplete;
@@ -518,7 +588,9 @@ void UTerUIManagerSubsystem::HandleWidgetClassLoaded(int32 RequestId)
 		return;
 	}
 
-	UTerUIActivatableWidget* Widget = PushWidget(Request.LayerTag, LoadedClass);
+	UTerUIActivatableWidget* Widget = Request.LocalPlayer.IsValid()
+		? PushWidgetForPlayer(Request.LocalPlayer.Get(), Request.LayerTag, LoadedClass)
+		: PushWidget(Request.LayerTag, LoadedClass);
 	Request.Completion.ExecuteIfBound(
 		Widget ? ETerUIAsyncResult::Succeeded : ETerUIAsyncResult::NotReady,
 		Widget);
@@ -529,6 +601,14 @@ void UTerUIManagerSubsystem::ClearLayer(FGameplayTag LayerTag)
 	if (CurrentPolicy)
 	{
 		CurrentPolicy->ClearLayer(LayerTag);
+	}
+}
+
+void UTerUIManagerSubsystem::ClearLayerForPlayer(ULocalPlayer* LocalPlayer, FGameplayTag LayerTag)
+{
+	if (CurrentPolicy)
+	{
+		CurrentPolicy->ClearLayerForPlayer(LocalPlayer, LayerTag);
 	}
 }
 
@@ -671,6 +751,43 @@ void UTerUIManagerSubsystem::RegisterExtensionsFromData(
 	{
 		CompleteExtensionRequest(DataPath, ExtensionRequestId, ETerUIAsyncResult::LoadFailed);
 	}
+}
+
+void UTerUIManagerSubsystem::AcquireExtensionsFromData(
+	TSoftObjectPtr<UTerUIExtensionData> ExtensionData,
+	FTerUIExtensionRegistrationCompleted OnComplete)
+{
+	if (ExtensionData.IsNull())
+	{
+		OnComplete.ExecuteIfBound(ETerUIAsyncResult::InvalidRequest);
+		return;
+	}
+	++ExtensionOwnerRefCounts.FindOrAdd(ExtensionData.ToSoftObjectPath());
+	RegisterExtensionsFromData(ExtensionData, MoveTemp(OnComplete));
+}
+
+ETerUIAsyncResult UTerUIManagerSubsystem::ReleaseExtensionsFromData(
+	TSoftObjectPtr<UTerUIExtensionData> ExtensionData)
+{
+	if (ExtensionData.IsNull())
+	{
+		return ETerUIAsyncResult::InvalidRequest;
+	}
+	const FSoftObjectPath DataPath = ExtensionData.ToSoftObjectPath();
+	int32* RefCount = ExtensionOwnerRefCounts.Find(DataPath);
+	if (!RefCount)
+	{
+		return ETerUIAsyncResult::InvalidRequest;
+	}
+	--(*RefCount);
+	if (*RefCount > 0)
+	{
+		return ETerUIAsyncResult::Succeeded;
+	}
+	ExtensionOwnerRefCounts.Remove(DataPath);
+	return BootstrapExtensionDataPaths.Contains(DataPath)
+		? ETerUIAsyncResult::Succeeded
+		: UnregisterExtensionsFromData(ExtensionData, true);
 }
 
 void UTerUIManagerSubsystem::HandleExtensionWidgetClassesLoaded(
@@ -998,4 +1115,68 @@ void UTerUIManagerSubsystem::SetGameplayHUDVisible(bool bVisible)
 {
 	bGameplayHUDVisible = bVisible;
 	GameplayHUDVisibilityChanged.Broadcast(bGameplayHUDVisible);
+}
+
+void UTerUIManagerSubsystem::HandleLocalPlayerAdded(ULocalPlayer* LocalPlayer)
+{
+	if (!IsValid(LocalPlayer))
+	{
+		return;
+	}
+	if (CurrentPolicy)
+	{
+		const bool bHadLayout = CurrentPolicy->GetRootLayout(LocalPlayer) != nullptr;
+		if (CurrentPolicy->CreateLayout(LocalPlayer) && !bHadLayout)
+		{
+			RootLayoutAdded.Broadcast(LocalPlayer);
+		}
+	}
+	else if (bPolicyInitializationInFlight)
+	{
+		PendingPolicyInitializationRequests.Add(FTerUIPolicyInitializationCompleted());
+		PendingPolicyLocalPlayers.Add(LocalPlayer);
+	}
+}
+
+void UTerUIManagerSubsystem::HandleLocalPlayerRemoved(ULocalPlayer* LocalPlayer)
+{
+	for (int32 Index = PendingPolicyLocalPlayers.Num() - 1; Index >= 0; --Index)
+	{
+		if (PendingPolicyLocalPlayers[Index].Get() == LocalPlayer)
+		{
+			FTerUIPolicyInitializationCompleted Completion =
+				MoveTemp(PendingPolicyInitializationRequests[Index]);
+			PendingPolicyLocalPlayers.RemoveAtSwap(Index);
+			PendingPolicyInitializationRequests.RemoveAtSwap(Index);
+			Completion.ExecuteIfBound(ETerUIAsyncResult::Cancelled);
+		}
+	}
+	if (CurrentPolicy)
+	{
+		CurrentPolicy->DestroyLayout(LocalPlayer);
+	}
+}
+
+void UTerUIManagerSubsystem::HandleGameInstanceWorldChanged(
+	UGameInstance* GameInstance,
+	UWorld* OldWorld,
+	UWorld* NewWorld)
+{
+	if (GameInstance != GetGameInstance() || OldWorld == NewWorld)
+	{
+		return;
+	}
+	for (TPair<FSoftObjectPath, TArray<FUIExtensionHandle>>& Pair : RegisteredExtensionHandles)
+	{
+		for (FUIExtensionHandle& Handle : Pair.Value)
+		{
+			Handle.Unregister();
+		}
+	}
+	RegisteredExtensionHandles.Reset();
+	RegisteredExtensionDataPaths.Reset();
+	if (NewWorld)
+	{
+		RegisterCachedExtensions();
+	}
 }

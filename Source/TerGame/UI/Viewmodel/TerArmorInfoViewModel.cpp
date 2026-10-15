@@ -1,6 +1,59 @@
 #include "UI/Viewmodel/TerArmorInfoViewModel.h"
 
-#include "UI/TargetInfo/TerTargetInfoComponent.h"
+#include "Boss/TerBossArmorComponent.h"
+#include "Player/Component/TerLockOnComponent.h"
+#include "UI/Viewmodel/TerTargetInfoViewModel.h"
+
+namespace TerArmorInfoViewModelPrivate
+{
+    bool TryMapArmorType(const EBossArmorType ArmorType, ETerArmorShieldType& OutShieldType)
+    {
+        switch (ArmorType)
+        {
+        case EBossArmorType::Weak:
+            OutShieldType = ETerArmorShieldType::WeakShield;
+            return true;
+        case EBossArmorType::Strong:
+            OutShieldType = ETerArmorShieldType::HardShield;
+            return true;
+        case EBossArmorType::Special:
+            OutShieldType = ETerArmorShieldType::SkillShield;
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    int32 GetRemainingArmor(const FBossArmorEntryState& State, const EBossArmorType ArmorType)
+    {
+        switch (ArmorType)
+        {
+        case EBossArmorType::Weak:
+            return State.WeakArmor;
+        case EBossArmorType::Strong:
+            return State.StrongArmor;
+        case EBossArmorType::Special:
+            return State.SpecialArmor;
+        default:
+            return 0;
+        }
+    }
+
+    int32 GetShieldOrder(const ETerArmorShieldType ShieldType)
+    {
+        switch (ShieldType)
+        {
+        case ETerArmorShieldType::SkillShield:
+            return 0;
+        case ETerArmorShieldType::HardShield:
+            return 1;
+        case ETerArmorShieldType::WeakShield:
+            return 2;
+        default:
+            return MAX_int32;
+        }
+    }
+}
 
 // ---------------- 쉴드 아이콘 상태 ----------------
 
@@ -34,61 +87,86 @@ bool UTerArmorShieldViewModel::AdvanceDissolve(float DeltaTime, float Duration)
 
 // ---------------- Armor 표시 데이터 ----------------
 
-void UTerArmorInfoViewModel::SetArmorData(const FTerTargetArmorBinding* Armor)
+void UTerArmorInfoViewModel::Initialize(UTerTargetInfoViewModel* Target,
+    const FBossArmorEntryState& State)
 {
-    const FText Name = Armor ? Armor->DisplayName : FText::GetEmpty();
-    if (!DisplayName.EqualTo(Name))
+    TargetViewModel = Target;
+    UE_MVVM_SET_PROPERTY_VALUE(EntryId, State.EntryId);
+    if (!DisplayName.EqualTo(State.DisplayName))
     {
-        DisplayName = Name;
+        DisplayName = State.DisplayName;
         UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(DisplayName);
     }
-    if (!Armor)
-    {
-        Shields.Reset();
-        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Shields);
-        return;
-    }
+
+    SetArmorData(State);
+}
+
+void UTerArmorInfoViewModel::SetArmorData(const FBossArmorEntryState& State)
+{
     bool bListChanged = false;
-    const ETerArmorShieldType Order[] = { ETerArmorShieldType::SkillShield,
-        ETerArmorShieldType::HardShield, ETerArmorShieldType::WeakShield };
-    for (ETerArmorShieldType Type : Order)
+    constexpr EBossArmorType OrderedArmorTypes[] =
     {
-        int32 DesiredCount = 0;
-        for (const FTerArmorShieldValue& Value : Armor->Shields)
+        EBossArmorType::Special,
+        EBossArmorType::Strong,
+        EBossArmorType::Weak
+    };
+
+    for (const EBossArmorType ArmorType : OrderedArmorTypes)
+    {
+        ETerArmorShieldType ShieldType;
+        if (!TerArmorInfoViewModelPrivate::TryMapArmorType(ArmorType, ShieldType))
         {
-            if (Value.ArmorType == Type)
+            continue;
+        }
+
+        const int32 TargetCount = FMath::Max(0,
+            TerArmorInfoViewModelPrivate::GetRemainingArmor(State, ArmorType));
+        int32 CurrentCount = 0;
+        for (const UTerArmorShieldViewModel* Shield : Shields)
+        {
+            if (Shield && Shield->ArmorType == ShieldType && !Shield->bBroken)
             {
-                DesiredCount += FMath::Max(0, Value.ShieldValue);
+                ++CurrentCount;
             }
         }
-        TArray<UTerArmorShieldViewModel*> Active;
-        for (UTerArmorShieldViewModel* Shield : Shields)
+
+        int32 BreakCount = CurrentCount - TargetCount;
+        for (int32 Index = Shields.Num() - 1; Index >= 0 && BreakCount > 0; --Index)
         {
-            if (Shield->ArmorType == Type && !Shield->bBroken)
+            UTerArmorShieldViewModel* Shield = Shields[Index];
+            if (Shield && Shield->ArmorType == ShieldType && !Shield->bBroken)
             {
-                Active.Add(Shield);
+                Shield->BreakShield();
+                --BreakCount;
             }
         }
-        for (int32 Index = DesiredCount; Index < Active.Num(); ++Index)
+
+        const int32 AddCount = TargetCount - CurrentCount;
+        if (AddCount > 0)
         {
-            Active[Index]->BreakShield();
-        }
-        for (int32 Index = Active.Num(); Index < DesiredCount; ++Index)
-        {
-            UTerArmorShieldViewModel* Shield = NewObject<UTerArmorShieldViewModel>(this);
-            Shield->Initialize(Type);
-            Shields.Add(Shield);
+            int32 InsertIndex = Shields.Num();
+            for (int32 Index = 0; Index < Shields.Num(); ++Index)
+            {
+                const UTerArmorShieldViewModel* Shield = Shields[Index];
+                if (Shield && TerArmorInfoViewModelPrivate::GetShieldOrder(Shield->ArmorType)
+                    > TerArmorInfoViewModelPrivate::GetShieldOrder(ShieldType))
+                {
+                    InsertIndex = Index;
+                    break;
+                }
+            }
+            for (int32 Index = 0; Index < AddCount; ++Index)
+            {
+                UTerArmorShieldViewModel* Shield = NewObject<UTerArmorShieldViewModel>(this);
+                Shield->Initialize(ShieldType);
+                Shields.Insert(Shield, InsertIndex++);
+            }
             bListChanged = true;
         }
     }
+
     if (bListChanged)
     {
-        // enum 선언 순서의 역순이 요구된 Skill → Hard → Weak 순서다.
-        Shields.StableSort([](const UTerArmorShieldViewModel& A,
-            const UTerArmorShieldViewModel& B)
-        {
-            return uint8(A.ArmorType) > uint8(B.ArmorType);
-        });
         UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Shields);
     }
 }
@@ -104,4 +182,26 @@ void UTerArmorInfoViewModel::AdvanceDissolve(float DeltaTime, float Duration)
     {
         UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Shields);
     }
+}
+
+AActor* UTerArmorInfoViewModel::GetTargetActor() const
+{
+    const UTerTargetInfoViewModel* Target = TargetViewModel.Get();
+    return Target ? Target->GetTargetActor() : nullptr;
+}
+
+bool UTerArmorInfoViewModel::GetWorldBounds(FVector& Min, FVector& Max)
+{
+    UTerTargetInfoViewModel* Target = TargetViewModel.Get();
+    return Target && UTerLockOnComponent::CalculateArmorWorldBounds(
+        Target->GetTargetActor(), Target->GetTrackedMeshes(),
+        Target->GetArmorComponent(), EntryId, Min, Max);
+}
+
+bool UTerArmorInfoViewModel::TryGetLeaderWorldLocation(FVector& OutLocation) const
+{
+    OutLocation = FVector::ZeroVector;
+    const UTerTargetInfoViewModel* Target = TargetViewModel.Get();
+    return Target && UTerLockOnComponent::CalculateArmorLeaderWorldLocation(
+        Target->GetTargetActor(), Target->GetArmorComponent(), EntryId, OutLocation);
 }

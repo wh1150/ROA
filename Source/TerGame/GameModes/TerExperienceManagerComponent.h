@@ -14,6 +14,7 @@ namespace UE::GameFeatures { struct FResult; }
 
 class UTerExperienceDefinition;
 class UNiagaraComponent;
+class UNiagaraSystem;
 class FTerExperienceActionActivationBarrier;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnTerExperienceLoaded, const UTerExperienceDefinition* /*Experience*/);
@@ -150,7 +151,9 @@ private:
 	void OnGameFeaturePluginLoadComplete(const UE::GameFeatures::FResult& Result);
 	void OnExperienceFullLoadCompleted();
 	void BeginNiagaraWarmup();
+	void PollNiagaraWarmup();
 	void FinishNiagaraWarmup();
+	void CollectAnimationNiagaraSystems(TArray<UNiagaraSystem*>& OutSystems) const;
 	void BeginExperiencePSOPrecacheWait();
 	void PollExperiencePSOPrecache();
 	void FinishExperiencePSOPrecache();
@@ -189,8 +192,9 @@ private:
 	uint32 RemainingPSOPrecompileCount = 0;
 	bool bWaitingForTextureStreaming = false;
 	int32 RemainingTextureStreamingCount = 0;
-	int32 TextureStreamingStartUpdateId = 0;
+	int32 LastTextureInFlightCount = -1;
 	double TextureStreamingWaitStartTime = 0.0;
+	double TextureStreamingLastProgressTime = 0.0;
 
 	TObjectPtr<const UTerExperienceDefinition> PendingExperience;
 
@@ -208,6 +212,9 @@ private:
 	FTimerHandle PSOPrecacheTimerHandle;
 	FTimerHandle TextureStreamingTimerHandle;
 	TArray<TObjectPtr<UNiagaraComponent>> NiagaraWarmupComponents;
+	TArray<TObjectPtr<UNiagaraSystem>> NiagaraWarmupSystems;
+	int32 RemainingNiagaraWarmupCount = 0;
+	double NiagaraWarmupStartTime = 0.0;
 	bool bPendingPreloadReadyPending = false;
 
 	int32 NumGameFeaturePluginsLoading = 0;

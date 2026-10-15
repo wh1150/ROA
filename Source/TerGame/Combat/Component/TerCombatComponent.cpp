@@ -14,35 +14,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "TerLogChannels.h"
-
-UAnimMontage* FTerCombatReactionMontages::Resolve(
-	const AActor* Target,
-	const FVector& AttackDirection) const
-{
-	if (!Target)
-	{
-		return Fallback;
-	}
-
-	const FVector DirectionToAttacker = -AttackDirection.GetSafeNormal2D();
-	if (DirectionToAttacker.IsNearlyZero())
-	{
-		return Fallback;
-	}
-
-	const float ForwardDot = FVector::DotProduct(Target->GetActorForwardVector(), DirectionToAttacker);
-	const float RightDot = FVector::DotProduct(Target->GetActorRightVector(), DirectionToAttacker);
-	UAnimMontage* DirectionalMontage = nullptr;
-	if (FMath::Abs(ForwardDot) >= FMath::Abs(RightDot))
-	{
-		DirectionalMontage = ForwardDot >= 0.0f ? Front.Get() : Back.Get();
-	}
-	else
-	{
-		DirectionalMontage = RightDot >= 0.0f ? Right.Get() : Left.Get();
-	}
-	return DirectionalMontage ? DirectionalMontage : Fallback.Get();
-}
+#include "TimerManager.h"
 
 UTerCombatComponent::UTerCombatComponent()
 {
@@ -69,6 +41,7 @@ void UTerCombatComponent::UninitializeFromAbilitySystem()
 {
 	if (UWorld* World = GetWorld())
 	{
+		World->GetTimerManager().ClearTimer(HarmlessStaggerTimerHandle);
 		if (UTerTimeControlSubsystem* TimeControl = World->GetSubsystem<UTerTimeControlSubsystem>())
 		{
 			TimeControl->CancelHitStop(GetOwner());
@@ -116,9 +89,14 @@ void UTerCombatComponent::HandleDamageResolved(
 	{
 		BeginReaction(ETerCombatReaction::GuardBroken, CombatHitData.GetAttackDirection());
 	}
-	else if (Resolution.bArmorDepleted)
+	else if (Resolution.bShouldReactToArmorDepletion)
 	{
-		BeginReaction(ETerCombatReaction::ArmorDepleted, CombatHitData.GetAttackDirection());
+		BeginReaction(
+			ETerCombatReaction::ArmorDepleted,
+			CombatHitData.GetAttackDirection(),
+			Resolution.bHasArmorDepletedReactionMontages
+				? &Resolution.ArmorDepletedReactionMontages
+				: nullptr);
 	}
 	else if (Resolution.bPoiseBroken)
 	{
@@ -162,6 +140,24 @@ void UTerCombatComponent::SetReactionMontageOverride(const ETerCombatReaction Re
 void UTerCombatComponent::ClearReactionMontageOverrides()
 {
 	ReactionMontageOverrides.Reset();
+}
+
+bool UTerCombatComponent::IsHarmlessStaggerActive() const
+{
+	return GetWorld() && GetWorld()->GetTimerManager().IsTimerActive(HarmlessStaggerTimerHandle);
+}
+
+bool UTerCombatComponent::PlayHarmlessStagger(const FVector& AttackDirection, float Duration)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !GetWorld() || IsDead() || IsReacting() || Duration <= 0.0f)
+	{
+		return false;
+	}
+	BeginReaction(ETerCombatReaction::PoiseBrokenSmall, AttackDirection);
+	if (ActiveReaction != ETerCombatReaction::PoiseBrokenSmall) return false;
+	GetWorld()->GetTimerManager().SetTimer(HarmlessStaggerTimerHandle,
+		this, &ThisClass::FinishReaction, Duration, false);
+	return true;
 }
 
 FGuid UTerCombatComponent::AddStateWindow(const FGameplayTag StateTag)
@@ -236,6 +232,7 @@ ETerCombatReaction UTerCombatComponent::ResolvePoiseBreakReaction(const float Po
 
 void UTerCombatComponent::FinishReaction()
 {
+	if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(HarmlessStaggerTimerHandle);
 	if (bDead || ActiveReaction == ETerCombatReaction::None)
 	{
 		return;
@@ -258,8 +255,13 @@ void UTerCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void UTerCombatComponent::BeginReaction(const ETerCombatReaction Reaction, const FVector& AttackDirection)
+void UTerCombatComponent::BeginReaction(
+	const ETerCombatReaction Reaction,
+	const FVector& AttackDirection,
+	const FTerCombatReactionMontages* OneShotMontages)
 {
+	// A real combat hit takes priority over the companion's harmless interruption.
+	if (GetWorld() && GetWorld()->GetTimerManager().IsTimerActive(HarmlessStaggerTimerHandle)) FinishReaction();
 	UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get();
 	if (!AbilitySystem || bDead || Reaction == ETerCombatReaction::None || Reaction == ETerCombatReaction::Death)
 	{
@@ -286,7 +288,7 @@ void UTerCombatComponent::BeginReaction(const ETerCombatReaction Reaction, const
 	{
 		Poise->ClearAttackHyperArmor();
 	}
-	const bool bPlaying = PlayReactionAnimation(Reaction, AttackDirection);
+	const bool bPlaying = PlayReactionAnimation(Reaction, AttackDirection, OneShotMontages);
 	OnReactionRequested.Broadcast(Reaction, AttackDirection);
 	// Without a montage nothing ends the reaction, which would leave State_Reacting on the owner.
 	if (!bPlaying && bFinishReactionWithoutMontage && ActiveReaction == Reaction)
@@ -299,6 +301,7 @@ void UTerCombatComponent::BeginReaction(const ETerCombatReaction Reaction, const
 
 void UTerCombatComponent::EnterDeath(const FVector& AttackDirection)
 {
+	if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(HarmlessStaggerTimerHandle);
 	UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get();
 	if (!AbilitySystem || bDead)
 	{
@@ -335,7 +338,8 @@ void UTerCombatComponent::EnterDeath(const FVector& AttackDirection)
 
 bool UTerCombatComponent::PlayReactionAnimation(
 	const ETerCombatReaction Reaction,
-	const FVector& AttackDirection)
+	const FVector& AttackDirection,
+	const FTerCombatReactionMontages* OneShotMontages)
 {
 	const TObjectPtr<UAnimMontage>* OverrideMontage = ReactionMontageOverrides.Find(Reaction);
 	const FTerCombatReactionMontages* Montages = ReactionMontages.Find(Reaction);
@@ -351,8 +355,14 @@ bool UTerCombatComponent::PlayReactionAnimation(
 	UAnimInstance* AnimInstance = Character && Character->GetMesh()
 		? Character->GetMesh()->GetAnimInstance()
 		: nullptr;
-	UAnimMontage* Montage = OverrideMontage ? OverrideMontage->Get()
-		: Montages ? Montages->Resolve(Character, AttackDirection) : nullptr;
+	UAnimMontage* Montage = OneShotMontages
+		? OneShotMontages->Resolve(Character, AttackDirection)
+		: nullptr;
+	if (!Montage)
+	{
+		Montage = OverrideMontage ? OverrideMontage->Get()
+			: Montages ? Montages->Resolve(Character, AttackDirection) : nullptr;
+	}
 	if (!AnimInstance || !Montage)
 	{
 		return false;

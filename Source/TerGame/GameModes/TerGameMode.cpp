@@ -62,6 +62,19 @@ void ATerGameMode::PostLogin(APlayerController* NewPlayer)
 	TryStartGameplayRuntime();
 }
 
+bool ATerGameMode::PlayerCanRestart_Implementation(APlayerController* Player)
+{
+	// Players are spawned from OnExperienceLoaded so nothing plays behind the loading screen.
+	return IsExperienceLoaded() && Super::PlayerCanRestart_Implementation(Player);
+}
+
+bool ATerGameMode::IsExperienceLoaded() const
+{
+	const ATerGameState* TerGameState = GetGameState<ATerGameState>();
+	const UTerExperienceManagerComponent* ExperienceManager = TerGameState ? TerGameState->GetExperienceManagerComponent() : nullptr;
+	return ExperienceManager && ExperienceManager->IsExperienceLoaded();
+}
+
 void ATerGameMode::HandleMatchAssignmentIfNotExpectingOne()
 {
 	FPrimaryAssetId ExperienceId;
@@ -169,6 +182,16 @@ void ATerGameMode::OnExperienceLoaded(const UTerExperienceDefinition* Experience
 			RegisterSaveSectionBundle(Cast<ATerPlayerState>(PlayerState));
 		}
 	}
+
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		APlayerController* PlayerController = It->Get();
+		if (PlayerController && !PlayerController->GetPawn() && !MustSpectate(PlayerController) && PlayerCanRestart(PlayerController))
+		{
+			RestartPlayer(PlayerController);
+		}
+	}
+
 	TryStartGameplayRuntime();
 }
 
