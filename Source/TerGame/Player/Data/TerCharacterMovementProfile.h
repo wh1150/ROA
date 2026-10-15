@@ -53,6 +53,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rotation", meta=(ClampMin="0.0", Units="deg/s"))
 	float AttackRotationSpeed = 1080.0f;
 
+	/** Input direction change that releases a held camera-relative movement basis. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rotation", meta=(ClampMin="0.0", ClampMax="180.0", Units="deg"))
+	float MovementReferenceYawReleaseAngle = 20.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Acceleration", meta=(ClampMin="0.0", Units="cm/s^2"))
 	float MaxAcceleration = 800.0f;
 

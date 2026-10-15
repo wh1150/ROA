@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
+#include "Engine/EngineTypes.h"
 #include "GameplayTagContainer.h"
 #include "TerCharacterMovementComponent.generated.h"
 
@@ -65,6 +66,15 @@ public:
 	FVector2D GetMovementInputScaleValue(const FVector2D& Input) const;
 	bool HasMovementInput() const;
 	FVector GetWorldMovementInput() const;
+	/** Shared camera-relative yaw used by direct input, input snapshots, and attack rotation. */
+	float GetMovementReferenceYaw() const;
+	/** Updates the camera-relative yaw, optionally holding the previous basis until movement input is released. */
+	void UpdateMovementReferenceYaw(float ControlYaw, bool bPreserveWhileInputHeld);
+	void SetFixedCameraMovementFacing(bool bEnabled) { bFixedCameraMovementFacing = bEnabled; }
+
+	/** AnimBP hook: bypass Offset Root Bone while a fixed camera requires visible facing to follow movement. */
+	UFUNCTION(BlueprintPure, Category="Ter|Locomotion", meta=(BlueprintThreadSafe))
+	bool ShouldDisableOffsetRootBone() const { return bFixedCameraMovementFacing; }
 	void SetSprintRequested(bool bRequested);
 	void ToggleWalk();
 	void ToggleStrafe();
@@ -128,6 +138,7 @@ protected:
 	virtual void CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration) override;
 	virtual void PhysWalking(float DeltaTime, int32 Iterations) override;
 	virtual void PhysicsRotation(float DeltaTime) override;
+	virtual void OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation, const FVector& OldVelocity) override;
 
 private:
 	void UpdateDashCharges(float DeltaTime);
@@ -135,6 +146,38 @@ private:
 	ETerLocomotionGait CalculateDesiredGait(const FVector& PendingInput) const;
 	float CalculateDirectionalSpeed(const FTerDirectionalSpeeds& Speeds, bool bUseDirectionalSpeed) const;
 	void SetStateTag(FGameplayTag& CurrentTag, const FGameplayTag& NewTag);
+	void CorrectAttackWallPenetration(float DeltaSeconds, const FVector& OldLocation);
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Attack Wall Correction",
+		meta=(ToolTip="모든 행동 상태에서 상체의 벽 접근을 검사하고 캐릭터를 뒤로 보정합니다."))
+	bool bEnableAttackWallCorrection = true;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Attack Wall Correction",
+		meta=(ToolTip="검사할 머리·가슴 등의 실제 스켈레톤 본 이름입니다. 목록이 비어 있으면 검사하지 않습니다."))
+	TArray<FName> AttackWallProbeBones;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Attack Wall Correction",
+		meta=(ToolTip="검사할 오브젝트 타입 목록입니다. 대상과 캐릭터 캡슐이 서로 Block하는 경우에만 보정합니다. 목록이 비어 있으면 검사하지 않습니다."))
+	TArray<TEnumAsByte<EObjectTypeQuery>> AttackWallObjectTypes = {
+		UEngineTypes::ConvertToObjectType(ECC_WorldStatic),
+		UEngineTypes::ConvertToObjectType(ECC_WorldDynamic)
+	};
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Attack Wall Correction", meta=(ClampMin="0.1", Units="cm",
+		ToolTip="각 본 주변을 검사하는 스피어의 반경입니다."))
+	float AttackWallProbeRadius = 15.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Attack Wall Correction", meta=(ClampMin="0.0", Units="cm",
+		ToolTip="검사할 본 위치에서 캐릭터 전방으로 추가 확보할 여유 거리입니다."))
+	float AttackWallClearance = 5.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Attack Wall Correction", meta=(ClampMin="0.0", Units="cm/s",
+		ToolTip="해당 업데이트의 전진 이동을 되돌리는 거리 외에 추가로 후퇴하는 보정 속도입니다. 0이면 검사와 보정을 수행하지 않습니다."))
+	float AttackWallCorrectionSpeed = 150.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Attack Wall Correction", meta=(ClampMin="0.0", Units="cm",
+		ToolTip="벽이 연속으로 감지되는 동안 추가 후퇴할 수 있는 최대 누적 거리입니다. 벽이 감지되지 않으면 초기화됩니다. 0이면 검사와 보정을 수행하지 않습니다."))
+	float AttackWallMaxCorrectionDistance = 60.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Locomotion")
 	TObjectPtr<UTerCharacterMovementProfile> LocomotionData;
@@ -174,6 +217,12 @@ private:
 	bool bAttackRotationAllowed = false;
 	bool bAttackRotationWindowActive = false;
 	bool bGuardMovement = false;
+	bool bMovementReferenceYawInitialized = false;
+	bool bHoldingMovementReferenceYaw = false;
+	bool bFixedCameraMovementFacing = false;
+	float MovementReferenceYaw = 0.0f;
+	FVector2D HeldMovementInputDirection = FVector2D::ZeroVector;
+	float AttackWallCorrectionDistance = 0.0f;
 	FVector DashDirection = FVector::ZeroVector;
 	FVector2D DashLocalDirection = FVector2D::ZeroVector;
 	float DashBaseSpeed = 0.0f;

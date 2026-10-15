@@ -2,6 +2,8 @@
 
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "Animation/AnimInstance.h"
+#include "Camera/TerCameraMessages.h"
+#include "Camera/TerCameraTags.h"
 #include "Character/TerCharacter.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
@@ -144,6 +146,13 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 	UAbilityTask_WaitDelay* Task = UAbilityTask_WaitDelay::WaitDelay(this, DashDuration);
 	Task->OnFinish.AddDynamic(this, &ThisClass::OnDashFinished);
 	Task->ReadyForActivation();
+	if (IsActive() && ActiveMovement.Get() == Movement && UGameplayMessageSubsystem::HasInstance(this))
+	{
+		FTerCameraPlayEffectMessage Message;
+		Message.Instigator = Character;
+		Message.EffectTag = TerCameraTags::Effect_FOV_Player_LightAction;
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCameraTags::Message_Effect_Play, Message);
+	}
 }
 
 void UTerGameplayAbility_Dash::EndAbility(const FGameplayAbilitySpecHandle Handle,

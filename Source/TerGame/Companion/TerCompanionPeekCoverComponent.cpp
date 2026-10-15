@@ -12,7 +12,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogTerCompanionCover, Log, All);
 
-namespace
+namespace TerCompanionCoverPrivate
 {
 	constexpr float DebugDuration = 1.0f;
 }
@@ -301,7 +301,7 @@ void UTerCompanionPeekCoverComponent::BuildCandidates(UPrimitiveComponent* Compo
 	if (bDebugEnabled)
 	{
 		DrawDebugBox(GetWorld(), Base.CoverCenter, LocalBounds.BoxExtent * Transform.GetScale3D().GetAbs(),
-			Transform.GetRotation(), FColor::Yellow, false, DebugDuration);
+			Transform.GetRotation(), FColor::Yellow, false, TerCompanionCoverPrivate::DebugDuration);
 	}
 #endif
 
@@ -325,11 +325,11 @@ void UTerCompanionPeekCoverComponent::BuildCandidates(UPrimitiveComponent* Compo
 		if (bDebugEnabled)
 		{
 			DrawDebugSphere(GetWorld(), Candidate.HideLocation, GetCollisionRadius(), 12,
-				bValid ? FColor::Green : FColor::Red, false, DebugDuration);
+				bValid ? FColor::Green : FColor::Red, false, TerCompanionCoverPrivate::DebugDuration);
 			DrawDebugPoint(GetWorld(), Candidate.HideLocation, 10.0f,
-				FColor::Cyan, false, DebugDuration);
+				FColor::Cyan, false, TerCompanionCoverPrivate::DebugDuration);
 			DrawDebugPoint(GetWorld(), Candidate.HideLocation, 10.0f,
-				FColor::Magenta, false, DebugDuration);
+				FColor::Magenta, false, TerCompanionCoverPrivate::DebugDuration);
 		}
 #endif
 		if (bValid)
@@ -451,7 +451,7 @@ bool UTerCompanionPeekCoverComponent::IsMoveSegmentClear(const FVector& Start, c
 		const FQuat Rotation = Delta.IsNearlyZero() ? FQuat::Identity :
 			FQuat::FindBetweenNormals(FVector::UpVector, Delta.GetSafeNormal());
 		DrawDebugCapsule(GetWorld(), (Start + End) * 0.5f, Delta.Size() * 0.5f + GetCollisionRadius(),
-			GetCollisionRadius(), Rotation, bBlocked ? FColor::Red : FColor::Orange, false, DebugDuration);
+			GetCollisionRadius(), Rotation, bBlocked ? FColor::Red : FColor::Orange, false, TerCompanionCoverPrivate::DebugDuration);
 	}
 #endif
 	return !bBlocked;
@@ -541,7 +541,7 @@ void UTerCompanionPeekCoverComponent::DebugLabel(const FVector& Location, const 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (bDebugEnabled)
 	{
-		DrawDebugString(GetWorld(), Location + FVector::UpVector * 40.0f, Text, nullptr, Color, DebugDuration, true);
+		DrawDebugString(GetWorld(), Location + FVector::UpVector * 40.0f, Text, nullptr, Color, TerCompanionCoverPrivate::DebugDuration, true);
 		UE_LOG(LogTerCompanionCover, Log, TEXT("%s at %s"), *Text, *Location.ToCompactString());
 	}
 #endif
@@ -553,10 +553,10 @@ void UTerCompanionPeekCoverComponent::DebugTrace(const FVector& Start, const FVe
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (bDebugEnabled)
 	{
-		DrawDebugLine(GetWorld(), Start, End, Color, false, DebugDuration);
+		DrawDebugLine(GetWorld(), Start, End, Color, false, TerCompanionCoverPrivate::DebugDuration);
 		if (Hit.bBlockingHit)
 		{
-			DrawDebugPoint(GetWorld(), Hit.ImpactPoint, 8.0f, FColor::Red, false, DebugDuration);
+			DrawDebugPoint(GetWorld(), Hit.ImpactPoint, 8.0f, FColor::Red, false, TerCompanionCoverPrivate::DebugDuration);
 		}
 		UE_LOG(LogTerCompanionCover, Log, TEXT("%s start=%s end=%s blocker=%s/%s"), *Label,
 			*Start.ToCompactString(), *End.ToCompactString(), *GetNameSafe(Hit.GetActor()), *GetNameSafe(Hit.GetComponent()));

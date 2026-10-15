@@ -2,6 +2,10 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "CollisionQueryParams.h"
+#include "CollisionShape.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Curves/CurveFloat.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedPlayerInput.h"
@@ -54,6 +58,65 @@ bool UTerCharacterMovementComponent::HasMovementInput() const
 		(WorldSpaceMoveInputAction && !InputComponent->GetBoundActionValue(WorldSpaceMoveInputAction).Get<FVector2D>().IsNearlyZero()));
 }
 
+float UTerCharacterMovementComponent::GetMovementReferenceYaw() const
+{
+	return bMovementReferenceYawInitialized
+		? MovementReferenceYaw
+		: (CharacterOwner ? CharacterOwner->GetControlRotation().Yaw : 0.0f);
+}
+
+void UTerCharacterMovementComponent::UpdateMovementReferenceYaw(float ControlYaw, bool bPreserveWhileInputHeld)
+{
+	const float NormalizedYaw = FRotator::NormalizeAxis(ControlYaw);
+	if (!bMovementReferenceYawInitialized)
+	{
+		bMovementReferenceYawInitialized = true;
+		MovementReferenceYaw = NormalizedYaw;
+		return;
+	}
+
+	if (!HasMovementInput())
+	{
+		bHoldingMovementReferenceYaw = false;
+		HeldMovementInputDirection = FVector2D::ZeroVector;
+		MovementReferenceYaw = NormalizedYaw;
+		return;
+	}
+
+	if (bHoldingMovementReferenceYaw)
+	{
+		const UEnhancedInputComponent* InputComponent = LocomotionInputComponent.Get();
+		const FVector2D CurrentInputDirection = InputComponent && MoveInputAction
+			? InputComponent->GetBoundActionValue(MoveInputAction).Get<FVector2D>().GetSafeNormal()
+			: FVector2D::ZeroVector;
+		if (!HeldMovementInputDirection.IsNearlyZero() && !CurrentInputDirection.IsNearlyZero())
+		{
+			const float InputDirectionAngle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(
+				FVector2D::DotProduct(HeldMovementInputDirection, CurrentInputDirection), -1.0f, 1.0f)));
+			if (InputDirectionAngle > GetLocomotionData()->MovementReferenceYawReleaseAngle)
+			{
+				bHoldingMovementReferenceYaw = false;
+				HeldMovementInputDirection = CurrentInputDirection;
+				MovementReferenceYaw = NormalizedYaw;
+			}
+		}
+		return;
+	}
+
+	const float YawDelta = FMath::Abs(FMath::FindDeltaAngleDegrees(MovementReferenceYaw, NormalizedYaw));
+	if (bPreserveWhileInputHeld && HeldMovementInputDirection.IsNearlyZero() && YawDelta > 0.1f)
+	{
+		bHoldingMovementReferenceYaw = true;
+		const UEnhancedInputComponent* InputComponent = LocomotionInputComponent.Get();
+		HeldMovementInputDirection = InputComponent && MoveInputAction
+			? InputComponent->GetBoundActionValue(MoveInputAction).Get<FVector2D>().GetSafeNormal()
+			: FVector2D::ZeroVector;
+		return;
+	}
+
+	MovementReferenceYaw = NormalizedYaw;
+}
+
 FVector UTerCharacterMovementComponent::GetWorldMovementInput() const
 {
 	const APlayerController* Controller = CharacterOwner ? CharacterOwner->GetController<APlayerController>() : nullptr;
@@ -67,7 +130,7 @@ FVector UTerCharacterMovementComponent::GetWorldMovementInput() const
 	{
 		// Value bindings update after input delegates, so read the current action value for the snapshot.
 		const FVector2D Input = GetMovementInputScaleValue(PlayerInput->GetActionValue(MoveInputAction).Get<FVector2D>());
-		const FRotator YawRotation(0.0, CharacterOwner->GetControlRotation().Yaw, 0.0);
+		const FRotator YawRotation(0.0, GetMovementReferenceYaw(), 0.0);
 		Direction += FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y) * Input.X +
 			FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X) * Input.Y;
 	}
@@ -247,6 +310,100 @@ void UTerCharacterMovementComponent::PhysicsRotation(float DeltaTime)
 	}
 }
 
+void UTerCharacterMovementComponent::OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation,
+	const FVector& OldVelocity)
+{
+	Super::OnMovementUpdated(DeltaSeconds, OldLocation, OldVelocity);
+	CorrectAttackWallPenetration(DeltaSeconds, OldLocation);
+}
+
+void UTerCharacterMovementComponent::CorrectAttackWallPenetration(float DeltaSeconds, const FVector& OldLocation)
+{
+	if (!bEnableAttackWallCorrection || !HasValidData() || DeltaSeconds <= 0.0f ||
+		AttackWallProbeRadius <= 0.0f || AttackWallCorrectionSpeed <= 0.0f || AttackWallMaxCorrectionDistance <= 0.0f)
+	{
+		AttackWallCorrectionDistance = 0.0f;
+		return;
+	}
+	const USkeletalMeshComponent* Mesh = CharacterOwner->GetMesh();
+	const UCapsuleComponent* Capsule = CharacterOwner->GetCapsuleComponent();
+	if (!Mesh || !Capsule || AttackWallProbeBones.IsEmpty())
+	{
+		return;
+	}
+	const FVector Forward = CharacterOwner->GetActorForwardVector().GetSafeNormal2D();
+	const FVector Location = UpdatedComponent->GetComponentLocation();
+	// Child transforms can still be deferred inside OnMovementUpdated.
+	const USceneComponent* MeshParent = Mesh->GetAttachParent();
+	const FTransform MeshTransform = MeshParent
+		? Mesh->GetRelativeTransform() * MeshParent->GetSocketTransform(Mesh->GetAttachSocketName())
+		: Mesh->GetComponentTransform();
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerAttackWallCorrection), false, CharacterOwner);
+	FCollisionObjectQueryParams ObjectParams;
+	for (const TEnumAsByte<EObjectTypeQuery> ObjectType : AttackWallObjectTypes)
+	{
+		const ECollisionChannel Channel = UEngineTypes::ConvertToCollisionChannel(ObjectType);
+		if (FCollisionObjectQueryParams::IsValidObjectQuery(Channel))
+		{
+			ObjectParams.AddObjectTypesToQuery(Channel);
+		}
+	}
+	if (!ObjectParams.IsValid())
+	{
+		return;
+	}
+	const FCollisionShape Shape = FCollisionShape::MakeSphere(AttackWallProbeRadius);
+	float RequiredDistance = 0.0f;
+	for (const FName Bone : AttackWallProbeBones)
+	{
+		if (Mesh->GetBoneIndex(Bone) == INDEX_NONE)
+		{
+			continue;
+		}
+		const FVector BoneLocation = MeshTransform.TransformPosition(
+			Mesh->GetBoneLocation(Bone, EBoneSpaces::ComponentSpace));
+		const float ForwardExtent = FMath::Max(0.0f, static_cast<float>(
+			FVector::DotProduct(BoneLocation - Location, Forward)));
+		const FVector Start = BoneLocation - Forward * ForwardExtent;
+		const float ProbeLength = ForwardExtent + AttackWallClearance;
+		TArray<FHitResult> Hits;
+		GetWorld()->SweepMultiByObjectType(Hits, Start, Start + Forward * ProbeLength,
+			FQuat::Identity, ObjectParams, Shape, QueryParams);
+		for (const FHitResult& Hit : Hits)
+		{
+			const UPrimitiveComponent* Component = Hit.GetComponent();
+			if (!Component || Hit.bStartPenetrating || FVector::DotProduct(Hit.ImpactNormal, Forward) >= -0.1f ||
+				Component->GetCollisionResponseToChannel(Capsule->GetCollisionObjectType()) != ECR_Block ||
+				Capsule->GetCollisionResponseToChannel(Component->GetCollisionObjectType()) != ECR_Block)
+			{
+				continue;
+			}
+			RequiredDistance = FMath::Max(RequiredDistance, ProbeLength * (1.0f - Hit.Time));
+		}
+	}
+	if (RequiredDistance <= UE_SMALL_NUMBER)
+	{
+		AttackWallCorrectionDistance = 0.0f;
+		return;
+	}
+	if (AttackWallCorrectionDistance >= AttackWallMaxCorrectionDistance)
+	{
+		return;
+	}
+	// Undo this frame's forward travel before spending the backward correction budget.
+	const float ForwardTravel = FMath::Max(0.0f, static_cast<float>(
+		FVector::DotProduct(Location - OldLocation, Forward)));
+	const float RemainingDistance = AttackWallMaxCorrectionDistance - AttackWallCorrectionDistance;
+	const float Correction = FMath::Min(RequiredDistance,
+		ForwardTravel + FMath::Min(AttackWallCorrectionSpeed * DeltaSeconds, RemainingDistance));
+	FHitResult MoveHit;
+	SafeMoveUpdatedComponent(-Forward * Correction, UpdatedComponent->GetComponentQuat(), true, MoveHit);
+	const float MovedDistance = FMath::Max(0.0f, static_cast<float>(
+		FVector::DotProduct(Location - UpdatedComponent->GetComponentLocation(), Forward)));
+	AttackWallCorrectionDistance += FMath::Max(0.0f, MovedDistance - ForwardTravel);
+	bForceNextFloorCheck = true;
+}
+
 void UTerCharacterMovementComponent::ToggleWalk()
 {
 	if (!LocomotionInputState.bWantsToSprint)
@@ -282,10 +439,11 @@ void UTerCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 		UpdateLocomotion(CharacterOwner->GetPendingMovementInputVector());
 		const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
 		const bool bIsCharging = AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Charge);
-		if ((bAttackRotationAllowed || bAttackRotationWindowActive || bIsCharging) && !bIsDashing)
+		if ((bAttackRotationAllowed || bAttackRotationWindowActive || bIsCharging) &&
+			!bIsDashing && !bFixedCameraMovementFacing)
 		{
 			FRotator Rotation = UpdatedComponent->GetComponentRotation();
-			Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, CharacterOwner->GetControlRotation().Yaw,
+			Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, GetMovementReferenceYaw(),
 				GetLocomotionData()->AttackRotationSpeed * DeltaTime);
 			MoveUpdatedComponent(FVector::ZeroVector, Rotation, false);
 		}
@@ -299,8 +457,9 @@ void UTerCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 
 void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInput)
 {
-	bUseControllerDesiredRotation = LocomotionInputState.bWantsToStrafe || LocomotionInputState.bWantsToAim || bGuardMovement;
-	bOrientRotationToMovement = !bUseControllerDesiredRotation;
+	bUseControllerDesiredRotation = !bFixedCameraMovementFacing &&
+		(LocomotionInputState.bWantsToStrafe || LocomotionInputState.bWantsToAim || bGuardMovement);
+	bOrientRotationToMovement = bFixedCameraMovementFacing || !bUseControllerDesiredRotation;
 	const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
 	if (bIsDashing || (AbilitySystem &&
 		(AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Attack) ||

@@ -1,0 +1,51 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
+#include "MVVMViewModelBase.h"
+#include "TerPlayerHealthViewModel.generated.h"
+
+class APlayerController;
+struct FTerPlayerUIHealthMessage;
+
+// --- 소유 플레이어의 라우터 메시지를 체력 HUD의 FieldNotify 값으로 변환한다.
+UCLASS(BlueprintType, Blueprintable)
+class TERGAME_API UTerPlayerHealthViewModel : public UMVVMViewModelBase
+{
+    GENERATED_BODY()
+
+public:
+    // --- HUD의 Get Owning Player를 전달한다. 구독 직후 현재 체력도 라우터로 요청한다.
+    UFUNCTION(BlueprintCallable, Category="Player Health|Source")
+    bool StartListening(APlayerController* PlayerController);
+
+    // --- HUD Destruct에서 호출한다. 구독을 해제하고 표시 값을 초기화한다.
+    UFUNCTION(BlueprintCallable, Category="Player Health|Source")
+    void StopListening();
+
+    // --- 현재 체력. 소유 플레이어의 GAS 체력 메시지로 갱신한다.
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Player Health")
+    float HP = 0.0f;
+
+    // --- 최대 체력. 비율 계산을 위해 최소 1로 제한한다.
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Player Health")
+    float MaxHP = 1.0f;
+
+    // --- HP / MaxHP의 0~1 비율. ProgressBar Percent에 직접 바인딩한다.
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Player Health")
+    float HPPercent = 0.0f;
+
+    // --- 기존 HUD의 현재 체력 / 최대 체력 표시용 텍스트.
+    UFUNCTION(BlueprintPure, FieldNotify, Category="Player Health")
+    FText GetHPText() const;
+
+protected:
+    virtual void BeginDestroy() override;
+
+private:
+    void SetHealth(float NewHP, float NewMaxHP);
+    void HandleHealthChanged(FGameplayTag Channel, const FTerPlayerUIHealthMessage& Message);
+
+    TWeakObjectPtr<APlayerController> OwnerController;
+    FGameplayMessageListenerHandle HealthListener;
+};

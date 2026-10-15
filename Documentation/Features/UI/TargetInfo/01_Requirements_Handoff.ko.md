@@ -749,3 +749,61 @@ Scan Info → Disappear → Disappear Stagger Ratio(기본 0.45, 범위 0~0.8)�
 ## 2026-10-11 — 소멸 마지막 점멸의 끊김 완화
 
 Scan Info → Disappear에 Disappear Blink Softness(기본 0.2)와 Disappear End Fade Duration(기본 0.1초)을 추가했다. Softness는 점멸 켜짐 구간의 재점등/소등 경계를 부드럽게 한다. End Fade는 각 행 마지막 구간에서 밝기를 0으로 내려 종료 시 갑자기 사라지지 않게 하며 행 길이의 최대 25% 안에서 재생한다. 전체 길이와 행별 시작 시간차는 늘어나지 않는다. 두 값을 0으로 두면 기존 즉시 점멸/커브 소멸 방식이다. 텍스트·이미지·보더는 같은 소멸 알파를 따른다.
+# 2026-10-15 — 체력 비율 바인딩
+
+TargetInfo ViewModel의 `HealthPercent`를 ProgressBar의 Percent에 바인딩한다.
+값은 `Health / MaxHealth`의 0~1 비율이다. Health와 MaxHealth가 GAS에서 갱신될 때
+자동으로 다시 계산하며 FieldNotify를 전달한다. 별도의 BP 나눗셈은 필요하지 않다.
+
+## 2026-10-15 — HUD 레이아웃의 BP 소유권
+
+사용자가 정리한 `WBP_ArmorInfoLayout`의 Overlay 안에 가로·세로 위젯을 함께 둔다.
+이 위젯의 부모는 `TerArmorInfoWidget`이며, 아머 표시·이동·복호화·디졸브 설정은
+이 바깥 위젯의 Class Defaults에서 편집한다. 내부 `WBP_ArmorInfoVerWidget`과
+`WBP_ArmorInfoHorWidget`은 UserWidget 기반의 디자인 위젯이다.
+
+- 이름·쉴드 배치: Ver/Hor Designer. `ArmorName`, `ShieldEntries` 이름을 유지한다.
+- 아이콘 크기: `WBP_ArmorShieldIcon`의 `IconSize` SizeBox.
+- 아이콘 간격·정렬·엔트리 클래스: Ver/Hor의 `ShieldEntries` DynamicEntryBox.
+- 조립: `WBP_ArmorInfoHUDSurface`의 HUDSurface → HUDContent에 `WBP_ArmorInfoLayout`.
+- 스캔 정보: `WBP_TargetInfoHUD`에 미리 배치한 `MarkerInfoPanel`에서 디자인한다.
+
+Layout의 `Initialize Armor Layouts` 이벤트가 Designer의 두 위젯을 `Bind Armor Layouts`에
+전달한다. `Rebuild Shield Widgets` 이벤트는 DynamicEntryBox를 Reset하고 쉴드마다
+Create Entry → ShieldImage → Bind Shield Image로 연결한다. 이미 연결해 두었으므로
+디자인 변경에는 이벤트를 수정할 필요가 없다.
+
+C++은 위젯을 다른 부모로 옮기거나 SizeBox/ScaleBox를 생성하지 않으며 슬롯 정렬·패딩도
+덮어쓰지 않는다. 이동용 패널은 Designer에서 HUD 원점 기준으로 배치해야 한다.
+리드라인·마커·보간 이동·문자 점멸은 기존 계산을 사용한다. MainHUD의 기존 BP 레이아웃은 유지한다.
+
+## 2026-10-15 — 체력바 MVVM 실제 대상 연결
+
+`WBP_TargetHPInfoWidget`의 `TerTargetInfoViewModel`은 Manual 방식이다. Percent 바인딩만
+만드는 것으로는 데이터가 들어오지 않으며, 실제 락온 모델을 전달해야 한다.
+`WBP_TargetInfoHUD` EventGraph에 다음 연결을 구성했다.
+
+`On Target Info Changed(Target)` → 자식 `WBP_TargetHPInfoWidget`의
+`Set Ter Target Info View Model(Viewmodel = Target)`.
+
+HP 위젯의 기존 `HealthPercent → ProgressBar_367.Percent` MVVM 바인딩은 유지한다.
+타겟 교체 시 새 모델을 전달하고, 타겟 해제 이벤트의 null도 그대로 전달한다.
+HP 위젯을 교체한다면 이 자식 참조와 전달 연결도 함께 갱신해야 한다.
+
+## 2026-10-15 — HUD 코드 정리
+
+BP 함수·속성·위젯 이름과 Designer 구성은 유지한다. Bind Armor Layouts에서 가로·세로
+위젯의 ArmorName/ShieldEntries를 한 번 찾아 보관하므로 두 위젯 모두 해당 이름이 필요하다.
+같은 아머 WBP를 제거했다가 다시 표시해도 이름·쉴드의 모델 변경 구독을 복구한다.
+직접 바인딩한 TargetHealth ProgressBar도 별도 나눗셈 없이 기존 HealthPercent 값을 사용한다.
+
+## 2026-10-15 — 보조 구현의 클래스 소유권
+
+플레이어 전투 UI의 입력 색상·페이드 상수와 아머의 타입 변환·정렬 보조 함수는 각 ViewModel의
+private 멤버로 관리한다. BP 설정과 표시 동작은 동일하며, 관련 보조 구현에 별도 네임스페이스를 쓰지 않는다.
+
+## 2026-10-15 — 아머 Surface의 삭제된 변수 GUID 복구
+
+WBP_ArmorInfoHUDSurface에 과거 HUDInfo 변수 GUID가 남아 컴파일 Ensure가 발생했다.
+컴파일러의 오래된 GUID 정리 결과를 강제 저장했다. 내용은 HUDInfoLayout을 계속 사용한다.
+디자인 변경은 없으며, 저장본 재로드 후 컴파일 및 해당 GUID Ensure 미발생을 확인했다.

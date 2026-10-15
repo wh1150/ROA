@@ -2,6 +2,8 @@
 
 #include "AbilitySystem/TerCharacterAttributeSet.h"
 #include "AbilitySystemComponent.h"
+#include "Camera/TerCameraMessages.h"
+#include "Camera/TerCameraTags.h"
 #include "Combat/Component/TerCombatComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
@@ -9,6 +11,8 @@
 #include "Combat/GAS/TerGE_Damage.h"
 #include "Combat/GAS/TerGE_PoiseDamage.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
+#include "GameFramework/Pawn.h"
 
 UTerDamageReceiverComponent::UTerDamageReceiverComponent()
 {
@@ -164,6 +168,21 @@ void UTerDamageReceiverComponent::NotifyCombatResolved(
 	if (UTerCombatComponent* Combat = CombatComponent.Get())
 	{
 		Combat->HandleDamageResolved(EffectContext, CombatHitData, Resolution);
+	}
+	if (Resolution.HealthDamage > 0.0f)
+	{
+		const UAbilitySystemComponent* SourceAbilitySystem = EffectContext.GetOriginalInstigatorAbilitySystemComponent();
+		APawn* Attacker = Cast<APawn>(SourceAbilitySystem
+			? SourceAbilitySystem->GetAvatarActor() : EffectContext.GetOriginalInstigator());
+		// 로컬 플레이어가 공격해 피해를 준 경우에만 공격 카메라 셰이크를 재생한다.
+		if (Attacker && Attacker->IsLocallyControlled() && Attacker->IsPlayerControlled()
+			&& UGameplayMessageSubsystem::HasInstance(this))
+		{
+			FTerCameraPlayEffectMessage Message;
+			Message.Instigator = Attacker;
+			Message.EffectTag = TerCameraTags::Effect_Shake_Player_Attack;
+			UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCameraTags::Message_Effect_Play, Message);
+		}
 	}
 }
 

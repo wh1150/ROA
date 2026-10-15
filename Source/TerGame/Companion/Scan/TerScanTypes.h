@@ -6,6 +6,15 @@
 class AActor;
 class UTerScannableComponent;
 
+UENUM(BlueprintType)
+enum class ETerScanFaceDisplay : uint8
+{
+	None,
+	EyesOverlay UMETA(DisplayName="Eyes + Digital Overlay"),
+	AnalysisScreen UMETA(DisplayName="Full Face Analysis"),
+	HologramPanel UMETA(DisplayName="Floating Hologram Panel")
+};
+
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerScannableInfo
 {

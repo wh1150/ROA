@@ -15,6 +15,7 @@ struct FTerCameraPushRequestMessage;
 struct FTerCameraRemoveRequestMessage;
 struct FTerCameraSetRequestProfileMessage;
 struct FTerCombatStateMessage;
+struct FTerPlayerActionStateMessage;
 
 /** Handle returned by UTerCameraComponent::PushCameraRequest. */
 USTRUCT(BlueprintType)
@@ -83,11 +84,12 @@ public:
 	/** The actor the camera follows. */
 	virtual AActor* GetTargetActor() const { return GetOwner(); }
 
-	/** Adds a request. A null ModeClass uses the default camera mode. */
+	/** Adds a request. A null ModeClass uses the default camera mode.
+	 * AnchorActor: Focus reads GetActorEyesViewPoint (Pawn: eye height + control rotation). */
 	UFUNCTION(BlueprintCallable, Category="Ter|Camera", meta=(AdvancedDisplay="TargetActor,AnchorActor"))
 	FTerCameraRequestHandle PushCameraRequest(
 		TSubclassOf<UTerCameraMode> ModeClass,
-		FGameplayTag ProfileTag,
+		UPARAM(meta=(Categories="Ter.Camera.Profile")) FGameplayTag ProfileTag,
 		ETerCameraRequestPriority Priority,
 		AActor* TargetActor = nullptr,
 		AActor* AnchorActor = nullptr);
@@ -98,18 +100,18 @@ public:
 
 	/** Updates only the profile; request id, priority, and target context are preserved. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Camera")
-	bool SetCameraRequestProfile(FTerCameraRequestHandle Handle, FGameplayTag ProfileTag);
+	bool SetCameraRequestProfile(
+		FTerCameraRequestHandle Handle,
+		UPARAM(meta=(Categories="Ter.Camera.Profile")) FGameplayTag ProfileTag);
 
 	TSubclassOf<UTerCameraMode> GetDefaultCameraModeClass() const { return DefaultCameraModeClass; }
+	float GetFieldOfViewWithoutSpeedOffset() const;
 
 	/** Profile tag from the highest-priority request for the given mode class. */
 	FGameplayTag GetProfileTagForMode(TSubclassOf<UTerCameraMode> ModeClass) const;
 
 	/** Winning request context for a mode. The returned pointer is valid only within the current call scope and must not be cached. */
 	const FTerCameraRequest* GetWinningRequestForMode(TSubclassOf<UTerCameraMode> ModeClass) const;
-
-	/** Change in control rotation since the camera last wrote it, i.e. this frame's look input. */
-	FRotator GetLookInputDelta() const { return LookInputDelta; }
 
 	void DrawDebug(UCanvas* Canvas) const;
 
@@ -153,10 +155,10 @@ private:
 	void PruneInvalidRequesterRequests();
 	const FTerCameraRequest* FindTopRequest() const;
 	void UpdateCameraModes();
-	void UpdateLookInputDelta(const APlayerController* PlayerController);
 	float UpdateSpeedFieldOfViewOffset(float DeltaTime);
 
 	void OnCombatStateMessage(FGameplayTag Channel, const FTerCombatStateMessage& Message);
+	void OnActionStateMessage(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message);
 	void OnPushRequestMessage(FGameplayTag Channel, const FTerCameraPushRequestMessage& Message);
 	void OnRemoveRequestMessage(FGameplayTag Channel, const FTerCameraRemoveRequestMessage& Message);
 	void OnSetRequestProfileMessage(FGameplayTag Channel, const FTerCameraSetRequestProfileMessage& Message);
@@ -170,14 +172,13 @@ private:
 	int32 NextRequestId = 0;
 
 	FTerCameraRequestHandle CombatProfileRequest;
+	FTerCameraRequestHandle SprintProfileRequest;
+	FTerCameraRequestHandle ChargeProfileRequest;
 	FGameplayMessageListenerHandle CombatStateListener;
+	FGameplayMessageListenerHandle ActionStateListener;
 	FGameplayMessageListenerHandle PushRequestListener;
 	FGameplayMessageListenerHandle RemoveRequestListener;
 	FGameplayMessageListenerHandle SetRequestProfileListener;
-
-	FRotator LookInputDelta = FRotator::ZeroRotator;
-	FRotator LastControlRotation = FRotator::ZeroRotator;
-	uint64 LastViewFrame = 0;
 
 	float SpeedFieldOfViewOffset = 0.0f;
 };

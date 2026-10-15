@@ -826,3 +826,82 @@ GetScanInfoDisappearDuration은 기존 계산을 유지한다. Window=min(Total*
 ## 2026-10-11 — Smooth blink edges and terminal fade
 
 실제 WBP_TargetInfoHUD의 C_EaseInOut은 X=0.9에서 약0.9895, 0.99에서 약0.99987, 1에서1이었다. 커브 종료값보다 GetScanInfoRowDisappearAlpha의 이진 점멸 게이트가 밝기 불연속을 만드는 코드 경로를 확인했다. Phase>=0.5는 0으로 유지한다. 켜짐 구간의 시작/끝은 Softness 폭으로 SmoothStep을 적용하고 최초 점등은 밝게 시작한다. 최종 알파는 Pulse * EndAlpha * (1-EvaluateScanProgress). Tail=clamp(EndFadeDuration,0,Duration*0.25), EndAlpha=1-SmoothStep(Duration-Tail,Duration,Age). 원래 Total/Window/Delay 계산과 패널 숨김 시점은 유지한다. 끝까지 밝기를 유지하는 사용자 커브도 종료 직전에0에 접근한다.
+# 2026-10-15 — HealthPercent
+
+`UTerTargetInfoViewModel.HealthPercent`는 BlueprintReadOnly/FieldNotify float다.
+기존 SetHealth가 Health와 MaxHealth를 안전한 범위로 제한한 뒤 비율을 갱신한다.
+체력뿐 아니라 최대 체력 변경도 같은 GAS 콜백 경로를 사용하므로 비율을 재계산한다.
+기존 메시지/위젯 레이아웃 변경 없이 ProgressBar Percent에 연결하는 표시 데이터만 추가했다.
+
+## 2026-10-15 — 사용자가 조립한 WBP 기반 레이아웃 전환
+
+목표: TargetInfo/ArmorInfo의 런타임 레이아웃 생성·재부모화·슬롯 덮어쓰기를 제거한다.
+MainHUD의 SizeBox/ScaleBox는 이미 BP에 있으므로 변경하지 않는다. 별도 Companion/Scan/Dialogue
+시스템은 이번 TargetInfo/MainHUD 변경 범위에 포함하지 않는다.
+
+최종 구조는 ArmorInfoHUDSurface → HUDSurface.HUDContent → ArmorInfoLayout(native ArmorInfo)
+→ 사용자가 배치한 Ver/Hor(UserWidget)이다. 사용자의 위젯 계층·자식 순서·크기·패딩을 유지했다.
+기존 Ver의 편집 가능한 네이티브 설정은 Layout으로 복사하고 Ver/Hor는 표시 전용으로 전환했다.
+자식에도 네이티브 HUD 로직이 남아 중복 Tick/구독하는 구조를 피하기 위한 부모 클래스 변경이다.
+
+`NativeConstruct`는 먼저 BP `InitializeArmorLayouts`를 호출한다. BP는 배치된 두 위젯을
+`BindArmorLayouts`에 전달한다. C++은 내부 ArmorName/ShieldEntries를 찾고 첫 세로 패널을 연결한다.
+`SetDesignedLayout`은 부모·슬롯을 변경하지 않고 표시 대상, 변환, 복호화 시계·시드를 이어받는다.
+`RebuildShieldImages`는 구독을 해제하고 모델 배열을 BP 이벤트에 전달한다. 실제 엔트리 생성과
+풀 리셋은 BP가 담당하며 `BindShieldImage`만 데이터·머티리얼·FieldNotify를 연결한다.
+
+TargetInfo의 MarkerInfoPanel은 BindWidgetOptional로 사전 배치한다. CreateTargetInfoRows는
+연결만 하며 CreateWidget/AddChild를 사용하지 않는다. SetInfoPanelPosition은 RenderTranslation만
+갱신하고 Canvas/Overlay 슬롯은 건드리지 않는다. ArmorWidgetClass로 작성된 HUD 루트를
+장갑 개수만큼 인스턴스화하는 코드는 유지하되 bare C++ 위젯 폴백은 제거했다.
+HorizontalArmorWidgetClass, MarkerInfoWidgetClass, 네이티브 아이콘 크기·간격 속성 및
+HUDSurface.SetHUDContent 래퍼는 제거했다. 효과 위젯의 내용은 BP Designer에서 조립한다.
+
+회귀 테스트는 부모·자식·패딩 유지, 도킹 커브, 체력 패널 공간 확보와 실제 Layout WBP의
+바인딩·BP 엔트리 생성·복호화 시드/시각 보존을 검사한다. C++에서 테스트 픽스처를 구성하는
+코드는 런타임 레이아웃 정책의 대상이 아니다. 이전 자산과 사용자 정리본은 각각
+Saved/Backups/HUDLayoutToBP-20261015, HUDLayoutToBP-UserLayout-20261015에 보관했다.
+
+## 2026-10-15 — HP Manual ViewModel 주입 누락 수정
+
+실제 HP WBP의 MVVMBlueprintView를 검사하여 SourcePath=TerTargetInfoViewModel.HealthPercent,
+DestinationPath=ProgressBar_367.Percent, CreationType=Manual을 확인했다. 위젯 분리 후
+바깥 TargetInfo의 BindWidgetOptional TargetHealth는 null이며 자식 MVVM에 모델을 넘기는
+이벤트도 없었다. 원인은 비율 계산이 아니라 Manual 모델의 주입 누락이다.
+
+기존 OnTargetInfoChanged BP 이벤트에서 HP 자식의 MVVM 생성 setter
+SetTerTargetInfoViewModel을 호출한다. 네이티브 ViewModel을 새로 만들거나 Tick으로
+Percent를 덮어쓰지 않는다. 값 변경은 기존 GAS → TargetVM FieldNotify → MVVM 바인딩을 따른다.
+위젯 계층·레이아웃·스타일과 기존 Percent 바인딩 및 C++ 소스는 변경하지 않았다.
+백업: Saved/Backups/TargetHealthBinding-20261015.
+
+## 2026-10-15 — HUD 정리와 바인딩 수명 관리
+
+기존 SetDesignedLayout 래퍼를 SetCompactLayout에 합쳤다. BindArmorLayouts에서 두 패널의
+필수 자식을 검증·캐싱하고 전환 시 재검색·세로 캐시 재대입을 제거했다. 캐시는 Transient
+UPROPERTY로 보관하며 런타임 레이아웃을 새로 만들지 않는다. 쉴드 모델 배열은 목록 크기로 Reserve한다.
+BP 이벤트를 헤더의 관련 기능끼리 모았고 생성 기능이 아닌 CreateTargetInfoRows를
+BindTargetInfoRows로 정정했다. 외부 BP API 이름은 유지한다.
+
+NativeDestruct는 모델 구독을 해제했으나 기존 NativeConstruct의 ViewModel 존재 경로는
+표시만 갱신하여 구독을 복구하지 않았다. 구독 여부를 기준으로 SetArmorViewModel을 호출하도록
+통일하여 재표시 시 복구하고, Super::NativeConstruct가 이미 연결한 모델은 중복 갱신하지 않는다.
+ArmorDocking 회귀 테스트에 실제 WBP의 Destruct/Construct 후 이름 변경 수신 검증을 추가했다.
+TargetHealth의 직접 연결 경로도 TargetVM.HealthPercent를 사용하여 MVVM 경로와 계산 원천을 맞췄다.
+
+## 2026-10-15 — 네임스페이스 보조 구현 제거
+
+TerPlayerCombatViewModel.cpp의 익명 네임스페이스를 제거하고 GetAttackInputColor와
+BurstFadeDuration을 UTerPlayerCombatViewModel의 private static 멤버로 옮겼다.
+TerArmorInfoViewModelPrivate의 보조 함수 3개도 UTerArmorInfoViewModel의 private static
+함수로 옮겼다. 구현은 cpp 하단에 배치하고 호출·상수·색상·정렬 결과는 유지했다.
+공유 GameplayTag 식별자를 선언하는 TerTargetInfoTags는 보조 함수가 아니므로 유지한다.
+
+## 2026-10-15 — 아머 Surface GUID 메타데이터 정합성
+
+HUDInfo를 HUDInfoLayout으로 교체한 뒤 WidgetVariableNameToGuidMap의 이전 HUDInfo 항목이
+디스크에 남아 있었다. UE WidgetBlueprintCompiler.cpp의 SeenVariableNames 검사에서
+Ensure 후 RemoveCurrent로 정리되지만, 일반 dirty-only 저장만으로 결과가 보존된다고
+가정하면 안 된다. 자산 백업 후 재컴파일하고 save_asset(path, False)로 강제 저장했다.
+현재 NamedSlot 콘텐츠는 유지했으며 저장본 reload_packages 후 재컴파일로 재발 여부를 검사했다.
+백업 위치는 Saved/Backups/ArmorHUDGuid다. C++이나 위젯 계층은 변경하지 않았다.

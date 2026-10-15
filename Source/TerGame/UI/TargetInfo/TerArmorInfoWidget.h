@@ -7,11 +7,9 @@
 
 class UTerArmorInfoViewModel;
 class UTerArmorShieldViewModel;
-class UCommonTextStyle;
-class UHorizontalBox;
+class UDynamicEntryBox;
 class UImage;
 class UTexture2D;
-class UVerticalBoxSlot;
 
 USTRUCT()
 struct FTerArmorShieldVisual
@@ -37,11 +35,6 @@ class TERGAME_API UTerArmorInfoWidget : public UTerTargetInfoWidget
 public:
     UTerArmorInfoWidget(const FObjectInitializer& ObjectInitializer);
 
-    // --- 체력바 아래 한 줄 배치에서 이름과 쉴드 사이의 간격(px).
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Armor|Docking",
-        meta = (ClampMin = "0", EditCondition = "ArmorEndMode == ETerArmorInfoEndMode::DockBelowHealth", EditConditionHides))
-    float CompactNameGap = 8.0f;
-
     // --- 속성 --------------------------------------------------------------------------------------
     // --- BP: 깨지지 않은 쉴드의 흰색/알파 마스크 이미지입니다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|Armor|Shield")
@@ -60,15 +53,6 @@ public:
         meta = (ClampMin = "0", Units = "s"))
     float ShieldDissolveDuration = 0.25f;
 
-    // --- BP: 개별 쉴드 아이콘의 크기입니다.
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|Armor|Shield")
-    FVector2D ShieldIconSize = FVector2D(32.0);
-
-    // --- BP: 쉴드 아이콘 사이의 간격입니다.
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|Armor|Shield",
-        meta = (ClampMin = "0"))
-    float ShieldIconGap = 4.0f;
-
     // --- BP: WeakShield 아이콘과 UI 머티리얼에 적용할 색상입니다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|Armor|Shield|Colors")
     FLinearColor WeakShieldColor = FLinearColor::FromSRGBColor(FColor(56, 183, 248, 255));
@@ -85,12 +69,28 @@ public:
     UPROPERTY(Transient, BlueprintReadOnly, Category = "Target Info|Armor|ViewModel")
     TObjectPtr<UTerArmorInfoViewModel> ViewModel;
 
-    // --- 기존 이름·쉴드를 한 줄로 재배치하거나 Designer의 원래 순서·슬롯 설정으로 복원한다.
+    // --- Designer에 배치된 가로/세로 패널을 전환한다. 위젯 부모나 슬롯은 변경하지 않는다.
     bool SetCompactLayout(bool bCompact);
 
+    // --- Designer에 미리 배치한 가로·세로 WBP를 연결한다. 크기·슬롯·부모는 변경하지 않는다.
+    UFUNCTION(BlueprintCallable, Category = "Target Info|Armor|Bindings")
+    void BindArmorLayouts(UUserWidget* Vertical, UUserWidget* Horizontal);
+
+    // --- BP에서 생성한 아이콘 Image에 쉴드 데이터·머티리얼 갱신을 연결한다.
+    UFUNCTION(BlueprintCallable, Category = "Target Info|Armor|Bindings")
+    void BindShieldImage(UTerArmorShieldViewModel* Model, UImage* Image);
+
 protected:
+    // --- BP에서 Designer의 가로·세로 WBP를 BindArmorLayouts에 전달한다.
+    UFUNCTION(BlueprintImplementableEvent, Category = "Target Info|Armor|Bindings")
+    void InitializeArmorLayouts();
+
+    // --- 엔트리 생성·리셋은 BP에서 처리하고 각 Image를 BindShieldImage로 등록한다.
+    UFUNCTION(BlueprintImplementableEvent, Category = "Target Info|Armor|Bindings")
+    void RebuildShieldWidgets(UDynamicEntryBox* Entries,
+        const TArray<UTerArmorShieldViewModel*>& Shields);
+
     // --- 함수 --------------------------------------------------------------------------------------
-    virtual TSharedRef<SWidget> RebuildWidget() override;
     virtual void NativeConstruct() override;
     virtual void NativeDestruct() override;
     virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
@@ -103,17 +103,18 @@ protected:
 
     UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional),
         Category = "Target Info|Armor|Bindings")
-    TObjectPtr<UHorizontalBox> ShieldRow;
+    TObjectPtr<UDynamicEntryBox> ShieldEntries;
+
+    // --- BindArmorLayouts가 연결한 가로 WBP. 내부 이름은 ArmorName/ShieldEntries다.
+    UPROPERTY(Transient, BlueprintReadOnly, Category = "Target Info|Armor|Bindings")
+    TObjectPtr<UUserWidget> HorizontalLayout;
 
 private:
     friend class UTerTargetInfoWidget;
     friend class FTerTargetArmorDockingTest;
+
     // --- 현재 ArmorVM의 FieldNotify 구독을 안전하게 교체하고 표시를 즉시 갱신한다.
     void SetArmorViewModel(UTerArmorInfoViewModel* NewViewModel);
-    bool bViewModelDelegatesBound = false;
-    // --- HUD 상태·ViewModel은 유지하고 지정한 WBP의 정보 패널만 교체한다.
-    bool SetDesignedLayout(bool bHorizontal);
-    const UTerArmorInfoWidget* GetShieldAppearance() const;
     // --- ViewModel의 FieldNotify 변경만 구독한다.
     void HandleModelChanged(UObject* Object, UE::FieldNotification::FFieldId Field);
     void RebuildShieldImages();
@@ -125,23 +126,21 @@ private:
     TArray<FTerArmorShieldVisual> ShieldVisuals;
 
     UPROPERTY(Transient)
-    TObjectPtr<UHorizontalBox> CompactRow;
-    UPROPERTY(Transient)
-    TArray<TObjectPtr<UWidget>> OriginalArmorChildren;
-    UPROPERTY(Transient)
-    TArray<TObjectPtr<UVerticalBoxSlot>> OriginalArmorSlots;
+    TObjectPtr<UWidget> VerticalInfoPanel;
 
     UPROPERTY(Transient)
-    TSubclassOf<UTerArmorInfoWidget> HorizontalLayoutClass;
-    UPROPERTY()
-    TSubclassOf<UCommonTextStyle> ArmorNameTextStyle;
-    UPROPERTY(Transient)
-    TObjectPtr<UTerArmorInfoWidget> HorizontalLayout;
-    UPROPERTY(Transient)
-    TObjectPtr<UWidget> VerticalInfoPanel;
-    UPROPERTY(Transient)
     TObjectPtr<UTextBlock> VerticalArmorName;
+
     UPROPERTY(Transient)
-    TObjectPtr<UHorizontalBox> VerticalShieldRow;
+    TObjectPtr<UDynamicEntryBox> VerticalShieldEntries;
+
+    // --- 최초 BP 연결 시 찾은 가로 자식. 전환할 때 위젯 트리를 다시 검색하지 않는다.
+    UPROPERTY(Transient)
+    TObjectPtr<UTextBlock> HorizontalArmorName;
+
+    UPROPERTY(Transient)
+    TObjectPtr<UDynamicEntryBox> HorizontalShieldEntries;
+
+    bool bViewModelDelegatesBound = false;
     bool bHorizontalLayoutActive = false;
 };

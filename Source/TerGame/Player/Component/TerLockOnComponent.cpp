@@ -6,9 +6,12 @@
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "EngineUtils.h"
+#include "EnhancedInputComponent.h"
+#include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "Player/Component/TerLockOnTarget.h"
+#include "Player/TerPlayerController.h"
 #include "UI/TargetInfo/TerTargetInfoMessages.h"
 #include "UI/TargetInfo/TerTargetInfoProvider.h"
 #include "UI/TargetInfo/TerTargetInfoTags.h"
@@ -20,6 +23,90 @@ UTerLockOnComponent::UTerLockOnComponent()
 	PrimaryComponentTick.bStartWithTickEnabled = false;
 
 	LockOnCameraModeClass = UTerCameraMode_LockOn::StaticClass();
+}
+
+void UTerLockOnComponent::InitializeLookInput(UEnhancedInputComponent* InputComponent,
+	const UInputAction* MouseAction, const UInputAction* GamepadAction)
+{
+	LookInputComponent = InputComponent;
+	MouseLookAction = MouseAction;
+	GamepadLookAction = GamepadAction;
+	ResetSwitchInput();
+}
+
+void UTerLockOnComponent::ResetSwitchInput()
+{
+	MouseLookSamples.Reset();
+	NextMouseSwitchTime = 0.0;
+	bGamepadSwitchArmed = true;
+}
+
+void UTerLockOnComponent::UpdateSwitchInput()
+{
+	const UEnhancedInputComponent* InputComponent = LookInputComponent.Get();
+	const APlayerController* Controller = GetOwningPlayerController();
+	const ATerPlayerController* TerController = Cast<ATerPlayerController>(Controller);
+	if (!InputComponent || !Controller || InputComponent->GetOwner() != Controller || !Controller->IsLocalController()
+		|| Controller->IsLookInputIgnored() || (TerController && TerController->IsAimingSugetPing()))
+	{
+		ResetSwitchInput();
+		// A stick held through a blocked interval must return to neutral before switching.
+		bGamepadSwitchArmed = false;
+		return;
+	}
+
+	const FVector2D GamepadInput = GamepadLookAction
+		? InputComponent->GetBoundActionValue(GamepadLookAction).Get<FVector2D>() : FVector2D::ZeroVector;
+	const double GamepadMagnitude = GamepadInput.Size();
+	const float SwitchThreshold = FMath::Max(GamepadSwitchThreshold, UE_SMALL_NUMBER);
+	const float RearmThreshold = FMath::Clamp(GamepadRearmThreshold, 0.0f, SwitchThreshold);
+	if (GamepadMagnitude < RearmThreshold || GamepadMagnitude == 0.0)
+	{
+		bGamepadSwitchArmed = true;
+	}
+	if (bGamepadSwitchArmed && GamepadMagnitude > SwitchThreshold)
+	{
+		bGamepadSwitchArmed = false;
+		// Match the former camera caller: yaw right, pitch up -> screen right, down.
+		RequestSwitchLockOnTarget(FVector2D(GamepadInput.X, -GamepadInput.Y));
+		MouseLookSamples.Reset();
+		return;
+	}
+
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now < NextMouseSwitchTime)
+	{
+		MouseLookSamples.Reset();
+		return;
+	}
+
+	const double Window = FMath::Max(MouseAccumulationWindow, UE_SMALL_NUMBER);
+	int32 ExpiredCount = 0;
+	while (ExpiredCount < MouseLookSamples.Num() && Now - MouseLookSamples[ExpiredCount].Time >= Window)
+	{
+		++ExpiredCount;
+	}
+	if (ExpiredCount > 0)
+	{
+		MouseLookSamples.RemoveAt(0, ExpiredCount, EAllowShrinking::No);
+	}
+	const FVector2D MouseInput = MouseLookAction
+		? InputComponent->GetBoundActionValue(MouseLookAction).Get<FVector2D>() : FVector2D::ZeroVector;
+	if (!MouseInput.IsNearlyZero())
+	{
+		MouseLookSamples.Add({Now, MouseInput});
+	}
+	FVector2D AccumulatedInput = FVector2D::ZeroVector;
+	for (const FMouseLookSample& Sample : MouseLookSamples)
+	{
+		AccumulatedInput += Sample.Input;
+	}
+	if (AccumulatedInput.Size() > FMath::Max(MouseSwitchThreshold, UE_SMALL_NUMBER))
+	{
+		NextMouseSwitchTime = Now + FMath::Max(MouseSwitchCooldown, 0.0f);
+		MouseLookSamples.Reset();
+		RequestSwitchLockOnTarget(FVector2D(AccumulatedInput.X, -AccumulatedInput.Y));
+	}
 }
 
 void UTerLockOnComponent::BeginPlay()
@@ -63,6 +150,7 @@ bool UTerLockOnComponent::StartLockOn()
 	}
 
 	OffScreenTime = 0.0f;
+	ResetSwitchInput();
 	SetComponentTickEnabled(true);
 	return true;
 }
@@ -76,6 +164,7 @@ void UTerLockOnComponent::EndLockOn()
 	LockOnCameraRequest.Reset();
 
 	SetComponentTickEnabled(false);
+	ResetSwitchInput();
 	SetLockOnTarget(nullptr);
 }
 
@@ -92,6 +181,8 @@ bool UTerLockOnComponent::GetLockOnTargetLocation(FVector& OutLocation) const
 
 bool UTerLockOnComponent::RequestSwitchLockOnTarget(const FVector2D& ScreenDirection)
 {
+	const ATerPlayerController* Controller = Cast<ATerPlayerController>(GetOwningPlayerController());
+	if (Controller && Controller->IsAimingSugetPing()) return false;
 	const AActor* CurrentTarget = LockOnTarget.Get();
 	const FVector2D Direction = ScreenDirection.GetSafeNormal();
 	const AActor* Owner = GetOwner();
@@ -161,6 +252,21 @@ void UTerLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 		|| FVector::Dist(Owner->GetActorLocation(), Target->GetActorLocation()) > BreakDistance)
 	{
 		EndLockOn();
+		return;
+	}
+
+	UpdateSwitchInput();
+	// Switching may change the target used by the off-screen release check below.
+	Target = LockOnTarget.Get();
+	if (!Target)
+	{
+		EndLockOn();
+		return;
+	}
+	const ATerPlayerController* Controller = Cast<ATerPlayerController>(GetOwningPlayerController());
+	if (Controller && Controller->IsAimingSugetPing())
+	{
+		OffScreenTime = 0.0f;
 		return;
 	}
 
@@ -283,6 +389,7 @@ void UTerLockOnComponent::HandleOwnerControllerChanged(APawn* Pawn,
 		return;
 	}
 	SetPresentationOwner(Cast<APlayerController>(NewController));
+	ResetSwitchInput();
 }
 
 bool UTerLockOnComponent::ProjectToScreen(const FVector& WorldLocation, FVector2D& OutScreenPosition, FVector2D& OutViewportSize) const

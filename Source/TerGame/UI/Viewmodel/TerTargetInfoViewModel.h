@@ -29,6 +29,10 @@ public:
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Target|Combat")
     float MaxHealth = 1.0f;
 
+    // --- 현재 체력 / 최대 체력의 0~1 비율. ProgressBar의 Percent에 직접 바인딩한다.
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Target|Combat")
+    float HealthPercent = 0.0f;
+
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Target|Armor")
     TArray<TObjectPtr<UTerArmorInfoViewModel>> ArmorViewModels;
 

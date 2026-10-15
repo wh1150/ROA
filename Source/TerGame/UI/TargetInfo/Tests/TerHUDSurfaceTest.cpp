@@ -25,7 +25,7 @@ bool FTerHUDSurfaceTest::RunTest(const FString& Parameters)
     Content->Initialize();
     Surface->EffectMaterial = LoadObject<UMaterialInterface>(nullptr,
         TEXT("/Game/Ter/UI/Hud/Material/M_HUDSurface.M_HUDSurface"));
-    Surface->SetHUDContent(Content);
+    Surface->SetContentForSlot(TEXT("HUDContent"), Content);
     // 화면에 배치하지 않는 테스트에서도 Slate 위젯의 수명을 유지한다.
     TSharedRef<SWidget> SlateWidget = Surface->TakeWidget();
     Surface->ApplyEffectSettings();

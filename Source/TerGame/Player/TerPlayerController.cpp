@@ -2,9 +2,16 @@
 
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Camera/TerPlayerCameraManager.h"
+#include "Camera/TerCameraMode_SugetAim.h"
+#include "UI/Companion/TerSugetPingWidget.h"
+#include "GameFramework/PlayerInput.h"
 #include "Companion/TerSuget.h"
+#include "Companion/Customization/TerSugetCustomizationProvider.h"
 #include "Companion/Scan/TerScanComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
+#include "InputKeyEventArgs.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputActionValue.h"
@@ -23,6 +30,7 @@ ATerPlayerController::ATerPlayerController(const FObjectInitializer& ObjectIniti
 	: Super(ObjectInitializer)
 {
 	PlayerCameraManagerClass = ATerPlayerCameraManager::StaticClass();
+	PingCameraModeClass = UTerCameraMode_SugetAim::StaticClass();
 }
 
 void ATerPlayerController::SetCinematicMode(
@@ -42,6 +50,7 @@ void ATerPlayerController::SetCinematicMode(
 void ATerPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+	LastPlayerInputAt = GetWorld()->GetTimeSeconds();
 	if (!IsLocalController())
 	{
 		return;
@@ -64,6 +73,10 @@ void ATerPlayerController::BeginPlay()
 
 void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	EndSugetPingAim();
+	if (SugetPingWidget) SugetPingWidget->RemoveFromParent();
+	SugetPingWidget = nullptr;
+	CloseSugetCustomization();
 	if (LockOnHUD)
 	{
 		LockOnHUD->RemoveFromParent();
@@ -72,6 +85,115 @@ void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	LockOnHUDRoot = nullptr;
 	Super::EndPlay(EndPlayReason);
 }
+
+void ATerPlayerController::SetPawn(APawn* InPawn)
+{
+	if (InPawn != GetPawn()) CloseSugetCustomization();
+	EndSugetPingAim();
+	ConsumedPingKeys.Reset();
+	if (APawn* PreviousPawn = GetPawn(); PreviousPawn && PreviousPawn != InPawn)
+	{
+		if (UTerLockOnComponent* LockOn = PreviousPawn->FindComponentByClass<UTerLockOnComponent>())
+		{
+			LockOn->InitializeLookInput(nullptr, nullptr, nullptr);
+		}
+	}
+	Super::SetPawn(InPawn);
+	InitializePawnLookInput();
+	LastPlayerInputAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	HeldInputKeys.Reset();
+}
+
+bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
+{
+	// Consume the complete click, including release after aim has already ended.
+	if (ConsumedPingKeys.Contains(Params.Key))
+	{
+		if (Params.Event == IE_Released) ConsumedPingKeys.Remove(Params.Key);
+		return true;
+	}
+	if (IsLocalController() && Params.Event == IE_Pressed)
+	{
+		if (Params.Key == EKeys::T && !bShowMouseCursor && IsValid(ActiveSuget) && GetPawn())
+		{
+			if (IsAimingSugetPing()) EndSugetPingAim();
+			else BeginSugetPingAim();
+			ConsumedPingKeys.Add(Params.Key);
+			LastPlayerInputAt = GetWorld()->GetTimeSeconds();
+			return true;
+		}
+		if (IsAimingSugetPing() && (Params.Key == EKeys::LeftMouseButton || Params.Key == EKeys::RightMouseButton))
+		{
+			ConsumedPingKeys.Add(Params.Key);
+			LastPlayerInputAt = GetWorld()->GetTimeSeconds();
+			if (Params.Key == EKeys::LeftMouseButton) ConfirmSugetPing();
+			else if (IsValid(ActiveSuget)) ActiveSuget->RecallToLeader();
+			return true;
+		}
+	}
+	// Looking around must not end the companion's idle play. Include component axes of paired keys.
+	const bool bCameraLook = Params.Key == EKeys::MouseX || Params.Key == EKeys::MouseY || Params.Key == EKeys::Mouse2D ||
+		Params.Key == EKeys::Gamepad_RightX || Params.Key == EKeys::Gamepad_RightY || Params.Key == EKeys::Gamepad_Right2D;
+	if (GetWorld() && !bCameraLook)
+	{
+		if (!Params.Key.IsAnalog())
+		{
+			if (Params.Event == IE_Pressed || Params.Event == IE_Repeat) HeldInputKeys.Add(Params.Key);
+			else if (Params.Event == IE_Released) HeldInputKeys.Remove(Params.Key);
+			LastPlayerInputAt = GetWorld()->GetTimeSeconds();
+		}
+		else if (FMath::Abs(Params.AmountDepressed) > 0.1f || !Params.AmountDepressed2D.IsNearlyZero(0.1f))
+		{
+			LastPlayerInputAt = GetWorld()->GetTimeSeconds();
+		}
+	}
+	return Super::InputKey(Params);
+}
+
+float ATerPlayerController::GetPlayerInactivitySeconds() const
+{
+	for (const FKey& Key : HeldInputKeys)
+	{
+		if (IsInputKeyDown(Key)) return 0.0f;
+	}
+	return GetWorld() ? FMath::Max(0.0, GetWorld()->GetTimeSeconds() - LastPlayerInputAt) : 0.0f;
+}
+
+bool ATerPlayerController::OpenSugetCustomization()
+{
+	if (!IsLocalController() || !IsValid(ActiveSuget)) return false;
+	TArray<UActorComponent*> Components;
+	GetComponents(Components);
+	for (UActorComponent* Component : Components)
+	{
+		if (Component->GetClass()->ImplementsInterface(UTerSugetCustomizationProvider::StaticClass()) &&
+			ITerSugetCustomizationProvider::Execute_OpenCustomization(Component, ActiveSuget))
+		{
+			EndSugetPingAim();
+			HeldInputKeys.Reset();
+			return true;
+		}
+	}
+	return false;
+}
+
+void ATerPlayerController::CloseSugetCustomization()
+{
+	TArray<UActorComponent*> Components;
+	GetComponents(Components);
+	for (UActorComponent* Component : Components)
+	{
+		if (Component->GetClass()->ImplementsInterface(UTerSugetCustomizationProvider::StaticClass()))
+			ITerSugetCustomizationProvider::Execute_CloseCustomization(Component);
+	}
+}
+
+void ATerPlayerController::SugetCustomize()
+{
+	if (!OpenSugetCustomization())
+		ClientMessage(TEXT("Suget customization could not open: feature inactive, no active Suget, or missing preview assets."));
+}
+
 UAbilitySystemComponent* ATerPlayerController::GetAbilitySystemComponent() const
 {
 	return GetTerAbilitySystemComponent();
@@ -106,7 +228,12 @@ void ATerPlayerController::SetupInputComponent()
 
 	for (const FTerInputAction& Action : InputConfig->NativeInputActions)
 	{
-		if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_LockOn)
+		if (Action.InputAction && (Action.InputTag == TerPlayerTags::Input_Look_Mouse
+			|| Action.InputTag == TerPlayerTags::Input_Look_Gamepad))
+		{
+			EnhancedInputComponent->BindActionValue(Action.InputAction);
+		}
+		else if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_LockOn)
 		{
 			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Started, this, &ThisClass::Input_LockOn);
 		}
@@ -127,6 +254,35 @@ void ATerPlayerController::SetupInputComponent()
 			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Started, this, &ThisClass::Input_QuickBarSlot, 1);
 		}
 	}
+	InitializePawnLookInput();
+}
+
+void ATerPlayerController::InitializePawnLookInput()
+{
+	APawn* ControlledPawn = GetPawn();
+	UTerLockOnComponent* LockOn = ControlledPawn ? ControlledPawn->FindComponentByClass<UTerLockOnComponent>() : nullptr;
+	if (!LockOn)
+	{
+		return;
+	}
+
+	const UInputAction* MouseAction = nullptr;
+	const UInputAction* GamepadAction = nullptr;
+	if (InputConfig)
+	{
+		for (const FTerInputAction& Action : InputConfig->NativeInputActions)
+		{
+			if (Action.InputTag == TerPlayerTags::Input_Look_Mouse)
+			{
+				MouseAction = Action.InputAction;
+			}
+			else if (Action.InputTag == TerPlayerTags::Input_Look_Gamepad)
+			{
+				GamepadAction = Action.InputAction;
+			}
+		}
+	}
+	LockOn->InitializeLookInput(Cast<UEnhancedInputComponent>(InputComponent), MouseAction, GamepadAction);
 }
 
 void ATerPlayerController::OnPossess(APawn* InPawn)
@@ -197,6 +353,7 @@ void ATerPlayerController::Input_AbilityInputTagReleased(FGameplayTag InputTag)
 
 void ATerPlayerController::Input_LockOn()
 {
+	if (IsAimingSugetPing()) return;
 	const APawn* ControlledPawn = GetPawn();
 	if (UTerLockOnComponent* LockOnComponent = ControlledPawn ? ControlledPawn->FindComponentByClass<UTerLockOnComponent>() : nullptr)
 	{
@@ -248,6 +405,112 @@ void ATerPlayerController::UnregisterActiveSuget(ATerSuget* Suget)
 {
 	if (ActiveSuget == Suget)
 	{
+		CloseSugetCustomization();
+		EndSugetPingAim();
 		ActiveSuget = nullptr;
+	}
+}
+
+void ATerPlayerController::BeginSugetPingAim()
+{
+	if (IsAimingSugetPing() || !PingCameraModeClass) return;
+	UTerCameraComponent* Camera = UTerCameraComponent::FindCameraComponent(GetPawn());
+	if (!Camera) return;
+	if (!SugetPingWidget)
+	{
+		SugetPingWidget = CreateWidget<UTerSugetPingWidget>(this);
+		if (!SugetPingWidget) return;
+		SugetPingWidget->AddToPlayerScreen(30);
+	}
+	// Release only held mouse actions; movement and other held keys must survive aim toggling.
+	if (PlayerInput)
+	{
+		for (const FKey& Key : {EKeys::LeftMouseButton, EKeys::RightMouseButton})
+		{
+			if (!IsInputKeyDown(Key)) continue;
+			FInputKeyEventArgs ReleaseEvent;
+			ReleaseEvent.Key = Key;
+			ReleaseEvent.Event = IE_Released;
+			ReleaseEvent.AmountDepressed = 0.0f;
+			PlayerInput->InputKey(ReleaseEvent);
+			ConsumedPingKeys.Add(Key);
+			HeldInputKeys.Remove(Key);
+		}
+	}
+	PingCamera = Camera;
+	PingCameraRequest = Camera->PushCameraRequest(PingCameraModeClass, FGameplayTag(), ETerCameraRequestPriority::CompanionAim);
+	LastPlayerInputAt = GetWorld()->GetTimeSeconds();
+}
+
+void ATerPlayerController::EndSugetPingAim()
+{
+	if (UTerCameraComponent* Camera = PingCamera.Get()) Camera->RemoveCameraRequest(PingCameraRequest);
+	PingCameraRequest.Reset();
+	PingCamera.Reset();
+}
+
+bool ATerPlayerController::GetSugetPingAimHit(FHitResult& Hit) const
+{
+	if (!GetWorld() || !GetPawn() || !IsValid(ActiveSuget)) return false;
+	FVector Origin;
+	FRotator Rotation;
+	GetPlayerViewPoint(Origin, Rotation);
+	const FVector Direction = Rotation.Vector();
+	const FVector Offset = Origin - GetPawn()->GetActorLocation();
+	const double Projection = FVector::DotProduct(Offset, Direction);
+	const auto BoundaryDistance = [&](float Radius)
+	{
+		const double Discriminant = Projection * Projection + FMath::Square(Radius) - Offset.SizeSquared();
+		return Discriminant >= 0.0 ? -Projection + FMath::Sqrt(Discriminant) : -1.0;
+	};
+	const double AirDistance = BoundaryDistance(ATerSuget::PingMaximumRange);
+	const double StructureDistance = BoundaryDistance(ATerSuget::PingStructureMaximumRange);
+	if (AirDistance <= 0.0 || StructureDistance <= 0.0) return false;
+	const FVector TraceEnd = Origin + Direction * StructureDistance;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(SugetPingAim), false, GetPawn());
+	Params.AddIgnoredActor(ActiveSuget);
+	if (!GetWorld()->LineTraceSingleByChannel(Hit, Origin, TraceEnd, ECC_Visibility, Params))
+	{
+		// No surface within 50m: place an air ping on the original 30m sphere.
+		Hit = FHitResult();
+		Hit.Location = Origin + Direction * AirDistance;
+		Hit.ImpactPoint = Hit.Location;
+	}
+	return true;
+}
+
+void ATerPlayerController::ConfirmSugetPing()
+{
+	FHitResult Hit;
+	if (!GetSugetPingAimHit(Hit)) return;
+	FVector PingLocation = Hit.ImpactPoint;
+	FVector PingNormal = Hit.ImpactNormal;
+	UStaticMeshComponent* Structure = Cast<UStaticMeshComponent>(Hit.GetComponent());
+	if (Structure && Structure->GetCollisionObjectType() == ECC_WorldStatic && Hit.GetActor())
+	{
+		FVector Center;
+		FVector HalfExtent;
+		Hit.GetActor()->GetActorBounds(true, Center, HalfExtent);
+		// Bounds are in world space, so rotation and placed-instance scale are included.
+		constexpr float MaximumStructureHeight = 300.0f;
+		if (HalfExtent.Z > 0.0f && HalfExtent.Z * 2.0f <= MaximumStructureHeight)
+		{
+			// Keep the ping's horizontal position near the selected edge instead of moving to the center.
+			// A small inward offset avoids tracing exactly along a side-face boundary.
+			const FVector TopProbe = Hit.ImpactPoint - Hit.ImpactNormal.GetSafeNormal2D() * 1.0f;
+			const FVector TraceStart(TopProbe.X, TopProbe.Y, Center.Z + HalfExtent.Z + 10.0f);
+			const FVector TraceEnd(TopProbe.X, TopProbe.Y, Center.Z - HalfExtent.Z - 10.0f);
+			FHitResult TopHit;
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(SugetPingStructureTop), true);
+			if (Structure->LineTraceComponent(TopHit, TraceStart, TraceEnd, Params) && TopHit.ImpactNormal.Z > KINDA_SMALL_NUMBER)
+			{
+				PingLocation = TopHit.ImpactPoint;
+				PingNormal = FVector::UpVector;
+			}
+		}
+	}
+	if (ActiveSuget->MoveToPing(PingLocation, PingNormal, Hit.bBlockingHit))
+	{
+		EndSugetPingAim();
 	}
 }

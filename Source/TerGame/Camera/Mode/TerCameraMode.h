@@ -35,6 +35,8 @@ struct FTerCameraModeView
 	FRotator Rotation;
 	FRotator ControlRotation;
 	float FieldOfView;
+	/** True while an anchored camera contributes and movement should hold its previous yaw until input is released. */
+	bool bPreserveMovementReferenceYaw;
 };
 
 /**
@@ -125,6 +127,7 @@ public:
 	void PushCameraMode(TSubclassOf<UTerCameraMode> CameraModeClass);
 
 	bool EvaluateStack(float DeltaTime, FTerCameraModeView& OutCameraModeView);
+	void DeactivateAll();
 
 	/** Returns the existing instance of the given mode class, or null if it was never pushed. */
 	UTerCameraMode* FindCameraModeInstance(TSubclassOf<UTerCameraMode> CameraModeClass) const;

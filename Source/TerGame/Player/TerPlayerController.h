@@ -2,6 +2,7 @@
 
 #include "AbilitySystemInterface.h"
 #include "GameplayTagContainer.h"
+#include "Camera/TerCameraComponent.h"
 #include "ModularPlayerController.h"
 #include "TerPlayerController.generated.h"
 
@@ -11,6 +12,7 @@ class UTerInputConfig;
 class UTerTargetInfoWidget;
 class UUserWidget;
 class ATerSuget;
+class UTerSugetPingWidget;
 struct FInputActionValue;
 
 /**
@@ -39,6 +41,17 @@ public:
 
 	void RegisterActiveSuget(ATerSuget* Suget);
 	void UnregisterActiveSuget(ATerSuget* Suget);
+	float GetPlayerInactivitySeconds() const;
+	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
+	bool IsAimingSugetPing() const { return PingCameraRequest.IsValid(); }
+	bool GetSugetPingAimHit(FHitResult& Hit) const;
+
+	UFUNCTION(BlueprintCallable, Category="Ter|Companion")
+	bool OpenSugetCustomization();
+
+	/** Development console: SugetCustomize */
+	UFUNCTION(Exec)
+	void SugetCustomize();
 
 protected:
 	virtual void BeginPlay() override;
@@ -57,17 +70,33 @@ protected:
 	//~End of APlayerController interface
 
 	//~AController interface
+	virtual void SetPawn(APawn* InPawn) override;
 	virtual void OnPossess(APawn* InPawn) override;
 	virtual void OnUnPossess() override;
 	//~End of AController interface
 
 private:
+	void CloseSugetCustomization();
+	void BeginSugetPingAim();
+	void EndSugetPingAim();
+	void ConfirmSugetPing();
+	FTerCameraRequestHandle PingCameraRequest;
+	TWeakObjectPtr<UTerCameraComponent> PingCamera;
+	TSet<FKey> ConsumedPingKeys;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Companion|Ping")
+	TSubclassOf<UTerCameraMode> PingCameraModeClass;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerSugetPingWidget> SugetPingWidget;
+
 	/** Designer에서 구성한 락온 HUD 루트. 내용 위젯의 수명도 함께 유지합니다. */
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> LockOnHUDRoot;
 
 	void AddInputMappings();
 	void RemoveInputMappings();
+	void InitializePawnLookInput();
 
 	void Input_AbilityInputTagPressed(FGameplayTag InputTag);
 	void Input_AbilityInputTagReleased(FGameplayTag InputTag);
@@ -81,4 +110,7 @@ private:
 
 	UPROPERTY(Transient, BlueprintReadOnly, Category="Ter|Companion", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<ATerSuget> ActiveSuget;
+	double LastPlayerInputAt = 0.0;
+	TSet<FKey> HeldInputKeys;
+
 };

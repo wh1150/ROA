@@ -105,7 +105,17 @@ void ATerCompanion::Tick(float DeltaSeconds)
 		InterestSightCheckElapsed = 0.0f;
 		CheckPendingInterestSources();
 	}
-	EvaluateBehaviorRequests();
+	if (!UsesBehaviorStateTree())
+	{
+		EvaluateBehaviorRequests();
+	}
+	else
+	{
+		for (auto It = BehaviorRequests.CreateIterator(); It; ++It)
+		{
+			if (!IsBehaviorRequestValid(It.Value())) It.RemoveCurrent();
+		}
+	}
 }
 
 void ATerCompanion::SetCompanionLeader(AActor* NewLeader)
@@ -182,14 +192,22 @@ void ATerCompanion::HandleAwarenessBeginOverlap(UPrimitiveComponent* OverlappedC
 	PendingInterestSources.Add(OtherActor);
 }
 
+bool ATerCompanion::IsInterestSourceVisible(AActor* Actor) const
+{
+	if (!IsValid(Actor) || !GetWorld()) return false;
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(CompanionInterestSight), false, this);
+	if (AActor* Leader = GetCompanionLeader()) QueryParams.AddIgnoredActor(Leader);
+	// The interaction point may float above the chest; sight must reach its actual body.
+	const UPrimitiveComponent* Body = Cast<UPrimitiveComponent>(Actor->GetRootComponent());
+	const FVector SightTarget = Body ? Body->Bounds.Origin : Actor->GetActorLocation();
+	FHitResult Hit;
+	const bool bBlocked = GetWorld()->LineTraceSingleByChannel(
+		Hit, GetActorLocation(), SightTarget, ECC_Visibility, QueryParams);
+	return !bBlocked || Hit.GetActor() == Actor;
+}
+
 void ATerCompanion::CheckPendingInterestSources()
 {
-	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(CompanionInterestSight), false, this);
-	if (AActor* Leader = GetCompanionLeader())
-	{
-		QueryParams.AddIgnoredActor(Leader);
-	}
-
 	// Remove visible sources before dispatching callbacks so each overlap is discovered only once.
 	TArray<TWeakObjectPtr<AActor>> VisibleSources;
 	for (auto It = PendingInterestSources.CreateIterator(); It; ++It)
@@ -202,13 +220,7 @@ void ATerCompanion::CheckPendingInterestSources()
 			continue;
 		}
 
-		// The interaction point may float above the chest; sight must reach its actual body.
-		const UPrimitiveComponent* Body = Cast<UPrimitiveComponent>(Actor->GetRootComponent());
-		const FVector SightTarget = Body ? Body->Bounds.Origin : Actor->GetActorLocation();
-		FHitResult Hit;
-		const bool bBlocked = GetWorld()->LineTraceSingleByChannel(
-			Hit, GetActorLocation(), SightTarget, ECC_Visibility, QueryParams);
-		if (!bBlocked || Hit.GetActor() == Actor)
+		if (CanNoticeInterestSource() && IsInterestSourceVisible(Actor))
 		{
 			VisibleSources.Add(Actor);
 			It.RemoveCurrent();

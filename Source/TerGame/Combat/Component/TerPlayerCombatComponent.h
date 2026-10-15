@@ -64,6 +64,7 @@ protected:
 	float BrokenArmorRecoveryRatio = 0.25f;
 
 private:
+	void PlayDefenseCameraEffect(FGameplayTag EffectTag);
 	void OpenDodgeInvulnerabilityWindow();
 	void ScheduleArmorRecovery();
 	void BeginArmorRecovery();

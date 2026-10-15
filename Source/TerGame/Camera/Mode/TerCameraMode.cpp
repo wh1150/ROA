@@ -12,11 +12,14 @@ FTerCameraModeView::FTerCameraModeView()
 	, Rotation(ForceInit)
 	, ControlRotation(ForceInit)
 	, FieldOfView(TER_CAMERA_DEFAULT_FOV)
+	, bPreserveMovementReferenceYaw(false)
 {
 }
 
 void FTerCameraModeView::Blend(const FTerCameraModeView& Other, float OtherWeight)
 {
+	// Input policy follows the incoming mode from the start of the transition.
+	bPreserveMovementReferenceYaw = Other.bPreserveMovementReferenceYaw;
 	if (OtherWeight <= 0.0f)
 	{
 		return;
@@ -314,6 +317,19 @@ bool UTerCameraModeStack::EvaluateStack(float DeltaTime, FTerCameraModeView& Out
 	UpdateStack(DeltaTime);
 	BlendStack(OutCameraModeView);
 	return true;
+}
+
+void UTerCameraModeStack::DeactivateAll()
+{
+	for (UTerCameraMode* CameraMode : CameraModeStack)
+	{
+		if (CameraMode)
+		{
+			CameraMode->OnDeactivation();
+		}
+	}
+
+	CameraModeStack.Reset();
 }
 
 UTerCameraMode* UTerCameraModeStack::FindCameraModeInstance(TSubclassOf<UTerCameraMode> CameraModeClass) const
