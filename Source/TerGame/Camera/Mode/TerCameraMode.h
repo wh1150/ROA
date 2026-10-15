@@ -125,6 +125,7 @@ public:
 	void PushCameraMode(TSubclassOf<UTerCameraMode> CameraModeClass);
 
 	bool EvaluateStack(float DeltaTime, FTerCameraModeView& OutCameraModeView);
+	void DeactivateAll();
 
 	/** Returns the existing instance of the given mode class, or null if it was never pushed. */
 	UTerCameraMode* FindCameraModeInstance(TSubclassOf<UTerCameraMode> CameraModeClass) const;

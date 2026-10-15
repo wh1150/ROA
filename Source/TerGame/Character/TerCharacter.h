@@ -24,6 +24,12 @@ class UTerInteractionComponent;
 class UInputAction;
 struct FInputActionValue;
 
+namespace TerCharacterFacing
+{
+	/** Returns Character Mesh root-bone facing, or actor yaw when the pose is unavailable. */
+	TERGAME_API float GetVisibleFacingYaw(const ACharacter* Character);
+}
+
 /**
  * Ter player character. The PlayerState owns the Ability System Component;
  * this character becomes its avatar while possessed.
