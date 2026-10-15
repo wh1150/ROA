@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AIController.h"
+#include "Boss/TerBossPrepareMovement.h"
 #include "TerBossAIController.generated.h"
 
 class UStateTreeAIComponent;
@@ -48,6 +49,7 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category="Boss")
 	TObjectPtr<UBossPatternData> PendingPattern;
+	FBossMovementPlan PendingMovementPlan;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss")
 	FString DecisionReason;

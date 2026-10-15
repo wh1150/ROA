@@ -1,6 +1,7 @@
 #include "Boss/TerBossPatternSelectorComponent.h"
 
 #include "Boss/TerBossBaseCharacter.h"
+#include "Boss/TerBossAIController.h"
 #include "Boss/Ability/TerBossAttackAbility.h"
 #include "Boss/TerBossPatternData.h"
 #include "AbilitySystem/TerAbilitySystemComponent.h"
@@ -12,7 +13,7 @@ UBossPatternSelectorComponent::UBossPatternSelectorComponent()
 	PrimaryComponentTick.bCanEverTick = false;
 }
 
-float UBossPatternSelectorComponent::GetPatternWeight(const UBossPatternData* Pattern, float DistanceToTarget, EBossPatternPurpose Purpose) const
+float UBossPatternSelectorComponent::GetPatternWeight(const UBossPatternData* Pattern, float DistanceToTarget, EBossPatternPurpose Purpose, bool bCheckSpace) const
 {
 	const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetOwner());
 	UAbilitySystemComponent* ASC = Boss ? Boss->GetAbilitySystemComponent() : nullptr;
@@ -40,6 +41,17 @@ float UBossPatternSelectorComponent::GetPatternWeight(const UBossPatternData* Pa
 	{
 		return 0.0f;
 	}
+	if (bCheckSpace && Attack)
+	{
+		const ABossAIController* AI = Cast<ABossAIController>(Boss->GetController());
+		const AActor* Target = AI ? AI->TargetActor.Get() : nullptr;
+		if (const FSpatialFailure* Failure = SpatialFailures.Find(Pattern); Failure && IsValid(Target)
+			&& GetWorld()->GetTimeSeconds() < Failure->RetryAt
+			&& FVector::DistSquared2D(Boss->GetActorLocation(), Failure->BossLocation) < FMath::Square(150.0f)
+			&& FVector::DistSquared2D(Target->GetActorLocation(), Failure->TargetLocation) < FMath::Square(200.0f)) { return 0.0f; }
+		FString FailureReason;
+		if (!Attack->CanExecuteInSpace(Boss, Target, Pattern, FailureReason)) { return 0.0f; }
+	}
 
 	const float OutsideDistance = FMath::Max(
 		Pattern->IdealMinDistance - DistanceToTarget, DistanceToTarget - Pattern->IdealMaxDistance);
@@ -54,9 +66,19 @@ float UBossPatternSelectorComponent::GetPatternWeight(const UBossPatternData* Pa
 	return FMath::Max(0.0f, Pattern->BaseUtility + Pattern->DistanceUtility * DistanceScore) / (1.0f + Penalty);
 }
 
-bool UBossPatternSelectorComponent::IsPatternAvailable(const UBossPatternData* Pattern, float DistanceToTarget) const
+bool UBossPatternSelectorComponent::IsPatternAvailable(const UBossPatternData* Pattern, float DistanceToTarget, bool bCheckSpace) const
 {
-	return Pattern && GetPatternWeight(Pattern, DistanceToTarget, Pattern->Purpose) > 0.0f;
+	return Pattern && GetPatternWeight(Pattern, DistanceToTarget, Pattern->Purpose, bCheckSpace) > 0.0f;
+}
+
+void UBossPatternSelectorComponent::RecordSpatialFailure(const UBossPatternData* Pattern)
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	const ABossAIController* AI = Pawn ? Cast<ABossAIController>(Pawn->GetController()) : nullptr;
+	if (Pattern && AI && IsValid(AI->TargetActor))
+	{
+		SpatialFailures.Add(Pattern, { GetOwner()->GetActorLocation(), AI->TargetActor->GetActorLocation(), GetWorld()->GetTimeSeconds() + 1.0 });
+	}
 }
 
 UBossPatternData* UBossPatternSelectorComponent::SelectPattern(float DistanceToTarget, EBossPatternPurpose Purpose)

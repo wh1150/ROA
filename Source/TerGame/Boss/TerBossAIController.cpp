@@ -7,6 +7,7 @@
 #include "Boss/Data/TerBossBalanceData.h"
 #include "Components/StateTreeAIComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
 
 ABossAIController::ABossAIController()
 {
@@ -109,6 +110,7 @@ void ABossAIController::Tick(float DeltaSeconds)
 				if (UBossAttackAbility* Attack = Cast<UBossAttackAbility>(Spec.GetPrimaryInstance()))
 				{
 					Attack->UpdateWindupApproach(DeltaSeconds);
+					Attack->UpdateMovementSafety(DeltaSeconds);
 				}
 			}
 		}
@@ -147,6 +149,7 @@ void ABossAIController::TurnTowardsTarget(float DeltaSeconds)
 void ABossAIController::ClearPendingPattern(float RetryDelay)
 {
 	PendingPattern = nullptr;
+	PendingMovementPlan = FBossMovementPlan();
 	PendingSince = 0.0;
 	bPendingTurnDone = false;
 	DesiredAction = EBossAction::Inactive;
@@ -173,7 +176,10 @@ float ABossAIController::GetSpacingDistance(float Margin) const
 				if (!Pattern || Pattern->Purpose != EBossPatternPurpose::Attack) { continue; }
 				const float Distance = Pattern->bUseHardRange
 					? FMath::Clamp(Pattern->IdealMaxDistance, Pattern->HardMinDistance, Pattern->HardMaxDistance) : Pattern->IdealMaxDistance;
-				if (Boss->PatternSelector->IsPatternAvailable(Pattern, Distance)) { ReadyDistance = FMath::Max(ReadyDistance, Distance); }
+				if (Distance > 0.0f && Boss->PatternSelector->IsPatternAvailable(Pattern, Distance, false))
+				{
+					ReadyDistance = ReadyDistance > 0.0f ? FMath::Min(ReadyDistance, Distance) : Distance;
+				}
 			}
 		}
 		// 공통 접근 거리가 실제 공격 거리보다 커도 그 밖에서 멈춰 기다리지 않는다.
@@ -199,6 +205,12 @@ void ABossAIController::DecideNextAction(bool bForce)
 	}
 	// 선딜/타격/후딜 동안은 거리 변화로 다른 행동을 선택하지 않는다.
 	if (Boss->IsPatternActive()) { return; }
+	if (!Boss->GetCharacterMovement()->IsMovingOnGround())
+	{
+		ClearPendingPattern(DecisionInterval);
+		DecisionReason = TEXT("Waiting for landing before next pattern");
+		return;
+	}
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (Now < RetryDecisionAt || (!bForce && Now < NextDecisionAt)) { return; }
 	NextDecisionAt = Now + DecisionInterval;
@@ -233,6 +245,13 @@ void ABossAIController::DecideNextAction(bool bForce)
 		return;
 	}
 	const UBossAttackAbility* PendingAttack = Cast<UBossAttackAbility>(PendingPattern->AbilityClass->GetDefaultObject());
+	FString SpatialFailure;
+	if (PendingAttack && !PendingAttack->BuildMovementPlan(Boss, TargetActor, PendingPattern, PendingMovementPlan, SpatialFailure))
+	{
+		ClearPendingPattern(DecisionInterval);
+		DecisionReason = SpatialFailure;
+		return;
+	}
 	if (PendingPattern->Purpose == EBossPatternPurpose::Reposition)
 	{
 		DesiredAction = EBossAction::Reposition;

@@ -37,6 +37,18 @@ struct TERGAME_API FBossLeapParams
 	float AnimAirSpan = 0.0f;
 };
 
+// CDO에 런타임 상태를 쓰지 않는다. 예약한 보스와 실행 Ability가 각자 검증한 계획을 보관한다.
+struct TERGAME_API FBossMovementPlan
+{
+	int32 PrepareOptionIndex = INDEX_NONE;
+	bool bIndependentLeap = false;
+	bool bLegacyPreparation = false;
+	FVector Start = FVector::ZeroVector;
+	FVector Landing = FVector::ZeroVector;
+	FVector Direction = FVector::ZeroVector;
+	FBossLeapParams Leap;
+};
+
 namespace BossPrepareMovement
 {
 	TERGAME_API bool IsBackward(EBossPrepareMove Move);

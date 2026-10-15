@@ -25,8 +25,11 @@ public:
 
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
+	virtual void UpdateMovementSafety(float DeltaSeconds) override;
 
 protected:
+	virtual bool CanAttackFrom(const ABossBaseCharacter* Boss, const AActor* Target, const UBossPatternData* Pattern,
+		const FVector& Start) const override;
 	virtual bool CanTrackAttackTarget() const override;
 	virtual void HandleBossEvent(const FGameplayEventData& EventData) override;
 

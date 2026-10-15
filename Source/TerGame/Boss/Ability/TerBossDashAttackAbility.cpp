@@ -2,12 +2,31 @@
 
 #include "Boss/TerBossBaseCharacter.h"
 #include "Boss/TerBossGameplayTags.h"
+#include "Boss/TerBossMovementSafety.h"
 #include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
 #include "Animation/AnimMontage.h"
 #include "Curves/CurveFloat.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
 
+bool UBossDashAttackAbility::CanAttackFrom(const ABossBaseCharacter* Boss, const AActor* Target,
+	const UBossPatternData* Pattern, const FVector& Start) const
+{
+	return Super::CanAttackFrom(Boss, Target, Pattern, Start) && DashDistance > 0.0f && DashSpeed > 0.0f
+		&& BossMovementSafety::GroundPath(Boss, Start, Start + (Target->GetActorLocation() - Start).GetSafeNormal2D()
+			* (DashDistance + DashSpeed * SlideDuration * 0.3f));
+}
+
+void UBossDashAttackAbility::UpdateMovementSafety(float DeltaSeconds)
+{
+	Super::UpdateMovementSafety(DeltaSeconds);
+	const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
+	if (IsActive() && DashMovementTask && Boss && !BossMovementSafety::GroundPath(Boss, Boss->GetActorLocation(),
+		Boss->GetActorLocation() + DashDirection * (FMath::Max(DashSpeed, Boss->GetVelocity().Size2D()) * DeltaSeconds + 50.0f)))
+	{
+		FailSpatialMovement(TEXT("Dash corridor blocked during execution"));
+	}
+}
 bool UBossDashAttackAbility::CanTrackAttackTarget() const
 {
 	return DashDirection.IsNearlyZero() && Super::CanTrackAttackTarget();
@@ -19,6 +38,12 @@ void UBossDashAttackAbility::StartDash()
 	if (!Boss || AttackPhase == EBossAttackPhase::Preparation || AttackPhase == EBossAttackPhase::Recovery
 		|| !AttackMontage || AttackMontage->HasRootMotion() || DashDistance <= 0.0f || DashSpeed <= 0.0f) { return; }
 	StopDashMovement();
+	if (!BossMovementSafety::GroundPath(Boss, Boss->GetActorLocation(), Boss->GetActorLocation()
+		+ Boss->GetActorForwardVector() * (DashDistance + DashSpeed * SlideDuration * 0.3f)))
+	{
+		FailSpatialMovement(TEXT("Dash corridor changed before launch"));
+		return;
+	}
 	LockAttackDirection();
 	DashDirection = Boss->GetActorForwardVector().GetSafeNormal2D();
 	DashMovementTask = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(this, TEXT("BossDashMovement"),
@@ -71,7 +96,8 @@ void UBossDashAttackAbility::StopDashMovement(bool bStopVelocity)
 		DashMovementTask = nullptr;
 		if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo()); Boss && bStopVelocity)
 		{
-			Boss->GetCharacterMovement()->StopMovementImmediately();
+			UCharacterMovementComponent* Movement = Boss->GetCharacterMovement();
+			Movement->Velocity = FVector(0, 0, Movement->IsMovingOnGround() ? 0.0f : FMath::Min(0.0f, Movement->Velocity.Z));
 		}
 	}
 }
