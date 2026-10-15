@@ -6,6 +6,7 @@
 #include "TerArmorInfoViewModel.generated.h"
 
 struct FBossArmorEntryState;
+enum class EBossArmorType : uint8;
 class AActor;
 class UTerTargetInfoViewModel;
 
@@ -73,6 +74,11 @@ public:
     bool TryGetLeaderWorldLocation(FVector& OutLocation) const;
 
 private:
+    // --- 게임 장갑 타입을 HUD 쉴드 타입으로 변환하고 표시 순서를 계산한다.
+    static bool TryMapArmorType(EBossArmorType ArmorType, ETerArmorShieldType& OutShieldType);
+    static int32 GetRemainingArmor(const FBossArmorEntryState& State, EBossArmorType ArmorType);
+    static int32 GetShieldOrder(ETerArmorShieldType ShieldType);
+
     UPROPERTY(Transient)
     TWeakObjectPtr<UTerTargetInfoViewModel> TargetViewModel;
 };

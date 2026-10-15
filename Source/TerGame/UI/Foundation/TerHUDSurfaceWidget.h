@@ -89,10 +89,6 @@ public:
     UFUNCTION(BlueprintCallable, Category = "HUD|Effect")
     void ApplyEffectSettings();
 
-    // --- Designer 슬롯 배치를 그대로 사용하며, BP에서도 내용 위젯을 교체할 수 있다.
-    UFUNCTION(BlueprintCallable, Category = "HUD|Content")
-    void SetHUDContent(UWidget* Content);
-
     // --- HUDContent에 배치된 원본 내용 위젯.
     UFUNCTION(BlueprintPure, Category = "HUD|Content")
     UWidget* GetHUDContent() const;
