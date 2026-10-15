@@ -4,6 +4,7 @@
 #include "Camera/Mode/TerCameraMode.h"
 #include "Camera/Mode/TerCameraMode_Shoulder.h"
 #include "Camera/TerCameraTags.h"
+#include "Character/TerCharacter.h"
 #include "Curves/CurveFloat.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -11,6 +12,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Combat/TerCombatMessages.h"
 #include "Player/TerPlayerTags.h"
 
@@ -81,6 +83,14 @@ void UTerCameraComponent::BeginPlay()
 
 void UTerCameraComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (ATerCharacter* Character = Cast<ATerCharacter>(GetTargetActor()))
+	{
+		if (UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement())
+		{
+			Movement->SetFixedCameraMovementFacing(false);
+		}
+	}
+
 	if (CameraModeStack)
 	{
 		CameraModeStack->DeactivateAll();
@@ -286,6 +296,16 @@ void UTerCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desir
 	// Keep the controller in sync with the view so movement input stays camera relative.
 	if (PlayerController)
 	{
+		if (ATerCharacter* Character = Cast<ATerCharacter>(GetTargetActor()))
+		{
+			if (UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement())
+			{
+				Movement->UpdateMovementReferenceYaw(
+					CameraModeView.ControlRotation.Yaw,
+					CameraModeView.bPreserveMovementReferenceYaw);
+				Movement->SetFixedCameraMovementFacing(CameraModeView.bPreserveMovementReferenceYaw);
+			}
+		}
 		PlayerController->SetControlRotation(CameraModeView.ControlRotation);
 		LastControlRotation = PlayerController->GetControlRotation();
 	}

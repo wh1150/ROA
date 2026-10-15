@@ -6,6 +6,20 @@
 
 class AActor;
 
+UENUM(BlueprintType)
+enum class ETerFocusPlacementRule : uint8
+{
+	Orbit,
+	Anchor
+};
+
+UENUM(BlueprintType)
+enum class ETerFocusRotationRule : uint8
+{
+	LookAtTarget,
+	AnchorRotation
+};
+
 /** Selects how a Focus profile resolves the point that the camera orbits and looks at. */
 UENUM(BlueprintType)
 enum class ETerFocusPointSource : uint8
@@ -21,6 +35,12 @@ struct FTerFocusCameraProfile
 	GENERATED_BODY()
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus")
+	ETerFocusPlacementRule PlacementRule = ETerFocusPlacementRule::Orbit;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus", meta=(EditCondition="PlacementRule == ETerFocusPlacementRule::Anchor", EditConditionHides))
+	ETerFocusRotationRule RotationRule = ETerFocusRotationRule::LookAtTarget;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus")
 	ETerFocusPointSource FocusPointSource = ETerFocusPointSource::LocalOffset;
 
 	/** Socket on the target actor. Missing sockets fall back to TargetLocalOffset. */
@@ -32,14 +52,14 @@ struct FTerFocusCameraProfile
 	FVector TargetLocalOffset = FVector::ZeroVector;
 
 	/** Yaw of the target-to-camera orbit direction, relative to the target yaw captured for the request. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus", meta=(Units="deg"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus", meta=(EditCondition="PlacementRule == ETerFocusPlacementRule::Orbit", EditConditionHides, Units="deg"))
 	float OrbitYaw = 180.0f;
 
 	/** Pitch of the target-to-camera orbit direction. Positive values place the camera above the target. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus", meta=(UIMin="-89.9", UIMax="89.9", ClampMin="-89.9", ClampMax="89.9", Units="deg"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus", meta=(EditCondition="PlacementRule == ETerFocusPlacementRule::Orbit", EditConditionHides, UIMin="-89.9", UIMax="89.9", ClampMin="-89.9", ClampMax="89.9", Units="deg"))
 	float OrbitPitch = 0.0f;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus", meta=(ClampMin="0.0", Units="cm"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus", meta=(EditCondition="PlacementRule == ETerFocusPlacementRule::Orbit", EditConditionHides, ClampMin="0.0", Units="cm"))
 	float OrbitDistance = 300.0f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Focus", meta=(UIMin="5.0", UIMax="170", ClampMin="5.0", ClampMax="170.0"))
@@ -100,6 +120,7 @@ private:
 		None,
 		Initialized,
 		TargetChanged,
+		AnchorChanged,
 		RequestIdChanged
 	};
 
@@ -136,4 +157,7 @@ private:
 
 	FVector LaggedSocketWorldLocation = FVector::ZeroVector;
 	bool bSocketLagInitialized = false;
+	ETerFocusPlacementRule BlendFromPlacementRule = ETerFocusPlacementRule::Orbit;
+	FVector BlendFromCameraLocation = FVector::ZeroVector;
+	FRotator BlendFromCameraRotation = FRotator::ZeroRotator;
 };

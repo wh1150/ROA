@@ -175,7 +175,7 @@ void ATerCharacter::Input_Move(const FInputActionValue& Value)
 		return;
 	}
 	const FVector2D Input = GetTerCharacterMovement()->GetMovementInputScaleValue(Value.Get<FVector2D>());
-	const FRotator YawRotation(0.0, GetControlRotation().Yaw, 0.0);
+	const FRotator YawRotation(0.0, GetTerCharacterMovement()->GetMovementReferenceYaw(), 0.0);
 	AddMovementInput(FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y), Input.X);
 	AddMovementInput(FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X), Input.Y);
 }

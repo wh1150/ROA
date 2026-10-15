@@ -58,6 +58,9 @@ void UTerCameraMode_Focus::UpdateView(float DeltaTime)
 	{
 		ActiveProfileTag = RequestContext.ProfileTag;
 		BlendFromProfile = CurrentProfile;
+		BlendFromPlacementRule = CurrentProfile.PlacementRule;
+		BlendFromCameraLocation = View.Location;
+		BlendFromCameraRotation = View.Rotation;
 		if (bRequestChanged)
 		{
 			const float PreviousAbsoluteOrbitYaw = PreviousCapturedTargetYaw + CurrentProfile.OrbitYaw;
@@ -99,7 +102,17 @@ void UTerCameraMode_Focus::UpdateView(float DeltaTime)
 		FMath::Clamp(CurrentProfile.OrbitPitch, -89.9f, 89.9f),
 		CapturedTargetYaw + CurrentProfile.OrbitYaw,
 		0.0f);
-	const FVector DesiredLocation = CurrentFocusPoint + OrbitRotation.Vector() * FMath::Max(0.0f, CurrentProfile.OrbitDistance);
+	const AActor* AnchorActor = RequestContext.AnchorActor.Get();
+	const bool bUseAnchor = CurrentProfile.PlacementRule == ETerFocusPlacementRule::Anchor && AnchorActor;
+	FVector AnchorLocation = FVector::ZeroVector;
+	FRotator AnchorRotation = FRotator::ZeroRotator;
+	if (bUseAnchor)
+	{
+		AnchorActor->GetActorEyesViewPoint(AnchorLocation, AnchorRotation);
+	}
+	const FVector DesiredLocation = bUseAnchor
+		? AnchorLocation
+		: CurrentFocusPoint + OrbitRotation.Vector() * FMath::Max(0.0f, CurrentProfile.OrbitDistance);
 	const FVector ResolvedLocation = ResolveCameraCollision(
 		CurrentFocusPoint,
 		DesiredLocation,
@@ -109,11 +122,28 @@ void UTerCameraMode_Focus::UpdateView(float DeltaTime)
 		CollisionRecoveryInterpSpeed,
 		FocusTarget);
 
-	const FVector LookDirection = CurrentFocusPoint - ResolvedLocation;
-	View.Location = ResolvedLocation;
-	View.Rotation = LookDirection.IsNearlyZero() ? (-OrbitRotation.Vector()).Rotation() : LookDirection.Rotation();
-	View.ControlRotation = CapturedControlRotation;
+	const bool bBlendAnchoredPlacement = ProfileBlendAlpha < 1.0f &&
+		(BlendFromPlacementRule == ETerFocusPlacementRule::Anchor || TargetProfile.PlacementRule == ETerFocusPlacementRule::Anchor);
+	const float ProfileBlendWeight = FMath::InterpEaseInOut(0.0f, 1.0f, ProfileBlendAlpha, 2.0f);
+	View.Location = bBlendAnchoredPlacement
+		? FMath::Lerp(BlendFromCameraLocation, ResolvedLocation, ProfileBlendWeight)
+		: ResolvedLocation;
+
+	const FVector LookDirection = CurrentFocusPoint - View.Location;
+	FRotator DesiredRotation = bUseAnchor && CurrentProfile.RotationRule == ETerFocusRotationRule::AnchorRotation
+		? AnchorRotation
+		: (LookDirection.IsNearlyZero() ? (-OrbitRotation.Vector()).Rotation() : LookDirection.Rotation());
+	if (bBlendAnchoredPlacement)
+	{
+		const FRotator RotationDelta = (DesiredRotation - BlendFromCameraRotation).GetNormalized();
+		DesiredRotation = BlendFromCameraRotation + RotationDelta * ProfileBlendWeight;
+	}
+
+	View.Rotation = DesiredRotation;
+	View.ControlRotation = bUseAnchor ? FRotator(0.0f, DesiredRotation.Yaw, 0.0f) : CapturedControlRotation;
 	View.FieldOfView = CurrentProfile.FieldOfView;
+	View.bPreserveMovementReferenceYaw = bUseAnchor ||
+		(ProfileBlendAlpha < 1.0f && BlendFromPlacementRule == ETerFocusPlacementRule::Anchor);
 }
 
 UTerCameraMode_Focus::ERequestContextChange UTerCameraMode_Focus::UpdateRequestContext()
@@ -138,6 +168,7 @@ UTerCameraMode_Focus::ERequestContextChange UTerCameraMode_Focus::UpdateRequestC
 
 	const bool bRequestIdChanged = !bRequestContextInitialized || WinningRequest->Id != RequestContext.Id;
 	const bool bTargetChanged = bRequestContextInitialized && WinningRequest->TargetActor != RequestContext.TargetActor;
+	const bool bAnchorChanged = bRequestContextInitialized && WinningRequest->AnchorActor != RequestContext.AnchorActor;
 	bRequestContextInitialized = true;
 	RequestContext.Id = WinningRequest->Id;
 	RequestContext.ProfileTag = WinningRequest->ProfileTag;
@@ -163,7 +194,12 @@ UTerCameraMode_Focus::ERequestContextChange UTerCameraMode_Focus::UpdateRequestC
 		return ERequestContextChange::RequestIdChanged;
 	}
 
-	return bTargetChanged ? ERequestContextChange::TargetChanged : ERequestContextChange::None;
+	if (bTargetChanged)
+	{
+		return ERequestContextChange::TargetChanged;
+	}
+
+	return bAnchorChanged ? ERequestContextChange::AnchorChanged : ERequestContextChange::None;
 }
 
 AActor* UTerCameraMode_Focus::ResolveFocusTarget() const

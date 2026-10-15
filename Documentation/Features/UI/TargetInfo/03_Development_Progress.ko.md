@@ -1085,3 +1085,74 @@ PIE 종료에서 이전과 같은 PlayLevel.cpp:553 assertion(TransBuffer → Ar
 Narsha 읽기 검사로 실제 WBP의 ScanInfoFadeCurve=C_EaseInOut과 끝 구간 샘플, 이미지/보더 스위치 true를 확인했다. 이진 블링크 전환 경계를 완화하고 전체 시간 안에 최종 페이드를 추가했다. BP 속성 2개와 툴팁을 노출했다. TextReveal에 재점등/소등 경계 밝기, 평탄 커브의 종료 직전 알파, 기존 시간 보존, BP로 기존 즉시 전환 복원 테스트를 추가했다.
 
 검증: ScanInfoSoftEnd-build.log Succeeded. ScanInfoSoftEnd-tests.log TargetInfo 자동화 테스트 6개 모두 Success. 점멸 경계 알파 완화, 평탄 커브에서도 종료 직전 알파 0.001 미만, 기존 전체 길이 및 BP 0값 복원 동작 검증 통과. diff --check 통과. 실제 WBP 커브는 읽기 확인했으며 수정 후 PIE 화면 비교는 미실행. HUDTest 에디터를 다시 실행한다.
+# 2026-10-15 — HealthPercent 추가
+
+구현: HealthPercent(0~1) FieldNotify 추가, SetHealth에서 계산.
+기존 ViewModel 자동화 테스트에 GAS Health 변경/MaxHealth 변경/ASC 없는 대상의 비율 검증 추가.
+검증: TerGameEditor 빌드 성공(TargetHealthPercent-build.log), Ter.UI.TargetInfo.ViewModel
+자동화 테스트 성공·종료 코드 0(TargetHealthPercent-tests.log). 실제 Widget BP 바인딩은 변경하지 않았다.
+
+## 2026-10-15 — HUD 레이아웃 BP 이관
+
+구현 완료:
+
+- 네이티브 아머 기본 트리/SizeBox 아이콘 생성 및 세로·가로 재부모화 제거.
+- 사용자가 정리한 ArmorInfoLayout 안의 Ver/Hor 계층을 유지하고 데이터·이벤트 연결.
+- 스캔 패널을 TargetInfoHUD에 사전 배치하고 네이티브 슬롯 덮어쓰기 제거.
+- ArmorInfoHUDSurface의 HUDContent를 새 Layout으로 교체.
+- 아이콘 크기·간격을 BP로 이동, 기존 동작 설정은 바깥 Layout으로 이전.
+
+검증 진행:
+
+- TerGameEditor C++ 빌드 성공. 테스트 픽스처의 추상 UserWidget 생성 문제를 수정하여 재빌드 중.
+- 관련 WBP 9개 컴파일 성공(error_count=0).
+- HUDTest PIE: 실제 락온 완료, 사전 배치 스캔 패널 및 텍스트 3개 바인딩 확인.
+- PIE 임시 TEST 모델로 BP 쉴드 엔트리 3개 생성 및 실제 ArmorVM 연결 확인.
+- 초기 TargetInfo 회귀 테스트 7개 중 6개 성공. ArmorDocking은 테스트 픽스처 ensure로 실패하여 수정.
+- 최종 재빌드/자동화 결과는 아래에 추가한다. 실제 게임의 모든 해상도/전환 화면 비교는 미완료.
+
+최종 검증: `HUDLayoutToBP-build.log` Succeeded. 독립 UnrealEditor-Cmd 실행의
+`HUDLayoutToBP-tests.log`에서 TargetInfo 테스트 7개 모두 Success, 종료 코드 0.
+ArmorDocking은 실제 사용자 Layout/Ver/Hor/아이콘 WBP를 로드하여 BP 엔트리 생성,
+부모 관계·아이콘 크기·복호화 시계 보존과 가로 전환/복귀를 검증했다.
+`git diff --check` 통과. PIE TEST 모델은 세션에서만 주입했으며 저장하지 않았다.
+
+## 2026-10-15 — Target HP Percent 연결 복구
+
+- 완료: HP WBP의 Manual MVVM에 실제 락온 TargetVM을 전달하도록 부모 WBP 이벤트 연결.
+- 검증: HP/TargetInfo/Surface BP 컴파일·저장 성공. C++ 변경이 없어 재빌드는 수행하지 않았다.
+- PIE 최초 락온의 실제 체력 10000/10000, VM 비율 1.0, ProgressBar Percent 1.0 확인.
+- 플레이 중 실제 피격 이후 Health=3700, MaxHealth=10000, HealthPercent=0.37,
+  ProgressBar.Percent=0.37 및 MVVM 소스와 현재 락온 모델의 동일 경로 확인.
+- 결과: Saved/Logs/TargetHealthBPBinding-checks.json. 임의 체력 주입 없이 실제 GAS 값을 읽었다.
+- 미검증: 타겟 교체·해제의 별도 실행 검증. 이벤트는 교체 모델과 null을 동일 setter에 전달한다.
+
+## 2026-10-15 — TargetInfo/ArmorInfo 코드 정리
+
+구현 완료: 전환 래퍼 통합, 가로 자식 캐시, 중복 캐시 대입 제거, 목록 메모리 예약,
+스캔 바인딩 함수명 정정, HealthPercent 계산 원천 통일, 헤더 기능별 선언 정리.
+같은 WBP 재표시 시 구독 복구 누락을 수정하고 ArmorDocking에 회귀 검증을 추가했다.
+BP 자산·공개 BP API·애니메이션 파라미터는 수정하지 않았다. 기존 staged 변경은 유지했다.
+빌드/자동화 검증 결과는 아래에 기록한다.
+
+검증 완료: TargetHUDCleanup-build.log Succeeded. TargetHUDCleanup-tests.log의 TargetInfo
+자동화 테스트 7개 모두 Success, 종료 코드 0. 실제 Layout WBP의 도킹·복귀·부모 관계 보존과
+재표시 후 이름 변경 통지를 포함한다. git diff --check 통과. 이번 정리에서는 PIE 시각 비교를
+추가 수행하지 않았으며, 작업 시작 시 닫혀 있던 대화형 에디터는 실행하지 않았다.
+
+## 2026-10-15 — 클래스 private 보조 함수 이관
+
+PlayerCombat의 익명 네임스페이스와 ArmorInfo의 Private 네임스페이스를 제거했다.
+보조 함수·상수를 각 클래스의 private static 멤버로 이관했으며, 관련 영역에 남은
+네임스페이스는 공유 GameplayTag 선언뿐이다. 빌드/회귀 검증 결과는 아래에 기록한다.
+
+검증: ViewModelPrivateHelpers-build.log Succeeded. ViewModelPrivateHelpers-tests.log에서
+PlayerCombat 1개와 TargetInfo 7개, 총 8개 테스트 모두 Success 및 종료 코드 0 확인.
+관련 ViewModel의 네임스페이스 제거와 클래스 private 선언·정의 일치를 검색으로 확인했다.
+
+## 2026-10-15 — ArmorInfoHUDSurface의 오래된 HUDInfo GUID 복구
+
+스크린샷의 SeenVariableNames Ensure를 엔진 컴파일러 코드와 대조했다. 해당 자산을 백업하고
+컴파일러가 정리한 GUID 메타데이터를 강제 저장했다. 재로드 성공, 재컴파일 error_count=0,
+복구/재로드 구간의 GUID Ensure 0건 확인. HUDInfoLayout NamedSlot 연결은 유지했다.
+기존 Message Log 항목은 과거 기록이므로 자동 삭제하지 않았다. C++ 재빌드와 PIE는 수행하지 않았다.
