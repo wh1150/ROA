@@ -1,4 +1,5 @@
 #include "Misc/AutomationTest.h"
+#include "CommonTextBlock.h"
 #include "Components/ProgressBar.h"
 #include "Components/Border.h"
 #include "Components/Image.h"
@@ -581,6 +582,33 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     Widget->UpdateTextReveal(0.0f);
     TestEqual(TEXT("Restart uses the updated scramble alphabet"),
         First->GetText().ToString(), TEXT("ZZZZZ"));
+
+    // CommonUI 스타일 전환 뒤에도 SetText 기반 복호화는 유지한다. 스타일 래퍼의 내부
+    // Slate 타입에는 의존하지 않고 원본 CommonTextBlock을 표시한다.
+    UTerArmorInfoWidget* StyledHUD = NewObject<UTerArmorInfoWidget>();
+    UVerticalBox* StyledRoot = NewObject<UVerticalBox>(StyledHUD);
+    UCommonTextBlock* StyledText = NewObject<UCommonTextBlock>(StyledHUD);
+    StyledText->SetStyle(LoadClass<UCommonTextStyle>(nullptr,
+        TEXT("/Game/Ter/UI/Style/CTS_BodySmall.CTS_BodySmall_C")));
+    StyledRoot->AddChildToVerticalBox(StyledText);
+    StyledHUD->InfoPanel = StyledRoot;
+    StyledHUD->InfoRevealPhase = UTerTargetInfoWidget::EInfoRevealPhase::Complete;
+    StyledHUD->bTargetInfoEnabled = true;
+    StyledHUD->TextRevealDuration = 1.0f;
+    StyledHUD->TextAppearBlinkDuration = 0.0f;
+    StyledHUD->TextCompleteBlinkDuration = 0.0f;
+    StyledHUD->TextAppearGlyphDelay = 0.0f;
+    StyledHUD->TextScrambleCharacters = TEXT("X");
+    const TSharedRef<SWidget> StyledSlate = StyledRoot->TakeWidget();
+    StyledHUD->SetInfoText(StyledText, FText::FromString(TEXT("ENEMY")), 0);
+    StyledHUD->TextLines.Last().RevealSeed = 0;
+    StyledHUD->UpdateTextReveal(0.0f);
+    TestEqual(TEXT("CommonTextBlock starts with scrambled text"),
+        StyledText->GetText().ToString(), TEXT("XXXXX"));
+    TestFalse(TEXT("CommonTextBlock avoids the UTextBlock-specific glyph paint path"),
+        StyledHUD->TextLines.Last().GlyphLayout.IsValid());
+    TestEqual(TEXT("CommonTextBlock remains visible during reveal"),
+        StyledText->GetRenderOpacity(), 1.0f);
     return true;
 }
 #endif

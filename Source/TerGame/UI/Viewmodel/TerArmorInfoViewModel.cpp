@@ -1,4 +1,4 @@
-#include "UI/TargetInfo/TerArmorInfoViewModel.h"
+#include "UI/Viewmodel/TerArmorInfoViewModel.h"
 
 #include "UI/TargetInfo/TerTargetInfoComponent.h"
 

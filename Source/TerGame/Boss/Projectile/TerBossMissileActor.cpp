@@ -3,8 +3,13 @@
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/DecalComponent.h"
+#include "Curves/CurveVector.h"
 #include "Kismet/GameplayStatics.h"
 #include "Physics/TerPhysics.h"
+#include "AbilitySystemBlueprintLibrary.h"
+#include "AbilitySystemComponent.h"
+#include "Combat/Damage/TerCombatHitDispatcher.h"
+#include "Engine/World.h"
 
 ABossMissileActor::ABossMissileActor()
 {
@@ -73,7 +78,16 @@ void ABossMissileActor::Tick(float DeltaSeconds)
 	// 초반 진행을 늦추고 후반을 빠르게 한다. 포물선의 정점도 비행 후반으로 이동한다.
 	const float Progress = Time * Time;
 	FVector Position = FMath::Lerp(StartLocation, TargetLocation, Progress);
-	Position.Z += 4.0f * ArcHeight * Progress * (1.0f - Progress);
+	if (FlightPathCurve)
+	{
+		const FVector Shape = FlightPathCurve->GetVectorValue(Progress);
+		const FVector Forward = (TargetLocation - StartLocation).GetSafeNormal2D();
+		const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
+		Position = FMath::Lerp(StartLocation, TargetLocation, Shape.X)
+			+ Right * (Shape.Y * ArcHeight) + FVector::UpVector * (Shape.Z * ArcHeight);
+		if (Time >= 1.0f) { Position = TargetLocation; }
+	}
+	else { Position.Z += 4.0f * ArcHeight * Progress * (1.0f - Progress); }
 	const FVector Direction = Position - GetActorLocation();
 	FHitResult Hit;
 	SetActorLocationAndRotation(Position, Direction.IsNearlyZero() ? GetActorRotation() : Direction.Rotation(), true, &Hit);
@@ -100,6 +114,36 @@ void ABossMissileActor::Impact(const FHitResult& Hit)
 	SetActorTickEnabled(false);
 	Collision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	ClearImpactIndicator();
+	ApplyExplosionDamage(Hit.ImpactPoint);
 	OnImpact(Hit);
 	Destroy();
+}
+
+void ABossMissileActor::ApplyExplosionDamage(const FVector& Origin)
+{
+	if (!HasAuthority() || !FMath::IsFinite(ExplosionRadius) || ExplosionRadius <= 0.0f) { return; }
+	UAbilitySystemComponent* SourceASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(GetOwner());
+	if (!IsValid(SourceASC)) { return; }
+	TArray<FHitResult> Hits;
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(BossMissileExplosion), false, this);
+	QueryParams.AddIgnoredActor(GetOwner());
+	GetWorld()->SweepMultiByProfile(Hits, Origin, Origin, FQuat::Identity,
+		TEXT("EnemyAttack"), FCollisionShape::MakeSphere(ExplosionRadius), QueryParams);
+	TSet<AActor*> HitActors;
+	for (const FHitResult& Hit : Hits)
+	{
+		AActor* Target = Hit.GetActor();
+		if (!IsValid(Target) || Target == GetOwner() || Target == this || HitActors.Contains(Target)) { continue; }
+		HitActors.Add(Target);
+		FTerCombatHitDispatchParams Params;
+		Params.SourceAbilitySystem = SourceASC;
+		Params.Target = Target;
+		Params.HitResult = Hit;
+		Params.HitId = TEXT("MissileExplosion");
+		Params.AttackDirection = Target->GetActorLocation() - Origin;
+		Params.bCanBeGuarded = false;
+		Params.FixedDamage = ExplosionDamage;
+		Params.PoiseDamage = ExplosionPoiseDamage;
+		FTerCombatHitDispatcher::Dispatch(Params);
+	}
 }

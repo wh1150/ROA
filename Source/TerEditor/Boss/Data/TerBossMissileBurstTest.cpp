@@ -37,12 +37,16 @@ public:
 	{
 		UAbilitySystemComponent* ASC = Boss->GetAbilitySystemComponent();
 		UBossMissileBurstAbility* Ability = CastChecked<UBossMissileBurstAbility>(ASC->FindAbilitySpecFromHandle(Handle)->GetPrimaryInstance());
+		AActor* Target = CastChecked<ABossAIController>(Boss->GetController())->TargetActor;
 		if (Frames == 0)
 		{
 			Ability->MissileCount = Counts[Trial];
+			Ability->bTrackTargetPerVolley = Trial % 2 == 1;
+			Target->SetActorLocation(FVector(250, 0, 0));
 			if (!Test->TestTrue(TEXT("Valid missile montage activates"), Boss->ActivatePattern(Pattern, Handle))) { return Finish(); }
 			Test->TestEqual(TEXT("Reactivation resets the fired count"), Ability->FiredMissileCount, 0);
 		}
+		if (PreviousCount > 0) { Target->SetActorLocation(FVector(250, Frames * 5.0f, 0)); }
 		World->Tick(LEVELTICK_All, 0.025f);
 		++Frames;
 		const int32 Delta = Ability->FiredMissileCount - PreviousCount;
@@ -52,6 +56,8 @@ public:
 				FMath::Min(2, Counts[Trial] - PreviousCount));
 			++VolleyCount;
 			PreviousCount = Ability->FiredMissileCount;
+			const FVector ExpectedCenter = Ability->bTrackTargetPerVolley ? Target->GetActorLocation() : FVector(250, 0, 0);
+			Test->TestTrue(TEXT("Tracking refreshes at each volley; fixed mode preserves Commit"), Ability->ImpactCenter.Equals(ExpectedCenter, 1.0f));
 			int32 SpawnedCount = 0;
 			for (TActorIterator<ABossMissileActor> It(World); It; ++It)
 			{
@@ -76,7 +82,10 @@ public:
 		Test->TestFalse(TEXT("Normal completion is not cancellation"), Boss->WasLastPatternCancelled());
 		Test->TestEqual(TEXT("Requested count is exact, including a partial final set"), Ability->FiredMissileCount, Counts[Trial]);
 		Test->TestEqual(TEXT("The requested volleys cross the Fire loops"), VolleyCount, FMath::DivideAndRoundUp(Counts[Trial], 2));
-		Test->TestTrue(TEXT("Commit captures the target location"), Ability->ImpactCenter.Equals(FVector(250, 0, 0), 1.0f));
+		if (!Ability->bTrackTargetPerVolley)
+		{
+			Test->TestTrue(TEXT("Fixed mode keeps the committed position despite target movement"), Ability->ImpactCenter.Equals(FVector(250, 0, 0), 1.0f));
+		}
 		if (++Trial < UE_ARRAY_COUNT(Counts))
 		{
 			Frames = 0;

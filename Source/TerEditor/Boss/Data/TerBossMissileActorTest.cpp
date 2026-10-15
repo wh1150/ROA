@@ -5,6 +5,7 @@
 #include "Components/BoxComponent.h"
 #include "Components/DecalComponent.h"
 #include "Materials/MaterialInterface.h"
+#include "Curves/CurveVector.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 
@@ -78,6 +79,23 @@ bool FBossMissileActorTest::RunTest(const FString& Parameters)
 	Removed->Destroy();
 	TestTrue(TEXT("Removing a missile early leaves no indicator"), Removed->ImpactIndicator == nullptr
 		&& RemovedIndicator && !RemovedIndicator->IsRegistered());
+	ABossMissileActor* Curved = World->SpawnActor<ABossMissileActor>(FVector(-500, -500, 100), FRotator::ZeroRotator);
+	Curved->FlightPathCurve = LoadObject<UCurveVector>(nullptr,
+		TEXT("/Game/Ter/Boss/Crunch/Projectile/CV_Crunch_MissileFlight.CV_Crunch_MissileFlight"));
+	TestNotNull(TEXT("The authored flight curve exists"), Curved->FlightPathCurve.Get());
+	Curved->Launch(FVector(500, -500, 0));
+	Curved->Tick(0.3f);
+	TestTrue(TEXT("The custom path initially rises almost vertically"),
+		Curved->GetActorLocation().Z > 200 && Curved->GetActorLocation().X < -480);
+	Curved->Tick(0.3f);
+	TestTrue(TEXT("The custom path crests near the launch side"),
+		Curved->GetActorLocation().Z > 650 && Curved->GetActorLocation().X < -350);
+	Curved->Tick(0.3f);
+	TestTrue(TEXT("The custom path turns toward its target while descending"),
+		Curved->GetActorLocation().Z < 650 && Curved->GetActorLocation().X > -100);
+	Curved->Tick(0.3f);
+	TestTrue(TEXT("The custom path still impacts its fixed ground target"), Curved->bHasImpacted
+		&& FMath::Abs(Curved->GetActorLocation().X - 500) < 25 && Curved->GetActorLocation().Z >= 7);
 	World->EndPlay(EEndPlayReason::Quit);
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);

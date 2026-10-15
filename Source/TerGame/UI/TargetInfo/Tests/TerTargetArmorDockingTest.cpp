@@ -2,14 +2,17 @@
 #include "UI/TargetInfo/TerArmorInfoWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/Spacer.h"
+#include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Curves/CurveFloat.h"
-#include "UI/TargetInfo/TerArmorInfoViewModel.h"
+#include "UI/Viewmodel/TerArmorInfoViewModel.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerTargetArmorDockingTest, "Ter.UI.TargetInfo.ArmorDocking",
@@ -65,6 +68,16 @@ bool FTerTargetArmorDockingTest::RunTest(const FString& Parameters)
         Armor->CompactRow->GetChildAt(0) == Armor->ArmorName);
     TestTrue(TEXT("Shield row identity is preserved"),
         Armor->CompactRow->GetChildAt(1) == Armor->ShieldRow);
+    const UHorizontalBoxSlot* CompactNameSlot =
+        CastChecked<UHorizontalBoxSlot>(Armor->ArmorName->Slot);
+    const UHorizontalBoxSlot* CompactShieldSlot =
+        CastChecked<UHorizontalBoxSlot>(Armor->ShieldRow->Slot);
+    TestEqual(TEXT("Compact name keeps desired width"),
+        CompactNameSlot->GetSize().SizeRule.GetValue(), ESlateSizeRule::Automatic);
+    TestEqual(TEXT("Compact shields keep desired width"),
+        CompactShieldSlot->GetSize().SizeRule.GetValue(), ESlateSizeRule::Automatic);
+    TestEqual(TEXT("Compact shields are vertically centered"),
+        CompactShieldSlot->GetVerticalAlignment(), VAlign_Center);
 
     UCurveFloat* Curve = NewObject<UCurveFloat>();
     Curve->FloatCurve.AddKey(0.0f, 0.0f);
@@ -131,6 +144,18 @@ bool FTerTargetArmorDockingTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Broken shield state survives layout switching"), Shield->DissolveAmount, 0.1f);
     TestTrue(TEXT("The same shield model feeds the horizontal icons"),
         Armor->ShieldVisuals[0].Model == Shield);
+    USizeBox* ShieldSize = CastChecked<USizeBox>(Armor->ShieldVisuals[0].Image->GetParent());
+    const UHorizontalBoxSlot* ShieldIconSlot = CastChecked<UHorizontalBoxSlot>(ShieldSize->Slot);
+    TestEqual(TEXT("Shield icon slot keeps its requested width"),
+        ShieldIconSlot->GetSize().SizeRule.GetValue(), ESlateSizeRule::Automatic);
+    TestEqual(TEXT("Shield icon is horizontally centered without stretching"),
+        ShieldIconSlot->GetHorizontalAlignment(), HAlign_Center);
+    TestEqual(TEXT("Shield icon is vertically centered without stretching"),
+        ShieldIconSlot->GetVerticalAlignment(), VAlign_Center);
+    TestEqual(TEXT("Shield width override matches the selected layout"),
+        ShieldSize->GetWidthOverride(), static_cast<float>(Horizontal->ShieldIconSize.X));
+    TestEqual(TEXT("Shield height override matches the selected layout"),
+        ShieldSize->GetHeightOverride(), static_cast<float>(Horizontal->ShieldIconSize.Y));
     TestEqual(TEXT("Horizontal designer name width is preserved"),
         Horizontal->ArmorName->GetMinDesiredWidth(), 60.0f);
     TestTrue(TEXT("Designer vertical layout can be restored"), Armor->SetCompactLayout(false));

@@ -13,6 +13,7 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(Input_InteractionWheel, "Ter.Player.Input.InteractionWheel");
 	UE_DEFINE_GAMEPLAY_TAG(Input_QuickBarSlot1, "Ter.Player.Input.QuickBarSlot1");
 	UE_DEFINE_GAMEPLAY_TAG(Input_QuickBarSlot2, "Ter.Player.Input.QuickBarSlot2");
+	UE_DEFINE_GAMEPLAY_TAG(Input_UI_Inventory, "Ter.Player.Input.UI.Inventory");
 
 	UE_DEFINE_GAMEPLAY_TAG(Message_CombatState, "Ter.Player.Message.CombatState");
 	
@@ -42,6 +43,8 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(Phase_Attack_CanDash, "Ter.Player.Phase.Attack.CanDash");
 	
 	UE_DEFINE_GAMEPLAY_TAG(Message_Player_ActionStateChanged, "Ter.Player.Message.ActionStateChanged");
+	UE_DEFINE_GAMEPLAY_TAG(Message_Player_AttackStarted, "Ter.Player.Message.AttackStarted");
+	UE_DEFINE_GAMEPLAY_TAG(Message_Player_AttackTiming, "Ter.Player.Message.AttackTiming");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Interaction_PromptChanged, "Ter.Interaction.Message.PromptChanged");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Interaction_Apply, "Ter.Interaction.Event.Apply");
 }
