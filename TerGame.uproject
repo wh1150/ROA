@@ -33,6 +33,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "ChaosVehiclesPlugin",
+			"Enabled": true
+		},
+		{
 			"Name": "StateTree",
 			"Enabled": true
 		},
@@ -165,6 +169,10 @@
 		},
 		{
 			"Name": "CurveExpression",
+			"Enabled": true
+		},
+		{
+			"Name": "NiagaraFluids",
 			"Enabled": true
 		}
 	]

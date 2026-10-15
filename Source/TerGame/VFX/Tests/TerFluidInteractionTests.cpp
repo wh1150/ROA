@@ -1,0 +1,80 @@
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#include "VFX/TerFluidInteractionProfile.h"
+#include "Curves/CurveFloat.h"
+#include "VFX/TerFluidInteractionSubsystem.h"
+#include "VFX/TerFluidInteractionReceiverComponent.h"
+#include "VFX/TerFluidInteractionComponent.h"
+#include "NiagaraDataChannelAsset.h"
+#include "Engine/World.h"
+#include "Engine/Engine.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerFluidRecoveryTest, "Ter.VFX.FluidInteraction.Recovery", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerFluidRecoveryTest::RunTest(const FString& Parameters)
+{
+	auto* Profile = NewObject<UTerFluidInteractionProfile>();
+	float Previous = 0;
+	for (int32 I = 0; I <= 100; ++I)
+	{
+		const float Recovery = Profile->GetRecovery(I / 100.f);
+		TestTrue(TEXT("Default recovery must contract monotonically"), Recovery >= Previous && Recovery <= 1);
+		Previous = Recovery;
+	}
+	TestEqual(TEXT("Recovery completes exactly; no lingering source blocker"), Profile->GetRecovery(1), 1.f);
+	const float EarlyClosure = Profile->GetRecovery(.25f) - Profile->GetRecovery(0);
+	const float LateClosure = Profile->GetRecovery(1) - Profile->GetRecovery(.75f);
+	TestTrue(TEXT("A small remaining hole contracts more slowly than the initial large hole"), LateClosure < EarlyClosure * .25f);
+	Profile->RecoveryCurve = NewObject<UCurveFloat>(Profile);
+	Profile->RecoveryCurve->FloatCurve.AddKey(0, .3f);
+	Profile->RecoveryCurve->FloatCurve.AddKey(1, .8f);
+	TestEqual(TEXT("Artist curve cannot leave a nonzero starting recovery"), Profile->GetRecovery(0), 0.f);
+	TestEqual(TEXT("Artist curve cannot leave a permanent hole at the end"), Profile->GetRecovery(1), 1.f);
+	Profile->Shape = ETerFluidShape::Semicircle;
+	TestEqual(TEXT("Sword arc affects its forward half"), Profile->SampleShape(FVector2D(.5, 0)), 1.f);
+	TestEqual(TEXT("Sword arc leaves the rear half unchanged"), Profile->SampleShape(FVector2D(-.5, 0)), 0.f);
+	Profile->Shape = ETerFluidShape::MeshFootprint;
+	TestFalse(TEXT("Unbaked mesh cannot silently become a circular interaction"), Profile->HasValidFootprint());
+	TestEqual(TEXT("Unbaked mesh produces no velocity"), Profile->SampleShape(FVector2D::ZeroVector), 0.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerFluidRegistryTest, "Ter.VFX.FluidInteraction.RuntimeRegistry", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerFluidRegistryTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+	World->InitializeActorsForPlay(FURL());
+	World->BeginPlay();
+	auto* Registry = World->GetSubsystem<UTerFluidInteractionSubsystem>();
+	AActor* Smoke = World->SpawnActor<AActor>();
+	if (!Smoke->HasActorBegunPlay()) { Smoke->DispatchBeginPlay(); }
+	auto* Receiver = NewObject<UTerFluidInteractionReceiverComponent>(Smoke);
+	Receiver->RegisterComponent();
+	TestEqual(TEXT("Runtime component registers without any placed manager"), Registry->GetReceiverCount(), 1);
+	Registry->RegisterReceiver(Receiver);
+	TestEqual(TEXT("Repeated registration is idempotent"), Registry->GetReceiverCount(), 1);
+	AActor* Attacker = World->SpawnActor<AActor>();
+	auto* Attack = NewObject<UTerFluidInteractionComponent>(Attacker);
+	Attack->RegisterComponent();
+	TestFalse(TEXT("No profile safely does nothing"), Attack->TriggerInteraction(FTransform::Identity));
+	Attack->DefaultProfile = NewObject<UTerFluidInteractionProfile>();
+	TestFalse(TEXT("Unready smoke does not allocate a mask or accept an attack"), Attack->TriggerInteraction(FTransform::Identity));
+	TestNull(TEXT("Unready receiver has no mask RT"), Receiver->GetMaskRenderTarget());
+	auto* Channel = NewObject<UNiagaraDataChannelAsset>();
+	const FGuid Impulse = FGuid::NewGuid();
+	TestTrue(TEXT("First container can publish a shared-channel impulse"), Registry->ClaimVelocityWrite(Impulse, Channel));
+	TestFalse(TEXT("Another container cannot double the same impulse"), Registry->ClaimVelocityWrite(Impulse, Channel));
+	TestTrue(TEXT("Independent simultaneous attack is not suppressed"), Registry->ClaimVelocityWrite(FGuid::NewGuid(), Channel));
+	TestTrue(TEXT("Different channels each receive the impulse"), Registry->ClaimVelocityWrite(Impulse, NewObject<UNiagaraDataChannelAsset>()));
+	Smoke->Destroy();
+	TestEqual(TEXT("Destroying runtime smoke unregisters the receiver"), Registry->GetReceiverCount(), 0);
+	TestFalse(TEXT("Attacking after smoke removal is safe"), Attack->TriggerInteraction(FTransform::Identity));
+	World->EndPlay(EEndPlayReason::Quit);
+	GEngine->DestroyWorldContext(World);
+	World->GetOutermost()->SetDirtyFlag(false);
+	World->DestroyWorld(false);
+	return true;
+}
+#endif
