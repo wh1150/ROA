@@ -13,7 +13,16 @@ class UTerTargetInfoWidget;
 class UUserWidget;
 class ATerSuget;
 class UTerSugetPingWidget;
+class UTerSugetCommandWheelWidget;
 struct FInputActionValue;
+
+UENUM(BlueprintType)
+enum class ETerSugetWheelPresentation : uint8
+{
+	BlurredCenter UMETA(DisplayName="1 - Center / Background Blur"),
+	ClearCenter UMETA(DisplayName="2 - Center / Clear Aim"),
+	CameraShift UMETA(DisplayName="3 - Right Wheel / Clear View")
+};
 
 /**
  * Ter PlayerController. Registers the input config mappings per possession and
@@ -43,8 +52,31 @@ public:
 	void UnregisterActiveSuget(ATerSuget* Suget);
 	float GetPlayerInactivitySeconds() const;
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
+	virtual void FlushPressedKeys() override;
 	bool IsAimingSugetPing() const { return PingCameraRequest.IsValid(); }
+	bool IsSugetCommandWheelOpen() const { return bSugetCommandWheelOpen; }
+	FVector2D GetSugetCommandWheelOffset() const { return SugetCommandWheelOffset; }
+	const TArray<FText>& GetSugetCommandLabels() const { return SugetCommandLabels; }
+	ETerSugetWheelPresentation GetSugetWheelPresentation() const { return SugetWheelPresentation; }
+	int32 GetSugetCommandCameraRequestId() const { return CommandWheelCameraRequest.GetId(); }
 	bool GetSugetPingAimHit(FHitResult& Hit) const;
+
+	/** HUD owns placement/lifetime; controller supplies the existing gameplay input. */
+	UFUNCTION(BlueprintCallable, Category="Ter|Companion|CommandWheel")
+	void RegisterSugetCommandWheelWidget(UTerSugetCommandWheelWidget* Widget);
+
+	UFUNCTION(BlueprintCallable, Category="Ter|Companion|CommandWheel")
+	void UnregisterSugetCommandWheelWidget(UTerSugetCommandWheelWidget* Widget);
+
+	UFUNCTION(BlueprintPure, Category="Ter|Companion|CommandWheel")
+	UTerSugetCommandWheelWidget* GetSugetCommandWheelWidget() const;
+
+	UFUNCTION(BlueprintCallable, Category="Ter|Companion|CommandWheel")
+	void SetSugetWheelPresentation(ETerSugetWheelPresentation Presentation);
+
+	/** Development console: SugetWheelMode 1, 2 or 3. */
+	UFUNCTION(Exec)
+	void SugetWheelMode(int32 Mode);
 
 	UFUNCTION(BlueprintCallable, Category="Ter|Companion")
 	bool OpenSugetCustomization();
@@ -80,15 +112,34 @@ private:
 	void BeginSugetPingAim();
 	void EndSugetPingAim();
 	void ConfirmSugetPing();
+	void OpenSugetCommandWheel();
+	void CloseSugetCommandWheel(bool bNotifyCancellation = true);
+	void UpdateSugetCommandWheelWidget();
 	FTerCameraRequestHandle PingCameraRequest;
+	FTerCameraRequestHandle CommandWheelCameraRequest;
 	TWeakObjectPtr<UTerCameraComponent> PingCamera;
 	TSet<FKey> ConsumedPingKeys;
+	bool bSugetPingClickHeld = false;
+	bool bSugetCommandWheelOpen = false;
+	FVector2D SugetCommandWheelOffset = FVector2D::ZeroVector;
+	FHitResult CommandWheelAimHit;
+	bool bHasCommandWheelAimHit = false;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Companion|CommandWheel", meta=(AllowPrivateAccess="true"))
+	ETerSugetWheelPresentation SugetWheelPresentation = ETerSugetWheelPresentation::CameraShift;
+
+	/** Clockwise from twelve o'clock. The wheel keeps at least two slots. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category="Ter|Companion|CommandWheel", meta=(AllowPrivateAccess="true"))
+	TArray<FText> SugetCommandLabels;
 
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Companion|Ping")
 	TSubclassOf<UTerCameraMode> PingCameraModeClass;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTerSugetPingWidget> SugetPingWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerSugetCommandWheelWidget> ExternalCommandWheelWidget;
 
 	/** Designer에서 구성한 락온 HUD 루트. 내용 위젯의 수명도 함께 유지합니다. */
 	UPROPERTY(Transient)

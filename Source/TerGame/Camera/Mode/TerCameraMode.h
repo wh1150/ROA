@@ -63,6 +63,8 @@ public:
 	void UpdateCameraMode(float DeltaTime);
 
 	float GetBlendTime() const { return BlendTime; }
+	/** Negative keeps the next mode's authored blend time. */
+	virtual float GetBlendOutTimeOverride() const { return -1.0f; }
 	float GetBlendWeight() const { return BlendWeight; }
 	void SetBlendWeight(float Weight);
 
@@ -113,6 +115,10 @@ protected:
 	uint32 bResetInterpolation : 1;
 
 	float CollisionDistanceAlpha = 1.0f;
+
+private:
+	friend class UTerCameraModeStack;
+	float TransitionBlendTimeOverride = -1.0f;
 };
 
 /** Weighted stack of camera modes (ported from Lyra's ULyraCameraModeStack). */
