@@ -302,14 +302,13 @@ void UTerCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desir
 			{
 				Movement->UpdateMovementReferenceYaw(
 					CameraModeView.ControlRotation.Yaw,
-					CameraModeView.bPreserveMovementReferenceYaw || bPreservedMovementReferenceLastFrame);
+					CameraModeView.bPreserveMovementReferenceYaw);
 				Movement->SetFixedCameraMovementFacing(CameraModeView.bPreserveMovementReferenceYaw);
 			}
 		}
 		PlayerController->SetControlRotation(CameraModeView.ControlRotation);
 		LastControlRotation = PlayerController->GetControlRotation();
 	}
-	bPreservedMovementReferenceLastFrame = CameraModeView.bPreserveMovementReferenceYaw;
 
 	CameraModeView.FieldOfView += UpdateSpeedFieldOfViewOffset(DeltaTime);
 

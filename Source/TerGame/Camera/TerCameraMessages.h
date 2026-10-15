@@ -34,7 +34,7 @@ struct TERGAME_API FTerCameraPushRequestMessage
 	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera")
 	TObjectPtr<AActor> TargetActor = nullptr;
 
-	/** Reserved for anchored modes such as fixed cameras. */
+	/** Reserved for anchored modes such as fixed cameras. Focus reads GetActorEyesViewPoint (Pawn: eye height + control rotation). */
 	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera")
 	TObjectPtr<AActor> AnchorActor = nullptr;
 };

@@ -18,6 +18,8 @@ FTerCameraModeView::FTerCameraModeView()
 
 void FTerCameraModeView::Blend(const FTerCameraModeView& Other, float OtherWeight)
 {
+	// Input policy follows the incoming mode from the start of the transition.
+	bPreserveMovementReferenceYaw = Other.bPreserveMovementReferenceYaw;
 	if (OtherWeight <= 0.0f)
 	{
 		return;
@@ -38,7 +40,6 @@ void FTerCameraModeView::Blend(const FTerCameraModeView& Other, float OtherWeigh
 	ControlRotation = ControlRotation + (OtherWeight * DeltaControlRotation);
 
 	FieldOfView = FMath::Lerp(FieldOfView, Other.FieldOfView, OtherWeight);
-	bPreserveMovementReferenceYaw = bPreserveMovementReferenceYaw || Other.bPreserveMovementReferenceYaw;
 }
 
 UTerCameraMode::UTerCameraMode()
