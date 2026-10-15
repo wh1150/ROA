@@ -46,6 +46,7 @@ public class TerGame : ModuleRules
 
 				"LevelSequence",
 				"MovieScene",
+				"CinematicCamera",
 			}
 		);
 

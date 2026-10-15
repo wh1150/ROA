@@ -316,6 +316,19 @@ bool UTerCameraModeStack::EvaluateStack(float DeltaTime, FTerCameraModeView& Out
 	return true;
 }
 
+void UTerCameraModeStack::DeactivateAll()
+{
+	for (UTerCameraMode* CameraMode : CameraModeStack)
+	{
+		if (CameraMode)
+		{
+			CameraMode->OnDeactivation();
+		}
+	}
+
+	CameraModeStack.Reset();
+}
+
 UTerCameraMode* UTerCameraModeStack::FindCameraModeInstance(TSubclassOf<UTerCameraMode> CameraModeClass) const
 {
 	for (UTerCameraMode* CameraMode : CameraModeInstances)
