@@ -9,6 +9,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "Player/Component/TerLockOnTarget.h"
+#include "Player/TerPlayerController.h"
 #include "UI/TargetInfo/TerTargetInfoMessages.h"
 #include "UI/TargetInfo/TerTargetInfoProvider.h"
 #include "UI/TargetInfo/TerTargetInfoTags.h"
@@ -92,6 +93,8 @@ bool UTerLockOnComponent::GetLockOnTargetLocation(FVector& OutLocation) const
 
 bool UTerLockOnComponent::RequestSwitchLockOnTarget(const FVector2D& ScreenDirection)
 {
+	const ATerPlayerController* Controller = Cast<ATerPlayerController>(GetOwningPlayerController());
+	if (Controller && Controller->IsAimingSugetPing()) return false;
 	const AActor* CurrentTarget = LockOnTarget.Get();
 	const FVector2D Direction = ScreenDirection.GetSafeNormal();
 	const AActor* Owner = GetOwner();
@@ -161,6 +164,13 @@ void UTerLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 		|| FVector::Dist(Owner->GetActorLocation(), Target->GetActorLocation()) > BreakDistance)
 	{
 		EndLockOn();
+		return;
+	}
+
+	const ATerPlayerController* Controller = Cast<ATerPlayerController>(GetOwningPlayerController());
+	if (Controller && Controller->IsAimingSugetPing())
+	{
+		OffScreenTime = 0.0f;
 		return;
 	}
 

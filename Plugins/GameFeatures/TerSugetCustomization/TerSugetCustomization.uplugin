@@ -1,0 +1,19 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "1.0",
+  "FriendlyName": "Ter Suget Customization",
+  "Description": "Optional Suget paint editor, input and preview tools.",
+  "Category": "Game Features",
+  "CanContainContent": true,
+  "ExplicitlyLoaded": true,
+  "EnabledByDefault": false,
+  "BuiltInInitialFeatureState": "Registered",
+  "Modules": [
+    { "Name": "TerSugetCustomization", "Type": "ClientOnly", "LoadingPhase": "Default" }
+  ],
+  "Plugins": [
+    { "Name": "GameFeatures", "Enabled": true },
+    { "Name": "ModularGameplay", "Enabled": true }
+  ]
+}

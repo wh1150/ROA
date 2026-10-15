@@ -3,6 +3,7 @@
 #include "Combat/Data/TerCombatReactionTypes.h"
 #include "Combat/Damage/TerDamageTypes.h"
 #include "Components/ActorComponent.h"
+#include "Engine/TimerHandle.h"
 #include "GameplayTagContainer.h"
 #include "Misc/Guid.h"
 #include "TerCombatComponent.generated.h"
@@ -59,6 +60,9 @@ public:
 	/** Replaces the ReactionMontages entry for one reaction, such as the player's weapon guard motions. Null clears it. */
 	void SetReactionMontageOverride(ETerCombatReaction Reaction, UAnimMontage* Montage);
 	void ClearReactionMontageOverrides();
+	/** Play a short companion bump reaction without changing Health, armor, or Poise. */
+	bool PlayHarmlessStagger(const FVector& AttackDirection, float Duration);
+	bool IsHarmlessStaggerActive() const;
 
 	/** Holds StateTag while at least one window is open. Reactions and death close every window. */
 	FGuid AddStateWindow(FGameplayTag StateTag);
@@ -168,4 +172,5 @@ private:
 	ETerCombatReaction ActiveGuardReaction = ETerCombatReaction::None;
 	float GuardImpactPoiseDamage = 0.0f;
 	bool bDead = false;
+	FTimerHandle HarmlessStaggerTimerHandle;
 };

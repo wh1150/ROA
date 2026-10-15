@@ -54,11 +54,14 @@ public:
 	FTerCompanionBehaviorChanged OnBehaviorChanged;
 
 protected:
+	virtual bool UsesBehaviorStateTree() const { return false; }
 	virtual void BeginPlay() override;
 	virtual float ScoreBehaviorRequest(const FTerCompanionBehaviorRequest& Request) const;
 	virtual bool IsBehaviorRequestValid(const FTerCompanionBehaviorRequest& Request) const;
 	virtual void HandleActiveBehaviorChanged(const FTerCompanionBehaviorRequest& PreviousRequest, const FTerCompanionBehaviorRequest& NewRequest);
 	virtual void HandleInterestSourceDetected(AActor* InterestActor, const FVector& InterestLocation);
+	virtual bool CanNoticeInterestSource() const { return true; }
+	bool IsInterestSourceVisible(AActor* Actor) const;
 
 	const FTerCompanionBehaviorRequest& GetActiveBehaviorRequest() const { return ActiveBehaviorRequest; }
 	const FTerCompanionBehaviorPolicy* FindBehaviorPolicy(const FGameplayTag& BehaviorTag) const;
@@ -85,6 +88,8 @@ protected:
 	float AwarenessRadius = 2000.0f;
 
 private:
+	friend struct FTerSugetStateTreeAccess;
+	friend struct FTerSugetStateTreeTestAccess;
 	UFUNCTION()
 	void HandleAwarenessBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
 		UPrimitiveComponent* OtherComponent, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);

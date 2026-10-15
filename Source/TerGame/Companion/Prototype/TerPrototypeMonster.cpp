@@ -11,6 +11,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "Materials/MaterialInterface.h"
+#include "Physics/TerPhysics.h"
 #include "UObject/ConstructorHelpers.h"
 
 ATerPrototypeMonster::ATerPrototypeMonster()
@@ -42,6 +43,7 @@ ATerPrototypeMonster::ATerPrototypeMonster()
 	ThreatRange->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	ThreatRange->SetCollisionResponseToAllChannels(ECR_Ignore);
 	ThreatRange->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+	ThreatRange->SetCollisionResponseToChannel(TerObjectType::Player, ECR_Overlap);
 	ThreatRange->SetGenerateOverlapEvents(true);
 	ThreatRange->OnComponentBeginOverlap.AddDynamic(this, &ThisClass::HandleThreatBeginOverlap);
 
@@ -51,6 +53,7 @@ ATerPrototypeMonster::ATerPrototypeMonster()
 	DisengageRange->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	DisengageRange->SetCollisionResponseToAllChannels(ECR_Ignore);
 	DisengageRange->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+	DisengageRange->SetCollisionResponseToChannel(TerObjectType::Player, ECR_Overlap);
 	DisengageRange->SetGenerateOverlapEvents(true);
 	DisengageRange->OnComponentEndOverlap.AddDynamic(this, &ThisClass::HandleDisengageEndOverlap);
 
@@ -64,6 +67,9 @@ ATerPrototypeMonster::ATerPrototypeMonster()
 void ATerPrototypeMonster::BeginPlay()
 {
 	Super::BeginPlay();
+	// Existing Blueprint and placed-instance collision overrides predate the Player channel.
+	ThreatRange->SetCollisionResponseToChannel(TerObjectType::Player, ECR_Overlap);
+	DisengageRange->SetCollisionResponseToChannel(TerObjectType::Player, ECR_Overlap);
 
 	TArray<AActor*> OverlappingPawns;
 	ThreatRange->GetOverlappingActors(OverlappingPawns, APawn::StaticClass());

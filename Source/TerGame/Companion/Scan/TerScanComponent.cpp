@@ -3,6 +3,7 @@
 #include "Companion/Scan/TerScannableComponent.h"
 #include "UI/Scan/TerScanMarkerWidget.h"
 #include "Companion/TerSuget.h"
+#include "Character/Suget/TerSugetFaceComponent.h"
 #include "CollisionQueryParams.h"
 #include "Camera/CameraComponent.h"
 #include "Components/MeshComponent.h"
@@ -57,6 +58,12 @@ UTerScanComponent::UTerScanComponent()
 		ScanAmbientMaterial = AmbientMaterial.Object;
 	}
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FacePanelMaterial(
+		TEXT("/Game/Ter/Character/Suget/Face/Scan/M_SugetScanHologram.M_SugetScanHologram"));
+	if (FacePanelMaterial.Succeeded())
+	{
+		ScanFacePanelMaterial = FacePanelMaterial.Object;
+	}
 	if (Plane.Succeeded())
 	{
 		HologramPanelMesh = Plane.Object;
@@ -110,6 +117,7 @@ bool UTerScanComponent::PulseScan(APlayerController* RequestingPlayer)
 	bScanActive = true;
 	CreateWaveVisualization();
 	CreateAmbientVisualization();
+	CreateFaceVisualization();
 	SetComponentTickEnabled(true);
 	return true;
 }
@@ -144,6 +152,7 @@ void UTerScanComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	const float CurrentRadius = FMath::Max(ScanVisualRadius, 1.0f) * Progress;
 	UpdateWaveVisualization();
 	UpdateAmbientVisualization();
+	UpdateFaceVisualization();
 	if (!bTargetsCompleted)
 	{
 		RevealReachedTargets(FMath::Min(CurrentRadius, ScanRadius));
@@ -542,6 +551,67 @@ void UTerScanComponent::RevealReachedTargets(float CurrentRadius)
 	}
 }
 
+void UTerScanComponent::CreateFaceVisualization()
+{
+	if (ScanFaceDisplay == ETerScanFaceDisplay::None) return;
+	UTerSugetFaceComponent* Face = GetOwner()->FindComponentByClass<UTerSugetFaceComponent>();
+	if (!Face || !Face->InitializeFace()) return;
+	if (ScanFaceDisplay == ETerScanFaceDisplay::HologramPanel)
+	{
+		if (!Face->FaceMesh || !ScanFacePanelMaterial || !HologramPanelMesh) return;
+		ActiveFaceMaterial = UMaterialInstanceDynamic::Create(ScanFacePanelMaterial, this);
+		ActiveFacePanel = NewObject<UStaticMeshComponent>(GetOwner());
+		ActiveFacePanel->SetStaticMesh(HologramPanelMesh);
+		ActiveFacePanel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		ActiveFacePanel->SetGenerateOverlapEvents(false);
+		ActiveFacePanel->SetCastShadow(false);
+		ActiveFacePanel->SetupAttachment(Face->FaceMesh);
+		ActiveFacePanel->SetRelativeLocation(ScanFacePanelOffset);
+		// Match the Plane's UV orientation to SugetBotVisor's local +Y face.
+		ActiveFacePanel->SetRelativeRotation(FRotationMatrix::MakeFromXY(
+			FVector::ForwardVector, -FVector::UpVector).Rotator());
+		ActiveFacePanel->SetRelativeScale3D(FVector(
+			FMath::Max(ScanFacePanelSize.X, 1.0) / 100.0,
+			FMath::Max(ScanFacePanelSize.Y, 1.0) / 100.0, 1.0));
+		ActiveFacePanel->SetMaterial(0, ActiveFaceMaterial);
+		ActiveFacePanel->RegisterComponent();
+	}
+	else
+	{
+		ActiveFaceMaterial = Face->GetFaceMaterial();
+	}
+	if (ActiveFaceMaterial)
+	{
+		ActiveFaceMaterial->SetScalarParameterValue(TEXT("ScanDisplayMode"),
+			ScanFaceDisplay == ETerScanFaceDisplay::EyesOverlay ? 0.0f :
+			ScanFaceDisplay == ETerScanFaceDisplay::AnalysisScreen ? 1.0f : 2.0f);
+		UpdateFaceVisualization();
+	}
+}
+
+void UTerScanComponent::UpdateFaceVisualization()
+{
+	if (!IsValid(ActiveFaceMaterial)) return;
+	const float Duration = FMath::Max(ScanDuration, 0.1f);
+	const float FadeIn = FMath::Clamp(GetOrbitGrowthScale(), 0.0f, 1.0f);
+	const float FadeOut = 1.0f - FMath::Clamp((ScanElapsed - Duration) / 0.25f, 0.0f, 1.0f);
+	ActiveFaceMaterial->SetScalarParameterValue(TEXT("ScanDisplayActive"), FadeIn * FadeOut);
+	ActiveFaceMaterial->SetScalarParameterValue(TEXT("ScanDisplayElapsed"), ScanElapsed);
+	ActiveFaceMaterial->SetScalarParameterValue(TEXT("ScanDisplayProgress"),
+		FMath::Clamp(ScanElapsed / Duration, 0.0f, 1.0f));
+}
+
+void UTerScanComponent::ClearFaceVisualization()
+{
+	if (IsValid(ActiveFaceMaterial))
+	{
+		ActiveFaceMaterial->SetScalarParameterValue(TEXT("ScanDisplayActive"), 0.0f);
+	}
+	if (IsValid(ActiveFacePanel)) ActiveFacePanel->DestroyComponent();
+	ActiveFacePanel = nullptr;
+	ActiveFaceMaterial = nullptr;
+}
+
 void UTerScanComponent::FinishScan()
 {
 	APlayerController* RequestingPlayer = ActiveRequestingPlayer;
@@ -552,6 +622,7 @@ void UTerScanComponent::FinishScan()
 
 void UTerScanComponent::CancelScan()
 {
+	ClearFaceVisualization();
 	for (UStaticMeshComponent* Mesh : ActiveAmbientMeshes)
 	{
 		if (IsValid(Mesh))
