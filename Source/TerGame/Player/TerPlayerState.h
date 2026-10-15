@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AbilitySystemInterface.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "ModularPlayerState.h"
 #include "Player/Combat/Data/TerPlayerSpec.h"
@@ -15,6 +16,8 @@ class UTerInventoryManagerComponent;
 class UTerQuickBarComponent;
 class UTerItemDefinition;
 class ATerPlayerState;
+struct FOnAttributeChangeData;
+struct FTerPlayerUIHealthRequest;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FTerSaveSectionBundleReady, ATerPlayerState*);
 
@@ -76,6 +79,7 @@ public:
 	//~End of AActor interface
 
 private:
+    friend class FTerPlayerHealthViewModelTest;
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Combat")
 	FTerPlayerSpec Spec;
 
@@ -110,4 +114,15 @@ private:
 	bool bSaveSectionBundleReady = false;
 
 	void UpdateSaveSectionBundleReady();
+
+    // --- GAS 변경만 라우터로 전달한다. HUD 및 ViewModel을 직접 참조하지 않는다.
+    void StartHealthMessages();
+    void StopHealthMessages();
+    void BroadcastHealth();
+    void HandleHealthChanged(const FOnAttributeChangeData& Data);
+    void HandleHealthRequest(FGameplayTag Channel, const FTerPlayerUIHealthRequest& Message);
+
+    FDelegateHandle HealthChangedHandle;
+    FDelegateHandle MaxHealthChangedHandle;
+    FGameplayMessageListenerHandle HealthRequestHandle;
 };
