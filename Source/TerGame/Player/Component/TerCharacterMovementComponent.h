@@ -66,6 +66,15 @@ public:
 	FVector2D GetMovementInputScaleValue(const FVector2D& Input) const;
 	bool HasMovementInput() const;
 	FVector GetWorldMovementInput() const;
+	/** Shared camera-relative yaw used by direct input, input snapshots, and attack rotation. */
+	float GetMovementReferenceYaw() const;
+	/** Updates the camera-relative yaw, optionally holding the previous basis until movement input is released. */
+	void UpdateMovementReferenceYaw(float ControlYaw, bool bPreserveWhileInputHeld);
+	void SetFixedCameraMovementFacing(bool bEnabled) { bFixedCameraMovementFacing = bEnabled; }
+
+	/** AnimBP hook: bypass Offset Root Bone while a fixed camera requires visible facing to follow movement. */
+	UFUNCTION(BlueprintPure, Category="Ter|Locomotion", meta=(BlueprintThreadSafe))
+	bool ShouldDisableOffsetRootBone() const { return bFixedCameraMovementFacing; }
 	void SetSprintRequested(bool bRequested);
 	void ToggleWalk();
 	void ToggleStrafe();
@@ -208,6 +217,11 @@ private:
 	bool bAttackRotationAllowed = false;
 	bool bAttackRotationWindowActive = false;
 	bool bGuardMovement = false;
+	bool bMovementReferenceYawInitialized = false;
+	bool bHoldingMovementReferenceYaw = false;
+	bool bFixedCameraMovementFacing = false;
+	float MovementReferenceYaw = 0.0f;
+	FVector2D HeldMovementInputDirection = FVector2D::ZeroVector;
 	float AttackWallCorrectionDistance = 0.0f;
 	FVector DashDirection = FVector::ZeroVector;
 	FVector2D DashLocalDirection = FVector2D::ZeroVector;

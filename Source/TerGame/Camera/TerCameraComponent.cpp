@@ -4,6 +4,7 @@
 #include "Camera/Mode/TerCameraMode.h"
 #include "Camera/Mode/TerCameraMode_Shoulder.h"
 #include "Camera/TerCameraTags.h"
+#include "Character/TerCharacter.h"
 #include "Curves/CurveFloat.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -11,7 +12,10 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Combat/TerCombatMessages.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
 
 #if !UE_BUILD_SHIPPING
@@ -61,6 +65,7 @@ void UTerCameraComponent::BeginPlay()
 	{
 		UGameplayMessageSubsystem& MessageSubsystem = UGameplayMessageSubsystem::Get(this);
 		CombatStateListener = MessageSubsystem.RegisterListener(TerPlayerTags::Message_CombatState, this, &ThisClass::OnCombatStateMessage);
+		ActionStateListener = MessageSubsystem.RegisterListener(TerPlayerTags::Message_Player_ActionStateChanged, this, &ThisClass::OnActionStateMessage);
 
 		FGameplayMessageListenerParams<FTerCameraPushRequestMessage> PushParams;
 		PushParams.MatchType = EGameplayMessageMatch::ExactMatch;
@@ -81,12 +86,21 @@ void UTerCameraComponent::BeginPlay()
 
 void UTerCameraComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (ATerCharacter* Character = Cast<ATerCharacter>(GetTargetActor()))
+	{
+		if (UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement())
+		{
+			Movement->SetFixedCameraMovementFacing(false);
+		}
+	}
+
 	if (CameraModeStack)
 	{
 		CameraModeStack->DeactivateAll();
 	}
 
 	CombatStateListener.Unregister();
+	ActionStateListener.Unregister();
 	PushRequestListener.Unregister();
 	RemoveRequestListener.Unregister();
 	SetRequestProfileListener.Unregister();
@@ -232,19 +246,25 @@ const FTerCameraRequest* UTerCameraComponent::GetWinningRequestForMode(TSubclass
 
 void UTerCameraComponent::UpdateCameraModes()
 {
+	const AActor* TargetActor = GetTargetActor();
+	const UTerCharacterMovementComponent* Movement = TargetActor
+		? TargetActor->FindComponentByClass<UTerCharacterMovementComponent>() : nullptr;
+	if (Movement && Movement->GetLocomotionGait() == ETerLocomotionGait::Sprint)
+	{
+		if (!SprintProfileRequest.IsValid())
+		{
+			SprintProfileRequest = PushCameraRequest(DefaultCameraModeClass,
+				TerCameraTags::Profile_NonCombat_Player_Sprint, ETerCameraRequestPriority::Sprint);
+		}
+	}
+	else
+	{
+		RemoveCameraRequest(SprintProfileRequest);
+	}
+
 	PruneInvalidRequesterRequests();
 	const FTerCameraRequest* TopRequest = FindTopRequest();
 	CameraModeStack->PushCameraMode(TopRequest ? TopRequest->ModeClass : DefaultCameraModeClass);
-}
-
-void UTerCameraComponent::UpdateLookInputDelta(const APlayerController* PlayerController)
-{
-	// The camera writes the control rotation every evaluated frame, so anything that changed it
-	// since then (the look bindings) is this frame's look input. Skipped frames (for example while
-	// a cinematic owns the view target) reset the baseline instead of producing a large jump.
-	const bool bContinuous = PlayerController && (GFrameCounter - LastViewFrame) <= 1;
-	LookInputDelta = bContinuous ? (PlayerController->GetControlRotation() - LastControlRotation).GetNormalized() : FRotator::ZeroRotator;
-	LastViewFrame = GFrameCounter;
 }
 
 float UTerCameraComponent::UpdateSpeedFieldOfViewOffset(float DeltaTime)
@@ -273,7 +293,6 @@ void UTerCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desir
 	const APawn* TargetPawn = Cast<APawn>(GetTargetActor());
 	APlayerController* PlayerController = TargetPawn ? TargetPawn->GetController<APlayerController>() : nullptr;
 
-	UpdateLookInputDelta(PlayerController);
 	UpdateCameraModes();
 
 	FTerCameraModeView CameraModeView;
@@ -286,8 +305,17 @@ void UTerCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desir
 	// Keep the controller in sync with the view so movement input stays camera relative.
 	if (PlayerController)
 	{
+		if (ATerCharacter* Character = Cast<ATerCharacter>(GetTargetActor()))
+		{
+			if (UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement())
+			{
+				Movement->UpdateMovementReferenceYaw(
+					CameraModeView.ControlRotation.Yaw,
+					CameraModeView.bPreserveMovementReferenceYaw);
+				Movement->SetFixedCameraMovementFacing(CameraModeView.bPreserveMovementReferenceYaw);
+			}
+		}
 		PlayerController->SetControlRotation(CameraModeView.ControlRotation);
-		LastControlRotation = PlayerController->GetControlRotation();
 	}
 
 	CameraModeView.FieldOfView += UpdateSpeedFieldOfViewOffset(DeltaTime);
@@ -327,6 +355,27 @@ void UTerCameraComponent::OnCombatStateMessage(FGameplayTag Channel, const FTerC
 	else if (!Message.bInCombat)
 	{
 		RemoveCameraRequest(CombatProfileRequest);
+	}
+}
+
+void UTerCameraComponent::OnActionStateMessage(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message)
+{
+	if (Message.Character != GetOwner())
+	{
+		return;
+	}
+
+	if (Message.State == TerPlayerTags::State_Action_Charge)
+	{
+		if (!ChargeProfileRequest.IsValid())
+		{
+			ChargeProfileRequest = PushCameraRequest(DefaultCameraModeClass,
+				TerCameraTags::Profile_Combat_Player_Charge, ETerCameraRequestPriority::Charge);
+		}
+	}
+	else
+	{
+		RemoveCameraRequest(ChargeProfileRequest);
 	}
 }
 

@@ -1,69 +1,29 @@
 #include "UI/TargetInfo/TerArmorInfoWidget.h"
 
-#include "Blueprint/WidgetTree.h"
-#include "CommonTextBlock.h"
-#include "Components/HorizontalBox.h"
-#include "Components/HorizontalBoxSlot.h"
+#include "Components/DynamicEntryBox.h"
 #include "Components/Image.h"
-#include "Components/Overlay.h"
-#include "Components/OverlaySlot.h"
-#include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
-#include "Components/VerticalBox.h"
-#include "Components/VerticalBoxSlot.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UI/Viewmodel/TerArmorInfoViewModel.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
-#include "UObject/ConstructorHelpers.h"
 
-// --- Widget 생명주기 ---------------------------------------------------------------------------------
+// 위젯 생명주기
 
 UTerArmorInfoWidget::UTerArmorInfoWidget(const FObjectInitializer& ObjectInitializer)
     : Super(ObjectInitializer)
 {
     InfoKind = ETerTargetInfoKind::Armor;
-    static ConstructorHelpers::FClassFinder<UCommonTextStyle> TextStyle(
-        TEXT("/Game/Ter/UI/Style/CTS_BodySmall"));
-    ArmorNameTextStyle = TextStyle.Class;
-}
-
-TSharedRef<SWidget> UTerArmorInfoWidget::RebuildWidget()
-{
-    if (WidgetTree && !WidgetTree->RootWidget)
-    {
-        // 빈 WBP도 바로 사용할 수 있는 기본 레이아웃. 직접 작성한 WBP 트리는 유지한다.
-        UOverlay* Root = WidgetTree->ConstructWidget<UOverlay>(
-            UOverlay::StaticClass(), TEXT("Root"));
-        WidgetTree->RootWidget = Root;
-        UVerticalBox* Content = WidgetTree->ConstructWidget<UVerticalBox>(
-            UVerticalBox::StaticClass(), TEXT("InfoContent"));
-        UOverlaySlot* ContentSlot = Root->AddChildToOverlay(Content);
-        ContentSlot->SetHorizontalAlignment(HAlign_Left);
-        ContentSlot->SetVerticalAlignment(VAlign_Top);
-        InfoPanel = Content;
-        UCommonTextBlock* CommonArmorName = WidgetTree->ConstructWidget<UCommonTextBlock>(
-            UCommonTextBlock::StaticClass(), TEXT("ArmorName"));
-        CommonArmorName->SetStyle(ArmorNameTextStyle);
-        ArmorName = CommonArmorName;
-        ShieldRow = WidgetTree->ConstructWidget<UHorizontalBox>(
-            UHorizontalBox::StaticClass(), TEXT("ShieldRow"));
-        Content->AddChildToVerticalBox(ArmorName);
-        Content->AddChildToVerticalBox(ShieldRow);
-    }
-    return Super::RebuildWidget();
 }
 
 void UTerArmorInfoWidget::NativeConstruct()
 {
+    InitializeArmorLayouts();
     Super::NativeConstruct();
-    if (!ViewModel)
+    // Destruct에서 해제한 구독은 같은 위젯을 다시 표시할 때도 복구한다.
+    if (!bViewModelDelegatesBound)
     {
-        SetArmorViewModel(NewObject<UTerArmorInfoViewModel>(this));
-    }
-    else
-    {
-        HandleModelChanged(ViewModel, {});
+        SetArmorViewModel(ViewModel ? ViewModel.Get() : NewObject<UTerArmorInfoViewModel>(this));
     }
 }
 
@@ -89,111 +49,49 @@ void UTerArmorInfoWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
 
 // 정보 패널의 세로·가로 배치
 
-bool UTerArmorInfoWidget::SetCompactLayout(bool bCompact)
+void UTerArmorInfoWidget::BindArmorLayouts(UUserWidget* Vertical, UUserWidget* Horizontal)
 {
-    if (HorizontalLayoutClass || bHorizontalLayoutActive) return SetDesignedLayout(bCompact);
-    UVerticalBox* Content = Cast<UVerticalBox>(InfoPanel);
-    if (!Content || !ArmorName || !ShieldRow || !WidgetTree) return false;
-    if (bCompact)
-    {
-        if (!OriginalArmorChildren.IsEmpty()) return true;
-        if (ArmorName->GetParent() != Content || ShieldRow->GetParent() != Content) return false;
-        // 스페이서와 슬롯 설정도 보관하여 락온 재표시 때 원래 Designer 배치를 복원한다.
-        for (UWidget* Child : Content->GetAllChildren())
-        {
-            OriginalArmorChildren.Add(Child);
-            OriginalArmorSlots.Add(CastChecked<UVerticalBoxSlot>(Child->Slot));
-        }
-        if (!CompactRow)
-        {
-            CompactRow = WidgetTree->ConstructWidget<UHorizontalBox>(
-                UHorizontalBox::StaticClass(), TEXT("ArmorCompactRow"));
-        }
-        Content->ClearChildren();
-        UHorizontalBoxSlot* NameSlot = CompactRow->AddChildToHorizontalBox(ArmorName);
-        NameSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
-        NameSlot->SetHorizontalAlignment(HAlign_Left);
-        NameSlot->SetVerticalAlignment(VAlign_Center);
-        NameSlot->SetPadding(FMargin(0.0f, 0.0f, FMath::Max(0.0f, CompactNameGap), 0.0f));
-        UHorizontalBoxSlot* ShieldSlot = CompactRow->AddChildToHorizontalBox(ShieldRow);
-        ShieldSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
-        ShieldSlot->SetHorizontalAlignment(HAlign_Left);
-        ShieldSlot->SetVerticalAlignment(VAlign_Center);
-        Content->AddChildToVerticalBox(CompactRow);
-    }
-    else
-    {
-        if (OriginalArmorChildren.IsEmpty()) return true;
-        CompactRow->ClearChildren();
-        Content->ClearChildren();
-        for (int32 Index = 0; Index < OriginalArmorChildren.Num(); ++Index)
-        {
-            UVerticalBoxSlot* RestoredSlot = Content->AddChildToVerticalBox(
-                OriginalArmorChildren[Index]);
-            const UVerticalBoxSlot* Original = OriginalArmorSlots[Index];
-            RestoredSlot->SetPadding(Original->GetPadding());
-            RestoredSlot->SetSize(Original->GetSize());
-            RestoredSlot->SetHorizontalAlignment(Original->GetHorizontalAlignment());
-            RestoredSlot->SetVerticalAlignment(Original->GetVerticalAlignment());
-        }
-        OriginalArmorChildren.Reset();
-        OriginalArmorSlots.Reset();
-    }
-    InfoPanel->ForceLayoutPrepass();
-    return true;
+    if (!Vertical || !Horizontal || VerticalInfoPanel) return;
+    UTextBlock* Name = Cast<UTextBlock>(Vertical->GetWidgetFromName(TEXT("ArmorName")));
+    UDynamicEntryBox* Entries = Cast<UDynamicEntryBox>(
+        Vertical->GetWidgetFromName(TEXT("ShieldEntries")));
+    UTextBlock* HorizontalName = Cast<UTextBlock>(Horizontal->GetWidgetFromName(TEXT("ArmorName")));
+    UDynamicEntryBox* HorizontalEntries = Cast<UDynamicEntryBox>(
+        Horizontal->GetWidgetFromName(TEXT("ShieldEntries")));
+    if (!Name || !Entries || !HorizontalName || !HorizontalEntries) return;
+    VerticalInfoPanel = Vertical;
+    VerticalArmorName = Name;
+    VerticalShieldEntries = Entries;
+    HorizontalLayout = Horizontal;
+    HorizontalArmorName = HorizontalName;
+    HorizontalShieldEntries = HorizontalEntries;
+    InfoPanel = Vertical;
+    ArmorName = Name;
+    ShieldEntries = Entries;
+    Horizontal->SetVisibility(ESlateVisibility::Collapsed);
 }
 
-bool UTerArmorInfoWidget::SetDesignedLayout(bool bHorizontal)
+bool UTerArmorInfoWidget::SetCompactLayout(bool bCompact)
 {
-    if (bHorizontal == bHorizontalLayoutActive) return true;
-    UOverlay* Host = InfoPanel ? Cast<UOverlay>(InfoPanel->GetParent()) : nullptr;
-    UOverlaySlot* PreviousSlot = InfoPanel ? Cast<UOverlaySlot>(InfoPanel->Slot) : nullptr;
-    if (!Host || !PreviousSlot || !ArmorName || !ShieldRow) return false;
-    if (bHorizontal && !HorizontalLayout)
-    {
-        // 템플릿 WBP는 화면에 등록하지 않는다. 마커·연출·쉴드 모델은 원래 HUD가 담당한다.
-        HorizontalLayout = CreateWidget<UTerArmorInfoWidget>(
-            GetOwningPlayer(), HorizontalLayoutClass);
-        if (!HorizontalLayout || !HorizontalLayout->WidgetTree) return false;
-        HorizontalLayout->InfoPanel = HorizontalLayout->WidgetTree->FindWidget(TEXT("InfoContent"));
-        if (!HorizontalLayout->InfoPanel || !HorizontalLayout->ArmorName
-            || !HorizontalLayout->ShieldRow)
-        {
-            HorizontalLayout = nullptr;
-            return false;
-        }
-    }
-    UWidget* NextPanel = bHorizontal ? HorizontalLayout->InfoPanel.Get() : VerticalInfoPanel.Get();
-    if (!NextPanel) return false;
-    if (bHorizontal)
-    {
-        VerticalInfoPanel = InfoPanel;
-        VerticalArmorName = ArmorName;
-        VerticalShieldRow = ShieldRow;
-    }
+    if (bCompact == bHorizontalLayoutActive) return true;
+    UWidget* NextPanel = bCompact ? HorizontalLayout.Get() : VerticalInfoPanel.Get();
+    UTextBlock* NextName = bCompact ? HorizontalArmorName.Get() : VerticalArmorName.Get();
+    UDynamicEntryBox* NextEntries = bCompact
+        ? HorizontalShieldEntries.Get() : VerticalShieldEntries.Get();
+    if (!InfoPanel || !NextPanel || !NextName || !NextEntries) return false;
     const FWidgetTransform Transform = InfoPanel->GetRenderTransform();
     const ESlateVisibility PanelVisibility = InfoPanel->GetVisibility();
     const float Opacity = InfoPanel->GetRenderOpacity();
-    const FMargin PanelPadding = PreviousSlot->GetPadding();
-    const EHorizontalAlignment Horizontal = PreviousSlot->GetHorizontalAlignment();
-    const EVerticalAlignment Vertical = PreviousSlot->GetVerticalAlignment();
-    const FVector2D Pivot = InfoPanel->GetRenderTransformPivot();
     UTextBlock* PreviousName = ArmorName;
-    InfoPanel->RemoveFromParent();
-    NextPanel->RemoveFromParent();
+    InfoPanel->SetVisibility(ESlateVisibility::Collapsed);
     InfoPanel = NextPanel;
-    ArmorName = bHorizontal ? HorizontalLayout->ArmorName : VerticalArmorName;
-    ShieldRow = bHorizontal ? HorizontalLayout->ShieldRow : VerticalShieldRow;
-    UOverlaySlot* PanelSlot = Host->AddChildToOverlay(InfoPanel);
-    PanelSlot->SetPadding(PanelPadding);
-    PanelSlot->SetHorizontalAlignment(Horizontal);
-    PanelSlot->SetVerticalAlignment(Vertical);
+    ArmorName = NextName;
+    ShieldEntries = NextEntries;
     InfoPanel->SetRenderTransform(Transform);
-    InfoPanel->SetRenderTransformPivot(Pivot);
     InfoPanel->SetVisibility(PanelVisibility);
     InfoPanel->SetRenderOpacity(Opacity);
-    bHorizontalLayoutActive = bHorizontal;
-    // 복호화 시드와 진행 시계를 보존하여 레이아웃 교체가 타이포그래피를 재시작하지 않는다.
+    bHorizontalLayoutActive = bCompact;
+    // 부모·슬롯은 유지하고 복호화 중인 문자와 재생 시각만 새 표시 대상에 연결한다.
     for (FTerTargetTextLine& Line : TextLines)
     {
         if (Line.Widget != PreviousName) continue;
@@ -208,11 +106,6 @@ bool UTerArmorInfoWidget::SetDesignedLayout(bool bHorizontal)
     return true;
 }
 
-const UTerArmorInfoWidget* UTerArmorInfoWidget::GetShieldAppearance() const
-{
-    return bHorizontalLayoutActive && HorizontalLayout ? HorizontalLayout.Get() : this;
-}
-
 void UTerArmorInfoWidget::HandleInfoChanged()
 {
     UTerTargetInfoViewModel* Target = GetLockOnTarget();
@@ -223,7 +116,7 @@ void UTerArmorInfoWidget::HandleInfoChanged()
     Super::HandleInfoChanged();
 }
 
-// --- ViewModel → View 네이티브 FieldNotify 바인딩 -------------------------------------------------------
+// ViewModel의 FieldNotify 구독과 표시 갱신
 
 void UTerArmorInfoWidget::SetArmorViewModel(UTerArmorInfoViewModel* NewViewModel)
 {
@@ -290,57 +183,50 @@ void UTerArmorInfoWidget::ClearShieldBindings()
 void UTerArmorInfoWidget::RebuildShieldImages()
 {
     ClearShieldBindings();
-    if (!ShieldRow || !ViewModel || !WidgetTree) return;
-    ShieldRow->ClearChildren();
-    const UTerArmorInfoWidget* Appearance = GetShieldAppearance();
-    const float IconWidth = static_cast<float>(FMath::Max(1.0, Appearance->ShieldIconSize.X));
-    const float IconHeight = static_cast<float>(FMath::Max(1.0, Appearance->ShieldIconSize.Y));
-    const float HalfGap = FMath::Max(0.0f, Appearance->ShieldIconGap) * 0.5f;
-    ShieldVisuals.Reserve(ViewModel->Shields.Num());
-    const auto Changed = INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateUObject(
-        this, &ThisClass::HandleModelChanged);
+    if (!ShieldEntries || !ViewModel) return;
+    TArray<UTerArmorShieldViewModel*> Models;
+    Models.Reserve(ViewModel->Shields.Num());
     for (UTerArmorShieldViewModel* Model : ViewModel->Shields)
     {
         if (!IsValid(Model)) continue;
-        // BP 기본값을 모델에 반영하여 이미지와 머티리얼이 같은 색상을 사용한다.
         const FLinearColor& Color = Model->ArmorType == ETerArmorShieldType::SkillShield
-            ? Appearance->SkillShieldColor : Model->ArmorType == ETerArmorShieldType::HardShield
-            ? Appearance->HardShieldColor : Appearance->WeakShieldColor;
+            ? SkillShieldColor : Model->ArmorType == ETerArmorShieldType::HardShield
+            ? HardShieldColor : WeakShieldColor;
         Model->SetShieldColor(Color);
-        FTerArmorShieldVisual& Visual = ShieldVisuals.AddDefaulted_GetRef();
-        Visual.Model = Model;
-        Visual.Image = WidgetTree->ConstructWidget<UImage>();
-        USizeBox* Size = WidgetTree->ConstructWidget<USizeBox>();
-        Size->SetWidthOverride(IconWidth);
-        Size->SetHeightOverride(IconHeight);
-        Size->AddChild(Visual.Image);
-        UHorizontalBoxSlot* ShieldIconSlot = ShieldRow->AddChildToHorizontalBox(Size);
-        ShieldIconSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
-        ShieldIconSlot->SetHorizontalAlignment(HAlign_Center);
-        ShieldIconSlot->SetVerticalAlignment(VAlign_Center);
-        ShieldIconSlot->SetPadding(FMargin(HalfGap, 0.0f));
-        if (Appearance->ShieldMaterial)
-        {
-            Visual.Material = UMaterialInstanceDynamic::Create(Appearance->ShieldMaterial, this);
-            Visual.Image->SetBrushFromMaterial(Visual.Material);
-        }
-        Model->AddFieldValueChangedDelegate(
-            UTerArmorShieldViewModel::FFieldNotificationClassDescriptor::bBroken, Changed);
-        Model->AddFieldValueChangedDelegate(
-            UTerArmorShieldViewModel::FFieldNotificationClassDescriptor::DissolveAmount, Changed);
-        Model->AddFieldValueChangedDelegate(
-            UTerArmorShieldViewModel::FFieldNotificationClassDescriptor::ShieldColor, Changed);
-        RefreshShieldImage(Visual);
+        Models.Add(Model);
     }
+    // 아이콘 엔트리와 크기·간격은 BP DynamicEntryBox와 엔트리 Designer가 관리한다.
+    RebuildShieldWidgets(ShieldEntries, Models);
+}
+
+void UTerArmorInfoWidget::BindShieldImage(UTerArmorShieldViewModel* Model, UImage* Image)
+{
+    if (!IsValid(Model) || !IsValid(Image)) return;
+    FTerArmorShieldVisual& Visual = ShieldVisuals.AddDefaulted_GetRef();
+    Visual.Model = Model;
+    Visual.Image = Image;
+    if (ShieldMaterial)
+    {
+        Visual.Material = UMaterialInstanceDynamic::Create(ShieldMaterial, this);
+        Image->SetBrushFromMaterial(Visual.Material);
+    }
+    const auto Changed = INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateUObject(
+        this, &ThisClass::HandleModelChanged);
+    Model->AddFieldValueChangedDelegate(
+        UTerArmorShieldViewModel::FFieldNotificationClassDescriptor::bBroken, Changed);
+    Model->AddFieldValueChangedDelegate(
+        UTerArmorShieldViewModel::FFieldNotificationClassDescriptor::DissolveAmount, Changed);
+    Model->AddFieldValueChangedDelegate(
+        UTerArmorShieldViewModel::FFieldNotificationClassDescriptor::ShieldColor, Changed);
+    RefreshShieldImage(Visual);
 }
 
 void UTerArmorInfoWidget::RefreshShieldImage(FTerArmorShieldVisual& Visual)
 {
     if (!Visual.Model || !Visual.Image) return;
-    const UTerArmorInfoWidget* Appearance = GetShieldAppearance();
     UTexture2D* Texture = Visual.Model->bBroken
-        ? Appearance->BrokenShieldImage : Appearance->IntactShieldImage;
-    if (!Texture) Texture = Appearance->IntactShieldImage;
+        ? BrokenShieldImage : IntactShieldImage;
+    if (!Texture) Texture = IntactShieldImage;
     if (Visual.Material)
     {
         // FieldNotify가 반복되어도 같은 파라미터 이름을 다시 생성하지 않는다.

@@ -58,6 +58,65 @@ bool UTerCharacterMovementComponent::HasMovementInput() const
 		(WorldSpaceMoveInputAction && !InputComponent->GetBoundActionValue(WorldSpaceMoveInputAction).Get<FVector2D>().IsNearlyZero()));
 }
 
+float UTerCharacterMovementComponent::GetMovementReferenceYaw() const
+{
+	return bMovementReferenceYawInitialized
+		? MovementReferenceYaw
+		: (CharacterOwner ? CharacterOwner->GetControlRotation().Yaw : 0.0f);
+}
+
+void UTerCharacterMovementComponent::UpdateMovementReferenceYaw(float ControlYaw, bool bPreserveWhileInputHeld)
+{
+	const float NormalizedYaw = FRotator::NormalizeAxis(ControlYaw);
+	if (!bMovementReferenceYawInitialized)
+	{
+		bMovementReferenceYawInitialized = true;
+		MovementReferenceYaw = NormalizedYaw;
+		return;
+	}
+
+	if (!HasMovementInput())
+	{
+		bHoldingMovementReferenceYaw = false;
+		HeldMovementInputDirection = FVector2D::ZeroVector;
+		MovementReferenceYaw = NormalizedYaw;
+		return;
+	}
+
+	if (bHoldingMovementReferenceYaw)
+	{
+		const UEnhancedInputComponent* InputComponent = LocomotionInputComponent.Get();
+		const FVector2D CurrentInputDirection = InputComponent && MoveInputAction
+			? InputComponent->GetBoundActionValue(MoveInputAction).Get<FVector2D>().GetSafeNormal()
+			: FVector2D::ZeroVector;
+		if (!HeldMovementInputDirection.IsNearlyZero() && !CurrentInputDirection.IsNearlyZero())
+		{
+			const float InputDirectionAngle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(
+				FVector2D::DotProduct(HeldMovementInputDirection, CurrentInputDirection), -1.0f, 1.0f)));
+			if (InputDirectionAngle > GetLocomotionData()->MovementReferenceYawReleaseAngle)
+			{
+				bHoldingMovementReferenceYaw = false;
+				HeldMovementInputDirection = CurrentInputDirection;
+				MovementReferenceYaw = NormalizedYaw;
+			}
+		}
+		return;
+	}
+
+	const float YawDelta = FMath::Abs(FMath::FindDeltaAngleDegrees(MovementReferenceYaw, NormalizedYaw));
+	if (bPreserveWhileInputHeld && HeldMovementInputDirection.IsNearlyZero() && YawDelta > 0.1f)
+	{
+		bHoldingMovementReferenceYaw = true;
+		const UEnhancedInputComponent* InputComponent = LocomotionInputComponent.Get();
+		HeldMovementInputDirection = InputComponent && MoveInputAction
+			? InputComponent->GetBoundActionValue(MoveInputAction).Get<FVector2D>().GetSafeNormal()
+			: FVector2D::ZeroVector;
+		return;
+	}
+
+	MovementReferenceYaw = NormalizedYaw;
+}
+
 FVector UTerCharacterMovementComponent::GetWorldMovementInput() const
 {
 	const APlayerController* Controller = CharacterOwner ? CharacterOwner->GetController<APlayerController>() : nullptr;
@@ -71,7 +130,7 @@ FVector UTerCharacterMovementComponent::GetWorldMovementInput() const
 	{
 		// Value bindings update after input delegates, so read the current action value for the snapshot.
 		const FVector2D Input = GetMovementInputScaleValue(PlayerInput->GetActionValue(MoveInputAction).Get<FVector2D>());
-		const FRotator YawRotation(0.0, CharacterOwner->GetControlRotation().Yaw, 0.0);
+		const FRotator YawRotation(0.0, GetMovementReferenceYaw(), 0.0);
 		Direction += FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y) * Input.X +
 			FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X) * Input.Y;
 	}
@@ -380,10 +439,11 @@ void UTerCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 		UpdateLocomotion(CharacterOwner->GetPendingMovementInputVector());
 		const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
 		const bool bIsCharging = AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Charge);
-		if ((bAttackRotationAllowed || bAttackRotationWindowActive || bIsCharging) && !bIsDashing)
+		if ((bAttackRotationAllowed || bAttackRotationWindowActive || bIsCharging) &&
+			!bIsDashing && !bFixedCameraMovementFacing)
 		{
 			FRotator Rotation = UpdatedComponent->GetComponentRotation();
-			Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, CharacterOwner->GetControlRotation().Yaw,
+			Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, GetMovementReferenceYaw(),
 				GetLocomotionData()->AttackRotationSpeed * DeltaTime);
 			MoveUpdatedComponent(FVector::ZeroVector, Rotation, false);
 		}
@@ -397,8 +457,9 @@ void UTerCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 
 void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInput)
 {
-	bUseControllerDesiredRotation = LocomotionInputState.bWantsToStrafe || LocomotionInputState.bWantsToAim || bGuardMovement;
-	bOrientRotationToMovement = !bUseControllerDesiredRotation;
+	bUseControllerDesiredRotation = !bFixedCameraMovementFacing &&
+		(LocomotionInputState.bWantsToStrafe || LocomotionInputState.bWantsToAim || bGuardMovement);
+	bOrientRotationToMovement = bFixedCameraMovementFacing || !bUseControllerDesiredRotation;
 	const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
 	if (bIsDashing || (AbilitySystem &&
 		(AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Attack) ||

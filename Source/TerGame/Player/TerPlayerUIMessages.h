@@ -3,6 +3,35 @@
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerPlayerUIMessages.generated.h"
 
+class APlayerController;
+class ATerPlayerState;
+
+// --- GAS 체력의 현재 스냅샷. PlayerState로 수신 HUD의 소유 플레이어를 구분한다.
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerPlayerUIHealthMessage
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, Category="Ter|Player|UI")
+    TObjectPtr<ATerPlayerState> PlayerState = nullptr;
+
+    UPROPERTY(BlueprintReadOnly, Category="Ter|Player|UI")
+    float HP = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="Ter|Player|UI")
+    float MaxHP = 1.0f;
+};
+
+// --- 늦게 생성된 HUD가 변경 이벤트를 기다리지 않고 현재 체력을 요청한다.
+USTRUCT()
+struct FTerPlayerUIHealthRequest
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    TObjectPtr<APlayerController> PlayerController = nullptr;
+};
+
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerPlayerUIAttackStackMessage
 {

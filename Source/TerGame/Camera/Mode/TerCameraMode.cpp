@@ -12,11 +12,14 @@ FTerCameraModeView::FTerCameraModeView()
 	, Rotation(ForceInit)
 	, ControlRotation(ForceInit)
 	, FieldOfView(TER_CAMERA_DEFAULT_FOV)
+	, bPreserveMovementReferenceYaw(false)
 {
 }
 
 void FTerCameraModeView::Blend(const FTerCameraModeView& Other, float OtherWeight)
 {
+	// Input policy follows the incoming mode from the start of the transition.
+	bPreserveMovementReferenceYaw = Other.bPreserveMovementReferenceYaw;
 	if (OtherWeight <= 0.0f)
 	{
 		return;

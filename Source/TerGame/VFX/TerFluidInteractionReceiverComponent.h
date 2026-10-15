@@ -1,0 +1,67 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "TerFluidInteractionReceiverComponent.generated.h"
+
+class UTerFluidInteractionProfile;
+class UNiagaraComponent;
+class UNiagaraDataChannelAsset;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
+class UTexture;
+class UTextureRenderTarget2D;
+
+USTRUCT()
+struct FTerFluidInteractionInstance
+{
+	GENERATED_BODY()
+	UPROPERTY() TObjectPtr<UTerFluidInteractionProfile> Profile;
+	FTransform Transform;
+	float Age = 0;
+	FGuid InteractionId;
+};
+
+/** Sole owner of source masking for one stationary XY NinjaLive simulation. */
+UCLASS(ClassGroup=(VFX), meta=(BlueprintSpawnableComponent))
+class TERGAME_API UTerFluidInteractionReceiverComponent : public UActorComponent
+{
+	GENERATED_BODY()
+public:
+	UTerFluidInteractionReceiverComponent();
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="FluidNinja") TObjectPtr<AActor> NinjaLiveActor;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="FluidNinja") TObjectPtr<UNiagaraDataChannelAsset> InputChannel;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="FluidNinja") TObjectPtr<UMaterialInterface> DensityInputMaterial;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="FluidNinja", meta=(ClampMin="64", ClampMax="1024")) int32 MaskResolution = 512;
+	UFUNCTION(BlueprintCallable, Category="FluidNinja") bool InitializeFluid();
+	UFUNCTION(BlueprintCallable, Category="FluidNinja") bool TriggerInteraction(UTerFluidInteractionProfile* Profile, FTransform WorldTransform);
+	bool CanAffect(UTerFluidInteractionProfile* Profile, const FTransform& WorldTransform);
+	bool TriggerRegisteredInteraction(UTerFluidInteractionProfile* Profile, FTransform WorldTransform, const FGuid& InteractionId);
+	UFUNCTION(BlueprintCallable, Category="FluidNinja") void StopInteractions();
+	UFUNCTION(BlueprintPure, Category="FluidNinja") int32 GetActiveInteractionCount() const { return Active.Num(); }
+	UFUNCTION(BlueprintPure, Category="FluidNinja|Debug") UNiagaraComponent* GetSimulationComponent() const { return NinjaComponent; }
+	UFUNCTION(BlueprintPure, Category="FluidNinja|Debug") FVector GetSimulationCenter() const { return SimCenter; }
+	UFUNCTION(BlueprintPure, Category="FluidNinja|Debug") FVector GetSimulationExtents() const { return SimSize; }
+	UFUNCTION(BlueprintPure, Category="FluidNinja|Debug") float GetInteractionRadius() const;
+	UFUNCTION(BlueprintPure, Category="FluidNinja|Debug") UTextureRenderTarget2D* GetMaskRenderTarget() const { return CurrentMaskTarget; }
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+private:
+	bool ResolveSimulation();
+	void RestoreInput();
+	void RenderSourceMask();
+	void WriteVelocity(const FTerFluidInteractionInstance& Instance, float DeltaTime);
+	UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> NinjaComponent;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> MaskMID;
+	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> MaskTargets;
+	UPROPERTY(Transient) TObjectPtr<UTextureRenderTarget2D> CurrentMaskTarget;
+	UPROPERTY(Transient) TObjectPtr<UTexture> OriginalTexture;
+	UPROPERTY(Transient) TObjectPtr<UTexture> OriginalRenderTarget;
+	UPROPERTY(Transient) TArray<FTerFluidInteractionInstance> Active;
+	FVector SimCenter;
+	FVector SimSize;
+	int32 OriginalDensityFilter = 2;
+	bool bBound = false;
+};

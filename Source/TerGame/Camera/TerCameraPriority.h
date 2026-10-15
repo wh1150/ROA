@@ -8,8 +8,10 @@ UENUM(BlueprintType)
 enum class ETerCameraRequestPriority : uint8
 {
 	Exploration = 0,
+	Sprint = 5,
 	Combat = 10,
 	LockOn = 20,
+	Charge = 25,
 	BossPattern = 30,
 	Fixed = 40,
 	UI = 50,

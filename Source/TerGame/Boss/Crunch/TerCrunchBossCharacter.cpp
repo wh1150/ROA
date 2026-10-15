@@ -11,6 +11,7 @@
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/PhysicalAnimationComponent.h"
 #include "Physics/TerPhysics.h"
+#include "VFX/TerFluidInteractionComponent.h"
 
 namespace CrunchBossCharacterPrivate
 {
@@ -39,6 +40,7 @@ ACrunchBossCharacter::ACrunchBossCharacter()
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
 	HitPhysicalAnimation = CreateDefaultSubobject<UPhysicalAnimationComponent>(TEXT("HitPhysicalAnimation"));
+	FluidInteraction = CreateDefaultSubobject<UTerFluidInteractionComponent>(TEXT("FluidInteraction"));
 	// 애니메이션을 따르는 부착만 사용한다. 적중 부위는 뼈 조회 없이 박스의 Region으로 반환한다.
 	auto AddHurtbox = [this](FName Name, EAIHitRegion Region, FName Socket,
 		const FVector& Extent, const FVector& Offset)

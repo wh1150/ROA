@@ -117,7 +117,15 @@ void ATerPlayerController::SetPawn(APawn* InPawn)
 	if (InPawn != GetPawn()) CloseSugetCustomization();
 	EndSugetPingAim();
 	ConsumedPingKeys.Reset();
+	if (APawn* PreviousPawn = GetPawn(); PreviousPawn && PreviousPawn != InPawn)
+	{
+		if (UTerLockOnComponent* LockOn = PreviousPawn->FindComponentByClass<UTerLockOnComponent>())
+		{
+			LockOn->InitializeLookInput(nullptr, nullptr, nullptr);
+		}
+	}
 	Super::SetPawn(InPawn);
+	InitializePawnLookInput();
 	LastPlayerInputAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	HeldInputKeys.Reset();
 }
@@ -314,7 +322,12 @@ void ATerPlayerController::SetupInputComponent()
 
 	for (const FTerInputAction& Action : InputConfig->NativeInputActions)
 	{
-		if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_LockOn)
+		if (Action.InputAction && (Action.InputTag == TerPlayerTags::Input_Look_Mouse
+			|| Action.InputTag == TerPlayerTags::Input_Look_Gamepad))
+		{
+			EnhancedInputComponent->BindActionValue(Action.InputAction);
+		}
+		else if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_LockOn)
 		{
 			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Started, this, &ThisClass::Input_LockOn);
 		}
@@ -335,6 +348,35 @@ void ATerPlayerController::SetupInputComponent()
 			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Started, this, &ThisClass::Input_QuickBarSlot, 1);
 		}
 	}
+	InitializePawnLookInput();
+}
+
+void ATerPlayerController::InitializePawnLookInput()
+{
+	APawn* ControlledPawn = GetPawn();
+	UTerLockOnComponent* LockOn = ControlledPawn ? ControlledPawn->FindComponentByClass<UTerLockOnComponent>() : nullptr;
+	if (!LockOn)
+	{
+		return;
+	}
+
+	const UInputAction* MouseAction = nullptr;
+	const UInputAction* GamepadAction = nullptr;
+	if (InputConfig)
+	{
+		for (const FTerInputAction& Action : InputConfig->NativeInputActions)
+		{
+			if (Action.InputTag == TerPlayerTags::Input_Look_Mouse)
+			{
+				MouseAction = Action.InputAction;
+			}
+			else if (Action.InputTag == TerPlayerTags::Input_Look_Gamepad)
+			{
+				GamepadAction = Action.InputAction;
+			}
+		}
+	}
+	LockOn->InitializeLookInput(Cast<UEnhancedInputComponent>(InputComponent), MouseAction, GamepadAction);
 }
 
 void ATerPlayerController::OnPossess(APawn* InPawn)
