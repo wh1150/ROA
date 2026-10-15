@@ -25,13 +25,21 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Boss")
 	UBossPatternData* SelectPattern(float DistanceToTarget, EBossPatternPurpose Purpose = EBossPatternPurpose::Attack);
 
-	bool IsPatternAvailable(const UBossPatternData* Pattern, float DistanceToTarget) const;
+	bool IsPatternAvailable(const UBossPatternData* Pattern, float DistanceToTarget, bool bCheckSpace = true) const;
+	void RecordSpatialFailure(const UBossPatternData* Pattern);
 
 	void RecordPattern(UBossPatternData* Pattern);
 	bool IsPatternCooldownReady(const UBossPatternData* Pattern) const;
 
 private:
-	float GetPatternWeight(const UBossPatternData* Pattern, float DistanceToTarget, EBossPatternPurpose Purpose) const;
+	float GetPatternWeight(const UBossPatternData* Pattern, float DistanceToTarget, EBossPatternPurpose Purpose, bool bCheckSpace = true) const;
+	struct FSpatialFailure
+	{
+		FVector BossLocation;
+		FVector TargetLocation;
+		double RetryAt;
+	};
+	TMap<TWeakObjectPtr<const UBossPatternData>, FSpatialFailure> SpatialFailures;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UBossPatternData>> RecentPatterns;
 	TMap<TWeakObjectPtr<const UBossPatternData>, double> NextAllowedTimes;

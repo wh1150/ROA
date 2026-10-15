@@ -7,6 +7,120 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "MotionWarpingComponent.h"
 #include "TimerManager.h"
+#include "Boss/TerBossMovementSafety.h"
+#include "Boss/TerBossJumpWarpModifier.h"
+#include "Boss/TerBossAnimNotifyState.h"
+#include "Animation/AnimMontage.h"
+#include "AnimNotifyState_MotionWarping.h"
+#include "Components/SkeletalMeshComponent.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogBossJumpSafety, Log, All);
+
+bool UBossJumpAttackAbility::CanAttackFrom(const ABossBaseCharacter* Boss, const AActor* Target,
+	const UBossPatternData* Pattern, const FVector& Start) const
+{
+	FVector Landing;
+	return Super::CanAttackFrom(Boss, Target, Pattern, Start) && FindSafeLanding(Boss, Target, Start, Landing);
+}
+
+void UBossJumpAttackAbility::UpdateMovementSafety(float DeltaSeconds)
+{
+	Super::UpdateMovementSafety(DeltaSeconds);
+	const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
+	if (!IsActive() || !bAirborne || !Boss) { return; }
+	const FVector Location = Boss->GetActorLocation();
+	AirBlockedTime = FVector::DistSquared(Location, LastAirLocation) < 1.0f ? AirBlockedTime + DeltaSeconds : 0.0f;
+	AirBlockedFrames = AirBlockedTime > 0.0f ? AirBlockedFrames + 1 : 0;
+	LastAirLocation = Location;
+	if (AirBlockedFrames >= 2 && AirBlockedTime >= 0.2f) { FailSpatialMovement(TEXT("Jump blocked in flight: falling to ground")); }
+}
+
+bool UBossJumpAttackAbility::FindSafeLanding(const ABossBaseCharacter* Boss, const AActor* Target,
+	const FVector& Start, FVector& Landing) const
+{
+	if (!Boss || !IsValid(Target) || !AttackMontage) { return false; }
+	const FVector Desired = ComputeLandingLocation(Start, Target->GetActorLocation(), LandingOffset);
+	const UCharacterMovementComponent* Movement = Boss->GetCharacterMovement();
+	if (!BossMovementSafety::GroundLocation(Boss, Desired, Landing)
+		|| FMath::Abs(Landing.Z - Start.Z) > Movement->MaxStepHeight)
+	{
+		UE_LOG(LogBossJumpSafety, Verbose, TEXT("Invalid jump landing: %s"), *Desired.ToString());
+		return false;
+	}
+	float WarpStart = -1.0f;
+	float WarpEnd = -1.0f;
+	float FlightStart = -1.0f;
+	float FlightEnd = -1.0f;
+	for (const FAnimNotifyEvent& Event : AttackMontage->Notifies)
+	{
+		if (const UAnimNotifyState_MotionWarping* Warp = Cast<UAnimNotifyState_MotionWarping>(Event.NotifyStateClass))
+		{
+			const UBossJumpWarpModifier* Modifier = Cast<UBossJumpWarpModifier>(Warp->RootMotionModifier);
+			if (Modifier && Modifier->WarpTargetName == WarpTargetName)
+			{
+				WarpStart = Event.GetTriggerTime();
+				WarpEnd = Event.GetEndTriggerTime();
+			}
+		}
+		if (const UBossAnimNotifyState* State = Cast<UBossAnimNotifyState>(Event.NotifyStateClass);
+			State && State->BeginEventTag == BossGameplayTags::Event_Flight_Begin)
+		{
+			FlightStart = Event.GetTriggerTime();
+			FlightEnd = Event.GetEndTriggerTime();
+		}
+	}
+	if (WarpStart < 0.0f || WarpEnd <= WarpStart || FlightStart < 0.0f || FlightEnd + 0.001f < WarpEnd) { return false; }
+	const FRotator Facing(0.0f, (Target->GetActorLocation() - Start).Rotation().Yaw, 0.0f);
+	FTransform Actor(Facing, Start, Boss->GetActorScale3D());
+	float Time = 0.0f;
+	while (Time < FlightEnd - UE_SMALL_NUMBER)
+	{
+		float NextTime = FMath::Min(Time + 1.0f / 60.0f, FlightEnd);
+		for (const float Boundary : { FlightStart, WarpStart, WarpEnd })
+		{
+			if (Boundary > Time + UE_SMALL_NUMBER) { NextTime = FMath::Min(NextTime, Boundary); }
+		}
+		FTransform Root = AttackMontage->ExtractRootMotionFromTrackRange(Time, NextTime, FAnimExtractContext(Time, true));
+		const FTransform Mesh = Boss->GetMesh()->GetRelativeTransform() * Actor;
+		if (Time >= WarpStart - UE_SMALL_NUMBER && Time < WarpEnd)
+		{
+			const FVector Remaining = AttackMontage->ExtractRootMotionFromTrackRange(Time, WarpEnd,
+				FAnimExtractContext(Time, true)).GetTranslation();
+			Root.SetTranslation(UBossJumpWarpModifier::WarpTranslation(Root.GetTranslation(), Remaining,
+				Mesh.InverseTransformPosition(Landing)));
+		}
+		const FTransform ComponentToActor = Actor.GetRelativeTransform(Mesh);
+		FTransform Next = ComponentToActor * (Root * Mesh);
+		// CharacterMovement는 메시 변환의 회전을 Actor에 그대로 대입하지 않고
+		// 월드 공간의 Root Motion 회전 차이만 적용한다.
+		const FQuat WorldRotation = Mesh.GetRotation() * Root.GetRotation() * Mesh.GetRotation().Inverse();
+		Next.SetRotation((WorldRotation * Actor.GetRotation()).GetNormalized());
+		if (Time < FlightStart) { Next.SetTranslation(FVector(Next.GetLocation().X, Next.GetLocation().Y, Start.Z)); }
+		else
+		{
+			FVector Location = Next.GetLocation();
+			Location.Z = Actor.GetLocation().Z + (Location.Z - Actor.GetLocation().Z) * FMath::Max(0.0f, JumpHeightScale);
+			Next.SetTranslation(Location);
+		}
+		FHitResult Hit;
+		if (!BossMovementSafety::ClearSegment(Boss, Actor.GetLocation(), Next.GetLocation(), &Hit))
+		{
+			// 높은 착지 바닥은 원본 수직 궤적이 끝나기 전에 닿는다. 목표 근처의 정상 착지만 허용한다.
+			if (!Hit.bStartPenetrating && Time >= WarpStart && Next.GetLocation().Z < Actor.GetLocation().Z
+				&& Movement->IsWalkable(Hit) && FVector::Dist2D(Hit.Location, Landing) < 50.0f
+				&& FMath::Abs(Hit.Location.Z - Landing.Z) < 10.0f) { return true; }
+			UE_LOG(LogBossJumpSafety, Verbose, TEXT("Jump blocked at %.3f: %s -> %s"), Time,
+				*Actor.GetLocation().ToString(), *Next.GetLocation().ToString());
+			return false;
+		}
+		Actor = Next;
+		Time = NextTime;
+	}
+	// Warp가 수직 이동을 바꾸지 않으므로 지면까지 남은 착지 경로도 확인한다.
+	if (FVector::Dist2D(Actor.GetLocation(), Landing) >= 50.0f) { return false; }
+	// 낮은 착지 바닥은 Flight.End 이후 Falling으로 내려가므로 그 수직 구간도 검사한다.
+	return BossMovementSafety::ClearSegment(Boss, Actor.GetLocation(), Landing);
+}
 
 FVector UBossJumpAttackAbility::ComputeLandingLocation(const FVector& BossLocation, const FVector& TargetLocation, float Offset)
 {
@@ -52,7 +166,7 @@ void UBossJumpAttackAbility::HandleBossEvent(const FGameplayEventData& EventData
 	{
 		// Commit이 늦거나 누락되어도 이륙 시 착지 목표를 한 번만 확정한다.
 		LockLandingTarget();
-		SetAirborne(true);
+		if (IsActive()) { SetAirborne(true); }
 	}
 	// 이동 모드를 Falling으로 전환. CharacterMovement가 바닥을 찾아 바로 Walking이 된다.
 	else if (EventData.EventTag == BossGameplayTags::Event_Flight_End)
@@ -70,6 +184,14 @@ void UBossJumpAttackAbility::LockLandingTarget()
 {
 	if (!bLandingCommitted)
 	{
+		const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
+		const ABossAIController* AI = Boss ? Cast<ABossAIController>(Boss->GetController()) : nullptr;
+		FVector Landing;
+		if (!AI || !FindSafeLanding(Boss, AI->TargetActor, Boss->GetActorLocation(), Landing))
+		{
+			FailSpatialMovement(TEXT("Jump trajectory or landing changed before commit"));
+			return;
+		}
 		UpdateWarpTarget();
 		bLandingCommitted = true;
 	}
@@ -101,8 +223,36 @@ void UBossJumpAttackAbility::SetAirborne(bool bInAirborne)
 		return;
 	}
 	bAirborne = bInAirborne;
+	LastAirLocation = Boss->GetActorLocation();
+	AirBlockedTime = 0.0f;
+	AirBlockedFrames = 0;
+	UCharacterMovementComponent* Movement = Boss->GetCharacterMovement();
+	if (bAirborne)
+	{
+		PreviousRootMotionPostConvert = Movement->ProcessRootMotionPostConvertToWorld;
+		Movement->ProcessRootMotionPostConvertToWorld.BindUObject(this, &ThisClass::ScaleJumpRootMotion);
+	}
+	else
+	{
+		if (Movement->ProcessRootMotionPostConvertToWorld.IsBoundToObject(this))
+		{
+			Movement->ProcessRootMotionPostConvertToWorld = PreviousRootMotionPostConvert;
+		}
+		PreviousRootMotionPostConvert.Unbind();
+	}
 	// Walking은 Root Motion의 수직 이동을 버린다. 착지 후에는 Falling으로 바닥을 다시 찾는다.
-	Boss->GetCharacterMovement()->SetMovementMode(bAirborne ? MOVE_Flying : MOVE_Falling);
+	Movement->SetMovementMode(bAirborne ? MOVE_Flying : MOVE_Falling);
+}
+
+FTransform UBossJumpAttackAbility::ScaleJumpRootMotion(const FTransform& RootMotion,
+	UCharacterMovementComponent* Movement, float DeltaSeconds)
+{
+	FTransform Result = PreviousRootMotionPostConvert.IsBound()
+		? PreviousRootMotionPostConvert.Execute(RootMotion, Movement, DeltaSeconds) : RootMotion;
+	FVector Translation = Result.GetTranslation();
+	Translation.Z *= FMath::Max(0.0f, JumpHeightScale);
+	Result.SetTranslation(Translation);
+	return Result;
 }
 
 void UBossJumpAttackAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,

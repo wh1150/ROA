@@ -16,6 +16,7 @@
 #include "Player/Data/TerCharacterMovementProfile.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
+#include "Sound/TerSoundSubsystem.h"
 
 UTerGameplayAbility_Dash::UTerGameplayAbility_Dash()
 {
@@ -119,6 +120,10 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 		return;
 	}
 	ActiveMovement = Movement;
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+	{
+		Sound->PlaySFXAtLocationRandomPitch(Data->DashSound.Get(), Character->GetActorLocation());
+	}
 	ActiveCombat = Character->GetPlayerCombatComponent();
 	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())
 	{

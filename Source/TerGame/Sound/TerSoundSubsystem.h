@@ -41,6 +41,9 @@ public:
 		USoundAttenuation* AttenuationSettings = nullptr,
 		USoundConcurrency* ConcurrencySettings = nullptr);
 
+	UFUNCTION(BlueprintCallable, Category = "Sound|SFX")
+	void PlaySFXAtLocationRandomPitch(USoundBase* Sound, FVector Location, float PitchMin = 0.95f, float PitchMax = 1.05f);
+
 	/** 기존 BGM을 페이드아웃하고 새 BGM을 페이드인합니다. 반복 여부는 사운드 에셋에서 설정합니다. */
 	UFUNCTION(BlueprintCallable, Category = "Sound|BGM")
 	void PlayBGM(USoundBase* Sound, float FadeDuration = 1.0f, float Volume = 1.0f);

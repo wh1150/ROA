@@ -3,6 +3,14 @@
 #include "MotionWarpingAdapter.h"
 #include "MotionWarpingComponent.h"
 
+FVector UBossJumpWarpModifier::WarpTranslation(const FVector& Delta, const FVector& Remaining, const FVector& ToTarget)
+{
+	if (FMath::IsNearlyZero(Remaining.Size2D())) { return Delta; }
+	FVector Result = ToTarget.GetSafeNormal2D() * (Delta.Size2D() * ToTarget.Size2D() / Remaining.Size2D());
+	Result.Z = Delta.Z;
+	return Result;
+}
+
 /*
 *매 프레임 Montage 재생
 → 이번 프레임의 Root Motion(루트 본 이동량) 추출 = InRootMotion
@@ -47,11 +55,11 @@ FTransform UBossJumpWarpModifier::ProcessRootMotion(const FTransform& InRootMoti
 	// Root Motion은 메시 공간이고 타겟(착지 지점)은 월드 좌표이므로 타겟을 메시 공간으로 옮겨 수평 거리와 방향을 구한다.
 	const FTransform MeshTransform = FTransform(Adapter->GetBaseVisualRotationOffset(), Adapter->GetBaseVisualTranslationOffset()) * Adapter->GetCurrentTransform();
 	// ToTarget: 메시 원점에서 착지 지점까지의 벡터를 메시 좌표로 나타낸 것
-	const FVector ToTarget = MeshTransform.InverseTransformPositionNoScale(GetTargetLocation());
-	const float Scale = ToTarget.Size2D() / Remaining.Size2D(); // 실제 남은 거리 / 애니메이션 남은 거리
+	// 이후 CharacterMovement가 메시 스케일을 다시 적용하므로 로컬 거리에서도 스케일을 제거한다.
+	const FVector ToTarget = MeshTransform.InverseTransformPosition(GetTargetLocation());
 
 	// 타겟을 향한 방향 * 이번 프레임에 이동할 길이 + 모션 워핑 구간 밖 부분은 원래대로
-	FVector Translation = ToTarget.GetSafeNormal2D() * (Delta.Size2D() * Scale) + FVector(Extra.X, Extra.Y, 0.0f);
+	FVector Translation = WarpTranslation(Delta, Remaining, ToTarget) + FVector(Extra.X, Extra.Y, 0.0f);
 	Translation.Z = InRootMotion.GetTranslation().Z;
 
 	FTransform Result = InRootMotion;

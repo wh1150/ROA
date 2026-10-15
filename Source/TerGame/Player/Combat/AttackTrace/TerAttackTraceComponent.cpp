@@ -3,10 +3,12 @@
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
+#include "Combat/Component/TerAttackSoundComponent.h"
 #include "Components/SceneComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Sound/TerSoundSubsystem.h"
 #include "TerAttackTraceData.h"
 
 namespace TerAttackTraceComponentPrivate
@@ -123,6 +125,12 @@ bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAni
 	ActiveSource = Source;
 	bTracing = true;
 	++TraceRevision;
+	AActor* Weapon = WeaponMesh->GetOwner();
+	const UTerAttackSoundComponent* AttackSound = Weapon ? Weapon->FindComponentByClass<UTerAttackSoundComponent>() : nullptr;
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && AttackSound)
+	{
+		Sound->PlaySFXAtLocationRandomPitch(AttackSound->SwingSound.Get(), WeaponMesh->GetComponentLocation());
+	}
 #if !UE_BUILD_SHIPPING
 	const UTerComboComponent* Combo = UTerComboComponent::FindActiveCombo(GetOwner());
 	if (!Combo || !Combo->IsAttacking() || (GetWorld() && GetWorld()->WorldType == EWorldType::EditorPreview))
