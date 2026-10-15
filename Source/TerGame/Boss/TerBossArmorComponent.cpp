@@ -418,15 +418,6 @@ bool UBossArmorComponent::GetArmorEntryRuntimeView(
 	return true;
 }
 
-EBossArmorType UBossArmorComponent::GetArmorTypeForAttack(const ETerAttackInput Input, const int32 ComboIndex)
-{
-	if (ComboIndex >= BurstComboIndex)
-	{
-		return EBossArmorType::Special;
-	}
-	return Input == ETerAttackInput::Weak ? EBossArmorType::Weak : EBossArmorType::Strong;
-}
-
 int32 UBossArmorComponent::FindEntryIndex(const FName EntryId) const
 {
 	return ArmorEntries.IndexOfByPredicate([EntryId](const FBossArmorEntryDefinition& Definition)

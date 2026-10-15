@@ -3,7 +3,6 @@
 #include "Combat/Data/TerCombatReactionTypes.h"
 #include "Components/ActorComponent.h"
 #include "Containers/ArrayView.h"
-#include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerBossArmorComponent.generated.h"
 
 class UAIHurtboxComponent;
@@ -144,10 +143,6 @@ public:
 	UFUNCTION()
 	TArray<FName> GetHUDLeaderSocketNameOptions() const;
 
-	/** Maps normal weak/strong attacks and burst finishers to the armor channel they can break. */
-	UFUNCTION(BlueprintPure, Category="Combat|Armor")
-	static EBossArmorType GetArmorTypeForAttack(ETerAttackInput Input, int32 ComboIndex);
-
 	UPROPERTY(BlueprintAssignable, Category="Combat|Armor")
 	FBossArmorEntryChangedDelegate OnArmorEntryChanged;
 
@@ -180,8 +175,6 @@ private:
 	FBossArmorEntryState MakeEntryState(int32 EntryIndex) const;
 
 	static constexpr int32 ArmorTypeCount = 3;
-	/** Combo indices at or above this value are treated as burst finishers. */
-	static constexpr int32 BurstComboIndex = 2;
 
 	TArray<FArmorEntryRuntimeState> RuntimeStates;
 	TMap<TWeakObjectPtr<UAIHurtboxComponent>, int32> HurtBoxToEntryIndex;

@@ -16,6 +16,16 @@ class UAbilityTask_ApplyRootMotionConstantForce;
 class UAnimInstance;
 class UTerAnimNotifyState_AttackMovement;
 
+/** Per-hit values resolved from the attack that actually plays. */
+struct FTerAttackHitValues
+{
+	float DamageMultiplier = 0.0f;
+	float PoiseDamage = 0.0f;
+	int32 WeakArmorDamage = 0;
+	int32 StrongArmorDamage = 0;
+	int32 SpecialArmorDamage = 0;
+};
+
 /** Ground-only combo attacks. */
 UCLASS(Abstract)
 class TERGAME_API UTerGameplayAbility_Attack : public UTerGameplayAbility
@@ -33,6 +43,10 @@ public:
 		const FGameplayTagContainer* TargetTags = nullptr,
 		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 
+	/** Only burst motions break special armor. */
+	static FTerAttackHitValues ResolveHitValues(const FGameplayTag& AttackTag,
+		const UTerAttackMotionData& AttackData, float ImpactPower);
+
 protected:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle,
 		const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
@@ -45,7 +59,7 @@ protected:
 	ETerAttackInput AttackInput = ETerAttackInput::Weak;
 
 private:
-	void ResolveArmorDamage(const FGameplayTag& AttackTag);
+	void SetActiveAttack(const FGameplayTag& AttackTag, const UTerAttackMotionData* AttackData);
 
 	UFUNCTION()
 	void HandleAttackTraceHit(const FHitResult& HitResult);
@@ -95,9 +109,5 @@ private:
 	bool bBurstChargeStarted = false;
 	ETerEquipmentSlot ActiveEquipmentSlot = ETerEquipmentSlot::None;
 	FGameplayTag ActiveAttackTag;
-	float ActiveDamageMultiplier = 0.0f;
-	float ActivePoiseDamage = 0.0f;
-	int32 ActiveWeakArmorDamage = 0;
-	int32 ActiveStrongArmorDamage = 0;
-	int32 ActiveSpecialArmorDamage = 0;
+	FTerAttackHitValues ActiveHitValues;
 };
