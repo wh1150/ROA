@@ -4,6 +4,7 @@
 #include "TerCharacterMovementProfile.generated.h"
 
 class UCurveFloat;
+class USoundBase;
 
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerDirectionalSpeeds
@@ -110,4 +111,10 @@ public:
 	/** Speed multiplier over normalized time. A constant value of 1 preserves DashSpeed. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash")
 	TObjectPtr<UCurveFloat> DashSpeedCurve;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Sound")
+	TObjectPtr<USoundBase> DashSound = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Sound")
+	TObjectPtr<USoundBase> JustDodgeSound = nullptr;
 };
