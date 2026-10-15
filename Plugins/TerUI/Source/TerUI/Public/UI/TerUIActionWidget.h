@@ -13,6 +13,7 @@ class TERUI_API UTerUIActionWidget : public UCommonActionWidget
 
 public:
 	virtual FSlateBrush GetIcon() const override;
+	virtual bool ShouldUpdateActionWidgetIcon() const override;
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Input")
 	TObjectPtr<UInputAction> AssociatedInputAction;
