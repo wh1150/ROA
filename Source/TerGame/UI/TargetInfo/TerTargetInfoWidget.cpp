@@ -9,10 +9,6 @@
 
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Blueprint/WidgetTree.h"
-#include "Components/CanvasPanelSlot.h"
-#include "Components/CanvasPanel.h"
-#include "Components/Overlay.h"
-#include "Components/OverlaySlot.h"
 #include "Components/PanelWidget.h"
 #include "Components/MeshComponent.h"
 #include "Components/ProgressBar.h"
@@ -68,7 +64,7 @@ void UTerTargetInfoWidget::NativeConstruct()
         // Designer의 InfoContent를 이동할 정보 패널로 사용한다.
         InfoPanel = WidgetTree->FindWidget(TEXT("InfoContent"));
     }
-    CreateTargetInfoRows();
+    BindTargetInfoRows();
     if (InfoKind == ETerTargetInfoKind::WholeTarget && !TargetHealthPanel)
     {
         if (WidgetTree) TargetHealthPanel = WidgetTree->FindWidget(TEXT("WBP_TargetHPInfoWidget"));
@@ -363,8 +359,7 @@ void UTerTargetInfoWidget::HandleInfoChanged()
     }
     if (TargetHealth)
     {
-        const float Percent = CurrentHealth / FMath::Max(1.0f, MaximumHealth);
-        TargetHealth->SetPercent(FMath::Clamp(Percent, 0.0f, 1.0f));
+        TargetHealth->SetPercent(bValidInfo && !Armor ? Target->HealthPercent : 0.0f);
     }
     if (TargetHealthText)
     {
@@ -519,8 +514,12 @@ void UTerTargetInfoWidget::CreateArmorWidgets(UTerTargetInfoViewModel* Target)
         ArmorIndices.Swap(Index, FMath::RandRange(0, Index));
     }
     float RandomDelay = 0.0f;
-    UClass* PanelClass = ArmorWidgetClass
-        ? ArmorWidgetClass.Get() : UTerArmorInfoWidget::StaticClass();
+    UClass* PanelClass = ArmorWidgetClass.Get();
+    if (!PanelClass)
+    {
+        bArmorWidgetsCreated = true;
+        return;
+    }
     for (int32 Index = 0; Index < ArmorIndices.Num(); ++Index)
     {
         UUserWidget* Root = CreateWidget<UUserWidget>(GetOwningPlayer(), PanelClass);
@@ -530,10 +529,6 @@ void UTerTargetInfoWidget::CreateArmorWidgets(UTerTargetInfoViewModel* Target)
         if (Root != Widget) Widget->SetHUDRoot(Root);
         Widget->ParentHUD = this;
         Widget->ArmorIndex = ArmorIndices[Index];
-        if (UTerArmorInfoWidget* Armor = Cast<UTerArmorInfoWidget>(Widget))
-        {
-            Armor->HorizontalLayoutClass = HorizontalArmorWidgetClass;
-        }
         // 아머 WBP의 자체 기본값을 사용하며, 부모는 대상과 시작 순서만 연결한다.
         const FVector2D Interval = Widget->CornerScan.ArmorInterval;
         const float IntervalMin = FMath::Max(0.0, FMath::Min(Interval.X, Interval.Y));
@@ -1473,21 +1468,8 @@ void UTerTargetInfoWidget::SetInfoPanelPosition(FVector2D Position)
     {
         Position.Y = FMath::Max(0.0, Position.Y - HealthDockLift);
     }
-    if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(InfoPanel->Slot))
-    {
-        CanvasSlot->SetAnchors(FAnchors(0.0f));
-        CanvasSlot->SetAlignment(FVector2D::ZeroVector);
-        CanvasSlot->SetAutoSize(true);
-        CanvasSlot->SetPosition(Position);
-    }
-    else if (UOverlaySlot* OverlaySlot = Cast<UOverlaySlot>(InfoPanel->Slot))
-    {
-        // Overlay의 원점과 DesiredSize를 기준으로 Canvas와 같은 위치를 적용한다.
-        OverlaySlot->SetHorizontalAlignment(HAlign_Left);
-        OverlaySlot->SetVerticalAlignment(VAlign_Top);
-        OverlaySlot->SetPadding(FMargin(0.0f));
-        InfoPanel->SetRenderTranslation(Position);
-    }
+    // 이동 전용 컨테이너의 원점·정렬·크기는 Designer에서 설정한다.
+    InfoPanel->SetRenderTranslation(Position);
 }
 
 // --- 머티리얼 / 표시 애니메이션 -----------------------------------------------------------------------------
@@ -1924,25 +1906,12 @@ void UTerTargetInfoWidget::PaintInfoBorder(const FGeometry& Geometry,
 
 // --- 적 정보 행 / 시간차 문자 복원 --------------------------------------------------------------------------
 
-void UTerTargetInfoWidget::CreateTargetInfoRows()
+void UTerTargetInfoWidget::BindTargetInfoRows()
 {
-    if (InfoKind == ETerTargetInfoKind::Armor || !WidgetTree || !MarkerInfoWidgetClass) return;
-    if (MarkerInfoPanel) return;
-    UUserWidget* Panel = CreateWidget<UUserWidget>(GetOwningPlayer(), MarkerInfoWidgetClass);
+    if (InfoKind == ETerTargetInfoKind::Armor) return;
+    UUserWidget* Panel = Cast<UUserWidget>(MarkerInfoPanel);
     if (!Panel) return;
-    if (UOverlay* Root = Cast<UOverlay>(WidgetTree->RootWidget))
-    {
-        UOverlaySlot* PanelSlot = Root->AddChildToOverlay(Panel);
-        PanelSlot->SetHorizontalAlignment(HAlign_Left);
-        PanelSlot->SetVerticalAlignment(VAlign_Top);
-    }
-    else if (UCanvasPanel* CanvasRoot = Cast<UCanvasPanel>(WidgetTree->RootWidget))
-    {
-        CanvasRoot->AddChildToCanvas(Panel)->SetAutoSize(true);
-    }
-    else return;
-    // WBP의 디자인을 그대로 사용하고, 이름으로 찾은 텍스트에 데이터와 복원 연출만 적용한다.
-    MarkerInfoPanel = Panel;
+    // BP가 배치한 패널의 텍스트·시각 요소만 연결한다. 런타임에 트리를 재구성하지 않는다.
     MarkerInfoPanel->SetVisibility(ESlateVisibility::Hidden);
     MarkerNameText = Cast<UTextBlock>(Panel->GetWidgetFromName(TEXT("MarkerNameText")));
     TargetShieldText = Cast<UTextBlock>(Panel->GetWidgetFromName(TEXT("TargetShieldText")));

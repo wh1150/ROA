@@ -87,10 +87,14 @@ bool FTerTargetInfoViewModelTest::RunTest(const FString& Parameters)
     AbilitySystem->SetNumericAttributeBase(UTerCharacterAttributeSet::GetHealthAttribute(), 20.0f);
     AbilitySystem->SetNumericAttributeBase(UTerCharacterAttributeSet::GetHealthAttribute(), 20.0f);
     TestEqual(TEXT("ASC health change reaches the VM"), Target->Health, 20.0f);
+    TestTrue(TEXT("ASC health updates the health ratio"),
+        FMath::IsNearlyEqual(Target->HealthPercent, Target->Health / Target->MaxHealth));
     TestEqual(TEXT("ASC health change notifies once"), HealthNotifications, 1);
     TestEqual(TEXT("Every live VM receives ASC health"), Reused ? Reused->Health : -1.0f, 20.0f);
     AbilitySystem->SetNumericAttributeBase(UTerCharacterAttributeSet::GetMaxHealthAttribute(), 200.0f);
     TestEqual(TEXT("ASC max health change reaches the VM"), Target->MaxHealth, 200.0f);
+    TestTrue(TEXT("Max health change updates the health ratio"),
+        FMath::IsNearlyEqual(Target->HealthPercent, 0.1f));
 
     // 조립 헬퍼: ASC와 장갑 컴포넌트를 Actor에서 찾는다. 둘 다 없는 Actor도 기본값으로 만든다.
     if (TestNotNull(TEXT("Helper creates a VM"), Reused))
@@ -105,6 +109,7 @@ bool FTerTargetInfoViewModelTest::RunTest(const FString& Parameters)
     {
         TestEqual(TEXT("No ASC keeps default health"), PlainVM->Health, 0.0f);
         TestEqual(TEXT("No ASC keeps default max health"), PlainVM->MaxHealth, 1.0f);
+        TestEqual(TEXT("No ASC keeps zero health ratio"), PlainVM->HealthPercent, 0.0f);
         TestEqual(TEXT("No armor means no armor VMs"), PlainVM->ArmorViewModels.Num(), 0);
     }
 

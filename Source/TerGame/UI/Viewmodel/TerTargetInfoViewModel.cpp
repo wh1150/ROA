@@ -134,6 +134,7 @@ void UTerTargetInfoViewModel::SetHealth(float NewHealth, float NewMaxHealth)
         || !FMath::IsNearlyEqual(Health, SafeHealth);
     UE_MVVM_SET_PROPERTY_VALUE(MaxHealth, SafeMaxHealth);
     UE_MVVM_SET_PROPERTY_VALUE(Health, SafeHealth);
+    UE_MVVM_SET_PROPERTY_VALUE(HealthPercent, SafeHealth / SafeMaxHealth);
     if (bChanged)
     {
         OnInfoChanged.Broadcast();
