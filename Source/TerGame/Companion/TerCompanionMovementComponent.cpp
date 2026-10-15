@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Companion/TerCompanionMovementComponent.h"
+#include "Engine/World.h"
 
 UTerCompanionMovementComponent::UTerCompanionMovementComponent()
 {
@@ -13,8 +14,13 @@ void UTerCompanionMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 
 	if (ShouldSkipUpdate(DeltaTime) || !UpdatedComponent)
 	{
+		ResetBlockedMoveTime();
 		return;
 	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (LastMovementSampleAt >= 0.0 && Now - LastMovementSampleAt > FMath::Max(0.1f, DeltaTime * 2.0f))
+		ResetBlockedMoveTime();
+	LastMovementSampleAt = Now;
 	if (IsAtMoveGoal())
 	{
 		StopMovementImmediately();
@@ -94,15 +100,26 @@ void UTerCompanionMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 	if (Velocity.IsNearlyZero())
 	{
 		Velocity = FVector::ZeroVector;
+		ResetBlockedMoveTime();
 		return;
 	}
 
+	const FVector BeforeMove = UpdatedComponent->GetComponentLocation();
+	const FVector CommandedMove = Velocity * DeltaTime;
 	FHitResult Hit;
 	SafeMoveUpdatedComponent(Velocity * DeltaTime, UpdatedComponent->GetComponentQuat(), true, Hit);
 	if (Hit.IsValidBlockingHit())
 	{
 		SlideAlongSurface(Velocity * DeltaTime, 1.0f - Hit.Time, Hit.Normal, Hit);
 	}
+	// Velocity can remain high while a sweep is blocked; measure the achieved displacement instead.
+	const float AchievedProgress = FVector::DotProduct(UpdatedComponent->GetComponentLocation() - BeforeMove,
+		CommandedMove.GetSafeNormal());
+	if (bHasMoveGoal && Hit.bBlockingHit && CommandedMove.Size() > DeltaTime * 5.0f &&
+		AchievedProgress < CommandedMove.Size() * 0.75f)
+		BlockedMoveSeconds += DeltaTime;
+	else
+		ResetBlockedMoveTime();
 	if (IsAtMoveGoal())
 	{
 		StopMovementImmediately();
@@ -113,6 +130,7 @@ void UTerCompanionMovementComponent::StopMovementImmediately()
 {
 	Super::StopMovementImmediately();
 	Velocity = FVector::ZeroVector;
+	ResetBlockedMoveTime();
 }
 
 void UTerCompanionMovementComponent::SetMoveGoal(const FVector& NewMoveGoal)
@@ -154,6 +172,7 @@ void UTerCompanionMovementComponent::ClearMoveGoal()
 	bSoftMoveGoal = false;
 	PreciseFinalApproachDistance = -1.0f;
 	bHasMoveGoal = false;
+	ResetBlockedMoveTime();
 }
 
 bool UTerCompanionMovementComponent::IsAtMoveGoal() const

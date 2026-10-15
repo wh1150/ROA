@@ -37,6 +37,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Companion|Movement")
 	bool HasMoveGoal() const { return bHasMoveGoal; }
 
+	float GetBlockedMoveSeconds() const { return BlockedMoveSeconds; }
+	void ResetBlockedMoveTime() { BlockedMoveSeconds = 0.0f; }
+
 	UFUNCTION(BlueprintPure, Category="Ter|Companion|Movement")
 	bool IsAtMoveGoal() const;
 
@@ -63,6 +66,8 @@ public:
 	float ArrivalRadius = 35.0f;
 
 private:
+	float BlockedMoveSeconds = 0.0f;
+	double LastMovementSampleAt = -1.0;
 	float PreciseFinalApproachDistance = -1.0f;
 	FVector MoveGoal = FVector::ZeroVector;
 	bool bHasMoveGoal = false;

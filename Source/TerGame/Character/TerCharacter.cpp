@@ -9,6 +9,7 @@
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Player/Component/TerLockOnComponent.h"
 #include "Player/Component/TerLookAtComponent.h"
 #include "Player/Component/TerInteractionComponent.h"
@@ -20,6 +21,26 @@
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
+
+float TerCharacterFacing::GetVisibleFacingYaw(const ACharacter* Character)
+{
+	if (!Character)
+	{
+		return 0.0f;
+	}
+
+	const float ActorYaw = FRotator::NormalizeAxis(Character->GetActorRotation().Yaw);
+	const USkeletalMeshComponent* AnimationMesh = Character->GetMesh();
+	if (!AnimationMesh || !AnimationMesh->IsRegistered() || AnimationMesh->GetNumBones() <= 0
+		|| AnimationMesh->GetNumComponentSpaceTransforms() <= 0)
+	{
+		return ActorYaw;
+	}
+
+	const float RootWorldYaw = AnimationMesh->GetBoneTransform(0).Rotator().Yaw;
+	const float MeshWorldYaw = AnimationMesh->GetComponentRotation().Yaw;
+	return FRotator::NormalizeAxis(ActorYaw + FRotator::NormalizeAxis(RootWorldYaw - MeshWorldYaw));
+}
 
 ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))

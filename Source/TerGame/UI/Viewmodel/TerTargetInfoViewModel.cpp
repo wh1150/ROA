@@ -1,0 +1,242 @@
+#include "UI/Viewmodel/TerTargetInfoViewModel.h"
+
+#include "AbilitySystem/TerCharacterAttributeSet.h"
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
+#include "Boss/TerBossArmorComponent.h"
+#include "Components/MeshComponent.h"
+#include "GameFramework/Character.h"
+#include "Player/Component/TerLockOnComponent.h"
+#include "UI/Viewmodel/TerArmorInfoViewModel.h"
+
+UTerTargetInfoViewModel* UTerTargetInfoViewModel::CreateFromActor(
+    UObject* Outer,
+    AActor* Target,
+    const FText& NewDisplayName,
+    const TArray<FComponentReference>& MeshReferences)
+{
+    if (!Outer || !Target)
+    {
+        return nullptr;
+    }
+
+    TArray<UMeshComponent*> Meshes;
+    for (const FComponentReference& Reference : MeshReferences)
+    {
+        if (UMeshComponent* Mesh = Cast<UMeshComponent>(Reference.GetComponent(Target)))
+        {
+            Meshes.AddUnique(Mesh);
+        }
+    }
+    if (Meshes.IsEmpty())
+    {
+        if (const ACharacter* Character = Cast<ACharacter>(Target))
+        {
+            Meshes.Add(Character->GetMesh());
+        }
+    }
+
+    UTerTargetInfoViewModel* ViewModel = NewObject<UTerTargetInfoViewModel>(Outer);
+    ViewModel->Initialize(Target, Target->FindComponentByClass<UBossArmorComponent>(),
+        NewDisplayName, Meshes);
+    return ViewModel;
+}
+
+void UTerTargetInfoViewModel::Initialize(AActor* Target, UBossArmorComponent* Armor,
+    const FText& NewDisplayName, const TArray<UMeshComponent*>& Meshes)
+{
+    UnbindHealthSource();
+    if (UBossArmorComponent* PreviousArmor = ArmorComponent.Get())
+    {
+        PreviousArmor->OnArmorEntryChanged.RemoveDynamic(this, &ThisClass::HandleArmorEntryChanged);
+    }
+    TargetActor = Target;
+    ArmorComponent = Armor;
+    if (Armor)
+    {
+        Armor->OnArmorEntryChanged.AddUniqueDynamic(this, &ThisClass::HandleArmorEntryChanged);
+    }
+    TrackedMeshes.Reset(Meshes.Num());
+    for (UMeshComponent* Mesh : Meshes)
+    {
+        TrackedMeshes.Add(Mesh);
+    }
+    SetDisplayName(NewDisplayName);
+    BindHealthSource(Target);
+    RebuildArmorList();
+}
+
+void UTerTargetInfoViewModel::BindHealthSource(AActor* Target)
+{
+    // 인터페이스 구현 Actor와 ASC 컴포넌트만 붙은 Actor를 모두 지원한다.
+    UAbilitySystemComponent* AbilitySystem =
+        UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target);
+    if (!AbilitySystem
+        || !AbilitySystem->HasAttributeSetForAttribute(UTerCharacterAttributeSet::GetHealthAttribute())
+        || !AbilitySystem->HasAttributeSetForAttribute(UTerCharacterAttributeSet::GetMaxHealthAttribute()))
+    {
+        SetHealth(0.0f, 1.0f);
+        return;
+    }
+
+    AbilitySystemComponent = AbilitySystem;
+    HealthChangedHandle = AbilitySystem->GetGameplayAttributeValueChangeDelegate(
+        UTerCharacterAttributeSet::GetHealthAttribute()).AddUObject(
+            this, &ThisClass::HandleHealthAttributeChanged);
+    MaxHealthChangedHandle = AbilitySystem->GetGameplayAttributeValueChangeDelegate(
+        UTerCharacterAttributeSet::GetMaxHealthAttribute()).AddUObject(
+            this, &ThisClass::HandleHealthAttributeChanged);
+    SetHealth(
+        AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute()),
+        AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetMaxHealthAttribute()));
+}
+
+void UTerTargetInfoViewModel::UnbindHealthSource()
+{
+    if (UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get())
+    {
+        AbilitySystem->GetGameplayAttributeValueChangeDelegate(
+            UTerCharacterAttributeSet::GetHealthAttribute()).Remove(HealthChangedHandle);
+        AbilitySystem->GetGameplayAttributeValueChangeDelegate(
+            UTerCharacterAttributeSet::GetMaxHealthAttribute()).Remove(MaxHealthChangedHandle);
+    }
+    HealthChangedHandle.Reset();
+    MaxHealthChangedHandle.Reset();
+    AbilitySystemComponent.Reset();
+}
+
+void UTerTargetInfoViewModel::HandleHealthAttributeChanged(const FOnAttributeChangeData& Data)
+{
+    (void)Data;
+    if (const UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get())
+    {
+        SetHealth(
+            AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute()),
+            AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetMaxHealthAttribute()));
+    }
+}
+
+void UTerTargetInfoViewModel::SetDisplayName(const FText& NewName)
+{
+    if (!DisplayName.EqualTo(NewName))
+    {
+        DisplayName = NewName;
+        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(DisplayName);
+        OnInfoChanged.Broadcast();
+    }
+}
+
+void UTerTargetInfoViewModel::SetHealth(float NewHealth, float NewMaxHealth)
+{
+    const float SafeMaxHealth = FMath::Max(1.0f, NewMaxHealth);
+    const float SafeHealth = FMath::Clamp(NewHealth, 0.0f, SafeMaxHealth);
+    const bool bChanged = !FMath::IsNearlyEqual(MaxHealth, SafeMaxHealth)
+        || !FMath::IsNearlyEqual(Health, SafeHealth);
+    UE_MVVM_SET_PROPERTY_VALUE(MaxHealth, SafeMaxHealth);
+    UE_MVVM_SET_PROPERTY_VALUE(Health, SafeHealth);
+    if (bChanged)
+    {
+        OnInfoChanged.Broadcast();
+    }
+}
+
+void UTerTargetInfoViewModel::RebuildArmorList()
+{
+    ArmorViewModels.Reset();
+    if (UBossArmorComponent* Armor = ArmorComponent.Get())
+    {
+        for (const FBossArmorEntryState& State : Armor->GetArmorEntryStates())
+        {
+            if (!State.bValid)
+            {
+                continue;
+            }
+            UTerArmorInfoViewModel* ArmorViewModel = NewObject<UTerArmorInfoViewModel>(this);
+            ArmorViewModel->Initialize(this, State);
+            ArmorViewModels.Add(ArmorViewModel);
+        }
+    }
+    UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(ArmorViewModels);
+    RefreshShieldCounts();
+    OnArmorListChanged.Broadcast();
+}
+
+void UTerTargetInfoViewModel::HandleArmorEntryChanged(
+    const FName EntryId, const EBossArmorType ArmorType, const int32 Remaining)
+{
+    (void)ArmorType;
+    (void)Remaining;
+
+    UBossArmorComponent* Armor = ArmorComponent.Get();
+    if (!Armor)
+    {
+        return;
+    }
+
+    UTerArmorInfoViewModel* MatchingViewModel = nullptr;
+    for (UTerArmorInfoViewModel* ArmorViewModel : ArmorViewModels)
+    {
+        if (ArmorViewModel && ArmorViewModel->EntryId == EntryId)
+        {
+            MatchingViewModel = ArmorViewModel;
+            break;
+        }
+    }
+    if (!MatchingViewModel)
+    {
+        return;
+    }
+
+    FBossArmorEntryState State;
+    if (!Armor->GetArmorEntryState(EntryId, State) || !State.bValid)
+    {
+        return;
+    }
+
+    MatchingViewModel->SetArmorData(State);
+    if (RefreshShieldCounts())
+    {
+        OnInfoChanged.Broadcast();
+    }
+}
+
+bool UTerTargetInfoViewModel::GetWorldBounds(FVector& Min, FVector& Max)
+{
+    return UTerLockOnComponent::CalculateTargetWorldBounds(
+        TargetActor.Get(), TrackedMeshes, Min, Max);
+}
+
+bool UTerTargetInfoViewModel::RefreshShieldCounts()
+{
+    int32 Skill = 0;
+    int32 Hard = 0;
+    int32 Weak = 0;
+    for (const UTerArmorInfoViewModel* Armor : ArmorViewModels)
+    {
+        if (!Armor) continue;
+        for (const UTerArmorShieldViewModel* Shield : Armor->Shields)
+        {
+            if (!Shield || Shield->bBroken) continue;
+            if (Shield->ArmorType == ETerArmorShieldType::SkillShield) ++Skill;
+            else if (Shield->ArmorType == ETerArmorShieldType::HardShield) ++Hard;
+            else if (Shield->ArmorType == ETerArmorShieldType::WeakShield) ++Weak;
+        }
+    }
+    const bool bChanged = SkillShieldCount != Skill
+        || HardShieldCount != Hard
+        || WeakShieldCount != Weak;
+    UE_MVVM_SET_PROPERTY_VALUE(SkillShieldCount, Skill);
+    UE_MVVM_SET_PROPERTY_VALUE(HardShieldCount, Hard);
+    UE_MVVM_SET_PROPERTY_VALUE(WeakShieldCount, Weak);
+    return bChanged;
+}
+
+void UTerTargetInfoViewModel::BeginDestroy()
+{
+    UnbindHealthSource();
+    if (UBossArmorComponent* Armor = ArmorComponent.Get())
+    {
+        Armor->OnArmorEntryChanged.RemoveDynamic(this, &ThisClass::HandleArmorEntryChanged);
+    }
+    Super::BeginDestroy();
+}

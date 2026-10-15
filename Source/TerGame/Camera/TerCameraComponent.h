@@ -87,7 +87,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|Camera", meta=(AdvancedDisplay="TargetActor,AnchorActor"))
 	FTerCameraRequestHandle PushCameraRequest(
 		TSubclassOf<UTerCameraMode> ModeClass,
-		FGameplayTag ProfileTag,
+		UPARAM(meta=(Categories="Ter.Camera.Profile")) FGameplayTag ProfileTag,
 		ETerCameraRequestPriority Priority,
 		AActor* TargetActor = nullptr,
 		AActor* AnchorActor = nullptr);
@@ -98,9 +98,12 @@ public:
 
 	/** Updates only the profile; request id, priority, and target context are preserved. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Camera")
-	bool SetCameraRequestProfile(FTerCameraRequestHandle Handle, FGameplayTag ProfileTag);
+	bool SetCameraRequestProfile(
+		FTerCameraRequestHandle Handle,
+		UPARAM(meta=(Categories="Ter.Camera.Profile")) FGameplayTag ProfileTag);
 
 	TSubclassOf<UTerCameraMode> GetDefaultCameraModeClass() const { return DefaultCameraModeClass; }
+	float GetFieldOfViewWithoutSpeedOffset() const;
 
 	/** Profile tag from the highest-priority request for the given mode class. */
 	FGameplayTag GetProfileTagForMode(TSubclassOf<UTerCameraMode> ModeClass) const;

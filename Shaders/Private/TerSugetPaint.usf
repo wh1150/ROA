@@ -1,0 +1,72 @@
+#include "/Engine/Public/Platform.ush"
+
+float3 CameraPosition;
+float3 CameraForward;
+float3 CameraRight;
+float3 CameraUp;
+float4 SurfaceStart[8];
+float4 SurfaceEnd[8];
+float4 BrushColor;
+float AspectRatio;
+float TanHalfFOV;
+float BrushRadius;
+uint SegmentCount;
+uint Erase;
+int2 OutputSize;
+Texture2D<float4> PositionMap;
+Texture2D<float4> PreviousPaint;
+Texture2D<float> VisibleDepth;
+SamplerState PointSampler;
+SamplerState DepthSampler;
+RWTexture2D<float4> OutputPaint;
+
+float3 WorldVector(float3 LocalVector)
+{
+    return float3(dot(LocalVector, CameraForward), dot(LocalVector, CameraRight), dot(LocalVector, CameraUp));
+}
+
+[numthreads(8, 8, 1)]
+void MainCS(uint3 ID : SV_DispatchThreadID)
+{
+    if (any(ID.xy >= uint2(OutputSize))) return;
+    float2 UV = (float2(ID.xy) + 0.5) / OutputSize;
+    float4 Old = PreviousPaint.SampleLevel(PointSampler, UV, 0);
+    float4 Surface = PositionMap.Load(int3(ID.xy, 0));
+    float4 Result = Old;
+    if (Surface.a > 0.5)
+    {
+        float3 Relative = Surface.xyz - CameraPosition;
+        float Depth = dot(Relative, CameraForward);
+        float2 ScreenUV = float2(dot(Relative, CameraRight), -dot(Relative, CameraUp) * AspectRatio) / (2 * max(Depth, 0.001) * TanHalfFOV) + 0.5;
+        if (Depth > 0 && all(ScreenUV >= 0) && all(ScreenUV <= 1))
+        {
+            float CapturedDepth = VisibleDepth.SampleLevel(DepthSampler, ScreenUV, 0);
+            // Reference-position maps use half floats. Allow a small sampling error, not hidden surfaces.
+            if (Depth <= CapturedDepth + max(0.08, BrushRadius * 0.1))
+            {
+                float DistanceSquared = 1e20;
+                for (uint Index = 0; Index < SegmentCount; ++Index)
+                {
+                    // A physical brush capsule cannot stretch across a grazing surface.
+                    float3 AB = WorldVector(SurfaceEnd[Index].xyz - SurfaceStart[Index].xyz);
+                    float3 AP = WorldVector(Surface.xyz - SurfaceStart[Index].xyz);
+                    float T = saturate(dot(AP, AB) / max(dot(AB, AB), 1e-12));
+                    float3 Delta = AP - T * AB;
+                    DistanceSquared = min(DistanceSquared, dot(Delta, Delta));
+                }
+                float Feather = max(BrushRadius * 0.03, 0.001);
+                float Coverage = 1 - smoothstep(max(BrushRadius - Feather, 0), BrushRadius + Feather, sqrt(DistanceSquared));
+                if (Erase != 0)
+                {
+                    Result.a = Old.a * (1 - Coverage);
+                }
+                else
+                {
+                    Result.a = Coverage + Old.a * (1 - Coverage);
+                    Result.rgb = (BrushColor.rgb * Coverage + Old.rgb * Old.a * (1 - Coverage)) / max(Result.a, 1e-6);
+                }
+            }
+        }
+    }
+    OutputPaint[ID.xy] = Result;
+}

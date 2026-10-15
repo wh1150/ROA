@@ -67,6 +67,7 @@ public:
 	void BeginReleasedAttack(ETerAttackInput Input, bool bCharged);
 
 private:
+	void ResetCachedAttackInputs();
 	void ClearChargeOpportunity();
 	void OnChargeWindowExpired();
 	void PlayChargeMontage(UAnimMontage* Montage, bool bLoop);
