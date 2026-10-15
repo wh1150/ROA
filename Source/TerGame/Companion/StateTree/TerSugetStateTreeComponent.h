@@ -12,8 +12,9 @@ public:
 	void StartBehavior();
 	void SelectBehavior();
 	void TickBehavior(float DeltaSeconds);
+	// --- 실행 중인 상태 이름을 조회한다. Gameplay Debugger가 없는 패키징 빌드에서도 지원한다.
 	UFUNCTION(BlueprintPure, Category="Ter|Suget|Behavior")
-	TArray<FName> GetBehaviorStates() const { return GetActiveStateNames(); }
+	TArray<FName> GetBehaviorStates() const;
 
 	/** Builds only the Suget definition; called explicitly by the editor setup script. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Suget|Behavior", meta=(DevelopmentOnly))
