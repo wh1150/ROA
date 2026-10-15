@@ -12,6 +12,9 @@ struct FGameplayEffectSpec;
 struct FTerCombatHitData;
 struct FTerGameplayEffectContext;
 
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FTerCombatResolvedDelegate,
+	const FTerGameplayEffectContext&, const FTerCombatHitData&, const FTerDamageResolution&);
+
 /** Executes the common GAS damage bridge and delegates target-specific resolution to subclasses. */
 UCLASS(Abstract, ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
 class TERGAME_API UTerDamageReceiverComponent : public UActorComponent
@@ -26,6 +29,8 @@ public:
 
 	/** Executes and resolves recognized combat-hit specs on authority. */
 	bool ReceiveCombatHit(const FTerCombatHitRequest& Request);
+
+	FTerCombatResolvedDelegate OnCombatResolved;
 
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
