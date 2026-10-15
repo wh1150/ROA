@@ -27,6 +27,7 @@
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerAttackMessage.h"
+#include "Player/TerPlayerUIMessages.h"
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "Player/TerPlayerTags.h"
 #include "TimerManager.h"
@@ -300,6 +301,12 @@ void UTerGameplayAbility_Attack::PlayAttackMontage()
 	// Hold only this playback instance; the shared montage asset is unchanged.
 	MontageInstance->bEnableAutoBlendOut = false;
 	GetWorld()->GetTimerManager().SetTimer(MontageEndTimer, this, &ThisClass::CheckMontageEnd, 0.02f, true);
+	const UTerChargeComboComponent* ChargeCombo = Cast<UTerChargeComboComponent>(Combo);
+	EndBurstCharge(ChargeCombo && ChargeCombo->IsCurrentAttackCharged());
+	if (!IsActive() || ActiveCombo.Get() != Combo)
+	{
+		return;
+	}
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
 		FTerPlayerAttackStartedMessage Message;
@@ -332,6 +339,22 @@ void UTerGameplayAbility_Attack::OnChargeInputAccepted()
 		ChargeDelayTask = nullptr;
 	}
 	ChargeStartTime = GetWorld()->GetTimeSeconds();
+	bBurstChargeStarted = true;
+	GetWorld()->GetTimerManager().SetTimer(BurstProgressTimer, this, &ThisClass::BroadcastBurstProgress, 0.02f, true);
+	if (CurrentActorInfo->IsLocallyControlled() && UGameplayMessageSubsystem::HasInstance(this))
+	{
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(
+			TerPlayerTags::UI_Burst_ChargeStarted, FTerPlayerUIEmptyMessage());
+	}
+	if (!IsActive() || !Combo->IsChargeActive())
+	{
+		return;
+	}
+	BroadcastBurstProgress();
+	if (!IsActive() || !Combo->IsChargeActive())
+	{
+		return;
+	}
 	TerGameplayAbilityAttackPrivate::SetWeaponPresentationState(GetAvatarActorFromActorInfo(), ActiveEquipmentSlot,
 		ETerWeaponPresentationState::Action, AttackData, Combo->ChargeSocketName);
 	Combo->PlayChargeMotion(this);
@@ -349,6 +372,48 @@ void UTerGameplayAbility_Attack::OnChargeCompleted()
 	if (UTerChargeComboComponent* Combo = Cast<UTerChargeComboComponent>(ActiveCombo.Get()); IsActive() && Combo)
 	{
 		Combo->CompleteCharge();
+		BroadcastBurstProgress();
+	}
+}
+
+void UTerGameplayAbility_Attack::BroadcastBurstProgress()
+{
+	const UTerChargeComboComponent* Combo = Cast<UTerChargeComboComponent>(ActiveCombo.Get());
+	const UTerAttackMotionData* AttackData = ActiveAttackData.Get();
+	if (!bBurstChargeStarted || !IsActive() || !Combo || !Combo->IsChargeActive() || !AttackData)
+	{
+		return;
+	}
+	FTerPlayerUIBurstProgressMessage Message;
+	Message.Progress = Combo->IsChargeComplete() ? 1.0f : FMath::Clamp(
+		static_cast<float>(GetWorld()->GetTimeSeconds() - ChargeStartTime) / FMath::Max(0.01f, AttackData->ChargeDuration),
+		0.0f, 1.0f);
+	if (Message.Progress >= 1.0f)
+	{
+		GetWorld()->GetTimerManager().ClearTimer(BurstProgressTimer);
+	}
+	if (CurrentActorInfo->IsLocallyControlled() && UGameplayMessageSubsystem::HasInstance(this))
+	{
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::UI_Burst_ProgressChanged, Message);
+	}
+}
+
+void UTerGameplayAbility_Attack::EndBurstCharge(bool bBurstExecuted)
+{
+	if (!bBurstChargeStarted)
+	{
+		return;
+	}
+	bBurstChargeStarted = false;
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(BurstProgressTimer);
+	}
+	if (CurrentActorInfo->IsLocallyControlled() && UGameplayMessageSubsystem::HasInstance(this))
+	{
+		FTerPlayerUIBurstEndedMessage Message;
+		Message.bBurstExecuted = bBurstExecuted;
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::UI_Burst_ChargeEnded, Message);
 	}
 }
 
@@ -376,6 +441,11 @@ void UTerGameplayAbility_Attack::OnChargeReleased(float TimeHeld)
 	{
 		Combo->CompleteCharge();
 	}
+	BroadcastBurstProgress();
+	if (!IsActive() || !Combo->IsChargeActive())
+	{
+		return;
+	}
 	if (ChargeDelayTask)
 	{
 		ChargeDelayTask->EndTask();
@@ -383,6 +453,7 @@ void UTerGameplayAbility_Attack::OnChargeReleased(float TimeHeld)
 	}
 	Combo->StopChargeMotion();
 	RestoreChargeRootMotion();
+	GetWorld()->GetTimerManager().ClearTimer(BurstProgressTimer);
 	Combo->BeginReleasedAttack(AttackInput, bCharged);
 	if (!IsActive() || ActiveCombo.Get() != Combo)
 	{
@@ -497,6 +568,7 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 	}
 
 	const ETerEquipmentSlot EquipmentSlot = ActiveEquipmentSlot;
+	EndBurstCharge(false);
 	EndAttackMovement(ActiveMovementWindow.Get());
 	if (UTerChargeComboComponent* ChargeCombo = Cast<UTerChargeComboComponent>(ActiveCombo.Get()))
 	{

@@ -81,6 +81,11 @@ void UTerCameraComponent::BeginPlay()
 
 void UTerCameraComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (CameraModeStack)
+	{
+		CameraModeStack->DeactivateAll();
+	}
+
 	CombatStateListener.Unregister();
 	PushRequestListener.Unregister();
 	RemoveRequestListener.Unregister();
@@ -254,6 +259,11 @@ float UTerCameraComponent::UpdateSpeedFieldOfViewOffset(float DeltaTime)
 		: TargetOffset;
 
 	return SpeedFieldOfViewOffset;
+}
+
+float UTerCameraComponent::GetFieldOfViewWithoutSpeedOffset() const
+{
+	return FieldOfView - SpeedFieldOfViewOffset;
 }
 
 void UTerCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& DesiredView)

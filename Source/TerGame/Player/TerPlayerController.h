@@ -2,16 +2,17 @@
 
 #include "AbilitySystemInterface.h"
 #include "GameplayTagContainer.h"
+#include "Camera/TerCameraComponent.h"
 #include "ModularPlayerController.h"
 #include "TerPlayerController.generated.h"
 
 class UAbilitySystemComponent;
 class UTerPlayerAbilitySystemComponent;
 class UTerInputConfig;
-class UTerLockOnComponent;
 class UTerTargetInfoWidget;
 class UUserWidget;
 class ATerSuget;
+class UTerSugetPingWidget;
 struct FInputActionValue;
 
 /**
@@ -40,11 +41,21 @@ public:
 
 	void RegisterActiveSuget(ATerSuget* Suget);
 	void UnregisterActiveSuget(ATerSuget* Suget);
+	float GetPlayerInactivitySeconds() const;
+	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
+	bool IsAimingSugetPing() const { return PingCameraRequest.IsValid(); }
+	bool GetSugetPingAimHit(FHitResult& Hit) const;
+
+	UFUNCTION(BlueprintCallable, Category="Ter|Companion")
+	bool OpenSugetCustomization();
+
+	/** Development console: SugetCustomize */
+	UFUNCTION(Exec)
+	void SugetCustomize();
 
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual void SetPawn(APawn* InPawn) override;
 
 	/** BP: 타겟 내용 WBP 또는 공통 효과 위젯에 타겟 내용을 탑재한 HUD WBP. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|UI|LockOn")
@@ -59,25 +70,29 @@ protected:
 	//~End of APlayerController interface
 
 	//~AController interface
+	virtual void SetPawn(APawn* InPawn) override;
 	virtual void OnPossess(APawn* InPawn) override;
 	virtual void OnUnPossess() override;
 	//~End of AController interface
 
 private:
+	void CloseSugetCustomization();
+	void BeginSugetPingAim();
+	void EndSugetPingAim();
+	void ConfirmSugetPing();
+	FTerCameraRequestHandle PingCameraRequest;
+	TWeakObjectPtr<UTerCameraComponent> PingCamera;
+	TSet<FKey> ConsumedPingKeys;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Companion|Ping")
+	TSubclassOf<UTerCameraMode> PingCameraModeClass;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerSugetPingWidget> SugetPingWidget;
+
 	/** Designer에서 구성한 락온 HUD 루트. 내용 위젯의 수명도 함께 유지합니다. */
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> LockOnHUDRoot;
-
-	/** Pawn 교체 시 이전 락온 컴포넌트 구독을 해제하고 새 대상과 동기화한다. */
-	void BindLockOnHUD(APawn* InPawn);
-
-	UFUNCTION()
-	void HandleLockOnTargetChanged(AActor* NewTarget);
-
-	UFUNCTION()
-	void HandleLockOnEntryFinished(AActor* Target);
-
-	TWeakObjectPtr<UTerLockOnComponent> HUDLockOnComponent;
 
 	void AddInputMappings();
 	void RemoveInputMappings();
@@ -94,4 +109,7 @@ private:
 
 	UPROPERTY(Transient, BlueprintReadOnly, Category="Ter|Companion", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<ATerSuget> ActiveSuget;
+	double LastPlayerInputAt = 0.0;
+	TSet<FKey> HeldInputKeys;
+
 };

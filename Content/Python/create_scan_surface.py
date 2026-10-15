@@ -31,26 +31,33 @@ front *= step(distanceToOrigin, ScanVisualRadius) * smoothstep(0.0, 0.04, ScanEl
 front *= 1.0 - smoothstep(ScanDuration - 0.08, ScanDuration + 0.08, ScanElapsed);
 
 // Inverse depth is linear across a projected plane. Its symmetric second difference
-// rejects perspective gradients on flat floors/walls while keeping true depth breaks.
+// rejects perspective gradients. Only substantial depth breaks produce outlines;
+// normal changes alone must not draw creases across rocks and rough terrain.
 float2 uv = GetDefaultSceneTextureUV(Parameters, 1);
 float2 texel = GetSceneTextureBufferSize(1).zw;
 float centerDepth = SceneTextureLookup(Parameters, uv, 1, false).r;
 float centerInverseDepth = rcp(max(centerDepth, 1.0));
-float3 centerNormal = SceneTextureLookup(Parameters, uv, 8, false).rgb;
+// Perspective width is measured in pixels; subpixel widths use fractional coverage.
+float minOutlineWidth = max(OutlineMinThickness, 0.0);
+float maxOutlineWidth = max(OutlineMaxThickness, minOutlineWidth);
+float outlineWidth = clamp(max(OutlineReferenceThickness, 0.0) * max(OutlineReferenceDistance, 1.0)
+    / max(centerDepth, 1.0), minOutlineWidth, maxOutlineWidth);
+float outlineSampleRadius = max(outlineWidth, 1.0);
 float edge = 0.0;
 float2 axes[2] = {float2(1,0), float2(0,1)};
 [unroll] for (int i = 0; i < 2; ++i)
 {
-    float2 plusUV = ClampSceneTextureUV(uv + axes[i] * texel, 1);
-    float2 minusUV = ClampSceneTextureUV(uv - axes[i] * texel, 1);
+    float2 plusUV = ClampSceneTextureUV(uv + axes[i] * texel * outlineSampleRadius, 1);
+    float2 minusUV = ClampSceneTextureUV(uv - axes[i] * texel * outlineSampleRadius, 1);
     float plusInverseDepth = rcp(max(SceneTextureLookup(Parameters, plusUV, 1, false).r, 1.0));
     float minusInverseDepth = rcp(max(SceneTextureLookup(Parameters, minusUV, 1, false).r, 1.0));
-    float3 plusNormal = SceneTextureLookup(Parameters, plusUV, 8, false).rgb;
-    float3 minusNormal = SceneTextureLookup(Parameters, minusUV, 8, false).rgb;
     float depthEdge = abs(plusInverseDepth + minusInverseDepth - 2.0 * centerInverseDepth) / max(centerInverseDepth, 0.00000001);
-    float normalEdge = max(length(plusNormal - centerNormal), length(minusNormal - centerNormal));
-    edge = max(edge, max(smoothstep(0.002, 0.015, depthEdge), smoothstep(0.15, 0.55, normalEdge)));
+    float depthBreak = depthEdge * centerDepth;
+    float depthThreshold = max(max(OutlineMinDepthThreshold, 0.001), centerDepth * max(OutlineRelativeDepthThreshold, 0.0));
+    edge = max(edge, smoothstep(depthThreshold, depthThreshold * 3.0, depthBreak));
 }
+
+edge *= saturate(outlineWidth);
 
 // Display-space color keeps sunlit surfaces blue without exposure or bloom washing them out.
 float luminance = dot(Scene, float3(0.2126, 0.7152, 0.0722));
@@ -79,9 +86,32 @@ float stampIndex = floor(cylinderDistance / 500.0 + 0.5);
 float stampRadius = stampIndex * 500.0;
 float stampAge = ScanElapsed - stampRadius / speed;
 float stampValid = step(1.0, stampIndex) * step(stampIndex, 10.0) * step(0.0, stampAge);
-// Normalize world-space distance by its screen gradient: constant pixel width even
-// where the cylinder grazes a wall. No minimum world width that can grow into a band.
-float stampGradient = length(float2(ddx(cylinderDistance), ddy(cylinderDistance)));
+// Estimate pixel spacing on this surface's tangent plane, never across adjacent
+// scene depths. Screen derivatives of scene positions create false lines at silhouettes.
+float2 stampScreen = ViewportUVToScreenPos(BufferUVToViewportUV(uv));
+float3 stampCenter = mul(float4(GetScreenPositionForProjectionType(stampScreen, centerDepth),
+    centerDepth, 1.0), PrimaryView.ScreenToTranslatedWorld).xyz;
+float3 stampCamera = PrimaryView.TranslatedWorldCameraOrigin;
+float3 stampNormal = normalize(Normal);
+float planeDistance = dot(stampCenter - stampCamera, stampNormal);
+float2 radialDirection = (Position.xy - StampOrigin.xy) / max(cylinderDistance, 0.0001);
+float2 stampPixelGradient = float2(0.0, 0.0);
+float2 stampAxes[2] = {float2(1,0), float2(0,1)};
+[unroll] for (int i = 0; i < 2; ++i)
+{
+    float2 neighborScreen = ViewportUVToScreenPos(BufferUVToViewportUV(uv + stampAxes[i] * texel));
+    float3 neighborAtDepth = mul(float4(GetScreenPositionForProjectionType(neighborScreen, centerDepth),
+        centerDepth, 1.0), PrimaryView.ScreenToTranslatedWorld).xyz;
+    // Ortho rays have distinct origins; perspective rays share the camera origin.
+    float3 rayOrigin = IsOrthoProjection() ? neighborAtDepth : stampCamera;
+    float3 rayDirection = IsOrthoProjection() ? PrimaryView.ViewForward : neighborAtDepth - stampCamera;
+    float denominator = dot(rayDirection, stampNormal);
+    float safeDenominator = (denominator < 0.0 ? -1.0 : 1.0) * max(abs(denominator), 0.0001);
+    float alongRay = (planeDistance - dot(rayOrigin - stampCamera, stampNormal)) / safeDenominator;
+    float3 neighborOnPlane = rayOrigin + rayDirection * alongRay;
+    stampPixelGradient[i] = dot(neighborOnPlane.xy - stampCenter.xy, radialDirection);
+}
+float stampGradient = length(stampPixelGradient);
 float stampPixelDistance = abs(cylinderDistance - stampRadius) / max(stampGradient, 0.0001);
 float stampLine = 1.0 - smoothstep(0.5, 1.0, stampPixelDistance);
 // Each stamp ages independently: inner rings fade and disappear before the outer rings.
@@ -135,14 +165,32 @@ for name, color in (
     node.set_editor_property("default_value", unreal.LinearColor(*color, 1.0))
     add_input(name, node)
 
+outline_groups = {
+    "OutlineMinDepthThreshold": ("01 외곽선 검출", 0),
+    "OutlineRelativeDepthThreshold": ("01 외곽선 검출", 1),
+    "OutlineReferenceDistance": ("02 외곽선 원근감", 0),
+    "OutlineReferenceThickness": ("02 외곽선 원근감", 1),
+    "OutlineMinThickness": ("02 외곽선 원근감", 2),
+    "OutlineMaxThickness": ("02 외곽선 원근감", 3),
+}
+
 for name, value in (
         ("ScanElapsed", 0.0), ("ScanDuration", 2.0),
         ("ScanVisualRadius", 20000.0), ("ScanVisualFadeStartRadius", 10000.0),
         ("ScanAfterglow", 2.0), ("FrontWidth", 300.0), ("FrontStrength", 1.0),
-        ("TintStrength", 1.0), ("EdgeStrength", 0.5)):
+        ("TintStrength", 1.0), ("EdgeStrength", 0.5),
+        ("OutlineMinDepthThreshold", 40.0), ("OutlineRelativeDepthThreshold", 0.025),
+        ("OutlineReferenceThickness", 1.5), ("OutlineReferenceDistance", 1000.0),
+        ("OutlineMinThickness", 0.5), ("OutlineMaxThickness", 3.0)):
     node = lib.create_material_expression(material, unreal.MaterialExpressionScalarParameter, -450, len(inputs) * 160)
     node.set_editor_property("parameter_name", name)
     node.set_editor_property("default_value", value)
+    if name in outline_groups:
+        group, priority = outline_groups[name]
+        node.set_editor_property("group", group)
+        node.set_editor_property("sort_priority", priority)
+        node.set_editor_property("slider_min", 0.0)
+        node.set_editor_property("slider_max", 10000.0 if name in ("OutlineMinDepthThreshold", "OutlineReferenceDistance") else 10.0)
     add_input(name, node)
 
 effect.set_editor_property("inputs", inputs)

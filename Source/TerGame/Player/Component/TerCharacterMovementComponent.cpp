@@ -2,6 +2,10 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "CollisionQueryParams.h"
+#include "CollisionShape.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Curves/CurveFloat.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedPlayerInput.h"
@@ -245,6 +249,100 @@ void UTerCharacterMovementComponent::PhysicsRotation(float DeltaTime)
 	{
 		Super::PhysicsRotation(DeltaTime);
 	}
+}
+
+void UTerCharacterMovementComponent::OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation,
+	const FVector& OldVelocity)
+{
+	Super::OnMovementUpdated(DeltaSeconds, OldLocation, OldVelocity);
+	CorrectAttackWallPenetration(DeltaSeconds, OldLocation);
+}
+
+void UTerCharacterMovementComponent::CorrectAttackWallPenetration(float DeltaSeconds, const FVector& OldLocation)
+{
+	if (!bEnableAttackWallCorrection || !HasValidData() || DeltaSeconds <= 0.0f ||
+		AttackWallProbeRadius <= 0.0f || AttackWallCorrectionSpeed <= 0.0f || AttackWallMaxCorrectionDistance <= 0.0f)
+	{
+		AttackWallCorrectionDistance = 0.0f;
+		return;
+	}
+	const USkeletalMeshComponent* Mesh = CharacterOwner->GetMesh();
+	const UCapsuleComponent* Capsule = CharacterOwner->GetCapsuleComponent();
+	if (!Mesh || !Capsule || AttackWallProbeBones.IsEmpty())
+	{
+		return;
+	}
+	const FVector Forward = CharacterOwner->GetActorForwardVector().GetSafeNormal2D();
+	const FVector Location = UpdatedComponent->GetComponentLocation();
+	// Child transforms can still be deferred inside OnMovementUpdated.
+	const USceneComponent* MeshParent = Mesh->GetAttachParent();
+	const FTransform MeshTransform = MeshParent
+		? Mesh->GetRelativeTransform() * MeshParent->GetSocketTransform(Mesh->GetAttachSocketName())
+		: Mesh->GetComponentTransform();
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerAttackWallCorrection), false, CharacterOwner);
+	FCollisionObjectQueryParams ObjectParams;
+	for (const TEnumAsByte<EObjectTypeQuery> ObjectType : AttackWallObjectTypes)
+	{
+		const ECollisionChannel Channel = UEngineTypes::ConvertToCollisionChannel(ObjectType);
+		if (FCollisionObjectQueryParams::IsValidObjectQuery(Channel))
+		{
+			ObjectParams.AddObjectTypesToQuery(Channel);
+		}
+	}
+	if (!ObjectParams.IsValid())
+	{
+		return;
+	}
+	const FCollisionShape Shape = FCollisionShape::MakeSphere(AttackWallProbeRadius);
+	float RequiredDistance = 0.0f;
+	for (const FName Bone : AttackWallProbeBones)
+	{
+		if (Mesh->GetBoneIndex(Bone) == INDEX_NONE)
+		{
+			continue;
+		}
+		const FVector BoneLocation = MeshTransform.TransformPosition(
+			Mesh->GetBoneLocation(Bone, EBoneSpaces::ComponentSpace));
+		const float ForwardExtent = FMath::Max(0.0f, static_cast<float>(
+			FVector::DotProduct(BoneLocation - Location, Forward)));
+		const FVector Start = BoneLocation - Forward * ForwardExtent;
+		const float ProbeLength = ForwardExtent + AttackWallClearance;
+		TArray<FHitResult> Hits;
+		GetWorld()->SweepMultiByObjectType(Hits, Start, Start + Forward * ProbeLength,
+			FQuat::Identity, ObjectParams, Shape, QueryParams);
+		for (const FHitResult& Hit : Hits)
+		{
+			const UPrimitiveComponent* Component = Hit.GetComponent();
+			if (!Component || Hit.bStartPenetrating || FVector::DotProduct(Hit.ImpactNormal, Forward) >= -0.1f ||
+				Component->GetCollisionResponseToChannel(Capsule->GetCollisionObjectType()) != ECR_Block ||
+				Capsule->GetCollisionResponseToChannel(Component->GetCollisionObjectType()) != ECR_Block)
+			{
+				continue;
+			}
+			RequiredDistance = FMath::Max(RequiredDistance, ProbeLength * (1.0f - Hit.Time));
+		}
+	}
+	if (RequiredDistance <= UE_SMALL_NUMBER)
+	{
+		AttackWallCorrectionDistance = 0.0f;
+		return;
+	}
+	if (AttackWallCorrectionDistance >= AttackWallMaxCorrectionDistance)
+	{
+		return;
+	}
+	// Undo this frame's forward travel before spending the backward correction budget.
+	const float ForwardTravel = FMath::Max(0.0f, static_cast<float>(
+		FVector::DotProduct(Location - OldLocation, Forward)));
+	const float RemainingDistance = AttackWallMaxCorrectionDistance - AttackWallCorrectionDistance;
+	const float Correction = FMath::Min(RequiredDistance,
+		ForwardTravel + FMath::Min(AttackWallCorrectionSpeed * DeltaSeconds, RemainingDistance));
+	FHitResult MoveHit;
+	SafeMoveUpdatedComponent(-Forward * Correction, UpdatedComponent->GetComponentQuat(), true, MoveHit);
+	const float MovedDistance = FMath::Max(0.0f, static_cast<float>(
+		FVector::DotProduct(Location - UpdatedComponent->GetComponentLocation(), Forward)));
+	AttackWallCorrectionDistance += FMath::Max(0.0f, MovedDistance - ForwardTravel);
+	bForceNextFloorCheck = true;
 }
 
 void UTerCharacterMovementComponent::ToggleWalk()

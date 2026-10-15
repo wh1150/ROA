@@ -14,7 +14,7 @@
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "Physics/TerPhysics.h"
-#include "UI/TargetInfo/TerTargetInfoComponent.h"
+#include "UI/Viewmodel/TerTargetInfoViewModel.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "MotionWarpingComponent.h"
 #include "AI/Combat/TerAIAttackTraceComponent.h"
@@ -40,7 +40,6 @@ ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializ
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
 	// 리액션 Montage가 없으면 Stagger Ability가 FinishStagger로 리액션을 끝낸다.
 	CombatComponent->SetFinishReactionWithoutMontage(false);
-	TargetInfo = CreateDefaultSubobject<UTerTargetInfoComponent>(TEXT("TargetInfo"));
 	// 이동은 캡슐, 피격은 파생 AI에 배치한 단순 Hurtbox만 사용한다.
 	GetCapsuleComponent()->SetCollisionObjectType(TerObjectType::Enemy);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(TerTraceChannel::Combat, ECR_Ignore);
@@ -61,6 +60,25 @@ UAbilitySystemComponent* ABossBaseCharacter::GetAbilitySystemComponent() const
 bool ABossBaseCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
 	return DamageReceiverComponent && DamageReceiverComponent->ReceiveCombatHit(Request);
+}
+
+bool ABossBaseCharacter::TryGetLockOnLocation(FVector& OutLocation) const
+{
+	if (IsDead()) return false;
+	if (!LockOnSocketName.IsNone() && GetMesh()->DoesSocketExist(LockOnSocketName))
+	{
+		OutLocation = GetMesh()->GetSocketLocation(LockOnSocketName);
+		return true;
+	}
+	OutLocation = GetCapsuleComponent()->GetComponentLocation()
+		+ FVector::UpVector * GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * LockOnHeightRatio;
+	return true;
+}
+
+UTerTargetInfoViewModel* ABossBaseCharacter::CreateTargetInfoViewModel(UObject* Outer)
+{
+	return UTerTargetInfoViewModel::CreateFromActor(
+		Outer, this, DisplayName, TargetInfoMeshes);
 }
 
 bool ABossBaseCharacter::IsDead() const
@@ -115,22 +133,8 @@ void ABossBaseCharacter::BeginPlay()
 		GetCharacterMovement()->RotationRate.Yaw = Values.MoveRotationSpeed;
 		PatternSelector->RecentHistorySize = Values.RecentHistorySize;
 		PatternSelector->RecentPatternPenalty = Values.RecentPatternPenalty;
-		Armor->InitArmor(Values.WeakArmor, Values.StrongArmor, Values.SpecialArmor, Values.ArmorDamageReduction / 100.0f);
 	}
-	if (ArmorHUDBindingIndex == INDEX_NONE && TargetInfo->ArmorBindings.IsEmpty())
-	{
-		TArray<FTerTargetArmorBinding> DefaultArmorBindings;
-		DefaultArmorBindings.Emplace();
-		TargetInfo->SetArmorList(DefaultArmorBindings);
-	}
-	Armor->OnArmorChanged.AddUniqueDynamic(this, &ThisClass::HandleArmorChanged);
-	SyncArmorHUD();
 	AbilitySystemComponent->InitAbilityActorInfo(this, this);
-	HealthChangedHandle = AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
-		UBossAttributeSet::GetHealthAttribute()).AddUObject(this, &ThisClass::HandleHealthAttributeChanged);
-	MaxHealthChangedHandle = AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
-		UBossAttributeSet::GetMaxHealthAttribute()).AddUObject(this, &ThisClass::HandleHealthAttributeChanged);
-	SyncHealthHUD();
 	PoiseComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 	CombatComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 	DamageReceiverComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
@@ -168,74 +172,14 @@ void ABossBaseCharacter::BeginPlay()
 void ABossBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	AttackTrace->EndAttack();
-	Armor->OnArmorChanged.RemoveDynamic(this, &ThisClass::HandleArmorChanged);
 	DamageReceiverComponent->UninitializeFromAbilitySystem();
 	CombatComponent->OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleCombatReaction);
 	CombatComponent->OnReactionFinished.RemoveDynamic(this, &ThisClass::HandleCombatReactionFinished);
 	CombatComponent->UninitializeFromAbilitySystem();
 	PoiseComponent->UninitializeFromAbilitySystem();
 	AbilitySystemComponent->OnAbilityEnded.Remove(AbilityEndedHandle);
-	AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
-		UBossAttributeSet::GetHealthAttribute()).Remove(HealthChangedHandle);
-	AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
-		UBossAttributeSet::GetMaxHealthAttribute()).Remove(MaxHealthChangedHandle);
 	AbilitySystemComponent->CancelAllAbilities();
 	Super::EndPlay(EndPlayReason);
-}
-
-int32 ABossBaseCharacter::GetArmorHUDBindingIndex() const
-{
-	return ArmorHUDBindingIndex == INDEX_NONE ? 0 : ArmorHUDBindingIndex;
-}
-
-void ABossBaseCharacter::SyncArmorHUD()
-{
-	HandleArmorChanged(EBossArmorType::Weak, Armor->GetArmor(EBossArmorType::Weak));
-	HandleArmorChanged(EBossArmorType::Strong, Armor->GetArmor(EBossArmorType::Strong));
-	HandleArmorChanged(EBossArmorType::Special, Armor->GetArmor(EBossArmorType::Special));
-}
-
-void ABossBaseCharacter::SyncHealthHUD()
-{
-	if (TargetInfo && AbilitySystemComponent)
-	{
-		TargetInfo->SetHealth(
-			AbilitySystemComponent->GetNumericAttribute(UBossAttributeSet::GetHealthAttribute()),
-			AbilitySystemComponent->GetNumericAttribute(UBossAttributeSet::GetMaxHealthAttribute()));
-	}
-}
-
-void ABossBaseCharacter::HandleHealthAttributeChanged(const FOnAttributeChangeData& Data)
-{
-	(void)Data;
-	SyncHealthHUD();
-}
-
-void ABossBaseCharacter::HandleArmorChanged(const EBossArmorType ArmorType, const int32 Remaining)
-{
-	const int32 BindingIndex = GetArmorHUDBindingIndex();
-	if (!TargetInfo || !TargetInfo->ArmorBindings.IsValidIndex(BindingIndex))
-	{
-		return;
-	}
-
-	ETerArmorShieldType ShieldType;
-	switch (ArmorType)
-	{
-	case EBossArmorType::Weak:
-		ShieldType = ETerArmorShieldType::WeakShield;
-		break;
-	case EBossArmorType::Strong:
-		ShieldType = ETerArmorShieldType::HardShield;
-		break;
-	case EBossArmorType::Special:
-		ShieldType = ETerArmorShieldType::SkillShield;
-		break;
-	default:
-		return;
-	}
-
-	TargetInfo->SetArmorShieldValue(BindingIndex, ShieldType, Remaining);
 }
 
 bool ABossBaseCharacter::ActivatePattern(UBossPatternData* Pattern, FGameplayAbilitySpecHandle& OutHandle)

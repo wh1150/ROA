@@ -63,15 +63,33 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 	}
 
 	UBossArmorComponent* MonsterArmor = MonsterArmorComponent.Get();
-	const bool bHadMonsterArmor = MonsterArmor && MonsterArmor->HasAnyArmor();
+	bool bHadApplicableArmor = false;
 	if (MonsterArmor)
 	{
-		FinalDamage = MonsterArmor->MitigateDamage(FinalDamage);
+		int32 WeakArmorDamage = 0;
+		int32 StrongArmorDamage = 0;
+		int32 SpecialArmorDamage = 0;
 		if (bHasArmorSpec)
 		{
-			ApplyMonsterArmorDamage(Request.ArmorDamageSpec);
-			Resolution.bArmorDepleted = bHadMonsterArmor && !MonsterArmor->HasAnyArmor();
+			ReadMonsterArmorDamage(
+				Request.ArmorDamageSpec,
+				WeakArmorDamage,
+				StrongArmorDamage,
+				SpecialArmorDamage);
 		}
+		const FHitResult* HitResult = EffectContext.GetHitResult();
+		const FBossArmorHitResult ArmorResult = MonsterArmor->ResolveArmorHit(
+			HitResult ? HitResult->GetComponent() : nullptr,
+			WeakArmorDamage,
+			StrongArmorDamage,
+			SpecialArmorDamage,
+			FinalDamage);
+		FinalDamage = ArmorResult.Damage;
+		bHadApplicableArmor = ArmorResult.bHadApplicableArmor;
+		Resolution.bArmorDepleted = ArmorResult.bAnyEntryDepleted;
+		Resolution.bShouldReactToArmorDepletion = ArmorResult.bShouldReactToDepletion;
+		Resolution.bHasArmorDepletedReactionMontages = ArmorResult.bHasDepletionReactionMontages;
+		Resolution.ArmorDepletedReactionMontages = ArmorResult.DepletionReactionMontages;
 	}
 
 	ApplyHealthDamage(FinalDamage, Resolution);
@@ -84,7 +102,7 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 				: 1.0f;
 			const FTerPoiseDamageResult PoiseResult = Poise->ApplyPoiseDamage(
 				Request.PoiseDamageSpec,
-				bHadMonsterArmor,
+				bHadApplicableArmor,
 				GuardMultiplier);
 			Resolution.PoiseDamage = PoiseResult.AppliedDamage;
 			Resolution.bPoiseBroken = PoiseResult.bBroken;
@@ -102,13 +120,18 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 	return true;
 }
 
-bool UTerMonsterDamageReceiverComponent::ApplyMonsterArmorDamage(
-	const FGameplayEffectSpecHandle& ArmorDamageSpec) const
+void UTerMonsterDamageReceiverComponent::ReadMonsterArmorDamage(
+	const FGameplayEffectSpecHandle& ArmorDamageSpec,
+	int32& OutWeak,
+	int32& OutStrong,
+	int32& OutSpecial) const
 {
-	UBossArmorComponent* MonsterArmor = MonsterArmorComponent.Get();
-	if (!MonsterArmor || !ArmorDamageSpec.IsValid())
+	OutWeak = 0;
+	OutStrong = 0;
+	OutSpecial = 0;
+	if (!ArmorDamageSpec.IsValid())
 	{
-		return false;
+		return;
 	}
 
 	const FGameplayEffectSpec* Spec = ArmorDamageSpec.Data.Get();
@@ -117,8 +140,7 @@ bool UTerMonsterDamageReceiverComponent::ApplyMonsterArmorDamage(
 		const float Value = Spec->GetSetByCallerMagnitude(Tag, false, 0.0f);
 		return FMath::IsFinite(Value) ? FMath::Max(0, FMath::RoundToInt(Value)) : 0;
 	};
-	return MonsterArmor->ApplyArmorDamage(
-		ReadCount(TerCombatGameplayTags::Data_ArmorDamage_Weak),
-		ReadCount(TerCombatGameplayTags::Data_ArmorDamage_Strong),
-		ReadCount(TerCombatGameplayTags::Data_ArmorDamage_Special));
+	OutWeak = ReadCount(TerCombatGameplayTags::Data_ArmorDamage_Weak);
+	OutStrong = ReadCount(TerCombatGameplayTags::Data_ArmorDamage_Strong);
+	OutSpecial = ReadCount(TerCombatGameplayTags::Data_ArmorDamage_Special);
 }

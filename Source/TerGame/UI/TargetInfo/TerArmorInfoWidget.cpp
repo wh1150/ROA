@@ -14,7 +14,7 @@
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UI/Viewmodel/TerArmorInfoViewModel.h"
-#include "UI/TargetInfo/TerTargetInfoComponent.h"
+#include "UI/Viewmodel/TerTargetInfoViewModel.h"
 #include "UObject/ConstructorHelpers.h"
 
 // --- Widget 생명주기 ---------------------------------------------------------------------------------
@@ -56,19 +56,15 @@ TSharedRef<SWidget> UTerArmorInfoWidget::RebuildWidget()
 
 void UTerArmorInfoWidget::NativeConstruct()
 {
+    Super::NativeConstruct();
     if (!ViewModel)
     {
-        ViewModel = NewObject<UTerArmorInfoViewModel>(this);
+        SetArmorViewModel(NewObject<UTerArmorInfoViewModel>(this));
     }
-    ViewModel->RemoveAllFieldValueChangedDelegates(this);
-    const auto Changed = INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateUObject(
-        this, &ThisClass::HandleModelChanged);
-    ViewModel->AddFieldValueChangedDelegate(
-        UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::DisplayName, Changed);
-    ViewModel->AddFieldValueChangedDelegate(
-        UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::Shields, Changed);
-    Super::NativeConstruct();
-    HandleModelChanged(ViewModel, {});
+    else
+    {
+        HandleModelChanged(ViewModel, {});
+    }
 }
 
 void UTerArmorInfoWidget::NativeDestruct()
@@ -78,6 +74,7 @@ void UTerArmorInfoWidget::NativeDestruct()
     {
         ViewModel->RemoveAllFieldValueChangedDelegates(this);
     }
+    bViewModelDelegatesBound = false;
     Super::NativeDestruct();
 }
 
@@ -218,22 +215,47 @@ const UTerArmorInfoWidget* UTerArmorInfoWidget::GetShieldAppearance() const
 
 void UTerArmorInfoWidget::HandleInfoChanged()
 {
-    if (ViewModel)
+    UTerTargetInfoViewModel* Target = GetLockOnTarget();
+    if (Target && Target->ArmorViewModels.IsValidIndex(ArmorIndex))
     {
-        const UTerTargetInfoComponent* Target = GetLockOnTarget();
-        const FTerTargetArmorBinding* Armor = Target
-            && Target->ArmorBindings.IsValidIndex(ArmorIndex)
-            ? &Target->ArmorBindings[ArmorIndex] : nullptr;
-        ViewModel->SetArmorData(Armor);
+        SetArmorViewModel(Target->ArmorViewModels[ArmorIndex]);
     }
     Super::HandleInfoChanged();
 }
 
 // --- ViewModel → View 네이티브 FieldNotify 바인딩 -------------------------------------------------------
 
+void UTerArmorInfoWidget::SetArmorViewModel(UTerArmorInfoViewModel* NewViewModel)
+{
+    if (!NewViewModel)
+    {
+        return;
+    }
+    if (ViewModel != NewViewModel)
+    {
+        if (ViewModel && bViewModelDelegatesBound)
+        {
+            ViewModel->RemoveAllFieldValueChangedDelegates(this);
+        }
+        ViewModel = NewViewModel;
+        bViewModelDelegatesBound = false;
+    }
+    if (!bViewModelDelegatesBound)
+    {
+        const auto Changed = INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateUObject(
+            this, &ThisClass::HandleModelChanged);
+        ViewModel->AddFieldValueChangedDelegate(
+            UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::DisplayName, Changed);
+        ViewModel->AddFieldValueChangedDelegate(
+            UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::Shields, Changed);
+        bViewModelDelegatesBound = true;
+    }
+    HandleModelChanged(ViewModel, {});
+}
+
 void UTerArmorInfoWidget::HandleModelChanged(UObject* Object, UE::FieldNotification::FFieldId Field)
 {
-    if (Object == ViewModel)
+    if (ViewModel && Object == ViewModel)
     {
         if (ArmorName)
         {

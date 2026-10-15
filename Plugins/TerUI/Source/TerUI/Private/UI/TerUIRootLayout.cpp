@@ -10,6 +10,14 @@ UTerUIRootLayout::UTerUIRootLayout(const FObjectInitializer& ObjectInitializer)
 {
 }
 
+void UTerUIRootLayout::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+	RegisterLayer(UITags::UI_Layer_HUD, HUDLayer);
+	RegisterLayer(UITags::UI_Layer_Menu, MenuLayer);
+	RegisterLayer(UITags::UI_Layer_Modal, ModalLayer);
+}
+
 void UTerUIRootLayout::NativeConstruct()
 {
 	Super::NativeConstruct();
@@ -115,8 +123,44 @@ void UTerUIRootLayout::ApplyGameplayHUDVisibility(bool bVisible, bool bAnimate)
 
 UCommonActivatableWidgetContainerBase* UTerUIRootLayout::GetLayerWidget(FGameplayTag LayerTag) const
 {
-	if (LayerTag.MatchesTag(UITags::UI_Layer_HUD)) return HUDLayer;
-	if (LayerTag.MatchesTag(UITags::UI_Layer_Menu)) return MenuLayer;
-	if (LayerTag.MatchesTag(UITags::UI_Layer_Modal)) return ModalLayer;
-	return nullptr;
+	if (const TObjectPtr<UCommonActivatableWidgetContainerBase>* ExactLayer = Layers.Find(LayerTag))
+	{
+		return ExactLayer->Get();
+	}
+	// Preserve authored Blueprint layouts whose BindWidget fields become available
+	// after NativeOnInitialized, while allowing additional layers to be registered.
+	if (HUDLayer && LayerTag.MatchesTag(UITags::UI_Layer_HUD)) return HUDLayer;
+	if (MenuLayer && LayerTag.MatchesTag(UITags::UI_Layer_Menu)) return MenuLayer;
+	if (ModalLayer && LayerTag.MatchesTag(UITags::UI_Layer_Modal)) return ModalLayer;
+
+	UCommonActivatableWidgetContainerBase* BestMatch = nullptr;
+	int32 BestMatchLength = INDEX_NONE;
+	for (const TPair<FGameplayTag, TObjectPtr<UCommonActivatableWidgetContainerBase>>& Pair : Layers)
+	{
+		if (Pair.Value && LayerTag.MatchesTag(Pair.Key))
+		{
+			const int32 MatchLength = Pair.Key.ToString().Len();
+			if (MatchLength > BestMatchLength)
+			{
+				BestMatch = Pair.Value;
+				BestMatchLength = MatchLength;
+			}
+		}
+	}
+	return BestMatch;
+}
+
+void UTerUIRootLayout::RegisterLayer(
+	FGameplayTag LayerTag,
+	UCommonActivatableWidgetContainerBase* LayerWidget)
+{
+	if (LayerTag.IsValid() && LayerWidget)
+	{
+		Layers.Add(LayerTag, LayerWidget);
+	}
+}
+
+void UTerUIRootLayout::UnregisterLayer(FGameplayTag LayerTag)
+{
+	Layers.Remove(LayerTag);
 }

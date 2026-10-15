@@ -1,7 +1,9 @@
 #pragma once
 
+#include "Combat/Data/TerCombatReactionTypes.h"
 #include "Combat/Damage/TerDamageTypes.h"
 #include "Components/ActorComponent.h"
+#include "Engine/TimerHandle.h"
 #include "GameplayTagContainer.h"
 #include "Misc/Guid.h"
 #include "TerCombatComponent.generated.h"
@@ -10,7 +12,6 @@ class UAbilitySystemComponent;
 class UAnimInstance;
 class UAnimMontage;
 class UTerPoiseComponent;
-class AActor;
 struct FTerCombatHitData;
 struct FTerGameplayEffectContext;
 
@@ -29,30 +30,6 @@ enum class ETerCombatReaction : uint8
 	/** Larger Poise break sizes. A size without montages falls back to the next smaller one. */
 	PoiseBrokenMiddle,
 	PoiseBrokenLarge
-};
-
-/** Directional animation choices for one reaction. Direction names describe where the attacker is relative to the target. */
-USTRUCT(BlueprintType)
-struct TERGAME_API FTerCombatReactionMontages
-{
-	GENERATED_BODY()
-
-	UAnimMontage* Resolve(const AActor* Target, const FVector& AttackDirection) const;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Combat|Reaction")
-	TObjectPtr<UAnimMontage> Fallback;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Combat|Reaction")
-	TObjectPtr<UAnimMontage> Front;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Combat|Reaction")
-	TObjectPtr<UAnimMontage> Back;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Combat|Reaction")
-	TObjectPtr<UAnimMontage> Left;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Combat|Reaction")
-	TObjectPtr<UAnimMontage> Right;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
@@ -83,6 +60,9 @@ public:
 	/** Replaces the ReactionMontages entry for one reaction, such as the player's weapon guard motions. Null clears it. */
 	void SetReactionMontageOverride(ETerCombatReaction Reaction, UAnimMontage* Montage);
 	void ClearReactionMontageOverrides();
+	/** Play a short companion bump reaction without changing Health, armor, or Poise. */
+	bool PlayHarmlessStagger(const FVector& AttackDirection, float Duration);
+	bool IsHarmlessStaggerActive() const;
 
 	/** Holds StateTag while at least one window is open. Reactions and death close every window. */
 	FGuid AddStateWindow(FGameplayTag StateTag);
@@ -162,13 +142,19 @@ protected:
 	float PoiseBreakLargeOverflow = 75.0f;
 
 private:
-	void BeginReaction(ETerCombatReaction Reaction, const FVector& AttackDirection);
+	void BeginReaction(
+		ETerCombatReaction Reaction,
+		const FVector& AttackDirection,
+		const FTerCombatReactionMontages* OneShotMontages = nullptr);
 	ETerCombatReaction ResolvePoiseBreakReaction(float PoiseBreakOverflow) const;
 	void BeginGuardReaction(ETerCombatReaction Reaction, const FVector& AttackDirection, float IncomingPoiseDamage);
 	void FinishGuardReaction();
 	void ClearGuardReaction();
 	void RefreshStateWindowTag(const FGameplayTag& StateTag);
-	bool PlayReactionAnimation(ETerCombatReaction Reaction, const FVector& AttackDirection);
+	bool PlayReactionAnimation(
+		ETerCombatReaction Reaction,
+		const FVector& AttackDirection,
+		const FTerCombatReactionMontages* OneShotMontages = nullptr);
 	void StopReactionAnimation();
 
 	UFUNCTION()
@@ -186,4 +172,5 @@ private:
 	ETerCombatReaction ActiveGuardReaction = ETerCombatReaction::None;
 	float GuardImpactPoiseDamage = 0.0f;
 	bool bDead = false;
+	FTimerHandle HarmlessStaggerTimerHandle;
 };
