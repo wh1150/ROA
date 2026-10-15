@@ -19,6 +19,7 @@ struct FTerFluidInteractionInstance
 	UPROPERTY() TObjectPtr<UTerFluidInteractionProfile> Profile;
 	FTransform Transform;
 	float Age = 0;
+	FGuid InteractionId;
 };
 
 /** Sole owner of source masking for one stationary XY NinjaLive simulation. */
@@ -34,6 +35,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="FluidNinja", meta=(ClampMin="64", ClampMax="1024")) int32 MaskResolution = 512;
 	UFUNCTION(BlueprintCallable, Category="FluidNinja") bool InitializeFluid();
 	UFUNCTION(BlueprintCallable, Category="FluidNinja") bool TriggerInteraction(UTerFluidInteractionProfile* Profile, FTransform WorldTransform);
+	bool CanAffect(UTerFluidInteractionProfile* Profile, const FTransform& WorldTransform);
+	bool TriggerRegisteredInteraction(UTerFluidInteractionProfile* Profile, FTransform WorldTransform, const FGuid& InteractionId);
 	UFUNCTION(BlueprintCallable, Category="FluidNinja") void StopInteractions();
 	UFUNCTION(BlueprintPure, Category="FluidNinja") int32 GetActiveInteractionCount() const { return Active.Num(); }
 	UFUNCTION(BlueprintPure, Category="FluidNinja|Debug") UNiagaraComponent* GetSimulationComponent() const { return NinjaComponent; }
@@ -43,8 +46,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="FluidNinja|Debug") UTextureRenderTarget2D* GetMaskRenderTarget() const { return CurrentMaskTarget; }
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 protected:
+	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:
+	bool ResolveSimulation();
 	void RestoreInput();
 	void RenderSourceMask();
 	void WriteVelocity(const FTerFluidInteractionInstance& Instance, float DeltaTime);

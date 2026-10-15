@@ -1,10 +1,17 @@
 #include "VFX/TerFluidInteractionComponent.h"
 #include "VFX/TerFluidInteractionProfile.h"
 #include "VFX/TerFluidInteractionReceiverComponent.h"
+#include "VFX/TerFluidInteractionSubsystem.h"
+#include "Engine/World.h"
 
 bool UTerFluidInteractionComponent::TriggerInteraction(FTransform WorldTransform, UTerFluidInteractionProfile* Profile)
 {
-	if (!ReceiverActor) { return false; }
-	if (!Receiver || Receiver->GetOwner() != ReceiverActor) { Receiver = ReceiverActor->FindComponentByClass<UTerFluidInteractionReceiverComponent>(); }
-	return Receiver && Receiver->TriggerInteraction(Profile ? Profile : DefaultProfile.Get(), WorldTransform);
+	UTerFluidInteractionProfile* SelectedProfile = Profile ? Profile : DefaultProfile.Get();
+	if (!IsValid(SelectedProfile) || !GetWorld()) { return false; }
+	if (ReceiverActor)
+	{
+		auto* Receiver = IsValid(ReceiverActor) ? ReceiverActor->FindComponentByClass<UTerFluidInteractionReceiverComponent>() : nullptr;
+		return Receiver && Receiver->TriggerInteraction(SelectedProfile, WorldTransform);
+	}
+	return GetWorld()->GetSubsystem<UTerFluidInteractionSubsystem>()->TriggerInteraction(SelectedProfile, WorldTransform) > 0;
 }

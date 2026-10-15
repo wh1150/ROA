@@ -5,6 +5,7 @@
 
 class UAIHurtboxComponent;
 class UPhysicalAnimationComponent;
+class UTerFluidInteractionComponent;
 
 // BP_Boss_Crunch에서 Crunch 메시, AnimBP, 패턴 데이터와 초기 수치를 설정한다.
 // 피격 박스의 시작 위치/크기는 Crunch에 맞추고, BP에서 모션에 맞게 조절한다.
@@ -24,6 +25,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|Hit Feedback")
 	TObjectPtr<UPhysicalAnimationComponent> HitPhysicalAnimation;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|VFX")
+	TObjectPtr<UTerFluidInteractionComponent> FluidInteraction;
 
 	// 팔다리 공통 값. 기존 BP에 저장한 튜닝값을 유지하기 위해 프로퍼티 이름은 유지한다.
 	UPROPERTY(EditDefaultsOnly, Category="Boss|Hit Feedback", meta=(DisplayName="Hit Duration", ClampMin="0.01"))

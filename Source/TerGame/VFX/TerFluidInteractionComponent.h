@@ -13,8 +13,7 @@ class TERGAME_API UTerFluidInteractionComponent : public UActorComponent
 	GENERATED_BODY()
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="FluidNinja") TObjectPtr<UTerFluidInteractionProfile> DefaultProfile;
+	/** Optional explicit override for legacy tests. Leave empty to discover runtime receivers. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="FluidNinja") TObjectPtr<AActor> ReceiverActor;
 	UFUNCTION(BlueprintCallable, Category="FluidNinja") bool TriggerInteraction(FTransform WorldTransform, UTerFluidInteractionProfile* Profile = nullptr);
-private:
-	UPROPERTY(Transient) TObjectPtr<UTerFluidInteractionReceiverComponent> Receiver;
 };

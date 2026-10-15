@@ -1,5 +1,7 @@
 #include "VFX/TerFluidInteractionReceiverComponent.h"
 #include "VFX/TerFluidInteractionProfile.h"
+#include "VFX/TerFluidInteractionSubsystem.h"
+#include "Engine/World.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/Texture2D.h"
 #include "Kismet/KismetRenderingLibrary.h"
@@ -51,16 +53,28 @@ UTerFluidInteractionReceiverComponent::UTerFluidInteractionReceiverComponent()
 	PrimaryComponentTick.TickGroup = TG_PrePhysics;
 }
 
+void UTerFluidInteractionReceiverComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	GetWorld()->GetSubsystem<UTerFluidInteractionSubsystem>()->RegisterReceiver(this);
+}
+
 float UTerFluidInteractionReceiverComponent::GetInteractionRadius() const
 {
 	return Active.IsEmpty() ? 0.f : RadiusAt(Active[0]);
 }
 
-bool UTerFluidInteractionReceiverComponent::InitializeFluid()
+bool UTerFluidInteractionReceiverComponent::ResolveSimulation()
 {
-	if (NinjaComponent && MaskMID) { return true; }
 	AActor* Target = NinjaLiveActor ? NinjaLiveActor.Get() : GetOwner();
-	if (!Target || !InputChannel || !DensityInputMaterial) { return false; }
+	if (!IsValid(Target) || !InputChannel || !DensityInputMaterial) { return false; }
+	if (IsValid(NinjaComponent) && NinjaComponent->GetOwner() != Target)
+	{
+		StopInteractions();
+		NinjaComponent = nullptr;
+		MaskMID = nullptr;
+		MaskTargets.Reset();
+	}
 	TArray<UNiagaraComponent*> Components;
 	Target->GetComponents(Components);
 	for (auto* C : Components)
@@ -78,25 +92,46 @@ bool UTerFluidInteractionReceiverComponent::InitializeFluid()
 	SimCenter = NinjaComponent->GetComponentLocation();
 	SimSize = ReadFluid<FVector>(NinjaComponent, TEXT("ExtentsXYZ"), FVector(32, 32, 4)) * 100;
 	if (SimSize.X <= 0 || SimSize.Y <= 0) { NinjaComponent = nullptr; return false; }
-	for (int32 I = 0; I < 2; ++I) { MaskTargets.Add(UKismetRenderingLibrary::CreateRenderTarget2D(this, FMath::Clamp(MaskResolution, 64, 1024), FMath::Clamp(MaskResolution, 64, 1024), RTF_RGBA16f)); }
-	MaskMID = UMaterialInstanceDynamic::Create(DensityInputMaterial, this);
+	return true;
+}
+
+bool UTerFluidInteractionReceiverComponent::InitializeFluid()
+{
+	if (!ResolveSimulation()) { return false; }
+	if (!MaskMID)
+	{
+		for (int32 I = 0; I < 2; ++I) { MaskTargets.Add(UKismetRenderingLibrary::CreateRenderTarget2D(this, FMath::Clamp(MaskResolution, 64, 1024), FMath::Clamp(MaskResolution, 64, 1024), RTF_RGBA16f)); }
+		MaskMID = UMaterialInstanceDynamic::Create(DensityInputMaterial, this);
+	}
 	MaskMID->SetVectorParameterValue(TEXT("SimCenterSize"), FLinearColor(SimCenter.X, SimCenter.Y, SimSize.X, SimSize.Y));
 	return true;
 }
 
 bool UTerFluidInteractionReceiverComponent::TriggerInteraction(UTerFluidInteractionProfile* Profile, FTransform Transform)
 {
-	if (!Profile || Active.Num() >= 8 || !InitializeFluid()) { return false; }
+	return TriggerRegisteredInteraction(Profile, Transform, FGuid::NewGuid());
+}
+
+bool UTerFluidInteractionReceiverComponent::CanAffect(UTerFluidInteractionProfile* Profile, const FTransform& Transform)
+{
+	if (!IsValid(Profile) || !ResolveSimulation()) { return false; }
+	const FTransform Adjusted = Profile->LocalOffset * Transform;
+	const FVector Delta = Adjusted.GetLocation() - SimCenter;
+	const float Radius = FMath::Max(Profile->Radius, 10.f) * Adjusted.GetScale3D().GetAbsMax();
+	return FMath::Abs(Delta.X) <= SimSize.X * .5 + Radius && FMath::Abs(Delta.Y) <= SimSize.Y * .5 + Radius && FMath::Abs(Delta.Z) <= SimSize.Z * .5;
+}
+
+bool UTerFluidInteractionReceiverComponent::TriggerRegisteredInteraction(UTerFluidInteractionProfile* Profile, FTransform Transform, const FGuid& InteractionId)
+{
+	if (!CanAffect(Profile, Transform) || Active.Num() >= 8 || !InitializeFluid()) { return false; }
 	if (Profile->Shape == ETerFluidShape::MeshFootprint && !Profile->HasValidFootprint()) { return false; }
 	Transform = Profile->LocalOffset * Transform;
-	const FVector Delta = Transform.GetLocation() - SimCenter;
-	const float Radius = FMath::Max(Profile->Radius, 10.f) * Transform.GetScale3D().GetAbsMax();
-	if (FMath::Abs(Delta.X) > SimSize.X * .5 + Radius || FMath::Abs(Delta.Y) > SimSize.Y * .5 + Radius || FMath::Abs(Delta.Z) > SimSize.Z * .5) { return false; }
 	if (!bBound)
 	{
 		if (NinjaComponent->ComponentTags.Contains(OwnerTag)) { UE_LOG(LogTemp, Warning, TEXT("TerFluid: another receiver already owns this simulation.")); return false; }
 		OriginalTexture = ReadFluid<UTexture*>(NinjaComponent, TEXT("VelocityDensityInputTexture"), nullptr);
 		OriginalRenderTarget = ReadFluid<UTexture*>(NinjaComponent, TEXT("VelocityDensityInputRenderTarget"), nullptr);
+		if (OriginalRenderTarget) { OriginalTexture = OriginalRenderTarget; }
 		if (!OriginalTexture) { return false; }
 		OriginalDensityFilter = ReadFluid<int32>(NinjaComponent, TEXT("SelectivelyKillBrushDensityKeepVelocity"), 2);
 		if (OriginalDensityFilter != 0 && OriginalDensityFilter != 2 && OriginalDensityFilter != 5)
@@ -114,6 +149,7 @@ bool UTerFluidInteractionReceiverComponent::TriggerInteraction(UTerFluidInteract
 	FTerFluidInteractionInstance& Instance = Active.AddDefaulted_GetRef();
 	Instance.Profile = Profile;
 	Instance.Transform = Transform;
+	Instance.InteractionId = InteractionId;
 	SetComponentTickEnabled(true);
 	return true;
 }
@@ -176,6 +212,7 @@ void UTerFluidInteractionReceiverComponent::WriteVelocity(const FTerFluidInterac
 		Velocities.Add(Direction * Speed);
 	}
 	if (Positions.IsEmpty()) { return; }
+	if (!GetWorld()->GetSubsystem<UTerFluidInteractionSubsystem>()->ClaimVelocityWrite(I.InteractionId, InputChannel)) { return; }
 	FNiagaraDataChannelSearchParameters Search;
 	Search.Location = I.Transform.GetLocation();
 	Search.bOverrideLocation = true;
@@ -228,6 +265,7 @@ void UTerFluidInteractionReceiverComponent::StopInteractions()
 
 void UTerFluidInteractionReceiverComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
+	if (auto* Registry = GetWorld()->GetSubsystem<UTerFluidInteractionSubsystem>()) { Registry->UnregisterReceiver(this); }
 	StopInteractions();
 	Super::EndPlay(Reason);
 }

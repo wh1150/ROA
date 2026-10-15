@@ -1,4 +1,5 @@
 #include "VFX/TerSmokeGrenade.h"
+#include "VFX/TerFluidInteractionReceiverComponent.h"
 
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -7,6 +8,7 @@
 #include "Kismet/KismetRenderingLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraComponent.h"
+#include "NiagaraDataChannelAsset.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/UnrealType.h"
@@ -67,6 +69,11 @@ ATerSmokeGrenade::ATerSmokeGrenade()
 	Mesh->SetRelativeScale3D(FVector(0.15,0.15,0.25));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder"));
 	Mesh->SetStaticMesh(Cylinder.Object);
+	FluidReceiver = CreateDefaultSubobject<UTerFluidInteractionReceiverComponent>(TEXT("FluidReceiver"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraDataChannelAsset> Channel(TEXT("/Game/FluidNinjaLive/Core/DataChannels/NinjaDataChannel1_Global"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Mask(TEXT("/Game/Ter/VFX/FluidInteraction/M_TerFluidSourceMask"));
+	FluidReceiver->InputChannel = Channel.Object;
+	FluidReceiver->DensityInputMaterial = Mask.Object;
 }
 
 void ATerSmokeGrenade::BeginPlay()
@@ -159,7 +166,9 @@ void ATerSmokeGrenade::BindSource()
 {
 	// Explicitly bind the texture UObject as well as Ninja's exposed RT property.
 	TerSmoke::Object(NinjaComponent,TEXT("VelocityDensityInputRenderTarget"),SourceRenderTarget);
+	TerSmoke::Object(NinjaComponent,TEXT("VelocityDensityInputTexture"),SourceRenderTarget);
 	NinjaComponent->SetVariableTexture(TEXT("VelocityDensityInputTexture"),SourceRenderTarget);
+	FluidReceiver->NinjaLiveActor = SpawnedNinja;
 	if (FNumericProperty* P=FindFProperty<FNumericProperty>(NinjaComponent->GetClass(),TEXT("DensityAccumulation")))
 		BaseAccumulation=P->GetFloatingPointPropertyValue(P->ContainerPtrToValuePtr<void>(NinjaComponent));
 	TArray<UPrimitiveComponent*> Primitives;
@@ -228,6 +237,7 @@ void ATerSmokeGrenade::Tick(float DeltaSeconds)
 
 void ATerSmokeGrenade::EndPlay(const EEndPlayReason::Type Reason)
 {
+	FluidReceiver->StopInteractions();
 	if (IsValid(SpawnedNinja)) SpawnedNinja->Destroy();
 	Super::EndPlay(Reason);
 }

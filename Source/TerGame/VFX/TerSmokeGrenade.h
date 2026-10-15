@@ -10,6 +10,7 @@ class UNiagaraComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UTextureRenderTarget2D;
+class UTerFluidInteractionReceiverComponent;
 
 /** Local, density-source-driven FluidNinja smoke. No gameplay concealment or damage. */
 UCLASS(Blueprintable)
@@ -56,6 +57,8 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category="Ter|Smoke Grenade") TObjectPtr<UTextureRenderTarget2D> SourceRenderTarget;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category="Ter|Smoke Grenade") float SmokeAge = -1.0f;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Transient, Category="Ter|Smoke Grenade") float Emission = 0.0f;
+	/** Registered automatically; attacks discover the landed runtime smoke without level references. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Smoke Grenade") TObjectPtr<UTerFluidInteractionReceiverComponent> FluidReceiver;
 
 protected:
 	virtual void BeginPlay() override;
