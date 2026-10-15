@@ -13,6 +13,7 @@ namespace TerCameraTags
 	UE_DEFINE_GAMEPLAY_TAG(Effect_FOV_Player_Slow, "Ter.Camera.Effect.FOV.Player.Slow");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Zoom, "Ter.Camera.Effect.Zoom");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Shake, "Ter.Camera.Effect.Shake");
+	UE_DEFINE_GAMEPLAY_TAG(Effect_Shake_Player_Attack, "Ter.Camera.Effect.Shake.Player.Attack");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Shake_Player_Hit, "Ter.Camera.Effect.Shake.Player.Hit");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Shake_Player_Hit_Guard, "Ter.Camera.Effect.Shake.Player.Hit.Guard");
 
