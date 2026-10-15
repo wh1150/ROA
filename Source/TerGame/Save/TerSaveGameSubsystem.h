@@ -71,6 +71,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
 	bool LoadSaveSlot(int32 SlotIndex);
 
+	/** Loads the newest available automatic or managed manual save. */
+	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
+	bool LoadMostRecentSave();
+
+	/** Returns the newest file timestamp (UTC) of a managed manual slot in the [1, 10] range. False when the slot is empty. */
+	UFUNCTION(BlueprintPure, Category = "Ter|Save")
+	bool GetManualSlotTimestamp(int32 SlotIndex, FDateTime& OutSavedAtUtc) const;
+
 	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
 	bool DumpSave(const FString& SlotName) const;
 

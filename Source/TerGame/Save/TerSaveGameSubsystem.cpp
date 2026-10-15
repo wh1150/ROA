@@ -499,6 +499,45 @@ bool UTerSaveGameSubsystem::LoadSaveSlot(const int32 SlotIndex)
 	return false;
 }
 
+bool UTerSaveGameSubsystem::LoadMostRecentSave()
+{
+	FString NewestSlot;
+	FDateTime NewestTimestamp = FDateTime::MinValue();
+	const auto ConsiderSlot = [this, &NewestSlot, &NewestTimestamp](const FString& SlotName)
+	{
+		const FDateTime PrimaryTimestamp = IFileManager::Get().GetTimeStamp(*GetSavePath(SlotName));
+		const FDateTime BackupTimestamp = IFileManager::Get().GetTimeStamp(*GetBackupPath(SlotName));
+		const FDateTime SlotTimestamp = PrimaryTimestamp > BackupTimestamp ? PrimaryTimestamp : BackupTimestamp;
+		if (SlotTimestamp > NewestTimestamp)
+		{
+			NewestTimestamp = SlotTimestamp;
+			NewestSlot = SlotName;
+		}
+	};
+
+	ConsiderSlot(TerSaveGame::AutoSaveSlotName);
+	for (int32 SlotIndex = 1; SlotIndex <= TerSaveGame::MaxManualSlots; ++SlotIndex)
+	{
+		ConsiderSlot(GetManualSlotName(SlotIndex));
+	}
+
+	return !NewestSlot.IsEmpty() && LoadSave(NewestSlot);
+}
+
+bool UTerSaveGameSubsystem::GetManualSlotTimestamp(const int32 SlotIndex, FDateTime& OutSavedAtUtc) const
+{
+	OutSavedAtUtc = FDateTime::MinValue();
+	if (SlotIndex < 1 || SlotIndex > TerSaveGame::MaxManualSlots)
+	{
+		return false;
+	}
+	const FString SlotName = GetManualSlotName(SlotIndex);
+	const FDateTime PrimaryTimestamp = IFileManager::Get().GetTimeStamp(*GetSavePath(SlotName));
+	const FDateTime BackupTimestamp = IFileManager::Get().GetTimeStamp(*GetBackupPath(SlotName));
+	OutSavedAtUtc = PrimaryTimestamp > BackupTimestamp ? PrimaryTimestamp : BackupTimestamp;
+	return OutSavedAtUtc > FDateTime::MinValue();
+}
+
 bool UTerSaveGameSubsystem::DumpSave(const FString& SlotName) const
 {
 	FString Json;
