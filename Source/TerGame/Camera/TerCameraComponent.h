@@ -15,6 +15,7 @@ struct FTerCameraPushRequestMessage;
 struct FTerCameraRemoveRequestMessage;
 struct FTerCameraSetRequestProfileMessage;
 struct FTerCombatStateMessage;
+struct FTerPlayerActionStateMessage;
 
 /** Handle returned by UTerCameraComponent::PushCameraRequest. */
 USTRUCT(BlueprintType)
@@ -160,6 +161,7 @@ private:
 	float UpdateSpeedFieldOfViewOffset(float DeltaTime);
 
 	void OnCombatStateMessage(FGameplayTag Channel, const FTerCombatStateMessage& Message);
+	void OnActionStateMessage(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message);
 	void OnPushRequestMessage(FGameplayTag Channel, const FTerCameraPushRequestMessage& Message);
 	void OnRemoveRequestMessage(FGameplayTag Channel, const FTerCameraRemoveRequestMessage& Message);
 	void OnSetRequestProfileMessage(FGameplayTag Channel, const FTerCameraSetRequestProfileMessage& Message);
@@ -173,7 +175,10 @@ private:
 	int32 NextRequestId = 0;
 
 	FTerCameraRequestHandle CombatProfileRequest;
+	FTerCameraRequestHandle SprintProfileRequest;
+	FTerCameraRequestHandle ChargeProfileRequest;
 	FGameplayMessageListenerHandle CombatStateListener;
+	FGameplayMessageListenerHandle ActionStateListener;
 	FGameplayMessageListenerHandle PushRequestListener;
 	FGameplayMessageListenerHandle RemoveRequestListener;
 	FGameplayMessageListenerHandle SetRequestProfileListener;

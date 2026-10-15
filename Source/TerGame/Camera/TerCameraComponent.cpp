@@ -12,6 +12,8 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Player/Combat/TerCombatMessages.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
 
 #if !UE_BUILD_SHIPPING
@@ -61,6 +63,7 @@ void UTerCameraComponent::BeginPlay()
 	{
 		UGameplayMessageSubsystem& MessageSubsystem = UGameplayMessageSubsystem::Get(this);
 		CombatStateListener = MessageSubsystem.RegisterListener(TerPlayerTags::Message_CombatState, this, &ThisClass::OnCombatStateMessage);
+		ActionStateListener = MessageSubsystem.RegisterListener(TerPlayerTags::Message_Player_ActionStateChanged, this, &ThisClass::OnActionStateMessage);
 
 		FGameplayMessageListenerParams<FTerCameraPushRequestMessage> PushParams;
 		PushParams.MatchType = EGameplayMessageMatch::ExactMatch;
@@ -87,6 +90,7 @@ void UTerCameraComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 
 	CombatStateListener.Unregister();
+	ActionStateListener.Unregister();
 	PushRequestListener.Unregister();
 	RemoveRequestListener.Unregister();
 	SetRequestProfileListener.Unregister();
@@ -232,6 +236,22 @@ const FTerCameraRequest* UTerCameraComponent::GetWinningRequestForMode(TSubclass
 
 void UTerCameraComponent::UpdateCameraModes()
 {
+	const AActor* TargetActor = GetTargetActor();
+	const UTerCharacterMovementComponent* Movement = TargetActor
+		? TargetActor->FindComponentByClass<UTerCharacterMovementComponent>() : nullptr;
+	if (Movement && Movement->GetLocomotionGait() == ETerLocomotionGait::Sprint)
+	{
+		if (!SprintProfileRequest.IsValid())
+		{
+			SprintProfileRequest = PushCameraRequest(DefaultCameraModeClass,
+				TerCameraTags::Profile_NonCombat_Player_Sprint, ETerCameraRequestPriority::Sprint);
+		}
+	}
+	else
+	{
+		RemoveCameraRequest(SprintProfileRequest);
+	}
+
 	PruneInvalidRequesterRequests();
 	const FTerCameraRequest* TopRequest = FindTopRequest();
 	CameraModeStack->PushCameraMode(TopRequest ? TopRequest->ModeClass : DefaultCameraModeClass);
@@ -327,6 +347,27 @@ void UTerCameraComponent::OnCombatStateMessage(FGameplayTag Channel, const FTerC
 	else if (!Message.bInCombat)
 	{
 		RemoveCameraRequest(CombatProfileRequest);
+	}
+}
+
+void UTerCameraComponent::OnActionStateMessage(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message)
+{
+	if (Message.Character != GetOwner())
+	{
+		return;
+	}
+
+	if (Message.State == TerPlayerTags::State_Action_Charge)
+	{
+		if (!ChargeProfileRequest.IsValid())
+		{
+			ChargeProfileRequest = PushCameraRequest(DefaultCameraModeClass,
+				TerCameraTags::Profile_Combat_Player_Charge, ETerCameraRequestPriority::Charge);
+		}
+	}
+	else
+	{
+		RemoveCameraRequest(ChargeProfileRequest);
 	}
 }
 
