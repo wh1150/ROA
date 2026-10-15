@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Camera/TerCameraMode_Shoulder.h"
+#include "Camera/Mode/TerCameraMode_Shoulder.h"
 #include "TerCameraMode_SugetAim.generated.h"
 
 /** Close right-shoulder view for placing a companion ping. */
@@ -11,7 +11,4 @@ class TERGAME_API UTerCameraMode_SugetAim : public UTerCameraMode_Shoulder
 
 public:
 	UTerCameraMode_SugetAim();
-
-protected:
-	virtual void UpdateView(float DeltaTime) override;
 };

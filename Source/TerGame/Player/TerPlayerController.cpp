@@ -395,12 +395,8 @@ void ATerPlayerController::BeginSugetPingAim()
 			HeldInputKeys.Remove(Key);
 		}
 	}
-	if (UTerLockOnComponent* LockOn = GetPawn()->FindComponentByClass<UTerLockOnComponent>())
-	{
-		if (LockOn->GetLockOnTarget()) LockOn->ToggleLockOn();
-	}
 	PingCamera = Camera;
-	PingCameraRequest = Camera->PushCameraRequest(PingCameraModeClass, FGameplayTag(), 100);
+	PingCameraRequest = Camera->PushCameraRequest(PingCameraModeClass, FGameplayTag(), ETerCameraRequestPriority::CompanionAim);
 	LastPlayerInputAt = GetWorld()->GetTimeSeconds();
 }
 
