@@ -83,6 +83,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard")
 	FTerCharacterRandomSoundSettings PerfectGuard;
 
+	/** 가드 브레이크 반응이 시작될 때 재생합니다. 볼륨과 랜덤 피치 범위를 지정합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard")
+	FTerCharacterRandomSoundSettings GuardBreak;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Charge")
 	FTerCharacterChargeStartSoundSettings ChargeStart;
 

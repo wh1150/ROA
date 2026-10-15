@@ -134,6 +134,13 @@ void UTerPlayerCombatComponent::HandleHitReactionSound(const ETerCombatReaction 
 	const TArray<FTerCharacterRandomSoundSettings>* Sounds = nullptr;
 	switch (Reaction)
 	{
+	case ETerCombatReaction::GuardBroken:
+	{
+		const FTerCharacterRandomSoundSettings& Settings = Character->SoundData->GuardBreak;
+		Subsystem->PlaySFXAtLocation(Settings.Sound.Get(), Character->GetActorLocation(),
+			FRotator::ZeroRotator, Settings.Volume, Settings.GetRandomPitch());
+		return;
+	}
 	case ETerCombatReaction::PoiseBrokenSmall:
 		Sounds = &Character->SoundData->HitSmall;
 		break;
