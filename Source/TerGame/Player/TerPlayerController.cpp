@@ -14,6 +14,8 @@
 #include "InputKeyEventArgs.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "InputMappingContext.h"
+#include "UserSettings/EnhancedInputUserSettings.h"
 #include "InputActionValue.h"
 #include "GameFramework/Pawn.h"
 #include "Items/QuickBar/TerQuickBarComponent.h"
@@ -21,10 +23,15 @@
 #include "Player/Component/TerInteractionComponent.h"
 #include "Character/TerCharacter.h"
 #include "Player/Input/TerInputConfig.h"
+#include "Player/Input/TerInputModifiers.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "UI/TargetInfo/TerTargetInfoWidget.h"
 #include "UI/Foundation/TerHUDSurfaceWidget.h"
+#include "UI/FrontEnd/TerGameUserSettings.h"
+#include "UI/FrontEnd/TerPauseMenuWidget.h"
+#include "UI/Subsystem/TerUIManagerSubsystem.h"
+#include "UI/TerUITagList.h"
 
 ATerPlayerController::ATerPlayerController(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -55,6 +62,19 @@ void ATerPlayerController::BeginPlay()
 	{
 		return;
 	}
+	if (const ULocalPlayer* LocalPlayer = GetLocalPlayer())
+	{
+		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+		{
+			if (UEnhancedInputUserSettings* UserSettings = Subsystem->GetUserSettings(); UserSettings && InputConfig)
+			{
+				for (const FTerInputMappingContextAndPriority& Mapping : InputConfig->DefaultMappings)
+				{
+					if (Mapping.InputMapping) { UserSettings->RegisterInputMappingContext(Mapping.InputMapping); }
+				}
+			}
+		}
+	}
 	if (LockOnHUDClass)
 	{
 		LockOnHUDRoot = CreateWidget<UUserWidget>(this, LockOnHUDClass);
@@ -73,6 +93,12 @@ void ATerPlayerController::BeginPlay()
 
 void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (PauseMenu)
+	{
+		PauseMenu->OnClosed.RemoveDynamic(this, &ThisClass::HandlePauseMenuClosed);
+		PauseMenu->DeactivateWidget();
+		PauseMenu = nullptr;
+	}
 	EndSugetPingAim();
 	if (SugetPingWidget) SugetPingWidget->RemoveFromParent();
 	SugetPingWidget = nullptr;
@@ -106,6 +132,20 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	}
 	if (IsLocalController() && Params.Event == IE_Pressed)
 	{
+		// Esc/Start opens the pause menu. Once open, Esc/B step back inside the menu widgets and Start closes everything.
+		if (Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_Special_Right)
+		{
+			if (!PauseMenu)
+			{
+				TogglePauseMenu();
+				return true;
+			}
+			if (Params.Key == EKeys::Gamepad_Special_Right)
+			{
+				ClosePauseMenu();
+				return true;
+			}
+		}
 		if (Params.Key == EKeys::T && !bShowMouseCursor && IsValid(ActiveSuget) && GetPawn())
 		{
 			if (IsAimingSugetPing()) EndSugetPingAim();
@@ -140,6 +180,60 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		}
 	}
 	return Super::InputKey(Params);
+}
+
+bool ATerPlayerController::TogglePauseMenu()
+{
+	if (!IsLocalController())
+	{
+		return false;
+	}
+	if (PauseMenu)
+	{
+		PauseMenu->CloseMenu();
+		return true;
+	}
+	if (!PauseMenuClass)
+	{
+		return false;
+	}
+
+	UTerUIManagerSubsystem* Manager = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>()
+		: nullptr;
+	if (!Manager || !Manager->IsPolicyInitialized())
+	{
+		return false;
+	}
+
+	PauseMenu = Cast<UTerPauseMenuWidget>(
+		Manager->PushWidgetForPlayer(GetLocalPlayer(), UITags::UI_Layer_Menu, PauseMenuClass));
+	if (!PauseMenu)
+	{
+		return false;
+	}
+
+	PauseMenu->OnClosed.AddUniqueDynamic(this, &ThisClass::HandlePauseMenuClosed);
+	SetPause(true);
+	return true;
+}
+
+void ATerPlayerController::ClosePauseMenu()
+{
+	if (PauseMenu)
+	{
+		PauseMenu->CloseMenu();
+	}
+}
+
+void ATerPlayerController::HandlePauseMenuClosed()
+{
+	if (PauseMenu)
+	{
+		PauseMenu->OnClosed.RemoveDynamic(this, &ThisClass::HandlePauseMenuClosed);
+		PauseMenu = nullptr;
+	}
+	SetPause(false);
 }
 
 float ATerPlayerController::GetPlayerInactivitySeconds() const
@@ -270,19 +364,28 @@ void ATerPlayerController::AddInputMappings()
 	{
 		if (Mapping.InputMapping)
 		{
-			Subsystem->AddMappingContext(Mapping.InputMapping, Mapping.Priority);
+			FModifyContextOptions Options;
+			Options.bNotifyUserSettings = true;
+			Subsystem->AddMappingContext(Mapping.InputMapping, Mapping.Priority, Options);
 		}
 	}
+	RefreshInputChordMappings();
 }
 
 void ATerPlayerController::RemoveInputMappings()
 {
 	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
 	UEnhancedInputLocalPlayerSubsystem* Subsystem = LocalPlayer ? LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
-	if (!Subsystem || !InputConfig)
+	if (!Subsystem)
 	{
 		return;
 	}
+	if (RuntimeChordMappingContext)
+	{
+		Subsystem->RemoveMappingContext(RuntimeChordMappingContext);
+		RuntimeChordMappingContext = nullptr;
+	}
+	if (!InputConfig) { return; }
 
 	for (const FTerInputMappingContextAndPriority& Mapping : InputConfig->DefaultMappings)
 	{
@@ -291,6 +394,53 @@ void ATerPlayerController::RemoveInputMappings()
 			Subsystem->RemoveMappingContext(Mapping.InputMapping);
 		}
 	}
+}
+
+void ATerPlayerController::RefreshInputChordMappings()
+{
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	UEnhancedInputLocalPlayerSubsystem* Subsystem = LocalPlayer
+		? LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
+	if (!Subsystem) { return; }
+
+	if (RuntimeChordMappingContext)
+	{
+		Subsystem->RemoveMappingContext(RuntimeChordMappingContext);
+		RuntimeChordMappingContext = nullptr;
+	}
+
+	UTerGameUserSettings* Settings = Cast<UTerGameUserSettings>(UGameUserSettings::GetGameUserSettings());
+	UEnhancedInputUserSettings* InputUserSettings = Subsystem->GetUserSettings();
+	if (!Settings || !InputUserSettings || Settings->InputChordBindings.IsEmpty()) { return; }
+
+	UTerGameUserSettings::GetChordPlaceholderKey(false);
+	UTerGameUserSettings::GetChordPlaceholderKey(true);
+	Settings->SanitizeInputSettings();
+	RuntimeChordMappingContext = NewObject<UInputMappingContext>(this, TEXT("RuntimeChordMappings"));
+	for (const FTerInputChordBinding& Binding : Settings->InputChordBindings)
+	{
+		const UInputAction* Action = InputUserSettings->FindInputActionForMapping(Binding.MappingName);
+		if (!Action || !Binding.BaseKey.IsValid() || Binding.Modifiers.IsEmpty()) { continue; }
+		FEnhancedActionKeyMapping& Mapping = RuntimeChordMappingContext->MapKey(Action, Binding.BaseKey);
+		UTerInputTriggerChord* Trigger = NewObject<UTerInputTriggerChord>(RuntimeChordMappingContext);
+		Trigger->RequiredKeys = Binding.Modifiers;
+		Mapping.Triggers.Add(Trigger);
+	}
+
+	if (RuntimeChordMappingContext->GetMappings().IsEmpty())
+	{
+		RuntimeChordMappingContext = nullptr;
+		return;
+	}
+	int32 Priority = 100;
+	if (InputConfig)
+	{
+		for (const FTerInputMappingContextAndPriority& Mapping : InputConfig->DefaultMappings)
+		{
+			Priority = FMath::Max(Priority, Mapping.Priority + 100);
+		}
+	}
+	Subsystem->AddMappingContext(RuntimeChordMappingContext, Priority);
 }
 
 void ATerPlayerController::Input_AbilityInputTagPressed(FGameplayTag InputTag)

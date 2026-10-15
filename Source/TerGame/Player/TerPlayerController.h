@@ -9,10 +9,12 @@
 class UAbilitySystemComponent;
 class UTerPlayerAbilitySystemComponent;
 class UTerInputConfig;
+class UInputMappingContext;
 class UTerTargetInfoWidget;
 class UUserWidget;
 class ATerSuget;
 class UTerSugetPingWidget;
+class UTerPauseMenuWidget;
 struct FInputActionValue;
 
 /**
@@ -53,6 +55,19 @@ public:
 	UFUNCTION(Exec)
 	void SugetCustomize();
 
+	UFUNCTION(BlueprintCallable, Category="Ter|UI")
+	bool TogglePauseMenu();
+
+	/** Closes the pause menu together with every system/options screen opened from it. */
+	UFUNCTION(BlueprintCallable, Category="Ter|UI")
+	void ClosePauseMenu();
+
+	UFUNCTION(BlueprintPure, Category="Ter|UI")
+	bool IsPauseMenuOpen() const { return PauseMenu != nullptr; }
+
+	/** Rebuilds the transient high-priority mappings used by saved modifier chords. */
+	void RefreshInputChordMappings();
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -90,6 +105,15 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTerSugetPingWidget> SugetPingWidget;
 
+	UPROPERTY(EditDefaultsOnly, Category="Ter|UI|Pause")
+	TSubclassOf<UTerPauseMenuWidget> PauseMenuClass;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerPauseMenuWidget> PauseMenu;
+
+	UFUNCTION()
+	void HandlePauseMenuClosed();
+
 	/** Designer에서 구성한 락온 HUD 루트. 내용 위젯의 수명도 함께 유지합니다. */
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> LockOnHUDRoot;
@@ -106,6 +130,9 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
 	TObjectPtr<const UTerInputConfig> InputConfig;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputMappingContext> RuntimeChordMappingContext;
 
 	UPROPERTY(Transient, BlueprintReadOnly, Category="Ter|Companion", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<ATerSuget> ActiveSuget;
