@@ -82,14 +82,11 @@ void UTerAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCo
 			}
 		}
 		Component->SetWeaponMesh(PreviewWeapon);
+		Component->DebugSettings = DebugSettings;
 	}
 #endif
 	if (Component)
 	{
-		if (!Component->IsTracing())
-		{
-			Component->DebugSettings = DebugSettings;
-		}
 		Component->StartTrace(TraceData, this, BaseOffset, TipOffset);
 	}
 }

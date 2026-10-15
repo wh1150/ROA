@@ -6,6 +6,7 @@
 #include "TerPresentationActor.generated.h"
 
 class UStaticMeshComponent;
+class UTerAttackSoundComponent;
 class UTerSmearEffectPreset;
 class UTerWeaponSmearComponent;
 
@@ -68,4 +69,7 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Presentation|Smear", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerWeaponSmearComponent> SmearComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Presentation|Sound", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerAttackSoundComponent> AttackSoundComponent;
 };
