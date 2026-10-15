@@ -8,7 +8,9 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Player/TerPlayerAttackMessage.h"
+#include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
+#include "Player/TerPlayerUIMessages.h"
 #include "TimerManager.h"
 #include "UI/Viewmodel/TerCombatHUDViewModel.h"
 #include "UObject/StrongObjectPtr.h"
@@ -23,6 +25,9 @@ bool FTerCombatHUDViewModelTest::RunTest(const FString& Parameters)
     Instance->InitializeStandalone();
     UWorld* World = Instance->GetWorld();
     APlayerController* Controller = World->SpawnActor<APlayerController>();
+    ATerPlayerState* State = World->SpawnActor<ATerPlayerState>();
+    ATerPlayerState* OtherState = World->SpawnActor<ATerPlayerState>();
+    Controller->SetPlayerState(State);
     APawn* Pawn = World->SpawnActor<APawn>();
     APawn* OtherPawn = World->SpawnActor<APawn>();
     Controller->Possess(Pawn);
@@ -38,6 +43,40 @@ bool FTerCombatHUDViewModelTest::RunTest(const FString& Parameters)
         Model->FadeHandle.Reset();
         Model->TickHUDOpacity(Seconds);
     };
+    const auto AdvanceTime = [World](float Seconds)
+    {
+        ++GFrameCounter;
+        World->GetTimerManager().Tick(Seconds);
+    };
+    FTerPlayerUIHealthMessage Health;
+    Health.PlayerState = State;
+    Health.HP = 100.0f;
+    Health.MaxHP = 100.0f;
+    Router.BroadcastMessage(TerPlayerTags::UI_Health_Changed, Health);
+    TestEqual(TEXT("Initial HP snapshot does not reveal HUD"), Model->TargetOpacity, 0.0f);
+    Health.MaxHP = 200.0f;
+    Router.BroadcastMessage(TerPlayerTags::UI_Health_Changed, Health);
+    TestEqual(TEXT("MaxHP-only change does not reveal HUD"), Model->TargetOpacity, 0.0f);
+    Health.PlayerState = OtherState;
+    Health.HP = 50.0f;
+    Router.BroadcastMessage(TerPlayerTags::UI_Health_Changed, Health);
+    TestEqual(TEXT("Other player HP is ignored"), Model->TargetOpacity, 0.0f);
+    Health.PlayerState = State;
+    Health.HP = 75.0f;
+    Router.BroadcastMessage(TerPlayerTags::UI_Health_Changed, Health);
+    AdvanceFade(0.2f);
+    TestEqual(TEXT("Damage reveals HUD through router"), Model->HUDOpacity, 1.0f);
+    AdvanceTime(0.0f);
+    AdvanceTime(4.0f);
+    Health.HP = 80.0f;
+    Router.BroadcastMessage(TerPlayerTags::UI_Health_Changed, Health);
+    AdvanceTime(2.0f);
+    TestEqual(TEXT("Healing resets hide deadline"), Model->TargetOpacity, 1.0f);
+    Health.MaxHP = 250.0f;
+    Router.BroadcastMessage(TerPlayerTags::UI_Health_Changed, Health);
+    AdvanceTime(3.1f);
+    AdvanceFade(0.2f);
+    TestEqual(TEXT("Same HP does not extend hide deadline"), Model->HUDOpacity, 0.0f);
     FTerPlayerAttackStartedMessage Message;
     Message.Character = OtherPawn;
     Router.BroadcastMessage(TerPlayerTags::Message_Player_AttackStarted, Message);
@@ -50,11 +89,6 @@ bool FTerCombatHUDViewModelTest::RunTest(const FString& Parameters)
     AdvanceFade(0.1f);
     TestTrue(TEXT("Owner attack reveals HUD"), Model->HUDOpacity == 1.0f);
     // TimerManager는 프레임당 한 번만 처리하므로 테스트에서도 프레임을 진행한다.
-    const auto AdvanceTime = [World](float Seconds)
-    {
-        ++GFrameCounter;
-        World->GetTimerManager().Tick(Seconds);
-    };
     AdvanceTime(0.0f);
     AdvanceTime(4.0f);
     TestTrue(TEXT("Visible before five seconds"), Model->HUDOpacity == 1.0f);
@@ -77,9 +111,14 @@ bool FTerCombatHUDViewModelTest::RunTest(const FString& Parameters)
     AdvanceFade(0.2f);
     TestTrue(TEXT("Attack after hiding reveals again"), Model->HUDOpacity == 1.0f);
     Model->StopListening();
+    Health.HP = 20.0f;
+    Router.BroadcastMessage(TerPlayerTags::UI_Health_Changed, Health);
+    TestEqual(TEXT("Stopped model ignores HP changes"), Model->TargetOpacity, 0.0f);
     Router.BroadcastMessage(TerPlayerTags::Message_Player_AttackStarted, Message);
     TestFalse(TEXT("Stopped model ignores attacks"), Model->HUDOpacity == 1.0f);
     TestTrue(TEXT("Can subscribe again"), Model->StartListening(Controller, 0.1f));
+    Router.BroadcastMessage(TerPlayerTags::UI_Health_Changed, Health);
+    TestEqual(TEXT("Restart resets HP baseline"), Model->TargetOpacity, 0.0f);
     Router.BroadcastMessage(TerPlayerTags::Message_Player_AttackStarted, Message);
     AdvanceFade(0.2f);
     AdvanceTime(0.0f);
