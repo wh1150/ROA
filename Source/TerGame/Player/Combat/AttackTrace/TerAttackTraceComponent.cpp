@@ -8,7 +8,6 @@
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
-#include "Sound/TerSoundSubsystem.h"
 #include "TerAttackTraceData.h"
 
 namespace TerAttackTraceComponentPrivate
@@ -126,10 +125,9 @@ bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAni
 	bTracing = true;
 	++TraceRevision;
 	AActor* Weapon = WeaponMesh->GetOwner();
-	const UTerAttackSoundComponent* AttackSound = Weapon ? Weapon->FindComponentByClass<UTerAttackSoundComponent>() : nullptr;
-	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && AttackSound)
+	if (UTerAttackSoundComponent* AttackSound = Weapon ? Weapon->FindComponentByClass<UTerAttackSoundComponent>() : nullptr)
 	{
-		Sound->PlaySFXAtLocationRandomPitch(AttackSound->SwingSound.Get(), WeaponMesh->GetComponentLocation());
+		AttackSound->PlaySwingSound(WeaponMesh->GetComponentLocation());
 	}
 #if !UE_BUILD_SHIPPING
 	const UTerComboComponent* Combo = UTerComboComponent::FindActiveCombo(GetOwner());

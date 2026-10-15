@@ -14,6 +14,7 @@ class UTerAttackMotionData;
 class UAbilityTask_WaitDelay;
 class UAbilityTask_ApplyRootMotionConstantForce;
 class UAnimInstance;
+class UAudioComponent;
 class UTerAnimNotifyState_AttackMovement;
 
 /** Ground-only combo attacks. */
@@ -64,6 +65,9 @@ private:
 	UFUNCTION()
 	void OnChargeCompleted();
 
+	void PlayChargeSound(bool bComplete);
+	void StopChargeSound();
+
 	UFUNCTION()
 	void OnChargeReleased(float TimeHeld);
 
@@ -77,6 +81,7 @@ private:
 	TWeakObjectPtr<UTerAttackTraceComponent> ActiveTrace;
 	TWeakObjectPtr<const UTerAttackMotionData> ActiveAttackData;
 	TWeakObjectPtr<UAnimInstance> ChargeAnimInstance;
+	TWeakObjectPtr<UAudioComponent> ChargeSoundComponent;
 	TWeakObjectPtr<const UTerAnimNotifyState_AttackMovement> ActiveMovementWindow;
 	TWeakObjectPtr<UAnimInstance> MovementAnimInstance;
 	TEnumAsByte<ERootMotionMode::Type> PreviousMovementRootMotionMode = ERootMotionMode::NoRootMotionExtraction;

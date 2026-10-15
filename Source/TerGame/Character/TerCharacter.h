@@ -7,6 +7,7 @@
 
 class UAbilitySystemComponent;
 class UAnimMontage;
+class UTerCharacterSoundData;
 class UTerPlayerAbilitySystemComponent;
 class UTerCharacterMovementComponent;
 class UTerWeaponPresentationComponent;
@@ -41,6 +42,9 @@ class TERGAME_API ATerCharacter : public AModularCharacter, public IAbilitySyste
 
 public:
 	ATerCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Sound")
+	TObjectPtr<UTerCharacterSoundData> SoundData = nullptr;
 
 	//~IAbilitySystemInterface
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
