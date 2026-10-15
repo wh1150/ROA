@@ -4,12 +4,16 @@
 #include "AbilitySystemComponent.h"
 #include "Camera/TerCameraMessages.h"
 #include "Camera/TerCameraTags.h"
+#include "Character/TerCharacter.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Combat/TerTimeControlSubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameFramework/Pawn.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/Data/TerCharacterMovementProfile.h"
+#include "Sound/TerSoundSubsystem.h"
 #include "TimerManager.h"
 
 UTerPlayerCombatComponent::UTerPlayerCombatComponent()
@@ -48,6 +52,13 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 		if (!bDodgeSucceeded)
 		{
 			bDodgeSucceeded = true;
+			const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+			const UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
+			const UTerCharacterMovementProfile* Profile = Movement ? Movement->GetLocomotionData() : nullptr;
+			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Profile)
+			{
+				Sound->PlaySFXAtLocationRandomPitch(Profile->JustDodgeSound.Get(), Character->GetActorLocation());
+			}
 			BroadcastDefenseMessage(EffectContext, CombatHitData, Resolution.DefenseResult);
 			if (UTerTimeControlSubsystem* TimeControl = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>())
 			{
