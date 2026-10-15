@@ -1,11 +1,18 @@
 #include "Player/Component/TerLockOnComponent.h"
 
-#include "Camera/TerCameraMode_LockOn.h"
-#include "Combat/Component/TerCombatComponent.h"
-#include "Components/CapsuleComponent.h"
+#include "Camera/Mode/TerCameraMode_LockOn.h"
+#include "AI/Combat/TerAIHurtboxComponent.h"
+#include "Boss/TerBossArmorComponent.h"
+#include "Components/MeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
+#include "Player/Component/TerLockOnTarget.h"
+#include "UI/TargetInfo/TerTargetInfoMessages.h"
+#include "UI/TargetInfo/TerTargetInfoProvider.h"
+#include "UI/TargetInfo/TerTargetInfoTags.h"
+#include "UI/Viewmodel/TerTargetInfoViewModel.h"
 
 UTerLockOnComponent::UTerLockOnComponent()
 {
@@ -13,6 +20,17 @@ UTerLockOnComponent::UTerLockOnComponent()
 	PrimaryComponentTick.bStartWithTickEnabled = false;
 
 	LockOnCameraModeClass = UTerCameraMode_LockOn::StaticClass();
+}
+
+void UTerLockOnComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	if (APawn* OwnerPawn = Cast<APawn>(GetOwner()))
+	{
+		OwnerPawn->ReceiveControllerChangedDelegate.AddUniqueDynamic(
+			this, &ThisClass::HandleOwnerControllerChanged);
+		HandleOwnerControllerChanged(OwnerPawn, nullptr, OwnerPawn->GetController());
+	}
 }
 
 void UTerLockOnComponent::ToggleLockOn()
@@ -40,7 +58,8 @@ bool UTerLockOnComponent::StartLockOn()
 	if (UTerCameraComponent* CameraComponent = UTerCameraComponent::FindCameraComponent(GetOwner()))
 	{
 		CameraComponent->RemoveCameraRequest(LockOnCameraRequest);
-		LockOnCameraRequest = CameraComponent->PushCameraRequest(LockOnCameraModeClass, FGameplayTag(), LockOnCameraPriority);
+		LockOnCameraRequest = CameraComponent->PushCameraRequest(
+			LockOnCameraModeClass, FGameplayTag(), ETerCameraRequestPriority::LockOn);
 	}
 
 	OffScreenTime = 0.0f;
@@ -63,13 +82,12 @@ void UTerLockOnComponent::EndLockOn()
 bool UTerLockOnComponent::GetLockOnTargetLocation(FVector& OutLocation) const
 {
 	const AActor* Target = LockOnTarget.Get();
-	if (!Target)
+	const ITerLockOnTarget* LockOnTargetInterface = Cast<ITerLockOnTarget>(Target);
+	if (!LockOnTargetInterface)
 	{
 		return false;
 	}
-
-	OutLocation = GetTargetPoint(Target);
-	return true;
+	return LockOnTargetInterface->TryGetLockOnLocation(OutLocation);
 }
 
 bool UTerLockOnComponent::RequestSwitchLockOnTarget(const FVector2D& ScreenDirection)
@@ -93,7 +111,7 @@ bool UTerLockOnComponent::RequestSwitchLockOnTarget(const FVector2D& ScreenDirec
 	AActor* BestTarget = nullptr;
 	double BestScore = TNumericLimits<double>::Max();
 
-	for (APawn* Candidate : TActorRange<APawn>(GetWorld()))
+	for (AActor* Candidate : TActorRange<AActor>(GetWorld()))
 	{
 		if (Candidate == CurrentTarget || !IsLockOnCandidate(Candidate)
 			|| FVector::Dist(Owner->GetActorLocation(), Candidate->GetActorLocation()) > SearchRadius)
@@ -162,36 +180,109 @@ void UTerLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 void UTerLockOnComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	EndLockOn();
+	if (APawn* OwnerPawn = Cast<APawn>(GetOwner()))
+	{
+		OwnerPawn->ReceiveControllerChangedDelegate.RemoveDynamic(
+			this, &ThisClass::HandleOwnerControllerChanged);
+	}
+	EntryCompletedListener.Unregister();
+	PresentationPlayerController.Reset();
 
 	Super::EndPlay(EndPlayReason);
 }
 
 bool UTerLockOnComponent::IsLockOnCandidate(const AActor* Actor) const
 {
-	if (!IsValid(Actor) || Actor == GetOwner() || !Actor->IsA<APawn>())
+	if (!IsValid(Actor) || Actor == GetOwner()
+		|| !Actor->GetClass()->ImplementsInterface(UTerLockOnTarget::StaticClass()))
 	{
 		return false;
 	}
-
-	const UTerCombatComponent* CombatComponent = Actor->FindComponentByClass<UTerCombatComponent>();
-	return !CombatComponent || !CombatComponent->IsDead();
+	FVector Location;
+	return Cast<ITerLockOnTarget>(Actor)->TryGetLockOnLocation(Location);
 }
 
 FVector UTerLockOnComponent::GetTargetPoint(const AActor* Actor) const
 {
-	if (const ACharacter* Character = Cast<ACharacter>(Actor))
+	FVector Location = Actor ? Actor->GetActorLocation() : FVector::ZeroVector;
+	if (const ITerLockOnTarget* Target = Cast<ITerLockOnTarget>(Actor))
 	{
-		const UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
-		return Capsule->GetComponentLocation() + (FVector::UpVector * Capsule->GetScaledCapsuleHalfHeight() * TargetHeightRatio);
+		Target->TryGetLockOnLocation(Location);
 	}
-
-	return Actor->GetActorLocation();
+	return Location;
 }
 
 APlayerController* UTerLockOnComponent::GetOwningPlayerController() const
 {
 	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
 	return OwnerPawn ? OwnerPawn->GetController<APlayerController>() : nullptr;
+}
+
+void UTerLockOnComponent::SetPresentationOwner(APlayerController* NewPlayerController)
+{
+	if (NewPlayerController && !NewPlayerController->IsLocalController())
+	{
+		NewPlayerController = nullptr;
+	}
+	APlayerController* PreviousPlayerController = PresentationPlayerController.Get();
+	if (PreviousPlayerController == NewPlayerController)
+	{
+		return;
+	}
+	if (PreviousPlayerController)
+	{
+		BroadcastTargetChanged(PreviousPlayerController, nullptr);
+	}
+	EntryCompletedListener.Unregister();
+	PresentationPlayerController = NewPlayerController;
+	if (!NewPlayerController || !UGameplayMessageSubsystem::HasInstance(this))
+	{
+		return;
+	}
+	EntryCompletedListener = UGameplayMessageSubsystem::Get(this)
+		.RegisterListener<FTerLockOnEntryCompletedMessage>(
+			TerTargetInfoTags::Message_LockOn_EntryCompleted,
+			this, &ThisClass::HandleEntryCompletedMessage);
+	BroadcastTargetChanged(NewPlayerController, LockOnTarget.Get());
+}
+
+void UTerLockOnComponent::BroadcastTargetChanged(APlayerController* PlayerController,
+	AActor* Target)
+{
+	if (!PlayerController || !PlayerController->IsLocalController()
+		|| !UGameplayMessageSubsystem::HasInstance(this))
+	{
+		return;
+	}
+	FTerLockOnTargetChangedMessage Message;
+	Message.PlayerController = PlayerController;
+	Message.TargetActor = Target;
+	if (IsValid(Target))
+	{
+		Message.TargetViewModel = TargetViewModel;
+		Message.bHasCompletedEntry = HasCompletedLockOnEntry(Target);
+	}
+	UGameplayMessageSubsystem::Get(this).BroadcastMessage(
+		TerTargetInfoTags::Message_LockOn_TargetChanged, Message);
+}
+
+void UTerLockOnComponent::HandleEntryCompletedMessage(FGameplayTag,
+	const FTerLockOnEntryCompletedMessage& Message)
+{
+	if (Message.PlayerController == PresentationPlayerController.Get())
+	{
+		CompleteLockOnEntry(Message.TargetActor);
+	}
+}
+
+void UTerLockOnComponent::HandleOwnerControllerChanged(APawn* Pawn,
+	AController*, AController* NewController)
+{
+	if (Pawn != GetOwner())
+	{
+		return;
+	}
+	SetPresentationOwner(Cast<APlayerController>(NewController));
 }
 
 bool UTerLockOnComponent::ProjectToScreen(const FVector& WorldLocation, FVector2D& OutScreenPosition, FVector2D& OutViewportSize) const
@@ -220,7 +311,7 @@ AActor* UTerLockOnComponent::FindBestTarget() const
 	AActor* BestTarget = nullptr;
 	double BestScore = TNumericLimits<double>::Max();
 
-	for (APawn* Candidate : TActorRange<APawn>(GetWorld()))
+	for (AActor* Candidate : TActorRange<AActor>(GetWorld()))
 	{
 		if (!IsLockOnCandidate(Candidate))
 		{
@@ -261,21 +352,122 @@ AActor* UTerLockOnComponent::FindBestTarget() const
 
 void UTerLockOnComponent::SetLockOnTarget(AActor* NewTarget)
 {
-	if (LockOnTarget.Get() == NewTarget)
+	if (!LockOnTarget.IsStale() && LockOnTarget.Get() == NewTarget)
 	{
 		return;
 	}
 
 	LockOnTarget = NewTarget;
+	if (!NewTarget)
+	{
+		LastTargetViewModel = TargetViewModel;
+		TargetViewModel = nullptr;
+	}
+	else if (UTerTargetInfoViewModel* PreviousViewModel = LastTargetViewModel.Get();
+		PreviousViewModel && PreviousViewModel->GetTargetActor() == NewTarget)
+	{
+		TargetViewModel = PreviousViewModel;
+		LastTargetViewModel.Reset();
+	}
+	else
+	{
+		LastTargetViewModel.Reset();
+		TargetViewModel = nullptr;
+		if (ITerTargetInfoProvider* Provider = Cast<ITerTargetInfoProvider>(NewTarget))
+		{
+			TargetViewModel = Provider->CreateTargetInfoViewModel(this);
+		}
+	}
 	for (auto It = CompletedLockOnTargets.CreateIterator(); It; ++It)
 	{
 		if (!It->IsValid()) It.RemoveCurrent();
 	}
-	OnLockOnTargetChanged.Broadcast(NewTarget);
+	BroadcastTargetChanged(PresentationPlayerController.Get(), NewTarget);
 	if (LockOnTarget.Get() == NewTarget && HasCompletedLockOnEntry(NewTarget))
 	{
 		OnLockOnCompleted.Broadcast(NewTarget);
 	}
+}
+
+bool UTerLockOnComponent::CalculateTargetWorldBounds(const AActor* Target,
+	const TArray<TWeakObjectPtr<UMeshComponent>>& TrackedMeshes, FVector& Min, FVector& Max)
+{
+	FBox Bounds(ForceInit);
+	if (IsValid(Target) && !Target->IsHidden())
+	{
+		for (const TWeakObjectPtr<UMeshComponent>& MeshPtr : TrackedMeshes)
+		{
+			const UMeshComponent* Mesh = MeshPtr.Get();
+			if (Mesh && Mesh->GetOwner() == Target && Mesh->IsRegistered()
+				&& Mesh->IsVisible() && !Mesh->bHiddenInGame)
+			{
+				Bounds += Mesh->Bounds.GetBox();
+			}
+		}
+	}
+	Min = Bounds.IsValid ? Bounds.Min : FVector::ZeroVector;
+	Max = Bounds.IsValid ? Bounds.Max : FVector::ZeroVector;
+	return Bounds.IsValid != 0;
+}
+
+bool UTerLockOnComponent::CalculateArmorWorldBounds(const AActor* Target,
+	const TArray<TWeakObjectPtr<UMeshComponent>>& TrackedMeshes,
+	const UBossArmorComponent* ArmorComponent, const FName EntryId, FVector& Min, FVector& Max)
+{
+	if (!Target || !ArmorComponent)
+	{
+		Min = Max = FVector::ZeroVector;
+		return false;
+	}
+	FBossArmorEntryRuntimeView EntryView;
+	if (!ArmorComponent->GetArmorEntryRuntimeView(EntryId, EntryView))
+	{
+		Min = Max = FVector::ZeroVector;
+		return false;
+	}
+	if (EntryView.bGlobal)
+	{
+		return CalculateTargetWorldBounds(Target, TrackedMeshes, Min, Max);
+	}
+	FBox Bounds(ForceInit);
+	for (const TWeakObjectPtr<UAIHurtboxComponent>& HurtBoxPtr : EntryView.HurtBoxes)
+	{
+		const UAIHurtboxComponent* HurtBox = HurtBoxPtr.Get();
+		if (HurtBox && HurtBox->GetOwner() == Target && HurtBox->IsRegistered())
+		{
+			Bounds += HurtBox->Bounds.GetBox();
+		}
+	}
+	Min = Bounds.IsValid ? Bounds.Min : FVector::ZeroVector;
+	Max = Bounds.IsValid ? Bounds.Max : FVector::ZeroVector;
+	return Bounds.IsValid != 0;
+}
+
+bool UTerLockOnComponent::CalculateArmorLeaderWorldLocation(const AActor* Target,
+	const UBossArmorComponent* ArmorComponent, const FName EntryId, FVector& OutLocation)
+{
+	OutLocation = FVector::ZeroVector;
+	if (!Target || !ArmorComponent)
+	{
+		return false;
+	}
+
+	FBossArmorEntryRuntimeView EntryView;
+	if (!ArmorComponent->GetArmorEntryRuntimeView(EntryId, EntryView)
+		|| EntryView.HUDLeaderSocketName.IsNone())
+	{
+		return false;
+	}
+
+	const ACharacter* Character = Cast<ACharacter>(Target);
+	const USkeletalMeshComponent* MainMesh = Character ? Character->GetMesh() : nullptr;
+	if (!MainMesh || !MainMesh->DoesSocketExist(EntryView.HUDLeaderSocketName))
+	{
+		return false;
+	}
+
+	OutLocation = MainMesh->GetSocketLocation(EntryView.HUDLeaderSocketName);
+	return true;
 }
 
 bool UTerLockOnComponent::HasCompletedLockOnEntry(AActor* Target) const

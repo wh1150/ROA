@@ -1,14 +1,19 @@
 #pragma once
 
 #include "Camera/PlayerCameraManager.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
+#include "GameplayTagContainer.h"
 #include "TerPlayerCameraManager.generated.h"
 
 class FDebugDisplayInfo;
+class UCameraShakeBase;
 class UCanvas;
+class UTerCameraEffectSet;
+class UTerCameraModifier_Effects;
+struct FTerCameraPlayEffectMessage;
 
 /**
- * Ter player camera manager. Shakes and camera modifiers run here on top of the view target.
- * Cinematic priority (blocking gameplay shakes and modifiers) will be added here later.
+ * Ter player camera manager. Owns local one-shot effect routing and cinematic suppression.
  */
 UCLASS(NotPlaceable)
 class TERGAME_API ATerPlayerCameraManager : public APlayerCameraManager
@@ -18,6 +23,37 @@ class TERGAME_API ATerPlayerCameraManager : public APlayerCameraManager
 public:
 	ATerPlayerCameraManager(const FObjectInitializer& ObjectInitializer);
 
+	/**
+	 * Source-keyed cinematic suppression. The first blocker stops active effects and shakes.
+	 * Level Sequences automatically block through SetCinematicMode when any playback setting blocks
+	 * movement/looking or hides the player/HUD. Other playback paths must pair calls with the same
+	 * source: SetCinematicEffectBlocked(Source, true/false).
+	 */
+	UFUNCTION(BlueprintCallable, Category="Ter|Camera")
+	void SetCinematicEffectBlocked(UObject* Source, bool bBlocked);
+
 protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void DisplayDebug(UCanvas* Canvas, const FDebugDisplayInfo& DebugDisplay, float& YL, float& YPos) override;
+
+	/** Modifier class used for non-shake gameplay camera effects. */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera|Effects", meta=(NoClear))
+	TSubclassOf<UTerCameraModifier_Effects> EffectModifierClass;
+
+private:
+	void OnPlayEffectMessage(FGameplayTag Channel, const FTerCameraPlayEffectMessage& Message);
+	void PruneCinematicEffectBlockers();
+	void UpdateCinematicEffectBlockState();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerCameraEffectSet> EffectSet;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerCameraModifier_Effects> EffectModifier;
+
+	FGameplayMessageListenerHandle PlayEffectListener;
+	TMap<FGameplayTag, TWeakObjectPtr<UCameraShakeBase>> ActiveEffectShakes;
+	TSet<TWeakObjectPtr<UObject>> CinematicEffectBlockers;
+	bool bCinematicEffectsBlocked = false;
 };

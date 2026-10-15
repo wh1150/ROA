@@ -1,6 +1,6 @@
 #include "Misc/AutomationTest.h"
 #include "UI/TargetInfo/TerArmorInfoWidget.h"
-#include "UI/TargetInfo/TerTargetInfoComponent.h"
+#include "UI/Viewmodel/TerTargetInfoViewModel.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Curves/CurveFloat.h"
@@ -12,10 +12,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerTargetPresentationTest, "Ter.UI.TargetInfo.
 
 bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
 {
-    UTerTargetInfoComponent* Target = NewObject<UTerTargetInfoComponent>();
+    UTerTargetInfoViewModel* Target = NewObject<UTerTargetInfoViewModel>();
     UTerArmorInfoWidget* HUD = NewObject<UTerArmorInfoWidget>();
     HUD->InfoKind = ETerTargetInfoKind::WholeTarget;
-    HUD->LockOnTarget = Target;
+    HUD->TargetViewModel = Target;
     HUD->InfoPanel = NewObject<UVerticalBox>(HUD);
     UTextBlock* Text = NewObject<UTextBlock>(HUD);
     Text->SetText(FText::FromString(TEXT("Target")));
@@ -89,7 +89,7 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
     // 상단 임시 고정은 설정 enum을 유지하며 내려오면 원래 배치로 보간 복귀한다.
     UTerArmorInfoWidget* AutoHUD = NewObject<UTerArmorInfoWidget>();
     AutoHUD->InfoKind = ETerTargetInfoKind::WholeTarget;
-    AutoHUD->LockOnTarget = Target;
+    AutoHUD->TargetViewModel = Target;
     AutoHUD->InfoPanel = NewObject<UVerticalBox>(AutoHUD);
     UTextBlock* AutoText = NewObject<UTextBlock>(AutoHUD);
     AutoText->SetText(FText::FromString(TEXT("Auto Target")));
@@ -227,7 +227,7 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
     // 타겟의 설정 변경은 아머의 독립 시간·설정과 기존 인스턴스를 유지한다.
     UTerArmorInfoWidget* Armor = NewObject<UTerArmorInfoWidget>();
     Armor->ParentHUD = HUD;
-    Armor->LockOnTarget = Target;
+    Armor->TargetViewModel = Target;
     Armor->ScreenBounds = HUD->ScreenBounds;
     Armor->CornerScan.HoldDuration = 5.0f;
     Armor->MarkerThickness = 7.0f;
@@ -273,7 +273,7 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
         HUD->GetMarkerPerimeterPoint(-10.0), FVector2D(100.0, 310.0));
     UTerArmorInfoWidget* ScanArmor = NewObject<UTerArmorInfoWidget>();
     ScanArmor->ParentHUD = HUD;
-    ScanArmor->LockOnTarget = Target;
+    ScanArmor->TargetViewModel = Target;
     ScanArmor->ScreenBounds = HUD->ScreenBounds;
     ScanArmor->SetCornerScanSettings(Scan);
     ScanArmor->UpdateMarker(0.01f);
@@ -334,7 +334,7 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Clearing a target resets fallback placement"), HUD->bInfoFallback);
     HUD->SetLockOnTarget(Target);
     TestFalse(TEXT("Lock-on acquisition uses full animation"), HUD->bTargetChangeAnimation);
-    UTerTargetInfoComponent* NextTarget = NewObject<UTerTargetInfoComponent>();
+    UTerTargetInfoViewModel* NextTarget = NewObject<UTerTargetInfoViewModel>();
     HUD->SetLockOnTarget(NextTarget);
     TestTrue(TEXT("Changing target selects text and leader animation"),
         HUD->bTargetChangeAnimation);

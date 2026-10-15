@@ -2,10 +2,17 @@
 
 #include "Camera/TerCameraComponent.h"
 #include "Components/ActorComponent.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "TerLockOnComponent.generated.h"
 
+class AController;
+class APawn;
 class APlayerController;
 class UTerCameraMode;
+class UBossArmorComponent;
+class UMeshComponent;
+class UTerTargetInfoViewModel;
+struct FTerLockOnEntryCompletedMessage;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerLockOnTargetChangedSignature, AActor*, NewTarget);
 
@@ -60,14 +67,20 @@ public:
 	 */
 	bool RequestSwitchLockOnTarget(const FVector2D& ScreenDirection);
 
-	UPROPERTY(BlueprintAssignable, Category="Combat|LockOn")
-	FTerLockOnTargetChangedSignature OnLockOnTargetChanged;
+	static bool CalculateTargetWorldBounds(const AActor* Target,
+		const TArray<TWeakObjectPtr<UMeshComponent>>& TrackedMeshes, FVector& Min, FVector& Max);
+	static bool CalculateArmorWorldBounds(const AActor* Target,
+		const TArray<TWeakObjectPtr<UMeshComponent>>& TrackedMeshes,
+		const UBossArmorComponent* ArmorComponent, FName EntryId, FVector& Min, FVector& Max);
+	static bool CalculateArmorLeaderWorldLocation(const AActor* Target,
+		const UBossArmorComponent* ArmorComponent, FName EntryId, FVector& OutLocation);
 
 protected:
+    virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
-	/** Whether an actor can be locked on. Every pawn except the owner for now; a lock-on interface can replace this. */
+	/** Whether an actor exposes a currently valid lock-on location. */
 	virtual bool IsLockOnCandidate(const AActor* Actor) const;
 
 	FVector GetTargetPoint(const AActor* Actor) const;
@@ -75,9 +88,6 @@ protected:
 	/** Camera mode requested while locked on. */
 	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn")
 	TSubclassOf<UTerCameraMode> LockOnCameraModeClass;
-
-	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn")
-	int32 LockOnCameraPriority = 100;
 
 	/** Maximum distance to acquire or switch to a target. */
 	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn", meta=(ClampMin="0.0", Units="cm"))
@@ -95,10 +105,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn", meta=(ClampMin="0.0", ClampMax="0.45"))
 	float AcquireScreenMargin = 0.05f;
 
-	/** Aim height on a character target as a fraction of the capsule half height above its center. */
-	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn", meta=(ClampMin="-1.0", ClampMax="1.0"))
-	float TargetHeightRatio = 0.6f;
-
 	/** Candidates farther than this angle from the requested switch direction are ignored. */
 	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn", meta=(ClampMin="0.0", ClampMax="90.0", Units="deg"))
 	float SwitchMaxAngle = 60.0f;
@@ -110,11 +116,25 @@ private:
 	TSet<TWeakObjectPtr<AActor>> CompletedLockOnTargets;
 
 	APlayerController* GetOwningPlayerController() const;
+	void SetPresentationOwner(APlayerController* NewPlayerController);
+	void BroadcastTargetChanged(APlayerController* PlayerController, AActor* Target);
+	void HandleEntryCompletedMessage(FGameplayTag Channel,
+		const FTerLockOnEntryCompletedMessage& Message);
+
+	UFUNCTION()
+	void HandleOwnerControllerChanged(APawn* Pawn, AController* OldController,
+		AController* NewController);
+
 	bool ProjectToScreen(const FVector& WorldLocation, FVector2D& OutScreenPosition, FVector2D& OutViewportSize) const;
 	AActor* FindBestTarget() const;
 	void SetLockOnTarget(AActor* NewTarget);
 
 	TWeakObjectPtr<AActor> LockOnTarget;
+	UPROPERTY(Transient)
+	TObjectPtr<UTerTargetInfoViewModel> TargetViewModel;
+	TWeakObjectPtr<UTerTargetInfoViewModel> LastTargetViewModel;
+	TWeakObjectPtr<APlayerController> PresentationPlayerController;
+	FGameplayMessageListenerHandle EntryCompletedListener;
 	FTerCameraRequestHandle LockOnCameraRequest;
 	float OffScreenTime = 0.0f;
 };

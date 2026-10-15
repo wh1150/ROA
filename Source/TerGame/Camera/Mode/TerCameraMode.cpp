@@ -1,8 +1,10 @@
-#include "Camera/TerCameraMode.h"
+#include "Camera/Mode/TerCameraMode.h"
 
+#include "Camera/TerCameraCollision.h"
 #include "Camera/TerCameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/Canvas.h"
+#include "Engine/World.h"
 #include "GameFramework/Character.h"
 
 FTerCameraModeView::FTerCameraModeView()
@@ -106,6 +108,55 @@ FRotator UTerCameraMode::GetPivotRotation() const
 	}
 
 	return TargetActor->GetActorRotation();
+}
+
+FVector UTerCameraMode::ResolveCameraCollision(
+	const FVector& SweepStart,
+	const FVector& DesiredLocation,
+	float DeltaTime,
+	bool bCollisionEnabled,
+	float SweepRadius,
+	float RecoveryInterpSpeed,
+	const AActor* AdditionalIgnoredActor)
+{
+	if (!bCollisionEnabled)
+	{
+		CollisionDistanceAlpha = 1.0f;
+		return DesiredLocation;
+	}
+
+	const UWorld* World = GetWorld();
+	if (!World || SweepRadius <= 0.0f || SweepStart.Equals(DesiredLocation))
+	{
+		CollisionDistanceAlpha = 1.0f;
+		return DesiredLocation;
+	}
+
+	TArray<const AActor*, TInlineAllocator<2>> IgnoredActors;
+	IgnoredActors.Add(GetTerCameraComponent()->GetOwner());
+	if (AdditionalIgnoredActor)
+	{
+		IgnoredActors.Add(AdditionalIgnoredActor);
+	}
+
+	const float DesiredDistanceAlpha = TerCameraCollision::SweepSegment(
+		World,
+		SweepStart,
+		DesiredLocation,
+		SweepRadius,
+		IgnoredActors);
+	if (bResetInterpolation || DesiredDistanceAlpha <= CollisionDistanceAlpha)
+	{
+		CollisionDistanceAlpha = DesiredDistanceAlpha;
+	}
+	else
+	{
+		CollisionDistanceAlpha = (RecoveryInterpSpeed > 0.0f)
+			? FMath::FInterpTo(CollisionDistanceAlpha, DesiredDistanceAlpha, DeltaTime, RecoveryInterpSpeed)
+			: DesiredDistanceAlpha;
+	}
+
+	return FMath::Lerp(SweepStart, DesiredLocation, CollisionDistanceAlpha);
 }
 
 void UTerCameraMode::UpdateCameraMode(float DeltaTime)

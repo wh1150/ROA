@@ -21,8 +21,15 @@
 #include "NiagaraSystem.h"
 #include "ShaderPipelineCache.h"
 #include "ContentStreaming.h"
+#include "Animation/AnimSequenceBase.h"
+#include "Animation/AnimNotifies/AnimNotify.h"
+#include "Animation/AnimNotifies/AnimNotifyState.h"
+#include "UObject/UObjectIterator.h"
 #include "GameFramework/PlayerController.h"
 #include "Performance/TerPSOPrecacheSubsystem.h"
+#if WITH_EDITOR
+#include "TextureCompiler.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerExperienceManagerComponent)
 
@@ -41,6 +48,12 @@ namespace TerConsoleVariables
 		TEXT("ter.Experience.NiagaraWarmupDuration"),
 		NiagaraWarmupDuration,
 		TEXT("How long Niagara warmup components remain active before the experience is marked loaded."),
+		ECVF_Default);
+	static float NiagaraWarmupTimeout = 10.0f;
+	static FAutoConsoleVariableRef CVarNiagaraWarmupTimeout(
+		TEXT("ter.Experience.NiagaraWarmupTimeout"),
+		NiagaraWarmupTimeout,
+		TEXT("Maximum seconds the loading screen waits for warmup Niagara systems to become ready to run (compiled) before continuing."),
 		ECVF_Default);
 	static float TextureStreamingTimeout = 5.0f;
 	static FAutoConsoleVariableRef CVarTextureStreamingTimeout(
@@ -92,6 +105,10 @@ namespace TerConsoleVariables
 	}
 	
 	constexpr float PSOPrecachePollIntervalSeconds = 0.05f;
+	// Lets the streamer run several full updates with the fed views before in-flight requests are trusted.
+	constexpr float TextureStreamingMinWaitSeconds = 0.5f;
+	// Some requests never settle (e.g. budget-limited mips); stop once the in-flight count stops changing for this long.
+	constexpr float TextureStreamingStallSeconds = 1.0f;
 
 	bool DoesPSOMatchActiveExperience(uint64 ReferenceMask, uint64 PSOMask)
 	{
@@ -785,6 +802,8 @@ void UTerExperienceManagerComponent::BeginNiagaraWarmup()
 			AddLoadedSystems(ActionSet->NiagaraWarmupSystems);
 		}
 	}
+	const int32 NumListedSystems = SystemsToWarmup.Num();
+	CollectAnimationNiagaraSystems(SystemsToWarmup);
 
 	for (UNiagaraSystem* System : SystemsToWarmup)
 	{
@@ -802,10 +821,64 @@ void UTerExperienceManagerComponent::BeginNiagaraWarmup()
 		return;
 	}
 
-	UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: Starting Niagara warmup (%d systems, %.2f seconds)."),
-		NiagaraWarmupComponents.Num(), TerConsoleVariables::NiagaraWarmupDuration);
-	GetWorld()->GetTimerManager().SetTimer(NiagaraWarmupTimerHandle, this, &ThisClass::FinishNiagaraWarmup,
-		FMath::Max(0.0f, TerConsoleVariables::NiagaraWarmupDuration), false);
+	NiagaraWarmupSystems.Reset();
+	NiagaraWarmupSystems.Append(SystemsToWarmup);
+	UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: Starting Niagara warmup (%d systems: %d listed, %d from animation notifies)."),
+		NiagaraWarmupComponents.Num(), NumListedSystems, SystemsToWarmup.Num() - NumListedSystems);
+	for (const UNiagaraSystem* System : SystemsToWarmup)
+	{
+		UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE:   Niagara warmup system %s"), *GetNameSafe(System));
+	}
+	NiagaraWarmupStartTime = FPlatformTime::Seconds();
+	PollNiagaraWarmup();
+}
+
+void UTerExperienceManagerComponent::PollNiagaraWarmup()
+{
+	if (LoadState != ETerExperienceLoadState::WarmingUp)
+	{
+		return;
+	}
+
+	int32 NotReadyCount = 0;
+	for (UNiagaraSystem* System : NiagaraWarmupSystems)
+	{
+		if (System == nullptr)
+		{
+			continue;
+		}
+#if WITH_EDITORONLY_DATA
+		// In the editor, systems compile on first use; drive pending compiles (including GPU shaders) to completion.
+		if (System->HasOutstandingCompilationRequests(true))
+		{
+			System->PollForCompilationComplete();
+			if (System->HasOutstandingCompilationRequests(true))
+			{
+				++NotReadyCount;
+				continue;
+			}
+		}
+#endif
+		if (!System->IsReadyToRun())
+		{
+			++NotReadyCount;
+		}
+	}
+	RemainingNiagaraWarmupCount = NotReadyCount;
+	BroadcastDebugStateChanged();
+
+	const double ElapsedSeconds = FPlatformTime::Seconds() - NiagaraWarmupStartTime;
+	const bool bWarmupSettled = ElapsedSeconds >= TerConsoleVariables::NiagaraWarmupDuration && NotReadyCount == 0;
+	if (bWarmupSettled || ElapsedSeconds >= TerConsoleVariables::NiagaraWarmupTimeout)
+	{
+		UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: Niagara warmup finished in %.2f seconds (%d of %d systems not ready)."),
+			ElapsedSeconds, NotReadyCount, NiagaraWarmupSystems.Num());
+		FinishNiagaraWarmup();
+		return;
+	}
+
+	GetWorld()->GetTimerManager().SetTimer(NiagaraWarmupTimerHandle, this, &ThisClass::PollNiagaraWarmup,
+		TerConsoleVariables::PSOPrecachePollIntervalSeconds, false);
 }
 
 void UTerExperienceManagerComponent::FinishNiagaraWarmup()
@@ -814,7 +887,47 @@ void UTerExperienceManagerComponent::FinishNiagaraWarmup()
 	{
 		GetWorld()->GetTimerManager().ClearTimer(NiagaraWarmupTimerHandle);
 	}
+	NiagaraWarmupSystems.Reset();
+	RemainingNiagaraWarmupCount = 0;
 	BeginExperiencePSOPrecacheWait();
+}
+
+void UTerExperienceManagerComponent::CollectAnimationNiagaraSystems(TArray<UNiagaraSystem*>& OutSystems) const
+{
+	// Animations referenced by the loaded pawn/ability data are already resident; their notifies spawn Niagara on first use.
+	// Read any UNiagaraSystem property so both engine and project notify classes are covered.
+	for (TObjectIterator<UAnimSequenceBase> It; It; ++It)
+	{
+		const UAnimSequenceBase* Animation = *It;
+		if (!IsValid(Animation) || Animation->HasAnyFlags(RF_ClassDefaultObject))
+		{
+			continue;
+		}
+
+		for (const FAnimNotifyEvent& NotifyEvent : Animation->Notifies)
+		{
+			const UObject* NotifyObject = NotifyEvent.Notify.Get();
+			if (NotifyObject == nullptr)
+			{
+				NotifyObject = NotifyEvent.NotifyStateClass.Get();
+			}
+			if (NotifyObject == nullptr)
+			{
+				continue;
+			}
+
+			for (TFieldIterator<FObjectPropertyBase> PropertyIt(NotifyObject->GetClass()); PropertyIt; ++PropertyIt)
+			{
+				if (PropertyIt->PropertyClass && PropertyIt->PropertyClass->IsChildOf(UNiagaraSystem::StaticClass()))
+				{
+					if (UNiagaraSystem* System = Cast<UNiagaraSystem>(PropertyIt->GetObjectPropertyValue_InContainer(NotifyObject)))
+					{
+						OutSystems.AddUnique(System);
+					}
+				}
+			}
+		}
+	}
 }
 
 void UTerExperienceManagerComponent::BeginExperiencePSOPrecacheWait()
@@ -900,8 +1013,9 @@ void UTerExperienceManagerComponent::BeginTextureStreamingWait()
 
 	// The loading screen disables world rendering, so the streamer gets no views unless we feed it the local player views.
 	bWaitingForTextureStreaming = true;
-	TextureStreamingStartUpdateId = IStreamingManager::Get().GetNumWantingResourcesID();
 	TextureStreamingWaitStartTime = FPlatformTime::Seconds();
+	TextureStreamingLastProgressTime = TextureStreamingWaitStartTime;
+	LastTextureInFlightCount = -1;
 	PollTextureStreamingWait();
 }
 
@@ -925,16 +1039,32 @@ void UTerExperienceManagerComponent::PollTextureStreamingWait()
 		}
 	}
 
-	RemainingTextureStreamingCount = StreamingManager.GetNumWantingResources();
+	// GetNumWantingResources is not implemented by the render asset streamer, so count in-flight mip requests instead.
+	// A tiny time limit makes this a non-blocking query (at most one flush).
+	const int32 InFlightRequestCount = StreamingManager.BlockTillAllRequestsFinished(0.001f);
+	int32 CompilingTextureCount = 0;
+#if WITH_EDITOR
+	// In the editor, textures not yet in the DDC are built on demand and cannot stream until that finishes.
+	CompilingTextureCount = FTextureCompilingManager::Get().GetNumRemainingTextures();
+#endif
+	RemainingTextureStreamingCount = InFlightRequestCount + CompilingTextureCount;
 	BroadcastDebugStateChanged();
 
-	// Require at least one streamer update after the views were added before trusting the wanting count.
-	const bool bStreamerUpdated = StreamingManager.GetNumWantingResourcesID() > TextureStreamingStartUpdateId + 1;
-	const double ElapsedSeconds = FPlatformTime::Seconds() - TextureStreamingWaitStartTime;
-	if ((bStreamerUpdated && RemainingTextureStreamingCount == 0) || ElapsedSeconds >= TerConsoleVariables::TextureStreamingTimeout)
+	// Progress means a new lowest in-flight count; the count can oscillate while a few requests never settle.
+	const double NowSeconds = FPlatformTime::Seconds();
+	if (LastTextureInFlightCount < 0 || InFlightRequestCount < LastTextureInFlightCount)
 	{
-		UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: Texture streaming wait finished in %.2f seconds (%d resources still wanting)."),
-			ElapsedSeconds, RemainingTextureStreamingCount);
+		LastTextureInFlightCount = InFlightRequestCount;
+		TextureStreamingLastProgressTime = NowSeconds;
+	}
+
+	const double ElapsedSeconds = NowSeconds - TextureStreamingWaitStartTime;
+	const bool bStalled = CompilingTextureCount == 0 && NowSeconds - TextureStreamingLastProgressTime >= TerConsoleVariables::TextureStreamingStallSeconds;
+	const bool bStreamingSettled = ElapsedSeconds >= TerConsoleVariables::TextureStreamingMinWaitSeconds && (RemainingTextureStreamingCount == 0 || bStalled);
+	if (bStreamingSettled || ElapsedSeconds >= TerConsoleVariables::TextureStreamingTimeout)
+	{
+		UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: Texture streaming wait finished in %.2f seconds (%d requests in flight, %d textures compiling%s)."),
+			ElapsedSeconds, InFlightRequestCount, CompilingTextureCount, (RemainingTextureStreamingCount > 0 && bStalled) ? TEXT(", stalled") : TEXT(""));
 		FinishTextureStreamingWait();
 		return;
 	}
@@ -965,6 +1095,7 @@ void UTerExperienceManagerComponent::ReleaseNiagaraWarmupComponents()
 		}
 	}
 	NiagaraWarmupComponents.Reset();
+	NiagaraWarmupSystems.Reset();
 }
 
 void UTerExperienceManagerComponent::CompleteExperienceLoad()
@@ -1095,7 +1226,7 @@ bool UTerExperienceManagerComponent::ShouldShowLoadingScreen(FString& OutReason)
 		}
 		else
 		{
-			OutReason = TEXT("Warming Niagara systems");
+			OutReason = FString::Printf(TEXT("Warming Niagara systems (%d remaining)"), RemainingNiagaraWarmupCount);
 		}
 		return true;
 	}

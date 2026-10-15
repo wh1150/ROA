@@ -9,6 +9,8 @@
 #include "TerUIManagerSubsystem.generated.h"
 
 class ULocalPlayer;
+class UGameInstance;
+class UWorld;
 class UTerUIActivatableWidget;
 class UTerUIExtensionData;
 class UTerUIPolicy;
@@ -43,6 +45,7 @@ DECLARE_DELEGATE_TwoParams(
 	int32);
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FTerUIOnGameplayHUDVisibilityChanged, bool);
+DECLARE_MULTICAST_DELEGATE_OneParam(FTerUIOnRootLayoutAdded, ULocalPlayer*);
 
 UCLASS()
 class TERUI_API UTerUIManagerSubsystem : public UGameInstanceSubsystem
@@ -64,6 +67,7 @@ public:
 		TSoftClassPtr<UTerUIPolicy> PolicyClass,
 		FTerUIPolicyInitializationCompleted OnComplete);
 	bool IsPolicyInitialized() const { return CurrentPolicy != nullptr; }
+	bool IsPolicyInitializedForPlayer(ULocalPlayer* LocalPlayer) const;
 
 	int32 ActivateExperienceUI(
 		ULocalPlayer* LocalPlayer,
@@ -78,7 +82,17 @@ public:
 		TSubclassOf<UTerUIActivatableWidget> WidgetClass);
 
 	UFUNCTION(BlueprintCallable, Category = "Ter|UI")
+	UTerUIActivatableWidget* PushWidgetForPlayer(
+		ULocalPlayer* LocalPlayer,
+		FGameplayTag LayerTag,
+		TSubclassOf<UTerUIActivatableWidget> WidgetClass);
+
+	UFUNCTION(BlueprintCallable, Category = "Ter|UI")
 	void RemoveWidget(FGameplayTag LayerTag, UTerUIActivatableWidget* Widget);
+	void RemoveWidgetForPlayer(
+		ULocalPlayer* LocalPlayer,
+		FGameplayTag LayerTag,
+		UTerUIActivatableWidget* Widget);
 	/** Immediate native removal for runtime visibility changes; preserves the existing Blueprint API. */
 	void RemoveWidgetImmediately(FGameplayTag LayerTag, UTerUIActivatableWidget* Widget);
 
@@ -92,9 +106,15 @@ public:
 		FGameplayTag LayerTag,
 		TSoftClassPtr<UTerUIActivatableWidget> WidgetClass,
 		FTerUIWidgetPushCompleted OnComplete);
+	int32 PushWidgetAsyncForPlayerWithResult(
+		ULocalPlayer* LocalPlayer,
+		FGameplayTag LayerTag,
+		TSoftClassPtr<UTerUIActivatableWidget> WidgetClass,
+		FTerUIWidgetPushCompleted OnComplete);
 
 	UFUNCTION(BlueprintCallable, Category = "Ter|UI")
 	void ClearLayer(FGameplayTag LayerTag);
+	void ClearLayerForPlayer(ULocalPlayer* LocalPlayer, FGameplayTag LayerTag);
 
 	UFUNCTION(BlueprintCallable, Category = "Ter|UI")
 	void ResetPolicy();
@@ -103,6 +123,12 @@ public:
 		TSoftObjectPtr<UTerUIExtensionData> ExtensionData,
 		FTerUIExtensionRegistrationCompleted OnComplete =
 			FTerUIExtensionRegistrationCompleted());
+	void AcquireExtensionsFromData(
+		TSoftObjectPtr<UTerUIExtensionData> ExtensionData,
+		FTerUIExtensionRegistrationCompleted OnComplete =
+			FTerUIExtensionRegistrationCompleted());
+	ETerUIAsyncResult ReleaseExtensionsFromData(
+		TSoftObjectPtr<UTerUIExtensionData> ExtensionData);
 
 	UFUNCTION(BlueprintCallable, Category = "Ter|UI")
 	ETerUIAsyncResult UnregisterExtensionsFromData(
@@ -114,6 +140,7 @@ public:
 
 	void SetGameplayHUDVisible(bool bVisible);
 	bool IsGameplayHUDVisible() const { return bGameplayHUDVisible; }
+	FTerUIOnRootLayoutAdded& OnRootLayoutAdded() { return RootLayoutAdded; }
 	FTerUIOnGameplayHUDVisibilityChanged& OnGameplayHUDVisibilityChanged()
 	{
 		return GameplayHUDVisibilityChanged;
@@ -123,6 +150,7 @@ private:
 	struct FPendingWidgetRequest
 	{
 		uint64 Generation = 0;
+		TWeakObjectPtr<ULocalPlayer> LocalPlayer;
 		FGameplayTag LayerTag;
 		TSoftClassPtr<UTerUIActivatableWidget> WidgetClass;
 		FTerUIWidgetPushCompleted Completion;
@@ -153,10 +181,9 @@ private:
 
 	void HandlePolicyClassLoaded(
 		uint64 RequestGeneration,
-		TWeakObjectPtr<ULocalPlayer> LocalPlayer,
 		TSoftClassPtr<UTerUIPolicy> PolicyClass);
-	void HandleLayoutClassLoaded(uint64 RequestGeneration, TWeakObjectPtr<ULocalPlayer> LocalPlayer);
-	void CompletePolicyInitialization(uint64 RequestGeneration, ULocalPlayer* LocalPlayer);
+	void HandleLayoutClassLoaded(uint64 RequestGeneration);
+	void CompletePolicyInitialization(uint64 RequestGeneration);
 	void CompletePolicyInitializationRequests(ETerUIAsyncResult Result);
 	void HandleExperiencePolicyInitialized(ETerUIAsyncResult Result, int32 ExperienceHandle);
 	void HandleExperienceExtensionRegistered(ETerUIAsyncResult Result, int32 ExperienceHandle);
@@ -177,6 +204,17 @@ private:
 	void UnregisterExtensionHandles(const FSoftObjectPath& DataPath);
 	void ReleaseRetainedWidgetClasses(const FSoftObjectPath& DataPath);
 	void HandleWidgetClassLoaded(int32 RequestId);
+	int32 PushWidgetAsyncInternal(
+		ULocalPlayer* LocalPlayer,
+		FGameplayTag LayerTag,
+		TSoftClassPtr<UTerUIActivatableWidget> WidgetClass,
+		FTerUIWidgetPushCompleted OnComplete);
+	void HandleLocalPlayerAdded(ULocalPlayer* LocalPlayer);
+	void HandleLocalPlayerRemoved(ULocalPlayer* LocalPlayer);
+	void HandleGameInstanceWorldChanged(
+		UGameInstance* GameInstance,
+		UWorld* OldWorld,
+		UWorld* NewWorld);
 	void TrackLifecycleHandle(const TSharedPtr<FStreamableHandle>& Handle);
 	void PruneCompletedLifecycleHandles();
 	void CancelOutstandingRequests(ETerUIAsyncResult Result);
@@ -197,18 +235,23 @@ private:
 	TMap<int32, FPendingWidgetRequest> PendingWidgetRequests;
 	TMap<FSoftObjectPath, TArray<FTerUIExtensionRegistrationCompleted>> PendingExtensionRequests;
 	TArray<FTerUIPolicyInitializationCompleted> PendingPolicyInitializationRequests;
+	TArray<TWeakObjectPtr<ULocalPlayer>> PendingPolicyLocalPlayers;
 	TMap<int32, FExperienceUIContext> ExperienceUIContexts;
-	TMap<FSoftObjectPath, int32> ExperienceExtensionRefCounts;
+	TMap<FSoftObjectPath, int32> ExtensionOwnerRefCounts;
 	TSet<FSoftObjectPath> BootstrapExtensionDataPaths;
 	TMap<FSoftObjectPath, uint64> ActiveExtensionRequestIds;
 	TSet<FSoftObjectPath> RegisteredExtensionDataPaths;
 
 	FTerUIOnGameplayHUDVisibilityChanged GameplayHUDVisibilityChanged;
+	FTerUIOnRootLayoutAdded RootLayoutAdded;
 	uint64 LifecycleGeneration = 1;
 	uint64 NextExtensionRequestId = 1;
 	int32 NextRequestId = 1;
 	int32 NextExperienceHandle = 1;
 	TSoftClassPtr<UTerUIPolicy> PendingPolicyClass;
+	FDelegateHandle LocalPlayerAddedHandle;
+	FDelegateHandle LocalPlayerRemovedHandle;
+	FDelegateHandle GameInstanceWorldChangedHandle;
 	bool bPolicyInitializationInFlight = false;
 	bool bExperiencePolicyManaged = false;
 	bool bGameplayHUDVisible = true;

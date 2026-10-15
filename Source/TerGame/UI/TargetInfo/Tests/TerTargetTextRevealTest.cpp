@@ -5,7 +5,10 @@
 #include "Components/Image.h"
 #include "Curves/CurveFloat.h"
 #include "UI/TargetInfo/TerArmorInfoWidget.h"
-#include "UI/TargetInfo/TerTargetInfoComponent.h"
+#include "Boss/TerBossArmorComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "UI/Viewmodel/TerTargetInfoViewModel.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Framework/Text/SlateTextLayout.h"
@@ -206,17 +209,28 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Reacquisition restores the original alpha without accumulation"),
         VisualImage->GetColorAndOpacity().A, 0.7f);
 
-    UTerTargetInfoComponent* Source = NewObject<UTerTargetInfoComponent>();
-    FTerTargetArmorBinding A, B;
-    A.Shields = {{ETerArmorShieldType::SkillShield, 2}, {ETerArmorShieldType::HardShield, -1}};
-    B.Shields = {{ETerArmorShieldType::SkillShield, 3}, {ETerArmorShieldType::WeakShield, 4}};
-    Source->SetArmorList({A, B});
+    UWorld* ShieldWorld = UWorld::CreateWorld(EWorldType::Game, false);
+    AActor* ShieldOwner = ShieldWorld->SpawnActor<AActor>();
+    UBossArmorComponent* ShieldArmor = NewObject<UBossArmorComponent>(ShieldOwner);
+    FBossArmorEntryDefinition A, B;
+    A.EntryId = TEXT("A");
+    A.SpecialArmor = 2;
+    A.StrongArmor = -1;
+    B.EntryId = TEXT("B");
+    B.SpecialArmor = 3;
+    B.WeakArmor = 4;
+    ShieldArmor->ArmorEntries = {A, B};
+    ShieldArmor->RestoreArmor();
+    UTerTargetInfoViewModel* Source = NewObject<UTerTargetInfoViewModel>();
+    Source->Initialize(ShieldOwner, ShieldArmor, FText::GetEmpty(), {});
     const FString Summary = UTerTargetInfoWidget::MakeShieldSummary(Source).ToString();
     TestEqual(TEXT("Whole-target shields include every armor and clamp negatives"),
         Summary, TEXT("S5 H0 W4"));
-    Source->SetArmorShieldValue(1, ETerArmorShieldType::SkillShield, 1);
+    ShieldArmor->ResolveArmorHit(nullptr, 0, 0, 2, 0.0f);
+    Source->RebuildArmorList(); // R2 snapshot; R3 replaces this with live entry events.
     TestTrue(TEXT("Shield changes appear in the next summary"),
-        UTerTargetInfoWidget::MakeShieldSummary(Source).ToString().Contains(TEXT("S3")));
+        UTerTargetInfoWidget::MakeShieldSummary(Source).ToString().Contains(TEXT("S1")));
+    ShieldWorld->DestroyWorld(false);
 
     TestEqual(TEXT("Unresolved characters use the palette"),
         UTerTargetInfoWidget::MakeScrambledText(TEXT("ENEMY"), 0, TEXT("X")), TEXT("XXXXX"));

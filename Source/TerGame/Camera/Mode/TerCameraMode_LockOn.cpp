@@ -1,4 +1,4 @@
-#include "Camera/TerCameraMode_LockOn.h"
+#include "Camera/Mode/TerCameraMode_LockOn.h"
 
 #include "Camera/TerCameraComponent.h"
 #include "Engine/World.h"

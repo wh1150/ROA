@@ -19,6 +19,7 @@ class UTerAttackAreaComponent;
 class UTerDamageReceiverComponent;
 class UTerPoiseComponent;
 class UTerCombatComponent;
+class UTerPlayerCombatComponent;
 class UTerInteractionComponent;
 class UInputAction;
 struct FInputActionValue;
@@ -75,6 +76,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerCombatComponent* GetCombatComponent() const { return CombatComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Combat")
+	UTerPlayerCombatComponent* GetPlayerCombatComponent() const;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Camera")
 	UTerCameraComponent* GetTerCameraComponent() const { return CameraComponent; }

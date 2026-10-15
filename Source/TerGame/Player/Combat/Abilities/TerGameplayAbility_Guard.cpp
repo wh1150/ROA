@@ -46,7 +46,7 @@ bool UTerGameplayAbility_Guard::CanActivateAbility(const FGameplayAbilitySpecHan
 	const ATerCharacter* Character = Cast<ATerCharacter>(ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr);
 	const UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
 	const UTerComboComponent* Combo = Character ? Character->GetComboComponent() : nullptr;
-	const UTerCombatComponent* Combat = Character ? Character->GetCombatComponent() : nullptr;
+	const UTerPlayerCombatComponent* Combat = Character ? Character->GetPlayerCombatComponent() : nullptr;
 	ETerEquipmentSlot EquipmentSlot = ETerEquipmentSlot::None;
 	return Movement && Movement->IsMovingOnGround() && !Movement->IsDashing() && Combo && Combo->CanDash() &&
 		Combat && Combat->CanEnterGuard() && ResolveGuardMotion(ActorInfo, EquipmentSlot);
@@ -58,7 +58,7 @@ void UTerGameplayAbility_Guard::ActivateAbility(const FGameplayAbilitySpecHandle
 {
 	ATerCharacter* Character = Cast<ATerCharacter>(ActorInfo->AvatarActor.Get());
 	UTerComboComponent* Combo = Character ? Character->GetComboComponent() : nullptr;
-	UTerCombatComponent* Combat = Character ? Character->GetCombatComponent() : nullptr;
+	UTerPlayerCombatComponent* Combat = Character ? Character->GetPlayerCombatComponent() : nullptr;
 	UAnimInstance* AnimInstance = ActorInfo->GetAnimInstance();
 	ETerEquipmentSlot EquipmentSlot = ETerEquipmentSlot::None;
 	const UTerGuardMotionData* GuardMotion = ResolveGuardMotion(ActorInfo, EquipmentSlot);
@@ -116,7 +116,7 @@ void UTerGameplayAbility_Guard::EndAbility(const FGameplayAbilitySpecHandle Hand
 	ClosePerfectGuardWindow();
 	EndGuardPushback();
 	SetGuarding(false);
-	if (UTerCombatComponent* Combat = ActiveCombat.Get())
+	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())
 	{
 		Combat->OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleCombatReaction);
 		Combat->OnReactionFinished.RemoveDynamic(this, &ThisClass::HandleCombatReactionFinished);
@@ -238,7 +238,7 @@ void UTerGameplayAbility_Guard::EnterGuard(const bool bPlayStartMontage)
 	{
 		bRecentPerfectGuard = false;
 	}
-	if (UTerCombatComponent* Combat = ActiveCombat.Get())
+	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())
 	{
 		Combat->ClearStateWindows(TerCombatGameplayTags::State_GuardRecovery);
 	}
@@ -264,7 +264,7 @@ void UTerGameplayAbility_Guard::EnterGuard(const bool bPlayStartMontage)
 
 void UTerGameplayAbility_Guard::ReleaseGuard()
 {
-	UTerCombatComponent* Combat = ActiveCombat.Get();
+	UTerPlayerCombatComponent* Combat = ActiveCombat.Get();
 	if (Combat && (Combat->GetActiveGuardReaction() == ETerCombatReaction::GuardHit
 		|| Combat->GetActiveGuardReaction() == ETerCombatReaction::PerfectGuard))
 	{
@@ -312,7 +312,7 @@ void UTerGameplayAbility_Guard::SetGuarding(const bool bEnable)
 	}
 	if (!bEnable)
 	{
-		if (UTerCombatComponent* Combat = ActiveCombat.Get())
+		if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())
 		{
 			Combat->ClearStateWindows(TerCombatGameplayTags::State_PerfectGuard);
 		}
@@ -322,7 +322,7 @@ void UTerGameplayAbility_Guard::SetGuarding(const bool bEnable)
 void UTerGameplayAbility_Guard::OpenPerfectGuardWindow()
 {
 	ClosePerfectGuardWindow();
-	UTerCombatComponent* Combat = ActiveCombat.Get();
+	UTerPlayerCombatComponent* Combat = ActiveCombat.Get();
 	const UTerPlayerAbilitySystemComponent* AbilitySystem = Cast<UTerPlayerAbilitySystemComponent>(
 		GetAbilitySystemComponentFromActorInfo());
 	UWorld* World = GetWorld();
@@ -352,7 +352,7 @@ void UTerGameplayAbility_Guard::ClosePerfectGuardWindow()
 	{
 		World->GetTimerManager().ClearTimer(PerfectGuardTimer);
 	}
-	if (UTerCombatComponent* Combat = ActiveCombat.Get(); Combat && PerfectGuardWindowHandle.IsValid())
+	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get(); Combat && PerfectGuardWindowHandle.IsValid())
 	{
 		Combat->RemoveStateWindow(PerfectGuardWindowHandle);
 	}
@@ -361,7 +361,7 @@ void UTerGameplayAbility_Guard::ClosePerfectGuardWindow()
 
 void UTerGameplayAbility_Guard::PreparePerfectGuardMontage()
 {
-	UTerCombatComponent* Combat = ActiveCombat.Get();
+	UTerPlayerCombatComponent* Combat = ActiveCombat.Get();
 	if (!Combat || !ActiveGuardMotion)
 	{
 		return;
@@ -383,7 +383,7 @@ void UTerGameplayAbility_Guard::PreparePerfectGuardMontage()
 
 void UTerGameplayAbility_Guard::PrepareGuardHitMontage()
 {
-	UTerCombatComponent* Combat = ActiveCombat.Get();
+	UTerPlayerCombatComponent* Combat = ActiveCombat.Get();
 	if (!Combat || !ActiveGuardMotion)
 	{
 		return;
@@ -404,7 +404,7 @@ void UTerGameplayAbility_Guard::PrepareGuardHitMontage()
 
 void UTerGameplayAbility_Guard::ApplyGuardImpact(const bool bPerfectGuard, const FVector& AttackDirection)
 {
-	UTerCombatComponent* Combat = ActiveCombat.Get();
+	UTerPlayerCombatComponent* Combat = ActiveCombat.Get();
 	if (!Combat || !ActiveGuardMotion)
 	{
 		return;
