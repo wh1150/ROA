@@ -6,6 +6,7 @@
 
 class UAnimMontage;
 class UBossPatternData;
+class ABossBaseCharacter;
 class UAbilityTask_ApplyRootMotionConstantForce;
 class UAbilityTask_ApplyRootMotionJumpForce;
 
@@ -89,6 +90,12 @@ public:
 	bool CanPrepareAtDistance(float Distance) const;
 	bool CanWindupApproachAtDistance(const UBossPatternData* Pattern, float Distance) const;
 	void UpdateWindupApproach(float DeltaSeconds);
+	virtual void UpdateMovementSafety(float DeltaSeconds);
+	bool BuildMovementPlan(const ABossBaseCharacter* Boss, const AActor* Target, const UBossPatternData* Pattern,
+		FBossMovementPlan& OutPlan, FString& FailureReason) const;
+	UFUNCTION(BlueprintPure, Category="Boss|Movement")
+	bool CanExecuteInSpace(const ABossBaseCharacter* Boss, const AActor* Target, const UBossPatternData* Pattern,
+		FString& FailureReason) const;
 
 	// 0은 기존 동작. 첫 선딜의 Root Motion만 거리/속도/총 이동량에 맞춰 줄인다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Windup", meta=(ClampMin="0"))
@@ -118,6 +125,9 @@ public:
 	void OnAttackFinished(bool bWasCancelled);
 
 protected:
+	virtual bool CanAttackFrom(const ABossBaseCharacter* Boss, const AActor* Target, const UBossPatternData* Pattern,
+		const FVector& Start) const;
+	void FailSpatialMovement(const TCHAR* Reason);
 	// 방향 확정은 공통 처리하고, 특수 이동은 확정 후 추적 재개를 차단한다.
 	void LockAttackDirection();
 	virtual bool CanTrackAttackTarget() const;
@@ -140,6 +150,7 @@ private:
 	void StopPrepareLeap();
 	UFUNCTION()
 	void OnPrepareLeapFinished();
+	void FinishPrepareLanding();
 	void OnPrepareLeapTimeout();
 
 	UPROPERTY(Transient)
@@ -147,6 +158,12 @@ private:
 	FBossLeapParams PrepareLeapParams;
 	FVector PrepareDirection = FVector::ZeroVector;
 	FTimerHandle PrepareLeapTimeout;
+	FBossMovementPlan MovementPlan;
+	FVector LastMovementLocation = FVector::ZeroVector;
+	float BlockedMovementTime = 0.0f;
+	int32 BlockedMovementFrames = 0;
+	bool bGroundRootMotionBlocked = false;
+	float PreviousGroundRootScale = 1.0f;
 	bool bLeapMontage = false;
 	bool bLeapStarted = false;
 	// 타겟 기준 준비 도약은 이륙 순간의 타겟 위치로 방향/거리를 다시 계산한다.

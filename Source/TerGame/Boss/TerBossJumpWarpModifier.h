@@ -11,5 +11,6 @@ class TERGAME_API UBossJumpWarpModifier : public URootMotionModifier_Warp
 	GENERATED_BODY()
 
 public:
+	static FVector WarpTranslation(const FVector& Delta, const FVector& Remaining, const FVector& ToTarget);
 	virtual FTransform ProcessRootMotion(const FTransform& InRootMotion, float DeltaSeconds) override;
 };
