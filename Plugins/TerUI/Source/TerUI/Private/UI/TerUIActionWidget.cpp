@@ -31,6 +31,11 @@ FSlateBrush UTerUIActionWidget::GetIcon() const
 	return Super::GetIcon();
 }
 
+bool UTerUIActionWidget::ShouldUpdateActionWidgetIcon() const
+{
+	return AssociatedInputAction != nullptr || Super::ShouldUpdateActionWidgetIcon();
+}
+
 UEnhancedInputLocalPlayerSubsystem* UTerUIActionWidget::GetEnhancedInputSubsystem() const
 {
 	const UWidget* BoundWidget = DisplayedBindingHandle.GetBoundWidget();

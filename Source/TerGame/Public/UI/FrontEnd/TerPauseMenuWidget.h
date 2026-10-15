@@ -1,0 +1,58 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "UI/TerUIActivatableWidget.h"
+#include "TerPauseMenuWidget.generated.h"
+
+class UButton;
+class UTextBlock;
+class UTerKeyHintWidget;
+class UTerSystemMenuWidget;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTerPauseMenuClosed);
+
+/**
+ * In-game selection panel (ESC) hosted by the TerUI menu layer: Inventory and System settings.
+ * Back steps: dropdown/popup -> options -> system settings -> this panel -> game.
+ */
+UCLASS(Abstract, Blueprintable)
+class TERGAME_API UTerPauseMenuWidget : public UTerUIActivatableWidget
+{
+	GENERATED_BODY()
+
+public:
+	UTerPauseMenuWidget(const FObjectInitializer& ObjectInitializer);
+
+	/** Closes the panel and every screen opened from it. */
+	UFUNCTION(BlueprintCallable, Category="Ter|Pause")
+	void CloseMenu();
+
+	UPROPERTY(BlueprintAssignable, Category="Ter|Pause")
+	FTerPauseMenuClosed OnClosed;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Pause")
+	TSubclassOf<UTerSystemMenuWidget> SystemMenuClass;
+
+protected:
+	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
+	virtual UWidget* NativeGetDesiredFocusTarget() const override;
+	virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
+	virtual bool NativeOnHandleBackAction() override;
+
+	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> InventoryButton;
+	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> SystemButton;
+	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> StatusText;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerKeyHintWidget> BackHint;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTerKeyHintWidget> ConfirmHint;
+
+private:
+	UFUNCTION() void OpenInventory();
+	UFUNCTION() void OpenSystemMenu();
+	UFUNCTION() void HandleSystemMenuClosed();
+
+	UPROPERTY(Transient) TObjectPtr<UTerSystemMenuWidget> SystemMenu;
+	bool bClosing = false;
+};
