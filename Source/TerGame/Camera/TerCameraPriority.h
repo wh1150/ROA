@@ -15,4 +15,5 @@ enum class ETerCameraRequestPriority : uint8
 	UI = 50,
 	QTE = 60,
 	Execution = 70,
+	CompanionAim = 100,
 };

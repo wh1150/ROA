@@ -25,6 +25,7 @@ public:
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual void InitGameState() override;
 	virtual void PostLogin(APlayerController* NewPlayer) override;
+	virtual bool PlayerCanRestart_Implementation(APlayerController* Player) override;
 
 protected:
 	void HandleMatchAssignmentIfNotExpectingOne();
@@ -35,6 +36,7 @@ protected:
 	void TryStartGameplayRuntime();
 	FPrimaryAssetId GetExperienceForCurrentWorld() const;
 	bool IsExperienceRegistered(const FPrimaryAssetId& ExperienceId) const;
+	bool IsExperienceLoaded() const;
 
 
 	/** Compatibility fallback for maps that do not yet select an Experience in World Settings. */

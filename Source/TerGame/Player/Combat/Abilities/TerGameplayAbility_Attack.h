@@ -55,6 +55,8 @@ private:
 	void CheckMontageEnd();
 	void PlayAttackMontage();
 	void RestoreChargeRootMotion();
+	void BroadcastBurstProgress();
+	void EndBurstCharge(bool bBurstExecuted);
 
 	UFUNCTION()
 	void OnChargeInputAccepted();
@@ -89,6 +91,8 @@ private:
 	double ChargeInputStartTime = 0.0;
 	double ChargeStartTime = 0.0;
 	FTimerHandle MontageEndTimer;
+	FTimerHandle BurstProgressTimer;
+	bool bBurstChargeStarted = false;
 	ETerEquipmentSlot ActiveEquipmentSlot = ETerEquipmentSlot::None;
 	FGameplayTag ActiveAttackTag;
 	float ActiveDamageMultiplier = 0.0f;

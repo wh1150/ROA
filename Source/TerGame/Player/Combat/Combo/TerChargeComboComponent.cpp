@@ -8,8 +8,11 @@
 #include "Animation/AnimMontage.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
+#include "GameFramework/Pawn.h"
 #include "NiagaraFunctionLibrary.h"
 #include "Player/TerPlayerTags.h"
+#include "Player/TerPlayerUIMessages.h"
 #include "TimerManager.h"
 
 void UTerChargeComboComponent::OpenTransition()
@@ -21,6 +24,13 @@ void UTerChargeComboComponent::OpenTransition()
 		if (CachedAttackInputs.Num() > 2)
 		{
 			CachedAttackInputs.RemoveAt(0);
+		}
+		const APawn* Pawn = Cast<APawn>(GetOwner());
+		if (Pawn && Pawn->IsLocallyControlled() && UGameplayMessageSubsystem::HasInstance(this))
+		{
+			FTerPlayerUIAttackStackMessage Message;
+			Message.Inputs = CachedAttackInputs;
+			UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::UI_AttackStack_Changed, Message);
 		}
 	}
 	if (IsAttacking() && CachedAttackInputs.Num() == 2 && !bCurrentAttackCharged &&
@@ -65,7 +75,7 @@ void UTerChargeComboComponent::EnterCanMove()
 	if (IsAttacking() && !GetPendingAbility().IsValid())
 	{
 		ClearChargeOpportunity();
-		CachedAttackInputs.Reset();
+		ResetCachedAttackInputs();
 	}
 	Super::EnterCanMove();
 }
@@ -86,7 +96,7 @@ void UTerChargeComboComponent::ResetCombo()
 	ClearChargeOpportunity();
 	bChargeFromHeldAttack = false;
 	ChargeAttackHistory.Reset();
-	CachedAttackInputs.Reset();
+	ResetCachedAttackInputs();
 	bChargeComplete = false;
 	bCurrentAttackCharged = false;
 	Super::ResetCombo();
@@ -185,7 +195,7 @@ bool UTerChargeComboComponent::BeginCharge()
 	}
 	ClearChargeOpportunity();
 	AttackHistory.Reset();
-	CachedAttackInputs.Reset();
+	ResetCachedAttackInputs();
 	SetActionState(TerPlayerTags::State_Action_Charge, FGameplayTagContainer());
 	return true;
 }
@@ -213,6 +223,21 @@ void UTerChargeComboComponent::BeginReleasedAttack(ETerAttackInput Input, bool b
 	}
 	BeginAttack(Input);
 	bCurrentAttackCharged = bCharged;
+}
+
+void UTerChargeComboComponent::ResetCachedAttackInputs()
+{
+	if (CachedAttackInputs.IsEmpty())
+	{
+		return;
+	}
+	CachedAttackInputs.Reset();
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	if (Pawn && Pawn->IsLocallyControlled() && UGameplayMessageSubsystem::HasInstance(this))
+	{
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(
+			TerPlayerTags::UI_AttackStack_Reset, FTerPlayerUIEmptyMessage());
+	}
 }
 
 void UTerChargeComboComponent::ClearChargeOpportunity()
