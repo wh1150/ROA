@@ -513,11 +513,6 @@ public:
         meta = (EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides))
     FTerTargetInfoPresentation TargetPresentation;
 
-    // --- BP: 네모 옆 3행 정보의 WBP. 글꼴·색·간격·배치는 해당 WBP Designer에서 편집한다.
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|Target|Scan Info",
-        meta = (EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides))
-    TSubclassOf<UUserWidget> MarkerInfoWidgetClass;
-
     // --- BP: 네모 오른쪽 가장자리와 임시 정보 사이의 간격. HUD 로컬 좌표 기준이다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Scan Info",
         meta = (ClampMin = "0", EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget",
@@ -672,12 +667,6 @@ public:
             DisplayName = "Vertical Armor Widget Class",
             ToolTip = "아머 내용 WBP 또는 공통 효과 위젯에 아머 내용을 넣은 WBP. 블러·색수차는 효과 위젯에서 설정합니다."))
     TSubclassOf<UUserWidget> ArmorWidgetClass;
-
-    // --- 체력바 아래 합류 시 사용할 가로 아머 WBP. 미지정이면 기존 자동 가로 배치를 사용한다.
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|HUD|Children",
-        meta = (EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides,
-            DisplayName = "Horizontal Armor Widget Class"))
-    TSubclassOf<UTerArmorInfoWidget> HorizontalArmorWidgetClass;
 
     // --- 속성 --------------------------------------------------------------------------------------
     // --- 플레이어 IMC에 연결된 액션. Started에서 전체 HUD를 토글합니다.
@@ -840,8 +829,8 @@ protected:
             Category = "Target Info|Bindings")
     TObjectPtr<UTextBlock> TargetHealthText;
 
-    // --- 선택한 WBP의 런타임 인스턴스. 네모 위치와 생성·소멸 타이밍을 따라간다.
-    UPROPERTY(Transient, BlueprintReadOnly,
+    // --- Designer에 미리 배치한 스캔 정보 WBP. 네모 위치와 생성·소멸 타이밍을 따라간다.
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional),
         Category = "Target Info|Bindings")
     TObjectPtr<UWidget> MarkerInfoPanel;
 
@@ -988,7 +977,8 @@ private:
 
     // --- 문자 복원 / 스캔 정보 표시
     // --- 리드라인 패널과 독립된 임시 정보 위젯을 네모의 생성·소멸 단계에 맞춘다.
-    void CreateTargetInfoRows();
+    // --- BP에 사전 배치된 스캔 패널의 텍스트·시각 요소만 연결한다.
+    void BindTargetInfoRows();
     void CacheScanInfoVisuals(UWidget* Widget);
     int32 GetScanInfoVisualRow(const UWidget* Widget) const;
     void UpdateScanInfoVisuals();

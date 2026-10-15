@@ -82,12 +82,6 @@ void UTerHUDSurfaceWidget::ApplyEffectSettings()
     HUDRetainer->RequestRender();
 }
 
-void UTerHUDSurfaceWidget::SetHUDContent(UWidget* Content)
-{
-    if (Content) Content->ForceVolatile(true);
-    SetContentForSlot(TEXT("HUDContent"), Content);
-}
-
 UWidget* UTerHUDSurfaceWidget::GetHUDContent() const
 {
     return HUDContent ? HUDContent->GetContent() : GetContentForSlot(TEXT("HUDContent"));
