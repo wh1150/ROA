@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AbilitySystemInterface.h"
+#include "Camera/TerCameraComponent.h"
 #include "GameplayTagContainer.h"
 #include "Camera/TerCameraComponent.h"
 #include "ModularPlayerController.h"
@@ -20,6 +21,7 @@ class UTerSaveSlotPopupWidget;
 struct FTerSaveOperationCompletedMessage;
 class UTerSugetCommandWheelWidget;
 class UTerSugetLocationWidget;
+class UTerInventoryScreen;
 struct FInputActionValue;
 
 UENUM(BlueprintType)
@@ -115,6 +117,39 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|UI")
 	bool IsPauseMenuOpen() const { return PauseMenu != nullptr; }
+
+	// --- TerUI Menu 레이어에 표시할 인벤토리 WBP. TerInventoryScreen을 부모로 사용한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|UI|Inventory")
+	TSubclassOf<UTerInventoryScreen> InventoryWidgetClass;
+
+	// --- 메뉴를 열 때 요청할 카메라 모드. 비워 두면 카메라를 변경하지 않는다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|UI|Inventory")
+	TSubclassOf<UTerCameraMode> InventoryCameraMode;
+
+	// --- 인벤토리 카메라 모드에 적용할 프로필.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|UI|Inventory",
+		meta=(Categories="Ter.Camera.Profile"))
+	FGameplayTag InventoryCameraProfile;
+
+	// --- 게임을 멈추지 않고 인벤토리와 메뉴 카메라를 함께 열고 닫는다.
+	UFUNCTION(BlueprintCallable, Category="Ter|UI|Inventory")
+	void ToggleInventory();
+
+	UFUNCTION(BlueprintCallable, Category="Ter|UI|Inventory")
+	void OpenInventory();
+
+	UFUNCTION(BlueprintCallable, Category="Ter|UI|Inventory")
+	void CloseInventory();
+
+	UFUNCTION(BlueprintPure, Category="Ter|UI|Inventory")
+	bool IsInventoryOpen() const;
+
+	// --- 열린 인벤토리 카메라의 태그만 변경한다. 빈 태그는 기본 전신 프로필로 복귀한다.
+	UFUNCTION(BlueprintCallable, Category="Ter|UI|Inventory")
+	bool SetInventoryCameraProfile(FGameplayTag ProfileTag);
+
+	// --- 열린 메뉴에서도 현재 Inventory 액션에 매핑된 키로 닫을 수 있도록 조회한다.
+	bool IsInventoryToggleKey(const FKey& Key) const;
 
 protected:
 	virtual void BeginPlay() override;

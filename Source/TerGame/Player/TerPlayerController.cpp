@@ -41,6 +41,10 @@
 #include "LoadingScreenManager.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UI/TerUITagList.h"
+#include "UI/FrontEnd/TerInventoryScreen.h"
+#include "UI/Subsystem/TerUIManagerSubsystem.h"
+#include "UI/TerUITagList.h"
+#include "UObject/ConstructorHelpers.h"
 
 ATerPlayerController::ATerPlayerController(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -575,6 +579,12 @@ void ATerPlayerController::SetupInputComponent()
 		{
 			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Started, this, &ThisClass::Input_Scan);
 		}
+		else if (Action.InputAction && (Action.InputTag == TerPlayerTags::Input_Inventory
+			|| Action.InputTag == TerPlayerTags::Input_UI_Inventory))
+		{
+			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Started,
+				this, &ThisClass::ToggleInventory);
+		}
 		else if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_InteractionWheel)
 		{
 			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Triggered, this, &ThisClass::Input_InteractionWheel);
@@ -617,6 +627,81 @@ void ATerPlayerController::InitializePawnLookInput()
 		}
 	}
 	LockOn->InitializeLookInput(Cast<UEnhancedInputComponent>(InputComponent), MouseAction, GamepadAction);
+}
+
+void ATerPlayerController::ToggleInventory()
+{
+	if (IsInventoryOpen()) CloseInventory();
+	else OpenInventory();
+}
+
+void ATerPlayerController::OpenInventory()
+{
+	if (!IsLocalController() || IsInventoryOpen() || !InventoryWidgetClass) return;
+	UTerUIManagerSubsystem* Manager = GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>();
+	if (!Manager) return;
+	InventoryScreen = Cast<UTerInventoryScreen>(
+		Manager->PushWidget(UITags::UI_Layer_Menu, InventoryWidgetClass));
+	if (!InventoryScreen) return;
+	InventoryScreen->OnDeactivated().AddUObject(this, &ThisClass::HandleInventoryClosed);
+	// 메뉴가 생성된 경우에만 카메라를 요청하고, 닫을 때 같은 핸들을 제거한다.
+	InventoryCamera = UTerCameraComponent::FindCameraComponent(GetPawn());
+	if (InventoryCamera.IsValid() && InventoryCameraMode)
+	{
+		InventoryCameraRequest = InventoryCamera->PushCameraRequest(
+			InventoryCameraMode, InventoryCameraProfile, ETerCameraRequestPriority::UI);
+	}
+}
+
+void ATerPlayerController::CloseInventory()
+{
+	if (InventoryScreen) InventoryScreen->DeactivateWidget();
+}
+
+bool ATerPlayerController::IsInventoryOpen() const
+{
+	return InventoryScreen && InventoryScreen->IsActivated();
+}
+
+void ATerPlayerController::HandleInventoryClosed()
+{
+	if (InventoryScreen) InventoryScreen->OnDeactivated().RemoveAll(this);
+	InventoryScreen = nullptr;
+	if (InventoryCamera.IsValid()) InventoryCamera->RemoveCameraRequest(InventoryCameraRequest);
+	InventoryCameraRequest.Reset();
+	InventoryCamera.Reset();
+}
+
+bool ATerPlayerController::SetInventoryCameraProfile(FGameplayTag ProfileTag)
+{
+	if (!IsInventoryOpen() || !InventoryCamera.IsValid())
+	{
+		return false;
+	}
+	return InventoryCamera->SetCameraRequestProfile(InventoryCameraRequest,
+		ProfileTag.IsValid() ? ProfileTag : InventoryCameraProfile);
+}
+
+bool ATerPlayerController::IsInventoryToggleKey(const FKey& Key) const
+{
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	const UEnhancedInputLocalPlayerSubsystem* Subsystem = LocalPlayer
+		? LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
+	if (!Subsystem || !InputConfig) return false;
+	// 카메라 연출용 UI 입력은 Ability 목록에 있으므로 두 목록의 매핑을 함께 조회한다.
+	for (const TArray<FTerInputAction>* Actions :
+		{ &InputConfig->NativeInputActions, &InputConfig->AbilityInputActions })
+	{
+		for (const FTerInputAction& Action : *Actions)
+		{
+			if (Action.InputAction && (Action.InputTag == TerPlayerTags::Input_Inventory
+				|| Action.InputTag == TerPlayerTags::Input_UI_Inventory))
+			{
+				if (Subsystem->QueryKeysMappedToAction(Action.InputAction).Contains(Key)) return true;
+			}
+		}
+	}
+	return false;
 }
 
 void ATerPlayerController::OnPossess(APawn* InPawn)
@@ -690,6 +775,12 @@ void ATerPlayerController::RemoveInputMappings()
 
 void ATerPlayerController::Input_AbilityInputTagPressed(FGameplayTag InputTag)
 {
+	// 인벤토리 입력은 메뉴가 카메라 수명을 소유한다. 기존 순환 Ability는 실행하지 않는다.
+	if (InputTag == TerPlayerTags::Input_UI_Inventory || InputTag == TerPlayerTags::Input_Inventory)
+	{
+		ToggleInventory();
+		return;
+	}
 	if (UTerPlayerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent())
 	{
 		AbilitySystemComponent->AbilityInputTagPressed(InputTag);
@@ -698,6 +789,7 @@ void ATerPlayerController::Input_AbilityInputTagPressed(FGameplayTag InputTag)
 
 void ATerPlayerController::Input_AbilityInputTagReleased(FGameplayTag InputTag)
 {
+	if (InputTag == TerPlayerTags::Input_UI_Inventory || InputTag == TerPlayerTags::Input_Inventory) return;
 	if (UTerPlayerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent())
 	{
 		AbilitySystemComponent->AbilityInputTagReleased(InputTag);

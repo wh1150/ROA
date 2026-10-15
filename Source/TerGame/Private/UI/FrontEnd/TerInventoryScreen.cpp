@@ -16,9 +16,14 @@ UWidget* UTerInventoryScreen::NativeGetDesiredFocusTarget() const
     return const_cast<UTerInventoryScreen*>(this);
 }
 
-bool UTerInventoryScreen::NativeOnHandleBackAction()
+void UTerInventoryScreen::RequestInventoryBack_Implementation()
 {
     DeactivateWidget();
+}
+
+bool UTerInventoryScreen::NativeOnHandleBackAction()
+{
+    RequestInventoryBack();
     return true;
 }
 
@@ -26,12 +31,23 @@ FReply UTerInventoryScreen::NativeOnPreviewKeyDown(const FGeometry& Geometry,
     const FKeyEvent& Event)
 {
     const ATerPlayerController* Player = GetOwningPlayer<ATerPlayerController>();
-    const bool bCloseKey = Event.GetKey() == EKeys::Escape
-        || (Player && Player->IsInventoryToggleKey(Event.GetKey()));
-    // Menu 입력과 일시정지 중에는 게임 입력 대신 위젯이 닫기 키를 처리한다.
-    if (bCloseKey)
+    const bool bBackKey = Event.GetKey() == EKeys::Escape
+        || Event.GetKey() == EKeys::Gamepad_FaceButton_Right;
+    const bool bCloseKey = Player && Player->IsInventoryToggleKey(Event.GetKey());
+    // Menu 입력에서는 게임 입력 대신 위젯이 닫기 키를 처리한다.
+    if (bBackKey || bCloseKey)
     {
-        if (!Event.IsRepeat()) DeactivateWidget();
+        if (!Event.IsRepeat())
+        {
+            if (bCloseKey)
+            {
+                DeactivateWidget();
+            }
+            else
+            {
+                RequestInventoryBack();
+            }
+        }
         return FReply::Handled();
     }
     return Super::NativeOnPreviewKeyDown(Geometry, Event);
