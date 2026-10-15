@@ -10,6 +10,9 @@
 #include "Items/QuickBar/TerQuickBarComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
+#include "Player/TerPlayerTags.h"
+#include "Player/TerPlayerUIMessages.h"
+#include "GameFramework/PlayerController.h"
 #include "Save/TerSaveGameSubsystem.h"
 #include "TerLogChannels.h"
 
@@ -64,6 +67,7 @@ void ATerPlayerState::PostInitializeComponents()
 void ATerPlayerState::BeginPlay()
 {
 	Super::BeginPlay();
+    StartHealthMessages();
 	UpdateSaveSectionBundleReady();
 	if (HasAuthority() && !bSaveSectionBundleReady)
 	{
@@ -73,6 +77,7 @@ void ATerPlayerState::BeginPlay()
 
 void ATerPlayerState::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    StopHealthMessages();
 	if (UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr)
 	{
 		GameInstance->GetSubsystem<UTerSaveGameSubsystem>()->EndRuntime(this);
@@ -133,4 +138,46 @@ void ATerPlayerState::GrantAbilitySets()
 			AbilitySet->GiveToAbilitySystem(AbilitySystemComponent);
 		}
 	}
+}
+
+void ATerPlayerState::StartHealthMessages()
+{
+    if (HealthChangedHandle.IsValid() || !UGameplayMessageSubsystem::HasInstance(this)) return;
+    HealthChangedHandle = AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+        UTerPlayerAttributeSet::GetHealthAttribute()).AddUObject(this, &ThisClass::HandleHealthChanged);
+    MaxHealthChangedHandle = AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+        UTerPlayerAttributeSet::GetMaxHealthAttribute()).AddUObject(this, &ThisClass::HandleHealthChanged);
+    HealthRequestHandle = UGameplayMessageSubsystem::Get(this).RegisterListener(
+        TerPlayerTags::UI_Health_Request, this, &ThisClass::HandleHealthRequest);
+    BroadcastHealth();
+}
+
+void ATerPlayerState::StopHealthMessages()
+{
+    AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+        UTerPlayerAttributeSet::GetHealthAttribute()).Remove(HealthChangedHandle);
+    AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+        UTerPlayerAttributeSet::GetMaxHealthAttribute()).Remove(MaxHealthChangedHandle);
+    HealthChangedHandle.Reset();
+    MaxHealthChangedHandle.Reset();
+    HealthRequestHandle.Unregister();
+}
+
+void ATerPlayerState::BroadcastHealth()
+{
+    FTerPlayerUIHealthMessage Message;
+    Message.PlayerState = this;
+    Message.HP = PlayerAttributes->GetHealth();
+    Message.MaxHP = PlayerAttributes->GetMaxHealth();
+    UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::UI_Health_Changed, Message);
+}
+
+void ATerPlayerState::HandleHealthChanged(const FOnAttributeChangeData& Data)
+{
+    BroadcastHealth();
+}
+
+void ATerPlayerState::HandleHealthRequest(FGameplayTag Channel, const FTerPlayerUIHealthRequest& Message)
+{
+    if (Message.PlayerController && Message.PlayerController->PlayerState == this) BroadcastHealth();
 }

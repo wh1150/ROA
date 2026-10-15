@@ -35,6 +35,8 @@ struct FTerCameraModeView
 	FRotator Rotation;
 	FRotator ControlRotation;
 	float FieldOfView;
+	/** True while an anchored camera contributes and movement should hold its previous yaw until input is released. */
+	bool bPreserveMovementReferenceYaw;
 };
 
 /**

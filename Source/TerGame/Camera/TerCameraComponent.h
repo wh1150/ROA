@@ -83,7 +83,8 @@ public:
 	/** The actor the camera follows. */
 	virtual AActor* GetTargetActor() const { return GetOwner(); }
 
-	/** Adds a request. A null ModeClass uses the default camera mode. */
+	/** Adds a request. A null ModeClass uses the default camera mode.
+	 * AnchorActor: Focus reads GetActorEyesViewPoint (Pawn: eye height + control rotation). */
 	UFUNCTION(BlueprintCallable, Category="Ter|Camera", meta=(AdvancedDisplay="TargetActor,AnchorActor"))
 	FTerCameraRequestHandle PushCameraRequest(
 		TSubclassOf<UTerCameraMode> ModeClass,
