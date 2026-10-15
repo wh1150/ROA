@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
+#include "TerLogChannels.h"
 
 FString UTerAnimNotify_CameraEffect::GetNotifyName_Implementation() const
 {
@@ -22,9 +23,14 @@ void UTerAnimNotify_CameraEffect::Notify(
 	Super::Notify(MeshComp, Animation, EventReference);
 	AActor* Instigator = MeshComp ? MeshComp->GetOwner() : nullptr;
 	const UWorld* World = Instigator ? Instigator->GetWorld() : nullptr;
-	if (!World || !World->IsGameWorld() || !EffectTag.IsValid()
-		|| !UGameplayMessageSubsystem::HasInstance(Instigator))
+	UE_LOG(LogTer, Log, TEXT("CameraEffect Notify called: Animation=%s Owner=%s Mesh=%s EffectTag=%s"),
+		*GetNameSafe(Animation), *GetNameSafe(Instigator), *GetNameSafe(MeshComp), *EffectTag.ToString());
+	const bool bGameWorld = World && World->IsGameWorld();
+	const bool bMessageSubsystemAvailable = bGameWorld && UGameplayMessageSubsystem::HasInstance(Instigator);
+	if (!bGameWorld || !EffectTag.IsValid() || !bMessageSubsystemAvailable)
 	{
+		UE_LOG(LogTer, Warning, TEXT("CameraEffect Notify skipped: GameWorld=%d ValidTag=%d MessageSubsystem=%d"),
+			bGameWorld, EffectTag.IsValid(), bMessageSubsystemAvailable);
 		return;
 	}
 
@@ -32,4 +38,6 @@ void UTerAnimNotify_CameraEffect::Notify(
 	Message.Instigator = Instigator;
 	Message.EffectTag = EffectTag;
 	UGameplayMessageSubsystem::Get(Instigator).BroadcastMessage(TerCameraTags::Message_Effect_Play, Message);
+	UE_LOG(LogTer, Log, TEXT("CameraEffect Notify message broadcast: EffectTag=%s Owner=%s"),
+		*EffectTag.ToString(), *GetNameSafe(Instigator));
 }

@@ -2,10 +2,14 @@
 
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "AbilitySystemComponent.h"
+#include "Camera/TerCameraMessages.h"
+#include "Camera/TerCameraTags.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Combat/TerTimeControlSubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
+#include "GameFramework/Pawn.h"
 #include "TimerManager.h"
 
 UTerPlayerCombatComponent::UTerPlayerCombatComponent()
@@ -49,6 +53,7 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 			{
 				TimeControl->RequestSlowMotion(*DodgeSlowMotionCurve.GetRichCurveConst(), DodgeSlowMotionDuration);
 			}
+			PlayDefenseCameraEffect(TerCameraTags::Effect_FOV_Player_Slow);
 		}
 		return;
 	}
@@ -91,7 +96,30 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 		{
 			TimeControl->RequestSlowMotion(*PerfectGuardSlowMotionCurve.GetRichCurveConst(), PerfectGuardSlowMotionDuration);
 		}
+		PlayDefenseCameraEffect(TerCameraTags::Effect_FOV_Player_PerfectGuard);
 	}
+	else if (Resolution.DefenseResult == ETerDamageDefenseResult::Guarded)
+	{
+		PlayDefenseCameraEffect(TerCameraTags::Effect_Shake_Player_Hit_Guard);
+	}
+	else if (Resolution.DefenseResult == ETerDamageDefenseResult::None
+		&& (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f))
+	{
+		PlayDefenseCameraEffect(TerCameraTags::Effect_Shake_Player_Hit);
+	}
+}
+
+void UTerPlayerCombatComponent::PlayDefenseCameraEffect(FGameplayTag EffectTag)
+{
+	APawn* Pawn = Cast<APawn>(GetOwner());
+	if (!Pawn || !Pawn->IsLocallyControlled() || !UGameplayMessageSubsystem::HasInstance(this))
+	{
+		return;
+	}
+	FTerCameraPlayEffectMessage Message;
+	Message.Instigator = Pawn;
+	Message.EffectTag = EffectTag;
+	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCameraTags::Message_Effect_Play, Message);
 }
 
 void UTerPlayerCombatComponent::EnterDeath(const FVector& AttackDirection)
