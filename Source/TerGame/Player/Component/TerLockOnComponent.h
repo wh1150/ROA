@@ -150,7 +150,7 @@ private:
 	};
 	TArray<FMouseLookSample> MouseLookSamples;
 	double NextMouseSwitchTime = 0.0;
-	bool bGamepadSwitchArmed = true;
+	bool bGamepadSwitchArmed = false;
 
 	// --- 액터 인스턴스별 기록은 오너 컴포넌트 수명 동안만 유지하며 몬스터 수명을 연장하지 않는다.
 	TSet<TWeakObjectPtr<AActor>> CompletedLockOnTargets;
