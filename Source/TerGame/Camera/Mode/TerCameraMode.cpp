@@ -12,6 +12,7 @@ FTerCameraModeView::FTerCameraModeView()
 	, Rotation(ForceInit)
 	, ControlRotation(ForceInit)
 	, FieldOfView(TER_CAMERA_DEFAULT_FOV)
+	, bPreserveMovementReferenceYaw(false)
 {
 }
 
@@ -37,6 +38,7 @@ void FTerCameraModeView::Blend(const FTerCameraModeView& Other, float OtherWeigh
 	ControlRotation = ControlRotation + (OtherWeight * DeltaControlRotation);
 
 	FieldOfView = FMath::Lerp(FieldOfView, Other.FieldOfView, OtherWeight);
+	bPreserveMovementReferenceYaw = bPreserveMovementReferenceYaw || Other.bPreserveMovementReferenceYaw;
 }
 
 UTerCameraMode::UTerCameraMode()

@@ -181,6 +181,7 @@ private:
 	FRotator LookInputDelta = FRotator::ZeroRotator;
 	FRotator LastControlRotation = FRotator::ZeroRotator;
 	uint64 LastViewFrame = 0;
+	bool bPreservedMovementReferenceLastFrame = false;
 
 	float SpeedFieldOfViewOffset = 0.0f;
 };
