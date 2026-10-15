@@ -96,6 +96,7 @@ private:
 
 	void AddInputMappings();
 	void RemoveInputMappings();
+	void InitializePawnLookInput();
 
 	void Input_AbilityInputTagPressed(FGameplayTag InputTag);
 	void Input_AbilityInputTagReleased(FGameplayTag InputTag);

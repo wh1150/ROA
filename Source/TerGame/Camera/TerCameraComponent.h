@@ -112,9 +112,6 @@ public:
 	/** Winning request context for a mode. The returned pointer is valid only within the current call scope and must not be cached. */
 	const FTerCameraRequest* GetWinningRequestForMode(TSubclassOf<UTerCameraMode> ModeClass) const;
 
-	/** Change in control rotation since the camera last wrote it, i.e. this frame's look input. */
-	FRotator GetLookInputDelta() const { return LookInputDelta; }
-
 	void DrawDebug(UCanvas* Canvas) const;
 
 protected:
@@ -157,7 +154,6 @@ private:
 	void PruneInvalidRequesterRequests();
 	const FTerCameraRequest* FindTopRequest() const;
 	void UpdateCameraModes();
-	void UpdateLookInputDelta(const APlayerController* PlayerController);
 	float UpdateSpeedFieldOfViewOffset(float DeltaTime);
 
 	void OnCombatStateMessage(FGameplayTag Channel, const FTerCombatStateMessage& Message);
@@ -178,10 +174,6 @@ private:
 	FGameplayMessageListenerHandle PushRequestListener;
 	FGameplayMessageListenerHandle RemoveRequestListener;
 	FGameplayMessageListenerHandle SetRequestProfileListener;
-
-	FRotator LookInputDelta = FRotator::ZeroRotator;
-	FRotator LastControlRotation = FRotator::ZeroRotator;
-	uint64 LastViewFrame = 0;
 
 	float SpeedFieldOfViewOffset = 0.0f;
 };

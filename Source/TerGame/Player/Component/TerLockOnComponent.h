@@ -8,6 +8,8 @@
 class AController;
 class APawn;
 class APlayerController;
+class UEnhancedInputComponent;
+class UInputAction;
 class UTerCameraMode;
 class UBossArmorComponent;
 class UMeshComponent;
@@ -67,6 +69,9 @@ public:
 	 */
 	bool RequestSwitchLockOnTarget(const FVector2D& ScreenDirection);
 
+	void InitializeLookInput(UEnhancedInputComponent* InputComponent,
+		const UInputAction* MouseAction, const UInputAction* GamepadAction);
+
 	static bool CalculateTargetWorldBounds(const AActor* Target,
 		const TArray<TWeakObjectPtr<UMeshComponent>>& TrackedMeshes, FVector& Min, FVector& Max);
 	static bool CalculateArmorWorldBounds(const AActor* Target,
@@ -109,8 +114,43 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn", meta=(ClampMin="0.0", ClampMax="90.0", Units="deg"))
 	float SwitchMaxAngle = 60.0f;
 
+	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn|Switch Input", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float GamepadSwitchThreshold = 0.7f;
+
+	/** Must be lower than GamepadSwitchThreshold. */
+	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn|Switch Input", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float GamepadRearmThreshold = 0.3f;
+
+	/** Magnitude of accumulated mouse action values, before BP look sensitivity. */
+	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn|Switch Input", meta=(ClampMin="0.001"))
+	float MouseSwitchThreshold = 6.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn|Switch Input", meta=(ClampMin="0.001", Units="s"))
+	float MouseAccumulationWindow = 0.1f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Combat|LockOn|Switch Input", meta=(ClampMin="0.0", Units="s"))
+	float MouseSwitchCooldown = 0.3f;
+
 private:
 	friend class FTerLockOnEntryTest;
+
+	void ResetSwitchInput();
+	void UpdateSwitchInput();
+
+	TWeakObjectPtr<UEnhancedInputComponent> LookInputComponent;
+	UPROPERTY(Transient)
+	TObjectPtr<const UInputAction> MouseLookAction;
+	UPROPERTY(Transient)
+	TObjectPtr<const UInputAction> GamepadLookAction;
+
+	struct FMouseLookSample
+	{
+		double Time;
+		FVector2D Input;
+	};
+	TArray<FMouseLookSample> MouseLookSamples;
+	double NextMouseSwitchTime = 0.0;
+	bool bGamepadSwitchArmed = true;
 
 	// --- 액터 인스턴스별 기록은 오너 컴포넌트 수명 동안만 유지하며 몬스터 수명을 연장하지 않는다.
 	TSet<TWeakObjectPtr<AActor>> CompletedLockOnTargets;

@@ -5,6 +5,8 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(Input_Katana, "Ter.Player.Input.Katana");
 	UE_DEFINE_GAMEPLAY_TAG(Input_GreatSword, "Ter.Player.Input.GreatSword");
 	UE_DEFINE_GAMEPLAY_TAG(Input_LockOn, "Ter.Player.Input.LockOn");
+	UE_DEFINE_GAMEPLAY_TAG(Input_Look_Mouse, "Ter.Player.Input.Look.Mouse");
+	UE_DEFINE_GAMEPLAY_TAG(Input_Look_Gamepad, "Ter.Player.Input.Look.Gamepad");
 	UE_DEFINE_GAMEPLAY_TAG(Input_Scan, "Ter.Player.Input.Scan");
 	UE_DEFINE_GAMEPLAY_TAG(Input_Dash, "Ter.Player.Input.Dash");
 	UE_DEFINE_GAMEPLAY_TAG(Input_Jump, "Ter.Player.Input.Jump");

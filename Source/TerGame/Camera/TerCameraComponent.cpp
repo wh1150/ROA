@@ -247,16 +247,6 @@ void UTerCameraComponent::UpdateCameraModes()
 	CameraModeStack->PushCameraMode(TopRequest ? TopRequest->ModeClass : DefaultCameraModeClass);
 }
 
-void UTerCameraComponent::UpdateLookInputDelta(const APlayerController* PlayerController)
-{
-	// The camera writes the control rotation every evaluated frame, so anything that changed it
-	// since then (the look bindings) is this frame's look input. Skipped frames (for example while
-	// a cinematic owns the view target) reset the baseline instead of producing a large jump.
-	const bool bContinuous = PlayerController && (GFrameCounter - LastViewFrame) <= 1;
-	LookInputDelta = bContinuous ? (PlayerController->GetControlRotation() - LastControlRotation).GetNormalized() : FRotator::ZeroRotator;
-	LastViewFrame = GFrameCounter;
-}
-
 float UTerCameraComponent::UpdateSpeedFieldOfViewOffset(float DeltaTime)
 {
 	const AActor* TargetActor = GetTargetActor();
@@ -283,7 +273,6 @@ void UTerCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desir
 	const APawn* TargetPawn = Cast<APawn>(GetTargetActor());
 	APlayerController* PlayerController = TargetPawn ? TargetPawn->GetController<APlayerController>() : nullptr;
 
-	UpdateLookInputDelta(PlayerController);
 	UpdateCameraModes();
 
 	FTerCameraModeView CameraModeView;
@@ -307,7 +296,6 @@ void UTerCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desir
 			}
 		}
 		PlayerController->SetControlRotation(CameraModeView.ControlRotation);
-		LastControlRotation = PlayerController->GetControlRotation();
 	}
 
 	CameraModeView.FieldOfView += UpdateSpeedFieldOfViewOffset(DeltaTime);

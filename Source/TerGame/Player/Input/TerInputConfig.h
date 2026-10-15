@@ -49,7 +49,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Input", meta=(TitleProperty="InputTag"))
 	TArray<FTerInputAction> AbilityInputActions;
 
-	/** Actions the PlayerController binds to native handlers by tag (for example Ter.Player.Input.LockOn). */
+	/** Actions the PlayerController binds by tag: native handlers or look values for the pawn's lock-on component. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Input", meta=(TitleProperty="InputTag"))
 	TArray<FTerInputAction> NativeInputActions;
 };
