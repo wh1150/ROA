@@ -7,16 +7,18 @@
 #include "TerCombatHUDViewModel.generated.h"
 
 class APlayerController;
+class ATerPlayerState;
 struct FTerPlayerAttackStartedMessage;
+struct FTerPlayerUIHealthMessage;
 
-// --- 공격 메시지로 HUD 표시 상태와 마지막 공격 이후의 숨김 타이머를 관리한다.
+// --- 공격·HP 변경 메시지로 HUD 표시와 마지막 이벤트 이후의 숨김 타이머를 관리한다.
 UCLASS(BlueprintType, Blueprintable)
 class TERGAME_API UTerCombatHUDViewModel : public UMVVMViewModelBase
 {
     GENERATED_BODY()
 
 public:
-    // --- HUD 소유 플레이어를 구독한다. HideDelay는 마지막 공격부터 숨기기까지의 초 단위 시간.
+    // --- 소유 플레이어를 구독한다. HideDelay는 마지막 공격·HP 변경부터 숨기기까지의 시간(초).
     UFUNCTION(BlueprintCallable, Category="Combat HUD")
     bool StartListening(APlayerController* PlayerController, float HideDelay = 5.0f);
 
@@ -24,7 +26,7 @@ public:
     UFUNCTION(BlueprintCallable, Category="Combat HUD")
     void StopListening();
 
-    // --- 공격 시 1, 대기 만료 시 0으로 0.2초 동안 전환한다. HUD Render Opacity에 바인딩한다.
+    // --- 공격·HP 변경 시 1, 대기 만료 시 0으로 0.2초 전환한다. HUD Render Opacity에 바인딩한다.
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Combat HUD")
     float HUDOpacity = 0.0f;
 
@@ -37,6 +39,8 @@ private:
     static constexpr float FadeDuration = 0.2f;
 
     void HandleAttackStarted(FGameplayTag Channel, const FTerPlayerAttackStartedMessage& Message);
+    void HandleHealthChanged(FGameplayTag Channel, const FTerPlayerUIHealthMessage& Message);
+    void ShowHUDAndResetTimer();
     void HideHUD();
     void SetHUDVisible(bool bVisible);
     bool TickHUDOpacity(float DeltaTime);
@@ -44,6 +48,10 @@ private:
     TWeakObjectPtr<APlayerController> OwnerController;
     TWeakObjectPtr<UWorld> TimerWorld;
     FGameplayMessageListenerHandle AttackListener;
+    FGameplayMessageListenerHandle HealthListener;
+    TWeakObjectPtr<ATerPlayerState> HealthSource;
+    float LastHP = 0.0f;
+    bool bHasHealthSnapshot = false;
     FTimerHandle HideTimer;
     FTSTicker::FDelegateHandle FadeHandle;
     float TargetOpacity = 0.0f;
