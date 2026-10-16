@@ -5,10 +5,18 @@
 #include "GameFramework/Actor.h"
 #include "TerPresentationActor.generated.h"
 
+class UCapsuleComponent;
 class UStaticMeshComponent;
 class UTerAttackSoundComponent;
 class UTerSmearEffectPreset;
 class UTerWeaponSmearComponent;
+
+UENUM(BlueprintType)
+enum class ETerWeaponPresentationState : uint8
+{
+	Stowed,
+	Action
+};
 
 USTRUCT()
 struct FTerSmearRequest
@@ -31,6 +39,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|Presentation")
 	UStaticMeshComponent* GetMeshComponent() const { return MeshComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Presentation")
+	UCapsuleComponent* GetAvoidanceShape() const { return AvoidanceShape; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Presentation|Smear")
 	UTerWeaponSmearComponent* GetSmearComponent() const { return SmearComponent; }
@@ -66,6 +77,13 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Presentation", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UStaticMeshComponent> MeshComponent;
+
+	/**
+	 * Shape the Stowed weapon keeps away from solid things (see the weapon's Follow avoidance settings). Fit it to the
+	 * blade in the weapon Blueprint. Shape only: its collision stays off so no other query ever hits it.
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Presentation", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UCapsuleComponent> AvoidanceShape;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Presentation|Smear", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerWeaponSmearComponent> SmearComponent;

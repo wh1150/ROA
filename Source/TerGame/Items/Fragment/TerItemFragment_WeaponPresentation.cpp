@@ -2,6 +2,8 @@
 
 #include "Items/Fragment/TerItemFragment_WeaponPresentation.h"
 
+#include "TransformMotion/Effect/TerPresentationTransitionEffect.h"
+
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
 #endif
@@ -20,6 +22,15 @@ EDataValidationResult UTerItemFragment_WeaponPresentation::ValidateFragment(
 	{
 		Context.AddError(LOCTEXT("MissingPresentationActorClass", "WeaponPresentation Fragment PresentationActorClass must be set."));
 		return EDataValidationResult::Invalid;
+	}
+
+	const int32 TransformDrivers = TransitionEffects.FilterByPredicate([](const UTerPresentationTransitionEffect* Effect)
+	{
+		return Effect && Effect->DrivesRealTransform();
+	}).Num();
+	if (TransformDrivers > 1)
+	{
+		Context.AddWarning(LOCTEXT("MultipleTransformDrivers", "WeaponPresentation TransitionEffects should contain at most one unit that moves the weapon; only the last one takes effect."));
 	}
 
 	return EDataValidationResult::Valid;

@@ -3,15 +3,18 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "GameplayTagContainer.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
+#include "TransformMotion/TerPresentationActor.h"
+#include "TransformMotion/Effect/TerPresentationTransitionEffect.h"
 #include "TransformMotion/TerPresentationMotionTypes.h"
 #include "TransformMotion/TerTransformTransitionTypes.h"
 #include "TerWeaponPresentationComponent.generated.h"
 
 class UMeshComponent;
+class USceneComponent;
 class USkeletalMesh;
 class USkeletalMeshComponent;
-class ATerPresentationActor;
 class UTerAttackMotionData;
 class UTerFloatingMotionComponent;
 class UTerSmearEffectPreset;
@@ -30,19 +33,28 @@ struct FTerWeaponSmearNotifyRequest
 	int32 RequestId = INDEX_NONE;
 };
 
-UENUM(BlueprintType)
-enum class ETerWeaponPresentationState : uint8
-{
-	Stowed,
-	Action
-};
-
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
 	FTerWeaponPresentationStateChanged,
 	ETerEquipmentSlot,
 	EquipmentSlot,
 	ETerWeaponPresentationState,
 	PresentationState);
+
+/** A ghost copy left at the weapon's old place, with the effect units that make it disappear. */
+USTRUCT()
+struct FTerPresentationGhostRun
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TObjectPtr<ATerPresentationActor> Ghost;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTerPresentationTransitionEffect>> Effects;
+
+	/** The ghost hangs on the Stowed anchor, so Follow and Floating must keep running until it is gone. */
+	bool bOnStowedAnchor = false;
+};
 
 USTRUCT()
 struct FTerPresentedMeshEntry
@@ -72,6 +84,18 @@ struct FTerPresentedMeshEntry
 	FTransform ActionRelativeTransform;
 	FTransform ActiveActionRelativeTransform = FTransform::Identity;
 	ETerWeaponPresentationState PresentationState = ETerWeaponPresentationState::Stowed;
+
+	/** Effect unit templates from the weapon's presentation data. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTerPresentationTransitionEffect>> TransitionEffects;
+
+	/** Running copies acting on the real weapon. A new transition supersedes them. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTerPresentationTransitionEffect>> ActiveRealEffects;
+
+	/** Ghosts still disappearing. They outlive newer transitions and end on their own. */
+	UPROPERTY(Transient)
+	TArray<FTerPresentationGhostRun> GhostRuns;
 };
 
 /** Character-owned runtime presentation for equipped weapons. */
@@ -83,7 +107,8 @@ class TERGAME_API UTerWeaponPresentationComponent : public UActorComponent
 public:
 	UTerWeaponPresentationComponent();
 
-	UFUNCTION(BlueprintCallable, Category="Ter|WeaponPresentation")
+	/** TransitionEffects are templates played when the weapon moves between Stowed and Action; ghost units need a presentation actor. */
+	UFUNCTION(BlueprintCallable, Category="Ter|WeaponPresentation", meta=(AutoCreateRefTerm="TransitionEffects"))
 	bool SetEquipmentVisual(
 		ETerEquipmentSlot EquipmentSlot,
 		TSubclassOf<ATerPresentationActor> PresentationActorClass,
@@ -91,9 +116,11 @@ public:
 		const FTransform& StowedTargetTransform,
 		const FTerTransformFollowSettings& FollowSettings,
 		const FTerFloatingMotionSettings& FloatingMotionSettings,
-		const FTransform& ActionRelativeTransform);
+		const FTransform& ActionRelativeTransform,
+		const TArray<UTerPresentationTransitionEffect*>& TransitionEffects);
 
-	UFUNCTION(BlueprintCallable, Category="Ter|WeaponPresentation")
+	/** Without a presentation actor there is no ghost, so only effect units on the real weapon play. */
+	UFUNCTION(BlueprintCallable, Category="Ter|WeaponPresentation", meta=(AutoCreateRefTerm="TransitionEffects"))
 	bool SetEquipmentSkeletalVisual(
 		ETerEquipmentSlot EquipmentSlot,
 		USkeletalMesh* PresentationMesh,
@@ -101,7 +128,8 @@ public:
 		const FTransform& StowedTargetTransform,
 		const FTerTransformFollowSettings& FollowSettings,
 		const FTerFloatingMotionSettings& FloatingMotionSettings,
-		const FTransform& ActionRelativeTransform);
+		const FTransform& ActionRelativeTransform,
+		const TArray<UTerPresentationTransitionEffect*>& TransitionEffects);
 
 	UFUNCTION(BlueprintCallable, Category="Ter|WeaponPresentation")
 	bool ClearEquipmentVisual(ETerEquipmentSlot EquipmentSlot);
@@ -111,8 +139,13 @@ public:
 	bool SetWeaponPresentationState(ETerEquipmentSlot EquipmentSlot, ETerWeaponPresentationState PresentationState,
 		const UTerAttackMotionData* AttackMotion = nullptr, FName ActionSocketOverride = NAME_None);
 
-	/** Action state for a non-attack action (for example guard) with its own hand socket and offset. */
-	bool SetWeaponActionState(ETerEquipmentSlot EquipmentSlot, FName ActionSocketName, const FTransform& ActionRelativeTransform);
+	/** Explicit action data; stows any other Action weapon. Use an empty ActionTag for non-attack actions. */
+	bool SetWeaponPresentationStateWithAction(
+		ETerEquipmentSlot EquipmentSlot,
+		ETerWeaponPresentationState PresentationState,
+		FName MotionActionSocketName,
+		const FTransform& MotionActionRelativeTransform,
+		const FGameplayTag& ActionTag);
 
 	UFUNCTION(BlueprintPure, Category="Ter|WeaponPresentation")
 	UMeshComponent* GetPresentedMesh(ETerEquipmentSlot EquipmentSlot) const;
@@ -129,7 +162,10 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Ter|WeaponPresentation")
 	FTerWeaponPresentationStateChanged OnWeaponPresentationStateChanged;
 
-	/** Shared timing used when a weapon moves between its Stowed and Action targets. */
+	/**
+	 * Moves an Action weapon to a new hand socket or offset, for example between combo steps. Transition effects do not
+	 * play there, and effects still running on the weapon keep going.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Weapon Presentation|Transition")
 	FTerTransformTransitionSettings TransitionSettings;
 
@@ -143,6 +179,8 @@ public:
 		ETerEquipmentSlot EquipmentSlot,
 		ETerWeaponPresentationState PresentationState);
 
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
 private:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -154,18 +192,45 @@ private:
 		const FTerTransformFollowSettings& FollowSettings,
 		const FTerFloatingMotionSettings& FloatingMotionSettings,
 		const FTransform& ActionRelativeTransform,
+		const TArray<UTerPresentationTransitionEffect*>& TransitionEffects,
 		ATerPresentationActor* PresentationActor = nullptr);
-	bool SetWeaponPresentationStateWithAction(
-		ETerEquipmentSlot EquipmentSlot,
-		ETerWeaponPresentationState PresentationState,
-		FName MotionActionSocketName,
-		const FTransform& MotionActionRelativeTransform);
 	bool AttachPresentedMesh(
 		FTerPresentedMeshEntry& Entry,
 		ETerWeaponPresentationState PresentationState,
-		bool bSnapToTarget = false);
+		bool bSnapToTarget = false,
+		const FGameplayTag& ActionTag = FGameplayTag());
 	void SyncAttackTraceWeaponMesh() const;
 	void RemovePresentedMesh(ETerEquipmentSlot EquipmentSlot);
+
+	/**
+	 * Starts the weapon's effect units for a change of place. A ghost appears at GhostTransform, attached to GhostAnchor
+	 * when given. Returns true when a unit places the real weapon itself.
+	 */
+	bool StartTransitionEffects(
+		FTerPresentedMeshEntry& Entry,
+		const FTerPresentationTransitionContext& BaseContext,
+		const FTransform& GhostTransform,
+		USceneComponent* GhostAnchor,
+		FName GhostAnchorSocketName,
+		float RealVisibility);
+	ATerPresentationActor* SpawnGhost(
+		const FTerPresentedMeshEntry& Entry,
+		const FTransform& GhostTransform,
+		USceneComponent* AnchorComponent,
+		FName AnchorSocketName) const;
+	float GetRealVisibility(const FTerPresentedMeshEntry& Entry) const;
+	/** bCarryingOnly stops only the units that place the weapon; the others keep running. */
+	void StopRealEffects(FTerPresentedMeshEntry& Entry, ETerPresentationEffectStopReason Reason, bool bCarryingOnly = false);
+	void StopGhostRuns(FTerPresentedMeshEntry& Entry, ETerPresentationEffectStopReason Reason);
+	void TickTransitionEffects(ETerEquipmentSlot EquipmentSlot, float DeltaTime);
+	/** The Stowed weapon caught up with a jump: replays the transition effects from where it was. */
+	void HandleFollowTeleported(const FTransform& FromTransform, const FTransform& ToTransform, ETerEquipmentSlot EquipmentSlot);
+	/**
+	 * Follow and Floating run while the weapon is Stowed or a ghost still hangs on the Stowed anchor. Avoidance runs only
+	 * while the Stowed weapon actually sits on the anchor, not while a unit still carries it there.
+	 */
+	void RefreshStowedAnchorMotion(FTerPresentedMeshEntry& Entry) const;
+	void UpdateTransitionEffectTick();
 
 	UPROPERTY(Transient)
 	TMap<ETerEquipmentSlot, FTerPresentedMeshEntry> PresentedMeshes;

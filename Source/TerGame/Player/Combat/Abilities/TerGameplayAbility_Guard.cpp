@@ -93,7 +93,8 @@ void UTerGameplayAbility_Guard::ActivateAbility(const FGameplayAbilitySpecHandle
 	Combat->OnReactionFinished.AddUniqueDynamic(this, &ThisClass::HandleCombatReactionFinished);
 	if (UTerWeaponPresentationComponent* Presentation = Character->FindComponentByClass<UTerWeaponPresentationComponent>())
 	{
-		Presentation->SetWeaponActionState(EquipmentSlot, GuardMotion->ActionSocketName, GuardMotion->ActionRelativeTransform);
+		Presentation->SetWeaponPresentationStateWithAction(EquipmentSlot, ETerWeaponPresentationState::Action,
+			GuardMotion->ActionSocketName, GuardMotion->ActionRelativeTransform, FGameplayTag());
 	}
 	EnterGuard(true);
 }
