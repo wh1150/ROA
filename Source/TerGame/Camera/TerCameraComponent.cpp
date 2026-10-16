@@ -3,6 +3,7 @@
 #include "Camera/TerCameraMessages.h"
 #include "Camera/Mode/TerCameraMode.h"
 #include "Camera/Mode/TerCameraMode_Shoulder.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Camera/TerCameraTags.h"
 #include "Character/TerCharacter.h"
 #include "Curves/CurveFloat.h"
@@ -300,6 +301,17 @@ bool UTerCameraComponent::StepZoom(const int32 Direction)
 	}
 
 	// A step changed while hidden would jump the framing when the zoomed mode returns.
+	// Cinematic camera cuts replace the view target outside the mode stack, so check it first.
+	const APawn* TargetPawn = Cast<APawn>(GetTargetActor());
+	const APlayerController* PlayerController = TargetPawn ? TargetPawn->GetController<APlayerController>() : nullptr;
+	if (PlayerController && PlayerController->PlayerCameraManager
+		&& PlayerController->PlayerCameraManager->GetViewTarget() != GetTargetActor())
+	{
+		return false;
+	}
+
+	// Judge the same request set the next camera update will use.
+	PruneInvalidRequesterRequests();
 	const FTerCameraRequest* TopRequest = FindTopRequest();
 	const TSubclassOf<UTerCameraMode> TopModeClass = TopRequest ? TopRequest->ModeClass : DefaultCameraModeClass;
 	const UTerCameraMode* TopMode = TopModeClass ? TopModeClass->GetDefaultObject<UTerCameraMode>() : nullptr;

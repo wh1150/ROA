@@ -108,7 +108,7 @@ public:
 	float GetFieldOfViewWithoutSpeedOffset() const;
 
 	/** Moves the wheel zoom one step in the sign of Direction; positive is farther. Ignored while the top
-	 * camera mode does not use zoom. Returns true when the step changed. */
+	 * camera mode does not use zoom or a cinematic owns the view target. Returns true when the step changed. */
 	bool StepZoom(int32 Direction);
 
 	int32 GetZoomStep() const { return ZoomStep; }
