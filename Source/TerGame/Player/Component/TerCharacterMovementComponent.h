@@ -76,6 +76,7 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Locomotion", meta=(BlueprintThreadSafe))
 	bool ShouldDisableOffsetRootBone() const { return bFixedCameraMovementFacing; }
 	void SetSprintRequested(bool bRequested);
+	bool IsSprintInputHeld() const;
 	void ToggleWalk();
 	void ToggleStrafe();
 	void SetAimRequested(bool bRequested);

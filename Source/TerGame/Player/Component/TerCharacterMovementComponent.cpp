@@ -151,6 +151,13 @@ void UTerCharacterMovementComponent::SetSprintRequested(bool bRequested)
 	}
 }
 
+bool UTerCharacterMovementComponent::IsSprintInputHeld() const
+{
+	const UEnhancedInputComponent* InputComponent = LocomotionInputComponent.Get();
+	return InputComponent && SprintInputAction &&
+		InputComponent->GetBoundActionValue(SprintInputAction).Get<bool>();
+}
+
 bool UTerCharacterMovementComponent::StartDash(const FVector& Direction, float Speed, float Duration,
 	const UCurveFloat* SpeedCurve)
 {
@@ -199,10 +206,7 @@ void UTerCharacterMovementComponent::EndDash(bool bRequestSprint)
 		Velocity.X = 0.0;
 		Velocity.Y = 0.0;
 	}
-	const UEnhancedInputComponent* InputComponent = LocomotionInputComponent.Get();
-	const bool bSprintHeld = InputComponent && SprintInputAction &&
-		InputComponent->GetBoundActionValue(SprintInputAction).Get<bool>();
-	SetSprintRequested(bRequestSprint && bSprintHeld);
+	SetSprintRequested(bRequestSprint && IsSprintInputHeld());
 }
 
 int32 UTerCharacterMovementComponent::GetDashCharges() const

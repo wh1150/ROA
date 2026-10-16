@@ -256,7 +256,8 @@ void UTerCameraComponent::UpdateCameraModes()
 	const AActor* TargetActor = GetTargetActor();
 	const UTerCharacterMovementComponent* Movement = TargetActor
 		? TargetActor->FindComponentByClass<UTerCharacterMovementComponent>() : nullptr;
-	if (Movement && Movement->GetLocomotionGait() == ETerLocomotionGait::Sprint)
+	if (Movement && (Movement->GetLocomotionGait() == ETerLocomotionGait::Sprint ||
+		(Movement->IsDashing() && Movement->IsSprintInputHeld())))
 	{
 		if (!SprintProfileRequest.IsValid())
 		{
