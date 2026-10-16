@@ -6,11 +6,11 @@
 - 테스트 Experience: `/Game/Ter/Experiences/B_UITestExperience`
 - 테스트 Policy: `/Game/Ter/UI/Tests/BP_TerUITestPolicy`
 - 실제 시작 맵: `/Game/Ter/Map/L_MainMenu`
-- START 목적지: `/Game/Reconstruction/Maps/Art/BG/Demo/Matrix_XI_Demo_P`
+- START 목적지: `/Game/Reconstruction/Maps/Art/BG/Demo_Baked/Matrix_XI_Demo_P_Baked`
 
 테스트 맵의 World Settings에서 `DefaultGameplayExperience`를 지정합니다. `Activate Ter UI` Action은 String Table 및 Policy/RootLayout 준비 후 `InitialWidgets`를 순서대로 Push합니다: `WBP_TerUIFrontEndScreen` → `Ter.UI.Layer.HUD`, `WBP_MainMenu` → `Ter.UI.Layer.Menu`. 옵션은 메인 메뉴의 자식 오버레이가 아니라 같은 Menu 스택에 Push되고, Back/닫기로 Pop되어 기존 메뉴가 재활성화됩니다. Level Blueprint에서 직접 Create Widget/Add to Viewport하지 않습니다.
 
-`L_MainMenu`는 `BP_MainMeunGameMod` → `B_MainMenuExperience`의 `Activate Ter UI` Action으로 실제 `BP_TerDefaultPolicy`, RootLayout, HUD와 메인 메뉴를 활성화합니다. START는 `DA_MainExperienceTravel`을 통해 `Matrix_XI_Demo_P`를 `B_MainExperience`와 함께 엽니다. UI 단독 검증은 위 테스트 맵을 직접 열고 PIE로 실행하세요.
+`L_MainMenu`는 `BP_MainMeunGameMod` → `B_MainMenuExperience`의 `Activate Ter UI` Action으로 실제 `BP_TerDefaultPolicy`, RootLayout, HUD와 메인 메뉴를 활성화합니다. START는 `DA_MainExperienceTravel`을 통해 `Matrix_XI_Demo_P_Baked`를 `B_MainExperience`와 함께 엽니다. 목적지는 Asset Manager의 Map 목록과 Packaging의 MapsToCook에 명시적으로 등록합니다. UI 단독 검증은 위 테스트 맵을 직접 열고 PIE로 실행하세요.
 
 참조 이미지의 중앙 타이틀·하단 메뉴 스트립, 설정 화면의 상단 탭·중앙 목록/상세 분할·하단 작업 바를 UMG Designer에서 편집할 수 있게 구성했습니다. 배경은 별도 외부 이미지 없이 UMG 색면과 실루엣으로 구성합니다.
 
