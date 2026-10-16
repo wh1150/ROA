@@ -6,7 +6,7 @@
 
 #include "TerPSOPrecacheSubsystem.generated.h"
 
-/** Stores completion of the one-time process-wide runtime PSO precache gate. */
+/** Records initial PSO preparation in this GameInstance; each Experience still waits for its own work. */
 UCLASS()
 class TERGAME_API UTerPSOPrecacheSubsystem : public UGameInstanceSubsystem
 {

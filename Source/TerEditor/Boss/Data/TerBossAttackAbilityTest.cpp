@@ -26,6 +26,31 @@
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBossAttackAbilityTest, "Ter.Boss.MontageExecution",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBossDashPreparationTest, "Ter.Boss.Dash.NoPreparation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FBossDashPreparationTest::RunTest(const FString& Parameters)
+{
+	UAnimMontage* Montage = NewObject<UAnimMontage>();
+	for (UClass* Parent : { UBossAttackAbility::StaticClass(), UBossDashAttackAbility::StaticClass() })
+	{
+		UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(Parent, GetTransientPackage(),
+			MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), TEXT("BossPreparationPolicyTest")), BPTYPE_Normal);
+		UBossAttackAbility* Ability = Blueprint->GeneratedClass->GetDefaultObject<UBossAttackAbility>();
+		const bool bExpected = Parent == UBossAttackAbility::StaticClass();
+		Ability->PreparationMontage = Montage;
+		TestEqual(TEXT("Only non-Dash abilities accept legacy preparation"), Ability->CanPrepareAtDistance(200.0f), bExpected);
+		Ability->PreparationMontage = nullptr;
+		FBossPrepareOption Option;
+		Option.Montage = Montage;
+		Option.Move = EBossPrepareMove::BackLeap;
+		Option.TargetDistance = 1600.0f;
+		Ability->PrepareOptions.Add(Option);
+		TestEqual(TEXT("Only non-Dash abilities accept authored preparation leaps"), Ability->CanPrepareAtDistance(200.0f), bExpected);
+	}
+	return true;
+}
+
 class FWaitForBossMontage : public IAutomationLatentCommand
 {
 public:
@@ -38,6 +63,7 @@ public:
 		Test->TestFalse(TEXT("Montage completion ends the whole pattern"), Boss->IsPatternActive());
 		Test->TestFalse(TEXT("Normal completion is not cancellation"), Boss->WasLastPatternCancelled());
 		Test->TestFalse(TEXT("Completion clears tracking"), Boss->IsTrackingAttackTarget());
+		Test->TestEqual(TEXT("Completion removes pattern hyper armor"), Boss->PoiseComponent->GetEffectiveHyperArmorMultiplier(false), 1.0f);
 		World->EndPlay(EEndPlayReason::Quit);
 		GEngine->DestroyWorldContext(World);
 		World->DestroyWorld(false);
@@ -149,6 +175,7 @@ bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 	}
 	UBossAttackAbility* Ability = Cast<UBossAttackAbility>(ASC->FindAbilitySpecFromHandle(Handle)->GetPrimaryInstance());
 	TestTrue(TEXT("Montage starts in windup"), Ability->AttackPhase == EBossAttackPhase::Windup);
+	TestEqual(TEXT("Windup has pattern hyper armor"), Boss->PoiseComponent->GetEffectiveHyperArmorMultiplier(false), Ability->PatternHyperArmorMultiplier);
 	TestTrue(TEXT("Attacks refresh offscreen bones for socket traces"),
 		Boss->GetMesh()->VisibilityBasedAnimTickOption == EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones);
 	const auto Send = [ASC](FGameplayTag Tag)
@@ -214,7 +241,12 @@ bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Recovery cannot reopen tracking"), Boss->IsTrackingAttackTarget());
 	TestFalse(TEXT("Recovery clears movement source"), Movement->HasRootMotionSources());
 	TestTrue(TEXT("Recovery stops numerical movement"), Movement->Velocity.Size2D() < 1.0f);
+	TestEqual(TEXT("Recovery retains pattern hyper armor"), Boss->PoiseComponent->GetEffectiveHyperArmorMultiplier(false), Ability->PatternHyperArmorMultiplier);
+	const FTerHyperArmorHandle OtherArmor = Boss->PoiseComponent->AddAttackHyperArmor(0.75f);
 	ASC->CancelAbilityHandle(Handle);
+	TestEqual(TEXT("Cancellation preserves another owner's hyper armor"), Boss->PoiseComponent->GetEffectiveHyperArmorMultiplier(false), 0.75f);
+	Boss->PoiseComponent->RemoveAttackHyperArmor(OtherArmor);
+	TestEqual(TEXT("Cancellation leaves no pattern hyper armor"), Boss->PoiseComponent->GetEffectiveHyperArmorMultiplier(false), 1.0f);
 	TestEqual(TEXT("Cancellation restores rotation policy"), Movement->bOrientRotationToMovement, bOriginalOrient);
 	TestFalse(TEXT("Cancellation clears owned attacking tag"), ASC->HasMatchingGameplayTag(BossGameplayTags::State_Attacking));
 	TestTrue(TEXT("Attack reactivates for interruption of live combat windows"), Boss->ActivatePattern(Pattern, Handle));
@@ -262,20 +294,8 @@ bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 	Ability->PreparationMovementSpeed = 200.0f;
 	// Selector에서 준비 가능 여부를 읽는 CDO에도 동일한 준비 설정을 지정한다.
 	Defaults->PreparationMontage = Montage;
-	TestTrue(TEXT("Preparation permits a too-close candidate"), Boss->PatternSelector->IsPatternAvailable(Pattern, 200.0f));
-	TestTrue(TEXT("Too-close pattern starts its preparation"), Boss->ActivatePattern(Pattern, Handle));
-	TestTrue(TEXT("Preparation owns a separate montage phase"), Ability->AttackPhase == EBossAttackPhase::Preparation);
-	TestFalse(TEXT("Preparation montage does not grant attack trace permission"), StartTrace());
-	Send(BossGameplayTags::Event_GuardableWindow_Begin);
-	Send(BossGameplayTags::Event_AttackWindow_Begin);
-	TestFalse(TEXT("Preparation cannot open a guardable window"), Ability->bGuardableWindowOpen);
-	TestTrue(TEXT("Attack Begin cannot replace the preparation phase"), Ability->AttackPhase == EBossAttackPhase::Preparation);
-	Send(BossGameplayTags::Event_Movement_Begin);
-	Movement->TickComponent(0.1f, LEVELTICK_All, nullptr);
-	TestTrue(TEXT("Preparation can step backward"), Movement->Velocity.X < -150.0f);
-	ASC->CancelAbilityHandle(Handle);
-	Movement->TickComponent(0.1f, LEVELTICK_All, nullptr);
-	TestFalse(TEXT("Cancellation removes preparation movement"), Movement->HasRootMotionSources());
+	TestFalse(TEXT("Dash cannot use preparation to bypass its hard minimum range"), Boss->PatternSelector->IsPatternAvailable(Pattern, 200.0f));
+	TestFalse(TEXT("Dash ignores instance preparation settings"), Ability->CanPrepareAtDistance(200.0f));
 
 	Pattern->HardMinDistance = 0.0f;
 	Ability->PreparationMontage = nullptr;

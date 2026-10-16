@@ -2,6 +2,7 @@
 
 #include "AbilitySystem/TerGameplayAbility.h"
 #include "Boss/TerBossPrepareMovement.h"
+#include "Combat/Component/TerPoiseComponent.h"
 #include "TerBossAttackAbility.generated.h"
 
 class UAnimMontage;
@@ -31,6 +32,10 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
 	TObjectPtr<UAnimMontage> AttackMontage;
+
+	// 준비부터 후딜까지 받는 강인도 피해 배율. 1은 감소 없음, 0은 강인도 피해 차단.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Combat", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float PatternHyperArmorMultiplier = 0.5f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
 	bool bTrackDuringWindup = true;
@@ -125,6 +130,7 @@ public:
 	void OnAttackFinished(bool bWasCancelled);
 
 protected:
+	virtual bool UsesPreparation() const { return true; }
 	virtual bool CanAttackFrom(const ABossBaseCharacter* Boss, const AActor* Target, const UBossPatternData* Pattern,
 		const FVector& Start) const;
 	void FailSpatialMovement(const TCHAR* Reason);
@@ -139,6 +145,9 @@ protected:
 	virtual UAnimMontage* SelectAttackMontage(float TargetAngle) const;
 
 private:
+	TWeakObjectPtr<UTerPoiseComponent> PatternHyperArmorComponent;
+	FTerHyperArmorHandle PatternHyperArmorHandle;
+
 	UFUNCTION()
 	void HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded);
 

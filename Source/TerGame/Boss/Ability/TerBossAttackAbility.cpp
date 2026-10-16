@@ -57,6 +57,11 @@ void UBossAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
+	if (Boss->PoiseComponent)
+	{
+		PatternHyperArmorComponent = Boss->PoiseComponent;
+		PatternHyperArmorHandle = Boss->PoiseComponent->AddAttackHyperArmor(PatternHyperArmorMultiplier);
+	}
 	bGuardableWindowOpen = false;
 	bWindupApproachFinished = false;
 	WindupApproachTravelled = 0.0f;
@@ -156,7 +161,7 @@ bool UBossAttackAbility::BuildMovementPlan(const ABossBaseCharacter* Boss, const
 		OutPlan.Landing = OutPlan.Start;
 		if (CanAttackFrom(Boss, Target, Pattern, OutPlan.Start))
 		{
-			OutPlan.bLegacyPreparation = PreparationMontage && Offset.Size2D() <= PreparationMaxTargetDistance
+			OutPlan.bLegacyPreparation = UsesPreparation() && PreparationMontage && Offset.Size2D() <= PreparationMaxTargetDistance
 				&& BossMovementSafety::MontagePath(Boss, PreparationMontage, OutPlan.Start, Boss->GetActorQuat())
 				&& BossMovementSafety::GroundPath(Boss, OutPlan.Start, OutPlan.Start
 					+ Boss->GetActorRotation().RotateVector(PreparationMovementDirection).GetSafeNormal2D()
@@ -243,7 +248,7 @@ void UBossAttackAbility::UpdateMovementSafety(float DeltaSeconds)
 
 bool UBossAttackAbility::CanPrepareAtDistance(float Distance) const
 {
-	return FindPrepareOption(Distance) || (PreparationMontage && Distance <= PreparationMaxTargetDistance);
+	return UsesPreparation() && (FindPrepareOption(Distance) || (PreparationMontage && Distance <= PreparationMaxTargetDistance));
 }
 
 bool UBossAttackAbility::CanWindupApproachAtDistance(const UBossPatternData* Pattern, float Distance) const
@@ -309,6 +314,7 @@ void UBossAttackAbility::StopWindupApproach()
 
 const FBossPrepareOption* UBossAttackAbility::FindPrepareOption(float Distance) const
 {
+	if (!UsesPreparation()) { return nullptr; }
 	for (const FBossPrepareOption& Option : PrepareOptions)
 	{
 		const float MoveDistance = BossPrepareMovement::IsBackward(Option.Move)
@@ -659,6 +665,12 @@ void UBossAttackAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 		return;
 	}
 	bEndingAttack = true;
+	if (UTerPoiseComponent* Poise = PatternHyperArmorComponent.Get())
+	{
+		Poise->RemoveAttackHyperArmor(PatternHyperArmorHandle);
+	}
+	PatternHyperArmorComponent.Reset();
+	PatternHyperArmorHandle = FTerHyperArmorHandle();
 	StopWindupApproach();
 	if (bGroundRootMotionBlocked)
 	{

@@ -35,12 +35,17 @@ bool FTerPlayerHealthViewModelTest::RunTest(const FString& Parameters)
     UTerPlayerAbilitySystemComponent* ASC = State->GetTerAbilitySystemComponent();
     ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetMaxHealthAttribute(), 200.0f);
     ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetHealthAttribute(), 150.0f);
+    ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute(), 80.0f);
+    ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), 60.0f);
     TStrongObjectPtr<UTerPlayerHealthViewModel> Model(NewObject<UTerPlayerHealthViewModel>());
     TestFalse(TEXT("Null owner is rejected"), Model->StartListening(nullptr));
     TestTrue(TEXT("Owner subscribes"), Model->StartListening(Controller));
     TestEqual(TEXT("Late HUD receives current HP through request"), Model->HP, 150.0f);
     TestEqual(TEXT("Snapshot contains MaxHP"), Model->MaxHP, 200.0f);
     TestEqual(TEXT("Snapshot calculates HPPercent"), Model->HPPercent, 0.75f);
+    TestEqual(TEXT("Late HUD receives current armor"), Model->RegenerativeArmor, 60.0f);
+    TestEqual(TEXT("Snapshot contains max armor"), Model->MaxRegenerativeArmor, 80.0f);
+    TestEqual(TEXT("Snapshot calculates armor ratio"), Model->RegenerativeArmorPercent, 0.75f);
 
     int32 Notifications = 0;
     Model->AddFieldValueChangedDelegate(
@@ -62,12 +67,38 @@ bool FTerPlayerHealthViewModelTest::RunTest(const FString& Parameters)
         UTerPlayerAttributeSet::GetHealthAttribute(), 10.0f);
     TestEqual(TEXT("Other player health is ignored"), Model->HP, 50.0f);
 
+    int32 ArmorNotifications = 0;
+    Model->AddFieldValueChangedDelegate(
+        UTerPlayerHealthViewModel::FFieldNotificationClassDescriptor::RegenerativeArmorPercent,
+        INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateLambda(
+            [&ArmorNotifications](UObject*, UE::FieldNotification::FFieldId)
+            {
+                ++ArmorNotifications;
+            }));
+    ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), 20.0f);
+    TestEqual(TEXT("Armor damage reaches router and model"), Model->RegenerativeArmorPercent, 0.25f);
+    TestEqual(TEXT("Armor ratio notifies material bindings"), ArmorNotifications, 1);
+    ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), 40.0f);
+    TestEqual(TEXT("Armor recovery reaches model"), Model->RegenerativeArmor, 40.0f);
+    ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute(), 160.0f);
+    TestEqual(TEXT("Max armor updates ratio"), Model->RegenerativeArmorPercent, 0.25f);
+    OtherState->GetTerAbilitySystemComponent()->SetNumericAttributeBase(
+        UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), 10.0f);
+    TestEqual(TEXT("Other player armor is ignored"), Model->RegenerativeArmor, 40.0f);
+    ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute(), 0.0f);
+    TestEqual(TEXT("Zero armor capacity gives zero ratio"), Model->RegenerativeArmorPercent, 0.0f);
+
     Model->StopListening();
     ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetHealthAttribute(), 25.0f);
     TestEqual(TEXT("Stopped HUD remains reset"), Model->HP, 0.0f);
+    ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute(), 100.0f);
+    ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), 30.0f);
+    TestEqual(TEXT("Stopped HUD ignores armor"), Model->RegenerativeArmor, 0.0f);
     TestTrue(TEXT("HUD can subscribe again"), Model->StartListening(Controller));
     TestEqual(TEXT("Restart requests latest HP"), Model->HP, 25.0f);
     TestEqual(TEXT("Restart restores latest ratio"), Model->HPPercent, 0.25f);
+    TestEqual(TEXT("Restart requests latest armor"), Model->RegenerativeArmor, 30.0f);
+    TestEqual(TEXT("Restart restores latest armor ratio"), Model->RegenerativeArmorPercent, 0.3f);
     Model->StopListening();
     State->StopHealthMessages();
     OtherState->StopHealthMessages();

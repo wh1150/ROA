@@ -61,5 +61,7 @@ struct TERGAME_API FBossPatternBalanceTableRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", SheetOptional)) float ChasingMaxDistance = 300.0f;
 	// 타격 사이 추적 구간마다 접근을 다시 연다(GA의 bWindupApproachEveryWindow).
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(SheetOptional)) bool WindupApproachEveryWindow = false;
+	// 패턴 전체 강인도 피해 배율. 열을 생략하면 GA의 기존 설정을 보존한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", ClampMax="1", SheetOptional)) float HyperArmorMultiplier = 0.5f;
 
 };

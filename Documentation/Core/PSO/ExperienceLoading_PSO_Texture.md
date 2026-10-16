@@ -59,12 +59,15 @@ EXPERIENCE:   Niagara warmup system NS_Slash_PowerUp_Burst_01
 EXPERIENCE: Niagara warmup finished in 0.51 seconds (0 of 5 systems not ready).
 ```
 
-## 3. PSO 프리캐시 대기 (기존 구조)
-
-이번 작업에서 로직을 변경하지 않았습니다. 참고용 요약입니다.
+## 3. PSO 프리캐시 대기
 
 - `BeginExperiencePSOPhase`: Experience의 `PSOUsageMask`가 0보다 크면 `FShaderPipelineCache::SetGameUsageMaskWithComparison`으로 프로파일을 선택하고, 아니면 런타임 PSO 프리캐싱만 사용합니다(`Runtime PSO precaching enabled without a GameUsageMask.` 로그). 배치 모드는 `Fast`로 전환합니다.
-- `BeginExperiencePSOPrecacheWait`: `FShaderPipelineCache::NumPrecompilesRemaining()`이 0이 될 때까지 폴링합니다. 게임 인스턴스당 최초 1회 완료되면 `UTerPSOPrecacheSubsystem`에 기록하여 이후 Experience에서는 건너뜁니다.
+- 모든 Experience에서 대기합니다. `UTerPSOPrecacheSubsystem`의 최초 완료 기록은 이후 대기를 생략하는 조건으로 사용하지 않습니다.
+- UE 5.8의 `FShaderPipelineCache::NumPrecompilesRemaining()`은 번들 캐시와 런타임 프리캐시 요청을 함께 포함합니다. `PSOUsageMask=0`도 런타임 요청을 비활성화하지 않습니다.
+- 현재 월드에 등록된 `UPrimitiveComponent::IsPSOPrecaching()`도 확인합니다. 기본 `ProxyCreationStrategy=1`에서 이 상태는 백그라운드 Material PSO 수집과 후속 컴파일 이벤트를 포함하므로, RHI 요청 큐가 아직 0이어도 완료로 통과하지 않습니다.
+- 큐와 컴포넌트 작업이 모두 없고 마지막 작업 관측 이후 최소 3프레임이 지나야 통과합니다. 이미 캐시된 콘텐츠도 완료할 수 있도록 큐가 반드시 양수가 되어야 한다는 조건은 두지 않습니다.
+- `PSO wait Ready` 로그는 현재 관측한 작업의 완료입니다. 이후 생성될 플레이어 컴포넌트나 아직 로드되지 않은 콘텐츠의 준비를 보장하지 않습니다. 렌더 전용 준비 경로는 후속 작업입니다.
+- 대기 로그에는 Experience ID, 에디터 여부, 런타임 프리캐시 활성 여부, 잔여 작업과 최대 큐 크기를 남깁니다. 패키지에서 validation이 활성화된 경우 gate 시점의 누적 Full PSO Hit/Miss/TooLate/Untracked도 기록합니다.
 - 완료 후 배치 모드를 `Background`로 되돌리고 텍스처 스트리밍 대기로 넘어갑니다.
 
 ## 4. 텍스처 스트리밍 대기 (신규)
@@ -93,8 +96,42 @@ EXPERIENCE: Niagara warmup finished in 0.51 seconds (0 of 5 systems not ready).
 ### 로그
 
 ```text
-EXPERIENCE: Texture streaming wait finished in 1.07 seconds (1 requests in flight, 0 textures compiling, stalled).
+EXPERIENCE: Texture streaming wait Stalled in 1.07 seconds (1 requests in flight, 0 textures compiling).
 ```
+
+로그의 `Ready`는 현재 대기 작업량 0, `Stalled`는 정체 조건으로 탈출, `Timeout`은 제한 시간으로 탈출한 결과입니다. 정체/타임아웃도 기존 흐름처럼 로딩을 계속 진행합니다. 목표 mip 확인과 Texture residency 유지 정책은 아직 변경하지 않았습니다.
+
+## 2026-10-16: 1~3단계 검증 범위
+
+- `Ultra_Dynamic_Weather`의 `Static Properties - Rendering Cvars` 함수가 `fx.Niagara.Emitter.ComputePSOPrecacheMode=0`을 UDS의 `Apply Console Variable with Check`로 전달하는 것을 확인했습니다.
+- UDS Blueprint 기본값의 `Disable Cvar Control` 배열에 위 이름을 추가했습니다. 기존 배열은 비어 있었습니다. 개별 맵 인스턴스에 별도 배열 override가 있으면 해당 값은 따로 확인해야 합니다. 기존 세션에서 이미 변경한 Console 값은 이 설정만으로 복원되지 않습니다.
+- `PSOPrecacheFwd.h`의 `PSO_PRECACHING_VALIDATE`는 에디터에서 비활성화됩니다. Development 패키지에서 `r.PSOPrecache.Validation=2`를 시작 설정으로 적용하고 `stat PSOPrecache`, `r.PSOPrecache.DumpStats`를 사용합니다. DumpStats의 CSV에서 `Full/TooLate`를 확인합니다. 프레임 히치 외에 proxy 지연에 의한 팝인도 관측 대상입니다.
+- 수정 전 보관 패키지(`Saved/PerfBuild/Windows`, 2026-10-15 빌드)로 실행했습니다. Matrix 원본 맵은 패키지에 없어 진입에 실패했고, 포함된 `/Game/Ter/Map/L_Main`에서 초기 로딩을 기록했습니다. 해당 패키지는 현재 작업 트리와 동일한 리비전이 아니므로 현재 Matrix의 전투/스캔 기준 측정으로 사용할 수 없습니다.
+- L_Main 기록: Niagara 8개, 준비 불가 0개, 0.51초. Texture는 1.04초에 요청 1개가 남은 상태로 stalled 종료. 로딩 화면 표시 시간 11.68초. RHI 신규 PSO 로그 중 `PSOPrecacheState: Missed` 54회. 이 54회는 Full PSO validation의 Miss 카운터가 아니며 TooLate 수치도 대체하지 않습니다.
+- 로그: `Saved/Logs/PSO_Baseline_LMain_20261016.log`. 프레임 기록: `Saved/Profiling/PSO_Baseline_LMain_20261016.utrace`. 드라이버 캐시를 지우지 않았고 에디터가 함께 실행 중이었으므로 독립적인 cold-cache 성능 측정이 아닙니다. 수정 전 baseline의 TooLate 카운터와 첫 전투/스캔 측정은 확보하지 못했습니다.
+- 보관 패키지에서 `invalid ShaderMap` 및 `uncooked shader map ID` 오류도 발견했습니다. 이 실행은 초기 로딩 경로 확인용이며 개선율 산출용 정상 기준치로 사용하지 않습니다. 수정된 게임·에디터 Development 빌드는 모두 성공했습니다.
+- 검증 패키지는 `Saved/PSOVerification`에 별도로 생성합니다. 기본 DX12/SM6 경로에 범위를 맞추기 위해 쿠커 명령줄에서만 `-ini:Engine:[/Script/WindowsTargetPlatform.WindowsTargetSettings]:-D3D11TargetedShaderFormats=PCD3D_SM5`를 적용합니다. 프로젝트의 RHI 설정은 변경하지 않습니다.
+- 쿠킹 중 Zen 서비스 실행 실패는 권한 제한 없이 재실행하여 통과했습니다. 이후 `E:/UE/DDC`의 느린 파일 캐시 때문에 종료 단계가 대기하여, 최종 검증용 쿠커에는 엔진 기본 그래프 `-DDC=NoShared`도 적용합니다. 기존 캐시 데이터/영구 설정은 삭제하거나 변경하지 않습니다.
+- 증가분 쿠킹 패키지는 기본 머티리얼 `WorldGridMaterial`의 SM6 셰이더 누락으로 Experience 진입 전 종료했습니다(`Saved/Logs/PSO_Verification_LMain_20261016.log`). 같은 옵션에서 증가분 사용을 해제한 전체 쿠킹·패키징은 성공했고 기본 머티리얼 초기화 실패 없이 Experience 로딩을 완료했습니다.
+
+### 수정 후 패키지 실행 결과
+
+`Saved/Logs/PSO_Verification_FullCook_20261016.log`에서 다음을 확인했습니다. 패키지는 Win64 Development, DX12/SM6, L_Main이며 validation=2를 엔진 시작 설정으로 적용했습니다.
+
+| 항목 | 관측 결과 |
+|---|---|
+| Niagara Compute PSO | `1`, LastSetBy=Constructor |
+| Niagara 워밍업 | 8개, 준비 불가 0개, 0.53초 |
+| PSO 대기 | Editor=false, RuntimeEnabled=true, 17.19초 |
+| 최대 관측 큐 | 4,358개 |
+| PSO 완료 조건 | TotalRemaining=0, RuntimeRemaining=0, PendingComponents=0, QuietFrames=4 |
+| gate 시점 Full PSO 누적 카운터 | Hit=3, Miss=1, TooLate=7, Untracked=0 |
+| Texture 대기 | 1.07초, 요청 1개 남은 Stalled |
+| 프로세스 | 30초 제한 후 정상 종료 |
+
+이 수치는 초기 로딩 gate 시점의 프로세스 누적값이며 첫 전투/스캔 결과나 수정 전후 개선율이 아닙니다. 후속 렌더 전용 준비 경로에서 TooLate와 이후 생성 콘텐츠의 준비 범위를 다뤄야 합니다. `M_Flipbook_Pyro_Base` / `MI_Flipbook_Pyro_Grenade`의 uncooked/invalid shader map 오류는 전체 쿠킹 후에도 남아 있으며 이 작업에서는 해당 머티리얼을 수정하지 않았습니다.
+
+같은 패키지의 재실행(`Saved/Logs/PSO_Verification_Complete_20261016.log`)에서는 PSO 대기 1.07초, 최대 큐 1,672개, QuietFrames=4, Full Hit=10/Miss=1/TooLate=0/Untracked=0을 기록했습니다. Texture는 1.06초, 요청 1개 남은 Stalled였습니다. 드라이버 캐시가 쌓인 별도 프로세스 재실행 결과이며, 같은 GameInstance에서 Experience를 전환한 테스트나 수정 전후 성능 비교를 대신하지 않습니다.
 
 ## 5. Build Texture Streaming
 

@@ -5,6 +5,8 @@
 #include "Engine/TimerHandle.h"
 #include "TerPlayerCombatComponent.generated.h"
 
+class USoundBase;
+
 /** Player guard entry, dodge invulnerability, defensive slow motion, and regenerative armor recovery. */
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
 class TERGAME_API UTerPlayerCombatComponent : public UTerCombatComponent
@@ -64,6 +66,9 @@ protected:
 	float BrokenArmorRecoveryRatio = 0.25f;
 
 private:
+	UFUNCTION()
+	void HandleHitReactionSound(ETerCombatReaction Reaction, FVector AttackDirection);
+
 	void PlayDefenseCameraEffect(FGameplayTag EffectTag);
 	void OpenDodgeInvulnerabilityWindow();
 	void ScheduleArmorRecovery();
@@ -74,6 +79,7 @@ private:
 
 	bool bRegenerativeArmorBroken = false;
 	bool bDodgeSucceeded = false;
+	TWeakObjectPtr<USoundBase> LastHitSound;
 	FGuid DodgeInvulnerabilityHandle;
 	double DodgeInvulnerabilityEndTime = 0.0;
 	FTimerHandle DodgeInvulnerabilityTimerHandle;

@@ -35,6 +35,18 @@ public:
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Player Health")
     float HPPercent = 0.0f;
 
+    // --- 현재 재생 쉴드. 피해·회복을 포함한 GAS 변경 메시지로 갱신한다.
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Player Health|Regenerative Armor")
+    float RegenerativeArmor = 0.0f;
+
+    // --- 최대 재생 쉴드. 최대값이 0이면 비율도 0이다.
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Player Health|Regenerative Armor")
+    float MaxRegenerativeArmor = 0.0f;
+
+    // --- 현재 / 최대 재생 쉴드의 0~1 비율. 게이지 머티리얼의 Percent에 전달한다.
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Player Health|Regenerative Armor")
+    float RegenerativeArmorPercent = 0.0f;
+
     // --- 기존 HUD의 현재 체력 / 최대 체력 표시용 텍스트.
     UFUNCTION(BlueprintPure, FieldNotify, Category="Player Health")
     FText GetHPText() const;
@@ -44,6 +56,7 @@ protected:
 
 private:
     void SetHealth(float NewHP, float NewMaxHP);
+    void SetRegenerativeArmor(float NewArmor, float NewMaxArmor);
     void HandleHealthChanged(FGameplayTag Channel, const FTerPlayerUIHealthMessage& Message);
 
     TWeakObjectPtr<APlayerController> OwnerController;

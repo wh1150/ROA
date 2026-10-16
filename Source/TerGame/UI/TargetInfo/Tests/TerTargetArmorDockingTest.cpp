@@ -152,9 +152,13 @@ bool FTerTargetArmorDockingTest::RunTest(const FString& Parameters)
         Designed->InfoPanel == Designed->HorizontalLayout);
     TestEqual(TEXT("Text seed survives switching"), Designed->TextLines[0].RevealSeed, Seed);
     TestEqual(TEXT("Text clock survives switching"), Designed->TextRevealElapsed, 0.4f);
-    if (TestEqual(TEXT("BP creates one shield entry"), Designed->ShieldVisuals.Num(), 1))
+    if (TestEqual(TEXT("Native manager creates one BP shield entry"), Designed->ShieldVisuals.Num(), 1))
     {
         TestTrue(TEXT("BP image receives the same shield model"), Designed->ShieldVisuals[0].Model == Shield);
+        TestNotNull(TEXT("Designer brush survives without a texture override"),
+            Designed->ShieldVisuals[0].Image->GetBrush().GetResourceObject());
+        TestTrue(TEXT("Designer icon is configured visible"),
+            Designed->ShieldVisuals[0].Image->GetVisibility() == ESlateVisibility::HitTestInvisible);
         USizeBox* Size = Cast<USizeBox>(Designed->ShieldVisuals[0].Image->GetParent());
         if (TestNotNull(TEXT("Shield size box comes from entry WBP"), Size))
         {
@@ -183,6 +187,36 @@ bool FTerTargetArmorDockingTest::RunTest(const FString& Parameters)
     {
         TestTrue(TEXT("Name changes still reach reconstructed WBP"),
             UpdatedName->FinalText.EqualTo(UpdatedState.DisplayName));
+    }
+    // 실제 BP 엔트리 클래스를 사용해 종류별 생성·파괴·복구·가로 전환을 함께 확인한다.
+    UpdatedState.SpecialArmor = 1;
+    UpdatedState.StrongArmor = 2;
+    UpdatedState.WeakArmor = 3;
+    Designed->ViewModel->SetArmorData(UpdatedState);
+    TestEqual(TEXT("One entry per shield"), Designed->ShieldEntries->GetAllEntries().Num(), 6);
+    TestEqual(TEXT("Every entry binds one model"), Designed->ShieldVisuals.Num(), 6);
+    if (Designed->ShieldVisuals.Num() == 6)
+    {
+        TestTrue(TEXT("Skill type is first"),
+            Designed->ShieldVisuals[0].Model->ArmorType == ETerArmorShieldType::SkillShield);
+        TestTrue(TEXT("Hard type follows skill"),
+            Designed->ShieldVisuals[1].Model->ArmorType == ETerArmorShieldType::HardShield);
+        TestTrue(TEXT("Weak type is last"),
+            Designed->ShieldVisuals[5].Model->ArmorType == ETerArmorShieldType::WeakShield);
+        UImage* BrokenImage = Designed->ShieldVisuals[5].Image;
+        UpdatedState.WeakArmor = 2;
+        Designed->ViewModel->SetArmorData(UpdatedState);
+        TestTrue(TEXT("Breaking updates the bound icon"), Designed->ShieldVisuals[5].Model->bBroken);
+        TestTrue(TEXT("Breaking keeps the icon for dissolve"),
+            Designed->ShieldVisuals[5].Image == BrokenImage);
+        Designed->ViewModel->AdvanceDissolve(1.0f, 0.25f);
+        TestEqual(TEXT("Dissolved icon is removed"), Designed->ShieldEntries->GetAllEntries().Num(), 5);
+        UpdatedState.WeakArmor = 3;
+        Designed->ViewModel->SetArmorData(UpdatedState);
+        TestEqual(TEXT("Restore adds an icon"), Designed->ShieldEntries->GetAllEntries().Num(), 6);
+        Designed->SetCompactLayout(true);
+        TestEqual(TEXT("Horizontal layout receives all icons"),
+            Designed->ShieldEntries->GetAllEntries().Num(), 6);
     }
     Designed->NativeDestruct();
     return true;

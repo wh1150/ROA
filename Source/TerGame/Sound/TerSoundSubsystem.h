@@ -44,6 +44,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sound|SFX")
 	void PlaySFXAtLocationRandomPitch(USoundBase* Sound, FVector Location, float PitchMin = 0.95f, float PitchMax = 1.05f);
 
+	/** 정지 등 후속 제어가 필요한 3D 사운드를 재생하고 컴포넌트를 반환합니다. 종료 시 자동 제거됩니다. */
+	UFUNCTION(BlueprintCallable, Category = "Sound|SFX")
+	UAudioComponent* SpawnSFXAtLocation(USoundBase* Sound, FVector Location, float Volume = 1.0f, float Pitch = 1.0f);
+
 	/** 기존 BGM을 페이드아웃하고 새 BGM을 페이드인합니다. 반복 여부는 사운드 에셋에서 설정합니다. */
 	UFUNCTION(BlueprintCallable, Category = "Sound|BGM")
 	void PlayBGM(USoundBase* Sound, float FadeDuration = 1.0f, float Volume = 1.0f);

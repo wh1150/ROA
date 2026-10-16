@@ -17,8 +17,10 @@
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
+#include "Player/Data/TerCharacterSoundData.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
+#include "Sound/TerSoundSubsystem.h"
 #include "System/TerUtilLibrary.h"
 #include "TimerManager.h"
 #include "TransformMotion/TerPresentationActor.h"
@@ -480,6 +482,14 @@ void UTerGameplayAbility_Guard::HandleCombatReaction(const ETerCombatReaction Re
 	ApplyGuardImpact(Reaction == ETerCombatReaction::PerfectGuard, AttackDirection);
 
 	AActor* Avatar = GetAvatarActorFromActorInfo();
+	const ATerCharacter* Character = Cast<ATerCharacter>(Avatar);
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character && Character->SoundData)
+	{
+		const FTerCharacterRandomSoundSettings& Settings = Reaction == ETerCombatReaction::PerfectGuard
+			? Character->SoundData->PerfectGuard : Character->SoundData->GuardHit;
+		Sound->PlaySFXAtLocation(Settings.Sound.Get(), Character->GetActorLocation(),
+			FRotator::ZeroRotator, Settings.Volume, Settings.GetRandomPitch());
+	}
 	const UTerWeaponPresentationComponent* Presentation = Avatar
 		? Avatar->FindComponentByClass<UTerWeaponPresentationComponent>()
 		: nullptr;

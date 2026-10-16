@@ -108,7 +108,7 @@ bool FTerFrontEndAssets::RunTest(const FString&)
 	if (const UTerUserFacingExperienceDefinition* StartExperience = MainDefaults->StartExperience.Get())
 	{
 		TestEqual(TEXT("Start map is Matrix XI demo"), StartExperience->MapID.ToString(),
-			FString(TEXT("Map:/Game/Reconstruction/Maps/Art/BG/Demo/Matrix_XI_Demo_P")));
+			FString(TEXT("Map:/Game/Reconstruction/Maps/Art/BG/Demo_Baked/Matrix_XI_Demo_P_Baked")));
 		TestEqual(TEXT("Start Experience is gameplay Experience"), StartExperience->ExperienceID.ToString(),
 			FString(TEXT("TerExperienceDefinition:B_MainExperience")));
 	}

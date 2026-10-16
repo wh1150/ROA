@@ -6,17 +6,6 @@
 #include "StaticMeshResources.h"
 #endif
 
-namespace
-{
-	float EvaluateCurve(const UCurveFloat* Curve, float Alpha)
-	{
-		Alpha = FMath::Clamp(Alpha, 0.f, 1.f);
-		if (Alpha == 0.f || Alpha == 1.f) { return Alpha; }
-		return Curve ? FMath::Clamp(Curve->GetFloatValue(Alpha), 0.f, 1.f)
-			: 1.f - FMath::Square(1.f - Alpha);
-	}
-}
-
 float UTerFluidInteractionProfile::GetExpansion(float Alpha) const { return EvaluateCurve(ExpansionCurve, Alpha); }
 float UTerFluidInteractionProfile::GetRecovery(float Alpha) const { return EvaluateCurve(RecoveryCurve, Alpha); }
 
@@ -86,4 +75,12 @@ bool UTerFluidInteractionProfile::BakeMeshFootprint()
 #else
 	return false;
 #endif
+}
+
+float UTerFluidInteractionProfile::EvaluateCurve(const UCurveFloat* Curve, float Alpha)
+{
+	Alpha = FMath::Clamp(Alpha, 0.f, 1.f);
+	if (Alpha == 0.f || Alpha == 1.f) { return Alpha; }
+	return Curve ? FMath::Clamp(Curve->GetFloatValue(Alpha), 0.f, 1.f)
+		: 1.f - FMath::Square(1.f - Alpha);
 }

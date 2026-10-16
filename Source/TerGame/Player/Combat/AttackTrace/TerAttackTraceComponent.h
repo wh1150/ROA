@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "Combat/Component/TerPoiseComponent.h"
 #include "Engine/HitResult.h"
 #include "TerAttackTraceTypes.h"
 #include "TerAttackTraceComponent.generated.h"
@@ -25,6 +26,8 @@ public:
 	UFUNCTION(BlueprintPure, Category="Combat|Attack Trace")
 	bool IsTracing() const { return bTracing; }
 
+	float GetDamageMultiplier() const { return DamageMultiplier; }
+
 	int32 GetDebugHitCount() const { return DebugHitCount; }
 	// Counted once per actor per update to avoid repeated blade sample reports.
 	int32 GetDebugDuplicateHitCount() const { return DebugDuplicateHitCount; }
@@ -37,9 +40,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Attack Trace")
 	FTerAttackTraceDebugSettings DebugSettings;
 
-	// Only one interval is active. The source keeps other Notify States from updating or ending it.
+	// A new interval replaces the active one. Only its source may update or end it.
 	bool StartTrace(UTerAttackTraceData* InTraceData, UAnimNotifyState* Source = nullptr,
-		const FVector& InBaseOffset = FVector::ZeroVector, const FVector& InTipOffset = FVector::ZeroVector);
+		const FVector& InBaseOffset = FVector::ZeroVector, const FVector& InTipOffset = FVector::ZeroVector,
+		float InDamageMultiplier = 1.0f, float InPoiseMultiplier = 1.0f);
 	void UpdateTrace(UAnimNotifyState* Source = nullptr);
 	void EndTrace(UAnimNotifyState* Source = nullptr);
 
@@ -65,6 +69,9 @@ private:
 	TArray<FVector> PreviousPoints;
 	TSet<TWeakObjectPtr<AActor>> HitActors;
 	TWeakObjectPtr<UAnimNotifyState> ActiveSource;
+	TWeakObjectPtr<UTerPoiseComponent> ActivePoise;
+	FTerHyperArmorHandle PoiseHandle;
+	float DamageMultiplier = 1.0f;
 	FVector BaseOffset = FVector::ZeroVector;
 	FVector TipOffset = FVector::ZeroVector;
 	uint32 TraceRevision = 0;

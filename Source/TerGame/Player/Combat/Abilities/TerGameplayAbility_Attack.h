@@ -3,6 +3,7 @@
 #include "AbilitySystem/TerGameplayAbility.h"
 #include "Engine/HitResult.h"
 #include "Animation/AnimEnums.h"
+#include "Combat/Component/TerPoiseComponent.h"
 #include "Engine/TimerHandle.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
@@ -14,6 +15,7 @@ class UTerAttackMotionData;
 class UAbilityTask_WaitDelay;
 class UAbilityTask_ApplyRootMotionConstantForce;
 class UAnimInstance;
+class UAudioComponent;
 class UTerAnimNotifyState_AttackMovement;
 
 /** Per-hit values resolved from the attack that actually plays. */
@@ -68,6 +70,8 @@ private:
 	void OnCanMove();
 	void CheckMontageEnd();
 	void PlayAttackMontage();
+	void ApplyPoiseMultiplier(float Multiplier);
+	void ClearPoiseMultiplier();
 	void RestoreChargeRootMotion();
 	void BroadcastBurstProgress();
 	void EndBurstCharge(bool bBurstExecuted);
@@ -77,6 +81,9 @@ private:
 
 	UFUNCTION()
 	void OnChargeCompleted();
+
+	void PlayChargeSound(bool bComplete);
+	void StopChargeSound();
 
 	UFUNCTION()
 	void OnChargeReleased(float TimeHeld);
@@ -89,8 +96,11 @@ private:
 
 	TWeakObjectPtr<UTerComboComponent> ActiveCombo;
 	TWeakObjectPtr<UTerAttackTraceComponent> ActiveTrace;
+	TWeakObjectPtr<UTerPoiseComponent> ActivePoise;
+	FTerHyperArmorHandle PoiseHandle;
 	TWeakObjectPtr<const UTerAttackMotionData> ActiveAttackData;
 	TWeakObjectPtr<UAnimInstance> ChargeAnimInstance;
+	TWeakObjectPtr<UAudioComponent> ChargeSoundComponent;
 	TWeakObjectPtr<const UTerAnimNotifyState_AttackMovement> ActiveMovementWindow;
 	TWeakObjectPtr<UAnimInstance> MovementAnimInstance;
 	TEnumAsByte<ERootMotionMode::Type> PreviousMovementRootMotionMode = ERootMotionMode::NoRootMotionExtraction;

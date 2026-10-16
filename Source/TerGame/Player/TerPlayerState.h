@@ -124,5 +124,7 @@ private:
 
     FDelegateHandle HealthChangedHandle;
     FDelegateHandle MaxHealthChangedHandle;
+    FDelegateHandle RegenerativeArmorChangedHandle;
+    FDelegateHandle MaxRegenerativeArmorChangedHandle;
     FGameplayMessageListenerHandle HealthRequestHandle;
 };

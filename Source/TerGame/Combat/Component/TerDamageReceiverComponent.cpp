@@ -165,6 +165,7 @@ void UTerDamageReceiverComponent::NotifyCombatResolved(
 	const FTerCombatHitData& CombatHitData,
 	const FTerDamageResolution& Resolution) const
 {
+	OnCombatResolved.Broadcast(EffectContext, CombatHitData, Resolution);
 	if (UTerCombatComponent* Combat = CombatComponent.Get())
 	{
 		Combat->HandleDamageResolved(EffectContext, CombatHitData, Resolution);
