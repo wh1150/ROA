@@ -158,6 +158,35 @@ bool FBossBalanceParserTest::RunTest(const FString& Parameters)
 	FKismetEditorUtilities::CompileBlueprint(AbilityBlueprint);
 	First->AbilityClass = AbilityBlueprint->GeneratedClass;
 	UBossAttackAbility* Ability = CastChecked<UBossAttackAbility>(First->AbilityClass->GetDefaultObject());
+	FString HyperArmorHeaders = Headers;
+	HyperArmorHeaders.ReplaceInline(TEXT("\"CooldownTime\""), TEXT("\"CooldownTime\",\"HyperArmorMultiplier\""));
+	FString HyperArmorBasic = Basic;
+	HyperArmorBasic.ReplaceInline(TEXT("\"6\"]"), TEXT("\"6\",\"0.3\"]"));
+	TestTrue(TEXT("Hyper armor column alone updates DT and GA"), Parser->Parse(HyperArmorHeaders + HyperArmorBasic + TEXT("]}"), Result));
+	TestEqual(TEXT("Hyper armor copied to GA"), Ability->PatternHyperArmorMultiplier, 0.3f);
+	TestEqual(TEXT("Hyper armor stored in DT"), PatternTable->FindRow<FBossPatternBalanceTableRow>(TEXT("Basic01"), TEXT("Test"))->HyperArmorMultiplier, 0.3f);
+	FKismetEditorUtilities::CompileBlueprint(AbilityBlueprint);
+	Ability = CastChecked<UBossAttackAbility>(First->AbilityClass->GetDefaultObject());
+	TestEqual(TEXT("Hyper armor survives Blueprint compile"), Ability->PatternHyperArmorMultiplier, 0.3f);
+	TestTrue(TEXT("Old sheet without hyper armor still imports"), Parser->Parse(Headers + Basic + TEXT("]}"), Result));
+	TestEqual(TEXT("Missing hyper armor column preserves GA"), Ability->PatternHyperArmorMultiplier, 0.3f);
+	for (const FString& Value : { TEXT("0"), TEXT("1") })
+	{
+		FString BoundaryRow = HyperArmorBasic;
+		BoundaryRow.ReplaceInline(TEXT("\"0.3\"]"), *FString::Printf(TEXT("\"%s\"]"), *Value));
+		TestTrue(TEXT("Hyper armor accepts zero and one"), Parser->Parse(HyperArmorHeaders + BoundaryRow + TEXT("]}"), Result));
+		TestEqual(TEXT("Boundary hyper armor copied to GA"), Ability->PatternHyperArmorMultiplier, FCString::Atof(*Value));
+	}
+	for (const FString& Value : { TEXT("-0.1"), TEXT("1.1"), TEXT("nan"), TEXT("") })
+	{
+		FString InvalidRow = HyperArmorBasic;
+		InvalidRow.ReplaceInline(TEXT("\"0.3\"]"), *FString::Printf(TEXT("\"%s\"]"), *Value));
+		if (Value.IsEmpty()) { AddExpectedError(TEXT("필수 셀이 비어 있습니다:"), EAutomationExpectedErrorFlags::Contains, 1); }
+		AddExpectedError(TEXT("값의 타입 또는 허용 범위가 잘못되었습니다."), EAutomationExpectedErrorFlags::Contains, 1);
+		TestFalse(TEXT("Invalid hyper armor rejects import"), Parser->Parse(HyperArmorHeaders + InvalidRow + TEXT("]}"), Result));
+		TestEqual(TEXT("Invalid hyper armor preserves GA"), Ability->PatternHyperArmorMultiplier, 1.0f);
+		TestEqual(TEXT("Invalid hyper armor preserves DT"), PatternTable->FindRow<FBossPatternBalanceTableRow>(TEXT("Basic01"), TEXT("Test"))->HyperArmorMultiplier, 1.0f);
+	}
 	FString TrackingHeaders = Headers;
 	TrackingHeaders.ReplaceInline(TEXT("\"CooldownTime\""), TEXT("\"CooldownTime\",\"TrackingTurnSpeed\",\"TrackingMaxAngle\""));
 	FString TrackingBasic = Basic;

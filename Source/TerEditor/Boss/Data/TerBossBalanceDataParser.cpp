@@ -148,8 +148,9 @@ bool UBossPatternBalanceDataParser::OnParseComplete(FString& OutError)
 	const bool bImportChasingStop = GetHeaders().Contains(TEXT("ChasingStopDistance"));
 	const bool bImportChasingMax = GetHeaders().Contains(TEXT("ChasingMaxDistance"));
 	const bool bImportEveryWindow = GetHeaders().Contains(TEXT("WindupApproachEveryWindow"));
+	const bool bImportHyperArmor = GetHeaders().Contains(TEXT("HyperArmorMultiplier"));
 	const bool bImportAbility = bImportTrackingSpeed || bImportTrackingAngle || bImportChasingSpeed || bImportChasingStop || bImportChasingMax
-		|| bImportEveryWindow;
+		|| bImportEveryWindow || bImportHyperArmor;
 	for (const UBossPatternData* Pattern : TargetPatterns)
 	{
 		if (!IsValid(Pattern) || Pattern->GetPackage() == GetTransientPackage()
@@ -172,7 +173,7 @@ bool UBossPatternBalanceDataParser::OnParseComplete(FString& OutError)
 			if (!AbilityClass || !AbilityClass->IsChildOf(UBossAttackAbility::StaticClass()) || !IsValid(Blueprint)
 				|| Blueprint->GetPackage() == GetTransientPackage() || Blueprint->HasAnyFlags(RF_Transient))
 			{
-				OutError = FString::Printf(TEXT("추적/접근 수치를 적용할 저장 가능한 BossAttackAbility Blueprint를 연결하세요: %s"), *Pattern->GetName());
+				OutError = FString::Printf(TEXT("공격 설정을 적용할 저장 가능한 BossAttackAbility Blueprint를 연결하세요: %s"), *Pattern->GetName());
 				return false;
 			}
 		}
@@ -215,6 +216,7 @@ bool UBossPatternBalanceDataParser::OnParseComplete(FString& OutError)
 			if (bImportChasingStop) { Ability->WindupApproachStopDistance = Row.ChasingStopDistance; }
 			if (bImportChasingMax) { Ability->WindupApproachMaxDistance = Row.ChasingMaxDistance; }
 			if (bImportEveryWindow) { Ability->bWindupApproachEveryWindow = Row.WindupApproachEveryWindow; }
+			if (bImportHyperArmor) { Ability->PatternHyperArmorMultiplier = Row.HyperArmorMultiplier; }
 			Ability->PostEditChange();
 			Blueprint->MarkPackageDirty();
 		}
