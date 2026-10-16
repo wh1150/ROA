@@ -176,7 +176,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Weapon Presentation|Transition")
 	FTerTransformTransitionSettings TransitionSettings;
 
-	/** Optional path override. When unset, each transition component uses its built-in Linear strategy. */
+	/** Path of the move to a new hand socket. When unset, the weapon snaps to the new socket. */
 	UPROPERTY(EditAnywhere, Instanced, BlueprintReadWrite, Category="Weapon Presentation|Transition")
 	TObjectPtr<UTerTransformTransitionStrategy> TransitionStrategy;
 

@@ -512,17 +512,21 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 	bool bTransformDriven = false;
 	if (bHandSocketChange)
 	{
-		int32 TransitionRevision = INDEX_NONE;
-		bTransformDriven = TransitionComponent->BeginTransitionToComponent(
-			TransitionTargetComponent,
-			TransitionTargetSocketName,
-			TransitionTargetRelativeTransform,
-			TransitionSettings,
-			TransitionRevision,
-			TransitionStrategy);
-		if (!bTransformDriven)
+		// Without a strategy the weapon simply snaps to the new socket.
+		if (TransitionStrategy)
 		{
-			UE_LOG(LogTer, Warning, TEXT("Equipment presentation on '%s' could not begin its hand socket transition; snapping to the target."), *GetNameSafe(Owner));
+			int32 TransitionRevision = INDEX_NONE;
+			bTransformDriven = TransitionComponent->BeginTransitionToComponent(
+				TransitionTargetComponent,
+				TransitionTargetSocketName,
+				TransitionTargetRelativeTransform,
+				TransitionSettings,
+				TransitionRevision,
+				TransitionStrategy);
+			if (!bTransformDriven)
+			{
+				UE_LOG(LogTer, Warning, TEXT("Equipment presentation on '%s' could not begin its hand socket transition; snapping to the target."), *GetNameSafe(Owner));
+			}
 		}
 	}
 	else if (!bSnapToTarget)
