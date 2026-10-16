@@ -6,7 +6,7 @@
 class APlayerController;
 class ATerPlayerState;
 
-// --- GAS 체력의 현재 스냅샷. PlayerState로 수신 HUD의 소유 플레이어를 구분한다.
+// --- GAS 체력·재생 쉴드 스냅샷. PlayerState로 수신 HUD의 소유 플레이어를 구분한다.
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerPlayerUIHealthMessage
 {
@@ -20,6 +20,14 @@ struct TERGAME_API FTerPlayerUIHealthMessage
 
     UPROPERTY(BlueprintReadOnly, Category="Ter|Player|UI")
     float MaxHP = 1.0f;
+
+    // --- 현재 재생 쉴드. 피해와 회복 모두 같은 스냅샷에 반영한다.
+    UPROPERTY(BlueprintReadOnly, Category="Ter|Player|UI")
+    float RegenerativeArmor = 0.0f;
+
+    // --- 최대 재생 쉴드. 0이면 재생 쉴드 용량이 없는 상태다.
+    UPROPERTY(BlueprintReadOnly, Category="Ter|Player|UI")
+    float MaxRegenerativeArmor = 0.0f;
 };
 
 // --- 늦게 생성된 HUD가 변경 이벤트를 기다리지 않고 현재 체력을 요청한다.

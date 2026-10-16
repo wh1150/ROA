@@ -32,3 +32,17 @@ PlayerStateWidget은 CreateInstance MVVM을 소유하고 Construct/Destruct에�
 실제 PlayerState ASC 변경 → 메시지 → 모델 알림, 늦은 구독의 초기 스냅샷, MaxHP 단독 변경,
 다른 플레이어 메시지 제외, 중복 Start, Stop/재시작을 자동화로 확인한다.
 실제 HUD에서는 GAS 수치와 HPPercent/ProgressBar.Percent, 표시 텍스트를 비교한다.
+# 재생 쉴드 확장 (2026-10-16)
+
+기존 FTerPlayerUIHealthMessage에 RegenerativeArmor/MaxRegenerativeArmor를 추가한다.
+PlayerState가 네 개 GAS 속성(HP/MaxHP/재생 쉴드/최대 재생 쉴드)을 구독하고 같은
+UI_Health_Changed 스냅샷을 발행한다. UI_Health_Request 응답에도 모든 값을 포함한다.
+구독 수명과 발행 방식은 기존 Health 경로를 재사용하며 메시지 태그를 추가하지 않는다.
+
+TerPlayerHealthViewModel은 동일 소유자 메시지에서 세 재생 쉴드 FieldNotify 값을 갱신한다.
+유한값·범위 클램프를 적용하고 최대값이 0이면 비율을 0으로 둔다. StopListening은 초기화한다.
+GAS 피해·회복 구현은 변경하지 않는다. CombatHUD의 HP 비교는 기존대로라 쉴드만 변경된
+스냅샷은 HP 변경 표시 트리거가 되지 않는다.
+
+머티리얼 Percent 갱신은 위젯 BP 함수와 View Binding으로 연결한다. C++에서 Image 참조,
+MID 생성, 레이아웃 연결은 추가하지 않는다. 기존 건강 ViewModel 인스턴스를 그대로 쓴다.
