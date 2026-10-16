@@ -6,6 +6,7 @@
 class UAIHurtboxComponent;
 class UPhysicalAnimationComponent;
 class UTerFluidInteractionComponent;
+class UMaterialInstanceDynamic;
 
 // BP_Boss_Crunch에서 Crunch 메시, AnimBP, 패턴 데이터와 초기 수치를 설정한다.
 // 피격 박스의 시작 위치/크기는 Crunch에 맞추고, BP에서 모션에 맞게 조절한다.
@@ -19,6 +20,9 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
+	virtual void OnCombatStateChanged(bool bInCombat) override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
 	TArray<TObjectPtr<UAIHurtboxComponent>> Hurtboxes;
@@ -28,6 +32,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|VFX")
 	TObjectPtr<UTerFluidInteractionComponent> FluidInteraction;
+
+	UPROPERTY(EditDefaultsOnly, Category="Boss|VFX", meta=(ClampMin="0.0", Units="s"))
+	float ArmGlowFadeDuration = 0.4f;
 
 	// 팔다리 공통 값. 기존 BP에 저장한 튜닝값을 유지하기 위해 프로퍼티 이름은 유지한다.
 	UPROPERTY(EditDefaultsOnly, Category="Boss|Hit Feedback", meta=(DisplayName="Hit Duration", ClampMin="0.01"))
@@ -44,5 +51,16 @@ public:
 	float HitVelocityChangeAtReferenceDamage = 120.0f;
 
 private:
+	UFUNCTION()
+	void OnRep_ArmGlowActive();
+	void UpdateArmGlow();
+	UPROPERTY(ReplicatedUsing=OnRep_ArmGlowActive)
+	bool bArmGlowActive = false;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ArmGlowMaterial;
+	FTimerHandle ArmGlowTimer;
+	double ArmGlowStartTime = 0.0;
+	float ArmGlowStartAlpha = 0.0f;
+	float ArmGlowAlpha = 0.0f;
 	float LimbHitRemaining[4] = {};
 };
