@@ -21,7 +21,7 @@ ABossAIController::ABossAIController()
 
 void ABossAIController::StartCombat(AActor* InTarget)
 {
-	const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetPawn());
+	ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetPawn());
 	if (!HasAuthority() || !Boss || Boss->IsDead() || !IsValid(InTarget) || InTarget == Boss)
 	{
 		return;
@@ -40,6 +40,7 @@ void ABossAIController::StartCombat(AActor* InTarget)
 	EndCombat();
 	TargetActor = InTarget;
 	bCombatActive = true;
+	Boss->OnCombatStateChanged(true);
 	DecideNextAction(true);
 	StateTreeComponent->StartLogic();
 }
@@ -47,6 +48,7 @@ void ABossAIController::StartCombat(AActor* InTarget)
 void ABossAIController::EndCombat()
 {
 	bCombatActive = false;
+	if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetPawn())) { Boss->OnCombatStateChanged(false); }
 	StateTreeComponent->StopLogic(TEXT("Boss combat ended"));
 	StopMovement();
 	ClearFocus(EAIFocusPriority::Gameplay);
