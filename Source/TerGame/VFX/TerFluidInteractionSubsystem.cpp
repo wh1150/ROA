@@ -47,3 +47,14 @@ bool UTerFluidInteractionSubsystem::ClaimVelocityWrite(const FGuid& InteractionI
 	Channels.Add(Channel);
 	return true;
 }
+
+int32 UTerFluidInteractionSubsystem::AddTrailSegment(UTerFluidInteractionProfile* Profile, FVector Start, FVector End, float Scale, float DeltaTime, const FGuid& InteractionId, USkeletalMeshComponent* Mesh, FName SocketName)
+{
+	Receivers.RemoveAll([](const auto& Entry) { return !Entry.IsValid(); });
+	int32 Count = 0;
+	for (const auto& Entry : Receivers)
+	{
+		if (auto* Receiver = Entry.Get()) { Count += Receiver->AddTrailSegment(Profile, Start, End, Scale, DeltaTime, InteractionId, Mesh, SocketName) ? 1 : 0; }
+	}
+	return Count;
+}
