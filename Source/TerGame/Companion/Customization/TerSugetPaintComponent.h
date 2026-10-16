@@ -47,9 +47,9 @@ protected:
 
 private:
 	void EnsureTextures();
-	UPROPERTY() TObjectPtr<UMaterialInterface> PaintMaterial;
-	UPROPERTY() TObjectPtr<UMaterialInterface> VisorMaterial;
-	UPROPERTY() TObjectPtr<UMaterialInterface> OriginalVisorMaterial;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Suget|Paint", meta=(AllowPrivateAccess="true")) TObjectPtr<UMaterialInterface> PaintMaterial;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Suget|Paint", meta=(AllowPrivateAccess="true")) TObjectPtr<UMaterialInterface> VisorMaterial;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Suget|Paint", meta=(AllowPrivateAccess="true")) TObjectPtr<UMaterialInterface> OriginalVisorMaterial;
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> VisorTexture;
 	UPROPERTY(Transient) TObjectPtr<UTexture> ActiveVisorTexture;
 	TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> VisorInstances;

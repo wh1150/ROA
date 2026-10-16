@@ -11,7 +11,6 @@
 #include "Materials/MaterialInterface.h"
 #include "Player/TerPlayerController.h"
 #include "Rendering/DrawElementTypes.h"
-#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -30,9 +29,6 @@ void GetSugetWheelLayout(const FVector2D& Size, bool bSideWheel, FVector2D& Cent
 UTerSugetPingWidget::UTerSugetPingWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> GradientBlurMaterial(
-		TEXT("/Game/Ter/UI/Materials/M_SugetWheelGradientBlur.M_SugetWheelGradientBlur"));
-	CommandWheelGradientBlurMaterial = GradientBlurMaterial.Object;
 }
 
 void UTerSugetPingWidget::NativeOnInitialized()

@@ -16,6 +16,19 @@
 
 struct FTerSugetStateTreeTestAccess
 {
+	static void ConfigureAssets(ATerSuget& Suget, const ATerSuget& Defaults)
+	{
+		Suget.StatePresentations = Defaults.StatePresentations;
+		Suget.Decals = Defaults.Decals;
+		Suget.ExcitedNoteMaterial = Defaults.ExcitedNoteMaterial;
+		Suget.HitRightAnimation = Defaults.HitRightAnimation;
+		Suget.HitLeftAnimation = Defaults.HitLeftAnimation;
+		Suget.HitFrontAnimation = Defaults.HitFrontAnimation;
+		Suget.IdleBumpAnimation = Defaults.IdleBumpAnimation;
+		Suget.IdleBumpBounceAnimation = Defaults.IdleBumpBounceAnimation;
+		Suget.GetSugetMesh()->SetSkeletalMeshAsset(Defaults.GetSugetMesh()->GetSkeletalMeshAsset());
+		Suget.GetBehaviorStateTree()->BehaviorDefinition = Defaults.GetBehaviorStateTree()->BehaviorDefinition;
+	}
 	static bool PingRoute(const ATerSuget& Suget, FVector Goal, TArray<FVector>& Route) { return Suget.BuildPingRoute(Goal, Route); }
 	static void CheckPingRouteNow(ATerSuget& Suget) { Suget.NextPingRouteCheckAt = 0.0; Suget.UpdatePingMovement(1.0f / 60.0f); }
 	static bool PingUsesFinalWaypoint(const ATerSuget& Suget)
@@ -96,7 +109,10 @@ namespace
 			World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Settings);
 			Leader = World->SpawnActor<ACharacter>();
 			Leader->SetActorLocation(FVector(0,0,100));
+			UClass* SugetClass = LoadClass<ATerSuget>(nullptr, TEXT("/Game/Ter/Companion/BP_Suget.BP_Suget_C"));
+			check(SugetClass);
 			Suget = World->SpawnActor<ATerSuget>();
+			FTerSugetStateTreeTestAccess::ConfigureAssets(*Suget, *GetDefault<ATerSuget>(SugetClass));
 			Suget->SetCompanionLeader(Leader);
 			Suget->SetActorLocation(FTerSugetStateTreeTestAccess::Follow(*Suget));
 			Suget->SetActorTickEnabled(false);
@@ -534,6 +550,8 @@ bool FTerSugetTreeInterestTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Dance, dance, greeting clip order retained"), FTerSugetStateTreeTestAccess::InterestClip(*F.Suget), Clip % 3);
 	}
 	Treasure->SetActorLocation(FVector(800,200,100));
+	// New interest notifications require the owner to be within 600 cm.
+	F.Leader->SetActorLocation(F.Suget->GetActorLocation() - FVector(200,0,0));
 	F.Suget->NoticeInteractable(Treasure, Treasure->GetActorLocation());
 	F.Select();
 	TestTrue(TEXT("A new interest notification restarts approach during performance"), F.HasState(TEXT("ApproachInterest")));

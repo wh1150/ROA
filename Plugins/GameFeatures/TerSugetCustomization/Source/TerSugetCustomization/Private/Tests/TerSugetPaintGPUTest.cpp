@@ -114,7 +114,14 @@ bool FTerSugetPaintSurfaceTest::RunTest(const FString& Parameters)
 	const bool bMeshTickBefore = Suget->GetSugetMesh()->IsComponentTickEnabled();
 	const bool bPausedBefore = Suget->GetSugetMesh()->bPauseAnims;
 	const int32 ForcedLODBefore = Suget->GetSugetMesh()->GetForcedLOD();
-	TStrongObjectPtr<UTerSugetPaintWidget> Painter(NewObject<UTerSugetPaintWidget>(World));
+	UClass* PainterClass = LoadClass<UTerSugetPaintWidget>(nullptr,
+		TEXT("/TerSugetCustomization/UI/WBP_SugetPaint.WBP_SugetPaint_C"));
+	if (!TestNotNull(TEXT("Configured painter Blueprint class exists"), PainterClass))
+	{
+		Suget->Destroy();
+		return false;
+	}
+	TStrongObjectPtr<UTerSugetPaintWidget> Painter(NewObject<UTerSugetPaintWidget>(World, PainterClass));
 	if (!TestTrue(TEXT("Actual skeletal mesh painter initializes"), Painter->InitializePainter(Suget)))
 	{
 		Suget->Destroy();

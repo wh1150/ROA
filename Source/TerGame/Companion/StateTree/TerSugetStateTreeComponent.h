@@ -20,6 +20,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|Suget|Behavior", meta=(DevelopmentOnly))
 	static UStateTree* CreateDefaultDefinition();
 protected:
+	friend struct FTerSugetStateTreeTestAccess;
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Suget|Behavior")
-	TSoftObjectPtr<UStateTree> BehaviorDefinition;
+	TObjectPtr<UStateTree> BehaviorDefinition;
 };

@@ -6,7 +6,6 @@
 UTerSugetStateTreeComponent::UTerSugetStateTreeComponent()
 {
 	SetStartLogicAutomatically(false);
-	BehaviorDefinition = TSoftObjectPtr<UStateTree>(FSoftObjectPath(TEXT("/Game/Ter/Companion/StateTree/ST_Suget.ST_Suget")));
 }
 
 TArray<FName> UTerSugetStateTreeComponent::GetBehaviorStates() const
@@ -22,7 +21,7 @@ TArray<FName> UTerSugetStateTreeComponent::GetBehaviorStates() const
 
 void UTerSugetStateTreeComponent::StartBehavior()
 {
-	SetStateTree(BehaviorDefinition.LoadSynchronous());
+	SetStateTree(BehaviorDefinition.Get());
 	StartLogic();
 	// The pawn controls ordering and freezing; never run a second component tick.
 	SetComponentTickEnabled(false);

@@ -8,10 +8,8 @@
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
-#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
-#include "UObject/ConstructorHelpers.h"
 
 ATerCompanion::ATerCompanion(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -30,12 +28,6 @@ ATerCompanion::ATerCompanion(const FObjectInitializer& ObjectInitializer)
 	PlaceholderMesh->SetupAttachment(VisualRoot);
 	PlaceholderMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	PlaceholderMesh->SetRelativeScale3D(FVector(0.5f));
-
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	if (CubeMesh.Succeeded())
-	{
-		PlaceholderMesh->SetStaticMesh(CubeMesh.Object);
-	}
 
 	AwarenessSphere = CreateDefaultSubobject<USphereComponent>(TEXT("Awareness"));
 	AwarenessSphere->SetupAttachment(CollisionComponent);

@@ -13,16 +13,10 @@
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Rendering/DrawElementTypes.h"
-#include "UObject/ConstructorHelpers.h"
 
 UTerScanMarkerWidget::UTerScanMarkerWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Material(
-		TEXT("/Game/Ter/Companion/Scan/M_ScanTargetOutline.M_ScanTargetOutline"));
-	OutlineMaterial = Material.Object;
-	MarkerFont = TSoftObjectPtr<UFont>(
-		FSoftObjectPath(TEXT("/Game/Ter/UI/Fonts/FNT_Presentation.FNT_Presentation")));
 }
 
 void UTerScanMarkerWidget::NativeOnInitialized()
@@ -261,7 +255,7 @@ int32 UTerScanMarkerWidget::NativePaint(const FPaintArgs& Args, const FGeometry&
 	const FSlateFontInfo Font(
 		FontObject,
 		18,
-		MarkerFont.IsValid() ? FName(TEXT("SystemLog")) : NAME_None);
+		MarkerFont ? FName(TEXT("SystemLog")) : NAME_None);
 	for (const FTerScanMarkerEntry& Entry : Markers)
 	{
 		UTerScannableComponent* Target = Entry.Target.Get();

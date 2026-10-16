@@ -8,7 +8,7 @@ class UInputComponent;
 class UTerSugetPaintWidget;
 
 /** Injected by Add Components only while the customization Game Feature is active. */
-UCLASS()
+UCLASS(Blueprintable, ClassGroup=(Ter), meta=(BlueprintSpawnableComponent))
 class TERSUGETCUSTOMIZATION_API UTerSugetCustomizationComponent : public UControllerComponent, public ITerSugetCustomizationProvider
 {
 	GENERATED_BODY()
@@ -26,6 +26,9 @@ protected:
 private:
 	void BindFeatureInput();
 	void OpenFromInput();
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Suget|Customization", meta=(AllowPrivateAccess="true"))
+	TSubclassOf<UTerSugetPaintWidget> PaintWidgetClass;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputComponent> FeatureInput;

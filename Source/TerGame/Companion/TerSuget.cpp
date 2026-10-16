@@ -29,7 +29,6 @@
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
-#include "UObject/ConstructorHelpers.h"
 #include "Player/TerPlayerController.h"
 #include "Physics/TerPhysics.h"
 
@@ -60,72 +59,10 @@ ATerSuget::ATerSuget(const FObjectInitializer& ObjectInitializer)
 	SugetMesh->SetGenerateOverlapEvents(false);
 	SugetMesh->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
 	SugetMesh->SetRelativeScale3D(FVector(2.7625f));
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SugetMeshAsset(
-		TEXT("/Game/EmoRobot02/Meshes/SKM_EmoRobot02.SKM_EmoRobot02"));
-	if (SugetMeshAsset.Succeeded())
-	{
-		SugetMesh->SetSkeletalMeshAsset(SugetMeshAsset.Object);
-	}
-
-	static ConstructorHelpers::FObjectFinder<UTexture2D> DecalsAsset(
-		TEXT("/Game/EmoRobot02/Textures/T_EmoRobot02_DecalsMask03.T_EmoRobot02_DecalsMask03"));
-	if (DecalsAsset.Succeeded())
-	{
-		Decals = DecalsAsset.Object;
-	}
-	static ConstructorHelpers::FObjectFinder<UAnimSequence> IdleAnimation(
-		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_Idle.A_EmoRobot02_Idle"));
-	static ConstructorHelpers::FObjectFinder<UAnimSequence> Dance0Animation(
-		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_Dance0.A_EmoRobot02_Dance0"));
-	static ConstructorHelpers::FObjectFinder<UAnimSequence> Dance1Animation(
-		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_Dance1.A_EmoRobot02_Dance1"));
-	static ConstructorHelpers::FObjectFinder<UAnimSequence> JumpAnimation(
-		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_Jump.A_EmoRobot02_Jump"));
-	static ConstructorHelpers::FObjectFinder<UAnimSequence> RunAnimation(
-		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_Run.A_EmoRobot02_Run"));
-	static ConstructorHelpers::FObjectFinder<UAnimSequence> TalkAnimation(
-		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_EmoTalk.A_EmoRobot02_EmoTalk"));
-	static ConstructorHelpers::FObjectFinder<UAnimSequence> HelloAnimation(
-		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_EmoHello.A_EmoRobot02_EmoHello"));
-	static ConstructorHelpers::FObjectFinder<UAnimSequence> HitRightAsset(
-		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_getHitRight.A_EmoRobot02_getHitRight"));
-	static ConstructorHelpers::FObjectFinder<UAnimSequence> HitLeftAsset(
-		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_getHitLeft.A_EmoRobot02_getHitLeft"));
-	static ConstructorHelpers::FObjectFinder<UAnimSequence> HitFrontAsset(
-		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_getHitfront.A_EmoRobot02_getHitfront"));
-	HitRightAnimation = HitRightAsset.Object;
-	HitLeftAnimation = HitLeftAsset.Object;
-	HitFrontAnimation = HitFrontAsset.Object;
-	static ConstructorHelpers::FObjectFinder<UAnimSequence> BumpAnimation(
-		TEXT("/Game/EmoRobot02/Animations/A_EmoRobot02_JumpForward.A_EmoRobot02_JumpForward"));
-	IdleBumpAnimation = BumpAnimation.Object;
-	IdleBumpBounceAnimation = JumpAnimation.Object;
-	auto AddPresentation = [this](ETerSugetPresentationState State, UAnimSequence* Animation,
-		UAnimSequence* AlternateAnimation = nullptr)
-	{
-		FTerSugetPresentation& Presentation = StatePresentations.Add(State);
-		Presentation.Animation = Animation;
-		Presentation.AlternateAnimation = AlternateAnimation;
-	};
-	AddPresentation(ETerSugetPresentationState::Idle, IdleAnimation.Object);
-	AddPresentation(ETerSugetPresentationState::ApproachInterest, Dance0Animation.Object);
-	AddPresentation(ETerSugetPresentationState::OrbitInterest, Dance0Animation.Object, Dance1Animation.Object);
-	StatePresentations.FindChecked(ETerSugetPresentationState::OrbitInterest).ThirdAnimation = HelloAnimation.Object;
-	AddPresentation(ETerSugetPresentationState::StartledByLeaderLeaving, JumpAnimation.Object);
-	AddPresentation(ETerSugetPresentationState::ReturnFromInterest, RunAnimation.Object);
-	AddPresentation(ETerSugetPresentationState::EncounterStart, JumpAnimation.Object);
-	AddPresentation(ETerSugetPresentationState::MoveToCover, TalkAnimation.Object);
-	AddPresentation(ETerSugetPresentationState::PeekFromCover, nullptr);
-	AddPresentation(ETerSugetPresentationState::ReturnFromCombat, Dance0Animation.Object);
-
 	BehaviorStateTree = CreateDefaultSubobject<UTerSugetStateTreeComponent>(TEXT("BehaviorStateTree"));
 	PeekCoverFinder = CreateDefaultSubobject<UTerCompanionPeekCoverComponent>(TEXT("PeekCoverFinder"));
 	ScanComponent = CreateDefaultSubobject<UTerScanComponent>(TEXT("ScanComponent"));
 	PaintComponent = CreateDefaultSubobject<UTerSugetPaintComponent>(TEXT("PaintComponent"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> NoteMaterial(
-		TEXT("/Game/Ter/Character/Suget/Effects/M_SugetExcitedNote.M_SugetExcitedNote"));
-	ExcitedNoteMaterial = NoteMaterial.Object;
-
 	auto AddBehaviorPolicy = [this](const FGameplayTag& BehaviorTag, float Priority, float MinimumActiveTime)
 	{
 		FTerCompanionBehaviorPolicy& Policy = BehaviorPolicies.AddDefaulted_GetRef();

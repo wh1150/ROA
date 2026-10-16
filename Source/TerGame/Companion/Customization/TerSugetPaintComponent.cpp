@@ -7,7 +7,6 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "TextureResource.h"
-#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -17,13 +16,6 @@ namespace
 UTerSugetPaintComponent::UTerSugetPaintComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Material(
-		TEXT("/Game/Ter/Character/Suget/Customization/MI_SugetPaint.MI_SugetPaint"));
-	PaintMaterial = Material.Object;
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Visor(TEXT("/Game/Ter/Character/Suget/Customization/M_SugetVisorPaint.M_SugetVisorPaint"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Original(TEXT("/Game/Ter/Character/Suget/Face/Scan/M_SugetScanFace.M_SugetScanFace"));
-	VisorMaterial = Visor.Object;
-	OriginalVisorMaterial = Original.Object;
 }
 
 void UTerSugetPaintComponent::BeginPlay()

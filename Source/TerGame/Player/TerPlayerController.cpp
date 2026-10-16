@@ -655,7 +655,8 @@ void ATerPlayerController::BeginSugetPingAim()
 	if (!Camera) return;
 	if (!SugetPingWidget)
 	{
-		SugetPingWidget = CreateWidget<UTerSugetPingWidget>(this);
+		if (!SugetPingWidgetClass) return;
+		SugetPingWidget = CreateWidget<UTerSugetPingWidget>(this, SugetPingWidgetClass);
 		if (!SugetPingWidget) return;
 		SugetPingWidget->AddToPlayerScreen(30);
 	}

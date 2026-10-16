@@ -16,7 +16,6 @@
 #include "GameFramework/Pawn.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "UObject/ConstructorHelpers.h"
 
 UTerScanComponent::UTerScanComponent()
 {
@@ -39,40 +38,6 @@ UTerScanComponent::UTerScanComponent()
 	DisplayEndKey.TangentMode = RCTM_User;
 	ScanDisplayRiseCurve.GetRichCurve()->SetKeys({DisplayStartKey, DisplayEndKey});
 
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> WaveMaterial(
-		TEXT("/Game/Ter/Companion/Scan/M_ScanSurface.M_ScanSurface"));
-	if (WaveMaterial.Succeeded())
-	{
-		ScanSurfaceMaterial = WaveMaterial.Object;
-	}
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> OrbitMaterial(
-		TEXT("/Game/Ter/Companion/Scan/M_ScanOrbit.M_ScanOrbit"));
-	if (OrbitMaterial.Succeeded())
-	{
-		ScanOrbitMaterial = OrbitMaterial.Object;
-	}
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> AmbientMaterial(
-		TEXT("/Game/Ter/Companion/Scan/M_ScanAmbient.M_ScanAmbient"));
-	if (AmbientMaterial.Succeeded())
-	{
-		ScanAmbientMaterial = AmbientMaterial.Object;
-	}
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane.Plane"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FacePanelMaterial(
-		TEXT("/Game/Ter/Character/Suget/Face/Scan/M_SugetScanHologram.M_SugetScanHologram"));
-	if (FacePanelMaterial.Succeeded())
-	{
-		ScanFacePanelMaterial = FacePanelMaterial.Object;
-	}
-	if (Plane.Succeeded())
-	{
-		HologramPanelMesh = Plane.Object;
-	}
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	if (Cylinder.Succeeded())
-	{
-		OrbitBandMesh = Cylinder.Object;
-	}
 }
 
 bool UTerScanComponent::PulseScan(APlayerController* RequestingPlayer)
@@ -100,9 +65,9 @@ bool UTerScanComponent::PulseScan(APlayerController* RequestingPlayer)
 		MarkerWidget->RemoveFromParent();
 		MarkerWidget = nullptr;
 	}
-	if (!MarkerWidget)
+	if (!MarkerWidget && MarkerWidgetClass)
 	{
-		MarkerWidget = CreateWidget<UTerScanMarkerWidget>(RequestingPlayer);
+		MarkerWidget = CreateWidget<UTerScanMarkerWidget>(RequestingPlayer, MarkerWidgetClass);
 		if (MarkerWidget)
 		{
 			MarkerWidget->AddToPlayerScreen(20);

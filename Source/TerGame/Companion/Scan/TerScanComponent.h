@@ -69,6 +69,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Visual")
 	TObjectPtr<UMaterialInterface> ScanSurfaceMaterial;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Scan|UI")
+	TSubclassOf<UTerScanMarkerWidget> MarkerWidgetClass;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Visual", meta=(ClampMin="0.1", Units="s"))
 	float ScanAfterglowDuration = 2.0f;
 
@@ -145,7 +148,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> ActiveFacePanel;
 
-	UPROPERTY()
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Scan|Visual", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UStaticMesh> OrbitBandMesh;
 
 	UPROPERTY(Transient)
@@ -154,7 +157,7 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> ActiveOrbitMaterials;
 
-	UPROPERTY()
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Scan|Visual|Face", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UStaticMesh> HologramPanelMesh;
 
 	UPROPERTY(Transient)

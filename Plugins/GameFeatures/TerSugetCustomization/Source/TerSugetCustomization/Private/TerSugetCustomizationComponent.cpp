@@ -40,9 +40,9 @@ void UTerSugetCustomizationComponent::OpenFromInput()
 bool UTerSugetCustomizationComponent::OpenCustomization_Implementation(ATerSuget* Suget)
 {
 	ATerPlayerController* Controller = GetController<ATerPlayerController>();
-	if (!Controller || !Controller->IsLocalController() || !Suget) return false;
+	if (!Controller || !Controller->IsLocalController() || !Suget || !PaintWidgetClass) return false;
 	if (PaintWidget && PaintWidget->IsInViewport()) return true;
-	PaintWidget = CreateWidget<UTerSugetPaintWidget>(Controller);
+	PaintWidget = CreateWidget<UTerSugetPaintWidget>(Controller, PaintWidgetClass);
 	if (!PaintWidget || !PaintWidget->InitializePainter(Suget))
 	{
 		if (PaintWidget) PaintWidget->ShutdownPainter();

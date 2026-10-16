@@ -37,7 +37,6 @@
 #include "Styling/CoreStyle.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/SlateDelegates.h"
-#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -227,12 +226,6 @@ namespace
 UTerSugetPaintWidget::UTerSugetPaintWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> Body(
-		TEXT("/TerSugetCustomization/Preview/SKM_SugetBodyPaintPreview.SKM_SugetBodyPaintPreview"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Visor(
-		TEXT("/TerSugetCustomization/Preview/SM_SugetVisorPaintPreview.SM_SugetVisorPaintPreview"));
-	PreviewMesh = Body.Object;
-	PreviewVisorMesh = Visor.Object;
 }
 
 bool UTerSugetPaintWidget::InitializePainter(ATerSuget* InSuget)
