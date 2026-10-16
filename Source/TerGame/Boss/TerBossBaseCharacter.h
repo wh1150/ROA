@@ -41,6 +41,7 @@ public:
 	virtual UTerTargetInfoViewModel* CreateTargetInfoViewModel(UObject* Outer) override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void OnCombatStateChanged(bool bInCombat) {}
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss")
 	TObjectPtr<UTerAbilitySystemComponent> AbilitySystemComponent;

@@ -12,6 +12,9 @@
 #include "PhysicsEngine/PhysicalAnimationComponent.h"
 #include "Physics/TerPhysics.h"
 #include "VFX/TerFluidInteractionComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Net/UnrealNetwork.h"
+#include "TimerManager.h"
 
 namespace CrunchBossCharacterPrivate
 {
@@ -71,6 +74,16 @@ void ACrunchBossCharacter::BeginPlay()
 	// 이동 캡슐이 Hurtbox보다 먼저 공격 적중을 소비하지 않도록 한다.
 	GetCapsuleComponent()->SetCollisionResponseToChannel(TerObjectType::Attack, ECR_Ignore);
 	USkeletalMeshComponent* BossMesh = GetMesh();
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		const int32 ArmSlot = BossMesh->GetMaterialIndex(TEXT("M02_forearms"));
+		if (ArmSlot != INDEX_NONE)
+		{
+			ArmGlowMaterial = BossMesh->CreateDynamicMaterialInstance(ArmSlot);
+			if (ArmGlowMaterial) { ArmGlowMaterial->SetScalarParameterValue(TEXT("isEmpowered"), 0.0f); }
+		}
+		OnRep_ArmGlowActive();
+	}
 	BossMesh->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
 	BossMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
 	BossMesh->SetAllBodiesSimulatePhysics(false);
@@ -84,6 +97,49 @@ void ACrunchBossCharacter::BeginPlay()
 	{
 		HitPhysicalAnimation->ApplyPhysicalAnimationSettingsBelow(Limb.Body, Drive);
 	}
+}
+
+void ACrunchBossCharacter::OnCombatStateChanged(bool bInCombat)
+{
+	Super::OnCombatStateChanged(bInCombat);
+	if (!HasAuthority() || bArmGlowActive == bInCombat) { return; }
+	bArmGlowActive = bInCombat;
+	OnRep_ArmGlowActive();
+	ForceNetUpdate();
+}
+
+void ACrunchBossCharacter::OnRep_ArmGlowActive()
+{
+	if (!ArmGlowMaterial) { return; }
+	ArmGlowStartAlpha = ArmGlowAlpha;
+	ArmGlowStartTime = GetWorld()->GetTimeSeconds();
+	GetWorldTimerManager().ClearTimer(ArmGlowTimer);
+	if (!FMath::IsNearlyEqual(ArmGlowAlpha, bArmGlowActive ? 1.0f : 0.0f))
+	{
+		GetWorldTimerManager().SetTimer(ArmGlowTimer, this, &ACrunchBossCharacter::UpdateArmGlow, 1.0f / 30.0f, true);
+		UpdateArmGlow();
+	}
+}
+
+void ACrunchBossCharacter::UpdateArmGlow()
+{
+	const float Progress = ArmGlowFadeDuration > 0.0f
+		? FMath::Clamp(static_cast<float>(GetWorld()->GetTimeSeconds() - ArmGlowStartTime) / ArmGlowFadeDuration, 0.0f, 1.0f) : 1.0f;
+	ArmGlowAlpha = FMath::Lerp(ArmGlowStartAlpha, bArmGlowActive ? 1.0f : 0.0f, FMath::SmoothStep(0.0f, 1.0f, Progress));
+	ArmGlowMaterial->SetScalarParameterValue(TEXT("isEmpowered"), ArmGlowAlpha);
+	if (Progress >= 1.0f) { GetWorldTimerManager().ClearTimer(ArmGlowTimer); }
+}
+
+void ACrunchBossCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(ACrunchBossCharacter, bArmGlowActive);
+}
+
+void ACrunchBossCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	GetWorldTimerManager().ClearTimer(ArmGlowTimer);
+	Super::EndPlay(EndPlayReason);
 }
 
 bool ACrunchBossCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
