@@ -125,6 +125,7 @@ public:
 	void OnAttackFinished(bool bWasCancelled);
 
 protected:
+	virtual bool UsesPreparation() const { return true; }
 	virtual bool CanAttackFrom(const ABossBaseCharacter* Boss, const AActor* Target, const UBossPatternData* Pattern,
 		const FVector& Start) const;
 	void FailSpatialMovement(const TCHAR* Reason);
