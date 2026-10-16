@@ -190,6 +190,9 @@ private:
 	bool bWaitingForExperiencePSOPrecache = false;
 	uint64 ActivePSOUsageMask = 0;
 	uint32 RemainingPSOPrecompileCount = 0;
+	uint32 PeakPSOPrecompileCount = 0;
+	uint64 PSOPrecacheLastPendingFrame = 0;
+	double PSOPrecacheWaitStartTime = 0.0;
 	bool bWaitingForTextureStreaming = false;
 	int32 RemainingTextureStreamingCount = 0;
 	int32 LastTextureInFlightCount = -1;

@@ -20,6 +20,8 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "ShaderPipelineCache.h"
+#include "Components/PrimitiveComponent.h"
+#include "PSOPrecacheValidation.h"
 #include "ContentStreaming.h"
 #include "Animation/AnimSequenceBase.h"
 #include "Animation/AnimNotifies/AnimNotify.h"
@@ -105,6 +107,8 @@ namespace TerConsoleVariables
 	}
 	
 	constexpr float PSOPrecachePollIntervalSeconds = 0.05f;
+	// A zero queue can precede background collection. Also wait for component collection/compile events below.
+	constexpr uint64 PSOPrecacheQuietFrames = 3;
 	// Lets the streamer run several full updates with the fed views before in-flight requests are trusted.
 	constexpr float TextureStreamingMinWaitSeconds = 0.5f;
 	// Some requests never settle (e.g. budget-limited mips); stop once the in-flight count stops changing for this long.
@@ -939,21 +943,14 @@ void UTerExperienceManagerComponent::BeginExperiencePSOPrecacheWait()
 		return;
 	}
 
-	if (UGameInstance* GameInstance = GetWorld()->GetGameInstance())
-	{
-		if (UTerPSOPrecacheSubsystem* PSOPrecacheSubsystem = GameInstance->GetSubsystem<UTerPSOPrecacheSubsystem>())
-		{
-			if (PSOPrecacheSubsystem->IsInitialRuntimePSOPrecacheComplete())
-			{
-				PSOState = ETerExperiencePSOState::WarmupComplete;
-				FinishExperiencePSOPrecache();
-				return;
-			}
-		}
-	}
-
 	bWaitingForExperiencePSOPrecache = true;
 	PSOState = ETerExperiencePSOState::WaitingForPSO;
+	PeakPSOPrecompileCount = 0;
+	PSOPrecacheLastPendingFrame = GFrameCounter;
+	PSOPrecacheWaitStartTime = FPlatformTime::Seconds();
+	UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: PSO wait started for %s (Editor=%s, RuntimeEnabled=%s)."),
+		*CurrentExperience->GetPrimaryAssetId().ToString(), GIsEditor ? TEXT("true") : TEXT("false"),
+		PipelineStateCache::IsPSOPrecachingEnabled() ? TEXT("true") : TEXT("false"));
 	PollExperiencePSOPrecache();
 }
 
@@ -965,9 +962,37 @@ void UTerExperienceManagerComponent::PollExperiencePSOPrecache()
 	}
 
 	RemainingPSOPrecompileCount = FShaderPipelineCache::NumPrecompilesRemaining();
-	BroadcastDebugStateChanged();
-	if (RemainingPSOPrecompileCount == 0)
+	const uint32 RuntimeRequestCount = PipelineStateCache::NumActivePrecacheRequests();
+	int32 PendingComponentCount = 0;
+	for (TObjectIterator<UPrimitiveComponent> It; It; ++It)
 	{
+		// Component job events include background collection, before RHI requests enter the global queue.
+		if (It->GetWorld() == GetWorld() && It->IsRegistered() && It->IsPSOPrecaching())
+		{
+			++PendingComponentCount;
+		}
+	}
+	PeakPSOPrecompileCount = FMath::Max(PeakPSOPrecompileCount, RemainingPSOPrecompileCount);
+	if (RemainingPSOPrecompileCount > 0 || PendingComponentCount > 0)
+	{
+		PSOPrecacheLastPendingFrame = GFrameCounter;
+	}
+	BroadcastDebugStateChanged();
+	if (RemainingPSOPrecompileCount == 0 && PendingComponentCount == 0
+		&& GFrameCounter - PSOPrecacheLastPendingFrame >= TerConsoleVariables::PSOPrecacheQuietFrames)
+	{
+		UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: PSO wait Ready for %s in %.2f seconds (TotalRemaining=%u, RuntimeRemaining=%u, PendingComponents=%d, PeakQueued=%u, QuietFrames=%llu)."),
+			*CurrentExperience->GetPrimaryAssetId().ToString(), FPlatformTime::Seconds() - PSOPrecacheWaitStartTime,
+			RemainingPSOPrecompileCount, RuntimeRequestCount, PendingComponentCount, PeakPSOPrecompileCount,
+			GFrameCounter - PSOPrecacheLastPendingFrame);
+#if PSO_PRECACHING_VALIDATE
+		if (PSOCollectorStats::IsPrecachingValidationEnabled())
+		{
+			const PSOCollectorStats::FPrecacheStats& Stats = PSOCollectorStats::GetFullPSOPrecacheStatsCollector().GetStats();
+			UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: Full PSO validation totals at gate (Hit=%llu, Miss=%llu, TooLate=%llu, Untracked=%llu)."),
+				Stats.HitData.GetTotalCount(), Stats.MissData.GetTotalCount(), Stats.TooLateData.GetTotalCount(), Stats.UntrackedData.GetTotalCount());
+		}
+#endif
 		if (UGameInstance* GameInstance = GetWorld()->GetGameInstance())
 		{
 			if (UTerPSOPrecacheSubsystem* PSOPrecacheSubsystem = GameInstance->GetSubsystem<UTerPSOPrecacheSubsystem>())
@@ -1063,8 +1088,10 @@ void UTerExperienceManagerComponent::PollTextureStreamingWait()
 	const bool bStreamingSettled = ElapsedSeconds >= TerConsoleVariables::TextureStreamingMinWaitSeconds && (RemainingTextureStreamingCount == 0 || bStalled);
 	if (bStreamingSettled || ElapsedSeconds >= TerConsoleVariables::TextureStreamingTimeout)
 	{
-		UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: Texture streaming wait finished in %.2f seconds (%d requests in flight, %d textures compiling%s)."),
-			ElapsedSeconds, InFlightRequestCount, CompilingTextureCount, (RemainingTextureStreamingCount > 0 && bStalled) ? TEXT(", stalled") : TEXT(""));
+		const TCHAR* Result = RemainingTextureStreamingCount == 0 ? TEXT("Ready") :
+			(bStreamingSettled ? TEXT("Stalled") : TEXT("Timeout"));
+		UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: Texture streaming wait %s in %.2f seconds (%d requests in flight, %d textures compiling)."),
+			Result, ElapsedSeconds, InFlightRequestCount, CompilingTextureCount);
 		FinishTextureStreamingWait();
 		return;
 	}
