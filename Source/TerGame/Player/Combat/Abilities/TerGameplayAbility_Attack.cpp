@@ -768,11 +768,12 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 	Params.AttackDirection = Avatar ? HitResult.GetActor()->GetActorLocation() - Avatar->GetActorLocation() : FVector::ZeroVector;
 	Params.bCanBeGuarded = true;
 	Params.AttackPowerMultiplier = ActiveHitValues.DamageMultiplier;
+	Params.PoiseDamage = ActiveHitValues.PoiseDamage;
 	if (const UTerAttackTraceComponent* Trace = ActiveTrace.Get())
 	{
 		Params.AttackPowerMultiplier *= Trace->GetDamageMultiplier();
+		Params.PoiseDamage *= Trace->GetDamageMultiplier();
 	}
-	Params.PoiseDamage = ActiveHitValues.PoiseDamage;
 	Params.WeakArmorDamage = ActiveHitValues.WeakArmorDamage;
 	Params.StrongArmorDamage = ActiveHitValues.StrongArmorDamage;
 	Params.SpecialArmorDamage = ActiveHitValues.SpecialArmorDamage;
