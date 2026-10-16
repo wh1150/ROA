@@ -147,6 +147,12 @@ void ATerPlayerState::StartHealthMessages()
         UTerPlayerAttributeSet::GetHealthAttribute()).AddUObject(this, &ThisClass::HandleHealthChanged);
     MaxHealthChangedHandle = AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
         UTerPlayerAttributeSet::GetMaxHealthAttribute()).AddUObject(this, &ThisClass::HandleHealthChanged);
+    RegenerativeArmorChangedHandle = AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+        UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()).AddUObject(
+            this, &ThisClass::HandleHealthChanged);
+    MaxRegenerativeArmorChangedHandle = AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+        UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute()).AddUObject(
+            this, &ThisClass::HandleHealthChanged);
     HealthRequestHandle = UGameplayMessageSubsystem::Get(this).RegisterListener(
         TerPlayerTags::UI_Health_Request, this, &ThisClass::HandleHealthRequest);
     BroadcastHealth();
@@ -160,6 +166,13 @@ void ATerPlayerState::StopHealthMessages()
         UTerPlayerAttributeSet::GetMaxHealthAttribute()).Remove(MaxHealthChangedHandle);
     HealthChangedHandle.Reset();
     MaxHealthChangedHandle.Reset();
+    AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+        UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()).Remove(RegenerativeArmorChangedHandle);
+    AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+        UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute()).Remove(
+            MaxRegenerativeArmorChangedHandle);
+    RegenerativeArmorChangedHandle.Reset();
+    MaxRegenerativeArmorChangedHandle.Reset();
     HealthRequestHandle.Unregister();
 }
 
@@ -169,6 +182,8 @@ void ATerPlayerState::BroadcastHealth()
     Message.PlayerState = this;
     Message.HP = PlayerAttributes->GetHealth();
     Message.MaxHP = PlayerAttributes->GetMaxHealth();
+    Message.RegenerativeArmor = PlayerAttributes->GetRegenerativeArmor();
+    Message.MaxRegenerativeArmor = PlayerAttributes->GetMaxRegenerativeArmor();
     UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::UI_Health_Changed, Message);
 }
 

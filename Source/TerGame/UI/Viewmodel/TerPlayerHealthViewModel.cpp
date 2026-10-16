@@ -29,6 +29,7 @@ void UTerPlayerHealthViewModel::StopListening()
     HealthListener.Unregister();
     OwnerController.Reset();
     SetHealth(0.0f, 1.0f);
+    SetRegenerativeArmor(0.0f, 0.0f);
 }
 
 FText UTerPlayerHealthViewModel::GetHPText() const
@@ -44,6 +45,7 @@ void UTerPlayerHealthViewModel::HandleHealthChanged(
     if (Controller && Message.PlayerState && Controller->PlayerState == Message.PlayerState)
     {
         SetHealth(Message.HP, Message.MaxHP);
+        SetRegenerativeArmor(Message.RegenerativeArmor, Message.MaxRegenerativeArmor);
     }
 }
 
@@ -56,6 +58,15 @@ void UTerPlayerHealthViewModel::SetHealth(float NewHP, float NewMaxHP)
     UE_MVVM_SET_PROPERTY_VALUE(HP, SafeHP);
     UE_MVVM_SET_PROPERTY_VALUE(HPPercent, SafeHP / SafeMax);
     if (bChanged) UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetHPText);
+}
+
+void UTerPlayerHealthViewModel::SetRegenerativeArmor(float NewArmor, float NewMaxArmor)
+{
+    const float SafeMax = FMath::IsFinite(NewMaxArmor) ? FMath::Max(0.0f, NewMaxArmor) : 0.0f;
+    const float SafeArmor = FMath::IsFinite(NewArmor) ? FMath::Clamp(NewArmor, 0.0f, SafeMax) : 0.0f;
+    UE_MVVM_SET_PROPERTY_VALUE(MaxRegenerativeArmor, SafeMax);
+    UE_MVVM_SET_PROPERTY_VALUE(RegenerativeArmor, SafeArmor);
+    UE_MVVM_SET_PROPERTY_VALUE(RegenerativeArmorPercent, SafeMax > 0.0f ? SafeArmor / SafeMax : 0.0f);
 }
 
 void UTerPlayerHealthViewModel::BeginDestroy()

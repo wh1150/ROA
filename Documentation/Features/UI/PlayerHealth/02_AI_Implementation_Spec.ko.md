@@ -32,3 +32,29 @@ PlayerStateWidget은 CreateInstance MVVM을 소유하고 Construct/Destruct에�
 실제 PlayerState ASC 변경 → 메시지 → 모델 알림, 늦은 구독의 초기 스냅샷, MaxHP 단독 변경,
 다른 플레이어 메시지 제외, 중복 Start, Stop/재시작을 자동화로 확인한다.
 실제 HUD에서는 GAS 수치와 HPPercent/ProgressBar.Percent, 표시 텍스트를 비교한다.
+# 재생 쉴드 확장 (2026-10-16)
+
+기존 FTerPlayerUIHealthMessage에 RegenerativeArmor/MaxRegenerativeArmor를 추가한다.
+PlayerState가 네 개 GAS 속성(HP/MaxHP/재생 쉴드/최대 재생 쉴드)을 구독하고 같은
+UI_Health_Changed 스냅샷을 발행한다. UI_Health_Request 응답에도 모든 값을 포함한다.
+구독 수명과 발행 방식은 기존 Health 경로를 재사용하며 메시지 태그를 추가하지 않는다.
+
+TerPlayerHealthViewModel은 동일 소유자 메시지에서 세 재생 쉴드 FieldNotify 값을 갱신한다.
+유한값·범위 클램프를 적용하고 최대값이 0이면 비율을 0으로 둔다. StopListening은 초기화한다.
+GAS 피해·회복 구현은 변경하지 않는다. CombatHUD의 HP 비교는 기존대로라 쉴드만 변경된
+스냅샷은 HP 변경 표시 트리거가 되지 않는다.
+
+머티리얼 Percent 갱신은 위젯 BP 함수와 View Binding으로 연결한다. C++에서 Image 참조,
+MID 생성, 레이아웃 연결은 추가하지 않는다. 기존 건강 ViewModel 인스턴스를 그대로 쓴다.
+
+## BP 재생 쉴드 보간 (2026-10-16)
+
+데이터 원본과 시각 보간을 분리한다. GAS/router/ViewModel은 기존 즉시 갱신 계약을 유지한다.
+WBP_PlayerStateWidget.ApplyShieldPercent는 입력을 0~1로 제한하고 기존 목표와 다를 때만
+시작값=현재 표시값, 경과시간=0, 목표값=입력으로 설정한다.
+UpdateShieldGauge(DeltaSeconds)는 표시값과 목표값이 다를 때만 경과시간을 누적하고,
+Clamp(경과시간 / Max(ShieldBlendDuration, 0.000001), 0, 1)로 Lerp한다.
+결과는 ShieldDisplayPercent와 Image_76.GetDynamicMaterial().Percent에 적용한다.
+완료 후에는 조건 비교만 수행하며 머티리얼을 다시 갱신하지 않는다.
+BP 속성 ShieldBlendDuration만 사용자 조절용이며 나머지 보간 상태는 내부용이다.
+C++ 및 위젯 계층 생성·재구성은 추가하지 않는다.
