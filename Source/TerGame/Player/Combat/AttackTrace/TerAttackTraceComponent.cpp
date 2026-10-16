@@ -67,19 +67,16 @@ bool UTerAttackTraceComponent::GetBladePositions(FVector& Base, FVector& Tip) co
 }
 
 bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAnimNotifyState* Source,
-	const FVector& InBaseOffset, const FVector& InTipOffset)
+	const FVector& InBaseOffset, const FVector& InTipOffset,
+	const float InDamageMultiplier, const float InPoiseMultiplier)
 {
-	if (bTracing || !InTraceData || InTraceData->BaseSocket.IsNone() || InTraceData->TipSocket.IsNone() ||
+	if (!InTraceData || InTraceData->BaseSocket.IsNone() || InTraceData->TipSocket.IsNone() ||
 		InTraceData->BaseSocket == InTraceData->TipSocket || InTraceData->SampleCount < 2 ||
 		!FMath::IsFinite(InTraceData->TraceRadius) || InTraceData->TraceRadius <= 0.0f)
 	{
 #if !UE_BUILD_SHIPPING
 		FString Reason;
-		if (bTracing)
-		{
-			Reason = TEXT("another trace interval is active");
-		}
-		else if (!InTraceData)
+		if (!InTraceData)
 		{
 			Reason = TEXT("TraceData is missing");
 		}
@@ -103,6 +100,7 @@ bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAni
 #endif
 		return false;
 	}
+	EndTrace();
 	TraceData = InTraceData;
 	BaseOffset = InBaseOffset;
 	TipOffset = InTipOffset;
@@ -122,6 +120,12 @@ bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAni
 	}
 	HitActors.Reset();
 	ActiveSource = Source;
+	DamageMultiplier = FMath::IsFinite(InDamageMultiplier) ? FMath::Max(0.0f, InDamageMultiplier) : 1.0f;
+	if (UTerPoiseComponent* Poise = GetOwner()->FindComponentByClass<UTerPoiseComponent>())
+	{
+		ActivePoise = Poise;
+		PoiseHandle = Poise->AddAttackHyperArmor(InPoiseMultiplier);
+	}
 	bTracing = true;
 	++TraceRevision;
 	AActor* Weapon = WeaponMesh->GetOwner();
@@ -315,6 +319,13 @@ void UTerAttackTraceComponent::RecordTraceDebug(const FString& Result)
 
 void UTerAttackTraceComponent::ResetTrace()
 {
+	if (UTerPoiseComponent* Poise = ActivePoise.Get())
+	{
+		Poise->RemoveAttackHyperArmor(PoiseHandle);
+	}
+	ActivePoise.Reset();
+	PoiseHandle = FTerHyperArmorHandle();
+	DamageMultiplier = 1.0f;
 	bTracing = false;
 	ActiveSource = nullptr;
 	TraceData = nullptr;

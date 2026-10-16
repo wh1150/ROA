@@ -656,6 +656,7 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 	if (UTerAttackTraceComponent* Trace = ActiveTrace.Get())
 	{
 		Trace->OnTraceHit.RemoveDynamic(this, &ThisClass::HandleAttackTraceHit);
+		Trace->EndTrace();
 	}
 	ActiveTrace.Reset();
 	ActiveAttackTag = FGameplayTag();
@@ -684,10 +685,6 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 		Combo->OnTransitionReady.RemoveAll(this);
 		Combo->OnCanMove.RemoveAll(this);
 		Combo->OnMovementRequested.RemoveAll(this);
-		if (UTerAttackTraceComponent* Trace = Combo->GetOwner()->FindComponentByClass<UTerAttackTraceComponent>())
-		{
-			Trace->EndTrace();
-		}
 		if (UTerAttackAreaComponent* Area = Combo->GetOwner()->FindComponentByClass<UTerAttackAreaComponent>())
 		{
 			Area->EndArea();
@@ -771,6 +768,10 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 	Params.AttackDirection = Avatar ? HitResult.GetActor()->GetActorLocation() - Avatar->GetActorLocation() : FVector::ZeroVector;
 	Params.bCanBeGuarded = true;
 	Params.AttackPowerMultiplier = ActiveHitValues.DamageMultiplier;
+	if (const UTerAttackTraceComponent* Trace = ActiveTrace.Get())
+	{
+		Params.AttackPowerMultiplier *= Trace->GetDamageMultiplier();
+	}
 	Params.PoiseDamage = ActiveHitValues.PoiseDamage;
 	Params.WeakArmorDamage = ActiveHitValues.WeakArmorDamage;
 	Params.StrongArmorDamage = ActiveHitValues.StrongArmorDamage;
