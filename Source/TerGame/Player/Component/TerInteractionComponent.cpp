@@ -223,7 +223,7 @@ void UTerInteractionComponent::DrawDebugOverlay()
 	}
 
 	const uint64 MessageKey = reinterpret_cast<uint64>(this);
-	if (TerInteractionComponentPrivate::CVarInteractionDebugOverlay.GetValueOnGameThread() == 0 || !IsLocallyControlledCharacter())
+	if (!bShowDebug || TerInteractionComponentPrivate::CVarInteractionDebugOverlay.GetValueOnGameThread() == 0 || !IsLocallyControlledCharacter())
 	{
 		GEngine->RemoveOnScreenDebugMessage(MessageKey);
 		return;
