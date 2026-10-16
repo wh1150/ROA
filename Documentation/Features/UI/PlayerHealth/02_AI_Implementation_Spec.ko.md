@@ -46,3 +46,15 @@ GAS 피해·회복 구현은 변경하지 않는다. CombatHUD의 HP 비교는 �
 
 머티리얼 Percent 갱신은 위젯 BP 함수와 View Binding으로 연결한다. C++에서 Image 참조,
 MID 생성, 레이아웃 연결은 추가하지 않는다. 기존 건강 ViewModel 인스턴스를 그대로 쓴다.
+
+## BP 재생 쉴드 보간 (2026-10-16)
+
+데이터 원본과 시각 보간을 분리한다. GAS/router/ViewModel은 기존 즉시 갱신 계약을 유지한다.
+WBP_PlayerStateWidget.ApplyShieldPercent는 입력을 0~1로 제한하고 기존 목표와 다를 때만
+시작값=현재 표시값, 경과시간=0, 목표값=입력으로 설정한다.
+UpdateShieldGauge(DeltaSeconds)는 표시값과 목표값이 다를 때만 경과시간을 누적하고,
+Clamp(경과시간 / Max(ShieldBlendDuration, 0.000001), 0, 1)로 Lerp한다.
+결과는 ShieldDisplayPercent와 Image_76.GetDynamicMaterial().Percent에 적용한다.
+완료 후에는 조건 비교만 수행하며 머티리얼을 다시 갱신하지 않는다.
+BP 속성 ShieldBlendDuration만 사용자 조절용이며 나머지 보간 상태는 내부용이다.
+C++ 및 위젯 계층 생성·재구성은 추가하지 않는다.
