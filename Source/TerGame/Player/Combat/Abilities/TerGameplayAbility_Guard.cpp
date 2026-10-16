@@ -93,11 +93,6 @@ void UTerGameplayAbility_Guard::ActivateAbility(const FGameplayAbilitySpecHandle
 	PrepareGuardHitMontage();
 	Combat->OnReactionRequested.AddUniqueDynamic(this, &ThisClass::HandleCombatReaction);
 	Combat->OnReactionFinished.AddUniqueDynamic(this, &ThisClass::HandleCombatReactionFinished);
-	if (UTerWeaponPresentationComponent* Presentation = Character->FindComponentByClass<UTerWeaponPresentationComponent>())
-	{
-		Presentation->SetWeaponPresentationStateWithAction(EquipmentSlot, ETerWeaponPresentationState::Action,
-			GuardMotion->ActionSocketName, GuardMotion->ActionRelativeTransform, FGameplayTag());
-	}
 	EnterGuard(true);
 }
 
@@ -250,6 +245,14 @@ void UTerGameplayAbility_Guard::EnterGuard(const bool bPlayStartMontage)
 
 	UAnimInstance* AnimInstance = GuardAnimInstance.Get();
 	const UTerGuardMotionData* GuardMotion = ActiveGuardMotion;
+	// Also on a resumed guard: a weapon stow notify in the end motion may already have put the weapon away.
+	AActor* Avatar = GetAvatarActorFromActorInfo();
+	UTerWeaponPresentationComponent* Presentation = Avatar ? Avatar->FindComponentByClass<UTerWeaponPresentationComponent>() : nullptr;
+	if (Presentation && GuardMotion)
+	{
+		Presentation->SetWeaponPresentationStateWithAction(ActiveEquipmentSlot, ETerWeaponPresentationState::Action,
+			GuardMotion->ActionSocketName, GuardMotion->ActionRelativeTransform, FGameplayTag());
+	}
 	if (!AnimInstance || !GuardMotion)
 	{
 		return;

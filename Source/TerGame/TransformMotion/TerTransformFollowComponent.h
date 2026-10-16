@@ -54,6 +54,8 @@ private:
 	bool IsAvoidanceRunning() const;
 	/** Pulls a target that lies behind world geometry back toward its reference point, like a camera spring arm. */
 	FTransform GetReachableTarget(const FTransform& TargetWorldTransform) const;
+	/** True when nothing solid lies within the margin of the avoidance shape placed at FollowerTransform. */
+	bool IsSpotClear(const FTransform& FollowerTransform) const;
 	/** Only shapes that also collide physically are in the way; query-only triggers and sensors are not. */
 	static bool IsSolidObstacle(const UPrimitiveComponent* Component);
 	/**
@@ -69,7 +71,8 @@ private:
 	 */
 	FVector GetSlideAroundDirection(const FVector& Center, const FVector& From, const FVector& Target);
 	void ApplyAvoidance(const FVector& Push, bool bStuck, const FTransform& TargetWorldTransform, float DeltaTime);
-	void TeleportTo(const FTransform& TargetWorldTransform);
+	/** Reason goes to the log, so unexpected jumps (and the effects they replay) can be traced. */
+	void TeleportTo(const FTransform& TargetWorldTransform, const TCHAR* Reason);
 	void ResetAvoidanceState();
 
 	TWeakObjectPtr<USceneComponent> TargetComponent;

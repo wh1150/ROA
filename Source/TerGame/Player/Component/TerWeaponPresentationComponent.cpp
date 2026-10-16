@@ -17,6 +17,7 @@
 #include "TransformMotion/TerTransformFollowComponent.h"
 #include "TransformMotion/TerPresentationActor.h"
 #include "Player/Combat/Data/TerAttackMotionData.h"
+#include "Player/TerPlayerTags.h"
 #include "TerLogChannels.h"
 #include "TransformMotion/TerTransformTransitionComponent.h"
 #include "TransformMotion/Strategy/TerTransformTransitionStrategy.h"
@@ -294,8 +295,28 @@ bool UTerWeaponPresentationComponent::EndNotifySmear(USkeletalMeshComponent* Mes
 	return true;
 }
 
+void UTerWeaponPresentationComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		WeaponStowListener = UGameplayMessageSubsystem::Get(this).RegisterListener<FTerPlayerWeaponStowMessage>(
+			TerPlayerTags::Message_Player_WeaponStow, this, &ThisClass::HandleWeaponStowMessage);
+	}
+}
+
+void UTerWeaponPresentationComponent::HandleWeaponStowMessage(FGameplayTag Channel, const FTerPlayerWeaponStowMessage& Message)
+{
+	// The action keeps its own stow when it ends; by then the weapon is already Stowed and nothing happens.
+	if (Message.Character == GetOwner() && ActionEquipmentSlot != ETerEquipmentSlot::None)
+	{
+		SetWeaponPresentationState(ActionEquipmentSlot, ETerWeaponPresentationState::Stowed);
+	}
+}
+
 void UTerWeaponPresentationComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	WeaponStowListener.Unregister();
 	TArray<ETerEquipmentSlot> EquipmentSlots;
 	PresentedMeshes.GetKeys(EquipmentSlots);
 	for (const ETerEquipmentSlot EquipmentSlot : EquipmentSlots)
@@ -700,6 +721,8 @@ void UTerWeaponPresentationComponent::HandleFollowTeleported(
 	{
 		return;
 	}
+	UE_LOG(LogTer, Log, TEXT("Weapon presentation on '%s' replays the %s weapon's transition effects after its Stowed jump."),
+		*GetNameSafe(GetOwner()), *UEnum::GetValueAsString(EquipmentSlot));
 
 	// Follow carried the weapon rigidly, so its old pose is its current offset from Follow applied to Follow's old pose.
 	const FTransform PreviousTransitionTransform = TransitionComponent->GetComponentTransform().GetRelativeTransform(ToTransform) * FromTransform;

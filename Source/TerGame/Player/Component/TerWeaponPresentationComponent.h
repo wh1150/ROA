@@ -4,7 +4,9 @@
 
 #include "Components/ActorComponent.h"
 #include "GameplayTagContainer.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
+#include "Player/TerPlayerAttackMessage.h"
 #include "TransformMotion/TerPresentationActor.h"
 #include "TransformMotion/Effect/TerPresentationTransitionEffect.h"
 #include "TransformMotion/TerPresentationMotionTypes.h"
@@ -189,7 +191,10 @@ public:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
+	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	/** An animation notify asked to stow early: the Action weapon starts leaving now instead of when the action ends. */
+	void HandleWeaponStowMessage(FGameplayTag Channel, const FTerPlayerWeaponStowMessage& Message);
 
 	bool InitializePresentedMesh(
 		ETerEquipmentSlot EquipmentSlot,
@@ -251,6 +256,7 @@ private:
 	TArray<FTerWeaponSmearNotifyRequest> SmearNotifyRequests;
 
 	ETerEquipmentSlot ActionEquipmentSlot = ETerEquipmentSlot::None;
+	FGameplayMessageListenerHandle WeaponStowListener;
 
 	/** A draw this soon after a stow keeps the weapon in the hand. */
 	static constexpr double StowTakeBackSeconds = 0.1;

@@ -153,7 +153,7 @@ void UTerTransformFollowComponent::TickComponent(
 	if (FollowSettings.TeleportDistance > 0.0f &&
 		FVector::DistSquared(CurrentLocation, TargetLocation) > FMath::Square(FollowSettings.TeleportDistance))
 	{
-		TeleportTo(TargetWorldTransform);
+		TeleportTo(TargetWorldTransform, TEXT("too far"));
 		return;
 	}
 
@@ -265,6 +265,29 @@ FTransform UTerTransformFollowComponent::GetReachableTarget(const FTransform& Ta
 		return Reachable;
 	}
 	return TargetWorldTransform;
+}
+
+bool UTerTransformFollowComponent::IsSpotClear(const FTransform& FollowerTransform) const
+{
+	using namespace TerTransformFollowComponentPrivate;
+
+	const UShapeComponent* Shape = AvoidanceShape.Get();
+	const UWorld* World = GetWorld();
+	if (!Shape || !World)
+	{
+		return true;
+	}
+
+	const FTransform ShapeTransform = Shape->GetComponentTransform().GetRelativeTransform(GetComponentTransform()) * FollowerTransform;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerFollowSpotClear), false, Shape->GetOwner());
+	TArray<FOverlapResult> Overlaps;
+	World->OverlapMultiByChannel(Overlaps, ShapeTransform.GetLocation(), ShapeTransform.GetRotation(), ObstacleChannel,
+		Shape->GetCollisionShape(FollowSettings.Avoidance.Margin), Params);
+	return !Overlaps.ContainsByPredicate([this](const FOverlapResult& Overlap)
+	{
+		return Overlap.bBlockingHit && IsSolidObstacle(Overlap.GetComponent()) &&
+			(FollowSettings.Avoidance.bIncludeWorld || Cast<APawn>(Overlap.GetActor()) != nullptr);
+	});
 }
 
 bool UTerTransformFollowComponent::IsSolidObstacle(const UPrimitiveComponent* Component)
@@ -382,6 +405,9 @@ FVector UTerTransformFollowComponent::ComputeAvoidancePush(
 		}
 	}
 
+	// Only a follower kept away from its target is stuck: one that already sits there would jump into the same place.
+	const bool bAwayFromTarget =
+		FVector::Dist(GetComponentLocation(), TargetLocation) > FollowSettings.AcceptanceRadius + 2.0f * Avoidance.Margin;
 	const FVector CharacterDirection = CharacterPush.GetSafeNormal();
 	const float OpposingWorld = CharacterDirection.IsZero() ? 0.0f : FVector::DotProduct(WorldPush, CharacterDirection);
 	if (OpposingWorld < 0.0f)
@@ -393,10 +419,9 @@ FVector UTerTransformFollowComponent::ComputeAvoidancePush(
 		{
 			WorldPush += Escape * -OpposingWorld;
 		}
-		bOutStuck = true;
+		bOutStuck = bAwayFromTarget;
 	}
-	else if (PullLength > UE_KINDA_SMALL_NUMBER && PullBlockedByWorld > BlockedPullFraction * PullLength &&
-		FVector::Dist(GetComponentLocation(), TargetLocation) > FollowSettings.AcceptanceRadius + 2.0f * Avoidance.Margin)
+	else if (PullLength > UE_KINDA_SMALL_NUMBER && PullBlockedByWorld > BlockedPullFraction * PullLength && bAwayFromTarget)
 	{
 		// The world holds the follower away from its target, for example from behind a wall.
 		bOutStuck = true;
@@ -464,13 +489,19 @@ void UTerTransformFollowComponent::ApplyAvoidance(
 	if (Avoidance.StuckTeleportTime > 0.0f && StuckTime >= Avoidance.StuckTeleportTime && !bStuckTeleportSpent)
 	{
 		bStuckTeleportSpent = true;
-		TeleportTo(TargetWorldTransform);
+		// A jump only helps when the spot is free; a squeezed spot (back to a wall) would squeeze the follower again.
+		if (IsSpotClear(TargetWorldTransform))
+		{
+			TeleportTo(TargetWorldTransform, TEXT("stuck"));
+		}
 	}
 }
 
-void UTerTransformFollowComponent::TeleportTo(const FTransform& TargetWorldTransform)
+void UTerTransformFollowComponent::TeleportTo(const FTransform& TargetWorldTransform, const TCHAR* Reason)
 {
 	const FTransform FromTransform = GetComponentTransform();
+	UE_LOG(LogTer, Log, TEXT("TransformFollowComponent '%s' on '%s' jumped %.0f cm to its target (%s)."), *GetName(),
+		*GetNameSafe(GetOwner()), FVector::Dist(FromTransform.GetLocation(), TargetWorldTransform.GetLocation()), Reason);
 	SetWorldTransform(TargetWorldTransform);
 	AvoidanceVelocity = FVector::ZeroVector;
 	StuckTime = 0.0f;
