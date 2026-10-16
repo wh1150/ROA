@@ -76,7 +76,7 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Target Info|Armor|Bindings")
     void BindArmorLayouts(UUserWidget* Vertical, UUserWidget* Horizontal);
 
-    // --- BP에서 생성한 아이콘 Image에 쉴드 데이터·머티리얼 갱신을 연결한다.
+    // --- 아이콘 Image에 쉴드 데이터·머티리얼 갱신을 연결한다.
     UFUNCTION(BlueprintCallable, Category = "Target Info|Armor|Bindings")
     void BindShieldImage(UTerArmorShieldViewModel* Model, UImage* Image);
 
@@ -84,11 +84,6 @@ protected:
     // --- BP에서 Designer의 가로·세로 WBP를 BindArmorLayouts에 전달한다.
     UFUNCTION(BlueprintImplementableEvent, Category = "Target Info|Armor|Bindings")
     void InitializeArmorLayouts();
-
-    // --- 엔트리 생성·리셋은 BP에서 처리하고 각 Image를 BindShieldImage로 등록한다.
-    UFUNCTION(BlueprintImplementableEvent, Category = "Target Info|Armor|Bindings")
-    void RebuildShieldWidgets(UDynamicEntryBox* Entries,
-        const TArray<UTerArmorShieldViewModel*>& Shields);
 
     // --- 함수 --------------------------------------------------------------------------------------
     virtual void NativeConstruct() override;
@@ -118,6 +113,9 @@ private:
     // --- ViewModel의 FieldNotify 변경만 구독한다.
     void HandleModelChanged(UObject* Object, UE::FieldNotification::FFieldId Field);
     void RebuildShieldImages();
+    // --- BP의 Entry Widget Class로 아이콘을 생성한다. 엔트리에는 ShieldImage가 필요하다.
+    void RebuildShieldWidgets(UDynamicEntryBox* Entries,
+        const TArray<UTerArmorShieldViewModel*>& Shields);
     void RefreshShieldImage(FTerArmorShieldVisual& Visual);
     void ClearShieldBindings();
 

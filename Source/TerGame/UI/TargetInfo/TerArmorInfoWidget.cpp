@@ -195,8 +195,29 @@ void UTerArmorInfoWidget::RebuildShieldImages()
         Model->SetShieldColor(Color);
         Models.Add(Model);
     }
-    // 아이콘 엔트리와 크기·간격은 BP DynamicEntryBox와 엔트리 Designer가 관리한다.
+    // 종류·개수는 ViewModel, 아이콘 외형·크기·간격은 BP가 결정한다.
     RebuildShieldWidgets(ShieldEntries, Models);
+}
+
+void UTerArmorInfoWidget::RebuildShieldWidgets(UDynamicEntryBox* Entries,
+    const TArray<UTerArmorShieldViewModel*>& Shields)
+{
+    if (!Entries) return;
+    Entries->Reset();
+    for (UTerArmorShieldViewModel* Shield : Shields)
+    {
+        if (!IsValid(Shield)) continue;
+        UUserWidget* Entry = Entries->CreateEntry();
+        if (!Entry) continue;
+        UImage* Image = Cast<UImage>(Entry->GetWidgetFromName(TEXT("ShieldImage")));
+        if (!ensureMsgf(Image, TEXT("Shield entry '%s' requires an Image named ShieldImage."),
+            *GetNameSafe(Entry->GetClass())))
+        {
+            Entries->RemoveEntry(Entry);
+            continue;
+        }
+        BindShieldImage(Shield, Image);
+    }
 }
 
 void UTerArmorInfoWidget::BindShieldImage(UTerArmorShieldViewModel* Model, UImage* Image)
@@ -238,14 +259,16 @@ void UTerArmorInfoWidget::RefreshShieldImage(FTerArmorShieldVisual& Visual)
         Visual.Material->SetScalarParameterValue(DissolveParameter,
             Visual.Model->DissolveAmount);
         Visual.Image->SetColorAndOpacity(FLinearColor::White);
+        Visual.Image->SetRenderOpacity(1.0f);
     }
     else
     {
-        // 머티리얼 미지정 시에는 이미지를 페이드한다. 실제 디졸브는 UI 머티리얼에서 처리한다.
-        Visual.Image->SetBrushFromTexture(Texture);
+        // 별도 텍스처가 없으면 아이콘 BP의 브러시를 유지하고 불투명도만 갱신한다.
+        if (Texture) Visual.Image->SetBrushFromTexture(Texture);
         Visual.Image->SetColorAndOpacity(Visual.Model->ShieldColor);
         Visual.Image->SetRenderOpacity(1.0f - Visual.Model->DissolveAmount);
     }
-    Visual.Image->SetVisibility(Texture ? ESlateVisibility::HitTestInvisible
+    Visual.Image->SetVisibility(Visual.Image->GetBrush().GetResourceObject()
+        ? ESlateVisibility::HitTestInvisible
         : ESlateVisibility::Hidden);
 }
