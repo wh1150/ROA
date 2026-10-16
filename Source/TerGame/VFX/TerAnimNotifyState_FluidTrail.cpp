@@ -3,15 +3,6 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 
-namespace
-{
-	UTerFluidInteractionComponent* TrailEndpoint(USkeletalMeshComponent* Mesh)
-	{
-		return Mesh && Mesh->GetOwner() && Mesh->GetWorld() && Mesh->GetWorld()->IsGameWorld()
-			? Mesh->GetOwner()->FindComponentByClass<UTerFluidInteractionComponent>() : nullptr;
-	}
-}
-
 void UTerAnimNotifyState_FluidTrail::NotifyBegin(USkeletalMeshComponent* Mesh, UAnimSequenceBase* Animation, float Duration, const FAnimNotifyEventReference& Reference)
 {
 	Super::NotifyBegin(Mesh, Animation, Duration, Reference);
@@ -28,4 +19,10 @@ void UTerAnimNotifyState_FluidTrail::NotifyEnd(USkeletalMeshComponent* Mesh, UAn
 {
 	if (auto* Endpoint = TrailEndpoint(Mesh)) { Endpoint->EndTrail(this); }
 	Super::NotifyEnd(Mesh, Animation, Reference);
+}
+
+UTerFluidInteractionComponent* UTerAnimNotifyState_FluidTrail::TrailEndpoint(USkeletalMeshComponent* Mesh)
+{
+	return Mesh && Mesh->GetOwner() && Mesh->GetWorld() && Mesh->GetWorld()->IsGameWorld()
+		? Mesh->GetOwner()->FindComponentByClass<UTerFluidInteractionComponent>() : nullptr;
 }

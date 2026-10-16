@@ -4,6 +4,7 @@
 #include "TerAnimNotifyState_FluidTrail.generated.h"
 
 class UTerFluidInteractionProfile;
+class UTerFluidInteractionComponent;
 
 /** Anchor a tapered wake at impact, following the fist and recovering from its wide base. */
 UCLASS(meta=(DisplayName="Ter Fluid Trail"))
@@ -16,4 +17,6 @@ public:
 	virtual void NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference) override;
 	virtual void NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference) override;
 	virtual void NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override;
+private:
+	static UTerFluidInteractionComponent* TrailEndpoint(USkeletalMeshComponent* Mesh);
 };

@@ -12,86 +12,7 @@
 #include "NiagaraDataChannelAccessor.h"
 #include "UObject/UnrealType.h"
 
-namespace
-{
-	const FName OwnerTag(TEXT("TerFluidSourceOwner"));
-	constexpr int32 MaxTrailSegments = 12;
-	template<typename T> T ReadFluid(UObject* Object, FName Name, T Default)
-	{
-		const FProperty* Property = Object ? Object->GetClass()->FindPropertyByName(Name) : nullptr;
-		if constexpr (std::is_same_v<T, bool>)
-		{
-			const FBoolProperty* Boolean = CastField<FBoolProperty>(Property);
-			return Boolean ? Boolean->GetPropertyValue_InContainer(Object) : Default;
-		}
-		else if constexpr (std::is_floating_point_v<T>)
-		{
-			const FNumericProperty* Numeric = CastField<FNumericProperty>(Property);
-			return Numeric ? static_cast<T>(Numeric->GetFloatingPointPropertyValue(Property->ContainerPtrToValuePtr<void>(Object))) : Default;
-		}
-		else
-		{
-			return Property ? *Property->ContainerPtrToValuePtr<T>(Object) : Default;
-		}
-	}
-	void SetFilter(UNiagaraComponent* Component, int32 Value)
-	{
-		if (FIntProperty* P = FindFProperty<FIntProperty>(Component->GetClass(), TEXT("SelectivelyKillBrushDensityKeepVelocity"))) { P->SetPropertyValue_InContainer(Component, Value); }
-		Component->SetVariableInt(TEXT("Painter.SelectivelyKillBrushDensityKeepVelocity"), Value);
-	}
-	void SetTexture(UNiagaraComponent* Component, UTexture* Texture, UObject* RenderTarget)
-	{
-		Component->SetVariableTexture(TEXT("VelocityDensityInputTexture"), Texture);
-		if (FObjectPropertyBase* P = FindFProperty<FObjectPropertyBase>(Component->GetClass(), TEXT("VelocityDensityInputRenderTarget"))) { P->SetObjectPropertyValue_InContainer(Component, RenderTarget); }
-	}
-	float RadiusAt(const FTerFluidInteractionInstance& I)
-	{
-		const auto& P = *I.Profile;
-		const float Expansion = P.GetExpansion(I.Age / FMath::Max(P.ExpansionTime, .05f));
-		const float Recovery = P.GetRecovery((I.Age - FMath::Max(P.ExpansionTime, .05f) - FMath::Max(P.HoldTime, 0.f)) / FMath::Max(P.RecoveryTime, .1f));
-		return FMath::Max(P.Radius, 10.f) * Expansion * (1.f - Recovery);
-	}
-	UMaterialInstanceDynamic* VolumeMaskMaterial(UNiagaraComponent* Component, FName EnableParameter)
-	{
-		if (!ReadFluid<bool>(Component, TEXT("HVolumeRender"), false)) { return nullptr; }
-		const FName Names[] = { TEXT("MI_Output"), TEXT("MI_SecondaryOutput"), TEXT("MI_TertiaryOutput") };
-		const uint8 Selected = ReadFluid<uint8>(Component, TEXT("HVolumeOutputMaterialUsage"), 0);
-		if (Selected >= UE_ARRAY_COUNT(Names)) { return nullptr; }
-		auto* Material = Cast<UMaterialInstanceDynamic>(ReadFluid<UObject*>(Component, Names[Selected], nullptr));
-		float Enabled = 0;
-		return Material && Material->GetScalarParameterValue(EnableParameter, Enabled) && Enabled > .5f ? Material : nullptr;
-	}
-	TArray<UMaterialInstanceDynamic*> HemisphereMaterials(UNiagaraComponent* Component)
-	{
-		TArray<UMaterialInstanceDynamic*> Materials;
-		if (auto* Material = VolumeMaskMaterial(Component, TEXT("TerHemisphereMask"))) { Materials.Add(Material); }
-		return Materials;
-	}
-	void UpdateHemisphereMasks(UNiagaraComponent* Component, const TArray<FTerFluidInteractionInstance>& Active, float GroundZ)
-	{
-		for (auto* Material : HemisphereMaterials(Component))
-		{
-			int32 Slot = 0;
-			for (const auto& I : Active)
-			{
-				const auto& P = *I.Profile;
-				if (!P.bHemisphereVolume || P.Shape != ETerFluidShape::Circle) { continue; }
-				const float Scale = I.Transform.GetScale3D().GetAbsMax();
-				const float Radius = RadiusAt(I) * Scale;
-				const float Recovery = FMath::Clamp((I.Age - FMath::Max(P.ExpansionTime, .05f) - FMath::Max(P.HoldTime, 0.f)) / FMath::Max(P.RecoveryTime, .1f), 0.f, 1.f);
-				const FVector Center = I.Transform.GetLocation();
-				// The stationary simulation plane is the ground, not the boss capsule's center.
-				Material->SetVectorParameterValue(*FString::Printf(TEXT("TerDomeCenterRadius%d"), Slot), FLinearColor(Center.X, Center.Y, GroundZ, Radius));
-				Material->SetVectorParameterValue(*FString::Printf(TEXT("TerDomeSettings%d"), Slot), FLinearColor(FMath::Min(P.EdgeWidth * Scale, Radius * .3f), FMath::Clamp(P.SourceSuppression, 0.f, 1.f) * (1.f - FMath::SmoothStep(.85f, 1.f, Recovery)), 0, 0));
-				++Slot;
-			}
-			for (; Slot < 8; ++Slot)
-			{
-				Material->SetVectorParameterValue(*FString::Printf(TEXT("TerDomeCenterRadius%d"), Slot), FLinearColor::Transparent);
-			}
-		}
-	}
-}
+const FName UTerFluidInteractionReceiverComponent::OwnerTag(TEXT("TerFluidSourceOwner"));
 
 UTerFluidInteractionReceiverComponent::UTerFluidInteractionReceiverComponent()
 {
@@ -217,7 +138,13 @@ bool UTerFluidInteractionReceiverComponent::AddTrailSegment(UTerFluidInteraction
 	if (!SweepBounds.Intersect(FBox(SimCenter - SimSize * .5, SimCenter + SimSize * .5))) { return false; }
 	if (!BindInput()) { return false; }
 	auto* Existing = Trails.FindByPredicate([&SegmentId](const auto& I) { return I.InteractionId == SegmentId; });
-	if (!Existing && Trails.Num() >= MaxTrailSegments) { Trails.RemoveAt(0); }
+	if (!Existing && Trails.Num() >= MaxTrailSegments)
+	{
+		if (auto* EvictedMesh = Trails[0].TrailMesh.Get()) { RemoveTickPrerequisiteComponent(EvictedMesh); }
+		Trails.RemoveAt(0);
+		// Another active trail can still depend on the same mesh.
+		for (const auto& I : Trails) { if (auto* TrailMesh = I.TrailMesh.Get()) { AddTickPrerequisiteComponent(TrailMesh); } }
+	}
 	auto& Segment = Existing ? *Existing : Trails.AddDefaulted_GetRef();
 	Segment.Profile = Profile;
 	Segment.TrailStart = Start;
@@ -405,6 +332,7 @@ void UTerFluidInteractionReceiverComponent::StopInteractions()
 	UpdateHemisphereMasks(NinjaComponent, Active, 0.f);
 	UpdateTrailMasks();
 	RestoreInput();
+	CurrentMaskTarget = nullptr;
 	SetComponentTickEnabled(false);
 }
 
@@ -413,4 +341,86 @@ void UTerFluidInteractionReceiverComponent::EndPlay(const EEndPlayReason::Type R
 	if (auto* Registry = GetWorld()->GetSubsystem<UTerFluidInteractionSubsystem>()) { Registry->UnregisterReceiver(this); }
 	StopInteractions();
 	Super::EndPlay(Reason);
+}
+
+template<typename T> T UTerFluidInteractionReceiverComponent::ReadFluid(UObject* Object, FName Name, T Default)
+{
+	const FProperty* Property = Object ? Object->GetClass()->FindPropertyByName(Name) : nullptr;
+	if constexpr (std::is_same_v<T, bool>)
+	{
+		const FBoolProperty* Boolean = CastField<FBoolProperty>(Property);
+		return Boolean ? Boolean->GetPropertyValue_InContainer(Object) : Default;
+	}
+	else if constexpr (std::is_floating_point_v<T>)
+	{
+		const FNumericProperty* Numeric = CastField<FNumericProperty>(Property);
+		return Numeric ? static_cast<T>(Numeric->GetFloatingPointPropertyValue(Property->ContainerPtrToValuePtr<void>(Object))) : Default;
+	}
+	else
+	{
+		return Property ? *Property->ContainerPtrToValuePtr<T>(Object) : Default;
+	}
+}
+
+void UTerFluidInteractionReceiverComponent::SetFilter(UNiagaraComponent* Component, int32 Value)
+{
+	if (FIntProperty* P = FindFProperty<FIntProperty>(Component->GetClass(), TEXT("SelectivelyKillBrushDensityKeepVelocity"))) { P->SetPropertyValue_InContainer(Component, Value); }
+	Component->SetVariableInt(TEXT("Painter.SelectivelyKillBrushDensityKeepVelocity"), Value);
+}
+
+void UTerFluidInteractionReceiverComponent::SetTexture(UNiagaraComponent* Component, UTexture* Texture, UObject* RenderTarget)
+{
+	Component->SetVariableTexture(TEXT("VelocityDensityInputTexture"), Texture);
+	if (FObjectPropertyBase* P = FindFProperty<FObjectPropertyBase>(Component->GetClass(), TEXT("VelocityDensityInputRenderTarget"))) { P->SetObjectPropertyValue_InContainer(Component, RenderTarget); }
+}
+
+float UTerFluidInteractionReceiverComponent::RadiusAt(const FTerFluidInteractionInstance& I)
+{
+	const auto& P = *I.Profile;
+	const float Expansion = P.GetExpansion(I.Age / FMath::Max(P.ExpansionTime, .05f));
+	const float Recovery = P.GetRecovery((I.Age - FMath::Max(P.ExpansionTime, .05f) - FMath::Max(P.HoldTime, 0.f)) / FMath::Max(P.RecoveryTime, .1f));
+	return FMath::Max(P.Radius, 10.f) * Expansion * (1.f - Recovery);
+}
+
+UMaterialInstanceDynamic* UTerFluidInteractionReceiverComponent::VolumeMaskMaterial(UNiagaraComponent* Component, FName EnableParameter)
+{
+	if (!ReadFluid<bool>(Component, TEXT("HVolumeRender"), false)) { return nullptr; }
+	const FName Names[] = { TEXT("MI_Output"), TEXT("MI_SecondaryOutput"), TEXT("MI_TertiaryOutput") };
+	const uint8 Selected = ReadFluid<uint8>(Component, TEXT("HVolumeOutputMaterialUsage"), 0);
+	if (Selected >= UE_ARRAY_COUNT(Names)) { return nullptr; }
+	auto* Material = Cast<UMaterialInstanceDynamic>(ReadFluid<UObject*>(Component, Names[Selected], nullptr));
+	float Enabled = 0;
+	return Material && Material->GetScalarParameterValue(EnableParameter, Enabled) && Enabled > .5f ? Material : nullptr;
+}
+
+TArray<UMaterialInstanceDynamic*> UTerFluidInteractionReceiverComponent::HemisphereMaterials(UNiagaraComponent* Component)
+{
+	TArray<UMaterialInstanceDynamic*> Materials;
+	if (auto* Material = VolumeMaskMaterial(Component, TEXT("TerHemisphereMask"))) { Materials.Add(Material); }
+	return Materials;
+}
+
+void UTerFluidInteractionReceiverComponent::UpdateHemisphereMasks(UNiagaraComponent* Component, const TArray<FTerFluidInteractionInstance>& Interactions, float GroundZ)
+{
+	for (auto* Material : HemisphereMaterials(Component))
+	{
+		int32 Slot = 0;
+		for (const auto& I : Interactions)
+		{
+			const auto& P = *I.Profile;
+			if (!P.bHemisphereVolume || P.Shape != ETerFluidShape::Circle) { continue; }
+			const float Scale = I.Transform.GetScale3D().GetAbsMax();
+			const float Radius = RadiusAt(I) * Scale;
+			const float Recovery = FMath::Clamp((I.Age - FMath::Max(P.ExpansionTime, .05f) - FMath::Max(P.HoldTime, 0.f)) / FMath::Max(P.RecoveryTime, .1f), 0.f, 1.f);
+			const FVector Center = I.Transform.GetLocation();
+			// The stationary simulation plane is the ground, not the boss capsule's center.
+			Material->SetVectorParameterValue(*FString::Printf(TEXT("TerDomeCenterRadius%d"), Slot), FLinearColor(Center.X, Center.Y, GroundZ, Radius));
+			Material->SetVectorParameterValue(*FString::Printf(TEXT("TerDomeSettings%d"), Slot), FLinearColor(FMath::Min(P.EdgeWidth * Scale, Radius * .3f), FMath::Clamp(P.SourceSuppression, 0.f, 1.f) * (1.f - FMath::SmoothStep(.85f, 1.f, Recovery)), 0, 0));
+			++Slot;
+		}
+		for (; Slot < 8; ++Slot)
+		{
+			Material->SetVectorParameterValue(*FString::Printf(TEXT("TerDomeCenterRadius%d"), Slot), FLinearColor::Transparent);
+		}
+	}
 }

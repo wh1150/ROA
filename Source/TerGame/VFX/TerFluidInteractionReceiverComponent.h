@@ -55,6 +55,15 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:
+	static const FName OwnerTag;
+	static constexpr int32 MaxTrailSegments = 12;
+	template<typename T> static T ReadFluid(UObject* Object, FName Name, T Default);
+	static void SetFilter(UNiagaraComponent* Component, int32 Value);
+	static void SetTexture(UNiagaraComponent* Component, UTexture* Texture, UObject* RenderTarget);
+	static float RadiusAt(const FTerFluidInteractionInstance& I);
+	static UMaterialInstanceDynamic* VolumeMaskMaterial(UNiagaraComponent* Component, FName EnableParameter);
+	static TArray<UMaterialInstanceDynamic*> HemisphereMaterials(UNiagaraComponent* Component);
+	static void UpdateHemisphereMasks(UNiagaraComponent* Component, const TArray<FTerFluidInteractionInstance>& Interactions, float GroundZ);
 	bool ResolveSimulation();
 	bool BindInput();
 	void RestoreInput();

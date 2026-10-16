@@ -50,6 +50,7 @@ public:
 	float GetDuration() const { return FMath::Max(ExpansionTime, 0.05f) + FMath::Max(HoldTime, 0.f) + FMath::Max(RecoveryTime, 0.1f); }
 
 private:
+	static float EvaluateCurve(const UCurveFloat* Curve, float Alpha);
 	UPROPERTY() TArray<uint8> FootprintPixels;
 	UPROPERTY() TObjectPtr<UStaticMesh> BakedMesh;
 	static constexpr int32 FootprintSize = 128;
