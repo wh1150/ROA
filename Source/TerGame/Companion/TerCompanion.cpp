@@ -7,10 +7,10 @@
 #include "Components/SceneComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Physics/TerPhysics.h"
 #include "UObject/ConstructorHelpers.h"
 
 ATerCompanion::ATerCompanion(const FObjectInitializer& ObjectInitializer)
@@ -20,7 +20,8 @@ ATerCompanion::ATerCompanion(const FObjectInitializer& ObjectInitializer)
 
 	CollisionComponent = CreateDefaultSubobject<USphereComponent>(TEXT("Collision"));
 	CollisionComponent->InitSphereRadius(35.0f);
-	CollisionComponent->SetCollisionProfileName(UCollisionProfile::Pawn_ProfileName);
+	// A named profile, not a per-channel override: Suget's path queries look the profile up by name.
+	CollisionComponent->SetCollisionProfileName(TerCollisionProfile::Companion);
 	SetRootComponent(CollisionComponent);
 
 	VisualRoot = CreateDefaultSubobject<USceneComponent>(TEXT("VisualRoot"));

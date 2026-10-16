@@ -107,6 +107,15 @@ public:
 	TSubclassOf<UTerCameraMode> GetDefaultCameraModeClass() const { return DefaultCameraModeClass; }
 	float GetFieldOfViewWithoutSpeedOffset() const;
 
+	/** Moves the wheel zoom one step in the sign of Direction; positive is farther. Ignored while the top
+	 * camera mode does not use zoom. Returns true when the step changed. */
+	bool StepZoom(int32 Direction);
+
+	int32 GetZoomStep() const { return ZoomStep; }
+
+	/** Smoothed arm length multiplier read by modes that use zoom. */
+	float GetZoomArmLengthMultiplier() const { return ZoomArmLengthMultiplier; }
+
 	/** Profile tag from the highest-priority request for the given mode class. */
 	FGameplayTag GetProfileTagForMode(TSubclassOf<UTerCameraMode> ModeClass) const;
 
@@ -141,6 +150,19 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera|Speed", meta=(ClampMin="0.0"))
 	float SpeedFieldOfViewInterpSpeed = 6.0f;
 
+	/** Arm length multiplier per wheel zoom step, ordered from closest to farthest. Empty disables zoom.
+	 * The step lasts for the session and is never saved. */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera|Zoom", meta=(ClampMin="0.1"))
+	TArray<float> ZoomArmLengthMultipliers;
+
+	/** Step index used when play begins. */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera|Zoom", meta=(ClampMin="0"))
+	int32 DefaultZoomStep = 1;
+
+	/** Smoothing toward the selected step's multiplier. Zero snaps. */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera|Zoom", meta=(ClampMin="0.0"))
+	float ZoomInterpSpeed = 10.0f;
+
 private:
 	TSubclassOf<UTerCameraMode> NormalizeModeClass(TSubclassOf<UTerCameraMode> ModeClass) const;
 	FTerCameraRequestHandle AddCameraRequest(
@@ -156,6 +178,8 @@ private:
 	const FTerCameraRequest* FindTopRequest() const;
 	void UpdateCameraModes();
 	float UpdateSpeedFieldOfViewOffset(float DeltaTime);
+	float GetTargetZoomArmLengthMultiplier() const;
+	void UpdateZoom(float DeltaTime);
 
 	void OnCombatStateMessage(FGameplayTag Channel, const FTerCombatStateMessage& Message);
 	void OnActionStateMessage(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message);
@@ -181,4 +205,7 @@ private:
 	FGameplayMessageListenerHandle SetRequestProfileListener;
 
 	float SpeedFieldOfViewOffset = 0.0f;
+
+	int32 ZoomStep = INDEX_NONE;
+	float ZoomArmLengthMultiplier = 1.0f;
 };

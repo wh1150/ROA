@@ -65,7 +65,7 @@ UTerLockOnComponent* UTerCameraMode_LockOn::GetLockOnComponent() const
 	return CachedLockOnComponent.Get();
 }
 
-FRotator UTerCameraMode_LockOn::ComputeViewRotation(const FVector& PivotLocation, float DeltaTime)
+FRotator UTerCameraMode_LockOn::ComputeViewRotation(const FVector& PivotLocation, float BaseArmLength, float DeltaTime)
 {
 	if (bResetInterpolation)
 	{
@@ -91,7 +91,7 @@ FRotator UTerCameraMode_LockOn::ComputeViewRotation(const FVector& PivotLocation
 	{
 		// Shoulder reads the control rotation written last frame, including our previous offset.
 		// Remove that offset before applying its decayed value to avoid feeding it back.
-		FramingBaseRotation = Super::ComputeViewRotation(PivotLocation, DeltaTime)
+		FramingBaseRotation = Super::ComputeViewRotation(PivotLocation, BaseArmLength, DeltaTime)
 			- FRotator(CurrentFramingRotation.Y, CurrentFramingRotation.X, 0.0f);
 		SmoothedLookAtRotation = FramingBaseRotation;
 	}
@@ -105,9 +105,10 @@ FRotator UTerCameraMode_LockOn::ComputeViewRotation(const FVector& PivotLocation
 	bRotationInsufficient = false;
 	if (bFramingValid)
 	{
-		DesiredFramingRotation = SolveFramingRotation(PivotLocation, CurrentProfile.ArmLength);
+		// Solve on the same zoomed base arm the distance stage receives.
+		DesiredFramingRotation = SolveFramingRotation(PivotLocation, BaseArmLength);
 		bRotationInsufficient = GetFramingOverflow(PivotLocation,
-			GetFramingRotation(DesiredFramingRotation), CurrentProfile.ArmLength) > 0.0f;
+			GetFramingRotation(DesiredFramingRotation), BaseArmLength) > 0.0f;
 	}
 	const bool bHadFramingRotation = !CurrentFramingRotation.IsNearlyZero();
 	CurrentFramingRotation.X = TerCameraMode_LockOnPrivate::InterpolateCorrection(

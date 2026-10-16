@@ -18,7 +18,7 @@ public:
 	virtual void DrawDebug(UCanvas* Canvas) const override;
 
 protected:
-	virtual FRotator ComputeViewRotation(const FVector& PivotLocation, float DeltaTime) override;
+	virtual FRotator ComputeViewRotation(const FVector& PivotLocation, float BaseArmLength, float DeltaTime) override;
 	virtual float ComputeFinalArmLength(const FVector& PivotLocation, const FRotator& ViewRotation,
 		float BaseArmLength, float DeltaTime) override;
 

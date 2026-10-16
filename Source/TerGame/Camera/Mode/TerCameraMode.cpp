@@ -122,16 +122,13 @@ FVector UTerCameraMode::ResolveCameraCollision(
 	float RecoveryInterpSpeed,
 	const AActor* AdditionalIgnoredActor)
 {
-	if (!bCollisionEnabled)
-	{
-		CollisionDistanceAlpha = 1.0f;
-		return DesiredLocation;
-	}
-
+	const FVector Segment = DesiredLocation - SweepStart;
+	const float DesiredDistance = static_cast<float>(Segment.Size());
 	const UWorld* World = GetWorld();
-	if (!World || SweepRadius <= 0.0f || SweepStart.Equals(DesiredLocation))
+	if (!bCollisionEnabled || !World || SweepRadius <= 0.0f || DesiredDistance <= UE_KINDA_SMALL_NUMBER)
 	{
-		CollisionDistanceAlpha = 1.0f;
+		CollisionState.Distance = DesiredDistance;
+		CollisionState.PullDistance = 0.0f;
 		return DesiredLocation;
 	}
 
@@ -142,24 +139,21 @@ FVector UTerCameraMode::ResolveCameraCollision(
 		IgnoredActors.Add(AdditionalIgnoredActor);
 	}
 
-	const float DesiredDistanceAlpha = TerCameraCollision::SweepSegment(
+	const float UnobstructedFraction = TerCameraCollision::SweepSegment(
 		World,
 		SweepStart,
 		DesiredLocation,
 		SweepRadius,
 		IgnoredActors);
-	if (bResetInterpolation || DesiredDistanceAlpha <= CollisionDistanceAlpha)
-	{
-		CollisionDistanceAlpha = DesiredDistanceAlpha;
-	}
-	else
-	{
-		CollisionDistanceAlpha = (RecoveryInterpSpeed > 0.0f)
-			? FMath::FInterpTo(CollisionDistanceAlpha, DesiredDistanceAlpha, DeltaTime, RecoveryInterpSpeed)
-			: DesiredDistanceAlpha;
-	}
+	const float Distance = TerCameraCollision::ResolveDistance(
+		CollisionState,
+		DesiredDistance,
+		DesiredDistance * UnobstructedFraction,
+		DeltaTime,
+		RecoveryInterpSpeed,
+		bResetInterpolation);
 
-	return FMath::Lerp(SweepStart, DesiredLocation, CollisionDistanceAlpha);
+	return SweepStart + Segment * (Distance / DesiredDistance);
 }
 
 void UTerCameraMode::UpdateCameraMode(float DeltaTime)

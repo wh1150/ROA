@@ -16,3 +16,9 @@ namespace TerObjectType
 	inline constexpr ECollisionChannel Enemy = ECC_GameTraceChannel6;
 	inline constexpr ECollisionChannel Attack = ECC_GameTraceChannel7;
 }
+
+namespace TerCollisionProfile
+{
+	/** Pawn responses with Camera ignored, so companions never pull the player camera. */
+	inline const FName Companion(TEXT("Companion"));
+}

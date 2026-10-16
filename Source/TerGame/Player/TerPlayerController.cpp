@@ -615,9 +615,19 @@ void ATerPlayerController::Input_InteractionWheel(const FInputActionValue& Value
 {
 	ATerCharacter* TerCharacter = Cast<ATerCharacter>(GetPawn());
 	const float WheelDelta = Value.Get<float>();
-	if (UTerInteractionComponent* Interaction = TerCharacter ? TerCharacter->GetInteractionComponent() : nullptr; Interaction && Interaction->HasOptions() && !FMath::IsNearlyZero(WheelDelta))
+	if (FMath::IsNearlyZero(WheelDelta))
+	{
+		return;
+	}
+
+	// An open interaction list owns the wheel; otherwise it zooms, wheel up moving the camera closer.
+	if (UTerInteractionComponent* Interaction = TerCharacter ? TerCharacter->GetInteractionComponent() : nullptr; Interaction && Interaction->HasOptions())
 	{
 		Interaction->CycleSelection(WheelDelta > 0.0f ? -1 : 1);
+	}
+	else if (UTerCameraComponent* CameraComponent = UTerCameraComponent::FindCameraComponent(GetPawn()))
+	{
+		CameraComponent->StepZoom(WheelDelta > 0.0f ? -1 : 1);
 	}
 }
 
