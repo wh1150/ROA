@@ -18,6 +18,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace")
 	TObjectPtr<UTerAttackTraceData> TraceData;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace|Combat", meta=(ClampMin="0.0", ToolTip="Multiplies the attack motion's outgoing damage for this trace interval."))
+	float DamageMultiplier = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace|Combat", meta=(ClampMin="0.0", ClampMax="1.0", ToolTip="Incoming Poise damage multiplier during this trace interval. The lowest active multiplier applies."))
+	float PoiseMultiplier = 1.0f;
+
 	// Offsets are relative to each weapon socket's local transform.
 	UPROPERTY(EditAnywhere, Category="Attack Trace|Offsets", meta=(Units="cm"))
 	FVector BaseOffset = FVector::ZeroVector;
