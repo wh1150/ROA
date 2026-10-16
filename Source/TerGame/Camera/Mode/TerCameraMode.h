@@ -140,6 +140,10 @@ public:
 
 	/** Returns the existing instance of the given mode class, or null if it was never pushed. */
 	UTerCameraMode* FindCameraModeInstance(TSubclassOf<UTerCameraMode> CameraModeClass) const;
+	bool IsTopCameraMode(const UTerCameraMode* Mode) const
+	{
+		return !CameraModeStack.IsEmpty() && CameraModeStack[0] == Mode;
+	}
 
 	void DrawDebug(UCanvas* Canvas) const;
 

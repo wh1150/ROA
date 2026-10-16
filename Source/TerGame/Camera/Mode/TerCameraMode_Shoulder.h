@@ -62,6 +62,9 @@ protected:
 	/** Base arm length: the profile arm length, scaled by the wheel zoom step when bApplyUserZoom is set. */
 	virtual float ComputeBaseArmLength(float DeltaTime);
 
+	/** Orbit pivot; collision still starts at the lagged player pivot. */
+	virtual FVector ComputeCameraPivotLocation(const FVector& PlayerPivot, float DeltaTime);
+
 	/** Rotation the shoulder arm is built around. The base mode follows the control rotation.
 	 * BaseArmLength is the result of the base distance stage, for rotation solvers that test camera placement. */
 	virtual FRotator ComputeViewRotation(const FVector& PivotLocation, float BaseArmLength, float DeltaTime);

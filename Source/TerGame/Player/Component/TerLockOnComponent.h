@@ -63,6 +63,14 @@ public:
 	/** World location the camera aims at on the current target. */
 	bool GetLockOnTargetLocation(FVector& OutLocation) const;
 
+	/** Reuses lock-on eligibility and aim point without acquiring or switching a target. */
+	bool TryGetFramingTargetLocation(const AActor* Actor, FVector& OutLocation) const
+	{
+		if (!IsLockOnCandidate(Actor)) { return false; }
+		OutLocation = GetTargetPoint(Actor);
+		return true;
+	}
+
 	/**
 	 * Switches to the closest visible candidate in the given screen direction (+X right, +Y down).
 	 * Keeps the current target and returns false if there is none.

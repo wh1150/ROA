@@ -7,6 +7,7 @@
 #include "GameplayTagContainer.h"
 #include "TerCameraComponent.generated.h"
 
+class APlayerController;
 class UCanvas;
 class UCurveFloat;
 class UTerCameraMode;
@@ -107,6 +108,10 @@ public:
 	TSubclassOf<UTerCameraMode> GetDefaultCameraModeClass() const { return DefaultCameraModeClass; }
 	float GetFieldOfViewWithoutSpeedOffset() const;
 
+	/** Change since our last actual controller write; includes look input and other external rotation writers. */
+	FRotator GetExternalControlRotationDelta() const { return ExternalControlRotationDelta; }
+	const UTerCameraModeStack* GetCameraModeStack() const { return CameraModeStack.Get(); }
+
 	/** Moves the wheel zoom one step in the sign of Direction; positive is farther. Ignored while the top
 	 * camera mode does not use zoom or a cinematic owns the view target. Returns true when the step changed. */
 	bool StepZoom(int32 Direction);
@@ -130,9 +135,13 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void GetCameraView(float DeltaTime, FMinimalViewInfo& DesiredView) override;
 
-	/** Mode used when no request is active, and by the combat profile request. */
+	/** Mode used when no request is active. Also used for combat when CombatCameraModeClass is empty. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera")
 	TSubclassOf<UTerCameraMode> DefaultCameraModeClass;
+
+	/** Optional combat request mode. Empty preserves the default mode + combat profile behavior. */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera")
+	TSubclassOf<UTerCameraMode> CombatCameraModeClass;
 
 	/** Profile used by the default mode when no request names one. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera", meta=(Categories="Ter.Camera.Profile"))
@@ -203,6 +212,10 @@ private:
 	FGameplayMessageListenerHandle PushRequestListener;
 	FGameplayMessageListenerHandle RemoveRequestListener;
 	FGameplayMessageListenerHandle SetRequestProfileListener;
+
+	TWeakObjectPtr<APlayerController> LastRotationController;
+	FRotator LastWrittenControlRotation = FRotator::ZeroRotator;
+	FRotator ExternalControlRotationDelta = FRotator::ZeroRotator;
 
 	float SpeedFieldOfViewOffset = 0.0f;
 

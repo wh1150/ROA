@@ -33,7 +33,8 @@ void UTerCameraMode_Shoulder::UpdateView(float DeltaTime)
 	UpdateProfile(DeltaTime);
 
 	const float BaseArmLength = ComputeBaseArmLength(DeltaTime);
-	const FVector PivotLocation = GetLaggedPivotLocation(DeltaTime) + FVector::UpVector * CurrentProfile.PivotHeightOffset;
+	const FVector PlayerPivot = GetLaggedPivotLocation(DeltaTime) + FVector::UpVector * CurrentProfile.PivotHeightOffset;
+	const FVector PivotLocation = ComputeCameraPivotLocation(PlayerPivot, DeltaTime);
 	const FRotator ViewRotation = ComputeViewRotation(PivotLocation, BaseArmLength, DeltaTime);
 	const float FinalArmLength = ComputeFinalArmLength(PivotLocation, ViewRotation, BaseArmLength, DeltaTime);
 	const FVector ViewSpaceOffset(0.0f, CurrentProfile.CameraRightOffset, CurrentProfile.CameraUpOffset);
@@ -44,7 +45,7 @@ void UTerCameraMode_Shoulder::UpdateView(float DeltaTime)
 	View.Rotation = ViewRotation;
 	View.ControlRotation = ViewRotation;
 	View.Location = ResolveCameraCollision(
-		PivotLocation,
+		PlayerPivot,
 		DesiredLocation,
 		DeltaTime,
 		true,
@@ -57,6 +58,11 @@ float UTerCameraMode_Shoulder::ComputeBaseArmLength(float)
 {
 	const float ZoomMultiplier = bApplyUserZoom ? GetTerCameraComponent()->GetZoomArmLengthMultiplier() : 1.0f;
 	return CurrentProfile.ArmLength * ZoomMultiplier;
+}
+
+FVector UTerCameraMode_Shoulder::ComputeCameraPivotLocation(const FVector& PlayerPivot, float)
+{
+	return PlayerPivot;
 }
 
 FRotator UTerCameraMode_Shoulder::ComputeViewRotation(const FVector& PivotLocation, float BaseArmLength, float DeltaTime)

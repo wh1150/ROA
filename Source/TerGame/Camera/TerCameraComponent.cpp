@@ -351,6 +351,10 @@ void UTerCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desir
 	const APawn* TargetPawn = Cast<APawn>(GetTargetActor());
 	APlayerController* PlayerController = TargetPawn ? TargetPawn->GetController<APlayerController>() : nullptr;
 
+	ExternalControlRotationDelta = PlayerController && LastRotationController.Get() == PlayerController
+		? (PlayerController->GetControlRotation() - LastWrittenControlRotation).GetNormalized()
+		: FRotator::ZeroRotator;
+
 	UpdateCameraModes();
 	UpdateZoom(DeltaTime);
 
@@ -375,6 +379,8 @@ void UTerCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desir
 			}
 		}
 		PlayerController->SetControlRotation(CameraModeView.ControlRotation);
+		LastWrittenControlRotation = PlayerController->GetControlRotation();
+		LastRotationController = PlayerController;
 	}
 
 	CameraModeView.FieldOfView += UpdateSpeedFieldOfViewOffset(DeltaTime);
@@ -409,7 +415,7 @@ void UTerCameraComponent::OnCombatStateMessage(FGameplayTag Channel, const FTerC
 
 	if (Message.bInCombat && !CombatProfileRequest.IsValid())
 	{
-		CombatProfileRequest = PushCameraRequest(DefaultCameraModeClass, CombatProfileTag, ETerCameraRequestPriority::Combat);
+		CombatProfileRequest = PushCameraRequest(CombatCameraModeClass, CombatProfileTag, ETerCameraRequestPriority::Combat);
 	}
 	else if (!Message.bInCombat)
 	{
