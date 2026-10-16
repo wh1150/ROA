@@ -251,6 +251,7 @@ void UTerGameplayAbility_Attack::PlayAttackMontage()
 		OnMontageCancelled();
 		return;
 	}
+	ApplyPoiseMultiplier(AttackData->PoiseMultiplier);
 #if !UE_BUILD_SHIPPING
 	UTerPlayerDebugComponent* Debug = Avatar ? Avatar->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr;
 	if (Debug)
@@ -314,6 +315,27 @@ void UTerGameplayAbility_Attack::PlayAttackMontage()
 	}
 }
 
+void UTerGameplayAbility_Attack::ApplyPoiseMultiplier(const float Multiplier)
+{
+	ClearPoiseMultiplier();
+	AActor* Avatar = GetAvatarActorFromActorInfo();
+	if (UTerPoiseComponent* Poise = Avatar ? Avatar->FindComponentByClass<UTerPoiseComponent>() : nullptr)
+	{
+		ActivePoise = Poise;
+		PoiseHandle = Poise->AddAttackHyperArmor(Multiplier);
+	}
+}
+
+void UTerGameplayAbility_Attack::ClearPoiseMultiplier()
+{
+	if (UTerPoiseComponent* Poise = ActivePoise.Get())
+	{
+		Poise->RemoveAttackHyperArmor(PoiseHandle);
+	}
+	PoiseHandle = FTerHyperArmorHandle();
+	ActivePoise.Reset();
+}
+
 void UTerGameplayAbility_Attack::OnChargeInputAccepted()
 {
 	UTerChargeComboComponent* Combo = Cast<UTerChargeComboComponent>(ActiveCombo.Get());
@@ -336,6 +358,7 @@ void UTerGameplayAbility_Attack::OnChargeInputAccepted()
 		ChargeDelayTask->EndTask();
 		ChargeDelayTask = nullptr;
 	}
+	ApplyPoiseMultiplier(0.5f);
 	ChargeStartTime = GetWorld()->GetTimeSeconds();
 	bBurstChargeStarted = true;
 	GetWorld()->GetTimerManager().SetTimer(BurstProgressTimer, this, &ThisClass::BroadcastBurstProgress, 0.02f, true);
@@ -495,6 +518,7 @@ void UTerGameplayAbility_Attack::OnChargeReleased(float TimeHeld)
 		ChargeDelayTask->EndTask();
 		ChargeDelayTask = nullptr;
 	}
+	ClearPoiseMultiplier();
 	StopChargeSound();
 	Combo->StopChargeMotion();
 	RestoreChargeRootMotion();
@@ -613,6 +637,7 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 	}
 
 	const ETerEquipmentSlot EquipmentSlot = ActiveEquipmentSlot;
+	ClearPoiseMultiplier();
 	EndBurstCharge(false);
 	EndAttackMovement(ActiveMovementWindow.Get());
 	if (UTerChargeComboComponent* ChargeCombo = Cast<UTerChargeComboComponent>(ActiveCombo.Get()))

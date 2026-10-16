@@ -3,6 +3,7 @@
 #include "AbilitySystem/TerGameplayAbility.h"
 #include "Engine/HitResult.h"
 #include "Animation/AnimEnums.h"
+#include "Combat/Component/TerPoiseComponent.h"
 #include "Engine/TimerHandle.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
@@ -69,6 +70,8 @@ private:
 	void OnCanMove();
 	void CheckMontageEnd();
 	void PlayAttackMontage();
+	void ApplyPoiseMultiplier(float Multiplier);
+	void ClearPoiseMultiplier();
 	void RestoreChargeRootMotion();
 	void BroadcastBurstProgress();
 	void EndBurstCharge(bool bBurstExecuted);
@@ -93,6 +96,8 @@ private:
 
 	TWeakObjectPtr<UTerComboComponent> ActiveCombo;
 	TWeakObjectPtr<UTerAttackTraceComponent> ActiveTrace;
+	TWeakObjectPtr<UTerPoiseComponent> ActivePoise;
+	FTerHyperArmorHandle PoiseHandle;
 	TWeakObjectPtr<const UTerAttackMotionData> ActiveAttackData;
 	TWeakObjectPtr<UAnimInstance> ChargeAnimInstance;
 	TWeakObjectPtr<UAudioComponent> ChargeSoundComponent;
