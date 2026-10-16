@@ -3,6 +3,7 @@
 #include "AbilitySystem/TerGameplayAbility.h"
 #include "Engine/HitResult.h"
 #include "Animation/AnimEnums.h"
+#include "Combat/Component/TerPoiseComponent.h"
 #include "Engine/TimerHandle.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
@@ -14,7 +15,18 @@ class UTerAttackMotionData;
 class UAbilityTask_WaitDelay;
 class UAbilityTask_ApplyRootMotionConstantForce;
 class UAnimInstance;
+class UAudioComponent;
 class UTerAnimNotifyState_AttackMovement;
+
+/** Per-hit values resolved from the attack that actually plays. */
+struct FTerAttackHitValues
+{
+	float DamageMultiplier = 0.0f;
+	float PoiseDamage = 0.0f;
+	int32 WeakArmorDamage = 0;
+	int32 StrongArmorDamage = 0;
+	int32 SpecialArmorDamage = 0;
+};
 
 /** Ground-only combo attacks. */
 UCLASS(Abstract)
@@ -33,6 +45,10 @@ public:
 		const FGameplayTagContainer* TargetTags = nullptr,
 		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 
+	/** Only burst motions break special armor. */
+	static FTerAttackHitValues ResolveHitValues(const FGameplayTag& AttackTag,
+		const UTerAttackMotionData& AttackData, float ImpactPower);
+
 protected:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle,
 		const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
@@ -45,7 +61,7 @@ protected:
 	ETerAttackInput AttackInput = ETerAttackInput::Weak;
 
 private:
-	void ResolveArmorDamage(const FGameplayTag& AttackTag);
+	void SetActiveAttack(const FGameplayTag& AttackTag, const UTerAttackMotionData* AttackData);
 
 	UFUNCTION()
 	void HandleAttackTraceHit(const FHitResult& HitResult);
@@ -54,6 +70,8 @@ private:
 	void OnCanMove();
 	void CheckMontageEnd();
 	void PlayAttackMontage();
+	void ApplyPoiseMultiplier(float Multiplier);
+	void ClearPoiseMultiplier();
 	void RestoreChargeRootMotion();
 	void BroadcastBurstProgress();
 	void EndBurstCharge(bool bBurstExecuted);
@@ -63,6 +81,9 @@ private:
 
 	UFUNCTION()
 	void OnChargeCompleted();
+
+	void PlayChargeSound(bool bComplete);
+	void StopChargeSound();
 
 	UFUNCTION()
 	void OnChargeReleased(float TimeHeld);
@@ -75,8 +96,11 @@ private:
 
 	TWeakObjectPtr<UTerComboComponent> ActiveCombo;
 	TWeakObjectPtr<UTerAttackTraceComponent> ActiveTrace;
+	TWeakObjectPtr<UTerPoiseComponent> ActivePoise;
+	FTerHyperArmorHandle PoiseHandle;
 	TWeakObjectPtr<const UTerAttackMotionData> ActiveAttackData;
 	TWeakObjectPtr<UAnimInstance> ChargeAnimInstance;
+	TWeakObjectPtr<UAudioComponent> ChargeSoundComponent;
 	TWeakObjectPtr<const UTerAnimNotifyState_AttackMovement> ActiveMovementWindow;
 	TWeakObjectPtr<UAnimInstance> MovementAnimInstance;
 	TEnumAsByte<ERootMotionMode::Type> PreviousMovementRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
@@ -95,9 +119,5 @@ private:
 	bool bBurstChargeStarted = false;
 	ETerEquipmentSlot ActiveEquipmentSlot = ETerEquipmentSlot::None;
 	FGameplayTag ActiveAttackTag;
-	float ActiveDamageMultiplier = 0.0f;
-	float ActivePoiseDamage = 0.0f;
-	int32 ActiveWeakArmorDamage = 0;
-	int32 ActiveStrongArmorDamage = 0;
-	int32 ActiveSpecialArmorDamage = 0;
+	FTerAttackHitValues ActiveHitValues;
 };

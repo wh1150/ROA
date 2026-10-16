@@ -4,13 +4,15 @@
 
 void UTerGuardEffectComponent::PlayGuardEffect(const bool bPerfectGuard, const FRotator& FacingRotation)
 {
-	UNiagaraSystem* Effect = bPerfectGuard ? PerfectGuardEffect.Get() : GuardHitEffect.Get();
-	if (!Effect || !GetWorld())
+	if (!GetWorld())
 	{
 		return;
 	}
 
-	const FRotator EffectRotation = (FacingRotation.Quaternion() * EffectRotationOffset.Quaternion()).Rotator();
-	UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect,
-		GetComponentLocation(), EffectRotation, GetComponentScale());
+	if (UNiagaraSystem* Effect = bPerfectGuard ? PerfectGuardEffect.Get() : GuardHitEffect.Get())
+	{
+		const FRotator EffectRotation = (FacingRotation.Quaternion() * EffectRotationOffset.Quaternion()).Rotator();
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect,
+			GetComponentLocation(), EffectRotation, GetComponentScale());
+	}
 }

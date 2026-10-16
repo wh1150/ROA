@@ -1,9 +1,13 @@
 #include "Player/TerPlayerController.h"
 
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
+#include "AIController.h"
 #include "Camera/TerPlayerCameraManager.h"
 #include "Camera/TerCameraMode_SugetAim.h"
+#include "Camera/TerCameraMode_SugetCommand.h"
 #include "UI/Companion/TerSugetPingWidget.h"
+#include "UI/Companion/TerSugetCommandWheelWidget.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
 #include "GameFramework/PlayerInput.h"
 #include "Companion/TerSuget.h"
 #include "Companion/Customization/TerSugetCustomizationProvider.h"
@@ -11,6 +15,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "InputKeyEventArgs.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -38,6 +43,12 @@ ATerPlayerController::ATerPlayerController(const FObjectInitializer& ObjectIniti
 {
 	PlayerCameraManagerClass = ATerPlayerCameraManager::StaticClass();
 	PingCameraModeClass = UTerCameraMode_SugetAim::StaticClass();
+	SugetCommandLabels = {
+		NSLOCTEXT("SugetCommandWheel", "Slot1", "1번"),
+		NSLOCTEXT("SugetCommandWheel", "Slot2", "2번"),
+		NSLOCTEXT("SugetCommandWheel", "Slot3", "3번"),
+		NSLOCTEXT("SugetCommandWheel", "Slot4", "4번")
+	};
 }
 
 void ATerPlayerController::SetCinematicMode(
@@ -132,10 +143,39 @@ void ATerPlayerController::SetPawn(APawn* InPawn)
 
 bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+	// Use captured mouse deltas so selection stays centered without changing input mode.
+	if (bSugetPingClickHeld && (Params.Key == EKeys::MouseX || Params.Key == EKeys::MouseY))
+	{
+		const float Scale = FMath::Max(UWidgetLayoutLibrary::GetViewportScale(this), 0.01f);
+		if (Params.Key == EKeys::MouseX) SugetCommandWheelOffset.X += Params.AmountDepressed / Scale;
+		else SugetCommandWheelOffset.Y -= Params.AmountDepressed / Scale;
+		if (SugetCommandWheelOffset.SizeSquared() >= FMath::Square(12.0)) OpenSugetCommandWheel();
+		SugetCommandWheelOffset = SugetCommandWheelOffset.GetClampedToMaxSize(180.0 * UTerSugetCommandWheelWidget::WheelScale);
+		UpdateSugetCommandWheelWidget();
+		return true;
+	}
+	if (bSugetPingClickHeld && Params.Key == EKeys::Mouse2D) return true;
 	// Consume the complete click, including release after aim has already ended.
 	if (ConsumedPingKeys.Contains(Params.Key))
 	{
-		if (Params.Event == IE_Released) ConsumedPingKeys.Remove(Params.Key);
+		if (Params.Event == IE_Released)
+		{
+			ConsumedPingKeys.Remove(Params.Key);
+			if (Params.Key == EKeys::LeftMouseButton && bSugetPingClickHeld)
+			{
+				const bool bPlacePing = !bSugetCommandWheelOpen && IsAimingSugetPing();
+				const bool bEndAim = bSugetCommandWheelOpen;
+				if (bPlacePing) ConfirmSugetPing();
+				if (bEndAim)
+				{
+					// Mark the interaction resolved before notifying HUD listeners.
+					bSugetCommandWheelOpen = false;
+					if (UTerSugetCommandWheelWidget* Wheel = GetSugetCommandWheelWidget()) Wheel->ConfirmSelection();
+				}
+				CloseSugetCommandWheel(false);
+				if (bEndAim) EndSugetPingAim();
+			}
+		}
 		return true;
 	}
 	if (IsLocalController() && Params.Event == IE_Pressed)
@@ -166,8 +206,28 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		{
 			ConsumedPingKeys.Add(Params.Key);
 			LastPlayerInputAt = GetWorld()->GetTimeSeconds();
-			if (Params.Key == EKeys::LeftMouseButton) ConfirmSugetPing();
-			else if (IsValid(ActiveSuget)) ActiveSuget->RecallToLeader();
+			if (Params.Key == EKeys::LeftMouseButton)
+			{
+				bSugetPingClickHeld = true;
+				bSugetCommandWheelOpen = false;
+				SugetCommandWheelOffset = FVector2D::ZeroVector;
+				bHasCommandWheelAimHit = GetSugetPingAimHit(CommandWheelAimHit);
+				if (bHasCommandWheelAimHit)
+				{
+					if (UTerCameraComponent* Camera = PingCamera.Get())
+					{
+						CommandWheelCameraRequest = Camera->PushCameraRequest(UTerCameraMode_SugetCommand::StaticClass(),
+							FGameplayTag(), ETerCameraRequestPriority::CompanionAim);
+					}
+				}
+			}
+			else
+			{
+				const bool bCancelWheel = bSugetPingClickHeld;
+				CloseSugetCommandWheel();
+				if (bCancelWheel) EndSugetPingAim();
+				else if (IsValid(ActiveSuget)) ActiveSuget->RecallToLeader();
+			}
 			return true;
 		}
 	}
@@ -188,6 +248,16 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		}
 	}
 	return Super::InputKey(Params);
+}
+
+void ATerPlayerController::FlushPressedKeys()
+{
+	// Focus loss cancels a pending click instead of placing a ping on return.
+	const bool bCancelAim = bSugetCommandWheelOpen;
+	CloseSugetCommandWheel();
+	if (bCancelAim) EndSugetPingAim();
+	ConsumedPingKeys.Reset();
+	Super::FlushPressedKeys();
 }
 
 bool ATerPlayerController::TogglePauseMenu()
@@ -246,6 +316,7 @@ void ATerPlayerController::HandlePauseMenuClosed()
 
 float ATerPlayerController::GetPlayerInactivitySeconds() const
 {
+	if (bSugetPingClickHeld) return 0.0f;
 	for (const FKey& Key : HeldInputKeys)
 	{
 		if (IsInputKeyDown(Key)) return 0.0f;
@@ -384,6 +455,22 @@ void ATerPlayerController::OnPossess(APawn* InPawn)
 	Super::OnPossess(InPawn);
 
 	AddInputMappings();
+
+	// Experience loading can spawn the player after placed companions have begun play.
+	if (InPawn && GetWorld()->GetNetMode() == NM_Standalone)
+	{
+		for (TActorIterator<ATerSuget> It(GetWorld()); It; ++It)
+		{
+			ATerSuget* Suget = *It;
+			AActor* SugetOwner = Suget->GetOwner();
+			const bool bOwnedBySugetAI = Cast<AAIController>(SugetOwner) && SugetOwner == Suget->GetController();
+			if (!IsValid(Suget->GetCompanionLeader()) &&
+				(!SugetOwner || SugetOwner == this || SugetOwner == InPawn || bOwnedBySugetAI))
+			{
+				Suget->SetCompanionLeader(InPawn);
+			}
+		}
+	}
 }
 
 void ATerPlayerController::OnUnPossess()
@@ -572,6 +659,7 @@ void ATerPlayerController::BeginSugetPingAim()
 		if (!SugetPingWidget) return;
 		SugetPingWidget->AddToPlayerScreen(30);
 	}
+	UpdateSugetCommandWheelWidget();
 	// Release only held mouse actions; movement and other held keys must survive aim toggling.
 	if (PlayerInput)
 	{
@@ -594,14 +682,98 @@ void ATerPlayerController::BeginSugetPingAim()
 
 void ATerPlayerController::EndSugetPingAim()
 {
+	CloseSugetCommandWheel();
 	if (UTerCameraComponent* Camera = PingCamera.Get()) Camera->RemoveCameraRequest(PingCameraRequest);
 	PingCameraRequest.Reset();
 	PingCamera.Reset();
 }
 
+void ATerPlayerController::SetSugetWheelPresentation(ETerSugetWheelPresentation Presentation)
+{
+	if (Presentation == SugetWheelPresentation) return;
+	CloseSugetCommandWheel();
+	SugetWheelPresentation = Presentation;
+}
+
+void ATerPlayerController::SugetWheelMode(int32 Mode)
+{
+	if (Mode < 1 || Mode > 3)
+	{
+		ClientMessage(TEXT("SugetWheelMode 1: Center + Blur | 2: Center + Clear Aim | 3: Right Wheel + Clear View"));
+		return;
+	}
+	SetSugetWheelPresentation(static_cast<ETerSugetWheelPresentation>(Mode - 1));
+	ClientMessage(FString::Printf(TEXT("Suget wheel mode: %d"), Mode));
+}
+
+void ATerPlayerController::OpenSugetCommandWheel()
+{
+	if (bSugetCommandWheelOpen) return;
+	bSugetCommandWheelOpen = true;
+	UpdateSugetCommandWheelWidget();
+}
+
+void ATerPlayerController::CloseSugetCommandWheel(bool bNotifyCancellation)
+{
+	const bool bWasOpen = bSugetCommandWheelOpen;
+	bSugetCommandWheelOpen = false;
+	if (bWasOpen && bNotifyCancellation)
+	{
+		if (UTerSugetCommandWheelWidget* Wheel = GetSugetCommandWheelWidget()) Wheel->CancelSelection();
+	}
+	if (UTerCameraComponent* Camera = PingCamera.Get()) Camera->RemoveCameraRequest(CommandWheelCameraRequest);
+	CommandWheelCameraRequest.Reset();
+	bHasCommandWheelAimHit = false;
+	bSugetPingClickHeld = false;
+	bSugetCommandWheelOpen = false;
+	SugetCommandWheelOffset = FVector2D::ZeroVector;
+	UpdateSugetCommandWheelWidget();
+}
+
+UTerSugetCommandWheelWidget* ATerPlayerController::GetSugetCommandWheelWidget() const
+{
+	return ExternalCommandWheelWidget ? ExternalCommandWheelWidget.Get() :
+		(SugetPingWidget ? SugetPingWidget->GetCommandWheelWidget() : nullptr);
+}
+
+void ATerPlayerController::RegisterSugetCommandWheelWidget(UTerSugetCommandWheelWidget* Widget)
+{
+	if (!IsValid(Widget) || Widget->GetOwningPlayer() != this || Widget == ExternalCommandWheelWidget) return;
+	if (UTerSugetCommandWheelWidget* Previous = GetSugetCommandWheelWidget()) Previous->SetWheelOpen(false);
+	ExternalCommandWheelWidget = Widget;
+	UpdateSugetCommandWheelWidget();
+}
+
+void ATerPlayerController::UnregisterSugetCommandWheelWidget(UTerSugetCommandWheelWidget* Widget)
+{
+	if (!Widget || Widget != ExternalCommandWheelWidget) return;
+	Widget->SetWheelOpen(false);
+	ExternalCommandWheelWidget = nullptr;
+	UpdateSugetCommandWheelWidget();
+}
+
+void ATerPlayerController::UpdateSugetCommandWheelWidget()
+{
+	if (ExternalCommandWheelWidget && SugetPingWidget)
+	{
+		SugetPingWidget->GetCommandWheelWidget()->SetWheelOpen(false);
+	}
+	if (UTerSugetCommandWheelWidget* Wheel = GetSugetCommandWheelWidget())
+	{
+		Wheel->SetLabels(SugetCommandLabels);
+		Wheel->SetWheelOpen(bSugetCommandWheelOpen);
+		Wheel->SetDragOffset(SugetCommandWheelOffset);
+	}
+}
+
 bool ATerPlayerController::GetSugetPingAimHit(FHitResult& Hit) const
 {
 	if (!GetWorld() || !GetPawn() || !IsValid(ActiveSuget)) return false;
+	if (bSugetPingClickHeld && bHasCommandWheelAimHit)
+	{
+		Hit = CommandWheelAimHit;
+		return true;
+	}
 	FVector Origin;
 	FRotator Rotation;
 	GetPlayerViewPoint(Origin, Rotation);

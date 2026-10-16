@@ -16,6 +16,7 @@
 #if !UE_BUILD_SHIPPING
 #include "AbilitySystem/TerCharacterAttributeSet.h"
 #include "AbilitySystem/TerPlayerAttributeSet.h"
+#include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Combat/TerCombatDefenseMessage.h"
 #include "Combat/TerCombatGameplayTags.h"
@@ -227,6 +228,11 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			Text += FString::Printf(TEXT("Poise: %.1f / %.1f\n"),
 				AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetPoiseAttribute()),
 				AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetMaxPoiseAttribute()));
+		}
+		if (const UTerPoiseComponent* Poise = Character->GetPoiseComponent())
+		{
+			Text += FString::Printf(TEXT("Poise damage multiplier: %.2f\n"),
+				Poise->GetEffectiveHyperArmorMultiplier(false));
 		}
 		if (!DebugHitStatus.IsEmpty())
 		{

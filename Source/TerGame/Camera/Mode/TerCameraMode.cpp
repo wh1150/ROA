@@ -211,9 +211,10 @@ void UTerCameraMode::SetBlendWeight(float Weight)
 
 void UTerCameraMode::UpdateBlending(float DeltaTime)
 {
-	if (BlendTime > 0.0f)
+	const float Duration = TransitionBlendTimeOverride >= 0.0f ? TransitionBlendTimeOverride : BlendTime;
+	if (Duration > 0.0f)
 	{
-		BlendAlpha = FMath::Min(BlendAlpha + (DeltaTime / BlendTime), 1.0f);
+		BlendAlpha = FMath::Min(BlendAlpha + (DeltaTime / Duration), 1.0f);
 	}
 	else
 	{
@@ -266,6 +267,7 @@ void UTerCameraModeStack::PushCameraMode(TSubclassOf<UTerCameraMode> CameraModeC
 	{
 		return;
 	}
+	CameraMode->TransitionBlendTimeOverride = StackSize > 0 ? CameraModeStack[0]->GetBlendOutTimeOverride() : -1.0f;
 
 	// If the mode is already in the stack, keep its current contribution as the starting weight.
 	int32 ExistingStackIndex = INDEX_NONE;
@@ -293,7 +295,9 @@ void UTerCameraModeStack::PushCameraMode(TSubclassOf<UTerCameraMode> CameraModeC
 		ExistingStackContribution = 0.0f;
 	}
 
-	const bool bShouldBlend = (CameraMode->GetBlendTime() > 0.0f) && (StackSize > 0);
+	const float Duration = CameraMode->TransitionBlendTimeOverride >= 0.0f ?
+		CameraMode->TransitionBlendTimeOverride : CameraMode->GetBlendTime();
+	const bool bShouldBlend = (Duration > 0.0f) && (StackSize > 0);
 	CameraMode->SetBlendWeight(bShouldBlend ? ExistingStackContribution : 1.0f);
 
 	CameraModeStack.Insert(CameraMode, 0);

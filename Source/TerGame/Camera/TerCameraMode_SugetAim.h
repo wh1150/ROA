@@ -10,5 +10,6 @@ class TERGAME_API UTerCameraMode_SugetAim : public UTerCameraMode_Shoulder
 	GENERATED_BODY()
 
 public:
+	static constexpr float AimHeightOffset = -40.0f;
 	UTerCameraMode_SugetAim();
 };

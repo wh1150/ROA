@@ -4,7 +4,9 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Player/TerPlayerAttackMessage.h"
+#include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
+#include "Player/TerPlayerUIMessages.h"
 #include "TimerManager.h"
 
 bool UTerCombatHUDViewModel::StartListening(APlayerController* PlayerController, float HideDelay)
@@ -17,14 +19,25 @@ bool UTerCombatHUDViewModel::StartListening(APlayerController* PlayerController,
     OwnerController = PlayerController;
     TimerWorld = PlayerController->GetWorld();
     HideDelaySeconds = FMath::IsFinite(HideDelay) ? FMath::Max(0.01f, HideDelay) : 5.0f;
-    AttackListener = UGameplayMessageSubsystem::Get(PlayerController).RegisterListener(
+    UGameplayMessageSubsystem& Router = UGameplayMessageSubsystem::Get(PlayerController);
+    AttackListener = Router.RegisterListener(
         TerPlayerTags::Message_Player_AttackStarted, this, &ThisClass::HandleAttackStarted);
+    HealthListener = Router.RegisterListener(
+        TerPlayerTags::UI_Health_Changed, this, &ThisClass::HandleHealthChanged);
+    // 현재 HP를 먼저 받아 기준값만 저장한다. HUD 생성 자체는 표시 트리거가 아니다.
+    FTerPlayerUIHealthRequest Request;
+    Request.PlayerController = PlayerController;
+    Router.BroadcastMessage(TerPlayerTags::UI_Health_Request, Request);
     return true;
 }
 
 void UTerCombatHUDViewModel::StopListening()
 {
     AttackListener.Unregister();
+    HealthListener.Unregister();
+    HealthSource.Reset();
+    LastHP = 0.0f;
+    bHasHealthSnapshot = false;
     if (UWorld* World = TimerWorld.Get())
     {
         World->GetTimerManager().ClearTimer(HideTimer);
@@ -41,14 +54,42 @@ void UTerCombatHUDViewModel::HandleAttackStarted(
     FGameplayTag Channel, const FTerPlayerAttackStartedMessage& Message)
 {
     const APlayerController* Controller = OwnerController.Get();
-    UWorld* World = TimerWorld.Get();
-    if (!Controller || !World || !Message.Character || Controller->GetPawn() != Message.Character)
+    if (!Controller || !Message.Character || Controller->GetPawn() != Message.Character)
     {
         return;
     }
-    SetHUDVisible(true);
-    // 같은 핸들을 갱신하므로 연속 공격마다 마지막 공격 기준으로 대기 시간이 다시 시작된다.
-    World->GetTimerManager().SetTimer(HideTimer, this, &ThisClass::HideHUD, HideDelaySeconds, false);
+    ShowHUDAndResetTimer();
+}
+
+void UTerCombatHUDViewModel::HandleHealthChanged(
+    FGameplayTag Channel, const FTerPlayerUIHealthMessage& Message)
+{
+    const APlayerController* Controller = OwnerController.Get();
+    if (!Controller || !Message.PlayerState || Controller->PlayerState != Message.PlayerState
+        || !FMath::IsFinite(Message.HP))
+    {
+        return;
+    }
+    const bool bHPChanged = bHasHealthSnapshot && HealthSource == Message.PlayerState
+        && LastHP != Message.HP;
+    HealthSource = Message.PlayerState;
+    LastHP = Message.HP;
+    bHasHealthSnapshot = true;
+    // 초기 스냅샷과 MaxHP만 바뀐 메시지는 표시 트리거에서 제외한다.
+    if (bHPChanged)
+    {
+        ShowHUDAndResetTimer();
+    }
+}
+
+void UTerCombatHUDViewModel::ShowHUDAndResetTimer()
+{
+    if (UWorld* World = TimerWorld.Get())
+    {
+        SetHUDVisible(true);
+        // 공격·피해·회복은 같은 타이머를 갱신하고 마지막 이벤트부터 대기한다.
+        World->GetTimerManager().SetTimer(HideTimer, this, &ThisClass::HideHUD, HideDelaySeconds, false);
+    }
 }
 
 void UTerCombatHUDViewModel::HideHUD()

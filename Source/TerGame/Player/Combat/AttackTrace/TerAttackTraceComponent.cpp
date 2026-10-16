@@ -3,6 +3,7 @@
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
+#include "Combat/Component/TerAttackSoundComponent.h"
 #include "Components/SceneComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
@@ -123,6 +124,11 @@ bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAni
 	ActiveSource = Source;
 	bTracing = true;
 	++TraceRevision;
+	AActor* Weapon = WeaponMesh->GetOwner();
+	if (UTerAttackSoundComponent* AttackSound = Weapon ? Weapon->FindComponentByClass<UTerAttackSoundComponent>() : nullptr)
+	{
+		AttackSound->PlaySwingSound(WeaponMesh->GetComponentLocation());
+	}
 #if !UE_BUILD_SHIPPING
 	const UTerComboComponent* Combo = UTerComboComponent::FindActiveCombo(GetOwner());
 	if (!Combo || !Combo->IsAttacking() || (GetWorld() && GetWorld()->WorldType == EWorldType::EditorPreview))

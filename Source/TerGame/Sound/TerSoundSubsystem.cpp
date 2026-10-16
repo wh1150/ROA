@@ -99,6 +99,28 @@ void UTerSoundSubsystem::PlaySFXAtLocation(
 		ConcurrencySettings);
 }
 
+void UTerSoundSubsystem::PlaySFXAtLocationRandomPitch(
+	USoundBase* Sound, const FVector Location, const float PitchMin, const float PitchMax)
+{
+	const float Min = TerSoundSubsystemPrivate::SanitizePitch(PitchMin);
+	const float Max = TerSoundSubsystemPrivate::SanitizePitch(PitchMax);
+	const float Pitch = FMath::FRandRange(FMath::Min(Min, Max), FMath::Max(Min, Max));
+	PlaySFXAtLocation(Sound, Location, FRotator::ZeroRotator, 1.0f, Pitch);
+}
+
+UAudioComponent* UTerSoundSubsystem::SpawnSFXAtLocation(
+	USoundBase* Sound, const FVector Location, const float Volume, const float Pitch)
+{
+	UWorld* World = GetWorld();
+	if (!IsValid(Sound) || !TerSoundSubsystemPrivate::CanPlayAudio(World))
+	{
+		return nullptr;
+	}
+	return UGameplayStatics::SpawnSoundAtLocation(World, Sound, Location, FRotator::ZeroRotator,
+		TerSoundSubsystemPrivate::SanitizeVolume(Volume) * SFXVolume * MasterVolume,
+		TerSoundSubsystemPrivate::SanitizePitch(Pitch));
+}
+
 void UTerSoundSubsystem::PlayBGM(USoundBase* Sound, const float FadeDuration, const float Volume)
 {
 	UWorld* World = GetWorld();

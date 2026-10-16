@@ -4,12 +4,17 @@
 #include "AbilitySystemComponent.h"
 #include "Camera/TerCameraMessages.h"
 #include "Camera/TerCameraTags.h"
+#include "Character/TerCharacter.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Combat/TerTimeControlSubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameFramework/Pawn.h"
+#include "Player/Data/TerCharacterSoundData.h"
+#include "Sound/SoundBase.h"
+#include "Sound/TerSoundSubsystem.h"
+#include "System/TerUtilLibrary.h"
 #include "TimerManager.h"
 
 UTerPlayerCombatComponent::UTerPlayerCombatComponent()
@@ -48,6 +53,13 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 		if (!bDodgeSucceeded)
 		{
 			bDodgeSucceeded = true;
+			const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character && Character->SoundData)
+			{
+				const FTerCharacterRandomSoundSettings& Settings = Character->SoundData->JustDodge;
+				Sound->PlaySFXAtLocation(Settings.Sound.Get(), Character->GetActorLocation(),
+					FRotator::ZeroRotator, Settings.Volume, Settings.GetRandomPitch());
+			}
 			BroadcastDefenseMessage(EffectContext, CombatHitData, Resolution.DefenseResult);
 			if (UTerTimeControlSubsystem* TimeControl = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>())
 			{
@@ -88,7 +100,9 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 		}
 	}
 
+	OnReactionRequested.AddUniqueDynamic(this, &ThisClass::HandleHitReactionSound);
 	Super::HandleDamageResolved(EffectContext, CombatHitData, Resolution);
+	OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleHitReactionSound);
 	if (Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard
 		&& !Resolution.bKilled && !Resolution.bArmorDepleted && !Resolution.bPoiseBroken)
 	{
@@ -106,6 +120,57 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 		&& (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f))
 	{
 		PlayDefenseCameraEffect(TerCameraTags::Effect_Shake_Player_Hit);
+	}
+}
+
+void UTerPlayerCombatComponent::HandleHitReactionSound(const ETerCombatReaction Reaction, const FVector AttackDirection)
+{
+	const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+	UTerSoundSubsystem* Subsystem = UTerSoundSubsystem::Get(this);
+	if (!Character || !Character->SoundData || !Subsystem)
+	{
+		return;
+	}
+	const TArray<FTerCharacterRandomSoundSettings>* Sounds = nullptr;
+	switch (Reaction)
+	{
+	case ETerCombatReaction::GuardBroken:
+	{
+		const FTerCharacterRandomSoundSettings& Settings = Character->SoundData->GuardBreak;
+		Subsystem->PlaySFXAtLocation(Settings.Sound.Get(), Character->GetActorLocation(),
+			FRotator::ZeroRotator, Settings.Volume, Settings.GetRandomPitch());
+		return;
+	}
+	case ETerCombatReaction::PoiseBrokenSmall:
+		Sounds = &Character->SoundData->HitSmall;
+		break;
+	case ETerCombatReaction::PoiseBrokenMiddle:
+		Sounds = &Character->SoundData->HitMiddle;
+		break;
+	case ETerCombatReaction::PoiseBrokenLarge:
+		Sounds = &Character->SoundData->HitLarge;
+		break;
+	default:
+		return;
+	}
+	TArray<const FTerCharacterRandomSoundSettings*> Candidates;
+	for (const FTerCharacterRandomSoundSettings& Settings : *Sounds)
+	{
+		if (Settings.Sound && !Candidates.ContainsByPredicate([&Settings](const FTerCharacterRandomSoundSettings* Candidate)
+			{ return Candidate->Sound == Settings.Sound; }))
+		{
+			Candidates.Add(&Settings);
+		}
+	}
+	const int32 PreviousIndex = Candidates.IndexOfByPredicate([this](const FTerCharacterRandomSoundSettings* Candidate)
+		{ return Candidate->Sound.Get() == LastHitSound.Get(); });
+	const int32 Index = UTerUtilLibrary::RandomIndexExcluding(Candidates.Num(), PreviousIndex);
+	if (Candidates.IsValidIndex(Index))
+	{
+		const FTerCharacterRandomSoundSettings& Settings = *Candidates[Index];
+		Subsystem->PlaySFXAtLocation(Settings.Sound.Get(), Character->GetActorLocation(),
+			FRotator::ZeroRotator, Settings.Volume, Settings.GetRandomPitch());
+		LastHitSound = Settings.Sound.Get();
 	}
 }
 

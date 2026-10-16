@@ -38,7 +38,7 @@ void UTerLockOnComponent::ResetSwitchInput()
 {
 	MouseLookSamples.Reset();
 	NextMouseSwitchTime = 0.0;
-	bGamepadSwitchArmed = true;
+	bGamepadSwitchArmed = false;
 }
 
 void UTerLockOnComponent::UpdateSwitchInput()
@@ -47,11 +47,9 @@ void UTerLockOnComponent::UpdateSwitchInput()
 	const APlayerController* Controller = GetOwningPlayerController();
 	const ATerPlayerController* TerController = Cast<ATerPlayerController>(Controller);
 	if (!InputComponent || !Controller || InputComponent->GetOwner() != Controller || !Controller->IsLocalController()
-		|| Controller->IsLookInputIgnored() || (TerController && TerController->IsAimingSugetPing()))
+		|| !Controller->InputEnabled() || Controller->IsLookInputIgnored() || (TerController && TerController->IsAimingSugetPing()))
 	{
 		ResetSwitchInput();
-		// A stick held through a blocked interval must return to neutral before switching.
-		bGamepadSwitchArmed = false;
 		return;
 	}
 
@@ -73,7 +71,7 @@ void UTerLockOnComponent::UpdateSwitchInput()
 		return;
 	}
 
-	const double Now = GetWorld()->GetTimeSeconds();
+	const double Now = GetWorld()->GetRealTimeSeconds();
 	if (Now < NextMouseSwitchTime)
 	{
 		MouseLookSamples.Reset();

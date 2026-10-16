@@ -2,6 +2,7 @@
 
 #include "TransformMotion/TerPresentationActor.h"
 
+#include "Combat/Component/TerAttackSoundComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Player/Data/TerSmearEffectPreset.h"
@@ -21,6 +22,7 @@ ATerPresentationActor::ATerPresentationActor()
 	MeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	MeshComponent->SetGenerateOverlapEvents(false);
 	SmearComponent = CreateDefaultSubobject<UTerWeaponSmearComponent>(TEXT("SmearComponent"));
+	AttackSoundComponent = CreateDefaultSubobject<UTerAttackSoundComponent>(TEXT("AttackSoundComponent"));
 }
 
 void ATerPresentationActor::BeginPlay()
