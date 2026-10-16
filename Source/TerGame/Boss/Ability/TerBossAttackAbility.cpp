@@ -57,6 +57,11 @@ void UBossAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
+	if (Boss->PoiseComponent)
+	{
+		PatternHyperArmorComponent = Boss->PoiseComponent;
+		PatternHyperArmorHandle = Boss->PoiseComponent->AddAttackHyperArmor(PatternHyperArmorMultiplier);
+	}
 	bGuardableWindowOpen = false;
 	bWindupApproachFinished = false;
 	WindupApproachTravelled = 0.0f;
@@ -660,6 +665,12 @@ void UBossAttackAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 		return;
 	}
 	bEndingAttack = true;
+	if (UTerPoiseComponent* Poise = PatternHyperArmorComponent.Get())
+	{
+		Poise->RemoveAttackHyperArmor(PatternHyperArmorHandle);
+	}
+	PatternHyperArmorComponent.Reset();
+	PatternHyperArmorHandle = FTerHyperArmorHandle();
 	StopWindupApproach();
 	if (bGroundRootMotionBlocked)
 	{

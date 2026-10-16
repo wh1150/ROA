@@ -63,6 +63,7 @@ public:
 		Test->TestFalse(TEXT("Montage completion ends the whole pattern"), Boss->IsPatternActive());
 		Test->TestFalse(TEXT("Normal completion is not cancellation"), Boss->WasLastPatternCancelled());
 		Test->TestFalse(TEXT("Completion clears tracking"), Boss->IsTrackingAttackTarget());
+		Test->TestEqual(TEXT("Completion removes pattern hyper armor"), Boss->PoiseComponent->GetEffectiveHyperArmorMultiplier(false), 1.0f);
 		World->EndPlay(EEndPlayReason::Quit);
 		GEngine->DestroyWorldContext(World);
 		World->DestroyWorld(false);
@@ -174,6 +175,7 @@ bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 	}
 	UBossAttackAbility* Ability = Cast<UBossAttackAbility>(ASC->FindAbilitySpecFromHandle(Handle)->GetPrimaryInstance());
 	TestTrue(TEXT("Montage starts in windup"), Ability->AttackPhase == EBossAttackPhase::Windup);
+	TestEqual(TEXT("Windup has pattern hyper armor"), Boss->PoiseComponent->GetEffectiveHyperArmorMultiplier(false), Ability->PatternHyperArmorMultiplier);
 	TestTrue(TEXT("Attacks refresh offscreen bones for socket traces"),
 		Boss->GetMesh()->VisibilityBasedAnimTickOption == EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones);
 	const auto Send = [ASC](FGameplayTag Tag)
@@ -239,7 +241,12 @@ bool FBossAttackAbilityTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Recovery cannot reopen tracking"), Boss->IsTrackingAttackTarget());
 	TestFalse(TEXT("Recovery clears movement source"), Movement->HasRootMotionSources());
 	TestTrue(TEXT("Recovery stops numerical movement"), Movement->Velocity.Size2D() < 1.0f);
+	TestEqual(TEXT("Recovery retains pattern hyper armor"), Boss->PoiseComponent->GetEffectiveHyperArmorMultiplier(false), Ability->PatternHyperArmorMultiplier);
+	const FTerHyperArmorHandle OtherArmor = Boss->PoiseComponent->AddAttackHyperArmor(0.75f);
 	ASC->CancelAbilityHandle(Handle);
+	TestEqual(TEXT("Cancellation preserves another owner's hyper armor"), Boss->PoiseComponent->GetEffectiveHyperArmorMultiplier(false), 0.75f);
+	Boss->PoiseComponent->RemoveAttackHyperArmor(OtherArmor);
+	TestEqual(TEXT("Cancellation leaves no pattern hyper armor"), Boss->PoiseComponent->GetEffectiveHyperArmorMultiplier(false), 1.0f);
 	TestEqual(TEXT("Cancellation restores rotation policy"), Movement->bOrientRotationToMovement, bOriginalOrient);
 	TestFalse(TEXT("Cancellation clears owned attacking tag"), ASC->HasMatchingGameplayTag(BossGameplayTags::State_Attacking));
 	TestTrue(TEXT("Attack reactivates for interruption of live combat windows"), Boss->ActivatePattern(Pattern, Handle));
