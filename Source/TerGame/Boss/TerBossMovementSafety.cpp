@@ -85,7 +85,7 @@ bool BossMovementSafety::LeapPath(const ABossBaseCharacter* Boss, const FVector&
 {
 	const FVector End = Start + Direction * Params.Distance;
 	if (!GroundLocation(Boss, End, OutLanding)
-		|| FMath::Abs(OutLanding.Z - Start.Z) > 10.0f) { return false; }
+		|| FMath::Abs(OutLanding.Z - Start.Z) > Boss->GetCharacterMovement()->MaxStepHeight) { return false; }
 	// ApplyRootMotionJumpForce의 기본 PathOffsetCurve와 동일한 4t(1-t) 궤적.
 	const int32 Steps = FMath::Max(16, FMath::CeilToInt(Params.Distance / 50.0f));
 	FVector Previous = Start;
@@ -93,10 +93,18 @@ bool BossMovementSafety::LeapPath(const ABossBaseCharacter* Boss, const FVector&
 	{
 		const float Alpha = static_cast<float>(Index) / Steps;
 		const FVector Next = FMath::Lerp(Start, End, Alpha) + FVector(0, 0, 4.0f * Params.Height * Alpha * (1.0f - Alpha));
-		if (!ClearSegment(Boss, Previous, Next)) { return false; }
+		FHitResult Hit;
+		if (!ClearSegment(Boss, Previous, Next, &Hit))
+		{
+			// 높은 바닥은 궤적 종료 전에 닿을 수 있다. 목표 근처의 정상 하강 착지만 허용한다.
+			return !Hit.bStartPenetrating && Next.Z < Previous.Z && Boss->GetCharacterMovement()->IsWalkable(Hit)
+				&& FVector::Dist2D(Hit.Location, OutLanding) < 50.0f
+				&& FMath::Abs(Hit.Location.Z - OutLanding.Z) < 10.0f;
+		}
 		Previous = Next;
 	}
-	return true;
+	// 낮은 바닥으로는 JumpForce 종료 후 Falling으로 내려가는 구간까지 확인한다.
+	return ClearSegment(Boss, Previous, OutLanding);
 }
 
 bool BossMovementSafety::MontagePath(const ABossBaseCharacter* Boss, const UAnimMontage* Montage,
