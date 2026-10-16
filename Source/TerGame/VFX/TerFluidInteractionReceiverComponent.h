@@ -11,6 +11,7 @@ class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UTexture;
 class UTextureRenderTarget2D;
+class USkeletalMeshComponent;
 
 USTRUCT()
 struct FTerFluidInteractionInstance
@@ -20,6 +21,9 @@ struct FTerFluidInteractionInstance
 	FTransform Transform;
 	float Age = 0;
 	FGuid InteractionId;
+	FVector TrailStart = FVector::ZeroVector;
+	TWeakObjectPtr<USkeletalMeshComponent> TrailMesh;
+	FName TrailSocket;
 };
 
 /** Sole owner of source masking for one stationary XY NinjaLive simulation. */
@@ -37,8 +41,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="FluidNinja") bool TriggerInteraction(UTerFluidInteractionProfile* Profile, FTransform WorldTransform);
 	bool CanAffect(UTerFluidInteractionProfile* Profile, const FTransform& WorldTransform);
 	bool TriggerRegisteredInteraction(UTerFluidInteractionProfile* Profile, FTransform WorldTransform, const FGuid& InteractionId);
+	bool AddTrailSegment(UTerFluidInteractionProfile* Profile, FVector Start, FVector End, float Scale, float DeltaTime, const FGuid& SegmentId, USkeletalMeshComponent* Mesh, FName SocketName);
 	UFUNCTION(BlueprintCallable, Category="FluidNinja") void StopInteractions();
 	UFUNCTION(BlueprintPure, Category="FluidNinja") int32 GetActiveInteractionCount() const { return Active.Num(); }
+	UFUNCTION(BlueprintPure, Category="FluidNinja") int32 GetActiveTrailSegmentCount() const { return Trails.Num(); }
 	UFUNCTION(BlueprintPure, Category="FluidNinja|Debug") UNiagaraComponent* GetSimulationComponent() const { return NinjaComponent; }
 	UFUNCTION(BlueprintPure, Category="FluidNinja|Debug") FVector GetSimulationCenter() const { return SimCenter; }
 	UFUNCTION(BlueprintPure, Category="FluidNinja|Debug") FVector GetSimulationExtents() const { return SimSize; }
@@ -49,10 +55,22 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:
+	static const FName OwnerTag;
+	static constexpr int32 MaxTrailSegments = 12;
+	template<typename T> static T ReadFluid(UObject* Object, FName Name, T Default);
+	static void SetFilter(UNiagaraComponent* Component, int32 Value);
+	static void SetTexture(UNiagaraComponent* Component, UTexture* Texture, UObject* RenderTarget);
+	static float RadiusAt(const FTerFluidInteractionInstance& I);
+	static UMaterialInstanceDynamic* VolumeMaskMaterial(UNiagaraComponent* Component, FName EnableParameter);
+	static TArray<UMaterialInstanceDynamic*> HemisphereMaterials(UNiagaraComponent* Component);
+	static void UpdateHemisphereMasks(UNiagaraComponent* Component, const TArray<FTerFluidInteractionInstance>& Interactions, float GroundZ);
 	bool ResolveSimulation();
+	bool BindInput();
 	void RestoreInput();
 	void RenderSourceMask();
 	void WriteVelocity(const FTerFluidInteractionInstance& Instance, float DeltaTime);
+	void WriteVelocityPoints(const TArray<FVector>& Positions, const TArray<FVector>& Velocities, float BrushSize, float DeltaTime, const FGuid& InteractionId);
+	void UpdateTrailMasks();
 	UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> NinjaComponent;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> MaskMID;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextureRenderTarget2D>> MaskTargets;
@@ -60,6 +78,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTexture> OriginalTexture;
 	UPROPERTY(Transient) TObjectPtr<UTexture> OriginalRenderTarget;
 	UPROPERTY(Transient) TArray<FTerFluidInteractionInstance> Active;
+	UPROPERTY(Transient) TArray<FTerFluidInteractionInstance> Trails;
 	FVector SimCenter;
 	FVector SimSize;
 	int32 OriginalDensityFilter = 2;
