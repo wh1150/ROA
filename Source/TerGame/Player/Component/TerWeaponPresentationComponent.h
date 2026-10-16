@@ -96,6 +96,13 @@ struct FTerPresentedMeshEntry
 	/** Ghosts still disappearing. They outlive newer transitions and end on their own. */
 	UPROPERTY(Transient)
 	TArray<FTerPresentationGhostRun> GhostRuns;
+
+	/** World time of the last Action→Stowed that a quick draw may still take back; negative when there is none. */
+	double StowedFromTime = -1.0;
+	/** Hand pose the weapon left on that stow. */
+	FTransform StowedFromTransform;
+	/** Ghost that stow left in the hand. */
+	TWeakObjectPtr<ATerPresentationActor> StowedFromGhost;
 };
 
 /** Character-owned runtime presentation for equipped weapons. */
@@ -164,7 +171,7 @@ public:
 
 	/**
 	 * Moves an Action weapon to a new hand socket or offset, for example between combo steps. Transition effects do not
-	 * play there, and effects still running on the weapon keep going.
+	 * play there: units that change the weapon's look keep running, and a unit that was moving it is replaced by this move.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Weapon Presentation|Transition")
 	FTerTransformTransitionSettings TransitionSettings;
@@ -222,6 +229,12 @@ private:
 	/** bCarryingOnly stops only the units that place the weapon; the others keep running. */
 	void StopRealEffects(FTerPresentedMeshEntry& Entry, ETerPresentationEffectStopReason Reason, bool bCarryingOnly = false);
 	void StopGhostRuns(FTerPresentedMeshEntry& Entry, ETerPresentationEffectStopReason Reason);
+	/**
+	 * An attack handing over to a guard (or a guard to an attack) stows the weapon and draws it again at once. A draw
+	 * within StowTakeBackSeconds takes the stow back: its ghost and effects end and the weapon returns to the hand pose
+	 * it left, so the draw becomes a hand socket change. Returns true when it did.
+	 */
+	bool TakeBackRecentStow(FTerPresentedMeshEntry& Entry);
 	void TickTransitionEffects(ETerEquipmentSlot EquipmentSlot, float DeltaTime);
 	/** The Stowed weapon caught up with a jump: replays the transition effects from where it was. */
 	void HandleFollowTeleported(const FTransform& FromTransform, const FTransform& ToTransform, ETerEquipmentSlot EquipmentSlot);
@@ -238,4 +251,7 @@ private:
 	TArray<FTerWeaponSmearNotifyRequest> SmearNotifyRequests;
 
 	ETerEquipmentSlot ActionEquipmentSlot = ETerEquipmentSlot::None;
+
+	/** A draw this soon after a stow keeps the weapon in the hand. */
+	static constexpr double StowTakeBackSeconds = 0.1;
 };

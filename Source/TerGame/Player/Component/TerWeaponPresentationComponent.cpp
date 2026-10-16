@@ -312,8 +312,9 @@ void UTerWeaponPresentationComponent::ReceiveWeaponPresentationStateChanged_Impl
 	(void)PresentationState;
 	if (UMeshComponent* MeshComponent = GetPresentedMesh(EquipmentSlot))
 	{
-		MeshComponent->SetVisibility(true, true);
-		MeshComponent->SetHiddenInGame(false, true);
+		// The mesh only: children such as the avoidance shape keep their own visibility.
+		MeshComponent->SetVisibility(true);
+		MeshComponent->SetHiddenInGame(false);
 	}
 }
 
@@ -415,13 +416,28 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 		return false;
 	}
 
+	ETerWeaponPresentationState PreviousState = Entry.PresentationState;
+	if (!bSnapToTarget && PreviousState == ETerWeaponPresentationState::Stowed &&
+		PresentationState == ETerWeaponPresentationState::Action && TakeBackRecentStow(Entry))
+	{
+		PreviousState = ETerWeaponPresentationState::Action;
+	}
+	const bool bStowing = !bSnapToTarget && PreviousState == ETerWeaponPresentationState::Action &&
+		PresentationState == ETerWeaponPresentationState::Stowed;
+	Entry.StowedFromTime = -1.0;
+	Entry.StowedFromGhost.Reset();
+	if (const UWorld* World = GetWorld(); bStowing && World)
+	{
+		Entry.StowedFromTime = World->GetTimeSeconds();
+		Entry.StowedFromTransform = TransitionComponent->GetComponentTransform();
+	}
+
 	// The weapon leaves from its current parent; a ghost left behind stays attached there.
 	USceneComponent* PreviousParent = TransitionComponent->GetAttachParent();
 	const FName PreviousSocketName = TransitionComponent->GetAttachSocketName();
 	const FTransform PreviousTransform = Entry.PresentationActor
 		? Entry.PresentationActor->GetActorTransform()
 		: TransitionComponent->GetComponentTransform();
-	const ETerWeaponPresentationState PreviousState = Entry.PresentationState;
 	const float RealVisibility = GetRealVisibility(Entry);
 	// A new hand socket in Action only moves the weapon; units that change its look keep running.
 	const bool bHandSocketChange = !bSnapToTarget && PreviousState == ETerWeaponPresentationState::Action &&
@@ -524,7 +540,12 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 			Context.ActionTag = ActionTag;
 			Context.ActionSocketName = Entry.ActionSocketName;
 		}
+		const int32 GhostRunsBefore = Entry.GhostRuns.Num();
 		bTransformDriven = StartTransitionEffects(Entry, Context, PreviousTransform, PreviousParent, PreviousSocketName, RealVisibility);
+		if (bStowing && Entry.GhostRuns.Num() > GhostRunsBefore)
+		{
+			Entry.StowedFromGhost = Entry.GhostRuns.Last().Ghost;
+		}
 	}
 	if (!bTransformDriven)
 	{
@@ -758,6 +779,48 @@ void UTerWeaponPresentationComponent::StopGhostRuns(
 			Run.Ghost->Destroy();
 		}
 	}
+}
+
+bool UTerWeaponPresentationComponent::TakeBackRecentStow(FTerPresentedMeshEntry& Entry)
+{
+	const UWorld* World = GetWorld();
+	UTerTransformTransitionComponent* TransitionComponent = Entry.TransitionComponent;
+	if (!World || !TransitionComponent || Entry.StowedFromTime < 0.0 ||
+		World->GetTimeSeconds() - Entry.StowedFromTime > StowTakeBackSeconds)
+	{
+		return false;
+	}
+
+	// Everything is taken off the entry before any unit runs, since units may run Blueprint code.
+	const FTransform HandTransform = Entry.StowedFromTransform;
+	ATerPresentationActor* Ghost = Entry.StowedFromGhost.Get();
+	Entry.StowedFromTime = -1.0;
+	Entry.StowedFromGhost.Reset();
+	FTerPresentationGhostRun GhostRun;
+	const int32 RunIndex = Ghost
+		? Entry.GhostRuns.IndexOfByPredicate([Ghost](const FTerPresentationGhostRun& Run) { return Run.Ghost == Ghost; })
+		: INDEX_NONE;
+	if (RunIndex != INDEX_NONE)
+	{
+		GhostRun = Entry.GhostRuns[RunIndex];
+		Entry.GhostRuns.RemoveAt(RunIndex);
+	}
+
+	StopRealEffects(Entry, ETerPresentationEffectStopReason::Superseded);
+	for (UTerPresentationTransitionEffect* Effect : GhostRun.Effects)
+	{
+		if (IsValid(Effect))
+		{
+			Effect->StopEffect(ETerPresentationEffectStopReason::Removed);
+		}
+	}
+	if (IsValid(GhostRun.Ghost))
+	{
+		GhostRun.Ghost->Destroy();
+	}
+	TransitionComponent->CancelTransition();
+	TransitionComponent->SetWorldTransform(HandTransform);
+	return true;
 }
 
 void UTerWeaponPresentationComponent::TickComponent(

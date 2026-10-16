@@ -20,7 +20,7 @@ struct FTerFollowAvoidanceSettings
 
 	/** Distance (cm) kept from obstacles. The follower rests between one and two margins away. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Avoidance", meta=(ClampMin="0.0"))
-	float Margin = 10.0f;
+	float Margin = 5.0f;
 
 	/** Push acceleration (cm/s^2) per cm closer than the margin, so the push grows the closer the follower gets. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Avoidance", meta=(ClampMin="0.0"))
@@ -40,7 +40,7 @@ struct FTerFollowAvoidanceSettings
 
 	/** Seconds the follower may stay squeezed or blocked before it teleports to its target. 0 never. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Avoidance", meta=(ClampMin="0.0"))
-	float StuckTeleportTime = 0.75f;
+	float StuckTeleportTime = 3.0f;
 };
 
 /** Generic positional follow tuning shared by presentation consumers. */
@@ -50,14 +50,14 @@ struct FTerTransformFollowSettings
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Follow", meta=(ClampMin="0.0"))
-	float InterpolationSpeed = 10.0f;
+	float InterpolationSpeed = 5.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Follow", meta=(ClampMin="0.0"))
 	float AcceptanceRadius = 1.0f;
 
 	/** Jumps straight to the target when farther than this (cm). 0 never. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Follow", meta=(ClampMin="0.0"))
-	float TeleportDistance = 400.0f;
+	float TeleportDistance = 1200.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Follow")
 	FTerFollowAvoidanceSettings Avoidance;
@@ -73,7 +73,7 @@ struct FTerFloatingMotionSettings
 	float Amplitude = 10.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Floating", meta=(ClampMin="0.0"))
-	float FrequencyHz = 1.0f;
+	float FrequencyHz = 0.5f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Floating")
 	float PhaseOffsetDegrees = 0.0f;

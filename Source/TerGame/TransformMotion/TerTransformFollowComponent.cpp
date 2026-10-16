@@ -9,13 +9,15 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
 #include "TerLogChannels.h"
+#include "Physics/TerPhysics.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerTransformFollowComponent)
 
 namespace TerTransformFollowComponentPrivate
 {
-	// "Solid" means solid to a walking character: things that block the Pawn channel. Triggers and sensors only overlap.
-	constexpr ECollisionChannel ObstacleChannel = ECC_Pawn;
+	// "Solid" means solid to the player character: things that block the Player channel and collide physically.
+	// Triggers and sensors may block the channel by default, so IsSolidObstacle leaves out query-only shapes.
+	constexpr ECollisionChannel ObstacleChannel = TerObjectType::Player;
 
 	/** The follower counts as blocked when the world cancels more than this share of its pull. */
 	constexpr float BlockedPullFraction = 0.5f;
@@ -164,7 +166,7 @@ void UTerTransformFollowComponent::TickComponent(
 	}
 
 	bool bStuck = false;
-	const FVector Push = bAvoiding ? ComputeAvoidancePush(TargetLocation, PullStep, bStuck) : FVector::ZeroVector;
+	const FVector Push = bAvoiding ? ComputeAvoidancePush(TargetLocation, DeltaTime, PullStep, bStuck) : FVector::ZeroVector;
 	SetWorldLocation(CurrentLocation + PullStep);
 	if (bAvoiding)
 	{
@@ -240,23 +242,42 @@ FTransform UTerTransformFollowComponent::GetReachableTarget(const FTransform& Ta
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerFollowReachableTarget), false, Shape->GetOwner());
 	Params.AddIgnoredActor(Reference->GetOwner());
 	FHitResult Hit;
-	// A sweep that already starts inside something cannot tell where free space is; the push handles that case.
-	if (!World->SweepSingleByChannel(Hit, ShapeStart.GetLocation(), ShapeEnd.GetLocation(), ShapeEnd.GetRotation(),
-		ObstacleChannel, Shape->GetCollisionShape(FollowSettings.Avoidance.Margin), Params) ||
-		!Hit.bBlockingHit || Hit.bStartPenetrating)
+	for (int32 Sweep = 0; Sweep <= MaxSensorsSkipped; ++Sweep)
 	{
-		return TargetWorldTransform;
+		if (!World->SweepSingleByChannel(Hit, ShapeStart.GetLocation(), ShapeEnd.GetLocation(), ShapeEnd.GetRotation(),
+			ObstacleChannel, Shape->GetCollisionShape(FollowSettings.Avoidance.Margin), Params) || !Hit.bBlockingHit)
+		{
+			return TargetWorldTransform;
+		}
+		if (!IsSolidObstacle(Hit.GetComponent()))
+		{
+			// A trigger or sensor ends the sweep without being in the way; look past it.
+			Params.AddIgnoredComponent(Hit.GetComponent());
+			continue;
+		}
+		// A sweep that already starts inside something cannot tell where free space is; the push handles that case.
+		if (Hit.bStartPenetrating)
+		{
+			return TargetWorldTransform;
+		}
+		FTransform Reachable = TargetWorldTransform;
+		Reachable.SetLocation(FMath::Lerp(StartTransform.GetLocation(), TargetWorldTransform.GetLocation(), Hit.Time));
+		return Reachable;
 	}
+	return TargetWorldTransform;
+}
 
-	FTransform Reachable = TargetWorldTransform;
-	Reachable.SetLocation(FMath::Lerp(StartTransform.GetLocation(), TargetWorldTransform.GetLocation(), Hit.Time));
-	return Reachable;
+bool UTerTransformFollowComponent::IsSolidObstacle(const UPrimitiveComponent* Component)
+{
+	// Triggers and sensors only answer queries; solid things also collide physically.
+	return Component && CollisionEnabledHasPhysics(Component->GetCollisionEnabled());
 }
 
 FVector UTerTransformFollowComponent::ComputeAvoidancePush(
 	const FVector& TargetLocation,
+	const float DeltaTime,
 	FVector& InOutPullStep,
-	bool& bOutStuck) const
+	bool& bOutStuck)
 {
 	using namespace TerTransformFollowComponentPrivate;
 
@@ -265,29 +286,36 @@ FVector UTerTransformFollowComponent::ComputeAvoidancePush(
 	const UWorld* World = GetWorld();
 	if (!Shape || !World)
 	{
+		SlideSide = 0;
 		return FVector::ZeroVector;
 	}
 
+	// The test reaches as far as this frame's pull, so a fast pull cannot step through the band in one frame.
 	const FTerFollowAvoidanceSettings& Avoidance = FollowSettings.Avoidance;
-	const FCollisionShape TestShape = Shape->GetCollisionShape(2.0f * Avoidance.Margin);
+	const float PullLength = InOutPullStep.Size();
+	const float Inflation = 2.0f * Avoidance.Margin + PullLength;
+	const FCollisionShape TestShape = Shape->GetCollisionShape(Inflation);
 	const FVector ShapeLocation = Shape->GetComponentLocation();
 	const FQuat ShapeRotation = Shape->GetComponentQuat();
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerFollowAvoidance), false, Shape->GetOwner());
 	TArray<FOverlapResult> Overlaps;
 	World->OverlapMultiByChannel(Overlaps, ShapeLocation, ShapeRotation, ObstacleChannel, TestShape, Params);
 
-	const float PullLength = InOutPullStep.Size();
-	float PullBlockedByWorld = 0.0f;
+	const float Band = 2.0f * Avoidance.Margin;
+	TArray<TPair<FVector, float>, TInlineAllocator<4>> WorldLimits;
+	TArray<const AActor*, TInlineAllocator<4>> CarryingCharacters;
 	FVector CharacterPush = FVector::ZeroVector;
 	FVector WorldPush = FVector::ZeroVector;
+	bool bSliding = false;
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
 		UPrimitiveComponent* Other = Overlap.GetComponent();
-		if (!Overlap.bBlockingHit || !Other)
+		const AActor* OtherActor = Overlap.GetActor();
+		if (!Overlap.bBlockingHit || !IsSolidObstacle(Other) || !OtherActor)
 		{
 			continue;
 		}
-		const bool bCharacter = Cast<APawn>(Overlap.GetActor()) != nullptr;
+		const bool bCharacter = Cast<APawn>(OtherActor) != nullptr;
 		if (!bCharacter && !Avoidance.bIncludeWorld)
 		{
 			continue;
@@ -298,16 +326,59 @@ FVector UTerTransformFollowComponent::ComputeAvoidancePush(
 			continue;
 		}
 
-		const float Inward = FVector::DotProduct(InOutPullStep, Penetration.Direction);
-		if (Inward < 0.0f)
+		// Gap between the real shapes; the pull may close it down to the band and no further.
+		const FVector& Outward = Penetration.Direction;
+		const float Gap = Inflation - Penetration.Distance;
+		const float Allowed = FMath::Max(Gap - Band, 0.0f);
+		if (!bCharacter)
 		{
-			InOutPullStep -= Inward * Penetration.Direction;
-			PullBlockedByWorld += bCharacter ? 0.0f : -Inward;
+			WorldLimits.Emplace(Outward, Allowed);
 		}
-		const float PushDepth = Penetration.Distance - Avoidance.Margin;
+		else
+		{
+			const float Blocked = -FVector::DotProduct(InOutPullStep, Outward) - Allowed;
+			if (Blocked > 0.0f)
+			{
+				InOutPullStep += Blocked * Outward;
+				// A target on the character's far side is reached by sliding around it instead of waiting at it.
+				const FVector Slide = GetSlideAroundDirection(OtherActor->GetActorLocation(), ShapeLocation, TargetLocation);
+				InOutPullStep += Slide * Blocked;
+				bSliding |= !Slide.IsZero();
+			}
+			if (!CarryingCharacters.Contains(OtherActor))
+			{
+				// A character walking into the follower carries it at the band edge (or keeps the gap it had inside the
+				// band) instead of running into it first. Its move this frame already happened, so the gap shows it.
+				CarryingCharacters.Add(OtherActor);
+				const float Approach = FVector::DotProduct(OtherActor->GetVelocity(), Outward) * DeltaTime;
+				const float Required = FMath::Min(Band - Gap, Approach);
+				const float Missing = Required - FVector::DotProduct(InOutPullStep, Outward);
+				if (Required > 0.0f && Missing > 0.0f)
+				{
+					InOutPullStep += Missing * Outward;
+				}
+			}
+		}
+		const float PushDepth = Avoidance.Margin - Gap;
 		if (PushDepth > 0.0f)
 		{
-			(bCharacter ? CharacterPush : WorldPush) += Penetration.Direction * PushDepth;
+			(bCharacter ? CharacterPush : WorldPush) += Outward * PushDepth;
+		}
+	}
+	if (!bSliding)
+	{
+		SlideSide = 0;
+	}
+
+	// The world limits the whole step last, so neither a slide nor a carry moves the follower into a wall.
+	float PullBlockedByWorld = 0.0f;
+	for (const TPair<FVector, float>& Limit : WorldLimits)
+	{
+		const float Blocked = -FVector::DotProduct(InOutPullStep, Limit.Key) - Limit.Value;
+		if (Blocked > 0.0f)
+		{
+			InOutPullStep += Blocked * Limit.Key;
+			PullBlockedByWorld += Blocked;
 		}
 	}
 
@@ -331,6 +402,29 @@ FVector UTerTransformFollowComponent::ComputeAvoidancePush(
 		bOutStuck = true;
 	}
 	return CharacterPush + WorldPush;
+}
+
+FVector UTerTransformFollowComponent::GetSlideAroundDirection(const FVector& Center, const FVector& From, const FVector& Target)
+{
+	const FVector FromOffset = (From - Center).GetSafeNormal2D();
+	const FVector TargetOffset = (Target - Center).GetSafeNormal2D();
+	if (FromOffset.IsZero() || TargetOffset.IsZero())
+	{
+		return FVector::ZeroVector;
+	}
+
+	const float Weight = FMath::Clamp(
+		(SlideStartCosine - FVector::DotProduct(FromOffset, TargetOffset)) / (SlideStartCosine - SlideFullCosine), 0.0f, 1.0f);
+	if (Weight <= 0.0f)
+	{
+		return FVector::ZeroVector;
+	}
+	const float Turn = FVector::CrossProduct(FromOffset, TargetOffset).Z;
+	if (SlideSide == 0 || FMath::Abs(Turn) > SlideKeepSideSine)
+	{
+		SlideSide = Turn >= 0.0f ? 1 : -1;
+	}
+	return FVector::CrossProduct(FVector::UpVector, FromOffset) * (SlideSide * Weight);
 }
 
 void UTerTransformFollowComponent::ApplyAvoidance(
@@ -390,4 +484,5 @@ void UTerTransformFollowComponent::ResetAvoidanceState()
 	StuckTime = 0.0f;
 	FreeTime = 0.0f;
 	bStuckTeleportSpent = false;
+	SlideSide = 0;
 }
