@@ -25,38 +25,38 @@ protected:
 
 	/** Target weight decreases linearly from one to zero at this distance. Existing BP radius values are retained. */
 	UPROPERTY(EditDefaultsOnly, Category="Combat|Targets", meta=(DisplayName="Framing Ignore Distance", ClampMin="0.0", Units="cm"))
-	float FramingSearchRadius = 1500.0f;
+	float FramingSearchRadius = 5000.0f;
 
 	/** Maximum centroid displacement as a fraction of the actual zoomed base arm. */
 	UPROPERTY(EditDefaultsOnly, Category="Combat|Framing", meta=(ClampMin="0.0", ClampMax="0.9"))
-	float MaxCentroidOffsetRatio = 0.5f;
+	float MaxCentroidOffsetRatio = 0.3f;
 
 	/** A rejected target must stay feasible with the extra margin for this long before rejoining. */
 	UPROPERTY(EditDefaultsOnly, Category="Combat|Targets", meta=(ClampMin="0.0", Units="s"))
-	float FramingReentryDelay = 0.2f;
+	float FramingReentryDelay = 1.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Combat|Targets", meta=(ClampMin="0.0", ClampMax="0.1"))
 	float FramingReentryMargin = 0.02f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Combat|Targets", meta=(ClampMin="1"))
-	int32 MaxFramingTargets = 3;
+	int32 MaxFramingTargets = 5;
 
 	/** Acquisition interval in real seconds. Zero refreshes every camera update. */
 	UPROPERTY(EditDefaultsOnly, Category="Combat|Targets", meta=(ClampMin="0.0", Units="s"))
-	float TargetQueryInterval = 0.1f;
+	float TargetQueryInterval = 1.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Combat|Input", meta=(ClampMin="0.0", Units="s"))
-	float AutoCorrectionResumeDelay = 0.3f;
+	float AutoCorrectionResumeDelay = 3.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Combat|Framing", meta=(ClampMin="0.0", ClampMax="0.45"))
-	FVector2D SafeAreaMargin = FVector2D(0.1f, 0.1f);
+	FVector2D SafeAreaMargin = FVector2D(0.2f, 0.1f);
 
 	/** Combined yaw/pitch correction budget relative to the persistent manual orbit. */
-	UPROPERTY(EditDefaultsOnly, Category="Combat|Framing", meta=(ClampMin="0.0", ClampMax="90.0", Units="deg"))
-	float MaxFramingRotation = 15.0f;
+	UPROPERTY(EditDefaultsOnly, Category="Combat|Framing", meta=(ClampMin="0.0", Units="deg"))
+	float MaxFramingRotation = 90.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Combat|Framing", meta=(ClampMin="0.0", Units="deg/s"))
-	float MaxFramingViewRotationSpeed = 180.0f;
+	float MaxFramingViewRotationSpeed = 60.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Combat|Framing", meta=(ClampMin="0.01", ClampMax="90.0", Units="deg"))
 	float FramingDistanceRotationTolerance = 1.0f;
@@ -65,19 +65,19 @@ protected:
 	float MaxFramingDistance = 300.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Combat|Framing", meta=(ClampMin="0.0"))
-	float FramingRotationEntrySpeed = 15.0f;
+	float FramingRotationEntrySpeed = 6.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Combat|Framing", meta=(ClampMin="0.0"))
 	float FramingRotationReturnSpeed = 3.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Combat|Framing", meta=(ClampMin="0.0"))
-	float FramingDistanceEntrySpeed = 12.0f;
+	float FramingDistanceEntrySpeed = 6.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Combat|Framing", meta=(ClampMin="0.0"))
 	float FramingDistanceReturnSpeed = 2.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Combat|Framing", meta=(ClampMin="0.0"))
-	float CentroidEntrySpeed = 12.0f;
+	float CentroidEntrySpeed = 6.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Combat|Framing", meta=(ClampMin="0.0"))
 	float CentroidReturnSpeed = 3.0f;
