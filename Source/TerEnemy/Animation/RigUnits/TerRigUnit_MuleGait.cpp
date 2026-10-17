@@ -5,7 +5,7 @@
 #include "Animation/RigUnits/TerRigUnit_MuleMechanism.h"
 #include "Rigs/RigHierarchy.h"
 
-namespace
+namespace Ter::MuleGaitPrivate
 {
 	constexpr int32 MuleFootCount = 4;
 
@@ -164,6 +164,8 @@ FRigUnit_MuleGait::FRigUnit_MuleGait()
 	, LastLandingWorld(FVector::ZeroVector)
 	, LandingEvents(0)
 {
+	using namespace Ter::MuleGaitPrivate;
+
 	FootTargets.SetNum(MuleFootCount);
 	FootFolds.Init(0.0, MuleFootCount);
 	AnkleCompressions.Init(0.0, MuleFootCount);
@@ -172,6 +174,8 @@ FRigUnit_MuleGait::FRigUnit_MuleGait()
 
 FRigUnit_MuleGait_Execute()
 {
+	using namespace Ter::MuleGaitPrivate;
+
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT()
 
 	bLandedThisFrame = false;
