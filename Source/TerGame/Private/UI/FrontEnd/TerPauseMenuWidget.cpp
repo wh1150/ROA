@@ -45,7 +45,30 @@ void UTerPauseMenuWidget::NativeDestruct()
 
 UWidget* UTerPauseMenuWidget::NativeGetDesiredFocusTarget() const
 {
+	// CommonUI refocuses the desired target whenever the input method changes (mouse/keyboard/gamepad), a tick
+	// after the click or press that changed it. Keeping the focused button stops that from moving focus off the
+	// button being pressed, which cancelled mouse clicks and made gamepad A press Inventory.
+	if (APlayerController* PlayerController = GetOwningPlayer())
+	{
+		for (UButton* Button : {InventoryButton.Get(), SystemButton.Get()})
+		{
+			if (Button && Button->HasUserFocus(PlayerController)) { return Button; }
+		}
+	}
 	return SystemMenu ? static_cast<UWidget*>(SystemButton.Get()) : static_cast<UWidget*>(InventoryButton.Get());
+}
+
+FReply UTerPauseMenuWidget::NativeOnFocusReceived(const FGeometry& Geometry, const FFocusEvent& Event)
+{
+	// A click on the panel background (or CommonUI's fallback) focuses this widget itself, where
+	// arrow keys/D-pad and Enter reach no button. Hand focus back to a button. This takes priority over
+	// the designer Desired Focus Widget, which cannot follow the dynamic target.
+	if (UWidget* FocusTarget = NativeGetDesiredFocusTarget())
+	{
+		FocusTarget->SetUserFocus(GetOwningPlayer());
+		return FReply::Handled();
+	}
+	return Super::NativeOnFocusReceived(Geometry, Event);
 }
 
 FReply UTerPauseMenuWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
