@@ -42,7 +42,10 @@ public class TerEditor : ModuleRules
 			"SequencerCore",
 			"CurveEditor",
 			"MovieScene",
-			"LevelSequence"
+			"MovieSceneTracks",
+			"LevelSequence",
+			"UMG",
+			"UMGEditor"
 		});
 	}
 }
