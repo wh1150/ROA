@@ -149,13 +149,24 @@ namespace
 
 	bool IsBackKey(const FKey& Key) { return Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right; }
 
-	/** True when neither the widget nor any parent is collapsed or hidden. */
+	/**
+	 * True when neither the widget nor any parent is collapsed or hidden. Rows sit in the named slot of a row skin, so
+	 * the walk continues from a skin's root to the skin itself and on into the outer tree (e.g. the collapsed
+	 * keyboard-only or gamepad-only row bounds).
+	 */
 	bool IsEffectivelyVisible(const UWidget* Widget)
 	{
-		for (const UWidget* Current = Widget; Current; Current = Current->GetParent())
+		for (const UWidget* Current = Widget; Current;)
 		{
 			const ESlateVisibility Visibility = Current->GetVisibility();
 			if (Visibility == ESlateVisibility::Collapsed || Visibility == ESlateVisibility::Hidden) { return false; }
+			const UWidget* Parent = Current->GetParent();
+			if (!Parent)
+			{
+				const UUserWidget* Owner = Current->GetTypedOuter<UUserWidget>();
+				Parent = Owner != Current ? Owner : nullptr;
+			}
+			Current = Parent;
 		}
 		return Widget != nullptr;
 	}
