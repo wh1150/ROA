@@ -32,6 +32,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EnhancedInputSubsystems.h"
+#include "InputAction.h"
 #include "InputMappingContext.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
@@ -47,6 +48,8 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "HAL/PlatformProperties.h"
 #include "Player/TerPlayerController.h"
+#include "Player/Input/TerInputConfig.h"
+#include "Player/Input/TerInputSettings.h"
 #include "TimerManager.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
@@ -511,9 +514,14 @@ void UTerSettingsWidget::BuildKeyBindingRows()
 	UEnhancedInputUserSettings* UserSettings = GetInputUserSettings();
 	if (UserSettings)
 	{
-		const UInputMappingContext* DefaultMappings = LoadObject<UInputMappingContext>(
-			nullptr, TEXT("/Game/Ter/Input/IMC/IMC_PlayerDefault.IMC_PlayerDefault"));
-		if (DefaultMappings) { UserSettings->RegisterInputMappingContext(DefaultMappings); }
+		// Same InputConfig as the player controller, so the main menu (no pawn) lists the same mappings.
+		if (const UTerInputConfig* InputData = GetDefault<UTerInputSettings>()->PlayerInputConfig.LoadSynchronous())
+		{
+			for (const FTerInputMappingContextAndPriority& Mapping : InputData->DefaultMappings)
+			{
+				if (Mapping.InputMapping) { UserSettings->RegisterInputMappingContext(Mapping.InputMapping); }
+			}
+		}
 	}
 	const UEnhancedPlayerMappableKeyProfile* Profile = UserSettings ? UserSettings->GetActiveKeyProfile() : nullptr;
 	const bool bGamepad = CurrentInputType == ECommonInputType::Gamepad;
@@ -735,16 +743,16 @@ void UTerSettingsWidget::UpdateBindingDescription(const FText& ActionLabel, cons
 		ShowDescription(Title, LOCTEXT("LockedBindingDescription", "캐릭터의 핵심 축 조작입니다. 플레이 안정성을 위해 이 항목은 변경할 수 없습니다."));
 		return;
 	}
-	const FString Name = MappingName.ToString();
 	FText Description = CurrentInputType == ECommonInputType::Gamepad
 		? LOCTEXT("GamepadBindingDescription", "선택하면 입력 대기 상태가 됩니다. 새 버튼을 누르면 즉시 저장되며, 다른 동작이 쓰던 버튼이면 두 동작의 버튼을 맞바꿉니다.")
 		: LOCTEXT("GenericBindingDescription", "선택하면 입력 대기 상태가 됩니다. 새 키를 누르면 즉시 저장됩니다. 중복 또는 미할당 항목은 노란색으로 표시됩니다.");
-	if (Name.Contains(TEXT("Jump"))) { Description = FText::Format(LOCTEXT("JumpDescription", "점프 및 공중 동작에 사용하는 입력입니다.\n\n{0}"), Description); }
-	else if (Name.Contains(TEXT("Interact"))) { Description = FText::Format(LOCTEXT("InteractDescription", "오브젝트, NPC 및 상황별 상호작용에 사용하는 입력입니다.\n\n{0}"), Description); }
-	else if (Name.Contains(TEXT("Guard"))) { Description = FText::Format(LOCTEXT("GuardDescription", "방어 자세 및 방어 기반 액션에 사용하는 입력입니다.\n\n{0}"), Description); }
-	else if (Name.Contains(TEXT("Weapon"))) { Description = FText::Format(LOCTEXT("WeaponDescription", "장착 무기의 공격 또는 보조 공격에 사용하는 입력입니다.\n\n{0}"), Description); }
-	else if (Name.Contains(TEXT("Lock"))) { Description = FText::Format(LOCTEXT("LockDescription", "현재 전투 대상을 고정하거나 해제하는 입력입니다.\n\n{0}"), Description); }
-	else if (Name.Contains(TEXT("Scan"))) { Description = FText::Format(LOCTEXT("ScanDescription", "주변 탐색 및 스캔 기능을 실행하는 입력입니다.\n\n{0}"), Description); }
+	// The action's own text comes from the Input Action asset (Description > Action Description).
+	const UEnhancedInputUserSettings* UserSettings = MappingName.IsNone() ? nullptr : GetInputUserSettings();
+	if (const UInputAction* Action = UserSettings ? UserSettings->FindInputActionForMapping(MappingName) : nullptr;
+		Action && !Action->ActionDescription.IsEmpty())
+	{
+		Description = FText::Format(LOCTEXT("ActionBindingDescription", "{0}\n\n{1}"), Action->ActionDescription, Description);
+	}
 	ShowDescription(Title, Description);
 }
 
