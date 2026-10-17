@@ -2,6 +2,7 @@
 
 #include "Animation/WidgetAnimation.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/AudioComponent.h"
 #include "CommonTextBlock.h"
 #include "Components/Button.h"
 #include "Components/ButtonSlot.h"
@@ -11,7 +12,9 @@
 #include "Components/NamedSlot.h"
 #include "Components/OverlaySlot.h"
 #include "Components/PanelWidget.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Sound/SoundClass.h"
 #include "UI/Style/TerUIPalette.h"
 #include "UI/Style/TerUIStyleSettings.h"
 
@@ -105,6 +108,7 @@ void UTerUISkinWidget::NativeTick(const FGeometry& MyGeometry, const float InDel
 	if (bNewHighlight != bHighlighted)
 	{
 		bHighlighted = bNewHighlight;
+		if (bHighlighted && Style) { PlayStyleSound(Style->HighlightSound); }
 		UpdateHighlightState(bHighlighted);
 	}
 }
@@ -164,6 +168,17 @@ void UTerUISkinWidget::PlayBoot()
 {
 	if (Anim_Boot) { PlayAnimation(Anim_Boot); }
 	else { SetRenderOpacity(1.f); }
+}
+
+void UTerUISkinWidget::PlayStyleSound(USoundBase* Sound) const
+{
+	if (!Sound) { return; }
+	// CreateSound2D is the UI-sound path of PlaySound2D, but lets the project sound class apply before playing.
+	if (UAudioComponent* Audio = UGameplayStatics::CreateSound2D(this, Sound, 1.f, 1.f, 0.f, nullptr, false, true))
+	{
+		Audio->SoundClassOverride = UTerUIStyleSettings::Get().UISoundClass.LoadSynchronous();
+		Audio->Play();
+	}
 }
 
 float UTerUISkinWidget::GetContentInversion() const
@@ -258,13 +273,26 @@ void UTerUIButtonSkin::NativePreConstruct()
 void UTerUIButtonSkin::NativeConstruct()
 {
 	Super::NativeConstruct();
-	TerUIPalette::ClearButtonStyle(GetOwningButton());
+	UButton* Button = GetOwningButton();
+	TerUIPalette::ClearButtonStyle(Button);
+	if (Button) { Button->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleButtonClicked); }
 	FillButtonSlot(this);
 	if (Txt_DefaultLabel)
 	{
 		const bool bHasCustomContent = Slot_CustomContent && Slot_CustomContent->GetContent();
 		Txt_DefaultLabel->SetVisibility(bHasCustomContent ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
+}
+
+void UTerUIButtonSkin::NativeDestruct()
+{
+	if (UButton* Button = GetOwningButton()) { Button->OnClicked.RemoveDynamic(this, &ThisClass::HandleButtonClicked); }
+	Super::NativeDestruct();
+}
+
+void UTerUIButtonSkin::HandleButtonClicked()
+{
+	if (Style) { PlayStyleSound(Style->ClickSound); }
 }
 
 bool UTerUIButtonSkin::ComputeHighlight() const

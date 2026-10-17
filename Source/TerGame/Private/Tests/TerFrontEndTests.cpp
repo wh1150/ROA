@@ -9,11 +9,17 @@
 #include "UI/TerUIRootLayout.h"
 #include "UI/TerUITagList.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
+#include "UI/Style/TerUIStyleSettings.h"
+#include "Sound/SoundClass.h"
 #include "GameModes/TerExperienceDefinition.h"
 #include "GameModes/TerGameFeatureAction_ActivateTerUI.h"
 #include "GameModes/TerGameFeatureAction_AddTerUIExtensions.h"
 #include "GameModes/TerUserFacingExperienceDefinition.h"
 #include "GameFeaturesSubsystemSettings.h"
+#include "InputAction.h"
+#include "InputMappingContext.h"
+#include "Player/Input/TerInputConfig.h"
+#include "Player/Input/TerInputSettings.h"
 #include "AssetRegistry/AssetBundleData.h"
 #include "Widgets/CommonActivatableWidgetContainer.h"
 #include "Blueprint/WidgetTree.h"
@@ -62,6 +68,9 @@ bool FTerSettingsClassConfigured::RunTest(const FString&)
 	TestEqual(TEXT("Look speed X clamps"), Temporary->LookSpeedX, 0.25f);
 	TestEqual(TEXT("Invalid look speed Y is repaired"), Temporary->LookSpeedY, 1.f);
 	TestEqual(TEXT("Zoom speed clamps"), Temporary->CameraZoomSpeed, 1.5f);
+	TestEqual(TEXT("UI sounds play in the effects volume class"),
+		UTerUIStyleSettings::Get().UISoundClass.ToSoftObjectPath(), Temporary->EffectsSoundClass.ToSoftObjectPath());
+	TestNotNull(TEXT("UI sound class loads"), UTerUIStyleSettings::Get().UISoundClass.LoadSynchronous());
 	return true;
 }
 
@@ -98,6 +107,22 @@ bool FTerFrontEndAssets::RunTest(const FString&)
 	TestEqual(TEXT("Options class is linked"), MainDefaults->SettingsWidgetClass.Get(), SettingsClass);
 	TestFalse(TEXT("Production Start travels to its configured world"), MainDefaults->bStartInCurrentLevel);
 	TestNotNull(TEXT("Reset warning dialog is linked"), SettingsClass->GetDefaultObject<UTerSettingsWidget>()->ConfirmDialogClass.Get());
+	// The key list reads its IMCs from the project setting and each action's description from the IA.
+	const UTerInputConfig* InputData = GetDefault<UTerInputSettings>()->PlayerInputConfig.LoadSynchronous();
+	if (TestNotNull(TEXT("Key list input config is set"), InputData))
+	{
+		TestFalse(TEXT("Key list input config has mapping contexts"), InputData->DefaultMappings.IsEmpty());
+		bool bAnyDescription = false;
+		for (const FTerInputMappingContextAndPriority& Mapping : InputData->DefaultMappings)
+		{
+			if (!TestNotNull(TEXT("Key list mapping context loads"), Mapping.InputMapping.Get())) { continue; }
+			for (const FEnhancedActionKeyMapping& Key : Mapping.InputMapping->GetMappings())
+			{
+				bAnyDescription |= Key.Action && !Key.Action->ActionDescription.IsEmpty();
+			}
+		}
+		TestTrue(TEXT("Remappable actions carry their description"), bAnyDescription);
+	}
 	if (const UTerUserFacingExperienceDefinition* StartExperience = MainDefaults->StartExperience.Get())
 	{
 		TestEqual(TEXT("Start map is Matrix XI demo"), StartExperience->MapID.ToString(),

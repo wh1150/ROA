@@ -9,6 +9,7 @@ class UCommonTextBlock;
 class UImage;
 class UMaterialInstanceDynamic;
 class UNamedSlot;
+class USoundBase;
 class UTerUISkinStyle;
 class UWidgetAnimation;
 
@@ -89,6 +90,8 @@ protected:
 	virtual void ApplyVisuals();
 	/** Inversion of this skin's content: own highlight combined with the parent row's. */
 	float GetContentInversion() const;
+	/** Plays one of the style's UI sounds (nothing when unset). */
+	void PlayStyleSound(USoundBase* Sound) const;
 
 	UPROPERTY(BlueprintReadOnly, Category="Ter|Skin", meta=(BindWidgetOptional))
 	TObjectPtr<UImage> Img_SDF_Base;
@@ -145,11 +148,16 @@ public:
 protected:
 	virtual void NativePreConstruct() override;
 	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
 	virtual bool ComputeHighlight() const override;
 	virtual void ApplyStyle() override;
 	virtual void ApplyVisuals() override;
 
 	UButton* GetOwningButton() const;
+
+	/** Plays the style's ClickSound when the owning button is clicked. */
+	UFUNCTION()
+	void HandleButtonClicked();
 
 	UPROPERTY(BlueprintReadOnly, Category="Ter|Skin", meta=(BindWidgetOptional))
 	TObjectPtr<UCommonTextBlock> Txt_DefaultLabel;

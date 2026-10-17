@@ -9,6 +9,8 @@
 class UCommonTextStyle;
 class UMaterialInterface;
 class UMaterialParameterCollection;
+class USoundBase;
+class USoundClass;
 class UTerUIButtonSkin;
 class UTerUIPanelFrame;
 class UTerUIRowSkin;
@@ -42,6 +44,14 @@ public:
 	/** Content (text and glyph tint) inverts to the surface color while highlighted. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Style")
 	bool bInvertContentOnHighlight = true;
+
+	/** Played when the skin highlights (hover or focus). None = silent. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Sound")
+	TObjectPtr<USoundBase> HighlightSound;
+
+	/** Played when the button around a button skin is clicked. None = silent. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Sound")
+	TObjectPtr<USoundBase> ClickSound;
 };
 
 /** Project Settings > Ter UI Style: the palette and the shared skin classes/styles code-built UI uses. */
@@ -63,6 +73,18 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category="Components")
 	TSoftClassPtr<UTerUIPanelFrame> PanelFrameClass;
+
+	/** Check box frame (M_UI_SDF_Box instance: hairline, no fill), drawn in both states. Its Size parameter is the box size. */
+	UPROPERTY(Config, EditAnywhere, Category="Toggle")
+	TSoftObjectPtr<UMaterialInterface> ToggleFrameMaterial;
+
+	/** Mark drawn over the frame while checked (M_UI_SDF_Box instance: filled, inset square of the same Size). */
+	UPROPERTY(Config, EditAnywhere, Category="Toggle")
+	TSoftObjectPtr<UMaterialInterface> ToggleCheckMaterial;
+
+	/** Sound class the skins' HighlightSound/ClickSound play in (e.g. the effects class the volume option controls). None = the sound's own class. */
+	UPROPERTY(Config, EditAnywhere, Category="Sound")
+	TSoftObjectPtr<USoundClass> UISoundClass;
 
 	UPROPERTY(Config, EditAnywhere, Category="Styles")
 	TSoftObjectPtr<UTerUISkinStyle> CategoryTabStyle;
