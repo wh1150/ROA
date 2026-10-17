@@ -9,6 +9,8 @@
 #include "UI/TerUIRootLayout.h"
 #include "UI/TerUITagList.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
+#include "UI/Style/TerUIStyleSettings.h"
+#include "Sound/SoundClass.h"
 #include "GameModes/TerExperienceDefinition.h"
 #include "GameModes/TerGameFeatureAction_ActivateTerUI.h"
 #include "GameModes/TerGameFeatureAction_AddTerUIExtensions.h"
@@ -66,6 +68,9 @@ bool FTerSettingsClassConfigured::RunTest(const FString&)
 	TestEqual(TEXT("Look speed X clamps"), Temporary->LookSpeedX, 0.25f);
 	TestEqual(TEXT("Invalid look speed Y is repaired"), Temporary->LookSpeedY, 1.f);
 	TestEqual(TEXT("Zoom speed clamps"), Temporary->CameraZoomSpeed, 1.5f);
+	TestEqual(TEXT("UI sounds play in the effects volume class"),
+		UTerUIStyleSettings::Get().UISoundClass.ToSoftObjectPath(), Temporary->EffectsSoundClass.ToSoftObjectPath());
+	TestNotNull(TEXT("UI sound class loads"), UTerUIStyleSettings::Get().UISoundClass.LoadSynchronous());
 	return true;
 }
 

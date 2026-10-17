@@ -10,6 +10,7 @@ class UCommonTextStyle;
 class UMaterialInterface;
 class UMaterialParameterCollection;
 class USoundBase;
+class USoundClass;
 class UTerUIButtonSkin;
 class UTerUIPanelFrame;
 class UTerUIRowSkin;
@@ -80,6 +81,10 @@ public:
 	/** Mark drawn over the frame while checked (M_UI_SDF_Box instance: filled, inset square of the same Size). */
 	UPROPERTY(Config, EditAnywhere, Category="Toggle")
 	TSoftObjectPtr<UMaterialInterface> ToggleCheckMaterial;
+
+	/** Sound class the skins' HighlightSound/ClickSound play in (e.g. the effects class the volume option controls). None = the sound's own class. */
+	UPROPERTY(Config, EditAnywhere, Category="Sound")
+	TSoftObjectPtr<USoundClass> UISoundClass;
 
 	UPROPERTY(Config, EditAnywhere, Category="Styles")
 	TSoftObjectPtr<UTerUISkinStyle> CategoryTabStyle;

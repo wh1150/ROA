@@ -2,6 +2,7 @@
 
 #include "Animation/WidgetAnimation.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/AudioComponent.h"
 #include "CommonTextBlock.h"
 #include "Components/Button.h"
 #include "Components/ButtonSlot.h"
@@ -13,6 +14,7 @@
 #include "Components/PanelWidget.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Sound/SoundClass.h"
 #include "UI/Style/TerUIPalette.h"
 #include "UI/Style/TerUIStyleSettings.h"
 
@@ -170,7 +172,13 @@ void UTerUISkinWidget::PlayBoot()
 
 void UTerUISkinWidget::PlayStyleSound(USoundBase* Sound) const
 {
-	if (Sound) { UGameplayStatics::PlaySound2D(this, Sound); }
+	if (!Sound) { return; }
+	// CreateSound2D is the UI-sound path of PlaySound2D, but lets the project sound class apply before playing.
+	if (UAudioComponent* Audio = UGameplayStatics::CreateSound2D(this, Sound, 1.f, 1.f, 0.f, nullptr, false, true))
+	{
+		Audio->SoundClassOverride = UTerUIStyleSettings::Get().UISoundClass.LoadSynchronous();
+		Audio->Play();
+	}
 }
 
 float UTerUISkinWidget::GetContentInversion() const

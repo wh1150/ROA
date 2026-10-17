@@ -44,7 +44,7 @@
 
 - `HighlightSound`: 스킨의 강조가 켜질 때(마우스 호버, 키보드·패드 포커스) 한 번 재생합니다. `UpdateHighlightState`를 BP에서 덮어써도 재생됩니다.
 - `ClickSound`: 버튼 스킨(`UTerUIButtonSkin`)을 감싼 `UButton`의 `OnClicked`에서 재생합니다. 행 스킨에는 클릭 소리가 없습니다.
-- 재생은 `UGameplayStatics::PlaySound2D`(UI 사운드라 일시정지 중에도 재생)입니다. 역할마다 다른 소리를 쓰려면 스타일 에셋마다 다르게 지정합니다. 버튼과 그 버튼을 담은 행에 둘 다 `HighlightSound`를 넣으면 두 번 울리므로 한쪽에만 지정합니다.
+- 재생은 2D UI 사운드(일시정지 중에도 재생)이고, Project Settings > Ter UI Style의 `UISoundClass`(`SC_TerEffects`)를 사운드 클래스로 씌웁니다. 그래서 옵션의 효과음 음량을 따릅니다. 역할마다 다른 소리를 쓰려면 스타일 에셋마다 다르게 지정합니다. 버튼과 그 버튼을 담은 행에 둘 다 `HighlightSound`를 넣으면 두 번 울리므로 한쪽에만 지정합니다.
 
 ## 애니메이션 (타이밍 편집 위치)
 
