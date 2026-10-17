@@ -9,6 +9,7 @@ class UStaticMeshComponent;
 class UTerAttackSoundComponent;
 class UTerSmearEffectPreset;
 class UTerWeaponSmearComponent;
+class UTerWeaponScarComponent;
 
 USTRUCT()
 struct FTerSmearRequest
@@ -72,4 +73,7 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Presentation|Sound", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerAttackSoundComponent> AttackSoundComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Presentation|Scar", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerWeaponScarComponent> ScarComponent;
 };

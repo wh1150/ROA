@@ -19,6 +19,7 @@
 #include "TerLogChannels.h"
 #include "TransformMotion/Strategy/TerTransformTransitionStrategy.h"
 #include "TransformMotion/TerTransformTransitionComponent.h"
+#include "TransformMotion/TerWeaponScarComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerWeaponPresentationComponent)
 
@@ -484,6 +485,14 @@ void UTerWeaponPresentationComponent::SyncAttackTraceWeaponMesh() const
 			? GetPresentedMesh(ActionEquipmentSlot)
 			: nullptr;
 		AttackTraceComponent->SetWeaponMesh(ActionMesh);
+		for (const TPair<ETerEquipmentSlot, FTerPresentedMeshEntry>& Pair : PresentedMeshes)
+		{
+			ATerPresentationActor* Weapon = Pair.Value.PresentationActor;
+			if (UTerWeaponScarComponent* Scar = Weapon ? Weapon->FindComponentByClass<UTerWeaponScarComponent>() : nullptr)
+			{
+				Scar->SetAttackTrace(ActionMesh && Pair.Value.MeshComponent == ActionMesh ? AttackTraceComponent : nullptr);
+			}
+		}
 	}
 }
 
