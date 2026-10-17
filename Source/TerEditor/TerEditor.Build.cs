@@ -14,6 +14,7 @@ public class TerEditor : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"TerGame",
+			"TerEnemy",
 			"GoogleSheetLoader"
 		});
 

@@ -1,0 +1,84 @@
+﻿// Fill out your copyright notice in the Description page of Project Settings.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "AIController.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
+#include "TerWalkerAIController.generated.h"
+
+class ATerCharacter;
+struct FTerPlayerAttackStartedMessage;
+struct FGameplayTag;
+class ATerWalkerCharacter;
+struct FAIStimulus;
+class UStateTree;
+class UStateTreeAIComponent;
+class UAISenseConfig_Sight;
+
+UCLASS()
+class TERENEMY_API ATerWalkerAIController : public AAIController {
+	GENERATED_BODY()
+
+public:
+	ATerWalkerAIController();
+
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<ATerCharacter> TargetPlayer;
+	
+	UPROPERTY()
+	TObjectPtr<ATerWalkerCharacter> ControlledEnemy;
+	
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UStateTreeAIComponent> StateTreeAIComponent;
+	
+	void SendAIEvent(const FGameplayTag EventTag) const;
+	void SetCombatTarget(ACharacter* Player);
+	bool StartApproach();
+	bool StartChase();
+	void CheckApproachDistance();
+	void CheckNeedChase();
+	bool StartBackStep();
+	bool StartStrafe();
+	bool DecideAndRequestApproachOrStrafe();
+	void CancelCombatMovement();
+	bool ReturnHome();
+	
+	virtual void OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result) override;
+	
+protected:
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UAIPerceptionComponent> AIPerception;
+	
+	UPROPERTY()
+	TObjectPtr<UAISenseConfig_Sight> SightConfig;
+	
+	UPROPERTY(EditDefaultsOnly, Category="AI")
+	TObjectPtr<UStateTree> StateTreeAsset;
+	
+	virtual void OnPossess(APawn* InPawn) override;
+	virtual void OnUnPossess() override;
+	
+	UFUNCTION()
+	void OnTargetPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus);
+	
+private:
+	
+	FTimerHandle CheckApproachDistanceTimerHandle;
+	FTimerHandle CheckNeedChaseTimerHandle;
+	
+	FAIRequestID BackStepRequestID = FAIRequestID::InvalidRequest;
+	FAIRequestID StrafeRequestID = FAIRequestID::InvalidRequest;
+	FAIRequestID ChaseRequestID = FAIRequestID::InvalidRequest;
+	FAIRequestID ReturnHomeRequestID = FAIRequestID::InvalidRequest;
+	
+	float CurrentMinAttackStartDistance = 0.f;
+	FVector CurrentStrafeGoal = FVector::ZeroVector;
+	
+	FGameplayMessageListenerHandle PlayerAttackListener;
+	void HandlePlayerAttackStarted(FGameplayTag Channel, const FTerPlayerAttackStartedMessage& Message);
+	
+	FDelegateHandle PlayerDeathHandle;
+	void HandlePlayerDeathChanged(const FGameplayTag Tag, int32 NewCount);
+
+};
