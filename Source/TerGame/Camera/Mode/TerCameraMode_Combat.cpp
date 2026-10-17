@@ -1,8 +1,11 @@
 #include "Camera/Mode/TerCameraMode_Combat.h"
 
 #include "Camera/TerCameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Camera/TerCameraFraming.h"
 #include "Engine/Engine.h"
+#include "Engine/Canvas.h"
+#include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
@@ -62,87 +65,120 @@ void UTerCameraMode_Combat::UpdateManualRotation()
 	bWasTopOfStack = bIsTop;
 }
 
-void UTerCameraMode_Combat::UpdateFramingTargets()
+UTerCameraMode_Combat::FTargetEvaluation UTerCameraMode_Combat::EvaluateTarget(
+	AActor* Target, const FVector& Point, const FVector& PlayerPivot)
+{
+	FTargetEvaluation Result;
+	Result.Actor = Target;
+	Result.Point = Point;
+	const float IgnoreDistance = FMath::Max(0.0f, FramingSearchRadius);
+	const float Distance = static_cast<float>(FVector::Distance(FramingPoints[0], Point));
+	Result.DistanceWeight = IgnoreDistance > 0.0f ? FMath::Clamp(1.0f - Distance / IgnoreDistance, 0.0f, 1.0f) : 0.0f;
+	// Follow the corrected screen direction while excluding centroid feedback from ranking.
+	const FVector CameraLocation = PlayerPivot - TargetEvaluationRotation.Vector() * FMath::Max(0.0f, FrameBaseArmLength)
+		+ TargetEvaluationRotation.RotateVector(FVector(0.0f, CurrentProfile.CameraRightOffset, CurrentProfile.CameraUpOffset));
+	const FVector Local = TargetEvaluationRotation.UnrotateVector(Point - CameraLocation);
+	if (Local.X > UE_SMALL_NUMBER && TanHalfFOV.X > UE_SMALL_NUMBER && TanHalfFOV.Y > UE_SMALL_NUMBER)
+	{
+		const double ScreenX = FMath::Abs(Local.Y) / (Local.X * TanHalfFOV.X);
+		const double ScreenY = FMath::Abs(Local.Z) / (Local.X * TanHalfFOV.Y);
+		Result.AngleWeight = ScreenY <= 1.0 ? static_cast<float>(FMath::Clamp(1.0 - ScreenX, 0.0, 1.0)) : 0.0f;
+	}
+	const float AngleRatio = FMath::Clamp(TargetAngleWeightRatio, 0.0f, 1.0f);
+	Result.Score = (1.0f - AngleRatio) * Result.DistanceWeight + AngleRatio * Result.AngleWeight;
+
+	const bool bWasPriority = PriorityTargets.Contains(Target);
+	const float Radius = FMath::Min(IgnoreDistance, FMath::Max(0.0f, PriorityRadius)
+		+ (bWasPriority ? FMath::Max(0.0f, PriorityRadiusExitMargin) : 0.0f));
+	const float HalfAngle = FMath::Clamp(PriorityHalfAngle
+		+ (bWasPriority ? FMath::Max(0.0f, PriorityAngleExitMargin) : 0.0f), 0.0f, 180.0f);
+	const FVector Delta = Point - FramingPoints[0];
+	const FVector Direction = Delta.GetSafeNormal2D();
+	const FVector Forward = FRotator(0.0f, TargetEvaluationRotation.Yaw, 0.0f).Vector();
+	Result.bPriority = PriorityRadius > 0.0f && Delta.SizeSquared2D() <= FMath::Square(Radius)
+		&& (Direction.IsNearlyZero() || FVector::DotProduct(Direction, Forward) >= FMath::Cos(FMath::DegreesToRadians(HalfAngle)));
+	if (Result.bPriority) { PriorityTargets.Add(Target); }
+	else { PriorityTargets.Remove(Target); }
+	return Result;
+}
+
+void UTerCameraMode_Combat::UpdateFramingTargets(const FVector& PlayerPivot)
 {
 	AActor* Player = GetTargetActor();
 	const UTerLockOnComponent* LockOn = Player ? Player->FindComponentByClass<UTerLockOnComponent>() : nullptr;
 	FramingPoints.Reset();
 	FramingPointActors.Reset();
 	FramingPointWeights.Reset();
+	TargetEvaluations.Reset();
 	FramingPoints.Add(GetPivotLocation());
 	FramingPointActors.Add(Player);
 	FramingPointWeights.Add(FMath::Max(0.01f, PlayerFramingWeight));
 	if (!LockOn || !GetWorld())
 	{
-		FramingTargets.Reset();
+		CandidateTargets.Reset();
+		PriorityTargets.Reset();
 		bHadLockOnTarget = false;
 		return;
 	}
 
 	const float IgnoreDistance = FMath::Max(0.0f, FramingSearchRadius);
-	auto AddTarget = [&](AActor* Target, const FVector& Point)
-	{
-		const float Distance = static_cast<float>(FVector::Distance(FramingPoints[0], Point));
-		if (IgnoreDistance > 0.0f && Distance < IgnoreDistance)
-		{
-			FramingPoints.Add(Point);
-			FramingPointActors.Add(Target);
-			FramingPointWeights.Add(1.0f - Distance / IgnoreDistance);
-		}
-	};
-	FVector TargetPoint;
-	if (LockOn->GetLockOnTargetLocation(TargetPoint))
-	{
-		FramingTargets.Reset();
-		AddTarget(LockOn->GetLockOnTarget(), TargetPoint);
-		bHadLockOnTarget = true;
-		return;
-	}
-
-	const double Now = GetWorld()->GetRealTimeSeconds();
 	const float RadiusSquared = FMath::Square(IgnoreDistance);
-	if (bHadLockOnTarget || Now >= NextTargetQueryTime)
+	FVector TargetPoint;
+	const bool bHasLockOn = LockOn->GetLockOnTargetLocation(TargetPoint);
+	if (bHasLockOn)
 	{
-		struct FCandidate
-		{
-			APawn* Pawn;
-			double DistanceSquared;
-		};
-		TArray<FCandidate> Candidates;
-		for (TActorIterator<APawn> It(GetWorld()); It; ++It)
-		{
-			if (*It != Player && LockOn->TryGetFramingTargetLocation(*It, TargetPoint))
-			{
-				const double DistanceSquared = FVector::DistSquared(FramingPoints[0], TargetPoint);
-				if (DistanceSquared < RadiusSquared) { Candidates.Add({*It, DistanceSquared}); }
-			}
-		}
-		Candidates.Sort([](const FCandidate& A, const FCandidate& B)
-		{
-			return A.DistanceSquared == B.DistanceSquared
-				? A.Pawn->GetUniqueID() < B.Pawn->GetUniqueID() : A.DistanceSquared < B.DistanceSquared;
-		});
-		FramingTargets.Reset();
-		for (int32 Index = 0; Index < FMath::Min(Candidates.Num(), FMath::Max(1, MaxFramingTargets)); ++Index)
-		{
-			FramingTargets.Add(Candidates[Index].Pawn);
-		}
-		NextTargetQueryTime = Now + FMath::Max(0.0f, TargetQueryInterval);
+		CandidateTargets.Reset();
+		CandidateTargets.Add(LockOn->GetLockOnTarget());
 	}
-	bHadLockOnTarget = false;
-	for (int32 Index = 0; Index < FramingTargets.Num();)
+	else
 	{
-		AActor* Target = FramingTargets[Index].Get();
-		if (Target && LockOn->TryGetFramingTargetLocation(Target, TargetPoint)
+		const double Now = GetWorld()->GetRealTimeSeconds();
+		if (bHadLockOnTarget || Now >= NextTargetQueryTime)
+		{
+			CandidateTargets.Reset();
+			for (TActorIterator<APawn> It(GetWorld()); It; ++It)
+			{
+				if (*It != Player && LockOn->TryGetFramingTargetLocation(*It, TargetPoint)
+					&& FVector::DistSquared(FramingPoints[0], TargetPoint) < RadiusSquared)
+				{
+					CandidateTargets.Add(*It);
+				}
+			}
+			NextTargetQueryTime = Now + FMath::Max(0.0f, TargetQueryInterval);
+		}
+	}
+	bHadLockOnTarget = bHasLockOn;
+	for (int32 Index = 0; Index < CandidateTargets.Num();)
+	{
+		AActor* Target = CandidateTargets[Index].Get();
+		if (Target && (bHasLockOn ? LockOn->GetLockOnTargetLocation(TargetPoint) : LockOn->TryGetFramingTargetLocation(Target, TargetPoint))
 			&& FVector::DistSquared(FramingPoints[0], TargetPoint) < RadiusSquared)
 		{
-			AddTarget(Target, TargetPoint);
+			TargetEvaluations.Add(EvaluateTarget(Target, TargetPoint, PlayerPivot));
 			++Index;
 		}
 		else
 		{
-			FramingTargets.RemoveAt(Index);
+			CandidateTargets.RemoveAt(Index);
 		}
+	}
+	for (auto It = PriorityTargets.CreateIterator(); It; ++It)
+	{
+		if (!It->IsValid() || !CandidateTargets.Contains(*It)) { It.RemoveCurrent(); }
+	}
+	TargetEvaluations.Sort([](const FTargetEvaluation& A, const FTargetEvaluation& B)
+	{
+		if (A.bPriority != B.bPriority) { return A.bPriority; }
+		return A.Score == B.Score ? A.Actor->GetUniqueID() < B.Actor->GetUniqueID() : A.Score > B.Score;
+	});
+	const int32 TargetCount = FMath::Min(TargetEvaluations.Num(), bHasLockOn ? 1 : FMath::Max(1, MaxFramingTargets));
+	for (int32 Index = 0; Index < TargetCount; ++Index)
+	{
+		FTargetEvaluation& Target = TargetEvaluations[Index];
+		Target.bSelected = true;
+		FramingPoints.Add(Target.Point);
+		FramingPointActors.Add(Target.Actor);
+		FramingPointWeights.Add(Target.DistanceWeight);
 	}
 }
 
@@ -151,7 +187,7 @@ float UTerCameraMode_Combat::GetCentroidOffsetLimit(const FVector& PlayerPivot) 
 	const float RatioLimit = FrameBaseArmLength * FMath::Clamp(MaxCentroidOffsetRatio, 0.0f, 0.9f);
 	// Keep the player beyond the near plane even with profile height, pivot lag, or a changing view direction.
 	const float PlayerPivotDistance = static_cast<float>(FVector::Distance(PlayerPivot, FramingPoints[0]));
-	const float DepthClearance = FMath::Max(10.0f, GNearClippingPlane);
+	const float DepthClearance = FMath::Max(FMath::Max(10.0f, GNearClippingPlane), FMath::Max(0.0f, MinPlayerCameraDistance));
 	const float DepthLimit = FMath::Max(0.0f, FrameBaseArmLength - PlayerPivotDistance - DepthClearance);
 	return FMath::Min(RatioLimit, DepthLimit);
 }
@@ -187,35 +223,21 @@ FVector UTerCameraMode_Combat::FilterFramingTargets(const FVector& PlayerPivot, 
 	const double Now = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0;
 	for (auto It = RejectedFramingTargets.CreateIterator(); It; ++It)
 	{
-		if (!It.Key().IsValid() || !FramingPointActors.Contains(It.Key())) { It.RemoveCurrent(); }
+		if (!It.Key().IsValid() || !CandidateTargets.Contains(It.Key())) { It.RemoveCurrent(); }
+		else if (!FramingPointActors.Contains(It.Key())) { It.Value() = -1.0; }
 	}
-	struct FFramingCandidate
-	{
-		FVector Point;
-		TWeakObjectPtr<AActor> Actor;
-		float Weight;
-		int32 OriginalIndex;
-	};
-	TArray<FFramingCandidate, TInlineAllocator<8>> Candidates;
-	for (int32 Index = 1; Index < FramingPoints.Num(); ++Index)
-	{
-		Candidates.Add({FramingPoints[Index], FramingPointActors[Index], FramingPointWeights[Index], Index});
-	}
-	Candidates.Sort([](const FFramingCandidate& A, const FFramingCandidate& B)
-	{
-		return A.Weight == B.Weight ? A.OriginalIndex < B.OriginalIndex : A.Weight > B.Weight;
-	});
 	FramingPoints.SetNum(1, EAllowShrinking::No);
 	FramingPointActors.SetNum(1, EAllowShrinking::No);
 	FramingPointWeights.SetNum(1, EAllowShrinking::No);
 	const float OffsetLimit = GetCentroidOffsetLimit(PlayerPivot);
 	FVector AcceptedPreviewOffset = PreviewCentroidOffset(FVector::ZeroVector, DeltaTime).GetClampedToMaxSize(OffsetLimit);
 	const FRotator ScreenRotation = GetPivotRotation();
-	for (const FFramingCandidate& Candidate : Candidates)
+	for (const FTargetEvaluation& Candidate : TargetEvaluations)
 	{
+		if (!Candidate.bSelected) { continue; }
 		FramingPoints.Add(Candidate.Point);
 		FramingPointActors.Add(Candidate.Actor);
-		FramingPointWeights.Add(Candidate.Weight);
+		FramingPointWeights.Add(Candidate.DistanceWeight);
 		auto DiscardCandidate = [&]()
 		{
 			// Only the trial point is removed; previously accepted targets remain untouched.
@@ -281,18 +303,22 @@ FVector UTerCameraMode_Combat::ComputeCameraPivotLocation(const FVector& PlayerP
 {
 	if (bResetInterpolation)
 	{
-		FramingTargets.Reset();
+		CandidateTargets.Reset();
+		PriorityTargets.Reset();
 		RejectedFramingTargets.Reset();
 		NextTargetQueryTime = 0.0;
 		bHadLockOnTarget = false;
 		CurrentCentroidOffset = FVector::ZeroVector;
 	}
 	UpdateManualRotation();
-	UpdateFramingTargets();
+	TargetEvaluationRotation = ManualRotation + FRotator(CurrentRotationCorrection.Y, CurrentRotationCorrection.X, 0.0f);
+	TargetEvaluationRotation.Pitch = FMath::ClampAngle(TargetEvaluationRotation.Pitch, ViewPitchMin, ViewPitchMax);
+	TargetEvaluationRotation.Normalize();
 	const APawn* Pawn = Cast<APawn>(GetTargetActor());
 	const APlayerController* Controller = Pawn ? Pawn->GetController<APlayerController>() : nullptr;
 	const bool bProjectionValid = FTerCameraFraming::ComputeProjection(
 		GetTerCameraComponent(), Controller, CurrentProfile.FieldOfView, TanHalfFOV);
+	UpdateFramingTargets(PlayerPivot);
 	if (bProjectionValid)
 	{
 		CurrentCentroidOffset = FilterFramingTargets(PlayerPivot, DeltaTime);
@@ -309,6 +335,13 @@ FVector UTerCameraMode_Combat::ComputeCameraPivotLocation(const FVector& PlayerP
 	const bool bHasFraming = bProjectionValid && FramingPoints.Num() > 1;
 	if (bFramingValid && !bHasFraming) { AbsorbRotationCorrection(); }
 	bFramingValid = bHasFraming;
+#if !UE_BUILD_SHIPPING
+	if (bDrawFramingDebug)
+	{
+		DebugPlayerPivot = PlayerPivot;
+		DebugDesiredCentroid = PlayerPivot + ComputeCentroidOffset(PlayerPivot);
+	}
+#endif
 	return PlayerPivot + CurrentCentroidOffset;
 }
 
@@ -322,8 +355,9 @@ FTerCameraFraming UTerCameraMode_Combat::MakeFramingContext(const FVector& Pivot
 	Context.TanHalfFOV = TanHalfFOV;
 	Context.SafeAreaMargin = SafeAreaMargin;
 	Context.RotationLimit = FMath::Clamp(MaxFramingRotation, 0.0f, 90.0f);
-	Context.ViewPitchMin = ViewPitchMin;
-	Context.ViewPitchMax = ViewPitchMax;
+	const float PitchLimit = FMath::Clamp(MaxFramingPitch, 0.0f, 90.0f);
+	Context.ViewPitchMin = FMath::Max(ViewPitchMin, ManualRotation.Pitch - PitchLimit);
+	Context.ViewPitchMax = FMath::Min(ViewPitchMax, ManualRotation.Pitch + PitchLimit);
 	return Context;
 }
 
@@ -375,5 +409,125 @@ float UTerCameraMode_Combat::ComputeFinalArmLength(
 	CurrentExtraDistance = FMath::Clamp(FTerCameraFraming::InterpolateCorrection(CurrentExtraDistance,
 		DesiredDistance, DeltaTime, FramingDistanceEntrySpeed, FramingDistanceReturnSpeed),
 		0.0f, FMath::Max(0.0f, MaxFramingDistance));
+#if !UE_BUILD_SHIPPING
+	if (bDrawFramingDebug)
+	{
+		DebugCandidateCameraLocation = PivotLocation - ViewRotation.Vector() * FMath::Max(0.0f, BaseArmLength + CurrentExtraDistance)
+			+ ViewRotation.RotateVector(Context.Offset);
+	}
+#endif
 	return BaseArmLength + CurrentExtraDistance;
+}
+
+void UTerCameraMode_Combat::DrawDebug(UCanvas* Canvas) const
+{
+	Super::DrawDebug(Canvas);
+#if !UE_BUILD_SHIPPING
+	if (!bDrawFramingDebug || !Canvas || !GEngine || Canvas->ClipX <= 0.0f || Canvas->ClipY <= 0.0f || FramingPoints.IsEmpty())
+	{
+		return;
+	}
+	FVector2D ContentSize(Canvas->ClipX, Canvas->ClipY);
+	const UTerCameraComponent* Camera = GetTerCameraComponent();
+	if (Camera->bConstrainAspectRatio && Camera->AspectRatio > UE_SMALL_NUMBER)
+	{
+		ContentSize.X = FMath::Min(ContentSize.X, ContentSize.Y * Camera->AspectRatio);
+		ContentSize.Y = ContentSize.X / Camera->AspectRatio;
+	}
+	const FVector2D ContentOrigin = (FVector2D(Canvas->ClipX, Canvas->ClipY) - ContentSize) * 0.5;
+	const FVector2D Margin(FMath::Clamp(SafeAreaMargin.X, 0.0, 0.45), FMath::Clamp(SafeAreaMargin.Y, 0.0, 0.45));
+	const FVector2D SafeMin = ContentOrigin + ContentSize * Margin;
+	const FVector2D SafeMax = ContentOrigin + ContentSize * (FVector2D::UnitVector - Margin);
+	Canvas->K2_DrawBox(SafeMin, SafeMax - SafeMin, 2.0f, FLinearColor::Green);
+	auto DrawMarker = [&](const FVector& Point, const FString& Label, FColor Color, int32 Index)
+	{
+		const FVector Rendered = Canvas->Project(Point);
+		const bool bBehind = Rendered.Z <= 0.0;
+		const FVector2D Position = bBehind ? FVector2D(24.0, 60.0 + Index * 28.0)
+			: FVector2D(FMath::Clamp(Rendered.X, 12.0, FMath::Max(12.0, Canvas->ClipX - 12.0)),
+				FMath::Clamp(Rendered.Y, 12.0, FMath::Max(12.0, Canvas->ClipY - 12.0)));
+		const bool bInside = !bBehind && Rendered.X >= SafeMin.X && Rendered.X <= SafeMax.X
+			&& Rendered.Y >= SafeMin.Y && Rendered.Y <= SafeMax.Y;
+		Canvas->K2_DrawLine(Position - FVector2D(6.0, 0.0), Position + FVector2D(6.0, 0.0), 2.0f, FLinearColor(Color));
+		Canvas->K2_DrawLine(Position - FVector2D(0.0, 6.0), Position + FVector2D(0.0, 6.0), 2.0f, FLinearColor(Color));
+		Canvas->SetDrawColor(Color);
+		const FVector2D TextPosition(FMath::Clamp(Position.X + 9.0, 0.0, FMath::Max(0.0, Canvas->ClipX - 350.0)),
+			FMath::Clamp(Position.Y + 6.0, 0.0, FMath::Max(0.0, Canvas->ClipY - 20.0)));
+		Canvas->DrawText(GEngine->GetSmallFont(), Label + (bBehind ? TEXT(" BEHIND") : (bInside ? TEXT(" IN") : TEXT(" OUT/EDGE"))),
+			TextPosition.X, TextPosition.Y);
+	};
+	DrawMarker(FramingPoints[0], TEXT("P player"), FColor::Cyan, 0);
+	for (int32 Index = 0; Index < TargetEvaluations.Num(); ++Index)
+	{
+		const FTargetEvaluation& Target = TargetEvaluations[Index];
+		const bool bFramed = FramingPointActors.Contains(Target.Actor) && bFramingValid;
+		const double* EligibleSince = RejectedFramingTargets.Find(Target.Actor);
+		const bool bWaiting = Target.bSelected && EligibleSince && *EligibleSince >= 0.0;
+		const TCHAR* State = bFramed ? TEXT("FRAMED") : (bWaiting ? TEXT("WAIT") : (Target.bSelected ? TEXT("REJECTED") : TEXT("N-LIMIT")));
+		const FColor Color = bFramed ? (Target.bPriority ? FColor::Yellow : FColor::Green)
+			: (bWaiting ? FColor::Orange : (Target.bSelected ? FColor::Red : FColor(150, 150, 150)));
+		DrawMarker(Target.Point, FString::Printf(TEXT("%s %s%s d=%.2f a=%.2f s=%.2f"),
+			*GetNameSafe(Target.Actor.Get()), Target.bPriority ? TEXT("PRIORITY ") : TEXT(""), State,
+			Target.DistanceWeight, Target.AngleWeight, Target.Score), Color, Index + 1);
+	}
+	const APawn* Pawn = Cast<APawn>(GetTargetActor());
+	const APlayerController* Controller = Pawn ? Pawn->GetController<APlayerController>() : nullptr;
+	const FVector ActualCamera = Controller && Controller->PlayerCameraManager
+		? Controller->PlayerCameraManager->GetCameraLocation() : View.Location;
+	const double ActualDistance = FVector::Distance(ActualCamera, FramingPoints[0]);
+	const double SolverDistance = FVector::Distance(DebugCandidateCameraLocation, FramingPoints[0]);
+	Canvas->SetDrawColor(FColor::White);
+	Canvas->DrawText(GEngine->GetSmallFont(), TEXT("Combat: cyan P | green framed | yellow priority/framed | red rejected | orange wait | gray N-limit. Cross=Canvas view"),
+		20.0f, FMath::Max(0.0f, Canvas->ClipY - 80.0f));
+	Canvas->DrawText(GEngine->GetSmallFont(), FString::Printf(
+		TEXT("Player camera distance: actual %.1f / solver %.1f / minimum %.1f cm | base arm %.1f | extra %.1f"),
+		ActualDistance, SolverDistance, MinPlayerCameraDistance, FrameBaseArmLength, CurrentExtraDistance),
+		20.0f, FMath::Max(0.0f, Canvas->ClipY - 60.0f));
+	Canvas->SetDrawColor(ActualDistance < FMath::Max(0.0f, MinPlayerCameraDistance) ? FColor::Red : FColor::White);
+	Canvas->DrawText(GEngine->GetSmallFont(), TEXT("Minimum constrains centroid before collision/blend. A short base arm or wall collision can violate it. d/a/s = distance/angle/score"),
+		20.0f, FMath::Max(0.0f, Canvas->ClipY - 40.0f));
+
+	UWorld* World = GetWorld();
+	if (!World) { return; }
+	const FVector Centroid = DebugPlayerPivot + CurrentCentroidOffset;
+	DrawDebugSphere(World, Centroid, 12.0f, 12, FColor::Cyan, false, 0.0f);
+	DrawDebugSphere(World, DebugDesiredCentroid, 16.0f, 12, FColor::Magenta, false, 0.0f);
+	DrawDebugLine(World, Centroid, DebugDesiredCentroid, FColor::Magenta, false, 0.0f);
+	// Match the direction used for target evaluation, horizontally at the player's feet.
+	FVector GroundOrigin = GetTargetActor() ? GetTargetActor()->GetActorLocation() : FramingPoints[0];
+	if (GetTargetActor())
+	{
+		FVector BoundsOrigin;
+		FVector BoundsExtent;
+		GetTargetActor()->GetActorBounds(true, BoundsOrigin, BoundsExtent);
+		GroundOrigin.Z = BoundsOrigin.Z - BoundsExtent.Z;
+	}
+	const float IgnoreRadius = FMath::Max(0.0f, FramingSearchRadius);
+	auto DrawArc = [&](float Radius, float HalfAngle, FColor Color, bool bSector)
+	{
+		constexpr int32 Segments = 64;
+		FVector First = GroundOrigin;
+		FVector Previous = GroundOrigin;
+		for (int32 Index = 0; Index <= Segments; ++Index)
+		{
+			const float Yaw = TargetEvaluationRotation.Yaw - HalfAngle + 2.0f * HalfAngle * Index / Segments;
+			const FVector Point = GroundOrigin + FRotator(0.0f, Yaw, 0.0f).Vector() * Radius;
+			if (Index == 0) { First = Point; }
+			else { DrawDebugLine(World, Previous, Point, Color, false, 0.0f); }
+			Previous = Point;
+		}
+		if (bSector)
+		{
+			DrawDebugLine(World, GroundOrigin, First, Color, false, 0.0f);
+			DrawDebugLine(World, GroundOrigin, Previous, Color, false, 0.0f);
+		}
+	};
+	DrawArc(IgnoreRadius, 180.0f, FColor(150, 150, 150), false);
+	if (PriorityRadius > 0.0f)
+	{
+		DrawArc(FMath::Min(IgnoreRadius, FMath::Max(0.0f, PriorityRadius)), FMath::Clamp(PriorityHalfAngle, 0.0f, 180.0f), FColor::Yellow, true);
+		DrawArc(FMath::Min(IgnoreRadius, FMath::Max(0.0f, PriorityRadius) + FMath::Max(0.0f, PriorityRadiusExitMargin)),
+			FMath::Clamp(PriorityHalfAngle + FMath::Max(0.0f, PriorityAngleExitMargin), 0.0f, 180.0f), FColor::Orange, true);
+	}
+#endif
 }
