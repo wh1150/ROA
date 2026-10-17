@@ -47,8 +47,6 @@ public class TerGame : ModuleRules
 				"LevelSequence",
 				"MovieScene",
 				"CinematicCamera",
-				"ControlRig",
-				"RigVM",
 			}
 		);
 

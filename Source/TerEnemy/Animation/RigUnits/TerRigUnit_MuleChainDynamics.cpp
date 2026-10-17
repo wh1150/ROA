@@ -4,7 +4,7 @@
 
 #include "Rigs/RigHierarchy.h"
 
-namespace
+namespace TerMuleChainDynamicsPrivate
 {
 	constexpr double SubstepRate = 120.0;
 	constexpr double WorldGravity = 980.0;
@@ -94,6 +94,8 @@ FRigUnit_MuleChainDynamics::FRigUnit_MuleChainDynamics()
 
 FRigUnit_MuleChainDynamics_Execute()
 {
+	using namespace TerMuleChainDynamicsPrivate;
+
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT()
 
 	TipOffset = 0.0;
@@ -254,6 +256,8 @@ FRigUnit_MuleSpringBend::FRigUnit_MuleSpringBend()
 
 FRigUnit_MuleSpringBend_Execute()
 {
+	using namespace TerMuleChainDynamicsPrivate;
+
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT()
 
 	URigHierarchy* Hierarchy = ExecuteContext.Hierarchy;

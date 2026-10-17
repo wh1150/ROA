@@ -1,4 +1,4 @@
-using UnrealBuildTool;
+﻿using UnrealBuildTool;
 
 public class TerEnemy : ModuleRules
 {
@@ -26,6 +26,8 @@ public class TerEnemy : ModuleRules
 			"GameplayStateTreeModule",
 			"MotionWarping",
 			"ModularGameplayActors",
+			"ControlRig",
+			"RigVM",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

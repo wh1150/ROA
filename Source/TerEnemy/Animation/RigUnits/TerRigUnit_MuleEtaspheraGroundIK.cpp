@@ -4,7 +4,7 @@
 
 #include "Rigs/RigHierarchy.h"
 
-namespace
+namespace TerMuleGroundIKPrivate
 {
 	constexpr int32 MuleFootCount = 4;
 
@@ -42,6 +42,8 @@ FRigUnit_MuleEtaspheraGroundIK::FRigUnit_MuleEtaspheraGroundIK()
 	, bValid(false)
 	, SmoothedPelvisOffset(0.0)
 {
+	using namespace TerMuleGroundIKPrivate;
+
 	InputFeetTransforms.SetNum(MuleFootCount);
 	AdaptedFeetTransforms.SetNum(MuleFootCount);
 	FootOffsets.Init(0.0, MuleFootCount);
@@ -51,6 +53,8 @@ FRigUnit_MuleEtaspheraGroundIK::FRigUnit_MuleEtaspheraGroundIK()
 
 FRigUnit_MuleEtaspheraGroundIK_Execute()
 {
+	using namespace TerMuleGroundIKPrivate;
+
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT()
 
 	AdaptedFeetTransforms = InputFeetTransforms;

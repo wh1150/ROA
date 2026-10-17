@@ -16,7 +16,7 @@
  * defaults while exposing four transforms for the MULE mechanism solver.
  */
 USTRUCT(meta = (DisplayName = "Etasphera37 Ground IK (MULE)", Category = "Ter|MULE", NodeColor = "0.18 0.44 0.70"))
-struct TERGAME_API FRigUnit_MuleEtaspheraGroundIK : public FRigUnit_HighlevelBaseMutable
+struct TERENEMY_API FRigUnit_MuleEtaspheraGroundIK : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 

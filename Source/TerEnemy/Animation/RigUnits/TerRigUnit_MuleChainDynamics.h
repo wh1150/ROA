@@ -18,7 +18,7 @@
  * are kept within MaxStretch, and the bones are re-aimed along the result.
  */
 USTRUCT(meta = (DisplayName = "MULE Chain Dynamics", Category = "Ter|MULE", NodeColor = "0.55 0.30 0.10"))
-struct TERGAME_API FRigUnit_MuleChainDynamics : public FRigUnit_HighlevelBaseMutable
+struct TERENEMY_API FRigUnit_MuleChainDynamics : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -116,7 +116,7 @@ struct TERGAME_API FRigUnit_MuleChainDynamics : public FRigUnit_HighlevelBaseMut
  * its range and the tip is held at that limit.
  */
 USTRUCT(meta = (DisplayName = "MULE Spring Bend", Category = "Ter|MULE", NodeColor = "0.55 0.30 0.10"))
-struct TERGAME_API FRigUnit_MuleSpringBend : public FRigUnit_HighlevelBaseMutable
+struct TERENEMY_API FRigUnit_MuleSpringBend : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 

@@ -9,7 +9,7 @@
 namespace Ter::MuleRig
 {
 	/** Rest-pose toe tip (Leg_*_Lower01 tail) in Control Rig global space, FL/FR/BL/BR order. */
-	TERGAME_API FVector GetToeTipRest(int32 FootIndex);
+	TERENEMY_API FVector GetToeTipRest(int32 FootIndex);
 }
 
 /**
@@ -25,7 +25,7 @@ namespace Ter::MuleRig
  * leg is solved with the toe tip as the effector, repeated over a few passes.
  */
 USTRUCT(meta = (DisplayName = "MULE Mechanism Solver", Category = "Ter|MULE", NodeColor = "0.08 0.38 0.62"))
-struct TERGAME_API FRigUnit_MuleMechanism : public FRigUnit_HighlevelBaseMutable
+struct TERENEMY_API FRigUnit_MuleMechanism : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 

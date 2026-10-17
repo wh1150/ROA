@@ -8,7 +8,7 @@
 
 /** Persistent per-foot state of the MULE gait simulation (world space). */
 USTRUCT()
-struct TERGAME_API FMuleGaitFootState
+struct TERENEMY_API FMuleGaitFootState
 {
 	GENERATED_BODY()
 
@@ -50,7 +50,7 @@ struct TERGAME_API FMuleGaitFootState
  * in Control Rig global space, ordered FL, FR, BL, BR.
  */
 USTRUCT(meta = (DisplayName = "MULE Gait", Category = "Ter|MULE", NodeColor = "0.10 0.52 0.36"))
-struct TERGAME_API FRigUnit_MuleGait : public FRigUnit_HighlevelBaseMutable
+struct TERENEMY_API FRigUnit_MuleGait : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
