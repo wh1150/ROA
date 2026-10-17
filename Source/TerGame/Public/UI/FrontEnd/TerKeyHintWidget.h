@@ -18,6 +18,7 @@ enum class ETerUIKeyHint : uint8
 	Back,
 	Confirm,
 	Reset,
+	ResetAll,
 	TabPrevious,
 	TabNext
 };

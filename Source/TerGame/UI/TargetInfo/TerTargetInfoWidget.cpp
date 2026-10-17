@@ -42,7 +42,11 @@ UTerTargetInfoWidget::UTerTargetInfoWidget(const FObjectInitializer& ObjectIniti
 
 bool UTerTargetInfoWidget::AddHUDToPlayerScreen(int32 ZOrder)
 {
-    return HUDRoot ? HUDRoot->AddToPlayerScreen(ZOrder) : AddToPlayerScreen(ZOrder);
+    // 락온 HUD는 표시 전용이며 UI 루트 레이아웃(일시정지·옵션 메뉴) 위에 그려진다. 히트테스트를 받으면
+    // 메뉴로 가야 할 클릭(패드 A의 가상 클릭 포함)을 가로채고, 그 클릭이 게임 뷰포트로 넘어가 포커스를 빼앗는다.
+    UUserWidget* Root = HUDRoot ? HUDRoot.Get() : this;
+    Root->SetVisibility(ESlateVisibility::HitTestInvisible);
+    return Root->AddToPlayerScreen(ZOrder);
 }
 
 void UTerTargetInfoWidget::RemoveFromParent()

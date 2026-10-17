@@ -2,6 +2,7 @@
 
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
+#include "GameFramework/PlayerController.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerConfirmDialogWidget)
