@@ -44,8 +44,6 @@ UTerCameraComponent::UTerCameraComponent(const FObjectInitializer& ObjectInitial
 	: Super(ObjectInitializer)
 {
 	DefaultCameraModeClass = UTerCameraMode_Shoulder::StaticClass();
-	DefaultProfileTag = TerCameraTags::Profile_NonCombat;
-	CombatProfileTag = TerCameraTags::Profile_Combat;
 	ZoomArmLengthMultipliers = { 0.6f, 1.0f, 1.4f };
 }
 
@@ -231,7 +229,7 @@ FGameplayTag UTerCameraComponent::GetProfileTagForMode(TSubclassOf<UTerCameraMod
 		return BestRequest->ProfileTag;
 	}
 
-	return (NormalizeModeClass(ModeClass) == DefaultCameraModeClass) ? DefaultProfileTag : FGameplayTag();
+	return FGameplayTag();
 }
 
 const FTerCameraRequest* UTerCameraComponent::GetWinningRequestForMode(TSubclassOf<UTerCameraMode> ModeClass) const
@@ -415,7 +413,7 @@ void UTerCameraComponent::OnCombatStateMessage(FGameplayTag Channel, const FTerC
 
 	if (Message.bInCombat && !CombatProfileRequest.IsValid())
 	{
-		CombatProfileRequest = PushCameraRequest(CombatCameraModeClass, CombatProfileTag, ETerCameraRequestPriority::Combat);
+		CombatProfileRequest = PushCameraRequest(CombatCameraModeClass, FGameplayTag(), ETerCameraRequestPriority::Combat);
 	}
 	else if (!Message.bInCombat)
 	{

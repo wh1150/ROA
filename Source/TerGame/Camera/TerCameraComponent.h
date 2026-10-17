@@ -121,7 +121,7 @@ public:
 	/** Smoothed arm length multiplier read by modes that use zoom. */
 	float GetZoomArmLengthMultiplier() const { return ZoomArmLengthMultiplier; }
 
-	/** Profile tag from the highest-priority request for the given mode class. */
+	/** Profile tag from the highest-priority request, or empty to use the mode's DefaultProfile. */
 	FGameplayTag GetProfileTagForMode(TSubclassOf<UTerCameraMode> ModeClass) const;
 
 	/** Winning request context for a mode. The returned pointer is valid only within the current call scope and must not be cached. */
@@ -139,17 +139,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera")
 	TSubclassOf<UTerCameraMode> DefaultCameraModeClass;
 
-	/** Optional combat request mode. Empty preserves the default mode + combat profile behavior. */
+	/** Optional combat mode; empty uses DefaultCameraModeClass. Combat camera values come from the selected mode BP's DefaultProfile. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera")
 	TSubclassOf<UTerCameraMode> CombatCameraModeClass;
-
-	/** Profile used by the default mode when no request names one. */
-	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera", meta=(Categories="Ter.Camera.Profile"))
-	FGameplayTag DefaultProfileTag;
-
-	/** Profile requested while the owner is in combat (TerPlayerTags::Message_CombatState). */
-	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera", meta=(Categories="Ter.Camera.Profile"))
-	FGameplayTag CombatProfileTag;
 
 	/** Maps horizontal owner speed (cm/s) to a field of view offset (degrees), applied after mode blending. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera|Speed")
