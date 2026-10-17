@@ -2,8 +2,11 @@
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/SizeBox.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
+#include "UObject/ConstructorHelpers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerStepSlider)
 
@@ -14,6 +17,26 @@ UTerStepSlider::UTerStepSlider(const FObjectInitializer& ObjectInitializer)
 	SetVisibilityInternal(ESlateVisibility::Visible);
 	SegmentBrush.DrawAs = ESlateBrushDrawType::Box;
 	SegmentBrush.SetResourceObject(nullptr);
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Gauge(TEXT("/Game/Ter/UI/Style/Materials/M_UI_Tech_Gauge.M_UI_Tech_Gauge"));
+	GaugeMaterial = Gauge.Object;
+}
+
+void UTerStepSlider::NativeConstruct()
+{
+	Super::NativeConstruct();
+	if (GaugeMaterial && !GaugeInstance)
+	{
+		GaugeInstance = UMaterialInstanceDynamic::Create(GaugeMaterial, this);
+		GaugeBrush.DrawAs = ESlateBrushDrawType::Image;
+		GaugeBrush.SetResourceObject(GaugeInstance);
+	}
+}
+
+void UTerStepSlider::SetSkinInversion(const float Inversion)
+{
+	if (FMath::IsNearlyEqual(SkinInversion, Inversion)) { return; }
+	SkinInversion = Inversion;
+	Invalidate(EInvalidateWidgetReason::Paint);
 }
 
 TSharedRef<SWidget> UTerStepSlider::RebuildWidget()
@@ -77,6 +100,21 @@ int32 UTerStepSlider::NativePaint(const FPaintArgs& Args, const FGeometry& Allot
 	const FVector2f Size = FVector2f(AllottedGeometry.GetLocalSize());
 	if (NumSteps <= 0 || Size.X <= 0.f || Size.Y <= 0.f) { return LayerId; }
 
+	if (GaugeInstance)
+	{
+		// Segmented gauge material: fill, hover preview, focus and row inversion are material parameters.
+		GaugeInstance->SetVectorParameterValue(TEXT("Size"), FLinearColor(Size.X, Size.Y, 0.f, 0.f));
+		GaugeInstance->SetScalarParameterValue(TEXT("Percent"), static_cast<float>(Step) / NumSteps);
+		GaugeInstance->SetScalarParameterValue(TEXT("PreviewPercent"), PreviewStep == INDEX_NONE ? -1.f : static_cast<float>(PreviewStep) / NumSteps);
+		GaugeInstance->SetScalarParameterValue(TEXT("SegmentCount"), static_cast<float>(NumSteps));
+		GaugeInstance->SetScalarParameterValue(TEXT("SegmentGap"), SegmentGap);
+		GaugeInstance->SetScalarParameterValue(TEXT("IsFocused"), bFocused ? 1.f : 0.f);
+		GaugeInstance->SetScalarParameterValue(TEXT("Invert"), SkinInversion);
+		GaugeInstance->SetScalarParameterValue(TEXT("Enabled"), bParentEnabled && GetIsEnabled() ? 1.f : 0.f);
+		FSlateDrawElement::MakeBox(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), &GaugeBrush,
+			ESlateDrawEffect::None, InWidgetStyle.GetColorAndOpacityTint());
+		return LayerId + 1;
+	}
 	const FSlateBrush* Brush = SegmentBrush.GetResourceObject() ? &SegmentBrush : FCoreStyle::Get().GetBrush("WhiteBrush");
 	const float SegmentWidth = (Size.X - SegmentGap * (NumSteps - 1)) / NumSteps;
 	const bool bEnabled = bParentEnabled && GetIsEnabled();
