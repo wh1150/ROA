@@ -758,6 +758,9 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 	{
 		return;
 	}
+	
+	const UTerAttackMotionData* AttackData = ActiveAttackData.Get();
+	if (!AttackData) return;
 
 	AActor* Avatar = GetAvatarActorFromActorInfo();
 	FTerCombatHitDispatchParams Params;
@@ -777,6 +780,7 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 	Params.WeakArmorDamage = ActiveHitValues.WeakArmorDamage;
 	Params.StrongArmorDamage = ActiveHitValues.StrongArmorDamage;
 	Params.SpecialArmorDamage = ActiveHitValues.SpecialArmorDamage;
+	Params.AttackType = AttackData->AttackType;
 	FTerCombatHitDispatcher::Dispatch(Params);
 	const UTerWeaponPresentationComponent* Presentation = Avatar
 		? Avatar->FindComponentByClass<UTerWeaponPresentationComponent>() : nullptr;

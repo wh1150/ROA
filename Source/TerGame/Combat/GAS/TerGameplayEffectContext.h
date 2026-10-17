@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GameplayEffectTypes.h"
+#include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerGameplayEffectContext.generated.h"
 
 /** Optional replicated metadata that identifies an effect as one confirmed combat hit. */
@@ -19,6 +20,9 @@ struct TERGAME_API FTerCombatHitData
 
 	void SetCanBeGuarded(const bool bInCanBeGuarded) { bCanBeGuarded = bInCanBeGuarded; }
 	bool CanBeGuarded() const { return bCanBeGuarded; }
+	
+	UPROPERTY()
+	ETerAttackType AttackType = ETerAttackType::Weak;
 
 private:
 	UPROPERTY()
