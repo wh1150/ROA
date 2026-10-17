@@ -165,6 +165,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "Locomotor",
+			"Enabled": true
+		},
+		{
 			"Name": "DrawDebugLibrary",
 			"Enabled": true
 		},
