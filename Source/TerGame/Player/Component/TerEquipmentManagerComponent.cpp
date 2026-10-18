@@ -428,6 +428,7 @@ bool UTerEquipmentManagerComponent::ApplyEquipmentPresentation(const ETerEquipme
 	{
 		return false;
 	}
+	const TArray<UTerPresentationTransitionEffect*> TransitionEffects(WeaponPresentation->TransitionEffects);
 	return Presentation->SetEquipmentVisual(
 		EquipmentSlot,
 		PresentationActorClass,
@@ -435,7 +436,8 @@ bool UTerEquipmentManagerComponent::ApplyEquipmentPresentation(const ETerEquipme
 		WeaponPresentation->StowedTargetTransform,
 		WeaponPresentation->FollowSettings,
 		WeaponPresentation->FloatingMotionSettings,
-		WeaponPresentation->ActionRelativeTransform);
+		WeaponPresentation->ActionRelativeTransform,
+		TransitionEffects);
 }
 
 void UTerEquipmentManagerComponent::SetEquipmentSlotTag(const ETerEquipmentSlot EquipmentSlot, const bool bEquipped)

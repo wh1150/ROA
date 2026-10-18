@@ -29,7 +29,10 @@ enum class ETerCombatReaction : uint8
 	PerfectGuard,
 	/** Larger Poise break sizes. A size without montages falls back to the next smaller one. */
 	PoiseBrokenMiddle,
-	PoiseBrokenLarge
+	PoiseBrokenLarge,
+	/** For enemy */
+	HitWeak,
+	HitStrong,
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
@@ -141,6 +144,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Reaction", meta=(ClampMin="0.0"))
 	float PoiseBreakLargeOverflow = 75.0f;
 
+	UPROPERTY(Transient)
+	TMap<ETerCombatReaction, TObjectPtr<UAnimMontage>> ReactionMontageOverrides;
+	
+	virtual ETerCombatReaction ResolveHitReaction(const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution) const;
+	virtual UAnimMontage* ResolveReactionMontage(ETerCombatReaction Reaction, const FVector& AttackDirection) const;
+	
 private:
 	void BeginReaction(
 		ETerCombatReaction Reaction,
@@ -165,8 +174,7 @@ private:
 	TWeakObjectPtr<UAnimInstance> ReactionAnimInstance;
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimMontage> ActiveReactionMontage;
-	UPROPERTY(Transient)
-	TMap<ETerCombatReaction, TObjectPtr<UAnimMontage>> ReactionMontageOverrides;
+	
 	TMap<FGuid, FGameplayTag> StateWindows;
 	ETerCombatReaction ActiveReaction = ETerCombatReaction::None;
 	ETerCombatReaction ActiveGuardReaction = ETerCombatReaction::None;

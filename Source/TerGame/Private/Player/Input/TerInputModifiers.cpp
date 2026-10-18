@@ -35,19 +35,3 @@ FInputActionValue UTerInputModifierUserLookSettings::ModifyRaw_Implementation(
 	return FInputActionValue(Value);
 }
 
-ETriggerState UTerInputTriggerChord::UpdateState_Implementation(
-	const UEnhancedPlayerInput* PlayerInput, const FInputActionValue ModifiedValue, float)
-{
-	if (!PlayerInput || !IsActuated(ModifiedValue) || RequiredKeys.IsEmpty())
-	{
-		return ETriggerState::None;
-	}
-	for (const FKey& Key : RequiredKeys)
-	{
-		if (!PlayerInput->IsPressed(Key))
-		{
-			return ETriggerState::None;
-		}
-	}
-	return ETriggerState::Triggered;
-}

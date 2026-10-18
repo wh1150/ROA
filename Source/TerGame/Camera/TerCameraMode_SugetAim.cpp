@@ -10,4 +10,6 @@ UTerCameraMode_SugetAim::UTerCameraMode_SugetAim()
 	DefaultProfile.LocationLagSpeed = 0.0f;
 	BlendTime = 0.25f;
 	CollisionSweepRadius = 10.0f;
+	// Ping placement keeps its authored distance regardless of the player's zoom step.
+	bApplyUserZoom = false;
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Camera/TerCameraCollision.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/Object.h"
 #include "TerCameraMode.generated.h"
@@ -67,6 +68,8 @@ public:
 	float GetBlendTime() const { return BlendTime; }
 	/** Negative keeps the next mode's authored blend time. */
 	virtual float GetBlendOutTimeOverride() const { return -1.0f; }
+	/** True when the player's wheel zoom scales this mode's distance. */
+	virtual bool UsesUserZoom() const { return false; }
 	float GetBlendWeight() const { return BlendWeight; }
 	void SetBlendWeight(float Weight);
 
@@ -116,7 +119,7 @@ protected:
 	UPROPERTY(Transient)
 	uint32 bResetInterpolation : 1;
 
-	float CollisionDistanceAlpha = 1.0f;
+	FTerCameraCollisionState CollisionState;
 
 private:
 	friend class UTerCameraModeStack;
@@ -137,6 +140,10 @@ public:
 
 	/** Returns the existing instance of the given mode class, or null if it was never pushed. */
 	UTerCameraMode* FindCameraModeInstance(TSubclassOf<UTerCameraMode> CameraModeClass) const;
+	bool IsTopCameraMode(const UTerCameraMode* Mode) const
+	{
+		return !CameraModeStack.IsEmpty() && CameraModeStack[0] == Mode;
+	}
 
 	void DrawDebug(UCanvas* Canvas) const;
 

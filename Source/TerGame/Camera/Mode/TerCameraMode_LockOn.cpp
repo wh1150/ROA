@@ -1,29 +1,16 @@
 #include "Camera/Mode/TerCameraMode_LockOn.h"
 
 #include "Camera/TerCameraComponent.h"
+#include "Camera/TerCameraFraming.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
-#include "Engine/LocalPlayer.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Player/Component/TerLockOnComponent.h"
 
 namespace TerCameraMode_LockOnPrivate
 {
-	constexpr int32 RotationSamples = 24;
-	constexpr int32 DirectionSamples = 64;
-	constexpr int32 RefinementSteps = 12;
 	constexpr float RotationTolerance = 0.01f;
-
-	float InterpolateCorrection(float Current, float Desired, float DeltaTime, float EntrySpeed, float ReturnSpeed)
-	{
-		// Reverse through zero using the return speed before entering the opposite direction.
-		const bool bReversing = Current * Desired < 0.0f;
-		const float Target = bReversing ? 0.0f : Desired;
-		const float Speed = FMath::Abs(Target) > FMath::Abs(Current) ? EntrySpeed : ReturnSpeed;
-		const float Result = Speed > 0.0f ? FMath::FInterpTo(Current, Target, DeltaTime, Speed) : Target;
-		return FMath::IsNearlyEqual(Result, Target, RotationTolerance) ? Target : Result;
-	}
 
 	void DrawFramingMarker(UCanvas* Canvas, FVector2D Position, const FString& Label, FColor Color, bool bSolver)
 	{
@@ -65,7 +52,7 @@ UTerLockOnComponent* UTerCameraMode_LockOn::GetLockOnComponent() const
 	return CachedLockOnComponent.Get();
 }
 
-FRotator UTerCameraMode_LockOn::ComputeViewRotation(const FVector& PivotLocation, float DeltaTime)
+FRotator UTerCameraMode_LockOn::ComputeViewRotation(const FVector& PivotLocation, float BaseArmLength, float DeltaTime)
 {
 	if (bResetInterpolation)
 	{
@@ -91,7 +78,7 @@ FRotator UTerCameraMode_LockOn::ComputeViewRotation(const FVector& PivotLocation
 	{
 		// Shoulder reads the control rotation written last frame, including our previous offset.
 		// Remove that offset before applying its decayed value to avoid feeding it back.
-		FramingBaseRotation = Super::ComputeViewRotation(PivotLocation, DeltaTime)
+		FramingBaseRotation = Super::ComputeViewRotation(PivotLocation, BaseArmLength, DeltaTime)
 			- FRotator(CurrentFramingRotation.Y, CurrentFramingRotation.X, 0.0f);
 		SmoothedLookAtRotation = FramingBaseRotation;
 	}
@@ -105,14 +92,15 @@ FRotator UTerCameraMode_LockOn::ComputeViewRotation(const FVector& PivotLocation
 	bRotationInsufficient = false;
 	if (bFramingValid)
 	{
-		DesiredFramingRotation = SolveFramingRotation(PivotLocation, CurrentProfile.ArmLength);
+		// Solve on the same zoomed base arm the distance stage receives.
+		DesiredFramingRotation = SolveFramingRotation(PivotLocation, BaseArmLength);
 		bRotationInsufficient = GetFramingOverflow(PivotLocation,
-			GetFramingRotation(DesiredFramingRotation), CurrentProfile.ArmLength) > 0.0f;
+			GetFramingRotation(DesiredFramingRotation), BaseArmLength) > 0.0f;
 	}
 	const bool bHadFramingRotation = !CurrentFramingRotation.IsNearlyZero();
-	CurrentFramingRotation.X = TerCameraMode_LockOnPrivate::InterpolateCorrection(
+	CurrentFramingRotation.X = FTerCameraFraming::InterpolateCorrection(
 		CurrentFramingRotation.X, DesiredFramingRotation.X, DeltaTime, FramingRotationEntrySpeed, FramingRotationReturnSpeed);
-	CurrentFramingRotation.Y = TerCameraMode_LockOnPrivate::InterpolateCorrection(
+	CurrentFramingRotation.Y = FTerCameraFraming::InterpolateCorrection(
 		CurrentFramingRotation.Y, DesiredFramingRotation.Y, DeltaTime, FramingRotationEntrySpeed, FramingRotationReturnSpeed);
 	// Per-axis interpolation can leave the budget disk while the desired direction changes.
 	const double CurrentMagnitude = CurrentFramingRotation.Size();
@@ -157,29 +145,10 @@ float UTerCameraMode_LockOn::ComputeFinalArmLength(
 		<= FMath::Square(DistanceEntryTolerance);
 	bDistanceCorrectionActive = bFramingValid && bRotationInsufficient
 		&& (bDistanceCorrectionActive || bRotationReached);
-	float DesiredDistance = 0.0f;
-	if (bDistanceCorrectionActive && GetFramingOverflow(PivotLocation, ViewRotation, BaseArmLength) > 0.0f)
-	{
-		float Low = 0.0f;
-		float High = FMath::Max(0.0f, MaxFramingDistance);
-		if (GetFramingOverflow(PivotLocation, ViewRotation, BaseArmLength + High) <= 0.0f)
-		{
-			for (int32 Step = 0; Step < TerCameraMode_LockOnPrivate::RefinementSteps; ++Step)
-			{
-				const float Mid = (Low + High) * 0.5f;
-				if (GetFramingOverflow(PivotLocation, ViewRotation, BaseArmLength + Mid) <= 0.0f)
-				{
-					High = Mid;
-				}
-				else
-				{
-					Low = Mid;
-				}
-			}
-		}
-		DesiredDistance = High;
-	}
-	CurrentFramingDistance = FMath::Clamp(TerCameraMode_LockOnPrivate::InterpolateCorrection(
+	const FVector Points[] = {FramingPlayerLocation, FramingTargetLocation};
+	const float DesiredDistance = bDistanceCorrectionActive
+		? MakeFramingContext(PivotLocation, Points).SolveDistance(ViewRotation, BaseArmLength, MaxFramingDistance) : 0.0f;
+	CurrentFramingDistance = FMath::Clamp(FTerCameraFraming::InterpolateCorrection(
 		CurrentFramingDistance, DesiredDistance, DeltaTime, FramingDistanceEntrySpeed, FramingDistanceReturnSpeed),
 		0.0f, FMath::Max(0.0f, MaxFramingDistance));
 	if (bDrawFramingDebug)
@@ -265,134 +234,43 @@ void UTerCameraMode_LockOn::DrawDebug(UCanvas* Canvas) const
 #endif
 }
 
+FTerCameraFraming UTerCameraMode_LockOn::MakeFramingContext(const FVector& PivotLocation, TConstArrayView<FVector> Points) const
+{
+	FTerCameraFraming Context;
+	Context.Points = Points;
+	Context.PivotLocation = PivotLocation;
+	Context.Offset = FVector(0.0f, CurrentProfile.CameraRightOffset, CurrentProfile.CameraUpOffset);
+	Context.BaseRotation = FramingBaseRotation;
+	Context.TanHalfFOV = FramingTanHalfFOV;
+	Context.SafeAreaMargin = SafeAreaMargin;
+	Context.RotationLimit = FramingRotationLimit;
+	Context.ViewPitchMin = ViewPitchMin;
+	Context.ViewPitchMax = ViewPitchMax;
+	return Context;
+}
+
 bool UTerCameraMode_LockOn::UpdateFramingProjection()
 {
-	const UTerCameraComponent* Camera = GetTerCameraComponent();
 	const APawn* Pawn = Cast<APawn>(GetTargetActor());
 	const APlayerController* Controller = Pawn ? Pawn->GetController<APlayerController>() : nullptr;
-	int32 Width = 0;
-	int32 Height = 0;
-	if (Controller)
-	{
-		Controller->GetViewportSize(Width, Height);
-	}
-	if (!Camera || (!Camera->bConstrainAspectRatio && (Width <= 0 || Height <= 0)))
-	{
-		return false;
-	}
-	const float Aspect = Camera->bConstrainAspectRatio ? Camera->AspectRatio : static_cast<float>(Width) / Height;
-	if (Aspect <= UE_SMALL_NUMBER)
-	{
-		return false;
-	}
-	const ULocalPlayer* LocalPlayer = Controller ? Controller->GetLocalPlayer() : nullptr;
-	const EAspectRatioAxisConstraint AxisConstraint = LocalPlayer
-		? static_cast<EAspectRatioAxisConstraint>(LocalPlayer->AspectRatioAxisConstraint) : AspectRatio_MaintainXFOV;
-	const bool bMaintainY = !Camera->bConstrainAspectRatio && (AxisConstraint == AspectRatio_MaintainYFOV
-		|| (AxisConstraint == AspectRatio_MajorAxisFOV && Aspect >= 1.0f));
-	const float TanHalfFOV = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(CurrentProfile.FieldOfView, 5.0f, 170.0f) * 0.5f));
-	// UE 5.8 interprets the view FOV as horizontal even when preserving vertical FOV.
-	const float TanHalfY = Camera->AspectRatio > UE_SMALL_NUMBER ? TanHalfFOV / Camera->AspectRatio : TanHalfFOV;
-	FramingTanHalfFOV = bMaintainY ? FVector2D(TanHalfY * Aspect, TanHalfY) : FVector2D(TanHalfFOV, TanHalfFOV / Aspect);
-	return true;
+	return FTerCameraFraming::ComputeProjection(GetTerCameraComponent(), Controller, CurrentProfile.FieldOfView, FramingTanHalfFOV);
 }
 
 float UTerCameraMode_LockOn::GetFramingOverflow(const FVector& PivotLocation, const FRotator& Rotation, float ArmLength) const
 {
-	const FVector Offset(0.0f, CurrentProfile.CameraRightOffset, CurrentProfile.CameraUpOffset);
-	const FVector CameraLocation = PivotLocation - Rotation.Vector() * FMath::Max(0.0f, ArmLength) + Rotation.RotateVector(Offset);
-	const float SafeX = 1.0f - 2.0f * FMath::Clamp(SafeAreaMargin.X, 0.0, 0.45);
-	const float SafeY = 1.0f - 2.0f * FMath::Clamp(SafeAreaMargin.Y, 0.0, 0.45);
-	float Overflow = 0.0f;
-	for (const FVector& Point : {FramingPlayerLocation, FramingTargetLocation})
-	{
-		const FVector Local = Rotation.UnrotateVector(Point - CameraLocation);
-		if (Local.X <= UE_SMALL_NUMBER)
-		{
-			return TNumericLimits<float>::Max();
-		}
-		Overflow = FMath::Max(Overflow, static_cast<float>(FMath::Abs(Local.Y) / (Local.X * FramingTanHalfFOV.X)) - SafeX);
-		Overflow = FMath::Max(Overflow, static_cast<float>(FMath::Abs(Local.Z) / (Local.X * FramingTanHalfFOV.Y)) - SafeY);
-	}
-	return Overflow;
+	const FVector Points[] = {FramingPlayerLocation, FramingTargetLocation};
+	return MakeFramingContext(PivotLocation, Points).GetOverflow(Rotation, ArmLength);
 }
 
 FVector2D UTerCameraMode_LockOn::SolveFramingRotation(const FVector& PivotLocation, float ArmLength) const
 {
-	using namespace TerCameraMode_LockOnPrivate;
-	FVector2D Best = FVector2D::ZeroVector;
-	float BestOverflow = GetFramingOverflow(PivotLocation, FramingBaseRotation, ArmLength);
-	if (BestOverflow <= 0.0f || FramingRotationLimit <= 0.0f)
-	{
-		return Best;
-	}
-
-	// Search both signs of yaw and pitch against the actual orbiting camera position.
-	// Each ray finds its first safe interval; compare radii across rays for the minimum correction.
-	auto Consider = [&](FVector2D Candidate)
-	{
-		const double Magnitude = Candidate.Size();
-		if (Magnitude > FramingRotationLimit)
-		{
-			Candidate *= FramingRotationLimit / Magnitude;
-		}
-		Candidate.Y = FMath::Clamp(static_cast<float>(Candidate.Y), ViewPitchMin - FramingBaseRotation.Pitch,
-			ViewPitchMax - FramingBaseRotation.Pitch);
-		const float Overflow = GetFramingOverflow(PivotLocation, GetFramingRotation(Candidate), ArmLength);
-		if (Overflow < BestOverflow || (Overflow == BestOverflow && Candidate.SizeSquared() < Best.SizeSquared()))
-		{
-			Best = Candidate;
-			BestOverflow = Overflow;
-		}
-		return Overflow;
-	};
-	for (int32 Direction = 0; Direction < DirectionSamples; ++Direction)
-	{
-		const float Angle = 2.0f * UE_PI * Direction / DirectionSamples;
-		const FVector2D Ray(FMath::Cos(Angle), FMath::Sin(Angle));
-		for (int32 Sample = 1; Sample <= RotationSamples; ++Sample)
-		{
-			float High = FramingRotationLimit * Sample / RotationSamples;
-			if (BestOverflow <= 0.0f && High - FramingRotationLimit / RotationSamples > Best.Size())
-			{
-				break;
-			}
-			if (Consider(Ray * High) <= 0.0f)
-			{
-				float Low = FramingRotationLimit * (Sample - 1) / RotationSamples;
-				for (int32 Step = 0; Step < RefinementSteps; ++Step)
-				{
-					const float Mid = (Low + High) * 0.5f;
-					if (Consider(Ray * Mid) <= 0.0f) { High = Mid; }
-					else { Low = Mid; }
-				}
-				break;
-			}
-		}
-	}
-	// Refine between sampled directions, including narrow feasible regions and pitch boundaries.
-	float StepSize = FramingRotationLimit / RotationSamples;
-	for (int32 Step = 0; Step < RefinementSteps; ++Step)
-	{
-		const FVector2D Center = Best;
-		for (int32 X = -1; X <= 1; ++X)
-		{
-			for (int32 Y = -1; Y <= 1; ++Y)
-			{
-				Consider(Center + FVector2D(X, Y) * StepSize);
-			}
-		}
-		StepSize *= 0.5f;
-	}
-	return Best;
+	const FVector Points[] = {FramingPlayerLocation, FramingTargetLocation};
+	return MakeFramingContext(PivotLocation, Points).SolveRotation(ArmLength);
 }
 
 FRotator UTerCameraMode_LockOn::GetFramingRotation(const FVector2D& Offset) const
 {
-	FRotator Rotation = FramingBaseRotation + FRotator(Offset.Y, Offset.X, 0.0f);
-	Rotation.Pitch = FMath::ClampAngle(Rotation.Pitch, ViewPitchMin, ViewPitchMax);
-	Rotation.Roll = 0.0f;
-	return Rotation.GetNormalized();
+	return MakeFramingContext(FVector::ZeroVector, TConstArrayView<FVector>()).GetRotation(Offset);
 }
 
 void UTerCameraMode_LockOn::ResetFraming()

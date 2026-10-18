@@ -85,30 +85,23 @@ void UTerCombatComponent::HandleDamageResolved(
 	{
 		EnterDeath(CombatHitData.GetAttackDirection());
 	}
-	else if (Resolution.DefenseResult == ETerDamageDefenseResult::GuardBroken)
+	else
 	{
-		BeginReaction(ETerCombatReaction::GuardBroken, CombatHitData.GetAttackDirection());
-	}
-	else if (Resolution.bShouldReactToArmorDepletion)
-	{
-		BeginReaction(
-			ETerCombatReaction::ArmorDepleted,
-			CombatHitData.GetAttackDirection(),
-			Resolution.bHasArmorDepletedReactionMontages
-				? &Resolution.ArmorDepletedReactionMontages
-				: nullptr);
-	}
-	else if (Resolution.bPoiseBroken)
-	{
-		BeginReaction(ResolvePoiseBreakReaction(Resolution.PoiseBreakOverflow), CombatHitData.GetAttackDirection());
-	}
-	else if (Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard)
-	{
-		BeginGuardReaction(ETerCombatReaction::PerfectGuard, CombatHitData.GetAttackDirection(), Resolution.IncomingPoiseDamage);
-	}
-	else if (Resolution.DefenseResult == ETerDamageDefenseResult::Guarded)
-	{
-		BeginGuardReaction(ETerCombatReaction::GuardHit, CombatHitData.GetAttackDirection(), Resolution.IncomingPoiseDamage);
+		const ETerCombatReaction Reaction = ResolveHitReaction(CombatHitData, Resolution);
+
+		if (Reaction != ETerCombatReaction::None)
+		{
+			const FTerCombatReactionMontages* OneShotMontages = Reaction == ETerCombatReaction::ArmorDepleted && Resolution.bHasArmorDepletedReactionMontages ? &Resolution.ArmorDepletedReactionMontages : nullptr;
+			BeginReaction(Reaction, CombatHitData.GetAttackDirection(), OneShotMontages);
+		}
+		else if (Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard)
+		{
+			BeginGuardReaction(ETerCombatReaction::PerfectGuard, CombatHitData.GetAttackDirection(), Resolution.IncomingPoiseDamage);
+		}
+		else if (Resolution.DefenseResult == ETerDamageDefenseResult::Guarded)
+		{
+			BeginGuardReaction(ETerCombatReaction::GuardHit, CombatHitData.GetAttackDirection(), Resolution.IncomingPoiseDamage);
+		}
 	}
 
 	if (Resolution.DefenseResult == ETerDamageDefenseResult::None
@@ -255,10 +248,32 @@ void UTerCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void UTerCombatComponent::BeginReaction(
-	const ETerCombatReaction Reaction,
-	const FVector& AttackDirection,
-	const FTerCombatReactionMontages* OneShotMontages)
+ETerCombatReaction UTerCombatComponent::ResolveHitReaction(const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution) const
+{
+	if (Resolution.DefenseResult == ETerDamageDefenseResult::GuardBroken) return ETerCombatReaction::GuardBroken;
+	if (Resolution.bShouldReactToArmorDepletion) return ETerCombatReaction::ArmorDepleted;
+	if (Resolution.bPoiseBroken) return ResolvePoiseBreakReaction(Resolution.PoiseBreakOverflow);
+
+	return ETerCombatReaction::None;
+}
+
+UAnimMontage* UTerCombatComponent::ResolveReactionMontage(ETerCombatReaction Reaction, const FVector& AttackDirection) const
+{
+	const TObjectPtr<UAnimMontage>* OverrideMontage = ReactionMontageOverrides.Find(Reaction);
+	const FTerCombatReactionMontages* Montages = ReactionMontages.Find(Reaction);
+	if (!Montages && Reaction == ETerCombatReaction::PoiseBrokenLarge)
+	{
+		Montages = ReactionMontages.Find(ETerCombatReaction::PoiseBrokenMiddle);
+	}
+	if (!Montages && (Reaction == ETerCombatReaction::PoiseBrokenLarge || Reaction == ETerCombatReaction::PoiseBrokenMiddle))
+	{
+		Montages = ReactionMontages.Find(ETerCombatReaction::PoiseBrokenSmall);
+	}
+	ACharacter* Character = Cast<ACharacter>(GetOwner());
+	return OverrideMontage ? OverrideMontage->Get() : Montages ? Montages->Resolve(Character, AttackDirection) : nullptr;
+}
+
+void UTerCombatComponent::BeginReaction(const ETerCombatReaction Reaction, const FVector& AttackDirection, const FTerCombatReactionMontages* OneShotMontages)
 {
 	// A real combat hit takes priority over the companion's harmless interruption.
 	if (GetWorld() && GetWorld()->GetTimerManager().IsTimerActive(HarmlessStaggerTimerHandle)) FinishReaction();
@@ -336,32 +351,14 @@ void UTerCombatComponent::EnterDeath(const FVector& AttackDirection)
 	OnReactionRequested.Broadcast(ETerCombatReaction::Death, AttackDirection);
 }
 
-bool UTerCombatComponent::PlayReactionAnimation(
-	const ETerCombatReaction Reaction,
-	const FVector& AttackDirection,
-	const FTerCombatReactionMontages* OneShotMontages)
+bool UTerCombatComponent::PlayReactionAnimation(const ETerCombatReaction Reaction, const FVector& AttackDirection, const FTerCombatReactionMontages* OneShotMontages)
 {
-	const TObjectPtr<UAnimMontage>* OverrideMontage = ReactionMontageOverrides.Find(Reaction);
-	const FTerCombatReactionMontages* Montages = ReactionMontages.Find(Reaction);
-	if (!Montages && Reaction == ETerCombatReaction::PoiseBrokenLarge)
-	{
-		Montages = ReactionMontages.Find(ETerCombatReaction::PoiseBrokenMiddle);
-	}
-	if (!Montages && (Reaction == ETerCombatReaction::PoiseBrokenLarge || Reaction == ETerCombatReaction::PoiseBrokenMiddle))
-	{
-		Montages = ReactionMontages.Find(ETerCombatReaction::PoiseBrokenSmall);
-	}
 	ACharacter* Character = Cast<ACharacter>(GetOwner());
-	UAnimInstance* AnimInstance = Character && Character->GetMesh()
-		? Character->GetMesh()->GetAnimInstance()
-		: nullptr;
-	UAnimMontage* Montage = OneShotMontages
-		? OneShotMontages->Resolve(Character, AttackDirection)
-		: nullptr;
+	UAnimInstance* AnimInstance = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+	UAnimMontage* Montage = OneShotMontages ? OneShotMontages->Resolve(Character, AttackDirection) : nullptr;
 	if (!Montage)
 	{
-		Montage = OverrideMontage ? OverrideMontage->Get()
-			: Montages ? Montages->Resolve(Character, AttackDirection) : nullptr;
+		Montage = ResolveReactionMontage(Reaction, AttackDirection);
 	}
 	if (!AnimInstance || !Montage)
 	{

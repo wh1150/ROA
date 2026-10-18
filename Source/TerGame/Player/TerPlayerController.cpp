@@ -28,12 +28,10 @@
 #include "Player/Component/TerInteractionComponent.h"
 #include "Character/TerCharacter.h"
 #include "Player/Input/TerInputConfig.h"
-#include "Player/Input/TerInputModifiers.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "UI/TargetInfo/TerTargetInfoWidget.h"
 #include "UI/Foundation/TerHUDSurfaceWidget.h"
-#include "UI/FrontEnd/TerGameUserSettings.h"
 #include "UI/FrontEnd/TerPauseMenuWidget.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UI/TerUITagList.h"
@@ -498,7 +496,6 @@ void ATerPlayerController::AddInputMappings()
 			Subsystem->AddMappingContext(Mapping.InputMapping, Mapping.Priority, Options);
 		}
 	}
-	RefreshInputChordMappings();
 }
 
 void ATerPlayerController::RemoveInputMappings()
@@ -509,11 +506,6 @@ void ATerPlayerController::RemoveInputMappings()
 	{
 		return;
 	}
-	if (RuntimeChordMappingContext)
-	{
-		Subsystem->RemoveMappingContext(RuntimeChordMappingContext);
-		RuntimeChordMappingContext = nullptr;
-	}
 	if (!InputConfig) { return; }
 
 	for (const FTerInputMappingContextAndPriority& Mapping : InputConfig->DefaultMappings)
@@ -523,53 +515,6 @@ void ATerPlayerController::RemoveInputMappings()
 			Subsystem->RemoveMappingContext(Mapping.InputMapping);
 		}
 	}
-}
-
-void ATerPlayerController::RefreshInputChordMappings()
-{
-	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
-	UEnhancedInputLocalPlayerSubsystem* Subsystem = LocalPlayer
-		? LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
-	if (!Subsystem) { return; }
-
-	if (RuntimeChordMappingContext)
-	{
-		Subsystem->RemoveMappingContext(RuntimeChordMappingContext);
-		RuntimeChordMappingContext = nullptr;
-	}
-
-	UTerGameUserSettings* Settings = Cast<UTerGameUserSettings>(UGameUserSettings::GetGameUserSettings());
-	UEnhancedInputUserSettings* InputUserSettings = Subsystem->GetUserSettings();
-	if (!Settings || !InputUserSettings || Settings->InputChordBindings.IsEmpty()) { return; }
-
-	UTerGameUserSettings::GetChordPlaceholderKey(false);
-	UTerGameUserSettings::GetChordPlaceholderKey(true);
-	Settings->SanitizeInputSettings();
-	RuntimeChordMappingContext = NewObject<UInputMappingContext>(this, TEXT("RuntimeChordMappings"));
-	for (const FTerInputChordBinding& Binding : Settings->InputChordBindings)
-	{
-		const UInputAction* Action = InputUserSettings->FindInputActionForMapping(Binding.MappingName);
-		if (!Action || !Binding.BaseKey.IsValid() || Binding.Modifiers.IsEmpty()) { continue; }
-		FEnhancedActionKeyMapping& Mapping = RuntimeChordMappingContext->MapKey(Action, Binding.BaseKey);
-		UTerInputTriggerChord* Trigger = NewObject<UTerInputTriggerChord>(RuntimeChordMappingContext);
-		Trigger->RequiredKeys = Binding.Modifiers;
-		Mapping.Triggers.Add(Trigger);
-	}
-
-	if (RuntimeChordMappingContext->GetMappings().IsEmpty())
-	{
-		RuntimeChordMappingContext = nullptr;
-		return;
-	}
-	int32 Priority = 100;
-	if (InputConfig)
-	{
-		for (const FTerInputMappingContextAndPriority& Mapping : InputConfig->DefaultMappings)
-		{
-			Priority = FMath::Max(Priority, Mapping.Priority + 100);
-		}
-	}
-	Subsystem->AddMappingContext(RuntimeChordMappingContext, Priority);
 }
 
 void ATerPlayerController::Input_AbilityInputTagPressed(FGameplayTag InputTag)
@@ -615,9 +560,19 @@ void ATerPlayerController::Input_InteractionWheel(const FInputActionValue& Value
 {
 	ATerCharacter* TerCharacter = Cast<ATerCharacter>(GetPawn());
 	const float WheelDelta = Value.Get<float>();
-	if (UTerInteractionComponent* Interaction = TerCharacter ? TerCharacter->GetInteractionComponent() : nullptr; Interaction && Interaction->HasOptions() && !FMath::IsNearlyZero(WheelDelta))
+	if (FMath::IsNearlyZero(WheelDelta))
+	{
+		return;
+	}
+
+	// An open interaction list owns the wheel; otherwise it zooms, wheel up moving the camera closer.
+	if (UTerInteractionComponent* Interaction = TerCharacter ? TerCharacter->GetInteractionComponent() : nullptr; Interaction && Interaction->HasOptions())
 	{
 		Interaction->CycleSelection(WheelDelta > 0.0f ? -1 : 1);
+	}
+	else if (UTerCameraComponent* CameraComponent = UTerCameraComponent::FindCameraComponent(GetPawn()))
+	{
+		CameraComponent->StepZoom(WheelDelta > 0.0f ? -1 : 1);
 	}
 }
 
