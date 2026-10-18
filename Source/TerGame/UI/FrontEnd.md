@@ -22,7 +22,7 @@
 - 뒤로(B / Esc)는 한 단계씩만 돌아갑니다: 드롭다운·팝업·다이얼로그 → 옵션 → 시스템 설정 → 선택 패널 → 게임. 열린 콤보박스 목록은 Slate 메뉴라 위젯 포커스 경로 밖에 있으므로, 옵션 위젯이 등록한 입력 전처리기가 B/Esc를 받아 목록만 닫습니다.
 - 패드 Start/Menu는 어느 단계에서든 일시정지 메뉴 전체를 닫습니다(`ATerPlayerController::ClosePauseMenu`).
 - 스타일: 선택 패널과 시스템 설정은 옵션 화면과 같은 배치입니다(반투명 검정 0.78 전체 화면, 왼쪽 여백 96·위 56에 폭 344 `WBP_Panel_Frame`, 그 안에 30pt 제목, 1px 구분선, 카테고리 탭 스킨 항목, 오른쪽 아래 키 힌트). 세이브 슬롯 팝업은 패널 프레임 안 옵션 행 스킨 버튼(`UTerUIButtonSkin::Wrap`)입니다. 포커스 표시는 모두 스킨이 그립니다(`UIStyle.md`).
-- 록온 HUD(`UTerTargetInfoWidget::AddHUDToPlayerScreen`, 대상·아머 HUD 표면)는 UI 루트 레이아웃 위에 뷰포트로 추가되므로 루트를 `HitTestInvisible`로 둡니다. 히트테스트를 받으면 메뉴 위를 덮어 마우스 클릭과 패드 A의 가상 클릭을 가로채고, 클릭이 게임 뷰포트로 넘어가 메뉴 포커스를 빼앗습니다.
+- 록온 HUD(`UTerTargetInfoWidget::AddHUDToPlayerScreen`, 대상·아머 HUD 표면)는 레이어 태그로 등록하고, 루트 BP의 `AttachLayerWidget` 이벤트가 HUD 호스트에 배치합니다. `MenuLayer`/`ModalLayer`는 HUD 호스트 위에 그려집니다. 표시 전용 루트는 `HitTestInvisible`을 유지해 메뉴 입력을 가로채지 않습니다.
 - CommonUI는 입력 장치(마우스·키보드·패드)가 바뀔 때마다 `GetDesiredFocusTarget()`으로 포커스를 다시 잡습니다. 선택 패널·시스템 설정·메인 메뉴는 현재 포커스된 버튼을 그대로 돌려주므로, 장치 전환 직후에도 누르던 버튼에서 포커스가 빠지지 않습니다(예전에는 인벤토리로 튀어 마우스 클릭이 취소되고 패드 A가 인벤토리를 눌렀음).
 
 ## 설정

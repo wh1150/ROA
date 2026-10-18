@@ -279,6 +279,10 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Target Info|HUD")
     bool AddHUDToPlayerScreen(int32 ZOrder = 0);
 
+    // --- 루트 BP가 배치할 레이어 태그. 장갑은 전체 타겟의 태그를 공유한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|HUD")
+    FGameplayTag HUDLayerTag;
+
     // --- BP로 구성한 외부 HUD와 내용 위젯의 수명을 함께 관리한다.
     void SetHUDRoot(UUserWidget* Root) { HUDRoot = Root; }
 
@@ -488,6 +492,12 @@ public:
         meta = (EditConditionHides, ClampMin = "0",
             EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget"))
     float HealthBarTopMargin = 40.0f;
+
+    // --- 이름·체력 패널의 표시 가능 영역에서 제외할 좌/상/우/하 화면 비율.
+    // --- 패널이 이 영역 또는 렌더박스가 화면을 벗어나면 기존 중앙 상단으로 이동한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Health",
+        meta = (EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides))
+    FMargin HealthSafeAreaInsets = FMargin(0.0f, 0.15f, 0.0f, 0.0f);
 
     // --- 적 머리 위 모드에서 적 바운드 상단과 패널 사이 간격(px).
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Health",
@@ -919,6 +929,8 @@ private:
     void UpdateHealthAutoPlacement(const FGeometry& Geometry, float DeltaTime);
     // --- 이름·체력 패널을 중앙 상단 또는 타겟 상단 목적지로 보간한다.
     void UpdateFixedInfoPlacement(const FGeometry& Geometry, float DeltaTime);
+
+    FVector2D GetHealthScreenTopPosition(const FGeometry& Geometry) const;
     // --- 모든 패널 이동에서 동일한 속도와 음수 DeltaTime 처리를 사용한다.
     double GetInfoFollowAlpha(float DeltaTime) const;
     // --- 현재 WBP 역할의 표시 설정만 사용한다. 부모의 연출 설정은 읽지 않는다.

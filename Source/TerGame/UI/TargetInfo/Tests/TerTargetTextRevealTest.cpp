@@ -597,8 +597,7 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Restart uses the updated scramble alphabet"),
         First->GetText().ToString(), TEXT("ZZZZZ"));
 
-    // CommonUI 스타일 전환 뒤에도 SetText 기반 복호화는 유지한다. 스타일 래퍼의 내부
-    // Slate 타입에는 의존하지 않고 원본 CommonTextBlock을 표시한다.
+    // CommonUI 스타일을 사용해도 글자별 미복원/복원 투명도를 동일하게 적용한다.
     UTerArmorInfoWidget* StyledHUD = NewObject<UTerArmorInfoWidget>();
     UVerticalBox* StyledRoot = NewObject<UVerticalBox>(StyledHUD);
     UCommonTextBlock* StyledText = NewObject<UCommonTextBlock>(StyledHUD);
@@ -619,9 +618,30 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     StyledHUD->UpdateTextReveal(0.0f);
     TestEqual(TEXT("CommonTextBlock starts with scrambled text"),
         StyledText->GetText().ToString(), TEXT("XXXXX"));
-    TestFalse(TEXT("CommonTextBlock avoids the UTextBlock-specific glyph paint path"),
+    TestTrue(TEXT("CommonTextBlock uses per-glyph opacity during reveal"),
         StyledHUD->TextLines.Last().GlyphLayout.IsValid());
-    TestEqual(TEXT("CommonTextBlock remains visible during reveal"),
+    TestEqual(TEXT("CommonTextBlock original does not cover the glyph opacity"),
+        StyledText->GetRenderOpacity(), 0.0f);
+    for (float Alpha : StyledHUD->TextLines.Last().GlyphAlphas)
+    {
+        TestEqual(TEXT("CommonTextBlock unresolved glyphs are fifty percent"), Alpha, 0.5f);
+    }
+    const TArray<float>& StyledProgress = StyledHUD->TextLines.Last().RestoreProgress;
+    int32 FirstRestoredIndex = 0;
+    for (int32 Index = 1; Index < StyledProgress.Num(); ++Index)
+    {
+        if (StyledProgress[Index] < StyledProgress[FirstRestoredIndex]) FirstRestoredIndex = Index;
+    }
+    const float FirstRestore = StyledProgress[FirstRestoredIndex];
+    StyledHUD->TextRevealElapsed = FirstRestore + 0.001f;
+    StyledHUD->UpdateTextReveal(0.0f);
+    TestEqual(TEXT("CommonTextBlock restored glyph becomes fully opaque"),
+        StyledHUD->TextLines.Last().GlyphAlphas[FirstRestoredIndex], 1.0f);
+    StyledHUD->TextRevealElapsed = 2.0f;
+    StyledHUD->UpdateTextReveal(0.0f);
+    TestFalse(TEXT("CommonTextBlock releases temporary paint after completion"),
+        StyledHUD->TextLines.Last().GlyphLayout.IsValid());
+    TestEqual(TEXT("CommonTextBlock returns to normal full-opacity rendering"),
         StyledText->GetRenderOpacity(), 1.0f);
     return true;
 }

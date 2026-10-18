@@ -350,6 +350,86 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Full replay restores on-off behavior"), HUD->bTargetChangeAnimation);
     TestTrue(TEXT("Full replay restarts corner scan"),
         HUD->MarkerPhase == ETerTargetMarkerPhase::Dot);
+    // 네 방향 모두 타겟 중앙 기준으로 배치하고 유효한 기존 높이는 유지한다.
+    UTerArmorInfoWidget* Parent = NewObject<UTerArmorInfoWidget>();
+    Parent->InfoKind = ETerTargetInfoKind::WholeTarget;
+    Parent->TargetViewModel = Target;
+    Parent->ScreenBounds = FBox2D(FVector2D(400, 250), FVector2D(600, 550));
+    UTerArmorInfoWidget* Part = NewObject<UTerArmorInfoWidget>();
+    Part->ParentHUD = Parent;
+    Part->TargetViewModel = Target;
+    Part->TopExcludedRatio = 0.0f;
+    Part->BottomExcludedRatio = 0.0f;
+    Part->MarkerPhase = ETerTargetMarkerPhase::Settled;
+    Part->InfoPanel = NewObject<UVerticalBox>(Part);
+    UTextBlock* PartText = NewObject<UTextBlock>(Part);
+    PartText->SetText(FText::FromString(TEXT("Armor")));
+    CastChecked<UVerticalBox>(Part->InfoPanel)->AddChildToVerticalBox(PartText);
+    const TSharedRef<SWidget> PartPanel = Part->InfoPanel->TakeWidget();
+    Part->InfoPanel->ForceLayoutPrepass();
+    for (int32 Quadrant = 0; Quadrant < 4; ++Quadrant)
+    {
+        const bool bLeft = Quadrant % 2 == 0;
+        const bool bAbove = Quadrant < 2;
+        const FVector2D Center(bLeft ? 450 : 550, bAbove ? 300 : 500);
+        Part->ScreenBounds = FBox2D(Center - FVector2D(10), Center + FVector2D(10));
+        Part->bHasInfoPosition = false;
+        Part->UpdateInfoPlacement(Geometry, 10.0f);
+        const FVector2D First = Part->InfoPositionRatio * Geometry.GetLocalSize();
+        TestTrue(TEXT("Armor chooses its own horizontal quadrant"), bLeft
+            ? First.X + Part->InfoPanel->GetDesiredSize().X < 500.0 : First.X > 500.0);
+        TestTrue(TEXT("Armor chooses its own vertical quadrant"), bAbove
+            ? First.Y < 400.0 : First.Y > 400.0);
+        Part->ScreenBounds = FBox2D(Part->ScreenBounds.Min + FVector2D(1, 2),
+            Part->ScreenBounds.Max + FVector2D(1, 2));
+        Part->UpdateInfoPlacement(Geometry, 0.1f);
+        TestTrue(TEXT("Small armor motion keeps a clear panel stable"),
+            (Part->InfoPositionRatio * Geometry.GetLocalSize()).Equals(First, 0.01f));
+    }
+    AutoHUD->ResetMarkerAnimation();
+    AutoHUD->MarkerPhase = ETerTargetMarkerPhase::Settled;
+    AutoHUD->SetHealthBarPlacement(ETerTargetHealthPlacement::AboveTarget);
+    AutoHUD->HealthSafeAreaInsets = FMargin(0.2f, 0.15f, 0.1f, 0.1f);
+    AutoHUD->ScreenBounds = FBox2D(FVector2D(0, 400), FVector2D(100, 500));
+    AutoHUD->UpdateInfoPlacement(Geometry, 10.0f);
+    TestTrue(TEXT("Left safe-area violation enters screen top"), AutoHUD->bHealthAtScreenTop);
+    TestTrue(TEXT("Safe-area fallback shares configured screen-top goal"),
+        (AutoHUD->InfoPositionRatio * Geometry.GetLocalSize()).Equals(
+            AutoHUD->GetHealthScreenTopPosition(Geometry), 0.01f));
+
+    // 패널이 화면 안에 있어도 렌더박스 일부가 화면 밖이면 같은 고정 위치를 사용한다.
+    const FBox2D OutsideBounds[] = {
+        FBox2D(FVector2D(-10, 350), FVector2D(400, 600)),
+        FBox2D(FVector2D(600, 350), FVector2D(1010, 600)),
+        FBox2D(FVector2D(300, -10), FVector2D(600, 400)),
+        FBox2D(FVector2D(300, 350), FVector2D(600, 810)),
+        FBox2D(ForceInit) };
+    for (const FBox2D& Outside : OutsideBounds)
+    {
+        AutoHUD->ResetMarkerAnimation();
+        AutoHUD->MarkerPhase = ETerTargetMarkerPhase::Settled;
+        AutoHUD->HealthSafeAreaInsets = FMargin(0.0f);
+        AutoHUD->SetHealthBarPlacement(ETerTargetHealthPlacement::AboveTarget);
+        AutoHUD->ScreenBounds = Outside;
+        AutoHUD->UpdateInfoPlacement(Geometry, 10.0f);
+        TestTrue(TEXT("Offscreen or unprojectable render bounds pin health"),
+            AutoHUD->bHealthAtScreenTop);
+        TestTrue(TEXT("Render bounds fallback reuses screen-top destination"),
+            (AutoHUD->InfoPositionRatio * Geometry.GetLocalSize()).Equals(
+                AutoHUD->GetHealthScreenTopPosition(Geometry), 0.01f));
+    }
+    AutoHUD->ResetMarkerAnimation();
+    Settings.DisplayMode = ETerTargetInfoDisplayMode::MarkerBox;
+    AutoHUD->SetTargetPresentation(Settings);
+    AutoHUD->SetHealthBarPlacement(ETerTargetHealthPlacement::ScreenTopCenter);
+    AutoHUD->MarkerPhase = ETerTargetMarkerPhase::RoundedSquare;
+    AutoHUD->MarkerExpansion = 1.0f;
+    AutoHUD->HealthSafeAreaInsets = FMargin(0.0f, 0.15f, 0.0f, 0.0f);
+    AutoHUD->ScreenBounds = FBox2D(FVector2D(300, 100), FVector2D(600, 500));
+    AutoHUD->UpdateInfoPlacement(Geometry, 10.0f);
+    TestTrue(TEXT("Configured screen top still checks attached panel safe area"),
+        AutoHUD->bHealthAtScreenTop);
+    TestFalse(TEXT("Unsafe attached panel detaches before marker shrink"), AutoHUD->IsInfoAttached());
     return true;
 }
 #endif

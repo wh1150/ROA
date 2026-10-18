@@ -7,6 +7,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UI/Viewmodel/TerArmorInfoViewModel.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
+#include "UI/Foundation/TerHUDAnimationLibrary.h"
 
 // 위젯 생명주기
 
@@ -40,6 +41,7 @@ void UTerArmorInfoWidget::NativeDestruct()
 
 void UTerArmorInfoWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
 {
+    DeltaTime = UTerHUDAnimationLibrary::GetHUDDeltaSeconds(this);
     Super::NativeTick(Geometry, DeltaTime);
     if (ViewModel)
     {

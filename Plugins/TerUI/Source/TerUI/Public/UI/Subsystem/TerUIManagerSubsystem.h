@@ -14,6 +14,22 @@ class UWorld;
 class UTerUIActivatableWidget;
 class UTerUIExtensionData;
 class UTerUIPolicy;
+class UUserWidget;
+
+USTRUCT()
+struct FTerRegisteredLayerWidget
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TObjectPtr<ULocalPlayer> LocalPlayer;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UUserWidget> Widget;
+
+	UPROPERTY(Transient)
+	FGameplayTag LayerTag;
+};
 
 UENUM(BlueprintType)
 enum class ETerUIAsyncResult : uint8
@@ -53,6 +69,13 @@ class TERUI_API UTerUIManagerSubsystem : public UGameInstanceSubsystem
 	GENERATED_BODY()
 
 public:
+	// --- 생성된 위젯을 등록한다. 루트 준비 전 요청도 보관하며 실제 부착은 루트 BP 이벤트에서 처리한다.
+	UFUNCTION(BlueprintCallable, Category="Ter|UI")
+	bool RegisterLayerWidget(ULocalPlayer* LocalPlayer, FGameplayTag LayerTag, UUserWidget* Widget);
+
+	// --- 표시 위젯의 등록을 해제한다. 부모에서의 제거는 호출자가 담당한다.
+	UFUNCTION(BlueprintCallable, Category="Ter|UI")
+	void UnregisterLayerWidget(UUserWidget* Widget);
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
@@ -147,6 +170,10 @@ public:
 	}
 
 private:
+	void AttachRegisteredLayerWidgets(ULocalPlayer* LocalPlayer);
+
+	UPROPERTY(Transient)
+	TArray<FTerRegisteredLayerWidget> RegisteredLayerWidgets;
 	struct FPendingWidgetRequest
 	{
 		uint64 Generation = 0;
