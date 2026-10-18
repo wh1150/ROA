@@ -118,6 +118,8 @@ void UTerArmorInfoViewModel::SetArmorData(const FBossArmorEntryState& State)
     {
         UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Shields);
     }
+    const bool bEmpty = State.WeakArmor <= 0 && State.StrongArmor <= 0 && State.SpecialArmor <= 0;
+    UE_MVVM_SET_PROPERTY_VALUE(bDepleted, bEmpty);
 }
 
 void UTerArmorInfoViewModel::AdvanceDissolve(float DeltaTime, float Duration)

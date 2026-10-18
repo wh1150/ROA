@@ -1,9 +1,12 @@
 #include "Misc/AutomationTest.h"
 #include "UI/TargetInfo/TerArmorInfoWidget.h"
+#include "UI/TargetInfo/TerTargetCornerScanWidget.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Curves/CurveFloat.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/Material.h"
 #include "UObject/UnrealType.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -267,10 +270,50 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Corner scan releases attached information on erase"), HUD->IsInfoAttached());
     TestTrue(TEXT("Leader endpoint begins moving inward during erase"),
         HUD->MarkerExpansion < 1.0f && HUD->MarkerExpansion > 0.0f);
+    UTerTargetCornerScanWidget* MarkerView = NewObject<UTerTargetCornerScanWidget>();
+    HUD->BindCornerScanMarker(MarkerView);
+    UMaterialInterface* Background = NewObject<UMaterial>(GetTransientPackage(), TEXT("TEST_Background"));
+    HUD->SetBackgroundMaterial(Background);
+    TestEqual(TEXT("HUD appearance material reaches the separated marker"),
+        MarkerView->BackgroundMaterial.Get(), Background);
+    HUD->BindCornerScanMarker(nullptr);
+    MarkerView->BackgroundMaterial = nullptr;
+    HUD->BindCornerScanMarker(MarkerView);
+    TestEqual(TEXT("Late marker binding also receives the HUD background"),
+        MarkerView->BackgroundMaterial.Get(), Background);
+    HUD->SetBackgroundMaterial(nullptr);
+    TestNull(TEXT("Clearing the HUD material clears the marker background"),
+        MarkerView->BackgroundMaterial.Get());
+    HUD->bTargetInfoEnabled = true;
+    HUD->UpdateCornerScanMarker(Geometry);
+    TestTrue(TEXT("Separated marker receives the current visible scan frame"), MarkerView->bMarkerVisible);
+    TestEqual(TEXT("Separated marker shares the host animation clock"),
+        MarkerView->ScanElapsed, HUD->ScanElapsed);
+    TestEqual(TEXT("Separated marker receives projected absolute bounds"),
+        MarkerView->AbsoluteBounds.Min, FVector2D(Geometry.LocalToAbsolute(HUD->ScreenBounds.Min)));
+    TestEqual(TEXT("Separated marker receives independent host corner settings"),
+        MarkerView->CornerScan.CornerLength, HUD->CornerScan.CornerLength);
+    MarkerView->ScreenBounds = HUD->ScreenBounds;
     TestEqual(TEXT("Clockwise perimeter reaches upper-right corner"),
-        HUD->GetMarkerPerimeterPoint(300.0), FVector2D(400.0, 300.0));
+        MarkerView->GetMarkerPerimeterPoint(300.0), FVector2D(400.0, 300.0));
     TestEqual(TEXT("Clockwise perimeter wraps across upper-left corner"),
-        HUD->GetMarkerPerimeterPoint(-10.0), FVector2D(100.0, 310.0));
+        MarkerView->GetMarkerPerimeterPoint(-10.0), FVector2D(100.0, 310.0));
+    MarkerView->ScreenBounds = FBox2D(FVector2D::ZeroVector, FVector2D(200, 100));
+    MarkerView->BackgroundPadding = FMargin(10, 20, 30, 40);
+    MarkerView->MarkerExpansion = 1.0f;
+    FBox2D BackgroundBounds = MarkerView->GetBackgroundBounds(2.0f);
+    TestEqual(TEXT("Background padding applies left/top pixels with DPI"),
+        BackgroundBounds.Min, FVector2D(5, 10));
+    TestEqual(TEXT("Background padding independently applies right/bottom"),
+        BackgroundBounds.Max, FVector2D(185, 80));
+    MarkerView->MarkerExpansion = 0.5f;
+    BackgroundBounds = MarkerView->GetBackgroundBounds(2.0f);
+    TestEqual(TEXT("Padded background converges toward the same marker center"),
+        BackgroundBounds.Min, FVector2D(52.5, 30));
+    MarkerView->BackgroundPadding = FMargin(1000);
+    TestFalse(TEXT("Oversized padding skips background without inverted geometry"),
+        MarkerView->GetBackgroundBounds(1.0f).bIsValid);
+    MarkerView->ScreenBounds = HUD->ScreenBounds;
     UTerArmorInfoWidget* ScanArmor = NewObject<UTerArmorInfoWidget>();
     ScanArmor->ParentHUD = HUD;
     ScanArmor->TargetViewModel = Target;
@@ -282,6 +325,9 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
     HUD->UpdateMarker(10.0f);
     TestTrue(TEXT("All corner strokes eventually disappear"),
         HUD->MarkerPhase == ETerTargetMarkerPhase::Settled);
+    HUD->UpdateCornerScanMarker(Geometry);
+    TestFalse(TEXT("Separated background and marker stop after the scan settles"),
+        MarkerView->bMarkerVisible);
     FVector2D Start, Elbow, End, Connection;
     HUD->GetLeaderPoints(Geometry, 0.0f, Start, Elbow, End, Connection);
     TestEqual(TEXT("Erased marker connects leader to render bounds center"),

@@ -3,6 +3,7 @@
 #include "UI/Viewmodel/TerArmorInfoViewModel.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
 #include "UI/TargetInfo/TerArmorInfoWidget.h"
+#include "UI/TargetInfo/TerTargetCornerScanWidget.h"
 #include "UI/TargetInfo/TerTargetInfoMessages.h"
 #include "UI/TargetInfo/TerTargetInfoTags.h"
 #include "UI/Foundation/TerHUDSurfaceWidget.h"
@@ -39,7 +40,7 @@ UTerTargetInfoWidget::UTerTargetInfoWidget(const FObjectInitializer& ObjectIniti
 {
     bUseWorldTime = true;
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> DefaultLeaderMaterial(
-        TEXT("/Game/Ter/UI/Hud/TargetInfo/Material/M_TargetInfoLeader.M_TargetInfoLeader"));
+        TEXT("/Game/Ter/UI/Style/Materials/M_TargetInfoLeader.M_TargetInfoLeader"));
     LeaderMaterial = DefaultLeaderMaterial.Object;
 }
 
@@ -70,6 +71,51 @@ void UTerTargetInfoWidget::RemoveFromParent()
         Root->RemoveFromParent();
     }
     Super::RemoveFromParent();
+}
+
+void UTerTargetInfoWidget::NativePreConstruct()
+{
+    Super::NativePreConstruct();
+    if (BackgroundMaterial) SetBackgroundMaterial(BackgroundMaterial);
+}
+
+void UTerTargetInfoWidget::SetBackgroundMaterial(UMaterialInterface* Material)
+{
+    BackgroundMaterial = Material;
+    if (CornerScanMarker) CornerScanMarker->BackgroundMaterial = Material;
+    if (!BackgroundImage) return;
+    // Designer의 이미지 크기·색·슬롯을 보존하고 브러시 리소스만 교체한다.
+    FSlateBrush Brush = BackgroundImage->GetBrush();
+    Brush.SetResourceObject(Material);
+    BackgroundImage->SetBrush(Brush);
+}
+
+void UTerTargetInfoWidget::BindBackgroundImage(UImage* Image)
+{
+    BackgroundImage = Image;
+    if (BackgroundMaterial) SetBackgroundMaterial(BackgroundMaterial);
+}
+
+void UTerTargetInfoWidget::BindCornerScanMarker(UTerTargetCornerScanWidget* Marker)
+{
+    CornerScanMarker = Marker;
+    if (CornerScanMarker && BackgroundMaterial)
+    {
+        CornerScanMarker->BackgroundMaterial = BackgroundMaterial;
+    }
+}
+
+void UTerTargetInfoWidget::UpdateCornerScanMarker(const FGeometry& Geometry)
+{
+    if (!CornerScanMarker) return;
+    FLinearColor Color = MarkerColor;
+    if (MarkerMID) MarkerMID->GetVectorParameterValue(FMaterialParameterInfo(TEXT("MarkerColor")), Color);
+    CornerScanMarker->SetMarkerState(Geometry, ScreenBounds, CornerScan, ScanElapsed,
+        GetScanEraseStartTime(), GetScanInnerExpandDuration(), MarkerExpansion,
+        GetLineThickness(), Color, bTargetInfoEnabled && ScreenBounds.bIsValid
+        && ArmorDockPhase == EArmorDockPhase::Leader
+        && MarkerPhase != ETerTargetMarkerPhase::None
+        && MarkerPhase != ETerTargetMarkerPhase::Settled, BackgroundPadding);
 }
 
 void UTerTargetInfoWidget::NativeConstruct()
@@ -169,8 +215,6 @@ int32 UTerTargetInfoWidget::NativePaint(const FPaintArgs& Args, const FGeometry&
     if (ArmorDockPhase == EArmorDockPhase::Docked) return LastLayer;
     if (ArmorDockPhase == EArmorDockPhase::Leader)
     {
-        PaintCornerScan(AllottedGeometry, OutDrawElements, LastLayer + 1,
-            InWidgetStyle.GetColorAndOpacityTint());
         PaintInfoBorder(AllottedGeometry, OutDrawElements, LastLayer + 1,
             InWidgetStyle.GetColorAndOpacityTint());
     }
@@ -406,6 +450,8 @@ void UTerTargetInfoWidget::HandleArmorListChanged()
 
 void UTerTargetInfoWidget::SetTargetInfoEnabled(bool bEnabled)
 {
+    const UTerArmorInfoWidget* Armor = Cast<UTerArmorInfoWidget>(this);
+    if (Armor && Armor->IsSignalLossCollapsed()) return;
     if (bEnabled) bClearTargetAfterHide = false;
     const bool bChanged = bEnabled != bTargetInfoEnabled;
     if (bEnabled && !bTargetInfoEnabled)
@@ -510,6 +556,7 @@ void UTerTargetInfoWidget::UpdateDisplay(const FGeometry& Geometry, float DeltaT
 {
     UpdateScreenBounds(Geometry);
     UpdateMarker(DeltaTime);
+    UpdateCornerScanMarker(Geometry);
     UpdateMarkerInfo(DeltaTime);
     UpdateHealthDocking(Geometry, DeltaTime);
     UpdateInfoPlacement(Geometry, DeltaTime);
@@ -596,9 +643,21 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
     const bool bCanStartArmor = ScreenBounds.bIsValid
         && MarkerPhase >= ETerTargetMarkerPhase::Hold;
     if (bCanStartArmor) ArmorRevealElapsed += FMath::Max(0.0f, DeltaTime);
+    TArray<FBox2D> SignalLossPanels;
     TArray<UTerTargetInfoWidget*> Ordered;
     for (UTerTargetInfoWidget* Widget : ArmorWidgets)
     {
+        UTerArmorInfoWidget* Armor = Cast<UTerArmorInfoWidget>(Widget);
+        if (Armor && Armor->UpdateSignalLoss(DeltaTime))
+        {
+            Widget->UpdateCornerScanMarker(Geometry);
+            if (Widget->InfoPanel && Widget->InfoPanel->IsVisible())
+            {
+                const FVector2D Min = Widget->GetInfoPanelPosition(Geometry);
+                SignalLossPanels.Add(FBox2D(Min, Min + Widget->InfoPanel->GetDesiredSize()));
+            }
+            continue;
+        }
         Widget->UpdateScreenBounds(Geometry);
         if (Widget->ScreenBounds.bIsValid || Widget->ArmorDockPhase != EArmorDockPhase::Leader)
         {
@@ -614,7 +673,7 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
         // 움직이는 메시의 높이 때문에 패널 회피 우선순위까지 바뀌지 않게 한다.
         return A.ArmorIndex < B.ArmorIndex;
     });
-    TArray<FBox2D> Panels;
+    TArray<FBox2D> Panels = MoveTemp(SignalLossPanels);
     if (InfoPanel && InfoPanel->IsVisible())
     {
         const FVector2D Min = GetInfoPanelPosition(Geometry);
@@ -631,6 +690,7 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
         Widget->SetTargetInfoEnabled(true);
         Widget->ExtraAvoidanceBounds.Append(Panels);
         Widget->UpdateMarker(DeltaTime);
+        Widget->UpdateCornerScanMarker(Geometry);
         Widget->UpdateInfoPlacement(Geometry, DeltaTime);
         Widget->UpdateArmorDocking(Geometry, DeltaTime);
         Widget->UpdateLeader(Geometry, DeltaTime);
@@ -745,6 +805,7 @@ FVector2D UTerTargetInfoWidget::GetArmorDockGoal(const UTerTargetInfoWidget* Arm
     for (const UTerTargetInfoWidget* Other : ArmorWidgets)
     {
         if (!IsValid(Other) || !Other->InfoPanel || Other->ArmorDockOrder == INDEX_NONE
+            || Other->InfoPanel->GetVisibility() == ESlateVisibility::Collapsed
             || Other->ArmorDockOrder >= Armor->ArmorDockOrder) continue;
         Position.Y += Other->InfoPanel->GetDesiredSize().Y
             + FMath::Max(0.0f, ArmorDockRowGap) / Scale;
@@ -763,6 +824,7 @@ void UTerTargetInfoWidget::UpdateHealthDocking(const FGeometry& Geometry, float 
     for (const UTerTargetInfoWidget* Armor : ArmorWidgets)
     {
         if (!IsValid(Armor) || !Armor->InfoPanel
+            || Armor->InfoPanel->GetVisibility() == ESlateVisibility::Collapsed
             || Armor->ArmorDockPhase == EArmorDockPhase::Leader) continue;
         Goal += Armor->InfoPanel->GetDesiredSize().Y;
         ++Count;
@@ -1736,121 +1798,6 @@ void UTerTargetInfoWidget::UpdateMarker(float DeltaTime)
     }
 }
 
-FVector2D UTerTargetInfoWidget::GetMarkerPerimeterPoint(double Distance) const
-{
-    const FVector2D Size = ScreenBounds.GetSize();
-    const double Perimeter = 2.0 * (Size.X + Size.Y);
-    if (Perimeter <= UE_SMALL_NUMBER) return ScreenBounds.Min;
-    Distance = FMath::Fmod(Distance, Perimeter);
-    if (Distance < 0.0) Distance += Perimeter;
-    if (Distance <= Size.X) return ScreenBounds.Min + FVector2D(Distance, 0.0);
-    Distance -= Size.X;
-    if (Distance <= Size.Y) return FVector2D(ScreenBounds.Max.X, ScreenBounds.Min.Y + Distance);
-    Distance -= Size.Y;
-    if (Distance <= Size.X) return ScreenBounds.Max - FVector2D(Distance, 0.0);
-    return FVector2D(ScreenBounds.Min.X, ScreenBounds.Max.Y - (Distance - Size.X));
-}
-
-void UTerTargetInfoWidget::PaintCornerScan(const FGeometry& Geometry,
-    FSlateWindowElementList& OutDrawElements, int32 LayerId, const FLinearColor& Tint) const
-{
-    if (MarkerPhase == ETerTargetMarkerPhase::Settled) return;
-    const float Scale = FMath::Max(Geometry.Scale, UE_SMALL_NUMBER);
-    const FVector2D Size = ScreenBounds.GetSize();
-    if (Size.X <= 0.0 || Size.Y <= 0.0) return;
-    const double Length = FMath::Min(FMath::Max(0.0f, CornerScan.CornerLength) / Scale,
-        FMath::Min(Size.X, Size.Y) * 0.5);
-    const double DotSize = FMath::Max(0.0f, CornerScan.DotSize) / Scale;
-    FLinearColor Color = MarkerColor;
-    if (MarkerMID) MarkerMID->GetVectorParameterValue(FMaterialParameterInfo(TEXT("MarkerColor")),
-        Color);
-    Color *= Tint;
-    const float GrowthTime = ScanElapsed - FMath::Max(0.0f, CornerScan.DotDuration);
-    const float GrowDuration = FMath::Max(0.01f, CornerScan.GrowDuration);
-    const float Growth = EvaluateScanProgress(CornerScan.GrowthCurve,
-        GrowthTime / GrowDuration, true);
-    const float DotTime = FMath::Clamp(ScanElapsed
-        / FMath::Max(UE_SMALL_NUMBER, CornerScan.DotDuration), 0.0f, 1.0f);
-    const float DotOpacity = CornerScan.DotOpacityCurve
-        ? FMath::Clamp(CornerScan.DotOpacityCurve->GetFloatValue(DotTime), 0.0f, 1.0f) : 1.0f;
-    const float EraseStart = GetScanEraseStartTime();
-    const double Perimeter = 2.0 * (Size.X + Size.Y);
-    const double Corners[] = { 0.0, Size.X, Size.X + Size.Y, 2.0 * Size.X + Size.Y };
-    const float Staggers[] = { 0.0f, 0.65f, 0.25f, 1.0f };
-    const FSlateBrush* Brush = FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
-    for (int32 Index = 0; Index < 4; ++Index)
-    {
-        if (GrowthTime < 0.0f)
-        {
-            FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
-                Geometry.ToPaintGeometry(FVector2D(DotSize), FSlateLayoutTransform(
-                    GetMarkerPerimeterPoint(Corners[Index]) - FVector2D(DotSize * 0.5))),
-                Brush, ESlateDrawEffect::None, Color * FLinearColor(1, 1, 1, DotOpacity));
-            continue;
-        }
-        // 모서리별 시간차를 두고 둘레를 시계방향으로 따라가며 선 길이를 줄인다.
-        const float Erase = EvaluateScanProgress(CornerScan.EraseCurve,
-            (ScanElapsed - EraseStart
-            - FMath::Max(0.0f, CornerScan.EraseStagger) * Staggers[Index])
-            / FMath::Max(0.01f, CornerScan.EraseDuration));
-        if (Erase >= 1.0f) continue;
-        const double Start = Corners[Index] - Length * Growth + Erase * Length * 3.0;
-        const double End = Start + 2.0 * Length * Growth * (1.0 - Erase);
-        TArray<FVector2D> Points;
-        Points.Add(GetMarkerPerimeterPoint(Start));
-        for (int32 Cycle = -1; Cycle <= 1; ++Cycle)
-        {
-            for (double Corner : Corners)
-            {
-                const double Boundary = Corner + Cycle * Perimeter;
-                if (Boundary > Start && Boundary < End)
-                    Points.Add(GetMarkerPerimeterPoint(Boundary));
-            }
-        }
-        Points.Add(GetMarkerPerimeterPoint(End));
-        FSlateDrawElement::MakeLines(OutDrawElements, LayerId, Geometry.ToPaintGeometry(),
-            Points, ESlateDrawEffect::None, Color, true, GetLineThickness() / Scale);
-    }
-    const float ExpandDuration = GetScanInnerExpandDuration();
-    float Expand = ExpandDuration > 0.0f
-        ? EvaluateScanProgress(CornerScan.InnerExpansionCurve,
-            GrowthTime / ExpandDuration, true) : 1.0f;
-    if (GrowthTime < 0.0f) Expand = 0.0f;
-    const float BlinkTime = GrowthTime - ExpandDuration;
-    const float BlinkDuration = FMath::Max(0.0f, CornerScan.InnerBlinkDuration);
-    const float FadeDuration = FMath::Max(0.0f, CornerScan.InnerFadeDuration);
-    float Alpha = 1.0f;
-    if (BlinkTime >= BlinkDuration)
-        Alpha = FadeDuration > 0.0f
-            ? 1.0f - EvaluateScanProgress(CornerScan.InnerFadeCurve,
-                (BlinkTime - BlinkDuration) / FadeDuration) : 0.0f;
-    else if (BlinkTime >= 0.0f)
-    {
-        Alpha = CornerScan.InnerBlinkCurve
-            ? FMath::Clamp(CornerScan.InnerBlinkCurve->GetFloatValue(
-                BlinkTime / FMath::Max(UE_SMALL_NUMBER, BlinkDuration)), 0.0f, 1.0f)
-            : FMath::Fmod(BlinkTime, FMath::Max(0.01f, CornerScan.BlinkInterval))
-                < FMath::Max(0.01f, CornerScan.BlinkInterval) * 0.5f ? 1.0f : 0.0f;
-    }
-    if (GrowthTime < 0.0f) Alpha *= DotOpacity;
-    if (Alpha <= 0.0f) return;
-    Color.A *= Alpha;
-    // 반경의 상한을 두지 않아 내부 점이 외부 사각형 밖까지 확장될 수 있다.
-    const FVector2D Extent = Size * 0.5
-        * FMath::Lerp(FMath::Max(0.0f, CornerScan.InnerStartRatio),
-            FMath::Max(0.0f, CornerScan.InnerEndRatio), Expand);
-    const FVector2D Center = ScreenBounds.GetCenter();
-    const FVector2D Dots[] = { FVector2D(0.0, -Extent.Y), FVector2D(Extent.X, 0.0),
-        FVector2D(0.0, Extent.Y), FVector2D(-Extent.X, 0.0) };
-    for (const FVector2D& Offset : Dots)
-    {
-        FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
-            Geometry.ToPaintGeometry(FVector2D(DotSize),
-                FSlateLayoutTransform(Center + Offset - FVector2D(DotSize * 0.5))),
-            Brush, ESlateDrawEffect::None, Color);
-    }
-}
-
 void UTerTargetInfoWidget::UpdateInfoReveal(float DeltaTime)
 {
     UpdateInfoBorder(DeltaTime);
@@ -2565,7 +2512,7 @@ void UTerTargetInfoWidget::UpdateTextReveal(float DeltaTime)
 
 float UTerTargetInfoWidget::GetLineThickness() const
 {
-    return FMath::Max(0.1f, MarkerThickness);
+    return FMath::Max(0.01f, MarkerThickness);
 }
 
 float UTerTargetInfoWidget::GetBlinkPulse(float Progress)

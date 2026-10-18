@@ -10,6 +10,8 @@ class UTerTargetInfoViewModel;
 class UTerArmorInfoWidget;
 class UProgressBar;
 class UTextBlock;
+class UImage;
+class UTerTargetCornerScanWidget;
 class UInputAction;
 class UEnhancedInputComponent;
 class UMaterialInterface;
@@ -392,6 +394,17 @@ public:
         meta = (DisplayName = "Leader Material", ToolTip = "이 WBP 전용 리드라인 머티리얼입니다."))
     TObjectPtr<UMaterialInterface> LeaderMaterial;
 
+    // --- 코너스캔 내부 배경에 사용할 UI 머티리얼/인스턴스. 지정 시 전용 마커 위젯의 배경을 덮어쓴다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = SetBackgroundMaterial,
+        Category = "Target Info|Appearance|Materials",
+        meta = (DisplayName = "Background Material"))
+    TObjectPtr<UMaterialInterface> BackgroundMaterial;
+
+    // --- 코너스캔 배경을 안쪽으로 줄일 좌/상/우/하 여백(px). 코너와 점에는 적용하지 않는다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Materials",
+        meta = (DisplayName = "Background Padding", ClampMin = "0"))
+    FMargin BackgroundPadding = FMargin(0.0f);
+
     // --- 최초 패널 연결 가장자리의 선 그리기 시간(초). 리드라인 블링크 후 시작합니다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Panel Reveal",
         meta = (ClampMin = "0",
@@ -422,9 +435,10 @@ public:
             ToolTip = "리드라인이 없을 때 패널 가장자리 선에 사용할 색상. 마커/리드라인 색은 머티리얼에서 설정합니다."))
     FLinearColor MarkerColor = FLinearColor(0.1f, 0.8f, 1.0f);
 
-    // --- 마커 및 리드라인의 공통 두께(px). DPI를 반영합니다.
+    // --- 마커 및 리드라인의 공통 두께(px). 1px 미만은 커버리지로 더 얇게 표시합니다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Style",
-        meta = (ClampMin = "0.1", DisplayName = "Line Thickness"))
+        meta = (ClampMin = "0.01", UIMin = "0.01", DisplayName = "Line Thickness",
+            ToolTip = "마커와 리드라인의 두께(px). 최소 0.01. 1 미만은 픽셀 커버리지를 줄여 얇게 표시합니다."))
     float MarkerThickness = 2.0f;
 
     // --- 락온 시작 시 문자를 복호화하는 시간(초). 작을수록 빠르고 0이면 즉시 복원한다.
@@ -741,6 +755,18 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Target Info|Appearance|Materials")
     void SetWidgetMaterials(UMaterialInterface* Marker, UMaterialInterface* Leader);
 
+    // --- 배경 머티리얼을 변경한다. nullptr이면 연결된 Image의 리소스를 비운다.
+    UFUNCTION(BlueprintCallable, Category = "Target Info|Appearance|Materials")
+    void SetBackgroundMaterial(UMaterialInterface* Material);
+
+    // --- Designer의 배경 Image를 연결한다. 부모·슬롯·크기·순서·가시성은 변경하지 않는다.
+    UFUNCTION(BlueprintCallable, Category = "Target Info|Bindings")
+    void BindBackgroundImage(UImage* Image);
+
+    // --- BP Overlay에 배치한 전용 코너스캔 View를 연결한다. 레이아웃은 BP가 관리한다.
+    UFUNCTION(BlueprintCallable, Category = "Target Info|Bindings")
+    void BindCornerScanMarker(UTerTargetCornerScanWidget* Marker);
+
     UFUNCTION(BlueprintPure, Category = "Target Info|Target|Bounds")
     bool GetTargetScreenBounds(FVector2D& Min, FVector2D& Max) const;
 
@@ -799,6 +825,7 @@ public:
         UMaterialInterface* ArmorMarker, UMaterialInterface* ArmorLeader);
 
 protected:
+    virtual void NativePreConstruct() override;
     // --- 함수 --------------------------------------------------------------------------------------
     // Widget 생명주기
     virtual void NativeConstruct() override;
@@ -810,6 +837,13 @@ protected:
 
     // --- 속성 --------------------------------------------------------------------------------------
     // WBP 컨트롤 바인딩
+    // --- Designer에서 같은 이름의 Image를 배치하면 자동 연결한다. 다른 이름은 BindBackgroundImage로 연결한다.
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Target Info|Bindings")
+    TObjectPtr<UImage> BackgroundImage;
+
+    // --- 같은 이름의 전용 위젯을 Designer에 배치하면 자동 연결한다.
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Target Info|Bindings")
+    TObjectPtr<UTerTargetCornerScanWidget> CornerScanMarker;
     // --- 전체 화면 Canvas/Overlay의 직접 자식 정보 컨테이너. 없으면 InfoContent를 사용합니다.
     UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional,
             DisplayName = "Info Panel",
@@ -881,6 +915,7 @@ private:
     friend class FTerTargetPresentationTest;
     friend class FTerLockOnEntryTest;
     friend class FTerTargetArmorDockingTest;
+    friend class FTerArmorSignalLossTest;
 
     // --- 함수 --------------------------------------------------------------------------------------
     // Target / Armor 정보 갱신
@@ -977,9 +1012,7 @@ private:
     bool IsLeaderReady() const;
     // --- 진행 커브를 0~1로 제한하고 시작/종료 값을 보장한다. 점멸 커브는 별도로 평가한다.
     static float EvaluateScanProgress(const UCurveFloat* Curve, float Time, bool bEaseOut = false);
-    void PaintCornerScan(const FGeometry& Geometry, FSlateWindowElementList& OutDrawElements,
-        int32 LayerId, const FLinearColor& Tint) const;
-    FVector2D GetMarkerPerimeterPoint(double Distance) const;
+    void UpdateCornerScanMarker(const FGeometry& Geometry);
     // --- 선→박스→내용의 최초 패널 연출을 진행한다.
     void UpdateInfoReveal(float DeltaTime);
     // --- 최소 두께를 반영한 공통 선 두께를 반환한다.
@@ -1010,7 +1043,7 @@ private:
     void UpdateTextReveal(float DeltaTime);
     void ResetTextReveal();
     // --- 타겟·아머 각각의 현재 연출에 맞는 복호화 시간을 선택한다.
-    float GetTextRevealDuration(bool bScanInfo = false) const;
+    virtual float GetTextRevealDuration(bool bScanInfo = false) const;
     // --- 행의 시작 지연을 원문 갱신과 매 프레임 복원에서 동일하게 적용한다.
     float GetTextRowDelay(const FTerTargetTextLine& Line) const;
     static FText MakeShieldSummary(const UTerTargetInfoViewModel* Target);

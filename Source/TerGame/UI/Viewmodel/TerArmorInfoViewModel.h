@@ -55,6 +55,10 @@ public:
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Armor|Shield")
     TArray<TObjectPtr<UTerArmorShieldViewModel>> Shields;
 
+    // --- 모든 종류의 남은 쉴드가 0인 상태. 디졸브 중인 깨진 아이콘은 남은 쉴드로 세지 않는다.
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Armor|Shield")
+    bool bDepleted = false;
+
     // --- 함수 --------------------------------------------------------------------------------------
     // --- 초기 엔트리 상태를 표시하고 R3 실시간 비교 갱신의 기준을 만든다.
     void Initialize(UTerTargetInfoViewModel* Target,
