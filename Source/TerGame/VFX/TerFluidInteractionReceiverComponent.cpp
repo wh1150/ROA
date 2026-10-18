@@ -1,5 +1,6 @@
 #include "VFX/TerFluidInteractionReceiverComponent.h"
 #include "VFX/TerFluidInteractionProfile.h"
+#include "VFX/TerFluidTrailPath.h"
 #include "VFX/TerFluidInteractionSubsystem.h"
 #include "Engine/World.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -179,18 +180,68 @@ void UTerFluidInteractionReceiverComponent::UpdateTrailMasks()
 	for (const auto& I : Trails)
 	{
 		const auto& P = *I.Profile;
-		const float Radius = FMath::Max(P.Radius, 10.f) * I.Transform.GetScale3D().GetAbsMax();
+		const float Radius = I.AuthoredPath ? I.StartRadius : FMath::Max(P.Radius, 10.f) * I.Transform.GetScale3D().GetAbsMax();
 		const float Recovery = FMath::Clamp((I.Age - FMath::Max(P.ExpansionTime, .05f) - FMath::Max(P.HoldTime, 0.f)) / FMath::Max(P.RecoveryTime, .1f), 0.f, 1.f);
 		const FVector End = I.Transform.GetLocation();
 		Material->SetVectorParameterValue(*FString::Printf(TEXT("TerTrailStartRadius%d"), Slot), FLinearColor(I.TrailStart.X, I.TrailStart.Y, I.TrailStart.Z, Radius));
 		Material->SetVectorParameterValue(*FString::Printf(TEXT("TerTrailEndEdge%d"), Slot), FLinearColor(End.X, End.Y, End.Z, FMath::Min(P.EdgeWidth * I.Transform.GetScale3D().GetAbsMax(), Radius * .5f)));
-		Material->SetVectorParameterValue(*FString::Printf(TEXT("TerTrailSettings%d"), Slot), FLinearColor(FMath::Clamp(P.TrailTipRadiusRatio, .05f, 1.f), P.GetRecovery(Recovery), FMath::Clamp(P.SourceSuppression, 0.f, 1.f) * (1.f - FMath::SmoothStep(.85f, 1.f, Recovery)), 0));
+		const float Ratio = I.AuthoredPath ? I.EndRadius / FMath::Max(Radius, 1.f) : FMath::Clamp(P.TrailTipRadiusRatio, .05f, 1.f);
+		const float Strength = I.AuthoredPath ? I.AuthoredPath->GetSegmentStrength(I.PathSegment, Recovery) : 1.f - FMath::SmoothStep(.85f, 1.f, Recovery);
+		Material->SetVectorParameterValue(*FString::Printf(TEXT("TerTrailSettings%d"), Slot), FLinearColor(Ratio, I.AuthoredPath ? 0.f : P.GetRecovery(Recovery), FMath::Clamp(P.SourceSuppression, 0.f, 1.f) * Strength, I.AuthoredPath ? 1.f : 0.f));
 		++Slot;
 	}
 	for (; Slot < MaxTrailSegments; ++Slot)
 	{
 		Material->SetVectorParameterValue(*FString::Printf(TEXT("TerTrailStartRadius%d"), Slot), FLinearColor::Transparent);
 	}
+}
+
+bool UTerFluidInteractionReceiverComponent::UpdateAuthoredTrail(UTerFluidTrailPath* Path, const FTransform& Anchor, float PreviousTime, float Time, float DeltaTime, const TArray<FGuid>& SegmentIds)
+{
+	if (!Path || !Path->IsValidPath() || SegmentIds.Num() != Path->Points.Num() - 1 || DeltaTime <= 0 || !ResolveSimulation()) { return false; }
+	FBox Bounds(ForceInit);
+	float MaxRadius = 0;
+	for (const auto& Point : Path->Points) { Bounds += Anchor.TransformPosition(Point.Position); MaxRadius = FMath::Max(MaxRadius, Point.Radius); }
+	const float Scale = Anchor.GetScale3D().GetAbsMax();
+	if (!Bounds.ExpandBy(MaxRadius * Scale).Intersect(FBox(SimCenter - SimSize * .5, SimCenter + SimSize * .5)) || !BindInput()) { return false; }
+	for (int32 Index = 0; Index < SegmentIds.Num(); ++Index)
+	{
+		const auto& A = Path->Points[Index];
+		const auto& B = Path->Points[Index + 1];
+		if (Time <= A.Time) { break; }
+		const float Progress = FMath::Clamp((Time - A.Time) / (B.Time - A.Time), 0.f, 1.f);
+		const FVector Start = Anchor.TransformPosition(A.Position);
+		const FVector End = Anchor.TransformPosition(FMath::Lerp(A.Position, B.Position, Progress));
+		auto* Existing = Trails.FindByPredicate([&SegmentIds, Index](const auto& I) { return I.InteractionId == SegmentIds[Index]; });
+		if (!Existing && Trails.Num() >= MaxTrailSegments) { continue; }
+		auto& I = Existing ? *Existing : Trails.AddDefaulted_GetRef();
+		I.AuthoredPath = Path;
+		I.Profile = Path->Profile;
+		I.PathSegment = Index;
+		I.TrailStart = Start;
+		I.Transform = FTransform(FQuat::Identity, End, FVector(Scale));
+		I.InteractionId = SegmentIds[Index];
+		I.StartRadius = A.Radius * Scale;
+		I.EndRadius = FMath::Lerp(A.Radius, B.Radius, Progress) * Scale;
+		I.Age = FMath::Max(Path->Profile->ExpansionTime, .05f);
+		// Only the advancing front injects velocity; old cleared segments stay fixed.
+		if (Time <= PreviousTime || PreviousTime >= B.Time) { continue; }
+		const float PreviousProgress = FMath::Clamp((PreviousTime - A.Time) / (B.Time - A.Time), 0.f, 1.f);
+		const FVector PreviousEnd = Anchor.TransformPosition(FMath::Lerp(A.Position, B.Position, PreviousProgress));
+		const FVector Tangent = (End - PreviousEnd).GetSafeNormal2D();
+		const FVector Side(-Tangent.Y, Tangent.X, 0);
+		TArray<FVector> Positions, Velocities;
+		for (int32 Step = 0; Step < 3; ++Step) for (int32 S = -1; S <= 1; ++S)
+		{
+			Positions.Add(FMath::Lerp(PreviousEnd, End, Step * .5f) + Side * (S * I.EndRadius * .6f));
+			const FVector Direction = Path->Profile->Flow == ETerFluidFlow::Forward ? Tangent : Tangent * .5f + Side * S;
+			Velocities.Add(Direction.GetSafeNormal() * FMath::Max(Path->Profile->PushSpeed, 0.f));
+		}
+		WriteVelocityPoints(Positions, Velocities, I.EndRadius * .75f, DeltaTime, I.InteractionId);
+	}
+	SetComponentTickEnabled(true);
+	UpdateTrailMasks();
+	return true;
 }
 
 void UTerFluidInteractionReceiverComponent::RenderSourceMask()

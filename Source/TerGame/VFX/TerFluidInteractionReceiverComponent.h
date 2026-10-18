@@ -12,6 +12,7 @@ class UMaterialInstanceDynamic;
 class UTexture;
 class UTextureRenderTarget2D;
 class USkeletalMeshComponent;
+class UTerFluidTrailPath;
 
 USTRUCT()
 struct FTerFluidInteractionInstance
@@ -24,6 +25,10 @@ struct FTerFluidInteractionInstance
 	FVector TrailStart = FVector::ZeroVector;
 	TWeakObjectPtr<USkeletalMeshComponent> TrailMesh;
 	FName TrailSocket;
+	UPROPERTY() TObjectPtr<UTerFluidTrailPath> AuthoredPath;
+	int32 PathSegment = INDEX_NONE;
+	float StartRadius = 0;
+	float EndRadius = 0;
 };
 
 /** Sole owner of source masking for one stationary XY NinjaLive simulation. */
@@ -42,6 +47,7 @@ public:
 	bool CanAffect(UTerFluidInteractionProfile* Profile, const FTransform& WorldTransform);
 	bool TriggerRegisteredInteraction(UTerFluidInteractionProfile* Profile, FTransform WorldTransform, const FGuid& InteractionId);
 	bool AddTrailSegment(UTerFluidInteractionProfile* Profile, FVector Start, FVector End, float Scale, float DeltaTime, const FGuid& SegmentId, USkeletalMeshComponent* Mesh, FName SocketName);
+	bool UpdateAuthoredTrail(UTerFluidTrailPath* Path, const FTransform& Anchor, float PreviousTime, float Time, float DeltaTime, const TArray<FGuid>& SegmentIds);
 	UFUNCTION(BlueprintCallable, Category="FluidNinja") void StopInteractions();
 	UFUNCTION(BlueprintPure, Category="FluidNinja") int32 GetActiveInteractionCount() const { return Active.Num(); }
 	UFUNCTION(BlueprintPure, Category="FluidNinja") int32 GetActiveTrailSegmentCount() const { return Trails.Num(); }

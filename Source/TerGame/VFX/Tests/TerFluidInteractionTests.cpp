@@ -8,6 +8,8 @@
 #include "NiagaraDataChannelAsset.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
+#include "VFX/TerFluidTrailPath.h"
+#include "Animation/AnimMontage.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerFluidRecoveryTest, "Ter.VFX.FluidInteraction.Recovery", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -75,6 +77,35 @@ bool FTerFluidRegistryTest::RunTest(const FString& Parameters)
 	GEngine->DestroyWorldContext(World);
 	World->GetOutermost()->SetDirtyFlag(false);
 	World->DestroyWorld(false);
+	return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerFluidTrailPathTest, "Ter.VFX.FluidInteraction.AuthoredPath", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerFluidTrailPathTest::RunTest(const FString& Parameters)
+{
+	auto* Path = NewObject<UTerFluidTrailPath>();
+	TestFalse(TEXT("Empty path cannot replace a working trail"), Path->IsValidPath());
+	Path->Montage = NewObject<UAnimMontage>();
+	Path->Profile = NewObject<UTerFluidInteractionProfile>();
+	Path->SocketName = TEXT("hand_l");
+	for (int32 I = 0; I < 3; ++I)
+	{
+		FTerFluidTrailPoint Point;
+		Point.Position = FVector(I * 100, I == 1 ? 100 : 0, 100);
+		Point.Time = I * .5f;
+		Path->Points.Add(Point);
+	}
+	TestTrue(TEXT("A curved, timed path is accepted"), Path->IsValidPath());
+	TestTrue(TEXT("Beginning fills before the end"), Path->GetSegmentStrength(0, .1f) < Path->GetSegmentStrength(1, .1f));
+	Path->bRecoverFromEnd = true;
+	TestTrue(TEXT("Recovery direction is reversible"), Path->GetSegmentStrength(1, .1f) < Path->GetSegmentStrength(0, .1f));
+	TestEqual(TEXT("Every segment starts fully cleared"), Path->GetSegmentStrength(1, 0), 1.f);
+	TestEqual(TEXT("Every segment fully recovers"), Path->GetSegmentStrength(0, 1), 0.f);
+	Path->Points[1].Time = 0;
+	TestFalse(TEXT("Duplicate sample times cannot cause division by zero"), Path->IsValidPath());
+	Path->Points[1].Time = .5f;
+	Path->Points[1].Radius = 0;
+	TestFalse(TEXT("Zero radius is rejected"), Path->IsValidPath());
 	return true;
 }
 #endif
