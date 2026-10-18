@@ -2,7 +2,7 @@
 
 #include "Items/Equipment/TerEquipmentInstance.h"
 
-#include "Items/Equipment/TerEquipmentDefinition.h"
+#include "Items/TerItemInstance.h"
 #include "Items/TerItemDefinition.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "System/TerAssetManager.h"
@@ -48,8 +48,7 @@ bool UTerEquipmentInstance::TryResolveLoadedEquippedAssets(
 
 UTerEquipmentInstance* UTerEquipmentInstance::Create(
 	UTerEquipmentManagerComponent* Outer,
-	const UTerEquipmentDefinition* InEquipmentDefinition,
-	const ETerEquipmentSlot InEquipmentSlot,
+	const FTerEquipmentSlot InEquipmentSlot,
 	const UTerItemDefinition* InSourceItemDefinition,
 	TSubclassOf<ATerPresentationActor> InResolvedPresentationActorClass,
 	UTerItemInstance* InSourceItemInstance)
@@ -60,32 +59,17 @@ UTerEquipmentInstance* UTerEquipmentInstance::Create(
 		return nullptr;
 	}
 
-	if (!IsValid(InEquipmentDefinition))
+	if (!InEquipmentSlot.IsValid() || !IsValid(InSourceItemInstance) ||
+		!IsValid(InSourceItemDefinition) || InSourceItemInstance->GetDefinition() != InSourceItemDefinition)
 	{
-		UE_LOG(LogTer, Error, TEXT("Cannot create EquipmentInstance: EquipmentDefinition is invalid."));
-		return nullptr;
-	}
-
-	if (InEquipmentSlot == ETerEquipmentSlot::None)
-	{
-		UE_LOG(LogTer, Error, TEXT("Cannot create EquipmentInstance for '%s': EquipmentSlot is None."), *GetNameSafe(InEquipmentDefinition));
-		return nullptr;
-	}
-	if (!IsValid(InSourceItemDefinition))
-	{
-		UE_LOG(LogTer, Error, TEXT("Cannot create EquipmentInstance for '%s': SourceItemDefinition is invalid."), *GetNameSafe(InEquipmentDefinition));
-		return nullptr;
-	}
-	if (!InResolvedPresentationActorClass)
-	{
-		UE_LOG(LogTer, Error, TEXT("Cannot create EquipmentInstance for '%s': ResolvedPresentationActorClass is invalid."), *GetNameSafe(InEquipmentDefinition));
+		UE_LOG(LogTer, Error, TEXT("Cannot create EquipmentInstance: slot or source inventory item is invalid."));
 		return nullptr;
 	}
 
 	UTerEquipmentInstance* Instance = NewObject<UTerEquipmentInstance>(Outer);
 	if (!Instance)
 	{
-		UE_LOG(LogTer, Error, TEXT("Cannot create EquipmentInstance for '%s': NewObject failed."), *GetNameSafe(InEquipmentDefinition));
+		UE_LOG(LogTer, Error, TEXT("Cannot create EquipmentInstance for '%s': NewObject failed."), *GetNameSafe(InSourceItemDefinition));
 		return nullptr;
 	}
 
@@ -95,7 +79,6 @@ UTerEquipmentInstance* UTerEquipmentInstance::Create(
 		UE_LOG(LogTer, Error, TEXT("Cannot create EquipmentInstance for '%s': %s"), *GetNameSafe(InSourceItemDefinition), *ResolveError);
 		return nullptr;
 	}
-	Instance->EquipmentDefinition = InEquipmentDefinition;
 	Instance->EquipmentSlotType = InEquipmentSlot;
 	Instance->SourceItemInstance = InSourceItemInstance;
 	Instance->SourceItemDefinition = InSourceItemDefinition;

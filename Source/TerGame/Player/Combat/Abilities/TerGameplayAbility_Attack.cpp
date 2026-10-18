@@ -34,6 +34,7 @@
 #include "Player/Component/TerPlayerDebugComponent.h"
 #endif
 #include "Player/Component/TerWeaponPresentationComponent.h"
+#include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Data/TerCharacterSoundData.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerAttackMessage.h"
@@ -49,42 +50,29 @@
 
 namespace TerGameplayAbilityAttackPrivate
 {
-	ETerEquipmentSlot ResolveEquipmentSlot(const FGameplayTag AttackTag, const UTerAttackMotionData* AttackData)
+	FTerEquipmentSlot ResolveEquipmentSlot(const FGameplayTag AttackTag, const UTerAttackMotionData* AttackData)
 	{
 		const FGameplayTag WeaponTag = AttackData && AttackData->AttackType == ETerAttackType::Burst
 			? AttackData->AttackTag : AttackTag;
 		if (WeaponTag.MatchesTag(TerItemTags::Equipment_Katana))
 		{
-			return ETerEquipmentSlot::Katana;
+			return TerEquipmentSlots::Katana;
 		}
 		if (WeaponTag.MatchesTag(TerItemTags::Equipment_GreatSword))
 		{
-			return ETerEquipmentSlot::GreatSword;
+			return TerEquipmentSlots::GreatSword;
 		}
-		return ETerEquipmentSlot::None;
-	}
-
-	FGameplayTag GetRequiredEquippedTag(const ETerEquipmentSlot EquipmentSlot)
-	{
-		switch (EquipmentSlot)
-		{
-		case ETerEquipmentSlot::Katana:
-			return TerItemTags::Equipment_Equipped_Katana;
-		case ETerEquipmentSlot::GreatSword:
-			return TerItemTags::Equipment_Equipped_GreatSword;
-		default:
-			return FGameplayTag();
-		}
+		return FTerEquipmentSlot();
 	}
 
 	bool SetWeaponPresentationState(
 		AActor* Avatar,
-		const ETerEquipmentSlot EquipmentSlot,
+		const FTerEquipmentSlot EquipmentSlot,
 		const ETerWeaponPresentationState PresentationState,
 		const UTerAttackMotionData* AttackMotion = nullptr,
 		const FName ActionSocketOverride = NAME_None)
 	{
-		if (EquipmentSlot == ETerEquipmentSlot::None)
+		if (!EquipmentSlot.IsValid())
 		{
 			return false;
 		}
@@ -143,8 +131,9 @@ bool UTerGameplayAbility_Attack::CanActivateAbility(const FGameplayAbilitySpecHa
 	{
 		return false;
 	}
-	const FGameplayTag RequiredEquippedTag = TerGameplayAbilityAttackPrivate::GetRequiredEquippedTag(
-		TerGameplayAbilityAttackPrivate::ResolveEquipmentSlot(AttackTag, AttackData));
+	const UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr;
+	const FGameplayTag RequiredEquippedTag = Equipment ? Equipment->GetEquippedTagForSlot(
+		TerGameplayAbilityAttackPrivate::ResolveEquipmentSlot(AttackTag, AttackData)) : FGameplayTag();
 	const UAbilitySystemComponent* AbilitySystem = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;
 	return AttackData && RequiredEquippedTag.IsValid() && AbilitySystem && AbilitySystem->HasMatchingGameplayTag(RequiredEquippedTag)
 		&& Movement && Movement->IsMovingOnGround();
@@ -164,8 +153,8 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	const FTerPlayerSpec* PlayerSpec = PlayerState ? &PlayerState->GetPlayerSpec() : nullptr;
 	const FGameplayTag AttackTag = Combo ? Combo->ResolveAttack(AttackInput) : FGameplayTag();
 	const UTerAttackMotionData* AttackData = PlayerSpec ? PlayerSpec->GetAttackData(AttackTag) : nullptr;
-	const ETerEquipmentSlot EquipmentSlot = TerGameplayAbilityAttackPrivate::ResolveEquipmentSlot(AttackTag, AttackData);
-	if (!Combo || !AttackData || !AttackData->Montage || EquipmentSlot == ETerEquipmentSlot::None ||
+	const FTerEquipmentSlot EquipmentSlot = TerGameplayAbilityAttackPrivate::ResolveEquipmentSlot(AttackTag, AttackData);
+	if (!Combo || !AttackData || !AttackData->Montage || !EquipmentSlot.IsValid() ||
 		!CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
 #if !UE_BUILD_SHIPPING
@@ -173,7 +162,7 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 		{
 			const TCHAR* Reason = !Combo ? TEXT("combo component missing") :
 				!PlayerSpec ? TEXT("player spec missing") : !AttackData ? TEXT("attack data missing") :
-				!AttackData->Montage ? TEXT("montage missing") : EquipmentSlot == ETerEquipmentSlot::None ?
+				!AttackData->Montage ? TEXT("montage missing") : !EquipmentSlot.IsValid() ?
 				TEXT("equipment slot unresolved") : TEXT("ability commit failed");
 			Debug->RecordEvent(FString::Printf(TEXT("Attack failed: %s"), Reason));
 		}
@@ -265,7 +254,7 @@ void UTerGameplayAbility_Attack::PlayAttackMontage()
 	const UTerAttackMotionData* AttackData = ActiveAttackData.Get();
 	AActor* Avatar = GetAvatarActorFromActorInfo();
 	const FGameplayTag AttackTag = ActiveAttackTag;
-	const ETerEquipmentSlot EquipmentSlot = ActiveEquipmentSlot;
+	const FTerEquipmentSlot EquipmentSlot = ActiveEquipmentSlot;
 	if (!IsActive() || !Combo || !AttackData || !AttackData->Montage)
 	{
 		OnMontageCancelled();
@@ -343,7 +332,7 @@ void UTerGameplayAbility_Attack::PlayFollowUpAttack(const UTerAttackMotionData* 
 {
 	UTerComboComponent* Combo = ActiveCombo.Get();
 	UAbilitySystemComponent* AbilitySystem = GetAbilitySystemComponentFromActorInfo();
-	const ETerEquipmentSlot EquipmentSlot = TerGameplayAbilityAttackPrivate::ResolveEquipmentSlot(ActiveAttackTag, AttackData);
+	const FTerEquipmentSlot EquipmentSlot = TerGameplayAbilityAttackPrivate::ResolveEquipmentSlot(ActiveAttackTag, AttackData);
 	const FGameplayTag RequiredEquippedTag = TerGameplayAbilityAttackPrivate::GetRequiredEquippedTag(EquipmentSlot);
 	if (!Combo || !AttackData || AttackData->AttackType != ETerAttackType::Burst || !AttackData->Montage ||
 		!RequiredEquippedTag.IsValid() || !AbilitySystem || !AbilitySystem->HasMatchingGameplayTag(RequiredEquippedTag))
@@ -590,7 +579,7 @@ void UTerGameplayAbility_Attack::OnChargeReleased(float TimeHeld)
 	const bool bCharged = ChargeData && Combo->GetActionState() == TerPlayerTags::State_Action_Charge &&
 		(Combo->IsChargeComplete() || Now - ChargeStartTime >= FMath::Max(0.01f, ChargeData->ChargeDuration));
 	const UTerAttackMotionData* ReleasedAttack = bCharged ? ChargeData->ChargeAttack.Get() : AttackData;
-	const ETerEquipmentSlot EquipmentSlot = TerGameplayAbilityAttackPrivate::ResolveEquipmentSlot(ActiveAttackTag, ReleasedAttack);
+	const FTerEquipmentSlot EquipmentSlot = TerGameplayAbilityAttackPrivate::ResolveEquipmentSlot(ActiveAttackTag, ReleasedAttack);
 	const FGameplayTag RequiredEquippedTag = TerGameplayAbilityAttackPrivate::GetRequiredEquippedTag(EquipmentSlot);
 	const UAbilitySystemComponent* AbilitySystem = GetAbilitySystemComponentFromActorInfo();
 	if (!ReleasedAttack || !ReleasedAttack->Montage || !RequiredEquippedTag.IsValid() ||
@@ -727,7 +716,7 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 		return;
 	}
 
-	const ETerEquipmentSlot EquipmentSlot = ActiveEquipmentSlot;
+	const FTerEquipmentSlot EquipmentSlot = ActiveEquipmentSlot;
 	ClearPoiseMultiplier();
 	EndBurstCharge(false);
 	EndAttackMovement(ActiveMovementWindow.Get());
@@ -746,7 +735,7 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 	NextFollowUpIndex = 0;
 	AttackMontageTask = nullptr;
 	ActiveAttackTag = FGameplayTag();
-	ActiveEquipmentSlot = ETerEquipmentSlot::None;
+	ActiveEquipmentSlot = FTerEquipmentSlot();
 	if (UTerAttackTraceComponent* Trace = ActiveTrace.Get())
 	{
 		Trace->OnTraceHit.RemoveDynamic(this, &ThisClass::HandleAttackTraceHit);

@@ -53,7 +53,7 @@ UTerWeaponPresentationComponent::UTerWeaponPresentationComponent()
 }
 
 bool UTerWeaponPresentationComponent::SetEquipmentVisual(
-	const ETerEquipmentSlot EquipmentSlot,
+	const FTerEquipmentSlot EquipmentSlot,
 	TSubclassOf<ATerPresentationActor> PresentationActorClass,
 	const FName StowedTargetSocketName,
 	const FTransform& StowedTargetTransform,
@@ -62,7 +62,7 @@ bool UTerWeaponPresentationComponent::SetEquipmentVisual(
 	const FTransform& ActionRelativeTransform,
 	const TArray<UTerPresentationTransitionEffect*>& TransitionEffects)
 {
-	if (EquipmentSlot == ETerEquipmentSlot::None || !PresentationActorClass || !GetOwner() || !GetWorld())
+	if (!EquipmentSlot.IsValid() || !PresentationActorClass || !GetOwner() || !GetWorld())
 	{
 		return false;
 	}
@@ -95,7 +95,7 @@ bool UTerWeaponPresentationComponent::SetEquipmentVisual(
 }
 
 bool UTerWeaponPresentationComponent::SetEquipmentSkeletalVisual(
-	const ETerEquipmentSlot EquipmentSlot,
+	const FTerEquipmentSlot EquipmentSlot,
 	USkeletalMesh* PresentationMesh,
 	const FName StowedTargetSocketName,
 	const FTransform& StowedTargetTransform,
@@ -104,7 +104,7 @@ bool UTerWeaponPresentationComponent::SetEquipmentSkeletalVisual(
 	const FTransform& ActionRelativeTransform,
 	const TArray<UTerPresentationTransitionEffect*>& TransitionEffects)
 {
-	if (EquipmentSlot == ETerEquipmentSlot::None || !PresentationMesh || !GetOwner())
+	if (!EquipmentSlot.IsValid() || !PresentationMesh || !GetOwner())
 	{
 		return false;
 	}
@@ -124,7 +124,7 @@ bool UTerWeaponPresentationComponent::SetEquipmentSkeletalVisual(
 		TransitionEffects);
 }
 
-bool UTerWeaponPresentationComponent::ClearEquipmentVisual(const ETerEquipmentSlot EquipmentSlot)
+bool UTerWeaponPresentationComponent::ClearEquipmentVisual(const FTerEquipmentSlot EquipmentSlot)
 {
 	if (!PresentedMeshes.Contains(EquipmentSlot))
 	{
@@ -135,7 +135,7 @@ bool UTerWeaponPresentationComponent::ClearEquipmentVisual(const ETerEquipmentSl
 }
 
 bool UTerWeaponPresentationComponent::SetWeaponPresentationState(
-	const ETerEquipmentSlot EquipmentSlot,
+	const FTerEquipmentSlot EquipmentSlot,
 	const ETerWeaponPresentationState PresentationState,
 	const UTerAttackMotionData* AttackMotion,
 	const FName ActionSocketOverride)
@@ -149,14 +149,14 @@ bool UTerWeaponPresentationComponent::SetWeaponPresentationState(
 }
 
 bool UTerWeaponPresentationComponent::SetWeaponPresentationStateWithAction(
-	const ETerEquipmentSlot EquipmentSlot,
+	const FTerEquipmentSlot EquipmentSlot,
 	const ETerWeaponPresentationState PresentationState,
 	const FName MotionActionSocketName,
 	const FTransform& MotionActionRelativeTransform,
 	const FGameplayTag& ActionTag)
 {
 	if (PresentationState == ETerWeaponPresentationState::Action &&
-		ActionEquipmentSlot != ETerEquipmentSlot::None && ActionEquipmentSlot != EquipmentSlot)
+		ActionEquipmentSlot.IsValid() && ActionEquipmentSlot != EquipmentSlot)
 	{
 		if (!SetWeaponPresentationState(ActionEquipmentSlot, ETerWeaponPresentationState::Stowed))
 		{
@@ -178,7 +178,7 @@ bool UTerWeaponPresentationComponent::SetWeaponPresentationStateWithAction(
 			Entry->ActiveActionRelativeTransform.Equals(ActionRelativeTransform))))
 	{
 		ActionEquipmentSlot = PresentationState == ETerWeaponPresentationState::Action ? EquipmentSlot :
-			(ActionEquipmentSlot == EquipmentSlot ? ETerEquipmentSlot::None : ActionEquipmentSlot);
+			(ActionEquipmentSlot == EquipmentSlot ? FTerEquipmentSlot() : ActionEquipmentSlot);
 		SyncAttackTraceWeaponMesh();
 		return true;
 	}
@@ -205,7 +205,7 @@ bool UTerWeaponPresentationComponent::SetWeaponPresentationStateWithAction(
 	}
 
 	ActionEquipmentSlot = PresentationState == ETerWeaponPresentationState::Action ? EquipmentSlot :
-		(ActionEquipmentSlot == EquipmentSlot ? ETerEquipmentSlot::None : ActionEquipmentSlot);
+		(ActionEquipmentSlot == EquipmentSlot ? FTerEquipmentSlot() : ActionEquipmentSlot);
 	SyncAttackTraceWeaponMesh();
 	if (bStateChanged)
 	{
@@ -220,13 +220,13 @@ bool UTerWeaponPresentationComponent::SetWeaponPresentationStateWithAction(
 	return true;
 }
 
-UMeshComponent* UTerWeaponPresentationComponent::GetPresentedMesh(const ETerEquipmentSlot EquipmentSlot) const
+UMeshComponent* UTerWeaponPresentationComponent::GetPresentedMesh(const FTerEquipmentSlot EquipmentSlot) const
 {
 	const FTerPresentedMeshEntry* Entry = PresentedMeshes.Find(EquipmentSlot);
 	return Entry ? Entry->MeshComponent : nullptr;
 }
 
-ATerPresentationActor* UTerWeaponPresentationComponent::GetPresentedActor(const ETerEquipmentSlot EquipmentSlot) const
+ATerPresentationActor* UTerWeaponPresentationComponent::GetPresentedActor(const FTerEquipmentSlot EquipmentSlot) const
 {
 	const FTerPresentedMeshEntry* Entry = PresentedMeshes.Find(EquipmentSlot);
 	return Entry ? Entry->PresentationActor : nullptr;
@@ -309,7 +309,7 @@ void UTerWeaponPresentationComponent::BeginPlay()
 void UTerWeaponPresentationComponent::HandleWeaponStowMessage(FGameplayTag Channel, const FTerPlayerWeaponStowMessage& Message)
 {
 	// The action keeps its own stow when it ends; by then the weapon is already Stowed and nothing happens.
-	if (Message.Character == GetOwner() && ActionEquipmentSlot != ETerEquipmentSlot::None)
+	if (Message.Character == GetOwner() && ActionEquipmentSlot.IsValid())
 	{
 		SetWeaponPresentationState(ActionEquipmentSlot, ETerWeaponPresentationState::Stowed);
 	}
@@ -318,9 +318,9 @@ void UTerWeaponPresentationComponent::HandleWeaponStowMessage(FGameplayTag Chann
 void UTerWeaponPresentationComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	WeaponStowListener.Unregister();
-	TArray<ETerEquipmentSlot> EquipmentSlots;
+	TArray<FTerEquipmentSlot> EquipmentSlots;
 	PresentedMeshes.GetKeys(EquipmentSlots);
-	for (const ETerEquipmentSlot EquipmentSlot : EquipmentSlots)
+	for (const FTerEquipmentSlot EquipmentSlot : EquipmentSlots)
 	{
 		RemovePresentedMesh(EquipmentSlot);
 	}
@@ -328,7 +328,7 @@ void UTerWeaponPresentationComponent::EndPlay(const EEndPlayReason::Type EndPlay
 }
 
 void UTerWeaponPresentationComponent::ReceiveWeaponPresentationStateChanged_Implementation(
-	const ETerEquipmentSlot EquipmentSlot,
+	const FTerEquipmentSlot EquipmentSlot,
 	const ETerWeaponPresentationState PresentationState)
 {
 	(void)PresentationState;
@@ -341,7 +341,7 @@ void UTerWeaponPresentationComponent::ReceiveWeaponPresentationStateChanged_Impl
 }
 
 bool UTerWeaponPresentationComponent::InitializePresentedMesh(
-	const ETerEquipmentSlot EquipmentSlot,
+	const FTerEquipmentSlot EquipmentSlot,
 	UMeshComponent* MeshComponent,
 	const FName StowedTargetSocketName,
 	const FTransform& StowedTargetTransform,
@@ -715,7 +715,7 @@ float UTerWeaponPresentationComponent::GetRealVisibility(const FTerPresentedMesh
 void UTerWeaponPresentationComponent::HandleFollowTeleported(
 	const FTransform& FromTransform,
 	const FTransform& ToTransform,
-	const ETerEquipmentSlot EquipmentSlot)
+	const FTerEquipmentSlot EquipmentSlot)
 {
 	FTerPresentedMeshEntry* Entry = PresentedMeshes.Find(EquipmentSlot);
 	UTerTransformTransitionComponent* TransitionComponent = Entry ? Entry->TransitionComponent.Get() : nullptr;
@@ -725,7 +725,7 @@ void UTerWeaponPresentationComponent::HandleFollowTeleported(
 		return;
 	}
 	UE_LOG(LogTer, Log, TEXT("Weapon presentation on '%s' replays the %s weapon's transition effects after its Stowed jump."),
-		*GetNameSafe(GetOwner()), *UEnum::GetValueAsString(EquipmentSlot));
+		*GetNameSafe(GetOwner()), *EquipmentSlot.ToString());
 
 	// Follow carried the weapon rigidly, so its old pose is its current offset from Follow applied to Follow's old pose.
 	const FTransform PreviousTransitionTransform = TransitionComponent->GetComponentTransform().GetRelativeTransform(ToTransform) * FromTransform;
@@ -860,16 +860,16 @@ void UTerWeaponPresentationComponent::TickComponent(
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-	TArray<ETerEquipmentSlot> EquipmentSlots;
+	TArray<FTerEquipmentSlot> EquipmentSlots;
 	PresentedMeshes.GetKeys(EquipmentSlots);
-	for (const ETerEquipmentSlot EquipmentSlot : EquipmentSlots)
+	for (const FTerEquipmentSlot EquipmentSlot : EquipmentSlots)
 	{
 		TickTransitionEffects(EquipmentSlot, DeltaTime);
 	}
 	UpdateTransitionEffectTick();
 }
 
-void UTerWeaponPresentationComponent::TickTransitionEffects(const ETerEquipmentSlot EquipmentSlot, const float DeltaTime)
+void UTerWeaponPresentationComponent::TickTransitionEffects(const FTerEquipmentSlot EquipmentSlot, const float DeltaTime)
 {
 	// Effect units may run Blueprint code, so every step looks the entry up again instead of holding references.
 	FTerPresentedMeshEntry* Entry = PresentedMeshes.Find(EquipmentSlot);
@@ -992,7 +992,7 @@ void UTerWeaponPresentationComponent::RefreshStowedAnchorMotion(FTerPresentedMes
 void UTerWeaponPresentationComponent::UpdateTransitionEffectTick()
 {
 	bool bEffectsActive = false;
-	for (const TPair<ETerEquipmentSlot, FTerPresentedMeshEntry>& Pair : PresentedMeshes)
+	for (const TPair<FTerEquipmentSlot, FTerPresentedMeshEntry>& Pair : PresentedMeshes)
 	{
 		if (!Pair.Value.ActiveRealEffects.IsEmpty() || !Pair.Value.GhostRuns.IsEmpty())
 		{
@@ -1013,11 +1013,11 @@ void UTerWeaponPresentationComponent::SyncAttackTraceWeaponMesh() const
 
 	if (UTerAttackTraceComponent* AttackTraceComponent = Owner->FindComponentByClass<UTerAttackTraceComponent>())
 	{
-		UMeshComponent* ActionMesh = ActionEquipmentSlot != ETerEquipmentSlot::None
+		UMeshComponent* ActionMesh = ActionEquipmentSlot.IsValid()
 			? GetPresentedMesh(ActionEquipmentSlot)
 			: nullptr;
 		AttackTraceComponent->SetWeaponMesh(ActionMesh);
-		for (const TPair<ETerEquipmentSlot, FTerPresentedMeshEntry>& Pair : PresentedMeshes)
+		for (const TPair<FTerEquipmentSlot, FTerPresentedMeshEntry>& Pair : PresentedMeshes)
 		{
 			ATerPresentationActor* Weapon = Pair.Value.PresentationActor;
 			if (UTerWeaponScarComponent* Scar = Weapon ? Weapon->FindComponentByClass<UTerWeaponScarComponent>() : nullptr)
@@ -1028,7 +1028,7 @@ void UTerWeaponPresentationComponent::SyncAttackTraceWeaponMesh() const
 	}
 }
 
-void UTerWeaponPresentationComponent::RemovePresentedMesh(const ETerEquipmentSlot EquipmentSlot)
+void UTerWeaponPresentationComponent::RemovePresentedMesh(const FTerEquipmentSlot EquipmentSlot)
 {
 	if (FTerPresentedMeshEntry* EffectEntry = PresentedMeshes.Find(EquipmentSlot))
 	{
@@ -1051,7 +1051,7 @@ void UTerWeaponPresentationComponent::RemovePresentedMesh(const ETerEquipmentSlo
 			Entry->PresentationState = ETerWeaponPresentationState::Stowed;
 			if (ActionEquipmentSlot == EquipmentSlot)
 			{
-				ActionEquipmentSlot = ETerEquipmentSlot::None;
+				ActionEquipmentSlot = FTerEquipmentSlot();
 			}
 			SyncAttackTraceWeaponMesh();
 			OnWeaponPresentationStateChanged.Broadcast(EquipmentSlot, ETerWeaponPresentationState::Stowed);
@@ -1090,7 +1090,7 @@ void UTerWeaponPresentationComponent::RemovePresentedMesh(const ETerEquipmentSlo
 	}
 	if (!PresentedMeshes.Contains(EquipmentSlot) && ActionEquipmentSlot == EquipmentSlot)
 	{
-		ActionEquipmentSlot = ETerEquipmentSlot::None;
+		ActionEquipmentSlot = FTerEquipmentSlot();
 	}
 	SyncAttackTraceWeaponMesh();
 	UpdateTransitionEffectTick();

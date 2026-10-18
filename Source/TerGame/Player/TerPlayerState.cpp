@@ -8,6 +8,7 @@
 #include "GameplayEffectTypes.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
+#include "Items/Fragment/TerItemFragment_Equippable.h"
 #include "Items/QuickBar/TerQuickBarComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
@@ -68,14 +69,24 @@ void ATerPlayerState::PostInitializeComponents()
 	{
 		const auto GrantAndEquipDefault = [this](const UTerItemDefinition* ItemDefinition)
 		{
-			if (!ItemDefinition || InventoryManagerComponent->AddItemDefinition(ItemDefinition, 1) != 1)
+			if (!ItemDefinition)
+			{
+				return;
+			}
+			const UTerItemFragment_Equippable* Equippable = ItemDefinition->FindFragment<UTerItemFragment_Equippable>();
+			if (!Equippable || !FTerEquipmentSlot::IsValidSlotType(Equippable->SlotType))
+			{
+				UE_LOG(LogTer, Warning, TEXT("Cannot equip default item '%s': a valid Equippable SlotType is required."), *GetNameSafe(ItemDefinition));
+				return;
+			}
+			if (InventoryManagerComponent->AddItemDefinition(ItemDefinition, 1) != 1)
 			{
 				return;
 			}
 			const TArray<UTerItemInstance*> Items = InventoryManagerComponent->GetItemsByDefinition(ItemDefinition);
 			if (!Items.IsEmpty())
 			{
-				EquipmentManagerComponent->EquipItem(Items.Last());
+				EquipmentManagerComponent->EquipItem(Items.Last(), FTerEquipmentSlot(Equippable->SlotType, 0));
 			}
 		};
 		GrantAndEquipDefault(DefaultWeaponItemDefinition);
@@ -126,13 +137,13 @@ void ATerPlayerState::UpdateSaveSectionBundleReady()
 }
 
 void ATerPlayerState::SetAttackPresetForSlot(
-	const ETerEquipmentSlot EquipmentSlot,
+	const FTerEquipmentSlot EquipmentSlot,
 	const UTerAttackMotionPreset* Preset)
 {
 	Spec.SetAttackPresetForSlot(EquipmentSlot, Preset, this);
 }
 
-void ATerPlayerState::ClearAttackPresetForSlot(const ETerEquipmentSlot EquipmentSlot)
+void ATerPlayerState::ClearAttackPresetForSlot(const FTerEquipmentSlot EquipmentSlot)
 {
 	Spec.ClearAttackPresetForSlot(EquipmentSlot, this);
 }

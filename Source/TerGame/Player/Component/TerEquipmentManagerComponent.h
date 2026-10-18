@@ -8,7 +8,6 @@
 #include "Save/TerSaveSectionParticipant.h"
 #include "TerEquipmentManagerComponent.generated.h"
 
-class UTerEquipmentDefinition;
 class UTerEquipmentInstance;
 class UTerItemDefinition;
 class UTerItemInstance;
@@ -20,7 +19,10 @@ struct TERGAME_API FTerEquipmentSaveEntry
 	GENERATED_BODY()
 
 	UPROPERTY()
-	FString Slot;
+	FString SlotType;
+
+	UPROPERTY()
+	int32 SlotIndex = INDEX_NONE;
 
 	UPROPERTY()
 	FString InstanceId;
@@ -42,32 +44,44 @@ class TERGAME_API UTerEquipmentManagerComponent : public UActorComponent, public
 	GENERATED_BODY()
 
 public:
+	UTerEquipmentManagerComponent();
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Equipment")
+	TArray<FTerEquipmentSlotLayout> SlotLayout;
+
+	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
+	bool IsValidSlot(FTerEquipmentSlot EquipmentSlot) const;
+
+	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
+	FGameplayTag GetEquippedTagForSlot(FTerEquipmentSlot EquipmentSlot) const;
+
+#if WITH_EDITOR
+	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+#endif
+
 	/** Loads and equips an ItemInstance owned by this player's InventoryManager. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Equipment")
-	bool EquipItem(UTerItemInstance* ItemInstance);
+	bool EquipItem(UTerItemInstance* ItemInstance, FTerEquipmentSlot EquipmentSlot);
 
-	/** Cancels this item's pending equip or clears it from its committed slot. */
+	/** Clears this item's committed slot or pending equip, also canceling the same item's pending moves to other cells. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Equipment")
-	bool UnequipItem(UTerItemInstance* ItemInstance);
+	bool UnequipItem(UTerItemInstance* ItemInstance, FTerEquipmentSlot EquipmentSlot);
 
-	/** Loads an item's Equipped bundle and commits it only after the new equipment is ready. */
+	/** Inventory removal cancels all requests and clears the actual source slot. */
+	bool RemoveItemEquipment(UTerItemInstance* ItemInstance);
+
+	/** Clears only the specified cell; public requests must pass current layout validation. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Equipment")
-	bool ApplyItemDefinition(const UTerItemDefinition* ItemDefinition);
-
-	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Equipment")
-	bool ClearEquipment(ETerEquipmentSlot EquipmentSlot);
+	bool ClearEquipment(FTerEquipmentSlot EquipmentSlot);
 
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
-	const UTerEquipmentDefinition* GetEquipmentDefinition(ETerEquipmentSlot EquipmentSlot) const;
+	const UTerItemDefinition* GetItemDefinition(FTerEquipmentSlot EquipmentSlot) const;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
-	const UTerItemDefinition* GetItemDefinition(ETerEquipmentSlot EquipmentSlot) const;
+	const UTerEquipmentInstance* GetEquipmentInstance(FTerEquipmentSlot EquipmentSlot) const;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
-	const UTerEquipmentInstance* GetEquipmentInstance(ETerEquipmentSlot EquipmentSlot) const;
-
-	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
-	const UTerItemInstance* GetEquippedItem(ETerEquipmentSlot EquipmentSlot) const;
+	const UTerItemInstance* GetEquippedItem(FTerEquipmentSlot EquipmentSlot) const;
 
 	/** Reapplies all loaded equipment definitions to the current pawn's presentation component. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Equipment")
@@ -81,6 +95,7 @@ private:
 	virtual FName GetSaveSectionName() const override;
 	virtual int32 GetSaveSectionVersion() const override;
 	virtual int32 GetSaveLoadPriority() const override;
+	virtual bool MigrateSaveData(int32 FromVersion, FString& InOutDataJson, FString& OutError) override;
 	virtual bool CaptureSaveData(FString& OutDataJson, FString& OutError) const override;
 	virtual bool CollectSaveAssets(const FString& DataJson, bool bResetToDefault,
 		const FTerSaveAssetCollectionContext& Context, FTerSaveAssetRequests& OutRequests, FString& OutError) const override;
@@ -91,40 +106,43 @@ private:
 
 	struct FPreparedEquipmentEntry
 	{
-		ETerEquipmentSlot EquipmentSlot = ETerEquipmentSlot::None;
+		FTerEquipmentSlot EquipmentSlot = FTerEquipmentSlot();
 		FGuid ItemInstanceId;
 		TObjectPtr<const UTerItemDefinition> ItemDefinition;
 	};
 
-	bool BeginApplyItem(const UTerItemDefinition* ItemDefinition, UTerItemInstance* ItemInstance);
-	void HandleItemDefinitionLoaded(TSharedPtr<FStreamableHandle> LoadHandle, ETerEquipmentSlot EquipmentSlot, uint32 LoadRevision);
-	void HandleItemDefinitionLoadCanceled(TSharedPtr<FStreamableHandle> LoadHandle, ETerEquipmentSlot EquipmentSlot, uint32 LoadRevision);
-	bool CommitLoadedItemDefinition(ETerEquipmentSlot EquipmentSlot, const UTerItemDefinition* ItemDefinition, UTerItemInstance* ItemInstance);
-	bool RemoveCommittedEquipment(ETerEquipmentSlot EquipmentSlot);
-	bool ApplyEquipmentPresentation(ETerEquipmentSlot EquipmentSlot, const UTerEquipmentInstance* EquipmentInstance);
-	void CancelEquipmentLoad(ETerEquipmentSlot EquipmentSlot);
-	void ReleaseCompletedEquipmentLoad(ETerEquipmentSlot EquipmentSlot);
-	void SetEquipmentSlotTag(ETerEquipmentSlot EquipmentSlot, bool bEquipped);
-	bool ResolveEquippedItemForSaveLoad(ETerEquipmentSlot EquipmentSlot, const UTerItemDefinition* ItemDefinition, FString& OutError) const;
+	bool BeginApplyItem(const UTerItemDefinition* ItemDefinition, UTerItemInstance* ItemInstance, FTerEquipmentSlot EquipmentSlot);
+	void HandleItemDefinitionLoaded(TSharedPtr<FStreamableHandle> LoadHandle, FTerEquipmentSlot EquipmentSlot, uint32 LoadRevision);
+	void HandleItemDefinitionLoadCanceled(TSharedPtr<FStreamableHandle> LoadHandle, FTerEquipmentSlot EquipmentSlot, uint32 LoadRevision);
+	bool CommitLoadedItemDefinition(FTerEquipmentSlot EquipmentSlot, const UTerItemDefinition* ItemDefinition, UTerItemInstance* ItemInstance);
+	bool RemoveCommittedEquipment(FTerEquipmentSlot EquipmentSlot);
+	/** Clears an existing cell on authority even when the authored layout has become invalid. */
+	bool ClearEquipmentInternal(FTerEquipmentSlot EquipmentSlot);
+	bool ApplyEquipmentPresentation(FTerEquipmentSlot EquipmentSlot, const UTerEquipmentInstance* EquipmentInstance);
+	void CancelEquipmentLoad(FTerEquipmentSlot EquipmentSlot);
+	void ReleaseCompletedEquipmentLoad(FTerEquipmentSlot EquipmentSlot);
+	void SetEquipmentSlotTag(UTerEquipmentInstance* EquipmentInstance, bool bEquipped);
+	bool ResolveEquippedItemForSaveLoad(FTerEquipmentSlot EquipmentSlot, const UTerItemDefinition* ItemDefinition, FString& OutError) const;
 	void ResetEquipmentForSaveLoad();
-	static FGameplayTag GetEquippedTagForSlot(ETerEquipmentSlot EquipmentSlot);
+	bool ValidateSlotLayout(FString& OutError) const;
+	void CancelPendingItem(UTerItemInstance* ItemInstance);
 
 	class UTerWeaponPresentationComponent* GetCurrentWeaponPresentationComponent() const;
 
 	/** PlayerState-owned equipment committed after its Equipped bundle is ready. */
 	UPROPERTY(Transient)
-	TMap<ETerEquipmentSlot, TObjectPtr<UTerEquipmentInstance>> EquipmentInstances;
+	TMap<FTerEquipmentSlot, TObjectPtr<UTerEquipmentInstance>> EquipmentInstances;
 
 	/** Pending replacements retain the current equipment until their bundle finishes loading successfully. */
 	UPROPERTY(Transient)
-	TMap<ETerEquipmentSlot, TObjectPtr<const UTerItemDefinition>> PendingItemDefinitions;
+	TMap<FTerEquipmentSlot, TObjectPtr<const UTerItemDefinition>> PendingItemDefinitions;
 
-	/** Optional only for the temporary direct-Definition path. */
+	/** Every pending request retains its inventory source. */
 	UPROPERTY(Transient)
-	TMap<ETerEquipmentSlot, TObjectPtr<UTerItemInstance>> PendingItemInstances;
+	TMap<FTerEquipmentSlot, TObjectPtr<UTerItemInstance>> PendingItemInstances;
 
-	TMap<ETerEquipmentSlot, uint32> EquipmentLoadRevisions;
-	TMap<ETerEquipmentSlot, TSharedPtr<FStreamableHandle>> EquipmentLoadHandles;
+	TMap<FTerEquipmentSlot, uint32> EquipmentLoadRevisions;
+	TMap<FTerEquipmentSlot, TSharedPtr<FStreamableHandle>> EquipmentLoadHandles;
 
 	mutable TArray<FPreparedEquipmentEntry> PreparedEquipmentEntries;
 	bool bHasPreparedSaveData = false;

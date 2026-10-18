@@ -50,8 +50,8 @@ EDataValidationResult UTerItemFragment_AnimationData::ValidateFragment(
 		|| Preset->WeakAttack3.MotionData || Preset->WeakAttack4.MotionData;
 	const bool bHasStrongAttacks = Preset->StrongAttack || Preset->BurstAttack1 || Preset->BurstAttack2
 		|| Preset->BurstAttack3 || Preset->BurstAttack4;
-	if ((EquippableFragment->EquipmentSlot == ETerEquipmentSlot::Katana && bHasStrongAttacks)
-		|| (EquippableFragment->EquipmentSlot == ETerEquipmentSlot::GreatSword && bHasWeakAttacks))
+	if ((EquippableFragment->EquipmentSlot == TerEquipmentSlots::Katana && bHasStrongAttacks)
+		|| (EquippableFragment->EquipmentSlot == TerEquipmentSlots::GreatSword && bHasWeakAttacks))
 	{
 		Context.AddError(LOCTEXT("InvalidWeaponAttackSlots",
 			"A Katana preset can only override weak attacks. A GreatSword preset can only override strong and burst attacks."));

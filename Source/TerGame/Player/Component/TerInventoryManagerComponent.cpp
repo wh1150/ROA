@@ -325,7 +325,7 @@ bool UTerInventoryManagerComponent::PrepareItemForRemoval(UTerItemInstance* Item
 	{
 		return ItemInstance && !ItemInstance->IsEquipped();
 	}
-	return EquipmentManager->UnequipItem(ItemInstance);
+	return EquipmentManager->RemoveItemEquipment(ItemInstance);
 }
 
 void UTerInventoryManagerComponent::BroadcastChange(

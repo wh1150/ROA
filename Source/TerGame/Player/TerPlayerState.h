@@ -61,9 +61,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerAttackMotionData* GetAttackData(FGameplayTag AttackTag) const { return Spec.GetAttackData(AttackTag); }
 
-	void SetAttackPresetForSlot(ETerEquipmentSlot EquipmentSlot, const UTerAttackMotionPreset* Preset);
+	void SetAttackPresetForSlot(FTerEquipmentSlot EquipmentSlot, const UTerAttackMotionPreset* Preset);
 
-	void ClearAttackPresetForSlot(ETerEquipmentSlot EquipmentSlot);
+	void ClearAttackPresetForSlot(FTerEquipmentSlot EquipmentSlot);
 
 	void ResetCurrentAttackPreset();
 
