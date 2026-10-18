@@ -1,6 +1,7 @@
 #include "UI/FrontEnd/TerSaveSlotPopupWidget.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Components/ButtonSlot.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -10,6 +11,8 @@
 #include "Save/TerSaveMessages.h"
 #include "Save/TerSaveTags.h"
 #include "UI/FrontEnd/TerConfirmDialogWidget.h"
+#include "UI/Style/TerUISkinWidget.h"
+#include "UI/Style/TerUIStyleSettings.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UI/TerUITagList.h"
@@ -88,22 +91,18 @@ void UTerSaveSlotPopupWidget::RebuildSlots()
 	const UTerSaveGameSubsystem* SaveSubsystem = GetGameInstance() ? GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>() : nullptr;
 	SlotList->ClearChildren();
 	SlotButtons.Reset();
-	FSlateFontInfo Font = PopupTitle->GetFont();
-	Font.Size = 20;
 	for (int32 SlotIndex = 1; SlotIndex <= ManualSlotCount; ++SlotIndex)
 	{
 		FDateTime SavedAt;
 		const bool bHasData = SaveSubsystem && SaveSubsystem->GetManualSlotTimestamp(SlotIndex, SavedAt);
 		UTerSaveSlotButton* Button = WidgetTree->ConstructWidget<UTerSaveSlotButton>();
 		Button->SlotIndex = SlotIndex;
-		Button->SetBackgroundColor(FLinearColor(0.16f, 0.19f, 0.16f, 1.f));
 		Button->OnSlotClicked.AddUniqueDynamic(this, &ThisClass::HandleSlotClicked);
 		Button->SetIsEnabled(bSaveMode || bHasData);
-		UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>();
-		Label->SetFont(Font);
-		Label->SetText(FText::Format(LOCTEXT("SlotLabel", "슬롯 {0}    {1}"), SlotIndex,
-			bHasData ? FText::FromString(FormatLocalTime(SavedAt)) : LOCTEXT("EmptySlot", "비어 있음")));
-		Button->AddChild(Label);
+		// Same list skin as the option rows and popup choices; empty slots in load mode are disabled (muted).
+		UTerUIButtonSkin::Wrap(Button, UTerUIStyleSettings::Get().OptionRowStyle.LoadSynchronous(),
+			FText::Format(LOCTEXT("SlotLabel", "슬롯 {0}    {1}"), SlotIndex,
+				bHasData ? FText::FromString(FormatLocalTime(SavedAt)) : LOCTEXT("EmptySlot", "비어 있음")));
 		UVerticalBoxSlot* ButtonSlot = SlotList->AddChildToVerticalBox(Button);
 		ButtonSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
 		SlotButtons.Add(Button);

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/HitResult.h"
+#include "Player/Combat/Data/TerAttackTypes.h"
 
 class UAbilitySystemComponent;
 
@@ -20,6 +21,7 @@ struct TERGAME_API FTerCombatHitDispatchParams
 	int32 WeakArmorDamage = 0;
 	int32 StrongArmorDamage = 0;
 	int32 SpecialArmorDamage = 0;
+	ETerAttackType AttackType = ETerAttackType::Weak;
 };
 
 /** Builds the shared combat context and routes its transient specs to a damageable target. */

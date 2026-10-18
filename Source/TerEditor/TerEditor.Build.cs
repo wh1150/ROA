@@ -14,6 +14,7 @@ public class TerEditor : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"TerGame",
+			"TerEnemy",
 			"GoogleSheetLoader"
 		});
 
@@ -42,7 +43,10 @@ public class TerEditor : ModuleRules
 			"SequencerCore",
 			"CurveEditor",
 			"MovieScene",
-			"LevelSequence"
+			"MovieSceneTracks",
+			"LevelSequence",
+			"UMG",
+			"UMGEditor"
 		});
 	}
 }

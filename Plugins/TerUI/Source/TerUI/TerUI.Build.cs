@@ -27,7 +27,8 @@ public class TerUI : ModuleRules
 				"EnhancedInput",
 				"InputCore",
 				"Slate",
-				"SlateCore"
+				"SlateCore",
+				"MovieScene"
 			}
 		);
 	}

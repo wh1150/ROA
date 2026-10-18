@@ -30,6 +30,11 @@
 			"Name": "TerDialogueEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "TerEnemy",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
@@ -162,6 +167,10 @@
 		},
 		{
 			"Name": "MovieSceneAnimMixer",
+			"Enabled": true
+		},
+		{
+			"Name": "Locomotor",
 			"Enabled": true
 		},
 		{

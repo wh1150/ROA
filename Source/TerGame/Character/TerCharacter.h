@@ -104,6 +104,7 @@ public:
 	virtual void OnRep_PlayerState() override;
 	//~End of APawn interface
 
+	virtual void BeginPlay() override;
 private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerComboComponent> ComboComponent;

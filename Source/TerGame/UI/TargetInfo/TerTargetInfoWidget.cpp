@@ -6,6 +6,9 @@
 #include "UI/TargetInfo/TerTargetInfoMessages.h"
 #include "UI/TargetInfo/TerTargetInfoTags.h"
 #include "UI/Foundation/TerHUDSurfaceWidget.h"
+#include "UI/Foundation/TerHUDAnimationLibrary.h"
+#include "UI/Subsystem/TerUIManagerSubsystem.h"
+#include "Engine/GameInstance.h"
 
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Blueprint/WidgetTree.h"
@@ -13,7 +16,6 @@
 #include "Components/MeshComponent.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
-#include "CommonTextBlock.h"
 #include "Components/Border.h"
 #include "Components/Image.h"
 #include "Curves/CurveFloat.h"
@@ -35,6 +37,7 @@
 UTerTargetInfoWidget::UTerTargetInfoWidget(const FObjectInitializer& ObjectInitializer)
     : Super(ObjectInitializer)
 {
+    bUseWorldTime = true;
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> DefaultLeaderMaterial(
         TEXT("/Game/Ter/UI/Hud/TargetInfo/Material/M_TargetInfoLeader.M_TargetInfoLeader"));
     LeaderMaterial = DefaultLeaderMaterial.Object;
@@ -42,11 +45,24 @@ UTerTargetInfoWidget::UTerTargetInfoWidget(const FObjectInitializer& ObjectIniti
 
 bool UTerTargetInfoWidget::AddHUDToPlayerScreen(int32 ZOrder)
 {
-    return HUDRoot ? HUDRoot->AddToPlayerScreen(ZOrder) : AddToPlayerScreen(ZOrder);
+    // 레이어 등록만 수행하고 배치와 슬롯 설정은 루트 BP에 맡긴다. 장갑도 동일한 레이어를 사용한다.
+    UUserWidget* Root = HUDRoot ? HUDRoot.Get() : this;
+    Root->SetVisibility(ESlateVisibility::HitTestInvisible);
+    UGameInstance* Instance = GetGameInstance();
+    UTerUIManagerSubsystem* Manager = Instance ? Instance->GetSubsystem<UTerUIManagerSubsystem>() : nullptr;
+    return Manager && Manager->RegisterLayerWidget(GetOwningLocalPlayer(),
+        ParentHUD.IsValid() ? ParentHUD->HUDLayerTag : HUDLayerTag, Root);
 }
 
 void UTerTargetInfoWidget::RemoveFromParent()
 {
+    if (UGameInstance* Instance = GetGameInstance())
+    {
+        if (UTerUIManagerSubsystem* Manager = Instance->GetSubsystem<UTerUIManagerSubsystem>())
+        {
+            Manager->UnregisterLayerWidget(HUDRoot ? HUDRoot.Get() : this);
+        }
+    }
     if (HUDRoot)
     {
         UUserWidget* Root = HUDRoot;
@@ -124,7 +140,9 @@ void UTerTargetInfoWidget::NativeDestruct()
 
 void UTerTargetInfoWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
+    InDeltaTime = UTerHUDAnimationLibrary::GetHUDDeltaSeconds(this);
     Super::NativeTick(MyGeometry, InDeltaTime);
+    if (InDeltaTime <= 0.0f) return;
     if (!ParentHUD.IsValid())
     {
         UpdateToggleAnimation(InDeltaTime);
@@ -593,18 +611,15 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
     }
     Ordered.Sort([](const UTerTargetInfoWidget& A, const UTerTargetInfoWidget& B)
     {
-        const double HeightA = A.TargetWorldBounds.GetCenter().Z;
-        const double HeightB = B.TargetWorldBounds.GetCenter().Z;
-        return HeightA == HeightB ? A.ScreenBounds.GetCenter().X < B.ScreenBounds.GetCenter().X
-            : HeightA > HeightB;
+        // 움직이는 메시의 높이 때문에 패널 회피 우선순위까지 바뀌지 않게 한다.
+        return A.ArmorIndex < B.ArmorIndex;
     });
     TArray<FBox2D> Panels;
     if (InfoPanel && InfoPanel->IsVisible())
     {
         const FVector2D Min = GetInfoPanelPosition(Geometry);
-        // 좌우가 달라도 정보 패널의 높이 구간을 예약하여 겹침을 방지한다.
-        Panels.Add(FBox2D(FVector2D(0.0, Min.Y),
-            FVector2D(Geometry.GetLocalSize().X, Min.Y + InfoPanel->GetDesiredSize().Y)));
+        // 실제 패널 영역만 예약해 반대편 장갑의 높이가 불필요하게 바뀌지 않게 한다.
+        Panels.Add(FBox2D(Min, Min + InfoPanel->GetDesiredSize()));
     }
     for (UTerTargetInfoWidget* Widget : Ordered)
     {
@@ -624,9 +639,7 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
         if (Widget->InfoPanel && Widget->InfoPanel->IsVisible())
         {
             const FVector2D Min = Widget->GetInfoPanelPosition(Geometry);
-            Panels.Add(FBox2D(FVector2D(0.0, Min.Y),
-                FVector2D(Geometry.GetLocalSize().X,
-                    Min.Y + Widget->InfoPanel->GetDesiredSize().Y)));
+            Panels.Add(FBox2D(Min, Min + Widget->InfoPanel->GetDesiredSize()));
         }
     }
 }
@@ -964,7 +977,7 @@ void UTerTargetInfoWidget::UpdateHealthAutoPlacement(const FGeometry& Geometry, 
     }
     bHealthAtScreenTop = false;
     if (ScreenBounds.bIsValid
-        && HealthBarPlacement != ETerTargetHealthPlacement::ScreenTopCenter)
+        && (HealthBarPlacement != ETerTargetHealthPlacement::ScreenTopCenter || IsInfoAttached()))
     {
         const float Scale = FMath::Max(Geometry.Scale, UE_SMALL_NUMBER);
         const FTerTargetInfoPresentation& Settings = GetPresentation();
@@ -990,8 +1003,40 @@ void UTerTargetInfoWidget::UpdateHealthAutoPlacement(const FGeometry& Geometry, 
                 * (FMath::Max(1.0f, DelayedAvoidanceRatio) - 1.0f)
                 + FMath::Max(0.0f, InfoGap) / Scale;
         }
-        // 임시 고정 좌표가 아닌 원래 배치의 높이로 판단해야 내려왔을 때 복귀할 수 있다.
-        bHealthAtScreenTop = PanelTop - HealthDockLift < ViewportSize.Y * 0.15;
+        const FVector2D PanelSize = InfoPanel->GetDesiredSize();
+        double PanelLeft = ScreenBounds.GetCenter().X - PanelSize.X * 0.5;
+        if (bAttached)
+        {
+            PanelLeft = ScreenBounds.GetCenter().X
+                + (ScreenBounds.Min.X - ScreenBounds.GetCenter().X) * MarkerExpansion
+                + FMath::Max(0.0f, Settings.AttachedBorderPadding) / Scale;
+        }
+        else if (HealthBarPlacement == ETerTargetHealthPlacement::LeaderLine)
+        {
+            const double Right = ScreenBounds.Max.X + FMath::Max(0.0f, InfoGap) / Scale;
+            PanelLeft = Right + PanelSize.X <= ViewportSize.X ? Right
+                : ScreenBounds.Min.X - FMath::Max(0.0f, InfoGap) / Scale - PanelSize.X;
+        }
+        // 임시 고정 좌표가 아닌 기본 배치의 패널 전체로 판정해 원래 위치로 복귀할 수 있게 한다.
+        const FVector2D SafeMin(ViewportSize.X * FMath::Clamp(HealthSafeAreaInsets.Left, 0.0f, 0.45f),
+            ViewportSize.Y * FMath::Clamp(HealthSafeAreaInsets.Top, 0.0f, 0.45f));
+        const FVector2D SafeMax(
+            ViewportSize.X * (1.0f - FMath::Clamp(HealthSafeAreaInsets.Right, 0.0f, 0.45f)),
+            ViewportSize.Y * (1.0f - FMath::Clamp(HealthSafeAreaInsets.Bottom, 0.0f, 0.45f)));
+        PanelTop -= HealthDockLift;
+        bHealthAtScreenTop = PanelLeft < SafeMin.X - UE_KINDA_SMALL_NUMBER
+            || PanelLeft + PanelSize.X > SafeMax.X + UE_KINDA_SMALL_NUMBER
+            || PanelTop < SafeMin.Y - UE_KINDA_SMALL_NUMBER
+            || PanelTop + PanelSize.Y > SafeMax.Y + UE_KINDA_SMALL_NUMBER
+            || ScreenBounds.Min.X < -UE_KINDA_SMALL_NUMBER
+            || ScreenBounds.Min.Y < -UE_KINDA_SMALL_NUMBER
+            || ScreenBounds.Max.X > ViewportSize.X + UE_KINDA_SMALL_NUMBER
+            || ScreenBounds.Max.Y > ViewportSize.Y + UE_KINDA_SMALL_NUMBER;
+    }
+    else if (!ScreenBounds.bIsValid)
+    {
+        // 카메라 뒤로 걸쳐 투영에 실패한 경우에도 부착 배치 대신 기존 중앙 상단으로 이동한다.
+        bHealthAtScreenTop = true;
     }
     // 이동 중에 타겟이 내려와도 목적지까지 이동하고, 도착한 뒤 2초를 채워야 복귀한다.
     if (bWasAtScreenTop && HealthTopHoldElapsed < 2.0f) bHealthAtScreenTop = true;
@@ -1004,14 +1049,23 @@ void UTerTargetInfoWidget::UpdateHealthAutoPlacement(const FGeometry& Geometry, 
     if (bHealthAtScreenTop) bHealthReturning = false;
 }
 
+FVector2D UTerTargetInfoWidget::GetHealthScreenTopPosition(const FGeometry& Geometry) const
+{
+    const FVector2D HUDSize = Geometry.GetLocalSize();
+    const FVector2D Size = InfoPanel->GetDesiredSize();
+    return FVector2D(FMath::Clamp((HUDSize.X - Size.X) * 0.5, 0.0,
+        FMath::Max(0.0, HUDSize.X - Size.X)), FMath::Clamp(
+        double(FMath::Max(0.0f, HealthBarTopMargin) / FMath::Max(Geometry.Scale, UE_SMALL_NUMBER)),
+        0.0, FMath::Max(0.0, HUDSize.Y - Size.Y)));
+}
+
 void UTerTargetInfoWidget::UpdateFixedInfoPlacement(const FGeometry& Geometry, float DeltaTime)
 {
     const FVector2D HUDSize = Geometry.GetLocalSize();
     const FVector2D Size = InfoPanel->GetDesiredSize();
     if (HUDSize.IsNearlyZero() || Size.IsNearlyZero()) return;
     const float Scale = FMath::Max(Geometry.Scale, UE_SMALL_NUMBER);
-    FVector2D Position((HUDSize.X - Size.X) * 0.5,
-        FMath::Max(0.0f, HealthBarTopMargin) / Scale);
+    FVector2D Position = GetHealthScreenTopPosition(Geometry);
     if (!bHealthAtScreenTop && HealthBarPlacement == ETerTargetHealthPlacement::AboveTarget)
     {
         if (!ScreenBounds.bIsValid || ScreenBounds.Max.X <= 0.0
@@ -1111,13 +1165,6 @@ void UTerTargetInfoWidget::UpdateInfoPlacement(const FGeometry& Geometry, float 
     const float Gap = FMath::Max(0.0f, InfoGap) / Scale;
     const float PlayerGap = FMath::Max(0.0f, PlayerBoundsGap) / Scale;
     const float PanelGap = FMath::Max(0.0f, WidgetGap) / Scale;
-    if (Parent && Parent->InfoPanel && Parent->InfoPanel->IsVisible())
-    {
-        // 전체 타겟 정보는 아머 패널보다 위쪽에 배치한다.
-        SafeTop = FMath::Max(double(SafeTop),
-            (Parent->InfoPositionRatio * HUDSize).Y + Parent->InfoPanel->GetDesiredSize().Y
-                + PanelGap);
-    }
     if (Parent && PanelSize.Y > SafeBottom - SafeTop) return;
     const auto ScaledBounds = [](const FBox2D& Bounds, double Ratio, double Margin)
     {
@@ -1175,7 +1222,7 @@ void UTerTargetInfoWidget::UpdateInfoPlacement(const FGeometry& Geometry, float 
     {
         if (Parent)
         {
-            // 상단 부위는 위쪽, 하단 부위는 아래쪽 배치를 먼저 시도한다.
+            // 기존 높이에서 좌우 공간을 먼저 찾고, 불가능할 때만 위아래로 이동한다.
             const double PartY = bArmorAbove ? ScreenBounds.Min.Y - Gap - PanelSize.Y
                 : ScreenBounds.Max.Y + Gap;
             TArray<double, TInlineAllocator<5>> Heights = { PartY, Position.Y,
@@ -1185,30 +1232,42 @@ void UTerTargetInfoWidget::UpdateInfoPlacement(const FGeometry& Geometry, float 
                 Heights.Add(Obstacle.Min.Y - PanelSize.Y);
                 Heights.Add(Obstacle.Max.Y);
             }
-            for (int32 SideIndex = 0; SideIndex < 2; ++SideIndex)
+            const bool bPreferredSide = bArmorOnLeft
+                ? Position.X + PanelSize.X <= MonsterBounds.GetCenter().X
+                : Position.X >= MonsterBounds.GetCenter().X;
+            const bool bPreferredHeight = bArmorAbove
+                ? Position.Y + PanelSize.Y * 0.5 <= MonsterBounds.GetCenter().Y
+                : Position.Y + PanelSize.Y * 0.5 >= MonsterBounds.GetCenter().Y;
+            if (bPreferredSide && bPreferredHeight && Position == ClampPosition(Position)
+                && IsPanelClear(Position)) return true;
+            const double StableY = bHasInfoPosition ? Position.Y : PartY;
+            for (int32 HeightPass = 0; HeightPass < 3; ++HeightPass)
             {
-                const bool bLeft = SideIndex == 0 ? bArmorOnLeft : !bArmorOnLeft;
-                const bool bAlreadyOnSide = bLeft
-                    ? Position.X + PanelSize.X <= TargetAvoidBounds.Min.X
-                    : Position.X >= TargetAvoidBounds.Max.X;
-                const double X = bAlreadyOnSide ? Position.X : bLeft
-                    ? TargetAvoidBounds.Min.X - PanelSize.X : TargetAvoidBounds.Max.X;
                 double BestDistance = TNumericLimits<double>::Max();
                 FVector2D Result = Position;
                 bool bFound = false;
-                for (int32 HeightPass = 0; HeightPass < 2 && !bFound; ++HeightPass)
+                for (int32 SideIndex = 0; SideIndex < 2; ++SideIndex)
                 {
+                    const bool bLeft = SideIndex == 0 ? bArmorOnLeft : !bArmorOnLeft;
+                    const bool bAlreadyOnSide = bLeft
+                        ? Position.X + PanelSize.X <= TargetAvoidBounds.Min.X
+                        : Position.X >= TargetAvoidBounds.Max.X;
+                    const double X = bAlreadyOnSide ? Position.X : bLeft
+                        ? TargetAvoidBounds.Min.X - PanelSize.X : TargetAvoidBounds.Max.X;
                     for (double Y : Heights)
                     {
                         const FVector2D Candidate = ClampPosition(FVector2D(X, Y));
                         const bool bOnSide = bLeft
                             ? Candidate.X + PanelSize.X <= TargetAvoidBounds.Min.X
                             : Candidate.X >= TargetAvoidBounds.Max.X;
-                        const bool bPreferredHeight = bArmorAbove
-                            ? Candidate.Y + PanelSize.Y <= ScreenBounds.Min.Y - Gap
-                            : Candidate.Y >= ScreenBounds.Max.Y + Gap;
-                        const double Distance = FMath::Abs(Candidate.Y - PartY);
-                        if (bOnSide && (HeightPass != 0 || bPreferredHeight)
+                        const bool bInPreferredHeight = bArmorAbove
+                            ? Candidate.Y + PanelSize.Y * 0.5 <= MonsterBounds.GetCenter().Y
+                            : Candidate.Y + PanelSize.Y * 0.5 >= MonsterBounds.GetCenter().Y;
+                        const bool bKeepHeight = FMath::IsNearlyEqual(Candidate.Y, StableY, 0.5);
+                        const double Distance = FMath::Abs(Candidate.Y - StableY) * 4.0
+                            + FMath::Abs(Candidate.X - Position.X);
+                        if (bOnSide && (HeightPass > 0 || (SideIndex == 0 && bInPreferredHeight))
+                            && (HeightPass != 1 || bKeepHeight)
                             && IsPanelClear(Candidate) && Distance < BestDistance)
                         {
                             Result = Candidate;
@@ -1447,10 +1506,7 @@ void UTerTargetInfoWidget::UpdateFallbackInfoPlacement(const FGeometry& Geometry
     if (ParentHUD.IsValid() || !GetLockOnTarget() || !InfoPanel || !bTargetInfoEnabled) return;
     const FVector2D Size = Geometry.GetLocalSize();
     if (Size.IsNearlyZero()) return;
-    const FVector2D PanelSize = InfoPanel->GetDesiredSize();
-    const double Gap = FMath::Max(0.0f, InfoGap) / FMath::Max(Geometry.Scale, UE_SMALL_NUMBER);
-    const FVector2D Goal(FMath::Max(0.0, (Size.X - PanelSize.X) * 0.5),
-        FMath::Min(Gap, FMath::Max(0.0, Size.Y - PanelSize.Y)));
+    const FVector2D Goal = GetHealthScreenTopPosition(Geometry);
     const double Alpha = GetInfoFollowAlpha(DeltaTime);
     const FVector2D Position = bHasInfoPosition
         ? FMath::Lerp(InfoPositionRatio * Size, Goal, Alpha) : Goal;
@@ -2333,16 +2389,14 @@ void UTerTargetInfoWidget::UpdateGlyphBlink(FTerTargetTextLine& Line, float Age)
         Line.DisplayText = Display;
         Line.Widget->SetText(FText::FromString(Display));
     }
-    // CommonTextBlock은 스타일/스크롤 래퍼에 따라 캐시된 Slate 위젯이 STextBlock이 아닐 수 있다.
-    // 이 경우 원본을 숨기는 커스텀 글리프 페인트 대신 SetText 기반 복호화를 그대로 표시한다.
-    const bool bCanUseGlyphPaint = !Line.Widget->IsA<UCommonTextBlock>();
-    if (bNeedsGlyphPaint && bCanUseGlyphPaint && !Line.GlyphLayout)
+    // 레이아웃 소유자는 SWidget만 필요하므로 CommonTextBlock의 래퍼에도 동일하게 적용한다.
+    if (bNeedsGlyphPaint && !Line.GlyphLayout)
     {
         Line.GlyphLayout = FSlateTextLayout::Create(Line.Widget->GetCachedWidget().Get(),
             FTextBlockStyle());
     }
-    if (!bNeedsGlyphPaint || !bCanUseGlyphPaint) Line.GlyphLayout.Reset();
-    Line.Widget->SetRenderOpacity(bNeedsGlyphPaint && bCanUseGlyphPaint ? 0.0f : Line.PaintAlpha);
+    if (!bNeedsGlyphPaint) Line.GlyphLayout.Reset();
+    Line.Widget->SetRenderOpacity(bNeedsGlyphPaint ? 0.0f : Line.PaintAlpha);
 }
 
 int32 UTerTargetInfoWidget::PaintGlyphText(const FPaintArgs& Args, const FSlateRect& CullingRect,

@@ -1,29 +1,13 @@
 #pragma once
 
 #include "GameFramework/GameUserSettings.h"
+#include "Scalability.h"
+#include "Subsystems/GameInstanceSubsystem.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "TerGameUserSettings.generated.h"
 
 class USoundClass;
 class USoundMix;
-
-/** Extra chord metadata that Enhanced Input's single-key user profile does not persist. */
-USTRUCT()
-struct FTerInputChordBinding
-{
-	GENERATED_BODY()
-
-	UPROPERTY(Config)
-	FName MappingName;
-	UPROPERTY(Config)
-	int32 MappingSlot = 0;
-	UPROPERTY(Config)
-	bool bGamepad = false;
-	UPROPERTY(Config)
-	FKey BaseKey;
-	UPROPERTY(Config)
-	TArray<FKey> Modifiers;
-};
 
 UENUM(BlueprintType)
 enum class ETerGraphicsMode : uint8
@@ -54,11 +38,11 @@ public:
 	void ApplyAudioSettings(UWorld* World);
 	void ApplyGraphicsMode(ETerGraphicsMode Mode);
 	float GetEffectiveVibrationIntensity() const;
-	const FTerInputChordBinding* FindInputChordBinding(FName MappingName, int32 MappingSlot, bool bGamepad) const;
-	void SetInputChordBinding(FName MappingName, int32 MappingSlot, bool bGamepad, FKey BaseKey, const TArray<FKey>& Modifiers);
-	void RemoveInputChordBinding(FName MappingName, int32 MappingSlot, bool bGamepad);
-	void ClearInputChordBindings();
-	static FKey GetChordPlaceholderKey(bool bGamepad);
+	/**
+	 * Sets the display gamma of every game viewport. GEngine->DisplayGamma is shared with the editor viewports,
+	 * so brightness is a per-viewport override that only the game's own viewport renders with.
+	 */
+	static void ApplyDisplayGamma(float Gamma);
 
 	UPROPERTY(Config, BlueprintReadOnly, Category="Ter|Settings")
 	int32 SettingsVersion = 1;
@@ -66,7 +50,7 @@ public:
 	UPROPERTY(Config, BlueprintReadOnly, Category="Ter|Display")
 	ETerGraphicsMode GraphicsMode = ETerGraphicsMode::High;
 
-	/** Display gamma written to GEngine->DisplayGamma. */
+	/** Display gamma applied to the game viewport (see ApplyDisplayGamma). */
 	UPROPERTY(Config, BlueprintReadOnly, Category="Ter|Display")
 	float Brightness = 2.2f;
 	/** Index into FDisplayMetrics::MonitorInfo. INDEX_NONE keeps the window where the OS placed it. */
@@ -99,8 +83,6 @@ public:
 	bool bVibrationEnabled = true;
 	UPROPERTY(Config, BlueprintReadOnly, Category="Ter|Input")
 	float VibrationIntensity = 1.f;
-	UPROPERTY(Config)
-	TArray<FTerInputChordBinding> InputChordBindings;
 
 	/** Horizontal/vertical camera rotation speed, multiplied with the device sensitivity. */
 	UPROPERTY(Config, BlueprintReadOnly, Category="Ter|Camera")
@@ -125,7 +107,7 @@ public:
 	TSoftObjectPtr<USoundClass> DialogueSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/Ter/Audio/UserSettings/SC_TerDialogue.SC_TerDialogue")));
 };
 
-/** Re-applies saved volumes to each game world's audio device, including after travel. */
+/** Re-applies saved volumes to each game world's audio device and the brightness to its viewport, including after travel. */
 UCLASS()
 class TERGAME_API UTerAudioSettingsSubsystem : public UWorldSubsystem
 {
@@ -133,4 +115,30 @@ class TERGAME_API UTerAudioSettingsSubsystem : public UWorldSubsystem
 public:
 	virtual bool DoesSupportWorldType(EWorldType::Type WorldType) const override;
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+};
+
+/**
+ * Keeps play-in-editor from changing the editor itself. PIE shares scalability and the culture with the editor,
+ * so the editor's quality levels are captured when a PIE game instance starts and restored when it ends, and the
+ * language is previewed through the editor's game localization preview instead of switching (and saving) the
+ * editor culture. Outside the editor these helpers apply settings directly. Brightness never touches the editor
+ * because it is applied per game viewport.
+ */
+UCLASS()
+class TERGAME_API UTerPIESettingsSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+
+	/** Culture the game text uses: the PIE preview culture in the editor, the current culture in a game. */
+	static FString GetGameCulture(const UObject* WorldContextObject);
+	/** Switches the game language; in the editor this only previews game text for the PIE session. */
+	static void ApplyGameCulture(const UObject* WorldContextObject, const FString& Culture);
+
+private:
+	bool bCapturedEditorState = false;
+	Scalability::FQualityLevels EditorQualityLevels;
+	FString PreviewCulture;
 };
