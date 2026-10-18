@@ -65,6 +65,19 @@ namespace TerGameplayAbilityAttackPrivate
 		return FTerEquipmentSlot();
 	}
 
+	FGameplayTag GetRequiredEquippedTag(const FTerEquipmentSlot EquipmentSlot)
+	{
+		if (EquipmentSlot == TerEquipmentSlots::Katana)
+		{
+			return TerItemTags::Equipment_Equipped_Katana;
+		}
+		if (EquipmentSlot == TerEquipmentSlots::GreatSword)
+		{
+			return TerItemTags::Equipment_Equipped_GreatSword;
+		}
+		return FGameplayTag();
+	}
+
 	bool SetWeaponPresentationState(
 		AActor* Avatar,
 		const FTerEquipmentSlot EquipmentSlot,
