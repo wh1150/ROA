@@ -454,7 +454,7 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 		Entry.StowedFromTransform = TransitionComponent->GetComponentTransform();
 	}
 
-	// The weapon leaves from its current parent; a ghost left behind stays attached there.
+	// Drawing keeps the ghost on its previous anchor; stowing leaves it in world space.
 	USceneComponent* PreviousParent = TransitionComponent->GetAttachParent();
 	const FName PreviousSocketName = TransitionComponent->GetAttachSocketName();
 	const FTransform PreviousTransform = Entry.PresentationActor
@@ -567,7 +567,9 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 			Context.ActionSocketName = Entry.ActionSocketName;
 		}
 		const int32 GhostRunsBefore = Entry.GhostRuns.Num();
-		bTransformDriven = StartTransitionEffects(Entry, Context, PreviousTransform, PreviousParent, PreviousSocketName, RealVisibility);
+		bTransformDriven = StartTransitionEffects(Entry, Context, PreviousTransform,
+			bStowing ? nullptr : PreviousParent,
+			bStowing ? NAME_None : PreviousSocketName, RealVisibility);
 		if (bStowing && Entry.GhostRuns.Num() > GhostRunsBefore)
 		{
 			Entry.StowedFromGhost = Entry.GhostRuns.Last().Ghost;
