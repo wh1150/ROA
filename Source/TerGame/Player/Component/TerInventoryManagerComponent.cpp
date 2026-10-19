@@ -112,12 +112,28 @@ int32 UTerInventoryManagerComponent::AddItemDefinition(const UTerItemDefinition*
 
 int32 UTerInventoryManagerComponent::RemoveItemDefinition(const UTerItemDefinition* ItemDefinition, const int32 Quantity)
 {
+	return RemoveItemDefinitionInternal(ItemDefinition, Quantity, false);
+}
+
+int32 UTerInventoryManagerComponent::RemoveGrantedItemForRollback(const UTerItemDefinition* ItemDefinition, const int32 Quantity)
+{
+	return RemoveItemDefinitionInternal(ItemDefinition, Quantity, true);
+}
+
+int32 UTerInventoryManagerComponent::RemoveItemDefinitionInternal(
+	const UTerItemDefinition* ItemDefinition, const int32 Quantity, const bool bIsGrantRollback)
+{
 	if (!CanMutateInventory() || !IsValid(ItemDefinition) || Quantity <= 0)
 	{
 		return 0;
 	}
 
 	int32 QuantityToPrepare = Quantity;
+	if (!bIsGrantRollback && ItemDefinition->IsRemovalBlocked())
+	{
+		UE_LOG(LogTer, Warning, TEXT("Cannot remove inventory item '%s': removal is blocked by the common row."), *GetNameSafe(ItemDefinition));
+		return 0;
+	}
 	for (const FTerInventoryEntry& Entry : InventoryEntries)
 	{
 		if (Entry.ItemInstance && Entry.ItemInstance->GetDefinition() == ItemDefinition)
@@ -180,6 +196,11 @@ int32 UTerInventoryManagerComponent::RemoveItemByIndex(const int32 InventoryInde
 	}
 
 	FTerInventoryEntry& Entry = InventoryEntries[EntryArrayIndex];
+	if (Entry.ItemInstance->GetDefinition()->IsRemovalBlocked())
+	{
+		UE_LOG(LogTer, Warning, TEXT("Cannot remove inventory index %d: removal is blocked by the common row."), InventoryIndex);
+		return 0;
+	}
 	if (!PrepareItemForRemoval(Entry.ItemInstance))
 	{
 		UE_LOG(LogTer, Warning, TEXT("Cannot remove inventory index %d: equipment could not be cleared."), InventoryIndex);
@@ -204,6 +225,11 @@ int32 UTerInventoryManagerComponent::ConsumeItem(UTerItemInstance* ItemInstance,
 {
 	if (!CanMutateInventory() || !IsValid(ItemInstance) || Count <= 0)
 	{
+		return 0;
+	}
+	if (ItemInstance->GetDefinition() && ItemInstance->GetDefinition()->IsRemovalBlocked())
+	{
+		UE_LOG(LogTer, Warning, TEXT("Cannot consume inventory item '%s': removal is blocked by the common row."), *GetNameSafe(ItemInstance));
 		return 0;
 	}
 
@@ -435,7 +461,7 @@ FName UTerInventoryManagerComponent::GetSaveSectionName() const
 
 int32 UTerInventoryManagerComponent::GetSaveSectionVersion() const
 {
-	return 1;
+	return 2;
 }
 
 int32 UTerInventoryManagerComponent::GetSaveLoadPriority() const
@@ -463,6 +489,7 @@ bool UTerInventoryManagerComponent::CaptureSaveData(FString& OutDataJson, FStrin
 		SaveEntry.InstanceId = ItemInstance->GetInstanceId().ToString(EGuidFormats::DigitsWithHyphens);
 		SaveEntry.StackCount = ItemInstance->GetStackCount();
 		SaveEntry.InventoryIndex = Entry.InventoryIndex;
+		SaveEntry.RuntimeState = ItemInstance->GetRuntimeState();
 	}
 	return FTerSaveSectionSerialization::StructToJson(FTerInventorySaveData::StaticStruct(), &SaveData, OutDataJson, OutError);
 }
@@ -485,6 +512,26 @@ bool UTerInventoryManagerComponent::CollectSaveAssets(const FString& DataJson, c
 		OutRequests.RequiredPaths.AddUnique(Path);
 	}
 	return true;
+}
+
+bool UTerInventoryManagerComponent::MigrateSaveData(const int32 FromVersion, FString& InOutDataJson, FString& OutError)
+{
+	if (FromVersion != 1)
+	{
+		OutError = FString::Printf(TEXT("Unsupported Inventory migration from version %d."), FromVersion);
+		return false;
+	}
+	FTerInventorySaveData SaveData;
+	if (!FTerSaveSectionSerialization::JsonToStruct(InOutDataJson, FTerInventorySaveData::StaticStruct(), &SaveData, OutError))
+	{
+		return false;
+	}
+	for (auto& Entry : SaveData.Entries)
+	{
+		// v1 has no runtime state. Creation hooks supply defaults during Prepare.
+		Entry.RuntimeState.Reset();
+	}
+	return FTerSaveSectionSerialization::StructToJson(FTerInventorySaveData::StaticStruct(), &SaveData, InOutDataJson, OutError);
 }
 
 bool UTerInventoryManagerComponent::PrepareSaveData(const FString& DataJson, const bool bResetToDefault, FString& OutError)
@@ -558,6 +605,18 @@ bool UTerInventoryManagerComponent::PrepareSaveData(const FString& DataJson, con
 		}
 
 		InstanceIds.Add(PreparedEntry.InstanceId);
+		UTerItemInstance* StagedInstance = UTerItemInstance::CreateForRestore(
+			this, PreparedEntry.Definition, PreparedEntry.StackCount, PreparedEntry.InstanceId);
+		if (!StagedInstance)
+		{
+			OutError = FString::Printf(TEXT("Entries[%d] could not initialize Fragment RuntimeState."), EntryArrayIndex);
+			return false;
+		}
+		PreparedItemInstances.Add(StagedInstance);
+		if (!StagedInstance->RestoreRuntimeState(SaveEntry.RuntimeState, OutError))
+		{
+			return false;
+		}
 		InventoryIndices.Add(PreparedEntry.InventoryIndex);
 		HighestInventoryIndex = FMath::Max(HighestInventoryIndex, PreparedEntry.InventoryIndex);
 	}
@@ -584,12 +643,15 @@ bool UTerInventoryManagerComponent::ValidatePreparedSaveData(FString& OutError) 
 void UTerInventoryManagerComponent::ApplyPreparedSaveData()
 {
 	check(bHasPreparedSaveData);
+	check(PreparedItemInstances.Num() == PreparedInventoryEntries.Num());
+	// Transactional restoration replaces the snapshot, not a player removal/consumption action.
+	// Removal-blocked items therefore do not prevent restoring a save.
 	InventoryEntries.Reset();
 	NextInventoryIndex = PreparedNextInventoryIndex;
-	for (const FPreparedInventoryEntry& PreparedEntry : PreparedInventoryEntries)
+	for (int32 Index = 0; Index < PreparedInventoryEntries.Num(); ++Index)
 	{
-		UTerItemInstance* ItemInstance = UTerItemInstance::CreateForRestore(this, PreparedEntry.Definition, PreparedEntry.StackCount, PreparedEntry.InstanceId);
-		check(ItemInstance);
+		const FPreparedInventoryEntry& PreparedEntry = PreparedInventoryEntries[Index];
+		UTerItemInstance* ItemInstance = PreparedItemInstances[Index];
 		FTerInventoryEntry& Entry = InventoryEntries.AddDefaulted_GetRef();
 		Entry.InventoryIndex = PreparedEntry.InventoryIndex;
 		Entry.ItemInstance = ItemInstance;
@@ -602,6 +664,7 @@ void UTerInventoryManagerComponent::ApplyPreparedSaveData()
 void UTerInventoryManagerComponent::DiscardPreparedSaveData()
 {
 	PreparedInventoryEntries.Reset();
+	PreparedItemInstances.Reset();
 	PreparedNextInventoryIndex = 0;
 	bHasPreparedSaveData = false;
 }

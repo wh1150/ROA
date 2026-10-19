@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
+#include "Items/TerItemRuntimeState.h"
 #include "TerItemInstance.generated.h"
 
 class UTerItemDefinition;
@@ -30,11 +31,44 @@ public:
 	UFUNCTION(BlueprintPure, Category="Item")
 	bool IsEquipped() const { return bEquipped; }
 
+	template <typename StateType>
+	const StateType* FindRuntimeState() const
+	{
+		for (const auto& State : RuntimeState)
+		{
+			if (State.GetScriptStruct() == StateType::StaticStruct())
+			{
+				return State.template GetPtr<StateType>();
+			}
+		}
+		return nullptr;
+	}
+
+	/** Only existing, Fragment-declared types can be modified; no untyped numeric injection. */
+	template <typename StateType>
+	StateType* FindMutableRuntimeState()
+	{
+		for (auto& State : RuntimeState)
+		{
+			if (State.GetScriptStruct() == StateType::StaticStruct())
+			{
+				return State.template GetMutablePtr<StateType>();
+			}
+		}
+		return nullptr;
+	}
+
+	const TArray<TInstancedStruct<FTerItemRuntimeState>>& GetRuntimeState() const { return RuntimeState; }
+
 private:
 	static UTerItemInstance* CreateForRestore(UObject* Outer, const UTerItemDefinition* Definition, int32 StackCount, const FGuid& InstanceId);
 	bool SetStackCount(int32 NewStackCount);
 	void SetEquipped(bool bInEquipped) { bEquipped = bInEquipped; }
+	bool InitializeRuntimeState();
+	void AddInitialRuntimeState(const TInstancedStruct<FTerItemRuntimeState>& State);
+	bool RestoreRuntimeState(const TArray<TInstancedStruct<FTerItemRuntimeState>>& SavedState, FString& OutError);
 
+	friend class UTerItemFragment;
 	friend class UTerEquipmentManagerComponent;
 	friend class UTerInventoryManagerComponent;
 
@@ -49,4 +83,9 @@ private:
 
 	UPROPERTY(Transient)
 	bool bEquipped = false;
+
+	UPROPERTY()
+	TArray<TInstancedStruct<FTerItemRuntimeState>> RuntimeState;
+
+	bool bInitializingRuntimeState = false;
 };

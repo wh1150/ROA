@@ -40,12 +40,21 @@ public:
 	/** Returns the common table row, or nullptr when the row is missing. */
 	const FTerItemCommonRow* GetCommonData() const;
 
-	/** Returns the table MaxStackCount, or 1 when the common row is missing. */
+	/** Returns 1 for stateful items or missing rows; otherwise the table MaxStackCount. */
 	UFUNCTION(BlueprintPure, Category="Item")
 	int32 GetMaxStackCount() const;
 
 	UFUNCTION(BlueprintPure, Category="Item")
 	int32 GetPrice() const;
+
+	UFUNCTION(BlueprintPure, Category="Item")
+	bool IsSellable() const;
+
+	UFUNCTION(BlueprintPure, Category="Item")
+	bool IsRemovalBlocked() const;
+
+	bool HasRuntimeState() const;
+	bool ValidateRuntimeStateDeclarations(FString& OutError) const;
 
 	UFUNCTION(BlueprintPure, Category="Item")
 	FText GetDisplayName() const { return DisplayNameText; }

@@ -2,6 +2,7 @@
 #include "Items/TerItemInstance.h"
 
 #include "Items/TerItemDefinition.h"
+#include "Items/TerItemFragment.h"
 #include "TerLogChannels.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -42,7 +43,7 @@ UTerItemInstance* UTerItemInstance::Create(UObject* Outer, const UTerItemDefinit
 	Instance->Definition = Definition;
 	Instance->StackCount = StackCount;
 	Instance->InstanceId = FGuid::NewGuid();
-	return Instance;
+	return Instance->InitializeRuntimeState() ? Instance : nullptr;
 }
 
 UTerItemInstance* UTerItemInstance::CreateForRestore(
@@ -57,14 +58,77 @@ UTerItemInstance* UTerItemInstance::CreateForRestore(
 		return nullptr;
 	}
 
-	UTerItemInstance* Instance = Create(Outer, Definition, StackCount);
-	if (!Instance)
+	if (!IsValid(Outer) || !IsValid(Definition) || StackCount < 1 || StackCount > Definition->GetMaxStackCount())
 	{
 		return nullptr;
 	}
 
+	UTerItemInstance* Instance = NewObject<UTerItemInstance>(Outer);
+	Instance->Definition = Definition;
+	Instance->StackCount = StackCount;
 	Instance->InstanceId = InInstanceId;
-	return Instance;
+	return Instance->InitializeRuntimeState() ? Instance : nullptr;
+}
+
+bool UTerItemInstance::InitializeRuntimeState()
+{
+	FString Error;
+	if (!Definition->ValidateRuntimeStateDeclarations(Error))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Cannot initialize ItemInstance: %s"), *Error);
+		return false;
+	}
+	bInitializingRuntimeState = true;
+	int32 ExpectedStateCount = 0;
+	for (const UTerItemFragment* Fragment : Definition->Fragments)
+	{
+		if (Fragment)
+		{
+			ExpectedStateCount += Fragment->InitialRuntimeState.Num();
+			Fragment->OnInstanceCreated(*this);
+		}
+	}
+	bInitializingRuntimeState = false;
+	if (RuntimeState.Num() != ExpectedStateCount)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Item '%s' creation hooks did not initialize all declared RuntimeState types. Call Super::OnInstanceCreated."),
+			*GetNameSafe(Definition));
+		return false;
+	}
+	return true;
+}
+
+void UTerItemInstance::AddInitialRuntimeState(const TInstancedStruct<FTerItemRuntimeState>& State)
+{
+	check(bInitializingRuntimeState);
+	RuntimeState.Add(State);
+}
+
+bool UTerItemInstance::RestoreRuntimeState(
+	const TArray<TInstancedStruct<FTerItemRuntimeState>>& SavedState, FString& OutError)
+{
+	TSet<const UScriptStruct*> SeenTypes;
+	for (const auto& State : SavedState)
+	{
+		const UScriptStruct* Type = State.GetScriptStruct();
+		const int32 Index = RuntimeState.IndexOfByPredicate([Type](const auto& Default) { return Default.GetScriptStruct() == Type; });
+		if (!State.IsValid() || Index == INDEX_NONE || SeenTypes.Contains(Type))
+		{
+			OutError = FString::Printf(TEXT("Item '%s' saved RuntimeState type '%s' is invalid, undeclared or duplicated."),
+				*GetNameSafe(Definition), *GetNameSafe(Type));
+			return false;
+		}
+		SeenTypes.Add(Type);
+	}
+	for (const auto& State : SavedState)
+	{
+		const int32 Index = RuntimeState.IndexOfByPredicate([&State](const auto& Default)
+		{
+			return Default.GetScriptStruct() == State.GetScriptStruct();
+		});
+		RuntimeState[Index] = State;
+	}
+	return true;
 }
 
 bool UTerItemInstance::SetStackCount(const int32 NewStackCount)

@@ -26,13 +26,62 @@ const FTerItemCommonRow* UTerItemDefinition::GetCommonData() const
 int32 UTerItemDefinition::GetMaxStackCount() const
 {
 	const FTerItemCommonRow* CommonData = GetCommonData();
-	return CommonData ? FMath::Max(1, CommonData->MaxStackCount) : 1;
+	return !HasRuntimeState() && CommonData ? FMath::Max(1, CommonData->MaxStackCount) : 1;
 }
 
 int32 UTerItemDefinition::GetPrice() const
 {
 	const FTerItemCommonRow* CommonData = GetCommonData();
 	return CommonData ? FMath::Max(0, CommonData->Price) : 0;
+}
+
+bool UTerItemDefinition::IsSellable() const
+{
+	const FTerItemCommonRow* Row = GetCommonData();
+	return Row && Row->bSellable;
+}
+
+bool UTerItemDefinition::IsRemovalBlocked() const
+{
+	const FTerItemCommonRow* Row = GetCommonData();
+	return Row && Row->bRemovalBlocked;
+}
+
+bool UTerItemDefinition::HasRuntimeState() const
+{
+	for (const UTerItemFragment* Fragment : Fragments)
+	{
+		if (Fragment && !Fragment->InitialRuntimeState.IsEmpty())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool UTerItemDefinition::ValidateRuntimeStateDeclarations(FString& OutError) const
+{
+	TSet<const UScriptStruct*> DeclaredTypes;
+	for (const UTerItemFragment* Fragment : Fragments)
+	{
+		if (!Fragment)
+		{
+			continue;
+		}
+		for (const auto& State : Fragment->InitialRuntimeState)
+		{
+			const UScriptStruct* Type = State.GetScriptStruct();
+			if (!Type || Type == FTerItemRuntimeState::StaticStruct() ||
+				!Type->IsChildOf(FTerItemRuntimeState::StaticStruct()) || DeclaredTypes.Contains(Type))
+			{
+				OutError = FString::Printf(TEXT("Item '%s' declares an invalid or duplicate RuntimeState type '%s'."),
+					*GetName(), *GetNameSafe(Type));
+				return false;
+			}
+			DeclaredTypes.Add(Type);
+		}
+	}
+	return true;
 }
 
 const UTerItemFragment* UTerItemDefinition::FindFragmentByClass(TSubclassOf<UTerItemFragment> FragmentClass) const
@@ -57,6 +106,12 @@ const UTerItemFragment* UTerItemDefinition::FindFragmentByClass(TSubclassOf<UTer
 EDataValidationResult UTerItemDefinition::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
+	FString StateError;
+	if (!ValidateRuntimeStateDeclarations(StateError))
+	{
+		Context.AddError(FText::FromString(StateError));
+		Result = EDataValidationResult::Invalid;
+	}
 
 	if (!ItemCategory.IsValid())
 	{
@@ -86,6 +141,11 @@ EDataValidationResult UTerItemDefinition::IsDataValid(FDataValidationContext& Co
 		if (CommonData->MaxStackCount < 1)
 		{
 			Context.AddError(LOCTEXT("InvalidMaxStackCount", "CommonDataRow MaxStackCount must be at least 1."));
+			Result = EDataValidationResult::Invalid;
+		}
+		if (HasRuntimeState() && CommonData->MaxStackCount != 1)
+		{
+			Context.AddError(LOCTEXT("StateRequiresSingleStack", "Items declaring RuntimeState must have MaxStackCount 1."));
 			Result = EDataValidationResult::Invalid;
 		}
 

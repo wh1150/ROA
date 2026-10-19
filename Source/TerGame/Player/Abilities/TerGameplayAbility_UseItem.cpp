@@ -119,18 +119,17 @@ void UTerGameplayAbility_UseItem::ActivateAbility(
 		FailActivation(TEXT("the requested item stack cannot pay the configured consume count."));
 		return;
 	}
-	if (Consumable->Effects.IsEmpty())
+	if (Definition->IsRemovalBlocked())
 	{
-		FailActivation(TEXT("the consumable has no gameplay effects."));
+		FailActivation(TEXT("consumption is blocked by the common row."));
 		return;
 	}
-	for (const FTerConsumableEffectEntry& EffectEntry : Consumable->Effects)
+	TArray<FTerResolvedConsumableEffect> ResolvedEffects;
+	FString ResolveError;
+	if (!Consumable->ResolveEffects(*Definition, ResolvedEffects, ResolveError))
 	{
-		if (!EffectEntry.EffectClass)
-		{
-			FailActivation(TEXT("the consumable contains an empty gameplay effect class."));
-			return;
-		}
+		FailActivation(*ResolveError);
+		return;
 	}
 	if (!CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
@@ -188,7 +187,7 @@ bool UTerGameplayAbility_UseItem::ApplyConsumable()
 		UE_LOG(LogTer, Warning, TEXT("Ter.Item: Consumable apply failed: active item is no longer in the inventory."));
 		return false;
 	}
-	if (!Consumable || Consumable->Effects.IsEmpty())
+	if (!Consumable)
 	{
 		UE_LOG(LogTer, Warning, TEXT("Ter.Item: Consumable apply failed: fragment or gameplay effect list is unavailable."));
 		return false;
@@ -199,36 +198,18 @@ bool UTerGameplayAbility_UseItem::ApplyConsumable()
 		return false;
 	}
 
-	TArray<FGameplayEffectSpecHandle> EffectSpecs;
-	EffectSpecs.Reserve(Consumable->Effects.Num());
-	for (int32 EffectIndex = 0; EffectIndex < Consumable->Effects.Num(); ++EffectIndex)
+	TArray<FTerResolvedConsumableEffect> ResolvedEffects;
+	FString ResolveError;
+	if (!Consumable->ResolveEffects(*Definition, ResolvedEffects, ResolveError))
 	{
-		const FTerConsumableEffectEntry& EffectEntry = Consumable->Effects[EffectIndex];
-		if (!EffectEntry.EffectClass)
-		{
-			UE_LOG(LogTer, Warning, TEXT("Ter.Item: Consumable apply failed: effect %d has no class."), EffectIndex);
-			return false;
-		}
-
-		const UGameplayEffect* Effect = EffectEntry.EffectClass->GetDefaultObject<UGameplayEffect>();
-		FGameplayTagContainer RequiredTags;
-		bool bUsesNameBasedSetByCaller = false;
-		FTerConsumableEffectEntry::GatherRequiredSetByCallerTags(*Effect, RequiredTags, bUsesNameBasedSetByCaller);
-		if (bUsesNameBasedSetByCaller)
-		{
-			UE_LOG(LogTer, Warning, TEXT("Ter.Item: Consumable apply failed: effect %d (%s) requires a name-based SetByCaller magnitude; item was not consumed."),
-				EffectIndex, *GetNameSafe(EffectEntry.EffectClass.Get()));
-			return false;
-		}
-		for (const FGameplayTag& RequiredTag : RequiredTags)
-		{
-			if (!EffectEntry.SetByCallerMagnitudes.Contains(RequiredTag))
-			{
-				UE_LOG(LogTer, Warning, TEXT("Ter.Item: Consumable apply failed: effect %d (%s) is missing required SetByCaller tag %s; item was not consumed."),
-					EffectIndex, *GetNameSafe(EffectEntry.EffectClass.Get()), *RequiredTag.ToString());
-				return false;
-			}
-		}
+		UE_LOG(LogTer, Warning, TEXT("Ter.Item: Consumable apply failed: %s Item was not consumed."), *ResolveError);
+		return false;
+	}
+	TArray<FGameplayEffectSpecHandle> EffectSpecs;
+	EffectSpecs.Reserve(ResolvedEffects.Num());
+	for (int32 EffectIndex = 0; EffectIndex < ResolvedEffects.Num(); ++EffectIndex)
+	{
+		const FTerResolvedConsumableEffect& EffectEntry = ResolvedEffects[EffectIndex];
 
 		FGameplayEffectSpecHandle& EffectSpec = EffectSpecs.Add_GetRef(
 			MakeOutgoingGameplayEffectSpec(EffectEntry.EffectClass, GetAbilityLevel()));
@@ -240,15 +221,7 @@ bool UTerGameplayAbility_UseItem::ApplyConsumable()
 		}
 		FGameplayEffectContextHandle EffectContext = EffectSpec.Data->GetContext();
 		EffectContext.AddSourceObject(Definition);
-		for (const TPair<FGameplayTag, float>& Pair : EffectEntry.SetByCallerMagnitudes)
-		{
-			if (!Pair.Key.IsValid() || !FMath::IsFinite(Pair.Value))
-			{
-				UE_LOG(LogTer, Warning, TEXT("Ter.Item: Consumable apply failed: effect %d has invalid SetByCaller data."), EffectIndex);
-				return false;
-			}
-			EffectSpec.Data->SetSetByCallerMagnitude(Pair.Key, Pair.Value);
-		}
+		EffectSpec.Data->SetSetByCallerMagnitude(EffectEntry.SetByCallerTag, EffectEntry.Magnitude);
 	}
 
 	if (Inventory->ConsumeItem(ActiveItemInstance, Consumable->ConsumeCount) != Consumable->ConsumeCount)
@@ -264,7 +237,7 @@ bool UTerGameplayAbility_UseItem::ApplyConsumable()
 		if (!AppliedHandle.WasSuccessfullyApplied())
 		{
 			UE_LOG(LogTer, Error, TEXT("Ter.Item: Consumable effect %d (%s) was not successfully applied after consumption."),
-				EffectIndex, *GetNameSafe(Consumable->Effects[EffectIndex].EffectClass.Get()));
+				EffectIndex, *GetNameSafe(ResolvedEffects[EffectIndex].EffectClass.Get()));
 			bAllEffectsApplied = false;
 		}
 	}

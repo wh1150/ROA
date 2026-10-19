@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Engine/DataTable.h"
+#include "GameplayTagContainer.h"
 #include "TerItemRowData.generated.h"
 
 USTRUCT(BlueprintType)
@@ -24,6 +25,28 @@ struct TERGAME_API FTerItemCommonRow : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item", meta=(ClampMin="0", UIMin="0"))
 	int32 Price = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
+	bool bSellable = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
+	bool bRemovalBlocked = false;
+};
+
+/** One general-consumable (item, effect) pair; rechargeable potion levels use a separate table. */
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerConsumableEffectRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Consumable")
+	FName ItemRowName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Consumable", meta=(Categories="Ter.Item.Effect"))
+	FGameplayTag EffectTag;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Consumable")
+	float Magnitude = 0.0f;
 };
 
 /** Runtime equipment values; Google Sheet columns/import are configured separately. */

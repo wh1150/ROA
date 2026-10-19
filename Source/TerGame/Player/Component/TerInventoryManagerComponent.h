@@ -5,6 +5,7 @@
 #include "Components/ActorComponent.h"
 #include "GameplayTagContainer.h"
 #include "Save/TerSaveSectionParticipant.h"
+#include "Items/TerItemRuntimeState.h"
 #include "TerInventoryManagerComponent.generated.h"
 
 class UTerItemDefinition;
@@ -27,6 +28,9 @@ struct TERGAME_API FTerInventorySaveEntry
 
 	UPROPERTY()
 	int32 InventoryIndex = INDEX_NONE;
+
+	UPROPERTY()
+	TArray<TInstancedStruct<FTerItemRuntimeState>> RuntimeState;
 };
 
 USTRUCT()
@@ -124,6 +128,11 @@ public:
 
 private:
 	friend class UTerEquipmentManagerComponent;
+	friend class UTerInteractionAction_Chest;
+
+	/** Reverses a chest grant; only the common-row removal restriction is bypassed. */
+	int32 RemoveGrantedItemForRollback(const UTerItemDefinition* ItemDefinition, int32 Quantity);
+	int32 RemoveItemDefinitionInternal(const UTerItemDefinition* ItemDefinition, int32 Quantity, bool bIsGrantRollback);
 
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -135,6 +144,7 @@ private:
 	virtual bool CaptureSaveData(FString& OutDataJson, FString& OutError) const override;
 	virtual bool CollectSaveAssets(const FString& DataJson, bool bResetToDefault,
 		const FTerSaveAssetCollectionContext& Context, FTerSaveAssetRequests& OutRequests, FString& OutError) const override;
+	virtual bool MigrateSaveData(int32 FromVersion, FString& InOutDataJson, FString& OutError) override;
 	virtual bool PrepareSaveData(const FString& DataJson, bool bResetToDefault, FString& OutError) override;
 	virtual bool ValidatePreparedSaveData(FString& OutError) const override;
 	virtual void ApplyPreparedSaveData() override;
@@ -162,6 +172,9 @@ private:
 
 	/** Null when the definition has no Pickup bundle. Independent of AssetManager bundle state, which Equipment owns. */
 	TMap<FPrimaryAssetId, TSharedPtr<FStreamableHandle>> PickupPreloadHandles;
+	/** GC-owned staging only; live inventory is replaced after all sections validate. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTerItemInstance>> PreparedItemInstances;
 
 	UPROPERTY(Transient)
 	int32 NextInventoryIndex = 0;
