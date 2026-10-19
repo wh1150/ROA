@@ -1,16 +1,19 @@
 #include "TransformMotion/TerWeaponScarComponent.h"
 
 #include "CollisionQueryParams.h"
+#include "Components/DecalComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Math/RotationMatrix.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
-#include "ProceduralMeshComponent.h"
+#include "Physics/TerPhysics.h"
 #include "UObject/ConstructorHelpers.h"
 
 UTerWeaponScarComponent::UTerWeaponScarComponent()
@@ -18,9 +21,9 @@ UTerWeaponScarComponent::UTerWeaponScarComponent()
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.TickGroup = TG_PostUpdateWork;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Material(
-		TEXT("/Game/Ter/Player/Combat/WeaponScar/M_WeaponScar.M_WeaponScar"));
-	ScarMaterial = Material.Object;
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Decal(
+		TEXT("/Game/Ter/Player/Combat/WeaponScar/MI_WeaponScarDecal_A.MI_WeaponScarDecal_A"));
+	DecalMaterial = Decal.Object;
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> SparkEffect(
 		TEXT("/Game/Ter/Player/Combat/WeaponScar/NS_WeaponScarSparks.NS_WeaponScarSparks"));
 	SparkSystem = SparkEffect.Object;
@@ -29,7 +32,7 @@ UTerWeaponScarComponent::UTerWeaponScarComponent()
 void UTerWeaponScarComponent::BeginPlay()
 {
 	Super::BeginPlay();
-	if (GetNetMode() == NM_DedicatedServer || !ScarMaterial)
+	if (GetNetMode() == NM_DedicatedServer || !DecalMaterial)
 	{
 		return;
 	}
@@ -38,38 +41,17 @@ void UTerWeaponScarComponent::BeginPlay()
 	Lifetime = FMath::Max(Lifetime, 0.1f);
 	FadeDuration = FMath::Clamp(FadeDuration, 0.01f, Lifetime);
 	PendingPoints.Reserve(FMath::CeilToInt(FMath::Max(MinScarLength, 0.0f) / FMath::Max(SampleDistance, 0.1f)) + 2);
-	const int32 VertexCount = MaxPointsPerScar * 2;
-	TArray<int32> Triangles;
-	Triangles.Reserve((MaxPointsPerScar - 1) * 6);
-	for (int32 Index = 0; Index < MaxPointsPerScar - 1; ++Index)
-	{
-		const int32 Vertex = Index * 2;
-		Triangles.Append({Vertex, Vertex + 2, Vertex + 1, Vertex + 1, Vertex + 2, Vertex + 3});
-	}
 	Strips.SetNum(MaxScars);
 	for (FTerWeaponScarStrip& Strip : Strips)
 	{
-		Strip.Mesh = NewObject<UProceduralMeshComponent>(GetOwner());
-		Strip.Mesh->SetMobility(EComponentMobility::Movable);
-		Strip.Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Strip.Mesh->SetGenerateOverlapEvents(false);
-		Strip.Mesh->SetCastShadow(false);
-		Strip.Mesh->SetVisibility(false);
-		Strip.Mesh->SetAbsolute(true, true, true);
-		Strip.Mesh->RegisterComponent();
 		Strip.Points.Reserve(FMath::Max(2, (MaxPointsPerScar - 1) / 3 + 1));
-		Strip.RenderPoints.Reserve(MaxPointsPerScar);
-		Strip.RenderWidths.Init(-1.0f, MaxPointsPerScar);
-		Strip.Vertices.Init(FVector::ZeroVector, VertexCount);
-		Strip.Normals.Init(FVector::UpVector, VertexCount);
-		Strip.UVs.Init(FVector2D::ZeroVector, VertexCount);
-		Strip.BirthTimes.Init(FVector2D::ZeroVector, VertexCount);
-		Strip.Mesh->CreateMeshSection_LinearColor(0, Strip.Vertices, Triangles, Strip.Normals,
-			Strip.UVs, Strip.BirthTimes, {}, {}, {}, {}, false);
-		Strip.Material = UMaterialInstanceDynamic::Create(ScarMaterial, this);
-		Strip.Material->SetScalarParameterValue(TEXT("Lifetime"), Lifetime);
-		Strip.Material->SetScalarParameterValue(TEXT("FadeDuration"), FadeDuration);
-		Strip.Mesh->SetMaterial(0, Strip.Material);
+		Strip.Decal = NewObject<UDecalComponent>(GetOwner());
+		Strip.Decal->SetMobility(EComponentMobility::Movable);
+		Strip.Decal->SetAbsolute(true, true, true);
+		Strip.Decal->SetVisibility(false);
+		Strip.Decal->RegisterComponent();
+		Strip.Material = UMaterialInstanceDynamic::Create(DecalMaterial, this);
+		Strip.Decal->SetDecalMaterial(Strip.Material);
 	}
 }
 
@@ -173,10 +155,17 @@ void UTerWeaponScarComponent::ProcessBladeFrame(const FVector& RayStart, const F
 		const FVector Start = bStarting ? RayStart : FMath::Lerp(PreviousRayStart, RayStart, Alpha);
 		const FVector End = bStarting ? Tip : FMath::Lerp(PreviousTip, Tip, Alpha);
 		FHitResult Hit;
-		const bool bHit = GetWorld()->LineTraceSingleByObjectType(Hit, Start, End, Objects, Params);
+		bool bHit = GetWorld()->LineTraceSingleByObjectType(Hit, Start, End, Objects, Params);
+		FHitResult MonsterHit;
+		if (FindMonsterContact(Start, End, Params, MonsterHit) && (!bHit || MonsterHit.Time < Hit.Time))
+		{
+			Hit = MonsterHit;
+			bHit = true;
+		}
 		UPrimitiveComponent* Surface = Hit.GetComponent();
 		if (bHit && !Hit.bStartPenetrating && !Hit.ImpactNormal.IsNearlyZero() &&
-			IsValid(Surface) && Surface->GetMobility() == EComponentMobility::Static)
+			IsValid(Surface) && (Surface->GetMobility() == EComponentMobility::Static ||
+				(Surface->IsA<USkeletalMeshComponent>() && !Hit.BoneName.IsNone())))
 		{
 			AppendContact(Hit, bStarting ? Time : FMath::Lerp(PreviousSampleTime, Time, Alpha));
 			UpdateSparks(Hit);
@@ -191,6 +180,46 @@ void UTerWeaponScarComponent::ProcessBladeFrame(const FVector& RayStart, const F
 	PreviousSampleTime = Time;
 }
 
+bool UTerWeaponScarComponent::FindMonsterContact(const FVector& Start, const FVector& End,
+	const FCollisionQueryParams& Params, FHitResult& OutHit) const
+{
+	FCollisionQueryParams MeshParams = Params;
+	MeshParams.bTraceComplex = false;
+	const FCollisionObjectQueryParams Objects(TerObjectType::Enemy);
+	TArray<FHitResult> Candidates;
+	GetWorld()->LineTraceMultiByObjectType(Candidates, Start, End, Objects, MeshParams);
+	TArray<USkeletalMeshComponent*, TInlineAllocator<8>> CheckedMeshes;
+	bool bFound = false;
+	for (const FHitResult& Candidate : Candidates)
+	{
+		AActor* Actor = Candidate.GetActor();
+		ACharacter* Character = Cast<ACharacter>(Actor);
+		USkeletalMeshComponent* Mesh = Character ? Character->GetMesh() :
+			Actor ? Actor->FindComponentByClass<USkeletalMeshComponent>() : nullptr;
+		if (!IsValid(Mesh) || CheckedMeshes.Contains(Mesh))
+		{
+			continue;
+		}
+		CheckedMeshes.Add(Mesh);
+		FHitResult Hit;
+		if (Mesh->LineTraceComponent(Hit, Start, End, MeshParams) && !Hit.bStartPenetrating &&
+			!Hit.ImpactNormal.IsNearlyZero() && Mesh->GetBoneIndex(Hit.BoneName) != INDEX_NONE &&
+			(!bFound || Hit.Time < OutHit.Time))
+		{
+			OutHit = Hit;
+			bFound = true;
+		}
+	}
+	return bFound;
+}
+
+FTransform UTerWeaponScarComponent::GetSurfaceTransform(UPrimitiveComponent* Surface, const FName BoneName) const
+{
+	FTransform Transform = Surface->GetSocketTransform(BoneName, RTS_World);
+	Transform.SetScale3D(FVector::OneVector);
+	return Transform;
+}
+
 bool UTerWeaponScarComponent::ProjectContact(UPrimitiveComponent* Surface, const FVector& Position,
 	const FVector& Normal, FHitResult& Hit) const
 {
@@ -202,10 +231,21 @@ bool UTerWeaponScarComponent::ProjectContact(UPrimitiveComponent* Surface, const
 
 void UTerWeaponScarComponent::AppendContact(const FHitResult& Hit, const double PointTime)
 {
-	const FVector Delta = Hit.ImpactPoint - LastContact.Position;
+	const FName BoneName = Hit.GetComponent()->IsA<USkeletalMeshComponent>() ? Hit.BoneName : NAME_None;
+	FTerWeaponScarPoint Point;
+	Point.Position = Hit.ImpactPoint;
+	Point.Normal = Hit.ImpactNormal.GetSafeNormal();
+	Point.Time = PointTime;
+	if (!BoneName.IsNone())
+	{
+		const FTransform Transform = GetSurfaceTransform(Hit.GetComponent(), BoneName);
+		Point.Position = Transform.InverseTransformPosition(Point.Position);
+		Point.Normal = Transform.InverseTransformVectorNoScale(Point.Normal).GetSafeNormal();
+	}
+	const FVector Delta = Point.Position - LastContact.Position;
 	const double Distance = Delta.Size();
-	const bool bSeparated = bHasContact && (CurrentSurface.Get() != Hit.GetComponent() ||
-		Distance > MaxConnectionDistance || FVector::DotProduct(LastContact.Normal, Hit.ImpactNormal) < 0.5f);
+	const bool bSeparated = bHasContact && (CurrentSurface.Get() != Hit.GetComponent() || CurrentBoneName != BoneName ||
+		Distance > MaxConnectionDistance || FVector::DotProduct(LastContact.Normal, Point.Normal) < 0.5f);
 	if (!bSeparated && bHasContact && Distance < FMath::Max(SampleDistance, 0.1f))
 	{
 		return;
@@ -216,26 +256,24 @@ void UTerWeaponScarComponent::AppendContact(const FHitResult& Hit, const double 
 	{
 		FinishContact();
 	}
-	FTerWeaponScarPoint Point;
-	Point.Position = Hit.ImpactPoint;
-	Point.Normal = Hit.ImpactNormal.GetSafeNormal();
-	Point.Time = PointTime;
 	if (!bHasContact)
 	{
 		LastContact = Point;
 		CurrentSurface = Hit.GetComponent();
+		CurrentBoneName = BoneName;
 		bHasContact = true;
 		LastDirection = FVector::ZeroVector;
 		PendingPoints.Add(Point);
 		return;
 	}
 	FHitResult Midpoint;
-	if (!ProjectContact(CurrentSurface.Get(), (LastContact.Position + Point.Position) * 0.5f,
+	if (CurrentBoneName.IsNone() && !ProjectContact(CurrentSurface.Get(), (LastContact.Position + Point.Position) * 0.5f,
 		(LastContact.Normal + Point.Normal).GetSafeNormal(), Midpoint))
 	{
 		FinishContact();
 		LastContact = Point;
 		CurrentSurface = Hit.GetComponent();
+		CurrentBoneName = BoneName;
 		bHasContact = true;
 		PendingPoints.Add(Point);
 		return;
@@ -268,22 +306,12 @@ void UTerWeaponScarComponent::AddStripPoint(const FTerWeaponScarPoint& Point)
 	{
 		CurrentStrip = AcquireStrip(Point.Position, Point.Time);
 	}
-	const int32 MaxControls = FMath::Max(2, (Strips[CurrentStrip].Vertices.Num() / 2 - 1) / 3 + 1);
+	const int32 MaxControls = FMath::Max(2, (MaxPointsPerScar - 1) / 3 + 1);
 	if (Strips[CurrentStrip].Points.Num() >= MaxControls)
 	{
-		FTerWeaponScarStrip& Previous = Strips[CurrentStrip];
-		Previous.bTaperEnd = false;
-		Previous.bDirty = true;
-		const FTerWeaponScarPoint Tail = Previous.Points.Last();
-		const FVector Direction = (Tail.Position - Previous.Points[Previous.Points.Num() - 2].Position).GetSafeNormal();
-		const FVector Side = Previous.TrailingSide.IsNearlyZero()
-			? FVector::CrossProduct(Tail.Normal, Direction).GetSafeNormal() : Previous.TrailingSide;
+		const FTerWeaponScarPoint Tail = Strips[CurrentStrip].Points.Last();
 		CurrentStrip = AcquireStrip(Tail.Position, Tail.Time);
-		FTerWeaponScarStrip& Next = Strips[CurrentStrip];
-		Next.bTaperStart = false;
-		Next.LeadingDirection = Direction;
-		Next.LeadingSide = Side;
-		Next.Points.Add(Tail);
+		Strips[CurrentStrip].Points.Add(Tail);
 	}
 	FTerWeaponScarStrip& Strip = Strips[CurrentStrip];
 	Strip.Points.Add(Point);
@@ -313,178 +341,76 @@ int32 UTerWeaponScarComponent::AcquireStrip(const FVector& Position, const doubl
 	FTerWeaponScarStrip& Strip = Strips[Index];
 	Strip.bActive = true;
 	Strip.bDirty = true;
-	Strip.bTaperStart = Strip.bTaperEnd = true;
 	Strip.Points.Reset();
-	Strip.RenderPoints.Reset();
-	Strip.RenderedControlCount = 0;
-	for (float& RenderWidth : Strip.RenderWidths)
-	{
-		RenderWidth = -1.0f;
-	}
 	Strip.Surface = CurrentSurface;
-	Strip.LeadingDirection = Strip.LeadingSide = FVector::ZeroVector;
-	Strip.TrailingSide = FVector::ZeroVector;
+	Strip.BoneName = CurrentBoneName;
+	Strip.Decal->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+	Strip.Decal->SetAbsolute(true, true, true);
+	if (!Strip.BoneName.IsNone())
+	{
+		Strip.Decal->SetAbsolute(false, false, true);
+		Strip.Decal->AttachToComponent(Strip.Surface.Get(), FAttachmentTransformRules::KeepWorldTransform, Strip.BoneName);
+	}
 	Strip.StartTime = PointTime;
 	Strip.LastPointTime = PointTime;
-	Strip.Mesh->SetWorldTransform(FTransform(Position));
-	Strip.Mesh->SetVisibility(false);
-	Strip.Material->SetScalarParameterValue(TEXT("ElapsedTime"), GetWorld()->GetTimeSeconds() - PointTime);
+	Strip.Decal->SetWorldTransform(FTransform(Position));
+	Strip.Decal->SetVisibility(false);
+	Strip.Material->SetScalarParameterValue(TEXT("ScarFade"), 1.0f);
+	Strip.Material->SetScalarParameterValue(TEXT("Age"), GetWorld()->GetTimeSeconds() - PointTime);
 	return Index;
 }
 
-FVector UTerWeaponScarComponent::ProjectEdge(UPrimitiveComponent* Surface, const FVector& Position,
-	const FVector& Normal) const
+void UTerWeaponScarComponent::RebuildDecal(FTerWeaponScarStrip& Strip)
 {
-	FHitResult Hit;
-	return ProjectContact(Surface, Position, Normal, Hit)
-		? Hit.ImpactPoint + Hit.ImpactNormal * SurfaceOffset : Position + Normal * SurfaceOffset;
-}
-
-void UTerWeaponScarComponent::RebuildStrip(FTerWeaponScarStrip& Strip)
-{
-	UPrimitiveComponent* Surface = Strip.Surface.Get();
-	if (!Surface || Strip.Points.Num() < 2)
+	if (!Strip.Surface.IsValid() || Strip.Points.Num() < 2)
 	{
-		Strip.Mesh->SetVisibility(false);
+		Strip.Decal->SetVisibility(false);
 		return;
 	}
-	const int32 Count = Strip.Points.Num();
-	const auto CurvePosition = [&Strip, Count, this](const int32 Index)
+	const FVector First = Strip.Points[0].Position;
+	const FVector Last = Strip.Points.Last().Position;
+	FVector Normal = FVector::ZeroVector;
+	for (const FTerWeaponScarPoint& Point : Strip.Points)
 	{
-		const FVector Position = Strip.Points[Index].Position;
-		if (Index == 0 || Index == Count - 1)
-		{
-			return Position;
-		}
-		const FVector Average = (Strip.Points[Index - 1].Position + Position * 2.0f +
-			Strip.Points[Index + 1].Position) * 0.25f;
-		return Position + (Average - Position).GetClampedToMaxSize(FMath::Max(Width, 0.1f));
-	};
-	const int32 FirstSegment = FMath::Max(0, Strip.RenderedControlCount - 3);
-	const int32 KeepPoints = FirstSegment * 3 + 1;
-	if (FirstSegment == 0 || Strip.RenderPoints.Num() < KeepPoints)
-	{
-		Strip.RenderPoints.Reset();
-		Strip.RenderPoints.Add(Strip.Points[0]);
+		Normal += Point.Normal;
 	}
-	else
+	Normal.Normalize();
+	const FVector Chord = FVector::VectorPlaneProject(Last - First, Normal);
+	const double Length = Chord.Size();
+	if (Normal.IsNearlyZero() || Length < FMath::Max(MinScarLength, 0.1f))
 	{
-		Strip.RenderPoints.SetNum(KeepPoints, EAllowShrinking::No);
-	}
-	bool bProjectionFailed = false;
-	for (int32 Segment = FirstSegment; Segment < Count - 1 && !bProjectionFailed; ++Segment)
-	{
-		const FTerWeaponScarPoint& A = Strip.Points[Segment];
-		const FTerWeaponScarPoint& B = Strip.Points[Segment + 1];
-		const FVector Start = CurvePosition(Segment);
-		const FVector End = CurvePosition(Segment + 1);
-		const float Length = FVector::Distance(Start, End);
-		const FVector Incoming = Segment > 0 ? Start - CurvePosition(Segment - 1) :
-			Strip.LeadingDirection.IsNearlyZero() ? End - Start : Strip.LeadingDirection * Length;
-		const FVector Outgoing = Segment + 2 < Count ? CurvePosition(Segment + 2) - End : End - Start;
-		const FVector StartDirection = (Incoming.GetSafeNormal() + (End - Start).GetSafeNormal()).GetSafeNormal();
-		const FVector EndDirection = (Outgoing.GetSafeNormal() + (End - Start).GetSafeNormal()).GetSafeNormal();
-		const FVector Control0 = Start + StartDirection * FMath::Min(Length, float(Incoming.Size())) / 3.0f;
-		const FVector Control1 = End - EndDirection * FMath::Min(Length, float(Outgoing.Size())) / 3.0f;
-		for (int32 Sample = 1; Sample <= 3; ++Sample)
-		{
-			const double Alpha = Sample / 3.0;
-			FTerWeaponScarPoint Point;
-			const FVector Linear = FMath::Lerp(A.Position, B.Position, Alpha);
-			const double Beta = 1.0 - Alpha;
-			const FVector Curve = Start * (Beta * Beta * Beta) + Control0 * (3.0 * Beta * Beta * Alpha) +
-				Control1 * (3.0 * Beta * Alpha * Alpha) + End * (Alpha * Alpha * Alpha);
-			Point.Normal = FMath::Lerp(A.Normal, B.Normal, Alpha).GetSafeNormal();
-			FHitResult Hit;
-			if (!ProjectContact(Surface, Linear + (Curve - Linear).GetClampedToMaxSize(FMath::Max(Width, 0.1f)), Point.Normal, Hit) &&
-				!ProjectContact(Surface, Linear, Point.Normal, Hit))
-			{
-				bProjectionFailed = true;
-				break;
-			}
-			Point.Position = Hit.ImpactPoint;
-			Point.Normal = Hit.ImpactNormal;
-			Point.Time = FMath::Lerp(A.Time, B.Time, Alpha);
-			Strip.RenderPoints.Add(Point);
-		}
-	}
-	Strip.RenderedControlCount = bProjectionFailed ? 0 : Count;
-	if (Strip.RenderPoints.Num() < 2)
-	{
-		Strip.Mesh->SetVisibility(false);
+		Strip.Decal->SetVisibility(false);
 		return;
 	}
-	float TotalLength = 0.0f;
-	for (int32 Index = 1; Index < Strip.RenderPoints.Num(); ++Index)
+	const FVector Direction = Chord / Length;
+	const FVector Side = FVector::CrossProduct(Normal, Direction).GetSafeNormal();
+	double BendSum = 0.0;
+	double WeightSum = 0.0;
+	for (const FTerWeaponScarPoint& Point : Strip.Points)
 	{
-		TotalLength += FVector::Distance(Strip.RenderPoints[Index - 1].Position, Strip.RenderPoints[Index].Position);
+		const double U = FMath::Clamp(FVector::DotProduct(Point.Position - First, Direction) / Length, 0.0, 1.0);
+		const double Weight = FMath::Sin(UE_PI * U);
+		BendSum += FVector::DotProduct(Point.Position - First, Side) * Weight;
+		WeightSum += Weight * Weight;
 	}
-	if (Strip.bTaperStart && Strip.bTaperEnd && TotalLength < FMath::Max(MinScarLength, 0.0f))
+	const double BendDistance = WeightSum > UE_SMALL_NUMBER ? BendSum / WeightSum : 0.0;
+	const double ScarWidth = FMath::Max(Width, 0.1f);
+	const double Span = FMath::Max(ScarWidth * 8.0, FMath::Abs(BendDistance) * 4.0 + ScarWidth * 4.0);
+	const double Bend = FMath::Clamp(BendDistance / Span, -0.35, 0.35);
+	// The material's endpoints are at V = 0.5 - Bend / 2; U follows decal local Z.
+	const FVector Center = (First + Last) * 0.5 + Side * (Bend * Span * 0.5) + Normal * SurfaceOffset;
+	const float Depth = Strip.BoneName.IsNone() ? DecalProjectionDepth : MonsterDecalProjectionDepth;
+	Strip.Decal->DecalSize = FVector(FMath::Max(Depth, 0.1f) * 0.5f, Span * 0.5, Length * 0.5);
+	FTransform Transform(FRotationMatrix::MakeFromXZ(-Normal, Direction).ToQuat(), Center);
+	if (!Strip.BoneName.IsNone())
 	{
-		Strip.Mesh->SetVisibility(false);
-		return;
+		Transform *= GetSurfaceTransform(Strip.Surface.Get(), Strip.BoneName);
 	}
-	float Distance = 0.0f;
-	FVector Side = Strip.LeadingSide;
-	const FVector Origin = Strip.Mesh->GetComponentLocation();
-	for (int32 Index = 0; Index < Strip.RenderPoints.Num(); ++Index)
-	{
-		const FTerWeaponScarPoint& Point = Strip.RenderPoints[Index];
-		const FVector Previous = Strip.RenderPoints[FMath::Max(Index - 1, 0)].Position;
-		const FVector Next = Strip.RenderPoints[FMath::Min(Index + 1, Strip.RenderPoints.Num() - 1)].Position;
-		const FVector Tangent = FVector::VectorPlaneProject(Next - Previous, Point.Normal).GetSafeNormal();
-		FVector NewSide = FVector::CrossProduct(Point.Normal, Tangent).GetSafeNormal();
-		if (!Side.IsNearlyZero() && FVector::DotProduct(NewSide, Side) < 0.0f)
-		{
-			NewSide = -NewSide;
-		}
-		Side = Side.IsNearlyZero() ? NewSide : (Side + NewSide).GetSafeNormal();
-		if (Index > 0)
-		{
-			Distance += FVector::Distance(Previous, Point.Position);
-		}
-		const float TaperLength = FMath::Max(Width * 2.0f, 0.1f);
-		const float StartWidth = Strip.bTaperStart ? FMath::Clamp(Distance / TaperLength, 0.0f, 1.0f) : 1.0f;
-		const float EndWidth = Strip.bTaperEnd ? FMath::Clamp((TotalLength - Distance) / TaperLength, 0.0f, 1.0f) : 1.0f;
-		const float RenderWidth = FMath::Max(Width, 0.1f) * 0.5f * FMath::Min(StartWidth, EndWidth);
-		const FVector Offset = Side * RenderWidth;
-		const int32 Vertex = Index * 2;
-		if (Index >= FMath::Max(0, FirstSegment * 3 - 1) || !FMath::IsNearlyEqual(RenderWidth, Strip.RenderWidths[Index]))
-		{
-			Strip.Vertices[Vertex] = ProjectEdge(Surface, Point.Position - Offset, Point.Normal) - Origin;
-			Strip.Vertices[Vertex + 1] = ProjectEdge(Surface, Point.Position + Offset, Point.Normal) - Origin;
-		}
-		Strip.RenderWidths[Index] = RenderWidth;
-		Strip.Normals[Vertex] = Strip.Normals[Vertex + 1] = Point.Normal;
-		const float U = Distance / FMath::Max(Width * 4.0f, 1.0f);
-		Strip.UVs[Vertex] = FVector2D(U, 0.0f);
-		Strip.UVs[Vertex + 1] = FVector2D(U, 1.0f);
-		Strip.BirthTimes[Vertex] = Strip.BirthTimes[Vertex + 1] = FVector2D(Point.Time - Strip.StartTime, 0.0f);
-	}
-	const int32 LastVertex = Strip.RenderPoints.Num() * 2 - 1;
-	Strip.TrailingSide = Side;
-	for (int32 Index = LastVertex + 1; Index < Strip.Vertices.Num(); ++Index)
-	{
-		Strip.Vertices[Index] = Strip.Vertices[LastVertex];
-		Strip.Normals[Index] = Strip.Normals[LastVertex];
-		Strip.UVs[Index] = Strip.UVs[LastVertex];
-		Strip.BirthTimes[Index] = Strip.BirthTimes[LastVertex];
-	}
-	Strip.Mesh->UpdateMeshSection_LinearColor(0, Strip.Vertices, Strip.Normals, Strip.UVs,
-		Strip.BirthTimes, {}, {}, {}, {}, false);
-	Strip.Mesh->SetVisibility(true);
-}
-
-void UTerWeaponScarComponent::FlushMeshes()
-{
-	for (FTerWeaponScarStrip& Strip : Strips)
-	{
-		if (Strip.bDirty && Strip.bActive)
-		{
-			RebuildStrip(Strip);
-		}
-		Strip.bDirty = false;
-	}
+	Strip.Decal->SetWorldTransform(Transform);
+	Strip.Decal->MarkRenderStateDirty();
+	Strip.Material->SetScalarParameterValue(TEXT("Bend"), Bend);
+	Strip.Material->SetScalarParameterValue(TEXT("Width"), ScarWidth / (2.0 * Span));
+	Strip.Decal->SetVisibility(true);
 }
 
 void UTerWeaponScarComponent::UpdateSparks(const FHitResult& Hit)
@@ -514,6 +440,7 @@ void UTerWeaponScarComponent::FinishContact()
 {
 	CurrentStrip = INDEX_NONE;
 	CurrentSurface.Reset();
+	CurrentBoneName = NAME_None;
 	PendingPoints.Reset();
 	PendingLength = 0.0;
 	bHasContact = false;
@@ -560,7 +487,9 @@ void UTerWeaponScarComponent::TickComponent(float DeltaTime, ELevelTick TickType
 		if (!Strip.Surface.IsValid() || Now - Strip.LastPointTime >= Lifetime)
 		{
 			Strip.bActive = false;
-			Strip.Mesh->SetVisibility(false);
+			Strip.Decal->SetVisibility(false);
+			Strip.Decal->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+			Strip.Decal->SetAbsolute(true, true, true);
 			if (CurrentStrip == Index)
 			{
 				FinishContact();
@@ -568,11 +497,17 @@ void UTerWeaponScarComponent::TickComponent(float DeltaTime, ELevelTick TickType
 		}
 		else
 		{
-			Strip.Material->SetScalarParameterValue(TEXT("ElapsedTime"), Now - Strip.StartTime);
+			Strip.Material->SetScalarParameterValue(TEXT("Age"), Now - Strip.StartTime);
+			const float Fade = FMath::Clamp((Lifetime - (Now - Strip.LastPointTime)) / FadeDuration, 0.0, 1.0);
+			Strip.Material->SetScalarParameterValue(TEXT("ScarFade"), Fade);
+			if (Strip.bDirty)
+			{
+				RebuildDecal(Strip);
+				Strip.bDirty = false;
+			}
 			bAnyActive = true;
 		}
 	}
-	FlushMeshes();
 	SetComponentTickEnabled(AttackTrace.IsValid() || bAnyActive);
 }
 
@@ -587,7 +522,7 @@ void UTerWeaponScarComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 	for (FTerWeaponScarStrip& Strip : Strips)
 	{
-		Strip.Mesh->DestroyComponent();
+		Strip.Decal->DestroyComponent();
 	}
 	Strips.Reset();
 	Super::EndPlay(EndPlayReason);
