@@ -177,6 +177,14 @@ bool UTerEquipmentManagerComponent::ValidateSlotLayout(FString& OutError) const
 EDataValidationResult UTerEquipmentManagerComponent::IsDataValid(FDataValidationContext& Context) const
 {
 	const EDataValidationResult SuperResult = Super::IsDataValid(Context);
+	for (const FTerEquipmentSlotLayout& Entry : SlotLayout)
+	{
+		if (Entry.DisplayName.IsEmpty())
+		{
+			Context.AddWarning(FText::FromString(FString::Printf(TEXT("Equipment slot layout '%s' has no display name for '%s'; tag text will be displayed."),
+				*GetName(), *Entry.SlotType.ToString())));
+		}
+	}
 	FString Error;
 	if (!ValidateSlotLayout(Error))
 	{

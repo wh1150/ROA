@@ -28,4 +28,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Item|Action")
 	FTerItemActionDisplayEntry GetActionDisplay(FGameplayTag ActionTag) const;
+
+#if WITH_EDITOR
+	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+#endif
 };
