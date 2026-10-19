@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Items/TerItemFragment.h"
+#include "Items/Fragment/TerItemFragment_Usable.h"
 #include "Items/TerItemChargeTypes.h"
 #include "TerItemFragment_Rechargeable.generated.h"
 
@@ -11,27 +11,25 @@ struct FTerResolvedConsumableEffect;
 
 /** Static charge rules; the ItemInstance owns the persistent charge state. */
 UCLASS()
-class TERGAME_API UTerItemFragment_Rechargeable : public UTerItemFragment
+class TERGAME_API UTerItemFragment_Rechargeable : public UTerItemFragment_Usable
 {
 	GENERATED_BODY()
 
 public:
-	UTerItemFragment_Rechargeable();
-
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Charge", meta=(RequiredAssetDataTags="RowStructure=/Script/TerGame.TerItemChargeStageRow"))
 	TObjectPtr<UDataTable> StageTable;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Charge")
-	TObjectPtr<UTerConsumableEffectRegistry> EffectRegistry;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Charge", meta=(ClampMin="0", UIMin="0"))
+	int32 InitialUpgradeLevel = 0;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Charge|Animation")
-	TObjectPtr<UAnimMontage> UseMontage;
-
+	virtual void GetInitialRuntimeState(TArray<TInstancedStruct<FTerItemRuntimeState>>& OutStates) const override;
 	virtual void OnInstanceCreated(UTerItemInstance& Instance) const override;
 
 	bool GetStageData(int32 UpgradeLevel, FTerItemChargeStageRow& OutStage, FString& OutError) const;
 	bool GetCurrentStage(const UTerItemInstance& Instance, FTerItemChargeStageRow& OutStage, FString& OutError) const;
-	bool ResolveUse(const UTerItemInstance& Instance, TArray<FTerResolvedConsumableEffect>& OutEffects, FString& OutError) const;
+	virtual bool ResolveUse(const UTerItemInstance& Instance, TArray<FTerResolvedConsumableEffect>& OutEffects, FString& OutError) const override;
+	virtual bool CanUse(const UTerItemInstance& Instance, FString& OutError) const override;
+	virtual bool PayUseCost(UTerInventoryManagerComponent& Inventory, UTerItemInstance& Instance) const override;
 
 	/** Named mutations enforce authority, inventory ownership and the Fragment's state/table rules. */
 	bool ConsumeCharge(UTerInventoryManagerComponent& Inventory, UTerItemInstance& Instance) const;

@@ -2,7 +2,6 @@
 
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
-#include "Items/Fragment/TerItemFragment_Consumable.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
 #include "Items/TerItemTags.h"
@@ -14,11 +13,6 @@
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerItemFragment_Rechargeable)
-
-UTerItemFragment_Rechargeable::UTerItemFragment_Rechargeable()
-{
-	InitialRuntimeState.Add(TInstancedStruct<FTerItemRuntimeState>::Make<FTerItemChargeState>());
-}
 
 bool UTerItemFragment_Rechargeable::ValidateStages(FString& OutError) const
 {
@@ -60,17 +54,26 @@ bool UTerItemFragment_Rechargeable::GetStageData(const int32 UpgradeLevel, FTerI
 	return true;
 }
 
+void UTerItemFragment_Rechargeable::GetInitialRuntimeState(TArray<TInstancedStruct<FTerItemRuntimeState>>& OutStates) const
+{
+	Super::GetInitialRuntimeState(OutStates);
+	auto& InitialState = OutStates.Add_GetRef(TInstancedStruct<FTerItemRuntimeState>::Make<FTerItemChargeState>());
+	FTerItemChargeState& State = InitialState.GetMutable<FTerItemChargeState>();
+	State.UpgradeLevel = InitialUpgradeLevel;
+	FTerItemChargeStageRow Stage;
+	FString Error;
+	if (GetStageData(InitialUpgradeLevel, Stage, Error))
+	{
+		State.CurrentCharges = Stage.MaxCharges;
+	}
+}
+
 void UTerItemFragment_Rechargeable::OnInstanceCreated(UTerItemInstance& Instance) const
 {
 	Super::OnInstanceCreated(Instance);
-	FTerItemChargeState* State = Instance.FindMutableRuntimeState<FTerItemChargeState>();
 	FTerItemChargeStageRow Stage;
 	FString Error;
-	if (State && GetStageData(State->UpgradeLevel, Stage, Error))
-	{
-		State->CurrentCharges = Stage.MaxCharges;
-	}
-	else
+	if (!GetStageData(InitialUpgradeLevel, Stage, Error))
 	{
 		UE_LOG(LogTer, Warning, TEXT("Rechargeable item '%s' could not initialize charges: %s"), *GetNameSafe(Instance.GetDefinition()), *Error);
 	}
@@ -102,13 +105,13 @@ bool UTerItemFragment_Rechargeable::ResolveUse(const UTerItemInstance& Instance,
 {
 	OutEffects.Reset();
 	FTerItemChargeStageRow Stage;
-	if (!GetCurrentStage(Instance, Stage, OutError))
+	if (!CanUse(Instance, OutError) || !GetCurrentStage(Instance, Stage, OutError))
 	{
 		return false;
 	}
-	if (Instance.FindRuntimeState<FTerItemChargeState>()->CurrentCharges == 0 || !EffectRegistry)
+	if (!EffectRegistry)
 	{
-		OutError = TEXT("Rechargeable item is empty or its effect registry is missing.");
+		OutError = TEXT("Rechargeable item effect registry is missing.");
 		return false;
 	}
 	const FTerConsumableEffectRegistration* Registration = EffectRegistry->ResolveEffect(TerItemTags::Effect_Heal, OutError);
@@ -121,6 +124,32 @@ bool UTerItemFragment_Rechargeable::ResolveUse(const UTerItemInstance& Instance,
 	Effect.SetByCallerTag = Registration->SetByCallerTag;
 	Effect.Magnitude = Stage.HealAmount;
 	return true;
+}
+
+bool UTerItemFragment_Rechargeable::CanUse(const UTerItemInstance& Instance, FString& OutError) const
+{
+	if (Instance.GetStackCount() != 1)
+	{
+		OutError = TEXT("Rechargeable item requires a single-item stack.");
+		return false;
+	}
+	FTerItemChargeStageRow Stage;
+	if (!GetCurrentStage(Instance, Stage, OutError))
+	{
+		return false;
+	}
+	if (Instance.FindRuntimeState<FTerItemChargeState>()->CurrentCharges == 0)
+	{
+		OutError = TEXT("Rechargeable item is empty.");
+		return false;
+	}
+	return true;
+}
+
+bool UTerItemFragment_Rechargeable::PayUseCost(UTerInventoryManagerComponent& Inventory, UTerItemInstance& Instance) const
+{
+	FString Error;
+	return CanUse(Instance, Error) && ConsumeCharge(Inventory, Instance);
 }
 
 bool UTerItemFragment_Rechargeable::CanMutate(const UTerInventoryManagerComponent& Inventory, const UTerItemInstance& Instance) const
@@ -160,17 +189,18 @@ bool UTerItemFragment_Rechargeable::RefillCharges(UTerInventoryManagerComponent*
 		return false;
 	}
 	const int32 LastLevel = StageTable ? StageTable->GetRowMap().Num() - 1 : INDEX_NONE;
-	const int32 RefillLevel = State->UpgradeLevel < 0 || State->UpgradeLevel > LastLevel ? LastLevel : State->UpgradeLevel;
+	const int32 RefillLevel = FMath::Clamp(State->UpgradeLevel, 0, FMath::Max(0, LastLevel));
 	FTerItemChargeStageRow Stage;
 	FString Error;
 	if (!GetStageData(RefillLevel, Stage, Error))
 	{
+		UE_LOG(LogTer, Warning, TEXT("Rechargeable item '%s' rest refill failed: %s"), *GetNameSafe(Definition), *Error);
 		return false;
 	}
 	const FTerItemChargeState PreviousState = *State;
 	if (State->UpgradeLevel != RefillLevel)
 	{
-		UE_LOG(LogTer, Warning, TEXT("Rechargeable item '%s' rest refill recovered out-of-range upgrade level %d to last stage %d."),
+		UE_LOG(LogTer, Warning, TEXT("Rechargeable item '%s' rest refill recovered out-of-range upgrade level %d to stage %d."),
 			*GetNameSafe(Definition), State->UpgradeLevel, RefillLevel);
 	}
 	State->UpgradeLevel = RefillLevel;
@@ -231,23 +261,15 @@ EDataValidationResult UTerItemFragment_Rechargeable::ValidateFragment(const UTer
 		Context.AddError(FText::FromString(EffectRegistry ? Error : TEXT("Rechargeable Fragment requires a healing effect registry.")));
 		Result = EDataValidationResult::Invalid;
 	}
-	const FTerItemChargeState* InitialState = nullptr;
-	for (const auto& State : InitialRuntimeState)
-	{
-		if (State.GetScriptStruct() == FTerItemChargeState::StaticStruct())
-		{
-			InitialState = State.GetPtr<FTerItemChargeState>();
-		}
-	}
 	FTerItemChargeStageRow Stage;
-	if (!InitialState || !GetStageData(InitialState->UpgradeLevel, Stage, Error))
+	if (!GetStageData(InitialUpgradeLevel, Stage, Error))
 	{
-		Context.AddError(FText::FromString(TEXT("Rechargeable Fragment must declare FTerItemChargeState with a valid initial upgrade level.")));
+		Context.AddError(FText::FromString(FString::Printf(TEXT("Rechargeable InitialUpgradeLevel is invalid: %s"), *Error)));
 		Result = EDataValidationResult::Invalid;
 	}
-	if (!OwnerDefinition.ItemCategory.MatchesTagExact(TerItemTags::Category_Consumable) || OwnerDefinition.FindFragment<UTerItemFragment_Consumable>())
+	if (!OwnerDefinition.ItemCategory.MatchesTagExact(TerItemTags::Category_Consumable))
 	{
-		Context.AddError(FText::FromString(TEXT("Rechargeable items require the Consumable category and must not also have a Consumable Fragment.")));
+		Context.AddError(FText::FromString(TEXT("Rechargeable items require the Consumable category.")));
 		Result = EDataValidationResult::Invalid;
 	}
 	return Result;

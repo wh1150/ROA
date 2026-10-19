@@ -11,8 +11,7 @@
 #include "Character/TerCharacter.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "Items/Fragment/TerItemFragment_Consumable.h"
-#include "Items/Fragment/TerItemFragment_Rechargeable.h"
+#include "Items/Fragment/TerItemFragment_Usable.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
 #include "Items/TerItemTags.h"
@@ -48,50 +47,34 @@ UTerGameplayAbility_UseItem::UTerGameplayAbility_UseItem()
 bool UTerGameplayAbility_UseItem::CanHandleItem(const UTerItemInstance& ItemInstance) const
 {
 	const UTerItemDefinition* Definition = ItemInstance.GetDefinition();
-	return Definition && Definition->FindFragment<UTerItemFragment_Consumable>() &&
-		!Definition->FindFragment<UTerItemFragment_Rechargeable>();
+	return Definition && Definition->FindFragment<UTerItemFragment_Usable>();
 }
 
 bool UTerGameplayAbility_UseItem::ResolveItemUse(const UTerItemInstance& ItemInstance,
 	TArray<FTerResolvedConsumableEffect>& OutEffects, UAnimMontage*& OutMontage, FString& OutError) const
 {
 	const UTerItemDefinition* Definition = ItemInstance.GetDefinition();
-	const UTerItemFragment_Consumable* Consumable = Definition ? Definition->FindFragment<UTerItemFragment_Consumable>() : nullptr;
-	OutMontage = Consumable ? Consumable->UseMontage.Get() : nullptr;
+	const UTerItemFragment_Usable* Usable = Definition ? Definition->FindFragment<UTerItemFragment_Usable>() : nullptr;
+	OutMontage = Usable ? Usable->UseMontage.Get() : nullptr;
 	OutEffects.Reset();
 	if (!Definition)
 	{
 		OutError = TEXT("The requested item has no Definition.");
 		return false;
 	}
-	if (!CanHandleItem(ItemInstance) || !Consumable)
+	if (!CanHandleItem(ItemInstance) || !Usable)
 	{
-		OutError = TEXT("The requested item has no supported consumable Fragment.");
+		OutError = TEXT("The requested item has no supported usable Fragment.");
 		return false;
 	}
-	if (Definition->IsRemovalBlocked())
-	{
-		OutError = TEXT("Consumption is blocked by the common row.");
-		return false;
-	}
-	if (Consumable->ConsumeCount < 1)
-	{
-		OutError = TEXT("The configured consume count must be at least one.");
-		return false;
-	}
-	if (ItemInstance.GetStackCount() < Consumable->ConsumeCount)
-	{
-		OutError = TEXT("The requested item stack cannot pay the configured consume count.");
-		return false;
-	}
-	return Consumable->ResolveEffects(*Definition, OutEffects, OutError);
+	return Usable->ResolveUse(ItemInstance, OutEffects, OutError);
 }
 
 bool UTerGameplayAbility_UseItem::PayItemUseCost(UTerInventoryManagerComponent& Inventory, UTerItemInstance& ItemInstance) const
 {
 	const UTerItemDefinition* Definition = ItemInstance.GetDefinition();
-	const UTerItemFragment_Consumable* Consumable = Definition ? Definition->FindFragment<UTerItemFragment_Consumable>() : nullptr;
-	return Consumable && Inventory.ConsumeItem(&ItemInstance, Consumable->ConsumeCount) == Consumable->ConsumeCount;
+	const UTerItemFragment_Usable* Usable = Definition ? Definition->FindFragment<UTerItemFragment_Usable>() : nullptr;
+	return Usable && Usable->PayUseCost(Inventory, ItemInstance);
 }
 
 bool UTerGameplayAbility_UseItem::ShouldAbilityRespondToEvent(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayEventData* Payload) const

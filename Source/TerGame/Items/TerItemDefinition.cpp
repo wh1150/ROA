@@ -4,6 +4,7 @@
 
 #include "Items/TerItemRowData.h"
 #include "Items/TerItemFragment.h"
+#include "Items/Fragment/TerItemFragment_Usable.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -51,7 +52,12 @@ bool UTerItemDefinition::HasRuntimeState() const
 {
 	for (const UTerItemFragment* Fragment : Fragments)
 	{
-		if (Fragment && !Fragment->InitialRuntimeState.IsEmpty())
+		TArray<TInstancedStruct<FTerItemRuntimeState>> InitialStates;
+		if (Fragment)
+		{
+			Fragment->GetInitialRuntimeState(InitialStates);
+		}
+		if (!InitialStates.IsEmpty())
 		{
 			return true;
 		}
@@ -68,7 +74,9 @@ bool UTerItemDefinition::ValidateRuntimeStateDeclarations(FString& OutError) con
 		{
 			continue;
 		}
-		for (const auto& State : Fragment->InitialRuntimeState)
+		TArray<TInstancedStruct<FTerItemRuntimeState>> InitialStates;
+		Fragment->GetInitialRuntimeState(InitialStates);
+		for (const auto& State : InitialStates)
 		{
 			const UScriptStruct* Type = State.GetScriptStruct();
 			if (!Type || Type == FTerItemRuntimeState::StaticStruct() ||
@@ -165,6 +173,7 @@ EDataValidationResult UTerItemDefinition::IsDataValid(FDataValidationContext& Co
 	}
 
 	TSet<const UClass*> FragmentClasses;
+	int32 UsableFragmentCount = 0;
 	for (int32 Index = 0; Index < Fragments.Num(); ++Index)
 	{
 		const UTerItemFragment* Fragment = Fragments[Index];
@@ -176,6 +185,11 @@ EDataValidationResult UTerItemDefinition::IsDataValid(FDataValidationContext& Co
 		}
 
 		bool bAlreadyInSet = false;
+		if (Fragment->IsA<UTerItemFragment_Usable>() && ++UsableFragmentCount > 1)
+		{
+			Context.AddError(LOCTEXT("MultipleUsableFragments", "An item may have only one usable Fragment."));
+			Result = EDataValidationResult::Invalid;
+		}
 		FragmentClasses.Add(Fragment->GetClass(), &bAlreadyInSet);
 		if (bAlreadyInSet)
 		{

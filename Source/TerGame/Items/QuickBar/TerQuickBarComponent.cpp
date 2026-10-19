@@ -2,8 +2,8 @@
 
 #include "Engine/GameInstance.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
-#include "Items/Fragment/TerItemFragment_Consumable.h"
-#include "Items/Fragment/TerItemFragment_Rechargeable.h"
+#include "Items/Fragment/TerItemFragment_Usable.h"
+#include "Items/TerItemChargeTypes.h"
 #include "Items/TerItemActionDispatcher.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
@@ -36,7 +36,7 @@ bool UTerQuickBarComponent::AssignItemToSlot(const int32 SlotIndex, UTerItemInst
 	UTerInventoryManagerComponent* Inventory = GetInventoryManager();
 	const UTerItemDefinition* Definition = IsValid(ItemInstance) ? ItemInstance->GetDefinition() : nullptr;
 	if (!CanMutateQuickBar() || !IsValidSlotIndex(SlotIndex) || !Inventory || !Inventory->ContainsItem(ItemInstance)
-		|| !Definition || (!Definition->FindFragment<UTerItemFragment_Consumable>() && !Definition->FindFragment<UTerItemFragment_Rechargeable>()))
+		|| !Definition || !Definition->FindFragment<UTerItemFragment_Usable>())
 	{
 		UE_LOG(LogTer, Warning, TEXT("Cannot assign item '%s' to QuickBar slot %d: authority, slot, Inventory ownership, or use Fragment is invalid."),
 			*GetNameSafe(ItemInstance), SlotIndex);
@@ -116,10 +116,11 @@ FTerQuickBarChangedMessage UTerQuickBarComponent::GetSlotState(const int32 SlotI
 	Message.ItemInstance = bSlotActive ? ItemInstance : nullptr;
 	Message.Quantity = Slot.Definition && Inventory ? Inventory->GetQuantityByDefinition(Slot.Definition) : 0;
 	Message.bIsActive = bSlotActive;
-	if (bSlotActive && Slot.Definition && Slot.Definition->FindFragment<UTerItemFragment_Rechargeable>())
+	if (bSlotActive)
 	{
-		const FTerItemChargeState* ChargeState = ItemInstance->FindRuntimeState<FTerItemChargeState>();
-		Message.bIsActive = ChargeState && ChargeState->CurrentCharges > 0;
+		const UTerItemFragment_Usable* Usable = Slot.Definition ? Slot.Definition->FindFragment<UTerItemFragment_Usable>() : nullptr;
+		FString Error;
+		Message.bIsActive = Usable && Usable->CanUse(*ItemInstance, Error);
 	}
 	return Message;
 }
@@ -274,7 +275,7 @@ bool UTerQuickBarComponent::PrepareSaveData(const FString& DataJson, const bool 
 				SlotIndex, *SaveSlot.PrimaryAssetId);
 			continue;
 		}
-		if (!PreparedSlot.Definition->FindFragment<UTerItemFragment_Consumable>() && !PreparedSlot.Definition->FindFragment<UTerItemFragment_Rechargeable>())
+		if (!PreparedSlot.Definition->FindFragment<UTerItemFragment_Usable>())
 		{
 			UE_LOG(LogTer, Warning, TEXT("QuickBar slot %d Definition '%s' is not consumable and will be cleared."),
 				SlotIndex, *SaveSlot.PrimaryAssetId);

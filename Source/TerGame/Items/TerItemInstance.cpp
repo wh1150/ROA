@@ -84,7 +84,9 @@ bool UTerItemInstance::InitializeRuntimeState()
 	{
 		if (Fragment)
 		{
-			ExpectedStateCount += Fragment->InitialRuntimeState.Num();
+			TArray<TInstancedStruct<FTerItemRuntimeState>> InitialStates;
+			Fragment->GetInitialRuntimeState(InitialStates);
+			ExpectedStateCount += InitialStates.Num();
 			Fragment->OnInstanceCreated(*this);
 		}
 	}
@@ -107,12 +109,21 @@ void UTerItemInstance::AddInitialRuntimeState(const TInstancedStruct<FTerItemRun
 bool UTerItemInstance::RestoreRuntimeState(
 	const TArray<TInstancedStruct<FTerItemRuntimeState>>& SavedState, FString& OutError)
 {
+	TArray<TInstancedStruct<FTerItemRuntimeState>> DeclaredStates;
+	for (const UTerItemFragment* Fragment : Definition->Fragments)
+	{
+		if (Fragment)
+		{
+			Fragment->GetInitialRuntimeState(DeclaredStates);
+		}
+	}
 	TSet<const UScriptStruct*> SeenTypes;
 	for (const auto& State : SavedState)
 	{
 		const UScriptStruct* Type = State.GetScriptStruct();
 		const int32 Index = RuntimeState.IndexOfByPredicate([Type](const auto& Default) { return Default.GetScriptStruct() == Type; });
-		if (!State.IsValid() || Index == INDEX_NONE || SeenTypes.Contains(Type))
+		const bool bDeclared = DeclaredStates.ContainsByPredicate([Type](const auto& Default) { return Default.GetScriptStruct() == Type; });
+		if (!State.IsValid() || !bDeclared || Index == INDEX_NONE || SeenTypes.Contains(Type))
 		{
 			OutError = FString::Printf(TEXT("Item '%s' saved RuntimeState type '%s' is invalid, undeclared or duplicated."),
 				*GetNameSafe(Definition), *GetNameSafe(Type));

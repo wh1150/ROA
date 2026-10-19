@@ -9,9 +9,16 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerItemFragment)
 
+void UTerItemFragment::GetInitialRuntimeState(TArray<TInstancedStruct<FTerItemRuntimeState>>& OutStates) const
+{
+	(void)OutStates;
+}
+
 void UTerItemFragment::OnInstanceCreated(UTerItemInstance& Instance) const
 {
-	for (const TInstancedStruct<FTerItemRuntimeState>& State : InitialRuntimeState)
+	TArray<TInstancedStruct<FTerItemRuntimeState>> InitialStates;
+	GetInitialRuntimeState(InitialStates);
+	for (const TInstancedStruct<FTerItemRuntimeState>& State : InitialStates)
 	{
 		Instance.AddInitialRuntimeState(State);
 	}

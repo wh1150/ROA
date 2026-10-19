@@ -57,7 +57,7 @@ void UTerRestEffect_RefillItemCharges::Apply_Implementation(ATerCharacter* Inter
 		const UTerItemFragment_Rechargeable* Rechargeable = Definition ? Definition->FindFragment<UTerItemFragment_Rechargeable>() : nullptr;
 		if (Rechargeable && !Rechargeable->RefillCharges(Inventory, Item))
 		{
-			UE_LOG(LogTer, Warning, TEXT("Rest could not refill item '%s': invalid charge state or stage table."), *GetNameSafe(Definition));
+			UE_LOG(LogTer, Warning, TEXT("Rest could not refill item '%s': check its charge declaration and stage table/rows; stage lookup failures are logged above."), *GetNameSafe(Definition));
 		}
 	}
 }

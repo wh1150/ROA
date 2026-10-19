@@ -17,9 +17,9 @@ class TERGAME_API UTerItemFragment : public UObject
 	GENERATED_BODY()
 
 public:
-	/** Declares the supported state types and their creation/legacy-save defaults. */
-	UPROPERTY(EditDefaultsOnly, Category="Item|RuntimeState", meta=(ExcludeBaseStruct))
-	TArray<TInstancedStruct<FTerItemRuntimeState>> InitialRuntimeState;
+	/** Appends supported state types and creation/legacy-save defaults. Default: no state.
+	 * Must be deterministic and mutate only OutStates; declaration queries also call this. */
+	virtual void GetInitialRuntimeState(TArray<TInstancedStruct<FTerItemRuntimeState>>& OutStates) const;
 
 	/** Called after Definition, stack and final InstanceId are set, before saved state is overlaid.
 	 * Overrides call Super first, then customize their declared state through typed accessors.

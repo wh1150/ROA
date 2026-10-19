@@ -1,14 +1,55 @@
 #include "Items/Fragment/TerItemFragment_Consumable.h"
 
 #include "Items/TerItemDefinition.h"
+#include "Items/TerItemInstance.h"
 #include "Items/TerItemRowData.h"
 #include "Items/TerItemTags.h"
+#include "Player/Component/TerInventoryManagerComponent.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerItemFragment_Consumable)
+
+bool UTerItemFragment_Consumable::CanUse(const UTerItemInstance& Instance, FString& OutError) const
+{
+	const UTerItemDefinition* Definition = Instance.GetDefinition();
+	if (!Definition || Definition->FindFragment<UTerItemFragment_Usable>() != this)
+	{
+		OutError = TEXT("The requested item has no supported consumable Fragment.");
+		return false;
+	}
+	if (Definition->IsRemovalBlocked())
+	{
+		OutError = TEXT("Consumption is blocked by the common row.");
+		return false;
+	}
+	if (ConsumeCount < 1)
+	{
+		OutError = TEXT("The configured consume count must be at least one.");
+		return false;
+	}
+	if (Instance.GetStackCount() < ConsumeCount)
+	{
+		OutError = TEXT("The requested item stack cannot pay the configured consume count.");
+		return false;
+	}
+	return true;
+}
+
+bool UTerItemFragment_Consumable::ResolveUse(const UTerItemInstance& Instance,
+	TArray<FTerResolvedConsumableEffect>& OutEffects, FString& OutError) const
+{
+	OutEffects.Reset();
+	return CanUse(Instance, OutError) && ResolveEffects(*Instance.GetDefinition(), OutEffects, OutError);
+}
+
+bool UTerItemFragment_Consumable::PayUseCost(UTerInventoryManagerComponent& Inventory, UTerItemInstance& Instance) const
+{
+	FString Error;
+	return CanUse(Instance, Error) && Inventory.ConsumeItem(&Instance, ConsumeCount) == ConsumeCount;
+}
 
 bool UTerItemFragment_Consumable::ResolveEffects(const UTerItemDefinition& Definition,
 	TArray<FTerResolvedConsumableEffect>& OutEffects, FString& OutError) const
