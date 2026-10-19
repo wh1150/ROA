@@ -2,6 +2,10 @@
 
 #include "Items/Equipment/TerEquipmentInstance.h"
 
+#include "AbilitySystemComponent.h"
+#include "AbilitySystem/TerGameplayAbility_EquipmentPassive.h"
+#include "GameplayEffect.h"
+#include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
 #include "Items/TerItemInstance.h"
 #include "Items/TerItemDefinition.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
@@ -84,4 +88,60 @@ UTerEquipmentInstance* UTerEquipmentInstance::Create(
 	Instance->SourceItemDefinition = InSourceItemDefinition;
 	Instance->ResolvedPresentationActorClass = InResolvedPresentationActorClass;
 	return Instance;
+}
+
+bool UTerEquipmentInstance::ApplyStatEffects(UAbilitySystemComponent* AbilitySystem, const TArray<FGameplayEffectSpecHandle>& Specs)
+{
+	if (!AbilitySystem || !AbilitySystem->IsOwnerActorAuthoritative())
+	{
+		return false;
+	}
+	AppliedAbilitySystem = AbilitySystem;
+	for (const FGameplayEffectSpecHandle& Spec : Specs)
+	{
+		const FActiveGameplayEffectHandle Handle = Spec.IsValid()
+			? AbilitySystem->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get()) : FActiveGameplayEffectHandle();
+		if (!Handle.IsValid())
+		{
+			UE_LOG(LogTer, Warning, TEXT("Cannot apply equipment stat effect for '%s'; rolling back staged effects."), *GetNameSafe(SourceItemDefinition));
+			RemoveEquipmentEffects();
+			return false;
+		}
+		AppliedStatEffects.Add(Handle);
+	}
+	return true;
+}
+
+void UTerEquipmentInstance::GrantPassiveAbilities(const UTerItemFragment_EquipmentEffects& Effects)
+{
+	UAbilitySystemComponent* AbilitySystem = AppliedAbilitySystem.Get();
+	if (!AbilitySystem || !AbilitySystem->IsOwnerActorAuthoritative())
+	{
+		return;
+	}
+	for (const TSoftClassPtr<UTerGameplayAbility_EquipmentPassive>& Ability : Effects.PassiveAbilities)
+	{
+		GrantedPassiveAbilities.Add(AbilitySystem->GiveAbility(FGameplayAbilitySpec(Ability.Get(), 1, INDEX_NONE, this)));
+	}
+}
+
+void UTerEquipmentInstance::RemoveEquipmentEffects()
+{
+	UAbilitySystemComponent* AbilitySystem = AppliedAbilitySystem.Get();
+	AppliedAbilitySystem.Reset();
+	const TArray<FGameplayAbilitySpecHandle> Abilities = MoveTemp(GrantedPassiveAbilities);
+	const TArray<FActiveGameplayEffectHandle> Effects = MoveTemp(AppliedStatEffects);
+	if (!AbilitySystem || !AbilitySystem->IsOwnerActorAuthoritative())
+	{
+		return;
+	}
+	for (const FGameplayAbilitySpecHandle Handle : Abilities)
+	{
+		AbilitySystem->CancelAbilityHandle(Handle);
+		AbilitySystem->ClearAbility(Handle);
+	}
+	for (const FActiveGameplayEffectHandle Handle : Effects)
+	{
+		AbilitySystem->RemoveActiveGameplayEffect(Handle);
+	}
 }

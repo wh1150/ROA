@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameplayAbilitySpecHandle.h"
+#include "GameplayEffectTypes.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "UObject/Object.h"
 #include "TerEquipmentInstance.generated.h"
@@ -11,6 +13,8 @@ class UTerEquipmentManagerComponent;
 class UTerItemDefinition;
 class UTerItemInstance;
 class ATerPresentationActor;
+class UAbilitySystemComponent;
+class UTerItemFragment_EquipmentEffects;
 
 /** Runtime state for equipment committed to an equipment manager slot. */
 UCLASS(BlueprintType, NotBlueprintable)
@@ -43,8 +47,28 @@ public:
 
 	TSubclassOf<ATerPresentationActor> GetResolvedPresentationActorClass() const { return ResolvedPresentationActorClass; }
 
+	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
+	float GetAppliedPowerCost() const { return AppliedPowerCost; }
+
 private:
 	friend class UTerEquipmentManagerComponent;
+
+	bool ApplyStatEffects(UAbilitySystemComponent* AbilitySystem, const TArray<FGameplayEffectSpecHandle>& Specs);
+	void GrantPassiveAbilities(const UTerItemFragment_EquipmentEffects& Effects);
+	void RemoveEquipmentEffects();
+
+	UPROPERTY(Transient)
+	TWeakObjectPtr<UAbilitySystemComponent> AppliedAbilitySystem;
+
+	UPROPERTY(Transient)
+	TArray<FActiveGameplayEffectHandle> AppliedStatEffects;
+
+	UPROPERTY(Transient)
+	TArray<FGameplayAbilitySpecHandle> GrantedPassiveAbilities;
+
+	/** Snapshot at commit; table edits do not silently alter the committed budget. */
+	UPROPERTY(Transient)
+	float AppliedPowerCost = 0.0f;
 
 	/** The tag actually contributed to the ASC; removal must not consult the current slot layout. */
 	UPROPERTY(Transient)

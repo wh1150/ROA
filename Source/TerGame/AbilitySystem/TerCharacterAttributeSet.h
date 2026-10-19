@@ -42,6 +42,11 @@ public:
 	FGameplayAttributeData MaxPoise;
 	TER_CHARACTER_ATTRIBUTE_ACCESSORS(MaxPoise)
 
+	/** Equipment budget. Lowering it never removes already committed equipment. */
+	UPROPERTY(BlueprintReadOnly, Category="Character")
+	FGameplayAttributeData MaxPower;
+	TER_CHARACTER_ATTRIBUTE_ACCESSORS(MaxPower)
+
 	/** Transient GE execution output consumed during PostGameplayEffectExecute. */
 	UPROPERTY()
 	FGameplayAttributeData IncomingDamage;

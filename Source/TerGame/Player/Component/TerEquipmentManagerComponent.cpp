@@ -4,6 +4,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemInterface.h"
+#include "AbilitySystem/TerCharacterAttributeSet.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -13,9 +14,11 @@
 #include "Items/Equipment/TerEquipmentInstance.h"
 #include "Items/Fragment/TerItemFragment_AnimationData.h"
 #include "Items/Fragment/TerItemFragment_Equippable.h"
+#include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
 #include "Items/Fragment/TerItemFragment_WeaponPresentation.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
+#include "Items/TerItemRowData.h"
 #include "Items/TerItemTags.h"
 #include "Player/Combat/Data/TerAttackMotionPreset.h"
 #include "Player/Combat/Data/TerGuardMotionData.h"
@@ -35,6 +38,30 @@
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerEquipmentManagerComponent)
+
+namespace TerEquipmentManagerComponentPrivate
+{
+	UAbilitySystemComponent* GetAbilitySystem(const AActor* Owner)
+	{
+		const IAbilitySystemInterface* Interface = Cast<IAbilitySystemInterface>(Owner);
+		return Interface ? Interface->GetAbilitySystemComponent() : nullptr;
+	}
+
+	bool GetPowerCost(const UTerItemDefinition& Definition, float& OutCost, FString& OutError)
+	{
+		OutCost = 0.0f;
+		if (const UTerItemFragment_EquipmentEffects* Effects = Definition.FindFragment<UTerItemFragment_EquipmentEffects>())
+		{
+			const FTerEquipmentRow* Row = Effects->GetEquipmentData(Definition, OutError);
+			if (!Row)
+			{
+				return false;
+			}
+			OutCost = Row->PowerCost;
+		}
+		return true;
+	}
+}
 
 #if !UE_BUILD_SHIPPING
 namespace TerEquipmentManagerComponentPrivate
@@ -158,6 +185,60 @@ bool UTerEquipmentManagerComponent::IsValidSlot(const FTerEquipmentSlot Equipmen
 	return false;
 }
 
+float UTerEquipmentManagerComponent::GetUsedPower() const
+{
+	float UsedPower = 0.0f;
+	for (const auto& Pair : EquipmentInstances)
+	{
+		if (Pair.Value)
+		{
+			UsedPower += Pair.Value->GetAppliedPowerCost();
+		}
+	}
+	return UsedPower;
+}
+
+bool UTerEquipmentManagerComponent::ValidateEquipmentPower(const UTerItemInstance* ItemInstance,
+	const FTerEquipmentSlot EquipmentSlot, const float NewPowerCost) const
+{
+	UAbilitySystemComponent* AbilitySystem = TerEquipmentManagerComponentPrivate::GetAbilitySystem(GetOwner());
+	if (!AbilitySystem || !AbilitySystem->HasAttributeSetForAttribute(UTerCharacterAttributeSet::GetMaxPowerAttribute()))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Cannot equip item: owner's ASC has no MaxPower attribute."));
+		return false;
+	}
+	// Exclude the destination and the source's original cell once each, including during a move.
+	double RequiredPower = NewPowerCost;
+	double ReplacedPower = 0.0;
+	for (const auto& Pair : EquipmentInstances)
+	{
+		if (!Pair.Value)
+		{
+			continue;
+		}
+		if (Pair.Key == EquipmentSlot || Pair.Value->GetSourceItemInstance() == ItemInstance)
+		{
+			ReplacedPower += Pair.Value->GetAppliedPowerCost();
+		}
+		else
+		{
+			RequiredPower += Pair.Value->GetAppliedPowerCost();
+		}
+	}
+	// D38: a request that does not increase used power is allowed even above the budget.
+	if (NewPowerCost <= ReplacedPower)
+	{
+		return true;
+	}
+	const float MaxPower = AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetMaxPowerAttribute());
+	if (!FMath::IsFinite(RequiredPower) || !FMath::IsFinite(MaxPower) || RequiredPower > MaxPower)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Cannot equip item: required power %.3f exceeds MaxPower %.3f (or budget is invalid)."), RequiredPower, MaxPower);
+		return false;
+	}
+	return true;
+}
+
 bool UTerEquipmentManagerComponent::EquipItem(UTerItemInstance* ItemInstance, const FTerEquipmentSlot EquipmentSlot)
 {
 	ATerPlayerState* PlayerState = Cast<ATerPlayerState>(GetOwner());
@@ -172,19 +253,12 @@ bool UTerEquipmentManagerComponent::EquipItem(UTerItemInstance* ItemInstance, co
 	if (GetOwner()->HasAuthority() && IsValidSlot(EquipmentSlot) && Equippable && Equippable->SlotType == EquipmentSlot.SlotType &&
 		GetEquippedItem(EquipmentSlot) == ItemInstance)
 	{
-		bool bHasPendingRequest = false;
-		for (const auto& Pair : PendingItemInstances)
-		{
-			if (Pair.Value == ItemInstance)
-			{
-				bHasPendingRequest = true;
-				break;
-			}
-		}
-		if (!bHasPendingRequest)
-		{
-			return true;
-		}
+		CancelPendingItem(ItemInstance);
+		++EquipmentLoadRevisions.FindOrAdd(EquipmentSlot);
+		PendingItemDefinitions.Remove(EquipmentSlot);
+		PendingItemInstances.Remove(EquipmentSlot);
+		CancelEquipmentLoad(EquipmentSlot);
+		return true;
 	}
 	return BeginApplyItem(ItemDefinition, ItemInstance, EquipmentSlot);
 }
@@ -271,6 +345,17 @@ bool UTerEquipmentManagerComponent::BeginApplyItem(const UTerItemDefinition* Ite
 	if (!ItemId.IsValid() || !UTerAssetManager::Get().GetPrimaryAssetPath(ItemId).IsValid())
 	{
 		UE_LOG(LogTer, Warning, TEXT("Cannot apply item '%s': the PrimaryAssetId is not registered."), *GetNameSafe(ItemDefinition));
+		return false;
+	}
+	float PowerCost = 0.0f;
+	FString DataError;
+	if (!TerEquipmentManagerComponentPrivate::GetPowerCost(*ItemDefinition, PowerCost, DataError))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Cannot equip '%s': %s"), *GetNameSafe(ItemDefinition), *DataError);
+		return false;
+	}
+	if (!ValidateEquipmentPower(ItemInstance, EquipmentSlot, PowerCost))
+	{
 		return false;
 	}
 
@@ -419,8 +504,13 @@ void UTerEquipmentManagerComponent::HandleItemDefinitionLoadCanceled(
 bool UTerEquipmentManagerComponent::CommitLoadedItemDefinition(
 	const FTerEquipmentSlot EquipmentSlot,
 	const UTerItemDefinition* ItemDefinition,
-	UTerItemInstance* ItemInstance)
+	UTerItemInstance* ItemInstance,
+	const bool bValidatePower)
 {
+	if (!GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return false;
+	}
 	{
 		const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(GetOwner());
 		const UTerInventoryManagerComponent* Inventory = PlayerState ? PlayerState->GetInventoryManagerComponent() : nullptr;
@@ -450,6 +540,17 @@ bool UTerEquipmentManagerComponent::CommitLoadedItemDefinition(
 		UE_LOG(LogTer, Warning, TEXT("Cannot apply item '%s': Equipped bundle did not resolve equipment and weapon presentation data."), *GetNameSafe(ItemDefinition));
 		return false;
 	}
+	float PowerCost = 0.0f;
+	FString DataError;
+	if (!TerEquipmentManagerComponentPrivate::GetPowerCost(*ItemDefinition, PowerCost, DataError))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Cannot apply '%s': %s"), *GetNameSafe(ItemDefinition), *DataError);
+		return false;
+	}
+	if (bValidatePower && !ValidateEquipmentPower(ItemInstance, EquipmentSlot, PowerCost))
+	{
+		return false;
+	}
 	UTerEquipmentInstance* Instance = UTerEquipmentInstance::Create(
 		this,
 		EquipmentSlot,
@@ -460,7 +561,21 @@ bool UTerEquipmentManagerComponent::CommitLoadedItemDefinition(
 	{
 		return false;
 	}
-	// All fallible work is complete. Move the source only when the destination is ready.
+	Instance->AppliedPowerCost = PowerCost;
+	const UTerItemFragment_EquipmentEffects* Effects = ItemDefinition->FindFragment<UTerItemFragment_EquipmentEffects>();
+	UAbilitySystemComponent* AbilitySystem = TerEquipmentManagerComponentPrivate::GetAbilitySystem(GetOwner());
+	TArray<FGameplayEffectSpecHandle> StatSpecs;
+	if (!AbilitySystem || (Effects && !Effects->BuildStatEffectSpecs(*AbilitySystem, *ItemDefinition, Instance, StatSpecs, DataError)))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Cannot prepare effects for '%s': %s"), *GetNameSafe(ItemDefinition), *DataError);
+		return false;
+	}
+	// Stage reversible, independent stat handles first. A rejected application leaves old equipment intact.
+	if (!Instance->ApplyStatEffects(AbilitySystem, StatSpecs))
+	{
+		return false;
+	}
+	// Move the source only when the destination is ready.
 	TArray<FTerEquipmentSlot> PreviousSlots;
 	for (const auto& Pair : EquipmentInstances)
 	{
@@ -484,6 +599,10 @@ bool UTerEquipmentManagerComponent::CommitLoadedItemDefinition(
 		PlayerState->SetAttackPresetForSlot(EquipmentSlot, AttackMotionPreset);
 	}
 	ApplyEquipmentPresentation(EquipmentSlot, Instance);
+	if (Effects)
+	{
+		Instance->GrantPassiveAbilities(*Effects);
+	}
 	return true;
 }
 
@@ -497,6 +616,10 @@ bool UTerEquipmentManagerComponent::RemoveCommittedEquipment(const FTerEquipment
 	if (RemovedInstance && RemovedInstance->GetSourceItemInstance())
 	{
 		RemovedInstance->GetSourceItemInstance()->SetEquipped(false);
+	}
+	if (RemovedInstance)
+	{
+		RemovedInstance->RemoveEquipmentEffects();
 	}
 	SetEquipmentSlotTag(RemovedInstance, false);
 	if (ATerPlayerState* PlayerState = Cast<ATerPlayerState>(GetOwner()))
@@ -890,7 +1013,8 @@ void UTerEquipmentManagerComponent::ApplyPreparedSaveData()
 	{
 		UTerItemInstance* ItemInstance = Inventory->FindItemByInstanceId(PreparedEntry.ItemInstanceId);
 		check(ItemInstance && ItemInstance->GetDefinition() == PreparedEntry.ItemDefinition);
-		const bool bCommitted = CommitLoadedItemDefinition(PreparedEntry.EquipmentSlot, PreparedEntry.ItemDefinition, ItemInstance);
+		// D15: restoring an existing loadout must not reject it merely for exceeding MaxPower.
+		const bool bCommitted = CommitLoadedItemDefinition(PreparedEntry.EquipmentSlot, PreparedEntry.ItemDefinition, ItemInstance, false);
 		checkf(bCommitted, TEXT("Validated equipment failed to apply for slot %s."), *PreparedEntry.EquipmentSlot.ToString());
 	}
 }
@@ -928,6 +1052,20 @@ bool UTerEquipmentManagerComponent::ResolveEquippedItemForSaveLoad(
 		OutError = FString::Printf(TEXT("Item '%s' could not resolve its Equipped bundle for slot %s."),
 			*GetNameSafe(ItemDefinition), *EquipmentSlot.ToString());
 		return false;
+	}
+	UAbilitySystemComponent* AbilitySystem = TerEquipmentManagerComponentPrivate::GetAbilitySystem(GetOwner());
+	if (!AbilitySystem)
+	{
+		OutError = TEXT("The owning equipment ASC is unavailable.");
+		return false;
+	}
+	if (const UTerItemFragment_EquipmentEffects* Effects = ItemDefinition->FindFragment<UTerItemFragment_EquipmentEffects>())
+	{
+		TArray<FGameplayEffectSpecHandle> Specs;
+		if (!Effects->BuildStatEffectSpecs(*AbilitySystem, *ItemDefinition, nullptr, Specs, OutError))
+		{
+			return false;
+		}
 	}
 
 	return true;

@@ -83,6 +83,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
 	const UTerItemInstance* GetEquippedItem(FTerEquipmentSlot EquipmentSlot) const;
 
+	/** Sum of the costs recorded by committed equipment; pending requests do not consume power. */
+	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
+	float GetUsedPower() const;
+
 	/** Reapplies all loaded equipment definitions to the current pawn's presentation component. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Equipment")
 	void RefreshEquipmentPresentation();
@@ -114,7 +118,8 @@ private:
 	bool BeginApplyItem(const UTerItemDefinition* ItemDefinition, UTerItemInstance* ItemInstance, FTerEquipmentSlot EquipmentSlot);
 	void HandleItemDefinitionLoaded(TSharedPtr<FStreamableHandle> LoadHandle, FTerEquipmentSlot EquipmentSlot, uint32 LoadRevision);
 	void HandleItemDefinitionLoadCanceled(TSharedPtr<FStreamableHandle> LoadHandle, FTerEquipmentSlot EquipmentSlot, uint32 LoadRevision);
-	bool CommitLoadedItemDefinition(FTerEquipmentSlot EquipmentSlot, const UTerItemDefinition* ItemDefinition, UTerItemInstance* ItemInstance);
+	bool CommitLoadedItemDefinition(FTerEquipmentSlot EquipmentSlot, const UTerItemDefinition* ItemDefinition, UTerItemInstance* ItemInstance, bool bValidatePower = true);
+	bool ValidateEquipmentPower(const UTerItemInstance* ItemInstance, FTerEquipmentSlot EquipmentSlot, float NewPowerCost) const;
 	bool RemoveCommittedEquipment(FTerEquipmentSlot EquipmentSlot);
 	/** Clears an existing cell on authority even when the authored layout has become invalid. */
 	bool ClearEquipmentInternal(FTerEquipmentSlot EquipmentSlot);
