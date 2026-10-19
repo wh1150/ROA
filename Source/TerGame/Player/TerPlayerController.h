@@ -146,6 +146,9 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Companion|Ping")
 	TSubclassOf<UTerCameraMode> PingCameraModeClass;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Companion|Ping", meta=(AllowPrivateAccess="true"))
+	TSubclassOf<UTerSugetPingWidget> SugetPingWidgetClass;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UTerSugetPingWidget> SugetPingWidget;
 

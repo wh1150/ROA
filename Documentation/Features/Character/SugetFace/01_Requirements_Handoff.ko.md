@@ -1,6 +1,8 @@
 # 스게봇 SDF 표정 — 기획 및 사람용 인수인계
 
 기준일: 2026-10-05
+
+> 2026-10-19: 아래 Python 스크립트 언급은 개발 당시 기록이다. 해당 도구는 제거했으며, 저장된 에셋은 에디터에서 관리한다.
 상태: P2 윤곽 옵션과 정지 포즈 갤러리 구현. 최종 형태는 사용자 비교·승인 대상이다.
 감정 전환은 P4에서 구현한다. 자동 깜빡임·시선 연출은 후속 단계다.
 
@@ -187,8 +189,8 @@ EyeIndex·BlinkAmount 등 아틀라스 파라미터와 기존 API는 백업 전�
 P0의 바이저 연결·좌표·기준 배치 검증을 완료했다. 최종 눈 연출 승인은 P1/P2에서 진행한다.
 실제 확인 환경은 TerGame.uproject에 지정된 UE 5.8.3이다.
 
-- 테스트 맵: /Game/Ter/Character/Suget/Tests/L_SugetFaceCalibration
-- 검증 머티리얼: /Game/Ter/Character/Suget/Tests/M_SugetFaceCalibration
+- 테스트 맵: /Game/Ter/Suget/Tests/L_SugetFaceCalibration
+- 검증 머티리얼: /Game/Ter/Suget/Tests/M_SugetFaceCalibration
 - 재현 스크립트: Tools/SugetFace/setup_face_calibration.py
 - 슬롯: MI_EmoRobot_GlassVisor, UV 채널 0.
 - 바이저 정면은 메시 로컬 +Y, 화면 오른쪽은 +X, 위쪽은 +Z다.
@@ -207,10 +209,10 @@ P0의 바이저 연결·좌표·기준 배치 검증을 완료했다. 최종 눈
 
 ## P1 사용 및 검증 — 2026-10-05
 
-- 테스트 맵: /Game/Ter/Character/Suget/Tests/L_SugetFaceP1
-- 테스트 BP: /Game/Ter/Character/Suget/Tests/BP_SugetFaceTest
-- 머티리얼: /Game/Ter/Character/Suget/Face/M_SugetFaceProcedural
-- 공통 눈 함수: /Game/Ter/Character/Suget/Face/MF_SugetEyeShape
+- 테스트 맵: /Game/Ter/Suget/Tests/L_SugetFaceP1
+- 테스트 BP: /Game/Ter/Suget/Tests/BP_SugetFaceTest
+- 머티리얼: /Game/Ter/Suget/Face/M_SugetFaceProcedural
+- 공통 눈 함수: /Game/Ter/Suget/Face/MF_SugetEyeShape
 
 맵을 열고 Simulate를 실행한다. P1_Visor의 SugetFace 컴포넌트를 선택한다.
 Face > Eyes의 Left Eye / Right Eye에서 Center·Half Size·Rotation·Corner Radius·Color·Emission을 변경한다.
@@ -235,9 +237,9 @@ P1은 기본 둥근 사각형 눈과 설정 보간까지다. 감정·물방울·
 
 ## P2 사용 — 윤곽 옵션 및 정지 포즈
 
-P2 머티리얼은 `/Game/Ter/Character/Suget/Face/M_SugetFaceShapes`다.
+P2 머티리얼은 `/Game/Ter/Suget/Face/M_SugetFaceShapes`다.
 기존 P1 머티리얼은 보존했으므로 새 윤곽 옵션을 사용하려면 Face Material에 P2를 지정한다.
-테스트 맵 `/Game/Ter/Character/Suget/Tests/L_SugetFaceP2`를 열고 Simulate를 실행한다.
+테스트 맵 `/Game/Ter/Suget/Tests/L_SugetFaceP2`를 열고 Simulate를 실행한다.
 맵의 액터는 왼쪽부터 A~D / E·F·Smile 1·Smile 2 / Smile 3·Sad Full·Sad Curve 순서다.
 각 액터의 SugetFace → Face → Eyes → Left Eye / Right Eye에서 아래 값을 변경한다.
 
@@ -337,7 +339,7 @@ Play Face Animation에 애니메이션 에셋을 전달하면 재생하고, 종�
 시간 정밀도는 1/24000초이고 60fps 표시/스냅을 사용한다. 초 단위의 세밀한 기존 값은
 변환 시 최대 약 0.000021초 반올림될 수 있다. 범위 밖/누락 포즈 편집은 저장을 차단한다.
 
-초기 에셋: /Game/Ter/Character/Suget/Face/DA_SugetFacePoses와 DA_SugetBlink.
+초기 에셋: /Game/Ter/Suget/Face/DA_SugetFacePoses와 DA_SugetBlink.
 사용자 설정 11개 포즈를 복사했으며 원본 목록은 유지했다.
 생성기 Tools/SugetFace/setup_face_framework.py는 기존 에셋이 있으면 덮어쓰지 않고 중단한다.
 런타임 검증 Tools/SugetFace/verify_face_framework_runtime.py는 PIE 복사본만 변경한다.
@@ -504,7 +506,7 @@ Tools > Suget Contour Editor는 기존 얼굴 편집기와 독립적인 첫 검�
 선택 점의 ‘핸들 대칭 연결’을 켜면 양쪽 핸들이 대칭으로 움직이고 끄면 독립적으로 꺾는다.
 ‘점·핸들 표시’를 끄면 실제 SDF 눈만 본다. Ctrl+Z/Redo 후 머티리얼도 갱신된다.
 윤곽 에셋과 UI 미리보기 머티리얼은 선택칸으로 지정한다. ‘윤곽 저장’으로 저장한다.
-검증 에셋: /Game/Ter/Character/Suget/Face/Contour/DA_SugetEyeContour.
+검증 에셋: /Game/Ter/Suget/Face/Contour/DA_SugetEyeContour.
 머티리얼: 같은 폴더의 M_SugetContourPreview. 생성 스크립트는 setup_eye_contour.py다.
 C0는 단일 눈 편집·SDF 표시·저장 검증 단계다. 기존 봇/포즈/타임라인은 변경하지 않는다.
 후속 C1은 같은 규격의 좌우 눈 포즈 라이브러리, C2는 기존 타임라인의 점·핸들 보간 연결,
@@ -647,7 +649,7 @@ BP State Presentations의 각 상황에 Expression Name을 입력한다. Face �
 아틀라스 얼굴과 감정 루프를 추가했다. 기존 컨투어 라이브러리와 BP 선택은 바꾸지 않는다.
 
 - 라이브러리 Face|Atlas에서 Use Texture Atlas, Atlas Texture, Atlas Columns/Rows, Atlas Material을 설정한다.
-- 독립 샘플은 `/Game/Ter/Character/Suget/Face/Atlas/DA_SugetAtlasPoses`다. 봇의 Pose Library에 지정하면 기존 4×2 텍스처를 사용한다. Base에는 3초 반복 샘플이 연결돼 있다. 기존 봇의 라이브러리는 자동 교체하지 않았다.
+- 독립 샘플은 `/Game/Ter/Suget/Face/Atlas/DA_SugetAtlasPoses`다. 봇의 Pose Library에 지정하면 기존 4×2 텍스처를 사용한다. Base에는 3초 반복 샘플이 연결돼 있다. 기존 봇의 라이브러리는 자동 교체하지 않았다.
 - 한 칸에 양쪽 눈이 있는 검은 배경 RGB 아틀라스다. 좌우 눈의 Atlas Frame은 왼쪽 위 0부터 행 순서로 센다. RGB는 눈 Color/Emission과 곱한다. 원본 색 유지에는 Color를 흰색으로 지정한다.
 - 프레임 번호는 키에 도달할 때 교체한다. 이미지 자체의 형태 보간/크로스페이드는 하지 않는다. 위치·크기·회전·색상은 기존 보간을 유지한다.
 - Expressions에서 Final Pose, Entry Animation, Loop Animation을 지정한다. Entry → 최종 포즈 보간 → Loop 반복이며 Loop가 없으면 최종 포즈 유지다.

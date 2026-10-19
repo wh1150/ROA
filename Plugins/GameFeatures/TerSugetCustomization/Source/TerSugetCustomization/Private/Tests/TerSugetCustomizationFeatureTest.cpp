@@ -23,7 +23,8 @@ bool FTerSugetCustomizationFeatureTest::RunTest(const FString& Parameters)
 		if (!AddComponents) continue;
 		for (const FGameFeatureComponentEntry& Entry : AddComponents->ComponentList)
 		{
-			if (Entry.ComponentClass.ToSoftObjectPath() != FSoftObjectPath(UTerSugetCustomizationComponent::StaticClass())) continue;
+			const UClass* ProviderClass = Entry.ComponentClass.LoadSynchronous();
+			if (!ProviderClass || !ProviderClass->IsChildOf(UTerSugetCustomizationComponent::StaticClass())) continue;
 			bFoundProvider = true;
 			TestTrue(TEXT("Provider targets the modular player controller"),
 				Entry.ActorClass.ToSoftObjectPath() == FSoftObjectPath(ATerPlayerController::StaticClass()));

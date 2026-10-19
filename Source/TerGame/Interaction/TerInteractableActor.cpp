@@ -1,7 +1,7 @@
 #include "Interaction/TerInteractableActor.h"
 
 #include "Components/BoxComponent.h"
-#include "Companion/Scan/TerScannableComponent.h"
+#include "Suget/Scan/TerScannableComponent.h"
 #include "Interaction/Action/TerInteractionAction.h"
 #include "Character/TerCharacter.h"
 

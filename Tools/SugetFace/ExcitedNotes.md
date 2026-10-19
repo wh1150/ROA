@@ -8,7 +8,7 @@
 - 기존 `Smile` 표정, 춤 애니메이션, 상자 감지·접근·복귀 동작은 그대로 사용한다.
 - 전용 서버에서는 시각 컴포넌트를 만들지 않는다. 상태 복제 기능은 추가하지 않았다.
 
-머티리얼: `/Game/Ter/Character/Suget/Effects/M_SugetExcitedNote`
+머티리얼: `/Game/Ter/Suget/Effects/M_SugetExcitedNote`
 
 `NoteVariant`는 ♪ / ♫, `NoteOpacity`는 선명도, `NoteTilt`는 기울기,
 `NoteColor`는 색상이다. 검은 사각형 배경 없이 음표 모양만 표시한다.
@@ -16,6 +16,5 @@
 `ATerSuget`의 `ExcitedNoteMaterial` 기본값으로 연결했으며, 봇 BP와 맵은 수정하지 않았다.
 새 C++ 코드를 반영하려면 별도 빌드가 필요하다. 이 작업에서는 프로젝트 빌드와 BP 컴파일을 실행하지 않는다.
 
-`setup_excited_notes.py`는 최초 머티리얼 생성용이며 기존 에셋을 덮어쓰지 않는다.
-`preview_excited_notes.py`는 임시 봇과 평면으로 형태·배치를 렌더하고 임시 액터를 정리한다.
+머티리얼 생성·미리보기용 Python 도구는 제거했다. 저장된 에셋과 BP 설정은 에디터에서 관리한다.
 프리뷰는 `Saved/SugetFace/ExcitedNotesPreview`에 저장된다. 런타임 빌보드 및 상태 전환 검증과는 구분한다.

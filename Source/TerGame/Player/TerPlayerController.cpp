@@ -9,9 +9,9 @@
 #include "UI/Companion/TerSugetCommandWheelWidget.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "GameFramework/PlayerInput.h"
-#include "Companion/TerSuget.h"
-#include "Companion/Customization/TerSugetCustomizationProvider.h"
-#include "Companion/Scan/TerScanComponent.h"
+#include "Suget/TerSuget.h"
+#include "Suget/Customization/TerSugetCustomizationProvider.h"
+#include "Suget/Scan/TerScanComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
@@ -610,7 +610,8 @@ void ATerPlayerController::BeginSugetPingAim()
 	if (!Camera) return;
 	if (!SugetPingWidget)
 	{
-		SugetPingWidget = CreateWidget<UTerSugetPingWidget>(this);
+		if (!SugetPingWidgetClass) return;
+		SugetPingWidget = CreateWidget<UTerSugetPingWidget>(this, SugetPingWidgetClass);
 		if (!SugetPingWidget) return;
 		SugetPingWidget->AddToPlayerScreen(30);
 	}
