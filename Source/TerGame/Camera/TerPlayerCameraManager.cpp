@@ -165,6 +165,26 @@ void ATerPlayerCameraManager::OnPlayEffectMessage(
 	}
 }
 
+void ATerPlayerCameraManager::PlayCameraDistortion(UMaterialInterface* Material, const float Duration,
+	const float Strength, UCurveFloat* StrengthCurve, const FName StrengthParameterName)
+{
+	PruneCinematicEffectBlockers();
+	if (!bCinematicEffectsBlocked && EffectModifier)
+	{
+		EffectModifier->PlayDistortion(Material, Duration, Strength, StrengthCurve, StrengthParameterName);
+	}
+}
+
+void ATerPlayerCameraManager::PlayChromaticAberration(const float Duration, const float Intensity,
+	UCurveFloat* IntensityCurve)
+{
+	PruneCinematicEffectBlockers();
+	if (!bCinematicEffectsBlocked && EffectModifier)
+	{
+		EffectModifier->PlayChromaticAberration(Duration, Intensity, IntensityCurve);
+	}
+}
+
 void ATerPlayerCameraManager::PruneCinematicEffectBlockers()
 {
 	for (auto It = CinematicEffectBlockers.CreateIterator(); It; ++It)

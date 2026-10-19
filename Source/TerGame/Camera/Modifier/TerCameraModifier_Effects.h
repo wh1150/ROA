@@ -5,6 +5,8 @@
 #include "TerCameraModifier_Effects.generated.h"
 
 class AActor;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
 
 /** Applies all active non-shake gameplay camera effects once to the input POV. */
 UCLASS(Blueprintable)
@@ -19,10 +21,34 @@ public:
 	bool PlayEffect(FGameplayTag EffectTag, AActor* Instigator);
 	void ClearEffects();
 	void SetCinematicBlocked(bool bBlocked);
+	void PlayDistortion(UMaterialInterface* Material, float Duration, float Strength,
+		UCurveFloat* StrengthCurve, FName StrengthParameterName);
+	void PlayChromaticAberration(float Duration, float Intensity, UCurveFloat* IntensityCurve);
 
 	virtual bool ModifyCamera(float DeltaTime, FMinimalViewInfo& InOutPOV) override;
 
 private:
+	void UpdateDistortion();
+	void UpdateChromaticAberration();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCurveFloat> ChromaticAberrationCurve;
+
+	double ChromaticAberrationStartTime = 0.0;
+	float ChromaticAberrationDuration = 0.0f;
+	float ChromaticAberrationIntensity = 0.0f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> DistortionMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCurveFloat> DistortionStrengthCurve;
+
+	double DistortionStartTime = 0.0;
+	float DistortionDuration = 0.0f;
+	float DistortionStrength = 0.0f;
+	FName DistortionStrengthParameterName;
+
 	UPROPERTY(Transient)
 	TObjectPtr<const UTerCameraEffectSet> EffectSet;
 
