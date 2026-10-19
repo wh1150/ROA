@@ -456,3 +456,12 @@ InventoryScreen.InventoryRoot (Overlay)
 
 기존 Python 회귀의 레이아웃 접근도 Screen 직접 참조에서 PlayerPanel 참조로 변경했다.
 리드라인 끝점은 새 Player BP의 실제 컬렉션 Geometry를 따라가며 고정 3% X는 폐기했다.
+
+
+## 2026-10-19 — 삭제된 테스트 컨트롤의 BP 의존성 제거
+
+관측: WBP_InventoryScreen 컴파일 오류에서 플레이어 패널에 TESTSocketCollectionsPanel, SelectedSocketText, SelectedSocketPanel이 없다고 보고하며 ApplyInventoryPresentation의 SetVisibility에서 런타임 None 접근이 발생했다. 사용자가 Designer에서 삭제한 컨트롤을 Screen EventGraph, ApplyInventoryPresentation, SelectInventorySocket, RefreshSocketCollections가 계속 참조한 것이 원인이다.
+
+수정: 존재하지 않는 컨트롤 getter 5개와 해당 컨트롤만 갱신하던 SetText/SetVisibility 5개를 삭제했다. 중간 실행선 4곳을 다음 유효 단계로 연결했다. 초기화의 CollectionsMode → BindCandidates, ResetSlot → TESTBranch, 표시 전환의 함수 진입 → Branch, 소켓 선택의 ForEach Completed → ApplySelection이다. Refresh의 선택 텍스트 갱신은 끝 노드여서 후속 연결이 없다. SocketLayoutOwner 및 선택/목록 보조 노드는 정리 대상에서 제외했다.
+
+초기 휴리스틱 보조 노드 정리안은 자동 승인 검토에서 거절되었다. 실제 적용은 직접적인 삭제 컨트롤 참조만으로 범위를 축소했다. 사용자 미저장 Screen 그래프 11개도 변경 전 T3D/JSON으로 Saved/InventoryDeletedTESTSocketCleanup에 백업했다. C++·위젯 계층·레이아웃은 수정하지 않는다.

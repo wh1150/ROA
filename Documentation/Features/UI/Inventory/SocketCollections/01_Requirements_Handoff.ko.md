@@ -312,3 +312,8 @@ Module Scan의 현재 텍스트 이름 ModuleName/Description_1/Description_2도
 
 `SetItemInstance`는 표시 입력이며 인벤토리 조회나 장착을 수행하지 않는다.
 메시지 라우터 연결과 실제 장착은 여전히 후속 작업이다.
+
+
+## 2026-10-19 — 삭제된 테스트 패널 참조 정리
+
+플레이어 위젯 Designer에서 삭제한 TESTSocketCollectionsPanel, SelectedSocketText, SelectedSocketPanel은 복원할 필요가 없다. WBP_InventoryScreen에서 해당 컨트롤을 읽거나 SetText/SetVisibility하던 직접 참조 10개를 제거하고 실행선을 다음 단계로 연결했다. 실제 SocketCollectionsList, 선택 상태, 카메라 프로필, 리드라인 연결은 유지한다.

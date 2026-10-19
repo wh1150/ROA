@@ -272,3 +272,12 @@ Scan Info 내부 예시 텍스트의 실제 모듈 성능 연결은 이번 수�
 - Saved/Backups/InventoryPlayerCollections-20261015: Player로 배치 이전 전 Screen/Player BP.
 
 본 절과 01 문서 13절/02 문서 14절이 이전 레이아웃·상세 표현 설명보다 우선한다.
+
+
+## 2026-10-19 — 삭제된 테스트 소켓 패널 참조 수정 완료
+
+- 구현 완료: WBP_InventoryScreen의 직접 참조/갱신 노드 10개 제거, 실행선 4곳 연결.
+- 검증 완료: BP 컴파일 BS_UP_TO_DATE, 저장 성공, 미저장 콘텐츠 없음.
+- 검증 완료: Screen의 모든 그래프를 다시 내보내 세 가지 삭제 컨트롤의 MemberName 참조가 0개임을 확인.
+- 미검증: 수정 후 PIE 전체 소켓 선택 연출은 재실행하지 않았다. C++ 변경이 없어 빌드는 실행하지 않았다.
+- 백업/진단 결과: Saved/InventoryDeletedTESTSocketCleanup. 사용자 머티리얼 이동과 다른 BP 수정은 변경하지 않았다.

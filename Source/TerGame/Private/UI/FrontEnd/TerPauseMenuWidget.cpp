@@ -1,12 +1,8 @@
 #include "UI/FrontEnd/TerPauseMenuWidget.h"
 
-#include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
-#include "AbilitySystemGlobals.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
-#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
-#include "Player/TerPlayerTags.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 #include "UI/FrontEnd/TerSystemMenuWidget.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
@@ -104,19 +100,19 @@ void UTerPauseMenuWidget::CloseMenu()
 
 void UTerPauseMenuWidget::OpenInventory()
 {
-	APlayerController* PlayerController = GetOwningPlayer();
-	APawn* Pawn = PlayerController ? PlayerController->GetPawn() : nullptr;
-	UTerPlayerAbilitySystemComponent* AbilitySystem = Cast<UTerPlayerAbilitySystemComponent>(
-		UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Pawn));
-	if (!AbilitySystem)
+	UTerUIManagerSubsystem* Manager = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>()
+		: nullptr;
+	if (!InventoryExtensionTag.IsValid() || !Manager || !Manager->IsPolicyInitialized())
 	{
 		StatusText->SetText(LOCTEXT("NoInventory", "인벤토리를 열 수 없습니다."));
 		return;
 	}
-	// Resume the game first, then send the same input tag as the inventory key (GA_UIOpen).
+
+	// 닫힘 알림에서 컨트롤러가 Menu 레이어를 정리하므로 인벤토리는 그 이후에 연다.
 	CloseMenu();
-	AbilitySystem->AbilityInputTagPressed(TerPlayerTags::Input_UI_Inventory);
-	AbilitySystem->AbilityInputTagReleased(TerPlayerTags::Input_UI_Inventory);
+	Manager->PushExtensionWidgetForPlayer(
+		GetOwningLocalPlayer(), UITags::UI_Layer_Menu, InventoryExtensionTag);
 }
 
 void UTerPauseMenuWidget::OpenSystemMenu()

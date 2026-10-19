@@ -256,3 +256,22 @@ Make Array, 수량은 Grant Inventory Test Items의 Quantity Per Definition에�
 
 목록 표시와 항목 이름 연결은 BP 그래프에 작성했다. 기존 Designer 배치·크기·색상·
 애니메이션은 유지했다. 아이템 사용·장착·필터링은 이번 범위에 포함하지 않는다.
+
+
+## 2026-10-19 — 충돌 후 인벤토리 빌드 복구
+
+TerPlayerController.h에서 누락된 인벤토리 화면 참조, 카메라 참조, 카메라 요청 핸들과 닫힘 콜백 선언을 복구했다. 기존 BP의 Inventory Widget Class / Inventory Camera Mode / Inventory Camera Profile 설정 및 위젯 디자인은 변경하지 않는다. 새로 연결할 BP 속성은 없다.
+
+
+## 2026-10-19 — 현재 연결 방식: 메뉴 → Extension → 인벤토리 화면
+
+이 절은 위의 컨트롤러 직접 연결 안내를 대체한다. 컨트롤러의 Inventory Widget Class / Camera Mode / Profile 및 직접 열기·닫기는 제거했다. Esc 메뉴의 인벤토리 버튼에서 등록된 Extension 태그를 사용해 Menu 레이어에 화면을 연다.
+
+- Experience에서 사용하는 TerUIExtensionData: Extension Point Tag = Ter.UI.Extension.Menu.Inventory, Widget Class = WBP_InventoryScreen. HUD의 위치 태그에 인벤토리를 등록하지 않는다.
+- WBP_PauseMenu → Class Defaults → Ter / Pause / Inventory → Inventory Extension Tag: 같은 태그 지정.
+- WBP_InventoryScreen → Class Defaults → Inventory / Camera → Inventory Camera Mode: 기존 BP_UISequenceCamera, Inventory Camera Profile: Ter.Camera.Profile.UI.Inventory1.
+- 소켓 포커스/전신 복귀는 WBP_InventoryScreen 자신에게 Set Inventory Camera Profile 호출.
+
+C++에는 위젯 경로나 디자인을 고정하지 않는다. 새 화면은 Extension에서 교체하고 카메라 선택은 화면 BP에서 바꾼다. 화면이 닫히면 카메라 요청을 해제하며 게임을 일시정지하지 않는다. Esc/B의 상세 → 컬렉션 → 종료 분기는 기존 BP가 유지한다.
+
+현재 실제 등록 에셋은 `/Game/Ter/UI/Hud/DA_HUDTestExtensions`이며 MainExperience와 HUDTestExperience가 함께 사용한다. 기존 MainMenu.Full의 내부 플레이어 패널 항목을 인벤토리 전체 화면의 전용 태그로 교체했다.

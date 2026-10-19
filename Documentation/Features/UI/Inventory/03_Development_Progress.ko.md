@@ -296,3 +296,24 @@ true이며 기존 테스트 정의 3종을 각 1개까지 보충한다. 기존 U
 - PIE 종료 정상. Shipping 빌드와 멀티플레이 검증은 수행하지 않았다.
 
 실시간 아이템 증감 시 목록 자동 갱신, 사용·장착 기능은 이번 구현 범위 밖이다.
+
+
+## 2026-10-19 — 인벤토리 충돌 오류 수정
+
+- 확인: Git 미해결 충돌 0개, 소스 충돌 마커 없음. 최신 UBT 로그의 컨트롤러 헤더 선언 누락을 원인으로 확인.
+- 구현 완료: 화면/카메라/카메라 핸들/닫힘 콜백 선언 복구, 중복 include 제거.
+- 검증: diff --check 통과. TerGameEditor Win64 Development 전체 빌드 성공(54.30초). 로그: Saved/Logs/InventoryConflictFix-build.log.
+- 미검증: PIE의 인벤토리 열기/닫기 및 카메라 복귀. BP 에셋은 수정하지 않았다.
+
+
+## 2026-10-19 — 메뉴 / Extension 연결 전환
+
+- 구현: 컨트롤러 인벤토리 직접 연결 제거, 화면 카메라 수명 처리, Extension 태그로 메뉴 열기 공통 함수 및 전용 태그 추가.
+- 완료: DA_HUDTestExtensions의 MainMenu.Full → WBP_InventoryPlayerWidget 항목을 Menu.Inventory → WBP_InventoryScreen으로 교체. 이 데이터는 MainExperience와 HUDTestExperience가 함께 사용한다.
+- 완료: WBP_PauseMenu 태그 지정 및 WBP_InventoryScreen의 BP_UISequenceCamera / Inventory1 설정. 소켓 상세·전신 복귀 BP 호출을 화면 자신으로 변경하고 컨트롤러 캐스트 2개를 제거했다.
+- 검증 완료: TerGameEditor Win64 Development 전체 빌드 성공(38.51초), 로그 Saved/Logs/InventoryMenuOwnership-build.log.
+- 검증 완료: InventoryScreen BP UpToDate. PauseMenu BP UpToDateWithWarnings로 컴파일·저장(컴파일 오류 없음).
+- 검증 완료: HUDTest PIE에서 Esc와 동일한 TogglePauseMenu → Inventory 버튼 핸들러 실행 후 CommonUI 로그에 InventoryScreen 활성화/포커스 기록 확인. 사용자가 화면과 카메라의 실제 동작을 정상 확인했다. 실시간 사용자 조작 때문에 후속 시점의 active-screen 개수는 안정적인 단독 테스트로 사용하지 않았다.
+- 주의: CommonUI 기본 Back 액션 미지정 로그가 남는다. 기존 수동 Esc/B 처리는 유지하며 이번 범위에서 프로젝트 전역 입력 설정은 변경하지 않았다.
+- 미검증: 패키징, 분할화면. 카메라 해제는 NativeOnDeactivated/NativeDestruct에 구현했으나 별도 자동화 테스트는 추가하지 않았다.
+- 원본 BP/Extension 백업: Saved/InventoryMenuMigration. 위젯 레이아웃은 변경하지 않았다.

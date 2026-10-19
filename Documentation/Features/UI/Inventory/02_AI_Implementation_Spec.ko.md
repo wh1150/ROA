@@ -298,3 +298,21 @@ OnListItemObjectSet → Cast To TerItemInstance → GetDefinition → GetDisplay
 기존 CommonTextBlock_32.SetText. 기존 Construct와 색상 설정 그래프는 보존했다.
 Designer 계층과 스타일은 변경하지 않았고 C++에서는 위젯을 생성하거나 래핑하지 않는다.
 현재 갱신 시점은 Construct이며 실시간 변경 구독과 네트워크 복제 추가는 별도 범위다.
+
+
+## 2026-10-19 — 헤더/구현 불일치 복구
+
+관측: 최신 UBT 로그에서 InventoryScreen, InventoryCamera, InventoryCameraRequest의 C2065와 HandleInventoryClosed의 C2039 발생. Git 미해결 인덱스와 소스 충돌 마커는 없었으나 cpp 구현에 대응하는 private 선언이 누락돼 있었다.
+
+복구: InventoryScreen을 Transient UPROPERTY TObjectPtr로 보관하여 열린 화면의 수명을 추적한다. 카메라는 TWeakObjectPtr, 요청은 기존 FTerCameraRequestHandle을 사용한다. 기존 OnDeactivated AddUObject/RemoveAll 콜백에 맞는 일반 멤버 함수 선언을 복원한다. 중복 Camera/TerCameraComponent.h include도 하나 제거했다. 기존 열기/닫기, 프로필 변경, 입력 및 BP 구성 로직은 변경하지 않는다.
+
+
+## 2026-10-19 — 컨트롤러 소유 제거와 Extension 화면 열기
+
+컨트롤러의 인벤토리 UI 상태, 직접 생성/카메라 요청, Native Inventory 바인딩 및 Ability 입력 가로채기를 제거한다. 공통 Ability 입력 전달은 유지한다. GA_UIOpen 에셋은 별도 입력의 기존 Ability이므로 수정하지 않으며 Pause 메뉴는 더 이상 이를 실행하지 않는다.
+
+TerUIManagerSubsystem::PushExtensionWidgetForPlayer는 현재 등록된 Extension 데이터에서 정확한 태그를 조회한다. Priority가 높은 항목을 선택하고 ActivatableWidget 클래스인지 검사한 후 기존 PushWidgetForPlayer에 전달한다. Extension 등록 때 이미 비동기 로드/수명 관리한 클래스를 재사용하며 동기 로드를 추가하지 않는다. Extension 등록과 Menu 스택 활성화는 별개의 단계다. 해당 메뉴 태그의 상시 표시용 ExtensionPoint는 새로 만들지 않는다.
+
+Pause 메뉴는 InventoryExtensionTag만 소유한다. InventoryScreen은 NativeOnActivated에서 BP가 지정한 모드와 프로필을 UI 우선순위로 요청한다. BP OnActivated 초기화 전에 요청을 만든다. 화면 종료/파괴 시 요청을 해제한다. 소켓 프로필 변경 API도 화면으로 이동하여 PlayerController 캐스트를 제거한다.
+
+WidgetTree, SizeBox, ScaleBox, Brush, 레이아웃과 위젯 애니메이션은 수정하지 않는다.
