@@ -28,6 +28,7 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana_Burst, "Ter.Item.Equipment.Katana.Burst");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Burst, "Ter.Item.Equipment.GreatSword.Burst");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_Module_Head, "Ter.Item.Equipment.Equipped.Module.Head");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_Module_Torso, "Ter.Item.Equipment.Equipped.Module.Torso");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_Module_Arm, "Ter.Item.Equipment.Equipped.Module.Arm");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_Module_Leg, "Ter.Item.Equipment.Equipped.Module.Leg");
 

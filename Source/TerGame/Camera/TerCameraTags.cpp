@@ -25,4 +25,15 @@ namespace TerCameraTags
 	UE_DEFINE_GAMEPLAY_TAG(Profile_UI_Inventory1, "Ter.Camera.Profile.UI.Inventory1");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_UI_Inventory2, "Ter.Camera.Profile.UI.Inventory2");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_UI_Inventory3, "Ter.Camera.Profile.UI.Inventory3");
+
+	UE_DEFINE_GAMEPLAY_TAG(Profile_UI_Inventory_Equipment_Head1, "Ter.Camera.Profile.UI.Inventory.Equipment.Head1");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_UI_Inventory_Equipment_Head2, "Ter.Camera.Profile.UI.Inventory.Equipment.Head2");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_UI_Inventory_Equipment_Torso1, "Ter.Camera.Profile.UI.Inventory.Equipment.Torso1");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_UI_Inventory_Equipment_Torso2, "Ter.Camera.Profile.UI.Inventory.Equipment.Torso2");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_UI_Inventory_Equipment_Arm1, "Ter.Camera.Profile.UI.Inventory.Equipment.Arm1");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_UI_Inventory_Equipment_Arm2, "Ter.Camera.Profile.UI.Inventory.Equipment.Arm2");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_UI_Inventory_Equipment_Leg1, "Ter.Camera.Profile.UI.Inventory.Equipment.Leg1");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_UI_Inventory_Equipment_Leg2, "Ter.Camera.Profile.UI.Inventory.Equipment.Leg2");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_UI_Inventory_Equipment_Katana, "Ter.Camera.Profile.UI.Inventory.Equipment.Katana");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_UI_Inventory_Equipment_GreatSword, "Ter.Camera.Profile.UI.Inventory.Equipment.GreatSword");
 }

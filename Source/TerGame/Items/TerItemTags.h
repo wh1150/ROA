@@ -30,6 +30,7 @@ namespace TerItemTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Katana_Burst);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_GreatSword_Burst);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_Module_Head);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_Module_Torso);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_Module_Arm);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Equipment_Equipped_Module_Leg);
 

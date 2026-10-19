@@ -126,6 +126,7 @@ UTerEquipmentManagerComponent::UTerEquipmentManagerComponent()
 	AddSlot(TerEquipmentSlotTags::Weapon_Katana, TerItemTags::Equipment_Equipped_Katana);
 	AddSlot(TerEquipmentSlotTags::Weapon_GreatSword, TerItemTags::Equipment_Equipped_GreatSword);
 	AddSlot(TerEquipmentSlotTags::Module_Head, TerItemTags::Equipment_Equipped_Module_Head);
+	AddSlot(TerEquipmentSlotTags::Module_Torso, TerItemTags::Equipment_Equipped_Module_Torso);
 	AddSlot(TerEquipmentSlotTags::Module_Arm, TerItemTags::Equipment_Equipped_Module_Arm);
 	AddSlot(TerEquipmentSlotTags::Module_Leg, TerItemTags::Equipment_Equipped_Module_Leg);
 }
