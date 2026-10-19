@@ -2,7 +2,6 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
-#include "Abilities/Tasks/AbilityTask_ApplyRootMotionMoveToForce.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Character/TerCharacter.h"
@@ -429,32 +428,57 @@ void UTerGameplayAbility_Guard::ApplyGuardImpact(const bool bPerfectGuard, const
 	const FVector Direction = AttackDirection.GetSafeNormal2D();
 	const float Distance = FMath::Max(0.0f, GuardMotion->MaxGuardPushbackDistance) * Strength
 		* (bPerfectGuard ? FMath::Clamp(GuardMotion->PerfectGuardPushbackMultiplier, 0.0f, 1.0f) : 1.0f);
-	if (!Character || !AnimInstance || Direction.IsNearlyZero() || Distance <= UE_SMALL_NUMBER
-		|| GuardMotion->GuardPushbackDuration <= UE_SMALL_NUMBER)
+	const float MaxDuration = FMath::Max(0.0f, GuardMotion->GuardPushbackDuration);
+	const float MinDuration = FMath::Clamp(GuardMotion->MinGuardPushbackDuration, 0.0f, MaxDuration);
+	const float Duration = FMath::Clamp(MaxDuration * Strength, MinDuration, MaxDuration);
+	UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
+	if (!Movement || !AnimInstance || Direction.IsNearlyZero() || Distance <= UE_SMALL_NUMBER
+		|| Duration <= UE_SMALL_NUMBER)
 	{
 		return;
 	}
 
+	TSharedPtr<FRootMotionSource_MoveToDynamicForce> Pushback = MakeShared<FRootMotionSource_MoveToDynamicForce>();
+	Pushback->InstanceName = FName(TEXT("GuardPushback"));
+	Pushback->AccumulateMode = ERootMotionAccumulateMode::Override;
+	Pushback->Priority = 900;
+	Pushback->Settings.SetFlag(ERootMotionSourceSettingsFlags::UseSensitiveLiftoffCheck);
+	Pushback->StartLocation = Character->GetActorLocation();
+	Pushback->InitialTargetLocation = Pushback->StartLocation + Direction * Distance;
+	Pushback->TargetLocation = Pushback->InitialTargetLocation;
+	Pushback->Duration = Duration;
+	Pushback->bRestrictSpeedToExpected = true;
+	Pushback->TimeMappingCurve = GuardMotion->GuardPushbackCurve;
+	Pushback->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::ClampVelocity;
+	Pushback->FinishVelocityParams.ClampVelocity = 0.0f;
+	GuardPushbackSourceID = Movement->ApplyRootMotionSource(Pushback);
+	if (GuardPushbackSourceID == static_cast<uint16>(ERootMotionSourceID::Invalid))
+	{
+		return;
+	}
+	GuardPushbackMovement = Movement;
 	PreviousPushbackRootMotionMode = AnimInstance->RootMotionMode;
 	AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
-	GuardPushbackTask = UAbilityTask_ApplyRootMotionMoveToForce::ApplyRootMotionMoveToForce(this,
-		TEXT("GuardPushback"), Character->GetActorLocation() + Direction * Distance,
-		GuardMotion->GuardPushbackDuration, false, MOVE_Walking, true, nullptr,
-		ERootMotionFinishVelocityMode::ClampVelocity, FVector::ZeroVector, 0.0f);
-	GuardPushbackTask->OnTimedOut.AddDynamic(this, &ThisClass::EndGuardPushback);
-	GuardPushbackTask->OnTimedOutAndDestinationReached.AddDynamic(this, &ThisClass::EndGuardPushback);
-	GuardPushbackTask->ReadyForActivation();
+	GetWorld()->GetTimerManager().SetTimer(GuardPushbackTimer, this, &ThisClass::EndGuardPushback, Duration, false);
 }
 
 void UTerGameplayAbility_Guard::EndGuardPushback()
 {
-	if (!GuardPushbackTask)
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(GuardPushbackTimer);
+	}
+	if (GuardPushbackSourceID == static_cast<uint16>(ERootMotionSourceID::Invalid))
 	{
 		return;
 	}
 
-	GuardPushbackTask->EndTask();
-	GuardPushbackTask = nullptr;
+	if (UTerCharacterMovementComponent* Movement = GuardPushbackMovement.Get())
+	{
+		Movement->RemoveRootMotionSourceByID(GuardPushbackSourceID);
+	}
+	GuardPushbackSourceID = static_cast<uint16>(ERootMotionSourceID::Invalid);
+	GuardPushbackMovement.Reset();
 	if (UAnimInstance* AnimInstance = GuardAnimInstance.Get())
 	{
 		AnimInstance->SetRootMotionMode(PreviousPushbackRootMotionMode);
