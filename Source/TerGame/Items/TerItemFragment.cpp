@@ -9,6 +9,14 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerItemFragment)
 
+void UTerItemFragment::GetProvidedActions(FGameplayTagContainer& OutActions) const
+{
+}
+
+void UTerItemFragment::GetInfoRows(const UTerItemInstance& Instance, TArray<FTerItemInfoRow>& OutRows, const FTerItemInfoContext& Context) const
+{
+}
+
 void UTerItemFragment::GetInitialRuntimeState(TArray<TInstancedStruct<FTerItemRuntimeState>>& OutStates) const
 {
 	(void)OutStates;

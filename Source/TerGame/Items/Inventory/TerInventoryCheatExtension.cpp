@@ -7,6 +7,7 @@
 #include "Items/QuickBar/TerQuickBarComponent.h"
 #include "Items/Fragment/TerItemFragment_Rechargeable.h"
 #include "Items/TerItemActionDispatcher.h"
+#include "Items/TerItemTags.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
@@ -69,7 +70,7 @@ void UTerInventoryCheatExtension::TerInventoryUseIndex(const int32 InventoryInde
 		return;
 	}
 
-	const int32 TriggeredAbilityCount = TerItemActionDispatcher::SendUseEvent(PlayerState, PlayerController, ItemInstance);
+	const int32 TriggeredAbilityCount = TerItemActionDispatcher::SendActionEvent(PlayerState->GetAbilitySystemComponent(), TerItemTags::Action_Use, ItemInstance, PlayerController);
 	UE_LOG(LogTer, Log, TEXT("INVENTORY CHEAT: use index %d triggered %d ability(s)."), InventoryIndex, TriggeredAbilityCount);
 #endif
 }

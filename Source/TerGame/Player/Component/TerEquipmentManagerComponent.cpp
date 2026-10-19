@@ -20,6 +20,8 @@
 #include "Items/TerItemInstance.h"
 #include "Items/TerItemRowData.h"
 #include "Items/TerItemTags.h"
+#include "Items/TerItemMessages.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "Player/Combat/Data/TerAttackMotionPreset.h"
 #include "Player/Combat/Data/TerGuardMotionData.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
@@ -117,18 +119,34 @@ namespace TerEquipmentManagerComponentPrivate
 
 UTerEquipmentManagerComponent::UTerEquipmentManagerComponent()
 {
-	const auto AddSlot = [this](FGameplayTag SlotType, FGameplayTag EquippedTag)
+	const auto AddSlot = [this](FGameplayTag SlotType, FGameplayTag EquippedTag, const FText& DisplayName)
 	{
 		FTerEquipmentSlotLayout& Entry = SlotLayout.AddDefaulted_GetRef();
 		Entry.SlotType = SlotType;
 		Entry.EquippedTag = EquippedTag;
+		Entry.DisplayName = DisplayName;
 	};
-	AddSlot(TerEquipmentSlotTags::Weapon_Katana, TerItemTags::Equipment_Equipped_Katana);
-	AddSlot(TerEquipmentSlotTags::Weapon_GreatSword, TerItemTags::Equipment_Equipped_GreatSword);
-	AddSlot(TerEquipmentSlotTags::Module_Head, TerItemTags::Equipment_Equipped_Module_Head);
-	AddSlot(TerEquipmentSlotTags::Module_Torso, TerItemTags::Equipment_Equipped_Module_Torso);
-	AddSlot(TerEquipmentSlotTags::Module_Arm, TerItemTags::Equipment_Equipped_Module_Arm);
-	AddSlot(TerEquipmentSlotTags::Module_Leg, TerItemTags::Equipment_Equipped_Module_Leg);
+	AddSlot(TerEquipmentSlotTags::Weapon_Katana, TerItemTags::Equipment_Equipped_Katana, NSLOCTEXT("TerEquipmentSlots", "Weapon_Katana", "Katana"));
+	AddSlot(TerEquipmentSlotTags::Weapon_GreatSword, TerItemTags::Equipment_Equipped_GreatSword, NSLOCTEXT("TerEquipmentSlots", "Weapon_GreatSword", "Great sword"));
+	AddSlot(TerEquipmentSlotTags::Module_Head, TerItemTags::Equipment_Equipped_Module_Head, NSLOCTEXT("TerEquipmentSlots", "Module_Head", "Head"));
+	AddSlot(TerEquipmentSlotTags::Module_Torso, TerItemTags::Equipment_Equipped_Module_Torso, NSLOCTEXT("TerEquipmentSlots", "Module_Torso", "Torso"));
+	AddSlot(TerEquipmentSlotTags::Module_Arm, TerItemTags::Equipment_Equipped_Module_Arm, NSLOCTEXT("TerEquipmentSlots", "Module_Arm", "Arm"));
+	AddSlot(TerEquipmentSlotTags::Module_Leg, TerItemTags::Equipment_Equipped_Module_Leg, NSLOCTEXT("TerEquipmentSlots", "Module_Leg", "Leg"));
+}
+
+FTerItemInfoContext UTerEquipmentManagerComponent::GetItemInfoContext() const
+{
+	FTerItemInfoContext Context;
+	for (const FTerEquipmentSlotLayout& Entry : SlotLayout)
+	{
+		Context.SlotDisplayNames.Add(Entry.SlotType, Entry.DisplayName);
+	}
+	return Context;
+}
+
+FText UTerEquipmentManagerComponent::GetSlotDisplayName(FGameplayTag SlotType) const
+{
+	return GetItemInfoContext().GetSlotDisplayName(SlotType);
 }
 
 bool UTerEquipmentManagerComponent::ValidateSlotLayout(FString& OutError) const
@@ -589,7 +607,8 @@ bool UTerEquipmentManagerComponent::CommitLoadedItemDefinition(
 	{
 		RemoveCommittedEquipment(PreviousSlot);
 	}
-	RemoveCommittedEquipment(EquipmentSlot);
+	UTerItemInstance* PreviousItem = const_cast<UTerItemInstance*>(GetEquippedItem(EquipmentSlot));
+	RemoveCommittedEquipment(EquipmentSlot, false);
 	EquipmentInstances.Add(EquipmentSlot, Instance);
 	PendingItemDefinitions.Remove(EquipmentSlot);
 	PendingItemInstances.Remove(EquipmentSlot);
@@ -604,10 +623,11 @@ bool UTerEquipmentManagerComponent::CommitLoadedItemDefinition(
 	{
 		Instance->GrantPassiveAbilities(*Effects);
 	}
+	BroadcastEquipmentChange(EquipmentSlot, PreviousItem, ItemInstance);
 	return true;
 }
 
-bool UTerEquipmentManagerComponent::RemoveCommittedEquipment(const FTerEquipmentSlot EquipmentSlot)
+bool UTerEquipmentManagerComponent::RemoveCommittedEquipment(const FTerEquipmentSlot EquipmentSlot, bool bBroadcastChange)
 {
 	TObjectPtr<UTerEquipmentInstance> RemovedInstance;
 	if (!EquipmentInstances.RemoveAndCopyValue(EquipmentSlot, RemovedInstance))
@@ -631,7 +651,24 @@ bool UTerEquipmentManagerComponent::RemoveCommittedEquipment(const FTerEquipment
 	{
 		Presentation->ClearEquipmentVisual(EquipmentSlot);
 	}
+	if (bBroadcastChange)
+	{
+		BroadcastEquipmentChange(EquipmentSlot, RemovedInstance ? RemovedInstance->GetSourceItemInstance() : nullptr, nullptr);
+	}
 	return true;
+}
+
+void UTerEquipmentManagerComponent::BroadcastEquipmentChange(FTerEquipmentSlot Slot, UTerItemInstance* PreviousItem, UTerItemInstance* CurrentItem)
+{
+	if (GetWorld() && UGameplayMessageSubsystem::HasInstance(this))
+	{
+		FTerEquipmentChangedMessage Message;
+		Message.PlayerState = Cast<ATerPlayerState>(GetOwner());
+		Message.Slot = Slot;
+		Message.PreviousItem = PreviousItem;
+		Message.CurrentItem = CurrentItem;
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerItemTags::Message_EquipmentChanged, Message);
+	}
 }
 
 bool UTerEquipmentManagerComponent::ApplyEquipmentPresentation(const FTerEquipmentSlot EquipmentSlot, const UTerEquipmentInstance* Instance)

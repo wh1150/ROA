@@ -2,6 +2,8 @@
 
 #include "Items/Fragment/TerItemFragment_Equippable.h"
 
+#include "Items/TerItemTags.h"
+
 #include "Items/TerItemDefinition.h"
 
 #if WITH_EDITOR
@@ -27,3 +29,18 @@ EDataValidationResult UTerItemFragment_Equippable::ValidateFragment(
 #endif
 
 #undef LOCTEXT_NAMESPACE
+
+void UTerItemFragment_Equippable::GetProvidedActions(FGameplayTagContainer& OutActions) const
+{
+	Super::GetProvidedActions(OutActions);
+	OutActions.AddTag(TerItemTags::Action_UI_Equip);
+	OutActions.AddTag(TerItemTags::Action_UI_Unequip);
+}
+
+void UTerItemFragment_Equippable::GetInfoRows(const UTerItemInstance& Instance, TArray<FTerItemInfoRow>& OutRows, const FTerItemInfoContext& Context) const
+{
+	FTerItemInfoRow& Row = OutRows.AddDefaulted_GetRef();
+	Row.KeyTag = TerItemTags::Info_SlotType;
+	Row.Label = NSLOCTEXT("TerItemInfo", "SlotType", "Slot type");
+	Row.Value = Context.GetSlotDisplayName(SlotType);
+}

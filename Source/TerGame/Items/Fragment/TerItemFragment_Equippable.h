@@ -16,6 +16,10 @@ class TERGAME_API UTerItemFragment_Equippable : public UTerItemFragment
 	GENERATED_BODY()
 
 public:
+	virtual void GetInfoRows(const UTerItemInstance& Instance, TArray<FTerItemInfoRow>& OutRows, const FTerItemInfoContext& Context = FTerItemInfoContext()) const override;
+
+	virtual void GetProvidedActions(FGameplayTagContainer& OutActions) const override;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment", meta=(Categories="Ter.Equipment.Slot"))
 	FGameplayTag SlotType;
 

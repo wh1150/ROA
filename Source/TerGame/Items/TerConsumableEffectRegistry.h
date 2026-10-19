@@ -13,6 +13,9 @@ struct TERGAME_API FTerConsumableEffectRegistration
 	GENERATED_BODY()
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect")
+	FText DisplayName;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect")
 	TSubclassOf<UGameplayEffect> EffectClass;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect", meta=(Categories="Ter.Item.Data"))
@@ -30,6 +33,7 @@ public:
 	TMap<FGameplayTag, FTerConsumableEffectRegistration> Effects;
 
 	const FTerConsumableEffectRegistration* ResolveEffect(FGameplayTag EffectTag, FString& OutError) const;
+	FText GetEffectDisplayName(FGameplayTag EffectTag) const;
 
 	static void GatherRequiredSetByCallerTags(const UGameplayEffect& Effect,
 		FGameplayTagContainer& OutRequiredTags, bool& bOutUsesNameBasedSetByCaller);

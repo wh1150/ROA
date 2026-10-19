@@ -53,6 +53,9 @@ struct TERGAME_API FTerEquipmentSlotLayout
 {
 	GENERATED_BODY()
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment")
+	FText DisplayName;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(Categories="Ter.Equipment.Slot"))
 	FGameplayTag SlotType;
 

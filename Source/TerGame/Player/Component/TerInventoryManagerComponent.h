@@ -11,6 +11,7 @@
 class UTerItemDefinition;
 class UTerItemInstance;
 struct FStreamableHandle;
+class ATerItemPickupActor;
 
 USTRUCT()
 struct TERGAME_API FTerInventorySaveEntry
@@ -101,6 +102,14 @@ public:
 	/** Consumes only the specified instance. Returns Count on success or 0 without partial consumption. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Inventory")
 	int32 ConsumeItem(UTerItemInstance* ItemInstance, int32 Count = 1);
+
+	/** Removes an exact quantity and spawns a pickup at the owning player's pawn. Stateful items are rejected. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Inventory")
+	bool DropItem(UTerItemInstance* ItemInstance, int32 Quantity = 1);
+
+	/** Null uses the native generic pickup class. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Inventory")
+	TSubclassOf<ATerItemPickupActor> DefaultPickupActorClass;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Inventory")
 	int32 GetQuantityByDefinition(const UTerItemDefinition* ItemDefinition) const;

@@ -1,6 +1,7 @@
 #include "Items/QuickBar/TerQuickBarComponent.h"
 
 #include "Engine/GameInstance.h"
+#include "GameFramework/PlayerController.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Items/Fragment/TerItemFragment_Usable.h"
 #include "Items/TerItemChargeTypes.h"
@@ -96,7 +97,7 @@ bool UTerQuickBarComponent::UseSlot(const int32 SlotIndex, APlayerController* In
 	}
 
 	ATerPlayerState* PlayerState = Cast<ATerPlayerState>(GetOwner());
-	return TerItemActionDispatcher::SendUseEvent(PlayerState, Instigator, State.ItemInstance) > 0;
+	return TerItemActionDispatcher::SendActionEvent(PlayerState ? PlayerState->GetAbilitySystemComponent() : nullptr, TerItemTags::Action_Use, State.ItemInstance, Instigator) > 0;
 }
 
 FTerQuickBarChangedMessage UTerQuickBarComponent::GetSlotState(const int32 SlotIndex) const

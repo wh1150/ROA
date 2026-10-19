@@ -15,6 +15,8 @@ class TERGAME_API UTerItemFragment_Consumable : public UTerItemFragment_Usable
 	GENERATED_BODY()
 
 public:
+	virtual void GetInfoRows(const UTerItemInstance& Instance, TArray<FTerItemInfoRow>& OutRows, const FTerItemInfoContext& Context = FTerItemInfoContext()) const override;
+
 	/** Each handle provides a table reference and the editor's row picker. No table scan. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Consumable|Effects", meta=(RowType="/Script/TerGame.TerConsumableEffectRow"))
 	TArray<FDataTableRowHandle> EffectRows;

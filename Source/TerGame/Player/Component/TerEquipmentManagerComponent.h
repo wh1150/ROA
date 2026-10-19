@@ -5,6 +5,7 @@
 #include "Components/ActorComponent.h"
 #include "GameplayTagContainer.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
+#include "Items/TerItemActionTypes.h"
 #include "Save/TerSaveSectionParticipant.h"
 #include "TerEquipmentManagerComponent.generated.h"
 
@@ -48,6 +49,14 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Equipment")
 	TArray<FTerEquipmentSlotLayout> SlotLayout;
+
+	/** Raw layout labels for ItemInstance/Fragment presentation queries. */
+	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
+	FTerItemInfoContext GetItemInfoContext() const;
+
+	/** Shared by item info and the future Equipment VM; missing names warn and use tag text. */
+	UFUNCTION(BlueprintCallable, Category="Ter|Equipment")
+	FText GetSlotDisplayName(FGameplayTag SlotType) const;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
 	bool IsValidSlot(FTerEquipmentSlot EquipmentSlot) const;
@@ -120,7 +129,8 @@ private:
 	void HandleItemDefinitionLoadCanceled(TSharedPtr<FStreamableHandle> LoadHandle, FTerEquipmentSlot EquipmentSlot, uint32 LoadRevision);
 	bool CommitLoadedItemDefinition(FTerEquipmentSlot EquipmentSlot, const UTerItemDefinition* ItemDefinition, UTerItemInstance* ItemInstance, bool bValidatePower = true);
 	bool ValidateEquipmentPower(const UTerItemInstance* ItemInstance, FTerEquipmentSlot EquipmentSlot, float NewPowerCost) const;
-	bool RemoveCommittedEquipment(FTerEquipmentSlot EquipmentSlot);
+	bool RemoveCommittedEquipment(FTerEquipmentSlot EquipmentSlot, bool bBroadcastChange = true);
+	void BroadcastEquipmentChange(FTerEquipmentSlot Slot, UTerItemInstance* PreviousItem, UTerItemInstance* CurrentItem);
 	/** Clears an existing cell on authority even when the authored layout has become invalid. */
 	bool ClearEquipmentInternal(FTerEquipmentSlot EquipmentSlot);
 	bool ApplyEquipmentPresentation(FTerEquipmentSlot EquipmentSlot, const UTerEquipmentInstance* EquipmentInstance);

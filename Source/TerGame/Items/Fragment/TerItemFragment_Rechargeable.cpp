@@ -120,6 +120,7 @@ bool UTerItemFragment_Rechargeable::ResolveUse(const UTerItemInstance& Instance,
 		return false;
 	}
 	FTerResolvedConsumableEffect& Effect = OutEffects.AddDefaulted_GetRef();
+	Effect.EffectTag = TerItemTags::Effect_Heal;
 	Effect.EffectClass = Registration->EffectClass;
 	Effect.SetByCallerTag = Registration->SetByCallerTag;
 	Effect.Magnitude = Stage.HealAmount;
@@ -275,3 +276,32 @@ EDataValidationResult UTerItemFragment_Rechargeable::ValidateFragment(const UTer
 	return Result;
 }
 #endif
+
+void UTerItemFragment_Rechargeable::GetInfoRows(const UTerItemInstance& Instance, TArray<FTerItemInfoRow>& OutRows, const FTerItemInfoContext& Context) const
+{
+	const FTerItemChargeState* State = Instance.FindRuntimeState<FTerItemChargeState>();
+	if (!State)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Cannot build charge info for '%s': charge state is missing."), *GetNameSafe(Instance.GetDefinition()));
+		return;
+	}
+	FTerItemInfoRow& Level = OutRows.AddDefaulted_GetRef();
+	Level.KeyTag = TerItemTags::Info_UpgradeLevel;
+	Level.Label = NSLOCTEXT("TerItemInfo", "UpgradeLevel", "Upgrade level");
+	Level.Value = FText::AsNumber(static_cast<int64>(State->UpgradeLevel) + 1);
+	FTerItemChargeStageRow Stage;
+	FString Error;
+	if (!GetCurrentStage(Instance, Stage, Error))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Cannot build charge stage info for '%s': %s"), *GetNameSafe(Instance.GetDefinition()), *Error);
+		return;
+	}
+	FTerItemInfoRow& Charges = OutRows.AddDefaulted_GetRef();
+	Charges.KeyTag = TerItemTags::Info_Charges;
+	Charges.Label = NSLOCTEXT("TerItemInfo", "Charges", "Charges");
+	Charges.Value = FText::Format(NSLOCTEXT("TerItemInfo", "ChargeFraction", "{0}/{1}"), FText::AsNumber(State->CurrentCharges), FText::AsNumber(Stage.MaxCharges));
+	FTerItemInfoRow& Heal = OutRows.AddDefaulted_GetRef();
+	Heal.KeyTag = TerItemTags::Effect_Heal;
+	Heal.Label = EffectRegistry ? EffectRegistry->GetEffectDisplayName(TerItemTags::Effect_Heal) : FText::FromString(TerItemTags::Effect_Heal.GetTag().ToString());
+	Heal.Value = FText::AsNumber(Stage.HealAmount);
+}

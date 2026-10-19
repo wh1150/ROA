@@ -16,6 +16,8 @@ class TERGAME_API UTerItemFragment_Rechargeable : public UTerItemFragment_Usable
 	GENERATED_BODY()
 
 public:
+	virtual void GetInfoRows(const UTerItemInstance& Instance, TArray<FTerItemInfoRow>& OutRows, const FTerItemInfoContext& Context = FTerItemInfoContext()) const override;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Charge", meta=(RequiredAssetDataTags="RowStructure=/Script/TerGame.TerItemChargeStageRow"))
 	TObjectPtr<UDataTable> StageTable;
 

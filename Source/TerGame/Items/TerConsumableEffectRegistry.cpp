@@ -9,6 +9,15 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerConsumableEffectRegistry)
 
+FText UTerConsumableEffectRegistry::GetEffectDisplayName(FGameplayTag EffectTag) const
+{
+	if (const FTerConsumableEffectRegistration* Entry = Effects.Find(EffectTag); Entry && !Entry->DisplayName.IsEmpty())
+	{
+		return Entry->DisplayName;
+	}
+	return FText::FromString(EffectTag.ToString());
+}
+
 void UTerConsumableEffectRegistry::GatherRequiredSetByCallerTags(
 	const UGameplayEffect& Effect, FGameplayTagContainer& OutRequiredTags, bool& bOutUsesNameBasedSetByCaller)
 {
@@ -84,6 +93,11 @@ EDataValidationResult UTerConsumableEffectRegistry::IsDataValid(FDataValidationC
 	EDataValidationResult Result = CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
 	for (const auto& Pair : Effects)
 	{
+		if (Pair.Value.DisplayName.IsEmpty())
+		{
+			Context.AddWarning(FText::FromString(FString::Printf(TEXT("Effect registry '%s' has no display name for '%s'; tag text will be displayed."),
+				*GetName(), *Pair.Key.ToString())));
+		}
 		FString Error;
 		if (!ResolveEffect(Pair.Key, Error))
 		{

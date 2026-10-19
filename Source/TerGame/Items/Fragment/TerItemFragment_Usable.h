@@ -10,6 +10,7 @@ class UTerInventoryManagerComponent;
 /** Resolved static data, not a pre-applied GameplayEffect or an item runtime state. */
 struct FTerResolvedConsumableEffect
 {
+	FGameplayTag EffectTag;
 	TSubclassOf<UGameplayEffect> EffectClass;
 	FGameplayTag SetByCallerTag;
 	float Magnitude = 0.0f;
@@ -22,6 +23,8 @@ class TERGAME_API UTerItemFragment_Usable : public UTerItemFragment
 	GENERATED_BODY()
 
 public:
+	virtual void GetProvidedActions(FGameplayTagContainer& OutActions) const override;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Use")
 	TObjectPtr<UAnimMontage> UseMontage;
 

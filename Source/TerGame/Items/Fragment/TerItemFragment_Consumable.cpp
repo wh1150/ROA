@@ -5,6 +5,7 @@
 #include "Items/TerItemRowData.h"
 #include "Items/TerItemTags.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
+#include "TerLogChannels.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -80,11 +81,30 @@ bool UTerItemFragment_Consumable::ResolveEffects(const UTerItemDefinition& Defin
 			return false;
 		}
 		FTerResolvedConsumableEffect& Effect = OutEffects.AddDefaulted_GetRef();
+		Effect.EffectTag = Row->EffectTag;
 		Effect.EffectClass = Registration->EffectClass;
 		Effect.SetByCallerTag = Registration->SetByCallerTag;
 		Effect.Magnitude = Row->Magnitude;
 	}
 	return true;
+}
+
+void UTerItemFragment_Consumable::GetInfoRows(const UTerItemInstance& Instance, TArray<FTerItemInfoRow>& OutRows, const FTerItemInfoContext& Context) const
+{
+	TArray<FTerResolvedConsumableEffect> Effects;
+	FString Error;
+	if (!Instance.GetDefinition() || !ResolveEffects(*Instance.GetDefinition(), Effects, Error))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Cannot build consumable info for '%s': %s"), *GetNameSafe(Instance.GetDefinition()), *Error);
+		return;
+	}
+	for (const FTerResolvedConsumableEffect& Effect : Effects)
+	{
+		FTerItemInfoRow& Row = OutRows.AddDefaulted_GetRef();
+		Row.KeyTag = Effect.EffectTag;
+		Row.Label = EffectRegistry->GetEffectDisplayName(Effect.EffectTag);
+		Row.Value = FText::AsNumber(Effect.Magnitude);
+	}
 }
 
 #if WITH_EDITOR

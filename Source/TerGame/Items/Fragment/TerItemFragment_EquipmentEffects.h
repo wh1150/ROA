@@ -20,6 +20,8 @@ class TERGAME_API UTerItemFragment_EquipmentEffects : public UTerItemFragment
 	GENERATED_BODY()
 
 public:
+	virtual void GetInfoRows(const UTerItemInstance& Instance, TArray<FTerItemInfoRow>& OutRows, const FTerItemInfoContext& Context = FTerItemInfoContext()) const override;
+
 	/** Uses the owning ItemDefinition's common RowName. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Data", meta=(RequiredAssetDataTags="RowStructure=/Script/TerGame.TerEquipmentRow"))
 	TObjectPtr<UDataTable> EquipmentTable;

@@ -13,6 +13,13 @@
 #include "Save/TerSaveSectionSerialization.h"
 #include "System/TerAssetManager.h"
 #include "TerLogChannels.h"
+#include "Items/Fragment/TerItemFragment_Pickup.h"
+#include "Items/World/TerItemPickupActor.h"
+#include "Items/TerItemMessages.h"
+#include "Items/TerItemTags.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
+#include "GameFramework/Pawn.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerInventoryManagerComponent)
 
@@ -337,6 +344,85 @@ TArray<UTerItemInstance*> UTerInventoryManagerComponent::GetItemsByCategory(cons
 	return Result;
 }
 
+bool UTerInventoryManagerComponent::DropItem(UTerItemInstance* ItemInstance, int32 Quantity)
+{
+	ATerPlayerState* PlayerState = Cast<ATerPlayerState>(GetOwner());
+	APawn* Pawn = PlayerState ? PlayerState->GetPawn() : nullptr;
+	const UTerItemDefinition* Definition = IsValid(ItemInstance) ? ItemInstance->GetDefinition() : nullptr;
+	if (!CanMutateInventory() || !Pawn || !ContainsItem(ItemInstance) || !Definition ||
+		Quantity < 1 || Quantity > ItemInstance->GetStackCount() || Definition->IsRemovalBlocked() ||
+		!ItemInstance->GetRuntimeState().IsEmpty() || !Definition->FindFragment<UTerItemFragment_Pickup>())
+	{
+		UE_LOG(LogTer, Warning, TEXT("Cannot drop '%s': invalid owner, quantity, pickup capability, or removal/state restriction."), *GetNameSafe(ItemInstance));
+		return false;
+	}
+	UClass* PickupClass = DefaultPickupActorClass ? DefaultPickupActorClass.Get() : ATerItemPickupActor::StaticClass();
+	if (PickupClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Cannot drop item: pickup class '%s' is not spawnable."), *GetNameSafe(PickupClass));
+		return false;
+	}
+	UTerEquipmentManagerComponent* Equipment = PlayerState->GetEquipmentManagerComponent();
+	if (ItemInstance->IsEquipped())
+	{
+		bool bUnequipped = false;
+		if (Equipment)
+		{
+			for (const FTerEquipmentSlotLayout& Layout : Equipment->SlotLayout)
+			{
+				for (int32 Index = 0; Index < Layout.SlotCount; ++Index)
+				{
+					const FTerEquipmentSlot Slot(Layout.SlotType, Index);
+					if (Equipment->GetEquippedItem(Slot) == ItemInstance)
+					{
+						bUnequipped = Equipment->UnequipItem(ItemInstance, Slot);
+						break;
+					}
+				}
+				if (bUnequipped)
+				{
+					break;
+				}
+			}
+		}
+		if (!bUnequipped || ItemInstance->IsEquipped())
+		{
+			return false;
+		}
+	}
+	const int32 EntryIndex = InventoryEntries.IndexOfByPredicate([ItemInstance](const FTerInventoryEntry& Entry)
+	{
+		return Entry.ItemInstance == ItemInstance;
+	});
+	if (EntryIndex == INDEX_NONE || Quantity > ItemInstance->GetStackCount())
+	{
+		return false;
+	}
+	const FTerInventoryEntry OriginalEntry = InventoryEntries[EntryIndex];
+	const int32 OriginalStack = ItemInstance->GetStackCount();
+	const FTransform SpawnTransform(Pawn->GetActorRotation(), Pawn->GetActorLocation());
+	TStrongObjectPtr<UTerItemInstance> RetainedItem(ItemInstance);
+	if (RemoveItemByIndex(OriginalEntry.InventoryIndex, Quantity) != Quantity)
+	{
+		return false;
+	}
+	if (ATerItemPickupActor::SpawnPickup(this, PickupClass, const_cast<UTerItemDefinition*>(Definition), Quantity, SpawnTransform))
+	{
+		return true;
+	}
+	// A failed world spawn must not lose the stack or replace its identity/index.
+	ItemInstance->SetStackCount(OriginalStack);
+	const bool bStillOwned = ContainsItem(ItemInstance);
+	if (!bStillOwned)
+	{
+		InventoryEntries.Insert(OriginalEntry, FMath::Min(EntryIndex, InventoryEntries.Num()));
+	}
+	BroadcastChange(bStillOwned ? ETerInventoryChangeType::StackChanged : ETerInventoryChangeType::Added,
+		ItemInstance, OriginalEntry.InventoryIndex);
+	UE_LOG(LogTer, Warning, TEXT("Pickup spawn failed for '%s'; restored the original inventory stack. Any completed unequip remains applied."), *GetNameSafe(Definition));
+	return false;
+}
+
 bool UTerInventoryManagerComponent::CanMutateInventory() const
 {
 	const AActor* Owner = GetOwner();
@@ -368,6 +454,16 @@ void UTerInventoryManagerComponent::BroadcastChange(
 		RefreshPickupPreloads();
 	}
 	OnInventoryChanged.Broadcast(ChangeType, ItemInstance, InventoryIndex);
+	if (GetWorld() && UGameplayMessageSubsystem::HasInstance(this))
+	{
+		FTerInventoryChangedMessage Message;
+		Message.PlayerState = Cast<ATerPlayerState>(GetOwner());
+		Message.ChangeType = ChangeType;
+		Message.ItemInstance = ItemInstance;
+		Message.InventoryIndex = InventoryIndex;
+		Message.StackCount = ChangeType != ETerInventoryChangeType::Removed && ItemInstance ? ItemInstance->GetStackCount() : 0;
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerItemTags::Message_InventoryChanged, Message);
+	}
 }
 
 void UTerInventoryManagerComponent::AddPickupPreload(const UTerItemDefinition* ItemDefinition)
@@ -646,7 +742,12 @@ void UTerInventoryManagerComponent::ApplyPreparedSaveData()
 	check(PreparedItemInstances.Num() == PreparedInventoryEntries.Num());
 	// Transactional restoration replaces the snapshot, not a player removal/consumption action.
 	// Removal-blocked items therefore do not prevent restoring a save.
+	const TArray<FTerInventoryEntry> PreviousEntries = MoveTemp(InventoryEntries);
 	InventoryEntries.Reset();
+	for (const FTerInventoryEntry& Entry : PreviousEntries)
+	{
+		BroadcastChange(ETerInventoryChangeType::Removed, Entry.ItemInstance, Entry.InventoryIndex);
+	}
 	NextInventoryIndex = PreparedNextInventoryIndex;
 	for (int32 Index = 0; Index < PreparedInventoryEntries.Num(); ++Index)
 	{

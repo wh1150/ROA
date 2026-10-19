@@ -10,6 +10,8 @@
 #include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
 #include "Items/Fragment/TerItemFragment_Equippable.h"
 #include "Items/TerItemDefinition.h"
+#include "Items/TerItemInstance.h"
+#include "TerLogChannels.h"
 #include "Items/TerItemRowData.h"
 #include "Items/TerItemTags.h"
 #include "UObject/UnrealType.h"
@@ -206,3 +208,50 @@ EDataValidationResult UTerItemFragment_EquipmentEffects::ValidateFragment(const 
 	return Result;
 }
 #endif
+
+void UTerItemFragment_EquipmentEffects::GetInfoRows(const UTerItemInstance& Instance, TArray<FTerItemInfoRow>& OutRows, const FTerItemInfoContext& Context) const
+{
+	FString Error;
+	const FTerEquipmentRow* Data = Instance.GetDefinition() ? GetEquipmentData(*Instance.GetDefinition(), Error) : nullptr;
+	if (!Data)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Cannot build equipment info for '%s': %s"), *GetNameSafe(Instance.GetDefinition()), *Error);
+		return;
+	}
+	{
+		FTerItemInfoRow& Row = OutRows.AddDefaulted_GetRef();
+		Row.KeyTag = TerItemTags::Info_PowerCost;
+		Row.Label = NSLOCTEXT("TerItemInfo", "PowerCost", "Power cost");
+		Row.Value = FText::AsNumber(Data->PowerCost);
+	}
+	{
+		FTerItemInfoRow& Row = OutRows.AddDefaulted_GetRef();
+		Row.KeyTag = TerItemTags::Data_Equipment_AttackPower;
+		Row.Label = NSLOCTEXT("TerItemInfo", "AttackPower", "Attack power");
+		Row.Value = FText::AsNumber(Data->AttackPower);
+	}
+	{
+		FTerItemInfoRow& Row = OutRows.AddDefaulted_GetRef();
+		Row.KeyTag = TerItemTags::Data_Equipment_ImpactPower;
+		Row.Label = NSLOCTEXT("TerItemInfo", "ImpactPower", "Impact power");
+		Row.Value = FText::AsNumber(Data->ImpactPower);
+	}
+	{
+		FTerItemInfoRow& Row = OutRows.AddDefaulted_GetRef();
+		Row.KeyTag = TerItemTags::Data_Equipment_MaxHealth;
+		Row.Label = NSLOCTEXT("TerItemInfo", "MaxHealth", "Max health");
+		Row.Value = FText::AsNumber(Data->MaxHealth);
+	}
+	{
+		FTerItemInfoRow& Row = OutRows.AddDefaulted_GetRef();
+		Row.KeyTag = TerItemTags::Data_Equipment_MaxPoise;
+		Row.Label = NSLOCTEXT("TerItemInfo", "MaxPoise", "Max poise");
+		Row.Value = FText::AsNumber(Data->MaxPoise);
+	}
+	{
+		FTerItemInfoRow& Row = OutRows.AddDefaulted_GetRef();
+		Row.KeyTag = TerItemTags::Data_Equipment_MaxRegenerativeArmor;
+		Row.Label = NSLOCTEXT("TerItemInfo", "MaxRegenerativeArmor", "Max regenerative armor");
+		Row.Value = FText::AsNumber(Data->MaxRegenerativeArmor);
+	}
+}

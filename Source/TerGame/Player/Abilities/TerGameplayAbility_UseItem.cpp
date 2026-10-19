@@ -28,7 +28,7 @@ UTerGameplayAbility_UseItem::UTerGameplayAbility_UseItem()
 	ActivationOwnedTags.AddTag(TerPlayerTags::State_Action_UseItem);
 
 	FAbilityTriggerData TriggerData;
-	TriggerData.TriggerTag = TerItemTags::Event_Use;
+	TriggerData.TriggerTag = TerItemTags::Action_Use;
 	TriggerData.TriggerSource = EGameplayAbilityTriggerSource::GameplayEvent;
 	AbilityTriggers.Add(TriggerData);
 
@@ -92,8 +92,10 @@ bool UTerGameplayAbility_UseItem::ShouldAbilityRespondToEvent(const FGameplayAbi
 bool UTerGameplayAbility_UseItem::CanActivateAbilityForItem(const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo, const UTerItemInstance* ItemInstance, FGameplayTagContainer* OptionalRelevantTags) const
 {
-	TGuardValue<TWeakObjectPtr<const UTerItemInstance>> ItemScope(ActivationCheckItem, TWeakObjectPtr<const UTerItemInstance>(ItemInstance));
-	return CanActivateAbility(Handle, ActorInfo, nullptr, nullptr, OptionalRelevantTags);
+	ActivationCheckItem = ItemInstance;
+	const bool bCanActivate = CanActivateAbility(Handle, ActorInfo, nullptr, nullptr, OptionalRelevantTags);
+	ActivationCheckItem.Reset();
+	return bCanActivate;
 }
 
 bool UTerGameplayAbility_UseItem::CanActivateAbility(

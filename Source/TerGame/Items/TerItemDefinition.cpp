@@ -173,6 +173,7 @@ EDataValidationResult UTerItemDefinition::IsDataValid(FDataValidationContext& Co
 	}
 
 	TSet<const UClass*> FragmentClasses;
+	FGameplayTagContainer DeclaredActions;
 	int32 UsableFragmentCount = 0;
 	for (int32 Index = 0; Index < Fragments.Num(); ++Index)
 	{
@@ -184,6 +185,17 @@ EDataValidationResult UTerItemDefinition::IsDataValid(FDataValidationContext& Co
 			continue;
 		}
 
+		FGameplayTagContainer FragmentActions;
+		Fragment->GetProvidedActions(FragmentActions);
+		for (FGameplayTag Action : FragmentActions)
+		{
+			if (DeclaredActions.HasTagExact(Action))
+			{
+				Context.AddError(FText::FromString(FString::Printf(TEXT("Multiple Fragments declare action '%s'."), *Action.ToString())));
+				Result = EDataValidationResult::Invalid;
+			}
+			DeclaredActions.AddTag(Action);
+		}
 		bool bAlreadyInSet = false;
 		if (Fragment->IsA<UTerItemFragment_Usable>() && ++UsableFragmentCount > 1)
 		{
