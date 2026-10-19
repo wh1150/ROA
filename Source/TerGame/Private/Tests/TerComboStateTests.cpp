@@ -357,4 +357,42 @@ bool FTerComboBurstPathsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FTerBurstFollowUpReservationTest,
+	"Ter.Combat.BurstFollowUpReservation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerBurstFollowUpReservationTest::RunTest(const FString& Parameters)
+{
+	UTerComboComponent* Combo = NewObject<UTerComboComponent>();
+	const FGameplayAbilitySpecHandle StrongAbility = FGameplayAbilitySpec(UGameplayAbility::StaticClass()).Handle;
+	int32 TransitionCount = 0;
+	Combo->OnTransitionReady.AddLambda([Combo, &TransitionCount]()
+	{
+		++TransitionCount;
+		// Each follow-up montage consumes the queued strong input and resets its windows.
+		Combo->BeginAttack(ETerAttackInput::Strong);
+	});
+	Combo->BeginAttack(ETerAttackInput::Strong);
+	Combo->QueueAttack(StrongAbility);
+	TestFalse(TEXT("Strong before the input notify is not retained"), Combo->GetPendingAbility().IsValid());
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		Combo->OpenInputBuffer();
+		Combo->QueueAttack(StrongAbility);
+		TestTrue(TEXT("The repeated strong input reserves the current ability"), Combo->GetPendingAbility() == StrongAbility);
+		TestEqual(TEXT("Each reservation waits for its transition notify"), TransitionCount, Index);
+		Combo->OpenTransition();
+		TestEqual(TEXT("Each transition starts the next attack without ending the combo"), TransitionCount, Index + 1);
+		TestTrue(TEXT("The follow-up attack remains active"), Combo->IsAttacking());
+		TestFalse(TEXT("A follow-up does not inherit the previous reservation"), Combo->GetPendingAbility().IsValid());
+		TestFalse(TEXT("Each follow-up starts with its input window closed"), Combo->IsInputBufferOpen());
+	}
+	Combo->OnTransitionReady.Clear();
+	Combo->FinishAttack(false);
+	TestFalse(TEXT("Ending the last attack leaves no pending input"), Combo->GetPendingAbility().IsValid());
+	TestEqual(TEXT("Ending the burst clears combo history"), Combo->GetComboIndex(), 0);
+	return true;
+}
+
 #endif

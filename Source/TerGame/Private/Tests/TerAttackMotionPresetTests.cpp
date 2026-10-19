@@ -3,6 +3,7 @@
 #include "Animation/AnimMontage.h"
 #include "Items/TerItemTags.h"
 #include "Misc/AutomationTest.h"
+#include "Player/Combat/Abilities/TerGameplayAbility_Attack.h"
 #include "Player/Combat/Data/TerAttackMotionData.h"
 #include "Player/Combat/Data/TerAttackMotionPreset.h"
 #include "Player/Combat/Data/TerPlayerSpec.h"
@@ -22,6 +23,12 @@ bool FTerAttackMotionPresetIsolationTest::RunTest(const FString& Parameters)
 	OriginalMotion->DamageMultiplier = 2.0f;
 	OriginalMotion->PoiseDamageMultiplier = 10.0f;
 	OriginalMotion->Montage = NewObject<UAnimMontage>();
+	OriginalMotion->BurstType = ETerBurstType::FollowUp;
+	UTerAttackMotionData* FollowUpMotion = NewObject<UTerAttackMotionData>();
+	FollowUpMotion->Montage = NewObject<UAnimMontage>();
+	UTerAttackMotionData* SecondFollowUpMotion = NewObject<UTerAttackMotionData>();
+	SecondFollowUpMotion->Montage = NewObject<UAnimMontage>();
+	OriginalMotion->FollowUpAttacks = {FollowUpMotion, SecondFollowUpMotion};
 
 	UTerAttackMotionPreset* DefaultPreset = NewObject<UTerAttackMotionPreset>();
 	const FGameplayTag AttackTags[] = {
@@ -85,6 +92,13 @@ bool FTerAttackMotionPresetIsolationTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Name is preserved"), FirstMotion->Name.ToString(), FString(TEXT("Original")));
 		TestEqual(TEXT("Description is preserved"), FirstMotion->Description.ToString(), FString(TEXT("Description")));
 		TestTrue(TEXT("Montage asset is referenced without duplication"), FirstMotion->Montage == OriginalMotion->Montage);
+		TestTrue(TEXT("Runtime copy preserves the burst type"), FirstMotion->BurstType == ETerBurstType::FollowUp);
+		if (!TestEqual(TEXT("Runtime copy preserves the follow-up list length"), FirstMotion->FollowUpAttacks.Num(), 2))
+		{
+			return false;
+		}
+		TestTrue(TEXT("First follow-up preserves its asset and position"), FirstMotion->FollowUpAttacks[0] == FollowUpMotion);
+		TestTrue(TEXT("Second follow-up preserves its asset and position"), FirstMotion->FollowUpAttacks[1] == SecondFollowUpMotion);
 	}
 
 	UTerAttackMotionPreset* FirstPreset = FirstSpec.GetCurrentAttackPreset();
@@ -105,6 +119,12 @@ bool FTerAttackMotionPresetIsolationTest::RunTest(const FString& Parameters)
 	ChangedMotion->Name = FText::FromString(TEXT("Changed"));
 	ChangedMotion->Description = FText::FromString(TEXT("Changed description"));
 	ChangedMotion->Montage = nullptr;
+	ChangedMotion->BurstType = ETerBurstType::Normal;
+	ChangedMotion->FollowUpAttacks.Reset();
+	TestTrue(TEXT("Editing a runtime follow-up preserves the default"),
+		OriginalMotion->BurstType == ETerBurstType::FollowUp && OriginalMotion->FollowUpAttacks.Num() == 2);
+	TestTrue(TEXT("Editing a runtime follow-up preserves another player's configuration"),
+		SecondSpec.GetAttackData(TerItemTags::Equipment_GreatSword_Burst2)->FollowUpAttacks.Num() == 2);
 	TestTrue(TEXT("Default attack tag is unchanged"), OriginalMotion->AttackTag == TerItemTags::Equipment_GreatSword_Burst2);
 	TestTrue(TEXT("Other character attack tag is unchanged"),
 		SecondSpec.GetAttackData(TerItemTags::Equipment_Katana_Attack1)->AttackTag == TerItemTags::Equipment_GreatSword_Burst2);
@@ -155,6 +175,59 @@ bool FTerAttackMotionPresetIsolationTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Reset restores the default weak rate"), FirstSpec.GetCurrentAttackPreset()->WeakAttack1.PlayRate, 0.8f);
 	TestEqual(TEXT("Reset restores default burst data"), FirstSpec.GetAttackData(TerItemTags::Equipment_GreatSword_Burst2)->DamageMultiplier, 2.0f);
 	TestTrue(TEXT("Default reference is preserved"), FirstSpec.GetDefaultAttackPreset() == DefaultPreset);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FTerBurstWeaponHitValuesTest,
+	"Ter.Combat.BurstWeaponHitValues",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerBurstWeaponHitValuesTest::RunTest(const FString& Parameters)
+{
+	UTerAttackMotionData* Motion = NewObject<UTerAttackMotionData>();
+	Motion->AttackType = ETerAttackType::Burst;
+	Motion->DamageMultiplier = 2.0f;
+	Motion->PoiseDamageMultiplier = 0.5f;
+	const FGameplayTag BurstTags[] = {
+		TerItemTags::Equipment_GreatSword_Burst1, TerItemTags::Equipment_GreatSword_Burst2,
+		TerItemTags::Equipment_GreatSword_Burst3, TerItemTags::Equipment_GreatSword_Burst4
+	};
+	const FGameplayTag KatanaTags[] = {
+		TerItemTags::Equipment_Katana, TerItemTags::Equipment_Katana_SSW,
+		TerItemTags::Equipment_Katana_WSW, TerItemTags::Equipment_Katana_WWW
+	};
+	const FGameplayTag GreatSwordTags[] = {
+		TerItemTags::Equipment_GreatSword, TerItemTags::Equipment_GreatSword_SSS,
+		TerItemTags::Equipment_GreatSword_WSS, TerItemTags::Equipment_GreatSword_WWS
+	};
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(BurstTags); ++Index)
+	{
+		const FGameplayTag BurstTag = BurstTags[Index];
+		Motion->AttackTag = KatanaTags[Index];
+		const FTerAttackHitValues KatanaValues = UTerGameplayAbility_Attack::ResolveHitValues(BurstTag, *Motion, 10.0f);
+		TestEqual(TEXT("Katana burst damages weak armor"), KatanaValues.WeakArmorDamage, 3);
+		TestEqual(TEXT("Katana burst does not damage strong armor"), KatanaValues.StrongArmorDamage, 0);
+		TestEqual(TEXT("Katana burst still breaks special armor"), KatanaValues.SpecialArmorDamage, 1);
+		Motion->AttackTag = GreatSwordTags[Index];
+		const FTerAttackHitValues GreatSwordValues = UTerGameplayAbility_Attack::ResolveHitValues(BurstTag, *Motion, 10.0f);
+		TestEqual(TEXT("GreatSword burst damages strong armor"), GreatSwordValues.StrongArmorDamage, 3);
+		TestEqual(TEXT("GreatSword burst does not damage weak armor"), GreatSwordValues.WeakArmorDamage, 0);
+		TestEqual(TEXT("GreatSword burst still breaks special armor"), GreatSwordValues.SpecialArmorDamage, 1);
+		TestEqual(TEXT("Weapon choice preserves health damage"), KatanaValues.DamageMultiplier, GreatSwordValues.DamageMultiplier);
+		TestEqual(TEXT("Weapon choice preserves poise damage"), KatanaValues.PoiseDamage, GreatSwordValues.PoiseDamage);
+	}
+	Motion->AttackType = ETerAttackType::Weak;
+	const FTerAttackHitValues WeakValues = UTerGameplayAbility_Attack::ResolveHitValues(
+		TerItemTags::Equipment_Katana_Attack4, *Motion, 10.0f);
+	TestEqual(TEXT("Weak attacks keep their combo weapon regardless of the motion tag"), WeakValues.WeakArmorDamage, 4);
+	TestEqual(TEXT("Weak attacks do not break special armor"), WeakValues.SpecialArmorDamage, 0);
+	Motion->AttackType = ETerAttackType::Strong;
+	Motion->AttackTag = TerItemTags::Equipment_Katana_SSW;
+	const FTerAttackHitValues StrongValues = UTerGameplayAbility_Attack::ResolveHitValues(
+		TerItemTags::Equipment_GreatSword_Attack1, *Motion, 10.0f);
+	TestEqual(TEXT("Standalone strong keeps its combo weapon regardless of the motion tag"), StrongValues.StrongArmorDamage, 1);
+	TestEqual(TEXT("Standalone strong does not break special armor"), StrongValues.SpecialArmorDamage, 0);
 	return true;
 }
 

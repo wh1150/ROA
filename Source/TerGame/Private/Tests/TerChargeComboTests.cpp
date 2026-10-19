@@ -123,4 +123,44 @@ bool FTerChargeComboFailureTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FTerStandaloneStrongChargeTest,
+	"Ter.Combat.StandaloneStrongCharge",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerStandaloneStrongChargeTest::RunTest(const FString& Parameters)
+{
+	for (bool bFullyCharged : { false, true })
+	{
+		UTerChargeComboComponent* Combo = NewObject<UTerChargeComboComponent>();
+		TestTrue(TEXT("Standalone strong can enter charge without previous inputs"), Combo->BeginChargeInput());
+		TestFalse(TEXT("Charge cannot be entered twice"), Combo->BeginChargeInput());
+		TestTrue(TEXT("Charge starts immediately"), Combo->BeginCharge());
+		TestTrue(TEXT("Charge stays active while held"), Combo->IsChargeActive());
+		if (bFullyCharged)
+		{
+			Combo->CompleteCharge();
+			TestTrue(TEXT("Full charge remains active until release"), Combo->IsChargeActive());
+			TestFalse(TEXT("Full charge does not attack automatically"), Combo->IsAttacking());
+			TestTrue(TEXT("Full charge state is retained"), Combo->IsChargeComplete());
+		}
+		Combo->BeginReleasedAttack(ETerAttackInput::Strong, bFullyCharged);
+		TestTrue(TEXT("Both early and full releases start an attack"), Combo->IsAttacking());
+		TestFalse(TEXT("Release exits charge state"), Combo->IsChargeActive());
+		TestEqual(TEXT("Released attack retains its charge result"), Combo->IsCurrentAttackCharged(), bFullyCharged);
+		Combo->FinishAttack(false);
+		TestFalse(TEXT("Attack completion clears charge result"), Combo->IsCurrentAttackCharged());
+		TestTrue(TEXT("Weak after charge starts at one"),
+			Combo->ResolveAttack(ETerAttackInput::Weak) == TerItemTags::Equipment_Katana_Attack1);
+	}
+	UTerChargeComboComponent* Combo = NewObject<UTerChargeComboComponent>();
+	Combo->BeginChargeInput();
+	Combo->BeginCharge();
+	Combo->OnMovementRequested.AddLambda([Combo]() { Combo->FinishAttack(true); });
+	TestTrue(TEXT("Dash can cancel standalone charge"), Combo->RequestDash());
+	TestFalse(TEXT("Cancellation clears charge"), Combo->IsChargeActive());
+	Combo->OnMovementRequested.Clear();
+	return true;
+}
+
 #endif

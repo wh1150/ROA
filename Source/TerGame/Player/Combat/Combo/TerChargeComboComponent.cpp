@@ -12,6 +12,7 @@
 #include "GameFramework/Pawn.h"
 #include "NiagaraFunctionLibrary.h"
 #include "Player/TerPlayerTags.h"
+#include "Player/Combat/Data/TerAttackMotionData.h"
 #include "Player/TerPlayerUIMessages.h"
 #include "TimerManager.h"
 
@@ -147,11 +148,11 @@ void UTerChargeComboComponent::PrepareAttack(bool bChargeRequested)
 
 bool UTerChargeComboComponent::BeginChargeInput()
 {
-	if (!IsChargeAvailable() || CachedAttackInputs.Num() != 2)
+	if (IsAttacking() || IsChargeActive() || !AttackHistory.IsEmpty())
 	{
 		return false;
 	}
-	ChargeAttackHistory = CachedAttackInputs;
+	ChargeAttackHistory.Reset();
 	bChargeFromHeldAttack = false;
 	bChargeComplete = false;
 	bCurrentAttackCharged = false;
@@ -161,7 +162,7 @@ bool UTerChargeComboComponent::BeginChargeInput()
 
 bool UTerChargeComboComponent::BeginCharge()
 {
-	if (GetActionState() != TerPlayerTags::State_Action_ChargeInput || !IsChargeAvailable())
+	if (GetActionState() != TerPlayerTags::State_Action_ChargeInput)
 	{
 		return false;
 	}
@@ -229,16 +230,18 @@ void UTerChargeComboComponent::OnChargeWindowExpired()
 	ResetCombo();
 }
 
-void UTerChargeComboComponent::PlayChargeMotion(UGameplayAbility* Ability)
+void UTerChargeComboComponent::PlayChargeMotion(UGameplayAbility* Ability, const UTerAttackMotionData* AttackData)
 {
 	ChargeAbility = Ability;
-	PlayChargeMontage(ChargeStartMontage, false);
+	ChargeMotionData = AttackData;
+	PlayChargeMontage(AttackData ? AttackData->ChargeStartMontage.Get() : nullptr, false);
 }
 
 void UTerChargeComboComponent::StopChargeMotion()
 {
 	StopChargeMontage();
 	ChargeAbility.Reset();
+	ChargeMotionData.Reset();
 }
 
 void UTerChargeComboComponent::OnChargeMotionCancelled()
@@ -297,7 +300,8 @@ void UTerChargeComboComponent::OnChargeStartCompleted()
 	const UGameplayAbility* Ability = ChargeAbility.Get();
 	if (Ability && Ability->IsActive() && GetActionState() == TerPlayerTags::State_Action_Charge)
 	{
-		PlayChargeMontage(ChargeLoopMontage, true);
+		const UTerAttackMotionData* AttackData = ChargeMotionData.Get();
+		PlayChargeMontage(AttackData ? AttackData->ChargeLoopMontage.Get() : nullptr, true);
 	}
 }
 

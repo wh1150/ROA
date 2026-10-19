@@ -13,6 +13,7 @@ class UTerComboComponent;
 class UTerAttackTraceComponent;
 class UTerAttackMotionData;
 class UAbilityTask_WaitDelay;
+class UAbilityTask_PlayMontageAndWait;
 class UAbilityTask_ApplyRootMotionConstantForce;
 class UAnimInstance;
 class UAudioComponent;
@@ -70,6 +71,7 @@ private:
 	void OnCanMove();
 	void CheckMontageEnd();
 	void PlayAttackMontage();
+	void PlayFollowUpAttack(const UTerAttackMotionData* AttackData);
 	void ApplyPoiseMultiplier(float Multiplier);
 	void ClearPoiseMultiplier();
 	void RestoreChargeRootMotion();
@@ -99,6 +101,9 @@ private:
 	TWeakObjectPtr<UTerPoiseComponent> ActivePoise;
 	FTerHyperArmorHandle PoiseHandle;
 	TWeakObjectPtr<const UTerAttackMotionData> ActiveAttackData;
+	UPROPERTY()
+	TArray<TObjectPtr<UTerAttackMotionData>> PendingFollowUpAttacks;
+	int32 NextFollowUpIndex = 0;
 	TWeakObjectPtr<UAnimInstance> ChargeAnimInstance;
 	TWeakObjectPtr<UAudioComponent> ChargeSoundComponent;
 	TWeakObjectPtr<const UTerAnimNotifyState_AttackMovement> ActiveMovementWindow;
@@ -107,12 +112,14 @@ private:
 	TEnumAsByte<ERootMotionMode::Type> PreviousChargeRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
 
 	UPROPERTY()
+	TObjectPtr<UAbilityTask_PlayMontageAndWait> AttackMontageTask;
+
+	UPROPERTY()
 	TObjectPtr<UAbilityTask_WaitDelay> ChargeDelayTask;
 
 	UPROPERTY()
 	TObjectPtr<UAbilityTask_ApplyRootMotionConstantForce> AttackMovementTask;
 
-	double ChargeInputStartTime = 0.0;
 	double ChargeStartTime = 0.0;
 	FTimerHandle MontageEndTimer;
 	FTimerHandle BurstProgressTimer;
