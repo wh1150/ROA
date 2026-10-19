@@ -9,6 +9,7 @@
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
 #include "Items/Fragment/TerItemFragment_Equippable.h"
+#include "Items/Fragment/TerItemFragment_Rechargeable.h"
 #include "Items/QuickBar/TerQuickBarComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
@@ -97,6 +98,29 @@ void ATerPlayerState::PostInitializeComponents()
 void ATerPlayerState::BeginPlay()
 {
 	Super::BeginPlay();
+	// QuickBar initializes its slots during component BeginPlay, before this default assignment.
+	if (HasAuthority() && InventoryManagerComponent && QuickBarComponent && DefaultRechargeableItemDefinition)
+	{
+		if (!DefaultRechargeableItemDefinition->FindFragment<UTerItemFragment_Rechargeable>())
+		{
+			UE_LOG(LogTer, Warning, TEXT("Cannot grant default rechargeable item '%s': a Rechargeable Fragment is required."),
+				*GetNameSafe(DefaultRechargeableItemDefinition));
+		}
+		else if (InventoryManagerComponent->AddItemDefinition(DefaultRechargeableItemDefinition, 1) != 1)
+		{
+			UE_LOG(LogTer, Warning, TEXT("Cannot grant default rechargeable item '%s' to Inventory."),
+				*GetNameSafe(DefaultRechargeableItemDefinition));
+		}
+		else
+		{
+			const TArray<UTerItemInstance*> Items = InventoryManagerComponent->GetItemsByDefinition(DefaultRechargeableItemDefinition);
+			if (Items.IsEmpty() || !QuickBarComponent->AssignItemToSlot(0, Items.Last()))
+			{
+				UE_LOG(LogTer, Warning, TEXT("Cannot assign default rechargeable item '%s' to QuickBar slot 1; the granted item remains in Inventory."),
+					*GetNameSafe(DefaultRechargeableItemDefinition));
+			}
+		}
+	}
     StartHealthMessages();
 	UpdateSaveSectionBundleReady();
 	if (HasAuthority() && !bSaveSectionBundleReady)
