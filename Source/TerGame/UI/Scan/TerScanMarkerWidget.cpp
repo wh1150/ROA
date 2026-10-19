@@ -1,6 +1,6 @@
 #include "UI/Scan/TerScanMarkerWidget.h"
 
-#include "Companion/Scan/TerScannableComponent.h"
+#include "Suget/Scan/TerScannableComponent.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Blueprint/WidgetTree.h"
 #include "Camera/CameraComponent.h"

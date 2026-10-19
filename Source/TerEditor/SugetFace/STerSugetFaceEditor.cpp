@@ -7,8 +7,8 @@
 #include "AssetToolsModule.h"
 #include "Algo/Sort.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "Character/Suget/TerSugetFaceComponent.h"
-#include "Character/Suget/TerSugetFaceLibrary.h"
+#include "Suget/TerSugetFaceComponent.h"
+#include "Suget/TerSugetFaceLibrary.h"
 #include "Components/MeshComponent.h"
 #include "Editor.h"
 #include "EditorUndoClient.h"
@@ -339,7 +339,7 @@ class STerSugetFaceEditor final : public SCompoundWidget, public FGCObject, publ
         FAssetToolsModule& Tools
             = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
         return Tools.Get().CreateAssetWithDialog(
-            Name, TEXT("/Game/Ter/Character/Suget/Face"), Class, Factory, NAME_None, false);
+            Name, TEXT("/Game/Ter/Suget/Face"), Class, Factory, NAME_None, false);
     }
 
     FReply NewLibrary()

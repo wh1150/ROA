@@ -9,7 +9,7 @@ class fallback. StateTree and marker-font properties are hard object references.
 
 | BP | Editable resources |
 |---|---|
-| `BP_Suget`, `BP_SugetBot` | `SugetMesh` / `PlaceholderMesh` component assets, decals, animation state presentations, hit/idle animations, note material |
+| `BP_SugetBot` | `SugetMesh` / `PlaceholderMesh` component assets, decals, animation state presentations, hit/idle animations, note material |
 | Suget BP / `ScanComponent` | Scan materials, orbit/panel meshes, `MarkerWidgetClass` |
 | Suget BP / `PaintComponent` | Body, visor and original visor materials |
 | Suget BP / `BehaviorStateTree` | `BehaviorDefinition` |
@@ -30,7 +30,7 @@ action. Under `Suget`, the action exposes these independent property categories:
 
 | Category | Resources | Current count |
 |---|---|---:|
-| Body | Suget classes, body meshes, animations, textures/materials | 35 |
+| Body | Suget classes, body meshes, animations, textures/materials | 28 |
 | Face | Face libraries, face animation, visor and emotion resources | 10 |
 | Behavior | StateTree | 1 |
 | Scan | Scan materials/meshes and marker widget | 7 |
@@ -50,32 +50,12 @@ bundle references `BP_SugetCustomizationComponent`, whose hard references load
 Game Feature assets directly, satisfying the project's asset-reference rules.
 Main enables this feature; Prototype retains its existing feature list.
 
-## Maintenance scripts
+## Maintenance
 
-- `setup_suget_experience_preload.py`: discover saved BP hard dependencies, assign
-  each to a feature category, then update an Experience with `--apply`. Defaults
-  to Main; use `--experience /Game/Ter/Experiences/B_PrototypeExperience` for Prototype.
-  It rescans newly saved BP files before reading dependency data.
-- `verify_suget_bp_assets.py`: read-only comparison of BP assets, full presentation
-  structs, collision/transform checks, widget classes, Game Feature registration,
-  grouped preload lists and empty native asset defaults. Works in a fresh process.
-- `migrate_suget_assets_to_bp.py --apply`: one-time migration from the captured
-  `SugetAssetDefaults.json`, creates/configures the widget/component BPs and
-  refreshes both Experiences. The updated native module must be loaded first.
-  Before saving, existing assets are backed up under `Saved/SugetBPAssetMigration`.
-
-Example in the Unreal Python console:
-
-```python
-import runpy, sys, unreal
-sys.argv = ['setup_suget_experience_preload.py', '--apply']
-runpy.run_path(unreal.Paths.project_dir() + 'Content/Python/setup_suget_experience_preload.py', run_name='__main__')
-```
-
-Reports are written under `Saved/SugetExperiencePreload*.json` and
-`Saved/SugetBPAssetVerification.json`. Changing an existing BP hard reference also
-changes its transitive loading dependencies; regenerate the grouped lists when
-adding/removing resources to keep them accurate and remove obsolete entries.
+The Python setup, migration and verification tools were removed after the assets
+were saved. Edit resources in the BP defaults and update the corresponding grouped
+preload arrays in `B_MainExperience` and `B_PrototypeExperience` when adding or
+removing assets. There is no Python runtime dependency.
 
 Prototype target actors and editor-only authoring tools retain their existing
 setup. Paint save-game pixels, dynamic textures, render targets and MIDs remain

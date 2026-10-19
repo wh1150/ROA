@@ -1,6 +1,8 @@
 ﻿# 스게봇 SDF 표정 — AI 개발 공유 명세
 
 기준일: 2026-10-05
+
+> 2026-10-19: 아래 Python 스크립트 언급은 개발 당시 기록이다. 해당 도구는 제거했으며, 저장된 에셋은 에디터에서 관리한다.
 상태: P2 연속 윤곽 옵션 및 정지 포즈 갤러리 구현. 형태 승인과 후속 연출은 별도로 관리한다.
 이 문서의 API·파라미터·시간 규칙은 구현 계약 또는 제안이며 구현 완료를 의미하지 않는다.
 감정 형태와 레퍼런스 포즈 표는 01_Requirements_Handoff.ko.md를 기준으로 한다.
@@ -34,16 +36,16 @@ AI 감정 판단은 외부에서 수행하며 컴포넌트는 전달받은 연�
 
 ## 3. 얼굴 연결과 생명주기
 
-소스 대상: Source/TerGame/Character/Suget/TerSugetFaceComponent.h / .cpp.
+소스 대상: Source/TerGame/Suget/TerSugetFaceComponent.h / .cpp.
 기존 참조 에셋:
 
-- 바이저 메시: /Game/Ter/Character/Suget/Skeleton/SugetBotVisor
+- 바이저 메시: /Game/Ter/Suget/Skeleton/SugetBotVisor
 - 기존 슬롯명: MI_EmoRobot_GlassVisor
-- 기존 머티리얼: /Game/Ter/Character/Suget/M_SugetBotVisor
-- 기존 아틀라스: /Game/Ter/Character/Suget/SugetBotGlassVisor
+- 기존 머티리얼: /Game/Ter/Suget/M_SugetBotVisor
+- 기존 아틀라스: /Game/Ter/Suget/SugetBotGlassVisor
 
 기존 경로는 비교 기준이며 신규 에셋으로 덮어쓰지 않는다.
-신규 눈 함수와 머티리얼은 /Game/Ter/Character/Suget/Face 폴더에 생성했다.
+신규 눈 함수와 머티리얼은 /Game/Ter/Suget/Face 폴더에 생성했다.
 에셋 경로는 생성 전 확정하고 C++에 하드코딩하지 않는다.
 
 BP에서 얼굴 메시·슬롯·머티리얼을 지정한다.

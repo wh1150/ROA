@@ -1,6 +1,6 @@
 # 스게봇 스캔 얼굴 디스플레이
 
-세 가지 표시 에셋은 `/Game/Ter/Character/Suget/Face/Scan`에 있다.
+세 가지 표시 에셋은 `/Game/Ter/Suget/Face/Scan`에 있다.
 
 | 버전 | 프리뷰 머티리얼 | 표시 |
 | --- | --- | --- |
@@ -30,8 +30,7 @@ C++ 변경이 반영된 에디터에서 `ScanComponent > Ter > Scan > Visual > F
 홀로그램은 바이저 메시의 로컬 +Y 정면에 붙는다. 패널 위치와 크기는 위 Face 설정의
 `Scan Face Panel Offset`과 `Scan Face Panel Size`로 조절한다.
 
-`setup_scan_display.py`는 최초 에셋 생성용이다. 이미 같은 이름의 에셋이 있으면 덮어쓰지 않는다.
-`verify_scan_display.py`는 현재 레벨을 저장하거나 바꾸지 않고 각 버전을 세 시점으로 렌더한다.
-결과 이미지와 검사 결과는 `Saved/SugetFace/ScanDisplayPreview`에 기록한다.
+에셋 생성·검증용 Python 도구는 제거했다. 저장된 머티리얼과 BP 설정은 에디터에서 관리한다.
+기존 렌더 검사 결과는 `Saved/SugetFace/ScanDisplayPreview`에 있다.
 
 프로젝트 C++ 빌드, UBT, Blueprint 컴파일은 이 작업에서 실행하지 않았다.

@@ -1,7 +1,7 @@
 ﻿#include "STerSugetFaceContourCanvas.h"
 
-#include "Character/Suget/TerSugetEyeContour.h"
-#include "Character/Suget/TerSugetFaceLibrary.h"
+#include "Suget/TerSugetEyeContour.h"
+#include "Suget/TerSugetFaceLibrary.h"
 #include "Editor.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Rendering/DrawElements.h"
@@ -418,7 +418,7 @@ bool FTerSugetContourEditingTest::RunTest(const FString& Parameters)
     UTerSugetEyeContour* Asset
         = NewObject<UTerSugetEyeContour>(GetTransientPackage(), NAME_None, RF_Transactional);
     Asset->PreviewMaterial = LoadObject<UMaterialInterface>(
-        nullptr, TEXT("/Game/Ter/Character/Suget/Face/Contour/M_SugetContourPreview"));
+        nullptr, TEXT("/Game/Ter/Suget/Face/Contour/M_SugetContourPreview"));
     if (!TestNotNull(TEXT("Contour preview material"), Asset->PreviewMaterial.Get())) return false;
     TSharedRef<STerSugetContourCanvas> Canvas = SNew(STerSugetContourCanvas);
     Canvas->SetContour(Asset);

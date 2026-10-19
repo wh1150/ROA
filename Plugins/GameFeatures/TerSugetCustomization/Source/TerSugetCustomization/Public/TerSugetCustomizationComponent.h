@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Components/ControllerComponent.h"
-#include "Companion/Customization/TerSugetCustomizationProvider.h"
+#include "Suget/Customization/TerSugetCustomizationProvider.h"
 #include "TerSugetCustomizationComponent.generated.h"
 
 class UInputComponent;

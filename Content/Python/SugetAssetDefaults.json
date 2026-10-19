@@ -1,9 +1,9 @@
 {
   "actors": {
-    "/Game/Ter/Character/Suget/BP_SugetBot": {
+    "/Game/Ter/Suget/BP_SugetBot": {
       "assets": {
         "Decals": "/Game/EmoRobot02/Textures/T_EmoRobot02_DecalsMask03.T_EmoRobot02_DecalsMask03",
-        "ExcitedNoteMaterial": "/Game/Ter/Character/Suget/Effects/M_SugetExcitedNote.M_SugetExcitedNote",
+        "ExcitedNoteMaterial": "/Game/Ter/Suget/Effects/M_SugetExcitedNote.M_SugetExcitedNote",
         "HitRightAnimation": "/Game/EmoRobot02/Animations/A_EmoRobot02_getHitRight.A_EmoRobot02_getHitRight",
         "HitLeftAnimation": "/Game/EmoRobot02/Animations/A_EmoRobot02_getHitLeft.A_EmoRobot02_getHitLeft",
         "HitFrontAnimation": "/Game/EmoRobot02/Animations/A_EmoRobot02_getHitfront.A_EmoRobot02_getHitfront",
@@ -21,7 +21,7 @@
         "PEEK_FROM_COVER": "(Animation=None,AlternateAnimation=None,ThirdAnimation=None,ExpressionName=\"Sad_Small\")",
         "RETURN_FROM_COMBAT": "(Animation=\"/Script/Engine.AnimSequence'/Game/EmoRobot02/Animations/A_EmoRobot02_Dance0.A_EmoRobot02_Dance0'\",AlternateAnimation=None,ThirdAnimation=None,ExpressionName=\"Smile\")"
       },
-      "mesh": "/Game/Ter/Character/Suget/Skeleton/SugetBotBody.SugetBotBody",
+      "mesh": "/Game/Ter/Suget/Skeleton/SugetBotBody.SugetBotBody",
       "placeholder": "/Engine/BasicShapes/Cube.Cube",
       "checks": {
         "radius": 35.0,
@@ -32,65 +32,18 @@
         "ScanComponent": {
           "OrbitBandMesh": "/Engine/BasicShapes/Cylinder.Cylinder",
           "HologramPanelMesh": "/Engine/BasicShapes/Plane.Plane",
-          "ScanSurfaceMaterial": "/Game/Ter/Companion/Scan/M_ScanSurface.M_ScanSurface",
-          "ScanOrbitMaterial": "/Game/Ter/Companion/Scan/M_ScanOrbit.M_ScanOrbit",
-          "ScanAmbientMaterial": "/Game/Ter/Companion/Scan/M_ScanAmbient.M_ScanAmbient",
-          "ScanFacePanelMaterial": "/Game/Ter/Character/Suget/Face/Scan/M_SugetScanHologram.M_SugetScanHologram"
+          "ScanSurfaceMaterial": "/Game/Ter/Suget/Scan/M_ScanSurface.M_ScanSurface",
+          "ScanOrbitMaterial": "/Game/Ter/Suget/Scan/M_ScanOrbit.M_ScanOrbit",
+          "ScanAmbientMaterial": "/Game/Ter/Suget/Scan/M_ScanAmbient.M_ScanAmbient",
+          "ScanFacePanelMaterial": "/Game/Ter/Suget/Face/Scan/M_SugetScanHologram.M_SugetScanHologram"
         },
         "PaintComponent": {
-          "PaintMaterial": "/Game/Ter/Character/Suget/Customization/MI_SugetPaint.MI_SugetPaint",
-          "VisorMaterial": "/Game/Ter/Character/Suget/Customization/M_SugetVisorPaint.M_SugetVisorPaint",
-          "OriginalVisorMaterial": "/Game/Ter/Character/Suget/Face/Scan/M_SugetScanFace.M_SugetScanFace"
+          "PaintMaterial": "/Game/Ter/Suget/Customization/MI_SugetPaint.MI_SugetPaint",
+          "VisorMaterial": "/Game/Ter/Suget/Customization/M_SugetVisorPaint.M_SugetVisorPaint",
+          "OriginalVisorMaterial": "/Game/Ter/Suget/Face/Scan/M_SugetScanFace.M_SugetScanFace"
         },
         "BehaviorStateTree": {
-          "BehaviorDefinition": "/Game/Ter/Companion/StateTree/ST_Suget.ST_Suget"
-        }
-      }
-    },
-    "/Game/Ter/Companion/BP_Suget": {
-      "assets": {
-        "Decals": "/Game/EmoRobot02/Textures/T_EmoRobot02_DecalsMask03.T_EmoRobot02_DecalsMask03",
-        "ExcitedNoteMaterial": "/Game/Ter/Character/Suget/Effects/M_SugetExcitedNote.M_SugetExcitedNote",
-        "HitRightAnimation": "/Game/EmoRobot02/Animations/A_EmoRobot02_getHitRight.A_EmoRobot02_getHitRight",
-        "HitLeftAnimation": "/Game/EmoRobot02/Animations/A_EmoRobot02_getHitLeft.A_EmoRobot02_getHitLeft",
-        "HitFrontAnimation": "/Game/EmoRobot02/Animations/A_EmoRobot02_getHitfront.A_EmoRobot02_getHitfront",
-        "IdleBumpAnimation": "/Game/EmoRobot02/Animations/A_EmoRobot02_JumpForward.A_EmoRobot02_JumpForward",
-        "IdleBumpBounceAnimation": "/Game/EmoRobot02/Animations/A_EmoRobot02_Jump.A_EmoRobot02_Jump"
-      },
-      "presentations": {
-        "IDLE": "(Animation=\"/Script/Engine.AnimSequence'/Game/EmoRobot02/Animations/A_EmoRobot02_Idle.A_EmoRobot02_Idle'\",AlternateAnimation=None,ThirdAnimation=None,ExpressionName=\"\")",
-        "APPROACH_INTEREST": "(Animation=\"/Script/Engine.AnimSequence'/Game/EmoRobot02/Animations/A_EmoRobot02_Dance0.A_EmoRobot02_Dance0'\",AlternateAnimation=None,ThirdAnimation=None,ExpressionName=\"\")",
-        "ORBIT_INTEREST": "(Animation=\"/Script/Engine.AnimSequence'/Game/EmoRobot02/Animations/A_EmoRobot02_Dance0.A_EmoRobot02_Dance0'\",AlternateAnimation=\"/Script/Engine.AnimSequence'/Game/EmoRobot02/Animations/A_EmoRobot02_Dance1.A_EmoRobot02_Dance1'\",ThirdAnimation=\"/Script/Engine.AnimSequence'/Game/EmoRobot02/Animations/A_EmoRobot02_EmoHello.A_EmoRobot02_EmoHello'\",ExpressionName=\"\")",
-        "STARTLED_BY_LEADER_LEAVING": "(Animation=\"/Script/Engine.AnimSequence'/Game/EmoRobot02/Animations/A_EmoRobot02_Jump.A_EmoRobot02_Jump'\",AlternateAnimation=None,ThirdAnimation=None,ExpressionName=\"\")",
-        "RETURN_FROM_INTEREST": "(Animation=\"/Script/Engine.AnimSequence'/Game/EmoRobot02/Animations/A_EmoRobot02_Run.A_EmoRobot02_Run'\",AlternateAnimation=None,ThirdAnimation=None,ExpressionName=\"\")",
-        "ENCOUNTER_START": "(Animation=\"/Script/Engine.AnimSequence'/Game/EmoRobot02/Animations/A_EmoRobot02_Jump.A_EmoRobot02_Jump'\",AlternateAnimation=None,ThirdAnimation=None,ExpressionName=\"\")",
-        "MOVE_TO_COVER": "(Animation=\"/Script/Engine.AnimSequence'/Game/EmoRobot02/Animations/A_EmoRobot02_EmoTalk.A_EmoRobot02_EmoTalk'\",AlternateAnimation=None,ThirdAnimation=None,ExpressionName=\"\")",
-        "PEEK_FROM_COVER": "(Animation=None,AlternateAnimation=None,ThirdAnimation=None,ExpressionName=\"\")",
-        "RETURN_FROM_COMBAT": "(Animation=\"/Script/Engine.AnimSequence'/Game/EmoRobot02/Animations/A_EmoRobot02_Dance0.A_EmoRobot02_Dance0'\",AlternateAnimation=None,ThirdAnimation=None,ExpressionName=\"\")"
-      },
-      "mesh": "/Game/EmoRobot02/Meshes/SKM_EmoRobot02.SKM_EmoRobot02",
-      "placeholder": "/Engine/BasicShapes/Cube.Cube",
-      "checks": {
-        "radius": 35.0,
-        "scale": "(X=0.500000,Y=0.500000,Z=0.500000)",
-        "mesh_transform": "(Rotation=(X=-0.000000,Y=-0.000000,Z=-0.707107,W=0.707107),Translation=(X=0.000000,Y=0.000000,Z=0.000000),Scale3D=(X=2.762500,Y=2.762500,Z=2.762500))"
-      },
-      "components": {
-        "ScanComponent": {
-          "OrbitBandMesh": "/Engine/BasicShapes/Cylinder.Cylinder",
-          "HologramPanelMesh": "/Engine/BasicShapes/Plane.Plane",
-          "ScanSurfaceMaterial": "/Game/Ter/Companion/Scan/M_ScanSurface.M_ScanSurface",
-          "ScanOrbitMaterial": "/Game/Ter/Companion/Scan/M_ScanOrbit.M_ScanOrbit",
-          "ScanAmbientMaterial": "/Game/Ter/Companion/Scan/M_ScanAmbient.M_ScanAmbient",
-          "ScanFacePanelMaterial": "/Game/Ter/Character/Suget/Face/Scan/M_SugetScanHologram.M_SugetScanHologram"
-        },
-        "PaintComponent": {
-          "PaintMaterial": "/Game/Ter/Character/Suget/Customization/MI_SugetPaint.MI_SugetPaint",
-          "VisorMaterial": "/Game/Ter/Character/Suget/Customization/M_SugetVisorPaint.M_SugetVisorPaint",
-          "OriginalVisorMaterial": "/Game/Ter/Character/Suget/Face/Scan/M_SugetScanFace.M_SugetScanFace"
-        },
-        "BehaviorStateTree": {
-          "BehaviorDefinition": "/Game/Ter/Companion/StateTree/ST_Suget.ST_Suget"
+          "BehaviorDefinition": "/Game/Ter/Suget/StateTree/ST_Suget.ST_Suget"
         }
       }
     }

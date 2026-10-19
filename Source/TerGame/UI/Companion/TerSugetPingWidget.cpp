@@ -4,7 +4,7 @@
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Blueprint/WidgetTree.h"
 #include "Camera/TerCameraComponent.h"
-#include "Companion/TerSuget.h"
+#include "Suget/TerSuget.h"
 #include "Components/BackgroundBlur.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
