@@ -33,30 +33,24 @@ UTerComboComponent* UTerComboComponent::FindActiveCombo(const AActor* Actor)
 
 FGameplayTag UTerComboComponent::ResolveAttack(const ETerAttackInput Input) const
 {
-	const bool bWeak = Input == ETerAttackInput::Weak;
-	if (AttackHistory.IsEmpty())
+	if (Input == ETerAttackInput::Weak)
 	{
-		return bWeak ? TerItemTags::Equipment_Katana_Attack1 : TerItemTags::Equipment_GreatSword_Attack1;
-	}
-	if (AttackHistory.Num() == 1)
-	{
-		return bWeak ? TerItemTags::Equipment_Katana_Attack2 : TerItemTags::Equipment_GreatSword_Attack2;
-	}
-	const bool bFirstWeak = AttackHistory[0] == ETerAttackInput::Weak;
-	const bool bSecondWeak = AttackHistory[1] == ETerAttackInput::Weak;
-	if (bFirstWeak)
-	{
-		if (bSecondWeak)
+		switch (AttackHistory.Num() % 4)
 		{
-			return bWeak ? TerItemTags::Equipment_Katana_WWW : TerItemTags::Equipment_GreatSword_WWS;
+		case 1: return TerItemTags::Equipment_Katana_Attack2;
+		case 2: return TerItemTags::Equipment_Katana_Attack3;
+		case 3: return TerItemTags::Equipment_Katana_Attack4;
+		default: return TerItemTags::Equipment_Katana_Attack1;
 		}
-		return bWeak ? TerItemTags::Equipment_Katana_WSW : TerItemTags::Equipment_GreatSword_WSS;
 	}
-	if (bSecondWeak)
+	switch (AttackHistory.Num())
 	{
-		return bWeak ? TerItemTags::Equipment_Katana_SWW : TerItemTags::Equipment_GreatSword_SWS;
+	case 1: return TerItemTags::Equipment_GreatSword_Burst1;
+	case 2: return TerItemTags::Equipment_GreatSword_Burst2;
+	case 3: return TerItemTags::Equipment_GreatSword_Burst3;
+	case 4: return TerItemTags::Equipment_GreatSword_Burst4;
+	default: return TerItemTags::Equipment_GreatSword_Attack1;
 	}
-	return bWeak ? TerItemTags::Equipment_Katana_SSW : TerItemTags::Equipment_GreatSword_SSS;
 }
 
 bool UTerComboComponent::IsInputBufferOpen() const
@@ -90,6 +84,10 @@ ETerComboState UTerComboComponent::GetComboState() const
 
 void UTerComboComponent::BeginAttack(const ETerAttackInput AttackInput)
 {
+	if (AttackInput == ETerAttackInput::Weak && AttackHistory.Num() == 4)
+	{
+		AttackHistory.Reset();
+	}
 	ActiveDashWindows.Reset();
 	bDashAllowedUntilAttackEnd = false;
 	CurrentAttackInput = AttackInput;
@@ -112,11 +110,12 @@ FGameplayAbilitySpecHandle UTerComboComponent::FinishAttack(bool bWasCancelled)
 	const FGameplayAbilitySpecHandle NextAbility = PendingAbility;
 	PendingAbility = FGameplayAbilitySpecHandle();
 	// CanMove already reset the combo, so an attack from it starts a new one.
-	if (!ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_CanMove))
+	if (CurrentAttackInput == ETerAttackInput::Weak &&
+		!ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_CanMove))
 	{
 		AttackHistory.Add(CurrentAttackInput);
 	}
-	if (AttackHistory.Num() == 3)
+	if (CurrentAttackInput == ETerAttackInput::Strong)
 	{
 		ResetCombo();
 	}

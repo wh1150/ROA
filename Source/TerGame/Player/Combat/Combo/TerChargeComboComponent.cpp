@@ -17,53 +17,25 @@
 
 void UTerChargeComboComponent::OpenTransition()
 {
-	if (IsAttacking() && !bCurrentAttackCharged &&
-		!GetActionWindows().HasTagExact(TerPlayerTags::Phase_Attack_Transition))
+	if (IsAttacking() && !GetActionWindows().HasTagExact(TerPlayerTags::Phase_Attack_Transition))
 	{
-		CachedAttackInputs.Add(CurrentAttackInput);
-		if (CachedAttackInputs.Num() > 2)
+		if (CurrentAttackInput == ETerAttackInput::Strong)
 		{
-			CachedAttackInputs.RemoveAt(0);
+			ResetCachedAttackInputs();
 		}
-		const APawn* Pawn = Cast<APawn>(GetOwner());
-		if (Pawn && Pawn->IsLocallyControlled() && UGameplayMessageSubsystem::HasInstance(this))
+		else
 		{
-			FTerPlayerUIAttackStackMessage Message;
-			Message.Inputs = CachedAttackInputs;
-			UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::UI_AttackStack_Changed, Message);
-		}
-	}
-	if (IsAttacking() && CachedAttackInputs.Num() == 2 && !bCurrentAttackCharged &&
-		!GetActionWindows().HasTagExact(TerPlayerTags::Phase_Attack_Transition))
-	{
-		bChargeAvailable = true;
-		if (UWorld* World = GetWorld())
-		{
-			const float Window = FMath::Max(0.01f, ChargeInputWindow);
-			ChargeWindowEnd = World->GetTimeSeconds() + Window;
-			World->GetTimerManager().SetTimer(ChargeWindowTimer, this,
-				&ThisClass::OnChargeWindowExpired, Window, false);
-		}
-		if (!GetPendingAbility().IsValid())
-		{
-			UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
-			const FGameplayTag InputTag = CurrentAttackInput == ETerAttackInput::Weak
-				? TerPlayerTags::Input_Katana : TerPlayerTags::Input_GreatSword;
-			if (AbilitySystem)
+			if (CachedAttackInputs.Num() == 4)
 			{
-				for (const FGameplayAbilitySpec& Spec : AbilitySystem->GetActivatableAbilities())
-				{
-					if (Spec.Ability && Spec.GetDynamicSpecSourceTags().HasTagExact(InputTag))
-					{
-						if (Spec.IsActive() && Spec.InputPressed)
-						{
-							bChargeFromHeldAttack = true;
-							OpenInputBuffer();
-							QueueAttack(Spec.Handle);
-						}
-						break;
-					}
-				}
+				CachedAttackInputs.Reset();
+			}
+			CachedAttackInputs.Add(CurrentAttackInput);
+			const APawn* Pawn = Cast<APawn>(GetOwner());
+			if (Pawn && Pawn->IsLocallyControlled() && UGameplayMessageSubsystem::HasInstance(this))
+			{
+				FTerPlayerUIAttackStackMessage Message;
+				Message.Inputs = CachedAttackInputs;
+				UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::UI_AttackStack_Changed, Message);
 			}
 		}
 	}

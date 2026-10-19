@@ -129,7 +129,15 @@ public:
 
 	/** 모션 매칭 속도 보정값입니다. ABP의 Pose History, Motion Matching, Stride Warping에 연결합니다. */
 	UFUNCTION(BlueprintPure, Category="Ter|Locomotion", meta=(BlueprintThreadSafe))
-	FTerAnimSpeedMatch GetAnimSpeedMatch() const { return AnimSpeedMatch; }
+	FTerAnimSpeedMatch GetAnimSpeedMatch() const
+	{
+		FTerAnimSpeedMatch Result = AnimSpeedMatch;
+		if (Velocity.SizeSquared2D() < 1.0)
+		{
+			Result.StrideScale = 1.0f;
+		}
+		return Result;
+	}
 
 	UFUNCTION(BlueprintPure, Category="Ter|Locomotion")
 	FTerLocomotionInputState GetLocomotionInputState() const { return LocomotionInputState; }

@@ -3,7 +3,6 @@
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
-#include "Abilities/Tasks/AbilityTask_WaitInputRelease.h"
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -24,6 +23,7 @@
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
 #include "Player/Combat/Combo/TerAnimNotifyState_AttackMovement.h"
 #include "Player/Combat/Data/TerAttackMotionData.h"
+#include "Player/Combat/Data/TerAttackMotionPreset.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #if !UE_BUILD_SHIPPING
 #include "Player/Component/TerPlayerDebugComponent.h"
@@ -136,13 +136,6 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 #endif
 	UTerComboComponent* Combo = UTerComboComponent::FindActiveCombo(Avatar);
 	UTerChargeComboComponent* ChargeCombo = Cast<UTerChargeComboComponent>(Combo);
-	const FGameplayAbilitySpec* Spec = GetCurrentAbilitySpec();
-	const bool bChargeRequested = ChargeCombo && ChargeCombo->IsChargeAvailable() && Spec && Spec->InputPressed;
-	const bool bSkipChargeInputHold = bChargeRequested && ChargeCombo->ShouldSkipChargeInputHold();
-	if (ChargeCombo)
-	{
-		ChargeCombo->PrepareAttack(bChargeRequested);
-	}
 	const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(ActorInfo->OwnerActor.Get());
 	const FTerPlayerSpec* PlayerSpec = PlayerState ? &PlayerState->GetPlayerSpec() : nullptr;
 	const FGameplayTag AttackTag = Combo ? Combo->ResolveAttack(AttackInput) : FGameplayTag();
@@ -198,44 +191,6 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 #endif
 		return;
 	}
-	if (bChargeRequested)
-	{
-		if (!ChargeCombo->BeginChargeInput() || !IsActive())
-		{
-			OnMontageCancelled();
-			return;
-		}
-		ChargeInputStartTime = GetWorld()->GetTimeSeconds();
-		if (ATerCharacter* Character = Cast<ATerCharacter>(Avatar))
-		{
-			Character->ConsumeMovementInputVector();
-			Character->GetTerCharacterMovement()->StopMovementImmediately();
-		}
-		if (UAnimInstance* AnimInstance = ActorInfo->GetAnimInstance())
-		{
-			ChargeAnimInstance = AnimInstance;
-			PreviousChargeRootMotionMode = AnimInstance->RootMotionMode;
-			AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
-		}
-		UAbilityTask_WaitInputRelease* ReleaseTask = UAbilityTask_WaitInputRelease::WaitInputRelease(this, true);
-		ReleaseTask->OnRelease.AddDynamic(this, &ThisClass::OnChargeReleased);
-		ReleaseTask->ReadyForActivation();
-		if (!IsActive() || !ChargeCombo->IsChargeActive())
-		{
-			return;
-		}
-		if (bSkipChargeInputHold || ChargeCombo->ChargeInputHoldTime <= 0.0f)
-		{
-			OnChargeInputAccepted();
-		}
-		else
-		{
-			ChargeDelayTask = UAbilityTask_WaitDelay::WaitDelay(this, ChargeCombo->ChargeInputHoldTime);
-			ChargeDelayTask->OnFinish.AddDynamic(this, &ThisClass::OnChargeInputAccepted);
-			ChargeDelayTask->ReadyForActivation();
-		}
-		return;
-	}
 	PlayAttackMontage();
 }
 
@@ -268,8 +223,11 @@ void UTerGameplayAbility_Attack::PlayAttackMontage()
 	{
 		Character->GetTerCharacterMovement()->BeginAttackRotation();
 	}
+	const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(CurrentActorInfo->OwnerActor.Get());
+	const UTerAttackMotionPreset* Preset = PlayerState ? PlayerState->GetCurrentAttackPreset() : nullptr;
+	const float PlayRate = Preset ? Preset->GetAttackPlayRate(AttackTag) : 1.0f;
 	UAbilityTask_PlayMontageAndWait* Task = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-		this, NAME_None, AttackData->Montage, 1.0f, NAME_None, true, 1.0f, 0.0f, true);
+		this, NAME_None, AttackData->Montage, PlayRate, NAME_None, true, 1.0f, 0.0f, true);
 	Task->OnCompleted.AddDynamic(this, &ThisClass::OnMontageCompleted);
 	Task->OnInterrupted.AddDynamic(this, &ThisClass::OnMontageCancelled);
 	Task->OnCancelled.AddDynamic(this, &ThisClass::OnMontageCancelled);
@@ -722,7 +680,8 @@ FTerAttackHitValues UTerGameplayAbility_Attack::ResolveHitValues(const FGameplay
 	Values.PoiseDamage = FMath::IsFinite(ImpactPower) && FMath::IsFinite(AttackData.PoiseDamageMultiplier)
 		? FMath::Max(0.0f, ImpactPower) * FMath::Max(0.0f, AttackData.PoiseDamageMultiplier) : 0.0f;
 
-	const int32 ComboDamage = AttackTag == TerItemTags::Equipment_Katana_Attack1
+	const int32 ComboDamage = AttackTag == TerItemTags::Equipment_Katana_Attack4 ? 4
+		: AttackTag == TerItemTags::Equipment_Katana_Attack1
 		|| AttackTag == TerItemTags::Equipment_GreatSword_Attack1 ? 1
 		: AttackTag == TerItemTags::Equipment_Katana_Attack2
 			|| AttackTag == TerItemTags::Equipment_GreatSword_Attack2 ? 2 : 3;
