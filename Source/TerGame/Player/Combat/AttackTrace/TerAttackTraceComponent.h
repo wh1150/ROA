@@ -11,6 +11,8 @@ class UAnimNotifyState;
 class UTerAttackTraceData;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerAttackTraceHitDelegate, const FHitResult&, HitResult);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FTerAttackTraceStartedDelegate, const FVector&, const FVector&);
+DECLARE_MULTICAST_DELEGATE(FTerAttackTraceEndedDelegate);
 
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
 class TERGAME_API UTerAttackTraceComponent : public UActorComponent
@@ -25,6 +27,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Combat|Attack Trace")
 	bool IsTracing() const { return bTracing; }
+	USceneComponent* GetWeaponMesh() const;
 
 	float GetDamageMultiplier() const { return DamageMultiplier; }
 
@@ -36,6 +39,9 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category="Combat|Attack Trace")
 	FTerAttackTraceHitDelegate OnTraceHit;
+
+	FTerAttackTraceStartedDelegate OnTraceStarted;
+	FTerAttackTraceEndedDelegate OnTraceEnded;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Attack Trace")
 	FTerAttackTraceDebugSettings DebugSettings;
