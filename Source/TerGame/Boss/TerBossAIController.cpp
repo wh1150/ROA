@@ -100,8 +100,8 @@ void ABossAIController::Tick(float DeltaSeconds)
 	ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetPawn());
 	if (Boss && IsValid(TargetActor) && !Boss->IsDead() && !Boss->IsStaggered() && Boss->IsTrackingAttackTarget())
 	{
-		Boss->TrackAttackTarget((TargetActor->GetActorLocation() - Boss->GetActorLocation()).Rotation().Yaw,
-			AttackTurnSpeed, DeltaSeconds);
+		const FVector ToTarget = TargetActor->GetActorLocation() - Boss->GetActorLocation();
+		Boss->TrackAttackTarget(ToTarget.Rotation().Yaw, ToTarget.Size2D(), AttackTurnSpeed, DeltaSeconds);
 	}
 	if (HasAuthority() && Boss && Boss->IsPatternActive())
 	{
@@ -112,6 +112,7 @@ void ABossAIController::Tick(float DeltaSeconds)
 				if (UBossAttackAbility* Attack = Cast<UBossAttackAbility>(Spec.GetPrimaryInstance()))
 				{
 					Attack->UpdateWindupApproach(DeltaSeconds);
+					Attack->UpdateChaseWarp(DeltaSeconds);
 					Attack->UpdateMovementSafety(DeltaSeconds);
 				}
 			}
