@@ -15,6 +15,7 @@ class ATerSuget;
 class UTerSugetPingWidget;
 class UTerPauseMenuWidget;
 class UTerSugetCommandWheelWidget;
+class UTerSugetLocationWidget;
 struct FInputActionValue;
 
 UENUM(BlueprintType)
@@ -56,11 +57,14 @@ public:
 	virtual void FlushPressedKeys() override;
 	bool IsAimingSugetPing() const { return PingCameraRequest.IsValid(); }
 	bool IsSugetCommandWheelOpen() const { return bSugetCommandWheelOpen; }
+	UFUNCTION(BlueprintPure, Category="Ter|Companion|CommandWheel")
+	bool IsSugetWheelLockOnActive() const;
 	FVector2D GetSugetCommandWheelOffset() const { return SugetCommandWheelOffset; }
 	const TArray<FText>& GetSugetCommandLabels() const { return SugetCommandLabels; }
 	ETerSugetWheelPresentation GetSugetWheelPresentation() const { return SugetWheelPresentation; }
-	int32 GetSugetCommandCameraRequestId() const { return CommandWheelCameraRequest.GetId(); }
 	bool GetSugetPingAimHit(FHitResult& Hit) const;
+	/** Held click aim: a fixed world point, or the boss lock-on location acquired by dragging. */
+	bool GetSugetHeldAimLocation(FVector& OutLocation) const;
 
 	/** HUD owns placement/lifetime; controller supplies the existing gameplay input. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Companion|CommandWheel")
@@ -71,6 +75,16 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|Companion|CommandWheel")
 	UTerSugetCommandWheelWidget* GetSugetCommandWheelWidget() const;
+
+	/** HUD owns placement/lifetime; controller supplies off-screen direction, meters and menu visibility. */
+	UFUNCTION(BlueprintCallable, Category="Ter|Companion|Location")
+	void RegisterSugetLocationWidget(UTerSugetLocationWidget* Widget);
+
+	UFUNCTION(BlueprintCallable, Category="Ter|Companion|Location")
+	void UnregisterSugetLocationWidget(UTerSugetLocationWidget* Widget);
+
+	UFUNCTION(BlueprintPure, Category="Ter|Companion|Location")
+	UTerSugetLocationWidget* GetSugetLocationWidget() const;
 
 	UFUNCTION(BlueprintCallable, Category="Ter|Companion|CommandWheel")
 	void SetSugetWheelPresentation(ETerSugetWheelPresentation Presentation);
@@ -98,6 +112,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void PlayerTick(float DeltaTime) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	/** BP: 타겟 내용 WBP 또는 공통 효과 위젯에 타겟 내용을 탑재한 HUD WBP. */
@@ -119,15 +134,26 @@ protected:
 	//~End of AController interface
 
 private:
+	UPROPERTY(Transient)
+	TObjectPtr<UTerSugetLocationWidget> SugetLocationWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerSugetLocationWidget> ExternalLocationWidget;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Companion|Location", meta=(AllowPrivateAccess="true", ClampMin="0.0", Units="cm"))
+	float SugetLocationMinDistance = 350.0f;
+
+	void UpdateSugetLocationWidget();
+
 	void CloseSugetCustomization();
 	void BeginSugetPingAim();
 	void EndSugetPingAim();
 	void ConfirmSugetPing();
 	void OpenSugetCommandWheel();
 	void CloseSugetCommandWheel(bool bNotifyCancellation = true);
+	TWeakObjectPtr<class UTerLockOnComponent> SugetWheelLockOnComponent;
 	void UpdateSugetCommandWheelWidget();
 	FTerCameraRequestHandle PingCameraRequest;
-	FTerCameraRequestHandle CommandWheelCameraRequest;
 	TWeakObjectPtr<UTerCameraComponent> PingCamera;
 	TSet<FKey> ConsumedPingKeys;
 	bool bSugetPingClickHeld = false;
@@ -163,6 +189,7 @@ private:
 
 	UFUNCTION()
 	void HandlePauseMenuClosed();
+	void UpdateSugetMarkerVisibility();
 
 	/** Designer에서 구성한 락온 HUD 루트. 내용 위젯의 수명도 함께 유지합니다. */
 	UPROPERTY(Transient)

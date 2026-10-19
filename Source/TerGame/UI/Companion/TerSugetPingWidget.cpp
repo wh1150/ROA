@@ -114,7 +114,8 @@ int32 UTerSugetPingWidget::NativePaint(const FPaintArgs& Args, const FGeometry& 
 	ATerPlayerController* Player = Cast<ATerPlayerController>(GetOwningPlayer());
 	if (!Player || !Player->GetPawn()) return Layer;
 	const ETerSugetWheelPresentation Presentation = Player->GetSugetWheelPresentation();
-	if (Player->IsAimingSugetPing() && (!Player->IsSugetCommandWheelOpen() || Presentation != ETerSugetWheelPresentation::BlurredCenter))
+	if (Player->IsAimingSugetPing() && !Player->IsSugetWheelLockOnActive() &&
+		(!Player->IsSugetCommandWheelOpen() || Presentation != ETerSugetWheelPresentation::BlurredCenter))
 	{
 		FHitResult Hit;
 		const bool bHit = Player->GetSugetPingAimHit(Hit);

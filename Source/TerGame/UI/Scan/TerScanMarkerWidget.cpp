@@ -269,7 +269,7 @@ int32 UTerScanMarkerWidget::NativePaint(const FPaintArgs& Args, const FGeometry&
 		const bool bProjected = UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(Player, Location, Position, true);
 		const bool bInside = bProjected && FVector::DotProduct(Offset, Forward) > 0.0 &&
 			Position.X >= 48.0 && Position.X <= Size.X - 48.0 && Position.Y >= 48.0 && Position.Y <= Size.Y - 48.0;
-		FVector2D Direction;
+		FVector2D Direction = FVector2D::ZeroVector;
 		if (!bInside)
 		{
 			// Never project a behind-camera point: mirrored projections reverse its direction.

@@ -4,10 +4,12 @@
 #include "AIController.h"
 #include "Camera/TerPlayerCameraManager.h"
 #include "Camera/TerCameraMode_SugetAim.h"
-#include "Camera/TerCameraMode_SugetCommand.h"
 #include "UI/Companion/TerSugetPingWidget.h"
 #include "UI/Companion/TerSugetCommandWheelWidget.h"
+#include "UI/Companion/TerSugetLocationWidget.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
+#include "Boss/TerBossBaseCharacter.h"
+#include "Physics/TerPhysics.h"
 #include "GameFramework/PlayerInput.h"
 #include "Suget/TerSuget.h"
 #include "Suget/Customization/TerSugetCustomizationProvider.h"
@@ -102,6 +104,8 @@ void ATerPlayerController::BeginPlay()
 
 void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (ExternalLocationWidget) ExternalLocationWidget->SetMarkerData(FVector2D::ZeroVector, 0.0f, false);
+	ExternalLocationWidget = nullptr;
 	if (PauseMenu)
 	{
 		PauseMenu->OnClosed.RemoveDynamic(this, &ThisClass::HandlePauseMenuClosed);
@@ -111,6 +115,8 @@ void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	EndSugetPingAim();
 	if (SugetPingWidget) SugetPingWidget->RemoveFromParent();
 	SugetPingWidget = nullptr;
+	if (SugetLocationWidget) SugetLocationWidget->RemoveFromParent();
+	SugetLocationWidget = nullptr;
 	CloseSugetCustomization();
 	if (LockOnHUD)
 	{
@@ -194,13 +200,13 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		}
 		if (Params.Key == EKeys::T && !bShowMouseCursor && IsValid(ActiveSuget) && GetPawn())
 		{
-			if (IsAimingSugetPing()) EndSugetPingAim();
+			if (IsAimingSugetPing() || bSugetCommandWheelOpen) EndSugetPingAim();
 			else BeginSugetPingAim();
 			ConsumedPingKeys.Add(Params.Key);
 			LastPlayerInputAt = GetWorld()->GetTimeSeconds();
 			return true;
 		}
-		if (IsAimingSugetPing() && (Params.Key == EKeys::LeftMouseButton || Params.Key == EKeys::RightMouseButton))
+		if ((IsAimingSugetPing() || bSugetCommandWheelOpen) && (Params.Key == EKeys::LeftMouseButton || Params.Key == EKeys::RightMouseButton))
 		{
 			ConsumedPingKeys.Add(Params.Key);
 			LastPlayerInputAt = GetWorld()->GetTimeSeconds();
@@ -210,14 +216,6 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 				bSugetCommandWheelOpen = false;
 				SugetCommandWheelOffset = FVector2D::ZeroVector;
 				bHasCommandWheelAimHit = GetSugetPingAimHit(CommandWheelAimHit);
-				if (bHasCommandWheelAimHit)
-				{
-					if (UTerCameraComponent* Camera = PingCamera.Get())
-					{
-						CommandWheelCameraRequest = Camera->PushCameraRequest(UTerCameraMode_SugetCommand::StaticClass(),
-							FGameplayTag(), ETerCameraRequestPriority::CompanionAim);
-					}
-				}
 			}
 			else
 			{
@@ -290,6 +288,7 @@ bool ATerPlayerController::TogglePauseMenu()
 	}
 
 	PauseMenu->OnClosed.AddUniqueDynamic(this, &ThisClass::HandlePauseMenuClosed);
+	UpdateSugetMarkerVisibility();
 	SetPause(true);
 	return true;
 }
@@ -310,6 +309,82 @@ void ATerPlayerController::HandlePauseMenuClosed()
 		PauseMenu = nullptr;
 	}
 	SetPause(false);
+	UpdateSugetMarkerVisibility();
+}
+
+void ATerPlayerController::UpdateSugetMarkerVisibility()
+{
+	// PauseMenu stays alive while its system menu and settings panels are open.
+	const ESlateVisibility Visibility = IsPauseMenuOpen()
+		? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible;
+	if (SugetPingWidget) SugetPingWidget->SetVisibility(Visibility);
+	UpdateSugetLocationWidget();
+}
+
+void ATerPlayerController::PlayerTick(float DeltaTime)
+{
+	Super::PlayerTick(DeltaTime);
+	if (IsLocalController()) UpdateSugetLocationWidget();
+}
+
+UTerSugetLocationWidget* ATerPlayerController::GetSugetLocationWidget() const
+{
+	return ExternalLocationWidget ? ExternalLocationWidget.Get() : SugetLocationWidget.Get();
+}
+
+void ATerPlayerController::RegisterSugetLocationWidget(UTerSugetLocationWidget* Widget)
+{
+	if (!IsLocalController() || !IsValid(Widget) || Widget->GetOwningPlayer() != this || Widget == ExternalLocationWidget) return;
+	if (UTerSugetLocationWidget* Previous = GetSugetLocationWidget()) Previous->SetMarkerData(FVector2D::ZeroVector, 0.0f, false);
+	ExternalLocationWidget = Widget;
+	UpdateSugetLocationWidget();
+}
+
+void ATerPlayerController::UnregisterSugetLocationWidget(UTerSugetLocationWidget* Widget)
+{
+	if (!Widget || Widget != ExternalLocationWidget) return;
+	Widget->SetMarkerData(FVector2D::ZeroVector, 0.0f, false);
+	ExternalLocationWidget = nullptr;
+	UpdateSugetLocationWidget();
+}
+
+void ATerPlayerController::UpdateSugetLocationWidget()
+{
+	if (!IsLocalController()) return;
+	if (!ExternalLocationWidget && !SugetLocationWidget && IsValid(ActiveSuget))
+	{
+		SugetLocationWidget = CreateWidget<UTerSugetLocationWidget>(this, UTerSugetLocationWidget::StaticClass());
+		if (SugetLocationWidget) SugetLocationWidget->AddToPlayerScreen(21);
+	}
+	UTerSugetLocationWidget* Widget = GetSugetLocationWidget();
+	if (!Widget) return;
+	if (IsPauseMenuOpen() || !IsValid(ActiveSuget) || !GetPawn())
+	{
+		Widget->SetMarkerData(FVector2D::ZeroVector, 0.0f, false);
+		return;
+	}
+	const float Distance = FVector::Distance(GetPawn()->GetActorLocation(), ActiveSuget->GetActorLocation());
+	const FVector2D Size = UWidgetLayoutLibrary::GetPlayerScreenWidgetGeometry(this).GetLocalSize();
+	if (Distance < SugetLocationMinDistance || Size.X <= 0.0 || Size.Y <= 0.0)
+	{
+		Widget->SetMarkerData(FVector2D::ZeroVector, Distance / 100.0f, false);
+		return;
+	}
+	FVector CameraLocation;
+	FRotator CameraRotation;
+	GetPlayerViewPoint(CameraLocation, CameraRotation);
+	const FVector Offset = ActiveSuget->GetActorLocation() - CameraLocation;
+	const FRotationMatrix CameraBasis(CameraRotation);
+	const bool bInFront = FVector::DotProduct(Offset, CameraBasis.GetUnitAxis(EAxis::X)) > 0.0;
+	FVector2D ProjectedPosition;
+	const bool bProjected = bInFront && UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(
+		this, ActiveSuget->GetActorLocation(), ProjectedPosition, true);
+	const bool bOnScreen = bProjected && ProjectedPosition.X >= 0.0 && ProjectedPosition.X <= Size.X &&
+		ProjectedPosition.Y >= 0.0 && ProjectedPosition.Y <= Size.Y;
+	const FVector2D Direction = bProjected ? ProjectedPosition - Size * 0.5 :
+		FVector2D(FVector::DotProduct(Offset, CameraBasis.GetUnitAxis(EAxis::Y)),
+			-FVector::DotProduct(Offset, CameraBasis.GetUnitAxis(EAxis::Z)));
+	Widget->SetMarkerData(Direction, Distance / 100.0f, !bOnScreen);
 }
 
 float ATerPlayerController::GetPlayerInactivitySeconds() const
@@ -590,6 +665,7 @@ void ATerPlayerController::RegisterActiveSuget(ATerSuget* Suget)
 	if (IsValid(Suget))
 	{
 		ActiveSuget = Suget;
+		UpdateSugetLocationWidget();
 	}
 }
 
@@ -597,9 +673,12 @@ void ATerPlayerController::UnregisterActiveSuget(ATerSuget* Suget)
 {
 	if (ActiveSuget == Suget)
 	{
+		if (SugetLocationWidget) SugetLocationWidget->RemoveFromParent();
+		SugetLocationWidget = nullptr;
 		CloseSugetCustomization();
 		EndSugetPingAim();
 		ActiveSuget = nullptr;
+		UpdateSugetLocationWidget();
 	}
 }
 
@@ -614,6 +693,7 @@ void ATerPlayerController::BeginSugetPingAim()
 		SugetPingWidget = CreateWidget<UTerSugetPingWidget>(this, SugetPingWidgetClass);
 		if (!SugetPingWidget) return;
 		SugetPingWidget->AddToPlayerScreen(30);
+		UpdateSugetMarkerVisibility();
 	}
 	UpdateSugetCommandWheelWidget();
 	// Release only held mouse actions; movement and other held keys must survive aim toggling.
@@ -666,6 +746,13 @@ void ATerPlayerController::OpenSugetCommandWheel()
 {
 	if (bSugetCommandWheelOpen) return;
 	bSugetCommandWheelOpen = true;
+	ABossBaseCharacter* Boss = bHasCommandWheelAimHit ? Cast<ABossBaseCharacter>(CommandWheelAimHit.GetActor()) : nullptr;
+	UTerLockOnComponent* LockOn = GetPawn() ? GetPawn()->FindComponentByClass<UTerLockOnComponent>() : nullptr;
+	if (IsValid(Boss) && LockOn && LockOn->StartLockOnTarget(Boss))
+	{
+		SugetWheelLockOnComponent = LockOn;
+		// Keep ping aim on top for its zoom; combat lock-on persists after the wheel closes.
+	}
 	UpdateSugetCommandWheelWidget();
 }
 
@@ -673,12 +760,11 @@ void ATerPlayerController::CloseSugetCommandWheel(bool bNotifyCancellation)
 {
 	const bool bWasOpen = bSugetCommandWheelOpen;
 	bSugetCommandWheelOpen = false;
+	SugetWheelLockOnComponent.Reset();
 	if (bWasOpen && bNotifyCancellation)
 	{
 		if (UTerSugetCommandWheelWidget* Wheel = GetSugetCommandWheelWidget()) Wheel->CancelSelection();
 	}
-	if (UTerCameraComponent* Camera = PingCamera.Get()) Camera->RemoveCameraRequest(CommandWheelCameraRequest);
-	CommandWheelCameraRequest.Reset();
 	bHasCommandWheelAimHit = false;
 	bSugetPingClickHeld = false;
 	bSugetCommandWheelOpen = false;
@@ -728,6 +814,13 @@ bool ATerPlayerController::GetSugetPingAimHit(FHitResult& Hit) const
 	if (bSugetPingClickHeld && bHasCommandWheelAimHit)
 	{
 		Hit = CommandWheelAimHit;
+		if (bSugetCommandWheelOpen && SugetWheelLockOnComponent.IsValid())
+		{
+			FVector TargetLocation;
+			if (!GetSugetHeldAimLocation(TargetLocation)) return false;
+			Hit.ImpactPoint = TargetLocation;
+			Hit.Location = TargetLocation;
+		}
 		return true;
 	}
 	FVector Origin;
@@ -747,13 +840,46 @@ bool ATerPlayerController::GetSugetPingAimHit(FHitResult& Hit) const
 	const FVector TraceEnd = Origin + Direction * StructureDistance;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(SugetPingAim), false, GetPawn());
 	Params.AddIgnoredActor(ActiveSuget);
-	if (!GetWorld()->LineTraceSingleByChannel(Hit, Origin, TraceEnd, ECC_Visibility, Params))
+	const bool bSurfaceHit = GetWorld()->LineTraceSingleByChannel(Hit, Origin, TraceEnd, ECC_Visibility, Params);
+	// Boss capsules intentionally ignore Visibility. Query Enemy objects, clipped by the visible surface.
+	FCollisionObjectQueryParams EnemyObjects;
+	EnemyObjects.AddObjectTypesToQuery(TerObjectType::Enemy);
+	TArray<FHitResult> EnemyHits;
+	GetWorld()->LineTraceMultiByObjectType(EnemyHits, Origin, bSurfaceHit ? Hit.ImpactPoint : TraceEnd, EnemyObjects, Params);
+	for (const FHitResult& EnemyHit : EnemyHits)
+	{
+		const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(EnemyHit.GetActor());
+		FVector TargetLocation;
+		if (IsValid(Boss) && Boss->TryGetLockOnLocation(TargetLocation))
+		{
+			Hit = EnemyHit;
+			return true;
+		}
+	}
+	if (!bSurfaceHit)
 	{
 		// No surface within 50m: place an air ping on the original 30m sphere.
 		Hit = FHitResult();
 		Hit.Location = Origin + Direction * AirDistance;
 		Hit.ImpactPoint = Hit.Location;
 	}
+	return true;
+}
+
+bool ATerPlayerController::IsSugetWheelLockOnActive() const
+{
+	const UTerLockOnComponent* LockOn = SugetWheelLockOnComponent.Get();
+	return bSugetCommandWheelOpen && LockOn && LockOn->IsLockedOn();
+}
+
+bool ATerPlayerController::GetSugetHeldAimLocation(FVector& OutLocation) const
+{
+	if (!IsAimingSugetPing() || !bSugetPingClickHeld || !bHasCommandWheelAimHit) return false;
+	if (bSugetCommandWheelOpen && SugetWheelLockOnComponent.IsValid())
+	{
+		return SugetWheelLockOnComponent->GetLockOnTargetLocation(OutLocation);
+	}
+	OutLocation = CommandWheelAimHit.ImpactPoint;
 	return true;
 }
 
