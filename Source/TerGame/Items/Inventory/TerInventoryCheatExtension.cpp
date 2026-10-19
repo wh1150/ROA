@@ -5,6 +5,7 @@
 #include "Engine/AssetManager.h"
 #include "GameFramework/PlayerController.h"
 #include "Items/QuickBar/TerQuickBarComponent.h"
+#include "Items/Fragment/TerItemFragment_Rechargeable.h"
 #include "Items/TerItemActionDispatcher.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
@@ -70,6 +71,18 @@ void UTerInventoryCheatExtension::TerInventoryUseIndex(const int32 InventoryInde
 
 	const int32 TriggeredAbilityCount = TerItemActionDispatcher::SendUseEvent(PlayerState, PlayerController, ItemInstance);
 	UE_LOG(LogTer, Log, TEXT("INVENTORY CHEAT: use index %d triggered %d ability(s)."), InventoryIndex, TriggeredAbilityCount);
+#endif
+}
+
+void UTerInventoryCheatExtension::TerInventoryUpgradeChargeIndex(const int32 InventoryIndex)
+{
+#if !UE_BUILD_SHIPPING
+	UTerInventoryManagerComponent* Inventory = GetInventoryManager();
+	UTerItemInstance* Item = Inventory ? Inventory->FindItemByIndex(InventoryIndex) : nullptr;
+	const UTerItemDefinition* Definition = Item ? Item->GetDefinition() : nullptr;
+	const UTerItemFragment_Rechargeable* Rechargeable = Definition ? Definition->FindFragment<UTerItemFragment_Rechargeable>() : nullptr;
+	const bool bUpgraded = Rechargeable && Rechargeable->Upgrade(Inventory, Item);
+	UE_LOG(LogTer, Log, TEXT("INVENTORY CHEAT: upgrade charge item at index %d: %s."), InventoryIndex, bUpgraded ? TEXT("success") : TEXT("rejected"));
 #endif
 }
 

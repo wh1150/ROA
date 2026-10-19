@@ -1,0 +1,54 @@
+#pragma once
+
+#include "Items/TerItemFragment.h"
+#include "Items/TerItemChargeTypes.h"
+#include "TerItemFragment_Rechargeable.generated.h"
+
+class UAnimMontage;
+class UTerConsumableEffectRegistry;
+class UTerInventoryManagerComponent;
+struct FTerResolvedConsumableEffect;
+
+/** Static charge rules; the ItemInstance owns the persistent charge state. */
+UCLASS()
+class TERGAME_API UTerItemFragment_Rechargeable : public UTerItemFragment
+{
+	GENERATED_BODY()
+
+public:
+	UTerItemFragment_Rechargeable();
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Charge", meta=(RequiredAssetDataTags="RowStructure=/Script/TerGame.TerItemChargeStageRow"))
+	TObjectPtr<UDataTable> StageTable;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Charge")
+	TObjectPtr<UTerConsumableEffectRegistry> EffectRegistry;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Charge|Animation")
+	TObjectPtr<UAnimMontage> UseMontage;
+
+	virtual void OnInstanceCreated(UTerItemInstance& Instance) const override;
+
+	bool GetStageData(int32 UpgradeLevel, FTerItemChargeStageRow& OutStage, FString& OutError) const;
+	bool GetCurrentStage(const UTerItemInstance& Instance, FTerItemChargeStageRow& OutStage, FString& OutError) const;
+	bool ResolveUse(const UTerItemInstance& Instance, TArray<FTerResolvedConsumableEffect>& OutEffects, FString& OutError) const;
+
+	/** Named mutations enforce authority, inventory ownership and the Fragment's state/table rules. */
+	bool ConsumeCharge(UTerInventoryManagerComponent& Inventory, UTerItemInstance& Instance) const;
+
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Charge")
+	bool RefillCharges(UTerInventoryManagerComponent* Inventory, UTerItemInstance* Instance) const;
+
+	/** Advances exactly one stage and preserves current charges; rejects the final stage. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Charge")
+	bool Upgrade(UTerInventoryManagerComponent* Inventory, UTerItemInstance* Instance) const;
+
+#if WITH_EDITOR
+	virtual EDataValidationResult ValidateFragment(const UTerItemDefinition& OwnerDefinition, FDataValidationContext& Context) const override;
+#endif
+
+private:
+	bool ValidateStages(FString& OutError) const;
+	bool CanMutate(const UTerInventoryManagerComponent& Inventory, const UTerItemInstance& Instance) const;
+	void BroadcastChange(UTerInventoryManagerComponent& Inventory, UTerItemInstance& Instance, const FTerItemChargeState& PreviousState) const;
+};

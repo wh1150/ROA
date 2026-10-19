@@ -19,6 +19,7 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Data_Equipment_MaxPoise, "Ter.Item.Data.Equipment.MaxPoise");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Equipment_MaxRegenerativeArmor, "Ter.Item.Data.Equipment.MaxRegenerativeArmor");
 	UE_DEFINE_GAMEPLAY_TAG(Message_QuickBarChanged, "Ter.Item.Message.QuickBarChanged");
+	UE_DEFINE_GAMEPLAY_TAG(Message_ItemChargeChanged, "Ter.Item.Message.ChargeChanged");
 
 	UE_DEFINE_GAMEPLAY_TAG(Equipment, "Ter.Item.Equipment");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana, "Ter.Item.Equipment.Katana");
