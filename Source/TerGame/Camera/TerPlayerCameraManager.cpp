@@ -53,7 +53,7 @@ void ATerPlayerCameraManager::BeginPlay()
 		ConfiguredEffectModifier = AddNewCameraModifier(EffectModifierClass);
 	}
 	EffectModifier = Cast<UTerCameraModifier_Effects>(ConfiguredEffectModifier);
-	EffectSet = GetDefault<UTerCameraSettings>()->EffectSet.LoadSynchronous();
+	EffectSet = GetDefault<UTerCameraSettings>()->EffectSet.Get();
 	if (EffectModifier)
 	{
 		EffectModifier->SetEffectSet(EffectSet);

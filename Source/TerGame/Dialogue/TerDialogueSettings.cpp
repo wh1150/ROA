@@ -82,6 +82,7 @@ bool UTerDialogueSettings::IsProviderInstanceCompatible(
 		// every runtime provider must use one of the same stable IDs as authoring.
 		return Providers.IsEmpty();
 	}
+	// A live instance keeps its class and superclass chain resident, including the registered base.
 	const UClass* ExpectedClass = Registration->ProviderClass.Get();
 	return ExpectedClass && IsValid(Provider) && Provider->IsA(ExpectedClass);
 }
