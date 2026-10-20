@@ -58,6 +58,9 @@ public:
 	void CompleteCharge();
 	void BeginReleasedAttack(ETerAttackInput Input, bool bCharged);
 
+protected:
+	virtual void OnComboGraceExpired() override;
+
 private:
 	void ResetCachedAttackInputs();
 	void ClearChargeOpportunity();

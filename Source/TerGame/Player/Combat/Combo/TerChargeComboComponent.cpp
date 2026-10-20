@@ -45,12 +45,20 @@ void UTerChargeComboComponent::OpenTransition()
 
 void UTerChargeComboComponent::EnterCanMove()
 {
-	if (IsAttacking() && !GetPendingAbility().IsValid())
+	if (IsAttacking() && !GetPendingAbility().IsValid() &&
+		(CurrentAttackInput == ETerAttackInput::Strong || ComboGraceTime <= 0.0f || !GetWorld()))
 	{
 		ClearChargeOpportunity();
 		ResetCachedAttackInputs();
 	}
 	Super::EnterCanMove();
+}
+
+void UTerChargeComboComponent::OnComboGraceExpired()
+{
+	ClearChargeOpportunity();
+	ResetCachedAttackInputs();
+	Super::OnComboGraceExpired();
 }
 
 FGameplayAbilitySpecHandle UTerChargeComboComponent::FinishAttack(bool bWasCancelled)

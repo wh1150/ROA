@@ -508,9 +508,10 @@ void UTerCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 	{
 		UpdateLocomotion(CharacterOwner->GetPendingMovementInputVector());
 		const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
-		const bool bIsCharging = AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Charge);
-		if ((bAttackRotationAllowed || bAttackRotationWindowActive || bIsCharging) &&
-			!bIsDashing)
+		const bool bIsCharging = AbilitySystem &&
+			(AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_ChargeInput) ||
+			 AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Charge));
+		if ((bAttackRotationAllowed || bAttackRotationWindowActive) && !bIsCharging && !bIsDashing)
 		{
 			FRotator Rotation = UpdatedComponent->GetComponentRotation();
 			Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, GetAttackRotationYaw(),
