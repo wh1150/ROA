@@ -23,7 +23,6 @@ UTerGameplayAbility_Dash::UTerGameplayAbility_Dash()
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalOnly;
 	ActivationOwnedTags.AddTag(TerPlayerTags::State_Action_Dash);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Dash);
-	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Reacting);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Dead);
 	CancelAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_Guard);
 	CancelAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_UseItem);
@@ -39,6 +38,11 @@ bool UTerGameplayAbility_Dash::CanActivateAbility(const FGameplayAbilitySpecHand
 		return false;
 	}
 	const ATerCharacter* Character = Cast<ATerCharacter>(ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr);
+	const UTerPlayerCombatComponent* Combat = Character ? Character->GetPlayerCombatComponent() : nullptr;
+	if (Combat && Combat->IsReacting() && Combat->GetActiveReaction() != ETerCombatReaction::PoiseBrokenSmall)
+	{
+		return false;
+	}
 	const UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
 	const UTerComboComponent* Combo = Character ? Character->GetComboComponent() : nullptr;
 	const UTerCharacterMovementProfile* Data = Movement ? Movement->GetLocomotionData() : nullptr;
@@ -130,6 +134,10 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 	ActiveCombat = Character->GetPlayerCombatComponent();
 	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())
 	{
+		if (Combat->GetActiveReaction() == ETerCombatReaction::PoiseBrokenSmall)
+		{
+			Combat->FinishReaction();
+		}
 		Combat->BeginDodgeInvulnerability(DashDuration,
 			Data->DashInvulnerabilityStartRatio, Data->DashInvulnerabilityEndRatio);
 	}
