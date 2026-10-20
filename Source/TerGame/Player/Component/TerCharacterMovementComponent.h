@@ -42,7 +42,7 @@ struct TERGAME_API FTerLocomotionInputState
 	bool bWantsToWalk = false;
 
 	UPROPERTY(BlueprintReadWrite, Category="Ter|Locomotion")
-	bool bWantsToStrafe = true;
+	bool bWantsToStrafe = false;
 
 	UPROPERTY(BlueprintReadWrite, Category="Ter|Locomotion")
 	bool bWantsToAim = false;
@@ -93,6 +93,7 @@ public:
 	bool IsGuardMovement() const { return bGuardMovement; }
 	bool StartDash(const FVector& Direction, float Speed, float Duration, const UCurveFloat* SpeedCurve);
 	void EndDash(bool bRequestSprint);
+	FSimpleMulticastDelegate OnDashFinished;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Dash")
 	bool IsDashing() const { return bIsDashing; }
@@ -162,7 +163,8 @@ private:
 	void UpdateLocomotion(const FVector& PendingInput);
 	void UpdateAnimSpeedMatch(float DeltaTime);
 	void UpdateSmoothedMovementReferenceYaw(float DeltaTime);
-	float GetRawMovementReferenceYaw() const;
+	bool GetLockOnFacingYaw(float& OutYaw) const;
+	float GetAttackRotationYaw() const;
 	ETerLocomotionGait CalculateDesiredGait(const FVector& PendingInput) const;
 	float CalculateDirectionalSpeed(const FTerDirectionalSpeeds& Speeds, bool bUseDirectionalSpeed) const;
 	void SetStateTag(FGameplayTag& CurrentTag, const FGameplayTag& NewTag);
@@ -258,7 +260,7 @@ private:
 	float DashSpeed = 0.0f;
 	float DashDuration = 0.0f;
 	float DashTimeRemaining = 0.0f;
-	double DashStartTime = 0.0;
+	float DashElapsedTime = 0.0f;
 
 	FGameplayTag MovementTag;
 	FGameplayTag LocomotionTag;

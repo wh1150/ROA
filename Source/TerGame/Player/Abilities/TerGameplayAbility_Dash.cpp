@@ -1,6 +1,5 @@
 #include "TerGameplayAbility_Dash.h"
 
-#include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "Animation/AnimInstance.h"
 #include "Camera/TerCameraMessages.h"
 #include "Camera/TerCameraTags.h"
@@ -121,6 +120,7 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 		return;
 	}
 	ActiveMovement = Movement;
+	Movement->OnDashFinished.AddUObject(this, &ThisClass::OnDashFinished);
 	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character->SoundData)
 	{
 		const FTerCharacterRandomSoundSettings& Settings = Character->SoundData->Dash;
@@ -151,9 +151,6 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 	{
 		return;
 	}
-	UAbilityTask_WaitDelay* Task = UAbilityTask_WaitDelay::WaitDelay(this, DashDuration);
-	Task->OnFinish.AddDynamic(this, &ThisClass::OnDashFinished);
-	Task->ReadyForActivation();
 	if (IsActive() && ActiveMovement.Get() == Movement && UGameplayMessageSubsystem::HasInstance(this))
 	{
 		FTerCameraPlayEffectMessage Message;
@@ -193,6 +190,7 @@ void UTerGameplayAbility_Dash::EndAbility(const FGameplayAbilitySpecHandle Handl
 #endif
 	if (UTerCharacterMovementComponent* Movement = ActiveMovement.Get())
 	{
+		Movement->OnDashFinished.RemoveAll(this);
 		Movement->EndDash(!bWasCancelled);
 	}
 	ActiveMovement.Reset();
