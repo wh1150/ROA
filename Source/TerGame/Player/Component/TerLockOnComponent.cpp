@@ -9,6 +9,7 @@
 #include "EnhancedInputComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Player/Component/TerLockOnTarget.h"
 #include "Player/TerPlayerController.h"
@@ -200,7 +201,8 @@ bool UTerLockOnComponent::RequestSwitchLockOnTarget(const FVector2D& ScreenDirec
 	AActor* BestTarget = nullptr;
 	double BestScore = TNumericLimits<double>::Max();
 
-	for (AActor* Candidate : TActorRange<AActor>(GetWorld()))
+	// Lock-on candidates must be Pawns; non-Pawn interface implementers are excluded.
+	for (APawn* Candidate : TActorRange<APawn>(GetWorld()))
 	{
 		if (Candidate == CurrentTarget || !IsLockOnCandidate(Candidate)
 			|| FVector::Dist(Owner->GetActorLocation(), Candidate->GetActorLocation()) > SearchRadius)
@@ -416,7 +418,8 @@ AActor* UTerLockOnComponent::FindBestTarget() const
 	AActor* BestTarget = nullptr;
 	double BestScore = TNumericLimits<double>::Max();
 
-	for (AActor* Candidate : TActorRange<AActor>(GetWorld()))
+	// Lock-on candidates must be Pawns; non-Pawn interface implementers are excluded.
+	for (APawn* Candidate : TActorRange<APawn>(GetWorld()))
 	{
 		if (!IsLockOnCandidate(Candidate))
 		{

@@ -12,6 +12,7 @@ class UMaterialInstanceDynamic;
 class UTerSugetFaceLibrary;
 class UTerSugetFaceAnimation;
 class UCurveFloat;
+class UTexture2D;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(
     FTerSugetExpressionPresetChanged, FName, ExpressionName);
@@ -256,6 +257,7 @@ class TERGAME_API UTerSugetFaceComponent : public UActorComponent
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FTerSugetExpressionTest;
     friend class FTerSugetGazeTest;
+    friend class FTerSugetFaceMaterialOutputTest;
 #endif
     // --- 비공개 실행 상태 -------------------------------------------------------------------------------
 
@@ -352,8 +354,64 @@ class TERGAME_API UTerSugetFaceComponent : public UActorComponent
     UFUNCTION()
     bool UsesTextureAtlas() const;
 
-    // --- 모든 표시 레이어를 합성하여 좌우 컨투어·배치·색상 파라미터를 MID에 전달한다.
-    void WriteEyeParameters();
+    // --- 최종 표시값이 달라진 파라미터만 전달한다. 반환값은 실제 MID setter 호출 수다.
+    int32 WriteEyeParameters();
+
+    // --- 파라미터 이름은 전체 컴포넌트가 공유하고 최초 사용 시 한 번만 생성한다.
+    struct FEyeParameterNames
+    {
+        explicit FEyeParameterNames(const TCHAR* Prefix);
+        FName Points[UTerSugetEyeContour::PointCount];
+        FName Handles[UTerSugetEyeContour::PointCount];
+        FName Center;
+        FName HalfSize;
+        FName Rotation;
+        FName Color;
+        FName Emission;
+        FName AtlasFrame;
+    };
+
+    // --- MID에 마지막으로 전달한 float 값을 비교한다. 첫 0 값도 반드시 전송한다.
+    struct FScalarOutput
+    {
+        float Value = 0.0f;
+        bool bWritten = false;
+    };
+    struct FVectorOutput
+    {
+        FLinearColor Value = FLinearColor::Black;
+        bool bWritten = false;
+    };
+    struct FEyeMaterialOutput
+    {
+        FVectorOutput Points[UTerSugetEyeContour::PointCount];
+        FVectorOutput Handles[UTerSugetEyeContour::PointCount];
+        FVectorOutput Center;
+        FVectorOutput HalfSize;
+        FVectorOutput Color;
+        FScalarOutput Rotation;
+        FScalarOutput Emission;
+        FScalarOutput AtlasFrame;
+    };
+    // --- 고정 아틀라스 설정 변경을 감지한다. 에셋의 수명은 이 캐시가 연장하지 않는다.
+    struct FAtlasMaterialOutput
+    {
+        TWeakObjectPtr<UTexture2D> Texture;
+        FIntPoint Grid = FIntPoint::ZeroValue;
+        FIntPoint TextureSize = FIntPoint::ZeroValue;
+        FVector2D ReferenceHalfSize = FVector2D::ZeroVector;
+        bool bWritten = false;
+    };
+    int32 WriteScalarOutput(FName Name, float Value, FScalarOutput& Output);
+    int32 WriteVectorOutput(FName Name, const FLinearColor& Value, FVectorOutput& Output);
+
+    // --- MID·라이브러리·렌더 모드 변경 시 출력 캐시 전체를 무효화한다.
+    TWeakObjectPtr<UMaterialInstanceDynamic> OutputMaterial;
+    TWeakObjectPtr<UTerSugetFaceLibrary> OutputLibrary;
+    bool bOutputUsesAtlas = false;
+    FScalarOutput OutputUVAspect;
+    FEyeMaterialOutput EyeMaterialOutputs[2];
+    FAtlasMaterialOutput AtlasMaterialOutput;
 
     // --- 현재 표정 위에 일시적인 깜빡임 윤곽을 평가한다. 표정 목표값은 변경하지 않는다.
     FTerSugetEyeSettings EvaluateBlinkEye(int32 EyeIndex) const;

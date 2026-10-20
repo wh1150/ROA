@@ -91,6 +91,9 @@ class TERGAME_API UTerSugetFaceLibrary : public UDataAsset
     // --- 런타임과 얼굴 편집기에 같은 아틀라스 설정과 좌우 프레임을 전달한다.
     void WriteAtlasParameters(UMaterialInstanceDynamic* Material,
         const FTerSugetFacePreset& Pose) const;
+
+    // --- 텍스처·격자·텍셀·기준 크기를 초기화하거나 설정 변경 시에만 전달한다.
+    void WriteAtlasConfiguration(UMaterialInstanceDynamic* Material) const;
 };
 
 // --- 다음 키로 이동할 때의 형태 보간 방식.

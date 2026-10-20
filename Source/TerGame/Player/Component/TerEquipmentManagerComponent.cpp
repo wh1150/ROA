@@ -566,6 +566,47 @@ bool UTerEquipmentManagerComponent::CaptureSaveData(FString& OutDataJson, FStrin
 	return FTerSaveSectionSerialization::StructToJson(FTerEquipmentSaveData::StaticStruct(), &SaveData, OutDataJson, OutError);
 }
 
+bool UTerEquipmentManagerComponent::CollectSaveAssets(const FString& DataJson, const bool bResetToDefault,
+	const FTerSaveAssetCollectionContext& Context, FTerSaveAssetRequests& OutRequests, FString& OutError) const
+{
+	if (bResetToDefault) return true;
+	FTerEquipmentSaveData SaveData;
+	if (!FTerSaveSectionSerialization::JsonToStruct(DataJson, FTerEquipmentSaveData::StaticStruct(), &SaveData, OutError)) return false;
+	if (SaveData.Entries.IsEmpty()) return true;
+
+	const FTerSaveSectionDataView* Inventory = Context.FindSection(TEXT("Items"), TEXT("Inventory"));
+	if (!Inventory || Inventory->bResetToDefault || !Inventory->DataJson)
+	{
+		OutError = TEXT("Equipped items require the saved Inventory section.");
+		return false;
+	}
+	FTerInventorySaveData InventoryData;
+	if (!FTerSaveSectionSerialization::JsonToStruct(*Inventory->DataJson, FTerInventorySaveData::StaticStruct(), &InventoryData, OutError)) return false;
+	TMap<FGuid, FPrimaryAssetId> DefinitionsByInstance;
+	for (const FTerInventorySaveEntry& Entry : InventoryData.Entries)
+	{
+		FGuid InstanceId;
+		if (!FGuid::Parse(Entry.InstanceId, InstanceId) || !InstanceId.IsValid() || DefinitionsByInstance.Contains(InstanceId))
+		{
+			OutError = TEXT("Saved Inventory contains an invalid or duplicate InstanceId.");
+			return false;
+		}
+		DefinitionsByInstance.Add(InstanceId, FPrimaryAssetId::FromString(Entry.PrimaryAssetId));
+	}
+	for (const FTerEquipmentSaveEntry& Entry : SaveData.Entries)
+	{
+		FGuid InstanceId;
+		const FPrimaryAssetId* DefinitionId = FGuid::Parse(Entry.InstanceId, InstanceId) ? DefinitionsByInstance.Find(InstanceId) : nullptr;
+		if (!DefinitionId || !DefinitionId->IsValid()
+			|| !UTerAssetManager::Get().GetPrimaryAssetLoadList(OutRequests.RequiredPaths, *DefinitionId, { FTerBundles::Equipped }, false))
+		{
+			OutError = FString::Printf(TEXT("Equipped InstanceId '%s' has no registered saved Inventory definition."), *Entry.InstanceId);
+			return false;
+		}
+	}
+	return true;
+}
+
 bool UTerEquipmentManagerComponent::PrepareSaveData(const FString& DataJson, const bool bResetToDefault, FString& OutError)
 {
 	DiscardPreparedSaveData();
@@ -682,13 +723,9 @@ bool UTerEquipmentManagerComponent::ResolveEquippedItemForSaveLoad(
 		OutError = TEXT("The prepared inventory item has no valid ItemDefinition.");
 		return false;
 	}
-
-	const TArray<FName> BundlesToLoad = { FTerBundles::Equipped };
-	TSharedPtr<FStreamableHandle> LoadHandle = UTerAssetManager::Get().LoadPrimaryAsset(ItemDefinition->GetPrimaryAssetId(), BundlesToLoad);
-	if (LoadHandle.IsValid())
+	if (!UTerEquipmentInstance::TryResolveLoadedEquippedAssets(ItemDefinition, OutError))
 	{
-		LoadHandle->WaitUntilComplete();
-		LoadHandle->ReleaseHandle();
+		return false;
 	}
 
 	const UTerItemFragment_Equippable* Equippable = ItemDefinition->FindFragment<UTerItemFragment_Equippable>();

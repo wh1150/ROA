@@ -40,6 +40,7 @@ public:
 
 	/** True lists slots for saving, false for loading. Call right after pushing the widget. */
 	void SetupSlots(bool bInSaveMode);
+	void ShowLoadFailure(int32 SlotIndex);
 
 	UFUNCTION(BlueprintCallable, Category="Ter|SaveSlots")
 	void ClosePopup();

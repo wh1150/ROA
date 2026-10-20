@@ -6,6 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/World.h"
+#include "Engine/Texture2D.h"
 #include "TimerManager.h"
 #include "UObject/UnrealType.h"
 
@@ -488,55 +489,126 @@ void UTerSugetFaceComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 // 내부 머티리얼 반영과 에디터 갱신
 
-void UTerSugetFaceComponent::WriteEyeParameters()
+UTerSugetFaceComponent::FEyeParameterNames::FEyeParameterNames(const TCHAR* Prefix)
 {
-    if (!DynamicMaterial) return;
+    for (int32 Index = 0; Index < UTerSugetEyeContour::PointCount; ++Index)
+    {
+        Points[Index] = FName(*FString::Printf(TEXT("%sPoint%d"), Prefix, Index));
+        Handles[Index] = FName(*FString::Printf(TEXT("%sHandle%d"), Prefix, Index));
+    }
+    const FString EyePrefix(Prefix);
+    Center = FName(EyePrefix + TEXT("Center"));
+    HalfSize = FName(EyePrefix + TEXT("HalfSize"));
+    Rotation = FName(EyePrefix + TEXT("Rotation"));
+    Color = FName(EyePrefix + TEXT("Color"));
+    Emission = FName(EyePrefix + TEXT("Emission"));
+    AtlasFrame = FName(EyePrefix + TEXT("AtlasFrame"));
+}
 
-    DynamicMaterial->SetScalarParameterValue(
-        TEXT("UVAspectRatio"), FMath::Max(0.0001f, UVAspectRatio));
+int32 UTerSugetFaceComponent::WriteScalarOutput(FName Name, float Value, FScalarOutput& Output)
+{
+    if (Output.bWritten && Output.Value == Value) return 0;
+    DynamicMaterial->SetScalarParameterValue(Name, Value);
+    Output.Value = Value;
+    Output.bWritten = true;
+    return 1;
+}
+
+int32 UTerSugetFaceComponent::WriteVectorOutput(
+    FName Name, const FLinearColor& Value, FVectorOutput& Output)
+{
+    if (Output.bWritten && Output.Value == Value) return 0;
+    DynamicMaterial->SetVectorParameterValue(Name, Value);
+    Output.Value = Value;
+    Output.bWritten = true;
+    return 1;
+}
+
+int32 UTerSugetFaceComponent::WriteEyeParameters()
+{
+    if (!DynamicMaterial) return 0;
+    static const FName AspectName(TEXT("UVAspectRatio"));
+    static const FEyeParameterNames Names[2] = {
+        FEyeParameterNames(TEXT("LeftEye")), FEyeParameterNames(TEXT("RightEye"))};
+    const bool bAtlas = UsesTextureAtlas();
+    if (OutputMaterial != DynamicMaterial || OutputLibrary != PoseLibrary || bOutputUsesAtlas != bAtlas)
+    {
+        OutputMaterial = DynamicMaterial;
+        OutputLibrary = PoseLibrary;
+        bOutputUsesAtlas = bAtlas;
+        OutputUVAspect = FScalarOutput();
+        EyeMaterialOutputs[0] = EyeMaterialOutputs[1] = FEyeMaterialOutput();
+        AtlasMaterialOutput = FAtlasMaterialOutput();
+    }
+    int32 Writes = WriteScalarOutput(AspectName, FMath::Max(0.0001f, UVAspectRatio), OutputUVAspect);
 
     const FTerSugetFacePreset Displayed = GetGazePose();
-    if (PoseLibrary && PoseLibrary->bUseTextureAtlas)
+    FIntPoint AtlasGrid = FIntPoint::ZeroValue;
+    if (bAtlas)
     {
-        PoseLibrary->WriteAtlasParameters(DynamicMaterial, Displayed);
+        AtlasGrid = FIntPoint(FMath::Clamp(PoseLibrary->AtlasColumns, 1, 1024),
+            FMath::Clamp(PoseLibrary->AtlasRows, 1, 1024));
+        UTexture2D* Texture = PoseLibrary->AtlasTexture;
+        const FIntPoint TextureSize = Texture ? FIntPoint(Texture->GetSizeX(), Texture->GetSizeY())
+                                             : FIntPoint::ZeroValue;
+        const FVector2D ReferenceSize(FMath::Max(0.0001, PoseLibrary->AtlasReferenceHalfSize.X),
+            FMath::Max(0.0001, PoseLibrary->AtlasReferenceHalfSize.Y));
+        FAtlasMaterialOutput& Output = AtlasMaterialOutput;
+        if (!Output.bWritten || Output.Texture != Texture || Output.Grid != AtlasGrid
+            || Output.TextureSize != TextureSize || Output.ReferenceHalfSize != ReferenceSize)
+        {
+            PoseLibrary->WriteAtlasConfiguration(DynamicMaterial);
+            Writes += 5;
+            Output.Texture = Texture;
+            Output.Grid = AtlasGrid;
+            Output.TextureSize = TextureSize;
+            Output.ReferenceHalfSize = ReferenceSize;
+            Output.bWritten = true;
+        }
     }
     for (int32 Index = 0; Index < 2; ++Index)
     {
-        // 좌우 접두사로 머티리얼 파라미터를 나누어 각 눈을 독립 제어한다.
-        const FString Prefix = Index == 0 ? TEXT("LeftEye") : TEXT("RightEye");
+        const FEyeParameterNames& EyeNames = Names[Index];
+        FEyeMaterialOutput& Output = EyeMaterialOutputs[Index];
         const FTerSugetEyeSettings& Eye = Index == 0 ? Displayed.LeftEye : Displayed.RightEye;
-        // 8점 윤곽만 전달한다. 잘못된 점은 기존 수치 모양으로 대체하지 않고 눈을 숨긴다.
-        bool bContour = Eye.ContourPoints.Num() == UTerSugetEyeContour::PointCount;
-        for (const FTerSugetContourPoint& Point : Eye.ContourPoints)
+        bool bContour = false;
+        if (bAtlas)
         {
-            bContour &= !Point.Position.ContainsNaN() && !Point.Incoming.ContainsNaN()
-                && !Point.Outgoing.ContainsNaN();
+            Writes += WriteScalarOutput(EyeNames.AtlasFrame,
+                FMath::Clamp(Eye.AtlasFrame, 0, AtlasGrid.X * AtlasGrid.Y - 1), Output.AtlasFrame);
         }
-        if (bContour)
+        else
         {
-            for (int32 PointIndex = 0; PointIndex < UTerSugetEyeContour::PointCount; ++PointIndex)
+            // 잘못된 윤곽은 숨기고, 복구되면 새 유효 점과 발광을 함께 적용한다.
+            bContour = Eye.ContourPoints.Num() == UTerSugetEyeContour::PointCount;
+            for (const FTerSugetContourPoint& Point : Eye.ContourPoints)
             {
-                const FTerSugetContourPoint& Point = Eye.ContourPoints[PointIndex];
-                DynamicMaterial->SetVectorParameterValue(
-                    FName(Prefix + FString::Printf(TEXT("Point%d"), PointIndex)),
-                    FLinearColor(
-                        Point.Position.X, Point.Position.Y, Point.Incoming.X, Point.Incoming.Y));
-                DynamicMaterial->SetVectorParameterValue(
-                    FName(Prefix + FString::Printf(TEXT("Handle%d"), PointIndex)),
-                    FLinearColor(Point.Outgoing.X, Point.Outgoing.Y, 0, 0));
+                bContour &= !Point.Position.ContainsNaN() && !Point.Incoming.ContainsNaN()
+                    && !Point.Outgoing.ContainsNaN();
+            }
+            if (bContour)
+            {
+                for (int32 PointIndex = 0; PointIndex < UTerSugetEyeContour::PointCount; ++PointIndex)
+                {
+                    const FTerSugetContourPoint& Point = Eye.ContourPoints[PointIndex];
+                    Writes += WriteVectorOutput(EyeNames.Points[PointIndex], FLinearColor(
+                        Point.Position.X, Point.Position.Y, Point.Incoming.X, Point.Incoming.Y),
+                        Output.Points[PointIndex]);
+                    Writes += WriteVectorOutput(EyeNames.Handles[PointIndex],
+                        FLinearColor(Point.Outgoing.X, Point.Outgoing.Y, 0, 0), Output.Handles[PointIndex]);
+                }
             }
         }
-        DynamicMaterial->SetVectorParameterValue(
-            FName(Prefix + TEXT("Center")), FLinearColor(Eye.Center.X, Eye.Center.Y, 0.0f, 0.0f));
-        DynamicMaterial->SetVectorParameterValue(FName(Prefix + TEXT("HalfSize")),
-            FLinearColor(FMath::Max(0.0001, Eye.HalfSize.X), FMath::Max(0.0001, Eye.HalfSize.Y),
-                0.0f, 0.0f));
-        DynamicMaterial->SetScalarParameterValue(FName(Prefix + TEXT("Rotation")), Eye.Rotation);
-        DynamicMaterial->SetVectorParameterValue(FName(Prefix + TEXT("Color")), Eye.Color);
-        DynamicMaterial->SetScalarParameterValue(
-            FName(Prefix + TEXT("Emission")), (bContour || (PoseLibrary && PoseLibrary->bUseTextureAtlas))
-                ? FMath::Max(0.0f, Eye.Emission) : 0.0f);
+        Writes += WriteVectorOutput(EyeNames.Center,
+            FLinearColor(Eye.Center.X, Eye.Center.Y, 0, 0), Output.Center);
+        Writes += WriteVectorOutput(EyeNames.HalfSize, FLinearColor(
+            FMath::Max(0.0001, Eye.HalfSize.X), FMath::Max(0.0001, Eye.HalfSize.Y), 0, 0), Output.HalfSize);
+        Writes += WriteScalarOutput(EyeNames.Rotation, Eye.Rotation, Output.Rotation);
+        Writes += WriteVectorOutput(EyeNames.Color, Eye.Color, Output.Color);
+        Writes += WriteScalarOutput(EyeNames.Emission,
+            bContour || bAtlas ? FMath::Max(0.0f, Eye.Emission) : 0.0f, Output.Emission);
     }
+    return Writes;
 }
 
 // 에디터 속성 변경 처리

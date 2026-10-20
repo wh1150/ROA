@@ -9,6 +9,7 @@
 struct FTerBundles
 {
 	static const FName Equipped;
+	static const FName Pickup;
 };
 
 /** Project asset manager used by the Ter-derived Experience loading flow. */
