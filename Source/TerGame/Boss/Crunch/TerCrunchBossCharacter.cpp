@@ -144,6 +144,10 @@ void ACrunchBossCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 bool ACrunchBossCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
+	if (Request.bArmorOnly)
+	{
+		return Super::ReceiveCombatHit(Request);
+	}
 	const float HealthBefore = Attributes->GetHealth();
 	const bool bResolved = Super::ReceiveCombatHit(Request);
 	const float HealthDamage = FMath::Max(0.0f, HealthBefore - Attributes->GetHealth());

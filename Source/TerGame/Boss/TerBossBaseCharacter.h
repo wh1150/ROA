@@ -145,6 +145,7 @@ private:
 	void HandleCombatReactionFinished(ETerCombatReaction Reaction);
 	void OnAbilityEnded(const FAbilityEndedData& Data);
 	void BeginStagger();
+	void ClearStaggerState();
 	void RepeatStaggerLoop();
 	void Die();
 
@@ -152,6 +153,7 @@ private:
 	FGameplayAbilitySpecHandle ActivePatternHandle;
 	FGameplayAbilitySpecHandle ActiveStaggerHandle;
 	FTimerHandle StaggerLoopTimer;
+	uint64 StaggerSerial = 0;
 	bool bTrackingAttackTarget = false;
 	bool bLastPatternCancelled = false;
 	float TrackingTurnSpeed = -1.0f;

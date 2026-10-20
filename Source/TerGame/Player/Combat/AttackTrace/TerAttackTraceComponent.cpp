@@ -226,6 +226,18 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 		const FHitResult& Hit = Contact.Key;
 		if (Contact.Value)
 		{
+#if !UE_BUILD_SHIPPING
+			const FString ActorName = GetNameSafe(Hit.GetActor());
+			RecordTraceDebug(TEXT("Armor contact: ") + ActorName);
+#if ENABLE_DRAW_DEBUG
+			if (DebugSettings.bShowTrace)
+			{
+				DrawDebugPoint(World, Hit.ImpactPoint, 12.0f, FColor::Cyan, false, 0.5f);
+				DrawDebugString(World, Hit.ImpactPoint + FVector(0.0, 0.0, 12.0),
+					TEXT("Armor contact: ") + ActorName, nullptr, FColor::Cyan, 0.5f);
+			}
+#endif
+#endif
 			OnArmorTraceHit.Broadcast(Hit);
 			if (TraceRevision != CurrentRevision)
 			{

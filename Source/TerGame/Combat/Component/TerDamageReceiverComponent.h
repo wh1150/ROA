@@ -62,6 +62,7 @@ private:
 	};
 
 	void HandleIncomingDamageExecuted(const FGameplayEffectSpec& DamageSpec, float IncomingDamage);
+	/** bArmorOnly requests have empty specs; ArmorHitContext is the final context candidate. */
 	const FTerGameplayEffectContext* GetGameplayEffectContext(const FTerCombatHitRequest& Request) const;
 
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;

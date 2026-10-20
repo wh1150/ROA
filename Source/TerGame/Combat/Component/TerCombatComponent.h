@@ -166,12 +166,12 @@ private:
 		const FTerCombatReactionMontages* OneShotMontages = nullptr);
 	void StopReactionAnimation();
 
-	UFUNCTION()
-	void HandleReactionMontageEnded(UAnimMontage* Montage, bool bInterrupted);
+	void HandleReactionMontageEnded(UAnimMontage* Montage, bool bInterrupted, uint64 AnimationSerial);
 
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
 	TWeakObjectPtr<UTerPoiseComponent> PoiseComponent;
 	TWeakObjectPtr<UAnimInstance> ReactionAnimInstance;
+	uint64 ReactionAnimationSerial = 0;
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimMontage> ActiveReactionMontage;
 	

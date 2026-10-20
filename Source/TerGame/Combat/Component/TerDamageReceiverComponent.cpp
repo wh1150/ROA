@@ -227,8 +227,11 @@ const FTerGameplayEffectContext* UTerDamageReceiverComponent::GetGameplayEffectC
 	{
 		if (Spec->IsValid())
 		{
-			return FTerGameplayEffectContext::Extract(Spec->Data->GetContext());
+			if (const FTerGameplayEffectContext* Context = FTerGameplayEffectContext::Extract(Spec->Data->GetContext()))
+			{
+				return Context;
+			}
 		}
 	}
-	return nullptr;
+	return FTerGameplayEffectContext::Extract(Request.ArmorHitContext);
 }
