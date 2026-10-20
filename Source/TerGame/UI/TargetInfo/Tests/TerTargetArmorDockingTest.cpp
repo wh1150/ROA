@@ -138,6 +138,7 @@ bool FTerTargetArmorDockingTest::RunTest(const FString& Parameters)
     UPanelWidget* OriginalParent = Designed->HorizontalLayout->GetParent();
     UWidget* Vertical = Designed->InfoPanel;
     Designed->ViewModel = NewObject<UTerArmorInfoViewModel>(Designed);
+    Designed->GaugeFillDuration = 0.0f;
     Designed->ViewModel->DisplayName = FText::FromString(TEXT("Left Arm"));
     FBossArmorEntryState InitialGauge;
     InitialGauge.CurrentArmor = InitialGauge.MaxArmor = 100.0f;

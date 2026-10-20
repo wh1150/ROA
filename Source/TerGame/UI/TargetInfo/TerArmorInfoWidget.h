@@ -10,6 +10,7 @@ class UTerArmorShieldViewModel;
 class UDynamicEntryBox;
 class UImage;
 class UTexture2D;
+class UCurveFloat;
 
 USTRUCT()
 struct FTerArmorShieldVisual
@@ -51,6 +52,24 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|Armor|Gauge",
         meta = (ClampMin = "1"))
     float ArmorPerCell = 100.0f;
+
+    // --- 부위 마커 ㄱ자의 상하좌우 여백(px). 양수는 바깥, 음수는 안쪽. 점·배경에는 적용하지 않는다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Armor|Marker")
+    FMargin CornerLinePadding = FMargin(0.0f);
+
+    // --- 렌더박스 크기 대비 ㄱ자 안쪽 여백. 0.1=해당 축의 10%, 음수는 바깥. 픽셀 패딩과 합산한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Armor|Marker",
+        meta = (UIMin = "0", UIMax = "0.5"))
+    FMargin CornerLineInsetRatio = FMargin(0.0f);
+
+    // --- 현재 표시량에서 새 아머 수치까지 보간하는 시간(초). 0이면 즉시 반영한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Armor|Gauge|Animation",
+        meta = (ClampMin = "0", Units = "s"))
+    float GaugeFillDuration = 0.2f;
+
+    // --- X=정규화 시간, Y=진행도(0~1). 비우면 선형이며 월드 정지 시 보간도 멈춘다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Armor|Gauge|Animation")
+    TObjectPtr<UCurveFloat> GaugeFillCurve;
 
     // --- 새 칸 생성 또는 비율 변경 시 호출한다. BP에서 아이콘 MID의 FillRatio를 설정한다.
     UFUNCTION(BlueprintImplementableEvent, Category = "Target Info|Armor|Gauge")
@@ -169,6 +188,13 @@ private:
     // --- 칸 수/활성 레이아웃 변경 시에만 엔트리를 만들고, 피해 시에는 비율만 갱신한다.
     void RebuildGaugeWidgets();
     int32 RefreshGaugeFill();
+    void StartGaugeTransition();
+    void UpdateGaugeTransition(float DeltaTime);
+
+    float DisplayedArmor = -1.0f;
+    float GaugeStartArmor = 0.0f;
+    float GaugeTargetArmor = 0.0f;
+    float GaugeTransitionElapsed = -1.0f;
 
     // --- 속성 --------------------------------------------------------------------------------------
     UPROPERTY(Transient)

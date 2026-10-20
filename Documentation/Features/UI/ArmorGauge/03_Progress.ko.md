@@ -15,3 +15,8 @@
 - 미검증: 실제 전투 화면 시각 비교 및 패키징.
 - 후속 재현: L_HUDTest PIE에서 락온 성공, 보스 아머 VM 4개 생성. 실제 BP_BossCrunch 네 부위 MaxArmor가 모두 0이고 VM도 현재/최대 0, 칸 0, 아머 패널 Collapsed임을 확인했다. 전투 기본값 변경은 사용자 수치 확인 대기 중이다.
 - 브랜치 대조 완료: 원격 feat/armor-system-change 최신 커밋과 develop의 보스 아머 구조·VM·BP_BossCrunch 데이터 동일. 다른 데이터 원본이나 적용할 최대치 확인 전에는 전투 기본값을 변경하지 않는다.
+- 후속 완료: 사용자 승인으로 L_HUDTest에 배치된 보스 두 개의 각 부위 MaxArmor=300 저장. 클래스 기본값=0 유지 확인. PIE 스냅샷에서 300/300, VM 3칸 생성 확인.
+- 후속 완료: 누락된 M_TileBlock FillRatio 컷 노드를 복구하고 저장. MI_TileBlock BaseColor는 Weak 파랑 사용.
+- 후속 구현·검증 완료: 전체 표시 아머 수치의 0.2초 보간 및 BP 시간/커브 노출. 보스 실제 피해 300→250, 278의 78% 표시, 정지와 완료 후 변경 없음 검증 성공. ArmorGauge-Interpolation-build.log 빌드 성공, ArmorGauge-Interpolation-tests.log TargetInfo 10/10 성공.
+- 아머 코너 패딩 구현·검증 완료: BP 상하좌우 px, 아머 외부 ㄱ자만 적용, 축소 시 여백 수렴. DPI/비대칭/음수 역전 검사 성공. ArmorCornerPadding-build.log 빌드 성공, ArmorCornerPadding-tests.log TargetInfo 10/10 성공. 게이지 선형 테스트는 사용자 WBP 커브와 독립적인 테스트 인스턴스로 검사하며 실제 BP 커브는 보존했다. 실제 화면 패딩 조정은 미검증이다.
+- 렌더박스 비율 패딩 구현·검증 완료: Corner Line Inset Ratio, 0.1=축 크기 10% 안쪽. 픽셀 합산/DPI 독립/영역 역전 검사 성공. ArmorCornerRatio-build.log 빌드 성공, ArmorCornerRatio-tests.log TargetInfo 10/10 성공. 실제 화면에서 비율을 조정하는 시각 검증은 미실행.

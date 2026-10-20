@@ -1,12 +1,14 @@
 #include "Misc/AutomationTest.h"
 #include "Boss/TerBossArmorComponent.h"
 #include "UI/Viewmodel/TerArmorInfoViewModel.h"
+#include "UI/Viewmodel/TerTargetInfoViewModel.h"
 #include "UI/TargetInfo/TerArmorInfoWidget.h"
 #include "UI/Foundation/TerHUDSurfaceWidget.h"
 #include "Components/DynamicEntryBox.h"
 #include "Components/Image.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -43,6 +45,7 @@ bool FTerArmorGaugeTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Negative indices are empty"), Model->GetGaugeCellFillRatio(-1), 0.0f);
 
     UTerArmorInfoWidget* Widget = NewObject<UTerArmorInfoWidget>();
+    Widget->GaugeFillDuration = 0.0f;
     Widget->SetArmorViewModel(Model);
     for (int32 Index = 0; Index < Model->GaugeCellCount; ++Index)
     {
@@ -75,10 +78,27 @@ bool FTerArmorGaugeTest::RunTest(const FString& Parameters)
     if (TestNotNull(TEXT("Actual armor layout loads"), Layout))
     {
         const TSharedRef<SWidget> Slate = Layout->TakeWidget();
-        State.CurrentArmor = State.MaxArmor = 500;
-        Model->SetArmorData(State);
+        // 디자이너가 WBP에 설정한 커브와 무관하게 이 검사는 선형 보간의 중간값을 확인한다.
+        Layout->GaugeFillCurve = nullptr;
+        // 실제 보스 컴포넌트의 초기 스냅샷과 피해 델리게이트가 BP MID까지 이어져야 한다.
+        AActor* Boss = World->SpawnActor<AActor>();
+        UBossArmorComponent* Armor = NewObject<UBossArmorComponent>(Boss);
+        FBossArmorEntryDefinition Definition;
+        Definition.EntryId = TEXT("TEST_GaugeBody");
+        Definition.MaxArmor = 300.0f;
+        Armor->ArmorEntries = { Definition };
+        Armor->RestoreArmor();
+        UTerTargetInfoViewModel* Target = NewObject<UTerTargetInfoViewModel>();
+        Target->Initialize(Boss, Armor, FText::FromString(TEXT("TEST_Boss")), {});
+        if (!TestEqual(TEXT("Actual boss source supplies one armor model"), Target->ArmorViewModels.Num(), 1))
+        {
+            GEngine->DestroyWorldContext(World);
+            World->DestroyWorld(false);
+            return false;
+        }
+        Model = Target->ArmorViewModels[0];
         Layout->SetArmorViewModel(Model);
-        if (TestEqual(TEXT("Actual vertical layout creates five BP entries"), Layout->GaugeVisuals.Num(), 5))
+        if (TestEqual(TEXT("300 boss armor creates three BP entries"), Layout->GaugeVisuals.Num(), 3))
         {
             UUserWidget* Entry = Layout->GaugeVisuals.Last().Widget;
             UImage* Image = Cast<UImage>(Entry->GetWidgetFromName(TEXT("ShieldImage")));
@@ -86,16 +106,37 @@ bool FTerArmorGaugeTest::RunTest(const FString& Parameters)
                 ? Cast<UMaterialInstanceDynamic>(Image->GetBrush().GetResourceObject()) : nullptr;
             if (TestNotNull(TEXT("BP creates the icon dynamic material"), MID))
             {
+                TArray<FMaterialParameterInfo> Parameters;
+                TArray<FGuid> ParameterIds;
+                MID->GetAllScalarParameterInfo(Parameters, ParameterIds);
+                TestTrue(TEXT("Authored material actually declares FillRatio"),
+                    Parameters.Contains(FMaterialParameterInfo(TEXT("FillRatio"))));
                 TestEqual(TEXT("Full icon material fill"), MID->K2_GetScalarParameterValue(TEXT("FillRatio")), 1.0f);
-                State.CurrentArmor = 450;
-                Model->SetArmorData(State);
-                TestEqual(TEXT("450 armor reaches the rightmost BP MID as 0.5"),
+                Armor->ResolveArmorHit(nullptr, 50.0f);
+                TestEqual(TEXT("Actual boss damage reaches the VM"), Model->CurrentArmor, 250.0f);
+                TestEqual(TEXT("Damage starts from current displayed fill"),
+                    MID->K2_GetScalarParameterValue(TEXT("FillRatio")), 1.0f);
+                Layout->UpdateGaugeTransition(0.0f);
+                TestEqual(TEXT("Zero world delta does not advance fill"),
+                    MID->K2_GetScalarParameterValue(TEXT("FillRatio")), 1.0f);
+                Layout->UpdateGaugeTransition(Layout->GaugeFillDuration * 0.5f);
+                TestEqual(TEXT("Halfway damage leaves 75 percent of the last cell"),
+                    MID->K2_GetScalarParameterValue(TEXT("FillRatio")), 0.75f);
+                Layout->UpdateGaugeTransition(Layout->GaugeFillDuration * 0.5f);
+                TestEqual(TEXT("250 armor reaches the rightmost BP MID as 0.5"),
                     MID->K2_GetScalarParameterValue(TEXT("FillRatio")), 0.5f);
                 TestTrue(TEXT("Actual damage does not recreate the entry"), Layout->GaugeVisuals.Last().Widget == Entry);
                 TestTrue(TEXT("Actual damage reuses the same MID"), Image->GetBrush().GetResourceObject() == MID);
+                Armor->RestoreArmor();
+                Armor->ResolveArmorHit(nullptr, 22.0f);
+                Layout->UpdateGaugeTransition(Layout->GaugeFillDuration);
+                TestEqual(TEXT("278 armor leaves 78 percent of the last cell"),
+                    MID->K2_GetScalarParameterValue(TEXT("FillRatio")), 0.78f);
+                TestEqual(TEXT("Completed transition performs no unchanged BP writes"),
+                    Layout->RefreshGaugeFill(), 0);
             }
             TestTrue(TEXT("Existing horizontal layout switch is preserved"), Layout->SetCompactLayout(true));
-            TestEqual(TEXT("Horizontal layout also has five entries"), Layout->GaugeVisuals.Num(), 5);
+            TestEqual(TEXT("Horizontal layout also has three entries"), Layout->GaugeVisuals.Num(), 3);
             UImage* HorizontalImage = Cast<UImage>(
                 Layout->GaugeVisuals.Last().Widget->GetWidgetFromName(TEXT("ShieldImage")));
             UMaterialInstanceDynamic* HorizontalMID = HorizontalImage
@@ -103,7 +144,7 @@ bool FTerArmorGaugeTest::RunTest(const FString& Parameters)
             if (TestNotNull(TEXT("Horizontal layout also uses BP dynamic material"), HorizontalMID))
             {
                 TestEqual(TEXT("Layout switch retains partial fill"),
-                    HorizontalMID->K2_GetScalarParameterValue(TEXT("FillRatio")), 0.5f);
+                    HorizontalMID->K2_GetScalarParameterValue(TEXT("FillRatio")), 0.78f);
             }
         }
     }
