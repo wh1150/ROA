@@ -5,6 +5,7 @@
 #include "TerCharacterMovementProfile.generated.h"
 
 class UCurveFloat;
+class UMaterialInterface;
 
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerDirectionalSpeeds
@@ -49,6 +50,19 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Speeds")
 	FTerDirectionalSpeeds CrouchSpeeds = FTerDirectionalSpeeds(225.0f, 200.0f, 180.0f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jumping", meta=(ClampMin="0.0", Units="cm/s"))
+	float JumpZVelocity = 900.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jumping", meta=(ClampMin="0.0"))
+	float GravityScale = 2.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Just Dodge")
+	TObjectPtr<UMaterialInterface> JustDodgeMaterial;
+
+	/** X: normalized reward time (0-1). Y: camera overlay strength (0-1), ending at zero for a smooth fade-out. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Just Dodge")
+	TObjectPtr<UCurveFloat> JustDodgeStrengthCurve;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Speeds")
 	TObjectPtr<UCurveFloat> StrafeSpeedMapCurve;

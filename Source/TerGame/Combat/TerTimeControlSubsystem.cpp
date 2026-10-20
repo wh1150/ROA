@@ -20,6 +20,14 @@ void UTerTimeControlSubsystem::Deinitialize()
 		RestoreHitStop(Entry.Value);
 	}
 	HitStopStates.Reset();
+	for (const auto& Entry : OriginalActorTimeDilations)
+	{
+		if (AActor* Actor = Entry.Key.Get())
+		{
+			Actor->CustomTimeDilation = Entry.Value;
+		}
+	}
+	OriginalActorTimeDilations.Reset();
 	if (!SlowMotionRequests.IsEmpty())
 	{
 		GetWorld()->GetWorldSettings()->SetTimeDilation(OriginalTimeDilation);
@@ -47,7 +55,8 @@ TStatId UTerTimeControlSubsystem::GetStatId() const
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UTerTimeControlSubsystem, STATGROUP_Tickables);
 }
 
-FGuid UTerTimeControlSubsystem::RequestSlowMotion(const FRichCurve& Curve, const float Duration, const int32 Priority)
+FGuid UTerTimeControlSubsystem::RequestSlowMotion(const FRichCurve& Curve, const float Duration, const int32 Priority,
+	AActor* FullSpeedActor, const float FullSpeedDelay)
 {
 	if (!FMath::IsFinite(Duration) || Duration <= 0.0f || Curve.GetNumKeys() == 0)
 	{
@@ -64,6 +73,8 @@ FGuid UTerTimeControlSubsystem::RequestSlowMotion(const FRichCurve& Curve, const
 	Request.StartTime = GetWorld()->GetRealTimeSeconds();
 	Request.Duration = Duration;
 	Request.Priority = Priority;
+	Request.FullSpeedActor = FullSpeedActor;
+	Request.FullSpeedDelay = FMath::Max(0.0f, FullSpeedDelay);
 	UpdateSlowMotion();
 	return Handle;
 }
@@ -82,6 +93,7 @@ void UTerTimeControlSubsystem::UpdateSlowMotion()
 	bool bHasSelectedRequest = false;
 	int32 SelectedPriority = 0;
 	float SelectedMultiplier = 1.0f;
+	TSet<AActor*> FullSpeedActors;
 	for (auto It = SlowMotionRequests.CreateIterator(); It; ++It)
 	{
 		const FSlowMotionRequest& Request = It.Value();
@@ -90,6 +102,10 @@ void UTerTimeControlSubsystem::UpdateSlowMotion()
 		{
 			It.RemoveCurrent();
 			continue;
+		}
+		if (AActor* Actor = Request.FullSpeedActor.Get(); Actor && Elapsed >= Request.FullSpeedDelay)
+		{
+			FullSpeedActors.Add(Actor);
 		}
 
 		const float Progress = FMath::Clamp(static_cast<float>(Elapsed / Request.Duration), 0.0f, 1.0f);
@@ -103,7 +119,29 @@ void UTerTimeControlSubsystem::UpdateSlowMotion()
 			SelectedMultiplier = Multiplier;
 		}
 	}
-	GetWorld()->GetWorldSettings()->SetTimeDilation(OriginalTimeDilation * SelectedMultiplier);
+	const float AppliedDilation = GetWorld()->GetWorldSettings()->SetTimeDilation(OriginalTimeDilation * SelectedMultiplier);
+	for (auto It = OriginalActorTimeDilations.CreateIterator(); It; ++It)
+	{
+		AActor* Actor = It.Key().Get();
+		if (!Actor || !FullSpeedActors.Contains(Actor))
+		{
+			if (Actor)
+			{
+				Actor->CustomTimeDilation = It.Value();
+			}
+			It.RemoveCurrent();
+		}
+	}
+	for (AActor* Actor : FullSpeedActors)
+	{
+		const TWeakObjectPtr<AActor> Key(Actor);
+		if (!OriginalActorTimeDilations.Contains(Key))
+		{
+			OriginalActorTimeDilations.Add(Key, Actor->CustomTimeDilation);
+		}
+		Actor->CustomTimeDilation = OriginalActorTimeDilations[Key] * OriginalTimeDilation /
+			FMath::Max(AppliedDilation, UE_SMALL_NUMBER);
+	}
 }
 
 void UTerTimeControlSubsystem::RequestHitStop(AActor* Attacker, AActor* Victim, const float Duration, const float PoiseDamage)

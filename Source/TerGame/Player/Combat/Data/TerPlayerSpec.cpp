@@ -1,6 +1,5 @@
 #include "TerPlayerSpec.h"
 
-#include "TerAttackMotionData.h"
 #include "TerAttackMotionPreset.h"
 
 UTerAttackMotionData* FTerPlayerSpec::GetAttackData(const FGameplayTag AttackTag) const
@@ -68,12 +67,6 @@ void FTerPlayerSpec::RebuildCurrentAttackPreset(UObject* Outer)
 			CurrentAttackPreset = (*SourcePreset)->CreateRuntimeCopy(Outer);
 			continue;
 		}
-		for (const TPair<FGameplayTag, TObjectPtr<UTerAttackMotionData>>& Entry : (*SourcePreset)->AttackMotionsByTag)
-		{
-			if (Entry.Value)
-			{
-				CurrentAttackPreset->AttackMotionsByTag.Add(Entry.Key, Entry.Value->CreateRuntimeCopy(CurrentAttackPreset));
-			}
-		}
+		CurrentAttackPreset->ApplyOverrides(**SourcePreset);
 	}
 }

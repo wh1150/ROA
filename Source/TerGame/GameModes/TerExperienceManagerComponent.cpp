@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GameModes/TerExperienceManagerComponent.h"
+#include "Camera/Effect/TerCameraEffect.h"
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
 #include "GameModes/TerExperienceDefinition.h"
@@ -329,20 +330,37 @@ void UTerExperienceManagerComponent::OnPendingExperiencePrimaryLoaded()
 		BundlesToLoad.Add(UGameFeaturesSubsystemSettings::LoadStateServer);
 	}
 
-	PendingPreloadHandle = AssetManager.ChangeBundleStateForPrimaryAssets(
+	TSharedPtr<FStreamableHandle> BundleLoadHandle = AssetManager.ChangeBundleStateForPrimaryAssets(
 		BundleAssetList.Array(),
 		BundlesToLoad,
 		{},
 		false,
-		FStreamableDelegate::CreateUObject(this, &ThisClass::OnPendingExperienceAssetsLoaded),
+		FStreamableDelegate(),
 		FStreamableManager::AsyncLoadHighPriority);
 
+	TArray<FSoftObjectPath> CameraAssetPaths;
+	if (GIsEditor || OwnerNetMode != NM_DedicatedServer)
+	{
+		GetDefault<UTerCameraSettings>()->GetPreloadAssetPaths(CameraAssetPaths);
+	}
+	TSharedPtr<FStreamableHandle> CameraLoadHandle = nullptr;
+	if (!CameraAssetPaths.IsEmpty())
+	{
+		CameraLoadHandle = AssetManager.LoadAssetList(CameraAssetPaths, FStreamableDelegate(),
+			FStreamableManager::AsyncLoadHighPriority, TEXT("Experience camera preload"));
+	}
+	PendingTotalAssetCount += CameraAssetPaths.Num();
+	PendingPreloadHandle = BundleLoadHandle.IsValid() && CameraLoadHandle.IsValid()
+		? AssetManager.GetStreamableManager().CreateCombinedHandle({ BundleLoadHandle, CameraLoadHandle })
+		: (BundleLoadHandle.IsValid() ? BundleLoadHandle : CameraLoadHandle);
 	if (!PendingPreloadHandle.IsValid() || PendingPreloadHandle->HasLoadCompleted())
 	{
 		OnPendingExperienceAssetsLoaded();
 	}
 	else
 	{
+		PendingPreloadHandle->BindCompleteDelegate(
+			FStreamableDelegate::CreateUObject(this, &ThisClass::OnPendingExperienceAssetsLoaded));
 		BroadcastDebugStateChanged();
 	}
 }
@@ -564,6 +582,12 @@ void UTerExperienceManagerComponent::StartExperienceLoad()
 	if (bLoadClient)
 	{
 		BundlesToLoad.Add(UGameFeaturesSubsystemSettings::LoadStateClient);
+		TArray<FSoftObjectPath> CameraAssetPaths;
+		GetDefault<UTerCameraSettings>()->GetPreloadAssetPaths(CameraAssetPaths);
+		for (const FSoftObjectPath& Path : CameraAssetPaths)
+		{
+			RawAssetList.Add(Path);
+		}
 	}
 	if (bLoadServer)
 	{
