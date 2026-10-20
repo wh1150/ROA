@@ -38,6 +38,7 @@ public:
 	void RevealTarget(UTerScannableComponent* Target, float Duration);
 	void ClearMarkers();
 	bool HasMarkers() const { return !Markers.IsEmpty(); }
+	UMaterialInterface* GetOutlineMaterial() const { return OutlineMaterial; }
 
 protected:
 	virtual void NativeOnInitialized() override;

@@ -30,6 +30,10 @@ class TERGAME_API UTerScanComponent : public UActorComponent
 public:
 	UTerScanComponent();
 
+	/** Prepare the same mesh/material combinations as the pulse, without displaying a scan. */
+	void CollectRenderWarmup(AActor* WarmupOwner, TArray<TObjectPtr<UStaticMeshComponent>>& OutComponents,
+		TArray<TObjectPtr<UMaterialInterface>>& OutMaterials) const;
+
 	/** Starts one local scan pulse. Returns false when scanning is unavailable or already in progress. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Scan")
 	bool PulseScan(APlayerController* RequestingPlayer);
