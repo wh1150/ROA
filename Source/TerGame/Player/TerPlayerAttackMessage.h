@@ -25,3 +25,13 @@ struct TERGAME_API FTerPlayerAttackTimingMessage
 	UPROPERTY(BlueprintReadOnly, Category="Ter|Attack")
 	TObjectPtr<AActor> Character = nullptr;
 };
+
+/** An animation asks the character to put its Action weapon away now, before its action ends. */
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerPlayerWeaponStowMessage
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Attack")
+	TObjectPtr<AActor> Character = nullptr;
+};

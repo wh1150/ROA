@@ -9,7 +9,6 @@
 class UAbilitySystemComponent;
 class UTerPlayerAbilitySystemComponent;
 class UTerInputConfig;
-class UInputMappingContext;
 class UTerTargetInfoWidget;
 class UUserWidget;
 class ATerSuget;
@@ -97,9 +96,6 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|UI")
 	bool IsPauseMenuOpen() const { return PauseMenu != nullptr; }
 
-	/** Rebuilds the transient high-priority mappings used by saved modifier chords. */
-	void RefreshInputChordMappings();
-
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -150,6 +146,9 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Companion|Ping")
 	TSubclassOf<UTerCameraMode> PingCameraModeClass;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Companion|Ping", meta=(AllowPrivateAccess="true"))
+	TSubclassOf<UTerSugetPingWidget> SugetPingWidgetClass;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UTerSugetPingWidget> SugetPingWidget;
 
@@ -182,9 +181,6 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
 	TObjectPtr<const UTerInputConfig> InputConfig;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UInputMappingContext> RuntimeChordMappingContext;
 
 	UPROPERTY(Transient, BlueprintReadOnly, Category="Ter|Companion", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<ATerSuget> ActiveSuget;

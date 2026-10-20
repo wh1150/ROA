@@ -54,15 +54,20 @@ public:
 	UTerCameraMode_Shoulder();
 
 	virtual void OnActivation() override;
+	virtual bool UsesUserZoom() const override { return bApplyUserZoom; }
 
 protected:
 	virtual void UpdateView(float DeltaTime) override final;
 
-	/** Base arm length. R3 speed adjustment and R8 wheel zoom extend this stage. */
+	/** Base arm length: the profile arm length, scaled by the wheel zoom step when bApplyUserZoom is set. */
 	virtual float ComputeBaseArmLength(float DeltaTime);
 
-	/** Rotation the shoulder arm is built around. The base mode follows the control rotation. */
-	virtual FRotator ComputeViewRotation(const FVector& PivotLocation, float DeltaTime);
+	/** Orbit pivot; collision still starts at the lagged player pivot. */
+	virtual FVector ComputeCameraPivotLocation(const FVector& PlayerPivot, float DeltaTime);
+
+	/** Rotation the shoulder arm is built around. The base mode follows the control rotation.
+	 * BaseArmLength is the result of the base distance stage, for rotation solvers that test camera placement. */
+	virtual FRotator ComputeViewRotation(const FVector& PivotLocation, float BaseArmLength, float DeltaTime);
 
 	/** Final arm length. Lock-on framing can extend this stage without changing control rotation. */
 	virtual float ComputeFinalArmLength(
@@ -90,6 +95,10 @@ protected:
 	/** Speed used only while the camera recovers outward after an obstruction clears. Zero snaps. */
 	UPROPERTY(EditDefaultsOnly, Category="Shoulder|Collision", meta=(ClampMin="0.0"))
 	float CollisionRecoveryInterpSpeed = 6.67f;
+
+	/** Scales the base arm length by the camera component's wheel zoom step. While a mode without zoom is on top, wheel zoom input is ignored. */
+	UPROPERTY(EditDefaultsOnly, Category="Shoulder|Zoom")
+	bool bApplyUserZoom = true;
 
 	FTerShoulderCameraProfile CurrentProfile;
 

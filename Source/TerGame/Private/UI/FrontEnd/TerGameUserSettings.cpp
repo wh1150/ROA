@@ -4,11 +4,18 @@
 #include "AudioMixerBlueprintLibrary.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "Slate/SceneViewport.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "Widgets/SWindow.h"
+#include "Engine/GameInstance.h"
+#include "Internationalization/Culture.h"
+#include "Internationalization/Internationalization.h"
+#include "Internationalization/TextLocalizationManager.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetInternationalizationLibrary.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundMix.h"
 #include "InputCoreTypes.h"
@@ -17,27 +24,9 @@
 
 namespace
 {
-	const FKey KeyboardChordPlaceholder(TEXT("TerKeyboardChordPlaceholder"));
-	const FKey GamepadChordPlaceholder(TEXT("TerGamepadChordPlaceholder"));
-
 	float ValidVolume(float Value) { return FMath::IsFinite(Value) ? FMath::Clamp(Value, 0.f, 1.f) : 1.f; }
 	float ValidRange(float Value, float Minimum, float Maximum, float Fallback)
-	{ return FMath::IsFinite(Value) ? FMath::Clamp(Value, Minimum, Maximum) : Fallback; }
-
-	void RegisterChordPlaceholderKeys()
-	{
-		if (!EKeys::GetKeyDetails(KeyboardChordPlaceholder).IsValid())
-		{
-			EKeys::AddKey(FKeyDetails(KeyboardChordPlaceholder, NSLOCTEXT("TerInput", "KeyboardChordPlaceholder", "Keyboard Chord"),
-				FKeyDetails::NotBlueprintBindableKey));
-		}
-		if (!EKeys::GetKeyDetails(GamepadChordPlaceholder).IsValid())
-		{
-			EKeys::AddKey(FKeyDetails(GamepadChordPlaceholder, NSLOCTEXT("TerInput", "GamepadChordPlaceholder", "Gamepad Chord"),
-				FKeyDetails::GamepadKey | FKeyDetails::NotBlueprintBindableKey));
-		}
-	}
-}
+	{ return FMath::IsFinite(Value) ? FMath::Clamp(Value, Minimum, Maximum) : Fallback; }}
 
 void UTerGameUserSettings::SetToDefaults()
 {
@@ -54,7 +43,6 @@ void UTerGameUserSettings::SetToDefaults()
 	GamepadDeadZone = 0.15f;
 	bInvertLookX = bInvertLookY = false;
 	bVibrationEnabled = true;
-	InputChordBindings.Reset();
 }
 
 void UTerGameUserSettings::ValidateSettings()
@@ -87,7 +75,20 @@ void UTerGameUserSettings::ApplyNonResolutionSettings()
 {
 	Super::ApplyNonResolutionSettings();
 	SanitizeDisplaySettings();
-	if (GEngine) { GEngine->DisplayGamma = Brightness; }
+	ApplyDisplayGamma(Brightness);
+}
+
+void UTerGameUserSettings::ApplyDisplayGamma(const float Gamma)
+{
+	if (!GEngine) { return; }
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+	{
+		if (Context.WorldType != EWorldType::Game && Context.WorldType != EWorldType::PIE) { continue; }
+		if (FSceneViewport* Viewport = Context.GameViewport ? Context.GameViewport->GetGameViewport() : nullptr)
+		{
+			Viewport->SetGammaOverride(Gamma);
+		}
+	}
 }
 
 bool UTerGameUserSettings::ApplyMonitorSelection() const
@@ -117,60 +118,6 @@ void UTerGameUserSettings::SanitizeInputSettings()
 	GamepadSensitivity = ValidRange(GamepadSensitivity, 0.25f, 3.f, 1.f);
 	GamepadDeadZone = ValidRange(GamepadDeadZone, 0.f, 0.5f, 0.15f);
 	VibrationIntensity = ValidRange(VibrationIntensity, 0.f, 1.f, 1.f);
-	InputChordBindings.RemoveAll([](const FTerInputChordBinding& Binding)
-	{
-		return Binding.MappingName.IsNone() || Binding.MappingSlot < 0 || !Binding.BaseKey.IsValid() || Binding.Modifiers.IsEmpty();
-	});
-	for (FTerInputChordBinding& Binding : InputChordBindings)
-	{
-		Binding.Modifiers.RemoveAll([&Binding](const FKey& Key)
-		{
-			return !Key.IsValid() || Key == Binding.BaseKey || Key.IsGamepadKey() != Binding.bGamepad;
-		});
-	}
-	InputChordBindings.RemoveAll([](const FTerInputChordBinding& Binding) { return Binding.Modifiers.IsEmpty(); });
-}
-
-const FTerInputChordBinding* UTerGameUserSettings::FindInputChordBinding(
-	const FName MappingName, const int32 MappingSlot, const bool bGamepad) const
-{
-	return InputChordBindings.FindByPredicate([=](const FTerInputChordBinding& Binding)
-	{
-		return Binding.MappingName == MappingName && Binding.MappingSlot == MappingSlot && Binding.bGamepad == bGamepad;
-	});
-}
-
-void UTerGameUserSettings::SetInputChordBinding(
-	const FName MappingName, const int32 MappingSlot, const bool bGamepad, const FKey BaseKey, const TArray<FKey>& Modifiers)
-{
-	RemoveInputChordBinding(MappingName, MappingSlot, bGamepad);
-	if (!BaseKey.IsValid() || Modifiers.IsEmpty()) { return; }
-	FTerInputChordBinding& Binding = InputChordBindings.AddDefaulted_GetRef();
-	Binding.MappingName = MappingName;
-	Binding.MappingSlot = MappingSlot;
-	Binding.bGamepad = bGamepad;
-	Binding.BaseKey = BaseKey;
-	Binding.Modifiers = Modifiers;
-	Binding.Modifiers.Remove(BaseKey);
-}
-
-void UTerGameUserSettings::RemoveInputChordBinding(const FName MappingName, const int32 MappingSlot, const bool bGamepad)
-{
-	InputChordBindings.RemoveAll([=](const FTerInputChordBinding& Binding)
-	{
-		return Binding.MappingName == MappingName && Binding.MappingSlot == MappingSlot && Binding.bGamepad == bGamepad;
-	});
-}
-
-void UTerGameUserSettings::ClearInputChordBindings()
-{
-	InputChordBindings.Reset();
-}
-
-FKey UTerGameUserSettings::GetChordPlaceholderKey(const bool bGamepad)
-{
-	RegisterChordPlaceholderKeys();
-	return bGamepad ? GamepadChordPlaceholder : KeyboardChordPlaceholder;
 }
 
 void UTerGameUserSettings::ApplyGraphicsMode(const ETerGraphicsMode Mode)
@@ -226,5 +173,70 @@ void UTerAudioSettingsSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	{
 		Settings->ApplyAudioSettings(&InWorld);
 		Settings->ApplyAudioOutputDevice(&InWorld);
+		// The game viewport may not exist yet when the settings are first applied at startup.
+		UTerGameUserSettings::ApplyDisplayGamma(Settings->Brightness);
 	}
+}
+
+void UTerPIESettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+#if WITH_EDITOR
+	if (GIsEditor && GEngine)
+	{
+		bCapturedEditorState = true;
+		EditorQualityLevels = Scalability::GetQualityLevels();
+	}
+#endif
+}
+
+void UTerPIESettingsSubsystem::Deinitialize()
+{
+#if WITH_EDITOR
+	if (bCapturedEditorState && GEngine)
+	{
+		// Graphics presets changed during PIE must not stay on the editor viewports or in its config.
+		if (Scalability::GetQualityLevels() != EditorQualityLevels)
+		{
+			Scalability::SetQualityLevels(EditorQualityLevels);
+			Scalability::SaveState(GEditorSettingsIni);
+		}
+	}
+	// The editor ends its game localization preview with PIE, so the preview culture only lives for this session.
+#endif
+	Super::Deinitialize();
+}
+
+FString UTerPIESettingsSubsystem::GetGameCulture(const UObject* WorldContextObject)
+{
+#if WITH_EDITOR
+	if (GIsEditor)
+	{
+		const UGameInstance* GameInstance = WorldContextObject && WorldContextObject->GetWorld() ? WorldContextObject->GetWorld()->GetGameInstance() : nullptr;
+		const UTerPIESettingsSubsystem* Subsystem = GameInstance ? GameInstance->GetSubsystem<UTerPIESettingsSubsystem>() : nullptr;
+		if (Subsystem && !Subsystem->PreviewCulture.IsEmpty()) { return Subsystem->PreviewCulture; }
+		// PIE starts with the editor's "preview game language" setting, or the native game language.
+		const FString Configured = FTextLocalizationManager::Get().GetConfiguredGameLocalizationPreviewLanguage();
+		return Configured.IsEmpty() ? FTextLocalizationManager::Get().GetNativeCultureName(ELocalizedTextSourceCategory::Game) : Configured;
+	}
+#endif
+	return FInternationalization::Get().GetCurrentCulture()->GetName();
+}
+
+void UTerPIESettingsSubsystem::ApplyGameCulture(const UObject* WorldContextObject, const FString& Culture)
+{
+#if WITH_EDITOR
+	if (GIsEditor)
+	{
+		// Changing the culture here would switch the editor UI language and save it to the editor config.
+		FTextLocalizationManager::Get().EnableGameLocalizationPreview(Culture);
+		const UGameInstance* GameInstance = WorldContextObject && WorldContextObject->GetWorld() ? WorldContextObject->GetWorld()->GetGameInstance() : nullptr;
+		if (UTerPIESettingsSubsystem* Subsystem = GameInstance ? GameInstance->GetSubsystem<UTerPIESettingsSubsystem>() : nullptr)
+		{
+			Subsystem->PreviewCulture = Culture;
+		}
+		return;
+	}
+#endif
+	UKismetInternationalizationLibrary::SetCurrentCulture(Culture, true);
 }

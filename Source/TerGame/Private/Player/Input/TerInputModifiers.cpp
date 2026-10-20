@@ -1,9 +1,29 @@
 #include "Player/Input/TerInputModifiers.h"
 
 #include "EnhancedPlayerInput.h"
+#include "GameFramework/Pawn.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/TerPlayerController.h"
 #include "UI/FrontEnd/TerGameUserSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerInputModifiers)
+
+ETriggerState UTerInputTriggerChord::UpdateState_Implementation(
+	const UEnhancedPlayerInput* PlayerInput, const FInputActionValue ModifiedValue, float)
+{
+	if (!PlayerInput || !IsActuated(ModifiedValue) || RequiredKeys.IsEmpty())
+	{
+		return ETriggerState::None;
+	}
+	for (const FKey& Key : RequiredKeys)
+	{
+		if (!PlayerInput->IsPressed(Key))
+		{
+			return ETriggerState::None;
+		}
+	}
+	return ETriggerState::Triggered;
+}
 
 FInputActionValue UTerInputModifierUserLookSettings::ModifyRaw_Implementation(
 	const UEnhancedPlayerInput*, FInputActionValue CurrentValue, float)
@@ -35,19 +55,24 @@ FInputActionValue UTerInputModifierUserLookSettings::ModifyRaw_Implementation(
 	return FInputActionValue(Value);
 }
 
-ETriggerState UTerInputTriggerChord::UpdateState_Implementation(
-	const UEnhancedPlayerInput* PlayerInput, const FInputActionValue ModifiedValue, float)
+FInputActionValue UTerInputModifierMovementLookScale::ModifyRaw_Implementation(
+	const UEnhancedPlayerInput* PlayerInput, FInputActionValue CurrentValue, float)
 {
-	if (!PlayerInput || !IsActuated(ModifiedValue) || RequiredKeys.IsEmpty())
+	if (!PlayerInput || CurrentValue.GetValueType() != EInputActionValueType::Axis2D)
 	{
-		return ETriggerState::None;
+		return CurrentValue;
 	}
-	for (const FKey& Key : RequiredKeys)
+	const ATerPlayerController* Controller = Cast<ATerPlayerController>(PlayerInput->GetOuterAPlayerController());
+	const APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
+	const UTerCharacterMovementComponent* Movement = Pawn ?
+		Cast<UTerCharacterMovementComponent>(Pawn->GetMovementComponent()) : nullptr;
+	if (!Movement || Controller->IsAimingSugetPing())
 	{
-		if (!PlayerInput->IsPressed(Key))
-		{
-			return ETriggerState::None;
-		}
+		return CurrentValue;
 	}
-	return ETriggerState::Triggered;
+
+	FVector2D Value = CurrentValue.Get<FVector2D>();
+	Value.X *= Movement->GetMovingLookYawScale();
+	return FInputActionValue(Value);
 }
+

@@ -51,6 +51,11 @@ void UTerAttackTraceComponent::ResetDebugHitCounts()
 #endif
 }
 
+USceneComponent* UTerAttackTraceComponent::GetWeaponMesh() const
+{
+	return WeaponMesh.Get();
+}
+
 bool UTerAttackTraceComponent::GetBladePositions(FVector& Base, FVector& Tip) const
 {
 	USceneComponent* Mesh = WeaponMesh.Get();
@@ -141,6 +146,7 @@ bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAni
 	}
 	RecordTraceDebug(TEXT("Started: ") + TraceData->GetName());
 #endif
+	OnTraceStarted.Broadcast(Base, Tip);
 	return true;
 }
 
@@ -319,6 +325,7 @@ void UTerAttackTraceComponent::RecordTraceDebug(const FString& Result)
 
 void UTerAttackTraceComponent::ResetTrace()
 {
+	const bool bWasTracing = bTracing;
 	if (UTerPoiseComponent* Poise = ActivePoise.Get())
 	{
 		Poise->RemoveAttackHyperArmor(PoiseHandle);
@@ -334,6 +341,10 @@ void UTerAttackTraceComponent::ResetTrace()
 	PreviousPoints.Reset();
 	HitActors.Reset();
 	++TraceRevision;
+	if (bWasTracing)
+	{
+		OnTraceEnded.Broadcast();
+	}
 }
 
 void UTerAttackTraceComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)

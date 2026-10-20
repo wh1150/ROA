@@ -7,6 +7,8 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/WorldSettings.h"
+#include "UI/Foundation/TerHUDAnimationLibrary.h"
 #include "Player/TerPlayerAttackMessage.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
@@ -37,8 +39,9 @@ bool FTerCombatHUDViewModelTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("HUD starts hidden"), Model->HUDOpacity == 1.0f);
     UGameplayMessageSubsystem& Router = UGameplayMessageSubsystem::Get(Controller);
     // 페이드 시간은 테스트가 직접 진행하여 프레임 속도와 무관하게 중간 값을 확인한다.
-    const auto AdvanceFade = [&Model](float Seconds)
+    const auto AdvanceFade = [&Model, World](float Seconds)
     {
+        World->DeltaTimeSeconds = Seconds;
         FTSTicker::GetCoreTicker().RemoveTicker(Model->FadeHandle);
         Model->FadeHandle.Reset();
         Model->TickHUDOpacity(Seconds);
@@ -86,6 +89,12 @@ bool FTerCombatHUDViewModelTest::RunTest(const FString& Parameters)
     AdvanceFade(0.1f);
     TestTrue(TEXT("Opacity fades halfway at 0.1 seconds"),
         FMath::IsNearlyEqual(Model->HUDOpacity, 0.5f));
+    World->GetWorldSettings()->SetPauserPlayerState(State);
+    AdvanceFade(1.0f);
+    TestEqual(TEXT("World pause freezes HUD fade"), Model->HUDOpacity, 0.5f);
+    TestEqual(TEXT("BP HUD delta is zero during world pause"),
+        UTerHUDAnimationLibrary::GetHUDDeltaSeconds(World), 0.0f);
+    World->GetWorldSettings()->SetPauserPlayerState(nullptr);
     AdvanceFade(0.1f);
     TestTrue(TEXT("Owner attack reveals HUD"), Model->HUDOpacity == 1.0f);
     // TimerManager는 프레임당 한 번만 처리하므로 테스트에서도 프레임을 진행한다.

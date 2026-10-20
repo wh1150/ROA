@@ -7,6 +7,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UI/Viewmodel/TerArmorInfoViewModel.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
+#include "UI/Foundation/TerHUDAnimationLibrary.h"
 
 // 위젯 생명주기
 
@@ -29,6 +30,7 @@ void UTerArmorInfoWidget::NativeConstruct()
 
 void UTerArmorInfoWidget::NativeDestruct()
 {
+    RestoreSignalLossColor();
     ClearShieldBindings();
     if (ViewModel)
     {
@@ -40,6 +42,7 @@ void UTerArmorInfoWidget::NativeDestruct()
 
 void UTerArmorInfoWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
 {
+    DeltaTime = UTerHUDAnimationLibrary::GetHUDDeltaSeconds(this);
     Super::NativeTick(Geometry, DeltaTime);
     if (ViewModel)
     {
@@ -79,6 +82,7 @@ bool UTerArmorInfoWidget::SetCompactLayout(bool bCompact)
     UDynamicEntryBox* NextEntries = bCompact
         ? HorizontalShieldEntries.Get() : VerticalShieldEntries.Get();
     if (!InfoPanel || !NextPanel || !NextName || !NextEntries) return false;
+    RestoreSignalLossColor();
     const FWidgetTransform Transform = InfoPanel->GetRenderTransform();
     const ESlateVisibility PanelVisibility = InfoPanel->GetVisibility();
     const float Opacity = InfoPanel->GetRenderOpacity();
@@ -116,6 +120,95 @@ void UTerArmorInfoWidget::HandleInfoChanged()
     Super::HandleInfoChanged();
 }
 
+// 파괴된 아머의 안내는 일반 배치 시계와 분리하고 현재 패널 위치에서 끝까지 표시한다.
+
+float UTerArmorInfoWidget::GetTextRevealDuration(bool bScanInfo) const
+{
+    return !bScanInfo && SignalLossElapsed >= 0.0f
+        ? FMath::Max(0.0f, SignalLossRevealDuration) : Super::GetTextRevealDuration(bScanInfo);
+}
+
+bool UTerArmorInfoWidget::UpdateSignalLoss(float DeltaTime)
+{
+    if (!ViewModel || !ViewModel->bDepleted)
+    {
+        if (SignalLossElapsed >= 0.0f || bSignalLossCollapsed)
+        {
+            RestoreSignalLossColor();
+            SignalLossElapsed = -1.0f;
+            bSignalLossCollapsed = false;
+            SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+            if (HUDRoot) HUDRoot->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+            SetInfoText(ArmorName, ViewModel ? ViewModel->DisplayName : FText::GetEmpty(), 0);
+            ResetTextReveal();
+        }
+        return false;
+    }
+    // 처음부터 파괴된 대상이나 한 번도 배치되지 않은 패널은 화면 원점에 안내를 만들지 않는다.
+    if (bSignalLossCollapsed || !bHasInfoPosition || !InfoPanel || !ArmorName)
+    {
+        CollapseSignalLoss();
+        return true;
+    }
+    if (SignalLossElapsed < 0.0f)
+    {
+        SignalLossElapsed = 0.0f;
+        ResetTextReveal();
+        SetInfoText(ArmorName, SignalLossText, 0);
+    }
+    else
+    {
+        SignalLossElapsed += FMath::Max(0.0f, DeltaTime);
+    }
+    if (SignalLossColorTarget.Get() != ArmorName)
+    {
+        RestoreSignalLossColor();
+        SignalLossColorTarget = ArmorName;
+        SignalLossOriginalColor = ArmorName->GetColorAndOpacity();
+    }
+    ArmorName->SetColorAndOpacity(FSlateColor(SignalLossColor));
+    bTargetInfoEnabled = true;
+    bToggleAnimating = false;
+    MarkerPhase = ETerTargetMarkerPhase::Settled;
+    LeaderAlpha = 0.0f;
+    InfoLineProgress = 0.0f;
+    InfoRevealPhase = EInfoRevealPhase::Complete;
+    InfoPanel->SetVisibility(ESlateVisibility::HitTestInvisible);
+    InfoPanel->SetRenderOpacity(1.0f);
+    SetRenderOpacity(1.0f);
+    SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    TextRevealElapsed = SignalLossElapsed;
+    bTextRevealStarted = true;
+    UpdateTextReveal(0.0f);
+    const float RevealEnd = FMath::Max(GetTextRevealDuration() + FMath::Max(0.0f,
+        TextCompleteBlinkDuration), FMath::Max(0.0f, TextAppearBlinkDuration)
+        + (TextAppearBlinkDuration > 0.0f ? FMath::Max(0.0f, TextAppearGlyphDelay) : 0.0f));
+    if (SignalLossElapsed >= RevealEnd + FMath::Max(0.0f, SignalLossHoldDuration))
+    {
+        CollapseSignalLoss();
+    }
+    return true;
+}
+
+void UTerArmorInfoWidget::CollapseSignalLoss()
+{
+    bSignalLossCollapsed = true;
+    bTargetInfoEnabled = false;
+    bToggleAnimating = false;
+    if (InfoPanel) InfoPanel->SetVisibility(ESlateVisibility::Collapsed);
+    SetVisibility(ESlateVisibility::Collapsed);
+    if (HUDRoot) HUDRoot->SetVisibility(ESlateVisibility::Collapsed);
+}
+
+void UTerArmorInfoWidget::RestoreSignalLossColor()
+{
+    if (UTextBlock* Text = SignalLossColorTarget.Get())
+    {
+        Text->SetColorAndOpacity(SignalLossOriginalColor);
+    }
+    SignalLossColorTarget.Reset();
+}
+
 // ViewModel의 FieldNotify 구독과 표시 갱신
 
 void UTerArmorInfoWidget::SetArmorViewModel(UTerArmorInfoViewModel* NewViewModel)
@@ -126,12 +219,20 @@ void UTerArmorInfoWidget::SetArmorViewModel(UTerArmorInfoViewModel* NewViewModel
     }
     if (ViewModel != NewViewModel)
     {
+        RestoreSignalLossColor();
         if (ViewModel && bViewModelDelegatesBound)
         {
             ViewModel->RemoveAllFieldValueChangedDelegates(this);
         }
         ViewModel = NewViewModel;
         bViewModelDelegatesBound = false;
+        SignalLossElapsed = -1.0f;
+        bSignalLossCollapsed = NewViewModel->bDepleted;
+        if (!bSignalLossCollapsed)
+        {
+            SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+            if (HUDRoot) HUDRoot->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+        }
     }
     if (!bViewModelDelegatesBound)
     {
@@ -152,7 +253,8 @@ void UTerArmorInfoWidget::HandleModelChanged(UObject* Object, UE::FieldNotificat
     {
         if (ArmorName)
         {
-            SetInfoText(ArmorName, ViewModel->DisplayName, 0);
+            SetInfoText(ArmorName, ViewModel->bDepleted && SignalLossElapsed >= 0.0f
+                ? SignalLossText : ViewModel->DisplayName, 0);
         }
         if (!Field.IsValid()
             || Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::Shields)

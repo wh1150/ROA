@@ -52,10 +52,10 @@ private:
 	void DestroyOutline(FTerScanMarkerEntry& Entry);
 	UPROPERTY(Transient)
 	TArray<FTerScanMarkerEntry> Markers;
-	UPROPERTY()
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Scan|Presentation", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UMaterialInterface> OutlineMaterial;
 	UPROPERTY(EditDefaultsOnly, Category = "Scan|Presentation")
-	TSoftObjectPtr<UFont> MarkerFont;
+	TObjectPtr<UFont> MarkerFont;
 	UPROPERTY(Transient)
 	TObjectPtr<UCameraComponent> OutlineCamera;
 	float PreviousBlendWeight = 0.0f;

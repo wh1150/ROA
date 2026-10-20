@@ -3,10 +3,12 @@
 #include "TransformMotion/TerPresentationActor.h"
 
 #include "Combat/Component/TerAttackSoundComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Player/Data/TerSmearEffectPreset.h"
 #include "TransformMotion/TerWeaponSmearComponent.h"
+#include "TransformMotion/TerWeaponScarComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerPresentationActor)
 
@@ -21,14 +23,24 @@ ATerPresentationActor::ATerPresentationActor()
 	MeshComponent->SetMobility(EComponentMobility::Movable);
 	MeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	MeshComponent->SetGenerateOverlapEvents(false);
+	AvoidanceShape = CreateDefaultSubobject<UCapsuleComponent>(TEXT("AvoidanceShape"));
+	AvoidanceShape->SetupAttachment(MeshComponent);
+	AvoidanceShape->InitCapsuleSize(5.0f, 50.0f);
+	AvoidanceShape->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	AvoidanceShape->SetGenerateOverlapEvents(false);
+	AvoidanceShape->SetCanEverAffectNavigation(false);
+	AvoidanceShape->SetHiddenInGame(true);
 	SmearComponent = CreateDefaultSubobject<UTerWeaponSmearComponent>(TEXT("SmearComponent"));
 	AttackSoundComponent = CreateDefaultSubobject<UTerAttackSoundComponent>(TEXT("AttackSoundComponent"));
+	ScarComponent = CreateDefaultSubobject<UTerWeaponScarComponent>(TEXT("ScarComponent"));
 }
 
 void ATerPresentationActor::BeginPlay()
 {
 	// The smear component reads the mesh materials in its own BeginPlay.
 	SmearComponent->SetTargetMesh(MeshComponent);
+	// The avoidance shape is only tested by code; a collision response would let other queries hit the weapon.
+	AvoidanceShape->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Super::BeginPlay();
 }
 

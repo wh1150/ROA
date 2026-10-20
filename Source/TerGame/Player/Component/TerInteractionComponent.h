@@ -33,6 +33,9 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Interaction", meta=(ClampMin="1.0"))
 	float SearchRadius = 250.0f;
 
+	UPROPERTY(EditAnywhere, Category="Ter|Interaction|Debug")
+	bool bShowDebug = false;
+
 	FTimerHandle RefreshTimer;
 
 	UPROPERTY(Transient)

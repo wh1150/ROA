@@ -3,6 +3,7 @@
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "Engine/EngineTypes.h"
 #include "GameplayTagContainer.h"
+#include "Player/Data/TerAnimSpeedMatch.h"
 #include "TerCharacterMovementComponent.generated.h"
 
 class UCurveFloat;
@@ -76,6 +77,7 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Locomotion", meta=(BlueprintThreadSafe))
 	bool ShouldDisableOffsetRootBone() const { return bFixedCameraMovementFacing; }
 	void SetSprintRequested(bool bRequested);
+	bool IsSprintInputHeld() const;
 	void ToggleWalk();
 	void ToggleStrafe();
 	void SetAimRequested(bool bRequested);
@@ -94,6 +96,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|Dash")
 	bool IsDashing() const { return bIsDashing; }
+
+	/** 카메라 좌우 입력 배율입니다. 지면 이동 중에만 속도에 비례해 MovingLookYawScale까지 줄고, 조준·포커스·대시 중에는 1입니다. */
+	float GetMovingLookYawScale() const;
 
 	/** X is Forward and Y is Right, captured relative to the facing at dash start. */
 	UFUNCTION(BlueprintPure, Category="Ter|Dash")
@@ -122,6 +127,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Locomotion")
 	ETerLocomotionGait GetLocomotionGait() const { return Gait; }
 
+	/** 모션 매칭 속도 보정값입니다. ABP의 Pose History, Motion Matching, Stride Warping에 연결합니다. */
+	UFUNCTION(BlueprintPure, Category="Ter|Locomotion", meta=(BlueprintThreadSafe))
+	FTerAnimSpeedMatch GetAnimSpeedMatch() const { return AnimSpeedMatch; }
+
 	UFUNCTION(BlueprintPure, Category="Ter|Locomotion")
 	FTerLocomotionInputState GetLocomotionInputState() const { return LocomotionInputState; }
 
@@ -143,6 +152,9 @@ protected:
 private:
 	void UpdateDashCharges(float DeltaTime);
 	void UpdateLocomotion(const FVector& PendingInput);
+	void UpdateAnimSpeedMatch(float DeltaTime);
+	void UpdateSmoothedMovementReferenceYaw(float DeltaTime);
+	float GetRawMovementReferenceYaw() const;
 	ETerLocomotionGait CalculateDesiredGait(const FVector& PendingInput) const;
 	float CalculateDirectionalSpeed(const FTerDirectionalSpeeds& Speeds, bool bUseDirectionalSpeed) const;
 	void SetStateTag(FGameplayTag& CurrentTag, const FGameplayTag& NewTag);
@@ -197,6 +209,13 @@ private:
 	UPROPERTY(VisibleInstanceOnly, Category="Ter|Locomotion")
 	FTerLocomotionInputState LocomotionInputState;
 
+	/** 현재 적용 중인 모션 매칭 속도 보정값입니다. PIE 중 디테일 패널에서 확인합니다. */
+	UPROPERTY(VisibleInstanceOnly, Category="Ter|Locomotion")
+	FTerAnimSpeedMatch AnimSpeedMatch;
+
+	FTerAnimSpeedMatch AnimSpeedMatchTarget;
+	FVector AnimStrideDirection = FVector(0.0, 1.0, 0.0);
+
 	UPROPERTY(Transient)
 	TObjectPtr<const UInputAction> MoveInputAction;
 
@@ -221,6 +240,8 @@ private:
 	bool bHoldingMovementReferenceYaw = false;
 	bool bFixedCameraMovementFacing = false;
 	float MovementReferenceYaw = 0.0f;
+	/** 이동 입력에 쓰는 카메라 기준 Yaw입니다. MovementReferenceYaw를 프로필의 MovementReferenceYawRate로 따라갑니다. */
+	float SmoothedMovementReferenceYaw = 0.0f;
 	FVector2D HeldMovementInputDirection = FVector2D::ZeroVector;
 	float AttackWallCorrectionDistance = 0.0f;
 	FVector DashDirection = FVector::ZeroVector;

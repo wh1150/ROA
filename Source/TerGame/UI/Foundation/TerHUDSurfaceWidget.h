@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Blueprint/UserWidget.h"
+#include "UI/TerUIUserWidget.h"
 #include "TerHUDSurfaceWidget.generated.h"
 
 class URetainerBox;
@@ -44,11 +44,13 @@ struct FTerHUDSurfaceSettings
 
 // --- 공통 WBP_HUDSurface의 HUDContent 슬롯에 내용 위젯을 탑재한다.
 UCLASS()
-class TERGAME_API UTerHUDSurfaceWidget : public UUserWidget
+class TERGAME_API UTerHUDSurfaceWidget : public UTerUIUserWidget
 {
     GENERATED_BODY()
 
 public:
+    UTerHUDSurfaceWidget(const FObjectInitializer& ObjectInitializer);
+
     // --- Texture 매개변수로 캡처 화면을 받는 UI/AlphaComposite 머티리얼.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = SetEffectMaterial,
         Category = "HUD|Effect")

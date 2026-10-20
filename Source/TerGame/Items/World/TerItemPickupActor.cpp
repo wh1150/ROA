@@ -2,7 +2,7 @@
 
 #include "Character/TerCharacter.h"
 #include "Components/StaticMeshComponent.h"
-#include "Companion/Scan/TerScannableComponent.h"
+#include "Suget/Scan/TerScannableComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Interaction/Action/TerInteractionAction_Pickup.h"

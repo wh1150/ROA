@@ -1,0 +1,71 @@
+﻿#include "TerWalkerSquadSubsystem.h"
+#include "EngineUtils.h"
+#include "Character/TerWalkerCharacter.h"
+
+void UTerWalkerSquadSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	
+	InitSquad();
+}
+
+void UTerWalkerSquadSubsystem::InitSquad()
+{
+	TArray<TObjectPtr<ATerWalkerCharacter>> Enemies;
+	for (TActorIterator<ATerWalkerCharacter> It(GetWorld()); It; ++It)
+	{
+		if (IsValid(*It)) Enemies.Add(*It);
+	}
+	
+	TArray<bool> bAssigned;
+	bAssigned.Init(false, Enemies.Num());
+	
+	constexpr float SquadRadiusSq = FMath::Square(500.f);
+	int32 sz = Enemies.Num();
+	for (int32 i = 0; i < sz; ++i)
+	{
+		if (bAssigned[i]) continue;
+		
+		ATerWalkerCharacter* iEnemy = Enemies[i];
+		FEnemySqaud NewSqard;
+		NewSqard.Members.Add(iEnemy);
+		int32 SquadIndex = Squads.Num();
+		EnemyToSquadIndex.Add(iEnemy, SquadIndex);
+		bAssigned[i] = true;
+		
+		for (int32 k = 0; k < sz; ++k)
+		{
+			if (i == k || bAssigned[k]) continue;
+			
+			ATerWalkerCharacter* kEnemy = Enemies[k];
+			const float DistSq = FVector::DistSquared(iEnemy->GetActorLocation(), kEnemy->GetActorLocation());
+			if (DistSq <= SquadRadiusSq)
+			{
+				NewSqard.Members.Add(kEnemy);
+				EnemyToSquadIndex.Add(kEnemy, SquadIndex);
+				bAssigned[k] = true;
+			}
+		}
+		
+		Squads.Add(MoveTemp(NewSqard));
+	}
+}
+
+void UTerWalkerSquadSubsystem::ReportPlayerDetected(ATerWalkerCharacter* Reporter, ACharacter* Player)
+{
+	if (!IsValid(Reporter)) return;
+	
+	const int32* SquadIndex = EnemyToSquadIndex.Find(Reporter);
+	if (!SquadIndex) return;
+	
+	FEnemySqaud& Squad = Squads[*SquadIndex];
+	if (Squad.bPlayerDiscovered) return;
+	
+	Squad.bPlayerDiscovered = true;
+	
+	for (ATerWalkerCharacter* Enemy : Squads[*SquadIndex].Members)
+	{
+		if (IsValid(Enemy)) Enemy->OnSquadEngaged(Player);
+	}
+}
+

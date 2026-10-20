@@ -3,6 +3,7 @@
 #include "Camera/TerCameraMessages.h"
 #include "Camera/Mode/TerCameraMode.h"
 #include "Camera/Mode/TerCameraMode_Shoulder.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Camera/TerCameraTags.h"
 #include "Character/TerCharacter.h"
 #include "Curves/CurveFloat.h"
@@ -43,8 +44,7 @@ UTerCameraComponent::UTerCameraComponent(const FObjectInitializer& ObjectInitial
 	: Super(ObjectInitializer)
 {
 	DefaultCameraModeClass = UTerCameraMode_Shoulder::StaticClass();
-	DefaultProfileTag = TerCameraTags::Profile_NonCombat;
-	CombatProfileTag = TerCameraTags::Profile_Combat;
+	ZoomArmLengthMultipliers = { 0.6f, 1.0f, 1.4f };
 }
 
 void UTerCameraComponent::OnRegister()
@@ -60,6 +60,11 @@ void UTerCameraComponent::OnRegister()
 void UTerCameraComponent::BeginPlay()
 {
 	Super::BeginPlay();
+
+	ZoomStep = ZoomArmLengthMultipliers.IsEmpty()
+		? INDEX_NONE
+		: FMath::Clamp(DefaultZoomStep, 0, ZoomArmLengthMultipliers.Num() - 1);
+	ZoomArmLengthMultiplier = GetTargetZoomArmLengthMultiplier();
 
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
@@ -224,7 +229,7 @@ FGameplayTag UTerCameraComponent::GetProfileTagForMode(TSubclassOf<UTerCameraMod
 		return BestRequest->ProfileTag;
 	}
 
-	return (NormalizeModeClass(ModeClass) == DefaultCameraModeClass) ? DefaultProfileTag : FGameplayTag();
+	return FGameplayTag();
 }
 
 const FTerCameraRequest* UTerCameraComponent::GetWinningRequestForMode(TSubclassOf<UTerCameraMode> ModeClass) const
@@ -249,7 +254,8 @@ void UTerCameraComponent::UpdateCameraModes()
 	const AActor* TargetActor = GetTargetActor();
 	const UTerCharacterMovementComponent* Movement = TargetActor
 		? TargetActor->FindComponentByClass<UTerCharacterMovementComponent>() : nullptr;
-	if (Movement && Movement->GetLocomotionGait() == ETerLocomotionGait::Sprint)
+	if (Movement && (Movement->GetLocomotionGait() == ETerLocomotionGait::Sprint ||
+		(Movement->IsDashing() && Movement->IsSprintInputHeld())))
 	{
 		if (!SprintProfileRequest.IsValid())
 		{
@@ -286,6 +292,56 @@ float UTerCameraComponent::GetFieldOfViewWithoutSpeedOffset() const
 	return FieldOfView - SpeedFieldOfViewOffset;
 }
 
+bool UTerCameraComponent::StepZoom(const int32 Direction)
+{
+	if (Direction == 0 || !ZoomArmLengthMultipliers.IsValidIndex(ZoomStep))
+	{
+		return false;
+	}
+
+	// A step changed while hidden would jump the framing when the zoomed mode returns.
+	// Cinematic camera cuts replace the view target outside the mode stack, so check it first.
+	const APawn* TargetPawn = Cast<APawn>(GetTargetActor());
+	const APlayerController* PlayerController = TargetPawn ? TargetPawn->GetController<APlayerController>() : nullptr;
+	if (PlayerController && PlayerController->PlayerCameraManager
+		&& PlayerController->PlayerCameraManager->GetViewTarget() != GetTargetActor())
+	{
+		return false;
+	}
+
+	// Judge the same request set the next camera update will use.
+	PruneInvalidRequesterRequests();
+	const FTerCameraRequest* TopRequest = FindTopRequest();
+	const TSubclassOf<UTerCameraMode> TopModeClass = TopRequest ? TopRequest->ModeClass : DefaultCameraModeClass;
+	const UTerCameraMode* TopMode = TopModeClass ? TopModeClass->GetDefaultObject<UTerCameraMode>() : nullptr;
+	if (!TopMode || !TopMode->UsesUserZoom())
+	{
+		return false;
+	}
+
+	const int32 NewStep = FMath::Clamp(ZoomStep + FMath::Sign(Direction), 0, ZoomArmLengthMultipliers.Num() - 1);
+	if (NewStep == ZoomStep)
+	{
+		return false;
+	}
+
+	ZoomStep = NewStep;
+	return true;
+}
+
+float UTerCameraComponent::GetTargetZoomArmLengthMultiplier() const
+{
+	return ZoomArmLengthMultipliers.IsValidIndex(ZoomStep) ? FMath::Max(0.1f, ZoomArmLengthMultipliers[ZoomStep]) : 1.0f;
+}
+
+void UTerCameraComponent::UpdateZoom(float DeltaTime)
+{
+	const float TargetMultiplier = GetTargetZoomArmLengthMultiplier();
+	ZoomArmLengthMultiplier = (ZoomInterpSpeed > 0.0f)
+		? FMath::FInterpTo(ZoomArmLengthMultiplier, TargetMultiplier, DeltaTime, ZoomInterpSpeed)
+		: TargetMultiplier;
+}
+
 void UTerCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& DesiredView)
 {
 	check(CameraModeStack);
@@ -293,7 +349,12 @@ void UTerCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desir
 	const APawn* TargetPawn = Cast<APawn>(GetTargetActor());
 	APlayerController* PlayerController = TargetPawn ? TargetPawn->GetController<APlayerController>() : nullptr;
 
+	ExternalControlRotationDelta = PlayerController && LastRotationController.Get() == PlayerController
+		? (PlayerController->GetControlRotation() - LastWrittenControlRotation).GetNormalized()
+		: FRotator::ZeroRotator;
+
 	UpdateCameraModes();
+	UpdateZoom(DeltaTime);
 
 	FTerCameraModeView CameraModeView;
 	if (!CameraModeStack->EvaluateStack(DeltaTime, CameraModeView))
@@ -316,6 +377,8 @@ void UTerCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desir
 			}
 		}
 		PlayerController->SetControlRotation(CameraModeView.ControlRotation);
+		LastWrittenControlRotation = PlayerController->GetControlRotation();
+		LastRotationController = PlayerController;
 	}
 
 	CameraModeView.FieldOfView += UpdateSpeedFieldOfViewOffset(DeltaTime);
@@ -350,7 +413,7 @@ void UTerCameraComponent::OnCombatStateMessage(FGameplayTag Channel, const FTerC
 
 	if (Message.bInCombat && !CombatProfileRequest.IsValid())
 	{
-		CombatProfileRequest = PushCameraRequest(DefaultCameraModeClass, CombatProfileTag, ETerCameraRequestPriority::Combat);
+		CombatProfileRequest = PushCameraRequest(CombatCameraModeClass, FGameplayTag(), ETerCameraRequestPriority::Combat);
 	}
 	else if (!Message.bInCombat)
 	{
@@ -447,6 +510,8 @@ void UTerCameraComponent::DrawDebug(UCanvas* Canvas) const
 	DisplayDebugManager.DrawString(FString::Printf(TEXT("   Location: %s"), *GetComponentLocation().ToCompactString()));
 	DisplayDebugManager.DrawString(FString::Printf(TEXT("   Rotation: %s"), *GetComponentRotation().ToCompactString()));
 	DisplayDebugManager.DrawString(FString::Printf(TEXT("   FOV: %f (speed offset %f)"), FieldOfView, SpeedFieldOfViewOffset));
+	DisplayDebugManager.DrawString(FString::Printf(TEXT("   Zoom: step %d/%d arm x%.2f (target x%.2f)"),
+		ZoomStep, ZoomArmLengthMultipliers.Num(), ZoomArmLengthMultiplier, GetTargetZoomArmLengthMultiplier()));
 
 	for (const FTerCameraRequest& Request : CameraRequests)
 	{

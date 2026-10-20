@@ -10,6 +10,7 @@
 #include "Combat/TerCombatGameplayTags.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Physics/TerPhysics.h"
 #include "Player/Component/TerLockOnComponent.h"
 #include "Player/Component/TerLookAtComponent.h"
 #include "Player/Component/TerInteractionComponent.h"
@@ -252,6 +253,12 @@ void ATerCharacter::OnRep_PlayerState()
 	Super::OnRep_PlayerState();
 
 	InitializeAbilitySystem();
+}
+
+void ATerCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+	GetMesh()->SetCollisionResponseToChannel(TerObjectType::Enemy, ECR_Ignore);
 }
 
 void ATerCharacter::InitializeAbilitySystem()

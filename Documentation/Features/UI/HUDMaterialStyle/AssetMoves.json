@@ -1,0 +1,197 @@
+[
+  {
+    "source": "/Game/Ter/UI/Hud/MainHUD/Material/MF_PlayerState_Grid",
+    "destination": "/Game/Ter/UI/Style/Materials/Functions/MF_PlayerState_Grid",
+    "class": "MaterialFunction"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/MainHUD/Material/MF_PlayerState_RingMask",
+    "destination": "/Game/Ter/UI/Style/Materials/Functions/MF_PlayerState_RingMask",
+    "class": "MaterialFunction"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/MainHUD/Material/MI_Charging_Grid",
+    "destination": "/Game/Ter/UI/Style/Materials/Instances/MI_Charging_Grid",
+    "class": "MaterialInstanceConstant"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/MainHUD/Material/MI_PlayerState_Gauge",
+    "destination": "/Game/Ter/UI/Style/Materials/Instances/MI_PlayerState_Gauge",
+    "class": "MaterialInstanceConstant"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/MainHUD/Material/MI_State_Grid",
+    "destination": "/Game/Ter/UI/Style/Materials/Instances/MI_State_Grid",
+    "class": "MaterialInstanceConstant"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/MainHUD/Material/M_PlayerState_Gauge",
+    "destination": "/Game/Ter/UI/Style/Materials/M_PlayerState_Gauge",
+    "class": "Material"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/MainHUD/Material/M_PlayerState_Grid",
+    "destination": "/Game/Ter/UI/Style/Materials/M_PlayerState_Grid",
+    "class": "Material"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/Material/MI_ArmorHUDSurface",
+    "destination": "/Game/Ter/UI/Style/Materials/Instances/MI_ArmorHUDSurface",
+    "class": "MaterialInstanceConstant"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/Material/MI_HUDSurface",
+    "destination": "/Game/Ter/UI/Style/Materials/Instances/MI_HUDSurface",
+    "class": "MaterialInstanceConstant"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/Material/MI_HUDSurfaceBlur",
+    "destination": "/Game/Ter/UI/Style/Materials/Instances/MI_HUDSurfaceBlur",
+    "class": "MaterialInstanceConstant"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/Material/MI_HUDSurfaceSharp",
+    "destination": "/Game/Ter/UI/Style/Materials/Instances/MI_HUDSurfaceSharp",
+    "class": "MaterialInstanceConstant"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/Material/MI_TargetHUDSurface",
+    "destination": "/Game/Ter/UI/Style/Materials/Instances/MI_TargetHUDSurface",
+    "class": "MaterialInstanceConstant"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/Material/MI_UIBorderAA",
+    "destination": "/Game/Ter/UI/Style/Materials/Instances/MI_UIBorderAA",
+    "class": "MaterialInstanceConstant"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/Material/M_HUDSurface",
+    "destination": "/Game/Ter/UI/Style/Materials/M_HUDSurface",
+    "class": "Material"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/Material/M_UIBorderAA",
+    "destination": "/Game/Ter/UI/Style/Materials/M_UIBorderAA",
+    "class": "Material"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/MI_ArmorInfo_LeaderBox",
+    "destination": "/Game/Ter/UI/Style/Materials/Instances/MI_ArmorInfo_LeaderBox",
+    "class": "MaterialInstanceConstant"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/MI_ArmorInfo_LeaderLine",
+    "destination": "/Game/Ter/UI/Style/Materials/Instances/MI_ArmorInfo_LeaderLine",
+    "class": "MaterialInstanceConstant"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/MI_Block",
+    "destination": "/Game/Ter/UI/Style/Materials/Instances/MI_Block",
+    "class": "MaterialInstanceConstant"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/MI_LockonBackgroundNoise",
+    "destination": "/Game/Ter/UI/Style/Materials/Instances/MI_LockonBackgroundNoise",
+    "class": "MaterialInstanceConstant"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/MI_PP_TargetInfoBackgroundNoise",
+    "destination": "/Game/Ter/UI/Style/Materials/Instances/MI_PP_TargetInfoBackgroundNoise",
+    "class": "MaterialInstanceConstant"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/MI_ScanInfoBackgroundNoise",
+    "destination": "/Game/Ter/UI/Style/Materials/Instances/MI_ScanInfoBackgroundNoise",
+    "class": "MaterialInstanceConstant"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/MI_TargetInfoBackgroundNoise",
+    "destination": "/Game/Ter/UI/Style/Materials/Instances/MI_TargetInfoBackgroundNoise",
+    "class": "MaterialInstanceConstant"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/MI_TargetInfo_Gauge",
+    "destination": "/Game/Ter/UI/Style/Materials/Instances/MI_TargetInfo_Gauge",
+    "class": "MaterialInstanceConstant"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/MI_TargetInfo_Grid",
+    "destination": "/Game/Ter/UI/Style/Materials/Instances/MI_TargetInfo_Grid",
+    "class": "MaterialInstanceConstant"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/MI_TargetInfo_LeaderBox",
+    "destination": "/Game/Ter/UI/Style/Materials/Instances/MI_TargetInfo_LeaderBox",
+    "class": "MaterialInstanceConstant"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/MI_TargetInfo_LeaderLine",
+    "destination": "/Game/Ter/UI/Style/Materials/Instances/MI_TargetInfo_LeaderLine",
+    "class": "MaterialInstanceConstant"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/MI_TileBlock",
+    "destination": "/Game/Ter/UI/Style/Materials/Instances/MI_TileBlock",
+    "class": "MaterialInstanceConstant"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/Material/M_BackgroundNoise",
+    "destination": "/Game/Ter/UI/Style/Materials/M_BackgroundNoise",
+    "class": "Material"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/Material/M_Block",
+    "destination": "/Game/Ter/UI/Style/Materials/M_Block",
+    "class": "Material"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/Material/M_Grid",
+    "destination": "/Game/Ter/UI/Style/Materials/M_Grid",
+    "class": "Material"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/Material/M_LeaderBox",
+    "destination": "/Game/Ter/UI/Style/Materials/M_LeaderBox",
+    "class": "Material"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/Material/M_LeaderLine",
+    "destination": "/Game/Ter/UI/Style/Materials/M_LeaderLine",
+    "class": "Material"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/Material/M_LockonBackgroundNoise",
+    "destination": "/Game/Ter/UI/Style/Materials/M_LockonBackgroundNoise",
+    "class": "Material"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/Material/M_PP_TargetInfoBackgroundNoise",
+    "destination": "/Game/Ter/UI/Style/Materials/M_PP_TargetInfoBackgroundNoise",
+    "class": "Material"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/Material/M_TargetInfoLeader",
+    "destination": "/Game/Ter/UI/Style/Materials/M_TargetInfoLeader",
+    "class": "Material"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/Material/M_TargetInfoMarker",
+    "destination": "/Game/Ter/UI/Style/Materials/M_TargetInfoMarker",
+    "class": "Material"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/Material/M_TargetInfo_Gauge",
+    "destination": "/Game/Ter/UI/Style/Materials/M_TargetInfo_Gauge",
+    "class": "Material"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/Material/M_TileBlock",
+    "destination": "/Game/Ter/UI/Style/Materials/M_TileBlock",
+    "class": "Material"
+  },
+  {
+    "source": "/Game/Ter/UI/Hud/TargetInfo/Material/Material/M_Warning",
+    "destination": "/Game/Ter/UI/Style/Materials/M_Warning",
+    "class": "Material"
+  }
+]

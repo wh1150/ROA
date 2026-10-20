@@ -9,6 +9,7 @@
 
 class ATerPresentationActor;
 class UTerItemDefinition;
+class UTerPresentationTransitionEffect;
 class FDataValidationContext;
 
 /** Weapon actor presentation data used by UTerWeaponPresentationComponent. */
@@ -38,6 +39,14 @@ public:
 	/** Weapon actor alignment applied before the attack motion's socket-relative offset. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Weapon|Presentation")
 	FTransform ActionRelativeTransform;
+
+	/**
+	 * Effect units played together when the weapon moves between Stowed and Action, or jumps to catch up while Stowed.
+	 * Each unit acts on the real weapon or on a ghost copy left at the old place. Empty: the weapon snaps.
+	 * A new hand socket in Action plays none of them; the character's weapon presentation transition moves the weapon.
+	 */
+	UPROPERTY(EditDefaultsOnly, Instanced, BlueprintReadOnly, Category="Weapon|Presentation|Transition")
+	TArray<TObjectPtr<UTerPresentationTransitionEffect>> TransitionEffects;
 
 #if WITH_EDITOR
 	virtual EDataValidationResult ValidateFragment(const UTerItemDefinition& OwnerDefinition, FDataValidationContext& Context) const override;
