@@ -91,6 +91,7 @@ void UTerSaveSlotPopupWidget::RebuildSlots()
 	const UTerSaveGameSubsystem* SaveSubsystem = GetGameInstance() ? GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>() : nullptr;
 	SlotList->ClearChildren();
 	SlotButtons.Reset();
+	UTerUISkinStyle* OptionRowStyle = UTerUIStyleSettings::Get().OptionRowStyle.Get();
 	for (int32 SlotIndex = 1; SlotIndex <= ManualSlotCount; ++SlotIndex)
 	{
 		FDateTime SavedAt;
@@ -100,7 +101,7 @@ void UTerSaveSlotPopupWidget::RebuildSlots()
 		Button->OnSlotClicked.AddUniqueDynamic(this, &ThisClass::HandleSlotClicked);
 		Button->SetIsEnabled(bSaveMode || bHasData);
 		// Same list skin as the option rows and popup choices; empty slots in load mode are disabled (muted).
-		UTerUIButtonSkin::Wrap(Button, UTerUIStyleSettings::Get().OptionRowStyle.LoadSynchronous(),
+		UTerUIButtonSkin::Wrap(Button, OptionRowStyle,
 			FText::Format(LOCTEXT("SlotLabel", "슬롯 {0}    {1}"), SlotIndex,
 				bHasData ? FText::FromString(FormatLocalTime(SavedAt)) : LOCTEXT("EmptySlot", "비어 있음")));
 		UVerticalBoxSlot* ButtonSlot = SlotList->AddChildToVerticalBox(Button);
