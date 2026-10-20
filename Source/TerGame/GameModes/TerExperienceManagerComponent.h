@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Async/TaskGraphInterfaces.h"
 #include "Components/GameStateComponent.h"
 #include "Engine/StreamableManager.h"
 #include "LoadingProcessInterface.h"
@@ -15,6 +16,8 @@ namespace UE::GameFeatures { struct FResult; }
 class UTerExperienceDefinition;
 class UNiagaraComponent;
 class UNiagaraSystem;
+class UStaticMeshComponent;
+class UMaterialInterface;
 class FTerExperienceActionActivationBarrier;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnTerExperienceLoaded, const UTerExperienceDefinition* /*Experience*/);
@@ -155,6 +158,9 @@ private:
 	void FinishNiagaraWarmup();
 	void CollectAnimationNiagaraSystems(TArray<UNiagaraSystem*>& OutSystems) const;
 	void BeginExperiencePSOPrecacheWait();
+	void BeginRenderWarmup();
+	bool PollRenderWarmup();
+	void ReleaseRenderWarmup();
 	void PollExperiencePSOPrecache();
 	void FinishExperiencePSOPrecache();
 	void BeginTextureStreamingWait();
@@ -218,6 +224,12 @@ private:
 	TArray<TObjectPtr<UNiagaraSystem>> NiagaraWarmupSystems;
 	int32 RemainingNiagaraWarmupCount = 0;
 	double NiagaraWarmupStartTime = 0.0;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> EffectWarmupComponents;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInterface>> EffectWarmupMaterials;
+	FGraphEventArray EffectWarmupEvents;
+	bool bRenderWarmupRequested = false;
 	bool bPendingPreloadReadyPending = false;
 
 	int32 NumGameFeaturePluginsLoading = 0;

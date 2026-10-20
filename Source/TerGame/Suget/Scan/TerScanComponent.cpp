@@ -197,6 +197,48 @@ TArray<FTerScanResult> UTerScanComponent::GatherScanResults(APlayerController* R
 	return Results;
 }
 
+void UTerScanComponent::CollectRenderWarmup(AActor* WarmupOwner,
+	TArray<TObjectPtr<UStaticMeshComponent>>& OutComponents,
+	TArray<TObjectPtr<UMaterialInterface>>& OutMaterials) const
+{
+	if (ScanSurfaceMaterial) OutMaterials.AddUnique(ScanSurfaceMaterial);
+	if (MarkerWidgetClass)
+	{
+		if (UMaterialInterface* Outline = GetDefault<UTerScanMarkerWidget>(MarkerWidgetClass)->GetOutlineMaterial())
+		{
+			OutMaterials.AddUnique(Outline);
+		}
+	}
+	auto AddMesh = [&](UStaticMesh* Mesh, UMaterialInterface* Material, bool bCustomDepth)
+	{
+		if (!Mesh || !Material) return;
+		OutMaterials.AddUnique(Material);
+		if (OutComponents.ContainsByPredicate([&](const UStaticMeshComponent* Component)
+		{
+			return Component->GetStaticMesh() == Mesh && Component->GetMaterial(0) == Material
+				&& Component->bRenderCustomDepth == bCustomDepth;
+		})) return;
+		UStaticMeshComponent* Component = NewObject<UStaticMeshComponent>(WarmupOwner);
+		Component->SetVisibility(false);
+		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Component->SetGenerateOverlapEvents(false);
+		Component->SetCastShadow(false);
+		Component->SetStaticMesh(Mesh);
+		Component->SetMaterial(0, Material);
+		Component->SetRenderCustomDepth(bCustomDepth);
+		Component->SetCustomDepthStencilValue(255);
+		Component->RegisterComponent();
+		OutComponents.Add(Component);
+	};
+	AddMesh(OrbitBandMesh, ScanOrbitMaterial, true);
+	AddMesh(OrbitBandMesh, ScanAmbientMaterial, true);
+	AddMesh(HologramPanelMesh, ScanAmbientMaterial, true);
+	if (ScanFaceDisplay == ETerScanFaceDisplay::HologramPanel)
+	{
+		AddMesh(HologramPanelMesh, ScanFacePanelMaterial, false);
+	}
+}
+
 void UTerScanComponent::CreateWaveVisualization()
 {
 	AActor* ViewTarget = ActiveRequestingPlayer->GetViewTarget();

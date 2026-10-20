@@ -22,6 +22,12 @@
 #include "NiagaraSystem.h"
 #include "ShaderPipelineCache.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "LocalVertexFactory.h"
+#include "Materials/MaterialInterface.h"
+#include "PSOPrecache.h"
+#include "Player/Data/TerCharacterMovementProfile.h"
+#include "Suget/Scan/TerScanComponent.h"
 #include "PSOPrecacheValidation.h"
 #include "ContentStreaming.h"
 #include "Animation/AnimSequenceBase.h"
@@ -972,10 +978,75 @@ void UTerExperienceManagerComponent::BeginExperiencePSOPrecacheWait()
 	PeakPSOPrecompileCount = 0;
 	PSOPrecacheLastPendingFrame = GFrameCounter;
 	PSOPrecacheWaitStartTime = FPlatformTime::Seconds();
+	BeginRenderWarmup();
 	UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: PSO wait started for %s (Editor=%s, RuntimeEnabled=%s)."),
 		*CurrentExperience->GetPrimaryAssetId().ToString(), GIsEditor ? TEXT("true") : TEXT("false"),
 		PipelineStateCache::IsPSOPrecachingEnabled() ? TEXT("true") : TEXT("false"));
 	PollExperiencePSOPrecache();
+}
+
+void UTerExperienceManagerComponent::BeginRenderWarmup()
+{
+	ReleaseRenderWarmup();
+	// These assets/templates are already resident through the Experience preload handles.
+	// Reading their authored references avoids a separate, easily outdated warmup asset list.
+	for (TObjectIterator<UTerCharacterMovementProfile> It; It; ++It)
+	{
+		if (!It->IsTemplate() && It->JustDodgeMaterial)
+		{
+			EffectWarmupMaterials.AddUnique(It->JustDodgeMaterial);
+		}
+	}
+	for (TObjectIterator<UTerScanComponent> It; It; ++It)
+	{
+		if (It->IsTemplate() || It->GetWorld() == GetWorld())
+		{
+			It->CollectRenderWarmup(GetOwner(), EffectWarmupComponents, EffectWarmupMaterials);
+		}
+	}
+	UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: Effect render warmup collected %d materials and %d scan mesh combinations."),
+		EffectWarmupMaterials.Num(), EffectWarmupComponents.Num());
+}
+
+bool UTerExperienceManagerComponent::PollRenderWarmup()
+{
+	if (!bRenderWarmupRequested)
+	{
+		// Editor shader compilation can outlive async asset loading. Request PSOs only from final shaders.
+		for (UMaterialInterface* Material : EffectWarmupMaterials)
+		{
+			if (Material->IsCompiling()) return false;
+		}
+		for (UMaterialInterface* Material : EffectWarmupMaterials)
+		{
+			if (Material->IsPostProcessMaterial())
+			{
+				EffectWarmupEvents.Append(Material->PrecachePSOs(&FLocalVertexFactory::StaticType, FPSOPrecacheParams()));
+			}
+		}
+		for (UStaticMeshComponent* Component : EffectWarmupComponents)
+		{
+			Component->PrecachePSOs();
+		}
+		bRenderWarmupRequested = true;
+	}
+	for (const FGraphEventRef& Event : EffectWarmupEvents)
+	{
+		if (Event.IsValid() && !Event->IsComplete()) return false;
+	}
+	return true;
+}
+
+void UTerExperienceManagerComponent::ReleaseRenderWarmup()
+{
+	for (UStaticMeshComponent* Component : EffectWarmupComponents)
+	{
+		if (IsValid(Component)) Component->DestroyComponent();
+	}
+	EffectWarmupComponents.Reset();
+	EffectWarmupMaterials.Reset();
+	EffectWarmupEvents.Reset();
+	bRenderWarmupRequested = false;
 }
 
 void UTerExperienceManagerComponent::PollExperiencePSOPrecache()
@@ -985,6 +1056,7 @@ void UTerExperienceManagerComponent::PollExperiencePSOPrecache()
 		return;
 	}
 
+	const bool bEffectsReady = PollRenderWarmup();
 	RemainingPSOPrecompileCount = FShaderPipelineCache::NumPrecompilesRemaining();
 	const uint32 RuntimeRequestCount = PipelineStateCache::NumActivePrecacheRequests();
 	int32 PendingComponentCount = 0;
@@ -997,12 +1069,12 @@ void UTerExperienceManagerComponent::PollExperiencePSOPrecache()
 		}
 	}
 	PeakPSOPrecompileCount = FMath::Max(PeakPSOPrecompileCount, RemainingPSOPrecompileCount);
-	if (RemainingPSOPrecompileCount > 0 || PendingComponentCount > 0)
+	if (!bEffectsReady || RemainingPSOPrecompileCount > 0 || RuntimeRequestCount > 0 || PendingComponentCount > 0)
 	{
 		PSOPrecacheLastPendingFrame = GFrameCounter;
 	}
 	BroadcastDebugStateChanged();
-	if (RemainingPSOPrecompileCount == 0 && PendingComponentCount == 0
+	if (bEffectsReady && RemainingPSOPrecompileCount == 0 && RuntimeRequestCount == 0 && PendingComponentCount == 0
 		&& GFrameCounter - PSOPrecacheLastPendingFrame >= TerConsoleVariables::PSOPrecacheQuietFrames)
 	{
 		UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: PSO wait Ready for %s in %.2f seconds (TotalRemaining=%u, RuntimeRemaining=%u, PendingComponents=%d, PeakQueued=%u, QuietFrames=%llu)."),
@@ -1137,6 +1209,7 @@ void UTerExperienceManagerComponent::FinishTextureStreamingWait()
 
 void UTerExperienceManagerComponent::ReleaseNiagaraWarmupComponents()
 {
+	ReleaseRenderWarmup();
 	for (UNiagaraComponent* WarmupComponent : NiagaraWarmupComponents)
 	{
 		if (WarmupComponent != nullptr)
