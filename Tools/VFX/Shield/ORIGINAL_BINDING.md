@@ -1,5 +1,30 @@
 # Current shield binding (2026-10-20)
 
+Latest hit-only face transparency / expanding contact patch (23:09):
+
+- Current on-disk material was 117 expressions before this revision (some
+  historical notes below describe other revisions). It is now 123 expressions.
+  Existing UV/noise/color/WPO logic is retained; the native sphere-mask radius
+  and final output gates now accept hit-only Niagara controls.
+- NS_TerShield_NativeHit -> Particle Update -> DynamicMaterialParameters:
+  Index 1 Param 2 (material DynamicParameter index1.G / HitSpread) is a
+  FloatFromCurve over normalized particle age: (0,.7), (.3,1), (.8,1.5), (1,1.65).
+  It scales both MI Hit_VisibilityRadius and the original Hit_Radius.
+  Index 1 Param 3 (index1.B / HitFaceOpacity) is .3: lower means more transparent
+  faces. The original vertex R selects faces; seam multiplier remains 1.
+- Existing Color Scale Alpha curve remains 1 -> 0. Original signed WPO is
+  retained. The new controls return neutral 1 when ShieldMode is not Impact.
+  MI values/colors, restore/break Niagara/assets, mesh and C++ were not changed.
+- After editing the owned spread curve, its LUT was refreshed through the
+  existing null CurveAsset property notification. Readback: .7 -> 1.65;
+  renderer MaterialParamValidMask=255 and index1 binding exists on source.
+- Validation: NativeHit all four scripts compile; material graph validates
+  with 123/123 reachable nodes and no issues. VFXTest fixed-age scene captures
+  did not show distinguishable Niagara frames, so animation appearance has
+  NOT been visually confirmed. Test PIE was stopped afterward.
+- Backup: Saved/VFXBackups/PlayerShieldHitSpread_20261020_225531/Shield.
+  Hash comparison found only M_TerShield and NS_TerShield_NativeHit changed.
+
 Latest transparency / signed-color correction:
 
 - This is the actual original M_TerShield and MI_TerShield, but the material is
