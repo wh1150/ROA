@@ -11,8 +11,7 @@
 
 void UTerCameraSettings::GetPreloadAssetPaths(TArray<FSoftObjectPath>& OutPaths) const
 {
-	for (const FSoftObjectPath& Path : { EffectSet.ToSoftObjectPath(),
-		JustDodgeMaterial.ToSoftObjectPath(), JustDodgeStrengthCurve.ToSoftObjectPath() })
+	for (const FSoftObjectPath& Path : { EffectSet.ToSoftObjectPath(), PreloadMovementProfile.ToSoftObjectPath() })
 	{
 		if (Path.IsValid())
 		{

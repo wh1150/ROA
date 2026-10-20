@@ -8,6 +8,8 @@
 #include "Curves/CurveFloat.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/Data/TerCharacterMovementProfile.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerCameraModifier_Effects)
 
@@ -58,10 +60,12 @@ bool UTerCameraModifier_Effects::PlayEffect(const FGameplayTag EffectTag, AActor
 	if (EffectTag == TerCameraTags::Effect_FOV_Player_Slow && GetWorld())
 	{
 		JustDodgeInstance = nullptr;
-		// Experience loading retains these resources before gameplay becomes ready.
-		const UTerCameraSettings* Settings = GetDefault<UTerCameraSettings>();
-		JustDodgeMaterial = Settings->JustDodgeMaterial.Get();
-		JustDodgeStrengthCurve = Settings->JustDodgeStrengthCurve.Get();
+		const APawn* Pawn = Cast<APawn>(Instigator);
+		const UTerCharacterMovementComponent* Movement = Pawn
+			? Cast<UTerCharacterMovementComponent>(Pawn->GetMovementComponent()) : nullptr;
+		const UTerCharacterMovementProfile* Profile = Movement ? Movement->GetLocomotionData() : nullptr;
+		JustDodgeMaterial = Profile ? Profile->JustDodgeMaterial.Get() : nullptr;
+		JustDodgeStrengthCurve = Profile ? Profile->JustDodgeStrengthCurve.Get() : nullptr;
 		JustDodgeDuration = PostProcessDuration;
 		if (JustDodgeMaterial && JustDodgeMaterial->IsPostProcessMaterial() && JustDodgeStrengthCurve &&
 			FMath::IsFinite(JustDodgeDuration) && JustDodgeDuration > 0.0f)
