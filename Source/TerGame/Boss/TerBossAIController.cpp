@@ -137,7 +137,7 @@ EBossAction ABossAIController::GetDesiredAction() const
 void ABossAIController::TurnTowardsTarget(float DeltaSeconds)
 {
 	APawn* Boss = GetPawn();
-	DecideNextAction(true);
+	DecideNextAction();
 	if (!Boss || !IsValid(TargetActor) || GetDesiredAction() != EBossAction::TurnToTarget)
 	{
 		return;
@@ -146,7 +146,13 @@ void ABossAIController::TurnTowardsTarget(float DeltaSeconds)
 	Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw,
 		(TargetActor->GetActorLocation() - Boss->GetActorLocation()).Rotation().Yaw, TurnToTargetSpeed * DeltaSeconds);
 	Boss->SetActorRotation(Rotation);
-	DecideNextAction(true);
+	// 회전 완료만 즉시 반영한다. 공간 계획은 판단 주기와 공격 진입 시 다시 검증한다.
+	UpdateCombatContext();
+	if (FMath::Abs(AngleToTarget) <= GetPendingFacingTolerance())
+	{
+		DesiredAction = EBossAction::Attack;
+		DecisionReason = TEXT("Reserved pattern ready");
+	}
 }
 
 void ABossAIController::ClearPendingPattern(float RetryDelay)
