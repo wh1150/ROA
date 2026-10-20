@@ -75,7 +75,7 @@ private:
 	UFUNCTION()
 	void HandleHitReactionSound(ETerCombatReaction Reaction, FVector AttackDirection);
 
-	void PlayDefenseCameraEffect(FGameplayTag EffectTag);
+	void PlayDefenseCameraEffect(FGameplayTag EffectTag, float PostProcessDuration = 0.0f);
 	void OpenDodgeInvulnerabilityWindow();
 	void CancelDodgeSlowMotion();
 	void ScheduleArmorRecovery();

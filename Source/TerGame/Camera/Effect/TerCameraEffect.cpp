@@ -9,6 +9,18 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerCameraEffect)
 
+void UTerCameraSettings::GetPreloadAssetPaths(TArray<FSoftObjectPath>& OutPaths) const
+{
+	for (const FSoftObjectPath& Path : { EffectSet.ToSoftObjectPath(),
+		JustDodgeMaterial.ToSoftObjectPath(), JustDodgeStrengthCurve.ToSoftObjectPath() })
+	{
+		if (Path.IsValid())
+		{
+			OutPaths.AddUnique(Path);
+		}
+	}
+}
+
 #define LOCTEXT_NAMESPACE "TerCameraEffect"
 
 namespace TerCameraEffectPrivate

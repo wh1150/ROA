@@ -82,7 +82,7 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 						*DodgeSlowMotionCurve.GetRichCurveConst(), DodgeSlowMotionDuration);
 				}
 			}
-			PlayDefenseCameraEffect(TerCameraTags::Effect_FOV_Player_Slow);
+			PlayDefenseCameraEffect(TerCameraTags::Effect_FOV_Player_Slow, DodgeSlowMotionRewardDuration);
 		}
 		return;
 	}
@@ -191,7 +191,7 @@ void UTerPlayerCombatComponent::HandleHitReactionSound(const ETerCombatReaction 
 	}
 }
 
-void UTerPlayerCombatComponent::PlayDefenseCameraEffect(FGameplayTag EffectTag)
+void UTerPlayerCombatComponent::PlayDefenseCameraEffect(FGameplayTag EffectTag, const float PostProcessDuration)
 {
 	APawn* Pawn = Cast<APawn>(GetOwner());
 	if (!Pawn || !Pawn->IsLocallyControlled() || !UGameplayMessageSubsystem::HasInstance(this))
@@ -201,6 +201,7 @@ void UTerPlayerCombatComponent::PlayDefenseCameraEffect(FGameplayTag EffectTag)
 	FTerCameraPlayEffectMessage Message;
 	Message.Instigator = Pawn;
 	Message.EffectTag = EffectTag;
+	Message.PostProcessDuration = PostProcessDuration;
 	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCameraTags::Message_Effect_Play, Message);
 }
 

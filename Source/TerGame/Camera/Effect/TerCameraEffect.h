@@ -9,6 +9,7 @@
 class FDataValidationContext;
 class UCameraShakeBase;
 class UCurveFloat;
+class UMaterialInterface;
 
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerCameraFieldOfViewEffect
@@ -111,6 +112,17 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category="Effects")
 	TSoftObjectPtr<UTerCameraEffectSet> EffectSet;
+
+	/** Camera-only overlay played alongside the successful dodge FOV effect. */
+	UPROPERTY(Config, EditAnywhere, Category="Just Dodge")
+	TSoftObjectPtr<UMaterialInterface> JustDodgeMaterial;
+
+	/** X: normalized reward time (0-1). Y: overlay strength (0-1). End at zero for a smooth fade-out. */
+	UPROPERTY(Config, EditAnywhere, Category="Just Dodge")
+	TSoftObjectPtr<UCurveFloat> JustDodgeStrengthCurve;
+
+	/** Client camera resources held by the Experience's async loading handle. */
+	void GetPreloadAssetPaths(TArray<FSoftObjectPath>& OutPaths) const;
 };
 
 /** Actor- and world-free lifetime/state core used by the camera effect modifier. */

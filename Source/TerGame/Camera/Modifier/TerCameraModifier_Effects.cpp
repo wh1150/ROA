@@ -27,7 +27,8 @@ void UTerCameraModifier_Effects::SetEffectSet(const UTerCameraEffectSet* InEffec
 	}
 }
 
-bool UTerCameraModifier_Effects::PlayEffect(const FGameplayTag EffectTag, AActor* Instigator)
+bool UTerCameraModifier_Effects::PlayEffect(const FGameplayTag EffectTag, AActor* Instigator,
+	const float PostProcessDuration)
 {
 	if (!EffectSet)
 	{
@@ -54,6 +55,21 @@ bool UTerCameraModifier_Effects::PlayEffect(const FGameplayTag EffectTag, AActor
 	}
 
 	EffectInstigators.FindOrAdd(EffectTag) = Instigator;
+	if (EffectTag == TerCameraTags::Effect_FOV_Player_Slow && GetWorld())
+	{
+		JustDodgeInstance = nullptr;
+		// Experience loading retains these resources before gameplay becomes ready.
+		const UTerCameraSettings* Settings = GetDefault<UTerCameraSettings>();
+		JustDodgeMaterial = Settings->JustDodgeMaterial.Get();
+		JustDodgeStrengthCurve = Settings->JustDodgeStrengthCurve.Get();
+		JustDodgeDuration = PostProcessDuration;
+		if (JustDodgeMaterial && JustDodgeMaterial->IsPostProcessMaterial() && JustDodgeStrengthCurve &&
+			FMath::IsFinite(JustDodgeDuration) && JustDodgeDuration > 0.0f)
+		{
+			JustDodgeInstance = UMaterialInstanceDynamic::Create(JustDodgeMaterial, this);
+			JustDodgeStartTime = GetWorld()->GetRealTimeSeconds();
+		}
+	}
 	return true;
 }
 
@@ -61,6 +77,7 @@ void UTerCameraModifier_Effects::ClearEffects()
 {
 	Runtime.Clear();
 	EffectInstigators.Reset();
+	JustDodgeInstance = nullptr;
 	ChromaticAberrationDuration = 0.0f;
 	ChromaticAberrationCurve = nullptr;
 	DistortionMaterial = nullptr;
@@ -73,11 +90,32 @@ void UTerCameraModifier_Effects::SetCinematicBlocked(const bool bBlocked)
 	if (bBlocked)
 	{
 		EffectInstigators.Reset();
+		JustDodgeInstance = nullptr;
 		ChromaticAberrationDuration = 0.0f;
 		ChromaticAberrationCurve = nullptr;
 		DistortionMaterial = nullptr;
 		DistortionStrengthCurve = nullptr;
 	}
+}
+
+void UTerCameraModifier_Effects::UpdateJustDodge()
+{
+	if (!JustDodgeInstance || !CameraOwner || !GetWorld())
+	{
+		return;
+	}
+	const float Progress = static_cast<float>((GetWorld()->GetRealTimeSeconds() - JustDodgeStartTime) / JustDodgeDuration);
+	if (Progress >= 1.0f)
+	{
+		JustDodgeInstance = nullptr;
+		return;
+	}
+	const float CurveValue = JustDodgeStrengthCurve->GetFloatValue(FMath::Clamp(Progress, 0.0f, 1.0f));
+	JustDodgeInstance->SetScalarParameterValue(TEXT("EffectStrength"),
+		FMath::IsFinite(CurveValue) ? FMath::Clamp(CurveValue, 0.0f, 1.0f) : 0.0f);
+	FPostProcessSettings Settings;
+	Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.0f, JustDodgeInstance));
+	CameraOwner->AddCachedPPBlend(Settings, 1.0f);
 }
 
 void UTerCameraModifier_Effects::PlayDistortion(UMaterialInterface* Material, const float Duration,
@@ -164,6 +202,7 @@ bool UTerCameraModifier_Effects::ModifyCamera(const float DeltaTime, FMinimalVie
 	{
 		UpdateDistortion();
 		UpdateChromaticAberration();
+		UpdateJustDodge();
 	}
 	if (!EffectSet || Runtime.IsBlocked())
 	{

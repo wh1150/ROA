@@ -18,7 +18,7 @@ public:
 	UTerCameraModifier_Effects(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	void SetEffectSet(const UTerCameraEffectSet* InEffectSet);
-	bool PlayEffect(FGameplayTag EffectTag, AActor* Instigator);
+	bool PlayEffect(FGameplayTag EffectTag, AActor* Instigator, float PostProcessDuration = 0.0f);
 	void ClearEffects();
 	void SetCinematicBlocked(bool bBlocked);
 	void PlayDistortion(UMaterialInterface* Material, float Duration, float Strength,
@@ -28,8 +28,21 @@ public:
 	virtual bool ModifyCamera(float DeltaTime, FMinimalViewInfo& InOutPOV) override;
 
 private:
+	void UpdateJustDodge();
 	void UpdateDistortion();
 	void UpdateChromaticAberration();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> JustDodgeMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> JustDodgeInstance;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCurveFloat> JustDodgeStrengthCurve;
+
+	double JustDodgeStartTime = 0.0;
+	float JustDodgeDuration = 0.0f;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UCurveFloat> ChromaticAberrationCurve;

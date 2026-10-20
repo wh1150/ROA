@@ -159,7 +159,7 @@ void ATerPlayerCameraManager::OnPlayEffectMessage(
 		return;
 	}
 
-	if (!EffectModifier || !EffectModifier->PlayEffect(Message.EffectTag, Message.Instigator))
+	if (!EffectModifier || !EffectModifier->PlayEffect(Message.EffectTag, Message.Instigator, Message.PostProcessDuration))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Camera effect tag '%s' could not be played."), *Message.EffectTag.ToString());
 	}
