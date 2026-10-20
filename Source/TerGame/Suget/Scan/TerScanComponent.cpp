@@ -16,6 +16,7 @@
 #include "GameFramework/Pawn.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Physics/TerPhysics.h"
 
 UTerScanComponent::UTerScanComponent()
 {
@@ -147,6 +148,7 @@ TArray<FTerScanResult> UTerScanComponent::GatherScanResults(APlayerController* R
 	ObjectQuery.AddObjectTypesToQuery(ECC_WorldStatic);
 	ObjectQuery.AddObjectTypesToQuery(ECC_WorldDynamic);
 	ObjectQuery.AddObjectTypesToQuery(ECC_Pawn);
+	ObjectQuery.AddObjectTypesToQuery(TerObjectType::Interactable);
 
 	FCollisionQueryParams OverlapParams(SCENE_QUERY_STAT(TerScanPulse), false, Scanner);
 	if (APawn* RequestingPawn = RequestingPlayer->GetPawn())
