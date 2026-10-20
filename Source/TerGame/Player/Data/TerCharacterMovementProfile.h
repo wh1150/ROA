@@ -50,6 +50,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Speeds")
 	FTerDirectionalSpeeds CrouchSpeeds = FTerDirectionalSpeeds(225.0f, 200.0f, 180.0f);
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jumping", meta=(ClampMin="0.0", Units="cm/s"))
+	float JumpZVelocity = 900.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jumping", meta=(ClampMin="0.0"))
+	float GravityScale = 2.5f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Speeds")
 	TObjectPtr<UCurveFloat> StrafeSpeedMapCurve;
 
