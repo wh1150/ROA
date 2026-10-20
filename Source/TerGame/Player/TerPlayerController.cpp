@@ -33,6 +33,10 @@
 #include "UI/TargetInfo/TerTargetInfoWidget.h"
 #include "UI/Foundation/TerHUDSurfaceWidget.h"
 #include "UI/FrontEnd/TerPauseMenuWidget.h"
+#include "UI/FrontEnd/TerSaveSlotPopupWidget.h"
+#include "Save/TerSaveGameSubsystem.h"
+#include "Save/TerSaveTags.h"
+#include "LoadingScreenManager.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UI/TerUITagList.h"
 
@@ -102,6 +106,16 @@ void ATerPlayerController::BeginPlay()
 
 void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	RuntimeLoadListener.Unregister();
+	FTSTicker::GetCoreTicker().RemoveTicker(LoadFailureTicker);
+	LoadFailureTicker.Reset();
+	bRuntimeLoadHoldsPause = false;
+	if (LoadFailurePopup)
+	{
+		LoadFailurePopup->OnClosed.RemoveDynamic(this, &ThisClass::HandleLoadFailurePopupClosed);
+		LoadFailurePopup->ClosePopup();
+		LoadFailurePopup = nullptr;
+	}
 	if (PauseMenu)
 	{
 		PauseMenu->OnClosed.RemoveDynamic(this, &ThisClass::HandlePauseMenuClosed);
@@ -260,6 +274,18 @@ void ATerPlayerController::FlushPressedKeys()
 
 bool ATerPlayerController::TogglePauseMenu()
 {
+	const UGameInstance* GameInstance = GetGameInstance();
+	const UTerSaveGameSubsystem* Save = GameInstance ? GameInstance->GetSubsystem<UTerSaveGameSubsystem>() : nullptr;
+	const ULoadingScreenManager* Loading = GameInstance ? GameInstance->GetSubsystem<ULoadingScreenManager>() : nullptr;
+	if (bRuntimeLoadHoldsPause || (Save && Save->IsRuntimeLoadPending()) || (Loading && Loading->GetLoadingScreenDisplayStatus()))
+	{
+		return false;
+	}
+	if (LoadFailurePopup)
+	{
+		LoadFailurePopup->ClosePopup();
+		return true;
+	}
 	if (!IsLocalController())
 	{
 		return false;
@@ -296,10 +322,88 @@ bool ATerPlayerController::TogglePauseMenu()
 
 void ATerPlayerController::ClosePauseMenu()
 {
+	if (LoadFailurePopup) LoadFailurePopup->ClosePopup();
 	if (PauseMenu)
 	{
 		PauseMenu->CloseMenu();
 	}
+}
+
+void ATerPlayerController::WatchRuntimeLoad(const int32 SlotIndex, TSubclassOf<UTerSaveSlotPopupWidget> PopupClass)
+{
+	FTSTicker::GetCoreTicker().RemoveTicker(LoadFailureTicker);
+	LoadFailureTicker.Reset();
+	RuntimeLoadListener.Unregister();
+	bRuntimeLoadHoldsPause = true;
+	bRuntimeLoadSucceeded = false;
+	SetPause(true);
+	WatchedLoadSlot = SlotIndex;
+	LoadFailurePopupClass = PopupClass;
+	RuntimeLoadListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+		TerSaveTags::Message_LoadCompleted, this, &ThisClass::HandleRuntimeLoadCompleted);
+}
+
+void ATerPlayerController::HandleRuntimeLoadCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message)
+{
+	// Rejections belong to a different request made while the accepted load is pending.
+	if (Message.SlotIndex != WatchedLoadSlot || Message.Result == ETerSaveOperationResult::Rejected) return;
+	RuntimeLoadListener.Unregister();
+	FTSTicker::GetCoreTicker().RemoveTicker(LoadFailureTicker);
+	LoadFailureTicker.Reset();
+	if (Message.FailureReason == ETerSaveFailureReason::RuntimeNotReady)
+	{
+		ReleaseRuntimeLoadPause();
+		return;
+	}
+	bRuntimeLoadSucceeded = Message.Result == ETerSaveOperationResult::Success;
+	LoadFailureTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::TickLoadFailurePopup));
+}
+
+bool ATerPlayerController::TickLoadFailurePopup(float DeltaTime)
+{
+	const UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>();
+	if (!Save || !Save->IsRuntimeReady() || !IsLocalController() || IsActorBeingDestroyed())
+	{
+		ReleaseRuntimeLoadPause();
+		return false;
+	}
+	const ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>();
+	if (Loading && Loading->GetLoadingScreenDisplayStatus()) return true;
+	if (bRuntimeLoadSucceeded)
+	{
+		ReleaseRuntimeLoadPause();
+		return false;
+	}
+	UTerUIManagerSubsystem* Manager = GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>();
+	if (!Manager || !LoadFailurePopupClass)
+	{
+		ReleaseRuntimeLoadPause();
+		return false;
+	}
+	LoadFailurePopup = Cast<UTerSaveSlotPopupWidget>(Manager->PushWidgetForPlayer(GetLocalPlayer(), UITags::UI_Layer_Modal, LoadFailurePopupClass));
+	if (LoadFailurePopup)
+	{
+		LoadFailurePopup->OnClosed.AddUniqueDynamic(this, &ThisClass::HandleLoadFailurePopupClosed);
+		LoadFailurePopup->ShowLoadFailure(WatchedLoadSlot);
+		SetPause(true);
+	}
+	// A successfully opened failure popup now retains pause until it closes.
+	ReleaseRuntimeLoadPause();
+	return false;
+}
+
+void ATerPlayerController::ReleaseRuntimeLoadPause()
+{
+	const bool bHeldPause = bRuntimeLoadHoldsPause;
+	bRuntimeLoadHoldsPause = false;
+	if (bHeldPause && !PauseMenu && !LoadFailurePopup) SetPause(false);
+}
+
+void ATerPlayerController::HandleLoadFailurePopupClosed()
+{
+	if (LoadFailurePopup) LoadFailurePopup->OnClosed.RemoveDynamic(this, &ThisClass::HandleLoadFailurePopupClosed);
+	LoadFailurePopup = nullptr;
+	if (!PauseMenu && !bRuntimeLoadHoldsPause) SetPause(false);
 }
 
 void ATerPlayerController::HandlePauseMenuClosed()
@@ -309,7 +413,7 @@ void ATerPlayerController::HandlePauseMenuClosed()
 		PauseMenu->OnClosed.RemoveDynamic(this, &ThisClass::HandlePauseMenuClosed);
 		PauseMenu = nullptr;
 	}
-	SetPause(false);
+	if (!bRuntimeLoadHoldsPause) SetPause(false);
 }
 
 float ATerPlayerController::GetPlayerInactivitySeconds() const

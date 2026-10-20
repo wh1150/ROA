@@ -4,6 +4,8 @@
 
 #include "Save/TerSaveMessages.h"
 #include "Subsystems/GameInstanceSubsystem.h"
+#include "Containers/Ticker.h"
+#include "LoadingProcessInterface.h"
 
 #include "TerSaveGameSubsystem.generated.h"
 
@@ -18,13 +20,14 @@ enum class ETerSaveReason : uint8
  * Owns local development save files for the current game instance.
  */
 UCLASS()
-class TERGAME_API UTerSaveGameSubsystem : public UGameInstanceSubsystem
+class TERGAME_API UTerSaveGameSubsystem : public UGameInstanceSubsystem, public ILoadingProcessInterface
 {
 	GENERATED_BODY()
 
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
+	virtual bool ShouldShowLoadingScreen(FString& OutReason) const override;
 
 	/** Registers a weak UObject-owned save section. Duplicate Category.Section keys are rejected. */
 	bool RegisterSaveSectionParticipant(UObject* Participant);
@@ -41,6 +44,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Ter|Save")
 	bool IsRuntimeReady() const;
+
+	/** True while an accepted runtime load is waiting or executing. */
+	bool IsRuntimeLoadPending() const { return bRuntimeLoadPending; }
 
 	/** Returns the last queued-load failure after gameplay travel so the destination menu can present it. */
 	UFUNCTION(BlueprintPure, Category = "Ter|Save")
@@ -63,15 +69,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
 	bool RequestAutoSave();
 
-	/** Loads one save file synchronously. This is rejected while an asynchronous save is writing. */
+	/** Returns true when accepted. The existing load-completed message reports the eventual result. */
 	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
 	bool LoadSave(const FString& SlotName);
 
-	/** Loads the specified managed manual slot, where SlotIndex is in the [1, 10] range. */
+	/** Accepts a load of managed manual slot [1, 10]; true does not mean load success. */
 	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
 	bool LoadSaveSlot(int32 SlotIndex);
 
-	/** Loads the newest available automatic or managed manual save. */
+	/** Accepts a load of the newest automatic or managed manual save; completion is reported by message. */
 	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
 	bool LoadMostRecentSave();
 
@@ -119,6 +125,12 @@ private:
 	};
 
 	bool RequestSave(const FPendingSaveRequest& Request);
+	bool RequestRuntimeLoad(const FString& SlotName, FGameplayTag RequestReason);
+	bool TickRuntimeLoad(float DeltaTime);
+	void ClearRuntimeLoad();
+	void CancelRuntimeLoad();
+	void HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
+	bool RejectLoadBusy(ETerSaveOperation Operation, const FString& SlotName, FGameplayTag RequestReason);
 	bool RequestManualSaveToSlotInternal(int32 SlotIndex, FGameplayTag RequestReason);
 	bool LoadSaveInternal(const FString& SlotName, FGameplayTag RequestReason, bool bRequireRuntimeReady = true);
 	bool StartSave(const FPendingSaveRequest& Request);
@@ -148,6 +160,18 @@ private:
 	bool RejectRuntimeNotReady(ETerSaveOperation Operation, const FString& SlotName, FGameplayTag RequestReason, FGameplayTag SaveDataReason);
 
 	bool bSaveInProgress = false;
+	bool bRuntimeLoadPending = false;
+	bool bExecutingRuntimeLoad = false;
+	FString RuntimeLoadSlot;
+	FGameplayTag RuntimeLoadReason;
+	TWeakObjectPtr<UObject> RuntimeLoadOwner;
+	TWeakObjectPtr<UWorld> RuntimeLoadWorld;
+	TWeakObjectPtr<class ULoadingScreenManager> RuntimeLoadingManager;
+	FTSTicker::FDelegateHandle RuntimeLoadTicker;
+	FDelegateHandle WorldCleanupHandle;
+	double RuntimeLoadRequestedAt = 0.0;
+	TOptional<uint64> LoadingScreenObservedFrame;
+	TOptional<FTerSaveOperationCompletedMessage> RuntimeLoadCompletion;
 	TWeakObjectPtr<UObject> RuntimeOwner;
 	TOptional<FString> PendingLoadSlotName;
 	TOptional<FPendingSaveRequest> PendingSaveRequest;

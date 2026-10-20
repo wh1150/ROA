@@ -186,10 +186,21 @@ void UTerSaveSlotPopupWidget::ExecuteSlotAction(const int32 SlotIndex)
 		StatusText->SetText(LOCTEXT("LoadFailed", "이 슬롯을 불러오지 못했습니다."));
 		return;
 	}
-	// A successful load returns straight to gameplay.
+	// The controller retains pause while closing the menu and waiting for the load and loading screen.
 	if (ATerPlayerController* PlayerController = Cast<ATerPlayerController>(GetOwningPlayer()))
 	{
+		PlayerController->WatchRuntimeLoad(SlotIndex, GetClass());
 		PlayerController->ClosePauseMenu();
+	}
+}
+
+void UTerSaveSlotPopupWidget::ShowLoadFailure(const int32 SlotIndex)
+{
+	SetupSlots(false);
+	StatusText->SetText(LOCTEXT("LoadFailed", "이 슬롯을 불러오지 못했습니다."));
+	if (SlotButtons.IsValidIndex(SlotIndex - 1) && SlotButtons[SlotIndex - 1]->GetIsEnabled())
+	{
+		SlotButtons[SlotIndex - 1]->SetUserFocus(GetOwningPlayer());
 	}
 }
 

@@ -4,6 +4,8 @@
 #include "GameplayTagContainer.h"
 #include "Camera/TerCameraComponent.h"
 #include "ModularPlayerController.h"
+#include "Containers/Ticker.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "TerPlayerController.generated.h"
 
 class UAbilitySystemComponent;
@@ -14,6 +16,8 @@ class UUserWidget;
 class ATerSuget;
 class UTerSugetPingWidget;
 class UTerPauseMenuWidget;
+class UTerSaveSlotPopupWidget;
+struct FTerSaveOperationCompletedMessage;
 class UTerSugetCommandWheelWidget;
 struct FInputActionValue;
 
@@ -92,6 +96,8 @@ public:
 	/** Closes the pause menu together with every system/options screen opened from it. */
 	UFUNCTION(BlueprintCallable, Category="Ter|UI")
 	void ClosePauseMenu();
+	/** Retains pause through menu closure until the accepted load and loading screen finish. */
+	void WatchRuntimeLoad(int32 SlotIndex, TSubclassOf<UTerSaveSlotPopupWidget> PopupClass);
 
 	UFUNCTION(BlueprintPure, Category="Ter|UI")
 	bool IsPauseMenuOpen() const { return PauseMenu != nullptr; }
@@ -163,6 +169,17 @@ private:
 
 	UFUNCTION()
 	void HandlePauseMenuClosed();
+	void HandleRuntimeLoadCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message);
+	bool TickLoadFailurePopup(float DeltaTime);
+	void ReleaseRuntimeLoadPause();
+	UFUNCTION() void HandleLoadFailurePopupClosed();
+	FGameplayMessageListenerHandle RuntimeLoadListener;
+	FTSTicker::FDelegateHandle LoadFailureTicker;
+	int32 WatchedLoadSlot = INDEX_NONE;
+	bool bRuntimeLoadHoldsPause = false;
+	bool bRuntimeLoadSucceeded = false;
+	UPROPERTY(Transient) TSubclassOf<UTerSaveSlotPopupWidget> LoadFailurePopupClass;
+	UPROPERTY(Transient) TObjectPtr<UTerSaveSlotPopupWidget> LoadFailurePopup;
 
 	/** Designer에서 구성한 락온 HUD 루트. 내용 위젯의 수명도 함께 유지합니다. */
 	UPROPERTY(Transient)

@@ -178,6 +178,11 @@ bool ULoadingScreenManager::IsTickable() const
 	return (GameInstance && GameInstance->GetGameViewportClient());
 }
 
+bool ULoadingScreenManager::IsTickableWhenPaused() const
+{
+	return true;
+}
+
 TStatId ULoadingScreenManager::GetStatId() const
 {
 	RETURN_QUICK_DECLARE_CYCLE_STAT(ULoadingScreenManager, STATGROUP_Tickables);

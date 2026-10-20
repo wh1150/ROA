@@ -3,6 +3,9 @@
 #include "Save/TerSaveGameSubsystem.h"
 
 #include "Async/Async.h"
+#include "Engine/World.h"
+#include "HAL/PlatformTime.h"
+#include "LoadingScreenManager.h"
 #include "Dom/JsonObject.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "HAL/FileManager.h"
@@ -118,7 +121,7 @@ namespace TerSaveGame
 
 	FAutoConsoleCommandWithWorldAndArgs LoadConsoleCommand(
 		TEXT("Ter.SaveGame.Load"),
-		TEXT("Synchronously loads a Ter development save by slot name."),
+		TEXT("Accepts a Ter save load by slot name, then executes behind the loading screen. Results are reported by message/log."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&LoadCommand));
 
 	FAutoConsoleCommandWithWorldAndArgs DumpConsoleCommand(
@@ -173,10 +176,14 @@ bool UTerSaveGameSubsystem::RequestManualSaveToSlotInternal(const int32 SlotInde
 void UTerSaveGameSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	Collection.InitializeDependency<ULoadingScreenManager>();
+	WorldCleanupHandle = FWorldDelegates::OnWorldCleanup.AddUObject(this, &ThisClass::HandleWorldCleanup);
 }
 
 void UTerSaveGameSubsystem::Deinitialize()
 {
+	FWorldDelegates::OnWorldCleanup.Remove(WorldCleanupHandle);
+	ClearRuntimeLoad();
 	RuntimeOwner.Reset();
 	PendingLoadSlotName.Reset();
 	PendingSaveRequest.Reset();
@@ -284,6 +291,7 @@ void UTerSaveGameSubsystem::EndRuntime(UObject* InRuntimeOwner)
 	if (RuntimeOwner.Get() == InRuntimeOwner)
 	{
 		RuntimeOwner.Reset();
+		CancelRuntimeLoad();
 		if (PendingSaveRequest.IsSet())
 		{
 			const FPendingSaveRequest RejectedRequest = PendingSaveRequest.GetValue();
@@ -344,12 +352,128 @@ bool UTerSaveGameSubsystem::RequestAutoSave()
 
 bool UTerSaveGameSubsystem::LoadSave(const FString& SlotName)
 {
-	return LoadSaveInternal(SlotName, TerSaveTags::Reason_Load_UserSelection);
+	return RequestRuntimeLoad(SlotName, TerSaveTags::Reason_Load_UserSelection);
 }
 
 bool UTerSaveGameSubsystem::LoadSaveForDebug(const FString& SlotName)
 {
-	return LoadSaveInternal(SlotName, TerSaveTags::Reason_Debug);
+	return RequestRuntimeLoad(SlotName, TerSaveTags::Reason_Debug);
+}
+
+bool UTerSaveGameSubsystem::ShouldShowLoadingScreen(FString& OutReason) const
+{
+	if (!bRuntimeLoadPending) return false;
+	OutReason = TEXT("Loading runtime save");
+	return true;
+}
+
+bool UTerSaveGameSubsystem::RejectLoadBusy(const ETerSaveOperation Operation, const FString& SlotName, const FGameplayTag RequestReason)
+{
+	FTerSaveOperationCompletedMessage Message;
+	Message.Operation = Operation;
+	Message.Result = ETerSaveOperationResult::Rejected;
+	Message.SlotName = SlotName;
+	Message.SlotIndex = GetManualSlotIndex(SlotName);
+	Message.RequestReason = RequestReason;
+	Message.FailureReason = ETerSaveFailureReason::LoadInProgress;
+	Message.DiagnosticMessage = TEXT("Request rejected because a runtime load is pending or executing.");
+	BroadcastSaveOperationCompleted(Message);
+	return false;
+}
+
+bool UTerSaveGameSubsystem::RequestRuntimeLoad(const FString& SlotName, const FGameplayTag RequestReason)
+{
+	if (!IsRuntimeReady()) return RejectRuntimeNotReady(ETerSaveOperation::Load, SlotName, RequestReason, FGameplayTag());
+	if (bRuntimeLoadPending) return RejectLoadBusy(ETerSaveOperation::Load, SlotName, RequestReason);
+	// These paths only validate and reject; no file reads or participant work is performed.
+	if (bSaveInProgress || !IsValidSlotName(SlotName)) return LoadSaveInternal(SlotName, RequestReason);
+	bRuntimeLoadPending = true;
+	RuntimeLoadSlot = SlotName;
+	RuntimeLoadReason = RequestReason;
+	RuntimeLoadOwner = RuntimeOwner;
+	RuntimeLoadWorld = GetWorld();
+	RuntimeLoadRequestedAt = FPlatformTime::Seconds();
+	RuntimeLoadingManager = GetGameInstance()->GetSubsystem<ULoadingScreenManager>();
+	if (ULoadingScreenManager* Manager = RuntimeLoadingManager.Get())
+	{
+		TScriptInterface<ILoadingProcessInterface> Processor;
+		Processor.SetObject(this);
+		Processor.SetInterface(this);
+		Manager->RegisterLoadingProcessor(Processor);
+	}
+	RuntimeLoadTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::TickRuntimeLoad));
+	return true;
+}
+
+bool UTerSaveGameSubsystem::TickRuntimeLoad(float DeltaTime)
+{
+	if (!RuntimeLoadOwner.IsValid() || RuntimeOwner != RuntimeLoadOwner || !RuntimeLoadWorld.IsValid() || GetWorld() != RuntimeLoadWorld.Get())
+	{
+		CancelRuntimeLoad();
+		return false;
+	}
+	const ULoadingScreenManager* Manager = RuntimeLoadingManager.Get();
+	const bool bCanDisplayLoadingScreen = Manager && GetGameInstance()->GetGameViewportClient();
+	if (Manager && Manager->GetLoadingScreenDisplayStatus() && !LoadingScreenObservedFrame.IsSet())
+	{
+		LoadingScreenObservedFrame = GFrameCounter;
+	}
+	const bool bScreenReady = LoadingScreenObservedFrame.IsSet() && GFrameCounter > LoadingScreenObservedFrame.GetValue();
+	if (bCanDisplayLoadingScreen && !bScreenReady && FPlatformTime::Seconds() - RuntimeLoadRequestedAt < 2.0) return true;
+	if (bCanDisplayLoadingScreen && !bScreenReady) UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame loading screen did not become ready within 2 seconds; proceeding with runtime load."));
+	bExecutingRuntimeLoad = true;
+	LoadSaveInternal(RuntimeLoadSlot, RuntimeLoadReason);
+	bExecutingRuntimeLoad = false;
+	const TOptional<FTerSaveOperationCompletedMessage> Completion = MoveTemp(RuntimeLoadCompletion);
+	ClearRuntimeLoad();
+	if (Completion.IsSet()) BroadcastSaveOperationCompleted(Completion.GetValue());
+	return false;
+}
+
+void UTerSaveGameSubsystem::ClearRuntimeLoad()
+{
+	FTSTicker::GetCoreTicker().RemoveTicker(RuntimeLoadTicker);
+	RuntimeLoadTicker.Reset();
+	if (ULoadingScreenManager* Manager = RuntimeLoadingManager.Get())
+	{
+		TScriptInterface<ILoadingProcessInterface> Processor;
+		Processor.SetObject(this);
+		Processor.SetInterface(this);
+		Manager->UnregisterLoadingProcessor(Processor);
+	}
+	RuntimeLoadingManager.Reset();
+	bRuntimeLoadPending = false;
+	RuntimeLoadSlot.Reset();
+	RuntimeLoadOwner.Reset();
+	RuntimeLoadWorld.Reset();
+	LoadingScreenObservedFrame.Reset();
+	RuntimeLoadCompletion.Reset();
+}
+
+void UTerSaveGameSubsystem::CancelRuntimeLoad()
+{
+	if (!bRuntimeLoadPending || bExecutingRuntimeLoad) return;
+	const FString SlotName = RuntimeLoadSlot;
+	const FGameplayTag Reason = RuntimeLoadReason;
+	ClearRuntimeLoad();
+	FTerSaveOperationCompletedMessage Message;
+	Message.Operation = ETerSaveOperation::Load;
+	Message.Result = ETerSaveOperationResult::Failed;
+	Message.SlotName = SlotName;
+	Message.SlotIndex = GetManualSlotIndex(SlotName);
+	Message.RequestReason = Reason;
+	Message.FailureReason = ETerSaveFailureReason::RuntimeNotReady;
+	Message.DiagnosticMessage = TEXT("Accepted runtime load cancelled because its runtime or world ended.");
+	BroadcastSaveOperationCompleted(Message);
+}
+
+void UTerSaveGameSubsystem::HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
+{
+	if (RuntimeLoadWorld.Get() == World)
+	{
+		RuntimeOwner.Reset();
+		CancelRuntimeLoad();
+	}
 }
 
 bool UTerSaveGameSubsystem::LoadSaveInternal(const FString& SlotName, const FGameplayTag RequestReason, const bool bRequireRuntimeReady)
@@ -559,6 +683,7 @@ bool UTerSaveGameSubsystem::IsSaveInProgress() const
 
 bool UTerSaveGameSubsystem::RequestSave(const FPendingSaveRequest& Request)
 {
+	if (bRuntimeLoadPending) return RejectLoadBusy(ETerSaveOperation::Save, Request.SlotName, Request.RequestReason);
 #if UE_BUILD_SHIPPING
 	if (!IsRuntimeReady())
 	{
@@ -582,6 +707,7 @@ bool UTerSaveGameSubsystem::RequestSave(const FPendingSaveRequest& Request)
 
 bool UTerSaveGameSubsystem::StartSave(const FPendingSaveRequest& Request)
 {
+	if (bRuntimeLoadPending) return RejectLoadBusy(ETerSaveOperation::Save, Request.SlotName, Request.RequestReason);
 #if UE_BUILD_SHIPPING
 	if (!IsRuntimeReady())
 	{
@@ -732,6 +858,11 @@ void UTerSaveGameSubsystem::HandleSaveCompleted(const FPendingSaveRequest& Reque
 
 void UTerSaveGameSubsystem::BroadcastSaveOperationCompleted(const FTerSaveOperationCompletedMessage& Message)
 {
+	if (bExecutingRuntimeLoad && Message.Operation == ETerSaveOperation::Load && Message.Result != ETerSaveOperationResult::Rejected)
+	{
+		RuntimeLoadCompletion = Message;
+		return;
+	}
 	if (bCapturingPendingLoadFailure && Message.Operation == ETerSaveOperation::Load && Message.Result != ETerSaveOperationResult::Success)
 	{
 		LastPendingLoadFailure = Message;
