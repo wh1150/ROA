@@ -78,8 +78,9 @@ void UTerGA_EnemyAttack::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
-void UTerGA_EnemyAttack::HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded)
+void UTerGA_EnemyAttack::HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded, FGameplayTag ReactionStageOverride)
 {
+	(void)ReactionStageOverride; // R4b supplies Walker attack stages.
 	ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetAvatarActorFromActorInfo());
 
 	FTerCombatHitDispatchParams Params;

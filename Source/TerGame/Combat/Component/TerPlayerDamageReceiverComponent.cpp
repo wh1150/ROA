@@ -234,6 +234,7 @@ void UTerPlayerDamageReceiverComponent::ApplyPerfectGuardCounter(
 		CounterCombatHitData.SetHitId(CombatHitData.GetHitId());
 		CounterCombatHitData.SetAttackDirection(-CombatHitData.GetAttackDirection());
 		CounterCombatHitData.SetCanBeGuarded(false);
+		CounterCombatHitData.SetReactionStage(PerfectGuardReactionStage);
 		MutableContext->SetCombatHitData(CounterCombatHitData);
 		if (const FHitResult* HitResult = EffectContext.GetHitResult())
 		{

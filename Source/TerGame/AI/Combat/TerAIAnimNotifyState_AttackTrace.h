@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Animation/AnimNotifies/AnimNotifyState.h"
+#include "GameplayTagContainer.h"
 #include "TerAIAnimNotifyState_AttackTrace.generated.h"
 
 class UAIAttackTraceComponent;
@@ -19,6 +20,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace")
 	FName HitId;
+
+	/** Overrides the attack default for this notify interval. Unspecified inherits; explicit Reaction.None suppresses the Poise reaction. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace", meta=(Categories="Ter.Combat.Reaction"))
+	FGameplayTag ReactionStageOverride;
 
 	// Legacy notify offsets are added to every part. New profiles should put offsets in Parts.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category="Attack Trace|Offsets", meta=(Units="cm"))

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Combat/Component/TerDamageReceiverComponent.h"
+#include "GameplayTagContainer.h"
 #include "TerPlayerDamageReceiverComponent.generated.h"
 
 /** Resolves player perfect guard, regenerative-armor guard, and Health distribution. */
@@ -18,6 +19,10 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Damage", meta=(ClampMin="0.0"))
 	float PerfectGuardPoiseDamage = 30.0f;
+
+	/** Perfect guard counter reaction stage. Unspecified = Light. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Reaction", meta=(Categories="Ter.Combat.Reaction"))
+	FGameplayTag PerfectGuardReactionStage;
 
 private:
 	virtual bool ResolveCombatHit(

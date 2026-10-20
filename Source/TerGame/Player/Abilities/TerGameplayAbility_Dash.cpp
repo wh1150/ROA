@@ -39,7 +39,7 @@ bool UTerGameplayAbility_Dash::CanActivateAbility(const FGameplayAbilitySpecHand
 	}
 	const ATerCharacter* Character = Cast<ATerCharacter>(ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr);
 	const UTerPlayerCombatComponent* Combat = Character ? Character->GetPlayerCombatComponent() : nullptr;
-	if (Combat && Combat->IsReacting() && Combat->GetActiveReaction() != ETerCombatReaction::PoiseBrokenSmall)
+	if (Combat && Combat->IsReacting() && !Combat->CanCancelReactionWithDash())
 	{
 		return false;
 	}
@@ -134,7 +134,7 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 	ActiveCombat = Character->GetPlayerCombatComponent();
 	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())
 	{
-		if (Combat->GetActiveReaction() == ETerCombatReaction::PoiseBrokenSmall)
+		if (Combat->CanCancelReactionWithDash())
 		{
 			Combat->FinishReaction();
 		}

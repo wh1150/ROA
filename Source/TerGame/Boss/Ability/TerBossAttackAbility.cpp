@@ -7,6 +7,7 @@
 #include "Boss/TerBossMovementSafety.h"
 #include "Boss/TerBossPatternSelectorComponent.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
+#include "Combat/Data/TerCombatReactionTypes.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
 #include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
@@ -479,11 +480,11 @@ void UBossAttackAbility::StartAttackMontage()
 	PlayPatternMontage(SelectAttackMontage(Angle), false);
 }
 
-void UBossAttackAbility::HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded)
+void UBossAttackAbility::HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded, FGameplayTag ReactionStageOverride)
 {
 	if (IsActive() && !bEndingAttack && AttackPhase != EBossAttackPhase::Recovery && Hit.GetActor())
 	{
-		OnAttackTraceHit(Hit, HitId, bCanBeGuarded);
+		OnAttackTraceHit(Hit, HitId, bCanBeGuarded, ReactionStageOverride);
 		// BP may cancel the attack while resolving contact.
 		if (!IsActive() || bEndingAttack) { return; }
 		const FGameplayAbilitySpec* Spec = GetCurrentAbilitySpec();
@@ -500,6 +501,7 @@ void UBossAttackAbility::HandleAttackTraceHit(const FHitResult& Hit, FName HitId
 			Params.bCanBeGuarded = bCanBeGuarded;
 			Params.FixedDamage = Pattern->Damage;
 			Params.PoiseDamage = Pattern->PoiseDamage;
+			Params.ReactionStage = TerCombatReactionStages::ResolveOverride(ReactionStageOverride, Pattern->ReactionStage);
 			FTerCombatHitDispatcher::Dispatch(Params);
 		}
 	}

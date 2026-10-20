@@ -485,8 +485,9 @@ void UTerGameplayAbility_Guard::EndGuardPushback()
 	}
 }
 
-void UTerGameplayAbility_Guard::HandleCombatReaction(const ETerCombatReaction Reaction, const FVector AttackDirection)
+void UTerGameplayAbility_Guard::HandleCombatReaction(const FTerCombatReactionResult Result, const FVector AttackDirection)
 {
+	const ETerCombatReaction Reaction = Result.Reaction;
 	if (Reaction == ETerCombatReaction::PerfectGuard)
 	{
 		bRecentPerfectGuard = true;
@@ -528,8 +529,9 @@ void UTerGameplayAbility_Guard::HandleCombatReaction(const ETerCombatReaction Re
 	}
 }
 
-void UTerGameplayAbility_Guard::HandleCombatReactionFinished(const ETerCombatReaction Reaction)
+void UTerGameplayAbility_Guard::HandleCombatReactionFinished(const FTerCombatReactionResult Result)
 {
+	const ETerCombatReaction Reaction = Result.Reaction;
 	if (bReleasePending && (Reaction == ETerCombatReaction::GuardHit
 		|| Reaction == ETerCombatReaction::PerfectGuard))
 	{

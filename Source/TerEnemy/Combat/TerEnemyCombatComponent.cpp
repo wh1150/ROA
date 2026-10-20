@@ -25,7 +25,7 @@ void UTerEnemyCombatComponent::HandleDamageResolved(const FTerGameplayEffectCont
 }
 
 // 플레이어의 약/강 공격에 따른 리액션 선택.
-ETerCombatReaction UTerEnemyCombatComponent::ResolveHitReaction(const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution) const
+FTerCombatReactionResult UTerEnemyCombatComponent::ResolveHitReaction(const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution) const
 {
 	const ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetOwner());
 	if (!Enemy) return ETerCombatReaction::None;
@@ -37,13 +37,13 @@ ETerCombatReaction UTerEnemyCombatComponent::ResolveHitReaction(const FTerCombat
 }
 
 // Enemy 무기 든 상태 / 들지 않은 상태
-UAnimMontage* UTerEnemyCombatComponent::ResolveReactionMontage(ETerCombatReaction Reaction, const FVector& AttackDirection) const
+UAnimMontage* UTerEnemyCombatComponent::ResolveReactionMontage(const FTerCombatReactionResult& Result, const FVector& AttackDirection) const
 {
 	ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetOwner());
-	const FTerCombatReactionMontages* Montages = ReactionMontages.Find(Reaction);
+	const FTerCombatReactionMontages* Montages = ReactionMontages.Find(Result.Reaction);
 	if (!Enemy->bDrawn)
 	{
-		Montages = DrawnFalseReactionMontageMap.Find(Reaction);
+		Montages = DrawnFalseReactionMontageMap.Find(Result.Reaction);
 	}
 	
 	return Montages->Resolve(Enemy, AttackDirection);

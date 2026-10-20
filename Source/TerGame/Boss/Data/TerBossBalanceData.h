@@ -52,6 +52,8 @@ struct TERGAME_API FBossPatternBalanceTableRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float Damage = 0.0f;
 	// 동일 패턴의 각 타격에 적용하는 강인도 피해다.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float PoiseDamage = 0.0f;
+	// Missing column preserves DA authoring; empty cell means the default Light stage.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(SheetOptional, Categories="Ter.Combat.Reaction")) FGameplayTag ReactionStage;
 	// 열이 없으면 연결된 GA의 수동 설정을 보존한다.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="-1", SheetOptional)) float TrackingTurnSpeed = -1.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", ClampMax="180", SheetOptional)) float TrackingMaxAngle = 60.0f;

@@ -467,8 +467,9 @@ void ATerWalkerCharacter::HandleAttackComboLink()
 	AIController->SendAIEvent(TerEnemyNativeGameplayTags::Enemy_NextAttackComboStart);
 }
 
-void ATerWalkerCharacter::HandleCombatReaction(ETerCombatReaction Reaction, FVector AttackDirection)
+void ATerWalkerCharacter::HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection)
 {
+	const ETerCombatReaction Reaction = Result.Reaction;
 	AIController->CancelCombatMovement();
 	if (Reaction == ETerCombatReaction::Death)
 	{
@@ -478,7 +479,7 @@ void ATerWalkerCharacter::HandleCombatReaction(ETerCombatReaction Reaction, FVec
 	AIController->SendAIEvent(TerEnemyNativeGameplayTags::Enemy_HitReactStarted);
 }
 
-void ATerWalkerCharacter::HandleCombatReactionFinished(ETerCombatReaction Reaction)
+void ATerWalkerCharacter::HandleCombatReactionFinished(FTerCombatReactionResult Result)
 {
 	AIController->SendAIEvent(TerEnemyNativeGameplayTags::Enemy_HitReactFinished);
 }

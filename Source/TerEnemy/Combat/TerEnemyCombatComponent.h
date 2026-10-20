@@ -14,8 +14,8 @@ public:
 
 protected:
 
-	virtual ETerCombatReaction ResolveHitReaction(const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution) const;
-	virtual UAnimMontage* ResolveReactionMontage(ETerCombatReaction Reaction, const FVector& AttackDirection) const;
+	virtual FTerCombatReactionResult ResolveHitReaction(const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution) const;
+	virtual UAnimMontage* ResolveReactionMontage(const FTerCombatReactionResult& Result, const FVector& AttackDirection) const;
 	
 private:
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Combat|Reaction")

@@ -123,7 +123,7 @@ public:
 
 	// 같은 접촉으로 피해/방어를 처리한다. bCanBeGuarded는 해당 공격 프로필의 허용값이다.
 	UFUNCTION(BlueprintImplementableEvent, Category="Boss|Combat")
-	void OnAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded);
+	void OnAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded, FGameplayTag ReactionStageOverride);
 
 	// 취소로 Window End Notify가 생략되어도 파생 BP에서 판정/추가 상태를 정리한다.
 	UFUNCTION(BlueprintImplementableEvent, Category="Boss")
@@ -149,7 +149,7 @@ private:
 	FTerHyperArmorHandle PatternHyperArmorHandle;
 
 	UFUNCTION()
-	void HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded);
+	void HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded, FGameplayTag ReactionStageOverride);
 
 	UFUNCTION()
 	void HandleAttackTraceWindow(bool bActive);

@@ -31,6 +31,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack", meta=(ClampMin="0"))
 	float PoiseDamageMultiplier = 0.0f;
 
+	/** Unspecified = Light. Explicit Reaction.None still damages Poise without a reaction. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Reaction", meta=(Categories="Ter.Combat.Reaction"))
+	FGameplayTag ReactionStage;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack")
 	TObjectPtr<UAnimMontage> Montage = nullptr;
 

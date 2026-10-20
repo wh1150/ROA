@@ -110,7 +110,7 @@ bool UAIAttackTraceComponent::GetTracePositions(const FActiveTracePart& Part, FV
 }
 
 bool UAIAttackTraceComponent::StartTrace(UAIAttackTraceData* InTraceData, UAnimNotifyState* Source,
-	FName HitId, const FVector& InBaseOffset, const FVector& InTipOffset)
+	FName HitId, const FVector& InBaseOffset, const FVector& InTipOffset, FGameplayTag InReactionStageOverride)
 {
 	UWorld* World = GetWorld();
 	if (!bAttackEnabled || bTracing || !World || !World->IsGameWorld() || !InTraceData ||
@@ -162,6 +162,7 @@ bool UAIAttackTraceComponent::StartTrace(UAIAttackTraceData* InTraceData, UAnimN
 	HitActors.Reset();
 	ActiveSource = Source;
 	ActiveHitId = HitId;
+	ActiveReactionStageOverride = InReactionStageOverride;
 	bTracing = true;
 	const uint32 CurrentRevision = ++TraceRevision;
 	OnTraceWindowChanged.Broadcast(true);
@@ -248,9 +249,10 @@ void UAIAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 	const uint32 CurrentRevision = TraceRevision;
 	const FName CurrentHitId = ActiveHitId;
 	const bool bCanBeGuarded = TraceData->bCanBeGuarded;
+	const FGameplayTag ReactionStageOverride = ActiveReactionStageOverride;
 	for (const FHitResult& Hit : NewHits)
 	{
-		OnTraceHit.Broadcast(Hit, CurrentHitId, bCanBeGuarded);
+		OnTraceHit.Broadcast(Hit, CurrentHitId, bCanBeGuarded, ReactionStageOverride);
 		if (TraceRevision != CurrentRevision)
 		{
 			break;
@@ -280,6 +282,7 @@ void UAIAttackTraceComponent::ResetTrace()
 	ActiveTraceMesh = nullptr;
 	TraceData = nullptr;
 	ActiveHitId = NAME_None;
+	ActiveReactionStageOverride = FGameplayTag();
 	BaseOffset = FVector::ZeroVector;
 	TipOffset = FVector::ZeroVector;
 	ActiveParts.Reset();

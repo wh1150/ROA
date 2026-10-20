@@ -851,6 +851,7 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 		Params.PoiseDamage *= Trace->GetDamageMultiplier();
 	}
 	Params.AttackType = AttackData->AttackType;
+	Params.ReactionStage = AttackData->ReactionStage;
 	const UTerWeaponPresentationComponent* Presentation = Avatar
 		? Avatar->FindComponentByClass<UTerWeaponPresentationComponent>() : nullptr;
 	const ATerPresentationActor* Weapon = Presentation ? Presentation->GetPresentedActor(ActiveEquipmentSlot) : nullptr;
@@ -912,6 +913,7 @@ void UTerGameplayAbility_Attack::HandleArmorTraceHit(const FHitResult& HitResult
 	Params.HitId = ActiveAttackTag.GetTagName();
 	Params.AttackDirection = Avatar ? Params.Target->GetActorLocation() - Avatar->GetActorLocation() : FVector::ZeroVector;
 	Params.bArmorOnly = true;
+	if (const UTerAttackMotionData* AttackData = ActiveAttackData.Get()) Params.ReactionStage = AttackData->ReactionStage;
 	Params.SwingTargetState = *State;
 	FTerCombatHitDispatcher::Dispatch(Params);
 }

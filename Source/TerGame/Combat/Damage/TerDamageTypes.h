@@ -76,7 +76,7 @@ struct TERGAME_API FTerDamageResolution
 	UPROPERTY(Transient)
 	bool bPoiseBroken = false;
 
-	/** How far Poise would have dropped below zero on a break; selects the Poise break reaction size. */
+	/** How far Poise would have dropped below zero on a break; retained as diagnostic data. */
 	UPROPERTY(Transient)
 	float PoiseBreakOverflow = 0.0f;
 

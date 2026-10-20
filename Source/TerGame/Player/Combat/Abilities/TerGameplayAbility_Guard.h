@@ -61,10 +61,10 @@ private:
 	void EndGuardPushback();
 
 	UFUNCTION()
-	void HandleCombatReaction(ETerCombatReaction Reaction, FVector AttackDirection);
+	void HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection);
 
 	UFUNCTION()
-	void HandleCombatReactionFinished(ETerCombatReaction Reaction);
+	void HandleCombatReactionFinished(FTerCombatReactionResult Result);
 
 	void HandleEndMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 

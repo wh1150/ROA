@@ -6,6 +6,7 @@
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "TerLogChannels.h"
@@ -52,17 +53,17 @@ void UTerPlayerCheatExtension::TerPlayerHeal()
 
 void UTerPlayerCheatExtension::TerPlayerHitSmall(const float DirectionDegrees)
 {
-	RequestReaction(ETerCombatReaction::PoiseBrokenSmall, DirectionDegrees);
+	RequestReaction({ ETerCombatReaction::PoiseBroken, TerCombatGameplayTags::Reaction_Light }, DirectionDegrees);
 }
 
 void UTerPlayerCheatExtension::TerPlayerHitMiddle(const float DirectionDegrees)
 {
-	RequestReaction(ETerCombatReaction::PoiseBrokenMiddle, DirectionDegrees);
+	RequestReaction({ ETerCombatReaction::PoiseBroken, TerCombatGameplayTags::Reaction_Medium }, DirectionDegrees);
 }
 
 void UTerPlayerCheatExtension::TerPlayerHitLarge(const float DirectionDegrees)
 {
-	RequestReaction(ETerCombatReaction::PoiseBrokenLarge, DirectionDegrees);
+	RequestReaction({ ETerCombatReaction::PoiseBroken, TerCombatGameplayTags::Reaction_Heavy }, DirectionDegrees);
 }
 
 void UTerPlayerCheatExtension::TerPlayerGuardBreak(const float DirectionDegrees)
@@ -83,7 +84,7 @@ UTerPlayerCombatComponent* UTerPlayerCheatExtension::GetPlayerCombat() const
 	return Combat;
 }
 
-void UTerPlayerCheatExtension::RequestReaction(const ETerCombatReaction Reaction, const float DirectionDegrees)
+void UTerPlayerCheatExtension::RequestReaction(const FTerCombatReactionResult& Result, const float DirectionDegrees)
 {
 #if !UE_BUILD_SHIPPING
 	UTerPlayerCombatComponent* Combat = GetPlayerCombat();
@@ -94,8 +95,8 @@ void UTerPlayerCheatExtension::RequestReaction(const ETerCombatReaction Reaction
 	// Combat montage selection uses the attack's travel direction, opposite the attacker's side.
 	const FVector Direction = -Combat->GetOwner()->GetActorForwardVector().RotateAngleAxis(
 		FMath::Fmod(DirectionDegrees, 360.0f), FVector::UpVector);
-	const bool bRequested = Combat->CheatRequestReaction(Reaction, Direction);
-	UE_LOG(LogTer, Log, TEXT("PLAYER CHEAT: %s %s (normal priority applies; a missing montage may finish immediately)."),
-		*UEnum::GetValueAsString(Reaction), bRequested ? TEXT("requested") : TEXT("rejected: priority, death, initialization or a synchronous callback"));
+	const bool bRequested = Combat->CheatRequestReaction(Result, Direction);
+	UE_LOG(LogTer, Log, TEXT("PLAYER CHEAT: %s [%s] %s (normal priority applies; a missing montage may finish immediately)."),
+		*UEnum::GetValueAsString(Result.Reaction), *Result.ReactionStage.ToString(), bRequested ? TEXT("requested") : TEXT("rejected: priority, death, initialization or a synchronous callback"));
 #endif
 }

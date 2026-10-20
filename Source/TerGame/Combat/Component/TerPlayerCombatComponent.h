@@ -26,7 +26,7 @@ public:
 	void EndDodgeInvulnerability();
 	bool IsDodgeInvulnerable() const;
 
-	/** Guard may interrupt only small and middle Poise reactions. */
+	/** Guard cancellation follows the requested stage rules. */
 	bool CanEnterGuard() const;
 	bool TryInterruptReactionForGuard();
 
@@ -34,7 +34,7 @@ public:
 	/** Pawn-local debug mode: 0 normal, 1 Health protection, 2 ignore incoming combat hits. */
 	bool SetCheatMode(int32 Mode);
 	int32 GetCheatMode() const { return CheatMode; }
-	bool CheatRequestReaction(ETerCombatReaction Reaction, const FVector& AttackDirection);
+	bool CheatRequestReaction(const FTerCombatReactionResult& Result, const FVector& AttackDirection);
 #endif
 
 protected:
@@ -84,7 +84,7 @@ private:
 #endif
 
 	UFUNCTION()
-	void HandleHitReactionSound(ETerCombatReaction Reaction, FVector AttackDirection);
+	void HandleHitReactionSound(FTerCombatReactionResult Result, FVector AttackDirection);
 
 	void PlayDefenseCameraEffect(FGameplayTag EffectTag, float PostProcessDuration = 0.0f);
 	void OpenDodgeInvulnerabilityWindow();

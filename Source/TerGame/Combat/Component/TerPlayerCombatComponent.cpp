@@ -56,20 +56,18 @@ bool UTerPlayerCombatComponent::SetCheatMode(const int32 Mode)
 }
 
 bool UTerPlayerCombatComponent::CheatRequestReaction(
-	const ETerCombatReaction Reaction, const FVector& AttackDirection)
+	const FTerCombatReactionResult& Result, const FVector& AttackDirection)
 {
+	const ETerCombatReaction Reaction = Result.Reaction;
 	if (!GetOwner() || !GetOwner()->HasAuthority() || !GetInitializedAbilitySystem() || IsDead()
-		|| (Reaction != ETerCombatReaction::PoiseBrokenSmall
-			&& Reaction != ETerCombatReaction::PoiseBrokenMiddle
-			&& Reaction != ETerCombatReaction::PoiseBrokenLarge
-			&& Reaction != ETerCombatReaction::GuardBroken))
+		|| (Reaction != ETerCombatReaction::PoiseBroken && Reaction != ETerCombatReaction::GuardBroken))
 	{
 		return false;
 	}
 
 	const bool bHadSoundBinding = OnReactionRequested.IsAlreadyBound(this, &ThisClass::HandleHitReactionSound);
 	OnReactionRequested.AddUniqueDynamic(this, &ThisClass::HandleHitReactionSound);
-	const bool bRequested = BeginReaction(Reaction, AttackDirection);
+	const bool bRequested = BeginReaction(Result, AttackDirection);
 	if (!bHadSoundBinding)
 	{
 		OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleHitReactionSound);
@@ -178,8 +176,9 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 	}
 }
 
-void UTerPlayerCombatComponent::HandleHitReactionSound(const ETerCombatReaction Reaction, const FVector AttackDirection)
+void UTerPlayerCombatComponent::HandleHitReactionSound(const FTerCombatReactionResult Result, const FVector AttackDirection)
 {
+	const ETerCombatReaction Reaction = Result.Reaction;
 	const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
 	UTerSoundSubsystem* Subsystem = UTerSoundSubsystem::Get(this);
 	if (!Character || !Character->SoundData || !Subsystem)
@@ -196,18 +195,13 @@ void UTerPlayerCombatComponent::HandleHitReactionSound(const ETerCombatReaction 
 			FRotator::ZeroRotator, Settings.Volume, Settings.GetRandomPitch());
 		return;
 	}
-	case ETerCombatReaction::PoiseBrokenSmall:
-		Sounds = &Character->SoundData->HitSmall;
-		break;
-	case ETerCombatReaction::PoiseBrokenMiddle:
-		Sounds = &Character->SoundData->HitMiddle;
-		break;
-	case ETerCombatReaction::PoiseBrokenLarge:
-		Sounds = &Character->SoundData->HitLarge;
+	case ETerCombatReaction::PoiseBroken:
+		Sounds = Character->SoundData->ResolveReactionHitSounds(Result.ReactionStage);
 		break;
 	default:
 		return;
 	}
+	if (!Sounds) return;
 	TArray<const FTerCharacterRandomSoundSettings*> Candidates;
 	for (const FTerCharacterRandomSoundSettings& Settings : *Sounds)
 	{
@@ -338,9 +332,9 @@ void UTerPlayerCombatComponent::CancelDodgeSlowMotion()
 
 bool UTerPlayerCombatComponent::CanEnterGuard() const
 {
+	const FTerCombatReactionStageDefinition* Definition = TerCombatReactionStages::FindDefinition(GetActiveReactionStage());
 	return !IsDead() && (GetActiveReaction() == ETerCombatReaction::None
-		|| GetActiveReaction() == ETerCombatReaction::PoiseBrokenSmall
-		|| GetActiveReaction() == ETerCombatReaction::PoiseBrokenMiddle);
+		|| (GetActiveReaction() == ETerCombatReaction::PoiseBroken && Definition && Definition->bCanCancelWithGuard));
 }
 
 bool UTerPlayerCombatComponent::TryInterruptReactionForGuard()

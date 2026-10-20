@@ -4,6 +4,7 @@
 #include "Engine/HitResult.h"
 #include "AI/Combat/TerAIAttackTraceData.h"
 #include "CollisionShape.h"
+#include "GameplayTagContainer.h"
 #include "TerAIAttackTraceComponent.generated.h"
 
 class UAIAttackTraceData;
@@ -12,8 +13,8 @@ class USceneComponent;
 class USkeletalMeshComponent;
 enum class EVisibilityBasedAnimTickOption : uint8;
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FAIAttackTraceHitDelegate, const FHitResult&, Hit,
-	FName, HitId, bool, bCanBeGuarded);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FAIAttackTraceHitDelegate, const FHitResult&, Hit,
+	FName, HitId, bool, bCanBeGuarded, FGameplayTag, ReactionStageOverride);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FAIAttackTraceWindowDelegate, bool, bActive);
 
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
@@ -36,7 +37,7 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category="AI|Attack Trace")
 	bool StartTrace(UAIAttackTraceData* InTraceData, UAnimNotifyState* Source, FName HitId,
-		const FVector& InBaseOffset, const FVector& InTipOffset);
+		const FVector& InBaseOffset, const FVector& InTipOffset, FGameplayTag InReactionStageOverride = FGameplayTag());
 
 	UFUNCTION(BlueprintCallable, Category="AI|Attack Trace")
 	void UpdateTrace(UAnimNotifyState* Source);
@@ -93,6 +94,7 @@ private:
 	TArray<FHitResult> SweepHits;
 	TSet<TWeakObjectPtr<AActor>> HitActors;
 	FName ActiveHitId;
+	FGameplayTag ActiveReactionStageOverride;
 	FVector BaseOffset = FVector::ZeroVector;
 	FVector TipOffset = FVector::ZeroVector;
 	uint32 TraceRevision = 0;

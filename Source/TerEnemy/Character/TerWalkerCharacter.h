@@ -5,6 +5,7 @@
 #include "AbilitySystemInterface.h"
 #include "ModularCharacter.h"
 #include "Combat/Damage/TerDamageable.h"
+#include "Combat/Component/TerCombatComponent.h"
 #include "Player/Component/TerLockOnTarget.h"
 #include "UI/TargetInfo/TerTargetInfoProvider.h"
 #include "TerWalkerCharacter.generated.h"
@@ -168,10 +169,10 @@ private:
 	float DodgeDistance = 200.f;
 	
 	UFUNCTION()
-	void HandleCombatReaction(ETerCombatReaction Reaction, FVector AttackDirection);
+	void HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection);
 
 	UFUNCTION()
-	void HandleCombatReactionFinished(ETerCombatReaction Reaction);
+	void HandleCombatReactionFinished(FTerCombatReactionResult Result);
 	
 	void InitAbilitySystemComponent();
 	

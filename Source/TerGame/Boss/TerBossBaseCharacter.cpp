@@ -231,9 +231,10 @@ void ABossBaseCharacter::OnAbilityEnded(const FAbilityEndedData& Data)
 }
 
 void ABossBaseCharacter::HandleCombatReaction(
-	const ETerCombatReaction Reaction,
+	const FTerCombatReactionResult Result,
 	const FVector AttackDirection)
 {
+	const ETerCombatReaction Reaction = Result.Reaction;
 	(void)AttackDirection;
 	if (Reaction == ETerCombatReaction::Death)
 	{
@@ -245,8 +246,9 @@ void ABossBaseCharacter::HandleCombatReaction(
 	}
 }
 
-void ABossBaseCharacter::HandleCombatReactionFinished(const ETerCombatReaction Reaction)
+void ABossBaseCharacter::HandleCombatReactionFinished(const FTerCombatReactionResult Result)
 {
+	const ETerCombatReaction Reaction = Result.Reaction;
 	if (UTerCombatComponent::IsStaggerReaction(Reaction))
 	{
 		ClearStaggerState();

@@ -1,6 +1,56 @@
 #include "Combat/Data/TerCombatReactionTypes.h"
 
+#include "Combat/TerCombatGameplayTags.h"
 #include "GameFramework/Actor.h"
+
+namespace TerCombatReactionTypesPrivate
+{
+	TConstArrayView<FTerCombatReactionStageDefinition> GetStageDefinitions()
+	{
+		using namespace TerCombatGameplayTags;
+		static const FTerCombatReactionStageDefinition Definitions[] =
+		{
+			{ Reaction_None, 0, false, false, false },
+			{ Reaction_Light, 1, true, true, false },
+			{ Reaction_Medium, 2, true, false, false },
+			{ Reaction_Heavy, 3, false, false, true },
+		};
+		return Definitions;
+	}
+}
+
+const FTerCombatReactionStageDefinition* TerCombatReactionStages::FindDefinition(const FGameplayTag Stage)
+{
+	for (const FTerCombatReactionStageDefinition& Definition : TerCombatReactionTypesPrivate::GetStageDefinitions())
+	{
+		if (Definition.Tag == Stage) return &Definition;
+	}
+	return nullptr;
+}
+
+FGameplayTag TerCombatReactionStages::NormalizeAttackStage(const FGameplayTag Stage)
+{
+	return FindDefinition(Stage) ? Stage : TerCombatGameplayTags::Reaction_Light.GetTag();
+}
+
+FGameplayTag TerCombatReactionStages::ResolveOverride(const FGameplayTag OverrideStage, const FGameplayTag DefaultStage)
+{
+	return FindDefinition(OverrideStage) ? OverrideStage : DefaultStage;
+}
+
+FGameplayTag TerCombatReactionStages::GetLowerStage(const FGameplayTag Stage)
+{
+	const FTerCombatReactionStageDefinition* Current = FindDefinition(Stage);
+	const FTerCombatReactionStageDefinition* Lower = nullptr;
+	if (Current)
+	{
+		for (const FTerCombatReactionStageDefinition& Definition : TerCombatReactionTypesPrivate::GetStageDefinitions())
+		{
+			if (Definition.Order < Current->Order && (!Lower || Definition.Order > Lower->Order)) Lower = &Definition;
+		}
+	}
+	return Lower ? Lower->Tag : FGameplayTag();
+}
 
 UAnimMontage* FTerCombatReactionMontages::Resolve(
 	const AActor* Target,

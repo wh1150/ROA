@@ -21,7 +21,7 @@ protected:
 	
 private:
 	UFUNCTION()
-	void HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded);
+	void HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded, FGameplayTag ReactionStageOverride);
 	
 	UFUNCTION()
 	void OnMontageCompleted();
