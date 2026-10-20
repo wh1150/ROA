@@ -168,6 +168,10 @@ void UTerTargetInfoWidget::NativeConstruct()
 void UTerTargetInfoWidget::NativeDestruct()
 {
     TextLines.Reset();
+    AvoidanceMeshCaches.Reset();
+    BoundsCachedPawn.Reset();
+    for (auto& Cache : BoundsProjectionCache) Cache.Reset();
+    BoundsProjectionFrame = MAX_uint64;
     ClearArmorWidgets();
     if (APlayerController* Player = ToggleInputPlayer.Get())
     {
@@ -524,6 +528,7 @@ void UTerTargetInfoWidget::RegisterAvoidanceActor(AActor* Actor)
 void UTerTargetInfoWidget::UnregisterAvoidanceActor(AActor* Actor)
 {
     AvoidanceActors.Remove(Actor);
+    AvoidanceMeshCaches.Remove(Actor);
 }
 
 void UTerTargetInfoWidget::RegisterAvoidanceWidget(UWidget* Widget)
@@ -545,6 +550,8 @@ void UTerTargetInfoWidget::UnregisterAvoidanceWidget(UWidget* Widget)
 void UTerTargetInfoWidget::ClearAvoidanceTargets()
 {
     AvoidanceActors.Reset();
+    AvoidanceMeshCaches.Reset();
+    BoundsCachedPawn.Reset();
     AvoidanceWidgets.Reset();
     ExtraAvoidanceBounds.Reset();
     ExtraActorAvoidanceBounds.Reset();
@@ -554,6 +561,9 @@ void UTerTargetInfoWidget::ClearAvoidanceTargets()
 
 void UTerTargetInfoWidget::UpdateDisplay(const FGeometry& Geometry, float DeltaTime)
 {
+    // 같은 프레임에 다시 갱신하더라도 새 카메라/대상의 투영은 이전 갱신과 섞지 않는다.
+    for (auto& Cache : BoundsProjectionCache) Cache.Reset();
+    BoundsProjectionFrame = MAX_uint64;
     UpdateScreenBounds(Geometry);
     UpdateMarker(DeltaTime);
     UpdateCornerScanMarker(Geometry);
@@ -573,7 +583,7 @@ void UTerTargetInfoWidget::CreateArmorWidgets(UTerTargetInfoViewModel* Target)
     {
         ArmorIndices.Add(Index);
     }
-    // 시작 순서는 한 번 섞고, 화면 배치 우선순위는 프레임마다 별도로 정렬한다.
+    // 무작위 시작 지연은 먼저 배정하고, 화면 배치 순서는 생성 완료 후 한 번 정렬한다.
     for (int32 Index = ArmorIndices.Num() - 1; Index > 0; --Index)
     {
         ArmorIndices.Swap(Index, FMath::RandRange(0, Index));
@@ -609,6 +619,10 @@ void UTerTargetInfoWidget::CreateArmorWidgets(UTerTargetInfoViewModel* Target)
         Widget->SetTargetInfoEnabled(false);
         ArmorWidgets.Add(Widget);
     }
+    ArmorWidgets.Sort([](const UTerTargetInfoWidget& A, const UTerTargetInfoWidget& B)
+    {
+        return A.ArmorIndex < B.ArmorIndex;
+    });
     bArmorWidgetsCreated = true;
 }
 
@@ -643,8 +657,10 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
     const bool bCanStartArmor = ScreenBounds.bIsValid
         && MarkerPhase >= ETerTargetMarkerPhase::Hold;
     if (bCanStartArmor) ArmorRevealElapsed += FMath::Max(0.0f, DeltaTime);
-    TArray<FBox2D> SignalLossPanels;
-    TArray<UTerTargetInfoWidget*> Ordered;
+    ArmorPanelScratch.Reset();
+    OrderedArmorScratch.Reset();
+    ArmorPanelScratch.Reserve(ArmorWidgets.Num() + 1);
+    OrderedArmorScratch.Reserve(ArmorWidgets.Num());
     for (UTerTargetInfoWidget* Widget : ArmorWidgets)
     {
         UTerArmorInfoWidget* Armor = Cast<UTerArmorInfoWidget>(Widget);
@@ -654,33 +670,27 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
             if (Widget->InfoPanel && Widget->InfoPanel->IsVisible())
             {
                 const FVector2D Min = Widget->GetInfoPanelPosition(Geometry);
-                SignalLossPanels.Add(FBox2D(Min, Min + Widget->InfoPanel->GetDesiredSize()));
+                ArmorPanelScratch.Add(FBox2D(Min, Min + Widget->InfoPanel->GetDesiredSize()));
             }
             continue;
         }
         Widget->UpdateScreenBounds(Geometry);
         if (Widget->ScreenBounds.bIsValid || Widget->ArmorDockPhase != EArmorDockPhase::Leader)
         {
-            Ordered.Add(Widget);
+            OrderedArmorScratch.Add(Widget);
         }
         else
         {
             Widget->SetTargetInfoEnabled(false);
         }
     }
-    Ordered.Sort([](const UTerTargetInfoWidget& A, const UTerTargetInfoWidget& B)
-    {
-        // 움직이는 메시의 높이 때문에 패널 회피 우선순위까지 바뀌지 않게 한다.
-        return A.ArmorIndex < B.ArmorIndex;
-    });
-    TArray<FBox2D> Panels = MoveTemp(SignalLossPanels);
     if (InfoPanel && InfoPanel->IsVisible())
     {
         const FVector2D Min = GetInfoPanelPosition(Geometry);
         // 실제 패널 영역만 예약해 반대편 장갑의 높이가 불필요하게 바뀌지 않게 한다.
-        Panels.Add(FBox2D(Min, Min + InfoPanel->GetDesiredSize()));
+        ArmorPanelScratch.Add(FBox2D(Min, Min + InfoPanel->GetDesiredSize()));
     }
-    for (UTerTargetInfoWidget* Widget : Ordered)
+    for (UTerTargetInfoWidget* Widget : OrderedArmorScratch)
     {
         if (!Widget->bTargetInfoEnabled
             && (!bCanStartArmor || ArmorRevealElapsed < Widget->ArmorStartDelay))
@@ -688,7 +698,7 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
             continue;
         }
         Widget->SetTargetInfoEnabled(true);
-        Widget->ExtraAvoidanceBounds.Append(Panels);
+        Widget->ExtraAvoidanceBounds.Append(ArmorPanelScratch);
         Widget->UpdateMarker(DeltaTime);
         Widget->UpdateCornerScanMarker(Geometry);
         Widget->UpdateInfoPlacement(Geometry, DeltaTime);
@@ -699,7 +709,7 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
         if (Widget->InfoPanel && Widget->InfoPanel->IsVisible())
         {
             const FVector2D Min = Widget->GetInfoPanelPosition(Geometry);
-            Panels.Add(FBox2D(Min, Min + Widget->InfoPanel->GetDesiredSize()));
+            ArmorPanelScratch.Add(FBox2D(Min, Min + Widget->InfoPanel->GetDesiredSize()));
         }
     }
 }
@@ -713,6 +723,8 @@ void UTerTargetInfoWidget::ClearArmorWidgets()
         Widget->RemoveFromParent();
     }
     ArmorWidgets.Reset();
+    OrderedArmorScratch.Reset();
+    ArmorPanelScratch.Reset();
     bArmorWidgetsCreated = false;
     ArmorRevealElapsed = 0.0f;
     NextArmorDockOrder = 0;
@@ -853,10 +865,27 @@ void UTerTargetInfoWidget::UpdateHealthDocking(const FGeometry& Geometry, float 
 FBox2D UTerTargetInfoWidget::ProjectWorldBounds(const FBox& Bounds,
     const FGeometry& Geometry, bool bAllowPartial) const
 {
+    if (const UTerTargetInfoWidget* Parent = ParentHUD.Get())
+    {
+        return Parent->ProjectWorldBounds(Bounds, Geometry, bAllowPartial);
+    }
     APlayerController* Player = GetOwningPlayer();
     if (!Player || !Bounds.IsValid) return FBox2D(ForceInit);
-    const FGeometry PlayerGeometry = UWidgetLayoutLibrary::GetPlayerScreenWidgetGeometry(Player);
-    const float Scale = FMath::Max(UWidgetLayoutLibrary::GetViewportScale(this), UE_SMALL_NUMBER);
+    if (BoundsProjectionFrame != GFrameCounter || BoundsProjectionPlayer != Player
+        || BoundsProjectionGeometry != Geometry)
+    {
+        for (auto& Cache : BoundsProjectionCache) Cache.Reset();
+        BoundsProjectionFrame = GFrameCounter;
+        BoundsProjectionPlayer = Player;
+        BoundsProjectionGeometry = Geometry;
+        BoundsPlayerGeometry = UWidgetLayoutLibrary::GetPlayerScreenWidgetGeometry(Player);
+        BoundsViewportScale = FMath::Max(UWidgetLayoutLibrary::GetViewportScale(this), UE_SMALL_NUMBER);
+    }
+    TMap<FBox, FBox2D>& Cache = BoundsProjectionCache[bAllowPartial ? 1 : 0];
+    if (const FBox2D* Cached = Cache.Find(Bounds))
+    {
+        return *Cached;
+    }
     FBox2D Projected(ForceInit);
     for (int32 Corner = 0; Corner < 8; ++Corner)
     {
@@ -867,13 +896,57 @@ FBox2D UTerTargetInfoWidget::ProjectWorldBounds(const FBox& Bounds,
         FVector2D Pixels;
         if (!Player->ProjectWorldLocationToScreen(Point, Pixels, true))
         {
-            if (!bAllowPartial) return FBox2D(ForceInit);
+            if (!bAllowPartial)
+            {
+                Projected.Init();
+                break;
+            }
             continue;
         }
-        const FVector2D Absolute = PlayerGeometry.LocalToAbsolute(Pixels / Scale);
+        const FVector2D Absolute = BoundsPlayerGeometry.LocalToAbsolute(Pixels / BoundsViewportScale);
         Projected += Geometry.AbsoluteToLocal(Absolute);
     }
+    Cache.Add(Bounds, Projected);
     return Projected;
+}
+
+FBox UTerTargetInfoWidget::GetVisibleActorBounds(AActor* Actor)
+{
+    FActorMeshCache* Cache = &AvoidanceMeshCaches.FindOrAdd(Actor);
+    const TSet<UActorComponent*>& Components = Actor->GetComponents();
+    bool bTopologyChanged = Cache->Components.Num() != Components.Num();
+    if (!bTopologyChanged)
+    {
+        for (const TWeakObjectPtr<UActorComponent>& Component : Cache->Components)
+        {
+            if (!Component.IsValid() || !Components.Contains(Component.Get()))
+            {
+                bTopologyChanged = true;
+                break;
+            }
+        }
+    }
+    if (bTopologyChanged)
+    {
+        Cache->Components.Reset(Components.Num());
+        Cache->Meshes.Reset();
+        for (UActorComponent* Component : Components)
+        {
+            Cache->Components.Add(Component);
+            if (UMeshComponent* Mesh = Cast<UMeshComponent>(Component)) Cache->Meshes.Add(Mesh);
+        }
+    }
+    FBox Bounds(ForceInit);
+    for (const TWeakObjectPtr<UMeshComponent>& Entry : Cache->Meshes)
+    {
+        UMeshComponent* Mesh = Entry.Get();
+        if (Mesh && Mesh->IsRegistered() && Mesh->IsVisible()
+            && !Mesh->bOwnerNoSee && !Mesh->bHiddenInGame)
+        {
+            Bounds += Mesh->Bounds.GetBox();
+        }
+    }
+    return Bounds;
 }
 
 void UTerTargetInfoWidget::UpdateScreenBounds(const FGeometry& Geometry)
@@ -935,21 +1008,20 @@ void UTerTargetInfoWidget::UpdatePlayerScreenBounds(const FGeometry& Geometry)
 {
     APlayerController* Player = GetOwningPlayer();
     if (!Player) return;
+    // Pawn 교체·대상 해제 시 이전 메시 참조와 배열을 남기지 않는다.
+    if (BoundsCachedPawn != Player->GetPawn())
+    {
+        if (!AvoidanceActors.Contains(BoundsCachedPawn)) AvoidanceMeshCaches.Remove(BoundsCachedPawn);
+        BoundsCachedPawn = Player->GetPawn();
+    }
+    for (auto Entry = AvoidanceMeshCaches.CreateIterator(); Entry; ++Entry)
+    {
+        if (!Entry.Key().IsValid()) Entry.RemoveCurrent();
+    }
     // 로컬 Pawn의 가시 메시를 회피하며 캡슐과 이펙트는 제외한다.
     if (APawn* Pawn = Player->GetPawn(); Pawn && !Pawn->IsHidden())
     {
-        FBox PawnBounds(ForceInit);
-        TArray<UMeshComponent*> Meshes;
-        Pawn->GetComponents(Meshes);
-        for (UMeshComponent* Mesh : Meshes)
-        {
-            if (Mesh->IsRegistered() && Mesh->IsVisible()
-                && !Mesh->bOwnerNoSee && !Mesh->bHiddenInGame)
-            {
-                PawnBounds += Mesh->Bounds.GetBox();
-            }
-        }
-        PlayerScreenBounds = ProjectWorldBounds(PawnBounds, Geometry, true);
+        PlayerScreenBounds = ProjectWorldBounds(GetVisibleActorBounds(Pawn), Geometry, true);
     }
 }
 
@@ -965,18 +1037,7 @@ void UTerTargetInfoWidget::UpdateExtraAvoidanceBounds(const FGeometry& Geometry)
         {
             continue;
         }
-        FBox ActorBounds(ForceInit);
-        TArray<UMeshComponent*> Meshes;
-        Actor->GetComponents(Meshes);
-        for (UMeshComponent* Mesh : Meshes)
-        {
-            if (Mesh->IsRegistered() && Mesh->IsVisible()
-                && !Mesh->bOwnerNoSee && !Mesh->bHiddenInGame)
-            {
-                ActorBounds += Mesh->Bounds.GetBox();
-            }
-        }
-        const FBox2D Bounds = ProjectWorldBounds(ActorBounds, Geometry, true);
+        const FBox2D Bounds = ProjectWorldBounds(GetVisibleActorBounds(Actor), Geometry, true);
         if (Bounds.bIsValid)
         {
             ExtraActorAvoidanceBounds.Add(Bounds);
@@ -1236,13 +1297,18 @@ void UTerTargetInfoWidget::UpdateInfoPlacement(const FGeometry& Geometry, float 
     const double InnerRatio = FMath::Clamp(ImmediateAvoidanceRatio, 0.0f, 1.0f);
     const double OuterRatio = FMath::Max(1.0f, DelayedAvoidanceRatio);
     const FBox2D TargetAvoidBounds = ScaledBounds(MonsterBounds, OuterRatio, Gap);
-    TArray<FBox2D> Obstacles = { TargetAvoidBounds };
+    TArray<FBox2D>& Obstacles = PlacementObstacleScratch;
+    Obstacles.Reset();
+    Obstacles.Reserve(2 + ExtraAvoidanceBounds.Num() + ExtraActorAvoidanceBounds.Num());
+    Obstacles.Add(TargetAvoidBounds);
     if (PlayerScreenBounds.bIsValid)
     {
         Obstacles.Add(ScaledBounds(PlayerScreenBounds, OuterRatio, PlayerGap));
     }
     // 기존 패널과 명시적으로 등록한 회피 대상은 대기 시간 없이 피한다.
-    TArray<FBox2D> ImmediateObstacles;
+    TArray<FBox2D>& ImmediateObstacles = ImmediateObstacleScratch;
+    ImmediateObstacles.Reset();
+    ImmediateObstacles.Reserve(Obstacles.Max());
     ImmediateObstacles.Add(ScaledBounds(MonsterBounds, InnerRatio, 0.0));
     if (PlayerScreenBounds.bIsValid)
     {
@@ -2174,16 +2240,26 @@ void UTerTargetInfoWidget::SetInfoText(UTextBlock* Text, const FText& FinalText,
         Line->RevealSeed = FMath::Rand();
         Text->SetRenderOpacity(0.0f);
     }
+    if (Line->Row != Row || Line->bMarkerText != bMarkerText)
+    {
+        Line->bGlyphAnimationComplete = false;
+    }
     Line->Row = Row;
     Line->bMarkerText = bMarkerText;
     if (Line->FinalText.EqualTo(FinalText)) return;
     Line->FinalText = FinalText;
     Line->OriginalGlyphs = SplitTextCharacters(FinalText.ToString());
     Line->RestoreProgress.Reset();
+    Line->bFinalTextApplied = false;
+    Line->bGlyphAnimationComplete = false;
     const float End = GetTextRowDelay(*Line) + GetTextRevealDuration(bMarkerText);
     const bool bStarted = bMarkerText ? bMarkerTextStarted : bTextRevealStarted;
     const float Elapsed = bMarkerText ? MarkerTextElapsed : TextRevealElapsed;
-    if (!bStarted || Elapsed >= End) Text->SetText(FinalText);
+    if (!bStarted || Elapsed >= End)
+    {
+        Text->SetText(FinalText);
+        Line->bFinalTextApplied = true;
+    }
 }
 
 FString UTerTargetInfoWidget::MakeScrambledText(const FString& Text, float Progress,
@@ -2283,20 +2359,29 @@ void UTerTargetInfoWidget::PrepareGlyphCache(FTerTargetTextLine& Line)
     Line.DisplayGlyphs = SplitTextCharacters(Display);
 }
 
+float UTerTargetInfoWidget::GetGlyphAnimationEndTime(bool bMarkerText) const
+{
+    const float AppearDuration = bMarkerText ? ScanInfoRowAppearDuration : TextAppearBlinkDuration;
+    const float AppearDelay = AppearDuration > 0.0f ? FMath::Max(0.0f, TextAppearGlyphDelay) : 0.0f;
+    return FMath::Max(AppearDuration + AppearDelay,
+        GetTextRevealDuration(bMarkerText) + FMath::Max(0.0f, TextCompleteBlinkDuration));
+}
+
 void UTerTargetInfoWidget::UpdateGlyphBlink(FTerTargetTextLine& Line, float Age)
 {
     const float RevealDuration = GetTextRevealDuration(Line.bMarkerText);
     const float AppearDuration = Line.bMarkerText
         ? ScanInfoRowAppearDuration : TextAppearBlinkDuration;
     const float AppearDelay = AppearDuration > 0.0f ? FMath::Max(0.0f, TextAppearGlyphDelay) : 0.0f;
-    const float End = FMath::Max(AppearDuration + AppearDelay,
-        RevealDuration + FMath::Max(0.0f, TextCompleteBlinkDuration));
+    const float End = GetGlyphAnimationEndTime(Line.bMarkerText);
     if (Age >= End)
     {
         Line.GlyphLayout.Reset();
         Line.GlyphAlphas.Reset();
+        Line.bGlyphAnimationComplete = true;
         return;
     }
+    Line.bGlyphAnimationComplete = false;
     PrepareGlyphCache(Line);
     const TArray<FString>& Original = Line.OriginalGlyphs;
     TArray<FString>& Shown = Line.DisplayGlyphs;
@@ -2343,7 +2428,8 @@ void UTerTargetInfoWidget::UpdateGlyphBlink(FTerTargetTextLine& Line, float Age)
             FTextBlockStyle());
     }
     if (!bNeedsGlyphPaint) Line.GlyphLayout.Reset();
-    Line.Widget->SetRenderOpacity(bNeedsGlyphPaint ? 0.0f : Line.PaintAlpha);
+    const float Alpha = bNeedsGlyphPaint ? 0.0f : Line.PaintAlpha;
+    if (Line.Widget->GetRenderOpacity() != Alpha) Line.Widget->SetRenderOpacity(Alpha);
 }
 
 int32 UTerTargetInfoWidget::PaintGlyphText(const FPaintArgs& Args, const FSlateRect& CullingRect,
@@ -2440,6 +2526,8 @@ void UTerTargetInfoWidget::ResetTextReveal()
         Line.GlyphLayout.Reset();
         Line.GlyphAlphas.Reset();
         Line.PaintAlpha = 0.0f;
+        Line.bFinalTextApplied = true;
+        Line.bGlyphAnimationComplete = false;
         Line.RevealSeed = FMath::Rand();
         if (!Line.Widget) continue;
         Line.Widget->SetText(Line.FinalText);
@@ -2477,7 +2565,8 @@ void UTerTargetInfoWidget::UpdateTextReveal(float DeltaTime)
         // 정보 생성 시계만 사용하여 HP 갱신이나 위치 이동이 점멸을 재시작하지 않게 한다.
         const float Progress = HealthAppearBlinkDuration > 0.0f
             ? FMath::Clamp(TextRevealElapsed / HealthAppearBlinkDuration, 0.0f, 1.0f) : 1.0f;
-        TargetHealthPanel->SetRenderOpacity(bInfoReady ? GetBlinkPulse(Progress) : 0.0f);
+        const float Alpha = bInfoReady ? GetBlinkPulse(Progress) : 0.0f;
+        if (TargetHealthPanel->GetRenderOpacity() != Alpha) TargetHealthPanel->SetRenderOpacity(Alpha);
     }
     const int32 InfoStep = FMath::FloorToInt(TextRevealElapsed / Interval);
     const int32 MarkerStep = FMath::FloorToInt(MarkerTextElapsed / Interval);
@@ -2494,16 +2583,33 @@ void UTerTargetInfoWidget::UpdateTextReveal(float DeltaTime)
             ? GetScanInfoRowDisappearAlpha(Line.Row, Line.RevealSeed) : 1.0f;
         const float Duration = GetTextRevealDuration(Line.bMarkerText);
         Line.PaintAlpha = Age >= 0.0f ? DisappearAlpha : 0.0f;
-        Line.Widget->SetRenderOpacity(Line.PaintAlpha);
-        if (Age < 0.0f) continue;
-        if (Duration <= 0.0f || Age >= Duration) Line.Widget->SetText(Line.FinalText);
+        if (Age < 0.0f)
+        {
+            if (Line.Widget->GetRenderOpacity() != 0.0f) Line.Widget->SetRenderOpacity(0.0f);
+            continue;
+        }
+        if (Duration <= 0.0f || Age >= Duration)
+        {
+            if (!Line.bFinalTextApplied)
+            {
+                Line.Widget->SetText(Line.FinalText);
+                Line.bFinalTextApplied = true;
+            }
+        }
         else if (Step != LastStep)
         {
             PrepareGlyphCache(Line);
             Line.Widget->SetText(FText::FromString(MakeScrambledText(
                 Line.OriginalGlyphs, Line.RestoreProgress, ScrambleGlyphs, Age / Duration)));
+            Line.bFinalTextApplied = false;
         }
-        UpdateGlyphBlink(Line, Age);
+        const float GlyphEnd = GetGlyphAnimationEndTime(Line.bMarkerText);
+        if (!Line.bGlyphAnimationComplete || Age < GlyphEnd) UpdateGlyphBlink(Line, Age);
+        if (Line.bGlyphAnimationComplete && Line.Widget->GetRenderOpacity() != Line.PaintAlpha)
+        {
+            // 글자 복원이 완료돼도 행별 소멸 점멸은 끝까지 반영한다.
+            Line.Widget->SetRenderOpacity(Line.PaintAlpha);
+        }
     }
     if (bInfoReady) LastTextShuffleStep = InfoStep;
     if (bMarkerReady) LastMarkerTextShuffleStep = MarkerStep;
@@ -2672,17 +2778,39 @@ void UTerTargetInfoWidget::UpdateLeader(const FGeometry& Geometry, float DeltaTi
         LeaderBounds += End;
         const FVector2D Margin((Thickness + 2.0f) / Scale);
         LeaderBounds = FBox2D(LeaderBounds.Min - Margin, LeaderBounds.Max + Margin);
-        const auto SetPoint = [&](FName Name, FVector2D Point)
-        {
-            Point = (Point - LeaderBounds.Min) * Scale;
-            LeaderMID->SetVectorParameterValue(Name, FLinearColor(Point.X, Point.Y, 0, 0));
-        };
-        const FVector2D Size = LeaderBounds.GetSize() * Scale;
-        LeaderMID->SetVectorParameterValue(TEXT("Size"), FLinearColor(Size.X, Size.Y, 0, 0));
-        // 색상은 머티리얼 값을 유지하고 위치·크기·연출 파라미터만 갱신한다.
-        LeaderMID->SetScalarParameterValue(TEXT("Thickness"), Thickness);
-        SetPoint(TEXT("StartPoint"), Start);
-        SetPoint(TEXT("BendPoint"), Elbow);
-        SetPoint(TEXT("EndPoint"), End);
+        WriteLeaderMaterialParameters(Start, Elbow, End, Scale, Thickness);
     }
+}
+
+int32 UTerTargetInfoWidget::WriteLeaderMaterialParameters(const FVector2D& Start,
+    const FVector2D& Bend, const FVector2D& End, float Scale, float Thickness)
+{
+    if (!LeaderMID) return 0;
+    static const FName VectorNames[] = {
+        TEXT("Size"), TEXT("StartPoint"), TEXT("BendPoint"), TEXT("EndPoint")};
+    static const FName ThicknessName(TEXT("Thickness"));
+    const FVector2D Points[] = {LeaderBounds.GetSize() * Scale,
+        (Start - LeaderBounds.Min) * Scale, (Bend - LeaderBounds.Min) * Scale,
+        (End - LeaderBounds.Min) * Scale};
+    const bool bInitialize = !LeaderMaterialOutput.bWritten || LeaderMaterialOutput.Material != LeaderMID;
+    int32 Writes = 0;
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Points); ++Index)
+    {
+        const FLinearColor Value(Points[Index].X, Points[Index].Y, 0, 0);
+        if (bInitialize || LeaderMaterialOutput.Vectors[Index] != Value)
+        {
+            LeaderMID->SetVectorParameterValue(VectorNames[Index], Value);
+            LeaderMaterialOutput.Vectors[Index] = Value;
+            ++Writes;
+        }
+    }
+    if (bInitialize || LeaderMaterialOutput.Thickness != Thickness)
+    {
+        LeaderMID->SetScalarParameterValue(ThicknessName, Thickness);
+        LeaderMaterialOutput.Thickness = Thickness;
+        ++Writes;
+    }
+    LeaderMaterialOutput.Material = LeaderMID;
+    LeaderMaterialOutput.bWritten = true;
+    return Writes;
 }

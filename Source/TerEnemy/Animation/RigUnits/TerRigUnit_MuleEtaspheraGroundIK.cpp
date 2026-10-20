@@ -79,25 +79,29 @@ FRigUnit_MuleEtaspheraGroundIK_Execute()
 	const double DeltaTime = ExecuteContext.GetDeltaTime();
 	for (int32 FootIndex = 0; FootIndex < MuleFootCount; ++FootIndex)
 	{
-		const FVector FootLocation = InputFeetTransforms[FootIndex].GetLocation();
-		const FVector TraceStart(FootLocation.X, FootLocation.Y, TraceStartZ);
-		const FVector TraceEnd(FootLocation.X, FootLocation.Y, TraceEndZ);
+		// With tracing disabled no probe runs; the offsets still blend back to zero below.
 		bool bHit = false;
 		FVector HitLocation = FVector::ZeroVector;
-		FVector HitNormal = FVector::UpVector;
-		FRigUnit_SphereTraceByTraceChannel::StaticExecute(
-			ExecuteContext,
-			TraceStart,
-			TraceEnd,
-			TraceChannel,
-			TraceRadius,
-			bHit,
-			HitLocation,
-			HitNormal,
-			TraceWorkData[FootIndex]);
+		if (bShouldDoIKTrace)
+		{
+			const FVector FootLocation = InputFeetTransforms[FootIndex].GetLocation();
+			const FVector TraceStart(FootLocation.X, FootLocation.Y, TraceStartZ);
+			const FVector TraceEnd(FootLocation.X, FootLocation.Y, TraceEndZ);
+			FVector HitNormal = FVector::UpVector;
+			FRigUnit_SphereTraceByTraceChannel::StaticExecute(
+				ExecuteContext,
+				TraceStart,
+				TraceEnd,
+				TraceChannel,
+				TraceRadius,
+				bHit,
+				HitLocation,
+				HitNormal,
+				TraceWorkData[FootIndex]);
+		}
 
 		HitCount += bHit ? 1 : 0;
-		const double DesiredOffset = bShouldDoIKTrace && bHit
+		const double DesiredOffset = bHit
 			? FMath::Clamp(HitLocation.Z, -MaxFootOffset, MaxFootOffset)
 			: 0.0;
 		SmoothedFootOffsets[FootIndex] = InterpOffset(

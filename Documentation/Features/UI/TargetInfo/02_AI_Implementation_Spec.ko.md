@@ -905,3 +905,34 @@ Ensure 후 RemoveCurrent로 정리되지만, 일반 dirty-only 저장만으로 �
 가정하면 안 된다. 자산 백업 후 재컴파일하고 save_asset(path, False)로 강제 저장했다.
 현재 NamedSlot 콘텐츠는 유지했으며 저장본 reload_packages 후 재컴파일로 재발 여부를 검사했다.
 백업 위치는 Saved/Backups/ArmorHUDGuid다. C++이나 위젯 계층은 변경하지 않았다.
+
+## 2026-10-20 반복 수집·텍스트·연결선 출력 캐시
+
+### 범위와 결정
+
+TerTargetInfoWidget의 UpdateArmorWidgets, 회피 bounds 수집/투영, UpdateTextReveal, UpdateLeader를 변경한다. BP 레이아웃, 데이터 발행, ViewModel, 셰이더, 월드 시간/정지 정책은 유지한다.
+
+### 수집과 배치
+
+- ArmorWidgets는 CreateArmorWidgets 완료 시 ArmorIndex로 정렬한다. 무작위 ArmorStartDelay 배정은 정렬 전에 끝낸다. RemoveAt은 정렬 순서를 보존한다.
+- OrderedArmorScratch/ArmorPanelScratch 및 PlacementObstacleScratch/ImmediateObstacleScratch를 Reset/Reserve하여 반복 프레임의 용량을 재사용한다. 사용하지 않는 아머는 기존 필터와 동일하게 제외하고 Signal Loss 패널을 먼저 예약한다.
+- FActorMeshCache는 액터·전체 소유 컴포넌트·메시를 약한 참조로 보관한다. 매번 Actor::GetComponents()의 기존 집합과 개수/멤버십을 비교하고 변경 시에만 메시 캐스팅/배열 수집을 수행한다. 같은 개수의 메시 교체도 잡는다. 검증 자체는 컴포넌트 수에 비례하며 완전히 O(1)로 바뀐 것은 아니다.
+- 각 메시의 등록/가시성/OwnerNoSee/HiddenInGame/bounds는 매번 읽어 애니메이션과 동적 메시를 보존한다. Pawn 교체·회피 해제·위젯 파괴 시 불필요한 목록을 제거한다.
+- ProjectWorldBounds는 부모 HUD에 위임한다. 프레임/Geometry/플레이어별 화면 변환 컨텍스트와 동일한 FBox/부분 투영 허용 여부의 결과를 공유한다. 매 UpdateDisplay 시작에 무효화하여 같은 프레임의 별도 갱신에 오래된 카메라 결과를 재사용하지 않는다. 카메라나 메시의 움직임 때문에 필요한 프레임별 투영은 유지한다.
+
+### 텍스트 완료
+
+- FTerTargetTextLine의 bFinalTextApplied는 최종 원문 반복 설정을 방지하고 bGlyphAnimationComplete는 끝난 glyph 처리/배열 정리를 중단한다.
+- 원문 변경·ResetTextReveal 시 상태를 무효화한다. 행/시계 소유 변경 또는 재생 시간 되감기는 현재 Age를 기준으로 다시 평가한다.
+- RenderOpacity는 실제 값이 바뀔 때만 설정한다. glyph 레이아웃이 활성인 동안 TextBlock을 숨기고, 완료 시 PaintAlpha로 복구한다. 완료된 글자라도 Scan Info 행별 소멸 알파는 계속 적용한다.
+
+### 연결선
+
+- FLeaderMaterialOutput은 MID 약한 참조·float 변환된 벡터 4개·두께를 보관한다. 고정 이름은 static FName 배열로 공유한다.
+- 최종 로컬 셰이더 입력의 정확한 값만 비교한다. 선 전체의 화면 평행이동은 LeaderBounds/Slate 브러시가 처리하므로 상대 좌표가 같으면 MID 재설정이 없다.
+- MID 교체 시 5개 입력을 초기화한다. 비공개 WriteLeaderMaterialParameters 반환값은 실제 setter 호출 수이며 GPU 업로드 횟수가 아니다.
+
+### 검증 범위
+
+TEST.UpdateCaches는 연결선 호출 수/평행이동/새 MID, 텍스트 완료/원문 변경/재시작/소멸, 메시 가시성/현재 bounds/동일 개수 교체를 검사한다. 기존 TargetInfo 테스트를 함께 실행한다. CPU/GPU ms 개선은 프로파일링 전에는 주장하지 않는다.
+- 최종 최적화 점검: 메시 캐시는 약한 액터 키 TMap, 투영 캐시는 부분 투영 허용 여부로 분리한 FBox 키 TMap을 사용한다. 대상 수가 늘어날 때 캐시 항목 자체를 반복 선형 검색하지 않는다.

@@ -166,26 +166,25 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 		ResetTrace();
 		return;
 	}
-	TArray<FVector> CurrentPoints;
-	CurrentPoints.SetNum(PreviousPoints.Num());
-	TArray<FHitResult> NewHits;
+	CurrentPointsBuffer.SetNum(PreviousPoints.Num());
+	TArray<FHitResult, TInlineAllocator<8>> NewHits;
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerAttackTrace), false, GetOwner());
 	QueryParams.AddIgnoredActor(WeaponMesh->GetOwner());
 	const FCollisionShape Shape = FCollisionShape::MakeSphere(TraceData->TraceRadius);
 #if !UE_BUILD_SHIPPING
 	TSet<TWeakObjectPtr<AActor>> DebugDuplicateActors;
 #endif
-	for (int32 Index = 0; Index < CurrentPoints.Num(); ++Index)
+	for (int32 Index = 0; Index < CurrentPointsBuffer.Num(); ++Index)
 	{
-		CurrentPoints[Index] = FMath::Lerp(Base, Tip, float(Index) / (CurrentPoints.Num() - 1));
+		CurrentPointsBuffer[Index] = FMath::Lerp(Base, Tip, float(Index) / (CurrentPointsBuffer.Num() - 1));
 		if (World->WorldType == EWorldType::EditorPreview)
 		{
 			continue;
 		}
-		TArray<FHitResult> Hits;
-		World->SweepMultiByProfile(Hits, PreviousPoints[Index], CurrentPoints[Index], FQuat::Identity,
+		SweepHits.Reset();
+		World->SweepMultiByProfile(SweepHits, PreviousPoints[Index], CurrentPointsBuffer[Index], FQuat::Identity,
 			TerAttackTraceComponentPrivate::PlayerAttackProfile, Shape, QueryParams);
-		for (const FHitResult& Hit : Hits)
+		for (const FHitResult& Hit : SweepHits)
 		{
 			AActor* Actor = Hit.GetActor();
 			if (IsValid(Actor) && !HitActors.Contains(Actor))
@@ -210,8 +209,8 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 #endif
 		}
 	}
-	DrawTraceDebug(Base, Tip, CurrentPoints);
-	PreviousPoints = MoveTemp(CurrentPoints);
+	DrawTraceDebug(Base, Tip, CurrentPointsBuffer);
+	Swap(PreviousPoints, CurrentPointsBuffer);
 	const uint32 CurrentRevision = TraceRevision;
 	for (const FHitResult& Hit : NewHits)
 	{
@@ -339,6 +338,8 @@ void UTerAttackTraceComponent::ResetTrace()
 	BaseOffset = FVector::ZeroVector;
 	TipOffset = FVector::ZeroVector;
 	PreviousPoints.Reset();
+	CurrentPointsBuffer.Reset();
+	SweepHits.Reset();
 	HitActors.Reset();
 	++TraceRevision;
 	if (bWasTracing)

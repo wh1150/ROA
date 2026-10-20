@@ -6,6 +6,64 @@
 #include "Units/Highlevel/RigUnit_HighlevelBase.h"
 #include "TerRigUnit_MuleChainDynamics.generated.h"
 
+class URigHierarchy;
+
+/**
+ * Bone chain topology and rest data cached across rig evaluations. Rebuilt only when the hierarchy
+ * topology version, the chain inputs, or a chain bone's initial transform change (e.g. a construction
+ * event moving a bone), so evaluation does not walk parents or re-derive rest lengths and aim axes
+ * every frame.
+ */
+USTRUCT()
+struct TERENEMY_API FMuleChainCache
+{
+	GENERATED_BODY()
+
+	/** Rebuilds when stale; returns true when the chain (and optional tip space) exists. */
+	bool Update(const URigHierarchy* Hierarchy, FName StartBone, FName EndBone, const FVector& TipRestPosition, FName TipSpace);
+
+	/** Hierarchy element indices from the start bone to the end bone. */
+	UPROPERTY()
+	TArray<int32> BoneIndices;
+
+	/** Rest distance from each bone's head to the next head (or the tip for the last bone). */
+	UPROPERTY()
+	TArray<double> RestLengths;
+
+	/** Each bone's rest direction toward its child (or the tip), in the bone's local space. */
+	UPROPERTY()
+	TArray<FVector> AimAxes;
+
+	/** Initial global transform of each chain bone the rest data was derived from. */
+	UPROPERTY()
+	TArray<FTransform> InitialTransforms;
+
+	/** Element index of the tip space bone, or INDEX_NONE when none was asked for or found. */
+	UPROPERTY()
+	int32 TipSpaceIndex = INDEX_NONE;
+
+	UPROPERTY()
+	bool bValid = false;
+
+	UPROPERTY()
+	bool bBuilt = false;
+
+	UPROPERTY()
+	int32 TopologyVersion = 0;
+
+	UPROPERTY()
+	FName CachedStartBone;
+
+	UPROPERTY()
+	FName CachedEndBone;
+
+	UPROPERTY()
+	FName CachedTipSpace;
+
+	UPROPERTY()
+	FVector CachedTipRestPosition = FVector::ZeroVector;
+};
+
 /**
  * Inertial secondary motion for a MULE bone chain (head spring, cables).
  *
@@ -76,7 +134,8 @@ struct TERENEMY_API FRigUnit_MuleChainDynamics : public FRigUnit_HighlevelBaseMu
 	UPROPERTY(meta = (Input, ClampMin = "1.0"))
 	double MaxStretch;
 
-	/** Blend between the incoming pose (0) and the simulation (1). */
+	/** Blend between the incoming pose (0) and the simulation (1). At 0 the node sleeps (no simulation,
+	 * bones untouched) and restarts from the incoming pose when raised again, so ramping up does not pop. */
 	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
 	double Alpha;
 
@@ -104,6 +163,19 @@ struct TERENEMY_API FRigUnit_MuleChainDynamics : public FRigUnit_HighlevelBaseMu
 
 	UPROPERTY()
 	TArray<FVector> PreviousTargets;
+
+	UPROPERTY()
+	FMuleChainCache ChainCache;
+
+	/** Scratch buffers reused across evaluations. */
+	UPROPERTY()
+	TArray<FVector> Targets;
+
+	UPROPERTY()
+	TArray<FVector> StepTargets;
+
+	UPROPERTY()
+	TArray<FVector> FinalPoints;
 };
 
 /**
@@ -165,7 +237,8 @@ struct TERENEMY_API FRigUnit_MuleSpringBend : public FRigUnit_HighlevelBaseMutab
 	UPROPERTY(meta = (Input, ClampMin = "1.0"))
 	double MaxStretch;
 
-	/** Blend between the incoming pose (0) and the simulation (1). */
+	/** Blend between the incoming pose (0) and the simulation (1). At 0 the node sleeps (no simulation,
+	 * bones untouched) and restarts from the incoming pose when raised again, so ramping up does not pop. */
 	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
 	double Alpha;
 
@@ -200,4 +273,27 @@ struct TERENEMY_API FRigUnit_MuleSpringBend : public FRigUnit_HighlevelBaseMutab
 
 	UPROPERTY()
 	bool bInitialized;
+
+	/** Last frame's arch bend scale, the starting guess for this frame's search. */
+	UPROPERTY()
+	double PreviousScale;
+
+	UPROPERTY()
+	FMuleChainCache ChainCache;
+
+	/** Scratch buffers reused across evaluations. */
+	UPROPERTY()
+	TArray<FVector> Anim;
+
+	UPROPERTY()
+	TArray<FVector> Directions;
+
+	UPROPERTY()
+	TArray<double> Lengths;
+
+	UPROPERTY()
+	TArray<double> CumulativeBend;
+
+	UPROPERTY()
+	TArray<FVector> Shape;
 };
