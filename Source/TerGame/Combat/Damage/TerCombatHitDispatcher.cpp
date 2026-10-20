@@ -30,7 +30,11 @@ bool FTerCombatHitDispatcher::Dispatch(const FTerCombatHitDispatchParams& Params
 	const float PoiseDamage = TerCombatHitDispatcherPrivate::GetNonNegativeFinite(Params.PoiseDamage);
 	const bool bHasDamage = FixedDamage > 0.0f || AttackPowerMultiplier > 0.0f;
 	const bool bHasPoiseDamage = PoiseDamage > 0.0f;
-	if (!bHasDamage && !bHasPoiseDamage)
+	if (Params.bArmorOnly && (!Params.SwingTargetState.IsValid() || !Params.SwingTargetState->bHasArmorDamage))
+	{
+		return false;
+	}
+	if (!Params.bArmorOnly && !bHasDamage && !bHasPoiseDamage)
 	{
 		return false;
 	}
@@ -51,6 +55,13 @@ bool FTerCombatHitDispatcher::Dispatch(const FTerCombatHitDispatchParams& Params
 	CombatEffectContext->SetCombatHitData(CombatHitData);
 
 	FTerCombatHitRequest Request;
+	Request.SwingTargetState = Params.SwingTargetState;
+	if (Params.bArmorOnly)
+	{
+		Request.bArmorOnly = true;
+		Request.ArmorHitContext = EffectContext;
+		return Damageable->ReceiveCombatHit(Request);
+	}
 	if (bHasDamage)
 	{
 		Request.DamageSpec = SourceAbilitySystem->MakeOutgoingSpec(UTerGE_Damage::StaticClass(), 1.0f, EffectContext);

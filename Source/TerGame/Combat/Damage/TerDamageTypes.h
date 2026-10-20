@@ -16,6 +16,14 @@ enum class ETerDamageDefenseResult : uint8
 	Dodged
 };
 
+/** GA-owned state for one target in one trace interval; shared only by synchronous requests. */
+struct TERGAME_API FTerCombatSwingTargetState
+{
+	float ArmorDamage = 0.0f;
+	bool bHasArmorDamage = false;
+	TSet<FName> AppliedArmorEntries;
+};
+
 /**
  * Synchronous, non-persistent specs that make up one confirmed combat hit.
  * Each spec carries the shared FTerGameplayEffectContext and its combat-hit payload.
@@ -24,6 +32,11 @@ USTRUCT()
 struct TERGAME_API FTerCombatHitRequest
 {
 	GENERATED_BODY()
+
+	// Native, synchronous routing state; never serialized or applied as an HP/Poise effect.
+	bool bArmorOnly = false;
+	FGameplayEffectContextHandle ArmorHitContext;
+	TSharedPtr<FTerCombatSwingTargetState> SwingTargetState;
 
 	UPROPERTY(Transient)
 	FGameplayEffectSpecHandle DamageSpec;

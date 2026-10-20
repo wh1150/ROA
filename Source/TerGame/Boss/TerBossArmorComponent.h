@@ -92,9 +92,12 @@ class TERGAME_API UBossArmorComponent : public UActorComponent
 public:
 	UBossArmorComponent();
 
+	/** Optional interval-owned entry set deduplicates consumption; armor-only contacts exclude globals. */
 	FBossArmorHitResult ResolveArmorHit(
 		const UActorComponent* HitComponent,
-		float RawDamage);
+		float RawDamage,
+		TSet<FName>* AppliedEntries = nullptr,
+		bool bIncludeGlobalArmor = true);
 
 	UFUNCTION(BlueprintCallable, Category="Combat|Armor")
 	bool InitArmorEntry(FName EntryId);

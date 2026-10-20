@@ -280,7 +280,9 @@ void UBossArmorComponent::RebuildHurtBoxLookup()
 
 FBossArmorHitResult UBossArmorComponent::ResolveArmorHit(
 	const UActorComponent* HitComponent,
-	const float RawDamage)
+	const float RawDamage,
+	TSet<FName>* AppliedEntries,
+	const bool bIncludeGlobalArmor)
 {
 	if (RuntimeStates.Num() != ArmorEntries.Num())
 	{
@@ -303,7 +305,7 @@ FBossArmorHitResult UBossArmorComponent::ResolveArmorHit(
 
 	for (int32 EntryIndex = 0; EntryIndex < ArmorEntries.Num(); ++EntryIndex)
 	{
-		if (RuntimeStates[EntryIndex].bValid && ArmorEntries[EntryIndex].HurtBoxes.IsEmpty())
+		if (bIncludeGlobalArmor && RuntimeStates[EntryIndex].bValid && ArmorEntries[EntryIndex].HurtBoxes.IsEmpty())
 		{
 			AppliedEntryIndices.Add(EntryIndex);
 		}
@@ -321,6 +323,15 @@ FBossArmorHitResult UBossArmorComponent::ResolveArmorHit(
 	for (const int32 EntryIndex : AppliedEntryIndices)
 	{
 		const float PreviousArmor = GetArmorAtIndex(EntryIndex);
+		if (AppliedEntries)
+		{
+			const FName EntryId = ArmorEntries[EntryIndex].EntryId;
+			if (AppliedEntries->Contains(EntryId))
+			{
+				continue;
+			}
+			AppliedEntries->Add(EntryId);
+		}
 		const bool bHadArmor = PreviousArmor > 0.0f;
 		BreakArmorAtIndex(EntryIndex, ArmorDamage);
 		if (GetArmorAtIndex(EntryIndex) != PreviousArmor)

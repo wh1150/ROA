@@ -23,6 +23,9 @@ protected:
 	float GuardPoiseDamageMultiplier = 0.5f;
 
 private:
+	virtual bool ResolveArmorOnlyHit(const FTerCombatHitRequest& Request,
+		const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& CombatHitData) override;
+
 	virtual bool ResolveCombatHit(
 		const FTerCombatHitRequest& Request,
 		const FTerGameplayEffectContext& EffectContext,

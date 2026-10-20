@@ -177,6 +177,9 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	{
 		ActiveTrace = Trace;
 		Trace->OnTraceHit.AddUniqueDynamic(this, &ThisClass::HandleAttackTraceHit);
+		Trace->OnArmorTraceHit.AddUniqueDynamic(this, &ThisClass::HandleArmorTraceHit);
+		Trace->OnTraceStarted.AddUObject(this, &ThisClass::HandleAttackTraceStarted);
+		Trace->OnTraceEnded.AddUObject(this, &ThisClass::ResetAttackTraceHits);
 	}
 #if !UE_BUILD_SHIPPING
 	if (UTerAttackTraceComponent* Trace = Avatar->FindComponentByClass<UTerAttackTraceComponent>())
@@ -656,9 +659,13 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 	if (UTerAttackTraceComponent* Trace = ActiveTrace.Get())
 	{
 		Trace->OnTraceHit.RemoveDynamic(this, &ThisClass::HandleAttackTraceHit);
+		Trace->OnArmorTraceHit.RemoveDynamic(this, &ThisClass::HandleArmorTraceHit);
+		Trace->OnTraceStarted.RemoveAll(this);
+		Trace->OnTraceEnded.RemoveAll(this);
 		Trace->EndTrace();
 	}
 	ActiveTrace.Reset();
+	ResetAttackTraceHits();
 	ActiveAttackTag = FGameplayTag();
 	ActiveHitValues = FTerAttackHitValues();
 	UTerComboComponent* Combo = ActiveCombo.Get();
@@ -748,6 +755,8 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 	FTerCombatHitDispatchParams Params;
 	Params.SourceAbilitySystem = GetAbilitySystemComponentFromActorInfo();
 	Params.Target = HitResult.GetActor();
+	Params.SwingTargetState = MakeShared<FTerCombatSwingTargetState>();
+	SwingTargetStates.Add(Params.Target, Params.SwingTargetState);
 	Params.HitResult = HitResult;
 	Params.HitId = ActiveAttackTag.GetTagName();
 	Params.AttackDirection = Avatar ? HitResult.GetActor()->GetActorLocation() - Avatar->GetActorLocation() : FVector::ZeroVector;
@@ -790,6 +799,39 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 	{
 		AttackSound->PlayHitSound(HitResult.ImpactPoint);
 	}
+}
+
+void UTerGameplayAbility_Attack::HandleAttackTraceStarted(const FVector& Base, const FVector& Tip)
+{
+	ResetAttackTraceHits();
+}
+
+void UTerGameplayAbility_Attack::ResetAttackTraceHits()
+{
+	SwingTargetStates.Reset();
+}
+
+void UTerGameplayAbility_Attack::HandleArmorTraceHit(const FHitResult& HitResult)
+{
+	if (!IsActive() || !HitResult.GetActor())
+	{
+		return;
+	}
+	const TSharedPtr<FTerCombatSwingTargetState>* State = SwingTargetStates.Find(HitResult.GetActor());
+	if (!State || !State->IsValid() || !(*State)->bHasArmorDamage)
+	{
+		return;
+	}
+	AActor* Avatar = GetAvatarActorFromActorInfo();
+	FTerCombatHitDispatchParams Params;
+	Params.SourceAbilitySystem = GetAbilitySystemComponentFromActorInfo();
+	Params.Target = HitResult.GetActor();
+	Params.HitResult = HitResult;
+	Params.HitId = ActiveAttackTag.GetTagName();
+	Params.AttackDirection = Avatar ? Params.Target->GetActorLocation() - Avatar->GetActorLocation() : FVector::ZeroVector;
+	Params.bArmorOnly = true;
+	Params.SwingTargetState = *State;
+	FTerCombatHitDispatcher::Dispatch(Params);
 }
 
 void UTerGameplayAbility_Attack::OnTransitionReady()

@@ -1,6 +1,7 @@
 #include "TerAttackTraceComponent.h"
 
 #include "Animation/AnimNotifies/AnimNotifyState.h"
+#include "AI/Combat/TerAIHurtboxComponent.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Combat/Component/TerAttackSoundComponent.h"
@@ -123,7 +124,7 @@ bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAni
 	{
 		PreviousPoints[Index] = FMath::Lerp(Base, Tip, float(Index) / (PreviousPoints.Num() - 1));
 	}
-	HitActors.Reset();
+	HitComponents.Reset();
 	ActiveSource = Source;
 	DamageMultiplier = FMath::IsFinite(InDamageMultiplier) ? FMath::Max(0.0f, InDamageMultiplier) : 1.0f;
 	if (UTerPoiseComponent* Poise = GetOwner()->FindComponentByClass<UTerPoiseComponent>())
@@ -168,7 +169,7 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 	}
 	TArray<FVector> CurrentPoints;
 	CurrentPoints.SetNum(PreviousPoints.Num());
-	TArray<FHitResult> NewHits;
+	TArray<TPair<FHitResult, bool>> NewHits;
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerAttackTrace), false, GetOwner());
 	QueryParams.AddIgnoredActor(WeaponMesh->GetOwner());
 	const FCollisionShape Shape = FCollisionShape::MakeSphere(TraceData->TraceRadius);
@@ -188,10 +189,18 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 		for (const FHitResult& Hit : Hits)
 		{
 			AActor* Actor = Hit.GetActor();
-			if (IsValid(Actor) && !HitActors.Contains(Actor))
+			if (IsValid(Actor) && !HitComponents.Contains(Actor))
 			{
-				HitActors.Add(Actor);
-				NewHits.Add(Hit);
+				HitComponents.Add(Actor).Add(Hit.GetComponent());
+				NewHits.Emplace(Hit, false);
+			}
+			else if (IsValid(Actor) && !HitComponents.FindChecked(Actor).Contains(Hit.GetComponent()))
+			{
+				HitComponents.FindChecked(Actor).Add(Hit.GetComponent());
+				if (Cast<UAIHurtboxComponent>(Hit.GetComponent()))
+				{
+					NewHits.Emplace(Hit, true);
+				}
 			}
 #if !UE_BUILD_SHIPPING
 			else if (IsValid(Actor) && !DebugDuplicateActors.Contains(Actor))
@@ -213,8 +222,18 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 	DrawTraceDebug(Base, Tip, CurrentPoints);
 	PreviousPoints = MoveTemp(CurrentPoints);
 	const uint32 CurrentRevision = TraceRevision;
-	for (const FHitResult& Hit : NewHits)
+	for (const TPair<FHitResult, bool>& Contact : NewHits)
 	{
+		const FHitResult& Hit = Contact.Key;
+		if (Contact.Value)
+		{
+			OnArmorTraceHit.Broadcast(Hit);
+			if (TraceRevision != CurrentRevision)
+			{
+				break;
+			}
+			continue;
+		}
 #if !UE_BUILD_SHIPPING
 		++DebugHitCount;
 		const FString ActorName = GetNameSafe(Hit.GetActor());
@@ -339,7 +358,7 @@ void UTerAttackTraceComponent::ResetTrace()
 	BaseOffset = FVector::ZeroVector;
 	TipOffset = FVector::ZeroVector;
 	PreviousPoints.Reset();
-	HitActors.Reset();
+	HitComponents.Reset();
 	++TraceRevision;
 	if (bWasTracing)
 	{

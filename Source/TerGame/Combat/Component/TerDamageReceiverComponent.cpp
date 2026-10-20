@@ -75,6 +75,15 @@ bool UTerDamageReceiverComponent::ReceiveCombatHit(const FTerCombatHitRequest& R
 		return false;
 	}
 
+	if (Request.bArmorOnly)
+	{
+		const FTerGameplayEffectContext* Context = FTerGameplayEffectContext::Extract(Request.ArmorHitContext);
+		const FTerCombatHitData* HitData = Context ? Context->GetCombatHitData() : nullptr;
+		return Context && HitData && Request.SwingTargetState.IsValid()
+			&& Request.SwingTargetState->bHasArmorDamage
+			&& ResolveArmorOnlyHit(Request, *Context, *HitData);
+	}
+
 	const bool bHasDamageSpec = Request.DamageSpec.IsValid()
 		&& Request.DamageSpec.Data->Def
 		&& Request.DamageSpec.Data->Def->IsA<UTerGE_Damage>();

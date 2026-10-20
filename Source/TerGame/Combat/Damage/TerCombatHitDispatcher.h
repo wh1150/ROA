@@ -5,6 +5,7 @@
 #include "Player/Combat/Data/TerAttackTypes.h"
 
 class UAbilitySystemComponent;
+struct FTerCombatSwingTargetState;
 
 /** Inputs authored by one attack contact before target-side combat resolution. */
 struct TERGAME_API FTerCombatHitDispatchParams
@@ -15,6 +16,8 @@ struct TERGAME_API FTerCombatHitDispatchParams
 	FName HitId = NAME_None;
 	FVector AttackDirection = FVector::ZeroVector;
 	bool bCanBeGuarded = false;
+	bool bArmorOnly = false;
+	TSharedPtr<FTerCombatSwingTargetState> SwingTargetState;
 	float FixedDamage = 0.0f;
 	float AttackPowerMultiplier = 0.0f;
 	float PoiseDamage = 0.0f;

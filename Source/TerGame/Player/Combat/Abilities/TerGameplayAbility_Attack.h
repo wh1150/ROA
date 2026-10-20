@@ -4,6 +4,7 @@
 #include "Engine/HitResult.h"
 #include "Animation/AnimEnums.h"
 #include "Combat/Component/TerPoiseComponent.h"
+#include "Combat/Damage/TerDamageTypes.h"
 #include "Engine/TimerHandle.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
@@ -62,6 +63,11 @@ private:
 	UFUNCTION()
 	void HandleAttackTraceHit(const FHitResult& HitResult);
 
+	UFUNCTION()
+	void HandleArmorTraceHit(const FHitResult& HitResult);
+	void HandleAttackTraceStarted(const FVector& Base, const FVector& Tip);
+	void ResetAttackTraceHits();
+
 	void OnTransitionReady();
 	void OnCanMove();
 	void CheckMontageEnd();
@@ -92,6 +98,7 @@ private:
 
 	TWeakObjectPtr<UTerComboComponent> ActiveCombo;
 	TWeakObjectPtr<UTerAttackTraceComponent> ActiveTrace;
+	TMap<TWeakObjectPtr<AActor>, TSharedPtr<FTerCombatSwingTargetState>> SwingTargetStates;
 	TWeakObjectPtr<UTerPoiseComponent> ActivePoise;
 	FTerHyperArmorHandle PoiseHandle;
 	TWeakObjectPtr<const UTerAttackMotionData> ActiveAttackData;

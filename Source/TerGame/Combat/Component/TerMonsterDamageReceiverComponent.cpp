@@ -2,6 +2,7 @@
 
 #include "AbilitySystem/TerCharacterAttributeSet.h"
 #include "AbilitySystemComponent.h"
+#include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Boss/TerBossArmorComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
@@ -59,6 +60,11 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 		FinalDamage *= FMath::Clamp(GuardDamageMultiplier, 0.0f, 1.0f);
 	}
 
+	if (Request.SwingTargetState.IsValid())
+	{
+		Request.SwingTargetState->ArmorDamage = FinalDamage;
+		Request.SwingTargetState->bHasArmorDamage = true;
+	}
 	UBossArmorComponent* MonsterArmor = MonsterArmorComponent.Get();
 	bool bHadApplicableArmor = false;
 	if (MonsterArmor)
@@ -69,7 +75,8 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 		const FHitResult* HitResult = EffectContext.GetHitResult();
 		const FBossArmorHitResult ArmorResult = MonsterArmor->ResolveArmorHit(
 			HitResult ? HitResult->GetComponent() : nullptr,
-			UTerGE_ArmorDamage::GetDamage(ArmorDamageSpec));
+			UTerGE_ArmorDamage::GetDamage(ArmorDamageSpec),
+			Request.SwingTargetState.IsValid() ? &Request.SwingTargetState->AppliedArmorEntries : nullptr);
 		FinalDamage = ArmorResult.Damage;
 		bHadApplicableArmor = ArmorResult.bHadApplicableArmor;
 		Resolution.bArmorDepleted = ArmorResult.bAnyEntryDepleted;
@@ -102,6 +109,35 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 
 	Resolution.bKilled = AbilitySystem->GetNumericAttribute(
 		UTerCharacterAttributeSet::GetHealthAttribute()) <= 0.0f;
+	NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
+	return true;
+}
+
+bool UTerMonsterDamageReceiverComponent::ResolveArmorOnlyHit(
+	const FTerCombatHitRequest& Request,
+	const FTerGameplayEffectContext& EffectContext,
+	const FTerCombatHitData& CombatHitData)
+{
+	UBossArmorComponent* Armor = MonsterArmorComponent.Get();
+	const FHitResult* Hit = EffectContext.GetHitResult();
+	if (!Armor || !Hit || !Cast<UAIHurtboxComponent>(Hit->GetComponent())
+		|| Hit->GetComponent()->GetOwner() != GetOwner())
+	{
+		return false;
+	}
+	const FGameplayEffectSpec ArmorSpec = UTerGE_ArmorDamage::MakeDamageSpec(
+		Request.SwingTargetState->ArmorDamage, FGameplayEffectContextHandle(EffectContext.Duplicate()));
+	const FBossArmorHitResult ArmorResult = Armor->ResolveArmorHit(Hit->GetComponent(),
+		UTerGE_ArmorDamage::GetDamage(ArmorSpec), &Request.SwingTargetState->AppliedArmorEntries, false);
+	if (!ArmorResult.bShouldReactToDepletion)
+	{
+		return true;
+	}
+	FTerDamageResolution Resolution;
+	Resolution.bArmorDepleted = ArmorResult.bAnyEntryDepleted;
+	Resolution.bShouldReactToArmorDepletion = ArmorResult.bShouldReactToDepletion;
+	Resolution.bHasArmorDepletedReactionMontages = ArmorResult.bHasDepletionReactionMontages;
+	Resolution.ArmorDepletedReactionMontages = ArmorResult.DepletionReactionMontages;
 	NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
 	return true;
 }

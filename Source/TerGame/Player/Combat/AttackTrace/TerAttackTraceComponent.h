@@ -40,6 +40,9 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Combat|Attack Trace")
 	FTerAttackTraceHitDelegate OnTraceHit;
 
+	UPROPERTY(BlueprintAssignable, Category="Combat|Attack Trace")
+	FTerAttackTraceHitDelegate OnArmorTraceHit;
+
 	FTerAttackTraceStartedDelegate OnTraceStarted;
 	FTerAttackTraceEndedDelegate OnTraceEnded;
 
@@ -73,7 +76,7 @@ private:
 	TObjectPtr<UTerAttackTraceData> TraceData;
 
 	TArray<FVector> PreviousPoints;
-	TSet<TWeakObjectPtr<AActor>> HitActors;
+	TMap<TWeakObjectPtr<AActor>, TSet<TWeakObjectPtr<UPrimitiveComponent>>> HitComponents;
 	TWeakObjectPtr<UAnimNotifyState> ActiveSource;
 	TWeakObjectPtr<UTerPoiseComponent> ActivePoise;
 	FTerHyperArmorHandle PoiseHandle;
