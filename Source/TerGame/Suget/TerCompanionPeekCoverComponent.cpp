@@ -25,6 +25,7 @@ UTerCompanionPeekCoverComponent::UTerCompanionPeekCoverComponent()
 void UTerCompanionPeekCoverComponent::SetDebugEnabled(bool bEnabled)
 {
 	bDebugEnabled = bEnabled;
+	if (!bEnabled) { DebugRows.Reset(); DebugCandidateNumber = 0; }
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (!bEnabled && GEngine)
 	{
@@ -81,9 +82,8 @@ FVector UTerCompanionPeekCoverComponent::GetObservationTarget(const AActor* Acto
 }
 
 FVector UTerCompanionPeekCoverComponent::GetPeekOffset(const FTerCompanionPeekCoverResult& Cover,
-	AActor* LeaderActor, const FVector& Location) const
+	AActor* LeaderActor, const FVector& Location, float Radius) const
 {
-	const float Radius = GetBodyRadius();
 	if (Cover.PeekDirection == ETerCompanionPeekDirection::Above)
 	{
 		return FVector::UpVector * Radius * 0.8f;
@@ -172,7 +172,10 @@ bool UTerCompanionPeekCoverComponent::IsCoverValid(const FTerCompanionPeekCoverR
 		}
 		if (bFullyExposed)
 		{
-			OutReason = FString::Printf(TEXT("BODY FULLY EXPOSED TO %s"), *GetNameSafe(Threat));
+			OutReason = TEXT("BODY FULLY EXPOSED");
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+			if (bDebugEnabled) OutReason = FString::Printf(TEXT("BODY FULLY EXPOSED TO %s"), *GetNameSafe(Threat));
+#endif
 			return false;
 		}
 	}
@@ -190,251 +193,17 @@ bool UTerCompanionPeekCoverComponent::IsCoverValid(const FTerCompanionPeekCoverR
 bool UTerCompanionPeekCoverComponent::FindBestPeekCover(AActor* LeaderActor,
 	const TArray<AActor*>& ThreatActors, FTerCompanionPeekCoverResult& OutResult) const
 {
-	OutResult = FTerCompanionPeekCoverResult();
-	DebugRows.Reset();
-	DebugCandidateNumber = 0;
-	if (!GetWorld() || !IsValid(GetOwner()) || !IsValid(LeaderActor))
+	// Preserve the existing Blueprint contract; only explicit Begin/Advance callers are budgeted per frame.
+	UTerCompanionPeekCoverComponent* Self = const_cast<UTerCompanionPeekCoverComponent*>(this);
+	Self->BeginSearch(LeaderActor, ThreatActors);
+	while (SearchStatus == ETerCompanionCoverSearchStatus::Pending)
 	{
-		return false;
+		FSearchBudget Budget;
+		Budget.Queries = Budget.Operations = MAX_int32;
+		Budget.Deadline = TNumericLimits<double>::Max();
+		Self->AdvanceSearch(Budget);
 	}
-
-	FCollisionObjectQueryParams Objects;
-	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
-	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerCoverSearch), false, GetOwner());
-	Params.AddIgnoredActor(LeaderActor);
-	Params.AddIgnoredActors(ThreatActors);
-	TArray<FOverlapResult> Overlaps;
-	GetWorld()->OverlapMultiByObjectType(Overlaps, LeaderActor->GetActorLocation(), FQuat::Identity,
-		Objects, FCollisionShape::MakeSphere(SearchRadius), Params);
-
-	const FVector OwnerLocation = GetOwner()->GetActorLocation();
-	TArray<UPrimitiveComponent*> Components;
-	TSet<UPrimitiveComponent*> Seen;
-	TMap<const UPrimitiveComponent*, float> Distances;
-	for (const FOverlapResult& Overlap : Overlaps)
-	{
-		UPrimitiveComponent* Component = Overlap.GetComponent();
-		if (!IsValid(Component) || Seen.Contains(Component) ||
-			Component->GetCollisionResponseToChannel(ECC_Visibility) != ECR_Block ||
-			Component->Bounds.BoxExtent.Z * 2.0f < MinimumCoverHeight)
-		{
-			continue;
-		}
-		Seen.Add(Component);
-		FVector ClosestPoint;
-		const float Distance = Component->GetClosestPointOnCollision(OwnerLocation, ClosestPoint);
-		Distances.Add(Component, Distance >= 0.0f ? FVector::DistSquared(OwnerLocation, ClosestPoint) :
-			FVector::DistSquared(OwnerLocation, Component->Bounds.Origin));
-		Components.Add(Component);
-	}
-	Components.Sort([&Distances](const UPrimitiveComponent& Left, const UPrimitiveComponent& Right)
-	{
-		return Distances.FindRef(&Left) < Distances.FindRef(&Right);
-	});
-
-	TArray<FTerCompanionPeekCoverResult> Candidates;
-	for (int32 Index = 0; Index < FMath::Min(MaxCandidateComponents, Components.Num()); ++Index)
-	{
-		BuildCandidates(Components[Index], LeaderActor, ThreatActors, Candidates);
-	}
-	Candidates.Sort([OwnerLocation](const FTerCompanionPeekCoverResult& Left, const FTerCompanionPeekCoverResult& Right)
-	{
-		return FVector::DistSquared(OwnerLocation, Left.HideLocation) <
-			FVector::DistSquared(OwnerLocation, Right.HideLocation);
-	});
-	for (FTerCompanionPeekCoverResult& Candidate : Candidates)
-	{
-		if (BuildMoveRoute(Candidate))
-		{
-			Candidate.bFoundCover = true;
-			OutResult = Candidate;
-			DebugLabel(Candidate.HideLocation, TEXT("SELECTED: nearest to Suget"), FColor::Green);
-			DebugReport(FString::Printf(TEXT("SELECTED %s %s"), *GetNameSafe(Candidate.CoverActor),
-				*Candidate.HideLocation.ToCompactString()));
-			return true;
-		}
-		DebugLabel(Candidate.HideLocation, TEXT("REJECT: NO ROUTE"), FColor::Red);
-	}
-	DebugReport(TEXT("NO COVER -> FLEE"));
-	return false;
-}
-
-void UTerCompanionPeekCoverComponent::BuildCandidates(UPrimitiveComponent* Component,
-	AActor* LeaderActor, const TArray<AActor*>& ThreatActors, TArray<FTerCompanionPeekCoverResult>& OutCandidates) const
-{
-	const FBoxSphereBounds LocalBounds = Component->GetLocalBounds();
-	const FTransform Transform = Component->GetComponentTransform();
-	FTerCompanionPeekCoverResult Base;
-	Base.CoverActor = Component->GetOwner();
-	Base.CoverComponent = Component;
-	Base.CoverTransform = Transform;
-	Base.CoverCenter = Transform.TransformPosition(LocalBounds.Origin);
-	Base.AxisX = Transform.TransformVectorNoScale(FVector::ForwardVector).GetSafeNormal2D();
-	Base.AxisY = FVector(-Base.AxisX.Y, Base.AxisX.X, 0.0f);
-	if (Base.AxisX.IsNearlyZero())
-	{
-		return;
-	}
-	// Project transformed corners: yaw, scale and a tilted structure's footprint are represented.
-	for (int32 X : { -1, 1 })
-	{
-		for (int32 Y : { -1, 1 })
-		{
-			for (int32 Z : { -1, 1 })
-			{
-				const FVector Corner = Transform.TransformPosition(LocalBounds.Origin +
-					LocalBounds.BoxExtent * FVector(X, Y, Z)) - Base.CoverCenter;
-				Base.HalfExtent.X = FMath::Max(Base.HalfExtent.X, FMath::Abs(FVector::DotProduct(Corner, Base.AxisX)));
-				Base.HalfExtent.Y = FMath::Max(Base.HalfExtent.Y, FMath::Abs(FVector::DotProduct(Corner, Base.AxisY)));
-			}
-		}
-	}
-	const float Radius = GetBodyRadius();
-	const float Clearance = GetCollisionRadius() + CoverSurfaceGap + ArrivalTolerance;
-	const float OwnerZ = GetOwner()->GetActorLocation().Z;
-	const float CoverTop = Component->Bounds.Origin.Z + Component->Bounds.BoxExtent.Z;
-	const float CoverBottom = Component->Bounds.Origin.Z - Component->Bounds.BoxExtent.Z;
-	const FVector ToPlayer = LeaderActor->GetActorLocation() - Base.CoverCenter;
-	const FString ComponentName = GetNameSafe(Component->GetOwner()) + TEXT("/") + Component->GetName();
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	if (bDebugEnabled)
-	{
-		DrawDebugBox(GetWorld(), Base.CoverCenter, LocalBounds.BoxExtent * Transform.GetScale3D().GetAbs(),
-			Transform.GetRotation(), FColor::Yellow, false, TerCompanionCoverPrivate::DebugDuration);
-	}
-#endif
-
-	const auto AddCandidate = [this, LeaderActor, &ThreatActors, &OutCandidates, &ComponentName]
-		(FTerCompanionPeekCoverResult Candidate)
-	{
-		for (const FTerCompanionPeekCoverResult& Existing : OutCandidates)
-		{
-			if (Existing.CoverComponent == Candidate.CoverComponent &&
-				FVector::DistSquared(Existing.HideLocation, Candidate.HideLocation) < 4.0f)
-			{
-				return;
-			}
-		}
-		FString Reason;
-		const bool bValid = IsCoverValid(Candidate, LeaderActor, ThreatActors, false, Reason);
-		const FString Row = FString::Printf(TEXT("P%d %s %s"), ++DebugCandidateNumber, *ComponentName, *Reason);
-		DebugRows.Add(Row);
-		DebugLabel(Candidate.HideLocation, Row, bValid ? FColor::Green : FColor::Red);
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		if (bDebugEnabled)
-		{
-			DrawDebugSphere(GetWorld(), Candidate.HideLocation, GetCollisionRadius(), 12,
-				bValid ? FColor::Green : FColor::Red, false, TerCompanionCoverPrivate::DebugDuration);
-			DrawDebugPoint(GetWorld(), Candidate.HideLocation, 10.0f,
-				FColor::Cyan, false, TerCompanionCoverPrivate::DebugDuration);
-			DrawDebugPoint(GetWorld(), Candidate.HideLocation, 10.0f,
-				FColor::Magenta, false, TerCompanionCoverPrivate::DebugDuration);
-		}
-#endif
-		if (bValid)
-		{
-			OutCandidates.Add(Candidate);
-		}
-	};
-
-	// Both rear faces are considered, with left/right silhouette edges on each.
-	for (int32 Face = 0; Face < 2; ++Face)
-	{
-		const FVector Axis = Face == 0 ? Base.AxisX : Base.AxisY;
-		const FVector Tangent = Face == 0 ? Base.AxisY : Base.AxisX;
-		const float NormalExtent = Face == 0 ? Base.HalfExtent.X : Base.HalfExtent.Y;
-		const float TangentExtent = Face == 0 ? Base.HalfExtent.Y : Base.HalfExtent.X;
-		const FVector Outward = Axis * (FVector::DotProduct(ToPlayer, Axis) >= 0.0f ? -1.0f : 1.0f);
-		FVector FaceCenter = Base.CoverCenter + Outward * (NormalExtent + Clearance);
-		FaceCenter.Z = OwnerZ;
-
-		if (CoverTop >= OwnerZ + Radius && CoverBottom <= OwnerZ - Radius)
-		{
-			for (float Side : { -1.0f, 1.0f })
-			{
-				const FVector SideDirection = Tangent * Side;
-				const float PeekMargin = ArrivalTolerance + 1.0f;
-				const auto MakeCandidate = [this, &Base, &FaceCenter, &SideDirection, &Outward, Radius, LeaderActor](float Offset)
-				{
-					FTerCompanionPeekCoverResult Candidate = Base;
-					Candidate.HideLocation = FaceCenter + SideDirection * Offset;
-					Candidate.BodyOffset = -Outward * Radius * 0.55f - SideDirection * Radius * 0.4f;
-					const FVector FacingPlayer = (GetObservationTarget(LeaderActor) - Candidate.HideLocation).GetSafeNormal2D();
-					const FVector PlayerRight(-FacingPlayer.Y, FacingPlayer.X, 0.0f);
-					Candidate.PeekDirection = FVector::DotProduct(SideDirection, PlayerRight) < 0.0f
-						? ETerCompanionPeekDirection::Left : ETerCompanionPeekDirection::Right;
-					Candidate.PeekOffset = GetPeekOffset(Candidate, LeaderActor, Candidate.HideLocation);
-					return Candidate;
-				};
-				const auto CanSeePlayer = [this, &MakeCandidate, LeaderActor, &ThreatActors](float Offset)
-				{
-					const FTerCompanionPeekCoverResult Candidate = MakeCandidate(Offset);
-					return IsPlayerVisible(Candidate.HideLocation, LeaderActor, ThreatActors);
-				};
-				const float MaximumOffset = TangentExtent + Clearance + Radius;
-				// Find the first player-visible point across this edge, then refine to hug its silhouette.
-				float PreviousOffset = 0.0f;
-				bool bPreviousVisible = CanSeePlayer(0.0f);
-				for (int32 Sample = 1; Sample <= 4; ++Sample)
-				{
-					const float Offset = MaximumOffset * Sample / 4.0f;
-					const bool bVisible = CanSeePlayer(Offset);
-					if (bVisible)
-					{
-						float Low = PreviousOffset;
-						float High = Offset;
-						if (!bPreviousVisible)
-						{
-							for (int32 Iteration = 0; Iteration < 7; ++Iteration)
-							{
-								const float Middle = (Low + High) * 0.5f;
-								if (CanSeePlayer(Middle))
-								{
-									High = Middle;
-								}
-								else
-								{
-									Low = Middle;
-								}
-							}
-						}
-						else
-						{
-							High = PreviousOffset;
-						}
-						AddCandidate(MakeCandidate(High + PeekMargin));
-						// Also test the position in this visible interval closest to the companion.
-						const float NearestOffset = FMath::Clamp(static_cast<float>(FVector::DotProduct(
-							GetOwner()->GetActorLocation() - FaceCenter, SideDirection)), High + PeekMargin,
-							FMath::Max(High + PeekMargin, Offset));
-						if (NearestOffset > High + PeekMargin + 1.0f)
-						{
-							AddCandidate(MakeCandidate(NearestOffset));
-						}
-					}
-					PreviousOffset = Offset;
-					bPreviousVisible = bVisible;
-				}
-			}
-		}
-		else
-		{
-			DebugLabel(FaceCenter, TEXT("SIDE SKIP: cover below body height"), FColor::Yellow);
-		}
-
-		// Low objects retain the above-peek presentation.
-		if (CoverTop < OwnerZ + Radius && CoverTop > OwnerZ - MaximumVerticalOffset)
-		{
-			FTerCompanionPeekCoverResult Candidate = Base;
-			Candidate.HideLocation = FaceCenter;
-			Candidate.HideLocation.Z = CoverTop;
-			Candidate.BodyOffset = -Outward * Radius * 0.5f - FVector::UpVector * Radius * 0.6f;
-			Candidate.PeekOffset = FVector::UpVector * Radius * 0.8f;
-			Candidate.PeekDirection = ETerCompanionPeekDirection::Above;
-			AddCandidate(Candidate);
-		}
-	}
+	return GetSearchResult(OutResult);
 }
 
 bool UTerCompanionPeekCoverComponent::IsMoveSegmentClear(const FVector& Start, const FVector& End) const
@@ -457,98 +226,19 @@ bool UTerCompanionPeekCoverComponent::IsMoveSegmentClear(const FVector& Start, c
 	return !bBlocked;
 }
 
-bool UTerCompanionPeekCoverComponent::BuildMoveRoute(FTerCompanionPeekCoverResult& Candidate) const
-{
-	const FVector Start = GetOwner()->GetActorLocation();
-	if (IsMoveSegmentClear(Start, Candidate.HideLocation))
-	{
-		Candidate.MoveWaypoints = { Candidate.HideLocation };
-		return true;
-	}
-
-	// Six-node visibility graph: start, goal, and four collision-expanded corners.
-	TArray<FVector> Nodes = { Start, Candidate.HideLocation };
-	const float Clearance = GetCollisionRadius() + CoverSurfaceGap + 15.0f;
-	for (int32 X : { -1, 1 })
-	{
-		for (int32 Y : { -1, 1 })
-		{
-			FVector Corner = Candidate.CoverCenter +
-				Candidate.AxisX * X * (Candidate.HalfExtent.X + Clearance) +
-				Candidate.AxisY * Y * (Candidate.HalfExtent.Y + Clearance);
-			Corner.Z = Candidate.HideLocation.Z;
-			Nodes.Add(Corner);
-		}
-	}
-	float Edges[6][6];
-	for (int32 A = 0; A < 6; ++A)
-	{
-		Edges[A][A] = 0.0f;
-		for (int32 B = A + 1; B < 6; ++B)
-		{
-			Edges[A][B] = Edges[B][A] = IsMoveSegmentClear(Nodes[A], Nodes[B])
-				? FVector::Dist(Nodes[A], Nodes[B]) : BIG_NUMBER;
-		}
-	}
-	float Distances[6] = { 0.0f, BIG_NUMBER, BIG_NUMBER, BIG_NUMBER, BIG_NUMBER, BIG_NUMBER };
-	int32 Previous[6] = { INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE };
-	bool Visited[6] = {};
-	for (int32 Step = 0; Step < 6; ++Step)
-	{
-		int32 Nearest = INDEX_NONE;
-		for (int32 Index = 0; Index < 6; ++Index)
-		{
-			if (!Visited[Index] && Distances[Index] < BIG_NUMBER &&
-				(Nearest == INDEX_NONE || Distances[Index] < Distances[Nearest]))
-			{
-				Nearest = Index;
-			}
-		}
-		if (Nearest == INDEX_NONE)
-		{
-			return false;
-		}
-		if (Nearest == 1)
-		{
-			TArray<FVector> Reversed;
-			for (int32 Index = 1; Index != 0; Index = Previous[Index])
-			{
-				Reversed.Add(Nodes[Index]);
-			}
-			Candidate.MoveWaypoints.Reset();
-			for (int32 Index = Reversed.Num() - 1; Index >= 0; --Index)
-			{
-				Candidate.MoveWaypoints.Add(Reversed[Index]);
-			}
-			return true;
-		}
-		Visited[Nearest] = true;
-		for (int32 Index = 0; Index < 6; ++Index)
-		{
-			const float Distance = Distances[Nearest] + Edges[Nearest][Index];
-			if (!Visited[Index] && Distance < Distances[Index])
-			{
-				Distances[Index] = Distance;
-				Previous[Index] = Nearest;
-			}
-		}
-	}
-	return false;
-}
-
-void UTerCompanionPeekCoverComponent::DebugLabel(const FVector& Location, const FString& Text, const FColor& Color) const
+void UTerCompanionPeekCoverComponent::DebugLabel(const FVector& Location, const TCHAR* Text, const FColor& Color) const
 {
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (bDebugEnabled)
 	{
 		DrawDebugString(GetWorld(), Location + FVector::UpVector * 40.0f, Text, nullptr, Color, TerCompanionCoverPrivate::DebugDuration, true);
-		UE_LOG(LogTerCompanionCover, Log, TEXT("%s at %s"), *Text, *Location.ToCompactString());
+		UE_LOG(LogTerCompanionCover, Log, TEXT("%s at %s"), Text, *Location.ToCompactString());
 	}
 #endif
 }
 
 void UTerCompanionPeekCoverComponent::DebugTrace(const FVector& Start, const FVector& End,
-	const FHitResult& Hit, const FString& Label, const FColor& Color) const
+	const FHitResult& Hit, const TCHAR* Label, const FColor& Color) const
 {
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (bDebugEnabled)
@@ -558,7 +248,7 @@ void UTerCompanionPeekCoverComponent::DebugTrace(const FVector& Start, const FVe
 		{
 			DrawDebugPoint(GetWorld(), Hit.ImpactPoint, 8.0f, FColor::Red, false, TerCompanionCoverPrivate::DebugDuration);
 		}
-		UE_LOG(LogTerCompanionCover, Log, TEXT("%s start=%s end=%s blocker=%s/%s"), *Label,
+		UE_LOG(LogTerCompanionCover, Log, TEXT("%s start=%s end=%s blocker=%s/%s"), Label,
 			*Start.ToCompactString(), *End.ToCompactString(), *GetNameSafe(Hit.GetActor()), *GetNameSafe(Hit.GetComponent()));
 	}
 #endif

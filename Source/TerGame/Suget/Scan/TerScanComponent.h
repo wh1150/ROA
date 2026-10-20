@@ -6,6 +6,7 @@
 
 #include "TerScanComponent.generated.h"
 
+class APawn;
 class APlayerController;
 class UCameraComponent;
 class UMaterialInstanceDynamic;
@@ -123,7 +124,8 @@ private:
 	void CreateWaveVisualization();
 	void UpdateWaveVisualization();
 	void CreateAmbientVisualization();
-	void UpdateAmbientVisualization();
+	void UpdateAmbientVisualization(float DeltaTime = 0.0f);
+	void UpdateMaterialClock(float DeltaTime);
 	void CreateFaceVisualization();
 	void UpdateFaceVisualization();
 	void ClearFaceVisualization();
@@ -132,6 +134,25 @@ private:
 	void RevealReachedTargets(float CurrentRadius);
 	void FinishScan();
 	void CancelScan();
+	UStaticMeshComponent* AcquireVisualization(TArray<TObjectPtr<UStaticMeshComponent>>& Pool,
+		int32 Index, AActor* ComponentOwner, UStaticMesh* MeshAsset, UMaterialInterface* MaterialParent);
+	static void ReturnVisualization(UStaticMeshComponent* Mesh);
+	void ReleaseVisualizationPool();
+
+	// Strong component references retain their assigned MIDs between pulses; active arrays only track live effects.
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> PooledOrbitMeshes;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> PooledAmbientMeshes;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> PooledFacePanels;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> PooledScanMaterial;
+
+	TWeakObjectPtr<APawn> VisualizationPawn;
 
 	UPROPERTY(Transient)
 	TObjectPtr<APlayerController> ActiveRequestingPlayer;
@@ -168,7 +189,6 @@ private:
 
 	TArray<float> AmbientArrivalTimes;
 	TArray<int32> AmbientModes;
-	TArray<FVector> AmbientSurfaceNormals;
 	int32 AmbientPatternIndex = 0;
 
 	UPROPERTY(Transient)
@@ -179,6 +199,8 @@ private:
 
 	FVector ScanOrigin = FVector::ZeroVector;
 	float ScanElapsed = 0.0f;
+	FLinearColor MaterialClock = FLinearColor::Black;
+	bool bFaceVisualizationFinished = false;
 	int32 NextResultIndex = 0;
 	float PreviousPostProcessBlendWeight = 0.0f;
 	bool bTargetsCompleted = false;

@@ -12,6 +12,7 @@ class UMaterialInstanceDynamic;
 class UTerSugetFaceLibrary;
 class UTerSugetFaceAnimation;
 class UCurveFloat;
+class UTexture2D;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(
     FTerSugetExpressionPresetChanged, FName, ExpressionName);
@@ -262,6 +263,22 @@ class TERGAME_API UTerSugetFaceComponent : public UActorComponent
     // --- 봇별 동적 머티리얼. 실제 표정·깜빡임·시선 합성 결과만 파라미터로 기록한다.
     UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> DynamicMaterial;
+
+    // --- MID별 최종 출력만 비교한다. 비트가 없는 슬롯은 값이 0이어도 최초 한 번 전달한다.
+    TWeakObjectPtr<UMaterialInstanceDynamic> LastParameterMaterial;
+    float LastScalarParameters[7] = {};
+    FLinearColor LastVectorParameters[38];
+    uint8 WrittenScalarParameters = 0;
+    uint64 WrittenVectorParameters = 0;
+    bool bLastParameterAtlasMode = false;
+
+    // --- 같은 라이브러리의 Details/BP 변경도 반영하도록 atlas 설정값 자체를 비교한다.
+    TWeakObjectPtr<UTerSugetFaceLibrary> LastAtlasLibrary;
+    TWeakObjectPtr<UTexture2D> LastAtlasTexture;
+    FLinearColor LastAtlasGrid;
+    FLinearColor LastAtlasTexel;
+    FLinearColor LastAtlasReferenceHalfSize;
+    bool bAtlasSettingsWritten = false;
 
     // --- Details가 선택 속성을 먼저 변경해도 마지막으로 적용한 이름을 유지한다.
     FName ActivePresetName;

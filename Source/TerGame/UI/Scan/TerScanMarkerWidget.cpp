@@ -150,7 +150,7 @@ void UTerScanMarkerWidget::DestroyOutline(FTerScanMarkerEntry& Entry)
 		}
 	}
 	Entry.OutlineMeshes.Reset();
-	if (Entry.OutlineMaterial && IsValid(OutlineCamera))
+	if (Entry.OutlineMaterial)
 	{
 		const bool bStillUsed = Markers.ContainsByPredicate([&Entry](const FTerScanMarkerEntry& Other)
 		{
@@ -158,7 +158,8 @@ void UTerScanMarkerWidget::DestroyOutline(FTerScanMarkerEntry& Entry)
 		});
 		if (!bStillUsed)
 		{
-			OutlineCamera->RemoveBlendable(Entry.OutlineMaterial);
+			OutlineStyles.Remove(Entry.OutlineMaterial.Get());
+			if (IsValid(OutlineCamera)) OutlineCamera->RemoveBlendable(Entry.OutlineMaterial);
 		}
 	}
 	Entry.OutlineMaterial = nullptr;
@@ -171,6 +172,7 @@ void UTerScanMarkerWidget::ClearMarkers()
 		DestroyOutline(Entry);
 	}
 	Markers.Reset();
+	OutlineStyles.Reset();
 	if (bOutlineAttached && IsValid(OutlineCamera))
 	{
 		OutlineCamera->SetPostProcessBlendWeight(PreviousBlendWeight);
@@ -181,6 +183,7 @@ void UTerScanMarkerWidget::ClearMarkers()
 void UTerScanMarkerWidget::NativeDestruct()
 {
 	ClearMarkers();
+	OutlineStyles.Empty();
 	Super::NativeDestruct();
 }
 
@@ -192,7 +195,10 @@ void UTerScanMarkerWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 		ClearMarkers();
 		return;
 	}
-	TMap<UMaterialInstanceDynamic*, float> StyleExpiries;
+	for (TPair<UMaterialInstanceDynamic*, FOutlineStyleState>& Style : OutlineStyles)
+	{
+		Style.Value.Remaining = 0.0f;
+	}
 	for (int32 Index = Markers.Num() - 1; Index >= 0; --Index)
 	{
 		FTerScanMarkerEntry& Entry = Markers[Index];
@@ -204,8 +210,8 @@ void UTerScanMarkerWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 		}
 		else if (Entry.OutlineMaterial)
 		{
-			float& LastExpiry = StyleExpiries.FindOrAdd(Entry.OutlineMaterial);
-			LastExpiry = FMath::Max(LastExpiry, Entry.Remaining);
+			FOutlineStyleState& Style = OutlineStyles.FindOrAdd(Entry.OutlineMaterial.Get());
+			Style.Remaining = FMath::Max(Style.Remaining, Entry.Remaining);
 		}
 	}
 	if (Markers.IsEmpty())
@@ -216,9 +222,15 @@ void UTerScanMarkerWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 	{
 		// The surface wave can end before the independently-lived target markers.
 		OutlineCamera->SetPostProcessBlendWeight(1.0f);
-		for (const TPair<UMaterialInstanceDynamic*, float>& StyleExpiry : StyleExpiries)
+		static const FName ScanOpacityName(TEXT("ScanOpacity"));
+		for (TPair<UMaterialInstanceDynamic*, FOutlineStyleState>& Style : OutlineStyles)
 		{
-			StyleExpiry.Key->SetScalarParameterValue(TEXT("ScanOpacity"), FMath::Clamp(StyleExpiry.Value, 0.0f, 1.0f));
+			const float Opacity = FMath::Clamp(Style.Value.Remaining, 0.0f, 1.0f);
+			if (Style.Value.LastOpacity != Opacity)
+			{
+				Style.Key->SetScalarParameterValue(ScanOpacityName, Opacity);
+				Style.Value.LastOpacity = Opacity;
+			}
 		}
 	}
 }

@@ -6,8 +6,38 @@
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/World.h"
+#include "Engine/Texture2D.h"
 #include "TimerManager.h"
 #include "UObject/UnrealType.h"
+
+namespace TerSugetFaceParameters
+{
+    const FName Scalars[] = {
+        TEXT("UVAspectRatio"),
+        TEXT("LeftEyeRotation"), TEXT("LeftEyeEmission"), TEXT("LeftEyeAtlasFrame"),
+        TEXT("RightEyeRotation"), TEXT("RightEyeEmission"), TEXT("RightEyeAtlasFrame")
+    };
+    const FName Vectors[] = {
+        TEXT("LeftEyeCenter"), TEXT("LeftEyeHalfSize"), TEXT("LeftEyeColor"),
+        TEXT("LeftEyePoint0"), TEXT("LeftEyeHandle0"),
+        TEXT("LeftEyePoint1"), TEXT("LeftEyeHandle1"),
+        TEXT("LeftEyePoint2"), TEXT("LeftEyeHandle2"),
+        TEXT("LeftEyePoint3"), TEXT("LeftEyeHandle3"),
+        TEXT("LeftEyePoint4"), TEXT("LeftEyeHandle4"),
+        TEXT("LeftEyePoint5"), TEXT("LeftEyeHandle5"),
+        TEXT("LeftEyePoint6"), TEXT("LeftEyeHandle6"),
+        TEXT("LeftEyePoint7"), TEXT("LeftEyeHandle7"),
+        TEXT("RightEyeCenter"), TEXT("RightEyeHalfSize"), TEXT("RightEyeColor"),
+        TEXT("RightEyePoint0"), TEXT("RightEyeHandle0"),
+        TEXT("RightEyePoint1"), TEXT("RightEyeHandle1"),
+        TEXT("RightEyePoint2"), TEXT("RightEyeHandle2"),
+        TEXT("RightEyePoint3"), TEXT("RightEyeHandle3"),
+        TEXT("RightEyePoint4"), TEXT("RightEyeHandle4"),
+        TEXT("RightEyePoint5"), TEXT("RightEyeHandle5"),
+        TEXT("RightEyePoint6"), TEXT("RightEyeHandle6"),
+        TEXT("RightEyePoint7"), TEXT("RightEyeHandle7"),
+    };
+}
 
 static bool AreEyesEqual(const FTerSugetEyeSettings& A, const FTerSugetEyeSettings& B);
 static FTerSugetEyeSettings PlaceBlinkPose(const FTerSugetEyeSettings& Base,
@@ -36,6 +66,7 @@ bool UTerSugetFaceComponent::InitializeFace()
     if (Paint) Material = Paint->GetVisorMaterial(Material);
     if (DynamicMaterial && DynamicMaterial->Parent == Material) return true;
     DynamicMaterial = nullptr;
+    LastParameterMaterial.Reset();
 
     if (!Material || !GetOwner())
     {
@@ -483,6 +514,7 @@ void UTerSugetFaceComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
     Gaze[0] = Gaze[1] = FGazeState();
     SetComponentTickEnabled(false);
     DynamicMaterial = nullptr;
+    LastParameterMaterial.Reset();
     Super::EndPlay(EndPlayReason);
 }
 
@@ -491,51 +523,106 @@ void UTerSugetFaceComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void UTerSugetFaceComponent::WriteEyeParameters()
 {
     if (!DynamicMaterial) return;
+    static_assert(UE_ARRAY_COUNT(TerSugetFaceParameters::Scalars) == UE_ARRAY_COUNT(LastScalarParameters));
+    static_assert(UE_ARRAY_COUNT(TerSugetFaceParameters::Vectors) == UE_ARRAY_COUNT(LastVectorParameters));
+    static_assert(UTerSugetEyeContour::PointCount == 8);
 
-    DynamicMaterial->SetScalarParameterValue(
-        TEXT("UVAspectRatio"), FMath::Max(0.0001f, UVAspectRatio));
+    const bool bAtlas = UsesTextureAtlas();
+    if (LastParameterMaterial.Get() != DynamicMaterial || bLastParameterAtlasMode != bAtlas)
+    {
+        LastParameterMaterial = DynamicMaterial;
+        bLastParameterAtlasMode = bAtlas;
+        WrittenScalarParameters = 0;
+        WrittenVectorParameters = 0;
+        bAtlasSettingsWritten = false;
+    }
+    auto WriteScalar = [this](int32 Slot, float Value)
+    {
+        const uint8 Bit = uint8(1u << Slot);
+        if (!(WrittenScalarParameters & Bit) || LastScalarParameters[Slot] != Value)
+        {
+            DynamicMaterial->SetScalarParameterValue(TerSugetFaceParameters::Scalars[Slot], Value);
+            LastScalarParameters[Slot] = Value;
+            WrittenScalarParameters |= Bit;
+        }
+    };
+    auto WriteVector = [this](int32 Slot, const FLinearColor& Value)
+    {
+        const uint64 Bit = uint64(1) << Slot;
+        if (!(WrittenVectorParameters & Bit) || LastVectorParameters[Slot] != Value)
+        {
+            DynamicMaterial->SetVectorParameterValue(TerSugetFaceParameters::Vectors[Slot], Value);
+            LastVectorParameters[Slot] = Value;
+            WrittenVectorParameters |= Bit;
+        }
+    };
+    WriteScalar(0, FMath::Max(0.0001f, UVAspectRatio));
 
     const FTerSugetFacePreset Displayed = GetGazePose();
-    if (PoseLibrary && PoseLibrary->bUseTextureAtlas)
+    if (bAtlas)
     {
-        PoseLibrary->WriteAtlasParameters(DynamicMaterial, Displayed);
+        const int32 Columns = FMath::Clamp(PoseLibrary->AtlasColumns, 1, 1024);
+        const int32 Rows = FMath::Clamp(PoseLibrary->AtlasRows, 1, 1024);
+        UTexture2D* Texture = PoseLibrary->AtlasTexture;
+        const FLinearColor Grid(Columns, Rows, 0, 0);
+        const FLinearColor Texel(Texture ? 1.0f / FMath::Max(1, Texture->GetSizeX()) : 0,
+            Texture ? 1.0f / FMath::Max(1, Texture->GetSizeY()) : 0, 0, 0);
+        const FLinearColor ReferenceHalfSize(FMath::Max(0.0001, PoseLibrary->AtlasReferenceHalfSize.X),
+            FMath::Max(0.0001, PoseLibrary->AtlasReferenceHalfSize.Y), 0, 0);
+        const float LeftFrame = FMath::Clamp(Displayed.LeftEye.AtlasFrame, 0, Columns * Rows - 1);
+        const float RightFrame = FMath::Clamp(Displayed.RightEye.AtlasFrame, 0, Columns * Rows - 1);
+        if (!bAtlasSettingsWritten || LastAtlasLibrary.Get() != PoseLibrary
+            || LastAtlasTexture.Get() != Texture || LastAtlasGrid != Grid
+            || LastAtlasTexel != Texel || LastAtlasReferenceHalfSize != ReferenceHalfSize)
+        {
+            // Use the full library writer on settings changes; otherwise only send changed frames.
+            PoseLibrary->WriteAtlasParameters(DynamicMaterial, Displayed);
+            LastAtlasLibrary = PoseLibrary;
+            LastAtlasTexture = Texture;
+            LastAtlasGrid = Grid;
+            LastAtlasTexel = Texel;
+            LastAtlasReferenceHalfSize = ReferenceHalfSize;
+            bAtlasSettingsWritten = true;
+            LastScalarParameters[3] = LeftFrame;
+            LastScalarParameters[6] = RightFrame;
+            WrittenScalarParameters |= (1u << 3) | (1u << 6);
+        }
+        WriteScalar(3, LeftFrame);
+        WriteScalar(6, RightFrame);
     }
     for (int32 Index = 0; Index < 2; ++Index)
     {
-        // 좌우 접두사로 머티리얼 파라미터를 나누어 각 눈을 독립 제어한다.
-        const FString Prefix = Index == 0 ? TEXT("LeftEye") : TEXT("RightEye");
         const FTerSugetEyeSettings& Eye = Index == 0 ? Displayed.LeftEye : Displayed.RightEye;
-        // 8점 윤곽만 전달한다. 잘못된 점은 기존 수치 모양으로 대체하지 않고 눈을 숨긴다.
-        bool bContour = Eye.ContourPoints.Num() == UTerSugetEyeContour::PointCount;
-        for (const FTerSugetContourPoint& Point : Eye.ContourPoints)
+        const int32 ScalarBase = 1 + Index * 3;
+        const int32 VectorBase = Index * 19;
+        bool bContour = false;
+        if (!bAtlas)
         {
-            bContour &= !Point.Position.ContainsNaN() && !Point.Incoming.ContainsNaN()
-                && !Point.Outgoing.ContainsNaN();
-        }
-        if (bContour)
-        {
-            for (int32 PointIndex = 0; PointIndex < UTerSugetEyeContour::PointCount; ++PointIndex)
+            // 8점 윤곽만 전달한다. 잘못된 점은 기존 수치 모양으로 대체하지 않고 눈을 숨긴다.
+            bContour = Eye.ContourPoints.Num() == UTerSugetEyeContour::PointCount;
+            for (const FTerSugetContourPoint& Point : Eye.ContourPoints)
             {
-                const FTerSugetContourPoint& Point = Eye.ContourPoints[PointIndex];
-                DynamicMaterial->SetVectorParameterValue(
-                    FName(Prefix + FString::Printf(TEXT("Point%d"), PointIndex)),
-                    FLinearColor(
-                        Point.Position.X, Point.Position.Y, Point.Incoming.X, Point.Incoming.Y));
-                DynamicMaterial->SetVectorParameterValue(
-                    FName(Prefix + FString::Printf(TEXT("Handle%d"), PointIndex)),
-                    FLinearColor(Point.Outgoing.X, Point.Outgoing.Y, 0, 0));
+                bContour &= !Point.Position.ContainsNaN() && !Point.Incoming.ContainsNaN()
+                    && !Point.Outgoing.ContainsNaN();
+            }
+            if (bContour)
+            {
+                for (int32 PointIndex = 0; PointIndex < UTerSugetEyeContour::PointCount; ++PointIndex)
+                {
+                    const FTerSugetContourPoint& Point = Eye.ContourPoints[PointIndex];
+                    WriteVector(VectorBase + 3 + PointIndex * 2,
+                        FLinearColor(Point.Position.X, Point.Position.Y, Point.Incoming.X, Point.Incoming.Y));
+                    WriteVector(VectorBase + 4 + PointIndex * 2,
+                        FLinearColor(Point.Outgoing.X, Point.Outgoing.Y, 0, 0));
+                }
             }
         }
-        DynamicMaterial->SetVectorParameterValue(
-            FName(Prefix + TEXT("Center")), FLinearColor(Eye.Center.X, Eye.Center.Y, 0.0f, 0.0f));
-        DynamicMaterial->SetVectorParameterValue(FName(Prefix + TEXT("HalfSize")),
-            FLinearColor(FMath::Max(0.0001, Eye.HalfSize.X), FMath::Max(0.0001, Eye.HalfSize.Y),
-                0.0f, 0.0f));
-        DynamicMaterial->SetScalarParameterValue(FName(Prefix + TEXT("Rotation")), Eye.Rotation);
-        DynamicMaterial->SetVectorParameterValue(FName(Prefix + TEXT("Color")), Eye.Color);
-        DynamicMaterial->SetScalarParameterValue(
-            FName(Prefix + TEXT("Emission")), (bContour || (PoseLibrary && PoseLibrary->bUseTextureAtlas))
-                ? FMath::Max(0.0f, Eye.Emission) : 0.0f);
+        WriteVector(VectorBase, FLinearColor(Eye.Center.X, Eye.Center.Y, 0.0f, 0.0f));
+        WriteVector(VectorBase + 1, FLinearColor(FMath::Max(0.0001, Eye.HalfSize.X),
+            FMath::Max(0.0001, Eye.HalfSize.Y), 0.0f, 0.0f));
+        WriteVector(VectorBase + 2, Eye.Color);
+        WriteScalar(ScalarBase, Eye.Rotation);
+        WriteScalar(ScalarBase + 1, (bContour || bAtlas) ? FMath::Max(0.0f, Eye.Emission) : 0.0f);
     }
 }
 

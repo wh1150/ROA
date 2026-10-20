@@ -20,6 +20,15 @@ class ATerPlayerController;
 class UTerSugetStateTreeComponent;
 class UTerSugetPaintComponent;
 
+UENUM(BlueprintType)
+enum class ETerSugetPingRouteStatus : uint8
+{
+	None,
+	Pending,
+	Ready,
+	Failed,
+};
+
 /** Visual situations are more detailed than the shared companion behavior tags. */
 UENUM(BlueprintType)
 enum class ETerSugetPresentationState : uint8
@@ -115,6 +124,7 @@ public:
 	static constexpr float PingMaximumRange = 3000.0f;
 	static constexpr float PingStructureMaximumRange = 5000.0f;
 
+	/** Returns command acceptance. Obstructed routes finish in later ticks; query GetPingRouteStatus for the result. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Suget|Ping")
 	bool MoveToPing(FVector Location, FVector SurfaceNormal, bool bSurfaceDestination = true);
 
@@ -126,6 +136,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|Suget|Ping")
 	FVector GetPingLocation() const { return PingLocation; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Suget|Ping")
+	ETerSugetPingRouteStatus GetPingRouteStatus() const { return PingRouteStatus; }
 
 	/** Apply editable appearance settings without modifying shared material assets. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Suget|Appearance")
@@ -264,7 +277,52 @@ private:
 	int32 PingWaypointIndex = 0;
 	double NextPingRouteCheckAt = 0.0;
 	bool IsPingSegmentClear(const FVector& Start, const FVector& End, FHitResult& Hit) const;
-	bool BuildPingRoute(const FVector& Goal, TArray<FVector>& OutWaypoints) const;
+	// Work units are resumable node comparisons/graph steps, not a hard wall-clock guarantee.
+	struct FPingRouteBudget
+	{
+		int32 Queries = 64;
+		int32 Operations = 2048;
+		double Deadline = 0.0;
+		bool HasWork() const;
+	};
+	enum class EPingRoutePhase : uint8 { None, Direct, AddNodes, Expand, Select, Relax, Reconstruct, Validate, Commit, Done, Failed };
+	struct FPingRouteSearch
+	{
+		EPingRoutePhase Phase = EPingRoutePhase::None;
+		FVector Start = FVector::ZeroVector;
+		FVector Goal = FVector::ZeroVector;
+		float Radius = 0.0f;
+		FName Profile;
+		TWeakObjectPtr<AActor> Leader;
+		TArray<FVector> Nodes;
+		TArray<FVector> Candidates;
+		TArray<FVector> BestRoute;
+		TMap<uint64, float> Edges;
+		TSet<TWeakObjectPtr<UPrimitiveComponent>> Expanded;
+		TArray<TWeakObjectPtr<UPrimitiveComponent>> Blockers;
+		TArray<TWeakObjectPtr<UPrimitiveComponent>> NextBlockers;
+		TArray<float> Distances;
+		TArray<int32> Previous;
+		TArray<bool> Visited;
+		float BestDistance = BIG_NUMBER;
+		int32 Pass = 0;
+		int32 PreviousNodeCount = 2;
+		int32 BlockerIndex = 0;
+		int32 CandidateIndex = 0;
+		int32 CompareIndex = 0;
+		int32 SelectIndex = 0;
+		int32 Nearest = INDEX_NONE;
+		int32 RelaxIndex = 0;
+		int32 RouteIndex = 0;
+		bool IsActive() const;
+		void Reset();
+	};
+	FPingRouteSearch PingRouteSearch;
+	ETerSugetPingRouteStatus PingRouteStatus = ETerSugetPingRouteStatus::None;
+	int32 PingShortcutIndex = INDEX_NONE;
+	void BeginPingRouteSearch(const FVector& Goal, const FHitResult* DirectHit = nullptr);
+	void AdvancePingRouteSearch(FPingRouteBudget& Budget);
+	void CancelPingRouteSearch();
 	void UpdatePingMovement(float DeltaSeconds);
 
 	friend struct FTerSugetStateTreeAccess;
@@ -289,6 +347,7 @@ private:
 	void PlayPresentationAnimation();
 	void UpdateExcitedNotes(float DeltaSeconds);
 	void ClearExcitedNotes();
+	void DestroyExcitedNotes();
 	UAnimSequence* GetInterestAnimation() const;
 	bool IsGreetingPlayer() const;
 	float GetReactionDuration(ETerSugetPresentationState State) const;
@@ -312,6 +371,7 @@ private:
 	void SelectFrightenedDestination(AActor* ThreatActor, const FVector& SuggestedHideLocation,
 		bool bHasSuggestedHideLocation);
 	void UpdateFrightenedCover();
+	bool bCoverRequestIsValidation = false;
 	TArray<AActor*> GetActiveThreatActors() const;
 	void UpdateCoverPresentation(float DeltaSeconds, bool bShouldPeek);
 	FRotator GetLeaderFacingRotation() const;
@@ -497,5 +557,8 @@ private:
 
 	TArray<FVector> ExcitedNoteOrigins;
 	TArray<int32> ExcitedNoteCycles;
+	TArray<float> ExcitedNoteOpacities;
+	TWeakObjectPtr<UMaterialInterface> PooledExcitedNoteMaterial;
+	bool bExcitedNotesActive = false;
 	float ExcitedNoteElapsed = 0.0f;
 };

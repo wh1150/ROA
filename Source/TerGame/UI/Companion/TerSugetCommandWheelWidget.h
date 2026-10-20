@@ -62,6 +62,7 @@ protected:
 
 private:
 	void UpdateSelection();
+	void InvalidateWheelPaint() const;
 	void PaintCommandWheel(const FGeometry& Geometry, FSlateWindowElementList& DrawElements,
 		int32 Layer, const FLinearColor& Tint, const TArray<FText>& Labels,
 		const FVector2D& WheelCenter, float RenderScale, bool bKeepAimVisible) const;
