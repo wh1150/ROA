@@ -10,6 +10,9 @@ class UTerTargetInfoViewModel;
 class UTerArmorInfoWidget;
 class UProgressBar;
 class UTextBlock;
+class UImage;
+class UMeshComponent;
+class UTerTargetCornerScanWidget;
 class UInputAction;
 class UEnhancedInputComponent;
 class UMaterialInterface;
@@ -45,6 +48,9 @@ struct FTerTargetTextLine
     TArray<float> GlyphAlphas;
     TSharedPtr<FSlateTextLayout> GlyphLayout;
     float PaintAlpha = 1.0f;
+    // --- 최종 원문과 글자 점멸 완료는 새 원문 또는 reveal 재시작 때만 무효화한다.
+    bool bFinalTextApplied = false;
+    bool bGlyphAnimationComplete = false;
 };
 
 // --- 스캔 정보 이미지·보더의 원래 색상과 연결된 행을 보관한다.
@@ -279,6 +285,10 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Target Info|HUD")
     bool AddHUDToPlayerScreen(int32 ZOrder = 0);
 
+    // --- 루트 BP가 배치할 레이어 태그. 장갑은 전체 타겟의 태그를 공유한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|HUD")
+    FGameplayTag HUDLayerTag;
+
     // --- BP로 구성한 외부 HUD와 내용 위젯의 수명을 함께 관리한다.
     void SetHUDRoot(UUserWidget* Root) { HUDRoot = Root; }
 
@@ -388,6 +398,17 @@ public:
         meta = (DisplayName = "Leader Material", ToolTip = "이 WBP 전용 리드라인 머티리얼입니다."))
     TObjectPtr<UMaterialInterface> LeaderMaterial;
 
+    // --- 코너스캔 내부 배경에 사용할 UI 머티리얼/인스턴스. 지정 시 전용 마커 위젯의 배경을 덮어쓴다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = SetBackgroundMaterial,
+        Category = "Target Info|Appearance|Materials",
+        meta = (DisplayName = "Background Material"))
+    TObjectPtr<UMaterialInterface> BackgroundMaterial;
+
+    // --- 코너스캔 배경을 안쪽으로 줄일 좌/상/우/하 여백(px). 코너와 점에는 적용하지 않는다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Materials",
+        meta = (DisplayName = "Background Padding", ClampMin = "0"))
+    FMargin BackgroundPadding = FMargin(0.0f);
+
     // --- 최초 패널 연결 가장자리의 선 그리기 시간(초). 리드라인 블링크 후 시작합니다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Panel Reveal",
         meta = (ClampMin = "0",
@@ -418,9 +439,10 @@ public:
             ToolTip = "리드라인이 없을 때 패널 가장자리 선에 사용할 색상. 마커/리드라인 색은 머티리얼에서 설정합니다."))
     FLinearColor MarkerColor = FLinearColor(0.1f, 0.8f, 1.0f);
 
-    // --- 마커 및 리드라인의 공통 두께(px). DPI를 반영합니다.
+    // --- 마커 및 리드라인의 공통 두께(px). 1px 미만은 커버리지로 더 얇게 표시합니다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Style",
-        meta = (ClampMin = "0.1", DisplayName = "Line Thickness"))
+        meta = (ClampMin = "0.01", UIMin = "0.01", DisplayName = "Line Thickness",
+            ToolTip = "마커와 리드라인의 두께(px). 최소 0.01. 1 미만은 픽셀 커버리지를 줄여 얇게 표시합니다."))
     float MarkerThickness = 2.0f;
 
     // --- 락온 시작 시 문자를 복호화하는 시간(초). 작을수록 빠르고 0이면 즉시 복원한다.
@@ -488,6 +510,12 @@ public:
         meta = (EditConditionHides, ClampMin = "0",
             EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget"))
     float HealthBarTopMargin = 40.0f;
+
+    // --- 이름·체력 패널의 표시 가능 영역에서 제외할 좌/상/우/하 화면 비율.
+    // --- 패널이 이 영역 또는 렌더박스가 화면을 벗어나면 기존 중앙 상단으로 이동한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Health",
+        meta = (EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides))
+    FMargin HealthSafeAreaInsets = FMargin(0.0f, 0.15f, 0.0f, 0.0f);
 
     // --- 적 머리 위 모드에서 적 바운드 상단과 패널 사이 간격(px).
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Health",
@@ -731,6 +759,18 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Target Info|Appearance|Materials")
     void SetWidgetMaterials(UMaterialInterface* Marker, UMaterialInterface* Leader);
 
+    // --- 배경 머티리얼을 변경한다. nullptr이면 연결된 Image의 리소스를 비운다.
+    UFUNCTION(BlueprintCallable, Category = "Target Info|Appearance|Materials")
+    void SetBackgroundMaterial(UMaterialInterface* Material);
+
+    // --- Designer의 배경 Image를 연결한다. 부모·슬롯·크기·순서·가시성은 변경하지 않는다.
+    UFUNCTION(BlueprintCallable, Category = "Target Info|Bindings")
+    void BindBackgroundImage(UImage* Image);
+
+    // --- BP Overlay에 배치한 전용 코너스캔 View를 연결한다. 레이아웃은 BP가 관리한다.
+    UFUNCTION(BlueprintCallable, Category = "Target Info|Bindings")
+    void BindCornerScanMarker(UTerTargetCornerScanWidget* Marker);
+
     UFUNCTION(BlueprintPure, Category = "Target Info|Target|Bounds")
     bool GetTargetScreenBounds(FVector2D& Min, FVector2D& Max) const;
 
@@ -789,6 +829,7 @@ public:
         UMaterialInterface* ArmorMarker, UMaterialInterface* ArmorLeader);
 
 protected:
+    virtual void NativePreConstruct() override;
     // --- 함수 --------------------------------------------------------------------------------------
     // Widget 생명주기
     virtual void NativeConstruct() override;
@@ -800,6 +841,13 @@ protected:
 
     // --- 속성 --------------------------------------------------------------------------------------
     // WBP 컨트롤 바인딩
+    // --- Designer에서 같은 이름의 Image를 배치하면 자동 연결한다. 다른 이름은 BindBackgroundImage로 연결한다.
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Target Info|Bindings")
+    TObjectPtr<UImage> BackgroundImage;
+
+    // --- 같은 이름의 전용 위젯을 Designer에 배치하면 자동 연결한다.
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Target Info|Bindings")
+    TObjectPtr<UTerTargetCornerScanWidget> CornerScanMarker;
     // --- 전체 화면 Canvas/Overlay의 직접 자식 정보 컨테이너. 없으면 InfoContent를 사용합니다.
     UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional,
             DisplayName = "Info Panel",
@@ -871,6 +919,8 @@ private:
     friend class FTerTargetPresentationTest;
     friend class FTerLockOnEntryTest;
     friend class FTerTargetArmorDockingTest;
+    friend class FTerArmorSignalLossTest;
+    friend class FTerTargetHUDUpdateCacheTest;
 
     // --- 함수 --------------------------------------------------------------------------------------
     // Target / Armor 정보 갱신
@@ -919,6 +969,8 @@ private:
     void UpdateHealthAutoPlacement(const FGeometry& Geometry, float DeltaTime);
     // --- 이름·체력 패널을 중앙 상단 또는 타겟 상단 목적지로 보간한다.
     void UpdateFixedInfoPlacement(const FGeometry& Geometry, float DeltaTime);
+
+    FVector2D GetHealthScreenTopPosition(const FGeometry& Geometry) const;
     // --- 모든 패널 이동에서 동일한 속도와 음수 DeltaTime 처리를 사용한다.
     double GetInfoFollowAlpha(float DeltaTime) const;
     // --- 현재 WBP 역할의 표시 설정만 사용한다. 부모의 연출 설정은 읽지 않는다.
@@ -965,9 +1017,7 @@ private:
     bool IsLeaderReady() const;
     // --- 진행 커브를 0~1로 제한하고 시작/종료 값을 보장한다. 점멸 커브는 별도로 평가한다.
     static float EvaluateScanProgress(const UCurveFloat* Curve, float Time, bool bEaseOut = false);
-    void PaintCornerScan(const FGeometry& Geometry, FSlateWindowElementList& OutDrawElements,
-        int32 LayerId, const FLinearColor& Tint) const;
-    FVector2D GetMarkerPerimeterPoint(double Distance) const;
+    void UpdateCornerScanMarker(const FGeometry& Geometry);
     // --- 선→박스→내용의 최초 패널 연출을 진행한다.
     void UpdateInfoReveal(float DeltaTime);
     // --- 최소 두께를 반영한 공통 선 두께를 반환한다.
@@ -998,7 +1048,7 @@ private:
     void UpdateTextReveal(float DeltaTime);
     void ResetTextReveal();
     // --- 타겟·아머 각각의 현재 연출에 맞는 복호화 시간을 선택한다.
-    float GetTextRevealDuration(bool bScanInfo = false) const;
+    virtual float GetTextRevealDuration(bool bScanInfo = false) const;
     // --- 행의 시작 지연을 원문 갱신과 매 프레임 복원에서 동일하게 적용한다.
     float GetTextRowDelay(const FTerTargetTextLine& Line) const;
     static FText MakeShieldSummary(const UTerTargetInfoViewModel* Target);
@@ -1012,6 +1062,7 @@ private:
     static TArray<float> GetGlyphRestoreProgress(const TArray<FString>& Letters, int32 Seed);
     // --- 시드 변경은 복원 순서만, 표시 문자열 변경은 표시 글자 캐시만 갱신한다.
     static void PrepareGlyphCache(FTerTargetTextLine& Line);
+    float GetGlyphAnimationEndTime(bool bMarkerText) const;
     void UpdateGlyphBlink(FTerTargetTextLine& Line, float Age);
     // --- 원래 TextBlock 배치를 유지하고 글자별 복호화·점멸 알파를 Slate에 적용한다.
     int32 PaintGlyphText(const FPaintArgs& Args, const FSlateRect& CullingRect,
@@ -1049,6 +1100,9 @@ private:
     // Armor: 자식 위젯 / 순차 시작 상태
     UPROPERTY(Transient)
     TArray<TObjectPtr<UTerTargetInfoWidget>> ArmorWidgets; // 인덱스로 전체 TargetInfo를 공유하는 장갑 UI 목록
+    // --- 프레임 작업 배열은 용량을 재사용한다. ArmorWidgets는 생성 완료 시 인덱스로 정렬한다.
+    TArray<UTerTargetInfoWidget*> OrderedArmorScratch;
+    TArray<FBox2D> ArmorPanelScratch;
     TWeakObjectPtr<UTerTargetInfoWidget> ParentHUD; // 장갑 UI를 관리하는 전체 HUD의 약한 참조
     FBox TargetWorldBounds = FBox(ForceInit); // 장갑 높이 정렬에 사용하는 실제 월드 바운드
     bool bArmorWidgetsCreated = false; // 목록의 최초 생성 완료 여부
@@ -1077,6 +1131,17 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> LeaderMID; // 전체 또는 장갑의 리드라인 동적 머티리얼
     FSlateBrush LeaderBrush; // 리드라인을 Slate로 그리는 브러시
+    // --- 연결선의 최종 셰이더 입력만 비교한다. MID 교체 시 전체 입력을 다시 전달한다.
+    struct FLeaderMaterialOutput
+    {
+        TWeakObjectPtr<UMaterialInstanceDynamic> Material;
+        FLinearColor Vectors[4];
+        float Thickness = 0.0f;
+        bool bWritten = false;
+    };
+    FLeaderMaterialOutput LeaderMaterialOutput;
+    int32 WriteLeaderMaterialParameters(const FVector2D& Start, const FVector2D& Bend,
+        const FVector2D& End, float Scale, float Thickness);
     // 리드라인 연결 위치 및 기울기 보간
     FBox2D LeaderBounds = FBox2D(ForceInit); // 리드라인 브러시의 화면 영역
     bool bLeaderConnectionInitialized = false; // 연결점 보간의 초기화 여부
@@ -1119,11 +1184,31 @@ private:
     FBox2D PlayerScreenBounds = FBox2D(ForceInit); // 로컬 플레이어의 HUD 로컬 회피 바운드
     TArray<FBox2D> ExtraAvoidanceBounds; // 외부 위젯 및 앞서 예약한 정보 패널 높이 구간
     TArray<FBox2D> ExtraActorAvoidanceBounds; // 등록 Actor의 HUD 로컬 바운드
+    // --- 배치 후보 검사도 같은 작업 배열을 재사용하여 매 프레임 할당을 피한다.
+    TArray<FBox2D> PlacementObstacleScratch;
+    TArray<FBox2D> ImmediateObstacleScratch;
     // 회피 대상은 약한 참조로 보관하며 락온 대상 변경 시에도 등록을 유지한다.
     UPROPERTY(Transient)
     TArray<TWeakObjectPtr<AActor>> AvoidanceActors; // 사용자가 등록한 Actor의 약한 참조
     UPROPERTY(Transient)
     TArray<TWeakObjectPtr<UWidget>> AvoidanceWidgets; // 사용자가 등록한 Widget의 약한 참조
+    // --- 소유 컴포넌트 집합이 바뀔 때만 메시 목록을 재수집한다. 숨김·등록·bounds는 매번 읽는다.
+    struct FActorMeshCache
+    {
+        TArray<TWeakObjectPtr<UActorComponent>> Components;
+        TArray<TWeakObjectPtr<UMeshComponent>> Meshes;
+    };
+    TMap<TWeakObjectPtr<AActor>, FActorMeshCache> AvoidanceMeshCaches;
+    TWeakObjectPtr<AActor> BoundsCachedPawn;
+    FBox GetVisibleActorBounds(AActor* Actor);
+
+    // --- 같은 프레임·플레이어·Geometry의 투영 결과와 화면 변환 정보를 아머와 공유한다.
+    mutable TMap<FBox, FBox2D> BoundsProjectionCache[2];
+    mutable uint64 BoundsProjectionFrame = MAX_uint64;
+    mutable TWeakObjectPtr<APlayerController> BoundsProjectionPlayer;
+    mutable FGeometry BoundsProjectionGeometry;
+    mutable FGeometry BoundsPlayerGeometry;
+    mutable float BoundsViewportScale = 1.0f;
     // 위젯 위치 및 개체별 회피 타이머
     bool bHasInfoPosition = false; // 현재 패널 위치의 초기화 여부
     float MonsterAvoidanceElapsed = 0.0f; // 몬스터 외곽 영역 연속 접촉 시간

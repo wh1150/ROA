@@ -214,22 +214,19 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     UBossArmorComponent* ShieldArmor = NewObject<UBossArmorComponent>(ShieldOwner);
     FBossArmorEntryDefinition A, B;
     A.EntryId = TEXT("A");
-    A.SpecialArmor = 2;
-    A.StrongArmor = -1;
+    A.MaxArmor = 20.0f;
     B.EntryId = TEXT("B");
-    B.SpecialArmor = 3;
-    B.WeakArmor = 4;
+    B.MaxArmor = 30.0f;
     ShieldArmor->ArmorEntries = {A, B};
     ShieldArmor->RestoreArmor();
     UTerTargetInfoViewModel* Source = NewObject<UTerTargetInfoViewModel>();
     Source->Initialize(ShieldOwner, ShieldArmor, FText::GetEmpty(), {});
-    const FString Summary = UTerTargetInfoWidget::MakeShieldSummary(Source).ToString();
-    TestEqual(TEXT("Whole-target shields include every armor and clamp negatives"),
-        Summary, TEXT("S5 H0 W4"));
-    ShieldArmor->ResolveArmorHit(nullptr, 0, 0, 2, 0.0f);
-    Source->RebuildArmorList(); // R2 snapshot; R3 replaces this with live entry events.
-    TestTrue(TEXT("Shield changes appear in the next summary"),
-        UTerTargetInfoWidget::MakeShieldSummary(Source).ToString().Contains(TEXT("S1")));
+    // R1(D12): 종류별 쉴드 합계는 호환용으로 항상 0이다. 게이지 표시는 위젯 담당 후속 작업.
+    TestEqual(TEXT("Deprecated shield summary stays zero"),
+        UTerTargetInfoWidget::MakeShieldSummary(Source).ToString(), TEXT("S0 H0 W0"));
+    ShieldArmor->ResolveArmorHit(nullptr, 10.0f);
+    TestEqual(TEXT("Armor hits do not revive the deprecated summary"),
+        UTerTargetInfoWidget::MakeShieldSummary(Source).ToString(), TEXT("S0 H0 W0"));
     ShieldWorld->DestroyWorld(false);
 
     TestEqual(TEXT("Unresolved characters use the palette"),
@@ -597,8 +594,7 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Restart uses the updated scramble alphabet"),
         First->GetText().ToString(), TEXT("ZZZZZ"));
 
-    // CommonUI 스타일 전환 뒤에도 SetText 기반 복호화는 유지한다. 스타일 래퍼의 내부
-    // Slate 타입에는 의존하지 않고 원본 CommonTextBlock을 표시한다.
+    // CommonUI 스타일을 사용해도 글자별 미복원/복원 투명도를 동일하게 적용한다.
     UTerArmorInfoWidget* StyledHUD = NewObject<UTerArmorInfoWidget>();
     UVerticalBox* StyledRoot = NewObject<UVerticalBox>(StyledHUD);
     UCommonTextBlock* StyledText = NewObject<UCommonTextBlock>(StyledHUD);
@@ -619,9 +615,30 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     StyledHUD->UpdateTextReveal(0.0f);
     TestEqual(TEXT("CommonTextBlock starts with scrambled text"),
         StyledText->GetText().ToString(), TEXT("XXXXX"));
-    TestFalse(TEXT("CommonTextBlock avoids the UTextBlock-specific glyph paint path"),
+    TestTrue(TEXT("CommonTextBlock uses per-glyph opacity during reveal"),
         StyledHUD->TextLines.Last().GlyphLayout.IsValid());
-    TestEqual(TEXT("CommonTextBlock remains visible during reveal"),
+    TestEqual(TEXT("CommonTextBlock original does not cover the glyph opacity"),
+        StyledText->GetRenderOpacity(), 0.0f);
+    for (float Alpha : StyledHUD->TextLines.Last().GlyphAlphas)
+    {
+        TestEqual(TEXT("CommonTextBlock unresolved glyphs are fifty percent"), Alpha, 0.5f);
+    }
+    const TArray<float>& StyledProgress = StyledHUD->TextLines.Last().RestoreProgress;
+    int32 FirstRestoredIndex = 0;
+    for (int32 Index = 1; Index < StyledProgress.Num(); ++Index)
+    {
+        if (StyledProgress[Index] < StyledProgress[FirstRestoredIndex]) FirstRestoredIndex = Index;
+    }
+    const float FirstRestore = StyledProgress[FirstRestoredIndex];
+    StyledHUD->TextRevealElapsed = FirstRestore + 0.001f;
+    StyledHUD->UpdateTextReveal(0.0f);
+    TestEqual(TEXT("CommonTextBlock restored glyph becomes fully opaque"),
+        StyledHUD->TextLines.Last().GlyphAlphas[FirstRestoredIndex], 1.0f);
+    StyledHUD->TextRevealElapsed = 2.0f;
+    StyledHUD->UpdateTextReveal(0.0f);
+    TestFalse(TEXT("CommonTextBlock releases temporary paint after completion"),
+        StyledHUD->TextLines.Last().GlyphLayout.IsValid());
+    TestEqual(TEXT("CommonTextBlock returns to normal full-opacity rendering"),
         StyledText->GetRenderOpacity(), 1.0f);
     return true;
 }

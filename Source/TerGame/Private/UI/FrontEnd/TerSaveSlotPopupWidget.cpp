@@ -91,6 +91,7 @@ void UTerSaveSlotPopupWidget::RebuildSlots()
 	const UTerSaveGameSubsystem* SaveSubsystem = GetGameInstance() ? GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>() : nullptr;
 	SlotList->ClearChildren();
 	SlotButtons.Reset();
+	UTerUISkinStyle* OptionRowStyle = UTerUIStyleSettings::Get().OptionRowStyle.Get();
 	for (int32 SlotIndex = 1; SlotIndex <= ManualSlotCount; ++SlotIndex)
 	{
 		FDateTime SavedAt;
@@ -100,7 +101,7 @@ void UTerSaveSlotPopupWidget::RebuildSlots()
 		Button->OnSlotClicked.AddUniqueDynamic(this, &ThisClass::HandleSlotClicked);
 		Button->SetIsEnabled(bSaveMode || bHasData);
 		// Same list skin as the option rows and popup choices; empty slots in load mode are disabled (muted).
-		UTerUIButtonSkin::Wrap(Button, UTerUIStyleSettings::Get().OptionRowStyle.LoadSynchronous(),
+		UTerUIButtonSkin::Wrap(Button, OptionRowStyle,
 			FText::Format(LOCTEXT("SlotLabel", "슬롯 {0}    {1}"), SlotIndex,
 				bHasData ? FText::FromString(FormatLocalTime(SavedAt)) : LOCTEXT("EmptySlot", "비어 있음")));
 		UVerticalBoxSlot* ButtonSlot = SlotList->AddChildToVerticalBox(Button);
@@ -186,10 +187,21 @@ void UTerSaveSlotPopupWidget::ExecuteSlotAction(const int32 SlotIndex)
 		StatusText->SetText(LOCTEXT("LoadFailed", "이 슬롯을 불러오지 못했습니다."));
 		return;
 	}
-	// A successful load returns straight to gameplay.
+	// The controller retains pause while closing the menu and waiting for the load and loading screen.
 	if (ATerPlayerController* PlayerController = Cast<ATerPlayerController>(GetOwningPlayer()))
 	{
+		PlayerController->WatchRuntimeLoad(SlotIndex, GetClass());
 		PlayerController->ClosePauseMenu();
+	}
+}
+
+void UTerSaveSlotPopupWidget::ShowLoadFailure(const int32 SlotIndex)
+{
+	SetupSlots(false);
+	StatusText->SetText(LOCTEXT("LoadFailed", "이 슬롯을 불러오지 못했습니다."));
+	if (SlotButtons.IsValidIndex(SlotIndex - 1) && SlotButtons[SlotIndex - 1]->GetIsEnabled())
+	{
+		SlotButtons[SlotIndex - 1]->SetUserFocus(GetOwningPlayer());
 	}
 }
 

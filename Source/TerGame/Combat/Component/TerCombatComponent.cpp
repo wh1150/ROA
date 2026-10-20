@@ -16,6 +16,34 @@
 #include "TerLogChannels.h"
 #include "TimerManager.h"
 
+namespace TerCombatComponentPrivate
+{
+	struct FReactionRules
+	{
+		int32 Priority;
+		bool bAllowRestart;
+	};
+
+	// Shared by hit selection and interruption. R4 replaces only the Poise size entries.
+	static FReactionRules GetReactionRules(const ETerCombatReaction Reaction)
+	{
+		switch (Reaction)
+		{
+		case ETerCombatReaction::Death: return { 6, false }; // EnterDeath uses a separate path.
+		case ETerCombatReaction::ArmorDepleted: return { 5, true };
+		case ETerCombatReaction::GuardBroken: return { 4, true };
+		case ETerCombatReaction::PoiseBrokenLarge: return { 3, false };
+		case ETerCombatReaction::PoiseBrokenMiddle: return { 2, false };
+		case ETerCombatReaction::PoiseBrokenSmall:
+		case ETerCombatReaction::HitWeak:
+		case ETerCombatReaction::HitStrong: return { 1, false };
+		case ETerCombatReaction::GuardHit:
+		case ETerCombatReaction::PerfectGuard: return { 0, false };
+		default: return { -1, false };
+		}
+	}
+}
+
 UTerCombatComponent::UTerCombatComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
@@ -148,8 +176,12 @@ bool UTerCombatComponent::PlayHarmlessStagger(const FVector& AttackDirection, fl
 	}
 	BeginReaction(ETerCombatReaction::PoiseBrokenSmall, AttackDirection);
 	if (ActiveReaction != ETerCombatReaction::PoiseBrokenSmall) return false;
+	const uint64 AnimationSerial = ReactionAnimationSerial;
 	GetWorld()->GetTimerManager().SetTimer(HarmlessStaggerTimerHandle,
-		this, &ThisClass::FinishReaction, Duration, false);
+		FTimerDelegate::CreateWeakLambda(this, [this, AnimationSerial]()
+		{
+			if (AnimationSerial == ReactionAnimationSerial) FinishReaction();
+		}), Duration, false);
 	return true;
 }
 
@@ -250,11 +282,21 @@ void UTerCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 ETerCombatReaction UTerCombatComponent::ResolveHitReaction(const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution) const
 {
-	if (Resolution.DefenseResult == ETerDamageDefenseResult::GuardBroken) return ETerCombatReaction::GuardBroken;
-	if (Resolution.bShouldReactToArmorDepletion) return ETerCombatReaction::ArmorDepleted;
-	if (Resolution.bPoiseBroken) return ResolvePoiseBreakReaction(Resolution.PoiseBreakOverflow);
-
-	return ETerCombatReaction::None;
+	const ETerCombatReaction Candidates[] =
+	{
+		Resolution.DefenseResult == ETerDamageDefenseResult::GuardBroken ? ETerCombatReaction::GuardBroken : ETerCombatReaction::None,
+		Resolution.bShouldReactToArmorDepletion ? ETerCombatReaction::ArmorDepleted : ETerCombatReaction::None,
+		Resolution.bPoiseBroken ? ResolvePoiseBreakReaction(Resolution.PoiseBreakOverflow) : ETerCombatReaction::None
+	};
+	ETerCombatReaction Selected = ETerCombatReaction::None;
+	for (const ETerCombatReaction Candidate : Candidates)
+	{
+		if (TerCombatComponentPrivate::GetReactionRules(Candidate).Priority > TerCombatComponentPrivate::GetReactionRules(Selected).Priority)
+		{
+			Selected = Candidate;
+		}
+	}
+	return Selected;
 }
 
 UAnimMontage* UTerCombatComponent::ResolveReactionMontage(ETerCombatReaction Reaction, const FVector& AttackDirection) const
@@ -273,45 +315,60 @@ UAnimMontage* UTerCombatComponent::ResolveReactionMontage(ETerCombatReaction Rea
 	return OverrideMontage ? OverrideMontage->Get() : Montages ? Montages->Resolve(Character, AttackDirection) : nullptr;
 }
 
-void UTerCombatComponent::BeginReaction(const ETerCombatReaction Reaction, const FVector& AttackDirection, const FTerCombatReactionMontages* OneShotMontages)
+bool UTerCombatComponent::BeginReaction(const ETerCombatReaction Reaction, const FVector& AttackDirection, const FTerCombatReactionMontages* OneShotMontages)
 {
-	// A real combat hit takes priority over the companion's harmless interruption.
-	if (GetWorld() && GetWorld()->GetTimerManager().IsTimerActive(HarmlessStaggerTimerHandle)) FinishReaction();
 	UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get();
 	if (!AbilitySystem || bDead || Reaction == ETerCombatReaction::None || Reaction == ETerCombatReaction::Death)
 	{
-		return;
+		return false;
 	}
 
-	const bool bRepeatGuardBreak = Reaction == ETerCombatReaction::GuardBroken
-		&& ActiveReaction == ETerCombatReaction::GuardBroken;
-	if (ActiveReaction != ETerCombatReaction::None && !bRepeatGuardBreak)
+	const TerCombatComponentPrivate::FReactionRules IncomingRules = TerCombatComponentPrivate::GetReactionRules(Reaction);
+	const int32 ActivePriority = TerCombatComponentPrivate::GetReactionRules(
+		IsHarmlessStaggerActive() ? ETerCombatReaction::GuardHit : ActiveReaction).Priority;
+	if (ActiveReaction != ETerCombatReaction::None
+		&& IncomingRules.Priority <= ActivePriority
+		&& !(IncomingRules.Priority == ActivePriority && IncomingRules.bAllowRestart && Reaction == ActiveReaction))
 	{
-		return;
+		return false;
+	}
+	if (ActiveReaction != ETerCombatReaction::None)
+	{
+		FinishReaction();
+		// A synchronous finish subscriber may have started another reaction or detached the ASC.
+		if (bDead || ActiveReaction != ETerCombatReaction::None || AbilitySystemComponent.Get() != AbilitySystem)
+		{
+			return false;
+		}
 	}
 
 	ClearGuardReaction();
 	ClearStateWindows();
 	ActiveReaction = Reaction;
 	AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Reacting, 1);
-	if (IsStaggered())
-	{
-		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Staggered, 1);
-	}
+	AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Staggered, IsStaggered() ? 1 : 0);
+	const uint64 BeforeCancelSerial = ReactionAnimationSerial;
 	AbilitySystem->CancelAbilities();
+	if (bDead || ActiveReaction != Reaction || ReactionAnimationSerial != BeforeCancelSerial
+		|| AbilitySystemComponent.Get() != AbilitySystem)
+	{
+		return false;
+	}
 	if (UTerPoiseComponent* Poise = PoiseComponent.Get())
 	{
 		Poise->ClearAttackHyperArmor();
 	}
 	const bool bPlaying = PlayReactionAnimation(Reaction, AttackDirection, OneShotMontages);
+	const uint64 StartedAnimationSerial = ReactionAnimationSerial;
 	OnReactionRequested.Broadcast(Reaction, AttackDirection);
 	// Without a montage nothing ends the reaction, which would leave State_Reacting on the owner.
-	if (!bPlaying && bFinishReactionWithoutMontage && ActiveReaction == Reaction)
+	if (!bPlaying && bFinishReactionWithoutMontage && ActiveReaction == Reaction && ReactionAnimationSerial == StartedAnimationSerial)
 	{
 		UE_LOG(LogTer, Warning, TEXT("'%s' has no playable montage for reaction %s; finishing it immediately."),
 			*GetNameSafe(GetOwner()), *UEnum::GetValueAsString(Reaction));
 		FinishReaction();
 	}
+	return true;
 }
 
 void UTerCombatComponent::EnterDeath(const FVector& AttackDirection)
@@ -382,13 +439,14 @@ bool UTerCombatComponent::PlayReactionAnimation(const ETerCombatReaction Reactio
 	ReactionAnimInstance = AnimInstance;
 	ActiveReactionMontage = Montage;
 	FOnMontageEnded EndDelegate;
-	EndDelegate.BindUObject(this, &ThisClass::HandleReactionMontageEnded);
+	EndDelegate.BindUObject(this, &ThisClass::HandleReactionMontageEnded, ReactionAnimationSerial);
 	AnimInstance->Montage_SetEndDelegate(EndDelegate, Montage);
 	return true;
 }
 
 void UTerCombatComponent::StopReactionAnimation()
 {
+	++ReactionAnimationSerial;
 	UAnimInstance* AnimInstance = ReactionAnimInstance.Get();
 	UAnimMontage* Montage = ActiveReactionMontage;
 	ReactionAnimInstance.Reset();
@@ -399,18 +457,12 @@ void UTerCombatComponent::StopReactionAnimation()
 	}
 }
 
-void UTerCombatComponent::HandleReactionMontageEnded(UAnimMontage* Montage, const bool bInterrupted)
+void UTerCombatComponent::HandleReactionMontageEnded(UAnimMontage* Montage, const bool bInterrupted, const uint64 AnimationSerial)
 {
-	if (Montage != ActiveReactionMontage)
+	if (AnimationSerial != ReactionAnimationSerial || Montage != ActiveReactionMontage)
 	{
 		return;
 	}
-	// Replaying the same montage interrupts its previous instance; keep tracking the new one.
-	if (bInterrupted && ReactionAnimInstance.IsValid() && ReactionAnimInstance->Montage_IsActive(Montage))
-	{
-		return;
-	}
-
 	ReactionAnimInstance.Reset();
 	ActiveReactionMontage = nullptr;
 	if (ActiveGuardReaction != ETerCombatReaction::None)

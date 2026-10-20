@@ -5,8 +5,6 @@
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "Items/Fragment/TerItemFragment_Equippable.h"
 #include "Items/TerItemDefinition.h"
-#include "Items/TerItemTags.h"
-#include "Player/Combat/Data/TerAttackMotionData.h"
 #include "Player/Combat/Data/TerAttackMotionPreset.h"
 #include "Player/Combat/Data/TerGuardMotionData.h"
 
@@ -48,26 +46,16 @@ EDataValidationResult UTerItemFragment_AnimationData::ValidateFragment(
 		return EDataValidationResult::Invalid;
 	}
 
-	const FGameplayTag SlotRootTag = EquippableFragment->EquipmentSlot == ETerEquipmentSlot::Katana
-		? TerItemTags::Equipment_Katana
-		: EquippableFragment->EquipmentSlot == ETerEquipmentSlot::GreatSword
-			? TerItemTags::Equipment_GreatSword
-			: FGameplayTag();
-	if (!SlotRootTag.IsValid())
+	const bool bHasWeakAttacks = Preset->WeakAttack1.MotionData || Preset->WeakAttack2.MotionData
+		|| Preset->WeakAttack3.MotionData || Preset->WeakAttack4.MotionData;
+	const bool bHasStrongAttacks = Preset->StrongAttack || Preset->BurstAttack1 || Preset->BurstAttack2
+		|| Preset->BurstAttack3 || Preset->BurstAttack4;
+	if ((EquippableFragment->EquipmentSlot == ETerEquipmentSlot::Katana && bHasStrongAttacks)
+		|| (EquippableFragment->EquipmentSlot == ETerEquipmentSlot::GreatSword && bHasWeakAttacks))
 	{
-		return Result;
-	}
-
-	for (const TPair<FGameplayTag, TObjectPtr<UTerAttackMotionData>>& Entry : Preset->AttackMotionsByTag)
-	{
-		if (Entry.Key == SlotRootTag || !Entry.Key.MatchesTag(SlotRootTag))
-		{
-			Context.AddError(FText::Format(
-				LOCTEXT("InvalidWeaponAttackTag", "AttackMotionPreset tag {0} must be under the {1} weapon tag."),
-				FText::FromName(Entry.Key.GetTagName()),
-				FText::FromName(SlotRootTag.GetTagName())));
-			Result = EDataValidationResult::Invalid;
-		}
+		Context.AddError(LOCTEXT("InvalidWeaponAttackSlots",
+			"A Katana preset can only override weak attacks. A GreatSword preset can only override strong and burst attacks."));
+		Result = EDataValidationResult::Invalid;
 	}
 
 	return Result;

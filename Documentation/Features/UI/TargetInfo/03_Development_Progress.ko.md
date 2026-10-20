@@ -1156,3 +1156,16 @@ PlayerCombat 1개와 TargetInfo 7개, 총 8개 테스트 모두 Success 및 종�
 컴파일러가 정리한 GUID 메타데이터를 강제 저장했다. 재로드 성공, 재컴파일 error_count=0,
 복구/재로드 구간의 GUID Ensure 0건 확인. HUDInfoLayout NamedSlot 연결은 유지했다.
 기존 Message Log 항목은 과거 기록이므로 자동 삭제하지 않았다. C++ 재빌드와 PIE는 수행하지 않았다.
+
+## 2026-10-20 HUD 갱신 비용 정리
+
+- 구현 완료: 아머 1회 정렬, 작업 배열 용량 재사용, 액터 메시 목록과 프레임 투영 공유.
+- 구현 완료: 텍스트/glyph 완료 상태와 변경된 알파만 적용. 늦은 원문 변경·소멸·재진입 보존.
+- 구현 완료: 연결선 MID의 변경된 float 입력만 전송, 고정 FName 재사용.
+- 검증 진행 중: 최종 빌드 및 TargetInfo 회귀 테스트.
+- 미검증: 실제 PIE 시각 비교, 패키징, 대표 부하의 Insights CPU/GPU 측정.
+- 검증 완료: 최종 TerGameEditor Win64 Development 빌드 성공(58.65초). 로그 Saved/Logs/TargetHUDUpdateCaches-final-build.log.
+- 검증 완료: 최종 DLL로 Ter.UI.TargetInfo 9/9 성공. 신규 TEST.UpdateCaches 및 기존 TextReveal/Presentation/ArmorDocking/ArmorShields/ArmorSignalLoss/HUDSurface/LockOnEntry/ViewModel 포함. 로그 Saved/Logs/TargetHUDUpdateCaches-tests-final.log, 보고서 Saved/TargetInfo/UpdateCacheTestReport.
+- 신규 회귀 검사: 연결선 최초 5회→동일 입력 0회, 꺾임만 변경 1회, 두께만 변경 1회, 전체 평행이동 0회, MID 교체 5회. 텍스트 완료·늦은 데이터 갱신·재시작·완료 후 행 소멸 알파 보존 통과. 현재 메시 bounds/가시성 및 같은 개수의 컴포넌트 교체 감지 통과.
+- 테스트 구성 수정: 첫 실행의 추상 TerTargetInfoWidget 직접 생성 ensure를 기존 구체 TerArmorInfoWidget 사용으로 수정했다. 최종 실행의 신규 테스트에는 해당 ensure가 없다.
+- 정적 최적화 확인: 아머 정렬은 생성 시 1회, 작업 배열 용량 재사용, 액터/투영 키 해시 조회, 안정된 텍스트/연결선 setter 생략. 메시 구성 검증과 이동 중 화면 투영은 여전히 필요하다. 실제 ms 개선 및 PIE 시각 비교는 미측정이다.

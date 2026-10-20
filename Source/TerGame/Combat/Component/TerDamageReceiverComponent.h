@@ -48,6 +48,8 @@ protected:
 		PURE_VIRTUAL(UTerDamageReceiverComponent::ResolveCombatHit, return false;);
 
 	UAbilitySystemComponent* GetInitializedAbilitySystem() const { return AbilitySystemComponent.Get(); }
+	virtual bool ResolveArmorOnlyHit(const FTerCombatHitRequest& Request,
+		const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& CombatHitData) { return false; }
 	UTerPoiseComponent* GetPoiseComponent() const { return PoiseComponent.Get(); }
 	bool IsSourceInGuardArc(const FTerGameplayEffectContext& EffectContext) const;
 	void ApplyHealthDamage(float HealthDamage, FTerDamageResolution& OutResolution) const;
@@ -65,6 +67,7 @@ private:
 	};
 
 	void HandleIncomingDamageExecuted(const FGameplayEffectSpec& DamageSpec, float IncomingDamage);
+	/** bArmorOnly requests have empty specs; ArmorHitContext is the final context candidate. */
 	const FTerGameplayEffectContext* GetGameplayEffectContext(const FTerCombatHitRequest& Request) const;
 
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;

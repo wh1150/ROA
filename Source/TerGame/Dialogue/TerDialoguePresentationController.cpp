@@ -218,8 +218,14 @@ void UTerDialoguePresentationController::LoadVoice(const uint64 ExpectedGenerati
 {
 	const FSoftObjectPath Path = Presentation.Line.VoiceAsset;
 	if (!Options.bPlayVoice || Path.IsNull()) { return; }
-	if (Path.ResolveObject()) { HandleVoiceLoaded(ExpectedGeneration, Id); return; }
-	VoiceLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(Path,
+	TArray<FSoftObjectPath> Paths{Path};
+	if (auto* Settings = Cast<UTerGameUserSettings>(UGameUserSettings::GetGameUserSettings()))
+	{
+		if (!Settings->DialogueSoundClass.IsNull() && !Settings->DialogueSoundClass.IsValid())
+		{ Paths.AddUnique(Settings->DialogueSoundClass.ToSoftObjectPath()); }
+	}
+	if (Paths.Num() == 1 && Path.ResolveObject()) { HandleVoiceLoaded(ExpectedGeneration, Id); return; }
+	VoiceLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths,
 		FStreamableDelegate::CreateUObject(this, &ThisClass::HandleVoiceLoaded, ExpectedGeneration, Id));
 	if (!VoiceLoad.IsValid()) { ReportVoiceFailure(Id); }
 }
@@ -234,7 +240,7 @@ void UTerDialoguePresentationController::HandleVoiceLoaded(const uint64 Expected
 		if (VoiceComponent)
 		{
 			if (auto* Settings = Cast<UTerGameUserSettings>(UGameUserSettings::GetGameUserSettings()))
-			{ VoiceComponent->SoundClassOverride = Settings->DialogueSoundClass.LoadSynchronous(); }
+			{ VoiceComponent->SoundClassOverride = Settings->GetDialogueSoundClass(); }
 			VoiceComponent->Play();
 		}
 	}

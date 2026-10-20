@@ -54,11 +54,11 @@ GPU 계산 셰이더로 런타임 렌더 타깃을 갱신하며, 버추얼 텍�
 
 ## 구현 위치
 
-- `Source/TerGame/Companion/Customization/TerSugetPaintComponent.*`: 그림 텍스처, 외형 적용, 로컬 저장
-- `Source/TerGame/Companion/Customization/TerSugetPaintWidget.*`: 전용 화면, 미리보기, 마우스 입력, 표면 붓
+- `Source/TerGame/Suget/Customization/TerSugetPaintComponent.*`: 그림 텍스처, 외형 적용, 로컬 저장
+- `Source/TerGame/Suget/Customization/TerSugetPaintWidget.*`: 전용 화면, 미리보기, 마우스 입력, 표면 붓
 - `Source/TerGame/Player/TerPlayerController.*`: 화면 진입과 입력 모드
-- `Content/Ter/Character/Suget/Customization/`: 새 머티리얼, 인스턴스, 투명 기본 텍스처, CPU 접근 가능한 미리보기 메시
-- `Content/Python/setup_suget_paint.py`: 새 에셋 생성 스크립트. 기존 에셋이 있으면 덮어쓰지 않고 중단한다.
+- `Content/Ter/Suget/Customization/`: 새 머티리얼, 인스턴스, 투명 기본 텍스처, CPU 접근 가능한 미리보기 메시
+- 생성에 사용한 Python 도구는 제거했다. 저장된 에셋은 에디터에서 직접 관리한다.
 - `Source/TerPaintShaders/`: GPU 계산 셰이더 등록과 렌더 그래프 실행. `PostConfigInit` 단계에서 로드된다.
 - `Shaders/Private/TerSugetPaint.usf`: 화면 원형/이동 경로 투사, 가려짐 검사, 페인트 합성 및 지우기
 

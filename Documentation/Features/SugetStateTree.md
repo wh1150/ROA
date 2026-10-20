@@ -2,7 +2,7 @@
 
 ## 실행 구조
 
-`ATerSuget`의 `BehaviorStateTree` 컴포넌트가 `/Game/Ter/Companion/StateTree/ST_Suget`을 실행한다.
+`ATerSuget`의 `BehaviorStateTree` 컴포넌트가 `/Game/Ter/Suget/StateTree/ST_Suget`을 실행한다.
 이동 가속·감속·충돌은 `UTerCompanionMovementComponent`, 엄폐 탐색은 `UTerCompanionPeekCoverComponent`, 스캔·표정·꾸미기는 기존 컴포넌트가 담당한다.
 
 행동 요청 API, GameplayTag, BP의 `BehaviorPolicies`와 `StatePresentations`는 유지한다. 스게봇은 기존 `ATerCompanion::EvaluateBehaviorRequests`를 실행하지 않는다. StateTree의 진입 조건이 요청의 유효성·최소 유지 시간·중단 가능 여부·전환 점수 차이를 검사하고, utility selector와 priority consideration이 행동을 선택한다. 점수 값은 기존 정책에서 읽는다.

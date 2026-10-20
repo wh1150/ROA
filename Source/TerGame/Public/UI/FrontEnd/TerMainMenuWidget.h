@@ -20,6 +20,7 @@ class UTerConfirmDialogWidget;
 class UTerControllerDiagramWidget;
 class UTerKeyHintWidget;
 class UTerStepSlider;
+class UTerUIRowSkin;
 class UVerticalBox;
 class UWidgetSwitcher;
 class UEnhancedInputUserSettings;
@@ -107,6 +108,16 @@ protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 private:
 	UFUNCTION() void HandleClicked();
+};
+
+/** Live widgets for one keyboard mapping row, retained so a rebind can update it in place. */
+struct FTerKeyBindingRowWidgets
+{
+	FText DisplayName;
+	TWeakObjectPtr<UWidget> Root;
+	TWeakObjectPtr<UTerUIRowSkin> Skin;
+	TWeakObjectPtr<UTextBlock> Label;
+	TArray<TWeakObjectPtr<UTerSettingsKeyBindButton>> Buttons;
 };
 
 /**
@@ -252,7 +263,8 @@ private:
 	void RequestAudioOutputDevices();
 	void ConfigureSliders();
 	void UpdateSliderLabels();
-	void BuildKeyBindingRows();
+	void SyncKeyBindingRows();
+	bool RefreshKeyBindingRows(FName MappingName, FName AdditionalMappingName = NAME_None);
 	void HandleInputMethodChanged(ECommonInputType NewInputType);
 	void UpdateDevicePresentation();
 	void UpdateBindingDescription(const FText& ActionLabel, FName MappingName, bool bLocked);
@@ -327,6 +339,8 @@ private:
 	TArray<TObjectPtr<UWidget>> ScrollFocusWidgets;
 	/** Key binding buttons per list row, for the Up/Down/Left/Right rules. */
 	TArray<TArray<TWeakObjectPtr<UWidget>>> KeyBindingRows;
+	TMap<FName, FTerKeyBindingRowWidgets> KeyBindingRowWidgets;
+	TWeakObjectPtr<UTextBlock> KeyBindingsEmptyMessage;
 	TWeakObjectPtr<UWidget> FocusedWidget;
 	TWeakObjectPtr<UWidget> LastFocusedItem;
 	bool bAwaitingRebind = false;

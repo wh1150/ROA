@@ -1,0 +1,101 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Player/TerPlayerCheatExtension.h"
+
+#include "AbilitySystem/TerCharacterAttributeSet.h"
+#include "AbilitySystemBlueprintLibrary.h"
+#include "AbilitySystemComponent.h"
+#include "Combat/Component/TerPlayerCombatComponent.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "TerLogChannels.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TerPlayerCheatExtension)
+
+void UTerPlayerCheatExtension::TerPlayerCheatMode(const int32 Mode)
+{
+#if !UE_BUILD_SHIPPING
+	if (UTerPlayerCombatComponent* Combat = GetPlayerCombat())
+	{
+		if (Combat->SetCheatMode(Mode))
+		{
+			UE_LOG(LogTer, Log, TEXT("PLAYER CHEAT: mode=%d (0 normal, 1 Health protected, 2 invincible + super armor). Resets on pawn/ASC teardown."), Mode);
+		}
+		else
+		{
+			UE_LOG(LogTer, Warning, TEXT("PLAYER CHEAT: mode must be 0, 1 or 2; an initialized AbilitySystem is required."));
+		}
+	}
+#endif
+}
+
+void UTerPlayerCheatExtension::TerPlayerHeal()
+{
+#if !UE_BUILD_SHIPPING
+	UTerPlayerCombatComponent* Combat = GetPlayerCombat();
+	UAbilitySystemComponent* AbilitySystem = Combat
+		? UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Combat->GetOwner()) : nullptr;
+	if (!AbilitySystem || Combat->IsDead()
+		|| !AbilitySystem->HasAttributeSetForAttribute(UTerCharacterAttributeSet::GetHealthAttribute())
+		|| AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute()) <= 0.0f)
+	{
+		UE_LOG(LogTer, Warning, TEXT("PLAYER CHEAT: heal requires a living player and initialized Health attributes; it does not revive."));
+		return;
+	}
+	AbilitySystem->SetNumericAttributeBase(UTerCharacterAttributeSet::GetHealthAttribute(),
+		AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetMaxHealthAttribute()));
+	UE_LOG(LogTer, Log, TEXT("PLAYER CHEAT: Health=%g/%g."),
+		AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute()),
+		AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetMaxHealthAttribute()));
+#endif
+}
+
+void UTerPlayerCheatExtension::TerPlayerHitSmall(const float DirectionDegrees)
+{
+	RequestReaction(ETerCombatReaction::PoiseBrokenSmall, DirectionDegrees);
+}
+
+void UTerPlayerCheatExtension::TerPlayerHitMiddle(const float DirectionDegrees)
+{
+	RequestReaction(ETerCombatReaction::PoiseBrokenMiddle, DirectionDegrees);
+}
+
+void UTerPlayerCheatExtension::TerPlayerHitLarge(const float DirectionDegrees)
+{
+	RequestReaction(ETerCombatReaction::PoiseBrokenLarge, DirectionDegrees);
+}
+
+void UTerPlayerCheatExtension::TerPlayerGuardBreak(const float DirectionDegrees)
+{
+	RequestReaction(ETerCombatReaction::GuardBroken, DirectionDegrees);
+}
+
+UTerPlayerCombatComponent* UTerPlayerCheatExtension::GetPlayerCombat() const
+{
+	const APlayerController* Controller = GetPlayerController();
+	APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
+	UTerPlayerCombatComponent* Combat = Pawn ? Pawn->FindComponentByClass<UTerPlayerCombatComponent>() : nullptr;
+	if (!Pawn || !Pawn->HasAuthority() || !Combat)
+	{
+		UE_LOG(LogTer, Warning, TEXT("PLAYER CHEAT: current pawn requires authority and PlayerCombat. Run on standalone or the server player."));
+		return nullptr;
+	}
+	return Combat;
+}
+
+void UTerPlayerCheatExtension::RequestReaction(const ETerCombatReaction Reaction, const float DirectionDegrees)
+{
+#if !UE_BUILD_SHIPPING
+	UTerPlayerCombatComponent* Combat = GetPlayerCombat();
+	if (!Combat || !FMath::IsFinite(DirectionDegrees))
+	{
+		return;
+	}
+	// Combat montage selection uses the attack's travel direction, opposite the attacker's side.
+	const FVector Direction = -Combat->GetOwner()->GetActorForwardVector().RotateAngleAxis(
+		FMath::Fmod(DirectionDegrees, 360.0f), FVector::UpVector);
+	const bool bRequested = Combat->CheatRequestReaction(Reaction, Direction);
+	UE_LOG(LogTer, Log, TEXT("PLAYER CHEAT: %s %s (normal priority applies; a missing montage may finish immediately)."),
+		*UEnum::GetValueAsString(Reaction), bRequested ? TEXT("requested") : TEXT("rejected: priority, death, initialization or a synchronous callback"));
+#endif
+}

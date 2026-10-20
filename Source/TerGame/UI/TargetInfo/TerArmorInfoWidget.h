@@ -53,6 +53,28 @@ public:
         meta = (ClampMin = "0", Units = "s"))
     float ShieldDissolveDuration = 0.25f;
 
+    // --- 해당 아머의 모든 쉴드가 파괴됐을 때 기존 이름 자리에 복호화하여 표시할 문구.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Armor|Signal Loss")
+    FText SignalLossText = NSLOCTEXT("TerArmorInfo", "SignalLoss", "Signal Loss");
+
+    // --- 복호화 중부터 유지 시간이 끝날 때까지 사용할 문구 색상. 기본 빨강, 복구 시 원래 색상으로 돌아간다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Armor|Signal Loss")
+    FLinearColor SignalLossColor = FLinearColor::Red;
+
+    // --- Signal Loss 문구의 복호화 시간(초). 기존 생성·복원 블링크 설정을 함께 사용한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Armor|Signal Loss",
+        meta = (ClampMin = "0", Units = "s"))
+    float SignalLossRevealDuration = 0.35f;
+
+    // --- 문구의 복호화·블링크가 끝난 뒤 Collapsed로 전환하기까지 유지할 시간(초).
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Armor|Signal Loss",
+        meta = (ClampMin = "0", Units = "s"))
+    float SignalLossHoldDuration = 1.0f;
+
+    // --- 완료된 파괴 안내는 부모의 일반 표시 갱신으로 다시 활성화하지 않는다.
+    UFUNCTION(BlueprintPure, Category = "Target Info|Armor|Signal Loss")
+    bool IsSignalLossCollapsed() const { return bSignalLossCollapsed; }
+
     // --- BP: WeakShield 아이콘과 UI 머티리얼에 적용할 색상입니다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|Armor|Shield|Colors")
     FLinearColor WeakShieldColor = FLinearColor::FromSRGBColor(FColor(56, 183, 248, 255));
@@ -90,6 +112,7 @@ protected:
     virtual void NativeDestruct() override;
     virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
     virtual void HandleInfoChanged() override;
+    virtual float GetTextRevealDuration(bool bScanInfo = false) const override;
 
     // --- 속성 --------------------------------------------------------------------------------------
     UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional),
@@ -107,6 +130,13 @@ protected:
 private:
     friend class UTerTargetInfoWidget;
     friend class FTerTargetArmorDockingTest;
+    friend class FTerArmorSignalLossTest;
+    friend class FTerTargetTextRevealTest;
+
+    // --- 부모 HUD의 월드 시간으로 갱신한다. true이면 일반 마커·배치 갱신을 생략한다.
+    bool UpdateSignalLoss(float DeltaTime);
+    void CollapseSignalLoss();
+    void RestoreSignalLossColor();
 
     // --- 현재 ArmorVM의 FieldNotify 구독을 안전하게 교체하고 표시를 즉시 갱신한다.
     void SetArmorViewModel(UTerArmorInfoViewModel* NewViewModel);
@@ -141,4 +171,8 @@ private:
 
     bool bViewModelDelegatesBound = false;
     bool bHorizontalLayoutActive = false;
+    float SignalLossElapsed = -1.0f;
+    bool bSignalLossCollapsed = false;
+    TWeakObjectPtr<UTextBlock> SignalLossColorTarget;
+    FSlateColor SignalLossOriginalColor;
 };

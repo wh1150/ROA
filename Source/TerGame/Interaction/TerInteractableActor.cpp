@@ -1,9 +1,10 @@
 #include "Interaction/TerInteractableActor.h"
 
 #include "Components/BoxComponent.h"
-#include "Companion/Scan/TerScannableComponent.h"
+#include "Suget/Scan/TerScannableComponent.h"
 #include "Interaction/Action/TerInteractionAction.h"
 #include "Character/TerCharacter.h"
+#include "Physics/TerPhysics.h"
 
 #define LOCTEXT_NAMESPACE "Ter.Interaction"
 
@@ -12,7 +13,7 @@ ATerInteractableActor::ATerInteractableActor()
 	InteractionBounds = CreateDefaultSubobject<UBoxComponent>(TEXT("InteractionBounds"));
 	SetRootComponent(InteractionBounds);
 	InteractionBounds->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-	InteractionBounds->SetCollisionObjectType(ECC_WorldDynamic);
+	InteractionBounds->SetCollisionObjectType(TerObjectType::Interactable);
 	InteractionBounds->SetCollisionResponseToAllChannels(ECR_Ignore);
 	InteractionBounds->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
 	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("ScannableComponent"));

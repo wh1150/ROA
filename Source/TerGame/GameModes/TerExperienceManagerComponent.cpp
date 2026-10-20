@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GameModes/TerExperienceManagerComponent.h"
+#include "Camera/Effect/TerCameraEffect.h"
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
 #include "GameModes/TerExperienceDefinition.h"
@@ -21,6 +22,12 @@
 #include "NiagaraSystem.h"
 #include "ShaderPipelineCache.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "LocalVertexFactory.h"
+#include "Materials/MaterialInterface.h"
+#include "PSOPrecache.h"
+#include "Player/Data/TerCharacterMovementProfile.h"
+#include "Suget/Scan/TerScanComponent.h"
 #include "PSOPrecacheValidation.h"
 #include "ContentStreaming.h"
 #include "Animation/AnimSequenceBase.h"
@@ -35,7 +42,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerExperienceManagerComponent)
 
-//@TODO: Async load the experience definition itself
 //@TODO: Handle failures explicitly (go into a 'completed but failed' state rather than check()-ing)
 //@TODO: Do the action phases at the appropriate times instead of all at once
 //@TODO: Support deactivating an experience and do the unloading actions
@@ -299,7 +305,7 @@ void UTerExperienceManagerComponent::OnPendingExperiencePrimaryLoaded()
 
 	UTerAssetManager& AssetManager = UTerAssetManager::Get();
 	const FSoftObjectPath AssetPath = AssetManager.GetPrimaryAssetPath(PendingExperienceId);
-	const TSubclassOf<UTerExperienceDefinition> AssetClass = Cast<UClass>(AssetPath.TryLoad());
+	const TSubclassOf<UTerExperienceDefinition> AssetClass = Cast<UClass>(AssetPath.ResolveObject());
 	if (!AssetClass)
 	{
 		SetPendingPreloadFailed(FString::Printf(TEXT("Could not resolve pending Experience class %s."), *PendingExperienceId.ToString()));
@@ -329,20 +335,37 @@ void UTerExperienceManagerComponent::OnPendingExperiencePrimaryLoaded()
 		BundlesToLoad.Add(UGameFeaturesSubsystemSettings::LoadStateServer);
 	}
 
-	PendingPreloadHandle = AssetManager.ChangeBundleStateForPrimaryAssets(
+	TSharedPtr<FStreamableHandle> BundleLoadHandle = AssetManager.ChangeBundleStateForPrimaryAssets(
 		BundleAssetList.Array(),
 		BundlesToLoad,
 		{},
 		false,
-		FStreamableDelegate::CreateUObject(this, &ThisClass::OnPendingExperienceAssetsLoaded),
+		FStreamableDelegate(),
 		FStreamableManager::AsyncLoadHighPriority);
 
+	TArray<FSoftObjectPath> CameraAssetPaths;
+	if (GIsEditor || OwnerNetMode != NM_DedicatedServer)
+	{
+		GetDefault<UTerCameraSettings>()->GetPreloadAssetPaths(CameraAssetPaths);
+	}
+	TSharedPtr<FStreamableHandle> CameraLoadHandle = nullptr;
+	if (!CameraAssetPaths.IsEmpty())
+	{
+		CameraLoadHandle = AssetManager.LoadAssetList(CameraAssetPaths, FStreamableDelegate(),
+			FStreamableManager::AsyncLoadHighPriority, TEXT("Experience camera preload"));
+	}
+	PendingTotalAssetCount += CameraAssetPaths.Num();
+	PendingPreloadHandle = BundleLoadHandle.IsValid() && CameraLoadHandle.IsValid()
+		? AssetManager.GetStreamableManager().CreateCombinedHandle({ BundleLoadHandle, CameraLoadHandle })
+		: (BundleLoadHandle.IsValid() ? BundleLoadHandle : CameraLoadHandle);
 	if (!PendingPreloadHandle.IsValid() || PendingPreloadHandle->HasLoadCompleted())
 	{
 		OnPendingExperienceAssetsLoaded();
 	}
 	else
 	{
+		PendingPreloadHandle->BindCompleteDelegate(
+			FStreamableDelegate::CreateUObject(this, &ThisClass::OnPendingExperienceAssetsLoaded));
 		BroadcastDebugStateChanged();
 	}
 }
@@ -397,17 +420,15 @@ void UTerExperienceManagerComponent::SetPendingPreloadFailed(const FString& Erro
 
 void UTerExperienceManagerComponent::SetCurrentExperience(FPrimaryAssetId ExperienceId)
 {
-	UTerAssetManager& AssetManager = UTerAssetManager::Get();
-	FSoftObjectPath AssetPath = AssetManager.GetPrimaryAssetPath(ExperienceId);
-	TSubclassOf<UTerExperienceDefinition> AssetClass = Cast<UClass>(AssetPath.TryLoad());
-	check(AssetClass);
-	const UTerExperienceDefinition* Experience = GetDefault<UTerExperienceDefinition>(AssetClass);
-
-	check(Experience != nullptr);
+	check(ExperienceId.IsValid());
 	check(CurrentExperience == nullptr);
-	CurrentExperience = Experience;
+	check(!LoadingExperienceId.IsValid());
+
+	UTerAssetManager& AssetManager = UTerAssetManager::Get();
 	ActiveLoadHandle.Reset();
-	CurrentTotalAssetCount = 0;
+	LoadingExperienceId = ExperienceId;
+	LoadState = ETerExperienceLoadState::Loading;
+	CurrentTotalAssetCount = 1;
 	if (GetWorld())
 	{
 		GetWorld()->GetTimerManager().ClearTimer(ExperienceDelayTimerHandle);
@@ -421,7 +442,32 @@ void UTerExperienceManagerComponent::SetCurrentExperience(FPrimaryAssetId Experi
 	PSOState = ETerExperiencePSOState::Disabled;
 	RemainingPSOPrecompileCount = 0;
 	LastError.Empty();
+	ActiveLoadHandle = AssetManager.LoadPrimaryAsset(
+		ExperienceId,
+		{},
+		FStreamableDelegate::CreateUObject(this, &ThisClass::OnCurrentExperienceDefinitionLoaded, ExperienceId),
+		FStreamableManager::AsyncLoadHighPriority);
 	BroadcastDebugStateChanged();
+	if (!ActiveLoadHandle.IsValid() || ActiveLoadHandle->HasLoadCompleted())
+	{
+		OnCurrentExperienceDefinitionLoaded(ExperienceId);
+	}
+}
+
+void UTerExperienceManagerComponent::OnCurrentExperienceDefinitionLoaded(const FPrimaryAssetId ExperienceId)
+{
+	if (LoadingExperienceId != ExperienceId) { return; }
+
+	UTerAssetManager& AssetManager = UTerAssetManager::Get();
+	const FSoftObjectPath AssetPath = AssetManager.GetPrimaryAssetPath(ExperienceId);
+	const TSubclassOf<UTerExperienceDefinition> AssetClass = Cast<UClass>(AssetPath.ResolveObject());
+	checkf(AssetClass, TEXT("Could not asynchronously load Experience class %s."), *ExperienceId.ToString());
+	CurrentExperience = GetDefault<UTerExperienceDefinition>(AssetClass);
+	check(CurrentExperience != nullptr);
+
+	LoadingExperienceId = FPrimaryAssetId();
+	ActiveLoadHandle.Reset();
+	LoadState = ETerExperienceLoadState::Unloaded;
 	StartExperienceLoad();
 }
 
@@ -475,6 +521,7 @@ bool UTerExperienceManagerComponent::IsExperienceLoaded() const
 
 void UTerExperienceManagerComponent::OnRep_CurrentExperience()
 {
+	LoadingExperienceId = FPrimaryAssetId();
 	ActiveLoadHandle.Reset();
 	CurrentTotalAssetCount = 0;
 	if (GetWorld())
@@ -564,6 +611,12 @@ void UTerExperienceManagerComponent::StartExperienceLoad()
 	if (bLoadClient)
 	{
 		BundlesToLoad.Add(UGameFeaturesSubsystemSettings::LoadStateClient);
+		TArray<FSoftObjectPath> CameraAssetPaths;
+		GetDefault<UTerCameraSettings>()->GetPreloadAssetPaths(CameraAssetPaths);
+		for (const FSoftObjectPath& Path : CameraAssetPaths)
+		{
+			RawAssetList.Add(Path);
+		}
 	}
 	if (bLoadServer)
 	{
@@ -948,10 +1001,75 @@ void UTerExperienceManagerComponent::BeginExperiencePSOPrecacheWait()
 	PeakPSOPrecompileCount = 0;
 	PSOPrecacheLastPendingFrame = GFrameCounter;
 	PSOPrecacheWaitStartTime = FPlatformTime::Seconds();
+	BeginRenderWarmup();
 	UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: PSO wait started for %s (Editor=%s, RuntimeEnabled=%s)."),
 		*CurrentExperience->GetPrimaryAssetId().ToString(), GIsEditor ? TEXT("true") : TEXT("false"),
 		PipelineStateCache::IsPSOPrecachingEnabled() ? TEXT("true") : TEXT("false"));
 	PollExperiencePSOPrecache();
+}
+
+void UTerExperienceManagerComponent::BeginRenderWarmup()
+{
+	ReleaseRenderWarmup();
+	// These assets/templates are already resident through the Experience preload handles.
+	// Reading their authored references avoids a separate, easily outdated warmup asset list.
+	for (TObjectIterator<UTerCharacterMovementProfile> It; It; ++It)
+	{
+		if (!It->IsTemplate() && It->JustDodgeMaterial)
+		{
+			EffectWarmupMaterials.AddUnique(It->JustDodgeMaterial);
+		}
+	}
+	for (TObjectIterator<UTerScanComponent> It; It; ++It)
+	{
+		if (It->IsTemplate() || It->GetWorld() == GetWorld())
+		{
+			It->CollectRenderWarmup(GetOwner(), EffectWarmupComponents, EffectWarmupMaterials);
+		}
+	}
+	UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: Effect render warmup collected %d materials and %d scan mesh combinations."),
+		EffectWarmupMaterials.Num(), EffectWarmupComponents.Num());
+}
+
+bool UTerExperienceManagerComponent::PollRenderWarmup()
+{
+	if (!bRenderWarmupRequested)
+	{
+		// Editor shader compilation can outlive async asset loading. Request PSOs only from final shaders.
+		for (UMaterialInterface* Material : EffectWarmupMaterials)
+		{
+			if (Material->IsCompiling()) return false;
+		}
+		for (UMaterialInterface* Material : EffectWarmupMaterials)
+		{
+			if (Material->IsPostProcessMaterial())
+			{
+				EffectWarmupEvents.Append(Material->PrecachePSOs(&FLocalVertexFactory::StaticType, FPSOPrecacheParams()));
+			}
+		}
+		for (UStaticMeshComponent* Component : EffectWarmupComponents)
+		{
+			Component->PrecachePSOs();
+		}
+		bRenderWarmupRequested = true;
+	}
+	for (const FGraphEventRef& Event : EffectWarmupEvents)
+	{
+		if (Event.IsValid() && !Event->IsComplete()) return false;
+	}
+	return true;
+}
+
+void UTerExperienceManagerComponent::ReleaseRenderWarmup()
+{
+	for (UStaticMeshComponent* Component : EffectWarmupComponents)
+	{
+		if (IsValid(Component)) Component->DestroyComponent();
+	}
+	EffectWarmupComponents.Reset();
+	EffectWarmupMaterials.Reset();
+	EffectWarmupEvents.Reset();
+	bRenderWarmupRequested = false;
 }
 
 void UTerExperienceManagerComponent::PollExperiencePSOPrecache()
@@ -961,6 +1079,7 @@ void UTerExperienceManagerComponent::PollExperiencePSOPrecache()
 		return;
 	}
 
+	const bool bEffectsReady = PollRenderWarmup();
 	RemainingPSOPrecompileCount = FShaderPipelineCache::NumPrecompilesRemaining();
 	const uint32 RuntimeRequestCount = PipelineStateCache::NumActivePrecacheRequests();
 	int32 PendingComponentCount = 0;
@@ -973,12 +1092,12 @@ void UTerExperienceManagerComponent::PollExperiencePSOPrecache()
 		}
 	}
 	PeakPSOPrecompileCount = FMath::Max(PeakPSOPrecompileCount, RemainingPSOPrecompileCount);
-	if (RemainingPSOPrecompileCount > 0 || PendingComponentCount > 0)
+	if (!bEffectsReady || RemainingPSOPrecompileCount > 0 || RuntimeRequestCount > 0 || PendingComponentCount > 0)
 	{
 		PSOPrecacheLastPendingFrame = GFrameCounter;
 	}
 	BroadcastDebugStateChanged();
-	if (RemainingPSOPrecompileCount == 0 && PendingComponentCount == 0
+	if (bEffectsReady && RemainingPSOPrecompileCount == 0 && RuntimeRequestCount == 0 && PendingComponentCount == 0
 		&& GFrameCounter - PSOPrecacheLastPendingFrame >= TerConsoleVariables::PSOPrecacheQuietFrames)
 	{
 		UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: PSO wait Ready for %s in %.2f seconds (TotalRemaining=%u, RuntimeRemaining=%u, PendingComponents=%d, PeakQueued=%u, QuietFrames=%llu)."),
@@ -1113,6 +1232,7 @@ void UTerExperienceManagerComponent::FinishTextureStreamingWait()
 
 void UTerExperienceManagerComponent::ReleaseNiagaraWarmupComponents()
 {
+	ReleaseRenderWarmup();
 	for (UNiagaraComponent* WarmupComponent : NiagaraWarmupComponents)
 	{
 		if (WarmupComponent != nullptr)
@@ -1166,6 +1286,7 @@ void UTerExperienceManagerComponent::GetLifetimeReplicatedProps(TArray<FLifetime
 
 void UTerExperienceManagerComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	LoadingExperienceId = FPrimaryAssetId();
 	ActionActivationBarrier.Reset();
 	if (GetWorld())
 	{
@@ -1279,6 +1400,7 @@ void UTerExperienceManagerComponent::OnAllActionsDeactivated()
 {
 	LoadState = ETerExperienceLoadState::Unloaded;
 	CurrentExperience = nullptr;
+	LoadingExperienceId = FPrimaryAssetId();
 	ActiveLoadHandle.Reset();
 	CurrentTotalAssetCount = 0;
 	BroadcastDebugStateChanged();

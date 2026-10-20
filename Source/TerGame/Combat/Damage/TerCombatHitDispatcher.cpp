@@ -4,7 +4,6 @@
 #include "Combat/Damage/TerDamageable.h"
 #include "Combat/Damage/TerDamageTypes.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
-#include "Combat/GAS/TerGE_ArmorDamage.h"
 #include "Combat/GAS/TerGE_Damage.h"
 #include "Combat/GAS/TerGE_PoiseDamage.h"
 #include "Combat/TerCombatGameplayTags.h"
@@ -29,13 +28,13 @@ bool FTerCombatHitDispatcher::Dispatch(const FTerCombatHitDispatchParams& Params
 	const float FixedDamage = TerCombatHitDispatcherPrivate::GetNonNegativeFinite(Params.FixedDamage);
 	const float AttackPowerMultiplier = TerCombatHitDispatcherPrivate::GetNonNegativeFinite(Params.AttackPowerMultiplier);
 	const float PoiseDamage = TerCombatHitDispatcherPrivate::GetNonNegativeFinite(Params.PoiseDamage);
-	const int32 WeakArmorDamage = FMath::Max(0, Params.WeakArmorDamage);
-	const int32 StrongArmorDamage = FMath::Max(0, Params.StrongArmorDamage);
-	const int32 SpecialArmorDamage = FMath::Max(0, Params.SpecialArmorDamage);
 	const bool bHasDamage = FixedDamage > 0.0f || AttackPowerMultiplier > 0.0f;
 	const bool bHasPoiseDamage = PoiseDamage > 0.0f;
-	const bool bHasArmorDamage = WeakArmorDamage > 0 || StrongArmorDamage > 0 || SpecialArmorDamage > 0;
-	if (!bHasDamage && !bHasPoiseDamage && !bHasArmorDamage)
+	if (Params.bArmorOnly && (!Params.SwingTargetState.IsValid() || !Params.SwingTargetState->bHasArmorDamage))
+	{
+		return false;
+	}
+	if (!Params.bArmorOnly && !bHasDamage && !bHasPoiseDamage)
 	{
 		return false;
 	}
@@ -56,6 +55,13 @@ bool FTerCombatHitDispatcher::Dispatch(const FTerCombatHitDispatchParams& Params
 	CombatEffectContext->SetCombatHitData(CombatHitData);
 
 	FTerCombatHitRequest Request;
+	Request.SwingTargetState = Params.SwingTargetState;
+	if (Params.bArmorOnly)
+	{
+		Request.bArmorOnly = true;
+		Request.ArmorHitContext = EffectContext;
+		return Damageable->ReceiveCombatHit(Request);
+	}
 	if (bHasDamage)
 	{
 		Request.DamageSpec = SourceAbilitySystem->MakeOutgoingSpec(UTerGE_Damage::StaticClass(), 1.0f, EffectContext);
@@ -75,20 +81,6 @@ bool FTerCombatHitDispatcher::Dispatch(const FTerCombatHitDispatchParams& Params
 			return false;
 		}
 		Request.PoiseDamageSpec.Data->SetSetByCallerMagnitude(TerCombatGameplayTags::Data_PoiseDamage, PoiseDamage);
-	}
-	if (bHasArmorDamage)
-	{
-		Request.ArmorDamageSpec = SourceAbilitySystem->MakeOutgoingSpec(UTerGE_ArmorDamage::StaticClass(), 1.0f, EffectContext);
-		if (!Request.ArmorDamageSpec.IsValid())
-		{
-			return false;
-		}
-		Request.ArmorDamageSpec.Data->SetSetByCallerMagnitude(
-			TerCombatGameplayTags::Data_ArmorDamage_Weak, static_cast<float>(WeakArmorDamage));
-		Request.ArmorDamageSpec.Data->SetSetByCallerMagnitude(
-			TerCombatGameplayTags::Data_ArmorDamage_Strong, static_cast<float>(StrongArmorDamage));
-		Request.ArmorDamageSpec.Data->SetSetByCallerMagnitude(
-			TerCombatGameplayTags::Data_ArmorDamage_Special, static_cast<float>(SpecialArmorDamage));
 	}
 
 	return Damageable->ReceiveCombatHit(Request);

@@ -24,6 +24,7 @@
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
 #include "Player/Combat/Combo/TerAnimNotifyState_AttackMovement.h"
 #include "Player/Combat/Data/TerAttackMotionData.h"
+#include "Player/Combat/Data/TerAttackMotionPreset.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #if !UE_BUILD_SHIPPING
 #include "Player/Component/TerPlayerDebugComponent.h"
@@ -44,13 +45,15 @@
 
 namespace TerGameplayAbilityAttackPrivate
 {
-	ETerEquipmentSlot ResolveEquipmentSlot(const FGameplayTag AttackTag)
+	ETerEquipmentSlot ResolveEquipmentSlot(const FGameplayTag AttackTag, const UTerAttackMotionData* AttackData)
 	{
-		if (AttackTag.MatchesTag(TerItemTags::Equipment_Katana))
+		const FGameplayTag WeaponTag = AttackData && AttackData->AttackType == ETerAttackType::Burst
+			? AttackData->AttackTag : AttackTag;
+		if (WeaponTag.MatchesTag(TerItemTags::Equipment_Katana))
 		{
 			return ETerEquipmentSlot::Katana;
 		}
-		if (AttackTag.MatchesTag(TerItemTags::Equipment_GreatSword))
+		if (WeaponTag.MatchesTag(TerItemTags::Equipment_GreatSword))
 		{
 			return ETerEquipmentSlot::GreatSword;
 		}
@@ -119,10 +122,24 @@ bool UTerGameplayAbility_Attack::CanActivateAbility(const FGameplayAbilitySpecHa
 		return false;
 	}
 	const FGameplayTag AttackTag = Combo->ResolveAttack(AttackInput);
+	const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(ActorInfo ? ActorInfo->OwnerActor.Get() : nullptr);
+	const UTerAttackMotionData* AttackData = PlayerState ? PlayerState->GetAttackData(AttackTag) : nullptr;
+	if (AttackData && AttackData->AttackType == ETerAttackType::Burst &&
+		AttackData->BurstType == ETerBurstType::FollowUp && AttackData->FollowUpAttacks.IsEmpty())
+	{
+		return false;
+	}
+	if (AttackData && AttackInput == ETerAttackInput::Strong &&
+		AttackTag == TerItemTags::Equipment_GreatSword_Attack1 && AttackData->BurstType == ETerBurstType::Charge &&
+		(!ChargeCombo || !AttackData->Montage || !AttackData->ChargeStartMontage || !AttackData->ChargeLoopMontage ||
+			!AttackData->ChargedAttack || !AttackData->ChargedAttack->Montage))
+	{
+		return false;
+	}
 	const FGameplayTag RequiredEquippedTag = TerGameplayAbilityAttackPrivate::GetRequiredEquippedTag(
-		TerGameplayAbilityAttackPrivate::ResolveEquipmentSlot(AttackTag));
+		TerGameplayAbilityAttackPrivate::ResolveEquipmentSlot(AttackTag, AttackData));
 	const UAbilitySystemComponent* AbilitySystem = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;
-	return RequiredEquippedTag.IsValid() && AbilitySystem && AbilitySystem->HasMatchingGameplayTag(RequiredEquippedTag)
+	return AttackData && RequiredEquippedTag.IsValid() && AbilitySystem && AbilitySystem->HasMatchingGameplayTag(RequiredEquippedTag)
 		&& Movement && Movement->IsMovingOnGround();
 }
 
@@ -136,18 +153,11 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 #endif
 	UTerComboComponent* Combo = UTerComboComponent::FindActiveCombo(Avatar);
 	UTerChargeComboComponent* ChargeCombo = Cast<UTerChargeComboComponent>(Combo);
-	const FGameplayAbilitySpec* Spec = GetCurrentAbilitySpec();
-	const bool bChargeRequested = ChargeCombo && ChargeCombo->IsChargeAvailable() && Spec && Spec->InputPressed;
-	const bool bSkipChargeInputHold = bChargeRequested && ChargeCombo->ShouldSkipChargeInputHold();
-	if (ChargeCombo)
-	{
-		ChargeCombo->PrepareAttack(bChargeRequested);
-	}
 	const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(ActorInfo->OwnerActor.Get());
 	const FTerPlayerSpec* PlayerSpec = PlayerState ? &PlayerState->GetPlayerSpec() : nullptr;
 	const FGameplayTag AttackTag = Combo ? Combo->ResolveAttack(AttackInput) : FGameplayTag();
-	const ETerEquipmentSlot EquipmentSlot = TerGameplayAbilityAttackPrivate::ResolveEquipmentSlot(AttackTag);
 	const UTerAttackMotionData* AttackData = PlayerSpec ? PlayerSpec->GetAttackData(AttackTag) : nullptr;
+	const ETerEquipmentSlot EquipmentSlot = TerGameplayAbilityAttackPrivate::ResolveEquipmentSlot(AttackTag, AttackData);
 	if (!Combo || !AttackData || !AttackData->Montage || EquipmentSlot == ETerEquipmentSlot::None ||
 		!CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
@@ -170,6 +180,12 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	}
 
 	ActiveCombo = Combo;
+	PendingFollowUpAttacks.Reset();
+	NextFollowUpIndex = 0;
+	if (AttackData->AttackType == ETerAttackType::Burst && AttackData->BurstType == ETerBurstType::FollowUp)
+	{
+		PendingFollowUpAttacks = AttackData->FollowUpAttacks;
+	}
 	SetActiveAttack(AttackTag, AttackData);
 	ActiveEquipmentSlot = EquipmentSlot;
 	Combo->SetLastAttackEquipmentSlot(EquipmentSlot);
@@ -177,6 +193,9 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	{
 		ActiveTrace = Trace;
 		Trace->OnTraceHit.AddUniqueDynamic(this, &ThisClass::HandleAttackTraceHit);
+		Trace->OnArmorTraceHit.AddUniqueDynamic(this, &ThisClass::HandleArmorTraceHit);
+		Trace->OnTraceStarted.AddUObject(this, &ThisClass::HandleAttackTraceStarted);
+		Trace->OnTraceEnded.AddUObject(this, &ThisClass::ResetAttackTraceHits);
 	}
 #if !UE_BUILD_SHIPPING
 	if (UTerAttackTraceComponent* Trace = Avatar->FindComponentByClass<UTerAttackTraceComponent>())
@@ -187,25 +206,18 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	Combo->OnTransitionReady.AddUObject(this, &ThisClass::OnTransitionReady);
 	Combo->OnCanMove.AddUObject(this, &ThisClass::OnCanMove);
 	Combo->OnMovementRequested.AddUObject(this, &ThisClass::OnMontageCancelled);
-	Combo->BeginAttack(AttackInput);
-	if (!IsActive() || ActiveCombo.Get() != Combo)
+	if (ChargeCombo && AttackInput == ETerAttackInput::Strong &&
+		AttackTag == TerItemTags::Equipment_GreatSword_Attack1 && AttackData->BurstType == ETerBurstType::Charge)
 	{
-#if !UE_BUILD_SHIPPING
-		if (Debug)
-		{
-			Debug->RecordEvent(TEXT("Attack failed: ended during setup"));
-		}
-#endif
-		return;
-	}
-	if (bChargeRequested)
-	{
-		if (!ChargeCombo->BeginChargeInput() || !IsActive())
+		if (!ChargeCombo->BeginChargeInput())
 		{
 			OnMontageCancelled();
 			return;
 		}
-		ChargeInputStartTime = GetWorld()->GetTimeSeconds();
+		if (!IsActive() || ActiveCombo.Get() != Combo)
+		{
+			return;
+		}
 		if (ATerCharacter* Character = Cast<ATerCharacter>(Avatar))
 		{
 			Character->ConsumeMovementInputVector();
@@ -217,23 +229,25 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 			PreviousChargeRootMotionMode = AnimInstance->RootMotionMode;
 			AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
 		}
-		UAbilityTask_WaitInputRelease* ReleaseTask = UAbilityTask_WaitInputRelease::WaitInputRelease(this, true);
-		ReleaseTask->OnRelease.AddDynamic(this, &ThisClass::OnChargeReleased);
-		ReleaseTask->ReadyForActivation();
+		OnChargeInputAccepted();
 		if (!IsActive() || !ChargeCombo->IsChargeActive())
 		{
 			return;
 		}
-		if (bSkipChargeInputHold || ChargeCombo->ChargeInputHoldTime <= 0.0f)
+		UAbilityTask_WaitInputRelease* ReleaseTask = UAbilityTask_WaitInputRelease::WaitInputRelease(this, true);
+		ReleaseTask->OnRelease.AddDynamic(this, &ThisClass::OnChargeReleased);
+		ReleaseTask->ReadyForActivation();
+		return;
+	}
+	Combo->BeginAttack(AttackInput);
+	if (!IsActive() || ActiveCombo.Get() != Combo)
+	{
+#if !UE_BUILD_SHIPPING
+		if (Debug)
 		{
-			OnChargeInputAccepted();
+			Debug->RecordEvent(TEXT("Attack failed: ended during setup"));
 		}
-		else
-		{
-			ChargeDelayTask = UAbilityTask_WaitDelay::WaitDelay(this, ChargeCombo->ChargeInputHoldTime);
-			ChargeDelayTask->OnFinish.AddDynamic(this, &ThisClass::OnChargeInputAccepted);
-			ChargeDelayTask->ReadyForActivation();
-		}
+#endif
 		return;
 	}
 	PlayAttackMontage();
@@ -268,13 +282,17 @@ void UTerGameplayAbility_Attack::PlayAttackMontage()
 	{
 		Character->GetTerCharacterMovement()->BeginAttackRotation();
 	}
+	const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(CurrentActorInfo->OwnerActor.Get());
+	const UTerAttackMotionPreset* Preset = PlayerState ? PlayerState->GetCurrentAttackPreset() : nullptr;
+	const float PlayRate = Preset ? Preset->GetAttackPlayRate(AttackTag) : 1.0f;
 	UAbilityTask_PlayMontageAndWait* Task = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-		this, NAME_None, AttackData->Montage, 1.0f, NAME_None, true, 1.0f, 0.0f, true);
+		this, NAME_None, AttackData->Montage, PlayRate, NAME_None, true, 1.0f, 0.0f, true);
+	AttackMontageTask = Task;
 	Task->OnCompleted.AddDynamic(this, &ThisClass::OnMontageCompleted);
 	Task->OnInterrupted.AddDynamic(this, &ThisClass::OnMontageCancelled);
 	Task->OnCancelled.AddDynamic(this, &ThisClass::OnMontageCancelled);
 	Task->ReadyForActivation();
-	if (!IsActive() || ActiveCombo.Get() != Combo)
+	if (!IsActive() || ActiveCombo.Get() != Combo || AttackMontageTask != Task)
 	{
 #if !UE_BUILD_SHIPPING
 		if (Debug)
@@ -315,6 +333,71 @@ void UTerGameplayAbility_Attack::PlayAttackMontage()
 	}
 }
 
+void UTerGameplayAbility_Attack::PlayFollowUpAttack(const UTerAttackMotionData* AttackData)
+{
+	UTerComboComponent* Combo = ActiveCombo.Get();
+	UAbilitySystemComponent* AbilitySystem = GetAbilitySystemComponentFromActorInfo();
+	const ETerEquipmentSlot EquipmentSlot = TerGameplayAbilityAttackPrivate::ResolveEquipmentSlot(ActiveAttackTag, AttackData);
+	const FGameplayTag RequiredEquippedTag = TerGameplayAbilityAttackPrivate::GetRequiredEquippedTag(EquipmentSlot);
+	if (!Combo || !AttackData || AttackData->AttackType != ETerAttackType::Burst || !AttackData->Montage ||
+		!RequiredEquippedTag.IsValid() || !AbilitySystem || !AbilitySystem->HasMatchingGameplayTag(RequiredEquippedTag))
+	{
+		OnMontageCancelled();
+		return;
+	}
+
+	GetWorld()->GetTimerManager().ClearTimer(MontageEndTimer);
+	EndAttackMovement(ActiveMovementWindow.Get());
+	if (UTerAttackTraceComponent* Trace = ActiveTrace.Get())
+	{
+		Trace->EndTrace();
+	}
+	if (UTerAttackAreaComponent* Area = Combo->GetOwner()->FindComponentByClass<UTerAttackAreaComponent>())
+	{
+		Area->EndArea();
+	}
+	if (ATerCharacter* Character = Cast<ATerCharacter>(Combo->GetOwner()))
+	{
+		Character->GetTerCharacterMovement()->EndAttackRotation();
+		Character->GetTerCharacterMovement()->EndAttackRotationWindow();
+	}
+	// Stop the previous task without treating the montage handoff as an ability cancellation.
+	if (AttackMontageTask)
+	{
+		AttackMontageTask->OnCompleted.Clear();
+		AttackMontageTask->OnInterrupted.Clear();
+		AttackMontageTask->OnCancelled.Clear();
+		AttackMontageTask->EndTask();
+		AttackMontageTask = nullptr;
+	}
+	if (UAnimInstance* AnimInstance = CurrentActorInfo->GetAnimInstance())
+	{
+		if (FAnimMontageInstance* Instance = AnimInstance->GetActiveInstanceForMontage(GetCurrentMontage()))
+		{
+			Instance->OnMontageBlendedInEnded.Unbind();
+			Instance->OnMontageBlendingOutStarted.Unbind();
+			Instance->OnMontageEnded.Unbind();
+		}
+	}
+	if (AbilitySystem->GetAnimatingAbility() == this)
+	{
+		AbilitySystem->CurrentMontageStop();
+	}
+	if (!IsActive() || ActiveCombo.Get() != Combo)
+	{
+		return;
+	}
+
+	SetActiveAttack(ActiveAttackTag, AttackData);
+	ActiveEquipmentSlot = EquipmentSlot;
+	Combo->SetLastAttackEquipmentSlot(EquipmentSlot);
+	Combo->BeginAttack(ETerAttackInput::Strong);
+	if (IsActive() && ActiveCombo.Get() == Combo)
+	{
+		PlayAttackMontage();
+	}
+}
+
 void UTerGameplayAbility_Attack::ApplyPoiseMultiplier(const float Multiplier)
 {
 	ClearPoiseMultiplier();
@@ -344,7 +427,8 @@ void UTerGameplayAbility_Attack::OnChargeInputAccepted()
 	{
 		return;
 	}
-	if (!AttackData || !Combo->ChargeStartMontage || !Combo->ChargeLoopMontage || !Combo->BeginCharge())
+	if (!AttackData || !AttackData->ChargeStartMontage || !AttackData->ChargeLoopMontage ||
+		!AttackData->ChargedAttack || !AttackData->ChargedAttack->Montage || !Combo->BeginCharge())
 	{
 		OnMontageCancelled();
 		return;
@@ -377,8 +461,8 @@ void UTerGameplayAbility_Attack::OnChargeInputAccepted()
 		return;
 	}
 	TerGameplayAbilityAttackPrivate::SetWeaponPresentationState(GetAvatarActorFromActorInfo(), ActiveEquipmentSlot,
-		ETerWeaponPresentationState::Action, AttackData, Combo->ChargeSocketName);
-	Combo->PlayChargeMotion(this);
+		ETerWeaponPresentationState::Action, AttackData, AttackData->ChargeSocketName);
+	Combo->PlayChargeMotion(this, AttackData);
 	if (!IsActive() || !Combo->IsChargeActive())
 	{
 		return;
@@ -492,18 +576,19 @@ void UTerGameplayAbility_Attack::OnChargeReleased(float TimeHeld)
 		return;
 	}
 	const double Now = GetWorld()->GetTimeSeconds();
-	if (Combo->GetActionState() == TerPlayerTags::State_Action_ChargeInput &&
-		Now - ChargeInputStartTime >= FMath::Max(0.0f, Combo->ChargeInputHoldTime))
-	{
-		OnChargeInputAccepted();
-	}
-	if (!IsActive() || !Combo->IsChargeActive())
-	{
-		return;
-	}
 	const UTerAttackMotionData* AttackData = ActiveAttackData.Get();
 	const bool bCharged = AttackData && Combo->GetActionState() == TerPlayerTags::State_Action_Charge &&
-		Now - ChargeStartTime >= FMath::Max(0.01f, AttackData->ChargeDuration);
+		(Combo->IsChargeComplete() || Now - ChargeStartTime >= FMath::Max(0.01f, AttackData->ChargeDuration));
+	const UTerAttackMotionData* ReleasedAttack = bCharged ? AttackData->ChargedAttack.Get() : AttackData;
+	const ETerEquipmentSlot EquipmentSlot = TerGameplayAbilityAttackPrivate::ResolveEquipmentSlot(ActiveAttackTag, ReleasedAttack);
+	const FGameplayTag RequiredEquippedTag = TerGameplayAbilityAttackPrivate::GetRequiredEquippedTag(EquipmentSlot);
+	const UAbilitySystemComponent* AbilitySystem = GetAbilitySystemComponentFromActorInfo();
+	if (!ReleasedAttack || !ReleasedAttack->Montage || !RequiredEquippedTag.IsValid() ||
+		!AbilitySystem || !AbilitySystem->HasMatchingGameplayTag(RequiredEquippedTag))
+	{
+		OnMontageCancelled();
+		return;
+	}
 	if (bCharged)
 	{
 		OnChargeCompleted();
@@ -528,12 +613,9 @@ void UTerGameplayAbility_Attack::OnChargeReleased(float TimeHeld)
 	{
 		return;
 	}
-	if (!bCharged)
-	{
-		const FGameplayTag AttackTag = Combo->ResolveAttack(AttackInput);
-		const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(CurrentActorInfo->OwnerActor.Get());
-		SetActiveAttack(AttackTag, PlayerState ? PlayerState->GetPlayerSpec().GetAttackData(AttackTag) : nullptr);
-	}
+	SetActiveAttack(ActiveAttackTag, ReleasedAttack);
+	ActiveEquipmentSlot = EquipmentSlot;
+	Combo->SetLastAttackEquipmentSlot(EquipmentSlot);
 	PlayAttackMontage();
 }
 
@@ -651,14 +733,21 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 		ChargeDelayTask = nullptr;
 	}
 	ActiveAttackData.Reset();
+	PendingFollowUpAttacks.Reset();
+	NextFollowUpIndex = 0;
+	AttackMontageTask = nullptr;
 	ActiveAttackTag = FGameplayTag();
 	ActiveEquipmentSlot = ETerEquipmentSlot::None;
 	if (UTerAttackTraceComponent* Trace = ActiveTrace.Get())
 	{
 		Trace->OnTraceHit.RemoveDynamic(this, &ThisClass::HandleAttackTraceHit);
+		Trace->OnArmorTraceHit.RemoveDynamic(this, &ThisClass::HandleArmorTraceHit);
+		Trace->OnTraceStarted.RemoveAll(this);
+		Trace->OnTraceEnded.RemoveAll(this);
 		Trace->EndTrace();
 	}
 	ActiveTrace.Reset();
+	ResetAttackTraceHits();
 	ActiveAttackTag = FGameplayTag();
 	ActiveHitValues = FTerAttackHitValues();
 	UTerComboComponent* Combo = ActiveCombo.Get();
@@ -713,8 +802,7 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 	}
 }
 
-FTerAttackHitValues UTerGameplayAbility_Attack::ResolveHitValues(const FGameplayTag& AttackTag,
-	const UTerAttackMotionData& AttackData, const float ImpactPower)
+FTerAttackHitValues UTerGameplayAbility_Attack::ResolveHitValues(const UTerAttackMotionData& AttackData, const float ImpactPower)
 {
 	FTerAttackHitValues Values;
 	Values.DamageMultiplier = FMath::IsFinite(AttackData.DamageMultiplier)
@@ -722,23 +810,6 @@ FTerAttackHitValues UTerGameplayAbility_Attack::ResolveHitValues(const FGameplay
 	Values.PoiseDamage = FMath::IsFinite(ImpactPower) && FMath::IsFinite(AttackData.PoiseDamageMultiplier)
 		? FMath::Max(0.0f, ImpactPower) * FMath::Max(0.0f, AttackData.PoiseDamageMultiplier) : 0.0f;
 
-	const int32 ComboDamage = AttackTag == TerItemTags::Equipment_Katana_Attack1
-		|| AttackTag == TerItemTags::Equipment_GreatSword_Attack1 ? 1
-		: AttackTag == TerItemTags::Equipment_Katana_Attack2
-			|| AttackTag == TerItemTags::Equipment_GreatSword_Attack2 ? 2 : 3;
-	if (AttackTag.MatchesTag(TerItemTags::Equipment_Katana))
-	{
-		Values.WeakArmorDamage = ComboDamage;
-	}
-	else if (AttackTag.MatchesTag(TerItemTags::Equipment_GreatSword))
-	{
-		Values.StrongArmorDamage = ComboDamage;
-	}
-
-	if (AttackData.AttackType == ETerAttackType::Burst)
-	{
-		Values.SpecialArmorDamage = 1;
-	}
 	return Values;
 }
 
@@ -749,7 +820,7 @@ void UTerGameplayAbility_Attack::SetActiveAttack(const FGameplayTag& AttackTag, 
 	const UAbilitySystemComponent* AbilitySystem = GetAbilitySystemComponentFromActorInfo();
 	const float ImpactPower = AbilitySystem ? AbilitySystem->GetNumericAttribute(
 		UTerPlayerAttributeSet::GetImpactPowerAttribute()) : 0.0f;
-	ActiveHitValues = AttackData ? ResolveHitValues(AttackTag, *AttackData, ImpactPower) : FTerAttackHitValues();
+	ActiveHitValues = AttackData ? ResolveHitValues(*AttackData, ImpactPower) : FTerAttackHitValues();
 }
 
 void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResult)
@@ -766,6 +837,8 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 	FTerCombatHitDispatchParams Params;
 	Params.SourceAbilitySystem = GetAbilitySystemComponentFromActorInfo();
 	Params.Target = HitResult.GetActor();
+	Params.SwingTargetState = MakeShared<FTerCombatSwingTargetState>();
+	SwingTargetStates.Add(Params.Target, Params.SwingTargetState);
 	Params.HitResult = HitResult;
 	Params.HitId = ActiveAttackTag.GetTagName();
 	Params.AttackDirection = Avatar ? HitResult.GetActor()->GetActorLocation() - Avatar->GetActorLocation() : FVector::ZeroVector;
@@ -777,9 +850,6 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 		Params.AttackPowerMultiplier *= Trace->GetDamageMultiplier();
 		Params.PoiseDamage *= Trace->GetDamageMultiplier();
 	}
-	Params.WeakArmorDamage = ActiveHitValues.WeakArmorDamage;
-	Params.StrongArmorDamage = ActiveHitValues.StrongArmorDamage;
-	Params.SpecialArmorDamage = ActiveHitValues.SpecialArmorDamage;
 	Params.AttackType = AttackData->AttackType;
 	const UTerWeaponPresentationComponent* Presentation = Avatar
 		? Avatar->FindComponentByClass<UTerWeaponPresentationComponent>() : nullptr;
@@ -813,8 +883,49 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 	}
 }
 
+void UTerGameplayAbility_Attack::HandleAttackTraceStarted(const FVector& Base, const FVector& Tip)
+{
+	ResetAttackTraceHits();
+}
+
+void UTerGameplayAbility_Attack::ResetAttackTraceHits()
+{
+	SwingTargetStates.Reset();
+}
+
+void UTerGameplayAbility_Attack::HandleArmorTraceHit(const FHitResult& HitResult)
+{
+	if (!IsActive() || !HitResult.GetActor())
+	{
+		return;
+	}
+	const TSharedPtr<FTerCombatSwingTargetState>* State = SwingTargetStates.Find(HitResult.GetActor());
+	if (!State || !State->IsValid() || !(*State)->bHasArmorDamage)
+	{
+		return;
+	}
+	AActor* Avatar = GetAvatarActorFromActorInfo();
+	FTerCombatHitDispatchParams Params;
+	Params.SourceAbilitySystem = GetAbilitySystemComponentFromActorInfo();
+	Params.Target = HitResult.GetActor();
+	Params.HitResult = HitResult;
+	Params.HitId = ActiveAttackTag.GetTagName();
+	Params.AttackDirection = Avatar ? Params.Target->GetActorLocation() - Avatar->GetActorLocation() : FVector::ZeroVector;
+	Params.bArmorOnly = true;
+	Params.SwingTargetState = *State;
+	FTerCombatHitDispatcher::Dispatch(Params);
+}
+
 void UTerGameplayAbility_Attack::OnTransitionReady()
 {
+	UTerComboComponent* Combo = ActiveCombo.Get();
+	if (PendingFollowUpAttacks.IsValidIndex(NextFollowUpIndex) && Combo && Combo->GetPendingAbility() == CurrentSpecHandle &&
+		!Combo->GetActionWindows().HasTagExact(TerPlayerTags::Phase_Attack_CanMove))
+	{
+		const UTerAttackMotionData* FollowUpAttack = PendingFollowUpAttacks[NextFollowUpIndex++];
+		PlayFollowUpAttack(FollowUpAttack);
+		return;
+	}
 #if !UE_BUILD_SHIPPING
 	AActor* Avatar = GetAvatarActorFromActorInfo();
 	if (UTerPlayerDebugComponent* Debug = Avatar ? Avatar->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr)

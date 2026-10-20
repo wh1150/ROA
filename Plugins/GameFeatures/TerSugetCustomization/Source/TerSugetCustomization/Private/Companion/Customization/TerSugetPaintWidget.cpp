@@ -1,12 +1,12 @@
 #include "Companion/Customization/TerSugetPaintWidget.h"
 
-#include "Companion/Customization/TerSugetPaintComponent.h"
-#include "Companion/TerSuget.h"
+#include "Suget/Customization/TerSugetPaintComponent.h"
+#include "Suget/TerSuget.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/LocalPlayer.h"
-#include "Character/Suget/TerSugetFaceComponent.h"
+#include "Suget/TerSugetFaceComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "StaticMeshResources.h"
@@ -37,7 +37,6 @@
 #include "Styling/CoreStyle.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/SlateDelegates.h"
-#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -227,12 +226,6 @@ namespace
 UTerSugetPaintWidget::UTerSugetPaintWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> Body(
-		TEXT("/TerSugetCustomization/Preview/SKM_SugetBodyPaintPreview.SKM_SugetBodyPaintPreview"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Visor(
-		TEXT("/TerSugetCustomization/Preview/SM_SugetVisorPaintPreview.SM_SugetVisorPaintPreview"));
-	PreviewMesh = Body.Object;
-	PreviewVisorMesh = Visor.Object;
 }
 
 bool UTerSugetPaintWidget::InitializePainter(ATerSuget* InSuget)

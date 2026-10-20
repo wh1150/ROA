@@ -10,6 +10,9 @@ namespace Ter::MuleChainDynamicsPrivate
 	constexpr double WorldGravity = 980.0;
 	constexpr double MaxDeltaTime = 0.1;
 	constexpr double TeleportDistance = 500.0;
+	// Arch-plane chord angle tolerance for the curvature search (~0.005 cm at the spring tip).
+	constexpr double CurvatureAngleTolerance = 1.0e-5;
+	constexpr int32 MaxCurvatureIterations = 24;
 
 	static bool BuildChain(
 		const URigHierarchy* Hierarchy,
@@ -32,34 +35,27 @@ namespace Ter::MuleChainDynamicsPrivate
 		return false;
 	}
 
-	static FVector CurrentRestPoint(const URigHierarchy* Hierarchy, const FRigElementKey& Driver, const FVector& InitialPoint)
+	static FVector CurrentRestPoint(const URigHierarchy* Hierarchy, const int32 DriverIndex, const FVector& InitialPoint)
 	{
-		return Hierarchy->GetGlobalTransform(Driver, false).TransformPosition(
-			Hierarchy->GetGlobalTransform(Driver, true).InverseTransformPosition(InitialPoint));
+		return Hierarchy->GetGlobalTransformByIndex(DriverIndex, false).TransformPosition(
+			Hierarchy->GetGlobalTransformByIndex(DriverIndex, true).InverseTransformPosition(InitialPoint));
 	}
 
 	// Moves each chain bone onto Points[i] and aims it at Points[i + 1] (root to tip; children keep
 	// their globals until set). Points are in Control Rig global space, one more than the bones.
 	static void AimChainAlongPoints(
 		URigHierarchy* Hierarchy,
-		const TArray<FRigElementKey>& Chain,
-		const FVector& TipRestPosition,
+		const FMuleChainCache& Cache,
 		const TArray<FVector>& Points)
 	{
-		for (int32 Index = 0; Index < Chain.Num(); ++Index)
+		for (int32 Index = 0; Index < Cache.BoneIndices.Num(); ++Index)
 		{
-			const FTransform Initial = Hierarchy->GetGlobalTransform(Chain[Index], true);
-			const FVector InitialNext = Index + 1 < Chain.Num()
-				? Hierarchy->GetGlobalTransform(Chain[Index + 1], true).GetLocation()
-				: TipRestPosition;
-			const FVector AimLocal = Initial.GetRotation().UnrotateVector(InitialNext - Initial.GetLocation()).GetSafeNormal();
-
-			FTransform Current = Hierarchy->GetGlobalTransform(Chain[Index], false);
-			const FVector CurrentAim = Current.GetRotation().RotateVector(AimLocal).GetSafeNormal();
+			FTransform Current = Hierarchy->GetGlobalTransformByIndex(Cache.BoneIndices[Index], false);
+			const FVector CurrentAim = Current.GetRotation().RotateVector(Cache.AimAxes[Index]).GetSafeNormal();
 			const FVector DesiredAim = (Points[Index + 1] - Points[Index]).GetSafeNormal();
 			Current.SetRotation((FQuat::FindBetweenNormals(CurrentAim, DesiredAim) * Current.GetRotation()).GetNormalized());
 			Current.SetLocation(Points[Index]);
-			Hierarchy->SetGlobalTransform(Chain[Index], Current, false, false);
+			Hierarchy->SetGlobalTransformByIndex(Cache.BoneIndices[Index], Current, false, false);
 		}
 	}
 
@@ -69,6 +65,77 @@ namespace Ter::MuleChainDynamicsPrivate
 		const FVector B = FVector::VectorPlaneProject(To, Axis);
 		return FMath::Atan2(FVector::DotProduct(Axis, FVector::CrossProduct(A, B)), FVector::DotProduct(A, B));
 	}
+}
+
+bool FMuleChainCache::Update(
+	const URigHierarchy* Hierarchy,
+	const FName StartBone,
+	const FName EndBone,
+	const FVector& TipRestPosition,
+	const FName TipSpace)
+{
+	using namespace Ter::MuleChainDynamicsPrivate;
+
+	const int32 Topology = static_cast<int32>(Hierarchy->GetTopologyVersion());
+	if (bBuilt
+		&& Topology == TopologyVersion
+		&& StartBone == CachedStartBone
+		&& EndBone == CachedEndBone
+		&& TipSpace == CachedTipSpace
+		&& TipRestPosition == CachedTipRestPosition)
+	{
+		// Topology is unchanged; the rest data is still current unless an initial transform moved.
+		bool bInitialPoseUnchanged = true;
+		for (int32 Index = 0; bValid && bInitialPoseUnchanged && Index < BoneIndices.Num(); ++Index)
+		{
+			bInitialPoseUnchanged = Hierarchy->GetGlobalTransformByIndex(BoneIndices[Index], true)
+				.Equals(InitialTransforms[Index], 0.0);
+		}
+		if (bInitialPoseUnchanged)
+		{
+			return bValid;
+		}
+	}
+
+	bBuilt = true;
+	TopologyVersion = Topology;
+	CachedStartBone = StartBone;
+	CachedEndBone = EndBone;
+	CachedTipSpace = TipSpace;
+	CachedTipRestPosition = TipRestPosition;
+	BoneIndices.Reset();
+	RestLengths.Reset();
+	AimAxes.Reset();
+	InitialTransforms.Reset();
+	TipSpaceIndex = INDEX_NONE;
+
+	TArray<FRigElementKey> Keys;
+	bValid = BuildChain(Hierarchy, StartBone, EndBone, Keys);
+	if (bValid && !TipSpace.IsNone())
+	{
+		TipSpaceIndex = Hierarchy->GetIndex(FRigElementKey(TipSpace, ERigElementType::Bone));
+		bValid = TipSpaceIndex != INDEX_NONE;
+	}
+	if (!bValid)
+	{
+		return false;
+	}
+
+	for (const FRigElementKey& Key : Keys)
+	{
+		BoneIndices.Add(Hierarchy->GetIndex(Key));
+	}
+	for (int32 Index = 0; Index < BoneIndices.Num(); ++Index)
+	{
+		const FTransform Initial = Hierarchy->GetGlobalTransformByIndex(BoneIndices[Index], true);
+		const FVector InitialNext = Index + 1 < BoneIndices.Num()
+			? Hierarchy->GetGlobalTransformByIndex(BoneIndices[Index + 1], true).GetLocation()
+			: TipRestPosition;
+		RestLengths.Add(FMath::Max(FVector::Distance(Initial.GetLocation(), InitialNext), UE_DOUBLE_KINDA_SMALL_NUMBER));
+		AimAxes.Add(Initial.GetRotation().UnrotateVector(InitialNext - Initial.GetLocation()).GetSafeNormal());
+		InitialTransforms.Add(Initial);
+	}
+	return true;
 }
 
 FRigUnit_MuleChainDynamics::FRigUnit_MuleChainDynamics()
@@ -100,38 +167,37 @@ FRigUnit_MuleChainDynamics_Execute()
 
 	TipOffset = 0.0;
 	URigHierarchy* Hierarchy = ExecuteContext.Hierarchy;
-	TArray<FRigElementKey> Chain;
-	bValid = Hierarchy != nullptr && BuildChain(Hierarchy, StartBone, EndBone, Chain);
-	const FRigElementKey TipKey(TipSpace, ERigElementType::Bone);
-	if (bValid && bPinTip)
-	{
-		bValid = Hierarchy->GetIndex(TipKey) != INDEX_NONE;
-	}
+	bValid = Hierarchy != nullptr
+		&& ChainCache.Update(Hierarchy, StartBone, EndBone, TipRestPosition, bPinTip ? TipSpace : NAME_None);
 	if (!bValid)
 	{
 		return;
 	}
 
+	const double Weight = FMath::Clamp(Alpha, 0.0, 1.0);
+	if (Weight <= 0.0)
+	{
+		// Sleep: leave the incoming pose untouched; the next active evaluation restarts from it.
+		Positions.Reset();
+		PreviousPositions.Reset();
+		PreviousTargets.Reset();
+		return;
+	}
+
+	const TArray<int32>& Chain = ChainCache.BoneIndices;
+	const TArray<double>& RestLengths = ChainCache.RestLengths;
 	const int32 BoneCount = Chain.Num();
 	const int32 PointCount = BoneCount + 1;
 	const FTransform& ToWorld = ExecuteContext.GetToWorldSpaceTransform();
 
-	// Incoming pose (joint heads + tip) in world space, and rest segment lengths.
-	TArray<FVector> Targets;
-	TArray<double> RestLengths;
+	// Incoming pose (joint heads + tip) in world space.
 	Targets.SetNum(PointCount);
-	RestLengths.SetNum(BoneCount);
 	for (int32 Index = 0; Index < BoneCount; ++Index)
 	{
-		Targets[Index] = ToWorld.TransformPosition(Hierarchy->GetGlobalTransform(Chain[Index], false).GetLocation());
-		const FVector InitialHead = Hierarchy->GetGlobalTransform(Chain[Index], true).GetLocation();
-		const FVector InitialNext = Index + 1 < BoneCount
-			? Hierarchy->GetGlobalTransform(Chain[Index + 1], true).GetLocation()
-			: TipRestPosition;
-		RestLengths[Index] = FMath::Max(FVector::Distance(InitialHead, InitialNext), UE_DOUBLE_KINDA_SMALL_NUMBER);
+		Targets[Index] = ToWorld.TransformPosition(Hierarchy->GetGlobalTransformByIndex(Chain[Index], false).GetLocation());
 	}
 	Targets[BoneCount] = ToWorld.TransformPosition(
-		CurrentRestPoint(Hierarchy, bPinTip ? TipKey : Chain.Last(), TipRestPosition));
+		CurrentRestPoint(Hierarchy, bPinTip ? ChainCache.TipSpaceIndex : Chain.Last(), TipRestPosition));
 
 	if (bReset
 		|| Positions.Num() != PointCount
@@ -153,7 +219,6 @@ FRigUnit_MuleChainDynamics_Execute()
 		const FVector Gravity(0.0, 0.0, -WorldGravity * GravityScale);
 		const double MinRatio = 1.0 / FMath::Max(MaxStretch, 1.0);
 		const double MaxRatio = FMath::Max(MaxStretch, 1.0);
-		TArray<FVector> StepTargets;
 		StepTargets.SetNum(PointCount);
 
 		for (int32 SubStep = 0; SubStep < SubSteps; ++SubStep)
@@ -220,14 +285,12 @@ FRigUnit_MuleChainDynamics_Execute()
 	TipOffset = FVector::Distance(Positions[BoneCount], Targets[BoneCount]);
 
 	// Re-aim the bones along the simulated points (root to tip; children keep their globals until set).
-	const double Weight = FMath::Clamp(Alpha, 0.0, 1.0);
-	TArray<FVector> Final;
-	Final.SetNum(PointCount);
+	FinalPoints.SetNum(PointCount);
 	for (int32 Index = 0; Index < PointCount; ++Index)
 	{
-		Final[Index] = ToWorld.InverseTransformPosition(FMath::Lerp(Targets[Index], Positions[Index], Weight));
+		FinalPoints[Index] = ToWorld.InverseTransformPosition(FMath::Lerp(Targets[Index], Positions[Index], Weight));
 	}
-	AimChainAlongPoints(Hierarchy, Chain, TipRestPosition, Final);
+	AimChainAlongPoints(Hierarchy, ChainCache, FinalPoints);
 }
 
 FRigUnit_MuleSpringBend::FRigUnit_MuleSpringBend()
@@ -251,6 +314,7 @@ FRigUnit_MuleSpringBend::FRigUnit_MuleSpringBend()
 	, TipVelocity(FVector::ZeroVector)
 	, PreviousTarget(FVector::ZeroVector)
 	, bInitialized(false)
+	, PreviousScale(1.0)
 {
 }
 
@@ -261,26 +325,36 @@ FRigUnit_MuleSpringBend_Execute()
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT()
 
 	URigHierarchy* Hierarchy = ExecuteContext.Hierarchy;
-	TArray<FRigElementKey> Chain;
-	bValid = Hierarchy != nullptr && BuildChain(Hierarchy, StartBone, EndBone, Chain) && Chain.Num() >= 2;
+	bValid = Hierarchy != nullptr
+		&& ChainCache.Update(Hierarchy, StartBone, EndBone, TipRestPosition, NAME_None)
+		&& ChainCache.BoneIndices.Num() >= 2;
 	if (!bValid)
 	{
 		return;
 	}
 
+	const double Weight = FMath::Clamp(Alpha, 0.0, 1.0);
+	if (Weight <= 0.0)
+	{
+		// Sleep: leave the incoming pose untouched; the next active evaluation restarts from it.
+		bInitialized = false;
+		CurvatureScale = 1.0;
+		SideBend = 0.0;
+		Stretch = 1.0;
+		return;
+	}
+
+	const TArray<int32>& Chain = ChainCache.BoneIndices;
 	const int32 BoneCount = Chain.Num();
 	const FTransform& ToWorld = ExecuteContext.GetToWorldSpaceTransform();
 
 	// Incoming pose: joint heads + tip, segment directions/lengths, the arch plane and its rest bends.
-	TArray<FVector> Anim;
 	Anim.SetNum(BoneCount + 1);
 	for (int32 Index = 0; Index < BoneCount; ++Index)
 	{
-		Anim[Index] = Hierarchy->GetGlobalTransform(Chain[Index], false).GetLocation();
+		Anim[Index] = Hierarchy->GetGlobalTransformByIndex(Chain[Index], false).GetLocation();
 	}
 	Anim[BoneCount] = CurrentRestPoint(Hierarchy, Chain.Last(), TipRestPosition);
-	TArray<FVector> Directions;
-	TArray<double> Lengths;
 	Directions.SetNum(BoneCount);
 	Lengths.SetNum(BoneCount);
 	for (int32 Index = 0; Index < BoneCount; ++Index)
@@ -300,7 +374,6 @@ FRigUnit_MuleSpringBend_Execute()
 		}
 	}
 	// Cumulative rest bend about the plane normal up to each segment (segment 0 is the clamped base).
-	TArray<double> CumulativeBend;
 	CumulativeBend.SetNum(BoneCount);
 	CumulativeBend[0] = 0.0;
 	for (int32 Index = 1; Index < BoneCount; ++Index)
@@ -312,16 +385,16 @@ FRigUnit_MuleSpringBend_Execute()
 	FVector SideAxis = FVector::CrossProduct(PlaneNormal, Chord);
 	SideAxis.Normalize();
 
-	auto BuildShape = [&](const double Scale, const double Side, const double StretchRatio, TArray<FVector>& OutPoints)
+	auto BuildShape = [&](const double Scale, const double Side, const double StretchRatio)
 	{
-		OutPoints.SetNum(BoneCount + 1);
-		OutPoints[0] = Root;
+		Shape.SetNum(BoneCount + 1);
+		Shape[0] = Root;
 		for (int32 Index = 0; Index < BoneCount; ++Index)
 		{
 			const double SideAngle = Side * static_cast<double>(Index) / (BoneCount - 1);
 			const FVector Direction = FQuat(SideAxis, SideAngle).RotateVector(
 				FQuat(PlaneNormal, (Scale - 1.0) * CumulativeBend[Index]).RotateVector(Directions[Index]));
-			OutPoints[Index + 1] = OutPoints[Index] + Direction * Lengths[Index] * StretchRatio;
+			Shape[Index + 1] = Shape[Index] + Direction * Lengths[Index] * StretchRatio;
 		}
 	};
 
@@ -331,6 +404,7 @@ FRigUnit_MuleSpringBend_Execute()
 	{
 		TipPosition = PreviousTarget = Target;
 		TipVelocity = FVector::ZeroVector;
+		PreviousScale = 1.0;
 		bInitialized = true;
 	}
 	const double DeltaTime = FMath::Clamp(ExecuteContext.GetDeltaTime(), 0.0, MaxDeltaTime);
@@ -355,32 +429,60 @@ FRigUnit_MuleSpringBend_Execute()
 	const FVector ToSim = SimTip - Root;
 	const double MinScale = FMath::Max(MinCurvatureScale, 0.0);
 	const double MaxScale = FMath::Max(MaxCurvatureScale, MinScale);
-	TArray<FVector> Shape;
-	auto PlaneAngleAt = [&](const double Scale)
-	{
-		BuildShape(Scale, 0.0, 1.0, Shape);
-		return SignedAngleAroundAxis(Directions[0], Shape.Last() - Root, PlaneNormal);
-	};
 	const double WantedPlaneAngle = SignedAngleAroundAxis(Directions[0], ToSim, PlaneNormal);
-	double Low = MinScale;
-	double High = MaxScale;
-	double Scale = 1.0;
-	if (WantedPlaneAngle <= PlaneAngleAt(Low))
+	// Chord angle error for a bend scale; it rises monotonically with the scale for a convex arch.
+	auto AngleError = [&](const double Scale)
 	{
-		Scale = Low;
-	}
-	else if (WantedPlaneAngle >= PlaneAngleAt(High))
+		BuildShape(Scale, 0.0, 1.0);
+		return SignedAngleAroundAxis(Directions[0], Shape.Last() - Root, PlaneNormal) - WantedPlaneAngle;
+	};
+
+	// Start from last frame's scale (usually already within tolerance), then bracket toward the limit
+	// on the needed side and refine with Illinois regula falsi until the angle tolerance is met.
+	double Scale = FMath::Clamp(PreviousScale, MinScale, MaxScale);
+	const double StartError = AngleError(Scale);
+	if (FMath::Abs(StartError) > CurvatureAngleTolerance)
 	{
-		Scale = High;
-	}
-	else
-	{
-		for (int32 Iteration = 0; Iteration < 24; ++Iteration)
+		const bool bNeedsMore = StartError < 0.0;
+		const double Limit = bNeedsMore ? MaxScale : MinScale;
+		const double LimitError = AngleError(Limit);
+		if (bNeedsMore ? LimitError <= 0.0 : LimitError >= 0.0)
 		{
-			Scale = 0.5 * (Low + High);
-			(PlaneAngleAt(Scale) < WantedPlaneAngle ? Low : High) = Scale;
+			Scale = Limit;
+		}
+		else
+		{
+			double Low = bNeedsMore ? Scale : Limit;
+			double LowError = bNeedsMore ? StartError : LimitError;
+			double High = bNeedsMore ? Limit : Scale;
+			double HighError = bNeedsMore ? LimitError : StartError;
+			int32 LastSide = 0;
+			for (int32 Iteration = 0; Iteration < MaxCurvatureIterations; ++Iteration)
+			{
+				Scale = (Low * HighError - High * LowError) / (HighError - LowError);
+				const double Error = AngleError(Scale);
+				if (FMath::Abs(Error) <= CurvatureAngleTolerance)
+				{
+					break;
+				}
+				if (Error < 0.0)
+				{
+					Low = Scale;
+					LowError = Error;
+					HighError *= LastSide == -1 ? 0.5 : 1.0;
+					LastSide = -1;
+				}
+				else
+				{
+					High = Scale;
+					HighError = Error;
+					LowError *= LastSide == 1 ? 0.5 : 1.0;
+					LastSide = 1;
+				}
+			}
 		}
 	}
+	PreviousScale = Scale;
 
 	// Sideways: the chord tilts out of the arch plane by about the length-weighted mean of each
 	// segment's share of the total side bend.
@@ -400,11 +502,11 @@ FRigUnit_MuleSpringBend_Execute()
 	const double UnclampedSide = -SideAngle / SideWeight;
 	const double Side = FMath::Clamp(UnclampedSide, -MaxSide, MaxSide);
 
-	BuildShape(Scale, Side, 1.0, Shape);
+	BuildShape(Scale, Side, 1.0);
 	const double MaxRatio = FMath::Max(MaxStretch, 1.0);
 	const double UnclampedStretch = ToSim.Size() / FMath::Max((Shape.Last() - Root).Size(), UE_DOUBLE_SMALL_NUMBER);
 	const double StretchRatio = FMath::Clamp(UnclampedStretch, 1.0 / MaxRatio, MaxRatio);
-	BuildShape(Scale, Side, StretchRatio, Shape);
+	BuildShape(Scale, Side, StretchRatio);
 
 	// When a mode hit its limit, hold the simulated tip at that edge instead of letting it run past it.
 	const bool bClamped = Scale <= MinScale || Scale >= MaxScale
@@ -422,10 +524,9 @@ FRigUnit_MuleSpringBend_Execute()
 	SideBend = FMath::RadiansToDegrees(Side);
 	Stretch = StretchRatio;
 
-	const double Weight = FMath::Clamp(Alpha, 0.0, 1.0);
 	for (int32 Index = 0; Index <= BoneCount; ++Index)
 	{
 		Shape[Index] = FMath::Lerp(Anim[Index], Shape[Index], Weight);
 	}
-	AimChainAlongPoints(Hierarchy, Chain, TipRestPosition, Shape);
+	AimChainAlongPoints(Hierarchy, ChainCache, Shape);
 }

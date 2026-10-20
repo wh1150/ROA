@@ -36,13 +36,16 @@ public:
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Target|Armor")
     TArray<TObjectPtr<UTerArmorInfoViewModel>> ArmorViewModels;
 
-    UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Target|Armor")
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Target|Armor",
+        meta=(DeprecatedProperty, DeprecationMessage="Compatibility only; always zero. Use per-entry gauge fields."))
     int32 SkillShieldCount = 0;
 
-    UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Target|Armor")
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Target|Armor",
+        meta=(DeprecatedProperty, DeprecationMessage="Compatibility only; always zero. Use per-entry gauge fields."))
     int32 HardShieldCount = 0;
 
-    UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Target|Armor")
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Target|Armor",
+        meta=(DeprecatedProperty, DeprecationMessage="Compatibility only; always zero. Use per-entry gauge fields."))
     int32 WeakShieldCount = 0;
 
     UPROPERTY(BlueprintAssignable, Category = "Target|Events")
@@ -77,7 +80,7 @@ protected:
 
 private:
     UFUNCTION()
-    void HandleArmorEntryChanged(FName EntryId, EBossArmorType ArmorType, int32 Remaining);
+    void HandleArmorEntryChanged(FName EntryId, float CurrentArmor, float MaxArmor);
 
     void BindHealthSource(AActor* Target);
     void UnbindHealthSource();

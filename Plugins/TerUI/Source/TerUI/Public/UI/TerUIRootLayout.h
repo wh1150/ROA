@@ -22,6 +22,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|UI")
 	void UnregisterLayer(FGameplayTag LayerTag);
 
+	// --- 이미 생성된 표시 위젯의 배치는 BP가 담당한다. 레이어별 컨테이너와 정렬은 Designer에서 구성한다.
+	UFUNCTION(BlueprintImplementableEvent, Category="Ter|UI")
+	void AttachLayerWidget(FGameplayTag LayerTag, UUserWidget* Widget);
+
 	// 태그에 대응하는 레이어 위젯(Stack)을 반환하는 유틸리티
 	virtual UCommonActivatableWidgetContainerBase* GetLayerWidget(FGameplayTag LayerTag) const;
 

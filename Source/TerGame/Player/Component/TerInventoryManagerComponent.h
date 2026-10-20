@@ -9,6 +9,7 @@
 
 class UTerItemDefinition;
 class UTerItemInstance;
+struct FStreamableHandle;
 
 USTRUCT()
 struct TERGAME_API FTerInventorySaveEntry
@@ -132,6 +133,8 @@ private:
 	virtual int32 GetSaveSectionVersion() const override;
 	virtual int32 GetSaveLoadPriority() const override;
 	virtual bool CaptureSaveData(FString& OutDataJson, FString& OutError) const override;
+	virtual bool CollectSaveAssets(const FString& DataJson, bool bResetToDefault,
+		const FTerSaveAssetCollectionContext& Context, FTerSaveAssetRequests& OutRequests, FString& OutError) const override;
 	virtual bool PrepareSaveData(const FString& DataJson, bool bResetToDefault, FString& OutError) override;
 	virtual bool ValidatePreparedSaveData(FString& OutError) const override;
 	virtual void ApplyPreparedSaveData() override;
@@ -149,9 +152,16 @@ private:
 	const UTerItemDefinition* FindPreparedItemDefinitionByInstanceId(const FGuid& InstanceId) const;
 	bool PrepareItemForRemoval(UTerItemInstance* ItemInstance) const;
 	void BroadcastChange(ETerInventoryChangeType ChangeType, UTerItemInstance* ItemInstance, int32 InventoryIndex);
+	/** Keeps the Pickup bundle of every held definition resident so dropping it never loads synchronously. */
+	void AddPickupPreload(const UTerItemDefinition* ItemDefinition);
+	void RefreshPickupPreloads();
+	void ReleasePickupPreloads();
 
 	UPROPERTY(Transient)
 	TArray<FTerInventoryEntry> InventoryEntries;
+
+	/** Null when the definition has no Pickup bundle. Independent of AssetManager bundle state, which Equipment owns. */
+	TMap<FPrimaryAssetId, TSharedPtr<FStreamableHandle>> PickupPreloadHandles;
 
 	UPROPERTY(Transient)
 	int32 NextInventoryIndex = 0;

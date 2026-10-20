@@ -53,7 +53,7 @@ void ATerPlayerCameraManager::BeginPlay()
 		ConfiguredEffectModifier = AddNewCameraModifier(EffectModifierClass);
 	}
 	EffectModifier = Cast<UTerCameraModifier_Effects>(ConfiguredEffectModifier);
-	EffectSet = GetDefault<UTerCameraSettings>()->EffectSet.LoadSynchronous();
+	EffectSet = GetDefault<UTerCameraSettings>()->EffectSet.Get();
 	if (EffectModifier)
 	{
 		EffectModifier->SetEffectSet(EffectSet);
@@ -159,9 +159,29 @@ void ATerPlayerCameraManager::OnPlayEffectMessage(
 		return;
 	}
 
-	if (!EffectModifier || !EffectModifier->PlayEffect(Message.EffectTag, Message.Instigator))
+	if (!EffectModifier || !EffectModifier->PlayEffect(Message.EffectTag, Message.Instigator, Message.PostProcessDuration))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Camera effect tag '%s' could not be played."), *Message.EffectTag.ToString());
+	}
+}
+
+void ATerPlayerCameraManager::PlayCameraDistortion(UMaterialInterface* Material, const float Duration,
+	const float Strength, UCurveFloat* StrengthCurve, const FName StrengthParameterName)
+{
+	PruneCinematicEffectBlockers();
+	if (!bCinematicEffectsBlocked && EffectModifier)
+	{
+		EffectModifier->PlayDistortion(Material, Duration, Strength, StrengthCurve, StrengthParameterName);
+	}
+}
+
+void ATerPlayerCameraManager::PlayChromaticAberration(const float Duration, const float Intensity,
+	UCurveFloat* IntensityCurve)
+{
+	PruneCinematicEffectBlockers();
+	if (!bCinematicEffectsBlocked && EffectModifier)
+	{
+		EffectModifier->PlayChromaticAberration(Duration, Intensity, IntensityCurve);
 	}
 }
 

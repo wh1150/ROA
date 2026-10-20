@@ -6,8 +6,10 @@
 #include "TerDialogueLetterBoxWidget.generated.h"
 
 class UTextBlock;
+class UCommonTextBlock;
 class UCommonTextStyle;
 class UVerticalBox;
+struct FStreamableHandle;
 
 /** A choice button retains the display token with which it was created. */
 UCLASS(NotBlueprintable)
@@ -52,6 +54,8 @@ protected:
 private:
 	UFUNCTION()
 	void HandlePresentation(const FTerDialoguePresentationState& Data);
+	void ResolveChoiceTextStyle();
+	void HandleChoiceTextStyleLoaded();
 	bool HandleAdvanceInput(bool bRepeat = false);
 	void Unbind();
 	UPROPERTY(Transient)
@@ -62,6 +66,9 @@ private:
 	FText LastLineSpeakerName;
 	UPROPERTY()
 	TSubclassOf<UCommonTextStyle> ChoiceTextStyle;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UCommonTextBlock>> ChoiceLabels;
+	TSharedPtr<FStreamableHandle> ChoiceTextStyleLoadHandle;
 	FGuid DisplayedId;
 	bool bConstructed = false;
 };

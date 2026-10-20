@@ -8,9 +8,9 @@
 #include "TerGameplayAbility_Guard.generated.h"
 
 class UAnimInstance;
-class UAbilityTask_ApplyRootMotionMoveToForce;
 class UAnimMontage;
 class UTerGuardMotionData;
+class UTerCharacterMovementComponent;
 
 /**
  * Hold-to-guard on the ground.
@@ -74,8 +74,9 @@ private:
 	TWeakObjectPtr<UAnimInstance> GuardAnimInstance;
 	TEnumAsByte<ERootMotionMode::Type> PreviousPushbackRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UAbilityTask_ApplyRootMotionMoveToForce> GuardPushbackTask;
+	TWeakObjectPtr<UTerCharacterMovementComponent> GuardPushbackMovement;
+	uint16 GuardPushbackSourceID = 0;
+	FTimerHandle GuardPushbackTimer;
 
 	TWeakObjectPtr<UAnimMontage> PreparedPerfectGuardMontage;
 	// Keep the last played montage across guard activations and weapon changes.

@@ -1,6 +1,7 @@
 // Source/NetKarmaGame/UI/UIHUDLayout.cpp
 #include "UI/TerUIRootLayout.h"
 #include "Engine/GameInstance.h"
+#include "Engine/World.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "Widgets/CommonActivatableWidgetContainer.h"
 #include "UI/TerUITagList.h"
@@ -65,7 +66,8 @@ void UTerUIRootLayout::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 
 	if (!bHUDVisibilityFadeActive || !HUDLayer) return;
 
-	HUDVisibilityFadeElapsedTime += InDeltaTime;
+	HUDVisibilityFadeElapsedTime += GetWorld() && !GetWorld()->IsPaused()
+		? FMath::Max(0.f, GetWorld()->GetDeltaSeconds()) : 0.f;
 	const float Alpha = HUDVisibilityFadeDuration > 0.f
 		? FMath::Clamp(HUDVisibilityFadeElapsedTime / HUDVisibilityFadeDuration, 0.f, 1.f)
 		: 1.f;

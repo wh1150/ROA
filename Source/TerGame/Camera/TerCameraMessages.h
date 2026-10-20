@@ -85,4 +85,8 @@ struct TERGAME_API FTerCameraPlayEffectMessage
 
 	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera", meta=(Categories="Ter.Camera.Effect"))
 	FGameplayTag EffectTag;
+
+	/** Real-time duration of the successful dodge overlay, including its curve-driven fade-out. */
+	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera", meta=(ClampMin="0.0", Units="s"))
+	float PostProcessDuration = 0.0f;
 };

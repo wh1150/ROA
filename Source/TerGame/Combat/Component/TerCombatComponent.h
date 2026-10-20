@@ -150,11 +150,13 @@ protected:
 	virtual ETerCombatReaction ResolveHitReaction(const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution) const;
 	virtual UAnimMontage* ResolveReactionMontage(ETerCombatReaction Reaction, const FVector& AttackDirection) const;
 	
-private:
-	void BeginReaction(
+	/** Shared reaction entry for specialized combat components. Keeps normal priority and cancellation rules. */
+	bool BeginReaction(
 		ETerCombatReaction Reaction,
 		const FVector& AttackDirection,
 		const FTerCombatReactionMontages* OneShotMontages = nullptr);
+
+private:
 	ETerCombatReaction ResolvePoiseBreakReaction(float PoiseBreakOverflow) const;
 	void BeginGuardReaction(ETerCombatReaction Reaction, const FVector& AttackDirection, float IncomingPoiseDamage);
 	void FinishGuardReaction();
@@ -166,12 +168,12 @@ private:
 		const FTerCombatReactionMontages* OneShotMontages = nullptr);
 	void StopReactionAnimation();
 
-	UFUNCTION()
-	void HandleReactionMontageEnded(UAnimMontage* Montage, bool bInterrupted);
+	void HandleReactionMontageEnded(UAnimMontage* Montage, bool bInterrupted, uint64 AnimationSerial);
 
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
 	TWeakObjectPtr<UTerPoiseComponent> PoiseComponent;
 	TWeakObjectPtr<UAnimInstance> ReactionAnimInstance;
+	uint64 ReactionAnimationSerial = 0;
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimMontage> ActiveReactionMontage;
 	

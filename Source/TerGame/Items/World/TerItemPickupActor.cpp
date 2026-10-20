@@ -2,8 +2,10 @@
 
 #include "Character/TerCharacter.h"
 #include "Components/StaticMeshComponent.h"
-#include "Companion/Scan/TerScannableComponent.h"
+#include "Suget/Scan/TerScannableComponent.h"
+#include "Engine/AssetManager.h"
 #include "Engine/Engine.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "Interaction/Action/TerInteractionAction_Pickup.h"
 #include "Items/Fragment/TerItemFragment_Pickup.h"
@@ -152,20 +154,49 @@ void ATerItemPickupActor::ApplyDefinitionPresentation()
 	const UTerItemFragment_Pickup* PickupFragment = ItemDefinition
 		? ItemDefinition->FindFragment<UTerItemFragment_Pickup>()
 		: nullptr;
-	UStaticMesh* LoadedWorldMesh = PickupFragment ? PickupFragment->WorldMesh.LoadSynchronous() : nullptr;
-	WorldMeshComponent->SetStaticMesh(LoadedWorldMesh);
-	WorldMeshComponent->SetRelativeScale3D(PickupFragment ? PickupFragment->WorldScale : FVector::OneVector);
-	if (PickupFragment && !PickupFragment->WorldMesh.IsNull() && !LoadedWorldMesh)
+	if (WorldMeshLoadHandle.IsValid())
 	{
-		UE_LOG(LogTer, Warning, TEXT("Pickup '%s' failed to load WorldMesh '%s'."),
-			*GetPathName(), *PickupFragment->WorldMesh.ToSoftObjectPath().ToString());
+		// Cancelling also drops a completion still queued for the previous definition.
+		WorldMeshLoadHandle->CancelHandle();
+		WorldMeshLoadHandle.Reset();
 	}
+	const TSoftObjectPtr<UStaticMesh> WorldMesh = PickupFragment ? PickupFragment->WorldMesh : TSoftObjectPtr<UStaticMesh>();
+	const UWorld* World = GetWorld();
+	if (!WorldMesh.IsNull() && !WorldMesh.Get() && World && World->IsGameWorld())
+	{
+		// Inventory preloads the Pickup bundle of held items; anything else streams in instead of stalling the frame.
+		WorldMeshComponent->SetStaticMesh(nullptr);
+		WorldMeshLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+			WorldMesh.ToSoftObjectPath(), FStreamableDelegate::CreateUObject(this, &ThisClass::ApplyWorldMesh));
+	}
+	else
+	{
+		// Editor preview keeps the synchronous load; game worlds only reach it when the mesh is already resident.
+		WorldMesh.LoadSynchronous();
+		ApplyWorldMesh();
+	}
+	WorldMeshComponent->SetRelativeScale3D(PickupFragment ? PickupFragment->WorldScale : FVector::OneVector);
 
 	NiagaraComponent->DeactivateImmediate();
 	NiagaraComponent->SetAsset(PickupFragment ? PickupFragment->NiagaraSystem : nullptr);
 	if (PickupFragment && PickupFragment->NiagaraSystem)
 	{
 		NiagaraComponent->Activate(true);
+	}
+}
+
+void ATerItemPickupActor::ApplyWorldMesh()
+{
+	WorldMeshLoadHandle.Reset();
+	const UTerItemFragment_Pickup* PickupFragment = ItemDefinition
+		? ItemDefinition->FindFragment<UTerItemFragment_Pickup>()
+		: nullptr;
+	UStaticMesh* LoadedWorldMesh = PickupFragment ? PickupFragment->WorldMesh.Get() : nullptr;
+	WorldMeshComponent->SetStaticMesh(LoadedWorldMesh);
+	if (PickupFragment && !PickupFragment->WorldMesh.IsNull() && !LoadedWorldMesh)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Pickup '%s' failed to load WorldMesh '%s'."),
+			*GetPathName(), *PickupFragment->WorldMesh.ToSoftObjectPath().ToString());
 	}
 }
 

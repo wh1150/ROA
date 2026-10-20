@@ -2,13 +2,18 @@
 
 #include "System/TerAssetManager.h"
 
+#include "Camera/Effect/TerCameraEffect.h"
+#include "Engine/StreamableManager.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ScopeLock.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "UI/FrontEnd/TerGameUserSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerAssetManager)
 
 const FName FTerBundles::Equipped(TEXT("Equipped"));
+const FName FTerBundles::Pickup(TEXT("Pickup"));
 
 static FAutoConsoleCommand CVarDumpLoadedAssets(
 	TEXT("Ter.DumpLoadedAssets"),
@@ -84,4 +89,43 @@ void UTerAssetManager::DumpLoadedAssets()
 void UTerAssetManager::StartInitialLoading()
 {
 	Super::StartInitialLoading();
+
+	if (IsRunningCommandlet() || IsRunningDedicatedServer())
+	{
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(TerAssetManager_PreloadRuntimeSettings);
+	const double StartTime = FPlatformTime::Seconds();
+	const UTerGameUserSettings* AudioSettings = GetDefault<UTerGameUserSettings>();
+	TArray<FSoftObjectPath> Paths;
+	for (const FSoftObjectPath& Path : {
+		GetDefault<UTerCameraSettings>()->EffectSet.ToSoftObjectPath(),
+		AudioSettings->UserSoundMix.ToSoftObjectPath(),
+		AudioSettings->MusicSoundClass.ToSoftObjectPath(),
+		AudioSettings->EffectsSoundClass.ToSoftObjectPath(),
+		AudioSettings->DialogueSoundClass.ToSoftObjectPath() })
+	{
+		if (Path.IsValid())
+		{
+			Paths.AddUnique(Path);
+		}
+	}
+
+	// This wait belongs to engine startup, before camera and world audio initialization.
+	// Runtime consumers only resolve these fixed settings; the existing cache keeps them resident.
+	const TSharedPtr<FStreamableHandle> Handle = GetStreamableManager().RequestSyncLoad(Paths);
+	for (const FSoftObjectPath& Path : Paths)
+	{
+		if (UObject* Asset = Path.ResolveObject())
+		{
+			AddLoadedAsset(Asset);
+		}
+		else
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Runtime settings preload failed: %s"), *Path.ToString());
+		}
+	}
+	UE_LOG(LogTemp, Display, TEXT("Runtime settings preload (%d assets) took %.3f seconds"),
+		Paths.Num(), FPlatformTime::Seconds() - StartTime);
 }

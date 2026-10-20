@@ -1,6 +1,7 @@
 #include "TerAttackTraceComponent.h"
 
 #include "Animation/AnimNotifies/AnimNotifyState.h"
+#include "AI/Combat/TerAIHurtboxComponent.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Combat/Component/TerAttackSoundComponent.h"
@@ -49,6 +50,11 @@ void UTerAttackTraceComponent::ResetDebugHitCounts()
 	DebugDuplicateHitCount = 0;
 	DebugTraceResult = TEXT("Waiting for trace");
 #endif
+}
+
+USceneComponent* UTerAttackTraceComponent::GetWeaponMesh() const
+{
+	return WeaponMesh.Get();
 }
 
 bool UTerAttackTraceComponent::GetBladePositions(FVector& Base, FVector& Tip) const
@@ -118,7 +124,7 @@ bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAni
 	{
 		PreviousPoints[Index] = FMath::Lerp(Base, Tip, float(Index) / (PreviousPoints.Num() - 1));
 	}
-	HitActors.Reset();
+	HitComponents.Reset();
 	ActiveSource = Source;
 	DamageMultiplier = FMath::IsFinite(InDamageMultiplier) ? FMath::Max(0.0f, InDamageMultiplier) : 1.0f;
 	if (UTerPoiseComponent* Poise = GetOwner()->FindComponentByClass<UTerPoiseComponent>())
@@ -141,6 +147,7 @@ bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAni
 	}
 	RecordTraceDebug(TEXT("Started: ") + TraceData->GetName());
 #endif
+	OnTraceStarted.Broadcast(Base, Tip);
 	return true;
 }
 
@@ -160,32 +167,39 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 		ResetTrace();
 		return;
 	}
-	TArray<FVector> CurrentPoints;
-	CurrentPoints.SetNum(PreviousPoints.Num());
-	TArray<FHitResult> NewHits;
+	CurrentPointsBuffer.SetNum(PreviousPoints.Num());
+	TArray<TPair<FHitResult, bool>, TInlineAllocator<8>> NewHits;
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerAttackTrace), false, GetOwner());
 	QueryParams.AddIgnoredActor(WeaponMesh->GetOwner());
 	const FCollisionShape Shape = FCollisionShape::MakeSphere(TraceData->TraceRadius);
 #if !UE_BUILD_SHIPPING
 	TSet<TWeakObjectPtr<AActor>> DebugDuplicateActors;
 #endif
-	for (int32 Index = 0; Index < CurrentPoints.Num(); ++Index)
+	for (int32 Index = 0; Index < CurrentPointsBuffer.Num(); ++Index)
 	{
-		CurrentPoints[Index] = FMath::Lerp(Base, Tip, float(Index) / (CurrentPoints.Num() - 1));
+		CurrentPointsBuffer[Index] = FMath::Lerp(Base, Tip, float(Index) / (CurrentPointsBuffer.Num() - 1));
 		if (World->WorldType == EWorldType::EditorPreview)
 		{
 			continue;
 		}
-		TArray<FHitResult> Hits;
-		World->SweepMultiByProfile(Hits, PreviousPoints[Index], CurrentPoints[Index], FQuat::Identity,
+		SweepHits.Reset();
+		World->SweepMultiByProfile(SweepHits, PreviousPoints[Index], CurrentPointsBuffer[Index], FQuat::Identity,
 			TerAttackTraceComponentPrivate::PlayerAttackProfile, Shape, QueryParams);
-		for (const FHitResult& Hit : Hits)
+		for (const FHitResult& Hit : SweepHits)
 		{
 			AActor* Actor = Hit.GetActor();
-			if (IsValid(Actor) && !HitActors.Contains(Actor))
+			if (IsValid(Actor) && !HitComponents.Contains(Actor))
 			{
-				HitActors.Add(Actor);
-				NewHits.Add(Hit);
+				HitComponents.Add(Actor).Add(Hit.GetComponent());
+				NewHits.Emplace(Hit, false);
+			}
+			else if (IsValid(Actor) && !HitComponents.FindChecked(Actor).Contains(Hit.GetComponent()))
+			{
+				HitComponents.FindChecked(Actor).Add(Hit.GetComponent());
+				if (Cast<UAIHurtboxComponent>(Hit.GetComponent()))
+				{
+					NewHits.Emplace(Hit, true);
+				}
 			}
 #if !UE_BUILD_SHIPPING
 			else if (IsValid(Actor) && !DebugDuplicateActors.Contains(Actor))
@@ -204,11 +218,33 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 #endif
 		}
 	}
-	DrawTraceDebug(Base, Tip, CurrentPoints);
-	PreviousPoints = MoveTemp(CurrentPoints);
+	DrawTraceDebug(Base, Tip, CurrentPointsBuffer);
+	Swap(PreviousPoints, CurrentPointsBuffer);
 	const uint32 CurrentRevision = TraceRevision;
-	for (const FHitResult& Hit : NewHits)
+	for (const TPair<FHitResult, bool>& Contact : NewHits)
 	{
+		const FHitResult& Hit = Contact.Key;
+		if (Contact.Value)
+		{
+#if !UE_BUILD_SHIPPING
+			const FString ActorName = GetNameSafe(Hit.GetActor());
+			RecordTraceDebug(TEXT("Armor contact: ") + ActorName);
+#if ENABLE_DRAW_DEBUG
+			if (DebugSettings.bShowTrace)
+			{
+				DrawDebugPoint(World, Hit.ImpactPoint, 12.0f, FColor::Cyan, false, 0.5f);
+				DrawDebugString(World, Hit.ImpactPoint + FVector(0.0, 0.0, 12.0),
+					TEXT("Armor contact: ") + ActorName, nullptr, FColor::Cyan, 0.5f);
+			}
+#endif
+#endif
+			OnArmorTraceHit.Broadcast(Hit);
+			if (TraceRevision != CurrentRevision)
+			{
+				break;
+			}
+			continue;
+		}
 #if !UE_BUILD_SHIPPING
 		++DebugHitCount;
 		const FString ActorName = GetNameSafe(Hit.GetActor());
@@ -319,6 +355,7 @@ void UTerAttackTraceComponent::RecordTraceDebug(const FString& Result)
 
 void UTerAttackTraceComponent::ResetTrace()
 {
+	const bool bWasTracing = bTracing;
 	if (UTerPoiseComponent* Poise = ActivePoise.Get())
 	{
 		Poise->RemoveAttackHyperArmor(PoiseHandle);
@@ -332,8 +369,14 @@ void UTerAttackTraceComponent::ResetTrace()
 	BaseOffset = FVector::ZeroVector;
 	TipOffset = FVector::ZeroVector;
 	PreviousPoints.Reset();
-	HitActors.Reset();
+	CurrentPointsBuffer.Reset();
+	SweepHits.Reset();
+	HitComponents.Reset();
 	++TraceRevision;
+	if (bWasTracing)
+	{
+		OnTraceEnded.Broadcast();
+	}
 }
 
 void UTerAttackTraceComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)

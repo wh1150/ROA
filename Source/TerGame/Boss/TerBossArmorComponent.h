@@ -7,14 +7,6 @@
 
 class UAIHurtboxComponent;
 
-UENUM(BlueprintType)
-enum class EBossArmorType : uint8
-{
-	Weak,
-	Strong,
-	Special
-};
-
 USTRUCT(BlueprintType)
 struct TERGAME_API FBossArmorEntryDefinition
 {
@@ -28,14 +20,8 @@ struct TERGAME_API FBossArmorEntryDefinition
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor")
 	FText DisplayName;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor", meta=(ClampMin="0"))
-	int32 WeakArmor = 0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor", meta=(ClampMin="0"))
-	int32 StrongArmor = 0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor", meta=(ClampMin="0"))
-	int32 SpecialArmor = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor", meta=(ClampMin="0.0"))
+	float MaxArmor = 0.0f;
 
 	/** Empty means global armor. Non-empty entries apply only when one of these named owner HurtBoxes is hit. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor", meta=(GetOptions="GetHurtBoxNameOptions"))
@@ -68,12 +54,8 @@ struct TERGAME_API FBossArmorEntryState
 	UPROPERTY(BlueprintReadOnly, Category="Combat|Armor") FText DisplayName;
 	UPROPERTY(BlueprintReadOnly, Category="Combat|Armor") bool bGlobal = true;
 	UPROPERTY(BlueprintReadOnly, Category="Combat|Armor") bool bValid = false;
-	UPROPERTY(BlueprintReadOnly, Category="Combat|Armor") int32 WeakArmor = 0;
-	UPROPERTY(BlueprintReadOnly, Category="Combat|Armor") int32 StrongArmor = 0;
-	UPROPERTY(BlueprintReadOnly, Category="Combat|Armor") int32 SpecialArmor = 0;
-	UPROPERTY(BlueprintReadOnly, Category="Combat|Armor") int32 MaxWeakArmor = 0;
-	UPROPERTY(BlueprintReadOnly, Category="Combat|Armor") int32 MaxStrongArmor = 0;
-	UPROPERTY(BlueprintReadOnly, Category="Combat|Armor") int32 MaxSpecialArmor = 0;
+	UPROPERTY(BlueprintReadOnly, Category="Combat|Armor") float CurrentArmor = 0.0f;
+	UPROPERTY(BlueprintReadOnly, Category="Combat|Armor") float MaxArmor = 0.0f;
 };
 
 struct TERGAME_API FBossArmorHitResult
@@ -98,8 +80,8 @@ struct TERGAME_API FBossArmorEntryRuntimeView
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(
 	FBossArmorEntryChangedDelegate,
 	FName, EntryId,
-	EBossArmorType, ArmorType,
-	int32, Remaining);
+	float, CurrentArmor,
+	float, MaxArmor);
 
 /** Owns authored armor definitions, per-entry runtime state, and one-hit armor resolution. */
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
@@ -110,12 +92,12 @@ class TERGAME_API UBossArmorComponent : public UActorComponent
 public:
 	UBossArmorComponent();
 
+	/** Optional interval-owned entry set deduplicates consumption; armor-only contacts exclude globals. */
 	FBossArmorHitResult ResolveArmorHit(
 		const UActorComponent* HitComponent,
-		int32 WeakDamage,
-		int32 StrongDamage,
-		int32 SpecialDamage,
-		float RawDamage);
+		float RawDamage,
+		TSet<FName>* AppliedEntries = nullptr,
+		bool bIncludeGlobalArmor = true);
 
 	UFUNCTION(BlueprintCallable, Category="Combat|Armor")
 	bool InitArmorEntry(FName EntryId);
@@ -149,32 +131,44 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Armor")
 	TArray<FBossArmorEntryDefinition> ArmorEntries;
 
+#if WITH_EDITORONLY_DATA
+	/** Editor/PIE diagnostic only; stripped from cooked content. */
+	UPROPERTY(EditAnywhere, Category="Combat|Armor|Debug")
+	bool bShowArmorDebugText = false;
+#endif
+
 protected:
 	virtual void BeginPlay() override;
+
+#if !UE_BUILD_SHIPPING && WITH_EDITORONLY_DATA
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType,
+		FActorComponentTickFunction* ThisTickFunction) override;
+#endif
+
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
 
 private:
 	struct FArmorEntryRuntimeState
 	{
-		int32 CurrentArmor[3] = {};
+		float CurrentArmor = 0.0f;
 		TArray<TWeakObjectPtr<UAIHurtboxComponent>> HurtBoxes;
 		bool bReferencesResolved = true;
 		bool bValid = false;
 	};
 
 	void InitializeArmorEntries();
-	void InitializeEntryAtIndex(int32 EntryIndex, bool bBroadcast);
+	void InitializeEntryAtIndex(int32 EntryIndex);
+	void BroadcastEntryAtIndex(int32 EntryIndex);
 	void RebuildHurtBoxLookup();
 	bool RestoreEntryAtIndex(int32 EntryIndex);
 	int32 FindEntryIndex(FName EntryId) const;
-	int32 GetArmorAtIndex(int32 EntryIndex, EBossArmorType ArmorType) const;
-	int32 GetMaxArmorAtIndex(int32 EntryIndex, EBossArmorType ArmorType) const;
-	int32 GetTotalArmorAtIndex(int32 EntryIndex) const;
-	int32 GetTotalMaxArmorAtIndex(int32 EntryIndex) const;
-	int32 BreakArmorAtIndex(int32 EntryIndex, EBossArmorType ArmorType, int32 BreakCount);
+	float GetArmorAtIndex(int32 EntryIndex) const;
+	float GetMaxArmorAtIndex(int32 EntryIndex) const;
+	void BreakArmorAtIndex(int32 EntryIndex, float Damage);
 	float GetDamageMultiplierAtIndex(int32 EntryIndex) const;
 	FBossArmorEntryState MakeEntryState(int32 EntryIndex) const;
-
-	static constexpr int32 ArmorTypeCount = 3;
 
 	TArray<FArmorEntryRuntimeState> RuntimeStates;
 	TMap<TWeakObjectPtr<UAIHurtboxComponent>, int32> HurtBoxToEntryIndex;

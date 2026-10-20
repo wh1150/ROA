@@ -8,6 +8,7 @@
 
 class USoundClass;
 class USoundMix;
+struct FStreamableHandle;
 
 UENUM(BlueprintType)
 enum class ETerGraphicsMode : uint8
@@ -34,8 +35,13 @@ public:
 	/** Switches the world's audio mixer to the saved output device (empty = system default). */
 	void ApplyAudioOutputDevice(UWorld* World) const;
 	void SanitizeAudioVolumes();
+	/** Adds audio settings assets that are not resident yet to the async preload list. */
+	void GetAudioPreloadPaths(TArray<FSoftObjectPath>& OutPaths) const;
+	/** Resolves asynchronously loaded audio settings assets into strong references. */
+	void CacheAudioAssets();
 	void SanitizeInputSettings();
 	void ApplyAudioSettings(UWorld* World);
+	USoundClass* GetDialogueSoundClass();
 	void ApplyGraphicsMode(ETerGraphicsMode Mode);
 	float GetEffectiveVibrationIntensity() const;
 	/**
@@ -105,6 +111,16 @@ public:
 	TSoftObjectPtr<USoundClass> EffectsSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/Ter/Audio/UserSettings/SC_TerEffects.SC_TerEffects")));
 	UPROPERTY()
 	TSoftObjectPtr<USoundClass> DialogueSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/Ter/Audio/UserSettings/SC_TerDialogue.SC_TerDialogue")));
+
+private:
+	UPROPERTY(Transient)
+	TObjectPtr<USoundMix> CachedUserSoundMix;
+	UPROPERTY(Transient)
+	TObjectPtr<USoundClass> CachedMusicSoundClass;
+	UPROPERTY(Transient)
+	TObjectPtr<USoundClass> CachedEffectsSoundClass;
+	UPROPERTY(Transient)
+	TObjectPtr<USoundClass> CachedDialogueSoundClass;
 };
 
 /** Re-applies saved volumes to each game world's audio device and the brightness to its viewport, including after travel. */
@@ -114,7 +130,16 @@ class TERGAME_API UTerAudioSettingsSubsystem : public UWorldSubsystem
 	GENERATED_BODY()
 public:
 	virtual bool DoesSupportWorldType(EWorldType::Type WorldType) const override;
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+
+private:
+	void BeginAudioAssetPreload();
+	void HandleAudioAssetsLoaded();
+
+	TSharedPtr<FStreamableHandle> AudioLoadHandle;
+	bool bWorldHasBegunPlay = false;
 };
 
 /**

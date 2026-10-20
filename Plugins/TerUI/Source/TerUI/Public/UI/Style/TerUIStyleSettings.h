@@ -101,5 +101,16 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Styles")
 	TSoftObjectPtr<UTerUISkinStyle> PanelSubGroupStyle;
 
+	/** Default body text style used by code-built dialogue choices. */
+	UPROPERTY(Config, EditAnywhere, Category="Text Styles")
+	TSoftClassPtr<UCommonTextStyle> BodyTextStyle;
+
+	/** Compact body text style used by loading/debug reason text. */
+	UPROPERTY(Config, EditAnywhere, Category="Text Styles")
+	TSoftClassPtr<UCommonTextStyle> BodySmallTextStyle;
+
+	/** Assets that must be resident before code-built UI starts resolving shared styles. */
+	void GetPreloadPaths(TArray<FSoftObjectPath>& OutPaths) const;
+
 	static const UTerUIStyleSettings& Get() { return *GetDefault<UTerUIStyleSettings>(); }
 };

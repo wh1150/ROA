@@ -5,6 +5,7 @@
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
 #include "Engine/GameInstance.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/TerPlayerState.h"
@@ -17,7 +18,7 @@
 
 namespace TerInventoryManagerComponentPrivate
 {
-	const UTerItemDefinition* LoadItemDefinitionSynchronously(const FPrimaryAssetId& ItemId)
+	const UTerItemDefinition* FindLoadedItemDefinition(const FPrimaryAssetId& ItemId)
 	{
 		if (!ItemId.IsValid())
 		{
@@ -25,7 +26,7 @@ namespace TerInventoryManagerComponentPrivate
 		}
 
 		const FSoftObjectPath AssetPath = UTerAssetManager::Get().GetPrimaryAssetPath(ItemId);
-		const UTerItemDefinition* Definition = AssetPath.IsValid() ? Cast<UTerItemDefinition>(AssetPath.TryLoad()) : nullptr;
+		const UTerItemDefinition* Definition = AssetPath.IsValid() ? Cast<UTerItemDefinition>(AssetPath.ResolveObject()) : nullptr;
 		return Definition && Definition->GetPrimaryAssetId() == ItemId ? Definition : nullptr;
 	}
 }
@@ -332,7 +333,72 @@ void UTerInventoryManagerComponent::BroadcastChange(
 	UTerItemInstance* ItemInstance,
 	const int32 InventoryIndex)
 {
+	if (ChangeType == ETerInventoryChangeType::Added)
+	{
+		AddPickupPreload(ItemInstance ? ItemInstance->GetDefinition() : nullptr);
+	}
+	else if (ChangeType == ETerInventoryChangeType::Removed)
+	{
+		RefreshPickupPreloads();
+	}
 	OnInventoryChanged.Broadcast(ChangeType, ItemInstance, InventoryIndex);
+}
+
+void UTerInventoryManagerComponent::AddPickupPreload(const UTerItemDefinition* ItemDefinition)
+{
+	const FPrimaryAssetId ItemId = ItemDefinition ? ItemDefinition->GetPrimaryAssetId() : FPrimaryAssetId();
+	if (!ItemId.IsValid() || PickupPreloadHandles.Contains(ItemId))
+	{
+		return;
+	}
+
+	// Load the bundle's paths through a private handle. Changing AssetManager bundle state here would replace or
+	// cancel the Equipped state that EquipmentManager requests for the same definition.
+	TArray<FSoftObjectPath> PickupAssets;
+	for (const FTopLevelAssetPath& AssetPath : UTerAssetManager::Get().GetAssetBundleEntry(ItemId, FTerBundles::Pickup).AssetPaths)
+	{
+		PickupAssets.Emplace(AssetPath);
+	}
+	PickupPreloadHandles.Add(ItemId, PickupAssets.IsEmpty()
+		? nullptr
+		: UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(PickupAssets)));
+}
+
+void UTerInventoryManagerComponent::RefreshPickupPreloads()
+{
+	TSet<FPrimaryAssetId> HeldItemIds;
+	for (const FTerInventoryEntry& Entry : InventoryEntries)
+	{
+		if (const UTerItemDefinition* Definition = Entry.ItemInstance ? Entry.ItemInstance->GetDefinition() : nullptr)
+		{
+			HeldItemIds.Add(Definition->GetPrimaryAssetId());
+			AddPickupPreload(Definition);
+		}
+	}
+
+	for (auto It = PickupPreloadHandles.CreateIterator(); It; ++It)
+	{
+		if (!HeldItemIds.Contains(It.Key()))
+		{
+			if (It.Value().IsValid())
+			{
+				It.Value()->ReleaseHandle();
+			}
+			It.RemoveCurrent();
+		}
+	}
+}
+
+void UTerInventoryManagerComponent::ReleasePickupPreloads()
+{
+	for (const TPair<FPrimaryAssetId, TSharedPtr<FStreamableHandle>>& Pair : PickupPreloadHandles)
+	{
+		if (Pair.Value.IsValid())
+		{
+			Pair.Value->ReleaseHandle();
+		}
+	}
+	PickupPreloadHandles.Reset();
 }
 
 void UTerInventoryManagerComponent::BeginPlay()
@@ -353,6 +419,7 @@ void UTerInventoryManagerComponent::EndPlay(const EEndPlayReason::Type EndPlayRe
 		GameInstance->GetSubsystem<UTerSaveGameSubsystem>()->UnregisterSaveSectionParticipant(this);
 	}
 	DiscardPreparedSaveData();
+	ReleasePickupPreloads();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -400,6 +467,26 @@ bool UTerInventoryManagerComponent::CaptureSaveData(FString& OutDataJson, FStrin
 	return FTerSaveSectionSerialization::StructToJson(FTerInventorySaveData::StaticStruct(), &SaveData, OutDataJson, OutError);
 }
 
+bool UTerInventoryManagerComponent::CollectSaveAssets(const FString& DataJson, const bool bResetToDefault,
+	const FTerSaveAssetCollectionContext& Context, FTerSaveAssetRequests& OutRequests, FString& OutError) const
+{
+	if (bResetToDefault) return true;
+	FTerInventorySaveData SaveData;
+	if (!FTerSaveSectionSerialization::JsonToStruct(DataJson, FTerInventorySaveData::StaticStruct(), &SaveData, OutError)) return false;
+	for (const FTerInventorySaveEntry& Entry : SaveData.Entries)
+	{
+		const FPrimaryAssetId DefinitionId = FPrimaryAssetId::FromString(Entry.PrimaryAssetId);
+		const FSoftObjectPath Path = UTerAssetManager::Get().GetPrimaryAssetPath(DefinitionId);
+		if (!DefinitionId.IsValid() || !Path.IsValid())
+		{
+			OutError = FString::Printf(TEXT("Inventory definition '%s' is not registered."), *Entry.PrimaryAssetId);
+			return false;
+		}
+		OutRequests.RequiredPaths.AddUnique(Path);
+	}
+	return true;
+}
+
 bool UTerInventoryManagerComponent::PrepareSaveData(const FString& DataJson, const bool bResetToDefault, FString& OutError)
 {
 	DiscardPreparedSaveData();
@@ -443,7 +530,7 @@ bool UTerInventoryManagerComponent::PrepareSaveData(const FString& DataJson, con
 		PreparedEntry.StackCount = SaveEntry.StackCount;
 		PreparedEntry.InventoryIndex = SaveEntry.InventoryIndex;
 		const FPrimaryAssetId DefinitionId = FPrimaryAssetId::FromString(SaveEntry.PrimaryAssetId);
-		PreparedEntry.Definition = TerInventoryManagerComponentPrivate::LoadItemDefinitionSynchronously(DefinitionId);
+		PreparedEntry.Definition = TerInventoryManagerComponentPrivate::FindLoadedItemDefinition(DefinitionId);
 		if (!PreparedEntry.Definition)
 		{
 			OutError = FString::Printf(TEXT("Entries[%d].PrimaryAssetId '%s' is not a registered ItemDefinition."), EntryArrayIndex, *SaveEntry.PrimaryAssetId);
@@ -508,6 +595,8 @@ void UTerInventoryManagerComponent::ApplyPreparedSaveData()
 		Entry.ItemInstance = ItemInstance;
 		BroadcastChange(ETerInventoryChangeType::Added, ItemInstance, Entry.InventoryIndex);
 	}
+	// The reset above removed entries without Removed notifications.
+	RefreshPickupPreloads();
 }
 
 void UTerInventoryManagerComponent::DiscardPreparedSaveData()

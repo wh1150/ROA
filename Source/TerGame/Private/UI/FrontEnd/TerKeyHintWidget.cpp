@@ -85,9 +85,29 @@ namespace TerUIKeyIcons
 		return FSoftObjectPath();
 	}
 
-	UTexture2D* LoadIcon(const ETerUIKeyHint Hint, const ECommonInputType InputType, const FString& GamepadName)
+	void GetPreloadPaths(TArray<FSoftObjectPath>& OutPaths)
 	{
-		return Cast<UTexture2D>(ResolveIconPath(Hint, InputType, GamepadName).TryLoad());
+		static constexpr ETerUIKeyHint Hints[] =
+		{
+			ETerUIKeyHint::Back,
+			ETerUIKeyHint::Confirm,
+			ETerUIKeyHint::Reset,
+			ETerUIKeyHint::ResetAll,
+			ETerUIKeyHint::TabPrevious,
+			ETerUIKeyHint::TabNext
+		};
+		for (const ETerUIKeyHint Hint : Hints)
+		{
+			OutPaths.AddUnique(ResolveIconPath(Hint, ECommonInputType::MouseAndKeyboard, FString()));
+			OutPaths.AddUnique(ResolveIconPath(Hint, ECommonInputType::Gamepad, FString()));
+			OutPaths.AddUnique(ResolveIconPath(Hint, ECommonInputType::Gamepad, TEXT("PS5")));
+			OutPaths.AddUnique(ResolveIconPath(Hint, ECommonInputType::Gamepad, TEXT("Nintendo Switch")));
+		}
+	}
+
+	UTexture2D* FindLoadedIcon(const ETerUIKeyHint Hint, const ECommonInputType InputType, const FString& GamepadName)
+	{
+		return Cast<UTexture2D>(ResolveIconPath(Hint, InputType, GamepadName).ResolveObject());
 	}
 
 	ECommonInputType GetInputType(const ULocalPlayer* LocalPlayer, FString* OutGamepadName)
@@ -184,9 +204,6 @@ void UTerKeyHintWidget::HandleInputMethodChanged(ECommonInputType)
 void UTerKeyHintWidget::ApplyIcon(const ECommonInputType InputType, const FString& GamepadName)
 {
 	if (!KeyIcon) { return; }
-	if (UTexture2D* Texture = TerUIKeyIcons::LoadIcon(Hint, InputType, GamepadName))
-	{
-		KeyIcon->SetBrushFromTexture(Texture, false);
-		KeyIcon->SetDesiredSizeOverride(IconSize);
-	}
+	KeyIcon->SetBrushFromTexture(TerUIKeyIcons::FindLoadedIcon(Hint, InputType, GamepadName), false);
+	KeyIcon->SetDesiredSizeOverride(IconSize);
 }

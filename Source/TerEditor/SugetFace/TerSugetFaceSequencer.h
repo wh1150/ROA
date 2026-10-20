@@ -1,7 +1,7 @@
 ﻿#pragma once
 
 #include "CoreMinimal.h"
-#include "Character/Suget/TerSugetFaceLibrary.h"
+#include "Suget/TerSugetFaceLibrary.h"
 #include "MovieSceneNameableTrack.h"
 #include "MovieSceneSection.h"
 #include "Channels/MovieSceneChannelData.h"

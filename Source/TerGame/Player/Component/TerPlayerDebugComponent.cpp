@@ -283,7 +283,7 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			{
 				CachedInputs.Add(Input == ETerAttackInput::Weak ? TEXT("Weak") : TEXT("Strong"));
 			}
-			Text += FString::Printf(TEXT("Charge cache: [%s]\n"), *FString::Join(CachedInputs, TEXT(", ")));
+			Text += FString::Printf(TEXT("Weak combo: [%s]\n"), *FString::Join(CachedInputs, TEXT(", ")));
 			const FGameplayAbilitySpec* PendingSpec = AbilitySystem
 				? AbilitySystem->FindAbilitySpecFromHandle(Combo->GetPendingAbility()) : nullptr;
 			Text += FString::Printf(TEXT("Input buffer: %s  Transition: %s\nQueued: %s  Queued hold: %s\n"),

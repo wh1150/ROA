@@ -1,6 +1,8 @@
 ﻿# 스게봇 SDF 표정 — AI 개발 공유 명세
 
 기준일: 2026-10-05
+
+> 2026-10-19: 아래 Python 스크립트 언급은 개발 당시 기록이다. 해당 도구는 제거했으며, 저장된 에셋은 에디터에서 관리한다.
 상태: P2 연속 윤곽 옵션 및 정지 포즈 갤러리 구현. 형태 승인과 후속 연출은 별도로 관리한다.
 이 문서의 API·파라미터·시간 규칙은 구현 계약 또는 제안이며 구현 완료를 의미하지 않는다.
 감정 형태와 레퍼런스 포즈 표는 01_Requirements_Handoff.ko.md를 기준으로 한다.
@@ -34,16 +36,16 @@ AI 감정 판단은 외부에서 수행하며 컴포넌트는 전달받은 연�
 
 ## 3. 얼굴 연결과 생명주기
 
-소스 대상: Source/TerGame/Character/Suget/TerSugetFaceComponent.h / .cpp.
+소스 대상: Source/TerGame/Suget/TerSugetFaceComponent.h / .cpp.
 기존 참조 에셋:
 
-- 바이저 메시: /Game/Ter/Character/Suget/Skeleton/SugetBotVisor
+- 바이저 메시: /Game/Ter/Suget/Skeleton/SugetBotVisor
 - 기존 슬롯명: MI_EmoRobot_GlassVisor
-- 기존 머티리얼: /Game/Ter/Character/Suget/M_SugetBotVisor
-- 기존 아틀라스: /Game/Ter/Character/Suget/SugetBotGlassVisor
+- 기존 머티리얼: /Game/Ter/Suget/M_SugetBotVisor
+- 기존 아틀라스: /Game/Ter/Suget/SugetBotGlassVisor
 
 기존 경로는 비교 기준이며 신규 에셋으로 덮어쓰지 않는다.
-신규 눈 함수와 머티리얼은 /Game/Ter/Character/Suget/Face 폴더에 생성했다.
+신규 눈 함수와 머티리얼은 /Game/Ter/Suget/Face 폴더에 생성했다.
 에셋 경로는 생성 전 확정하고 C++에 하드코딩하지 않는다.
 
 BP에서 얼굴 메시·슬롯·머티리얼을 지정한다.
@@ -808,3 +810,14 @@ C++ FTerSugetBlinkPoses 기본값 및 기존 테스트의 포즈/에셋 이름�
 | DA_SugetEntrySurprise | DAC_SugetEntrySurprise |
 | DA_SugetLoopCry | DAC_SugetLoopCry |
 | DA_SugetLoopSurprise | DAC_SugetLoopSurprise |
+
+## 2026-10-20 변경된 최종 출력만 MID에 전달
+
+- 범위: TerSugetFaceComponent의 WriteEyeParameters와 라이브러리의 아틀라스 전달 경로. 애니메이션 평가·위젯·셰이더·BP 에셋은 변경하지 않는다.
+- 클래스 내부 FEyeParameterNames의 좌우 static 인스턴스에서 이름을 한 번 생성한다. 활성 프레임의 문자열 포맷/결합/FName 생성을 제거한다.
+- FEyeMaterialOutput은 점/핸들·중심·크기·회전·색상·발광·프레임의 마지막 float 출력을 고정 저장 공간에 기록한다. 최초 전송 여부를 별도로 저장하여 기본값 0도 초기 전송한다. epsilon 비교로 느린 움직임을 누락하지 않고 MID에 전달할 타입의 정확한 값을 비교한다.
+- OutputMaterial/OutputLibrary는 약한 참조다. MID·라이브러리·모드가 달라지면 출력 캐시 전체를 무효화한다. 에셋 변경을 감지하려고 강한 참조나 매 프레임 UObject 검색을 추가하지 않는다.
+- FAtlasMaterialOutput은 텍스처·격자·텍스처 크기·기준 크기를 비교한다. 같은 라이브러리 객체의 값 변경이나 텍스처 크기 변경도 다음 출력에서 감지한다. 변경 시 5개 고정 설정을 함께 전달하며 프레임은 좌우 독립 비교한다.
+- WriteAtlasConfiguration을 분리하되 기존 WriteAtlasParameters의 전체 전달 API는 호환을 위해 유지한다. 아틀라스 모드는 윤곽 검사/전송을 건너뛰고 공통 눈 배치/색상은 유지한다.
+- 잘못된 윤곽은 기존대로 Emission=0이며, 유효 윤곽으로 복귀하면 변경된 점과 발광이 복구된다. 기존 Tick 종료·타이머·월드 시간 동작을 유지한다.
+- WriteEyeParameters의 비공개 반환값은 실제 setter 호출 수다. TEST.MaterialOutput에서 초기 출력·변경 없음·부분 변경·클램프·캐시 무효화를 검증한다. 이 수치는 GPU 업로드 횟수나 실측 프레임 시간 개선을 의미하지 않는다.

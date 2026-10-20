@@ -163,10 +163,8 @@ void UTerTargetInfoViewModel::RebuildArmorList()
 }
 
 void UTerTargetInfoViewModel::HandleArmorEntryChanged(
-    const FName EntryId, const EBossArmorType ArmorType, const int32 Remaining)
+    const FName EntryId, const float CurrentArmor, const float MaxArmor)
 {
-    (void)ArmorType;
-    (void)Remaining;
 
     UBossArmorComponent* Armor = ArmorComponent.Get();
     if (!Armor)
@@ -194,6 +192,8 @@ void UTerTargetInfoViewModel::HandleArmorEntryChanged(
         return;
     }
 
+    State.CurrentArmor = CurrentArmor;
+    State.MaxArmor = MaxArmor;
     MatchingViewModel->SetArmorData(State);
     if (RefreshShieldCounts())
     {

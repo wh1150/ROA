@@ -9,6 +9,7 @@
 class FDataValidationContext;
 class UCameraShakeBase;
 class UCurveFloat;
+class UTerCharacterMovementProfile;
 
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerCameraFieldOfViewEffect
@@ -111,6 +112,13 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category="Effects")
 	TSoftObjectPtr<UTerCameraEffectSet> EffectSet;
+
+	/** Profile to preload with the Experience. Runtime effects use the instigator's own movement profile. */
+	UPROPERTY(Config, EditAnywhere, Category="Preloading")
+	TSoftObjectPtr<UTerCharacterMovementProfile> PreloadMovementProfile;
+
+	/** Client camera resources held by the Experience's async loading handle. */
+	void GetPreloadAssetPaths(TArray<FSoftObjectPath>& OutPaths) const;
 };
 
 /** Actor- and world-free lifetime/state core used by the camera effect modifier. */

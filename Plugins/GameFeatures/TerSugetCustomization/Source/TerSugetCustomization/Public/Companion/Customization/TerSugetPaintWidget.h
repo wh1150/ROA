@@ -67,8 +67,8 @@ private:
 	void SetBrushHSV(const FLinearColor& HSV);
 	void UpdateHexText();
 	UPROPERTY(Transient) TObjectPtr<ATerSuget> Suget;
-	UPROPERTY() TObjectPtr<USkeletalMesh> PreviewMesh;
-	UPROPERTY() TObjectPtr<UStaticMesh> PreviewVisorMesh;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Suget|Preview", meta=(AllowPrivateAccess="true")) TObjectPtr<USkeletalMesh> PreviewMesh;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Suget|Preview", meta=(AllowPrivateAccess="true")) TObjectPtr<UStaticMesh> PreviewVisorMesh;
 	UPROPERTY(Transient) TObjectPtr<UTerSugetPaintComponent> PaintComponent;
 	UPROPERTY(Transient) TObjectPtr<ACameraActor> PaintCamera;
 	TWeakObjectPtr<AActor> OriginalViewTarget;

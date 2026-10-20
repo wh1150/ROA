@@ -9,3 +9,21 @@ UTerAttackMotionData* UTerAttackMotionData::CreateRuntimeCopy(UObject* Outer) co
 	Copy->SetFlags(RF_Transient);
 	return Copy;
 }
+
+void UTerAttackMotionData::PostLoad()
+{
+	Super::PostLoad();
+	if (bEnableFollowUpAttack)
+	{
+		BurstType = ETerBurstType::FollowUp;
+		bEnableFollowUpAttack = false;
+	}
+	if (FollowUpAttack)
+	{
+		if (FollowUpAttacks.IsEmpty())
+		{
+			FollowUpAttacks.Add(FollowUpAttack);
+		}
+		FollowUpAttack = nullptr;
+	}
+}
