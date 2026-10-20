@@ -26,6 +26,18 @@ struct FTerArmorShieldVisual
     TObjectPtr<UMaterialInstanceDynamic> Material;
 };
 
+// --- 칸 위젯과 마지막 표시 비율만 보관한다. 브러시·MID·레이아웃은 BP가 소유한다.
+USTRUCT()
+struct FTerArmorGaugeVisual
+{
+    GENERATED_BODY()
+
+    UPROPERTY(Transient)
+    TObjectPtr<UUserWidget> Widget;
+
+    float FillRatio = -1.0f;
+};
+
 // --- 장갑 전용 View. 배치·마커·리드라인은 기존 TargetInfo HUD를 재사용한다.
 UCLASS(Blueprintable)
 class TERGAME_API UTerArmorInfoWidget : public UTerTargetInfoWidget
@@ -34,6 +46,15 @@ class TERGAME_API UTerArmorInfoWidget : public UTerTargetInfoWidget
 
 public:
     UTerArmorInfoWidget(const FObjectInitializer& ObjectInitializer);
+
+    // --- BP: 한 아이콘의 아머 수치. 100이면 최대 아머 500을 5칸으로 표시한다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|Armor|Gauge",
+        meta = (ClampMin = "1"))
+    float ArmorPerCell = 100.0f;
+
+    // --- 새 칸 생성 또는 비율 변경 시 호출한다. BP에서 아이콘 MID의 FillRatio를 설정한다.
+    UFUNCTION(BlueprintImplementableEvent, Category = "Target Info|Armor|Gauge")
+    void ApplyArmorGaugeCell(UUserWidget* CellWidget, float FillRatio);
 
     // --- 속성 --------------------------------------------------------------------------------------
     // --- BP: 깨지지 않은 쉴드의 흰색/알파 마스크 이미지입니다.
@@ -87,7 +108,7 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Target Info|Armor|Shield|Colors")
     FLinearColor SkillShieldColor = FLinearColor::FromSRGBColor(FColor(160, 0, 248, 255));
 
-    // --- BP: FieldNotify로 이름·쉴드 목록·아이콘 상태를 제공하는 MVVM 모델입니다.
+    // --- BP: FieldNotify로 이름·현재/최대 아머·칸 수를 제공하는 MVVM 모델입니다.
     UPROPERTY(Transient, BlueprintReadOnly, Category = "Target Info|Armor|ViewModel")
     TObjectPtr<UTerArmorInfoViewModel> ViewModel;
 
@@ -132,6 +153,7 @@ private:
     friend class FTerTargetArmorDockingTest;
     friend class FTerArmorSignalLossTest;
     friend class FTerTargetTextRevealTest;
+    friend class FTerArmorGaugeTest;
 
     // --- 부모 HUD의 월드 시간으로 갱신한다. true이면 일반 마커·배치 갱신을 생략한다.
     bool UpdateSignalLoss(float DeltaTime);
@@ -142,16 +164,18 @@ private:
     void SetArmorViewModel(UTerArmorInfoViewModel* NewViewModel);
     // --- ViewModel의 FieldNotify 변경만 구독한다.
     void HandleModelChanged(UObject* Object, UE::FieldNotification::FFieldId Field);
-    void RebuildShieldImages();
-    // --- BP의 Entry Widget Class로 아이콘을 생성한다. 엔트리에는 ShieldImage가 필요하다.
-    void RebuildShieldWidgets(UDynamicEntryBox* Entries,
-        const TArray<UTerArmorShieldViewModel*>& Shields);
     void RefreshShieldImage(FTerArmorShieldVisual& Visual);
     void ClearShieldBindings();
+    // --- 칸 수/활성 레이아웃 변경 시에만 엔트리를 만들고, 피해 시에는 비율만 갱신한다.
+    void RebuildGaugeWidgets();
+    int32 RefreshGaugeFill();
 
     // --- 속성 --------------------------------------------------------------------------------------
     UPROPERTY(Transient)
     TArray<FTerArmorShieldVisual> ShieldVisuals;
+
+    UPROPERTY(Transient)
+    TArray<FTerArmorGaugeVisual> GaugeVisuals;
 
     UPROPERTY(Transient)
     TObjectPtr<UWidget> VerticalInfoPanel;

@@ -59,11 +59,25 @@ void UTerArmorInfoViewModel::SetArmorData(const FBossArmorEntryState& State)
     UE_MVVM_SET_PROPERTY_VALUE(MaxArmor, NewMax);
     UE_MVVM_SET_PROPERTY_VALUE(Ratio, NewMax > 0.0f ? NewCurrent / NewMax : 0.0f);
     UE_MVVM_SET_PROPERTY_VALUE(bDepleted, NewCurrent == 0.0f);
+    UE_MVVM_SET_PROPERTY_VALUE(GaugeCellCount, FMath::CeilToInt(NewMax / ArmorPerCell));
     if (!Shields.IsEmpty())
     {
         Shields.Reset();
         UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Shields);
     }
+}
+
+void UTerArmorInfoViewModel::SetArmorPerCell(float Value)
+{
+    const float NewValue = FMath::IsFinite(Value) ? FMath::Max(1.0f, Value) : 100.0f;
+    UE_MVVM_SET_PROPERTY_VALUE(ArmorPerCell, NewValue);
+    UE_MVVM_SET_PROPERTY_VALUE(GaugeCellCount, FMath::CeilToInt(MaxArmor / NewValue));
+}
+
+float UTerArmorInfoViewModel::GetGaugeCellFillRatio(int32 CellIndex) const
+{
+    if (CellIndex < 0 || CellIndex >= GaugeCellCount) return 0.0f;
+    return FMath::Clamp((CurrentArmor - CellIndex * ArmorPerCell) / ArmorPerCell, 0.0f, 1.0f);
 }
 
 void UTerArmorInfoViewModel::AdvanceDissolve(float DeltaTime, float Duration)

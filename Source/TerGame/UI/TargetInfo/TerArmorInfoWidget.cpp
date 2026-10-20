@@ -32,6 +32,7 @@ void UTerArmorInfoWidget::NativeDestruct()
 {
     RestoreSignalLossColor();
     ClearShieldBindings();
+    GaugeVisuals.Reset();
     if (ViewModel)
     {
         ViewModel->RemoveAllFieldValueChangedDelegates(this);
@@ -225,6 +226,7 @@ void UTerArmorInfoWidget::SetArmorViewModel(UTerArmorInfoViewModel* NewViewModel
             ViewModel->RemoveAllFieldValueChangedDelegates(this);
         }
         ViewModel = NewViewModel;
+        ViewModel->SetArmorPerCell(ArmorPerCell);
         bViewModelDelegatesBound = false;
         SignalLossElapsed = -1.0f;
         bSignalLossCollapsed = NewViewModel->bDepleted;
@@ -241,7 +243,11 @@ void UTerArmorInfoWidget::SetArmorViewModel(UTerArmorInfoViewModel* NewViewModel
         ViewModel->AddFieldValueChangedDelegate(
             UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::DisplayName, Changed);
         ViewModel->AddFieldValueChangedDelegate(
-            UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::Shields, Changed);
+            UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::GaugeCellCount, Changed);
+        ViewModel->AddFieldValueChangedDelegate(
+            UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::CurrentArmor, Changed);
+        ViewModel->AddFieldValueChangedDelegate(
+            UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::ArmorPerCell, Changed);
         bViewModelDelegatesBound = true;
     }
     HandleModelChanged(ViewModel, {});
@@ -251,15 +257,21 @@ void UTerArmorInfoWidget::HandleModelChanged(UObject* Object, UE::FieldNotificat
 {
     if (ViewModel && Object == ViewModel)
     {
+        if (Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::CurrentArmor
+            || Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::ArmorPerCell)
+        {
+            RefreshGaugeFill();
+            return;
+        }
         if (ArmorName)
         {
             SetInfoText(ArmorName, ViewModel->bDepleted && SignalLossElapsed >= 0.0f
                 ? SignalLossText : ViewModel->DisplayName, 0);
         }
         if (!Field.IsValid()
-            || Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::Shields)
+            || Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::GaugeCellCount)
         {
-            RebuildShieldImages();
+            RebuildGaugeWidgets();
         }
         return;
     }
@@ -273,6 +285,37 @@ void UTerArmorInfoWidget::HandleModelChanged(UObject* Object, UE::FieldNotificat
     }
 }
 
+void UTerArmorInfoWidget::RebuildGaugeWidgets()
+{
+    ClearShieldBindings();
+    GaugeVisuals.Reset();
+    if (!ShieldEntries || !ViewModel) return;
+    ShieldEntries->Reset();
+    GaugeVisuals.Reserve(ViewModel->GaugeCellCount);
+    for (int32 Index = 0; Index < ViewModel->GaugeCellCount; ++Index)
+    {
+        FTerArmorGaugeVisual& Visual = GaugeVisuals.AddDefaulted_GetRef();
+        Visual.Widget = ShieldEntries->CreateEntry();
+    }
+    RefreshGaugeFill();
+}
+
+int32 UTerArmorInfoWidget::RefreshGaugeFill()
+{
+    if (!ViewModel) return 0;
+    int32 Updates = 0;
+    for (int32 Index = 0; Index < GaugeVisuals.Num(); ++Index)
+    {
+        FTerArmorGaugeVisual& Visual = GaugeVisuals[Index];
+        const float Ratio = ViewModel->GetGaugeCellFillRatio(Index);
+        if (!Visual.Widget || Visual.FillRatio == Ratio) continue;
+        Visual.FillRatio = Ratio;
+        ApplyArmorGaugeCell(Visual.Widget, Ratio);
+        ++Updates;
+    }
+    return Updates;
+}
+
 void UTerArmorInfoWidget::ClearShieldBindings()
 {
     for (FTerArmorShieldVisual& Visual : ShieldVisuals)
@@ -280,46 +323,6 @@ void UTerArmorInfoWidget::ClearShieldBindings()
         if (Visual.Model) Visual.Model->RemoveAllFieldValueChangedDelegates(this);
     }
     ShieldVisuals.Reset();
-}
-
-void UTerArmorInfoWidget::RebuildShieldImages()
-{
-    ClearShieldBindings();
-    if (!ShieldEntries || !ViewModel) return;
-    TArray<UTerArmorShieldViewModel*> Models;
-    Models.Reserve(ViewModel->Shields.Num());
-    for (UTerArmorShieldViewModel* Model : ViewModel->Shields)
-    {
-        if (!IsValid(Model)) continue;
-        const FLinearColor& Color = Model->ArmorType == ETerArmorShieldType::SkillShield
-            ? SkillShieldColor : Model->ArmorType == ETerArmorShieldType::HardShield
-            ? HardShieldColor : WeakShieldColor;
-        Model->SetShieldColor(Color);
-        Models.Add(Model);
-    }
-    // 종류·개수는 ViewModel, 아이콘 외형·크기·간격은 BP가 결정한다.
-    RebuildShieldWidgets(ShieldEntries, Models);
-}
-
-void UTerArmorInfoWidget::RebuildShieldWidgets(UDynamicEntryBox* Entries,
-    const TArray<UTerArmorShieldViewModel*>& Shields)
-{
-    if (!Entries) return;
-    Entries->Reset();
-    for (UTerArmorShieldViewModel* Shield : Shields)
-    {
-        if (!IsValid(Shield)) continue;
-        UUserWidget* Entry = Entries->CreateEntry();
-        if (!Entry) continue;
-        UImage* Image = Cast<UImage>(Entry->GetWidgetFromName(TEXT("ShieldImage")));
-        if (!ensureMsgf(Image, TEXT("Shield entry '%s' requires an Image named ShieldImage."),
-            *GetNameSafe(Entry->GetClass())))
-        {
-            Entries->RemoveEntry(Entry);
-            continue;
-        }
-        BindShieldImage(Shield, Image);
-    }
 }
 
 void UTerArmorInfoWidget::BindShieldImage(UTerArmorShieldViewModel* Model, UImage* Image)
