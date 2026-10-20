@@ -25,7 +25,8 @@ public:
     void SetMarkerState(const FGeometry& SourceGeometry, const FBox2D& Bounds,
         const FTerTargetCornerScanSettings& Settings, float Elapsed, float EraseStart,
         float InnerDuration, float Expansion, float Thickness, FLinearColor Color, bool bVisible,
-        const FMargin& InBackgroundPadding);
+        const FMargin& InBackgroundPadding, const FMargin& InCornerPadding = FMargin(0.0f),
+        const FMargin& InCornerInsetRatio = FMargin(0.0f));
 
 protected:
     virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geometry,
@@ -36,7 +37,8 @@ private:
     friend class FTerTargetPresentationTest;
     void PaintCornerScan(const FGeometry& Geometry, FSlateWindowElementList& DrawElements,
         int32 LayerId, const FLinearColor& Tint) const;
-    FVector2D GetMarkerPerimeterPoint(double Distance) const;
+    static FVector2D GetMarkerPerimeterPoint(double Distance, const FBox2D& Bounds);
+    FBox2D GetCornerBounds(float Scale) const;
     FBox2D GetBackgroundBounds(float Scale) const;
     static float EvaluateScanProgress(const UCurveFloat* Curve, float Time, bool bEaseOut = false);
 
@@ -52,5 +54,7 @@ private:
     float LineThickness = 2.0f;
     FLinearColor MarkerColor = FLinearColor::White;
     FMargin BackgroundPadding;
+    FMargin CornerPadding;
+    FMargin CornerInsetRatio;
     bool bMarkerVisible = false;
 };

@@ -16,6 +16,7 @@
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "MotionWarpingComponent.h"
 #include "TimerManager.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
@@ -67,6 +68,8 @@ void UBossAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle
 	bWindupApproachFinished = false;
 	WindupApproachTravelled = 0.0f;
 	LastWindupApproachLocation = Boss->GetActorLocation();
+	TrackingWindowIndex = 0;
+	Boss->ResetTrackingAimOffset();
 
 	UCharacterMovementComponent* Movement = Boss->GetCharacterMovement();
 	bPreviousOrientRotationToMovement = Movement->bOrientRotationToMovement;
@@ -294,10 +297,71 @@ void UBossAttackAbility::UpdateWindupApproach(float DeltaSeconds)
 		const FVector Step = Boss->GetActorForwardVector() * AllowedDistance * Facing;
 		if (RootDistance > UE_SMALL_NUMBER && BossMovementSafety::GroundPath(Boss, Boss->GetActorLocation(), Boss->GetActorLocation() + Step))
 		{
-			Scale = FMath::Min(PreviousWindupRootScale, AllowedDistance * Facing / RootDistance);
+			Scale = FMath::Min(PreviousWindupRootScale * WindupApproachMaxRootScale, AllowedDistance * Facing / RootDistance);
 		}
 	}
 	Boss->SetAnimRootMotionTranslationScale(Scale);
+}
+
+namespace
+{
+	// AnimBP의 보폭 워핑 입력 변수(ChaseStrideScale, bChaseStrideActive)를 이름으로 찾아 갱신한다. 변수가 없으면 아무것도 하지 않는다.
+	void PushChaseStride(const ABossBaseCharacter* Boss, float Scale, bool bActive)
+	{
+		UAnimInstance* Anim = Boss && Boss->GetMesh() ? Boss->GetMesh()->GetAnimInstance() : nullptr;
+		if (!Anim) { return; }
+		if (FProperty* ScaleProp = Anim->GetClass()->FindPropertyByName(TEXT("ChaseStrideScale")))
+		{
+			if (FDoubleProperty* D = CastField<FDoubleProperty>(ScaleProp)) { D->SetPropertyValue_InContainer(Anim, Scale); }
+			else if (FFloatProperty* F = CastField<FFloatProperty>(ScaleProp)) { F->SetPropertyValue_InContainer(Anim, Scale); }
+		}
+		if (FBoolProperty* ActiveProp = CastField<FBoolProperty>(Anim->GetClass()->FindPropertyByName(TEXT("bChaseStrideActive"))))
+		{
+			ActiveProp->SetPropertyValue_InContainer(Anim, bActive);
+		}
+	}
+}
+
+void UBossAttackAbility::UpdateChaseWarp(float DeltaSeconds)
+{
+	if (!IsActive() || ChaseWarpTargetName.IsNone()) { return; }
+	ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
+	if (!Boss) { return; }
+	// 보폭 배율이 디딤발이 땅에 있는 동안 갑자기 바뀌면 발이 미끄러지므로 변화 속도를 제한한다.
+	// 구간 안: Modifier가 계획한 배율로 다가간다(막혀서 실제로 못 가면 실제 이동 비율 쪽으로).
+	// 구간 밖: 1로 되돌린다. Stride Warping은 허벅지 기준으로 발을 늘리므로 배율이 1이 아닌 채로 루트가 멈추면
+	// 골반이 움직일 때 발이 끌려간다.
+	constexpr float StrideRate = 2.5f;
+	constexpr float StrideReleaseRate = 2.0f;
+	const bool bInWindow = GFrameCounter - Boss->ChaseStrideFrame <= 2;
+	const FVector Location = Boss->GetActorLocation();
+	if (bInWindow)
+	{
+		if (!bChaseStrideInWindow) { ChaseStrideMeasured = Boss->ChaseWarpPlannedScale; }
+		const float AnimDistance = Boss->ChaseStrideAnimDistance * Boss->GetMesh()->GetComponentScale().X;
+		if (AnimDistance > 0.5f)
+		{
+			const float Ratio = FMath::Clamp(static_cast<float>(FVector::Dist2D(Location, LastChaseLocation)) / AnimDistance, 0.1f, 1.6f);
+			ChaseStrideMeasured = FMath::Lerp(ChaseStrideMeasured, Ratio, 0.2f);
+		}
+		const float Target = FMath::Min(Boss->ChaseWarpPlannedScale, ChaseStrideMeasured + 0.1f);
+		ChaseStrideScale = FMath::FInterpConstantTo(ChaseStrideScale, Target, DeltaSeconds, StrideRate);
+	}
+	else
+	{
+		ChaseStrideScale = FMath::FInterpConstantTo(ChaseStrideScale, 1.0f, DeltaSeconds, StrideReleaseRate);
+	}
+	bChaseStrideInWindow = bInWindow;
+	Boss->ChaseStrideAnimDistance = 0.0f;
+	LastChaseLocation = Location;
+	PushChaseStride(Boss, ChaseStrideScale, bInWindow || !FMath::IsNearlyEqual(ChaseStrideScale, 1.0f, 0.005f));
+	const ABossAIController* AI = Boss ? Cast<ABossAIController>(Boss->GetController()) : nullptr;
+	if (!Boss || !Boss->MotionWarping || !AI || !IsValid(AI->TargetActor)) { return; }
+	// 타격이 타겟에 닿도록 타겟보다 StrikeDistance 앞을 디딤발 목표로 둔다. 거리 배율 제한은 Modifier가 한다.
+	const FVector BossLocation = Boss->GetActorLocation();
+	const FVector Offset = AI->TargetActor->GetActorLocation() - BossLocation;
+	const FVector Goal = AI->TargetActor->GetActorLocation() - Offset.GetSafeNormal2D() * ChaseWarpStrikeDistance;
+	Boss->MotionWarping->AddOrUpdateWarpTargetFromLocation(ChaseWarpTargetName, FVector(Goal.X, Goal.Y, BossLocation.Z));
 }
 
 void UBossAttackAbility::StopWindupApproach()
@@ -511,10 +575,10 @@ void UBossAttackAbility::HandleAttackTraceWindow(bool bActive)
 {
 	if (IsActive() && !bEndingAttack && AttackPhase != EBossAttackPhase::Recovery)
 	{
-		LockAttackDirection();
+		if (!bTrackDuringAttackTrace) { LockAttackDirection(); }
 		AttackPhase = bActive ? EBossAttackPhase::Active : EBossAttackPhase::FollowThrough;
 		// 다음 타의 명시적 선딜만 새 조준을 열 수 있다. 특수 이동은 파생 클래스에서도 잠근다.
-		bDirectionCommitted = bActive;
+		if (!bTrackDuringAttackTrace) { bDirectionCommitted = bActive; }
 		const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
 		bGuardableWindowOpen = bActive && Boss && Boss->AttackTrace->IsCurrentTraceGuardable();
 	}
@@ -534,8 +598,10 @@ bool UBossAttackAbility::CanTrackAttackTarget() const
 {
 	const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
 	return bTrackDuringWindup && !bPlayingPreparation && !bLeapMontage && !bDirectionCommitted
-		&& PlayingMontage && Boss && !Boss->IsDead() && !Boss->IsStaggered() && !Boss->AttackTrace->IsTracing()
-		&& (AttackPhase == EBossAttackPhase::Windup || AttackPhase == EBossAttackPhase::FollowThrough)
+		&& PlayingMontage && Boss && !Boss->IsDead() && !Boss->IsStaggered()
+		&& (bTrackDuringAttackTrace || !Boss->AttackTrace->IsTracing())
+		&& (AttackPhase == EBossAttackPhase::Windup || AttackPhase == EBossAttackPhase::FollowThrough
+			|| (bTrackDuringAttackTrace && AttackPhase == EBossAttackPhase::Active))
 		&& (FacingPolicy == EBossAttackFacingPolicy::WindupWindows || !PlayingMontage->HasRootMotion());
 }
 
@@ -599,20 +665,29 @@ void UBossAttackAbility::OnGameplayEvent(FGameplayEventData EventData)
 			if (UAnimInstance* Anim = Boss->GetMesh()->GetAnimInstance()) { Anim->Montage_SetPlayRate(PlayingMontage, 1.0f); }
 		}
 	}
-	if (EventData.EventTag == BossGameplayTags::Event_Commit || EventData.EventTag == BossGameplayTags::Event_Tracking_End
-		|| EventData.EventTag == BossGameplayTags::Event_Recovery)
+	if (EventData.EventTag == BossGameplayTags::Event_Commit || EventData.EventTag == BossGameplayTags::Event_Recovery
+		|| (EventData.EventTag == BossGameplayTags::Event_Tracking_End && !bTrackDuringAttackTrace))
 	{
 		LockAttackDirection();
 	}
+	else if (EventData.EventTag == BossGameplayTags::Event_Tracking_End)
+	{
+		if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo())) { Boss->SetAttackTracking(false); }
+	}
 	else if (EventData.EventTag == BossGameplayTags::Event_Tracking_Begin && CanTrackAttackTarget())
 	{
-		AttackPhase = EBossAttackPhase::Windup;
+		if (AttackPhase != EBossAttackPhase::Active) { AttackPhase = EBossAttackPhase::Windup; }
 		if (bWindupApproachEveryWindow && bWindupApproachFinished)
 		{
 			bWindupApproachFinished = false;
 			WindupApproachTravelled = 0.0f;
 		}
-		if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo())) { Boss->SetAttackTracking(true); }
+		if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo()))
+		{
+			Boss->SetAttackTracking(true);
+			if (TrackingAimOffsets.IsValidIndex(TrackingWindowIndex)) { Boss->SetTrackingAimOffset(TrackingAimOffsets[TrackingWindowIndex]); }
+		}
+		++TrackingWindowIndex;
 	}
 	if (EventData.EventTag == BossGameplayTags::Event_Movement_Begin) { StartPatternMovement(); }
 	if (EventData.EventTag == BossGameplayTags::Event_Movement_End) { StopPatternMovement(); }
@@ -674,6 +749,18 @@ void UBossAttackAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 	PatternHyperArmorComponent.Reset();
 	PatternHyperArmorHandle = FTerHyperArmorHandle();
 	StopWindupApproach();
+	if (ABossBaseCharacter* AimBoss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo())) { AimBoss->ResetTrackingAimOffset(); }
+	if (!ChaseWarpTargetName.IsNone())
+	{
+		if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo()); Boss && Boss->MotionWarping)
+		{
+			Boss->MotionWarping->RemoveWarpTarget(ChaseWarpTargetName);
+			ChaseStrideScale = 1.0f;
+			ChaseStrideMeasured = 1.0f;
+			bChaseStrideInWindow = false;
+			PushChaseStride(Boss, 1.0f, false);
+		}
+	}
 	if (bGroundRootMotionBlocked)
 	{
 		if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo()))

@@ -39,7 +39,7 @@ void UAIAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCom
 		if (!Component->IsTracing())
 		{
 			Component->bShowDebug = bShowDebug;
-			Component->StartTrace(TraceData, this, HitId, BaseOffset, TipOffset, ReactionStageOverride);
+			Component->StartTrace(TraceData, this, HitId, BaseOffset, TipOffset, RehitInterval, ReactionStageOverride);
 		}
 	}
 }

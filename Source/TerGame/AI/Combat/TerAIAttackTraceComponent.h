@@ -35,9 +35,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category="AI|Attack Trace")
 	void EndAttack();
 
+	// InRehitInterval > 0 lets the same actor be hit again after that many seconds within one trace window.
 	UFUNCTION(BlueprintCallable, Category="AI|Attack Trace")
 	bool StartTrace(UAIAttackTraceData* InTraceData, UAnimNotifyState* Source, FName HitId,
-		const FVector& InBaseOffset, const FVector& InTipOffset, FGameplayTag InReactionStageOverride = FGameplayTag());
+		const FVector& InBaseOffset, const FVector& InTipOffset,
+		float InRehitInterval = 0.0f, FGameplayTag InReactionStageOverride = FGameplayTag());
 
 	UFUNCTION(BlueprintCallable, Category="AI|Attack Trace")
 	void UpdateTrace(UAnimNotifyState* Source);
@@ -92,7 +94,9 @@ private:
 	TArray<FActiveTracePart, TInlineAllocator<4>> ActiveParts;
 	TArray<FVector, TInlineAllocator<32>> PreviousPoints;
 	TArray<FHitResult> SweepHits;
-	TSet<TWeakObjectPtr<AActor>> HitActors;
+	// Actor -> world time of its last hit in this trace window.
+	TMap<TWeakObjectPtr<AActor>, double> HitActors;
+	float RehitInterval = 0.0f;
 	FName ActiveHitId;
 	FGameplayTag ActiveReactionStageOverride;
 	FVector BaseOffset = FVector::ZeroVector;

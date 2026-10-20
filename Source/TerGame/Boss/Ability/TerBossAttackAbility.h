@@ -40,6 +40,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
 	bool bTrackDuringWindup = true;
 
+	// 회전 공격처럼 판정을 켠 채 따라가는 패턴용. 판정 구간에도 방향을 잠그지 않고 Tracking 구간대로 추적하며,
+	// Tracking.End는 추적만 멈추고 방향을 확정하지 않는다(다음 Tracking.Begin에서 회전 한도를 새로 센다).
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Tracking")
+	bool bTrackDuringAttackTrace = false;
+
 	// 본 공격은 각 타의 Tracking Notify 구간에서 조준한다. 준비 이동의 사전 정렬은 별개다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Tracking")
 	EBossAttackFacingPolicy FacingPolicy = EBossAttackFacingPolicy::WindupWindows;
@@ -95,6 +100,8 @@ public:
 	bool CanPrepareAtDistance(float Distance) const;
 	bool CanWindupApproachAtDistance(const UBossPatternData* Pattern, float Distance) const;
 	void UpdateWindupApproach(float DeltaSeconds);
+	// ChaseWarpTargetName이 있으면 타겟 앞(ChaseWarpStrikeDistance) 지점을 Motion Warping 목표로 갱신한다.
+	void UpdateChaseWarp(float DeltaSeconds);
 	virtual void UpdateMovementSafety(float DeltaSeconds);
 	bool BuildMovementPlan(const ABossBaseCharacter* Boss, const AActor* Target, const UBossPatternData* Pattern,
 		FBossMovementPlan& OutPlan, FString& FailureReason) const;
@@ -102,7 +109,7 @@ public:
 	bool CanExecuteInSpace(const ABossBaseCharacter* Boss, const AActor* Target, const UBossPatternData* Pattern,
 		FString& FailureReason) const;
 
-	// 0은 기존 동작. 첫 선딜의 Root Motion만 거리/속도/총 이동량에 맞춰 줄인다.
+	// 0은 기존 동작. 첫 선딜의 Root Motion만 거리/속도/총 이동량에 맞춰 조절한다(확대는 WindupApproachMaxRootScale까지).
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Windup", meta=(ClampMin="0"))
 	float WindupApproachSpeed = 0.0f;
 
@@ -111,6 +118,23 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Windup", meta=(ClampMin="0"))
 	float WindupApproachMaxDistance = 300.0f;
+
+	// 접근 중 Root Motion을 키울 수 있는 최대 배율. 1은 기존 동작(줄이기만 함).
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Windup", meta=(ClampMin="1", ClampMax="4"))
+	float WindupApproachMaxRootScale = 1.0f;
+
+	// 추적 구간(Tracking.Begin 순서)마다의 조준 보정: 타겟이 보스 정면선에서 비켜 있을 거리(cm, +는 오른쪽).
+	// 오른팔 타격이면 주먹이 정면 오른쪽에 떨어지므로 +값을 준다. 몸이 서서히 그만큼 틀어진다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Attack")
+	TArray<float> TrackingAimOffsets;
+
+	// 달려드는 구간의 Motion Warping 목표 이름(몽타주의 Boss Chase Warp와 같아야 함). None이면 사용하지 않는다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Chase")
+	FName ChaseWarpTargetName = NAME_None;
+
+	// 구간 끝(디딤발) 기준 타격이 닿는 거리. 목표 = 타겟 위치 - 방향 * 이 값.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Chase", meta=(ClampMin="0", Units="cm"))
+	float ChaseWarpStrikeDistance = 265.0f;
 
 	// 타격 사이의 추적 구간(Tracking.Begin)마다 접근을 다시 연다. 이동 거리 한도도 구간마다 새로 센다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Windup")
@@ -214,5 +238,10 @@ private:
 	float PreviousWindupRootScale = 1.0f;
 	float WindupApproachTravelled = 0.0f;
 	FVector LastWindupApproachLocation = FVector::ZeroVector;
+	FVector LastChaseLocation = FVector::ZeroVector;
+	int32 TrackingWindowIndex = 0;
+	float ChaseStrideScale = 1.0f;
+	float ChaseStrideMeasured = 1.0f;
+	bool bChaseStrideInWindow = false;
 	void StopWindupApproach();
 };

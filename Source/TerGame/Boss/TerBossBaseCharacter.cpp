@@ -108,13 +108,17 @@ void ABossBaseCharacter::SetAttackTracking(bool bEnabled)
 	bTrackingAttackTarget = bEnabled;
 }
 
-void ABossBaseCharacter::TrackAttackTarget(float TargetYaw, float DefaultTurnSpeed, float DeltaSeconds)
+void ABossBaseCharacter::TrackAttackTarget(float TargetYaw, float TargetDistance, float DefaultTurnSpeed, float DeltaSeconds)
 {
 	if (!bTrackingAttackTarget || IsDead() || IsStaggered()) { return; }
+	TrackingAimOffset = FMath::FInterpConstantTo(TrackingAimOffset, TrackingAimOffsetTarget, DeltaSeconds, TrackingAimOffsetRate);
+	// 타겟을 정면선 오른쪽 Offset(cm)에 두려면 그만큼 왼쪽으로 돈다: asin(Offset / 거리).
+	const float AimYaw = TargetDistance > 1.0f
+		? -FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(TrackingAimOffset / TargetDistance, -0.9f, 0.9f))) : 0.0f;
 	const float Speed = TrackingTurnSpeed >= 0.0f ? TrackingTurnSpeed : DefaultTurnSpeed;
 	const float Limit = FMath::Min(FMath::Max(0.0f, Speed * DeltaSeconds), FMath::Max(0.0f, TrackingMaxAngle - TrackingAngleUsed));
 	FRotator Rotation = GetActorRotation();
-	const float Step = FMath::Clamp(FMath::FindDeltaAngleDegrees(Rotation.Yaw, TargetYaw), -Limit, Limit);
+	const float Step = FMath::Clamp(FMath::FindDeltaAngleDegrees(Rotation.Yaw, TargetYaw + AimYaw), -Limit, Limit);
 	Rotation.Yaw += Step;
 	TrackingAngleUsed += FMath::Abs(Step);
 	SetActorRotation(Rotation);
