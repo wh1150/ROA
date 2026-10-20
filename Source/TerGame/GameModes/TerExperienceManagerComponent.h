@@ -145,6 +145,7 @@ private:
 	UFUNCTION()
 	void OnRep_PendingExperienceId();
 
+	void OnCurrentExperienceDefinitionLoaded(FPrimaryAssetId ExperienceId);
 	void StartExperienceLoad();
 	void BeginExperiencePSOPhase();
 	void OnExperienceLoadComplete();
@@ -204,6 +205,7 @@ private:
 	TSharedPtr<FStreamableHandle> ActiveLoadHandle;
 	TSharedPtr<FStreamableHandle> PendingPreloadHandle;
 	TSharedPtr<FTerExperienceActionActivationBarrier> ActionActivationBarrier;
+	FPrimaryAssetId LoadingExperienceId;
 
 	int32 CurrentTotalAssetCount = 0;
 	int32 PendingTotalAssetCount = 0;

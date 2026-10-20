@@ -176,7 +176,7 @@ void UTerUISkinWidget::PlayStyleSound(USoundBase* Sound) const
 	// CreateSound2D is the UI-sound path of PlaySound2D, but lets the project sound class apply before playing.
 	if (UAudioComponent* Audio = UGameplayStatics::CreateSound2D(this, Sound, 1.f, 1.f, 0.f, nullptr, false, true))
 	{
-		Audio->SoundClassOverride = UTerUIStyleSettings::Get().UISoundClass.LoadSynchronous();
+		Audio->SoundClassOverride = UTerUIStyleSettings::Get().UISoundClass.Get();
 		Audio->Play();
 	}
 }
@@ -229,7 +229,7 @@ UTerUIButtonSkin* UTerUIButtonSkin::Wrap(UButton* Button, UTerUISkinStyle* InSty
 		if (!InLabel.IsEmpty()) { Existing->SetLabelText(InLabel); }
 		return Existing;
 	}
-	UClass* SkinClass = UTerUIStyleSettings::Get().ButtonSkinClass.LoadSynchronous();
+	UClass* SkinClass = UTerUIStyleSettings::Get().ButtonSkinClass.Get();
 	if (!SkinClass) { return nullptr; }
 	UWidget* PreviousContent = Button->GetContent();
 	UTerUIButtonSkin* Skin = CreateWidget<UTerUIButtonSkin>(Button, SkinClass);
@@ -333,7 +333,7 @@ void UTerUIButtonSkin::ApplyVisuals()
 
 UTerUIRowSkin* UTerUIRowSkin::Create(UUserWidget* Owner, UTerUISkinStyle* InStyle)
 {
-	UClass* RowClass = UTerUIStyleSettings::Get().RowSkinClass.LoadSynchronous();
+	UClass* RowClass = UTerUIStyleSettings::Get().RowSkinClass.Get();
 	UTerUIRowSkin* Row = Owner && RowClass ? CreateWidget<UTerUIRowSkin>(Owner, RowClass) : nullptr;
 	if (Row && InStyle) { Row->Style = InStyle; }
 	return Row;

@@ -16,7 +16,7 @@ namespace TerUIPalette
 		UMaterialParameterCollection* Palette = CachedPalette.Get();
 		if (!Palette)
 		{
-			Palette = UTerUIStyleSettings::Get().Palette.LoadSynchronous();
+			Palette = UTerUIStyleSettings::Get().Palette.Get();
 			CachedPalette = Palette;
 		}
 		const FCollectionVectorParameter* Parameter = Palette ? Palette->GetVectorParameterByName(ParameterName) : nullptr;
@@ -43,8 +43,8 @@ namespace TerUIPalette
 	{
 		if (!CheckBox) { return; }
 		const UTerUIStyleSettings& Settings = UTerUIStyleSettings::Get();
-		UMaterialInterface* FrameMaterial = Settings.ToggleFrameMaterial.LoadSynchronous();
-		UMaterialInterface* CheckMaterial = Settings.ToggleCheckMaterial.LoadSynchronous();
+		UMaterialInterface* FrameMaterial = Settings.ToggleFrameMaterial.Get();
+		UMaterialInterface* CheckMaterial = Settings.ToggleCheckMaterial.Get();
 		if (!FrameMaterial || !CheckMaterial) { return; }
 		// The brushes keep the check box's own material instances; later calls (row inversion) only update them.
 		FCheckBoxStyle Style = CheckBox->GetWidgetStyle();

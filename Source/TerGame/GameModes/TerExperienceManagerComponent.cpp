@@ -35,7 +35,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerExperienceManagerComponent)
 
-//@TODO: Async load the experience definition itself
 //@TODO: Handle failures explicitly (go into a 'completed but failed' state rather than check()-ing)
 //@TODO: Do the action phases at the appropriate times instead of all at once
 //@TODO: Support deactivating an experience and do the unloading actions
@@ -299,7 +298,7 @@ void UTerExperienceManagerComponent::OnPendingExperiencePrimaryLoaded()
 
 	UTerAssetManager& AssetManager = UTerAssetManager::Get();
 	const FSoftObjectPath AssetPath = AssetManager.GetPrimaryAssetPath(PendingExperienceId);
-	const TSubclassOf<UTerExperienceDefinition> AssetClass = Cast<UClass>(AssetPath.TryLoad());
+	const TSubclassOf<UTerExperienceDefinition> AssetClass = Cast<UClass>(AssetPath.ResolveObject());
 	if (!AssetClass)
 	{
 		SetPendingPreloadFailed(FString::Printf(TEXT("Could not resolve pending Experience class %s."), *PendingExperienceId.ToString()));
@@ -397,17 +396,15 @@ void UTerExperienceManagerComponent::SetPendingPreloadFailed(const FString& Erro
 
 void UTerExperienceManagerComponent::SetCurrentExperience(FPrimaryAssetId ExperienceId)
 {
-	UTerAssetManager& AssetManager = UTerAssetManager::Get();
-	FSoftObjectPath AssetPath = AssetManager.GetPrimaryAssetPath(ExperienceId);
-	TSubclassOf<UTerExperienceDefinition> AssetClass = Cast<UClass>(AssetPath.TryLoad());
-	check(AssetClass);
-	const UTerExperienceDefinition* Experience = GetDefault<UTerExperienceDefinition>(AssetClass);
-
-	check(Experience != nullptr);
+	check(ExperienceId.IsValid());
 	check(CurrentExperience == nullptr);
-	CurrentExperience = Experience;
+	check(!LoadingExperienceId.IsValid());
+
+	UTerAssetManager& AssetManager = UTerAssetManager::Get();
 	ActiveLoadHandle.Reset();
-	CurrentTotalAssetCount = 0;
+	LoadingExperienceId = ExperienceId;
+	LoadState = ETerExperienceLoadState::Loading;
+	CurrentTotalAssetCount = 1;
 	if (GetWorld())
 	{
 		GetWorld()->GetTimerManager().ClearTimer(ExperienceDelayTimerHandle);
@@ -421,7 +418,32 @@ void UTerExperienceManagerComponent::SetCurrentExperience(FPrimaryAssetId Experi
 	PSOState = ETerExperiencePSOState::Disabled;
 	RemainingPSOPrecompileCount = 0;
 	LastError.Empty();
+	ActiveLoadHandle = AssetManager.LoadPrimaryAsset(
+		ExperienceId,
+		{},
+		FStreamableDelegate::CreateUObject(this, &ThisClass::OnCurrentExperienceDefinitionLoaded, ExperienceId),
+		FStreamableManager::AsyncLoadHighPriority);
 	BroadcastDebugStateChanged();
+	if (!ActiveLoadHandle.IsValid() || ActiveLoadHandle->HasLoadCompleted())
+	{
+		OnCurrentExperienceDefinitionLoaded(ExperienceId);
+	}
+}
+
+void UTerExperienceManagerComponent::OnCurrentExperienceDefinitionLoaded(const FPrimaryAssetId ExperienceId)
+{
+	if (LoadingExperienceId != ExperienceId) { return; }
+
+	UTerAssetManager& AssetManager = UTerAssetManager::Get();
+	const FSoftObjectPath AssetPath = AssetManager.GetPrimaryAssetPath(ExperienceId);
+	const TSubclassOf<UTerExperienceDefinition> AssetClass = Cast<UClass>(AssetPath.ResolveObject());
+	checkf(AssetClass, TEXT("Could not asynchronously load Experience class %s."), *ExperienceId.ToString());
+	CurrentExperience = GetDefault<UTerExperienceDefinition>(AssetClass);
+	check(CurrentExperience != nullptr);
+
+	LoadingExperienceId = FPrimaryAssetId();
+	ActiveLoadHandle.Reset();
+	LoadState = ETerExperienceLoadState::Unloaded;
 	StartExperienceLoad();
 }
 
@@ -475,6 +497,7 @@ bool UTerExperienceManagerComponent::IsExperienceLoaded() const
 
 void UTerExperienceManagerComponent::OnRep_CurrentExperience()
 {
+	LoadingExperienceId = FPrimaryAssetId();
 	ActiveLoadHandle.Reset();
 	CurrentTotalAssetCount = 0;
 	if (GetWorld())
@@ -1166,6 +1189,7 @@ void UTerExperienceManagerComponent::GetLifetimeReplicatedProps(TArray<FLifetime
 
 void UTerExperienceManagerComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	LoadingExperienceId = FPrimaryAssetId();
 	ActionActivationBarrier.Reset();
 	if (GetWorld())
 	{
@@ -1279,6 +1303,7 @@ void UTerExperienceManagerComponent::OnAllActionsDeactivated()
 {
 	LoadState = ETerExperienceLoadState::Unloaded;
 	CurrentExperience = nullptr;
+	LoadingExperienceId = FPrimaryAssetId();
 	ActiveLoadHandle.Reset();
 	CurrentTotalAssetCount = 0;
 	BroadcastDebugStateChanged();

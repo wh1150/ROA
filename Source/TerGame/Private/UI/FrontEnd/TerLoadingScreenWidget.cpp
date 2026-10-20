@@ -7,10 +7,12 @@
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/SizeBox.h"
+#include "Engine/AssetManager.h"
 #include "Engine/GameInstance.h"
+#include "Engine/StreamableManager.h"
 #include "LoadingScreenManager.h"
 #include "Materials/MaterialInterface.h"
-#include "UObject/ConstructorHelpers.h"
+#include "UI/Style/TerUIStyleSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerLoadingScreenWidget)
 
@@ -18,8 +20,6 @@ UTerLoadingScreenWidget::UTerLoadingScreenWidget(const FObjectInitializer& Objec
 	: Super(ObjectInitializer)
 {
 	IndicatorMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Ter/UI/LoadingScreen/M_TerLoadingMorph.M_TerLoadingMorph")));
-	static ConstructorHelpers::FClassFinder<UCommonTextStyle> TextStyle(TEXT("/Game/Ter/UI/Style/CTS_BodySmall"));
-	ReasonTextStyle = TextStyle.Class;
 	SetVisibilityInternal(ESlateVisibility::HitTestInvisible);
 }
 
@@ -57,17 +57,75 @@ void UTerLoadingScreenWidget::NativeConstruct()
 	Super::NativeConstruct();
 	if (LoadingIndicator)
 	{
-		// The loading screen appears before streaming can finish, so the material is loaded synchronously.
-		if (UMaterialInterface* Material = IndicatorMaterial.LoadSynchronous()) { LoadingIndicator->SetBrushFromMaterial(Material); }
 		LoadingIndicator->SetDesiredSizeOverride(IndicatorSize);
 	}
 	if (ReasonText)
 	{
-		if (ReasonTextStyle) { ReasonText->SetStyle(ReasonTextStyle); }
 		// Release builds never show why the loading screen is up.
 		ReasonText->SetVisibility(ShowsLoadingReason() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
+	ResolveVisualAssets();
 	RefreshReason();
+}
+
+void UTerLoadingScreenWidget::NativeDestruct()
+{
+	if (VisualAssetLoadHandle.IsValid() && !VisualAssetLoadHandle->HasLoadCompleted())
+	{
+		VisualAssetLoadHandle->CancelHandle();
+	}
+	VisualAssetLoadHandle.Reset();
+	Super::NativeDestruct();
+}
+
+void UTerLoadingScreenWidget::ResolveVisualAssets()
+{
+	TArray<FSoftObjectPath> Paths;
+	if (LoadingIndicator && !IndicatorMaterial.IsNull())
+	{
+		if (UMaterialInterface* Material = IndicatorMaterial.Get())
+		{
+			LoadingIndicator->SetBrushFromMaterial(Material);
+		}
+		else
+		{
+			Paths.AddUnique(IndicatorMaterial.ToSoftObjectPath());
+		}
+	}
+
+	if (ReasonText)
+	{
+		const TSoftClassPtr<UCommonTextStyle>& Style = UTerUIStyleSettings::Get().BodySmallTextStyle;
+		if (!ReasonTextStyle)
+		{
+			ReasonTextStyle = Style.Get();
+			if (!ReasonTextStyle && !Style.IsNull()) { Paths.AddUnique(Style.ToSoftObjectPath()); }
+		}
+		if (ReasonTextStyle) { ReasonText->SetStyle(ReasonTextStyle); }
+	}
+
+	if (!Paths.IsEmpty() && !VisualAssetLoadHandle.IsValid())
+	{
+		VisualAssetLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+			Paths, FStreamableDelegate::CreateUObject(this, &ThisClass::HandleVisualAssetsLoaded));
+	}
+}
+
+void UTerLoadingScreenWidget::HandleVisualAssetsLoaded()
+{
+	VisualAssetLoadHandle.Reset();
+	if (LoadingIndicator)
+	{
+		if (UMaterialInterface* Material = IndicatorMaterial.Get())
+		{
+			LoadingIndicator->SetBrushFromMaterial(Material);
+		}
+	}
+	if (ReasonText && !ReasonTextStyle)
+	{
+		ReasonTextStyle = UTerUIStyleSettings::Get().BodySmallTextStyle.Get();
+	}
+	if (ReasonText && ReasonTextStyle) { ReasonText->SetStyle(ReasonTextStyle); }
 }
 
 void UTerLoadingScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)

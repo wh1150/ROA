@@ -2,8 +2,10 @@
 
 #include "AudioDevice.h"
 #include "AudioMixerBlueprintLibrary.h"
+#include "Engine/AssetManager.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/StreamableManager.h"
 #include "Slate/SceneViewport.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
@@ -148,27 +150,96 @@ void UTerGameUserSettings::SanitizeAudioVolumes()
 	EffectsVolume = ValidVolume(EffectsVolume); DialogueVolume = ValidVolume(DialogueVolume);
 }
 
+void UTerGameUserSettings::GetAudioPreloadPaths(TArray<FSoftObjectPath>& OutPaths) const
+{
+	const auto AddIfNeeded = [&OutPaths](const auto& Asset)
+	{
+		if (!Asset.IsNull() && !Asset.IsValid()) { OutPaths.AddUnique(Asset.ToSoftObjectPath()); }
+	};
+	AddIfNeeded(UserSoundMix);
+	AddIfNeeded(MusicSoundClass);
+	AddIfNeeded(EffectsSoundClass);
+	AddIfNeeded(DialogueSoundClass);
+}
+
+void UTerGameUserSettings::CacheAudioAssets()
+{
+	CachedUserSoundMix = UserSoundMix.Get();
+	CachedMusicSoundClass = MusicSoundClass.Get();
+	CachedEffectsSoundClass = EffectsSoundClass.Get();
+	CachedDialogueSoundClass = DialogueSoundClass.Get();
+}
+
 void UTerGameUserSettings::ApplyAudioSettings(UWorld* World)
 {
 	if (!World || World->GetNetMode() == NM_DedicatedServer) { return; }
 	if (auto Device = World->GetAudioDevice()) { Device->SetTransientPrimaryVolume(ValidVolume(MasterVolume)); }
-	USoundMix* Mix = UserSoundMix.LoadSynchronous();
+	CacheAudioAssets();
+	USoundMix* Mix = CachedUserSoundMix;
 	if (!Mix) { return; }
 	UGameplayStatics::SetBaseSoundMix(World, Mix);
-	const auto Apply = [&](TSoftObjectPtr<USoundClass>& Class, float Volume)
+	const auto Apply = [&](USoundClass* SoundClass, float Volume)
 	{
-		if (USoundClass* SoundClass = Class.LoadSynchronous())
+		if (SoundClass)
 		{ UGameplayStatics::SetSoundMixClassOverride(World, Mix, SoundClass, ValidVolume(Volume), 1.f, 0.f, true); }
 	};
-	Apply(MusicSoundClass, MusicVolume); Apply(EffectsSoundClass, EffectsVolume); Apply(DialogueSoundClass, DialogueVolume);
+	Apply(CachedMusicSoundClass, MusicVolume);
+	Apply(CachedEffectsSoundClass, EffectsVolume);
+	Apply(CachedDialogueSoundClass, DialogueVolume);
+}
+
+USoundClass* UTerGameUserSettings::GetDialogueSoundClass()
+{
+	CacheAudioAssets();
+	return CachedDialogueSoundClass;
 }
 
 bool UTerAudioSettingsSubsystem::DoesSupportWorldType(EWorldType::Type WorldType) const
 { return WorldType == EWorldType::Game || WorldType == EWorldType::PIE; }
 
+void UTerAudioSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	BeginAudioAssetPreload();
+}
+
+void UTerAudioSettingsSubsystem::Deinitialize()
+{
+	if (AudioLoadHandle.IsValid() && !AudioLoadHandle->HasLoadCompleted()) { AudioLoadHandle->CancelHandle(); }
+	AudioLoadHandle.Reset();
+	bWorldHasBegunPlay = false;
+	Super::Deinitialize();
+}
+
+void UTerAudioSettingsSubsystem::BeginAudioAssetPreload()
+{
+	auto* Settings = Cast<UTerGameUserSettings>(UGameUserSettings::GetGameUserSettings());
+	if (!Settings) { return; }
+	TArray<FSoftObjectPath> Paths;
+	Settings->GetAudioPreloadPaths(Paths);
+	if (Paths.IsEmpty())
+	{
+		HandleAudioAssetsLoaded();
+		return;
+	}
+	AudioLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+		Paths, FStreamableDelegate::CreateUObject(this, &ThisClass::HandleAudioAssetsLoaded));
+	if (!AudioLoadHandle.IsValid() || AudioLoadHandle->HasLoadCompleted()) { HandleAudioAssetsLoaded(); }
+}
+
+void UTerAudioSettingsSubsystem::HandleAudioAssetsLoaded()
+{
+	AudioLoadHandle.Reset();
+	auto* Settings = Cast<UTerGameUserSettings>(UGameUserSettings::GetGameUserSettings());
+	if (!Settings) { return; }
+	Settings->CacheAudioAssets();
+	if (bWorldHasBegunPlay) { Settings->ApplyAudioSettings(GetWorld()); }
+}
+
 void UTerAudioSettingsSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
+	bWorldHasBegunPlay = true;
 	if (auto* Settings = Cast<UTerGameUserSettings>(UGameUserSettings::GetGameUserSettings()))
 	{
 		Settings->ApplyAudioSettings(&InWorld);
