@@ -1,0 +1,85 @@
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Misc/AutomationTest.h"
+#include "AbilitySystem/TerPlayerAttributeSet.h"
+#include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
+#include "Character/TerCharacter.h"
+#include "Combat/Damage/TerCombatHitDispatcher.h"
+#include "Engine/Engine.h"
+#include "Engine/TargetPoint.h"
+#include "Engine/World.h"
+#include "Kismet/GameplayStatics.h"
+#include "VFX/TerPlayerShieldVFXComponent.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerPlayerShieldVFXIntegrationTest,
+	"Ter.VFX.PlayerShield.GameplayTransitions", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerPlayerShieldVFXIntegrationTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = nullptr;
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+	{
+		if (Context.WorldType == EWorldType::PIE) { World = Context.World(); break; }
+	}
+	if (!TestNotNull(TEXT("Run in a standalone PIE test map"), World)) return false;
+	ATerCharacter* Player = Cast<ATerCharacter>(UGameplayStatics::GetPlayerPawn(World, 0));
+	if (!TestNotNull(TEXT("Ter player exists"), Player)) return false;
+	UTerPlayerShieldVFXComponent* VFX = Player->FindComponentByClass<UTerPlayerShieldVFXComponent>();
+	UTerPlayerAbilitySystemComponent* ASC = Player->GetTerAbilitySystemComponent();
+	if (!TestNotNull(TEXT("Native shield component exists"), VFX) || !TestNotNull(TEXT("Player ASC exists"), ASC)) return false;
+	VFX->TickComponent(10.0f, LEVELTICK_All, nullptr);
+	const float OldHealth = ASC->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute());
+	const float OldArmor = ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
+	const float Maximum = ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute());
+	ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), Maximum);
+	TestEqual(TEXT("Initial full shield stays hidden"), VFX->GetActiveShieldEffectCount(), 0);
+
+	FActorSpawnParameters Spawn;
+	Spawn.ObjectFlags |= RF_Transient;
+	AActor* Source = World->SpawnActor<ATargetPoint>(Spawn);
+	UAbilitySystemComponent* SourceASC = NewObject<UAbilitySystemComponent>(Source);
+	Source->AddInstanceComponent(SourceASC); SourceASC->RegisterComponent();
+	SourceASC->InitAbilityActorInfo(Source, Source);
+	Source->SetActorLocation(Player->GetActorLocation() + Player->GetActorForwardVector() * 300.0f);
+	auto Hit = [&](float Damage)
+	{
+		FTerCombatHitDispatchParams Request;
+		Request.SourceAbilitySystem = SourceASC;
+		Request.Target = Player;
+		Request.HitId = TEXT("ShieldVFXIntegration");
+		Request.AttackDirection = -Player->GetActorForwardVector();
+		Request.HitResult.bBlockingHit = true;
+		Request.HitResult.ImpactPoint = Player->GetActorLocation() + Player->GetActorForwardVector() * 40.0f + FVector(0,0,25);
+		Request.FixedDamage = Damage;
+		Request.bCanBeGuarded = false;
+		return FTerCombatHitDispatcher::Dispatch(Request);
+	};
+	TestTrue(TEXT("Real combat dispatcher accepts shielded hit"), Hit(10.0f));
+	TestEqual(TEXT("Shield damage spawns local impact"), VFX->GetActiveShieldEffectCount(), 1);
+	TestTrue(TEXT("Armor decreased"), ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()) < Maximum);
+	TestTrue(TEXT("Real combat dispatcher accepts breaking hit"), Hit(Maximum * 2.0f));
+	TestEqual(TEXT("Shield exhausted"), ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()), 0.0f);
+	TestEqual(TEXT("Breaking hit adds one visual, not two"), VFX->GetActiveShieldEffectCount(), 2);
+	TestTrue(TEXT("Armorless hit still resolves"), Hit(1.0f));
+	TestEqual(TEXT("Armorless hit adds no shield visual"), VFX->GetActiveShieldEffectCount(), 2);
+	ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), Maximum * 0.25f);
+	TestEqual(TEXT("Partial regeneration adds no full restore"), VFX->GetActiveShieldEffectCount(), 2);
+	ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), Maximum);
+	TestEqual(TEXT("Full regeneration adds exactly one restore"), VFX->GetActiveShieldEffectCount(), 3);
+	ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), Maximum);
+	TestEqual(TEXT("Repeated full value adds no duplicate restore"), VFX->GetActiveShieldEffectCount(), 3);
+	ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), Maximum * 0.8f);
+	ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), Maximum);
+	TestEqual(TEXT("Ordinary top-up adds no break restoration"), VFX->GetActiveShieldEffectCount(), 3);
+	for (int32 Index = 0; Index < 8; ++Index) VFX->PreviewShieldEffect(ETerShieldVisualEvent::Impact, FVector::ForwardVector);
+	TestEqual(TEXT("Rapid overlapping hits remain bounded"), VFX->GetActiveShieldEffectCount(), 6);
+	VFX->TickComponent(10.0f, LEVELTICK_All, nullptr);
+	TestEqual(TEXT("Completed effects release every component"), VFX->GetActiveShieldEffectCount(), 0);
+	TestFalse(TEXT("Idle shield stops ticking"), VFX->IsComponentTickEnabled());
+	ASC->SetNumericAttributeBase(UTerCharacterAttributeSet::GetHealthAttribute(), OldHealth);
+	ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), OldArmor);
+	Source->Destroy();
+	return true;
+}
+
+#endif

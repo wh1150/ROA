@@ -1,0 +1,23 @@
+{
+  "asset": "/Game/Ter/VFX/Combat/Shield/Textures/T_TerShield_Cloud01_M_Rebuild_v01.T_TerShield_Cloud01_M_Rebuild_v01",
+  "intended_slot": "TX_Flow_02",
+  "compression": "<TextureCompressionSettings.TC_MASKS: 2>",
+  "sRGB": false,
+  "saturation": 0,
+  "built_size": [
+    1024,
+    1024
+  ],
+  "source_size": [
+    1254,
+    1254
+  ],
+  "address": "Mirror",
+  "original_material_modified": false,
+  "source": "Built-in imagegen, referenced TX_Cloud_01 thumbnail and tutorial at 20:20; inferred reconstruction, not original",
+  "raw_rgb_mean": 107.0642,
+  "raw_rgb_std": 54.4741,
+  "raw_mean_abs_R_G_difference": 0.477,
+  "raw_seam_step": 9.9086,
+  "raw_average_adjacent_step": 2.8282
+}

@@ -1,0 +1,12 @@
+{
+  "asset": "/Game/Ter/VFX/Combat/Shield/Textures/T_TerShield_GradientLine01_M_Rebuild_v01.T_TerShield_GradientLine01_M_Rebuild_v01",
+  "size": [
+    1024,
+    1024
+  ],
+  "compression": "<TextureCompressionSettings.TC_MASKS: 2>",
+  "sRGB": false,
+  "intended_slot": "TX_D_02",
+  "assigned_to_material": false,
+  "reimported": true
+}

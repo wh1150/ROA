@@ -1,0 +1,25 @@
+{
+  "file": "T_TerShield_CDistY01_N_Rebuild_v01.png",
+  "size": [
+    1024,
+    1024
+  ],
+  "mode": "RGB",
+  "interpretation": "Inferred tangent-space Y-biased distortion normal. Not the original texture.",
+  "rgb_mean": [
+    130.1978530883789,
+    139.19754791259766,
+    251.48825359344482
+  ],
+  "rgb_std": [
+    7.086971496464648,
+    26.141501132446905,
+    2.9941462498465836
+  ],
+  "max_quantized_normal_length_error": 0.005352840026259464,
+  "seam_step": 0.0009497549019607842,
+  "average_adjacent_step": 0.0010186687598630199,
+  "compression": "Normalmap",
+  "sRGB": false,
+  "address": "Wrap"
+}

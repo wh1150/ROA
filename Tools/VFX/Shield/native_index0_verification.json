@@ -1,0 +1,24 @@
+{
+  "preserved_original_nodes": 98,
+  "added_nodes": 0,
+  "changed_original_connections": [],
+  "original_outputs_preserved": true,
+  "dynamic_index_0": {
+    "R_curve": [
+      [
+        0,
+        0.95
+      ],
+      [
+        1,
+        0.25
+      ]
+    ],
+    "G": 0.2,
+    "B": 2,
+    "A": 1
+  },
+  "contact_position": "MPC_Shield.ShieldPos",
+  "UV_pole_orientation": "local +Z aligns with hit direction",
+  "appearance_matches_reference": false
+}

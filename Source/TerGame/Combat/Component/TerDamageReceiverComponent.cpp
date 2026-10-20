@@ -6,13 +6,16 @@
 #include "Camera/TerCameraTags.h"
 #include "Combat/Component/TerCombatComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
+#include "Combat/Data/TerHitEffectProfile.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/GAS/TerGE_ArmorDamage.h"
 #include "Combat/GAS/TerGE_Damage.h"
 #include "Combat/GAS/TerGE_PoiseDamage.h"
+#include "Components/PrimitiveComponent.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameFramework/Pawn.h"
+#include "NiagaraFunctionLibrary.h"
 
 UTerDamageReceiverComponent::UTerDamageReceiverComponent()
 {
@@ -165,6 +168,28 @@ void UTerDamageReceiverComponent::NotifyCombatResolved(
 	const FTerCombatHitData& CombatHitData,
 	const FTerDamageResolution& Resolution) const
 {
+	if (HitEffectProfile && Resolution.DefenseResult != ETerDamageDefenseResult::Dodged)
+	{
+		const FHitResult* HitResult = EffectContext.GetHitResult();
+		UNiagaraSystem* Effect = HitEffectProfile->GetEffect(CombatHitData.AttackType);
+		if (HitResult && Effect)
+		{
+			const FVector ImpactNormal = HitResult->ImpactNormal.GetSafeNormal(UE_SMALL_NUMBER,
+				-CombatHitData.GetAttackDirection().GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector));
+			const FVector EffectLocation = HitResult->ImpactPoint + ImpactNormal * 2.0f;
+			if (UPrimitiveComponent* HitComponent = HitResult->GetComponent())
+			{
+				// Local-space surface marks follow the hit part; world-space sparks stay free.
+				UNiagaraFunctionLibrary::SpawnSystemAttached(Effect, HitComponent, HitResult->BoneName,
+					EffectLocation, ImpactNormal.Rotation(), EAttachLocation::KeepWorldPosition, true);
+			}
+			else
+			{
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect,
+					EffectLocation, ImpactNormal.Rotation());
+			}
+		}
+	}
 	OnCombatResolved.Broadcast(EffectContext, CombatHitData, Resolution);
 	if (UTerCombatComponent* Combat = CombatComponent.Get())
 	{

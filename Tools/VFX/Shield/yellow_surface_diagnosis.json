@@ -1,0 +1,765 @@
+{
+  "MI_vectors": {
+    "Color_Hit": [
+      1.0,
+      1.0,
+      10.0,
+      1.0
+    ],
+    "Color_HitLine": [
+      2.0,
+      5.0,
+      10.0,
+      1.0
+    ],
+    "Color_Line": [
+      0.0,
+      50.0,
+      200.0,
+      1.0
+    ],
+    "Color_LineMask": [
+      30.0,
+      15.0,
+      60.0,
+      1.0
+    ]
+  },
+  "MI_scalars": {
+    "Fresenel": 1.0,
+    "Fresenel_Brightness": 1.0,
+    "Hit_Alpha": 0.05000000074505806,
+    "Hit_LocalVisibility": 1.0,
+    "Hit_VisibilityHardness": 0.6499999761581421,
+    "Hit_VisibilityRadius": 75.0,
+    "RefractionDepthBias": 0.0,
+    "ShieldMode": 0.0,
+    "ShieldAge": 0.0,
+    "ShieldRadius": 130.0,
+    "RestoreDuration": 1.100000023841858,
+    "Restore_HideStart": 0.800000011920929
+  },
+  "graph": [
+    {
+      "name": "MaterialExpressionMultiply_25",
+      "type": "MaterialExpressionMultiply",
+      "inputs": [
+        "MaterialExpressionAdd_11",
+        "MaterialExpressionCustom_0"
+      ]
+    },
+    {
+      "name": "MaterialExpressionAdd_11",
+      "type": "MaterialExpressionAdd",
+      "inputs": [
+        "MaterialExpressionAdd_13",
+        "MaterialExpressionAdd_10"
+      ]
+    },
+    {
+      "name": "MaterialExpressionAdd_13",
+      "type": "MaterialExpressionAdd",
+      "inputs": [
+        "MaterialExpressionMultiply_16",
+        "MaterialExpressionMultiply_23"
+      ]
+    },
+    {
+      "name": "MaterialExpressionMultiply_16",
+      "type": "MaterialExpressionMultiply",
+      "inputs": [
+        "MaterialExpressionMultiply_24",
+        "MaterialExpressionVectorParameter_4"
+      ]
+    },
+    {
+      "name": "MaterialExpressionMultiply_24",
+      "type": "MaterialExpressionMultiply",
+      "inputs": [
+        "MaterialExpressionOneMinus_3",
+        "MaterialExpressionMultiply_18"
+      ]
+    },
+    {
+      "name": "MaterialExpressionOneMinus_3",
+      "type": "MaterialExpressionOneMinus",
+      "inputs": [
+        "MaterialExpressionVertexColor_1"
+      ]
+    },
+    {
+      "name": "MaterialExpressionVertexColor_1",
+      "type": "MaterialExpressionVertexColor",
+      "inputs": []
+    },
+    {
+      "name": "MaterialExpressionMultiply_18",
+      "type": "MaterialExpressionMultiply",
+      "inputs": [
+        "MaterialExpressionScalarParameter_8",
+        "MaterialExpressionMultiply_15"
+      ]
+    },
+    {
+      "name": "MaterialExpressionScalarParameter_8",
+      "type": "MaterialExpressionScalarParameter",
+      "inputs": [],
+      "parameter_name": "Hit_WPO",
+      "default_value": "100.0"
+    },
+    {
+      "name": "MaterialExpressionMultiply_15",
+      "type": "MaterialExpressionMultiply",
+      "inputs": [
+        "MaterialExpressionMultiply_14",
+        "MaterialExpressionCustom_1"
+      ]
+    },
+    {
+      "name": "MaterialExpressionMultiply_14",
+      "type": "MaterialExpressionMultiply",
+      "inputs": [
+        "MaterialExpressionConstantBiasScale_0",
+        "MaterialExpressionSphereMask_0"
+      ]
+    },
+    {
+      "name": "MaterialExpressionConstantBiasScale_0",
+      "type": "MaterialExpressionConstantBiasScale",
+      "inputs": [
+        "MaterialExpressionAdd_8"
+      ]
+    },
+    {
+      "name": "MaterialExpressionAdd_8",
+      "type": "MaterialExpressionAdd",
+      "inputs": [
+        "MaterialExpressionCosine_0",
+        null
+      ]
+    },
+    {
+      "name": "MaterialExpressionCosine_0",
+      "type": "MaterialExpressionCosine",
+      "inputs": [
+        "MaterialExpressionAdd_7"
+      ]
+    },
+    {
+      "name": "MaterialExpressionAdd_7",
+      "type": "MaterialExpressionAdd",
+      "inputs": [
+        "MaterialExpressionMultiply_13",
+        "MaterialExpressionSphereMask_0"
+      ]
+    },
+    {
+      "name": "MaterialExpressionMultiply_13",
+      "type": "MaterialExpressionMultiply",
+      "inputs": [
+        "MaterialExpressionScalarParameter_5",
+        null
+      ]
+    },
+    {
+      "name": "MaterialExpressionScalarParameter_5",
+      "type": "MaterialExpressionScalarParameter",
+      "inputs": [],
+      "parameter_name": "Hit_Time",
+      "default_value": "0.10000000149011612"
+    },
+    {
+      "name": "MaterialExpressionSphereMask_0",
+      "type": "MaterialExpressionSphereMask",
+      "inputs": [
+        "MaterialExpressionWorldPosition_0",
+        "MaterialExpressionComponentMask_3",
+        "MaterialExpressionScalarParameter_3",
+        "MaterialExpressionScalarParameter_4"
+      ]
+    },
+    {
+      "name": "MaterialExpressionWorldPosition_0",
+      "type": "MaterialExpressionWorldPosition",
+      "inputs": []
+    },
+    {
+      "name": "MaterialExpressionComponentMask_3",
+      "type": "MaterialExpressionComponentMask",
+      "inputs": [
+        "MaterialExpressionCollectionParameter_0"
+      ]
+    },
+    {
+      "name": "MaterialExpressionCollectionParameter_0",
+      "type": "MaterialExpressionCollectionParameter",
+      "inputs": [],
+      "parameter_name": "ShieldPos"
+    },
+    {
+      "name": "MaterialExpressionScalarParameter_3",
+      "type": "MaterialExpressionScalarParameter",
+      "inputs": [],
+      "parameter_name": "Hit_Radius",
+      "default_value": "100.0"
+    },
+    {
+      "name": "MaterialExpressionScalarParameter_4",
+      "type": "MaterialExpressionScalarParameter",
+      "inputs": [],
+      "parameter_name": "Hit_Hardness",
+      "default_value": "0.0"
+    },
+    {
+      "name": "MaterialExpressionCustom_1",
+      "type": "MaterialExpressionCustom",
+      "inputs": [
+        "MaterialExpressionScalarParameter_13",
+        "MaterialExpressionScalarParameter_6"
+      ],
+      "code": "return Mode>1.5 ? 0 : Strength;"
+    },
+    {
+      "name": "MaterialExpressionScalarParameter_13",
+      "type": "MaterialExpressionScalarParameter",
+      "inputs": [],
+      "parameter_name": "ShieldMode",
+      "default_value": "0.0"
+    },
+    {
+      "name": "MaterialExpressionScalarParameter_6",
+      "type": "MaterialExpressionScalarParameter",
+      "inputs": [],
+      "parameter_name": "Hit_Alpha",
+      "default_value": "0.0"
+    },
+    {
+      "name": "MaterialExpressionVectorParameter_4",
+      "type": "MaterialExpressionVectorParameter",
+      "inputs": [],
+      "parameter_name": "Color_HitLine",
+      "default_value": "<Struct 'LinearColor' (0x000002140FF8F878) {r: 10.000000, g: 0.000000, b: 0.000000, a: 1.000000}>"
+    },
+    {
+      "name": "MaterialExpressionMultiply_23",
+      "type": "MaterialExpressionMultiply",
+      "inputs": [
+        "MaterialExpressionVectorParameter_2",
+        "MaterialExpressionMultiply_18"
+      ]
+    },
+    {
+      "name": "MaterialExpressionVectorParameter_2",
+      "type": "MaterialExpressionVectorParameter",
+      "inputs": [],
+      "parameter_name": "Color_Hit",
+      "default_value": "<Struct 'LinearColor' (0x000002140FF8FB78) {r: 10.000000, g: 0.000000, b: 0.000000, a: 1.000000}>"
+    },
+    {
+      "name": "MaterialExpressionAdd_10",
+      "type": "MaterialExpressionAdd",
+      "inputs": [
+        "MaterialExpressionMultiply_22",
+        "MaterialExpressionAdd_3"
+      ]
+    },
+    {
+      "name": "MaterialExpressionMultiply_22",
+      "type": "MaterialExpressionMultiply",
+      "inputs": [
+        "MaterialExpressionVectorParameter_1",
+        "MaterialExpressionMultiply_12"
+      ]
+    },
+    {
+      "name": "MaterialExpressionVectorParameter_1",
+      "type": "MaterialExpressionVectorParameter",
+      "inputs": [],
+      "parameter_name": "Color_LineMask",
+      "default_value": "<Struct 'LinearColor' (0x000002140FF8FCF8) {r: 100.000000, g: 0.000000, b: 92.635391, a: 1.000000}>"
+    },
+    {
+      "name": "MaterialExpressionMultiply_12",
+      "type": "MaterialExpressionMultiply",
+      "inputs": [
+        "MaterialExpressionTextureSampleParameter2D_3",
+        "MaterialExpressionMultiply_11"
+      ]
+    },
+    {
+      "name": "MaterialExpressionTextureSampleParameter2D_3",
+      "type": "MaterialExpressionTextureSampleParameter2D",
+      "inputs": [
+        "MaterialExpressionPanner_3",
+        null
+      ],
+      "parameter_name": "TX_D_02"
+    },
+    {
+      "name": "MaterialExpressionPanner_3",
+      "type": "MaterialExpressionPanner",
+      "inputs": [
+        "MaterialExpressionAdd_1",
+        "MaterialExpressionMultiply_0",
+        null
+      ]
+    },
+    {
+      "name": "MaterialExpressionAdd_1",
+      "type": "MaterialExpressionAdd",
+      "inputs": [
+        "MaterialExpressionTextureCoordinate_2",
+        "MaterialExpressionMultiply_3"
+      ]
+    },
+    {
+      "name": "MaterialExpressionTextureCoordinate_2",
+      "type": "MaterialExpressionTextureCoordinate",
+      "inputs": []
+    },
+    {
+      "name": "MaterialExpressionMultiply_3",
+      "type": "MaterialExpressionMultiply",
+      "inputs": [
+        "MaterialExpressionAdd_0",
+        "MaterialExpressionDynamicParameter_0"
+      ]
+    },
+    {
+      "name": "MaterialExpressionAdd_0",
+      "type": "MaterialExpressionAdd",
+      "inputs": [
+        "MaterialExpressionMultiply_1",
+        "MaterialExpressionMultiply_2"
+      ]
+    },
+    {
+      "name": "MaterialExpressionMultiply_1",
+      "type": "MaterialExpressionMultiply",
+      "inputs": [
+        "MaterialExpressionComponentMask_0",
+        null
+      ]
+    },
+    {
+      "name": "MaterialExpressionComponentMask_0",
+      "type": "MaterialExpressionComponentMask",
+      "inputs": [
+        "MaterialExpressionTextureSampleParameter2D_0"
+      ]
+    },
+    {
+      "name": "MaterialExpressionTextureSampleParameter2D_0",
+      "type": "MaterialExpressionTextureSampleParameter2D",
+      "inputs": [
+        "MaterialExpressionPanner_0",
+        null
+      ],
+      "parameter_name": "TX_Flow_01"
+    },
+    {
+      "name": "MaterialExpressionPanner_0",
+      "type": "MaterialExpressionPanner",
+      "inputs": [
+        "MaterialExpressionTextureCoordinate_0",
+        "MaterialExpressionMultiply_0",
+        null
+      ]
+    },
+    {
+      "name": "MaterialExpressionTextureCoordinate_0",
+      "type": "MaterialExpressionTextureCoordinate",
+      "inputs": []
+    },
+    {
+      "name": "MaterialExpressionMultiply_0",
+      "type": "MaterialExpressionMultiply",
+      "inputs": [
+        "MaterialExpressionTime_0",
+        "MaterialExpressionDynamicParameter_0"
+      ]
+    },
+    {
+      "name": "MaterialExpressionTime_0",
+      "type": "MaterialExpressionTime",
+      "inputs": []
+    },
+    {
+      "name": "MaterialExpressionDynamicParameter_0",
+      "type": "MaterialExpressionDynamicParameter",
+      "inputs": [],
+      "default_value": "<Struct 'LinearColor' (0x00000216D17985D8) {r: -1.000000, g: 1.000000, b: 15.000000, a: 1.000000}>"
+    },
+    {
+      "name": "MaterialExpressionMultiply_2",
+      "type": "MaterialExpressionMultiply",
+      "inputs": [
+        "MaterialExpressionComponentMask_1",
+        null
+      ]
+    },
+    {
+      "name": "MaterialExpressionComponentMask_1",
+      "type": "MaterialExpressionComponentMask",
+      "inputs": [
+        "MaterialExpressionTextureSampleParameter2D_1"
+      ]
+    },
+    {
+      "name": "MaterialExpressionTextureSampleParameter2D_1",
+      "type": "MaterialExpressionTextureSampleParameter2D",
+      "inputs": [
+        "MaterialExpressionPanner_1",
+        null
+      ],
+      "parameter_name": "TX_Flow_02"
+    },
+    {
+      "name": "MaterialExpressionPanner_1",
+      "type": "MaterialExpressionPanner",
+      "inputs": [
+        "MaterialExpressionTextureCoordinate_1",
+        "MaterialExpressionMultiply_0",
+        null
+      ]
+    },
+    {
+      "name": "MaterialExpressionTextureCoordinate_1",
+      "type": "MaterialExpressionTextureCoordinate",
+      "inputs": []
+    },
+    {
+      "name": "MaterialExpressionMultiply_11",
+      "type": "MaterialExpressionMultiply",
+      "inputs": [
+        "MaterialExpressionPower_2",
+        null
+      ]
+    },
+    {
+      "name": "MaterialExpressionPower_2",
+      "type": "MaterialExpressionPower",
+      "inputs": [
+        "MaterialExpressionSubtract_0",
+        null
+      ]
+    },
+    {
+      "name": "MaterialExpressionSubtract_0",
+      "type": "MaterialExpressionSubtract",
+      "inputs": [
+        "MaterialExpressionClamp_0",
+        "MaterialExpressionClamp_1"
+      ]
+    },
+    {
+      "name": "MaterialExpressionClamp_0",
+      "type": "MaterialExpressionClamp",
+      "inputs": [
+        "MaterialExpressionFloor_0",
+        null,
+        null
+      ]
+    },
+    {
+      "name": "MaterialExpressionFloor_0",
+      "type": "MaterialExpressionFloor",
+      "inputs": [
+        "MaterialExpressionMultiply_10"
+      ]
+    },
+    {
+      "name": "MaterialExpressionMultiply_10",
+      "type": "MaterialExpressionMultiply",
+      "inputs": [
+        "MaterialExpressionPower_1",
+        null
+      ]
+    },
+    {
+      "name": "MaterialExpressionPower_1",
+      "type": "MaterialExpressionPower",
+      "inputs": [
+        "MaterialExpressionOneMinus_1",
+        null
+      ]
+    },
+    {
+      "name": "MaterialExpressionOneMinus_1",
+      "type": "MaterialExpressionOneMinus",
+      "inputs": [
+        "MaterialExpressionComponentMask_2"
+      ]
+    },
+    {
+      "name": "MaterialExpressionComponentMask_2",
+      "type": "MaterialExpressionComponentMask",
+      "inputs": [
+        "MaterialExpressionAdd_5"
+      ]
+    },
+    {
+      "name": "MaterialExpressionAdd_5",
+      "type": "MaterialExpressionAdd",
+      "inputs": [
+        "MaterialExpressionAdd_1",
+        "MaterialExpressionAdd_4"
+      ]
+    },
+    {
+      "name": "MaterialExpressionAdd_4",
+      "type": "MaterialExpressionAdd",
+      "inputs": [
+        "MaterialExpressionTextureCoordinate_3",
+        "MaterialExpressionDynamicParameter_2"
+      ]
+    },
+    {
+      "name": "MaterialExpressionTextureCoordinate_3",
+      "type": "MaterialExpressionTextureCoordinate",
+      "inputs": []
+    },
+    {
+      "name": "MaterialExpressionDynamicParameter_2",
+      "type": "MaterialExpressionDynamicParameter",
+      "inputs": [],
+      "default_value": "<Struct 'LinearColor' (0x00000216D17950D8) {r: -1.000000, g: 1.000000, b: 15.000000, a: 1.000000}>"
+    },
+    {
+      "name": "MaterialExpressionClamp_1",
+      "type": "MaterialExpressionClamp",
+      "inputs": [
+        "MaterialExpressionReroute_1",
+        null,
+        null
+      ]
+    },
+    {
+      "name": "MaterialExpressionReroute_1",
+      "type": "MaterialExpressionReroute",
+      "inputs": [
+        "MaterialExpressionOneMinus_1"
+      ]
+    },
+    {
+      "name": "MaterialExpressionAdd_3",
+      "type": "MaterialExpressionAdd",
+      "inputs": [
+        "MaterialExpressionMultiply_9",
+        "MaterialExpressionMultiply_4"
+      ]
+    },
+    {
+      "name": "MaterialExpressionMultiply_9",
+      "type": "MaterialExpressionMultiply",
+      "inputs": [
+        "MaterialExpressionMultiply_8",
+        "MaterialExpressionVectorParameter_0"
+      ]
+    },
+    {
+      "name": "MaterialExpressionMultiply_8",
+      "type": "MaterialExpressionMultiply",
+      "inputs": [
+        "MaterialExpressionOneMinus_0",
+        "MaterialExpressionTextureSampleParameter2D_2"
+      ]
+    },
+    {
+      "name": "MaterialExpressionOneMinus_0",
+      "type": "MaterialExpressionOneMinus",
+      "inputs": [
+        "MaterialExpressionVertexColor_0"
+      ]
+    },
+    {
+      "name": "MaterialExpressionVertexColor_0",
+      "type": "MaterialExpressionVertexColor",
+      "inputs": []
+    },
+    {
+      "name": "MaterialExpressionTextureSampleParameter2D_2",
+      "type": "MaterialExpressionTextureSampleParameter2D",
+      "inputs": [
+        "MaterialExpressionPanner_2",
+        null
+      ],
+      "parameter_name": "TX_D_01"
+    },
+    {
+      "name": "MaterialExpressionPanner_2",
+      "type": "MaterialExpressionPanner",
+      "inputs": [
+        "MaterialExpressionAdd_1",
+        "MaterialExpressionMultiply_0",
+        null
+      ]
+    },
+    {
+      "name": "MaterialExpressionVectorParameter_0",
+      "type": "MaterialExpressionVectorParameter",
+      "inputs": [],
+      "parameter_name": "Color_Line",
+      "default_value": "<Struct 'LinearColor' (0x000002140FF8F278) {r: 0.000000, g: 100.000000, b: 0.000000, a: 1.000000}>"
+    },
+    {
+      "name": "MaterialExpressionMultiply_4",
+      "type": "MaterialExpressionMultiply",
+      "inputs": [
+        "MaterialExpressionLinearInterpolate_0",
+        "MaterialExpressionAdd_2"
+      ]
+    },
+    {
+      "name": "MaterialExpressionLinearInterpolate_0",
+      "type": "MaterialExpressionLinearInterpolate",
+      "inputs": [
+        "MaterialExpressionVectorParameter_3",
+        "MaterialExpressionParticleColor_0",
+        "MaterialExpressionFloor_1"
+      ]
+    },
+    {
+      "name": "MaterialExpressionVectorParameter_3",
+      "type": "MaterialExpressionVectorParameter",
+      "inputs": [],
+      "parameter_name": "Color_Shield",
+      "default_value": "<Struct 'LinearColor' (0x000002140FF8F9F8) {r: 1.000000, g: 2.000000, b: 20.000000, a: 1.000000}>"
+    },
+    {
+      "name": "MaterialExpressionParticleColor_0",
+      "type": "MaterialExpressionParticleColor",
+      "inputs": []
+    },
+    {
+      "name": "MaterialExpressionFloor_1",
+      "type": "MaterialExpressionFloor",
+      "inputs": [
+        "MaterialExpressionScalarParameter_10"
+      ]
+    },
+    {
+      "name": "MaterialExpressionScalarParameter_10",
+      "type": "MaterialExpressionScalarParameter",
+      "inputs": [],
+      "parameter_name": "Color_Shield_Particle",
+      "default_value": "1.0"
+    },
+    {
+      "name": "MaterialExpressionAdd_2",
+      "type": "MaterialExpressionAdd",
+      "inputs": [
+        "MaterialExpressionTextureSampleParameter2D_2",
+        "MaterialExpressionTextureSampleParameter2D_3"
+      ]
+    },
+    {
+      "name": "MaterialExpressionCustom_0",
+      "type": "MaterialExpressionCustom",
+      "inputs": [
+        "MaterialExpressionScalarParameter_13",
+        "MaterialExpressionScalarParameter_14",
+        "MaterialExpressionScalarParameter_15",
+        "MaterialExpressionScalarParameter_16",
+        "MaterialExpressionLinearInterpolate_1",
+        "MaterialExpressionTextureCoordinate_3",
+        "MaterialExpressionDynamicParameter_1"
+      ],
+      "code": "if(Mode<1.5) return Local; float height=1-saturate(UV.y*.5); float reveal=1-smoothstep(Progress,Progress+.06,height); return reveal*(1-smoothstep(HideStart,1,saturate(Age/max(Duration,.05))));"
+    },
+    {
+      "name": "MaterialExpressionScalarParameter_14",
+      "type": "MaterialExpressionScalarParameter",
+      "inputs": [],
+      "parameter_name": "ShieldAge",
+      "default_value": "0.0"
+    },
+    {
+      "name": "MaterialExpressionScalarParameter_15",
+      "type": "MaterialExpressionScalarParameter",
+      "inputs": [],
+      "parameter_name": "RestoreDuration",
+      "default_value": "1.100000023841858"
+    },
+    {
+      "name": "MaterialExpressionScalarParameter_16",
+      "type": "MaterialExpressionScalarParameter",
+      "inputs": [],
+      "parameter_name": "Restore_HideStart",
+      "default_value": "0.800000011920929"
+    },
+    {
+      "name": "MaterialExpressionLinearInterpolate_1",
+      "type": "MaterialExpressionLinearInterpolate",
+      "inputs": [
+        null,
+        "MaterialExpressionSphereMask_1",
+        "MaterialExpressionScalarParameter_12"
+      ]
+    },
+    {
+      "name": "MaterialExpressionSphereMask_1",
+      "type": "MaterialExpressionSphereMask",
+      "inputs": [
+        "MaterialExpressionWorldPosition_1",
+        "MaterialExpressionComponentMask_3",
+        "MaterialExpressionCustom_2",
+        "MaterialExpressionScalarParameter_11"
+      ]
+    },
+    {
+      "name": "MaterialExpressionWorldPosition_1",
+      "type": "MaterialExpressionWorldPosition",
+      "inputs": []
+    },
+    {
+      "name": "MaterialExpressionCustom_2",
+      "type": "MaterialExpressionCustom",
+      "inputs": [
+        "MaterialExpressionScalarParameter_7",
+        "MaterialExpressionScalarParameter_17"
+      ],
+      "code": "return Patch*max(30,Radius)/130;"
+    },
+    {
+      "name": "MaterialExpressionScalarParameter_7",
+      "type": "MaterialExpressionScalarParameter",
+      "inputs": [],
+      "parameter_name": "Hit_VisibilityRadius",
+      "default_value": "90.0"
+    },
+    {
+      "name": "MaterialExpressionScalarParameter_17",
+      "type": "MaterialExpressionScalarParameter",
+      "inputs": [],
+      "parameter_name": "ShieldRadius",
+      "default_value": "130.0"
+    },
+    {
+      "name": "MaterialExpressionScalarParameter_11",
+      "type": "MaterialExpressionScalarParameter",
+      "inputs": [],
+      "parameter_name": "Hit_VisibilityHardness",
+      "default_value": "0.6499999761581421"
+    },
+    {
+      "name": "MaterialExpressionScalarParameter_12",
+      "type": "MaterialExpressionScalarParameter",
+      "inputs": [],
+      "parameter_name": "Hit_LocalVisibility",
+      "default_value": "0.0"
+    },
+    {
+      "name": "MaterialExpressionDynamicParameter_1",
+      "type": "MaterialExpressionDynamicParameter",
+      "inputs": [],
+      "default_value": "<Struct 'LinearColor' (0x0000021617A285D8) {r: 1.060000, g: 0.000000, b: 0.000000, a: 0.000000}>"
+    }
+  ],
+  "live_mids": [
+    {
+      "name": "/Game/Ter/VFX/Test/UEDPIE_0_Matrix_XI_Demo_P_Baked_VFXTest.Matrix_XI_Demo_P_Baked_VFXTest:PersistentLevel.BP_PlayerCharacter_SchoolGirl_C_0.ShieldVFXComponent.MID_MI_TerShield_2",
+      "vectors": {}
+    }
+  ]
+}

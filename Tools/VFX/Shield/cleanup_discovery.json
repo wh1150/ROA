@@ -1,0 +1,342 @@
+{
+  "assets": {
+    "/Game/Ter/VFX/Combat/Shield/Emitters/NE_TerShieldShell.NE_TerShieldShell": {
+      "class": "NiagaraEmitter",
+      "referencers": [
+        "/Game/Ter/VFX/Combat/Shield/NS_TerShield_NativeHit",
+        "/Game/Ter/VFX/Combat/Shield/NS_TerShield_Reaction"
+      ]
+    },
+    "/Game/Ter/VFX/Combat/Shield/Materials/M_TerShield.M_TerShield": {
+      "class": "Material",
+      "referencers": [
+        "/Game/Ter/VFX/Combat/Shield/Materials/MI_TerShield"
+      ]
+    },
+    "/Game/Ter/VFX/Combat/Shield/Materials/M_TerShield_AuthoredRuntime.M_TerShield_AuthoredRuntime": {
+      "class": "Material",
+      "referencers": [
+        "/Game/Ter/VFX/Combat/Shield/Materials/MI_TerShield_Reference"
+      ]
+    },
+    "/Game/Ter/VFX/Combat/Shield/Materials/M_TerShield_NativeHit.M_TerShield_NativeHit": {
+      "class": "Material",
+      "referencers": [
+        "/Game/Ter/VFX/Combat/Shield/Materials/MI_TerShield_NativeHit"
+      ]
+    },
+    "/Game/Ter/VFX/Combat/Shield/Materials/M_TerShield_Reactive.M_TerShield_Reactive": {
+      "class": "Material",
+      "referencers": []
+    },
+    "/Game/Ter/VFX/Combat/Shield/Materials/M_TerShield_Reference.M_TerShield_Reference": {
+      "class": "Material",
+      "referencers": []
+    },
+    "/Game/Ter/VFX/Combat/Shield/Materials/MI_TerShield.MI_TerShield": {
+      "class": "MaterialInstanceConstant",
+      "referencers": [
+        "/Game/Ter/VFX/Combat/Shield/NS_TerShield_NativeHit"
+      ]
+    },
+    "/Game/Ter/VFX/Combat/Shield/Materials/MI_TerShield_NativeHit.MI_TerShield_NativeHit": {
+      "class": "MaterialInstanceConstant",
+      "referencers": []
+    },
+    "/Game/Ter/VFX/Combat/Shield/Materials/MI_TerShield_Reference.MI_TerShield_Reference": {
+      "class": "MaterialInstanceConstant",
+      "referencers": [
+        "/Game/Ter/VFX/Combat/Shield/NS_TerShield_Reaction"
+      ]
+    },
+    "/Game/Ter/VFX/Combat/Shield/NS_TerShield_NativeHit.NS_TerShield_NativeHit": {
+      "class": "NiagaraSystem",
+      "referencers": []
+    },
+    "/Game/Ter/VFX/Combat/Shield/NS_TerShield_Reaction.NS_TerShield_Reaction": {
+      "class": "NiagaraSystem",
+      "referencers": []
+    },
+    "/Game/Ter/VFX/Combat/Shield/SM_TerShield.SM_TerShield": {
+      "class": "StaticMesh",
+      "referencers": [
+        "/Game/Ter/VFX/Combat/Shield/NS_TerShield_NativeHit"
+      ]
+    },
+    "/Game/Ter/VFX/Combat/Shield/SM_TerShield_Reactive.SM_TerShield_Reactive": {
+      "class": "StaticMesh",
+      "referencers": [
+        "/Game/Ter/VFX/Combat/Shield/NS_TerShield_Reaction"
+      ]
+    },
+    "/Game/Ter/VFX/Combat/Shield/SM_TerShield_ReferencePreview.SM_TerShield_ReferencePreview": {
+      "class": "StaticMesh",
+      "referencers": []
+    }
+  },
+  "materials": {
+    "M_TerShield": {
+      "colors": {
+        "MaterialExpressionVectorParameter_4": {
+          "parameter": "Color_HitLine",
+          "default": "<Struct 'LinearColor' (0x00000292604CD178) {r: 10.000000, g: 0.000000, b: 0.000000, a: 1.000000}>"
+        },
+        "MaterialExpressionVectorParameter_3": {
+          "parameter": "Color_Shield",
+          "default": "<Struct 'LinearColor' (0x00000292604C3278) {r: 1.000000, g: 2.000000, b: 20.000000, a: 1.000000}>"
+        },
+        "MaterialExpressionVectorParameter_2": {
+          "parameter": "Color_Hit",
+          "default": "<Struct 'LinearColor' (0x00000292604C5078) {r: 10.000000, g: 0.000000, b: 0.000000, a: 1.000000}>"
+        },
+        "MaterialExpressionVectorParameter_1": {
+          "parameter": "Color_LineMask",
+          "default": "<Struct 'LinearColor' (0x00000292604C4478) {r: 100.000000, g: 0.000000, b: 92.635391, a: 1.000000}>"
+        },
+        "MaterialExpressionVectorParameter_0": {
+          "parameter": "Color_Line",
+          "default": "<Struct 'LinearColor' (0x00000292604CC9F8) {r: 0.000000, g: 100.000000, b: 0.000000, a: 1.000000}>"
+        }
+      },
+      "color_connections": {
+        "MaterialExpressionMultiply_16": [
+          "MaterialExpressionMultiply_24",
+          "MaterialExpressionVectorParameter_4"
+        ],
+        "MaterialExpressionMultiply_22": [
+          "MaterialExpressionVectorParameter_1",
+          "MaterialExpressionMultiply_12"
+        ],
+        "MaterialExpressionMultiply_23": [
+          "MaterialExpressionVectorParameter_2",
+          "MaterialExpressionMultiply_18"
+        ],
+        "MaterialExpressionMultiply_24": [
+          "MaterialExpressionOneMinus_3",
+          "MaterialExpressionMultiply_18"
+        ]
+      }
+    },
+    "M_TerShield_AuthoredRuntime": {
+      "colors": {
+        "MaterialExpressionVectorParameter_6": {
+          "parameter": "ShieldHitDirection",
+          "default": "<Struct 'LinearColor' (0x000002920688D5F8) {r: 1.000000, g: 0.000000, b: 0.000000, a: 1.000000}>"
+        },
+        "MaterialExpressionVectorParameter_5": {
+          "parameter": "ShieldCenter",
+          "default": "<Struct 'LinearColor' (0x000002920688D478) {r: 0.000000, g: 0.000000, b: 0.000000, a: 1.000000}>"
+        },
+        "MaterialExpressionVectorParameter_4": {
+          "parameter": "Color_HitLine",
+          "default": "<Struct 'LinearColor' (0x000002920688D2F8) {r: 10.000000, g: 0.000000, b: 0.000000, a: 1.000000}>"
+        },
+        "MaterialExpressionVectorParameter_3": {
+          "parameter": "Color_Shield",
+          "default": "<Struct 'LinearColor' (0x000002920688C3F8) {r: 1.000000, g: 2.000000, b: 20.000000, a: 1.000000}>"
+        },
+        "MaterialExpressionVectorParameter_2": {
+          "parameter": "Color_Hit",
+          "default": "<Struct 'LinearColor' (0x000002920688D178) {r: 10.000000, g: 0.000000, b: 0.000000, a: 1.000000}>"
+        },
+        "MaterialExpressionVectorParameter_1": {
+          "parameter": "Color_LineMask",
+          "default": "<Struct 'LinearColor' (0x000002920688CFF8) {r: 100.000000, g: 0.000000, b: 92.635391, a: 1.000000}>"
+        },
+        "MaterialExpressionVectorParameter_0": {
+          "parameter": "Color_Line",
+          "default": "<Struct 'LinearColor' (0x000002920688CE78) {r: 0.000000, g: 100.000000, b: 0.000000, a: 1.000000}>"
+        }
+      },
+      "color_connections": {
+        "MaterialExpressionMultiply_16": [
+          "MaterialExpressionMultiply_24",
+          "MaterialExpressionVectorParameter_4"
+        ],
+        "MaterialExpressionMultiply_22": [
+          "MaterialExpressionVectorParameter_1",
+          "MaterialExpressionMultiply_12"
+        ],
+        "MaterialExpressionMultiply_23": [
+          "MaterialExpressionVectorParameter_2",
+          "MaterialExpressionMultiply_18"
+        ],
+        "MaterialExpressionMultiply_24": [
+          "MaterialExpressionOneMinus_3",
+          "MaterialExpressionMultiply_18"
+        ]
+      }
+    },
+    "M_TerShield_NativeHit": {
+      "colors": {
+        "MaterialExpressionVectorParameter_4": {
+          "parameter": "Color_HitLine",
+          "default": "<Struct 'LinearColor' (0x000002920688BDF8) {r: 10.000000, g: 0.000000, b: 0.000000, a: 1.000000}>"
+        },
+        "MaterialExpressionVectorParameter_3": {
+          "parameter": "Color_Shield",
+          "default": "<Struct 'LinearColor' (0x000002920688BC78) {r: 1.000000, g: 2.000000, b: 20.000000, a: 1.000000}>"
+        },
+        "MaterialExpressionVectorParameter_2": {
+          "parameter": "Color_Hit",
+          "default": "<Struct 'LinearColor' (0x000002920688B978) {r: 10.000000, g: 0.000000, b: 0.000000, a: 1.000000}>"
+        },
+        "MaterialExpressionVectorParameter_1": {
+          "parameter": "Color_LineMask",
+          "default": "<Struct 'LinearColor' (0x000002920688B7F8) {r: 100.000000, g: 0.000000, b: 92.635391, a: 1.000000}>"
+        },
+        "MaterialExpressionVectorParameter_0": {
+          "parameter": "Color_Line",
+          "default": "<Struct 'LinearColor' (0x000002920688B678) {r: 0.000000, g: 100.000000, b: 0.000000, a: 1.000000}>"
+        }
+      },
+      "color_connections": {
+        "MaterialExpressionMultiply_16": [
+          "MaterialExpressionMultiply_24",
+          "MaterialExpressionVectorParameter_4"
+        ],
+        "MaterialExpressionMultiply_22": [
+          "MaterialExpressionVectorParameter_1",
+          "MaterialExpressionMultiply_12"
+        ],
+        "MaterialExpressionMultiply_23": [
+          "MaterialExpressionVectorParameter_2",
+          "MaterialExpressionMultiply_18"
+        ],
+        "MaterialExpressionMultiply_24": [
+          "MaterialExpressionOneMinus_3",
+          "MaterialExpressionMultiply_18"
+        ]
+      }
+    },
+    "MI_TerShield": {
+      "parent": "/Game/Ter/VFX/Combat/Shield/Materials/M_TerShield.M_TerShield",
+      "scalars": {
+        "Fresenel": 1.0,
+        "Fresenel_Brightness": 1.0,
+        "RefractionDepthBias": 0.0
+      },
+      "colors": {
+        "Color_Hit": [
+          5.0,
+          5.0,
+          15.0,
+          1.0
+        ],
+        "Color_HitLine": [
+          2.0,
+          5.0,
+          10.0,
+          1.0
+        ],
+        "Color_Line": [
+          0.0,
+          50.0,
+          200.0,
+          1.0
+        ],
+        "Color_LineMask": [
+          30.0,
+          15.0,
+          60.0,
+          1.0
+        ]
+      }
+    },
+    "MI_TerShield_NativeHit": {
+      "parent": "/Game/Ter/VFX/Combat/Shield/Materials/M_TerShield_NativeHit.M_TerShield_NativeHit",
+      "scalars": {
+        "Fresenel": 1.0,
+        "Fresenel_Brightness": 1.0,
+        "RefractionDepthBias": 0.0,
+        "Hit_Alpha": 0.15000000596046448,
+        "Hit_Time": 0.10000000149011612,
+        "Hit_Radius": 100.0,
+        "Hit_Hardness": 0.0,
+        "Hit_WPO": 25.0,
+        "Color_Shield_Particle": 0.0,
+        "Ref": 0.05000000074505806
+      },
+      "colors": {
+        "Color_Hit": [
+          3.0,
+          0.5,
+          0.4000000059604645,
+          1.0
+        ],
+        "Color_HitLine": [
+          0.019999999552965164,
+          1.5,
+          0.4000000059604645,
+          1.0
+        ],
+        "Color_Line": [
+          0.10000000149011612,
+          1.0,
+          0.5,
+          1.0
+        ],
+        "Color_LineMask": [
+          0.0,
+          0.11999999731779099,
+          0.25,
+          1.0
+        ],
+        "Color_Shield": [
+          0.029999999329447746,
+          0.07999999821186066,
+          0.11999999731779099,
+          1.0
+        ]
+      }
+    },
+    "MI_TerShield_Reference": {
+      "parent": "/Game/Ter/VFX/Combat/Shield/Materials/M_TerShield_AuthoredRuntime.M_TerShield_AuthoredRuntime",
+      "scalars": {
+        "Fresenel": 1.0,
+        "Fresenel_Brightness": 1.0,
+        "RefractionDepthBias": 0.0,
+        "Hit_Alpha": 0.5,
+        "Hit_Radius": 50.0,
+        "Hit_WPO": 10.0,
+        "ShieldAge": 0.20000000298023224,
+        "ShieldMode": 0.0,
+        "Color_Shield_Particle": 0.0,
+        "Ref": 0.05000000074505806,
+        "Hit_Hardness": 0.6499999761581421
+      },
+      "colors": {
+        "Color_Hit": [
+          1.0,
+          0.014999999664723873,
+          0.004999999888241291,
+          1.0
+        ],
+        "Color_HitLine": [
+          0.009999999776482582,
+          4.0,
+          0.6000000238418579,
+          1.0
+        ],
+        "Color_Line": [
+          0.10000000149011612,
+          1.0,
+          0.5,
+          1.0
+        ],
+        "Color_LineMask": [
+          0.0,
+          2.0,
+          4.0,
+          1.0
+        ],
+        "Color_Shield": [
+          0.05000000074505806,
+          0.10000000149011612,
+          0.20000000298023224,
+          1.0
+        ]
+      }
+    }
+  }
+}

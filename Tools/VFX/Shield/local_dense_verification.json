@@ -1,0 +1,16 @@
+{
+  "MI_controls": {
+    "Hit_LocalVisibility": 1.0,
+    "Hit_VisibilityRadius": 75.0,
+    "Hit_VisibilityHardness": 0.6499999761581421
+  },
+  "mesh": "/Game/Ter/VFX/Combat/Shield/SM_TerShield_Dense.SM_TerShield_Dense",
+  "panels": 642,
+  "triangles": 19200,
+  "opposite_hemisphere_samples": 28386,
+  "opposite_hemisphere_visible_samples": 0,
+  "uv_layout": "original UV0 border charts transferred; original face-island compression retained; not spherical UV replacement",
+  "original_mesh_unchanged": true,
+  "shader_nodes_added": 8,
+  "original_internal_nodes_preserved": 98
+}

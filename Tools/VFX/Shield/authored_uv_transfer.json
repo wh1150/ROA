@@ -1,0 +1,10 @@
+{
+  "source": "SM_TerShield UV0",
+  "source_panels": 272,
+  "runtime_panels": 642,
+  "face_to_border_uv_scale": 0.014121953080327623,
+  "source_chart_triangles": 1620,
+  "minimum_sample_barycentric": -0.013353193726999687,
+  "method": "authored outer-border UV chart transferred by radial barycentrics; face islands compressed using measured source ratio",
+  "original_modified": false
+}

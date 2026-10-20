@@ -1,0 +1,15 @@
+{
+  "source_nodes": 98,
+  "changed_connections": [],
+  "outputs": {
+    "<MaterialProperty.MP_EMISSIVE_COLOR: 0>": "MaterialExpressionAdd_11",
+    "<MaterialProperty.MP_OPACITY: 1>": "MaterialExpressionMultiply_7",
+    "<MaterialProperty.MP_WORLD_POSITION_OFFSET: 12>": "MaterialExpressionMultiply_17",
+    "<MaterialProperty.MP_REFRACTION: 19>": "MaterialExpressionClamp_2"
+  },
+  "mesh": "/Game/Ter/VFX/Combat/Shield/SM_TerShield.SM_TerShield",
+  "material": "/Game/Ter/VFX/Combat/Shield/Materials/M_TerShield_NativeHit.M_TerShield_NativeHit",
+  "MPC": "MPC_Shield.ShieldPos",
+  "added_expressions": 0,
+  "only_material_flag_changed": "used_with_niagara_mesh_particles"
+}
