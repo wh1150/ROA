@@ -17,7 +17,7 @@
 
 namespace TerQuickBarComponentPrivate
 {
-	const UTerItemDefinition* LoadItemDefinitionSynchronously(const FPrimaryAssetId& ItemId)
+	const UTerItemDefinition* FindLoadedItemDefinition(const FPrimaryAssetId& ItemId)
 	{
 		if (!ItemId.IsValid())
 		{
@@ -25,7 +25,7 @@ namespace TerQuickBarComponentPrivate
 		}
 
 		const FSoftObjectPath AssetPath = UTerAssetManager::Get().GetPrimaryAssetPath(ItemId);
-		const UTerItemDefinition* Definition = AssetPath.IsValid() ? Cast<UTerItemDefinition>(AssetPath.TryLoad()) : nullptr;
+		const UTerItemDefinition* Definition = AssetPath.IsValid() ? Cast<UTerItemDefinition>(AssetPath.ResolveObject()) : nullptr;
 		return Definition && Definition->GetPrimaryAssetId() == ItemId ? Definition : nullptr;
 	}
 }
@@ -198,6 +198,24 @@ bool UTerQuickBarComponent::CaptureSaveData(FString& OutDataJson, FString& OutEr
 	return FTerSaveSectionSerialization::StructToJson(FTerQuickBarSaveData::StaticStruct(), &SaveData, OutDataJson, OutError);
 }
 
+bool UTerQuickBarComponent::CollectSaveAssets(const FString& DataJson, const bool bResetToDefault,
+	const FTerSaveAssetCollectionContext& Context, FTerSaveAssetRequests& OutRequests, FString& OutError) const
+{
+	if (bResetToDefault) return true;
+	FTerQuickBarSaveData SaveData;
+	FString ParseError;
+	// Prepare retains the existing warning-and-clear policy for malformed or unresolved slots.
+	if (!FTerSaveSectionSerialization::JsonToStruct(DataJson, FTerQuickBarSaveData::StaticStruct(), &SaveData, ParseError)) return true;
+	for (int32 Index = 0; Index < FMath::Min(SaveData.Slots.Num(), NumSlots); ++Index)
+	{
+		const FPrimaryAssetId DefinitionId = FPrimaryAssetId::FromString(SaveData.Slots[Index].PrimaryAssetId);
+		if (!DefinitionId.IsValid()) continue;
+		const FSoftObjectPath Path = UTerAssetManager::Get().GetPrimaryAssetPath(DefinitionId);
+		if (Path.IsValid()) OutRequests.OptionalPaths.AddUnique(Path);
+	}
+	return true;
+}
+
 bool UTerQuickBarComponent::PrepareSaveData(const FString& DataJson, const bool bResetToDefault, FString& OutError)
 {
 	DiscardPreparedSaveData();
@@ -236,7 +254,7 @@ bool UTerQuickBarComponent::PrepareSaveData(const FString& DataJson, const bool 
 			continue;
 		}
 
-		PreparedSlot.Definition = TerQuickBarComponentPrivate::LoadItemDefinitionSynchronously(
+		PreparedSlot.Definition = TerQuickBarComponentPrivate::FindLoadedItemDefinition(
 			FPrimaryAssetId::FromString(SaveSlot.PrimaryAssetId));
 		if (!PreparedSlot.Definition)
 		{

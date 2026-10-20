@@ -133,6 +133,8 @@ private:
 	virtual int32 GetSaveSectionVersion() const override;
 	virtual int32 GetSaveLoadPriority() const override;
 	virtual bool CaptureSaveData(FString& OutDataJson, FString& OutError) const override;
+	virtual bool CollectSaveAssets(const FString& DataJson, bool bResetToDefault,
+		const FTerSaveAssetCollectionContext& Context, FTerSaveAssetRequests& OutRequests, FString& OutError) const override;
 	virtual bool PrepareSaveData(const FString& DataJson, bool bResetToDefault, FString& OutError) override;
 	virtual bool ValidatePreparedSaveData(FString& OutError) const override;
 	virtual void ApplyPreparedSaveData() override;

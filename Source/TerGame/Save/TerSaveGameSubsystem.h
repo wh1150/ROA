@@ -6,8 +6,11 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Containers/Ticker.h"
 #include "LoadingProcessInterface.h"
+#include "Save/TerSaveSectionParticipant.h"
 
 #include "TerSaveGameSubsystem.generated.h"
+
+struct FStreamableHandle;
 
 UENUM(BlueprintType)
 enum class ETerSaveReason : uint8
@@ -46,7 +49,7 @@ public:
 	bool IsRuntimeReady() const;
 
 	/** True while an accepted runtime load is waiting or executing. */
-	bool IsRuntimeLoadPending() const { return bRuntimeLoadPending; }
+	bool IsRuntimeLoadPending() const { return RuntimeLoadPhase != ERuntimeLoadPhase::Idle; }
 
 	/** Returns the last queued-load failure after gameplay travel so the destination menu can present it. */
 	UFUNCTION(BlueprintPure, Category = "Ter|Save")
@@ -124,11 +127,36 @@ private:
 		bool bResetToDefault = false;
 	};
 
+	struct FSaveLoadCandidate
+	{
+		FSaveFileMetadata Metadata;
+		TArray<FPreparedSaveSection> Sections;
+		FTerSaveAssetRequests Assets;
+		TSharedPtr<FStreamableHandle> Handle;
+		bool bFromBackup = false;
+	};
+
+	enum class ERuntimeLoadPhase : uint8
+	{
+		Idle,
+		WaitingForScreen,
+		ReadingCandidate,
+		WaitingForAssets,
+		Applying
+	};
+
 	bool RequestSave(const FPendingSaveRequest& Request);
 	bool RequestRuntimeLoad(const FString& SlotName, FGameplayTag RequestReason);
 	bool TickRuntimeLoad(float DeltaTime);
 	void ClearRuntimeLoad();
 	void CancelRuntimeLoad();
+	void FinishRuntimeLoad();
+	bool FailRuntimeLoadCandidate(const FString& Error, ETerSaveFailureReason FailureReason);
+	bool StartSaveLoadCandidate(const FString& SlotName, bool bFromBackup, FSaveLoadCandidate& Candidate, FString& OutError, ETerSaveFailureReason& OutFailureReason) const;
+	bool PrepareSaveLoadCandidate(const FSaveLoadCandidate& Candidate, FString& OutError) const;
+	void ClearSaveLoadCandidate(FSaveLoadCandidate& Candidate) const;
+	FTerSaveOperationCompletedMessage MakeLoadCompletion(const FString& SlotName, FGameplayTag RequestReason,
+		const FSaveLoadCandidate& Candidate, ETerSaveFailureReason FailureReason, const FString& Error) const;
 	void HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
 	bool RejectLoadBusy(ETerSaveOperation Operation, const FString& SlotName, FGameplayTag RequestReason);
 	bool RequestManualSaveToSlotInternal(int32 SlotIndex, FGameplayTag RequestReason);
@@ -160,8 +188,11 @@ private:
 	bool RejectRuntimeNotReady(ETerSaveOperation Operation, const FString& SlotName, FGameplayTag RequestReason, FGameplayTag SaveDataReason);
 
 	bool bSaveInProgress = false;
-	bool bRuntimeLoadPending = false;
+	ERuntimeLoadPhase RuntimeLoadPhase = ERuntimeLoadPhase::Idle;
+	/** Guards only synchronous collection/apply stacks; never set while waiting for assets. */
 	bool bExecutingRuntimeLoad = false;
+	FSaveLoadCandidate RuntimeLoadCandidate;
+	FString RuntimeLoadPrimaryError;
 	FString RuntimeLoadSlot;
 	FGameplayTag RuntimeLoadReason;
 	TWeakObjectPtr<UObject> RuntimeLoadOwner;

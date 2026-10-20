@@ -20,6 +20,12 @@ class TERGAME_API UTerEquipmentInstance : public UObject
 	GENERATED_BODY()
 
 public:
+	/** Checks registration and residency without loading or logging. Failed calls leave OutAssets empty. */
+	static bool TryResolveLoadedEquippedAssets(
+		const UTerItemDefinition* ItemDefinition,
+		FString& OutError,
+		TArray<TObjectPtr<UObject>>* OutAssets = nullptr);
+
 	static UTerEquipmentInstance* Create(
 		UTerEquipmentManagerComponent* Outer,
 		const UTerEquipmentDefinition* EquipmentDefinition,
@@ -53,11 +59,15 @@ private:
 	UPROPERTY()
 	TObjectPtr<UTerItemInstance> SourceItemInstance;
 
-	/** Hard reference used after the request handle is released; AssetManager keeps the bundle loaded until explicit unload. */
+	/** Hard reference used after the request handle is released. */
 	UPROPERTY()
 	TObjectPtr<const UTerItemDefinition> SourceItemDefinition;
 
 	/** Hard reference used to rebuild presentation independently of the completed request handle. */
 	UPROPERTY()
 	TSubclassOf<ATerPresentationActor> ResolvedPresentationActorClass;
+
+	/** Keeps every resolved Equipped bundle asset resident for this equipment instance's lifetime. */
+	UPROPERTY()
+	TArray<TObjectPtr<UObject>> EquippedAssets;
 };

@@ -4,6 +4,8 @@
 
 #include "Async/Async.h"
 #include "Engine/World.h"
+#include "Engine/StreamableManager.h"
+#include "System/TerAssetManager.h"
 #include "HAL/PlatformTime.h"
 #include "LoadingScreenManager.h"
 #include "Dom/JsonObject.h"
@@ -362,7 +364,7 @@ bool UTerSaveGameSubsystem::LoadSaveForDebug(const FString& SlotName)
 
 bool UTerSaveGameSubsystem::ShouldShowLoadingScreen(FString& OutReason) const
 {
-	if (!bRuntimeLoadPending) return false;
+	if (!IsRuntimeLoadPending()) return false;
 	OutReason = TEXT("Loading runtime save");
 	return true;
 }
@@ -384,10 +386,10 @@ bool UTerSaveGameSubsystem::RejectLoadBusy(const ETerSaveOperation Operation, co
 bool UTerSaveGameSubsystem::RequestRuntimeLoad(const FString& SlotName, const FGameplayTag RequestReason)
 {
 	if (!IsRuntimeReady()) return RejectRuntimeNotReady(ETerSaveOperation::Load, SlotName, RequestReason, FGameplayTag());
-	if (bRuntimeLoadPending) return RejectLoadBusy(ETerSaveOperation::Load, SlotName, RequestReason);
+	if (IsRuntimeLoadPending()) return RejectLoadBusy(ETerSaveOperation::Load, SlotName, RequestReason);
 	// These paths only validate and reject; no file reads or participant work is performed.
 	if (bSaveInProgress || !IsValidSlotName(SlotName)) return LoadSaveInternal(SlotName, RequestReason);
-	bRuntimeLoadPending = true;
+	RuntimeLoadPhase = ERuntimeLoadPhase::WaitingForScreen;
 	RuntimeLoadSlot = SlotName;
 	RuntimeLoadReason = RequestReason;
 	RuntimeLoadOwner = RuntimeOwner;
@@ -412,26 +414,97 @@ bool UTerSaveGameSubsystem::TickRuntimeLoad(float DeltaTime)
 		CancelRuntimeLoad();
 		return false;
 	}
-	const ULoadingScreenManager* Manager = RuntimeLoadingManager.Get();
-	const bool bCanDisplayLoadingScreen = Manager && GetGameInstance()->GetGameViewportClient();
-	if (Manager && Manager->GetLoadingScreenDisplayStatus() && !LoadingScreenObservedFrame.IsSet())
+	if (RuntimeLoadPhase == ERuntimeLoadPhase::WaitingForScreen)
 	{
-		LoadingScreenObservedFrame = GFrameCounter;
+		const ULoadingScreenManager* Manager = RuntimeLoadingManager.Get();
+		const bool bCanDisplayLoadingScreen = Manager && GetGameInstance()->GetGameViewportClient();
+		if (Manager && Manager->GetLoadingScreenDisplayStatus() && !LoadingScreenObservedFrame.IsSet())
+		{
+			LoadingScreenObservedFrame = GFrameCounter;
+		}
+		const bool bScreenReady = LoadingScreenObservedFrame.IsSet() && GFrameCounter > LoadingScreenObservedFrame.GetValue();
+		if (bCanDisplayLoadingScreen && !bScreenReady && FPlatformTime::Seconds() - RuntimeLoadRequestedAt < 2.0) return true;
+		if (bCanDisplayLoadingScreen && !bScreenReady) UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame loading screen did not become ready within 2 seconds; proceeding with runtime load."));
+		RuntimeLoadPhase = ERuntimeLoadPhase::ReadingCandidate;
 	}
-	const bool bScreenReady = LoadingScreenObservedFrame.IsSet() && GFrameCounter > LoadingScreenObservedFrame.GetValue();
-	if (bCanDisplayLoadingScreen && !bScreenReady && FPlatformTime::Seconds() - RuntimeLoadRequestedAt < 2.0) return true;
-	if (bCanDisplayLoadingScreen && !bScreenReady) UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame loading screen did not become ready within 2 seconds; proceeding with runtime load."));
-	bExecutingRuntimeLoad = true;
-	LoadSaveInternal(RuntimeLoadSlot, RuntimeLoadReason);
-	bExecutingRuntimeLoad = false;
-	const TOptional<FTerSaveOperationCompletedMessage> Completion = MoveTemp(RuntimeLoadCompletion);
-	ClearRuntimeLoad();
-	if (Completion.IsSet()) BroadcastSaveOperationCompleted(Completion.GetValue());
+	if (RuntimeLoadPhase == ERuntimeLoadPhase::ReadingCandidate)
+	{
+		FString Error;
+		ETerSaveFailureReason FailureReason = ETerSaveFailureReason::ReadFailed;
+		bool bStarted;
+		{
+			TGuardValue<bool> ExecutingGuard(bExecutingRuntimeLoad, true);
+			bStarted = StartSaveLoadCandidate(RuntimeLoadSlot, RuntimeLoadCandidate.bFromBackup, RuntimeLoadCandidate, Error, FailureReason);
+		}
+		if (!bStarted)
+		{
+			return FailRuntimeLoadCandidate(Error, FailureReason);
+		}
+		RuntimeLoadPhase = ERuntimeLoadPhase::WaitingForAssets;
+		// Always yield after starting a batch, including an already-resident or empty batch.
+		return true;
+	}
+	if (RuntimeLoadPhase == ERuntimeLoadPhase::WaitingForAssets)
+	{
+		if (RuntimeLoadCandidate.Handle.IsValid() && !RuntimeLoadCandidate.Handle->HasLoadCompleted() && !RuntimeLoadCandidate.Handle->WasCanceled()) return true;
+		RuntimeLoadPhase = ERuntimeLoadPhase::Applying;
+		FString Error;
+		bool bPrepared;
+		{
+			TGuardValue<bool> ExecutingGuard(bExecutingRuntimeLoad, true);
+			bPrepared = PrepareSaveLoadCandidate(RuntimeLoadCandidate, Error);
+			if (bPrepared)
+			{
+				ApplyPreparedSaveSections(RuntimeLoadCandidate.Sections);
+				BroadcastSaveOperationCompleted(MakeLoadCompletion(RuntimeLoadSlot, RuntimeLoadReason, RuntimeLoadCandidate, ETerSaveFailureReason::None, FString()));
+			}
+		}
+		if (!bPrepared)
+		{
+			return FailRuntimeLoadCandidate(Error, ETerSaveFailureReason::SectionValidationFailed);
+		}
+	}
+	FinishRuntimeLoad();
 	return false;
+}
+
+bool UTerSaveGameSubsystem::FailRuntimeLoadCandidate(const FString& Error, const ETerSaveFailureReason FailureReason)
+{
+	if (!RuntimeLoadCandidate.bFromBackup)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame primary '%s' failed; trying backup. Primary error: %s"), *RuntimeLoadSlot, *Error);
+		RuntimeLoadPrimaryError = Error;
+		ClearSaveLoadCandidate(RuntimeLoadCandidate);
+		RuntimeLoadCandidate.bFromBackup = true;
+		RuntimeLoadPhase = ERuntimeLoadPhase::ReadingCandidate;
+		return true;
+	}
+	const FString CombinedError = FString::Printf(TEXT("Primary save failed: %s Backup failed: %s"), *RuntimeLoadPrimaryError, *Error);
+	RuntimeLoadCompletion = MakeLoadCompletion(RuntimeLoadSlot, RuntimeLoadReason, RuntimeLoadCandidate, FailureReason, CombinedError);
+	FinishRuntimeLoad();
+	return false;
+}
+
+void UTerSaveGameSubsystem::FinishRuntimeLoad()
+{
+	FTerSaveOperationCompletedMessage Completion = RuntimeLoadCompletion.IsSet()
+		? RuntimeLoadCompletion.GetValue()
+		: MakeLoadCompletion(RuntimeLoadSlot, RuntimeLoadReason, RuntimeLoadCandidate, ETerSaveFailureReason::SectionValidationFailed,
+			TEXT("Accepted runtime load ended without a non-Rejected completion."));
+	if (Completion.Result == ETerSaveOperationResult::Rejected)
+	{
+		Completion.Result = ETerSaveOperationResult::Failed;
+		Completion.FailureReason = ETerSaveFailureReason::SectionValidationFailed;
+		Completion.DiagnosticMessage = TEXT("Accepted runtime load ended with only a rejection.");
+	}
+	ClearRuntimeLoad();
+	BroadcastSaveOperationCompleted(Completion);
 }
 
 void UTerSaveGameSubsystem::ClearRuntimeLoad()
 {
+	ClearSaveLoadCandidate(RuntimeLoadCandidate);
+	RuntimeLoadPrimaryError.Reset();
 	FTSTicker::GetCoreTicker().RemoveTicker(RuntimeLoadTicker);
 	RuntimeLoadTicker.Reset();
 	if (ULoadingScreenManager* Manager = RuntimeLoadingManager.Get())
@@ -442,7 +515,7 @@ void UTerSaveGameSubsystem::ClearRuntimeLoad()
 		Manager->UnregisterLoadingProcessor(Processor);
 	}
 	RuntimeLoadingManager.Reset();
-	bRuntimeLoadPending = false;
+	RuntimeLoadPhase = ERuntimeLoadPhase::Idle;
 	RuntimeLoadSlot.Reset();
 	RuntimeLoadOwner.Reset();
 	RuntimeLoadWorld.Reset();
@@ -452,7 +525,7 @@ void UTerSaveGameSubsystem::ClearRuntimeLoad()
 
 void UTerSaveGameSubsystem::CancelRuntimeLoad()
 {
-	if (!bRuntimeLoadPending || bExecutingRuntimeLoad) return;
+	if (!IsRuntimeLoadPending() || bExecutingRuntimeLoad) return;
 	const FString SlotName = RuntimeLoadSlot;
 	const FGameplayTag Reason = RuntimeLoadReason;
 	ClearRuntimeLoad();
@@ -513,94 +586,154 @@ bool UTerSaveGameSubsystem::LoadSaveInternal(const FString& SlotName, const FGam
 		return false;
 	}
 
-	FString Json;
-	FString Error;
 	FString PrimaryError;
-	TArray<FPreparedSaveSection> PreparedSections;
-	FSaveFileMetadata SaveMetadata;
-	bool bLoadedFromBackup = false;
-	ETerSaveFailureReason FailureReason = ETerSaveFailureReason::ReadFailed;
-	const auto TryPrepareSave = [this](const FString& InJson, FSaveFileMetadata& OutMetadata, TArray<FPreparedSaveSection>& OutSections, FString& OutError, ETerSaveFailureReason& OutFailureReason)
+	for (int32 CandidateIndex = 0; CandidateIndex < 2; ++CandidateIndex)
 	{
-		DiscardPreparedSaveSections(OutSections);
-		OutSections.Reset();
-		if (!ParseSaveJson(InJson, OutMetadata, OutSections, OutError))
+		FSaveLoadCandidate Candidate;
+		FString Error;
+		ETerSaveFailureReason FailureReason = ETerSaveFailureReason::ReadFailed;
+		bool bPrepared = StartSaveLoadCandidate(SlotName, CandidateIndex == 1, Candidate, Error, FailureReason);
+		if (bPrepared)
 		{
-			OutFailureReason = ETerSaveFailureReason::ParseFailed;
-			return false;
+			// BeginRuntime preserves its synchronous return, with one wait per candidate batch.
+			if (Candidate.Handle.IsValid()) Candidate.Handle->WaitUntilComplete();
+			bPrepared = PrepareSaveLoadCandidate(Candidate, Error);
+			if (!bPrepared) FailureReason = ETerSaveFailureReason::SectionValidationFailed;
 		}
-		if (!PrepareAndValidateSaveSections(OutSections, OutError))
+		if (bPrepared)
 		{
-			OutFailureReason = ETerSaveFailureReason::SectionValidationFailed;
-			return false;
+			ApplyPreparedSaveSections(Candidate.Sections);
+			const FTerSaveOperationCompletedMessage Completion = MakeLoadCompletion(SlotName, RequestReason, Candidate, ETerSaveFailureReason::None, FString());
+			ClearSaveLoadCandidate(Candidate);
+			BroadcastSaveOperationCompleted(Completion);
+			return true;
 		}
-		return true;
-	};
-
-	if (!ReadSaveJson(SlotName, Json, PrimaryError) || !TryPrepareSave(Json, SaveMetadata, PreparedSections, PrimaryError, FailureReason))
-	{
-		DiscardPreparedSaveSections(PreparedSections);
-		PreparedSections.Reset();
-		FString BackupJson;
-		FString BackupError;
-		bool bBackupValid = false;
-		FSaveFileMetadata BackupMetadata;
-		if (!IsValidSlotName(SlotName))
+		ClearSaveLoadCandidate(Candidate);
+		if (CandidateIndex == 0)
 		{
-			BackupError = TEXT("Backup was not attempted because the slot name is invalid.");
+			UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame primary '%s' failed; trying backup. Primary error: %s"), *SlotName, *Error);
+			PrimaryError = Error;
 		}
 		else
 		{
-			if (!ReadJsonFile(GetBackupPath(SlotName), BackupJson, BackupError))
-			{
-				FailureReason = ETerSaveFailureReason::ReadFailed;
-			}
-			else
-			{
-				bBackupValid = TryPrepareSave(BackupJson, BackupMetadata, PreparedSections, BackupError, FailureReason);
-			}
+			Error = FString::Printf(TEXT("Primary save failed: %s Backup failed: %s"), *PrimaryError, *Error);
+			BroadcastSaveOperationCompleted(MakeLoadCompletion(SlotName, RequestReason, Candidate, FailureReason, Error));
 		}
-		if (!bBackupValid)
+	}
+	return false;
+}
+
+bool UTerSaveGameSubsystem::StartSaveLoadCandidate(const FString& SlotName, const bool bFromBackup,
+	FSaveLoadCandidate& Candidate, FString& OutError, ETerSaveFailureReason& OutFailureReason) const
+{
+	Candidate.bFromBackup = bFromBackup;
+	FString Json;
+	OutFailureReason = ETerSaveFailureReason::ReadFailed;
+	if (!(bFromBackup ? ReadJsonFile(GetBackupPath(SlotName), Json, OutError) : ReadSaveJson(SlotName, Json, OutError))) return false;
+	OutFailureReason = ETerSaveFailureReason::ParseFailed;
+	if (!ParseSaveJson(Json, Candidate.Metadata, Candidate.Sections, OutError)) return false;
+
+	OutFailureReason = ETerSaveFailureReason::SectionValidationFailed;
+	TArray<FTerSaveSectionDataView> SectionViews;
+	for (const FPreparedSaveSection& Section : Candidate.Sections)
+	{
+		SectionViews.Add({ Section.RegisteredSection.Category, Section.RegisteredSection.Section, &Section.DataJson, Section.bResetToDefault });
+	}
+	const FTerSaveAssetCollectionContext Context { SectionViews };
+	for (const FPreparedSaveSection& Section : Candidate.Sections)
+	{
+		const ITerSaveSectionParticipant* Participant = Cast<ITerSaveSectionParticipant>(Section.RegisteredSection.Participant.Get());
+		if (!Participant)
 		{
-			DiscardPreparedSaveSections(PreparedSections);
-			Error = FString::Printf(TEXT("Primary save failed: %s Backup failed: %s"), *PrimaryError, *BackupError);
-			UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame load failed for '%s': %s"), *SlotName, *Error);
-			FTerSaveOperationCompletedMessage CompletionMessage;
-			CompletionMessage.Operation = ETerSaveOperation::Load;
-			CompletionMessage.Result = ETerSaveOperationResult::Failed;
-			CompletionMessage.SlotName = SlotName;
-			CompletionMessage.SlotIndex = GetManualSlotIndex(SlotName);
-			CompletionMessage.RequestReason = RequestReason;
-			CompletionMessage.FailureReason = FailureReason;
-			CompletionMessage.DiagnosticMessage = Error;
-			BroadcastSaveOperationCompleted(CompletionMessage);
+			OutError = TEXT("A save participant became unavailable before asset collection.");
 			return false;
 		}
-		SaveMetadata = BackupMetadata;
-		bLoadedFromBackup = true;
-		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame primary '%s' was invalid; loaded '%s' instead. Primary error: %s"),
-			*GetSavePath(SlotName), *GetBackupPath(SlotName), *PrimaryError);
+		FString CollectionError;
+		if (!Participant->CollectSaveAssets(Section.DataJson, Section.bResetToDefault, Context, Candidate.Assets, CollectionError))
+		{
+			OutError = FString::Printf(TEXT("Categories.%s.%s asset collection failed: %s"),
+				*Section.RegisteredSection.Category.ToString(), *Section.RegisteredSection.Section.ToString(), *CollectionError);
+			return false;
+		}
 	}
-
-	ApplyPreparedSaveSections(PreparedSections);
-	const FString Message = FString::Printf(
-		TEXT("Loaded '%s'%s synchronously."),
-		*SlotName,
-		bLoadedFromBackup ? TEXT(" from backup") : TEXT(""));
-	UE_LOG(LogTer, Log, TEXT("Ter.SaveGame: %s"), *Message);
-	FTerSaveOperationCompletedMessage CompletionMessage;
-	CompletionMessage.Operation = ETerSaveOperation::Load;
-	CompletionMessage.Result = ETerSaveOperationResult::Success;
-	CompletionMessage.SlotName = SlotName;
-	CompletionMessage.SlotIndex = GetManualSlotIndex(SlotName);
-	CompletionMessage.RequestReason = RequestReason;
-	CompletionMessage.SaveDataReason = SaveMetadata.SaveDataReason;
-	CompletionMessage.SavedAtUtc = SaveMetadata.SavedAtUtc;
-	CompletionMessage.bHasSavedAtUtc = true;
-	CompletionMessage.bLoadedFromBackup = bLoadedFromBackup;
-	CompletionMessage.DiagnosticMessage = Message;
-	BroadcastSaveOperationCompleted(CompletionMessage);
+	TArray<FSoftObjectPath> Paths = Candidate.Assets.RequiredPaths;
+	for (const FSoftObjectPath& Path : Candidate.Assets.OptionalPaths) Paths.AddUnique(Path);
+	if (!Paths.IsEmpty())
+	{
+		Candidate.Handle = UTerAssetManager::GetStreamableManager().RequestAsyncLoad(Paths);
+		if (!Candidate.Handle.IsValid())
+		{
+			OutError = TEXT("The save asset batch could not be requested.");
+			return false;
+		}
+	}
 	return true;
+}
+
+bool UTerSaveGameSubsystem::PrepareSaveLoadCandidate(const FSaveLoadCandidate& Candidate, FString& OutError) const
+{
+	if (Candidate.Handle.IsValid() && (Candidate.Handle->WasCanceled() || !Candidate.Handle->HasLoadCompleted()))
+	{
+		OutError = TEXT("The save asset batch was cancelled or did not complete.");
+		return false;
+	}
+	for (const FSoftObjectPath& Path : Candidate.Assets.RequiredPaths)
+	{
+		if (!Path.ResolveObject())
+		{
+			OutError = FString::Printf(TEXT("Required save asset '%s' failed to load."), *Path.ToString());
+			return false;
+		}
+	}
+	// Weak participants may disappear while the batch is loading. Never enter the checked prepare/apply loops then.
+	for (const FPreparedSaveSection& Section : Candidate.Sections)
+	{
+		if (!Cast<ITerSaveSectionParticipant>(Section.RegisteredSection.Participant.Get()))
+		{
+			OutError = TEXT("A save participant became unavailable while assets were loading.");
+			return false;
+		}
+	}
+	return PrepareAndValidateSaveSections(Candidate.Sections, OutError);
+}
+
+void UTerSaveGameSubsystem::ClearSaveLoadCandidate(FSaveLoadCandidate& Candidate) const
+{
+	DiscardPreparedSaveSections(Candidate.Sections);
+	if (Candidate.Handle.IsValid())
+	{
+		if (!Candidate.Handle->HasLoadCompleted()) Candidate.Handle->CancelHandle();
+		else Candidate.Handle->ReleaseHandle();
+	}
+	Candidate = FSaveLoadCandidate();
+}
+
+FTerSaveOperationCompletedMessage UTerSaveGameSubsystem::MakeLoadCompletion(const FString& SlotName, const FGameplayTag RequestReason,
+	const FSaveLoadCandidate& Candidate, const ETerSaveFailureReason FailureReason, const FString& Error) const
+{
+	const bool bSucceeded = FailureReason == ETerSaveFailureReason::None;
+	FTerSaveOperationCompletedMessage Completion;
+	Completion.Operation = ETerSaveOperation::Load;
+	Completion.Result = bSucceeded ? ETerSaveOperationResult::Success : ETerSaveOperationResult::Failed;
+	Completion.SlotName = SlotName;
+	Completion.SlotIndex = GetManualSlotIndex(SlotName);
+	Completion.RequestReason = RequestReason;
+	Completion.FailureReason = FailureReason;
+	if (bSucceeded)
+	{
+		Completion.SaveDataReason = Candidate.Metadata.SaveDataReason;
+		Completion.SavedAtUtc = Candidate.Metadata.SavedAtUtc;
+		Completion.bHasSavedAtUtc = true;
+		Completion.bLoadedFromBackup = Candidate.bFromBackup;
+		Completion.DiagnosticMessage = FString::Printf(TEXT("Loaded '%s'%s."), *SlotName, Candidate.bFromBackup ? TEXT(" from backup") : TEXT(""));
+		UE_LOG(LogTer, Log, TEXT("Ter.SaveGame: %s"), *Completion.DiagnosticMessage);
+	}
+	else
+	{
+		Completion.DiagnosticMessage = Error;
+		UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame load failed for '%s': %s"), *SlotName, *Error);
+	}
+	return Completion;
 }
 
 bool UTerSaveGameSubsystem::LoadSaveSlot(const int32 SlotIndex)
@@ -683,7 +816,7 @@ bool UTerSaveGameSubsystem::IsSaveInProgress() const
 
 bool UTerSaveGameSubsystem::RequestSave(const FPendingSaveRequest& Request)
 {
-	if (bRuntimeLoadPending) return RejectLoadBusy(ETerSaveOperation::Save, Request.SlotName, Request.RequestReason);
+	if (IsRuntimeLoadPending()) return RejectLoadBusy(ETerSaveOperation::Save, Request.SlotName, Request.RequestReason);
 #if UE_BUILD_SHIPPING
 	if (!IsRuntimeReady())
 	{
@@ -707,7 +840,7 @@ bool UTerSaveGameSubsystem::RequestSave(const FPendingSaveRequest& Request)
 
 bool UTerSaveGameSubsystem::StartSave(const FPendingSaveRequest& Request)
 {
-	if (bRuntimeLoadPending) return RejectLoadBusy(ETerSaveOperation::Save, Request.SlotName, Request.RequestReason);
+	if (IsRuntimeLoadPending()) return RejectLoadBusy(ETerSaveOperation::Save, Request.SlotName, Request.RequestReason);
 #if UE_BUILD_SHIPPING
 	if (!IsRuntimeReady())
 	{
