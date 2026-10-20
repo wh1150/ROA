@@ -30,6 +30,13 @@ public:
 	bool CanEnterGuard() const;
 	bool TryInterruptReactionForGuard();
 
+#if !UE_BUILD_SHIPPING
+	/** Pawn-local debug mode: 0 normal, 1 Health protection, 2 ignore incoming combat hits. */
+	bool SetCheatMode(int32 Mode);
+	int32 GetCheatMode() const { return CheatMode; }
+	bool CheatRequestReaction(ETerCombatReaction Reaction, const FVector& AttackDirection);
+#endif
+
 protected:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType,
 		FActorComponentTickFunction* ThisTickFunction) override;
@@ -72,6 +79,10 @@ protected:
 	float BrokenArmorRecoveryRatio = 0.25f;
 
 private:
+#if !UE_BUILD_SHIPPING
+	int32 CheatMode = 0;
+#endif
+
 	UFUNCTION()
 	void HandleHitReactionSound(ETerCombatReaction Reaction, FVector AttackDirection);
 

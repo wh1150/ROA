@@ -33,12 +33,50 @@ UTerPlayerCombatComponent::UTerPlayerCombatComponent()
 
 void UTerPlayerCombatComponent::UninitializeFromAbilitySystem()
 {
+#if !UE_BUILD_SHIPPING
+	CheatMode = 0;
+#endif
 	CancelDodgeSlowMotion();
 	EndDodgeInvulnerability();
 	ClearArmorRecoveryTimers();
 	bRegenerativeArmorBroken = false;
 	Super::UninitializeFromAbilitySystem();
 }
+
+#if !UE_BUILD_SHIPPING
+bool UTerPlayerCombatComponent::SetCheatMode(const int32 Mode)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !GetInitializedAbilitySystem()
+		|| Mode < 0 || Mode > 2)
+	{
+		return false;
+	}
+	CheatMode = Mode;
+	return true;
+}
+
+bool UTerPlayerCombatComponent::CheatRequestReaction(
+	const ETerCombatReaction Reaction, const FVector& AttackDirection)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !GetInitializedAbilitySystem() || IsDead()
+		|| (Reaction != ETerCombatReaction::PoiseBrokenSmall
+			&& Reaction != ETerCombatReaction::PoiseBrokenMiddle
+			&& Reaction != ETerCombatReaction::PoiseBrokenLarge
+			&& Reaction != ETerCombatReaction::GuardBroken))
+	{
+		return false;
+	}
+
+	const bool bHadSoundBinding = OnReactionRequested.IsAlreadyBound(this, &ThisClass::HandleHitReactionSound);
+	OnReactionRequested.AddUniqueDynamic(this, &ThisClass::HandleHitReactionSound);
+	const bool bRequested = BeginReaction(Reaction, AttackDirection);
+	if (!bHadSoundBinding)
+	{
+		OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleHitReactionSound);
+	}
+	return bRequested;
+}
+#endif
 
 void UTerPlayerCombatComponent::HandleDamageResolved(
 	const FTerGameplayEffectContext& EffectContext,

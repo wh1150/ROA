@@ -315,12 +315,12 @@ UAnimMontage* UTerCombatComponent::ResolveReactionMontage(ETerCombatReaction Rea
 	return OverrideMontage ? OverrideMontage->Get() : Montages ? Montages->Resolve(Character, AttackDirection) : nullptr;
 }
 
-void UTerCombatComponent::BeginReaction(const ETerCombatReaction Reaction, const FVector& AttackDirection, const FTerCombatReactionMontages* OneShotMontages)
+bool UTerCombatComponent::BeginReaction(const ETerCombatReaction Reaction, const FVector& AttackDirection, const FTerCombatReactionMontages* OneShotMontages)
 {
 	UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get();
 	if (!AbilitySystem || bDead || Reaction == ETerCombatReaction::None || Reaction == ETerCombatReaction::Death)
 	{
-		return;
+		return false;
 	}
 
 	const TerCombatComponentPrivate::FReactionRules IncomingRules = TerCombatComponentPrivate::GetReactionRules(Reaction);
@@ -330,7 +330,7 @@ void UTerCombatComponent::BeginReaction(const ETerCombatReaction Reaction, const
 		&& IncomingRules.Priority <= ActivePriority
 		&& !(IncomingRules.Priority == ActivePriority && IncomingRules.bAllowRestart && Reaction == ActiveReaction))
 	{
-		return;
+		return false;
 	}
 	if (ActiveReaction != ETerCombatReaction::None)
 	{
@@ -338,7 +338,7 @@ void UTerCombatComponent::BeginReaction(const ETerCombatReaction Reaction, const
 		// A synchronous finish subscriber may have started another reaction or detached the ASC.
 		if (bDead || ActiveReaction != ETerCombatReaction::None || AbilitySystemComponent.Get() != AbilitySystem)
 		{
-			return;
+			return false;
 		}
 	}
 
@@ -352,7 +352,7 @@ void UTerCombatComponent::BeginReaction(const ETerCombatReaction Reaction, const
 	if (bDead || ActiveReaction != Reaction || ReactionAnimationSerial != BeforeCancelSerial
 		|| AbilitySystemComponent.Get() != AbilitySystem)
 	{
-		return;
+		return false;
 	}
 	if (UTerPoiseComponent* Poise = PoiseComponent.Get())
 	{
@@ -368,6 +368,7 @@ void UTerCombatComponent::BeginReaction(const ETerCombatReaction Reaction, const
 			*GetNameSafe(GetOwner()), *UEnum::GetValueAsString(Reaction));
 		FinishReaction();
 	}
+	return true;
 }
 
 void UTerCombatComponent::EnterDeath(const FVector& AttackDirection)
