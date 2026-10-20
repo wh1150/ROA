@@ -73,6 +73,8 @@ private:
 	TObjectPtr<UTerAttackTraceData> TraceData;
 
 	TArray<FVector> PreviousPoints;
+	TArray<FVector> CurrentPointsBuffer;
+	TArray<FHitResult> SweepHits;
 	TSet<TWeakObjectPtr<AActor>> HitActors;
 	TWeakObjectPtr<UAnimNotifyState> ActiveSource;
 	TWeakObjectPtr<UTerPoiseComponent> ActivePoise;
