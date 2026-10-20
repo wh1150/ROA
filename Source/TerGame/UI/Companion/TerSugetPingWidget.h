@@ -37,5 +37,7 @@ private:
 	TObjectPtr<UMaterialInterface> CommandWheelGradientBlurMaterial;
 
 	TWeakObjectPtr<UTerCameraComponent> GradientBlurCamera;
+	TWeakObjectPtr<UMaterialInterface> AppliedGradientBlurMaterial;
+	bool bHadDynamicPaint = false;
 	void ClearGradientBlur();
 };

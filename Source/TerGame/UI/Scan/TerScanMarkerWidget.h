@@ -51,6 +51,13 @@ protected:
 
 private:
 	void DestroyOutline(FTerScanMarkerEntry& Entry);
+	struct FOutlineStyleState
+	{
+		float Remaining = 0.0f;
+		float LastOpacity = -1.0f;
+	};
+	// Non-owning keys: the last marker releases its style before releasing the MID reference.
+	TMap<UMaterialInstanceDynamic*, FOutlineStyleState> OutlineStyles;
 	UPROPERTY(Transient)
 	TArray<FTerScanMarkerEntry> Markers;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Scan|Presentation", meta=(AllowPrivateAccess="true"))

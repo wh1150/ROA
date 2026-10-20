@@ -9,6 +9,7 @@ class UMaterialInterface;
 class UTexture2D;
 class UTexture;
 class USkeletalMeshComponent;
+class UTerSugetPaintProfileSubsystem;
 
 UCLASS()
 class UTerSugetPaintSaveGame : public USaveGame
@@ -32,21 +33,27 @@ public:
 	void ApplyToMesh(USkeletalMeshComponent* Mesh);
 	UMaterialInterface* GetVisorMaterial(UMaterialInterface* Source) const;
 	void BindVisorMaterial(UMaterialInstanceDynamic* Material);
-	TArray<FColor>& GetVisorPixels() { return VisorPixels; }
+	TArray<FColor>& GetVisorPixels() { MarkPaintEdited(); return VisorPixels; }
 	UTexture* GetVisorTexture() const { return ActiveVisorTexture; }
 	void SetVisorTexture(UTexture* Texture);
 	void UploadPaint();
 	void ClearPaint();
 	bool SavePaint();
-	TArray<FColor>& GetPixels(bool bPositive) { return bPositive ? PositivePixels : NegativePixels; }
+	TArray<FColor>& GetPixels(bool bPositive) { MarkPaintEdited(); return bPositive ? PositivePixels : NegativePixels; }
 	UTexture* GetPaintTexture(bool bPositive) const;
 	void SetPaintTextures(UTexture* Positive, UTexture* Negative);
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	void EnsureTextures();
+	UTerSugetPaintProfileSubsystem* GetProfileSubsystem() const;
+	void HandleProfileReady(const UTerSugetPaintSaveGame* Saved);
+	void MarkPaintEdited() { if (!bUpdatingTextures) bPaintEdited = true; }
+	bool bPaintEdited = false;
+	bool bUpdatingTextures = false;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Suget|Paint", meta=(AllowPrivateAccess="true")) TObjectPtr<UMaterialInterface> PaintMaterial;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Suget|Paint", meta=(AllowPrivateAccess="true")) TObjectPtr<UMaterialInterface> VisorMaterial;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Suget|Paint", meta=(AllowPrivateAccess="true")) TObjectPtr<UMaterialInterface> OriginalVisorMaterial;

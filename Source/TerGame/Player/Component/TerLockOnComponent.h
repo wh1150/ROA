@@ -37,6 +37,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Combat|LockOn")
 	bool StartLockOn();
 
+	/** Acquire an explicitly aimed target using the normal eligibility and acquisition distance. */
+	bool StartLockOnTarget(AActor* Target);
+
 	UFUNCTION(BlueprintCallable, Category="Combat|LockOn")
 	void EndLockOn();
 

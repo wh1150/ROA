@@ -1,17 +1,15 @@
 #include "Suget/Customization/TerSugetPaintComponent.h"
 
 #include "Suget/TerSuget.h"
+#include "Suget/Customization/TerSugetPaintProfileSubsystem.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "TextureResource.h"
-
-namespace
-{
-	const TCHAR* PaintSlot = TEXT("SugetBodyPaint");
-}
 
 UTerSugetPaintComponent::UTerSugetPaintComponent()
 {
@@ -23,24 +21,43 @@ void UTerSugetPaintComponent::BeginPlay()
 	Super::BeginPlay();
 	// A cosmetic belongs to the local profile, independently of gameplay save slots.
 	if (GetNetMode() == NM_DedicatedServer) return;
-	if (UGameplayStatics::DoesSaveGameExist(PaintSlot, 0))
+	if (UTerSugetPaintProfileSubsystem* Profile = GetProfileSubsystem())
 	{
-		const UTerSugetPaintSaveGame* Saved = Cast<UTerSugetPaintSaveGame>(UGameplayStatics::LoadGameFromSlot(PaintSlot, 0));
-		if (Saved && (Saved->Version == 1 || Saved->Version == 2) && Saved->PositivePixels.Num() == TextureSize * TextureSize &&
-			Saved->NegativePixels.Num() == TextureSize * TextureSize)
-		{
-			PositivePixels = Saved->PositivePixels;
-			NegativePixels = Saved->NegativePixels;
-			if (Saved->Version == 2) VisorPixels = Saved->VisorPixels;
-		}
+		if (Profile->IsReady()) HandleProfileReady(Profile->GetProfile());
+		else Profile->OnReady.AddUObject(this, &ThisClass::HandleProfileReady);
 	}
 	EnsureTextures();
 	if (ATerSuget* Suget = Cast<ATerSuget>(GetOwner())) ApplyToMesh(Suget->GetSugetMesh());
 }
 
+UTerSugetPaintProfileSubsystem* UTerSugetPaintComponent::GetProfileSubsystem() const
+{
+	UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
+	return GameInstance ? GameInstance->GetSubsystem<UTerSugetPaintProfileSubsystem>() : nullptr;
+}
+
+void UTerSugetPaintComponent::HandleProfileReady(const UTerSugetPaintSaveGame* Saved)
+{
+	// Do not let a late disk read replace edits made through the public paint APIs.
+	if (!HasBegunPlay() || bPaintEdited || !Saved) return;
+	TGuardValue<bool> Updating(bUpdatingTextures, true);
+	PositivePixels = Saved->PositivePixels;
+	NegativePixels = Saved->NegativePixels;
+	VisorPixels = Saved->VisorPixels;
+	// A cold load updates the existing blank textures; a warm load initializes them once below.
+	if (PositiveTexture) UploadPaint();
+}
+
+void UTerSugetPaintComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UTerSugetPaintProfileSubsystem* Profile = GetProfileSubsystem()) Profile->OnReady.RemoveAll(this);
+	Super::EndPlay(EndPlayReason);
+}
+
 void UTerSugetPaintComponent::EnsureTextures()
 {
 	if (PositiveTexture) return;
+	TGuardValue<bool> Updating(bUpdatingTextures, true);
 	if (PositivePixels.Num() != TextureSize * TextureSize) PositivePixels.Init(FColor(0, 0, 0, 0), TextureSize * TextureSize);
 	if (NegativePixels.Num() != TextureSize * TextureSize) NegativePixels.Init(FColor(0, 0, 0, 0), TextureSize * TextureSize);
 	if (VisorPixels.Num() != TextureSize * TextureSize) VisorPixels.Init(FColor(0, 0, 0, 0), TextureSize * TextureSize);
@@ -59,8 +76,10 @@ void UTerSugetPaintComponent::EnsureTextures()
 
 void UTerSugetPaintComponent::UploadPaint()
 {
+	MarkPaintEdited();
 	if (!PositiveTexture) { EnsureTextures(); return; }
-	// One upload per input event, rather than one render-resource update per brush sample.
+	TGuardValue<bool> Updating(bUpdatingTextures, true);
+	// Initialization and ClearPaint replace all three layers, so retain full uploads.
 	auto Upload = [](UTexture2D* Texture, const TArray<FColor>& Pixels)
 	{
 		const int32 Bytes = Pixels.Num() * sizeof(FColor);
@@ -97,6 +116,7 @@ UTexture* UTerSugetPaintComponent::GetPaintTexture(bool bPositive) const
 
 void UTerSugetPaintComponent::SetPaintTextures(UTexture* Positive, UTexture* Negative)
 {
+	MarkPaintEdited();
 	ActivePositiveTexture = Positive;
 	ActiveNegativeTexture = Negative;
 	PaintInstances.RemoveAll([](const auto& Instance) { return !Instance.IsValid(); });
@@ -135,6 +155,7 @@ void UTerSugetPaintComponent::BindVisorMaterial(UMaterialInstanceDynamic* Materi
 
 void UTerSugetPaintComponent::SetVisorTexture(UTexture* Texture)
 {
+	MarkPaintEdited();
 	ActiveVisorTexture = Texture;
 	VisorInstances.RemoveAll([](const auto& Instance) { return !Instance.IsValid(); });
 	for (const auto& Instance : VisorInstances) Instance->SetTextureParameterValue(TEXT("PaintVisor"), Texture);
@@ -142,6 +163,7 @@ void UTerSugetPaintComponent::SetVisorTexture(UTexture* Texture)
 
 void UTerSugetPaintComponent::ClearPaint()
 {
+	MarkPaintEdited();
 	EnsureTextures();
 	PositivePixels.Init(FColor(0, 0, 0, 0), TextureSize * TextureSize);
 	NegativePixels.Init(FColor(0, 0, 0, 0), TextureSize * TextureSize);
@@ -151,6 +173,8 @@ void UTerSugetPaintComponent::ClearPaint()
 
 bool UTerSugetPaintComponent::SavePaint()
 {
+	UTerSugetPaintProfileSubsystem* Profile = GetProfileSubsystem();
+	if (Profile && !Profile->IsReady()) return false;
 	EnsureTextures();
 	// GPU readback happens only on save, never while dragging the brush.
 	auto ReadPaint = [](UTexture* Texture, TArray<FColor>& Pixels)
@@ -169,5 +193,7 @@ bool UTerSugetPaintComponent::SavePaint()
 	Saved->PositivePixels = PositivePixels;
 	Saved->NegativePixels = NegativePixels;
 	Saved->VisorPixels = VisorPixels;
-	return UGameplayStatics::SaveGameToSlot(Saved, PaintSlot, 0);
+	const bool bSaved = UGameplayStatics::SaveGameToSlot(Saved, UTerSugetPaintProfileSubsystem::GetSlotName(), 0);
+	if (bSaved && Profile) Profile->CacheSavedProfile(Saved);
+	return bSaved;
 }

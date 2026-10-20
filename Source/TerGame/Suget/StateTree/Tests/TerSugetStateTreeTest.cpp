@@ -29,7 +29,64 @@ struct FTerSugetStateTreeTestAccess
 		Suget.GetSugetMesh()->SetSkeletalMeshAsset(Defaults.GetSugetMesh()->GetSkeletalMeshAsset());
 		Suget.GetBehaviorStateTree()->BehaviorDefinition = Defaults.GetBehaviorStateTree()->BehaviorDefinition;
 	}
-	static bool PingRoute(const ATerSuget& Suget, FVector Goal, TArray<FVector>& Route) { return Suget.BuildPingRoute(Goal, Route); }
+	static bool PingRoute(ATerSuget& Suget, FVector Goal, TArray<FVector>& Route,
+		int32 QueryLimit = 64, int32 OperationLimit = 2048, int32* Slices = nullptr)
+	{
+		Route.Reset();
+		FHitResult Hit;
+		if (Suget.IsPingSegmentClear(Suget.GetActorLocation(), Goal, Hit))
+		{
+			Route.Add(Goal);
+			return true;
+		}
+		const ETerSugetPingRouteStatus PreviousStatus = Suget.PingRouteStatus;
+		Suget.BeginPingRouteSearch(Goal, &Hit);
+		int32 Count = 0;
+		// Test-only drain: production advances this same state machine once per actor Tick.
+		while (Suget.PingRouteSearch.IsActive() && Count < 32768)
+		{
+			ATerSuget::FPingRouteBudget Budget;
+			Budget.Queries = QueryLimit;
+			Budget.Operations = OperationLimit;
+			Budget.Deadline = TNumericLimits<double>::Max();
+			Suget.AdvancePingRouteSearch(Budget);
+			if (Budget.Queries < 0 || Budget.Operations < 0 || Suget.PingRouteSearch.Nodes.Num() > 128
+				|| Suget.PingRouteSearch.Edges.Num() > 8128 || Suget.PingRouteSearch.Pass > 8) return false;
+			++Count;
+		}
+		if (Slices) *Slices = Count;
+		const bool bFound = Suget.PingRouteSearch.Phase == ATerSuget::EPingRoutePhase::Done;
+		if (bFound) Route = Suget.PingRouteSearch.BestRoute;
+		Suget.CancelPingRouteSearch();
+		Suget.PingRouteStatus = PreviousStatus;
+		return bFound;
+	}
+	static bool ExpiredPingBudgetYields(ATerSuget& Suget)
+	{
+		const auto Before = Suget.PingRouteSearch.Phase;
+		ATerSuget::FPingRouteBudget Budget;
+		Budget.Deadline = 0.0;
+		Suget.AdvancePingRouteSearch(Budget);
+		return Suget.PingRouteSearch.Phase == Before && Budget.Queries == 64 && Budget.Operations == 2048;
+	}
+	static bool ReachPingValidation(ATerSuget& Suget)
+	{
+		for (int32 Step = 0; Step < 65536 && Suget.PingRouteSearch.IsActive(); ++Step)
+		{
+			if (Suget.PingRouteSearch.Phase == ATerSuget::EPingRoutePhase::Validate) return true;
+			ATerSuget::FPingRouteBudget Budget;
+			Budget.Queries = Budget.Operations = 1;
+			Budget.Deadline = TNumericLimits<double>::Max();
+			Suget.AdvancePingRouteSearch(Budget);
+		}
+		return false;
+	}
+	static bool FinishPendingPingRoute(ATerSuget& Suget)
+	{
+		for (int32 Slice = 0; Slice < 8192 && Suget.GetPingRouteStatus() == ETerSugetPingRouteStatus::Pending; ++Slice)
+			Suget.UpdatePingMovement(1.0f / 60.0f);
+		return Suget.GetPingRouteStatus() == ETerSugetPingRouteStatus::Ready;
+	}
 	static void CheckPingRouteNow(ATerSuget& Suget) { Suget.NextPingRouteCheckAt = 0.0; Suget.UpdatePingMovement(1.0f / 60.0f); }
 	static bool PingUsesFinalWaypoint(const ATerSuget& Suget)
 	{
@@ -233,6 +290,12 @@ bool FTerSugetPingRouteTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Wall blocks the direct flight"), FTerSugetStateTreeTestAccess::PingSegment(*F.Suget, Start, Goal));
 	TestTrue(TEXT("Flight planner finds a route around the wall"), FTerSugetStateTreeTestAccess::PingRoute(*F.Suget, Goal, Route));
 	TestTrue(TEXT("Obstacle route contains a detour"), Route.Num() > 1);
+	const TArray<FVector> BaselineRoute = Route;
+	int32 Slices = 0;
+	TestTrue(TEXT("Single-query slices still find the route"),
+		FTerSugetStateTreeTestAccess::PingRoute(*F.Suget, Goal, Route, 1, 16, &Slices));
+	TestTrue(TEXT("Small budgets force multiple slices without exceeding either budget"), Slices > 1);
+	TestTrue(TEXT("Yielding preserves the route and node ordering"), Route == BaselineRoute);
 	FVector Previous = Start;
 	for (const FVector& Point : Route)
 	{
@@ -298,14 +361,69 @@ bool FTerSugetPingShortRouteTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Wide wall detour stays below 6m instead of exceeding 40m"), Length < 600.0f);
 	TestTrue(TEXT("Nearby route reaches the original goal"), Previous.Equals(Goal));
 	TestTrue(TEXT("Ping accepts the nearby route"), F.Suget->MoveToPing(Goal, FVector::ZeroVector, false));
+	TestTrue(TEXT("Obstructed command starts pending"), F.Suget->GetPingRouteStatus() == ETerSugetPingRouteStatus::Pending);
+	TestTrue(TEXT("Budgeted command eventually has a route"), FTerSugetStateTreeTestAccess::FinishPendingPingRoute(*F.Suget));
 	FTerSugetStateTreeTestAccess::CheckPingRouteNow(*F.Suget);
 	TestFalse(TEXT("Shortcut cannot pass through the wall"), FTerSugetStateTreeTestAccess::PingUsesFinalWaypoint(*F.Suget));
 	Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	FTerSugetStateTreeTestAccess::CheckPingRouteNow(*F.Suget);
-	TestTrue(TEXT("Opening the path skips obsolete waypoints immediately"), FTerSugetStateTreeTestAccess::PingUsesFinalWaypoint(*F.Suget));
+	for (int32 Slice = 0; Slice < 128 && !FTerSugetStateTreeTestAccess::PingUsesFinalWaypoint(*F.Suget); ++Slice)
+		FTerSugetStateTreeTestAccess::CheckPingRouteNow(*F.Suget);
+	TestTrue(TEXT("Opening the path skips obsolete waypoints within budgeted updates"), FTerSugetStateTreeTestAccess::PingUsesFinalWaypoint(*F.Suget));
 	F.Suget->SetActorLocation(Goal);
 	F.Suget->Tick(1.0f / 60.0f);
 	TestFalse(TEXT("Shortcut still stops at the final destination"), F.Suget->GetCompanionMovement()->HasMoveGoal());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerSugetPingPlanningCancelTest, "Ter.Suget.Ping.PendingCancellation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerSugetPingPlanningCancelTest::RunTest(const FString& Parameters)
+{
+	FSugetTreeFixture F;
+	const FVector Start(-500, 0, 200);
+	const FVector Goal(500, 0, 200);
+	F.Suget->SetActorLocation(Start);
+	AActor* Wall = F.World->SpawnActor<AActor>();
+	UBoxComponent* Box = NewObject<UBoxComponent>(Wall);
+	Wall->SetRootComponent(Box);
+	Box->SetBoxExtent(FVector(30, 250, 250));
+	Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Box->SetCollisionResponseToAllChannels(ECR_Block);
+	Box->RegisterComponent();
+	Wall->SetActorLocation(FVector(0, 0, 200));
+	TestTrue(TEXT("Obstructed command is accepted without draining the planner"), F.Suget->MoveToPing(Goal, FVector::ZeroVector, false));
+	TestTrue(TEXT("Accepted command has explicit pending status"), F.Suget->GetPingRouteStatus() == ETerSugetPingRouteStatus::Pending);
+	TestTrue(TEXT("Expired time budget leaves search suspended without queries"), FTerSugetStateTreeTestAccess::ExpiredPingBudgetYields(*F.Suget));
+	TestFalse(TEXT("No movement into an unresolved route"), F.Suget->GetCompanionMovement()->HasMoveGoal());
+	F.Suget->RecallToLeader();
+	TestFalse(TEXT("Recall clears the pending command"), F.Suget->HasPingDestination());
+	TestTrue(TEXT("Recall cancels the search status"), F.Suget->GetPingRouteStatus() == ETerSugetPingRouteStatus::None);
+	F.Suget->Tick(1.0f / 60.0f);
+	TestFalse(TEXT("Canceled search cannot reinstall the ping"), F.Suget->HasPingDestination());
+	F.Suget->MoveToPing(Goal, FVector::ZeroVector, false);
+	const FVector Replacement(-500, 300, 200);
+	TestTrue(TEXT("A direct retarget is accepted immediately"), F.Suget->MoveToPing(Replacement, FVector::ZeroVector, false));
+	TestTrue(TEXT("Direct retarget is ready in the command call"), F.Suget->GetPingRouteStatus() == ETerSugetPingRouteStatus::Ready);
+	for (int32 Frame = 0; Frame < 10; ++Frame) F.Suget->Tick(1.0f / 60.0f);
+	TestTrue(TEXT("Old search cannot replace the new marker"), F.Suget->GetPingLocation().Equals(Replacement));
+	F.Suget->MoveToPing(Goal, FVector::ZeroVector, false);
+	TestTrue(TEXT("Planner yields before live route validation"), FTerSugetStateTreeTestAccess::ReachPingValidation(*F.Suget));
+	AActor* NewObstacle = F.World->SpawnActor<AActor>();
+	UBoxComponent* GoalBox = NewObject<UBoxComponent>(NewObstacle);
+	NewObstacle->SetRootComponent(GoalBox);
+	GoalBox->SetBoxExtent(FVector(100));
+	GoalBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	GoalBox->SetCollisionResponseToAllChannels(ECR_Block);
+	GoalBox->RegisterComponent();
+	NewObstacle->SetActorLocation(Goal);
+	TestFalse(TEXT("A route blocked during planning is not committed"), FTerSugetStateTreeTestAccess::FinishPendingPingRoute(*F.Suget));
+	TestTrue(TEXT("Rejected live validation has explicit failed status"), F.Suget->GetPingRouteStatus() == ETerSugetPingRouteStatus::Failed);
+	TestFalse(TEXT("Failed initial planning leaves no unsafe move goal"), F.Suget->GetCompanionMovement()->HasMoveGoal());
+	GoalBox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	F.Suget->MoveToPing(Goal, FVector::ZeroVector, false);
+	F.Suget->SetCompanionLeader(nullptr);
+	TestFalse(TEXT("Leader change clears a pending command"), F.Suget->HasPingDestination());
+	TestTrue(TEXT("Leader change cancels planning"), F.Suget->GetPingRouteStatus() == ETerSugetPingRouteStatus::None);
 	return true;
 }
 

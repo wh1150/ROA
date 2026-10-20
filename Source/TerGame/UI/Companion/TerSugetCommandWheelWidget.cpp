@@ -5,6 +5,7 @@
 #include "Rendering/DrawElementTypes.h"
 #include "Rendering/SlateRenderer.h"
 #include "Styling/CoreStyle.h"
+#include "Widgets/SWidget.h"
 
 void UTerSugetCommandWheelWidget::NativeOnInitialized()
 {
@@ -12,44 +13,61 @@ void UTerSugetCommandWheelWidget::NativeOnInitialized()
 	SetVisibility(bWheelOpen ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 }
 
+void UTerSugetCommandWheelWidget::InvalidateWheelPaint() const
+{
+	if (!bWheelOpen) return;
+	if (TSharedPtr<SWidget> Widget = GetCachedWidget()) Widget->Invalidate(EInvalidateWidgetReason::Paint);
+}
+
 void UTerSugetCommandWheelWidget::SetLabels(const TArray<FText>& InLabels)
 {
+	const int32 LabelCount = FMath::Max(2, InLabels.Num());
+	bool bSameLabels = WheelLabels.Num() == LabelCount;
+	for (int32 Index = 0; bSameLabels && Index < LabelCount; ++Index)
+	{
+		const FText& Label = InLabels.IsValidIndex(Index) ? InLabels[Index] : FText::GetEmpty();
+		bSameLabels = WheelLabels[Index].IdenticalTo(Label);
+	}
+	if (bSameLabels) return;
 	WheelLabels = InLabels;
 	while (WheelLabels.Num() < 2) WheelLabels.Add(FText::GetEmpty());
 	UpdateSelection();
-	InvalidateLayoutAndVolatility();
+	InvalidateWheelPaint();
 }
 
 void UTerSugetCommandWheelWidget::SetDragOffset(FVector2D InOffset)
 {
+	if (DragOffset == InOffset) return;
 	DragOffset = InOffset;
 	UpdateSelection();
-	InvalidateLayoutAndVolatility();
 }
 
 void UTerSugetCommandWheelWidget::SetWheelOpen(bool bOpen)
 {
-	bWheelOpen = bOpen;
 	if (!bOpen)
 	{
 		DragOffset = FVector2D::ZeroVector;
 		CommandWheelTilt = FVector2D::ZeroVector;
 	}
+	if (bWheelOpen == bOpen) return;
+	bWheelOpen = bOpen;
 	SetVisibility(bOpen ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	UpdateSelection();
-	InvalidateLayoutAndVolatility();
 }
 
 void UTerSugetCommandWheelWidget::SetWheelRenderScale(float InScale)
 {
-	WheelRenderScale = FMath::Max(0.1f, InScale);
-	InvalidateLayoutAndVolatility();
+	const float Scale = FMath::Max(0.1f, InScale);
+	if (WheelRenderScale == Scale) return;
+	WheelRenderScale = Scale;
+	InvalidateWheelPaint();
 }
 
 void UTerSugetCommandWheelWidget::SetCaptionBelowCenter(bool bBelow)
 {
+	if (bCaptionBelowCenter == bBelow) return;
 	bCaptionBelowCenter = bBelow;
-	InvalidateLayoutAndVolatility();
+	InvalidateWheelPaint();
 }
 
 void UTerSugetCommandWheelWidget::ConfirmSelection()
@@ -71,6 +89,7 @@ void UTerSugetCommandWheelWidget::UpdateSelection()
 	if (Selected != LastSelectedIndex)
 	{
 		LastSelectedIndex = Selected;
+		InvalidateWheelPaint();
 		OnSelectionChanged.Broadcast(Selected, WheelLabels.IsValidIndex(Selected) ? WheelLabels[Selected] : FText::GetEmpty());
 	}
 }
@@ -80,9 +99,11 @@ void UTerSugetCommandWheelWidget::NativeTick(const FGeometry& MyGeometry, float 
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	if (!bWheelOpen) return;
 	const double Strength = FMath::Clamp((DragOffset.Size() - SelectionDeadZone) / (90.0 * WheelScale), 0.0, 1.0);
-	CommandWheelTilt = FMath::Vector2DInterpTo(CommandWheelTilt, DragOffset.GetSafeNormal() * Strength, InDeltaTime, 12.0f);
+	const FVector2D Tilt = FMath::Vector2DInterpTo(CommandWheelTilt, DragOffset.GetSafeNormal() * Strength, InDeltaTime, 12.0f);
+	if (CommandWheelTilt == Tilt) return;
+	CommandWheelTilt = Tilt;
 	UpdateSelection();
-	InvalidateLayoutAndVolatility();
+	InvalidateWheelPaint();
 }
 
 int32 UTerSugetCommandWheelWidget::GetSelectedIndex() const
