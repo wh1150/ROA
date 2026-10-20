@@ -9,6 +9,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerAssetManager)
 
 const FName FTerBundles::Equipped(TEXT("Equipped"));
+const FName FTerBundles::Pickup(TEXT("Pickup"));
 
 static FAutoConsoleCommand CVarDumpLoadedAssets(
 	TEXT("Ter.DumpLoadedAssets"),

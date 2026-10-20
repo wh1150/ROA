@@ -11,6 +11,7 @@ namespace TerCameraFramingPrivate
 	constexpr int32 DirectionSamples = 64;
 	constexpr int32 RefinementSteps = 12;
 	constexpr float RotationTolerance = 0.01f;
+	constexpr double FeasibilityAngleSlack = 1.e-4; // Radians; conservatively retain near-boundary pairs.
 }
 
 float FTerCameraFraming::InterpolateCorrection(float Current, float Desired, float DeltaTime, float EntrySpeed, float ReturnSpeed)
@@ -171,9 +172,80 @@ float FTerCameraFraming::SolveDistance(const FRotator& Rotation, float BaseArmLe
 
 bool FTerCameraFraming::CanFrameWithinLimits(float BaseArmLength, float MaxDistance) const
 {
+	using namespace TerCameraFramingPrivate;
 	const float MaxArmLength = BaseArmLength + FMath::Max(0.0f, MaxDistance);
-	const FVector2D BaseCorrection = SolveRotation(BaseArmLength);
-	if (GetOverflow(GetRotation(BaseCorrection), MaxArmLength) <= 0.0f) { return true; }
-	// A different rotation can become feasible only after backing away.
-	return GetOverflow(GetRotation(SolveRotation(MaxArmLength)), MaxArmLength) <= 0.0f;
+
+	// Every orbiting camera position lies inside this pivot-centered ball.
+	const double Radius = FMath::Max(0.0f, MaxArmLength) + Offset.Size();
+	const float SafeX = 1.0f - 2.0f * FMath::Clamp(SafeAreaMargin.X, 0.0, 0.45);
+	const float SafeY = 1.0f - 2.0f * FMath::Clamp(SafeAreaMargin.Y, 0.0, 0.45);
+	const double HalfWidth = SafeX * TanHalfFOV.X;
+	const double HalfHeight = SafeY * TanHalfFOV.Y;
+	const double MaxAngle = 2.0 * FMath::Atan(FMath::Sqrt(HalfWidth * HalfWidth + HalfHeight * HalfHeight));
+	for (int32 A = 0; A < Points.Num(); ++A)
+	{
+		const FVector ToA = Points[A] - PivotLocation;
+		const double DistanceA = ToA.Size();
+		if (DistanceA <= Radius) { continue; }
+		for (int32 B = A + 1; B < Points.Num(); ++B)
+		{
+			const FVector ToB = Points[B] - PivotLocation;
+			const double DistanceB = ToB.Size();
+			if (DistanceB <= Radius) { continue; }
+			const double PivotAngle = FMath::Acos(FMath::Clamp(FVector::DotProduct(ToA / DistanceA, ToB / DistanceB), -1.0, 1.0));
+			const double MinAngle = PivotAngle - FMath::Asin(FMath::Clamp(Radius / DistanceA, 0.0, 1.0))
+				- FMath::Asin(FMath::Clamp(Radius / DistanceB, 0.0, 1.0));
+			if (MinAngle > MaxAngle + FeasibilityAngleSlack) { return false; }
+		}
+	}
+
+	FVector2D Best = FVector2D::ZeroVector;
+	float BestOverflow = GetOverflow(BaseRotation, MaxArmLength);
+	if (BestOverflow <= 0.0f) { return true; }
+	if (RotationLimit <= 0.0f) { return false; }
+
+	// Match SolveRotation's candidates and best-overflow tie break, but stop at any safe sample.
+	auto Consider = [&](FVector2D Candidate)
+	{
+		const double Magnitude = Candidate.Size();
+		if (Magnitude > RotationLimit)
+		{
+			Candidate *= RotationLimit / Magnitude;
+		}
+		Candidate.Y = FMath::Clamp(static_cast<float>(Candidate.Y), ViewPitchMin - BaseRotation.Pitch,
+			ViewPitchMax - BaseRotation.Pitch);
+		const float Overflow = GetOverflow(GetRotation(Candidate), MaxArmLength);
+		if (Overflow < BestOverflow || (Overflow == BestOverflow && Candidate.SizeSquared() < Best.SizeSquared()))
+		{
+			Best = Candidate;
+			BestOverflow = Overflow;
+		}
+		return Overflow <= 0.0f;
+	};
+	for (int32 Direction = 0; Direction < DirectionSamples; ++Direction)
+	{
+		const float Angle = 2.0f * UE_PI * Direction / DirectionSamples;
+		const FVector2D Ray(FMath::Cos(Angle), FMath::Sin(Angle));
+		for (int32 Sample = 1; Sample <= RotationSamples; ++Sample)
+		{
+			const float High = RotationLimit * Sample / RotationSamples;
+			// SolveRotation bisects only after this succeeds; feasibility is already established.
+			if (Consider(Ray * High)) { return true; }
+		}
+	}
+	// No safe coarse sample: retain the same local search for narrow feasible regions.
+	float StepSize = RotationLimit / RotationSamples;
+	for (int32 Step = 0; Step < RefinementSteps; ++Step)
+	{
+		const FVector2D Center = Best;
+		for (int32 X = -1; X <= 1; ++X)
+		{
+			for (int32 Y = -1; Y <= 1; ++Y)
+			{
+				if (Consider(Center + FVector2D(X, Y) * StepSize)) { return true; }
+			}
+		}
+		StepSize *= 0.5f;
+	}
+	return false;
 }

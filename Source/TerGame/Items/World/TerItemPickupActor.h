@@ -7,6 +7,7 @@
 class UNiagaraComponent;
 class UStaticMeshComponent;
 class UTerItemDefinition;
+struct FStreamableHandle;
 
 /** Generic level-placed or runtime-spawned item pickup. */
 UCLASS(Blueprintable)
@@ -45,7 +46,11 @@ protected:
 
 private:
 	void ApplyDefinitionPresentation();
+	void ApplyWorldMesh();
 	void SyncDefinitionText();
+
+	/** Pending game-world load of a WorldMesh that was not preloaded. */
+	TSharedPtr<FStreamableHandle> WorldMeshLoadHandle;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Items|Pickup", meta=(ExposeOnSpawn="true", AllowPrivateAccess="true"))
 	TObjectPtr<UTerItemDefinition> ItemDefinition;
