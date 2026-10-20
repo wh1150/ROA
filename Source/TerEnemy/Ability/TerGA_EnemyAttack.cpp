@@ -5,6 +5,7 @@
 #include "AI/Combat/TerAIAttackTraceComponent.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Combat/Data/TerCombatReactionTypes.h"
 #include "Controller/TerWalkerAIController.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -27,12 +28,15 @@ bool UTerGA_EnemyAttack::EndComboAttack()
 	return true;
 }
 
-void UTerGA_EnemyAttack::SetAttackDamage(float InWeakDamage, float InWeakPoiseDamage, float InStrongDamage, float InStrongPoiseDamage)
+void UTerGA_EnemyAttack::SetAttackDamage(float InWeakDamage, float InWeakPoiseDamage, float InStrongDamage, float InStrongPoiseDamage,
+	FGameplayTag InWeakReactionStage, FGameplayTag InStrongReactionStage)
 {
 	WeakDamage = InWeakDamage;
 	WeakPoiseDamage = InWeakPoiseDamage;
 	StrongDamage = InStrongDamage;
 	StrongPoiseDamage = InStrongPoiseDamage;
+	WeakReactionStage = InWeakReactionStage;
+	StrongReactionStage = InStrongReactionStage;
 }
 
 void UTerGA_EnemyAttack::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
@@ -80,8 +84,8 @@ void UTerGA_EnemyAttack::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 
 void UTerGA_EnemyAttack::HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded, FGameplayTag ReactionStageOverride)
 {
-	(void)ReactionStageOverride; // R4b supplies Walker attack stages.
 	ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetAvatarActorFromActorInfo());
+	if (!IsValid(Enemy) || !IsValid(Hit.GetActor())) return;
 
 	FTerCombatHitDispatchParams Params;
 	Params.SourceAbilitySystem = GetAbilitySystemComponentFromActorInfo();
@@ -95,11 +99,13 @@ void UTerGA_EnemyAttack::HandleAttackTraceHit(const FHitResult& Hit, FName HitId
 	{
 		Params.FixedDamage = StrongDamage;
 		Params.PoiseDamage = StrongPoiseDamage;
+		Params.ReactionStage = TerCombatReactionStages::ResolveOverride(ReactionStageOverride, StrongReactionStage);
 	}
 	else
 	{
 		Params.FixedDamage = WeakDamage;
 		Params.PoiseDamage = WeakPoiseDamage;
+		Params.ReactionStage = TerCombatReactionStages::ResolveOverride(ReactionStageOverride, WeakReactionStage);
 	}
 	FTerCombatHitDispatcher::Dispatch(Params);
 }

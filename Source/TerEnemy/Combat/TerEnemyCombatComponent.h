@@ -14,10 +14,12 @@ public:
 
 protected:
 
-	virtual FTerCombatReactionResult ResolveHitReaction(const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution) const;
 	virtual UAnimMontage* ResolveReactionMontage(const FTerCombatReactionResult& Result, const FVector& AttackDirection) const;
 	
 private:
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Combat|Reaction", meta=(Categories="Ter.Combat.Reaction"))
+	TMap<FGameplayTag, FTerCombatReactionMontages> DrawnFalseReactionStageMontages;
+
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Combat|Reaction")
 	TMap<ETerCombatReaction, FTerCombatReactionMontages> DrawnFalseReactionMontageMap;
 };

@@ -38,8 +38,6 @@ namespace TerCombatComponentPrivate
 			const FTerCombatReactionStageDefinition* Definition = TerCombatReactionStages::FindDefinition(Result.ReactionStage);
 			return Definition && Definition->Order > 0 ? FReactionRules{ 1, Definition->Order, false } : FReactionRules{ -1, 0, false };
 		}
-		case ETerCombatReaction::HitWeak:
-		case ETerCombatReaction::HitStrong: return { 1, 1, false };
 		case ETerCombatReaction::GuardHit:
 		case ETerCombatReaction::PerfectGuard: return { 0, 0, false };
 		default: return { -1, 0, false };

@@ -6,6 +6,7 @@
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Character/TerWalkerCharacter.h"
+#include "Combat/TerEnemyCombatComponent.h"
 
 FSwordWalkerIdleTask::FSwordWalkerIdleTask()
 {
@@ -174,14 +175,27 @@ EStateTreeRunStatus FSwordWalkerDecideApproachOrStrafeTask::EnterState(FStateTre
 
 FSwordWalkerHitReactingTask::FSwordWalkerHitReactingTask()
 {
-	bShouldCallTick = false;
+	bShouldCallTick = true;
 	bShouldCallTickOnlyOnEvents = false;
 }
 
 EStateTreeRunStatus FSwordWalkerHitReactingTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
-	// 피격 반응이 끝날 때까지 기다리기만 함.
-	return EStateTreeRunStatus::Running;
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
+	if (!IsValid(Data.AIController)) return EStateTreeRunStatus::Failed;
+
+	Data.Enemy = Cast<ATerWalkerCharacter>(Data.AIController->ControlledEnemy);
+	return Tick(Context, 0.0f);
+}
+
+EStateTreeRunStatus FSwordWalkerHitReactingTask::Tick(FStateTreeExecutionContext& Context, float DeltaTime) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	if (!IsValid(Context.GetOwner()) || !IsValid(Data.AIController)
+		|| !IsValid(Data.Enemy) || !IsValid(Data.Enemy->CombatComponent)) return EStateTreeRunStatus::Failed;
+
+	return Data.Enemy->CombatComponent->IsReacting() ? EStateTreeRunStatus::Running : EStateTreeRunStatus::Succeeded;
 }
 
 EStateTreeRunStatus FSwordWalkerSheatheTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const

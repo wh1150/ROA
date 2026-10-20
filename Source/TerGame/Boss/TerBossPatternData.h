@@ -29,7 +29,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat", meta=(ClampMin="0"))
 	float PoiseDamage = 0.0f;
 
-	/** Default stage for melee contacts and MissileBurst missiles; melee trace profiles may override it. Unspecified = Light. */
+	/** Default stage for melee contacts and MissileBurst missiles; AI Attack Trace Notify intervals may override it. Unspecified = Light. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Reaction", meta=(Categories="Ter.Combat.Reaction"))
 	FGameplayTag ReactionStage;
 

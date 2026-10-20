@@ -26,9 +26,7 @@ enum class ETerCombatReaction : uint8
 	Death = 4,
 	GuardHit = 5,
 	PerfectGuard = 6,
-	/** Walker compatibility until R4b. Assets serialize enum names; removed PoiseBroken* keys require reauthoring. */
-	HitWeak = 9,
-	HitStrong = 10,
+	// Assets serialize enum names; removed legacy reaction keys require reauthoring.
 };
 
 USTRUCT(BlueprintType)

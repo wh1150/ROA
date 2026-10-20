@@ -2,7 +2,6 @@
 
 #include "Character/TerCharacter.h"
 #include "Character/TerWalkerCharacter.h"
-#include "Player/Combat/Data/TerAttackTypes.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 #include "Common/TerWalkerSquadSubsystem.h"
@@ -24,27 +23,16 @@ void UTerEnemyCombatComponent::HandleDamageResolved(const FTerGameplayEffectCont
 	Super::HandleDamageResolved(EffectContext, CombatHitData, Resolution);
 }
 
-// 플레이어의 약/강 공격에 따른 리액션 선택.
-FTerCombatReactionResult UTerEnemyCombatComponent::ResolveHitReaction(const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution) const
-{
-	const ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetOwner());
-	if (!Enemy) return ETerCombatReaction::None;
-	
-	// 적이 강공격 중 Poise가 있으면 공격을 계속한다.
-	//if (Enemy->IsStrongAttackActive() && !Resolution.bPoiseBroken) return ETerCombatReaction::None;
-
-	return CombatHitData.AttackType == ETerAttackType::Weak ? ETerCombatReaction::HitWeak : ETerCombatReaction::HitStrong;
-}
-
 // Enemy 무기 든 상태 / 들지 않은 상태
 UAnimMontage* UTerEnemyCombatComponent::ResolveReactionMontage(const FTerCombatReactionResult& Result, const FVector& AttackDirection) const
 {
-	ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetOwner());
-	const FTerCombatReactionMontages* Montages = ReactionMontages.Find(Result.Reaction);
-	if (!Enemy->bDrawn)
+	const ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetOwner());
+	if (!IsValid(Enemy)) return nullptr;
+	if (Enemy->bDrawn) return Super::ResolveReactionMontage(Result, AttackDirection);
+	if (Result.Reaction == ETerCombatReaction::PoiseBroken)
 	{
-		Montages = DrawnFalseReactionMontageMap.Find(Result.Reaction);
+		return ResolveStageReactionMontage(DrawnFalseReactionStageMontages, Result.ReactionStage, AttackDirection);
 	}
-	
-	return Montages->Resolve(Enemy, AttackDirection);
+	const FTerCombatReactionMontages* Montages = DrawnFalseReactionMontageMap.Find(Result.Reaction);
+	return Montages ? Montages->Resolve(Enemy, AttackDirection) : nullptr;
 }

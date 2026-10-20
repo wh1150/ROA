@@ -13,7 +13,8 @@ class TERENEMY_API UTerGA_EnemyAttack : public UTerGameplayAbility {
 public:
 	UTerGA_EnemyAttack();
 	bool EndComboAttack();
-	void SetAttackDamage(float InWeakDamage, float InWeakPoiseDamage, float InStrongDamage, float InStrongPoiseDamage);
+	void SetAttackDamage(float InWeakDamage, float InWeakPoiseDamage, float InStrongDamage, float InStrongPoiseDamage,
+		FGameplayTag InWeakReactionStage, FGameplayTag InStrongReactionStage);
 	
 protected:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
@@ -37,4 +38,6 @@ private:
 	float WeakPoiseDamage = 0.f;
 	float StrongDamage = 0.f;
 	float StrongPoiseDamage = 0.f;
+	FGameplayTag WeakReactionStage;
+	FGameplayTag StrongReactionStage;
 };
