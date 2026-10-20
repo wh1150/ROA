@@ -12,27 +12,52 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerArmorShieldTest, "Ter.UI.TargetInfo.ArmorSh
 
 bool FTerArmorShieldTest::RunTest(const FString& Parameters)
 {
+    // R1(D4, D12): 엔트리 게이지 값만 제공하고 쉴드 아이콘 호환 목록은 비워 둔다.
     FBossArmorEntryState State;
     State.EntryId = TEXT("Head");
     State.DisplayName = FText::FromString(TEXT("Head"));
-    State.SpecialArmor = 1;
-    State.WeakArmor = 2;
+    State.CurrentArmor = 30.0f;
+    State.MaxArmor = 60.0f;
 
     UTerArmorInfoViewModel* Model = NewObject<UTerArmorInfoViewModel>();
     Model->Initialize(nullptr, State);
-    if (!TestEqual(TEXT("Icons follow entry counts"), Model->Shields.Num(), 3))
-    {
-        return false;
-    }
-    TestTrue(TEXT("Skill icon comes first"), Model->Shields[0]->ArmorType == ETerArmorShieldType::SkillShield);
-    TestTrue(TEXT("Shield colors are assigned"), Model->Shields[0]->ShieldColor != FLinearColor::White);
+    TestEqual(TEXT("Current gauge"), Model->CurrentArmor, 30.0f);
+    TestEqual(TEXT("Max gauge"), Model->MaxArmor, 60.0f);
+    TestEqual(TEXT("Ratio"), Model->Ratio, 0.5f);
+    TestFalse(TEXT("Partial gauge is not depleted"), Model->bDepleted);
+    TestEqual(TEXT("No compatibility icons are generated"), Model->Shields.Num(), 0);
 
-    // 깨진 아이콘만 디졸브가 끝나면 제거된다.
-    Model->Shields[1]->BreakShield();
-    Model->AdvanceDissolve(0.5f, 1.0f);
-    TestEqual(TEXT("Half dissolve keeps the icon"), Model->Shields.Num(), 3);
-    Model->AdvanceDissolve(0.5f, 1.0f);
-    TestEqual(TEXT("Finished dissolve removes the icon"), Model->Shields.Num(), 2);
+    int32 RatioNotifications = 0;
+    Model->AddFieldValueChangedDelegate(UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::Ratio,
+        INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateLambda(
+            [&RatioNotifications](UObject*, UE::FieldNotification::FFieldId) { ++RatioNotifications; }));
+    Model->SetArmorData(State);
+    TestEqual(TEXT("Same state does not notify"), RatioNotifications, 0);
+
+    // 범위 밖 값은 클램프, 최대 0은 비율 0·파괴.
+    State.CurrentArmor = 90.0f;
+    Model->SetArmorData(State);
+    TestEqual(TEXT("Current clamps to max"), Model->CurrentArmor, 60.0f);
+    TestEqual(TEXT("Clamped ratio is one"), Model->Ratio, 1.0f);
+    State.CurrentArmor = -5.0f;
+    Model->SetArmorData(State);
+    TestEqual(TEXT("Negative current clamps to zero"), Model->CurrentArmor, 0.0f);
+    TestTrue(TEXT("Zero gauge is depleted"), Model->bDepleted);
+    State.CurrentArmor = 0.0f;
+    State.MaxArmor = 0.0f;
+    Model->SetArmorData(State);
+    TestEqual(TEXT("Zero max gives zero ratio"), Model->Ratio, 0.0f);
+    State.CurrentArmor = std::numeric_limits<float>::quiet_NaN();
+    State.MaxArmor = 10.0f;
+    Model->SetArmorData(State);
+    TestEqual(TEXT("Non-finite current becomes zero"), Model->CurrentArmor, 0.0f);
+
+    // 위젯이 남은 호환 목록을 넣어 둬도 다음 갱신에서 비워진다.
+    Model->Shields.Add(NewObject<UTerArmorShieldViewModel>(Model));
+    State.CurrentArmor = 5.0f;
+    Model->SetArmorData(State);
+    TestEqual(TEXT("Stale compatibility icons are cleared"), Model->Shields.Num(), 0);
+    Model->AdvanceDissolve(1.0f, 1.0f);
 
     FVector Min, Max;
     TestFalse(TEXT("Bounds without a target view model fail safely"), Model->GetWorldBounds(Min, Max));
@@ -48,7 +73,8 @@ bool FTerArmorSignalLossTest::RunTest(const FString& Parameters)
     FBossArmorEntryState State;
     State.EntryId = TEXT("TEST_Arm");
     State.DisplayName = FText::FromString(TEXT("TEST Arm"));
-    State.WeakArmor = 2;
+    State.CurrentArmor = 20.0f;
+    State.MaxArmor = 20.0f;
     UTerArmorInfoViewModel* Model = NewObject<UTerArmorInfoViewModel>();
     Model->Initialize(nullptr, State);
     UTerArmorInfoWidget* Armor = NewObject<UTerArmorInfoWidget>();
@@ -69,13 +95,12 @@ bool FTerArmorSignalLossTest::RunTest(const FString& Parameters)
     UUserWidget* Root = NewObject<UTerHUDSurfaceWidget>();
     Armor->SetHUDRoot(Root);
 
-    State.WeakArmor = 1;
+    State.CurrentArmor = 10.0f;
     Model->SetArmorData(State);
     TestFalse(TEXT("One remaining shield does not lose signal"), Armor->UpdateSignalLoss(0.0f));
-    State.WeakArmor = 0;
+    State.CurrentArmor = 0.0f;
     Model->SetArmorData(State);
-    TestTrue(TEXT("Depletion ignores broken icons still dissolving"), Model->bDepleted);
-    TestEqual(TEXT("Broken visuals can remain during signal loss"), Model->Shields.Num(), 2);
+    TestTrue(TEXT("Empty gauge is depleted"), Model->bDepleted);
     TestTrue(TEXT("Signal loss replaces normal armor updates"), Armor->UpdateSignalLoss(0.0f));
     TestTrue(TEXT("Signal loss starts red during decryption"),
         Name->GetColorAndOpacity() == FSlateColor(FLinearColor::Red));
@@ -104,7 +129,7 @@ bool FTerArmorSignalLossTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Parent show requests cannot revive depleted armor"),
         Armor->GetVisibility() == ESlateVisibility::Collapsed);
 
-    State.WeakArmor = 1;
+    State.CurrentArmor = 10.0f;
     Model->SetArmorData(State);
     TestFalse(TEXT("Regenerated armor returns to its normal update path"),
         Armor->UpdateSignalLoss(0.0f));
@@ -115,7 +140,7 @@ bool FTerArmorSignalLossTest::RunTest(const FString& Parameters)
         Armor->TextLines.Last().FinalText.EqualTo(State.DisplayName));
 
     UTerArmorInfoViewModel* Empty = NewObject<UTerArmorInfoViewModel>();
-    State.WeakArmor = 0;
+    State.CurrentArmor = 0.0f;
     Empty->Initialize(nullptr, State);
     Armor->SetArmorViewModel(Empty);
     Armor->UpdateSignalLoss(0.0f);

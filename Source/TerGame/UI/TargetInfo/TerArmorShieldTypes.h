@@ -4,7 +4,7 @@
 #include "TerArmorShieldTypes.generated.h"
 
 // ---------------- Armor 쉴드 데이터 ----------------
-UENUM(BlueprintType)
+UENUM(BlueprintType, meta=(Deprecated, DeprecationMessage="Compatibility only; armor uses a float gauge."))
 enum class ETerArmorShieldType : uint8
 {
     WeakShield,

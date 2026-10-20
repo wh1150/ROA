@@ -6,63 +6,100 @@
 #include "GameFramework/Character.h"
 #include "TerLogChannels.h"
 
+#if !UE_BUILD_SHIPPING && WITH_EDITORONLY_DATA
+#include "DrawDebugHelpers.h"
+#endif
+
 #if WITH_EDITOR
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/SCS_Node.h"
 #include "Engine/SimpleConstructionScript.h"
+#include "UObject/UnrealType.h"
 #endif
-
-namespace TerBossArmorComponentPrivate
-{
-	int32 GetDefinedArmor(const FBossArmorEntryDefinition& Definition, const EBossArmorType ArmorType)
-	{
-		switch (ArmorType)
-		{
-		case EBossArmorType::Weak:
-			return FMath::Max(0, Definition.WeakArmor);
-		case EBossArmorType::Strong:
-			return FMath::Max(0, Definition.StrongArmor);
-		case EBossArmorType::Special:
-			return FMath::Max(0, Definition.SpecialArmor);
-		default:
-			return 0;
-		}
-	}
-}
 
 UBossArmorComponent::UBossArmorComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
+#if !UE_BUILD_SHIPPING && WITH_EDITORONLY_DATA
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
+#endif
 }
 
 void UBossArmorComponent::BeginPlay()
 {
 	Super::BeginPlay();
 	InitializeArmorEntries();
+#if !UE_BUILD_SHIPPING && WITH_EDITORONLY_DATA
+	SetComponentTickEnabled(bShowArmorDebugText);
+#endif
 }
+
+#if !UE_BUILD_SHIPPING && WITH_EDITORONLY_DATA
+void UBossArmorComponent::TickComponent(float DeltaTime, ELevelTick TickType,
+	FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	AActor* Owner = GetOwner();
+	if (!bShowArmorDebugText || !Owner)
+	{
+		return;
+	}
+
+	FString Text = Owner->GetName() + TEXT(" | Armor\n");
+	for (int32 EntryIndex = 0; EntryIndex < ArmorEntries.Num(); ++EntryIndex)
+	{
+		const FBossArmorEntryState State = MakeEntryState(EntryIndex);
+		Text += FString::Printf(TEXT("%s: %.6g / %.6g%s\n"),
+			*ArmorEntries[EntryIndex].EntryId.ToString(), State.CurrentArmor, State.MaxArmor,
+			State.bValid ? TEXT("") : TEXT(" [INVALID]"));
+	}
+	FVector Origin, Extent;
+	Owner->GetActorBounds(true, Origin, Extent);
+	DrawDebugString(GetWorld(), Origin + FVector(0.0, 0.0, Extent.Z + 30.0),
+		Text, nullptr, FColor::Cyan, 0.0f, true);
+}
+#endif
+
+#if WITH_EDITOR
+void UBossArmorComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	const bool bDebugVisibilityChanged = PropertyChangedEvent.GetPropertyName()
+		== GET_MEMBER_NAME_CHECKED(UBossArmorComponent, bShowArmorDebugText);
+#if !UE_BUILD_SHIPPING && WITH_EDITORONLY_DATA
+	if (bDebugVisibilityChanged && HasBegunPlay())
+	{
+		SetComponentTickEnabled(bShowArmorDebugText);
+		// A PIE visibility toggle must not reconstruct the component and reset its armor.
+		return;
+	}
+#endif
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+#endif
 
 void UBossArmorComponent::InitializeArmorEntries()
 {
 	RuntimeStates.SetNum(ArmorEntries.Num());
 	for (int32 EntryIndex = 0; EntryIndex < ArmorEntries.Num(); ++EntryIndex)
 	{
-		InitializeEntryAtIndex(EntryIndex, false);
+		InitializeEntryAtIndex(EntryIndex);
 	}
 	RebuildHurtBoxLookup();
 
 	for (int32 EntryIndex = 0; EntryIndex < ArmorEntries.Num(); ++EntryIndex)
 	{
-		for (int32 ArmorIndex = 0; ArmorIndex < ArmorTypeCount; ++ArmorIndex)
-		{
-			OnArmorEntryChanged.Broadcast(
-				ArmorEntries[EntryIndex].EntryId,
-				static_cast<EBossArmorType>(ArmorIndex),
-				RuntimeStates[EntryIndex].CurrentArmor[ArmorIndex]);
-		}
+		BroadcastEntryAtIndex(EntryIndex);
 	}
 }
 
-void UBossArmorComponent::InitializeEntryAtIndex(const int32 EntryIndex, const bool bBroadcast)
+void UBossArmorComponent::BroadcastEntryAtIndex(const int32 EntryIndex)
+{
+	OnArmorEntryChanged.Broadcast(ArmorEntries[EntryIndex].EntryId,
+		GetArmorAtIndex(EntryIndex), GetMaxArmorAtIndex(EntryIndex));
+}
+
+void UBossArmorComponent::InitializeEntryAtIndex(const int32 EntryIndex)
 {
 	if (!ArmorEntries.IsValidIndex(EntryIndex) || !RuntimeStates.IsValidIndex(EntryIndex))
 	{
@@ -73,18 +110,7 @@ void UBossArmorComponent::InitializeEntryAtIndex(const int32 EntryIndex, const b
 	FArmorEntryRuntimeState& State = RuntimeStates[EntryIndex];
 	State.HurtBoxes.Reset();
 	State.bReferencesResolved = true;
-	for (int32 ArmorIndex = 0; ArmorIndex < ArmorTypeCount; ++ArmorIndex)
-	{
-		State.CurrentArmor[ArmorIndex] = TerBossArmorComponentPrivate::GetDefinedArmor(
-			Definition, static_cast<EBossArmorType>(ArmorIndex));
-		if (bBroadcast)
-		{
-			OnArmorEntryChanged.Broadcast(
-				Definition.EntryId,
-				static_cast<EBossArmorType>(ArmorIndex),
-				State.CurrentArmor[ArmorIndex]);
-		}
-	}
+	State.CurrentArmor = GetMaxArmorAtIndex(EntryIndex);
 
 	TArray<UAIHurtboxComponent*> OwnedHurtBoxes;
 	if (AActor* Owner = GetOwner())
@@ -254,9 +280,6 @@ void UBossArmorComponent::RebuildHurtBoxLookup()
 
 FBossArmorHitResult UBossArmorComponent::ResolveArmorHit(
 	const UActorComponent* HitComponent,
-	const int32 WeakDamage,
-	const int32 StrongDamage,
-	const int32 SpecialDamage,
 	const float RawDamage)
 {
 	if (RuntimeStates.Num() != ArmorEntries.Num())
@@ -288,18 +311,23 @@ FBossArmorHitResult UBossArmorComponent::ResolveArmorHit(
 
 	for (const int32 EntryIndex : AppliedEntryIndices)
 	{
-		Result.bHadApplicableArmor |= GetTotalArmorAtIndex(EntryIndex) > 0;
+		Result.bHadApplicableArmor |= GetArmorAtIndex(EntryIndex) > 0;
 		Result.Damage *= GetDamageMultiplierAtIndex(EntryIndex);
 	}
 
+	const float ArmorDamage = FMath::IsFinite(RawDamage) ? FMath::Max(0.0f, RawDamage) : 0.0f;
+	TArray<int32> ChangedEntryIndices;
 	TArray<int32> DepletedEntryIndices;
 	for (const int32 EntryIndex : AppliedEntryIndices)
 	{
-		const bool bHadArmor = GetTotalArmorAtIndex(EntryIndex) > 0;
-		BreakArmorAtIndex(EntryIndex, EBossArmorType::Weak, WeakDamage);
-		BreakArmorAtIndex(EntryIndex, EBossArmorType::Strong, StrongDamage);
-		BreakArmorAtIndex(EntryIndex, EBossArmorType::Special, SpecialDamage);
-		if (bHadArmor && GetTotalArmorAtIndex(EntryIndex) == 0)
+		const float PreviousArmor = GetArmorAtIndex(EntryIndex);
+		const bool bHadArmor = PreviousArmor > 0.0f;
+		BreakArmorAtIndex(EntryIndex, ArmorDamage);
+		if (GetArmorAtIndex(EntryIndex) != PreviousArmor)
+		{
+			ChangedEntryIndices.Add(EntryIndex);
+		}
+		if (bHadArmor && GetArmorAtIndex(EntryIndex) == 0)
 		{
 			DepletedEntryIndices.Add(EntryIndex);
 		}
@@ -328,6 +356,10 @@ FBossArmorHitResult UBossArmorComponent::ResolveArmorHit(
 			}
 		}
 	}
+	for (const int32 EntryIndex : ChangedEntryIndices)
+	{
+		BroadcastEntryAtIndex(EntryIndex);
+	}
 	return Result;
 }
 
@@ -343,8 +375,9 @@ bool UBossArmorComponent::InitArmorEntry(const FName EntryId)
 		InitializeArmorEntries();
 		return RuntimeStates.IsValidIndex(EntryIndex) && RuntimeStates[EntryIndex].bValid;
 	}
-	InitializeEntryAtIndex(EntryIndex, true);
+	InitializeEntryAtIndex(EntryIndex);
 	RebuildHurtBoxLookup();
+	BroadcastEntryAtIndex(EntryIndex);
 	return RuntimeStates[EntryIndex].bValid;
 }
 
@@ -364,15 +397,8 @@ bool UBossArmorComponent::RestoreEntryAtIndex(const int32 EntryIndex)
 	{
 		return false;
 	}
-	for (int32 ArmorIndex = 0; ArmorIndex < ArmorTypeCount; ++ArmorIndex)
-	{
-		RuntimeStates[EntryIndex].CurrentArmor[ArmorIndex] = GetMaxArmorAtIndex(
-			EntryIndex, static_cast<EBossArmorType>(ArmorIndex));
-		OnArmorEntryChanged.Broadcast(
-			ArmorEntries[EntryIndex].EntryId,
-			static_cast<EBossArmorType>(ArmorIndex),
-			RuntimeStates[EntryIndex].CurrentArmor[ArmorIndex]);
-	}
+	RuntimeStates[EntryIndex].CurrentArmor = GetMaxArmorAtIndex(EntryIndex);
+	BroadcastEntryAtIndex(EntryIndex);
 	return RuntimeStates[EntryIndex].bValid;
 }
 
@@ -426,57 +452,25 @@ int32 UBossArmorComponent::FindEntryIndex(const FName EntryId) const
 	});
 }
 
-int32 UBossArmorComponent::GetArmorAtIndex(const int32 EntryIndex, const EBossArmorType ArmorType) const
+float UBossArmorComponent::GetArmorAtIndex(const int32 EntryIndex) const
 {
-	return RuntimeStates.IsValidIndex(EntryIndex)
-		? RuntimeStates[EntryIndex].CurrentArmor[static_cast<uint8>(ArmorType)]
-		: 0;
+	return RuntimeStates.IsValidIndex(EntryIndex) ? RuntimeStates[EntryIndex].CurrentArmor : 0.0f;
 }
 
-int32 UBossArmorComponent::GetMaxArmorAtIndex(const int32 EntryIndex, const EBossArmorType ArmorType) const
+float UBossArmorComponent::GetMaxArmorAtIndex(const int32 EntryIndex) const
 {
-	return ArmorEntries.IsValidIndex(EntryIndex)
-		? TerBossArmorComponentPrivate::GetDefinedArmor(ArmorEntries[EntryIndex], ArmorType)
-		: 0;
+	if (!ArmorEntries.IsValidIndex(EntryIndex))
+	{
+		return 0.0f;
+	}
+	const float MaxArmor = ArmorEntries[EntryIndex].MaxArmor;
+	return FMath::IsFinite(MaxArmor) ? FMath::Max(0.0f, MaxArmor) : 0.0f;
 }
 
-int32 UBossArmorComponent::GetTotalArmorAtIndex(const int32 EntryIndex) const
+void UBossArmorComponent::BreakArmorAtIndex(const int32 EntryIndex, const float Damage)
 {
-	int32 Total = 0;
-	for (int32 ArmorIndex = 0; ArmorIndex < ArmorTypeCount; ++ArmorIndex)
-	{
-		Total += GetArmorAtIndex(EntryIndex, static_cast<EBossArmorType>(ArmorIndex));
-	}
-	return Total;
-}
-
-int32 UBossArmorComponent::GetTotalMaxArmorAtIndex(const int32 EntryIndex) const
-{
-	int32 Total = 0;
-	for (int32 ArmorIndex = 0; ArmorIndex < ArmorTypeCount; ++ArmorIndex)
-	{
-		Total += GetMaxArmorAtIndex(EntryIndex, static_cast<EBossArmorType>(ArmorIndex));
-	}
-	return Total;
-}
-
-int32 UBossArmorComponent::BreakArmorAtIndex(
-	const int32 EntryIndex,
-	const EBossArmorType ArmorType,
-	const int32 BreakCount)
-{
-	if (!RuntimeStates.IsValidIndex(EntryIndex))
-	{
-		return 0;
-	}
-	int32& Armor = RuntimeStates[EntryIndex].CurrentArmor[static_cast<uint8>(ArmorType)];
-	const int32 Broken = FMath::Min(Armor, FMath::Max(0, BreakCount));
-	if (Broken > 0)
-	{
-		Armor -= Broken;
-		OnArmorEntryChanged.Broadcast(ArmorEntries[EntryIndex].EntryId, ArmorType, Armor);
-	}
-	return Broken;
+	float& Armor = RuntimeStates[EntryIndex].CurrentArmor;
+	Armor = FMath::Max(0.0f, Armor - Damage);
 }
 
 float UBossArmorComponent::GetDamageMultiplierAtIndex(const int32 EntryIndex) const
@@ -486,16 +480,16 @@ float UBossArmorComponent::GetDamageMultiplierAtIndex(const int32 EntryIndex) co
 		return 1.0f;
 	}
 	const FBossArmorEntryDefinition& Definition = ArmorEntries[EntryIndex];
-	const int32 Current = GetTotalArmorAtIndex(EntryIndex);
+	const float Current = GetArmorAtIndex(EntryIndex);
 	if (Current <= 0)
 	{
 		return FMath::IsFinite(Definition.DestroyedDamageMultiplier)
 			? FMath::Max(0.0f, Definition.DestroyedDamageMultiplier)
 			: 1.0f;
 	}
-	const int32 Max = GetTotalMaxArmorAtIndex(EntryIndex);
+	const float Max = GetMaxArmorAtIndex(EntryIndex);
 	const float Reduction = FMath::Clamp(Definition.MaxDamageReduction, 0.0f, 1.0f)
-		* static_cast<float>(Current) / FMath::Max(1, Max);
+		* (Max > 0.0f ? FMath::Clamp(Current / Max, 0.0f, 1.0f) : 0.0f);
 	return 1.0f - Reduction;
 }
 
@@ -511,11 +505,7 @@ FBossArmorEntryState UBossArmorComponent::MakeEntryState(const int32 EntryIndex)
 	State.DisplayName = Definition.DisplayName;
 	State.bGlobal = Definition.HurtBoxes.IsEmpty();
 	State.bValid = RuntimeStates[EntryIndex].bValid;
-	State.WeakArmor = GetArmorAtIndex(EntryIndex, EBossArmorType::Weak);
-	State.StrongArmor = GetArmorAtIndex(EntryIndex, EBossArmorType::Strong);
-	State.SpecialArmor = GetArmorAtIndex(EntryIndex, EBossArmorType::Special);
-	State.MaxWeakArmor = GetMaxArmorAtIndex(EntryIndex, EBossArmorType::Weak);
-	State.MaxStrongArmor = GetMaxArmorAtIndex(EntryIndex, EBossArmorType::Strong);
-	State.MaxSpecialArmor = GetMaxArmorAtIndex(EntryIndex, EBossArmorType::Special);
+	State.CurrentArmor = GetArmorAtIndex(EntryIndex);
+	State.MaxArmor = GetMaxArmorAtIndex(EntryIndex);
 	return State;
 }

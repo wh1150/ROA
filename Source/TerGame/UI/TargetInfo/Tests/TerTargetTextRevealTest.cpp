@@ -214,22 +214,19 @@ bool FTerTargetTextRevealTest::RunTest(const FString& Parameters)
     UBossArmorComponent* ShieldArmor = NewObject<UBossArmorComponent>(ShieldOwner);
     FBossArmorEntryDefinition A, B;
     A.EntryId = TEXT("A");
-    A.SpecialArmor = 2;
-    A.StrongArmor = -1;
+    A.MaxArmor = 20.0f;
     B.EntryId = TEXT("B");
-    B.SpecialArmor = 3;
-    B.WeakArmor = 4;
+    B.MaxArmor = 30.0f;
     ShieldArmor->ArmorEntries = {A, B};
     ShieldArmor->RestoreArmor();
     UTerTargetInfoViewModel* Source = NewObject<UTerTargetInfoViewModel>();
     Source->Initialize(ShieldOwner, ShieldArmor, FText::GetEmpty(), {});
-    const FString Summary = UTerTargetInfoWidget::MakeShieldSummary(Source).ToString();
-    TestEqual(TEXT("Whole-target shields include every armor and clamp negatives"),
-        Summary, TEXT("S5 H0 W4"));
-    ShieldArmor->ResolveArmorHit(nullptr, 0, 0, 2, 0.0f);
-    Source->RebuildArmorList(); // R2 snapshot; R3 replaces this with live entry events.
-    TestTrue(TEXT("Shield changes appear in the next summary"),
-        UTerTargetInfoWidget::MakeShieldSummary(Source).ToString().Contains(TEXT("S1")));
+    // R1(D12): 종류별 쉴드 합계는 호환용으로 항상 0이다. 게이지 표시는 위젯 담당 후속 작업.
+    TestEqual(TEXT("Deprecated shield summary stays zero"),
+        UTerTargetInfoWidget::MakeShieldSummary(Source).ToString(), TEXT("S0 H0 W0"));
+    ShieldArmor->ResolveArmorHit(nullptr, 10.0f);
+    TestEqual(TEXT("Armor hits do not revive the deprecated summary"),
+        UTerTargetInfoWidget::MakeShieldSummary(Source).ToString(), TEXT("S0 H0 W0"));
     ShieldWorld->DestroyWorld(false);
 
     TestEqual(TEXT("Unresolved characters use the palette"),

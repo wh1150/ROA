@@ -7,7 +7,6 @@
 #include "Combat/Component/TerCombatComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
-#include "Combat/GAS/TerGE_ArmorDamage.h"
 #include "Combat/GAS/TerGE_Damage.h"
 #include "Combat/GAS/TerGE_PoiseDamage.h"
 #include "GameFramework/Actor.h"
@@ -82,10 +81,7 @@ bool UTerDamageReceiverComponent::ReceiveCombatHit(const FTerCombatHitRequest& R
 	const bool bHasPoiseSpec = Request.PoiseDamageSpec.IsValid()
 		&& Request.PoiseDamageSpec.Data->Def
 		&& Request.PoiseDamageSpec.Data->Def->IsA<UTerGE_PoiseDamage>();
-	const bool bHasArmorSpec = Request.ArmorDamageSpec.IsValid()
-		&& Request.ArmorDamageSpec.Data->Def
-		&& Request.ArmorDamageSpec.Data->Def->IsA<UTerGE_ArmorDamage>();
-	if (!bHasDamageSpec && !bHasPoiseSpec && !bHasArmorSpec)
+	if (!bHasDamageSpec && !bHasPoiseSpec)
 	{
 		return false;
 	}
@@ -216,7 +212,6 @@ const FTerGameplayEffectContext* UTerDamageReceiverComponent::GetGameplayEffectC
 	{
 		&Request.DamageSpec,
 		&Request.PoiseDamageSpec,
-		&Request.ArmorDamageSpec,
 		&Request.KnockbackSpec
 	};
 	for (const FGameplayEffectSpecHandle* Spec : Specs)

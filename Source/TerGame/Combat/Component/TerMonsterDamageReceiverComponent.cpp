@@ -41,9 +41,6 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 	const bool bHasPoiseSpec = Request.PoiseDamageSpec.IsValid()
 		&& Request.PoiseDamageSpec.Data->Def
 		&& Request.PoiseDamageSpec.Data->Def->IsA<UTerGE_PoiseDamage>();
-	const bool bHasArmorSpec = Request.ArmorDamageSpec.IsValid()
-		&& Request.ArmorDamageSpec.Data->Def
-		&& Request.ArmorDamageSpec.Data->Def->IsA<UTerGE_ArmorDamage>();
 	const bool bGuarding = CombatHitData.CanBeGuarded()
 		&& IsSourceInGuardArc(EffectContext)
 		&& AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Guarding);
@@ -66,24 +63,13 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 	bool bHadApplicableArmor = false;
 	if (MonsterArmor)
 	{
-		int32 WeakArmorDamage = 0;
-		int32 StrongArmorDamage = 0;
-		int32 SpecialArmorDamage = 0;
-		if (bHasArmorSpec)
-		{
-			ReadMonsterArmorDamage(
-				Request.ArmorDamageSpec,
-				WeakArmorDamage,
-				StrongArmorDamage,
-				SpecialArmorDamage);
-		}
+		// D9: one scalar, captured after guard and before any armor multiplier.
+		const FGameplayEffectSpec ArmorDamageSpec = UTerGE_ArmorDamage::MakeDamageSpec(
+			FinalDamage, FGameplayEffectContextHandle(EffectContext.Duplicate()));
 		const FHitResult* HitResult = EffectContext.GetHitResult();
 		const FBossArmorHitResult ArmorResult = MonsterArmor->ResolveArmorHit(
 			HitResult ? HitResult->GetComponent() : nullptr,
-			WeakArmorDamage,
-			StrongArmorDamage,
-			SpecialArmorDamage,
-			FinalDamage);
+			UTerGE_ArmorDamage::GetDamage(ArmorDamageSpec));
 		FinalDamage = ArmorResult.Damage;
 		bHadApplicableArmor = ArmorResult.bHadApplicableArmor;
 		Resolution.bArmorDepleted = ArmorResult.bAnyEntryDepleted;
@@ -118,29 +104,4 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 		UTerCharacterAttributeSet::GetHealthAttribute()) <= 0.0f;
 	NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
 	return true;
-}
-
-void UTerMonsterDamageReceiverComponent::ReadMonsterArmorDamage(
-	const FGameplayEffectSpecHandle& ArmorDamageSpec,
-	int32& OutWeak,
-	int32& OutStrong,
-	int32& OutSpecial) const
-{
-	OutWeak = 0;
-	OutStrong = 0;
-	OutSpecial = 0;
-	if (!ArmorDamageSpec.IsValid())
-	{
-		return;
-	}
-
-	const FGameplayEffectSpec* Spec = ArmorDamageSpec.Data.Get();
-	const auto ReadCount = [Spec](const FGameplayTag& Tag)
-	{
-		const float Value = Spec->GetSetByCallerMagnitude(Tag, false, 0.0f);
-		return FMath::IsFinite(Value) ? FMath::Max(0, FMath::RoundToInt(Value)) : 0;
-	};
-	OutWeak = ReadCount(TerCombatGameplayTags::Data_ArmorDamage_Weak);
-	OutStrong = ReadCount(TerCombatGameplayTags::Data_ArmorDamage_Strong);
-	OutSpecial = ReadCount(TerCombatGameplayTags::Data_ArmorDamage_Special);
 }

@@ -148,7 +148,7 @@ bool ACrunchBossCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 	const bool bResolved = Super::ReceiveCombatHit(Request);
 	const float HealthDamage = FMath::Max(0.0f, HealthBefore - Attributes->GetHealth());
 	const FGameplayEffectSpecHandle& HitSpec = Request.DamageSpec.IsValid() ? Request.DamageSpec
-		: (Request.PoiseDamageSpec.IsValid() ? Request.PoiseDamageSpec : Request.ArmorDamageSpec);
+		: Request.PoiseDamageSpec;
 	const FTerGameplayEffectContext* Context = HitSpec.IsValid()
 		? FTerGameplayEffectContext::Extract(HitSpec.Data->GetContext()) : nullptr;
 	const FHitResult* Hit = Context ? Context->GetHitResult() : nullptr;

@@ -29,11 +29,5 @@ private:
 		const FTerCombatHitData& CombatHitData,
 		float IncomingDamage) override;
 
-	void ReadMonsterArmorDamage(
-		const FGameplayEffectSpecHandle& ArmorDamageSpec,
-		int32& OutWeak,
-		int32& OutStrong,
-		int32& OutSpecial) const;
-
 	TWeakObjectPtr<UBossArmorComponent> MonsterArmorComponent;
 };

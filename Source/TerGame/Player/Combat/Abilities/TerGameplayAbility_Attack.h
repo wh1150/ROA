@@ -23,9 +23,6 @@ struct FTerAttackHitValues
 {
 	float DamageMultiplier = 0.0f;
 	float PoiseDamage = 0.0f;
-	int32 WeakArmorDamage = 0;
-	int32 StrongArmorDamage = 0;
-	int32 SpecialArmorDamage = 0;
 };
 
 /** Ground-only combo attacks. */
@@ -45,9 +42,8 @@ public:
 		const FGameplayTagContainer* TargetTags = nullptr,
 		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 
-	/** Only burst motions break special armor. */
-	static FTerAttackHitValues ResolveHitValues(const FGameplayTag& AttackTag,
-		const UTerAttackMotionData& AttackData, float ImpactPower);
+	/** Resolves motion damage and Poise values; armor consumes receiver-resolved damage. */
+	static FTerAttackHitValues ResolveHitValues(const UTerAttackMotionData& AttackData, float ImpactPower);
 
 protected:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle,

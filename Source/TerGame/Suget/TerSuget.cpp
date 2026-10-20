@@ -617,7 +617,7 @@ bool ATerSuget::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
 	const FGameplayEffectSpecHandle* Specs[] =
 	{
-		&Request.DamageSpec, &Request.PoiseDamageSpec, &Request.ArmorDamageSpec, &Request.KnockbackSpec
+		&Request.DamageSpec, &Request.PoiseDamageSpec, &Request.KnockbackSpec
 	};
 	for (const FGameplayEffectSpecHandle* Spec : Specs)
 	{

@@ -36,25 +36,25 @@ bool FTerTargetInfoViewModelTest::RunTest(const FString& Parameters)
     FBossArmorEntryDefinition Arm;
     Arm.EntryId = TEXT("Arm");
     Arm.DisplayName = FText::FromString(TEXT("Left Arm"));
-    Arm.SpecialArmor = 1;
-    Arm.StrongArmor = 2;
-    Arm.WeakArmor = 3;
+    Arm.MaxArmor = 60.0f;
     Arm.HurtBoxes = { ArmBox->GetFName() };
     FBossArmorEntryDefinition Body;
     Body.EntryId = TEXT("Body");
-    Body.WeakArmor = 1;
+    Body.MaxArmor = 20.0f;
     FBossArmorEntryDefinition Broken;
     Broken.EntryId = TEXT("Broken");
-    Broken.WeakArmor = 1;
+    Broken.MaxArmor = 10.0f;
     Broken.HurtBoxes = { TEXT("MissingBox") };
     Armor->ArmorEntries = { Arm, Body, Broken };
-    AddExpectedMessagePlain(TEXT("cannot resolve HurtBox name 'MissingBox'"), ELogVerbosity::Error);
+    // 초기 RestoreArmor + 마지막 전체 복구에서 한 번씩.
+    AddExpectedMessagePlain(TEXT("cannot resolve HurtBox name 'MissingBox'"), ELogVerbosity::Error,
+        EAutomationExpectedMessageFlags::Contains, 2);
     Armor->RestoreArmor();
 
     UTerTargetInfoViewModel* Target = NewObject<UTerTargetInfoViewModel>();
     Target->Initialize(Actor, Armor, FText::FromString(TEXT("Crunch")), { BodyMesh });
 
-    // 조립 시점 값: 이름, 체력, 유효 엔트리만 ArmorVM, EntryId 짝, 쉴드 매핑과 합계.
+    // 조립 시점 값: 이름, 체력, 유효 엔트리만 ArmorVM, EntryId 짝, 게이지 값. 쉴드 호환 멤버는 비어 있다(D12).
     TestTrue(TEXT("Display name is assigned"), Target->DisplayName.EqualTo(FText::FromString(TEXT("Crunch"))));
     TestEqual(TEXT("Health is assigned"), Target->Health, 30.0f);
     TestEqual(TEXT("Max health is assigned"), Target->MaxHealth, 120.0f);
@@ -64,18 +64,16 @@ bool FTerTargetInfoViewModelTest::RunTest(const FString& Parameters)
         const UTerArmorInfoViewModel* ArmVM = Target->ArmorViewModels[0];
         TestEqual(TEXT("Armor VM keeps EntryId"), ArmVM->EntryId, FName(TEXT("Arm")));
         TestTrue(TEXT("Armor VM uses entry DisplayName"), ArmVM->DisplayName.EqualTo(Arm.DisplayName));
-        if (TestEqual(TEXT("Armor VM has one icon per shield"), ArmVM->Shields.Num(), 6))
-        {
-            TestTrue(TEXT("Special maps to SkillShield first"), ArmVM->Shields[0]->ArmorType == ETerArmorShieldType::SkillShield);
-            TestTrue(TEXT("Strong maps to HardShield next"), ArmVM->Shields[1]->ArmorType == ETerArmorShieldType::HardShield
-                && ArmVM->Shields[2]->ArmorType == ETerArmorShieldType::HardShield);
-            TestTrue(TEXT("Weak maps to WeakShield last"), ArmVM->Shields[5]->ArmorType == ETerArmorShieldType::WeakShield);
-        }
+        TestEqual(TEXT("Armor VM current gauge"), ArmVM->CurrentArmor, 60.0f);
+        TestEqual(TEXT("Armor VM max gauge"), ArmVM->MaxArmor, 60.0f);
+        TestEqual(TEXT("Armor VM ratio"), ArmVM->Ratio, 1.0f);
+        TestFalse(TEXT("Full gauge is not depleted"), ArmVM->bDepleted);
+        TestEqual(TEXT("Deprecated shield icons stay empty"), ArmVM->Shields.Num(), 0);
         TestEqual(TEXT("Global entry pairs by EntryId"), Target->ArmorViewModels[1]->EntryId, FName(TEXT("Body")));
     }
-    TestEqual(TEXT("Skill count"), Target->SkillShieldCount, 1);
-    TestEqual(TEXT("Hard count"), Target->HardShieldCount, 2);
-    TestEqual(TEXT("Weak count"), Target->WeakShieldCount, 4);
+    TestEqual(TEXT("Deprecated skill count stays zero"), Target->SkillShieldCount, 0);
+    TestEqual(TEXT("Deprecated hard count stays zero"), Target->HardShieldCount, 0);
+    TestEqual(TEXT("Deprecated weak count stays zero"), Target->WeakShieldCount, 0);
 
     // R5: 체력은 VM이 ASC를 직접 구독한다. 같은 값은 통지하지 않는다.
     int32 HealthNotifications = 0;
@@ -159,56 +157,45 @@ bool FTerTargetInfoViewModelTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Global bounds equal whole bounds"), GlobalMin.Equals(WholeMin) && GlobalMax.Equals(WholeMax));
     }
 
-    // R3: 장갑 이벤트로 살아 있는 VM 전부가 실시간 갱신된다. 아이콘 인스턴스는 유지한다.
+    // R3/R1: 장갑 이벤트로 살아 있는 VM 전부가 게이지를 실시간 갱신한다.
     UTerTargetInfoViewModel* Second = NewObject<UTerTargetInfoViewModel>();
     Second->Initialize(Actor, Armor, FText::FromString(TEXT("Crunch")), { BodyMesh });
     if (Target->ArmorViewModels.Num() == 2 && Second->ArmorViewModels.Num() == 2)
     {
         UTerArmorInfoViewModel* ArmVM = Target->ArmorViewModels[0];
         UTerArmorInfoViewModel* BodyVM = Target->ArmorViewModels[1];
-        TArray<UTerArmorShieldViewModel*> Before;
-        for (UTerArmorShieldViewModel* Shield : ArmVM->Shields) Before.Add(Shield);
-        int32 ShieldListNotifications = 0;
-        ArmVM->AddFieldValueChangedDelegate(UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::Shields,
+        int32 RatioNotifications = 0;
+        ArmVM->AddFieldValueChangedDelegate(UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::Ratio,
             INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateLambda(
-                [&ShieldListNotifications](UObject*, UE::FieldNotification::FFieldId) { ++ShieldListNotifications; }));
+                [&RatioNotifications](UObject*, UE::FieldNotification::FFieldId) { ++RatioNotifications; }));
+        int32 DepletedNotifications = 0;
+        BodyVM->AddFieldValueChangedDelegate(UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::bDepleted,
+            INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateLambda(
+                [&DepletedNotifications](UObject*, UE::FieldNotification::FFieldId) { ++DepletedNotifications; }));
 
-        // 부위 피격: Weak 1 + Strong 1. 부위와 전역만 줄고 아이콘은 같은 인스턴스가 깨진다.
-        Armor->ResolveArmorHit(ArmBox, 1, 1, 0, 100.0f);
-        int32 BrokenWeak = 0, BrokenHard = 0;
-        for (const UTerArmorShieldViewModel* Shield : ArmVM->Shields)
-        {
-            if (!Shield->bBroken) continue;
-            BrokenWeak += Shield->ArmorType == ETerArmorShieldType::WeakShield;
-            BrokenHard += Shield->ArmorType == ETerArmorShieldType::HardShield;
-        }
-        TestEqual(TEXT("Hit breaks one weak icon"), BrokenWeak, 1);
-        TestEqual(TEXT("Hit breaks one hard icon"), BrokenHard, 1);
-        TestEqual(TEXT("Breaking keeps icon instances"), ArmVM->Shields.Num(), Before.Num());
-        TestTrue(TEXT("Breaking keeps the same objects"), ArmVM->Shields[0] == Before[0]);
-        TestEqual(TEXT("Breaking does not notify list change"), ShieldListNotifications, 0);
-        // 부위 Weak 3→2, Strong 2→1, 전역 Weak 1→0.
-        TestEqual(TEXT("Weak count excludes broken icons"), Target->WeakShieldCount, 2);
-        TestEqual(TEXT("Hard count excludes broken icons"), Target->HardShieldCount, 1);
-        TestEqual(TEXT("Global entry also broke"), BodyVM->Shields[0]->bBroken, true);
-        TestEqual(TEXT("Second live VM receives the same update"), Second->WeakShieldCount, Target->WeakShieldCount);
+        // 부위 피격 30: 부위 60→30, 전역 20→0.
+        Armor->ResolveArmorHit(ArmBox, 30.0f);
+        TestEqual(TEXT("Part VM current follows the gauge"), ArmVM->CurrentArmor, 30.0f);
+        TestEqual(TEXT("Part VM ratio follows the gauge"), ArmVM->Ratio, 0.5f);
+        TestEqual(TEXT("Ratio change notifies once"), RatioNotifications, 1);
+        TestEqual(TEXT("Global VM reaches zero"), BodyVM->CurrentArmor, 0.0f);
+        TestTrue(TEXT("Global VM is depleted"), BodyVM->bDepleted);
+        TestEqual(TEXT("Depletion notifies once"), DepletedNotifications, 1);
+        TestEqual(TEXT("Second live VM receives the same update"),
+            Second->ArmorViewModels[0]->CurrentArmor, ArmVM->CurrentArmor);
+        TestEqual(TEXT("Deprecated shield icons stay empty after updates"), ArmVM->Shields.Num(), 0);
 
-        // 복구: 깨진 아이콘은 그대로 디졸브하고, 새 아이콘이 종류 순서 안에 추가된다.
+        // 이미 0인 전역에 다시 피격: 값이 같으면 통지 없음.
+        Armor->ResolveArmorHit(nullptr, 5.0f);
+        TestEqual(TEXT("Unchanged gauge does not notify again"), DepletedNotifications, 1);
+
+        // 복구.
         Armor->RestoreArmorEntry(TEXT("Arm"));
-        TestTrue(TEXT("Restore adds icons and notifies the list"), ShieldListNotifications > 0);
-        TestEqual(TEXT("Restore returns live counts"), Target->HardShieldCount, 2);
-        int32 LastOrder = -1;
-        bool bOrdered = true;
-        for (const UTerArmorShieldViewModel* Shield : ArmVM->Shields)
-        {
-            const int32 Order = Shield->ArmorType == ETerArmorShieldType::SkillShield ? 0
-                : Shield->ArmorType == ETerArmorShieldType::HardShield ? 1 : 2;
-            bOrdered &= Order >= LastOrder;
-            LastOrder = Order;
-        }
-        TestTrue(TEXT("Skill -> Hard -> Weak order is kept"), bOrdered);
-        ArmVM->AdvanceDissolve(1.0f, 1.0f);
-        TestEqual(TEXT("Dissolved broken icons are removed after restore"), ArmVM->Shields.Num(), 6);
+        TestEqual(TEXT("Entry restore refills the part VM"), ArmVM->CurrentArmor, 60.0f);
+        TestEqual(TEXT("Entry restore keeps global VM empty"), BodyVM->CurrentArmor, 0.0f);
+        Armor->RestoreArmor();
+        TestFalse(TEXT("Full restore clears global depletion"), BodyVM->bDepleted);
+        TestEqual(TEXT("Full restore refills global VM"), BodyVM->Ratio, 1.0f);
     }
 
     World->DestroyWorld(false);

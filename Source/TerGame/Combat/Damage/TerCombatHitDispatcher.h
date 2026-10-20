@@ -18,9 +18,6 @@ struct TERGAME_API FTerCombatHitDispatchParams
 	float FixedDamage = 0.0f;
 	float AttackPowerMultiplier = 0.0f;
 	float PoiseDamage = 0.0f;
-	int32 WeakArmorDamage = 0;
-	int32 StrongArmorDamage = 0;
-	int32 SpecialArmorDamage = 0;
 	ETerAttackType AttackType = ETerAttackType::Weak;
 };
 

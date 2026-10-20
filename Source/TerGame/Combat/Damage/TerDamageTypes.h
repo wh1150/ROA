@@ -32,9 +32,6 @@ struct TERGAME_API FTerCombatHitRequest
 	FGameplayEffectSpecHandle PoiseDamageSpec;
 
 	UPROPERTY(Transient)
-	FGameplayEffectSpecHandle ArmorDamageSpec;
-
-	UPROPERTY(Transient)
 	FGameplayEffectSpecHandle KnockbackSpec;
 };
 
