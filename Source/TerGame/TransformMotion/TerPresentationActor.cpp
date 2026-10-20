@@ -8,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Player/Data/TerSmearEffectPreset.h"
 #include "TransformMotion/TerWeaponSmearComponent.h"
+#include "TransformMotion/TerWeaponScarComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerPresentationActor)
 
@@ -31,6 +32,7 @@ ATerPresentationActor::ATerPresentationActor()
 	AvoidanceShape->SetHiddenInGame(true);
 	SmearComponent = CreateDefaultSubobject<UTerWeaponSmearComponent>(TEXT("SmearComponent"));
 	AttackSoundComponent = CreateDefaultSubobject<UTerAttackSoundComponent>(TEXT("AttackSoundComponent"));
+	ScarComponent = CreateDefaultSubobject<UTerWeaponScarComponent>(TEXT("ScarComponent"));
 }
 
 void ATerPresentationActor::BeginPlay()

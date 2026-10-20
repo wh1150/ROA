@@ -22,6 +22,13 @@ Before making changes:
 6. Mention simpler viable approaches when they are relevant.
 7. Do not silently choose a complex interpretation.
 
+### Project identity and scope
+
+- Use the project path explicitly requested by the user. Confirm the checkout root, current branch, and applicable AGENTS.md before relying on project-specific findings or making changes.
+- Do not reuse another checkout's file paths, line numbers, cached findings, or tool metadata without checking them against the current files.
+- When switching projects or branches, revalidate earlier findings; removed or already-fixed code must not remain listed as a current problem.
+- Respect the requested exclusions, including plugin folders. State the actual scan scope; do not imply that uninspected Blueprints, shaders, Niagara assets, or binaries were covered.
+
 For multi-step work, define a short plan:
 
 ```text
@@ -104,6 +111,10 @@ For Unreal Engine tasks:
 5. Inspect the final diff and report remaining risks.
 
 Prefer project-aware tools over heuristic text searches when available.
+
+Verify that indexed metadata and editor connections refer to the requested checkout. Daemon health alone does not establish project identity or index freshness. If project scoping cannot be verified, use the current files as evidence and report the limitation.
+
+For runtime code changes, apply the performance rules in section 12 to the affected execution paths. This does not authorize an unrelated project-wide optimization pass.
 
 For bulk or potentially destructive asset changes, use a staged workflow:
 
@@ -249,6 +260,10 @@ After implementation, report:
 
 If unrelated issues are discovered, mention them without modifying them.
 
+For each performance finding, provide the location, execution condition/frequency, observed work, a one- or two-sentence explanation of its cost, the proposed improvement, and verification or remaining uncertainty. Distinguish static candidates from measured bottlenecks and pattern-match counts from confirmed issues.
+
+For repository/wiki code links, verify the remote, branch or commit, repository-relative path, and line number against the inspected source. If uncommitted changes affect the cited lines, identify that the remote may differ. Distinguish local target validation from successful HTTP access; report unavailable remote verification without claiming the link was tested.
+
 ---
 
 ## 10. Useful Workflows
@@ -295,3 +310,69 @@ The following project resources may help when available:
 - NarshaMCP repository: `https://github.com/Next-Stage-Inc/ue-code-mcp`
 
 Documentation is a reference, not proof that a tool, operation, metric, or workflow is currently available. Verify against the current project and tool interface.
+
+---
+
+## 12. Runtime Performance Rules
+
+Preserve behavior while preventing unnecessary frame work, synchronous stalls, allocation churn, and retained memory. Prefer the existing project systems and the smallest supported change. An API's presence alone is not a performance defect; explain its execution context and likely cost.
+
+### Tick and recurring execution
+
+- Inspect Tick, TickComponent, NativeTick, NativePaint, NotifyTick, Control Rig Execute, recurring timers, and their callees. Expensive work may be hidden in helper functions.
+- Move noncontinuous work to state-change events when practical. Disable idle component/actor Tick and re-enable it from the event that starts the work; an early-returning Tick still has dispatch overhead.
+- Avoid evaluating the same state, context, or movement plan more than necessary in one frame. Check existing ordering requirements before removing a repeated evaluation.
+- Replacing Tick with a timer is not sufficient by itself: consider cost per call, frequency, and concurrent instance count.
+- Preserve continuous movement, animation, collision accuracy, pause behavior, and time-dilation behavior when changing update cadence.
+
+### Asset loading and residency
+
+Review LoadClass, LoadObject, StaticLoadObject/StaticLoadClass, ConstructorHelpers, LoadSynchronous, TryLoad/TryLoadClass, RequestSyncLoad, WaitUntilComplete, and FlushAsyncLoading in the affected paths.
+
+- Avoid first-use synchronous loading during combat, input handling, UI presentation, and drop spawning. Use existing AssetManager, bundles, Experience, and Game Feature async preload mechanisms where appropriate.
+- Do not request async loading and immediately wait synchronously for completion. A soft reference followed by first-use LoadSynchronous merely moves the stall.
+- Review ConstructorHelpers for class/CDO initialization cost and dependency residency. A static finder does not imply a fresh disk load for every instance.
+- Keep required shared hard references when justified; do not convert every reference to soft references without a loading/lifetime plan.
+- Distinguish editor validation and bundle-authoring loads from gameplay loads. Already-resident assets do not imply repeated disk I/O on every loader call.
+- Review strong-reference caches and load handles for intended ownership and release; do not retain unused assets indefinitely by default.
+
+### Dynamic material instances (MIDs)
+
+MID setters can incur CPU lookup/comparison and render-side update work. Cost can accumulate across parameters, instances, and frames; a setter call is neither proof of a distinct GPU upload nor a shader recompilation.
+
+- Set constants at initialization or configuration changes. Update changing outputs only when needed, and stop updates when the effect finishes.
+- Consider passing a start time, duration, seed, and other fixed inputs once, then computing time-based growth/fades in the shader. Preserve pause, time dilation, and restart semantics.
+- Reuse fixed FNames or name arrays. Do not repeatedly construct parameter names with FString::Printf, concatenation, and FName conversion in hot loops.
+- Avoid resending an entire parameter set when only a small subset changed. Account for existing engine same-value checks rather than assuming every setter causes rendering work.
+
+### Searches, allocations, and object lifecycle
+
+- Review whole-world Actor/UObject iteration in recurring or latency-sensitive paths. Prefer existing registered candidate sets or spatial queries when they reduce work.
+- Reuse frequently accessed component references, fixed bone topology, rest data, and names where justified. Invalidate caches when owners, inputs, assets, or hierarchy change.
+- Review temporary TArray/TMap/TSet construction, FString formatting, repeated sorting, and copying in hot loops. Reuse capacity or small inline storage where useful without adding elaborate caches for trivial work.
+- For recurring effects, review NewObject, MID creation, RegisterComponent, and destruction together. Pool or reuse bounded resources when creation/registration/GC churn matters; define pool limits and cleanup.
+
+### Collision, pathfinding, camera solving, and Control Rig
+
+- Estimate work from candidates x samples x iterations x concurrent instances. Use actual loop limits and early exits; do not present worst-case bounds as typical measurements.
+- Consider early termination, previous-result reuse, per-frame budgets, or work spread across frames for expensive path, cover, and camera searches.
+- Check whether visual-effect traces duplicate gameplay hit detection. Share suitable results without changing collision semantics or missing fast motion.
+- Disabled features should skip unnecessary queries, not only discard their results. Keep any required blend-back or cleanup behavior.
+- Check whether Rig Alpha=0 actually skips simulation/solving. Continuing hidden simulation may preserve continuity; define sleep/reset/reactivation behavior before adding an early return.
+- Avoid rebuilding fixed bone chains, rest information, and names on every Rig evaluation. Respect topology changes and evaluation context when caching.
+- Do not move World/UObject access or physics queries onto worker threads without verifying supported APIs, thread affinity, and lifetime safety.
+
+### UI, render targets, and persistence
+
+- Avoid forcing layout invalidation every frame when layout inputs have not changed. Distinguish layout work from paint-only animation.
+- Stop completed text effects from repeatedly setting final text and unchanged values. Check whether a partial data change requires rebuilding the entire widget list.
+- Review CaptureScene and DrawMaterialToRenderTarget for trigger conditions, resolution, pass count, and concurrent instance count. Cache outputs only while their dependencies remain unchanged.
+- Keep synchronous GPU readback such as ReadPixels out of ordinary frame/input paths where possible. Saving can also hitch: distinguish GPU waits, pixel copies, serialization, and disk writes.
+- Use asynchronous readback/save only with verified thread restrictions, resource lifetimes, completion handling, and preserved save behavior.
+- Guard debug preparation as well as output: disabled debug features should not still format strings, build rows, or collect expensive diagnostics.
+
+### Verification proportional to the change
+
+- Use targeted functional checks and relevant build/editor validation. For performance claims, measure representative first-use and steady-state scenarios with Unreal Insights or appropriate CPU/GPU counters when available.
+- Static inspection can confirm loops, call paths, allocation, and blocking APIs; it cannot establish milliseconds saved or the actual bottleneck without measurement.
+- Do not treat Cast, Tick, SpawnActor, hard references, or missing ReplicatedUsing as defects solely because they appear in the code. Optimize supported costs without speculative abstractions or unrelated cleanup.

@@ -10,6 +10,7 @@ class UStaticMeshComponent;
 class UTerAttackSoundComponent;
 class UTerSmearEffectPreset;
 class UTerWeaponSmearComponent;
+class UTerWeaponScarComponent;
 
 UENUM(BlueprintType)
 enum class ETerWeaponPresentationState : uint8
@@ -90,4 +91,7 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Presentation|Sound", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerAttackSoundComponent> AttackSoundComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Presentation|Scar", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerWeaponScarComponent> ScarComponent;
 };
