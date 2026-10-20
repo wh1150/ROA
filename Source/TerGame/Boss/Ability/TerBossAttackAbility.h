@@ -40,6 +40,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
 	bool bTrackDuringWindup = true;
 
+	// 회전 공격처럼 판정을 켠 채 따라가는 패턴용. 판정 구간에도 방향을 잠그지 않고 Tracking 구간대로 추적하며,
+	// Tracking.End는 추적만 멈추고 방향을 확정하지 않는다(다음 Tracking.Begin에서 회전 한도를 새로 센다).
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Tracking")
+	bool bTrackDuringAttackTrace = false;
+
 	// 본 공격은 각 타의 Tracking Notify 구간에서 조준한다. 준비 이동의 사전 정렬은 별개다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Tracking")
 	EBossAttackFacingPolicy FacingPolicy = EBossAttackFacingPolicy::WindupWindows;

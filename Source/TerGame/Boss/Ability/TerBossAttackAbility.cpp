@@ -573,10 +573,10 @@ void UBossAttackAbility::HandleAttackTraceWindow(bool bActive)
 {
 	if (IsActive() && !bEndingAttack && AttackPhase != EBossAttackPhase::Recovery)
 	{
-		LockAttackDirection();
+		if (!bTrackDuringAttackTrace) { LockAttackDirection(); }
 		AttackPhase = bActive ? EBossAttackPhase::Active : EBossAttackPhase::FollowThrough;
 		// 다음 타의 명시적 선딜만 새 조준을 열 수 있다. 특수 이동은 파생 클래스에서도 잠근다.
-		bDirectionCommitted = bActive;
+		if (!bTrackDuringAttackTrace) { bDirectionCommitted = bActive; }
 		const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
 		bGuardableWindowOpen = bActive && Boss && Boss->AttackTrace->IsCurrentTraceGuardable();
 	}
@@ -596,8 +596,10 @@ bool UBossAttackAbility::CanTrackAttackTarget() const
 {
 	const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
 	return bTrackDuringWindup && !bPlayingPreparation && !bLeapMontage && !bDirectionCommitted
-		&& PlayingMontage && Boss && !Boss->IsDead() && !Boss->IsStaggered() && !Boss->AttackTrace->IsTracing()
-		&& (AttackPhase == EBossAttackPhase::Windup || AttackPhase == EBossAttackPhase::FollowThrough)
+		&& PlayingMontage && Boss && !Boss->IsDead() && !Boss->IsStaggered()
+		&& (bTrackDuringAttackTrace || !Boss->AttackTrace->IsTracing())
+		&& (AttackPhase == EBossAttackPhase::Windup || AttackPhase == EBossAttackPhase::FollowThrough
+			|| (bTrackDuringAttackTrace && AttackPhase == EBossAttackPhase::Active))
 		&& (FacingPolicy == EBossAttackFacingPolicy::WindupWindows || !PlayingMontage->HasRootMotion());
 }
 
@@ -661,14 +663,18 @@ void UBossAttackAbility::OnGameplayEvent(FGameplayEventData EventData)
 			if (UAnimInstance* Anim = Boss->GetMesh()->GetAnimInstance()) { Anim->Montage_SetPlayRate(PlayingMontage, 1.0f); }
 		}
 	}
-	if (EventData.EventTag == BossGameplayTags::Event_Commit || EventData.EventTag == BossGameplayTags::Event_Tracking_End
-		|| EventData.EventTag == BossGameplayTags::Event_Recovery)
+	if (EventData.EventTag == BossGameplayTags::Event_Commit || EventData.EventTag == BossGameplayTags::Event_Recovery
+		|| (EventData.EventTag == BossGameplayTags::Event_Tracking_End && !bTrackDuringAttackTrace))
 	{
 		LockAttackDirection();
 	}
+	else if (EventData.EventTag == BossGameplayTags::Event_Tracking_End)
+	{
+		if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo())) { Boss->SetAttackTracking(false); }
+	}
 	else if (EventData.EventTag == BossGameplayTags::Event_Tracking_Begin && CanTrackAttackTarget())
 	{
-		AttackPhase = EBossAttackPhase::Windup;
+		if (AttackPhase != EBossAttackPhase::Active) { AttackPhase = EBossAttackPhase::Windup; }
 		if (bWindupApproachEveryWindow && bWindupApproachFinished)
 		{
 			bWindupApproachFinished = false;
