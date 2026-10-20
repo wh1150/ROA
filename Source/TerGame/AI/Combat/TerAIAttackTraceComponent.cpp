@@ -110,7 +110,7 @@ bool UAIAttackTraceComponent::GetTracePositions(const FActiveTracePart& Part, FV
 }
 
 bool UAIAttackTraceComponent::StartTrace(UAIAttackTraceData* InTraceData, UAnimNotifyState* Source,
-	FName HitId, const FVector& InBaseOffset, const FVector& InTipOffset)
+	FName HitId, const FVector& InBaseOffset, const FVector& InTipOffset, float InRehitInterval)
 {
 	UWorld* World = GetWorld();
 	if (!bAttackEnabled || bTracing || !World || !World->IsGameWorld() || !InTraceData ||
@@ -160,6 +160,7 @@ bool UAIAttackTraceComponent::StartTrace(UAIAttackTraceData* InTraceData, UAnimN
 		}
 	}
 	HitActors.Reset();
+	RehitInterval = FMath::IsFinite(InRehitInterval) ? FMath::Max(0.0f, InRehitInterval) : 0.0f;
 	ActiveSource = Source;
 	ActiveHitId = HitId;
 	bTracing = true;
@@ -196,6 +197,7 @@ void UAIAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 		QueryParams.AddIgnoredActor(MeshOwner);
 	}
 	Mesh->UpdateComponentToWorld();
+	const double Now = World->GetTimeSeconds();
 	for (const FActiveTracePart& Part : ActiveParts)
 	{
 		FVector Base, Tip;
@@ -218,9 +220,11 @@ void UAIAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 			for (const FHitResult& Hit : SweepHits)
 			{
 				AActor* Actor = Hit.GetActor();
-				if (IsValid(Actor) && Actor != GetOwner() && !HitActors.Contains(Actor))
+				const double* LastHit = IsValid(Actor) ? HitActors.Find(Actor) : nullptr;
+				if (IsValid(Actor) && Actor != GetOwner()
+					&& (!LastHit || (RehitInterval > 0.0f && Now - *LastHit >= RehitInterval)))
 				{
-					HitActors.Add(Actor);
+					HitActors.Add(Actor, Now);
 					NewHits.Add(Hit);
 				}
 			}
@@ -286,6 +290,7 @@ void UAIAttackTraceComponent::ResetTrace()
 	PreviousPoints.Reset();
 	SweepHits.Reset();
 	HitActors.Reset();
+	RehitInterval = 0.0f;
 	++TraceRevision;
 	if (bWasTracing)
 	{

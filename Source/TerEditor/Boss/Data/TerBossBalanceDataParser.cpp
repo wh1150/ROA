@@ -147,10 +147,11 @@ bool UBossPatternBalanceDataParser::OnParseComplete(FString& OutError)
 	const bool bImportChasingSpeed = GetHeaders().Contains(TEXT("ChasingSpeed"));
 	const bool bImportChasingStop = GetHeaders().Contains(TEXT("ChasingStopDistance"));
 	const bool bImportChasingMax = GetHeaders().Contains(TEXT("ChasingMaxDistance"));
+	const bool bImportChasingRootScale = GetHeaders().Contains(TEXT("ChasingMaxRootScale"));
 	const bool bImportEveryWindow = GetHeaders().Contains(TEXT("WindupApproachEveryWindow"));
 	const bool bImportHyperArmor = GetHeaders().Contains(TEXT("HyperArmorMultiplier"));
 	const bool bImportAbility = bImportTrackingSpeed || bImportTrackingAngle || bImportChasingSpeed || bImportChasingStop || bImportChasingMax
-		|| bImportEveryWindow || bImportHyperArmor;
+		|| bImportChasingRootScale || bImportEveryWindow || bImportHyperArmor;
 	for (const UBossPatternData* Pattern : TargetPatterns)
 	{
 		if (!IsValid(Pattern) || Pattern->GetPackage() == GetTransientPackage()
@@ -215,6 +216,7 @@ bool UBossPatternBalanceDataParser::OnParseComplete(FString& OutError)
 			if (bImportChasingSpeed) { Ability->WindupApproachSpeed = Row.ChasingSpeed; }
 			if (bImportChasingStop) { Ability->WindupApproachStopDistance = Row.ChasingStopDistance; }
 			if (bImportChasingMax) { Ability->WindupApproachMaxDistance = Row.ChasingMaxDistance; }
+			if (bImportChasingRootScale) { Ability->WindupApproachMaxRootScale = Row.ChasingMaxRootScale; }
 			if (bImportEveryWindow) { Ability->bWindupApproachEveryWindow = Row.WindupApproachEveryWindow; }
 			if (bImportHyperArmor) { Ability->PatternHyperArmorMultiplier = Row.HyperArmorMultiplier; }
 			Ability->PostEditChange();

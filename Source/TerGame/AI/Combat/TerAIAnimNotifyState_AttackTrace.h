@@ -20,6 +20,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace")
 	FName HitId;
 
+	// 0: each actor is hit once per window. > 0: the same actor can be hit again after this many seconds,
+	// for long windows that strike repeatedly (spinning attacks).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace", meta=(ClampMin="0", Units="s"))
+	float RehitInterval = 0.0f;
+
 	// Legacy notify offsets are added to every part. New profiles should put offsets in Parts.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category="Attack Trace|Offsets", meta=(Units="cm"))
 	FVector BaseOffset = FVector::ZeroVector;

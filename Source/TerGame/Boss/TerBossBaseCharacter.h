@@ -56,6 +56,13 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss")
 	TObjectPtr<UMotionWarpingComponent> MotionWarping;
 
+	// Boss Chase Warp 구간에서 애니메이션이 원래 이동했을 거리(메시 공간, 누적). 공격 GA가 실제 이동과 비교해
+	// AnimBP 보폭 워핑 배율을 정한 뒤 0으로 되돌린다.
+	float ChaseStrideAnimDistance = 0.0f;
+	uint64 ChaseStrideFrame = 0;
+	// Chase Warp Modifier가 이번 프레임에 계획한 이동 배율(타겟까지 남은 거리 / 애니메이션 남은 거리, Min/Max 적용).
+	float ChaseWarpPlannedScale = 1.0f;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
 	TObjectPtr<UAIAttackTraceComponent> AttackTrace;
 
@@ -123,7 +130,11 @@ public:
 	void SetAttackTracking(bool bEnabled);
 
 	void ConfigureAttackTracking(float TurnSpeed, float MaxAngle);
-	void TrackAttackTarget(float TargetYaw, float DefaultTurnSpeed, float DeltaSeconds);
+	void TrackAttackTarget(float TargetYaw, float TargetDistance, float DefaultTurnSpeed, float DeltaSeconds);
+	// 조준 보정: 타겟이 보스 정면선에서 이만큼(cm, +는 오른쪽) 비켜 있도록 몸을 튼다. 한쪽 팔 타격이 타겟에 떨어지게 한다.
+	// 거리에 따라 필요한 각도가 달라지므로 각도 대신 거리로 받고, 보정값은 서서히 바뀐다.
+	void SetTrackingAimOffset(float LateralCm) { TrackingAimOffsetTarget = LateralCm; }
+	void ResetTrackingAimOffset() { TrackingAimOffsetTarget = TrackingAimOffset = 0.0f; }
 	bool IsPatternActive() const { return ActivePatternHandle.IsValid(); }
 
 	UFUNCTION(BlueprintCallable, Category="Boss")
@@ -159,5 +170,8 @@ private:
 	float TrackingTurnSpeed = -1.0f;
 	float TrackingMaxAngle = 180.0f;
 	float TrackingAngleUsed = 0.0f;
+	float TrackingAimOffset = 0.0f;
+	float TrackingAimOffsetTarget = 0.0f;
+	static constexpr float TrackingAimOffsetRate = 150.0f;  // cm/s
 
 };
