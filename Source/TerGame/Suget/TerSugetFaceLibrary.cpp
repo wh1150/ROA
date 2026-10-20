@@ -186,19 +186,34 @@ void UTerSugetFaceLibrary::WriteAtlasParameters(
     UMaterialInstanceDynamic* Material, const FTerSugetFacePreset& Pose) const
 {
     if (!Material) return;
+    WriteAtlasConfiguration(Material);
+    static const FName LeftFrameName(TEXT("LeftEyeAtlasFrame"));
+    static const FName RightFrameName(TEXT("RightEyeAtlasFrame"));
+    const int32 FrameCount = FMath::Clamp(AtlasColumns, 1, 1024)
+        * FMath::Clamp(AtlasRows, 1, 1024);
+    Material->SetScalarParameterValue(LeftFrameName,
+        FMath::Clamp(Pose.LeftEye.AtlasFrame, 0, FrameCount - 1));
+    Material->SetScalarParameterValue(RightFrameName,
+        FMath::Clamp(Pose.RightEye.AtlasFrame, 0, FrameCount - 1));
+}
+
+void UTerSugetFaceLibrary::WriteAtlasConfiguration(UMaterialInstanceDynamic* Material) const
+{
+    if (!Material) return;
+    static const FName TextureName(TEXT("FaceAtlas"));
+    static const FName GridName(TEXT("AtlasGrid"));
+    static const FName TexelName(TEXT("AtlasTexel"));
+    static const FName ReferenceSizeName(TEXT("AtlasReferenceHalfSize"));
+    static const FName VisibleName(TEXT("AtlasVisible"));
     const int32 Columns = FMath::Clamp(AtlasColumns, 1, 1024);
     const int32 Rows = FMath::Clamp(AtlasRows, 1, 1024);
-    Material->SetTextureParameterValue(TEXT("FaceAtlas"), AtlasTexture);
-    Material->SetVectorParameterValue(TEXT("AtlasGrid"), FLinearColor(Columns, Rows, 0, 0));
-    Material->SetVectorParameterValue(TEXT("AtlasTexel"), FLinearColor(
+    Material->SetTextureParameterValue(TextureName, AtlasTexture);
+    Material->SetVectorParameterValue(GridName, FLinearColor(Columns, Rows, 0, 0));
+    Material->SetVectorParameterValue(TexelName, FLinearColor(
         AtlasTexture ? 1.0f / FMath::Max(1, AtlasTexture->GetSizeX()) : 0,
         AtlasTexture ? 1.0f / FMath::Max(1, AtlasTexture->GetSizeY()) : 0, 0, 0));
-    Material->SetVectorParameterValue(TEXT("AtlasReferenceHalfSize"), FLinearColor(
+    Material->SetVectorParameterValue(ReferenceSizeName, FLinearColor(
         FMath::Max(0.0001, AtlasReferenceHalfSize.X),
         FMath::Max(0.0001, AtlasReferenceHalfSize.Y), 0, 0));
-    Material->SetScalarParameterValue(TEXT("AtlasVisible"), AtlasTexture ? 1 : 0);
-    Material->SetScalarParameterValue(TEXT("LeftEyeAtlasFrame"),
-        FMath::Clamp(Pose.LeftEye.AtlasFrame, 0, Columns * Rows - 1));
-    Material->SetScalarParameterValue(TEXT("RightEyeAtlasFrame"),
-        FMath::Clamp(Pose.RightEye.AtlasFrame, 0, Columns * Rows - 1));
+    Material->SetScalarParameterValue(VisibleName, AtlasTexture ? 1 : 0);
 }

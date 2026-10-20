@@ -810,3 +810,14 @@ C++ FTerSugetBlinkPoses 기본값 및 기존 테스트의 포즈/에셋 이름�
 | DA_SugetEntrySurprise | DAC_SugetEntrySurprise |
 | DA_SugetLoopCry | DAC_SugetLoopCry |
 | DA_SugetLoopSurprise | DAC_SugetLoopSurprise |
+
+## 2026-10-20 변경된 최종 출력만 MID에 전달
+
+- 범위: TerSugetFaceComponent의 WriteEyeParameters와 라이브러리의 아틀라스 전달 경로. 애니메이션 평가·위젯·셰이더·BP 에셋은 변경하지 않는다.
+- 클래스 내부 FEyeParameterNames의 좌우 static 인스턴스에서 이름을 한 번 생성한다. 활성 프레임의 문자열 포맷/결합/FName 생성을 제거한다.
+- FEyeMaterialOutput은 점/핸들·중심·크기·회전·색상·발광·프레임의 마지막 float 출력을 고정 저장 공간에 기록한다. 최초 전송 여부를 별도로 저장하여 기본값 0도 초기 전송한다. epsilon 비교로 느린 움직임을 누락하지 않고 MID에 전달할 타입의 정확한 값을 비교한다.
+- OutputMaterial/OutputLibrary는 약한 참조다. MID·라이브러리·모드가 달라지면 출력 캐시 전체를 무효화한다. 에셋 변경을 감지하려고 강한 참조나 매 프레임 UObject 검색을 추가하지 않는다.
+- FAtlasMaterialOutput은 텍스처·격자·텍스처 크기·기준 크기를 비교한다. 같은 라이브러리 객체의 값 변경이나 텍스처 크기 변경도 다음 출력에서 감지한다. 변경 시 5개 고정 설정을 함께 전달하며 프레임은 좌우 독립 비교한다.
+- WriteAtlasConfiguration을 분리하되 기존 WriteAtlasParameters의 전체 전달 API는 호환을 위해 유지한다. 아틀라스 모드는 윤곽 검사/전송을 건너뛰고 공통 눈 배치/색상은 유지한다.
+- 잘못된 윤곽은 기존대로 Emission=0이며, 유효 윤곽으로 복귀하면 변경된 점과 발광이 복구된다. 기존 Tick 종료·타이머·월드 시간 동작을 유지한다.
+- WriteEyeParameters의 비공개 반환값은 실제 setter 호출 수다. TEST.MaterialOutput에서 초기 출력·변경 없음·부분 변경·클램프·캐시 무효화를 검증한다. 이 수치는 GPU 업로드 횟수나 실측 프레임 시간 개선을 의미하지 않는다.
