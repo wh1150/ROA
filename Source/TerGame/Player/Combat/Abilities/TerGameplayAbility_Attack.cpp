@@ -11,6 +11,7 @@
 #include "Combat/Component/TerAttackSoundComponent.h"
 #include "Combat/Component/TerDamageReceiverComponent.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
+#include "Combat/Data/TerCombatReactionTypes.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Components/AudioComponent.h"
@@ -823,7 +824,7 @@ void UTerGameplayAbility_Attack::SetActiveAttack(const FGameplayTag& AttackTag, 
 	ActiveHitValues = AttackData ? ResolveHitValues(*AttackData, ImpactPower) : FTerAttackHitValues();
 }
 
-void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResult)
+void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResult, FGameplayTag ReactionStageOverride)
 {
 	if (!IsActive() || !HitResult.GetActor())
 	{
@@ -851,7 +852,7 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 		Params.PoiseDamage *= Trace->GetDamageMultiplier();
 	}
 	Params.AttackType = AttackData->AttackType;
-	Params.ReactionStage = AttackData->ReactionStage;
+	Params.ReactionStage = TerCombatReactionStages::ResolveOverride(ReactionStageOverride, AttackData->ReactionStage);
 	const UTerWeaponPresentationComponent* Presentation = Avatar
 		? Avatar->FindComponentByClass<UTerWeaponPresentationComponent>() : nullptr;
 	const ATerPresentationActor* Weapon = Presentation ? Presentation->GetPresentedActor(ActiveEquipmentSlot) : nullptr;
@@ -894,7 +895,7 @@ void UTerGameplayAbility_Attack::ResetAttackTraceHits()
 	SwingTargetStates.Reset();
 }
 
-void UTerGameplayAbility_Attack::HandleArmorTraceHit(const FHitResult& HitResult)
+void UTerGameplayAbility_Attack::HandleArmorTraceHit(const FHitResult& HitResult, FGameplayTag ReactionStageOverride)
 {
 	if (!IsActive() || !HitResult.GetActor())
 	{
@@ -913,7 +914,10 @@ void UTerGameplayAbility_Attack::HandleArmorTraceHit(const FHitResult& HitResult
 	Params.HitId = ActiveAttackTag.GetTagName();
 	Params.AttackDirection = Avatar ? Params.Target->GetActorLocation() - Avatar->GetActorLocation() : FVector::ZeroVector;
 	Params.bArmorOnly = true;
-	if (const UTerAttackMotionData* AttackData = ActiveAttackData.Get()) Params.ReactionStage = AttackData->ReactionStage;
+	if (const UTerAttackMotionData* AttackData = ActiveAttackData.Get())
+	{
+		Params.ReactionStage = TerCombatReactionStages::ResolveOverride(ReactionStageOverride, AttackData->ReactionStage);
+	}
 	Params.SwingTargetState = *State;
 	FTerCombatHitDispatcher::Dispatch(Params);
 }
