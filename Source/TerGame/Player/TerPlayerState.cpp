@@ -3,6 +3,7 @@
 #include "AbilitySystem/TerAbilitySet.h"
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "AbilitySystem/TerPlayerAttributeSet.h"
+#include "AbilitySystem/TerPlayerAttributeDefaults.h"
 #include "Engine/GameInstance.h"
 #include "GameplayEffectTypes.h"
 #include "Items/TerItemDefinition.h"
@@ -42,6 +43,24 @@ void ATerPlayerState::PostInitializeComponents()
 
 	check(AbilitySystemComponent);
 	AbilitySystemComponent->InitAbilityActorInfo(this, GetPawn());
+	if (HasAuthority() && AttributeDefaults)
+	{
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetMaxHealthAttribute(),
+			FMath::Max(1.0f, AttributeDefaults->MaxHealth));
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetMaxPoiseAttribute(),
+			FMath::Max(1.0f, AttributeDefaults->MaxPoise));
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute(),
+			FMath::Max(0.0f, AttributeDefaults->MaxRegenerativeArmor));
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetAttackPowerAttribute(),
+			FMath::Max(0.0f, AttributeDefaults->AttackPower));
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetImpactPowerAttribute(),
+			FMath::Max(0.0f, AttributeDefaults->ImpactPower));
+
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetHealthAttribute(), PlayerAttributes->GetMaxHealth());
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetPoiseAttribute(), PlayerAttributes->GetMaxPoise());
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(),
+			PlayerAttributes->GetMaxRegenerativeArmor());
+	}
 	GrantAbilitySets();
 
 	// Temporary default loadout scaffold. Definitions are granted to Inventory before the normal ItemInstance equip path.
