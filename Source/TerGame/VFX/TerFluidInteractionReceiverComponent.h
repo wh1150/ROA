@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "UObject/FieldPath.h"
 #include "TerFluidInteractionReceiverComponent.generated.h"
 
 class UTerFluidInteractionProfile;
@@ -61,15 +62,16 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:
+	friend class FTerFluidReceiverCacheTest;
 	static const FName OwnerTag;
 	static constexpr int32 MaxTrailSegments = 12;
-	template<typename T> static T ReadFluid(UObject* Object, FName Name, T Default);
-	static void SetFilter(UNiagaraComponent* Component, int32 Value);
-	static void SetTexture(UNiagaraComponent* Component, UTexture* Texture, UObject* RenderTarget);
+	FProperty* FluidProperty(UObject* Object, FName Name);
+	template<typename T> T ReadFluid(UObject* Object, FName Name, T Default);
+	void SetFilter(UNiagaraComponent* Component, int32 Value);
+	void SetTexture(UNiagaraComponent* Component, UTexture* Texture, UObject* RenderTarget);
 	static float RadiusAt(const FTerFluidInteractionInstance& I);
-	static UMaterialInstanceDynamic* VolumeMaskMaterial(UNiagaraComponent* Component, FName EnableParameter);
-	static TArray<UMaterialInstanceDynamic*> HemisphereMaterials(UNiagaraComponent* Component);
-	static void UpdateHemisphereMasks(UNiagaraComponent* Component, const TArray<FTerFluidInteractionInstance>& Interactions, float GroundZ);
+	UMaterialInstanceDynamic* VolumeMaskMaterial(UNiagaraComponent* Component, FName EnableParameter);
+	void UpdateHemisphereMasks(UNiagaraComponent* Component, const TArray<FTerFluidInteractionInstance>& Interactions, float GroundZ);
 	bool ResolveSimulation();
 	bool BindInput();
 	void RestoreInput();
@@ -85,6 +87,18 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTexture> OriginalRenderTarget;
 	UPROPERTY(Transient) TArray<FTerFluidInteractionInstance> Active;
 	UPROPERTY(Transient) TArray<FTerFluidInteractionInstance> Trails;
+	TWeakObjectPtr<UClass> CachedFluidClass;
+	TMap<FName, TFieldPath<FProperty>> FluidProperties;
+	TWeakObjectPtr<UMaterialInstanceDynamic> PreviousTrailMaterial;
+	TWeakObjectPtr<UMaterialInstanceDynamic> PreviousDomeMaterial;
+	int32 PreviousTrailSlots = 0;
+	int32 PreviousDomeSlots = 0;
+	TArray<FVector> VelocityPositions;
+	TArray<FVector> VelocityValues;
+	TWeakObjectPtr<UObject> CachedChannel;
+	FGuid CachedChannelVersion;
+	bool bVelocityIsColor = false;
+	bool bBatchSourceMask = false;
 	FVector SimCenter;
 	FVector SimSize;
 	int32 OriginalDensityFilter = 2;

@@ -73,6 +73,7 @@ private:
 	void HandleArmorChanged(const FOnAttributeChangeData& Change);
 	void SpawnVisual(ETerShieldVisualEvent Event, const FVector& Direction);
 	void UpdateVisual(FTerActiveShieldVisual& Visual);
+	void ReleaseVisual(int32 Index);
 	FVector GetShieldCenter() const;
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystem;
 	TWeakObjectPtr<UTerDamageReceiverComponent> Receiver;
@@ -81,4 +82,7 @@ private:
 	bool bAwaitingFullRestore = false;
 	UPROPERTY(Transient)
 	TArray<FTerActiveShieldVisual> ActiveVisuals;
+	// Retain up to six inactive component/MID pairs across hit, break and restore.
+	UPROPERTY(Transient)
+	TArray<FTerActiveShieldVisual> InactiveVisuals;
 };

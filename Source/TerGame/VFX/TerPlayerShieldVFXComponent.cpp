@@ -7,8 +7,6 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "Materials/MaterialParameterCollection.h"
-#include "Materials/MaterialParameterCollectionInstance.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
@@ -17,6 +15,8 @@ UTerPlayerShieldVFXComponent::UTerPlayerShieldVFXComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
+	ActiveVisuals.Reserve(6);
+	InactiveVisuals.Reserve(6);
 	ReactionSystem = FSoftObjectPath(TEXT("/Game/Ter/VFX/Combat/Shield/NS_TerShield_Reaction.NS_TerShield_Reaction"));
 	ImpactSystem = FSoftObjectPath(TEXT("/Game/Ter/VFX/Combat/Shield/NS_TerShield_NativeHit.NS_TerShield_NativeHit"));
 	RestoreSystem = FSoftObjectPath(TEXT("/Game/Ter/VFX/Combat/Shield/NS_TerShield_Restore.NS_TerShield_Restore"));
@@ -56,6 +56,11 @@ void UTerPlayerShieldVFXComponent::UninitializeFromAbilitySystem()
 		if (Visual.Component) Visual.Component->DestroyComponent();
 	}
 	ActiveVisuals.Reset();
+	for (FTerActiveShieldVisual& Visual : InactiveVisuals)
+	{
+		if (Visual.Component) Visual.Component->DestroyComponent();
+	}
+	InactiveVisuals.Reset();
 	SetComponentTickEnabled(false);
 }
 
@@ -133,19 +138,46 @@ void UTerPlayerShieldVFXComponent::SpawnVisual(const ETerShieldVisualEvent Event
 	float Radius = 130.0f;
 	Settings->GetScalarParameterValue(FMaterialParameterInfo(TEXT("ShieldRadius")), Radius);
 	Radius = FMath::Max(30.0f, Radius);
-	// Bound visual instances. The native MPC hit position is shared across the world.
+	if (Event == ETerShieldVisualEvent::Break)
+	{
+		// Replace the intact shell; detached fragments from earlier breaks may finish.
+		for (int32 Index = ActiveVisuals.Num() - 1; Index >= 0; --Index)
+		{
+			if (ActiveVisuals[Index].Event == ETerShieldVisualEvent::Break) continue;
+			ReleaseVisual(Index);
+		}
+		// Briefly retain the authored local shell around the circular shatter reaction.
+		SpawnVisual(ETerShieldVisualEvent::Impact, Direction);
+	}
+	// Bound concurrent visual instances.
 	if (ActiveVisuals.Num() >= 6)
 	{
-		if (ActiveVisuals[0].Component) ActiveVisuals[0].Component->DestroyComponent();
-		ActiveVisuals.RemoveAt(0);
+		ReleaseVisual(0);
 	}
-	UNiagaraComponent* Component = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System,
-		GetShieldCenter(), FRotator::ZeroRotator, FVector(Radius),
-		false, false, ENCPoolMethod::None, false);
-	if (!Component) return;
-	FTerActiveShieldVisual& Visual = ActiveVisuals.AddDefaulted_GetRef();
-	Visual.Component = Component;
-	Visual.Material = UMaterialInstanceDynamic::Create(Parent, this);
+	FTerActiveShieldVisual ReusedVisual;
+	const int32 PoolIndex = InactiveVisuals.IndexOfByPredicate([System, Parent](const FTerActiveShieldVisual& Candidate)
+	{
+		return IsValid(Candidate.Component) && Candidate.Component->GetAsset() == System
+			&& IsValid(Candidate.Material) && Candidate.Material->Parent == Parent;
+	});
+	if (PoolIndex != INDEX_NONE)
+	{
+		ReusedVisual = InactiveVisuals[PoolIndex];
+		InactiveVisuals.RemoveAtSwap(PoolIndex);
+	}
+	else
+	{
+		ReusedVisual.Component = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System,
+			GetShieldCenter(), FRotator::ZeroRotator, FVector(Radius),
+			false, false, ENCPoolMethod::None, false);
+		if (!ReusedVisual.Component) return;
+		ReusedVisual.Material = UMaterialInstanceDynamic::Create(Parent, this);
+		ReusedVisual.Component->SetVariableMaterial(TEXT("User.ShieldMaterial"), ReusedVisual.Material);
+	}
+	FTerActiveShieldVisual& Visual = ActiveVisuals.Add_GetRef(ReusedVisual);
+	UNiagaraComponent* Component = Visual.Component;
+	Visual.Age = 0.0f;
+	Visual.Duration = 0.0f;
 	Visual.Direction = Direction.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
 	Visual.Origin = GetShieldCenter();
 	Visual.Event = Event;
@@ -155,47 +187,53 @@ void UTerPlayerShieldVFXComponent::SpawnVisual(const ETerShieldVisualEvent Event
 		: Event == ETerShieldVisualEvent::Restore ? TEXT("RestoreDuration") : TEXT("ImpactDuration");
 	Settings->GetScalarParameterValue(FMaterialParameterInfo(DurationName), Visual.Duration);
 	Visual.Duration = FMath::Max(0.05f, Visual.Duration);
-	if (Event == ETerShieldVisualEvent::Impact)
-	{
-		UMaterialParameterCollection* Collection = LoadObject<UMaterialParameterCollection>(nullptr,
-			TEXT("/Game/Ter/VFX/Combat/Shield/Materials/MPC_Shield.MPC_Shield"));
-		if (Collection)
-		{
-			GetWorld()->GetParameterCollectionInstance(Collection)->SetVectorParameterValue(
-				TEXT("ShieldPos"), Visual.Origin + Visual.Direction * Radius);
-		}
-	}
+	Component->SetWorldLocationAndRotation(Visual.Origin, FRotator::ZeroRotator);
+	Component->SetWorldScale3D(FVector(Radius));
+	Visual.Material->SetScalarParameterValue(TEXT("ShieldMode"), static_cast<float>(Event));
+	Visual.Material->SetScalarParameterValue(TEXT("ShieldEventDuration"), Visual.Duration);
+	Visual.Material->SetVectorParameterValue(TEXT("ShieldCenter"), FLinearColor(Visual.Origin));
+	Visual.Material->SetVectorParameterValue(TEXT("ShieldHitDirection"), FLinearColor(Visual.Direction));
+	Visual.Material->SetVectorParameterValue(TEXT("ShieldHitPosition"), FLinearColor(Visual.Origin + Visual.Direction * Radius));
 	UpdateVisual(Visual);
+	Component->SetVisibility(true);
 	Component->Activate(true);
-	Component->SetVariableMaterial(TEXT("User.ShieldMaterial"), Visual.Material);
 	SetComponentTickEnabled(true);
 }
 
 void UTerPlayerShieldVFXComponent::UpdateVisual(FTerActiveShieldVisual& Visual)
 {
+	static const FName HitPositionName(TEXT("ShieldHitPosition"));
+	static const FName CenterName(TEXT("ShieldCenter"));
 	// Detached fragments keep the impact's world origin; hit and restore shells follow translation.
 	const FVector Center = Visual.Event == ETerShieldVisualEvent::Break ? Visual.Origin : GetShieldCenter();
-	Visual.Component->SetWorldLocationAndRotation(Center, FRotator::ZeroRotator);
-	Visual.Component->SetWorldScale3D(FVector(Visual.Radius));
-	Visual.Material->SetScalarParameterValue(TEXT("ShieldMode"), static_cast<float>(Visual.Event));
-	if (Visual.Event == ETerShieldVisualEvent::Impact)
+	if (!Center.Equals(Visual.Origin, 0.0f))
 	{
-		UMaterialParameterCollection* Collection = LoadObject<UMaterialParameterCollection>(nullptr,
-			TEXT("/Game/Ter/VFX/Combat/Shield/Materials/MPC_Shield.MPC_Shield"));
-		if (Collection)
+		Visual.Component->SetWorldLocation(Center);
+		if (Visual.Event == ETerShieldVisualEvent::Impact)
 		{
-			GetWorld()->GetParameterCollectionInstance(Collection)->SetVectorParameterValue(
-				TEXT("ShieldPos"), Center + Visual.Direction * Visual.Radius);
+			Visual.Material->SetVectorParameterValue(HitPositionName, FLinearColor(Center + Visual.Direction * Visual.Radius));
 		}
-		float StartTime = 0.1f;
-		Visual.Material->Parent->GetScalarParameterValue(FMaterialParameterInfo(TEXT("Hit_Time")), StartTime);
-		Visual.Material->SetScalarParameterValue(TEXT("Hit_Time"), StartTime + Visual.Age / Visual.Duration);
-		return;
+		else
+		{
+			Visual.Material->SetVectorParameterValue(CenterName, FLinearColor(Center));
+		}
+		Visual.Origin = Center;
 	}
-	Visual.Material->SetVectorParameterValue(TEXT("ShieldCenter"), FLinearColor(Center));
-	Visual.Material->SetVectorParameterValue(TEXT("ShieldHitDirection"), FLinearColor(Visual.Direction));
-	Visual.Material->SetScalarParameterValue(TEXT("ShieldAge"), Visual.Age);
-	Visual.Material->SetScalarParameterValue(TEXT("ShieldMode"), static_cast<float>(Visual.Event));
+}
+
+void UTerPlayerShieldVFXComponent::ReleaseVisual(const int32 Index)
+{
+	FTerActiveShieldVisual Visual = ActiveVisuals[Index];
+	ActiveVisuals.RemoveAt(Index);
+	if (!IsValid(Visual.Component)) return;
+	Visual.Component->DeactivateImmediate();
+	Visual.Component->SetVisibility(false);
+	if (InactiveVisuals.Num() >= 6)
+	{
+		if (IsValid(InactiveVisuals[0].Component)) InactiveVisuals[0].Component->DestroyComponent();
+		InactiveVisuals.RemoveAt(0);
+	}
+	InactiveVisuals.Add(Visual);
 }
 
 void UTerPlayerShieldVFXComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -207,8 +245,7 @@ void UTerPlayerShieldVFXComponent::TickComponent(float DeltaTime, ELevelTick Tic
 		Visual.Age += DeltaTime;
 		if (!IsValid(Visual.Component) || Visual.Age >= Visual.Duration)
 		{
-			if (IsValid(Visual.Component)) Visual.Component->DestroyComponent();
-			ActiveVisuals.RemoveAt(Index);
+			ReleaseVisual(Index);
 			continue;
 		}
 		UpdateVisual(Visual);

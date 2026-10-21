@@ -10,6 +10,45 @@
 #include "Engine/Engine.h"
 #include "VFX/TerFluidTrailPath.h"
 #include "Animation/AnimMontage.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Components/SceneComponent.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerFluidReceiverCacheTest, "Ter.VFX.FluidInteraction.ReceiverCache", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerFluidReceiverCacheTest::RunTest(const FString& Parameters)
+{
+	auto* Receiver = NewObject<UTerFluidInteractionReceiverComponent>();
+	auto* Component = NewObject<USceneComponent>();
+	FProperty* Property = Receiver->FluidProperty(Component, TEXT("bAutoActivate"));
+	TestNotNull(TEXT("Reflected component field is available"), Property);
+	TestEqual(TEXT("Repeated lookup resolves the cached field"), Receiver->FluidProperty(Component, TEXT("bAutoActivate")), Property);
+	TestEqual(TEXT("The class cache contains one entry"), Receiver->FluidProperties.Num(), 1);
+	TestNull(TEXT("Missing optional fields remain supported"), Receiver->FluidProperty(Component, TEXT("TerMissingField")));
+	Receiver->FluidProperty(Receiver, TEXT("bAutoActivate"));
+	TestEqual(TEXT("Changing the component class invalidates old entries"), Receiver->FluidProperties.Num(), 1);
+
+	auto* Material = UMaterialInstanceDynamic::Create(UMaterial::GetDefaultMaterial(MD_Surface), Receiver);
+	Receiver->PreviousTrailMaterial = Material;
+	Receiver->PreviousTrailSlots = 2;
+	Material->SetVectorParameterValue(TEXT("TerTrailStartRadius0"), FLinearColor(1, 2, 3, 100));
+	Material->SetVectorParameterValue(TEXT("TerTrailStartRadius1"), FLinearColor(1, 2, 3, 100));
+	Receiver->UpdateTrailMasks();
+	FLinearColor Value;
+	Material->GetVectorParameterValue(TEXT("TerTrailStartRadius1"), Value);
+	TestTrue(TEXT("Disabling/changing the volume material clears old trail slots"), Value == FLinearColor::Transparent);
+	TestEqual(TEXT("No old trail slots remain active"), Receiver->PreviousTrailSlots, 0);
+	Receiver->PreviousDomeMaterial = Material;
+	Receiver->PreviousDomeSlots = 1;
+	Material->SetVectorParameterValue(TEXT("TerDomeCenterRadius0"), FLinearColor(1, 2, 3, 100));
+	Receiver->UpdateHemisphereMasks(nullptr, {}, 0);
+	Material->GetVectorParameterValue(TEXT("TerDomeCenterRadius0"), Value);
+	TestTrue(TEXT("Disabling/changing the volume material clears old dome slots"), Value == FLinearColor::Transparent);
+	TestEqual(TEXT("No old dome slots remain active"), Receiver->PreviousDomeSlots, 0);
+	Receiver->StopInteractions();
+	TestFalse(TEXT("An empty receiver stays unticked"), Receiver->IsComponentTickEnabled());
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerFluidRecoveryTest, "Ter.VFX.FluidInteraction.Recovery", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

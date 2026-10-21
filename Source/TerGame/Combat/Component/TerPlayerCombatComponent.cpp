@@ -35,6 +35,7 @@ void UTerPlayerCombatComponent::UninitializeFromAbilitySystem()
 {
 #if !UE_BUILD_SHIPPING
 	CheatMode = 0;
+	bInfiniteShield = false;
 #endif
 	CancelDodgeSlowMotion();
 	EndDodgeInvulnerability();
@@ -52,6 +53,29 @@ bool UTerPlayerCombatComponent::SetCheatMode(const int32 Mode)
 		return false;
 	}
 	CheatMode = Mode;
+	return true;
+}
+
+bool UTerPlayerCombatComponent::SetInfiniteShield(const bool bEnabled)
+{
+	UAbilitySystemComponent* AbilitySystem = GetInitializedAbilitySystem();
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !AbilitySystem)
+	{
+		return false;
+	}
+	if (bEnabled)
+	{
+		if (IsDead() || !AbilitySystem->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute())
+			|| AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute()) <= 0.0f)
+		{
+			return false;
+		}
+		ClearArmorRecoveryTimers();
+		bRegenerativeArmorBroken = false;
+		AbilitySystem->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(),
+			AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute()));
+	}
+	bInfiniteShield = bEnabled;
 	return true;
 }
 

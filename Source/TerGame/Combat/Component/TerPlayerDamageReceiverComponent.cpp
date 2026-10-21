@@ -178,6 +178,17 @@ void UTerPlayerDamageReceiverComponent::ApplyResolvedAttributeDamage(
 	}
 	if (bHasRegenerativeArmor && RegenerativeArmorDamage > 0.0f)
 	{
+#if !UE_BUILD_SHIPPING
+		const UTerPlayerCombatComponent* Combat = GetOwner()->FindComponentByClass<UTerPlayerCombatComponent>();
+		if (Combat && Combat->HasInfiniteShield())
+		{
+			// Report absorbed damage for normal hit VFX without draining/refilling or firing break/restore events.
+			OutResolution.HealthDamage = FMath::Max(0.0f, HealthBefore - AbilitySystem->GetNumericAttribute(
+				UTerCharacterAttributeSet::GetHealthAttribute()));
+			OutResolution.RegenerativeArmorDamage = FMath::Min(RegenerativeArmorBefore, RegenerativeArmorDamage);
+			return;
+		}
+#endif
 		AbilitySystem->ApplyModToAttribute(
 			UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(),
 			EGameplayModOp::Additive,

@@ -5,9 +5,11 @@
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Character/TerCharacter.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
+#include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/TargetPoint.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "VFX/TerPlayerShieldVFXComponent.h"
 
@@ -54,12 +56,27 @@ bool FTerPlayerShieldVFXIntegrationTest::RunTest(const FString& Parameters)
 		Request.bCanBeGuarded = false;
 		return FTerCombatHitDispatcher::Dispatch(Request);
 	};
+	UTerPlayerCombatComponent* Combat = Player->FindComponentByClass<UTerPlayerCombatComponent>();
+	if (!TestNotNull(TEXT("Player combat exists"), Combat)) { Source->Destroy(); return false; }
+	APlayerController* Controller = Cast<APlayerController>(Player->GetController());
+	if (!TestNotNull(TEXT("Player controller exists"), Controller)) { Source->Destroy(); return false; }
+	const int32 OldCheatMode = Combat->GetCheatMode();
+	Combat->SetCheatMode(1);
+	Controller->ConsoleCommand(TEXT("TerPlayerInfiniteShield 1"), false);
+	TestTrue(TEXT("Console command enables infinite shield"), Combat->HasInfiniteShield());
+	TestTrue(TEXT("Infinite shield accepts an otherwise breaking hit"), Hit(Maximum * 4.0f));
+	TestEqual(TEXT("Infinite shield retains full armor"), ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()), Maximum);
+	TestEqual(TEXT("Infinite shield still spawns a hit visual"), VFX->GetActiveShieldEffectCount(), 1);
+	Controller->ConsoleCommand(TEXT("TerPlayerInfiniteShield 0"), false);
+	TestFalse(TEXT("Console command disables infinite shield"), Combat->HasInfiniteShield());
+	Combat->SetCheatMode(OldCheatMode);
+	VFX->TickComponent(10.0f, LEVELTICK_All, nullptr);
 	TestTrue(TEXT("Real combat dispatcher accepts shielded hit"), Hit(10.0f));
 	TestEqual(TEXT("Shield damage spawns local impact"), VFX->GetActiveShieldEffectCount(), 1);
 	TestTrue(TEXT("Armor decreased"), ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()) < Maximum);
 	TestTrue(TEXT("Real combat dispatcher accepts breaking hit"), Hit(Maximum * 2.0f));
 	TestEqual(TEXT("Shield exhausted"), ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()), 0.0f);
-	TestEqual(TEXT("Breaking hit adds one visual, not two"), VFX->GetActiveShieldEffectCount(), 2);
+	TestEqual(TEXT("Breaking hit replaces old impacts with a local shell and shatter"), VFX->GetActiveShieldEffectCount(), 2);
 	TestTrue(TEXT("Armorless hit still resolves"), Hit(1.0f));
 	TestEqual(TEXT("Armorless hit adds no shield visual"), VFX->GetActiveShieldEffectCount(), 2);
 	ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), Maximum * 0.25f);
