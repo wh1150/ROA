@@ -2,6 +2,7 @@
 #include "TerAttackSheetUtils.h"
 
 #include "Animation/AnimMontage.h"
+#include "Combat/Data/TerCombatReactionTypes.h"
 #include "DataTableEditorUtils.h"
 #include "Engine/DataTable.h"
 #include "Parser/SheetParserUtils.h"
@@ -47,7 +48,7 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 	}
 	const TArray<FString> RequiredHeaders = {
 		TEXT("RowName"), TEXT("DisplayName"), TEXT("Description"), TEXT("DamageMultiplier"),
-		TEXT("PoiseMultiplier"), TEXT("PoiseDamageMultiplier"), TEXT("AttackTag"), TEXT("Montage"),
+		TEXT("PoiseMultiplier"), TEXT("PoiseDamageMultiplier"), TEXT("ReactionStage"), TEXT("AttackTag"), TEXT("Montage"),
 		TEXT("AttackType"), TEXT("ActionSocketName"), TEXT("BurstType")
 	};
 	if (!TerAttackSheetUtils::ValidateHeaders(GetHeaders(), RequiredHeaders, OutError))
@@ -64,6 +65,7 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 		float PoiseMultiplier = 1.0f;
 		float PoiseDamageMultiplier = 0.0f;
 		FGameplayTag AttackTag;
+		FGameplayTag ReactionStage;
 		UAnimMontage* Montage = nullptr;
 		ETerAttackType AttackType = ETerAttackType::Weak;
 		ETerBurstType BurstType = ETerBurstType::Normal;
@@ -98,6 +100,26 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 		}
 		Motion.DisplayName = FText::FromString(SheetParserUtils::TrimCell(RowData.FindRef(TEXT("DisplayName"))));
 		Motion.Description = FText::FromString(SheetParserUtils::TrimCell(RowData.FindRef(TEXT("Description"))));
+		FString ReactionStageString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("ReactionStage")));
+		if (ReactionStageString.IsEmpty())
+		{
+			ReactionStageString = TEXT("Light");
+		}
+		else if (ReactionStageString == TEXT("Middle"))
+		{
+			ReactionStageString = TEXT("Medium");
+		}
+		if (!ReactionStageString.StartsWith(TEXT("Ter.Combat.Reaction.")))
+		{
+			ReactionStageString = TEXT("Ter.Combat.Reaction.") + ReactionStageString;
+		}
+		Motion.ReactionStage = FGameplayTag::RequestGameplayTag(FName(*ReactionStageString), false);
+		if (!TerCombatReactionStages::FindDefinition(Motion.ReactionStage))
+		{
+			OutError = FString::Printf(TEXT("Invalid ReactionStage in row %s: %s. Expected None, Light, Middle, Medium or Heavy."),
+				*RowNameString, *RowData.FindRef(TEXT("ReactionStage")));
+			return false;
+		}
 		const FString AttackTagString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("AttackTag")));
 		Motion.AttackTag = FGameplayTag::RequestGameplayTag(FName(*AttackTagString), false);
 		if (!Motion.AttackTag.IsValid())
@@ -209,6 +231,7 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 		Asset->DamageMultiplier = Motion.DamageMultiplier;
 		Asset->PoiseMultiplier = Motion.PoiseMultiplier;
 		Asset->PoiseDamageMultiplier = Motion.PoiseDamageMultiplier;
+		Asset->ReactionStage = Motion.ReactionStage;
 		Asset->AttackTag = Motion.AttackTag;
 		Asset->Montage = Motion.Montage;
 		Asset->AttackType = Motion.AttackType;

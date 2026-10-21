@@ -31,7 +31,7 @@ bool FTerAttackSheetImportTest::RunTest(const FString& Parameters)
 	UTerAttackMotionTable* Root = NewObject<UTerAttackMotionTable>();
 	FindFProperty<FObjectPropertyBase>(Root->GetClass(), TEXT("TargetTable"))->SetObjectPropertyValue_InContainer(Root, Table);
 	FindFProperty<FStructProperty>(Root->GetClass(), TEXT("DataAssetDirectory"))->ContainerPtrToValuePtr<FDirectoryPath>(Root)->Path = Folder + TEXT("/Attacks");
-	const FString RootJson = TEXT(R"({"headers":["RowName","DisplayName","Description","DamageMultiplier","PoiseMultiplier","PoiseDamageMultiplier","AttackTag","Montage","AttackType","ActionSocketName","BurstType"],"rows":[["Charge","Charge","","1","1","1","Ter.Item.Equipment.GreatSword.Burst","","Burst","Hand","Charge"],["Follow","Follow","","1","1","1","Ter.Item.Equipment.Katana.Burst","","Burst","Hand","FollowUp"],["A","A","","1","1","1","Ter.Item.Equipment.Katana.Burst","","Burst","Hand",""],["B","B","","1","1","1","Ter.Item.Equipment.Katana.Burst","","Burst","Hand","Normal"]]})");
+	const FString RootJson = TEXT(R"({"headers":["RowName","DisplayName","Description","DamageMultiplier","PoiseMultiplier","PoiseDamageMultiplier","AttackTag","Montage","AttackType","ActionSocketName","BurstType","ReactionStage"],"rows":[["Charge","Charge","","1","1","1","Ter.Item.Equipment.GreatSword.Burst","","Burst","Hand","Charge","Light"],["Follow","Follow","","1","1","1","Ter.Item.Equipment.Katana.Burst","","Burst","Hand","FollowUp","Middle"],["A","A","","1","1","1","Ter.Item.Equipment.Katana.Burst","","Burst","Hand","","Heavy"],["B","B","","1","1","1","Ter.Item.Equipment.Katana.Burst","","Burst","Hand","Normal","None"]]})");
 	FString Error;
 	if (!TestTrue(TEXT("Root accepts shared classification tags without AttackIndex or ChargeDuration"), Root->Parse(RootJson, Error)))
 	{
@@ -43,6 +43,12 @@ bool FTerAttackSheetImportTest::RunTest(const FString& Parameters)
 	UTerAttackMotionData* First = Table->FindRow<FTerAttackMotionTableRow>(TEXT("A"), TEXT("Test"))->DataAsset;
 	UTerAttackMotionData* Second = Table->FindRow<FTerAttackMotionTableRow>(TEXT("B"), TEXT("Test"))->DataAsset;
 	TestTrue(TEXT("Blank mode defaults to Normal"), First->BurstType == ETerBurstType::Normal);
+	TestTrue(TEXT("Light reaction imported"), ChargeAttack->ReactionStage == TerCombatGameplayTags::Reaction_Light);
+	TestTrue(TEXT("Middle maps to Medium"), FollowAttack->ReactionStage == TerCombatGameplayTags::Reaction_Medium);
+	TestTrue(TEXT("Heavy reaction imported"), First->ReactionStage == TerCombatGameplayTags::Reaction_Heavy);
+	TestTrue(TEXT("Explicit None is preserved"), Second->ReactionStage == TerCombatGameplayTags::Reaction_None);
+	TestFalse(TEXT("Unknown reaction rejects the import"), Root->Parse(RootJson.Replace(TEXT("Heavy"), TEXT("InvalidStage")), Error));
+	TestTrue(TEXT("Invalid reaction preserves previous data"), First->ReactionStage == TerCombatGameplayTags::Reaction_Heavy);
 	First->ReactionStage = TerCombatGameplayTags::Reaction_None;
 
 	UTerAttackFollowUpTable* Follow = NewObject<UTerAttackFollowUpTable>();
@@ -107,7 +113,7 @@ bool FTerAttackSheetImportTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	TestTrue(TEXT("Root reimport preserves same-mode links"), ChargeAttack->ChargeData == ChargeSettings && FollowAttack->FollowUpData == Settings);
-	TestTrue(TEXT("Root does not overwrite ReactionStage"), First->ReactionStage == TerCombatGameplayTags::Reaction_None);
+	TestTrue(TEXT("Root reimport updates ReactionStage from the sheet"), First->ReactionStage == TerCombatGameplayTags::Reaction_Heavy);
 	TestTrue(TEXT("Empty follow-up sheet imports"), Follow->Parse(TEXT(R"({"headers":["RowName","FollowUpList"],"rows":[]})"), Error));
 	TestNull(TEXT("Removed follow-up rows clear links"), FollowAttack->FollowUpData.Get());
 	TestTrue(TEXT("Removed follow-up rows leave the table"), Follow->TargetTable->GetRowNames().IsEmpty());
