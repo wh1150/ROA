@@ -195,7 +195,6 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	}
 	SetActiveAttack(AttackTag, AttackData);
 	ActiveEquipmentSlot = EquipmentSlot;
-	Combo->SetLastAttackEquipmentSlot(EquipmentSlot);
 	if (UTerAttackTraceComponent* Trace = Avatar->FindComponentByClass<UTerAttackTraceComponent>())
 	{
 		ActiveTrace = Trace;
@@ -397,7 +396,6 @@ void UTerGameplayAbility_Attack::PlayFollowUpAttack(const UTerAttackMotionData* 
 
 	SetActiveAttack(ActiveAttackTag, AttackData);
 	ActiveEquipmentSlot = EquipmentSlot;
-	Combo->SetLastAttackEquipmentSlot(EquipmentSlot);
 	Combo->BeginAttack(ETerAttackInput::Strong);
 	if (IsActive() && ActiveCombo.Get() == Combo)
 	{
@@ -627,7 +625,6 @@ void UTerGameplayAbility_Attack::OnChargeReleased(float TimeHeld)
 	}
 	SetActiveAttack(ActiveAttackTag, ReleasedAttack);
 	ActiveEquipmentSlot = EquipmentSlot;
-	Combo->SetLastAttackEquipmentSlot(EquipmentSlot);
 	PlayAttackMontage();
 }
 
