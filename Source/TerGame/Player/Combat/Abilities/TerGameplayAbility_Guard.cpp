@@ -198,31 +198,20 @@ const UTerGuardMotionData* UTerGameplayAbility_Guard::ResolveGuardMotion(
 	OutEquipmentSlot = ETerEquipmentSlot::None;
 	const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(ActorInfo ? ActorInfo->OwnerActor.Get() : nullptr);
 	const UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr;
-	const AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
-	const UTerComboComponent* Combo = Avatar ? Avatar->FindComponentByClass<UTerComboComponent>() : nullptr;
 	if (!Equipment)
 	{
 		return nullptr;
 	}
 
-	const ETerEquipmentSlot PreferredSlot = Combo && Combo->GetLastAttackEquipmentSlot() != ETerEquipmentSlot::None
-		? Combo->GetLastAttackEquipmentSlot()
-		: ETerEquipmentSlot::Katana;
-	const ETerEquipmentSlot FallbackSlot = PreferredSlot == ETerEquipmentSlot::Katana
-		? ETerEquipmentSlot::GreatSword
-		: ETerEquipmentSlot::Katana;
-	for (const ETerEquipmentSlot EquipmentSlot : { PreferredSlot, FallbackSlot })
+	const UTerItemDefinition* ItemDefinition = Equipment->GetItemDefinition(ETerEquipmentSlot::Katana);
+	const UTerItemFragment_AnimationData* AnimationData = ItemDefinition
+		? ItemDefinition->FindFragment<UTerItemFragment_AnimationData>()
+		: nullptr;
+	const UTerGuardMotionData* GuardMotion = AnimationData ? AnimationData->GuardMotionData.Get() : nullptr;
+	if (GuardMotion && GuardMotion->StartMontage && GuardMotion->EndMontage)
 	{
-		const UTerItemDefinition* ItemDefinition = Equipment->GetItemDefinition(EquipmentSlot);
-		const UTerItemFragment_AnimationData* AnimationData = ItemDefinition
-			? ItemDefinition->FindFragment<UTerItemFragment_AnimationData>()
-			: nullptr;
-		const UTerGuardMotionData* GuardMotion = AnimationData ? AnimationData->GuardMotionData.Get() : nullptr;
-		if (GuardMotion && GuardMotion->StartMontage && GuardMotion->EndMontage)
-		{
-			OutEquipmentSlot = EquipmentSlot;
-			return GuardMotion;
-		}
+		OutEquipmentSlot = ETerEquipmentSlot::Katana;
+		return GuardMotion;
 	}
 	return nullptr;
 }
