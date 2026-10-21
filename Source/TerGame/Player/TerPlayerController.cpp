@@ -212,14 +212,6 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 				return true;
 			}
 		}
-		if (Params.Key == EKeys::T && !bShowMouseCursor && IsValid(ActiveSuget) && GetPawn())
-		{
-			if (IsAimingSugetPing() || bSugetCommandWheelOpen) EndSugetPingAim();
-			else BeginSugetPingAim();
-			ConsumedPingKeys.Add(Params.Key);
-			LastPlayerInputAt = GetWorld()->GetTimeSeconds();
-			return true;
-		}
 		if ((IsAimingSugetPing() || bSugetCommandWheelOpen) && (Params.Key == EKeys::LeftMouseButton || Params.Key == EKeys::RightMouseButton))
 		{
 			ConsumedPingKeys.Add(Params.Key);
