@@ -142,6 +142,20 @@ void ATerPlayerState::ResetCurrentAttackPreset()
 	Spec.ResetCurrentAttackPreset(this);
 }
 
+bool ATerPlayerState::TryEquipBurstSlotUpgradeModule(
+	const FGameplayTag AttackTag,
+	UTerBurstSlotUpgradeModuleData* Module,
+	FString& OutError)
+{
+	return Spec.TryEquipBurstSlotUpgradeModule(AttackTag, Module, OutError);
+}
+
+UTerBurstSlotUpgradeModuleData* ATerPlayerState::GetEquippedBurstSlotUpgradeModule(
+	const FGameplayTag AttackTag) const
+{
+	return Spec.GetEquippedBurstSlotUpgradeModule(AttackTag);
+}
+
 void ATerPlayerState::GrantAbilitySets()
 {
 	if (bAbilitySetsGranted || !HasAuthority() || !AbilitySystemComponent)

@@ -8,6 +8,7 @@
 
 class UTerAttackMotionData;
 class UTerAttackMotionPreset;
+class UTerBurstSlotUpgradeModuleData;
 
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerPlayerSpec
@@ -27,6 +28,11 @@ public:
 
 	void ResetCurrentAttackPreset(UObject* Outer);
 
+	bool TryEquipBurstSlotUpgradeModule(FGameplayTag AttackTag,
+		UTerBurstSlotUpgradeModuleData* Module, FString& OutError);
+
+	UTerBurstSlotUpgradeModuleData* GetEquippedBurstSlotUpgradeModule(FGameplayTag AttackTag) const;
+
 private:
 	UPROPERTY(EditDefaultsOnly, Category="Attack")
 	TObjectPtr<UTerAttackMotionPreset> DefaultAttackPreset;
@@ -36,6 +42,9 @@ private:
 
 	UPROPERTY(Transient)
 	TMap<ETerEquipmentSlot, TObjectPtr<const UTerAttackMotionPreset>> AttackPresetsBySlot;
+
+	UPROPERTY(Transient, VisibleAnywhere, Category="Attack|Burst Slot Upgrade Module")
+	TMap<FGameplayTag, TObjectPtr<UTerBurstSlotUpgradeModuleData>> BurstSlotUpgradeModules;
 
 	void RebuildCurrentAttackPreset(UObject* Outer);
 };
