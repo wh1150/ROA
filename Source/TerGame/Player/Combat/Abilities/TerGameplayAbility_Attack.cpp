@@ -25,6 +25,7 @@
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
 #include "Player/Combat/Combo/TerAnimNotifyState_AttackMovement.h"
 #include "Player/Combat/Data/TerAttackMotionData.h"
+#include "Player/Combat/Data/TerBurstSlotUpgradeModuleData.h"
 #include "Player/Combat/Data/TerAttackChargeData.h"
 #include "Player/Combat/Data/TerAttackFollowUpData.h"
 #include "Player/Combat/Data/TerChargeMotionData.h"
@@ -187,6 +188,8 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	}
 
 	ActiveCombo = Combo;
+	ActiveBurstSlotUpgradeModule = AttackData->AttackType == ETerAttackType::Burst
+		? PlayerState->GetEquippedBurstSlotUpgradeModule(AttackTag) : nullptr;
 	PendingFollowUpAttacks.Reset();
 	NextFollowUpIndex = 0;
 	if (AttackData->AttackType == ETerAttackType::Burst && AttackData->BurstType == ETerBurstType::FollowUp && AttackData->FollowUpData)
@@ -742,6 +745,7 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 		ChargeDelayTask = nullptr;
 	}
 	ActiveAttackData.Reset();
+	ActiveBurstSlotUpgradeModule = nullptr;
 	PendingFollowUpAttacks.Reset();
 	NextFollowUpIndex = 0;
 	AttackMontageTask = nullptr;

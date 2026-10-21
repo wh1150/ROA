@@ -13,6 +13,7 @@
 class UTerComboComponent;
 class UTerAttackTraceComponent;
 class UTerAttackMotionData;
+class UTerBurstSlotUpgradeModuleData;
 class UAbilityTask_WaitDelay;
 class UAbilityTask_PlayMontageAndWait;
 class UAbilityTask_ApplyRootMotionConstantForce;
@@ -35,6 +36,8 @@ class TERGAME_API UTerGameplayAbility_Attack : public UTerGameplayAbility
 
 public:
 	UTerGameplayAbility_Attack();
+
+	const UTerBurstSlotUpgradeModuleData* GetActiveBurstSlotUpgradeModule() const { return ActiveBurstSlotUpgradeModule; }
 
 	void BeginAttackMovement(const UTerAnimNotifyState_AttackMovement* Source, float TotalDuration);
 	void EndAttackMovement(const UTerAnimNotifyState_AttackMovement* Source);
@@ -104,6 +107,8 @@ private:
 	TWeakObjectPtr<UTerPoiseComponent> ActivePoise;
 	FTerHyperArmorHandle PoiseHandle;
 	TWeakObjectPtr<const UTerAttackMotionData> ActiveAttackData;
+	UPROPERTY()
+	TObjectPtr<UTerBurstSlotUpgradeModuleData> ActiveBurstSlotUpgradeModule;
 	UPROPERTY()
 	TArray<TObjectPtr<UTerAttackMotionData>> PendingFollowUpAttacks;
 	int32 NextFollowUpIndex = 0;
