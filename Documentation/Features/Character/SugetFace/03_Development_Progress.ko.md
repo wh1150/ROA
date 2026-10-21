@@ -1,6 +1,8 @@
 # 스게봇 SDF 표정 — 개발 진행도 및 페이즈
 
 기준일: 2026-10-07
+
+> 2026-10-19: 아래 Python 스크립트 언급은 개발 당시 기록이다. 해당 도구는 제거했으며, 저장된 에셋은 에디터에서 관리한다.
 신규 구현 기준: P5 시선·도착 바운스 구현 및 회귀 검증 완료. 실제 연기 감상은 확인 대상이다.
 백업의 빌드 성공이나 문서 작성 완료를 SDF 기능 완료로 집계하지 않는다.
 
@@ -732,3 +734,16 @@ Development Editor 빌드 및 git diff --check 통과. 로그: Saved/SugetFace/b
   맵은 저장하지 않았으며, 별도 사용자 응답 또는 직접 저장이 필요하다.
 
 - 별도 UnrealEditor-Cmd 프로세스로 저장된 에셋을 재로드하여 24개 포즈 보존과 231회 평가를 재검증했다. 명령렛 종료 코드 0, 로그: Saved/SugetFace/verify-renamed-assets.log.
+
+## 2026-10-20 얼굴 MID 파라미터 출력 최적화
+
+- 구현 완료: 파라미터 이름 1회 생성, 속성별 최종 출력 비교, MID/라이브러리/모드별 캐시 무효화.
+- 구현 완료: 아틀라스 고정 설정 변경 감지, 좌우 프레임 독립 갱신, 미사용 윤곽 경로 제외.
+- 구현 완료: TEST.MaterialOutput 회귀 테스트 추가. 기존 표정/애니메이션/시선 테스트와 함께 검증한다.
+- 검증 진행 중: 에디터 타깃 빌드 및 Ter.SugetFace 자동화 테스트.
+- 미측정: 실제 게임의 동시 봇 수별 CPU/GPU 시간. setter 호출 감소를 프레임 시간 개선으로 단정하지 않는다.
+- 검증 완료: TerGameEditor Win64 Development 빌드 성공(80.26초), Saved/Logs/SugetFaceMaterialOutput-build.log.
+- 검증 완료: 별도 UnrealEditor-Cmd NullRHI 프로세스에서 Ter.SugetFace 9/9 성공, 종료 코드 0. 신규 TEST.MaterialOutput과 기존 AnimationEvaluation/ExpressionTransition/Gaze/Contour/Sequencer 테스트 포함.
+- 출력 검증: 컨투어 최초 43회→동일 출력 0회, 왼쪽 시선/오른쪽 핸들/왼쪽 색상 각각 1회. 아틀라스 최초 18회→동일 출력 0회, 프레임 변경 1회. 설정 변경·프레임 클램프·MID/라이브러리/모드 교체 재초기화 통과.
+- 로그: Saved/Logs/SugetFaceMaterialOutput-tests.log. 보고서: Saved/SugetFace/MaterialOutputTestReport.
+- 미검증: 실제 PIE 화면 비교 및 패키징. BP/머티리얼 에셋은 수정하지 않았다.

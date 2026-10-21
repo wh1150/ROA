@@ -1,5 +1,6 @@
 #include "TerGameplayAbility_Jump.h"
 
+#include "Combat/Component/TerCombatComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "GameFramework/Character.h"
 #include "Player/TerPlayerTags.h"
@@ -26,6 +27,11 @@ bool UTerGameplayAbility_Jump::CanActivateAbility(const FGameplayAbilitySpecHand
 		return false;
 	}
 	const ACharacter* Character = Cast<ACharacter>(ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr);
+	const UTerCombatComponent* Combat = Character ? Character->FindComponentByClass<UTerCombatComponent>() : nullptr;
+	if (Combat && Combat->DoesReactionBlockJump())
+	{
+		return false;
+	}
 	return Character && Character->CanJump();
 }
 

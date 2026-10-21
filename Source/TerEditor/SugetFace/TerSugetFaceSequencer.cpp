@@ -1,6 +1,6 @@
 #include "TerSugetFaceSequencer.h"
 #include "STerSugetPoseTile.h"
-#include "Character/Suget/TerSugetFaceComponent.h"
+#include "Suget/TerSugetFaceComponent.h"
 #include "Curves/CurveFloat.h"
 
 #include "Editor.h"
@@ -1110,7 +1110,7 @@ bool FTerSugetSequencerTest::RunTest(const FString& Parameters)
     for (const TCHAR* Name : AssetNames)
     {
         const FString Path
-            = FString::Printf(TEXT("/Game/Ter/Character/Suget/Face/Contour/%s.%s"), Name, Name);
+            = FString::Printf(TEXT("/Game/Ter/Suget/Face/Contour/%s.%s"), Name, Name);
         UTerSugetFaceAnimation* Original = LoadObject<UTerSugetFaceAnimation>(nullptr, *Path);
         if (!TestNotNull(Path, Original)) continue;
         UTerSugetFaceAnimation* Copy = DuplicateObject(Original, GetTransientPackage());

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GameFramework/Actor.h"
+#include "GameplayTagContainer.h"
 #include "TerBossMissileActor.generated.h"
 
 class USphereComponent;
@@ -49,6 +50,10 @@ public:
 
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Missile|Combat")
 	float ExplosionPoiseDamage = 0.0f;
+
+	/** Explosion reaction stage. Unspecified = Light. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Reaction", meta=(Categories="Ter.Combat.Reaction"))
+	FGameplayTag ExplosionReactionStage;
 
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Missile|Indicator")
 	TObjectPtr<UDecalComponent> ImpactIndicator;

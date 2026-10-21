@@ -108,13 +108,17 @@ void ABossBaseCharacter::SetAttackTracking(bool bEnabled)
 	bTrackingAttackTarget = bEnabled;
 }
 
-void ABossBaseCharacter::TrackAttackTarget(float TargetYaw, float DefaultTurnSpeed, float DeltaSeconds)
+void ABossBaseCharacter::TrackAttackTarget(float TargetYaw, float TargetDistance, float DefaultTurnSpeed, float DeltaSeconds)
 {
 	if (!bTrackingAttackTarget || IsDead() || IsStaggered()) { return; }
+	TrackingAimOffset = FMath::FInterpConstantTo(TrackingAimOffset, TrackingAimOffsetTarget, DeltaSeconds, TrackingAimOffsetRate);
+	// 타겟을 정면선 오른쪽 Offset(cm)에 두려면 그만큼 왼쪽으로 돈다: asin(Offset / 거리).
+	const float AimYaw = TargetDistance > 1.0f
+		? -FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(TrackingAimOffset / TargetDistance, -0.9f, 0.9f))) : 0.0f;
 	const float Speed = TrackingTurnSpeed >= 0.0f ? TrackingTurnSpeed : DefaultTurnSpeed;
 	const float Limit = FMath::Min(FMath::Max(0.0f, Speed * DeltaSeconds), FMath::Max(0.0f, TrackingMaxAngle - TrackingAngleUsed));
 	FRotator Rotation = GetActorRotation();
-	const float Step = FMath::Clamp(FMath::FindDeltaAngleDegrees(Rotation.Yaw, TargetYaw), -Limit, Limit);
+	const float Step = FMath::Clamp(FMath::FindDeltaAngleDegrees(Rotation.Yaw, TargetYaw + AimYaw), -Limit, Limit);
 	Rotation.Yaw += Step;
 	TrackingAngleUsed += FMath::Abs(Step);
 	SetActorRotation(Rotation);
@@ -172,6 +176,7 @@ void ABossBaseCharacter::BeginPlay()
 void ABossBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	AttackTrace->EndAttack();
+	ClearStaggerState();
 	DamageReceiverComponent->UninitializeFromAbilitySystem();
 	CombatComponent->OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleCombatReaction);
 	CombatComponent->OnReactionFinished.RemoveDynamic(this, &ThisClass::HandleCombatReactionFinished);
@@ -230,9 +235,10 @@ void ABossBaseCharacter::OnAbilityEnded(const FAbilityEndedData& Data)
 }
 
 void ABossBaseCharacter::HandleCombatReaction(
-	const ETerCombatReaction Reaction,
+	const FTerCombatReactionResult Result,
 	const FVector AttackDirection)
 {
+	const ETerCombatReaction Reaction = Result.Reaction;
 	(void)AttackDirection;
 	if (Reaction == ETerCombatReaction::Death)
 	{
@@ -244,11 +250,26 @@ void ABossBaseCharacter::HandleCombatReaction(
 	}
 }
 
-void ABossBaseCharacter::HandleCombatReactionFinished(const ETerCombatReaction Reaction)
+void ABossBaseCharacter::HandleCombatReactionFinished(const FTerCombatReactionResult Result)
 {
+	const ETerCombatReaction Reaction = Result.Reaction;
 	if (UTerCombatComponent::IsStaggerReaction(Reaction))
 	{
-		AbilitySystemComponent->RemoveLooseGameplayTag(BossGameplayTags::State_Staggered);
+		ClearStaggerState();
+	}
+}
+
+void ABossBaseCharacter::ClearStaggerState()
+{
+	++StaggerSerial;
+	GetWorldTimerManager().ClearTimer(StaggerLoopTimer);
+	AbilitySystemComponent->SetLooseGameplayTagCount(BossGameplayTags::State_Staggered, 0);
+	// Detach before cancellation: OnAbilityEnded must not finish the replacement reaction.
+	const FGameplayAbilitySpecHandle PreviousHandle = ActiveStaggerHandle;
+	ActiveStaggerHandle = FGameplayAbilitySpecHandle();
+	if (PreviousHandle.IsValid())
+	{
+		AbilitySystemComponent->CancelAbilityHandle(PreviousHandle);
 	}
 }
 
@@ -258,7 +279,7 @@ void ABossBaseCharacter::BeginStagger()
 	{
 		return;
 	}
-	AbilitySystemComponent->AddLooseGameplayTag(BossGameplayTags::State_Staggered);
+	AbilitySystemComponent->SetLooseGameplayTagCount(BossGameplayTags::State_Staggered, 1);
 	bTrackingAttackTarget = false;
 	if (ActivePatternHandle.IsValid())
 	{
@@ -313,13 +334,14 @@ void ABossBaseCharacter::RepeatStaggerLoop()
 	const float Delay = (LastLoopStart - AnimInstance->Montage_GetPosition(Montage)) / PlayRate + 0.1f;
 	TWeakObjectPtr<UAnimInstance> WeakAnimInstance = AnimInstance;
 	TWeakObjectPtr<UAnimMontage> WeakMontage = Montage;
-	GetWorldTimerManager().SetTimer(StaggerLoopTimer, [WeakAnimInstance, WeakMontage, ExitSection]()
+	const uint64 CurrentSerial = StaggerSerial;
+	GetWorldTimerManager().SetTimer(StaggerLoopTimer, FTimerDelegate::CreateWeakLambda(this, [this, WeakAnimInstance, WeakMontage, ExitSection, CurrentSerial]()
 	{
-		if (WeakAnimInstance.IsValid() && WeakMontage.IsValid() && WeakAnimInstance->Montage_IsPlaying(WeakMontage.Get()))
+		if (CurrentSerial == StaggerSerial && WeakAnimInstance.IsValid() && WeakMontage.IsValid() && WeakAnimInstance->Montage_IsPlaying(WeakMontage.Get()))
 		{
 			WeakAnimInstance->Montage_SetNextSection(LoopSection, ExitSection, WeakMontage.Get());
 		}
-	}, Delay, false);
+	}), Delay, false);
 }
 
 void ABossBaseCharacter::FinishStagger()
@@ -329,7 +351,6 @@ void ABossBaseCharacter::FinishStagger()
 		return;
 	}
 	CombatComponent->FinishReaction();
-	AbilitySystemComponent->RemoveLooseGameplayTag(BossGameplayTags::State_Staggered);
 }
 
 void ABossBaseCharacter::Die()
@@ -339,11 +360,7 @@ void ABossBaseCharacter::Die()
 		return;
 	}
 	AttackTrace->EndAttack();
-	GetWorldTimerManager().ClearTimer(StaggerLoopTimer);
-	if (AbilitySystemComponent->HasMatchingGameplayTag(BossGameplayTags::State_Staggered))
-	{
-		AbilitySystemComponent->RemoveLooseGameplayTag(BossGameplayTags::State_Staggered);
-	}
+	ClearStaggerState();
 	bTrackingAttackTarget = false;
 	AbilitySystemComponent->AddLooseGameplayTag(BossGameplayTags::State_Dead);
 	if (ABossAIController* AI = Cast<ABossAIController>(GetController()))

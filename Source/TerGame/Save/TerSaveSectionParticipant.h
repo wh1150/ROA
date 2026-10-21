@@ -4,8 +4,41 @@
 
 #include "CoreMinimal.h"
 #include "UObject/Interface.h"
+#include "UObject/SoftObjectPath.h"
+#include "Containers/ArrayView.h"
 
 #include "TerSaveSectionParticipant.generated.h"
+
+/** Read-only, migrated data for one section of the current primary or backup candidate. */
+struct FTerSaveSectionDataView
+{
+	FName Category;
+	FName Section;
+	const FString* DataJson = nullptr;
+	bool bResetToDefault = false;
+};
+
+struct FTerSaveAssetCollectionContext
+{
+	/** Valid only during CollectSaveAssets; participants must not retain these views. */
+	TConstArrayView<FTerSaveSectionDataView> Sections;
+
+	const FTerSaveSectionDataView* FindSection(FName Category, FName Section) const
+	{
+		for (const FTerSaveSectionDataView& Data : Sections)
+		{
+			if (Data.Category == Category && Data.Section == Section) return &Data;
+		}
+		return nullptr;
+	}
+};
+
+/** Optional paths preserve section-specific recovery, such as clearing an invalid QuickBar slot. */
+struct FTerSaveAssetRequests
+{
+	TArray<FSoftObjectPath> RequiredPaths;
+	TArray<FSoftObjectPath> OptionalPaths;
+};
 
 UINTERFACE()
 class TERGAME_API UTerSaveSectionParticipant : public UInterface
@@ -44,7 +77,14 @@ public:
 		return false;
 	}
 
-	/** Prepares a migrated payload without changing runtime state. bResetToDefault represents a missing section. */
+	/**
+	 * Declares assets without loading or changing runtime/prepared state. Asset-free sections return true with no paths.
+	 * OutRequests is shared by all participants: only append; never remove or modify existing entries.
+	 */
+	virtual bool CollectSaveAssets(const FString& DataJson, bool bResetToDefault,
+		const FTerSaveAssetCollectionContext& Context, FTerSaveAssetRequests& OutRequests, FString& OutError) const = 0;
+
+	/** Prepares a migrated payload after collected assets are resident. bResetToDefault represents a missing section. */
 	virtual bool PrepareSaveData(const FString& DataJson, bool bResetToDefault, FString& OutError) = 0;
 
 	/** Cross-validates this prepared payload against other already-prepared sections. */

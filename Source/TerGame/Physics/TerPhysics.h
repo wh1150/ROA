@@ -15,6 +15,7 @@ namespace TerObjectType
 	inline constexpr ECollisionChannel Player = ECC_GameTraceChannel5;
 	inline constexpr ECollisionChannel Enemy = ECC_GameTraceChannel6;
 	inline constexpr ECollisionChannel Attack = ECC_GameTraceChannel7;
+	inline constexpr ECollisionChannel Interactable = ECC_GameTraceChannel8;
 }
 
 namespace TerCollisionProfile

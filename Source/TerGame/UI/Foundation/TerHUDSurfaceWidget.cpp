@@ -4,6 +4,11 @@
 #include "Components/NamedSlot.h"
 #include "Components/RetainerBox.h"
 #include "Materials/MaterialInstanceDynamic.h"
+UTerHUDSurfaceWidget::UTerHUDSurfaceWidget(const FObjectInitializer& ObjectInitializer)
+    : Super(ObjectInitializer)
+{
+    bUseWorldTime = true;
+}
 
 void UTerHUDSurfaceWidget::NativePreConstruct()
 {

@@ -21,6 +21,7 @@
 #include "TerLogChannels.h"
 #include "TransformMotion/TerTransformTransitionComponent.h"
 #include "TransformMotion/Strategy/TerTransformTransitionStrategy.h"
+#include "TransformMotion/TerWeaponScarComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerWeaponPresentationComponent)
 
@@ -453,7 +454,7 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 		Entry.StowedFromTransform = TransitionComponent->GetComponentTransform();
 	}
 
-	// The weapon leaves from its current parent; a ghost left behind stays attached there.
+	// Drawing keeps the ghost on its previous anchor; stowing leaves it in world space.
 	USceneComponent* PreviousParent = TransitionComponent->GetAttachParent();
 	const FName PreviousSocketName = TransitionComponent->GetAttachSocketName();
 	const FTransform PreviousTransform = Entry.PresentationActor
@@ -566,7 +567,9 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 			Context.ActionSocketName = Entry.ActionSocketName;
 		}
 		const int32 GhostRunsBefore = Entry.GhostRuns.Num();
-		bTransformDriven = StartTransitionEffects(Entry, Context, PreviousTransform, PreviousParent, PreviousSocketName, RealVisibility);
+		bTransformDriven = StartTransitionEffects(Entry, Context, PreviousTransform,
+			bStowing ? nullptr : PreviousParent,
+			bStowing ? NAME_None : PreviousSocketName, RealVisibility);
 		if (bStowing && Entry.GhostRuns.Num() > GhostRunsBefore)
 		{
 			Entry.StowedFromGhost = Entry.GhostRuns.Last().Ghost;
@@ -1014,6 +1017,14 @@ void UTerWeaponPresentationComponent::SyncAttackTraceWeaponMesh() const
 			? GetPresentedMesh(ActionEquipmentSlot)
 			: nullptr;
 		AttackTraceComponent->SetWeaponMesh(ActionMesh);
+		for (const TPair<ETerEquipmentSlot, FTerPresentedMeshEntry>& Pair : PresentedMeshes)
+		{
+			ATerPresentationActor* Weapon = Pair.Value.PresentationActor;
+			if (UTerWeaponScarComponent* Scar = Weapon ? Weapon->FindComponentByClass<UTerWeaponScarComponent>() : nullptr)
+			{
+				Scar->SetAttackTrace(ActionMesh && Pair.Value.MeshComponent == ActionMesh ? AttackTraceComponent : nullptr);
+			}
+		}
 	}
 }
 

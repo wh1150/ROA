@@ -26,11 +26,20 @@ public:
 	void EndDodgeInvulnerability();
 	bool IsDodgeInvulnerable() const;
 
-	/** Guard may interrupt only small and middle Poise reactions. */
+	/** Guard cancellation follows the requested stage rules. */
 	bool CanEnterGuard() const;
 	bool TryInterruptReactionForGuard();
 
+#if !UE_BUILD_SHIPPING
+	/** Pawn-local debug mode: 0 normal, 1 Health protection, 2 ignore incoming combat hits. */
+	bool SetCheatMode(int32 Mode);
+	int32 GetCheatMode() const { return CheatMode; }
+	bool CheatRequestReaction(const FTerCombatReactionResult& Result, const FVector& AttackDirection);
+#endif
+
 protected:
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType,
+		FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void EnterDeath(const FVector& AttackDirection) override;
 	virtual void ClearOwnedStateTags() override;
 
@@ -42,13 +51,17 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Perfect Guard Slow Motion")
 	FRuntimeFloatCurve PerfectGuardSlowMotionCurve;
 
-	/** Real-time duration. Zero disables successful dodge slow motion. */
+	/** Initial real-time duration before the player returns to normal speed. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Dodge Slow Motion", meta=(ClampMin="0.0", Units="s"))
 	float DodgeSlowMotionDuration = 0.35f;
 
-	/** X: normalized progress (0-1). Y: multiplier of the original world dilation (clamped to 0.01-1). */
+	/** With a reward, the initial Y value is held throughout. Otherwise X is normalized progress and Y is the world multiplier. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Dodge Slow Motion")
 	FRuntimeFloatCurve DodgeSlowMotionCurve;
+
+	/** Real-time reward after the initial dodge slow motion: the world stays slow while the player returns to normal speed. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Dodge Slow Motion", meta=(ClampMin="0.0", Units="s"))
+	float DodgeSlowMotionRewardDuration = 2.5f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.0"))
 	float ArmorRecoveryDelay = 3.0f;
@@ -66,11 +79,16 @@ protected:
 	float BrokenArmorRecoveryRatio = 0.25f;
 
 private:
-	UFUNCTION()
-	void HandleHitReactionSound(ETerCombatReaction Reaction, FVector AttackDirection);
+#if !UE_BUILD_SHIPPING
+	int32 CheatMode = 0;
+#endif
 
-	void PlayDefenseCameraEffect(FGameplayTag EffectTag);
+	UFUNCTION()
+	void HandleHitReactionSound(FTerCombatReactionResult Result, FVector AttackDirection);
+
+	void PlayDefenseCameraEffect(FGameplayTag EffectTag, float PostProcessDuration = 0.0f);
 	void OpenDodgeInvulnerabilityWindow();
+	void CancelDodgeSlowMotion();
 	void ScheduleArmorRecovery();
 	void BeginArmorRecovery();
 	void RecoverArmorTick();
@@ -81,8 +99,10 @@ private:
 	bool bDodgeSucceeded = false;
 	TWeakObjectPtr<USoundBase> LastHitSound;
 	FGuid DodgeInvulnerabilityHandle;
-	double DodgeInvulnerabilityEndTime = 0.0;
-	FTimerHandle DodgeInvulnerabilityTimerHandle;
+	FGuid DodgeSlowMotionHandle;
+	float DodgeElapsedTime = 0.0f;
+	float DodgeInvulnerabilityStartTime = 0.0f;
+	float DodgeInvulnerabilityEndTime = 0.0f;
 	FTimerHandle ArmorRecoveryDelayTimerHandle;
 	FTimerHandle ArmorRecoveryTickTimerHandle;
 	FTimerHandle BrokenArmorRecoveryTimerHandle;

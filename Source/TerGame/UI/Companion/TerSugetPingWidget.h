@@ -33,9 +33,11 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UBackgroundBlur> CommandWheelBlur;
 
-	UPROPERTY()
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Suget|Presentation", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UMaterialInterface> CommandWheelGradientBlurMaterial;
 
 	TWeakObjectPtr<UTerCameraComponent> GradientBlurCamera;
+	TWeakObjectPtr<UMaterialInterface> AppliedGradientBlurMaterial;
+	bool bHadDynamicPaint = false;
 	void ClearGradientBlur();
 };

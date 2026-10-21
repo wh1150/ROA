@@ -166,6 +166,10 @@ bool FTerFrontEndRenderPreviews::RunTest(const FString&)
 					Value->SetText(FText::FromString(TEXT("< HIGH >")));
 					Value->SetFont(Font);
 					Content->AddChildToHorizontalBox(Value);
+					// Checked toggle: the row styles it (frame + mark) and inverts it with the row.
+					UCheckBox* Toggle = NewObject<UCheckBox>(Content);
+					Toggle->SetIsChecked(true);
+					Content->AddChildToHorizontalBox(Toggle)->SetPadding(FMargin(24.f, 0.f, 0.f, 0.f));
 					Row->SetRowContent(Content);
 					List->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
 					Skins.Add(TStrongObjectPtr<UTerUISkinWidget>(Row));

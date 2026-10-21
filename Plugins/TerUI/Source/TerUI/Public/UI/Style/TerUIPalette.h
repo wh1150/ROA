@@ -37,7 +37,7 @@ namespace TerUIPalette
 	/** Removes a button's own brushes; a skin inside it draws the visuals. */
 	TERUI_API void ClearButtonStyle(UButton* Button);
 
-	/** Hairline check box in the palette; T inverts it for highlighted rows. */
+	/** Draws a check box with the toggle materials (Project Settings > Ter UI Style > Toggle); T inverts it for highlighted rows. */
 	TERUI_API void StyleCheckBox(UCheckBox* CheckBox, float T = 0.f);
 }
 

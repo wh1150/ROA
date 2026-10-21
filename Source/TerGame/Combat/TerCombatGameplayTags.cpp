@@ -2,12 +2,15 @@
 
 namespace TerCombatGameplayTags
 {
+	UE_DEFINE_GAMEPLAY_TAG(Reaction_None, "Ter.Combat.Reaction.None");
+	UE_DEFINE_GAMEPLAY_TAG(Reaction_Light, "Ter.Combat.Reaction.Light");
+	UE_DEFINE_GAMEPLAY_TAG(Reaction_Medium, "Ter.Combat.Reaction.Medium");
+	UE_DEFINE_GAMEPLAY_TAG(Reaction_Heavy, "Ter.Combat.Reaction.Heavy");
+
 	UE_DEFINE_GAMEPLAY_TAG(Data_Damage_Fixed, "Ter.Combat.Data.Damage.Fixed");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Damage_AttackPowerMultiplier, "Ter.Combat.Data.Damage.AttackPowerMultiplier");
 	UE_DEFINE_GAMEPLAY_TAG(Data_PoiseDamage, "Ter.Combat.Data.PoiseDamage");
-	UE_DEFINE_GAMEPLAY_TAG(Data_ArmorDamage_Weak, "Ter.Combat.Data.ArmorDamage.Weak");
-	UE_DEFINE_GAMEPLAY_TAG(Data_ArmorDamage_Strong, "Ter.Combat.Data.ArmorDamage.Strong");
-	UE_DEFINE_GAMEPLAY_TAG(Data_ArmorDamage_Special, "Ter.Combat.Data.ArmorDamage.Special");
+	UE_DEFINE_GAMEPLAY_TAG(Data_ArmorDamage, "Ter.Combat.Data.ArmorDamage");
 
 	UE_DEFINE_GAMEPLAY_TAG(State_Guarding, "Ter.Combat.State.Guarding");
 	UE_DEFINE_GAMEPLAY_TAG(State_PerfectGuard, "Ter.Combat.State.PerfectGuard");

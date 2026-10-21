@@ -1,8 +1,8 @@
 #include "TerSugetPaintGPU.h"
-#include "Companion/TerSuget.h"
-#include "Character/Suget/TerSugetFaceComponent.h"
+#include "Suget/TerSuget.h"
+#include "Suget/TerSugetFaceComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "Companion/Customization/TerSugetPaintComponent.h"
+#include "Suget/Customization/TerSugetPaintComponent.h"
 #include "Companion/Customization/TerSugetPaintWidget.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
@@ -102,7 +102,7 @@ bool FTerSugetPaintSurfaceTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Editor world exists"), World)) return false;
 	FActorSpawnParameters SpawnParameters;
 	SpawnParameters.ObjectFlags |= RF_Transient;
-	UClass* SugetClass = LoadClass<ATerSuget>(nullptr, TEXT("/Game/Ter/Character/Suget/BP_SugetBot.BP_SugetBot_C"));
+	UClass* SugetClass = LoadClass<ATerSuget>(nullptr, TEXT("/Game/Ter/Suget/BP_SugetBot.BP_SugetBot_C"));
 	if (!TestNotNull(TEXT("Actual Suget Blueprint class exists"), SugetClass)) return false;
 	ATerSuget* Suget = World->SpawnActor<ATerSuget>(SugetClass, SpawnParameters);
 	UTerSugetPaintComponent* Paint = Suget->FindComponentByClass<UTerSugetPaintComponent>();
@@ -114,7 +114,14 @@ bool FTerSugetPaintSurfaceTest::RunTest(const FString& Parameters)
 	const bool bMeshTickBefore = Suget->GetSugetMesh()->IsComponentTickEnabled();
 	const bool bPausedBefore = Suget->GetSugetMesh()->bPauseAnims;
 	const int32 ForcedLODBefore = Suget->GetSugetMesh()->GetForcedLOD();
-	TStrongObjectPtr<UTerSugetPaintWidget> Painter(NewObject<UTerSugetPaintWidget>(World));
+	UClass* PainterClass = LoadClass<UTerSugetPaintWidget>(nullptr,
+		TEXT("/TerSugetCustomization/UI/WBP_SugetPaint.WBP_SugetPaint_C"));
+	if (!TestNotNull(TEXT("Configured painter Blueprint class exists"), PainterClass))
+	{
+		Suget->Destroy();
+		return false;
+	}
+	TStrongObjectPtr<UTerSugetPaintWidget> Painter(NewObject<UTerSugetPaintWidget>(World, PainterClass));
 	if (!TestTrue(TEXT("Actual skeletal mesh painter initializes"), Painter->InitializePainter(Suget)))
 	{
 		Suget->Destroy();

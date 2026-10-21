@@ -3,6 +3,7 @@
 #include "Engine/Engine.h"
 #include "Player/TerPlayerTags.h"
 #include "Player/TerPlayerUIMessages.h"
+#include "UI/Foundation/TerHUDAnimationLibrary.h"
 
 bool UTerPlayerCombatViewModel::StartListening(UObject* WorldContextObject)
 {
@@ -22,6 +23,7 @@ bool UTerPlayerCombatViewModel::StartListening(UObject* WorldContextObject)
 
     StopListening();
     MessageSubsystem = &Router;
+    AnimationWorld = World;
     Listeners.Add(Router.RegisterListener(TerPlayerTags::UI_AttackStack_Changed,
         this, &ThisClass::HandleAttackStackChanged));
     Listeners.Add(Router.RegisterListener(TerPlayerTags::UI_AttackStack_Reset,
@@ -43,6 +45,7 @@ void UTerPlayerCombatViewModel::StopListening()
     }
     Listeners.Reset();
     MessageSubsystem.Reset();
+    AnimationWorld.Reset();
     ResetState();
 }
 
@@ -126,6 +129,7 @@ void UTerPlayerCombatViewModel::SetBurstCharging(bool bCharging)
 
 bool UTerPlayerCombatViewModel::TickBurstOpacity(float DeltaTime)
 {
+    DeltaTime = UTerHUDAnimationLibrary::GetHUDDeltaSeconds(AnimationWorld.Get());
     const float Target = bIsBurstCharging ? 1.0f : 0.0f;
     UE_MVVM_SET_PROPERTY_VALUE(BurstOpacity,
         FMath::FInterpConstantTo(BurstOpacity, Target, DeltaTime, 1.0f / BurstFadeDuration));

@@ -13,7 +13,9 @@ bool FTerCombatHitData::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutS
 		bCanBeGuarded = GuardableBit != 0;
 	}
 
-	bOutSuccess = bDirectionSuccess;
+	bool bStageSuccess = false;
+	ReactionStage.NetSerialize(Ar, Map, bStageSuccess);
+	bOutSuccess = bDirectionSuccess && bStageSuccess;
 	return true;
 }
 

@@ -9,11 +9,17 @@
 #include "UI/TerUIRootLayout.h"
 #include "UI/TerUITagList.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
+#include "UI/Style/TerUIStyleSettings.h"
+#include "Sound/SoundClass.h"
 #include "GameModes/TerExperienceDefinition.h"
 #include "GameModes/TerGameFeatureAction_ActivateTerUI.h"
 #include "GameModes/TerGameFeatureAction_AddTerUIExtensions.h"
 #include "GameModes/TerUserFacingExperienceDefinition.h"
 #include "GameFeaturesSubsystemSettings.h"
+#include "InputAction.h"
+#include "InputMappingContext.h"
+#include "Player/Input/TerInputConfig.h"
+#include "Player/Input/TerInputSettings.h"
 #include "AssetRegistry/AssetBundleData.h"
 #include "Widgets/CommonActivatableWidgetContainer.h"
 #include "Blueprint/WidgetTree.h"
@@ -25,7 +31,6 @@
 #include "Components/WidgetSwitcher.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
-#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "Internationalization/Culture.h"
@@ -62,6 +67,9 @@ bool FTerSettingsClassConfigured::RunTest(const FString&)
 	TestEqual(TEXT("Look speed X clamps"), Temporary->LookSpeedX, 0.25f);
 	TestEqual(TEXT("Invalid look speed Y is repaired"), Temporary->LookSpeedY, 1.f);
 	TestEqual(TEXT("Zoom speed clamps"), Temporary->CameraZoomSpeed, 1.5f);
+	TestEqual(TEXT("UI sounds play in the effects volume class"),
+		UTerUIStyleSettings::Get().UISoundClass.ToSoftObjectPath(), Temporary->EffectsSoundClass.ToSoftObjectPath());
+	TestNotNull(TEXT("UI sound class loads"), UTerUIStyleSettings::Get().UISoundClass.LoadSynchronous());
 	return true;
 }
 
@@ -98,6 +106,22 @@ bool FTerFrontEndAssets::RunTest(const FString&)
 	TestEqual(TEXT("Options class is linked"), MainDefaults->SettingsWidgetClass.Get(), SettingsClass);
 	TestFalse(TEXT("Production Start travels to its configured world"), MainDefaults->bStartInCurrentLevel);
 	TestNotNull(TEXT("Reset warning dialog is linked"), SettingsClass->GetDefaultObject<UTerSettingsWidget>()->ConfirmDialogClass.Get());
+	// The key list reads its IMCs from the project setting and each action's description from the IA.
+	const UTerInputConfig* InputData = GetDefault<UTerInputSettings>()->PlayerInputConfig.LoadSynchronous();
+	if (TestNotNull(TEXT("Key list input config is set"), InputData))
+	{
+		TestFalse(TEXT("Key list input config has mapping contexts"), InputData->DefaultMappings.IsEmpty());
+		bool bAnyDescription = false;
+		for (const FTerInputMappingContextAndPriority& Mapping : InputData->DefaultMappings)
+		{
+			if (!TestNotNull(TEXT("Key list mapping context loads"), Mapping.InputMapping.Get())) { continue; }
+			for (const FEnhancedActionKeyMapping& Key : Mapping.InputMapping->GetMappings())
+			{
+				bAnyDescription |= Key.Action && !Key.Action->ActionDescription.IsEmpty();
+			}
+		}
+		TestTrue(TEXT("Remappable actions carry their description"), bAnyDescription);
+	}
 	if (const UTerUserFacingExperienceDefinition* StartExperience = MainDefaults->StartExperience.Get())
 	{
 		TestEqual(TEXT("Start map is Matrix XI demo"), StartExperience->MapID.ToString(),
@@ -151,14 +175,6 @@ bool FTerFrontEndAssets::RunTest(const FString&)
 				&& TestNotNull(TEXT("Reset category key hint"), ResetHint) && TestNotNull(TEXT("Select key hint"), ConfirmHint)
 				&& TestNotNull(TEXT("Screen category"), TabScreen))
 			{
-				for (const ETerUIKeyHint Hint : {ETerUIKeyHint::Back, ETerUIKeyHint::Confirm, ETerUIKeyHint::Reset, ETerUIKeyHint::ResetAll})
-				{
-					TestNotNull(TEXT("Keyboard hint glyph loads"), TerUIKeyIcons::LoadIcon(Hint, ECommonInputType::MouseAndKeyboard, FString()));
-					TestNotNull(TEXT("Xbox hint glyph loads"), TerUIKeyIcons::LoadIcon(Hint, ECommonInputType::Gamepad, FString()));
-					TestNotNull(TEXT("PlayStation hint glyph loads"), TerUIKeyIcons::LoadIcon(Hint, ECommonInputType::Gamepad, TEXT("PS5")));
-				}
-				TestNotNull(TEXT("Xbox controller picture loads"), LoadObject<UTexture2D>(nullptr,
-					TEXT("/Game/Ter/UI/Foundation/Texture/Controller_Icon/Xbox_Series/Default/controller_xboxseries.controller_xboxseries")));
 				TestTrue(TEXT("Categories take focus"), TabScreen->GetIsFocusable());
 				TestFalse(TEXT("Option popup starts closed"), Panel->IsChoicePopupOpen());
 				TestEqual(TEXT("Graphics preset has four options"), GraphicsMode->GetOptionCount(), 4);
@@ -172,6 +188,18 @@ bool FTerFrontEndAssets::RunTest(const FString&)
 				{
 					Panel->SelectTab(TabPage.Key);
 					TestEqual(FString::Printf(TEXT("%s page"), *TabPage.Key.ToString()), ActivePageName(), TabPage.Value);
+				}
+				TArray<TWeakObjectPtr<UWidget>> OriginalBindingRows;
+				for (int32 Index = 0; Index < Bindings->GetChildrenCount(); ++Index)
+				{
+					OriginalBindingRows.Add(Bindings->GetChildAt(Index));
+				}
+				Panel->SelectTab(TEXT("Controls"));
+				TestEqual(TEXT("Controls tab reuses the key binding row count"), Bindings->GetChildrenCount(), OriginalBindingRows.Num());
+				for (int32 Index = 0; Index < OriginalBindingRows.Num(); ++Index)
+				{
+					TestTrue(FString::Printf(TEXT("Controls tab reuses key binding row %d"), Index),
+						OriginalBindingRows[Index].Get() == Bindings->GetChildAt(Index));
 				}
 				Panel->SelectTab(TEXT("Audio"));
 				Slider->SetStep(3, true);
@@ -261,6 +289,26 @@ bool FTerFrontEndExperienceIsolation::RunTest(const FString&)
 			TEXT("/Game/Ter/UI/Fonts/Preload/DA_FontPreload_Display.DA_FontPreload_Display"),
 			TEXT("/Game/Ter/UI/Fonts/FNT_Display.FNT_Display")})
 		{ TestTrue(FString::Printf(TEXT("Client preloads %s"), Path), Client->AssetPaths.Contains(FTopLevelAssetPath(Path))); }
+		TArray<FSoftObjectPath> StylePaths;
+		UTerUIStyleSettings::Get().GetPreloadPaths(StylePaths);
+		TestEqual(TEXT("Client preloads every configured UI style dependency"), StylePaths.Num(), 14);
+		for (const FSoftObjectPath& Path : StylePaths)
+		{
+			TestTrue(FString::Printf(TEXT("Client preloads UI style %s"), *Path.ToString()),
+				Client->AssetPaths.Contains(Path.GetAssetPath()));
+		}
+		TArray<FSoftObjectPath> InputIconPaths;
+		TerUIKeyIcons::GetPreloadPaths(InputIconPaths);
+		TestEqual(TEXT("Client preloads exactly the supported input hint icons"), InputIconPaths.Num(), 24);
+		for (const FSoftObjectPath& Path : InputIconPaths)
+		{
+			TestTrue(FString::Printf(TEXT("Client preloads input hint %s"), *Path.ToString()),
+				Client->AssetPaths.Contains(Path.GetAssetPath()));
+		}
+		const FSoftObjectPath PlayerInputConfigPath =
+			GetDefault<UTerInputSettings>()->PlayerInputConfig.ToSoftObjectPath();
+		TestTrue(TEXT("Client preloads the player input config"),
+			Client->AssetPaths.Contains(PlayerInputConfigPath.GetAssetPath()));
 	}
 	UClass* GameplayExperienceClass = LoadClass<UTerExperienceDefinition>(nullptr,
 		TEXT("/Game/Ter/Experiences/B_MainExperience.B_MainExperience_C"));

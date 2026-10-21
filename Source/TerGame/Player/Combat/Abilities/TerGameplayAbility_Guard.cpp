@@ -2,7 +2,6 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
-#include "Abilities/Tasks/AbilityTask_ApplyRootMotionMoveToForce.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Character/TerCharacter.h"
@@ -199,31 +198,20 @@ const UTerGuardMotionData* UTerGameplayAbility_Guard::ResolveGuardMotion(
 	OutEquipmentSlot = ETerEquipmentSlot::None;
 	const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(ActorInfo ? ActorInfo->OwnerActor.Get() : nullptr);
 	const UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr;
-	const AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
-	const UTerComboComponent* Combo = Avatar ? Avatar->FindComponentByClass<UTerComboComponent>() : nullptr;
 	if (!Equipment)
 	{
 		return nullptr;
 	}
 
-	const ETerEquipmentSlot PreferredSlot = Combo && Combo->GetLastAttackEquipmentSlot() != ETerEquipmentSlot::None
-		? Combo->GetLastAttackEquipmentSlot()
-		: ETerEquipmentSlot::Katana;
-	const ETerEquipmentSlot FallbackSlot = PreferredSlot == ETerEquipmentSlot::Katana
-		? ETerEquipmentSlot::GreatSword
-		: ETerEquipmentSlot::Katana;
-	for (const ETerEquipmentSlot EquipmentSlot : { PreferredSlot, FallbackSlot })
+	const UTerItemDefinition* ItemDefinition = Equipment->GetItemDefinition(ETerEquipmentSlot::Katana);
+	const UTerItemFragment_AnimationData* AnimationData = ItemDefinition
+		? ItemDefinition->FindFragment<UTerItemFragment_AnimationData>()
+		: nullptr;
+	const UTerGuardMotionData* GuardMotion = AnimationData ? AnimationData->GuardMotionData.Get() : nullptr;
+	if (GuardMotion && GuardMotion->StartMontage && GuardMotion->EndMontage)
 	{
-		const UTerItemDefinition* ItemDefinition = Equipment->GetItemDefinition(EquipmentSlot);
-		const UTerItemFragment_AnimationData* AnimationData = ItemDefinition
-			? ItemDefinition->FindFragment<UTerItemFragment_AnimationData>()
-			: nullptr;
-		const UTerGuardMotionData* GuardMotion = AnimationData ? AnimationData->GuardMotionData.Get() : nullptr;
-		if (GuardMotion && GuardMotion->StartMontage && GuardMotion->EndMontage)
-		{
-			OutEquipmentSlot = EquipmentSlot;
-			return GuardMotion;
-		}
+		OutEquipmentSlot = ETerEquipmentSlot::Katana;
+		return GuardMotion;
 	}
 	return nullptr;
 }
@@ -429,40 +417,66 @@ void UTerGameplayAbility_Guard::ApplyGuardImpact(const bool bPerfectGuard, const
 	const FVector Direction = AttackDirection.GetSafeNormal2D();
 	const float Distance = FMath::Max(0.0f, GuardMotion->MaxGuardPushbackDistance) * Strength
 		* (bPerfectGuard ? FMath::Clamp(GuardMotion->PerfectGuardPushbackMultiplier, 0.0f, 1.0f) : 1.0f);
-	if (!Character || !AnimInstance || Direction.IsNearlyZero() || Distance <= UE_SMALL_NUMBER
-		|| GuardMotion->GuardPushbackDuration <= UE_SMALL_NUMBER)
+	const float MaxDuration = FMath::Max(0.0f, GuardMotion->GuardPushbackDuration);
+	const float MinDuration = FMath::Clamp(GuardMotion->MinGuardPushbackDuration, 0.0f, MaxDuration);
+	const float Duration = FMath::Clamp(MaxDuration * Strength, MinDuration, MaxDuration);
+	UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
+	if (!Movement || !AnimInstance || Direction.IsNearlyZero() || Distance <= UE_SMALL_NUMBER
+		|| Duration <= UE_SMALL_NUMBER)
 	{
 		return;
 	}
 
+	TSharedPtr<FRootMotionSource_MoveToDynamicForce> Pushback = MakeShared<FRootMotionSource_MoveToDynamicForce>();
+	Pushback->InstanceName = FName(TEXT("GuardPushback"));
+	Pushback->AccumulateMode = ERootMotionAccumulateMode::Override;
+	Pushback->Priority = 900;
+	Pushback->Settings.SetFlag(ERootMotionSourceSettingsFlags::UseSensitiveLiftoffCheck);
+	Pushback->StartLocation = Character->GetActorLocation();
+	Pushback->InitialTargetLocation = Pushback->StartLocation + Direction * Distance;
+	Pushback->TargetLocation = Pushback->InitialTargetLocation;
+	Pushback->Duration = Duration;
+	Pushback->bRestrictSpeedToExpected = true;
+	Pushback->TimeMappingCurve = GuardMotion->GuardPushbackCurve;
+	Pushback->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::ClampVelocity;
+	Pushback->FinishVelocityParams.ClampVelocity = 0.0f;
+	GuardPushbackSourceID = Movement->ApplyRootMotionSource(Pushback);
+	if (GuardPushbackSourceID == static_cast<uint16>(ERootMotionSourceID::Invalid))
+	{
+		return;
+	}
+	GuardPushbackMovement = Movement;
 	PreviousPushbackRootMotionMode = AnimInstance->RootMotionMode;
 	AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
-	GuardPushbackTask = UAbilityTask_ApplyRootMotionMoveToForce::ApplyRootMotionMoveToForce(this,
-		TEXT("GuardPushback"), Character->GetActorLocation() + Direction * Distance,
-		GuardMotion->GuardPushbackDuration, false, MOVE_Walking, true, nullptr,
-		ERootMotionFinishVelocityMode::ClampVelocity, FVector::ZeroVector, 0.0f);
-	GuardPushbackTask->OnTimedOut.AddDynamic(this, &ThisClass::EndGuardPushback);
-	GuardPushbackTask->OnTimedOutAndDestinationReached.AddDynamic(this, &ThisClass::EndGuardPushback);
-	GuardPushbackTask->ReadyForActivation();
+	GetWorld()->GetTimerManager().SetTimer(GuardPushbackTimer, this, &ThisClass::EndGuardPushback, Duration, false);
 }
 
 void UTerGameplayAbility_Guard::EndGuardPushback()
 {
-	if (!GuardPushbackTask)
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(GuardPushbackTimer);
+	}
+	if (GuardPushbackSourceID == static_cast<uint16>(ERootMotionSourceID::Invalid))
 	{
 		return;
 	}
 
-	GuardPushbackTask->EndTask();
-	GuardPushbackTask = nullptr;
+	if (UTerCharacterMovementComponent* Movement = GuardPushbackMovement.Get())
+	{
+		Movement->RemoveRootMotionSourceByID(GuardPushbackSourceID);
+	}
+	GuardPushbackSourceID = static_cast<uint16>(ERootMotionSourceID::Invalid);
+	GuardPushbackMovement.Reset();
 	if (UAnimInstance* AnimInstance = GuardAnimInstance.Get())
 	{
 		AnimInstance->SetRootMotionMode(PreviousPushbackRootMotionMode);
 	}
 }
 
-void UTerGameplayAbility_Guard::HandleCombatReaction(const ETerCombatReaction Reaction, const FVector AttackDirection)
+void UTerGameplayAbility_Guard::HandleCombatReaction(const FTerCombatReactionResult Result, const FVector AttackDirection)
 {
+	const ETerCombatReaction Reaction = Result.Reaction;
 	if (Reaction == ETerCombatReaction::PerfectGuard)
 	{
 		bRecentPerfectGuard = true;
@@ -504,8 +518,9 @@ void UTerGameplayAbility_Guard::HandleCombatReaction(const ETerCombatReaction Re
 	}
 }
 
-void UTerGameplayAbility_Guard::HandleCombatReactionFinished(const ETerCombatReaction Reaction)
+void UTerGameplayAbility_Guard::HandleCombatReactionFinished(const FTerCombatReactionResult Result)
 {
+	const ETerCombatReaction Reaction = Result.Reaction;
 	if (bReleasePending && (Reaction == ETerCombatReaction::GuardHit
 		|| Reaction == ETerCombatReaction::PerfectGuard))
 	{

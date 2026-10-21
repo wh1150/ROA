@@ -41,6 +41,7 @@ public:
 	UE_API virtual void Tick(float DeltaTime) override;
 	UE_API virtual ETickableTickType GetTickableTickType() const override;
 	UE_API virtual bool IsTickable() const override;
+	UE_API virtual bool IsTickableWhenPaused() const override;
 	UE_API virtual TStatId GetStatId() const override;
 	UE_API virtual UWorld* GetTickableGameObjectWorld() const override;
 	//~End of FTickableObjectBase interface

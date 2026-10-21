@@ -117,5 +117,39 @@ struct TERENEMY_API FRigUnit_MuleMechanism : public FRigUnit_HighlevelBaseMutabl
 	/** True when every required imported hierarchy element was found. */
 	UPROPERTY(meta = (Output))
 	bool bValid;
+
+	/** Hierarchy element indices of every bone/control the solver touches (fixed slot layout in the .cpp),
+	 * resolved only when the hierarchy topology version changes; INDEX_NONE marks a missing element. */
+	UPROPERTY()
+	TArray<int32> ElementIndices;
+
+	/** Element-existence results, re-checked only when the hierarchy topology version changes. */
+	UPROPERTY()
+	int32 CheckedTopologyVersion = 0;
+
+	UPROPERTY()
+	bool bTopologyChecked = false;
+
+	UPROPERTY()
+	bool bBodyAndHingesFound = false;
+
+	/** Bit per wire (Wire010 L/R, Wire011 L/R) whose bones all exist. */
+	UPROPERTY()
+	int32 WireFoundMask = 0;
+
+	/** Bit per leg (FL, FR, BL, BR) whose IK bones (Upper, Mid, Lower00, Lower08) exist. */
+	UPROPERTY()
+	int32 LegIKFoundMask = 0;
+
+	/** Bit per leg whose linkage bones (Lower02/13/06/15/11/09/10/14, MCH_10_rail) exist. */
+	UPROPERTY()
+	int32 LegLinksFoundMask = 0;
+
+	UPROPERTY()
+	bool bHeadControlFound = false;
+
+	/** Bit per leg (FL 1, FR 2, BL 4, BR 8) whose CTRL_Foot_* control exists. */
+	UPROPERTY()
+	int32 FootControlMask = 0;
 };
 

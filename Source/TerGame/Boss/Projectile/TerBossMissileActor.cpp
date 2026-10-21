@@ -144,6 +144,7 @@ void ABossMissileActor::ApplyExplosionDamage(const FVector& Origin)
 		Params.bCanBeGuarded = false;
 		Params.FixedDamage = ExplosionDamage;
 		Params.PoiseDamage = ExplosionPoiseDamage;
+		Params.ReactionStage = ExplosionReactionStage;
 		FTerCombatHitDispatcher::Dispatch(Params);
 	}
 }

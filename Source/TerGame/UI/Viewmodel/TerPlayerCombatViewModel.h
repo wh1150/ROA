@@ -81,6 +81,7 @@ private:
     void HandleBurstEnded(FGameplayTag Channel, const FTerPlayerUIBurstEndedMessage& Message);
 
     TWeakObjectPtr<UGameplayMessageSubsystem> MessageSubsystem;
+    TWeakObjectPtr<UWorld> AnimationWorld;
     TArray<FGameplayMessageListenerHandle> Listeners;
     FTSTicker::FDelegateHandle BurstFadeHandle;
 };

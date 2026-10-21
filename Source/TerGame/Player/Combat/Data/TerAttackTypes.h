@@ -17,3 +17,11 @@ enum class ETerAttackType : uint8
 	Strong,
 	Burst
 };
+
+UENUM(BlueprintType)
+enum class ETerBurstType : uint8
+{
+	Normal,
+	FollowUp UMETA(DisplayName="Follow Up"),
+	Charge
+};

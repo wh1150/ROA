@@ -15,6 +15,7 @@
 #include "Data/TerEnemyAttributeSet.h"
 #include "AI/Combat/TerAIAttackTraceComponent.h"
 #include "Combat/Component/TerMonsterDamageReceiverComponent.h"
+#include "Combat/Component/TerPoiseComponent.h"
 #include "AbilitySystem/TerAbilitySet.h"
 #include "Combat/TerEnemyCombatComponent.h"
 #include "Components/StateTreeAIComponent.h"
@@ -44,6 +45,7 @@ ATerWalkerCharacter::ATerWalkerCharacter()
 	AttackTrace = CreateDefaultSubobject<UAIAttackTraceComponent>(TEXT("AIAttackTrace"));
 	DamageReceiverComponent = CreateDefaultSubobject<UTerMonsterDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerEnemyCombatComponent>(TEXT("CombatComponent"));
+	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 }
 
 UAbilitySystemComponent* ATerWalkerCharacter::GetAbilitySystemComponent() const
@@ -67,6 +69,7 @@ void ATerWalkerCharacter::BeginPlay()
 	{
 		const FTerEnemyStatusTableRow& Values = *Balance;
 		InitialHealth = Values.MaxHealth;
+		InitialPoise = Values.MaxPoise;
 		Aggressiveness = Values.Aggressiveness;
 		NeedChaseDistance = Values.NeedChaseDistance;
 		MaxChaseDistance = Values.MaxChaseDistance;
@@ -114,6 +117,11 @@ void ATerWalkerCharacter::PostInitializeComponents()
 void ATerWalkerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	AttackTrace->EndAttack();
+	DamageReceiverComponent->UninitializeFromAbilitySystem();
+	CombatComponent->OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleCombatReaction);
+	CombatComponent->OnReactionFinished.RemoveDynamic(this, &ThisClass::HandleCombatReactionFinished);
+	CombatComponent->UninitializeFromAbilitySystem();
+	PoiseComponent->UninitializeFromAbilitySystem();
 	AbilitySystemComponent->CancelAllAbilities();
 	Super::EndPlay(EndPlayReason);
 }
@@ -467,8 +475,9 @@ void ATerWalkerCharacter::HandleAttackComboLink()
 	AIController->SendAIEvent(TerEnemyNativeGameplayTags::Enemy_NextAttackComboStart);
 }
 
-void ATerWalkerCharacter::HandleCombatReaction(ETerCombatReaction Reaction, FVector AttackDirection)
+void ATerWalkerCharacter::HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection)
 {
+	const ETerCombatReaction Reaction = Result.Reaction;
 	AIController->CancelCombatMovement();
 	if (Reaction == ETerCombatReaction::Death)
 	{
@@ -478,7 +487,7 @@ void ATerWalkerCharacter::HandleCombatReaction(ETerCombatReaction Reaction, FVec
 	AIController->SendAIEvent(TerEnemyNativeGameplayTags::Enemy_HitReactStarted);
 }
 
-void ATerWalkerCharacter::HandleCombatReactionFinished(ETerCombatReaction Reaction)
+void ATerWalkerCharacter::HandleCombatReactionFinished(FTerCombatReactionResult Result)
 {
 	AIController->SendAIEvent(TerEnemyNativeGameplayTags::Enemy_HitReactFinished);
 }
@@ -486,11 +495,13 @@ void ATerWalkerCharacter::HandleCombatReactionFinished(ETerCombatReaction Reacti
 void ATerWalkerCharacter::InitAbilitySystemComponent()
 {
 	AbilitySystemComponent->InitAbilityActorInfo(this, this);
+	PoiseComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 	CombatComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 	DamageReceiverComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 
 	AbilitySystemComponent->SetNumericAttributeBase(UTerEnemyAttributeSet::GetMaxHealthAttribute(), FMath::Max(1.0f, InitialHealth));
 	AbilitySystemComponent->SetNumericAttributeBase(UTerEnemyAttributeSet::GetHealthAttribute(), AttributeSet->GetMaxHealth());
+	AbilitySystemComponent->SetNumericAttributeBase(UTerEnemyAttributeSet::GetMaxPoiseAttribute(), FMath::Max(1.0f, InitialPoise));
 	AbilitySystemComponent->SetNumericAttributeBase(UTerEnemyAttributeSet::GetPoiseAttribute(), AttributeSet->GetMaxPoise());
 	
 	// UTerGA_EnemyAttack 에 구글시트에서 가져온 공격력 값 세팅
@@ -502,7 +513,8 @@ void ATerWalkerCharacter::InitAbilitySystemComponent()
 	{
 		if (const FTerEnemyStatusTableRow* Values = BalanceRow.GetRow<FTerEnemyStatusTableRow>(TEXT("EnemyStatus")))
 		{
-			GA->SetAttackDamage(Values->WeakDamage, Values->WeakPoiseDamage, Values->StrongDamage, Values->StrongPoiseDamage);
+			GA->SetAttackDamage(Values->WeakDamage, Values->WeakPoiseDamage, Values->StrongDamage, Values->StrongPoiseDamage,
+				Values->WeakReactionStage, Values->StrongReactionStage);
 		}
 	}
 }

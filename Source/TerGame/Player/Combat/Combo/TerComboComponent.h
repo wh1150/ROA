@@ -1,9 +1,9 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "Engine/TimerHandle.h"
 #include "GameplayAbilitySpecHandle.h"
 #include "GameplayTagContainer.h"
-#include "Items/Equipment/TerEquipmentTypes.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerComboComponent.generated.h"
 
@@ -31,6 +31,10 @@ public:
 	UTerComboComponent();
 	static UTerComboComponent* FindActiveCombo(const AActor* Actor);
 
+	/** Time to preserve the weak combo after CanMove. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Combo", meta=(ClampMin="0.0", Units="s"))
+	float ComboGraceTime = 0.3f;
+
 	UFUNCTION(BlueprintPure, Category="Combat|Combo")
 	FGameplayTag ResolveAttack(ETerAttackInput Input) const;
 
@@ -57,10 +61,6 @@ public:
 
 	FGameplayAbilitySpecHandle GetPendingAbility() const { return PendingAbility; }
 
-	/** Weapon slot of the most recent attack; None until the first attack. */
-	ETerEquipmentSlot GetLastAttackEquipmentSlot() const { return LastAttackEquipmentSlot; }
-	void SetLastAttackEquipmentSlot(ETerEquipmentSlot EquipmentSlot) { LastAttackEquipmentSlot = EquipmentSlot; }
-
 	UFUNCTION(BlueprintCallable, Category="Combat|Combo")
 	virtual void ResetCombo();
 
@@ -86,6 +86,8 @@ public:
 
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void OnComboGraceExpired();
+	bool IsComboGraceActive() const;
 	void SetActionState(FGameplayTag State, const FGameplayTagContainer& Windows);
 	TArray<ETerAttackInput> AttackHistory;
 	ETerAttackInput CurrentAttackInput = ETerAttackInput::Weak;
@@ -98,8 +100,8 @@ private:
 	FGameplayTagContainer ActionWindows;
 
 	void UpdateDashWindow();
+	FTimerHandle ComboGraceTimer;
 	
-	ETerEquipmentSlot LastAttackEquipmentSlot = ETerEquipmentSlot::None;
 	FGameplayAbilitySpecHandle PendingAbility;
 	TWeakObjectPtr<UAbilitySystemComponent> StateAbilitySystem;
 	TSet<const UTerAnimNotifyState_CanDash*> ActiveDashWindows;

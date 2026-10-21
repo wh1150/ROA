@@ -4,6 +4,7 @@
 #include "Engine/HitResult.h"
 #include "Animation/AnimEnums.h"
 #include "Combat/Component/TerPoiseComponent.h"
+#include "Combat/Damage/TerDamageTypes.h"
 #include "Engine/TimerHandle.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
@@ -13,6 +14,7 @@ class UTerComboComponent;
 class UTerAttackTraceComponent;
 class UTerAttackMotionData;
 class UAbilityTask_WaitDelay;
+class UAbilityTask_PlayMontageAndWait;
 class UAbilityTask_ApplyRootMotionConstantForce;
 class UAnimInstance;
 class UAudioComponent;
@@ -23,9 +25,6 @@ struct FTerAttackHitValues
 {
 	float DamageMultiplier = 0.0f;
 	float PoiseDamage = 0.0f;
-	int32 WeakArmorDamage = 0;
-	int32 StrongArmorDamage = 0;
-	int32 SpecialArmorDamage = 0;
 };
 
 /** Ground-only combo attacks. */
@@ -45,9 +44,8 @@ public:
 		const FGameplayTagContainer* TargetTags = nullptr,
 		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 
-	/** Only burst motions break special armor. */
-	static FTerAttackHitValues ResolveHitValues(const FGameplayTag& AttackTag,
-		const UTerAttackMotionData& AttackData, float ImpactPower);
+	/** Resolves motion damage and Poise values; armor consumes receiver-resolved damage. */
+	static FTerAttackHitValues ResolveHitValues(const UTerAttackMotionData& AttackData, float ImpactPower);
 
 protected:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle,
@@ -64,12 +62,18 @@ private:
 	void SetActiveAttack(const FGameplayTag& AttackTag, const UTerAttackMotionData* AttackData);
 
 	UFUNCTION()
-	void HandleAttackTraceHit(const FHitResult& HitResult);
+	void HandleAttackTraceHit(const FHitResult& HitResult, FGameplayTag ReactionStageOverride);
+
+	UFUNCTION()
+	void HandleArmorTraceHit(const FHitResult& HitResult, FGameplayTag ReactionStageOverride);
+	void HandleAttackTraceStarted(const FVector& Base, const FVector& Tip);
+	void ResetAttackTraceHits();
 
 	void OnTransitionReady();
 	void OnCanMove();
 	void CheckMontageEnd();
 	void PlayAttackMontage();
+	void PlayFollowUpAttack(const UTerAttackMotionData* AttackData);
 	void ApplyPoiseMultiplier(float Multiplier);
 	void ClearPoiseMultiplier();
 	void RestoreChargeRootMotion();
@@ -96,9 +100,13 @@ private:
 
 	TWeakObjectPtr<UTerComboComponent> ActiveCombo;
 	TWeakObjectPtr<UTerAttackTraceComponent> ActiveTrace;
+	TMap<TWeakObjectPtr<AActor>, TSharedPtr<FTerCombatSwingTargetState>> SwingTargetStates;
 	TWeakObjectPtr<UTerPoiseComponent> ActivePoise;
 	FTerHyperArmorHandle PoiseHandle;
 	TWeakObjectPtr<const UTerAttackMotionData> ActiveAttackData;
+	UPROPERTY()
+	TArray<TObjectPtr<UTerAttackMotionData>> PendingFollowUpAttacks;
+	int32 NextFollowUpIndex = 0;
 	TWeakObjectPtr<UAnimInstance> ChargeAnimInstance;
 	TWeakObjectPtr<UAudioComponent> ChargeSoundComponent;
 	TWeakObjectPtr<const UTerAnimNotifyState_AttackMovement> ActiveMovementWindow;
@@ -107,12 +115,14 @@ private:
 	TEnumAsByte<ERootMotionMode::Type> PreviousChargeRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
 
 	UPROPERTY()
+	TObjectPtr<UAbilityTask_PlayMontageAndWait> AttackMontageTask;
+
+	UPROPERTY()
 	TObjectPtr<UAbilityTask_WaitDelay> ChargeDelayTask;
 
 	UPROPERTY()
 	TObjectPtr<UAbilityTask_ApplyRootMotionConstantForce> AttackMovementTask;
 
-	double ChargeInputStartTime = 0.0;
 	double ChargeStartTime = 0.0;
 	FTimerHandle MontageEndTimer;
 	FTimerHandle BurstProgressTimer;

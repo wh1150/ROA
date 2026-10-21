@@ -9,6 +9,7 @@
 #include "EnhancedInputComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Player/Component/TerLockOnTarget.h"
 #include "Player/TerPlayerController.h"
@@ -47,7 +48,8 @@ void UTerLockOnComponent::UpdateSwitchInput()
 	const APlayerController* Controller = GetOwningPlayerController();
 	const ATerPlayerController* TerController = Cast<ATerPlayerController>(Controller);
 	if (!InputComponent || !Controller || InputComponent->GetOwner() != Controller || !Controller->IsLocalController()
-		|| !Controller->InputEnabled() || Controller->IsLookInputIgnored() || (TerController && TerController->IsAimingSugetPing()))
+		|| !Controller->InputEnabled() || Controller->IsLookInputIgnored()
+		|| (TerController && (TerController->IsAimingSugetPing() || TerController->IsSugetCommandWheelOpen())))
 	{
 		ResetSwitchInput();
 		return;
@@ -132,11 +134,17 @@ void UTerLockOnComponent::ToggleLockOn()
 
 bool UTerLockOnComponent::StartLockOn()
 {
-	AActor* NewTarget = FindBestTarget();
-	if (!NewTarget)
+	return StartLockOnTarget(FindBestTarget());
+}
+
+bool UTerLockOnComponent::StartLockOnTarget(AActor* NewTarget)
+{
+	if (!IsLockOnCandidate(NewTarget) || !GetOwner() ||
+		FVector::DistSquared(GetOwner()->GetActorLocation(), NewTarget->GetActorLocation()) > FMath::Square(SearchRadius))
 	{
 		return false;
 	}
+	if (GetLockOnTarget() == NewTarget) return true;
 
 	SetLockOnTarget(NewTarget);
 
@@ -180,7 +188,7 @@ bool UTerLockOnComponent::GetLockOnTargetLocation(FVector& OutLocation) const
 bool UTerLockOnComponent::RequestSwitchLockOnTarget(const FVector2D& ScreenDirection)
 {
 	const ATerPlayerController* Controller = Cast<ATerPlayerController>(GetOwningPlayerController());
-	if (Controller && Controller->IsAimingSugetPing()) return false;
+	if (Controller && (Controller->IsAimingSugetPing() || Controller->IsSugetCommandWheelOpen())) return false;
 	const AActor* CurrentTarget = LockOnTarget.Get();
 	const FVector2D Direction = ScreenDirection.GetSafeNormal();
 	const AActor* Owner = GetOwner();
@@ -200,7 +208,8 @@ bool UTerLockOnComponent::RequestSwitchLockOnTarget(const FVector2D& ScreenDirec
 	AActor* BestTarget = nullptr;
 	double BestScore = TNumericLimits<double>::Max();
 
-	for (AActor* Candidate : TActorRange<AActor>(GetWorld()))
+	// Lock-on candidates must be Pawns; non-Pawn interface implementers are excluded.
+	for (APawn* Candidate : TActorRange<APawn>(GetWorld()))
 	{
 		if (Candidate == CurrentTarget || !IsLockOnCandidate(Candidate)
 			|| FVector::Dist(Owner->GetActorLocation(), Candidate->GetActorLocation()) > SearchRadius)
@@ -416,7 +425,8 @@ AActor* UTerLockOnComponent::FindBestTarget() const
 	AActor* BestTarget = nullptr;
 	double BestScore = TNumericLimits<double>::Max();
 
-	for (AActor* Candidate : TActorRange<AActor>(GetWorld()))
+	// Lock-on candidates must be Pawns; non-Pawn interface implementers are excluded.
+	for (APawn* Candidate : TActorRange<APawn>(GetWorld()))
 	{
 		if (!IsLockOnCandidate(Candidate))
 		{

@@ -20,8 +20,7 @@ public:
 protected:
 	virtual void EnterDeath(const FVector& AttackDirection) override;
 
-	virtual ETerCombatReaction ResolveHitReaction(const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution) const override;
-	virtual UAnimMontage* ResolveReactionMontage(ETerCombatReaction Reaction, const FVector& AttackDirection) const override;
+	virtual UAnimMontage* ResolveReactionMontage(const FTerCombatReactionResult& Result, const FVector& AttackDirection) const override;
 	
 private:
 	void ApplyKnockback(const FVector& AttackDirection);
@@ -37,6 +36,9 @@ private:
 	TWeakObjectPtr<UAnimInstance> KnockbackAnimInstance;
 	TEnumAsByte<ERootMotionMode::Type> PreviousKnockbackRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
 
-	UPROPERTY(EditDefaultsOnly)
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Combat|Reaction", meta=(Categories="Ter.Combat.Reaction"))
+	TMap<FGameplayTag, FTerCombatReactionMontages> DrawnFalseReactionStageMontages;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Combat|Reaction")
 	TMap<ETerCombatReaction, FTerCombatReactionMontages> DrawnFalseReactionMontageMap;
 };

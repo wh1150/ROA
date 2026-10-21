@@ -7,7 +7,6 @@
 #include "Combat/Component/TerCombatComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
-#include "Combat/GAS/TerGE_ArmorDamage.h"
 #include "Combat/GAS/TerGE_Damage.h"
 #include "Combat/GAS/TerGE_PoiseDamage.h"
 #include "GameFramework/Actor.h"
@@ -76,16 +75,22 @@ bool UTerDamageReceiverComponent::ReceiveCombatHit(const FTerCombatHitRequest& R
 		return false;
 	}
 
+	if (Request.bArmorOnly)
+	{
+		const FTerGameplayEffectContext* Context = FTerGameplayEffectContext::Extract(Request.ArmorHitContext);
+		const FTerCombatHitData* HitData = Context ? Context->GetCombatHitData() : nullptr;
+		return Context && HitData && Request.SwingTargetState.IsValid()
+			&& Request.SwingTargetState->bHasArmorDamage
+			&& ResolveArmorOnlyHit(Request, *Context, *HitData);
+	}
+
 	const bool bHasDamageSpec = Request.DamageSpec.IsValid()
 		&& Request.DamageSpec.Data->Def
 		&& Request.DamageSpec.Data->Def->IsA<UTerGE_Damage>();
 	const bool bHasPoiseSpec = Request.PoiseDamageSpec.IsValid()
 		&& Request.PoiseDamageSpec.Data->Def
 		&& Request.PoiseDamageSpec.Data->Def->IsA<UTerGE_PoiseDamage>();
-	const bool bHasArmorSpec = Request.ArmorDamageSpec.IsValid()
-		&& Request.ArmorDamageSpec.Data->Def
-		&& Request.ArmorDamageSpec.Data->Def->IsA<UTerGE_ArmorDamage>();
-	if (!bHasDamageSpec && !bHasPoiseSpec && !bHasArmorSpec)
+	if (!bHasDamageSpec && !bHasPoiseSpec)
 	{
 		return false;
 	}
@@ -216,15 +221,17 @@ const FTerGameplayEffectContext* UTerDamageReceiverComponent::GetGameplayEffectC
 	{
 		&Request.DamageSpec,
 		&Request.PoiseDamageSpec,
-		&Request.ArmorDamageSpec,
 		&Request.KnockbackSpec
 	};
 	for (const FGameplayEffectSpecHandle* Spec : Specs)
 	{
 		if (Spec->IsValid())
 		{
-			return FTerGameplayEffectContext::Extract(Spec->Data->GetContext());
+			if (const FTerGameplayEffectContext* Context = FTerGameplayEffectContext::Extract(Spec->Data->GetContext()))
+			{
+				return Context;
+			}
 		}
 	}
-	return nullptr;
+	return FTerGameplayEffectContext::Extract(Request.ArmorHitContext);
 }

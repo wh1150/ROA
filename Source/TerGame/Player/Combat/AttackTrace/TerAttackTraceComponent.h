@@ -3,6 +3,7 @@
 #include "Components/ActorComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Engine/HitResult.h"
+#include "GameplayTagContainer.h"
 #include "TerAttackTraceTypes.h"
 #include "TerAttackTraceComponent.generated.h"
 
@@ -10,7 +11,9 @@ class USceneComponent;
 class UAnimNotifyState;
 class UTerAttackTraceData;
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerAttackTraceHitDelegate, const FHitResult&, HitResult);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTerAttackTraceHitDelegate, const FHitResult&, HitResult, FGameplayTag, ReactionStageOverride);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FTerAttackTraceStartedDelegate, const FVector&, const FVector&);
+DECLARE_MULTICAST_DELEGATE(FTerAttackTraceEndedDelegate);
 
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
 class TERGAME_API UTerAttackTraceComponent : public UActorComponent
@@ -25,6 +28,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Combat|Attack Trace")
 	bool IsTracing() const { return bTracing; }
+	USceneComponent* GetWeaponMesh() const;
 
 	float GetDamageMultiplier() const { return DamageMultiplier; }
 
@@ -37,13 +41,19 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Combat|Attack Trace")
 	FTerAttackTraceHitDelegate OnTraceHit;
 
+	UPROPERTY(BlueprintAssignable, Category="Combat|Attack Trace")
+	FTerAttackTraceHitDelegate OnArmorTraceHit;
+
+	FTerAttackTraceStartedDelegate OnTraceStarted;
+	FTerAttackTraceEndedDelegate OnTraceEnded;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Attack Trace")
 	FTerAttackTraceDebugSettings DebugSettings;
 
 	// A new interval replaces the active one. Only its source may update or end it.
 	bool StartTrace(UTerAttackTraceData* InTraceData, UAnimNotifyState* Source = nullptr,
 		const FVector& InBaseOffset = FVector::ZeroVector, const FVector& InTipOffset = FVector::ZeroVector,
-		float InDamageMultiplier = 1.0f, float InPoiseMultiplier = 1.0f);
+		float InDamageMultiplier = 1.0f, float InPoiseMultiplier = 1.0f, FGameplayTag InReactionStageOverride = FGameplayTag());
 	void UpdateTrace(UAnimNotifyState* Source = nullptr);
 	void EndTrace(UAnimNotifyState* Source = nullptr);
 
@@ -67,11 +77,14 @@ private:
 	TObjectPtr<UTerAttackTraceData> TraceData;
 
 	TArray<FVector> PreviousPoints;
-	TSet<TWeakObjectPtr<AActor>> HitActors;
+	TArray<FVector> CurrentPointsBuffer;
+	TArray<FHitResult> SweepHits;
+	TMap<TWeakObjectPtr<AActor>, TSet<TWeakObjectPtr<UPrimitiveComponent>>> HitComponents;
 	TWeakObjectPtr<UAnimNotifyState> ActiveSource;
 	TWeakObjectPtr<UTerPoiseComponent> ActivePoise;
 	FTerHyperArmorHandle PoiseHandle;
 	float DamageMultiplier = 1.0f;
+	FGameplayTag ActiveReactionStageOverride;
 	FVector BaseOffset = FVector::ZeroVector;
 	FVector TipOffset = FVector::ZeroVector;
 	uint32 TraceRevision = 0;

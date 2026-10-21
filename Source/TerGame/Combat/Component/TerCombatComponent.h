@@ -18,31 +18,48 @@ struct FTerGameplayEffectContext;
 UENUM(BlueprintType)
 enum class ETerCombatReaction : uint8
 {
-	None,
-	GuardBroken,
-	/** Poise break sizes, chosen by how far Poise would have dropped below zero. */
-	PoiseBrokenSmall,
-	ArmorDepleted,
-	Death,
-	/** Guard reactions keep the guard ability running. GuardHit adds guard stun while it plays. */
-	GuardHit,
-	PerfectGuard,
-	/** Larger Poise break sizes. A size without montages falls back to the next smaller one. */
-	PoiseBrokenMiddle,
-	PoiseBrokenLarge,
-	/** For enemy */
-	HitWeak,
-	HitStrong,
+	None = 0,
+	GuardBroken = 1,
+	/** The attack-authored ReactionStage determines the size of a Poise break. */
+	PoiseBroken = 2,
+	ArmorDepleted = 3,
+	Death = 4,
+	GuardHit = 5,
+	PerfectGuard = 6,
+	// Assets serialize enum names; removed legacy reaction keys require reauthoring.
+};
+
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerCombatReactionResult
+{
+	GENERATED_BODY()
+
+	FTerCombatReactionResult() = default;
+	FTerCombatReactionResult(ETerCombatReaction InReaction, FGameplayTag InStage = FGameplayTag())
+		: Reaction(InReaction), ReactionStage(InReaction == ETerCombatReaction::PoiseBroken ? InStage : FGameplayTag()) {}
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Combat")
+	ETerCombatReaction Reaction = ETerCombatReaction::None;
+
+	/** Meaningful only for PoiseBroken. This is the requested stage, not a montage fallback. */
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Combat")
+	FGameplayTag ReactionStage;
+
+	bool operator==(const FTerCombatReactionResult& Other) const
+	{
+		return Reaction == Other.Reaction && ReactionStage == Other.ReactionStage;
+	}
+	bool operator!=(const FTerCombatReactionResult& Other) const { return !(*this == Other); }
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
 	FTerCombatReactionDelegate,
-	ETerCombatReaction, Reaction,
+	FTerCombatReactionResult, Result,
 	FVector, AttackDirection);
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(
 	FTerCombatReactionFinishedDelegate,
-	ETerCombatReaction, Reaction);
+	FTerCombatReactionResult, Result);
 
 /** Coordinates shared combat reactions, action cancellation, state tags, and hit stop. */
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
@@ -89,10 +106,19 @@ public:
 	bool IsDead() const { return bDead; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
-	bool IsReacting() const { return ActiveReaction != ETerCombatReaction::None; }
+	bool IsReacting() const { return ActiveReactionResult.Reaction != ETerCombatReaction::None; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
-	ETerCombatReaction GetActiveReaction() const { return ActiveReaction; }
+	ETerCombatReaction GetActiveReaction() const { return ActiveReactionResult.Reaction; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Combat")
+	FTerCombatReactionResult GetActiveReactionResult() const { return ActiveReactionResult; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Combat")
+	FGameplayTag GetActiveReactionStage() const { return ActiveReactionResult.ReactionStage; }
+
+	bool CanCancelReactionWithDash() const;
+	bool DoesReactionBlockJump() const;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	bool IsPlayingReactionAnimation() const { return ActiveReactionMontage != nullptr; }
@@ -101,9 +127,9 @@ public:
 	ETerCombatReaction GetActiveGuardReaction() const { return ActiveGuardReaction; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
-	bool IsStaggered() const { return IsStaggerReaction(ActiveReaction); }
+	bool IsStaggered() const { return IsStaggerReaction(ActiveReactionResult.Reaction); }
 
-	/** Guard break, every Poise break size, and armor depletion interrupt the owner. */
+	/** Guard break, staged Poise breaks, and armor depletion interrupt the owner. */
 	static bool IsStaggerReaction(ETerCombatReaction Reaction);
 
 	UPROPERTY(BlueprintAssignable, Category="Ter|Combat")
@@ -136,47 +162,49 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Reaction")
 	bool bFinishReactionWithoutMontage = true;
 
-	/** Poise overflow at or above this plays PoiseBrokenMiddle. Below it plays PoiseBrokenSmall. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Reaction", meta=(ClampMin="0.0"))
-	float PoiseBreakMiddleOverflow = 30.0f;
-
-	/** Poise overflow at or above this plays PoiseBrokenLarge. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Reaction", meta=(ClampMin="0.0"))
-	float PoiseBreakLargeOverflow = 75.0f;
+	/** Attack-stage presentation. Missing/unusable stages fall back down the central order. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Reaction", meta=(Categories="Ter.Combat.Reaction"))
+	TMap<FGameplayTag, FTerCombatReactionMontages> ReactionStageMontages;
 
 	UPROPERTY(Transient)
 	TMap<ETerCombatReaction, TObjectPtr<UAnimMontage>> ReactionMontageOverrides;
 	
-	virtual ETerCombatReaction ResolveHitReaction(const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution) const;
-	virtual UAnimMontage* ResolveReactionMontage(ETerCombatReaction Reaction, const FVector& AttackDirection) const;
+	virtual FTerCombatReactionResult ResolveHitReaction(const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution) const;
+	virtual UAnimMontage* ResolveReactionMontage(const FTerCombatReactionResult& Result, const FVector& AttackDirection) const;
 	
-private:
-	void BeginReaction(
-		ETerCombatReaction Reaction,
+	/** Shared reaction entry for specialized combat components. Keeps normal priority and cancellation rules. */
+	bool BeginReaction(
+		const FTerCombatReactionResult& Result,
 		const FVector& AttackDirection,
 		const FTerCombatReactionMontages* OneShotMontages = nullptr);
-	ETerCombatReaction ResolvePoiseBreakReaction(float PoiseBreakOverflow) const;
+
+	/** Shared by state-specific receivers, including Walker armed/unarmed maps in R4b. */
+	UAnimMontage* ResolveStageReactionMontage(
+		const TMap<FGameplayTag, FTerCombatReactionMontages>& StageMontages,
+		FGameplayTag ReactionStage, const FVector& AttackDirection) const;
+
+private:
 	void BeginGuardReaction(ETerCombatReaction Reaction, const FVector& AttackDirection, float IncomingPoiseDamage);
 	void FinishGuardReaction();
 	void ClearGuardReaction();
 	void RefreshStateWindowTag(const FGameplayTag& StateTag);
 	bool PlayReactionAnimation(
-		ETerCombatReaction Reaction,
+		const FTerCombatReactionResult& Result,
 		const FVector& AttackDirection,
 		const FTerCombatReactionMontages* OneShotMontages = nullptr);
 	void StopReactionAnimation();
 
-	UFUNCTION()
-	void HandleReactionMontageEnded(UAnimMontage* Montage, bool bInterrupted);
+	void HandleReactionMontageEnded(UAnimMontage* Montage, bool bInterrupted, uint64 AnimationSerial);
 
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
 	TWeakObjectPtr<UTerPoiseComponent> PoiseComponent;
 	TWeakObjectPtr<UAnimInstance> ReactionAnimInstance;
+	uint64 ReactionAnimationSerial = 0;
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimMontage> ActiveReactionMontage;
 	
 	TMap<FGuid, FGameplayTag> StateWindows;
-	ETerCombatReaction ActiveReaction = ETerCombatReaction::None;
+	FTerCombatReactionResult ActiveReactionResult;
 	ETerCombatReaction ActiveGuardReaction = ETerCombatReaction::None;
 	float GuardImpactPoiseDamage = 0.0f;
 	bool bDead = false;

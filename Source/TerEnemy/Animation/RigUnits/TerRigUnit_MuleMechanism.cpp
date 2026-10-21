@@ -19,11 +19,6 @@ namespace Ter::MuleRig
 		return FRigElementKey(Name, ERigElementType::Control);
 	}
 
-	static bool Has(const URigHierarchy* Hierarchy, const FRigElementKey& Key)
-	{
-		return Hierarchy != nullptr && Hierarchy->GetIndex(Key) != INDEX_NONE;
-	}
-
 	static FName LegName(const TCHAR* Side, const TCHAR* Part)
 	{
 		return FName(*FString::Printf(TEXT("Leg_%s_%s"), Side, Part));
@@ -34,13 +29,16 @@ namespace Ter::MuleRig
 		return FName(*FString::Printf(TEXT("brk_Leg_%s_%s"), Side, Part));
 	}
 
+	// The helpers below address hierarchy elements by index (resolved once per topology change) so the
+	// solver loops do not hash element keys on every transform read/write.
+
 	static double ExtractTwistAngle(
 		const URigHierarchy* Hierarchy,
-		const FRigElementKey& Key,
+		const int32 Element,
 		const FVector& Axis)
 	{
-		const FQuat Initial = Hierarchy->GetLocalTransform(Key, true).GetRotation().GetNormalized();
-		const FQuat Current = Hierarchy->GetLocalTransform(Key, false).GetRotation().GetNormalized();
+		const FQuat Initial = Hierarchy->GetLocalTransformByIndex(Element, true).GetRotation().GetNormalized();
+		const FQuat Current = Hierarchy->GetLocalTransformByIndex(Element, false).GetRotation().GetNormalized();
 		FQuat Delta = Initial.Inverse() * Current;
 		Delta.Normalize();
 
@@ -66,32 +64,32 @@ namespace Ter::MuleRig
 
 	static void SetLocalAxisAngle(
 		URigHierarchy* Hierarchy,
-		const FRigElementKey& Key,
+		const int32 Element,
 		const FVector& Axis,
 		double Angle,
 		bool bAffectChildren = true)
 	{
-		FTransform Local = Hierarchy->GetLocalTransform(Key, true);
+		FTransform Local = Hierarchy->GetLocalTransformByIndex(Element, true);
 		const FQuat Rotation = Local.GetRotation().GetNormalized() * FQuat(Axis, Angle);
 		Local.SetRotation(Rotation.GetNormalized());
-		Hierarchy->SetLocalTransform(Key, Local, false, bAffectChildren);
+		Hierarchy->SetLocalTransformByIndex(Element, Local, false, bAffectChildren);
 	}
 
 	static void SetInitialLocal(
 		URigHierarchy* Hierarchy,
-		const FRigElementKey& Key,
+		const int32 Element,
 		bool bAffectChildren = true)
 	{
-		Hierarchy->SetLocalTransform(Key, Hierarchy->GetLocalTransform(Key, true), false, bAffectChildren);
+		Hierarchy->SetLocalTransformByIndex(Element, Hierarchy->GetLocalTransformByIndex(Element, true), false, bAffectChildren);
 	}
 
 	static FVector CurrentRestPoint(
 		const URigHierarchy* Hierarchy,
-		const FRigElementKey& Driver,
+		const int32 Driver,
 		const FVector& InitialGlobalPoint)
 	{
-		const FTransform Initial = Hierarchy->GetGlobalTransform(Driver, true);
-		const FTransform Current = Hierarchy->GetGlobalTransform(Driver, false);
+		const FTransform Initial = Hierarchy->GetGlobalTransformByIndex(Driver, true);
+		const FTransform Current = Hierarchy->GetGlobalTransformByIndex(Driver, false);
 		return Current.TransformPosition(Initial.InverseTransformPosition(InitialGlobalPoint));
 	}
 
@@ -113,11 +111,11 @@ namespace Ter::MuleRig
 
 	static void RotateHingeTowardsPoint(
 		URigHierarchy* Hierarchy,
-		const FRigElementKey& Joint,
+		const int32 Joint,
 		const FVector& Effector,
 		const FVector& Target)
 	{
-		FTransform JointTransform = Hierarchy->GetGlobalTransform(Joint, false);
+		FTransform JointTransform = Hierarchy->GetGlobalTransformByIndex(Joint, false);
 		const FVector Origin = JointTransform.GetLocation();
 		const FVector Axis = JointTransform.GetRotation().RotateVector(LocalX).GetSafeNormal();
 		const double Angle = SignedAngleAroundAxis(Effector - Origin, Target - Origin, Axis);
@@ -126,16 +124,16 @@ namespace Ter::MuleRig
 			return;
 		}
 		JointTransform.SetRotation((FQuat(Axis, Angle) * JointTransform.GetRotation()).GetNormalized());
-		Hierarchy->SetGlobalTransform(Joint, JointTransform, false, true);
+		Hierarchy->SetGlobalTransformByIndex(Joint, JointTransform, false, true);
 	}
 
 	static void RotateBallTowardsPoint(
 		URigHierarchy* Hierarchy,
-		const FRigElementKey& Joint,
+		const int32 Joint,
 		const FVector& Effector,
 		const FVector& Target)
 	{
-		FTransform JointTransform = Hierarchy->GetGlobalTransform(Joint, false);
+		FTransform JointTransform = Hierarchy->GetGlobalTransformByIndex(Joint, false);
 		FVector ToEffector = Effector - JointTransform.GetLocation();
 		FVector ToTarget = Target - JointTransform.GetLocation();
 		if (!ToEffector.Normalize() || !ToTarget.Normalize())
@@ -144,21 +142,21 @@ namespace Ter::MuleRig
 		}
 		const FQuat Delta = FQuat::FindBetweenNormals(ToEffector, ToTarget);
 		JointTransform.SetRotation((Delta * JointTransform.GetRotation()).GetNormalized());
-		Hierarchy->SetGlobalTransform(Joint, JointTransform, false, true);
+		Hierarchy->SetGlobalTransformByIndex(Joint, JointTransform, false, true);
 	}
 
 	static FVector BoneTail(
 		const URigHierarchy* Hierarchy,
-		const FRigElementKey& BoneKey,
+		const int32 BoneElement,
 		const FVector& InitialTail)
 	{
-		return CurrentRestPoint(Hierarchy, BoneKey, InitialTail);
+		return CurrentRestPoint(Hierarchy, BoneElement, InitialTail);
 	}
 
 	static double SolveTwoHingeLoop(
 		URigHierarchy* Hierarchy,
-		const FRigElementKey& JointA,
-		const FRigElementKey& JointB,
+		const int32 JointA,
+		const int32 JointB,
 		const FVector& InitialEffectorTail,
 		const FVector& Target,
 		int32 Iterations,
@@ -180,46 +178,56 @@ namespace Ter::MuleRig
 
 	static double SolveLeg(
 		URigHierarchy* Hierarchy,
-		const FRigElementKey& Upper,
-		const FRigElementKey& Lower00,
-		const FRigElementKey& Lower08,
+		const int32 Upper,
+		const int32 Lower00,
+		const int32 Lower08,
 		const FVector& Target,
 		int32 Iterations,
 		double Precision)
 	{
 		for (int32 Iteration = 0; Iteration < Iterations; ++Iteration)
 		{
-			FVector Effector = Hierarchy->GetGlobalTransform(Lower08, false).GetLocation();
+			FVector Effector = Hierarchy->GetGlobalTransformByIndex(Lower08, false).GetLocation();
 			if (FVector::DistSquared(Effector, Target) <= FMath::Square(Precision))
 			{
 				break;
 			}
 			RotateHingeTowardsPoint(Hierarchy, Lower00, Effector, Target);
-			Effector = Hierarchy->GetGlobalTransform(Lower08, false).GetLocation();
+			Effector = Hierarchy->GetGlobalTransformByIndex(Lower08, false).GetLocation();
 			RotateBallTowardsPoint(Hierarchy, Upper, Effector, Target);
 		}
-		return FVector::Distance(Hierarchy->GetGlobalTransform(Lower08, false).GetLocation(), Target);
+		return FVector::Distance(Hierarchy->GetGlobalTransformByIndex(Lower08, false).GetLocation(), Target);
 	}
 
 	// Same CCD as SolveLeg, but the effector is a point carried by EffectorBone (e.g. the toe tip),
 	// so every step directly reduces the toe error instead of chasing a derived ankle target.
+	// The ball-and-hinge CCD usually plateaus a few millimetres short of Precision (measured: the
+	// iteration cap was hit on 99% of calls), so after StallMinIterations it also stops once a step no
+	// longer shortens the distance by ~0.025%. The minimum keeps the redundant ball twist settling to
+	// the same branch from frame to frame; stopping earlier made legs wobble at touchdown.
 	static double SolveLegToPoint(
 		URigHierarchy* Hierarchy,
-		const FRigElementKey& Upper,
-		const FRigElementKey& Lower00,
-		const FRigElementKey& EffectorBone,
+		const int32 Upper,
+		const int32 Lower00,
+		const int32 EffectorBone,
 		const FVector& EffectorRest,
 		const FVector& Target,
 		int32 Iterations,
 		double Precision)
 	{
+		constexpr int32 StallMinIterations = 8;
+		constexpr double StallDistSquaredRatio = 0.9995;
+		double PreviousDistSquared = TNumericLimits<double>::Max();
 		for (int32 Iteration = 0; Iteration < Iterations; ++Iteration)
 		{
 			FVector Effector = CurrentRestPoint(Hierarchy, EffectorBone, EffectorRest);
-			if (FVector::DistSquared(Effector, Target) <= FMath::Square(Precision))
+			const double DistSquared = FVector::DistSquared(Effector, Target);
+			const bool bStalled = Iteration >= StallMinIterations && DistSquared > PreviousDistSquared * StallDistSquaredRatio;
+			if (DistSquared <= FMath::Square(Precision) || bStalled)
 			{
 				break;
 			}
+			PreviousDistSquared = DistSquared;
 			RotateHingeTowardsPoint(Hierarchy, Lower00, Effector, Target);
 			Effector = CurrentRestPoint(Hierarchy, EffectorBone, EffectorRest);
 			RotateBallTowardsPoint(Hierarchy, Upper, Effector, Target);
@@ -229,23 +237,23 @@ namespace Ter::MuleRig
 
 	static void AimHingeFromRest(
 		URigHierarchy* Hierarchy,
-		const FRigElementKey& BoneKey,
+		const int32 BoneElement,
 		const FVector& CurrentTarget,
 		const FVector& InitialTarget)
 	{
-		const FTransform Initial = Hierarchy->GetGlobalTransform(BoneKey, true);
+		const FTransform Initial = Hierarchy->GetGlobalTransformByIndex(BoneElement, true);
 		FVector AimLocal = Initial.GetRotation().UnrotateVector(InitialTarget - Initial.GetLocation());
 		if (!AimLocal.Normalize())
 		{
 			return;
 		}
 
-		FTransform Current = Hierarchy->GetGlobalTransform(BoneKey, false);
+		FTransform Current = Hierarchy->GetGlobalTransformByIndex(BoneElement, false);
 		const FVector Axis = Current.GetRotation().RotateVector(LocalX).GetSafeNormal();
 		const FVector CurrentAim = Current.GetRotation().RotateVector(AimLocal);
 		const double Angle = SignedAngleAroundAxis(CurrentAim, CurrentTarget - Current.GetLocation(), Axis);
 		Current.SetRotation((FQuat(Axis, Angle) * Current.GetRotation()).GetNormalized());
-		Hierarchy->SetGlobalTransform(BoneKey, Current, false, true);
+		Hierarchy->SetGlobalTransformByIndex(BoneElement, Current, false, true);
 	}
 
 	static FVector SolveSlider(
@@ -276,9 +284,9 @@ namespace Ter::MuleRig
 
 	static double SolveWire(
 		URigHierarchy* Hierarchy,
-		const TArray<FRigElementKey>& Chain,
+		const TConstArrayView<int32> Chain,
 		const FVector& InitialTarget,
-		const FRigElementKey& TargetSpace,
+		const int32 TargetSpace,
 		int32 Iterations,
 		double Precision)
 	{
@@ -289,17 +297,17 @@ namespace Ter::MuleRig
 
 		const FVector Target = CurrentRestPoint(Hierarchy, TargetSpace, InitialTarget);
 		const int32 BoneCount = Chain.Num();
-		TArray<FVector> Positions;
+		TArray<FVector, TInlineAllocator<8>> Positions;
 		Positions.SetNum(BoneCount + 1);
-		TArray<double> Lengths;
+		TArray<double, TInlineAllocator<8>> Lengths;
 		Lengths.SetNum(BoneCount);
 
 		for (int32 Index = 0; Index < BoneCount; ++Index)
 		{
-			Positions[Index] = Hierarchy->GetGlobalTransform(Chain[Index], false).GetLocation();
-			const FVector InitialStart = Hierarchy->GetGlobalTransform(Chain[Index], true).GetLocation();
+			Positions[Index] = Hierarchy->GetGlobalTransformByIndex(Chain[Index], false).GetLocation();
+			const FVector InitialStart = Hierarchy->GetGlobalTransformByIndex(Chain[Index], true).GetLocation();
 			const FVector InitialEnd = Index + 1 < BoneCount
-				? Hierarchy->GetGlobalTransform(Chain[Index + 1], true).GetLocation()
+				? Hierarchy->GetGlobalTransformByIndex(Chain[Index + 1], true).GetLocation()
 				: InitialTarget;
 			Lengths[Index] = FVector::Distance(InitialStart, InitialEnd);
 		}
@@ -348,25 +356,25 @@ namespace Ter::MuleRig
 
 		for (int32 Index = 0; Index < BoneCount; ++Index)
 		{
-			const FTransform Initial = Hierarchy->GetGlobalTransform(Chain[Index], true);
+			const FTransform Initial = Hierarchy->GetGlobalTransformByIndex(Chain[Index], true);
 			const FVector InitialEnd = Index + 1 < BoneCount
-				? Hierarchy->GetGlobalTransform(Chain[Index + 1], true).GetLocation()
+				? Hierarchy->GetGlobalTransformByIndex(Chain[Index + 1], true).GetLocation()
 				: InitialTarget;
 			FVector AimLocal = Initial.GetRotation().UnrotateVector(InitialEnd - Initial.GetLocation());
 			AimLocal.Normalize();
 
-			FTransform Current = Hierarchy->GetGlobalTransform(Chain[Index], false);
+			FTransform Current = Hierarchy->GetGlobalTransformByIndex(Chain[Index], false);
 			const FVector CurrentAim = Current.GetRotation().RotateVector(AimLocal).GetSafeNormal();
 			const FVector DesiredAim = (Positions[Index + 1] - Positions[Index]).GetSafeNormal();
 			const FQuat Delta = FQuat::FindBetweenNormals(CurrentAim, DesiredAim);
 			Current.SetLocation(Positions[Index]);
 			Current.SetRotation((Delta * Current.GetRotation()).GetNormalized());
-			Hierarchy->SetGlobalTransform(Chain[Index], Current, false, false);
+			Hierarchy->SetGlobalTransformByIndex(Chain[Index], Current, false, false);
 		}
 
-		const FTransform Last = Hierarchy->GetGlobalTransform(Chain.Last(), false);
-		FVector LastAimLocal = Hierarchy->GetGlobalTransform(Chain.Last(), true).GetRotation().UnrotateVector(
-			InitialTarget - Hierarchy->GetGlobalTransform(Chain.Last(), true).GetLocation());
+		const FTransform Last = Hierarchy->GetGlobalTransformByIndex(Chain.Last(), false);
+		FVector LastAimLocal = Hierarchy->GetGlobalTransformByIndex(Chain.Last(), true).GetRotation().UnrotateVector(
+			InitialTarget - Hierarchy->GetGlobalTransformByIndex(Chain.Last(), true).GetLocation());
 		LastAimLocal.Normalize();
 		const FVector ActualEnd = Last.GetLocation() + Last.GetRotation().RotateVector(LastAimLocal) * Lengths.Last();
 		return FVector::Distance(ActualEnd, Target);
@@ -387,13 +395,13 @@ namespace Ter::MuleRig
 	// Rotating Joint by +Sign increases that bend, i.e. folds the zig-zag foot further.
 	static double RestBendSign(
 		const URigHierarchy* Hierarchy,
-		const FRigElementKey& Parent,
-		const FRigElementKey& Joint,
-		const FRigElementKey& Child)
+		const int32 Parent,
+		const int32 Joint,
+		const int32 Child)
 	{
-		const FVector ParentHead = Hierarchy->GetGlobalTransform(Parent, true).GetLocation();
-		const FTransform JointTransform = Hierarchy->GetGlobalTransform(Joint, true);
-		const FVector ChildHead = Hierarchy->GetGlobalTransform(Child, true).GetLocation();
+		const FVector ParentHead = Hierarchy->GetGlobalTransformByIndex(Parent, true).GetLocation();
+		const FTransform JointTransform = Hierarchy->GetGlobalTransformByIndex(Joint, true);
+		const FVector ChildHead = Hierarchy->GetGlobalTransformByIndex(Child, true).GetLocation();
 		const FVector Axis = JointTransform.GetRotation().RotateVector(LocalX).GetSafeNormal();
 		const double Bend = SignedAngleAroundAxis(
 			JointTransform.GetLocation() - ParentHead,
@@ -428,6 +436,104 @@ FRigUnit_MuleMechanism::FRigUnit_MuleMechanism()
 	AnkleCompressions.Init(0.0, 4);
 }
 
+namespace Ter::MuleRig
+{
+	constexpr int32 LegCount = 4;
+	constexpr int32 WireCount = 4;
+
+	// Fixed slot layout of FRigUnit_MuleMechanism::ElementIndices: body slots, then LegSlotCount slots per
+	// leg (FL, FR, BL, BR), then the wire bones (Wire010 L/R _00.._05, Wire011 L/R _00.._06).
+	enum EBodySlot : int32
+	{
+		Body008, Root, Body000, Body001, Body002, Body003, Body004, Body006, Body007, Body009, Body010,
+		Break005, Head, HeadControl, BodySlotCount
+	};
+	// Lower08..Lower07 are the FK hinges whose input angle is read before solving (brk_ bones for
+	// Lower03/Lower07), kept contiguous so they can be walked as a range.
+	enum ELegSlot : int32
+	{
+		Upper, Mid, Lower00,
+		Lower08, Lower05, Lower04, Lower03, Lower01, Lower12, Lower07,
+		Lower02, Lower13, Lower06, Lower15, Lower11, Lower09, Lower10, Lower14, Rail, FootControl,
+		LegSlotCount
+	};
+	constexpr int32 FirstHinge = Lower08;
+	constexpr int32 HingeCount = Lower07 - Lower08 + 1;
+	constexpr int32 WireFirstBone[WireCount] = {0, 6, 12, 19};
+	constexpr int32 WireBoneCount[WireCount] = {6, 6, 7, 7};
+	constexpr int32 LegSlotsStart = BodySlotCount;
+	constexpr int32 WireSlotsStart = LegSlotsStart + LegCount * LegSlotCount;
+	constexpr int32 ElementSlotCount = WireSlotsStart + 26;
+
+	// Body bones whose input local-X angle is preserved (Head is used when CTRL_Head is missing).
+	constexpr EBodySlot BodyInputs[] = {Body006, Body002, Body001, Body007, Head};
+	enum EBodyInput : int32 { Input006, Input002, Input001, Input007, InputHead, BodyInputCount };
+
+	// The imported rig's element names never change, so the keys are built once, in slot order.
+	static const TArray<FRigElementKey>& MechanismKeys()
+	{
+		static const TArray<FRigElementKey> Keys = []()
+		{
+			TArray<FRigElementKey> K;
+			K.SetNum(ElementSlotCount);
+			K[Body008] = Bone(TEXT("Body_008"));
+			K[Root] = Bone(TEXT("root"));
+			K[Body000] = Bone(TEXT("Body_000"));
+			K[Body001] = Bone(TEXT("Body_001"));
+			K[Body002] = Bone(TEXT("Body_002"));
+			K[Body003] = Bone(TEXT("Body_003"));
+			K[Body004] = Bone(TEXT("Body_004"));
+			K[Body006] = Bone(TEXT("Body_006"));
+			K[Body007] = Bone(TEXT("Body_007"));
+			K[Body009] = Bone(TEXT("Body_009"));
+			K[Body010] = Bone(TEXT("Body_010"));
+			K[Break005] = Bone(TEXT("brk_Body_005"));
+			K[Head] = Bone(TEXT("Head"));
+			K[HeadControl] = Control(TEXT("CTRL_Head"));
+
+			static const TCHAR* Sides[] = {TEXT("FL"), TEXT("FR"), TEXT("BL"), TEXT("BR")};
+			static const TCHAR* Parts[LegSlotCount] = {
+				TEXT("Upper"), TEXT("Mid"), TEXT("Lower00"),
+				TEXT("Lower08"), TEXT("Lower05"), TEXT("Lower04"), TEXT("Lower03"), TEXT("Lower01"), TEXT("Lower12"), TEXT("Lower07"),
+				TEXT("Lower02"), TEXT("Lower13"), TEXT("Lower06"), TEXT("Lower15"), TEXT("Lower11"), TEXT("Lower09"), TEXT("Lower10"),
+				TEXT("Lower14"), nullptr, nullptr};
+			for (int32 SideIndex = 0; SideIndex < LegCount; ++SideIndex)
+			{
+				const TCHAR* Side = Sides[SideIndex];
+				FRigElementKey* Leg = &K[LegSlotsStart + SideIndex * LegSlotCount];
+				for (int32 Slot = 0; Slot < Rail; ++Slot)
+				{
+					const bool bBreaker = Slot == Lower03 || Slot == Lower07;
+					Leg[Slot] = Bone(bBreaker ? BreakerName(Side, Parts[Slot]) : LegName(Side, Parts[Slot]));
+				}
+				Leg[Rail] = Bone(FName(*FString::Printf(TEXT("MCH_10_rail_%s"), Side)));
+				Leg[FootControl] = Control(FName(*FString::Printf(TEXT("CTRL_Foot_%s"), Side)));
+			}
+
+			for (int32 WireIndex = 0; WireIndex < WireCount; ++WireIndex)
+			{
+				const TCHAR* Base = WireIndex < 2 ? TEXT("Wire010") : TEXT("Wire011");
+				const TCHAR* Suffix = WireIndex % 2 == 0 ? TEXT("L") : TEXT("R");
+				for (int32 BoneIndex = 0; BoneIndex < WireBoneCount[WireIndex]; ++BoneIndex)
+				{
+					K[WireSlotsStart + WireFirstBone[WireIndex] + BoneIndex] =
+						Bone(FName(*FString::Printf(TEXT("%s_%02d_%s"), Base, BoneIndex, Suffix)));
+				}
+			}
+			return K;
+		}();
+		return Keys;
+	}
+
+	// Blender MCH_Wire*_end heads (x,-y,z), carried by Body_008; same order as the wire slots.
+	static const FVector WireTargets[WireCount] = {
+		FVector(85.404587, -93.041565, 301.402069),
+		FVector(-85.404587, -93.041565, 301.402069),
+		FVector(84.952263, -87.202850, 316.234283),
+		FVector(-84.952263, -87.202850, 316.234283),
+	};
+}
+
 FRigUnit_MuleMechanism_Execute()
 {
 	using namespace Ter::MuleRig;
@@ -442,148 +548,151 @@ FRigUnit_MuleMechanism_Execute()
 		return;
 	}
 
-	const FRigElementKey Body008 = Bone(TEXT("Body_008"));
-	const FRigElementKey Root = Bone(TEXT("root"));
-	const TArray<FName> RequiredBody = {
-		TEXT("Body_003"), TEXT("Body_000"), TEXT("Body_010"), TEXT("Body_009"),
-		TEXT("Body_006"), TEXT("Body_002"), TEXT("Body_001"), TEXT("Body_007"),
-		TEXT("Body_004"), TEXT("brk_Body_005"), TEXT("Head")};
-	bValid &= Has(Hierarchy, Body008) && Has(Hierarchy, Root);
-	for (const FName Name : RequiredBody)
+	// Element indices (and so existence) only change with the hierarchy topology.
+	const int32 Topology = static_cast<int32>(Hierarchy->GetTopologyVersion());
+	if (!bTopologyChecked || Topology != CheckedTopologyVersion || ElementIndices.Num() != ElementSlotCount)
 	{
-		bValid &= Has(Hierarchy, Bone(Name));
-	}
-	if (!bValid)
-	{
-		return;
-	}
-
-	TMap<FName, double> InputX;
-	for (const FName Name : {
-		FName(TEXT("Body_006")), FName(TEXT("Body_002")), FName(TEXT("Body_001")),
-		FName(TEXT("Body_007")), FName(TEXT("Head"))})
-	{
-		InputX.Add(Name, ExtractTwistAngle(Hierarchy, Bone(Name), LocalX));
-	}
-
-	static const TCHAR* Sides[] = {TEXT("FL"), TEXT("FR"), TEXT("BL"), TEXT("BR")};
-	static const TCHAR* FKHingeParts[] = {
-		TEXT("Lower08"), TEXT("Lower05"), TEXT("Lower04"), TEXT("Lower03"),
-		TEXT("Lower01"), TEXT("Lower12"), TEXT("Lower07")};
-	TMap<FName, double> MidTwist;
-	for (const TCHAR* Side : Sides)
-	{
-		const FName MidName = LegName(Side, TEXT("Mid"));
-		const FRigElementKey MidKey = Bone(MidName);
-		bValid &= Has(Hierarchy, MidKey);
-		if (Has(Hierarchy, MidKey))
+		bTopologyChecked = true;
+		CheckedTopologyVersion = Topology;
+		const TArray<FRigElementKey>& Keys = MechanismKeys();
+		ElementIndices.SetNum(ElementSlotCount);
+		for (int32 Slot = 0; Slot < ElementSlotCount; ++Slot)
 		{
-			MidTwist.Add(MidName, ExtractTwistAngle(Hierarchy, MidKey, LocalY));
+			ElementIndices[Slot] = Hierarchy->GetIndex(Keys[Slot]);
 		}
-
-		for (const TCHAR* Part : FKHingeParts)
+		auto Found = [&](const int32 Slot)
 		{
-			const bool bBreaker = FCString::Strcmp(Part, TEXT("Lower03")) == 0 || FCString::Strcmp(Part, TEXT("Lower07")) == 0;
-			const FName Name = bBreaker ? BreakerName(Side, Part) : LegName(Side, Part);
-			const FRigElementKey Key = Bone(Name);
-			bValid &= Has(Hierarchy, Key);
-			if (Has(Hierarchy, Key))
+			return ElementIndices[Slot] != INDEX_NONE;
+		};
+		auto AllFound = [&Found](const int32 First, const int32 Count)
+		{
+			for (int32 Slot = First; Slot < First + Count; ++Slot)
 			{
-				InputX.Add(Name, ExtractTwistAngle(Hierarchy, Key, LocalX));
+				if (!Found(Slot))
+				{
+					return false;
+				}
 			}
+			return true;
+		};
+
+		bBodyAndHingesFound = AllFound(Body008, Head - Body008 + 1);
+		LegIKFoundMask = 0;
+		LegLinksFoundMask = 0;
+		FootControlMask = 0;
+		for (int32 SideIndex = 0; SideIndex < LegCount; ++SideIndex)
+		{
+			const int32 Leg = LegSlotsStart + SideIndex * LegSlotCount;
+			bBodyAndHingesFound &= Found(Leg + Mid) && AllFound(Leg + FirstHinge, HingeCount);
+			LegIKFoundMask |= Found(Leg + Upper) && Found(Leg + Mid) && Found(Leg + Lower00) && Found(Leg + Lower08)
+				? 1 << SideIndex : 0;
+			LegLinksFoundMask |= AllFound(Leg + Lower02, Rail - Lower02 + 1) ? 1 << SideIndex : 0;
+			FootControlMask |= Found(Leg + FootControl) ? 1 << SideIndex : 0;
 		}
+		WireFoundMask = 0;
+		for (int32 WireIndex = 0; WireIndex < WireCount; ++WireIndex)
+		{
+			WireFoundMask |= AllFound(WireSlotsStart + WireFirstBone[WireIndex], WireBoneCount[WireIndex])
+				? 1 << WireIndex : 0;
+		}
+		bHeadControlFound = Found(HeadControl);
 	}
+	bValid = bBodyAndHingesFound;
 	if (!bValid)
 	{
 		return;
 	}
+
+	const int32* const E = ElementIndices.GetData();
+	auto LegElement = [E](const int32 SideIndex, const ELegSlot Slot)
+	{
+		return E[LegSlotsStart + SideIndex * LegSlotCount + Slot];
+	};
+
+	double BodyInputX[BodyInputCount];
+	for (int32 Input = 0; Input < BodyInputCount; ++Input)
+	{
+		BodyInputX[Input] = ExtractTwistAngle(Hierarchy, E[BodyInputs[Input]], LocalX);
+	}
+	double MidTwist[LegCount];
+	double HingeX[LegCount][HingeCount];
+	for (int32 SideIndex = 0; SideIndex < LegCount; ++SideIndex)
+	{
+		MidTwist[SideIndex] = ExtractTwistAngle(Hierarchy, LegElement(SideIndex, Mid), LocalY);
+		for (int32 Hinge = 0; Hinge < HingeCount; ++Hinge)
+		{
+			HingeX[SideIndex][Hinge] = ExtractTwistAngle(
+				Hierarchy, LegElement(SideIndex, static_cast<ELegSlot>(FirstHinge + Hinge)), LocalX);
+		}
+	}
+	auto InputAngle = [&HingeX](const int32 SideIndex, const ELegSlot Slot)
+	{
+		return HingeX[SideIndex][Slot - FirstHinge];
+	};
 
 	if (bSolveBody)
 	{
-		for (const FName Name : {
-			FName(TEXT("Body_006")), FName(TEXT("Body_002")), FName(TEXT("Body_001")), FName(TEXT("Body_007"))})
-		{
-			SetLocalAxisAngle(Hierarchy, Bone(Name), LocalX, InputX.FindRef(Name));
-		}
+		SetLocalAxisAngle(Hierarchy, E[Body006], LocalX, BodyInputX[Input006]);
+		SetLocalAxisAngle(Hierarchy, E[Body002], LocalX, BodyInputX[Input002]);
+		SetLocalAxisAngle(Hierarchy, E[Body001], LocalX, BodyInputX[Input001]);
+		SetLocalAxisAngle(Hierarchy, E[Body007], LocalX, BodyInputX[Input007]);
 
-		for (const FName Name : {
-			FName(TEXT("Body_003")), FName(TEXT("Body_000")), FName(TEXT("Body_010")), FName(TEXT("Body_009")),
-			FName(TEXT("Body_004"))})
+		for (const EBodySlot Slot : {Body003, Body000, Body010, Body009, Body004})
 		{
-			SetLocalAxisAngle(Hierarchy, Bone(Name), LocalX, 0.0);
+			SetLocalAxisAngle(Hierarchy, E[Slot], LocalX, 0.0);
 		}
 
 		const FVector Body000Tail(0.0, 69.400002, 217.886002);
 		const FVector Body001Tail(0.0, 69.400002, 217.886002);
 		const FVector Body009Tail(0.0, -82.5, 253.686005);
 		const FVector Body007Tail(0.0, -82.5, 253.686005);
-		const FVector PinF = BoneTail(Hierarchy, Bone(TEXT("Body_001")), Body001Tail);
-		const FVector PinD = BoneTail(Hierarchy, Bone(TEXT("Body_007")), Body007Tail);
+		const FVector PinF = BoneTail(Hierarchy, E[Body001], Body001Tail);
+		const FVector PinD = BoneTail(Hierarchy, E[Body007], Body007Tail);
 		MaxBodyLoopError = FMath::Max(
-			SolveTwoHingeLoop(Hierarchy, Bone(TEXT("Body_003")), Bone(TEXT("Body_000")), Body000Tail, PinF, Iterations, Precision),
-			SolveTwoHingeLoop(Hierarchy, Bone(TEXT("Body_010")), Bone(TEXT("Body_009")), Body009Tail, PinD, Iterations, Precision));
+			SolveTwoHingeLoop(Hierarchy, E[Body003], E[Body000], Body000Tail, PinF, Iterations, Precision),
+			SolveTwoHingeLoop(Hierarchy, E[Body010], E[Body009], Body009Tail, PinD, Iterations, Precision));
 
 		// Blender: brk_Body_005 (parent Body_008, rotation locked) has only Copy Location(Body_006 tail).
 		// Keep its rest rotation offset relative to Body_008, then move it to Body_006 tail (= Body_002 head).
-		const FRigElementKey Break005 = Bone(TEXT("brk_Body_005"));
-		SetInitialLocal(Hierarchy, Break005);
-		FTransform BreakTransform = Hierarchy->GetGlobalTransform(Break005, false);
-		BreakTransform.SetLocation(Hierarchy->GetGlobalTransform(Bone(TEXT("Body_002")), false).GetLocation());
-		Hierarchy->SetGlobalTransform(Break005, BreakTransform, false, true);
+		SetInitialLocal(Hierarchy, E[Break005]);
+		FTransform BreakTransform = Hierarchy->GetGlobalTransformByIndex(E[Break005], false);
+		BreakTransform.SetLocation(Hierarchy->GetGlobalTransformByIndex(E[Body002], false).GetLocation());
+		Hierarchy->SetGlobalTransformByIndex(E[Break005], BreakTransform, false, true);
 
-		const FRigElementKey HeadControl = Control(TEXT("CTRL_Head"));
-		FTransform HeadTransform = Hierarchy->GetGlobalTransform(Bone(TEXT("Head")), false);
-		if (Has(Hierarchy, HeadControl))
+		FTransform HeadTransform = Hierarchy->GetGlobalTransformByIndex(E[Head], false);
+		if (bHeadControlFound)
 		{
-			const double HeadPitch = ExtractTwistAngle(Hierarchy, HeadControl, LocalX);
-			SetLocalAxisAngle(Hierarchy, HeadControl, LocalX, HeadPitch);
-			HeadTransform.SetRotation(Hierarchy->GetGlobalTransform(HeadControl, false).GetRotation());
+			const double HeadPitch = ExtractTwistAngle(Hierarchy, E[HeadControl], LocalX);
+			SetLocalAxisAngle(Hierarchy, E[HeadControl], LocalX, HeadPitch);
+			HeadTransform.SetRotation(Hierarchy->GetGlobalTransformByIndex(E[HeadControl], false).GetRotation());
 		}
 		else
 		{
-			const FTransform InitialHeadLocal = Hierarchy->GetLocalTransform(Bone(TEXT("Head")), true);
-			const FQuat LocalRotation = InitialHeadLocal.GetRotation() * FQuat(LocalX, InputX.FindRef(TEXT("Head")));
-			const FTransform Parent = Hierarchy->GetGlobalTransform(Bone(TEXT("brk_Body_005")), false);
+			const FTransform InitialHeadLocal = Hierarchy->GetLocalTransformByIndex(E[Head], true);
+			const FQuat LocalRotation = InitialHeadLocal.GetRotation() * FQuat(LocalX, BodyInputX[InputHead]);
+			const FTransform Parent = Hierarchy->GetGlobalTransformByIndex(E[Break005], false);
 			HeadTransform.SetRotation((Parent.GetRotation() * LocalRotation).GetNormalized());
 		}
-		Hierarchy->SetGlobalTransform(Bone(TEXT("Head")), HeadTransform, false, true);
+		Hierarchy->SetGlobalTransformByIndex(E[Head], HeadTransform, false, true);
 
 		const FVector Head4Pin(0.0, -37.450001, 378.585999); // Blender MCH_head4_pin head, (x,-y,z)
-		const FVector CurrentHead4Pin = CurrentRestPoint(Hierarchy, Bone(TEXT("Head")), Head4Pin);
-		AimHingeFromRest(Hierarchy, Bone(TEXT("Body_004")), CurrentHead4Pin, Head4Pin);
+		const FVector CurrentHead4Pin = CurrentRestPoint(Hierarchy, E[Head], Head4Pin);
+		AimHingeFromRest(Hierarchy, E[Body004], CurrentHead4Pin, Head4Pin);
 	}
 
+	// Missing wire or leg bones stop the solve at the same point as an element-by-element check would:
+	// wires up to the first incomplete one, legs up to the first incomplete stage of a side.
 	if (bSolveWires)
 	{
-		const struct FWireSpec
+		for (int32 WireIndex = 0; WireIndex < WireCount; ++WireIndex)
 		{
-			const TCHAR* Prefix;
-			int32 LastIndex;
-			FVector InitialTarget;
-		} WireSpecs[] = {
-			{TEXT("Wire010"), 5, FVector(85.404587, -93.041565, 301.402069)},
-			{TEXT("Wire010_R"), 5, FVector(-85.404587, -93.041565, 301.402069)},
-			{TEXT("Wire011"), 6, FVector(84.952263, -87.202850, 316.234283)},
-			{TEXT("Wire011_R"), 6, FVector(-84.952263, -87.202850, 316.234283)},
-		};
-
-		for (int32 SpecIndex = 0; SpecIndex < UE_ARRAY_COUNT(WireSpecs); ++SpecIndex)
-		{
-			const bool bRight = FCString::Strstr(WireSpecs[SpecIndex].Prefix, TEXT("_R")) != nullptr;
-			const TCHAR* Base = SpecIndex < 2 ? TEXT("Wire010") : TEXT("Wire011");
-			TArray<FRigElementKey> Chain;
-			for (int32 BoneIndex = 0; BoneIndex <= WireSpecs[SpecIndex].LastIndex; ++BoneIndex)
-			{
-				const FName Name(*FString::Printf(TEXT("%s_%02d_%s"), Base, BoneIndex, bRight ? TEXT("R") : TEXT("L")));
-				const FRigElementKey Key = Bone(Name);
-				bValid &= Has(Hierarchy, Key);
-				Chain.Add(Key);
-			}
+			bValid &= (WireFoundMask & (1 << WireIndex)) != 0;
 			if (bValid)
 			{
+				const TConstArrayView<int32> Wire(E + WireSlotsStart + WireFirstBone[WireIndex], WireBoneCount[WireIndex]);
 				MaxWireError = FMath::Max(
 					MaxWireError,
-					SolveWire(Hierarchy, Chain, WireSpecs[SpecIndex].InitialTarget, Body008, Iterations, Precision));
+					SolveWire(Hierarchy, Wire, WireTargets[WireIndex], E[Body008], Iterations, Precision));
 			}
 		}
 	}
@@ -597,38 +706,37 @@ FRigUnit_MuleMechanism_Execute()
 			FVector(198.511246, -329.363708, 116.626938),
 			FVector(-198.511246, -329.363708, 116.626938)};
 
-		for (int32 SideIndex = 0; SideIndex < UE_ARRAY_COUNT(Sides); ++SideIndex)
+		for (int32 SideIndex = 0; SideIndex < LegCount; ++SideIndex)
 		{
-			const TCHAR* Side = Sides[SideIndex];
-			const FRigElementKey Upper = Bone(LegName(Side, TEXT("Upper")));
-			const FRigElementKey Mid = Bone(LegName(Side, TEXT("Mid")));
-			const FRigElementKey Lower00 = Bone(LegName(Side, TEXT("Lower00")));
-			const FRigElementKey Lower08 = Bone(LegName(Side, TEXT("Lower08")));
-			bValid &= Has(Hierarchy, Upper) && Has(Hierarchy, Mid) && Has(Hierarchy, Lower00) && Has(Hierarchy, Lower08);
+			const int32 UpperBone = LegElement(SideIndex, Upper);
+			const int32 MidBone = LegElement(SideIndex, Mid);
+			const int32 Lower00Bone = LegElement(SideIndex, Lower00);
+			const int32 Lower08Bone = LegElement(SideIndex, Lower08);
+			bValid &= (LegIKFoundMask & (1 << SideIndex)) != 0;
 			if (!bValid)
 			{
 				return;
 			}
 
-			SetLocalAxisAngle(Hierarchy, Mid, LocalY, MidTwist.FindRef(Mid.Name));
-			SetLocalAxisAngle(Hierarchy, Lower00, LocalX, 0.0);
+			SetLocalAxisAngle(Hierarchy, MidBone, LocalY, MidTwist[SideIndex]);
+			SetLocalAxisAngle(Hierarchy, Lower00Bone, LocalX, 0.0);
 
-			const FName FootControlName(*FString::Printf(TEXT("CTRL_Foot_%s"), Side));
-			const FRigElementKey FootControl = Control(FootControlName);
-			FTransform TargetTransform = Has(Hierarchy, FootControl)
-				? Hierarchy->GetGlobalTransform(FootControl, false)
-				: Hierarchy->GetGlobalTransform(Lower08, true);
-			if (bTargetsAreFootTips && Has(Hierarchy, FootControl))
+			const int32 FootControlElement = LegElement(SideIndex, FootControl);
+			const bool bHasFootControl = (FootControlMask & (1 << SideIndex)) != 0;
+			FTransform TargetTransform = bHasFootControl
+				? Hierarchy->GetGlobalTransformByIndex(FootControlElement, false)
+				: Hierarchy->GetGlobalTransformByIndex(Lower08Bone, true);
+			if (bTargetsAreFootTips && bHasFootControl)
 			{
 				// CTRL_Foot_* rests at the ankle; it carries the toe tip at its rest offset.
-				TargetTransform.SetLocation(CurrentRestPoint(Hierarchy, FootControl, GetToeTipRest(SideIndex)));
+				TargetTransform.SetLocation(CurrentRestPoint(Hierarchy, FootControlElement, GetToeTipRest(SideIndex)));
 			}
 			if (bUseLocomotorTargets)
 			{
 				TargetTransform = InputTargets[SideIndex];
-				if (Has(Hierarchy, FootControl))
+				if (bHasFootControl)
 				{
-					Hierarchy->SetGlobalTransform(FootControl, TargetTransform, false, true);
+					Hierarchy->SetGlobalTransformByIndex(FootControlElement, TargetTransform, false, true);
 				}
 			}
 
@@ -638,22 +746,22 @@ FRigUnit_MuleMechanism_Execute()
 			const double Lower08Min = FMath::DegreesToRadians(bLeftLimit ? -20.0 : -9.0);
 			const double Lower08Max = FMath::DegreesToRadians(bLeftLimit ? 9.0 : 20.0);
 
-			const FRigElementKey Lower05 = Bone(LegName(Side, TEXT("Lower05")));
-			const FRigElementKey Lower04Hinge = Bone(LegName(Side, TEXT("Lower04")));
-			const FRigElementKey Lower03 = Bone(BreakerName(Side, TEXT("Lower03")));
-			const FRigElementKey Lower01 = Bone(LegName(Side, TEXT("Lower01")));
-			double Angle08 = InputX.FindRef(Lower08.Name);
-			double Angle05 = InputX.FindRef(Lower05.Name);
-			double Angle04 = InputX.FindRef(Lower04Hinge.Name);
-			double Angle03 = InputX.FindRef(Lower03.Name);
-			const double Angle01 = InputX.FindRef(Lower01.Name);
+			const int32 Lower05Bone = LegElement(SideIndex, Lower05);
+			const int32 Lower04Bone = LegElement(SideIndex, Lower04);
+			const int32 Lower03Bone = LegElement(SideIndex, Lower03);
+			const int32 Lower01Bone = LegElement(SideIndex, Lower01);
+			double Angle08 = InputAngle(SideIndex, Lower08);
+			double Angle05 = InputAngle(SideIndex, Lower05);
+			double Angle04 = InputAngle(SideIndex, Lower04);
+			double Angle03 = InputAngle(SideIndex, Lower03);
+			const double Angle01 = InputAngle(SideIndex, Lower01);
 			auto ApplyFootAngles = [&]()
 			{
-				SetLocalAxisAngle(Hierarchy, Lower08, LocalX, FMath::Clamp(Angle08, Lower08Min, Lower08Max));
-				SetLocalAxisAngle(Hierarchy, Lower05, LocalX, Angle05);
-				SetLocalAxisAngle(Hierarchy, Lower04Hinge, LocalX, Angle04);
-				SetLocalAxisAngle(Hierarchy, Lower03, LocalX, Angle03);
-				SetLocalAxisAngle(Hierarchy, Lower01, LocalX, Angle01);
+				SetLocalAxisAngle(Hierarchy, Lower08Bone, LocalX, FMath::Clamp(Angle08, Lower08Min, Lower08Max));
+				SetLocalAxisAngle(Hierarchy, Lower05Bone, LocalX, Angle05);
+				SetLocalAxisAngle(Hierarchy, Lower04Bone, LocalX, Angle04);
+				SetLocalAxisAngle(Hierarchy, Lower03Bone, LocalX, Angle03);
+				SetLocalAxisAngle(Hierarchy, Lower01Bone, LocalX, Angle01);
 			};
 
 			if (!bTargetsAreFootTips)
@@ -661,7 +769,7 @@ FRigUnit_MuleMechanism_Execute()
 				ApplyFootAngles();
 				MaxLegError = FMath::Max(
 					MaxLegError,
-					SolveLeg(Hierarchy, Upper, Lower00, Lower08, TargetTransform.GetLocation(), Iterations, Precision));
+					SolveLeg(Hierarchy, UpperBone, Lower00Bone, Lower08Bone, TargetTransform.GetLocation(), Iterations, Precision));
 			}
 			else
 			{
@@ -676,19 +784,19 @@ FRigUnit_MuleMechanism_Execute()
 				// (a) Foot shape. Lower04 folds by the full angle, Lower05/brk_Lower03 by half each,
 				// so their alternating bends roughly cancel and the fold changes shape, not shin direction.
 				const double FoldRadians = FMath::DegreesToRadians(FootFoldAngle) * Fold;
-				Angle05 += RestBendSign(Hierarchy, Lower08, Lower05, Lower04Hinge) * 0.5 * FoldRadians;
-				Angle04 += RestBendSign(Hierarchy, Lower05, Lower04Hinge, Lower03) * FoldRadians;
-				Angle03 += RestBendSign(Hierarchy, Lower04Hinge, Lower03, Lower01) * 0.5 * FoldRadians;
+				Angle05 += RestBendSign(Hierarchy, Lower08Bone, Lower05Bone, Lower04Bone) * 0.5 * FoldRadians;
+				Angle04 += RestBendSign(Hierarchy, Lower05Bone, Lower04Bone, Lower03Bone) * FoldRadians;
+				Angle03 += RestBendSign(Hierarchy, Lower04Bone, Lower03Bone, Lower01Bone) * 0.5 * FoldRadians;
 				const double Base08 = Angle08
-					+ RestBendSign(Hierarchy, Lower00, Lower08, Lower05)
+					+ RestBendSign(Hierarchy, Lower00Bone, Lower08Bone, Lower05Bone)
 					* FMath::DegreesToRadians(AnkleCompressionAngle) * Compression;
 				const double Base03 = Angle03;
 
 				const FVector ToeTarget = TargetTransform.GetLocation();
 				const FVector ToeRest = GetToeTipRest(SideIndex);
 				const FVector ShinRest =
-					Hierarchy->GetGlobalTransform(Lower01, true).GetLocation()
-					- Hierarchy->GetGlobalTransform(Lower03, true).GetLocation();
+					Hierarchy->GetGlobalTransformByIndex(Lower01Bone, true).GetLocation()
+					- Hierarchy->GetGlobalTransformByIndex(Lower03Bone, true).GetLocation();
 
 				// Upright shin correction: ShinCorrection converges to the full rotation that restores the
 				// rest shin direction; Upright scales what is applied. Lower08 takes half of it (within its
@@ -705,110 +813,104 @@ FRigUnit_MuleMechanism_Execute()
 					ApplyFootAngles();
 
 					// (b, c) leg solve with the posed foot carried along: the toe tip is the CCD effector.
-					SolveLegToPoint(Hierarchy, Upper, Lower00, Lower01, ToeRest, ToeTarget, Iterations, Precision);
+					SolveLegToPoint(Hierarchy, UpperBone, Lower00Bone, Lower01Bone, ToeRest, ToeTarget, Iterations, Precision);
 
 					if (Upright <= 0.0 || Pass + 1 == FootTipPasses)
 					{
 						continue;
 					}
-					const FTransform Shin = Hierarchy->GetGlobalTransform(Lower03, false);
+					const FTransform Shin = Hierarchy->GetGlobalTransformByIndex(Lower03Bone, false);
 					const FVector ShinAxis = Shin.GetRotation().RotateVector(LocalX).GetSafeNormal();
 					// Only the correction actually applied contributes, so a capped brk_Lower03 does not wind up.
 					const double AppliedActual = (Angle08 - Base08) + (Angle03 - Base03);
 					ShinCorrection = AppliedActual + SignedAngleAroundAxis(
-						Hierarchy->GetGlobalTransform(Lower01, false).GetLocation() - Shin.GetLocation(),
+						Hierarchy->GetGlobalTransformByIndex(Lower01Bone, false).GetLocation() - Shin.GetLocation(),
 						ShinRest,
 						ShinAxis);
 				}
 				MaxLegError = FMath::Max(
 					MaxLegError,
-					FVector::Distance(CurrentRestPoint(Hierarchy, Lower01, ToeRest), ToeTarget));
+					FVector::Distance(CurrentRestPoint(Hierarchy, Lower01Bone, ToeRest), ToeTarget));
 			}
 
-			const FName Lower12Name = LegName(Side, TEXT("Lower12"));
-			SetLocalAxisAngle(Hierarchy, Bone(Lower12Name), LocalX, InputX.FindRef(Lower12Name));
+			const int32 Lower12Bone = LegElement(SideIndex, Lower12);
+			SetLocalAxisAngle(Hierarchy, Lower12Bone, LocalX, InputAngle(SideIndex, Lower12));
 
-			const FRigElementKey Lower02 = Bone(LegName(Side, TEXT("Lower02")));
-			const FRigElementKey Lower13 = Bone(LegName(Side, TEXT("Lower13")));
-			const FRigElementKey Lower06 = Bone(LegName(Side, TEXT("Lower06")));
-			const FRigElementKey Lower15 = Bone(LegName(Side, TEXT("Lower15")));
-			const FRigElementKey Lower11 = Bone(LegName(Side, TEXT("Lower11")));
-			const FRigElementKey Lower09 = Bone(LegName(Side, TEXT("Lower09")));
-			const FRigElementKey Lower10 = Bone(LegName(Side, TEXT("Lower10")));
-			const FRigElementKey Lower14 = Bone(LegName(Side, TEXT("Lower14")));
-			const FRigElementKey Lower04 = Bone(LegName(Side, TEXT("Lower04")));
-			const FRigElementKey Rail = Bone(FName(*FString::Printf(TEXT("MCH_10_rail_%s"), Side)));
-			for (const FRigElementKey& Key : {Lower02, Lower13, Lower06, Lower15, Lower11, Lower09, Lower10, Lower14, Rail})
-			{
-				bValid &= Has(Hierarchy, Key);
-			}
+			const int32 Lower02Bone = LegElement(SideIndex, Lower02);
+			const int32 Lower13Bone = LegElement(SideIndex, Lower13);
+			const int32 Lower06Bone = LegElement(SideIndex, Lower06);
+			const int32 Lower15Bone = LegElement(SideIndex, Lower15);
+			const int32 Lower11Bone = LegElement(SideIndex, Lower11);
+			const int32 Lower09Bone = LegElement(SideIndex, Lower09);
+			const int32 Lower10Bone = LegElement(SideIndex, Lower10);
+			const int32 Lower14Bone = LegElement(SideIndex, Lower14);
+			const int32 RailBone = LegElement(SideIndex, Rail);
+			bValid &= (LegLinksFoundMask & (1 << SideIndex)) != 0;
 			if (!bValid)
 			{
 				return;
 			}
 
-			SetInitialLocal(Hierarchy, Lower02);
-			SetInitialLocal(Hierarchy, Lower13);
-			SetInitialLocal(Hierarchy, Lower06);
-			SetInitialLocal(Hierarchy, Lower15);
-			SetInitialLocal(Hierarchy, Lower11);
-			SetInitialLocal(Hierarchy, Lower09);
-			SetInitialLocal(Hierarchy, Rail);
-			SetInitialLocal(Hierarchy, Lower10);
-			SetInitialLocal(Hierarchy, Lower14);
+			SetInitialLocal(Hierarchy, Lower02Bone);
+			SetInitialLocal(Hierarchy, Lower13Bone);
+			SetInitialLocal(Hierarchy, Lower06Bone);
+			SetInitialLocal(Hierarchy, Lower15Bone);
+			SetInitialLocal(Hierarchy, Lower11Bone);
+			SetInitialLocal(Hierarchy, Lower09Bone);
+			SetInitialLocal(Hierarchy, RailBone);
+			SetInitialLocal(Hierarchy, Lower10Bone);
+			SetInitialLocal(Hierarchy, Lower14Bone);
 
-			const FVector Pin02 = Hierarchy->GetGlobalTransform(Lower02, false).GetLocation();
-			const FVector Pin13 = Hierarchy->GetGlobalTransform(Lower13, false).GetLocation();
+			const FVector Pin02 = Hierarchy->GetGlobalTransformByIndex(Lower02Bone, false).GetLocation();
+			const FVector Pin13 = Hierarchy->GetGlobalTransformByIndex(Lower13Bone, false).GetLocation();
 			AimHingeFromRest(
 				Hierarchy,
-				Lower02,
+				Lower02Bone,
 				Pin13,
-				Hierarchy->GetGlobalTransform(Lower13, true).GetLocation());
+				Hierarchy->GetGlobalTransformByIndex(Lower13Bone, true).GetLocation());
 			AimHingeFromRest(
 				Hierarchy,
-				Lower13,
+				Lower13Bone,
 				Pin02,
-				Hierarchy->GetGlobalTransform(Lower02, true).GetLocation());
+				Hierarchy->GetGlobalTransformByIndex(Lower02Bone, true).GetLocation());
 
-			const FVector Tgt06 = CurrentRestPoint(Hierarchy, Lower04, Tgt06Rest[SideIndex]);
-			AimHingeFromRest(Hierarchy, Lower06, Tgt06, Tgt06Rest[SideIndex]);
+			const FVector Tgt06 = CurrentRestPoint(Hierarchy, Lower04Bone, Tgt06Rest[SideIndex]);
+			AimHingeFromRest(Hierarchy, Lower06Bone, Tgt06, Tgt06Rest[SideIndex]);
 
-			const FVector Pin11 = Hierarchy->GetGlobalTransform(Bone(Lower12Name), false).GetLocation();
+			const FVector Pin11 = Hierarchy->GetGlobalTransformByIndex(Lower12Bone, false).GetLocation();
 			AimHingeFromRest(
 				Hierarchy,
-				Lower15,
+				Lower15Bone,
 				Pin11,
-				Hierarchy->GetGlobalTransform(Bone(Lower12Name), true).GetLocation());
+				Hierarchy->GetGlobalTransformByIndex(Lower12Bone, true).GetLocation());
 
-			FTransform Lower11Transform = Hierarchy->GetGlobalTransform(Lower11, false);
-			const FTransform Lower15Transform = Hierarchy->GetGlobalTransform(Lower15, false);
+			FTransform Lower11Transform = Hierarchy->GetGlobalTransformByIndex(Lower11Bone, false);
+			const FTransform Lower15Transform = Hierarchy->GetGlobalTransformByIndex(Lower15Bone, false);
 			const FQuat Lower11FollowOffset =
-				Hierarchy->GetGlobalTransform(Lower15, true).GetRotation().Inverse()
-				* Hierarchy->GetGlobalTransform(Lower11, true).GetRotation();
+				Hierarchy->GetGlobalTransformByIndex(Lower15Bone, true).GetRotation().Inverse()
+				* Hierarchy->GetGlobalTransformByIndex(Lower11Bone, true).GetRotation();
 			Lower11Transform.SetLocation(Pin11);
 			Lower11Transform.SetRotation(
 				(Lower15Transform.GetRotation() * Lower11FollowOffset).GetNormalized());
-			Hierarchy->SetGlobalTransform(Lower11, Lower11Transform, false, true);
+			Hierarchy->SetGlobalTransformByIndex(Lower11Bone, Lower11Transform, false, true);
 
-			const FVector Pin09 = Hierarchy->GetGlobalTransform(Lower09, false).GetLocation();
-			const FTransform RailInitial = Hierarchy->GetGlobalTransform(Rail, true);
-			const FTransform RailCurrent = Hierarchy->GetGlobalTransform(Rail, false);
-			const FVector RailInitialEnd = Hierarchy->GetGlobalTransform(Lower10, true).GetLocation();
+			const FVector Pin09 = Hierarchy->GetGlobalTransformByIndex(Lower09Bone, false).GetLocation();
+			const FTransform RailInitial = Hierarchy->GetGlobalTransformByIndex(RailBone, true);
+			const FTransform RailCurrent = Hierarchy->GetGlobalTransformByIndex(RailBone, false);
+			const FVector RailInitialEnd = Hierarchy->GetGlobalTransformByIndex(Lower10Bone, true).GetLocation();
 			const FVector RailCurrentEnd = RailCurrent.TransformPosition(RailInitial.InverseTransformPosition(RailInitialEnd));
 			const FVector RailAxis = (RailCurrentEnd - RailCurrent.GetLocation()).GetSafeNormal();
 			const double RailLength = FVector::Distance(RailCurrent.GetLocation(), RailCurrentEnd);
 			const FVector SliderPosition = SolveSlider(
 				RailCurrent.GetLocation(), RailAxis, RailLength, Pin09, 34.6);
 
-			FTransform Lower10Local = Hierarchy->GetLocalTransform(Lower10, true);
+			FTransform Lower10Local = Hierarchy->GetLocalTransformByIndex(Lower10Bone, true);
 			Lower10Local.SetLocation(RailCurrent.InverseTransformPosition(SliderPosition));
-			Hierarchy->SetLocalTransform(Lower10, Lower10Local, false, true);
-			SetInitialLocal(Hierarchy, Lower14);
-			AimHingeFromRest(Hierarchy, Lower09, SliderPosition, RailInitialEnd);
+			Hierarchy->SetLocalTransformByIndex(Lower10Bone, Lower10Local, false, true);
+			SetInitialLocal(Hierarchy, Lower14Bone);
+			AimHingeFromRest(Hierarchy, Lower09Bone, SliderPosition, RailInitialEnd);
 
-			const FName Lower07Name = BreakerName(Side, TEXT("Lower07"));
-			SetLocalAxisAngle(Hierarchy, Bone(Lower07Name), LocalX, InputX.FindRef(Lower07Name));
+			SetLocalAxisAngle(Hierarchy, LegElement(SideIndex, Lower07), LocalX, InputAngle(SideIndex, Lower07));
 		}
 	}
 }
-

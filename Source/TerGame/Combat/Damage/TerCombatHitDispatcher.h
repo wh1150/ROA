@@ -2,9 +2,11 @@
 
 #include "CoreMinimal.h"
 #include "Engine/HitResult.h"
+#include "GameplayTagContainer.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 
 class UAbilitySystemComponent;
+struct FTerCombatSwingTargetState;
 
 /** Inputs authored by one attack contact before target-side combat resolution. */
 struct TERGAME_API FTerCombatHitDispatchParams
@@ -15,12 +17,13 @@ struct TERGAME_API FTerCombatHitDispatchParams
 	FName HitId = NAME_None;
 	FVector AttackDirection = FVector::ZeroVector;
 	bool bCanBeGuarded = false;
+	/** Unspecified = Light; explicit Reaction.None suppresses only the Poise reaction. */
+	FGameplayTag ReactionStage;
+	bool bArmorOnly = false;
+	TSharedPtr<FTerCombatSwingTargetState> SwingTargetState;
 	float FixedDamage = 0.0f;
 	float AttackPowerMultiplier = 0.0f;
 	float PoiseDamage = 0.0f;
-	int32 WeakArmorDamage = 0;
-	int32 StrongArmorDamage = 0;
-	int32 SpecialArmorDamage = 0;
 	ETerAttackType AttackType = ETerAttackType::Weak;
 };
 

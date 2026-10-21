@@ -8,6 +8,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Interaction/Action/TerInteractionAction.h"
 #include "Interaction/TerInteractable.h"
+#include "Physics/TerPhysics.h"
 #include "Player/TerPlayerTags.h"
 
 #if !UE_BUILD_SHIPPING
@@ -91,9 +92,7 @@ void UTerInteractionComponent::RefreshOptions()
 	const TWeakObjectPtr<UTerInteractionAction> PreviousAction = GetSelectedOption() ? GetSelectedOption()->Action.Get() : nullptr;
 	TArray<FOverlapResult> Overlaps;
 	FCollisionObjectQueryParams Query;
-	Query.AddObjectTypesToQuery(ECC_WorldStatic);
-	Query.AddObjectTypesToQuery(ECC_WorldDynamic);
-	Query.AddObjectTypesToQuery(ECC_Pawn);
+	Query.AddObjectTypesToQuery(TerObjectType::Interactable);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerInteraction), false, Character);
 	World->OverlapMultiByObjectType(Overlaps, Character->GetActorLocation(), FQuat::Identity, Query, FCollisionShape::MakeSphere(SearchRadius), Params);
 	Options.Reset();
@@ -148,9 +147,7 @@ bool UTerInteractionComponent::IsCurrentOptionValid(const FTerInteractionOption&
 
 	TArray<FOverlapResult> Overlaps;
 	FCollisionObjectQueryParams Query;
-	Query.AddObjectTypesToQuery(ECC_WorldStatic);
-	Query.AddObjectTypesToQuery(ECC_WorldDynamic);
-	Query.AddObjectTypesToQuery(ECC_Pawn);
+	Query.AddObjectTypesToQuery(TerObjectType::Interactable);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerInteractionValidation), false, Character);
 	World->OverlapMultiByObjectType(Overlaps, Character->GetActorLocation(), FQuat::Identity, Query, FCollisionShape::MakeSphere(SearchRadius), Params);
 	if (!Overlaps.ContainsByPredicate([Target](const FOverlapResult& Overlap) { return Overlap.GetActor() == Target; })) return false;

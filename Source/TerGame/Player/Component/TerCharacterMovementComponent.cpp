@@ -12,6 +12,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
+#include "Player/Component/TerLockOnComponent.h"
 #include "Player/Data/TerCharacterMovementProfile.h"
 #include "Player/Data/TerMovementModifierSet.h"
 #include "Player/TerPlayerTags.h"
@@ -27,6 +28,9 @@ const UTerCharacterMovementProfile* UTerCharacterMovementComponent::GetLocomotio
 void UTerCharacterMovementComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	const UTerCharacterMovementProfile* Data = GetLocomotionData();
+	JumpZVelocity = Data->JumpZVelocity;
+	GravityScale = Data->GravityScale;
 	if (!MovementModifierSet)
 	{
 		UE_LOG(LogTer, Warning, TEXT("Movement modifier set is not configured on '%s'; tag-driven speed multiplier defaults to 1.0."),
@@ -61,8 +65,53 @@ bool UTerCharacterMovementComponent::HasMovementInput() const
 float UTerCharacterMovementComponent::GetMovementReferenceYaw() const
 {
 	return bMovementReferenceYawInitialized
-		? MovementReferenceYaw
+		? SmoothedMovementReferenceYaw
 		: (CharacterOwner ? CharacterOwner->GetControlRotation().Yaw : 0.0f);
+}
+
+bool UTerCharacterMovementComponent::GetLockOnFacingYaw(float& OutYaw) const
+{
+	const UTerLockOnComponent* LockOn = CharacterOwner->FindComponentByClass<UTerLockOnComponent>();
+	FVector TargetLocation;
+	if (LockOn && LockOn->GetLockOnTargetLocation(TargetLocation))
+	{
+		const FVector TargetDirection = (TargetLocation - CharacterOwner->GetActorLocation()).GetSafeNormal2D();
+		if (!TargetDirection.IsNearlyZero())
+		{
+			OutYaw = TargetDirection.Rotation().Yaw;
+			return true;
+		}
+	}
+	return false;
+}
+
+float UTerCharacterMovementComponent::GetAttackRotationYaw() const
+{
+	// Lock-on takes priority over movement input; neutral unlocked attacks keep the current facing.
+	float LockOnYaw;
+	if (GetLockOnFacingYaw(LockOnYaw))
+	{
+		return LockOnYaw;
+	}
+	const FVector MovementDirection = GetWorldMovementInput();
+	if (!MovementDirection.IsNearlyZero())
+	{
+		return MovementDirection.Rotation().Yaw;
+	}
+	return CharacterOwner->GetActorRotation().Yaw;
+}
+
+void UTerCharacterMovementComponent::UpdateSmoothedMovementReferenceYaw(float DeltaTime)
+{
+	if (!bMovementReferenceYawInitialized)
+	{
+		return;
+	}
+	// 멈춰 있을 때는 즉시 맞추고, 이동 중에만 회전 속도를 제한합니다.
+	const float YawRate = GetLocomotionData()->MovementReferenceYawRate;
+	SmoothedMovementReferenceYaw = YawRate > 0.0f && HasMovementInput()
+		? FRotator::NormalizeAxis(FMath::FixedTurn(SmoothedMovementReferenceYaw, MovementReferenceYaw, YawRate * DeltaTime))
+		: MovementReferenceYaw;
 }
 
 void UTerCharacterMovementComponent::UpdateMovementReferenceYaw(float ControlYaw, bool bPreserveWhileInputHeld)
@@ -72,6 +121,7 @@ void UTerCharacterMovementComponent::UpdateMovementReferenceYaw(float ControlYaw
 	{
 		bMovementReferenceYawInitialized = true;
 		MovementReferenceYaw = NormalizedYaw;
+		SmoothedMovementReferenceYaw = NormalizedYaw;
 		return;
 	}
 
@@ -176,7 +226,7 @@ bool UTerCharacterMovementComponent::StartDash(const FVector& Direction, float S
 	DashSpeed = Speed * (SpeedCurve ? SpeedCurve->GetFloatValue(0.0f) : 1.0f);
 	DashDuration = Duration;
 	DashTimeRemaining = Duration;
-	DashStartTime = GetWorld()->GetTimeSeconds();
+	DashElapsedTime = 0.0f;
 	bIsDashing = true;
 	const float RechargeTime = GetLocomotionData()->DashRechargeTime;
 	if (RechargeTime > 0.0f)
@@ -242,8 +292,7 @@ void UTerCharacterMovementComponent::UpdateDashCharges(float DeltaTime)
 
 float UTerCharacterMovementComponent::GetDashProgress() const
 {
-	return DashDuration > 0.0f && GetWorld() ?
-		FMath::Clamp(static_cast<float>((GetWorld()->GetTimeSeconds() - DashStartTime) / DashDuration), 0.0f, 1.0f) : 0.0f;
+	return DashDuration > 0.0f ? FMath::Clamp(DashElapsedTime / DashDuration, 0.0f, 1.0f) : 0.0f;
 }
 
 float UTerCharacterMovementComponent::GetMaxSpeed() const
@@ -310,6 +359,15 @@ void UTerCharacterMovementComponent::PhysicsRotation(float DeltaTime)
 {
 	if (!bIsDashing)
 	{
+		float LockOnYaw;
+		if (HasValidData() && (CharacterOwner->GetController() || bRunPhysicsWithNoController) &&
+			bUseControllerDesiredRotation && !bOrientRotationToMovement && GetLockOnFacingYaw(LockOnYaw))
+		{
+			FRotator Rotation = UpdatedComponent->GetComponentRotation();
+			Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, LockOnYaw, GetDeltaRotation(DeltaTime).Yaw);
+			MoveUpdatedComponent(FVector::ZeroVector, Rotation, false);
+			return;
+		}
 		Super::PhysicsRotation(DeltaTime);
 	}
 }
@@ -436,24 +494,39 @@ void UTerCharacterMovementComponent::ClearStateTags()
 void UTerCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	FActorComponentTickFunction* ThisTickFunction)
 {
+	const UTerCharacterMovementProfile* Data = GetLocomotionData();
+	JumpZVelocity = Data->JumpZVelocity;
+	GravityScale = Data->GravityScale;
+	if (bIsDashing)
+	{
+		DashElapsedTime += DeltaTime;
+	}
 	UpdateDashCharges(DeltaTime);
+	UpdateSmoothedMovementReferenceYaw(DeltaTime);
 	// Keep input-dependent policy updates before Super consumes the pending input vector.
 	if (LocomotionInputComponent.IsValid() && HasValidData() && !ShouldSkipUpdate(DeltaTime))
 	{
 		UpdateLocomotion(CharacterOwner->GetPendingMovementInputVector());
 		const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
-		const bool bIsCharging = AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Charge);
-		if ((bAttackRotationAllowed || bAttackRotationWindowActive || bIsCharging) &&
-			!bIsDashing && !bFixedCameraMovementFacing)
+		const bool bIsCharging = AbilitySystem &&
+			(AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_ChargeInput) ||
+			 AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Charge));
+		if ((bAttackRotationAllowed || bAttackRotationWindowActive) && !bIsCharging && !bIsDashing)
 		{
 			FRotator Rotation = UpdatedComponent->GetComponentRotation();
-			Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, GetMovementReferenceYaw(),
+			Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, GetAttackRotationYaw(),
 				GetLocomotionData()->AttackRotationSpeed * DeltaTime);
 			MoveUpdatedComponent(FVector::ZeroVector, Rotation, false);
 		}
 	}
 
+	UpdateAnimSpeedMatch(DeltaTime);
+
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	if (bIsDashing && DashElapsedTime >= DashDuration)
+	{
+		OnDashFinished.Broadcast();
+	}
 
 	SetStateTag(MovementTag, IsMovingOnGround() ? TerPlayerTags::State_Movement_Grounded :
 		IsFalling() ? TerPlayerTags::State_Movement_InAir : FGameplayTag());
@@ -461,9 +534,12 @@ void UTerCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 
 void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInput)
 {
-	bUseControllerDesiredRotation = !bFixedCameraMovementFacing &&
-		(LocomotionInputState.bWantsToStrafe || LocomotionInputState.bWantsToAim || bGuardMovement);
-	bOrientRotationToMovement = bFixedCameraMovementFacing || !bUseControllerDesiredRotation;
+	const UTerLockOnComponent* LockOn = CharacterOwner->FindComponentByClass<UTerLockOnComponent>();
+	const bool bLockedOn = LockOn && LockOn->IsLockedOn();
+	const bool bLockOnSprint = bLockedOn && LocomotionInputState.bWantsToSprint && !bGuardMovement;
+	bUseControllerDesiredRotation = !bLockOnSprint && (bLockedOn || (!bFixedCameraMovementFacing &&
+		(LocomotionInputState.bWantsToStrafe || LocomotionInputState.bWantsToAim || bGuardMovement)));
+	bOrientRotationToMovement = !bUseControllerDesiredRotation;
 	const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
 	if (bIsDashing || (AbilitySystem &&
 		(AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Attack) ||
@@ -482,6 +558,21 @@ void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInpu
 
 	MaxWalkSpeed = CalculateDirectionalSpeed(Speeds, bUseControllerDesiredRotation);
 	MaxWalkSpeedCrouched = CalculateDirectionalSpeed(Data->CrouchSpeeds, !bOrientRotationToMovement);
+
+	if (bIsDashing)
+	{
+		AnimSpeedMatchTarget = FTerAnimSpeedMatch();
+	}
+	else
+	{
+		const bool bCrouched = CharacterOwner->bIsCrouched;
+		const FTerDirectionalSpeeds& AnimSpeeds = bCrouched ? Data->CrouchAnimSpeeds :
+			Gait == ETerLocomotionGait::Walk ? Data->WalkAnimSpeeds :
+			Gait == ETerLocomotionGait::Sprint ? Data->SprintAnimSpeeds : Data->RunAnimSpeeds;
+		const float AnimSpeed = CalculateDirectionalSpeed(AnimSpeeds,
+			bCrouched ? !bOrientRotationToMovement : bUseControllerDesiredRotation);
+		AnimSpeedMatchTarget = Data->CalculateAnimSpeedMatch(GetMaxSpeed(), AnimSpeed);
+	}
 	MaxAcceleration = Gait == ETerLocomotionGait::Sprint ?
 		FMath::GetMappedRangeValueClamped(Data->SprintAccelerationSpeedRange,
 			Data->SprintAccelerationRange, Velocity.Size2D()) : Data->MaxAcceleration;
@@ -548,6 +639,44 @@ void UTerCharacterMovementComponent::SetStateTag(FGameplayTag& CurrentTag, const
 		AbilitySystem->AddLooseGameplayTag(NewTag);
 	}
 	CurrentTag = NewTag;
+}
+
+float UTerCharacterMovementComponent::GetMovingLookYawScale() const
+{
+	if (!CharacterOwner || !IsMovingOnGround() || bIsDashing || bFixedCameraMovementFacing ||
+		LocomotionInputState.bWantsToAim)
+	{
+		return 1.0f;
+	}
+	const UTerCharacterMovementProfile* Data = GetLocomotionData();
+	const float RunSpeed = Data->RunSpeeds.ForwardSpeed;
+	if (RunSpeed <= UE_KINDA_SMALL_NUMBER)
+	{
+		return 1.0f;
+	}
+	const float MoveAlpha = FMath::Clamp(static_cast<float>(Velocity.Size2D()) / RunSpeed, 0.0f, 1.0f);
+	return FMath::Lerp(1.0f, Data->MovingLookYawScale, MoveAlpha);
+}
+
+void UTerCharacterMovementComponent::UpdateAnimSpeedMatch(float DeltaTime)
+{
+	const UTerCharacterMovementProfile* Data = GetLocomotionData();
+	const float InterpSpeed = Data->AnimSpeedMatchInterpSpeed;
+	const float SpeedRatio = FMath::FInterpTo(AnimSpeedMatch.SpeedRatio, AnimSpeedMatchTarget.SpeedRatio,
+		DeltaTime, InterpSpeed);
+	const float StrideScale = FMath::FInterpTo(AnimSpeedMatch.StrideScale, AnimSpeedMatchTarget.StrideScale,
+		DeltaTime, InterpSpeed);
+	AnimSpeedMatch = FTerAnimSpeedMatch(SpeedRatio, StrideScale, Data->MaxPlayRateMultiplier);
+
+	// Stride Warping은 애니메이션이 실행되는 메시의 컴포넌트 공간 방향을 사용합니다. 정지 중에는 마지막 방향을 유지합니다.
+	const USkeletalMeshComponent* AnimMesh = CharacterOwner ? CharacterOwner->GetMesh() : nullptr;
+	const FVector PlanarVelocity(Velocity.X, Velocity.Y, 0.0);
+	if (AnimMesh && PlanarVelocity.SizeSquared() > FMath::Square(10.0))
+	{
+		const FVector LocalDirection = AnimMesh->GetComponentTransform().InverseTransformVectorNoScale(PlanarVelocity);
+		AnimStrideDirection = FVector(LocalDirection.X, LocalDirection.Y, 0.0).GetSafeNormal(UE_SMALL_NUMBER, AnimStrideDirection);
+	}
+	AnimSpeedMatch.StrideDirection = AnimStrideDirection;
 }
 
 float UTerCharacterMovementComponent::CalculateDirectionalSpeed(const FTerDirectionalSpeeds& Speeds,

@@ -25,8 +25,15 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 		return false;
 	}
 
-	if (const UTerPlayerCombatComponent* Combat = Owner->FindComponentByClass<UTerPlayerCombatComponent>();
-		Combat && Combat->IsDodgeInvulnerable())
+	const UTerPlayerCombatComponent* Combat = Owner->FindComponentByClass<UTerPlayerCombatComponent>();
+#if !UE_BUILD_SHIPPING
+	// Accept the hit without mutating attributes or publishing defensive/reaction side effects.
+	if (Combat && Combat->GetCheatMode() == 2)
+	{
+		return true;
+	}
+#endif
+	if (Combat && Combat->IsDodgeInvulnerable())
 	{
 		FTerDamageResolution Resolution;
 		Resolution.DefenseResult = ETerDamageDefenseResult::Dodged;
@@ -105,6 +112,12 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 		HealthDamageToApply = FinalDamage;
 	}
 
+#if !UE_BUILD_SHIPPING
+	if (Combat && Combat->GetCheatMode() == 1)
+	{
+		HealthDamageToApply = 0.0f;
+	}
+#endif
 	ApplyResolvedAttributeDamage(
 		HealthDamageToApply,
 		RegenerativeArmorDamageToApply,
@@ -221,6 +234,7 @@ void UTerPlayerDamageReceiverComponent::ApplyPerfectGuardCounter(
 		CounterCombatHitData.SetHitId(CombatHitData.GetHitId());
 		CounterCombatHitData.SetAttackDirection(-CombatHitData.GetAttackDirection());
 		CounterCombatHitData.SetCanBeGuarded(false);
+		CounterCombatHitData.SetReactionStage(PerfectGuardReactionStage);
 		MutableContext->SetCombatHitData(CounterCombatHitData);
 		if (const FHitResult* HitResult = EffectContext.GetHitResult())
 		{

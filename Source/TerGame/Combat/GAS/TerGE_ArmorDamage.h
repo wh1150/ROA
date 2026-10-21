@@ -3,7 +3,7 @@
 #include "GameplayEffect.h"
 #include "TerGE_ArmorDamage.generated.h"
 
-/** Data-only spec carrying per-type monster armor break counts through SetByCaller values. */
+/** Data-only spec carrying guard-adjusted damage before armor mitigation. Never changes Health. */
 UCLASS()
 class TERGAME_API UTerGE_ArmorDamage : public UGameplayEffect
 {
@@ -11,4 +11,7 @@ class TERGAME_API UTerGE_ArmorDamage : public UGameplayEffect
 
 public:
 	UTerGE_ArmorDamage();
+
+	static FGameplayEffectSpec MakeDamageSpec(float Damage, const FGameplayEffectContextHandle& Context);
+	static float GetDamage(const FGameplayEffectSpec& Spec);
 };

@@ -8,6 +8,7 @@
 #include "Player/TerPlayerTags.h"
 #include "Player/TerPlayerUIMessages.h"
 #include "TimerManager.h"
+#include "UI/Foundation/TerHUDAnimationLibrary.h"
 
 bool UTerCombatHUDViewModel::StartListening(APlayerController* PlayerController, float HideDelay)
 {
@@ -109,6 +110,7 @@ void UTerCombatHUDViewModel::SetHUDVisible(bool bVisible)
 
 bool UTerCombatHUDViewModel::TickHUDOpacity(float DeltaTime)
 {
+    DeltaTime = UTerHUDAnimationLibrary::GetHUDDeltaSeconds(TimerWorld.Get());
     // 전환 중에만 갱신한다. 반대 요청이 오면 현재 불투명도에서 방향을 바꾼다.
     UE_MVVM_SET_PROPERTY_VALUE(HUDOpacity,
         FMath::FInterpConstantTo(HUDOpacity, TargetOpacity, DeltaTime, 1.0f / FadeDuration));

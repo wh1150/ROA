@@ -46,7 +46,7 @@ bool FTerComboStateTransitionsTest::RunTest(const FString& Parameters)
 	Combo->OpenInputBuffer();
 	TestTrue(TEXT("Late reservation notify cannot reverse the state"), Combo->GetComboState() == ETerComboState::ComboTransition);
 	TestTrue(TEXT("The last reserved input wins"), Combo->FinishAttack(false) == StrongAbility);
-	TestEqual(TEXT("Second transition advances history"), Combo->GetComboIndex(), 2);
+	TestEqual(TEXT("Strong attack ends the weak combo"), Combo->GetComboIndex(), 0);
 
 	Combo->BeginAttack(ETerAttackInput::Strong);
 	Combo->OpenInputBuffer();
@@ -55,7 +55,7 @@ bool FTerComboStateTransitionsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("CanMove consumes a reserved attack"), TransitionCount, 3);
 	TestEqual(TEXT("A reserved attack takes precedence over held movement"), CanMoveCount, 0);
 	TestTrue(TEXT("A reserved attack transitions instead of entering CanMove"), Combo->GetComboState() == ETerComboState::ComboTransition);
-	TestEqual(TEXT("A reserved attack keeps the combo history"), Combo->GetComboIndex(), 2);
+	TestEqual(TEXT("A standalone strong attack has no weak history"), Combo->GetComboIndex(), 0);
 	TestTrue(TEXT("CanMove returns the reserved attack"), Combo->FinishAttack(false) == WeakAbility);
 	TestEqual(TEXT("A completed burst clears history"), Combo->GetComboIndex(), 0);
 
@@ -305,45 +305,93 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FTerComboBurstPathsTest::RunTest(const FString& Parameters)
 {
-	const ETerAttackInput Weak = ETerAttackInput::Weak;
-	const ETerAttackInput Strong = ETerAttackInput::Strong;
-	struct FComboCase
-	{
-		ETerAttackInput Inputs[3];
-		FGameplayTag AttackTag;
+	const FGameplayTag WeakTags[] = {
+		TerItemTags::Equipment_Katana_Attack1, TerItemTags::Equipment_Katana_Attack2,
+		TerItemTags::Equipment_Katana_Attack3, TerItemTags::Equipment_Katana_Attack4
 	};
-	const FComboCase Cases[] = {
-		{{Weak, Weak, Weak}, TerItemTags::Equipment_Katana_WWW},
-		{{Weak, Weak, Strong}, TerItemTags::Equipment_GreatSword_WWS},
-		{{Weak, Strong, Weak}, TerItemTags::Equipment_Katana_WSW},
-		{{Weak, Strong, Strong}, TerItemTags::Equipment_GreatSword_WSS},
-		{{Strong, Weak, Weak}, TerItemTags::Equipment_Katana_SWW},
-		{{Strong, Weak, Strong}, TerItemTags::Equipment_GreatSword_SWS},
-		{{Strong, Strong, Weak}, TerItemTags::Equipment_Katana_SSW},
-		{{Strong, Strong, Strong}, TerItemTags::Equipment_GreatSword_SSS}
+	const FGameplayTag BurstTags[] = {
+		TerItemTags::Equipment_GreatSword_Burst1, TerItemTags::Equipment_GreatSword_Burst2,
+		TerItemTags::Equipment_GreatSword_Burst3, TerItemTags::Equipment_GreatSword_Burst4
 	};
 	const FGameplayAbilitySpecHandle NextAbility = FGameplayAbilitySpec(UGameplayAbility::StaticClass()).Handle;
-	for (const FComboCase& ComboCase : Cases)
+	for (int32 WeakCount = 0; WeakCount <= 4; ++WeakCount)
 	{
 		UTerComboComponent* Combo = NewObject<UTerComboComponent>();
-		for (int32 Index = 0; Index < 2; ++Index)
+		for (int32 Index = 0; Index < WeakCount; ++Index)
 		{
-			Combo->BeginAttack(ComboCase.Inputs[Index]);
+			TestTrue(TEXT("Weak attacks advance through four preset entries"),
+				Combo->ResolveAttack(ETerAttackInput::Weak) == WeakTags[Index]);
+			Combo->BeginAttack(ETerAttackInput::Weak);
 			Combo->OpenInputBuffer();
 			Combo->QueueAttack(NextAbility);
 			Combo->OpenTransition();
-			TestTrue(TEXT("Each combo step transitions successfully"), Combo->FinishAttack(false) == NextAbility);
+			TestTrue(TEXT("Each weak attack hands off the reserved ability"), Combo->FinishAttack(false) == NextAbility);
 		}
-		TestTrue(TEXT("Third input selects the expected attack tag"), Combo->ResolveAttack(ComboCase.Inputs[2]) == ComboCase.AttackTag);
-		Combo->BeginAttack(ComboCase.Inputs[2]);
+		TestTrue(TEXT("Strong selects the burst for the weak count or standalone attack one"),
+			Combo->ResolveAttack(ETerAttackInput::Strong) == (WeakCount == 0
+				? TerItemTags::Equipment_GreatSword_Attack1 : BurstTags[WeakCount - 1]));
+		Combo->BeginAttack(ETerAttackInput::Strong);
 		Combo->OpenInputBuffer();
 		Combo->QueueAttack(NextAbility);
 		Combo->OpenTransition();
-		TestTrue(TEXT("Burst can transition into a new combo"), Combo->FinishAttack(false) == NextAbility);
-		TestEqual(TEXT("Burst clears the previous history"), Combo->GetComboIndex(), 0);
-		TestTrue(TEXT("Next weak attack starts at step one"), Combo->ResolveAttack(Weak) == TerItemTags::Equipment_Katana_Attack1);
-		TestTrue(TEXT("Next strong attack starts at step one"), Combo->ResolveAttack(Strong) == TerItemTags::Equipment_GreatSword_Attack1);
+		TestTrue(TEXT("Strong can hand off to a new combo"), Combo->FinishAttack(false) == NextAbility);
+		TestEqual(TEXT("Every strong attack clears weak history"), Combo->GetComboIndex(), 0);
+		TestTrue(TEXT("Weak after strong starts at one"),
+			Combo->ResolveAttack(ETerAttackInput::Weak) == WeakTags[0]);
+		TestTrue(TEXT("Repeated strong uses only the standalone first attack"),
+			Combo->ResolveAttack(ETerAttackInput::Strong) == TerItemTags::Equipment_GreatSword_Attack1);
 	}
+	UTerComboComponent* Combo = NewObject<UTerComboComponent>();
+	for (int32 Index = 0; Index < 9; ++Index)
+	{
+		TestTrue(TEXT("Repeated weak input cycles one through four"),
+			Combo->ResolveAttack(ETerAttackInput::Weak) == WeakTags[Index % 4]);
+		Combo->BeginAttack(ETerAttackInput::Weak);
+		Combo->OpenInputBuffer();
+		Combo->QueueAttack(NextAbility);
+		Combo->OpenTransition();
+		Combo->FinishAttack(false);
+		TestTrue(TEXT("Burst follows the current cycle's weak count"),
+			Combo->ResolveAttack(ETerAttackInput::Strong) == BurstTags[Index % 4]);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FTerBurstFollowUpReservationTest,
+	"Ter.Combat.BurstFollowUpReservation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerBurstFollowUpReservationTest::RunTest(const FString& Parameters)
+{
+	UTerComboComponent* Combo = NewObject<UTerComboComponent>();
+	const FGameplayAbilitySpecHandle StrongAbility = FGameplayAbilitySpec(UGameplayAbility::StaticClass()).Handle;
+	int32 TransitionCount = 0;
+	Combo->OnTransitionReady.AddLambda([Combo, &TransitionCount]()
+	{
+		++TransitionCount;
+		// Each follow-up montage consumes the queued strong input and resets its windows.
+		Combo->BeginAttack(ETerAttackInput::Strong);
+	});
+	Combo->BeginAttack(ETerAttackInput::Strong);
+	Combo->QueueAttack(StrongAbility);
+	TestFalse(TEXT("Strong before the input notify is not retained"), Combo->GetPendingAbility().IsValid());
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		Combo->OpenInputBuffer();
+		Combo->QueueAttack(StrongAbility);
+		TestTrue(TEXT("The repeated strong input reserves the current ability"), Combo->GetPendingAbility() == StrongAbility);
+		TestEqual(TEXT("Each reservation waits for its transition notify"), TransitionCount, Index);
+		Combo->OpenTransition();
+		TestEqual(TEXT("Each transition starts the next attack without ending the combo"), TransitionCount, Index + 1);
+		TestTrue(TEXT("The follow-up attack remains active"), Combo->IsAttacking());
+		TestFalse(TEXT("A follow-up does not inherit the previous reservation"), Combo->GetPendingAbility().IsValid());
+		TestFalse(TEXT("Each follow-up starts with its input window closed"), Combo->IsInputBufferOpen());
+	}
+	Combo->OnTransitionReady.Clear();
+	Combo->FinishAttack(false);
+	TestFalse(TEXT("Ending the last attack leaves no pending input"), Combo->GetPendingAbility().IsValid());
+	TestEqual(TEXT("Ending the burst clears combo history"), Combo->GetComboIndex(), 0);
 	return true;
 }
 

@@ -5,8 +5,10 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "GameFramework/InputSettings.h"
-#include "UObject/ConstructorHelpers.h"
+#include "UI/Style/TerUIStyleSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerDialogueLetterBoxWidget)
 
@@ -28,9 +30,6 @@ UTerDialogueLetterBoxWidget::UTerDialogueLetterBoxWidget(const FObjectInitialize
 	InputConfig = ETerUIWidgetInputMode::Menu;
 	GameMouseCaptureMode = EMouseCaptureMode::NoCapture;
 	SetIsFocusable(true);
-	static ConstructorHelpers::FClassFinder<UCommonTextStyle> TextStyle(
-		TEXT("/Game/Ter/UI/Style/CTS_Body"));
-	ChoiceTextStyle = TextStyle.Class;
 }
 
 void UTerDialogueLetterBoxWidget::Unbind()
@@ -58,13 +57,46 @@ void UTerDialogueLetterBoxWidget::NativeConstruct()
 	SetIsFocusable(true);
 	SetVisibility(ESlateVisibility::Visible);
 	Super::NativeConstruct(); bConstructed = true;
+	ResolveChoiceTextStyle();
 	SetPresentationController(Controller);
 }
 
 void UTerDialogueLetterBoxWidget::NativeDestruct()
 {
-	bConstructed = false; Unbind();
+	bConstructed = false; Unbind(); ChoiceLabels.Reset();
+	if (ChoiceTextStyleLoadHandle.IsValid() && !ChoiceTextStyleLoadHandle->HasLoadCompleted())
+	{
+		ChoiceTextStyleLoadHandle->CancelHandle();
+	}
+	ChoiceTextStyleLoadHandle.Reset();
 	Super::NativeDestruct();
+}
+
+void UTerDialogueLetterBoxWidget::ResolveChoiceTextStyle()
+{
+	if (ChoiceTextStyle) { return; }
+	const TSoftClassPtr<UCommonTextStyle>& Style = UTerUIStyleSettings::Get().BodyTextStyle;
+	if (UClass* LoadedStyle = Style.Get())
+	{
+		ChoiceTextStyle = LoadedStyle;
+	}
+	else if (!Style.IsNull() && !ChoiceTextStyleLoadHandle.IsValid())
+	{
+		ChoiceTextStyleLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+			Style.ToSoftObjectPath(),
+			FStreamableDelegate::CreateUObject(this, &ThisClass::HandleChoiceTextStyleLoaded));
+	}
+}
+
+void UTerDialogueLetterBoxWidget::HandleChoiceTextStyleLoaded()
+{
+	ChoiceTextStyleLoadHandle.Reset();
+	ChoiceTextStyle = UTerUIStyleSettings::Get().BodyTextStyle.Get();
+	if (!ChoiceTextStyle) { return; }
+	for (UCommonTextBlock* Label : ChoiceLabels)
+	{
+		if (Label) { Label->SetStyle(ChoiceTextStyle); }
+	}
 }
 
 void UTerDialogueLetterBoxWidget::HandlePresentation(const FTerDialoguePresentationState& Data)
@@ -101,12 +133,14 @@ void UTerDialogueLetterBoxWidget::HandlePresentation(const FTerDialoguePresentat
 	DialogueChoices->SetVisibility(Data.Phase == ETerDialoguePresentationPhase::Choices ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	if (bNewDisplay)
 	{
+		ChoiceLabels.Reset();
 		DialogueChoices->ClearChildren();
 		for (const auto& Choice : Data.Choices.Choices)
 		{
 			auto* Button = WidgetTree->ConstructWidget<UTerDialogueLetterBoxChoiceButton>();
 			auto* Label = WidgetTree->ConstructWidget<UCommonTextBlock>(); Label->SetText(Choice.Label);
-			Label->SetStyle(ChoiceTextStyle);
+			if (ChoiceTextStyle) { Label->SetStyle(ChoiceTextStyle); }
+			ChoiceLabels.Add(Label);
 			Label->SetAutoWrapText(true); Label->SetJustification(ETextJustify::Right);
 			Button->AddChild(Label); Button->BindChoice(Controller, Data.PresentationId, Choice.ChoiceId);
 			auto* ChoiceSlot = DialogueChoices->AddChildToVerticalBox(Button);

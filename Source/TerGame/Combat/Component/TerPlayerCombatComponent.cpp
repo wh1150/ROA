@@ -19,6 +19,8 @@
 
 UTerPlayerCombatComponent::UTerPlayerCombatComponent()
 {
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
 	FRichCurve* SlowMotionCurve = PerfectGuardSlowMotionCurve.GetRichCurve();
 	SlowMotionCurve->AddKey(0.0f, 0.2f);
 	SlowMotionCurve->AddKey(0.4f, 0.2f);
@@ -31,11 +33,48 @@ UTerPlayerCombatComponent::UTerPlayerCombatComponent()
 
 void UTerPlayerCombatComponent::UninitializeFromAbilitySystem()
 {
+#if !UE_BUILD_SHIPPING
+	CheatMode = 0;
+#endif
+	CancelDodgeSlowMotion();
 	EndDodgeInvulnerability();
 	ClearArmorRecoveryTimers();
 	bRegenerativeArmorBroken = false;
 	Super::UninitializeFromAbilitySystem();
 }
+
+#if !UE_BUILD_SHIPPING
+bool UTerPlayerCombatComponent::SetCheatMode(const int32 Mode)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !GetInitializedAbilitySystem()
+		|| Mode < 0 || Mode > 2)
+	{
+		return false;
+	}
+	CheatMode = Mode;
+	return true;
+}
+
+bool UTerPlayerCombatComponent::CheatRequestReaction(
+	const FTerCombatReactionResult& Result, const FVector& AttackDirection)
+{
+	const ETerCombatReaction Reaction = Result.Reaction;
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !GetInitializedAbilitySystem() || IsDead()
+		|| (Reaction != ETerCombatReaction::PoiseBroken && Reaction != ETerCombatReaction::GuardBroken))
+	{
+		return false;
+	}
+
+	const bool bHadSoundBinding = OnReactionRequested.IsAlreadyBound(this, &ThisClass::HandleHitReactionSound);
+	OnReactionRequested.AddUniqueDynamic(this, &ThisClass::HandleHitReactionSound);
+	const bool bRequested = BeginReaction(Result, AttackDirection);
+	if (!bHadSoundBinding)
+	{
+		OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleHitReactionSound);
+	}
+	return bRequested;
+}
+#endif
 
 void UTerPlayerCombatComponent::HandleDamageResolved(
 	const FTerGameplayEffectContext& EffectContext,
@@ -63,9 +102,23 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 			BroadcastDefenseMessage(EffectContext, CombatHitData, Resolution.DefenseResult);
 			if (UTerTimeControlSubsystem* TimeControl = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>())
 			{
-				TimeControl->RequestSlowMotion(*DodgeSlowMotionCurve.GetRichCurveConst(), DodgeSlowMotionDuration);
+				CancelDodgeSlowMotion();
+				if (DodgeSlowMotionRewardDuration > 0.0f)
+				{
+					FRichCurve RewardCurve;
+					const float Multiplier = DodgeSlowMotionCurve.GetRichCurveConst()->Eval(0.0f, 0.2f);
+					RewardCurve.AddKey(0.0f, Multiplier);
+					RewardCurve.AddKey(1.0f, Multiplier);
+					DodgeSlowMotionHandle = TimeControl->RequestSlowMotion(RewardCurve,
+						DodgeSlowMotionDuration + DodgeSlowMotionRewardDuration, 0, GetOwner(), DodgeSlowMotionDuration);
+				}
+				else
+				{
+					DodgeSlowMotionHandle = TimeControl->RequestSlowMotion(
+						*DodgeSlowMotionCurve.GetRichCurveConst(), DodgeSlowMotionDuration);
+				}
 			}
-			PlayDefenseCameraEffect(TerCameraTags::Effect_FOV_Player_Slow);
+			PlayDefenseCameraEffect(TerCameraTags::Effect_FOV_Player_Slow, DodgeSlowMotionRewardDuration);
 		}
 		return;
 	}
@@ -123,8 +176,9 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 	}
 }
 
-void UTerPlayerCombatComponent::HandleHitReactionSound(const ETerCombatReaction Reaction, const FVector AttackDirection)
+void UTerPlayerCombatComponent::HandleHitReactionSound(const FTerCombatReactionResult Result, const FVector AttackDirection)
 {
+	const ETerCombatReaction Reaction = Result.Reaction;
 	const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
 	UTerSoundSubsystem* Subsystem = UTerSoundSubsystem::Get(this);
 	if (!Character || !Character->SoundData || !Subsystem)
@@ -141,18 +195,13 @@ void UTerPlayerCombatComponent::HandleHitReactionSound(const ETerCombatReaction 
 			FRotator::ZeroRotator, Settings.Volume, Settings.GetRandomPitch());
 		return;
 	}
-	case ETerCombatReaction::PoiseBrokenSmall:
-		Sounds = &Character->SoundData->HitSmall;
-		break;
-	case ETerCombatReaction::PoiseBrokenMiddle:
-		Sounds = &Character->SoundData->HitMiddle;
-		break;
-	case ETerCombatReaction::PoiseBrokenLarge:
-		Sounds = &Character->SoundData->HitLarge;
+	case ETerCombatReaction::PoiseBroken:
+		Sounds = Character->SoundData->ResolveReactionHitSounds(Result.ReactionStage);
 		break;
 	default:
 		return;
 	}
+	if (!Sounds) return;
 	TArray<const FTerCharacterRandomSoundSettings*> Candidates;
 	for (const FTerCharacterRandomSoundSettings& Settings : *Sounds)
 	{
@@ -174,7 +223,7 @@ void UTerPlayerCombatComponent::HandleHitReactionSound(const ETerCombatReaction 
 	}
 }
 
-void UTerPlayerCombatComponent::PlayDefenseCameraEffect(FGameplayTag EffectTag)
+void UTerPlayerCombatComponent::PlayDefenseCameraEffect(FGameplayTag EffectTag, const float PostProcessDuration)
 {
 	APawn* Pawn = Cast<APawn>(GetOwner());
 	if (!Pawn || !Pawn->IsLocallyControlled() || !UGameplayMessageSubsystem::HasInstance(this))
@@ -184,11 +233,13 @@ void UTerPlayerCombatComponent::PlayDefenseCameraEffect(FGameplayTag EffectTag)
 	FTerCameraPlayEffectMessage Message;
 	Message.Instigator = Pawn;
 	Message.EffectTag = EffectTag;
+	Message.PostProcessDuration = PostProcessDuration;
 	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCameraTags::Message_Effect_Play, Message);
 }
 
 void UTerPlayerCombatComponent::EnterDeath(const FVector& AttackDirection)
 {
+	CancelDodgeSlowMotion();
 	EndDodgeInvulnerability();
 	ClearArmorRecoveryTimers();
 	Super::EnterDeath(AttackDirection);
@@ -223,14 +274,26 @@ void UTerPlayerCombatComponent::BeginDodgeInvulnerability(const float DashDurati
 		return;
 	}
 
-	DodgeInvulnerabilityEndTime = World->GetTimeSeconds() + DashDuration * End;
-	const float StartDelay = DashDuration * Start;
-	if (StartDelay > 0.0f)
+	DodgeElapsedTime = 0.0f;
+	DodgeInvulnerabilityStartTime = DashDuration * Start;
+	DodgeInvulnerabilityEndTime = DashDuration * End;
+	SetComponentTickEnabled(true);
+	if (DodgeInvulnerabilityStartTime <= 0.0f)
 	{
-		World->GetTimerManager().SetTimer(DodgeInvulnerabilityTimerHandle, this,
-			&ThisClass::OpenDodgeInvulnerabilityWindow, StartDelay, false);
+		OpenDodgeInvulnerabilityWindow();
 	}
-	else
+}
+
+void UTerPlayerCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType,
+	FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	DodgeElapsedTime += DeltaTime;
+	if (DodgeElapsedTime >= DodgeInvulnerabilityEndTime)
+	{
+		EndDodgeInvulnerability();
+	}
+	else if (DodgeElapsedTime >= DodgeInvulnerabilityStartTime && !DodgeInvulnerabilityHandle.IsValid())
 	{
 		OpenDodgeInvulnerabilityWindow();
 	}
@@ -238,44 +301,40 @@ void UTerPlayerCombatComponent::BeginDodgeInvulnerability(const float DashDurati
 
 void UTerPlayerCombatComponent::OpenDodgeInvulnerabilityWindow()
 {
-	UWorld* World = GetWorld();
-	const float RemainingTime = World ? static_cast<float>(DodgeInvulnerabilityEndTime - World->GetTimeSeconds()) : 0.0f;
-	if (RemainingTime <= 0.0f)
-	{
-		EndDodgeInvulnerability();
-		return;
-	}
-
 	DodgeInvulnerabilityHandle = AddStateWindow(TerCombatGameplayTags::State_DodgeInvulnerable);
-	if (DodgeInvulnerabilityHandle.IsValid())
-	{
-		World->GetTimerManager().SetTimer(DodgeInvulnerabilityTimerHandle, this,
-			&ThisClass::EndDodgeInvulnerability, RemainingTime, false);
-	}
 }
 
 void UTerPlayerCombatComponent::EndDodgeInvulnerability()
 {
-	if (UWorld* World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(DodgeInvulnerabilityTimerHandle);
-	}
+	SetComponentTickEnabled(false);
 	RemoveStateWindow(DodgeInvulnerabilityHandle);
 	DodgeInvulnerabilityHandle.Invalidate();
-	DodgeInvulnerabilityEndTime = 0.0;
+	DodgeInvulnerabilityEndTime = 0.0f;
 }
 
 bool UTerPlayerCombatComponent::IsDodgeInvulnerable() const
 {
 	return !IsDead() && HasStateWindow(DodgeInvulnerabilityHandle)
-		&& GetWorld() && GetWorld()->GetTimeSeconds() < DodgeInvulnerabilityEndTime;
+		&& DodgeElapsedTime < DodgeInvulnerabilityEndTime;
+}
+
+void UTerPlayerCombatComponent::CancelDodgeSlowMotion()
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (UTerTimeControlSubsystem* TimeControl = World->GetSubsystem<UTerTimeControlSubsystem>())
+		{
+			TimeControl->CancelSlowMotion(DodgeSlowMotionHandle);
+		}
+	}
+	DodgeSlowMotionHandle.Invalidate();
 }
 
 bool UTerPlayerCombatComponent::CanEnterGuard() const
 {
+	const FTerCombatReactionStageDefinition* Definition = TerCombatReactionStages::FindDefinition(GetActiveReactionStage());
 	return !IsDead() && (GetActiveReaction() == ETerCombatReaction::None
-		|| GetActiveReaction() == ETerCombatReaction::PoiseBrokenSmall
-		|| GetActiveReaction() == ETerCombatReaction::PoiseBrokenMiddle);
+		|| (GetActiveReaction() == ETerCombatReaction::PoiseBroken && Definition && Definition->bCanCancelWithGuard));
 }
 
 bool UTerPlayerCombatComponent::TryInterruptReactionForGuard()

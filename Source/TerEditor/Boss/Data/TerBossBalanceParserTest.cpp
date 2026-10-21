@@ -221,6 +221,14 @@ bool FBossBalanceParserTest::RunTest(const FString& Parameters)
 	AddExpectedError(TEXT("값의 타입 또는 허용 범위가 잘못되었습니다."), EAutomationExpectedErrorFlags::Contains, 1);
 	TestFalse(TEXT("Negative chasing distance rejects import"), Parser->Parse(ChasingHeaders + NegativeChasing + TEXT("]}"), Result));
 	TestEqual(TEXT("Rejected chasing preserves GA"), Ability->WindupApproachStopDistance, 220.0f);
+	FString ScaleHeaders = ChasingHeaders;
+	ScaleHeaders.ReplaceInline(TEXT("\"WindupApproachEveryWindow\""), TEXT("\"WindupApproachEveryWindow\",\"ChasingMaxRootScale\""));
+	FString ScaleBasic = ChasingBasic;
+	ScaleBasic.ReplaceInline(TEXT("\"TRUE\"]"), TEXT("\"TRUE\",\"2.5\"]"));
+	TestTrue(TEXT("Chasing root scale column imports"), Parser->Parse(ScaleHeaders + ScaleBasic + TEXT("]}"), Result));
+	TestEqual(TEXT("Chasing root scale copied to GA"), Ability->WindupApproachMaxRootScale, 2.5f);
+	TestTrue(TEXT("Sheet without root scale column still imports"), Parser->Parse(ChasingHeaders + ChasingBasic + TEXT("]}"), Result));
+	TestEqual(TEXT("Missing root scale column preserves GA"), Ability->WindupApproachMaxRootScale, 2.5f);
 
 	for (const FString& BadTracking : { TEXT("\"-2\",\"120\""), TEXT("\"360\",\"181\""), TEXT("\"\",\"120\"") })
 	{

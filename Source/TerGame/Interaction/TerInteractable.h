@@ -12,6 +12,10 @@ class TERGAME_API UTerInteractable : public UInterface
 	GENERATED_BODY()
 };
 
+/**
+ * Interaction candidates are detected by OverlapMultiByObjectType using TerObjectType::Interactable.
+ * Implementers need a primitive with this object type; ATerInteractableActor provides InteractionBounds.
+ */
 class TERGAME_API ITerInteractable
 {
 	GENERATED_BODY()

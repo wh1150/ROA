@@ -9,6 +9,7 @@ class UCommonTextBlock;
 class UCommonTextStyle;
 class UImage;
 class UMaterialInterface;
+struct FStreamableHandle;
 
 /**
  * Ter loading screen shown by CommonLoadingScreen (DefaultGame.ini LoadingScreenWidget): black backdrop,
@@ -51,6 +52,7 @@ public:
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UBorder> Backdrop;
@@ -58,5 +60,9 @@ protected:
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UCommonTextBlock> ReasonText;
 
 private:
+	void ResolveVisualAssets();
+	void HandleVisualAssetsLoaded();
 	void RefreshReason();
+
+	TSharedPtr<FStreamableHandle> VisualAssetLoadHandle;
 };
