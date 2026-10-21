@@ -1,9 +1,0 @@
-{
-  "panels": 642,
-  "hexagons": 630,
-  "pentagons": 12,
-  "triangles": 19200,
-  "relative_cell_width": 0.6509039963474331,
-  "uv0": "authored per-panel UV shapes remapped",
-  "uv1_uv2": "individual fragment pivots"
-}
