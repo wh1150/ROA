@@ -11,6 +11,7 @@ class UAbilitySystemComponent;
 class UTerAbilitySet;
 class UTerPlayerAbilitySystemComponent;
 class UTerPlayerAttributeSet;
+class UTerPlayerAttributeDefaults;
 class UTerEquipmentManagerComponent;
 class UTerInventoryManagerComponent;
 class UTerQuickBarComponent;
@@ -88,6 +89,10 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category="Ter|AbilitySystem")
 	TObjectPtr<UTerPlayerAttributeSet> PlayerAttributes;
+
+	/** Applied once per PlayerState on authority, before AbilitySets and starting equipment. */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|AbilitySystem")
+	TObjectPtr<UTerPlayerAttributeDefaults> AttributeDefaults;
 
 	UPROPERTY(VisibleAnywhere, Category="Ter|Equipment")
 	TObjectPtr<UTerEquipmentManagerComponent> EquipmentManagerComponent;

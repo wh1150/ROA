@@ -4,7 +4,6 @@
 #include "Engine/TimerHandle.h"
 #include "GameplayAbilitySpecHandle.h"
 #include "GameplayTagContainer.h"
-#include "Items/Equipment/TerEquipmentTypes.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerComboComponent.generated.h"
 
@@ -62,10 +61,6 @@ public:
 
 	FGameplayAbilitySpecHandle GetPendingAbility() const { return PendingAbility; }
 
-	/** Weapon slot of the most recent attack; None until the first attack. */
-	ETerEquipmentSlot GetLastAttackEquipmentSlot() const { return LastAttackEquipmentSlot; }
-	void SetLastAttackEquipmentSlot(ETerEquipmentSlot EquipmentSlot) { LastAttackEquipmentSlot = EquipmentSlot; }
-
 	UFUNCTION(BlueprintCallable, Category="Combat|Combo")
 	virtual void ResetCombo();
 
@@ -107,7 +102,6 @@ private:
 	void UpdateDashWindow();
 	FTimerHandle ComboGraceTimer;
 	
-	ETerEquipmentSlot LastAttackEquipmentSlot = ETerEquipmentSlot::None;
 	FGameplayAbilitySpecHandle PendingAbility;
 	TWeakObjectPtr<UAbilitySystemComponent> StateAbilitySystem;
 	TSet<const UTerAnimNotifyState_CanDash*> ActiveDashWindows;

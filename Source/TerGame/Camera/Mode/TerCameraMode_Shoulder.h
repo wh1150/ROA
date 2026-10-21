@@ -29,9 +29,13 @@ struct FTerShoulderCameraProfile
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shoulder", meta=(UIMin="5.0", UIMax="170", ClampMin="5.0", ClampMax="170.0"))
 	float FieldOfView = TER_CAMERA_DEFAULT_FOV;
 
-	/** Pivot follow speed. Zero disables lag. */
+	/** Horizontal (world X/Y) pivot follow speed. Zero disables lag. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shoulder", meta=(ClampMin="0.0"))
 	float LocationLagSpeed = 12.0f;
+
+	/** Vertical (world Z) pivot follow speed. Negative follows LocationLagSpeed; zero disables vertical lag. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shoulder", meta=(ClampMin="-1.0"))
+	float VerticalLocationLagSpeed = -1.0f;
 
 	/** Time to blend into this profile from the previous profile of the same mode. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shoulder", meta=(ClampMin="0.0", Units="s"))
