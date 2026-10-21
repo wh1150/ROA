@@ -5,6 +5,9 @@
 #include "Misc/AutomationTest.h"
 #include "Player/Combat/Abilities/TerGameplayAbility_Attack.h"
 #include "Player/Combat/Data/TerAttackMotionData.h"
+#include "Player/Combat/Data/TerAttackChargeData.h"
+#include "Player/Combat/Data/TerAttackFollowUpData.h"
+#include "Player/Combat/Data/TerChargeMotionData.h"
 #include "Player/Combat/Data/TerAttackMotionPreset.h"
 #include "Player/Combat/Data/TerPlayerSpec.h"
 #include "UObject/UnrealType.h"
@@ -28,7 +31,8 @@ bool FTerAttackMotionPresetIsolationTest::RunTest(const FString& Parameters)
 	FollowUpMotion->Montage = NewObject<UAnimMontage>();
 	UTerAttackMotionData* SecondFollowUpMotion = NewObject<UTerAttackMotionData>();
 	SecondFollowUpMotion->Montage = NewObject<UAnimMontage>();
-	OriginalMotion->FollowUpAttacks = {FollowUpMotion, SecondFollowUpMotion};
+	OriginalMotion->FollowUpData = NewObject<UTerAttackFollowUpData>();
+	OriginalMotion->FollowUpData->FollowUpList = {FollowUpMotion, SecondFollowUpMotion};
 
 	UTerAttackMotionPreset* DefaultPreset = NewObject<UTerAttackMotionPreset>();
 	const FGameplayTag AttackTags[] = {
@@ -93,12 +97,17 @@ bool FTerAttackMotionPresetIsolationTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Description is preserved"), FirstMotion->Description.ToString(), FString(TEXT("Description")));
 		TestTrue(TEXT("Montage asset is referenced without duplication"), FirstMotion->Montage == OriginalMotion->Montage);
 		TestTrue(TEXT("Runtime copy preserves the burst type"), FirstMotion->BurstType == ETerBurstType::FollowUp);
-		if (!TestEqual(TEXT("Runtime copy preserves the follow-up list length"), FirstMotion->FollowUpAttacks.Num(), 2))
+		if (!TestNotNull(TEXT("Runtime copy has follow-up settings"), FirstMotion->FollowUpData.Get()))
 		{
 			return false;
 		}
-		TestTrue(TEXT("First follow-up preserves its asset and position"), FirstMotion->FollowUpAttacks[0] == FollowUpMotion);
-		TestTrue(TEXT("Second follow-up preserves its asset and position"), FirstMotion->FollowUpAttacks[1] == SecondFollowUpMotion);
+		TestTrue(TEXT("Runtime follow-up settings are separate"), FirstMotion->FollowUpData != OriginalMotion->FollowUpData);
+		if (!TestEqual(TEXT("Runtime copy preserves the follow-up list length"), FirstMotion->FollowUpData->FollowUpList.Num(), 2))
+		{
+			return false;
+		}
+		TestTrue(TEXT("First follow-up preserves its asset and position"), FirstMotion->FollowUpData->FollowUpList[0] == FollowUpMotion);
+		TestTrue(TEXT("Second follow-up preserves its asset and position"), FirstMotion->FollowUpData->FollowUpList[1] == SecondFollowUpMotion);
 	}
 
 	UTerAttackMotionPreset* FirstPreset = FirstSpec.GetCurrentAttackPreset();
@@ -120,11 +129,11 @@ bool FTerAttackMotionPresetIsolationTest::RunTest(const FString& Parameters)
 	ChangedMotion->Description = FText::FromString(TEXT("Changed description"));
 	ChangedMotion->Montage = nullptr;
 	ChangedMotion->BurstType = ETerBurstType::Normal;
-	ChangedMotion->FollowUpAttacks.Reset();
+	ChangedMotion->FollowUpData->FollowUpList.Reset();
 	TestTrue(TEXT("Editing a runtime follow-up preserves the default"),
-		OriginalMotion->BurstType == ETerBurstType::FollowUp && OriginalMotion->FollowUpAttacks.Num() == 2);
+		OriginalMotion->BurstType == ETerBurstType::FollowUp && OriginalMotion->FollowUpData->FollowUpList.Num() == 2);
 	TestTrue(TEXT("Editing a runtime follow-up preserves another player's configuration"),
-		SecondSpec.GetAttackData(TerItemTags::Equipment_GreatSword_Burst2)->FollowUpAttacks.Num() == 2);
+		SecondSpec.GetAttackData(TerItemTags::Equipment_GreatSword_Burst2)->FollowUpData->FollowUpList.Num() == 2);
 	TestTrue(TEXT("Default attack tag is unchanged"), OriginalMotion->AttackTag == TerItemTags::Equipment_GreatSword_Burst2);
 	TestTrue(TEXT("Other character attack tag is unchanged"),
 		SecondSpec.GetAttackData(TerItemTags::Equipment_Katana_Attack1)->AttackTag == TerItemTags::Equipment_GreatSword_Burst2);
@@ -217,6 +226,38 @@ bool FTerBurstWeaponHitValuesTest::RunTest(const FString& Parameters)
 	const FTerAttackHitValues StrongValues = UTerGameplayAbility_Attack::ResolveHitValues(*Motion, 10.0f);
 	TestEqual(TEXT("Standalone strong uses the motion damage multiplier"), StrongValues.DamageMultiplier, 2.0f);
 	TestEqual(TEXT("Standalone strong uses the motion poise multiplier"), StrongValues.PoiseDamage, 5.0f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerChargeSettingsIsolationTest,
+	"Ter.Combat.ChargeSettingsIsolation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerChargeSettingsIsolationTest::RunTest(const FString& Parameters)
+{
+	UTerAttackMotionData* Motion = NewObject<UTerAttackMotionData>();
+	Motion->BurstType = ETerBurstType::Charge;
+	Motion->ChargeData = NewObject<UTerAttackChargeData>();
+	Motion->ChargeData->ChargeDuration = 1.5f;
+	Motion->ChargeData->ChargeMotion = NewObject<UTerChargeMotionData>();
+	Motion->ChargeData->ChargeMotion->SocketName = TEXT("ChargeHand");
+	Motion->ChargeData->ChargeMotion->StartMotion = NewObject<UAnimMontage>();
+	Motion->ChargeData->ChargeAttack = NewObject<UTerAttackMotionData>();
+	UTerAttackMotionData* Copy = Motion->CreateRuntimeCopy(GetTransientPackage());
+	if (!TestNotNull(TEXT("Charge settings copied"), Copy->ChargeData.Get()) ||
+		!TestNotNull(TEXT("Charge motions copied"), Copy->ChargeData->ChargeMotion.Get()))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Charge settings are isolated"), Copy->ChargeData != Motion->ChargeData);
+	TestTrue(TEXT("Charge motion settings are isolated"), Copy->ChargeData->ChargeMotion != Motion->ChargeData->ChargeMotion);
+	TestTrue(TEXT("Charge montages remain shared assets"), Copy->ChargeData->ChargeMotion->StartMotion == Motion->ChargeData->ChargeMotion->StartMotion);
+	TestTrue(TEXT("Charged attack remains a referenced asset"), Copy->ChargeData->ChargeAttack == Motion->ChargeData->ChargeAttack);
+	Copy->ChargeData->ChargeDuration = 3.0f;
+	Copy->ChargeData->ChargeMotion->SocketName = NAME_None;
+	TestEqual(TEXT("Source charge duration is preserved"), Motion->ChargeData->ChargeDuration, 1.5f);
+	TestEqual(TEXT("Source charge socket is preserved"), Motion->ChargeData->ChargeMotion->SocketName, FName(TEXT("ChargeHand")));
+	TestTrue(TEXT("Charge settings do not retain standalone flags"), Copy->ChargeData->HasAnyFlags(RF_Transient) && !Copy->ChargeData->HasAnyFlags(RF_Standalone));
 	return true;
 }
 
