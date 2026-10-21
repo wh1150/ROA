@@ -198,31 +198,20 @@ const UTerGuardMotionData* UTerGameplayAbility_Guard::ResolveGuardMotion(
 	OutEquipmentSlot = ETerEquipmentSlot::None;
 	const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(ActorInfo ? ActorInfo->OwnerActor.Get() : nullptr);
 	const UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr;
-	const AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
-	const UTerComboComponent* Combo = Avatar ? Avatar->FindComponentByClass<UTerComboComponent>() : nullptr;
 	if (!Equipment)
 	{
 		return nullptr;
 	}
 
-	const ETerEquipmentSlot PreferredSlot = Combo && Combo->GetLastAttackEquipmentSlot() != ETerEquipmentSlot::None
-		? Combo->GetLastAttackEquipmentSlot()
-		: ETerEquipmentSlot::Katana;
-	const ETerEquipmentSlot FallbackSlot = PreferredSlot == ETerEquipmentSlot::Katana
-		? ETerEquipmentSlot::GreatSword
-		: ETerEquipmentSlot::Katana;
-	for (const ETerEquipmentSlot EquipmentSlot : { PreferredSlot, FallbackSlot })
+	const UTerItemDefinition* ItemDefinition = Equipment->GetItemDefinition(ETerEquipmentSlot::Katana);
+	const UTerItemFragment_AnimationData* AnimationData = ItemDefinition
+		? ItemDefinition->FindFragment<UTerItemFragment_AnimationData>()
+		: nullptr;
+	const UTerGuardMotionData* GuardMotion = AnimationData ? AnimationData->GuardMotionData.Get() : nullptr;
+	if (GuardMotion && GuardMotion->StartMontage && GuardMotion->EndMontage)
 	{
-		const UTerItemDefinition* ItemDefinition = Equipment->GetItemDefinition(EquipmentSlot);
-		const UTerItemFragment_AnimationData* AnimationData = ItemDefinition
-			? ItemDefinition->FindFragment<UTerItemFragment_AnimationData>()
-			: nullptr;
-		const UTerGuardMotionData* GuardMotion = AnimationData ? AnimationData->GuardMotionData.Get() : nullptr;
-		if (GuardMotion && GuardMotion->StartMontage && GuardMotion->EndMontage)
-		{
-			OutEquipmentSlot = EquipmentSlot;
-			return GuardMotion;
-		}
+		OutEquipmentSlot = ETerEquipmentSlot::Katana;
+		return GuardMotion;
 	}
 	return nullptr;
 }
@@ -485,8 +474,9 @@ void UTerGameplayAbility_Guard::EndGuardPushback()
 	}
 }
 
-void UTerGameplayAbility_Guard::HandleCombatReaction(const ETerCombatReaction Reaction, const FVector AttackDirection)
+void UTerGameplayAbility_Guard::HandleCombatReaction(const FTerCombatReactionResult Result, const FVector AttackDirection)
 {
+	const ETerCombatReaction Reaction = Result.Reaction;
 	if (Reaction == ETerCombatReaction::PerfectGuard)
 	{
 		bRecentPerfectGuard = true;
@@ -528,8 +518,9 @@ void UTerGameplayAbility_Guard::HandleCombatReaction(const ETerCombatReaction Re
 	}
 }
 
-void UTerGameplayAbility_Guard::HandleCombatReactionFinished(const ETerCombatReaction Reaction)
+void UTerGameplayAbility_Guard::HandleCombatReactionFinished(const FTerCombatReactionResult Result)
 {
+	const ETerCombatReaction Reaction = Result.Reaction;
 	if (bReleasePending && (Reaction == ETerCombatReaction::GuardHit
 		|| Reaction == ETerCombatReaction::PerfectGuard))
 	{

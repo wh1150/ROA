@@ -28,6 +28,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Explosion", meta=(ClampMin="0"))
 	float ExplosionPoiseDamage = 300.0f;
 
+	/** Explosion reaction stage, independent of the melee pattern default. Unspecified = Light. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Reaction", meta=(Categories="Ter.Combat.Reaction"))
+	FGameplayTag ExplosionReactionStage;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Explosion")
 	bool bExplosionCanBeGuarded = true;
 

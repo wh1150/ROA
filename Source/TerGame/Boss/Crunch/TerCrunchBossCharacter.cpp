@@ -191,18 +191,18 @@ void ACrunchBossCharacter::SetGroggyGlowSuppressed(bool bSuppressed)
 	ForceNetUpdate();
 }
 
-void ACrunchBossCharacter::HandleGlowReaction(ETerCombatReaction Reaction, FVector AttackDirection)
+void ACrunchBossCharacter::HandleGlowReaction(FTerCombatReactionResult Result, FVector AttackDirection)
 {
 	// Armor depletion plays the long groggy montage; ordinary hit flinches keep their lights.
-	if (Reaction == ETerCombatReaction::ArmorDepleted && CombatComponent->GetActiveReaction() == Reaction)
+	if (Result.Reaction == ETerCombatReaction::ArmorDepleted && CombatComponent->GetActiveReaction() == Result.Reaction)
 	{
 		SetGroggyGlowSuppressed(true);
 	}
 }
 
-void ACrunchBossCharacter::HandleGlowReactionFinished(ETerCombatReaction Reaction)
+void ACrunchBossCharacter::HandleGlowReactionFinished(FTerCombatReactionResult Result)
 {
-	if (Reaction == ETerCombatReaction::ArmorDepleted && !IsDead()) { SetGroggyGlowSuppressed(false); }
+	if (Result.Reaction == ETerCombatReaction::ArmorDepleted && !IsDead()) { SetGroggyGlowSuppressed(false); }
 	if (IsDead())
 	{
 		for (UNiagaraComponent* Effect : GroggyEffects) { if (Effect) { Effect->Deactivate(); } }

@@ -138,10 +138,11 @@ bool FTerTargetArmorDockingTest::RunTest(const FString& Parameters)
     UPanelWidget* OriginalParent = Designed->HorizontalLayout->GetParent();
     UWidget* Vertical = Designed->InfoPanel;
     Designed->ViewModel = NewObject<UTerArmorInfoViewModel>(Designed);
+    Designed->GaugeFillDuration = 0.0f;
     Designed->ViewModel->DisplayName = FText::FromString(TEXT("Left Arm"));
-    UTerArmorShieldViewModel* Shield = NewObject<UTerArmorShieldViewModel>(Designed->ViewModel);
-    Shield->Initialize(ETerArmorShieldType::WeakShield);
-    Designed->ViewModel->Shields.Add(Shield);
+    FBossArmorEntryState InitialGauge;
+    InitialGauge.CurrentArmor = InitialGauge.MaxArmor = 100.0f;
+    Designed->ViewModel->SetArmorData(InitialGauge);
     Designed->SetInfoText(Designed->ArmorName, Designed->ViewModel->DisplayName, 0);
     const int32 Seed = Designed->TextLines[0].RevealSeed;
     Designed->TextRevealElapsed = 0.4f;
@@ -152,17 +153,24 @@ bool FTerTargetArmorDockingTest::RunTest(const FString& Parameters)
         Designed->InfoPanel == Designed->HorizontalLayout);
     TestEqual(TEXT("Text seed survives switching"), Designed->TextLines[0].RevealSeed, Seed);
     TestEqual(TEXT("Text clock survives switching"), Designed->TextRevealElapsed, 0.4f);
-    if (TestEqual(TEXT("Native manager creates one BP shield entry"), Designed->ShieldVisuals.Num(), 1))
+    if (TestEqual(TEXT("Native manager creates one BP gauge entry"), Designed->GaugeVisuals.Num(), 1))
     {
-        TestTrue(TEXT("BP image receives the same shield model"), Designed->ShieldVisuals[0].Model == Shield);
-        TestNotNull(TEXT("Designer brush survives without a texture override"),
-            Designed->ShieldVisuals[0].Image->GetBrush().GetResourceObject());
-        TestTrue(TEXT("Designer icon is configured visible"),
-            Designed->ShieldVisuals[0].Image->GetVisibility() == ESlateVisibility::HitTestInvisible);
-        USizeBox* Size = Cast<USizeBox>(Designed->ShieldVisuals[0].Image->GetParent());
-        if (TestNotNull(TEXT("Shield size box comes from entry WBP"), Size))
+        TestEqual(TEXT("Gauge receives the full cell ratio"), Designed->GaugeVisuals[0].FillRatio, 1.0f);
+        UImage* GaugeImage = Cast<UImage>(
+            Designed->GaugeVisuals[0].Widget->GetWidgetFromName(TEXT("ShieldImage")));
+        if (TestNotNull(TEXT("Designer gauge image exists"), GaugeImage))
         {
-            TestEqual(TEXT("Designer shield width is preserved"), Size->GetWidthOverride(), 12.0f);
+            TestNotNull(TEXT("Designer brush supplies the BP dynamic material"),
+                GaugeImage->GetBrush().GetResourceObject());
+            // 이 테스트는 Slate를 만들지 않으므로 BP에 저장된 표시 설정을 검사한다.
+            TestTrue(TEXT("Designer icon is configured visible"),
+                GaugeImage->GetVisibility() != ESlateVisibility::Hidden
+                && GaugeImage->GetVisibility() != ESlateVisibility::Collapsed);
+            USizeBox* Size = Cast<USizeBox>(GaugeImage->GetParent());
+            if (TestNotNull(TEXT("Gauge size box comes from entry WBP"), Size))
+            {
+                TestEqual(TEXT("Designer gauge width is preserved"), Size->GetWidthOverride(), 12.0f);
+            }
         }
     }
     TestTrue(TEXT("Authored vertical layout restores"), Designed->SetCompactLayout(false));
@@ -189,15 +197,17 @@ bool FTerTargetArmorDockingTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Name changes still reach reconstructed WBP"),
             UpdatedName->FinalText.EqualTo(UpdatedState.DisplayName));
     }
-    // R1(D12): 게이지 갱신은 호환 쉴드 목록을 비우고, 실제 BP 엔트리도 남기지 않는다.
+    // 호환 쉴드는 비워 두되 float 게이지는 최대치 기준 칸과 부분 비율을 유지한다.
     UpdatedState.CurrentArmor = 5.0f;
     Designed->ViewModel->SetArmorData(UpdatedState);
     TestEqual(TEXT("Gauge update leaves no shield models"), Designed->ViewModel->Shields.Num(), 0);
-    TestEqual(TEXT("Gauge update leaves no shield entries"), Designed->ShieldEntries->GetAllEntries().Num(), 0);
+    TestEqual(TEXT("Gauge update retains one capacity cell"), Designed->ShieldEntries->GetAllEntries().Num(), 1);
+    TestEqual(TEXT("Five armor uses five percent of a 100-point cell"),
+        Designed->GaugeVisuals[0].FillRatio, 0.05f);
     TestEqual(TEXT("Gauge update leaves no bound shield visuals"), Designed->ShieldVisuals.Num(), 0);
     Designed->ViewModel->AdvanceDissolve(1.0f, 0.25f);
     Designed->SetCompactLayout(true);
-    TestEqual(TEXT("Horizontal layout receives no icons"), Designed->ShieldEntries->GetAllEntries().Num(), 0);
+    TestEqual(TEXT("Horizontal layout receives one gauge cell"), Designed->ShieldEntries->GetAllEntries().Num(), 1);
     Designed->NativeDestruct();
     return true;
 }

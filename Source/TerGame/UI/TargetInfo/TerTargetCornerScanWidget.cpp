@@ -13,7 +13,8 @@ UTerTargetCornerScanWidget::UTerTargetCornerScanWidget(const FObjectInitializer&
 void UTerTargetCornerScanWidget::SetMarkerState(const FGeometry& SourceGeometry,
     const FBox2D& Bounds, const FTerTargetCornerScanSettings& Settings, float Elapsed,
     float EraseStart, float InnerDuration, float Expansion, float Thickness,
-    FLinearColor Color, bool bVisible, const FMargin& InBackgroundPadding)
+    FLinearColor Color, bool bVisible, const FMargin& InBackgroundPadding,
+    const FMargin& InCornerPadding, const FMargin& InCornerInsetRatio)
 {
     AbsoluteBounds.Init();
     if (Bounds.bIsValid)
@@ -30,6 +31,8 @@ void UTerTargetCornerScanWidget::SetMarkerState(const FGeometry& SourceGeometry,
     MarkerColor = Color;
     bMarkerVisible = bVisible;
     BackgroundPadding = InBackgroundPadding;
+    CornerPadding = InCornerPadding;
+    CornerInsetRatio = InCornerInsetRatio;
     if (const TSharedPtr<SWidget> Cached = GetCachedWidget())
     {
         Cached->Invalidate(EInvalidateWidgetReason::Paint);
@@ -91,27 +94,44 @@ float UTerTargetCornerScanWidget::EvaluateScanProgress(const UCurveFloat* Curve,
     return bEaseOut ? FMath::InterpEaseOut(0.0f, 1.0f, Time, 3.0f) : Time;
 }
 
-FVector2D UTerTargetCornerScanWidget::GetMarkerPerimeterPoint(double Distance) const
+FBox2D UTerTargetCornerScanWidget::GetCornerBounds(float Scale) const
 {
+    if (!ScreenBounds.bIsValid) return FBox2D(ForceInit);
+    const float Factor = FMath::Clamp(MarkerExpansion, 0.0f, 1.0f)
+        / FMath::Max(Scale, UE_SMALL_NUMBER);
+    // 비대칭 여백도 축소가 끝나면 원래 렌더박스 중앙으로 수렴한다.
     const FVector2D Size = ScreenBounds.GetSize();
+    // 비율 여백은 현재 렌더박스 크기를 사용해 화면 배율과 무관하며 상자가 줄면 함께 줄어든다.
+    const FVector2D Min = ScreenBounds.Min
+        + FVector2D(Size.X * CornerInsetRatio.Left, Size.Y * CornerInsetRatio.Top)
+        - FVector2D(CornerPadding.Left, CornerPadding.Top) * Factor;
+    const FVector2D Max = ScreenBounds.Max
+        - FVector2D(Size.X * CornerInsetRatio.Right, Size.Y * CornerInsetRatio.Bottom)
+        + FVector2D(CornerPadding.Right, CornerPadding.Bottom) * Factor;
+    return Min.X < Max.X && Min.Y < Max.Y ? FBox2D(Min, Max) : FBox2D(ForceInit);
+}
+
+FVector2D UTerTargetCornerScanWidget::GetMarkerPerimeterPoint(double Distance, const FBox2D& Bounds)
+{
+    const FVector2D Size = Bounds.GetSize();
     const double Perimeter = 2.0 * (Size.X + Size.Y);
-    if (Perimeter <= UE_SMALL_NUMBER) return ScreenBounds.Min;
+    if (Perimeter <= UE_SMALL_NUMBER) return Bounds.Min;
     Distance = FMath::Fmod(Distance, Perimeter);
     if (Distance < 0.0) Distance += Perimeter;
-    if (Distance <= Size.X) return ScreenBounds.Min + FVector2D(Distance, 0.0);
+    if (Distance <= Size.X) return Bounds.Min + FVector2D(Distance, 0.0);
     Distance -= Size.X;
-    if (Distance <= Size.Y) return FVector2D(ScreenBounds.Max.X, ScreenBounds.Min.Y + Distance);
+    if (Distance <= Size.Y) return FVector2D(Bounds.Max.X, Bounds.Min.Y + Distance);
     Distance -= Size.Y;
-    if (Distance <= Size.X) return ScreenBounds.Max - FVector2D(Distance, 0.0);
-    return FVector2D(ScreenBounds.Min.X, ScreenBounds.Max.Y - (Distance - Size.X));
+    if (Distance <= Size.X) return Bounds.Max - FVector2D(Distance, 0.0);
+    return FVector2D(Bounds.Min.X, Bounds.Max.Y - (Distance - Size.X));
 }
 
 void UTerTargetCornerScanWidget::PaintCornerScan(const FGeometry& Geometry,
     FSlateWindowElementList& OutDrawElements, int32 LayerId, const FLinearColor& Tint) const
 {
     const float Scale = FMath::Max(Geometry.Scale, UE_SMALL_NUMBER);
-    const FVector2D Size = ScreenBounds.GetSize();
-    if (Size.X <= 0.0 || Size.Y <= 0.0) return;
+    const FBox2D CornerBounds = GetCornerBounds(Scale);
+    const FVector2D Size = CornerBounds.bIsValid ? CornerBounds.GetSize() : FVector2D::ZeroVector;
     const double Length = FMath::Min(FMath::Max(0.0f, CornerScan.CornerLength) / Scale,
         FMath::Min(Size.X, Size.Y) * 0.5);
     const double DotSize = FMath::Max(0.0f, CornerScan.DotSize) / Scale;
@@ -130,13 +150,13 @@ void UTerTargetCornerScanWidget::PaintCornerScan(const FGeometry& Geometry,
     const double Corners[] = { 0.0, Size.X, Size.X + Size.Y, 2.0 * Size.X + Size.Y };
     const float Staggers[] = { 0.0f, 0.65f, 0.25f, 1.0f };
     const FSlateBrush* Brush = FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
-    for (int32 Index = 0; Index < 4; ++Index)
+    for (int32 Index = 0; CornerBounds.bIsValid && Index < 4; ++Index)
     {
         if (GrowthTime < 0.0f)
         {
             FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
                 Geometry.ToPaintGeometry(FVector2D(DotSize), FSlateLayoutTransform(
-                    GetMarkerPerimeterPoint(Corners[Index]) - FVector2D(DotSize * 0.5))),
+                    GetMarkerPerimeterPoint(Corners[Index], CornerBounds) - FVector2D(DotSize * 0.5))),
                 Brush, ESlateDrawEffect::None, Color * FLinearColor(1, 1, 1, DotOpacity));
             continue;
         }
@@ -149,17 +169,17 @@ void UTerTargetCornerScanWidget::PaintCornerScan(const FGeometry& Geometry,
         const double Start = Corners[Index] - Length * Growth + Erase * Length * 3.0;
         const double End = Start + 2.0 * Length * Growth * (1.0 - Erase);
         TArray<FVector2D> Points;
-        Points.Add(GetMarkerPerimeterPoint(Start));
+        Points.Add(GetMarkerPerimeterPoint(Start, CornerBounds));
         for (int32 Cycle = -1; Cycle <= 1; ++Cycle)
         {
             for (double Corner : Corners)
             {
                 const double Boundary = Corner + Cycle * Perimeter;
                 if (Boundary > Start && Boundary < End)
-                    Points.Add(GetMarkerPerimeterPoint(Boundary));
+                    Points.Add(GetMarkerPerimeterPoint(Boundary, CornerBounds));
             }
         }
-        Points.Add(GetMarkerPerimeterPoint(End));
+        Points.Add(GetMarkerPerimeterPoint(End, CornerBounds));
         const float Thickness = LineThickness;
         FLinearColor StrokeColor = Color;
         // Slate AA의 최소 필터 폭은 유지하고 1px 미만 두께는 픽셀 커버리지로 반영한다.
@@ -192,7 +212,7 @@ void UTerTargetCornerScanWidget::PaintCornerScan(const FGeometry& Geometry,
     if (Alpha <= 0.0f) return;
     Color.A *= Alpha;
     // 반경의 상한을 두지 않아 내부 점이 외부 사각형 밖까지 확장될 수 있다.
-    const FVector2D Extent = Size * 0.5
+    const FVector2D Extent = ScreenBounds.GetSize() * 0.5
         * FMath::Lerp(FMath::Max(0.0f, CornerScan.InnerStartRatio),
             FMath::Max(0.0f, CornerScan.InnerEndRatio), Expand);
     const FVector2D Center = ScreenBounds.GetCenter();

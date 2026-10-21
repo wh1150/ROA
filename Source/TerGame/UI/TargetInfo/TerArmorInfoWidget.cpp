@@ -4,6 +4,7 @@
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
 #include "Engine/Texture2D.h"
+#include "Curves/CurveFloat.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UI/Viewmodel/TerArmorInfoViewModel.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
@@ -32,6 +33,9 @@ void UTerArmorInfoWidget::NativeDestruct()
 {
     RestoreSignalLossColor();
     ClearShieldBindings();
+    GaugeVisuals.Reset();
+    DisplayedArmor = -1.0f;
+    GaugeTransitionElapsed = -1.0f;
     if (ViewModel)
     {
         ViewModel->RemoveAllFieldValueChangedDelegates(this);
@@ -44,6 +48,7 @@ void UTerArmorInfoWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
 {
     DeltaTime = UTerHUDAnimationLibrary::GetHUDDeltaSeconds(this);
     Super::NativeTick(Geometry, DeltaTime);
+    UpdateGaugeTransition(DeltaTime);
     if (ViewModel)
     {
         ViewModel->AdvanceDissolve(DeltaTime, ShieldDissolveDuration);
@@ -225,6 +230,9 @@ void UTerArmorInfoWidget::SetArmorViewModel(UTerArmorInfoViewModel* NewViewModel
             ViewModel->RemoveAllFieldValueChangedDelegates(this);
         }
         ViewModel = NewViewModel;
+        DisplayedArmor = ViewModel->CurrentArmor;
+        GaugeTransitionElapsed = -1.0f;
+        ViewModel->SetArmorPerCell(ArmorPerCell);
         bViewModelDelegatesBound = false;
         SignalLossElapsed = -1.0f;
         bSignalLossCollapsed = NewViewModel->bDepleted;
@@ -241,7 +249,11 @@ void UTerArmorInfoWidget::SetArmorViewModel(UTerArmorInfoViewModel* NewViewModel
         ViewModel->AddFieldValueChangedDelegate(
             UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::DisplayName, Changed);
         ViewModel->AddFieldValueChangedDelegate(
-            UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::Shields, Changed);
+            UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::GaugeCellCount, Changed);
+        ViewModel->AddFieldValueChangedDelegate(
+            UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::CurrentArmor, Changed);
+        ViewModel->AddFieldValueChangedDelegate(
+            UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::ArmorPerCell, Changed);
         bViewModelDelegatesBound = true;
     }
     HandleModelChanged(ViewModel, {});
@@ -251,15 +263,25 @@ void UTerArmorInfoWidget::HandleModelChanged(UObject* Object, UE::FieldNotificat
 {
     if (ViewModel && Object == ViewModel)
     {
+        if (Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::CurrentArmor)
+        {
+            StartGaugeTransition();
+            return;
+        }
+        if (Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::ArmorPerCell)
+        {
+            RefreshGaugeFill();
+            return;
+        }
         if (ArmorName)
         {
             SetInfoText(ArmorName, ViewModel->bDepleted && SignalLossElapsed >= 0.0f
                 ? SignalLossText : ViewModel->DisplayName, 0);
         }
         if (!Field.IsValid()
-            || Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::Shields)
+            || Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::GaugeCellCount)
         {
-            RebuildShieldImages();
+            RebuildGaugeWidgets();
         }
         return;
     }
@@ -273,6 +295,63 @@ void UTerArmorInfoWidget::HandleModelChanged(UObject* Object, UE::FieldNotificat
     }
 }
 
+void UTerArmorInfoWidget::RebuildGaugeWidgets()
+{
+    ClearShieldBindings();
+    GaugeVisuals.Reset();
+    if (!ShieldEntries || !ViewModel) return;
+    ShieldEntries->Reset();
+    if (GaugeTransitionElapsed < 0.0f) DisplayedArmor = ViewModel->CurrentArmor;
+    GaugeVisuals.Reserve(ViewModel->GaugeCellCount);
+    for (int32 Index = 0; Index < ViewModel->GaugeCellCount; ++Index)
+    {
+        FTerArmorGaugeVisual& Visual = GaugeVisuals.AddDefaulted_GetRef();
+        Visual.Widget = ShieldEntries->CreateEntry();
+    }
+    RefreshGaugeFill();
+}
+
+int32 UTerArmorInfoWidget::RefreshGaugeFill()
+{
+    if (!ViewModel) return 0;
+    int32 Updates = 0;
+    for (int32 Index = 0; Index < GaugeVisuals.Num(); ++Index)
+    {
+        FTerArmorGaugeVisual& Visual = GaugeVisuals[Index];
+        const float Ratio = FMath::Clamp(
+            (DisplayedArmor - Index * ViewModel->ArmorPerCell) / ViewModel->ArmorPerCell, 0.0f, 1.0f);
+        if (!Visual.Widget || Visual.FillRatio == Ratio) continue;
+        Visual.FillRatio = Ratio;
+        ApplyArmorGaugeCell(Visual.Widget, Ratio);
+        ++Updates;
+    }
+    return Updates;
+}
+
+void UTerArmorInfoWidget::StartGaugeTransition()
+{
+    if (!ViewModel) return;
+    if (DisplayedArmor < 0.0f) DisplayedArmor = ViewModel->CurrentArmor;
+    GaugeStartArmor = DisplayedArmor;
+    GaugeTargetArmor = ViewModel->CurrentArmor;
+    GaugeTransitionElapsed = GaugeStartArmor != GaugeTargetArmor ? 0.0f : -1.0f;
+    if (GaugeFillDuration <= 0.0f) UpdateGaugeTransition(0.0f);
+}
+
+void UTerArmorInfoWidget::UpdateGaugeTransition(float DeltaTime)
+{
+    if (GaugeTransitionElapsed < 0.0f || !ViewModel) return;
+    GaugeTransitionElapsed += FMath::Max(0.0f, DeltaTime);
+    const float Time = GaugeFillDuration > 0.0f
+        ? FMath::Min(GaugeTransitionElapsed / GaugeFillDuration, 1.0f) : 1.0f;
+    const float Alpha = GaugeFillCurve && Time < 1.0f
+        ? FMath::Clamp(GaugeFillCurve->GetFloatValue(Time), 0.0f, 1.0f) : Time;
+    // 전체 아머 표시량을 보간하므로 여러 칸이 줄어도 오른쪽부터 연속해서 잘린다.
+    DisplayedArmor = FMath::Lerp(GaugeStartArmor, GaugeTargetArmor, Alpha);
+    if (Time >= 1.0f) GaugeTransitionElapsed = -1.0f;
+    RefreshGaugeFill();
+}
+
 void UTerArmorInfoWidget::ClearShieldBindings()
 {
     for (FTerArmorShieldVisual& Visual : ShieldVisuals)
@@ -280,46 +359,6 @@ void UTerArmorInfoWidget::ClearShieldBindings()
         if (Visual.Model) Visual.Model->RemoveAllFieldValueChangedDelegates(this);
     }
     ShieldVisuals.Reset();
-}
-
-void UTerArmorInfoWidget::RebuildShieldImages()
-{
-    ClearShieldBindings();
-    if (!ShieldEntries || !ViewModel) return;
-    TArray<UTerArmorShieldViewModel*> Models;
-    Models.Reserve(ViewModel->Shields.Num());
-    for (UTerArmorShieldViewModel* Model : ViewModel->Shields)
-    {
-        if (!IsValid(Model)) continue;
-        const FLinearColor& Color = Model->ArmorType == ETerArmorShieldType::SkillShield
-            ? SkillShieldColor : Model->ArmorType == ETerArmorShieldType::HardShield
-            ? HardShieldColor : WeakShieldColor;
-        Model->SetShieldColor(Color);
-        Models.Add(Model);
-    }
-    // 종류·개수는 ViewModel, 아이콘 외형·크기·간격은 BP가 결정한다.
-    RebuildShieldWidgets(ShieldEntries, Models);
-}
-
-void UTerArmorInfoWidget::RebuildShieldWidgets(UDynamicEntryBox* Entries,
-    const TArray<UTerArmorShieldViewModel*>& Shields)
-{
-    if (!Entries) return;
-    Entries->Reset();
-    for (UTerArmorShieldViewModel* Shield : Shields)
-    {
-        if (!IsValid(Shield)) continue;
-        UUserWidget* Entry = Entries->CreateEntry();
-        if (!Entry) continue;
-        UImage* Image = Cast<UImage>(Entry->GetWidgetFromName(TEXT("ShieldImage")));
-        if (!ensureMsgf(Image, TEXT("Shield entry '%s' requires an Image named ShieldImage."),
-            *GetNameSafe(Entry->GetClass())))
-        {
-            Entries->RemoveEntry(Entry);
-            continue;
-        }
-        BindShieldImage(Shield, Image);
-    }
 }
 
 void UTerArmorInfoWidget::BindShieldImage(UTerArmorShieldViewModel* Model, UImage* Image)

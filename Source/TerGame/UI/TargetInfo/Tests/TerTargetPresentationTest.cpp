@@ -295,12 +295,41 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
         MarkerView->CornerScan.CornerLength, HUD->CornerScan.CornerLength);
     MarkerView->ScreenBounds = HUD->ScreenBounds;
     TestEqual(TEXT("Clockwise perimeter reaches upper-right corner"),
-        MarkerView->GetMarkerPerimeterPoint(300.0), FVector2D(400.0, 300.0));
+        MarkerView->GetMarkerPerimeterPoint(300.0, MarkerView->ScreenBounds), FVector2D(400.0, 300.0));
     TestEqual(TEXT("Clockwise perimeter wraps across upper-left corner"),
-        MarkerView->GetMarkerPerimeterPoint(-10.0), FVector2D(100.0, 310.0));
+        MarkerView->GetMarkerPerimeterPoint(-10.0, MarkerView->ScreenBounds), FVector2D(100.0, 310.0));
     MarkerView->ScreenBounds = FBox2D(FVector2D::ZeroVector, FVector2D(200, 100));
     MarkerView->BackgroundPadding = FMargin(10, 20, 30, 40);
     MarkerView->MarkerExpansion = 1.0f;
+    MarkerView->CornerPadding = FMargin(10, 20, 30, 40);
+    const FBox2D CornerBounds = MarkerView->GetCornerBounds(2.0f);
+    TestEqual(TEXT("Corner padding expands left/top with DPI"), CornerBounds.Min, FVector2D(-5, -10));
+    TestEqual(TEXT("Corner padding expands right/bottom independently"), CornerBounds.Max, FVector2D(215, 120));
+    TestEqual(TEXT("Corner padding preserves underlying render bounds"),
+        MarkerView->ScreenBounds.Max, FVector2D(200, 100));
+    MarkerView->MarkerExpansion = 0.0f;
+    TestEqual(TEXT("Corner padding disappears at the end of convergence"),
+        MarkerView->GetCornerBounds(2.0f).Min, MarkerView->ScreenBounds.Min);
+    MarkerView->MarkerExpansion = 1.0f;
+    MarkerView->CornerPadding = FMargin(-1000);
+    TestFalse(TEXT("Excessive inward padding does not produce inverted corners"),
+        MarkerView->GetCornerBounds(1.0f).bIsValid);
+    MarkerView->CornerPadding = FMargin(0);
+    MarkerView->CornerInsetRatio = FMargin(0.1f);
+    TestTrue(TEXT("Ratio padding insets by ten percent of each render axis"),
+        MarkerView->GetCornerBounds(2.0f).Min.Equals(FVector2D(20, 10), 0.001));
+    TestTrue(TEXT("Ratio padding preserves the opposite ten-percent inset"),
+        MarkerView->GetCornerBounds(2.0f).Max.Equals(FVector2D(180, 90), 0.001));
+    TestTrue(TEXT("Ratio padding is independent of DPI"),
+        MarkerView->GetCornerBounds(1.0f).Min.Equals(MarkerView->GetCornerBounds(2.0f).Min));
+    MarkerView->CornerPadding = FMargin(10, 20, 30, 40);
+    TestTrue(TEXT("Pixel and ratio padding combine without changing render bounds"),
+        MarkerView->GetCornerBounds(2.0f).Min.Equals(FVector2D(15, 0), 0.001));
+    MarkerView->CornerPadding = FMargin(0);
+    MarkerView->CornerInsetRatio = FMargin(0.6f);
+    TestFalse(TEXT("Overlapping ratio insets skip inverted corner geometry"),
+        MarkerView->GetCornerBounds(1.0f).bIsValid);
+    MarkerView->CornerInsetRatio = FMargin(0);
     FBox2D BackgroundBounds = MarkerView->GetBackgroundBounds(2.0f);
     TestEqual(TEXT("Background padding applies left/top pixels with DPI"),
         BackgroundBounds.Min, FVector2D(5, 10));

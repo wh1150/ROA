@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/HitResult.h"
+#include "GameplayTagContainer.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 
 class UAbilitySystemComponent;
@@ -16,6 +17,8 @@ struct TERGAME_API FTerCombatHitDispatchParams
 	FName HitId = NAME_None;
 	FVector AttackDirection = FVector::ZeroVector;
 	bool bCanBeGuarded = false;
+	/** Unspecified = Light; explicit Reaction.None suppresses only the Poise reaction. */
+	FGameplayTag ReactionStage;
 	bool bArmorOnly = false;
 	TSharedPtr<FTerCombatSwingTargetState> SwingTargetState;
 	float FixedDamage = 0.0f;

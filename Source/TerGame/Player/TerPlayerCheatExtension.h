@@ -6,7 +6,7 @@
 #include "TerPlayerCheatExtension.generated.h"
 
 class UTerPlayerCombatComponent;
-enum class ETerCombatReaction : uint8;
+struct FTerCombatReactionResult;
 
 /** Development-only commands for the owning controller's current player pawn. */
 UCLASS()
@@ -41,5 +41,5 @@ public:
 
 private:
 	UTerPlayerCombatComponent* GetPlayerCombat() const;
-	void RequestReaction(ETerCombatReaction Reaction, float DirectionDegrees);
+	void RequestReaction(const FTerCombatReactionResult& Result, float DirectionDegrees);
 };

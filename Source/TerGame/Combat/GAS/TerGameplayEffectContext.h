@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GameplayEffectTypes.h"
+#include "Combat/Data/TerCombatReactionTypes.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerGameplayEffectContext.generated.h"
 
@@ -20,11 +21,17 @@ struct TERGAME_API FTerCombatHitData
 
 	void SetCanBeGuarded(const bool bInCanBeGuarded) { bCanBeGuarded = bInCanBeGuarded; }
 	bool CanBeGuarded() const { return bCanBeGuarded; }
+
+	void SetReactionStage(FGameplayTag InStage) { ReactionStage = TerCombatReactionStages::NormalizeAttackStage(InStage); }
+	FGameplayTag GetReactionStage() const { return TerCombatReactionStages::NormalizeAttackStage(ReactionStage); }
 	
 	UPROPERTY()
 	ETerAttackType AttackType = ETerAttackType::Weak;
 
 private:
+	UPROPERTY()
+	FGameplayTag ReactionStage;
+
 	UPROPERTY()
 	FName HitId = NAME_None;
 

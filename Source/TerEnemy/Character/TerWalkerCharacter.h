@@ -5,6 +5,7 @@
 #include "AbilitySystemInterface.h"
 #include "ModularCharacter.h"
 #include "Combat/Damage/TerDamageable.h"
+#include "Combat/Component/TerCombatComponent.h"
 #include "Player/Component/TerLockOnTarget.h"
 #include "UI/TargetInfo/TerTargetInfoProvider.h"
 #include "TerWalkerCharacter.generated.h"
@@ -110,9 +111,15 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
 	TObjectPtr<UTerEnemyCombatComponent> CombatComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
+	TObjectPtr<UTerPoiseComponent> PoiseComponent;
 	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat", meta=(ClampMin="1"))
 	float InitialHealth = 1000.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat", meta=(ClampMin="1"))
+	float InitialPoise = 1.0f;
 	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat")
 	FDataTableRowHandle BalanceRow;
@@ -168,10 +175,10 @@ private:
 	float DodgeDistance = 200.f;
 	
 	UFUNCTION()
-	void HandleCombatReaction(ETerCombatReaction Reaction, FVector AttackDirection);
+	void HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection);
 
 	UFUNCTION()
-	void HandleCombatReactionFinished(ETerCombatReaction Reaction);
+	void HandleCombatReactionFinished(FTerCombatReactionResult Result);
 	
 	void InitAbilitySystemComponent();
 	

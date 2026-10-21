@@ -64,6 +64,14 @@ public:
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Armor|Data")
     float Ratio = 0.0f;
 
+    // --- 한 칸이 나타내는 아머 수치. 최소 1이며 BP에서 SetArmorPerCell로 변경한다.
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Armor|Gauge")
+    float ArmorPerCell = 100.0f;
+
+    // --- 최대 아머 기준 칸 수. 피해를 받아도 빈 칸의 자리와 전체 게이지 길이는 유지한다.
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Armor|Gauge")
+    int32 GaugeCellCount = 0;
+
     // True when the gauge reaches zero.
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Armor|Shield")
     bool bDepleted = false;
@@ -74,6 +82,14 @@ public:
         const FBossArmorEntryState& State);
     // Refresh gauge fields and depletion state.
     void SetArmorData(const FBossArmorEntryState& State);
+
+    // --- 표시 단위만 변경하며 실제 게임플레이 아머 수치는 수정하지 않는다.
+    UFUNCTION(BlueprintCallable, Category = "Armor|Gauge")
+    void SetArmorPerCell(float Value);
+
+    // --- 왼쪽부터 0 기반 인덱스. 반환값 0~1을 아이콘 MID의 FillRatio에 전달한다.
+    UFUNCTION(BlueprintPure, Category = "Armor|Gauge")
+    float GetGaugeCellFillRatio(int32 CellIndex) const;
     // Deprecated widget compatibility; the icon list stays empty.
     void AdvanceDissolve(float DeltaTime, float Duration);
 

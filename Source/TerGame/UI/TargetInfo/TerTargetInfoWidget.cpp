@@ -110,12 +110,15 @@ void UTerTargetInfoWidget::UpdateCornerScanMarker(const FGeometry& Geometry)
     if (!CornerScanMarker) return;
     FLinearColor Color = MarkerColor;
     if (MarkerMID) MarkerMID->GetVectorParameterValue(FMaterialParameterInfo(TEXT("MarkerColor")), Color);
+    const UTerArmorInfoWidget* Armor = Cast<UTerArmorInfoWidget>(this);
     CornerScanMarker->SetMarkerState(Geometry, ScreenBounds, CornerScan, ScanElapsed,
         GetScanEraseStartTime(), GetScanInnerExpandDuration(), MarkerExpansion,
         GetLineThickness(), Color, bTargetInfoEnabled && ScreenBounds.bIsValid
         && ArmorDockPhase == EArmorDockPhase::Leader
         && MarkerPhase != ETerTargetMarkerPhase::None
-        && MarkerPhase != ETerTargetMarkerPhase::Settled, BackgroundPadding);
+        && MarkerPhase != ETerTargetMarkerPhase::Settled, BackgroundPadding,
+        Armor ? Armor->CornerLinePadding : FMargin(0.0f),
+        Armor ? Armor->CornerLineInsetRatio : FMargin(0.0f));
 }
 
 void UTerTargetInfoWidget::NativeConstruct()

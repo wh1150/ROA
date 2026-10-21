@@ -50,7 +50,7 @@ void UTerAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCo
 #if !UE_BUILD_SHIPPING
 		if (Component)
 		{
-			Component->StartTrace(TraceData, this, BaseOffset, TipOffset);
+			Component->StartTrace(TraceData, this, BaseOffset, TipOffset, DamageMultiplier, PoiseMultiplier, ReactionStageOverride);
 		}
 #endif
 		return;
@@ -65,7 +65,7 @@ void UTerAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCo
 		}
 		if (Component->IsTracing())
 		{
-			Component->StartTrace(TraceData, this, BaseOffset, TipOffset, DamageMultiplier, PoiseMultiplier);
+			Component->StartTrace(TraceData, this, BaseOffset, TipOffset, DamageMultiplier, PoiseMultiplier, ReactionStageOverride);
 			return;
 		}
 		UMeshComponent* PreviewWeapon = nullptr;
@@ -87,7 +87,7 @@ void UTerAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCo
 #endif
 	if (Component)
 	{
-		Component->StartTrace(TraceData, this, BaseOffset, TipOffset, DamageMultiplier, PoiseMultiplier);
+		Component->StartTrace(TraceData, this, BaseOffset, TipOffset, DamageMultiplier, PoiseMultiplier, ReactionStageOverride);
 	}
 }
 

@@ -1,4 +1,6 @@
 #include "TerBossBalanceDataParser.h"
+#include "Combat/Data/TerCombatReactionTypes.h"
+#include "Combat/TerCombatGameplayTags.h"
 
 #include "Boss/Data/TerBossBalanceData.h"
 #include "Boss/TerBossPatternData.h"
@@ -11,7 +13,7 @@
 #include "UObject/UnrealType.h"
 #include <type_traits>
 
-namespace
+namespace TerBossBalanceDataParserPrivate
 {
 	// 숫자/정수/bool/Gameplay Tag를 검증한다. SheetOptional로 지정한 신규 열만 생략 가능하다.
 	template<typename TRow>
@@ -56,7 +58,11 @@ namespace
 				// 태그의 None은 빈 셀이 아니라 명시적인 제거 값이다.
 				const bool bClearTag = Column == TEXT("CategoryTag") && RawCell
 					&& RawCell->TrimStartAndEnd().Equals(TEXT("None"), ESearchCase::IgnoreCase);
-				const FString Cell = bClearTag ? TEXT("None") : Reader.GetRequiredString(Column);
+				const bool bDefaultReactionStage = Column == TEXT("ReactionStage") && RawCell && RawCell->TrimStartAndEnd().IsEmpty();
+				const bool bNoneReactionStage = Column == TEXT("ReactionStage") && RawCell
+					&& RawCell->TrimStartAndEnd().Equals(TEXT("None"), ESearchCase::IgnoreCase);
+				const FString Cell = bNoneReactionStage ? TerCombatGameplayTags::Reaction_None.GetTag().ToString()
+					: (bDefaultReactionStage ? FString() : (bClearTag ? TEXT("None") : Reader.GetRequiredString(Column)));
 				void* Address = Property->ContainerPtrToValuePtr<void>(&Row);
 				double Value = 0.0;
 				bool bValid = false;
@@ -65,6 +71,10 @@ namespace
 					const FName TagName(*Cell);
 					const FGameplayTag Tag = TagName.IsNone() ? FGameplayTag() : FGameplayTag::RequestGameplayTag(TagName, false);
 					bValid = TagName.IsNone() || Tag.IsValid();
+					if (Column == TEXT("ReactionStage") && Tag.IsValid())
+					{
+						bValid = TerCombatReactionStages::FindDefinition(Tag) != nullptr;
+					}
 					*static_cast<FGameplayTag*>(Address) = Tag;
 					if (!bValid)
 					{
@@ -119,7 +129,7 @@ bool UBossBalanceDataParser::OnParseComplete(FString& OutError)
 	using namespace SheetDataTableUtils;
 	if (!ValidateTargetTable(TEXT("BossBalance"), TargetTable, FBossBalanceTableRow::StaticStruct(), OutError)) { return false; }
 	TMap<FName, FBossBalanceTableRow> Rows;
-	if (!ParseRows(GetHeaders(), ParsedRows, Rows, OutError)) { return false; }
+	if (!TerBossBalanceDataParserPrivate::ParseRows(GetHeaders(), ParsedRows, Rows, OutError)) { return false; }
 	// 모든 행 검증이 성공한 뒤에만 수정한다. 에디터 Undo로 되돌릴 수 있다.
 	const FScopedTransaction Transaction(NSLOCTEXT("Ter", "ImportBossBalance", "Import Boss Balance"));
 	FScopedDataTableEditNotification TableEdit(TargetTable);
@@ -140,17 +150,18 @@ bool UBossPatternBalanceDataParser::OnParseComplete(FString& OutError)
 	}
 	if (!ValidateTargetTable(TEXT("BossPatternBalance"), TargetTable, FBossPatternBalanceTableRow::StaticStruct(), OutError)) { return false; }
 	TMap<FName, FBossPatternBalanceTableRow> Rows;
-	if (!ParseRows(GetHeaders(), ParsedRows, Rows, OutError)) { return false; }
+	if (!TerBossBalanceDataParserPrivate::ParseRows(GetHeaders(), ParsedRows, Rows, OutError)) { return false; }
 	TSet<FName> PatternIDs;
 	const bool bImportTrackingSpeed = GetHeaders().Contains(TEXT("TrackingTurnSpeed"));
 	const bool bImportTrackingAngle = GetHeaders().Contains(TEXT("TrackingMaxAngle"));
 	const bool bImportChasingSpeed = GetHeaders().Contains(TEXT("ChasingSpeed"));
 	const bool bImportChasingStop = GetHeaders().Contains(TEXT("ChasingStopDistance"));
 	const bool bImportChasingMax = GetHeaders().Contains(TEXT("ChasingMaxDistance"));
+	const bool bImportChasingRootScale = GetHeaders().Contains(TEXT("ChasingMaxRootScale"));
 	const bool bImportEveryWindow = GetHeaders().Contains(TEXT("WindupApproachEveryWindow"));
 	const bool bImportHyperArmor = GetHeaders().Contains(TEXT("HyperArmorMultiplier"));
 	const bool bImportAbility = bImportTrackingSpeed || bImportTrackingAngle || bImportChasingSpeed || bImportChasingStop || bImportChasingMax
-		|| bImportEveryWindow || bImportHyperArmor;
+		|| bImportChasingRootScale || bImportEveryWindow || bImportHyperArmor;
 	for (const UBossPatternData* Pattern : TargetPatterns)
 	{
 		if (!IsValid(Pattern) || Pattern->GetPackage() == GetTransientPackage()
@@ -200,6 +211,7 @@ bool UBossPatternBalanceDataParser::OnParseComplete(FString& OutError)
 		Asset->CooldownTime = Row.CooldownTime;
 		Asset->Damage = Row.Damage;
 		Asset->PoiseDamage = Row.PoiseDamage;
+		if (GetHeaders().Contains(TEXT("ReactionStage"))) { Asset->ReactionStage = Row.ReactionStage; }
 		if (GetHeaders().Contains(TEXT("StartFacingTolerance"))) { Asset->StartFacingTolerance = Row.StartFacingTolerance; }
 		if (GetHeaders().Contains(TEXT("CategoryTag"))) { Asset->CategoryTag = Row.CategoryTag; }
 		Asset->PostEditChange();
@@ -215,6 +227,7 @@ bool UBossPatternBalanceDataParser::OnParseComplete(FString& OutError)
 			if (bImportChasingSpeed) { Ability->WindupApproachSpeed = Row.ChasingSpeed; }
 			if (bImportChasingStop) { Ability->WindupApproachStopDistance = Row.ChasingStopDistance; }
 			if (bImportChasingMax) { Ability->WindupApproachMaxDistance = Row.ChasingMaxDistance; }
+			if (bImportChasingRootScale) { Ability->WindupApproachMaxRootScale = Row.ChasingMaxRootScale; }
 			if (bImportEveryWindow) { Ability->bWindupApproachEveryWindow = Row.WindupApproachEveryWindow; }
 			if (bImportHyperArmor) { Ability->PatternHyperArmorMultiplier = Row.HyperArmorMultiplier; }
 			Ability->PostEditChange();

@@ -28,7 +28,7 @@ bool UTerGameplayAbility_Jump::CanActivateAbility(const FGameplayAbilitySpecHand
 	}
 	const ACharacter* Character = Cast<ACharacter>(ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr);
 	const UTerCombatComponent* Combat = Character ? Character->FindComponentByClass<UTerCombatComponent>() : nullptr;
-	if (Combat && Combat->GetActiveReaction() == ETerCombatReaction::PoiseBrokenLarge)
+	if (Combat && Combat->DoesReactionBlockJump())
 	{
 		return false;
 	}

@@ -7,7 +7,7 @@
 class UGameplayAbility;
 class UAbilityTask_PlayMontageAndWait;
 class UAnimMontage;
-class UTerAttackMotionData;
+class UTerChargeMotionData;
 class UNiagaraSystem;
 
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
@@ -47,7 +47,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Charge|Feedback")
 	TObjectPtr<UNiagaraSystem> ChargeCompleteEffect = nullptr;
 
-	void PlayChargeMotion(UGameplayAbility* Ability, const UTerAttackMotionData* AttackData);
+	void PlayChargeMotion(UGameplayAbility* Ability, const UTerChargeMotionData* MotionData);
 	void StopChargeMotion();
 
 	bool BeginChargeInput();
@@ -78,7 +78,7 @@ private:
 	TObjectPtr<UAbilityTask_PlayMontageAndWait> ChargeMontageTask;
 
 	TWeakObjectPtr<UGameplayAbility> ChargeAbility;
-	TWeakObjectPtr<const UTerAttackMotionData> ChargeMotionData;
+	TWeakObjectPtr<const UTerChargeMotionData> ChargeMotionData;
 
 	FTimerHandle ChargeWindowTimer;
 	TArray<ETerAttackInput> ChargeAttackHistory;

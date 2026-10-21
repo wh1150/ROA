@@ -12,7 +12,7 @@
 #include "GameFramework/Pawn.h"
 #include "NiagaraFunctionLibrary.h"
 #include "Player/TerPlayerTags.h"
-#include "Player/Combat/Data/TerAttackMotionData.h"
+#include "Player/Combat/Data/TerChargeMotionData.h"
 #include "Player/TerPlayerUIMessages.h"
 #include "TimerManager.h"
 
@@ -238,11 +238,11 @@ void UTerChargeComboComponent::OnChargeWindowExpired()
 	ResetCombo();
 }
 
-void UTerChargeComboComponent::PlayChargeMotion(UGameplayAbility* Ability, const UTerAttackMotionData* AttackData)
+void UTerChargeComboComponent::PlayChargeMotion(UGameplayAbility* Ability, const UTerChargeMotionData* MotionData)
 {
 	ChargeAbility = Ability;
-	ChargeMotionData = AttackData;
-	PlayChargeMontage(AttackData ? AttackData->ChargeStartMontage.Get() : nullptr, false);
+	ChargeMotionData = MotionData;
+	PlayChargeMontage(MotionData ? MotionData->StartMotion.Get() : nullptr, false);
 }
 
 void UTerChargeComboComponent::StopChargeMotion()
@@ -308,8 +308,8 @@ void UTerChargeComboComponent::OnChargeStartCompleted()
 	const UGameplayAbility* Ability = ChargeAbility.Get();
 	if (Ability && Ability->IsActive() && GetActionState() == TerPlayerTags::State_Action_Charge)
 	{
-		const UTerAttackMotionData* AttackData = ChargeMotionData.Get();
-		PlayChargeMontage(AttackData ? AttackData->ChargeLoopMontage.Get() : nullptr, true);
+		const UTerChargeMotionData* MotionData = ChargeMotionData.Get();
+		PlayChargeMontage(MotionData ? MotionData->LoopMotion.Get() : nullptr, true);
 	}
 }
 

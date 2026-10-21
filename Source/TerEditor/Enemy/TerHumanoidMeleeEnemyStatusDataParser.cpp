@@ -3,6 +3,8 @@
 #include "ScopedTransaction.h"
 #include "Parser/SheetValidation.h"
 #include "Data/TerEnemyStatusTableRow.h"
+#include "Combat/Data/TerCombatReactionTypes.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Parser/SheetDataTableUtils.h"
 #include "UObject/UnrealType.h"
 #include <type_traits>
@@ -49,15 +51,25 @@ namespace TerEnemyStatusParserPrivate
 				const FString Column = Property->GetName();
 				if (Property->HasMetaData(TEXT("SheetOptional")) && !Headers.Contains(Column)) { continue; }
 				const FString* RawCell = Rows[Index].Find(Column);
-				// 태그의 None은 빈 셀이 아니라 명시적인 제거 값이다.
-				const bool bClearTag = Column == TEXT("CategoryTag") && RawCell
-					&& RawCell->TrimStartAndEnd().Equals(TEXT("None"), ESearchCase::IgnoreCase);
-				const FString Cell = bClearTag ? TEXT("None") : Reader.GetRequiredString(Column);
+				const bool bReactionStage = Column == TEXT("WeakReactionStage") || Column == TEXT("StrongReactionStage");
+				const FString TrimmedCell = RawCell ? RawCell->TrimStartAndEnd() : FString();
+				// Missing optional columns keep row defaults; empty optional cells use the same defaults.
+				if (Column == TEXT("MaxPoise") && TrimmedCell.IsEmpty()) { continue; }
+				const bool bNoneReactionStage = bReactionStage && TrimmedCell.Equals(TEXT("None"), ESearchCase::IgnoreCase);
+				const FString Cell = bNoneReactionStage ? TerCombatGameplayTags::Reaction_None.GetTag().ToString()
+					: (bReactionStage ? TrimmedCell : Reader.GetRequiredString(Column));
 				void* Address = Property->ContainerPtrToValuePtr<void>(&Row);
 				double Value = 0.0;
 				bool bValid = false;
 		
-				if (FFloatProperty* Float = CastField<FFloatProperty>(Property))
+				if (FStructProperty* Struct = CastField<FStructProperty>(Property); Struct && Struct->Struct == FGameplayTag::StaticStruct())
+				{
+					const FName TagName(*Cell);
+					const FGameplayTag Tag = TagName.IsNone() ? FGameplayTag() : FGameplayTag::RequestGameplayTag(TagName, false);
+					bValid = TagName.IsNone() || (Tag.IsValid() && TerCombatReactionStages::FindDefinition(Tag) != nullptr);
+					*static_cast<FGameplayTag*>(Address) = Tag;
+				}
+				else if (FFloatProperty* Float = CastField<FFloatProperty>(Property))
 				{
 					float Number = 0.0f;
 					bValid = Cell.IsNumeric() && LexTryParseString(Number, *Cell) && FMath::IsFinite(Number);

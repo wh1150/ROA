@@ -74,7 +74,7 @@ bool UTerAttackTraceComponent::GetBladePositions(FVector& Base, FVector& Tip) co
 
 bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAnimNotifyState* Source,
 	const FVector& InBaseOffset, const FVector& InTipOffset,
-	const float InDamageMultiplier, const float InPoiseMultiplier)
+	const float InDamageMultiplier, const float InPoiseMultiplier, const FGameplayTag InReactionStageOverride)
 {
 	if (!InTraceData || InTraceData->BaseSocket.IsNone() || InTraceData->TipSocket.IsNone() ||
 		InTraceData->BaseSocket == InTraceData->TipSocket || InTraceData->SampleCount < 2 ||
@@ -126,6 +126,7 @@ bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAni
 	}
 	HitComponents.Reset();
 	ActiveSource = Source;
+	ActiveReactionStageOverride = InReactionStageOverride;
 	DamageMultiplier = FMath::IsFinite(InDamageMultiplier) ? FMath::Max(0.0f, InDamageMultiplier) : 1.0f;
 	if (UTerPoiseComponent* Poise = GetOwner()->FindComponentByClass<UTerPoiseComponent>())
 	{
@@ -221,6 +222,7 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 	DrawTraceDebug(Base, Tip, CurrentPointsBuffer);
 	Swap(PreviousPoints, CurrentPointsBuffer);
 	const uint32 CurrentRevision = TraceRevision;
+	const FGameplayTag ReactionStageOverride = ActiveReactionStageOverride;
 	for (const TPair<FHitResult, bool>& Contact : NewHits)
 	{
 		const FHitResult& Hit = Contact.Key;
@@ -238,7 +240,7 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 			}
 #endif
 #endif
-			OnArmorTraceHit.Broadcast(Hit);
+			OnArmorTraceHit.Broadcast(Hit, ReactionStageOverride);
 			if (TraceRevision != CurrentRevision)
 			{
 				break;
@@ -258,7 +260,7 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 		}
 #endif
 #endif
-		OnTraceHit.Broadcast(Hit);
+		OnTraceHit.Broadcast(Hit, ReactionStageOverride);
 		if (TraceRevision != CurrentRevision)
 		{
 			break;
@@ -363,6 +365,7 @@ void UTerAttackTraceComponent::ResetTrace()
 	ActivePoise.Reset();
 	PoiseHandle = FTerHyperArmorHandle();
 	DamageMultiplier = 1.0f;
+	ActiveReactionStageOverride = FGameplayTag();
 	bTracing = false;
 	ActiveSource = nullptr;
 	TraceData = nullptr;

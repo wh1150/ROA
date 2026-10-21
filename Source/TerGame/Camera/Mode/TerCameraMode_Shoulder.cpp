@@ -11,6 +11,10 @@ FTerShoulderCameraProfile FTerShoulderCameraProfile::Lerp(const FTerShoulderCame
 	Result.PivotHeightOffset = FMath::Lerp(A.PivotHeightOffset, B.PivotHeightOffset, Alpha);
 	Result.FieldOfView = FMath::Lerp(A.FieldOfView, B.FieldOfView, Alpha);
 	Result.LocationLagSpeed = FMath::Lerp(A.LocationLagSpeed, B.LocationLagSpeed, Alpha);
+	// Blend effective speeds so the inheritance sentinel never becomes a transition speed.
+	const float VerticalSpeedA = A.VerticalLocationLagSpeed < 0.0f ? A.LocationLagSpeed : A.VerticalLocationLagSpeed;
+	const float VerticalSpeedB = B.VerticalLocationLagSpeed < 0.0f ? B.LocationLagSpeed : B.VerticalLocationLagSpeed;
+	Result.VerticalLocationLagSpeed = FMath::Lerp(VerticalSpeedA, VerticalSpeedB, Alpha);
 	return Result;
 }
 
@@ -85,13 +89,21 @@ FVector UTerCameraMode_Shoulder::GetLaggedPivotLocation(float DeltaTime)
 {
 	const FVector PivotLocation = GetPivotLocation();
 
-	if (bResetInterpolation || CurrentProfile.LocationLagSpeed <= 0.0f)
+	if (bResetInterpolation)
 	{
 		LaggedPivotLocation = PivotLocation;
 	}
 	else
 	{
-		LaggedPivotLocation = FMath::VInterpTo(LaggedPivotLocation, PivotLocation, DeltaTime, CurrentProfile.LocationLagSpeed);
+		const float VerticalSpeed = CurrentProfile.VerticalLocationLagSpeed < 0.0f
+			? CurrentProfile.LocationLagSpeed : CurrentProfile.VerticalLocationLagSpeed;
+		const FVector HorizontalTarget(PivotLocation.X, PivotLocation.Y, LaggedPivotLocation.Z);
+		LaggedPivotLocation = CurrentProfile.LocationLagSpeed <= 0.0f
+			? HorizontalTarget
+			: FMath::VInterpTo(LaggedPivotLocation, HorizontalTarget, DeltaTime, CurrentProfile.LocationLagSpeed);
+		LaggedPivotLocation.Z = VerticalSpeed <= 0.0f
+			? PivotLocation.Z
+			: FMath::FInterpTo(LaggedPivotLocation.Z, PivotLocation.Z, DeltaTime, VerticalSpeed);
 	}
 
 	return LaggedPivotLocation;

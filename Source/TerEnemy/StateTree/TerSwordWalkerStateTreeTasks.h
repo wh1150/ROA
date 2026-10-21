@@ -137,6 +137,7 @@ struct TERENEMY_API FSwordWalkerHitReactingTask : public FStateTreeTaskCommonBas
 	using FInstanceDataType = FTaskInstanceData;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, float DeltaTime) const override;
 };
 
 USTRUCT(meta=(DisplayName="Sword Walker Sheathe"))

@@ -68,9 +68,9 @@ private:
 	UFUNCTION()
 	void OnRep_GroggyGlowSuppressed();
 	UFUNCTION()
-	void HandleGlowReaction(ETerCombatReaction Reaction, FVector AttackDirection);
+	void HandleGlowReaction(FTerCombatReactionResult Result, FVector AttackDirection);
 	UFUNCTION()
-	void HandleGlowReactionFinished(ETerCombatReaction Reaction);
+	void HandleGlowReactionFinished(FTerCombatReactionResult Result);
 	UFUNCTION()
 	void HandleGlowMontageSection(UAnimMontage* Montage, FName SectionName, bool bLooped);
 	void SetGroggyGlowSuppressed(bool bSuppressed);
