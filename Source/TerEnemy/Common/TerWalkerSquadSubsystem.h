@@ -4,6 +4,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "TerWalkerSquadSubsystem.generated.h"
 
+class ATerCharacter;
 class ATerWalkerCharacter;
 
 USTRUCT()
@@ -24,7 +25,7 @@ public:
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	
 	void InitSquad();
-	void ReportPlayerDetected(ATerWalkerCharacter* Reporter, ACharacter* Player);
+	void ReportPlayerDetected(ATerWalkerCharacter* Reporter, ATerCharacter* Player);
 	
 	UPROPERTY()
 	TArray<FEnemySqaud> Squads;
