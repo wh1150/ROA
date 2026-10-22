@@ -17,6 +17,7 @@ class TERGAME_API UTerPlayerAttributeSet : public UTerCharacterAttributeSet
 
 public:
 	UTerPlayerAttributeSet();
+	virtual void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& NewValue) const override;
 	virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
 	virtual void PostAttributeChange(const FGameplayAttribute& Attribute, float OldValue, float NewValue) override;
 	virtual void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
@@ -37,7 +38,35 @@ public:
 	FGameplayAttributeData MaxRegenerativeArmor;
 	TER_PLAYER_ATTRIBUTE_ACCESSORS(MaxRegenerativeArmor)
 
+	/** Added to the movement profile maximum; fractional charges are rounded down by the reader. */
+	UPROPERTY(BlueprintReadOnly, Category="Player|Dash")
+	FGameplayAttributeData DashMaxChargesBonus;
+	TER_PLAYER_ATTRIBUTE_ACCESSORS(DashMaxChargesBonus)
+
+	UPROPERTY(BlueprintReadOnly, Category="Player|Dash")
+	FGameplayAttributeData DashDistanceMultiplier;
+	TER_PLAYER_ATTRIBUTE_ACCESSORS(DashDistanceMultiplier)
+
+	/** Seconds added to the authored guard window at window creation. */
+	UPROPERTY(BlueprintReadOnly, Category="Player|Guard")
+	FGameplayAttributeData PerfectGuardDurationBonus;
+	TER_PLAYER_ATTRIBUTE_ACCESSORS(PerfectGuardDurationBonus)
+
+	/** Fractional damage bonuses: 0.2 adds 20 percent to pre-defense damage. */
+	UPROPERTY(BlueprintReadOnly, Category="Player|Damage")
+	FGameplayAttributeData NormalTargetDamageBonus;
+	TER_PLAYER_ATTRIBUTE_ACCESSORS(NormalTargetDamageBonus)
+
+	UPROPERTY(BlueprintReadOnly, Category="Player|Damage")
+	FGameplayAttributeData EliteTargetDamageBonus;
+	TER_PLAYER_ATTRIBUTE_ACCESSORS(EliteTargetDamageBonus)
+
+	UPROPERTY(BlueprintReadOnly, Category="Player|Damage")
+	FGameplayAttributeData BossTargetDamageBonus;
+	TER_PLAYER_ATTRIBUTE_ACCESSORS(BossTargetDamageBonus)
+
 private:
+	void ClampGearAttribute(const FGameplayAttribute& Attribute, float& NewValue) const;
 	void ClampRegenerativeArmor();
 };
 
