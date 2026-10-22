@@ -3,7 +3,7 @@
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Character/TerCharacter.h"
 #include "Character/TerPresentationMesh.h"
-#include "Companion/TerSuget.h"
+#include "Suget/TerSuget.h"
 #include "Components/Button.h"
 #include "Components/Image.h"
 #include "Components/MeshComponent.h"

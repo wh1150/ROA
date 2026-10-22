@@ -105,3 +105,24 @@
 - 실제 장착 데이터 연결, 패키징 실행, 창/DPI 변경 중 도킹 위치 추종은 미검증이다.
 - `Saved/Screenshots/WindowsEditor/ScreenShot00053.png`: 무기 III 선택 화면에서
   공용 인디케이터 하나, I~IV 목록 및 추가칸, 확대된 선택 아이콘, 리드라인/코너 숨김을 시각 확인했다.
+
+## 2026-10-22 — 원격 인벤토리 통합과 develop 리베이스
+
+- 사용자 승인: 원격 feat/Inventory-ui의 장비/아이템/ViewModel 변경도 포함하여 origin/develop 위로 리베이스.
+- 기준 develop: `2fcb4156`. 17개 로컬/원격 기능 커밋 적용 완료.
+- 전투 충돌: develop의 고정 약/강/버스트 프리셋, 카타나 가드, 차지/후속 공격을 유지.
+  장비 슬롯 식별만 FTerEquipmentSlot/GameplayTag로 통합했다.
+- 저장 시스템의 에셋 수집/상주 검증과 원격의 소모품 런타임 상태/마이그레이션을 모두 보존했다.
+- M_TileBlock은 develop의 아머 게이지 버전을 보존했다. 이동된 스겟 바이저의 옛 경로는 복원하지 않았다.
+- 사용자 승인: 두 무기 ItemDefinition과 HUDTest는 develop 에셋 유지 후 필요한 설정만 이식.
+  두 무기의 Equippable.SlotType에 Katana/GreatSword 태그를 설정했고, PS_Character의
+  DefaultRechargeableItemDefinition에 DA_Elixir만 이식했다. 기존 프레젠테이션 설정은 보존했다.
+- HUDTest는 이미 B_HUDTestExperience, BP_MainGameMode_1, PC_Character를 사용하고 있었다.
+  PauseMenu → Extension → InventoryScreen 진입이 정상이라 맵 변경 없이 develop 버전을 유지했다.
+- 링크 WeaponSlot을 FTerEquipmentSlot으로 통합하고 이동된 Suget/TerSuget.h 경로를 사용한다.
+- 통합 빌드 성공: Saved/Logs/InventoryRebase-build.log (Win64 Development, 29.81초).
+- BP 다섯 개 컴파일 UpToDate/오류 0. PIE 인벤토리 회귀 검증 10항목 모두 재통과.
+- AttackMotionPresetIsolation, BurstWeaponHitValues, ChargeSettingsIsolation 자동화 테스트 각각 성공.
+- 실제 PIE에서 두 무기 슬롯의 ItemInstance 장착, DA_Elixir 1개 지급을 확인했다.
+- 기존 InventoryScreen의 CommonUI action 미지정 로그는 남아 있다. 메뉴 진입/Back 검증은 통과했으며
+  요청 범위 밖 입력 에셋 설정은 변경하지 않았다. 패키징 실행은 이번 통합에서 검증하지 않았다.

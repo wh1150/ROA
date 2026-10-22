@@ -117,3 +117,7 @@ Designer의 `ModuleSocketListBounds / SocketListOverlay` 안에 소켓 목록과
 
 `OnModuleSocketSelected`는 UI 선택 이벤트다. 실제 장착 요청이나 게임 데이터 변경은 아직 연결하지 않았다.
 배치/표시/보간 setter는 모두 BP 그래프에 있으며, 런타임 C++은 위젯 계층을 재구성하지 않는다.
+
+develop 통합 후 `Weapon Slot`은 슬롯 타입 태그와 인덱스를 가진 구조체다. 기본은
+`Ter.Equipment.Slot.Weapon.Katana / 0`이다. HUDTest는 develop 맵을 유지하며 기존 Experience의
+메뉴 Extension 경로로 인벤토리를 연다. 두 테스트 무기의 시각 설정은 develop 값을 유지했다.

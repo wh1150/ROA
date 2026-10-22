@@ -120,3 +120,11 @@ IconAndCornerOffset은 C++에 노출한 설정값일 뿐 C++ 레이아웃 코드
 - Scripts/Editor의 세 Setup/Connect 스크립트는 일회성 에디터 저작 도구다. 런타임에 실행하지 않는다.
   사용자 수정 후 Setup을 다시 실행하면 초기 배열값을 덮어쓸 수 있으므로 재실행하지 않는다.
 - 실제 장착, 모듈 데이터 메시지 라우팅, 카메라 시퀀스 변경은 이번 범위에 포함하지 않는다.
+
+## develop 통합 결정
+
+원격 인벤토리의 장비 슬롯 태그/Item Info·Action/ViewModel 변경을 포함했다. 전투 동작은 사용자
+선택에 따라 develop의 명시적 공격 슬롯/카타나 가드를 유지하고 FTerEquipmentSlot 타입에 맞췄다.
+기존 무기 ItemDefinition은 develop 에셋에 슬롯 태그만 이식했고, HUDTest는 현재 Experience가
+정상적으로 메뉴 Extension을 제공하므로 맵 자체를 변경하지 않았다. 원격의 PS_Character 전체를
+덮지 않고 DefaultRechargeableItemDefinition=DA_Elixir만 이식했다. 상세 검증 결과는 진행도 문서를 따른다.

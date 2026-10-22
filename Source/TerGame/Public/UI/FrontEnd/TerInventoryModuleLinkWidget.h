@@ -61,7 +61,7 @@ public:
     // --- 무기 페이즈에서 추적할 실제 장비 표시 슬롯.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Target",
         meta=(EditCondition="Phase == ETerInventoryModulePhase::Weapon", EditConditionHides))
-    ETerEquipmentSlot WeaponSlot = ETerEquipmentSlot::Katana;
+    FTerEquipmentSlot WeaponSlot = TerEquipmentSlots::Katana;
 
     // --- 시작점의 메시 소켓/본. None은 컴포넌트 위치이며 없는 소켓이면 선만 숨긴다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Target")
