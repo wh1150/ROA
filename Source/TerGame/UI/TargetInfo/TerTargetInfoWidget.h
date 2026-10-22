@@ -915,6 +915,7 @@ private:
     TObjectPtr<UUserWidget> HUDRoot;
 
     friend class UTerArmorInfoWidget;
+    friend class UTerInventoryModuleInfoWidget;
     friend class FTerTargetTextRevealTest;
     friend class FTerTargetPresentationTest;
     friend class FTerLockOnEntryTest;

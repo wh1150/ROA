@@ -4,11 +4,14 @@
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
 #include "ActiveGameplayEffectHandle.h"
 #include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
+#include "Animation/AnimMontage.h"
+#include "Engine/World.h"
 #include "GameplayEffect.h"
 #include "Character/TerCharacter.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "Items/Fragment/TerItemFragment_Consumable.h"
+#include "Items/Fragment/TerItemFragment_Usable.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
 #include "Items/TerItemTags.h"
@@ -16,6 +19,7 @@
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "TerLogChannels.h"
+#include "TimerManager.h"
 
 UTerGameplayAbility_UseItem::UTerGameplayAbility_UseItem()
 {
@@ -24,19 +28,74 @@ UTerGameplayAbility_UseItem::UTerGameplayAbility_UseItem()
 	ActivationOwnedTags.AddTag(TerPlayerTags::State_Action_UseItem);
 
 	FAbilityTriggerData TriggerData;
-	TriggerData.TriggerTag = TerItemTags::Event_Use;
+	TriggerData.TriggerTag = TerItemTags::Action_Use;
 	TriggerData.TriggerSource = EGameplayAbilityTriggerSource::GameplayEvent;
 	AbilityTriggers.Add(TriggerData);
 
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Reacting);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Dead);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_GuardStun);
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_UseItem);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Attack);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_ChargeInput);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Charge);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Dash);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Guard);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Interact);
+}
+
+bool UTerGameplayAbility_UseItem::CanHandleItem(const UTerItemInstance& ItemInstance) const
+{
+	const UTerItemDefinition* Definition = ItemInstance.GetDefinition();
+	return Definition && Definition->FindFragment<UTerItemFragment_Usable>();
+}
+
+bool UTerGameplayAbility_UseItem::ResolveItemUse(const UTerItemInstance& ItemInstance,
+	TArray<FTerResolvedConsumableEffect>& OutEffects, UAnimMontage*& OutMontage, FString& OutError) const
+{
+	const UTerItemDefinition* Definition = ItemInstance.GetDefinition();
+	const UTerItemFragment_Usable* Usable = Definition ? Definition->FindFragment<UTerItemFragment_Usable>() : nullptr;
+	OutMontage = Usable ? Usable->UseMontage.Get() : nullptr;
+	OutEffects.Reset();
+	if (!Definition)
+	{
+		OutError = TEXT("The requested item has no Definition.");
+		return false;
+	}
+	if (!CanHandleItem(ItemInstance) || !Usable)
+	{
+		OutError = TEXT("The requested item has no supported usable Fragment.");
+		return false;
+	}
+	return Usable->ResolveUse(ItemInstance, OutEffects, OutError);
+}
+
+bool UTerGameplayAbility_UseItem::PayItemUseCost(UTerInventoryManagerComponent& Inventory, UTerItemInstance& ItemInstance) const
+{
+	const UTerItemDefinition* Definition = ItemInstance.GetDefinition();
+	const UTerItemFragment_Usable* Usable = Definition ? Definition->FindFragment<UTerItemFragment_Usable>() : nullptr;
+	return Usable && Usable->PayUseCost(Inventory, ItemInstance);
+}
+
+bool UTerGameplayAbility_UseItem::ShouldAbilityRespondToEvent(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayEventData* Payload) const
+{
+	ActivationCheckItem.Reset();
+	const UTerItemInstance* ItemInstance = Payload ? Cast<UTerItemInstance>(Payload->OptionalObject) : nullptr;
+	if (!IsValid(ItemInstance) || !CanHandleItem(*ItemInstance) || !Super::ShouldAbilityRespondToEvent(ActorInfo, Payload))
+	{
+		return false;
+	}
+	ActivationCheckItem = ItemInstance;
+	return true;
+}
+
+bool UTerGameplayAbility_UseItem::CanActivateAbilityForItem(const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo, const UTerItemInstance* ItemInstance, FGameplayTagContainer* OptionalRelevantTags) const
+{
+	ActivationCheckItem = ItemInstance;
+	const bool bCanActivate = CanActivateAbility(Handle, ActorInfo, nullptr, nullptr, OptionalRelevantTags);
+	ActivationCheckItem.Reset();
+	return bCanActivate;
 }
 
 bool UTerGameplayAbility_UseItem::CanActivateAbility(
@@ -46,6 +105,9 @@ bool UTerGameplayAbility_UseItem::CanActivateAbility(
 	const FGameplayTagContainer* TargetTags,
 	FGameplayTagContainer* OptionalRelevantTags) const
 {
+	const UTerItemInstance* ItemInstance = ActivationCheckItem.Get();
+	ActivationCheckItem.Reset();
+
 	if (!Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags))
 	{
 		return false;
@@ -72,7 +134,37 @@ bool UTerGameplayAbility_UseItem::CanActivateAbility(
 		}
 		return false;
 	}
-	return true;
+	const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(ActorInfo ? ActorInfo->OwnerActor.Get() : nullptr);
+	const UTerInventoryManagerComponent* Inventory = PlayerState ? PlayerState->GetInventoryManagerComponent() : nullptr;
+	TArray<FTerResolvedConsumableEffect> Effects;
+	UAnimMontage* Montage = nullptr;
+	FString Error;
+	if (!Inventory)
+	{
+		Error = TEXT("Inventory is unavailable.");
+	}
+	else if (!IsValid(ItemInstance))
+	{
+		Error = TEXT("The target item is unavailable; item-aware queries must supply an ItemInstance.");
+	}
+	else if (!Inventory->ContainsItem(ItemInstance))
+	{
+		Error = TEXT("The requested item is not owned by this inventory.");
+	}
+	else if (!CanHandleItem(*ItemInstance))
+	{
+		Error = TEXT("This use ability does not support the requested item.");
+	}
+	else if (ResolveItemUse(*ItemInstance, Effects, Montage, Error))
+	{
+		return true;
+	}
+	if (bShouldLogFailure)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Ter.Item: UseItem activation rejected the item: %s"),
+			Error.IsEmpty() ? TEXT("Effect resolution failed without a reason.") : *Error);
+	}
+	return false;
 }
 
 void UTerGameplayAbility_UseItem::ActivateAbility(
@@ -88,7 +180,6 @@ void UTerGameplayAbility_UseItem::ActivateAbility(
 	UTerItemInstance* ItemInstance = Inventory && RequestedItemInstance
 		? Inventory->FindItemByInstanceId(RequestedItemInstance->GetInstanceId()) : nullptr;
 	const UTerItemDefinition* Definition = ItemInstance ? ItemInstance->GetDefinition() : nullptr;
-	const UTerItemFragment_Consumable* Consumable = Definition ? Definition->FindFragment<UTerItemFragment_Consumable>() : nullptr;
 	auto FailActivation = [&](const TCHAR* Reason)
 	{
 		UE_LOG(LogTer, Warning, TEXT("Ter.Item: UseItem activation failed: %s"), Reason);
@@ -109,29 +200,20 @@ void UTerGameplayAbility_UseItem::ActivateAbility(
 		FailActivation(TEXT("the requested item instance is not owned by this inventory."));
 		return;
 	}
-	if (!Definition || !Consumable)
+	TArray<FTerResolvedConsumableEffect> ResolvedEffects;
+	UAnimMontage* UseMontage = nullptr;
+	FString ResolveError;
+	if (!Definition || !CanHandleItem(*ItemInstance))
 	{
-		FailActivation(TEXT("the requested item has no consumable fragment."));
+		FailActivation(TEXT("the requested item has no Definition or is unsupported by this use ability."));
 		return;
 	}
-	if (Consumable->ConsumeCount < 1 || ItemInstance->GetStackCount() < Consumable->ConsumeCount)
+	if (!ResolveItemUse(*ItemInstance, ResolvedEffects, UseMontage, ResolveError))
 	{
-		FailActivation(TEXT("the requested item stack cannot pay the configured consume count."));
+		FailActivation(ResolveError.IsEmpty() ? TEXT("effect resolution failed without a reason.") : *ResolveError);
 		return;
 	}
-	if (Consumable->Effects.IsEmpty())
-	{
-		FailActivation(TEXT("the consumable has no gameplay effects."));
-		return;
-	}
-	for (const FTerConsumableEffectEntry& EffectEntry : Consumable->Effects)
-	{
-		if (!EffectEntry.EffectClass)
-		{
-			FailActivation(TEXT("the consumable contains an empty gameplay effect class."));
-			return;
-		}
-	}
+
 	if (!CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
 		FailActivation(TEXT("CommitAbility was rejected."));
@@ -142,11 +224,17 @@ void UTerGameplayAbility_UseItem::ActivateAbility(
 	bApplyEventReceived = false;
 	bApplied = false;
 
-	if (!Consumable->UseMontage)
+	if (!UseMontage)
 	{
 		bApplyEventReceived = true;
 		ApplyConsumable();
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, !bApplied);
+		return;
+	}
+	const float MontagePlayRate = 1.0f;
+	if (!StartUseSafetyTimer(*UseMontage, MontagePlayRate))
+	{
+		FailActivation(TEXT("could not start the montage safety timer: world, montage duration, play rate or grace time is invalid."));
 		return;
 	}
 	MovementModeSource = Character;
@@ -158,11 +246,41 @@ void UTerGameplayAbility_UseItem::ActivateAbility(
 	EventTask->ReadyForActivation();
 
 	UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-		this, NAME_None, Consumable->UseMontage, 1.0f, NAME_None, true);
+		this, NAME_None, UseMontage, MontagePlayRate, NAME_None, true);
 	MontageTask->OnCompleted.AddDynamic(this, &ThisClass::HandleMontageCompleted);
 	MontageTask->OnInterrupted.AddDynamic(this, &ThisClass::HandleMontageInterrupted);
 	MontageTask->OnCancelled.AddDynamic(this, &ThisClass::HandleMontageInterrupted);
 	MontageTask->ReadyForActivation();
+}
+
+bool UTerGameplayAbility_UseItem::StartUseSafetyTimer(const UAnimMontage& Montage, float PlayRate)
+{
+	UWorld* World = GetWorld();
+	// PlayMontageAndWait applies the same non-shipping GAS scaler to its input rate.
+	UAbilitySystemGlobals::NonShipping_ApplyGlobalAbilityScaler_Rate(PlayRate);
+	const float EffectiveRate = FMath::Abs(PlayRate * Montage.RateScale);
+	if (!World || !FMath::IsFinite(EffectiveRate) || EffectiveRate <= UE_SMALL_NUMBER ||
+		!FMath::IsFinite(MontageSafetyGraceTime) || MontageSafetyGraceTime < 0.0f)
+	{
+		return false;
+	}
+	const float Timeout = Montage.GetPlayLength() / EffectiveRate + MontageSafetyGraceTime;
+	if (!FMath::IsFinite(Timeout) || Timeout <= 0.0f)
+	{
+		return false;
+	}
+	World->GetTimerManager().SetTimer(UseSafetyTimer, this, &ThisClass::HandleUseSafetyTimeout, Timeout, false);
+	return true;
+}
+
+void UTerGameplayAbility_UseItem::HandleUseSafetyTimeout()
+{
+	if (IsActive())
+	{
+		UE_LOG(LogTer, Warning, TEXT("Ter.Item: UseItem montage safety timer expired for '%s' (ApplyEventReceived=%s, EffectsApplied=%s); cancelling ability."),
+			*GetNameSafe(ActiveItemInstance), bApplyEventReceived ? TEXT("true") : TEXT("false"), bApplied ? TEXT("true") : TEXT("false"));
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+	}
 }
 
 bool UTerGameplayAbility_UseItem::ApplyConsumable()
@@ -177,7 +295,6 @@ bool UTerGameplayAbility_UseItem::ApplyConsumable()
 	UTerInventoryManagerComponent* Inventory = PlayerState ? PlayerState->GetInventoryManagerComponent() : nullptr;
 	UAbilitySystemComponent* AbilitySystem = GetAbilitySystemComponentFromActorInfo();
 	const UTerItemDefinition* Definition = ActiveItemInstance->GetDefinition();
-	const UTerItemFragment_Consumable* Consumable = Definition ? Definition->FindFragment<UTerItemFragment_Consumable>() : nullptr;
 	if (!Inventory || !AbilitySystem)
 	{
 		UE_LOG(LogTer, Warning, TEXT("Ter.Item: Consumable apply failed: inventory or AbilitySystem is unavailable."));
@@ -188,47 +305,25 @@ bool UTerGameplayAbility_UseItem::ApplyConsumable()
 		UE_LOG(LogTer, Warning, TEXT("Ter.Item: Consumable apply failed: active item is no longer in the inventory."));
 		return false;
 	}
-	if (!Consumable || Consumable->Effects.IsEmpty())
+	TArray<FTerResolvedConsumableEffect> ResolvedEffects;
+	FString ResolveError;
+	UAnimMontage* UseMontage = nullptr;
+	if (!CanHandleItem(*ActiveItemInstance))
 	{
-		UE_LOG(LogTer, Warning, TEXT("Ter.Item: Consumable apply failed: fragment or gameplay effect list is unavailable."));
+		UE_LOG(LogTer, Warning, TEXT("Ter.Item: Consumable apply failed: this use ability no longer supports the active item."));
 		return false;
 	}
-	if (Consumable->ConsumeCount < 1 || ActiveItemInstance->GetStackCount() < Consumable->ConsumeCount)
+	if (!ResolveItemUse(*ActiveItemInstance, ResolvedEffects, UseMontage, ResolveError))
 	{
-		UE_LOG(LogTer, Warning, TEXT("Ter.Item: Consumable apply failed: active stack cannot pay the consume count."));
+		UE_LOG(LogTer, Warning, TEXT("Ter.Item: Consumable apply failed: %s Item was not consumed."),
+			ResolveError.IsEmpty() ? TEXT("Effect resolution failed without a reason.") : *ResolveError);
 		return false;
 	}
-
 	TArray<FGameplayEffectSpecHandle> EffectSpecs;
-	EffectSpecs.Reserve(Consumable->Effects.Num());
-	for (int32 EffectIndex = 0; EffectIndex < Consumable->Effects.Num(); ++EffectIndex)
+	EffectSpecs.Reserve(ResolvedEffects.Num());
+	for (int32 EffectIndex = 0; EffectIndex < ResolvedEffects.Num(); ++EffectIndex)
 	{
-		const FTerConsumableEffectEntry& EffectEntry = Consumable->Effects[EffectIndex];
-		if (!EffectEntry.EffectClass)
-		{
-			UE_LOG(LogTer, Warning, TEXT("Ter.Item: Consumable apply failed: effect %d has no class."), EffectIndex);
-			return false;
-		}
-
-		const UGameplayEffect* Effect = EffectEntry.EffectClass->GetDefaultObject<UGameplayEffect>();
-		FGameplayTagContainer RequiredTags;
-		bool bUsesNameBasedSetByCaller = false;
-		FTerConsumableEffectEntry::GatherRequiredSetByCallerTags(*Effect, RequiredTags, bUsesNameBasedSetByCaller);
-		if (bUsesNameBasedSetByCaller)
-		{
-			UE_LOG(LogTer, Warning, TEXT("Ter.Item: Consumable apply failed: effect %d (%s) requires a name-based SetByCaller magnitude; item was not consumed."),
-				EffectIndex, *GetNameSafe(EffectEntry.EffectClass.Get()));
-			return false;
-		}
-		for (const FGameplayTag& RequiredTag : RequiredTags)
-		{
-			if (!EffectEntry.SetByCallerMagnitudes.Contains(RequiredTag))
-			{
-				UE_LOG(LogTer, Warning, TEXT("Ter.Item: Consumable apply failed: effect %d (%s) is missing required SetByCaller tag %s; item was not consumed."),
-					EffectIndex, *GetNameSafe(EffectEntry.EffectClass.Get()), *RequiredTag.ToString());
-				return false;
-			}
-		}
+		const FTerResolvedConsumableEffect& EffectEntry = ResolvedEffects[EffectIndex];
 
 		FGameplayEffectSpecHandle& EffectSpec = EffectSpecs.Add_GetRef(
 			MakeOutgoingGameplayEffectSpec(EffectEntry.EffectClass, GetAbilityLevel()));
@@ -240,18 +335,10 @@ bool UTerGameplayAbility_UseItem::ApplyConsumable()
 		}
 		FGameplayEffectContextHandle EffectContext = EffectSpec.Data->GetContext();
 		EffectContext.AddSourceObject(Definition);
-		for (const TPair<FGameplayTag, float>& Pair : EffectEntry.SetByCallerMagnitudes)
-		{
-			if (!Pair.Key.IsValid() || !FMath::IsFinite(Pair.Value))
-			{
-				UE_LOG(LogTer, Warning, TEXT("Ter.Item: Consumable apply failed: effect %d has invalid SetByCaller data."), EffectIndex);
-				return false;
-			}
-			EffectSpec.Data->SetSetByCallerMagnitude(Pair.Key, Pair.Value);
-		}
+		EffectSpec.Data->SetSetByCallerMagnitude(EffectEntry.SetByCallerTag, EffectEntry.Magnitude);
 	}
 
-	if (Inventory->ConsumeItem(ActiveItemInstance, Consumable->ConsumeCount) != Consumable->ConsumeCount)
+	if (!PayItemUseCost(*Inventory, *ActiveItemInstance))
 	{
 		UE_LOG(LogTer, Warning, TEXT("Ter.Item: Consumable apply failed: inventory rejected consumption."));
 		return false;
@@ -264,7 +351,7 @@ bool UTerGameplayAbility_UseItem::ApplyConsumable()
 		if (!AppliedHandle.WasSuccessfullyApplied())
 		{
 			UE_LOG(LogTer, Error, TEXT("Ter.Item: Consumable effect %d (%s) was not successfully applied after consumption."),
-				EffectIndex, *GetNameSafe(Consumable->Effects[EffectIndex].EffectClass.Get()));
+				EffectIndex, *GetNameSafe(ResolvedEffects[EffectIndex].EffectClass.Get()));
 			bAllEffectsApplied = false;
 		}
 	}
@@ -350,6 +437,11 @@ void UTerGameplayAbility_UseItem::EndAbility(
 		return;
 	}
 
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(UseSafetyTimer);
+	}
+	UseSafetyTimer.Invalidate();
 	UnbindMovementModeChanged();
 	ActiveItemInstance = nullptr;
 	bApplyEventReceived = false;

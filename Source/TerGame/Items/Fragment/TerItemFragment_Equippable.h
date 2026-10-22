@@ -4,25 +4,24 @@
 
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "Items/TerItemFragment.h"
-#include "UObject/SoftObjectPtr.h"
 #include "TerItemFragment_Equippable.generated.h"
 
-class UTerEquipmentDefinition;
 class UTerItemDefinition;
 class FDataValidationContext;
 
-/** Connects an item definition to its equipment data and compatible slot type. */
+/** Declares the compatible equipment slot type. */
 UCLASS()
 class TERGAME_API UTerItemFragment_Equippable : public UTerItemFragment
 {
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment")
-	ETerEquipmentSlot EquipmentSlot = ETerEquipmentSlot::None;
+	virtual void GetInfoRows(const UTerItemInstance& Instance, TArray<FTerItemInfoRow>& OutRows, const FTerItemInfoContext& Context = FTerItemInfoContext()) const override;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment", meta=(AssetBundles="Equipped"))
-	TSoftObjectPtr<UTerEquipmentDefinition> EquipmentDefinition;
+	virtual void GetProvidedActions(FGameplayTagContainer& OutActions) const override;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment", meta=(Categories="Ter.Equipment.Slot"))
+	FGameplayTag SlotType;
 
 #if WITH_EDITOR
 	virtual EDataValidationResult ValidateFragment(const UTerItemDefinition& OwnerDefinition, FDataValidationContext& Context) const override;

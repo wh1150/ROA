@@ -1,0 +1,100 @@
+#pragma once
+
+#include "MVVMViewModelBase.h"
+#include "Items/TerItemActionTypes.h"
+#include "TerItemEntryViewModel.generated.h"
+
+class APlayerController;
+class ATerPlayerState;
+class UTerItemInstance;
+class UTerItemActionDisplayData;
+class UTexture2D;
+
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerItemActionViewData
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, Category="Item|Action")
+    FGameplayTag ActionTag;
+
+    UPROPERTY(BlueprintReadOnly, Category="Item|Action")
+    FText DisplayName;
+
+    UPROPERTY(BlueprintReadOnly, Category="Item|Action")
+    int32 SortOrder = 0;
+
+    UPROPERTY(BlueprintReadOnly, Category="Item|Action")
+    bool bEnabled = false;
+};
+
+/** Presentation only. Inventory/Equipment/ASC retain all gameplay state and authority. */
+UCLASS(BlueprintType, Blueprintable)
+class TERGAME_API UTerItemEntryViewModel : public UMVVMViewModelBase
+{
+    GENERATED_BODY()
+
+public:
+    void Initialize(APlayerController* PlayerController, UTerItemInstance* Item,
+        const UTerItemActionDisplayData* DisplayData, bool bShop);
+
+    UFUNCTION(BlueprintCallable, Category="Item|ViewModel")
+    void Refresh();
+
+    /** Always queries current availability; do not retain bEnabled between menu interactions. */
+    UFUNCTION(BlueprintPure, FieldNotify, Category="Item|Action")
+    TArray<FTerItemActionViewData> GetActions() const;
+
+    UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Item|Action")
+    bool RequestAction(FGameplayTag ActionTag);
+
+    UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Item|Action")
+    bool Drop(int32 Quantity = 1);
+
+    /** QuickBar API indices are zero-based (0, 1). */
+    UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Item|Action")
+    bool AssignQuickSlot(int32 SlotIndex);
+
+    UFUNCTION(BlueprintCallable, Category="Item|Action")
+    bool Sell();
+
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Item")
+    TObjectPtr<UTerItemInstance> ItemInstance;
+
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Item")
+    FText DisplayName;
+
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Item")
+    FText Description;
+
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Item")
+    TSoftObjectPtr<UTexture2D> Icon;
+
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Item")
+    int32 Quantity = 0;
+
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Item")
+    FGameplayTag Category;
+
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Item")
+    bool bEquipped = false;
+
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Item|Info")
+    TArray<FTerItemInfoRow> InfoRows;
+
+    /** Ready for UTerInventoryModuleInfoWidget::SetModuleInfo's Stats parameter. */
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Item|Info")
+    FText InfoText;
+
+private:
+    ATerPlayerState* GetSourcePlayerState() const;
+    bool CanRequestUIAction(FGameplayTag ActionTag) const;
+
+    TWeakObjectPtr<APlayerController> OwnerController;
+    TWeakObjectPtr<ATerPlayerState> SourcePlayerState;
+
+    UPROPERTY(Transient)
+    TObjectPtr<const UTerItemActionDisplayData> ActionDisplayData;
+
+    bool bIsShop = false;
+};

@@ -2,12 +2,73 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
+#include "GameplayTagContainer.h"
+#include "NativeGameplayTags.h"
 #include "TerEquipmentTypes.generated.h"
 
-UENUM(BlueprintType)
-enum class ETerEquipmentSlot : uint8
+namespace TerEquipmentSlotTags
 {
-	None,
-	Katana,
-	GreatSword
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Root);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Weapon_Katana);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Weapon_GreatSword);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Module_Head);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Module_Torso);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Module_Arm);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Module_Leg);
+}
+
+/** An equipment position. Indices are zero-based within a slot type. */
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerEquipmentSlot
+{
+	GENERATED_BODY()
+
+	FTerEquipmentSlot() = default;
+	explicit FTerEquipmentSlot(FGameplayTag InSlotType, int32 InSlotIndex = 0)
+		: SlotType(InSlotType), SlotIndex(InSlotIndex) {}
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Equipment", meta=(Categories="Ter.Equipment.Slot"))
+	FGameplayTag SlotType;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Equipment", meta=(ClampMin="0"))
+	int32 SlotIndex = 0;
+
+	static bool IsValidSlotType(FGameplayTag Tag);
+	bool IsValid() const { return IsValidSlotType(SlotType) && SlotIndex >= 0; }
+	FString ToString() const { return FString::Printf(TEXT("%s[%d]"), *SlotType.ToString(), SlotIndex); }
+	bool operator==(const FTerEquipmentSlot& Other) const { return SlotType == Other.SlotType && SlotIndex == Other.SlotIndex; }
+	bool operator!=(const FTerEquipmentSlot& Other) const { return !(*this == Other); }
+	friend uint32 GetTypeHash(const FTerEquipmentSlot& Slot) { return HashCombine(GetTypeHash(Slot.SlotType), GetTypeHash(Slot.SlotIndex)); }
 };
+
+template<> struct TStructOpsTypeTraits<FTerEquipmentSlot> : TStructOpsTypeTraitsBase2<FTerEquipmentSlot>
+{
+	enum { WithIdenticalViaEquality = true };
+};
+
+/** Authored on the PlayerState equipment manager; all cells share the equipped tag. */
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerEquipmentSlotLayout
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment")
+	FText DisplayName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(Categories="Ter.Equipment.Slot"))
+	FGameplayTag SlotType;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(ClampMin="1"))
+	int32 SlotCount = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(Categories="Ter.Item.Equipment.Equipped"))
+	FGameplayTag EquippedTag;
+};
+
+/** Fixed combat semantics (D21), independent of the configurable module layout. */
+namespace TerEquipmentSlots
+{
+	TERGAME_API extern const FTerEquipmentSlot Katana;
+	TERGAME_API extern const FTerEquipmentSlot GreatSword;
+}
