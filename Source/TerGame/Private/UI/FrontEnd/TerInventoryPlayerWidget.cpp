@@ -4,10 +4,12 @@
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Curves/CurveFloat.h"
 #include "GameFramework/Character.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UI/FrontEnd/TerInventoryScreen.h"
 #include "UI/FrontEnd/TerInventorySocketData.h"
+#include "UI/Foundation/TerHUDAnimationLibrary.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/UObjectIterator.h"
 
@@ -21,6 +23,193 @@ UTerInventoryPlayerWidget::UTerInventoryPlayerWidget(const FObjectInitializer& O
     {
         LeaderParameterNames[Index] = FName(*FString::Printf(TEXT("Leader%d"), Index));
         ElbowParameterNames[Index] = FName(*FString::Printf(TEXT("Elbow%d"), Index));
+    }
+}
+
+void UTerInventoryPlayerWidget::InitializeModulePhases()
+{
+    ModuleDockStage = EModuleDockStage::Overview;
+    DockPhase = PendingDockPhase = ETerInventoryModulePhase::None;
+    DockProgress = DockElapsed = 0.0f;
+    DockOpacity = 1.0f;
+    SelectedModuleSocketIndex = INDEX_NONE;
+    ModuleSocketItems.Reset();
+    bModulePhaseInitialized = false;
+    SelectModulePhase(InitialModulePhase);
+}
+
+void UTerInventoryPlayerWidget::SelectModulePhase(ETerInventoryModulePhase Phase)
+{
+    if (static_cast<uint8>(Phase) > static_cast<uint8>(ETerInventoryModulePhase::None))
+    {
+        return;
+    }
+    // 복귀 중 입력은 목적지만 교체한다. Back 연타가 복귀를 재시작하거나 메뉴를 닫지 않게 한다.
+    if (ModuleDockStage == EModuleDockStage::Returning)
+    {
+        PendingDockPhase = Phase;
+        return;
+    }
+    if (bModulePhaseInitialized && CurrentModulePhase == Phase)
+    {
+        return;
+    }
+    if (DockPhase != ETerInventoryModulePhase::None && Phase != DockPhase)
+    {
+        PendingDockPhase = Phase;
+        DockReturnStart = DockProgress;
+        DockElapsed = 0.0f;
+        DockOpacity = 1.0f;
+        ModuleDockStage = EModuleDockStage::Returning;
+        SelectedModuleSocketIndex = INDEX_NONE;
+        OnModuleDockUpdated();
+        UpdateModuleDock(0.0f);
+        return;
+    }
+    CurrentModulePhase = Phase;
+    DockPhase = Phase;
+    DockProgress = DockElapsed = 0.0f;
+    DockOpacity = 1.0f;
+    SelectedModuleSocketIndex = INDEX_NONE;
+    ModuleSocketItems.Reset();
+    ModuleDockStage = Phase == ETerInventoryModulePhase::None
+        ? EModuleDockStage::Overview : EModuleDockStage::Blinking;
+    bModulePhaseInitialized = true;
+    OnModulePhaseChanged(Phase);
+    OnModuleDockUpdated();
+}
+
+void UTerInventoryPlayerWidget::UpdateModuleDock(float DeltaTime)
+{
+    if (ModuleDockStage == EModuleDockStage::Overview || ModuleDockStage == EModuleDockStage::Focused)
+    {
+        return;
+    }
+    if (DeltaTime <= 0.0f && !(ModuleDockStage == EModuleDockStage::Returning && DockReturnStart <= 0.0f))
+    {
+        return;
+    }
+    DockElapsed += FMath::Max(0.0f, DeltaTime);
+    if (ModuleDockStage == EModuleDockStage::Blinking)
+    {
+        if (DockBlinkDuration > 0.0f && DockElapsed < DockBlinkDuration)
+        {
+            DockOpacity = FMath::Fmod(DockElapsed / DockBlinkDuration * FMath::Max(1, DockBlinkCount), 1.0f)
+                < 0.5f ? 1.0f : 0.0f;
+            OnModuleDockUpdated();
+            return;
+        }
+        DockElapsed = FMath::Max(0.0f, DockElapsed - DockBlinkDuration);
+        DockOpacity = 1.0f;
+        ModuleDockStage = EModuleDockStage::Moving;
+    }
+    const bool bReturning = ModuleDockStage == EModuleDockStage::Returning;
+    const float Duration = bReturning ? DockReturnDuration : DockMoveDuration;
+    const float Time = Duration > 0.0f ? FMath::Min(DockElapsed / Duration, 1.0f) : 1.0f;
+    const float Alpha = DockMoveCurve && Time > 0.0f && Time < 1.0f
+        ? FMath::Clamp(DockMoveCurve->GetFloatValue(Time), 0.0f, 1.0f) : Time;
+    DockProgress = bReturning ? DockReturnStart * (1.0f - Alpha) : Alpha;
+    if (Time >= 1.0f || (bReturning && DockReturnStart <= 0.0f))
+    {
+        ModuleDockStage = bReturning ? EModuleDockStage::Overview : EModuleDockStage::Focused;
+        if (bReturning)
+        {
+            DockPhase = CurrentModulePhase = ETerInventoryModulePhase::None;
+            OnModulePhaseChanged(CurrentModulePhase);
+        }
+    }
+    OnModuleDockUpdated();
+    if (ModuleDockStage == EModuleDockStage::Overview && PendingDockPhase != ETerInventoryModulePhase::None)
+    {
+        const ETerInventoryModulePhase Next = PendingDockPhase;
+        PendingDockPhase = ETerInventoryModulePhase::None;
+        SelectModulePhase(Next);
+    }
+}
+
+FTerInventoryModuleDockFrame UTerInventoryPlayerWidget::GetModuleLinkDockFrame(
+    ETerInventoryModulePhase Phase) const
+{
+    FTerInventoryModuleDockFrame Frame;
+    if (DockPhase == ETerInventoryModulePhase::None)
+    {
+        return Frame;
+    }
+    Frame.Visibility = Phase == DockPhase ? ESlateVisibility::Visible : ESlateVisibility::Hidden;
+    Frame.bDecorationsVisible = false;
+    if (Phase == DockPhase)
+    {
+        Frame.Progress = DockProgress;
+        Frame.Opacity = DockOpacity;
+        Frame.ScaleMultiplier = FMath::Lerp(1.0f, DockedIconScale, DockProgress);
+    }
+    return Frame;
+}
+
+bool UTerInventoryPlayerWidget::ShouldShowModuleSockets() const
+{
+    return ModuleDockStage == EModuleDockStage::Focused;
+}
+
+TArray<UObject*> UTerInventoryPlayerWidget::GetModuleSocketItems()
+{
+    ModuleSocketItems.Reset();
+    const TArray<FTerInventoryModuleSocketDefinition>* Definitions = nullptr;
+    switch (CurrentModulePhase)
+    {
+    case ETerInventoryModulePhase::Character:
+        Definitions = &CharacterModuleSockets;
+        break;
+    case ETerInventoryModulePhase::Weapon:
+        Definitions = &WeaponModuleSockets;
+        break;
+    case ETerInventoryModulePhase::Suget:
+        Definitions = &SugetModuleSockets;
+        break;
+    default:
+        break;
+    }
+    TArray<UObject*> Result;
+    if (!Definitions)
+    {
+        return Result;
+    }
+    Result.Reserve(Definitions->Num());
+    ModuleSocketItems.Reserve(Definitions->Num());
+    for (const FTerInventoryModuleSocketDefinition& Definition : *Definitions)
+    {
+        UTerInventoryModuleSocketItem* Item = NewObject<UTerInventoryModuleSocketItem>(this);
+        Item->Definition = Definition;
+        Item->SocketIndex = Result.Num();
+        for (int32 Index = 0; Index < FMath::Max(0, Definition.AdditionalModuleSlots); ++Index)
+        {
+            Item->AdditionalSlots.Add(NewObject<UObject>(Item));
+        }
+        ModuleSocketItems.Add(Item);
+        Result.Add(Item);
+    }
+    return Result;
+}
+
+void UTerInventoryPlayerWidget::SelectModuleSocket(UObject* Item)
+{
+    const UTerInventoryModuleSocketItem* Socket = Cast<UTerInventoryModuleSocketItem>(Item);
+    if (!Socket || !ModuleSocketItems.Contains(Socket) || Socket->SocketIndex == SelectedModuleSocketIndex)
+    {
+        return;
+    }
+    SelectedModuleSocketIndex = Socket->SocketIndex;
+    OnModuleSocketSelected(SelectedModuleSocketIndex);
+}
+
+void UTerInventoryPlayerWidget::CycleModulePhase(int32 Direction)
+{
+    if (Direction != 0)
+    {
+        const int32 Index = static_cast<int32>(CurrentModulePhase);
+        const int32 Next = CurrentModulePhase == ETerInventoryModulePhase::None
+            ? (Direction > 0 ? 0 : 2) : (Index + (Direction > 0 ? 1 : 2)) % 3;
+        SelectModulePhase(static_cast<ETerInventoryModulePhase>(Next));
     }
 }
 
@@ -112,6 +301,7 @@ void UTerInventoryPlayerWidget::HandleVisibilityChanged(ESlateVisibility NewVisi
 void UTerInventoryPlayerWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
 {
     Super::NativeTick(Geometry, DeltaTime);
+    UpdateModuleDock(UTerHUDAnimationLibrary::GetHUDDeltaSeconds(this));
     const APlayerController* Player = GetOwningPlayer();
     if (!bShowBodyLeaders || !IsVisible() || !Player
         || (MenuOwner.IsValid() && !MenuOwner->IsActivated()))
