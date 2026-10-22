@@ -22,9 +22,9 @@ public:
 
 	UTerAttackMotionData* GetAttackData(FGameplayTag AttackTag) const;
 
-	void SetAttackPresetForSlot(ETerEquipmentSlot EquipmentSlot, const UTerAttackMotionPreset* Preset, UObject* Outer);
+	void SetAttackPresetForSlot(FTerEquipmentSlot EquipmentSlot, const UTerAttackMotionPreset* Preset, UObject* Outer);
 
-	void ClearAttackPresetForSlot(ETerEquipmentSlot EquipmentSlot, UObject* Outer);
+	void ClearAttackPresetForSlot(FTerEquipmentSlot EquipmentSlot, UObject* Outer);
 
 	void ResetCurrentAttackPreset(UObject* Outer);
 
@@ -41,7 +41,7 @@ private:
 	TObjectPtr<UTerAttackMotionPreset> CurrentAttackPreset;
 
 	UPROPERTY(Transient)
-	TMap<ETerEquipmentSlot, TObjectPtr<const UTerAttackMotionPreset>> AttackPresetsBySlot;
+	TMap<FTerEquipmentSlot, TObjectPtr<const UTerAttackMotionPreset>> AttackPresetsBySlot;
 
 	UPROPERTY(Transient, VisibleAnywhere, Category="Attack|Burst Slot Upgrade Module")
 	TMap<FGameplayTag, TObjectPtr<UTerBurstSlotUpgradeModuleData>> BurstSlotUpgradeModules;

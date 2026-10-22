@@ -110,6 +110,11 @@ public:
 		FGameplayTag LayerTag,
 		TSubclassOf<UTerUIActivatableWidget> WidgetClass);
 
+	// --- 등록된 Extension 태그의 화면을 연다. 같은 태그는 가장 높은 Priority를 사용한다.
+	UFUNCTION(BlueprintCallable, Category="Ter|UI|Extensions")
+	UTerUIActivatableWidget* PushExtensionWidgetForPlayer(
+		ULocalPlayer* LocalPlayer, FGameplayTag LayerTag, FGameplayTag ExtensionTag);
+
 	UFUNCTION(BlueprintCallable, Category = "Ter|UI")
 	void RemoveWidget(FGameplayTag LayerTag, UTerUIActivatableWidget* Widget);
 	void RemoveWidgetForPlayer(

@@ -132,7 +132,7 @@ private:
 	FTimerHandle MontageEndTimer;
 	FTimerHandle BurstProgressTimer;
 	bool bBurstChargeStarted = false;
-	ETerEquipmentSlot ActiveEquipmentSlot = ETerEquipmentSlot::None;
+	FTerEquipmentSlot ActiveEquipmentSlot = FTerEquipmentSlot();
 	FGameplayTag ActiveAttackTag;
 	FTerAttackHitValues ActiveHitValues;
 };

@@ -8,6 +8,7 @@ namespace UITags
 	UE_DEFINE_GAMEPLAY_TAG(UI_Layer_Modal, "Ter.UI.Layer.Modal");
 
 	// UI Extension point
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_Menu_Inventory, "Ter.UI.Extension.Menu.Inventory");
 	// HUD
 	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_Full, "Ter.UI.Extension.HUD.Full");
 	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_BottomLeft, "Ter.UI.Extension.HUD.BottomLeft");

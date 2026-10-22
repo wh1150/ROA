@@ -9,6 +9,7 @@ UTerCharacterAttributeSet::UTerCharacterAttributeSet()
 	InitMaxPoise(100.0f);
 	InitPoise(100.0f);
 	InitIncomingDamage(0.0f);
+	InitMaxPower(0.0f);
 }
 
 void UTerCharacterAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue)
@@ -22,11 +23,19 @@ void UTerCharacterAttributeSet::PreAttributeChange(const FGameplayAttribute& Att
 	{
 		NewValue = FMath::Clamp(NewValue, 0.0f, GetMaxPoise());
 	}
-	else if (Attribute == GetMaxHealthAttribute() || Attribute == GetMaxPoiseAttribute())
+	else if (Attribute == GetMaxHealthAttribute())
+	{
+		NewValue = FMath::Max(1.0f, NewValue);
+	}
+	else if (Attribute == GetMaxPoiseAttribute())
 	{
 		NewValue = FMath::Max(1.0f, NewValue);
 	}
 	else if (Attribute == GetIncomingDamageAttribute())
+	{
+		NewValue = FMath::Max(0.0f, NewValue);
+	}
+	else if (Attribute == GetMaxPowerAttribute())
 	{
 		NewValue = FMath::Max(0.0f, NewValue);
 	}

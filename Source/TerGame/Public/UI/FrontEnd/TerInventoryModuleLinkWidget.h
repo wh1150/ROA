@@ -1,0 +1,233 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Blueprint/UserWidget.h"
+#include "Items/Equipment/TerEquipmentTypes.h"
+#include "TerInventoryModuleLinkWidget.generated.h"
+
+class UButton;
+class UCurveFloat;
+class UImage;
+class USceneComponent;
+
+// --- 화면 페이즈의 식별자. 장착 슬롯이나 실제 모듈 데이터를 대체하지 않는다.
+UENUM(BlueprintType)
+enum class ETerInventoryModulePhase : uint8
+{
+    Character,
+    Weapon,
+    Suget,
+    None UMETA(DisplayName="Overview (No Selection)")
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerInventoryModulePhaseRequested,
+    ETerInventoryModulePhase, Phase);
+
+// --- BP 표시 입력. C++은 진행도만 제공하며 실제 Transform/가시성 적용은 BP에서 수행한다.
+USTRUCT(BlueprintType)
+struct FTerInventoryModuleDockFrame
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, Category="Dock")
+    float Progress = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="Dock")
+    float Opacity = 1.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="Dock")
+    float ScaleMultiplier = 1.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category="Dock")
+    ESlateVisibility Visibility = ESlateVisibility::Visible;
+
+    UPROPERTY(BlueprintReadOnly, Category="Dock")
+    bool bDecorationsVisible = true;
+};
+
+// --- BP가 배치한 아이콘에 리드라인과 시계방향 코너스캔을 그린다. 레이아웃은 변경하지 않는다.
+UCLASS(Abstract, Blueprintable)
+class TERGAME_API UTerInventoryModuleLinkWidget : public UUserWidget
+{
+    GENERATED_BODY()
+
+public:
+    UTerInventoryModuleLinkWidget(const FObjectInitializer& ObjectInitializer);
+
+    // --- 클릭 시 요청할 페이즈. 자동 대상 연결도 이 값을 사용한다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Module Link|Target")
+    ETerInventoryModulePhase Phase = ETerInventoryModulePhase::Character;
+
+    // --- 무기 페이즈에서 추적할 실제 장비 표시 슬롯.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Target",
+        meta=(EditCondition="Phase == ETerInventoryModulePhase::Weapon", EditConditionHides))
+    FTerEquipmentSlot WeaponSlot = TerEquipmentSlots::Katana;
+
+    // --- 시작점의 메시 소켓/본. None은 컴포넌트 위치이며 없는 소켓이면 선만 숨긴다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Target")
+    FName TargetSocket;
+
+    // --- 소켓/컴포넌트 로컬 공간의 시작점 보정(cm). 대상의 회전·이동을 따라간다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Target", meta=(Units="cm"))
+    FVector TargetOffset = FVector::ZeroVector;
+
+    // --- 소유 플레이어의 몸체/장착무기/스겟을 읽는다. 끄면 Set Leader Target으로 공급한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Target")
+    bool bResolveOwnerTarget = true;
+
+    // --- 외부 표시 대상 연결. 게임플레이 객체를 변경하지 않으며 약한 참조만 보관한다.
+    UFUNCTION(BlueprintCallable, Category="Module Link|Target")
+    void SetLeaderTarget(USceneComponent* Component);
+
+    // --- 실제 페이즈 선택은 호스트 BP의 공통 선택 함수로 전달한다.
+    UPROPERTY(BlueprintAssignable, Category="Module Link|Selection")
+    FTerInventoryModulePhaseRequested OnPhaseRequested;
+
+    // --- 같은 선택 상태를 다시 적용해도 연출을 재시작하지 않는다.
+    UFUNCTION(BlueprintCallable, Category="Module Link|Selection")
+    void SetSelected(bool bSelected);
+
+    // --- 선택 변화만 BP로 알린다. 아이콘 MID의 Selected 해칭 파라미터는 BP에서 적용한다.
+    UFUNCTION(BlueprintImplementableEvent, Category="Module Link|Selection")
+    void OnSelectionChanged(bool bIsSelected);
+
+    // --- 메뉴 재진입 등 명시적인 재생 요청. 선택 변경과 독립적이다.
+    UFUNCTION(BlueprintCallable, Category="Module Link|Animation")
+    void ReplayReveal();
+
+    // --- 선·코너 표시만 전환한다. 아이콘과 위젯 계층은 변경하지 않는다.
+    UFUNCTION(BlueprintCallable, Category="Module Link|Dock")
+    void SetDecorationsVisible(bool bVisible);
+
+    // --- 목적 위젯의 로컬 원점까지 좌표를 환산해 반환한다. BP가 SetRenderTransform으로 적용한다.
+    UFUNCTION(BlueprintPure, Category="Module Link|Dock")
+    FWidgetTransform GetDockRenderTransform(UWidget* Destination,
+        const FTerInventoryModuleDockFrame& Frame) const;
+
+    // --- 리드라인·코너·아이콘 연출을 모두 시작하기 전 대기 시간(초).
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Animation|Timing",
+        meta=(ClampMin="0.0", Units="s"))
+    float RevealStartDelay = 0.2f;
+
+    // --- 아이콘·코너의 BP 렌더 위치 보정(Slate 단위). X+는 오른쪽, Y+는 아래며 선 끝점도 따라간다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Layout")
+    FVector2D IconAndCornerOffset = FVector2D::ZeroVector;
+
+    // --- 대상부터 아이콘 왼쪽 중앙까지 리드라인이 생성되는 시간(초). 0은 즉시 완성.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Leader",
+        meta=(ClampMin="0.0", Units="s"))
+    float LeaderDuration = 0.3f;
+
+    // --- 정규화 시간 0~1에 대한 리드라인 길이 0~1. None은 선형이며 완료 시 길이 1로 고정한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Leader")
+    TObjectPtr<UCurveFloat> LeaderGrowthCurve;
+
+    // --- 끝점 앞 수평 구간 길이(Slate 단위). 0이면 대상부터 직선으로 연결한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Leader",
+        meta=(ClampMin="0.0"))
+    float LeaderElbowLength = 70.0f;
+
+    // --- 리드라인 두께(Slate 단위). 0이면 선만 숨긴다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Leader",
+        meta=(ClampMin="0.0"))
+    float LeaderThickness = 1.5f;
+
+    // --- 리드라인 완료 후 첫 코너가 생성되기까지의 대기(초).
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Corner Scan",
+        meta=(ClampMin="0.0", Units="s"))
+    float CornerDelay = 0.04f;
+
+    // --- 좌상→우상→우하→좌하 코너 생성 사이의 간격(초).
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Corner Scan",
+        meta=(ClampMin="0.0", Units="s"))
+    float CornerStagger = 0.09f;
+
+    // --- 각 코너의 두 선분이 자라는 시간(초). 0이면 해당 순서에서 즉시 생성.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Corner Scan",
+        meta=(ClampMin="0.0", Units="s"))
+    float CornerDuration = 0.18f;
+
+    // --- 각 코너의 정규화 시간 0~1에 대한 길이 0~1. 시계방향 생성 시차는 별도로 유지한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Corner Scan")
+    TObjectPtr<UCurveFloat> CornerGrowthCurve;
+
+    // --- 코너의 각 변 길이(Slate 단위). 아이콘 크기의 절반 이하로 제한한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Corner Scan",
+        meta=(ClampMin="0.0"))
+    float CornerLength = 20.0f;
+
+    // --- 코너스캔 두께(Slate 단위). 0이면 코너만 숨긴다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Corner Scan",
+        meta=(ClampMin="0.0"))
+    float CornerThickness = 1.5f;
+
+    // --- BP 버튼 바깥으로 코너를 확장하는 여백(Slate 단위).
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Corner Scan",
+        meta=(ClampMin="0.0"))
+    float CornerPadding = 8.0f;
+
+    // --- 리드라인 완료 후 아이콘 블링크까지의 대기(초). 코너 대기와 독립적으로 조정한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Icon Reveal",
+        meta=(ClampMin="0.0", Units="s"))
+    float IconDelay = 0.0f;
+
+    // --- 아이콘 블링크의 전체 길이(초). 0이면 대기 후 즉시 표시하고 완료 시 불투명도 1을 유지한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Icon Reveal",
+        meta=(ClampMin="0.0", Units="s"))
+    float IconBlinkDuration = 0.4f;
+
+    // --- 정규화 시간 0~1에 대한 아이콘 불투명도 0~1. None은 지정 횟수의 켜짐/꺼짐을 사용한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Icon Reveal")
+    TObjectPtr<UCurveFloat> IconBlinkCurve;
+
+    // --- 커브를 지정하지 않았을 때의 블링크 횟수. 커브 사용 시 이 속성은 숨긴다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Icon Reveal",
+        meta=(ClampMin="1", UIMax="10", EditCondition="IconBlinkCurve == nullptr", EditConditionHides))
+    int32 IconBlinkCount = 3;
+
+    // --- 미선택 상태의 리드라인/코너 색과 불투명도.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Color")
+    FLinearColor InactiveColor = FLinearColor(0.8f, 0.9f, 1.0f, 0.7f);
+
+    // --- 선택된 페이즈의 리드라인/코너 색과 불투명도.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Color")
+    FLinearColor SelectedColor = FLinearColor(1.0f, 0.72f, 0.3f, 1.0f);
+
+protected:
+    virtual void NativeConstruct() override;
+    virtual void NativeDestruct() override;
+    virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
+    virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geometry,
+        const FSlateRect& CullingRect, FSlateWindowElementList& DrawElements, int32 LayerId,
+        const FWidgetStyle& Style, bool bParentEnabled) const override;
+
+    // --- Designer의 실제 클릭 영역. 이 버튼의 위치·크기로 선 끝점과 코너 영역을 계산한다.
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidget))
+    TObjectPtr<UButton> PhaseButton;
+
+    // --- BP의 아이콘 Image. C++은 생성 연출의 불투명도만 갱신하며 브러시·배치를 변경하지 않는다.
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidget))
+    TObjectPtr<UImage> PhaseIcon;
+
+private:
+    UFUNCTION()
+    void HandlePhaseClicked();
+
+    USceneComponent* ResolveTarget() const;
+    bool ProjectTarget(FVector2D& AbsolutePosition) const;
+    float GetRevealDuration() const;
+    float GetIconOpacity(float AnimationTime) const;
+    void UpdateIconReveal();
+    static float EvaluateGrowth(const UCurveFloat* Curve, float Time, float Duration);
+
+    TWeakObjectPtr<USceneComponent> LeaderTarget;
+    FVector2D LeaderAbsolutePosition = FVector2D::ZeroVector;
+    float RevealElapsed = 0.0f;
+    bool bHasProjectedTarget = false;
+    bool bSelected = false;
+    bool bDecorationsVisible = true;
+    FWidgetTransform HomeRenderTransform;
+    bool bHomeTransformCaptured = false;
+    // --- Paint의 최대 3점 버퍼는 위젯이 소유하고 매 프레임 재사용한다.
+    mutable TArray<FVector2D> DrawPoints;
+};

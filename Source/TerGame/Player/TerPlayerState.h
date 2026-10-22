@@ -62,9 +62,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerAttackMotionData* GetAttackData(FGameplayTag AttackTag) const { return Spec.GetAttackData(AttackTag); }
 
-	void SetAttackPresetForSlot(ETerEquipmentSlot EquipmentSlot, const UTerAttackMotionPreset* Preset);
+	void SetAttackPresetForSlot(FTerEquipmentSlot EquipmentSlot, const UTerAttackMotionPreset* Preset);
 
-	void ClearAttackPresetForSlot(ETerEquipmentSlot EquipmentSlot);
+	void ClearAttackPresetForSlot(FTerEquipmentSlot EquipmentSlot);
 
 	void ResetCurrentAttackPreset();
 
@@ -124,6 +124,10 @@ private:
 	/** Optional second starting item, using the same Inventory-to-Equipment path. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Equipment")
 	TObjectPtr<UTerItemDefinition> AdditionalDefaultWeaponItemDefinition;
+
+	/** Optional test potion, granted to Inventory and assigned to QuickBar slot 1 (index 0) at BeginPlay. */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Inventory")
+	TObjectPtr<UTerItemDefinition> DefaultRechargeableItemDefinition;
 
 	bool bAbilitySetsGranted = false;
 	bool bSaveSectionBundleReady = false;

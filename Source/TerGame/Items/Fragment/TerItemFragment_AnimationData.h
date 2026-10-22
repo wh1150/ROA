@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Items/TerItemFragment.h"
+#include "GameplayTagContainer.h"
 #include "UObject/SoftObjectPtr.h"
 #include "TerItemFragment_AnimationData.generated.h"
 
@@ -18,6 +19,10 @@ class TERGAME_API UTerItemFragment_AnimationData : public UTerItemFragment
 	GENERATED_BODY()
 
 public:
+	/** Attack preset keys must be descendants of this root. Required when a preset is supplied. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Animation", meta=(Categories="Ter.Item.Equipment"))
+	FGameplayTag AttackTagRoot;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Animation", meta=(AssetBundles="Equipped"))
 	TSoftObjectPtr<UTerAttackMotionPreset> AttackMotionPreset;
 

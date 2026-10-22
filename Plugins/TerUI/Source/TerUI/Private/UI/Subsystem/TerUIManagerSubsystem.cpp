@@ -501,6 +501,42 @@ bool UTerUIManagerSubsystem::IsPolicyInitializedForPlayer(ULocalPlayer* LocalPla
 	return CurrentPolicy && CurrentPolicy->GetRootLayout(LocalPlayer);
 }
 
+UTerUIActivatableWidget* UTerUIManagerSubsystem::PushExtensionWidgetForPlayer(
+	ULocalPlayer* LocalPlayer, FGameplayTag LayerTag, FGameplayTag ExtensionTag)
+{
+	if (!LocalPlayer || !ExtensionTag.IsValid() || !IsPolicyInitializedForPlayer(LocalPlayer))
+	{
+		return nullptr;
+	}
+
+	UClass* WidgetClass = nullptr;
+	int32 HighestPriority = MIN_int32;
+	for (const UTerUIExtensionData* Data : CachedExtensionData)
+	{
+		if (!Data || !RegisteredExtensionDataPaths.Contains(FSoftObjectPath(Data)))
+		{
+			continue;
+		}
+		for (const FTerUIExtensionEntry& Entry : Data->ExtensionEntries)
+		{
+			if (Entry.ExtensionPointTag == ExtensionTag
+				&& (!WidgetClass || Entry.Priority > HighestPriority))
+			{
+				WidgetClass = Entry.WidgetClass.Get();
+				HighestPriority = Entry.Priority;
+			}
+		}
+	}
+
+	if (!WidgetClass || !WidgetClass->IsChildOf(UTerUIActivatableWidget::StaticClass()))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[TerUI] No activatable extension screen: %s"),
+			*ExtensionTag.ToString());
+		return nullptr;
+	}
+	return PushWidgetForPlayer(LocalPlayer, LayerTag, WidgetClass);
+}
+
 void UTerUIManagerSubsystem::RemoveWidget(
 	FGameplayTag LayerTag,
 	UTerUIActivatableWidget* Widget)
