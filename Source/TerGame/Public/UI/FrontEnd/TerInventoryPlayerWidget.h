@@ -52,6 +52,23 @@ public:
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Phase")
     void SelectModulePhase(ETerInventoryModulePhase Phase);
 
+    // --- 하단 탐색 전용. 최초 진입은 기존 도킹, 모듈 간 전환은 BP Close 완료를 기다린다.
+    UFUNCTION(BlueprintCallable, Category="Inventory|Module Phase")
+    void NavigateModulePhase(ETerInventoryModulePhase Phase);
+
+    // --- BP 소켓 목록 Close 완료에서 호출한다. 취소/이미 완료된 요청은 무시한다.
+    UFUNCTION(BlueprintCallable, Category="Inventory|Module Phase")
+    void CompleteModulePhaseSwitch();
+
+    // --- 모듈 전환 시 퇴장/등장 블링크 각각의 시간(초). Close가 더 길면 완료까지 기다린다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Inventory|Module Switch|Animation",
+        meta=(ClampMin="0", Units="s"))
+    float ModuleSwitchBlinkDuration = 0.3f;
+
+    // --- 모듈 전환 퇴장/등장의 블링크 횟수. 최초 도킹 블링크와 독립적이다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Inventory|Module Switch|Animation", meta=(ClampMin="1"))
+    int32 ModuleSwitchBlinkCount = 3;
+
     // --- 좌우 버튼용 순환 선택. 양수는 다음, 음수는 이전 페이즈이며 0은 무시한다.
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Phase")
     void CycleModulePhase(int32 Direction);
@@ -177,7 +194,9 @@ private:
         Blinking,
         Moving,
         Focused,
-        Returning
+        Returning,
+        Switching,
+        SwitchEntering
     };
     EModuleDockStage ModuleDockStage = EModuleDockStage::Overview;
     ETerInventoryModulePhase DockPhase = ETerInventoryModulePhase::None;
@@ -186,7 +205,12 @@ private:
     float DockProgress = 0.0f;
     float DockReturnStart = 0.0f;
     float DockOpacity = 1.0f;
+    bool bModuleSwitchCloseFinished = false;
     void UpdateModuleDock(float DeltaTime);
+    void UpdateModuleSwitch();
+    void UpdateModuleDockMovement();
+    void SetDockOpacity(float Opacity);
+    static float EvaluateBlinkOpacity(float Progress, int32 Count, bool bEntering);
 
     UPROPERTY(Transient)
     TArray<TObjectPtr<UTerInventoryModuleSocketItem>> ModuleSocketItems;

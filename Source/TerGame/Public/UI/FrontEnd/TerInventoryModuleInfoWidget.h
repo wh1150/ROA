@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
-#include "UI/TargetInfo/TerTargetInfoWidget.h"
+#include "UI/Foundation/TerUIEffectTypes.h"
 #include "TerInventoryModuleInfoWidget.generated.h"
 
 // --- 모듈 정보에 타겟 Scan Info의 문자 복원·시차 점멸을 적용한다.

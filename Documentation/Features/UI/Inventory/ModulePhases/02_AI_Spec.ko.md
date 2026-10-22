@@ -4,7 +4,7 @@
 
 - 캐릭터 / 무기 / 스겟 세 페이즈. 대상 옆 아이콘과 우하단 아이콘은 동일 동작.
 - 전신샷에는 선택이 없다. 활성 대상의 아이콘만 기존 MI 해칭을 사용한다.
-- 리드라인 후 좌상→우상→우하→좌하 순서로 시간차를 두고 코너를 생성한다.
+- 리드라인 후 타겟 인포와 같은 코너스캔(공통 MakeCornerScan)을 재생하고, 소멸 없이 ㄱ자를 유지한다.
 - 별도 재사용 위젯과 BP 조절 속성이 필요하며 이번 작업에서 BP 제작/연결까지 수행한다.
 - 사용자가 작성한 레이아웃/머티리얼 수정은 보존한다. 요청하지 않은 장착 데이터 구현이나
   게임플레이 제어, 소스컨트롤 통합은 하지 않는다.
@@ -78,8 +78,10 @@ BP 저장 성공 반환만으로 동작을 확정하지 않고 컴파일과 새 
 기존 순서를 보존하되 각 연출의 타이밍과 커브를 독립 설정한다.
 
 - AnimationTime = RevealElapsed - max(0, RevealStartDelay).
-- 리드라인 진행은 EvaluateGrowth(LeaderGrowthCurve, AnimationTime, LeaderDuration).
-- 코너 i의 시작은 LeaderDuration + CornerDelay + i*CornerStagger. i=0..3 시계방향이다.
+- 리드라인 진행은 UTerUIEffectLibrary::EvaluateTimedProgress(LeaderGrowthCurve, AnimationTime, LeaderDuration).
+  경로(시작점 쪽 아이콘 측면 중앙 + 수평 꺾임)와 그리기는 MakeBoxLeaderLine, 코너는 MakeCornerScan이 담당한다.
+- 코너스캔 시작은 LeaderDuration + CornerDelay. 이후 시간은 FTerUICornerScanSettings(CornerScan)를 따른다.
+  종료 시각은 GetCornerScanAppearDuration. CornerStagger/Duration/GrowthCurve/Length는 2026-10-22 제거했다.
 - 아이콘 시작은 LeaderDuration + IconDelay. IconBlinkDuration 동안 IconBlinkCurve의 알파를 사용한다.
 - 커브가 없으면 IconBlinkCount의 주기마다 전반 1/후반 0을 출력한다. 완료 후 1로 고정한다.
 - 전체 종료는 StartDelay + LeaderDuration + max(코너 종료, 아이콘 종료)다.
@@ -105,7 +107,7 @@ IconAndCornerOffset은 C++에 노출한 설정값일 뿐 C++ 레이아웃 코드
   Opacity와 목록 가시성을 적용한다. 목적지는 BP가 제공한 ModuleSocketOverlay의 실제 Geometry다.
   C++은 런타임 컨테이너 생성, reparent, 슬롯 덮어쓰기를 하지 않는다.
 - 링크의 HomeRenderTransform은 최초 Construct에서 보관한다. 재진입 때 도킹된 Transform을
-  원위치로 덮어쓰지 않는다. 복귀 후 장식 가시성 전환에서 Reveal을 한 번 재생한다.
+  원위치로 덮어쓰지 않는다. 복귀 후 장식 가시성은 기존 Reveal 진행도를 그대로 복원한다.
 - FTerInventoryModuleSocketDefinition: Label, FSlateBrush Icon, AdditionalModuleSlots.
   모든 페이즈가 같은 구조이며 기본 추가칸 수만 Elly/Weapon=1, Suget=0이다.
   UI 데이터 객체는 호스트 소유, 추가칸 객체는 해당 항목 소유다. 실제 Item Instance나 장착 데이터를
@@ -128,3 +130,126 @@ IconAndCornerOffset은 C++에 노출한 설정값일 뿐 C++ 레이아웃 코드
 기존 무기 ItemDefinition은 develop 에셋에 슬롯 태그만 이식했고, HUDTest는 현재 Experience가
 정상적으로 메뉴 Extension을 제공하므로 맵 자체를 변경하지 않았다. 원격의 PS_Character 전체를
 덮지 않고 DefaultRechargeableItemDefinition=DA_Elixir만 이식했다. 상세 검증 결과는 진행도 문서를 따른다.
+
+## 뎁스 복귀 재등장 지연 수정
+
+SetDecorationsVisible(true)에서 ReplayReveal을 호출하면 복귀 이동이 끝난 뒤 생성 대기를 다시
+거쳐 링크/아이콘이 나타났다. 가시성 변경에서 Replay를 제거하고 기존 진행도를 유지한다.
+초기 진입 NativeConstruct와 메뉴의 명시적 Replay 경로는 그대로 둔다. 추가 타이머/캐시는 없다.
+확대는 디자이너 제어를 유지하며 WBP_InventoryPlayerWidget의 DockedIconScale만 1.6으로 변경한다.
+
+후속 요청으로 선·코너 재생성은 다시 제공하되 아이콘 RevealElapsed와 별도인
+DecorationElapsed를 사용한다. SetDecorationsVisible의 false→true에서만 장식 시간을
+RevealStartDelay - DecorationReplayDelay로 초기화하고, 기존 타겟→아이콘 길이 진행 및
+코너 순차 생성 계산을 사용한다. 숨김 중 장식 시간은 진행하지 않는다.
+반복 true 요청은 초기화하지 않고 완료 후 시간은 고정한다. 추가 타이머/할당은 없다.
+
+## BP 소켓 목록 Open/Close 연결
+
+- 사용자 저작 WGA_ModuleSocket_Open/Close의 트랙·키·길이와 위젯 계층을 유지한다.
+- OnModuleDockUpdated의 ShouldShowModuleSockets와 BP bool SocketListOpenRequested를 비교한다.
+  false→true에서 Close 중단, 목록 표시/데이터 갱신, Open 재생을 한 번 수행한다.
+  true→false에서 Open 중단 후 Close를 한 번 재생한다.
+- 목록 데이터 갱신은 페이즈 변경 이벤트에서 Open 전환으로 이동했다. Returning 종료 시
+  CurrentModulePhase=None이 되어도 Close가 끝나기 전 행 데이터가 사라지지 않도록 한다.
+- Construct에서 Close 완료 델리게이트를 동일 핸들러로 Unbind 후 Bind한다.
+  SocketListCloseFinished는 열기 요청이 없는 경우에만 목록을 Collapsed로 바꾼다.
+- 새로운 C++ 로직·Tick·타이머·레이아웃 생성은 없다. 상태 변경 시에만 재생/목록 갱신한다.
+
+## 선택 인디케이터 높이 정렬
+
+호스트 BP의 SocketSelectionIndicator 높이 80이 실제 MainSocketSize 높이 64보다 커서
+하단이 넘어갔다. BP의 HeightOverride만 64로 맞추며 기존 행 원점 Y=6 보정과
+공용 인디케이터 보간을 유지한다. 자동 레이아웃 제어를 C++로 추가하지 않는다.
+
+## Module Link 아이콘 X/Y 배율
+
+WBP_InventoryModuleLink에 Instance Editable Vector2D IconScale(기본 1,1)을 둔다.
+PreConstruct의 기존 브러시 초기화 후 PhaseIcon.SetRenderScale로 적용한다.
+아이콘 Image만 조절하며 기존 버튼 Geometry 기반 선/코너 계산과 위젯 계층은 유지한다.
+부모 도킹 Transform과 자연스럽게 곱해지며 새 C++ 속성·Tick·컨테이너는 추가하지 않는다.
+
+## 추가칸 데이터 생성 Ensure 수정
+
+GetModuleSocketItems에서 NewObject<UObject>(Item)로 빈 추가칸을 생성한 것은 잘못이다.
+UE 5.8 UObject는 Abstract이며 StaticAllocateObjectErrorTests의 추상 클래스 검사에 걸린다.
+빈 concrete UObject 파생형 UTerInventoryAdditionalModuleSlotItem을 생성하도록 수정한다.
+Outer는 기존 부모 소켓 Item, 강한 참조는 UPROPERTY AdditionalSlots 배열로 유지한다.
+배열의 공개 UObject 타입, BP Entry 연결, 생성 시점/항목 개수는 변경하지 않는다.
+
+## 하단 탐색의 모듈 간 전환
+
+- SelectModulePhase는 기존 리드라인/처음 진입/Back 도킹 경로를 보존한다.
+  하단 세 버튼은 NavigateModulePhase, 좌우 버튼은 CycleModulePhase→NavigateModulePhase로 진입한다.
+- Focused/SwitchEntering에서 다른 모듈 탐색 시 Switching으로 전환한다. DockProgress를 유지하여
+  현재 아이콘을 이동시키지 않는다. ShouldShowModuleSockets=false로 BP가 기존 Close를 재생한다.
+- C++은 ModuleSwitchBlinkDuration/Count로 기존 DockFrame.Opacity만 변경하여 3회 퇴장을 생성한다.
+  BP Close 완료가 CompleteModulePhaseSwitch를 호출하고, 퇴장 블링크까지 끝나야 상태를 전환한다.
+- 다음 모듈은 DockProgress=1, SwitchEntering으로 즉시 도킹 위치에서 시작한다.
+  ShouldShowModuleSockets=true로 기존 BP가 데이터 갱신/Open을 실행하며 C++은 등장 블링크를 생성한다.
+- Switching 중 탐색은 마지막 목적지만 교체하며 연출/타이머를 누적하지 않는다. Back은 기존 Returning으로
+  취소하고 이후 도착한 Close 완료는 무시한다. 같은 모듈 중복 선택은 재시작하지 않는다.
+- 블링크 생성은 C++, 목록 애니메이션 실행은 BP라는 사용자 지침을 적용한다. 새로운 애니메이션 에셋은 없다.
+  완료 후 setter를 반복하지 않고 기존 HUD 월드 DeltaSeconds 경로를 사용한다.
+- 목록 누락 원인: BP 표시 setter의 대상이 SocketListOverlay로 바뀌고 부모 ModuleSocketListBounds가
+  Collapsed로 남았다. 부모를 표시/숨김 대상으로 연결한다. 기존 사용자 애니메이션 트랙/키는 유지한다.
+
+## 인벤토리 모듈 카메라 시퀀스
+
+- 프로필은 Overview/Elly/Weapon/Suget이다. None→Overview, Character→Elly로 BP에서 매핑한다.
+  화면 기본 요청은 Overview다. UI 상태별 태그와 호출 책임은 BP에 둔다.
+- 최초 전신/전체 배치와 Elly 몸체 확대는 별도 구도다. 기존 숫자 에셋은 보존하고
+  SC_UI_Inventory_ 접두사의 7개 LevelSequence를 새로 저작했다.
+- Overview Entry는 Enter, 세 상세 프로필 Entry는 각각 EnterElly/EnterWeapon/EnterSuget이다.
+  Overview↔상세 6개, 상세 간 6개 전환을 DA에 명시한다. 역방향은 같은 자산을 공유한다.
+- FTerSequenceCameraTransition.bPlayReverse를 추가한다. PlaySequence에서 마지막 유효 프레임으로
+  Jump한 후 PlayReverse한다. GetEndTime은 배타적 끝이므로 한 프레임을 뺀다.
+  정방향/Idle/Exit의 기존 기본 동작은 유지한다.
+- 시퀀스는 플레이어 위치와 visible facing yaw를 기준으로 한 기존 TransformOrigin을 사용한다.
+  Camera/Character 태그 바인딩과 CameraComponent 자식 바인딩을 유지한다.
+  카메라 Transform과 CurrentFocalLength에 키를 두어 이전 렌즈값에 의존하지 않도록 한다.
+- 30fps 타임라인에 최소 키와 Cubic 접선으로 경로를 저작한다. 런타임 경로 생성·추가 Tick·검색·UI
+  컨테이너 생성은 없다. 기존 Sequence 재생 객체를 재사용하고 DA hard reference를 유지한다.
+- OnModulePhaseChanged의 기존 선택 bool을 사용해 화면의 SetInventoryCameraProfile을 호출한다.
+  하단 전환의 임시 선택은 전달하지 않고 확정 시점만 전달한다. 화면 참조는 OnActivated에서
+  전달하며 새 카메라 요청이나 Controller 입력 경로를 만들지 않는다.
+- 동일 프로필 요청은 Entry를 반복하지 않는다. Idle 미지정 시 기존 카메라 모드의 마지막 뷰 유지,
+  닫기 시 기존 요청 해제/복귀 흐름을 사용한다. 시퀀스 중 취소는 기존 내부 보간을 유지한다.
+- PIE 중 BP 컴파일은 하지 않는다. 임시 테스트가 PIE 객체를 Python 전역에 보관하지 않도록 한다.
+
+## 인벤토리 코드 정리 범위
+
+- UTerInventoryPlayerWidget의 UpdateModuleDock는 시간과 상태 분기를 소유한다.
+  UpdateModuleSwitch는 Close 완료와 블링크 완료의 기존 합류 조건을, UpdateModuleDockMovement는
+  도착/복귀와 PendingDockPhase 처리를 담당한다. SetDockOpacity는 변경 시에만 BP에 알린다.
+  EvaluateBlinkOpacity는 최초 선택/모듈 전환의 공통 점멸 계산만 수행한다.
+- BP 공개 API/속성 및 enum은 유지한다. 독립적인 도킹과 전환 시간값도 합치지 않는다.
+  소켓 데이터는 기존 명시적 조회 시 재생성 계약을 유지하고 추가칸 배열 용량만 예약한다.
+- ModuleInfo의 ActiveLines는 아직 종료하지 않은 행만 보관한다. 역순 순회/RemoveAtSwap으로
+  완료 행을 제거한다. 완료 기준은 복호화가 아니라 생성 점멸과 복호화+완료 점멸 전체다.
+  완료 시 원문/알파가 이미 복원되어 있으므로 Replay 시 진행 중인 행만 복원하면 된다.
+  Visuals 역시 생성 점멸 종료 후 활성 목록에서 제거한다. 새 장기 캐시는 추가하지 않는다.
+- InventoryViewModel의 EntryCache 수명은 기존처럼 소유자 변경/StopListening/아이템 제거까지다.
+  각 Entry의 갱신은 계속 수행하되 Entries의 포인터 목록과 순서가 같으면 목록 FieldNotify를
+  반복하지 않는다. 카테고리/DisplayData/Shop 설정이 같으면 Refresh를 생략한다.
+  StartListening 재사용 시 세 리스너 핸들을 모두 확인한다. 소유자 구분은 유지한다.
+- 카메라 커브는 짧은 접근 2키, 큰 회전 경로 최대 5키, 상수 채널은 default로 둔다.
+  렌즈는 단일 CurrentFocalLength 트랙의 2키 또는 default로 편집한다.
+  끝점 가감속은 평평한 User 접선, 내부 경로 키는 Smart Auto 접선이며 역방향 자산은 복제하지 않는다.
+
+- 최종 커브 작업은 사용자 수정본의 2~4개 위치/회전 키 시각과 값을 기준으로 한다.
+  시작/끝 User 접선 0, 중간 Smart Auto를 적용하고 상수 채널만 default로 정리한다.
+  최초 Enter 도착점은 EnterElly/Weapon/Suget의 공통 시작 전신 구도를 기준으로 맞춘다.
+  이전 초안 좌표와 비교하는 테스트는 사용자 구도가 확정된 이후 유효한 판정 기준이 아니다.
+
+## 2026-10-22 코너스캔 공통화
+
+- 요구: 타겟 인포 코너스캔 생성 연출을 인벤토리 모듈링크에 그대로 적용. 소멸은 하지 않고 유지(사용자 결정).
+- 구조: `FTerUICornerScanSettings`(TerUIEffectTypes.h)와 `UTerUIEffectLibrary::MakeCornerScan`.
+  TargetCornerScan은 `FTerTargetCornerScanSettings::ToAppearSettings()`로 변환하고 모서리별 Erase만 계산해 전달한다.
+  타겟 BP의 저장 구조는 변경하지 않는다. 내부 점 확장 시간 clamp(Grow*0.95)는 공통 함수가 계산한다.
+- 인벤토리 DPI 규칙: DotSize/CornerLength/CornerThickness는 화면 px(Geometry.Scale로 나눔). 기존 Slate 단위와 배율 1에서 같다.
+- BP: WBP_InventoryModuleLink CDO의 CornerScan에 WBP_TargetInfoHUD 값을 복사했다.
+  삭제된 CornerGrowthCurve(C_SpringIn) 및 WBP_InventoryPlayerWidget의 인스턴스 CornerLength 오버라이드는 사라진다.
+- 검증: 빌드, Ter.UI.Effects.Shared, Ter.UI.TargetInfo.* 회귀(ArmorGauge 기존 실패 1건 제외) 통과.
+  PIE 인벤토리에서 장식 표시 강제 후 최종 ㄱ자 표시 확인. 중간 프레임(점·내부 점)은 육안 미확인.

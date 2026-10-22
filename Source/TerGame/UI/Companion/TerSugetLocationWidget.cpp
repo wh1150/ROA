@@ -8,6 +8,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Rendering/DrawElementTypes.h"
 #include "Rendering/SlateRenderer.h"
+#include "UI/Foundation/TerUIEffectLibrary.h"
 
 void UTerSugetLocationWidget::NativeOnInitialized()
 {
@@ -81,8 +82,7 @@ int32 UTerSugetLocationWidget::NativePaint(const FPaintArgs& Args, const FGeomet
 		}
 		TextPosition += FVector2D((ContentSize.X - TextSize.X) * 0.5, 36.0);
 	}
-	FSlateDrawElement::MakeText(DrawElements, Layer + 1,
-		Geometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(TextPosition)), Label, Font,
-		ESlateDrawEffect::None, FLinearColor(1, 1, 1, Color.A));
+	UTerUIEffectLibrary::MakeSpacedText(DrawElements, Layer + 1, Geometry, TextPosition, Label, Font,
+		FLinearColor(1, 1, 1, Color.A));
 	return Layer + 1;
 }

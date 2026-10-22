@@ -25,6 +25,13 @@ struct FTerInventoryModuleSocketDefinition
     int32 AdditionalModuleSlots = 1;
 };
 
+// --- 추가 모듈칸 ListView의 항목 식별자. 추상 UObject 대신 생성 가능한 표시 데이터를 사용한다.
+UCLASS()
+class TERGAME_API UTerInventoryAdditionalModuleSlotItem : public UObject
+{
+    GENERATED_BODY()
+};
+
 // --- ListView에 공급하는 소켓 표시 데이터. 실제 아이템 장착을 수행하지 않는다.
 UCLASS(BlueprintType)
 class TERGAME_API UTerInventoryModuleSocketItem : public UObject

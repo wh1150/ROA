@@ -10,6 +10,7 @@
 #include "UI/FrontEnd/TerInventoryScreen.h"
 #include "UI/FrontEnd/TerInventorySocketData.h"
 #include "UI/Foundation/TerHUDAnimationLibrary.h"
+#include "UI/Foundation/TerUIEffectLibrary.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/UObjectIterator.h"
 
@@ -32,6 +33,7 @@ void UTerInventoryPlayerWidget::InitializeModulePhases()
     DockPhase = PendingDockPhase = ETerInventoryModulePhase::None;
     DockProgress = DockElapsed = 0.0f;
     DockOpacity = 1.0f;
+    bModuleSwitchCloseFinished = false;
     SelectedModuleSocketIndex = INDEX_NONE;
     ModuleSocketItems.Reset();
     bModulePhaseInitialized = false;
@@ -90,19 +92,62 @@ void UTerInventoryPlayerWidget::UpdateModuleDock(float DeltaTime)
         return;
     }
     DockElapsed += FMath::Max(0.0f, DeltaTime);
+    if (ModuleDockStage == EModuleDockStage::Switching || ModuleDockStage == EModuleDockStage::SwitchEntering)
+    {
+        UpdateModuleSwitch();
+        return;
+    }
     if (ModuleDockStage == EModuleDockStage::Blinking)
     {
         if (DockBlinkDuration > 0.0f && DockElapsed < DockBlinkDuration)
         {
-            DockOpacity = FMath::Fmod(DockElapsed / DockBlinkDuration * FMath::Max(1, DockBlinkCount), 1.0f)
-                < 0.5f ? 1.0f : 0.0f;
-            OnModuleDockUpdated();
+            SetDockOpacity(EvaluateBlinkOpacity(DockElapsed / DockBlinkDuration, DockBlinkCount, false));
             return;
         }
         DockElapsed = FMath::Max(0.0f, DockElapsed - DockBlinkDuration);
         DockOpacity = 1.0f;
         ModuleDockStage = EModuleDockStage::Moving;
     }
+    UpdateModuleDockMovement();
+}
+
+void UTerInventoryPlayerWidget::UpdateModuleSwitch()
+{
+    const bool bEntering = ModuleDockStage == EModuleDockStage::SwitchEntering;
+    const bool bFinished = ModuleSwitchBlinkDuration <= 0.0f || DockElapsed >= ModuleSwitchBlinkDuration;
+    const float Progress = bFinished ? 1.0f : DockElapsed / ModuleSwitchBlinkDuration;
+    SetDockOpacity(bFinished ? (bEntering ? 1.0f : 0.0f)
+        : EvaluateBlinkOpacity(Progress, ModuleSwitchBlinkCount, bEntering));
+    if (!bFinished)
+    {
+        return;
+    }
+    if (bEntering)
+    {
+        ModuleDockStage = EModuleDockStage::Focused;
+    }
+    else if (bModuleSwitchCloseFinished)
+    {
+        CompleteModulePhaseSwitch();
+    }
+}
+
+void UTerInventoryPlayerWidget::SetDockOpacity(float Opacity)
+{
+    if (DockOpacity != Opacity)
+    {
+        DockOpacity = Opacity;
+        OnModuleDockUpdated();
+    }
+}
+
+float UTerInventoryPlayerWidget::EvaluateBlinkOpacity(float Progress, int32 Count, bool bEntering)
+{
+    return UTerUIEffectLibrary::GetToggleBlink(Progress, Count, !bEntering);
+}
+
+void UTerInventoryPlayerWidget::UpdateModuleDockMovement()
+{
     const bool bReturning = ModuleDockStage == EModuleDockStage::Returning;
     const float Duration = bReturning ? DockReturnDuration : DockMoveDuration;
     const float Time = Duration > 0.0f ? FMath::Min(DockElapsed / Duration, 1.0f) : 1.0f;
@@ -127,6 +172,57 @@ void UTerInventoryPlayerWidget::UpdateModuleDock(float DeltaTime)
     }
 }
 
+void UTerInventoryPlayerWidget::NavigateModulePhase(ETerInventoryModulePhase Phase)
+{
+    if (static_cast<uint8>(Phase) >= static_cast<uint8>(ETerInventoryModulePhase::None))
+    {
+        return;
+    }
+    if (ModuleDockStage == EModuleDockStage::Switching)
+    {
+        PendingDockPhase = Phase;
+        return;
+    }
+    if (ModuleDockStage != EModuleDockStage::Focused && ModuleDockStage != EModuleDockStage::SwitchEntering)
+    {
+        SelectModulePhase(Phase);
+        return;
+    }
+    if (Phase == CurrentModulePhase)
+    {
+        return;
+    }
+    PendingDockPhase = Phase;
+    ModuleDockStage = EModuleDockStage::Switching;
+    DockElapsed = 0.0f;
+    DockOpacity = 1.0f;
+    bModuleSwitchCloseFinished = false;
+    SelectedModuleSocketIndex = INDEX_NONE;
+    // 도킹 좌표를 유지한다. BP는 목록 Close를 실행하고 블링크 출력은 기존 프레임으로 전달한다.
+    OnModuleDockUpdated();
+}
+
+void UTerInventoryPlayerWidget::CompleteModulePhaseSwitch()
+{
+    if (ModuleDockStage != EModuleDockStage::Switching)
+    {
+        return;
+    }
+    bModuleSwitchCloseFinished = true;
+    if (DockElapsed < FMath::Max(0.0f, ModuleSwitchBlinkDuration))
+    {
+        return;
+    }
+    CurrentModulePhase = DockPhase = PendingDockPhase;
+    PendingDockPhase = ETerInventoryModulePhase::None;
+    ModuleDockStage = EModuleDockStage::SwitchEntering;
+    DockProgress = 1.0f;
+    DockElapsed = 0.0f;
+    DockOpacity = 0.0f;
+    OnModulePhaseChanged(CurrentModulePhase);
+    OnModuleDockUpdated();
+}
+
 FTerInventoryModuleDockFrame UTerInventoryPlayerWidget::GetModuleLinkDockFrame(
     ETerInventoryModulePhase Phase) const
 {
@@ -148,7 +244,7 @@ FTerInventoryModuleDockFrame UTerInventoryPlayerWidget::GetModuleLinkDockFrame(
 
 bool UTerInventoryPlayerWidget::ShouldShowModuleSockets() const
 {
-    return ModuleDockStage == EModuleDockStage::Focused;
+    return ModuleDockStage == EModuleDockStage::Focused || ModuleDockStage == EModuleDockStage::SwitchEntering;
 }
 
 TArray<UObject*> UTerInventoryPlayerWidget::GetModuleSocketItems()
@@ -181,9 +277,11 @@ TArray<UObject*> UTerInventoryPlayerWidget::GetModuleSocketItems()
         UTerInventoryModuleSocketItem* Item = NewObject<UTerInventoryModuleSocketItem>(this);
         Item->Definition = Definition;
         Item->SocketIndex = Result.Num();
-        for (int32 Index = 0; Index < FMath::Max(0, Definition.AdditionalModuleSlots); ++Index)
+        const int32 AdditionalSlotCount = FMath::Max(0, Definition.AdditionalModuleSlots);
+        Item->AdditionalSlots.Reserve(AdditionalSlotCount);
+        for (int32 Index = 0; Index < AdditionalSlotCount; ++Index)
         {
-            Item->AdditionalSlots.Add(NewObject<UObject>(Item));
+            Item->AdditionalSlots.Add(NewObject<UTerInventoryAdditionalModuleSlotItem>(Item));
         }
         ModuleSocketItems.Add(Item);
         Result.Add(Item);
@@ -206,10 +304,12 @@ void UTerInventoryPlayerWidget::CycleModulePhase(int32 Direction)
 {
     if (Direction != 0)
     {
-        const int32 Index = static_cast<int32>(CurrentModulePhase);
+        const ETerInventoryModulePhase Phase = ModuleDockStage == EModuleDockStage::Switching
+            ? PendingDockPhase : CurrentModulePhase;
+        const int32 Index = static_cast<int32>(Phase);
         const int32 Next = CurrentModulePhase == ETerInventoryModulePhase::None
             ? (Direction > 0 ? 0 : 2) : (Index + (Direction > 0 ? 1 : 2)) % 3;
-        SelectModulePhase(static_cast<ETerInventoryModulePhase>(Next));
+        NavigateModulePhase(static_cast<ETerInventoryModulePhase>(Next));
     }
 }
 

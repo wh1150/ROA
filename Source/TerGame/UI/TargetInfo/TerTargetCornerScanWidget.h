@@ -24,7 +24,7 @@ public:
     // --- 소멸 진행에 따라 배경도 함께 사라진다. BP 위젯 계층이나 슬롯은 변경하지 않는다.
     void SetMarkerState(const FGeometry& SourceGeometry, const FBox2D& Bounds,
         const FTerTargetCornerScanSettings& Settings, float Elapsed, float EraseStart,
-        float InnerDuration, float Expansion, float Thickness, FLinearColor Color, bool bVisible,
+        float Expansion, float Thickness, FLinearColor Color, bool bVisible,
         const FMargin& InBackgroundPadding, const FMargin& InCornerPadding = FMargin(0.0f),
         const FMargin& InCornerInsetRatio = FMargin(0.0f));
 
@@ -49,7 +49,6 @@ private:
     mutable FBox2D ScreenBounds = FBox2D(ForceInit);
     float ScanElapsed = 0.0f;
     float ScanEraseStart = 0.0f;
-    float InnerExpandDuration = 0.0f;
     float MarkerExpansion = 1.0f;
     float LineThickness = 2.0f;
     FLinearColor MarkerColor = FLinearColor::White;
@@ -57,4 +56,6 @@ private:
     FMargin CornerPadding;
     FMargin CornerInsetRatio;
     bool bMarkerVisible = false;
+    // --- 그리기마다 임시 배열을 만들지 않고 코너/점 좌표 버퍼를 재사용한다.
+    mutable TArray<FVector2D> DrawPoints;
 };
