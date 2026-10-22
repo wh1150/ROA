@@ -24,8 +24,8 @@ bool FTerBurstSlotUpgradeModuleTest::RunTest(const FString& Parameters)
 
 	FTerPlayerSpec FirstSpec;
 	FTerPlayerSpec SecondSpec;
-	FirstSpec.SetAttackPresetForSlot(ETerEquipmentSlot::GreatSword, Preset, GetTransientPackage());
-	SecondSpec.SetAttackPresetForSlot(ETerEquipmentSlot::GreatSword, Preset, GetTransientPackage());
+	FirstSpec.SetAttackPresetForSlot(TerEquipmentSlots::GreatSword, Preset, GetTransientPackage());
+	SecondSpec.SetAttackPresetForSlot(TerEquipmentSlots::GreatSword, Preset, GetTransientPackage());
 	const FGameplayTag FirstTag = TerItemTags::Equipment_GreatSword_Burst1;
 	const FGameplayTag SecondTag = TerItemTags::Equipment_GreatSword_Burst2;
 	UTerBurstSlotUpgradeModuleData* ModuleA = NewObject<UTerBurstSlotUpgradeModuleData>();
@@ -59,8 +59,8 @@ bool FTerBurstSlotUpgradeModuleTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("An unconfigured Burst slot is rejected"), FirstSpec.TryEquipBurstSlotUpgradeModule(
 		TerItemTags::Equipment_GreatSword_Burst3, ModuleA, Error));
 
-	FirstSpec.ClearAttackPresetForSlot(ETerEquipmentSlot::GreatSword, GetTransientPackage());
-	FirstSpec.SetAttackPresetForSlot(ETerEquipmentSlot::GreatSword, Preset, GetTransientPackage());
+	FirstSpec.ClearAttackPresetForSlot(TerEquipmentSlots::GreatSword, GetTransientPackage());
+	FirstSpec.SetAttackPresetForSlot(TerEquipmentSlots::GreatSword, Preset, GetTransientPackage());
 	TestTrue(TEXT("Rebuilding the preset preserves equipped modules"),
 		FirstSpec.GetEquippedBurstSlotUpgradeModule(FirstTag) == ModuleB &&
 		FirstSpec.GetEquippedBurstSlotUpgradeModule(SecondTag) == ModuleA);
