@@ -34,6 +34,7 @@ ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializ
 	PatternSelector = CreateDefaultSubobject<UBossPatternSelectorComponent>(TEXT("PatternSelector"));
 	MotionWarping = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarping"));
 	AttackTrace = CreateDefaultSubobject<UAIAttackTraceComponent>(TEXT("AIAttackTrace"));
+	AttackTrace->bUseNotifyDebug = false;
 	Armor = CreateDefaultSubobject<UBossArmorComponent>(TEXT("Armor"));
 	DamageReceiverComponent = CreateDefaultSubobject<UTerMonsterDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
@@ -73,6 +74,41 @@ bool ABossBaseCharacter::TryGetLockOnLocation(FVector& OutLocation) const
 	OutLocation = GetCapsuleComponent()->GetComponentLocation()
 		+ FVector::UpVector * GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * LockOnHeightRatio;
 	return true;
+}
+
+bool ABossBaseCharacter::TryGetLockOnPointLocation(FName PointId, FVector& OutLocation) const
+{
+	if (IsDead() || PointId.IsNone() || !GetMesh()) return false;
+	const FTerLockOnPointDefinition* FoundPoint = nullptr;
+	for (const FTerLockOnPointDefinition& Point : LockOnPoints)
+	{
+		if (Point.PointId != PointId) continue;
+		// Ambiguous identities cannot be selected.
+		if (FoundPoint) return false;
+		FoundPoint = &Point;
+	}
+	if (!FoundPoint || FoundPoint->SocketOrBoneName.IsNone()
+		|| !GetMesh()->DoesSocketExist(FoundPoint->SocketOrBoneName)) return false;
+	if (!FoundPoint->ArmorEntryId.IsNone())
+	{
+		FBossArmorEntryState ArmorState;
+		if (!Armor || !Armor->GetArmorEntryState(FoundPoint->ArmorEntryId, ArmorState)
+			|| !ArmorState.bValid || ArmorState.CurrentArmor <= 0.0f) return false;
+	}
+	OutLocation = GetMesh()->GetSocketLocation(FoundPoint->SocketOrBoneName);
+	return true;
+}
+
+TArray<FName> ABossBaseCharacter::GetLockOnSocketNameOptions() const
+{
+	TArray<FName> Options;
+	Options.Add(NAME_None);
+	if (GetMesh())
+	{
+		for (const FName Name : GetMesh()->GetAllSocketNames()) Options.AddUnique(Name);
+	}
+	Options.Sort([](FName Left, FName Right) { return Left.LexicalLess(Right); });
+	return Options;
 }
 
 UTerTargetInfoViewModel* ABossBaseCharacter::CreateTargetInfoViewModel(UObject* Outer)

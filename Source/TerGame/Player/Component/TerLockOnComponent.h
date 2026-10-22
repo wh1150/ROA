@@ -49,6 +49,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Combat|LockOn")
 	AActor* GetLockOnTarget() const { return LockOnTarget.Get(); }
 
+	/** NAME_None denotes the default point, including fallback from an invalid authored point. */
+	UFUNCTION(BlueprintPure, Category="Combat|LockOn")
+	FName GetLockOnPointId() const;
+
 	// --- 현재 대상의 최초 입장 연출이 완료됐는지 확인한다. 타겟 선택과 구분한다.
 	UFUNCTION(BlueprintPure, Category="Combat|LockOn")
 	bool IsLockOnComplete() const { return HasCompletedLockOnEntry(LockOnTarget.Get()); }
@@ -63,13 +67,14 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Combat|LockOn")
 	FTerLockOnTargetChangedSignature OnLockOnCompleted;
 
-	/** World location the camera aims at on the current target. */
+	/** Selected point used by camera, movement facing, and attack facing. */
 	bool GetLockOnTargetLocation(FVector& OutLocation) const;
 
 	/** Reuses lock-on eligibility and aim point without acquiring or switching a target. */
 	bool TryGetFramingTargetLocation(const AActor* Actor, FVector& OutLocation) const
 	{
 		if (!IsLockOnCandidate(Actor)) { return false; }
+		if (Actor == LockOnTarget.Get()) { return GetLockOnTargetLocation(OutLocation); }
 		OutLocation = GetTargetPoint(Actor);
 		return true;
 	}
@@ -179,8 +184,11 @@ private:
 	bool ProjectToScreen(const FVector& WorldLocation, FVector2D& OutScreenPosition, FVector2D& OutViewportSize) const;
 	AActor* FindBestTarget() const;
 	void SetLockOnTarget(AActor* NewTarget);
+	void SetLockOnSelection(AActor* NewTarget, FName PointId);
+	void NormalizeLockOnPoint();
 
 	TWeakObjectPtr<AActor> LockOnTarget;
+	FName LockOnPointId;
 	UPROPERTY(Transient)
 	TObjectPtr<UTerTargetInfoViewModel> TargetViewModel;
 	TWeakObjectPtr<UTerTargetInfoViewModel> LastTargetViewModel;

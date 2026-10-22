@@ -1,45 +1,34 @@
 #pragma once
 
-#include "GameplayTagContainer.h"
-#include "Items/TerItemFragment.h"
-#include "Templates/SubclassOf.h"
+#include "Engine/DataTable.h"
+#include "Items/Fragment/TerItemFragment_Usable.h"
 #include "TerItemFragment_Consumable.generated.h"
 
 class FDataValidationContext;
 class UAnimMontage;
-class UGameplayEffect;
 class UTerItemDefinition;
 
-USTRUCT(BlueprintType)
-struct TERGAME_API FTerConsumableEffectEntry
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Consumable|Effect")
-	TSubclassOf<UGameplayEffect> EffectClass;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Consumable|Effect", meta=(Categories="Ter.Item.Data"))
-	TMap<FGameplayTag, float> SetByCallerMagnitudes;
-
-	static void GatherRequiredSetByCallerTags(const UGameplayEffect& Effect,
-		FGameplayTagContainer& OutRequiredTags, bool& bOutUsesNameBasedSetByCaller);
-};
-
-/** Ordered gameplay effects, optional use motion, and exact stack cost for a consumable item. */
+/** Explicitly selected table rows are applied in this array's order. */
 UCLASS()
-class TERGAME_API UTerItemFragment_Consumable : public UTerItemFragment
+class TERGAME_API UTerItemFragment_Consumable : public UTerItemFragment_Usable
 {
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Consumable|Effects", meta=(TitleProperty="EffectClass"))
-	TArray<FTerConsumableEffectEntry> Effects;
+	virtual void GetInfoRows(const UTerItemInstance& Instance, TArray<FTerItemInfoRow>& OutRows, const FTerItemInfoContext& Context = FTerItemInfoContext()) const override;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Consumable|Animation")
-	TObjectPtr<UAnimMontage> UseMontage;
+	/** Each handle provides a table reference and the editor's row picker. No table scan. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Consumable|Effects", meta=(RowType="/Script/TerGame.TerConsumableEffectRow"))
+	TArray<FDataTableRowHandle> EffectRows;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Consumable", meta=(ClampMin="1", UIMin="1"))
 	int32 ConsumeCount = 1;
+
+	/** Resolves selected rows and checks the registry and all required SetByCaller inputs. */
+	bool ResolveEffects(const UTerItemDefinition& Definition, TArray<FTerResolvedConsumableEffect>& OutEffects, FString& OutError) const;
+	virtual bool ResolveUse(const UTerItemInstance& Instance, TArray<FTerResolvedConsumableEffect>& OutEffects, FString& OutError) const override;
+	virtual bool CanUse(const UTerItemInstance& Instance, FString& OutError) const override;
+	virtual bool PayUseCost(UTerInventoryManagerComponent& Inventory, UTerItemInstance& Instance) const override;
 
 #if WITH_EDITOR
 	virtual EDataValidationResult ValidateFragment(const UTerItemDefinition& OwnerDefinition, FDataValidationContext& Context) const override;

@@ -39,6 +39,16 @@ public:
 	virtual void Apply_Implementation(ATerCharacter* Interactor, AActor* Target) override;
 };
 
+/** Refills all inventory items with a Rechargeable Fragment to their current stage capacity. */
+UCLASS(Blueprintable, EditInlineNew)
+class TERGAME_API UTerRestEffect_RefillItemCharges : public UTerRestEffect
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Apply_Implementation(ATerCharacter* Interactor, AActor* Target) override;
+};
+
 /** Applies authored rest effects in order without waiting between asynchronous effects. */
 UCLASS(Blueprintable, EditInlineNew)
 class TERGAME_API UTerInteractionAction_Rest : public UTerInteractionAction

@@ -46,7 +46,7 @@ private:
 	/** The last attacked weapon guards first, Katana before any attack; the other weapon is the fallback. */
 	static const UTerGuardMotionData* ResolveGuardMotion(
 		const FGameplayAbilityActorInfo* ActorInfo,
-		ETerEquipmentSlot& OutEquipmentSlot);
+		FTerEquipmentSlot& OutEquipmentSlot);
 
 	void EnterGuard(bool bPlayStartMontage);
 	void ReleaseGuard();
@@ -85,7 +85,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<const UTerGuardMotionData> ActiveGuardMotion;
 
-	ETerEquipmentSlot ActiveEquipmentSlot = ETerEquipmentSlot::None;
+	FTerEquipmentSlot ActiveEquipmentSlot = FTerEquipmentSlot();
 	bool bGuarding = false;
 	bool bReleasing = false;
 	bool bReleasePending = false;

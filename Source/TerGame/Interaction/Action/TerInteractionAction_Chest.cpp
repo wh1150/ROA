@@ -76,7 +76,7 @@ void UTerInteractionAction_Chest::Execute_Implementation(ATerCharacter* Interact
 		for (int32 GrantedIndex = GrantedItemCount - 1; GrantedIndex >= 0; --GrantedIndex)
 		{
 			const FTerChestItemGrant& GrantedItem = Items[GrantedIndex];
-			const int32 RemovedQuantity = Inventory->RemoveItemDefinition(GrantedItem.Definition, GrantedItem.Quantity);
+			const int32 RemovedQuantity = Inventory->RemoveGrantedItemForRollback(GrantedItem.Definition, GrantedItem.Quantity);
 			if (RemovedQuantity != GrantedItem.Quantity)
 			{
 				UE_LOG(LogTer, Warning, TEXT("Chest '%s' rollback for '%s' removed %d of %d."),

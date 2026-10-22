@@ -1,13 +1,15 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameplayTagContainer.h"
 
-class APlayerController;
-class ATerPlayerState;
 class UTerItemInstance;
+class UAbilitySystemComponent;
 
 namespace TerItemActionDispatcher
 {
-	/** Sends the shared item-use Gameplay Event payload. Returns the number of triggered abilities. */
-	TERGAME_API int32 SendUseEvent(ATerPlayerState* PlayerState, APlayerController* Instigator, UTerItemInstance* ItemInstance);
+	/** Authority-only non-UI GameplayEvent dispatch for an inventory-owned item. */
+	TERGAME_API int32 SendActionEvent(UAbilitySystemComponent* AbilitySystem, FGameplayTag ActionTag,
+		UTerItemInstance* ItemInstance, AActor* Instigator = nullptr);
+
 }
