@@ -69,7 +69,8 @@ void UTerAnimNotifyState_AttackArea::NotifyBegin(USkeletalMeshComponent* MeshCom
 	{
 		const FCollisionShape CollisionShape = Shape == ETerAttackAreaShape::Box
 			? FCollisionShape::MakeBox(BoxSize * 0.5) : FCollisionShape::MakeSphere(Radius);
-		Component->StartArea(Transform, CollisionShape, CollisionChannel, this);
+		Component->StartArea(Transform, CollisionShape, CollisionChannel, this, CollisionProfile.Name,
+			bRepeatHits ? RehitInterval : 0.0f);
 	}
 }
 
@@ -79,7 +80,15 @@ void UTerAnimNotifyState_AttackArea::NotifyTick(USkeletalMeshComponent* MeshComp
 	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
 	if (UTerAttackAreaComponent* Component = Owner ? Owner->FindComponentByClass<UTerAttackAreaComponent>() : nullptr)
 	{
-		Component->UpdateArea(this);
+		FTransform Transform;
+		if (bFollowSocket && GetAreaTransform(MeshComp, Transform))
+		{
+			Component->UpdateArea(this, &Transform);
+		}
+		else
+		{
+			Component->UpdateArea(this);
+		}
 	}
 }
 
@@ -119,10 +128,12 @@ void UTerAnimNotifyState_AttackArea::DrawInEditor(FPrimitiveDrawInterface* PDI,
 	}
 	AActor* Owner = MeshComp->GetOwner();
 	const UTerAttackAreaComponent* Component = Owner ? Owner->FindComponentByClass<UTerAttackAreaComponent>() : nullptr;
-	if (Component && Component->IsAreaActive(this))
+	FVector AreaCenter;
+	FQuat AreaRotation;
+	if (Component && Component->GetAreaTransform(this, AreaCenter, AreaRotation))
 	{
-		Transform.SetLocation(Component->GetAreaCenter());
-		Transform.SetRotation(Component->GetAreaRotation());
+		Transform.SetLocation(AreaCenter);
+		Transform.SetRotation(AreaRotation);
 	}
 	if (Shape == ETerAttackAreaShape::Box)
 	{
