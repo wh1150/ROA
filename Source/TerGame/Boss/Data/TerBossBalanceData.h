@@ -23,12 +23,18 @@ struct TERGAME_API FBossBalanceTableRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", ClampMax="180")) float RepositionAngle = 100.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) int32 RecentHistorySize = 3;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float RecentPatternPenalty = 0.5f;
-	// D16: Legacy serialized columns retained for sheet compatibility; runtime armor no longer reads them.
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) int32 WeakArmor = 0;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) int32 StrongArmor = 0;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) int32 SpecialArmor = 0;
-	// D16: Legacy 0-100 percent column; runtime armor no longer reads it.
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", ClampMax="100")) float ArmorDamageReduction = 0.0f;
+};
+
+// 한 행은 한 보스의 기존 ArmorEntries 항목 하나를 갱신한다.
+USTRUCT(BlueprintType)
+struct TERGAME_API FBossArmorBalanceTableRow : public FTableRowBase
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName BossID;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName EntryId;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float MaxArmor = 0.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", ClampMax="1")) float MaxDamageReduction = 0.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float DestroyedDamageMultiplier = 1.0f;
 };
 
 USTRUCT(BlueprintType)
