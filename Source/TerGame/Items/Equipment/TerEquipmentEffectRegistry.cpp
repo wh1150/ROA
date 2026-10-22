@@ -7,6 +7,16 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerEquipmentEffectRegistry)
 
+FText FTerEquipmentEffectRegistration::FormatValue(const float Value) const
+{
+	if (ValueFormat == ETerEquipmentValueFormat::Default) return FText::AsNumber(Value);
+	FNumberFormattingOptions Options;
+	Options.MinimumFractionalDigits = Options.MaximumFractionalDigits =
+		ValueFormat == ETerEquipmentValueFormat::Integer ? 0 : FMath::Clamp(FractionalDigits, 0, 9);
+	return ValueFormat == ETerEquipmentValueFormat::Percent
+		? FText::AsPercent(Value, &Options) : FText::AsNumber(Value, &Options);
+}
+
 const FTerEquipmentEffectRegistration* UTerEquipmentEffectRegistry::ResolveEffect(
 	const FGameplayTag EffectTag, FString& OutError) const
 {
@@ -38,10 +48,21 @@ EDataValidationResult UTerEquipmentEffectRegistry::IsDataValid(FDataValidationCo
 			Context.AddWarning(FText::FromString(FString::Printf(TEXT("Equipment effect '%s' has no display name; tag text will be displayed."), *Pair.Key.ToString())));
 		}
 		FString Error;
+		if (Pair.Value.FractionalDigits < 0 || Pair.Value.FractionalDigits > 9)
+		{
+			Context.AddWarning(FText::FromString(TEXT("Equipment value fractional digits must be 0..9; display clamps this range.")));
+		}
 		if (!ResolveEffect(Pair.Key, Error))
 		{
 			Context.AddError(FText::FromString(Error));
 			Result = EDataValidationResult::Invalid;
+		}
+	}
+	for (const auto& Pair : EventDisplayNames)
+	{
+		if (!Pair.Key.IsValid() || Pair.Value.IsEmpty())
+		{
+			Context.AddWarning(FText::FromString(TEXT("Equipment event display names require a valid tag and nonempty text.")));
 		}
 	}
 	return Result;

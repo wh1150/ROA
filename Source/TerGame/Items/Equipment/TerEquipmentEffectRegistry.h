@@ -6,6 +6,15 @@
 
 class UGameplayEffect;
 
+UENUM(BlueprintType)
+enum class ETerEquipmentValueFormat : uint8
+{
+	Default,
+	Integer,
+	Decimal,
+	Percent
+};
+
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerEquipmentEffectRegistration
 {
@@ -19,6 +28,15 @@ struct TERGAME_API FTerEquipmentEffectRegistration
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect")
 	FGameplayTag SetByCallerTag;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect|Display")
+	ETerEquipmentValueFormat ValueFormat = ETerEquipmentValueFormat::Default;
+
+	/** Fixed fractional digits for Decimal/Percent. Percent uses ratios: 0.2 = 20%. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect|Display", meta=(ClampMin="0", ClampMax="9"))
+	int32 FractionalDigits = 0;
+
+	FText FormatValue(float Value) const;
 };
 
 /** Fragment-scoped vocabulary. Tags and attributes may be supplied by content plugins. */
@@ -30,6 +48,10 @@ class TERGAME_API UTerEquipmentEffectRegistry : public UDataAsset
 public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effects", meta=(ForceInlineRow))
 	TMap<FGameplayTag, FTerEquipmentEffectRegistration> Effects;
+
+	/** Exact authored event tag (including parent subscription tags) to localized name. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effects", meta=(ForceInlineRow))
+	TMap<FGameplayTag, FText> EventDisplayNames;
 
 	const FTerEquipmentEffectRegistration* ResolveEffect(FGameplayTag EffectTag, FString& OutError) const;
 	FText GetEffectDisplayName(FGameplayTag EffectTag) const;

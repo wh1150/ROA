@@ -65,6 +65,10 @@ struct TERGAME_API FTerEquipmentEffectRow : public FTableRowBase
 {
 	GENERATED_BODY()
 
+	/** Localizable named format: Value, Duration, MaxStack, Event. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(MultiLine=true, DataTableImportOptional))
+	FText Description;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment")
 	FName ItemRowName;
 
@@ -73,4 +77,8 @@ struct TERGAME_API FTerEquipmentEffectRow : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment")
 	float Magnitude = 0.0f;
+
+	/** Per equipped effect entry. Zero permits every event; cooldown is not saved. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(ClampMin="0", Units="s"))
+	float CooldownSeconds = 0.0f;
 };

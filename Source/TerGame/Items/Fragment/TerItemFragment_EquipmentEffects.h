@@ -20,13 +20,17 @@ UENUM(BlueprintType)
 enum class ETerEquipmentEffectTiming : uint8
 {
 	Persistent,
-	TagConditional
+	TagConditional,
+	EventDuration,
+	EventInstant,
+	EventStack
 };
 
 UENUM(BlueprintType)
 enum class ETerEquipmentEffectTarget : uint8
 {
-	Self
+	Self,
+	EventTarget
 };
 
 USTRUCT(BlueprintType)
@@ -46,12 +50,17 @@ struct TERGAME_API FTerEquipmentEffectEntry
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect", meta=(RowType="/Script/TerGame.TerEquipmentEffectRow"))
 	FDataTableRowHandle MagnitudeRow;
 
-	/** Reserved event identity/conditions for R-c; current persistent entries require these empty. */
+	/** Matches this tag and its descendants. Only event timings may use event data. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect|Event")
 	FGameplayTag EventTag;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect|Event")
 	FGameplayTagQuery EventTagConditions;
+
+	bool IsEventEffect() const
+	{
+		return Timing == ETerEquipmentEffectTiming::EventDuration || Timing == ETerEquipmentEffectTiming::EventInstant || Timing == ETerEquipmentEffectTiming::EventStack;
+	}
 };
 
 /** Static equipment effects. Committed EquipmentInstances own all granted handles. */
@@ -82,6 +91,9 @@ public:
 	const FTerEquipmentEffectRow* ResolveEffectRow(const FTerEquipmentEffectEntry& Entry, const UTerItemDefinition& Definition, FString& OutError) const;
 	bool BuildEffectSpecs(UAbilitySystemComponent& AbilitySystem, const UTerItemDefinition& Definition,
 		UObject* SourceObject, TArray<FGameplayEffectSpecHandle>& OutSpecs, FString& OutError) const;
+	bool BuildEventEffectSpec(const FTerEquipmentEffectEntry& Entry, UAbilitySystemComponent& SourceASC,
+		UAbilitySystemComponent& TargetASC, const UTerItemDefinition& Definition, UObject* SourceObject,
+		FGameplayEffectSpecHandle& OutSpec, FString& OutError) const;
 
 #if WITH_EDITOR
 	virtual EDataValidationResult ValidateFragment(const UTerItemDefinition& OwnerDefinition, FDataValidationContext& Context) const override;

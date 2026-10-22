@@ -50,4 +50,12 @@ struct TERGAME_API FTerItemInfoRow
 
 	UPROPERTY(BlueprintReadOnly, Category="Item|Info")
 	FText Value;
+
+	/** When present, replaces the label/value presentation. */
+	UPROPERTY(BlueprintReadOnly, Category="Item|Info")
+	FText Description;
+
+	/** Retains description-only presentation even if all format arguments are empty. */
+	UPROPERTY(BlueprintReadOnly, Category="Item|Info")
+	bool bUseDescription = false;
 };

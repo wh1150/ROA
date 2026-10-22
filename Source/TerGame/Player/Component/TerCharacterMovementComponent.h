@@ -161,6 +161,7 @@ protected:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
 	friend struct FTerGearAttributeTestAccess;
+	friend struct FTerPlayerEventTestAccess;
 #endif
 	void UpdateDashCharges(float DeltaTime);
 	void UpdateLocomotion(const FVector& PendingInput);

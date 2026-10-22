@@ -657,6 +657,7 @@ bool UTerEquipmentManagerComponent::CommitLoadedItemDefinition(
 	ApplyEquipmentPresentation(EquipmentSlot, Instance);
 	if (Effects)
 	{
+		Instance->StartEventSubscriptions(*Effects);
 		Instance->GrantPassiveAbilities(*Effects);
 	}
 	BroadcastEquipmentChange(EquipmentSlot, PreviousItem, ItemInstance);
@@ -846,6 +847,11 @@ void UTerEquipmentManagerComponent::EndPlay(const EEndPlayReason::Type EndPlayRe
 		CancelEquipmentLoad(Slot);
 	}
 	DiscardPreparedSaveData();
+	// The ASC survives pawn changes, but world teardown must stop gameplay event reactions.
+	TArray<TObjectPtr<UTerEquipmentInstance>> EndingInstances;
+	EquipmentInstances.GenerateValueArray(EndingInstances);
+	for (const auto& Instance : EndingInstances)
+		if (Instance) Instance->RemoveEquipmentEffects();
 	Super::EndPlay(EndPlayReason);
 }
 

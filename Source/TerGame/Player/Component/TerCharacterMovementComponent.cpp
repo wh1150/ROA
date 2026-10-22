@@ -1,4 +1,6 @@
 #include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/Event/TerPlayerEventLibrary.h"
+#include "Player/Event/TerPlayerEventTags.h"
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -250,6 +252,10 @@ bool UTerCharacterMovementComponent::StartDash(const FVector& Direction, float S
 	}
 	SetSprintRequested(false);
 	CharacterOwner->ConsumeMovementInputVector();
+	FGameplayEventData Event;
+	Event.Instigator = CharacterOwner;
+	Event.EventMagnitude = GetDashCharges();
+	UTerPlayerEventLibrary::SendPlayerGameplayEvent(CharacterOwner, TerPlayerEventTags::Dash_Started, Event);
 	return true;
 }
 

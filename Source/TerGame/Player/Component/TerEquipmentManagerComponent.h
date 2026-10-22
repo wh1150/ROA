@@ -101,6 +101,7 @@ public:
 	void RefreshEquipmentPresentation();
 
 private:
+	friend class UTerEquipmentInstance;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
