@@ -75,7 +75,7 @@ Notify는 찌르기 여부·세기·회전·오프셋을 컴포넌트의 `FireSw
 
 ### 기존 몽타주 연결
 
-`DA_AnimationDefaultPreset`의 기본 1~4타와 버스트 4종 및 SwingSmash 후속타, 총 9개 몽타주의 18개 Notify를 이전했다. Sting은 찌르기·Medium, 나머지는 베기·Medium이다. 기존 시작 시각·트랙·각도·오프셋은 보존했다. 원하면 각 Notify의 Strength를 Small / Large로 바꾸면 된다.
+`DA_AnimationDefaultPreset`의 기본 1~4타와 버스트 4종 및 SwingSmash 후속타, 총 9개 몽타주의 18개 Notify를 이전했다. 현재 Sting은 찌르기·Medium, JumpSmash는 베기·Large, 나머지는 베기·Medium이다. 기존 시작 시각·트랙·각도·오프셋은 보존했다. 원하면 각 Notify의 Strength를 Small / Large로 바꾸면 된다.
 
 | 공격 | 타격 순서별 Roll (도) |
 |---|---|
@@ -121,15 +121,51 @@ Notify는 찌르기 여부·세기·회전·오프셋을 컴포넌트의 `FireSw
 
 ## 표면 검흔 데칼
 
-베기 검기의 옆부분이 바닥·벽·구조물 표면과 교차하면 진행 경로에 짧은 데칼을 이어 붙인다. 중앙의 벽 소멸 판정과 별개다. 각 조각은 생성 후 0.5초 동안 원본 재질의 GradientDissolve와 엔진 데칼 수명 페이드를 사용해 지워지고 컴포넌트도 제거된다. 먼저 생성된 부분부터 사라지며 검기가 제거된 뒤에도 남은 수명은 유지한다.
+외형 비교용 흔적 유지 플래그는 제거했고, 에디터 세션의 `hold_for_capture.py` 콜백도 해제해 지우기·자동 정리를 복원했다. BrushEraseDuration=0의 지우기 비활성 의미는 유지하지만 일반 생성에서는 계산한 소멸 시간을 전달한다.
+
+검기 BP의 **Class Defaults → Sword Wave → Scar → ScarFadeDelay**에서 완전히 그린 뒤 페이드 시작 전까지 유지할 시간을 초 단위로 지정한다. 기본값 0은 기존처럼 그리기 직후 지우기를 시작하고, 2로 지정하면 그리기를 마친 뒤 2초 동안 유지한다. 페이드 속도·부드러움·생성 간격은 바꾸지 않는다. MI에는 `BrushFadeDelay`로 전달하며, 총 수명은 `그리기 시간 + ScarFadeDelay + 지우기 시간`이다. 정면 검흔은 그리기 시간이 0이므로 생성 시점부터 대기한다. 새 UPROPERTY와 생성 경로는 C++ 재빌드 후 에디터에서 사용할 수 있으며, 빌드는 실행하지 않았다. 재질 동작은 `Saved/Automation/SwordWaveFadeDelay`의 PIE 직접 생성 검사로 확인한다.
+
+지우기는 노이즈 경계에서 알파를 즉시 0으로 자르는 대신 Smoothstep으로 연속 페이드한다. MI의 **Sword Wave Brush → BrushFadeSoftness**로 페이드 구간을 조절하며 기본값은 0.35다. 0.01~1 범위로 계산하며 값이 클수록 넓고 부드럽게 사라진다. 각 위치의 페이드 시작은 `saturate(Field + Gradient) × (1 - Softness)`이고, 이후 Softness 구간 동안 불투명도 1→0으로 변한다. 진행 방향과 전체 소멸 시간은 유지한다. 접촉 중단 시에도 부드러운 페이드가 끝나도록 최초 생성 수명(그리는 시간 + 지우는 시간)을 유지하며, 확인한 접촉 영역의 제한은 그대로 적용한다.
+
+원본 느낌과 POM 방향 보정은 유지했다. `Saved/Automation/SwordWaveSoftFade`의 소·중형 02/대형 01/DrawLimit=0.4 렌더 캡처에서 연속 알파 페이드를 확인했다. C++ 빌드는 실행하지 않았으므로 접촉 중단 시 조기 삭제를 막는 네이티브 수명 변경은 재빌드 후 적용된다.
+
+베기 검기의 옆부분이 바닥·벽·구조물 표면과 교차하면 검기가 붓처럼 지나간 영역만 드러낸다. 중앙의 벽 소멸 판정과 별개다. 조각의 전체 길이가 처음부터 보이지 않도록 그리는 경계와 지우는 경계를 별도로 계산한다. 한 조각을 그리는 시간 `T = 데칼 전체 길이 / 표면 진행 속도`가 지난 뒤 ScarFadeDelay만큼 유지하고, 뒤쪽부터 같은 속도로 지운다. 평평한 바닥에서는 표면 진행 속도가 BP의 `Speed`와 같고, 경사면에서는 표면에 투영한 속도다. 예를 들어 길이 420cm, 속도 3000cm/s이고 지연이 0이면 0.14초 동안 그린 뒤 0.14초 동안 지운다. 접촉이 끊기거나 검기가 사라지면 마지막 확인한 접촉점에서 그리기를 멈추고, 그어진 부분은 설정한 대기·지우기 일정을 따른다.
 
 | 베기 BP | ScarMaterial | ScarWidth (cm) |
 |---|---|---:|
-| Small | `/Game/ARPGVFX/BarBar/Materials/Decals/MI_Decal_crack_long_02` | 64 |
-| Medium | `/Game/ARPGVFX/BarBar/Materials/Decals/MI_Decal_crack_long_02` | 80 |
-| Large | `/Game/ARPGVFX/BarBar/Materials/Decals/MI_Decal_crack_long_01` | 120 |
+| Small | 없음 (검흔 비활성) | 64 |
+| Medium | 없음 (검흔 비활성) | 400 |
+| Large | `/Game/Ter/Player/Combat/SwordWave/Decals/MI_Decal_crack_long_02` | 400 |
 
-검기 BP의 Class Defaults → Sword Wave → Scar에서 조절한다. `ScarSampleDistance`는 접촉 검사 간격으로 기본 40cm이며 최소 10cm다. `ScarLifetime`은 조각 하나의 페이드·정리 시간으로 기본 0.5초다. `ScarMaterial`이 비어 있으면 접촉 검사와 데칼 생성 모두 생략한다. 찌르기 BP 3개는 비워 두었다. 원본 데칼 재질은 수정하지 않았다.
+현재 검흔은 **Large 베기 검기에서만** 생성한다. Medium의 Scar 설정 전체를 Large로 복사했다: 재질 02, 폭 400cm, 길이 배율 15, 페이드 대기 5초, 접촉 검사 간격 40cm, 생성 간격 400cm. Small/Medium은 다른 수치를 남겨 두고 ScarMaterial만 비워 비활성화했으며, 찌르기 3개도 기존 비활성 상태를 유지했다. 검기 자체의 Damage/Speed/Distance/Size/Mesh/Material은 변경하지 않았다. `AM_Burst_JumpSmash`(4타 버스트)의 검기 Notify 1개는 Strength를 Medium→Large로 변경했고 시각·각도·오프셋·베기 여부는 유지했다. 설정 이전 전후와 실행 검증 자료는 `Saved/Automation/SwordWaveLargeScar`에 있다.
+
+저장 후 BP를 다시 로드하고 PIE에서 Small/Medium의 검흔 미생성, 실제 Large 액터의 복사된 수치 및 MID의 페이드 대기 5초 전달을 확인했다. 실제 `AM_Burst_JumpSmash` 재생 중 Notify가 `BP_SwordWave_Slash_Large_C`를 생성하는 것도 확인했다. C++ 빌드는 실행하지 않았다.
+
+검기 BP의 Class Defaults → Sword Wave → Scar에서 조절한다. `ScarSampleDistance`는 접촉 검사 간격으로 기본 40cm이며 최소 10cm다. 고정 수명 `ScarLifetime`은 제거했다. `ScarMaterial`이 비어 있으면 접촉 검사와 데칼 생성 모두 생략한다. 현재는 Large 베기에만 재질을 지정했다.
+
+검기 전용 복사본 `MI_Decal_crack_long_01/02` → `M_SwordWaveScar` → `MF_SwordWaveScar_POM`을 위 Decals 폴더 안에 보관한다. MI의 텍스처·색상·수치 설정은 원본에서 복사했고, 텍스처 리소스 자체는 기존 ARPGVFX 에셋을 공유한다. 원본 마스터의 `pow(1-UV.x, 2) × 노이즈`와 `Gradient` 비교식을 복사본에서 사용해 나타나는 경계와 사라지는 경계를 계산한다. 노이즈 디졸브라 경계가 일정한 직선 속도로 움직이지는 않지만, 두 단계의 시간은 기존 `T = 길이 / 표면 진행 속도`를 유지한다. 접촉 종료 위치 제한은 별도로 적용한다.
+
+`BrushActive / BrushStartTime / BrushDrawDuration / BrushEraseDuration / BrushDrawLimit`은 `M_SwordWaveScar`의 검기용 제어다. 검기는 생성 시 MID에 상수를 한 번 전달하고 시간 진행은 셰이더에서 처리한다. 접촉 종료 시에만 DrawLimit을 추가로 지정한다. BP에서 재질을 교체하려면 이 파라미터를 지원하는 재질을 사용해야 한다. 정면 벽의 검기 폭 방향 검흔은 즉시 드러낸 뒤 지운다. 앞서 ARPG 공용 마스터에 추가했던 제어는 이 복사본으로 옮겼으며, `M_Decal_Master`는 저장소 원본과 동일한 SHA256의 백업으로 복원하고 에디터에서도 다시 로드했다. 엔진의 원본 POM 함수도 수정하지 않았다.
+
+### 회전된 검흔의 깊이 착시 보정
+
+원본 POM은 카메라와 광원 방향을 World→Tangent로 변환한다. 데칼의 기본 Tangent 기준은 회전한 UV 방향을 반영하지 않아, 쇼케이스의 바닥 데칼(Yaw 0)과 달리 회전한 바닥·벽 검흔에서 시차가 다른 방향으로 움직인다. `MF_SwordWaveScar_POM`은 두 변환을 데칼의 실제 축으로 바꾼다. 데칼 UV는 Local Z/Y이므로 `U=normalize(DecalToWorld[2])`, `V=normalize(DecalToWorld[1])`, `N=-normalize(DecalToWorld[0])`에 월드 방향 벡터를 각각 내적한다. 카메라 시차와 POM 그림자가 같은 UV 기준을 사용한다. 크기의 비균일 스케일은 축 정규화로 분리하며, 기존 높이 비율과 POM 스텝 수는 유지한다.
+
+검증 자료는 `Saved/Automation/SwordWavePOM`에 있다. 조명·디졸브를 제외하고 POM UV를 BaseColor로 출력하는 임시 재질로 데칼과 카메라를 함께 Yaw 0/90/180도로 회전하고, 카메라 위치 두 곳에서 비교했다. 중앙 128×128 영역의 회전 전후 RGB 평균 오차(8비트)는 수정 전 약 1.37~1.96, 수정 후 0.005 미만이었다. 실제 Medium의 `FireSwordWave`에서도 Ter MI를 부모로 가진 MID와 BrushActive=1을 확인했다. 이 검증은 바닥 회전에 대한 것으로, 벽·경사면 및 모든 몽타주의 시각 비교는 별도 확인 대상이다. 임시 비교 재질·카메라를 제거하고 테스트 맵 변경을 폐기했다. C++ 빌드는 실행하지 않았다. 당시 유지했던 캡처용 처리는 이후 소멸 복원 단계에서 해제했다.
+
+이전 직선 마스크 검증 자료는 `Saved/Automation/SwordWaveBrush`에 있다. 원본 노이즈 디졸브 전환은 `Saved/Automation/SwordWaveOriginalDissolve`에 기록했다. PIE 직접 생성으로 01/02의 노이즈 생성·소멸, DrawLimit=0.4 중도 종료를 렌더 캡처로 확인했다. BrushActive=0의 변경 전후 기준 이미지도 외형을 비교했다. 현재 에디터에 로드된 네이티브 컴포넌트의 `FireSwordWave`로 실제 Medium을 발사해 원본 MI 기반 MID, BrushActive=1, 그리기·지우기 각각 0.21초(630cm/3000cm/s)가 전달됨을 확인했다. 새 C++ 빌드는 실행하지 않았고, 전체 공격 몽타주·벽·경사면의 통합 동작은 이번에 검사하지 않았다. 임시 테스트 객체는 제거했고, 시작 전부터 수정되어 있던 테스트 맵은 저장하거나 다시 로드하지 않았다. 사용하지 않는 Brush 복제 에셋 3개는 참조가 없음을 확인하고 Saved에 백업한 뒤 제거했다.
+
+`ScarLengthScale`은 발사 방향을 따라 이어지는 데칼의 길이 배율이다. 기본값 10은 현재 길이를 유지하며 5는 현재의 절반, 20은 두 배다. 최소값은 0.01이다. 각 검기 BP에서 독립적으로 지정하며 폭·생성 간격에는 영향을 주지 않는다. 길이를 바꾸면 같은 소멸 속도를 유지하도록 소멸 시간도 비례해서 바뀐다. 정면 벽에서 검기 폭 방향으로 남기는 검흔은 기존 길이를 유지한다. 길이 배율 노출과 속도 연동 변경은 소스와 diff만 확인했으며 빌드 금지 지침에 따라 컴파일·에디터 반영·PIE 검증은 실행하지 않았다. 네이티브 변경이 반영된 에디터에서 항목을 사용할 수 있다. 아래의 0.5초 수명 검증 기록은 속도 연동 전 고정 수명을 사용하던 시점의 결과다.
+
+표면을 스치는 데칼은 생성 시 접촉점에 뒤쪽 끝이 오고, 발사 방향으로 전체 길이만큼 뻗는다. 중심을 `접촉점 + 표면 진행 방향 × 데칼 반길이`로 옮기므로 `ScarLengthScale`을 바꾸면 위치 보정도 자동으로 비례한다. 첫 접촉과 후속 생성 모두 동일하게 끝점을 맞추며, 정면 벽의 폭 방향 검흔은 기존 중심 배치를 유지한다. 이 끝점 배치는 정적 검사만 수행했으며 빌드·PIE는 실행하지 않았다. 아래 중심 간격 측정 기록은 끝점 배치로 바꾸기 전의 결과다.
+
+`ScarSpawnDistance`는 실제 데칼 생성 간격으로 기본 200cm다. 첫 접촉에는 즉시 생성하고, 같은 표면을 스치는 누적 이동 거리가 간격에 도달하면 다음 조각을 생성한다. 접촉 검사 간격 40cm와 분리했으므로 기존 데칼 길이·폭·수명을 유지하면서 생성 빈도만 조절할 수 있다. 생성 위치는 접촉 샘플에 맞춰지며, 접촉이 끊기거나 표면이 바뀌면 누적 간격을 새로 시작한다. 정면 벽의 연속 접촉 중 중복 생성 방지는 유지한다.
+
+생성 간격 분리 후 일반 빌드 성공 및 소·중·대 BP의 기본 생성 간격 200cm를 확인했다. 실제 `AM_Burst_SwingSmashFollow` 몽타주 PIE에서 관찰된 데칼은 이전 13개에서 3개로 줄었으며, 중심 간격은 첫 조각 이후 약 180cm, 다음 구간 200cm였다. 첫 조각은 접촉점 중심, 이후 조각은 접촉 샘플 구간 중심이라 최초 중심 간격에 반 샘플 차이가 있다. 중형 데칼의 길이 420cm·폭 80cm, 발사 방향 축과 소멸을 확인했다. 렌더 캡처와 결과는 `Saved/Automation/SwordWaveScarSpacing`에 있다.
+
+검흔의 지워지는 방향은 캐릭터 쪽에서 검기 진행 방향 쪽이다. 표면을 스치는 데칼의 장축을 반전하여 원본 GradientDissolve가 이 방향으로 진행하도록 맞췄다. 정면 벽의 검기 폭 방향 검흔은 기존 배치를 유지한다. 생성 위치·간격·크기·0.5초 수명과 원본 재질은 변경하지 않았다.
+
+실제 몽타주에서 생성한 데칼 하나만 남긴 PIE 캡처에서 약 0.078초와 0.278초의 잔여 영역을 비교했다. 진행 방향이 화면 위쪽인 캡처에서 아래쪽부터 사라지고 위쪽 끝이 마지막까지 남는 것을 확인했으며, 최종 소멸도 확인했다. 결과와 배경/초기/후기/소멸 이미지는 `Saved/Automation/SwordWaveScarFade`에 있다. 빌드 금지 지침을 새로 받은 뒤 추가 컴파일·빌드는 실행하지 않았다.
 
 바닥·옆벽을 스칠 때 발사 방향을 따라 이어지는 데칼의 길이는 최초 구현 대비 10배로 확대했다. 기본 샘플 구간 40cm에서 투영 길이는 약 42cm → 420cm다. 폭·생성 간격·0.5초 수명은 유지한다. 정면 벽에서 검기 폭 방향으로 남기는 검흔은 이 길이 확대 대상이 아니다.
 
