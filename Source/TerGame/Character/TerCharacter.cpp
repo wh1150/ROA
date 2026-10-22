@@ -10,6 +10,7 @@
 #include "Combat/TerCombatGameplayTags.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
 #include "Physics/TerPhysics.h"
 #include "Player/Component/TerLockOnComponent.h"
 #include "Player/Component/TerLookAtComponent.h"
@@ -18,6 +19,7 @@
 #include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
+#include "Player/Combat/CooperativeAttack/TerCooperativeAttackActor.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerState.h"
@@ -259,6 +261,26 @@ void ATerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 	GetMesh()->SetCollisionResponseToChannel(TerObjectType::Enemy, ECR_Ignore);
+	if (CooperativeAttackClass)
+	{
+		CooperativeAttack = GetWorld()->SpawnActorDeferred<ATerCooperativeAttackActor>(
+			CooperativeAttackClass, GetActorTransform(), this, this,
+			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (CooperativeAttack)
+		{
+			CooperativeAttack->SetFlags(RF_Transient);
+			CooperativeAttack->FinishSpawning(GetActorTransform());
+		}
+	}
+}
+
+void ATerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (IsValid(CooperativeAttack))
+	{
+		CooperativeAttack->Destroy();
+	}
+	Super::EndPlay(EndPlayReason);
 }
 
 void ATerCharacter::InitializeAbilitySystem()

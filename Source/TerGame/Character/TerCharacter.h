@@ -22,6 +22,7 @@ class UTerPoiseComponent;
 class UTerCombatComponent;
 class UTerPlayerCombatComponent;
 class UTerInteractionComponent;
+class ATerCooperativeAttackActor;
 class UInputAction;
 struct FInputActionValue;
 
@@ -105,6 +106,13 @@ public:
 	//~End of APawn interface
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Cooperative Attack")
+	TSubclassOf<ATerCooperativeAttackActor> CooperativeAttackClass;
+
+	UPROPERTY(Transient, VisibleInstanceOnly, BlueprintReadOnly, Category="Ter|Combat|Cooperative Attack")
+	TObjectPtr<ATerCooperativeAttackActor> CooperativeAttack;
 private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerComboComponent> ComboComponent;
