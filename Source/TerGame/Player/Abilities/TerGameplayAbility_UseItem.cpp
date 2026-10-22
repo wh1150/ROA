@@ -16,6 +16,7 @@
 #include "Items/TerItemInstance.h"
 #include "Items/TerItemTags.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "TerLogChannels.h"
@@ -220,6 +221,8 @@ void UTerGameplayAbility_UseItem::ActivateAbility(
 		return;
 	}
 
+	// Consume the current sprint request; holding its key must not resume it after item use.
+	Character->GetTerCharacterMovement()->SetSprintRequested(false);
 	ActiveItemInstance = ItemInstance;
 	bApplyEventReceived = false;
 	bApplied = false;

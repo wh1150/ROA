@@ -194,6 +194,11 @@ FVector UTerCharacterMovementComponent::GetWorldMovementInput() const
 
 void UTerCharacterMovementComponent::SetSprintRequested(bool bRequested)
 {
+	if (bRequested)
+	{
+		const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
+		bRequested = !AbilitySystem || !AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_UseItem);
+	}
 	LocomotionInputState.bWantsToSprint = bRequested;
 	if (bRequested)
 	{
