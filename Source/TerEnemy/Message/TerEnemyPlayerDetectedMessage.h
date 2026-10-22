@@ -1,4 +1,6 @@
-﻿#include "GameplayTagContainer.h"
+﻿#pragma once
+
+#include "GameplayTagContainer.h"
 #include "TerEnemyPlayerDetectedMessage.generated.h"
 
 class AActor;
