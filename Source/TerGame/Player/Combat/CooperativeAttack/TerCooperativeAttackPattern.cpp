@@ -1,51 +1,48 @@
 #include "TerCooperativeAttackPattern.h"
 
-#include "LevelSequence.h"
-#include "MovieScene.h"
+#include "Animation/AnimSequenceBase.h"
 
 UTerCooperativeAttackPattern::UTerCooperativeAttackPattern()
 {
-	PreparationTransforms = {
-		FTransform(FRotator::ZeroRotator, FVector(-150.0, -100.0, 50.0)),
-		FTransform(FRotator::ZeroRotator, FVector(-150.0, 100.0, 50.0)),
-		FTransform(FRotator(-30.0, 0.0, 0.0), FVector(-130.0, 0.0, 130.0))
-	};
-	Hits.AddDefaulted();
+	// Flat tangents at both ends give an ease in-out.
+	FRichCurve& Alpha = *ReturnAlphaCurve.GetRichCurve();
+	for (const float Time : {0.0f, 1.0f})
+	{
+		const FKeyHandle Key = Alpha.AddKey(Time, Time);
+		Alpha.SetKeyInterpMode(Key, RCIM_Cubic);
+		Alpha.SetKeyTangentMode(Key, RCTM_User);
+	}
+}
+
+float UTerCooperativeAttackPattern::EvaluateReturnAlpha(float Time) const
+{
+	const FRichCurve* Curve = ReturnAlphaCurve.GetRichCurveConst();
+	return Curve && Curve->GetNumKeys() > 0 ? Curve->Eval(Time) : FMath::SmoothStep(0.0f, 1.0f, Time);
+}
+
+float UTerCooperativeAttackPattern::GetSequenceDuration() const
+{
+	return Animation ? Animation->GetPlayLength() : 0.0f;
+}
+
+ETerCooperativeAttackLength UTerCooperativeAttackPattern::GetLengthCategory() const
+{
+	const float Duration = GetSequenceDuration();
+	return Duration < 0.6f ? ETerCooperativeAttackLength::Short
+		: Duration < 1.2f ? ETerCooperativeAttackLength::Medium : ETerCooperativeAttackLength::Long;
 }
 
 bool UTerCooperativeAttackPattern::IsUsable() const
 {
-	const UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
-	if (!MovieScene || PreparationTransforms.Num() != TerCooperativeAttack::BitCount ||
-		OriginOffset.ContainsNaN() || !FMath::IsFinite(PreparationDuration) || PreparationDuration < 0.0f ||
-		!FMath::IsFinite(FixedDamage) || FixedDamage < 0.0f)
+	if (!Animation || OriginOffset.ContainsNaN() || !FMath::IsFinite(PreparationDuration) || PreparationDuration < 0.0f ||
+		!FMath::IsFinite(FixedDamage) || FixedDamage < 0.0f || !FMath::IsFinite(PlayRate) || PlayRate < 0.01f)
 	{
 		return false;
 	}
-	const TRange<FFrameNumber> Range = MovieScene->GetPlaybackRange();
-	if (!Range.HasLowerBound() || !Range.HasUpperBound() || Range.IsEmpty())
+	const float Duration = GetSequenceDuration();
+	if (!FMath::IsFinite(Duration) || Duration <= 0.0f)
 	{
 		return false;
 	}
-	const double Duration = (Range.GetUpperBoundValue() - Range.GetLowerBoundValue()).Value /
-		MovieScene->GetTickResolution().AsDecimal();
-	for (int32 Index = 0; Index < TerCooperativeAttack::BitCount; ++Index)
-	{
-		if (PreparationTransforms[Index].ContainsNaN() ||
-			Sequence->FindBindingsByTag(TerCooperativeAttack::BitBindingTags[Index]).IsEmpty())
-		{
-			return false;
-		}
-	}
-	for (const FTerCooperativeAttackHit& Hit : Hits)
-	{
-		if (!FMath::IsFinite(Hit.Time) || Hit.Time < 0.0f || Hit.Time > Duration ||
-			Hit.Location.ContainsNaN() || Hit.Rotation.ContainsNaN() ||
-			(Hit.Shape == ETerAttackAreaShape::Sphere && (!FMath::IsFinite(Hit.Radius) || Hit.Radius <= 0.0f)) ||
-			(Hit.Shape == ETerAttackAreaShape::Box && (Hit.BoxSize.ContainsNaN() || Hit.BoxSize.GetMin() <= 0.0)))
-		{
-			return false;
-		}
-	}
-	return true;
+	return FMath::IsFinite(ReturnDuration) && ReturnDuration >= 0.01f;
 }

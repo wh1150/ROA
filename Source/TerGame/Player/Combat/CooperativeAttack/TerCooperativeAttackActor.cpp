@@ -1,38 +1,83 @@
 #include "TerCooperativeAttackActor.h"
 
 #include "AbilitySystemGlobals.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
 #include "Character/TerCharacter.h"
+#include "Character/TerPresentationMesh.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "DefaultLevelSequenceInstanceData.h"
-#include "Engine/OverlapResult.h"
+#include "Engine/HitResult.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
-#include "LevelSequenceActor.h"
-#include "LevelSequencePlayer.h"
-#include "Physics/TerPhysics.h"
+#include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
+#include "Player/Combat/CooperativeAttack/TerAnimNotifyState_CoopFollowPlayer.h"
+#include "Player/Combat/CooperativeAttack/TerCooperativeAttackDebugComponent.h"
 #include "Player/Combat/CooperativeAttack/TerCooperativeAttackPattern.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerAttackMessage.h"
 #include "Player/TerPlayerTags.h"
+#include "TransformMotion/TerFloatingMotionComponent.h"
+#include "TransformMotion/TerTransformFollowComponent.h"
 
 ATerCooperativeAttackActor::ATerCooperativeAttackActor()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("SequenceOrigin"));
+	DebugComponent = CreateDefaultSubobject<UTerCooperativeAttackDebugComponent>(TEXT("CooperativeAttackDebug"));
+	// Hidden driver for the attack animation; the visible bits copy its bone pose.
+	BitRig = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("BitRig"));
+	BitRig->SetupAttachment(RootComponent);
+	BitRig->SetHiddenInGame(true);
+	BitRig->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	BitRig->SetGenerateOverlapEvents(false);
+	BitRig->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	AttackArea = CreateDefaultSubobject<UTerAttackAreaComponent>(TEXT("AttackArea"));
+	// The idle anchor follows the player like a stowed weapon. Absolute, so moving this actor never drags it.
+	IdleFollow = CreateDefaultSubobject<UTerTransformFollowComponent>(TEXT("IdleFollow"));
+	IdleFollow->SetupAttachment(RootComponent);
+	IdleFollow->SetUsingAbsoluteLocation(true);
+	IdleFollow->SetUsingAbsoluteRotation(true);
+	IdleFollow->SetUsingAbsoluteScale(true);
+	IdleFloating = CreateDefaultSubobject<UTerFloatingMotionComponent>(TEXT("IdleFloating"));
+	IdleFloating->SetupAttachment(IdleFollow);
+	IdleAvoidanceShape = CreateDefaultSubobject<USphereComponent>(TEXT("IdleAvoidanceShape"));
+	IdleAvoidanceShape->SetupAttachment(IdleFloating);
+	IdleAvoidanceShape->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	IdleAvoidanceShape->SetGenerateOverlapEvents(false);
+	IdleFollowSettings.Avoidance.bEnabled = true;
+	IdleFloatingSettings.Amplitude = 5.0f;
+	IdleFloatingSettings.FrequencyHz = 0.32f;
+	WallObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_WorldStatic));
 }
 
 void ATerCooperativeAttackActor::BeginPlay()
 {
 	Super::BeginPlay();
-	if (!GetOwner() || !BitMesh)
+	if (!GetOwner() || !BitMesh || !BitRigMesh)
 	{
 		Destroy();
 		return;
+	}
+	BitRig->SetSkeletalMeshAsset(BitRigMesh);
+	const FReferenceSkeleton& RefSkeleton = BitRigMesh->GetRefSkeleton();
+	IdlePose.SetNum(TerCooperativeAttack::BitCount);
+	for (int32 Index = 0; Index < TerCooperativeAttack::BitCount; ++Index)
+	{
+		const int32 BoneIndex = RefSkeleton.FindBoneIndex(TerCooperativeAttack::BitBoneNames[Index]);
+		if (BoneIndex == INDEX_NONE)
+		{
+			Destroy();
+			return;
+		}
+		IdlePose[Index] = RefSkeleton.GetRefBonePose()[BoneIndex];
 	}
 	FActorSpawnParameters Params;
 	Params.Owner = this;
@@ -51,20 +96,35 @@ void ATerCooperativeAttackActor::BeginPlay()
 		Bit->GetStaticMeshComponent()->SetStaticMesh(BitMesh);
 		Bit->SetActorEnableCollision(false);
 	}
-	SequenceActor = GetWorld()->SpawnActor<ALevelSequenceActor>(Params);
-	if (!SequenceActor)
+	AActor* Player = GetOwner();
+	USkeletalMeshComponent* SocketMesh = TerPresentationMesh::FindWithSocket(Player, IdleTargetSocketName);
+	const bool bUseSocket = SocketMesh && !IdleTargetSocketName.IsNone() && SocketMesh->DoesSocketExist(IdleTargetSocketName);
+	IdleAvoidanceShape->SetSphereRadius(IdleAvoidanceRadius);
+	IdleFollow->SetAvoidanceShape(IdleAvoidanceShape);
+	if (!IdleFollow->ConfigureFollow(bUseSocket ? SocketMesh : Player->GetRootComponent(),
+		bUseSocket ? IdleTargetSocketName : NAME_None, IdleTargetTransform, IdleFollowSettings) ||
+		!IdleFollow->SnapToTarget())
 	{
 		Destroy();
 		return;
 	}
-	SequenceActor->SetReplicates(false);
-	SequenceActor->bOverrideInstanceData = true;
-	CastChecked<UDefaultLevelSequenceInstanceData>(SequenceActor->DefaultInstanceData)->TransformOriginActor = this;
-	FMovieSceneSequencePlaybackSettings Settings;
-	Settings.FinishCompletionStateOverride = EMovieSceneCompletionModeOverride::ForceKeepState;
-	SequenceActor->GetSequencePlayer()->SetPlaybackSettings(Settings);
-	SequenceActor->GetSequencePlayer()->OnFinished.AddDynamic(this, &ThisClass::OnSequenceFinished);
-	TransitionStarts.SetNum(TerCooperativeAttack::BitCount);
+	IdleFollow->SetFollowEnabled(true);
+	IdleFloating->ConfigureFloatingMotion(IdleFloatingSettings);
+	IdleFloating->SetFloatingMotionEnabled(true);
+	IdleFloating->AddTickPrerequisiteComponent(IdleFollow);
+	// Bits read the idle anchor and the rig pose after both have moved this frame.
+	AddTickPrerequisiteComponent(IdleFloating);
+	AddTickPrerequisiteComponent(BitRig);
+	AttackArea->OnAreaHit.AddDynamic(this, &ThisClass::OnAttackAreaHit);
+	WallOffsets.Init(FVector::ZeroVector, TerCooperativeAttack::BitCount);
+	CurrentPose = IdlePose;
+	PreparationPose = IdlePose;
+	AttackPose = IdlePose;
+	TransitionFromPose = IdlePose;
+	CurrentRoot = GetIdleRoot();
+	TransitionFromRoot = CurrentRoot;
+	FormationFrame = GetPlayerFrame();
+	TransitionTime = ReturnToIdleDuration;
 	Tick(0.0f);
 	SetActorTickEnabled(true);
 	if (UGameplayMessageSubsystem::HasInstance(this))
@@ -84,10 +144,41 @@ float ATerCooperativeAttackActor::GetCooldownRemaining() const
 	return GetWorld() ? static_cast<float>(FMath::Max(0.0, NextAttackTime - GetWorld()->GetTimeSeconds())) : 0.0f;
 }
 
+float ATerCooperativeAttackActor::GetPreparationHoldRemaining() const
+{
+	if (!GetWorld() || State == ETerCooperativeAttackState::Idle || State == ETerCooperativeAttackState::Returning)
+	{
+		return 0.0f;
+	}
+	// The hold starts once the motion ends, so it stays full while attacking.
+	if (State == ETerCooperativeAttackState::Attacking)
+	{
+		return FMath::Max(0.0f, PreparationHoldDuration);
+	}
+	return static_cast<float>(FMath::Max(0.0,
+		LastAttackRequestTime + FMath::Max(0.0f, PreparationHoldDuration) - GetWorld()->GetTimeSeconds()));
+}
+
 bool ATerCooperativeAttackActor::CanAcceptRequest(bool bIgnoreCooldown) const
 {
-	return IsValid(GetOwner()) && IsValid(SequenceActor) && Bits.Num() == TerCooperativeAttack::BitCount &&
+	return IsValid(GetOwner()) && AreBitsValid() && BitRig->GetSkeletalMeshAsset() &&
 		State != ETerCooperativeAttackState::Attacking && (bIgnoreCooldown || GetCooldownRemaining() <= 0.0f);
+}
+
+bool ATerCooperativeAttackActor::AreBitsValid() const
+{
+	if (Bits.Num() != TerCooperativeAttack::BitCount)
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < Bits.Num(); ++Index)
+	{
+		if (!IsValid(Bits[Index]))
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 FTransform ATerCooperativeAttackActor::GetPlayerFrame() const
@@ -103,171 +194,415 @@ FTransform ATerCooperativeAttackActor::GetAttackOrigin(const UTerCooperativeAtta
 	return FTransform(Frame.GetRotation(), Frame.TransformPosition(Pattern.OriginOffset));
 }
 
-void ATerCooperativeAttackActor::CaptureBitTransforms()
+FTransform ATerCooperativeAttackActor::GetPreparationOrigin() const
 {
+	const FTransform Frame = GetPlayerFrame();
+	return FTransform(Frame.GetRotation(), Frame.TransformPosition(PreparationOriginOffset));
+}
+
+FTransform ATerCooperativeAttackActor::GetIdleRoot() const
+{
+	const FTransform Anchor = IdleFloating->GetComponentTransform();
+	return FTransform(Anchor.GetRotation(), Anchor.GetLocation());
+}
+
+const UAnimSequenceBase* ATerCooperativeAttackActor::GetPreparationAnimation(const UTerCooperativeAttackPattern& Pattern) const
+{
+	if (Pattern.PreparationPoseOverride)
+	{
+		return Pattern.PreparationPoseOverride;
+	}
+	return PreparationPoseAnimation ? PreparationPoseAnimation.Get() : Pattern.Animation.Get();
+}
+
+bool ATerCooperativeAttackActor::SamplePose(const UAnimSequenceBase* Animation, float Time, TArray<FTransform>& OutPose) const
+{
+	const UAnimMontage* Montage = Cast<UAnimMontage>(Animation);
+	const UAnimSequence* Sequence = Cast<UAnimSequence>(Montage ? Montage->GetFirstAnimReference() : Animation);
+	const USkeleton* Skeleton = Sequence ? Sequence->GetSkeleton() : nullptr;
+	if (!Skeleton)
+	{
+		return false;
+	}
+	const FAnimExtractContext Context(static_cast<double>(Time));
+	OutPose.SetNum(TerCooperativeAttack::BitCount);
+	for (int32 Index = 0; Index < TerCooperativeAttack::BitCount; ++Index)
+	{
+		const int32 BoneIndex = Skeleton->GetReferenceSkeleton().FindBoneIndex(TerCooperativeAttack::BitBoneNames[Index]);
+		if (BoneIndex == INDEX_NONE)
+		{
+			return false;
+		}
+		Sequence->GetBoneTransform(OutPose[Index], FSkeletonPoseBoneIndex(BoneIndex), Context, false);
+	}
+	return true;
+}
+
+void ATerCooperativeAttackActor::ReadRigPose(TArray<FTransform>& OutPose) const
+{
+	OutPose.SetNum(TerCooperativeAttack::BitCount);
+	for (int32 Index = 0; Index < TerCooperativeAttack::BitCount; ++Index)
+	{
+		OutPose[Index] = BitRig->GetSocketTransform(TerCooperativeAttack::BitBoneNames[Index], RTS_Component);
+	}
+}
+
+void ATerCooperativeAttackActor::BlendPose(const TArray<FTransform>& From, const TArray<FTransform>& To, float Alpha,
+	TArray<FTransform>& OutPose)
+{
+	OutPose.SetNum(TerCooperativeAttack::BitCount);
+	for (int32 Index = 0; Index < TerCooperativeAttack::BitCount; ++Index)
+	{
+		OutPose[Index].Blend(From[Index], To[Index], Alpha);
+	}
+}
+
+bool ATerCooperativeAttackActor::ShouldAvoidWalls() const
+{
+	if (!bAvoidWalls || WallObjectTypes.IsEmpty())
+	{
+		return false;
+	}
+	// The attack plays exactly as authored; idle has the follow component's own avoidance.
+	return State == ETerCooperativeAttackState::Preparing || State == ETerCooperativeAttackState::Ready ||
+		State == ETerCooperativeAttackState::Returning || IsReturningFromAttack();
+}
+
+FVector ATerCooperativeAttackActor::GetWallCorrection(const FVector& DesiredLocation) const
+{
+	// Like a spring arm: sweep from the player's body to the bit and stop in front of the first wall.
+	const FVector Start = GetOwner()->GetActorLocation();
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerCooperativeAttackWall), false, GetOwner());
+	QueryParams.AddIgnoredActor(this);
+	FHitResult Hit;
+	if (!GetWorld()->SweepSingleByObjectType(Hit, Start, DesiredLocation, FQuat::Identity,
+		FCollisionObjectQueryParams(WallObjectTypes), FCollisionShape::MakeSphere(WallProbeRadius), QueryParams) ||
+		Hit.bStartPenetrating)
+	{
+		return FVector::ZeroVector;
+	}
+	const FVector Direction = (DesiredLocation - Start).GetSafeNormal();
+	return Hit.Location - Direction * WallMargin - DesiredLocation;
+}
+
+void ATerCooperativeAttackActor::ApplyRig(const FTransform& Root, const TArray<FTransform>& Pose, float DeltaSeconds)
+{
+	CurrentRoot = Root;
+	CurrentPose = Pose;
+	const bool bAvoid = ShouldAvoidWalls();
 	for (int32 Index = 0; Index < Bits.Num(); ++Index)
 	{
-		TransitionStarts[Index] = Bits[Index]->GetActorTransform();
+		FTransform Transform = Pose[Index] * Root;
+		const FVector Target = bAvoid ? GetWallCorrection(Transform.GetLocation()) : FVector::ZeroVector;
+		// Pull toward the wall at once so a bit never sinks in; ease back out once the way is clear.
+		FVector& Offset = WallOffsets[Index];
+		Offset = Target.SizeSquared() >= Offset.SizeSquared() ? Target
+			: FMath::VInterpTo(Offset, Target, DeltaSeconds, WallRecoverSpeed);
+		Transform.AddToTranslation(Offset);
+		Transform.MultiplyScale3D(BitMeshScale);
+		Bits[Index]->SetActorTransform(Transform);
 	}
+}
+
+void ATerCooperativeAttackActor::CaptureTransition()
+{
+	TransitionFromRoot = CurrentRoot;
+	TransitionFromPose = CurrentPose;
 	TransitionTime = 0.0f;
 }
 
 bool ATerCooperativeAttackActor::PrepareAttack(UTerCooperativeAttackPattern* Pattern, bool bIgnoreCooldown)
 {
-	if (!CanAcceptRequest(bIgnoreCooldown) || !IsValid(Pattern) || !Pattern->IsUsable())
+	if (GetWorld())
+	{
+		LastAttackRequestTime = GetWorld()->GetTimeSeconds();
+	}
+	if (!CanAcceptRequest(bIgnoreCooldown) || !IsValid(Pattern) || !Pattern->IsUsable() ||
+		!SamplePose(GetPreparationAnimation(*Pattern), 0.0f, PreparationPose))
 	{
 		return false;
 	}
 	ActivePattern = Pattern;
-	CaptureBitTransforms();
-	State = ETerCooperativeAttackState::Preparing;
+	BeginPreparation();
 	return true;
+}
+
+void ATerCooperativeAttackActor::BeginPreparation()
+{
+	CaptureTransition();
+	// Keep following from where the formation already is when switching patterns mid-preparation.
+	if (State == ETerCooperativeAttackState::Idle || State == ETerCooperativeAttackState::Returning)
+	{
+		FormationFrame = GetPreparationOrigin();
+	}
+	State = ETerCooperativeAttackState::Preparing;
 }
 
 bool ATerCooperativeAttackActor::RequestAttack(UTerCooperativeAttackPattern* Pattern, bool bIgnoreCooldown)
 {
-	if (!CanAcceptRequest(bIgnoreCooldown) || !IsValid(Pattern) || !Pattern->IsUsable())
+	TArray<FTransform> FirstPose;
+	TArray<FTransform> PreparedPose;
+	if (!CanAcceptRequest(bIgnoreCooldown) || !IsValid(Pattern) || !Pattern->IsUsable() ||
+		!SamplePose(Pattern->Animation, 0.0f, FirstPose) ||
+		!SamplePose(GetPreparationAnimation(*Pattern), 0.0f, PreparedPose))
 	{
 		return false;
 	}
 	ActivePattern = Pattern;
-	bTestAttackPrepared = false;
-	SetActorTransform(GetAttackOrigin(*Pattern));
-	SequenceActor->SetSequence(Pattern->Sequence);
-	SequenceActor->ResetBindings();
-	for (int32 Index = 0; Index < Bits.Num(); ++Index)
+	PreparationPose = PreparedPose;
+	AttackPose = FirstPose;
+	ActiveAttackBlendIn = FMath::Max(0.0f, Pattern->bOverrideAttackBlendIn ? Pattern->AttackBlendInDuration : AttackBlendInDuration);
+	if (!bTestAttackPrepared)
 	{
-		SequenceActor->SetBindingByTag(TerCooperativeAttack::BitBindingTags[Index], {Bits[Index].Get()}, false);
+		LastAttackRequestTime = GetWorld()->GetTimeSeconds();
 	}
-	ExecutedHits.Init(0, Pattern->Hits.Num());
+	bTestAttackPrepared = false;
+	CaptureTransition();
+	AttackElapsed = 0.0f;
+	SetActorTransform(GetAttackOrigin(*Pattern));
+	FormationFrame = GetPreparationOrigin();
+	FollowSource.Reset();
+	bAttackSequenceFinished = false;
+	ActivePlayRate = Pattern->PlayRate;
+	ActiveAttackDuration = Pattern->GetSequenceDuration() / ActivePlayRate;
 	State = ETerCooperativeAttackState::Attacking;
-	NextAttackTime = GetWorld()->GetTimeSeconds() + FMath::Max(0.0f, Cooldown);
-	SequenceActor->GetSequencePlayer()->Play();
+	BitRig->PlayAnimation(Pattern->Animation, false);
+	BitRig->SetPlayRate(ActivePlayRate);
 	return true;
 }
 
 void ATerCooperativeAttackActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (!IsValid(GetOwner()))
+	if (!IsValid(GetOwner()) || !AreBitsValid())
 	{
 		Destroy();
 		return;
 	}
+	// Avoidance only while merged and settled; it would fight the attack and preparation poses.
+	IdleFollow->SetAvoidanceActive(State == ETerCooperativeAttackState::Idle);
 	if (State == ETerCooperativeAttackState::Attacking)
 	{
-		const ULevelSequencePlayer* Player = SequenceActor->GetSequencePlayer();
-		ProcessHits(Player->GetCurrentTime().AsSeconds() - Player->GetStartTime().AsSeconds());
+		TickAttack(DeltaSeconds);
 		return;
 	}
+	if ((State == ETerCooperativeAttackState::Preparing || State == ETerCooperativeAttackState::Ready) &&
+		GetPreparationHoldRemaining() <= 0.0f)
+	{
+		BeginReturn();
+	}
+	TickFormation(DeltaSeconds);
+}
+
+void ATerCooperativeAttackActor::TickFormation(float DeltaSeconds)
+{
 	TransitionTime += DeltaSeconds;
-	const FTransform Frame = GetPlayerFrame();
-	const bool bPreparing = State == ETerCooperativeAttackState::Preparing;
-	const float Duration = bPreparing ? ActivePattern->PreparationDuration : ReturnDuration;
+	const bool bPreparing = State == ETerCooperativeAttackState::Preparing || State == ETerCooperativeAttackState::Ready;
+	const float Duration = bPreparing && ActivePattern ? ActivePattern->PreparationDuration : ReturnToIdleDuration;
 	const float Alpha = Duration > 0.0f ? FMath::Clamp(TransitionTime / Duration, 0.0f, 1.0f) : 1.0f;
-	const float SmoothAlpha = FMath::SmoothStep(0.0f, 1.0f, Alpha);
+	const bool bTransitionComplete = Alpha >= 1.0f;
+	FTransform TargetRoot;
 	if (bPreparing)
 	{
-		SetActorTransform(GetAttackOrigin(*ActivePattern));
+		FTransform NextFrame;
+		NextFrame.Blend(FormationFrame, GetPreparationOrigin(),
+			1.0f - FMath::Exp(-FMath::Max(0.01f, PreparationFollowSpeed) * DeltaSeconds));
+		FormationFrame = NextFrame;
+		TargetRoot = FormationFrame;
 	}
-	const FVector BitScale(0.4, 0.12, 0.12);
-	for (int32 Index = 0; Index < Bits.Num(); ++Index)
+	else
 	{
-		FTransform Target;
-		if (bPreparing)
-		{
-			Target = ActivePattern->PreparationTransforms[Index] * GetActorTransform();
-			Target.MultiplyScale3D(BitScale);
-		}
-		else
-		{
-			const FVector LocalPosition = IdleOffset + FVector((Index - 1) * 40.0, 0.0,
-				FMath::Sin(GetWorld()->GetTimeSeconds() * 2.0) * HoverAmplitude);
-			Target = FTransform(Frame.GetRotation(), Frame.TransformPosition(LocalPosition), BitScale);
-		}
-		FTransform Pose = Target;
-		if (State != ETerCooperativeAttackState::Idle)
-		{
-			Pose.Blend(TransitionStarts[Index], Target, SmoothAlpha);
-		}
-		Bits[Index]->SetActorTransform(Pose);
+		TargetRoot = GetIdleRoot();
 	}
-	if (State == ETerCooperativeAttackState::Returning && Alpha >= 1.0f)
+	const TArray<FTransform>& TargetPose = bPreparing ? PreparationPose : IdlePose;
+	FTransform Root = TargetRoot;
+	TArray<FTransform> Pose = TargetPose;
+	if (!bTransitionComplete &&
+		(State == ETerCooperativeAttackState::Preparing || State == ETerCooperativeAttackState::Returning))
+	{
+		// Each bit travels straight from where it was to its slot in the target formation, so assembling never
+		// swings the formation through the player. The target keeps moving with the player.
+		const float SmoothAlpha = FMath::SmoothStep(0.0f, 1.0f, Alpha);
+		for (int32 Index = 0; Index < TerCooperativeAttack::BitCount; ++Index)
+		{
+			FTransform World;
+			World.Blend(TransitionFromPose[Index] * TransitionFromRoot, TargetPose[Index] * TargetRoot, SmoothAlpha);
+			Pose[Index] = World.GetRelativeTransform(TargetRoot);
+		}
+	}
+	SetActorTransform(Root);
+	ApplyRig(Root, Pose, DeltaSeconds);
+	if (State == ETerCooperativeAttackState::Preparing && bTransitionComplete)
+	{
+		State = ETerCooperativeAttackState::Ready;
+	}
+	else if (State == ETerCooperativeAttackState::Returning && bTransitionComplete)
 	{
 		State = ETerCooperativeAttackState::Idle;
 		ActivePattern = nullptr;
 	}
 }
 
-void ATerCooperativeAttackActor::ProcessHits(double SequenceTime)
+void ATerCooperativeAttackActor::TickAttack(float DeltaSeconds)
 {
-	for (int32 Index = 0; Index < ActivePattern->Hits.Num(); ++Index)
+	FTransform NextFrame;
+	NextFrame.Blend(FormationFrame, GetPreparationOrigin(),
+		1.0f - FMath::Exp(-FMath::Max(0.01f, PreparationFollowSpeed) * DeltaSeconds));
+	FormationFrame = NextFrame;
+	if (!bAttackSequenceFinished)
 	{
-		if (!ExecutedHits[Index] && SequenceTime >= ActivePattern->Hits[Index].Time)
+		if (const UTerAnimNotifyState_CoopFollowPlayer* Follow = FollowSource.Get())
 		{
-			ExecutedHits[Index] = 1;
-			ApplyHit(ActivePattern->Hits[Index]);
+			UpdateFollowPlayer(*Follow, DeltaSeconds);
+		}
+		// The last pose read while playing is in the closing hold, so it stays valid after the montage ends.
+		const float Position = BitRig->GetPosition();
+		if (BitRig->IsPlaying() && Position < ActivePattern->GetSequenceDuration())
+		{
+			// At position 0 the rig has not evaluated the new animation yet; keep the sampled first pose.
+			if (Position > 0.0f)
+			{
+				ReadRigPose(AttackPose);
+			}
+		}
+		else
+		{
+			FinishAttackAnimation();
+		}
+	}
+	if (!bAttackSequenceFinished)
+	{
+		AttackElapsed += DeltaSeconds;
+		FTransform Root = GetActorTransform();
+		TArray<FTransform> Pose = AttackPose;
+		if (ActiveAttackBlendIn > 0.0f && AttackElapsed < ActiveAttackBlendIn)
+		{
+			const float BlendAlpha = FMath::SmoothStep(0.0f, 1.0f, AttackElapsed / ActiveAttackBlendIn);
+			Root.Blend(TransitionFromRoot, GetActorTransform(), BlendAlpha);
+			BlendPose(TransitionFromPose, AttackPose, BlendAlpha, Pose);
+		}
+		ApplyRig(Root, Pose, DeltaSeconds);
+		return;
+	}
+	// After the attack, the pose blends back to the preparation pose while the rig returns to the player.
+	TransitionTime += DeltaSeconds;
+	const float Time = FMath::Clamp(TransitionTime / FMath::Max(0.01f, ActivePattern->ReturnDuration), 0.0f, 1.0f);
+	const float Alpha = ActivePattern->EvaluateReturnAlpha(Time);
+	FTransform Root;
+	Root.Blend(AttackEndRoot, FormationFrame, Alpha);
+	TArray<FTransform> Pose;
+	BlendPose(AttackPose, PreparationPose, Alpha, Pose);
+	SetActorTransform(Root);
+	ApplyRig(Root, Pose, DeltaSeconds);
+	if (Time >= 1.0f)
+	{
+		// Cooldown and the preparation hold both count from the end of the whole motion.
+		const double Now = GetWorld()->GetTimeSeconds();
+		NextAttackTime = Now + FMath::Max(0.0f, Cooldown);
+		LastAttackRequestTime = FMath::Max(LastAttackRequestTime, Now);
+		State = ETerCooperativeAttackState::Ready;
+		TransitionTime = ActivePattern->PreparationDuration;
+		if (GetPreparationHoldRemaining() <= 0.0f)
+		{
+			BeginReturn();
 		}
 	}
 }
 
-void ATerCooperativeAttackActor::ApplyHit(const FTerCooperativeAttackHit& Hit)
+void ATerCooperativeAttackActor::FinishAttackAnimation()
 {
-	UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
-	if (!AbilitySystem)
+	bAttackSequenceFinished = true;
+	AttackEndRoot = CurrentRoot;
+	TransitionTime = 0.0f;
+	BitRig->Stop();
+	AttackArea->EndArea();
+	FollowSource.Reset();
+}
+
+void ATerCooperativeAttackActor::BeginFollowPlayer(const UTerAnimNotifyState_CoopFollowPlayer& Source)
+{
+	if (State != ETerCooperativeAttackState::Attacking || bAttackSequenceFinished || !IsValid(GetOwner()))
 	{
 		return;
 	}
-	const FVector Center = GetActorTransform().TransformPosition(Hit.Location);
-	const FQuat Rotation = GetActorQuat() * Hit.Rotation.Quaternion();
-	const FCollisionShape Shape = Hit.Shape == ETerAttackAreaShape::Sphere
-		? FCollisionShape::MakeSphere(Hit.Radius) : FCollisionShape::MakeBox(Hit.BoxSize * 0.5);
-	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerCooperativeAttack), false, GetOwner());
-	TArray<FOverlapResult> Overlaps;
-	GetWorld()->OverlapMultiByObjectType(Overlaps, Center, Rotation,
-		FCollisionObjectQueryParams(TerObjectType::Enemy), Shape, QueryParams);
-	TSet<AActor*> HitActors;
-	for (const FOverlapResult& Overlap : Overlaps)
+	// Keep the current offset so following starts without a jump.
+	const FTransform PlayerFrame = GetPlayerFrame();
+	FollowSource = &Source;
+	FollowRelativeTransform = GetActorTransform().GetRelativeTransform(PlayerFrame);
+	FollowLocationOffset = GetActorLocation() - PlayerFrame.GetLocation();
+}
+
+void ATerCooperativeAttackActor::EndFollowPlayer(const UTerAnimNotifyState_CoopFollowPlayer& Source)
+{
+	if (FollowSource.Get() == &Source)
 	{
-		AActor* Target = Overlap.GetActor();
-		if (!IsValid(Target) || HitActors.Contains(Target))
-		{
-			continue;
-		}
-		HitActors.Add(Target);
-		FTerCombatHitDispatchParams Params;
-		Params.SourceAbilitySystem = AbilitySystem;
-		Params.Target = Target;
-		Params.HitResult = FHitResult(Target, Overlap.GetComponent(), Target->GetActorLocation(),
-			(Center - Target->GetActorLocation()).GetSafeNormal());
-		Params.AttackDirection = GetActorForwardVector();
-		Params.FixedDamage = ActivePattern->FixedDamage;
-		Params.AttackType = ETerAttackType::Weak;
-		Params.bCanBeGuarded = true;
-		FTerCombatHitDispatcher::Dispatch(Params);
+		FollowSource.Reset();
+	}
+}
+
+void ATerCooperativeAttackActor::UpdateFollowPlayer(const UTerAnimNotifyState_CoopFollowPlayer& Follow, float DeltaSeconds)
+{
+	const FTransform PlayerFrame = GetPlayerFrame();
+	const FTransform Attached = FollowRelativeTransform * PlayerFrame;
+	FTransform Target = GetActorTransform();
+	if (Follow.bFollowRotation)
+	{
+		Target.SetRotation(Attached.GetRotation());
+	}
+	if (Follow.bFollowLocation)
+	{
+		Target.SetLocation(Follow.bFollowRotation ? Attached.GetLocation() : PlayerFrame.GetLocation() + FollowLocationOffset);
+	}
+	if (Follow.FollowSpeed > 0.0f)
+	{
+		FTransform Smoothed;
+		Smoothed.Blend(GetActorTransform(), Target, 1.0f - FMath::Exp(-Follow.FollowSpeed * DeltaSeconds));
+		Target = Smoothed;
+	}
+	SetActorTransform(Target);
+}
+
+void ATerCooperativeAttackActor::DispatchHit(UAbilitySystemComponent& AbilitySystem, AActor* Target,
+	UPrimitiveComponent* HitComponent, const FVector& Center) const
+{
+	FTerCombatHitDispatchParams Params;
+	Params.SourceAbilitySystem = &AbilitySystem;
+	Params.Target = Target;
+	Params.HitResult = FHitResult(Target, HitComponent, Target->GetActorLocation(),
+		(Center - Target->GetActorLocation()).GetSafeNormal());
+	Params.AttackDirection = GetActorForwardVector();
+	Params.FixedDamage = ActivePattern->FixedDamage;
+	Params.AttackType = ETerAttackType::Weak;
+	Params.bCanBeGuarded = true;
+	FTerCombatHitDispatcher::Dispatch(Params);
+}
+
+void ATerCooperativeAttackActor::OnAttackAreaHit(AActor* HitActor)
+{
+	if (State != ETerCooperativeAttackState::Attacking || !IsValid(ActivePattern) ||
+		!IsValid(HitActor) || HitActor == GetOwner())
+	{
+		return;
+	}
+	if (UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner()))
+	{
+		DispatchHit(*AbilitySystem, HitActor, Cast<UPrimitiveComponent>(HitActor->GetRootComponent()),
+			AttackArea->GetLastHitCenter());
 	}
 }
 
 void ATerCooperativeAttackActor::BeginReturn()
 {
-	CaptureBitTransforms();
+	CaptureTransition();
 	State = ETerCooperativeAttackState::Returning;
 	bTestAttackPrepared = false;
-}
-
-void ATerCooperativeAttackActor::OnSequenceFinished()
-{
-	if (State == ETerCooperativeAttackState::Attacking)
-	{
-		ProcessHits(SequenceActor->GetSequencePlayer()->GetDuration().AsSeconds());
-		BeginReturn();
-	}
 }
 
 void ATerCooperativeAttackActor::OnPlayerAttackStarted(FGameplayTag Channel, const FTerPlayerAttackStartedMessage& Message)
 {
 	if (bTestAllPlayerAttacks && Message.Character == GetOwner())
 	{
+		LastAttackRequestTime = GetWorld()->GetTimeSeconds();
 		if (TestPatterns.IsEmpty())
 		{
 			bTestAttackPrepared = false;
@@ -282,8 +617,9 @@ void ATerCooperativeAttackActor::OnPlayerAttackTiming(FGameplayTag Channel, cons
 {
 	if (bTestAllPlayerAttacks && Message.Character == GetOwner() && bTestAttackPrepared)
 	{
+		const bool bAttackStarted = RequestAttack(ActivePattern, bTestIgnoreCooldown);
 		bTestAttackPrepared = false;
-		if (RequestAttack(ActivePattern, bTestIgnoreCooldown) && !TestPatterns.IsEmpty())
+		if (bAttackStarted && !TestPatterns.IsEmpty())
 		{
 			NextTestPatternIndex = (NextTestPatternIndex + 1) % TestPatterns.Num();
 		}
@@ -292,10 +628,9 @@ void ATerCooperativeAttackActor::OnPlayerAttackTiming(FGameplayTag Channel, cons
 
 void ATerCooperativeAttackActor::OnPlayerActionState(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message)
 {
-	if (bTestAttackPrepared && Message.Character == GetOwner() && Message.State != TerPlayerTags::State_Action_Attack &&
-		State == ETerCooperativeAttackState::Preparing)
+	if (bTestAttackPrepared && Message.Character == GetOwner() && Message.State != TerPlayerTags::State_Action_Attack)
 	{
-		BeginReturn();
+		bTestAttackPrepared = false;
 	}
 }
 
@@ -304,12 +639,6 @@ void ATerCooperativeAttackActor::EndPlay(const EEndPlayReason::Type EndPlayReaso
 	AttackStartedListener.Unregister();
 	AttackTimingListener.Unregister();
 	ActionStateListener.Unregister();
-	if (IsValid(SequenceActor))
-	{
-		SequenceActor->GetSequencePlayer()->OnFinished.RemoveDynamic(this, &ThisClass::OnSequenceFinished);
-		SequenceActor->GetSequencePlayer()->Stop();
-		SequenceActor->Destroy();
-	}
 	for (AStaticMeshActor* Bit : Bits)
 	{
 		if (IsValid(Bit))
