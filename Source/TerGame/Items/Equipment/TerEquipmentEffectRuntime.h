@@ -1,0 +1,67 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "Abilities/GameplayAbilityTypes.h"
+#include "GameplayAbilitySpecHandle.h"
+#include "GameplayEffectTypes.h"
+#include "Items/Equipment/TerEquipmentEffectSource.h"
+#include "TerEquipmentEffectRuntime.generated.h"
+class UAbilitySystemComponent;
+class UTerEquipmentManagerComponent;
+
+struct FTerEquipmentEventApplication
+{
+	TWeakObjectPtr<UAbilitySystemComponent> Target;
+	FActiveGameplayEffectHandle Handle;
+	// -1 owns an independent duration handle; positive values own that many shared stacks.
+	int32 Stacks = -1;
+};
+
+struct FTerEquipmentEventRuntime
+{
+	double NextAllowedTime = 0.0;
+};
+
+
+/** One item or active set stage's removable effects and event lifetime. */
+UCLASS()
+class TERGAME_API UTerEquipmentEffectRuntime : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	void Initialize(UTerEquipmentManagerComponent* Owner, const FTerEquipmentEffectSource& InSource,
+	                UObject* InSourceObject);
+	bool ApplyEffects(UAbilitySystemComponent* AbilitySystem, const TArray<FGameplayEffectSpecHandle>& Specs);
+	void GrantPassiveAbilities();
+	void StartEventSubscriptions();
+	void RemoveEquipmentEffects();
+	int32 CountContributedStacks(UAbilitySystemComponent* Target, FActiveGameplayEffectHandle Handle) const;
+	bool IsActive() const { return AppliedAbilitySystem.IsValid(); }
+
+private:
+	void StopEventSubscriptions();
+	void HandleEquipmentEvent(FGameplayTag EventTag, const FGameplayEventData* Payload);
+	int32 CountOwnedEventStacks(UAbilitySystemComponent* Target, FActiveGameplayEffectHandle Handle) const;
+	UPROPERTY()
+	FTerEquipmentEffectSource Source;
+	UPROPERTY()
+	TObjectPtr<UObject> SourceObject;
+	UPROPERTY()
+	TObjectPtr<UTerEquipmentManagerComponent> Manager;
+	FGameplayTagContainer EventFilter;
+	FDelegateHandle EventDelegate;
+	TArray<FTerEquipmentEventRuntime> EventRuntime;
+	TArray<FTerEquipmentEventApplication> EventApplications;
+	uint32 EventGeneration = 0;
+	bool bEventSubscriptionsActive = false;
+	bool bHandlingEvent = false;
+
+	UPROPERTY(Transient)
+	TWeakObjectPtr<UAbilitySystemComponent> AppliedAbilitySystem;
+
+	UPROPERTY(Transient)
+	TArray<FActiveGameplayEffectHandle> AppliedEffects;
+
+	UPROPERTY(Transient)
+	TArray<FGameplayAbilitySpecHandle> GrantedPassiveAbilities;
+};

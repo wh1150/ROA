@@ -71,6 +71,8 @@ void UTerEquipmentViewModel::StopListening()
     EntryCache.Reset();
     EquipmentEntries.Reset();
     Slots.Reset();
+    EquipmentSets.Reset();
+    UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(EquipmentSets);
     UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Slots);
     UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetSlotListItems);
     ClearSelection();
@@ -82,6 +84,8 @@ void UTerEquipmentViewModel::Refresh()
     ATerPlayerState* PlayerState = GetSourcePlayerState();
     UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr;
     UTerInventoryManagerComponent* Inventory = PlayerState ? PlayerState->GetInventoryManagerComponent() : nullptr;
+    EquipmentSets = Equipment ? Equipment->GetEquipmentSets() : TArray<FTerEquipmentSetSummary>();
+    UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(EquipmentSets);
     TArray<FTerInventoryEntry> InventoryEntries = Inventory ? Inventory->GetInventoryEntries() : TArray<FTerInventoryEntry>();
     InventoryEntries.Sort([](const FTerInventoryEntry& A, const FTerInventoryEntry& B)
     {

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "GameplayEffectTypes.h"
+#include "Items/Equipment/TerEquipmentEffectSource.h"
 #include "Engine/DataTable.h"
 #include "Items/TerItemFragment.h"
 #include "UObject/SoftObjectPtr.h"
@@ -16,53 +16,6 @@ struct FTerEquipmentRow;
 class UTerEquipmentEffectRegistry;
 struct FTerEquipmentEffectRow;
 
-UENUM(BlueprintType)
-enum class ETerEquipmentEffectTiming : uint8
-{
-	Persistent,
-	TagConditional,
-	EventDuration,
-	EventInstant,
-	EventStack
-};
-
-UENUM(BlueprintType)
-enum class ETerEquipmentEffectTarget : uint8
-{
-	Self,
-	EventTarget
-};
-
-USTRUCT(BlueprintType)
-struct TERGAME_API FTerEquipmentEffectEntry
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect")
-	ETerEquipmentEffectTiming Timing = ETerEquipmentEffectTiming::Persistent;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect")
-	ETerEquipmentEffectTarget Target = ETerEquipmentEffectTarget::Self;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect")
-	FGameplayTag EffectTag;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect", meta=(RowType="/Script/TerGame.TerEquipmentEffectRow"))
-	FDataTableRowHandle MagnitudeRow;
-
-	/** Matches this tag and its descendants. Only event timings may use event data. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect|Event")
-	FGameplayTag EventTag;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect|Event")
-	FGameplayTagQuery EventTagConditions;
-
-	bool IsEventEffect() const
-	{
-		return Timing == ETerEquipmentEffectTiming::EventDuration || Timing == ETerEquipmentEffectTiming::EventInstant || Timing == ETerEquipmentEffectTiming::EventStack;
-	}
-};
-
 /** Static equipment effects. Committed EquipmentInstances own all granted handles. */
 UCLASS()
 class TERGAME_API UTerItemFragment_EquipmentEffects : public UTerItemFragment
@@ -70,6 +23,15 @@ class TERGAME_API UTerItemFragment_EquipmentEffects : public UTerItemFragment
 	GENERATED_BODY()
 
 public:
+	FTerEquipmentEffectSource GetEffectSource(const UTerItemDefinition& Definition) const;
+	bool ValidateSetMembership(FString& OutError) const;
+	
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Set")
+	FGameplayTag SetTag;
+	
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Set")
+	TObjectPtr<class UTerEquipmentSetDefinition> SetDefinition;
+
 	virtual void GetInfoRows(const UTerItemInstance& Instance, TArray<FTerItemInfoRow>& OutRows, const FTerItemInfoContext& Context = FTerItemInfoContext()) const override;
 
 	/** Uses the owning ItemDefinition's common RowName. */

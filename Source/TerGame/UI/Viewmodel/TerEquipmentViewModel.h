@@ -3,6 +3,7 @@
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "MVVMViewModelBase.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
+#include "Items/Equipment/TerEquipmentSetTypes.h"
 #include "TerEquipmentViewModel.generated.h"
 
 class APlayerController;
@@ -79,6 +80,9 @@ public:
 
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment|Power")
     float MaxPower = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment|Sets")
+    TArray<FTerEquipmentSetSummary> EquipmentSets;
 
 protected:
     virtual void BeginDestroy() override;

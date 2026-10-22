@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Player/Component/TerEquipmentManagerComponent.h"
+#include "Items/Equipment/TerEquipmentSetDefinition.h"
+#include "Items/Equipment/TerEquipmentEffectRuntime.h"
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemInterface.h"
@@ -141,6 +143,7 @@ FTerItemInfoContext UTerEquipmentManagerComponent::GetItemInfoContext() const
 	{
 		Context.SlotDisplayNames.Add(Entry.SlotType, Entry.DisplayName);
 	}
+	Context.EquipmentSets = SetSummaries;
 	return Context;
 }
 
@@ -361,6 +364,7 @@ bool UTerEquipmentManagerComponent::UnequipItem(UTerItemInstance* ItemInstance, 
 
 bool UTerEquipmentManagerComponent::RemoveItemEquipment(UTerItemInstance* ItemInstance)
 {
+	FMutationScope Mutation(*this);
 	if (!GetOwner() || !GetOwner()->HasAuthority() || !IsValid(ItemInstance))
 	{
 		return false;
@@ -562,7 +566,8 @@ bool UTerEquipmentManagerComponent::CommitLoadedItemDefinition(
 	UTerItemInstance* ItemInstance,
 	const bool bValidateLoadout)
 {
-	if (!GetOwner() || !GetOwner()->HasAuthority())
+	FMutationScope Mutation(*this);
+	if (bEndingEquipment || !GetOwner() || !GetOwner()->HasAuthority())
 	{
 		return false;
 	}
@@ -625,6 +630,16 @@ bool UTerEquipmentManagerComponent::CommitLoadedItemDefinition(
 		UE_LOG(LogTer, Warning, TEXT("Cannot prepare effects for '%s': %s"), *GetNameSafe(ItemDefinition), *DataError);
 		return false;
 	}
+	TArray<const UTerItemDefinition*> FinalDefinitions;
+	for (const auto& Pair : EquipmentInstances)
+		if (Pair.Key != EquipmentSlot && Pair.Value && Pair.Value->GetSourceItemInstance() != ItemInstance)
+			FinalDefinitions.Add(Pair.Value->GetSourceItemDefinition());
+	FinalDefinitions.Add(ItemDefinition);
+	if (!ValidateSetDefinitions(FinalDefinitions, DataError))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Cannot prepare equipment sets: %s"), *DataError);
+		return false;
+	}
 	// Stage reversible, independent stat handles first. A rejected application leaves old equipment intact.
 	if (!Instance->ApplyEffects(AbilitySystem, EffectSpecs))
 	{
@@ -646,6 +661,7 @@ bool UTerEquipmentManagerComponent::CommitLoadedItemDefinition(
 	UTerItemInstance* PreviousItem = const_cast<UTerItemInstance*>(GetEquippedItem(EquipmentSlot));
 	RemoveCommittedEquipment(EquipmentSlot, false);
 	EquipmentInstances.Add(EquipmentSlot, Instance);
+	++EquipmentRevision; bSetsDirty = true;
 	PendingItemDefinitions.Remove(EquipmentSlot);
 	PendingItemInstances.Remove(EquipmentSlot);
 	ItemInstance->SetEquipped(true);
@@ -658,7 +674,7 @@ bool UTerEquipmentManagerComponent::CommitLoadedItemDefinition(
 	if (Effects)
 	{
 		Instance->StartEventSubscriptions(*Effects);
-		Instance->GrantPassiveAbilities(*Effects);
+		PendingPassiveGrants.Add(Instance);
 	}
 	BroadcastEquipmentChange(EquipmentSlot, PreviousItem, ItemInstance);
 	return true;
@@ -666,11 +682,13 @@ bool UTerEquipmentManagerComponent::CommitLoadedItemDefinition(
 
 bool UTerEquipmentManagerComponent::RemoveCommittedEquipment(const FTerEquipmentSlot EquipmentSlot, bool bBroadcastChange)
 {
+	FMutationScope Mutation(*this);
 	TObjectPtr<UTerEquipmentInstance> RemovedInstance;
 	if (!EquipmentInstances.RemoveAndCopyValue(EquipmentSlot, RemovedInstance))
 	{
 		return false;
 	}
+	++EquipmentRevision; bSetsDirty = true;
 	if (RemovedInstance && RemovedInstance->GetSourceItemInstance())
 	{
 		RemovedInstance->GetSourceItemInstance()->SetEquipped(false);
@@ -697,15 +715,18 @@ bool UTerEquipmentManagerComponent::RemoveCommittedEquipment(const FTerEquipment
 
 void UTerEquipmentManagerComponent::BroadcastEquipmentChange(FTerEquipmentSlot Slot, UTerItemInstance* PreviousItem, UTerItemInstance* CurrentItem)
 {
-	if (GetWorld() && UGameplayMessageSubsystem::HasInstance(this))
+	if (bEndingEquipment) return;
+	auto* Existing = QueuedChanges.FindByPredicate([Slot](const auto& Change) { return Change.Slot == Slot; });
+	if (Existing) Existing->CurrentItem = CurrentItem;
+	else
 	{
-		FTerEquipmentChangedMessage Message;
+		auto& Message = QueuedChanges.AddDefaulted_GetRef();
 		Message.PlayerState = Cast<ATerPlayerState>(GetOwner());
 		Message.Slot = Slot;
 		Message.PreviousItem = PreviousItem;
 		Message.CurrentItem = CurrentItem;
-		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerItemTags::Message_EquipmentChanged, Message);
 	}
+	FlushEquipmentChanges();
 }
 
 bool UTerEquipmentManagerComponent::ApplyEquipmentPresentation(const FTerEquipmentSlot EquipmentSlot, const UTerEquipmentInstance* Instance)
@@ -822,6 +843,8 @@ void UTerEquipmentManagerComponent::BeginPlay()
 
 void UTerEquipmentManagerComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	bEndingEquipment = true;
+	ClearSetEffects();
 	if (UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr)
 	{
 		GameInstance->GetSubsystem<UTerSaveGameSubsystem>()->UnregisterSaveSectionParticipant(this);
@@ -852,6 +875,8 @@ void UTerEquipmentManagerComponent::EndPlay(const EEndPlayReason::Type EndPlayRe
 	EquipmentInstances.GenerateValueArray(EndingInstances);
 	for (const auto& Instance : EndingInstances)
 		if (Instance) Instance->RemoveEquipmentEffects();
+	PendingPassiveGrants.Reset();
+	QueuedChanges.Reset();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -1080,12 +1105,16 @@ bool UTerEquipmentManagerComponent::ValidatePreparedSaveData(FString& OutError) 
 		}
 	}
 
-	return true;
+	TArray<const UTerItemDefinition*> Definitions;
+	for (const auto& Entry : PreparedEquipmentEntries) Definitions.Add(Entry.ItemDefinition);
+	return ValidateSetDefinitions(Definitions, OutError);
 }
 
 void UTerEquipmentManagerComponent::ApplyPreparedSaveData()
 {
+	FMutationScope Mutation(*this);
 	check(bHasPreparedSaveData);
+	ClearSetEffects();
 	ResetEquipmentForSaveLoad();
 
 	ATerPlayerState* PlayerState = Cast<ATerPlayerState>(GetOwner());
@@ -1155,6 +1184,7 @@ bool UTerEquipmentManagerComponent::ResolveEquippedItemForSaveLoad(
 
 void UTerEquipmentManagerComponent::ResetEquipmentForSaveLoad()
 {
+	FMutationScope Mutation(*this);
 	TSet<FTerEquipmentSlot> Slots;
 	for (const TPair<FTerEquipmentSlot, TObjectPtr<UTerEquipmentInstance>>& Pair : EquipmentInstances)
 	{
