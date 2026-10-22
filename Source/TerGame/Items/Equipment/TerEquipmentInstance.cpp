@@ -90,7 +90,7 @@ UTerEquipmentInstance* UTerEquipmentInstance::Create(
 	return Instance;
 }
 
-bool UTerEquipmentInstance::ApplyStatEffects(UAbilitySystemComponent* AbilitySystem, const TArray<FGameplayEffectSpecHandle>& Specs)
+bool UTerEquipmentInstance::ApplyEffects(UAbilitySystemComponent* AbilitySystem, const TArray<FGameplayEffectSpecHandle>& Specs)
 {
 	if (!AbilitySystem || !AbilitySystem->IsOwnerActorAuthoritative())
 	{
@@ -107,7 +107,7 @@ bool UTerEquipmentInstance::ApplyStatEffects(UAbilitySystemComponent* AbilitySys
 			RemoveEquipmentEffects();
 			return false;
 		}
-		AppliedStatEffects.Add(Handle);
+		AppliedEffects.Add(Handle);
 	}
 	return true;
 }
@@ -130,7 +130,7 @@ void UTerEquipmentInstance::RemoveEquipmentEffects()
 	UAbilitySystemComponent* AbilitySystem = AppliedAbilitySystem.Get();
 	AppliedAbilitySystem.Reset();
 	const TArray<FGameplayAbilitySpecHandle> Abilities = MoveTemp(GrantedPassiveAbilities);
-	const TArray<FActiveGameplayEffectHandle> Effects = MoveTemp(AppliedStatEffects);
+	const TArray<FActiveGameplayEffectHandle> Effects = MoveTemp(AppliedEffects);
 	if (!AbilitySystem || !AbilitySystem->IsOwnerActorAuthoritative())
 	{
 		return;

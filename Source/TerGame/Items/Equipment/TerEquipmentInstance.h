@@ -53,7 +53,7 @@ public:
 private:
 	friend class UTerEquipmentManagerComponent;
 
-	bool ApplyStatEffects(UAbilitySystemComponent* AbilitySystem, const TArray<FGameplayEffectSpecHandle>& Specs);
+	bool ApplyEffects(UAbilitySystemComponent* AbilitySystem, const TArray<FGameplayEffectSpecHandle>& Specs);
 	void GrantPassiveAbilities(const UTerItemFragment_EquipmentEffects& Effects);
 	void RemoveEquipmentEffects();
 
@@ -61,7 +61,7 @@ private:
 	TWeakObjectPtr<UAbilitySystemComponent> AppliedAbilitySystem;
 
 	UPROPERTY(Transient)
-	TArray<FActiveGameplayEffectHandle> AppliedStatEffects;
+	TArray<FActiveGameplayEffectHandle> AppliedEffects;
 
 	UPROPERTY(Transient)
 	TArray<FGameplayAbilitySpecHandle> GrantedPassiveAbilities;

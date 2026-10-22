@@ -8,6 +8,8 @@
 #include "GameplayEffect.h"
 #include "GameplayEffectComponents/AssetTagsGameplayEffectComponent.h"
 #include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
+#include "GameplayEffectComponents/TargetTagRequirementsGameplayEffectComponent.h"
+#include "Items/Equipment/TerEquipmentEffectRegistry.h"
 #include "Items/Fragment/TerItemFragment_Equippable.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
@@ -24,57 +26,60 @@
 
 namespace TerItemFragment_EquipmentEffectsPrivate
 {
-	TMap<FGameplayTag, float> GetStatMagnitudes(const FTerEquipmentRow& Row)
+	bool ValidateEffect(const UGameplayEffect& Effect, const FTerEquipmentEffectEntry& Entry,
+		const FGameplayTag SetByCallerTag, FString& OutError)
 	{
-		return {
-			{TerItemTags::Data_Equipment_AttackPower, Row.AttackPower},
-			{TerItemTags::Data_Equipment_ImpactPower, Row.ImpactPower},
-			{TerItemTags::Data_Equipment_MaxHealth, Row.MaxHealth},
-			{TerItemTags::Data_Equipment_MaxPoise, Row.MaxPoise},
-			{TerItemTags::Data_Equipment_MaxRegenerativeArmor, Row.MaxRegenerativeArmor}
-		};
-	}
-
-	bool ValidateStatEffect(const UGameplayEffect& Effect, const TMap<FGameplayTag, float>& Magnitudes, FString& OutError)
-	{
-		// UE 5.8 exposes individual FindComponent calls, but no public array accessor.
 		const FArrayProperty* ComponentsProperty = FindFProperty<FArrayProperty>(UGameplayEffect::StaticClass(), TEXT("GEComponents"));
 		const FObjectPropertyBase* ComponentProperty = ComponentsProperty ? CastField<FObjectPropertyBase>(ComponentsProperty->Inner) : nullptr;
 		if (!ComponentsProperty || !ComponentProperty)
 		{
-			OutError = TEXT("Cannot inspect equipment stat GE components.");
+			OutError = TEXT("Cannot inspect equipment GE components.");
 			return false;
 		}
+		bool bHasOngoingConditions = false;
 		FScriptArrayHelper Components(ComponentsProperty, ComponentsProperty->ContainerPtrToValuePtr<void>(&Effect));
 		for (int32 Index = 0; Index < Components.Num(); ++Index)
 		{
 			const UObject* Component = ComponentProperty->GetObjectPropertyValue(Components.GetRawPtr(Index));
-			// Exact classes: custom subclasses could introduce application conditions or side effects.
-			if (!Component || (Component->GetClass() != UAssetTagsGameplayEffectComponent::StaticClass() &&
+			if (Component && Component->GetClass() == UTargetTagRequirementsGameplayEffectComponent::StaticClass() &&
+				Entry.Timing == ETerEquipmentEffectTiming::TagConditional)
+			{
+				const auto* Requirements = CastChecked<UTargetTagRequirementsGameplayEffectComponent>(Component);
+				if (!Requirements->ApplicationTagRequirements.IsEmpty() || !Requirements->RemovalTagRequirements.IsEmpty())
+				{
+					OutError = TEXT("Conditional equipment GE may use only OngoingTagRequirements, not application/removal requirements.");
+					return false;
+				}
+				bHasOngoingConditions = !Requirements->OngoingTagRequirements.IsEmpty();
+			}
+			else if (!Component || (Component->GetClass() != UAssetTagsGameplayEffectComponent::StaticClass() &&
 				Component->GetClass() != UTargetTagsGameplayEffectComponent::StaticClass()))
 			{
-				OutError = FString::Printf(TEXT("Equipment stat GE '%s' has unsupported component '%s'; only AssetTags and TargetTags are allowed."),
+				OutError = FString::Printf(TEXT("Equipment GE '%s' has unsupported component '%s' for its timing."),
 					*Effect.GetName(), *GetNameSafe(Component ? Component->GetClass() : nullptr));
 				return false;
 			}
+		}
+		if (Entry.Timing == ETerEquipmentEffectTiming::TagConditional && !bHasOngoingConditions)
+		{
+			OutError = TEXT("Conditional equipment GE requires nonempty OngoingTagRequirements.");
+			return false;
 		}
 		if (Effect.DurationPolicy != EGameplayEffectDurationType::Infinite ||
 			Effect.GetStackingType() != EGameplayEffectStackingType::None ||
 			!Effect.Period.IsStatic() || Effect.Period.GetValueAtLevel(1.0f) != 0.0f || !Effect.Executions.IsEmpty())
 		{
-			OutError = FString::Printf(TEXT("Equipment stat GE '%s' must be Infinite, non-stacking, non-periodic and contain no executions."), *Effect.GetName());
+			OutError = TEXT("Equipment GE must be Infinite, non-stacking, non-periodic and contain no executions.");
 			return false;
 		}
 		for (const FGameplayModifierInfo& Modifier : Effect.Modifiers)
 		{
-			if (Modifier.ModifierMagnitude.GetMagnitudeCalculationType() == EGameplayEffectMagnitudeCalculation::SetByCaller)
+			if (!Modifier.Attribute.IsValid() ||
+				Modifier.ModifierMagnitude.GetMagnitudeCalculationType() != EGameplayEffectMagnitudeCalculation::SetByCaller ||
+				Modifier.ModifierMagnitude.GetSetByCallerFloat().DataTag != SetByCallerTag)
 			{
-				const FSetByCallerFloat& Caller = Modifier.ModifierMagnitude.GetSetByCallerFloat();
-				if (!Magnitudes.Contains(Caller.DataTag))
-				{
-					OutError = FString::Printf(TEXT("Equipment stat GE '%s' uses an unsupported SetByCaller key; use the fixed Ter.Item.Data.Equipment stat tags."), *Effect.GetName());
-					return false;
-				}
+				OutError = TEXT("Equipment modifiers require a valid attribute and the registry's SetByCaller tag; magnitudes come from the selected table row.");
+				return false;
 			}
 		}
 		return true;
@@ -99,37 +104,49 @@ const FTerEquipmentRow* UTerItemFragment_EquipmentEffects::GetEquipmentData(cons
 		OutError = TEXT("Equipment PowerCost must be finite and nonnegative.");
 		return nullptr;
 	}
-	for (const auto& Pair : TerItemFragment_EquipmentEffectsPrivate::GetStatMagnitudes(*Row))
+
+	return Row;
+}
+
+const FTerEquipmentEffectRow* UTerItemFragment_EquipmentEffects::ResolveEffectRow(
+	const FTerEquipmentEffectEntry& Entry, const UTerItemDefinition& Definition, FString& OutError) const
+{
+	if ((Entry.Timing != ETerEquipmentEffectTiming::Persistent && Entry.Timing != ETerEquipmentEffectTiming::TagConditional) ||
+		Entry.Target != ETerEquipmentEffectTarget::Self || Entry.EventTag.IsValid() || !Entry.EventTagConditions.IsEmpty())
 	{
-		if (!FMath::IsFinite(Pair.Value))
-		{
-			OutError = TEXT("Equipment stat values must be finite.");
-			return nullptr;
-		}
+		OutError = TEXT("This equipment slice supports only persistent/conditional self effects; event data is reserved for R-c.");
+		return nullptr;
+	}
+	if (!Entry.EffectTag.IsValid() || !Entry.MagnitudeRow.DataTable ||
+		Entry.MagnitudeRow.DataTable->GetRowStruct() != FTerEquipmentEffectRow::StaticStruct() || Entry.MagnitudeRow.RowName.IsNone())
+	{
+		OutError = TEXT("Equipment effect requires an effect tag and a row handle to FTerEquipmentEffectRow.");
+		return nullptr;
+	}
+	const auto* Row = Entry.MagnitudeRow.GetRow<FTerEquipmentEffectRow>(TEXT("EquipmentEffects"));
+	if (!Row || Definition.GetRowName().IsNone() || Row->ItemRowName != Definition.GetRowName() ||
+		Row->EffectTag != Entry.EffectTag || !FMath::IsFinite(Row->Magnitude))
+	{
+		OutError = TEXT("Equipment effect row must match the item's common RowName and entry EffectTag, with a finite magnitude.");
+		return nullptr;
 	}
 	return Row;
 }
 
 bool UTerItemFragment_EquipmentEffects::ValidateLoadedEffects(const UTerItemDefinition& Definition, FString& OutError) const
 {
-	const FTerEquipmentRow* Row = GetEquipmentData(Definition, OutError);
-	if (!Row)
+	if (!GetEquipmentData(Definition, OutError)) return false;
+	for (const FTerEquipmentEffectEntry& Entry : Effects)
 	{
-		return false;
-	}
-	const TMap<FGameplayTag, float> Magnitudes = TerItemFragment_EquipmentEffectsPrivate::GetStatMagnitudes(*Row);
-	for (const TSoftClassPtr<UGameplayEffect>& Effect : StatEffects)
-	{
-		UClass* EffectClass = Effect.Get();
-		if (!EffectClass || EffectClass->HasAnyClassFlags(CLASS_Abstract))
+		if (!ResolveEffectRow(Entry, Definition, OutError)) return false;
+		const FTerEquipmentEffectRegistration* Registration = EffectRegistry ? EffectRegistry->ResolveEffect(Entry.EffectTag, OutError) : nullptr;
+		if (!Registration)
 		{
-			OutError = TEXT("Equipment stat GE class is missing, abstract or not loaded by the Equipped bundle.");
+			if (!EffectRegistry) OutError = TEXT("Equipment effects require a Fragment-scoped effect registry.");
 			return false;
 		}
-		if (!TerItemFragment_EquipmentEffectsPrivate::ValidateStatEffect(*EffectClass->GetDefaultObject<UGameplayEffect>(), Magnitudes, OutError))
-		{
-			return false;
-		}
+		if (!TerItemFragment_EquipmentEffectsPrivate::ValidateEffect(
+			*Registration->EffectClass->GetDefaultObject<UGameplayEffect>(), Entry, Registration->SetByCallerTag, OutError)) return false;
 	}
 	for (const TSoftClassPtr<UTerGameplayAbility_EquipmentPassive>& Ability : PassiveAbilities)
 	{
@@ -142,38 +159,34 @@ bool UTerItemFragment_EquipmentEffects::ValidateLoadedEffects(const UTerItemDefi
 	return true;
 }
 
-bool UTerItemFragment_EquipmentEffects::BuildStatEffectSpecs(UAbilitySystemComponent& AbilitySystem,
+bool UTerItemFragment_EquipmentEffects::BuildEffectSpecs(UAbilitySystemComponent& AbilitySystem,
 	const UTerItemDefinition& Definition, UObject* SourceObject, TArray<FGameplayEffectSpecHandle>& OutSpecs, FString& OutError) const
 {
 	OutSpecs.Reset();
-	if (!ValidateLoadedEffects(Definition, OutError))
-	{
-		return false;
-	}
-	const FTerEquipmentRow* Row = GetEquipmentData(Definition, OutError);
-	const TMap<FGameplayTag, float> Magnitudes = TerItemFragment_EquipmentEffectsPrivate::GetStatMagnitudes(*Row);
+	if (!ValidateLoadedEffects(Definition, OutError)) return false;
 	FGameplayEffectContextHandle EffectContext = AbilitySystem.MakeEffectContext();
 	EffectContext.AddSourceObject(SourceObject);
-	for (const TSoftClassPtr<UGameplayEffect>& Effect : StatEffects)
+	for (const FTerEquipmentEffectEntry& Entry : Effects)
 	{
-		for (const FGameplayModifierInfo& Modifier : Effect.Get()->GetDefaultObject<UGameplayEffect>()->Modifiers)
+		const auto* Registration = EffectRegistry->ResolveEffect(Entry.EffectTag, OutError);
+		const auto* Row = ResolveEffectRow(Entry, Definition, OutError);
+		for (const FGameplayModifierInfo& Modifier : Registration->EffectClass->GetDefaultObject<UGameplayEffect>()->Modifiers)
 		{
-			if (!Modifier.Attribute.IsValid() || !AbilitySystem.HasAttributeSetForAttribute(Modifier.Attribute))
+			if (!AbilitySystem.HasAttributeSetForAttribute(Modifier.Attribute))
 			{
-				OutError = TEXT("Equipment stat GE references an attribute missing from the owner's ASC.");
+				OutError = TEXT("Equipment GE references an attribute missing from the owner's ASC.");
+				OutSpecs.Reset();
 				return false;
 			}
 		}
-		FGameplayEffectSpecHandle Spec = AbilitySystem.MakeOutgoingSpec(Effect.Get(), 1.0f, EffectContext);
+		FGameplayEffectSpecHandle Spec = AbilitySystem.MakeOutgoingSpec(Registration->EffectClass, 1.0f, EffectContext);
 		if (!Spec.IsValid())
 		{
-			OutError = TEXT("Could not build equipment stat GE spec.");
+			OutError = TEXT("Could not build equipment GE spec.");
+			OutSpecs.Reset();
 			return false;
 		}
-		for (const auto& Pair : Magnitudes)
-		{
-			Spec.Data->SetSetByCallerMagnitude(Pair.Key, Pair.Value);
-		}
+		Spec.Data->SetSetByCallerMagnitude(Registration->SetByCallerTag, Row->Magnitude);
 		OutSpecs.Add(MoveTemp(Spec));
 	}
 	return true;
@@ -189,11 +202,14 @@ EDataValidationResult UTerItemFragment_EquipmentEffects::ValidateFragment(const 
 		Context.AddError(FText::FromString(Error.IsEmpty() ? TEXT("EquipmentEffects requires an Equippable Fragment.") : Error));
 		Result = EDataValidationResult::Invalid;
 	}
-	for (const TSoftClassPtr<UGameplayEffect>& Effect : StatEffects)
+	for (const FTerEquipmentEffectEntry& Entry : Effects)
 	{
-		if (Effect.IsNull())
+		const auto* Registration = EffectRegistry ? EffectRegistry->ResolveEffect(Entry.EffectTag, Error) : nullptr;
+		if (!EffectRegistry) Error = TEXT("Equipment effects require a Fragment-scoped registry.");
+		if (!Registration || !ResolveEffectRow(Entry, OwnerDefinition, Error) ||
+			!TerItemFragment_EquipmentEffectsPrivate::ValidateEffect(*Registration->EffectClass->GetDefaultObject<UGameplayEffect>(), Entry, Registration->SetByCallerTag, Error))
 		{
-			Context.AddError(FText::FromString(TEXT("Equipment stat GE class must be set.")));
+			Context.AddError(FText::FromString(Error));
 			Result = EDataValidationResult::Invalid;
 		}
 	}
@@ -212,46 +228,28 @@ EDataValidationResult UTerItemFragment_EquipmentEffects::ValidateFragment(const 
 void UTerItemFragment_EquipmentEffects::GetInfoRows(const UTerItemInstance& Instance, TArray<FTerItemInfoRow>& OutRows, const FTerItemInfoContext& Context) const
 {
 	FString Error;
-	const FTerEquipmentRow* Data = Instance.GetDefinition() ? GetEquipmentData(*Instance.GetDefinition(), Error) : nullptr;
+	const UTerItemDefinition* Definition = Instance.GetDefinition();
+	const FTerEquipmentRow* Data = Definition ? GetEquipmentData(*Definition, Error) : nullptr;
 	if (!Data)
 	{
-		UE_LOG(LogTer, Warning, TEXT("Cannot build equipment info for '%s': %s"), *GetNameSafe(Instance.GetDefinition()), *Error);
+		UE_LOG(LogTer, Warning, TEXT("Cannot build equipment info for '%s': %s"), *GetNameSafe(Definition), *Error);
 		return;
 	}
+	FTerItemInfoRow& PowerRow = OutRows.AddDefaulted_GetRef();
+	PowerRow.KeyTag = TerItemTags::Info_PowerCost;
+	PowerRow.Label = NSLOCTEXT("TerItemInfo", "PowerCost", "Power cost");
+	PowerRow.Value = FText::AsNumber(Data->PowerCost);
+	for (const FTerEquipmentEffectEntry& Entry : Effects)
 	{
-		FTerItemInfoRow& Row = OutRows.AddDefaulted_GetRef();
-		Row.KeyTag = TerItemTags::Info_PowerCost;
-		Row.Label = NSLOCTEXT("TerItemInfo", "PowerCost", "Power cost");
-		Row.Value = FText::AsNumber(Data->PowerCost);
-	}
-	{
-		FTerItemInfoRow& Row = OutRows.AddDefaulted_GetRef();
-		Row.KeyTag = TerItemTags::Data_Equipment_AttackPower;
-		Row.Label = NSLOCTEXT("TerItemInfo", "AttackPower", "Attack power");
-		Row.Value = FText::AsNumber(Data->AttackPower);
-	}
-	{
-		FTerItemInfoRow& Row = OutRows.AddDefaulted_GetRef();
-		Row.KeyTag = TerItemTags::Data_Equipment_ImpactPower;
-		Row.Label = NSLOCTEXT("TerItemInfo", "ImpactPower", "Impact power");
-		Row.Value = FText::AsNumber(Data->ImpactPower);
-	}
-	{
-		FTerItemInfoRow& Row = OutRows.AddDefaulted_GetRef();
-		Row.KeyTag = TerItemTags::Data_Equipment_MaxHealth;
-		Row.Label = NSLOCTEXT("TerItemInfo", "MaxHealth", "Max health");
-		Row.Value = FText::AsNumber(Data->MaxHealth);
-	}
-	{
-		FTerItemInfoRow& Row = OutRows.AddDefaulted_GetRef();
-		Row.KeyTag = TerItemTags::Data_Equipment_MaxPoise;
-		Row.Label = NSLOCTEXT("TerItemInfo", "MaxPoise", "Max poise");
-		Row.Value = FText::AsNumber(Data->MaxPoise);
-	}
-	{
-		FTerItemInfoRow& Row = OutRows.AddDefaulted_GetRef();
-		Row.KeyTag = TerItemTags::Data_Equipment_MaxRegenerativeArmor;
-		Row.Label = NSLOCTEXT("TerItemInfo", "MaxRegenerativeArmor", "Max regenerative armor");
-		Row.Value = FText::AsNumber(Data->MaxRegenerativeArmor);
+		const auto* Row = ResolveEffectRow(Entry, *Definition, Error);
+		if (!Row || !EffectRegistry)
+		{
+			UE_LOG(LogTer, Warning, TEXT("Cannot build equipment effect info: %s"), *Error);
+			continue;
+		}
+		FTerItemInfoRow& Info = OutRows.AddDefaulted_GetRef();
+		Info.KeyTag = Entry.EffectTag;
+		Info.Label = EffectRegistry->GetEffectDisplayName(Entry.EffectTag);
+		Info.Value = FText::AsNumber(Row->Magnitude);
 	}
 }

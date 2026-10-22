@@ -175,7 +175,7 @@ void UTerEquipmentViewModel::RefreshSelection()
         {
             const UTerItemDefinition* Definition = Entry->ItemInstance ? Entry->ItemInstance->GetDefinition() : nullptr;
             const UTerItemFragment_Equippable* Fragment = Definition ? Definition->FindFragment<UTerItemFragment_Equippable>() : nullptr;
-            if (Fragment && Fragment->SlotType == SelectedSlot.SlotType) Candidates.Add(Entry);
+            if (Fragment && TerEquipmentSlotCompatibility::CanEquip(Fragment->SlotType, SelectedSlot.SlotType)) Candidates.Add(Entry);
         }
     }
     UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Candidates);

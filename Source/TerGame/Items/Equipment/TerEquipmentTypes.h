@@ -12,10 +12,17 @@ namespace TerEquipmentSlotTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Root);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Weapon_Katana);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Weapon_GreatSword);
-	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Module_Head);
-	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Module_Torso);
-	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Module_Arm);
-	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Module_Leg);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(CharacterModule_Head);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(CharacterModule_Torso);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(CharacterModule_Arm);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(CharacterModule_Leg);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(CharacterModule_Common);
+}
+
+/** Item type -> physical slot type. Common is an item type, never a layout cell. */
+namespace TerEquipmentSlotCompatibility
+{
+	TERGAME_API bool CanEquip(FGameplayTag ItemSlotType, FGameplayTag DestinationSlotType);
 }
 
 /** An equipment position. Indices are zero-based within a slot type. */

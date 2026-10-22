@@ -70,7 +70,7 @@ public:
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment|Selection")
     TObjectPtr<UTerItemEntryViewModel> SelectedEquippedItem;
 
-    /** Exact slot type match, including items equipped in other cells. No VM power eligibility rule. */
+    /** Shared slot compatibility, including items equipped in other cells. No VM power/duplicate eligibility rule. */
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment|Selection")
     TArray<TObjectPtr<UTerItemEntryViewModel>> Candidates;
 

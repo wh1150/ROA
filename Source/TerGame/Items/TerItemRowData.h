@@ -57,19 +57,20 @@ struct TERGAME_API FTerEquipmentRow : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(ClampMin="0", UIMin="0"))
 	float PowerCost = 0.0f;
+};
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment|Stats")
-	float AttackPower = 0.0f;
+/** One equipment (item, effect) pair, explicitly selected by an effect entry. */
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerEquipmentEffectRow : public FTableRowBase
+{
+	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment|Stats")
-	float ImpactPower = 0.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment")
+	FName ItemRowName;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment|Stats")
-	float MaxHealth = 0.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment")
+	FGameplayTag EffectTag;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment|Stats")
-	float MaxPoise = 0.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment|Stats")
-	float MaxRegenerativeArmor = 0.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment")
+	float Magnitude = 0.0f;
 };
