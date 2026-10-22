@@ -1,0 +1,186 @@
+# 검기 Blueprint 설정
+
+## 구조
+
+```text
+공격 몽타주 → Ter Sword Wave Notify
+                Thrust / Strength / RotationOffset / SpawnOffset
+                  → 캐릭터의 TerSwordWaveComponent.FireSwordWave
+                      → 선택한 검기 BP 생성
+                      Damage / Speed / Distance / Size / Mesh / Material
+```
+
+검기는 베기·찌르기 각각 소·중·대로 나눈 **6개의 BP**로 관리한다. BP는 `ATerSwordWaveActor`를 상속하며 별도 Event Graph 로직 없이 Class Defaults에 설정을 보관한다. 캐릭터의 `SwordWaveComponent`에 6개 BP를 연결하고, Notify는 찌르기 여부·세기·각도·오프셋만 전달한다.
+
+## 6개 BP 경로
+
+콘텐츠 브라우저의 `/Game/Ter/Player/Combat/SwordWave` 폴더에 있다.
+
+| 구분 | 소 | 중 | 대 |
+|---|---|---|---|
+| 베기 | `BP_SwordWave_Slash_Small` | `BP_SwordWave_Slash_Medium` | `BP_SwordWave_Slash_Large` |
+| 찌르기 | `BP_SwordWave_Thrust_Small` | `BP_SwordWave_Thrust_Medium` | `BP_SwordWave_Thrust_Large` |
+
+DA는 사용하지 않는다. 이전 `DA_SwordWave_Default`의 저장된 수치를 먼저 백업하고 BP 기본값으로 옮긴 뒤, 참조가 없음을 확인하고 기존 DA 에셋과 C++ 데이터 클래스를 제거했다.
+
+## BP에서 조절하기
+
+### 캐릭터 컴포넌트의 BP 연결
+
+`BP_PlayerCharacter`의 Components에서 상속된 `SwordWaveComponent`를 선택한다. Details의 **Combat → Sword Wave → Slash / Thrust**에서 `SlashSmall`, `SlashMedium`, `SlashLarge`, `ThrustSmall`, `ThrustMedium`, `ThrustLarge`에 대응하는 BP를 지정한다. `BP_PlayerCharacter_SchoolGirl`은 이 연결을 상속한다. 선택한 칸이 비어 있으면 해당 종류·세기는 발사하지 않는다.
+
+### 검기별 수치와 외형
+
+BP를 열고 **Class Defaults → Sword Wave**에서 수정한다. Compile / Save 후 새로 발사되는 검기에 적용된다.
+
+| 항목 | 의미 |
+|---|---|
+| `Damage` | 검기 한 개의 고정 대미지. 최종 피해는 기존 방어·피해 수신 규칙 적용 |
+| `Speed` | 이동 속도, cm/s |
+| `Distance` | 최대 이동 거리, cm |
+| `Size` | 외형과 적 명중 박스의 전체 크기, cm. X 전후 길이 / Y 폭 / Z 두께 |
+| `Mesh` | 사용할 Static Mesh. 크기에 맞춰 자동으로 스케일하고 바운드 중심을 검기 중심에 맞춤 |
+| `Material` | 메시 재질. 비워두면 엔진 기본 Surface 재질 |
+
+메시는 BP의 `Mesh` 설정에서 교체한다. 내부 `WaveMesh` 컴포넌트의 스케일·메시를 별도로 조절할 필요는 없다. Construction에서 위 Class Defaults를 적용하므로 BP 미리보기와 런타임이 같은 크기를 사용한다. 메시의 실제 충돌은 끄고 별도 박스 Sweep으로 적을 판정한다.
+
+베기는 `Meshes/SM_SwordWave_Slash` 초승달, 찌르기는 `Meshes/SM_SwordWave_Thrust` 길쭉한 마름모를 사용한다. 재질은 기존 `M_SwordWave_Test` 청록색 발광 재질을 유지했다. 메시·재질 참조는 각 BP에서 독립적으로 교체할 수 있다.
+
+### 옮긴 현재 수치
+
+기존에 작업자가 조절한 속도 3000과 크기 배율 1.5 / 2 / 2.5를 보존했다. 이제 배율 대신 최종 `Size`를 직접 저장한다. 베기와 찌르기가 아래에서 같은 대미지·속도로 시작하더라도, 이후 각 BP에서 별도로 조절한다.
+
+| BP | 대미지 | 속도 | 거리 | Size (X, Y, Z) |
+|---|---:|---:|---:|---|
+| Slash Small | 20 | 3000 | 1000 | 90, 270, 18 |
+| Slash Medium | 35 | 3000 | 1300 | 120, 360, 24 |
+| Slash Large | 50 | 3000 | 1600 | 150, 450, 30 |
+| Thrust Small | 20 | 3000 | 1000 | 210, 36, 36 |
+| Thrust Medium | 35 | 3000 | 1300 | 280, 48, 48 |
+| Thrust Large | 50 | 3000 | 1600 | 350, 60, 60 |
+
+## 몽타주 Notify 설정
+
+1. 원하는 발사 시점에 **Add Notify → Ter Sword Wave**를 추가한다.
+2. `Thrust`를 체크하면 찌르기, 해제하면 베기다. `Strength`에서 `Small` / `Medium` / `Large`를 고른다.
+3. `RotationOffset`과 `SpawnOffset`으로 해당 공격의 기울기·생성 위치를 지정한다.
+
+`Roll`은 진행 방향 X를 중심으로 베기 면을 기울인다. 0도는 수평, 90도는 수직이다. 일반적인 베기에서는 Pitch/Yaw를 0으로 두고 Roll만 조절한다. Pitch/Yaw는 메시의 전후·좌우 방향까지 회전시킨다.
+
+생성 위치는 캐릭터 중심 기준이다. 기본 `SpawnOffset`은 `(100, 0, 20)` cm이며 X 전방 / Y 오른쪽 / Z 위다. 발사 방향은 생성 순간 캐릭터의 보이는 수평 전방으로 확정하고 직진한다. 이후 캐릭터의 이동·회전이나 공격 취소를 따라가지 않는다.
+
+`ATerCharacter`가 네이티브 기본 서브오브젝트 `SwordWaveComponent`를 소유한다. 기존 플레이어 BP에도 상속되므로 수동으로 추가할 필요는 없다. 다른 Character를 사용한다면 `TerSwordWaveComponent`를 한 개 추가해야 한다. 컴포넌트가 없으면 Notify는 발사하지 않는다.
+
+Notify는 찌르기 여부·세기·회전·오프셋을 컴포넌트의 `FireSwordWave`에 전달한다. 컴포넌트가 해당 BP를 선택하고 소유 캐릭터의 전방과 생성 위치를 계산하여 Deferred Spawn / 초기화를 처리한다. 검기의 Owner와 Instigator는 계속 캐릭터다. 컴포넌트는 Tick을 사용하지 않는다. BP에서는 `GetSwordWaveComponent`와 `FireSwordWave`로 직접 발사할 수도 있다. 애니메이션 편집기에서는 발사하지 않으므로 발사는 PIE에서 확인한다.
+
+### 기존 몽타주 연결
+
+`DA_AnimationDefaultPreset`의 기본 1~4타와 버스트 4종 및 SwingSmash 후속타, 총 9개 몽타주의 18개 Notify를 이전했다. Sting은 찌르기·Medium, 나머지는 베기·Medium이다. 기존 시작 시각·트랙·각도·오프셋은 보존했다. 원하면 각 Notify의 Strength를 Small / Large로 바꾸면 된다.
+
+| 공격 | 타격 순서별 Roll (도) |
+|---|---|
+| 기본 1타 | -46.255 |
+| 기본 2타 | 0 |
+| 기본 3타 | 33.690, -28.341 |
+| 기본 4타 | 0 |
+| 1타 버스트 Sting | 0 (찌르기) |
+| 2타 버스트 SwingSmash | 0, 14.132 |
+| 2타 버스트 추가타 SwingSmashFollow | 90 |
+| 3타 버스트 BladeFlurry | -48, 17, -19, -14, -53, -32, 23, -11 |
+| 4타 버스트 JumpSmash | 90 |
+
+기본 각도는 실제 Niagara 베기 메시의 방향을 캐릭터 전방 기준으로 환산한 값이며, VFX 숫자를 직접 복사한 값이 아니다. BladeFlurry는 반복 검기의 겹침을 줄이기 위해 아래처럼 수동 변주했다. 현재 VFX 대상 메시에는 `soc_fx_root` 소켓이 없어 메시 컴포넌트 회전이 기준이 되고, 메시 컴포넌트에는 전방 대비 Yaw -90도가 적용되어 있다. 기존 확인에서는 Niagara `NE_Slash_Main`의 실제 `MeshOrientation`을 읽고 베기 면 법선을 YZ에 투영하여 Roll을 맞췄다. 검의 본 회전을 런타임에 추적하거나 VFX와 자동 연동하는 기능은 없다. 원하면 Notify에서 수동으로 수정할 수 있다.
+
+### BladeFlurry 검기 위치 변주
+
+동일한 수평/사선 검기가 연속으로 겹치지 않도록 8개 Notify에 서로 다른 고정값을 지정했다. 매번 무작위로 바꾸지 않으며 발사 타이밍·종류·세기와 Pitch/Yaw는 유지한다. 위치 단위는 cm, X 전방 / Y 오른쪽 / Z 위다. 기존 공격 Niagara는 수정하지 않았다.
+
+| 순서 | Roll | SpawnOffset (X, Y, Z) |
+|---|---:|---|
+| 1 | -48 | 88, -24, 38 |
+| 2 | 17 | 119, 27, 3 |
+| 3 | -19 | 95, -32, 45 |
+| 4 | -14 | 126, 18, -3 |
+| 5 | -53 | 81, -16, 29 |
+| 6 | -32 | 110, 34, 53 |
+| 7 | 23 | 121, -11, 8 |
+| 8 | -11 | 97, 22, 36 |
+
+첫 조절보다 각도와 위치 차이를 더 키운 값이다. 에디터에서 8개 값과 이벤트 설정 보존을 확인하고 몽타주를 저장했다. 이번 조절 후 PIE에서의 시각적 결과는 확인하지 않았다. 변경 전 에셋·값과 검증 기록은 `Saved/Automation/SwordWaveFlurry/20261022-150317`에 있다.
+
+## 명중과 소멸
+
+- 적 명중은 이동 구간 전체를 회전된 박스로 Sweep한다. 판정 크기는 각 BP의 `Size`다.
+- `Enemy` Object Type의 적 모두를 관통하며, 검기 한 개당 같은 Actor에는 한 번만 피해를 전달한다. 다른 검기는 같은 적을 다시 맞힐 수 있다.
+- 기존 `FTerCombatHitDispatcher`로 고정 대미지를 전달한다. 약공격 분류·가드 가능이며 공격력 배율과 Poise 대미지는 추가하지 않는다.
+- 벽 소멸 판정은 검기 **중앙의 고정 반경 10cm 구**를 사용한다. 크기와 Roll을 바꿔도 가장자리가 바닥에 닿는 것만으로 소멸하지 않는다.
+- 벽 후보는 `WorldStatic`, `WorldDynamic`, 프로젝트 `Obstacle` 중 Visibility Block인 컴포넌트다. 트리거는 기존 필터로 제외한다.
+- 중앙 구가 처음 벽에 닿으면 진행 방향상 검기 반길이 + 10cm만큼 더 이동한 뒤 소멸한다. 두꺼운 벽에는 파고들고, 얇은 벽은 통과한 뒤 사라질 수 있다. 최대 거리가 먼저 오면 그 지점에서 사라진다.
+- 소유 캐릭터가 제거되면 다음 Tick에 정리한다. 이동은 월드 DeltaSeconds를 사용한다. 피해는 소유 캐릭터 권한에서만 전달하며 검기 Actor 네트워크 복제는 별도다.
+- 버스트 모듈 장착 조건 연결은 후속 작업이다.
+
+## 표면 검흔 데칼
+
+베기 검기의 옆부분이 바닥·벽·구조물 표면과 교차하면 진행 경로에 짧은 데칼을 이어 붙인다. 중앙의 벽 소멸 판정과 별개다. 각 조각은 생성 후 0.5초 동안 원본 재질의 GradientDissolve와 엔진 데칼 수명 페이드를 사용해 지워지고 컴포넌트도 제거된다. 먼저 생성된 부분부터 사라지며 검기가 제거된 뒤에도 남은 수명은 유지한다.
+
+| 베기 BP | ScarMaterial | ScarWidth (cm) |
+|---|---|---:|
+| Small | `/Game/ARPGVFX/BarBar/Materials/Decals/MI_Decal_crack_long_02` | 64 |
+| Medium | `/Game/ARPGVFX/BarBar/Materials/Decals/MI_Decal_crack_long_02` | 80 |
+| Large | `/Game/ARPGVFX/BarBar/Materials/Decals/MI_Decal_crack_long_01` | 120 |
+
+검기 BP의 Class Defaults → Sword Wave → Scar에서 조절한다. `ScarSampleDistance`는 접촉 검사 간격으로 기본 40cm이며 최소 10cm다. `ScarLifetime`은 조각 하나의 페이드·정리 시간으로 기본 0.5초다. `ScarMaterial`이 비어 있으면 접촉 검사와 데칼 생성 모두 생략한다. 찌르기 BP 3개는 비워 두었다. 원본 데칼 재질은 수정하지 않았다.
+
+바닥·옆벽을 스칠 때 발사 방향을 따라 이어지는 데칼의 길이는 최초 구현 대비 10배로 확대했다. 기본 샘플 구간 40cm에서 투영 길이는 약 42cm → 420cm다. 폭·생성 간격·0.5초 수명은 유지한다. 정면 벽에서 검기 폭 방향으로 남기는 검흔은 이 길이 확대 대상이 아니다.
+
+길이 확대 후 일반 빌드와 실제 `AM_Burst_SwingSmashFollow` 몽타주 PIE 검사를 통과했다. 기본 구간 데칼의 반길이가 21cm → 210cm, 폭 반경은 40cm로 유지되고 긴 축이 발사 방향과 일치하는지 확인했다. 렌더링과 소멸도 확인했으며 결과는 `Saved/Automation/SwordWaveScarLength`에 있다.
+
+검기 로컬 X·Y·Z 양끝 6방향으로 중심에서 표면을 찾는다. WorldStatic / WorldDynamic / Obstacle 중 Visibility를 막고 Receives Decals가 켜진 표면만 사용한다. 기존 적 명중 박스와 중앙 소멸 구는 변경하지 않았다. 같은 컴포넌트의 비슷한 법선을 가진 인접 접촉점만 이어 붙이며, 접촉이 끊기거나 코너를 돌면 새 조각부터 시작한다. 스치는 접촉에서는 데칼의 긴 축을 표면에 투영한 이동 방향으로 놓는다. 정면 접촉처럼 이동 방향을 표면에 투영하면 0이 되는 경우에는 검기 폭 방향의 검흔을 한 번 남긴다.
+
+거리를 기준으로 샘플링하여 프레임마다 같은 위치에 중복 생성하지 않는다. 검기 하나당 한 이동 업데이트에 최대 16개 위치 × 6방향을 검사하며, 큰 hitch로 한도를 넘으면 미검사 구간을 잇지 않는다. 쿼리 결과 배열은 재사용하고, MID 생성이나 매 프레임 재질 파라미터 갱신은 하지 않는다. 데칼 조각은 접촉 컴포넌트에 붙고 수명 종료 시 자신만 제거하므로 구조물을 지우지 않는다. 다수 검기의 렌더링·생성 비용은 별도 프로파일링 대상이다.
+
+원본 베기 BP 3개 백업과 설정·검증 기록은 `Saved/Automation/SwordWaveScar`에 있다.
+
+검증: 에디터 종료 후 일반 `TerGameEditor Win64 Development` 빌드 성공. 베기 BP 3개 Compile / Save 및 기존 데미지·속도·거리·크기·메시·재질 보존을 확인했다. PIE에서 소·중·대 바닥 접촉, 중형 옆벽 접촉, 비접촉, 찌르기 비활성의 6가지 검사를 통과했다. 접촉 0.12초 시점에 데칼 11개가 이동 경로에 분포했고, 오래된 조각은 수명 후 제거되는 동안 새 조각은 남아 있다가 모두 정리됐다. 데칼 재질·부착 대상·페이드 0.5초·구조물 보존도 확인했다. 관찰용 시간 배율을 1로 원복하고 PIE 종료 및 임시 테스트 맵 변경을 폐기했다. 최종 시각적 이음새, 다수 검기 비용과 패키징·네트워크는 검증하지 않았다.
+
+### 데칼이 보이지 않는 문제 보정
+
+첫 검증은 `L_Test_Suget`의 임시 큐브를 대상으로 컴포넌트를 직접 호출한 생성·수명 검사였으며, 실제 몽타주 재생과 렌더링을 포함하지 않았다. 정면 접촉은 표면에 투영한 이동 방향이 0이어서 생성이 생략되는 문제가 있었다. 또한 원본 균열 텍스처의 투명 여백 때문에 초기 폭 12 / 16 / 24cm에서는 실제 균열이 너무 가늘었다.
+
+정면 검기 폭 방향의 접촉 처리를 추가하고 폭을 64 / 80 / 120cm로 확대했다. 일반 빌드 및 BP 3개 Compile / Save 후 기존 6가지 검사를 다시 통과했다. 수명 검사 시 프레임 지연으로 관찰 시점이 달라질 수 있어, 관찰한 데칼의 나이를 기준으로 검사하도록 테스트 스크립트도 보정했다.
+
+추가로 실제 `AM_Weak01` 몽타주 Notify → 컴포넌트 → 검기 경로로 임시 정면 벽에 검흔이 생성되는 것을 검사하고 SceneCapture로 생성·소멸 영상을 각각 렌더링했다. `AM_Burst_SwingSmashFollow` 몽타주는 실제 맵의 `Floor`를 대상으로 접촉 검흔 13개가 렌더링되는 것을 확인했다. 자료는 `Saved/Automation/SwordWaveScarDiagnosis`의 `montage_result.json`, `montage_floor_result.json`, `montage_wall_visible.png`, `montage_wall_gone.png`, `montage_floor_visible.png`, `montage_floor_gone.png`에 있다. 캡처는 별도 SceneCapture 카메라이며 플레이어 카메라의 화면 녹화는 아니다. 연속 조각의 시각적 이음새와 동시 다수 검기 비용은 추가 조절·프로파일링 대상이다.
+
+## 검증 기록
+
+### BP 선택 설정을 컴포넌트로 이전
+
+- 컴포넌트에 Slash / Thrust 각각 Small / Medium / Large의 BP 클래스 6개를 지정한다. Notify의 ProjectileClass는 제거하고 Thrust와 Strength를 추가했다.
+- `BP_PlayerCharacter`의 상속된 컴포넌트에 6개 BP를 연결하고 Compile / Save했다. `BP_PlayerCharacter_SchoolGirl`도 Compile / Save 후 상속값을 확인했다.
+- 일반 `TerGameEditor Win64 Development` 빌드 성공. 에디터 재시작 후 두 플레이어 BP의 6개 연결과 몽타주 9개·Notify 18개의 종류·세기·타이밍·각도·오프셋 저장을 확인했다.
+- PIE에서 임시 몽타주 Notify가 베기·찌르기 × 소·중·대 6개 조합에 맞는 BP를 생성하는지 확인했다. 소유자·수치·메시·재질과 실제 이동 속도도 통과했다. 비어 있는 BP 칸의 미발사는 코드에서 확인했다. PIE 인스턴스 값 변경은 EditDefaultsOnly 제한으로 거부되어 빈 칸에 대한 런타임 검증은 실행하지 못했다.
+- 시간 배율 1로 복구하고 PIE 종료 후 미저장 맵·콘텐츠가 없음을 확인했다. 원본 백업과 이전 결과·PIE 결과는 `Saved/Automation/SwordWaveSelection`에 있다.
+- 이번 변경에서 적 실제 피해·벽 소멸 종점·패키징·네트워크는 재검증하지 않았다.
+
+### 생성 컴포넌트 분리
+
+- `TerSwordWaveComponent`로 위치 계산·Deferred Spawn·초기화를 이동했다. Notify의 저장 프로퍼티와 기존 BP 설정은 변경하지 않았다.
+- 일반 `TerGameEditor Win64 Development` 빌드 성공. 같은 프로젝트의 추가 에디터가 DLL을 점유해 첫 링크가 실패했으며, 정상 종료 후 재빌드로 해결했다.
+- 새 DLL로 재시작한 에디터에서 `BP_PlayerCharacter`와 `BP_PlayerCharacter_SchoolGirl` 각각 `SwordWaveComponent` 한 개 상속과 Tick 비활성을 확인했다.
+- PIE에서 임시 몽타주 Notify → 컴포넌트 경로로 6개 BP를 각각 발사했다. 캐릭터 소유권·설정·메시·재질과 Speed × 경과 시간에 따른 이동을 확인했다. 세로 베기의 바닥 겹침도 초기 소멸 없이 통과했다.
+- 결과는 `Saved/Automation/SwordWaveComponent/runtime_result.json`에 있다. 이번 검증에서 실제 적 피해·벽 소멸 종점·네트워크 동작은 재검증하지 않았다.
+
+이전 각도 비교 이미지는 `Saved/Automation/SwordWaveAngles`, 중앙 벽 판정 쿼리 기록은 `Saved/Automation/SwordWaveWallProbe`에 있다. 이번 이전의 원본 DA 수치·18개 Notify 설정·원본 에셋 백업과 검증 결과는 `Saved/Automation/SwordWaveBP/20261022-124058`에 보관했다.
+
+### 이번 구조 변경에서 실행한 검증
+
+- 에디터를 종료한 일반 `TerGameEditor Win64 Development` 빌드 성공. DA 코드 제거 후 최종 빌드도 성공했다. Live Coding은 사용하지 않았다.
+- BP 6개를 각각 Compile / Save하고, Class Defaults가 백업한 수치와 일치하는지 확인했다.
+- 에디터에 임시 생성해 실제 메시 바운드가 각 BP의 Size와 일치하고, 생성 위치·재질·비활성 메시 충돌이 유지되는지 확인했다. 임시 액터 제거 후 맵은 저장하지 않았다.
+- 최종 네이티브 DLL로 에디터를 재시작한 뒤 9개 몽타주·18개 Notify의 클래스 연결·이벤트 설정·각도·오프셋 보존과 DA 제거를 다시 확인했다.
+- PIE의 임시 몽타주 Notify로 BP 6개를 각각 발사했다. 소유자·BP별 대미지/속도/거리·메시·재질 연결을 확인하고, 실제 이동 거리가 Speed × 경과 시간과 일치하는지 확인했다.
+- 세로 베기 3종은 메시 하단이 바닥 아래에 있어도 중심 높이 약 107.65cm를 유지하며 이동했다. 대형 베기의 메시 하단은 약 -117.35cm였으며 초기 바닥 접촉으로 소멸하지 않았다.
+- 관찰용 시간 배율을 1로 원복하고 테스트 검기를 정리한 뒤 PIE를 종료했다. 저장되지 않은 콘텐츠 변경은 없었다.
+- `git diff --check` 통과. 기존 NarshaMCP 플러그인 의존성 선언 경고와 `TerPlayerController.cpp:478`의 ProjectedPosition 초기화 경고, `TerArmorGaugeTest.cpp:109`의 Parameters 가림 경고는 이번 범위에서 수정하지 않았다.
+
+이번 PIE 검증은 6개 클래스 선택·생성·외형·이동 확인이다. 적의 실제 피해 수신, 반복 명중 방지, 벽 소멸 종점, 패키징 및 호스트/클라이언트 네트워크 검증은 별도다.

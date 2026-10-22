@@ -18,6 +18,7 @@
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
+#include "Player/Combat/SwordWave/TerSwordWaveComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
 #include "Player/Combat/CooperativeAttack/TerCooperativeAttackActor.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
@@ -54,6 +55,7 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 
 	AttackTraceComponent = CreateDefaultSubobject<UTerAttackTraceComponent>(TEXT("AttackTraceComponent"));
 	AttackAreaComponent = CreateDefaultSubobject<UTerAttackAreaComponent>(TEXT("AttackAreaComponent"));
+	SwordWaveComponent = CreateDefaultSubobject<UTerSwordWaveComponent>(TEXT("SwordWaveComponent"));
 
 	// Keep the legacy subobject FName so existing Blueprint component templates retain identity.
 	LockOnComponent = CreateDefaultSubobject<UTerLockOnComponent>(TEXT("LockOnComponent"));
