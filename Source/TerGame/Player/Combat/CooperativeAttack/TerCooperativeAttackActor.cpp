@@ -11,15 +11,15 @@
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SphereComponent.h"
-#include "Components/StaticMeshComponent.h"
 #include "Engine/HitResult.h"
 #include "Engine/SkeletalMesh.h"
-#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
 #include "Player/Combat/CooperativeAttack/TerAnimNotifyState_CoopFollowPlayer.h"
+#include "Player/Combat/CooperativeAttack/TerAnimNotifyState_CoopTrail.h"
 #include "Player/Combat/CooperativeAttack/TerCooperativeAttackDebugComponent.h"
 #include "Player/Combat/CooperativeAttack/TerCooperativeAttackPattern.h"
+#include "Player/Combat/CooperativeAttack/TerCooperativeBitActor.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerAttackMessage.h"
 #include "Player/TerPlayerTags.h"
@@ -61,7 +61,7 @@ ATerCooperativeAttackActor::ATerCooperativeAttackActor()
 void ATerCooperativeAttackActor::BeginPlay()
 {
 	Super::BeginPlay();
-	if (!GetOwner() || !BitMesh || !BitRigMesh)
+	if (!GetOwner() || !BitClass || !BitRigMesh)
 	{
 		Destroy();
 		return;
@@ -85,16 +85,14 @@ void ATerCooperativeAttackActor::BeginPlay()
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	for (int32 Index = 0; Index < TerCooperativeAttack::BitCount; ++Index)
 	{
-		AStaticMeshActor* Bit = GetWorld()->SpawnActor<AStaticMeshActor>(Params);
+		ATerCooperativeBitActor* Bit = GetWorld()->SpawnActor<ATerCooperativeBitActor>(BitClass, Params);
 		if (!Bit)
 		{
 			Destroy();
 			return;
 		}
 		Bits.Add(Bit);
-		Bit->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
-		Bit->GetStaticMeshComponent()->SetStaticMesh(BitMesh);
-		Bit->SetActorEnableCollision(false);
+		Bit->InitializeBit(Index);
 	}
 	AActor* Player = GetOwner();
 	USkeletalMeshComponent* SocketMesh = TerPresentationMesh::FindWithSocket(Player, IdleTargetSocketName);
@@ -301,8 +299,7 @@ void ATerCooperativeAttackActor::ApplyRig(const FTransform& Root, const TArray<F
 		Offset = Target.SizeSquared() >= Offset.SizeSquared() ? Target
 			: FMath::VInterpTo(Offset, Target, DeltaSeconds, WallRecoverSpeed);
 		Transform.AddToTranslation(Offset);
-		Transform.MultiplyScale3D(BitMeshScale);
-		Bits[Index]->SetActorTransform(Transform);
+		Bits[Index]->ApplyBitTransform(Transform);
 	}
 }
 
@@ -364,6 +361,14 @@ bool ATerCooperativeAttackActor::RequestAttack(UTerCooperativeAttackPattern* Pat
 	FormationFrame = GetPreparationOrigin();
 	FollowSource.Reset();
 	bAttackSequenceFinished = false;
+	TrailWindows.Reset();
+	for (const FAnimNotifyEvent& Event : Pattern->Animation->Notifies)
+	{
+		if (const UTerAnimNotifyState_CoopTrail* Trail = Cast<UTerAnimNotifyState_CoopTrail>(Event.NotifyStateClass))
+		{
+			TrailWindows.Add({Event.GetTriggerTime(), Event.GetEndTriggerTime(), Trail->GetBitMask()});
+		}
+	}
 	ActivePlayRate = Pattern->PlayRate;
 	ActiveAttackDuration = Pattern->GetSequenceDuration() / ActivePlayRate;
 	State = ETerCooperativeAttackState::Attacking;
@@ -382,6 +387,7 @@ void ATerCooperativeAttackActor::Tick(float DeltaSeconds)
 	}
 	// Avoidance only while merged and settled; it would fight the attack and preparation poses.
 	IdleFollow->SetAvoidanceActive(State == ETerCooperativeAttackState::Idle);
+	UpdateTrails();
 	if (State == ETerCooperativeAttackState::Attacking)
 	{
 		TickAttack(DeltaSeconds);
@@ -604,6 +610,36 @@ void ATerCooperativeAttackActor::OnAttackAreaHit(AActor* HitActor)
 #endif
 }
 
+void ATerCooperativeAttackActor::UpdateTrails()
+{
+	// Assembling into the preparation pose is code driven. During the attack only the playing montage's
+	// Ter Coop Trail windows at the current position count, so an interrupted or replaced montage never leaks in.
+	uint8 Mask = 0;
+	if (State == ETerCooperativeAttackState::Preparing && bShowTrailWhilePreparing)
+	{
+		Mask = 0b111;
+	}
+	else if (State == ETerCooperativeAttackState::Attacking && !bAttackSequenceFinished)
+	{
+		const float Position = BitRig->GetPosition();
+		for (const FTrailWindow& Window : TrailWindows)
+		{
+			if (Position >= Window.Start && Position < Window.End)
+			{
+				Mask |= Window.BitMask;
+			}
+		}
+	}
+	for (int32 Index = 0; Index < Bits.Num(); ++Index)
+	{
+		if (IsValid(Bits[Index]))
+		{
+			// The bit only touches the Niagara component when its state actually changes.
+			Bits[Index]->SetTrailActive((Mask & (1 << Index)) != 0);
+		}
+	}
+}
+
 void ATerCooperativeAttackActor::BeginReturn()
 {
 	CaptureTransition();
@@ -658,7 +694,7 @@ void ATerCooperativeAttackActor::EndPlay(const EEndPlayReason::Type EndPlayReaso
 	AttackStartedListener.Unregister();
 	AttackTimingListener.Unregister();
 	ActionStateListener.Unregister();
-	for (AStaticMeshActor* Bit : Bits)
+	for (ATerCooperativeBitActor* Bit : Bits)
 	{
 		if (IsValid(Bit))
 		{

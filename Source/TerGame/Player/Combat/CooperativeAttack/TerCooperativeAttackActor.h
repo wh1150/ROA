@@ -6,14 +6,13 @@
 #include "TransformMotion/TerPresentationMotionTypes.h"
 #include "TerCooperativeAttackActor.generated.h"
 
-class AStaticMeshActor;
+class ATerCooperativeBitActor;
 class UAbilitySystemComponent;
 class UAnimSequenceBase;
 class UPrimitiveComponent;
 class USkeletalMesh;
 class USkeletalMeshComponent;
 class USphereComponent;
-class UStaticMesh;
 class UTerAnimNotifyState_CoopFollowPlayer;
 class UTerAttackAreaComponent;
 class UTerCooperativeAttackPattern;
@@ -81,13 +80,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack")
 	TObjectPtr<USkeletalMesh> BitRigMesh;
 
-	/** 비트 세 개에 사용할 메시입니다. 원점은 비트 본 위치(손잡이), 긴 쪽은 +X 방향이어야 합니다. 없으면 장치가 생성되지 않습니다. */
+	/** 비트 세 개로 생성할 액터 클래스입니다(BP_CoopBit 등). 메시·머티리얼·트레일은 이 BP에서 정합니다. 없으면 장치가 생성되지 않습니다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack")
-	TObjectPtr<UStaticMesh> BitMesh;
-
-	/** 비트 메시에 곱하는 스케일입니다. 기본값은 1m 큐브를 막대 모양으로 늘리는 값이며, 실제 크기로 만든 메시는 (1, 1, 1)로 둡니다. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack")
-	FVector BitMeshScale = FVector(0.4, 0.12, 0.12);
+	TSubclassOf<ATerCooperativeBitActor> BitClass;
 
 	/** 협공 재사용 대기 시간입니다. 협공 애니메이션이 끝난 순간부터 계산합니다. 준비 자세로 돌아오는 블렌드 중에도 쿨타임이 끝났으면 블렌드를 끊고 다음 협공을 시작합니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack", meta=(ClampMin="0.0", Units="s"))
@@ -100,6 +95,10 @@ public:
 	/** 준비 자세와 공격 후 복귀 중 공격 기준점이 플레이어를 따라가는 속도입니다. 클수록 바짝 따라붙습니다. 합체 대기 상태는 Idle Follow Settings를 따릅니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack", meta=(ClampMin="0.01"))
 	float PreparationFollowSpeed = 10.0f;
+
+	/** 대기에서 준비 자세로 모이는 동안 비트 트레일을 켭니다. 공격 중 트레일은 몽타주의 Ter Coop Trail 노티파이 구간으로 정합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Trail")
+	bool bShowTrailWhilePreparing = true;
 
 	/** 준비 유지가 끝난 뒤 준비 자세에서 합체 대기 자세(막대)로 바뀌는 시간입니다. 자세 블렌드와 위치 이동이 함께 ease in-out으로 진행됩니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack", meta=(ClampMin="0.0", Units="s"))
@@ -204,6 +203,7 @@ private:
 	void CaptureTransition();
 	void BeginPreparation();
 	void BeginReturn();
+	void UpdateTrails();
 	void TickFormation(float DeltaSeconds);
 	void TickAttack(float DeltaSeconds);
 	void FinishAttackAnimation();
@@ -226,7 +226,16 @@ private:
 	void OnAttackAreaHit(AActor* HitActor);
 
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<AStaticMeshActor>> Bits;
+	TArray<TObjectPtr<ATerCooperativeBitActor>> Bits;
+
+	/** Trail windows of the playing attack montage, in its time. Rebuilt whenever an attack starts. */
+	struct FTrailWindow
+	{
+		float Start = 0.0f;
+		float End = 0.0f;
+		uint8 BitMask = 0;
+	};
+	TArray<FTrailWindow> TrailWindows;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTerCooperativeAttackPattern> ActivePattern;
