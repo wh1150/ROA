@@ -11,7 +11,7 @@ class TERGAME_API UTerPlayerAttributeDefaults : public UDataAsset
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player Attributes", meta=(ClampMin="0.0"))
-	float MaxPower = 0.0f;
+	float MaxPower = 100.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player Attributes", meta=(ClampMin="1.0"))
 	float MaxHealth = 100.0f;
