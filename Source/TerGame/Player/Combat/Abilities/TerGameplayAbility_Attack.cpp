@@ -340,6 +340,7 @@ void UTerGameplayAbility_Attack::PlayAttackMontage()
 		FTerPlayerAttackStartedMessage Message;
 		Message.Character = Avatar;
 		Message.AttackTag = AttackTag;
+		Message.CooperativePattern = AttackData->CooperativePattern;
 		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::Message_Player_AttackStarted, Message);
 	}
 }

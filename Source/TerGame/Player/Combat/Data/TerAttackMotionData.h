@@ -8,6 +8,7 @@
 class UAnimMontage;
 class UTerAttackChargeData;
 class UTerAttackFollowUpData;
+class UTerCooperativeAttackPattern;
 
 UCLASS(BlueprintType)
 class TERGAME_API UTerAttackMotionData : public UDataAsset
@@ -54,6 +55,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Burst",
 		meta=(EditCondition="AttackType == ETerAttackType::Burst && BurstType == ETerBurstType::FollowUp", EditConditionHides))
 	TObjectPtr<UTerAttackFollowUpData> FollowUpData;
+
+	/** Cooperative attack fired with this motion. Empty means no cooperative attack. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Cooperative")
+	TObjectPtr<UTerCooperativeAttackPattern> CooperativePattern;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Weapon Presentation")
 	FName ActionSocketName;

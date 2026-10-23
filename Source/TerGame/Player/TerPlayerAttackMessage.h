@@ -4,6 +4,7 @@
 #include "TerPlayerAttackMessage.generated.h"
 
 class AActor;
+class UTerCooperativeAttackPattern;
 
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerPlayerAttackStartedMessage
@@ -15,6 +16,10 @@ struct TERGAME_API FTerPlayerAttackStartedMessage
 
 	UPROPERTY(BlueprintReadOnly, Category="Ter|Attack")
 	FGameplayTag AttackTag;
+
+	/** The started motion's cooperative attack, if it has one. */
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Attack")
+	TObjectPtr<UTerCooperativeAttackPattern> CooperativePattern = nullptr;
 };
 
 USTRUCT(BlueprintType)

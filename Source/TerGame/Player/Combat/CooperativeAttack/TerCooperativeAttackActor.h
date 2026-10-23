@@ -89,7 +89,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack")
 	FVector BitMeshScale = FVector(0.4, 0.12, 0.12);
 
-	/** 협공 재사용 대기 시간입니다. 공격 후 준비 자세로 돌아오는 블렌드가 끝난 순간부터 계산합니다. 공격 중에는 쿨타임과 관계없이 새 출격을 받지 않습니다. */
+	/** 협공 재사용 대기 시간입니다. 협공 애니메이션이 끝난 순간부터 계산합니다. 준비 자세로 돌아오는 블렌드 중에도 쿨타임이 끝났으면 블렌드를 끊고 다음 협공을 시작합니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack", meta=(ClampMin="0.0", Units="s"))
 	float Cooldown = 1.0f;
 
@@ -157,11 +157,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack|Idle", meta=(ClampMin="1.0", Units="cm"))
 	float IdleAvoidanceRadius = 65.0f;
 
-	/** 테스트용입니다. 켜면 모든 플레이어 공격에서 협공을 준비하고 출격합니다. */
+	/** 테스트용입니다. 켜면 공격 모션에 지정된 협공 대신 Test Patterns를 순서대로 모든 플레이어 공격에서 출격합니다. 끄면 공격 모션 데이터의 Cooperative Pattern을 씁니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Test")
 	bool bTestAllPlayerAttacks = true;
 
-	/** 테스트용입니다. 켜면 쿨타임을 무시합니다. 공격·복귀 중에는 여전히 새 출격을 받지 않습니다. */
+	/** 테스트용입니다. 켜면 쿨타임을 무시합니다. 공격 애니메이션 중에는 여전히 새 출격을 받지 않습니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Test")
 	bool bTestIgnoreCooldown = false;
 
@@ -216,7 +216,7 @@ private:
 	FTransform GetIdleRoot() const;
 	const UAnimSequenceBase* GetPreparationAnimation(const UTerCooperativeAttackPattern& Pattern) const;
 	void UpdateFollowPlayer(const UTerAnimNotifyState_CoopFollowPlayer& Follow, float DeltaSeconds);
-	void DispatchHit(UAbilitySystemComponent& AbilitySystem, AActor* Target, UPrimitiveComponent* HitComponent,
+	bool DispatchHit(UAbilitySystemComponent& AbilitySystem, AActor* Target, UPrimitiveComponent* HitComponent,
 		const FVector& Center) const;
 	void OnPlayerAttackStarted(FGameplayTag Channel, const FTerPlayerAttackStartedMessage& Message);
 	void OnPlayerAttackTiming(FGameplayTag Channel, const FTerPlayerAttackTimingMessage& Message);
@@ -249,6 +249,9 @@ private:
 	FGameplayMessageListenerHandle AttackStartedListener;
 	FGameplayMessageListenerHandle AttackTimingListener;
 	FGameplayMessageListenerHandle ActionStateListener;
+	/** Pattern of the player attack motion in progress; every timing signal of that motion may fire it. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTerCooperativeAttackPattern> MotionPattern;
 	double NextAttackTime = 0.0;
 	double LastAttackRequestTime = 0.0;
 	float TransitionTime = 0.0f;
