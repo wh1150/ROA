@@ -1,6 +1,7 @@
 #include "UI/FrontEnd/TerInventoryModuleInfoWidget.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "UI/Foundation/TerUIEffectLibrary.h"
 #include "Components/Border.h"
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
@@ -119,7 +120,7 @@ void UTerInventoryModuleInfoWidget::StartReveal()
     if (CachedScrambleCharacters != GlyphSource)
     {
         CachedScrambleCharacters = GlyphSource;
-        RandomGlyphs = UTerTargetInfoWidget::SplitTextCharacters(GlyphSource);
+        RandomGlyphs = UTerUIEffectLibrary::SplitTextCharacters(GlyphSource);
     }
     for (int32 Index = 0; Index < Lines.Num(); ++Index)
     {
@@ -131,14 +132,14 @@ void UTerInventoryModuleInfoWidget::StartReveal()
         const FText Text = Line.Widget->GetText();
         if (!Line.FinalText.EqualTo(Text))
         {
-            Line.OriginalGlyphs = UTerTargetInfoWidget::SplitTextCharacters(Text.ToString());
+            Line.OriginalGlyphs = UTerUIEffectLibrary::SplitTextCharacters(Text.ToString());
         }
         Line.FinalText = Text;
         // 글자 경계는 유지하되 재생마다 복원 순서를 바꾼다. 행 지연은 Tick 밖에서 계산한다.
         Line.RevealSeed = FMath::Rand();
-        Line.RestoreProgress = UTerTargetInfoWidget::GetGlyphRestoreProgress(
+        Line.RestoreProgress = UTerUIEffectLibrary::GetGlyphRestoreProgress(
             Line.OriginalGlyphs, Line.RevealSeed);
-        LineStartTimes[Index] = UTerTargetInfoWidget::GetScanInfoRowDelay(
+        LineStartTimes[Index] = UTerUIEffectLibrary::GetScanInfoRowDelay(
             Line.Row, Line.RevealSeed, RowStartInterval);
         Line.Widget->SetRenderOpacity(0.0f);
         ActiveLines.Add(Index);
@@ -169,12 +170,14 @@ void UTerInventoryModuleInfoWidget::NativeTick(const FGeometry& Geometry, float 
     }
     Elapsed += FMath::Max(0.0f, DeltaTime);
     const int32 Step = FMath::FloorToInt(Elapsed / FMath::Max(0.01f, ShuffleInterval));
-    bool bFinished = Elapsed >= AppearBlinkDuration;
-    for (int32 Index : ActiveLines)
+    const float LineDuration = FMath::Max(AppearBlinkDuration, RevealDuration + CompleteBlinkDuration);
+    for (int32 ActiveIndex = ActiveLines.Num() - 1; ActiveIndex >= 0; --ActiveIndex)
     {
+        const int32 Index = ActiveLines[ActiveIndex];
         FTerTargetTextLine& Line = Lines[Index];
         if (!Line.Widget)
         {
+            ActiveLines.RemoveAtSwap(ActiveIndex);
             continue;
         }
         const float Age = Elapsed - LineStartTimes[Index];
@@ -185,10 +188,10 @@ void UTerInventoryModuleInfoWidget::NativeTick(const FGeometry& Geometry, float 
         if (Age >= 0.0f && bUpdateText)
         {
             Line.Widget->SetText(Progress >= 1.0f ? Line.FinalText : FText::FromString(
-                UTerTargetInfoWidget::MakeScrambledText(Line.OriginalGlyphs,
+                UTerUIEffectLibrary::MakeScrambledText(Line.OriginalGlyphs,
                     Line.RestoreProgress, RandomGlyphs, Progress)));
         }
-        float Alpha = UTerTargetInfoWidget::GetTextAppearAlpha(
+        float Alpha = UTerUIEffectLibrary::GetTextAppearAlpha(
             Age, AppearBlinkDuration, BlinkInterval);
         if (Progress < 1.0f)
         {
@@ -196,28 +199,44 @@ void UTerInventoryModuleInfoWidget::NativeTick(const FGeometry& Geometry, float 
         }
         else if (Age >= RevealDuration && CompleteBlinkDuration > 0.0f)
         {
-            Alpha *= UTerTargetInfoWidget::GetBlinkPulse(FMath::Clamp(
+            Alpha *= UTerUIEffectLibrary::GetBlinkPulse(FMath::Clamp(
                 (Age - RevealDuration) / CompleteBlinkDuration, 0.0f, 1.0f));
         }
-        Line.Widget->SetRenderOpacity(Alpha);
-        bFinished &= Age >= FMath::Max(AppearBlinkDuration,
-            RevealDuration + CompleteBlinkDuration);
+        if (Line.Widget->GetRenderOpacity() != Alpha)
+        {
+            Line.Widget->SetRenderOpacity(Alpha);
+        }
+        // 완료한 행은 최종 텍스트/알파를 유지하고 다른 행의 종료를 기다리며 다시 갱신하지 않는다.
+        if (Age >= LineDuration)
+        {
+            ActiveLines.RemoveAtSwap(ActiveIndex);
+        }
     }
     for (int32 Index : ActiveVisuals)
     {
         const FTerTargetScanVisual& Visual = Visuals[Index];
         FLinearColor Color = Visual.BaseColor;
-        Color.A *= UTerTargetInfoWidget::GetTextAppearAlpha(
+        Color.A *= UTerUIEffectLibrary::GetTextAppearAlpha(
             Elapsed, AppearBlinkDuration, BlinkInterval);
         if (UImage* Image = Cast<UImage>(Visual.Widget))
         {
-            Image->SetColorAndOpacity(Color);
+            if (Image->GetColorAndOpacity() != Color)
+            {
+                Image->SetColorAndOpacity(Color);
+            }
         }
         else if (UBorder* Border = Cast<UBorder>(Visual.Widget))
         {
-            Border->SetBrushColor(Color);
+            if (Border->GetBrushColor() != Color)
+            {
+                Border->SetBrushColor(Color);
+            }
         }
     }
+    if (Elapsed >= AppearBlinkDuration)
+    {
+        ActiveVisuals.Reset();
+    }
     LastShuffleStep = Step;
-    bRevealing = !bFinished;
+    bRevealing = !ActiveLines.IsEmpty() || !ActiveVisuals.IsEmpty();
 }

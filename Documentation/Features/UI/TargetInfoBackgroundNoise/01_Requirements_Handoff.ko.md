@@ -4,8 +4,8 @@
 
 경로: `/Game/Ter/UI/Hud/TargetInfo/Material/`
 
-- `M_PP_TargetInfoBackgroundNoise`: Post Process, Scene Color After Tonemapping.
-- `MI_PP_TargetInfoBackgroundNoise`: BP에서 Dynamic Material Instance를 만들 때 사용할 원본.
+- `M_TargetInfo_Noise_PP`: Post Process, Scene Color After Tonemapping.
+- `MI_TargetInfo_Noise_PP`: BP에서 Dynamic Material Instance를 만들 때 사용할 원본.
 
 기존 UI 머티리얼과 위젯은 변경하지 않았다. 현재 카메라와 락온 상태에는 자동 연결하지 않았다.
 이 머티리얼은 UMG Image의 Brush가 아니라 카메라/Post Process의 Blendable에 넣는다.
@@ -15,7 +15,7 @@
 ## BP 연결
 
 1. 카메라 효과를 관리하는 BP에서 `Create Dynamic Material Instance`를 한 번 호출한다.
-   Parent는 `MI_PP_TargetInfoBackgroundNoise`로 지정하고 반환값을 변수로 저장한다.
+   Parent는 `MI_TargetInfo_Noise_PP`로 지정하고 반환값을 변수로 저장한다.
 2. 실제 화면을 렌더링하는 Camera Component의 `Add or Update Blendable`에 저장한 MID를 넣는다.
    Weight는 1, 카메라의 Post Process Blend Weight도 효과가 적용되는 값으로 설정한다.
    별도 Post Process Volume으로 시험할 경우 Infinite Extent(Unbound)를 켜고 같은 MID를 연결한다.

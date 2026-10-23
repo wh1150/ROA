@@ -12,6 +12,7 @@ class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class USkeletalMeshComponent;
 class UTerInventorySocketCollectionItem;
+class UListView;
 
 // --- BP가 배치한 연결 지점만 참조한다. 위젯 생성이나 배치를 소유하지 않는다.
 struct FTerInventoryCollectionLeader
@@ -51,6 +52,23 @@ public:
     // --- 중복 선택은 무시한다. 실제 모듈 장착이나 게임플레이 객체 변경은 수행하지 않는다.
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Phase")
     void SelectModulePhase(ETerInventoryModulePhase Phase);
+
+    // --- 하단 탐색 전용. 최초 진입은 기존 도킹, 모듈 간 전환은 BP Close 완료를 기다린다.
+    UFUNCTION(BlueprintCallable, Category="Inventory|Module Phase")
+    void NavigateModulePhase(ETerInventoryModulePhase Phase);
+
+    // --- BP 소켓 목록 Close 완료에서 호출한다. 모듈 전환 또는 전신샷 복귀 이동을 이어간다.
+    UFUNCTION(BlueprintCallable, Category="Inventory|Module Phase")
+    void CompleteModulePhaseSwitch();
+
+    // --- 모듈 전환 시 퇴장/등장 블링크 각각의 시간(초). Close가 더 길면 완료까지 기다린다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Inventory|Module Switch|Animation",
+        meta=(ClampMin="0", Units="s"))
+    float ModuleSwitchBlinkDuration = 0.3f;
+
+    // --- 모듈 전환 퇴장/등장의 블링크 횟수. 최초 도킹 블링크와 독립적이다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Inventory|Module Switch|Animation", meta=(ClampMin="1"))
+    int32 ModuleSwitchBlinkCount = 3;
 
     // --- 좌우 버튼용 순환 선택. 양수는 다음, 음수는 이전 페이즈이며 0은 무시한다.
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Phase")
@@ -116,6 +134,14 @@ public:
     UPROPERTY(BlueprintReadOnly, Category="Inventory|Module Sockets")
     int32 SelectedModuleSocketIndex = INDEX_NONE;
 
+    // --- 표시 중인 소켓 엔트리의 Close를 재생한다. 가장 늦은 엔트리 종료 후 완료 이벤트를 한 번 호출한다.
+    UFUNCTION(BlueprintCallable, Category="Inventory|Module Sockets")
+    void PlayModuleSocketClose(UListView* SocketList);
+
+    // --- 소켓 목록 Close 종료. 목록 숨김과 CompleteModulePhaseSwitch 호출은 BP가 결정한다.
+    UFUNCTION(BlueprintImplementableEvent, Category="Inventory|Module Sockets")
+    void OnModuleSocketCloseFinished();
+
     // --- BP에서 링크 Transform·가시성과 소켓 목록 표시를 갱신한다. 완료 후 반복 호출하지 않는다.
     UFUNCTION(BlueprintImplementableEvent, Category="Inventory|Module Dock")
     void OnModuleDockUpdated();
@@ -177,7 +203,10 @@ private:
         Blinking,
         Moving,
         Focused,
-        Returning
+        ReturnClosing,
+        Returning,
+        Switching,
+        SwitchEntering
     };
     EModuleDockStage ModuleDockStage = EModuleDockStage::Overview;
     ETerInventoryModulePhase DockPhase = ETerInventoryModulePhase::None;
@@ -186,10 +215,20 @@ private:
     float DockProgress = 0.0f;
     float DockReturnStart = 0.0f;
     float DockOpacity = 1.0f;
+    bool bModuleSwitchCloseFinished = false;
+    void BeginModuleReturn(ETerInventoryModulePhase NextPhase);
     void UpdateModuleDock(float DeltaTime);
+    void UpdateModuleSwitch();
+    void UpdateModuleDockMovement();
+    void SetDockOpacity(float Opacity);
+    static float EvaluateBlinkOpacity(float Progress, int32 Count, bool bEntering);
 
     UPROPERTY(Transient)
     TArray<TObjectPtr<UTerInventoryModuleSocketItem>> ModuleSocketItems;
+
+    // 음수면 대기 없음. 재호출 시 마지막 Close 기준으로 갱신한다.
+    float ModuleSocketCloseRemaining = -1.0f;
+    void UpdateModuleSocketClose(float DeltaTime);
 
     void HandleMenuActivated();
     void HandleVisibilityChanged(ESlateVisibility NewVisibility);

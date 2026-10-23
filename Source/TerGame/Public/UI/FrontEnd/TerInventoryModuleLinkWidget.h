@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
+#include "UI/Foundation/TerUIEffectTypes.h"
 #include "TerInventoryModuleLinkWidget.generated.h"
 
 class UButton;
@@ -95,7 +96,7 @@ public:
     UFUNCTION(BlueprintCallable, Category="Module Link|Animation")
     void ReplayReveal();
 
-    // --- 선·코너 표시만 전환한다. 아이콘과 위젯 계층은 변경하지 않는다.
+    // --- 선·코너 표시를 전환한다. 다시 표시하면 대기 후 재생하며 아이콘은 유지한다.
     UFUNCTION(BlueprintCallable, Category="Module Link|Dock")
     void SetDecorationsVisible(bool bVisible);
 
@@ -108,6 +109,11 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Animation|Timing",
         meta=(ClampMin="0.0", Units="s"))
     float RevealStartDelay = 0.2f;
+
+    // --- 뎁스 복귀 시 선·코너 재생성 전 대기(초). 아이콘 표시에는 영향을 주지 않는다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Animation|Timing",
+        meta=(ClampMin="0.0", Units="s"))
+    float DecorationReplayDelay = 0.15f;
 
     // --- 아이콘·코너의 BP 렌더 위치 보정(Slate 단위). X+는 오른쪽, Y+는 아래며 선 끝점도 따라간다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Layout")
@@ -132,31 +138,16 @@ public:
         meta=(ClampMin="0.0"))
     float LeaderThickness = 1.5f;
 
-    // --- 리드라인 완료 후 첫 코너가 생성되기까지의 대기(초).
+    // --- 리드라인 완료 후 코너스캔(점 생성)이 시작되기까지의 대기(초).
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Corner Scan",
         meta=(ClampMin="0.0", Units="s"))
     float CornerDelay = 0.04f;
 
-    // --- 좌상→우상→우하→좌하 코너 생성 사이의 간격(초).
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Corner Scan",
-        meta=(ClampMin="0.0", Units="s"))
-    float CornerStagger = 0.09f;
-
-    // --- 각 코너의 두 선분이 자라는 시간(초). 0이면 해당 순서에서 즉시 생성.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Corner Scan",
-        meta=(ClampMin="0.0", Units="s"))
-    float CornerDuration = 0.18f;
-
-    // --- 각 코너의 정규화 시간 0~1에 대한 길이 0~1. 시계방향 생성 시차는 별도로 유지한다.
+    // --- 타겟 인포와 같은 생성 연출(점 → ㄱ자 확장 → 내부 점 점멸·소멸). 완료 후 ㄱ자는 유지한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Corner Scan")
-    TObjectPtr<UCurveFloat> CornerGrowthCurve;
+    FTerUICornerScanSettings CornerScan;
 
-    // --- 코너의 각 변 길이(Slate 단위). 아이콘 크기의 절반 이하로 제한한다.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Corner Scan",
-        meta=(ClampMin="0.0"))
-    float CornerLength = 20.0f;
-
-    // --- 코너스캔 두께(Slate 단위). 0이면 코너만 숨긴다.
+    // --- 코너스캔 선 두께(px). 1 미만은 불투명도로 표현한다. 0이면 코너스캔 전체를 숨긴다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Corner Scan",
         meta=(ClampMin="0.0"))
     float CornerThickness = 1.5f;
@@ -166,7 +157,8 @@ public:
         meta=(ClampMin="0.0"))
     float CornerPadding = 8.0f;
 
-    // --- 리드라인 완료 후 아이콘 블링크까지의 대기(초). 코너 대기와 독립적으로 조정한다.
+    // --- 연출 시작(Reveal Start Delay 이후 리드라인이 그려지기 시작하는 순간)부터 아이콘 블링크까지의 대기(초).
+    //     리드라인·코너스캔 시간과 독립적이다. 예: 리드라인 0.8 + 코너 대기 0.08이면 0.88에 코너스캔이 시작된다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Icon Reveal",
         meta=(ClampMin="0.0", Units="s"))
     float IconDelay = 0.0f;
@@ -216,13 +208,14 @@ private:
     USceneComponent* ResolveTarget() const;
     bool ProjectTarget(FVector2D& AbsolutePosition) const;
     float GetRevealDuration() const;
+    float GetDecorationDuration() const;
     float GetIconOpacity(float AnimationTime) const;
     void UpdateIconReveal();
-    static float EvaluateGrowth(const UCurveFloat* Curve, float Time, float Duration);
 
     TWeakObjectPtr<USceneComponent> LeaderTarget;
     FVector2D LeaderAbsolutePosition = FVector2D::ZeroVector;
     float RevealElapsed = 0.0f;
+    float DecorationElapsed = 0.0f;
     bool bHasProjectedTarget = false;
     bool bSelected = false;
     bool bDecorationsVisible = true;

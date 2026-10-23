@@ -8,7 +8,7 @@
 - 머티리얼 인스턴스: `/Game/Ter/UI/Style/Materials/Instances`
 - 공통 함수: `/Game/Ter/UI/Style/Materials/Functions`
 
-색상·두께·효과 조절은 Instances의 해당 MI에서 한다. 별도 외형이 필요하면 기존 부모의 MI를 추가한다. 그래프 수정이 필요할 때만 부모를 변경한다. UI 도메인 MI는 위젯 Brush/Effect Material에 연결하고, `MI_PP_TargetInfoBackgroundNoise`는 포스트 프로세스용이므로 Brush에 연결하지 않는다.
+색상·두께·효과 조절은 Instances의 해당 MI에서 한다. 별도 외형이 필요하면 기존 부모의 MI를 추가한다. 그래프 수정이 필요할 때만 부모를 변경한다. UI 도메인 MI는 위젯 Brush/Effect Material에 연결하고, `MI_TargetInfo_Noise_PP`는 포스트 프로세스용이므로 Brush에 연결하지 않는다.
 
 타겟 배경은 `WBP_TargetInfoHUD` → Appearance → Materials의 Background Material과 Background Padding으로 지정한다. 코너스캔 위젯이 실제 렌더링하며 배치와 위젯 계층은 변경하지 않았다.
 
