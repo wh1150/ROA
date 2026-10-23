@@ -15,7 +15,9 @@ bool FTerCombatHitData::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutS
 
 	bool bStageSuccess = false;
 	ReactionStage.NetSerialize(Ar, Map, bStageSuccess);
-	bOutSuccess = bDirectionSuccess && bStageSuccess;
+	bool bSourceSuccess = false;
+	AttackSource.NetSerialize(Ar, Map, bSourceSuccess);
+	bOutSuccess = bDirectionSuccess && bStageSuccess && bSourceSuccess;
 	return true;
 }
 

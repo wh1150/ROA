@@ -2,6 +2,10 @@
 
 namespace TerCombatGameplayTags
 {
+	UE_DEFINE_GAMEPLAY_TAG(AttackSource_Player_Direct, "Ter.Combat.AttackSource.Player.Direct");
+	UE_DEFINE_GAMEPLAY_TAG(AttackSource_Player_Cooperative, "Ter.Combat.AttackSource.Player.Cooperative");
+	UE_DEFINE_GAMEPLAY_TAG(AttackSource_Player_SwordWave, "Ter.Combat.AttackSource.Player.SwordWave");
+
 	UE_DEFINE_GAMEPLAY_TAG(Reaction_None, "Ter.Combat.Reaction.None");
 	UE_DEFINE_GAMEPLAY_TAG(Reaction_Light, "Ter.Combat.Reaction.Light");
 	UE_DEFINE_GAMEPLAY_TAG(Reaction_Medium, "Ter.Combat.Reaction.Medium");

@@ -29,6 +29,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace|Combat", meta=(Categories="Ter.Combat.Reaction"))
 	FGameplayTag ReactionStageOverride;
 
+	/** None inherits the C++ attack source for this trace interval. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace|Combat", meta=(Categories="Ter.Combat.AttackSource"))
+	FGameplayTag AttackSourceOverride;
+
 	// Offsets are relative to each weapon socket's local transform.
 	UPROPERTY(EditAnywhere, Category="Attack Trace|Offsets", meta=(Units="cm"))
 	FVector BaseOffset = FVector::ZeroVector;

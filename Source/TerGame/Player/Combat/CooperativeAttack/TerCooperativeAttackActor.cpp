@@ -8,6 +8,7 @@
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SphereComponent.h"
@@ -587,10 +588,11 @@ void ATerCooperativeAttackActor::UpdateFollowPlayer(const UTerAnimNotifyState_Co
 }
 
 bool ATerCooperativeAttackActor::DispatchHit(UAbilitySystemComponent& AbilitySystem, AActor* Target,
-	UPrimitiveComponent* HitComponent, const FVector& Center) const
+	UPrimitiveComponent* HitComponent, const FVector& Center, FGameplayTag AttackSourceOverride) const
 {
 	FTerCombatHitDispatchParams Params;
 	Params.SourceAbilitySystem = &AbilitySystem;
+	Params.AttackSource = AttackSourceOverride.IsValid() ? AttackSourceOverride : TerCombatGameplayTags::AttackSource_Player_Cooperative;
 	Params.Target = Target;
 	Params.HitResult = FHitResult(Target, HitComponent, Target->GetActorLocation(),
 		(Center - Target->GetActorLocation()).GetSafeNormal());
@@ -601,7 +603,7 @@ bool ATerCooperativeAttackActor::DispatchHit(UAbilitySystemComponent& AbilitySys
 	return FTerCombatHitDispatcher::Dispatch(Params);
 }
 
-void ATerCooperativeAttackActor::OnAttackAreaHit(AActor* HitActor)
+void ATerCooperativeAttackActor::OnAttackAreaHit(AActor* HitActor, FGameplayTag AttackSourceOverride)
 {
 	if (!IsValid(HitActor) || HitActor == GetOwner())
 	{
@@ -618,7 +620,7 @@ void ATerCooperativeAttackActor::OnAttackAreaHit(AActor* HitActor)
 	if (UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner()))
 	{
 		bApplied = DispatchHit(*AbilitySystem, HitActor, Cast<UPrimitiveComponent>(HitActor->GetRootComponent()),
-			AttackArea->GetLastHitCenter());
+			AttackArea->GetLastHitCenter(), AttackSourceOverride);
 	}
 #if !UE_BUILD_SHIPPING
 	DebugComponent->RecordHit(HitActor, AttackArea->GetLastHitCenter(),

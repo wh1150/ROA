@@ -229,13 +229,13 @@ private:
 	const UAnimSequenceBase* GetPreparationAnimation(const UTerCooperativeAttackPattern& Pattern) const;
 	void UpdateFollowPlayer(const UTerAnimNotifyState_CoopFollowPlayer& Follow, float DeltaSeconds);
 	bool DispatchHit(UAbilitySystemComponent& AbilitySystem, AActor* Target, UPrimitiveComponent* HitComponent,
-		const FVector& Center) const;
+		const FVector& Center, FGameplayTag AttackSourceOverride) const;
 	void OnPlayerAttackStarted(FGameplayTag Channel, const FTerPlayerAttackStartedMessage& Message);
 	void OnPlayerAttackTiming(FGameplayTag Channel, const FTerPlayerAttackTimingMessage& Message);
 	void OnPlayerActionState(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message);
 
 	UFUNCTION()
-	void OnAttackAreaHit(AActor* HitActor);
+	void OnAttackAreaHit(AActor* HitActor, FGameplayTag AttackSourceOverride);
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ATerCooperativeBitActor>> Bits;

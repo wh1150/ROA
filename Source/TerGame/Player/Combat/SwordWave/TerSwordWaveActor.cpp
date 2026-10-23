@@ -4,6 +4,7 @@
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/DecalComponent.h"
@@ -126,6 +127,7 @@ void ATerSwordWaveActor::MoveAndHit(float Step)
 			HitActors.Add(Target);
 			FTerCombatHitDispatchParams Params;
 			Params.SourceAbilitySystem = AbilitySystem;
+			Params.AttackSource = TerCombatGameplayTags::AttackSource_Player_SwordWave;
 			Params.Target = Target;
 			Params.HitResult = Hit;
 			Params.AttackDirection = TravelDirection;

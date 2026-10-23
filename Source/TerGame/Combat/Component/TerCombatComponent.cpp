@@ -8,6 +8,7 @@
 #include "Combat/TerCombatDefenseMessage.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Combat/TerTimeControlSubsystem.h"
+#include "Combat/TerTimeControlSettings.h"
 #include "Engine/World.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameFramework/Character.h"
@@ -141,6 +142,7 @@ void UTerCombatComponent::HandleDamageResolved(
 	}
 
 	if (Resolution.DefenseResult == ETerDamageDefenseResult::None
+		&& CombatHitData.GetAttackSource().MatchesAny(GetDefault<UTerTimeControlSettings>()->HitStopAttackSources)
 		&& (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f))
 	{
 		if (UTerTimeControlSubsystem* TimeControl = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>())

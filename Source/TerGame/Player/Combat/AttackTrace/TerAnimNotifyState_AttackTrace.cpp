@@ -53,6 +53,7 @@ void UTerAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCo
 	Request.DamageMultiplier = DamageMultiplier;
 	Request.PoiseMultiplier = PoiseMultiplier;
 	Request.ReactionStageOverride = ReactionStageOverride;
+	Request.AttackSourceOverride = AttackSourceOverride;
 	if (!TraceData)
 	{
 #if !UE_BUILD_SHIPPING
