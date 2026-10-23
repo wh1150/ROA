@@ -66,8 +66,8 @@ void ATerWalkerAIController::SetCombatTarget(ACharacter* Player)
 		->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &ThisClass::HandlePlayerDeathChanged);
 	
-	SendAIEvent(TerCombatGameplayTags::Event_PlayerDetected);
-}
+	SendAIEvent(TerEnemyNativeGameplayTags::Enemy_PlayerDetected);
+};
 
 bool ATerWalkerAIController::StartApproach()
 {

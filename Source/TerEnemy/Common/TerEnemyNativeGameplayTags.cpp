@@ -2,6 +2,7 @@
 
 namespace TerEnemyNativeGameplayTags
 {
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_PlayerDetected, "Ter.Enemy.PlayerDetected");
 	UE_DEFINE_GAMEPLAY_TAG(Enemy_DrawFinished, "Ter.Enemy.DrawFinished");
 	UE_DEFINE_GAMEPLAY_TAG(Enemy_DrawFailed, "Ter.Enemy.DrawFailed");
 	UE_DEFINE_GAMEPLAY_TAG(Enemy_ApproachRequested, "Ter.Enemy.ApproachRequested");
