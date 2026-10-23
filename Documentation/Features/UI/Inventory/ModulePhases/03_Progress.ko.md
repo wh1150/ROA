@@ -300,3 +300,44 @@
 - (후속) 사용자 요청으로 IconDelay 기준을 "코너스캔 종료 후"에서 "연출 시작(리드라인 시작)"으로 변경. 표시명 원복(Icon Delay).
   RevealDuration = RevealStartDelay + IconDelay + IconBlinkDuration. 검증: 빌드 성공, PIE에서 IconDelay 0일 때
   인벤토리 열림 후 약 1.3초(RevealStartDelay)에 아이콘 블링크 시작 확인.
+
+## 2026-10-23 모듈 소켓 목록 숨김 복구
+
+- 증상: 인벤토리 최상위에서 모듈 소켓 목록(SocketListOverlay)이 사라지지 않음.
+- 원인: WBP_InventoryPlayerWidget의 WGA_ModuleSocket_Open/Close 애니메이션이 없어짐. 5b9c73bc에는 있고 b5e62b25에는 없다.
+  로그상 10-22 16:02:57 UTC 에디터 UI에서 일괄 삭제 트랜잭션 후 저장(MCP 호출 없음). 이후 깨진 Get 노드 2개도 제거됨.
+- 복구: 5b9c73bc 버전과 같은 키로 두 애니메이션 재생성(20fps, Open 재생 범위 -2~7, Close 0~7, SocketListOverlay
+  Translation.X/Scale.X). Get 노드 2개를 추가하고 Play/Stop/Bind/Unbind Animation Finished 6개 연결 복원. 컴파일·저장 경고 없음.
+- 미검증: PIE 동작 확인(임시 TEST 사본 삭제 실패로 PIE 시작 시 컴파일 오류 대화상자가 뜸).
+  에디터 재시작 후 `Content/Ter/TEST_Restore/` 폴더 삭제 필요.
+
+## 2026-10-23 소켓 Open/Close 왼쪽 기준 통일
+
+- WBP_InventoryModuleSocketEntry.MainSocketEmpty_1의 피벗이 중앙이었고, Open의 X 이동과 X 스케일이
+  다른 커브로 재생되어 생성 중 왼쪽 끝이 움직였다.
+- 사용자 추가 요청대로 Open/Close 모두 Designer 피벗 (0,0.5), Translation.X default=0으로 통일했다.
+  스케일 키/시간/커브와 추가 소켓 AdditionalSlotsList의 블링크 키 및 행별 지연은 그대로 유지한다.
+  피벗 애니메이션 트랙은 필요 없어 제거했다. C++ 수정/빌드 없음.
+- BP 컴파일 오류 0, 저장 완료. 기존 스케일/추가 블링크 키 동일성 확인.
+- PIE 결과 Saved/TEST_SocketPivot.json success=true: 생성 중 Scale.X 중간값에서 피벗/이동 0 및
+  왼쪽 화면 좌표 고정, 추가 슬롯 알파 0/1, 닫기에도 같은 왼쪽 피벗 적용을 확인했다.
+- 최초 테스트는 Python API 이름 차이, 이후 하나는 ListView의 미표시 풀 엔트리를 읽어 실패했다.
+  실제 표시 엔트리를 대상으로 최종 검증했다. 종료 후 백그라운드 CPU 절전 True 복원.
+
+## 2026-10-23 부모 Open 위치 및 전신샷 복귀 순서 후속 수정
+
+- 자식 수정만으로 해결되지 않았다. 부모 SocketListOverlay의 중앙 피벗 및 Open -130→0,
+  Close 0→-170 X 이동을 확인했다. 부모도 왼쪽 피벗/X 이동 0으로 통일하고 기존 Scale 키를 유지했다.
+- 전신샷 복귀 시 ReturnClosing으로 도킹 위치를 유지하고 기존 BP Close 완료 콜백 이후 이동한다.
+  최초 진입 및 하단 모듈 전환의 블링크/목록 교체 구조는 유지했다.
+- TerGameEditor Development 빌드 성공: Saved/Logs/InventorySocketReturn-build.log.
+- 앞선 TEST_SocketPivot의 화면 좌표 고정 판정은 유효한 검증으로 볼 수 없다.
+  후속 검사에서 캐시 Geometry의 크기와 좌표가 0인 상태를 확인했다. 0을 제외하는
+  TEST_SocketActualGeometry는 유효 샘플 부족으로 실패했다. 화면상 튐 해소 여부는 별도 확인이 필요하다.
+
+- 후속 사용자 확인: 수정 후 정상 동작함을 확인받았다. 자동 화면 좌표 검증과는 구분한다.
+- 코드 정리: BeginModuleReturn/UpdateModuleSocketClose로 역할을 분리하고 소켓 표시 조건을 재사용했다.
+  BP 공개 API·레이아웃·연출 설정은 유지했다. 추가 캐시나 타이머는 도입하지 않았다.
+- Close 복귀 자동 검사는 활성 화면을 찾지 못해 실패했으며 통과로 기록하지 않는다.
+- 정리 후 TerGameEditor Development 빌드 성공 및 diff --check 통과.
+  로그: Saved/Logs/InventorySocketCleanup-build.log. 정리 후 PIE 재검증은 수행하지 않았다.

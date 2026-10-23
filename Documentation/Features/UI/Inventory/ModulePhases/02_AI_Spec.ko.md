@@ -254,3 +254,30 @@ Outer는 기존 부모 소켓 Item, 강한 참조는 UPROPERTY AdditionalSlots �
   삭제된 CornerGrowthCurve(C_SpringIn) 및 WBP_InventoryPlayerWidget의 인스턴스 CornerLength 오버라이드는 사라진다.
 - 검증: 빌드, Ter.UI.Effects.Shared, Ter.UI.TargetInfo.* 회귀(ArmorGauge 기존 실패 1건 제외) 통과.
   PIE 인벤토리에서 장식 표시 강제 후 최종 ㄱ자 표시 확인. 중간 프레임(점·내부 점)은 육안 미확인.
+
+## 소켓 행의 왼쪽 기준 스케일
+
+- 원인: MainSocketEmpty_1 피벗이 (0.5,0.5)인데 Open의 Translation.X/Scale.X가 독립 커브여서
+  중간 프레임의 왼쪽 끝 좌표가 움직였다. 끝점 이동값만 맞춰도 두 커브가 다르면 고정되지 않는다.
+- 사용자 최종 요구에 따라 Open/Close 모두 BP Designer 피벗 (0,0.5), Translation.X default=0으로
+  통일한다. 위치 보정 키와 작업 중 추가한 피벗 애니메이션 트랙은 제거한다.
+- X Scale 시간/키/커브와 AdditionalSlotsList RenderOpacity 키, 행 지연은 유지한다.
+  C++ 레이아웃/런타임 피벗 변경, SizeBox 래핑은 추가하지 않는다.
+
+## 부모 기준점과 전신샷 복귀 순서
+
+- 자식에 더해 SocketListOverlay의 중앙 피벗과 Open -130→0 / Close 0→-170 X 이동도 원인이었다.
+  부모 Designer 피벗을 (0,0.5), 두 애니메이션 Translation.X를 default=0으로 통일한다.
+  기존 Scale 키/접선, 자식 행 지연과 추가 소켓 블링크는 유지한다.
+- Focused/SwitchEntering/Switching에서 나갈 때 ReturnClosing 상태로 진입한다.
+  도킹 진행도는 고정하고 ShouldShowModuleSockets=false로 기존 BP Close를 요청한다.
+- BP Close 완료의 CompleteModulePhaseSwitch가 Returning으로 전환하고 복귀 시간을 시작한다.
+  목록이 열리기 전 Blinking/Moving 취소는 기존 즉시 복귀를 유지한다.
+- ReturnClosing은 이동 계산과 반복 BP 갱신을 하지 않는다. 대기 중 추가 선택은 목적지만 갱신한다.
+  위젯 생성/계층/레이아웃 책임은 BP에 유지한다.
+
+- BeginModuleReturn은 복귀 대기 여부·진행도 보존·BP 알림을 한곳에서 처리한다.
+  대기 여부는 기존 ShouldShowModuleSockets와 Switching 상태를 사용한다.
+- UpdateModuleSocketClose는 NativeTick에서 대기 중일 때만 남은 시간을 갱신한다.
+  완료 이벤트 전에 대기를 해제하여 BP에서 새 Close를 요청해도 예약을 덮어쓰지 않는다.
+  도킹은 기존 HUD 시간, 소켓 지연은 기존 위젯 시간 사용을 유지한다.

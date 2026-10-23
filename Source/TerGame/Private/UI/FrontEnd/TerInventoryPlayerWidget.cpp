@@ -2,6 +2,7 @@
 
 #include "Camera/CameraComponent.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
+#include "Components/ListView.h"
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Curves/CurveFloat.h"
@@ -36,6 +37,7 @@ void UTerInventoryPlayerWidget::InitializeModulePhases()
     bModuleSwitchCloseFinished = false;
     SelectedModuleSocketIndex = INDEX_NONE;
     ModuleSocketItems.Reset();
+    ModuleSocketCloseRemaining = -1.0f;
     bModulePhaseInitialized = false;
     SelectModulePhase(InitialModulePhase);
 }
@@ -47,7 +49,7 @@ void UTerInventoryPlayerWidget::SelectModulePhase(ETerInventoryModulePhase Phase
         return;
     }
     // 복귀 중 입력은 목적지만 교체한다. Back 연타가 복귀를 재시작하거나 메뉴를 닫지 않게 한다.
-    if (ModuleDockStage == EModuleDockStage::Returning)
+    if (ModuleDockStage == EModuleDockStage::Returning || ModuleDockStage == EModuleDockStage::ReturnClosing)
     {
         PendingDockPhase = Phase;
         return;
@@ -58,14 +60,7 @@ void UTerInventoryPlayerWidget::SelectModulePhase(ETerInventoryModulePhase Phase
     }
     if (DockPhase != ETerInventoryModulePhase::None && Phase != DockPhase)
     {
-        PendingDockPhase = Phase;
-        DockReturnStart = DockProgress;
-        DockElapsed = 0.0f;
-        DockOpacity = 1.0f;
-        ModuleDockStage = EModuleDockStage::Returning;
-        SelectedModuleSocketIndex = INDEX_NONE;
-        OnModuleDockUpdated();
-        UpdateModuleDock(0.0f);
+        BeginModuleReturn(Phase);
         return;
     }
     CurrentModulePhase = Phase;
@@ -81,9 +76,27 @@ void UTerInventoryPlayerWidget::SelectModulePhase(ETerInventoryModulePhase Phase
     OnModuleDockUpdated();
 }
 
+void UTerInventoryPlayerWidget::BeginModuleReturn(ETerInventoryModulePhase NextPhase)
+{
+    const bool bWaitForClose = ShouldShowModuleSockets() || ModuleDockStage == EModuleDockStage::Switching;
+    PendingDockPhase = NextPhase;
+    DockReturnStart = DockProgress;
+    DockElapsed = 0.0f;
+    DockOpacity = 1.0f;
+    SelectedModuleSocketIndex = INDEX_NONE;
+    ModuleDockStage = bWaitForClose ? EModuleDockStage::ReturnClosing : EModuleDockStage::Returning;
+    // Close가 끝날 때까지 도킹 좌표를 유지하고 BP 완료 알림에서 복귀를 이어간다.
+    OnModuleDockUpdated();
+    if (!bWaitForClose)
+    {
+        UpdateModuleDock(0.0f);
+    }
+}
+
 void UTerInventoryPlayerWidget::UpdateModuleDock(float DeltaTime)
 {
-    if (ModuleDockStage == EModuleDockStage::Overview || ModuleDockStage == EModuleDockStage::Focused)
+    if (ModuleDockStage == EModuleDockStage::Overview || ModuleDockStage == EModuleDockStage::Focused
+        || ModuleDockStage == EModuleDockStage::ReturnClosing)
     {
         return;
     }
@@ -204,6 +217,14 @@ void UTerInventoryPlayerWidget::NavigateModulePhase(ETerInventoryModulePhase Pha
 
 void UTerInventoryPlayerWidget::CompleteModulePhaseSwitch()
 {
+    if (ModuleDockStage == EModuleDockStage::ReturnClosing)
+    {
+        ModuleDockStage = EModuleDockStage::Returning;
+        DockElapsed = 0.0f;
+        OnModuleDockUpdated();
+        UpdateModuleDock(0.0f);
+        return;
+    }
     if (ModuleDockStage != EModuleDockStage::Switching)
     {
         return;
@@ -298,6 +319,39 @@ void UTerInventoryPlayerWidget::SelectModuleSocket(UObject* Item)
     }
     SelectedModuleSocketIndex = Socket->SocketIndex;
     OnModuleSocketSelected(SelectedModuleSocketIndex);
+}
+
+void UTerInventoryPlayerWidget::PlayModuleSocketClose(UListView* SocketList)
+{
+    float EndTime = 0.0f;
+    if (SocketList)
+    {
+        for (UUserWidget* Entry : SocketList->GetDisplayedEntryWidgets())
+        {
+            if (UTerInventoryModuleSocketEntryWidget* SocketEntry =
+                Cast<UTerInventoryModuleSocketEntryWidget>(Entry))
+            {
+                SocketEntry->PlaySocketClose();
+                EndTime = FMath::Max(EndTime, SocketEntry->GetSocketCloseEndTime());
+            }
+        }
+    }
+    ModuleSocketCloseRemaining = EndTime;
+}
+
+void UTerInventoryPlayerWidget::UpdateModuleSocketClose(float DeltaTime)
+{
+    if (ModuleSocketCloseRemaining < 0.0f)
+    {
+        return;
+    }
+    ModuleSocketCloseRemaining -= DeltaTime;
+    if (ModuleSocketCloseRemaining < 0.0f)
+    {
+        // BP 콜백이 새 Close를 요청할 수 있으므로 완료 상태를 먼저 확정한다.
+        ModuleSocketCloseRemaining = -1.0f;
+        OnModuleSocketCloseFinished();
+    }
 }
 
 void UTerInventoryPlayerWidget::CycleModulePhase(int32 Direction)
@@ -402,6 +456,7 @@ void UTerInventoryPlayerWidget::NativeTick(const FGeometry& Geometry, float Delt
 {
     Super::NativeTick(Geometry, DeltaTime);
     UpdateModuleDock(UTerHUDAnimationLibrary::GetHUDDeltaSeconds(this));
+    UpdateModuleSocketClose(DeltaTime);
     const APlayerController* Player = GetOwningPlayer();
     if (!bShowBodyLeaders || !IsVisible() || !Player
         || (MenuOwner.IsValid() && !MenuOwner->IsActivated()))

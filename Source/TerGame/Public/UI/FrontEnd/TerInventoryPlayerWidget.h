@@ -12,6 +12,7 @@ class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class USkeletalMeshComponent;
 class UTerInventorySocketCollectionItem;
+class UListView;
 
 // --- BP가 배치한 연결 지점만 참조한다. 위젯 생성이나 배치를 소유하지 않는다.
 struct FTerInventoryCollectionLeader
@@ -56,7 +57,7 @@ public:
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Phase")
     void NavigateModulePhase(ETerInventoryModulePhase Phase);
 
-    // --- BP 소켓 목록 Close 완료에서 호출한다. 취소/이미 완료된 요청은 무시한다.
+    // --- BP 소켓 목록 Close 완료에서 호출한다. 모듈 전환 또는 전신샷 복귀 이동을 이어간다.
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Phase")
     void CompleteModulePhaseSwitch();
 
@@ -133,6 +134,14 @@ public:
     UPROPERTY(BlueprintReadOnly, Category="Inventory|Module Sockets")
     int32 SelectedModuleSocketIndex = INDEX_NONE;
 
+    // --- 표시 중인 소켓 엔트리의 Close를 재생한다. 가장 늦은 엔트리 종료 후 완료 이벤트를 한 번 호출한다.
+    UFUNCTION(BlueprintCallable, Category="Inventory|Module Sockets")
+    void PlayModuleSocketClose(UListView* SocketList);
+
+    // --- 소켓 목록 Close 종료. 목록 숨김과 CompleteModulePhaseSwitch 호출은 BP가 결정한다.
+    UFUNCTION(BlueprintImplementableEvent, Category="Inventory|Module Sockets")
+    void OnModuleSocketCloseFinished();
+
     // --- BP에서 링크 Transform·가시성과 소켓 목록 표시를 갱신한다. 완료 후 반복 호출하지 않는다.
     UFUNCTION(BlueprintImplementableEvent, Category="Inventory|Module Dock")
     void OnModuleDockUpdated();
@@ -194,6 +203,7 @@ private:
         Blinking,
         Moving,
         Focused,
+        ReturnClosing,
         Returning,
         Switching,
         SwitchEntering
@@ -206,6 +216,7 @@ private:
     float DockReturnStart = 0.0f;
     float DockOpacity = 1.0f;
     bool bModuleSwitchCloseFinished = false;
+    void BeginModuleReturn(ETerInventoryModulePhase NextPhase);
     void UpdateModuleDock(float DeltaTime);
     void UpdateModuleSwitch();
     void UpdateModuleDockMovement();
@@ -214,6 +225,10 @@ private:
 
     UPROPERTY(Transient)
     TArray<TObjectPtr<UTerInventoryModuleSocketItem>> ModuleSocketItems;
+
+    // 음수면 대기 없음. 재호출 시 마지막 Close 기준으로 갱신한다.
+    float ModuleSocketCloseRemaining = -1.0f;
+    void UpdateModuleSocketClose(float DeltaTime);
 
     void HandleMenuActivated();
     void HandleVisibilityChanged(ESlateVisibility NewVisibility);

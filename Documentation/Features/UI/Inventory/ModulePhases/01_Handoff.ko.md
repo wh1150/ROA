@@ -199,3 +199,19 @@ Curve Editor에서 시작/끝의 평평한 접선으로 가감속을, 중간 Sma
 사용자가 수정한 시퀀스의 위치/키 시각은 유지하며 접선만 정리했다(현재 채널당 최대 4키).
 최초 Enter는 자동 저장본의 X 위치 키가 비어 있어, 다른 세 Enter의 공통 시작 구도를 도착점으로
 맞췄다. 사용자 구도와 초안 좌표를 혼용하지 않는다.
+
+## 소켓 생성/닫기 기준점
+
+`WBP_InventoryModuleSocketEntry` Designer의 `MainSocketEmpty_1 > Render Transform > Pivot`은
+(0, 0.5)다. 왼쪽 중앙을 기준으로 WGA_Open은 X 스케일 0→1, WGA_Close는 1→0으로 재생한다.
+두 애니메이션의 Translation.X는 0으로 고정하고 위치 보정 키를 제거했다.
+추가 소켓 AdditionalSlotsList의 블링크 키와 기존 행별 시간차는 유지한다.
+피벗은 Designer에서 한 번만 설정하며 C++이나 애니메이션마다 덮어쓰지 않는다.
+
+부모 `WBP_InventoryPlayerWidget.SocketListOverlay`도 Pivot (0, 0.5), Open/Close의
+Translation.X=0으로 맞춘다. 부모에 이동이나 중앙 피벗 확대가 남으면 자식만 고쳐도 왼쪽이 움직인다.
+전신샷 복귀는 소켓 Close 완료 → 아이콘 원위치 보간 → 기존 리드라인/코너스캔 재생성 순서다.
+BP의 기존 Close 완료 경로에서 `CompleteModulePhaseSwitch`를 호출하면 복귀 이동을 이어간다.
+
+후속 코드 정리는 복귀 시작과 Close 완료 대기를 내부 함수로 분리한 것이다.
+BP에서 사용하는 함수명·속성·애니메이션 연결은 그대로 유지한다.
