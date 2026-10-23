@@ -466,9 +466,10 @@ void FTerEquipmentEffectSource::GetInfoRows(TArray<FTerItemInfoRow>& OutRows) co
 		{
 			Info.Description = TerEquipmentEffectSourcePrivate::FormatDescription(Entry.Description,
 				TerEquipmentEffectSourcePrivate::GetDescriptionArguments(Entry, *EffectRegistry));
-			if (!Info.Description.IsEmpty()) Info.Description = FText::Format(
+			const auto* Registration = EffectRegistry->Effects.Find(Entry.EffectTag);
+			if (!Info.Description.IsEmpty() && Registration && !Registration->DisplayName.IsEmpty()) Info.Description = FText::Format(
 				NSLOCTEXT("TerItemInfo", "NamedEffectDescription", "{0}: {1}"),
-				EffectRegistry->GetEffectDisplayName(Entry.EffectTag), Info.Description);
+				Registration->DisplayName, Info.Description);
 		}
 		else
 		{

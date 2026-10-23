@@ -75,14 +75,6 @@ const FTerEquipmentEffectRow* UTerItemFragment_EquipmentEffects::ResolveEffectRo
 	return Row;
 }
 
-bool UTerItemFragment_EquipmentEffects::ValidateLoadedEffects(const UTerItemDefinition& Definition,
-                                                              FString& Error) const
-{
-	FTerEquipmentEffectSource Source;
-	return GetEquipmentData(Definition, Error) && ValidateSetMembership(Error) &&
-		GetEffectSource(Definition, Source, Error) && Source.ValidateLoadedEffects(Error);
-}
-
 bool UTerItemFragment_EquipmentEffects::BuildEffectSpecs(UAbilitySystemComponent& ASC,
                                                          const UTerItemDefinition& Definition, UObject* SourceObject,
                                                          TArray<FGameplayEffectSpecHandle>& Specs, FString& Error) const
@@ -93,21 +85,6 @@ bool UTerItemFragment_EquipmentEffects::BuildEffectSpecs(UAbilitySystemComponent
 		GetEffectSource(Definition, Source, Error) && Source.BuildEffectSpecs(ASC, SourceObject, Specs, Error);
 }
 
-bool UTerItemFragment_EquipmentEffects::BuildEventEffectSpec(const FTerEquipmentEffectEntry& Entry,
-                                                             UAbilitySystemComponent& ASC,
-                                                             UAbilitySystemComponent& Target,
-                                                             const UTerItemDefinition& Definition,
-                                                             UObject* SourceObject, FGameplayEffectSpecHandle& Spec,
-                                                             FString& Error) const
-{
-	Spec = FGameplayEffectSpecHandle();
-	const auto* Row = ResolveEffectRow(Entry, Definition, Error);
-	if (!Row) return false;
-	FTerEquipmentEffectSource Source;
-	Source.ItemRowName = Definition.GetRowName();
-	Source.EffectRegistry = EffectRegistry;
-	return Source.BuildEventEffectSpec(FTerEquipmentEffectDefinition::FromRow(Entry, *Row), ASC, Target, SourceObject, Spec, Error);
-}
 #if WITH_EDITOR
 EDataValidationResult UTerItemFragment_EquipmentEffects::ValidateFragment(
 	const UTerItemDefinition& Definition, FDataValidationContext& Context) const
@@ -134,12 +111,12 @@ void UTerItemFragment_EquipmentEffects::GetInfoRows(const UTerItemInstance& Inst
 	const FTerEquipmentRow* Data = Definition ? GetEquipmentData(*Definition, Error) : nullptr;
 	if (!Data) return;
 	auto& Header = OutRows.AddDefaulted_GetRef();
-	Header.KeyTag = TerItemTags::Info_PowerCost;
+	Header.KeyTag = TerItemTags::Info_Section;
 	Header.bUseDescription = true;
 	Header.Description = NSLOCTEXT("TerItemInfo", "EquipmentSection", "[장비 정보]");
 	auto& Power = OutRows.AddDefaulted_GetRef();
 	Power.KeyTag = TerItemTags::Info_PowerCost;
-	Power.Label = NSLOCTEXT("TerItemInfo", "PowerCost", "Power cost");
+	Power.Label = NSLOCTEXT("TerItemInfo", "PowerCost", "소모 전력");
 	Power.Value = FText::AsNumber(Data->PowerCost);
 	FTerEquipmentEffectSource Source;
 	if (GetEffectSource(*Definition, Source, Error))
@@ -149,6 +126,7 @@ void UTerItemFragment_EquipmentEffects::GetInfoRows(const UTerItemInstance& Inst
 		if (!EffectRows.IsEmpty())
 		{
 			auto& EffectsHeader = OutRows.AddDefaulted_GetRef();
+			EffectsHeader.KeyTag = TerItemTags::Info_Section;
 			EffectsHeader.bUseDescription = true;
 			EffectsHeader.Description = NSLOCTEXT("TerItemInfo", "EquipmentEffectsSection", "[장비 개별 효과]");
 			for (int32 Index = 0; Index < EffectRows.Num(); ++Index)

@@ -1,6 +1,7 @@
 #include "Items/Equipment/TerEquipmentSetDefinition.h"
 #include "AbilitySystem/TerGameplayAbility_EquipmentPassive.h"
 #include "Items/TerItemActionTypes.h"
+#include "Items/TerItemTags.h"
 #include "Misc/DataValidation.h"
 
 FTerEquipmentEffectSource UTerEquipmentSetDefinition::GetEffectSource(int32 Index) const
@@ -65,13 +66,13 @@ void UTerEquipmentSetDefinition::GetInfoRows(const FTerItemInfoContext& Context,
 	const auto* Current = Context.EquipmentSets.FindByPredicate([this](const auto& S) { return S.SetTag == SetTag; });
 	const FTerEquipmentSetSummary Summary = Current ? *Current : MakeSummary(0);
 	auto& SetHeader = Rows.AddDefaulted_GetRef();
-	SetHeader.KeyTag = SetTag;
+	SetHeader.KeyTag = TerItemTags::Info_Section;
 	SetHeader.bUseDescription = true;
 	SetHeader.Description = FText::Format(NSLOCTEXT("TerEquipmentSet", "Section", "[세트 효과: {0}]"), DisplayName);
 	for (const auto& Stage : Summary.Stages)
 	{
 		auto& Header = Rows.AddDefaulted_GetRef();
-		Header.KeyTag = SetTag;
+		Header.KeyTag = TerItemTags::Info_Section;
 		Header.bUseDescription = true;
 		Header.Description = FText::Format(NSLOCTEXT("TerEquipmentSet", "StageStatus", "  {0}개 효과 ({1}/{0}) — {2}"),
 		                                   Stage.RequiredCount, Summary.EquippedCount,

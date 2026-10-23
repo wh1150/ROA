@@ -16,6 +16,7 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Action_UI_Equip, "Ter.Item.Action.UI.Equip");
 	UE_DEFINE_GAMEPLAY_TAG(Action_UI_Unequip, "Ter.Item.Action.UI.Unequip");
 	UE_DEFINE_GAMEPLAY_TAG(Action_UI_AssignQuickSlot, "Ter.Item.Action.UI.AssignQuickSlot");
+	UE_DEFINE_GAMEPLAY_TAG(Info_Section, "Ter.Item.Info.Section");
 	UE_DEFINE_GAMEPLAY_TAG(Info_Charges, "Ter.Item.Info.Charges");
 	UE_DEFINE_GAMEPLAY_TAG(Info_UpgradeLevel, "Ter.Item.Info.UpgradeLevel");
 	UE_DEFINE_GAMEPLAY_TAG(Info_SlotType, "Ter.Item.Info.SlotType");

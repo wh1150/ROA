@@ -172,7 +172,8 @@ void UTerDamageReceiverComponent::ApplyHealthDamage(
 void UTerDamageReceiverComponent::NotifyCombatResolved(
 	const FTerGameplayEffectContext& EffectContext,
 	const FTerCombatHitData& CombatHitData,
-	const FTerDamageResolution& Resolution) const
+	const FTerDamageResolution& Resolution,
+	const bool bSendPlayerGameplayEvents) const
 {
 	// Snapshot the resolved hit before reactions/delegates can change equipment, tags or actors.
 	UAbilitySystemComponent* SourceASC = EffectContext.GetOriginalInstigatorAbilitySystemComponent();
@@ -194,30 +195,33 @@ void UTerDamageReceiverComponent::NotifyCombatResolved(
 	{
 		Combat->HandleDamageResolved(EffectContext, CombatHitData, Resolution);
 	}
-	if (Resolution.DefenseResult != ETerDamageDefenseResult::Dodged)
+	if (bSendPlayerGameplayEvents)
 	{
-		AActor* SourceOwner = SourceASC ? SourceASC->GetOwnerActor() : nullptr;
-		UTerPlayerEventLibrary::SendPlayerGameplayEvent(SourceOwner, TerPlayerEventTags::Attack_Hit, Event);
-		if (Resolution.bKilled && Resolution.HealthDamage > 0.0f)
-			UTerPlayerEventLibrary::SendPlayerGameplayEvent(SourceOwner, TerPlayerEventTags::Kill, Event);
-	}
-	AActor* TargetOwner = TargetASC ? TargetASC->GetOwnerActor() : nullptr;
-	if (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f)
-		UTerPlayerEventLibrary::SendPlayerGameplayEvent(TargetOwner, TerPlayerEventTags::Damaged, Event);
-	if (Resolution.bPoiseBroken)
-	{
-		FGameplayEventData PoiseEvent = Event;
-		PoiseEvent.EventMagnitude = Resolution.PoiseDamage;
-		UTerPlayerEventLibrary::SendPlayerGameplayEvent(TargetOwner, TerPlayerEventTags::PoiseBroken, PoiseEvent);
-	}
-	if (Resolution.DefenseResult == ETerDamageDefenseResult::Guarded || Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard)
-	{
-		FGameplayEventData GuardEvent = Event;
-		GuardEvent.Instigator = Event.Target;
-		GuardEvent.Target = Event.Instigator;
-		Swap(GuardEvent.InstigatorTags, GuardEvent.TargetTags);
-		UTerPlayerEventLibrary::SendPlayerGameplayEvent(TargetOwner,
-			Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard ? TerPlayerEventTags::Guard_Perfect.GetTag() : TerPlayerEventTags::Guard_Blocked.GetTag(), GuardEvent);
+		if (Resolution.DefenseResult != ETerDamageDefenseResult::Dodged)
+		{
+			AActor* SourceOwner = SourceASC ? SourceASC->GetOwnerActor() : nullptr;
+			UTerPlayerEventLibrary::SendPlayerGameplayEvent(SourceOwner, TerPlayerEventTags::Attack_Hit, Event);
+			if (Resolution.bKilled && Resolution.HealthDamage > 0.0f)
+				UTerPlayerEventLibrary::SendPlayerGameplayEvent(SourceOwner, TerPlayerEventTags::Kill, Event);
+		}
+		AActor* TargetOwner = TargetASC ? TargetASC->GetOwnerActor() : nullptr;
+		if (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f)
+			UTerPlayerEventLibrary::SendPlayerGameplayEvent(TargetOwner, TerPlayerEventTags::Damaged, Event);
+		if (Resolution.bPoiseBroken)
+		{
+			FGameplayEventData PoiseEvent = Event;
+			PoiseEvent.EventMagnitude = Resolution.PoiseDamage;
+			UTerPlayerEventLibrary::SendPlayerGameplayEvent(TargetOwner, TerPlayerEventTags::PoiseBroken, PoiseEvent);
+		}
+		if (Resolution.DefenseResult == ETerDamageDefenseResult::Guarded || Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard)
+		{
+			FGameplayEventData GuardEvent = Event;
+			GuardEvent.Instigator = Event.Target;
+			GuardEvent.Target = Event.Instigator;
+			Swap(GuardEvent.InstigatorTags, GuardEvent.TargetTags);
+			UTerPlayerEventLibrary::SendPlayerGameplayEvent(TargetOwner,
+				Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard ? TerPlayerEventTags::Guard_Perfect.GetTag() : TerPlayerEventTags::Guard_Blocked.GetTag(), GuardEvent);
+		}
 	}
 	if (Resolution.HealthDamage > 0.0f)
 	{

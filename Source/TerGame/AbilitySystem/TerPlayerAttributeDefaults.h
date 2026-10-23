@@ -31,7 +31,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player Attributes|Dash", meta=(ClampMin="0.0", ClampMax="100.0"))
 	float DashMaxChargesBonus = 0.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player Attributes|Dash", meta=(ClampMin="0.1", ClampMax="10.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player Attributes|Dash", meta=(ClampMin="0.1", ClampMax="3.0"))
 	float DashDistanceMultiplier = 1.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player Attributes|Guard", meta=(ClampMin="0.0", ClampMax="1.0"))
