@@ -24,6 +24,7 @@
 #include "Data/TerEnemyStatusTableRow.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
 #include "Character/TerCharacter.h"
+#include "Combat/TerCombatGameplayTags.h"
 
 ATerWalkerCharacter::ATerWalkerCharacter()
 {
@@ -122,6 +123,7 @@ void ATerWalkerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	CombatComponent->UninitializeFromAbilitySystem();
 	PoiseComponent->UninitializeFromAbilitySystem();
 	AbilitySystemComponent->CancelAllAbilities();
+	EndDodgeInvulnerability(); // Dodge 무적 해제
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -331,11 +333,14 @@ bool ATerWalkerCharacter::StartTurn(const float TargetYaw)
 
 bool ATerWalkerCharacter::StartDodge()
 {
-	if (!IsValid(TargetPlayer)) return false;
-	if (!IsValid(MotionWarpingComponent)) return false;
+	if (DodgeInvulnerabilityHandle.IsValid() || !CombatComponent || CombatComponent->IsReacting() 
+		|| CombatComponent->IsDead() || !IsValid(TargetPlayer) || !IsValid(MotionWarpingComponent)) return false;
+	
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	if (!IsValid(AnimInstance) || !IsValid(MontageData) || !IsValid(MontageData->DodgeMontage)) return false;
 	
+	// 회피 워핑이 시작되기 전에 남아 있는 넉백과 루트모션 무시 상태를 정리한다.
+	CombatComponent->EndKnockback();
 	AIController->CancelCombatMovement();
 	
 	GetCharacterMovement()->bUseControllerDesiredRotation = false;
@@ -346,8 +351,13 @@ bool ATerWalkerCharacter::StartDodge()
 	const FRotator TargetRotation(0.0, TargetYaw, 0.0);
 
 	MotionWarpingComponent->AddOrUpdateWarpTargetFromLocationAndRotation(TEXT("DodgeTarget"), GetActorLocation() + ReverseToPlayerDirection * DodgeDistance, TargetRotation);
-
-	if (AnimInstance->Montage_Play(MontageData->DodgeMontage) <= 0.f) return false;
+	DodgeInvulnerabilityHandle = CombatComponent->AddStateWindow(TerCombatGameplayTags::State_DodgeInvulnerable); // 무적 설정
+	if (!DodgeInvulnerabilityHandle.IsValid()) return false;
+	if (AnimInstance->Montage_Play(MontageData->DodgeMontage) <= 0.f)
+	{
+		EndDodgeInvulnerability();
+		return false;
+	}
 	
 	FOnMontageEnded EndDelegate;
 	EndDelegate.BindUObject(this, &ThisClass::OnDodgeMontageEnded);
@@ -528,6 +538,8 @@ void ATerWalkerCharacter::HandleAttackComboLink()
 
 void ATerWalkerCharacter::HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection)
 {
+	EndDodgeInvulnerability(); // Dodge 무적 해제
+	
 	const ETerCombatReaction Reaction = Result.Reaction;
 	AIController->CancelCombatMovement();
 	if (Reaction == ETerCombatReaction::Death)
@@ -608,7 +620,11 @@ void ATerWalkerCharacter::OnDodgeMontageEnded(UAnimMontage* Montage, bool bInter
 {
 	if (Montage != MontageData->DodgeMontage.Get()) return;
 	
+	EndDodgeInvulnerability(); // Dodge 종료 시 무적 해제
+	
+	if (CombatComponent && (CombatComponent->IsReacting() || CombatComponent->IsDead())) return;
 	if (!IsValid(AIController)) return;
+	
 	const FGameplayTag EventTag = bInterrupted ? TerEnemyNativeGameplayTags::Enemy_DodgeFailed : TerEnemyNativeGameplayTags::Enemy_DodgeFinished;
 	AIController->SendAIEvent(EventTag);
 }
@@ -629,4 +645,15 @@ void ATerWalkerCharacter::OnSheatheMontageEnded(UAnimMontage* Montage, bool bInt
 	
 	const FGameplayTag EventTag = bInterrupted ? TerEnemyNativeGameplayTags::Enemy_SheatheFailed : TerEnemyNativeGameplayTags::Enemy_SheatheFinished;
 	AIController->SendAIEvent(EventTag);
+}
+
+// Dodge 무적 해제
+void ATerWalkerCharacter::EndDodgeInvulnerability()
+{
+	if (CombatComponent && DodgeInvulnerabilityHandle.IsValid())
+	{
+		CombatComponent->RemoveStateWindow(DodgeInvulnerabilityHandle);
+	}
+
+	DodgeInvulnerabilityHandle.Invalidate();
 }

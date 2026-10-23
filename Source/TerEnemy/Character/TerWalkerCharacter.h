@@ -196,7 +196,10 @@ private:
 	
 	void OnSheatheMontageBlendedIn(UAnimMontage* Montage);
 	void OnSheatheMontageEnded(UAnimMontage* Montage, bool bInterrupted);
-
+	
+	void EndDodgeInvulnerability();
+	
 	int32 CurrentAttackComboCount = 0;
 	float AttackContactDepth = 20.f;
+	FGuid DodgeInvulnerabilityHandle;
 };
