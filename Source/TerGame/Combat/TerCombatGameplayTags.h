@@ -4,9 +4,7 @@
 
 namespace TerCombatGameplayTags
 {
-	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(AttackSource_Player_Direct);
-	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(AttackSource_Player_Cooperative);
-	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(AttackSource_Player_SwordWave);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(AttackSource_Player);
 
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_PlayerDetected);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_EquipmentPassive);

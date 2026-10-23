@@ -17,9 +17,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Area")
 	FTerAttackAreaShapeSettings AreaShape;
 
-	/** None inherits the C++ attack source for this area. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Area|Combat", meta=(Categories="Ter.Combat.AttackSource"))
-	FGameplayTag AttackSourceOverride;
+	/** 이 판정의 히트스톱입니다. Use Attack Setting이면 공격 쪽 설정(공격 모션 DA, 협공 패턴)을 따릅니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Area|Combat")
+	ETerHitStopOverride HitStopOverride = ETerHitStopOverride::UseAttack;
 
 	// Empty uses the character mesh transform; otherwise use a character socket or bone.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Area")

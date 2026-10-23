@@ -83,6 +83,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cooperative Attack", meta=(ClampMin="0.0"))
 	float FixedDamage = 20.0f;
 
+	/** 이 패턴의 판정이 맞혔을 때 히트스톱을 요청할지입니다. Ter Attack Area 노티파이의 Hit Stop Override로 판정마다 바꿀 수 있습니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cooperative Attack")
+	bool bHitStop = false;
+
 	float EvaluateReturnAlpha(float Time) const;
 	bool IsUsable() const;
 };

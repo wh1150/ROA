@@ -91,7 +91,7 @@ void UTerAnimNotifyState_AttackArea::NotifyBegin(USkeletalMeshComponent* MeshCom
 		Request.Shape = CollisionShape;
 		Request.Channel = CollisionChannel;
 		Request.Source = this;
-		Request.AttackSourceOverride = AttackSourceOverride;
+		Request.HitStopOverride = HitStopOverride;
 		Request.ProfileName = CollisionProfile.Name;
 		Request.RehitInterval = bRepeatHits ? RehitInterval : 0.0f;
 		Component->StartArea(Request);

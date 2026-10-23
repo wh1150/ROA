@@ -23,6 +23,10 @@ struct TERGAME_API FTerAttackDamageSettings
 	/** Unspecified = Light. Explicit Reaction.None still damages Poise without a reaction. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack", meta=(Categories="Ter.Combat.Reaction"))
 	FGameplayTag ReactionStage;
+
+	/** Requests hit stop when this attack lands. Attack Trace/Area notifies can override it per hit window. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack")
+	bool bHitStop = true;
 };
 
 UCLASS(BlueprintType)

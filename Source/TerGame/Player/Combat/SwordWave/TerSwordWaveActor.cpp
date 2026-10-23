@@ -165,7 +165,8 @@ void ATerSwordWaveActor::MoveAndHit(float Step)
 			HitActors.Add(Target);
 			FTerCombatHitDispatchParams Params;
 			Params.SourceAbilitySystem = AbilitySystem;
-			Params.AttackSource = TerCombatGameplayTags::AttackSource_Player_SwordWave;
+			Params.AttackSource = TerCombatGameplayTags::AttackSource_Player;
+			Params.bHitStop = bHitStop;
 			Params.Target = Target;
 			Params.HitResult = Hit;
 			Params.AttackDirection = TravelDirection;

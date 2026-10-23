@@ -3,6 +3,7 @@
 #include "GameFramework/Actor.h"
 #include "Engine/EngineTypes.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
+#include "Player/Combat/Data/TerAttackTypes.h"
 #include "TransformMotion/TerPresentationMotionTypes.h"
 #include "TerCooperativeAttackActor.generated.h"
 
@@ -229,13 +230,13 @@ private:
 	const UAnimSequenceBase* GetPreparationAnimation(const UTerCooperativeAttackPattern& Pattern) const;
 	void UpdateFollowPlayer(const UTerAnimNotifyState_CoopFollowPlayer& Follow, float DeltaSeconds);
 	bool DispatchHit(UAbilitySystemComponent& AbilitySystem, AActor* Target, UPrimitiveComponent* HitComponent,
-		const FVector& Center, FGameplayTag AttackSourceOverride) const;
+		const FVector& Center, ETerHitStopOverride HitStopOverride) const;
 	void OnPlayerAttackStarted(FGameplayTag Channel, const FTerPlayerAttackStartedMessage& Message);
 	void OnPlayerAttackTiming(FGameplayTag Channel, const FTerPlayerAttackTimingMessage& Message);
 	void OnPlayerActionState(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message);
 
 	UFUNCTION()
-	void OnAttackAreaHit(AActor* HitActor, FGameplayTag AttackSourceOverride);
+	void OnAttackAreaHit(AActor* HitActor, ETerHitStopOverride HitStopOverride);
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ATerCooperativeBitActor>> Bits;

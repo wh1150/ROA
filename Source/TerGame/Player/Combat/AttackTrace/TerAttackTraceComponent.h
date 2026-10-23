@@ -11,7 +11,7 @@ class USceneComponent;
 class UAnimNotifyState;
 class UTerAttackTraceData;
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FTerAttackTraceHitDelegate, const FHitResult&, HitResult, FGameplayTag, ReactionStageOverride, FGameplayTag, AttackSourceOverride);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FTerAttackTraceHitDelegate, const FHitResult&, HitResult, FGameplayTag, ReactionStageOverride, ETerHitStopOverride, HitStopOverride);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FTerAttackTraceStartedDelegate, const FVector&, const FVector&);
 DECLARE_MULTICAST_DELEGATE(FTerAttackTraceEndedDelegate);
 
@@ -83,7 +83,7 @@ private:
 	FTerHyperArmorHandle PoiseHandle;
 	float DamageMultiplier = 1.0f;
 	FGameplayTag ActiveReactionStageOverride;
-	FGameplayTag ActiveAttackSourceOverride;
+	ETerHitStopOverride ActiveHitStopOverride = ETerHitStopOverride::UseAttack;
 	FVector BaseOffset = FVector::ZeroVector;
 	FVector TipOffset = FVector::ZeroVector;
 	uint32 TraceRevision = 0;

@@ -8,9 +8,12 @@ bool FTerCombatHitData::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutS
 
 	uint8 GuardableBit = bCanBeGuarded ? 1 : 0;
 	Ar.SerializeBits(&GuardableBit, 1);
+	uint8 HitStopBit = bHitStop ? 1 : 0;
+	Ar.SerializeBits(&HitStopBit, 1);
 	if (Ar.IsLoading())
 	{
 		bCanBeGuarded = GuardableBit != 0;
+		bHitStop = HitStopBit != 0;
 	}
 
 	bool bStageSuccess = false;

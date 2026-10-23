@@ -22,6 +22,10 @@ struct TERGAME_API FTerCombatHitData
 	void SetAttackDirection(const FVector& InAttackDirection);
 	FVector GetAttackDirection() const { return AttackDirection; }
 
+	void SetHitStop(const bool bInHitStop) { bHitStop = bInHitStop; }
+	/** The attacker's choice; the target still needs an unblocked damaging hit to stop. */
+	bool ShouldHitStop() const { return bHitStop; }
+
 	void SetCanBeGuarded(const bool bInCanBeGuarded) { bCanBeGuarded = bInCanBeGuarded; }
 	bool CanBeGuarded() const { return bCanBeGuarded; }
 
@@ -46,6 +50,9 @@ private:
 
 	UPROPERTY()
 	bool bCanBeGuarded = false;
+
+	UPROPERTY()
+	bool bHitStop = false;
 };
 
 template<>

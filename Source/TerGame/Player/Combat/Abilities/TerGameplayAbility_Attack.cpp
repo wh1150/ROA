@@ -884,7 +884,7 @@ void UTerGameplayAbility_Attack::SetActiveAttack(const FGameplayTag& AttackTag, 
 	AttackContext.HitValues = AttackData ? ResolveHitValues(*AttackData, ImpactPower) : FTerAttackHitValues();
 }
 
-void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResult, FGameplayTag ReactionStageOverride, FGameplayTag AttackSourceOverride)
+void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResult, FGameplayTag ReactionStageOverride, ETerHitStopOverride HitStopOverride)
 {
 	if (!IsActive() || !HitResult.GetActor())
 	{
@@ -902,7 +902,8 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 	SwingTargetStates.Add(Params.Target, Params.SwingTargetState);
 	Params.HitResult = HitResult;
 	Params.HitId = AttackContext.AttackTag.GetTagName();
-	Params.AttackSource = AttackSourceOverride.IsValid() ? AttackSourceOverride : TerCombatGameplayTags::AttackSource_Player_Direct;
+	Params.AttackSource = TerCombatGameplayTags::AttackSource_Player;
+	Params.bHitStop = TerHitStop::Resolve(HitStopOverride, AttackData->DamageSettings.bHitStop);
 	Params.AttackDirection = Avatar ? HitResult.GetActor()->GetActorLocation() - Avatar->GetActorLocation() : FVector::ZeroVector;
 	Params.bCanBeGuarded = true;
 	Params.AttackPowerMultiplier = AttackContext.HitValues.DamageMultiplier;
@@ -956,7 +957,7 @@ void UTerGameplayAbility_Attack::ResetAttackTraceHits()
 	SwingTargetStates.Reset();
 }
 
-void UTerGameplayAbility_Attack::HandleArmorTraceHit(const FHitResult& HitResult, FGameplayTag ReactionStageOverride, FGameplayTag AttackSourceOverride)
+void UTerGameplayAbility_Attack::HandleArmorTraceHit(const FHitResult& HitResult, FGameplayTag ReactionStageOverride, ETerHitStopOverride HitStopOverride)
 {
 	if (!IsActive() || !HitResult.GetActor())
 	{
@@ -975,9 +976,10 @@ void UTerGameplayAbility_Attack::HandleArmorTraceHit(const FHitResult& HitResult
 	Params.HitId = AttackContext.AttackTag.GetTagName();
 	Params.AttackDirection = Avatar ? Params.Target->GetActorLocation() - Avatar->GetActorLocation() : FVector::ZeroVector;
 	Params.bArmorOnly = true;
-	Params.AttackSource = AttackSourceOverride.IsValid() ? AttackSourceOverride : TerCombatGameplayTags::AttackSource_Player_Direct;
+	Params.AttackSource = TerCombatGameplayTags::AttackSource_Player;
 	if (const UTerAttackMotionData* AttackData = AttackContext.AttackData.Get())
 	{
+		Params.bHitStop = TerHitStop::Resolve(HitStopOverride, AttackData->DamageSettings.bHitStop);
 		Params.ReactionStage = TerCombatReactionStages::ResolveOverride(ReactionStageOverride, AttackData->DamageSettings.ReactionStage);
 	}
 	Params.SwingTargetState = *State;

@@ -6,7 +6,7 @@
 
 class UAnimNotifyState;
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTerAttackAreaHitDelegate, AActor*, HitActor, FGameplayTag, AttackSourceOverride);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTerAttackAreaHitDelegate, AActor*, HitActor, ETerHitStopOverride, HitStopOverride);
 
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
 class TERGAME_API UTerAttackAreaComponent : public UActorComponent
@@ -47,7 +47,7 @@ private:
 		ECollisionChannel Channel = ECC_Visibility;
 		FName ProfileName;
 		float RehitInterval = 0.0f;
-		FGameplayTag AttackSourceOverride;
+		ETerHitStopOverride HitStopOverride = ETerHitStopOverride::UseAttack;
 	};
 
 	FArea* FindArea(const UAnimNotifyState* Source);
