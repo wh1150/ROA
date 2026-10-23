@@ -67,6 +67,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cooperative Attack")
 	FVector OriginOffset = FVector(180.0, 0.0, 20.0);
 
+	/** 켜면 출격할 때 공격 기준점 아래의 바닥을 찾아 기준점 높이를 바닥에 맞춥니다. 땅에 닿거나 꽂히는 패턴에 씁니다. 높이만 맞추고 바닥 기울기는 따르지 않으며, 바닥을 못 찾으면 원래 높이를 씁니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cooperative Attack|Ground", meta=(InlineEditConditionToggle))
+	bool bAlignToGround = false;
+
+	/** 애니메이션에서 바닥으로 쓴 높이입니다(공격 기준점 기준). 바닥을 찾으면 기준점 높이를 (찾은 바닥 높이 - 이 값)으로 옮겨, 애니메이션의 바닥이 실제 바닥에 겹치게 합니다. 비트 리그 기본 배치의 바닥은 -106입니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cooperative Attack|Ground", meta=(Units="cm", EditCondition="bAlignToGround"))
+	float GroundHeight = -106.0f;
+
 	/** 합체 대기 자세에서 준비 자세로 블렌드되는 시간입니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cooperative Attack", meta=(ClampMin="0.0", Units="s"))
 	float PreparationDuration = 0.15f;

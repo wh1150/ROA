@@ -17,6 +17,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Area")
 	FTerAttackAreaShapeSettings AreaShape;
 
+	/** None inherits the C++ attack source for this area. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Area|Combat", meta=(Categories="Ter.Combat.AttackSource"))
+	FGameplayTag AttackSourceOverride;
+
 	// Empty uses the character mesh transform; otherwise use a character socket or bone.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Area")
 	FName SocketName;

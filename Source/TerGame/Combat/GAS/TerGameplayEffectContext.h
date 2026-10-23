@@ -16,6 +16,9 @@ struct TERGAME_API FTerCombatHitData
 	void SetHitId(const FName InHitId) { HitId = InHitId; }
 	FName GetHitId() const { return HitId; }
 
+	void SetAttackSource(FGameplayTag InAttackSource) { AttackSource = InAttackSource; }
+	FGameplayTag GetAttackSource() const { return AttackSource; }
+
 	void SetAttackDirection(const FVector& InAttackDirection);
 	FVector GetAttackDirection() const { return AttackDirection; }
 
@@ -29,6 +32,9 @@ struct TERGAME_API FTerCombatHitData
 	ETerAttackType AttackType = ETerAttackType::Weak;
 
 private:
+	UPROPERTY()
+	FGameplayTag AttackSource;
+
 	UPROPERTY()
 	FGameplayTag ReactionStage;
 

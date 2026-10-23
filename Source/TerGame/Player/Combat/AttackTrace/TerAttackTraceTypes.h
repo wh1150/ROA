@@ -16,6 +16,7 @@ struct FTerAttackTraceRequest
 	float DamageMultiplier = 1.0f;
 	float PoiseMultiplier = 1.0f;
 	FGameplayTag ReactionStageOverride;
+	FGameplayTag AttackSourceOverride;
 };
 
 USTRUCT(BlueprintType)

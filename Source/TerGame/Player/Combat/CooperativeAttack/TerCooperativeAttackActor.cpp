@@ -8,6 +8,7 @@
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SphereComponent.h"
@@ -56,6 +57,7 @@ ATerCooperativeAttackActor::ATerCooperativeAttackActor()
 	IdleFloatingSettings.Amplitude = 5.0f;
 	IdleFloatingSettings.FrequencyHz = 0.32f;
 	WallObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_WorldStatic));
+	GroundObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_WorldStatic));
 }
 
 void ATerCooperativeAttackActor::BeginPlay()
@@ -191,7 +193,22 @@ FTransform ATerCooperativeAttackActor::GetPlayerFrame() const
 FTransform ATerCooperativeAttackActor::GetAttackOrigin(const UTerCooperativeAttackPattern& Pattern) const
 {
 	const FTransform Frame = GetPlayerFrame();
-	return FTransform(Frame.GetRotation(), Frame.TransformPosition(Pattern.OriginOffset));
+	FVector Location = Frame.TransformPosition(Pattern.OriginOffset);
+	if (Pattern.bAlignToGround && !GroundObjectTypes.IsEmpty())
+	{
+		// Trace under the attack origin (the strike area) rather than the player, so steps and slopes ahead count.
+		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerCooperativeAttackGround), false, GetOwner());
+		QueryParams.AddIgnoredActor(this);
+		FHitResult Hit;
+		const FVector Start = Location + FVector(0.0, 0.0, GroundTraceUp);
+		const FVector End = Location + FVector(0.0, 0.0, Pattern.GroundHeight - GroundTraceDown);
+		if (GetWorld()->LineTraceSingleByObjectType(Hit, Start, End, FCollisionObjectQueryParams(GroundObjectTypes), QueryParams) &&
+			!Hit.bStartPenetrating)
+		{
+			Location.Z = Hit.ImpactPoint.Z - Pattern.GroundHeight;
+		}
+	}
+	return FTransform(Frame.GetRotation(), Location);
 }
 
 FTransform ATerCooperativeAttackActor::GetPreparationOrigin() const
@@ -571,10 +588,11 @@ void ATerCooperativeAttackActor::UpdateFollowPlayer(const UTerAnimNotifyState_Co
 }
 
 bool ATerCooperativeAttackActor::DispatchHit(UAbilitySystemComponent& AbilitySystem, AActor* Target,
-	UPrimitiveComponent* HitComponent, const FVector& Center) const
+	UPrimitiveComponent* HitComponent, const FVector& Center, FGameplayTag AttackSourceOverride) const
 {
 	FTerCombatHitDispatchParams Params;
 	Params.SourceAbilitySystem = &AbilitySystem;
+	Params.AttackSource = AttackSourceOverride.IsValid() ? AttackSourceOverride : TerCombatGameplayTags::AttackSource_Player_Cooperative;
 	Params.Target = Target;
 	Params.HitResult = FHitResult(Target, HitComponent, Target->GetActorLocation(),
 		(Center - Target->GetActorLocation()).GetSafeNormal());
@@ -585,7 +603,7 @@ bool ATerCooperativeAttackActor::DispatchHit(UAbilitySystemComponent& AbilitySys
 	return FTerCombatHitDispatcher::Dispatch(Params);
 }
 
-void ATerCooperativeAttackActor::OnAttackAreaHit(AActor* HitActor)
+void ATerCooperativeAttackActor::OnAttackAreaHit(AActor* HitActor, FGameplayTag AttackSourceOverride)
 {
 	if (!IsValid(HitActor) || HitActor == GetOwner())
 	{
@@ -602,7 +620,7 @@ void ATerCooperativeAttackActor::OnAttackAreaHit(AActor* HitActor)
 	if (UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner()))
 	{
 		bApplied = DispatchHit(*AbilitySystem, HitActor, Cast<UPrimitiveComponent>(HitActor->GetRootComponent()),
-			AttackArea->GetLastHitCenter());
+			AttackArea->GetLastHitCenter(), AttackSourceOverride);
 	}
 #if !UE_BUILD_SHIPPING
 	DebugComponent->RecordHit(HitActor, AttackArea->GetLastHitCenter(),

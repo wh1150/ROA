@@ -15,6 +15,7 @@ struct TERGAME_API FTerCombatHitDispatchParams
 	AActor* Target = nullptr;
 	FHitResult HitResult;
 	FName HitId = NAME_None;
+	FGameplayTag AttackSource;
 	FVector AttackDirection = FVector::ZeroVector;
 	bool bCanBeGuarded = false;
 	/** Unspecified = Light; explicit Reaction.None suppresses only the Poise reaction. */

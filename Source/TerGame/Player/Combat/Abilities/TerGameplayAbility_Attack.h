@@ -110,10 +110,10 @@ private:
 	void SetActiveAttack(const FGameplayTag& AttackTag, const UTerAttackMotionData* AttackData);
 
 	UFUNCTION()
-	void HandleAttackTraceHit(const FHitResult& HitResult, FGameplayTag ReactionStageOverride);
+	void HandleAttackTraceHit(const FHitResult& HitResult, FGameplayTag ReactionStageOverride, FGameplayTag AttackSourceOverride);
 
 	UFUNCTION()
-	void HandleArmorTraceHit(const FHitResult& HitResult, FGameplayTag ReactionStageOverride);
+	void HandleArmorTraceHit(const FHitResult& HitResult, FGameplayTag ReactionStageOverride, FGameplayTag AttackSourceOverride);
 	void HandleAttackTraceStarted(const FVector& Base, const FVector& Tip);
 	void ResetAttackTraceHits();
 
