@@ -15,6 +15,7 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Curves/CurveFloat.h"
 #include "UI/Viewmodel/TerArmorInfoViewModel.h"
+#include "UI/Viewmodel/TerTargetInfoViewModel.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerTargetArmorDockingTest, "Ter.UI.TargetInfo.ArmorDocking",
@@ -54,6 +55,7 @@ bool FTerTargetArmorDockingTest::RunTest(const FString& Parameters)
     HorizontalPanel->AddChildToHorizontalBox(HorizontalName);
     HorizontalPanel->AddChildToHorizontalBox(HorizontalEntries);
     Root->AddChildToOverlay(Horizontal);
+    const TSharedRef<SWidget> HorizontalSlate = Horizontal->TakeWidget();
     Horizontal->SetVisibility(ESlateVisibility::Collapsed);
     Armor->HorizontalLayout = Horizontal;
     Armor->VerticalInfoPanel = Content;
@@ -127,6 +129,8 @@ bool FTerTargetArmorDockingTest::RunTest(const FString& Parameters)
     if (!TestNotNull(TEXT("User armor WBP loads"), DesignedClass)) return false;
     UTerArmorInfoWidget* Designed = NewObject<UTerArmorInfoWidget>(GetTransientPackage(), DesignedClass);
     TestTrue(TEXT("User armor WBP initializes"), Designed->Initialize());
+    Designed->GaugeDisplay = ETerArmorGaugeDisplay::Icons;
+    Designed->ArmorPerCell = 100.0f;
     Designed->BindArmorLayouts(
         Cast<UUserWidget>(Designed->GetWidgetFromName(TEXT("WBP_ArmorInfoVerWidget"))),
         Cast<UUserWidget>(Designed->GetWidgetFromName(TEXT("WBP_ArmorInfoHorWidget"))));
@@ -209,6 +213,230 @@ bool FTerTargetArmorDockingTest::RunTest(const FString& Parameters)
     Designed->SetCompactLayout(true);
     TestEqual(TEXT("Horizontal layout receives one gauge cell"), Designed->ShieldEntries->GetAllEntries().Num(), 1);
     Designed->NativeDestruct();
+
+    // 비표시 상태에서도 합류 대기와 이동은 진행하고 월드 delta=0에서는 멈춘다.
+    Armor->ResetArmorDocking();
+    Armor->ArmorLeaderHoldDuration = 1.0f;
+    Armor->ScreenBounds.Init();
+    Armor->bHasInfoPosition = false;
+    Armor->InfoPanel->SetVisibility(ESlateVisibility::Hidden);
+    Parent->InfoPanel->SetVisibility(ESlateVisibility::Hidden);
+    Armor->UpdateArmorDocking(Geometry, 0.5f);
+    TestEqual(TEXT("Hidden armor advances hold"), Armor->ArmorLeaderElapsed, 0.5f);
+    Armor->UpdateArmorDocking(Geometry, 0.0f);
+    TestEqual(TEXT("Zero delta preserves hidden hold"), Armor->ArmorLeaderElapsed, 0.5f);
+    Armor->UpdateArmorDocking(Geometry, 0.5f);
+    TestTrue(TEXT("Hidden armor switches to horizontal layout"), Armor->InfoPanel == Horizontal);
+    TestTrue(TEXT("Hidden armor begins docking"),
+        Armor->ArmorDockPhase == UTerTargetInfoWidget::EArmorDockPhase::Moving);
+    Armor->UpdateArmorDockPlacement(Geometry, 1.0f);
+    TestTrue(TEXT("Offscreen armor finishes docked"),
+        Armor->ArmorDockPhase == UTerTargetInfoWidget::EArmorDockPhase::Docked);
+    TestTrue(TEXT("Docked armor becomes visible without world bounds"), Armor->InfoPanel->IsVisible());
+
+    Parent->ArmorSelectionIndicator = NewObject<UImage>(Parent);
+    Parent->TargetViewModel = NewObject<UTerTargetInfoViewModel>(Parent);
+    UTerArmorInfoViewModel* SelectedModel = NewObject<UTerArmorInfoViewModel>(Parent);
+    SelectedModel->EntryId = TEXT("TEST_SelectedArmor");
+    Parent->TargetViewModel->ArmorViewModels = {SelectedModel};
+    Parent->TargetViewModel->SetSelectedArmorEntryId(SelectedModel->EntryId);
+    Armor->ArmorIndex = 0;
+    Parent->ArmorWidgets = {Armor};
+    Parent->UpdateArmorSelectionIndicator(Geometry, 0.0f);
+    TestTrue(TEXT("Docked selected armor has an indicator"), Parent->SelectedArmorRow.Get() == Armor);
+    Parent->UpdateArmorSelectionIndicator(Geometry, Parent->ArmorSelectionBlinkDuration);
+    TestEqual(TEXT("Indicator settles opaque after blink"),
+        Parent->ArmorSelectionIndicator->GetRenderOpacity(), 1.0f);
+    UTerArmorInfoWidget* SecondArmor = NewObject<UTerArmorInfoWidget>();
+    SecondArmor->ParentHUD = Parent;
+    SecondArmor->ArmorIndex = 1;
+    SecondArmor->ArmorDockPhase = UTerTargetInfoWidget::EArmorDockPhase::Docked;
+    SecondArmor->InfoPanel = NewObject<UTextBlock>(SecondArmor);
+    const TSharedRef<SWidget> SecondPanelSlate = SecondArmor->InfoPanel->TakeWidget();
+    SecondArmor->InfoPositionRatio = FVector2D(0.1, 0.8);
+    UTerArmorInfoViewModel* SecondModel = NewObject<UTerArmorInfoViewModel>(Parent);
+    SecondModel->EntryId = TEXT("TEST_SecondArmor");
+    Parent->TargetViewModel->ArmorViewModels.Add(SecondModel);
+    Parent->ArmorWidgets.Add(SecondArmor);
+    Parent->ArmorSelectionMoveCurve = nullptr;
+    const FVector2D PreviousPosition = Parent->ArmorSelectionPosition;
+    Parent->TargetViewModel->SetSelectedArmorEntryId(SecondModel->EntryId);
+    Parent->UpdateArmorSelectionIndicator(Geometry, 0.0f);
+    TestTrue(TEXT("Selection begins at existing position"),
+        Parent->ArmorSelectionPosition.Equals(PreviousPosition));
+    Parent->UpdateArmorSelectionIndicator(Geometry, Parent->ArmorSelectionMoveDuration * 0.5f);
+    FVector2D SecondGoal = SecondArmor->GetInfoPanelPosition(Geometry);
+    SecondGoal.X = Parent->GetInfoPanelPosition(Geometry).X;
+    SecondGoal += Parent->ArmorSelectionOffset;
+    TestTrue(TEXT("Selection interpolates between rows"),
+        !Parent->ArmorSelectionPosition.Equals(PreviousPosition)
+        && !Parent->ArmorSelectionPosition.Equals(SecondGoal));
+    Parent->UpdateArmorSelectionIndicator(Geometry, Parent->ArmorSelectionMoveDuration);
+    TestTrue(TEXT("Selection finishes at new row"), Parent->ArmorSelectionPosition.Equals(SecondGoal));
+    Parent->TargetViewModel->SetSelectedArmorEntryId(NAME_None);
+    Parent->UpdateArmorSelectionIndicator(Geometry, 0.0f);
+    TestTrue(TEXT("Center lock hides armor selection"),
+        Parent->ArmorSelectionIndicator->GetVisibility() == ESlateVisibility::Hidden);
+
+    // 합류한 부위 재선택은 기존 행 순서와 BP 계층을 유지하며 독립적인 왕복 연출만 실행한다.
+    Parent->TargetViewModel->SetSelectedArmorEntryId(SelectedModel->EntryId);
+    Parent->UpdateArmorFocusSelection();
+    TestTrue(TEXT("Selected docked row starts focus movement"),
+        Armor->ArmorFocusPhase == UTerTargetInfoWidget::EArmorFocusPhase::MovingOut);
+    TestTrue(TEXT("Focus uses the preauthored Ver panel"), Armor->InfoPanel == Content);
+    const int32 OriginalOrder = Armor->ArmorDockOrder;
+    const FVector2D FocusStart = Armor->InfoPositionRatio;
+    Armor->InfoPositionRatio = FVector2D(0.2, 0.3);
+    Armor->UpdateArmorFocus(Geometry, 0.0f);
+    TestTrue(TEXT("Paused focus remains at its current start"), Armor->InfoPositionRatio.Equals(FocusStart));
+    TestEqual(TEXT("Moving focus hides decorations"), Armor->GetArmorFocusOpacity(), 0.0f);
+    Armor->InfoPositionRatio = FVector2D(0.2, 0.3);
+    Armor->UpdateArmorFocus(Geometry, Armor->ArmorFocusMoveDuration);
+    TestTrue(TEXT("Arrival begins blink stage"),
+        Armor->ArmorFocusPhase == UTerTargetInfoWidget::EArmorFocusPhase::Visible);
+    Armor->UpdateArmorFocus(Geometry, Armor->ArmorFocusBlinkDuration * 0.25f);
+    TestEqual(TEXT("Focus shared blink has a dark interval"), Armor->GetArmorFocusOpacity(), 0.0f);
+    Armor->UpdateArmorFocus(Geometry, Armor->ArmorFocusBlinkDuration);
+    TestEqual(TEXT("Blink completion holds decorations opaque"), Armor->GetArmorFocusOpacity(), 1.0f);
+    Armor->UpdateArmorFocus(Geometry, Armor->ArmorFocusHoldDuration);
+    TestTrue(TEXT("Hold completion returns to Hor panel"), Armor->InfoPanel == Horizontal);
+    TestTrue(TEXT("Hold completion starts docking"),
+        Armor->ArmorDockPhase == UTerTargetInfoWidget::EArmorDockPhase::Moving);
+    TestEqual(TEXT("Focus return preserves original dock order"), Armor->ArmorDockOrder, OriginalOrder);
+    Armor->UpdateArmorDockPlacement(Geometry, Armor->ArmorDockMoveDuration);
+    Parent->UpdateArmorFocusSelection();
+    TestTrue(TEXT("Unchanged selection does not repeat focus"),
+        Armor->ArmorFocusPhase == UTerTargetInfoWidget::EArmorFocusPhase::None);
+    Parent->TargetViewModel->SetSelectedArmorEntryId(NAME_None);
+    Parent->UpdateArmorFocusSelection();
+    Parent->TargetViewModel->SetSelectedArmorEntryId(SelectedModel->EntryId);
+    Parent->UpdateArmorFocusSelection();
+    TestTrue(TEXT("Selection change allows focus again"),
+        Armor->ArmorFocusPhase == UTerTargetInfoWidget::EArmorFocusPhase::MovingOut);
+    Parent->TargetViewModel->SetSelectedArmorEntryId(SecondModel->EntryId);
+    Parent->UpdateArmorFocusSelection();
+    TestTrue(TEXT("Selecting another part returns previous focus immediately"),
+        Armor->ArmorFocusPhase == UTerTargetInfoWidget::EArmorFocusPhase::None
+        && Armor->ArmorDockPhase == UTerTargetInfoWidget::EArmorDockPhase::Moving);
+    TestTrue(TEXT("Focus never reparents Ver widget"), Content->GetParent() == Root);
+
+    // 보이는 아머는 복호화 완료 후 Hold → 코너스캔 축소(Settled)가 끝나야 합류를 시작한다.
+    Armor->ResetArmorDocking();
+    Armor->LeaderAlpha = 1.0f;
+    Armor->bTextRevealStarted = true;
+    Armor->InfoRevealPhase = UTerTargetInfoWidget::EInfoRevealPhase::Complete;
+    Armor->ScreenBounds = FBox2D(FVector2D(100, 100), FVector2D(200, 200));
+    Armor->InfoPanel->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    Parent->InfoPanel->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    Armor->MarkerPhase = ETerTargetMarkerPhase::Hold;
+    Armor->UpdateArmorDocking(Geometry, Armor->ArmorLeaderHoldDuration);
+    TestTrue(TEXT("Visible armor waits for the corner scan shrink after hold"),
+        Armor->ArmorDockPhase == UTerTargetInfoWidget::EArmorDockPhase::Leader);
+    Armor->MarkerPhase = ETerTargetMarkerPhase::Settled;
+    Armor->UpdateArmorDocking(Geometry, 0.0f);
+    TestTrue(TEXT("Visible armor docks once the shrink settles"),
+        Armor->ArmorDockPhase == UTerTargetInfoWidget::EArmorDockPhase::Moving);
+
+    // 배치 실패는 숨김 연출과 구분하고 최초 진입에서도 Hold 없이 가로 목록으로 합류한다.
+    Armor->TargetViewModel = Parent->TargetViewModel;
+    Armor->bTargetInfoEnabled = true;
+    Armor->InfoKind = ETerTargetInfoKind::Armor;
+    Armor->ArmorLeaderHoldDuration = 100.0f;
+    Armor->ArmorPlacementOverlapTolerance = 0.0f;
+    Armor->ArmorPlacementEdgeTolerance = 0.0f;
+    Parent->ScreenBounds = FBox2D(FVector2D(400, 250), FVector2D(600, 550));
+    for (int32 FailureCase = 0; FailureCase < 3; ++FailureCase)
+    {
+        Armor->ResetArmorDocking();
+        Armor->MarkerPhase = ETerTargetMarkerPhase::Settled;
+        Armor->bHasInfoPosition = false;
+        Armor->TopExcludedRatio = Armor->BottomExcludedRatio = FailureCase == 1 ? 0.45f : 0.0f;
+        Armor->ScreenBounds = FBox2D(FVector2D(450, 300), FVector2D(470, 320));
+        Armor->ExtraAvoidanceBounds.Reset();
+        Content->ForceLayoutPrepass();
+        if (FailureCase == 0) Armor->ScreenBounds.Init();
+        if (FailureCase == 1)
+        {
+            Armor->ScreenBounds = FBox2D(FVector2D(450, 40), FVector2D(470, 60));
+        }
+        if (FailureCase == 2)
+        {
+            Armor->ExtraAvoidanceBounds.Add(FBox2D(FVector2D::ZeroVector, Geometry.GetLocalSize()));
+        }
+        const FGeometry SmallGeometry = FGeometry::MakeRoot(FVector2D(1000, 100),
+            FSlateLayoutTransform(1.0f));
+        const FGeometry& TestGeometry = FailureCase == 1 ? SmallGeometry : Geometry;
+        Armor->UpdateInfoPlacement(TestGeometry, 0.1f);
+        TestTrue(TEXT("Unplaceable armor reports fallback"), Armor->bInfoFallback);
+        Armor->UpdateArmorDocking(TestGeometry, 0.0f);
+        TestTrue(TEXT("Unplaceable armor skips hold and uses Hor"), Armor->InfoPanel == Horizontal
+            && Armor->ArmorDockPhase == UTerTargetInfoWidget::EArmorDockPhase::Moving);
+        TestEqual(TEXT("Fallback does not consume the configured hold"), Armor->ArmorLeaderElapsed, 0.0f);
+        Armor->UpdateArmorDockPlacement(TestGeometry, Armor->ArmorDockMoveDuration);
+        const int32 FallbackOrder = Armor->ArmorDockOrder;
+        TestTrue(TEXT("Docked fallback can be selected"), Armor->BeginArmorFocus());
+        Armor->UpdateInfoPlacement(TestGeometry, 0.1f);
+        Armor->UpdateArmorFocus(TestGeometry, 0.0f);
+        TestTrue(TEXT("Unplaceable selected armor returns without blink or hold"),
+            Armor->ArmorFocusPhase == UTerTargetInfoWidget::EArmorFocusPhase::None
+            && Armor->InfoPanel == Horizontal);
+        TestEqual(TEXT("Fallback focus return preserves row order"), Armor->ArmorDockOrder, FallbackOrder);
+    }
+    // 엄격한 좌우 공간이 모자라도 소폭 겹침·화면 여유로 배치할 수 있으면 합류하지 않는다.
+    Armor->ResetArmorDocking();
+    Armor->MarkerPhase = ETerTargetMarkerPhase::Settled;
+    Armor->bHasInfoPosition = false;
+    Armor->TopExcludedRatio = Armor->BottomExcludedRatio = 0.0f;
+    Armor->ExtraAvoidanceBounds.Reset();
+    Armor->ScreenBounds = FBox2D(FVector2D(450, 300), FVector2D(470, 320));
+    Content->ForceLayoutPrepass();
+    const double ArmorWidth = Content->GetDesiredSize().X;
+    Parent->ScreenBounds = FBox2D(FVector2D(0, 0),
+        FVector2D(Geometry.GetLocalSize().X - ArmorWidth * 0.85, Geometry.GetLocalSize().Y));
+    Armor->UpdateInfoPlacement(Geometry, 0.1f);
+    TestTrue(TEXT("Strict placement rejects a slightly narrow side gap"), Armor->bInfoFallback);
+    Armor->ArmorPlacementOverlapTolerance = 48.0f;
+    Armor->ArmorPlacementEdgeTolerance = 64.0f;
+    Armor->UpdateInfoPlacement(Geometry, 0.1f);
+    TestFalse(TEXT("Relaxed placement keeps the armor leader"), Armor->bInfoFallback);
+    TestTrue(TEXT("Relaxed armor panel remains visible"), Armor->InfoPanel->IsVisible());
+    Armor->ExtraAvoidanceBounds.Add(FBox2D(FVector2D::ZeroVector, Geometry.GetLocalSize()));
+    Armor->UpdateInfoPlacement(Geometry, 0.1f);
+    TestTrue(TEXT("A fully blocked viewport still falls back"), Armor->bInfoFallback);
+
+    // ArmorInfo는 기존 ArmorVM 변경만 구독하고 이름과 같은 복호화 경로의 두 번째 행을 사용한다.
+    Armor->ArmorInfo = NewObject<UTextBlock>(Armor);
+    const TSharedRef<SWidget> ValueSlate = Armor->ArmorInfo->TakeWidget();
+    UTerArmorInfoViewModel* ValueModel = NewObject<UTerArmorInfoViewModel>(Armor);
+    FBossArmorEntryState ValueState;
+    ValueState.CurrentArmor = 320.0f;
+    ValueState.MaxArmor = 500.0f;
+    ValueModel->Initialize(nullptr, ValueState);
+    Armor->bTextRevealStarted = false;
+    Armor->SetArmorViewModel(ValueModel);
+    TestEqual(TEXT("ArmorInfo receives current / maximum from MVVM"),
+        Armor->ArmorInfo->GetText().ToString(), FString(TEXT("320 / 500")));
+    Armor->ResetTextReveal();
+    Armor->InfoRevealPhase = UTerTargetInfoWidget::EInfoRevealPhase::Complete;
+    Armor->InfoPanel->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    Armor->UpdateTextReveal(0.0f);
+    const FTerTargetTextLine* ValueLine = Armor->TextLines.FindByPredicate(
+        [&](const FTerTargetTextLine& Line) { return Line.Widget == Armor->ArmorInfo; });
+    TestTrue(TEXT("ArmorInfo participates in decryption as row 1"), ValueLine && ValueLine->Row == 1);
+    Armor->UpdateTextReveal(10.0f);
+    TestEqual(TEXT("Decryption settles to the armor values"),
+        Armor->ArmorInfo->GetText().ToString(), FString(TEXT("320 / 500")));
+    ValueState.CurrentArmor = 150.0f;
+    ValueModel->SetArmorData(ValueState);
+    TestEqual(TEXT("Current armor notification refreshes the value"),
+        Armor->ArmorInfo->GetText().ToString(), FString(TEXT("150 / 500")));
+    ValueState.MaxArmor = 600.0f;
+    ValueModel->SetArmorData(ValueState);
+    TestEqual(TEXT("Maximum armor notification refreshes the value"),
+        Armor->ArmorInfo->GetText().ToString(), FString(TEXT("150 / 600")));
+    const int32 ValueLineCount = Armor->TextLines.Num();
+    ValueModel->SetArmorData(ValueState);
+    TestEqual(TEXT("Unchanged values do not add text animations"), Armor->TextLines.Num(), ValueLineCount);
     return true;
 }
 #endif

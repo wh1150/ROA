@@ -9,6 +9,11 @@
 #include "Player/Component/TerLockOnComponent.h"
 #include "UI/Viewmodel/TerArmorInfoViewModel.h"
 
+void UTerTargetInfoViewModel::SetSelectedArmorEntryId(FName EntryId)
+{
+    UE_MVVM_SET_PROPERTY_VALUE(SelectedArmorEntryId, EntryId);
+}
+
 UTerTargetInfoViewModel* UTerTargetInfoViewModel::CreateFromActor(
     UObject* Outer,
     AActor* Target,

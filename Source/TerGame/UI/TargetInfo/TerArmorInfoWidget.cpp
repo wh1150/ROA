@@ -2,6 +2,7 @@
 
 #include "Components/DynamicEntryBox.h"
 #include "Components/Image.h"
+#include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
 #include "Engine/Texture2D.h"
 #include "Curves/CurveFloat.h"
@@ -66,9 +67,10 @@ void UTerArmorInfoWidget::BindArmorLayouts(UUserWidget* Vertical, UUserWidget* H
     UTextBlock* HorizontalName = Cast<UTextBlock>(Horizontal->GetWidgetFromName(TEXT("ArmorName")));
     UDynamicEntryBox* HorizontalEntries = Cast<UDynamicEntryBox>(
         Horizontal->GetWidgetFromName(TEXT("ShieldEntries")));
-    if (!Name || !Entries || !HorizontalName || !HorizontalEntries) return;
+    if (!Name || !HorizontalName) return;
     VerticalInfoPanel = Vertical;
     VerticalArmorName = Name;
+    ArmorInfo = Cast<UTextBlock>(Vertical->GetWidgetFromName(TEXT("ArmorInfo")));
     VerticalShieldEntries = Entries;
     HorizontalLayout = Horizontal;
     HorizontalArmorName = HorizontalName;
@@ -77,6 +79,42 @@ void UTerArmorInfoWidget::BindArmorLayouts(UUserWidget* Vertical, UUserWidget* H
     ArmorName = Name;
     ShieldEntries = Entries;
     Horizontal->SetVisibility(ESlateVisibility::Collapsed);
+    UpdateGaugeVisibility();
+}
+
+void UTerArmorInfoWidget::BindArmorProgressBars(UWidget* VerticalContainer, UProgressBar* VerticalBar,
+    UWidget* HorizontalContainer, UProgressBar* HorizontalBar)
+{
+    VerticalGaugeContainer = VerticalContainer;
+    HorizontalGaugeContainer = HorizontalContainer;
+    VerticalProgressBar = VerticalBar;
+    HorizontalProgressBar = HorizontalBar;
+    UpdateGaugeVisibility();
+    RefreshGaugeFill();
+}
+
+void UTerArmorInfoWidget::SetGaugeDisplay(ETerArmorGaugeDisplay Display)
+{
+    if (GaugeDisplay == Display) return;
+    GaugeDisplay = Display;
+    // 모드 전환에서만 이전 엔트리를 비운다. 보간 중이면 현재 표시량을 그대로 이어간다.
+    if (VerticalShieldEntries) VerticalShieldEntries->Reset();
+    if (HorizontalShieldEntries) HorizontalShieldEntries->Reset();
+    UpdateGaugeVisibility();
+    RebuildGaugeWidgets();
+}
+
+void UTerArmorInfoWidget::UpdateGaugeVisibility()
+{
+    const bool bIcons = GaugeDisplay == ETerArmorGaugeDisplay::Icons;
+    const ESlateVisibility IconVisibility = bIcons
+        ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;
+    const ESlateVisibility BarVisibility = bIcons
+        ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible;
+    if (VerticalShieldEntries) VerticalShieldEntries->SetVisibility(IconVisibility);
+    if (HorizontalShieldEntries) HorizontalShieldEntries->SetVisibility(IconVisibility);
+    if (VerticalGaugeContainer) VerticalGaugeContainer->SetVisibility(BarVisibility);
+    if (HorizontalGaugeContainer) HorizontalGaugeContainer->SetVisibility(BarVisibility);
 }
 
 bool UTerArmorInfoWidget::SetCompactLayout(bool bCompact)
@@ -86,7 +124,7 @@ bool UTerArmorInfoWidget::SetCompactLayout(bool bCompact)
     UTextBlock* NextName = bCompact ? HorizontalArmorName.Get() : VerticalArmorName.Get();
     UDynamicEntryBox* NextEntries = bCompact
         ? HorizontalShieldEntries.Get() : VerticalShieldEntries.Get();
-    if (!InfoPanel || !NextPanel || !NextName || !NextEntries) return false;
+    if (!InfoPanel || !NextPanel || !NextName) return false;
     RestoreSignalLossColor();
     const FWidgetTransform Transform = InfoPanel->GetRenderTransform();
     const ESlateVisibility PanelVisibility = InfoPanel->GetVisibility();
@@ -142,6 +180,7 @@ bool UTerArmorInfoWidget::UpdateSignalLoss(float DeltaTime)
             RestoreSignalLossColor();
             SignalLossElapsed = -1.0f;
             bSignalLossCollapsed = false;
+            SetRenderOpacity(1.0f);
             SetVisibility(ESlateVisibility::SelfHitTestInvisible);
             if (HUDRoot) HUDRoot->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
             SetInfoText(ArmorName, ViewModel ? ViewModel->DisplayName : FText::GetEmpty(), 0);
@@ -180,7 +219,6 @@ bool UTerArmorInfoWidget::UpdateSignalLoss(float DeltaTime)
     InfoRevealPhase = EInfoRevealPhase::Complete;
     InfoPanel->SetVisibility(ESlateVisibility::HitTestInvisible);
     InfoPanel->SetRenderOpacity(1.0f);
-    SetRenderOpacity(1.0f);
     SetVisibility(ESlateVisibility::SelfHitTestInvisible);
     TextRevealElapsed = SignalLossElapsed;
     bTextRevealStarted = true;
@@ -188,10 +226,12 @@ bool UTerArmorInfoWidget::UpdateSignalLoss(float DeltaTime)
     const float RevealEnd = FMath::Max(GetTextRevealDuration() + FMath::Max(0.0f,
         TextCompleteBlinkDuration), FMath::Max(0.0f, TextAppearBlinkDuration)
         + (TextAppearBlinkDuration > 0.0f ? FMath::Max(0.0f, TextAppearGlyphDelay) : 0.0f));
-    if (SignalLossElapsed >= RevealEnd + FMath::Max(0.0f, SignalLossHoldDuration))
-    {
-        CollapseSignalLoss();
-    }
+    const float FadeElapsed = SignalLossElapsed - RevealEnd - FMath::Max(0.0f, SignalLossHoldDuration);
+    const float Progress = FadeElapsed < 0.0f ? 0.0f : SignalLossFadeDuration > 0.0f
+        ? FMath::Clamp(FadeElapsed / SignalLossFadeDuration, 0.0f, 1.0f) : 1.0f;
+    const float Opacity = 1.0f - Progress;
+    if (GetRenderOpacity() != Opacity) SetRenderOpacity(Opacity);
+    if (Progress >= 1.0f) CollapseSignalLoss();
     return true;
 }
 
@@ -254,6 +294,8 @@ void UTerArmorInfoWidget::SetArmorViewModel(UTerArmorInfoViewModel* NewViewModel
             UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::CurrentArmor, Changed);
         ViewModel->AddFieldValueChangedDelegate(
             UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::ArmorPerCell, Changed);
+        ViewModel->AddFieldValueChangedDelegate(
+            UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::MaxArmor, Changed);
         bViewModelDelegatesBound = true;
     }
     HandleModelChanged(ViewModel, {});
@@ -263,12 +305,26 @@ void UTerArmorInfoWidget::HandleModelChanged(UObject* Object, UE::FieldNotificat
 {
     if (ViewModel && Object == ViewModel)
     {
+        if (ArmorInfo && (!Field.IsValid()
+            || Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::CurrentArmor
+            || Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::MaxArmor))
+        {
+            // MVVM 변경 알림에서만 원문을 갱신하고 표시·복호화는 기존 공통 텍스트 경로에 맡긴다.
+            SetInfoText(ArmorInfo, FText::Format(NSLOCTEXT("TerTargetInfo", "ArmorValue", "{0} / {1}"),
+                FText::AsNumber(ViewModel->CurrentArmor), FText::AsNumber(ViewModel->MaxArmor)), 1);
+        }
+        if (!Field.IsValid()
+            || Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::MaxArmor)
+        {
+            ApplyArmorGaugeMaximum(ViewModel->MaxArmor);
+        }
         if (Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::CurrentArmor)
         {
             StartGaugeTransition();
             return;
         }
-        if (Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::ArmorPerCell)
+        if (Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::ArmorPerCell
+            || Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::MaxArmor)
         {
             RefreshGaugeFill();
             return;
@@ -299,9 +355,15 @@ void UTerArmorInfoWidget::RebuildGaugeWidgets()
 {
     ClearShieldBindings();
     GaugeVisuals.Reset();
-    if (!ShieldEntries || !ViewModel) return;
-    ShieldEntries->Reset();
+    if (ShieldEntries) ShieldEntries->Reset();
+    if (!ViewModel) return;
     if (GaugeTransitionElapsed < 0.0f) DisplayedArmor = ViewModel->CurrentArmor;
+    if (GaugeDisplay == ETerArmorGaugeDisplay::ProgressBar)
+    {
+        RefreshGaugeFill();
+        return;
+    }
+    if (!ShieldEntries) return;
     GaugeVisuals.Reserve(ViewModel->GaugeCellCount);
     for (int32 Index = 0; Index < ViewModel->GaugeCellCount; ++Index)
     {
@@ -314,6 +376,15 @@ void UTerArmorInfoWidget::RebuildGaugeWidgets()
 int32 UTerArmorInfoWidget::RefreshGaugeFill()
 {
     if (!ViewModel) return 0;
+    if (GaugeDisplay == ETerArmorGaugeDisplay::ProgressBar)
+    {
+        UProgressBar* Bar = bHorizontalLayoutActive ? HorizontalProgressBar : VerticalProgressBar;
+        const float Ratio = ViewModel->MaxArmor > 0.0f
+            ? FMath::Clamp(DisplayedArmor / ViewModel->MaxArmor, 0.0f, 1.0f) : 0.0f;
+        if (!Bar || Bar->GetPercent() == Ratio) return 0;
+        Bar->SetPercent(Ratio);
+        return 1;
+    }
     int32 Updates = 0;
     for (int32 Index = 0; Index < GaugeVisuals.Num(); ++Index)
     {

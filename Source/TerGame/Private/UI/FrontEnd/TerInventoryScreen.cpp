@@ -3,6 +3,7 @@
 #include "Camera/Mode/TerCameraMode.h"
 #include "InputCoreTypes.h"
 #include "GameFramework/PlayerController.h"
+#include "UI/FrontEnd/TerInventoryPlayerWidget.h"
 
 UTerInventoryScreen::UTerInventoryScreen(const FObjectInitializer& ObjectInitializer)
     : Super(ObjectInitializer)
@@ -26,6 +27,11 @@ void UTerInventoryScreen::NativeOnActivated()
     }
     // BP의 OnActivated 초기화부터 전신/소켓 프로필을 변경할 수 있게 요청을 먼저 만든다.
     Super::NativeOnActivated();
+    if (PlayerPanel)
+    {
+        PlayerPanel->InitializeModulePhases();
+        PlayerPanel->ReplayModuleLinks();
+    }
 }
 
 void UTerInventoryScreen::NativeOnDeactivated()
@@ -63,7 +69,14 @@ UWidget* UTerInventoryScreen::NativeGetDesiredFocusTarget() const
 
 void UTerInventoryScreen::RequestInventoryBack_Implementation()
 {
-    DeactivateWidget();
+    if (PlayerPanel && PlayerPanel->CurrentModulePhase != ETerInventoryModulePhase::None)
+    {
+        PlayerPanel->SelectModulePhase(ETerInventoryModulePhase::None);
+    }
+    else
+    {
+        DeactivateWidget();
+    }
 }
 
 bool UTerInventoryScreen::NativeOnHandleBackAction()

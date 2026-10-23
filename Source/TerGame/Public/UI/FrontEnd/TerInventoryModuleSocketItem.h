@@ -68,7 +68,13 @@ public:
     UFUNCTION(BlueprintPure, Category="Socket|Animation")
     float GetSocketCloseEndTime() const;
 
+    // --- 선택 표시가 따라갈 BP 모듈 칸. 크기와 배치는 Designer 값 그대로 읽는다.
+    UWidget* GetSelectionAnchor() const;
+
 protected:
+    UPROPERTY(meta=(BindWidgetOptional))
+    TObjectPtr<UWidget> MainSocketSize;
+
     // --- 소켓 순서별 연출 시작 간격(초). SocketIndex × 값만큼 늦게 시작하며 0이면 동시에 재생한다.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Socket|Animation", meta=(ClampMin="0", Units="s"))
     float StaggerInterval = 0.05f;
