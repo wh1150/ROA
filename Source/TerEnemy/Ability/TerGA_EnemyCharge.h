@@ -1,0 +1,63 @@
+﻿#pragma once
+
+#include "CoreMinimal.h"
+#include "AbilitySystem/TerGameplayAbility.h"
+#include "TerGA_EnemyCharge.generated.h"
+
+class ATerCharacter;
+class UTerDamageReceiverComponent;
+struct FTerDamageResolution;
+struct FTerCombatHitData;
+struct FTerGameplayEffectContext;
+class ATerWalkerCharacter;
+
+UCLASS()
+class TERENEMY_API UTerGA_EnemyCharge : public UTerGameplayAbility {
+	GENERATED_BODY()
+
+public:
+	UTerGA_EnemyCharge();
+	void SetAttackDamage(float InDamage, float InPoiseDamage);
+	void StartChargeLoop();
+	
+protected:
+	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
+	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
+	
+private:
+	UFUNCTION()
+	void HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded, FGameplayTag ReactionStageOverride);
+
+	UFUNCTION()
+	void OnMontageCompleted();
+
+	UFUNCTION()
+	void OnMontageCancelled();
+
+	void FinishAttack(bool bWasCancelled);
+	void BeginChargeFinisher();
+	void HandlePlayerCombatResolved(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& HitData, const FTerDamageResolution& Resolution);
+	void ApplyRepeatChargeDamage();
+	
+	TWeakObjectPtr<ATerWalkerCharacter> ActiveEnemy;
+	TWeakObjectPtr<ATerCharacter> RepeatTarget;
+	TWeakObjectPtr<UTerDamageReceiverComponent> BoundDamageReceiver;
+	TWeakObjectPtr<UAnimInstance> ChargeAnimInstance;
+	TEnumAsByte<ERootMotionMode::Type> PreviousChargeRootMotionMode = ERootMotionMode::RootMotionFromMontagesOnly;
+	FDelegateHandle CombatResolvedHandle;
+	FTimerHandle RepeatDamageTimerHandle;
+	FHitResult InitialChargeHit;
+	FGameplayTag RepeatReactionStage;
+	
+	bool bChargeHitConfirmed = false;
+	bool bRepeatDamageStarted = false;
+	bool bChargeFinisherStarted = false;
+	bool bRepeatStartedWithGuard = false;
+	
+	float Damage = 0.f;
+	float PoiseDamage = 0.f;
+	float ChargeSpeed = 900.f;
+	float ChargeAcceptanceRadius = 10.f;
+	
+	int32 RemainingRepeatHits = 0;
+};

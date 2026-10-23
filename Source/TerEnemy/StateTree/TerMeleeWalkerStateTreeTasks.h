@@ -163,7 +163,17 @@ struct TERENEMY_API FWalkerReturnHomeTask : public FStateTreeTaskCommonBase
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 };
 
-
+USTRUCT(meta=(DisplayName="Spear Walker Charge Attack"))
+struct TERENEMY_API FSpearWalkerChargeAttackTask : public FStateTreeTaskCommonBase
+{
+	GENERATED_BODY()
+	
+	FSpearWalkerChargeAttackTask();
+	
+	using FInstanceDataType = FTaskInstanceData;
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+};
 
 USTRUCT(meta=(DisplayName="Walker Turn To Init"))
 struct TERENEMY_API FWalkerTurnToInitTask : public FStateTreeTaskCommonBase

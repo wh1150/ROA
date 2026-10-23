@@ -10,7 +10,7 @@
 #include "AnimNotifyState_MotionWarping.h"
 #include "RootMotionModifier.h"
 #include "Ability/TerGA_EnemyAttack.h"
-
+#include "Ability/TerGA_EnemyCharge.h"
 #include "Components/CapsuleComponent.h"
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "AbilitySystem/TerAbilitySystemComponent.h"
@@ -378,7 +378,14 @@ bool ATerWalkerCharacter::StartSheathe()
 	return true;
 }
 
-
+bool ATerWalkerCharacter::StartCharge()
+{
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!IsValid(AnimInstance) || !IsValid(MontageData) || !IsValid(MontageData->ChargeMontage)) return false;
+	ReservedAttackMontage = MontageData->ChargeMontage;
+	
+	return AbilitySystemComponent->TryActivateAbilityByClass(UTerGA_EnemyCharge::StaticClass(), false);
+}
 
 bool ATerWalkerCharacter::IsStrongAttackActive() const
 {
@@ -561,8 +568,18 @@ void ATerWalkerCharacter::InitAbilitySystemComponent()
 		}
 	}
 	
+	// UTerGA_EnemyCharge 에 공격력 세팅
+	AttackHandle = AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(UTerGA_EnemyCharge::StaticClass(), 1, INDEX_NONE, this));
+	AttackSpec = AbilitySystemComponent->FindAbilitySpecFromHandle(AttackHandle);
+	UTerGA_EnemyCharge* EnemyChargeGA = AttackSpec ? Cast<UTerGA_EnemyCharge>(AttackSpec->GetPrimaryInstance()) : nullptr;
+	if (EnemyChargeGA && !BalanceRow.IsNull())
+	{
+		if (const FTerEnemyStatusTableRow* Values = BalanceRow.GetRow<FTerEnemyStatusTableRow>(TEXT("EnemyStatus")))
+		{
+			EnemyChargeGA->SetAttackDamage(Values->StrongDamage, Values->StrongPoiseDamage);
+		}
+	}
 }
-
 
 void ATerWalkerCharacter::OnDrawMontageBlendedIn(UAnimMontage* Montage)
 {

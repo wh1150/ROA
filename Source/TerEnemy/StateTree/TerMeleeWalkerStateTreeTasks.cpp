@@ -243,9 +243,25 @@ EStateTreeRunStatus FWalkerReturnHomeTask::EnterState(FStateTreeExecutionContext
 	return EStateTreeRunStatus::Running;
 }
 
+FSpearWalkerChargeAttackTask::FSpearWalkerChargeAttackTask()
+{
+	bShouldCallTick = false;
+	bShouldCallTickOnlyOnEvents = false;
+}
 
+EStateTreeRunStatus FSpearWalkerChargeAttackTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
+	if (!IsValid(Data.AIController)) return EStateTreeRunStatus::Failed;
+	
+	Data.Enemy = Cast<ATerWalkerCharacter>(Data.AIController->ControlledEnemy);
+	if (!IsValid(Data.Enemy)) return EStateTreeRunStatus::Failed;
+	Data.AIController->CancelCombatMovement();
+	if (!Data.Enemy->StartCharge()) return EStateTreeRunStatus::Failed;
 
-
+	return EStateTreeRunStatus::Running;
+}
 
 EStateTreeRunStatus FWalkerTurnToInitTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {

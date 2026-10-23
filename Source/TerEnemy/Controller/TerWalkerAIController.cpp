@@ -323,6 +323,13 @@ void ATerWalkerAIController::OnMoveCompleted(FAIRequestID RequestID, const FPath
 		return;
 	}
 	
+	// Charge 이동 종료 시 Delegate 활성
+	if (ChargeRequestID.IsValid() && RequestID == ChargeRequestID)
+	{
+		ChargeRequestID = FAIRequestID::InvalidRequest;
+		OnChargeMoveFinished.ExecuteIfBound();
+		return;
+	}
 	
 	if (!IsValid(TargetPlayer)) return;
 
@@ -431,7 +438,7 @@ void ATerWalkerAIController::CancelCombatMovement()
 	StrafeRequestID = FAIRequestID::InvalidRequest;
 	ChaseRequestID = FAIRequestID::InvalidRequest;
 	ReturnHomeRequestID = FAIRequestID::InvalidRequest;;
-
+	ChargeRequestID = FAIRequestID::InvalidRequest;
 	
 	StopMovement();
 	
@@ -476,6 +483,22 @@ bool ATerWalkerAIController::ReturnHome()
 	return true;
 }
 
+EPathFollowingRequestResult::Type ATerWalkerAIController::StartChargeMovement(float AcceptanceRadius)
+{
+	if (!IsValid(TargetPlayer)) return EPathFollowingRequestResult::Failed;
 
+	ControlledEnemy->GetCharacterMovement()->bUseControllerDesiredRotation = true;
+	ControlledEnemy->GetCharacterMovement()->bOrientRotationToMovement = false;
 
+	const EPathFollowingRequestResult::Type Result = MoveToActor(TargetPlayer, AcceptanceRadius);
+	ChargeRequestID = Result == EPathFollowingRequestResult::RequestSuccessful ? GetCurrentMoveRequestID() : FAIRequestID::InvalidRequest;
+	return Result;
+}
 
+void ATerWalkerAIController::StopChargeMovement()
+{
+	ChargeRequestID = FAIRequestID::InvalidRequest;
+	StopMovement();
+
+	ControlledEnemy->GetCharacterMovement()->StopMovementImmediately();
+}

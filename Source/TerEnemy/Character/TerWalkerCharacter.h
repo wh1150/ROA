@@ -49,7 +49,7 @@ public:
 	bool StartTurn(const float TargetYaw);
 	bool StartDodge();
 	bool StartSheathe();
-
+	bool StartCharge();
 	bool IsStrongAttackActive() const;
 	bool UpdateTurnToYaw(float DeltaTime);
 	void DropWeapon();

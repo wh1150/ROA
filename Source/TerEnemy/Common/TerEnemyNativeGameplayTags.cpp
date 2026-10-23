@@ -29,4 +29,7 @@ namespace TerEnemyNativeGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Enemy_ReturnHomeRequested, "Ter.Enemy.ReturnHomeRequested");
 	UE_DEFINE_GAMEPLAY_TAG(Enemy_ReturnHomeFinished, "Ter.Enemy.ReturnHomeFinished");
 	UE_DEFINE_GAMEPLAY_TAG(Enemy_ReturnHomeFailed, "Ter.Enemy.ReturnHomeFailed");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_ChargeRequested, "Ter.Enemy.ChargeRequested");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_ChargeFinished, "Ter.Enemy.ChargeFinished");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_ChargeFailed, "Ter.Enemy.ChargeFailed");
 }

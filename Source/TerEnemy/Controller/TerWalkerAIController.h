@@ -43,9 +43,12 @@ public:
 	bool DecideAndRequestApproachOrStrafe();
 	void CancelCombatMovement();
 	bool ReturnHome();
+	EPathFollowingRequestResult::Type StartChargeMovement(float AcceptanceRadius);
+	void StopChargeMovement();
 	
 	virtual void OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result) override;
 	
+	FSimpleDelegate OnChargeMoveFinished;
 	
 protected:
 	UPROPERTY(VisibleAnywhere)
@@ -73,6 +76,7 @@ private:
 	FAIRequestID StrafeRequestID = FAIRequestID::InvalidRequest;
 	FAIRequestID ChaseRequestID = FAIRequestID::InvalidRequest;
 	FAIRequestID ReturnHomeRequestID = FAIRequestID::InvalidRequest;
+	FAIRequestID ChargeRequestID = FAIRequestID::InvalidRequest;
 	
 	float CurrentMinAttackStartDistance = 0.f;
 	FVector CurrentStrafeGoal = FVector::ZeroVector;
