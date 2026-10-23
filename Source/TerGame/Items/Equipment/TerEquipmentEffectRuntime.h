@@ -37,6 +37,11 @@ public:
 	void RemoveEquipmentEffects();
 	int32 CountContributedStacks(UAbilitySystemComponent* Target, FActiveGameplayEffectHandle Handle) const;
 	bool IsActive() const { return AppliedAbilitySystem.IsValid(); }
+	void GetSourceKeys(FName& OutItemRowName, FGameplayTag& OutSetTag) const
+	{
+		OutItemRowName = Source.ItemRowName;
+		OutSetTag = Source.SetTag;
+	}
 
 private:
 	void StopEventSubscriptions();
@@ -44,10 +49,13 @@ private:
 	int32 CountOwnedEventStacks(UAbilitySystemComponent* Target, FActiveGameplayEffectHandle Handle) const;
 	UPROPERTY()
 	FTerEquipmentEffectSource Source;
+	
 	UPROPERTY()
 	TObjectPtr<UObject> SourceObject;
+	
 	UPROPERTY()
 	TObjectPtr<UTerEquipmentManagerComponent> Manager;
+	
 	FGameplayTagContainer EventFilter;
 	FDelegateHandle EventDelegate;
 	TArray<FTerEquipmentEventRuntime> EventRuntime;

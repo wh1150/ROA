@@ -224,6 +224,7 @@ bool FTerEquipmentEffectSource::ValidateLoadedEffects(FString& OutError) const
 			OutError = TEXT("Equipment passive class is missing, abstract or not loaded by the Equipped bundle.");
 			return false;
 		}
+		if (!Ability.Get()->GetDefaultObject<UTerGameplayAbility_EquipmentPassive>()->ValidateEquipmentData(ItemRowName, SetTag, OutError)) return false;
 	}
 	return true;
 }
@@ -345,6 +346,21 @@ EDataValidationResult FTerEquipmentEffectSource::ValidateData(FDataValidationCon
 			Context.AddError(FText::FromString(TEXT("Equipment passive ability class must be set.")));
 			Result = EDataValidationResult::Invalid;
 		}
+		else
+		{
+			// Authoring only: resolve soft classes to validate their selected script rows.
+			UClass* Class = Ability.LoadSynchronous();
+			if (!Class || Class->HasAnyClassFlags(CLASS_Abstract) ||
+				!Class->GetDefaultObject<UTerGameplayAbility_EquipmentPassive>()->ValidateEquipmentData(ItemRowName, SetTag, Error))
+			{
+				Context.AddError(FText::FromString(Error.IsEmpty() ? TEXT("Invalid equipment passive class.") : Error));
+				Result = EDataValidationResult::Invalid;
+			}
+			else if (Class->GetDefaultObject<UTerGameplayAbility_EquipmentPassive>()->IsDataValid(Context) == EDataValidationResult::Invalid)
+			{
+				Result = EDataValidationResult::Invalid;
+			}
+		}
 	}
 	return Result;
 }
@@ -352,6 +368,10 @@ EDataValidationResult FTerEquipmentEffectSource::ValidateData(FDataValidationCon
 
 void FTerEquipmentEffectSource::GetInfoRows(TArray<FTerItemInfoRow>& OutRows) const
 {
+	for (const auto& Ability : PassiveAbilities)
+	{
+		if (UClass* Class = Ability.Get()) Class->GetDefaultObject<UTerGameplayAbility_EquipmentPassive>()->GetEquipmentInfoRows(ItemRowName, SetTag, OutRows);
+	}
 	FString Error;
 	for (const FTerEquipmentEffectEntry& Entry : Effects)
 	{

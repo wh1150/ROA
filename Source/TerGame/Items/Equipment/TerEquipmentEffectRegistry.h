@@ -26,7 +26,7 @@ struct TERGAME_API FTerEquipmentEffectRegistration
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect")
 	TSubclassOf<UGameplayEffect> EffectClass;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect", meta=(Categories="Ter.Item.Data.Equipment"))
 	FGameplayTag SetByCallerTag;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect|Display")
@@ -46,11 +46,11 @@ class TERGAME_API UTerEquipmentEffectRegistry : public UDataAsset
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effects", meta=(ForceInlineRow))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effects", meta=(ForceInlineRow, Categories="Ter.Item.Effect"))
 	TMap<FGameplayTag, FTerEquipmentEffectRegistration> Effects;
 
 	/** Exact authored event tag (including parent subscription tags) to localized name. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effects", meta=(ForceInlineRow))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effects", meta=(ForceInlineRow, Categories="Ter.Player.Event"))
 	TMap<FGameplayTag, FText> EventDisplayNames;
 
 	const FTerEquipmentEffectRegistration* ResolveEffect(FGameplayTag EffectTag, FString& OutError) const;
