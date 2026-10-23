@@ -15,6 +15,7 @@
 #include "AbilitySystemBlueprintLibrary.h"
 #include "Abilities/GameplayAbilityTargetTypes.h"
 #include "Player/Event/TerPlayerEventLibrary.h"
+#include "Player/Event/TerPlayerBurstEvents.h"
 #include "Player/Event/TerPlayerEventTags.h"
 
 UTerDamageReceiverComponent::UTerDamageReceiverComponent()
@@ -190,6 +191,17 @@ void UTerDamageReceiverComponent::NotifyCombatResolved(
 	Event.InstigatorTags.AddTag(CombatHitData.AttackType == ETerAttackType::Burst ? TerPlayerEventTags::AttackType_Burst.GetTag() :
 		CombatHitData.AttackType == ETerAttackType::Strong ? TerPlayerEventTags::AttackType_Strong.GetTag() : TerPlayerEventTags::AttackType_Weak.GetTag());
 	Event.EventMagnitude = Resolution.HealthDamage;
+	Event.OptionalObject = EffectContext.GetSourceObject();
+	const int32 BurstNumber = CombatHitData.AttackType == ETerAttackType::Burst ? TerPlayerBurstEvents::GetNumber(AttackTag) : 0;
+	FGameplayEventData BurstEvent;
+	if (bSendPlayerGameplayEvents && BurstNumber > 0 && Resolution.DefenseResult != ETerDamageDefenseResult::Dodged)
+	{
+		BurstEvent = Event;
+		BurstEvent.EventMagnitude = BurstNumber;
+		auto* Details = new FTerPlayerBurstEventData();
+		Details->HealthDamage = Resolution.HealthDamage;
+		BurstEvent.TargetData.Add(Details);
+	}
 	OnCombatResolved.Broadcast(EffectContext, CombatHitData, Resolution);
 	if (UTerCombatComponent* Combat = CombatComponent.Get())
 	{
@@ -203,6 +215,14 @@ void UTerDamageReceiverComponent::NotifyCombatResolved(
 			UTerPlayerEventLibrary::SendPlayerGameplayEvent(SourceOwner, TerPlayerEventTags::Attack_Hit, Event);
 			if (Resolution.bKilled && Resolution.HealthDamage > 0.0f)
 				UTerPlayerEventLibrary::SendPlayerGameplayEvent(SourceOwner, TerPlayerEventTags::Kill, Event);
+			if (BurstNumber > 0)
+			{
+				UTerPlayerEventLibrary::SendPlayerGameplayEvent(SourceOwner,
+					TerPlayerBurstEvents::GetNumberedTag(TerPlayerEventTags::Burst_Hit, BurstNumber), BurstEvent);
+				if (Resolution.bKilled && Resolution.HealthDamage > 0.0f)
+					UTerPlayerEventLibrary::SendPlayerGameplayEvent(SourceOwner,
+						TerPlayerBurstEvents::GetNumberedTag(TerPlayerEventTags::Burst_Kill, BurstNumber), BurstEvent);
+			}
 		}
 		AActor* TargetOwner = TargetASC ? TargetASC->GetOwnerActor() : nullptr;
 		if (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f)

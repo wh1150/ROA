@@ -1,0 +1,69 @@
+#include "TerGameplayAbility_Attack.h"
+
+#include "AbilitySystemComponent.h"
+#include "Items/TerItemInstance.h"
+#include "Player/Combat/Data/TerAttackMotionData.h"
+#include "Player/Component/TerEquipmentManagerComponent.h"
+#include "Player/Event/TerPlayerBurstEvents.h"
+#include "Player/Event/TerPlayerEventLibrary.h"
+#include "Player/Event/TerPlayerEventTags.h"
+#include "Player/TerPlayerState.h"
+
+FGameplayEventData UTerGameplayAbility_Attack::MakeAttackEventData() const
+{
+	FGameplayEventData Event;
+	Event.Instigator = GetAvatarActorFromActorInfo();
+	if (const UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo()) ASC->GetOwnedGameplayTags(Event.InstigatorTags);
+	if (ActiveAttackTag.IsValid()) Event.InstigatorTags.AddTag(ActiveAttackTag);
+	const UTerAttackMotionData* Data = ActiveAttackData.Get();
+	Event.InstigatorTags.AddTag(Data && Data->AttackType == ETerAttackType::Burst ? TerPlayerEventTags::AttackType_Burst.GetTag() :
+		Data && Data->AttackType == ETerAttackType::Strong ? TerPlayerEventTags::AttackType_Strong.GetTag() : TerPlayerEventTags::AttackType_Weak.GetTag());
+	Event.OptionalObject = GetAttackWeapon();
+	Event.EventMagnitude = TerPlayerBurstEvents::GetNumber(ActiveAttackTag);
+	return Event;
+}
+
+void UTerGameplayAbility_Attack::NotifyAttackStarted()
+{
+	const FGameplayEventData Event = MakeAttackEventData();
+	const int32 Number = static_cast<int32>(Event.EventMagnitude);
+	const bool bSendBurst = Number > 0 && !bBurstUseEventSent;
+	if (bSendBurst) bBurstUseEventSent = true;
+	const int32 FollowUpStage = NextFollowUpIndex;
+	const bool bSendFollowUp = Number > 0 && FollowUpStage > LastFollowUpEventStage;
+	if (bSendFollowUp) LastFollowUpEventStage = FollowUpStage;
+	if (Number > 0) bBurstExecutionStarted = true;
+	AActor* Owner = GetOwningActorFromActorInfo();
+	UTerPlayerEventLibrary::SendPlayerGameplayEvent(Owner, TerPlayerEventTags::Attack_Started, Event);
+	if (bSendBurst)
+	{
+		UTerPlayerEventLibrary::SendPlayerGameplayEvent(Owner,
+			TerPlayerBurstEvents::GetNumberedTag(TerPlayerEventTags::Burst_Used, Number), Event);
+	}
+	if (bSendFollowUp)
+	{
+		FGameplayEventData FollowUpEvent = Event;
+		auto* Details = new FTerPlayerBurstEventData();
+		Details->FollowUpStage = FollowUpStage;
+		FollowUpEvent.TargetData.Add(Details);
+		UTerPlayerEventLibrary::SendPlayerGameplayEvent(Owner,
+			TerPlayerBurstEvents::GetNumberedTag(TerPlayerEventTags::Burst_FollowUp_Started, Number), FollowUpEvent);
+	}
+}
+
+void UTerGameplayAbility_Attack::NotifyBurstCharge(const FGameplayTag EventTag)
+{
+	const FGameplayEventData Event = MakeAttackEventData();
+	UTerPlayerEventLibrary::SendPlayerGameplayEvent(GetOwningActorFromActorInfo(),
+		TerPlayerBurstEvents::GetNumberedTag(EventTag, static_cast<int32>(Event.EventMagnitude)), Event);
+}
+
+const UTerItemInstance* UTerGameplayAbility_Attack::GetAttackWeapon() const
+{
+	const ATerPlayerState* Player = Cast<ATerPlayerState>(GetOwningActorFromActorInfo());
+	if (const UTerEquipmentManagerComponent* Equipment = Player ? Player->GetEquipmentManagerComponent() : nullptr)
+	{
+		return Equipment->GetEquippedItem(ActiveEquipmentSlot);
+	}
+	return nullptr;
+}

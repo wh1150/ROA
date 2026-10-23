@@ -10,6 +10,7 @@
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerGameplayAbility_Attack.generated.h"
 
+class UTerItemInstance;
 class UTerComboComponent;
 class UTerAttackTraceComponent;
 class UTerAttackMotionData;
@@ -59,9 +60,14 @@ protected:
 	ETerAttackInput AttackInput = ETerAttackInput::Weak;
 
 private:
+	const UTerItemInstance* GetAttackWeapon() const;
 	FGameplayEventData MakeAttackEventData() const;
 	void NotifyAttackStarted();
 	bool bBurstUseEventSent = false;
+	bool bBurstExecutionStarted = false;
+	bool bBurstEndEventSent = false;
+	int32 LastFollowUpEventStage = 0;
+	void NotifyBurstCharge(FGameplayTag EventTag);
 	void SetActiveAttack(const FGameplayTag& AttackTag, const UTerAttackMotionData* AttackData);
 
 	UFUNCTION()
