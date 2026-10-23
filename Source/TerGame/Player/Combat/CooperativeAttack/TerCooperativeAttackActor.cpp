@@ -56,6 +56,7 @@ ATerCooperativeAttackActor::ATerCooperativeAttackActor()
 	IdleFloatingSettings.Amplitude = 5.0f;
 	IdleFloatingSettings.FrequencyHz = 0.32f;
 	WallObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_WorldStatic));
+	GroundObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_WorldStatic));
 }
 
 void ATerCooperativeAttackActor::BeginPlay()
@@ -191,7 +192,22 @@ FTransform ATerCooperativeAttackActor::GetPlayerFrame() const
 FTransform ATerCooperativeAttackActor::GetAttackOrigin(const UTerCooperativeAttackPattern& Pattern) const
 {
 	const FTransform Frame = GetPlayerFrame();
-	return FTransform(Frame.GetRotation(), Frame.TransformPosition(Pattern.OriginOffset));
+	FVector Location = Frame.TransformPosition(Pattern.OriginOffset);
+	if (Pattern.bAlignToGround && !GroundObjectTypes.IsEmpty())
+	{
+		// Trace under the attack origin (the strike area) rather than the player, so steps and slopes ahead count.
+		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerCooperativeAttackGround), false, GetOwner());
+		QueryParams.AddIgnoredActor(this);
+		FHitResult Hit;
+		const FVector Start = Location + FVector(0.0, 0.0, GroundTraceUp);
+		const FVector End = Location + FVector(0.0, 0.0, Pattern.GroundHeight - GroundTraceDown);
+		if (GetWorld()->LineTraceSingleByObjectType(Hit, Start, End, FCollisionObjectQueryParams(GroundObjectTypes), QueryParams) &&
+			!Hit.bStartPenetrating)
+		{
+			Location.Z = Hit.ImpactPoint.Z - Pattern.GroundHeight;
+		}
+	}
+	return FTransform(Frame.GetRotation(), Location);
 }
 
 FTransform ATerCooperativeAttackActor::GetPreparationOrigin() const

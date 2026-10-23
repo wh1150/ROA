@@ -3,6 +3,8 @@
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 
 ATerCooperativeBitActor::ATerCooperativeBitActor()
 {
@@ -26,6 +28,12 @@ void ATerCooperativeBitActor::BeginPlay()
 	BaseMeshScale = Mesh->GetRelativeScale3D();
 }
 
+void ATerCooperativeBitActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	ReleaseActiveTrail();
+	Super::EndPlay(EndPlayReason);
+}
+
 void ATerCooperativeBitActor::InitializeBit(int32 InBitIndex)
 {
 	BitIndex = InBitIndex;
@@ -45,16 +53,24 @@ void ATerCooperativeBitActor::SetTrailActive(bool bActive)
 		return;
 	}
 	bTrailActive = bActive;
-	if (Trail->GetAsset())
+	ReleaseActiveTrail();
+	if (bActive && Trail->GetAsset())
 	{
-		if (bActive)
-		{
-			Trail->Activate(true);
-		}
-		else
-		{
-			Trail->Deactivate();
-		}
+		// A fresh copy per trail window, so the previous tail can keep fading while a new one starts.
+		ActiveTrail = UNiagaraFunctionLibrary::SpawnSystemAttached(Trail->GetAsset(), Trail->GetAttachParent(),
+			Trail->GetAttachSocketName(), Trail->GetRelativeLocation(), Trail->GetRelativeRotation(), Trail->GetRelativeScale3D(),
+			EAttachLocation::KeepRelativeOffset, false, ENCPoolMethod::AutoRelease, true, false);
 	}
 	OnTrailChanged(bActive);
+}
+
+void ATerCooperativeBitActor::ReleaseActiveTrail()
+{
+	if (UNiagaraComponent* Released = ActiveTrail.Get())
+	{
+		ActiveTrail = nullptr;
+		// Left in the world, it stops emitting and goes back to the pool once its tail has faded.
+		Released->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+		Released->Deactivate();
+	}
 }

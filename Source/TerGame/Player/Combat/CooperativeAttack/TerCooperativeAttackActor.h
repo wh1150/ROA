@@ -152,6 +152,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Wall", meta=(EditCondition="bAvoidWalls"))
 	TArray<TEnumAsByte<EObjectTypeQuery>> WallObjectTypes;
 
+	/** 바닥 맞춤 패턴(Align To Ground)이 바닥으로 볼 오브젝트 타입입니다. 기본은 WorldStatic만 봐서 적 위에 올라서지 않습니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Ground")
+	TArray<TEnumAsByte<EObjectTypeQuery>> GroundObjectTypes;
+
+	/** 바닥 검사를 공격 기준점보다 얼마나 위에서 시작할지입니다. 기준점보다 높은 계단·경사를 찾을 수 있는 범위입니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Ground", meta=(ClampMin="0.0", Units="cm"))
+	float GroundTraceUp = 100.0f;
+
+	/** 바닥 검사를 애니메이션 바닥 높이보다 얼마나 더 아래까지 할지입니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Ground", meta=(ClampMin="0.0", Units="cm"))
+	float GroundTraceDown = 200.0f;
+
 	/** 합체 대기 자세 회피에 쓰는 구 반지름입니다. 막대를 감쌀 정도로 둡니다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack|Idle", meta=(ClampMin="1.0", Units="cm"))
 	float IdleAvoidanceRadius = 65.0f;
