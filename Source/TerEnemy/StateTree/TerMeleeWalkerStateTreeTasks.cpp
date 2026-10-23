@@ -219,22 +219,12 @@ EStateTreeRunStatus FSwordWalkerSheatheTask::Tick(FStateTreeExecutionContext& Co
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
 	if (!IsValid(Data.Enemy)) return EStateTreeRunStatus::Failed;
 	
-	if (!Data.Enemy->bTurnMontageEnded)
+	if (Data.Enemy->bTurnMontageInterrupted)
 	{
-		return EStateTreeRunStatus::Running;
-	}
-	
-	const float YawError = FMath::Abs(FMath::FindDeltaAngleDegrees(Data.Enemy->GetActorRotation().Yaw, Data.Enemy->HomeRotation.Yaw));
-	const bool bRotationFinished = YawError <= 1.f;
-	if (!bRotationFinished)
-	{
-		const FRotator CurrentRotation = Data.Enemy->GetActorRotation();
-		const FRotator TargetRotation = FMath::RInterpConstantTo(CurrentRotation, Data.Enemy->HomeRotation, DeltaTime, 90.f);
-		const FRotator NewRotation(0.f, TargetRotation.Yaw, 0.f);
-		Data.Enemy->SetActorRotation(NewRotation);
+		return EStateTreeRunStatus::Failed;
 	}
 
-	return bRotationFinished && !Data.Enemy->bDrawn ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
+	return Data.Enemy->UpdateTurnToYaw(DeltaTime) && !Data.Enemy->bDrawn ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
 }
 
 FWalkerReturnHomeTask::FWalkerReturnHomeTask()
@@ -257,7 +247,30 @@ EStateTreeRunStatus FWalkerReturnHomeTask::EnterState(FStateTreeExecutionContext
 
 
 
+EStateTreeRunStatus FWalkerTurnToInitTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
+	if (!IsValid(Data.AIController)) return EStateTreeRunStatus::Failed;
+	
+	Data.Enemy = Cast<ATerWalkerCharacter>(Data.AIController->ControlledEnemy);
+	if (!IsValid(Data.Enemy)) return EStateTreeRunStatus::Failed;
+	
+	if (!Data.Enemy->StartTurn(Data.Enemy->HomeRotation.Yaw)) return EStateTreeRunStatus::Failed;
 
+	return EStateTreeRunStatus::Running;
+}
 
 // StartTurn 이후 초기 회전값으로 회전 보정
+EStateTreeRunStatus FWalkerTurnToInitTask::Tick(FStateTreeExecutionContext& Context, float DeltaTime) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	if (!IsValid(Data.Enemy)) return EStateTreeRunStatus::Failed;
+	
+	if (Data.Enemy->bTurnMontageInterrupted)
+	{
+		return EStateTreeRunStatus::Failed;
+	}
 
+	return Data.Enemy->UpdateTurnToYaw(DeltaTime) ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
+}

@@ -370,19 +370,19 @@ void ATerWalkerCharacter::DropWeapon()
 	
 	// 사망 시 무기를 놓아 떨어뜨리게 함
 	TInlineComponentArray<UStaticMeshComponent*> StaticMeshes(this);
-	for (UStaticMeshComponent* SwordMesh : StaticMeshes)
+	for (UStaticMeshComponent* WeaponMesh : StaticMeshes)
 	{
-		if (SwordMesh->GetFName() != FName(TEXT("SM_Sword"))) continue;
+		if (!WeaponMesh->IsAttachedTo(GetMesh())) continue;
 
-		SwordMesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
-		SwordMesh->SetCollisionObjectType(ECC_PhysicsBody);
-		SwordMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
-		SwordMesh->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
-		SwordMesh->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
-		SwordMesh->SetCollisionResponseToChannel(TerObjectType::Obstacle, ECR_Block);
-		SwordMesh->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
-		SwordMesh->SetSimulatePhysics(true);
-		SwordMesh->WakeAllRigidBodies();
+		WeaponMesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+		WeaponMesh->SetCollisionObjectType(ECC_PhysicsBody);
+		WeaponMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+		WeaponMesh->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+		WeaponMesh->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
+		WeaponMesh->SetCollisionResponseToChannel(TerObjectType::Obstacle, ECR_Block);
+		WeaponMesh->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
+		WeaponMesh->SetSimulatePhysics(true);
+		WeaponMesh->WakeAllRigidBodies();
 	}
 }
 
@@ -538,7 +538,8 @@ void ATerWalkerCharacter::OnDrawMontageEnded(UAnimMontage* Montage, bool bInterr
 
 void ATerWalkerCharacter::OnTurnMontageEnded(UAnimMontage* Montage, bool bInterrupted)
 {
-	if (!bInterrupted) bTurnMontageEnded = true;
+	bTurnMontageEnded = true;
+	bTurnMontageInterrupted = bInterrupted;
 }
 
 void ATerWalkerCharacter::OnDodgeMontageEnded(UAnimMontage* Montage, bool bInterrupted)
@@ -566,4 +567,19 @@ void ATerWalkerCharacter::OnSheatheMontageEnded(UAnimMontage* Montage, bool bInt
 	
 	const FGameplayTag EventTag = bInterrupted ? TerEnemyNativeGameplayTags::Enemy_SheatheFailed : TerEnemyNativeGameplayTags::Enemy_SheatheFinished;
 	AIController->SendAIEvent(EventTag);
+}
+
+bool ATerWalkerCharacter::UpdateTurnToYaw(float DeltaTime)
+{
+	const float YawError = FMath::Abs(FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, HomeRotation.Yaw));
+	const bool bRotationFinished = YawError <= 1.f;
+	if (!bRotationFinished)
+	{
+		const FRotator CurrentRotation = GetActorRotation();
+		const FRotator TargetRotation = FMath::RInterpConstantTo(CurrentRotation, HomeRotation, DeltaTime, 90.f);
+		const FRotator NewRotation(0.f, TargetRotation.Yaw, 0.f);
+		SetActorRotation(NewRotation);
+	}
+
+	return bRotationFinished;
 }

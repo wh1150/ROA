@@ -51,6 +51,7 @@ public:
 	bool StartDodge();
 	bool StartSheathe();
 	bool IsStrongAttackActive() const;
+	bool UpdateTurnToYaw(float DeltaTime);
 	void DropWeapon();
 	void EnableDeathRagdoll();
 	
@@ -61,6 +62,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	bool bDrawn = false;
 	bool bTurnMontageEnded = false;
+	bool bTurnMontageInterrupted = false;
 	bool bPlayerDead = false;
 	
 	float DefaultWalkSpeed = 700.f;

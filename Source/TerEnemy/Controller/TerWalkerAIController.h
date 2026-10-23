@@ -1,4 +1,4 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
+// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
@@ -46,6 +46,7 @@ public:
 	
 	virtual void OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result) override;
 	
+	
 protected:
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UAIPerceptionComponent> AIPerception;
@@ -67,6 +68,7 @@ private:
 	FTimerHandle CheckApproachDistanceTimerHandle;
 	FTimerHandle CheckNeedChaseTimerHandle;
 	
+	FAIRequestID ApproachRequestID = FAIRequestID::InvalidRequest;
 	FAIRequestID BackStepRequestID = FAIRequestID::InvalidRequest;
 	FAIRequestID StrafeRequestID = FAIRequestID::InvalidRequest;
 	FAIRequestID ChaseRequestID = FAIRequestID::InvalidRequest;

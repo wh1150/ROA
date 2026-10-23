@@ -1,4 +1,4 @@
-﻿#include "TerWalkerAIController.h"
+#include "TerWalkerAIController.h"
 #include "Perception/AISenseConfig_Sight.h"
 #include "Perception/AIPerceptionComponent.h"
 #include "Components/StateTreeAIComponent.h"
@@ -87,6 +87,10 @@ bool ATerWalkerAIController::StartApproach()
 	{
 		SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ApproachFinished);
 		return true;
+	}
+	if (Result == EPathFollowingRequestResult::RequestSuccessful)
+	{
+		ApproachRequestID = GetCurrentMoveRequestID();
 	}
 	
 	GetWorld()->GetTimerManager().SetTimer(CheckApproachDistanceTimerHandle, this, &ATerWalkerAIController::CheckApproachDistance, 0.1f, true);
@@ -319,11 +323,13 @@ void ATerWalkerAIController::OnMoveCompleted(FAIRequestID RequestID, const FPath
 		return;
 	}
 	
+	
 	if (!IsValid(TargetPlayer)) return;
 
+	const bool bApproachCompleted = ApproachRequestID.IsValid() && RequestID == ApproachRequestID;
 	const bool bBackStepCompleted = BackStepRequestID.IsValid() && RequestID == BackStepRequestID;
 	const bool bChaseCompleted = ChaseRequestID.IsValid() && RequestID == ChaseRequestID;
-	if (!bBackStepCompleted && !bChaseCompleted) return;
+	if (!bApproachCompleted && !bBackStepCompleted && !bChaseCompleted) return;
 	
 	const float Distance = (ControlledEnemy->GetActorLocation() - TargetPlayer->GetActorLocation()).Size2D();
 	if (Distance > ControlledEnemy->MaxChaseDistance)
@@ -332,7 +338,12 @@ void ATerWalkerAIController::OnMoveCompleted(FAIRequestID RequestID, const FPath
 		return;
 	}
 	
-	if (bBackStepCompleted)
+	if (bApproachCompleted)
+	{
+		ApproachRequestID = FAIRequestID::InvalidRequest;
+		SendAIEvent(Result.IsSuccess() ? TerEnemyNativeGameplayTags::Enemy_ApproachFinished : TerEnemyNativeGameplayTags::Enemy_ApproachFailed);
+	}
+	else if (bBackStepCompleted)
 	{
 		BackStepRequestID = FAIRequestID::InvalidRequest;
 		SendAIEvent(Result.IsSuccess() ? TerEnemyNativeGameplayTags::Enemy_BackStepFinished : TerEnemyNativeGameplayTags::Enemy_BackStepFailed);
@@ -415,10 +426,12 @@ void ATerWalkerAIController::CancelCombatMovement()
 	GetWorld()->GetTimerManager().ClearTimer(CheckApproachDistanceTimerHandle);
 	GetWorld()->GetTimerManager().ClearTimer(CheckNeedChaseTimerHandle);
 
+	ApproachRequestID = FAIRequestID::InvalidRequest;
 	BackStepRequestID = FAIRequestID::InvalidRequest;
 	StrafeRequestID = FAIRequestID::InvalidRequest;
 	ChaseRequestID = FAIRequestID::InvalidRequest;
 	ReturnHomeRequestID = FAIRequestID::InvalidRequest;;
+
 	
 	StopMovement();
 	
@@ -430,17 +443,25 @@ void ATerWalkerAIController::CancelCombatMovement()
 
 bool ATerWalkerAIController::ReturnHome()
 {
+	CancelCombatMovement();
 	const EPathFollowingRequestResult::Type Result = MoveToLocation(ControlledEnemy->HomeLocation, 20.f, false, true, true, true);
 	
 	if (Result == EPathFollowingRequestResult::Failed)
 	{
-		SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeRequested);
-		return false;
+		SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeFailed);
+	}
+	if (Result == EPathFollowingRequestResult::AlreadyAtGoal)
+	{
+		SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeFinished);
+	}
+	if (Result == EPathFollowingRequestResult::RequestSuccessful)
+	{
+		ReturnHomeRequestID = GetCurrentMoveRequestID();
 	}
 	
-	ReturnHomeRequestID = GetCurrentMoveRequestID();
-	
 	ClearFocus(EAIFocusPriority::Gameplay); 
+	PlayerAttackListener.Unregister();
+	PlayerDeathHandle.Reset();
 	TargetPlayer = nullptr;
 	ControlledEnemy->TargetPlayer = nullptr;
 	ControlledEnemy->GetCharacterMovement()->bUseControllerDesiredRotation = false;
@@ -454,6 +475,7 @@ bool ATerWalkerAIController::ReturnHome()
 
 	return true;
 }
+
 
 
 

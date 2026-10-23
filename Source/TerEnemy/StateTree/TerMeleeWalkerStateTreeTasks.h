@@ -165,3 +165,13 @@ struct TERENEMY_API FWalkerReturnHomeTask : public FStateTreeTaskCommonBase
 
 
 
+USTRUCT(meta=(DisplayName="Walker Turn To Init"))
+struct TERENEMY_API FWalkerTurnToInitTask : public FStateTreeTaskCommonBase
+{
+	GENERATED_BODY()
+	
+	using FInstanceDataType = FTaskInstanceData;
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, float DeltaTime) const override;
+};

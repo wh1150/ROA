@@ -1,8 +1,8 @@
-﻿#include "UTerAnimNotify_DropWeapon.h"
+﻿#include "TerAnimNotify_DropWeapon.h"
 
 #include "Character/TerWalkerCharacter.h"
 
-void UUTerAnimNotify_DropWeapon::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
+void UTerAnimNotify_DropWeapon::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
 	Super::Notify(MeshComp, Animation, EventReference);
 	
