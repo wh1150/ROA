@@ -115,7 +115,7 @@ void UTerEquipmentManagerComponent::RecalculateSets()
 		const auto* Fragment = Definition ? Definition->FindFragment<UTerItemFragment_EquipmentEffects>() : nullptr;
 		if (!Fragment || !Fragment->SetDefinition) continue;
 		Definitions.AddUnique(Fragment->SetDefinition);
-		Members.FindOrAdd(Fragment->SetTag).Add(Definition->GetRowName());
+		Members.FindOrAdd(Fragment->SetDefinition->SetTag).Add(Definition->GetRowName());
 	}
 	auto IsDesired = [&Definitions, &Members](const FTerEquipmentSetRuntimeRecord& Record)
 	{

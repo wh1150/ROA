@@ -23,11 +23,8 @@ class TERGAME_API UTerItemFragment_EquipmentEffects : public UTerItemFragment
 	GENERATED_BODY()
 
 public:
-	FTerEquipmentEffectSource GetEffectSource(const UTerItemDefinition& Definition) const;
+	bool GetEffectSource(const UTerItemDefinition& Definition, FTerEquipmentEffectSource& OutSource, FString& OutError) const;
 	bool ValidateSetMembership(FString& OutError) const;
-	
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Set", meta=(Categories="Ter.Item.Set"))
-	FGameplayTag SetTag;
 	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Set")
 	TObjectPtr<class UTerEquipmentSetDefinition> SetDefinition;

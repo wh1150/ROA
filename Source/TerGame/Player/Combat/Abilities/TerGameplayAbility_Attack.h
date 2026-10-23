@@ -59,7 +59,6 @@ protected:
 	ETerAttackInput AttackInput = ETerAttackInput::Weak;
 
 private:
-	friend struct FTerPlayerEventTestAccess;
 	FGameplayEventData MakeAttackEventData() const;
 	void NotifyAttackStarted();
 	bool bBurstUseEventSent = false;

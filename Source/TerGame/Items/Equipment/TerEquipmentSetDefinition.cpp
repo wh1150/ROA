@@ -7,8 +7,11 @@ FTerEquipmentEffectSource UTerEquipmentSetDefinition::GetEffectSource(int32 Inde
 {
 	FTerEquipmentEffectSource Source;
 	Source.SetTag = SetTag;
-	Source.Effects = Stages[Index].Effects;
-	Source.EffectRegistry = Stages[Index].EffectRegistry;
+	Source.Effects = Stages[Index].EffectDefinitions;
+	Source.EffectRegistry = EffectRegistry;
+	for (int32 EffectIndex = 0; EffectIndex < Source.Effects.Num(); ++EffectIndex)
+		Source.Effects[EffectIndex].SourceLabel = FString::Printf(TEXT("%s stage %d (requires %d), effect %d"),
+			*GetPathName(), Index, Stages[Index].RequiredCount, EffectIndex);
 	for (const auto& Ability : Stages[Index].PassiveAbilities) Source.PassiveAbilities.Add(Ability.Get());
 	return Source;
 }
@@ -61,22 +64,30 @@ void UTerEquipmentSetDefinition::GetInfoRows(const FTerItemInfoContext& Context,
 {
 	const auto* Current = Context.EquipmentSets.FindByPredicate([this](const auto& S) { return S.SetTag == SetTag; });
 	const FTerEquipmentSetSummary Summary = Current ? *Current : MakeSummary(0);
+	auto& SetHeader = Rows.AddDefaulted_GetRef();
+	SetHeader.KeyTag = SetTag;
+	SetHeader.bUseDescription = true;
+	SetHeader.Description = FText::Format(NSLOCTEXT("TerEquipmentSet", "Section", "[세트 효과: {0}]"), DisplayName);
 	for (const auto& Stage : Summary.Stages)
 	{
 		auto& Header = Rows.AddDefaulted_GetRef();
 		Header.KeyTag = SetTag;
 		Header.bUseDescription = true;
-		Header.Description = FText::Format(NSLOCTEXT("TerEquipmentSet", "Stage", "{0} ({1}/{2}) — {3}"),
-		                                   DisplayName, Summary.EquippedCount, Stage.RequiredCount,
+		Header.Description = FText::Format(NSLOCTEXT("TerEquipmentSet", "StageStatus", "  {0}개 효과 ({1}/{0}) — {2}"),
+		                                   Stage.RequiredCount, Summary.EquippedCount,
 		                                   Stage.bActive
-			                                   ? NSLOCTEXT("TerEquipmentSet", "Active", "Active")
-			                                   : NSLOCTEXT("TerEquipmentSet", "Inactive", "Inactive"));
-		for (const FText& Text : Stage.EffectDescriptions)
+			                                   ? NSLOCTEXT("TerEquipmentSet", "StageActive", "활성")
+			                                   : Stage.bEligible
+			                                   ? NSLOCTEXT("TerEquipmentSet", "StageEligibleInactive", "조건 충족 · 비활성")
+			                                   : NSLOCTEXT("TerEquipmentSet", "StageUnmet", "미충족"));
+		for (int32 Index = 0; Index < Stage.EffectDescriptions.Num(); ++Index)
 		{
 			auto& Row = Rows.AddDefaulted_GetRef();
 			Row.KeyTag = SetTag;
 			Row.bUseDescription = true;
-			Row.Description = Text;
+			const FText& Text = Stage.EffectDescriptions[Index];
+			Row.Description = Text.IsEmpty() ? FText() : FText::Format(
+				NSLOCTEXT("TerEquipmentSet", "NumberedEffect", "    {0}. {1}"), Index + 1, Text);
 		}
 	}
 }

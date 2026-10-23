@@ -87,7 +87,7 @@ void UTerEquipmentEffectRuntime::StartEventSubscriptions()
 	if (!ASC || !ASC->IsOwnerActorAuthoritative()) return;
 	bEventSubscriptionsActive = true;
 	EventRuntime.SetNum(Source.Effects.Num());
-	for (const FTerEquipmentEffectEntry& Entry : Source.Effects)
+	for (const FTerEquipmentEffectDefinition& Entry : Source.Effects)
 		if (Entry.IsEventEffect()) EventFilter.AddTag(Entry.EventTag);
 	if (!EventFilter.IsEmpty())
 		EventDelegate = ASC->AddGameplayEventTagContainerDelegate(EventFilter,
@@ -143,7 +143,7 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 	{
 		if (!bEventSubscriptionsActive || Generation != EventGeneration || !EventRuntime.IsValidIndex(Index)) return;
 		// No references into mutable runtime arrays survive calls into GAS.
-		const FTerEquipmentEffectEntry Entry = Fragment->Effects[Index];
+		const FTerEquipmentEffectDefinition Entry = Fragment->Effects[Index];
 		if (!Entry.IsEventEffect() || !EventTag.MatchesTag(Entry.EventTag) ||
 			(!Entry.EventTagConditions.IsEmpty() && !Entry.EventTagConditions.Matches(Event.InstigatorTags)) ||
 			World->GetTimeSeconds() < EventRuntime[Index].NextAllowedTime)
@@ -160,8 +160,7 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 		}
 		FString Error;
 		FGameplayEffectSpecHandle Spec;
-		const FTerEquipmentEffectRow* Row = Fragment->ResolveEffectRow(Entry, Error);
-		if (!Row || !Fragment->BuildEventEffectSpec(Entry, *SourceASC, *Target, SourceObject, Spec, Error))
+		if (!Fragment->BuildEventEffectSpec(Entry, *SourceASC, *Target, SourceObject, Spec, Error))
 		{
 			UE_LOG(LogTer, Warning, TEXT("Equipment event '%s' skipped: %s"), *EventTag.ToString(), *Error);
 			continue;
@@ -199,7 +198,7 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 			}
 		}
 		const double PreviousCooldown = EventRuntime[Index].NextAllowedTime;
-		EventRuntime[Index].NextAllowedTime = World->GetTimeSeconds() + Row->CooldownSeconds;
+		EventRuntime[Index].NextAllowedTime = World->GetTimeSeconds() + Entry.CooldownSeconds;
 		const FActiveGameplayEffectHandle Handle = SourceASC->ApplyGameplayEffectSpecToTarget(*Spec.Data.Get(), Target);
 		const bool bSuccess = Handle.WasSuccessfullyApplied();
 		int32 Contribution = -1;

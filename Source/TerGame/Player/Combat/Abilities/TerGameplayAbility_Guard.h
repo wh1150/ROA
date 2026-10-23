@@ -43,9 +43,6 @@ protected:
 		const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo) override;
 
 private:
-#if WITH_DEV_AUTOMATION_TESTS
-	friend struct FTerGearAttributeTestAccess;
-#endif
 	/** The last attacked weapon guards first, Katana before any attack; the other weapon is the fallback. */
 	static const UTerGuardMotionData* ResolveGuardMotion(
 		const FGameplayAbilityActorInfo* ActorInfo,
