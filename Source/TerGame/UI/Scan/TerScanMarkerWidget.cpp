@@ -13,6 +13,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Rendering/DrawElementTypes.h"
+#include "UI/Foundation/TerUIEffectLibrary.h"
 
 UTerScanMarkerWidget::UTerScanMarkerWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -316,9 +317,8 @@ int32 UTerScanMarkerWidget::NativePaint(const FPaintArgs& Args, const FGeometry&
 		// Keep text inward from edge arrows so it never leaves the player viewport.
 		const FVector2D TextPosition = bInside ? Position + FVector2D(-18, 9) :
 			Position - Direction * 28.0 + FVector2D(-18, -8);
-		FSlateDrawElement::MakeText(DrawElements, Layer + 1,
-			Geometry.ToPaintGeometry(FVector2D(70, 18), FSlateLayoutTransform(TextPosition)), Label, Font,
-			ESlateDrawEffect::None, FLinearColor(1, 1, 1, Color.A));
+		UTerUIEffectLibrary::MakeSpacedText(DrawElements, Layer + 1, Geometry, TextPosition, Label, Font,
+			FLinearColor(1, 1, 1, Color.A));
 	}
 	return Layer + 1;
 }

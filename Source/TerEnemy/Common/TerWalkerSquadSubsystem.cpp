@@ -1,6 +1,9 @@
 ﻿#include "TerWalkerSquadSubsystem.h"
 #include "EngineUtils.h"
 #include "Character/TerWalkerCharacter.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
+#include "Common/TerEnemyNativeGameplayTags.h"
+#include "Message/TerEnemyPlayerDetectedMessage.h"
 
 void UTerWalkerSquadSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
@@ -51,7 +54,7 @@ void UTerWalkerSquadSubsystem::InitSquad()
 	}
 }
 
-void UTerWalkerSquadSubsystem::ReportPlayerDetected(ATerWalkerCharacter* Reporter, ACharacter* Player)
+void UTerWalkerSquadSubsystem::ReportPlayerDetected(ATerWalkerCharacter* Reporter, ATerCharacter* Player)
 {
 	if (!IsValid(Reporter)) return;
 	
@@ -67,5 +70,9 @@ void UTerWalkerSquadSubsystem::ReportPlayerDetected(ATerWalkerCharacter* Reporte
 	{
 		if (IsValid(Enemy)) Enemy->OnSquadEngaged(Player);
 	}
+	
+	const FTerEnemyPlayerDetectedMessage Message = {Reporter};
+	
+	UGameplayMessageSubsystem::Get(GetWorld()).BroadcastMessage(TerEnemyNativeGameplayTags::Enemy_PlayerDetected, Message);
 }
 

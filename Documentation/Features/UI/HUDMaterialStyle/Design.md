@@ -10,7 +10,7 @@ HUD 전체의 Material, MaterialInstanceConstant, MaterialFunction을 기존 UI 
 
 `Scripts/Editor/UseHUDMaterialInstances.py`는 동일 부모의 neutral MI를 생성하여 4개 BP의 CDO 및 Brush 참조를 교체한다. BP/생성 클래스 템플릿의 중복 기록을 포함하여 9개 변경이다. SizeBox, ScaleBox, 슬롯, 위젯 계층은 수정하지 않는다.
 
-기본 MI: MI_HUDSurface_Default, MI_PlayerState_Grid_Default, MI_TargetInfo_Gauge_Default, MI_Warning, MI_LeaderBox_Default, MI_LeaderLine_Default.
+기본 MI: MI_HUD_Surface_Default, MI_HUD_PlayerState_Grid, MI_TargetInfo_Gauge_Default, MI_TargetInfo_Warning, MI_TargetInfo_LeaderBox_Default, MI_TargetInfo_LeaderLine_Default.
 
 공통 Surface, UI Border AA, Target PP 생성 스크립트와 관련 보조 스크립트의 생성/참조 경로도 갱신하여 이전 폴더에 중복 생성되지 않도록 한다. C++ 리더라인 fallback과 HUDSurface 테스트 리소스 경로도 갱신한다.
 

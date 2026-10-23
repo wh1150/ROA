@@ -46,5 +46,5 @@ DotColor의 최초 기본값은 당시 GridColor와 동일해 기존 외형을 �
 노드 수 19 → 25. 컴파일 통계 VS 47 → 47, PS 81 → 105.
 get_statistics의 num_samplers는 변경 전후 2이고 추가 텍스처 샘플 노드는 없다.
 소스 C++ 변경과 DLL 빌드는 필요 없다.
-원본은 Saved/Backups/InventoryGridDots-20261013/M_InventoryGridFront.uasset에 보관했다.
+원본은 Saved/Backups/InventoryGridDots-20261013/M_Inventory_GridFront.uasset에 보관했다.
 점 밝기 0으로 기존 패턴만 표시할 수 있다.

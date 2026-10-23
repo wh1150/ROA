@@ -145,7 +145,7 @@ Custom HLSL은 각 2구간 선을 화면 픽셀 기준으로 그리고 해당 Bo
 모든 float4 입력은 VectorParameter의 RGBA 출력에 연결해야 끝점 Y와 색 Alpha가 보존된다.
 
 에셋 생성 스크립트: Content/Python/create_inventory_body_leaders.py.
-생성 에셋: /Game/Ter/UI/FrontEnd/Inventory/Materials/M_InventoryBodyLeaders.
+생성 에셋: /Game/Ter/UI/FrontEnd/Inventory/Materials/M_Inventory_BodyLeaders.
 스크립트는 기존 에셋이 있으면 중단하여 사용자 설정을 덮어쓰지 않는다.
 CustomDepth/Stencil은 기존 DefaultEngine.ini의 r.CustomDepth=3 설정을 사용한다.
 
@@ -168,7 +168,7 @@ Mesh Component Name을 비우면 이제 기본 메시를 먼저 검사한 뒤 �
 
 기존 색·두께·머티리얼·소켓별 끝점을 새 클래스 기본값과 Screen의 PlayerPanel 템플릿에 이전했다.
 두 끝점은 사용자 값 (1,1)을 유지하여 모두 우하단으로 향한다. 별도 위치가 필요하면 각각 수정한다.
-머티리얼은 사용자가 옮긴 Materials/Elly/M_InventoryBodyLeaders 경로를 유지했다.
+머티리얼은 사용자가 옮긴 Materials/Elly/M_Inventory_BodyLeaders 경로를 유지했다.
 백업: Saved/Backups/InventoryPlayerSplit (기존 WBP 2개와 settings.json).
 
 검증: InventoryPlayerSplit-build.log Succeeded, 리드라인 2개 시각 확인 및 MID LeaderCount=2.
