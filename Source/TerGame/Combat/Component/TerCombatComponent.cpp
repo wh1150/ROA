@@ -374,7 +374,8 @@ bool UTerCombatComponent::BeginReaction(const FTerCombatReactionResult& InResult
 	AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Reacting, 1);
 	AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Staggered, IsStaggered() ? 1 : 0);
 	const uint64 BeforeCancelSerial = ReactionAnimationSerial;
-	AbilitySystem->CancelAbilities();
+	const FGameplayTagContainer PreservedAbilities(TerCombatGameplayTags::Ability_EquipmentPassive);
+	AbilitySystem->CancelAbilities(nullptr, &PreservedAbilities);
 	if (bDead || ActiveReactionResult != Result || ReactionAnimationSerial != BeforeCancelSerial
 		|| AbilitySystemComponent.Get() != AbilitySystem)
 	{

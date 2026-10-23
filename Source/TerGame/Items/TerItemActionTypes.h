@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameplayTagContainer.h"
+#include "Items/Equipment/TerEquipmentSetTypes.h"
 #include "TerItemActionTypes.generated.h"
 
 /** Presentation values supplied by the caller; Items never resolves PlayerState ownership. */
@@ -12,6 +13,9 @@ struct TERGAME_API FTerItemInfoContext
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Item|Info")
 	TMap<FGameplayTag, FText> SlotDisplayNames;
+
+	UPROPERTY(BlueprintReadWrite, Category="Item|Info")
+	TArray<FTerEquipmentSetSummary> EquipmentSets;
 
 	FText GetSlotDisplayName(FGameplayTag SlotType) const;
 };
@@ -50,4 +54,12 @@ struct TERGAME_API FTerItemInfoRow
 
 	UPROPERTY(BlueprintReadOnly, Category="Item|Info")
 	FText Value;
+
+	/** When present, replaces the label/value presentation. */
+	UPROPERTY(BlueprintReadOnly, Category="Item|Info")
+	FText Description;
+
+	/** Retains description-only presentation even if all format arguments are empty. */
+	UPROPERTY(BlueprintReadOnly, Category="Item|Info")
+	bool bUseDescription = false;
 };

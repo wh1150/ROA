@@ -104,6 +104,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Charge")
 	FTerCharacterFixedSoundSettings ChargeEnd;
 
+	/** 자세 붕괴와 사망을 제외하고, 방어 없이 체력 또는 재생 아머에 피해를 받았을 때 재생합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Hit")
+	FTerCharacterRandomSoundSettings NormalHit;
+
 	/** Small 자세 붕괴 반응의 피격음입니다. 직전 사운드를 제외하고 랜덤 선택합니다. 유효한 사운드가 하나뿐이면 반복됩니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Hit")
 	TArray<FTerCharacterRandomSoundSettings> HitSmall;

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Abilities/GameplayAbilityTypes.h"
 #include "GameplayAbilitySpecHandle.h"
 #include "GameplayEffectTypes.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
@@ -53,18 +54,11 @@ public:
 private:
 	friend class UTerEquipmentManagerComponent;
 
-	bool ApplyStatEffects(UAbilitySystemComponent* AbilitySystem, const TArray<FGameplayEffectSpecHandle>& Specs);
+	bool ApplyEffects(UAbilitySystemComponent* AbilitySystem, const TArray<FGameplayEffectSpecHandle>& Specs);
 	void GrantPassiveAbilities(const UTerItemFragment_EquipmentEffects& Effects);
+	void StartEventSubscriptions(const UTerItemFragment_EquipmentEffects& Effects);
 	void RemoveEquipmentEffects();
-
-	UPROPERTY(Transient)
-	TWeakObjectPtr<UAbilitySystemComponent> AppliedAbilitySystem;
-
-	UPROPERTY(Transient)
-	TArray<FActiveGameplayEffectHandle> AppliedStatEffects;
-
-	UPROPERTY(Transient)
-	TArray<FGameplayAbilitySpecHandle> GrantedPassiveAbilities;
+	UPROPERTY(Transient) TObjectPtr<class UTerEquipmentEffectRuntime> EffectRuntime;
 
 	/** Snapshot at commit; table edits do not silently alter the committed budget. */
 	UPROPERTY(Transient)

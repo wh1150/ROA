@@ -164,10 +164,12 @@ UTerInventoryManagerComponent* UTerInventoryCheatExtension::GetInventoryManager(
 
 UTerItemDefinition* UTerInventoryCheatExtension::LoadItemDefinition(const FString& ItemPrimaryAssetId) const
 {
-	const FPrimaryAssetId AssetId = FPrimaryAssetId::FromString(ItemPrimaryAssetId);
+	const FPrimaryAssetId AssetId = ItemPrimaryAssetId.Contains(TEXT(":"))
+		? FPrimaryAssetId::FromString(ItemPrimaryAssetId)
+		: FPrimaryAssetId(UTerItemDefinition::StaticClass()->GetFName(), FName(*ItemPrimaryAssetId));
 	if (!AssetId.IsValid())
 	{
-		UE_LOG(LogTer, Warning, TEXT("INVENTORY CHEAT: invalid PrimaryAssetId '%s'. Expected TerItemDefinition:AssetName."), *ItemPrimaryAssetId);
+		UE_LOG(LogTer, Warning, TEXT("INVENTORY CHEAT: invalid item selector '%s'. Expected AssetName or Type:AssetName."), *ItemPrimaryAssetId);
 		return nullptr;
 	}
 

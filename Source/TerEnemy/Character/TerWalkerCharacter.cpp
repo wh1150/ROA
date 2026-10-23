@@ -16,6 +16,7 @@
 #include "AI/Combat/TerAIAttackTraceComponent.h"
 #include "Combat/Component/TerMonsterDamageReceiverComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "AbilitySystem/TerAbilitySet.h"
 #include "Combat/TerEnemyCombatComponent.h"
 #include "Components/StateTreeAIComponent.h"
@@ -24,6 +25,7 @@
 
 ATerWalkerCharacter::ATerWalkerCharacter()
 {
+	TargetRankTag = TerCombatGameplayTags::Character_Type_Enemy_Normal;
 	PrimaryActorTick.bCanEverTick = false;
 	
 	bUseControllerRotationYaw = false;
@@ -494,6 +496,10 @@ void ATerWalkerCharacter::HandleCombatReactionFinished(FTerCombatReactionResult 
 void ATerWalkerCharacter::InitAbilitySystemComponent()
 {
 	AbilitySystemComponent->InitAbilityActorInfo(this, this);
+	if (TargetRankTag.IsValid())
+	{
+		AbilitySystemComponent->SetLooseGameplayTagCount(TargetRankTag, 1);
+	}
 	PoiseComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 	CombatComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 	DamageReceiverComponent->InitializeWithAbilitySystem(AbilitySystemComponent);

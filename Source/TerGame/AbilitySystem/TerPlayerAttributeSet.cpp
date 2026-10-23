@@ -2,15 +2,60 @@
 
 UTerPlayerAttributeSet::UTerPlayerAttributeSet()
 {
+	InitMaxPower(100.0f);
 	InitAttackPower(300.0f);
 	InitImpactPower(30.0f);
 	InitMaxRegenerativeArmor(50.0f);
 	InitRegenerativeArmor(50.0f);
+	InitDashMaxChargesBonus(0.0f);
+	InitDashDistanceMultiplier(1.0f);
+	InitPerfectGuardDurationBonus(0.0f);
+	InitNormalTargetDamageBonus(0.0f);
+	InitEliteTargetDamageBonus(0.0f);
+	InitBossTargetDamageBonus(0.0f);
+}
+
+void UTerPlayerAttributeSet::PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& NewValue) const
+{
+	Super::PreAttributeBaseChange(Attribute, NewValue);
+	ClampGearAttribute(Attribute, NewValue);
+}
+
+void UTerPlayerAttributeSet::ClampGearAttribute(const FGameplayAttribute& Attribute, float& NewValue) const
+{
+	float Minimum = 0.0f;
+	float Maximum;
+	float DefaultValue = 0.0f;
+	if (Attribute == GetDashMaxChargesBonusAttribute())
+	{
+		Maximum = 100.0f;
+	}
+	else if (Attribute == GetDashDistanceMultiplierAttribute())
+	{
+		Minimum = 0.1f;
+		Maximum = 3.0f;
+		DefaultValue = 1.0f;
+	}
+	else if (Attribute == GetPerfectGuardDurationBonusAttribute())
+	{
+		Maximum = 1.0f;
+	}
+	else if (Attribute == GetNormalTargetDamageBonusAttribute() || Attribute == GetEliteTargetDamageBonusAttribute()
+		|| Attribute == GetBossTargetDamageBonusAttribute())
+	{
+		Maximum = 10.0f;
+	}
+	else
+	{
+		return;
+	}
+	NewValue = FMath::IsFinite(NewValue) ? FMath::Clamp(NewValue, Minimum, Maximum) : DefaultValue;
 }
 
 void UTerPlayerAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue)
 {
 	Super::PreAttributeChange(Attribute, NewValue);
+	ClampGearAttribute(Attribute, NewValue);
 	if (Attribute == GetRegenerativeArmorAttribute())
 	{
 		NewValue = FMath::Clamp(NewValue, 0.0f, GetMaxRegenerativeArmor());
@@ -19,7 +64,7 @@ void UTerPlayerAttributeSet::PreAttributeChange(const FGameplayAttribute& Attrib
 	{
 		NewValue = FMath::Max(0.0f, NewValue);
 	}
-	else if (Attribute == GetAttackPowerAttribute() || Attribute == GetImpactPowerAttribute())
+	else if (Attribute == GetAttackPowerAttribute() || Attribute == GetImpactPowerAttribute() || Attribute == GetMaxPowerAttribute())
 	{
 		NewValue = FMath::Max(0.0f, NewValue);
 	}

@@ -3,6 +3,7 @@
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "MVVMViewModelBase.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
+#include "Items/Equipment/TerEquipmentSetTypes.h"
 #include "TerEquipmentViewModel.generated.h"
 
 class APlayerController;
@@ -70,7 +71,7 @@ public:
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment|Selection")
     TObjectPtr<UTerItemEntryViewModel> SelectedEquippedItem;
 
-    /** Exact slot type match, including items equipped in other cells. No VM power eligibility rule. */
+    /** Shared slot compatibility, including items equipped in other cells. No VM power/duplicate eligibility rule. */
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment|Selection")
     TArray<TObjectPtr<UTerItemEntryViewModel>> Candidates;
 
@@ -79,6 +80,9 @@ public:
 
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment|Power")
     float MaxPower = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment|Sets")
+    TArray<FTerEquipmentSetSummary> EquipmentSets;
 
 protected:
     virtual void BeginDestroy() override;

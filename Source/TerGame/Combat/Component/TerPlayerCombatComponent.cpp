@@ -172,6 +172,16 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 	else if (Resolution.DefenseResult == ETerDamageDefenseResult::None
 		&& (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f))
 	{
+		if (!Resolution.bPoiseBroken && !Resolution.bKilled)
+		{
+			const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character && Character->SoundData)
+			{
+				const FTerCharacterRandomSoundSettings& Settings = Character->SoundData->NormalHit;
+				Sound->PlaySFXAtLocation(Settings.Sound.Get(), Character->GetActorLocation(),
+					FRotator::ZeroRotator, Settings.Volume, Settings.GetRandomPitch());
+			}
+		}
 		PlayDefenseCameraEffect(TerCameraTags::Effect_Shake_Player_Hit);
 	}
 }

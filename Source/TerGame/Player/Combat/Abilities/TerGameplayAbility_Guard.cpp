@@ -2,6 +2,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
+#include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Character/TerCharacter.h"
@@ -326,7 +327,10 @@ void UTerGameplayAbility_Guard::OpenPerfectGuardWindow()
 		return;
 	}
 
-	const double RemainingTime = ActiveGuardMotion->PerfectGuardDuration
+	const float DurationBonus = AbilitySystem->HasAttributeSetForAttribute(
+		UTerPlayerAttributeSet::GetPerfectGuardDurationBonusAttribute())
+		? AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetPerfectGuardDurationBonusAttribute()) : 0.0f;
+	const double RemainingTime = FMath::Max(0.0f, ActiveGuardMotion->PerfectGuardDuration + DurationBonus)
 		- (World->GetTimeSeconds() - AbilitySystem->GetLastGuardInputTime());
 	if (RemainingTime <= 0.0)
 	{

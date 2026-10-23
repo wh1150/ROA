@@ -23,6 +23,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment", meta=(Categories="Ter.Equipment.Slot"))
 	FGameplayTag SlotType;
 
+	/** Allows other instances with the same common RowName to be equipped together. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment")
+	bool bAllowDuplicateRowName = false;
+
 #if WITH_EDITOR
 	virtual EDataValidationResult ValidateFragment(const UTerItemDefinition& OwnerDefinition, FDataValidationContext& Context) const override;
 #endif

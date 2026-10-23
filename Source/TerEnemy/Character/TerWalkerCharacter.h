@@ -29,6 +29,9 @@ class TERENEMY_API ATerWalkerCharacter : public AModularCharacter, public IAbili
 
 public:
 	ATerWalkerCharacter();
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Combat", meta=(Categories="Ter.Character.Type.Enemy"))
+	FGameplayTag TargetRankTag;
+
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 	virtual void BeginPlay() override;

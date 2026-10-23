@@ -13,6 +13,11 @@ class TERGAME_API UTerGameplayAbility_EquipmentPassive : public UTerGameplayAbil
 
 public:
 	UTerGameplayAbility_EquipmentPassive();
+	/** Shared authoring hooks; implementations must not load assets during gameplay. */
+	virtual bool ValidateEquipmentData(FName ItemRowName, FGameplayTag SetTag, FString& OutError) const;
+	virtual void GetEquipmentInfoRows(FName ItemRowName, FGameplayTag SetTag, TArray<struct FTerItemInfoRow>& OutRows) const;
+	virtual void GetPreloadAssets(TArray<FSoftObjectPath>& OutPaths) const;
+	static bool ResolveSourceKeys(const UObject* Source, FName& OutItemRowName, FGameplayTag& OutSetTag);
 
 	virtual void OnGiveAbility(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec) override;
 	virtual void OnAvatarSet(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec) override;
