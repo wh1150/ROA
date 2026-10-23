@@ -1,7 +1,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/Character.h"
 #include "AbilitySystemInterface.h"
 #include "ModularCharacter.h"
 #include "Combat/Damage/TerDamageable.h"
@@ -50,6 +49,7 @@ public:
 	bool StartTurn(const float TargetYaw);
 	bool StartDodge();
 	bool StartSheathe();
+
 	bool IsStrongAttackActive() const;
 	bool UpdateTurnToYaw(float DeltaTime);
 	void DropWeapon();
@@ -61,8 +61,9 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	bool bDrawn = false;
+	
 	bool bTurnMontageEnded = false;
-	bool bTurnMontageInterrupted = false;
+	bool bTurnMontageInterrupted = false; 
 	bool bPlayerDead = false;
 	
 	float DefaultWalkSpeed = 700.f;
@@ -83,7 +84,7 @@ public:
 	float NeedChaseDistance = 700.f;
 	
 	UPROPERTY(EditAnywhere, Category="Combat")
-	float MaxChaseDistance = 1800.f;
+	float MaxChaseDistance = 2000.f;
 	
 	UPROPERTY(EditAnywhere, Category = "Combat", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float Aggressiveness = 0.5f;
@@ -99,6 +100,9 @@ public:
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
 	TObjectPtr<UAIHurtboxComponent> Hurtbox;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation")
+	TObjectPtr<UMotionWarpingComponent> MotionWarpingComponent;
 	
 	// --------- GAS 및 전투 관련 ---------
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="GAS")
@@ -144,9 +148,6 @@ public:
 	// -------------------------------
 	
 protected:
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation")
-	TObjectPtr<UMotionWarpingComponent> MotionWarpingComponent;
 	
 	UPROPERTY(EditDefaultsOnly, Category="Animation")
 	TObjectPtr<UTerEnemyMontageData> MontageData;
@@ -154,6 +155,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Combat", meta=(Units="cm"))
 	float AttackDistanceAdjustment = 80.f;
 	
+	UPROPERTY(EditDefaultsOnly, Category="Combat", meta=(Units="cm"))
 	float WeaponLength = 140.f;
 	
 	int32 WeakAttackMontageCount = 0;
@@ -196,4 +198,5 @@ private:
 	void OnSheatheMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 
 	int32 CurrentAttackComboCount = 0;
+	float AttackContactDepth = 20.f;
 };
