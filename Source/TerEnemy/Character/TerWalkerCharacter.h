@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
@@ -10,6 +10,7 @@
 #include "UI/TargetInfo/TerTargetInfoProvider.h"
 #include "TerWalkerCharacter.generated.h"
 
+class ATerCharacter;
 class UTerAbilitySet;
 class UTerEnemyCombatComponent;
 class UTerPoiseComponent;
@@ -39,7 +40,7 @@ public:
 	virtual UTerTargetInfoViewModel* CreateTargetInfoViewModel(UObject* Outer) override;
 	
 	// 스쿼드에서 적 발견 시
-	void OnSquadEngaged(ACharacter* Player);
+	void OnSquadEngaged(ATerCharacter* Player);
 	
 	bool TryCalculateAttackStartDistance(float& OutDistance);
 	bool SetAttackWarpTarget();
@@ -57,6 +58,7 @@ public:
 	
 	void HandleAttackComboLink();
 
+	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	bool bDrawn = false;
 	bool bTurnMontageEnded = false;
 	bool bPlayerDead = false;
@@ -67,7 +69,7 @@ public:
 	FRotator HomeRotation = FRotator::ZeroRotator;
 	
 	UPROPERTY()
-	TObjectPtr<ACharacter> TargetPlayer;
+	TObjectPtr<ATerCharacter> TargetPlayer;
 	
 	UPROPERTY()
 	TObjectPtr<ATerWalkerAIController> AIController;

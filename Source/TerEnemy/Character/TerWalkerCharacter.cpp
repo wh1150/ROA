@@ -1,4 +1,4 @@
-﻿#include "TerWalkerCharacter.h"
+#include "TerWalkerCharacter.h"
 #include "Controller/TerWalkerAIController.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "MotionWarpingComponent.h"
@@ -9,6 +9,7 @@
 #include "AI/Combat/TerAIAnimNotifyState_AttackTrace.h"
 #include "AnimNotifyState_MotionWarping.h"
 #include "Ability/TerGA_EnemyAttack.h"
+#include "Character/TerCharacter.h"
 #include "Components/CapsuleComponent.h"
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "AbilitySystem/TerAbilitySystemComponent.h"
@@ -144,7 +145,7 @@ UTerTargetInfoViewModel* ATerWalkerCharacter::CreateTargetInfoViewModel(UObject*
 	return UTerTargetInfoViewModel::CreateFromActor(Outer, this, DisplayName, TargetInfoMeshes);
 }
 
-void ATerWalkerCharacter::OnSquadEngaged(ACharacter* Player)
+void ATerWalkerCharacter::OnSquadEngaged(ATerCharacter* Player)
 {
 	if (!IsValid(Player)) return;
 
