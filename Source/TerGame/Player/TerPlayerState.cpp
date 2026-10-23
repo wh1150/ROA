@@ -47,6 +47,8 @@ void ATerPlayerState::PostInitializeComponents()
 	AbilitySystemComponent->InitAbilityActorInfo(this, GetPawn());
 	if (HasAuthority() && AttributeDefaults)
 	{
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetMaxPowerAttribute(),
+			FMath::Max(0.0f, AttributeDefaults->MaxPower));
 		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetMaxHealthAttribute(),
 			FMath::Max(1.0f, AttributeDefaults->MaxHealth));
 		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetMaxPoiseAttribute(),

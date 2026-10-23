@@ -6,7 +6,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemInterface.h"
-#include "AbilitySystem/TerCharacterAttributeSet.h"
+#include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -314,7 +314,7 @@ bool UTerEquipmentManagerComponent::ValidateEquipmentPower(const UTerItemInstanc
 	const FTerEquipmentSlot EquipmentSlot, const float NewPowerCost) const
 {
 	UAbilitySystemComponent* AbilitySystem = TerEquipmentManagerComponentPrivate::GetAbilitySystem(GetOwner());
-	if (!AbilitySystem || !AbilitySystem->HasAttributeSetForAttribute(UTerCharacterAttributeSet::GetMaxPowerAttribute()))
+	if (!AbilitySystem || !AbilitySystem->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetMaxPowerAttribute()))
 	{
 		UE_LOG(LogTer, Warning, TEXT("Cannot equip item: owner's ASC has no MaxPower attribute."));
 		return false;
@@ -342,7 +342,7 @@ bool UTerEquipmentManagerComponent::ValidateEquipmentPower(const UTerItemInstanc
 	{
 		return true;
 	}
-	const float MaxPower = AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetMaxPowerAttribute());
+	const float MaxPower = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxPowerAttribute());
 	if (!FMath::IsFinite(RequiredPower) || !FMath::IsFinite(MaxPower) || RequiredPower > MaxPower)
 	{
 		UE_LOG(LogTer, Warning, TEXT("Cannot equip item: required power %.3f exceeds MaxPower %.3f (or budget is invalid)."), RequiredPower, MaxPower);

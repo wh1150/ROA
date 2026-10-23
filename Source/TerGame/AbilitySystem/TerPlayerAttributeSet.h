@@ -22,6 +22,11 @@ public:
 	virtual void PostAttributeChange(const FGameplayAttribute& Attribute, float OldValue, float NewValue) override;
 	virtual void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
 
+	/** Equipment budget. Lowering it never removes already committed equipment. */
+	UPROPERTY(BlueprintReadOnly, Category="Player")
+	FGameplayAttributeData MaxPower;
+	TER_PLAYER_ATTRIBUTE_ACCESSORS(MaxPower)
+
 	UPROPERTY(BlueprintReadOnly, Category="Player")
 	FGameplayAttributeData AttackPower;
 	TER_PLAYER_ATTRIBUTE_ACCESSORS(AttackPower)

@@ -1,7 +1,7 @@
 #include "UI/Viewmodel/TerEquipmentViewModel.h"
 
 #include "AbilitySystemComponent.h"
-#include "AbilitySystem/TerCharacterAttributeSet.h"
+#include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "GameFramework/PlayerController.h"
 #include "Items/Fragment/TerItemFragment_Equippable.h"
 #include "Items/TerItemActionDisplayData.h"
@@ -46,7 +46,7 @@ bool UTerEquipmentViewModel::StartListening(APlayerController* PlayerController)
     BoundAbilitySystem = PlayerState->GetAbilitySystemComponent();
     if (UAbilitySystemComponent* ASC = BoundAbilitySystem.Get())
     {
-        MaxPowerChangedHandle = ASC->GetGameplayAttributeValueChangeDelegate(UTerCharacterAttributeSet::GetMaxPowerAttribute())
+        MaxPowerChangedHandle = ASC->GetGameplayAttributeValueChangeDelegate(UTerPlayerAttributeSet::GetMaxPowerAttribute())
             .AddUObject(this, &ThisClass::HandleMaxPowerChanged);
     }
     Refresh();
@@ -60,7 +60,7 @@ void UTerEquipmentViewModel::StopListening()
     ChargeListener.Unregister();
     if (UAbilitySystemComponent* ASC = BoundAbilitySystem.Get())
     {
-        ASC->GetGameplayAttributeValueChangeDelegate(UTerCharacterAttributeSet::GetMaxPowerAttribute()).Remove(MaxPowerChangedHandle);
+        ASC->GetGameplayAttributeValueChangeDelegate(UTerPlayerAttributeSet::GetMaxPowerAttribute()).Remove(MaxPowerChangedHandle);
     }
     MaxPowerChangedHandle.Reset();
     BoundAbilitySystem.Reset();
@@ -192,8 +192,8 @@ void UTerEquipmentViewModel::RefreshPower()
     const UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr;
     const UAbilitySystemComponent* ASC = PlayerState ? PlayerState->GetAbilitySystemComponent() : nullptr;
     UE_MVVM_SET_PROPERTY_VALUE(UsedPower, Equipment ? Equipment->GetUsedPower() : 0.0f);
-    const float NewMaxPower = ASC && ASC->HasAttributeSetForAttribute(UTerCharacterAttributeSet::GetMaxPowerAttribute())
-        ? ASC->GetNumericAttribute(UTerCharacterAttributeSet::GetMaxPowerAttribute()) : 0.0f;
+    const float NewMaxPower = ASC && ASC->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetMaxPowerAttribute())
+        ? ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxPowerAttribute()) : 0.0f;
     UE_MVVM_SET_PROPERTY_VALUE(MaxPower, NewMaxPower);
 }
 
@@ -259,7 +259,7 @@ void UTerEquipmentViewModel::BeginDestroy()
     ChargeListener.Unregister();
     if (UAbilitySystemComponent* ASC = BoundAbilitySystem.Get())
     {
-        ASC->GetGameplayAttributeValueChangeDelegate(UTerCharacterAttributeSet::GetMaxPowerAttribute()).Remove(MaxPowerChangedHandle);
+        ASC->GetGameplayAttributeValueChangeDelegate(UTerPlayerAttributeSet::GetMaxPowerAttribute()).Remove(MaxPowerChangedHandle);
     }
     Super::BeginDestroy();
 }

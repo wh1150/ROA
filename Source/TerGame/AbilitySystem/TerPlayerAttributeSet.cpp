@@ -2,6 +2,7 @@
 
 UTerPlayerAttributeSet::UTerPlayerAttributeSet()
 {
+	InitMaxPower(100.0f);
 	InitAttackPower(300.0f);
 	InitImpactPower(30.0f);
 	InitMaxRegenerativeArmor(50.0f);
@@ -63,7 +64,7 @@ void UTerPlayerAttributeSet::PreAttributeChange(const FGameplayAttribute& Attrib
 	{
 		NewValue = FMath::Max(0.0f, NewValue);
 	}
-	else if (Attribute == GetAttackPowerAttribute() || Attribute == GetImpactPowerAttribute())
+	else if (Attribute == GetAttackPowerAttribute() || Attribute == GetImpactPowerAttribute() || Attribute == GetMaxPowerAttribute())
 	{
 		NewValue = FMath::Max(0.0f, NewValue);
 	}
