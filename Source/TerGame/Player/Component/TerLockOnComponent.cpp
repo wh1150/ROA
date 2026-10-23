@@ -206,7 +206,12 @@ FName UTerLockOnComponent::GetLockOnPointId() const
 
 void UTerLockOnComponent::NormalizeLockOnPoint()
 {
+	const FName PreviousPoint = LockOnPointId;
 	LockOnPointId = GetLockOnPointId();
+	if (PreviousPoint != LockOnPointId)
+	{
+		BroadcastTargetChanged(PresentationPlayerController.Get(), LockOnTarget.Get());
+	}
 }
 
 bool UTerLockOnComponent::RequestSwitchLockOnTarget(const FVector2D& ScreenDirection)
@@ -413,6 +418,18 @@ void UTerLockOnComponent::BroadcastTargetChanged(APlayerController* PlayerContro
 	{
 		Message.TargetViewModel = TargetViewModel;
 		Message.bHasCompletedEntry = HasCompletedLockOnEntry(Target);
+
+		if (const ITerLockOnTarget* TargetInterface = Cast<ITerLockOnTarget>(Target))
+		{
+			for (const FTerLockOnPointDefinition& Point : TargetInterface->GetLockOnPoints())
+			{
+				if (Point.PointId == LockOnPointId)
+				{
+					Message.SelectedArmorEntryId = Point.ArmorEntryId;
+					break;
+				}
+			}
+		}
 	}
 	UGameplayMessageSubsystem::Get(this).BroadcastMessage(
 		TerTargetInfoTags::Message_LockOn_TargetChanged, Message);
@@ -513,7 +530,12 @@ void UTerLockOnComponent::SetLockOnSelection(AActor* NewTarget, FName PointId)
 {
 	if (!LockOnTarget.IsStale() && LockOnTarget.Get() == NewTarget)
 	{
+		const FName PreviousPoint = LockOnPointId;
 		LockOnPointId = NewTarget ? PointId : NAME_None;
+		if (PreviousPoint != LockOnPointId)
+		{
+			BroadcastTargetChanged(PresentationPlayerController.Get(), NewTarget);
+		}
 		return;
 	}
 

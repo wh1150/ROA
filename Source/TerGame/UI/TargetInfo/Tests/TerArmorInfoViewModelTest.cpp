@@ -121,7 +121,15 @@ bool FTerArmorSignalLossTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Panel stays for the complete hold after decryption"),
         Armor->IsSignalLossCollapsed());
     Armor->UpdateSignalLoss(0.02f);
-    TestTrue(TEXT("Panel collapses after decryption plus one second"),
+    TestFalse(TEXT("Fade starts after hold without collapsing"), Armor->IsSignalLossCollapsed());
+    Armor->UpdateSignalLoss(Armor->SignalLossFadeDuration * 0.5f);
+    TestTrue(TEXT("Signal loss fades before collapse"),
+        Armor->GetRenderOpacity() > 0.0f && Armor->GetRenderOpacity() < 1.0f);
+    const float PausedOpacity = Armor->GetRenderOpacity();
+    Armor->UpdateSignalLoss(0.0f);
+    TestEqual(TEXT("Pause preserves fade opacity"), Armor->GetRenderOpacity(), PausedOpacity);
+    Armor->UpdateSignalLoss(Armor->SignalLossFadeDuration);
+    TestTrue(TEXT("Panel collapses only after fade ends"),
         Armor->IsSignalLossCollapsed());
     TestTrue(TEXT("Outer surface collapses with armor content"),
         Root->GetVisibility() == ESlateVisibility::Collapsed);

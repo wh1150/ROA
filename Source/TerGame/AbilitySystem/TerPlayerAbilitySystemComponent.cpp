@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
+#include "AbilitySystem/TerGameplayAbility.h"
 
 #include "Character/TerCharacter.h"
 #include "Combat/Component/TerCombatComponent.h"
@@ -17,6 +18,22 @@
 #if !UE_BUILD_SHIPPING
 #include "Player/Component/TerPlayerDebugComponent.h"
 #endif
+
+UTerPlayerAbilitySystemComponent::UTerPlayerAbilitySystemComponent()
+{
+	AbilityActivatedCallbacks.AddUObject(this, &ThisClass::HandlePlayerAbilityActivated);
+	OnAbilityEnded.AddUObject(this, &ThisClass::HandlePlayerAbilityEnded);
+}
+
+void UTerPlayerAbilitySystemComponent::HandlePlayerAbilityActivated(UGameplayAbility* Ability)
+{
+	if (UTerGameplayAbility* TerAbility = Cast<UTerGameplayAbility>(Ability)) TerAbility->NotifyPlayerAbilityActivated(this);
+}
+
+void UTerPlayerAbilitySystemComponent::HandlePlayerAbilityEnded(const FAbilityEndedData& Data)
+{
+	if (UTerGameplayAbility* TerAbility = Cast<UTerGameplayAbility>(Data.AbilityThatEnded)) TerAbility->NotifyPlayerAbilityEnded(this, Data.bWasCancelled);
+}
 
 void UTerPlayerAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag& InputTag)
 {

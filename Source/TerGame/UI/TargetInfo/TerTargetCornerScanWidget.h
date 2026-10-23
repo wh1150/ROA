@@ -37,6 +37,8 @@ private:
     friend class FTerTargetPresentationTest;
     void PaintCornerScan(const FGeometry& Geometry, FSlateWindowElementList& DrawElements,
         int32 LayerId, const FLinearColor& Tint) const;
+    void PaintInnerDots(const FGeometry& Geometry, FSlateWindowElementList& DrawElements,
+        int32 LayerId, const FLinearColor& Tint) const;
     static FVector2D GetMarkerPerimeterPoint(double Distance, const FBox2D& Bounds);
     FBox2D GetCornerBounds(float Scale) const;
     FBox2D GetBackgroundBounds(float Scale) const;
@@ -45,8 +47,7 @@ private:
     UPROPERTY(Transient)
     FTerTargetCornerScanSettings CornerScan;
 
-    FBox2D AbsoluteBounds = FBox2D(ForceInit);
-    mutable FBox2D ScreenBounds = FBox2D(ForceInit);
+    FBox2D ScreenBounds = FBox2D(ForceInit); // 마커 위젯 로컬 좌표의 렌더박스
     float ScanElapsed = 0.0f;
     float ScanEraseStart = 0.0f;
     float MarkerExpansion = 1.0f;

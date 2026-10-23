@@ -1,6 +1,7 @@
 #include "UI/FrontEnd/TerInventoryPlayerWidget.h"
 
 #include "Camera/CameraComponent.h"
+#include "Animation/WidgetAnimation.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Components/ListView.h"
 #include "Components/MeshComponent.h"
@@ -35,6 +36,16 @@ void UTerInventoryPlayerWidget::InitializeModulePhases()
     DockProgress = DockElapsed = 0.0f;
     DockOpacity = 1.0f;
     bModuleSwitchCloseFinished = false;
+    bSocketListOpenRequested = false;
+    ResetSocketSelection();
+    if (WGA_ModuleSocket_Open)
+    {
+        StopAnimation(WGA_ModuleSocket_Open);
+    }
+    if (SocketListOverlay)
+    {
+        SocketListOverlay->SetVisibility(ESlateVisibility::Collapsed);
+    }
     SelectedModuleSocketIndex = INDEX_NONE;
     ModuleSocketItems.Reset();
     ModuleSocketCloseRemaining = -1.0f;
@@ -177,6 +188,11 @@ void UTerInventoryPlayerWidget::UpdateModuleDockMovement()
         }
     }
     OnModuleDockUpdated();
+    if (bReturning && ModuleDockStage == EModuleDockStage::Overview)
+    {
+        // 선택 아이콘의 복귀 이동이 끝난 뒤 모든 링크를 함께 블링크한다.
+        ReplayModuleLinks(true);
+    }
     if (ModuleDockStage == EModuleDockStage::Overview && PendingDockPhase != ETerInventoryModulePhase::None)
     {
         const ETerInventoryModulePhase Next = PendingDockPhase;
@@ -324,6 +340,16 @@ void UTerInventoryPlayerWidget::SelectModuleSocket(UObject* Item)
 void UTerInventoryPlayerWidget::PlayModuleSocketClose(UListView* SocketList)
 {
     float EndTime = 0.0f;
+    if (bSelectionIndicatorPresented && WGA_SelectionBar_Disappear)
+    {
+        if (WGA_SelectionBar_Appear)
+        {
+            StopAnimation(WGA_SelectionBar_Appear);
+        }
+        PlayAnimation(WGA_SelectionBar_Disappear);
+        EndTime = WGA_SelectionBar_Disappear->GetEndTime()
+            - WGA_SelectionBar_Disappear->GetStartTime();
+    }
     if (SocketList)
     {
         for (UUserWidget* Entry : SocketList->GetDisplayedEntryWidgets())
@@ -371,6 +397,8 @@ void UTerInventoryPlayerWidget::NativeConstruct()
 {
     Super::NativeConstruct();
     MenuOwner = GetTypedOuter<UTerInventoryScreen>();
+    UnbindModuleInputs();
+    BindModuleInputs();
     if (MenuOwner.IsValid())
     {
         MenuOwner->OnActivated().AddUObject(this, &ThisClass::HandleMenuActivated);
@@ -382,6 +410,9 @@ void UTerInventoryPlayerWidget::NativeConstruct()
 
 void UTerInventoryPlayerWidget::NativeDestruct()
 {
+    UnbindModuleInputs();
+    ModuleSocketCloseRemaining = -1.0f;
+    ResetSocketSelection();
     if (MenuOwner.IsValid())
     {
         MenuOwner->OnActivated().RemoveAll(this);
@@ -457,6 +488,7 @@ void UTerInventoryPlayerWidget::NativeTick(const FGeometry& Geometry, float Delt
     Super::NativeTick(Geometry, DeltaTime);
     UpdateModuleDock(UTerHUDAnimationLibrary::GetHUDDeltaSeconds(this));
     UpdateModuleSocketClose(DeltaTime);
+    UpdateSelectionIndicator(UTerHUDAnimationLibrary::GetHUDDeltaSeconds(this));
     const APlayerController* Player = GetOwningPlayer();
     if (!bShowBodyLeaders || !IsVisible() || !Player
         || (MenuOwner.IsValid() && !MenuOwner->IsActivated()))

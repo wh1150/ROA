@@ -32,7 +32,8 @@ WBP_TargetInfoHUD의 Designer에서 `CornerScanMarker` 선택 → `Corner Scan /
 World pause는 기존 연출 시계를 통해 그대로 반영된다.
 
 위젯은 전체 HUD 크기의 Overlay Fill 상태로 두고 위치·크기·부모를 C++에서 바꾸지 않는다.
-그리기 영역만 타겟 로컬 → 절대 좌표 → 전용 위젯 로컬 좌표로 변환한다.
+그리기 영역만 타겟 로컬 → 전용 위젯 로컬 좌표로 변환한다(Tick 공간 기준).
+HUDSurface의 RetainerBox 안에서도 위치가 어긋나지 않도록 Paint 시점에는 절대좌표를 쓰지 않는다.
 이름이 다르거나 별도 WBP 안에 배치하면 `Bind Corner Scan Marker`로 명시적으로 연결한다.
 
 이것은 화면 UI 배경이다. 적 실루엣 뒤에만 합성하는 Post Process와는 별도다.

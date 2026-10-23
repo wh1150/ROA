@@ -1,13 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Items/Equipment/TerEquipmentInstance.h"
+#include "Items/Equipment/TerEquipmentEffectRuntime.h"
 
 #include "AbilitySystemComponent.h"
+#include "AbilitySystemBlueprintLibrary.h"
+#include "Engine/World.h"
 #include "AbilitySystem/TerGameplayAbility_EquipmentPassive.h"
 #include "GameplayEffect.h"
 #include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
 #include "Items/TerItemInstance.h"
 #include "Items/TerItemDefinition.h"
+#include "Items/TerItemRowData.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "System/TerAssetManager.h"
 #include "TransformMotion/TerPresentationActor.h"
@@ -90,58 +94,33 @@ UTerEquipmentInstance* UTerEquipmentInstance::Create(
 	return Instance;
 }
 
-bool UTerEquipmentInstance::ApplyStatEffects(UAbilitySystemComponent* AbilitySystem, const TArray<FGameplayEffectSpecHandle>& Specs)
+
+bool UTerEquipmentInstance::ApplyEffects(UAbilitySystemComponent* ASC, const TArray<FGameplayEffectSpecHandle>& Specs)
 {
-	if (!AbilitySystem || !AbilitySystem->IsOwnerActorAuthoritative())
+	FTerEquipmentEffectSource Source;
+	FString Error;
+	if (const auto* Fragment = SourceItemDefinition->FindFragment<UTerItemFragment_EquipmentEffects>();
+		Fragment && !Fragment->GetEffectSource(*SourceItemDefinition, Source, Error))
 	{
+		UE_LOG(LogTer, Warning, TEXT("Cannot resolve equipment effects: %s"), *Error);
 		return false;
 	}
-	AppliedAbilitySystem = AbilitySystem;
-	for (const FGameplayEffectSpecHandle& Spec : Specs)
-	{
-		const FActiveGameplayEffectHandle Handle = Spec.IsValid()
-			? AbilitySystem->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get()) : FActiveGameplayEffectHandle();
-		if (!Handle.IsValid())
-		{
-			UE_LOG(LogTer, Warning, TEXT("Cannot apply equipment stat effect for '%s'; rolling back staged effects."), *GetNameSafe(SourceItemDefinition));
-			RemoveEquipmentEffects();
-			return false;
-		}
-		AppliedStatEffects.Add(Handle);
-	}
-	return true;
+	EffectRuntime = NewObject<UTerEquipmentEffectRuntime>(this);
+	EffectRuntime->Initialize(CastChecked<UTerEquipmentManagerComponent>(GetOuter()), Source, this);
+	return EffectRuntime->ApplyEffects(ASC, Specs);
 }
 
 void UTerEquipmentInstance::GrantPassiveAbilities(const UTerItemFragment_EquipmentEffects& Effects)
 {
-	UAbilitySystemComponent* AbilitySystem = AppliedAbilitySystem.Get();
-	if (!AbilitySystem || !AbilitySystem->IsOwnerActorAuthoritative())
-	{
-		return;
-	}
-	for (const TSoftClassPtr<UTerGameplayAbility_EquipmentPassive>& Ability : Effects.PassiveAbilities)
-	{
-		GrantedPassiveAbilities.Add(AbilitySystem->GiveAbility(FGameplayAbilitySpec(Ability.Get(), 1, INDEX_NONE, this)));
-	}
+	if (EffectRuntime) EffectRuntime->GrantPassiveAbilities();
+}
+
+void UTerEquipmentInstance::StartEventSubscriptions(const UTerItemFragment_EquipmentEffects& Effects)
+{
+	if (EffectRuntime) EffectRuntime->StartEventSubscriptions();
 }
 
 void UTerEquipmentInstance::RemoveEquipmentEffects()
 {
-	UAbilitySystemComponent* AbilitySystem = AppliedAbilitySystem.Get();
-	AppliedAbilitySystem.Reset();
-	const TArray<FGameplayAbilitySpecHandle> Abilities = MoveTemp(GrantedPassiveAbilities);
-	const TArray<FActiveGameplayEffectHandle> Effects = MoveTemp(AppliedStatEffects);
-	if (!AbilitySystem || !AbilitySystem->IsOwnerActorAuthoritative())
-	{
-		return;
-	}
-	for (const FGameplayAbilitySpecHandle Handle : Abilities)
-	{
-		AbilitySystem->CancelAbilityHandle(Handle);
-		AbilitySystem->ClearAbility(Handle);
-	}
-	for (const FActiveGameplayEffectHandle Handle : Effects)
-	{
-		AbilitySystem->RemoveActiveGameplayEffect(Handle);
-	}
+	if (EffectRuntime) EffectRuntime->RemoveEquipmentEffects();
 }

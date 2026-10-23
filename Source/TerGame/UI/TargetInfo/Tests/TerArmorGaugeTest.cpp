@@ -6,6 +6,7 @@
 #include "UI/Foundation/TerHUDSurfaceWidget.h"
 #include "Components/DynamicEntryBox.h"
 #include "Components/Image.h"
+#include "Components/ProgressBar.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -69,6 +70,35 @@ bool FTerArmorGaugeTest::RunTest(const FString& Parameters)
     Model->SetArmorData(State);
     TestEqual(TEXT("Zero capacity has no cells"), Model->GaugeCellCount, 0);
 
+    UProgressBar* VerticalBar = NewObject<UProgressBar>(Widget);
+    UProgressBar* HorizontalBar = NewObject<UProgressBar>(Widget);
+    Widget->BindArmorProgressBars(VerticalBar, VerticalBar, HorizontalBar, HorizontalBar);
+    Widget->SetGaugeDisplay(ETerArmorGaugeDisplay::ProgressBar);
+    State.MaxArmor = 1000;
+    State.CurrentArmor = 500;
+    Model->SetArmorData(State);
+    TestEqual(TEXT("Progress bar displays normalized armor"), VerticalBar->GetPercent(), 0.5f);
+    TestEqual(TEXT("Progress mode creates no icon entries"), Widget->GaugeVisuals.Num(), 0);
+    TestEqual(TEXT("Unchanged progress performs no setter"), Widget->RefreshGaugeFill(), 0);
+    Widget->bHorizontalLayoutActive = true;
+    Widget->RefreshGaugeFill();
+    TestEqual(TEXT("Horizontal progress preserves displayed amount"), HorizontalBar->GetPercent(), 0.5f);
+    State.MaxArmor = 2000;
+    Model->SetArmorData(State);
+    TestEqual(TEXT("Maximum-only change updates normalized fill"), HorizontalBar->GetPercent(), 0.25f);
+    Widget->GaugeFillDuration = 1.0f;
+    State.CurrentArmor = 0;
+    Model->SetArmorData(State);
+    Widget->UpdateGaugeTransition(0.0f);
+    TestEqual(TEXT("Zero world delta preserves progress"), HorizontalBar->GetPercent(), 0.25f);
+    Widget->UpdateGaugeTransition(0.5f);
+    TestEqual(TEXT("Progress bar reuses armor interpolation"), HorizontalBar->GetPercent(), 0.125f);
+    Widget->UpdateGaugeTransition(0.5f);
+    TestEqual(TEXT("Progress finishes at zero"), HorizontalBar->GetPercent(), 0.0f);
+    Widget->SetGaugeDisplay(ETerArmorGaugeDisplay::Icons);
+    TestTrue(TEXT("Progress container collapses in icon mode"),
+        HorizontalBar->GetVisibility() == ESlateVisibility::Collapsed);
+
     // 저장된 실제 WBP를 생성해 MVVM 변경이 BP의 GetDynamicMaterial/FillRatio까지 전달되는지 검사한다.
     UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
     GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
@@ -80,6 +110,8 @@ bool FTerArmorGaugeTest::RunTest(const FString& Parameters)
         const TSharedRef<SWidget> Slate = Layout->TakeWidget();
         // 디자이너가 WBP에 설정한 커브와 무관하게 이 검사는 선형 보간의 중간값을 확인한다.
         Layout->GaugeFillCurve = nullptr;
+        Layout->ArmorPerCell = 100.0f;
+        Layout->SetGaugeDisplay(ETerArmorGaugeDisplay::Icons);
         // 실제 보스 컴포넌트의 초기 스냅샷과 피해 델리게이트가 BP MID까지 이어져야 한다.
         AActor* Boss = World->SpawnActor<AActor>();
         UBossArmorComponent* Armor = NewObject<UBossArmorComponent>(Boss);

@@ -36,6 +36,10 @@ public:
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Target|Armor")
     TArray<TObjectPtr<UTerArmorInfoViewModel>> ArmorViewModels;
 
+    // --- 현재 락온 부위의 아머 ID. 선택 없는 몸체 중심에서는 None이다.
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Target|Armor")
+    FName SelectedArmorEntryId;
+
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Target|Armor",
         meta=(DeprecatedProperty, DeprecationMessage="Compatibility only; always zero. Use per-entry gauge fields."))
     int32 SkillShieldCount = 0;
@@ -61,6 +65,7 @@ public:
     void SetDisplayName(const FText& NewName);
     void SetHealth(float NewHealth, float NewMaxHealth);
     void RebuildArmorList();
+    void SetSelectedArmorEntryId(FName EntryId);
 
     UFUNCTION(BlueprintPure, Category = "Target|Source")
     AActor* GetTargetActor() const { return TargetActor.Get(); }

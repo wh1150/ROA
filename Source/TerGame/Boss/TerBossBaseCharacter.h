@@ -35,6 +35,9 @@ class TERGAME_API ABossBaseCharacter : public ACharacter, public IAbilitySystemI
 
 public:
 	ABossBaseCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss", meta=(Categories="Ter.Character.Type.Enemy"))
+	FGameplayTag TargetRankTag;
+
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 	virtual bool TryGetLockOnLocation(FVector& OutLocation) const override;

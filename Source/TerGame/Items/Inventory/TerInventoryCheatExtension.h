@@ -8,7 +8,7 @@
 class UTerInventoryManagerComponent;
 class UTerItemDefinition;
 
-/** Development-only inventory commands. Item selectors use PrimaryAssetId, for example TerItemDefinition:PDA_Item. */
+/** Development-only inventory commands. Item selectors accept asset names (DA_Common_AttackPower) or full PrimaryAssetIds. */
 UCLASS()
 class TERGAME_API UTerInventoryCheatExtension : public UCheatManagerExtension
 {
@@ -38,6 +38,9 @@ public:
 
 	UFUNCTION(Exec)
 	void TerInventoryDump();
+
+	UFUNCTION(Exec)
+	void TerInventoryInfo(const FString& InventoryIndex);
 
 private:
 	UTerInventoryManagerComponent* GetInventoryManager() const;
