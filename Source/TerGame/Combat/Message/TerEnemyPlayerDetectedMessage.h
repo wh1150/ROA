@@ -1,12 +1,12 @@
 ﻿#pragma once
 
-#include "GameplayTagContainer.h"
+#include "CoreMinimal.h"
 #include "TerEnemyPlayerDetectedMessage.generated.h"
 
 class AActor;
 
 USTRUCT(BlueprintType)
-struct TERENEMY_API FTerEnemyPlayerDetectedMessage
+struct TERGAME_API FTerEnemyPlayerDetectedMessage
 {
 	GENERATED_BODY()
 

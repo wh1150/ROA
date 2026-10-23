@@ -2,6 +2,8 @@
 
 namespace TerCombatGameplayTags
 {
+	UE_DEFINE_GAMEPLAY_TAG(Event_PlayerDetected, "Ter.Enemy.PlayerDetected");
+
 	UE_DEFINE_GAMEPLAY_TAG(Reaction_None, "Ter.Combat.Reaction.None");
 	UE_DEFINE_GAMEPLAY_TAG(Reaction_Light, "Ter.Combat.Reaction.Light");
 	UE_DEFINE_GAMEPLAY_TAG(Reaction_Medium, "Ter.Combat.Reaction.Medium");
