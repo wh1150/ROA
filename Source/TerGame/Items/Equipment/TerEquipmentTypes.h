@@ -17,11 +17,19 @@ namespace TerEquipmentSlotTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(CharacterModule_Arm);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(CharacterModule_Leg);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(CharacterModule_Common);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(BurstModule);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(BurstModule_1);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(BurstModule_2);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(BurstModule_3);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(BurstModule_4);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(BurstModule_Common);
 }
 
 /** Item type -> physical slot type. Common is an item type, never a layout cell. */
 namespace TerEquipmentSlotCompatibility
 {
+	/** Ter.Equipment.Slot.<Group>.Common is reserved for item types. */
+	TERGAME_API bool IsCommonItemType(FGameplayTag SlotType);
 	TERGAME_API bool CanEquip(FGameplayTag ItemSlotType, FGameplayTag DestinationSlotType);
 }
 
@@ -76,6 +84,8 @@ struct TERGAME_API FTerEquipmentSlotLayout
 /** Fixed combat semantics (D21), independent of the configurable module layout. */
 namespace TerEquipmentSlots
 {
+	/** Returns 1..4 for exact numbered BurstModule types, or 0 for any other type. */
+	TERGAME_API int32 GetBurstNumber(FGameplayTag SlotType);
 	TERGAME_API extern const FTerEquipmentSlot Katana;
 	TERGAME_API extern const FTerEquipmentSlot GreatSword;
 }

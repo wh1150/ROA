@@ -37,7 +37,7 @@ bool UTerEquipmentManagerComponent::ValidateSetDefinitions(const TArray<const UT
 	{
 		const auto* Fragment = Definition ? Definition->FindFragment<UTerItemFragment_EquipmentEffects>() : nullptr;
 		if (!Fragment) continue;
-		if (!Fragment->ValidateSetMembership(Error)) return false;
+		if (!Fragment->ValidateSetMembership(*Definition, Error)) return false;
 		const auto* Set = Fragment->SetDefinition.Get();
 		if (!Set) continue;
 		if (const auto* Existing = Sets.Find(Set->SetTag))

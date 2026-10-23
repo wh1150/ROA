@@ -49,8 +49,14 @@ bool UTerItemFragment_EquipmentEffects::GetEffectSource(const UTerItemDefinition
 	return true;
 }
 
-bool UTerItemFragment_EquipmentEffects::ValidateSetMembership(FString& Error) const
+bool UTerItemFragment_EquipmentEffects::ValidateSetMembership(const UTerItemDefinition& Definition, FString& Error) const
 {
+	const auto* Equippable = Definition.FindFragment<UTerItemFragment_Equippable>();
+	if (SetDefinition && Equippable && Equippable->SlotType.MatchesTag(TerEquipmentSlotTags::BurstModule))
+	{
+		Error = TEXT("BurstModule equipment cannot reference a SetDefinition or participate in a set.");
+		return false;
+	}
 	return !SetDefinition || SetDefinition->ValidateDefinition(Error);
 }
 
@@ -81,7 +87,7 @@ bool UTerItemFragment_EquipmentEffects::BuildEffectSpecs(UAbilitySystemComponent
 {
 	Specs.Reset();
 	FTerEquipmentEffectSource Source;
-	return GetEquipmentData(Definition, Error) && ValidateSetMembership(Error) &&
+	return GetEquipmentData(Definition, Error) && ValidateSetMembership(Definition, Error) &&
 		GetEffectSource(Definition, Source, Error) && Source.BuildEffectSpecs(ASC, SourceObject, Specs, Error);
 }
 
@@ -95,7 +101,7 @@ EDataValidationResult UTerItemFragment_EquipmentEffects::ValidateFragment(
 	if (GetEffectSource(Definition, Source, Error)) Result = Source.ValidateData(Context);
 	else Context.AddError(FText::FromString(Error));
 	if (!Definition.FindFragment<UTerItemFragment_Equippable>() || !GetEquipmentData(Definition, Error) || !
-		ValidateSetMembership(Error))
+		ValidateSetMembership(Definition, Error))
 	{
 		Context.AddError(FText::FromString(Error.IsEmpty() ? TEXT("EquipmentEffects requires Equippable.") : Error));
 		Result = EDataValidationResult::Invalid;

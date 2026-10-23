@@ -24,7 +24,7 @@ class TERGAME_API UTerItemFragment_EquipmentEffects : public UTerItemFragment
 
 public:
 	bool GetEffectSource(const UTerItemDefinition& Definition, FTerEquipmentEffectSource& OutSource, FString& OutError) const;
-	bool ValidateSetMembership(FString& OutError) const;
+	bool ValidateSetMembership(const UTerItemDefinition& Definition, FString& OutError) const;
 	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Set")
 	TObjectPtr<class UTerEquipmentSetDefinition> SetDefinition;
