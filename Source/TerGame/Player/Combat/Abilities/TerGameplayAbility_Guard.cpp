@@ -138,6 +138,17 @@ void UTerGameplayAbility_Guard::EndAbility(const FGameplayAbilitySpecHandle Hand
 		? Avatar->FindComponentByClass<UTerWeaponPresentationComponent>()
 		: nullptr; Presentation && ActiveEquipmentSlot != ETerEquipmentSlot::None)
 	{
+		// Guard break cancels this ability before OnReactionRequested is broadcast.
+		// Spawn at the guarding weapon before it transitions back to its stowed socket.
+		if (bWasCancelled && ActiveCombat.IsValid()
+			&& ActiveCombat->GetActiveReaction() == ETerCombatReaction::GuardBroken)
+		{
+			const ATerPresentationActor* Weapon = Presentation->GetPresentedActor(ActiveEquipmentSlot);
+			if (UTerGuardEffectComponent* GuardEffect = Weapon ? Weapon->FindComponentByClass<UTerGuardEffectComponent>() : nullptr)
+			{
+				GuardEffect->PlayGuardBreakEffect(Avatar->GetActorRotation());
+			}
+		}
 		Presentation->SetWeaponPresentationState(ActiveEquipmentSlot, ETerWeaponPresentationState::Stowed);
 	}
 
