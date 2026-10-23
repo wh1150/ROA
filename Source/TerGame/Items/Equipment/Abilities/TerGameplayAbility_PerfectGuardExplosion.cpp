@@ -5,6 +5,7 @@
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Combat/Damage/TerDamageable.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "CollisionQueryParams.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
@@ -195,6 +196,9 @@ void UTerGameplayAbility_PerfectGuardExplosion::HandleScriptEvent(FGameplayTag E
 		return;
 	}
 	if (!EventTag.MatchesTag(TerPlayerEventTags::Attack_Hit) || !bArmed) return;
+	// Perfect-guard poise counters also report Attack.Hit, but cannot consume the next attack.
+	if (Payload.InstigatorTags.HasTag(TerCombatGameplayTags::Attack_PerfectGuardCounter)
+		|| (HitData && HitData->GetHitId() == TerCombatGameplayTags::Attack_PerfectGuardCounter.GetTag().GetTagName())) return;
 	if (!GetWorld() || GetWorld()->GetTimeSeconds() >= ArmedUntil)
 	{
 		Disarm();

@@ -3,6 +3,7 @@
 #include "AbilitySystem/TerGameplayAbility_EquipmentPassive.h"
 
 #include "AbilitySystemComponent.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "GameplayAbilitySpec.h"
 #include "Templates/UnrealTemplate.h"
 #include "Items/Equipment/TerEquipmentInstance.h"
@@ -35,6 +36,9 @@ UTerGameplayAbility_EquipmentPassive::UTerGameplayAbility_EquipmentPassive()
 {
 	InstancingPolicy = EGameplayAbilityInstancingPolicy::InstancedPerActor;
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::ServerOnly;
+	FGameplayTagContainer Tags = GetAssetTags();
+	Tags.AddTag(TerCombatGameplayTags::Ability_EquipmentPassive);
+	SetAssetTags(Tags);
 }
 
 void UTerGameplayAbility_EquipmentPassive::OnGiveAbility(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec)
