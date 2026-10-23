@@ -41,8 +41,7 @@ void UTerInventoryModuleLinkWidget::NativeDestruct()
 
 void UTerInventoryModuleLinkWidget::HandlePhaseClicked()
 {
-    if (RevealElapsed < FMath::Max(0.0f, RevealStartDelay)
-        + FMath::Max(0.0f, LeaderDuration) + FMath::Max(0.0f, IconDelay))
+    if (RevealElapsed < FMath::Max(0.0f, RevealStartDelay) + FMath::Max(0.0f, IconDelay))
     {
         return;
     }
@@ -120,11 +119,8 @@ FWidgetTransform UTerInventoryModuleLinkWidget::GetDockRenderTransform(
 
 float UTerInventoryModuleLinkWidget::GetRevealDuration() const
 {
-    const float CornerEnd = FMath::Max(0.0f, CornerDelay)
-        + UTerUIEffectLibrary::GetCornerScanAppearDuration(CornerScan);
-    const float IconEnd = FMath::Max(0.0f, IconDelay) + FMath::Max(0.0f, IconBlinkDuration);
-    return FMath::Max(0.0f, RevealStartDelay) + FMath::Max(0.0f, LeaderDuration)
-        + FMath::Max(CornerEnd, IconEnd);
+    return FMath::Max(0.0f, RevealStartDelay) + FMath::Max(0.0f, IconDelay)
+        + FMath::Max(0.0f, IconBlinkDuration);
 }
 
 float UTerInventoryModuleLinkWidget::GetDecorationDuration() const
@@ -135,8 +131,8 @@ float UTerInventoryModuleLinkWidget::GetDecorationDuration() const
 
 float UTerInventoryModuleLinkWidget::GetIconOpacity(float AnimationTime) const
 {
-    const float Time = AnimationTime - FMath::Max(0.0f, LeaderDuration)
-        - FMath::Max(0.0f, IconDelay);
+    // 리드라인·코너스캔과 독립적으로 연출 시작(리드라인 시작) 기준 시각을 사용한다.
+    const float Time = AnimationTime - FMath::Max(0.0f, IconDelay);
     if (Time < 0.0f)
     {
         return 0.0f;

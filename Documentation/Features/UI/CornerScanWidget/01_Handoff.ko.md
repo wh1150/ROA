@@ -19,7 +19,7 @@
 
 WBP_TargetInfoHUD의 Designer에서 `CornerScanMarker` 선택 → `Corner Scan / Background`:
 
-- Background Material: UI용 MI 지정. 타겟 기본 연결은 MI_TargetInfoBackgroundNoise.
+- Background Material: UI용 MI 지정. 타겟 기본 연결은 MI_TargetInfo_Noise.
 - Background Tint: 배경의 색상·알파 배율.
 
 아머에도 배경이 필요하면 WBP_ArmorInfoLayout의 같은 자식 속성에서 따로 지정한다.

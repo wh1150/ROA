@@ -143,7 +143,7 @@ Mesh Component Name을 비우면 이제 기본 메시를 먼저 검사한 뒤 �
 
 기존 색·두께·머티리얼·소켓별 끝점을 새 클래스 기본값과 Screen의 PlayerPanel 템플릿에 이전했다.
 두 끝점은 사용자 값 (1,1)을 유지하여 모두 우하단으로 향한다. 별도 위치가 필요하면 각각 수정한다.
-머티리얼은 사용자가 옮긴 Materials/Elly/M_InventoryBodyLeaders 경로를 유지했다.
+머티리얼은 사용자가 옮긴 Materials/Elly/M_Inventory_BodyLeaders 경로를 유지했다.
 백업: Saved/Backups/InventoryPlayerSplit (기존 WBP 2개와 settings.json).
 
 검증: InventoryPlayerSplit-build.log Succeeded, 리드라인 2개 시각 확인 및 MID LeaderCount=2.

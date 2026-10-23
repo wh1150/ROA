@@ -3,7 +3,7 @@
 WBP_TargetInfoHUD의 Designer에서 Image를 직접 배치하고 이름을 `BackgroundImage`로 설정한다.
 이름이 다르거나 중첩 WBP 안에 있다면 Pre Construct에서 `Bind Background Image`에 Image를 전달한다.
 Class Defaults의 `Target Info / Appearance / Materials / Background Material`에 UI 머티리얼 인스턴스를 지정한다.
-기존 `MI_TargetInfoBackgroundNoise` 같은 UI용 에셋을 사용한다. `MI_PP_...`는 Image용이 아니다.
+기존 `MI_TargetInfo_Noise` 같은 UI용 에셋을 사용한다. `MI_PP_...`는 Image용이 아니다.
 
 런타임 변경은 `Set Background Material`을 호출한다. None을 전달하면 이미지 리소스를 비운다.
 연결된 Image의 브러시 리소스만 변경하며 크기·Tint·슬롯·가시성·계층 순서는 BP가 결정한다.

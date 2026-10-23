@@ -82,7 +82,8 @@ BP 저장 성공 반환만으로 동작을 확정하지 않고 컴파일과 새 
   경로(시작점 쪽 아이콘 측면 중앙 + 수평 꺾임)와 그리기는 MakeBoxLeaderLine, 코너는 MakeCornerScan이 담당한다.
 - 코너스캔 시작은 LeaderDuration + CornerDelay. 이후 시간은 FTerUICornerScanSettings(CornerScan)를 따른다.
   종료 시각은 GetCornerScanAppearDuration. CornerStagger/Duration/GrowthCurve/Length는 2026-10-22 제거했다.
-- 아이콘 시작은 LeaderDuration + IconDelay. IconBlinkDuration 동안 IconBlinkCurve의 알파를 사용한다.
+- 아이콘 시작은 AnimationTime(= RevealElapsed - RevealStartDelay) 기준 IconDelay. 리드라인·코너 시간과 독립이며
+  클릭 허용 시점도 같다. IconBlinkDuration 동안 IconBlinkCurve의 알파를 사용한다.
 - 커브가 없으면 IconBlinkCount의 주기마다 전반 1/후반 0을 출력한다. 완료 후 1로 고정한다.
 - 전체 종료는 StartDelay + LeaderDuration + max(코너 종료, 아이콘 종료)다.
   한 연출의 완료로 더 긴 다른 연출을 끊지 않는다.

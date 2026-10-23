@@ -41,7 +41,7 @@
 
 ## 머티리얼과 대상
 
-기존 `MI_SchoolGirlIcon`, `MI_KatanaIcon`, `MI_SugetBotIcon`을 사용한다. 해칭은 각 Image의
+기존 `MI_Inventory_Icon_SchoolGirl`, `MI_Inventory_Icon_Katana`, `MI_Inventory_Icon_SugetBot`을 사용한다. 해칭은 각 Image의
 독립적인 MID에서 `Selected`를 조절하므로 원본 MI의 저장된 Selected 값과 무관하게 선택 규칙이 유지된다.
 해칭 간격·각도·속도 등은 기존 원본 MI에서 조정한다. 서로 다른 아이콘의 MID를 공유하지 않는다.
 
@@ -69,7 +69,7 @@ Paint의 창 기준 좌표를 혼합하지 않는다. 창 이동·해상도·DPI
 | Module Link / Animation / Timing | Reveal Start Delay | 전체 연출 전 대기(초), 기본 0.2 |
 | Module Link / Appearance / Leader | Leader Growth Curve | 시간 0~1 → 선 길이 0~1 |
 | Module Link / Appearance / Corner Scan | Corner Scan › Outer Growth Curve | ㄱ자 확장 시간 0~1 → 길이 0~1 |
-| Module Link / Appearance / Icon Reveal | Icon Delay | 리드라인 완료 후 아이콘 대기(초) |
+| Module Link / Appearance / Icon Reveal | Icon Delay | 연출 시작(리드라인 시작)부터 아이콘 블링크까지 대기(초). 리드라인·코너 시간과 독립 |
 | 같은 카테고리 | Icon Blink Duration | 아이콘 블링크 전체 길이(초), 기본 0.4 |
 | 같은 카테고리 | Icon Blink Curve | 시간 0~1 → 아이콘 불투명도 0~1 |
 | 같은 카테고리 | Icon Blink Count | 커브가 없을 때의 점멸 횟수, 기본 3 |
@@ -86,7 +86,8 @@ BP의 렌더 위치 보정을 사용하며 C++에서 슬롯이나 위젯 계층�
 Icon Blink Curve를 지정하면 Blink Count는 사용하지 않고 Details에서도 숨긴다.
 코너스캔 값은 타겟 인포(`WBP_TargetInfoHUD`의 Corner Scan)와 같은 의미다. 현재 링크 BP에는 타겟 인포 값을 복사해 두었다.
 
-전체 대기 → 리드라인 → 아이콘 블링크와 코너 생성 순이다. 아이콘과 코너의 지연은 독립적이다.
+전체 대기 후 연출이 시작되면 리드라인 → 코너스캔이 진행되고, 아이콘은 연출 시작 기준 Icon Delay 시점에 블링크를 시작한다.
+현재 값 기준 참고 시각(연출 시작=0): 리드라인 완료 0.8, 코너스캔 시작 0.88, ㄱ자 확장 완료 약 2.08, 내부 점 소멸 완료 약 2.75.
 대기 중 대상 옆 아이콘은 숨기며, 나타나기 전의 아이콘 클릭은 무시한다.
 우하단 탐색 아이콘은 계속 사용할 수 있다. 블링크는 생성 불투명도만 바꾸고 선택 해칭과 독립이다.
 각 연출은 완료 시 길이/불투명도 1로 정착한다. Replay Reveal로 전체 대기부터 재시작할 수 있다.

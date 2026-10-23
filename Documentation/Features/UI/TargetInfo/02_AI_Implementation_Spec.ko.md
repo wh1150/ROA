@@ -751,9 +751,9 @@ GetGlyphRestoreProgress는 비공백 글자 위치를 시드 기반 Fisher-Yates
 - UTerHUDSurfaceWidget.SetHUDContent: WidgetTree 루트 URetainerBox에 원래 UUserWidget을 연결. Texture 파라미터, Phase=0/PhaseCount=1. 별도 복제 상태 머신을 만들지 않는다.
 - UTerTargetInfoWidget.AddHUDToPlayerScreen: Surface를 생성하고 내용 연결 후 호스트 소유 참조를 보관한다. SetContent가 호출하는 RemoveFromParent와 재귀하지 않도록 연결 순서를 지킨다. RemoveFromParent는 호스트 참조를 먼저 비운 뒤 화면·내용을 제거한다.
 - PlayerController의 락온 HUD 및 CreateArmorWidgets 경로가 AddHUDToPlayerScreen을 사용한다. 기존 Layout/InfoContent 부모와 NativePaint는 유지하여 Ver/Hor 교체·좌표 계산·글자별 Paint를 모두 캡처한다.
-- M_HUDSurface: UI/AlphaComposite. TextureObjectParameter(Texture) → Custom. 실제 텍스처 크기로 픽셀 단위 오프셋을 계산한다. RGB 채널별 샘플과 최대 알파로 앞면을 구성하고, 3×3 가중 블러의 premultiplied 색·알파를 뒤에 합성한다. 샘플 경계 밖의 블러는 0으로 처리한다.
+- M_HUD_Surface: UI/AlphaComposite. TextureObjectParameter(Texture) → Custom. 실제 텍스처 크기로 픽셀 단위 오프셋을 계산한다. RGB 채널별 샘플과 최대 알파로 앞면을 구성하고, 3×3 가중 블러의 premultiplied 색·알파를 뒤에 합성한다. 샘플 경계 밖의 블러는 0으로 처리한다.
 - 앞면 + 뒷면 × (1 - 앞면 알파)로 합성한다. RGB/알파를 함께 처리하여 투명 배경이 사각 배경으로 변하지 않게 한다.
-- 독립 MI_TargetHUDSurface/MI_ArmorHUDSurface. MainHUD는 기존 후면 Retainer의 MI_HUDSurfaceBlur와 새 SharpHUDRetainer의 MI_HUDSurfaceSharp를 사용한다.
+- 독립 MI_TargetInfo_Surface_Target/MI_TargetInfo_Surface_Armor. MainHUD는 기존 후면 Retainer의 MI_HUDSurfaceBlur와 새 SharpHUDRetainer의 MI_HUDSurfaceSharp를 사용한다.
 - Scripts/Editor/CreateHUDSurfaceMaterial.py는 없는 공통 머티리얼·인스턴스만 생성하며 이미 저장된 자산을 덮어쓰지 않는다.
 - 에셋 이동 이후 남아 있던 기본 LeaderMaterial과 ArmorDocking 테스트의 Hor WBP 참조를 현재 경로로 수정했다.
 - Retainer는 HUD별 매 프레임 렌더 타겟을 갱신한다. 다수 아머 표시 시 GPU 비용은 별도 프로파일링이 필요하며, 현재 성능 수치를 주장하지 않는다.
@@ -773,7 +773,7 @@ SetBlur와 SetChromaticAberration은 BlueprintCallable로 제공하고 SetEffect
 
 FTerHUDSurfaceSettings에 bAntiAliasingEnabled=true, AntiAliasingStrength=0.5를 추가한다. SetAntiAliasing은 기존 SetEffectSettings를 공유하며 강도를 0~1로 제한한다. ApplyEffectSettings는 비활성 시 MID의 AntiAliasingStrength를 0으로 전달한다.
 
-Scripts/Editor/HUDSurface.hlsl은 M_HUDSurface Custom 노드에 삽입되는 소스다. premultiplied RGB/알파 블러·색수차를 Composite로 합성한 뒤 FXAA를 수행한다. 대각 4샘플의 luminance + alpha로 방향을 구하고, 저대비 영역을 우회한다. 방향 샘플 A/B 중 이웃 범위를 벗어나지 않는 결과를 선택해 강도만큼 혼합한다. 강도 0에서는 중심 합성만 수행한다. AA는 샘플 수를 늘리므로 다수 아머 표시 성능은 별도 프로파일링이 필요하다.
+Scripts/Editor/HUDSurface.hlsl은 M_HUD_Surface Custom 노드에 삽입되는 소스다. premultiplied RGB/알파 블러·색수차를 Composite로 합성한 뒤 FXAA를 수행한다. 대각 4샘플의 luminance + alpha로 방향을 구하고, 저대비 영역을 우회한다. 방향 샘플 A/B 중 이웃 범위를 벗어나지 않는 결과를 선택해 강도만큼 혼합한다. 강도 0에서는 중심 합성만 수행한다. AA는 샘플 수를 늘리므로 다수 아머 표시 성능은 별도 프로파일링이 필요하다.
 
 CreateHUDSurfaceMaterial.py는 기존 파라미터와 인스턴스 오버라이드를 유지하며 공통 Custom 코드 및 AA 입력을 갱신한다. MaterialExpressionCustom 1개임을 확인한 뒤 AA Scalar를 중복 생성하지 않는다. 백업 M_HUDSurface는 Saved/Backups/HUDSurfaceAA에 보관한다.
 

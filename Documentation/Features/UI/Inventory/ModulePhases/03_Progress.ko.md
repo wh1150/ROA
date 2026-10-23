@@ -290,3 +290,13 @@
   사용자 수정 위치를 유지했으므로 이를 구도 검증 통과로 보고하지 않는다. 별도 위치 조정이 필요하다.
 - ViewModel 테스트는 실제 표시 항목 1개 상태에서 수행했다.
   PIE 종료 후 백그라운드 CPU 절전 설정을 원래 True로 복원했다.
+
+## 2026-10-23 아이콘 등장 시점
+
+- 아이콘 블링크를 코너스캔 생성 연출 종료 후로 이동. 기존 BP 속성 IconDelay를 유지하고 의미만 "코너스캔 종료 후 대기"로 변경
+  (Details 표시명 Icon Delay After Corner Scan). 클릭 허용 시점, Reveal 총 시간도 같이 갱신.
+- 검증: 빌드 성공. PIE에서 아이콘 불투명도 로그 — 현재 BP 값(RevealStartDelay 1.3, Leader 0.8, 코너 1.945, IconDelay 0.8)
+  기준 약 4.85초에 블링크 시작, 5.0초 전후 1 확인.
+- (후속) 사용자 요청으로 IconDelay 기준을 "코너스캔 종료 후"에서 "연출 시작(리드라인 시작)"으로 변경. 표시명 원복(Icon Delay).
+  RevealDuration = RevealStartDelay + IconDelay + IconBlinkDuration. 검증: 빌드 성공, PIE에서 IconDelay 0일 때
+  인벤토리 열림 후 약 1.3초(RevealStartDelay)에 아이콘 블링크 시작 확인.

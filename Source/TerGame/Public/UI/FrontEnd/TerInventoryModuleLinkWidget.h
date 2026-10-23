@@ -157,7 +157,8 @@ public:
         meta=(ClampMin="0.0"))
     float CornerPadding = 8.0f;
 
-    // --- 리드라인 완료 후 아이콘 블링크까지의 대기(초). 코너 대기와 독립적으로 조정한다.
+    // --- 연출 시작(Reveal Start Delay 이후 리드라인이 그려지기 시작하는 순간)부터 아이콘 블링크까지의 대기(초).
+    //     리드라인·코너스캔 시간과 독립적이다. 예: 리드라인 0.8 + 코너 대기 0.08이면 0.88에 코너스캔이 시작된다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Icon Reveal",
         meta=(ClampMin="0.0", Units="s"))
     float IconDelay = 0.0f;
