@@ -88,18 +88,72 @@ namespace TerEquipmentManagerComponentPrivate
 		return Inventory->FindItemByIndex(FCString::Atoi(*Args[0]));
 	}
 
+	bool ParseDebugEquipmentSlot(const TArray<FString>& Args, FGameplayTag ItemSlotType, FTerEquipmentSlot& OutSlot)
+	{
+		if (Args.Num() < 1 || Args.Num() > 2)
+		{
+			return false;
+		}
+		FString IndexText = Args.Num() > 1 ? Args[1] : TEXT("0");
+		FGameplayTag SlotType = ItemSlotType;
+		FString TypeText;
+		FString ExplicitIndex;
+		if (IndexText.Split(TEXT("["), &TypeText, &ExplicitIndex))
+		{
+			if (TypeText.IsEmpty() || !ExplicitIndex.RemoveFromEnd(TEXT("]")))
+			{
+				return false;
+			}
+			if (TypeText.Equals(TEXT("Head"), ESearchCase::IgnoreCase) || TypeText.Equals(TEXT("Torso"), ESearchCase::IgnoreCase) ||
+				TypeText.Equals(TEXT("Arm"), ESearchCase::IgnoreCase) || TypeText.Equals(TEXT("Leg"), ESearchCase::IgnoreCase))
+			{
+				TypeText = TEXT("CharacterModule.") + TypeText;
+			}
+			if (!TypeText.StartsWith(TEXT("Ter.Equipment.Slot.")))
+			{
+				TypeText = TEXT("Ter.Equipment.Slot.") + TypeText;
+			}
+			SlotType = FGameplayTag::RequestGameplayTag(FName(*TypeText), false);
+			IndexText = MoveTemp(ExplicitIndex);
+		}
+		if (IndexText.IsEmpty())
+		{
+			return false;
+		}
+		for (const TCHAR Character : IndexText)
+		{
+			if (!FChar::IsDigit(Character))
+			{
+				return false;
+			}
+		}
+		int32 SlotIndex = INDEX_NONE;
+		if (!LexTryParseString(SlotIndex, *IndexText) || SlotIndex < 0 ||
+			!TerEquipmentSlotCompatibility::CanEquip(ItemSlotType, SlotType))
+		{
+			return false;
+		}
+		OutSlot = FTerEquipmentSlot(SlotType, SlotIndex);
+		return true;
+	}
+
 	FAutoConsoleCommandWithWorldAndArgs CCmdTerEquipInventoryItem(
 		TEXT("Ter.Debug.EquipInventoryItem"),
-		TEXT("Temporarily equips an inventory item by index. Usage: Ter.Debug.EquipInventoryItem <InventoryIndex> [SlotIndex]"),
+		TEXT("Usage: Ter.Debug.EquipInventoryItem <InventoryIndex> [SlotIndex|SlotType[SlotIndex]]. Common items require an explicit physical slot, e.g. Ter.Debug.EquipInventoryItem 4 Head[0]. CharacterModule.Head[0] and full Ter.Equipment.Slot.* tags are also accepted."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			ATerPlayerState* PlayerState = GetFirstTerPlayerState(World);
 			UTerItemInstance* ItemInstance = GetDebugInventoryItem(Args, World);
 			UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr;
-			const bool bAccepted = Equipment && ItemInstance && Equipment->EquipItem(ItemInstance, FTerEquipmentSlot(
-				ItemInstance->GetDefinition()->FindFragment<UTerItemFragment_Equippable>()
-					? ItemInstance->GetDefinition()->FindFragment<UTerItemFragment_Equippable>()->SlotType : FGameplayTag(),
-				Args.Num() > 1 ? FCString::Atoi(*Args[1]) : 0));
+			const UTerItemDefinition* Definition = ItemInstance ? ItemInstance->GetDefinition() : nullptr;
+			const UTerItemFragment_Equippable* Equippable = Definition ? Definition->FindFragment<UTerItemFragment_Equippable>() : nullptr;
+			FTerEquipmentSlot Slot;
+			if (!Equipment || !Equippable || !ParseDebugEquipmentSlot(Args, Equippable->SlotType, Slot))
+			{
+				UE_LOG(LogTer, Warning, TEXT("EQUIPMENT DEBUG: expected <InventoryIndex> [SlotIndex|SlotType[SlotIndex]] for an equippable item. Common items require Head/Torso/Arm/Leg, e.g. Ter.Debug.EquipInventoryItem 4 Head[0]."));
+				return;
+			}
+			const bool bAccepted = Equipment->EquipItem(ItemInstance, Slot);
 			UE_LOG(LogTer, Log, TEXT("EQUIPMENT DEBUG: equip index %s %s."),
 				Args.IsEmpty() ? TEXT("<missing>") : *Args[0], bAccepted ? TEXT("accepted") : TEXT("failed"));
 		}));

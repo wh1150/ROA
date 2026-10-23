@@ -30,7 +30,7 @@ class TERGAME_API UTerEquipmentSetDefinition : public UDataAsset
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, meta=(Categories="Ter.Item.Set"))
 	FGameplayTag SetTag;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)

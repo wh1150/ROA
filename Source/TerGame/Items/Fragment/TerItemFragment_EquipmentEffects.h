@@ -26,7 +26,7 @@ public:
 	FTerEquipmentEffectSource GetEffectSource(const UTerItemDefinition& Definition) const;
 	bool ValidateSetMembership(FString& OutError) const;
 	
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Set")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Set", meta=(Categories="Ter.Item.Set"))
 	FGameplayTag SetTag;
 	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Set")

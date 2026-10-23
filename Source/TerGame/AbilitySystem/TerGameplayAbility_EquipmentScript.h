@@ -19,7 +19,7 @@ public:
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 protected:
-	UPROPERTY(EditDefaultsOnly, Category="Equipment|Events")
+	UPROPERTY(EditDefaultsOnly, Category="Equipment|Events", meta=(Categories="Ter.Player.Event"))
 	FGameplayTagContainer EventTags;
 
 	virtual bool StartScript(FName ItemRowName, FGameplayTag SetTag) { return true; }

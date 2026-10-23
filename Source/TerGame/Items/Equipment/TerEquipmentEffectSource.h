@@ -38,7 +38,7 @@ struct TERGAME_API FTerEquipmentEffectEntry
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect")
 	ETerEquipmentEffectTarget Target = ETerEquipmentEffectTarget::Self;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect", meta=(Categories="Ter.Item.Effect"))
 	FGameplayTag EffectTag;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect",
@@ -46,10 +46,10 @@ struct TERGAME_API FTerEquipmentEffectEntry
 	FDataTableRowHandle MagnitudeRow;
 
 	/** Matches this tag and its descendants. Only event timings may use event data. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect|Event")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect|Event", meta=(Categories="Ter.Player.Event"))
 	FGameplayTag EventTag;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect|Event")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect|Event", meta=(Categories="Ter"))
 	FGameplayTagQuery EventTagConditions;
 
 	bool IsEventEffect() const

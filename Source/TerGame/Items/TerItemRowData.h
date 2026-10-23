@@ -73,10 +73,10 @@ struct TERGAME_API FTerEquipmentEffectRow : public FTableRowBase
 	FName ItemRowName;
 
 	/** Set rows leave ItemRowName empty; item rows leave SetTag empty. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(DataTableImportOptional))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(DataTableImportOptional, Categories="Ter.Item.Set"))
 	FGameplayTag SetTag;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(Categories="Ter.Item.Effect"))
 	FGameplayTag EffectTag;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment")
