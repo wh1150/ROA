@@ -77,6 +77,9 @@ public:
 	UTerBurstSlotUpgradeModuleData* GetEquippedBurstSlotUpgradeModule(
 		UPARAM(meta=(Categories="Ter.Item.Equipment")) FGameplayTag AttackTag) const;
 
+	UFUNCTION(BlueprintCallable, Category="Ter|Combat|Burst Slot Upgrade Module")
+	bool UnequipBurstSlotUpgradeModule(UPARAM(meta=(Categories="Ter.Item.Equipment")) FGameplayTag AttackTag);
+
 	/** Grants AbilitySets on authority. Safe to call on every ASC init and possession; grants only once. */
 	void GrantAbilitySets();
 

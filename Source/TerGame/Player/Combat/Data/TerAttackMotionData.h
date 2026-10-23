@@ -8,7 +8,6 @@
 class UAnimMontage;
 class UTerAttackChargeData;
 class UTerAttackFollowUpData;
-class UTerCooperativeAttackPattern;
 
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerAttackDamageSettings
@@ -42,7 +41,7 @@ public:
 	FText Description;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack")
-	FTerAttackDamageSettings DamageSettings;
+	FTerAttackDamageSettings  DamageSettings;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack", meta=(ClampMin="0"))
 	float PoiseMultiplier = 1.0f;
@@ -64,10 +63,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Burst",
 		meta=(EditCondition="AttackType == ETerAttackType::Burst && BurstType == ETerBurstType::FollowUp", EditConditionHides))
 	TObjectPtr<UTerAttackFollowUpData> FollowUpData;
-
-	/** Cooperative attack fired with this motion. Empty means no cooperative attack. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Cooperative")
-	TObjectPtr<UTerCooperativeAttackPattern> CooperativePattern;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Weapon Presentation")
 	FName ActionSocketName;

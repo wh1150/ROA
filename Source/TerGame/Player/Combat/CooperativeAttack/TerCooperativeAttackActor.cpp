@@ -19,6 +19,7 @@
 #include "Player/Combat/CooperativeAttack/TerAnimNotifyState_CoopFollowPlayer.h"
 #include "Player/Combat/CooperativeAttack/TerAnimNotifyState_CoopTrail.h"
 #include "Player/Combat/CooperativeAttack/TerCooperativeAttackDebugComponent.h"
+#include "Player/Combat/CooperativeAttack/TerCooperativeAttackModuleData.h"
 #include "Player/Combat/CooperativeAttack/TerCooperativeAttackPattern.h"
 #include "Player/Combat/CooperativeAttack/TerCooperativeBitActor.h"
 #include "Player/TerPlayerActionStateMessage.h"
@@ -671,8 +672,9 @@ void ATerCooperativeAttackActor::OnPlayerAttackStarted(FGameplayTag Channel, con
 		return;
 	}
 	LastAttackRequestTime = GetWorld()->GetTimeSeconds();
-	// Each attack motion fires its own fixed pattern; motions without one fire nothing.
-	MotionPattern = Message.CooperativePattern;
+	// Only a Cooperative Attack Module equipped on the started Burst fires, with the pattern for this motion of it.
+	const UTerCooperativeAttackModuleData* Module = Cast<UTerCooperativeAttackModuleData>(Message.BurstSlotUpgradeModule);
+	MotionPattern = Module ? Module->GetPattern(Message.FollowUpIndex) : nullptr;
 	if (bTestAllPlayerAttacks)
 	{
 		NextTestPatternIndex = TestPatterns.IsEmpty() ? 0 : NextTestPatternIndex % TestPatterns.Num();

@@ -346,7 +346,10 @@ void UTerGameplayAbility_Attack::PlayAttackMontage()
 		FTerPlayerAttackStartedMessage Message;
 		Message.Character = Avatar;
 		Message.AttackTag = AttackTag;
-		Message.CooperativePattern = AttackData->CooperativePattern;
+		Message.AttackType = AttackData->AttackType;
+		Message.BurstSlotUpgradeModule = ActiveBurstSlotUpgradeModule;
+		// Follow-ups advance NextIndex before playing, so the Burst's own motion reads INDEX_NONE.
+		Message.FollowUpIndex = FollowUpState.NextIndex - 1;
 		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::Message_Player_AttackStarted, Message);
 	}
 }

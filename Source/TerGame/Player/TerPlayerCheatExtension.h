@@ -35,7 +35,19 @@ public:
 	UFUNCTION(Exec)
 	void TerPlayerGuardBreak(float DirectionDegrees = 0.0f);
 
+	/** Equips a Burst Slot Upgrade Module (asset name such as DA_CoopModule_PinRainDense, or a full object path) on one Burst slot tag (Ter.Item.Equipment.GreatSword.Burst2). */
+	UFUNCTION(Exec)
+	void TerBurstModuleEquip(const FString& BurstAttackTag, const FString& Module);
+
+	UFUNCTION(Exec)
+	void TerBurstModuleClear(const FString& BurstAttackTag);
+
+	/** Logs every Burst slot of the current attack preset and its equipped module. */
+	UFUNCTION(Exec)
+	void TerBurstModuleDump();
+
 private:
 	UTerPlayerCombatComponent* GetPlayerCombat() const;
+	class ATerPlayerState* GetAuthorityPlayerState() const;
 	void RequestReaction(const FTerCombatReactionResult& Result, float DirectionDegrees);
 };

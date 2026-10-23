@@ -25,6 +25,7 @@
 #include "Items/TerItemMessages.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Player/Combat/Data/TerAttackMotionPreset.h"
+#include "Player/Combat/Data/TerBurstSlotUpgradeModuleData.h"
 #include "Player/Combat/Data/TerGuardMotionData.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
@@ -554,6 +555,23 @@ const UTerItemInstance* UTerEquipmentManagerComponent::GetEquippedItem(const FTe
 {
 	const UTerEquipmentInstance* Instance = GetEquipmentInstance(EquipmentSlot);
 	return Instance ? Instance->GetSourceItemInstance() : nullptr;
+}
+
+FGameplayTagContainer UTerEquipmentManagerComponent::GetRequiredEquipmentActors() const
+{
+	FGameplayTagContainer Required;
+	if (const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(GetOwner()))
+	{
+		for (const TPair<FGameplayTag, TObjectPtr<UTerBurstSlotUpgradeModuleData>>& Pair :
+			PlayerState->GetPlayerSpec().GetEquippedBurstSlotUpgradeModules())
+		{
+			if (Pair.Value)
+			{
+				Required.AppendTags(Pair.Value->EquipmentActors);
+			}
+		}
+	}
+	return Required;
 }
 
 void UTerEquipmentManagerComponent::RefreshEquipmentPresentation()

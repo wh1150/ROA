@@ -168,7 +168,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack|Idle", meta=(ClampMin="1.0", Units="cm"))
 	float IdleAvoidanceRadius = 65.0f;
 
-	/** 테스트용입니다. 켜면 공격 모션에 지정된 협공 대신 Test Patterns를 순서대로 모든 플레이어 공격에서 출격합니다. 끄면 공격 모션 데이터의 Cooperative Pattern을 씁니다. */
+	/** 테스트용입니다. 켜면 장착된 협공 모듈 대신 Test Patterns를 순서대로 모든 플레이어 공격에서 출격합니다. 끄면 버스트 슬롯에 장착된 협공 모듈(Cooperative Attack Module)의 패턴을 씁니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Test")
 	bool bTestAllPlayerAttacks = true;
 

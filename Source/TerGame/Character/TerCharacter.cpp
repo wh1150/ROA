@@ -20,7 +20,7 @@
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
 #include "Player/Combat/SwordWave/TerSwordWaveComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
-#include "Player/Combat/CooperativeAttack/TerCooperativeAttackActor.h"
+#include "Player/Component/TerEquipmentActorComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerState.h"
@@ -51,6 +51,7 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 {
 	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Player"));
 	WeaponPresentationComponent = CreateDefaultSubobject<UTerWeaponPresentationComponent>(TEXT("PresentationComponent"));
+	EquipmentActorComponent = CreateDefaultSubobject<UTerEquipmentActorComponent>(TEXT("EquipmentActorComponent"));
 	ComboComponent = CreateDefaultSubobject<UTerChargeComboComponent>(TEXT("ComboComponent"));
 
 	AttackTraceComponent = CreateDefaultSubobject<UTerAttackTraceComponent>(TEXT("AttackTraceComponent"));
@@ -263,25 +264,10 @@ void ATerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 	GetMesh()->SetCollisionResponseToChannel(TerObjectType::Enemy, ECR_Ignore);
-	if (CooperativeAttackClass)
-	{
-		CooperativeAttack = GetWorld()->SpawnActorDeferred<ATerCooperativeAttackActor>(
-			CooperativeAttackClass, GetActorTransform(), this, this,
-			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-		if (CooperativeAttack)
-		{
-			CooperativeAttack->SetFlags(RF_Transient);
-			CooperativeAttack->FinishSpawning(GetActorTransform());
-		}
-	}
 }
 
 void ATerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (IsValid(CooperativeAttack))
-	{
-		CooperativeAttack->Destroy();
-	}
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -305,11 +291,13 @@ void ATerCharacter::InitializeAbilitySystem()
 	if (UTerEquipmentManagerComponent* EquipmentManager = TerPlayerState->GetEquipmentManagerComponent())
 	{
 		EquipmentManager->RefreshEquipmentPresentation();
+		EquipmentActorComponent->InitializeWithEquipmentManager(EquipmentManager);
 	}
 }
 
 void ATerCharacter::UninitializeAbilitySystem()
 {
+	EquipmentActorComponent->Uninitialize();
 	UTerPlayerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent();
 	DamageReceiverComponent->UninitializeFromAbilitySystem();
 	CombatComponent->UninitializeFromAbilitySystem();

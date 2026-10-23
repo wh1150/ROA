@@ -46,6 +46,11 @@ UTerBurstSlotUpgradeModuleData* FTerPlayerSpec::GetEquippedBurstSlotUpgradeModul
 	return Module ? Module->Get() : nullptr;
 }
 
+bool FTerPlayerSpec::UnequipBurstSlotUpgradeModule(const FGameplayTag AttackTag)
+{
+	return BurstSlotUpgradeModules.Remove(AttackTag) > 0;
+}
+
 void FTerPlayerSpec::SetAttackPresetForSlot(
 	const FTerEquipmentSlot EquipmentSlot,
 	const UTerAttackMotionPreset* Preset,

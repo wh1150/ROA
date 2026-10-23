@@ -33,6 +33,11 @@ public:
 
 	UTerBurstSlotUpgradeModuleData* GetEquippedBurstSlotUpgradeModule(FGameplayTag AttackTag) const;
 
+	/** Returns whether a module was equipped on that Burst slot. */
+	bool UnequipBurstSlotUpgradeModule(FGameplayTag AttackTag);
+
+	const TMap<FGameplayTag, TObjectPtr<UTerBurstSlotUpgradeModuleData>>& GetEquippedBurstSlotUpgradeModules() const { return BurstSlotUpgradeModules; }
+
 private:
 	UPROPERTY(EditDefaultsOnly, Category="Attack")
 	TObjectPtr<UTerAttackMotionPreset> DefaultAttackPreset;

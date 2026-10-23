@@ -55,6 +55,10 @@ struct FTerEquipmentSetRuntimeRecord
 	TObjectPtr<class UTerEquipmentEffectRuntime> Runtime;
 };
 
+class UTerEquipmentActorRegistry;
+
+DECLARE_MULTICAST_DELEGATE(FTerEquipmentActorsChanged);
+
 /** PlayerState-owned equipment state and application entry point. */
 UCLASS(ClassGroup=(Ter), meta=(BlueprintSpawnableComponent))
 class TERGAME_API UTerEquipmentManagerComponent : public UActorComponent, public ITerSaveSectionParticipant
@@ -123,6 +127,18 @@ public:
 	/** Reapplies all loaded equipment definitions to the current pawn's presentation component. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Equipment")
 	void RefreshEquipmentPresentation();
+
+	/** 장비가 요청하는 액터 태그(Ter.Equipment.Actor.*)와 스폰할 액터 클래스입니다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Equipment")
+	TObjectPtr<UTerEquipmentActorRegistry> EquipmentActorRegistry;
+
+	/** Every equipment actor tag currently requested by equipped Burst Slot Upgrade Modules. */
+	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
+	FGameplayTagContainer GetRequiredEquipmentActors() const;
+
+	/** Call after anything that requests equipment actors changes; the pawn's EquipmentActorComponent resyncs. */
+	void NotifyEquipmentActorsChanged() { OnEquipmentActorsChanged.Broadcast(); }
+	FTerEquipmentActorsChanged OnEquipmentActorsChanged;
 
 private:
 	struct FMutationScope

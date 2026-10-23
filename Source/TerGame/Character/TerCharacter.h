@@ -23,7 +23,7 @@ class UTerPoiseComponent;
 class UTerCombatComponent;
 class UTerPlayerCombatComponent;
 class UTerInteractionComponent;
-class ATerCooperativeAttackActor;
+class UTerEquipmentActorComponent;
 class UInputAction;
 struct FInputActionValue;
 
@@ -64,6 +64,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|Character")
 	UTerWeaponPresentationComponent* GetWeaponPresentationComponent() const { return WeaponPresentationComponent; }
+	UTerEquipmentActorComponent* GetEquipmentActorComponent() const { return EquipmentActorComponent; }
 	
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerComboComponent* GetComboComponent() const;
@@ -112,11 +113,6 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Cooperative Attack")
-	TSubclassOf<ATerCooperativeAttackActor> CooperativeAttackClass;
-
-	UPROPERTY(Transient, VisibleInstanceOnly, BlueprintReadOnly, Category="Ter|Combat|Cooperative Attack")
-	TObjectPtr<ATerCooperativeAttackActor> CooperativeAttack;
 private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerComboComponent> ComboComponent;
@@ -187,4 +183,8 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category="Ter|Presentation")
 	TObjectPtr<UTerWeaponPresentationComponent> WeaponPresentationComponent;
+
+	/** Spawns the actors the player's equipment requires, such as the cooperative attack device. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Equipment", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerEquipmentActorComponent> EquipmentActorComponent;
 };

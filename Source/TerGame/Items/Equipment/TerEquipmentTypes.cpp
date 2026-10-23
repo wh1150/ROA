@@ -14,6 +14,12 @@ namespace TerEquipmentSlotTags
 	UE_DEFINE_GAMEPLAY_TAG(CharacterModule_Leg, "Ter.Equipment.Slot.CharacterModule.Leg");
 }
 
+namespace TerEquipmentActorTags
+{
+	UE_DEFINE_GAMEPLAY_TAG(Root, "Ter.Equipment.Actor");
+	UE_DEFINE_GAMEPLAY_TAG(CooperativeAttack, "Ter.Equipment.Actor.CooperativeAttack");
+}
+
 namespace TerEquipmentSlots
 {
 	const FTerEquipmentSlot Katana(TerEquipmentSlotTags::Weapon_Katana);
