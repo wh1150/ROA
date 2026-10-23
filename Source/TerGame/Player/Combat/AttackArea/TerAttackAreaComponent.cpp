@@ -22,23 +22,22 @@ const UTerAttackAreaComponent::FArea* UTerAttackAreaComponent::FindArea(const UA
 	return const_cast<UTerAttackAreaComponent*>(this)->FindArea(Source);
 }
 
-bool UTerAttackAreaComponent::StartArea(const FTransform& InTransform, const FCollisionShape& InShape,
-	ECollisionChannel InChannel, UAnimNotifyState* Source, FName InProfileName, float InRehitInterval)
+bool UTerAttackAreaComponent::StartArea(const FTerAttackAreaRequest& Request)
 {
-	if (!Source || FindArea(Source) || InTransform.ContainsNaN())
+	if (!Request.Source || FindArea(Request.Source) || Request.Transform.ContainsNaN())
 	{
 		return false;
 	}
-	if (InShape.IsSphere())
+	if (Request.Shape.IsSphere())
 	{
-		if (!FMath::IsFinite(InShape.GetSphereRadius()) || InShape.GetSphereRadius() <= 0.0f)
+		if (!FMath::IsFinite(Request.Shape.GetSphereRadius()) || Request.Shape.GetSphereRadius() <= 0.0f)
 		{
 			return false;
 		}
 	}
-	else if (InShape.IsBox())
+	else if (Request.Shape.IsBox())
 	{
-		const FVector Extent = InShape.GetBox();
+		const FVector Extent = Request.Shape.GetBox();
 		if (Extent.ContainsNaN() || Extent.GetMin() <= 0.0)
 		{
 			return false;
@@ -51,15 +50,15 @@ bool UTerAttackAreaComponent::StartArea(const FTransform& InTransform, const FCo
 	// Drop areas whose notify object is gone so the list cannot grow.
 	Areas.RemoveAll([](const FArea& Area) { return !Area.Source.IsValid(); });
 	FArea& Area = Areas.AddDefaulted_GetRef();
-	Area.Source = Source;
-	Area.Center = InTransform.GetLocation();
-	Area.Rotation = InTransform.GetRotation();
-	Area.Shape = InShape;
-	Area.Channel = InChannel;
-	Area.ProfileName = InProfileName;
-	Area.RehitInterval = FMath::IsFinite(InRehitInterval) ? FMath::Max(0.0f, InRehitInterval) : 0.0f;
+	Area.Source = Request.Source;
+	Area.Center = Request.Transform.GetLocation();
+	Area.Rotation = Request.Transform.GetRotation();
+	Area.Shape = Request.Shape;
+	Area.Channel = Request.Channel;
+	Area.ProfileName = Request.ProfileName;
+	Area.RehitInterval = FMath::IsFinite(Request.RehitInterval) ? FMath::Max(0.0f, Request.RehitInterval) : 0.0f;
 	++AreaRevision;
-	UpdateArea(Source);
+	UpdateArea(Request.Source);
 	return true;
 }
 

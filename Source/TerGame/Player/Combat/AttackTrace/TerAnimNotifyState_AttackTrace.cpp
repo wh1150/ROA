@@ -45,12 +45,20 @@ void UTerAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCo
 		UGameplayMessageSubsystem::Get(Owner).BroadcastMessage(TerPlayerTags::Message_Player_AttackTiming, Message);
 	}
 
+	FTerAttackTraceRequest Request;
+	Request.TraceData = TraceData;
+	Request.Source = this;
+	Request.BaseOffset = BaseOffset;
+	Request.TipOffset = TipOffset;
+	Request.DamageMultiplier = DamageMultiplier;
+	Request.PoiseMultiplier = PoiseMultiplier;
+	Request.ReactionStageOverride = ReactionStageOverride;
 	if (!TraceData)
 	{
 #if !UE_BUILD_SHIPPING
 		if (Component)
 		{
-			Component->StartTrace(TraceData, this, BaseOffset, TipOffset, DamageMultiplier, PoiseMultiplier, ReactionStageOverride);
+			Component->StartTrace(Request);
 		}
 #endif
 		return;
@@ -65,7 +73,7 @@ void UTerAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCo
 		}
 		if (Component->IsTracing())
 		{
-			Component->StartTrace(TraceData, this, BaseOffset, TipOffset, DamageMultiplier, PoiseMultiplier, ReactionStageOverride);
+			Component->StartTrace(Request);
 			return;
 		}
 		UMeshComponent* PreviewWeapon = nullptr;
@@ -87,7 +95,7 @@ void UTerAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCo
 #endif
 	if (Component)
 	{
-		Component->StartTrace(TraceData, this, BaseOffset, TipOffset, DamageMultiplier, PoiseMultiplier, ReactionStageOverride);
+		Component->StartTrace(Request);
 	}
 }
 

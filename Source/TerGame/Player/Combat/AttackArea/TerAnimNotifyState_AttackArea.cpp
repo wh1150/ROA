@@ -4,7 +4,10 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Player/Combat/Data/TerAttackDataVersion.h"
+#include "Serialization/Archive.h"
 #include "TerAttackAreaComponent.h"
+#include "UObject/PropertyPortFlags.h"
 
 #if WITH_EDITOR
 #include "Animation/AnimSingleNodeInstance.h"
@@ -17,6 +20,20 @@ UTerAnimNotifyState_AttackArea::UTerAnimNotifyState_AttackArea()
 #if WITH_EDITORONLY_DATA
 	bShouldFireInEditor = true;
 #endif
+}
+
+void UTerAnimNotifyState_AttackArea::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FTerAttackDataVersion::GUID);
+	Super::Serialize(Ar);
+	if (Ar.IsLoading() && Ar.IsPersistent() && !Ar.IsTransacting() && !(Ar.GetPortFlags() & PPF_Duplicate) &&
+		Ar.CustomVer(FTerAttackDataVersion::GUID) < FTerAttackDataVersion::StructSettings)
+	{
+		AreaShape.Shape = Shape;
+		AreaShape.Radius = Radius;
+		AreaShape.BoxSize = BoxSize;
+		AreaShape.LocalRotation = LocalRotation;
+	}
 }
 
 bool UTerAnimNotifyState_AttackArea::GetAreaTransform(USkeletalMeshComponent* MeshComp,
@@ -42,8 +59,8 @@ bool UTerAnimNotifyState_AttackArea::GetAreaTransform(USkeletalMeshComponent* Me
 	}
 	const FTransform Transform = SocketName.IsNone() ? SourceMesh->GetComponentTransform()
 		: SourceMesh->GetSocketTransform(SocketName, RTS_World);
-	const FQuat Rotation = Shape == ETerAttackAreaShape::Box
-		? Transform.GetRotation() * LocalRotation.Quaternion() : FQuat::Identity;
+	const FQuat Rotation = AreaShape.Shape == ETerAttackAreaShape::Box
+		? Transform.GetRotation() * AreaShape.LocalRotation.Quaternion() : FQuat::Identity;
 	OutTransform = FTransform(Rotation, Transform.TransformPosition(LocalOffset));
 	return !OutTransform.ContainsNaN();
 }
@@ -67,10 +84,16 @@ void UTerAnimNotifyState_AttackArea::NotifyBegin(USkeletalMeshComponent* MeshCom
 #endif
 	if (Component)
 	{
-		const FCollisionShape CollisionShape = Shape == ETerAttackAreaShape::Box
-			? FCollisionShape::MakeBox(BoxSize * 0.5) : FCollisionShape::MakeSphere(Radius);
-		Component->StartArea(Transform, CollisionShape, CollisionChannel, this, CollisionProfile.Name,
-			bRepeatHits ? RehitInterval : 0.0f);
+		const FCollisionShape CollisionShape = AreaShape.Shape == ETerAttackAreaShape::Box
+			? FCollisionShape::MakeBox(AreaShape.BoxSize * 0.5) : FCollisionShape::MakeSphere(AreaShape.Radius);
+		FTerAttackAreaRequest Request;
+		Request.Transform = Transform;
+		Request.Shape = CollisionShape;
+		Request.Channel = CollisionChannel;
+		Request.Source = this;
+		Request.ProfileName = CollisionProfile.Name;
+		Request.RehitInterval = bRepeatHits ? RehitInterval : 0.0f;
+		Component->StartArea(Request);
 	}
 }
 
@@ -135,18 +158,18 @@ void UTerAnimNotifyState_AttackArea::DrawInEditor(FPrimitiveDrawInterface* PDI,
 		Transform.SetLocation(AreaCenter);
 		Transform.SetRotation(AreaRotation);
 	}
-	if (Shape == ETerAttackAreaShape::Box)
+	if (AreaShape.Shape == ETerAttackAreaShape::Box)
 	{
-		if (!BoxSize.ContainsNaN() && BoxSize.GetMin() > 0.0)
+		if (!AreaShape.BoxSize.ContainsNaN() && AreaShape.BoxSize.GetMin() > 0.0)
 		{
-			const FVector HalfExtent = BoxSize * 0.5;
+			const FVector HalfExtent = AreaShape.BoxSize * 0.5;
 			DrawWireBox(PDI, Transform.ToMatrixNoScale(), FBox(-HalfExtent, HalfExtent),
 				FLinearColor::Yellow, SDPG_Foreground, 1.0f);
 		}
 	}
-	else if (FMath::IsFinite(Radius) && Radius > 0.0f)
+	else if (FMath::IsFinite(AreaShape.Radius) && AreaShape.Radius > 0.0f)
 	{
-		DrawWireSphere(PDI, Transform.GetLocation(), FLinearColor::Yellow, Radius, 32, SDPG_Foreground, 1.0f);
+		DrawWireSphere(PDI, Transform.GetLocation(), FLinearColor::Yellow, AreaShape.Radius, 32, SDPG_Foreground, 1.0f);
 	}
 }
 #endif

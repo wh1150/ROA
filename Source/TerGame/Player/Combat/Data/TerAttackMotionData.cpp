@@ -1,9 +1,25 @@
 #include "TerAttackMotionData.h"
 
 #include "TerAttackChargeData.h"
+#include "TerAttackDataVersion.h"
 #include "TerAttackFollowUpData.h"
 #include "TerChargeMotionData.h"
+#include "Serialization/Archive.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/PropertyPortFlags.h"
+
+void UTerAttackMotionData::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FTerAttackDataVersion::GUID);
+	Super::Serialize(Ar);
+	if (Ar.IsLoading() && Ar.IsPersistent() && !Ar.IsTransacting() && !(Ar.GetPortFlags() & PPF_Duplicate) &&
+		Ar.CustomVer(FTerAttackDataVersion::GUID) < FTerAttackDataVersion::StructSettings)
+	{
+		DamageSettings.DamageMultiplier = DamageMultiplier;
+		DamageSettings.PoiseDamageMultiplier = PoiseDamageMultiplier;
+		DamageSettings.ReactionStage = ReactionStage;
+	}
+}
 
 UTerAttackMotionData* UTerAttackMotionData::CreateRuntimeCopy(UObject* Outer) const
 {

@@ -1,8 +1,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
-#include "CollisionShape.h"
-#include "Engine/EngineTypes.h"
+#include "TerAttackAreaTypes.h"
 #include "TerAttackAreaComponent.generated.h"
 
 class UAnimNotifyState;
@@ -21,11 +20,10 @@ public:
 	FTerAttackAreaHitDelegate OnAreaHit;
 
 	/**
-	 * Each source owns one area, so overlapping notifies run side by side. InProfileName overrides InChannel when set.
-	 * With a positive InRehitInterval, an actor can be hit again once that many seconds have passed; otherwise once per area.
+	 * Each source owns one area, so overlapping notifies run side by side. ProfileName overrides Channel when set.
+	 * With a positive RehitInterval, an actor can be hit again once that many seconds have passed; otherwise once per area.
 	 */
-	bool StartArea(const FTransform& InTransform, const FCollisionShape& InShape, ECollisionChannel InChannel,
-		UAnimNotifyState* Source, FName InProfileName = NAME_None, float InRehitInterval = 0.0f);
+	bool StartArea(const FTerAttackAreaRequest& Request);
 	/** With NewTransform, the area sweeps from its last position to the new one so fast motion is not skipped. */
 	void UpdateArea(UAnimNotifyState* Source, const FTransform* NewTransform = nullptr);
 	/** Without a source, every active area ends. */

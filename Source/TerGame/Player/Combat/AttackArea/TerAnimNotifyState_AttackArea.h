@@ -3,14 +3,8 @@
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/EngineTypes.h"
+#include "TerAttackAreaTypes.h"
 #include "TerAnimNotifyState_AttackArea.generated.h"
-
-UENUM(BlueprintType)
-enum class ETerAttackAreaShape : uint8
-{
-	Sphere,
-	Box
-};
 
 UCLASS(meta=(DisplayName="Ter Attack Area"))
 class TERGAME_API UTerAnimNotifyState_AttackArea : public UAnimNotifyState
@@ -21,7 +15,7 @@ public:
 	UTerAnimNotifyState_AttackArea();
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Area")
-	ETerAttackAreaShape Shape = ETerAttackAreaShape::Sphere;
+	FTerAttackAreaShapeSettings AreaShape;
 
 	// Empty uses the character mesh transform; otherwise use a character socket or bone.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Area")
@@ -42,16 +36,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Area", meta=(Units="cm"))
 	FVector LocalOffset = FVector::ZeroVector;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Area", meta=(ClampMin="0.1", Units="cm", EditCondition="Shape == ETerAttackAreaShape::Sphere", EditConditionHides))
-	float Radius = 100.0f;
-
-	// Full dimensions, rather than half extents.
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Area", meta=(ClampMin="0.1", Units="cm", EditCondition="Shape == ETerAttackAreaShape::Box", EditConditionHides))
-	FVector BoxSize = FVector(200.0f);
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Area", meta=(EditCondition="Shape == ETerAttackAreaShape::Box", EditConditionHides))
-	FRotator LocalRotation = FRotator::ZeroRotator;
-
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Area")
 	TEnumAsByte<ECollisionChannel> CollisionChannel = ECC_Visibility;
 
@@ -66,6 +50,7 @@ public:
 	virtual void NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
 		const FAnimNotifyEventReference& EventReference) override;
 	virtual FString GetNotifyName_Implementation() const override;
+	virtual void Serialize(FArchive& Ar) override;
 
 #if WITH_EDITOR
 	virtual void DrawInEditor(FPrimitiveDrawInterface* PDI, USkeletalMeshComponent* MeshComp,
@@ -74,4 +59,14 @@ public:
 
 private:
 	bool GetAreaTransform(USkeletalMeshComponent* MeshComp, FTransform& OutTransform) const;
+
+	// Serialized only to load notifies authored before AreaShape.
+	UPROPERTY()
+	ETerAttackAreaShape Shape = ETerAttackAreaShape::Sphere;
+	UPROPERTY()
+	float Radius = 100.0f;
+	UPROPERTY()
+	FVector BoxSize = FVector(200.0f);
+	UPROPERTY()
+	FRotator LocalRotation = FRotator::ZeroRotator;
 };
