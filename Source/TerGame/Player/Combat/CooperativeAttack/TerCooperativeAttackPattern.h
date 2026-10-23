@@ -75,8 +75,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cooperative Attack|Ground", meta=(Units="cm", EditCondition="bAlignToGround"))
 	float GroundHeight = -106.0f;
 
+	/** 켜면 이 패턴의 준비 블렌드 시간을 따로 정합니다. 끄면 협공 BP의 Preparation Duration을 씁니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cooperative Attack", meta=(InlineEditConditionToggle))
+	bool bOverridePreparationDuration = false;
+
 	/** 합체 대기 자세에서 준비 자세로 블렌드되는 시간입니다. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cooperative Attack", meta=(ClampMin="0.0", Units="s"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cooperative Attack", meta=(ClampMin="0.0", Units="s", EditCondition="bOverridePreparationDuration"))
 	float PreparationDuration = 0.15f;
 
 	/** Ter Attack Area 노티파이 판정 한 번당 주는 고정 대미지입니다. */
