@@ -4,9 +4,9 @@
 
 `/Game/Ter/UI/FrontEnd/Inventory/Materials/Icons`에 생성했다.
 
-- M_InventoryIcon: 공통 UI 머티리얼.
-- MI_SchoolGirlIcon: 여성 전신 아이콘.
-- MI_SugetBotIcon: 수게봇 아이콘.
+- M_Inventory_Icon: 공통 UI 머티리얼.
+- MI_Inventory_Icon_SchoolGirl: 여성 전신 아이콘.
+- MI_Inventory_Icon_SugetBot: 수게봇 아이콘.
 
 위젯 Image의 Brush Image에 원본 텍스처 대신 해당 MI를 지정한다.
 이번 작업에서는 WBP의 기존 Brush와 이벤트 그래프는 수정하지 않았다.

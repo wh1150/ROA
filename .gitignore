@@ -243,3 +243,6 @@ Source/**/*FTTemp*.h
 .uecodegen/
 
 # Test Commit Content
+
+# Machine-local Fab plugin copy used for project-scoped incremental builds
+/Plugins/NarshaMCP/

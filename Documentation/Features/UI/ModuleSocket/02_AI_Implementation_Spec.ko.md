@@ -12,6 +12,6 @@ T_ModuleSocket은 512×512 RGBA이며 RGB는 모두 255, 알파는 0~255다.
 - Texture RGB × BaseColor RGB → Emissive/Final Color.
 - Texture Sample T_ModuleSocket, A → Opacity.
 - 기존 텍스처와 위젯 디자인은 수정하지 않는다.
-- 백업: Saved/Backups/ModuleSocket-20261013/M_ModuleSocket.uasset.
+- 백업: Saved/Backups/ModuleSocket-20261013/M_Inventory_ModuleSocket.uasset.
 
 컴파일 통계: VS 47, PS 48, pixel texture samples 1.

@@ -51,9 +51,7 @@ public:
 	FTerAttackTraceDebugSettings DebugSettings;
 
 	// A new interval replaces the active one. Only its source may update or end it.
-	bool StartTrace(UTerAttackTraceData* InTraceData, UAnimNotifyState* Source = nullptr,
-		const FVector& InBaseOffset = FVector::ZeroVector, const FVector& InTipOffset = FVector::ZeroVector,
-		float InDamageMultiplier = 1.0f, float InPoiseMultiplier = 1.0f, FGameplayTag InReactionStageOverride = FGameplayTag());
+	bool StartTrace(const FTerAttackTraceRequest& Request);
 	void UpdateTrace(UAnimNotifyState* Source = nullptr);
 	void EndTrace(UAnimNotifyState* Source = nullptr);
 

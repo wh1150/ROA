@@ -28,6 +28,51 @@ struct FTerAttackHitValues
 	float PoiseDamage = 0.0f;
 };
 
+struct FTerAttackExecutionContext
+{
+	TWeakObjectPtr<const UTerAttackMotionData> AttackData;
+	FTerEquipmentSlot EquipmentSlot;
+	FGameplayTag AttackTag;
+	FTerAttackHitValues HitValues;
+};
+
+USTRUCT()
+struct FTerAttackFollowUpState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTerAttackMotionData>> Attacks;
+	int32 NextIndex = 0;
+};
+
+USTRUCT()
+struct FTerAttackChargeState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAbilityTask_WaitDelay> DelayTask;
+	TWeakObjectPtr<UAnimInstance> AnimInstance;
+	TWeakObjectPtr<UAudioComponent> SoundComponent;
+	TEnumAsByte<ERootMotionMode::Type> PreviousRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
+	FTimerHandle ProgressTimer;
+	double StartTime = 0.0;
+	bool bBurstStarted = false;
+};
+
+USTRUCT()
+struct FTerAttackMovementState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAbilityTask_ApplyRootMotionConstantForce> Task;
+	TWeakObjectPtr<const UTerAnimNotifyState_AttackMovement> Window;
+	TWeakObjectPtr<UAnimInstance> AnimInstance;
+	TEnumAsByte<ERootMotionMode::Type> PreviousRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
+};
+
 /** Ground-only combo attacks. */
 UCLASS(Abstract)
 class TERGAME_API UTerGameplayAbility_Attack : public UTerGameplayAbility
@@ -106,33 +151,18 @@ private:
 	TMap<TWeakObjectPtr<AActor>, TSharedPtr<FTerCombatSwingTargetState>> SwingTargetStates;
 	TWeakObjectPtr<UTerPoiseComponent> ActivePoise;
 	FTerHyperArmorHandle PoiseHandle;
-	TWeakObjectPtr<const UTerAttackMotionData> ActiveAttackData;
+	FTerAttackExecutionContext AttackContext;
 	UPROPERTY()
 	TObjectPtr<UTerBurstSlotUpgradeModuleData> ActiveBurstSlotUpgradeModule;
-	UPROPERTY()
-	TArray<TObjectPtr<UTerAttackMotionData>> PendingFollowUpAttacks;
-	int32 NextFollowUpIndex = 0;
-	TWeakObjectPtr<UAnimInstance> ChargeAnimInstance;
-	TWeakObjectPtr<UAudioComponent> ChargeSoundComponent;
-	TWeakObjectPtr<const UTerAnimNotifyState_AttackMovement> ActiveMovementWindow;
-	TWeakObjectPtr<UAnimInstance> MovementAnimInstance;
-	TEnumAsByte<ERootMotionMode::Type> PreviousMovementRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
-	TEnumAsByte<ERootMotionMode::Type> PreviousChargeRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
+	UPROPERTY(Transient)
+	FTerAttackFollowUpState FollowUpState;
+	UPROPERTY(Transient)
+	FTerAttackChargeState ChargeState;
+	UPROPERTY(Transient)
+	FTerAttackMovementState MovementState;
 
 	UPROPERTY()
 	TObjectPtr<UAbilityTask_PlayMontageAndWait> AttackMontageTask;
 
-	UPROPERTY()
-	TObjectPtr<UAbilityTask_WaitDelay> ChargeDelayTask;
-
-	UPROPERTY()
-	TObjectPtr<UAbilityTask_ApplyRootMotionConstantForce> AttackMovementTask;
-
-	double ChargeStartTime = 0.0;
 	FTimerHandle MontageEndTimer;
-	FTimerHandle BurstProgressTimer;
-	bool bBurstChargeStarted = false;
-	FTerEquipmentSlot ActiveEquipmentSlot = FTerEquipmentSlot();
-	FGameplayTag ActiveAttackTag;
-	FTerAttackHitValues ActiveHitValues;
 };

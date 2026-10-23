@@ -4,6 +4,7 @@
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "UI/TerUIUserWidget.h"
 #include "Styling/SlateBrush.h"
+#include "UI/Foundation/TerUIEffectTypes.h"
 #include "TerTargetInfoWidget.generated.h"
 
 class UTerTargetInfoViewModel;
@@ -22,49 +23,6 @@ class FSlateTextLayout;
 struct FTerLockOnTargetChangedMessage;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerLockOnEntryFinished, AActor*, Target);
-
-// --- 한 행의 원문·시드·글자 캐시. 리드라인과 스캔 정보는 독립된 복원 시계를 사용한다.
-USTRUCT()
-struct FTerTargetTextLine
-{
-    GENERATED_BODY()
-
-    UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> Widget;
-
-    UPROPERTY(Transient)
-    FText FinalText;
-
-    int32 Row = 0;
-    bool bMarkerText = false;
-    int32 RevealSeed = 0;
-    // --- 원문과 시드가 바뀔 때만 글자 경계와 복원 순서를 다시 계산한다.
-    TArray<FString> OriginalGlyphs;
-    TArray<float> RestoreProgress;
-    int32 CachedRestoreSeed = INDEX_NONE;
-    // --- Tick에서 만든 표시 글자를 Paint에서도 재사용한다.
-    FString DisplayText;
-    TArray<FString> DisplayGlyphs;
-    TArray<float> GlyphAlphas;
-    TSharedPtr<FSlateTextLayout> GlyphLayout;
-    float PaintAlpha = 1.0f;
-    // --- 최종 원문과 글자 점멸 완료는 새 원문 또는 reveal 재시작 때만 무효화한다.
-    bool bFinalTextApplied = false;
-    bool bGlyphAnimationComplete = false;
-};
-
-// --- 스캔 정보 이미지·보더의 원래 색상과 연결된 행을 보관한다.
-USTRUCT()
-struct FTerTargetScanVisual
-{
-    GENERATED_BODY()
-
-    UPROPERTY(Transient)
-    TObjectPtr<UWidget> Widget;
-
-    FLinearColor BaseColor = FLinearColor::White;
-    int32 Row = 0;
-};
 
 UENUM(BlueprintType)
 enum class ETerTargetInfoKind : uint8
@@ -223,6 +181,9 @@ struct TERGAME_API FTerTargetCornerScanSettings
     // --- 스캔 정보 각 줄의 소멸률. X=해당 줄의 소멸 시간 0~1, Y=소멸률 0~1.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Corner Scan")
     TObjectPtr<UCurveFloat> ScanInfoFadeCurve;
+
+    // --- 생성 연출 값만 공통 코너스캔 설정으로 복사한다. 저장된 BP 값의 구조는 그대로 둔다.
+    FTerUICornerScanSettings ToAppearSettings() const;
 };
 
 // --- 전체 타겟과 장갑에 독립적으로 적용할 표시 조합.
@@ -915,7 +876,6 @@ private:
     TObjectPtr<UUserWidget> HUDRoot;
 
     friend class UTerArmorInfoWidget;
-    friend class UTerInventoryModuleInfoWidget;
     friend class FTerTargetTextRevealTest;
     friend class FTerTargetPresentationTest;
     friend class FTerLockOnEntryTest;
@@ -1077,6 +1037,8 @@ private:
     ETerInfoLinePlacement GetInfoLinePlacement() const;
     // --- 전체 타겟 중심에서 장갑 점으로 향하는 절댓값 방향을 반환한다.
     FVector2D GetArmorLeaderDirection() const;
+    // --- 리드라인이 출발하는 그려진 ㄱ자 영역. 아머는 Corner Line Padding/Inset Ratio를 반영한다.
+    FBox2D GetLeaderStartBounds(float Scale) const;
     // --- 시작·꺾임·끝·위젯 연결점을 계산하고 연결 변경을 보간한다.
     void GetLeaderPoints(const FGeometry& Geometry, float DeltaTime, FVector2D& Start,
         FVector2D& Elbow, FVector2D& End, FVector2D& Connection);

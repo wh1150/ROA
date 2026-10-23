@@ -70,7 +70,6 @@ void ATerWalkerCharacter::BeginPlay()
 		const FTerEnemyStatusTableRow& Values = *Balance;
 		InitialHealth = Values.MaxHealth;
 		InitialPoise = Values.MaxPoise;
-		Aggressiveness = Values.Aggressiveness;
 		NeedChaseDistance = Values.NeedChaseDistance;
 		MaxChaseDistance = Values.MaxChaseDistance;
 		MaxAttackComboCount = Values.MaxAttackComboCount;

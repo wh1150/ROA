@@ -674,9 +674,9 @@ Target > Health > Health Appear Blink Duration에서 HP 바 생성 시 두 번 �
 
 타겟·아머 HUD는 UTerHUDSurfaceWidget의 RetainerBox 안에 기존 내용 위젯을 탑재한다. 원본을 한 번만 실행하고, 같은 캡처로 흐린 뒷면과 선명한 앞면을 합성한다. 복호화 글자·마커·리드라인도 모두 포함한다. 타겟·아머 WBP의 Target Info → Appearance → HUD Effect → HUD Surface Material에서 머티리얼을 선택한다. None이면 기존 직접 표시 방식이다.
 
-Content/Ter/UI/Hud/Material의 MI_TargetHUDSurface, MI_ArmorHUDSurface를 각각 수정한다. BlurRadius는 픽셀 단위 블러 반경(기본 3), BlurOpacity는 뒷면 불투명도(0.12), BlurOffsetX/Y는 뒷면 이동(1.5/2px), ChromaticPixels는 가로 RGB 분리 거리(0.65px)다. 0이면 해당 효과가 없어진다. 월드 화면에는 색수차를 적용하지 않는다.
+Content/Ter/UI/Hud/Material의 MI_TargetInfo_Surface_Target, MI_ArmorHUDSurface를 각각 수정한다. BlurRadius는 픽셀 단위 블러 반경(기본 3), BlurOpacity는 뒷면 불투명도(0.12), BlurOffsetX/Y는 뒷면 이동(1.5/2px), ChromaticPixels는 가로 RGB 분리 거리(0.65px)다. 0이면 해당 효과가 없어진다. 월드 화면에는 색수차를 적용하지 않는다.
 
-MainHUD의 PlayerStateHUD·PlayerChargingHUD는 기존 두 위젯과 크기·뒤쪽 이동·불투명도를 유지한다. 뒤쪽 Retainer에 MI_HUDSurfaceBlur, 선명한 앞쪽 Retainer에 MI_HUDSurfaceSharp를 연결했다. 앞쪽 인스턴스의 ChromaticPixels로 MainHUD 색수차를 조절한다.
+MainHUD의 PlayerStateHUD·PlayerChargingHUD는 기존 두 위젯과 크기·뒤쪽 이동·불투명도를 유지한다. 뒤쪽 Retainer에 MI_HUD_Surface_Blur, 선명한 앞쪽 Retainer에 MI_HUDSurfaceSharp를 연결했다. 앞쪽 인스턴스의 ChromaticPixels로 MainHUD 색수차를 조절한다.
 
 ## 2026-10-10 — Designer에서 공통 HUD 효과 위젯 배치
 

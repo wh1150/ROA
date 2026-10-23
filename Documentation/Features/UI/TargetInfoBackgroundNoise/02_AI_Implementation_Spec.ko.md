@@ -27,8 +27,8 @@ EffectOpacity 기본 0은 비활성일 때 원본 화면이 그대로 나오도�
 ## 구현 위치
 
 - 생성: Scripts/Editor/CreateTargetInfoPostProcessMaterial.py
-- 결과: Content/Ter/UI/Hud/TargetInfo/Material/M_PP_TargetInfoBackgroundNoise.uasset
-- 인스턴스: 같은 폴더 MI_PP_TargetInfoBackgroundNoise.uasset
+- 결과: Content/Ter/UI/Hud/TargetInfo/Material/M_TargetInfo_Noise_PP.uasset
+- 인스턴스: 같은 폴더 MI_TargetInfo_Noise_PP.uasset
 
 스크립트는 기존 결과 에셋이 있으면 중단하여 이후 디자이너 수정을 덮어쓰지 않는다.
 프로젝트 기존 CustomDepth 3과 스캔 스텐실 사용 경로가 있으므로 연결 단계에서 값 충돌을 확인한다.

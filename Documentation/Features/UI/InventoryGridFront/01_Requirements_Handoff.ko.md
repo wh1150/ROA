@@ -2,7 +2,7 @@
 
 2026-10-13
 
-`/Game/Ter/UI/FrontEnd/Inventory/M_InventoryGridFront`에 점 패턴을 추가했다.
+`/Game/Ter/UI/FrontEnd/Inventory/M_Inventory_GridFront`에 점 패턴을 추가했다.
 기존 격자·십자가를 유지하고, 격자 교차점에서 가로·세로 지정한 칸 간격마다 점을 찍는다.
 
 Scalar Parameter 기본값을 수정하거나 이 머티리얼의 인스턴스에서 `02 Dots` 그룹을 조절한다.

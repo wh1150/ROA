@@ -2,7 +2,7 @@
 
 2026-10-13
 
-`/Game/Ter/UI/FrontEnd/Inventory/Materials/M_ModuleSocket`을 UI용으로 구성했다.
+`/Game/Ter/UI/FrontEnd/Inventory/Materials/M_Inventory_ModuleSocket`을 UI용으로 구성했다.
 `T_ModuleSocket`의 알파가 0인 영역은 그리지 않고, 흰색 소켓 부분만 표시한다.
 머티리얼 인스턴스의 `Appearance → BaseColor`에서 소켓 RGB 색상을 조절한다.
 BP에서는 해당 머티리얼의 Dynamic Material Instance에
