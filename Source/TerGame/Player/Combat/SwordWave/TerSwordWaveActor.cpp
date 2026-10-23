@@ -14,6 +14,9 @@
 #include "Kismet/GameplayStatics.h"
 #include "Math/RotationMatrix.h"
 #include "Physics/TerPhysics.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -35,6 +38,13 @@ ATerSwordWaveActor::ATerSwordWaveActor()
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Mesh->SetGenerateOverlapEvents(false);
 	Mesh->SetCastShadow(false);
+	Niagara = CreateDefaultSubobject<UNiagaraComponent>(TEXT("WaveNiagara"));
+	Niagara->SetupAttachment(RootComponent);
+	Niagara->SetAutoActivate(false);
+	// Shared hard reference loads with the projectile class, before the attack notify fires.
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> DefaultEffect(
+		TEXT("/Game/Ter/Player/Combat/SwordWave/Niagara/NS_Projectile_Slash.NS_Projectile_Slash"));
+	WaveEffect = DefaultEffect.Object;
 }
 
 void ATerSwordWaveActor::Initialize(const FVector& Direction)
@@ -47,6 +57,10 @@ void ATerSwordWaveActor::Initialize(const FVector& Direction)
 void ATerSwordWaveActor::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
+	Niagara->SetAsset(WaveEffect);
+	// The slash system's main render geometry spans 550 cm along local X/Y.
+	Niagara->SetRelativeScale3D(Size.ComponentMax(FVector(1.0)) / 550.0);
+	Mesh->SetVisibility(!WaveEffect);
 	Mesh->SetStaticMesh(WaveMesh);
 	Mesh->SetMaterial(0, Material ? Material.Get() : UMaterial::GetDefaultMaterial(MD_Surface));
 	if (WaveMesh)
@@ -62,12 +76,16 @@ void ATerSwordWaveActor::OnConstruction(const FTransform& Transform)
 void ATerSwordWaveActor::BeginPlay()
 {
 	Super::BeginPlay();
-	if (!WaveMesh || Speed <= 0.0f || StopDistance <= 0.0f || TravelDirection.IsNearlyZero())
+	if ((!WaveEffect && !WaveMesh) || Speed <= 0.0f || StopDistance <= 0.0f || TravelDirection.IsNearlyZero())
 	{
 		Destroy();
 		return;
 	}
 	MoveAndHit(0.0f);
+	if (!IsActorBeingDestroyed() && WaveEffect && GetNetMode() != NM_DedicatedServer)
+	{
+		Niagara->Activate(true);
+	}
 }
 
 void ATerSwordWaveActor::Tick(float DeltaSeconds)

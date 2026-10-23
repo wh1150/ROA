@@ -7,7 +7,7 @@
                 Thrust / Strength / RotationOffset / SpawnOffset
                   → 캐릭터의 TerSwordWaveComponent.FireSwordWave
                       → 선택한 검기 BP 생성
-                      Damage / Speed / Distance / Size / Mesh / Material
+                      Damage / Speed / Distance / Size / WaveEffect
 ```
 
 검기는 베기·찌르기 각각 소·중·대로 나눈 **6개의 BP**로 관리한다. BP는 `ATerSwordWaveActor`를 상속하며 별도 Event Graph 로직 없이 Class Defaults에 설정을 보관한다. 캐릭터의 `SwordWaveComponent`에 6개 BP를 연결하고, Notify는 찌르기 여부·세기·각도·오프셋만 전달한다.
@@ -38,13 +38,52 @@ BP를 열고 **Class Defaults → Sword Wave**에서 수정한다. Compile / Sav
 | `Damage` | 검기 한 개의 고정 대미지. 최종 피해는 기존 방어·피해 수신 규칙 적용 |
 | `Speed` | 이동 속도, cm/s |
 | `Distance` | 최대 이동 거리, cm |
-| `Size` | 외형과 적 명중 박스의 전체 크기, cm. X 전후 길이 / Y 폭 / Z 두께 |
-| `Mesh` | 사용할 Static Mesh. 크기에 맞춰 자동으로 스케일하고 바운드 중심을 검기 중심에 맞춤 |
-| `Material` | 메시 재질. 비워두면 엔진 기본 Surface 재질 |
+| `Size` | 적 명중 박스의 전체 크기, cm. X 전후 길이 / Y 폭 / Z 두께. Niagara에도 같은 축의 크기 배율을 적용 |
+| `WaveEffect` | 사용할 Niagara System. 기본값은 Ter 내부의 `NS_Projectile_Slash`. 지정하면 메시를 숨김 |
+| `Mesh` | `WaveEffect`가 없을 때 사용할 Static Mesh. 크기에 맞춰 자동 스케일하고 바운드 중심을 맞춤 |
+| `Material` | 메시를 사용할 때의 재질. 비워두면 엔진 기본 Surface 재질 |
 
-메시는 BP의 `Mesh` 설정에서 교체한다. 내부 `WaveMesh` 컴포넌트의 스케일·메시를 별도로 조절할 필요는 없다. Construction에서 위 Class Defaults를 적용하므로 BP 미리보기와 런타임이 같은 크기를 사용한다. 메시의 실제 충돌은 끄고 별도 박스 Sweep으로 적을 판정한다.
+네이티브 `WaveNiagara` 컴포넌트가 검기 루트에 붙어 이동·회전을 따라간다. 기본 Niagara의 주 렌더링 형상 550cm를 기준으로 `Size / 550` 배율을 적용한다. 텍스처의 빈 영역과 연기·불꽃은 실제 표시 범위에 영향을 주므로 보이는 윤곽과 명중 박스가 정확히 일치하는 것은 아니다. 충돌은 Niagara와 별도로 기존 박스 Sweep을 사용한다.
 
-베기는 `Meshes/SM_SwordWave_Slash` 초승달, 찌르기는 `Meshes/SM_SwordWave_Thrust` 길쭉한 마름모를 사용한다. 재질은 기존 `M_SwordWave_Test` 청록색 발광 재질을 유지했다. 메시·재질 참조는 각 BP에서 독립적으로 교체할 수 있다.
+주 검격 3개 이미터는 평면 Sprite 대신 `Resources/Meshes/SM_SwordWave_SlashVolume` 메시를 출력한다. 이전 곡면과 교차 단면 조합은 제거하고, 앞·뒤·옆면이 연결된 하나의 닫힌 초승달 형상으로 교체했다. 메시의 Z 빌드 배율을 0.5로 줄여 전체 크기는 550 × 550 × 412.5cm이며, 실제 검기의 두께는 `Size.Z × 0.75`다. 베기 소·중·대 기준 최대 13.5 / 18 / 22.5cm로 직전 두께의 절반이다. 끝으로 갈수록 얇아지고 모서리는 비스듬하게 이어진다. Notify 각도와 판정 크기는 유지한다.
+
+입체 검격의 재질은 `Resources/Materials/MI_SwordWave_SlashVolume`이다. 기존 재질을 복사하고 2D 초승달 윤곽 마스크 대신 흐르는 노이즈와 입체 메시 형상으로 표면을 표현한다. 기존 Sprite Renderer는 비활성 상태로 보존한다.
+
+`Smoke_Cylinder`와 기존 실선 파티클 `Spark_Glow`는 비활성 상태다. 현재 잔류 파티클은 일반 공격 `NS_Slash_L`의 `NE_Sparks_Ring`을 복사한 `NE_SwordWave_AttackFragments`다. `Emitter Update → SpawnRate`에서 초당 150개를 연속 생성하며 Infinite / World Space로 설정했다. 이전 입자는 지나온 위치에 남아 흩어지고 새 입자는 이동 중인 검기 위치에서 생성된다. 검기 Actor가 제거되면 해당 Niagara 컴포넌트도 함께 제거된다.
+
+새 파편의 `ShapeLocation`은 Ring Radius=275, Disc Coverage=1, Non Uniform Scale=(1, 1, 0.1), Yaw/Pitch/Roll=(0, 0, 0)으로 검기의 폭 전체에 분포시킨다. 원본 파편의 `M_FX_Debris` 재질·SubUV·색상/크기/수명 곡선·노이즈·드래그·페이드를 복사했고, 생성 영역·빈도·반복 방식만 이동 검기에 맞게 변경했다. 독립 복사본은 `Resources/Emitters/NE_SwordWave_AttackFragments`에 있으며 검기 System 안의 인스턴스에 생성 설정을 적용했다. 일반 검격 Niagara·재질 원본은 수정하지 않았다.
+
+검기가 남기는 파편 수명은 이후 요청으로 복사 당시의 3배로 늘렸다. System 내부 `NE_SwordWave_AttackFragments → InitializeParticle → Lifetime`의 `FloatFromCurve`는 입력 시각 0.1 / 0.2 / 1의 값을 각각 1.4 / 0.5 / 0.3초에서 4.2 / 1.5 / 0.9초로 변경했다. 시각·선형 보간·랜덤 입력·생성 빈도·페이드는 유지하고 System 인스턴스만 수정했다. 일반 공격과 독립 이미터 원본은 그대로다. Niagara 재컴파일 후 Spawn/GPU의 수명 곡선 및 저장 후 재로드를 확인했다. 이번 조정에서는 PIE 실측·프로젝트 빌드를 실행하지 않았다. 검기 Actor 제거 시 컴포넌트와 잔류 입자가 함께 제거되는 기존 동작은 유지한다. 백업과 확인 자료는 `Saved/Automation/SwordWaveNiagara/FragmentLifetime3x`에 있다.
+
+전용 입체 재질의 TopColor는 (1, 20, 55), BottomColor는 (0.005, 0.08, 0.26), ColorBias는 0.16, Opacity_Str는 0.45, Opacity_Pow는 1.4다. 이전 (20, 55, 90) / (0.15, 2.5, 8)은 넓은 면이 흰색으로 날아가 일반 검격의 푸른 발광과 달랐다. 안쪽 면의 발광·불투명도를 낮추고, 전용 마스터에 초승달 외곽을 따르는 좁은 발광선을 더했다. 메시의 평면 UV에서 `pow(saturate(length(float2(U*2-1, 1-V))), 48)`로 외곽을 구하고 (1.5, 35, 80)의 발광과 입자 알파를 반영한 불투명도를 더한다. 일반 검격처럼 밝은 중심광과 푸른 가장자리가 남도록 맞췄으며 본체 두께·충돌·별도 굴절층·공격 파편은 유지한다.
+
+이번 색상 조정은 검기 전용 MI와 전용 마스터만 수정했다. 일반 공격 VFX 원본은 읽기만 했다. PIE의 동일 SceneCapture 안에서 검기와 `NS_Slash_L`을 함께 배치해 색상·발광 분포를 비교했다. 자료와 작업 전 두 재질 백업은 `Saved/Automation/SwordWaveNiagara/ColorMatch2`에 있다. 고정 나이의 비교이며 실제 공격 몽타주·이동 중 외형, 패키징은 검증하지 않았다. 프로젝트 C++ 빌드는 실행하지 않았다.
+
+발광/파편 교체 검증 자료는 `Saved/Automation/SwordWaveNiagara/AttackMatch`에 있다. PIE에서 일반 공격과 검기를 각각 렌더링했고, 새 파편 40개와 중형 검기 주변 Y 분포 약 366cm를 확인했다. 위치를 3000cm/s 기준으로 갱신한 이동 검사에서 파편 35개가 지나온 위치에 남는 것과 발광 렌더링을 확인했다. 활성 이미터 스크립트는 UpToDate / 오류 이벤트 0이며, 비활성 Spark_Glow·Smoke_Cylinder의 Unknown 상태는 별도다. 프로젝트 C++ 빌드, 실제 몽타주 통합, 패키징·네트워크 및 GPU 성능 측정은 실행하지 않았다.
+
+색상·폭 조정 검증 자료는 `Saved/Automation/SwordWaveNiagara/WhiteBlue`에 있다. 메시 바운드의 Z 전체 크기가 825→412.5cm로 줄었고 X/Y는 550cm로 유지됨을 확인했다. PIE의 임시 Niagara에 중형 배율을 적용해 정지 상태에서 40개 입자의 Y 범위 약 -169.4~182.3cm(폭 약 351.7cm)를 확인했으며, 3000cm/s의 위치 갱신으로 넓은 잔류 입자가 남는 것을 상단 SceneCapture로 확인했다. 일반 검격 `NS_Slash_L`도 별도로 렌더링해 색감을 비교했다. 활성 이미터의 Niagara 스크립트 상태는 UpToDate / 오류 이벤트 0이며, 비활성 Smoke의 Unknown 상태는 별도로 남아 있다. 임시 객체와 PIE를 정리했고 프로젝트 C++ 빌드는 실행하지 않았다. 실제 공격 몽타주·피해 판정·패키징·네트워크는 이번 검증에 포함하지 않았다.
+
+베기·찌르기 6개 BP 모두 새 네이티브 기본값인 `/Game/Ter/Player/Combat/SwordWave/Niagara/NS_Projectile_Slash`를 사용한다. 각 BP의 기존 수치·메시·재질·검흔 설정은 보존하며, 필요하면 `WaveEffect`를 BP별로 교체할 수 있다. 메시를 다시 쓰려면 `WaveEffect`를 비운다. Niagara는 BeginPlay에서 재생하고 검기 Actor가 사라질 때 함께 제거된다. 주 검격의 자체 수명은 현재 2초이므로, 이동 시간을 2초보다 길게 조절하면 Niagara 수명도 함께 조정해야 한다.
+
+Niagara의 재질 인스턴스 3개·부모 재질 3개·텍스처 9개는 `SwordWave/Niagara/Resources` 아래 복사본을 참조한다. 이 Niagara의 재귀 의존성에는 `/Game/ARPGVFX` 참조가 없다.
+
+`WaveEffect`와 `WaveNiagara`는 네이티브 선언이므로 C++ 변경을 직접 빌드한 뒤 에디터를 다시 열어야 반영된다. 이 변경에서는 프로젝트 빌드나 Live Coding을 실행하지 않았다.
+
+### 검기 주변 굴절
+
+`Red` 이미터의 왜곡 전용 Mesh Renderer 하나와 `/Engine/BasicShapes/Sphere`를 유지한다. 메시 배율은 (1, 1, 1), MeshBoundsScale은 (7, 6.06, 20), SortOrderHint는 -100이다. 구의 정점을 WPO로 변형해 검기 전체를 감싸는 닫힌 초승달 외피를 만든다. 위쪽뿐 아니라 옆·앞·뒤에서도 굴절면이 남는다. 본체의 위치·크기·회전·색상·나이 바인딩을 공유하며 추가 이미터나 입자는 없다. 사용자가 확인한 기준인 **검기 밖의 여유 폭만 이전의 약 1/3**을 X/Y에 유지하고, Z 외피는 새로 넓힌 꼬리를 감싸도록 확장했다. Medium의 본체 뒤쪽 전체 두께는 약 39.6cm이며, 굴절 외피는 대략 (153, 397, 77)cm 범위 안에 있다. 화면에서 보이는 굴절 범위는 부드러운 마스크와 시점에 따라 이보다 작다.
+
+본체 전용 마스터의 WPO는 날에서 꼬리까지의 비율 k에 대해 `0.04 + 2.16 * pow(k, 0.85)`로 두께를 늘린다. Medium 기준 날은 약 0.72cm로 얇게 남기고 뒤쪽을 넓게 벌린다. 원본 메시의 정점·UV는 유지하고 Z 바운드만 양쪽으로 247.5씩 늘렸다. 기존 흐르는 노이즈를 재사용해 꼬리 쪽에 푸른 발광과 알파를 보강하므로 추가 텍스처 샘플은 없다. 피해·이동·충돌 크기는 변경하지 않았다.
+
+벌어진 꼬리의 뒤쪽 입구는 막지 않는다. 기존 UV에서 계산한 k가 0.998 이상인 끝면의 발광·불투명도를 0으로 만들어 윗면·아랫면 사이가 열린 형태로 보이게 한다. 원본 메시 토폴로지와 굴절 외피는 유지한다. Medium 고정 나이 PIE SceneCapture의 뒤쪽·뒤 사선에서 확인했으며 비교 자료는 `Saved/Automation/SwordWaveNiagara/OpenRear`에 있다.
+
+날개 그라데이션은 하얀 날(k=0)에서 파란 면을 거쳐 투명한 꼬리(k=1)로 이어진다. 뒤쪽에 몰렸던 발광 보강을 날 다음 구간으로 옮기고 꼬리 방향으로 감쇠시켰다. 최종 발광·불투명도에는 공통으로 `1 - smoothstep(0.06, 1, k)`를 곱해 뒤쪽에 밝고 불투명한 띠가 남지 않게 한다. 열린 끝면·벌어진 단면·굴절은 유지한다. Medium 고정 나이 PIE의 위쪽·뒤 사선 SceneCapture로 확인했으며 자료는 `Saved/Automation/SwordWaveNiagara/BladeToTailFade`에 있다. 실제 이동 몽타주 및 프로젝트 빌드는 이번 조정에서 실행하지 않았다.
+
+전용 재질 `Resources/Materials/M_SwordWave_Refraction`은 Index of Refraction 대신 **2D Offset**을 사용한다. 검기 중심에서 픽셀까지의 벡터를 View 좌표로 바꾸고 깊이로 나눈 뒤, 배경 샘플 좌표를 시계 방향으로 역회전시켜 화면의 배경이 반시계 방향으로 휘감겨 보이도록 한다. 샘플 반경을 바깥쪽으로 늘려 표시되는 배경이 안쪽으로 끌려드는 변형도 더한다. 중심에서 멀어질수록 회전량을 줄여 균일한 회전판 대신 곡선 흐름을 만들고, 입자의 상대 나이에 따라 회전각이 증가하며 입자 알파로 소멸한다. CPU의 매 프레임 재질 갱신은 추가하지 않았다. 범위는 WorldPosition-ParticlePosition을 World→Local로 바꿔 계산한다. Niagara에서는 PreSkinnedPosition 보간값이 비교용 StaticMesh와 달라 이 경로를 사용하지 않는다.
+
+회전각은 `(1.5 + Age * 1.8)`, 안쪽으로 끌리는 반경 배율은 `1 + 0.28 * Coverage * Curl`, 출력 배율은 1.8로 이전보다 강화했다. 과도한 화면 이동은 `Offset / (1 + length(Offset) / 0.07)`로 부드럽게 제한한다. 위에서는 초승달 본체, 옆·앞·뒤에서는 카메라 방향에 투영한 본체 영역을 보호해 넓어진 푸른 꼬리가 굴절에 가려지지 않도록 했다. 외피 가장자리와 시점 전환은 연속 페이드한다. 굴절 재질의 발광·불투명도는 0이다. 이전 IOR/Refine/NormalStrength 경로는 출력에 사용하지 않는다. 본체 전용 마스터는 기존 AFTER_DOF 패스를 유지하고 자체 굴절 모드를 NONE으로 두어 별도 굴절층만 왜곡을 담당한다. 검은 보조 이미터의 RGB가 발광을 검게 곱하지 않도록 전용 청백색 팔레트를 직접 사용하며 입자 알파는 유지한다. 원본 일반 공격 재질·텍스처·함수는 수정하지 않았다.
+
+이번 전방위·꼬리 변경의 백업과 진단 캡처는 `Saved/Automation/SwordWaveNiagara/TailFlareAllViews`에 있다. Medium 배율의 실제 Niagara를 고정 나이로 두고 위·뒤·옆·앞·캐릭터 뒤쪽 사선에서 PIE SceneCapture로 확인했다. 이전 굴절 작업 자료는 `Saved/Automation/SwordWaveNiagara/VortexRefraction`에 있다. 화면 공간 굴절 특성상 밝은 윤곽의 휘어진 잔상이 주변에 보일 수 있다. 실제 공격 몽타주에서 이동하는 검기, 모든 크기·회전 조합, 패키징·네트워크 및 다수 검기의 GPU 비용은 검증하지 않았다. 프로젝트 C++ 빌드는 실행하지 않았다.
 
 ### 옮긴 현재 수치
 

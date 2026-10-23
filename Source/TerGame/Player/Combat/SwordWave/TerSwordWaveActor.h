@@ -9,6 +9,8 @@ class UStaticMeshComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UDecalComponent;
+class UNiagaraComponent;
+class UNiagaraSystem;
 struct FCollisionQueryParams;
 
 struct FTerSwordWaveScar
@@ -41,9 +43,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sword Wave", meta=(ClampMin="1.0", Units="cm"))
 	float Distance = 1300.0f;
 
-	/** Full dimensions in cm. The mesh and enemy hit box use the same size. */
+	/** Full dimensions in cm. Scales the visual and sizes the enemy hit box. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sword Wave", meta=(ClampMin="1.0", Units="cm"))
 	FVector Size = FVector(120.0, 360.0, 24.0);
+
+	/** Niagara visual attached to the projectile. When set, the mesh is hidden. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sword Wave")
+	TObjectPtr<UNiagaraSystem> WaveEffect;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sword Wave", meta=(DisplayName="Mesh"))
 	TObjectPtr<UStaticMesh> WaveMesh;
@@ -87,6 +93,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UStaticMeshComponent> Mesh;
+
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UNiagaraComponent> Niagara;
 
 	TSet<TWeakObjectPtr<AActor>> HitActors;
 	TArray<FHitResult> QueryHits;
