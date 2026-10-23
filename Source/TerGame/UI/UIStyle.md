@@ -8,9 +8,9 @@
 |---|---|---|
 | 팔레트 | `/Game/Ter/UI/Style/MPC_UI_Global` | `Color_Primary`(흰색), `Color_Surface`(짙은 남색 0.75), `Color_Muted`(흰색 0.25), `Color_Accent_Warn`(산업용 주황), `Global_GlitchIntensity`. 머티리얼은 MPC를 직접 읽고, C++는 `TerUIPalette`로 같은 기본값을 읽습니다. |
 | 마스터 머티리얼 | `/Game/Ter/UI/Style/Materials/` | `M_UI_SDF_Box`(45도 모서리, 픽셀 두께 외곽선, 채움, 호버 스윕, ㄱ자 브래킷), `M_UI_Procedural_Pattern`(도트 매트릭스, 사선, 스캔라인, 점선, 글리치 띠), `M_UI_Tech_Gauge`(분할 게이지), `M_UI_Glyph_Cross`(십자 마커). SDF 거리 계산만 작은 Custom 노드이고, 팔레트, 반전, 호버, 브래킷 합성은 일반 노드라 그래프에서 바로 고칠 수 있습니다. |
-| 스타일 프리셋 | `Materials/Instances/MI_UI_*`, `/Game/Ter/UI/Style/Skins/` | 역할마다 MI 하나와 `UTerUISkinStyle` 데이터 에셋 하나: `BTN_Style_CategoryTab`, `BTN_Style_OptionRow`, `BTN_Style_Action`, `BS_Panel_Main`, `BS_Panel_SubGroup`(구분선은 `MI_UI_Divider_Tech`). 스타일 에셋은 머티리얼, 콘텐츠 여백, 기존 CommonTextStyle(`CTS_Body`, `CTS_BodySmall`, `CTS_H2`, `CTS_H3`), 포커스 바, 강조 시 글자 반전 여부를 정합니다. |
+| 스타일 프리셋 | `Materials/Instances/Common/MI_UI_*`, `/Game/Ter/UI/Style/Skins/` | 역할마다 MI 하나와 `UTerUISkinStyle` 데이터 에셋 하나: `BTN_Style_CategoryTab`, `BTN_Style_OptionRow`, `BTN_Style_Action`, `BS_Panel_Main`, `BS_Panel_SubGroup`(구분선은 `MI_UI_Divider_Tech`). 스타일 에셋은 머티리얼, 콘텐츠 여백, 기존 CommonTextStyle(`CTS_Body`, `CTS_BodySmall`, `CTS_H2`, `CTS_H3`), 포커스 바, 강조 시 글자 반전 여부를 정합니다. |
 | 공용 위젯 | `/Game/Ter/UI/Foundation/Components/` | `WBP_Panel_Frame`(`UTerUIPanelFrame`), `WBP_Button_Base`(`UTerUIButtonSkin`), `WBP_Option_Row_Container`(`UTerUIRowSkin`). C++는 `Plugins/TerUI/Source/TerUI/.../UI/Style/`에 있습니다. |
-| 토글 | `Materials/Instances/MI_UI_Toggle_Frame`, `MI_UI_Toggle_Check` | 체크박스 모양. 둘 다 `M_UI_SDF_Box` 인스턴스입니다. Frame은 채움 없는 헤어라인 상자이고, Check는 체크됐을 때 그 안에 그리는 채운 사각형입니다(`Inset`). |
+| 토글 | `Materials/Instances/Common/MI_UI_Toggle_Frame`, `MI_UI_Toggle_Check` | 체크박스 모양. 둘 다 `M_UI_SDF_Box` 인스턴스입니다. Frame은 채움 없는 헤어라인 상자이고, Check는 체크됐을 때 그 안에 그리는 채운 사각형입니다(`Inset`). |
 | 프로젝트 설정 | Project Settings > Ter UI Style (`DefaultGame.ini`) | 팔레트 MPC, 코드가 만드는 스킨 클래스, 역할별 스타일 에셋, 토글 머티리얼. |
 
 ## 규칙

@@ -44,6 +44,10 @@ struct FTerSequenceCameraTransition
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Transition")
 	TObjectPtr<ULevelSequence> Sequence;
 
+	// --- 같은 카메라 전환을 끝 프레임부터 역재생한다. 반대 방향의 시퀀스 중복 저작을 피한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Transition")
+	bool bPlayReverse = false;
+
 	/** Camera blend from the previous evaluated view into this transition. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Transition", meta=(ClampMin="0.0", Units="s"))
 	float BlendInTime = 0.2f;

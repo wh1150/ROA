@@ -1169,3 +1169,15 @@ PlayerCombat 1개와 TargetInfo 7개, 총 8개 테스트 모두 Success 및 종�
 - 신규 회귀 검사: 연결선 최초 5회→동일 입력 0회, 꺾임만 변경 1회, 두께만 변경 1회, 전체 평행이동 0회, MID 교체 5회. 텍스트 완료·늦은 데이터 갱신·재시작·완료 후 행 소멸 알파 보존 통과. 현재 메시 bounds/가시성 및 같은 개수의 컴포넌트 교체 감지 통과.
 - 테스트 구성 수정: 첫 실행의 추상 TerTargetInfoWidget 직접 생성 ensure를 기존 구체 TerArmorInfoWidget 사용으로 수정했다. 최종 실행의 신규 테스트에는 해당 ensure가 없다.
 - 정적 최적화 확인: 아머 정렬은 생성 시 1회, 작업 배열 용량 재사용, 액터/투영 키 해시 조회, 안정된 텍스트/연결선 setter 생략. 메시 구성 검증과 이동 중 화면 투영은 여전히 필요하다. 실제 ms 개선 및 PIE 시각 비교는 미측정이다.
+
+## 2026-10-22 아머 리드라인 시작점 부착 수정
+
+- 증상: 아머(부위) 리드라인의 부위 쪽 끝이 ㄱ자 코너스캔에 닿지 않고 떨어져 있음.
+- 원인: Armor는 시작점을 HUDLeaderSocketName 소켓의 화면 투영 위치로 덮어썼다(78a9426a).
+  907487e3에서 ㄱ자에 Corner Line Padding/Inset Ratio가 추가되면서 소켓 위치와 실제 ㄱ자 영역이 어긋났다.
+- 조치(사용자 정의 반영): 시작점은 렌더박스 중앙에서 연결점 방향으로 출발하고, 그려진 ㄱ자 영역 경계에서
+  보이기 시작한다(내부 미표시). `GetLeaderStartBounds`가 TerTargetCornerScanWidget::GetCornerBounds와 같은 규칙으로
+  아머 ㄱ자 영역을 계산한다. 일반 타겟은 패딩이 없어 기존 결과와 같다.
+- 리드라인 시작에 소켓(TryGetLeaderWorldLocation)은 더 이상 사용하지 않는다. 데이터·뷰모델 API는 남겨 두었다.
+- 검증: 빌드 성공, Ter.UI.TargetInfo.* 통과(기존 ArmorGauge 1건 실패는 무관). L_HUDTest 락온 스크린샷에서
+  네 부위 리드라인이 각 ㄱ자 경계에서 시작함을 확인.

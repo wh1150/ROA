@@ -4,6 +4,8 @@
 
 namespace TerCombatGameplayTags
 {
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_PlayerDetected);
+
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Character_Type_Enemy_Normal);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Character_Type_Enemy_Elite);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Character_Type_Enemy_Boss);

@@ -31,7 +31,8 @@ bool UTerInventoryViewModel::StartListening(APlayerController* PlayerController)
         StopListening();
         return false;
     }
-    if (OwnerController == PlayerController && SourcePlayerState == PlayerState && InventoryListener.IsValid())
+    if (OwnerController == PlayerController && SourcePlayerState == PlayerState
+        && InventoryListener.IsValid() && EquipmentListener.IsValid() && ChargeListener.IsValid())
     {
         Refresh();
         return true;
@@ -59,9 +60,12 @@ void UTerInventoryViewModel::StopListening()
         Pair.Value->Initialize(nullptr, nullptr, nullptr, false);
     }
     EntryCache.Reset();
-    Entries.Reset();
-    UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Entries);
-    UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetListItems);
+    if (!Entries.IsEmpty())
+    {
+        Entries.Reset();
+        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Entries);
+        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetListItems);
+    }
 }
 
 void UTerInventoryViewModel::Refresh()
@@ -76,6 +80,8 @@ void UTerInventoryViewModel::Refresh()
 
     TSet<UTerItemInstance*> Present;
     TArray<TObjectPtr<UTerItemEntryViewModel>> NewEntries;
+    Present.Reserve(InventoryEntries.Num());
+    NewEntries.Reserve(InventoryEntries.Num());
     for (const FTerInventoryEntry& Entry : InventoryEntries)
     {
         UTerItemInstance* Item = Entry.GetItemInstance();
@@ -96,44 +102,66 @@ void UTerInventoryViewModel::Refresh()
             It.RemoveCurrent();
         }
     }
-    Entries = MoveTemp(NewEntries);
-    UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Entries);
-    UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetListItems);
+    // 항목 값은 각 Entry의 FieldNotify로 전달한다. 목록 구성/순서가 바뀔 때만 목록을 알린다.
+    if (Entries != NewEntries)
+    {
+        Entries = MoveTemp(NewEntries);
+        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Entries);
+        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetListItems);
+    }
 }
 
 TArray<UObject*> UTerInventoryViewModel::GetListItems() const
 {
     TArray<UObject*> Result;
+    Result.Reserve(Entries.Num());
     for (UTerItemEntryViewModel* Entry : Entries) Result.Add(Entry);
     return Result;
 }
 
 void UTerInventoryViewModel::SetDisplayCategories(const FGameplayTagContainer& Categories)
 {
-    DisplayCategories = Categories;
-    Refresh();
+    if (DisplayCategories != Categories)
+    {
+        DisplayCategories = Categories;
+        Refresh();
+    }
 }
 
 void UTerInventoryViewModel::SetActionDisplayData(const UTerItemActionDisplayData* DisplayData)
 {
-    ActionDisplayData = DisplayData;
-    Refresh();
+    if (ActionDisplayData != DisplayData)
+    {
+        ActionDisplayData = DisplayData;
+        Refresh();
+    }
 }
 
 void UTerInventoryViewModel::SetShopContext(bool bShop)
 {
-    UE_MVVM_SET_PROPERTY_VALUE(bIsShop, bShop);
-    Refresh();
+    if (bIsShop != bShop)
+    {
+        UE_MVVM_SET_PROPERTY_VALUE(bIsShop, bShop);
+        Refresh();
+    }
 }
 
 void UTerInventoryViewModel::HandleInventoryChanged(FGameplayTag Channel, const FTerInventoryChangedMessage& Message)
 {
-    if (GetSourcePlayerState() && Message.PlayerState == GetSourcePlayerState()) Refresh();
+    const ATerPlayerState* PlayerState = GetSourcePlayerState();
+    if (PlayerState && Message.PlayerState == PlayerState)
+    {
+        Refresh();
+    }
 }
 
 void UTerInventoryViewModel::HandleEquipmentChanged(FGameplayTag Channel, const FTerEquipmentChangedMessage& Message)
 {
-    if (GetSourcePlayerState() && Message.PlayerState == GetSourcePlayerState()) Refresh();
+    const ATerPlayerState* PlayerState = GetSourcePlayerState();
+    if (PlayerState && Message.PlayerState == PlayerState)
+    {
+        Refresh();
+    }
 }
 
 void UTerInventoryViewModel::HandleChargeChanged(FGameplayTag Channel, const FTerItemChargeChangedMessage& Message)

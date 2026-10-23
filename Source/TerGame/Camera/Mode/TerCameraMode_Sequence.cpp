@@ -132,7 +132,7 @@ void UTerCameraMode_Sequence::ChangeProfile(const FGameplayTag& PreviousProfileT
 	if (const FTerSequenceCameraTransition* Transition = SequenceData->FindTransition(PreviousProfileTag, NewProfileTag))
 	{
 		BeginInternalBlend(Transition->BlendInTime);
-		PlaySequence(Transition->Sequence, EPlaybackPhase::Transition, false, true);
+		PlaySequence(Transition->Sequence, EPlaybackPhase::Transition, false, true, Transition->bPlayReverse);
 		return;
 	}
 
@@ -207,7 +207,8 @@ bool UTerCameraMode_Sequence::PlaySequence(
 	ULevelSequence* Sequence,
 	EPlaybackPhase NewPhase,
 	bool bLoop,
-	bool bBindCharacter)
+	bool bBindCharacter,
+	bool bReverse)
 {
 	if (!Sequence || !EnsurePlaybackObjects(Sequence))
 	{
@@ -249,13 +250,20 @@ bool UTerCameraMode_Sequence::PlaySequence(
 
 	PlaybackPhase = NewPhase;
 	bUseSequenceCameraView = true;
+	// 재생 범위의 끝은 배타적이므로 역재생은 마지막 유효 프레임에서 시작한다.
+	const FFrameTime StartTime = SequencePlayer->GetStartTime().Time;
+	const FFrameTime LastTime = FMath::Max(StartTime, SequencePlayer->GetEndTime().Time - FFrameTime(1));
 	SequencePlayer->SetPlaybackPosition(FMovieSceneSequencePlaybackParams(
-		SequencePlayer->GetStartTime().Time,
+		bReverse ? LastTime : StartTime,
 		EUpdatePositionMethod::Jump));
 
 	if (bLoop)
 	{
 		SequencePlayer->PlayLooping(-1);
+	}
+	else if (bReverse)
+	{
+		SequencePlayer->PlayReverse();
 	}
 	else
 	{

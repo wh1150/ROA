@@ -20,7 +20,7 @@
 #include "Components/Border.h"
 #include "Components/Image.h"
 #include "Curves/CurveFloat.h"
-#include "Internationalization/BreakIterator.h"
+#include "UI/Foundation/TerUIEffectLibrary.h"
 #include "Framework/Text/SlateTextLayout.h"
 #include "Framework/Text/SlateTextRun.h"
 #include "UObject/UnrealType.h"
@@ -105,6 +105,27 @@ void UTerTargetInfoWidget::BindCornerScanMarker(UTerTargetCornerScanWidget* Mark
     }
 }
 
+FTerUICornerScanSettings FTerTargetCornerScanSettings::ToAppearSettings() const
+{
+    FTerUICornerScanSettings Settings;
+    Settings.DotSize = DotSize;
+    Settings.InnerStartRatio = InnerStartRatio;
+    Settings.InnerEndRatio = InnerEndRatio;
+    Settings.DotDuration = DotDuration;
+    Settings.DotOpacityCurve = DotOpacityCurve;
+    Settings.InnerExpandDuration = InnerExpandDuration;
+    Settings.InnerExpansionCurve = InnerExpansionCurve;
+    Settings.InnerBlinkDuration = InnerBlinkDuration;
+    Settings.BlinkInterval = BlinkInterval;
+    Settings.InnerBlinkCurve = InnerBlinkCurve;
+    Settings.InnerFadeDuration = InnerFadeDuration;
+    Settings.InnerFadeCurve = InnerFadeCurve;
+    Settings.CornerLength = CornerLength;
+    Settings.GrowDuration = GrowDuration;
+    Settings.GrowthCurve = GrowthCurve;
+    return Settings;
+}
+
 void UTerTargetInfoWidget::UpdateCornerScanMarker(const FGeometry& Geometry)
 {
     if (!CornerScanMarker) return;
@@ -112,7 +133,7 @@ void UTerTargetInfoWidget::UpdateCornerScanMarker(const FGeometry& Geometry)
     if (MarkerMID) MarkerMID->GetVectorParameterValue(FMaterialParameterInfo(TEXT("MarkerColor")), Color);
     const UTerArmorInfoWidget* Armor = Cast<UTerArmorInfoWidget>(this);
     CornerScanMarker->SetMarkerState(Geometry, ScreenBounds, CornerScan, ScanElapsed,
-        GetScanEraseStartTime(), GetScanInnerExpandDuration(), MarkerExpansion,
+        GetScanEraseStartTime(), MarkerExpansion,
         GetLineThickness(), Color, bTargetInfoEnabled && ScreenBounds.bIsValid
         && ArmorDockPhase == EArmorDockPhase::Leader
         && MarkerPhase != ETerTargetMarkerPhase::None
@@ -1820,10 +1841,7 @@ float UTerTargetInfoWidget::GetScanEraseDuration() const
 float UTerTargetInfoWidget::EvaluateScanProgress(const UCurveFloat* Curve, float Time,
     bool bEaseOut)
 {
-    Time = FMath::Clamp(Time, 0.0f, 1.0f);
-    if (Time <= 0.0f || Time >= 1.0f) return Time;
-    if (Curve) return FMath::Clamp(Curve->GetFloatValue(Time), 0.0f, 1.0f);
-    return bEaseOut ? FMath::InterpEaseOut(0.0f, 1.0f, Time, 3.0f) : Time;
+    return UTerUIEffectLibrary::EvaluateProgress(Curve, Time, bEaseOut);
 }
 
 void UTerTargetInfoWidget::UpdateMarker(float DeltaTime)
@@ -1971,8 +1989,7 @@ void UTerTargetInfoWidget::PaintInfoBorder(const FGeometry& Geometry,
         ? LeaderMID->K2_GetVectorParameterValue(TEXT("MarkerColor")) : MarkerColor;
     Color *= Tint;
     Color.A *= Alpha * InfoPanel->GetRenderOpacity();
-    FSlateDrawElement::MakeLines(OutDrawElements, LayerId, Geometry.ToPaintGeometry(), Points,
-        ESlateDrawEffect::None, Color, true,
+    UTerUIEffectLibrary::MakeStroke(OutDrawElements, LayerId, Geometry, Points, Color,
         FMath::Max(0.1f, Settings.AttachedBorderThickness) / Scale);
 }
 
@@ -2088,15 +2105,12 @@ void UTerTargetInfoWidget::UpdateMarkerInfo(float DeltaTime)
 
 float UTerTargetInfoWidget::GetScanInfoRowDelay(int32 Row, int32 Seed, float Interval)
 {
-    FRandomStream Random(Seed);
-    return FMath::Max(0, Row) * FMath::Max(0.0f, Interval) * Random.FRandRange(0.6f, 1.4f);
+    return UTerUIEffectLibrary::GetScanInfoRowDelay(Row, Seed, Interval);
 }
 
 float UTerTargetInfoWidget::GetScanInfoBlinkPeriod(float Duration, float Interval)
 {
-    // 생성과 소멸은 같은 주기 보정을 사용한다. 호출부에서 0초 연출을 먼저 처리한다.
-    return FMath::Clamp(Interval,
-        FMath::Min(0.06f, Duration * 0.5f), Duration * 0.5f);
+    return UTerUIEffectLibrary::GetScanInfoBlinkPeriod(Duration, Interval);
 }
 
 float UTerTargetInfoWidget::GetScanInfoRowAppearAlpha(float Age) const
@@ -2106,10 +2120,7 @@ float UTerTargetInfoWidget::GetScanInfoRowAppearAlpha(float Age) const
 
 float UTerTargetInfoWidget::GetTextAppearAlpha(float Age, float Duration, float BlinkInterval)
 {
-    if (Age < 0.0f) return 0.0f;
-    if (Duration <= 0.0f || Age >= Duration) return 1.0f;
-    const float Period = GetScanInfoBlinkPeriod(Duration, BlinkInterval);
-    return FMath::Fmod(Age, Period) < Period * 0.5f ? 1.0f : 0.0f;
+    return UTerUIEffectLibrary::GetTextAppearAlpha(Age, Duration, BlinkInterval);
 }
 
 float UTerTargetInfoWidget::GetScanInfoDisappearDuration() const
@@ -2268,65 +2279,24 @@ void UTerTargetInfoWidget::SetInfoText(UTextBlock* Text, const FText& FinalText,
 FString UTerTargetInfoWidget::MakeScrambledText(const FString& Text, float Progress,
     const FString& Characters, int32 RevealSeed)
 {
-    if (Progress >= 1.0f) return Text;
-    const TArray<FString> Letters = SplitTextCharacters(Text);
-    const TArray<FString> RandomLetters = SplitTextCharacters(
-        Characters.IsEmpty() ? TEXT("?") : Characters);
-    const TArray<float> RestoreProgress = GetGlyphRestoreProgress(Letters, RevealSeed);
-    return MakeScrambledText(Letters, RestoreProgress, RandomLetters, Progress);
+    return UTerUIEffectLibrary::MakeScrambledText(Text, Progress, Characters, RevealSeed);
 }
 
 FString UTerTargetInfoWidget::MakeScrambledText(const TArray<FString>& Glyphs,
     const TArray<float>& RestoreProgress, const TArray<FString>& RandomGlyphs, float Progress)
 {
-    // 원문·복원 순서·문자 목록은 캐시에서 읽고 미복원 자리의 문자만 다시 뽑는다.
-    FString Result;
-    Result.Reserve(Glyphs.Num());
-    for (int32 Index = 0; Index < Glyphs.Num(); ++Index)
-    {
-        const FString& Letter = Glyphs[Index];
-        Result += Progress >= RestoreProgress[Index] || FChar::IsWhitespace(Letter[0])
-            ? Letter : RandomGlyphs[FMath::RandRange(0, RandomGlyphs.Num() - 1)];
-    }
-    return Result;
+    return UTerUIEffectLibrary::MakeScrambledText(Glyphs, RestoreProgress, RandomGlyphs, Progress);
 }
 
 TArray<FString> UTerTargetInfoWidget::SplitTextCharacters(const FString& Text)
 {
-    const TSharedRef<IBreakIterator> Iterator = FBreakIterator::CreateCharacterBoundaryIterator();
-    Iterator->SetString(Text);
-    TArray<FString> Letters;
-    int32 Start = Iterator->ResetToBeginning();
-    for (int32 End = Iterator->MoveToNext(); End != INDEX_NONE; End = Iterator->MoveToNext())
-    {
-        Letters.Add(Text.Mid(Start, End - Start));
-        Start = End;
-    }
-    return Letters;
+    return UTerUIEffectLibrary::SplitTextCharacters(Text);
 }
 
 TArray<float> UTerTargetInfoWidget::GetGlyphRestoreProgress(
     const TArray<FString>& Letters, int32 Seed)
 {
-    TArray<float> Progress;
-    Progress.Init(0.0f, Letters.Num());
-    TArray<int32> Order;
-    for (int32 Index = 0; Index < Letters.Num(); ++Index)
-    {
-        if (!FChar::IsWhitespace(Letters[Index][0])) Order.Add(Index);
-    }
-    FRandomStream Random(Seed);
-    for (int32 Index = Order.Num() - 1; Index > 0; --Index)
-    {
-        Order.Swap(Index, Random.RandRange(0, Index));
-    }
-    // 무작위 시점의 몰림을 없애고, 첫 글자는 30%에서 마지막 글자는 종료 시점에 복원한다.
-    for (int32 Rank = 0; Rank < Order.Num(); ++Rank)
-    {
-        const float Ratio = float(Rank) / FMath::Max(1, Order.Num() - 1);
-        Progress[Order[Rank]] = 0.3f + 0.7f * FMath::Sqrt(Ratio);
-    }
-    return Progress;
+    return UTerUIEffectLibrary::GetGlyphRestoreProgress(Letters, Seed);
 }
 
 float UTerTargetInfoWidget::GetTextRevealDuration(bool bScanInfo) const
@@ -2626,8 +2596,7 @@ float UTerTargetInfoWidget::GetLineThickness() const
 
 float UTerTargetInfoWidget::GetBlinkPulse(float Progress)
 {
-    // 리드라인, 정보 내용, HUD 숨김은 같은 두 번 점멸 파형을 사용한다.
-    return 0.5f + 0.5f * FMath::Cos(Progress * 4.0f * UE_PI);
+    return UTerUIEffectLibrary::GetBlinkPulse(Progress);
 }
 
 // --- 리드라인 방향 / 연결점 / 연출 --------------------------------------------------------------------------
@@ -2646,6 +2615,22 @@ FVector2D UTerTargetInfoWidget::GetArmorLeaderDirection() const
     // 타겟과 아머 중심이 같으면 기본 대각선 방향을 사용한다.
     return Direction.IsNearlyZero() ? FVector2D(1.0, 1.0)
         : FVector2D(FMath::Abs(Direction.X), FMath::Abs(Direction.Y));
+}
+
+FBox2D UTerTargetInfoWidget::GetLeaderStartBounds(float Scale) const
+{
+    const UTerArmorInfoWidget* Armor = Cast<UTerArmorInfoWidget>(this);
+    if (!Armor) return ScreenBounds;
+    // TerTargetCornerScanWidget::GetCornerBounds와 같은 규칙으로 실제 ㄱ자 위치를 구한다.
+    const FMargin& Inset = Armor->CornerLineInsetRatio;
+    const FMargin& LinePadding = Armor->CornerLinePadding;
+    const double Factor = FMath::Clamp(MarkerExpansion, 0.0f, 1.0f) / FMath::Max(Scale, UE_SMALL_NUMBER);
+    const FVector2D Size = ScreenBounds.GetSize();
+    const FVector2D Min = ScreenBounds.Min + FVector2D(Size.X * Inset.Left, Size.Y * Inset.Top)
+        - FVector2D(LinePadding.Left, LinePadding.Top) * Factor;
+    const FVector2D Max = ScreenBounds.Max - FVector2D(Size.X * Inset.Right, Size.Y * Inset.Bottom)
+        + FVector2D(LinePadding.Right, LinePadding.Bottom) * Factor;
+    return Min.X < Max.X && Min.Y < Max.Y ? FBox2D(Min, Max) : ScreenBounds;
 }
 
 void UTerTargetInfoWidget::GetLeaderPoints(const FGeometry& Geometry, float DeltaTime,
@@ -2671,33 +2656,23 @@ void UTerTargetInfoWidget::GetLeaderPoints(const FGeometry& Geometry, float Delt
     // 연결점을 패널 가장자리 사이로 보간하며 수평선도 같은 높이를 사용한다.
     Connection = FVector2D(FMath::Lerp(PanelMin.X, PanelMax.X, LeaderConnectionRatio),
         FMath::Lerp(PanelMin.Y, PanelMax.Y, LeaderConnectionVerticalRatio));
+    // 렌더박스 중앙에서 연결점 방향으로 출발하고, 그려진 ㄱ자 영역 안쪽은 그리지 않는다.
+    // 아머는 ㄱ자 여백·안쪽 비율이 렌더박스와 달라 같은 영역 경계에서 시작해야 마커에 붙는다.
+    const float Scale = FMath::Max(Geometry.Scale, UE_SMALL_NUMBER);
+    const FBox2D StartBounds = GetLeaderStartBounds(Scale);
     const FVector2D Direction = Connection - Center;
-    const FVector2D HalfSize = ScreenBounds.GetSize() * 0.5;
-    const double Ratio = FMath::Max(FMath::Abs(Direction.X) / FMath::Max(HalfSize.X, 1.0),
-        FMath::Abs(Direction.Y) / FMath::Max(HalfSize.Y, 1.0));
-    Start = Center + Direction / FMath::Max(Ratio, 1.0) * MarkerExpansion;
-    if (InfoKind == ETerTargetInfoKind::Armor)
+    double ExitTime = 1.0;
+    for (int32 Axis = 0; Axis < 2; ++Axis)
     {
-        const UTerTargetInfoViewModel* Target = GetLockOnTarget();
-        const UTerArmorInfoViewModel* Armor = Target
-            && Target->ArmorViewModels.IsValidIndex(ArmorIndex)
-            ? Target->ArmorViewModels[ArmorIndex] : nullptr;
-        APlayerController* Player = GetOwningPlayer();
-        FVector LeaderWorldLocation;
-        FVector2D LeaderPixels;
-        if (Armor && Player && Armor->TryGetLeaderWorldLocation(LeaderWorldLocation)
-            && Player->ProjectWorldLocationToScreen(LeaderWorldLocation, LeaderPixels, true))
+        if (FMath::Abs(Direction[Axis]) > UE_SMALL_NUMBER)
         {
-            const FGeometry PlayerGeometry = UWidgetLayoutLibrary::GetPlayerScreenWidgetGeometry(Player);
-            const float Scale = FMath::Max(
-                UWidgetLayoutLibrary::GetViewportScale(this), UE_SMALL_NUMBER);
-            Start = Geometry.AbsoluteToLocal(
-                PlayerGeometry.LocalToAbsolute(LeaderPixels / Scale));
+            const double Edge = Direction[Axis] > 0.0 ? StartBounds.Max[Axis] : StartBounds.Min[Axis];
+            ExitTime = FMath::Min(ExitTime, (Edge - Center[Axis]) / Direction[Axis]);
         }
     }
+    Start = Center + Direction * FMath::Max(ExitTime, 0.0) * MarkerExpansion;
     const double Side = Connection.X >= Start.X ? 1.0 : -1.0;
     const double Width = FMath::Abs(Connection.X - Start.X);
-    const float Scale = FMath::Max(Geometry.Scale, UE_SMALL_NUMBER);
     const double HorizontalRun = FMath::Min(24.0 / Scale, Width * 0.35);
     // 대각선이 패널을 지나 되접히지 않도록 수평 길이를 제한한다.
     const double MaximumRun = FMath::Max(0.0, Width - HorizontalRun);

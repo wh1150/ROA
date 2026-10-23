@@ -6,6 +6,9 @@
 #include "Boss/TerBossPatternSelectorComponent.h"
 #include "Boss/Data/TerBossBalanceData.h"
 #include "Components/StateTreeAIComponent.h"
+#include "Combat/Message/TerEnemyPlayerDetectedMessage.h"
+#include "Combat/TerCombatGameplayTags.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
@@ -43,6 +46,11 @@ void ABossAIController::StartCombat(AActor* InTarget)
 	Boss->OnCombatStateChanged(true);
 	DecideNextAction(true);
 	StateTreeComponent->StartLogic();
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		const FTerEnemyPlayerDetectedMessage Message = {Boss};
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCombatGameplayTags::Event_PlayerDetected, Message);
+	}
 }
 
 void ABossAIController::EndCombat()
