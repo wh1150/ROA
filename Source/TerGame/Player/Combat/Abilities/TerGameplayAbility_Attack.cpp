@@ -356,17 +356,17 @@ FGameplayEventData UTerGameplayAbility_Attack::MakeAttackEventData() const
 	FGameplayEventData Event;
 	Event.Instigator = GetAvatarActorFromActorInfo();
 	if (const UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo()) ASC->GetOwnedGameplayTags(Event.InstigatorTags);
-	if (ActiveAttackTag.IsValid()) Event.InstigatorTags.AddTag(ActiveAttackTag);
-	const UTerAttackMotionData* Data = ActiveAttackData.Get();
+	if (AttackContext.AttackTag.IsValid()) Event.InstigatorTags.AddTag(AttackContext.AttackTag);
+	const UTerAttackMotionData* Data = AttackContext.AttackData.Get();
 	Event.InstigatorTags.AddTag(Data && Data->AttackType == ETerAttackType::Burst ? TerPlayerEventTags::AttackType_Burst.GetTag() :
 		Data && Data->AttackType == ETerAttackType::Strong ? TerPlayerEventTags::AttackType_Strong.GetTag() : TerPlayerEventTags::AttackType_Weak.GetTag());
 	const ATerPlayerState* Player = Cast<ATerPlayerState>(GetOwningActorFromActorInfo());
 	if (const UTerEquipmentManagerComponent* Equipment = Player ? Player->GetEquipmentManagerComponent() : nullptr)
-		Event.OptionalObject = Equipment->GetEquippedItem(ActiveEquipmentSlot);
+		Event.OptionalObject = Equipment->GetEquippedItem(AttackContext.EquipmentSlot);
 	const FGameplayTag BurstTags[] = { TerItemTags::Equipment_GreatSword_Burst1, TerItemTags::Equipment_GreatSword_Burst2,
 		TerItemTags::Equipment_GreatSword_Burst3, TerItemTags::Equipment_GreatSword_Burst4 };
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(BurstTags); ++Index)
-		if (ActiveAttackTag == BurstTags[Index]) Event.EventMagnitude = Index + 1;
+		if (AttackContext.AttackTag == BurstTags[Index]) Event.EventMagnitude = Index + 1;
 	return Event;
 }
 
