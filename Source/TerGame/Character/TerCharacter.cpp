@@ -22,6 +22,10 @@
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
+#include "AI/Perception/TerSightHeightPolicy.h"
+#include "AISystem.h"
+#include "CollisionQueryParams.h"
+#include "Engine/World.h"
 
 float TerCharacterFacing::GetVisibleFacingYaw(const ACharacter* Character)
 {
@@ -253,6 +257,39 @@ void ATerCharacter::OnRep_PlayerState()
 	Super::OnRep_PlayerState();
 
 	InitializeAbilitySystem();
+}
+
+UAISense_Sight::EVisibilityResult ATerCharacter::CanBeSeenFrom(const FCanBeSeenFromContext& Context, FVector& OutSeenLocation, int32& OutNumberOfLoSChecksPerformed, int32& OutNumberOfAsyncLosCheckRequested, float& OutSightStrength, int32* UserData, const FOnPendingVisibilityQueryProcessedDelegate* Delegate)
+{
+	OutNumberOfLoSChecksPerformed = 0;
+	OutNumberOfAsyncLosCheckRequested = 0;
+	OutSightStrength = 0.f;
+	OutSeenLocation = GetActorLocation();
+
+	// IsTargetWithinSightHeight 는 Walker에서 오버라이드함. 높이 차 있으면 NotVisible 처리.
+	const ITerSightHeightPolicy* HeightPolicy = Cast<ITerSightHeightPolicy>(Context.IgnoreActor);
+	if (HeightPolicy && !HeightPolicy->IsTargetWithinSightHeight(this))
+	{
+		return UAISense_Sight::EVisibilityResult::NotVisible;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World) return UAISense_Sight::EVisibilityResult::NotVisible;
+
+	// 벽 너머 보지 않도록 처리.
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerSightVisibility), true, Context.IgnoreActor);
+	FHitResult HitResult;
+	const bool bBlockingHit = World->LineTraceSingleByChannel(HitResult, Context.ObserverLocation, OutSeenLocation, GET_AI_CONFIG_VAR(DefaultSightCollisionChannel), QueryParams);
+	++OutNumberOfLoSChecksPerformed;
+
+	const AActor* HitActor = HitResult.GetActor();
+	if (bBlockingHit && (!HitActor || !HitActor->IsOwnedBy(this)))
+	{
+		return UAISense_Sight::EVisibilityResult::NotVisible;
+	}
+
+	OutSightStrength = 1.f;
+	return UAISense_Sight::EVisibilityResult::Visible;
 }
 
 void ATerCharacter::BeginPlay()

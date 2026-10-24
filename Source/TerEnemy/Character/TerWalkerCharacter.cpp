@@ -147,6 +147,13 @@ UTerTargetInfoViewModel* ATerWalkerCharacter::CreateTargetInfoViewModel(UObject*
 	return UTerTargetInfoViewModel::CreateFromActor(Outer, this, DisplayName, TargetInfoMeshes);
 }
 
+// Walker와 플레이어가 높이 차 있을 때 시야 처리를 위함.
+bool ATerWalkerCharacter::IsTargetWithinSightHeight(const ACharacter* Target) const
+{
+	if (!IsValid(Target)) return false;
+	return FMath::Abs(GetCharacterMovement()->GetActorFeetLocation().Z - Target->GetCharacterMovement()->GetActorFeetLocation().Z) < MaxPlayerDetectZOffset;
+}
+
 void ATerWalkerCharacter::OnSquadEngaged(ATerCharacter* Player)
 {
 	if (!IsValid(Player)) return;

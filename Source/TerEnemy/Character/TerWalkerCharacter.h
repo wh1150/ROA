@@ -7,6 +7,7 @@
 #include "Combat/Component/TerCombatComponent.h"
 #include "Player/Component/TerLockOnTarget.h"
 #include "UI/TargetInfo/TerTargetInfoProvider.h"
+#include "AI/Perception/TerSightHeightPolicy.h"
 #include "TerWalkerCharacter.generated.h"
 
 class ATerCharacter;
@@ -23,7 +24,7 @@ class UTerEnemyMontageData;
 class UAIHurtboxComponent;
 
 UCLASS()
-class TERENEMY_API ATerWalkerCharacter : public AModularCharacter, public IAbilitySystemInterface, public ITerDamageable, public ITerLockOnTarget, public ITerTargetInfoProvider
+class TERENEMY_API ATerWalkerCharacter : public AModularCharacter, public IAbilitySystemInterface, public ITerDamageable, public ITerLockOnTarget, public ITerTargetInfoProvider, public ITerSightHeightPolicy
 {
 	GENERATED_BODY()
 
@@ -40,6 +41,7 @@ public:
 	
 	virtual bool TryGetLockOnLocation(FVector& OutLocation) const override;
 	virtual UTerTargetInfoViewModel* CreateTargetInfoViewModel(UObject* Outer) override;
+	virtual bool IsTargetWithinSightHeight(const ACharacter* Target) const override;
 	
 	// 스쿼드에서 적 발견 시
 	void OnSquadEngaged(ATerCharacter* Player);
@@ -182,6 +184,9 @@ private:
 	
 	UPROPERTY(EditDefaultsOnly, Category="Animation")
 	float DodgeDistance = 200.f;
+	
+	UPROPERTY(EditDefaultsOnly)
+	float MaxPlayerDetectZOffset = 200.f;
 	
 	UFUNCTION()
 	void HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection);

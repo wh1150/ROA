@@ -27,10 +27,10 @@ ATerWalkerAIController::ATerWalkerAIController()
 	SightConfig->SightRadius = 1500.f;
 	SightConfig->LoseSightRadius = 1800.f;
 	SightConfig->PeripheralVisionAngleDegrees = 180.f;
-	
 	SightConfig->DetectionByAffiliation.bDetectEnemies = true;
 	SightConfig->DetectionByAffiliation.bDetectFriendlies = false;
 	SightConfig->DetectionByAffiliation.bDetectNeutrals = true;
+	SightConfig->AutoSuccessRangeFromLastSeenLocation = -1.f;
 	
 	AIPerception->ConfigureSense(*SightConfig);
 	AIPerception->SetDominantSense(SightConfig->GetSenseImplementation());
@@ -392,10 +392,19 @@ void ATerWalkerAIController::OnTargetPerceptionUpdated(AActor* Actor, FAIStimulu
 {
 	if (!IsValid(Actor)) return;
 	if (Stimulus.Type != UAISense::GetSenseID<UAISense_Sight>()) return;
-	if (!Stimulus.WasSuccessfullySensed()) return;
 	
 	ATerCharacter* Player = Cast<ATerCharacter>(Actor);
 	if (!Player) return;
+	
+	// 플레이어와 높이 차로 감지 상실 시 복귀 요청
+	if (!Stimulus.WasSuccessfullySensed())
+	{
+		if (Player == TargetPlayer && IsValid(ControlledEnemy) && !ControlledEnemy->IsTargetWithinSightHeight(Player))
+		{
+			SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeRequested);
+		}
+		return;
+	}
 	
 	if (UTerWalkerSquadSubsystem* SquadSubsystem = GetWorld()->GetSubsystem<UTerWalkerSquadSubsystem>())
 	{
