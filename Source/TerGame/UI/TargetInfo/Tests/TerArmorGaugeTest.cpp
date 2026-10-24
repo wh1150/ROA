@@ -58,16 +58,22 @@ bool FTerArmorGaugeTest::RunTest(const FString& Parameters)
     const UUserWidget* LastWidget = Widget->GaugeVisuals.Last().Widget;
     State.CurrentArmor = 525;
     Model->SetArmorData(State);
+    Widget->SetArmorGaugeValue(Model->CurrentArmor);
+    Widget->SetArmorGaugeMaximum(Model->MaxArmor);
     TestEqual(TEXT("CurrentArmor field notification updates the rightmost ratio"),
         Widget->GaugeVisuals.Last().FillRatio, 0.25f);
     TestTrue(TEXT("Damage reuses the same cell widget"), Widget->GaugeVisuals.Last().Widget == LastWidget);
     TestEqual(TEXT("Notification leaves no duplicate pending update"), Widget->RefreshGaugeFill(), 0);
     State.CurrentArmor = 0;
     Model->SetArmorData(State);
+    Widget->SetArmorGaugeValue(Model->CurrentArmor);
+    Widget->SetArmorGaugeMaximum(Model->MaxArmor);
     TestTrue(TEXT("Depleted gauge still drives Signal Loss"), Model->bDepleted);
     TestEqual(TEXT("Empty gauge keeps capacity cells"), Model->GaugeCellCount, 6);
     State.MaxArmor = 0;
     Model->SetArmorData(State);
+    Widget->SetArmorGaugeValue(Model->CurrentArmor);
+    Widget->SetArmorGaugeMaximum(Model->MaxArmor);
     TestEqual(TEXT("Zero capacity has no cells"), Model->GaugeCellCount, 0);
 
     UProgressBar* VerticalBar = NewObject<UProgressBar>(Widget);
@@ -77,6 +83,8 @@ bool FTerArmorGaugeTest::RunTest(const FString& Parameters)
     State.MaxArmor = 1000;
     State.CurrentArmor = 500;
     Model->SetArmorData(State);
+    Widget->SetArmorGaugeValue(Model->CurrentArmor);
+    Widget->SetArmorGaugeMaximum(Model->MaxArmor);
     TestEqual(TEXT("Progress bar displays normalized armor"), VerticalBar->GetPercent(), 0.5f);
     TestEqual(TEXT("Progress mode creates no icon entries"), Widget->GaugeVisuals.Num(), 0);
     TestEqual(TEXT("Unchanged progress performs no setter"), Widget->RefreshGaugeFill(), 0);
@@ -85,10 +93,14 @@ bool FTerArmorGaugeTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Horizontal progress preserves displayed amount"), HorizontalBar->GetPercent(), 0.5f);
     State.MaxArmor = 2000;
     Model->SetArmorData(State);
+    Widget->SetArmorGaugeValue(Model->CurrentArmor);
+    Widget->SetArmorGaugeMaximum(Model->MaxArmor);
     TestEqual(TEXT("Maximum-only change updates normalized fill"), HorizontalBar->GetPercent(), 0.25f);
     Widget->GaugeFillDuration = 1.0f;
     State.CurrentArmor = 0;
     Model->SetArmorData(State);
+    Widget->SetArmorGaugeValue(Model->CurrentArmor);
+    Widget->SetArmorGaugeMaximum(Model->MaxArmor);
     Widget->UpdateGaugeTransition(0.0f);
     TestEqual(TEXT("Zero world delta preserves progress"), HorizontalBar->GetPercent(), 0.25f);
     Widget->UpdateGaugeTransition(0.5f);

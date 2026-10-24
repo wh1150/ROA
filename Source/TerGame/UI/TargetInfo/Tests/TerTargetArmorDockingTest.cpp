@@ -182,10 +182,11 @@ bool FTerTargetArmorDockingTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Restoring keeps horizontal widget parent"),
         Designed->HorizontalLayout->GetParent() == OriginalParent);
 
-    // 동일한 WBP를 다시 표시한 뒤에도 모델 구독과 이름 변경 통지가 이어져야 한다.
+    // 실제 Slate 생성으로 View Binding을 먼저 구성한 뒤 위젯 재사용을 검증한다.
+    const TSharedRef<SWidget> DesignedSlate = Designed->TakeWidget();
     Designed->NativeDestruct();
     Designed->NativeConstruct();
-    TestTrue(TEXT("Reconstruct restores ViewModel subscriptions"), Designed->bViewModelDelegatesBound);
+    TestNotNull(TEXT("Reconstruct retains the BP ViewModel source"), Designed->ViewModel.Get());
     FBossArmorEntryState UpdatedState;
     UpdatedState.DisplayName = FText::FromString(TEXT("Updated Left Arm"));
     UpdatedState.CurrentArmor = 10.0f;
@@ -414,6 +415,7 @@ bool FTerTargetArmorDockingTest::RunTest(const FString& Parameters)
     ValueModel->Initialize(nullptr, ValueState);
     Armor->bTextRevealStarted = false;
     Armor->SetArmorViewModel(ValueModel);
+    Armor->SetArmorValueText(ValueModel->GetArmorText());
     TestEqual(TEXT("ArmorInfo receives current / maximum from MVVM"),
         Armor->ArmorInfo->GetText().ToString(), FString(TEXT("320 / 500")));
     Armor->ResetTextReveal();
@@ -428,14 +430,17 @@ bool FTerTargetArmorDockingTest::RunTest(const FString& Parameters)
         Armor->ArmorInfo->GetText().ToString(), FString(TEXT("320 / 500")));
     ValueState.CurrentArmor = 150.0f;
     ValueModel->SetArmorData(ValueState);
+    Armor->SetArmorValueText(ValueModel->GetArmorText());
     TestEqual(TEXT("Current armor notification refreshes the value"),
         Armor->ArmorInfo->GetText().ToString(), FString(TEXT("150 / 500")));
     ValueState.MaxArmor = 600.0f;
     ValueModel->SetArmorData(ValueState);
+    Armor->SetArmorValueText(ValueModel->GetArmorText());
     TestEqual(TEXT("Maximum armor notification refreshes the value"),
         Armor->ArmorInfo->GetText().ToString(), FString(TEXT("150 / 600")));
     const int32 ValueLineCount = Armor->TextLines.Num();
     ValueModel->SetArmorData(ValueState);
+    Armor->SetArmorValueText(ValueModel->GetArmorText());
     TestEqual(TEXT("Unchanged values do not add text animations"), Armor->TextLines.Num(), ValueLineCount);
     return true;
 }

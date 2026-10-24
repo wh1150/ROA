@@ -69,6 +69,10 @@ UWidget* UTerInventoryScreen::NativeGetDesiredFocusTarget() const
 
 void UTerInventoryScreen::RequestInventoryBack_Implementation()
 {
+    if (PlayerPanel && PlayerPanel->ReturnToSocketSelection())
+    {
+        return;
+    }
     if (PlayerPanel && PlayerPanel->CurrentModulePhase != ETerInventoryModulePhase::None)
     {
         PlayerPanel->SelectModulePhase(ETerInventoryModulePhase::None);

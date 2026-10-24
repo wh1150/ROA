@@ -15,6 +15,8 @@
 #include "UI/Foundation/TerUIEffectLibrary.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/UObjectIterator.h"
+#include "UI/Viewmodel/TerEquipmentViewModel.h"
+#include "UI/Viewmodel/TerEquipmentSlotViewModel.h"
 
 UTerInventoryPlayerWidget::UTerInventoryPlayerWidget(const FObjectInitializer& ObjectInitializer)
     : Super(ObjectInitializer)
@@ -287,12 +289,42 @@ bool UTerInventoryPlayerWidget::ShouldShowModuleSockets() const
 TArray<UObject*> UTerInventoryPlayerWidget::GetModuleSocketItems()
 {
     ModuleSocketItems.Reset();
+    if (CurrentModulePhase == ETerInventoryModulePhase::Character)
+    {
+        TArray<UObject*> Result;
+        if (!EquipmentViewModel)
+        {
+            return Result;
+        }
+        const FGameplayTag PartTypes[] = { TerEquipmentSlotTags::CharacterModule_Head,
+            TerEquipmentSlotTags::CharacterModule_Torso, TerEquipmentSlotTags::CharacterModule_Arm,
+            TerEquipmentSlotTags::CharacterModule_Leg };
+        Result.Reserve(UE_ARRAY_COUNT(PartTypes));
+        ModuleSocketItems.Reserve(UE_ARRAY_COUNT(PartTypes));
+        for (int32 Index = 0; Index < UE_ARRAY_COUNT(PartTypes); ++Index)
+        {
+            const FTerEquipmentSlot EquipmentSlot(PartTypes[Index]);
+            const UTerEquipmentSlotViewModel* View = EquipmentViewModel->FindSlot(EquipmentSlot);
+            if (!View)
+            {
+                continue;
+            }
+            UTerInventoryModuleSocketItem* Item = NewObject<UTerInventoryModuleSocketItem>(this);
+            if (CharacterModuleSockets.IsValidIndex(Index))
+            {
+                Item->Definition = CharacterModuleSockets[Index];
+            }
+            Item->Definition.Label = View->DisplayName;
+            Item->EquipmentSlot = View->Slot;
+            Item->SocketIndex = Result.Num();
+            ModuleSocketItems.Add(Item);
+            Result.Add(Item);
+        }
+        return Result;
+    }
     const TArray<FTerInventoryModuleSocketDefinition>* Definitions = nullptr;
     switch (CurrentModulePhase)
     {
-    case ETerInventoryModulePhase::Character:
-        Definitions = &CharacterModuleSockets;
-        break;
     case ETerInventoryModulePhase::Weapon:
         Definitions = &WeaponModuleSockets;
         break;
@@ -329,16 +361,35 @@ TArray<UObject*> UTerInventoryPlayerWidget::GetModuleSocketItems()
 void UTerInventoryPlayerWidget::SelectModuleSocket(UObject* Item)
 {
     const UTerInventoryModuleSocketItem* Socket = Cast<UTerInventoryModuleSocketItem>(Item);
-    if (!Socket || !ModuleSocketItems.Contains(Socket) || Socket->SocketIndex == SelectedModuleSocketIndex)
+    if (!Socket || !ModuleSocketItems.Contains(Socket) || !ShouldShowModuleSockets())
     {
         return;
     }
-    SelectedModuleSocketIndex = Socket->SocketIndex;
-    OnModuleSocketSelected(SelectedModuleSocketIndex);
+    if (Socket->SocketIndex != SelectedModuleSocketIndex)
+    {
+        if (CurrentModulePhase == ETerInventoryModulePhase::Character
+            && (!EquipmentViewModel || !EquipmentViewModel->SelectSlot(Socket->EquipmentSlot)))
+        {
+            return;
+        }
+        SelectedModuleSocketIndex = Socket->SocketIndex;
+        OnModuleSocketSelected(SelectedModuleSocketIndex);
+    }
+    if (CurrentModulePhase == ETerInventoryModulePhase::Character && CommonListView_88)
+    {
+        // 같은 부위를 다시 눌러도 선택 연출은 재시작하지 않고 아이템 선택 단계에 재진입한다.
+        bSelectingInventoryItem = true;
+        CommonListView_88->SetUserFocus(GetOwningPlayer());
+    }
 }
 
 void UTerInventoryPlayerWidget::PlayModuleSocketClose(UListView* SocketList)
 {
+    bSelectingInventoryItem = false;
+    if (EquipmentViewModel && EquipmentViewModel->bHasSelectedSlot)
+    {
+        EquipmentViewModel->ClearSelection();
+    }
     float EndTime = 0.0f;
     if (bSelectionIndicatorPresented && WGA_SelectionBar_Disappear)
     {

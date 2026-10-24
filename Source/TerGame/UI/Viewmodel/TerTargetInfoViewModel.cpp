@@ -9,6 +9,25 @@
 #include "Player/Component/TerLockOnComponent.h"
 #include "UI/Viewmodel/TerArmorInfoViewModel.h"
 
+FText UTerTargetInfoViewModel::GetHealthText() const
+{
+    return FText::Format(NSLOCTEXT("TerTargetInfo", "Health", "{0} / {1}"),
+        FText::AsNumber(Health), FText::AsNumber(MaxHealth));
+}
+
+FText UTerTargetInfoViewModel::GetMarkerSummary() const
+{
+    return FText::Format(NSLOCTEXT("TerTargetInfo", "NameAndHealth", "{0}  HP {1} / {2}"),
+        DisplayName, FText::AsNumber(Health), FText::AsNumber(MaxHealth));
+}
+
+FText UTerTargetInfoViewModel::GetShieldSummary() const
+{
+    return FText::Format(NSLOCTEXT("TerTargetInfo", "ShieldSummary", "S{0} H{1} W{2}"),
+        FText::AsNumber(SkillShieldCount), FText::AsNumber(HardShieldCount),
+        FText::AsNumber(WeakShieldCount));
+}
+
 void UTerTargetInfoViewModel::SetSelectedArmorEntryId(FName EntryId)
 {
     UE_MVVM_SET_PROPERTY_VALUE(SelectedArmorEntryId, EntryId);
@@ -127,6 +146,7 @@ void UTerTargetInfoViewModel::SetDisplayName(const FText& NewName)
     {
         DisplayName = NewName;
         UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(DisplayName);
+        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetMarkerSummary);
         OnInfoChanged.Broadcast();
     }
 }
@@ -142,6 +162,8 @@ void UTerTargetInfoViewModel::SetHealth(float NewHealth, float NewMaxHealth)
     UE_MVVM_SET_PROPERTY_VALUE(HealthPercent, SafeHealth / SafeMaxHealth);
     if (bChanged)
     {
+        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetHealthText);
+        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetMarkerSummary);
         OnInfoChanged.Broadcast();
     }
 }

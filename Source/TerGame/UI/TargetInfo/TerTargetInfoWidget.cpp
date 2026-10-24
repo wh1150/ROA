@@ -444,29 +444,7 @@ bool UTerTargetInfoWidget::GetTargetScreenBounds(FVector2D& Min, FVector2D& Max)
 void UTerTargetInfoWidget::HandleInfoChanged()
 {
     UTerTargetInfoViewModel* Target = GetLockOnTarget();
-    const UTerArmorInfoViewModel* Armor = Target && Target->ArmorViewModels.IsValidIndex(ArmorIndex)
-        ? Target->ArmorViewModels[ArmorIndex] : nullptr;
-    const bool bValidInfo = Target && (ArmorIndex == INDEX_NONE || Armor);
-    const FText Name = bValidInfo ? (Armor ? Armor->DisplayName : Target->DisplayName) : FText();
-    const float CurrentHealth = bValidInfo && !Armor ? Target->Health : 0.0f;
-    const float MaximumHealth = bValidInfo && !Armor ? Target->MaxHealth : 1.0f;
-    if (TargetName)
-    {
-        SetInfoText(TargetName, Name, 0);
-    }
-    if (TargetHealth)
-    {
-        TargetHealth->SetPercent(bValidInfo && !Armor ? Target->HealthPercent : 0.0f);
-    }
-    if (TargetHealthText)
-    {
-        const FText Health = bValidInfo
-            ? FText::Format(NSLOCTEXT("TerTargetInfo", "Health", "{0} / {1}"),
-                FText::AsNumber(CurrentHealth), FText::AsNumber(MaximumHealth))
-            : FText::GetEmpty();
-        SetInfoText(TargetHealthText, Health, 1);
-    }
-    RefreshTargetInfoRows();
+    RefreshTargetDistanceText();
     if (InfoPanel)
     {
         InfoPanel->SetVisibility(ESlateVisibility::Hidden);
@@ -2432,25 +2410,27 @@ float UTerTargetInfoWidget::GetScanInfoRowDisappearAlpha(int32 Row, int32 Seed) 
 
 FText UTerTargetInfoWidget::MakeShieldSummary(const UTerTargetInfoViewModel* Target)
 {
-    if (!Target) return FText::GetEmpty();
-    const int64 Skill = Target->SkillShieldCount;
-    const int64 Hard = Target->HardShieldCount;
-    const int64 Weak = Target->WeakShieldCount;
-    return FText::Format(NSLOCTEXT("TerTargetInfo", "ShieldSummary",
-        "S{0} H{1} W{2}"),
-        FText::AsNumber(Skill), FText::AsNumber(Hard), FText::AsNumber(Weak));
+    return Target ? Target->GetShieldSummary() : FText::GetEmpty();
 }
 
-void UTerTargetInfoWidget::RefreshTargetInfoRows()
+void UTerTargetInfoWidget::SetTargetDisplayName(FText Text)
 {
-    if (InfoKind == ETerTargetInfoKind::Armor) return;
-    const UTerTargetInfoViewModel* Target = GetLockOnTarget();
-    if (!Target) return;
-    SetInfoText(MarkerNameText, FText::Format(NSLOCTEXT("TerTargetInfo", "NameAndHealth",
-        "{0}  HP {1} / {2}"), Target->DisplayName,
-        FText::AsNumber(Target->Health), FText::AsNumber(Target->MaxHealth)), 0, true);
-    SetInfoText(TargetShieldText, MakeShieldSummary(Target), 1, true);
-    RefreshTargetDistanceText();
+    SetInfoText(TargetName, Text, 0);
+}
+
+void UTerTargetInfoWidget::SetTargetHealthText(FText Text)
+{
+    SetInfoText(TargetHealthText, Text, 1);
+}
+
+void UTerTargetInfoWidget::SetTargetMarkerSummary(FText Text)
+{
+    SetInfoText(MarkerNameText, Text, 0, true);
+}
+
+void UTerTargetInfoWidget::SetTargetShieldSummary(FText Text)
+{
+    SetInfoText(TargetShieldText, Text, 1, true);
 }
 
 void UTerTargetInfoWidget::RefreshTargetDistanceText()

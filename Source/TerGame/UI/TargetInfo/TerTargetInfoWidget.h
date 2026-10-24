@@ -825,6 +825,19 @@ public:
     UFUNCTION(BlueprintPure, Category = "Target Info|Target|ViewModel")
     UTerTargetInfoViewModel* GetTargetViewModel() const { return TargetViewModel; }
 
+    // --- BP View Binding의 텍스트 목적지. 원문만 받아 기존 복호화 연출을 유지한다.
+    UFUNCTION(BlueprintCallable, Category="Target Info|Bindings")
+    void SetTargetDisplayName(FText Text);
+
+    UFUNCTION(BlueprintCallable, Category="Target Info|Bindings")
+    void SetTargetHealthText(FText Text);
+
+    UFUNCTION(BlueprintCallable, Category="Target Info|Bindings")
+    void SetTargetMarkerSummary(FText Text);
+
+    UFUNCTION(BlueprintCallable, Category="Target Info|Bindings")
+    void SetTargetShieldSummary(FText Text);
+
     UFUNCTION(BlueprintCallable, Category = "Target Info|Target|Control")
     void ClearLockOnTarget();
 
@@ -1091,7 +1104,6 @@ private:
     float GetScanInfoRowDisappearDuration() const;
     float GetScanInfoRevealEndTime() const;
     float GetScanInfoRowDisappearAlpha(int32 Row, int32 Seed) const;
-    void RefreshTargetInfoRows();
     // --- 이름·HP·쉴드는 데이터 이벤트로 갱신하고, 거리만 표시 중 매 프레임 추적한다.
     void RefreshTargetDistanceText();
     void UpdateTextReveal(float DeltaTime);

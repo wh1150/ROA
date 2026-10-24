@@ -16,6 +16,7 @@ class UTerInventorySocketCollectionItem;
 class UListView;
 class UButton;
 class UImage;
+class UTerEquipmentViewModel;
 
 // --- BP가 배치한 연결 지점만 참조한다. 위젯 생성이나 배치를 소유하지 않는다.
 struct FTerInventoryCollectionLeader
@@ -161,9 +162,20 @@ public:
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Sockets")
     TArray<UObject*> GetModuleSocketItems();
 
-    // --- 목록의 단일 선택을 기록한다. 실제 모듈 장착 동작은 후속 데이터 연결에서 처리한다.
+    // --- 캐릭터 부위를 선택하면 기존 장비 ViewModel의 호환 후보로 인벤토리를 필터링한다.
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Sockets")
     void SelectModuleSocket(UObject* Item);
+
+    // --- 선택한 캐릭터 부위에 보유 아이템을 장착한다. 실제 검증·장착은 장비 ViewModel에 맡긴다.
+    UFUNCTION(BlueprintCallable, Category="Inventory|Equipment")
+    bool EquipSelectedInventoryItem(UObject* Item);
+
+    // --- 아이템 선택 단계의 Back을 소비하고 필터·선택 부위를 유지한 채 소켓 목록으로 돌아간다.
+    bool ReturnToSocketSelection();
+
+    // --- BP가 생성한 ViewModel을 입력 처리에 공유한다. 표시 연결은 BP View Binding이 소유한다.
+    UFUNCTION(BlueprintCallable, Category="Inventory|Equipment")
+    void SetEquipmentViewModel(UTerEquipmentViewModel* NewViewModel);
 
     UPROPERTY(BlueprintReadOnly, Category="Inventory|Module Sockets")
     int32 SelectedModuleSocketIndex = INDEX_NONE;
@@ -281,6 +293,13 @@ protected:
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
     TObjectPtr<UListView> ModuleSocketList;
 
+    // --- BP가 배치한 보유 아이템 목록. 엔트리는 기존 ItemInstance 표시를 사용한다.
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UListView> CommonListView_88;
+
+    UPROPERTY(Transient, BlueprintReadOnly, Category="Inventory|Equipment")
+    TObjectPtr<UTerEquipmentViewModel> EquipmentViewModel;
+
     UPROPERTY(Transient, meta=(BindWidgetAnimOptional))
     TObjectPtr<UWidgetAnimation> WGA_ModuleSocket_Open;
 
@@ -300,6 +319,9 @@ private:
     void RefreshModuleSocketList();
     void ResetSocketSelection();
     void UpdateSelectionIndicator(float DeltaTime);
+    void HandleInventoryItemClicked(UObject* Item);
+
+    bool bSelectingInventoryItem = false;
 
     UFUNCTION()
     void SelectCharacterModules();

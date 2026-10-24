@@ -52,6 +52,7 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Data_Equipment_EliteTargetDamageBonus, "Ter.Item.Data.Equipment.EliteTargetDamageBonus");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Equipment_BossTargetDamageBonus, "Ter.Item.Data.Equipment.BossTargetDamageBonus");
 	UE_DEFINE_GAMEPLAY_TAG(Message_QuickBarChanged, "Ter.Item.Message.QuickBarChanged");
+	UE_DEFINE_GAMEPLAY_TAG(Message_QuickBarStateRequest, "Ter.Item.Message.QuickBarStateRequest");
 	UE_DEFINE_GAMEPLAY_TAG(Message_ItemChargeChanged, "Ter.Item.Message.ChargeChanged");
 
 	UE_DEFINE_GAMEPLAY_TAG(Equipment, "Ter.Item.Equipment");

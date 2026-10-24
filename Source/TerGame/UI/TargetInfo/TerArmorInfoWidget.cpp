@@ -23,11 +23,8 @@ void UTerArmorInfoWidget::NativeConstruct()
 {
     InitializeArmorLayouts();
     Super::NativeConstruct();
-    // Destruct에서 해제한 구독은 같은 위젯을 다시 표시할 때도 복구한다.
-    if (!bViewModelDelegatesBound)
-    {
-        SetArmorViewModel(ViewModel ? ViewModel.Get() : NewObject<UTerArmorInfoViewModel>(this));
-    }
+    // 같은 위젯의 재사용에서도 BP가 Manual ViewModel을 다시 주입한다.
+    SetArmorViewModel(ViewModel ? ViewModel.Get() : NewObject<UTerArmorInfoViewModel>(this));
 }
 
 void UTerArmorInfoWidget::NativeDestruct()
@@ -37,11 +34,6 @@ void UTerArmorInfoWidget::NativeDestruct()
     GaugeVisuals.Reset();
     DisplayedArmor = -1.0f;
     GaugeTransitionElapsed = -1.0f;
-    if (ViewModel)
-    {
-        ViewModel->RemoveAllFieldValueChangedDelegates(this);
-    }
-    bViewModelDelegatesBound = false;
     Super::NativeDestruct();
 }
 
@@ -146,7 +138,7 @@ bool UTerArmorInfoWidget::SetCompactLayout(bool bCompact)
         Line.Widget = ArmorName;
         Line.GlyphLayout.Reset();
     }
-    if (ViewModel) HandleModelChanged(ViewModel, {});
+    RebuildGaugeWidgets();
     LastTextShuffleStep = INDEX_NONE;
     UpdateTextReveal(0.0f);
     ForceLayoutPrepass();
@@ -265,15 +257,10 @@ void UTerArmorInfoWidget::SetArmorViewModel(UTerArmorInfoViewModel* NewViewModel
     if (ViewModel != NewViewModel)
     {
         RestoreSignalLossColor();
-        if (ViewModel && bViewModelDelegatesBound)
-        {
-            ViewModel->RemoveAllFieldValueChangedDelegates(this);
-        }
         ViewModel = NewViewModel;
         DisplayedArmor = ViewModel->CurrentArmor;
         GaugeTransitionElapsed = -1.0f;
         ViewModel->SetArmorPerCell(ArmorPerCell);
-        bViewModelDelegatesBound = false;
         SignalLossElapsed = -1.0f;
         bSignalLossCollapsed = NewViewModel->bDepleted;
         if (!bSignalLossCollapsed)
@@ -282,65 +269,11 @@ void UTerArmorInfoWidget::SetArmorViewModel(UTerArmorInfoViewModel* NewViewModel
             if (HUDRoot) HUDRoot->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
         }
     }
-    if (!bViewModelDelegatesBound)
-    {
-        const auto Changed = INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateUObject(
-            this, &ThisClass::HandleModelChanged);
-        ViewModel->AddFieldValueChangedDelegate(
-            UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::DisplayName, Changed);
-        ViewModel->AddFieldValueChangedDelegate(
-            UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::GaugeCellCount, Changed);
-        ViewModel->AddFieldValueChangedDelegate(
-            UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::CurrentArmor, Changed);
-        ViewModel->AddFieldValueChangedDelegate(
-            UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::ArmorPerCell, Changed);
-        ViewModel->AddFieldValueChangedDelegate(
-            UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::MaxArmor, Changed);
-        bViewModelDelegatesBound = true;
-    }
-    HandleModelChanged(ViewModel, {});
+    OnArmorViewModelChanged(ViewModel);
 }
 
 void UTerArmorInfoWidget::HandleModelChanged(UObject* Object, UE::FieldNotification::FFieldId Field)
 {
-    if (ViewModel && Object == ViewModel)
-    {
-        if (ArmorInfo && (!Field.IsValid()
-            || Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::CurrentArmor
-            || Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::MaxArmor))
-        {
-            // MVVM 변경 알림에서만 원문을 갱신하고 표시·복호화는 기존 공통 텍스트 경로에 맡긴다.
-            SetInfoText(ArmorInfo, FText::Format(NSLOCTEXT("TerTargetInfo", "ArmorValue", "{0} / {1}"),
-                FText::AsNumber(ViewModel->CurrentArmor), FText::AsNumber(ViewModel->MaxArmor)), 1);
-        }
-        if (!Field.IsValid()
-            || Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::MaxArmor)
-        {
-            ApplyArmorGaugeMaximum(ViewModel->MaxArmor);
-        }
-        if (Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::CurrentArmor)
-        {
-            StartGaugeTransition();
-            return;
-        }
-        if (Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::ArmorPerCell
-            || Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::MaxArmor)
-        {
-            RefreshGaugeFill();
-            return;
-        }
-        if (ArmorName)
-        {
-            SetInfoText(ArmorName, ViewModel->bDepleted && SignalLossElapsed >= 0.0f
-                ? SignalLossText : ViewModel->DisplayName, 0);
-        }
-        if (!Field.IsValid()
-            || Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::GaugeCellCount)
-        {
-            RebuildGaugeWidgets();
-        }
-        return;
-    }
     for (FTerArmorShieldVisual& Visual : ShieldVisuals)
     {
         if (Visual.Model == Object)
@@ -349,6 +282,33 @@ void UTerArmorInfoWidget::HandleModelChanged(UObject* Object, UE::FieldNotificat
             return;
         }
     }
+}
+
+void UTerArmorInfoWidget::SetArmorDisplayName(FText Text)
+{
+    SetInfoText(ArmorName, ViewModel && ViewModel->bDepleted && SignalLossElapsed >= 0.0f
+        ? SignalLossText : Text, 0);
+}
+
+void UTerArmorInfoWidget::SetArmorValueText(FText Text)
+{
+    SetInfoText(ArmorInfo, Text, 1);
+}
+
+void UTerArmorInfoWidget::SetArmorGaugeMaximum(float Value)
+{
+    ApplyArmorGaugeMaximum(Value);
+    RefreshGaugeFill();
+}
+
+void UTerArmorInfoWidget::SetArmorGaugeCellCount(int32 Count)
+{
+    RebuildGaugeWidgets();
+}
+
+void UTerArmorInfoWidget::SetArmorGaugeUnit(float Value)
+{
+    RefreshGaugeFill();
 }
 
 void UTerArmorInfoWidget::RebuildGaugeWidgets()
@@ -399,12 +359,11 @@ int32 UTerArmorInfoWidget::RefreshGaugeFill()
     return Updates;
 }
 
-void UTerArmorInfoWidget::StartGaugeTransition()
+void UTerArmorInfoWidget::SetArmorGaugeValue(float Value)
 {
-    if (!ViewModel) return;
-    if (DisplayedArmor < 0.0f) DisplayedArmor = ViewModel->CurrentArmor;
+    if (DisplayedArmor < 0.0f) DisplayedArmor = Value;
     GaugeStartArmor = DisplayedArmor;
-    GaugeTargetArmor = ViewModel->CurrentArmor;
+    GaugeTargetArmor = Value;
     GaugeTransitionElapsed = GaugeStartArmor != GaugeTargetArmor ? 0.0f : -1.0f;
     if (GaugeFillDuration <= 0.0f) UpdateGaugeTransition(0.0f);
 }

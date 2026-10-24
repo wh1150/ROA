@@ -110,7 +110,7 @@ bool FTerArmorSignalLossTest::RunTest(const FString& Parameters)
     Armor->UpdateSignalLoss(0.1f);
     TestTrue(TEXT("BP color changes apply without restarting signal loss"),
         Name->GetColorAndOpacity() == FSlateColor(Armor->SignalLossColor));
-    Armor->HandleModelChanged(Model, {});
+    Armor->SetArmorDisplayName(Model->DisplayName);
     Armor->UpdateSignalLoss(0.0f);
     TestEqual(TEXT("Pause and repeated model refresh do not restart or advance"),
         Armor->SignalLossElapsed, 0.1f);
