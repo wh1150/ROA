@@ -15,6 +15,9 @@ struct FAIStimulus;
 class UStateTree;
 class UStateTreeAIComponent;
 class UAISenseConfig_Sight;
+struct FPathFollowingResult;
+
+DECLARE_DELEGATE_OneParam(FOnChargeMoveFinished, const FPathFollowingResult&);
 
 UCLASS()
 class TERENEMY_API ATerWalkerAIController : public AAIController {
@@ -48,7 +51,7 @@ public:
 	
 	virtual void OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result) override;
 	
-	FSimpleDelegate OnChargeMoveFinished;
+	FOnChargeMoveFinished OnChargeMoveFinished;
 	
 protected:
 	UPROPERTY(VisibleAnywhere)

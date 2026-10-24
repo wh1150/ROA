@@ -41,7 +41,14 @@ void UTerGA_EnemyCharge::StartChargeLoop()
 	ATerWalkerAIController* AI = Enemy->AIController;
 	
 	const EPathFollowingRequestResult::Type Result = AI->StartChargeMovement(ChargeAcceptanceRadius);
-	if (Result != EPathFollowingRequestResult::RequestSuccessful) BeginChargeFinisher();
+	if (Result == EPathFollowingRequestResult::AlreadyAtGoal)
+	{
+		BeginChargeFinisher();
+	}
+	if (Result == EPathFollowingRequestResult::Failed)
+	{
+		OnMontageCancelled();
+	}
 }
 
 
@@ -63,7 +70,7 @@ void UTerGA_EnemyCharge::ActivateAbility(const FGameplayAbilitySpecHandle Handle
 	
 	ActiveEnemy = Enemy;
 	Enemy->GetCharacterMovement()->MaxWalkSpeed = ChargeSpeed;
-	Enemy->AIController->OnChargeMoveFinished.BindUObject(this, &ThisClass::BeginChargeFinisher);
+	Enemy->AIController->OnChargeMoveFinished.BindUObject(this, &ThisClass::HandleChargeMoveFinished);
 	Enemy->AttackTrace->OnTraceHit.AddUniqueDynamic(this, &ThisClass::HandleAttackTraceHit);
 	Enemy->AttackTrace->BeginAttack();
 	
@@ -98,6 +105,7 @@ void UTerGA_EnemyCharge::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 		ActiveEnemy->GetCharacterMovement()->MaxWalkSpeed = ActiveEnemy->DefaultWalkSpeed;
 		ActiveEnemy->AttackTrace->OnTraceHit.RemoveDynamic(this, &ThisClass::HandleAttackTraceHit);
 		ActiveEnemy->AttackTrace->EndAttack();
+		ActiveEnemy->AIController->OnChargeMoveFinished.Unbind();
 		ActiveEnemy->AIController->StopChargeMovement();
 		ActiveEnemy->MotionWarpingComponent->RemoveWarpTarget(TEXT("ChargeFinishTarget"));
 	}
@@ -215,7 +223,6 @@ void UTerGA_EnemyCharge::BeginChargeFinisher()
 	
 	if (IsValid(Enemy->TargetPlayer))
 	{
-		const float FinishDistanceOffset = 180.f;
 		Enemy->MotionWarpingComponent->AddOrUpdateWarpTargetFromComponent(TEXT("ChargeFinishTarget"), 
 			Enemy->TargetPlayer->GetRootComponent(), NAME_None, true,
 			EWarpTargetLocationOffsetDirection::VectorFromTargetToOwner,
@@ -232,6 +239,11 @@ void UTerGA_EnemyCharge::HandlePlayerCombatResolved(const FTerGameplayEffectCont
 {
 	if (!IsActive()) return;
 	if (EffectContext.GetOriginalInstigatorAbilitySystemComponent() != GetAbilitySystemComponentFromActorInfo()) return;
+	if (Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard)
+	{
+		FinishAttack(false);
+		return;
+	}
 	if (HitData.GetHitId() != TEXT("ChargeLoop")) return;
 
 	const bool bDamageApplied = Resolution.HealthDamage > 0.f || Resolution.RegenerativeArmorDamage > 0.f;
@@ -280,4 +292,10 @@ void UTerGA_EnemyCharge::ApplyRepeatChargeDamage()
 		GetWorld()->GetTimerManager().ClearTimer(RepeatDamageTimerHandle);
 		BeginChargeFinisher();
 	}
+}
+
+void UTerGA_EnemyCharge::HandleChargeMoveFinished(const FPathFollowingResult& Result)
+{
+	if (!IsActive()) return;
+	Result.IsSuccess() ? BeginChargeFinisher() : FinishAttack(true);
 }

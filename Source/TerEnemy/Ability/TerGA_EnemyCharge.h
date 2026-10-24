@@ -4,6 +4,7 @@
 #include "AbilitySystem/TerGameplayAbility.h"
 #include "TerGA_EnemyCharge.generated.h"
 
+struct FPathFollowingResult;
 class ATerCharacter;
 class UTerDamageReceiverComponent;
 struct FTerDamageResolution;
@@ -38,6 +39,7 @@ private:
 	void BeginChargeFinisher();
 	void HandlePlayerCombatResolved(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& HitData, const FTerDamageResolution& Resolution);
 	void ApplyRepeatChargeDamage();
+	void HandleChargeMoveFinished(const FPathFollowingResult& Result);
 	
 	TWeakObjectPtr<ATerWalkerCharacter> ActiveEnemy;
 	TWeakObjectPtr<ATerCharacter> RepeatTarget;
@@ -58,6 +60,7 @@ private:
 	float PoiseDamage = 0.f;
 	float ChargeSpeed = 900.f;
 	float ChargeAcceptanceRadius = 10.f;
+	float FinishDistanceOffset = 200.f;
 	
 	int32 RemainingRepeatHits = 0;
 };

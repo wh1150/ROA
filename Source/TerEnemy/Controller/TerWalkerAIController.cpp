@@ -327,7 +327,7 @@ void ATerWalkerAIController::OnMoveCompleted(FAIRequestID RequestID, const FPath
 	if (ChargeRequestID.IsValid() && RequestID == ChargeRequestID)
 	{
 		ChargeRequestID = FAIRequestID::InvalidRequest;
-		OnChargeMoveFinished.ExecuteIfBound();
+		OnChargeMoveFinished.ExecuteIfBound(Result);
 		return;
 	}
 	
