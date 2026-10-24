@@ -48,6 +48,7 @@ public:
 	bool ReturnHome();
 	EPathFollowingRequestResult::Type StartChargeMovement(float AcceptanceRadius);
 	void StopChargeMovement();
+	void HandleWalkerDeath();
 	
 	virtual void OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result) override;
 	
@@ -73,6 +74,8 @@ private:
 	
 	FTimerHandle CheckApproachDistanceTimerHandle;
 	FTimerHandle CheckNeedChaseTimerHandle;
+	FTimerHandle CheckPlayerInZOffsetTimerHandle;
+	FTimerHandle PlayerDeathReturnHomeTimerHandle;
 	
 	FAIRequestID ApproachRequestID = FAIRequestID::InvalidRequest;
 	FAIRequestID BackStepRequestID = FAIRequestID::InvalidRequest;

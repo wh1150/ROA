@@ -546,9 +546,11 @@ void ATerWalkerCharacter::HandleCombatReaction(FTerCombatReactionResult Result, 
 	AIController->CancelCombatMovement();
 	if (Reaction == ETerCombatReaction::Death)
 	{
-		AIController->StateTreeAIComponent->StopLogic(TEXT("Death"));
+		AIController->HandleWalkerDeath();
 		return;
 	}
+
+	AIController->CancelCombatMovement();
 	AIController->SendAIEvent(TerEnemyNativeGameplayTags::Enemy_HitReactStarted);
 }
 
