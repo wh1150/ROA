@@ -22,7 +22,8 @@ float UTerCooperativeAttackPattern::EvaluateReturnAlpha(float Time) const
 
 float UTerCooperativeAttackPattern::GetSequenceDuration() const
 {
-	return Animation ? Animation->GetPlayLength() : 0.0f;
+	const UAnimSequenceBase* Sequence = Animation.Get();
+	return Sequence ? Sequence->GetPlayLength() : 0.0f;
 }
 
 ETerCooperativeAttackLength UTerCooperativeAttackPattern::GetLengthCategory() const
@@ -34,7 +35,7 @@ ETerCooperativeAttackLength UTerCooperativeAttackPattern::GetLengthCategory() co
 
 bool UTerCooperativeAttackPattern::IsUsable() const
 {
-	if (!Animation || OriginOffset.ContainsNaN() || !FMath::IsFinite(PreparationDuration) || PreparationDuration < 0.0f ||
+	if (!Animation.Get() || OriginOffset.ContainsNaN() || !FMath::IsFinite(PreparationDuration) || PreparationDuration < 0.0f ||
 		!FMath::IsFinite(FixedDamage) || FixedDamage < 0.0f || !FMath::IsFinite(PlayRate) || PlayRate < 0.01f)
 	{
 		return false;
@@ -45,4 +46,15 @@ bool UTerCooperativeAttackPattern::IsUsable() const
 		return false;
 	}
 	return FMath::IsFinite(ReturnDuration) && ReturnDuration >= 0.01f;
+}
+
+void UTerCooperativeAttackPattern::GetAnimationPaths(TArray<FSoftObjectPath>& OutPaths) const
+{
+	for (const TSoftObjectPtr<UAnimSequenceBase>& Sequence : {Animation, PreparationPoseOverride})
+	{
+		if (!Sequence.IsNull())
+		{
+			OutPaths.AddUnique(Sequence.ToSoftObjectPath());
+		}
+	}
 }

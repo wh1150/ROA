@@ -12,9 +12,12 @@
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SphereComponent.h"
+#include "Engine/AssetManager.h"
 #include "Engine/HitResult.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
 #include "Player/Combat/CooperativeAttack/TerAnimNotifyState_CoopFollowPlayer.h"
 #include "Player/Combat/CooperativeAttack/TerAnimNotifyState_CoopTrail.h"
@@ -22,8 +25,10 @@
 #include "Player/Combat/CooperativeAttack/TerCooperativeAttackModuleData.h"
 #include "Player/Combat/CooperativeAttack/TerCooperativeAttackPattern.h"
 #include "Player/Combat/CooperativeAttack/TerCooperativeBitActor.h"
+#include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerAttackMessage.h"
+#include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "TransformMotion/TerFloatingMotionComponent.h"
 #include "TransformMotion/TerTransformFollowComponent.h"
@@ -141,6 +146,65 @@ void ATerCooperativeAttackActor::BeginPlay()
 		ActionStateListener = Messages.RegisterListener(
 			TerPlayerTags::Message_Player_ActionStateChanged, this, &ThisClass::OnPlayerActionState);
 	}
+	const APawn* PlayerPawn = Cast<APawn>(GetOwner());
+	const ATerPlayerState* PlayerState = PlayerPawn ? PlayerPawn->GetPlayerState<ATerPlayerState>() : nullptr;
+	if (UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr)
+	{
+		EquipmentActorsChangedHandle = Equipment->OnEquipmentActorsChanged.AddUObject(this, &ThisClass::PreloadEquippedPatterns);
+	}
+	PreloadEquippedPatterns();
+}
+
+void ATerCooperativeAttackActor::PreloadEquippedPatterns()
+{
+	TArray<const UTerCooperativeAttackPattern*> Patterns;
+	const APawn* PlayerPawn = Cast<APawn>(GetOwner());
+	const ATerPlayerState* PlayerState = PlayerPawn ? PlayerPawn->GetPlayerState<ATerPlayerState>() : nullptr;
+	if (const UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr)
+	{
+		for (int32 BurstNumber = 1; BurstNumber <= 4; ++BurstNumber)
+		{
+			if (const UTerCooperativeAttackModuleData* Module = Cast<UTerCooperativeAttackModuleData>(Equipment->GetBurstSlotUpgradeModule(BurstNumber)))
+			{
+				Patterns.Add(Module->MainPattern);
+				for (const UTerCooperativeAttackPattern* FollowUp : Module->FollowUpPatterns)
+				{
+					Patterns.Add(FollowUp);
+				}
+			}
+		}
+	}
+	if (bTestAllPlayerAttacks)
+	{
+		for (const UTerCooperativeAttackPattern* TestPattern : TestPatterns)
+		{
+			Patterns.Add(TestPattern);
+		}
+	}
+	TArray<FSoftObjectPath> Paths;
+	for (const UTerCooperativeAttackPattern* Pattern : Patterns)
+	{
+		if (Pattern)
+		{
+			Pattern->GetAnimationPaths(Paths);
+		}
+	}
+	// The new request keeps shared paths loaded before the previous handle is released.
+	TSharedPtr<FStreamableHandle> PreviousHandle = MoveTemp(PatternPreloadHandle);
+	if (!Paths.IsEmpty())
+	{
+		PatternPreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths);
+	}
+	if (PreviousHandle)
+	{
+		PreviousHandle->ReleaseHandle();
+	}
+}
+
+void ATerCooperativeAttackActor::LoadPatternAnimations(const UTerCooperativeAttackPattern& Pattern)
+{
+	Pattern.Animation.LoadSynchronous();
+	Pattern.PreparationPoseOverride.LoadSynchronous();
 }
 
 float ATerCooperativeAttackActor::GetCooldownRemaining() const
@@ -229,9 +293,9 @@ FTransform ATerCooperativeAttackActor::GetIdleRoot() const
 
 const UAnimSequenceBase* ATerCooperativeAttackActor::GetPreparationAnimation(const UTerCooperativeAttackPattern& Pattern) const
 {
-	if (Pattern.PreparationPoseOverride)
+	if (const UAnimSequenceBase* Override = Pattern.PreparationPoseOverride.Get())
 	{
-		return Pattern.PreparationPoseOverride;
+		return Override;
 	}
 	return PreparationPoseAnimation ? PreparationPoseAnimation.Get() : Pattern.Animation.Get();
 }
@@ -440,6 +504,10 @@ bool ATerCooperativeAttackActor::PrepareAttack(UTerCooperativeAttackPattern* Pat
 	{
 		LastAttackRequestTime = GetWorld()->GetTimeSeconds();
 	}
+	if (IsValid(Pattern))
+	{
+		LoadPatternAnimations(*Pattern);
+	}
 	if (!CanAcceptRequest(bIgnoreCooldown) || !IsValid(Pattern) || !Pattern->IsUsable() ||
 		!SamplePose(GetPreparationAnimation(*Pattern), 0.0f, PreparationPose))
 	{
@@ -465,8 +533,12 @@ bool ATerCooperativeAttackActor::RequestAttack(UTerCooperativeAttackPattern* Pat
 {
 	TArray<FTransform> FirstPose;
 	TArray<FTransform> PreparedPose;
+	if (IsValid(Pattern))
+	{
+		LoadPatternAnimations(*Pattern);
+	}
 	if (!CanAcceptRequest(bIgnoreCooldown) || !IsValid(Pattern) || !Pattern->IsUsable() ||
-		!SamplePose(Pattern->Animation, 0.0f, FirstPose) ||
+		!SamplePose(Pattern->Animation.Get(), 0.0f, FirstPose) ||
 		!SamplePose(GetPreparationAnimation(*Pattern), 0.0f, PreparedPose))
 	{
 		return false;
@@ -486,7 +558,8 @@ bool ATerCooperativeAttackActor::RequestAttack(UTerCooperativeAttackPattern* Pat
 	FollowSource.Reset();
 	bAttackSequenceFinished = false;
 	TrailWindows.Reset();
-	for (const FAnimNotifyEvent& Event : Pattern->Animation->Notifies)
+	UAnimSequenceBase* Sequence = Pattern->Animation.Get();
+	for (const FAnimNotifyEvent& Event : Sequence->Notifies)
 	{
 		if (const UTerAnimNotifyState_CoopTrail* Trail = Cast<UTerAnimNotifyState_CoopTrail>(Event.NotifyStateClass))
 		{
@@ -496,7 +569,7 @@ bool ATerCooperativeAttackActor::RequestAttack(UTerCooperativeAttackPattern* Pat
 	ActivePlayRate = Pattern->PlayRate;
 	ActiveAttackDuration = Pattern->GetSequenceDuration() / ActivePlayRate;
 	State = ETerCooperativeAttackState::Attacking;
-	BitRig->PlayAnimation(Pattern->Animation, false);
+	BitRig->PlayAnimation(Sequence, false);
 	BitRig->SetPlayRate(ActivePlayRate);
 	return true;
 }
@@ -551,7 +624,7 @@ void ATerCooperativeAttackActor::TickFormation(float DeltaSeconds)
 	TArray<FTransform> Pose = TargetPose;
 	// Ready floats on the looping preparation animation; assembling, returns and launches use its first frame.
 	if (bPreparing && bTransitionComplete && bLoopPreparationPose && PreparationPoseAnimation &&
-		ActivePattern && !ActivePattern->PreparationPoseOverride && PreparationPoseAnimation->GetPlayLength() > 0.0f)
+		ActivePattern && ActivePattern->PreparationPoseOverride.IsNull() && PreparationPoseAnimation->GetPlayLength() > 0.0f)
 	{
 		const float LoopTime = FMath::Fmod(FMath::Max(0.0f, TransitionTime - Duration), PreparationPoseAnimation->GetPlayLength());
 		SamplePose(PreparationPoseAnimation, LoopTime, Pose);
@@ -846,6 +919,17 @@ void ATerCooperativeAttackActor::EndPlay(const EEndPlayReason::Type EndPlayReaso
 	AttackStartedListener.Unregister();
 	AttackTimingListener.Unregister();
 	ActionStateListener.Unregister();
+	const APawn* PlayerPawn = Cast<APawn>(GetOwner());
+	const ATerPlayerState* PlayerState = PlayerPawn ? PlayerPawn->GetPlayerState<ATerPlayerState>() : nullptr;
+	if (UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr)
+	{
+		Equipment->OnEquipmentActorsChanged.Remove(EquipmentActorsChangedHandle);
+	}
+	if (PatternPreloadHandle)
+	{
+		PatternPreloadHandle->ReleaseHandle();
+		PatternPreloadHandle.Reset();
+	}
 	for (ATerCooperativeBitActor* Bit : Bits)
 	{
 		if (IsValid(Bit))

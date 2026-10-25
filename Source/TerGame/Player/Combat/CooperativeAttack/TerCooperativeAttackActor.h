@@ -23,6 +23,7 @@ class UTerTransformFollowComponent;
 struct FTerPlayerAttackStartedMessage;
 struct FTerPlayerAttackTimingMessage;
 struct FTerPlayerActionStateMessage;
+struct FStreamableHandle;
 
 UENUM(BlueprintType)
 enum class ETerCooperativeAttackState : uint8
@@ -286,6 +287,10 @@ private:
 	void OnPlayerAttackStarted(FGameplayTag Channel, const FTerPlayerAttackStartedMessage& Message);
 	void OnPlayerAttackTiming(FGameplayTag Channel, const FTerPlayerAttackTimingMessage& Message);
 	void OnPlayerActionState(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message);
+	/** 장착된 협공 모듈(테스트 패턴 포함)의 애니메이션을 비동기로 미리 로드합니다. 장비 액터 변경 때마다 다시 요청합니다. */
+	void PreloadEquippedPatterns();
+	/** 미리 로드가 끝나지 않았을 때를 위한 동기 로드입니다. */
+	static void LoadPatternAnimations(const UTerCooperativeAttackPattern& Pattern);
 
 	UFUNCTION()
 	void OnAttackAreaHit(AActor* HitActor, ETerHitStopOverride HitStopOverride);
@@ -331,6 +336,8 @@ private:
 	FGameplayMessageListenerHandle AttackStartedListener;
 	FGameplayMessageListenerHandle AttackTimingListener;
 	FGameplayMessageListenerHandle ActionStateListener;
+	FDelegateHandle EquipmentActorsChangedHandle;
+	TSharedPtr<FStreamableHandle> PatternPreloadHandle;
 	/** Pattern of the player attack motion in progress; every timing signal of that motion may fire it. */
 	UPROPERTY(Transient)
 	TObjectPtr<UTerCooperativeAttackPattern> MotionPattern;

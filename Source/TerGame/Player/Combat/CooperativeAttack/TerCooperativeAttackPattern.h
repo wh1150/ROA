@@ -30,11 +30,11 @@ public:
 
 	/** 세 비트의 공격 애니메이션입니다. 몽타주(AM_Coop_*)를 권장합니다. 스켈레톤은 SKEL_CoopBits(본 bit_a, bit_b, bit_c)여야 하며 Bit0, Bit1, Bit2 순서로 대응합니다. 판정은 애니메이션의 Ter Attack Area 노티파이로 넣고, 끝부분 자세 유지 구간이 공격 후 딜레이가 됩니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cooperative Attack")
-	TObjectPtr<UAnimSequenceBase> Animation;
+	TSoftObjectPtr<UAnimSequenceBase> Animation;
 
 	/** 이 패턴만 다른 준비 자세를 쓸 때 지정합니다. 첫 프레임을 준비 자세로 씁니다. 비우면 협공 BP의 Preparation Pose Animation을 씁니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cooperative Attack")
-	TObjectPtr<UAnimSequenceBase> PreparationPoseOverride;
+	TSoftObjectPtr<UAnimSequenceBase> PreparationPoseOverride;
 
 	/** 켜면 이 패턴의 출격 블렌드 시간을 따로 정합니다. 준비 자세와 공격 첫 프레임이 많이 다를 때 늘립니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cooperative Attack", meta=(InlineEditConditionToggle))
@@ -92,5 +92,8 @@ public:
 	bool bHitStop = false;
 
 	float EvaluateReturnAlpha(float Time) const;
+	/** 애니메이션이 로드돼 있어야 사용 가능합니다. */
 	bool IsUsable() const;
+	/** Animation, PreparationPoseOverride의 경로입니다. 협공 액터가 미리 로드할 때 씁니다. */
+	void GetAnimationPaths(TArray<FSoftObjectPath>& OutPaths) const;
 };
