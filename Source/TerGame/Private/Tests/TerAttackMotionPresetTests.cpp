@@ -199,12 +199,10 @@ bool FTerBurstWeaponHitValuesTest::RunTest(const FString& Parameters)
 	Motion->DamageSettings.DamageMultiplier = 2.0f;
 	Motion->DamageSettings.PoiseDamageMultiplier = 0.5f;
 	const FGameplayTag KatanaTags[] = {
-		TerItemTags::Equipment_Katana, TerItemTags::Equipment_Katana_SSW,
-		TerItemTags::Equipment_Katana_WSW, TerItemTags::Equipment_Katana_WWW
+		TerItemTags::Equipment_Katana, TerItemTags::Equipment_Katana_Burst
 	};
 	const FGameplayTag GreatSwordTags[] = {
-		TerItemTags::Equipment_GreatSword, TerItemTags::Equipment_GreatSword_SSS,
-		TerItemTags::Equipment_GreatSword_WSS, TerItemTags::Equipment_GreatSword_WWS
+		TerItemTags::Equipment_GreatSword, TerItemTags::Equipment_GreatSword_Burst
 	};
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(KatanaTags); ++Index)
 	{
@@ -222,7 +220,7 @@ bool FTerBurstWeaponHitValuesTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Weak attacks use the motion damage multiplier"), WeakValues.DamageMultiplier, 2.0f);
 	TestEqual(TEXT("Weak attacks use the motion poise multiplier"), WeakValues.PoiseDamage, 5.0f);
 	Motion->AttackType = ETerAttackType::Strong;
-	Motion->AttackTag = TerItemTags::Equipment_Katana_SSW;
+	Motion->AttackTag = TerItemTags::Equipment_GreatSword_Attack1;
 	const FTerAttackHitValues StrongValues = UTerGameplayAbility_Attack::ResolveHitValues(*Motion, 10.0f);
 	TestEqual(TEXT("Standalone strong uses the motion damage multiplier"), StrongValues.DamageMultiplier, 2.0f);
 	TestEqual(TEXT("Standalone strong uses the motion poise multiplier"), StrongValues.PoiseDamage, 5.0f);
