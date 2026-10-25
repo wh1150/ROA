@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "GameplayTagContainer.h"
 #include "UI/FrontEnd/TerInventoryModuleLinkWidget.h"
 #include "UI/FrontEnd/TerInventoryModuleSocketItem.h"
 #include "TerInventoryPlayerWidget.generated.h"
@@ -13,6 +14,9 @@ class UMaterialInstanceDynamic;
 class USkeletalMeshComponent;
 class UTerInventorySocketCollectionItem;
 class UListView;
+class UButton;
+class UImage;
+class UTerEquipmentViewModel;
 
 // --- BP가 배치한 연결 지점만 참조한다. 위젯 생성이나 배치를 소유하지 않는다.
 struct FTerInventoryCollectionLeader
@@ -49,6 +53,10 @@ public:
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Phase")
     void InitializeModulePhases();
 
+    // --- 최초 진입은 생성 연출, bBlinkOnly가 true인 전신샷 복귀는 완성된 링크를 함께 블링크한다.
+    UFUNCTION(BlueprintCallable, Category="Inventory|Module Phase")
+    void ReplayModuleLinks(bool bBlinkOnly = false);
+
     // --- 중복 선택은 무시한다. 실제 모듈 장착이나 게임플레이 객체 변경은 수행하지 않는다.
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Phase")
     void SelectModulePhase(ETerInventoryModulePhase Phase);
@@ -74,9 +82,36 @@ public:
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Phase")
     void CycleModulePhase(int32 Direction);
 
-    // --- Widget Switcher, 제목, 아이콘 선택 표시 등 디자인 연결은 호스트 BP가 소유한다.
-    UFUNCTION(BlueprintImplementableEvent, Category="Inventory|Module Phase")
+    // --- 기본 선택 표시와 카메라 요청을 갱신한다. BP 확장 시 Parent 호출 후 추가 연출을 연결한다.
+    UFUNCTION(BlueprintNativeEvent, Category="Inventory|Module Phase")
     void OnModulePhaseChanged(ETerInventoryModulePhase Phase);
+    virtual void OnModulePhaseChanged_Implementation(ETerInventoryModulePhase Phase);
+
+    // --- 모듈 선택 시 요청할 카메라 태그. 시퀀스와 구도는 카메라 프로필 에셋에서 관리한다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Camera",
+        meta=(Categories="Ter.Camera.Profile"))
+    FGameplayTag OverviewCameraProfile;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Camera",
+        meta=(Categories="Ter.Camera.Profile"))
+    FGameplayTag EllyCameraProfile;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Camera",
+        meta=(Categories="Ter.Camera.Profile"))
+    FGameplayTag WeaponCameraProfile;
+
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Camera",
+        meta=(Categories="Ter.Camera.Profile"))
+    FGameplayTag SugetCameraProfile;
+
+    // --- 선택 인디케이터 이동 보간 속도. 0이면 즉시 이동하며 높을수록 빠르게 수렴한다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category="Inventory|Socket Selection",
+        meta=(ClampMin="0"))
+    float SelectionIndicatorInterpSpeed = 14.0f;
+
+    // --- 모듈 칸 왼쪽·세로 중앙 정렬 후 위치 보정(Slate 단위). X+ 오른쪽, Y+ 아래쪽.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category="Inventory|Socket Selection")
+    FVector2D SelectionIndicatorOffset = FVector2D::ZeroVector;
 
     // --- 선택 아이콘의 블링크 시간(초). 이동은 블링크 완료 후 시작한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Inventory|Module Dock|Animation",
@@ -127,9 +162,20 @@ public:
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Sockets")
     TArray<UObject*> GetModuleSocketItems();
 
-    // --- 목록의 단일 선택을 기록한다. 실제 모듈 장착 동작은 후속 데이터 연결에서 처리한다.
+    // --- 캐릭터 부위를 선택하면 기존 장비 ViewModel의 호환 후보로 인벤토리를 필터링한다.
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Sockets")
     void SelectModuleSocket(UObject* Item);
+
+    // --- 선택한 캐릭터 부위에 보유 아이템을 장착한다. 실제 검증·장착은 장비 ViewModel에 맡긴다.
+    UFUNCTION(BlueprintCallable, Category="Inventory|Equipment")
+    bool EquipSelectedInventoryItem(UObject* Item);
+
+    // --- 아이템 선택 단계의 Back을 소비하고 필터·선택 부위를 유지한 채 소켓 목록으로 돌아간다.
+    bool ReturnToSocketSelection();
+
+    // --- BP가 생성한 ViewModel을 입력 처리에 공유한다. 표시 연결은 BP View Binding이 소유한다.
+    UFUNCTION(BlueprintCallable, Category="Inventory|Equipment")
+    void SetEquipmentViewModel(UTerEquipmentViewModel* NewViewModel);
 
     UPROPERTY(BlueprintReadOnly, Category="Inventory|Module Sockets")
     int32 SelectedModuleSocketIndex = INDEX_NONE;
@@ -138,16 +184,19 @@ public:
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Sockets")
     void PlayModuleSocketClose(UListView* SocketList);
 
-    // --- 소켓 목록 Close 종료. 목록 숨김과 CompleteModulePhaseSwitch 호출은 BP가 결정한다.
-    UFUNCTION(BlueprintImplementableEvent, Category="Inventory|Module Sockets")
+    // --- 소켓 목록 Close 종료. 기본 구현은 목록을 숨기고 대기 중인 전환/복귀를 이어간다.
+    UFUNCTION(BlueprintNativeEvent, Category="Inventory|Module Sockets")
     void OnModuleSocketCloseFinished();
+    virtual void OnModuleSocketCloseFinished_Implementation();
 
-    // --- BP에서 링크 Transform·가시성과 소켓 목록 표시를 갱신한다. 완료 후 반복 호출하지 않는다.
-    UFUNCTION(BlueprintImplementableEvent, Category="Inventory|Module Dock")
+    // --- 기존 BP 배치를 기준으로 도킹 출력과 목록 상태를 적용한다. BP 확장 시 Parent를 호출한다.
+    UFUNCTION(BlueprintNativeEvent, Category="Inventory|Module Dock")
     void OnModuleDockUpdated();
+    virtual void OnModuleDockUpdated_Implementation();
 
-    UFUNCTION(BlueprintImplementableEvent, Category="Inventory|Module Sockets")
+    UFUNCTION(BlueprintNativeEvent, Category="Inventory|Module Sockets")
     void OnModuleSocketSelected(int32 SocketIndex);
+    virtual void OnModuleSocketSelected_Implementation(int32 SocketIndex);
 
     // --- 인벤토리가 열린 동안 플레이어 실루엣과 소켓 리드라인을 표시한다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category="Inventory|Body")
@@ -194,7 +243,108 @@ protected:
     virtual void NativeDestruct() override;
     virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
 
+    // --- Designer가 배치한 위젯만 연결한다. 컨테이너 생성·슬롯·크기 변경은 하지 않는다.
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UTerInventoryModuleLinkWidget> CharacterModuleLink;
+
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UTerInventoryModuleLinkWidget> WeaponModuleLink;
+
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UTerInventoryModuleLinkWidget> SugetModuleLink;
+
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UButton> CharacterPhaseButton;
+
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UButton> WeaponPhaseButton;
+
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UButton> SugetPhaseButton;
+
+    // --- 기존 Designer 이름을 유지한 이전/다음 탐색 버튼.
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UButton> Button_105;
+
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UButton> Button_1;
+
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UImage> CharacterPhaseIcon;
+
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UImage> WeaponPhaseIcon;
+
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UImage> SugetPhaseIcon;
+
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UWidget> ModuleSocketOverlay;
+
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UWidget> ModuleSocketListBounds;
+
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UWidget> SocketListOverlay;
+
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UWidget> SocketSelectionIndicator;
+
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UListView> ModuleSocketList;
+
+    // --- BP가 배치한 보유 아이템 목록. 엔트리는 기존 ItemInstance 표시를 사용한다.
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UListView> CommonListView_88;
+
+    UPROPERTY(Transient, BlueprintReadOnly, Category="Inventory|Equipment")
+    TObjectPtr<UTerEquipmentViewModel> EquipmentViewModel;
+
+    UPROPERTY(Transient, meta=(BindWidgetAnimOptional))
+    TObjectPtr<UWidgetAnimation> WGA_ModuleSocket_Open;
+
+    // --- 최초 소켓 선택 시 선택바 등장. 키와 길이는 WBP 애니메이션에서 조정한다.
+    UPROPERTY(Transient, meta=(BindWidgetAnimOptional))
+    TObjectPtr<UWidgetAnimation> WGA_SelectionBar_Appear;
+
+    // --- 목록 닫기 시 선택바 소멸. 완료 전에는 부모 목록을 숨기지 않는다.
+    UPROPERTY(Transient, meta=(BindWidgetAnimOptional))
+    TObjectPtr<UWidgetAnimation> WGA_SelectionBar_Disappear;
+
 private:
+    void BindModuleInputs();
+    void UnbindModuleInputs();
+    void ApplyModuleLinkFrame(UTerInventoryModuleLinkWidget* Link, ETerInventoryModulePhase Phase);
+    void ApplyModuleSelection(UTerInventoryModuleLinkWidget* Link, UImage* Icon, bool bSelected);
+    void RefreshModuleSocketList();
+    void ResetSocketSelection();
+    void UpdateSelectionIndicator(float DeltaTime);
+    void HandleInventoryItemClicked(UObject* Item);
+
+    bool bSelectingInventoryItem = false;
+
+    UFUNCTION()
+    void SelectCharacterModules();
+
+    UFUNCTION()
+    void SelectWeaponModules();
+
+    UFUNCTION()
+    void SelectSugetModules();
+
+    UFUNCTION()
+    void SelectPreviousModules();
+
+    UFUNCTION()
+    void SelectNextModules();
+
+    bool bSocketListOpenRequested = false;
+    bool bSelectionIndicatorMoving = false;
+    bool bSelectionIndicatorTargetPending = false;
+    bool bSelectionIndicatorPresented = false;
+    FVector2D SelectionIndicatorTarget = FVector2D::ZeroVector;
+    TWeakObjectPtr<UTerInventoryModuleSocketEntryWidget> SelectedSocketEntry;
+
     bool bModulePhaseInitialized = false;
 
     enum class EModuleDockStage : uint8

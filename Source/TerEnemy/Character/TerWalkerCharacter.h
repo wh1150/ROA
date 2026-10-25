@@ -1,15 +1,16 @@
 ﻿#pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/Character.h"
 #include "AbilitySystemInterface.h"
 #include "ModularCharacter.h"
 #include "Combat/Damage/TerDamageable.h"
 #include "Combat/Component/TerCombatComponent.h"
 #include "Player/Component/TerLockOnTarget.h"
 #include "UI/TargetInfo/TerTargetInfoProvider.h"
+#include "AI/Perception/TerSightHeightPolicy.h"
 #include "TerWalkerCharacter.generated.h"
 
+class ATerCharacter;
 class UTerAbilitySet;
 class UTerEnemyCombatComponent;
 class UTerPoiseComponent;
@@ -23,7 +24,7 @@ class UTerEnemyMontageData;
 class UAIHurtboxComponent;
 
 UCLASS()
-class TERENEMY_API ATerWalkerCharacter : public AModularCharacter, public IAbilitySystemInterface, public ITerDamageable, public ITerLockOnTarget, public ITerTargetInfoProvider
+class TERENEMY_API ATerWalkerCharacter : public AModularCharacter, public IAbilitySystemInterface, public ITerDamageable, public ITerLockOnTarget, public ITerTargetInfoProvider, public ITerSightHeightPolicy
 {
 	GENERATED_BODY()
 
@@ -40,9 +41,10 @@ public:
 	
 	virtual bool TryGetLockOnLocation(FVector& OutLocation) const override;
 	virtual UTerTargetInfoViewModel* CreateTargetInfoViewModel(UObject* Outer) override;
+	virtual bool IsTargetWithinSightHeight(const ACharacter* Target) const override;
 	
 	// 스쿼드에서 적 발견 시
-	void OnSquadEngaged(ACharacter* Player);
+	void OnSquadEngaged(ATerCharacter* Player);
 	
 	bool TryCalculateAttackStartDistance(float& OutDistance);
 	bool SetAttackWarpTarget();
@@ -52,7 +54,9 @@ public:
 	bool StartTurn(const float TargetYaw);
 	bool StartDodge();
 	bool StartSheathe();
+	bool StartCharge();
 	bool IsStrongAttackActive() const;
+	bool UpdateTurnToYaw(float DeltaTime);
 	void DropWeapon();
 	void EnableDeathRagdoll();
 	
@@ -60,8 +64,11 @@ public:
 	
 	void HandleAttackComboLink();
 
+	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	bool bDrawn = false;
+	
 	bool bTurnMontageEnded = false;
+	bool bTurnMontageInterrupted = false; 
 	bool bPlayerDead = false;
 	
 	float DefaultWalkSpeed = 700.f;
@@ -70,7 +77,7 @@ public:
 	FRotator HomeRotation = FRotator::ZeroRotator;
 	
 	UPROPERTY()
-	TObjectPtr<ACharacter> TargetPlayer;
+	TObjectPtr<ATerCharacter> TargetPlayer;
 	
 	UPROPERTY()
 	TObjectPtr<ATerWalkerAIController> AIController;
@@ -82,7 +89,7 @@ public:
 	float NeedChaseDistance = 700.f;
 	
 	UPROPERTY(EditAnywhere, Category="Combat")
-	float MaxChaseDistance = 1800.f;
+	float MaxChaseDistance = 2000.f;
 	
 	UPROPERTY(EditAnywhere, Category = "Combat", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float Aggressiveness = 0.5f;
@@ -98,6 +105,9 @@ public:
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
 	TObjectPtr<UAIHurtboxComponent> Hurtbox;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation")
+	TObjectPtr<UMotionWarpingComponent> MotionWarpingComponent;
 	
 	// --------- GAS 및 전투 관련 ---------
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="GAS")
@@ -143,9 +153,6 @@ public:
 	// -------------------------------
 	
 protected:
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation")
-	TObjectPtr<UMotionWarpingComponent> MotionWarpingComponent;
 	
 	UPROPERTY(EditDefaultsOnly, Category="Animation")
 	TObjectPtr<UTerEnemyMontageData> MontageData;
@@ -153,6 +160,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Combat", meta=(Units="cm"))
 	float AttackDistanceAdjustment = 80.f;
 	
+	UPROPERTY(EditDefaultsOnly, Category="Combat", meta=(Units="cm"))
 	float WeaponLength = 140.f;
 	
 	int32 WeakAttackMontageCount = 0;
@@ -177,6 +185,9 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Animation")
 	float DodgeDistance = 200.f;
 	
+	UPROPERTY(EditDefaultsOnly)
+	float MaxPlayerDetectZOffset = 200.f;
+	
 	UFUNCTION()
 	void HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection);
 
@@ -193,6 +204,10 @@ private:
 	
 	void OnSheatheMontageBlendedIn(UAnimMontage* Montage);
 	void OnSheatheMontageEnded(UAnimMontage* Montage, bool bInterrupted);
-
+	
+	void EndDodgeInvulnerability();
+	
 	int32 CurrentAttackComboCount = 0;
+	float AttackContactDepth = 20.f;
+	FGuid DodgeInvulnerabilityHandle;
 };

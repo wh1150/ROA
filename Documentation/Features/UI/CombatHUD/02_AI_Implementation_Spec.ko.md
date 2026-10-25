@@ -27,3 +27,10 @@ BP 대기 시간 값을 StartListening에 전달한다. Destruct에서는 StopLi
 구독 해제 후 HP 무시, 재구독 기준 초기화, 공격 표시·숨김, 타이머 갱신, 해제·재구독,
 사용자 지정 시간, 0.1초 중간값 및 페이드 중 재공격 역전을 검증한다.
 PIE에서는 실제 바인딩의 Opacity 값을 확인한다.
+
+## 락온 구독
+- 기존 Message_LockOn_TargetChanged를 ViewModel에서 구독하고 PlayerController로 수신 대상을 필터링한다.
+- 유효 TargetActor는 bLockOnActive=true. 타겟·아머 부위 변경처럼 true가 반복되면 추가 타이머/페이드를 만들지 않는다.
+- 락온 시작은 기존 HideTimer 제거, 해제는 같은 HideTimer 갱신. HP/공격 중에도 락온이 우선한다.
+- StartListening 시 이미 진행 중인 락온은 Pawn의 TerLockOnComponent를 한 번 조회한다. 이후 상태 변경은 메시지 라우터만 사용한다. 컴포넌트를 UI가 제어하지 않는다.
+- StopListening은 세 구독, 락온 상태, 타이머, Fade ticker를 해제한다. 매 프레임 락온/HP 폴링을 추가하지 않는다.

@@ -1,0 +1,42 @@
+// UV derivatives measure the actual capture pixels, including rotation and nonuniform scale.
+float2 Size = 1.0 / max(float2(length(float2(ddx(UV.x), ddy(UV.x))),
+    length(float2(ddx(UV.y), ddy(UV.y)))), 0.00001);
+// AA width affects coverage only; it must not change the rectangle geometry.
+float2 Inset = min(max(InsetPixels, 0.0), Size * 0.125);
+float2 HalfSize = max(Size * 0.5 - Inset, 0.0);
+float2 P = (UV - 0.5) * Size;
+// Project the screen pixel onto each edge normal; retain both screen-axis contributions.
+float2 DX = abs(ddx(UV)) * Size * max(AAWidth, 0.01);
+float2 DY = abs(ddy(UV)) * Size * max(AAWidth, 0.01);
+float2 Major = max(max(DX, DY), 0.0001);
+float2 Minor = min(DX, DY);
+struct FUIBorderAA
+{
+    float Integral(float X, float A, float B)
+    {
+        if (B < 0.000001) return saturate(X / A + 0.5);
+        float T = clamp(X + (A + B) * 0.5, 0.0, A + B);
+        if (T < B) return T * T / (2.0 * A * B);
+        if (T <= A) return (T - B * 0.5) / A;
+        float End = A + B - T;
+        return 1.0 - End * End / (2.0 * A * B);
+    }
+    float2 CDF(float2 X, float2 A, float2 B)
+    {
+        return float2(Integral(X.x, A.x, B.x), Integral(X.y, A.y, B.y));
+    }
+};
+FUIBorderAA AA;
+float2 OuterCoverage = AA.CDF(HalfSize - P, Major, Minor)
+    - AA.CDF(-HalfSize - P, Major, Minor);
+float2 InnerSize = max(HalfSize - max(ThicknessPixels, 0.0), 0.0);
+float2 InnerCoverage = AA.CDF(InnerSize - P, Major, Minor)
+    - AA.CDF(-InnerSize - P, Major, Minor);
+float Outer = OuterCoverage.x * OuterCoverage.y;
+float Inner = InnerCoverage.x * InnerCoverage.y;
+float BorderAlpha = max(Outer - Inner, 0.0) * saturate(BorderColor.a);
+float FillAlpha = Inner * saturate(FillColor.a);
+float Alpha = BorderAlpha + FillAlpha;
+// Return straight color for Translucent blending; UMG brush tint is applied by Slate.
+float3 Color = (BorderColor.rgb * BorderAlpha + FillColor.rgb * FillAlpha) / max(Alpha, 0.00001);
+return float4(Color, saturate(Alpha));

@@ -38,6 +38,15 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 	{
 		return false;
 	}
+	
+	// Dodge 시 무적 처리
+	if (AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_DodgeInvulnerable))
+	{
+		FTerDamageResolution Resolution;
+		Resolution.DefenseResult = ETerDamageDefenseResult::Dodged;
+		NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
+		return true;
+	}
 
 	const bool bHasPoiseSpec = Request.PoiseDamageSpec.IsValid()
 		&& Request.PoiseDamageSpec.Data->Def
@@ -118,6 +127,13 @@ bool UTerMonsterDamageReceiverComponent::ResolveArmorOnlyHit(
 	const FTerGameplayEffectContext& EffectContext,
 	const FTerCombatHitData& CombatHitData)
 {
+	// Dodge 시 무적 처리
+	const UAbilitySystemComponent* AbilitySystem = GetInitializedAbilitySystem();
+	if (AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_DodgeInvulnerable))
+	{
+		return true;
+	}
+	
 	UBossArmorComponent* Armor = MonsterArmorComponent.Get();
 	const FHitResult* Hit = EffectContext.GetHitResult();
 	if (!Armor || !Hit || !Cast<UAIHurtboxComponent>(Hit->GetComponent())

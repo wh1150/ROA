@@ -41,7 +41,7 @@ void UTerInventoryModuleLinkWidget::NativeDestruct()
 
 void UTerInventoryModuleLinkWidget::HandlePhaseClicked()
 {
-    if (RevealElapsed < FMath::Max(0.0f, RevealStartDelay) + FMath::Max(0.0f, IconDelay))
+    if (RevealElapsed < GetIconRevealDelay())
     {
         return;
     }
@@ -68,10 +68,11 @@ void UTerInventoryModuleLinkWidget::SetSelected(bool bInSelected)
     }
 }
 
-void UTerInventoryModuleLinkWidget::ReplayReveal()
+void UTerInventoryModuleLinkWidget::ReplayReveal(bool bBlinkOnly)
 {
+    bBlinkOnlyReveal = bBlinkOnly;
     RevealElapsed = 0.0f;
-    DecorationElapsed = 0.0f;
+    DecorationElapsed = bBlinkOnly ? GetDecorationDuration() : 0.0f;
     UpdateIconReveal();
     if (const TSharedPtr<SWidget> Cached = GetCachedWidget())
     {
@@ -86,11 +87,11 @@ void UTerInventoryModuleLinkWidget::SetDecorationsVisible(bool bVisible)
         return;
     }
     bDecorationsVisible = bVisible;
-    // 아이콘의 생성 시간과 분리해 복귀 시 선·코너만 대기 후 다시 그린다.
+    // 복귀 블링크는 완성된 선·코너를 유지하며 아이콘과 같은 시간축을 사용한다.
     if (bVisible)
     {
-        DecorationElapsed = FMath::Max(0.0f, RevealStartDelay)
-            - FMath::Max(0.0f, DecorationReplayDelay);
+        DecorationElapsed = bBlinkOnlyReveal ? GetDecorationDuration()
+            : FMath::Max(0.0f, RevealStartDelay) - FMath::Max(0.0f, DecorationReplayDelay);
     }
     if (const TSharedPtr<SWidget> Cached = GetCachedWidget())
     {
@@ -119,8 +120,13 @@ FWidgetTransform UTerInventoryModuleLinkWidget::GetDockRenderTransform(
 
 float UTerInventoryModuleLinkWidget::GetRevealDuration() const
 {
-    return FMath::Max(0.0f, RevealStartDelay) + FMath::Max(0.0f, IconDelay)
-        + FMath::Max(0.0f, IconBlinkDuration);
+    return GetIconRevealDelay() + FMath::Max(0.0f, IconBlinkDuration);
+}
+
+float UTerInventoryModuleLinkWidget::GetIconRevealDelay() const
+{
+    return bBlinkOnlyReveal ? FMath::Max(0.0f, ReturnIconDelay)
+        : FMath::Max(0.0f, RevealStartDelay) + FMath::Max(0.0f, IconDelay);
 }
 
 float UTerInventoryModuleLinkWidget::GetDecorationDuration() const
@@ -131,8 +137,8 @@ float UTerInventoryModuleLinkWidget::GetDecorationDuration() const
 
 float UTerInventoryModuleLinkWidget::GetIconOpacity(float AnimationTime) const
 {
-    // 리드라인·코너스캔과 독립적으로 연출 시작(리드라인 시작) 기준 시각을 사용한다.
-    const float Time = AnimationTime - FMath::Max(0.0f, IconDelay);
+    // 복귀는 ReturnIconDelay만, 최초 진입은 전체 시작 대기와 IconDelay를 합산한다.
+    const float Time = AnimationTime - GetIconRevealDelay();
     if (Time < 0.0f)
     {
         return 0.0f;
@@ -152,7 +158,7 @@ float UTerInventoryModuleLinkWidget::GetIconOpacity(float AnimationTime) const
 
 void UTerInventoryModuleLinkWidget::UpdateIconReveal()
 {
-    const float Opacity = GetIconOpacity(RevealElapsed - FMath::Max(0.0f, RevealStartDelay));
+    const float Opacity = GetIconOpacity(RevealElapsed);
     if (PhaseIcon && PhaseIcon->GetRenderOpacity() != Opacity)
     {
         PhaseIcon->SetRenderOpacity(Opacity);
@@ -227,7 +233,8 @@ void UTerInventoryModuleLinkWidget::NativeTick(const FGeometry& Geometry, float 
         DecorationElapsed = FMath::Min(DecorationElapsed + DeltaTime, GetDecorationDuration());
     }
     FVector2D NewPosition = FVector2D::ZeroVector;
-    const bool bProjected = DecorationElapsed >= FMath::Max(0.0f, RevealStartDelay)
+    const bool bRevealReady = !bBlinkOnlyReveal || RevealElapsed >= GetIconRevealDelay();
+    const bool bProjected = bRevealReady && DecorationElapsed >= FMath::Max(0.0f, RevealStartDelay)
         && bDecorationsVisible && LeaderThickness > 0.0f && ProjectTarget(NewPosition);
     const bool bChanged = NewElapsed != PreviousElapsed
         || DecorationElapsed != PreviousDecorationElapsed || bProjected != bHasProjectedTarget
@@ -253,6 +260,9 @@ int32 UTerInventoryModuleLinkWidget::NativePaint(const FPaintArgs& Args, const F
     const int32 LastLayer = Super::NativePaint(Args, Geometry, CullingRect, DrawElements,
         LayerId, Style, bParentEnabled);
     if (!bDecorationsVisible) return LastLayer;
+    const float RevealOpacity = bBlinkOnlyReveal
+        ? GetIconOpacity(RevealElapsed) : 1.0f;
+    if (RevealOpacity <= 0.0f) return LastLayer;
     const float AnimationTime = (IsDesignTime() ? GetDecorationDuration() : DecorationElapsed)
         - FMath::Max(0.0f, RevealStartDelay);
     if (AnimationTime < 0.0f)
@@ -269,8 +279,9 @@ int32 UTerInventoryModuleLinkWidget::NativePaint(const FPaintArgs& Args, const F
         - FVector2D(FMath::Max(0.0f, CornerPadding));
     const FVector2D Max = TickGeometry.AbsoluteToLocal(Icon.LocalToAbsolute(Icon.GetLocalSize()))
         + FVector2D(FMath::Max(0.0f, CornerPadding));
-    const FLinearColor Color = (bSelected ? SelectedColor : InactiveColor)
+    FLinearColor Color = (bSelected ? SelectedColor : InactiveColor)
         * Style.GetColorAndOpacityTint();
+    Color.A *= RevealOpacity;
     const int32 PaintLayer = LastLayer + 1;
     if (bHasProjectedTarget)
     {
