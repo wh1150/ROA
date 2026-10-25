@@ -57,6 +57,7 @@ struct FTerEquipmentSetRuntimeRecord
 };
 
 class UTerEquipmentActorRegistry;
+class UTerBurstSlotUpgradeModuleData;
 
 DECLARE_MULTICAST_DELEGATE(FTerEquipmentActorsChanged);
 
@@ -133,6 +134,10 @@ public:
 	/** 장비가 요청하는 액터 태그(Ter.Equipment.Actor.*)와 스폰할 액터 클래스입니다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Equipment")
 	TObjectPtr<UTerEquipmentActorRegistry> EquipmentActorRegistry;
+
+	/** 번호 BurstModule 슬롯(1~4)에 장착된 아이템의 Burst Slot Upgrade Module입니다. 없으면 nullptr. */
+	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
+	UTerBurstSlotUpgradeModuleData* GetBurstSlotUpgradeModule(int32 BurstNumber) const;
 
 	/** Every equipment actor tag currently requested by equipped Burst Slot Upgrade Modules. */
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")

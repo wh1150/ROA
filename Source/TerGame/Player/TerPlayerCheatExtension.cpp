@@ -5,15 +5,10 @@
 #include "AbilitySystem/TerCharacterAttributeSet.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
-#include "AssetRegistry/IAssetRegistry.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
-#include "GameplayTagsManager.h"
-#include "Player/Combat/Data/TerAttackMotionData.h"
-#include "Player/Combat/Data/TerBurstSlotUpgradeModuleData.h"
-#include "Player/TerPlayerState.h"
 #include "TerLogChannels.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerPlayerCheatExtension)
@@ -103,115 +98,5 @@ void UTerPlayerCheatExtension::RequestReaction(const FTerCombatReactionResult& R
 	const bool bRequested = Combat->CheatRequestReaction(Result, Direction);
 	UE_LOG(LogTer, Log, TEXT("PLAYER CHEAT: %s [%s] %s (normal priority applies; a missing montage may finish immediately)."),
 		*UEnum::GetValueAsString(Result.Reaction), *Result.ReactionStage.ToString(), bRequested ? TEXT("requested") : TEXT("rejected: priority, death, initialization or a synchronous callback"));
-#endif
-}
-
-namespace TerPlayerCheatPrivate
-{
-	UTerBurstSlotUpgradeModuleData* FindBurstSlotUpgradeModule(const FString& Selector)
-	{
-		if (Selector.Contains(TEXT("/")))
-		{
-			return LoadObject<UTerBurstSlotUpgradeModuleData>(nullptr, *Selector);
-		}
-		IAssetRegistry* Registry = IAssetRegistry::Get();
-		TArray<FAssetData> Assets;
-		if (Registry)
-		{
-			Registry->GetAssetsByClass(UTerBurstSlotUpgradeModuleData::StaticClass()->GetClassPathName(), Assets, true);
-		}
-		for (const FAssetData& Asset : Assets)
-		{
-			if (Asset.AssetName.ToString().Equals(Selector, ESearchCase::IgnoreCase))
-			{
-				return Cast<UTerBurstSlotUpgradeModuleData>(Asset.GetAsset());
-			}
-		}
-		return nullptr;
-	}
-}
-
-ATerPlayerState* UTerPlayerCheatExtension::GetAuthorityPlayerState() const
-{
-	const APlayerController* Controller = GetPlayerController();
-	ATerPlayerState* PlayerState = Controller ? Controller->GetPlayerState<ATerPlayerState>() : nullptr;
-	if (!PlayerState || !PlayerState->HasAuthority())
-	{
-		UE_LOG(LogTer, Warning, TEXT("PLAYER CHEAT: requires an authoritative Ter player state. Run on standalone or the server player."));
-		return nullptr;
-	}
-	return PlayerState;
-}
-
-void UTerPlayerCheatExtension::TerBurstModuleEquip(const FString& BurstAttackTag, const FString& Module)
-{
-#if !UE_BUILD_SHIPPING
-	ATerPlayerState* PlayerState = GetAuthorityPlayerState();
-	if (!PlayerState)
-	{
-		return;
-	}
-	const FGameplayTag Tag = UGameplayTagsManager::Get().RequestGameplayTag(FName(*BurstAttackTag), false);
-	UTerBurstSlotUpgradeModuleData* ModuleData = TerPlayerCheatPrivate::FindBurstSlotUpgradeModule(Module);
-	FString Error;
-	if (!ModuleData)
-	{
-		UE_LOG(LogTer, Warning, TEXT("BURST MODULE CHEAT: no Burst Slot Upgrade Module named '%s'."), *Module);
-	}
-	else if (PlayerState->TryEquipBurstSlotUpgradeModule(Tag, ModuleData, Error))
-	{
-		UE_LOG(LogTer, Log, TEXT("BURST MODULE CHEAT: %s <- %s"), *Tag.ToString(), *GetNameSafe(ModuleData));
-	}
-	else
-	{
-		UE_LOG(LogTer, Warning, TEXT("BURST MODULE CHEAT: cannot equip on '%s': %s"), *BurstAttackTag, *Error);
-	}
-#endif
-}
-
-void UTerPlayerCheatExtension::TerBurstModuleClear(const FString& BurstAttackTag)
-{
-#if !UE_BUILD_SHIPPING
-	if (ATerPlayerState* PlayerState = GetAuthorityPlayerState())
-	{
-		const FGameplayTag Tag = UGameplayTagsManager::Get().RequestGameplayTag(FName(*BurstAttackTag), false);
-		UE_LOG(LogTer, Log, TEXT("BURST MODULE CHEAT: %s %s"), *BurstAttackTag,
-			PlayerState->UnequipBurstSlotUpgradeModule(Tag) ? TEXT("cleared") : TEXT("had no module"));
-	}
-#endif
-}
-
-void UTerPlayerCheatExtension::TerBurstModuleDump()
-{
-#if !UE_BUILD_SHIPPING
-	const ATerPlayerState* PlayerState = GetAuthorityPlayerState();
-	const UTerAttackMotionPreset* Preset = PlayerState ? PlayerState->GetCurrentAttackPreset() : nullptr;
-	if (!Preset)
-	{
-		UE_LOG(LogTer, Warning, TEXT("BURST MODULE CHEAT: no current attack preset."));
-		return;
-	}
-	TSet<FGameplayTag> Tags;
-	for (const TPair<FGameplayTag, TObjectPtr<UTerBurstSlotUpgradeModuleData>>& Pair :
-		PlayerState->GetPlayerSpec().GetEquippedBurstSlotUpgradeModules())
-	{
-		Tags.Add(Pair.Key);
-	}
-	FGameplayTagContainer AllTags;
-	UGameplayTagsManager::Get().RequestAllGameplayTags(AllTags, true);
-	for (const FGameplayTag& Tag : AllTags)
-	{
-		const UTerAttackMotionData* Data = PlayerState->GetAttackData(Tag);
-		if (Data && Data->AttackType == ETerAttackType::Burst)
-		{
-			Tags.Add(Tag);
-		}
-	}
-	for (const FGameplayTag& Tag : Tags)
-	{
-		const UTerAttackMotionData* Data = PlayerState->GetAttackData(Tag);
-		UE_LOG(LogTer, Log, TEXT("BURST MODULE CHEAT: %s (%s) : %s"), *Tag.ToString(), *GetNameSafe(Data),
-			*GetNameSafe(PlayerState->GetEquippedBurstSlotUpgradeModule(Tag)));
-	}
 #endif
 }

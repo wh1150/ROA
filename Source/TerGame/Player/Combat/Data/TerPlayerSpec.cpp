@@ -2,7 +2,6 @@
 
 #include "TerAttackMotionPreset.h"
 #include "TerAttackMotionData.h"
-#include "TerBurstSlotUpgradeModuleData.h"
 
 UTerAttackMotionData* FTerPlayerSpec::GetAttackData(const FGameplayTag AttackTag) const
 {
@@ -15,40 +14,6 @@ UTerAttackMotionData* FTerPlayerSpec::GetAttackData(const FGameplayTag AttackTag
 	}
 
 	return nullptr;
-}
-
-bool FTerPlayerSpec::TryEquipBurstSlotUpgradeModule(
-	const FGameplayTag AttackTag,
-	UTerBurstSlotUpgradeModuleData* Module,
-	FString& OutError)
-{
-	OutError.Reset();
-	const UTerAttackMotionData* AttackData = GetAttackData(AttackTag);
-	if (!AttackData || AttackData->AttackType != ETerAttackType::Burst)
-	{
-		OutError = TEXT("The current attack preset has no Burst attack for this tag.");
-		return false;
-	}
-	if (!IsValid(Module))
-	{
-		OutError = TEXT("A Burst Slot Upgrade Module is required.");
-		return false;
-	}
-
-	BurstSlotUpgradeModules.Add(AttackTag, Module);
-	return true;
-}
-
-UTerBurstSlotUpgradeModuleData* FTerPlayerSpec::GetEquippedBurstSlotUpgradeModule(
-	const FGameplayTag AttackTag) const
-{
-	const TObjectPtr<UTerBurstSlotUpgradeModuleData>* Module = BurstSlotUpgradeModules.Find(AttackTag);
-	return Module ? Module->Get() : nullptr;
-}
-
-bool FTerPlayerSpec::UnequipBurstSlotUpgradeModule(const FGameplayTag AttackTag)
-{
-	return BurstSlotUpgradeModules.Remove(AttackTag) > 0;
 }
 
 void FTerPlayerSpec::SetAttackPresetForSlot(

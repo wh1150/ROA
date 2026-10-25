@@ -191,35 +191,6 @@ void ATerPlayerState::ResetCurrentAttackPreset()
 	Spec.ResetCurrentAttackPreset(this);
 }
 
-bool ATerPlayerState::TryEquipBurstSlotUpgradeModule(
-	const FGameplayTag AttackTag,
-	UTerBurstSlotUpgradeModuleData* Module,
-	FString& OutError)
-{
-	if (!Spec.TryEquipBurstSlotUpgradeModule(AttackTag, Module, OutError))
-	{
-		return false;
-	}
-	EquipmentManagerComponent->NotifyEquipmentActorsChanged();
-	return true;
-}
-
-UTerBurstSlotUpgradeModuleData* ATerPlayerState::GetEquippedBurstSlotUpgradeModule(
-	const FGameplayTag AttackTag) const
-{
-	return Spec.GetEquippedBurstSlotUpgradeModule(AttackTag);
-}
-
-bool ATerPlayerState::UnequipBurstSlotUpgradeModule(const FGameplayTag AttackTag)
-{
-	if (!Spec.UnequipBurstSlotUpgradeModule(AttackTag))
-	{
-		return false;
-	}
-	EquipmentManagerComponent->NotifyEquipmentActorsChanged();
-	return true;
-}
-
 void ATerPlayerState::GrantAbilitySets()
 {
 	if (bAbilitySetsGranted || !HasAuthority() || !AbilitySystemComponent)

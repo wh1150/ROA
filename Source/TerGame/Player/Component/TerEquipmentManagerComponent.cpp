@@ -27,6 +27,7 @@
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Player/Combat/Data/TerAttackMotionPreset.h"
 #include "Player/Combat/Data/TerBurstSlotUpgradeModuleData.h"
+#include "Items/Fragment/TerItemFragment_BurstSlotUpgradeModule.h"
 #include "Player/Combat/Data/TerGuardMotionData.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
@@ -595,18 +596,27 @@ const UTerItemInstance* UTerEquipmentManagerComponent::GetEquippedItem(const FTe
 	return Instance ? Instance->GetSourceItemInstance() : nullptr;
 }
 
+UTerBurstSlotUpgradeModuleData* UTerEquipmentManagerComponent::GetBurstSlotUpgradeModule(const int32 BurstNumber) const
+{
+	if (BurstNumber < 1 || BurstNumber > 4) return nullptr;
+	for (const auto& Pair : EquipmentInstances)
+	{
+		if (Pair.Key.SlotIndex != 0 || TerEquipmentSlots::GetBurstNumber(Pair.Key.SlotType) != BurstNumber) continue;
+		const UTerItemDefinition* Definition = Pair.Value ? Pair.Value->GetSourceItemDefinition() : nullptr;
+		const auto* Fragment = Definition ? Definition->FindFragment<UTerItemFragment_BurstSlotUpgradeModule>() : nullptr;
+		return Fragment ? Fragment->Module.Get() : nullptr;
+	}
+	return nullptr;
+}
+
 FGameplayTagContainer UTerEquipmentManagerComponent::GetRequiredEquipmentActors() const
 {
 	FGameplayTagContainer Required;
-	if (const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(GetOwner()))
+	for (int32 BurstNumber = 1; BurstNumber <= 4; ++BurstNumber)
 	{
-		for (const TPair<FGameplayTag, TObjectPtr<UTerBurstSlotUpgradeModuleData>>& Pair :
-			PlayerState->GetPlayerSpec().GetEquippedBurstSlotUpgradeModules())
+		if (const UTerBurstSlotUpgradeModuleData* Module = GetBurstSlotUpgradeModule(BurstNumber))
 		{
-			if (Pair.Value)
-			{
-				Required.AppendTags(Pair.Value->EquipmentActors);
-			}
+			Required.AppendTags(Module->EquipmentActors);
 		}
 	}
 	return Required;
@@ -837,6 +847,10 @@ void UTerEquipmentManagerComponent::BroadcastEquipmentChange(FTerEquipmentSlot S
 		Message.CurrentItem = CurrentItem;
 	}
 	FlushEquipmentChanges();
+	if (TerEquipmentSlots::GetBurstNumber(Slot.SlotType) != 0)
+	{
+		NotifyEquipmentActorsChanged();
+	}
 }
 
 bool UTerEquipmentManagerComponent::ApplyEquipmentPresentation(const FTerEquipmentSlot EquipmentSlot, const UTerEquipmentInstance* Instance)
