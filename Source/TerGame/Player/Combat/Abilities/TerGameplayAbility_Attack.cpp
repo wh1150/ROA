@@ -162,6 +162,8 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 {
 	bBurstExecutionStarted = false;
 	bBurstEndEventSent = false;
+	bHasReachedBurstCanMove = false;
+	ActiveBurstModifiers = FTerBurstModifiers();
 	LastFollowUpEventStage = 0;
 	AActor* Avatar = ActorInfo->AvatarActor.Get();
 #if !UE_BUILD_SHIPPING
@@ -204,6 +206,10 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 		PendingFollowUpAttacks = AttackData->FollowUpData->FollowUpList;
 	}
 	SetActiveAttack(AttackTag, AttackData);
+	if (AttackData->AttackType == ETerAttackType::Burst)
+	{
+		ActiveBurstModifiers = TerBurstModifiers::Query(ActorInfo->OwnerActor.Get(), TerPlayerBurstEvents::GetNumber(AttackTag));
+	}
 	ActiveEquipmentSlot = EquipmentSlot;
 	if (UTerAttackTraceComponent* Trace = Avatar->FindComponentByClass<UTerAttackTraceComponent>())
 	{
@@ -743,6 +749,7 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 	}
 
 	const bool bSendBurstEnd = bBurstExecutionStarted && !bBurstEndEventSent;
+	const bool bBurstCompleted = bHasReachedBurstCanMove || !bWasCancelled;
 	bBurstEndEventSent = true;
 	const FGameplayEventData BurstEndEvent = bSendBurstEnd ? MakeAttackEventData() : FGameplayEventData();
 	AActor* EventOwner = GetOwningActorFromActorInfo();
@@ -812,8 +819,8 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 	if (bSendBurstEnd)
 	{
 		UTerPlayerEventLibrary::SendPlayerGameplayEvent(EventOwner,
-			TerPlayerBurstEvents::GetNumberedTag(bWasCancelled ? TerPlayerEventTags::Burst_Ended_Cancelled.GetTag() :
-				TerPlayerEventTags::Burst_Ended_Completed.GetTag(), static_cast<int32>(BurstEndEvent.EventMagnitude)), BurstEndEvent);
+			TerPlayerBurstEvents::GetNumberedTag(bBurstCompleted ? TerPlayerEventTags::Burst_Ended_Completed.GetTag() :
+				TerPlayerEventTags::Burst_Ended_Cancelled.GetTag(), static_cast<int32>(BurstEndEvent.EventMagnitude)), BurstEndEvent);
 	}
 	const FGameplayAbilitySpecHandle NextAbility = Combo ? Combo->FinishAttack(bWasCancelled) : FGameplayAbilitySpecHandle();
 	const bool bHandoffSucceeded = Combo && AbilitySystem && NextAbility.IsValid() &&
@@ -878,8 +885,8 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 	Params.HitId = ActiveAttackTag.GetTagName();
 	Params.AttackDirection = Avatar ? HitResult.GetActor()->GetActorLocation() - Avatar->GetActorLocation() : FVector::ZeroVector;
 	Params.bCanBeGuarded = true;
-	Params.AttackPowerMultiplier = ActiveHitValues.DamageMultiplier;
-	Params.PoiseDamage = ActiveHitValues.PoiseDamage;
+	Params.AttackPowerMultiplier = ActiveHitValues.DamageMultiplier * ActiveBurstModifiers.DamageMultiplier;
+	Params.PoiseDamage = ActiveHitValues.PoiseDamage * ActiveBurstModifiers.PoiseDamageMultiplier;
 	if (const UTerAttackTraceComponent* Trace = ActiveTrace.Get())
 	{
 		Params.AttackPowerMultiplier *= Trace->GetDamageMultiplier();
@@ -979,6 +986,7 @@ void UTerGameplayAbility_Attack::OnTransitionReady()
 
 void UTerGameplayAbility_Attack::OnCanMove()
 {
+	bHasReachedBurstCanMove = true;
 	const ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo());
 	const UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
 	if (Movement && Movement->HasMovementInput())

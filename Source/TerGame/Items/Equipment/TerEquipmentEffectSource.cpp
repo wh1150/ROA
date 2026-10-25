@@ -240,6 +240,11 @@ namespace TerEquipmentEffectSourcePrivate
 	{
 		const auto Validate = [&]()
 		{
+			if (!Entry.IsEventEffect() && Entry.bMatchEquippedBurstNumber)
+			{
+				OutError = TEXT("Persistent equipment effects cannot use MatchEquippedBurstNumber.");
+				return false;
+			}
 			if ((!Entry.IsEventEffect() && Entry.Timing != ETerEquipmentEffectTiming::Persistent && Entry.Timing !=
 					ETerEquipmentEffectTiming::TagConditional) ||
 				(Entry.Target != ETerEquipmentEffectTarget::Self && Entry.Target != ETerEquipmentEffectTarget::EventTarget) ||
@@ -285,6 +290,7 @@ FTerEquipmentEffectDefinition FTerEquipmentEffectDefinition::FromRow(
 	Result.Target = Entry.Target;
 	Result.EventTag = Entry.EventTag;
 	Result.EventTagConditions = Entry.EventTagConditions;
+	Result.bMatchEquippedBurstNumber = Entry.bMatchEquippedBurstNumber;
 	Result.EffectTag = Row.EffectTag;
 	Result.Magnitude = Row.Magnitude;
 	Result.CooldownSeconds = Row.CooldownSeconds;
@@ -298,6 +304,11 @@ bool FTerEquipmentEffectSource::ValidateLoadedEffects(FString& OutError) const
 {
 	for (const FTerEquipmentEffectDefinition& Entry : Effects)
 	{
+		if (SetTag.IsValid() && Entry.bMatchEquippedBurstNumber)
+		{
+			OutError = TEXT("Set stages cannot match an equipped burst number.");
+			return false;
+		}
 		if (!TerEquipmentEffectSourcePrivate::ValidateEntry(Entry, EffectRegistry, OutError)) return false;
 	}
 	for (const TSoftClassPtr<UTerGameplayAbility_EquipmentPassive>& Ability : PassiveAbilities)
@@ -390,6 +401,11 @@ EDataValidationResult FTerEquipmentEffectSource::ValidateData(FDataValidationCon
 	FString Error;
 	for (const FTerEquipmentEffectDefinition& Entry : Effects)
 	{
+		if (SetTag.IsValid() && Entry.bMatchEquippedBurstNumber)
+		{
+			Context.AddError(FText::FromString(TEXT("Set stages cannot match an equipped burst number.")));
+			Result = EDataValidationResult::Invalid;
+		}
 		if (!TerEquipmentEffectSourcePrivate::ValidateEntry(Entry, EffectRegistry, Error))
 		{
 			Context.AddError(FText::FromString(Error));

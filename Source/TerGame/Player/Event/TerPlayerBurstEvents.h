@@ -4,7 +4,7 @@
 #include "GameplayTagContainer.h"
 #include "TerPlayerBurstEvents.generated.h"
 
-/** Local player-event details. SingleTargetHit remains at index zero on hit/kill events. */
+/** Player-event details. SingleTargetHit remains at index zero on hit/kill events. */
 USTRUCT()
 struct TERGAME_API FTerPlayerBurstEventData : public FGameplayAbilityTargetData
 {
@@ -17,6 +17,18 @@ struct TERGAME_API FTerPlayerBurstEventData : public FGameplayAbilityTargetData
 	float HealthDamage = 0.0f;
 
 	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }
+	bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
+	{
+		Ar << FollowUpStage;
+		Ar << HealthDamage;
+		bOutSuccess = !Ar.IsError();
+		return true;
+	}
+};
+
+template<> struct TStructOpsTypeTraits<FTerPlayerBurstEventData> : TStructOpsTypeTraitsBase2<FTerPlayerBurstEventData>
+{
+	enum { WithNetSerializer = true };
 };
 
 namespace TerPlayerBurstEvents

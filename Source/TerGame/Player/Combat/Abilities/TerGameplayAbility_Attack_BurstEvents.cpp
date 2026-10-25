@@ -35,6 +35,7 @@ void UTerGameplayAbility_Attack::NotifyAttackStarted()
 	if (Number > 0) bBurstExecutionStarted = true;
 	AActor* Owner = GetOwningActorFromActorInfo();
 	UTerPlayerEventLibrary::SendPlayerGameplayEvent(Owner, TerPlayerEventTags::Attack_Started, Event);
+	if (!IsActive()) return;
 	if (bSendBurst)
 	{
 		UTerPlayerEventLibrary::SendPlayerGameplayEvent(Owner,

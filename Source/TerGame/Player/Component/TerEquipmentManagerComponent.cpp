@@ -15,6 +15,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Items/Equipment/TerEquipmentInstance.h"
 #include "Items/Fragment/TerItemFragment_AnimationData.h"
+#include "Items/Fragment/TerItemFragment_BurstModifier.h"
 #include "Items/Fragment/TerItemFragment_Equippable.h"
 #include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
 #include "Items/Fragment/TerItemFragment_WeaponPresentation.h"
@@ -556,6 +557,29 @@ const UTerItemDefinition* UTerEquipmentManagerComponent::GetItemDefinition(const
 {
 	const UTerEquipmentInstance* Instance = GetEquipmentInstance(EquipmentSlot);
 	return Instance ? Instance->GetSourceItemDefinition() : nullptr;
+}
+
+FTerBurstModifiers UTerEquipmentManagerComponent::GetBurstModifiers(const int32 BurstNumber) const
+{
+	FTerBurstModifiers Result;
+	if (BurstNumber < 1 || BurstNumber > 4) return Result;
+	for (const auto& Pair : EquipmentInstances)
+	{
+		if (Pair.Key.SlotIndex != 0 || TerEquipmentSlots::GetBurstNumber(Pair.Key.SlotType) != BurstNumber) continue;
+		const UTerEquipmentInstance* Equipment = Pair.Value;
+		const UTerItemDefinition* Definition = Equipment ? Equipment->GetSourceItemDefinition() : nullptr;
+		const auto* Fragment = Definition ? Definition->FindFragment<UTerItemFragment_BurstModifier>() : nullptr;
+		if (Fragment)
+		{
+			FString Error;
+			if (!Fragment->GetModifiers(*Definition, Result, Error))
+			{
+				UE_LOG(LogTer, Warning, TEXT("Burst %d modifier '%s': %s"), BurstNumber, *GetNameSafe(Definition), *Error);
+			}
+		}
+		break;
+	}
+	return Result;
 }
 
 const UTerEquipmentInstance* UTerEquipmentManagerComponent::GetEquipmentInstance(const FTerEquipmentSlot EquipmentSlot) const

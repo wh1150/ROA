@@ -5,6 +5,7 @@
 #include "Items/TerItemInstance.h"
 #include "Items/TerItemRowData.h"
 #include "Items/TerItemTags.h"
+#include "Player/Event/TerPlayerEventTags.h"
 #include "TerLogChannels.h"
 #include "Misc/DataValidation.h"
 
@@ -105,6 +106,22 @@ EDataValidationResult UTerItemFragment_EquipmentEffects::ValidateFragment(
 	{
 		Context.AddError(FText::FromString(Error.IsEmpty() ? TEXT("EquipmentEffects requires Equippable.") : Error));
 		Result = EDataValidationResult::Invalid;
+	}
+	const auto* Equippable = Definition.FindFragment<UTerItemFragment_Equippable>();
+	for (const auto& Entry : Effects)
+	{
+		if (Entry.bMatchEquippedBurstNumber && (!Equippable ||
+			(TerEquipmentSlots::GetBurstNumber(Equippable->SlotType) == 0 &&
+			 Equippable->SlotType != TerEquipmentSlotTags::BurstModule_Common)))
+		{
+			Context.AddWarning(FText::FromString(TEXT(
+				"MatchEquippedBurstNumber requires a numbered or Common BurstModule slot; this effect will never match.")));
+		}
+		if (Entry.bMatchEquippedBurstNumber && !Entry.EventTag.MatchesTag(TerPlayerEventTags::Burst))
+		{
+			Context.AddWarning(FText::FromString(TEXT(
+				"MatchEquippedBurstNumber only matches Ter.Player.Event.Burst events; this effect will never match.")));
+		}
 	}
 	return Result;
 }

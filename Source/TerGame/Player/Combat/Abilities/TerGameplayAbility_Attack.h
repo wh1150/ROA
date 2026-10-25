@@ -5,6 +5,7 @@
 #include "Animation/AnimEnums.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/Damage/TerDamageTypes.h"
+#include "Combat/TerBurstModifierProvider.h"
 #include "Engine/TimerHandle.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
@@ -66,6 +67,8 @@ private:
 	bool bBurstUseEventSent = false;
 	bool bBurstExecutionStarted = false;
 	bool bBurstEndEventSent = false;
+	bool bHasReachedBurstCanMove = false;
+	FTerBurstModifiers ActiveBurstModifiers;
 	int32 LastFollowUpEventStage = 0;
 	void NotifyBurstCharge(FGameplayTag EventTag);
 	void SetActiveAttack(const FGameplayTag& AttackTag, const UTerAttackMotionData* AttackData);

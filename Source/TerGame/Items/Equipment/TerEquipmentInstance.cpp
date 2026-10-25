@@ -9,6 +9,7 @@
 #include "AbilitySystem/TerGameplayAbility_EquipmentPassive.h"
 #include "GameplayEffect.h"
 #include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
+#include "Items/Fragment/TerItemFragment_BurstModifier.h"
 #include "Items/TerItemInstance.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemRowData.h"
@@ -29,6 +30,11 @@ bool UTerEquipmentInstance::TryResolveLoadedEquippedAssets(
 	{
 		OutError = TEXT("ItemDefinition is invalid.");
 		return false;
+	}
+	if (const auto* Modifier = ItemDefinition->FindFragment<UTerItemFragment_BurstModifier>())
+	{
+		FTerBurstModifiers Values;
+		if (!Modifier->GetModifiers(*ItemDefinition, Values, OutError)) return false;
 	}
 
 	TArray<FSoftObjectPath> EquippedPaths;
