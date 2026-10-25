@@ -49,8 +49,8 @@ ACrunchBossCharacter::ACrunchBossCharacter()
 	HitPhysicalAnimation = CreateDefaultSubobject<UPhysicalAnimationComponent>(TEXT("HitPhysicalAnimation"));
 	FluidInteraction = CreateDefaultSubobject<UTerFluidInteractionComponent>(TEXT("FluidInteraction"));
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> FaultSystem(TEXT("/Game/Ter/VFX/Boss_Crunch/Groggy/NS_TerGroggy_JointFault"));
-	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> SmokeSystem(TEXT("/Game/Ter/VFX/Reusable/Malfunction/NS_BlackMachinerySmoke"));
-	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> OilSystem(TEXT("/Game/Ter/VFX/Reusable/Malfunction/NS_ViscousOilLeak"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> SmokeSystem(TEXT("/Game/Ter/VFX/Boss_Crunch/Reusable/Malfunction/NS_TerBlackMachinerySmoke"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> OilSystem(TEXT("/Game/Ter/VFX/Boss_Crunch/Reusable/Malfunction/NS_TerViscousOilLeak"));
 	auto AddGroggyEffect = [this](FName Name, UNiagaraSystem* System, FName Socket,
 		const FVector& Offset, float Scale)
 	{

@@ -186,6 +186,8 @@ void ATerShieldProjectileTestActor::Tick(const float DeltaSeconds)
 			Hit.FixedDamage = Shot.Damage;
 			Hit.AttackDirection = Shot.Velocity.GetSafeNormal();
 			Hit.bCanBeGuarded = true;
+			Hit.AttackTag = AttackTag;
+			Hit.AttackType = AttackType;
 			Hit.HitResult = FHitResult(ResolvedTarget.Get(), nullptr,
 				ImpactCenter + Normal * FMath::Max(1.0f, TargetShieldRadius), Normal);
 			Hit.HitResult.bBlockingHit = true;

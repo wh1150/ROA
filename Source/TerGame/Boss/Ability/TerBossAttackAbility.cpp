@@ -548,6 +548,10 @@ void UBossAttackAbility::HandleAttackTraceHit(const FHitResult& Hit, FName HitId
 {
 	if (IsActive() && !bEndingAttack && AttackPhase != EBossAttackPhase::Recovery && Hit.GetActor())
 	{
+		// Capture before BP runs; BP may end the trace and clear the active tag.
+		const ABossBaseCharacter* TraceOwner = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
+		const FGameplayTag AttackTag = TraceOwner && TraceOwner->AttackTrace
+			? TraceOwner->AttackTrace->GetActiveAttackTag() : FGameplayTag();
 		OnAttackTraceHit(Hit, HitId, bCanBeGuarded, ReactionStageOverride);
 		// BP may cancel the attack while resolving contact.
 		if (!IsActive() || bEndingAttack) { return; }
@@ -566,6 +570,7 @@ void UBossAttackAbility::HandleAttackTraceHit(const FHitResult& Hit, FName HitId
 			Params.FixedDamage = Pattern->Damage;
 			Params.PoiseDamage = Pattern->PoiseDamage;
 			Params.ReactionStage = TerCombatReactionStages::ResolveOverride(ReactionStageOverride, Pattern->ReactionStage);
+			Params.AttackTag = AttackTag;
 			FTerCombatHitDispatcher::Dispatch(Params);
 		}
 	}

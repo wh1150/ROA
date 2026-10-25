@@ -53,6 +53,7 @@ bool FTerCombatHitDispatcher::Dispatch(const FTerCombatHitDispatchParams& Params
 	CombatHitData.SetCanBeGuarded(Params.bCanBeGuarded);
 	CombatHitData.AttackType = Params.AttackType;
 	CombatHitData.SetReactionStage(Params.ReactionStage);
+	CombatHitData.AttackTag = Params.AttackTag;
 	CombatEffectContext->SetCombatHitData(CombatHitData);
 
 	FTerCombatHitRequest Request;

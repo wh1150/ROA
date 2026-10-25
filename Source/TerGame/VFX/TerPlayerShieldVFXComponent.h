@@ -1,9 +1,12 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "GameplayTagContainer.h"
+#include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerPlayerShieldVFXComponent.generated.h"
 
 class UAbilitySystemComponent;
+class UTerShieldHitVFXProfile;
 class UMaterialInstanceDynamic;
 class UNiagaraComponent;
 class UNiagaraSystem;
@@ -59,9 +62,21 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Assets")
 	TSoftObjectPtr<UNiagaraSystem> RestoreSystem;
 
+	/** Impact presentation by attack tag / attack type (e.g. Hit_Radius scale). Empty keeps the authored MI values. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Assets")
+	TObjectPtr<UTerShieldHitVFXProfile> HitProfile;
+
+	/**
+	 * On break, the shatter uses the normal impact Hit_Radius (impact MI x HitProfile scale),
+	 * and the impact shell played with it uses that radius times this multiplier.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Hit", meta=(ClampMin="0.0"))
+	float BreakImpactHitRadiusMultiplier = 1.3f;
+
 	/** Manual visual preview only. Gameplay uses actual resolved shield damage and attribute changes. */
 	UFUNCTION(BlueprintCallable, Category="Shield VFX|Preview")
-	void PreviewShieldEffect(ETerShieldVisualEvent Event, FVector HitDirection);
+	void PreviewShieldEffect(ETerShieldVisualEvent Event, FVector HitDirection,
+		ETerAttackType AttackType = ETerAttackType::Weak, FGameplayTag AttackTag = FGameplayTag());
 	UFUNCTION(BlueprintPure, Category="Shield VFX")
 	int32 GetActiveShieldEffectCount() const { return ActiveVisuals.Num(); }
 
@@ -71,7 +86,11 @@ protected:
 private:
 	void HandleCombatResolved(const FTerGameplayEffectContext& Context, const FTerCombatHitData& Hit, const FTerDamageResolution& Resolution);
 	void HandleArmorChanged(const FOnAttributeChangeData& Change);
-	void SpawnVisual(ETerShieldVisualEvent Event, const FVector& Direction);
+	void SpawnVisual(ETerShieldVisualEvent Event, const FVector& Direction, ETerAttackType AttackType,
+		const FGameplayTag& AttackTag, float ImpactHitRadiusMultiplier = 1.0f,
+		const FVector& IncomingDirection = FVector::ZeroVector, float DurationOverride = 0.0f);
+	/** Normal impact Hit_Radius for this attack: impact MI value x HitProfile scale. */
+	bool GetImpactHitRadius(const FGameplayTag& AttackTag, ETerAttackType AttackType, float& OutHitRadius) const;
 	void UpdateVisual(FTerActiveShieldVisual& Visual);
 	void ReleaseVisual(int32 Index);
 	FVector GetShieldCenter() const;

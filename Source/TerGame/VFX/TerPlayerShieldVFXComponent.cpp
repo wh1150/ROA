@@ -10,6 +10,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "VFX/TerShieldHitVFXProfile.h"
 
 UTerPlayerShieldVFXComponent::UTerPlayerShieldVFXComponent()
 {
@@ -90,7 +91,8 @@ void UTerPlayerShieldVFXComponent::HandleCombatResolved(const FTerGameplayEffect
 	const float Remaining = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
 	const bool bBroken = Remaining <= UE_KINDA_SMALL_NUMBER;
 	if (bBroken) bAwaitingFullRestore = true;
-	SpawnVisual(bBroken ? ETerShieldVisualEvent::Break : ETerShieldVisualEvent::Impact, Direction);
+	SpawnVisual(bBroken ? ETerShieldVisualEvent::Break : ETerShieldVisualEvent::Impact, Direction,
+		Hit.AttackType, Hit.AttackTag, 1.0f, Hit.GetAttackDirection());
 }
 
 void UTerPlayerShieldVFXComponent::HandleArmorChanged(const FOnAttributeChangeData& Change)
@@ -106,17 +108,35 @@ void UTerPlayerShieldVFXComponent::HandleArmorChanged(const FOnAttributeChangeDa
 		bAwaitingFullRestore = false;
 		if (AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute()) > 0.0f)
 		{
-			SpawnVisual(ETerShieldVisualEvent::Restore, FVector::ForwardVector);
+			SpawnVisual(ETerShieldVisualEvent::Restore, FVector::ForwardVector, ETerAttackType::Weak, FGameplayTag());
 		}
 	}
 }
 
-void UTerPlayerShieldVFXComponent::PreviewShieldEffect(const ETerShieldVisualEvent Event, const FVector HitDirection)
+void UTerPlayerShieldVFXComponent::PreviewShieldEffect(const ETerShieldVisualEvent Event, const FVector HitDirection,
+	const ETerAttackType AttackType, const FGameplayTag AttackTag)
 {
-	SpawnVisual(Event, HitDirection);
+	SpawnVisual(Event, HitDirection, AttackType, AttackTag);
 }
 
-void UTerPlayerShieldVFXComponent::SpawnVisual(const ETerShieldVisualEvent Event, const FVector& Direction)
+bool UTerPlayerShieldVFXComponent::GetImpactHitRadius(const FGameplayTag& AttackTag, const ETerAttackType AttackType,
+	float& OutHitRadius) const
+{
+	const UNiagaraSystem* System = ImpactSystem.LoadSynchronous();
+	if (!System) return false;
+	const FNiagaraVariable MaterialParameter(FNiagaraTypeDefinition::GetUMaterialDef(), TEXT("User.ShieldMaterial"));
+	const UMaterialInterface* ImpactMaterial = Cast<UMaterialInterface>(System->GetExposedParameters().GetUObject(MaterialParameter));
+	if (!ImpactMaterial || !ImpactMaterial->GetScalarParameterValue(FMaterialParameterInfo(TEXT("Hit_Radius")), OutHitRadius))
+	{
+		return false;
+	}
+	OutHitRadius *= HitProfile ? HitProfile->GetHitRadiusScale(AttackTag, AttackType) : 1.0f;
+	return true;
+}
+
+void UTerPlayerShieldVFXComponent::SpawnVisual(const ETerShieldVisualEvent Event, const FVector& Direction,
+	const ETerAttackType AttackType, const FGameplayTag& AttackTag, const float ImpactHitRadiusMultiplier,
+	const FVector& IncomingDirection, const float DurationOverride)
 {
 	if (!GetOwner() || !GetWorld() || GetWorld()->GetNetMode() == NM_DedicatedServer) return;
 	UNiagaraSystem* System = ReactionSystem.LoadSynchronous();
@@ -146,8 +166,9 @@ void UTerPlayerShieldVFXComponent::SpawnVisual(const ETerShieldVisualEvent Event
 			if (ActiveVisuals[Index].Event == ETerShieldVisualEvent::Break) continue;
 			ReleaseVisual(Index);
 		}
-		// Briefly retain the authored local shell around the circular shatter reaction.
-		SpawnVisual(ETerShieldVisualEvent::Impact, Direction);
+		// End the break-only impact flash as the authored cracks begin spreading (about 0.05 seconds).
+		SpawnVisual(ETerShieldVisualEvent::Impact, Direction, AttackType, AttackTag, BreakImpactHitRadiusMultiplier,
+			FVector::ZeroVector, 0.05f);
 	}
 	// Bound concurrent visual instances.
 	if (ActiveVisuals.Num() >= 6)
@@ -187,6 +208,10 @@ void UTerPlayerShieldVFXComponent::SpawnVisual(const ETerShieldVisualEvent Event
 		: Event == ETerShieldVisualEvent::Restore ? TEXT("RestoreDuration") : TEXT("ImpactDuration");
 	Settings->GetScalarParameterValue(FMaterialParameterInfo(DurationName), Visual.Duration);
 	Visual.Duration = FMath::Max(0.05f, Visual.Duration);
+	const float AuthoredDuration = Visual.Duration;
+	if (DurationOverride > 0.0f) Visual.Duration = FMath::Max(0.05f, DurationOverride);
+	// Match Niagara's material curves to the requested lifetime. Reset playback speed on every pooled reuse.
+	Component->SetCustomTimeDilation(AuthoredDuration / Visual.Duration);
 	Component->SetWorldLocationAndRotation(Visual.Origin, FRotator::ZeroRotator);
 	Component->SetWorldScale3D(FVector(Radius));
 	Visual.Material->SetScalarParameterValue(TEXT("ShieldMode"), static_cast<float>(Event));
@@ -194,6 +219,29 @@ void UTerPlayerShieldVFXComponent::SpawnVisual(const ETerShieldVisualEvent Event
 	Visual.Material->SetVectorParameterValue(TEXT("ShieldCenter"), FLinearColor(Visual.Origin));
 	Visual.Material->SetVectorParameterValue(TEXT("ShieldHitDirection"), FLinearColor(Visual.Direction));
 	Visual.Material->SetVectorParameterValue(TEXT("ShieldHitPosition"), FLinearColor(Visual.Origin + Visual.Direction * Radius));
+	if (Event == ETerShieldVisualEvent::Break)
+	{
+		// Keep detached fragments at the break origin while the remaining shell follows the player.
+		Visual.Material->SetVectorParameterValue(TEXT("ShieldBreakOrigin"), FLinearColor(Visual.Origin));
+		// Rewrite the incoming direction on each pooled break; hit position remains independent.
+		Visual.Material->SetVectorParameterValue(TEXT("ShieldAttackDirection"),
+			FLinearColor(IncomingDirection.GetSafeNormal(UE_SMALL_NUMBER, -Visual.Direction)));
+	}
+	// Pooled MIDs are reused across events, so always rewrite Hit_Radius.
+	// Impact: normal hit radius (x multiplier when part of a break). Break: shatter matches the normal hit radius.
+	// Restore: the MI's own value.
+	{
+		static const FName HitRadiusName(TEXT("Hit_Radius"));
+		float HitRadius = 0.0f;
+		const bool bHasHitRadius = Event == ETerShieldVisualEvent::Restore
+			? Parent->GetScalarParameterValue(FMaterialParameterInfo(HitRadiusName), HitRadius)
+			: GetImpactHitRadius(AttackTag, AttackType, HitRadius);
+		if (bHasHitRadius)
+		{
+			if (Event == ETerShieldVisualEvent::Impact) HitRadius *= ImpactHitRadiusMultiplier;
+			Visual.Material->SetScalarParameterValue(HitRadiusName, HitRadius);
+		}
+	}
 	UpdateVisual(Visual);
 	Component->SetVisibility(true);
 	Component->Activate(true);
@@ -204,8 +252,8 @@ void UTerPlayerShieldVFXComponent::UpdateVisual(FTerActiveShieldVisual& Visual)
 {
 	static const FName HitPositionName(TEXT("ShieldHitPosition"));
 	static const FName CenterName(TEXT("ShieldCenter"));
-	// Detached fragments keep the impact's world origin; hit and restore shells follow translation.
-	const FVector Center = Visual.Event == ETerShieldVisualEvent::Break ? Visual.Origin : GetShieldCenter();
+	// The shell follows the character; the break material offsets detached fragments back to their spawn origin.
+	const FVector Center = GetShieldCenter();
 	if (!Center.Equals(Visual.Origin, 0.0f))
 	{
 		Visual.Component->SetWorldLocation(Center);

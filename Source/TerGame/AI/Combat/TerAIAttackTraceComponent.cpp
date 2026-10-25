@@ -1,5 +1,6 @@
 #include "AI/Combat/TerAIAttackTraceComponent.h"
 
+#include "AI/Combat/TerAIAnimNotifyState_AttackTrace.h"
 #include "AI/Combat/TerAIAttackTraceData.h"
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "CollisionQueryParams.h"
@@ -165,6 +166,8 @@ bool UAIAttackTraceComponent::StartTrace(UAIAttackTraceData* InTraceData, UAnimN
 	ActiveSource = Source;
 	ActiveHitId = HitId;
 	ActiveReactionStageOverride = InReactionStageOverride;
+	const UAIAnimNotifyState_AttackTrace* TraceNotify = Cast<UAIAnimNotifyState_AttackTrace>(Source);
+	ActiveAttackTag = TraceNotify ? TraceNotify->AttackTag : FGameplayTag();
 	bTracing = true;
 	const uint32 CurrentRevision = ++TraceRevision;
 	OnTraceWindowChanged.Broadcast(true);
@@ -288,6 +291,7 @@ void UAIAttackTraceComponent::ResetTrace()
 	TraceData = nullptr;
 	ActiveHitId = NAME_None;
 	ActiveReactionStageOverride = FGameplayTag();
+	ActiveAttackTag = FGameplayTag();
 	BaseOffset = FVector::ZeroVector;
 	TipOffset = FVector::ZeroVector;
 	ActiveParts.Reset();

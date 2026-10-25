@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "GameplayTagContainer.h"
+#include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerShieldProjectileTestActor.generated.h"
 
 class UAbilitySystemComponent;
@@ -56,6 +58,14 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Shield Test|Projectile", meta=(ClampMin="0"))
 	float DamagePerSphere = 5.0f;
+
+	/** Attack identity sent with each hit, e.g. Ter.Attack.Crunch.Punch. Empty tests the player AttackType path. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Shield Test|Attack", meta=(Categories="Ter.Attack"))
+	FGameplayTag AttackTag;
+
+	/** Used by the shield hit profile only when AttackTag is empty (player Weak / Strong / Burst). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Shield Test|Attack")
+	ETerAttackType AttackType = ETerAttackType::Weak;
 
 	/** Misses also return to the pool after this duration. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Shield Test|Projectile", meta=(ClampMin="0.1", Units="s"))
