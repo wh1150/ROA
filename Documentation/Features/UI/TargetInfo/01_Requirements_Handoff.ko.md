@@ -674,9 +674,9 @@ Target > Health > Health Appear Blink Duration에서 HP 바 생성 시 두 번 �
 
 타겟·아머 HUD는 UTerHUDSurfaceWidget의 RetainerBox 안에 기존 내용 위젯을 탑재한다. 원본을 한 번만 실행하고, 같은 캡처로 흐린 뒷면과 선명한 앞면을 합성한다. 복호화 글자·마커·리드라인도 모두 포함한다. 타겟·아머 WBP의 Target Info → Appearance → HUD Effect → HUD Surface Material에서 머티리얼을 선택한다. None이면 기존 직접 표시 방식이다.
 
-Content/Ter/UI/Hud/Material의 MI_TargetHUDSurface, MI_ArmorHUDSurface를 각각 수정한다. BlurRadius는 픽셀 단위 블러 반경(기본 3), BlurOpacity는 뒷면 불투명도(0.12), BlurOffsetX/Y는 뒷면 이동(1.5/2px), ChromaticPixels는 가로 RGB 분리 거리(0.65px)다. 0이면 해당 효과가 없어진다. 월드 화면에는 색수차를 적용하지 않는다.
+Content/Ter/UI/Hud/Material의 MI_TargetInfo_Surface_Target, MI_ArmorHUDSurface를 각각 수정한다. BlurRadius는 픽셀 단위 블러 반경(기본 3), BlurOpacity는 뒷면 불투명도(0.12), BlurOffsetX/Y는 뒷면 이동(1.5/2px), ChromaticPixels는 가로 RGB 분리 거리(0.65px)다. 0이면 해당 효과가 없어진다. 월드 화면에는 색수차를 적용하지 않는다.
 
-MainHUD의 PlayerStateHUD·PlayerChargingHUD는 기존 두 위젯과 크기·뒤쪽 이동·불투명도를 유지한다. 뒤쪽 Retainer에 MI_HUDSurfaceBlur, 선명한 앞쪽 Retainer에 MI_HUDSurfaceSharp를 연결했다. 앞쪽 인스턴스의 ChromaticPixels로 MainHUD 색수차를 조절한다.
+MainHUD의 PlayerStateHUD·PlayerChargingHUD는 기존 두 위젯과 크기·뒤쪽 이동·불투명도를 유지한다. 뒤쪽 Retainer에 MI_HUD_Surface_Blur, 선명한 앞쪽 Retainer에 MI_HUDSurfaceSharp를 연결했다. 앞쪽 인스턴스의 ChromaticPixels로 MainHUD 색수차를 조절한다.
 
 ## 2026-10-10 — Designer에서 공통 HUD 효과 위젯 배치
 
@@ -817,3 +817,118 @@ WBP_ArmorInfoHUDSurface에 과거 HUDInfo 변수 GUID가 남아 컴파일 Ensure
 - 복호화와 글자 블링크가 끝난 행은 최종 텍스트를 반복 설정하지 않는다. 원문 변경과 재진입은 정상 갱신하며, 완료된 행의 소멸 블링크는 계속 재생한다.
 - 연결선은 크기·꺾임·끝점·두께 중 실제 바뀐 셰이더 입력만 전달한다. 선 브러시 자체의 화면 위치와 알파 연출은 계속 갱신한다.
 - 실제 동시 대상 수에 따른 CPU/GPU 시간은 아직 측정하지 않았다.
+
+## 2026-10-23 락온 HP 위치·아머 표시 복구
+
+- `WBP_TerUIHUDScreen`의 `UIExtensionPointWidget_Full`은 가로/세로 Fill,
+  Spacing Pattern은 `(0,0)` 한 항목으로 설정한다. 빈 패턴은 엔진 Overlay 경로에서
+  Left/Top 정렬을 강제하므로 전체 화면 HUD의 좌표 기준이 무너진다.
+- `PC_Character`의 `Lock On HUD Class`는 None으로 두었다. 타겟 HUD는
+  `DA_HUDTestExtensions`의 `HUD.Full` 등록으로 표시한다. 두 경로를 동시에 쓰면 중복 생성된다.
+- 칸당 표시량: `WBP_ArmorInfoLayout` → Class Defaults → Target Info → Armor → Gauge →
+  `Armor Per Cell = 1000`. 최대 아머 10000은 10칸이다. 전투 수치는 변경하지 않았다.
+- 75 설정에서는 134칸으로 패널 폭이 약 1741까지 커졌고, 배치 실패로 패널과 리드라인이 숨겨졌다.
+- 손상된 DefaultGame.ini / DefaultGameplayTags.ini는 사용자 승인으로 현재 HEAD에서 복구했다.
+  손상 원본은 Saved/ConfigRecovery_20261023_150518에 보존했다.
+
+## 2026-10-23 추가 복구 — 기본 HP 바 유지 및 아머 아이콘 텍스처
+
+- 기존 `WBP_TargetHPInfoWidget`과 HP MVVM 바인딩은 유지했다. 별도 기본 체력바를 삭제하거나 대체하지 않았다.
+- 아머 아이콘 누락은 엔트리 개수 외에 머티리얼 오류도 있었다. `M_TargetInfo_ShieldTile`의
+  Texture Sample이 None이라 Missing input texture 컴파일 오류가 발생했다.
+- Texture Sample에 기존 `UI/Style/Materials/Texture/T_TileBlock`을 다시 연결하고 저장했다.
+  기존 BaseColor, FillRatio, BP의 Get Dynamic Material → Set Scalar Parameter Value 연결은 유지한다.
+- 최종 PIE 화면에서 빨간 기본 타겟 체력바와 네 부위 파란 아머 아이콘 표시를 직접 확인했다.
+  아이콘은 기존 BP의 12×12 크기를 유지했다. 변경 전 머티리얼은 Saved/ShieldVisualRecovery_20261023_153105에 보존했다.
+
+## 2026-10-23 아머 표시 방식 선택
+
+- `WBP_ArmorInfoLayout` → Class Defaults → Target Info → Armor → Gauge → **Gauge Display**.
+  `Progress Bar`는 현재/최대 아머의 연속 게이지, `Icons`는 기존 칸별 아이콘이다. 현재 기본값은 Progress Bar.
+- 런타임 변경은 `Set Gauge Display` 함수를 사용한다. `Gauge Fill Duration/Curve` 보간은 두 방식이 공유한다.
+- Ver/Hor 모두 기존 `WBP_ArmorInfoWidget`을 사용한다. 게이지 머티리얼과 색상은 이 BP의
+  `ProgressBar_367`에서 수정한다. 크기는 Ver의 `ArmorGaugeContainer`, Hor의 `SizeBox_64`에서 수정한다.
+  초기 표시 크기는 200×20이며 C++은 크기/부모/슬롯을 생성하거나 덮어쓰지 않는다.
+- `Armor Per Cell`은 Icons의 칸 수에만 영향을 준다. Progress Bar는 최대 아머 대비 비율을 사용한다.
+
+### 최대 수치에 따른 게이지 폭
+
+- HP: `WBP_TargetHPInfoWidget`, 아머: `WBP_ArmorInfoWidget`의 Class Defaults → **Gauge | Width**.
+- `Minimum Capacity=100`, `Maximum Capacity=30000`, `Minimum Gauge Width=100`,
+  `Maximum Gauge Width=1500`. 입력 최대값을 이 범위로 선형 매핑하고 양끝에서 제한한다.
+- 높이는 기존 BP 설정을 유지한다. 피해/회복으로 현재 값만 바뀌면 폭은 그대로이고 Percent만 변한다.
+- HP는 MaxHealth MVVM 알림, 아머는 MaxArmor 변경 이벤트로 BP `UpdateGaugeWidth`를 호출한다.
+
+- 높이는 Ver/ArmorGaugeContainer, Hor/SizeBox_64가 최종 관리한다(현재20).
+  공통 아머 BP의 내부 높이40 고정은 승인받아 해제하여 행 겹침을 제거했다.
+
+## 2026-10-23 합류한 아머 선택 표시 / 비표시 합류
+
+- 선택바는 `WBP_TargetInfoHUD` Designer의 `ArmorSelectionIndicator` Image에 `T_SelectionBar`를 연결한다.
+  합류 완료된 목록에서 현재 락온 부위만 표시하며 몸체 중심 선택이면 숨긴다.
+- 위치·첫 등장 3회 블링크·이동 시간/커브는 Class Defaults → Target Info → Target → Armor Selection.
+  이미지의 폭·색·브러시는 Designer에서 수정한다. 선택 행의 높이를 따라간다.
+- 같은 적의 부위 변경은 선택바만 현재 위치에서 보간 이동한다. 락온 진입/합류 연출은 재시작하지 않는다.
+- 리드라인 패널이 화면 밖이거나 배치할 수 없어도 기존 Armor Leader Hold Duration 이후 합류한다.
+  마지막 배치 위치가 있으면 거기서 이동하며, 한 번도 배치되지 않았다면 합류 위치에서 표시한다.
+  월드 정지 상태에서는 대기·이동·블링크도 진행하지 않는다.
+
+### 선택바 정렬 및 Signal Loss 소멸
+- 선택바 X는 TargetInfoHP 패널 왼쪽을 기준으로, Y는 선택 아머 행 상단을 기준으로 한다.
+  Armor Selection Offset 기본값은 (0,0)이며 BP에서 미세 조절할 수 있다.
+- 아머 BP Class Defaults → Target Info → Armor → Signal Loss → Signal Loss Fade Duration에서
+  페이드 시간을 조절한다(기본 0.2초). 복호화·블링크와 Hold가 끝난 뒤 페이드하고 Collapse한다.
+
+### 코너스캔 생성 순서 변경
+- BP WBP_TargetInfoHUD / WBP_ArmorInfoLayout의 Appearance → Corner Scan에서 대상별로 설정한다.
+- Corner Appearance: Start Scale(기본1.2), Start Rotation(도), Corner Length.
+- Corner Animation: Corner Blink Duration(3회), Corner Move Delay, Grow Duration(도착 이동 시간), Corner Move Curve.
+- 코너는 처음부터 완성된 길이이며 점멸 종료 후 불투명도1을 유지한다. 이동 완료 시 배율1·회전0.
+- 도착 직후 Inner Dot Animation: Dot Duration → Inner Expand Duration → Inner Blink Duration(3회) → Inner Fade Duration.
+- 이너닷 이동이 끝나면 리드라인 시작. 기존 코너 지우기·스캔 완료 판정은 이너닷 종료 및 Hold 이후 유지한다.
+
+### 코너 회전·스케일 개별 커브
+- Corner Appearance: Start/End Rotation + Rotation Curve, Start/End Scale + Scale Curve.
+- End Rotation 기본0도, End Scale 기본1. Corner Move Duration은 공통이며 각 커브는 독립 적용.
+- 커브 X는 이동시간0~1, Y는 보간진행률0~1. None은 기본 감속. 회전은 숫자 그대로 보간하여 360도 회전도 가능.
+- 기존 Corner Move Curve는 이름·카테고리가 Scale Curve로 변경된다. 저장된 GrowthCurve 참조는 유지한다.
+
+## 2026-10-23 — 코너스캔 중앙 축소 / 아머 합류 순서
+
+- 코너스캔이 소멸할 때 박스 자체가 렌더박스 중앙으로 축소된다(타겟·아머 공통). 축소 속도는 기존
+  Corner Scan → Erase Duration + Erase Stagger, 진행 커브는 Leader Converge Curve를 그대로 사용한다.
+- 아머(End Mode = Dock Below Health): 텍스트 복호화 완료 → Armor Leader Hold Duration 유지 → 코너스캔 중앙 축소 →
+  축소가 끝나면 HP바 아래 Hor 위젯으로 합류. 대기 시간은 각 아머 WBP의 Target Info → Armor → Docking에서 조정한다.
+- 화면 밖이라 그릴 수 없는 아머는 축소 없이 Hold 후 바로 합류한다.
+
+### 선택 아머 다시 보기
+- HP 아래 합류 목록에서 락온 부위가 바뀌면 해당 Hor 패널만 Ver로 전환하여 리드라인 위치로 이동한다.
+- 도착 후 코너·리드라인 3회 점멸 → n초 표시 → Hor로 전환 → 기존 행 순서로 합류한다.
+- WBP_ArmorInfoLayout Class Defaults → Target Info → Armor → Selection Focus에서 Move Duration/Move Curve/Blink Duration/Hold Duration을 설정한다.
+  Hold Duration이 n초(기본2)이며 복귀는 기존 Armor Dock Move Duration/Curve를 사용한다.
+- 다른 부위를 선택하면 기존 부위는 현재 위치에서 복귀하고 새 부위만 표시한다.
+  같은 부위 유지 시 반복하지 않는다. 초기 합류 전 선택은 합류 완료 후 실행한다.
+- 위젯 계층·Ver/Hor 디자인은 기존 BP 구성 그대로 사용한다. 파괴·락온 해제·월드 정지 처리도 기존 경로를 따른다.
+
+## 2026-10-23 — 아머 표시 영역이 없으면 즉시 합류
+- 리드라인의 투영 실패·화면 이탈·안전 영역 높이 부족·회피 배치 실패는 숨김 연출과 구분한다. 최초 락온 표시와 선택 아머 펼쳐 보기 모두 HP 아래 기존 가로 아머 목록으로 Hold/점멸 대기 없이 합류한다.
+- 기존 “비표시 시 Hold 후 합류” 중 실제 배치 실패에 해당하는 동작을 대체한다. 표시 가능한 경우의 복호화 → Hold → 코너 축소 → 합류는 유지한다.
+- WBP_ArmorInfoLayout의 기존 Horizontal Layout 및 Target Info → Armor → Docking → Armor Dock Move Duration / Curve를 사용한다. 선택 펼치기 실패 시 기존 행 순서와 현재 위치를 보존해 복귀한다. BP 위젯 계층과 레이아웃은 변경하지 않는다.
+
+## 2026-10-23 — ArmorInfo 현재 / 전체 아머 텍스트
+- 대상은 WBP_ArmorInfo_VerWidget Designer의 ArmorInfo Common Text다. 기존 UTerArmorInfoViewModel.CurrentArmor / MaxArmor의 MVVM FieldNotify를 구독하여 현재 / 전체 아머를 표시한다. 게임플레이 객체 직접 참조나 매 프레임 수치 포맷은 추가하지 않는다.
+- 아머 이름과 같은 공통 복호화 텍스트 연출의 두 번째 행(Row 1)으로 등록한다. 최초 표시·기존 전체 재생에서 복호화하고, 완료 후 수치 변경은 바로 갱신하며 전체 연출을 다시 시작하지 않는다.
+- 글꼴·배치·색상은 WBP_ArmorInfo_VerWidget의 ArmorInfo에서 조정한다. 복호화 길이·문자·행 지연은 WBP_ArmorInfoLayout Class Defaults의 Text Reveal Duration / Text Scramble Characters / Text Row Start Interval 등 기존 텍스트 연출 속성을 사용한다. Hor에는 텍스트를 추가하지 않는다.
+
+## 2026-10-23 — 아머 즉시 합류 판정 완화
+- 아머 Ver 패널의 기존 회피 배치를 먼저 찾고, 실패했을 때만 완화 배치를 한 번 더 시도한다. 완화에서도 표시 공간을 확보할 수 없을 때 HP 아래 Hor 목록으로 합류한다. 최초 락온·선택 아머 펼치기 공통 경로다.
+- WBP_ArmorInfoLayout Class Defaults → Target Info → Armor → Placement:
+  Armor Placement Overlap Tolerance 기본48px: 몬스터·플레이어·다른 패널과의 작은 겹침 허용.
+  Armor Placement Edge Tolerance 기본64px: 화면 가장자리의 작은 이탈 허용. 이 단계에서는 일반 상하 제외 영역을 풀고 실제 화면 경계를 사용한다.
+- 두 허용치는 독립적이며 각 축의 패널 크기 25%를 상한으로 한다. 패널 전체가 화면 밖으로 빠지거나 장애물과 완전히 겹치는 배치는 허용하지 않는다. 둘 다0이면 기존 엄격한 판정이다.
+- 타겟 HP의 화면 상단 고정 기준·일반 배치 설정값·BP 계층은 변경하지 않는다. 여전히 투영할 수 없거나 전체 패널이 화면보다 크면 기존 즉시 합류를 사용한다.
+
+## 2026-10-23 — 아머 배치 코드 정리
+- 동작과 BP 설정값은 유지한다. 일반 배치 → 완화 배치 → 합류 판정을 bPlacementFound로 정리하고 불필요한 람다·중첩 조건·중복 fallback 대입을 제거했다.
+- 허용량 계산을 min(패널 각 축의25%, 설정px / 화면Scale)로 표현해 의미를 직접 드러낸다. 계산은 기존과 같이 일반 배치 실패 시에만 수행하며, 새 배열·캐시·Tick을 추가하지 않는다.
+- 기존 WBP_ArmorInfoLayout의 Target Info → Armor → Placement 속성과 즉시 합류/선택 복귀 사용법은 동일하다.

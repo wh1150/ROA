@@ -3,6 +3,7 @@
 #include "Combat/Component/TerCombatComponent.h"
 #include "Curves/CurveFloat.h"
 #include "Engine/TimerHandle.h"
+#include "Animation/AnimEnums.h"
 #include "TerPlayerCombatComponent.generated.h"
 
 class USoundBase;
@@ -30,6 +31,9 @@ public:
 	bool CanEnterGuard() const;
 	bool TryInterruptReactionForGuard();
 
+	void ApplyChargeHitFeedback(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution);
+	void StopChargePush();
+	
 #if !UE_BUILD_SHIPPING
 	/** Pawn-local debug mode: 0 normal, 1 Health protection, 2 ignore incoming combat hits. */
 	bool SetCheatMode(int32 Mode);
@@ -100,6 +104,8 @@ private:
 
 	bool bRegenerativeArmorBroken = false;
 	bool bDodgeSucceeded = false;
+	TEnumAsByte<ERootMotionMode::Type> PreviousChargePushRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
+	TWeakObjectPtr<UAnimInstance> ChargePushAnimInstance;
 	TWeakObjectPtr<USoundBase> LastHitSound;
 	FGuid DodgeInvulnerabilityHandle;
 	FGuid DodgeSlowMotionHandle;
@@ -109,4 +115,5 @@ private:
 	FTimerHandle ArmorRecoveryDelayTimerHandle;
 	FTimerHandle ArmorRecoveryTickTimerHandle;
 	FTimerHandle BrokenArmorRecoveryTimerHandle;
+	FTimerHandle ChargePushEndTimerHandle;
 };

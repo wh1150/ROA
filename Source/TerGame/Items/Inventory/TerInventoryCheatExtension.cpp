@@ -3,16 +3,44 @@
 #include "Items/Inventory/TerInventoryCheatExtension.h"
 
 #include "Engine/AssetManager.h"
+#include "AbilitySystem/TerGameplayAbility_EquipmentPassive.h"
 #include "GameFramework/PlayerController.h"
+#include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
 #include "Items/QuickBar/TerQuickBarComponent.h"
+#include "Items/Fragment/TerItemFragment_Rechargeable.h"
 #include "Items/TerItemActionDispatcher.h"
+#include "Items/TerItemTags.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
+#include "Items/TerItemRowData.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
 #include "Player/TerPlayerState.h"
 #include "TerLogChannels.h"
+#include "UI/Viewmodel/TerItemEntryViewModel.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerInventoryCheatExtension)
+
+#if !UE_BUILD_SHIPPING
+namespace TerInventoryCheatExtensionPrivate
+{
+	void LogText(const TCHAR* Label, const FText& Text)
+	{
+		if (Text.IsEmpty())
+		{
+			UE_LOG(LogTer, Log, TEXT("  %s: <비어 있음>"), Label);
+			return;
+		}
+		TArray<FString> Lines;
+		Text.ToString().ParseIntoArrayLines(Lines, false);
+		UE_LOG(LogTer, Log, TEXT("  %s: %s"), Label, Lines.IsEmpty() ? TEXT("<비어 있음>") : *Lines[0]);
+		for (int32 Index = 1; Index < Lines.Num(); ++Index)
+		{
+			UE_LOG(LogTer, Log, TEXT("    %s"), *Lines[Index]);
+		}
+	}
+}
+#endif
 
 void UTerInventoryCheatExtension::TerInventoryAdd(const FString& ItemPrimaryAssetId, const int32 Quantity)
 {
@@ -68,8 +96,20 @@ void UTerInventoryCheatExtension::TerInventoryUseIndex(const int32 InventoryInde
 		return;
 	}
 
-	const int32 TriggeredAbilityCount = TerItemActionDispatcher::SendUseEvent(PlayerState, PlayerController, ItemInstance);
+	const int32 TriggeredAbilityCount = TerItemActionDispatcher::SendActionEvent(PlayerState->GetAbilitySystemComponent(), TerItemTags::Action_Use, ItemInstance, PlayerController);
 	UE_LOG(LogTer, Log, TEXT("INVENTORY CHEAT: use index %d triggered %d ability(s)."), InventoryIndex, TriggeredAbilityCount);
+#endif
+}
+
+void UTerInventoryCheatExtension::TerInventoryUpgradeChargeIndex(const int32 InventoryIndex)
+{
+#if !UE_BUILD_SHIPPING
+	UTerInventoryManagerComponent* Inventory = GetInventoryManager();
+	UTerItemInstance* Item = Inventory ? Inventory->FindItemByIndex(InventoryIndex) : nullptr;
+	const UTerItemDefinition* Definition = Item ? Item->GetDefinition() : nullptr;
+	const UTerItemFragment_Rechargeable* Rechargeable = Definition ? Definition->FindFragment<UTerItemFragment_Rechargeable>() : nullptr;
+	const bool bUpgraded = Rechargeable && Rechargeable->Upgrade(Inventory, Item);
+	UE_LOG(LogTer, Log, TEXT("INVENTORY CHEAT: upgrade charge item at index %d: %s."), InventoryIndex, bUpgraded ? TEXT("success") : TEXT("rejected"));
 #endif
 }
 
@@ -136,6 +176,75 @@ void UTerInventoryCheatExtension::TerInventoryDump()
 #endif
 }
 
+void UTerInventoryCheatExtension::TerInventoryInfo(const FString& InventoryIndex)
+{
+#if !UE_BUILD_SHIPPING
+	TCHAR* End = nullptr;
+	const int64 ParsedIndex = FCString::Strtoi64(*InventoryIndex, &End, 10);
+	if (InventoryIndex.IsEmpty() || End == *InventoryIndex || *End != TEXT('\0') || ParsedIndex < 0 || ParsedIndex > MAX_int32)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Usage: TerInventoryInfo <InventoryIndex from TerInventoryDump>; expected a nonnegative integer."));
+		return;
+	}
+	UTerInventoryManagerComponent* Inventory = GetInventoryManager();
+	UTerItemInstance* Item = Inventory ? Inventory->FindItemByIndex(static_cast<int32>(ParsedIndex)) : nullptr;
+	const UTerItemDefinition* Definition = Item ? Item->GetDefinition() : nullptr;
+	if (!Definition)
+	{
+		UE_LOG(LogTer, Warning, TEXT("INVENTORY INFO: index %lld is unavailable. Run TerInventoryDump to find an existing index."), ParsedIndex);
+		return;
+	}
+	// Explicit debug inspection may load selected item passives for their descriptions.
+	// Retain them only until this snapshot has been printed; never grant/equip them.
+	TArray<TStrongObjectPtr<UClass>> PreviewClasses;
+	if (const auto* Effects = Definition->FindFragment<UTerItemFragment_EquipmentEffects>())
+	{
+		for (const auto& Ability : Effects->PassiveAbilities)
+		{
+			if (UClass* Class = Ability.LoadSynchronous())
+			{
+				PreviewClasses.Emplace(Class);
+			}
+			else
+			{
+				UE_LOG(LogTer, Warning, TEXT("INVENTORY INFO: passive '%s' could not be loaded; its description is unavailable."), *Ability.ToString());
+			}
+		}
+	}
+	UTerItemEntryViewModel* ViewModel = NewObject<UTerItemEntryViewModel>(this);
+	ViewModel->Initialize(GetPlayerController(), Item, nullptr, false);
+	const FTerItemCommonRow* Common = Definition->GetCommonData();
+	UE_LOG(LogTer, Log, TEXT("========== INVENTORY INFO [%lld] %s x%d =========="),
+		ParsedIndex, *GetPathNameSafe(Definition), Item->GetStackCount());
+	UE_LOG(LogTer, Log, TEXT("[기본 정보] Category=%s, Equipped=%s"),
+		*Definition->ItemCategory.ToString(), Item->IsEquipped() ? TEXT("true") : TEXT("false"));
+	UE_LOG(LogTer, Log, TEXT("  CommonDataRow: %s / %s"),
+		*GetPathNameSafe(Definition->CommonDataRow.DataTable), *Definition->CommonDataRow.RowName.ToString());
+	TerInventoryCheatExtensionPrivate::LogText(Common ? TEXT("표시 이름 (CommonDataRow.DisplayName)") : TEXT("표시 이름 (Definition.DisplayNameText)"), ViewModel->DisplayName);
+	TerInventoryCheatExtensionPrivate::LogText(Common ? TEXT("아이템 설명 (CommonDataRow.Description)") : TEXT("아이템 설명 (Definition.DescriptionText)"), ViewModel->Description);
+	if (Common) TerInventoryCheatExtensionPrivate::LogText(TEXT("도움말 (CommonDataRow.HelpText; InfoText에는 포함하지 않음)"), Common->HelpText);
+	UE_LOG(LogTer, Log, TEXT("[Definition 대체 텍스트 — %s]"),
+		Common ? TEXT("Common Row가 존재하므로 현재 미사용; 공통 필드가 비어 있어도 사용하지 않음") : TEXT("Common Row가 없어 현재 사용"));
+	TerInventoryCheatExtensionPrivate::LogText(TEXT("DisplayNameText"), Definition->DisplayNameText);
+	TerInventoryCheatExtensionPrivate::LogText(TEXT("DescriptionText"), Definition->DescriptionText);
+	UE_LOG(LogTer, Log, TEXT("[InfoText 시작 — ItemEntryViewModel.InfoText 실제 값]"));
+	if (ViewModel->InfoText.IsEmpty())
+	{
+		UE_LOG(LogTer, Log, TEXT("  <추가 정보 없음>"));
+	}
+	else
+	{
+		TArray<FString> Lines;
+		ViewModel->InfoText.ToString().ParseIntoArrayLines(Lines, false);
+		for (const FString& Line : Lines)
+		{
+			UE_LOG(LogTer, Log, TEXT("  %s"), *Line);
+		}
+	}
+	UE_LOG(LogTer, Log, TEXT("[InfoText 끝]"));
+#endif
+}
+
 UTerInventoryManagerComponent* UTerInventoryCheatExtension::GetInventoryManager() const
 {
 	const APlayerController* PlayerController = GetPlayerController();
@@ -150,10 +259,12 @@ UTerInventoryManagerComponent* UTerInventoryCheatExtension::GetInventoryManager(
 
 UTerItemDefinition* UTerInventoryCheatExtension::LoadItemDefinition(const FString& ItemPrimaryAssetId) const
 {
-	const FPrimaryAssetId AssetId = FPrimaryAssetId::FromString(ItemPrimaryAssetId);
+	const FPrimaryAssetId AssetId = ItemPrimaryAssetId.Contains(TEXT(":"))
+		? FPrimaryAssetId::FromString(ItemPrimaryAssetId)
+		: FPrimaryAssetId(UTerItemDefinition::StaticClass()->GetFName(), FName(*ItemPrimaryAssetId));
 	if (!AssetId.IsValid())
 	{
-		UE_LOG(LogTer, Warning, TEXT("INVENTORY CHEAT: invalid PrimaryAssetId '%s'. Expected TerItemDefinition:AssetName."), *ItemPrimaryAssetId);
+		UE_LOG(LogTer, Warning, TEXT("INVENTORY CHEAT: invalid item selector '%s'. Expected AssetName or Type:AssetName."), *ItemPrimaryAssetId);
 		return nullptr;
 	}
 

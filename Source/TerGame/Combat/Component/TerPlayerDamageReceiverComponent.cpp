@@ -242,7 +242,7 @@ void UTerPlayerDamageReceiverComponent::ApplyPerfectGuardCounter(
 	if (FTerGameplayEffectContext* MutableContext = FTerGameplayEffectContext::Extract(CounterEffectContext))
 	{
 		FTerCombatHitData CounterCombatHitData;
-		CounterCombatHitData.SetHitId(CombatHitData.GetHitId());
+		CounterCombatHitData.SetHitId(TerCombatGameplayTags::Attack_PerfectGuardCounter.GetTag().GetTagName());
 		CounterCombatHitData.SetAttackDirection(-CombatHitData.GetAttackDirection());
 		CounterCombatHitData.SetCanBeGuarded(false);
 		CounterCombatHitData.SetReactionStage(PerfectGuardReactionStage);

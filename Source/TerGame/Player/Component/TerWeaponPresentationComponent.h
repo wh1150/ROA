@@ -37,7 +37,7 @@ struct FTerWeaponSmearNotifyRequest
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
 	FTerWeaponPresentationStateChanged,
-	ETerEquipmentSlot,
+	FTerEquipmentSlot,
 	EquipmentSlot,
 	ETerWeaponPresentationState,
 	PresentationState);
@@ -119,7 +119,7 @@ public:
 	/** TransitionEffects are templates played when the weapon moves between Stowed and Action; ghost units need a presentation actor. */
 	UFUNCTION(BlueprintCallable, Category="Ter|WeaponPresentation", meta=(AutoCreateRefTerm="TransitionEffects"))
 	bool SetEquipmentVisual(
-		ETerEquipmentSlot EquipmentSlot,
+		FTerEquipmentSlot EquipmentSlot,
 		TSubclassOf<ATerPresentationActor> PresentationActorClass,
 		FName StowedTargetSocketName,
 		const FTransform& StowedTargetTransform,
@@ -131,7 +131,7 @@ public:
 	/** Without a presentation actor there is no ghost, so only effect units on the real weapon play. */
 	UFUNCTION(BlueprintCallable, Category="Ter|WeaponPresentation", meta=(AutoCreateRefTerm="TransitionEffects"))
 	bool SetEquipmentSkeletalVisual(
-		ETerEquipmentSlot EquipmentSlot,
+		FTerEquipmentSlot EquipmentSlot,
 		USkeletalMesh* PresentationMesh,
 		FName StowedTargetSocketName,
 		const FTransform& StowedTargetTransform,
@@ -141,26 +141,26 @@ public:
 		const TArray<UTerPresentationTransitionEffect*>& TransitionEffects);
 
 	UFUNCTION(BlueprintCallable, Category="Ter|WeaponPresentation")
-	bool ClearEquipmentVisual(ETerEquipmentSlot EquipmentSlot);
+	bool ClearEquipmentVisual(FTerEquipmentSlot EquipmentSlot);
 
 	/** Only one weapon may be in Action state. Transitioning one stows the previous Action weapon. */
 	UFUNCTION(BlueprintCallable, Category="Ter|WeaponPresentation")
-	bool SetWeaponPresentationState(ETerEquipmentSlot EquipmentSlot, ETerWeaponPresentationState PresentationState,
+	bool SetWeaponPresentationState(FTerEquipmentSlot EquipmentSlot, ETerWeaponPresentationState PresentationState,
 		const UTerAttackMotionData* AttackMotion = nullptr, FName ActionSocketOverride = NAME_None);
 
 	/** Explicit action data; stows any other Action weapon. Use an empty ActionTag for non-attack actions. */
 	bool SetWeaponPresentationStateWithAction(
-		ETerEquipmentSlot EquipmentSlot,
+		FTerEquipmentSlot EquipmentSlot,
 		ETerWeaponPresentationState PresentationState,
 		FName MotionActionSocketName,
 		const FTransform& MotionActionRelativeTransform,
 		const FGameplayTag& ActionTag);
 
 	UFUNCTION(BlueprintPure, Category="Ter|WeaponPresentation")
-	UMeshComponent* GetPresentedMesh(ETerEquipmentSlot EquipmentSlot) const;
+	UMeshComponent* GetPresentedMesh(FTerEquipmentSlot EquipmentSlot) const;
 
 	UFUNCTION(BlueprintPure, Category="Ter|WeaponPresentation")
-	ATerPresentationActor* GetPresentedActor(ETerEquipmentSlot EquipmentSlot) const;
+	ATerPresentationActor* GetPresentedActor(FTerEquipmentSlot EquipmentSlot) const;
 
 	/** Returns true when the action weapon handles the smear. Null EffectPreset uses the weapon's AttackSmearEffectPreset. */
 	bool StartNotifySmear(USkeletalMeshComponent* MeshComponent, const FAnimNotifyEventReference& EventReference,
@@ -183,9 +183,9 @@ public:
 	TObjectPtr<UTerTransformTransitionStrategy> TransitionStrategy;
 
 	UFUNCTION(BlueprintNativeEvent, Category="Ter|WeaponPresentation", meta=(DisplayName="On Weapon Presentation State Changed"))
-	void ReceiveWeaponPresentationStateChanged(ETerEquipmentSlot EquipmentSlot, ETerWeaponPresentationState PresentationState);
+	void ReceiveWeaponPresentationStateChanged(FTerEquipmentSlot EquipmentSlot, ETerWeaponPresentationState PresentationState);
 	virtual void ReceiveWeaponPresentationStateChanged_Implementation(
-		ETerEquipmentSlot EquipmentSlot,
+		FTerEquipmentSlot EquipmentSlot,
 		ETerWeaponPresentationState PresentationState);
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
@@ -197,7 +197,7 @@ private:
 	void HandleWeaponStowMessage(FGameplayTag Channel, const FTerPlayerWeaponStowMessage& Message);
 
 	bool InitializePresentedMesh(
-		ETerEquipmentSlot EquipmentSlot,
+		FTerEquipmentSlot EquipmentSlot,
 		UMeshComponent* MeshComponent,
 		FName StowedTargetSocketName,
 		const FTransform& StowedTargetTransform,
@@ -212,7 +212,7 @@ private:
 		bool bSnapToTarget = false,
 		const FGameplayTag& ActionTag = FGameplayTag());
 	void SyncAttackTraceWeaponMesh() const;
-	void RemovePresentedMesh(ETerEquipmentSlot EquipmentSlot);
+	void RemovePresentedMesh(FTerEquipmentSlot EquipmentSlot);
 
 	/**
 	 * Starts the weapon's effect units for a change of place. A ghost appears at GhostTransform, attached to GhostAnchor
@@ -240,9 +240,9 @@ private:
 	 * it left, so the draw becomes a hand socket change. Returns true when it did.
 	 */
 	bool TakeBackRecentStow(FTerPresentedMeshEntry& Entry);
-	void TickTransitionEffects(ETerEquipmentSlot EquipmentSlot, float DeltaTime);
+	void TickTransitionEffects(FTerEquipmentSlot EquipmentSlot, float DeltaTime);
 	/** The Stowed weapon caught up with a jump: replays the transition effects from where it was. */
-	void HandleFollowTeleported(const FTransform& FromTransform, const FTransform& ToTransform, ETerEquipmentSlot EquipmentSlot);
+	void HandleFollowTeleported(const FTransform& FromTransform, const FTransform& ToTransform, FTerEquipmentSlot EquipmentSlot);
 	/**
 	 * Follow and Floating run while the weapon is Stowed or a ghost still hangs on the Stowed anchor. Avoidance runs only
 	 * while the Stowed weapon actually sits on the anchor, not while a unit still carries it there.
@@ -251,11 +251,11 @@ private:
 	void UpdateTransitionEffectTick();
 
 	UPROPERTY(Transient)
-	TMap<ETerEquipmentSlot, FTerPresentedMeshEntry> PresentedMeshes;
+	TMap<FTerEquipmentSlot, FTerPresentedMeshEntry> PresentedMeshes;
 
 	TArray<FTerWeaponSmearNotifyRequest> SmearNotifyRequests;
 
-	ETerEquipmentSlot ActionEquipmentSlot = ETerEquipmentSlot::None;
+	FTerEquipmentSlot ActionEquipmentSlot = FTerEquipmentSlot();
 	FGameplayMessageListenerHandle WeaponStowListener;
 
 	/** A draw this soon after a stow keeps the weapon in the hand. */

@@ -336,7 +336,7 @@ UAnimMontage* UTerCombatComponent::ResolveReactionMontage(const FTerCombatReacti
 	return OverrideMontage ? OverrideMontage->Get() : Montages ? Montages->Resolve(GetOwner(), AttackDirection) : nullptr;
 }
 
-bool UTerCombatComponent::BeginReaction(const FTerCombatReactionResult& InResult, const FVector& AttackDirection, const FTerCombatReactionMontages* OneShotMontages)
+bool UTerCombatComponent::BeginReaction(const FTerCombatReactionResult& InResult, const FVector& AttackDirection, const FTerCombatReactionMontages* OneShotMontages, bool bRestartSameReaction)
 {
 	const ETerCombatReaction Reaction = InResult.Reaction;
 	const FTerCombatReactionResult Result(Reaction, TerCombatReactionStages::NormalizeAttackStage(InResult.ReactionStage));
@@ -351,8 +351,8 @@ bool UTerCombatComponent::BeginReaction(const FTerCombatReactionResult& InResult
 	const TerCombatComponentPrivate::FReactionRules ActiveRules = TerCombatComponentPrivate::GetReactionRules(
 		IsHarmlessStaggerActive() ? FTerCombatReactionResult(ETerCombatReaction::GuardHit) : ActiveReactionResult);
 	const int32 Comparison = TerCombatComponentPrivate::CompareReactionRules(IncomingRules, ActiveRules);
-	if (ActiveReactionResult.Reaction != ETerCombatReaction::None && Comparison <= 0
-		&& !(Comparison == 0 && IncomingRules.bAllowRestart && Result == ActiveReactionResult))
+	const bool bCanRestart = Comparison == 0 && (IncomingRules.bAllowRestart || bRestartSameReaction) && Result == ActiveReactionResult;
+	if (ActiveReactionResult.Reaction != ETerCombatReaction::None && Comparison <= 0 && !bCanRestart)
 	{
 		return false;
 	}
@@ -372,7 +372,8 @@ bool UTerCombatComponent::BeginReaction(const FTerCombatReactionResult& InResult
 	AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Reacting, 1);
 	AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Staggered, IsStaggered() ? 1 : 0);
 	const uint64 BeforeCancelSerial = ReactionAnimationSerial;
-	AbilitySystem->CancelAbilities();
+	const FGameplayTagContainer PreservedAbilities(TerCombatGameplayTags::Ability_EquipmentPassive);
+	AbilitySystem->CancelAbilities(nullptr, &PreservedAbilities);
 	if (bDead || ActiveReactionResult != Result || ReactionAnimationSerial != BeforeCancelSerial
 		|| AbilitySystemComponent.Get() != AbilitySystem)
 	{

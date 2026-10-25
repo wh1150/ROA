@@ -2,6 +2,8 @@
 
 #include "Items/Fragment/TerItemFragment_Pickup.h"
 
+#include "Items/TerItemTags.h"
+
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
 #endif
@@ -40,3 +42,9 @@ EDataValidationResult UTerItemFragment_Pickup::ValidateFragment(
 #endif
 
 #undef LOCTEXT_NAMESPACE
+
+void UTerItemFragment_Pickup::GetProvidedActions(FGameplayTagContainer& OutActions) const
+{
+	Super::GetProvidedActions(OutActions);
+	OutActions.AddTag(TerItemTags::Action_UI_Drop);
+}

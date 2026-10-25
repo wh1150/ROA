@@ -8,6 +8,8 @@
 #include "GameplayEffectTypes.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
+#include "Items/Fragment/TerItemFragment_Equippable.h"
+#include "Items/Fragment/TerItemFragment_Rechargeable.h"
 #include "Items/QuickBar/TerQuickBarComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
@@ -45,6 +47,8 @@ void ATerPlayerState::PostInitializeComponents()
 	AbilitySystemComponent->InitAbilityActorInfo(this, GetPawn());
 	if (HasAuthority() && AttributeDefaults)
 	{
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetMaxPowerAttribute(),
+			FMath::Max(0.0f, AttributeDefaults->MaxPower));
 		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetMaxHealthAttribute(),
 			FMath::Max(1.0f, AttributeDefaults->MaxHealth));
 		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetMaxPoiseAttribute(),
@@ -55,6 +59,18 @@ void ATerPlayerState::PostInitializeComponents()
 			FMath::Max(0.0f, AttributeDefaults->AttackPower));
 		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetImpactPowerAttribute(),
 			FMath::Max(0.0f, AttributeDefaults->ImpactPower));
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetDashMaxChargesBonusAttribute(),
+			AttributeDefaults->DashMaxChargesBonus);
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetDashDistanceMultiplierAttribute(),
+			AttributeDefaults->DashDistanceMultiplier);
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetPerfectGuardDurationBonusAttribute(),
+			AttributeDefaults->PerfectGuardDurationBonus);
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetNormalTargetDamageBonusAttribute(),
+			AttributeDefaults->NormalTargetDamageBonus);
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetEliteTargetDamageBonusAttribute(),
+			AttributeDefaults->EliteTargetDamageBonus);
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetBossTargetDamageBonusAttribute(),
+			AttributeDefaults->BossTargetDamageBonus);
 
 		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetHealthAttribute(), PlayerAttributes->GetMaxHealth());
 		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetPoiseAttribute(), PlayerAttributes->GetMaxPoise());
@@ -68,14 +84,24 @@ void ATerPlayerState::PostInitializeComponents()
 	{
 		const auto GrantAndEquipDefault = [this](const UTerItemDefinition* ItemDefinition)
 		{
-			if (!ItemDefinition || InventoryManagerComponent->AddItemDefinition(ItemDefinition, 1) != 1)
+			if (!ItemDefinition)
+			{
+				return;
+			}
+			const UTerItemFragment_Equippable* Equippable = ItemDefinition->FindFragment<UTerItemFragment_Equippable>();
+			if (!Equippable || !FTerEquipmentSlot::IsValidSlotType(Equippable->SlotType))
+			{
+				UE_LOG(LogTer, Warning, TEXT("Cannot equip default item '%s': a valid Equippable SlotType is required."), *GetNameSafe(ItemDefinition));
+				return;
+			}
+			if (InventoryManagerComponent->AddItemDefinition(ItemDefinition, 1) != 1)
 			{
 				return;
 			}
 			const TArray<UTerItemInstance*> Items = InventoryManagerComponent->GetItemsByDefinition(ItemDefinition);
 			if (!Items.IsEmpty())
 			{
-				EquipmentManagerComponent->EquipItem(Items.Last());
+				EquipmentManagerComponent->EquipItem(Items.Last(), FTerEquipmentSlot(Equippable->SlotType, 0));
 			}
 		};
 		GrantAndEquipDefault(DefaultWeaponItemDefinition);
@@ -86,6 +112,29 @@ void ATerPlayerState::PostInitializeComponents()
 void ATerPlayerState::BeginPlay()
 {
 	Super::BeginPlay();
+	// QuickBar initializes its slots during component BeginPlay, before this default assignment.
+	if (HasAuthority() && InventoryManagerComponent && QuickBarComponent && DefaultRechargeableItemDefinition)
+	{
+		if (!DefaultRechargeableItemDefinition->FindFragment<UTerItemFragment_Rechargeable>())
+		{
+			UE_LOG(LogTer, Warning, TEXT("Cannot grant default rechargeable item '%s': a Rechargeable Fragment is required."),
+				*GetNameSafe(DefaultRechargeableItemDefinition));
+		}
+		else if (InventoryManagerComponent->AddItemDefinition(DefaultRechargeableItemDefinition, 1) != 1)
+		{
+			UE_LOG(LogTer, Warning, TEXT("Cannot grant default rechargeable item '%s' to Inventory."),
+				*GetNameSafe(DefaultRechargeableItemDefinition));
+		}
+		else
+		{
+			const TArray<UTerItemInstance*> Items = InventoryManagerComponent->GetItemsByDefinition(DefaultRechargeableItemDefinition);
+			if (Items.IsEmpty() || !QuickBarComponent->AssignItemToSlot(0, Items.Last()))
+			{
+				UE_LOG(LogTer, Warning, TEXT("Cannot assign default rechargeable item '%s' to QuickBar slot 1; the granted item remains in Inventory."),
+					*GetNameSafe(DefaultRechargeableItemDefinition));
+			}
+		}
+	}
     StartHealthMessages();
 	UpdateSaveSectionBundleReady();
 	if (HasAuthority() && !bSaveSectionBundleReady)
@@ -126,13 +175,13 @@ void ATerPlayerState::UpdateSaveSectionBundleReady()
 }
 
 void ATerPlayerState::SetAttackPresetForSlot(
-	const ETerEquipmentSlot EquipmentSlot,
+	const FTerEquipmentSlot EquipmentSlot,
 	const UTerAttackMotionPreset* Preset)
 {
 	Spec.SetAttackPresetForSlot(EquipmentSlot, Preset, this);
 }
 
-void ATerPlayerState::ClearAttackPresetForSlot(const ETerEquipmentSlot EquipmentSlot)
+void ATerPlayerState::ClearAttackPresetForSlot(const FTerEquipmentSlot EquipmentSlot)
 {
 	Spec.ClearAttackPresetForSlot(EquipmentSlot, this);
 }

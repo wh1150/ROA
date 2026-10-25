@@ -1,7 +1,10 @@
 #include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/Event/TerPlayerEventLibrary.h"
+#include "Player/Event/TerPlayerEventTags.h"
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Components/CapsuleComponent.h"
@@ -194,6 +197,11 @@ FVector UTerCharacterMovementComponent::GetWorldMovementInput() const
 
 void UTerCharacterMovementComponent::SetSprintRequested(bool bRequested)
 {
+	if (bRequested)
+	{
+		const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
+		bRequested = !AbilitySystem || !AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_UseItem);
+	}
 	LocomotionInputState.bWantsToSprint = bRequested;
 	if (bRequested)
 	{
@@ -221,9 +229,14 @@ bool UTerCharacterMovementComponent::StartDash(const FVector& Direction, float S
 	const FVector LocalDirection = FacingRotation.UnrotateVector(DashDirection);
 	DashLocalDirection = FVector2D(LocalDirection.X, LocalDirection.Y);
 	DashAnimationIndex = UTerUtilLibrary::RandomIndexExcluding(GetLocomotionData()->DashAnimationCount, DashAnimationIndex);
-	DashBaseSpeed = Speed;
+	// Snapshot only at dash start: changing gear cannot stretch the active dash or its invulnerability window.
+	const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
+	const float DistanceMultiplier = AbilitySystem && AbilitySystem->HasAttributeSetForAttribute(
+		UTerPlayerAttributeSet::GetDashDistanceMultiplierAttribute())
+		? AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetDashDistanceMultiplierAttribute()) : 1.0f;
+	DashBaseSpeed = Speed * DistanceMultiplier;
 	DashSpeedCurve = SpeedCurve;
-	DashSpeed = Speed * (SpeedCurve ? SpeedCurve->GetFloatValue(0.0f) : 1.0f);
+	DashSpeed = DashBaseSpeed * (SpeedCurve ? SpeedCurve->GetFloatValue(0.0f) : 1.0f);
 	DashDuration = Duration;
 	DashTimeRemaining = Duration;
 	DashElapsedTime = 0.0f;
@@ -239,6 +252,10 @@ bool UTerCharacterMovementComponent::StartDash(const FVector& Direction, float S
 	}
 	SetSprintRequested(false);
 	CharacterOwner->ConsumeMovementInputVector();
+	FGameplayEventData Event;
+	Event.Instigator = CharacterOwner;
+	Event.EventMagnitude = GetDashCharges();
+	UTerPlayerEventLibrary::SendPlayerGameplayEvent(CharacterOwner, TerPlayerEventTags::Dash_Started, Event);
 	return true;
 }
 
@@ -262,7 +279,13 @@ void UTerCharacterMovementComponent::EndDash(bool bRequestSprint)
 int32 UTerCharacterMovementComponent::GetDashCharges() const
 {
 	const UTerCharacterMovementProfile* Data = GetLocomotionData();
-	return FMath::Max(0, Data->DashMaxCharges - (Data->DashRechargeTime > 0.0f ? UsedDashCharges : 0));
+	const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
+	const float Bonus = AbilitySystem && AbilitySystem->HasAttributeSetForAttribute(
+		UTerPlayerAttributeSet::GetDashMaxChargesBonusAttribute())
+		? AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetDashMaxChargesBonusAttribute()) : 0.0f;
+	// Keep spent charges and the running recharge timer, including when the new maximum is below spent charges.
+	const int64 Maximum = FMath::Clamp<int64>(static_cast<int64>(Data->DashMaxCharges) + FMath::FloorToInt(Bonus), 0, MAX_int32);
+	return static_cast<int32>(FMath::Max<int64>(0, Maximum - (Data->DashRechargeTime > 0.0f ? UsedDashCharges : 0)));
 }
 
 void UTerCharacterMovementComponent::UpdateDashCharges(float DeltaTime)

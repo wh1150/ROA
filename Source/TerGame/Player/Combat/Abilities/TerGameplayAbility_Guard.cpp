@@ -2,6 +2,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
+#include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Character/TerCharacter.h"
@@ -48,7 +49,7 @@ bool UTerGameplayAbility_Guard::CanActivateAbility(const FGameplayAbilitySpecHan
 	const UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
 	const UTerComboComponent* Combo = Character ? Character->GetComboComponent() : nullptr;
 	const UTerPlayerCombatComponent* Combat = Character ? Character->GetPlayerCombatComponent() : nullptr;
-	ETerEquipmentSlot EquipmentSlot = ETerEquipmentSlot::None;
+	FTerEquipmentSlot EquipmentSlot = FTerEquipmentSlot();
 	return Movement && Movement->IsMovingOnGround() && !Movement->IsDashing() && Combo && Combo->CanDash() &&
 		Combat && Combat->CanEnterGuard() && ResolveGuardMotion(ActorInfo, EquipmentSlot);
 }
@@ -61,7 +62,7 @@ void UTerGameplayAbility_Guard::ActivateAbility(const FGameplayAbilitySpecHandle
 	UTerComboComponent* Combo = Character ? Character->GetComboComponent() : nullptr;
 	UTerPlayerCombatComponent* Combat = Character ? Character->GetPlayerCombatComponent() : nullptr;
 	UAnimInstance* AnimInstance = ActorInfo->GetAnimInstance();
-	ETerEquipmentSlot EquipmentSlot = ETerEquipmentSlot::None;
+	FTerEquipmentSlot EquipmentSlot = FTerEquipmentSlot();
 	const UTerGuardMotionData* GuardMotion = ResolveGuardMotion(ActorInfo, EquipmentSlot);
 	if (!Combo || !Combat || !AnimInstance || !GuardMotion || !CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
@@ -136,7 +137,7 @@ void UTerGameplayAbility_Guard::EndAbility(const FGameplayAbilitySpecHandle Hand
 	AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
 	if (UTerWeaponPresentationComponent* Presentation = Avatar
 		? Avatar->FindComponentByClass<UTerWeaponPresentationComponent>()
-		: nullptr; Presentation && ActiveEquipmentSlot != ETerEquipmentSlot::None)
+		: nullptr; Presentation && ActiveEquipmentSlot.IsValid())
 	{
 		// Guard break cancels this ability before OnReactionRequested is broadcast.
 		// Spawn at the guarding weapon before it transitions back to its stowed socket.
@@ -156,7 +157,7 @@ void UTerGameplayAbility_Guard::EndAbility(const FGameplayAbilitySpecHandle Hand
 	GuardAnimInstance.Reset();
 	PreparedPerfectGuardMontage.Reset();
 	ActiveGuardMotion = nullptr;
-	ActiveEquipmentSlot = ETerEquipmentSlot::None;
+	ActiveEquipmentSlot = FTerEquipmentSlot();
 	bReleasing = false;
 	bReleasePending = false;
 	bRecentPerfectGuard = false;
@@ -204,9 +205,9 @@ void UTerGameplayAbility_Guard::InputReleased(const FGameplayAbilitySpecHandle H
 
 const UTerGuardMotionData* UTerGameplayAbility_Guard::ResolveGuardMotion(
 	const FGameplayAbilityActorInfo* ActorInfo,
-	ETerEquipmentSlot& OutEquipmentSlot)
+	FTerEquipmentSlot& OutEquipmentSlot)
 {
-	OutEquipmentSlot = ETerEquipmentSlot::None;
+	OutEquipmentSlot = FTerEquipmentSlot();
 	const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(ActorInfo ? ActorInfo->OwnerActor.Get() : nullptr);
 	const UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr;
 	if (!Equipment)
@@ -214,14 +215,14 @@ const UTerGuardMotionData* UTerGameplayAbility_Guard::ResolveGuardMotion(
 		return nullptr;
 	}
 
-	const UTerItemDefinition* ItemDefinition = Equipment->GetItemDefinition(ETerEquipmentSlot::Katana);
+	const UTerItemDefinition* ItemDefinition = Equipment->GetItemDefinition(TerEquipmentSlots::Katana);
 	const UTerItemFragment_AnimationData* AnimationData = ItemDefinition
 		? ItemDefinition->FindFragment<UTerItemFragment_AnimationData>()
 		: nullptr;
 	const UTerGuardMotionData* GuardMotion = AnimationData ? AnimationData->GuardMotionData.Get() : nullptr;
 	if (GuardMotion && GuardMotion->StartMontage && GuardMotion->EndMontage)
 	{
-		OutEquipmentSlot = ETerEquipmentSlot::Katana;
+		OutEquipmentSlot = TerEquipmentSlots::Katana;
 		return GuardMotion;
 	}
 	return nullptr;
@@ -337,7 +338,10 @@ void UTerGameplayAbility_Guard::OpenPerfectGuardWindow()
 		return;
 	}
 
-	const double RemainingTime = ActiveGuardMotion->PerfectGuardDuration
+	const float DurationBonus = AbilitySystem->HasAttributeSetForAttribute(
+		UTerPlayerAttributeSet::GetPerfectGuardDurationBonusAttribute())
+		? AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetPerfectGuardDurationBonusAttribute()) : 0.0f;
+	const double RemainingTime = FMath::Max(0.0f, ActiveGuardMotion->PerfectGuardDuration + DurationBonus)
 		- (World->GetTimeSeconds() - AbilitySystem->GetLastGuardInputTime());
 	if (RemainingTime <= 0.0)
 	{

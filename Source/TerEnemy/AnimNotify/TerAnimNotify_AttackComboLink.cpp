@@ -9,5 +9,4 @@ void UTerAnimNotify_AttackComboLink::Notify(USkeletalMeshComponent* MeshComp, UA
 	
 	ATerWalkerCharacter* Owner = Cast<ATerWalkerCharacter>(MeshComp->GetOwner());
 	if (IsValid(Owner) && !Owner->bPlayerDead) Owner->HandleAttackComboLink();
-	else UE_LOG(LogTemp, Error, TEXT("TSET"));
 }

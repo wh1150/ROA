@@ -41,6 +41,7 @@
 #include "LoadingScreenManager.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UI/TerUITagList.h"
+#include "UObject/ConstructorHelpers.h"
 
 ATerPlayerController::ATerPlayerController(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -211,14 +212,6 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 				ClosePauseMenu();
 				return true;
 			}
-		}
-		if (Params.Key == EKeys::T && !bShowMouseCursor && IsValid(ActiveSuget) && GetPawn())
-		{
-			if (IsAimingSugetPing() || bSugetCommandWheelOpen) EndSugetPingAim();
-			else BeginSugetPingAim();
-			ConsumedPingKeys.Add(Params.Key);
-			LastPlayerInputAt = GetWorld()->GetTimeSeconds();
-			return true;
 		}
 		if ((IsAimingSugetPing() || bSugetCommandWheelOpen) && (Params.Key == EKeys::LeftMouseButton || Params.Key == EKeys::RightMouseButton))
 		{

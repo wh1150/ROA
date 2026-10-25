@@ -58,9 +58,17 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="Boss|Hit Feedback", meta=(DisplayName="Hit Reference Damage", ClampMin="0.01"))
 	float HitReferenceDamage = 15.0f;
 
-	// 기준 피해량에서 추가할 속도 변화량(cm/s). 실제 HP 피해량에 비례한다.
+	// 기준 피해량에서 추가할 속도 변화량(cm/s). 추가 접촉은 최초 타격의 방어구 적용 전 피해량을 쓴다.
 	UPROPERTY(EditDefaultsOnly, Category="Boss|Hit Feedback", meta=(DisplayName="Hit Velocity Change At Reference Damage", ClampMin="0.0", Units="cm/s"))
 	float HitVelocityChangeAtReferenceDamage = 120.0f;
+
+	// 팔다리 블렌드에 곱할 몸통 반응 비율.
+	UPROPERTY(EditDefaultsOnly, Category="Boss|Hit Feedback", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float TorsoHitBlendScale = 0.5f;
+
+	// 팔다리 충격 세기에 곱할 몸통 반응 비율.
+	UPROPERTY(EditDefaultsOnly, Category="Boss|Hit Feedback", meta=(ClampMin="0.0"))
+	float TorsoHitVelocityScale = 0.35f;
 
 private:
 	UFUNCTION()
@@ -93,4 +101,5 @@ private:
 	float ArmGlowStartAlpha = 0.0f;
 	float ArmGlowAlpha = 0.0f;
 	float LimbHitRemaining[4] = {};
+	float TorsoHitRemaining = 0.0f;
 };

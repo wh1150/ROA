@@ -15,6 +15,8 @@
 #include "Player/TerPlayerUIMessages.h"
 #include "TimerManager.h"
 #include "UI/Viewmodel/TerCombatHUDViewModel.h"
+#include "UI/TargetInfo/TerTargetInfoMessages.h"
+#include "UI/TargetInfo/TerTargetInfoTags.h"
 #include "UObject/StrongObjectPtr.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerCombatHUDViewModelTest,
@@ -119,7 +121,41 @@ bool FTerCombatHUDViewModelTest::RunTest(const FString& Parameters)
     Router.BroadcastMessage(TerPlayerTags::Message_Player_AttackStarted, Message);
     AdvanceFade(0.2f);
     TestTrue(TEXT("Attack after hiding reveals again"), Model->HUDOpacity == 1.0f);
+    FTerLockOnTargetChangedMessage LockOn;
+    LockOn.PlayerController = World->SpawnActor<APlayerController>();
+    LockOn.TargetActor = OtherPawn;
+    Router.BroadcastMessage(TerTargetInfoTags::Message_LockOn_TargetChanged, LockOn);
+    TestFalse(TEXT("Other player's lock-on is ignored"), Model->bLockOnActive);
+    LockOn.PlayerController = Controller;
+    Router.BroadcastMessage(TerTargetInfoTags::Message_LockOn_TargetChanged, LockOn);
+    TestTrue(TEXT("Owner lock-on holds HUD visible"), Model->bLockOnActive);
+    TestFalse(TEXT("Lock-on clears inactivity timer"), World->GetTimerManager().IsTimerActive(Model->HideTimer));
+    AdvanceTime(30.0f);
+    AdvanceFade(0.2f);
+    TestEqual(TEXT("HUD stays visible beyond hide delay while locked"), Model->HUDOpacity, 1.0f);
+    Health.HP = 90.0f;
+    Router.BroadcastMessage(TerPlayerTags::UI_Health_Changed, Health);
+    Router.BroadcastMessage(TerPlayerTags::Message_Player_AttackStarted, Message);
+    TestFalse(TEXT("HP and attack do not start hide timer while locked"),
+        World->GetTimerManager().IsTimerActive(Model->HideTimer));
+    LockOn.TargetActor = Pawn;
+    Router.BroadcastMessage(TerTargetInfoTags::Message_LockOn_TargetChanged, LockOn);
+    TestTrue(TEXT("Target switch keeps lock-on hold"), Model->bLockOnActive);
+    LockOn.TargetActor = nullptr;
+    Router.BroadcastMessage(TerTargetInfoTags::Message_LockOn_TargetChanged, LockOn);
+    AdvanceTime(0.0f);
+    AdvanceTime(4.9f);
+    TestEqual(TEXT("Unlock keeps HUD during inactivity delay"), Model->TargetOpacity, 1.0f);
+    AdvanceTime(0.2f);
+    AdvanceFade(0.1f);
+    TestTrue(TEXT("Unlock resumes normal fade-out"), FMath::IsNearlyEqual(Model->HUDOpacity, 0.5f));
+    LockOn.TargetActor = OtherPawn;
+    Router.BroadcastMessage(TerTargetInfoTags::Message_LockOn_TargetChanged, LockOn);
+    AdvanceFade(0.1f);
+    TestEqual(TEXT("Lock-on reverses an active fade-out"), Model->HUDOpacity, 1.0f);
     Model->StopListening();
+    Router.BroadcastMessage(TerTargetInfoTags::Message_LockOn_TargetChanged, LockOn);
+    TestFalse(TEXT("Stopped model ignores lock-on"), Model->bLockOnActive);
     Health.HP = 20.0f;
     Router.BroadcastMessage(TerPlayerTags::UI_Health_Changed, Health);
     TestEqual(TEXT("Stopped model ignores HP changes"), Model->TargetOpacity, 0.0f);

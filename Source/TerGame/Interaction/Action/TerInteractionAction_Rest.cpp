@@ -3,6 +3,11 @@
 #include "Character/TerCharacter.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Items/Fragment/TerItemFragment_Rechargeable.h"
+#include "Items/TerItemDefinition.h"
+#include "Items/TerItemInstance.h"
+#include "Player/Component/TerInventoryManagerComponent.h"
+#include "Player/TerPlayerState.h"
 #include "Save/TerSaveGameSubsystem.h"
 #include "TerLogChannels.h"
 
@@ -34,6 +39,26 @@ void UTerRestEffect_AutoSave::Apply_Implementation(ATerCharacter* Interactor, AA
 	{
 		UE_LOG(LogTer, Warning, TEXT("Rest interaction '%s' AutoSave request was rejected; see the save failure message for details."),
 			*GetNameSafe(Target));
+	}
+}
+
+void UTerRestEffect_RefillItemCharges::Apply_Implementation(ATerCharacter* Interactor, AActor* Target)
+{
+	ATerPlayerState* PlayerState = IsValid(Interactor) ? Interactor->GetPlayerState<ATerPlayerState>() : nullptr;
+	UTerInventoryManagerComponent* Inventory = PlayerState ? PlayerState->GetInventoryManagerComponent() : nullptr;
+	if (!Inventory || !PlayerState->HasAuthority())
+	{
+		return;
+	}
+	for (const FTerInventoryEntry& Entry : Inventory->GetInventoryEntries())
+	{
+		UTerItemInstance* Item = Entry.GetItemInstance();
+		const UTerItemDefinition* Definition = Item ? Item->GetDefinition() : nullptr;
+		const UTerItemFragment_Rechargeable* Rechargeable = Definition ? Definition->FindFragment<UTerItemFragment_Rechargeable>() : nullptr;
+		if (Rechargeable && !Rechargeable->RefillCharges(Inventory, Item))
+		{
+			UE_LOG(LogTer, Warning, TEXT("Rest could not refill item '%s': check its charge declaration and stage table/rows; stage lookup failures are logged above."), *GetNameSafe(Definition));
+		}
 	}
 }
 

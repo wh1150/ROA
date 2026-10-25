@@ -1,9 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Items/Equipment/TerEquipmentInstance.h"
+#include "Items/Equipment/TerEquipmentEffectRuntime.h"
 
-#include "Items/Equipment/TerEquipmentDefinition.h"
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemBlueprintLibrary.h"
+#include "Engine/World.h"
+#include "AbilitySystem/TerGameplayAbility_EquipmentPassive.h"
+#include "GameplayEffect.h"
+#include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
+#include "Items/TerItemInstance.h"
 #include "Items/TerItemDefinition.h"
+#include "Items/TerItemRowData.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "System/TerAssetManager.h"
 #include "TransformMotion/TerPresentationActor.h"
@@ -48,8 +56,7 @@ bool UTerEquipmentInstance::TryResolveLoadedEquippedAssets(
 
 UTerEquipmentInstance* UTerEquipmentInstance::Create(
 	UTerEquipmentManagerComponent* Outer,
-	const UTerEquipmentDefinition* InEquipmentDefinition,
-	const ETerEquipmentSlot InEquipmentSlot,
+	const FTerEquipmentSlot InEquipmentSlot,
 	const UTerItemDefinition* InSourceItemDefinition,
 	TSubclassOf<ATerPresentationActor> InResolvedPresentationActorClass,
 	UTerItemInstance* InSourceItemInstance)
@@ -60,32 +67,17 @@ UTerEquipmentInstance* UTerEquipmentInstance::Create(
 		return nullptr;
 	}
 
-	if (!IsValid(InEquipmentDefinition))
+	if (!InEquipmentSlot.IsValid() || !IsValid(InSourceItemInstance) ||
+		!IsValid(InSourceItemDefinition) || InSourceItemInstance->GetDefinition() != InSourceItemDefinition)
 	{
-		UE_LOG(LogTer, Error, TEXT("Cannot create EquipmentInstance: EquipmentDefinition is invalid."));
-		return nullptr;
-	}
-
-	if (InEquipmentSlot == ETerEquipmentSlot::None)
-	{
-		UE_LOG(LogTer, Error, TEXT("Cannot create EquipmentInstance for '%s': EquipmentSlot is None."), *GetNameSafe(InEquipmentDefinition));
-		return nullptr;
-	}
-	if (!IsValid(InSourceItemDefinition))
-	{
-		UE_LOG(LogTer, Error, TEXT("Cannot create EquipmentInstance for '%s': SourceItemDefinition is invalid."), *GetNameSafe(InEquipmentDefinition));
-		return nullptr;
-	}
-	if (!InResolvedPresentationActorClass)
-	{
-		UE_LOG(LogTer, Error, TEXT("Cannot create EquipmentInstance for '%s': ResolvedPresentationActorClass is invalid."), *GetNameSafe(InEquipmentDefinition));
+		UE_LOG(LogTer, Error, TEXT("Cannot create EquipmentInstance: slot or source inventory item is invalid."));
 		return nullptr;
 	}
 
 	UTerEquipmentInstance* Instance = NewObject<UTerEquipmentInstance>(Outer);
 	if (!Instance)
 	{
-		UE_LOG(LogTer, Error, TEXT("Cannot create EquipmentInstance for '%s': NewObject failed."), *GetNameSafe(InEquipmentDefinition));
+		UE_LOG(LogTer, Error, TEXT("Cannot create EquipmentInstance for '%s': NewObject failed."), *GetNameSafe(InSourceItemDefinition));
 		return nullptr;
 	}
 
@@ -95,10 +87,40 @@ UTerEquipmentInstance* UTerEquipmentInstance::Create(
 		UE_LOG(LogTer, Error, TEXT("Cannot create EquipmentInstance for '%s': %s"), *GetNameSafe(InSourceItemDefinition), *ResolveError);
 		return nullptr;
 	}
-	Instance->EquipmentDefinition = InEquipmentDefinition;
 	Instance->EquipmentSlotType = InEquipmentSlot;
 	Instance->SourceItemInstance = InSourceItemInstance;
 	Instance->SourceItemDefinition = InSourceItemDefinition;
 	Instance->ResolvedPresentationActorClass = InResolvedPresentationActorClass;
 	return Instance;
+}
+
+
+bool UTerEquipmentInstance::ApplyEffects(UAbilitySystemComponent* ASC, const TArray<FGameplayEffectSpecHandle>& Specs)
+{
+	FTerEquipmentEffectSource Source;
+	FString Error;
+	if (const auto* Fragment = SourceItemDefinition->FindFragment<UTerItemFragment_EquipmentEffects>();
+		Fragment && !Fragment->GetEffectSource(*SourceItemDefinition, Source, Error))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Cannot resolve equipment effects: %s"), *Error);
+		return false;
+	}
+	EffectRuntime = NewObject<UTerEquipmentEffectRuntime>(this);
+	EffectRuntime->Initialize(CastChecked<UTerEquipmentManagerComponent>(GetOuter()), Source, this);
+	return EffectRuntime->ApplyEffects(ASC, Specs);
+}
+
+void UTerEquipmentInstance::GrantPassiveAbilities(const UTerItemFragment_EquipmentEffects& Effects)
+{
+	if (EffectRuntime) EffectRuntime->GrantPassiveAbilities();
+}
+
+void UTerEquipmentInstance::StartEventSubscriptions(const UTerItemFragment_EquipmentEffects& Effects)
+{
+	if (EffectRuntime) EffectRuntime->StartEventSubscriptions();
+}
+
+void UTerEquipmentInstance::RemoveEquipmentEffects()
+{
+	if (EffectRuntime) EffectRuntime->RemoveEquipmentEffects();
 }

@@ -59,6 +59,9 @@ protected:
 	ETerAttackInput AttackInput = ETerAttackInput::Weak;
 
 private:
+	FGameplayEventData MakeAttackEventData() const;
+	void NotifyAttackStarted();
+	bool bBurstUseEventSent = false;
 	void SetActiveAttack(const FGameplayTag& AttackTag, const UTerAttackMotionData* AttackData);
 
 	UFUNCTION()
@@ -127,7 +130,7 @@ private:
 	FTimerHandle MontageEndTimer;
 	FTimerHandle BurstProgressTimer;
 	bool bBurstChargeStarted = false;
-	ETerEquipmentSlot ActiveEquipmentSlot = ETerEquipmentSlot::None;
+	FTerEquipmentSlot ActiveEquipmentSlot = FTerEquipmentSlot();
 	FGameplayTag ActiveAttackTag;
 	FTerAttackHitValues ActiveHitValues;
 };

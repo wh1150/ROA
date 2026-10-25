@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Engine/DataTable.h"
+#include "GameplayTagContainer.h"
 #include "TerItemRowData.generated.h"
 
 USTRUCT(BlueprintType)
@@ -24,11 +25,60 @@ struct TERGAME_API FTerItemCommonRow : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item", meta=(ClampMin="0", UIMin="0"))
 	int32 Price = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
+	bool bSellable = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item")
+	bool bRemovalBlocked = false;
 };
 
-/** Placeholder row for equipment sheet identity until equipment table data is defined. */
+/** One general-consumable (item, effect) pair; rechargeable potion levels use a separate table. */
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerConsumableEffectRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Consumable")
+	FName ItemRowName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Consumable", meta=(Categories="Ter.Item.Effect"))
+	FGameplayTag EffectTag;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Consumable")
+	float Magnitude = 0.0f;
+};
+
+/** Runtime equipment values; Google Sheet columns/import are configured separately. */
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerEquipmentRow : public FTableRowBase
 {
 	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(ClampMin="0", UIMin="0"))
+	float PowerCost = 0.0f;
+};
+
+/** One equipment (item, effect) pair, explicitly selected by an effect entry. */
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerEquipmentEffectRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	/** Localizable named format: Value, Duration, MaxStack, Event. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(MultiLine=true, DataTableImportOptional))
+	FText Description;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment")
+	FName ItemRowName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(Categories="Ter.Item.Effect"))
+	FGameplayTag EffectTag;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment")
+	float Magnitude = 0.0f;
+
+	/** Per equipped effect entry. Zero permits every event; cooldown is not saved. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(ClampMin="0", Units="s"))
+	float CooldownSeconds = 0.0f;
 };

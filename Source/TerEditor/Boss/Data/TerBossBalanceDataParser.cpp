@@ -3,6 +3,8 @@
 #include "Combat/TerCombatGameplayTags.h"
 
 #include "Boss/Data/TerBossBalanceData.h"
+#include "Boss/TerBossBaseCharacter.h"
+#include "Boss/TerBossArmorComponent.h"
 #include "Boss/TerBossPatternData.h"
 #include "Boss/Ability/TerBossAttackAbility.h"
 #include "Engine/Blueprint.h"
@@ -18,7 +20,7 @@ namespace TerBossBalanceDataParserPrivate
 	// 숫자/정수/bool/Gameplay Tag를 검증한다. SheetOptional로 지정한 신규 열만 생략 가능하다.
 	template<typename TRow>
 	bool ParseRows(const TArray<FString>& Headers, const TArray<TMap<FString, FString>>& Rows,
-		TMap<FName, TRow>& OutRows, FString& OutError)
+		TMap<FName, TRow>& OutRows, FString& OutError, const TCHAR* ParserName = TEXT("BossBalance"))
 	{
 		using namespace SheetValidation;
 		FParseReport Report;
@@ -37,7 +39,7 @@ namespace TerBossBalanceDataParserPrivate
 		{
 			Report.AddIssue(EParseIssueSeverity::Error, TEXT("데이터 행이 없습니다."));
 		}
-		if (Report.HasErrors()) { return FinalizeParseReport(TEXT("BossBalance"), Report, OutError); }
+		if (Report.HasErrors()) { return FinalizeParseReport(ParserName, Report, OutError); }
 
 		for (int32 Index = 0; Index < Rows.Num(); ++Index)
 		{
@@ -82,6 +84,12 @@ namespace TerBossBalanceDataParserPrivate
 						continue;
 					}
 				}
+				else if (FNameProperty* NameProperty = CastField<FNameProperty>(Property))
+				{
+					const FName NameValue(*Cell);
+					bValid = !NameValue.IsNone();
+					NameProperty->SetPropertyValue(Address, NameValue);
+				}
 				else if (FFloatProperty* Float = CastField<FFloatProperty>(Property))
 				{
 					float Number = 0.0f;
@@ -120,7 +128,7 @@ namespace TerBossBalanceDataParserPrivate
 			}
 			if (Report.ErrorCount == PreviousErrors) { Report.AddSuccess(); }
 		}
-		return FinalizeParseReport(TEXT("BossBalance"), Report, OutError);
+		return FinalizeParseReport(ParserName, Report, OutError);
 	}
 }
 
@@ -137,6 +145,77 @@ bool UBossBalanceDataParser::OnParseComplete(FString& OutError)
 	{
 		TargetTable->AddRow(Entry.Key, Entry.Value);
 	}
+	return true;
+}
+
+bool UBossArmorBalanceDataParser::OnParseComplete(FString& OutError)
+{
+	using namespace SheetDataTableUtils;
+	if (!ValidateTargetTable(TEXT("BossArmorBalance"), TargetTable, FBossArmorBalanceTableRow::StaticStruct(), OutError)) { return false; }
+	TMap<FName, FBossArmorBalanceTableRow> Rows;
+	if (!TerBossBalanceDataParserPrivate::ParseRows(GetHeaders(), ParsedRows, Rows, OutError, TEXT("BossArmorBalance"))) { return false; }
+	TMap<FName, UBossArmorComponent*> Targets;
+	TSet<const UClass*> BossClasses;
+	for (const auto& Target : TargetBosses)
+	{
+		const UClass* Class = Target.Value.Get();
+		const UBlueprint* Blueprint = Class ? Cast<UBlueprint>(Class->ClassGeneratedBy) : nullptr;
+		const ABossBaseCharacter* Boss = Class ? Cast<ABossBaseCharacter>(Class->GetDefaultObject()) : nullptr;
+		if (Target.Key.IsNone() || !IsValid(Blueprint) || Blueprint->HasAnyFlags(RF_Transient)
+			|| Blueprint->GetPackage() == GetTransientPackage() || !Boss || !IsValid(Boss->Armor) || BossClasses.Contains(Class))
+		{
+			OutError = TEXT("TargetBosses에 고유한 BossID와 서로 다른 저장 가능한 보스 Blueprint를 연결하세요.");
+			return false;
+		}
+		BossClasses.Add(Class);
+		Targets.Add(Target.Key, Boss->Armor);
+	}
+	TMap<FName, TSet<FName>> SeenEntries;
+	for (const auto& Pair : Rows)
+	{
+		const FBossArmorBalanceTableRow& Row = Pair.Value;
+		UBossArmorComponent* const* Target = Targets.Find(Row.BossID);
+		if (!Target || SeenEntries.FindOrAdd(Row.BossID).Contains(Row.EntryId))
+		{
+			OutError = FString::Printf(TEXT("연결되지 않은 BossID 또는 중복된 방어구 ID입니다: %s / %s"), *Row.BossID.ToString(), *Row.EntryId.ToString());
+			return false;
+		}
+		SeenEntries.FindOrAdd(Row.BossID).Add(Row.EntryId);
+		const int32 MatchCount = (*Target)->ArmorEntries.FilterByPredicate([&Row](const FBossArmorEntryDefinition& Entry)
+		{
+			return Entry.EntryId == Row.EntryId;
+		}).Num();
+		if (MatchCount != 1)
+		{
+			OutError = FString::Printf(TEXT("BP ArmorEntries에서 EntryId가 없거나 중복됩니다: %s / %s"), *Row.BossID.ToString(), *Row.EntryId.ToString());
+			return false;
+		}
+	}
+	// 모든 행과 BP 연결 검증 후 DT와 컴포넌트를 함께 변경한다. 미기재 부위는 보존한다.
+	const FScopedTransaction Transaction(NSLOCTEXT("Ter", "ImportBossArmorBalance", "Import Boss Armor Balance"));
+	FScopedDataTableEditNotification TableEdit(TargetTable);
+	for (const auto& Target : Targets)
+	{
+		if (!SeenEntries.Contains(Target.Key)) { continue; }
+		UBlueprint* Blueprint = CastChecked<UBlueprint>(TargetBosses[Target.Key]->ClassGeneratedBy);
+		Blueprint->Modify();
+		Target.Value->Modify();
+		for (const auto& Pair : Rows)
+		{
+			const FBossArmorBalanceTableRow& Row = Pair.Value;
+			if (Row.BossID != Target.Key) { continue; }
+			FBossArmorEntryDefinition* Entry = Target.Value->ArmorEntries.FindByPredicate([&Row](const FBossArmorEntryDefinition& Item)
+			{
+				return Item.EntryId == Row.EntryId;
+			});
+			Entry->MaxArmor = Row.MaxArmor;
+			Entry->MaxDamageReduction = Row.MaxDamageReduction;
+			Entry->DestroyedDamageMultiplier = Row.DestroyedDamageMultiplier;
+		}
+		Target.Value->PostEditChange();
+		Blueprint->MarkPackageDirty();
+	}
+	for (const auto& Pair : Rows) { TargetTable->AddRow(Pair.Key, Pair.Value); }
 	return true;
 }
 

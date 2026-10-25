@@ -1,6 +1,7 @@
 #include "UI/TargetInfo/TerTargetCornerScanWidget.h"
 
 #include "Curves/CurveFloat.h"
+#include "UI/Foundation/TerUIEffectLibrary.h"
 #include "Rendering/DrawElementTypes.h"
 #include "Styling/CoreStyle.h"
 
@@ -8,24 +9,26 @@ UTerTargetCornerScanWidget::UTerTargetCornerScanWidget(const FObjectInitializer&
     : Super(ObjectInitializer)
 {
     bUseWorldTime = true;
+    DrawPoints.Reserve(6);
 }
 
 void UTerTargetCornerScanWidget::SetMarkerState(const FGeometry& SourceGeometry,
     const FBox2D& Bounds, const FTerTargetCornerScanSettings& Settings, float Elapsed,
-    float EraseStart, float InnerDuration, float Expansion, float Thickness,
+    float EraseStart, float Expansion, float Thickness,
     FLinearColor Color, bool bVisible, const FMargin& InBackgroundPadding,
     const FMargin& InCornerPadding, const FMargin& InCornerInsetRatio)
 {
-    AbsoluteBounds.Init();
+    ScreenBounds.Init();
     if (Bounds.bIsValid)
     {
-        AbsoluteBounds += SourceGeometry.LocalToAbsolute(Bounds.Min);
-        AbsoluteBounds += SourceGeometry.LocalToAbsolute(Bounds.Max);
+        // RetainerBox 안에서는 Tick/Paint의 절대좌표계가 달라, 같은 Tick 공간에서 마커 로컬로 변환한다.
+        const FGeometry& MarkerGeometry = GetCachedGeometry();
+        ScreenBounds += MarkerGeometry.AbsoluteToLocal(SourceGeometry.LocalToAbsolute(Bounds.Min));
+        ScreenBounds += MarkerGeometry.AbsoluteToLocal(SourceGeometry.LocalToAbsolute(Bounds.Max));
     }
     CornerScan = Settings;
     ScanElapsed = Elapsed;
     ScanEraseStart = EraseStart;
-    InnerExpandDuration = InnerDuration;
     MarkerExpansion = Expansion;
     LineThickness = Thickness;
     MarkerColor = Color;
@@ -45,9 +48,7 @@ int32 UTerTargetCornerScanWidget::NativePaint(const FPaintArgs& Args, const FGeo
 {
     int32 LastLayer = Super::NativePaint(Args, Geometry, CullingRect, DrawElements, LayerId,
         Style, bParentEnabled);
-    if (!bMarkerVisible || !AbsoluteBounds.bIsValid) return LastLayer;
-    ScreenBounds = FBox2D(Geometry.AbsoluteToLocal(AbsoluteBounds.Min),
-        Geometry.AbsoluteToLocal(AbsoluteBounds.Max));
+    if (!bMarkerVisible || !ScreenBounds.bIsValid) return LastLayer;
     if (ScreenBounds.GetSize().GetMin() <= 0.0) return LastLayer;
     // 계산된 렌더박스 안에만 배경을 그리며 BP의 위젯 크기·슬롯은 덮어쓰지 않는다.
     if (BackgroundMaterial)
@@ -88,10 +89,7 @@ FBox2D UTerTargetCornerScanWidget::GetBackgroundBounds(float Scale) const
 float UTerTargetCornerScanWidget::EvaluateScanProgress(const UCurveFloat* Curve, float Time,
     bool bEaseOut)
 {
-    Time = FMath::Clamp(Time, 0.0f, 1.0f);
-    if (Time <= 0.0f || Time >= 1.0f) return Time;
-    if (Curve) return FMath::Clamp(Curve->GetFloatValue(Time), 0.0f, 1.0f);
-    return bEaseOut ? FMath::InterpEaseOut(0.0f, 1.0f, Time, 3.0f) : Time;
+    return UTerUIEffectLibrary::EvaluateProgress(Curve, Time, bEaseOut);
 }
 
 FBox2D UTerTargetCornerScanWidget::GetCornerBounds(float Scale) const
@@ -113,117 +111,92 @@ FBox2D UTerTargetCornerScanWidget::GetCornerBounds(float Scale) const
 
 FVector2D UTerTargetCornerScanWidget::GetMarkerPerimeterPoint(double Distance, const FBox2D& Bounds)
 {
-    const FVector2D Size = Bounds.GetSize();
-    const double Perimeter = 2.0 * (Size.X + Size.Y);
-    if (Perimeter <= UE_SMALL_NUMBER) return Bounds.Min;
-    Distance = FMath::Fmod(Distance, Perimeter);
-    if (Distance < 0.0) Distance += Perimeter;
-    if (Distance <= Size.X) return Bounds.Min + FVector2D(Distance, 0.0);
-    Distance -= Size.X;
-    if (Distance <= Size.Y) return FVector2D(Bounds.Max.X, Bounds.Min.Y + Distance);
-    Distance -= Size.Y;
-    if (Distance <= Size.X) return Bounds.Max - FVector2D(Distance, 0.0);
-    return FVector2D(Bounds.Min.X, Bounds.Max.Y - (Distance - Size.X));
+    return UTerUIEffectLibrary::GetMarkerPerimeterPoint(Distance, Bounds);
 }
 
 void UTerTargetCornerScanWidget::PaintCornerScan(const FGeometry& Geometry,
     FSlateWindowElementList& OutDrawElements, int32 LayerId, const FLinearColor& Tint) const
 {
     const float Scale = FMath::Max(Geometry.Scale, UE_SMALL_NUMBER);
-    const FBox2D CornerBounds = GetCornerBounds(Scale);
-    const FVector2D Size = CornerBounds.bIsValid ? CornerBounds.GetSize() : FVector2D::ZeroVector;
-    const double Length = FMath::Min(FMath::Max(0.0f, CornerScan.CornerLength) / Scale,
-        FMath::Min(Size.X, Size.Y) * 0.5);
-    const double DotSize = FMath::Max(0.0f, CornerScan.DotSize) / Scale;
-    FLinearColor Color = MarkerColor;
-    Color *= Tint;
-    const float GrowthTime = ScanElapsed - FMath::Max(0.0f, CornerScan.DotDuration);
-    const float GrowDuration = FMath::Max(0.01f, CornerScan.GrowDuration);
-    const float Growth = EvaluateScanProgress(CornerScan.GrowthCurve,
-        GrowthTime / GrowDuration, true);
-    const float DotTime = FMath::Clamp(ScanElapsed
-        / FMath::Max(UE_SMALL_NUMBER, CornerScan.DotDuration), 0.0f, 1.0f);
-    const float DotOpacity = CornerScan.DotOpacityCurve
-        ? FMath::Clamp(CornerScan.DotOpacityCurve->GetFloatValue(DotTime), 0.0f, 1.0f) : 1.0f;
-    const float EraseStart = ScanEraseStart;
-    const double Perimeter = 2.0 * (Size.X + Size.Y);
-    const double Corners[] = { 0.0, Size.X, Size.X + Size.Y, 2.0 * Size.X + Size.Y };
+    const FBox2D FinalBounds = GetCornerBounds(Scale);
+    if (!FinalBounds.bIsValid) return;
+    float CurrentScale;
+    float CurrentRotation;
+    CornerScan.EvaluateCornerTransform(ScanElapsed, CurrentScale, CurrentRotation);
+    const FVector2D Center = FinalBounds.GetCenter();
+    // 소멸 구간에는 리드라인 수렴과 같은 진행률로 박스 자체도 중앙으로 축소한다.
+    const FVector2D Extent = FinalBounds.GetSize() * 0.5
+        * CurrentScale * FMath::Clamp(MarkerExpansion, 0.0f, 1.0f);
+    const FBox2D CornerBounds(Center - Extent, Center + Extent);
+    const float Angle = FMath::DegreesToRadians(CurrentRotation);
+    const double Sin = FMath::Sin(Angle);
+    const double Cos = FMath::Cos(Angle);
+    FLinearColor Color = MarkerColor * Tint;
+    Color.A *= ScanElapsed < CornerScan.CornerBlinkDuration
+        ? UTerUIEffectLibrary::GetToggleBlink(ScanElapsed / CornerScan.CornerBlinkDuration, 3) : 1.0f;
+    Color.A *= FMath::Min(LineThickness, 1.0f);
+    // 모서리별 시간차를 두고 둘레를 시계방향으로 따라가며 선 길이를 줄인다. 생성 연출은 공통 함수가 담당한다.
     const float Staggers[] = { 0.0f, 0.65f, 0.25f, 1.0f };
-    const FSlateBrush* Brush = FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
-    for (int32 Index = 0; CornerBounds.bIsValid && Index < 4; ++Index)
+    float Erase[4];
+    for (int32 Index = 0; Index < 4; ++Index)
     {
-        if (GrowthTime < 0.0f)
-        {
-            FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
-                Geometry.ToPaintGeometry(FVector2D(DotSize), FSlateLayoutTransform(
-                    GetMarkerPerimeterPoint(Corners[Index], CornerBounds) - FVector2D(DotSize * 0.5))),
-                Brush, ESlateDrawEffect::None, Color * FLinearColor(1, 1, 1, DotOpacity));
-            continue;
-        }
-        // 모서리별 시간차를 두고 둘레를 시계방향으로 따라가며 선 길이를 줄인다.
-        const float Erase = EvaluateScanProgress(CornerScan.EraseCurve,
-            (ScanElapsed - EraseStart
+        Erase[Index] = EvaluateScanProgress(CornerScan.EraseCurve,
+            (ScanElapsed - ScanEraseStart
             - FMath::Max(0.0f, CornerScan.EraseStagger) * Staggers[Index])
             / FMath::Max(0.01f, CornerScan.EraseDuration));
-        if (Erase >= 1.0f) continue;
-        const double Start = Corners[Index] - Length * Growth + Erase * Length * 3.0;
-        const double End = Start + 2.0 * Length * Growth * (1.0 - Erase);
-        TArray<FVector2D> Points;
-        Points.Add(GetMarkerPerimeterPoint(Start, CornerBounds));
-        for (int32 Cycle = -1; Cycle <= 1; ++Cycle)
+    }
+    for (int32 Index = 0; Index < 4; ++Index)
+    {
+        UTerUIEffectLibrary::BuildCornerStroke(CornerBounds.Min, CornerBounds.Max, Index,
+            CornerScan.CornerLength / Scale, 1.0f, Erase[Index], DrawPoints);
+        for (FVector2D& Point : DrawPoints)
         {
-            for (double Corner : Corners)
-            {
-                const double Boundary = Corner + Cycle * Perimeter;
-                if (Boundary > Start && Boundary < End)
-                    Points.Add(GetMarkerPerimeterPoint(Boundary, CornerBounds));
-            }
+            const FVector2D Offset = Point - Center;
+            Point = Center + FVector2D(Offset.X * Cos - Offset.Y * Sin,
+                Offset.X * Sin + Offset.Y * Cos);
         }
-        Points.Add(GetMarkerPerimeterPoint(End, CornerBounds));
-        const float Thickness = LineThickness;
-        FLinearColor StrokeColor = Color;
-        // Slate AA의 최소 필터 폭은 유지하고 1px 미만 두께는 픽셀 커버리지로 반영한다.
-        StrokeColor.A *= FMath::Min(Thickness, 1.0f);
-        FSlateDrawElement::MakeLines(OutDrawElements, LayerId, Geometry.ToPaintGeometry(),
-            Points, ESlateDrawEffect::None, StrokeColor, true, FMath::Max(Thickness, 1.0f) / Scale);
+        UTerUIEffectLibrary::MakeStroke(OutDrawElements, LayerId, Geometry, DrawPoints,
+            Color, FMath::Max(LineThickness, 1.0f) / Scale);
     }
-    const float ExpandDuration = InnerExpandDuration;
-    float Expand = ExpandDuration > 0.0f
-        ? EvaluateScanProgress(CornerScan.InnerExpansionCurve,
-            GrowthTime / ExpandDuration, true) : 1.0f;
-    if (GrowthTime < 0.0f) Expand = 0.0f;
-    const float BlinkTime = GrowthTime - ExpandDuration;
-    const float BlinkDuration = FMath::Max(0.0f, CornerScan.InnerBlinkDuration);
-    const float FadeDuration = FMath::Max(0.0f, CornerScan.InnerFadeDuration);
-    float Alpha = 1.0f;
-    if (BlinkTime >= BlinkDuration)
-        Alpha = FadeDuration > 0.0f
-            ? 1.0f - EvaluateScanProgress(CornerScan.InnerFadeCurve,
-                (BlinkTime - BlinkDuration) / FadeDuration) : 0.0f;
-    else if (BlinkTime >= 0.0f)
-    {
-        Alpha = CornerScan.InnerBlinkCurve
-            ? FMath::Clamp(CornerScan.InnerBlinkCurve->GetFloatValue(
-                BlinkTime / FMath::Max(UE_SMALL_NUMBER, BlinkDuration)), 0.0f, 1.0f)
-            : FMath::Fmod(BlinkTime, FMath::Max(0.01f, CornerScan.BlinkInterval))
-                < FMath::Max(0.01f, CornerScan.BlinkInterval) * 0.5f ? 1.0f : 0.0f;
-    }
-    if (GrowthTime < 0.0f) Alpha *= DotOpacity;
-    if (Alpha <= 0.0f) return;
-    Color.A *= Alpha;
-    // 반경의 상한을 두지 않아 내부 점이 외부 사각형 밖까지 확장될 수 있다.
-    const FVector2D Extent = ScreenBounds.GetSize() * 0.5
-        * FMath::Lerp(FMath::Max(0.0f, CornerScan.InnerStartRatio),
-            FMath::Max(0.0f, CornerScan.InnerEndRatio), Expand);
-    const FVector2D Center = ScreenBounds.GetCenter();
-    const FVector2D Dots[] = { FVector2D(0.0, -Extent.Y), FVector2D(Extent.X, 0.0),
-        FVector2D(0.0, Extent.Y), FVector2D(-Extent.X, 0.0) };
-    for (const FVector2D& Offset : Dots)
-    {
-        FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
-            Geometry.ToPaintGeometry(FVector2D(DotSize),
-                FSlateLayoutTransform(Center + Offset - FVector2D(DotSize * 0.5))),
-            Brush, ESlateDrawEffect::None, Color);
-    }
+    PaintInnerDots(Geometry, OutDrawElements, LayerId, Tint);
 }
 
+void UTerTargetCornerScanWidget::PaintInnerDots(const FGeometry& Geometry,
+    FSlateWindowElementList& DrawElements, int32 LayerId, const FLinearColor& Tint) const
+{
+    const float Age = ScanElapsed - CornerScan.GetCornerArrivalTime();
+    if (Age < 0.0f) return;
+    FTerUIInnerDotSettings Settings;
+    Settings.ExpandDuration = FMath::Max(0.0f, CornerScan.InnerExpandDuration);
+    Settings.BlinkDuration = FMath::Max(0.0f, CornerScan.InnerBlinkDuration);
+    Settings.FadeDuration = CornerScan.InnerFadeDuration;
+    Settings.ExpansionCurve = CornerScan.InnerExpansionCurve;
+    Settings.FadeCurve = CornerScan.InnerFadeCurve;
+    const float MoveAge = Age - FMath::Max(0.0f, CornerScan.DotDuration);
+    FTerUIInnerDotFrame Frame = UTerUIEffectLibrary::EvaluateInnerDots(MoveAge, Settings);
+    const float BlinkAge = MoveAge - Settings.ExpandDuration;
+    if (BlinkAge >= 0.0f && BlinkAge < Settings.BlinkDuration)
+    {
+        Frame.Opacity = UTerUIEffectLibrary::GetToggleBlink(BlinkAge / Settings.BlinkDuration, 3);
+    }
+    if (Age < CornerScan.DotDuration && CornerScan.DotOpacityCurve)
+    {
+        Frame.Opacity *= EvaluateScanProgress(CornerScan.DotOpacityCurve, Age / CornerScan.DotDuration);
+    }
+    if (Frame.Opacity <= 0.0f) return;
+    const FVector2D Extent = ScreenBounds.GetSize() * 0.5 * FMath::Lerp(
+        FMath::Max(0.0f, CornerScan.InnerStartRatio), FMath::Max(0.0f, CornerScan.InnerEndRatio),
+        Frame.Expansion);
+    UTerUIEffectLibrary::BuildDiamondDots(Extent, DrawPoints);
+    const double DotSize = FMath::Max(0.0f, CornerScan.DotSize)
+        / FMath::Max(Geometry.Scale, UE_SMALL_NUMBER);
+    FLinearColor Color = MarkerColor * Tint;
+    Color.A *= Frame.Opacity;
+    for (const FVector2D& Offset : DrawPoints)
+    {
+        FSlateDrawElement::MakeBox(DrawElements, LayerId,
+            Geometry.ToPaintGeometry(FVector2D(DotSize), FSlateLayoutTransform(
+                ScreenBounds.GetCenter() + Offset - FVector2D(DotSize * 0.5))),
+            FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")), ESlateDrawEffect::None, Color);
+    }
+}

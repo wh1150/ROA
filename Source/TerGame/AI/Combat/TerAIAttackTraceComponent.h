@@ -66,6 +66,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="AI|Attack Trace|Debug")
 	bool bShowDebug = false;
 
+	// Bosses keep the component's debug checkbox authoritative across all notify windows.
+	UPROPERTY()
+	bool bUseNotifyDebug = true;
+
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 

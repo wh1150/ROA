@@ -35,9 +35,14 @@ class TERGAME_API ABossBaseCharacter : public ACharacter, public IAbilitySystemI
 
 public:
 	ABossBaseCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss", meta=(Categories="Ter.Character.Type.Enemy"))
+	FGameplayTag TargetRankTag;
+
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 	virtual bool TryGetLockOnLocation(FVector& OutLocation) const override;
+	virtual TConstArrayView<FTerLockOnPointDefinition> GetLockOnPoints() const override { return LockOnPoints; }
+	virtual bool TryGetLockOnPointLocation(FName PointId, FVector& OutLocation) const override;
 	virtual UTerTargetInfoViewModel* CreateTargetInfoViewModel(UObject* Outer) override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -86,8 +91,15 @@ public:
 	TArray<FComponentReference> TargetInfoMeshes;
 
 	/** Optional mesh socket or bone used as the lock-on aim point. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LockOn")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LockOn", meta=(GetOptions="GetLockOnSocketNameOptions"))
 	FName LockOnSocketName;
+
+	/** Additional points; the existing socket/height aim point is always the default. IDs must be unique and non-None. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LockOn", meta=(TitleProperty="PointId"))
+	TArray<FTerLockOnPointDefinition> LockOnPoints;
+
+	UFUNCTION()
+	TArray<FName> GetLockOnSocketNameOptions() const;
 
 	/** Capsule half-height ratio used when LockOnSocketName is not valid. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LockOn",

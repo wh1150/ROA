@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameplayTagContainer.h"
 #include "UI/TerUIActivatableWidget.h"
 #include "TerPauseMenuWidget.generated.h"
 
@@ -34,6 +35,11 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Pause")
 	TSubclassOf<UTerSystemMenuWidget> SystemMenuClass;
+
+	// --- Experience의 Extension 데이터에 등록된 인벤토리 화면 태그. 위젯 클래스는 데이터에서 지정한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Pause|Inventory",
+		meta=(Categories="Ter.UI.Extension"))
+	FGameplayTag InventoryExtensionTag;
 
 protected:
 	virtual void NativeConstruct() override;

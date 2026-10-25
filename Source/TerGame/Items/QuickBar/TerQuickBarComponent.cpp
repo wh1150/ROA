@@ -1,8 +1,10 @@
 #include "Items/QuickBar/TerQuickBarComponent.h"
 
 #include "Engine/GameInstance.h"
+#include "GameFramework/PlayerController.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
-#include "Items/Fragment/TerItemFragment_Consumable.h"
+#include "Items/Fragment/TerItemFragment_Usable.h"
+#include "Items/TerItemChargeTypes.h"
 #include "Items/TerItemActionDispatcher.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
@@ -35,9 +37,9 @@ bool UTerQuickBarComponent::AssignItemToSlot(const int32 SlotIndex, UTerItemInst
 	UTerInventoryManagerComponent* Inventory = GetInventoryManager();
 	const UTerItemDefinition* Definition = IsValid(ItemInstance) ? ItemInstance->GetDefinition() : nullptr;
 	if (!CanMutateQuickBar() || !IsValidSlotIndex(SlotIndex) || !Inventory || !Inventory->ContainsItem(ItemInstance)
-		|| !Definition || !Definition->FindFragment<UTerItemFragment_Consumable>())
+		|| !Definition || !Definition->FindFragment<UTerItemFragment_Usable>())
 	{
-		UE_LOG(LogTer, Warning, TEXT("Cannot assign item '%s' to QuickBar slot %d: authority, slot, Inventory ownership, or Consumable Fragment is invalid."),
+		UE_LOG(LogTer, Warning, TEXT("Cannot assign item '%s' to QuickBar slot %d: authority, slot, Inventory ownership, or use Fragment is invalid."),
 			*GetNameSafe(ItemInstance), SlotIndex);
 		return false;
 	}
@@ -95,12 +97,13 @@ bool UTerQuickBarComponent::UseSlot(const int32 SlotIndex, APlayerController* In
 	}
 
 	ATerPlayerState* PlayerState = Cast<ATerPlayerState>(GetOwner());
-	return TerItemActionDispatcher::SendUseEvent(PlayerState, Instigator, State.ItemInstance) > 0;
+	return TerItemActionDispatcher::SendActionEvent(PlayerState ? PlayerState->GetAbilitySystemComponent() : nullptr, TerItemTags::Action_Use, State.ItemInstance, Instigator) > 0;
 }
 
 FTerQuickBarChangedMessage UTerQuickBarComponent::GetSlotState(const int32 SlotIndex) const
 {
 	FTerQuickBarChangedMessage Message;
+	Message.PlayerState = Cast<ATerPlayerState>(GetOwner());
 	Message.SlotIndex = SlotIndex;
 	if (!IsValidSlotIndex(SlotIndex))
 	{
@@ -115,6 +118,14 @@ FTerQuickBarChangedMessage UTerQuickBarComponent::GetSlotState(const int32 SlotI
 	Message.ItemInstance = bSlotActive ? ItemInstance : nullptr;
 	Message.Quantity = Slot.Definition && Inventory ? Inventory->GetQuantityByDefinition(Slot.Definition) : 0;
 	Message.bIsActive = bSlotActive;
+	if (bSlotActive)
+	{
+		const FTerItemChargeState* Charges = ItemInstance->FindRuntimeState<FTerItemChargeState>();
+		Message.RemainingUses = FMath::Max(0, Charges ? Charges->CurrentCharges : Message.Quantity);
+		const UTerItemFragment_Usable* Usable = Slot.Definition ? Slot.Definition->FindFragment<UTerItemFragment_Usable>() : nullptr;
+		FString Error;
+		Message.bIsActive = Usable && Usable->CanUse(*ItemInstance, Error);
+	}
 	return Message;
 }
 
@@ -122,6 +133,13 @@ void UTerQuickBarComponent::BeginPlay()
 {
 	Super::BeginPlay();
 	Slots.SetNum(NumSlots);
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		ChargeChangedListener = UGameplayMessageSubsystem::Get(this).RegisterListener<FTerItemChargeChangedMessage>(
+			TerItemTags::Message_ItemChargeChanged, this, &ThisClass::HandleItemChargeChanged);
+		StateRequestListener = UGameplayMessageSubsystem::Get(this).RegisterListener<FTerQuickBarStateRequest>(
+			TerItemTags::Message_QuickBarStateRequest, this, &ThisClass::HandleStateRequest);
+	}
 
 	if (UTerInventoryManagerComponent* Inventory = GetInventoryManager())
 	{
@@ -137,6 +155,8 @@ void UTerQuickBarComponent::BeginPlay()
 
 void UTerQuickBarComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ChargeChangedListener.Unregister();
+	StateRequestListener.Unregister();
 	if (UTerInventoryManagerComponent* Inventory = GetInventoryManager())
 	{
 		Inventory->OnInventoryChanged.RemoveDynamic(this, &ThisClass::HandleInventoryChanged);
@@ -262,7 +282,7 @@ bool UTerQuickBarComponent::PrepareSaveData(const FString& DataJson, const bool 
 				SlotIndex, *SaveSlot.PrimaryAssetId);
 			continue;
 		}
-		if (!PreparedSlot.Definition->FindFragment<UTerItemFragment_Consumable>())
+		if (!PreparedSlot.Definition->FindFragment<UTerItemFragment_Usable>())
 		{
 			UE_LOG(LogTer, Warning, TEXT("QuickBar slot %d Definition '%s' is not consumable and will be cleared."),
 				SlotIndex, *SaveSlot.PrimaryAssetId);
@@ -350,6 +370,30 @@ void UTerQuickBarComponent::HandleInventoryChanged(
 			ResolveSlotInstance(SlotIndex);
 			BroadcastSlotChanged(SlotIndex);
 		}
+	}
+}
+
+void UTerQuickBarComponent::HandleItemChargeChanged(FGameplayTag Channel, const FTerItemChargeChangedMessage& Message)
+{
+	if (Message.Inventory != GetInventoryManager() || !Message.ItemInstance)
+	{
+		return;
+	}
+	for (int32 SlotIndex = 0; SlotIndex < Slots.Num(); ++SlotIndex)
+	{
+		if (Slots[SlotIndex].ItemInstance.Get() == Message.ItemInstance.Get())
+		{
+			BroadcastSlotChanged(SlotIndex);
+		}
+	}
+}
+
+void UTerQuickBarComponent::HandleStateRequest(FGameplayTag Channel, const FTerQuickBarStateRequest& Request)
+{
+	if (IsValid(Request.PlayerController) && Request.PlayerController->PlayerState == GetOwner()
+		&& IsValidSlotIndex(Request.SlotIndex))
+	{
+		BroadcastSlotChanged(Request.SlotIndex);
 	}
 }
 

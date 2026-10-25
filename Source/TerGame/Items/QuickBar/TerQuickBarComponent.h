@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
 #include "Save/TerSaveSectionParticipant.h"
 #include "TerQuickBarTypes.h"
@@ -9,6 +10,7 @@
 class APlayerController;
 class UTerItemDefinition;
 class UTerItemInstance;
+struct FTerItemChargeChangedMessage;
 
 USTRUCT()
 struct TERGAME_API FTerQuickBarSaveSlot
@@ -89,6 +91,8 @@ private:
 
 	UFUNCTION()
 	void HandleInventoryChanged(ETerInventoryChangeType ChangeType, UTerItemInstance* ItemInstance, int32 InventoryIndex);
+	void HandleItemChargeChanged(FGameplayTag Channel, const FTerItemChargeChangedMessage& Message);
+	void HandleStateRequest(FGameplayTag Channel, const FTerQuickBarStateRequest& Request);
 
 	bool CanMutateQuickBar() const;
 	bool IsValidSlotIndex(int32 SlotIndex) const;
@@ -101,4 +105,6 @@ private:
 	TArray<FTerQuickBarRuntimeSlot> Slots;
 	TArray<FPreparedQuickBarSlot> PreparedSlots;
 	bool bHasPreparedSaveData = false;
+	FGameplayMessageListenerHandle ChargeChangedListener;
+	FGameplayMessageListenerHandle StateRequestListener;
 };

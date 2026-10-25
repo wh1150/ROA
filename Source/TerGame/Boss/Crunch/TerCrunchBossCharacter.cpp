@@ -22,6 +22,7 @@
 
 namespace CrunchBossCharacterPrivate
 {
+	const FName TorsoBody(TEXT("spine_03"));
 	struct FCrunchHitLimb
 	{
 		EAIHitRegion Region;
@@ -140,6 +141,7 @@ void ACrunchBossCharacter::BeginPlay()
 	{
 		HitPhysicalAnimation->ApplyPhysicalAnimationSettingsBelow(Limb.Body, Drive);
 	}
+	HitPhysicalAnimation->ApplyPhysicalAnimationSettings(CrunchBossCharacterPrivate::TorsoBody, Drive);
 }
 
 void ACrunchBossCharacter::OnCombatStateChanged(bool bInCombat)
@@ -259,17 +261,16 @@ void ACrunchBossCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 bool ACrunchBossCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
-	if (Request.bArmorOnly)
-	{
-		return Super::ReceiveCombatHit(Request);
-	}
 	const float HealthBefore = Attributes->GetHealth();
 	const bool bResolved = Super::ReceiveCombatHit(Request);
-	const float HealthDamage = FMath::Max(0.0f, HealthBefore - Attributes->GetHealth());
+	// 추가 Hurtbox 접촉은 HP를 다시 깎지 않고 기존 타격량으로 물리 반응만 재생한다.
+	const float HealthDamage = Request.bArmorOnly && Request.SwingTargetState.IsValid()
+		? Request.SwingTargetState->ArmorDamage : FMath::Max(0.0f, HealthBefore - Attributes->GetHealth());
 	const FGameplayEffectSpecHandle& HitSpec = Request.DamageSpec.IsValid() ? Request.DamageSpec
 		: Request.PoiseDamageSpec;
-	const FTerGameplayEffectContext* Context = HitSpec.IsValid()
-		? FTerGameplayEffectContext::Extract(HitSpec.Data->GetContext()) : nullptr;
+	const FTerGameplayEffectContext* Context = Request.bArmorOnly
+		? FTerGameplayEffectContext::Extract(Request.ArmorHitContext)
+		: (HitSpec.IsValid() ? FTerGameplayEffectContext::Extract(HitSpec.Data->GetContext()) : nullptr);
 	const FHitResult* Hit = Context ? Context->GetHitResult() : nullptr;
 	const EAIHitRegion Region = Hit ? UAIHurtboxComponent::GetHitRegion(*Hit) : EAIHitRegion::Unknown;
 	USkeletalMeshComponent* BossMesh = GetMesh();
@@ -309,6 +310,23 @@ bool ACrunchBossCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 		BossMesh->AddImpulseAtLocation(Direction * Body->GetBodyMass() * DeltaSpeed,
 			ApplicationPoint, TargetBody);
 		LimbHitRemaining[LimbIndex] = RightArmHitDuration;
+		// 몸통 반동 중에는 추가 접촉으로 충격을 겹쳐 쌓지 않는다.
+		if (TorsoHitRemaining <= 0.0f)
+		{
+			if (FBodyInstance* Torso = BossMesh->GetBodyInstance(CrunchBossCharacterPrivate::TorsoBody))
+			{
+				const FTerCombatHitData* HitData = Context->GetCombatHitData();
+				FVector TorsoDirection = HitData ? HitData->GetAttackDirection().GetSafeNormal2D() : FVector::ZeroVector;
+				if (TorsoDirection.IsNearlyZero()) { TorsoDirection = -GetActorForwardVector(); }
+				// 척추 아래 전체를 켜면 팔의 독립 반응까지 덮어쓰므로 몸통 바디 하나만 제어한다.
+				BossMesh->SetBodySimulatePhysics(CrunchBossCharacterPrivate::TorsoBody, true);
+				Torso->PhysicsBlendWeight = RightArmHitBlendWeight * TorsoHitBlendScale;
+				BossMesh->AddImpulseAtLocation(TorsoDirection * Torso->GetBodyMass() * DeltaSpeed * TorsoHitVelocityScale,
+					BossMesh->GetSocketLocation(CrunchBossCharacterPrivate::TorsoBody) + GetActorUpVector() * 25.0f,
+					CrunchBossCharacterPrivate::TorsoBody);
+				TorsoHitRemaining = RightArmHitDuration;
+			}
+		}
 		SetActorTickEnabled(true);
 		Result = TEXT("Applied");
 	}
@@ -368,6 +386,17 @@ void ACrunchBossCharacter::Tick(float DeltaSeconds)
 		{
 			bAnyActive = true;
 		}
+	}
+	if (TorsoHitRemaining > 0.0f)
+	{
+		TorsoHitRemaining = IsDead() || CombatComponent->IsReacting()
+			? 0.0f : FMath::Max(0.0f, TorsoHitRemaining - DeltaSeconds);
+		if (FBodyInstance* Torso = BossMesh->GetBodyInstance(CrunchBossCharacterPrivate::TorsoBody))
+		{
+			Torso->PhysicsBlendWeight = RightArmHitBlendWeight * TorsoHitBlendScale * TorsoHitRemaining / FMath::Max(RightArmHitDuration, UE_SMALL_NUMBER);
+			if (TorsoHitRemaining <= 0.0f) { BossMesh->SetBodySimulatePhysics(CrunchBossCharacterPrivate::TorsoBody, false); }
+		}
+		bAnyActive |= TorsoHitRemaining > 0.0f;
 	}
 	SetActorTickEnabled(bAnyActive);
 }

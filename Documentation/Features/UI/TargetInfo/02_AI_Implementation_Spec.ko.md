@@ -751,9 +751,9 @@ GetGlyphRestoreProgress는 비공백 글자 위치를 시드 기반 Fisher-Yates
 - UTerHUDSurfaceWidget.SetHUDContent: WidgetTree 루트 URetainerBox에 원래 UUserWidget을 연결. Texture 파라미터, Phase=0/PhaseCount=1. 별도 복제 상태 머신을 만들지 않는다.
 - UTerTargetInfoWidget.AddHUDToPlayerScreen: Surface를 생성하고 내용 연결 후 호스트 소유 참조를 보관한다. SetContent가 호출하는 RemoveFromParent와 재귀하지 않도록 연결 순서를 지킨다. RemoveFromParent는 호스트 참조를 먼저 비운 뒤 화면·내용을 제거한다.
 - PlayerController의 락온 HUD 및 CreateArmorWidgets 경로가 AddHUDToPlayerScreen을 사용한다. 기존 Layout/InfoContent 부모와 NativePaint는 유지하여 Ver/Hor 교체·좌표 계산·글자별 Paint를 모두 캡처한다.
-- M_HUDSurface: UI/AlphaComposite. TextureObjectParameter(Texture) → Custom. 실제 텍스처 크기로 픽셀 단위 오프셋을 계산한다. RGB 채널별 샘플과 최대 알파로 앞면을 구성하고, 3×3 가중 블러의 premultiplied 색·알파를 뒤에 합성한다. 샘플 경계 밖의 블러는 0으로 처리한다.
+- M_HUD_Surface: UI/AlphaComposite. TextureObjectParameter(Texture) → Custom. 실제 텍스처 크기로 픽셀 단위 오프셋을 계산한다. RGB 채널별 샘플과 최대 알파로 앞면을 구성하고, 3×3 가중 블러의 premultiplied 색·알파를 뒤에 합성한다. 샘플 경계 밖의 블러는 0으로 처리한다.
 - 앞면 + 뒷면 × (1 - 앞면 알파)로 합성한다. RGB/알파를 함께 처리하여 투명 배경이 사각 배경으로 변하지 않게 한다.
-- 독립 MI_TargetHUDSurface/MI_ArmorHUDSurface. MainHUD는 기존 후면 Retainer의 MI_HUDSurfaceBlur와 새 SharpHUDRetainer의 MI_HUDSurfaceSharp를 사용한다.
+- 독립 MI_TargetInfo_Surface_Target/MI_TargetInfo_Surface_Armor. MainHUD는 기존 후면 Retainer의 MI_HUDSurfaceBlur와 새 SharpHUDRetainer의 MI_HUDSurfaceSharp를 사용한다.
 - Scripts/Editor/CreateHUDSurfaceMaterial.py는 없는 공통 머티리얼·인스턴스만 생성하며 이미 저장된 자산을 덮어쓰지 않는다.
 - 에셋 이동 이후 남아 있던 기본 LeaderMaterial과 ArmorDocking 테스트의 Hor WBP 참조를 현재 경로로 수정했다.
 - Retainer는 HUD별 매 프레임 렌더 타겟을 갱신한다. 다수 아머 표시 시 GPU 비용은 별도 프로파일링이 필요하며, 현재 성능 수치를 주장하지 않는다.
@@ -773,7 +773,7 @@ SetBlur와 SetChromaticAberration은 BlueprintCallable로 제공하고 SetEffect
 
 FTerHUDSurfaceSettings에 bAntiAliasingEnabled=true, AntiAliasingStrength=0.5를 추가한다. SetAntiAliasing은 기존 SetEffectSettings를 공유하며 강도를 0~1로 제한한다. ApplyEffectSettings는 비활성 시 MID의 AntiAliasingStrength를 0으로 전달한다.
 
-Scripts/Editor/HUDSurface.hlsl은 M_HUDSurface Custom 노드에 삽입되는 소스다. premultiplied RGB/알파 블러·색수차를 Composite로 합성한 뒤 FXAA를 수행한다. 대각 4샘플의 luminance + alpha로 방향을 구하고, 저대비 영역을 우회한다. 방향 샘플 A/B 중 이웃 범위를 벗어나지 않는 결과를 선택해 강도만큼 혼합한다. 강도 0에서는 중심 합성만 수행한다. AA는 샘플 수를 늘리므로 다수 아머 표시 성능은 별도 프로파일링이 필요하다.
+Scripts/Editor/HUDSurface.hlsl은 M_HUD_Surface Custom 노드에 삽입되는 소스다. premultiplied RGB/알파 블러·색수차를 Composite로 합성한 뒤 FXAA를 수행한다. 대각 4샘플의 luminance + alpha로 방향을 구하고, 저대비 영역을 우회한다. 방향 샘플 A/B 중 이웃 범위를 벗어나지 않는 결과를 선택해 강도만큼 혼합한다. 강도 0에서는 중심 합성만 수행한다. AA는 샘플 수를 늘리므로 다수 아머 표시 성능은 별도 프로파일링이 필요하다.
 
 CreateHUDSurfaceMaterial.py는 기존 파라미터와 인스턴스 오버라이드를 유지하며 공통 Custom 코드 및 AA 입력을 갱신한다. MaterialExpressionCustom 1개임을 확인한 뒤 AA Scalar를 중복 생성하지 않는다. 백업 M_HUDSurface는 Saved/Backups/HUDSurfaceAA에 보관한다.
 
@@ -936,3 +936,143 @@ TerTargetInfoWidget의 UpdateArmorWidgets, 회피 bounds 수집/투영, UpdateTe
 
 TEST.UpdateCaches는 연결선 호출 수/평행이동/새 MID, 텍스트 완료/원문 변경/재시작/소멸, 메시 가시성/현재 bounds/동일 개수 교체를 검사한다. 기존 TargetInfo 테스트를 함께 실행한다. CPU/GPU ms 개선은 프로파일링 전에는 주장하지 않는다.
 - 최종 최적화 점검: 메시 캐시는 약한 액터 키 TMap, 투영 캐시는 부분 투영 허용 여부로 분리한 FBox 키 TMap을 사용한다. 대상 수가 늘어날 때 캐시 항목 자체를 반복 선형 검색하지 않는다.
+
+## 2026-10-23 Full Extension 배치 및 아머 표시량
+
+엔진 DynamicEntryBoxBase.cpp의 Overlay 생성 경로는 SpacingPattern이 비어 있으면
+EntryHorizontalAlignment/EntryVerticalAlignment를 Left/Top으로 덮어쓴다.
+WBP_TerUIHUDScreen의 Full Extension에 영벡터 패턴 한 항목을 넣어 Fill을 보존했다.
+PC_Character의 별도 LockOnHUDClass를 해제해 Extension 기반 HUD 하나만 생성한다.
+C++ 및 BP 위젯 계층은 변경하지 않았다.
+
+아머 UI는 MaxArmor / ArmorPerCell로 엔트리 수를 계산한다. 10000/75의 134개는
+배치 가능 영역보다 큰 패널을 만들었다. UpdateInfoPlacement의 충돌 회피 실패로
+InfoPanel이 Hidden이 되고 UpdateLeader의 가시성 조건도 실패했다.
+사용자 승인에 따라 WBP_ArmorInfoLayout의 ArmorPerCell만 1000으로 변경했다.
+배치 실패 정책, 전투 데이터, 머티리얼, 애니메이션은 변경하지 않았다.
+
+### 아머 아이콘 미표시의 추가 원인
+
+CreateEntry 성공과 FillRatio=1, BaseColor 파랑, 위젯 opacity=1만으로 실제 렌더 성공을 판단하면 안 된다.
+실제 Shader 컴파일 로그에서 M_TargetInfo_ShieldTile의 Texture Sample Missing input texture를 확인했다.
+기존 T_TileBlock을 해당 Texture Sample 한 곳에 복구했다. 수치 전달, 머티리얼 수식,
+기본 체력바 위젯 트리와 바인딩, 칸당 표시량은 변경하지 않았다.
+
+## 2026-10-23 선택 가능한 아머 ProgressBar
+
+ETerArmorGaugeDisplay 및 SetGaugeDisplay가 Icons/ProgressBar를 선택한다. BindArmorLayouts는
+아이콘 리스트가 없어도 이름과 두 패널을 연결한다. BP InitializeArmorLayouts에서
+BindArmorProgressBars로 Ver/Hor의 컨테이너와 실제 ProgressBar 참조를 명시적으로 전달한다.
+레이아웃 컨테이너는 BP 에셋에만 배치하며 C++은 참조/가시성/Percent만 관리한다.
+
+기존 DisplayedArmor 보간을 재사용한다. ProgressBar는 DisplayedArmor/MaxArmor를 clamp하여
+활성 레이아웃의 Percent가 달라질 때만 쓴다. MaxArmor 단독 변경 알림도 구독한다.
+ProgressBar 모드는 아이콘 엔트리를 생성하지 않으며 모드 전환 때만 기존 엔트리를 비운다.
+가로/세로 전환 시 현재 표시량을 보존하고 새 표시 대상에 한 번 적용한다.
+
+검증 도중 발견한 NUL 소스 23개는 별도 승인을 받아 복구했다. 6개 인벤토리 변경 파일은
+기존 세션 패치를 재구성했고 나머지는 HEAD를 사용했다. 모든 복구 크기가 기존 크기와 일치한다.
+손상 원본/manifest는 Saved/SourceNULRecovery_20261023_155610, 복원 준비본은
+Saved/PreparedSourceRecovery에 보존했다. Git index에도 손상본이 있는 것을 확인했지만
+요청하지 않은 stage 변경은 하지 않았다. 향후 커밋 전 복구된 작업 트리를 명시적으로 검토해야 한다.
+
+### 최대값 기반 폭 연결
+
+폭 수식과 SizeBox.SetWidthOverride는 두 게이지 BP의 UpdateGaugeWidth에 있다.
+C++은 MaxArmor 초기값/변경값을 ApplyArmorGaugeMaximum 이벤트로 전달할 뿐 레이아웃을 쓰지 않는다.
+HP는 MaxHealth → UpdateGaugeWidth MVVM 바인딩이다. 네 범위 속성은 게이지 BP에 보관한다.
+ScaleBox의 Fill을 BP에서 설정하여 X 폭 변경이 Y 높이를 함께 스케일하지 않게 한다.
+아머 상위 컨테이너의 고정 WidthOverride는 해제하며, HeightOverride=20은 유지한다.
+WBP_ArmorInfoWidget에 복사되어 있던 HealthPercent 바인딩은 제거했다. 아머는 자체 아머 표시값만 사용한다.
+
+## 2026-10-23 아머 선택 메시지와 합류 시계
+
+LockOnPointDefinition.ArmorEntryId를 LockOnTargetChanged 메시지의 SelectedArmorEntryId에 전달한다.
+같은 적의 PointId 변경과 무효화 때도 메시지를 발행한다. HUD는 소유자 필터 후 TargetVM의
+FieldNotify SelectedArmorEntryId를 갱신한다. 같은 VM이고 HUD 활성인 메시지는 진입 연출을 재시작하지 않는다.
+
+선택바는 WholeTarget HUD에 BP로 배치된 Image 하나다. 합류 완료 행의 EntryId를 찾아
+현재 패널 좌표·높이에 따라 RenderTransform만 변경한다. 최초 유효 선택은 공통
+TerUIEffectLibrary.GetToggleBlink(progress,3), 이후 선택 변경은 현재 위치부터 보간한다.
+새 컨테이너 생성/재배치는 없다. 선택바에는 게임플레이 객체 조회나 선택 제어가 없다.
+
+기존 합류 정지는 UpdateArmorWidgets에서 화면 투영 실패 항목을 제외하는 조건과
+UpdateArmorDocking의 IsVisible/LeaderAlpha/TextReveal 조건에 있었다. 목록 갱신은
+투영과 독립적으로 유지하고, 숨겨진 항목은 Hold 시계를 진행한다. 보이는 항목은 기존
+리드라인·정보 연출 완료 후 Hold를 유지한다. 한 번도 배치 안 된 항목은 최종 합류 위치를 시작점으로 사용한다.
+
+## 2026-10-23 — 화면 투영·코너스캔 좌표계 (RetainerBox 대응)
+
+ProjectWorldBounds는 절대좌표를 거치지 않는다. 전체 뷰포트 기준 픽셀(bPlayerViewportRelative=false)에
+`Geometry.GetLocalSize() / UWidgetLayoutLibrary::GetViewportSize`를 곱해 HUD 로컬로 직접 매핑한다.
+전제: 타겟 HUD는 뷰포트 전체를 채운다(Overlay Fill). 화면 분할은 미지원이며 도입 시 플레이어 영역 크기로 교체한다.
+기존 GetPlayerScreenWidgetGeometry → LocalToAbsolute → HUD AbsoluteToLocal 경로는 금지한다.
+플레이어 지오메트리가 원점·크기 0으로 올 수 있고, HUDSurface RetainerBox 안의 Tick 절대좌표계와 섞이면
+PIE 창 위치만큼 렌더박스가 화면 밖으로 밀린다.
+
+TerTargetCornerScanWidget::SetMarkerState는 HUD Tick 지오메트리 → 마커 자신의 GetCachedGeometry(같은 Tick 공간)로
+마커 로컬 ScreenBounds를 계산한다. NativePaint는 로컬 값을 그대로 사용하며 Paint 지오메트리로 절대좌표를 변환하지 않는다.
+
+### 선택바 HP 기준 / Signal Loss Fade
+- UpdateArmorSelectionIndicator는 부모 GetInfoPanelPosition.X와 선택 행 Y를 합성한다.
+- UpdateSignalLoss는 RevealEnd + Hold 이후 FadeDuration으로 알파를 계산한다.
+  최종 알파가 바뀔 때만 setter를 호출하고 Fade 완료 시 기존 CollapseSignalLoss를 실행한다.
+  월드 delta=0이면 페이드가 멈추며 재생성 시 opacity를 1로 복구한다.
+
+### 코너 도착 이후 내부 점 연출
+- FTerTargetCornerScanSettings.GetCornerArrivalTime이 블링크+대기+이동 구간의 단일 기준이다.
+- HUD의 이너 도착·종료·Erase 시계와 마커 Paint가 같은 기준을 사용한다. InnerExpandDuration의 GrowDuration 제한 제거.
+- 전용 마커는 BuildCornerStroke(성장1) 결과를 시작 배율 영역에 배치하고 중심 회전한다. 길이는 배율로 곱하지 않는다.
+- 내부 점은 공통 EvaluateInnerDots/BuildDiamondDots를 사용하며 점멸 구간은 GetToggleBlink(progress,3)로 고정한다.
+- BP 위젯 계층·레이아웃은 변경하지 않는다. 기존 다른 화면의 공통 코너스캔 동작은 변경하지 않는다.
+
+### 회전·스케일 분리
+- FTerTargetCornerScanSettings.EvaluateCornerTransform은 단일 이동시간으로 각 커브를 별도 평가한다.
+- GrowthCurve는 기존 에셋 직렬화를 유지하기 위해 네이티브 이름을 보존하고 Details 이름만 Scale Curve로 표시한다.
+- 새 RotationCurve는 독립값이며 기존 두 BP에는 기존 GrowthCurve를 초기 복사해 종전 회전 보간을 보존한다.
+- 회전은 최단각 보간을 적용하지 않아 0→360 등의 명시적인 회전 수를 유지한다.
+
+## 2026-10-23 — 코너스캔 중앙 축소 / 아머 합류 순서
+
+- TerTargetCornerScanWidget::PaintCornerScan: 코너 박스 Extent에 Clamp(MarkerExpansion)을 곱한다.
+  MarkerExpansion = 1 - LeaderConvergeCurve(소멸 진행률)이며 소멸 전에는 1이다. 선 길이 소멸(Erase)은 그대로 병행한다.
+  이전 "선은 고정 바운드에서 소멸" 규칙을 대체한다(사용자 요청, 타겟·아머 공통).
+- UpdateMarker: ParentHUD가 있고 DockBelowHealth·Leader 단계이며 ArmorLeaderElapsed < Hold이면
+  ScanElapsed를 EraseStart로 고정한다. Hold가 끝나면 시계가 다시 진행되어 Shrink → Settled가 된다.
+- UpdateArmorDocking: Hold 누적 조건에서 자기 IsInfoAttached 검사는 제외한다(MarkerBox 모드는 Shrink에서 분리되므로
+  포함하면 교착). Hold 이후 보이는 항목은 MarkerPhase == Settled일 때만 Moving으로 전환한다. 숨김 항목은 즉시 전환.
+- 테스트: TerTargetArmorDockingTest에 Hold 후 Settled 전까지 Leader 유지, Settled에서 Moving 전환 검증 추가.
+
+### 선택 아머 포커스 상태
+- 부모 TargetVM.SelectedArmorEntryId 변화를 LastArmorFocusSelection으로 감지한다. Pending 선택은 Docked까지 기다리고 시작 후 소모한다.
+- 아머 Focus None→MovingOut→Visible(3회 점멸+Hold)→None. 복귀는 기존 Dock Moving→Docked를 사용한다.
+- Begin/Return은 기존 SetCompactLayout만 호출하며 BP 부모·슬롯을 변경하지 않는다. DockOrder를 보존한다.
+- 이동 목표는 기존 UpdateInfoPlacement를 사용하고 별도 위치를 하드코딩하지 않는다. 움직임은 시작 좌표부터 Focus 커브로 보간한다.
+- Focus는 최초 생성·복호화·락온 완료 메시지를 재실행하지 않는다. 마커는 완성된 코너만, 리드라인과 같은 GetToggleBlink(progress,3) 알파로 그린다.
+- 선택 변경 때만 목록을 검사·취소하며 새 배열이나 타이머를 생성하지 않는다. 월드 delta가0이면 기존 HUD Tick이 갱신을 중단한다.
+
+## 2026-10-23 — 아머 표시 영역이 없으면 즉시 합류
+- 리드라인의 투영 실패·화면 이탈·안전 영역 높이 부족·회피 배치 실패는 숨김 연출과 구분한다. 최초 락온 표시와 선택 아머 펼쳐 보기 모두 HP 아래 기존 가로 아머 목록으로 Hold/점멸 대기 없이 합류한다.
+- 기존 “비표시 시 Hold 후 합류” 중 실제 배치 실패에 해당하는 동작을 대체한다. 표시 가능한 경우의 복호화 → Hold → 코너 축소 → 합류는 유지한다.
+- WBP_ArmorInfoLayout의 기존 Horizontal Layout 및 Target Info → Armor → Docking → Armor Dock Move Duration / Curve를 사용한다. 선택 펼치기 실패 시 기존 행 순서와 현재 위치를 보존해 복귀한다. BP 위젯 계층과 레이아웃은 변경하지 않는다.
+- UpdateFallbackInfoPlacement는 아머의 bInfoFallback을 설정한다. UpdateArmorDocking은 이 경우 Hold/축소 대기를 건너뛰고 기존 Hor 합류 경로를 사용하며, UpdateArmorFocus는 펼치기 중 같은 판정에서 ReturnArmorFocus를 호출한다. End Mode가 Stay On Leader여도 배치 실패 시에 한해 기존 합류 경로를 허용한다. UpdateInfoPlacement의 다음 배치 평가에서 실패 상태를 재계산하며 별도 탐색·타이머·캐시를 추가하지 않는다.
+
+## 2026-10-23 — ArmorInfo 현재 / 전체 아머 텍스트
+- 대상은 WBP_ArmorInfo_VerWidget Designer의 ArmorInfo Common Text다. 기존 UTerArmorInfoViewModel.CurrentArmor / MaxArmor의 MVVM FieldNotify를 구독하여 현재 / 전체 아머를 표시한다. 게임플레이 객체 직접 참조나 매 프레임 수치 포맷은 추가하지 않는다.
+- 아머 이름과 같은 공통 복호화 텍스트 연출의 두 번째 행(Row 1)으로 등록한다. 최초 표시·기존 전체 재생에서 복호화하고, 완료 후 수치 변경은 바로 갱신하며 전체 연출을 다시 시작하지 않는다.
+- 글꼴·배치·색상은 WBP_ArmorInfo_VerWidget의 ArmorInfo에서 조정한다. 복호화 길이·문자·행 지연은 WBP_ArmorInfoLayout Class Defaults의 Text Reveal Duration / Text Scramble Characters / Text Row Start Interval 등 기존 텍스트 연출 속성을 사용한다. Hor에는 텍스트를 추가하지 않는다.
+- BindArmorLayouts에서 Ver의 ArmorInfo를 한 번 찾아 UPROPERTY로 보관한다. HandleModelChanged는 초기 스냅샷 및 CurrentArmor/MaxArmor 변경에만 FText::Format과 SetInfoText를 호출한다. 기존 이름·게이지 구독과 원문 동일값 방어, 완료된 텍스트 setter 생략 경로를 재사용한다. ViewModel 교체 시 기존 델리게이트 해제·새 모델 주입 경로를 따른다.
+
+## 2026-10-23 — 아머 즉시 합류 판정 완화
+- 아머 Ver 패널의 기존 회피 배치를 먼저 찾고, 실패했을 때만 완화 배치를 한 번 더 시도한다. 완화에서도 표시 공간을 확보할 수 없을 때 HP 아래 Hor 목록으로 합류한다. 최초 락온·선택 아머 펼치기 공통 경로다.
+- WBP_ArmorInfoLayout Class Defaults → Target Info → Armor → Placement:
+  Armor Placement Overlap Tolerance 기본48px: 몬스터·플레이어·다른 패널과의 작은 겹침 허용.
+  Armor Placement Edge Tolerance 기본64px: 화면 가장자리의 작은 이탈 허용. 이 단계에서는 일반 상하 제외 영역을 풀고 실제 화면 경계를 사용한다.
+- 두 허용치는 독립적이며 각 축의 패널 크기 25%를 상한으로 한다. 패널 전체가 화면 밖으로 빠지거나 장애물과 완전히 겹치는 배치는 허용하지 않는다. 둘 다0이면 기존 엄격한 판정이다.
+- 타겟 HP의 화면 상단 고정 기준·일반 배치 설정값·BP 계층은 변경하지 않는다. 여전히 투영할 수 없거나 전체 패널이 화면보다 크면 기존 즉시 합류를 사용한다.
+- UpdateInfoPlacement의 ParentHUD 아머 분기에서만 엄격 탐색 실패 후 기존 Obstacles 배열을 허용량만큼 안쪽으로 줄이고 확장 경계로 PushPanelClear를 재시도한다. 원래 배치 성공 시 추가 탐색이나 장애물 변환을 하지 않는다. 기존 스크래치 버퍼를 재사용하며 새로운 Tick·쿼리·캐시를 추가하지 않는다.
+
+## 2026-10-23 — 아머 배치 코드 정리
+- 동작과 BP 설정값은 유지한다. 일반 배치 → 완화 배치 → 합류 판정을 bPlacementFound로 정리하고 불필요한 람다·중첩 조건·중복 fallback 대입을 제거했다.
+- 허용량 계산을 min(패널 각 축의25%, 설정px / 화면Scale)로 표현해 의미를 직접 드러낸다. 계산은 기존과 같이 일반 배치 실패 시에만 수행하며, 새 배열·캐시·Tick을 추가하지 않는다.
+- 기존 WBP_ArmorInfoLayout의 Target Info → Armor → Placement 속성과 즉시 합류/선택 복귀 사용법은 동일하다.
