@@ -2,6 +2,11 @@
 
 #include "Animation/WidgetAnimation.h"
 
+UWidget* UTerInventoryModuleSocketEntryWidget::GetSelectionAnchor() const
+{
+    return MainSocketSize ? MainSocketSize.Get() : const_cast<ThisClass*>(this);
+}
+
 void UTerInventoryModuleSocketEntryWidget::PlaySocketOpen()
 {
     PlaySocketAnimation(WGA_Open, WGA_Close);

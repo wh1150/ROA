@@ -30,15 +30,14 @@ namespace TerEquipmentEffectSourcePrivate
 	// Case-sensitive, deliberately closed description vocabulary.
 	const TCHAR* const DescriptionArgumentNames[] = {TEXT("Value"), TEXT("Duration"), TEXT("MaxStack"), TEXT("Event")};
 
-	FFormatNamedArguments GetDescriptionArguments(const FTerEquipmentEffectEntry& Entry,
-	                                              const FTerEquipmentEffectRow& Row,
+	FFormatNamedArguments GetDescriptionArguments(const FTerEquipmentEffectDefinition& Entry,
 	                                              const UTerEquipmentEffectRegistry& Registry)
 	{
 		FFormatNamedArguments Arguments;
 		const auto* Registration = Registry.Effects.Find(Entry.EffectTag);
 		Arguments.Add(TEXT("Value"), Registration
-			                             ? Registration->FormatValue(Row.Magnitude)
-			                             : FText::AsNumber(Row.Magnitude));
+		                             ? Registration->FormatValue(Entry.Magnitude)
+		                             : FText::AsNumber(Entry.Magnitude));
 		if (!Entry.IsEventEffect()) return Arguments;
 		const FText* EventName = Registry.EventDisplayNames.Find(Entry.EventTag);
 		if (EventName && !EventName->IsEmpty()) Arguments.Add(TEXT("Event"), *EventName);
@@ -76,7 +75,7 @@ namespace TerEquipmentEffectSourcePrivate
 		return FText::Format(Format, Arguments);
 	}
 
-	bool ValidateEffect(const UGameplayEffect& Effect, const FTerEquipmentEffectEntry& Entry,
+	bool ValidateEffect(const UGameplayEffect& Effect, const FTerEquipmentEffectDefinition& Entry,
 	                    const FGameplayTag SetByCallerTag, FString& OutError)
 	{
 		const FArrayProperty* ComponentsProperty = FindFProperty<FArrayProperty>(
@@ -122,27 +121,103 @@ namespace TerEquipmentEffectSourcePrivate
 			return false;
 		}
 		const bool bStack = Entry.Timing == ETerEquipmentEffectTiming::EventStack;
-		const bool bDuration = Entry.Timing == ETerEquipmentEffectTiming::EventDuration ||
-			(bStack && Effect.DurationPolicy == EGameplayEffectDurationType::HasDuration);
-		const EGameplayEffectDurationType RequiredDuration = Entry.Timing == ETerEquipmentEffectTiming::EventInstant
-			                                                     ? EGameplayEffectDurationType::Instant
-			                                                     : bDuration
-			                                                     ? EGameplayEffectDurationType::HasDuration
-			                                                     : EGameplayEffectDurationType::Infinite;
-		float Duration = 0.0f;
-		if (Effect.DurationPolicy != RequiredDuration ||
-			(bDuration && (!Effect.DurationMagnitude.GetStaticMagnitudeIfPossible(1.0f, Duration) || !
-				FMath::IsFinite(Duration) || Duration <= 0.0f)) ||
-			(bStack
-				 ? (Effect.GetStackingType() != EGameplayEffectStackingType::AggregateBySource || Effect.
-					 GetStackLimitCount() < 1 ||
-					 Effect.GetStackExpirationPolicy() != EGameplayEffectStackingExpirationPolicy::ClearEntireStack ||
-					 Effect.bClearStackOnOverflow || !Effect.OverflowEffects.IsEmpty())
-				 : Effect.GetStackingType() != EGameplayEffectStackingType::None) ||
-			!Effect.Period.IsStatic() || Effect.Period.GetValueAtLevel(1.0f) != 0.0f || !Effect.Executions.IsEmpty())
+		EGameplayEffectDurationType RequiredDuration;
+		switch (Entry.Timing)
 		{
-			OutError = TEXT(
-				"Equipment GE duration/stacking must match its timing; stacks require AggregateBySource, a finite positive cap, whole-stack expiration and no overflow effects. Periods/executions are unsupported.");
+		case ETerEquipmentEffectTiming::Persistent:
+		case ETerEquipmentEffectTiming::TagConditional:
+			RequiredDuration = EGameplayEffectDurationType::Infinite;
+			break;
+		case ETerEquipmentEffectTiming::EventInstant:
+			RequiredDuration = EGameplayEffectDurationType::Instant;
+			break;
+		case ETerEquipmentEffectTiming::EventDuration:
+			RequiredDuration = EGameplayEffectDurationType::HasDuration;
+			break;
+		case ETerEquipmentEffectTiming::EventStack:
+			if (Effect.DurationPolicy != EGameplayEffectDurationType::Infinite &&
+				Effect.DurationPolicy != EGameplayEffectDurationType::HasDuration)
+			{
+				OutError = FString::Printf(TEXT("DurationPolicy is %s; EventStack requires Infinite or HasDuration."),
+					*UEnum::GetValueAsString(Effect.DurationPolicy));
+				return false;
+			}
+			RequiredDuration = Effect.DurationPolicy;
+			break;
+		default:
+			OutError = TEXT("Unsupported equipment effect timing.");
+			return false;
+		}
+		if (Effect.DurationPolicy != RequiredDuration)
+		{
+			OutError = FString::Printf(TEXT("DurationPolicy is %s; expected %s."),
+				*UEnum::GetValueAsString(Effect.DurationPolicy), *UEnum::GetValueAsString(RequiredDuration));
+			return false;
+		}
+		const bool bDuration = Effect.DurationPolicy == EGameplayEffectDurationType::HasDuration;
+		if (bDuration)
+		{
+			float Duration = 0.0f;
+			if (!Effect.DurationMagnitude.GetStaticMagnitudeIfPossible(1.0f, Duration))
+			{
+				OutError = TEXT("DurationMagnitude must use ScalableFloat evaluated at level 1; SetByCaller/attribute/MMC duration is unsupported.");
+				return false;
+			}
+			if (!FMath::IsFinite(Duration) || Duration <= 0.0f)
+			{
+				OutError = FString::Printf(TEXT("DurationMagnitude at level 1 is %g; expected a finite value > 0."), Duration);
+				return false;
+			}
+		}
+		const EGameplayEffectStackingType RequiredStacking = bStack
+			? EGameplayEffectStackingType::AggregateBySource : EGameplayEffectStackingType::None;
+		if (Effect.GetStackingType() != RequiredStacking)
+		{
+			OutError = FString::Printf(TEXT("StackingType is %s; expected %s."),
+				*UEnum::GetValueAsString(Effect.GetStackingType()), *UEnum::GetValueAsString(RequiredStacking));
+			return false;
+		}
+		if (bStack)
+		{
+			if (Effect.GetStackLimitCount() < 1)
+			{
+				OutError = FString::Printf(TEXT("StackLimitCount is %d; expected >= 1."), Effect.GetStackLimitCount());
+				return false;
+			}
+			if (bDuration && Effect.GetStackExpirationPolicy() != EGameplayEffectStackingExpirationPolicy::ClearEntireStack)
+			{
+				OutError = FString::Printf(TEXT("StackExpirationPolicy is %s; timed stacks require ClearEntireStack."),
+					*UEnum::GetValueAsString(Effect.GetStackExpirationPolicy()));
+				return false;
+			}
+			if (Effect.bClearStackOnOverflow)
+			{
+				OutError = TEXT("bClearStackOnOverflow must be false to preserve equipment stack ownership.");
+				return false;
+			}
+			if (!Effect.OverflowEffects.IsEmpty())
+			{
+				OutError = FString::Printf(TEXT("OverflowEffects has %d entries; expected none."), Effect.OverflowEffects.Num());
+				return false;
+			}
+		}
+		if (Effect.DurationPolicy != EGameplayEffectDurationType::Instant)
+		{
+			if (!Effect.Period.IsStatic())
+			{
+				OutError = TEXT("Period must be a constant 0 without a curve; periodic effects are unsupported.");
+				return false;
+			}
+			const float Period = Effect.Period.GetValueAtLevel(1.0f);
+			if (Period != 0.0f)
+			{
+				OutError = FString::Printf(TEXT("Period is %g; expected 0."), Period);
+				return false;
+			}
+		}
+		if (!Effect.Executions.IsEmpty())
+		{
+			OutError = FString::Printf(TEXT("Executions has %d entries; executions are unsupported."), Effect.Executions.Num());
 			return false;
 		}
 		for (const FGameplayModifierInfo& Modifier : Effect.Modifiers)
@@ -159,63 +234,82 @@ namespace TerEquipmentEffectSourcePrivate
 		}
 		return true;
 	}
+
+	bool ValidateEntry(const FTerEquipmentEffectDefinition& Entry, const UTerEquipmentEffectRegistry* Registry,
+		FString& OutError)
+	{
+		const auto Validate = [&]()
+		{
+			if (!Entry.IsEventEffect() && Entry.bMatchEquippedBurstNumber)
+			{
+				OutError = TEXT("Persistent equipment effects cannot use MatchEquippedBurstNumber.");
+				return false;
+			}
+			if ((!Entry.IsEventEffect() && Entry.Timing != ETerEquipmentEffectTiming::Persistent && Entry.Timing !=
+					ETerEquipmentEffectTiming::TagConditional) ||
+				(Entry.Target != ETerEquipmentEffectTarget::Self && Entry.Target != ETerEquipmentEffectTarget::EventTarget) ||
+				(Entry.IsEventEffect()
+					 ? !Entry.EventTag.IsValid()
+					 : (Entry.Target != ETerEquipmentEffectTarget::Self || Entry.EventTag.IsValid() || !Entry.EventTagConditions
+						 .IsEmpty())))
+			{
+				OutError = TEXT(
+					"Equipment timing/target/event data combination is invalid; event effects require EventTag and persistent effects require Self with no event data.");
+				return false;
+			}
+			if (!Entry.EffectTag.IsValid() || !FMath::IsFinite(Entry.Magnitude) ||
+				!FMath::IsFinite(Entry.CooldownSeconds) || Entry.CooldownSeconds < 0.0f ||
+				(!Entry.IsEventEffect() && Entry.CooldownSeconds != 0.0f))
+			{
+				OutError = TEXT("Effect requires a valid EffectTag, finite Magnitude and finite nonnegative event-only CooldownSeconds.");
+				return false;
+			}
+			if (!Registry)
+			{
+				OutError = TEXT("An effect registry is required.");
+				return false;
+			}
+			const auto* Registration = Registry->ResolveEffect(Entry.EffectTag, OutError);
+			return Registration && ValidateEffect(*Registration->EffectClass->GetDefaultObject<UGameplayEffect>(),
+				Entry, Registration->SetByCallerTag, OutError);
+		};
+		if (Validate()) return true;
+		const auto* Registration = Registry ? Registry->Effects.Find(Entry.EffectTag) : nullptr;
+		OutError = FString::Printf(TEXT("%s: effect '%s', timing %s, GE '%s': %s"),
+			*Entry.SourceLabel, *Entry.EffectTag.ToString(), *UEnum::GetValueAsString(Entry.Timing),
+			*GetNameSafe(Registration ? Registration->EffectClass.Get() : nullptr), *OutError);
+		return false;
+	}
 }
 
-const FTerEquipmentEffectRow* FTerEquipmentEffectSource::ResolveEffectRow(
-	const FTerEquipmentEffectEntry& Entry, FString& OutError) const
+FTerEquipmentEffectDefinition FTerEquipmentEffectDefinition::FromRow(
+	const FTerEquipmentEffectEntry& Entry, const FTerEquipmentEffectRow& Row)
 {
-	if ((!Entry.IsEventEffect() && Entry.Timing != ETerEquipmentEffectTiming::Persistent && Entry.Timing !=
-			ETerEquipmentEffectTiming::TagConditional) ||
-		(Entry.Target != ETerEquipmentEffectTarget::Self && Entry.Target != ETerEquipmentEffectTarget::EventTarget) ||
-		(Entry.IsEventEffect()
-			 ? !Entry.EventTag.IsValid()
-			 : (Entry.Target != ETerEquipmentEffectTarget::Self || Entry.EventTag.IsValid() || !Entry.EventTagConditions
-				 .IsEmpty())))
-	{
-		OutError = TEXT(
-			"Equipment timing/target/event data combination is invalid; event effects require EventTag and persistent effects require Self with no event data.");
-		return nullptr;
-	}
-	if (!Entry.EffectTag.IsValid() || !Entry.MagnitudeRow.DataTable ||
-		Entry.MagnitudeRow.DataTable->GetRowStruct() != FTerEquipmentEffectRow::StaticStruct() || Entry.MagnitudeRow.
-		RowName.IsNone())
-	{
-		OutError = TEXT("Equipment effect requires an effect tag and a row handle to FTerEquipmentEffectRow.");
-		return nullptr;
-	}
-	const auto* Row = Entry.MagnitudeRow.GetRow<FTerEquipmentEffectRow>(TEXT("EquipmentEffects"));
-	if (!Row || (SetTag.IsValid()
-		             ? (!Row->ItemRowName.IsNone() || Row->SetTag != SetTag || !ItemRowName.IsNone())
-		             : (ItemRowName.IsNone() || Row->ItemRowName != ItemRowName || Row->SetTag.IsValid())) ||
-		Row->EffectTag != Entry.EffectTag || !FMath::IsFinite(Row->Magnitude) || !FMath::IsFinite(Row->CooldownSeconds)
-		||
-		Row->CooldownSeconds < 0.0f || (!Entry.IsEventEffect() && Row->CooldownSeconds != 0.0f))
-	{
-		OutError = TEXT(
-			"Equipment effect row must match ItemRowName/EffectTag, with finite magnitude and nonnegative event-only cooldown.");
-		return nullptr;
-	}
-	return Row;
+	FTerEquipmentEffectDefinition Result;
+	Result.Timing = Entry.Timing;
+	Result.Target = Entry.Target;
+	Result.EventTag = Entry.EventTag;
+	Result.EventTagConditions = Entry.EventTagConditions;
+	Result.bMatchEquippedBurstNumber = Entry.bMatchEquippedBurstNumber;
+	Result.EffectTag = Row.EffectTag;
+	Result.Magnitude = Row.Magnitude;
+	Result.CooldownSeconds = Row.CooldownSeconds;
+	Result.Description = Row.Description;
+	Result.SourceLabel = FString::Printf(TEXT("%s row '%s'"),
+		*GetPathNameSafe(Entry.MagnitudeRow.DataTable), *Entry.MagnitudeRow.RowName.ToString());
+	return Result;
 }
 
 bool FTerEquipmentEffectSource::ValidateLoadedEffects(FString& OutError) const
 {
-	for (const FTerEquipmentEffectEntry& Entry : Effects)
+	for (const FTerEquipmentEffectDefinition& Entry : Effects)
 	{
-		if (!ResolveEffectRow(Entry, OutError)) return false;
-		const FTerEquipmentEffectRegistration* Registration = EffectRegistry
-			                                                      ? EffectRegistry->ResolveEffect(
-				                                                      Entry.EffectTag, OutError)
-			                                                      : nullptr;
-		if (!Registration)
+		if (SetTag.IsValid() && Entry.bMatchEquippedBurstNumber)
 		{
-			if (!EffectRegistry) OutError = TEXT("Equipment effects require a Fragment-scoped effect registry.");
+			OutError = TEXT("Set stages cannot match an equipped burst number.");
 			return false;
 		}
-		if (!TerEquipmentEffectSourcePrivate::ValidateEffect(
-			*Registration->EffectClass->GetDefaultObject<UGameplayEffect>(), Entry, Registration->SetByCallerTag,
-			OutError))
-			return false;
+		if (!TerEquipmentEffectSourcePrivate::ValidateEntry(Entry, EffectRegistry, OutError)) return false;
 	}
 	for (const TSoftClassPtr<UTerGameplayAbility_EquipmentPassive>& Ability : PassiveAbilities)
 	{
@@ -237,10 +331,9 @@ bool FTerEquipmentEffectSource::BuildEffectSpecs(UAbilitySystemComponent& Abilit
 	if (!ValidateLoadedEffects(OutError)) return false;
 	FGameplayEffectContextHandle EffectContext = AbilitySystem.MakeEffectContext();
 	EffectContext.AddSourceObject(SourceObject);
-	for (const FTerEquipmentEffectEntry& Entry : Effects)
+	for (const FTerEquipmentEffectDefinition& Entry : Effects)
 	{
 		const auto* Registration = EffectRegistry->ResolveEffect(Entry.EffectTag, OutError);
-		const auto* Row = ResolveEffectRow(Entry, OutError);
 		for (const FGameplayModifierInfo& Modifier : Registration->EffectClass->GetDefaultObject<UGameplayEffect>()->
 		                                                           Modifiers)
 		{
@@ -260,25 +353,27 @@ bool FTerEquipmentEffectSource::BuildEffectSpecs(UAbilitySystemComponent& Abilit
 			OutSpecs.Reset();
 			return false;
 		}
-		Spec.Data->SetSetByCallerMagnitude(Registration->SetByCallerTag, Row->Magnitude);
+		Spec.Data->SetSetByCallerMagnitude(Registration->SetByCallerTag, Entry.Magnitude);
 		OutSpecs.Add(MoveTemp(Spec));
 	}
 	return true;
 }
 
-bool FTerEquipmentEffectSource::BuildEventEffectSpec(const FTerEquipmentEffectEntry& Entry,
+bool FTerEquipmentEffectSource::BuildEventEffectSpec(const FTerEquipmentEffectDefinition& Entry,
                                                      UAbilitySystemComponent& SourceASC,
                                                      UAbilitySystemComponent& TargetASC,
                                                      UObject* SourceObject, FGameplayEffectSpecHandle& OutSpec,
                                                      FString& OutError) const
 {
 	OutSpec = FGameplayEffectSpecHandle();
-	const auto* Row = ResolveEffectRow(Entry, OutError);
-	const auto* Registration = EffectRegistry ? EffectRegistry->ResolveEffect(Entry.EffectTag, OutError) : nullptr;
-	if (!Entry.IsEventEffect() || !Row || !Registration) return false;
+	if (!Entry.IsEventEffect())
+	{
+		OutError = TEXT("Cannot build an event spec for a non-event effect.");
+		return false;
+	}
+	if (!TerEquipmentEffectSourcePrivate::ValidateEntry(Entry, EffectRegistry, OutError)) return false;
+	const auto* Registration = EffectRegistry->ResolveEffect(Entry.EffectTag, OutError);
 	const UGameplayEffect* GE = Registration->EffectClass->GetDefaultObject<UGameplayEffect>();
-	if (!TerEquipmentEffectSourcePrivate::ValidateEffect(*GE, Entry, Registration->SetByCallerTag, OutError)) return
-		false;
 	for (const FGameplayModifierInfo& Modifier : GE->Modifiers)
 	{
 		if (!TargetASC.HasAttributeSetForAttribute(Modifier.Attribute))
@@ -295,7 +390,7 @@ bool FTerEquipmentEffectSource::BuildEventEffectSpec(const FTerEquipmentEffectEn
 		OutError = TEXT("Could not build event GE spec.");
 		return false;
 	}
-	OutSpec.Data->SetSetByCallerMagnitude(Registration->SetByCallerTag, Row->Magnitude);
+	OutSpec.Data->SetSetByCallerMagnitude(Registration->SetByCallerTag, Entry.Magnitude);
 	return true;
 }
 
@@ -304,24 +399,24 @@ EDataValidationResult FTerEquipmentEffectSource::ValidateData(FDataValidationCon
 {
 	EDataValidationResult Result = EDataValidationResult::Valid;
 	FString Error;
-	for (const FTerEquipmentEffectEntry& Entry : Effects)
+	for (const FTerEquipmentEffectDefinition& Entry : Effects)
 	{
-		const auto* Registration = EffectRegistry ? EffectRegistry->ResolveEffect(Entry.EffectTag, Error) : nullptr;
-		if (!EffectRegistry) Error = TEXT("Equipment effects require a Fragment-scoped registry.");
-		if (!Registration || !ResolveEffectRow(Entry, Error) ||
-			!TerEquipmentEffectSourcePrivate::ValidateEffect(
-				*Registration->EffectClass->GetDefaultObject<UGameplayEffect>(), Entry, Registration->SetByCallerTag,
-				Error))
+		if (SetTag.IsValid() && Entry.bMatchEquippedBurstNumber)
+		{
+			Context.AddError(FText::FromString(TEXT("Set stages cannot match an equipped burst number.")));
+			Result = EDataValidationResult::Invalid;
+		}
+		if (!TerEquipmentEffectSourcePrivate::ValidateEntry(Entry, EffectRegistry, Error))
 		{
 			Context.AddError(FText::FromString(Error));
 			Result = EDataValidationResult::Invalid;
 		}
-		if (const auto* Row = ResolveEffectRow(Entry, Error); Row && EffectRegistry && !Row->Description.IsEmpty())
+		if (EffectRegistry && !Entry.Description.IsEmpty())
 		{
 			const auto Arguments = TerEquipmentEffectSourcePrivate::GetDescriptionArguments(
-				Entry, *Row, *EffectRegistry);
+				Entry, *EffectRegistry);
 			TArray<FString> Names;
-			FTextFormat(Row->Description).GetFormatArgumentNames(Names);
+			FTextFormat(Entry.Description).GetFormatArgumentNames(Names);
 			for (const FString& Name : Names)
 			{
 				bool bKnown = false;
@@ -332,8 +427,8 @@ EDataValidationResult FTerEquipmentEffectSource::ValidateData(FDataValidationCon
 				if (!bKnown || !Arguments.Contains(Name))
 				{
 					Context.AddWarning(FText::FromString(FString::Printf(
-						TEXT("Equipment description row '%s': argument '%s' is %s; displayed as empty."),
-						*Entry.MagnitudeRow.RowName.ToString(), *Name,
+						TEXT("Equipment description '%s': argument '%s' is %s; displayed as empty."),
+						*Entry.SourceLabel, *Name,
 						bKnown ? TEXT("unavailable for this effect") : TEXT("unknown"))));
 				}
 			}
@@ -373,27 +468,30 @@ void FTerEquipmentEffectSource::GetInfoRows(TArray<FTerItemInfoRow>& OutRows) co
 		if (UClass* Class = Ability.Get()) Class->GetDefaultObject<UTerGameplayAbility_EquipmentPassive>()->GetEquipmentInfoRows(ItemRowName, SetTag, OutRows);
 	}
 	FString Error;
-	for (const FTerEquipmentEffectEntry& Entry : Effects)
+	for (const FTerEquipmentEffectDefinition& Entry : Effects)
 	{
-		const auto* Row = ResolveEffectRow(Entry, Error);
-		if (!Row || !EffectRegistry)
+		if (!TerEquipmentEffectSourcePrivate::ValidateEntry(Entry, EffectRegistry, Error))
 		{
 			UE_LOG(LogTer, Warning, TEXT("Cannot build equipment effect info: %s"), *Error);
 			continue;
 		}
 		FTerItemInfoRow& Info = OutRows.AddDefaulted_GetRef();
 		Info.KeyTag = Entry.EffectTag;
-		Info.bUseDescription = !Row->Description.IsEmpty();
+		Info.bUseDescription = !Entry.Description.IsEmpty();
 		if (Info.bUseDescription)
 		{
-			Info.Description = TerEquipmentEffectSourcePrivate::FormatDescription(Row->Description,
-				TerEquipmentEffectSourcePrivate::GetDescriptionArguments(Entry, *Row, *EffectRegistry));
+			Info.Description = TerEquipmentEffectSourcePrivate::FormatDescription(Entry.Description,
+				TerEquipmentEffectSourcePrivate::GetDescriptionArguments(Entry, *EffectRegistry));
+			const auto* Registration = EffectRegistry->Effects.Find(Entry.EffectTag);
+			if (!Info.Description.IsEmpty() && Registration && !Registration->DisplayName.IsEmpty()) Info.Description = FText::Format(
+				NSLOCTEXT("TerItemInfo", "NamedEffectDescription", "{0}: {1}"),
+				Registration->DisplayName, Info.Description);
 		}
 		else
 		{
 			Info.Label = EffectRegistry->GetEffectDisplayName(Entry.EffectTag);
 			const auto* Registration = EffectRegistry->Effects.Find(Entry.EffectTag);
-			Info.Value = Registration ? Registration->FormatValue(Row->Magnitude) : FText::AsNumber(Row->Magnitude);
+			Info.Value = Registration ? Registration->FormatValue(Entry.Magnitude) : FText::AsNumber(Entry.Magnitude);
 		}
 	}
 }

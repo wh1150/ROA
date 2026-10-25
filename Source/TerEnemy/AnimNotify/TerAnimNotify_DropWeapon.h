@@ -2,10 +2,10 @@
 
 #include "CoreMinimal.h"
 #include "Animation/AnimNotifies/AnimNotify.h"
-#include "UTerAnimNotify_DropWeapon.generated.h"
+#include "TerAnimNotify_DropWeapon.generated.h"
 
 UCLASS()
-class TERENEMY_API UUTerAnimNotify_DropWeapon : public UAnimNotify {
+class TERENEMY_API UTerAnimNotify_DropWeapon : public UAnimNotify {
 	GENERATED_BODY()
 	
 public:

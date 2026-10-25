@@ -9,6 +9,7 @@
 #include "AbilitySystem/TerGameplayAbility_EquipmentPassive.h"
 #include "GameplayEffect.h"
 #include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
+#include "Items/Fragment/TerItemFragment_BurstModifier.h"
 #include "Items/TerItemInstance.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemRowData.h"
@@ -29,6 +30,11 @@ bool UTerEquipmentInstance::TryResolveLoadedEquippedAssets(
 	{
 		OutError = TEXT("ItemDefinition is invalid.");
 		return false;
+	}
+	if (const auto* Modifier = ItemDefinition->FindFragment<UTerItemFragment_BurstModifier>())
+	{
+		FTerBurstModifiers Values;
+		if (!Modifier->GetModifiers(*ItemDefinition, Values, OutError)) return false;
 	}
 
 	TArray<FSoftObjectPath> EquippedPaths;
@@ -97,10 +103,15 @@ UTerEquipmentInstance* UTerEquipmentInstance::Create(
 
 bool UTerEquipmentInstance::ApplyEffects(UAbilitySystemComponent* ASC, const TArray<FGameplayEffectSpecHandle>& Specs)
 {
-	EffectRuntime = NewObject<UTerEquipmentEffectRuntime>(this);
 	FTerEquipmentEffectSource Source;
-	if (const auto* Fragment = SourceItemDefinition->FindFragment<UTerItemFragment_EquipmentEffects>()) Source =
-		Fragment->GetEffectSource(*SourceItemDefinition);
+	FString Error;
+	if (const auto* Fragment = SourceItemDefinition->FindFragment<UTerItemFragment_EquipmentEffects>();
+		Fragment && !Fragment->GetEffectSource(*SourceItemDefinition, Source, Error))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Cannot resolve equipment effects: %s"), *Error);
+		return false;
+	}
+	EffectRuntime = NewObject<UTerEquipmentEffectRuntime>(this);
 	EffectRuntime->Initialize(CastChecked<UTerEquipmentManagerComponent>(GetOuter()), Source, this);
 	return EffectRuntime->ApplyEffects(ASC, Specs);
 }

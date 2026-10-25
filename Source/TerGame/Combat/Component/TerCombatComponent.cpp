@@ -337,7 +337,7 @@ UAnimMontage* UTerCombatComponent::ResolveReactionMontage(const FTerCombatReacti
 	return OverrideMontage ? OverrideMontage->Get() : Montages ? Montages->Resolve(GetOwner(), AttackDirection) : nullptr;
 }
 
-bool UTerCombatComponent::BeginReaction(const FTerCombatReactionResult& InResult, const FVector& AttackDirection, const FTerCombatReactionMontages* OneShotMontages)
+bool UTerCombatComponent::BeginReaction(const FTerCombatReactionResult& InResult, const FVector& AttackDirection, const FTerCombatReactionMontages* OneShotMontages, bool bRestartSameReaction)
 {
 	const ETerCombatReaction Reaction = InResult.Reaction;
 	const FTerCombatReactionResult Result(Reaction, TerCombatReactionStages::NormalizeAttackStage(InResult.ReactionStage));
@@ -352,8 +352,8 @@ bool UTerCombatComponent::BeginReaction(const FTerCombatReactionResult& InResult
 	const TerCombatComponentPrivate::FReactionRules ActiveRules = TerCombatComponentPrivate::GetReactionRules(
 		IsHarmlessStaggerActive() ? FTerCombatReactionResult(ETerCombatReaction::GuardHit) : ActiveReactionResult);
 	const int32 Comparison = TerCombatComponentPrivate::CompareReactionRules(IncomingRules, ActiveRules);
-	if (ActiveReactionResult.Reaction != ETerCombatReaction::None && Comparison <= 0
-		&& !(Comparison == 0 && IncomingRules.bAllowRestart && Result == ActiveReactionResult))
+	const bool bCanRestart = Comparison == 0 && (IncomingRules.bAllowRestart || bRestartSameReaction) && Result == ActiveReactionResult;
+	if (ActiveReactionResult.Reaction != ETerCombatReaction::None && Comparison <= 0 && !bCanRestart)
 	{
 		return false;
 	}

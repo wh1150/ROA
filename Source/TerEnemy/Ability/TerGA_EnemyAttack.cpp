@@ -1,16 +1,16 @@
 ﻿#include "TerGA_EnemyAttack.h"
-
 #include "Character/TerWalkerCharacter.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "AI/Combat/TerAIAttackTraceComponent.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Combat/TerCombatGameplayTags.h"
-#include "Combat/Data/TerCombatReactionTypes.h"
+#include "MotionWarpingComponent.h"
 #include "Controller/TerWalkerAIController.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Combat/TerEnemyCombatComponent.h"
+#include "Character/TerCharacter.h"
 
 UTerGA_EnemyAttack::UTerGA_EnemyAttack()
 {
@@ -28,15 +28,12 @@ bool UTerGA_EnemyAttack::EndComboAttack()
 	return true;
 }
 
-void UTerGA_EnemyAttack::SetAttackDamage(float InWeakDamage, float InWeakPoiseDamage, float InStrongDamage, float InStrongPoiseDamage,
-	FGameplayTag InWeakReactionStage, FGameplayTag InStrongReactionStage)
+void UTerGA_EnemyAttack::SetAttackDamage(float InWeakDamage, float InWeakPoiseDamage, float InStrongDamage, float InStrongPoiseDamage)
 {
 	WeakDamage = InWeakDamage;
 	WeakPoiseDamage = InWeakPoiseDamage;
 	StrongDamage = InStrongDamage;
 	StrongPoiseDamage = InStrongPoiseDamage;
-	WeakReactionStage = InWeakReactionStage;
-	StrongReactionStage = InStrongReactionStage;
 }
 
 void UTerGA_EnemyAttack::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
@@ -54,6 +51,11 @@ void UTerGA_EnemyAttack::ActivateAbility(const FGameplayAbilitySpecHandle Handle
 	Enemy->GetCharacterMovement()->bUseControllerDesiredRotation = false;
 	Enemy->AttackTrace->OnTraceHit.AddUniqueDynamic(this, &ThisClass::HandleAttackTraceHit);
 	Enemy->AttackTrace->BeginAttack();
+	
+	// 호밍
+	Enemy->MotionWarpingComponent->AddOrUpdateWarpTargetFromComponent(TEXT("HomingTarget"), 
+		Enemy->TargetPlayer->GetRootComponent(), NAME_None, true, 
+		EWarpTargetLocationOffsetDirection::TargetsForwardVector, FVector::ZeroVector, FRotator::ZeroRotator);
 	
 	UAbilityTask_PlayMontageAndWait* Task = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
 		this, NAME_None, Enemy->ReservedAttackMontage, 1.f, NAME_None, 
@@ -94,18 +96,16 @@ void UTerGA_EnemyAttack::HandleAttackTraceHit(const FHitResult& Hit, FName HitId
 	Params.HitId = HitId;
 	Params.AttackDirection = Enemy ? Hit.GetActor()->GetActorLocation() - Enemy->GetActorLocation() : FVector::ZeroVector;
 	Params.bCanBeGuarded = bCanBeGuarded;
-	
+	Params.ReactionStage = ReactionStageOverride;
 	if (Enemy->IsStrongAttackActive())
 	{
 		Params.FixedDamage = StrongDamage;
 		Params.PoiseDamage = StrongPoiseDamage;
-		Params.ReactionStage = TerCombatReactionStages::ResolveOverride(ReactionStageOverride, StrongReactionStage);
 	}
 	else
 	{
 		Params.FixedDamage = WeakDamage;
 		Params.PoiseDamage = WeakPoiseDamage;
-		Params.ReactionStage = TerCombatReactionStages::ResolveOverride(ReactionStageOverride, WeakReactionStage);
 	}
 	FTerCombatHitDispatcher::Dispatch(Params);
 }

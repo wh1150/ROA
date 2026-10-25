@@ -29,11 +29,15 @@ void UTerEnemyCombatComponent::HandleDamageResolved(const FTerGameplayEffectCont
 	ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetOwner());
 	if (!Enemy || IsDead()) return;
 
+	const bool bShouldApplyKnockback = ResolveHitReaction(CombatHitData, Resolution).Reaction != ETerCombatReaction::None;
 	Super::HandleDamageResolved(EffectContext, CombatHitData, Resolution);
 	if (IsDead()) return;
 	
-	// 피격 시 넉백
-	ApplyKnockback(CombatHitData.GetAttackDirection());
+	// 이번 타격이 피격 반응을 유발할 때만 넉백을 적용한다.
+	if (bShouldApplyKnockback)
+	{
+		ApplyKnockback(CombatHitData.GetAttackDirection());
+	}
 	
 	// 플레이어 미발견 상태에서 피격 시 플레이어 인지 처리 
 	const UAbilitySystemComponent* SourceASC = EffectContext.GetOriginalInstigatorAbilitySystemComponent();

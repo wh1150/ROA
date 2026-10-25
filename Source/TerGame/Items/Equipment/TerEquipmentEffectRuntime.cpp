@@ -8,6 +8,8 @@
 #include "AbilitySystem/TerGameplayAbility_EquipmentPassive.h"
 #include "GameplayEffect.h"
 #include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
+#include "Items/Equipment/TerEquipmentInstance.h"
+#include "Player/Event/TerPlayerEventTags.h"
 #include "Items/TerItemInstance.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemRowData.h"
@@ -87,7 +89,7 @@ void UTerEquipmentEffectRuntime::StartEventSubscriptions()
 	if (!ASC || !ASC->IsOwnerActorAuthoritative()) return;
 	bEventSubscriptionsActive = true;
 	EventRuntime.SetNum(Source.Effects.Num());
-	for (const FTerEquipmentEffectEntry& Entry : Source.Effects)
+	for (const FTerEquipmentEffectDefinition& Entry : Source.Effects)
 		if (Entry.IsEventEffect()) EventFilter.AddTag(Entry.EventTag);
 	if (!EventFilter.IsEmpty())
 		EventDelegate = ASC->AddGameplayEventTagContainerDelegate(EventFilter,
@@ -127,9 +129,9 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 	UAbilitySystemComponent* SourceASC = AppliedAbilitySystem.Get();
 	if (!bEventSubscriptionsActive || bHandlingEvent || !Payload || !SourceASC || !SourceASC->
 		IsOwnerActorAuthoritative()) return;
-	const auto* Fragment = &Source;
+	const auto* EffectSource = &Source;
 	UWorld* World = SourceASC->GetWorld();
-	if (!Fragment || !World) return;
+	if (!EffectSource || !World) return;
 	TGuardValue<bool> HandlingGuard(bHandlingEvent, true);
 	const uint32 Generation = EventGeneration;
 	// Expired handles carry no contribution and cannot be reused by a new stack lifetime.
@@ -139,15 +141,23 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 		return !Target || !Target->GetActiveGameplayEffect(Application.Handle);
 	});
 	const FGameplayEventData Event = *Payload;
-	for (int32 Index = 0; Index < Fragment->Effects.Num(); ++Index)
+	for (int32 Index = 0; Index < EffectSource->Effects.Num(); ++Index)
 	{
 		if (!bEventSubscriptionsActive || Generation != EventGeneration || !EventRuntime.IsValidIndex(Index)) return;
 		// No references into mutable runtime arrays survive calls into GAS.
-		const FTerEquipmentEffectEntry Entry = Fragment->Effects[Index];
+		const FTerEquipmentEffectDefinition Entry = EffectSource->Effects[Index];
 		if (!Entry.IsEventEffect() || !EventTag.MatchesTag(Entry.EventTag) ||
 			(!Entry.EventTagConditions.IsEmpty() && !Entry.EventTagConditions.Matches(Event.InstigatorTags)) ||
 			World->GetTimeSeconds() < EventRuntime[Index].NextAllowedTime)
 			continue;
+		if (Entry.bMatchEquippedBurstNumber)
+		{
+			const auto* Equipment = Cast<UTerEquipmentInstance>(SourceObject.Get());
+			const FTerEquipmentSlot Slot = Equipment ? Equipment->GetEquipmentSlot() : FTerEquipmentSlot();
+			const int32 Number = Slot.SlotIndex == 0 ? TerEquipmentSlots::GetBurstNumber(Slot.SlotType) : 0;
+			if (Number == 0 || !EventTag.MatchesTag(TerPlayerEventTags::Burst) || Event.EventMagnitude != static_cast<float>(Number))
+				continue;
+		}
 		UAbilitySystemComponent* Target = Entry.Target == ETerEquipmentEffectTarget::Self
 			                                  ? SourceASC
 			                                  : UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(
@@ -160,8 +170,7 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 		}
 		FString Error;
 		FGameplayEffectSpecHandle Spec;
-		const FTerEquipmentEffectRow* Row = Fragment->ResolveEffectRow(Entry, Error);
-		if (!Row || !Fragment->BuildEventEffectSpec(Entry, *SourceASC, *Target, SourceObject, Spec, Error))
+		if (!EffectSource->BuildEventEffectSpec(Entry, *SourceASC, *Target, SourceObject, Spec, Error))
 		{
 			UE_LOG(LogTer, Warning, TEXT("Equipment event '%s' skipped: %s"), *EventTag.ToString(), *Error);
 			continue;
@@ -199,7 +208,7 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 			}
 		}
 		const double PreviousCooldown = EventRuntime[Index].NextAllowedTime;
-		EventRuntime[Index].NextAllowedTime = World->GetTimeSeconds() + Row->CooldownSeconds;
+		EventRuntime[Index].NextAllowedTime = World->GetTimeSeconds() + Entry.CooldownSeconds;
 		const FActiveGameplayEffectHandle Handle = SourceASC->ApplyGameplayEffectSpecToTarget(*Spec.Data.Get(), Target);
 		const bool bSuccess = Handle.WasSuccessfullyApplied();
 		int32 Contribution = -1;

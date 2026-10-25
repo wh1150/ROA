@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "StateTreeTaskBase.h"
-#include "TerSwordWalkerStateTreeTasks.generated.h"
+#include "TerMeleeWalkerStateTreeTasks.generated.h"
 
 class ATerWalkerCharacter;
 class ATerWalkerAIController;
@@ -19,12 +19,12 @@ struct FTaskInstanceData
 	TObjectPtr<ATerWalkerCharacter> Enemy;
 };
 
-USTRUCT(meta=(DisplayName="Sword Walker Idle"))
-struct TERENEMY_API FSwordWalkerIdleTask : public FStateTreeTaskCommonBase
+USTRUCT(meta=(DisplayName="Walker Idle"))
+struct TERENEMY_API FWalkerIdleTask : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
 	
-	FSwordWalkerIdleTask();
+	FWalkerIdleTask();
 	
 	using FInstanceDataType = FTaskInstanceData;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
@@ -43,96 +43,96 @@ struct TERENEMY_API FSwordWalkerDrawTask : public FStateTreeTaskCommonBase
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 };
 
-USTRUCT(meta=(DisplayName="Sword Walker Approach"))
-struct TERENEMY_API FSwordWalkerApproachTask : public FStateTreeTaskCommonBase
+USTRUCT(meta=(DisplayName="Walker Approach"))
+struct TERENEMY_API FWalkerApproachTask : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
 	
-	FSwordWalkerApproachTask();
+	FWalkerApproachTask();
 	
 	using FInstanceDataType = FTaskInstanceData;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 };
 
-USTRUCT(meta=(DisplayName="Sword Walker Chase"))
-struct TERENEMY_API FSwordWalkerChaseTask : public FStateTreeTaskCommonBase
+USTRUCT(meta=(DisplayName="Walker Chase"))
+struct TERENEMY_API FWalkerChaseTask : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
 	
-	FSwordWalkerChaseTask();
+	FWalkerChaseTask();
 	
 	using FInstanceDataType = FTaskInstanceData;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 };
 
-USTRUCT(meta=(DisplayName="Sword Walker Attack"))
-struct TERENEMY_API FSwordWalkerAttackTask : public FStateTreeTaskCommonBase
+USTRUCT(meta=(DisplayName="Walker Attack"))
+struct TERENEMY_API FWalkerAttackTask : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
 	
-	FSwordWalkerAttackTask();
+	FWalkerAttackTask();
 	
 	using FInstanceDataType = FTaskInstanceData;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 };
 
-USTRUCT(meta=(DisplayName="Sword Walker Dodge"))
-struct TERENEMY_API FSwordWalkerDodgeTask : public FStateTreeTaskCommonBase
+USTRUCT(meta=(DisplayName="Walker Dodge"))
+struct TERENEMY_API FWalkerDodgeTask : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
 	
-	FSwordWalkerDodgeTask();
+	FWalkerDodgeTask();
 	
 	using FInstanceDataType = FTaskInstanceData;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 };
 
-USTRUCT(meta=(DisplayName="Sword Walker BackStep"))
-struct TERENEMY_API FSwordWalkerBackStepTask : public FStateTreeTaskCommonBase
+USTRUCT(meta=(DisplayName="Walker BackStep"))
+struct TERENEMY_API FWalkerBackStepTask : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
 	
-	FSwordWalkerBackStepTask();
+	FWalkerBackStepTask();
 	
 	using FInstanceDataType = FTaskInstanceData;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 };
 
-USTRUCT(meta=(DisplayName="Sword Walker Strafe"))
-struct TERENEMY_API FSwordWalkerStrafeTask : public FStateTreeTaskCommonBase
+USTRUCT(meta=(DisplayName="Walker Strafe"))
+struct TERENEMY_API FWalkerStrafeTask : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
 	
-	FSwordWalkerStrafeTask();
+	FWalkerStrafeTask();
 	
 	using FInstanceDataType = FTaskInstanceData;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 };
 
-USTRUCT(meta=(DisplayName="Sword Walker Decide Approach or Strafe"))
-struct TERENEMY_API FSwordWalkerDecideApproachOrStrafeTask : public FStateTreeTaskCommonBase
+USTRUCT(meta=(DisplayName="Walker Decide Approach or Strafe"))
+struct TERENEMY_API FWalkerDecideApproachOrStrafeTask : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
 	
-	FSwordWalkerDecideApproachOrStrafeTask();
+	FWalkerDecideApproachOrStrafeTask();
 	
 	using FInstanceDataType = FTaskInstanceData;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 };
 
-USTRUCT(meta=(DisplayName="Sword Walker Hit Reacting"))
-struct TERENEMY_API FSwordWalkerHitReactingTask : public FStateTreeTaskCommonBase
+USTRUCT(meta=(DisplayName="Walker Hit Reacting"))
+struct TERENEMY_API FWalkerHitReactingTask : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
 	
-	FSwordWalkerHitReactingTask();
+	FWalkerHitReactingTask();
 	
 	using FInstanceDataType = FTaskInstanceData;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
@@ -151,14 +151,37 @@ struct TERENEMY_API FSwordWalkerSheatheTask : public FStateTreeTaskCommonBase
 	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, float DeltaTime) const override;
 };
 
-USTRUCT(meta=(DisplayName="Sword Walker Return Home"))
-struct TERENEMY_API FSwordWalkerReturnHomeTask : public FStateTreeTaskCommonBase
+USTRUCT(meta=(DisplayName="Walker Return Home"))
+struct TERENEMY_API FWalkerReturnHomeTask : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
 	
-	FSwordWalkerReturnHomeTask();
+	FWalkerReturnHomeTask();
 	
 	using FInstanceDataType = FTaskInstanceData;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+};
+
+USTRUCT(meta=(DisplayName="Spear Walker Charge Attack"))
+struct TERENEMY_API FSpearWalkerChargeAttackTask : public FStateTreeTaskCommonBase
+{
+	GENERATED_BODY()
+	
+	FSpearWalkerChargeAttackTask();
+	
+	using FInstanceDataType = FTaskInstanceData;
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+};
+
+USTRUCT(meta=(DisplayName="Walker Turn To Init"))
+struct TERENEMY_API FWalkerTurnToInitTask : public FStateTreeTaskCommonBase
+{
+	GENERATED_BODY()
+	
+	using FInstanceDataType = FTaskInstanceData;
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, float DeltaTime) const override;
 };

@@ -159,10 +159,6 @@ protected:
 	virtual void OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation, const FVector& OldVelocity) override;
 
 private:
-#if WITH_DEV_AUTOMATION_TESTS
-	friend struct FTerGearAttributeTestAccess;
-	friend struct FTerPlayerEventTestAccess;
-#endif
 	void UpdateDashCharges(float DeltaTime);
 	void UpdateLocomotion(const FVector& PendingInput);
 	void UpdateAnimSpeedMatch(float DeltaTime);

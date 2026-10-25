@@ -13,11 +13,8 @@ struct TERGAME_API FTerEquipmentSetStage
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, meta=(ClampMin="1"))
 	int32 RequiredCount = 2;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
-	TArray<FTerEquipmentEffectEntry> Effects;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
-	TObjectPtr<UTerEquipmentEffectRegistry> EffectRegistry;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, meta=(DisplayName="Effects"))
+	TArray<FTerEquipmentEffectDefinition> EffectDefinitions;
 
 	/** Hard references keep stage abilities resident with this directly referenced definition. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
@@ -35,6 +32,9 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
 	FText DisplayName;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
+	TObjectPtr<UTerEquipmentEffectRegistry> EffectRegistry;
 
 	/** Strictly increasing thresholds. All satisfied stages apply. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)

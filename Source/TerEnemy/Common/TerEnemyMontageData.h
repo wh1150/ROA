@@ -33,6 +33,9 @@ public:
 	TObjectPtr<UAnimMontage> DodgeMontage;
 	
 	UPROPERTY(EditDefaultsOnly)
+	TObjectPtr<UAnimMontage> ChargeMontage;
+	
+	UPROPERTY(EditDefaultsOnly)
 	TArray<TObjectPtr<UAnimMontage>> WeakAttackMontageArr;
 	
 	UPROPERTY(EditDefaultsOnly)

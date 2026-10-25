@@ -12,6 +12,12 @@ namespace TerEquipmentSlotTags
 	UE_DEFINE_GAMEPLAY_TAG(CharacterModule_Torso, "Ter.Equipment.Slot.CharacterModule.Torso");
 	UE_DEFINE_GAMEPLAY_TAG(CharacterModule_Arm, "Ter.Equipment.Slot.CharacterModule.Arm");
 	UE_DEFINE_GAMEPLAY_TAG(CharacterModule_Leg, "Ter.Equipment.Slot.CharacterModule.Leg");
+	UE_DEFINE_GAMEPLAY_TAG(BurstModule, "Ter.Equipment.Slot.BurstModule");
+	UE_DEFINE_GAMEPLAY_TAG(BurstModule_1, "Ter.Equipment.Slot.BurstModule.1");
+	UE_DEFINE_GAMEPLAY_TAG(BurstModule_2, "Ter.Equipment.Slot.BurstModule.2");
+	UE_DEFINE_GAMEPLAY_TAG(BurstModule_3, "Ter.Equipment.Slot.BurstModule.3");
+	UE_DEFINE_GAMEPLAY_TAG(BurstModule_4, "Ter.Equipment.Slot.BurstModule.4");
+	UE_DEFINE_GAMEPLAY_TAG(BurstModule_Common, "Ter.Equipment.Slot.BurstModule.Common");
 }
 
 namespace TerEquipmentActorTags
@@ -22,6 +28,15 @@ namespace TerEquipmentActorTags
 
 namespace TerEquipmentSlots
 {
+	int32 GetBurstNumber(const FGameplayTag SlotType)
+	{
+		if (SlotType == TerEquipmentSlotTags::BurstModule_1) return 1;
+		if (SlotType == TerEquipmentSlotTags::BurstModule_2) return 2;
+		if (SlotType == TerEquipmentSlotTags::BurstModule_3) return 3;
+		if (SlotType == TerEquipmentSlotTags::BurstModule_4) return 4;
+		return 0;
+	}
+
 	const FTerEquipmentSlot Katana(TerEquipmentSlotTags::Weapon_Katana);
 	const FTerEquipmentSlot GreatSword(TerEquipmentSlotTags::Weapon_GreatSword);
 }
@@ -31,19 +46,24 @@ bool FTerEquipmentSlot::IsValidSlotType(const FGameplayTag Tag)
 	return Tag.IsValid() && Tag != TerEquipmentSlotTags::Root && Tag.MatchesTag(TerEquipmentSlotTags::Root);
 }
 
+bool TerEquipmentSlotCompatibility::IsCommonItemType(const FGameplayTag SlotType)
+{
+	static const FName CommonName(TEXT("Common"));
+	const FGameplayTag Group = SlotType.RequestDirectParent();
+	return FTerEquipmentSlot::IsValidSlotType(SlotType) && Group.RequestDirectParent() == TerEquipmentSlotTags::Root &&
+		SlotType.GetTagLeafName() == CommonName;
+}
+
 bool TerEquipmentSlotCompatibility::CanEquip(const FGameplayTag ItemSlotType, const FGameplayTag DestinationSlotType)
 {
 	if (!FTerEquipmentSlot::IsValidSlotType(ItemSlotType) || !FTerEquipmentSlot::IsValidSlotType(DestinationSlotType) ||
-		DestinationSlotType == TerEquipmentSlotTags::CharacterModule_Common)
+		IsCommonItemType(DestinationSlotType))
 	{
 		return false;
 	}
-	if (ItemSlotType == TerEquipmentSlotTags::CharacterModule_Common)
+	if (IsCommonItemType(ItemSlotType))
 	{
-		return DestinationSlotType == TerEquipmentSlotTags::CharacterModule_Head ||
-			DestinationSlotType == TerEquipmentSlotTags::CharacterModule_Torso ||
-			DestinationSlotType == TerEquipmentSlotTags::CharacterModule_Arm ||
-			DestinationSlotType == TerEquipmentSlotTags::CharacterModule_Leg;
+		return ItemSlotType.RequestDirectParent() == DestinationSlotType.RequestDirectParent();
 	}
 	return ItemSlotType == DestinationSlotType;
 }

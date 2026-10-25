@@ -9,6 +9,7 @@
 #include "Items/TerItemActionTypes.h"
 #include "Items/TerItemMessages.h"
 #include "Save/TerSaveSectionParticipant.h"
+#include "Combat/TerBurstModifierProvider.h"
 #include "TerEquipmentManagerComponent.generated.h"
 
 class UTerEquipmentInstance;
@@ -61,12 +62,13 @@ DECLARE_MULTICAST_DELEGATE(FTerEquipmentActorsChanged);
 
 /** PlayerState-owned equipment state and application entry point. */
 UCLASS(ClassGroup=(Ter), meta=(BlueprintSpawnableComponent))
-class TERGAME_API UTerEquipmentManagerComponent : public UActorComponent, public ITerSaveSectionParticipant
+class TERGAME_API UTerEquipmentManagerComponent : public UActorComponent, public ITerSaveSectionParticipant, public ITerBurstModifierProvider
 {
 	GENERATED_BODY()
 
 public:
 	UTerEquipmentManagerComponent();
+	virtual FTerBurstModifiers GetBurstModifiers(int32 BurstNumber) const override;
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
 	TArray<FTerEquipmentSetSummary> GetEquipmentSets() const { return SetSummaries; }
 

@@ -37,7 +37,7 @@ bool UTerEquipmentManagerComponent::ValidateSetDefinitions(const TArray<const UT
 	{
 		const auto* Fragment = Definition ? Definition->FindFragment<UTerItemFragment_EquipmentEffects>() : nullptr;
 		if (!Fragment) continue;
-		if (!Fragment->ValidateSetMembership(Error)) return false;
+		if (!Fragment->ValidateSetMembership(*Definition, Error)) return false;
 		const auto* Set = Fragment->SetDefinition.Get();
 		if (!Set) continue;
 		if (const auto* Existing = Sets.Find(Set->SetTag))
@@ -115,7 +115,7 @@ void UTerEquipmentManagerComponent::RecalculateSets()
 		const auto* Fragment = Definition ? Definition->FindFragment<UTerItemFragment_EquipmentEffects>() : nullptr;
 		if (!Fragment || !Fragment->SetDefinition) continue;
 		Definitions.AddUnique(Fragment->SetDefinition);
-		Members.FindOrAdd(Fragment->SetTag).Add(Definition->GetRowName());
+		Members.FindOrAdd(Fragment->SetDefinition->SetTag).Add(Definition->GetRowName());
 	}
 	auto IsDesired = [&Definitions, &Members](const FTerEquipmentSetRuntimeRecord& Record)
 	{

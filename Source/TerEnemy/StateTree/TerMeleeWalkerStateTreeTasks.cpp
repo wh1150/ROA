@@ -1,4 +1,4 @@
-﻿#include "TerSwordWalkerStateTreeTasks.h"
+﻿#include "TerMeleeWalkerStateTreeTasks.h"
 #include "Controller/TerWalkerAIController.h"
 #include "Character/TerCharacter.h"
 #include "StateTreeExecutionContext.h"
@@ -8,13 +8,13 @@
 #include "Character/TerWalkerCharacter.h"
 #include "Combat/TerEnemyCombatComponent.h"
 
-FSwordWalkerIdleTask::FSwordWalkerIdleTask()
+FWalkerIdleTask::FWalkerIdleTask()
 {
 	bShouldCallTick = false;
 	bShouldCallTickOnlyOnEvents = false;
 }
 
-EStateTreeRunStatus FSwordWalkerIdleTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+EStateTreeRunStatus FWalkerIdleTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
 	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
@@ -48,13 +48,13 @@ EStateTreeRunStatus FSwordWalkerDrawTask::EnterState(FStateTreeExecutionContext&
 	return EStateTreeRunStatus::Running;
 }
 
-FSwordWalkerApproachTask::FSwordWalkerApproachTask()
+FWalkerApproachTask::FWalkerApproachTask()
 {
 	bShouldCallTick = false;
 	bShouldCallTickOnlyOnEvents = false;
 }
 
-EStateTreeRunStatus FSwordWalkerApproachTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+EStateTreeRunStatus FWalkerApproachTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
 	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
@@ -69,13 +69,13 @@ EStateTreeRunStatus FSwordWalkerApproachTask::EnterState(FStateTreeExecutionCont
 	return EStateTreeRunStatus::Running;
 }
 
-FSwordWalkerChaseTask::FSwordWalkerChaseTask()
+FWalkerChaseTask::FWalkerChaseTask()
 {
 	bShouldCallTick = false;
 	bShouldCallTickOnlyOnEvents = false;
 }
 
-EStateTreeRunStatus FSwordWalkerChaseTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+EStateTreeRunStatus FWalkerChaseTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
 	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
@@ -85,13 +85,13 @@ EStateTreeRunStatus FSwordWalkerChaseTask::EnterState(FStateTreeExecutionContext
 	return EStateTreeRunStatus::Running;
 }
 
-FSwordWalkerAttackTask::FSwordWalkerAttackTask()
+FWalkerAttackTask::FWalkerAttackTask()
 {
 	bShouldCallTick = false;
 	bShouldCallTickOnlyOnEvents = false;
 }
 
-EStateTreeRunStatus FSwordWalkerAttackTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+EStateTreeRunStatus FWalkerAttackTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
 	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
@@ -105,13 +105,13 @@ EStateTreeRunStatus FSwordWalkerAttackTask::EnterState(FStateTreeExecutionContex
 	return EStateTreeRunStatus::Running;
 }
 
-FSwordWalkerDodgeTask::FSwordWalkerDodgeTask()
+FWalkerDodgeTask::FWalkerDodgeTask()
 {
 	bShouldCallTick = false;
 	bShouldCallTickOnlyOnEvents = false;
 }
 
-EStateTreeRunStatus FSwordWalkerDodgeTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+EStateTreeRunStatus FWalkerDodgeTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
 	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
@@ -125,13 +125,13 @@ EStateTreeRunStatus FSwordWalkerDodgeTask::EnterState(FStateTreeExecutionContext
 	return EStateTreeRunStatus::Running;
 }
 
-FSwordWalkerBackStepTask::FSwordWalkerBackStepTask()
+FWalkerBackStepTask::FWalkerBackStepTask()
 {
 	bShouldCallTick = false;
 	bShouldCallTickOnlyOnEvents = false;
 }
 
-EStateTreeRunStatus FSwordWalkerBackStepTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+EStateTreeRunStatus FWalkerBackStepTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
 	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
@@ -141,13 +141,13 @@ EStateTreeRunStatus FSwordWalkerBackStepTask::EnterState(FStateTreeExecutionCont
 	return EStateTreeRunStatus::Running;
 }
 
-FSwordWalkerStrafeTask::FSwordWalkerStrafeTask()
+FWalkerStrafeTask::FWalkerStrafeTask()
 {
 	bShouldCallTick = false;
 	bShouldCallTickOnlyOnEvents = false;
 }
 
-EStateTreeRunStatus FSwordWalkerStrafeTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+EStateTreeRunStatus FWalkerStrafeTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
 	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
@@ -157,13 +157,13 @@ EStateTreeRunStatus FSwordWalkerStrafeTask::EnterState(FStateTreeExecutionContex
 	return EStateTreeRunStatus::Running;
 }
 
-FSwordWalkerDecideApproachOrStrafeTask::FSwordWalkerDecideApproachOrStrafeTask()
+FWalkerDecideApproachOrStrafeTask::FWalkerDecideApproachOrStrafeTask()
 {
 	bShouldCallTick = false;
 	bShouldCallTickOnlyOnEvents = false;
 }
 
-EStateTreeRunStatus FSwordWalkerDecideApproachOrStrafeTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+EStateTreeRunStatus FWalkerDecideApproachOrStrafeTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
 	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
@@ -173,13 +173,13 @@ EStateTreeRunStatus FSwordWalkerDecideApproachOrStrafeTask::EnterState(FStateTre
 	return EStateTreeRunStatus::Running;
 }
 
-FSwordWalkerHitReactingTask::FSwordWalkerHitReactingTask()
+FWalkerHitReactingTask::FWalkerHitReactingTask()
 {
 	bShouldCallTick = true;
 	bShouldCallTickOnlyOnEvents = false;
 }
 
-EStateTreeRunStatus FSwordWalkerHitReactingTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+EStateTreeRunStatus FWalkerHitReactingTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
 	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
@@ -189,7 +189,7 @@ EStateTreeRunStatus FSwordWalkerHitReactingTask::EnterState(FStateTreeExecutionC
 	return Tick(Context, 0.0f);
 }
 
-EStateTreeRunStatus FSwordWalkerHitReactingTask::Tick(FStateTreeExecutionContext& Context, float DeltaTime) const
+EStateTreeRunStatus FWalkerHitReactingTask::Tick(FStateTreeExecutionContext& Context, float DeltaTime) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
 	if (!IsValid(Context.GetOwner()) || !IsValid(Data.AIController)
@@ -213,37 +213,27 @@ EStateTreeRunStatus FSwordWalkerSheatheTask::EnterState(FStateTreeExecutionConte
 	return EStateTreeRunStatus::Running;
 }
 
-// 납도하면서 초기 회전값으로 회전
+// StartTurn 이후 초기 회전값으로 회전 보정
 EStateTreeRunStatus FSwordWalkerSheatheTask::Tick(FStateTreeExecutionContext& Context, float DeltaTime) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
 	if (!IsValid(Data.Enemy)) return EStateTreeRunStatus::Failed;
 	
-	if (!Data.Enemy->bTurnMontageEnded)
+	if (Data.Enemy->bTurnMontageInterrupted)
 	{
-		return EStateTreeRunStatus::Running;
-	}
-	
-	const float YawError = FMath::Abs(FMath::FindDeltaAngleDegrees(Data.Enemy->GetActorRotation().Yaw, Data.Enemy->HomeRotation.Yaw));
-	const bool bRotationFinished = YawError <= 1.f;
-	if (!bRotationFinished)
-	{
-		const FRotator CurrentRotation = Data.Enemy->GetActorRotation();
-		const FRotator TargetRotation = FMath::RInterpConstantTo(CurrentRotation, Data.Enemy->HomeRotation, DeltaTime, 90.f);
-		const FRotator NewRotation(0.f, TargetRotation.Yaw, 0.f);
-		Data.Enemy->SetActorRotation(NewRotation);
+		return EStateTreeRunStatus::Failed;
 	}
 
-	return bRotationFinished && !Data.Enemy->bDrawn ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
+	return Data.Enemy->UpdateTurnToYaw(DeltaTime) && !Data.Enemy->bDrawn ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
 }
 
-FSwordWalkerReturnHomeTask::FSwordWalkerReturnHomeTask()
+FWalkerReturnHomeTask::FWalkerReturnHomeTask()
 {
 	bShouldCallTick = false;
 	bShouldCallTickOnlyOnEvents = false;
 }
 
-EStateTreeRunStatus FSwordWalkerReturnHomeTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+EStateTreeRunStatus FWalkerReturnHomeTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
 	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
@@ -251,4 +241,52 @@ EStateTreeRunStatus FSwordWalkerReturnHomeTask::EnterState(FStateTreeExecutionCo
 	if (!Data.AIController->ReturnHome()) return EStateTreeRunStatus::Failed;
 
 	return EStateTreeRunStatus::Running;
+}
+
+FSpearWalkerChargeAttackTask::FSpearWalkerChargeAttackTask()
+{
+	bShouldCallTick = false;
+	bShouldCallTickOnlyOnEvents = false;
+}
+
+EStateTreeRunStatus FSpearWalkerChargeAttackTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
+	if (!IsValid(Data.AIController)) return EStateTreeRunStatus::Failed;
+	
+	Data.Enemy = Cast<ATerWalkerCharacter>(Data.AIController->ControlledEnemy);
+	if (!IsValid(Data.Enemy)) return EStateTreeRunStatus::Failed;
+	Data.AIController->CancelCombatMovement();
+	if (!Data.Enemy->StartCharge()) return EStateTreeRunStatus::Failed;
+
+	return EStateTreeRunStatus::Running;
+}
+
+EStateTreeRunStatus FWalkerTurnToInitTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
+	if (!IsValid(Data.AIController)) return EStateTreeRunStatus::Failed;
+	
+	Data.Enemy = Cast<ATerWalkerCharacter>(Data.AIController->ControlledEnemy);
+	if (!IsValid(Data.Enemy)) return EStateTreeRunStatus::Failed;
+	
+	if (!Data.Enemy->StartTurn(Data.Enemy->HomeRotation.Yaw)) return EStateTreeRunStatus::Failed;
+
+	return EStateTreeRunStatus::Running;
+}
+
+// StartTurn 이후 초기 회전값으로 회전 보정
+EStateTreeRunStatus FWalkerTurnToInitTask::Tick(FStateTreeExecutionContext& Context, float DeltaTime) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	if (!IsValid(Data.Enemy)) return EStateTreeRunStatus::Failed;
+	
+	if (Data.Enemy->bTurnMontageInterrupted)
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+
+	return Data.Enemy->UpdateTurnToYaw(DeltaTime) ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
 }

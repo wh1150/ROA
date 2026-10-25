@@ -176,7 +176,8 @@ protected:
 	bool BeginReaction(
 		const FTerCombatReactionResult& Result,
 		const FVector& AttackDirection,
-		const FTerCombatReactionMontages* OneShotMontages = nullptr);
+		const FTerCombatReactionMontages* OneShotMontages = nullptr, 
+		bool bRestartSameReaction = false);
 
 	/** Shared by state-specific receivers, including Walker armed/unarmed maps in R4b. */
 	UAnimMontage* ResolveStageReactionMontage(

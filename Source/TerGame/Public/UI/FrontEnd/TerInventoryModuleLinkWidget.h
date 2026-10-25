@@ -92,9 +92,9 @@ public:
     UFUNCTION(BlueprintImplementableEvent, Category="Module Link|Selection")
     void OnSelectionChanged(bool bIsSelected);
 
-    // --- 메뉴 재진입 등 명시적인 재생 요청. 선택 변경과 독립적이다.
+    // --- true이면 생성·확장은 완료 상태로 두고 기존 아이콘 딜레이 후 세 요소를 함께 블링크한다.
     UFUNCTION(BlueprintCallable, Category="Module Link|Animation")
-    void ReplayReveal();
+    void ReplayReveal(bool bBlinkOnly = false);
 
     // --- 선·코너 표시를 전환한다. 다시 표시하면 대기 후 재생하며 아이콘은 유지한다.
     UFUNCTION(BlueprintCallable, Category="Module Link|Dock")
@@ -105,7 +105,7 @@ public:
     FWidgetTransform GetDockRenderTransform(UWidget* Destination,
         const FTerInventoryModuleDockFrame& Frame) const;
 
-    // --- 리드라인·코너·아이콘 연출을 모두 시작하기 전 대기 시간(초).
+    // --- 최초 진입 시 리드라인·코너·아이콘 연출 전 대기(초). 전신샷 복귀에는 적용하지 않는다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Animation|Timing",
         meta=(ClampMin="0.0", Units="s"))
     float RevealStartDelay = 0.2f;
@@ -157,11 +157,15 @@ public:
         meta=(ClampMin="0.0"))
     float CornerPadding = 8.0f;
 
-    // --- 연출 시작(Reveal Start Delay 이후 리드라인이 그려지기 시작하는 순간)부터 아이콘 블링크까지의 대기(초).
-    //     리드라인·코너스캔 시간과 독립적이다. 예: 리드라인 0.8 + 코너 대기 0.08이면 0.88에 코너스캔이 시작된다.
+    // --- 최초 진입 시 Reveal Start Delay 이후 아이콘 블링크까지의 대기(초). 복귀 딜레이와 독립적이다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Icon Reveal",
         meta=(ClampMin="0.0", Units="s"))
     float IconDelay = 0.0f;
+
+    // --- 선택 아이콘의 복귀 이동 완료부터 전체 링크 블링크까지의 대기(초). 0이면 도착 즉시 시작한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Icon Reveal",
+        meta=(ClampMin="0.0", Units="s"))
+    float ReturnIconDelay = 0.0f;
 
     // --- 아이콘 블링크의 전체 길이(초). 0이면 대기 후 즉시 표시하고 완료 시 불투명도 1을 유지한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Module Link|Appearance|Icon Reveal",
@@ -208,6 +212,7 @@ private:
     USceneComponent* ResolveTarget() const;
     bool ProjectTarget(FVector2D& AbsolutePosition) const;
     float GetRevealDuration() const;
+    float GetIconRevealDelay() const;
     float GetDecorationDuration() const;
     float GetIconOpacity(float AnimationTime) const;
     void UpdateIconReveal();
@@ -216,6 +221,7 @@ private:
     FVector2D LeaderAbsolutePosition = FVector2D::ZeroVector;
     float RevealElapsed = 0.0f;
     float DecorationElapsed = 0.0f;
+    bool bBlinkOnlyReveal = false;
     bool bHasProjectedTarget = false;
     bool bSelected = false;
     bool bDecorationsVisible = true;

@@ -39,8 +39,12 @@ void UTerItemFragment_Equippable::GetProvidedActions(FGameplayTagContainer& OutA
 
 void UTerItemFragment_Equippable::GetInfoRows(const UTerItemInstance& Instance, TArray<FTerItemInfoRow>& OutRows, const FTerItemInfoContext& Context) const
 {
+	FTerItemInfoRow& Header = OutRows.AddDefaulted_GetRef();
+	Header.KeyTag = TerItemTags::Info_Section;
+	Header.bUseDescription = true;
+	Header.Description = NSLOCTEXT("TerItemInfo", "SlotSection", "[장착 부위]");
 	FTerItemInfoRow& Row = OutRows.AddDefaulted_GetRef();
 	Row.KeyTag = TerItemTags::Info_SlotType;
-	Row.Label = NSLOCTEXT("TerItemInfo", "SlotType", "Slot type");
+	Row.Label = NSLOCTEXT("TerItemInfo", "SlotType", "슬롯 종류");
 	Row.Value = Context.GetSlotDisplayName(SlotType);
 }

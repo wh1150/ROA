@@ -3,6 +3,7 @@
 #include "AbilitySystemInterface.h"
 #include "Combat/Damage/TerDamageable.h"
 #include "ModularCharacter.h"
+#include "Perception/AISightTargetInterface.h"
 #include "TerCharacter.generated.h"
 
 class UAbilitySystemComponent;
@@ -38,7 +39,7 @@ namespace TerCharacterFacing
  * this character becomes its avatar while possessed.
  */
 UCLASS()
-class TERGAME_API ATerCharacter : public AModularCharacter, public IAbilitySystemInterface, public ITerDamageable
+class TERGAME_API ATerCharacter : public AModularCharacter, public IAbilitySystemInterface, public ITerDamageable, public IAISightTargetInterface
 {
 	GENERATED_BODY()
 
@@ -109,6 +110,9 @@ public:
 	virtual void UnPossessed() override;
 	virtual void OnRep_PlayerState() override;
 	//~End of APawn interface
+	
+	// AI와 높이 차 있을 때 시야 처리를 위함.
+	virtual UAISense_Sight::EVisibilityResult CanBeSeenFrom(const FCanBeSeenFromContext& Context, FVector& OutSeenLocation, int32& OutNumberOfLoSChecksPerformed, int32& OutNumberOfAsyncLosCheckRequested, float& OutSightStrength, int32* UserData, const FOnPendingVisibilityQueryProcessedDelegate* Delegate) override;
 
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

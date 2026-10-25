@@ -39,6 +39,9 @@ public:
 	UFUNCTION(Exec)
 	void TerInventoryDump();
 
+	UFUNCTION(Exec)
+	void TerInventoryInfo(const FString& InventoryIndex);
+
 private:
 	UTerInventoryManagerComponent* GetInventoryManager() const;
 	UTerItemDefinition* LoadItemDefinition(const FString& ItemPrimaryAssetId) const;
