@@ -327,8 +327,7 @@ void ATerCharacter::InitializeAbilitySystem()
 
 	if (UTerEquipmentManagerComponent* EquipmentManager = TerPlayerState->GetEquipmentManagerComponent())
 	{
-		EquipmentManager->RefreshEquipmentPresentation();
-		EquipmentActorComponent->InitializeWithEquipmentManager(EquipmentManager);
+		EquipmentManager->InitializeEquipmentForAvatar(this);
 	}
 }
 

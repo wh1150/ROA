@@ -44,7 +44,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cooperative Attack", meta=(ClampMin="0.0", Units="s", EditCondition="bOverrideAttackBlendIn"))
 	float AttackBlendInDuration = 0.1f;
 
-	/** 애니메이션 재생 속도입니다. 판정 시점도 함께 빨라집니다. 복귀 시간, 쿨타임, 준비 유지 시간에는 적용되지 않습니다. */
+	/** 애니메이션 재생 속도입니다. 판정 시점도 함께 빨라집니다. 복귀 시간, 준비 유지 시간에는 적용되지 않습니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cooperative Attack", meta=(ClampMin="0.01"))
 	float PlayRate = 1.0f;
 

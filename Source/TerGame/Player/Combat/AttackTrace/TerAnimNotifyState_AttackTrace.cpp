@@ -1,13 +1,15 @@
 #include "TerAnimNotifyState_AttackTrace.h"
 
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
-#include "GameFramework/GameplayMessageSubsystem.h"
+#include "Player/Combat/Abilities/TerGameplayAbility_Attack.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
-#include "Player/TerPlayerAttackMessage.h"
-#include "Player/TerPlayerTags.h"
+#include "Player/Event/TerPlayerEventLibrary.h"
+#include "Player/Event/TerPlayerEventTags.h"
 #include "TerAttackTraceComponent.h"
 #include "TerAttackTraceData.h"
 
@@ -37,12 +39,18 @@ void UTerAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCo
 		return;
 	}
 	UTerAttackTraceComponent* Component = FindTraceComponent(MeshComp);
-	if (UWorld* World = MeshComp->GetWorld(); World && World->IsGameWorld() &&
-		UGameplayMessageSubsystem::HasInstance(Owner))
+	if (UWorld* World = MeshComp->GetWorld(); World && World->IsGameWorld())
 	{
-		FTerPlayerAttackTimingMessage Message;
-		Message.Character = Owner;
-		UGameplayMessageSubsystem::Get(Owner).BroadcastMessage(TerPlayerTags::Message_Player_AttackTiming, Message);
+		FGameplayEventData Event;
+		if (const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Owner))
+		{
+			if (const auto* Attack = Cast<UTerGameplayAbility_Attack>(ASC->GetAnimatingAbility()))
+			{
+				Event = Attack->MakeAttackEventData();
+			}
+		}
+		Event.Instigator = Owner;
+		UTerPlayerEventLibrary::SendPlayerGameplayEvent(Owner, TerPlayerEventTags::Attack_Timing, Event);
 	}
 
 	FTerAttackTraceRequest Request;

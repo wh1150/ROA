@@ -7,6 +7,9 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemInterface.h"
 #include "AbilitySystem/TerPlayerAttributeSet.h"
+#include "AbilitySystem/TerGameplayAbility_EquipmentScript.h"
+#include "AbilitySystem/TerGameplayAbility_EquipmentPassive.h"
+#include "GameplayAbilitySpec.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -30,6 +33,7 @@
 #include "Items/Fragment/TerItemFragment_BurstSlotUpgradeModule.h"
 #include "Player/Combat/Data/TerGuardMotionData.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
+#include "Player/Component/TerEquipmentActorComponent.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
 #include "Player/TerPlayerState.h"
 #include "Save/TerSaveGameSubsystem.h"
@@ -633,6 +637,54 @@ void UTerEquipmentManagerComponent::RefreshEquipmentPresentation()
 	}
 }
 
+void UTerEquipmentManagerComponent::InitializeEquipmentForAvatar(APawn* Avatar)
+{
+	UAbilitySystemComponent* AbilitySystem = TerEquipmentManagerComponentPrivate::GetAbilitySystem(GetOwner());
+	if (!IsValid(Avatar) || !AbilitySystem || AbilitySystem->GetAvatarActor() != Avatar || bEndingEquipment)
+	{
+		return;
+	}
+	RefreshEquipmentPresentation();
+	if (auto* EquipmentActors = Avatar->FindComponentByClass<UTerEquipmentActorComponent>())
+	{
+		EquipmentActors->InitializeWithEquipmentManager(this);
+	}
+	if (!AbilitySystem->IsOwnerActorAuthoritative())
+	{
+		return;
+	}
+
+	// Activation callbacks may change the equipment or the ASC's ability list.
+	TArray<FGameplayAbilitySpecHandle> Handles;
+	for (const FGameplayAbilitySpec& Spec : AbilitySystem->GetActivatableAbilities())
+	{
+		if (Spec.Ability && Spec.Ability->IsA<UTerGameplayAbility_EquipmentPassive>() && !Spec.IsActive() && !Spec.PendingRemove)
+		{
+			Handles.Add(Spec.Handle);
+		}
+	}
+	for (const FGameplayAbilitySpecHandle Handle : Handles)
+	{
+		if (bEndingEquipment || AbilitySystem->GetAvatarActor() != Avatar)
+		{
+			return;
+		}
+		const FGameplayAbilitySpec* Spec = AbilitySystem->FindAbilitySpecFromHandle(Handle);
+		if (!Spec || Spec->IsActive() || Spec->PendingRemove)
+		{
+			continue;
+		}
+		const auto* Instance = Cast<UTerEquipmentInstance>(Spec->SourceObject.Get());
+		auto* Runtime = Cast<UTerEquipmentEffectRuntime>(Spec->SourceObject.Get());
+		const bool bEquippedItem = Instance && GetEquipmentInstance(Instance->GetEquipmentSlot()) == Instance;
+		const bool bActiveRuntime = Runtime && Runtime->IsActive() && EffectRuntimes.Contains(Runtime);
+		if (bEquippedItem || bActiveRuntime)
+		{
+			AbilitySystem->TryActivateAbility(Handle, false);
+		}
+	}
+}
+
 void UTerEquipmentManagerComponent::HandleItemDefinitionLoaded(
 	TSharedPtr<FStreamableHandle> LoadHandle,
 	const FTerEquipmentSlot EquipmentSlot,
@@ -796,6 +848,21 @@ bool UTerEquipmentManagerComponent::CommitLoadedItemDefinition(
 		Instance->StartEventSubscriptions(*Effects);
 		PendingPassiveGrants.Add(Instance);
 	}
+	if (TerEquipmentSlots::GetBurstNumber(EquipmentSlot.SlotType) != 0)
+	{
+		const auto* Fragment = ItemDefinition->FindFragment<UTerItemFragment_BurstSlotUpgradeModule>();
+		const UTerBurstSlotUpgradeModuleData* Module = Fragment ? Fragment->Module.Get() : nullptr;
+		if (Module && Module->GrantedAbility)
+		{
+			FGameplayAbilitySpec Spec(Module->GrantedAbility, 1, INDEX_NONE, Instance);
+			ModuleAbilityHandles.Add(EquipmentSlot, Spec.Handle);
+			AbilitySystem->GiveAbility(Spec);
+			if (bEndingEquipment || EquipmentInstances.FindRef(EquipmentSlot) != Instance)
+			{
+				return true;
+			}
+		}
+	}
 	BroadcastEquipmentChange(EquipmentSlot, PreviousItem, ItemInstance);
 	return true;
 }
@@ -809,6 +876,7 @@ bool UTerEquipmentManagerComponent::RemoveCommittedEquipment(const FTerEquipment
 		return false;
 	}
 	++EquipmentRevision; bSetsDirty = true;
+	RemoveModuleAbility(EquipmentSlot);
 	if (RemovedInstance && RemovedInstance->GetSourceItemInstance())
 	{
 		RemovedInstance->GetSourceItemInstance()->SetEquipped(false);
@@ -831,6 +899,21 @@ bool UTerEquipmentManagerComponent::RemoveCommittedEquipment(const FTerEquipment
 		BroadcastEquipmentChange(EquipmentSlot, RemovedInstance ? RemovedInstance->GetSourceItemInstance() : nullptr, nullptr);
 	}
 	return true;
+}
+
+void UTerEquipmentManagerComponent::RemoveModuleAbility(const FTerEquipmentSlot EquipmentSlot)
+{
+	FGameplayAbilitySpecHandle Handle;
+	if (!ModuleAbilityHandles.RemoveAndCopyValue(EquipmentSlot, Handle))
+	{
+		return;
+	}
+	if (UAbilitySystemComponent* AbilitySystem = TerEquipmentManagerComponentPrivate::GetAbilitySystem(GetOwner());
+		AbilitySystem && AbilitySystem->IsOwnerActorAuthoritative())
+	{
+		AbilitySystem->CancelAbilityHandle(Handle);
+		AbilitySystem->ClearAbility(Handle);
+	}
 }
 
 void UTerEquipmentManagerComponent::BroadcastEquipmentChange(FTerEquipmentSlot Slot, UTerItemInstance* PreviousItem, UTerItemInstance* CurrentItem)
@@ -968,6 +1051,12 @@ void UTerEquipmentManagerComponent::BeginPlay()
 void UTerEquipmentManagerComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	bEndingEquipment = true;
+	TArray<FTerEquipmentSlot> ModuleSlots;
+	ModuleAbilityHandles.GenerateKeyArray(ModuleSlots);
+	for (const FTerEquipmentSlot Slot : ModuleSlots)
+	{
+		RemoveModuleAbility(Slot);
+	}
 	ClearSetEffects();
 	if (UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr)
 	{

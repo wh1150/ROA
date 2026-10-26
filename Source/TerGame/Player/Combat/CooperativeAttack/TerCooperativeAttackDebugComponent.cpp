@@ -87,10 +87,9 @@ void UTerCooperativeAttackDebugComponent::TickComponent(float DeltaTime, ELevelT
 		? StaticEnum<ETerCooperativeAttackLength>()->GetNameStringByValue(static_cast<int64>(Pattern->GetLengthCategory()))
 		: TEXT("None");
 	FString Text = FString::Printf(
-		TEXT("Cooperative Attack | %s\nPattern: %s [%s]\nAnimation: %.2f s @ %.2fx\nCooldown: %.2f / %.2f s%s\nReady hold: %.2f s"),
+		TEXT("Cooperative Attack | %s\nPattern: %s [%s]\nAnimation: %.2f s @ %.2fx\nReady hold: %.2f s"),
 		*StateName, *GetNameSafe(Pattern), *LengthName, Attack->ActiveAttackDuration, Attack->ActivePlayRate,
-		Attack->GetCooldownRemaining(), Attack->Cooldown,
-		Attack->bTestIgnoreCooldown ? TEXT(" (ignored)") : TEXT(""), Attack->GetPreparationHoldRemaining());
+		Attack->GetPreparationHoldRemaining());
 	if (Attack->IsReturningFromAttack())
 	{
 		Text += TEXT("\nBlending back to preparation");
