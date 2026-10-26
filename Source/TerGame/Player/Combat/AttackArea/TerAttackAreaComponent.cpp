@@ -51,6 +51,7 @@ bool UTerAttackAreaComponent::StartArea(const FTerAttackAreaRequest& Request)
 	Areas.RemoveAll([](const FArea& Area) { return !Area.Source.IsValid(); });
 	FArea& Area = Areas.AddDefaulted_GetRef();
 	Area.Source = Request.Source;
+	Area.HitStopOverride = Request.HitStopOverride;
 	Area.Center = Request.Transform.GetLocation();
 	Area.Rotation = Request.Transform.GetRotation();
 	Area.Shape = Request.Shape;
@@ -159,13 +160,14 @@ void UTerAttackAreaComponent::UpdateArea(UAnimNotifyState* Source, const FTransf
 	}
 	// Listeners may start or end areas, which invalidates Area; stop broadcasting when that happens.
 	const FVector HitCenter = Area->Center;
+	const ETerHitStopOverride HitStopOverride = Area->HitStopOverride;
 	const uint32 CurrentRevision = AreaRevision;
 	for (const TWeakObjectPtr<AActor>& Actor : NewHits)
 	{
 		if (Actor.IsValid())
 		{
 			LastHitCenter = HitCenter;
-			OnAreaHit.Broadcast(Actor.Get());
+			OnAreaHit.Broadcast(Actor.Get(), HitStopOverride);
 		}
 		if (AreaRevision != CurrentRevision)
 		{

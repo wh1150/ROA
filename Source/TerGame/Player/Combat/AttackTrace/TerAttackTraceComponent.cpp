@@ -125,6 +125,7 @@ bool UTerAttackTraceComponent::StartTrace(const FTerAttackTraceRequest& Request)
 	HitComponents.Reset();
 	ActiveSource = Request.Source;
 	ActiveReactionStageOverride = Request.ReactionStageOverride;
+	ActiveHitStopOverride = Request.HitStopOverride;
 	DamageMultiplier = FMath::IsFinite(Request.DamageMultiplier) ? FMath::Max(0.0f, Request.DamageMultiplier) : 1.0f;
 	if (UTerPoiseComponent* Poise = GetOwner()->FindComponentByClass<UTerPoiseComponent>())
 	{
@@ -221,6 +222,7 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 	Swap(PreviousPoints, CurrentPointsBuffer);
 	const uint32 CurrentRevision = TraceRevision;
 	const FGameplayTag ReactionStageOverride = ActiveReactionStageOverride;
+	const ETerHitStopOverride HitStopOverride = ActiveHitStopOverride;
 	for (const TPair<FHitResult, bool>& Contact : NewHits)
 	{
 		const FHitResult& Hit = Contact.Key;
@@ -238,7 +240,7 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 			}
 #endif
 #endif
-			OnArmorTraceHit.Broadcast(Hit, ReactionStageOverride);
+			OnArmorTraceHit.Broadcast(Hit, ReactionStageOverride, HitStopOverride);
 			if (TraceRevision != CurrentRevision)
 			{
 				break;
@@ -258,7 +260,7 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 		}
 #endif
 #endif
-		OnTraceHit.Broadcast(Hit, ReactionStageOverride);
+		OnTraceHit.Broadcast(Hit, ReactionStageOverride, HitStopOverride);
 		if (TraceRevision != CurrentRevision)
 		{
 			break;
@@ -364,6 +366,7 @@ void UTerAttackTraceComponent::ResetTrace()
 	PoiseHandle = FTerHyperArmorHandle();
 	DamageMultiplier = 1.0f;
 	ActiveReactionStageOverride = FGameplayTag();
+	ActiveHitStopOverride = ETerHitStopOverride::UseAttack;
 	bTracing = false;
 	ActiveSource = nullptr;
 	TraceData = nullptr;

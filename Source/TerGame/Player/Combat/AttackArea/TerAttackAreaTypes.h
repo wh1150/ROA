@@ -2,6 +2,8 @@
 
 #include "CollisionShape.h"
 #include "Engine/EngineTypes.h"
+#include "GameplayTagContainer.h"
+#include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerAttackAreaTypes.generated.h"
 
 class UAnimNotifyState;
@@ -40,4 +42,5 @@ struct FTerAttackAreaRequest
 	UAnimNotifyState* Source = nullptr;
 	FName ProfileName;
 	float RehitInterval = 0.0f;
+	ETerHitStopOverride HitStopOverride = ETerHitStopOverride::UseAttack;
 };

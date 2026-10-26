@@ -15,6 +15,9 @@ struct FAIStimulus;
 class UStateTree;
 class UStateTreeAIComponent;
 class UAISenseConfig_Sight;
+struct FPathFollowingResult;
+
+DECLARE_DELEGATE_OneParam(FOnChargeMoveFinished, const FPathFollowingResult&);
 
 UCLASS()
 class TERENEMY_API ATerWalkerAIController : public AAIController {
@@ -43,8 +46,13 @@ public:
 	bool DecideAndRequestApproachOrStrafe();
 	void CancelCombatMovement();
 	bool ReturnHome();
+	EPathFollowingRequestResult::Type StartChargeMovement(float AcceptanceRadius);
+	void StopChargeMovement();
+	void HandleWalkerDeath();
 	
 	virtual void OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result) override;
+	
+	FOnChargeMoveFinished OnChargeMoveFinished;
 	
 protected:
 	UPROPERTY(VisibleAnywhere)
@@ -66,11 +74,15 @@ private:
 	
 	FTimerHandle CheckApproachDistanceTimerHandle;
 	FTimerHandle CheckNeedChaseTimerHandle;
+	FTimerHandle CheckPlayerInZOffsetTimerHandle;
+	FTimerHandle PlayerDeathReturnHomeTimerHandle;
 	
+	FAIRequestID ApproachRequestID = FAIRequestID::InvalidRequest;
 	FAIRequestID BackStepRequestID = FAIRequestID::InvalidRequest;
 	FAIRequestID StrafeRequestID = FAIRequestID::InvalidRequest;
 	FAIRequestID ChaseRequestID = FAIRequestID::InvalidRequest;
 	FAIRequestID ReturnHomeRequestID = FAIRequestID::InvalidRequest;
+	FAIRequestID ChargeRequestID = FAIRequestID::InvalidRequest;
 	
 	float CurrentMinAttackStartDistance = 0.f;
 	FVector CurrentStrafeGoal = FVector::ZeroVector;

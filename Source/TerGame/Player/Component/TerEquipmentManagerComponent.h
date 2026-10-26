@@ -4,9 +4,12 @@
 
 #include "Components/ActorComponent.h"
 #include "GameplayTagContainer.h"
+#include "GameplayEffectTypes.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "Items/TerItemActionTypes.h"
+#include "Items/TerItemMessages.h"
 #include "Save/TerSaveSectionParticipant.h"
+#include "Combat/TerBurstModifierProvider.h"
 #include "TerEquipmentManagerComponent.generated.h"
 
 class UTerEquipmentInstance;
@@ -38,14 +41,42 @@ struct TERGAME_API FTerEquipmentSaveData
 	TArray<FTerEquipmentSaveEntry> Entries;
 };
 
+USTRUCT()
+struct FTerEquipmentSetRuntimeRecord
+{
+	GENERATED_BODY()
+	
+	UPROPERTY()
+	TObjectPtr<class UTerEquipmentSetDefinition> Definition;
+	
+	UPROPERTY()
+	int32 StageIndex = INDEX_NONE;
+	
+	UPROPERTY()
+	TObjectPtr<class UTerEquipmentEffectRuntime> Runtime;
+};
+
+class UTerEquipmentActorRegistry;
+class UTerBurstSlotUpgradeModuleData;
+
+DECLARE_MULTICAST_DELEGATE(FTerEquipmentActorsChanged);
+
 /** PlayerState-owned equipment state and application entry point. */
 UCLASS(ClassGroup=(Ter), meta=(BlueprintSpawnableComponent))
-class TERGAME_API UTerEquipmentManagerComponent : public UActorComponent, public ITerSaveSectionParticipant
+class TERGAME_API UTerEquipmentManagerComponent : public UActorComponent, public ITerSaveSectionParticipant, public ITerBurstModifierProvider
 {
 	GENERATED_BODY()
 
 public:
 	UTerEquipmentManagerComponent();
+	virtual FTerBurstModifiers GetBurstModifiers(int32 BurstNumber) const override;
+	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
+	TArray<FTerEquipmentSetSummary> GetEquipmentSets() const { return SetSummaries; }
+
+	void RegisterEffectRuntime(class UTerEquipmentEffectRuntime* Runtime);
+	void UnregisterEffectRuntime(class UTerEquipmentEffectRuntime* Runtime);
+	int32 CountOwnedEffectStacks(class UAbilitySystemComponent* Target, FActiveGameplayEffectHandle Handle) const;
+
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Equipment")
 	TArray<FTerEquipmentSlotLayout> SlotLayout;
@@ -100,7 +131,66 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|Equipment")
 	void RefreshEquipmentPresentation();
 
+	/** 장비가 요청하는 액터 태그(Ter.Equipment.Actor.*)와 스폰할 액터 클래스입니다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Equipment")
+	TObjectPtr<UTerEquipmentActorRegistry> EquipmentActorRegistry;
+
+	/** 번호 BurstModule 슬롯(1~4)에 장착된 아이템의 Burst Slot Upgrade Module입니다. 없으면 nullptr. */
+	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
+	UTerBurstSlotUpgradeModuleData* GetBurstSlotUpgradeModule(int32 BurstNumber) const;
+
+	/** Every equipment actor tag currently requested by equipped Burst Slot Upgrade Modules. */
+	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
+	FGameplayTagContainer GetRequiredEquipmentActors() const;
+
+	/** Call after anything that requests equipment actors changes; the pawn's EquipmentActorComponent resyncs. */
+	void NotifyEquipmentActorsChanged() { OnEquipmentActorsChanged.Broadcast(); }
+	FTerEquipmentActorsChanged OnEquipmentActorsChanged;
+
 private:
+	struct FMutationScope
+	{
+		UTerEquipmentManagerComponent& Manager;
+
+		explicit FMutationScope(UTerEquipmentManagerComponent& InManager) : Manager(InManager)
+		{
+			++Manager.MutationDepth;
+		}
+
+		~FMutationScope()
+		{
+			--Manager.MutationDepth;
+			Manager.FlushEquipmentChanges();
+		}
+	};
+
+	void FlushEquipmentChanges();
+	void RecalculateSets();
+	void ClearSetEffects();
+	bool ValidateSetDefinitions(const TArray<const UTerItemDefinition*>& Definitions, FString& Error) const;
+	
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class UTerEquipmentEffectRuntime>> EffectRuntimes;
+	
+	UPROPERTY(Transient)
+	TArray<FTerEquipmentSetRuntimeRecord> SetRuntimes;
+	
+	UPROPERTY(Transient)
+	TArray<FTerEquipmentSetSummary> SetSummaries;
+	
+	UPROPERTY(Transient)
+	TArray<FTerEquipmentChangedMessage> QueuedChanges;
+	
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTerEquipmentInstance>> PendingPassiveGrants;
+	
+	int32 MutationDepth = 0;
+	uint32 EquipmentRevision = 0;
+	bool bSetsDirty = false;
+	bool bFlushingChanges = false;
+	bool bEndingEquipment = false;
+	
+	friend class UTerEquipmentInstance;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -127,7 +217,8 @@ private:
 	bool BeginApplyItem(const UTerItemDefinition* ItemDefinition, UTerItemInstance* ItemInstance, FTerEquipmentSlot EquipmentSlot);
 	void HandleItemDefinitionLoaded(TSharedPtr<FStreamableHandle> LoadHandle, FTerEquipmentSlot EquipmentSlot, uint32 LoadRevision);
 	void HandleItemDefinitionLoadCanceled(TSharedPtr<FStreamableHandle> LoadHandle, FTerEquipmentSlot EquipmentSlot, uint32 LoadRevision);
-	bool CommitLoadedItemDefinition(FTerEquipmentSlot EquipmentSlot, const UTerItemDefinition* ItemDefinition, UTerItemInstance* ItemInstance, bool bValidatePower = true);
+	bool CommitLoadedItemDefinition(FTerEquipmentSlot EquipmentSlot, const UTerItemDefinition* ItemDefinition, UTerItemInstance* ItemInstance, bool bValidateLoadout = true);
+	bool ValidateEquipmentDuplicates(const UTerItemInstance* ItemInstance, FTerEquipmentSlot EquipmentSlot) const;
 	bool ValidateEquipmentPower(const UTerItemInstance* ItemInstance, FTerEquipmentSlot EquipmentSlot, float NewPowerCost) const;
 	bool RemoveCommittedEquipment(FTerEquipmentSlot EquipmentSlot, bool bBroadcastChange = true);
 	void BroadcastEquipmentChange(FTerEquipmentSlot Slot, UTerItemInstance* PreviousItem, UTerItemInstance* CurrentItem);

@@ -37,6 +37,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sword Wave", meta=(ClampMin="0.0"))
 	float Damage = 35.0f;
 
+	/** 검기가 맞혔을 때 히트스톱을 요청할지입니다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sword Wave")
+	bool bHitStop = false;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sword Wave", meta=(ClampMin="1.0", Units="cm/s"))
 	float Speed = 3000.0f;
 

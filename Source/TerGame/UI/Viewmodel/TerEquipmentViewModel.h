@@ -3,6 +3,7 @@
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "MVVMViewModelBase.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
+#include "Items/Equipment/TerEquipmentSetTypes.h"
 #include "TerEquipmentViewModel.generated.h"
 
 class APlayerController;
@@ -58,6 +59,10 @@ public:
     UFUNCTION(BlueprintPure, FieldNotify, Category="Equipment")
     TArray<UObject*> GetCandidateListItems() const;
 
+    // --- 전신샷은 전체 보유 아이템, 부위 선택은 장착 후보의 원본 인스턴스를 제공한다.
+    UFUNCTION(BlueprintPure, FieldNotify, Category="Equipment|Selection")
+    TArray<UObject*> GetInventoryListItems() const;
+
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment")
     TArray<TObjectPtr<UTerEquipmentSlotViewModel>> Slots;
 
@@ -70,7 +75,7 @@ public:
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment|Selection")
     TObjectPtr<UTerItemEntryViewModel> SelectedEquippedItem;
 
-    /** Exact slot type match, including items equipped in other cells. No VM power eligibility rule. */
+    /** Shared slot compatibility, including items equipped in other cells. No VM power/duplicate eligibility rule. */
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment|Selection")
     TArray<TObjectPtr<UTerItemEntryViewModel>> Candidates;
 
@@ -80,17 +85,25 @@ public:
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment|Power")
     float MaxPower = 0.0f;
 
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment|Sets")
+    TArray<FTerEquipmentSetSummary> EquipmentSets;
+
 protected:
     virtual void BeginDestroy() override;
 
 private:
     ATerPlayerState* GetSourcePlayerState() const;
     void RefreshSelection();
+    void RefreshInventoryListItems();
     void RefreshPower();
     void HandleEquipmentChanged(FGameplayTag Channel, const FTerEquipmentChangedMessage& Message);
     void HandleInventoryChanged(FGameplayTag Channel, const FTerInventoryChangedMessage& Message);
     void HandleChargeChanged(FGameplayTag Channel, const FTerItemChargeChangedMessage& Message);
     void HandleMaxPowerChanged(const FOnAttributeChangeData& Data);
+
+    // --- 소스/선택 변경에서 갱신하고 출력 목록이 달라졌을 때만 View Binding에 알린다.
+    UPROPERTY(Transient)
+    TArray<UObject*> InventoryListItems;
 
     TWeakObjectPtr<APlayerController> OwnerController;
     TWeakObjectPtr<ATerPlayerState> SourcePlayerState;

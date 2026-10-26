@@ -12,7 +12,6 @@ class UTerAbilitySet;
 class UTerPlayerAbilitySystemComponent;
 class UTerPlayerAttributeSet;
 class UTerPlayerAttributeDefaults;
-class UTerBurstSlotUpgradeModuleData;
 class UTerEquipmentManagerComponent;
 class UTerInventoryManagerComponent;
 class UTerQuickBarComponent;
@@ -67,15 +66,6 @@ public:
 	void ClearAttackPresetForSlot(FTerEquipmentSlot EquipmentSlot);
 
 	void ResetCurrentAttackPreset();
-
-	UFUNCTION(BlueprintCallable, Category="Ter|Combat|Burst Slot Upgrade Module")
-	bool TryEquipBurstSlotUpgradeModule(
-		UPARAM(meta=(Categories="Ter.Item.Equipment")) FGameplayTag AttackTag,
-		UTerBurstSlotUpgradeModuleData* Module, FString& OutError);
-
-	UFUNCTION(BlueprintPure, Category="Ter|Combat|Burst Slot Upgrade Module")
-	UTerBurstSlotUpgradeModuleData* GetEquippedBurstSlotUpgradeModule(
-		UPARAM(meta=(Categories="Ter.Item.Equipment")) FGameplayTag AttackTag) const;
 
 	/** Grants AbilitySets on authority. Safe to call on every ASC init and possession; grants only once. */
 	void GrantAbilitySets();

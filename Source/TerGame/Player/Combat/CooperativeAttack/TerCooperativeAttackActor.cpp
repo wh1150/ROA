@@ -8,20 +8,27 @@
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SphereComponent.h"
+#include "Engine/AssetManager.h"
 #include "Engine/HitResult.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
 #include "Player/Combat/CooperativeAttack/TerAnimNotifyState_CoopFollowPlayer.h"
 #include "Player/Combat/CooperativeAttack/TerAnimNotifyState_CoopTrail.h"
 #include "Player/Combat/CooperativeAttack/TerCooperativeAttackDebugComponent.h"
+#include "Player/Combat/CooperativeAttack/TerCooperativeAttackModuleData.h"
 #include "Player/Combat/CooperativeAttack/TerCooperativeAttackPattern.h"
 #include "Player/Combat/CooperativeAttack/TerCooperativeBitActor.h"
+#include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerAttackMessage.h"
+#include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "TransformMotion/TerFloatingMotionComponent.h"
 #include "TransformMotion/TerTransformFollowComponent.h"
@@ -56,6 +63,7 @@ ATerCooperativeAttackActor::ATerCooperativeAttackActor()
 	IdleFloatingSettings.Amplitude = 5.0f;
 	IdleFloatingSettings.FrequencyHz = 0.32f;
 	WallObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_WorldStatic));
+	GroundObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_WorldStatic));
 }
 
 void ATerCooperativeAttackActor::BeginPlay()
@@ -115,6 +123,9 @@ void ATerCooperativeAttackActor::BeginPlay()
 	AddTickPrerequisiteComponent(BitRig);
 	AttackArea->OnAreaHit.AddDynamic(this, &ThisClass::OnAttackAreaHit);
 	WallOffsets.Init(FVector::ZeroVector, TerCooperativeAttack::BitCount);
+	FollowLocations.Init(FVector::ZeroVector, TerCooperativeAttack::BitCount);
+	FollowVelocities.Init(FVector::ZeroVector, TerCooperativeAttack::BitCount);
+	FollowResiduals.Init(FVector::ZeroVector, TerCooperativeAttack::BitCount);
 	CurrentPose = IdlePose;
 	PreparationPose = IdlePose;
 	AttackPose = IdlePose;
@@ -135,6 +146,65 @@ void ATerCooperativeAttackActor::BeginPlay()
 		ActionStateListener = Messages.RegisterListener(
 			TerPlayerTags::Message_Player_ActionStateChanged, this, &ThisClass::OnPlayerActionState);
 	}
+	const APawn* PlayerPawn = Cast<APawn>(GetOwner());
+	const ATerPlayerState* PlayerState = PlayerPawn ? PlayerPawn->GetPlayerState<ATerPlayerState>() : nullptr;
+	if (UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr)
+	{
+		EquipmentActorsChangedHandle = Equipment->OnEquipmentActorsChanged.AddUObject(this, &ThisClass::PreloadEquippedPatterns);
+	}
+	PreloadEquippedPatterns();
+}
+
+void ATerCooperativeAttackActor::PreloadEquippedPatterns()
+{
+	TArray<const UTerCooperativeAttackPattern*> Patterns;
+	const APawn* PlayerPawn = Cast<APawn>(GetOwner());
+	const ATerPlayerState* PlayerState = PlayerPawn ? PlayerPawn->GetPlayerState<ATerPlayerState>() : nullptr;
+	if (const UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr)
+	{
+		for (int32 BurstNumber = 1; BurstNumber <= 4; ++BurstNumber)
+		{
+			if (const UTerCooperativeAttackModuleData* Module = Cast<UTerCooperativeAttackModuleData>(Equipment->GetBurstSlotUpgradeModule(BurstNumber)))
+			{
+				Patterns.Add(Module->MainPattern);
+				for (const UTerCooperativeAttackPattern* FollowUp : Module->FollowUpPatterns)
+				{
+					Patterns.Add(FollowUp);
+				}
+			}
+		}
+	}
+	if (bTestAllPlayerAttacks)
+	{
+		for (const UTerCooperativeAttackPattern* TestPattern : TestPatterns)
+		{
+			Patterns.Add(TestPattern);
+		}
+	}
+	TArray<FSoftObjectPath> Paths;
+	for (const UTerCooperativeAttackPattern* Pattern : Patterns)
+	{
+		if (Pattern)
+		{
+			Pattern->GetAnimationPaths(Paths);
+		}
+	}
+	// The new request keeps shared paths loaded before the previous handle is released.
+	TSharedPtr<FStreamableHandle> PreviousHandle = MoveTemp(PatternPreloadHandle);
+	if (!Paths.IsEmpty())
+	{
+		PatternPreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths);
+	}
+	if (PreviousHandle)
+	{
+		PreviousHandle->ReleaseHandle();
+	}
+}
+
+void ATerCooperativeAttackActor::LoadPatternAnimations(const UTerCooperativeAttackPattern& Pattern)
+{
+	Pattern.Animation.LoadSynchronous();
+	Pattern.PreparationPoseOverride.LoadSynchronous();
 }
 
 float ATerCooperativeAttackActor::GetCooldownRemaining() const
@@ -191,7 +261,22 @@ FTransform ATerCooperativeAttackActor::GetPlayerFrame() const
 FTransform ATerCooperativeAttackActor::GetAttackOrigin(const UTerCooperativeAttackPattern& Pattern) const
 {
 	const FTransform Frame = GetPlayerFrame();
-	return FTransform(Frame.GetRotation(), Frame.TransformPosition(Pattern.OriginOffset));
+	FVector Location = Frame.TransformPosition(Pattern.OriginOffset);
+	if (Pattern.bAlignToGround && !GroundObjectTypes.IsEmpty())
+	{
+		// Trace under the attack origin (the strike area) rather than the player, so steps and slopes ahead count.
+		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerCooperativeAttackGround), false, GetOwner());
+		QueryParams.AddIgnoredActor(this);
+		FHitResult Hit;
+		const FVector Start = Location + FVector(0.0, 0.0, GroundTraceUp);
+		const FVector End = Location + FVector(0.0, 0.0, Pattern.GroundHeight - GroundTraceDown);
+		if (GetWorld()->LineTraceSingleByObjectType(Hit, Start, End, FCollisionObjectQueryParams(GroundObjectTypes), QueryParams) &&
+			!Hit.bStartPenetrating)
+		{
+			Location.Z = Hit.ImpactPoint.Z - Pattern.GroundHeight;
+		}
+	}
+	return FTransform(Frame.GetRotation(), Location);
 }
 
 FTransform ATerCooperativeAttackActor::GetPreparationOrigin() const
@@ -208,11 +293,36 @@ FTransform ATerCooperativeAttackActor::GetIdleRoot() const
 
 const UAnimSequenceBase* ATerCooperativeAttackActor::GetPreparationAnimation(const UTerCooperativeAttackPattern& Pattern) const
 {
-	if (Pattern.PreparationPoseOverride)
+	if (const UAnimSequenceBase* Override = Pattern.PreparationPoseOverride.Get())
 	{
-		return Pattern.PreparationPoseOverride;
+		return Override;
 	}
 	return PreparationPoseAnimation ? PreparationPoseAnimation.Get() : Pattern.Animation.Get();
+}
+
+float ATerCooperativeAttackActor::GetPreparationDuration(const UTerCooperativeAttackPattern& Pattern) const
+{
+	return FMath::Max(0.0f, Pattern.bOverridePreparationDuration ? Pattern.PreparationDuration : PreparationDuration);
+}
+
+float ATerCooperativeAttackActor::GetPassOverLift(const FVector& From, const FVector& To) const
+{
+	// Lift only paths that would cut through the player; the rest keep their straight line.
+	const AActor* Player = GetOwner();
+	if (!bPassOverPlayer || !Player)
+	{
+		return 0.0f;
+	}
+	const FVector Axis = Player->GetActorLocation();
+	const FVector2D A(From - Axis), B(To - Axis);
+	const FVector2D Segment = B - A;
+	const float T = Segment.IsNearlyZero() ? 0.0f : FMath::Clamp(-FVector2D::DotProduct(A, Segment) / Segment.SizeSquared(), 0.0f, 1.0f);
+	if ((A + Segment * T).Size() > PassOverRadius)
+	{
+		return 0.0f;
+	}
+	const float MidHeight = FMath::Lerp(From.Z, To.Z, 0.5f) - Axis.Z;
+	return FMath::Max(0.0f, PassOverHeight - MidHeight);
 }
 
 bool ATerCooperativeAttackActor::SamplePose(const UAnimSequenceBase* Animation, float Time, TArray<FTransform>& OutPose) const
@@ -290,9 +400,38 @@ void ATerCooperativeAttackActor::ApplyRig(const FTransform& Root, const TArray<F
 	CurrentRoot = Root;
 	CurrentPose = Pose;
 	const bool bAvoid = ShouldAvoidWalls();
+	const bool bReact = ShouldReactToMovement();
+	if (bReact && !bFollowActive)
+	{
+		// Start from where the bits are now so switching the reaction on never pops them.
+		for (int32 Index = 0; Index < Bits.Num(); ++Index)
+		{
+			FollowLocations[Index] = (Pose[Index] * Root).GetLocation();
+			FollowVelocities[Index] = FVector::ZeroVector;
+		}
+	}
+	else if (!bReact && bFollowActive)
+	{
+		// The attack starts from the unlagged rig pose; fade the leftover lag out instead of snapping.
+		for (int32 Index = 0; Index < Bits.Num(); ++Index)
+		{
+			FollowResiduals[Index] = FollowLocations[Index] - (Pose[Index] * Root).GetLocation();
+		}
+	}
+	bFollowActive = bReact;
 	for (int32 Index = 0; Index < Bits.Num(); ++Index)
 	{
 		FTransform Transform = Pose[Index] * Root;
+		if (bReact)
+		{
+			FollowResiduals[Index] = FVector::ZeroVector;
+			ApplyMovementReaction(Index, Transform, DeltaSeconds);
+		}
+		else if (!FollowResiduals[Index].IsNearlyZero(0.1f))
+		{
+			FollowResiduals[Index] *= FMath::Exp(-20.0f * DeltaSeconds);
+			Transform.AddToTranslation(FollowResiduals[Index]);
+		}
 		const FVector Target = bAvoid ? GetWallCorrection(Transform.GetLocation()) : FVector::ZeroVector;
 		// Pull toward the wall at once so a bit never sinks in; ease back out once the way is clear.
 		FVector& Offset = WallOffsets[Index];
@@ -303,11 +442,60 @@ void ATerCooperativeAttackActor::ApplyRig(const FTransform& Root, const TArray<F
 	}
 }
 
+bool ATerCooperativeAttackActor::ShouldReactToMovement() const
+{
+	// The attack plays exactly as authored; everything around it follows the player with some inertia.
+	return bReactToMovement && (State == ETerCooperativeAttackState::Idle || State == ETerCooperativeAttackState::Preparing ||
+		State == ETerCooperativeAttackState::Ready || State == ETerCooperativeAttackState::Returning || IsReturningFromAttack());
+}
+
+void ATerCooperativeAttackActor::ApplyMovementReaction(const int32 Index, FTransform& Transform, const float DeltaSeconds)
+{
+	const FVector Target = Transform.GetLocation();
+	FVector& Location = FollowLocations[Index];
+	FVector& Velocity = FollowVelocities[Index];
+	const float Spread = TerCooperativeAttack::BitCount > 1 ? static_cast<float>(Index) / (TerCooperativeAttack::BitCount - 1) : 0.0f;
+	const float Stiffness = FMath::Max(1.0f, FollowStiffness * (1.0f - FollowStiffnessSpread * Spread));
+	const float Damping = 2.0f * FollowDampingRatio * FMath::Sqrt(Stiffness);
+	// Semi-implicit spring toward the slot; sub-steps keep long frames stable.
+	const int32 Steps = FMath::Clamp(FMath::CeilToInt(DeltaSeconds / 0.02f), 1, 8);
+	const float Step = DeltaSeconds / Steps;
+	for (int32 StepIndex = 0; StepIndex < Steps; ++StepIndex)
+	{
+		Velocity += (-(Location - Target) * Stiffness - Velocity * Damping) * Step;
+		Location += Velocity * Step;
+	}
+	FVector Lag = Location - Target;
+	if (Lag.Size() > MaxFollowLag * 4.0f)
+	{
+		// Far jumps (teleports, respawns) snap instead of flying across the level.
+		Location = Target;
+		Velocity = FVector::ZeroVector;
+		Lag = FVector::ZeroVector;
+	}
+	else if (Lag.Size() > MaxFollowLag)
+	{
+		Lag = Lag.GetSafeNormal() * MaxFollowLag;
+		Location = Target + Lag;
+	}
+	Transform.SetLocation(Location);
+	// Bank toward the travel direction like a hovering drone; the spring velocity already carries starts and turns.
+	const FVector Horizontal(Velocity.X, Velocity.Y, 0.0f);
+	const float Speed = Horizontal.Size();
+	if (Speed > KINDA_SMALL_NUMBER && MaxMovementTilt > 0.0f)
+	{
+		const FVector Axis = FVector::CrossProduct(FVector::UpVector, Horizontal / Speed);
+		const float Angle = FMath::DegreesToRadians(MaxMovementTilt * FMath::Clamp(Speed / TiltFullSpeed, 0.0f, 1.0f));
+		Transform.SetRotation(FQuat(Axis, Angle) * Transform.GetRotation());
+	}
+}
+
 void ATerCooperativeAttackActor::CaptureTransition()
 {
 	TransitionFromRoot = CurrentRoot;
 	TransitionFromPose = CurrentPose;
 	TransitionTime = 0.0f;
+	bTransitionLiftsValid = false;
 }
 
 bool ATerCooperativeAttackActor::PrepareAttack(UTerCooperativeAttackPattern* Pattern, bool bIgnoreCooldown)
@@ -315,6 +503,10 @@ bool ATerCooperativeAttackActor::PrepareAttack(UTerCooperativeAttackPattern* Pat
 	if (GetWorld())
 	{
 		LastAttackRequestTime = GetWorld()->GetTimeSeconds();
+	}
+	if (IsValid(Pattern))
+	{
+		LoadPatternAnimations(*Pattern);
 	}
 	if (!CanAcceptRequest(bIgnoreCooldown) || !IsValid(Pattern) || !Pattern->IsUsable() ||
 		!SamplePose(GetPreparationAnimation(*Pattern), 0.0f, PreparationPose))
@@ -341,8 +533,12 @@ bool ATerCooperativeAttackActor::RequestAttack(UTerCooperativeAttackPattern* Pat
 {
 	TArray<FTransform> FirstPose;
 	TArray<FTransform> PreparedPose;
+	if (IsValid(Pattern))
+	{
+		LoadPatternAnimations(*Pattern);
+	}
 	if (!CanAcceptRequest(bIgnoreCooldown) || !IsValid(Pattern) || !Pattern->IsUsable() ||
-		!SamplePose(Pattern->Animation, 0.0f, FirstPose) ||
+		!SamplePose(Pattern->Animation.Get(), 0.0f, FirstPose) ||
 		!SamplePose(GetPreparationAnimation(*Pattern), 0.0f, PreparedPose))
 	{
 		return false;
@@ -362,7 +558,8 @@ bool ATerCooperativeAttackActor::RequestAttack(UTerCooperativeAttackPattern* Pat
 	FollowSource.Reset();
 	bAttackSequenceFinished = false;
 	TrailWindows.Reset();
-	for (const FAnimNotifyEvent& Event : Pattern->Animation->Notifies)
+	UAnimSequenceBase* Sequence = Pattern->Animation.Get();
+	for (const FAnimNotifyEvent& Event : Sequence->Notifies)
 	{
 		if (const UTerAnimNotifyState_CoopTrail* Trail = Cast<UTerAnimNotifyState_CoopTrail>(Event.NotifyStateClass))
 		{
@@ -372,7 +569,7 @@ bool ATerCooperativeAttackActor::RequestAttack(UTerCooperativeAttackPattern* Pat
 	ActivePlayRate = Pattern->PlayRate;
 	ActiveAttackDuration = Pattern->GetSequenceDuration() / ActivePlayRate;
 	State = ETerCooperativeAttackState::Attacking;
-	BitRig->PlayAnimation(Pattern->Animation, false);
+	BitRig->PlayAnimation(Sequence, false);
 	BitRig->SetPlayRate(ActivePlayRate);
 	return true;
 }
@@ -385,8 +582,9 @@ void ATerCooperativeAttackActor::Tick(float DeltaSeconds)
 		Destroy();
 		return;
 	}
-	// Avoidance only while merged and settled; it would fight the attack and preparation poses.
-	IdleFollow->SetAvoidanceActive(State == ETerCooperativeAttackState::Idle);
+	// Avoidance keeps the merged slot out of the body; it also runs while merging so the bits gather at the
+	// pushed-out slot instead of inside the player. It stays off for the attack and preparation poses.
+	IdleFollow->SetAvoidanceActive(State == ETerCooperativeAttackState::Idle || State == ETerCooperativeAttackState::Returning);
 	UpdateTrails();
 	if (State == ETerCooperativeAttackState::Attacking)
 	{
@@ -405,7 +603,7 @@ void ATerCooperativeAttackActor::TickFormation(float DeltaSeconds)
 {
 	TransitionTime += DeltaSeconds;
 	const bool bPreparing = State == ETerCooperativeAttackState::Preparing || State == ETerCooperativeAttackState::Ready;
-	const float Duration = bPreparing && ActivePattern ? ActivePattern->PreparationDuration : ReturnToIdleDuration;
+	const float Duration = bPreparing && ActivePattern ? GetPreparationDuration(*ActivePattern) : ReturnToIdleDuration;
 	const float Alpha = Duration > 0.0f ? FMath::Clamp(TransitionTime / Duration, 0.0f, 1.0f) : 1.0f;
 	const bool bTransitionComplete = Alpha >= 1.0f;
 	FTransform TargetRoot;
@@ -424,16 +622,35 @@ void ATerCooperativeAttackActor::TickFormation(float DeltaSeconds)
 	const TArray<FTransform>& TargetPose = bPreparing ? PreparationPose : IdlePose;
 	FTransform Root = TargetRoot;
 	TArray<FTransform> Pose = TargetPose;
+	// Ready floats on the looping preparation animation; assembling, returns and launches use its first frame.
+	if (bPreparing && bTransitionComplete && bLoopPreparationPose && PreparationPoseAnimation &&
+		ActivePattern && ActivePattern->PreparationPoseOverride.IsNull() && PreparationPoseAnimation->GetPlayLength() > 0.0f)
+	{
+		const float LoopTime = FMath::Fmod(FMath::Max(0.0f, TransitionTime - Duration), PreparationPoseAnimation->GetPlayLength());
+		SamplePose(PreparationPoseAnimation, LoopTime, Pose);
+	}
 	if (!bTransitionComplete &&
 		(State == ETerCooperativeAttackState::Preparing || State == ETerCooperativeAttackState::Returning))
 	{
-		// Each bit travels straight from where it was to its slot in the target formation, so assembling never
-		// swings the formation through the player. The target keeps moving with the player.
+		// Each bit travels straight from where it was to its slot in the target formation; a path that would cut
+		// through the player arcs over the head instead. The target keeps moving with the player.
 		const float SmoothAlpha = FMath::SmoothStep(0.0f, 1.0f, Alpha);
+		if (!bTransitionLiftsValid)
+		{
+			// Decided once per transition so a moving player never pops the arc on or off midway.
+			TransitionLifts.SetNumZeroed(TerCooperativeAttack::BitCount);
+			for (int32 Index = 0; Index < TerCooperativeAttack::BitCount; ++Index)
+			{
+				TransitionLifts[Index] = GetPassOverLift((TransitionFromPose[Index] * TransitionFromRoot).GetLocation(),
+					(TargetPose[Index] * TargetRoot).GetLocation());
+			}
+			bTransitionLiftsValid = true;
+		}
 		for (int32 Index = 0; Index < TerCooperativeAttack::BitCount; ++Index)
 		{
 			FTransform World;
 			World.Blend(TransitionFromPose[Index] * TransitionFromRoot, TargetPose[Index] * TargetRoot, SmoothAlpha);
+			World.AddToTranslation(FVector(0.0, 0.0, TransitionLifts[Index] * FMath::Sin(PI * SmoothAlpha)));
 			Pose[Index] = World.GetRelativeTransform(TargetRoot);
 		}
 	}
@@ -496,7 +713,11 @@ void ATerCooperativeAttackActor::TickAttack(float DeltaSeconds)
 	const float Time = FMath::Clamp(TransitionTime / FMath::Max(0.01f, ActivePattern->ReturnDuration), 0.0f, 1.0f);
 	const float Alpha = ActivePattern->EvaluateReturnAlpha(Time);
 	FTransform Root;
-	Root.Blend(AttackEndRoot, FormationFrame, Alpha);
+	// The start point rides along with the player (dashing away keeps the blend beside them); its rotation stays
+	// put so a sudden turn does not swing the formation.
+	FTransform ReturnStart = AttackEndRoot;
+	ReturnStart.SetLocation(GetOwner()->GetActorLocation() + AttackEndPlayerOffset);
+	Root.Blend(ReturnStart, FormationFrame, Alpha);
 	TArray<FTransform> Pose;
 	BlendPose(AttackPose, PreparationPose, Alpha, Pose);
 	SetActorTransform(Root);
@@ -507,7 +728,7 @@ void ATerCooperativeAttackActor::TickAttack(float DeltaSeconds)
 		const double Now = GetWorld()->GetTimeSeconds();
 		LastAttackRequestTime = FMath::Max(LastAttackRequestTime, Now);
 		State = ETerCooperativeAttackState::Ready;
-		TransitionTime = ActivePattern->PreparationDuration;
+		TransitionTime = GetPreparationDuration(*ActivePattern);
 		if (GetPreparationHoldRemaining() <= 0.0f)
 		{
 			BeginReturn();
@@ -521,6 +742,7 @@ void ATerCooperativeAttackActor::FinishAttackAnimation()
 	// The cooldown counts from the end of the attack animation, not the return blend.
 	NextAttackTime = GetWorld()->GetTimeSeconds() + FMath::Max(0.0f, Cooldown);
 	AttackEndRoot = CurrentRoot;
+	AttackEndPlayerOffset = CurrentRoot.GetLocation() - GetOwner()->GetActorLocation();
 	TransitionTime = 0.0f;
 	BitRig->Stop();
 	AttackArea->EndArea();
@@ -571,10 +793,12 @@ void ATerCooperativeAttackActor::UpdateFollowPlayer(const UTerAnimNotifyState_Co
 }
 
 bool ATerCooperativeAttackActor::DispatchHit(UAbilitySystemComponent& AbilitySystem, AActor* Target,
-	UPrimitiveComponent* HitComponent, const FVector& Center) const
+	UPrimitiveComponent* HitComponent, const FVector& Center, ETerHitStopOverride HitStopOverride) const
 {
 	FTerCombatHitDispatchParams Params;
 	Params.SourceAbilitySystem = &AbilitySystem;
+	Params.AttackSource = TerCombatGameplayTags::AttackSource_Player;
+	Params.bHitStop = TerHitStop::Resolve(HitStopOverride, ActivePattern->bHitStop);
 	Params.Target = Target;
 	Params.HitResult = FHitResult(Target, HitComponent, Target->GetActorLocation(),
 		(Center - Target->GetActorLocation()).GetSafeNormal());
@@ -585,7 +809,7 @@ bool ATerCooperativeAttackActor::DispatchHit(UAbilitySystemComponent& AbilitySys
 	return FTerCombatHitDispatcher::Dispatch(Params);
 }
 
-void ATerCooperativeAttackActor::OnAttackAreaHit(AActor* HitActor)
+void ATerCooperativeAttackActor::OnAttackAreaHit(AActor* HitActor, ETerHitStopOverride HitStopOverride)
 {
 	if (!IsValid(HitActor) || HitActor == GetOwner())
 	{
@@ -602,7 +826,7 @@ void ATerCooperativeAttackActor::OnAttackAreaHit(AActor* HitActor)
 	if (UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner()))
 	{
 		bApplied = DispatchHit(*AbilitySystem, HitActor, Cast<UPrimitiveComponent>(HitActor->GetRootComponent()),
-			AttackArea->GetLastHitCenter());
+			AttackArea->GetLastHitCenter(), HitStopOverride);
 	}
 #if !UE_BUILD_SHIPPING
 	DebugComponent->RecordHit(HitActor, AttackArea->GetLastHitCenter(),
@@ -653,8 +877,9 @@ void ATerCooperativeAttackActor::OnPlayerAttackStarted(FGameplayTag Channel, con
 		return;
 	}
 	LastAttackRequestTime = GetWorld()->GetTimeSeconds();
-	// Each attack motion fires its own fixed pattern; motions without one fire nothing.
-	MotionPattern = Message.CooperativePattern;
+	// Only a Cooperative Attack Module equipped on the started Burst fires, with the pattern for this motion of it.
+	const UTerCooperativeAttackModuleData* Module = Cast<UTerCooperativeAttackModuleData>(Message.BurstSlotUpgradeModule);
+	MotionPattern = Module ? Module->GetPattern(Message.FollowUpIndex) : nullptr;
 	if (bTestAllPlayerAttacks)
 	{
 		NextTestPatternIndex = TestPatterns.IsEmpty() ? 0 : NextTestPatternIndex % TestPatterns.Num();
@@ -694,6 +919,17 @@ void ATerCooperativeAttackActor::EndPlay(const EEndPlayReason::Type EndPlayReaso
 	AttackStartedListener.Unregister();
 	AttackTimingListener.Unregister();
 	ActionStateListener.Unregister();
+	const APawn* PlayerPawn = Cast<APawn>(GetOwner());
+	const ATerPlayerState* PlayerState = PlayerPawn ? PlayerPawn->GetPlayerState<ATerPlayerState>() : nullptr;
+	if (UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr)
+	{
+		Equipment->OnEquipmentActorsChanged.Remove(EquipmentActorsChangedHandle);
+	}
+	if (PatternPreloadHandle)
+	{
+		PatternPreloadHandle->ReleaseHandle();
+		PatternPreloadHandle.Reset();
+	}
 	for (ATerCooperativeBitActor* Bit : Bits)
 	{
 		if (IsValid(Bit))

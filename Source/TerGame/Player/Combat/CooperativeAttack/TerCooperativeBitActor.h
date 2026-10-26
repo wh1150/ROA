@@ -26,7 +26,10 @@ public:
 	/** Places the bit. The transform's scale multiplies the mesh's own scale set in the Blueprint. */
 	void ApplyBitTransform(const FTransform& Transform);
 
-	/** Shows or hides the trail. Hiding stops new segments and lets the existing tail fade out. */
+	/**
+	 * Shows or hides the trail. Showing starts a pooled copy of the Trail template attached to the bit; hiding detaches
+	 * that copy so its tail fades out where it is (it never follows a teleport) and returns to the Niagara pool by itself.
+	 */
 	void SetTrailActive(bool bActive);
 
 	UFUNCTION(BlueprintPure, Category="Cooperative Attack|Bit")
@@ -37,6 +40,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	/** 비트 번호가 정해진 직후 호출됩니다. 비트별 머티리얼 등을 여기서 바꿉니다. (0 = a, 1 = b, 2 = c) */
 	UFUNCTION(BlueprintImplementableEvent, Category="Cooperative Attack|Bit")
@@ -54,7 +58,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Cooperative Attack|Bit")
 	TObjectPtr<UStaticMeshComponent> Mesh;
 
-	/** 트레일입니다. 이펙트와 위치를 BP에서 정합니다. 대기→준비로 모일 때와 공격 애니메이션 중에만 켜집니다. */
+	/** 트레일 원본입니다. 이펙트와 위치·회전·크기를 BP에서 정합니다. 이 컴포넌트 자체는 켜지지 않고, 트레일이 켜질 때마다 같은 에셋·배치로 엔진 풀에서 꺼낸 사본이 붙습니다. 꺼지면 사본은 그 자리에 남아 꼬리가 자연스럽게 사라집니다. 사용자 파라미터(User Parameter) 덮어쓰기는 사본에 복사되지 않으니 이펙트 에셋에서 정합니다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Cooperative Attack|Bit")
 	TObjectPtr<UNiagaraComponent> Trail;
 
@@ -62,4 +66,10 @@ private:
 	FVector BaseMeshScale = FVector::OneVector;
 	int32 BitIndex = INDEX_NONE;
 	bool bTrailActive = false;
+
+	/** The pooled trail copy currently attached and emitting. Dropped as soon as it is detached, since the pool may reuse it. */
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraComponent> ActiveTrail;
+
+	void ReleaseActiveTrail();
 };

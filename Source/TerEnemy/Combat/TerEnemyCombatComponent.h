@@ -16,6 +16,7 @@ public:
 	virtual void UninitializeFromAbilitySystem() override;
 	virtual void HandleDamageResolved(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution) override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	void EndKnockback();
 	
 protected:
 	virtual void EnterDeath(const FVector& AttackDirection) override;
@@ -24,7 +25,6 @@ protected:
 	
 private:
 	void ApplyKnockback(const FVector& AttackDirection);
-	void EndKnockback();
 
 	UPROPERTY(EditDefaultsOnly, meta=(ClampMin="0.0", Units="cm"))
 	float KnockbackDistance = 60.0f;

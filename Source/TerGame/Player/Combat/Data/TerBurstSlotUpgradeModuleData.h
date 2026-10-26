@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/DataAsset.h"
+#include "GameplayTagContainer.h"
 #include "TerBurstSlotUpgradeModuleData.generated.h"
 
 class UNiagaraSystem;
@@ -19,4 +20,8 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Burst Slot Upgrade Module|Effects")
 	TMap<TObjectPtr<UNiagaraSystem>, TObjectPtr<UNiagaraSystem>> NiagaraOverrides;
+
+	/** 이 모듈이 장착돼 있는 동안 플레이어에게 필요한 장비 액터입니다. 클래스는 Equipment Manager의 Equipment Actor Registry에서 찾습니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Burst Slot Upgrade Module", meta=(Categories="Ter.Equipment.Actor"))
+	FGameplayTagContainer EquipmentActors;
 };

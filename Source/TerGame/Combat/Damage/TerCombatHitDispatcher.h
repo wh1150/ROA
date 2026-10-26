@@ -13,10 +13,14 @@ struct TERGAME_API FTerCombatHitDispatchParams
 {
 	UAbilitySystemComponent* SourceAbilitySystem = nullptr;
 	AActor* Target = nullptr;
+	const UObject* SourceObject = nullptr;
 	FHitResult HitResult;
 	FName HitId = NAME_None;
+	FGameplayTag AttackSource;
 	FVector AttackDirection = FVector::ZeroVector;
 	bool bCanBeGuarded = false;
+	/** The attack decides hit stop; the target applies it only to unblocked damaging hits. */
+	bool bHitStop = false;
 	/** Unspecified = Light; explicit Reaction.None suppresses only the Poise reaction. */
 	FGameplayTag ReactionStage;
 	bool bArmorOnly = false;

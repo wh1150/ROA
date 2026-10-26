@@ -20,11 +20,15 @@
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
 #include "Player/Combat/SwordWave/TerSwordWaveComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
-#include "Player/Combat/CooperativeAttack/TerCooperativeAttackActor.h"
+#include "Player/Component/TerEquipmentActorComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
+#include "AI/Perception/TerSightHeightPolicy.h"
+#include "AISystem.h"
+#include "CollisionQueryParams.h"
+#include "Engine/World.h"
 
 float TerCharacterFacing::GetVisibleFacingYaw(const ACharacter* Character)
 {
@@ -51,6 +55,7 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 {
 	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Player"));
 	WeaponPresentationComponent = CreateDefaultSubobject<UTerWeaponPresentationComponent>(TEXT("PresentationComponent"));
+	EquipmentActorComponent = CreateDefaultSubobject<UTerEquipmentActorComponent>(TEXT("EquipmentActorComponent"));
 	ComboComponent = CreateDefaultSubobject<UTerChargeComboComponent>(TEXT("ComboComponent"));
 
 	AttackTraceComponent = CreateDefaultSubobject<UTerAttackTraceComponent>(TEXT("AttackTraceComponent"));
@@ -259,29 +264,47 @@ void ATerCharacter::OnRep_PlayerState()
 	InitializeAbilitySystem();
 }
 
+UAISense_Sight::EVisibilityResult ATerCharacter::CanBeSeenFrom(const FCanBeSeenFromContext& Context, FVector& OutSeenLocation, int32& OutNumberOfLoSChecksPerformed, int32& OutNumberOfAsyncLosCheckRequested, float& OutSightStrength, int32* UserData, const FOnPendingVisibilityQueryProcessedDelegate* Delegate)
+{
+	OutNumberOfLoSChecksPerformed = 0;
+	OutNumberOfAsyncLosCheckRequested = 0;
+	OutSightStrength = 0.f;
+	OutSeenLocation = GetActorLocation();
+
+	// IsTargetWithinSightHeight 는 Walker에서 오버라이드함. 높이 차 있으면 NotVisible 처리.
+	const ITerSightHeightPolicy* HeightPolicy = Cast<ITerSightHeightPolicy>(Context.IgnoreActor);
+	if (HeightPolicy && !HeightPolicy->IsTargetWithinSightHeight(this))
+	{
+		return UAISense_Sight::EVisibilityResult::NotVisible;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World) return UAISense_Sight::EVisibilityResult::NotVisible;
+
+	// 벽 너머 보지 않도록 처리.
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerSightVisibility), true, Context.IgnoreActor);
+	FHitResult HitResult;
+	const bool bBlockingHit = World->LineTraceSingleByChannel(HitResult, Context.ObserverLocation, OutSeenLocation, GET_AI_CONFIG_VAR(DefaultSightCollisionChannel), QueryParams);
+	++OutNumberOfLoSChecksPerformed;
+
+	const AActor* HitActor = HitResult.GetActor();
+	if (bBlockingHit && (!HitActor || !HitActor->IsOwnedBy(this)))
+	{
+		return UAISense_Sight::EVisibilityResult::NotVisible;
+	}
+
+	OutSightStrength = 1.f;
+	return UAISense_Sight::EVisibilityResult::Visible;
+}
+
 void ATerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 	GetMesh()->SetCollisionResponseToChannel(TerObjectType::Enemy, ECR_Ignore);
-	if (CooperativeAttackClass)
-	{
-		CooperativeAttack = GetWorld()->SpawnActorDeferred<ATerCooperativeAttackActor>(
-			CooperativeAttackClass, GetActorTransform(), this, this,
-			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-		if (CooperativeAttack)
-		{
-			CooperativeAttack->SetFlags(RF_Transient);
-			CooperativeAttack->FinishSpawning(GetActorTransform());
-		}
-	}
 }
 
 void ATerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (IsValid(CooperativeAttack))
-	{
-		CooperativeAttack->Destroy();
-	}
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -305,11 +328,13 @@ void ATerCharacter::InitializeAbilitySystem()
 	if (UTerEquipmentManagerComponent* EquipmentManager = TerPlayerState->GetEquipmentManagerComponent())
 	{
 		EquipmentManager->RefreshEquipmentPresentation();
+		EquipmentActorComponent->InitializeWithEquipmentManager(EquipmentManager);
 	}
 }
 
 void ATerCharacter::UninitializeAbilitySystem()
 {
+	EquipmentActorComponent->Uninitialize();
 	UTerPlayerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent();
 	DamageReceiverComponent->UninitializeFromAbilitySystem();
 	CombatComponent->UninitializeFromAbilitySystem();

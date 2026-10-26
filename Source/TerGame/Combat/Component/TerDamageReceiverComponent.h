@@ -51,7 +51,8 @@ protected:
 	void NotifyCombatResolved(
 		const FTerGameplayEffectContext& EffectContext,
 		const FTerCombatHitData& CombatHitData,
-		const FTerDamageResolution& Resolution) const;
+		const FTerDamageResolution& Resolution,
+		bool bSendPlayerGameplayEvents = true) const;
 
 private:
 	struct FPendingDamageExecution

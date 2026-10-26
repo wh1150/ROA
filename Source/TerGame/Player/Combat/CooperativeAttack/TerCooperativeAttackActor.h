@@ -3,6 +3,7 @@
 #include "GameFramework/Actor.h"
 #include "Engine/EngineTypes.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
+#include "Player/Combat/Data/TerAttackTypes.h"
 #include "TransformMotion/TerPresentationMotionTypes.h"
 #include "TerCooperativeAttackActor.generated.h"
 
@@ -22,6 +23,7 @@ class UTerTransformFollowComponent;
 struct FTerPlayerAttackStartedMessage;
 struct FTerPlayerAttackTimingMessage;
 struct FTerPlayerActionStateMessage;
+struct FStreamableHandle;
 
 UENUM(BlueprintType)
 enum class ETerCooperativeAttackState : uint8
@@ -100,6 +102,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Trail")
 	bool bShowTrailWhilePreparing = true;
 
+	/** 합체 대기 자세(막대)에서 준비 자세로 모이는 시간입니다. 패턴 DA에서 덮어쓸 수 있습니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack", meta=(ClampMin="0.0", Units="s"))
+	float PreparationDuration = 0.15f;
+
+	/** 합체·분리(막대 ↔ 준비 자세) 중 비트가 플레이어 몸을 가로지르면 머리 위로 넘어가게 합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Motion")
+	bool bPassOverPlayer = false;
+
+	/** 머리 위로 넘어갈 때 경로 꼭대기 높이입니다. 플레이어 중심(캡슐 중심) 기준입니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Motion", meta=(Units="cm", EditCondition="bPassOverPlayer"))
+	float PassOverHeight = 140.0f;
+
+	/** 직선 경로가 플레이어 중심축에서 이 거리 안으로 들어오면 머리 위로 넘깁니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Motion", meta=(ClampMin="0.0", Units="cm", EditCondition="bPassOverPlayer"))
+	float PassOverRadius = 70.0f;
+
 	/** 준비 유지가 끝난 뒤 준비 자세에서 합체 대기 자세(막대)로 바뀌는 시간입니다. 자세 블렌드와 위치 이동이 함께 ease in-out으로 진행됩니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack", meta=(ClampMin="0.0", Units="s"))
 	float ReturnToIdleDuration = 0.45f;
@@ -107,6 +125,10 @@ public:
 	/** 공통 준비 자세 애니메이션입니다. 첫 프레임을 준비 자세로 쓰며, 공격이 끝나면 이 자세로 돌아옵니다. 패턴 DA의 Preparation Pose Override가 우선합니다. 비우면 각 공격 애니메이션의 첫 프레임을 씁니다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack")
 	TObjectPtr<UAnimSequenceBase> PreparationPoseAnimation;
+
+	/** 켜면 준비 자세를 유지하는 동안 Preparation Pose Animation을 처음부터 반복 재생해 비트가 떠다니게 합니다. 모이기·복귀·출격 블렌드는 첫 프레임 기준입니다. 패턴의 Preparation Pose Override를 쓰는 패턴은 반복하지 않습니다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack")
+	bool bLoopPreparationPose = true;
 
 	/** 준비 자세의 기준 위치입니다. 플레이어 기준(X 앞, Y 오른쪽, Z 위)이며, 준비 중과 공격 후 복귀 목표에 씁니다. 공격 기준점(패턴 DA의 Origin Offset)과 별개입니다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack")
@@ -148,15 +170,55 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Wall", meta=(ClampMin="0.1", EditCondition="bAvoidWalls"))
 	float WallRecoverSpeed = 10.0f;
 
+	/** 켜면 합체 대기·준비·복귀(공격 후 복귀 포함) 중 비트가 각자 스프링처럼 늦게 따라오고, 움직이는 방향으로 기울어집니다. 공격 애니메이션 재생 중에는 적용하지 않습니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Motion")
+	bool bReactToMovement = true;
+
+	/** 비트가 자기 자리로 끌려가는 세기입니다. 클수록 바짝 따라붙고, 작을수록 늘어지며 늦게 따라옵니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Motion", meta=(ClampMin="1.0", EditCondition="bReactToMovement"))
+	float FollowStiffness = 60.0f;
+
+	/** 비트마다 따라오는 세기를 다르게 하는 비율입니다. 0이면 셋이 같고, 0.4면 마지막 비트가 40% 약하게 따라옵니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Motion", meta=(ClampMin="0.0", ClampMax="0.9", EditCondition="bReactToMovement"))
+	float FollowStiffnessSpread = 0.35f;
+
+	/** 감쇠 비율입니다. 1이면 넘치지 않고 멈추고, 1보다 작을수록 멈출 때 살짝 밀려 나갔다가 돌아옵니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Motion", meta=(ClampMin="0.1", ClampMax="2.0", EditCondition="bReactToMovement"))
+	float FollowDampingRatio = 0.7f;
+
+	/** 비트가 자기 자리에서 뒤처질 수 있는 최대 거리입니다. 대쉬처럼 빠를 때 이 거리까지 늘어집니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Motion", meta=(ClampMin="0.0", Units="cm", EditCondition="bReactToMovement"))
+	float MaxFollowLag = 80.0f;
+
+	/** 움직이는 방향으로 기울어지는 최대 각도입니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Motion", meta=(ClampMin="0.0", ClampMax="60.0", Units="deg", EditCondition="bReactToMovement"))
+	float MaxMovementTilt = 18.0f;
+
+	/** 최대 기울기에 도달하는 비트 속도입니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Motion", meta=(ClampMin="1.0", Units="cm/s", EditCondition="bReactToMovement"))
+	float TiltFullSpeed = 700.0f;
+
 	/** 벽으로 볼 오브젝트 타입입니다. 기본은 WorldStatic(지형·벽)만 봅니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Wall", meta=(EditCondition="bAvoidWalls"))
 	TArray<TEnumAsByte<EObjectTypeQuery>> WallObjectTypes;
+
+	/** 바닥 맞춤 패턴(Align To Ground)이 바닥으로 볼 오브젝트 타입입니다. 기본은 WorldStatic만 봐서 적 위에 올라서지 않습니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Ground")
+	TArray<TEnumAsByte<EObjectTypeQuery>> GroundObjectTypes;
+
+	/** 바닥 검사를 공격 기준점보다 얼마나 위에서 시작할지입니다. 기준점보다 높은 계단·경사를 찾을 수 있는 범위입니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Ground", meta=(ClampMin="0.0", Units="cm"))
+	float GroundTraceUp = 100.0f;
+
+	/** 바닥 검사를 애니메이션 바닥 높이보다 얼마나 더 아래까지 할지입니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Ground", meta=(ClampMin="0.0", Units="cm"))
+	float GroundTraceDown = 200.0f;
 
 	/** 합체 대기 자세 회피에 쓰는 구 반지름입니다. 막대를 감쌀 정도로 둡니다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack|Idle", meta=(ClampMin="1.0", Units="cm"))
 	float IdleAvoidanceRadius = 65.0f;
 
-	/** 테스트용입니다. 켜면 공격 모션에 지정된 협공 대신 Test Patterns를 순서대로 모든 플레이어 공격에서 출격합니다. 끄면 공격 모션 데이터의 Cooperative Pattern을 씁니다. */
+	/** 테스트용입니다. 켜면 장착된 협공 모듈 대신 Test Patterns를 순서대로 모든 플레이어 공격에서 출격합니다. 끄면 버스트 슬롯에 장착된 협공 모듈(Cooperative Attack Module)의 패턴을 씁니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Test")
 	bool bTestAllPlayerAttacks = true;
 
@@ -208,6 +270,8 @@ private:
 	void TickAttack(float DeltaSeconds);
 	void FinishAttackAnimation();
 	void ApplyRig(const FTransform& Root, const TArray<FTransform>& Pose, float DeltaSeconds);
+	bool ShouldReactToMovement() const;
+	void ApplyMovementReaction(int32 Index, FTransform& Transform, float DeltaSeconds);
 	bool ShouldAvoidWalls() const;
 	FVector GetWallCorrection(const FVector& DesiredLocation) const;
 	bool SamplePose(const UAnimSequenceBase* Animation, float Time, TArray<FTransform>& OutPose) const;
@@ -215,15 +279,21 @@ private:
 	static void BlendPose(const TArray<FTransform>& From, const TArray<FTransform>& To, float Alpha, TArray<FTransform>& OutPose);
 	FTransform GetIdleRoot() const;
 	const UAnimSequenceBase* GetPreparationAnimation(const UTerCooperativeAttackPattern& Pattern) const;
+	float GetPreparationDuration(const UTerCooperativeAttackPattern& Pattern) const;
+	float GetPassOverLift(const FVector& From, const FVector& To) const;
 	void UpdateFollowPlayer(const UTerAnimNotifyState_CoopFollowPlayer& Follow, float DeltaSeconds);
 	bool DispatchHit(UAbilitySystemComponent& AbilitySystem, AActor* Target, UPrimitiveComponent* HitComponent,
-		const FVector& Center) const;
+		const FVector& Center, ETerHitStopOverride HitStopOverride) const;
 	void OnPlayerAttackStarted(FGameplayTag Channel, const FTerPlayerAttackStartedMessage& Message);
 	void OnPlayerAttackTiming(FGameplayTag Channel, const FTerPlayerAttackTimingMessage& Message);
 	void OnPlayerActionState(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message);
+	/** 장착된 협공 모듈(테스트 패턴 포함)의 애니메이션을 비동기로 미리 로드합니다. 장비 액터 변경 때마다 다시 요청합니다. */
+	void PreloadEquippedPatterns();
+	/** 미리 로드가 끝나지 않았을 때를 위한 동기 로드입니다. */
+	static void LoadPatternAnimations(const UTerCooperativeAttackPattern& Pattern);
 
 	UFUNCTION()
-	void OnAttackAreaHit(AActor* HitActor);
+	void OnAttackAreaHit(AActor* HitActor, ETerHitStopOverride HitStopOverride);
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ATerCooperativeBitActor>> Bits;
@@ -247,17 +317,27 @@ private:
 	TArray<FTransform> CurrentPose;
 	TArray<FTransform> TransitionFromPose;
 	TArray<FVector> WallOffsets;
+	TArray<FVector> FollowLocations;
+	TArray<FVector> FollowVelocities;
+	TArray<FVector> FollowResiduals;
+	TArray<float> TransitionLifts;
+	bool bTransitionLiftsValid = false;
+	bool bFollowActive = false;
 	FTransform CurrentRoot;
 	FTransform TransitionFromRoot;
 	/** Preparation origin that keeps following the player while preparing, attacking and returning. */
 	FTransform FormationFrame;
 	FTransform AttackEndRoot;
+	/** Where the attack ended, relative to the player's location, so the return blend travels with a moving player. */
+	FVector AttackEndPlayerOffset = FVector::ZeroVector;
 	TWeakObjectPtr<const UTerAnimNotifyState_CoopFollowPlayer> FollowSource;
 	FTransform FollowRelativeTransform;
 	FVector FollowLocationOffset = FVector::ZeroVector;
 	FGameplayMessageListenerHandle AttackStartedListener;
 	FGameplayMessageListenerHandle AttackTimingListener;
 	FGameplayMessageListenerHandle ActionStateListener;
+	FDelegateHandle EquipmentActorsChangedHandle;
+	TSharedPtr<FStreamableHandle> PatternPreloadHandle;
 	/** Pattern of the player attack motion in progress; every timing signal of that motion may fire it. */
 	UPROPERTY(Transient)
 	TObjectPtr<UTerCooperativeAttackPattern> MotionPattern;

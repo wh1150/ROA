@@ -55,16 +55,27 @@ void UTerArmorInfoViewModel::SetArmorData(const FBossArmorEntryState& State)
     const float NewMax = FMath::IsFinite(State.MaxArmor) ? FMath::Max(0.0f, State.MaxArmor) : 0.0f;
     const float NewCurrent = FMath::IsFinite(State.CurrentArmor)
         ? FMath::Clamp(State.CurrentArmor, 0.0f, NewMax) : 0.0f;
+    const bool bValueChanged = CurrentArmor != NewCurrent || MaxArmor != NewMax;
     UE_MVVM_SET_PROPERTY_VALUE(CurrentArmor, NewCurrent);
     UE_MVVM_SET_PROPERTY_VALUE(MaxArmor, NewMax);
     UE_MVVM_SET_PROPERTY_VALUE(Ratio, NewMax > 0.0f ? NewCurrent / NewMax : 0.0f);
     UE_MVVM_SET_PROPERTY_VALUE(bDepleted, NewCurrent == 0.0f);
     UE_MVVM_SET_PROPERTY_VALUE(GaugeCellCount, FMath::CeilToInt(NewMax / ArmorPerCell));
+    if (bValueChanged)
+    {
+        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetArmorText);
+    }
     if (!Shields.IsEmpty())
     {
         Shields.Reset();
         UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Shields);
     }
+}
+
+FText UTerArmorInfoViewModel::GetArmorText() const
+{
+    return FText::Format(NSLOCTEXT("TerTargetInfo", "ArmorValue", "{0} / {1}"),
+        FText::AsNumber(CurrentArmor), FText::AsNumber(MaxArmor));
 }
 
 void UTerArmorInfoViewModel::SetArmorPerCell(float Value)

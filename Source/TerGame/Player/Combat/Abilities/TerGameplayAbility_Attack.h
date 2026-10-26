@@ -5,11 +5,13 @@
 #include "Animation/AnimEnums.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/Damage/TerDamageTypes.h"
+#include "Combat/TerBurstModifierProvider.h"
 #include "Engine/TimerHandle.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerGameplayAbility_Attack.generated.h"
 
+class UTerItemInstance;
 class UTerComboComponent;
 class UTerAttackTraceComponent;
 class UTerAttackMotionData;
@@ -107,13 +109,23 @@ protected:
 	ETerAttackInput AttackInput = ETerAttackInput::Weak;
 
 private:
+	const UTerItemInstance* GetAttackWeapon() const;
+	FGameplayEventData MakeAttackEventData() const;
+	void NotifyAttackStarted();
+	bool bBurstUseEventSent = false;
+	bool bBurstExecutionStarted = false;
+	bool bBurstEndEventSent = false;
+	bool bHasReachedBurstCanMove = false;
+	FTerBurstModifiers ActiveBurstModifiers;
+	int32 LastFollowUpEventStage = 0;
+	void NotifyBurstCharge(FGameplayTag EventTag);
 	void SetActiveAttack(const FGameplayTag& AttackTag, const UTerAttackMotionData* AttackData);
 
 	UFUNCTION()
-	void HandleAttackTraceHit(const FHitResult& HitResult, FGameplayTag ReactionStageOverride);
+	void HandleAttackTraceHit(const FHitResult& HitResult, FGameplayTag ReactionStageOverride, ETerHitStopOverride HitStopOverride);
 
 	UFUNCTION()
-	void HandleArmorTraceHit(const FHitResult& HitResult, FGameplayTag ReactionStageOverride);
+	void HandleArmorTraceHit(const FHitResult& HitResult, FGameplayTag ReactionStageOverride, ETerHitStopOverride HitStopOverride);
 	void HandleAttackTraceStarted(const FVector& Base, const FVector& Tip);
 	void ResetAttackTraceHits();
 

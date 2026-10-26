@@ -103,6 +103,7 @@ bool UTerQuickBarComponent::UseSlot(const int32 SlotIndex, APlayerController* In
 FTerQuickBarChangedMessage UTerQuickBarComponent::GetSlotState(const int32 SlotIndex) const
 {
 	FTerQuickBarChangedMessage Message;
+	Message.PlayerState = Cast<ATerPlayerState>(GetOwner());
 	Message.SlotIndex = SlotIndex;
 	if (!IsValidSlotIndex(SlotIndex))
 	{
@@ -119,6 +120,8 @@ FTerQuickBarChangedMessage UTerQuickBarComponent::GetSlotState(const int32 SlotI
 	Message.bIsActive = bSlotActive;
 	if (bSlotActive)
 	{
+		const FTerItemChargeState* Charges = ItemInstance->FindRuntimeState<FTerItemChargeState>();
+		Message.RemainingUses = FMath::Max(0, Charges ? Charges->CurrentCharges : Message.Quantity);
 		const UTerItemFragment_Usable* Usable = Slot.Definition ? Slot.Definition->FindFragment<UTerItemFragment_Usable>() : nullptr;
 		FString Error;
 		Message.bIsActive = Usable && Usable->CanUse(*ItemInstance, Error);
@@ -134,6 +137,8 @@ void UTerQuickBarComponent::BeginPlay()
 	{
 		ChargeChangedListener = UGameplayMessageSubsystem::Get(this).RegisterListener<FTerItemChargeChangedMessage>(
 			TerItemTags::Message_ItemChargeChanged, this, &ThisClass::HandleItemChargeChanged);
+		StateRequestListener = UGameplayMessageSubsystem::Get(this).RegisterListener<FTerQuickBarStateRequest>(
+			TerItemTags::Message_QuickBarStateRequest, this, &ThisClass::HandleStateRequest);
 	}
 
 	if (UTerInventoryManagerComponent* Inventory = GetInventoryManager())
@@ -151,6 +156,7 @@ void UTerQuickBarComponent::BeginPlay()
 void UTerQuickBarComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	ChargeChangedListener.Unregister();
+	StateRequestListener.Unregister();
 	if (UTerInventoryManagerComponent* Inventory = GetInventoryManager())
 	{
 		Inventory->OnInventoryChanged.RemoveDynamic(this, &ThisClass::HandleInventoryChanged);
@@ -379,6 +385,15 @@ void UTerQuickBarComponent::HandleItemChargeChanged(FGameplayTag Channel, const 
 		{
 			BroadcastSlotChanged(SlotIndex);
 		}
+	}
+}
+
+void UTerQuickBarComponent::HandleStateRequest(FGameplayTag Channel, const FTerQuickBarStateRequest& Request)
+{
+	if (IsValid(Request.PlayerController) && Request.PlayerController->PlayerState == GetOwner()
+		&& IsValidSlotIndex(Request.SlotIndex))
+	{
+		BroadcastSlotChanged(Request.SlotIndex);
 	}
 }
 

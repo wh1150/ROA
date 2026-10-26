@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameplayTagContainer.h"
+#include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerAttackTraceTypes.generated.h"
 
 class UAnimNotifyState;
@@ -16,6 +17,7 @@ struct FTerAttackTraceRequest
 	float DamageMultiplier = 1.0f;
 	float PoiseMultiplier = 1.0f;
 	FGameplayTag ReactionStageOverride;
+	ETerHitStopOverride HitStopOverride = ETerHitStopOverride::UseAttack;
 };
 
 USTRUCT(BlueprintType)

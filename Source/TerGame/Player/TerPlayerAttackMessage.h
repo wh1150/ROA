@@ -1,10 +1,11 @@
 #pragma once
 
 #include "GameplayTagContainer.h"
+#include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerPlayerAttackMessage.generated.h"
 
 class AActor;
-class UTerCooperativeAttackPattern;
+class UTerBurstSlotUpgradeModuleData;
 
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerPlayerAttackStartedMessage
@@ -17,9 +18,16 @@ struct TERGAME_API FTerPlayerAttackStartedMessage
 	UPROPERTY(BlueprintReadOnly, Category="Ter|Attack")
 	FGameplayTag AttackTag;
 
-	/** The started motion's cooperative attack, if it has one. */
 	UPROPERTY(BlueprintReadOnly, Category="Ter|Attack")
-	TObjectPtr<UTerCooperativeAttackPattern> CooperativePattern = nullptr;
+	ETerAttackType AttackType = ETerAttackType::Weak;
+
+	/** The module equipped on the started Burst's slot; empty for non-Burst attacks or an empty slot. */
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Attack")
+	TObjectPtr<UTerBurstSlotUpgradeModuleData> BurstSlotUpgradeModule = nullptr;
+
+	/** INDEX_NONE for the attack's own motion; 0 and up for the Burst's follow-up attacks in order. */
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Attack")
+	int32 FollowUpIndex = INDEX_NONE;
 };
 
 USTRUCT(BlueprintType)

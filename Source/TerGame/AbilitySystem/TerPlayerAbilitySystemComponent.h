@@ -12,6 +12,7 @@ class TERGAME_API UTerPlayerAbilitySystemComponent : public UTerAbilitySystemCom
 	GENERATED_BODY()
 
 public:
+	UTerPlayerAbilitySystemComponent();
 	/** Activates the first spec carrying InputTag, or forwards the press when it is already active. */
 	void AbilityInputTagPressed(const FGameplayTag& InputTag);
 
@@ -28,6 +29,8 @@ protected:
 	virtual void NotifyAbilityEnded(FGameplayAbilitySpecHandle Handle, UGameplayAbility* Ability, bool bWasCancelled) override;
 
 private:
+	void HandlePlayerAbilityActivated(UGameplayAbility* Ability);
+	void HandlePlayerAbilityEnded(const FAbilityEndedData& Data);
 	void EvaluateNextAction();
 	FGameplayAbilitySpec* FindAbilitySpecForInputTag(const FGameplayTag& InputTag);
 	FPredictionKey GetActivationPredictionKey(const FGameplayAbilitySpec& Spec) const;

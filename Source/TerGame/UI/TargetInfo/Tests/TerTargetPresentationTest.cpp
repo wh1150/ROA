@@ -15,6 +15,30 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerTargetPresentationTest, "Ter.UI.TargetInfo.
 
 bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
 {
+    FTerTargetCornerScanSettings Transform;
+    Transform.StartScale = 2.0f;
+    Transform.EndScale = 0.8f;
+    Transform.StartRotation = -30.0f;
+    Transform.EndRotation = 360.0f;
+    Transform.GrowthCurve = NewObject<UCurveFloat>();
+    Transform.GrowthCurve->FloatCurve.AddKey(0.0f, 0.25f);
+    Transform.GrowthCurve->FloatCurve.AddKey(1.0f, 0.25f);
+    Transform.RotationCurve = NewObject<UCurveFloat>();
+    Transform.RotationCurve->FloatCurve.AddKey(0.0f, 0.75f);
+    Transform.RotationCurve->FloatCurve.AddKey(1.0f, 0.75f);
+    float Scale;
+    float Rotation;
+    Transform.EvaluateCornerTransform(0.0f, Scale, Rotation);
+    TestEqual(TEXT("Blink preserves start scale"), Scale, 2.0f);
+    TestEqual(TEXT("Blink preserves start rotation"), Rotation, -30.0f);
+    Transform.EvaluateCornerTransform(Transform.GetCornerArrivalTime() - Transform.GrowDuration * 0.5f,
+        Scale, Rotation);
+    TestTrue(TEXT("Scale uses its own curve"), FMath::IsNearlyEqual(Scale, 1.7f));
+    TestTrue(TEXT("Rotation uses its own curve"), FMath::IsNearlyEqual(Rotation, 262.5f));
+    Transform.EvaluateCornerTransform(Transform.GetCornerArrivalTime() + 1.0f, Scale, Rotation);
+    TestEqual(TEXT("Arrival uses configured end scale"), Scale, 0.8f);
+    TestEqual(TEXT("Arrival preserves full turn rotation"), Rotation, 360.0f);
+
     UTerTargetInfoViewModel* Target = NewObject<UTerTargetInfoViewModel>();
     UTerArmorInfoWidget* HUD = NewObject<UTerArmorInfoWidget>();
     HUD->InfoKind = ETerTargetInfoKind::WholeTarget;
@@ -34,7 +58,7 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
     Settings.DisplayMode = ETerTargetInfoDisplayMode::MarkerBox;
     Settings.AttachedBorderPadding = 12.0f;
     HUD->SetTargetPresentation(Settings);
-    HUD->UpdateMarker(HUD->CornerScan.DotDuration + HUD->CornerScan.GrowDuration);
+    HUD->UpdateMarker(HUD->CornerScan.GetCornerArrivalTime());
     TestTrue(TEXT("Corner scan attaches marker-box information during hold"), HUD->IsInfoAttached());
     HUD->UpdateInfoPlacement(Geometry, 0.0f);
     const FVector2D PanelSize = HUD->InfoPanel->GetDesiredSize();
@@ -248,17 +272,17 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
     FTerTargetCornerScanSettings Scan;
     HUD->SetTargetPresentation(Settings);
     HUD->SetCornerScanSettings(Scan);
-    HUD->UpdateMarker(Scan.DotDuration * 0.5f);
-    TestTrue(TEXT("Corner scan starts with dots"), HUD->MarkerPhase == ETerTargetMarkerPhase::Dot);
+    HUD->UpdateMarker(Scan.CornerBlinkDuration * 0.5f);
+    TestTrue(TEXT("Corner scan starts with corner blinking"), HUD->MarkerPhase == ETerTargetMarkerPhase::Dot);
     TestFalse(TEXT("Scan text waits for inner blink and fade"), HUD->IsScanInfoReady());
     TestFalse(TEXT("Leader waits while inner dots expand"), HUD->IsLeaderReady());
-    HUD->UpdateMarker(Scan.DotDuration + Scan.InnerExpandDuration
+    HUD->UpdateMarker(HUD->GetScanInnerArrivalTime()
         - HUD->ScanElapsed + 0.001f);
     TestTrue(TEXT("Leader begins as soon as inner dots arrive"), HUD->IsLeaderReady());
-    TestTrue(TEXT("Leader can begin before outer corners complete"),
-        HUD->MarkerPhase == ETerTargetMarkerPhase::RoundedSquare);
+    TestTrue(TEXT("Inner dots and leader follow outer corner arrival"),
+        HUD->MarkerPhase == ETerTargetMarkerPhase::Hold);
     TestFalse(TEXT("Leader arrival does not reveal scan text early"), HUD->IsScanInfoReady());
-    HUD->UpdateMarker(Scan.DotDuration + Scan.GrowDuration - HUD->ScanElapsed + 0.001f);
+    HUD->UpdateMarker(0.0f);
     TestTrue(TEXT("Armor gate opens when outer corners complete"),
         HUD->MarkerPhase == ETerTargetMarkerPhase::Hold);
     TestFalse(TEXT("Outer completion does not prematurely reveal scan text"), HUD->IsScanInfoReady());
@@ -289,8 +313,9 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Separated marker receives the current visible scan frame"), MarkerView->bMarkerVisible);
     TestEqual(TEXT("Separated marker shares the host animation clock"),
         MarkerView->ScanElapsed, HUD->ScanElapsed);
-    TestEqual(TEXT("Separated marker receives projected absolute bounds"),
-        MarkerView->AbsoluteBounds.Min, FVector2D(Geometry.LocalToAbsolute(HUD->ScreenBounds.Min)));
+    TestEqual(TEXT("Separated marker receives bounds in its own local space"),
+        MarkerView->ScreenBounds.Min, FVector2D(MarkerView->GetCachedGeometry().AbsoluteToLocal(
+            Geometry.LocalToAbsolute(HUD->ScreenBounds.Min))));
     TestEqual(TEXT("Separated marker receives independent host corner settings"),
         MarkerView->CornerScan.CornerLength, HUD->CornerScan.CornerLength);
     MarkerView->ScreenBounds = HUD->ScreenBounds;
@@ -395,8 +420,9 @@ bool FTerTargetPresentationTest::RunTest(const FString& Parameters)
     Scan.InnerBlinkDuration = 0.0f;
     Scan.InnerFadeDuration = 0.0f;
     HUD->SetCornerScanSettings(Scan);
-    TestTrue(TEXT("Inner arrival is clamped before outer completion"),
-        HUD->GetScanInnerEndTime() < Scan.DotDuration + Scan.GrowDuration);
+    TestTrue(TEXT("Inner movement is independent and begins after outer arrival"),
+        FMath::IsNearlyEqual(HUD->GetScanInnerArrivalTime(),
+            Scan.GetCornerArrivalTime() + Scan.DotDuration + 10.0f));
     Settings.DisplayMode = ETerTargetInfoDisplayMode::LeaderLine;
     Settings.LeaderStart = ETerTargetLeaderStartMode::AttachedThenDetach;
     HUD->SetTargetPresentation(Settings);
