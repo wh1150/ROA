@@ -76,16 +76,16 @@ protected:
 	float ArmorRecoveryDelay = 3.0f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.0"))
-	float ArmorRecoveryRatePerSecond = 0.2f;
+	float ArmorRecoveryRatePerSecond = 0.1f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.01"))
-	float ArmorRecoveryTickInterval = 0.1f;
+	float ArmorRecoveryTickInterval = 1.0f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.0"))
 	float BrokenArmorRecoveryDelay = 5.0f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.0", ClampMax="1.0"))
-	float BrokenArmorRecoveryRatio = 0.25f;
+	float BrokenArmorRecoveryRatio = 0.5f;
 
 private:
 #if !UE_BUILD_SHIPPING
