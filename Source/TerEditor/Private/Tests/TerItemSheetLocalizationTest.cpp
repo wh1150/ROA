@@ -1,7 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
-#include "../../Items/TerItemCommonSheetParser.h"
+#include "../../Items/Parser/TerItemCommonSheetParser.h"
 #include "Items/TerItemRowData.h"
 #include "Engine/DataTable.h"
 #include "Internationalization/Text.h"
@@ -19,7 +19,8 @@ bool FTerItemSheetLocalizationTest::RunTest(const FString& Parameters)
 	Table->RowStruct = FTerItemCommonRow::StaticStruct();
 	UTerItemCommonSheetParser* Parser = NewObject<UTerItemCommonSheetParser>();
 	Parser->TargetTable = Table;
-	const FString First = TEXT("{\"headers\":[\"RowName\",\"MaxStackCount\",\"DisplayName\",\"Description\",\"HelpText\"],\"rows\":[[\"1001\",\"1\",\"Sword\",\"Sharp\",\"\"],[\"1002\",\"2\",\"Shield\",\"Heavy\",\"Block\"]]}");
+	// Sheet R2: Price/bSellable/bRemovalBlocked are required columns; text columns stay optional.
+	const FString First = TEXT("{\"headers\":[\"RowName\",\"MaxStackCount\",\"Price\",\"bSellable\",\"bRemovalBlocked\",\"DisplayName\",\"Description\",\"HelpText\"],\"rows\":[[\"1001\",\"1\",\"10\",\"true\",\"false\",\"Sword\",\"Sharp\",\"\"],[\"1002\",\"2\",\"20\",\"false\",\"false\",\"Shield\",\"Heavy\",\"Block\"]]}");
 	FString Error;
 	if (!TestTrue(TEXT("Sheet text import succeeds"), Parser->Parse(First, Error))) { AddError(Error); return false; }
 	const FTerItemCommonRow* Row = Table->FindRow<FTerItemCommonRow>(TEXT("1001"), TEXT("Test"));
@@ -30,7 +31,7 @@ bool FTerItemSheetLocalizationTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Source cell imported as FText"), Row->DisplayName.BuildSourceString(), FString(TEXT("Sword")));
 	// A pre-existing custom identity must survive our custom importer, not just default generated keys.
 	Table->FindRow<FTerItemCommonRow>(TEXT("1001"), TEXT("Test"))->Description = FText::ChangeKey(TEXT("Existing.Items"), TEXT("Custom key 1001"), FText::FromString(TEXT("Sharp")));
-	const FString Reordered = TEXT("{\"headers\":[\"Description\",\"RowName\",\"DisplayName\",\"MaxStackCount\",\"HelpText\"],\"rows\":[[\"Heavy\",\"1002\",\"Shield\",\"2\",\"Block\"],[\"Very sharp\",\"1001\",\"Long Sword\",\"1\",\"\"]]}");
+	const FString Reordered = TEXT("{\"headers\":[\"Description\",\"RowName\",\"DisplayName\",\"MaxStackCount\",\"HelpText\",\"Price\",\"bSellable\",\"bRemovalBlocked\"],\"rows\":[[\"Heavy\",\"1002\",\"Shield\",\"2\",\"Block\",\"20\",\"false\",\"false\"],[\"Very sharp\",\"1001\",\"Long Sword\",\"1\",\"\",\"15\",\"true\",\"true\"]]}");
 	TestTrue(TEXT("Reordered sheet reimports"), Parser->Parse(Reordered, Error));
 	Row = Table->FindRow<FTerItemCommonRow>(TEXT("1001"), TEXT("Test"));
 	TestEqual(TEXT("Reimport keeps namespace"), FTextInspector::GetNamespace(Row->DisplayName).Get(FString()), Namespace);
@@ -38,17 +39,22 @@ bool FTerItemSheetLocalizationTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Reimport updates native source"), Row->DisplayName.BuildSourceString(), FString(TEXT("Long Sword")));
 	TestEqual(TEXT("Custom identity survives"), FTextInspector::GetKey(Row->Description).Get(FString()), FString(TEXT("Custom key 1001")));
 	FReimportManager::Instance()->OnPreReimport().Broadcast(Table);
-	TestTrue(TEXT("Native CSV reimports"), Table->CreateTableFromCSVString(TEXT("Name,MaxStackCount,DisplayName,Description,HelpText\n1001,1,Long Sword,Very sharp,\n1002,2,Shield,Heavy,Block\n")).IsEmpty());
+	TestTrue(TEXT("Native CSV reimports"), Table->CreateTableFromCSVString(TEXT("Name,MaxStackCount,Price,bSellable,bRemovalBlocked,DisplayName,Description,HelpText\n1001,1,15,True,True,Long Sword,Very sharp,\n1002,2,20,False,False,Shield,Heavy,Block\n")).IsEmpty());
 	FReimportManager::Instance()->OnPostReimport().Broadcast(Table, true);
 	Row = Table->FindRow<FTerItemCommonRow>(TEXT("1001"), TEXT("Test"));
 	TestEqual(TEXT("Editor native reimport retains custom key"), FTextInspector::GetKey(Row->Description).Get(FString()), FString(TEXT("Custom key 1001")));
 	const FString BeforeFailure = Table->GetTableAsJSON();
 	Table->GetPackage()->SetDirtyFlag(false);
-	TestFalse(TEXT("Duplicate ID fails before changing rows"), Parser->Parse(TEXT("{\"headers\":[\"RowName\",\"MaxStackCount\"],\"rows\":[[\"1001\",\"1\"],[\"1001\",\"2\"]}"), Error));
+	AddExpectedMessage(TEXT("중복된 RowName"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1, false);
+	TestFalse(TEXT("Duplicate ID fails before changing rows"), Parser->Parse(TEXT("{\"headers\":[\"RowName\",\"MaxStackCount\",\"Price\",\"bSellable\",\"bRemovalBlocked\"],\"rows\":[[\"1001\",\"1\",\"0\",\"false\",\"false\"],[\"1001\",\"2\",\"0\",\"false\",\"false\"]]}"), Error));
 	TestFalse(TEXT("Failed import returns a diagnostic"), Error.IsEmpty());
 	TestEqual(TEXT("Failed parse preserves table exactly"), Table->GetTableAsJSON(), BeforeFailure);
 	TestFalse(TEXT("Failed parse preserves saved/dirty state"), Table->GetPackage()->IsDirty());
-	TestTrue(TEXT("Old numeric-only sheet remains supported"), Parser->Parse(TEXT("{\"headers\":[\"RowName\",\"MaxStackCount\"],\"rows\":[[\"1001\",\"3\"]]}"), Error));
+	// Sheet R2 (user decision): legacy sheets without the required numeric columns are rejected, not merged.
+	AddExpectedMessage(TEXT("필수 헤더가 없습니다"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 3, false);
+	TestFalse(TEXT("Old numeric-only sheet is rejected"), Parser->Parse(TEXT("{\"headers\":[\"RowName\",\"MaxStackCount\"],\"rows\":[[\"1001\",\"3\"]]}"), Error));
+	TestEqual(TEXT("Rejected legacy sheet preserves table exactly"), Table->GetTableAsJSON(), BeforeFailure);
+	TestTrue(TEXT("A sheet without the optional text columns imports"), Parser->Parse(TEXT("{\"headers\":[\"RowName\",\"MaxStackCount\",\"Price\",\"bSellable\",\"bRemovalBlocked\"],\"rows\":[[\"1001\",\"3\",\"15\",\"true\",\"true\"]]}"), Error));
 	Row = Table->FindRow<FTerItemCommonRow>(TEXT("1001"), TEXT("Test"));
 	TestEqual(TEXT("Missing text columns preserve source"), Row->DisplayName.BuildSourceString(), FString(TEXT("Long Sword")));
 	TestEqual(TEXT("Missing text columns preserve key"), FTextInspector::GetKey(Row->Description).Get(FString()), FString(TEXT("Custom key 1001")));

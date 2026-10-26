@@ -28,22 +28,30 @@
 
 namespace TerEquipmentEffectSourcePrivate
 {
+	// Must match FTerEquipmentEffectRow::GetDescriptionArgumentNames in TerItemRowData.cpp.
+	constexpr int32 ValueArgumentIndex = 0;
+	constexpr int32 DurationArgumentIndex = 1;
+	constexpr int32 MaxStackArgumentIndex = 2;
+	constexpr int32 EventArgumentIndex = 3;
+	constexpr int32 DescriptionArgumentCount = 4;
+	static_assert(EventArgumentIndex + 1 == DescriptionArgumentCount);
+
 	FFormatNamedArguments GetDescriptionArguments(const FTerEquipmentEffectDefinition& Entry,
 	                                              const UTerEquipmentEffectRegistry& Registry)
 	{
 		FFormatNamedArguments Arguments;
 		const auto Names = FTerEquipmentEffectRow::GetDescriptionArgumentNames();
 		const auto* Registration = Registry.Effects.Find(Entry.EffectTag);
-		Arguments.Add(Names[0], Registration
+		Arguments.Add(Names[ValueArgumentIndex], Registration
 		                             ? Registration->FormatValue(Entry.Magnitude)
 		                             : FText::AsNumber(Entry.Magnitude));
 		if (!TerEquipmentEffects::IsEventEffect(Entry.Timing)) return Arguments;
 		const FText* EventName = Registry.EventDisplayNames.Find(Entry.EventTag);
-		if (EventName && !EventName->IsEmpty()) Arguments.Add(Names[3], *EventName);
+		if (EventName && !EventName->IsEmpty()) Arguments.Add(Names[EventArgumentIndex], *EventName);
 		if ((Entry.Timing == ETerEquipmentEffectTiming::EventDuration || Entry.Timing == ETerEquipmentEffectTiming::EventStack) &&
 			FMath::IsFinite(Entry.Duration) && Entry.Duration > 0.0f)
 		{
-			Arguments.Add(Names[1], Entry.Duration);
+			Arguments.Add(Names[DurationArgumentIndex], Entry.Duration);
 		}
 		UClass* EffectClass = Entry.ResolvedEffectClass.Get();
 		if (!EffectClass && Registration) EffectClass = Registration->EffectClass.Get();
@@ -51,7 +59,7 @@ namespace TerEquipmentEffectSourcePrivate
 		if (!GE) return Arguments;
 		if (Entry.Timing == ETerEquipmentEffectTiming::EventStack && GE->GetStackLimitCount() > 0)
 		{
-			Arguments.Add(Names[2], GE->GetStackLimitCount());
+			Arguments.Add(Names[MaxStackArgumentIndex], GE->GetStackLimitCount());
 		}
 		return Arguments;
 	}

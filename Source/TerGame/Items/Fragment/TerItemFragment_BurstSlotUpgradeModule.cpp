@@ -12,9 +12,19 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerItemFragment_BurstSlotUpgradeModule)
 
+namespace TerItemFragment_BurstSlotUpgradeModulePrivate
+{
+	// Must match the ordered array in GetDescriptionArgumentNames below.
+	constexpr int32 DamageMultiplierArgumentIndex = 0;
+	constexpr int32 PoiseDamageMultiplierArgumentIndex = 1;
+	constexpr int32 DescriptionArgumentCount = 2;
+	static_assert(PoiseDamageMultiplierArgumentIndex + 1 == DescriptionArgumentCount);
+}
+
 TConstArrayView<FString> FTerBurstModifierRow::GetDescriptionArgumentNames()
 {
 	static const FString Names[] = {TEXT("DamageMultiplier"), TEXT("PoiseDamageMultiplier")};
+	static_assert(UE_ARRAY_COUNT(Names) == TerItemFragment_BurstSlotUpgradeModulePrivate::DescriptionArgumentCount);
 	return Names;
 }
 
@@ -24,8 +34,8 @@ namespace TerItemFragment_BurstSlotUpgradeModulePrivate
 	{
 		FFormatNamedArguments Arguments;
 		const auto Names = FTerBurstModifierRow::GetDescriptionArgumentNames();
-		Arguments.Add(Names[0], FText::AsNumber(Row.DamageMultiplier));
-		Arguments.Add(Names[1], FText::AsNumber(Row.PoiseDamageMultiplier));
+		Arguments.Add(Names[DamageMultiplierArgumentIndex], FText::AsNumber(Row.DamageMultiplier));
+		Arguments.Add(Names[PoiseDamageMultiplierArgumentIndex], FText::AsNumber(Row.PoiseDamageMultiplier));
 		return Arguments;
 	}
 	const FTerBurstModifierRow* CollectData(const UTerItemFragment_BurstSlotUpgradeModule& Fragment,
@@ -36,11 +46,24 @@ namespace TerItemFragment_BurstSlotUpgradeModulePrivate
 		Handle.DataTable = Fragment.BurstModifierTable;
 		Handle.RowName = Definition.GetRowName();
 		const FString Location = Path(&Definition, TEXT("BurstSlotUpgradeModule.BurstModifierTable"), Handle.DataTable, Handle.RowName);
-		const auto* Row = Fragment.BurstModifierTable
-			? CollectRow<FTerBurstModifierRow>(Handle, Location, Errors) : nullptr;
+		const FTerBurstModifierRow* Row = nullptr;
+		if (Handle.DataTable)
+		{
+			const bool bCorrectStruct = Handle.DataTable->GetRowStruct() == FTerBurstModifierRow::StaticStruct();
+			if (!bCorrectStruct)
+				Errors.Add(Message(Location + TEXT(".RowStruct"), TEXT("row 형식이 다름"),
+					GetNameSafe(Handle.DataTable->GetRowStruct()), FTerBurstModifierRow::StaticStruct()->GetName()));
+			if (Handle.RowName.IsNone())
+				Errors.Add(Message(Path(&Definition, TEXT("ItemDefinition.CommonDataRow.RowName")), TEXT("버스트 테이블 조회에 사용할 아이템 RowName이 지정되지 않음")));
+			if (bCorrectStruct && !Handle.RowName.IsNone())
+			{
+				Row = Handle.DataTable->FindRow<FTerBurstModifierRow>(Handle.RowName, TEXT("EquipmentResolution"), false);
+				if (!Row) Errors.Add(Message(Location, TEXT("ItemDefinition.CommonDataRow.RowName으로 찾는 row가 버스트 테이블에 없음")));
+			}
+		}
 		if (!bEditor) return Row;
 		if (!Fragment.BurstModifierTable && !Fragment.Module)
-			Errors.Add(Message(Path(&Definition, TEXT("BurstSlotUpgradeModule.BurstModifierTable / Module")), TEXT("배율 row와 강화 모듈 중 하나 이상을 지정해야 함")));
+			Errors.Add(Message(Path(&Definition, TEXT("BurstSlotUpgradeModule.BurstModifierTable / Module")), TEXT("배율 테이블과 강화 모듈 중 하나 이상을 지정해야 함")));
 		const auto* Equippable = Definition.FindFragment<UTerItemFragment_Equippable>();
 		if (!Equippable) Errors.Add(Message(Path(&Definition, TEXT("BurstSlotUpgradeModule.Equippable")), TEXT("Equippable Fragment가 없음")));
 		else if (TerEquipmentSlots::GetBurstNumber(Equippable->SlotType) == 0 && Equippable->SlotType != TerEquipmentSlotTags::BurstModule_Common)

@@ -24,7 +24,7 @@ struct TERGAME_API FTerBurstModifierRow : public FTableRowBase
 	float PoiseDamageMultiplier = 1.0f;
 
 	/** Named arguments: DamageMultiplier, PoiseDamageMultiplier. Values are literal multipliers, not percentages. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Burst", meta=(MultiLine=true, DataTableImportOptional))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Burst", meta=(MultiLine=true, DataTableImportOptional, SheetOptional))
 	FText Description;
 };
 

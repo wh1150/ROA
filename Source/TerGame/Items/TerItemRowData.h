@@ -12,13 +12,13 @@ struct TERGAME_API FTerItemCommonRow : public FTableRowBase
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Text", meta=(DataTableImportOptional))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Text", meta=(DataTableImportOptional, SheetOptional))
 	FText DisplayName;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Text", meta=(DataTableImportOptional))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Text", meta=(DataTableImportOptional, SheetOptional))
 	FText Description;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Text", meta=(DataTableImportOptional))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item|Text", meta=(DataTableImportOptional, SheetOptional))
 	FText HelpText;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Item", meta=(ClampMin="1", UIMin="1"))
@@ -50,7 +50,7 @@ struct TERGAME_API FTerConsumableEffectRow : public FTableRowBase
 	float Magnitude = 0.0f;
 };
 
-/** Runtime equipment values; Google Sheet columns/import are configured separately. */
+/** Runtime equipment values; the sheet parser maps reflected property names to columns. */
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerEquipmentRow : public FTableRowBase
 {
@@ -70,7 +70,7 @@ struct TERGAME_API FTerEquipmentEffectRow : public FTableRowBase
 	static TConstArrayView<FString> GetDescriptionArgumentNames();
 
 	/** Localizable named format: Value, Duration, MaxStack, Event. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(MultiLine=true, DataTableImportOptional))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(MultiLine=true, DataTableImportOptional, SheetOptional))
 	FText Description;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment")
@@ -83,7 +83,7 @@ struct TERGAME_API FTerEquipmentEffectRow : public FTableRowBase
 	float Magnitude = 0.0f;
 
 	/** Event duration in seconds; zero keeps EventStack until unequip. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(Units="s", DataTableImportOptional))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(Units="s", DataTableImportOptional, SheetOptional))
 	float Duration = 0.0f;
 
 	/** Per equipped effect entry. Zero permits every event; cooldown is not saved. */
