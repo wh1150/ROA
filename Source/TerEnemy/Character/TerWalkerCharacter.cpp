@@ -21,20 +21,21 @@
 #include "Combat/TerCombatGameplayTags.h"
 #include "AbilitySystem/TerAbilitySet.h"
 #include "Combat/TerEnemyCombatComponent.h"
-#include "Components/StateTreeAIComponent.h"
 #include "Data/TerEnemyStatusTableRow.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
 #include "Character/TerCharacter.h"
-#include "Combat/TerCombatGameplayTags.h"
+#include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 
-ATerWalkerCharacter::ATerWalkerCharacter()
+ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
+		ACharacter::CharacterMovementComponentName))
 {
 	TargetRankTag = TerCombatGameplayTags::Character_Type_Enemy_Normal;
 	PrimaryActorTick.bCanEverTick = false;
 	
 	bUseControllerRotationYaw = false;
 	GetCharacterMovement()->bOrientRotationToMovement = false;
-	GetCharacterMovement()->RotationRate = FRotator(0.f, 360.f, 0.f);
+	GetCharacterMovement()->RotationRate = FRotator(0.f, 270.f, 0.f);
 	GetCharacterMovement()->bUseControllerDesiredRotation = false;
 	GetCharacterMovement()->bAllowPhysicsRotationDuringAnimRootMotion = false;
 	GetCharacterMovement()->MaxWalkSpeed = DefaultWalkSpeed;

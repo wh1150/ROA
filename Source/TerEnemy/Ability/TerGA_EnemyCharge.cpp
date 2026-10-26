@@ -41,6 +41,12 @@ void UTerGA_EnemyCharge::StartChargeLoop()
 	ATerWalkerAIController* AI = Enemy->AIController;
 	
 	const EPathFollowingRequestResult::Type Result = AI->StartChargeMovement(ChargeAcceptanceRadius);
+	if (Result == EPathFollowingRequestResult::RequestSuccessful)
+	{
+		PrevYawInLoop = Enemy->GetActorRotation().Yaw;
+		AccumulatedYawInLoop = 0.f;
+		GetWorld()->GetTimerManager().SetTimer(CheckRotationTimerHandle, this, &ThisClass::CheckRotationInLoop, 1.f, true);
+	}
 	if (Result == EPathFollowingRequestResult::AlreadyAtGoal)
 	{
 		BeginChargeFinisher();
@@ -49,6 +55,13 @@ void UTerGA_EnemyCharge::StartChargeLoop()
 	{
 		OnMontageCancelled();
 	}
+}
+
+// Return home 시 GA 취소 용도.
+void UTerGA_EnemyCharge::AbortChargeGA()
+{
+	if (!IsActive()) return;
+	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 }
 
 
@@ -94,6 +107,7 @@ void UTerGA_EnemyCharge::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 	if (!IsActive()) return;
 	
 	GetWorld()->GetTimerManager().ClearTimer(RepeatDamageTimerHandle);
+	GetWorld()->GetTimerManager().ClearTimer(CheckRotationTimerHandle);
 	
 	if (UTerDamageReceiverComponent* Receiver = BoundDamageReceiver.Get())
 	{
@@ -221,12 +235,15 @@ void UTerGA_EnemyCharge::BeginChargeFinisher()
 		return;
 	}
 	
+	// Finish 시 제한된 거리만큼 플레이어에게 이동
 	if (IsValid(Enemy->TargetPlayer))
 	{
-		Enemy->MotionWarpingComponent->AddOrUpdateWarpTargetFromComponent(TEXT("ChargeFinishTarget"), 
-			Enemy->TargetPlayer->GetRootComponent(), NAME_None, true,
-			EWarpTargetLocationOffsetDirection::VectorFromTargetToOwner,
-			FVector(FinishDistanceOffset, 0.f, 0.f), FRotator::ZeroRotator);
+		const FVector FinishStartLoc = Enemy->GetActorLocation();
+		const FVector ToPlayer = Enemy->TargetPlayer->GetActorLocation() - FinishStartLoc;
+		const float DesiredTravelDist = FMath::Max(0.f, ToPlayer.Size2D() - FinishDistanceOffset);
+		const float LimitedTravelDist = FMath::Min(DesiredTravelDist, MaxFinishTravelDistance);
+		const FVector LimitedTravelLoc = FinishStartLoc + ToPlayer.GetSafeNormal2D() * LimitedTravelDist;
+		Enemy->MotionWarpingComponent->AddOrUpdateWarpTargetFromLocation(TEXT("ChargeFinishTarget"), LimitedTravelLoc);
 	}
 	
 	Enemy->AttackTrace->EndAttack();
@@ -298,4 +315,26 @@ void UTerGA_EnemyCharge::HandleChargeMoveFinished(const FPathFollowingResult& Re
 {
 	if (!IsActive()) return;
 	Result.IsSuccess() ? BeginChargeFinisher() : FinishAttack(true);
+}
+
+// Charge 중 과하게 회전하는 경우 루프 중단하고 finish 동작으로 전환
+void UTerGA_EnemyCharge::CheckRotationInLoop()
+{
+	ATerWalkerCharacter* Enemy = ActiveEnemy.Get();
+	if (!IsActive() || !IsValid(Enemy))
+	{
+		GetWorld()->GetTimerManager().ClearTimer(CheckRotationTimerHandle);
+		BeginChargeFinisher();
+		return;
+	}
+	
+	const float CurrentYaw = Enemy->GetActorRotation().Yaw;
+	AccumulatedYawInLoop += FMath::Abs(FMath::FindDeltaAngleDegrees(PrevYawInLoop, CurrentYaw));
+	PrevYawInLoop = CurrentYaw;
+	if (AccumulatedYawInLoop >= MaxYawRotationAngleInLoop)
+	{
+		GetWorld()->GetTimerManager().ClearTimer(CheckRotationTimerHandle);
+		BeginChargeFinisher();
+	}
+	else AccumulatedYawInLoop = 0.f;
 }

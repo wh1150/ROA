@@ -11,9 +11,10 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameFramework/Pawn.h"
-#include "Player/Data/TerCharacterSoundData.h"
-#include "Sound/SoundBase.h"
 #include "Sound/TerSoundSubsystem.h"
+#include "Sound/TerSoundCatalog.h"
+#include "Sound/TerSoundCatalogComponent.h"
+#include "Sound/TerSoundTags.h"
 #include "System/TerUtilLibrary.h"
 #include "TimerManager.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
@@ -147,11 +148,9 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 		{
 			bDodgeSucceeded = true;
 			const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
-			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character && Character->SoundData)
+			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character)
 			{
-				const FTerCharacterRandomSoundSettings& Settings = Character->SoundData->JustDodge;
-				Sound->PlaySFXAtLocation(Settings.Sound.Get(), Character->GetActorLocation(),
-					FRotator::ZeroRotator, Settings.Volume, Settings.GetRandomPitch());
+				Sound->PlayAtLocation(TerSoundTags::Player_JustDodge, Character->GetActorLocation(), GetOwner());
 			}
 			BroadcastDefenseMessage(EffectContext, CombatHitData, Resolution.DefenseResult);
 			if (UTerTimeControlSubsystem* TimeControl = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>())
@@ -230,11 +229,9 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 		if (!Resolution.bPoiseBroken && !Resolution.bKilled)
 		{
 			const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
-			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character && Character->SoundData)
+			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character)
 			{
-				const FTerCharacterRandomSoundSettings& Settings = Character->SoundData->NormalHit;
-				Sound->PlaySFXAtLocation(Settings.Sound.Get(), Character->GetActorLocation(),
-					FRotator::ZeroRotator, Settings.Volume, Settings.GetRandomPitch());
+				Sound->PlayAtLocation(TerSoundTags::Player_HitNormal, Character->GetActorLocation(), GetOwner());
 			}
 		}
 		PlayDefenseCameraEffect(TerCameraTags::Effect_Shake_Player_Hit);
@@ -246,45 +243,49 @@ void UTerPlayerCombatComponent::HandleHitReactionSound(const FTerCombatReactionR
 	const ETerCombatReaction Reaction = Result.Reaction;
 	const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
 	UTerSoundSubsystem* Subsystem = UTerSoundSubsystem::Get(this);
-	if (!Character || !Character->SoundData || !Subsystem)
+	if (!Character || !Subsystem)
 	{
 		return;
 	}
-	const TArray<FTerCharacterRandomSoundSettings>* Sounds = nullptr;
+	FGameplayTag SoundTag;
 	switch (Reaction)
 	{
 	case ETerCombatReaction::GuardBroken:
-	{
-		const FTerCharacterRandomSoundSettings& Settings = Character->SoundData->GuardBreak;
-		Subsystem->PlaySFXAtLocation(Settings.Sound.Get(), Character->GetActorLocation(),
-			FRotator::ZeroRotator, Settings.Volume, Settings.GetRandomPitch());
-		return;
-	}
+		SoundTag = TerSoundTags::Player_GuardBreak;
+		break;
 	case ETerCombatReaction::PoiseBroken:
-		Sounds = Character->SoundData->ResolveReactionHitSounds(Result.ReactionStage);
+		for (FGameplayTag Stage = Result.ReactionStage; Stage.IsValid() && Stage != TerCombatGameplayTags::Reaction_None;
+			Stage = TerCombatReactionStages::GetLowerStage(Stage))
+		{
+			if (Stage == TerCombatGameplayTags::Reaction_Light) SoundTag = TerSoundTags::Player_HitLight;
+			else if (Stage == TerCombatGameplayTags::Reaction_Medium) SoundTag = TerSoundTags::Player_HitMedium;
+			else if (Stage == TerCombatGameplayTags::Reaction_Heavy) SoundTag = TerSoundTags::Player_HitHeavy;
+			if (SoundTag.IsValid()) break;
+		}
 		break;
 	default:
 		return;
 	}
-	if (!Sounds) return;
-	TArray<const FTerCharacterRandomSoundSettings*> Candidates;
-	for (const FTerCharacterRandomSoundSettings& Settings : *Sounds)
+	if (Reaction == ETerCombatReaction::PoiseBroken && SoundTag.IsValid())
 	{
-		if (Settings.Sound && !Candidates.ContainsByPredicate([&Settings](const FTerCharacterRandomSoundSettings* Candidate)
-			{ return Candidate->Sound == Settings.Sound; }))
+		const UTerSoundCatalog* Catalog = Character->SoundCatalogComponent ? Character->SoundCatalogComponent->Catalog.Get() : nullptr;
+		if (!Catalog) return;
+		TArray<FGameplayTag, TInlineAllocator<3>> Candidates;
+		for (const auto& Pair : Catalog->Sounds)
 		{
-			Candidates.Add(&Settings);
+			if (Pair.Value && Pair.Key.RequestDirectParent() == SoundTag)
+			{
+				Candidates.Add(Pair.Key);
+			}
 		}
+		const int32 Index = UTerUtilLibrary::RandomIndexExcluding(Candidates.Num(), Candidates.Find(LastHitSoundTag));
+		if (!Candidates.IsValidIndex(Index)) return;
+		SoundTag = Candidates[Index];
+		LastHitSoundTag = SoundTag;
 	}
-	const int32 PreviousIndex = Candidates.IndexOfByPredicate([this](const FTerCharacterRandomSoundSettings* Candidate)
-		{ return Candidate->Sound.Get() == LastHitSound.Get(); });
-	const int32 Index = UTerUtilLibrary::RandomIndexExcluding(Candidates.Num(), PreviousIndex);
-	if (Candidates.IsValidIndex(Index))
+	if (SoundTag.IsValid())
 	{
-		const FTerCharacterRandomSoundSettings& Settings = *Candidates[Index];
-		Subsystem->PlaySFXAtLocation(Settings.Sound.Get(), Character->GetActorLocation(),
-			FRotator::ZeroRotator, Settings.Volume, Settings.GetRandomPitch());
-		LastHitSound = Settings.Sound.Get();
+		Subsystem->PlayAtLocation(SoundTag, Character->GetActorLocation(), GetOwner());
 	}
 }
 

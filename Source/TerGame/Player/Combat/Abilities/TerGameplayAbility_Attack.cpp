@@ -52,6 +52,7 @@
 #include "Items/TerItemInstance.h"
 #include "Sound/SoundBase.h"
 #include "Sound/TerSoundSubsystem.h"
+#include "Sound/TerSoundTags.h"
 #include "TimerManager.h"
 #include "Items/TerItemTags.h"
 #include "TerLogChannels.h"
@@ -529,30 +530,27 @@ void UTerGameplayAbility_Attack::PlayChargeSound(const bool bComplete)
 {
 	StopChargeSound();
 	const ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo());
-	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character && Character->SoundData)
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character)
 	{
-		const UTerCharacterSoundData* Data = Character->SoundData.Get();
-		USoundBase* SoundAsset = bComplete ? Data->ChargeEnd.Sound.Get() : Data->ChargeStart.Sound.Get();
-		const float Volume = bComplete ? Data->ChargeEnd.Volume : Data->ChargeStart.Volume;
-		float Pitch = bComplete ? Data->ChargeEnd.Pitch : Data->ChargeStart.Pitch;
-		const UTerAttackMotionData* AttackData = AttackContext.AttackData.Get();
-		const UTerAttackChargeData* ChargeData = AttackData ? AttackData->ChargeData.Get() : nullptr;
-		if (!bComplete && Data->ChargeStart.bMatchChargeDuration && SoundAsset && ChargeData)
-		{
-			Pitch = 1.0f;
-			const float Duration = SoundAsset->GetDuration();
-			if (FMath::IsFinite(Duration) && Duration > 0.0f)
-			{
-				Pitch = Duration / FMath::Max(0.01f, ChargeData->ChargeDuration);
-			}
-		}
 		if (bComplete)
 		{
-			Sound->PlaySFXAtLocation(SoundAsset, Character->GetActorLocation(), FRotator::ZeroRotator, Volume, Pitch);
+			Sound->PlayAtLocation(TerSoundTags::Player_ChargeEnd, Character->GetActorLocation(), GetAvatarActorFromActorInfo());
 		}
 		else
 		{
-			ChargeState.SoundComponent = Sound->SpawnSFXAtLocation(SoundAsset, Character->GetActorLocation(), Volume, Pitch);
+			UAudioComponent* Component = Sound->SpawnAtLocation(TerSoundTags::Player_ChargeStart, Character->GetActorLocation());
+			ChargeState.SoundComponent = Component;
+			const UTerAttackMotionData* AttackData = AttackContext.AttackData.Get();
+			const UTerAttackChargeData* ChargeData = AttackData ? AttackData->ChargeData.Get() : nullptr;
+			const bool bMatchDuration = Character->SoundData && Character->SoundData->ChargeStart.bMatchChargeDuration;
+			if (Component && Component->Sound && ChargeData && bMatchDuration)
+			{
+				const float Duration = Component->Sound->GetDuration();
+				if (FMath::IsFinite(Duration) && Duration > 0.0f)
+				{
+					Component->SetPitchMultiplier(Duration / FMath::Max(0.01f, ChargeData->ChargeDuration));
+				}
+			}
 		}
 	}
 }

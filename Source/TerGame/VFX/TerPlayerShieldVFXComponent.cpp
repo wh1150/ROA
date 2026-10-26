@@ -30,7 +30,7 @@ void UTerPlayerShieldVFXComponent::InitializeWithAbilitySystem(UAbilitySystemCom
 	AbilitySystem = InAbilitySystem;
 	if (!InAbilitySystem || !GetOwner()) return;
 	// Starting with a full shield must not count as a restoration.
-	bAwaitingFullRestore = false;
+	bAwaitingRestore = false;
 	ArmorChangedHandle = InAbilitySystem->GetGameplayAttributeValueChangeDelegate(
 		UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()).AddUObject(this, &ThisClass::HandleArmorChanged);
 	Receiver = GetOwner()->FindComponentByClass<UTerDamageReceiverComponent>();
@@ -51,7 +51,7 @@ void UTerPlayerShieldVFXComponent::UninitializeFromAbilitySystem()
 	CombatResolvedHandle.Reset();
 	AbilitySystem.Reset();
 	Receiver.Reset();
-	bAwaitingFullRestore = false;
+	bAwaitingRestore = false;
 	for (FTerActiveShieldVisual& Visual : ActiveVisuals)
 	{
 		if (Visual.Component) Visual.Component->DestroyComponent();
@@ -90,7 +90,7 @@ void UTerPlayerShieldVFXComponent::HandleCombatResolved(const FTerGameplayEffect
 	}
 	const float Remaining = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
 	const bool bBroken = Remaining <= UE_KINDA_SMALL_NUMBER;
-	if (bBroken) bAwaitingFullRestore = true;
+	if (bBroken) bAwaitingRestore = true;
 	SpawnVisual(bBroken ? ETerShieldVisualEvent::Break : ETerShieldVisualEvent::Impact, Direction,
 		Hit.AttackType, Hit.AttackTag, 1.0f, Hit.GetAttackDirection());
 }
@@ -99,13 +99,13 @@ void UTerPlayerShieldVFXComponent::HandleArmorChanged(const FOnAttributeChangeDa
 {
 	if (Change.OldValue > 0.0f && Change.NewValue <= UE_KINDA_SMALL_NUMBER)
 	{
-		bAwaitingFullRestore = true;
+		bAwaitingRestore = true;
 	}
-	if (!bAwaitingFullRestore || !AbilitySystem.IsValid() || Change.NewValue <= Change.OldValue) return;
-	const float Maximum = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute());
-	if (Maximum > 0.0f && Change.NewValue >= Maximum - UE_KINDA_SMALL_NUMBER)
+	if (!bAwaitingRestore || !AbilitySystem.IsValid() || Change.NewValue <= Change.OldValue) return;
+	// Restore when broken armor first returns, rather than waiting for a full charge.
+	if (Change.NewValue > UE_KINDA_SMALL_NUMBER)
 	{
-		bAwaitingFullRestore = false;
+		bAwaitingRestore = false;
 		if (AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute()) > 0.0f)
 		{
 			SpawnVisual(ETerShieldVisualEvent::Restore, FVector::ForwardVector, ETerAttackType::Weak, FGameplayTag());
