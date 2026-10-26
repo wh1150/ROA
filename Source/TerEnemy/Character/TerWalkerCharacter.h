@@ -29,7 +29,7 @@ class TERENEMY_API ATerWalkerCharacter : public AModularCharacter, public IAbili
 	GENERATED_BODY()
 
 public:
-	ATerWalkerCharacter();
+	ATerWalkerCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Combat", meta=(Categories="Ter.Character.Type.Enemy"))
 	FGameplayTag TargetRankTag;
 

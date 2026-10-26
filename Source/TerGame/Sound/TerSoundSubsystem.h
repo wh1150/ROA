@@ -62,6 +62,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Sound|Playback", meta=(GameplayTagFilter="Ter.Sound"))
 	void PlayAtLocation(FGameplayTag SoundTag, FVector Location, AActor* SourceActor = nullptr);
 
+	/** Fixed world position, with a returned component for pitch control or early stop. */
+	UFUNCTION(BlueprintCallable, Category="Sound|Playback", meta=(GameplayTagFilter="Ter.Sound"))
+	UAudioComponent* SpawnAtLocation(FGameplayTag SoundTag, FVector Location);
+
 	/** Auto-destroying instance; retain a weak reference for stop/parameter control. */
 	UFUNCTION(BlueprintCallable, Category="Sound|Playback", meta=(GameplayTagFilter="Ter.Sound"))
 	UAudioComponent* SpawnAttached(FGameplayTag SoundTag, USceneComponent* Component, FName SocketName = NAME_None);
