@@ -49,6 +49,8 @@ BP를 열고 **Class Defaults → Sword Wave**에서 수정한다. Compile / Sav
 
 입체 검격의 재질은 `Resources/Materials/MI_SwordWave_SlashVolume`이다. 기존 재질을 복사하고 2D 초승달 윤곽 마스크 대신 흐르는 노이즈와 입체 메시 형상으로 표면을 표현한다. 기존 Sprite Renderer는 비활성 상태로 보존한다.
 
+현재 1차 조절 버전은 위 MI의 부모를 일반 노드 기반 `Resources/Materials/M_SwordWave_Flow`로 변경했다. 흐르는 줄기·찢어지는 빈틈·꼬리 WPO는 새 재질에서 처리하고, 본체 세 이미터의 Dynamic Material Parameters Index 0에 FlowPhase / TearAmount / TailMotion / WingOpacity 커브를 연결했다. 색·길이·벌어짐·무늬 밀도 등 기본 설정은 MI에서 조절한다. 상세 위치와 초기값은 [검기 흐름·찢어짐 조절 가이드](SwordWaveFlowTuning.ko.md)를 따른다. 아래의 이전 부모 색상·두께 조정 내용은 작업 이력이며, 이번 버전의 디자인 검증은 사용자 캡처로 진행한다.
+
 `Smoke_Cylinder`와 기존 실선 파티클 `Spark_Glow`는 비활성 상태다. 현재 잔류 파티클은 일반 공격 `NS_Slash_L`의 `NE_Sparks_Ring`을 복사한 `NE_SwordWave_AttackFragments`다. `Emitter Update → SpawnRate`에서 초당 150개를 연속 생성하며 Infinite / World Space로 설정했다. 이전 입자는 지나온 위치에 남아 흩어지고 새 입자는 이동 중인 검기 위치에서 생성된다. 검기 Actor가 제거되면 해당 Niagara 컴포넌트도 함께 제거된다.
 
 새 파편의 `ShapeLocation`은 Ring Radius=275, Disc Coverage=1, Non Uniform Scale=(1, 1, 0.1), Yaw/Pitch/Roll=(0, 0, 0)으로 검기의 폭 전체에 분포시킨다. 원본 파편의 `M_FX_Debris` 재질·SubUV·색상/크기/수명 곡선·노이즈·드래그·페이드를 복사했고, 생성 영역·빈도·반복 방식만 이동 검기에 맞게 변경했다. 독립 복사본은 `Resources/Emitters/NE_SwordWave_AttackFragments`에 있으며 검기 System 안의 인스턴스에 생성 설정을 적용했다. 일반 검격 Niagara·재질 원본은 수정하지 않았다.
