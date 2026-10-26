@@ -29,16 +29,6 @@ private:
 	TMap<TWeakObjectPtr<USkeletalMeshComponent>, FGuid> ActiveHandles;
 };
 
-/** Legacy montage notify retained for existing assets. Perfect Guard windows now come from input. */
-UCLASS(meta=(DisplayName="Ter Perfect Guard Window"))
-class TERGAME_API UTerAnimNotifyState_PerfectGuardWindow : public UTerAnimNotifyState_CombatStateWindow
-{
-	GENERATED_BODY()
-
-protected:
-	virtual FGameplayTag GetStateTag() const override;
-};
-
 /** Legacy guard recovery notify, scheduled for removal. */
 UCLASS(meta=(DisplayName="Ter Guard Recovery (Deprecated)",
 	ToolTip="Deprecated: Guard recovery no longer uses this notify. Remove it from montages."))

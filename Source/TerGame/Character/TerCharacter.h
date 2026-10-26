@@ -9,6 +9,7 @@
 class UAbilitySystemComponent;
 class UAnimMontage;
 class UTerCharacterSoundData;
+class UTerSoundCatalogComponent;
 class UTerPlayerAbilitySystemComponent;
 class UTerCharacterMovementComponent;
 class UTerWeaponPresentationComponent;
@@ -48,6 +49,9 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Sound")
 	TObjectPtr<UTerCharacterSoundData> SoundData = nullptr;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Sound")
+	TObjectPtr<UTerSoundCatalogComponent> SoundCatalogComponent;
 
 	//~IAbilitySystemInterface
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
