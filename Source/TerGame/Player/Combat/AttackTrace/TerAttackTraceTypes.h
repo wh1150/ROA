@@ -1,17 +1,23 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Animation/AnimNotifyQueue.h"
 #include "GameplayTagContainer.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerAttackTraceTypes.generated.h"
 
 class UAnimNotifyState;
 class UTerAttackTraceData;
+class USkeletalMeshComponent;
+class UAnimSequenceBase;
 
 struct FTerAttackTraceRequest
 {
 	UTerAttackTraceData* TraceData = nullptr;
 	UAnimNotifyState* Source = nullptr;
+	USkeletalMeshComponent* AnimationMesh = nullptr;
+	UAnimSequenceBase* Animation = nullptr;
+	FAnimNotifyEventReference EventReference;
 	FVector BaseOffset = FVector::ZeroVector;
 	FVector TipOffset = FVector::ZeroVector;
 	float DamageMultiplier = 1.0f;

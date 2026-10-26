@@ -52,6 +52,9 @@ public:
 		float FrameDeltaTime, const FAnimNotifyEventReference& EventReference) override;
 	virtual void NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
 		const FAnimNotifyEventReference& EventReference) override;
+	virtual void BranchingPointNotifyBegin(FBranchingPointNotifyPayload& Payload) override;
+	virtual void BranchingPointNotifyTick(FBranchingPointNotifyPayload& Payload, float FrameDeltaTime) override;
+	virtual void BranchingPointNotifyEnd(FBranchingPointNotifyPayload& Payload) override;
 
 private:
 	UTerAttackTraceComponent* FindTraceComponent(USkeletalMeshComponent* MeshComp) const;
