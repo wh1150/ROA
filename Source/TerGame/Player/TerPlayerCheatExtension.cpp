@@ -13,6 +13,24 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerPlayerCheatExtension)
 
+void UTerPlayerCheatExtension::AttackSpeed(const float Multiplier)
+{
+#if !UE_BUILD_SHIPPING
+	APlayerController* Controller = GetPlayerController();
+	if (!Controller)
+	{
+		return;
+	}
+	if (!FMath::IsFinite(Multiplier) || Multiplier <= 0.0f)
+	{
+		Controller->ClientMessage(TEXT("AttackSpeed: enter a positive multiplier. Example: AttackSpeed 3"));
+		return;
+	}
+	AttackSpeedMultiplier = Multiplier;
+	Controller->ClientMessage(FString::Printf(TEXT("AttackSpeed = %g (applies on the next Ter Attack Speed notify)."), Multiplier));
+#endif
+}
+
 void UTerPlayerCheatExtension::TerPlayerCheatMode(const int32 Mode)
 {
 #if !UE_BUILD_SHIPPING

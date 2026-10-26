@@ -47,7 +47,6 @@ namespace TerPlayerTags
 	
 	UE_DEFINE_GAMEPLAY_TAG(Message_Player_ActionStateChanged, "Ter.Player.Message.ActionStateChanged");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Player_AttackStarted, "Ter.Player.Message.AttackStarted");
-	UE_DEFINE_GAMEPLAY_TAG(Message_Player_AttackTiming, "Ter.Player.Message.AttackTiming");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Player_WeaponStow, "Ter.Player.Message.WeaponStow");
 	UE_DEFINE_GAMEPLAY_TAG(UI_AttackStack_Changed, "Ter.Player.UI.AttackStack.Changed");
 	UE_DEFINE_GAMEPLAY_TAG(UI_AttackStack_Reset, "Ter.Player.UI.AttackStack.Reset");

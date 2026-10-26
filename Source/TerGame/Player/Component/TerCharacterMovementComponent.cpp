@@ -5,8 +5,10 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystem/TerPlayerAttributeSet.h"
+#include "Character/TerCharacter.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
+#include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Curves/CurveFloat.h"
@@ -380,6 +382,12 @@ void UTerCharacterMovementComponent::PhysWalking(float DeltaTime, int32 Iteratio
 
 void UTerCharacterMovementComponent::PhysicsRotation(float DeltaTime)
 {
+	const ATerCharacter* Character = Cast<ATerCharacter>(CharacterOwner);
+	const UTerPlayerCombatComponent* Combat = Character ? Character->GetPlayerCombatComponent() : nullptr;
+	if (Combat && Combat->IsHeavyReacting())
+	{
+		return;
+	}
 	if (!bIsDashing)
 	{
 		float LockOnYaw;

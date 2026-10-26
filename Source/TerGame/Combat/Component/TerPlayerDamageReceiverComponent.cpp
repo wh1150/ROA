@@ -26,6 +26,10 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	}
 
 	const UTerPlayerCombatComponent* Combat = Owner->FindComponentByClass<UTerPlayerCombatComponent>();
+	if (Combat && Combat->IsHeavyReacting())
+	{
+		return true;
+	}
 #if !UE_BUILD_SHIPPING
 	// Accept the hit without mutating attributes or publishing defensive/reaction side effects.
 	if (Combat && Combat->GetCheatMode() == 2)

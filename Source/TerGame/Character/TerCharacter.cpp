@@ -10,6 +10,7 @@
 #include "Combat/TerCombatGameplayTags.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
 #include "Physics/TerPhysics.h"
 #include "Player/Component/TerLockOnComponent.h"
 #include "Player/Component/TerLookAtComponent.h"
@@ -18,6 +19,7 @@
 #include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
+#include "Player/Component/TerEquipmentActorComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerState.h"
@@ -53,6 +55,7 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 {
 	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Player"));
 	WeaponPresentationComponent = CreateDefaultSubobject<UTerWeaponPresentationComponent>(TEXT("PresentationComponent"));
+	EquipmentActorComponent = CreateDefaultSubobject<UTerEquipmentActorComponent>(TEXT("EquipmentActorComponent"));
 	ComboComponent = CreateDefaultSubobject<UTerChargeComboComponent>(TEXT("ComboComponent"));
 
 	AttackTraceComponent = CreateDefaultSubobject<UTerAttackTraceComponent>(TEXT("AttackTraceComponent"));
@@ -300,6 +303,11 @@ void ATerCharacter::BeginPlay()
 	GetMesh()->SetCollisionResponseToChannel(TerObjectType::Enemy, ECR_Ignore);
 }
 
+void ATerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	Super::EndPlay(EndPlayReason);
+}
+
 void ATerCharacter::InitializeAbilitySystem()
 {
 	ATerPlayerState* TerPlayerState = GetPlayerState<ATerPlayerState>();
@@ -320,12 +328,13 @@ void ATerCharacter::InitializeAbilitySystem()
 
 	if (UTerEquipmentManagerComponent* EquipmentManager = TerPlayerState->GetEquipmentManagerComponent())
 	{
-		EquipmentManager->RefreshEquipmentPresentation();
+		EquipmentManager->InitializeEquipmentForAvatar(this);
 	}
 }
 
 void ATerCharacter::UninitializeAbilitySystem()
 {
+	EquipmentActorComponent->Uninitialize();
 	UTerPlayerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent();
 	ShieldVFXComponent->UninitializeFromAbilitySystem();
 	DamageReceiverComponent->UninitializeFromAbilitySystem();

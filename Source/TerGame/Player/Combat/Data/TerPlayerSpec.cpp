@@ -1,6 +1,7 @@
 #include "TerPlayerSpec.h"
 
 #include "TerAttackMotionPreset.h"
+#include "TerAttackMotionData.h"
 
 UTerAttackMotionData* FTerPlayerSpec::GetAttackData(const FGameplayTag AttackTag) const
 {

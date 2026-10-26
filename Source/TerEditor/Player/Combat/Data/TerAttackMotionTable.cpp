@@ -228,10 +228,10 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 		Asset->Modify();
 		Asset->Name = Motion.DisplayName;
 		Asset->Description = Motion.Description;
-		Asset->DamageMultiplier = Motion.DamageMultiplier;
+		Asset->DamageSettings.DamageMultiplier = Motion.DamageMultiplier;
 		Asset->PoiseMultiplier = Motion.PoiseMultiplier;
-		Asset->PoiseDamageMultiplier = Motion.PoiseDamageMultiplier;
-		Asset->ReactionStage = Motion.ReactionStage;
+		Asset->DamageSettings.PoiseDamageMultiplier = Motion.PoiseDamageMultiplier;
+		Asset->DamageSettings.ReactionStage = Motion.ReactionStage;
 		Asset->AttackTag = Motion.AttackTag;
 		Asset->Montage = Motion.Montage;
 		Asset->AttackType = Motion.AttackType;

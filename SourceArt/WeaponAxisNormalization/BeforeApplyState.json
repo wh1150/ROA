@@ -1,0 +1,278 @@
+{
+  "meshes": [
+    {
+      "path": "/Game/Ter/Item/Definition/PresenterActor/Mesh/GreatSword/SM_Sword.SM_Sword",
+      "lods": 1,
+      "vertices": 2877,
+      "triangles": 5624,
+      "materials": [
+        [
+          "lambert1",
+          "/Game/Ter/Item/Definition/PresenterActor/Mesh/GreatSword/MI_Sword.MI_Sword"
+        ]
+      ],
+      "bounds": [
+        [
+          -23.647502899169922,
+          -191.3366241455078,
+          -5.218348503112793
+        ],
+        [
+          23.647502899169922,
+          15.912981033325195,
+          5.218348503112793
+        ]
+      ],
+      "sockets": [
+        {
+          "name": "Blade_Tip",
+          "location": [
+            0.0,
+            -188.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "name": "Blade_Base",
+          "location": [
+            0.0,
+            -14.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      ]
+    },
+    {
+      "path": "/Game/Sci-fi_Swords_Pack_1/Meshes/SM_Void_Sword_Sword.SM_Void_Sword_Sword",
+      "lods": 4,
+      "vertices": 2417,
+      "triangles": 4355,
+      "materials": [
+        [
+          "M_Void_Sword2",
+          "/Game/Sci-fi_Swords_Pack_1/Materials/MI_Void_Sword.MI_Void_Sword"
+        ]
+      ],
+      "bounds": [
+        [
+          -3.1158658266067505,
+          -70.72419357299805,
+          -6.110033273696899
+        ],
+        [
+          3.1158628463745117,
+          70.27913284301758,
+          7.683215856552124
+        ]
+      ],
+      "sockets": [
+        {
+          "name": "Blade_Base",
+          "location": [
+            0.0,
+            -38.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "name": "Blade_Tip",
+          "location": [
+            0.0,
+            90.23234367370605,
+            4.143409729003906
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      ]
+    },
+    {
+      "path": "/Game/Sci-fi_Swords_Pack_1/Meshes/SM_Two_Colors_Epee_Sword.SM_Two_Colors_Epee_Sword",
+      "lods": 4,
+      "vertices": 5317,
+      "triangles": 9941,
+      "materials": [
+        [
+          "M_Two_Colors_Epee-Remake",
+          "/Game/Sci-fi_Swords_Pack_1/Materials/MI_Two_Colors_Epee_Blue.MI_Two_Colors_Epee_Blue"
+        ]
+      ],
+      "bounds": [
+        [
+          -5.445235252380371,
+          -121.95684051513672,
+          -14.637523174285889
+        ],
+        [
+          5.423389434814453,
+          93.5499038696289,
+          13.372475147247314
+        ]
+      ],
+      "sockets": [
+        {
+          "name": "Blade_Base",
+          "location": [
+            0.0,
+            43.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "name": "Blade_Tip",
+          "location": [
+            0.0,
+            -113.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      ]
+    },
+    {
+      "path": "/Game/Sci-fi_Swords_Pack_1/Meshes/SM_Two_Colors_Epee_Sheath.SM_Two_Colors_Epee_Sheath",
+      "lods": 4,
+      "vertices": 2408,
+      "triangles": 4520,
+      "materials": [
+        [
+          "M_Two_Colors_Epee-Remake2",
+          "/Game/Sci-fi_Swords_Pack_1/Materials/MI_Two_Colors_Epee_Blue.MI_Two_Colors_Epee_Blue"
+        ]
+      ],
+      "bounds": [
+        [
+          -3.3912899494171143,
+          -122.94712829589844,
+          -9.880318641662598
+        ],
+        [
+          3.3912899494171143,
+          42.368499755859375,
+          8.201628684997559
+        ]
+      ],
+      "sockets": []
+    }
+  ],
+  "blueprints": [
+    {
+      "path": "/Game/Ter/Item/Definition/PresenterActor/BP_Weapon_GreatSword.BP_Weapon_GreatSword",
+      "location": [
+        5.999039130647433e-32,
+        -4.0,
+        4.898587196589413e-16
+      ],
+      "rotation": [
+        180.0,
+        0.0,
+        180.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "materials": []
+    },
+    {
+      "path": "/Game/Ter/Item/Definition/PresenterActor/BP_Weapon_Katana1.BP_Weapon_Katana1",
+      "location": [
+        0.0,
+        39.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        0.8,
+        0.8,
+        0.8
+      ],
+      "materials": [
+        "/Game/Ter/Item/Definition/PresenterActor/Material/MI_Void_Sword_Masked.MI_Void_Sword_Masked"
+      ]
+    },
+    {
+      "path": "/Game/Ter/Item/Definition/PresenterActor/BP_Weapon_GreatSword1.BP_Weapon_GreatSword1",
+      "location": [
+        0.0,
+        54.0,
+        1.579794370900086e-14
+      ],
+      "rotation": [
+        180.0,
+        0.0,
+        180.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "materials": [
+        "/Game/Ter/Item/Definition/PresenterActor/Material/MI_Two_Colos_Epee_Blue_Masked_sample1.MI_Two_Colos_Epee_Blue_Masked_sample1"
+      ]
+    }
+  ]
+}

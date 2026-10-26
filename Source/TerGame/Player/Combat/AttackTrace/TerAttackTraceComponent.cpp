@@ -72,29 +72,27 @@ bool UTerAttackTraceComponent::GetBladePositions(FVector& Base, FVector& Tip) co
 	return !Base.ContainsNaN() && !Tip.ContainsNaN();
 }
 
-bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAnimNotifyState* Source,
-	const FVector& InBaseOffset, const FVector& InTipOffset,
-	const float InDamageMultiplier, const float InPoiseMultiplier, const FGameplayTag InReactionStageOverride)
+bool UTerAttackTraceComponent::StartTrace(const FTerAttackTraceRequest& Request)
 {
-	if (!InTraceData || InTraceData->BaseSocket.IsNone() || InTraceData->TipSocket.IsNone() ||
-		InTraceData->BaseSocket == InTraceData->TipSocket || InTraceData->SampleCount < 2 ||
-		!FMath::IsFinite(InTraceData->TraceRadius) || InTraceData->TraceRadius <= 0.0f)
+	if (!Request.TraceData || Request.TraceData->BaseSocket.IsNone() || Request.TraceData->TipSocket.IsNone() ||
+		Request.TraceData->BaseSocket == Request.TraceData->TipSocket || Request.TraceData->SampleCount < 2 ||
+		!FMath::IsFinite(Request.TraceData->TraceRadius) || Request.TraceData->TraceRadius <= 0.0f)
 	{
 #if !UE_BUILD_SHIPPING
 		FString Reason;
-		if (!InTraceData)
+		if (!Request.TraceData)
 		{
 			Reason = TEXT("TraceData is missing");
 		}
-		else if (InTraceData->BaseSocket.IsNone() || InTraceData->TipSocket.IsNone())
+		else if (Request.TraceData->BaseSocket.IsNone() || Request.TraceData->TipSocket.IsNone())
 		{
 			Reason = TEXT("base or tip socket name is empty");
 		}
-		else if (InTraceData->BaseSocket == InTraceData->TipSocket)
+		else if (Request.TraceData->BaseSocket == Request.TraceData->TipSocket)
 		{
 			Reason = TEXT("base and tip socket names are identical");
 		}
-		else if (InTraceData->SampleCount < 2)
+		else if (Request.TraceData->SampleCount < 2)
 		{
 			Reason = TEXT("SampleCount must be at least 2");
 		}
@@ -107,9 +105,9 @@ bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAni
 		return false;
 	}
 	EndTrace();
-	TraceData = InTraceData;
-	BaseOffset = InBaseOffset;
-	TipOffset = InTipOffset;
+	TraceData = Request.TraceData;
+	BaseOffset = Request.BaseOffset;
+	TipOffset = Request.TipOffset;
 	FVector Base, Tip;
 	if (!GetBladePositions(Base, Tip))
 	{
@@ -125,13 +123,14 @@ bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAni
 		PreviousPoints[Index] = FMath::Lerp(Base, Tip, float(Index) / (PreviousPoints.Num() - 1));
 	}
 	HitComponents.Reset();
-	ActiveSource = Source;
-	ActiveReactionStageOverride = InReactionStageOverride;
-	DamageMultiplier = FMath::IsFinite(InDamageMultiplier) ? FMath::Max(0.0f, InDamageMultiplier) : 1.0f;
+	ActiveSource = Request.Source;
+	ActiveReactionStageOverride = Request.ReactionStageOverride;
+	ActiveHitStopOverride = Request.HitStopOverride;
+	DamageMultiplier = FMath::IsFinite(Request.DamageMultiplier) ? FMath::Max(0.0f, Request.DamageMultiplier) : 1.0f;
 	if (UTerPoiseComponent* Poise = GetOwner()->FindComponentByClass<UTerPoiseComponent>())
 	{
 		ActivePoise = Poise;
-		PoiseHandle = Poise->AddAttackHyperArmor(InPoiseMultiplier);
+		PoiseHandle = Poise->AddAttackHyperArmor(Request.PoiseMultiplier);
 	}
 	bTracing = true;
 	++TraceRevision;
@@ -223,6 +222,7 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 	Swap(PreviousPoints, CurrentPointsBuffer);
 	const uint32 CurrentRevision = TraceRevision;
 	const FGameplayTag ReactionStageOverride = ActiveReactionStageOverride;
+	const ETerHitStopOverride HitStopOverride = ActiveHitStopOverride;
 	for (const TPair<FHitResult, bool>& Contact : NewHits)
 	{
 		const FHitResult& Hit = Contact.Key;
@@ -240,7 +240,7 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 			}
 #endif
 #endif
-			OnArmorTraceHit.Broadcast(Hit, ReactionStageOverride);
+			OnArmorTraceHit.Broadcast(Hit, ReactionStageOverride, HitStopOverride);
 			if (TraceRevision != CurrentRevision)
 			{
 				break;
@@ -260,7 +260,7 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 		}
 #endif
 #endif
-		OnTraceHit.Broadcast(Hit, ReactionStageOverride);
+		OnTraceHit.Broadcast(Hit, ReactionStageOverride, HitStopOverride);
 		if (TraceRevision != CurrentRevision)
 		{
 			break;
@@ -366,6 +366,7 @@ void UTerAttackTraceComponent::ResetTrace()
 	PoiseHandle = FTerHyperArmorHandle();
 	DamageMultiplier = 1.0f;
 	ActiveReactionStageOverride = FGameplayTag();
+	ActiveHitStopOverride = ETerHitStopOverride::UseAttack;
 	bTracing = false;
 	ActiveSource = nullptr;
 	TraceData = nullptr;
