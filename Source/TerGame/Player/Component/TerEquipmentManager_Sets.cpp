@@ -85,9 +85,7 @@ void UTerEquipmentManagerComponent::FlushEquipmentChanges()
 			PendingPassiveGrants.RemoveAt(0);
 			bool bCommitted = false;
 			for (const auto& Pair : EquipmentInstances) bCommitted |= Pair.Value == Instance;
-			const auto* Definition = bCommitted && Instance ? Instance->GetSourceItemDefinition() : nullptr;
-			const auto* Effects = Definition ? Definition->FindFragment<UTerItemFragment_EquipmentEffects>() : nullptr;
-			if (Effects) Instance->GrantPassiveAbilities(*Effects);
+			if (bCommitted && Instance) Instance->GrantPassiveAbilities();
 			continue;
 		}
 		const auto Messages = MoveTemp(QueuedChanges);
