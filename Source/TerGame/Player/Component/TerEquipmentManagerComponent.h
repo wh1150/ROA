@@ -13,6 +13,7 @@
 #include "Combat/TerBurstModifierProvider.h"
 #include "TerEquipmentManagerComponent.generated.h"
 
+class APawn;
 class UTerEquipmentInstance;
 class UTerItemDefinition;
 class UTerItemInstance;
@@ -131,6 +132,9 @@ public:
 	/** Reapplies all loaded equipment definitions to the current pawn's presentation component. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Equipment")
 	void RefreshEquipmentPresentation();
+
+	/** Reapplies avatar-side equipment and activates existing passives without granting new specs. */
+	void InitializeEquipmentForAvatar(APawn* Avatar);
 
 	/** 장비가 요청하는 액터 태그(Ter.Equipment.Actor.*)와 스폰할 액터 클래스입니다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Equipment")

@@ -8,6 +8,7 @@
 #include "AbilitySystemInterface.h"
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "AbilitySystem/TerGameplayAbility_EquipmentScript.h"
+#include "AbilitySystem/TerGameplayAbility_EquipmentPassive.h"
 #include "GameplayAbilitySpec.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -32,6 +33,7 @@
 #include "Items/Fragment/TerItemFragment_BurstSlotUpgradeModule.h"
 #include "Player/Combat/Data/TerGuardMotionData.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
+#include "Player/Component/TerEquipmentActorComponent.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
 #include "Player/TerPlayerState.h"
 #include "Save/TerSaveGameSubsystem.h"
@@ -631,6 +633,54 @@ void UTerEquipmentManagerComponent::RefreshEquipmentPresentation()
 		if (Pair.Value)
 		{
 			ApplyEquipmentPresentation(Pair.Key, Pair.Value);
+		}
+	}
+}
+
+void UTerEquipmentManagerComponent::InitializeEquipmentForAvatar(APawn* Avatar)
+{
+	UAbilitySystemComponent* AbilitySystem = TerEquipmentManagerComponentPrivate::GetAbilitySystem(GetOwner());
+	if (!IsValid(Avatar) || !AbilitySystem || AbilitySystem->GetAvatarActor() != Avatar || bEndingEquipment)
+	{
+		return;
+	}
+	RefreshEquipmentPresentation();
+	if (auto* EquipmentActors = Avatar->FindComponentByClass<UTerEquipmentActorComponent>())
+	{
+		EquipmentActors->InitializeWithEquipmentManager(this);
+	}
+	if (!AbilitySystem->IsOwnerActorAuthoritative())
+	{
+		return;
+	}
+
+	// Activation callbacks may change the equipment or the ASC's ability list.
+	TArray<FGameplayAbilitySpecHandle> Handles;
+	for (const FGameplayAbilitySpec& Spec : AbilitySystem->GetActivatableAbilities())
+	{
+		if (Spec.Ability && Spec.Ability->IsA<UTerGameplayAbility_EquipmentPassive>() && !Spec.IsActive() && !Spec.PendingRemove)
+		{
+			Handles.Add(Spec.Handle);
+		}
+	}
+	for (const FGameplayAbilitySpecHandle Handle : Handles)
+	{
+		if (bEndingEquipment || AbilitySystem->GetAvatarActor() != Avatar)
+		{
+			return;
+		}
+		const FGameplayAbilitySpec* Spec = AbilitySystem->FindAbilitySpecFromHandle(Handle);
+		if (!Spec || Spec->IsActive() || Spec->PendingRemove)
+		{
+			continue;
+		}
+		const auto* Instance = Cast<UTerEquipmentInstance>(Spec->SourceObject.Get());
+		auto* Runtime = Cast<UTerEquipmentEffectRuntime>(Spec->SourceObject.Get());
+		const bool bEquippedItem = Instance && GetEquipmentInstance(Instance->GetEquipmentSlot()) == Instance;
+		const bool bActiveRuntime = Runtime && Runtime->IsActive() && EffectRuntimes.Contains(Runtime);
+		if (bEquippedItem || bActiveRuntime)
+		{
+			AbilitySystem->TryActivateAbility(Handle, false);
 		}
 	}
 }
