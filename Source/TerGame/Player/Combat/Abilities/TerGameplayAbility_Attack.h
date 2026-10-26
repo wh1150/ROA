@@ -20,8 +20,11 @@ class UAbilityTask_WaitDelay;
 class UAbilityTask_PlayMontageAndWait;
 class UAbilityTask_ApplyRootMotionConstantForce;
 class UAnimInstance;
+class UAnimMontage;
 class UAudioComponent;
 class UTerAnimNotifyState_AttackMovement;
+class UTerAnimNotifyState_AttackSpeed;
+class UTerAbilityTask_AttackSpeed;
 
 /** Per-hit values resolved from the attack that actually plays. */
 struct FTerAttackHitValues
@@ -89,6 +92,9 @@ public:
 
 	void BeginAttackMovement(const UTerAnimNotifyState_AttackMovement* Source, float TotalDuration);
 	void EndAttackMovement(const UTerAnimNotifyState_AttackMovement* Source);
+	void BeginAttackSpeed(const UTerAnimNotifyState_AttackSpeed* Source);
+	void EndAttackSpeed(const UTerAnimNotifyState_AttackSpeed* Source);
+	bool UpdateAttackSpeed(float DeltaTime);
 
 	virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle,
 		const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTagContainer* SourceTags = nullptr,
@@ -110,6 +116,20 @@ protected:
 	ETerAttackInput AttackInput = ETerAttackInput::Weak;
 
 private:
+	void BlendAttackSpeed(float TargetRate, float Duration);
+	void ResetAttackSpeed();
+	TWeakObjectPtr<const UTerAnimNotifyState_AttackSpeed> AttackSpeedWindow;
+	TWeakObjectPtr<UAnimMontage> AttackSpeedMontage;
+	int32 AttackSpeedMontageInstanceId = INDEX_NONE;
+	float AttackSpeedBaseRate = 1.0f;
+	float AttackSpeedBlendStartRate = 1.0f;
+	float AttackSpeedTargetRate = 1.0f;
+	float AttackSpeedBlendDuration = 0.0f;
+	float AttackSpeedBlendElapsed = 0.0f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerAbilityTask_AttackSpeed> AttackSpeedTask;
+
 	const UTerItemInstance* GetAttackWeapon() const;
 	void NotifyAttackStarted();
 	bool bBurstUseEventSent = false;

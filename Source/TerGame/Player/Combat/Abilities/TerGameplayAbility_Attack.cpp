@@ -1,5 +1,7 @@
 #include "TerGameplayAbility_Attack.h"
 
+#include "TerAbilityTask_AttackSpeed.h"
+
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
@@ -15,6 +17,7 @@
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Components/AudioComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
@@ -24,6 +27,11 @@
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
 #include "Player/Combat/Combo/TerAnimNotifyState_AttackMovement.h"
+#include "Player/Combat/Combo/TerAnimNotifyState_AttackSpeed.h"
+#if !UE_BUILD_SHIPPING
+#include "GameFramework/PlayerController.h"
+#include "Player/TerPlayerCheatExtension.h"
+#endif
 #include "Player/Combat/Data/TerAttackMotionData.h"
 #include "Player/Combat/Data/TerBurstSlotUpgradeModuleData.h"
 #include "Player/Combat/Data/TerAttackChargeData.h"
@@ -376,6 +384,7 @@ void UTerGameplayAbility_Attack::PlayFollowUpAttack(const UTerAttackMotionData* 
 	}
 
 	GetWorld()->GetTimerManager().ClearTimer(MontageEndTimer);
+	ResetAttackSpeed();
 	EndAttackMovement(MovementState.Window.Get());
 	if (UTerAttackTraceComponent* Trace = ActiveTrace.Get())
 	{
@@ -655,6 +664,133 @@ void UTerGameplayAbility_Attack::OnChargeReleased(float TimeHeld)
 	PlayAttackMontage();
 }
 
+void UTerGameplayAbility_Attack::BeginAttackSpeed(const UTerAnimNotifyState_AttackSpeed* Source)
+{
+	if (!IsActive() || !Source || AttackSpeedWindow.IsValid())
+	{
+		return;
+	}
+	UAnimInstance* AnimInstance = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
+	UAnimMontage* Montage = GetCurrentMontage();
+	FAnimMontageInstance* Instance = AnimInstance ? AnimInstance->GetActiveInstanceForMontage(Montage) : nullptr;
+	if (!Instance || !FMath::IsFinite(Instance->GetPlayRate()) || Instance->GetPlayRate() <= 0.0f)
+	{
+		return;
+	}
+	if (AttackSpeedMontage.Get() != Montage || AttackSpeedMontageInstanceId != Instance->GetInstanceID())
+	{
+		ResetAttackSpeed();
+		AttackSpeedMontage = Montage;
+		AttackSpeedMontageInstanceId = Instance->GetInstanceID();
+		AttackSpeedBaseRate = Instance->GetPlayRate();
+	}
+	float Multiplier = 1.0f;
+#if !UE_BUILD_SHIPPING
+	const APlayerController* Controller = CurrentActorInfo->PlayerController.Get();
+	const UTerPlayerCheatExtension* Cheats = Controller && Controller->CheatManager
+		? Controller->CheatManager->FindCheatManagerExtension<UTerPlayerCheatExtension>() : nullptr;
+	if (Cheats)
+	{
+		Multiplier = Cheats->GetAttackSpeedMultiplier();
+	}
+#endif
+	const float Influence = FMath::IsFinite(Source->Influence) ? FMath::Clamp(Source->Influence, 0.0f, 1.0f) : 1.0f;
+	const float TargetRate = AttackSpeedBaseRate * FMath::Lerp(1.0f, Multiplier, Influence);
+	AttackSpeedWindow = Source;
+	BlendAttackSpeed(FMath::IsFinite(TargetRate) && TargetRate > 0.0f ? TargetRate : AttackSpeedBaseRate,
+		Source->BlendInDuration);
+}
+
+void UTerGameplayAbility_Attack::EndAttackSpeed(const UTerAnimNotifyState_AttackSpeed* Source)
+{
+	if (!Source || AttackSpeedWindow.Get() != Source)
+	{
+		return;
+	}
+	AttackSpeedWindow.Reset();
+	BlendAttackSpeed(AttackSpeedBaseRate, Source->BlendOutDuration);
+}
+
+void UTerGameplayAbility_Attack::BlendAttackSpeed(const float TargetRate, const float Duration)
+{
+	if (AttackSpeedTask)
+	{
+		AttackSpeedTask->EndTask();
+		AttackSpeedTask = nullptr;
+	}
+	UAnimInstance* AnimInstance = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
+	if (!AnimInstance || !AttackSpeedMontage.IsValid())
+	{
+		return;
+	}
+	AttackSpeedBlendStartRate = AnimInstance->Montage_GetPlayRate(AttackSpeedMontage.Get());
+	AttackSpeedTargetRate = TargetRate;
+	AttackSpeedBlendDuration = FMath::IsFinite(Duration) ? FMath::Max(0.0f, Duration) : 0.0f;
+	AttackSpeedBlendElapsed = 0.0f;
+	if (FMath::IsNearlyEqual(AttackSpeedBlendStartRate, TargetRate))
+	{
+		AttackSpeedBlendDuration = 0.0f;
+	}
+	if (AttackSpeedBlendDuration <= 0.0f)
+	{
+		UpdateAttackSpeed(0.0f);
+		return;
+	}
+	AttackSpeedTask = UTerAbilityTask_AttackSpeed::Create(this);
+	AttackSpeedTask->ReadyForActivation();
+}
+
+bool UTerGameplayAbility_Attack::UpdateAttackSpeed(const float DeltaTime)
+{
+	UAbilitySystemComponent* AbilitySystem = GetAbilitySystemComponentFromActorInfo();
+	UAnimInstance* AnimInstance = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
+	FAnimMontageInstance* Instance = AnimInstance && AttackSpeedMontage.IsValid()
+		? AnimInstance->GetActiveInstanceForMontage(AttackSpeedMontage.Get()) : nullptr;
+	if (!IsActive() || !AbilitySystem || AbilitySystem->GetAnimatingAbility() != this || !Instance
+		|| Instance->GetInstanceID() != AttackSpeedMontageInstanceId || Instance->IsStopped())
+	{
+		return false;
+	}
+	const USkeletalMeshComponent* Mesh = AnimInstance->GetSkelMeshComponent();
+	if (AttackSpeedBlendDuration > 0.0f && (Mesh && Mesh->bPauseAnims))
+	{
+		return true;
+	}
+	const AActor* Avatar = GetAvatarActorFromActorInfo();
+	AttackSpeedBlendElapsed += DeltaTime * (Avatar ? Avatar->CustomTimeDilation : 1.0f);
+	const float Alpha = AttackSpeedBlendDuration > 0.0f
+		? FMath::Clamp(AttackSpeedBlendElapsed / AttackSpeedBlendDuration, 0.0f, 1.0f) : 1.0f;
+	const float Weight = Alpha * Alpha * (3.0f - 2.0f * Alpha);
+	const float Rate = FMath::Lerp(AttackSpeedBlendStartRate, AttackSpeedTargetRate, Weight);
+	if (!FMath::IsNearlyEqual(Instance->GetPlayRate(), Rate))
+	{
+		AbilitySystem->CurrentMontageSetPlayRate(Rate);
+	}
+	return Alpha < 1.0f;
+}
+
+void UTerGameplayAbility_Attack::ResetAttackSpeed()
+{
+	if (AttackSpeedTask)
+	{
+		AttackSpeedTask->EndTask();
+		AttackSpeedTask = nullptr;
+	}
+	UAbilitySystemComponent* AbilitySystem = GetAbilitySystemComponentFromActorInfo();
+	UAnimInstance* AnimInstance = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
+	FAnimMontageInstance* Instance = AnimInstance && AttackSpeedMontage.IsValid()
+		? AnimInstance->GetActiveInstanceForMontage(AttackSpeedMontage.Get()) : nullptr;
+	if (AbilitySystem && AbilitySystem->GetAnimatingAbility() == this && Instance
+		&& Instance->GetInstanceID() == AttackSpeedMontageInstanceId
+		&& !FMath::IsNearlyEqual(Instance->GetPlayRate(), AttackSpeedBaseRate))
+	{
+		AbilitySystem->CurrentMontageSetPlayRate(AttackSpeedBaseRate);
+	}
+	AttackSpeedWindow.Reset();
+	AttackSpeedMontage.Reset();
+	AttackSpeedMontageInstanceId = INDEX_NONE;
+}
+
 void UTerGameplayAbility_Attack::BeginAttackMovement(const UTerAnimNotifyState_AttackMovement* Source, float TotalDuration)
 {
 	if (!IsActive() || !Source || MovementState.Window.IsValid())
@@ -760,6 +896,7 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 	const FGameplayEventData BurstEndEvent = bSendBurstEnd ? MakeAttackEventData() : FGameplayEventData();
 	AActor* EventOwner = GetOwningActorFromActorInfo();
 	const FTerEquipmentSlot EquipmentSlot = AttackContext.EquipmentSlot;
+	ResetAttackSpeed();
 	ClearPoiseMultiplier();
 	EndBurstCharge(false);
 	EndAttackMovement(MovementState.Window.Get());

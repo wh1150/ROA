@@ -3,6 +3,7 @@
 ## 문서 목록
 
 - 공격: [데이터·실행 상태 구조](Attack/AttackStructRefactor.ko.md), [콤보·차지 안내](Attack/Combo_And_Charge_Guide.ko.md)
+- [공격 속도 테스트](Attack/AttackSpeedTest.ko.md)
 - 차지: [기획](Attack/Charge_Attack_Design_Draft.ko.md), [구현·테스트](Attack/Charge_Attack_Implementation_Design.ko.md), [홀드 입력 검토](Attack/Charge_Attack_Hold_Input_Notes.ko.md)
 - [가드](Guard/Guard.ko.md)
 - 버스트: [슬롯 강화 모듈](BurstUpgradeModule/BurstSlotUpgradeModule.ko.md), [강화·협공 요구사항 기록](BurstUpgradeModule/CombatUpgradeRequirements.ko.md)
