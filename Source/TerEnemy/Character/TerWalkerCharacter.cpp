@@ -35,7 +35,7 @@ ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitial
 	
 	bUseControllerRotationYaw = false;
 	GetCharacterMovement()->bOrientRotationToMovement = false;
-	GetCharacterMovement()->RotationRate = FRotator(0.f, 360.f, 0.f);
+	GetCharacterMovement()->RotationRate = FRotator(0.f, 270.f, 0.f);
 	GetCharacterMovement()->bUseControllerDesiredRotation = false;
 	GetCharacterMovement()->bAllowPhysicsRotationDuringAnimRootMotion = false;
 	GetCharacterMovement()->MaxWalkSpeed = DefaultWalkSpeed;
