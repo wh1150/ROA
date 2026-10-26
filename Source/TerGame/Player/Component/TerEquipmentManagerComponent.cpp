@@ -19,7 +19,6 @@
 #include "GameFramework/PlayerState.h"
 #include "Items/Equipment/TerEquipmentInstance.h"
 #include "Items/Fragment/TerItemFragment_AnimationData.h"
-#include "Items/Fragment/TerItemFragment_BurstModifier.h"
 #include "Items/Fragment/TerItemFragment_Equippable.h"
 #include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
 #include "Items/Fragment/TerItemFragment_WeaponPresentation.h"
@@ -492,25 +491,31 @@ const UTerItemDefinition* UTerEquipmentManagerComponent::GetItemDefinition(const
 	return Instance ? Instance->GetSourceItemDefinition() : nullptr;
 }
 
-FTerBurstModifiers UTerEquipmentManagerComponent::GetBurstModifiers(const int32 BurstNumber) const
+const UTerItemFragment_BurstSlotUpgradeModule* UTerEquipmentManagerComponent::FindBurstModuleFragment(
+	const int32 BurstNumber, const UTerItemDefinition*& OutDefinition) const
 {
-	FTerBurstModifiers Result;
-	if (BurstNumber < 1 || BurstNumber > 4) return Result;
+	OutDefinition = nullptr;
+	if (BurstNumber < 1 || BurstNumber > 4) return nullptr;
 	for (const auto& Pair : EquipmentInstances)
 	{
 		if (Pair.Key.SlotIndex != 0 || TerEquipmentSlots::GetBurstNumber(Pair.Key.SlotType) != BurstNumber) continue;
-		const UTerEquipmentInstance* Equipment = Pair.Value;
-		const UTerItemDefinition* Definition = Equipment ? Equipment->GetSourceItemDefinition() : nullptr;
-		const auto* Fragment = Definition ? Definition->FindFragment<UTerItemFragment_BurstModifier>() : nullptr;
-		if (Fragment)
+		OutDefinition = Pair.Value ? Pair.Value->GetSourceItemDefinition() : nullptr;
+		return OutDefinition ? OutDefinition->FindFragment<UTerItemFragment_BurstSlotUpgradeModule>() : nullptr;
+	}
+	return nullptr;
+}
+
+FTerBurstModifiers UTerEquipmentManagerComponent::GetBurstModifiers(const int32 BurstNumber) const
+{
+	FTerBurstModifiers Result;
+	const UTerItemDefinition* Definition;
+	if (const auto* Fragment = FindBurstModuleFragment(BurstNumber, Definition))
+	{
+		FString Error;
+		if (!Fragment->GetModifiers(*Definition, Result, Error))
 		{
-			FString Error;
-			if (!Fragment->GetModifiers(*Definition, Result, Error))
-			{
-				UE_LOG(LogTer, Warning, TEXT("%s"), *Error);
-			}
+			UE_LOG(LogTer, Warning, TEXT("%s"), *Error);
 		}
-		break;
 	}
 	return Result;
 }
@@ -529,15 +534,9 @@ const UTerItemInstance* UTerEquipmentManagerComponent::GetEquippedItem(const FTe
 
 UTerBurstSlotUpgradeModuleData* UTerEquipmentManagerComponent::GetBurstSlotUpgradeModule(const int32 BurstNumber) const
 {
-	if (BurstNumber < 1 || BurstNumber > 4) return nullptr;
-	for (const auto& Pair : EquipmentInstances)
-	{
-		if (Pair.Key.SlotIndex != 0 || TerEquipmentSlots::GetBurstNumber(Pair.Key.SlotType) != BurstNumber) continue;
-		const UTerItemDefinition* Definition = Pair.Value ? Pair.Value->GetSourceItemDefinition() : nullptr;
-		const auto* Fragment = Definition ? Definition->FindFragment<UTerItemFragment_BurstSlotUpgradeModule>() : nullptr;
-		return Fragment ? Fragment->Module.Get() : nullptr;
-	}
-	return nullptr;
+	const UTerItemDefinition* Definition;
+	const auto* Fragment = FindBurstModuleFragment(BurstNumber, Definition);
+	return Fragment ? Fragment->Module.Get() : nullptr;
 }
 
 FGameplayTagContainer UTerEquipmentManagerComponent::GetRequiredEquipmentActors() const
@@ -760,7 +759,15 @@ bool UTerEquipmentManagerComponent::CommitLoadedItemDefinition(
 	{
 		const auto* Fragment = ItemDefinition->FindFragment<UTerItemFragment_BurstSlotUpgradeModule>();
 		const UTerBurstSlotUpgradeModuleData* Module = Fragment ? Fragment->Module.Get() : nullptr;
-		if (Module && Module->GrantedAbility)
+		UClass* ModuleAbility = Module ? Module->GrantedAbility.Get() : nullptr;
+		if (ModuleAbility && ModuleAbility->HasAnyClassFlags(CLASS_Abstract))
+		{
+			UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(
+				TerEquipmentValidation::Path(ItemDefinition, TEXT("BurstSlotUpgradeModule.Module.GrantedAbility")),
+				TEXT("abstract 클래스는 부여하지 않음 — ") + TerEquipmentValidation::Path(Module, TEXT("GrantedAbility")),
+				ModuleAbility->GetPathName()));
+		}
+		else if (ModuleAbility)
 		{
 			FGameplayAbilitySpec Spec(Module->GrantedAbility, 1, INDEX_NONE, Instance);
 			ModuleAbilityHandles.Add(EquipmentSlot, Spec.Handle);
@@ -1048,7 +1055,7 @@ bool UTerEquipmentManagerComponent::ResolveLoadedEquipmentItem(
 		return false;
 	}
 	if (!Equippable->GetPowerCost(*ItemDefinition, Resolved.PowerCost, OutError)) return false;
-	if (const auto* Modifier = ItemDefinition->FindFragment<UTerItemFragment_BurstModifier>())
+	if (const auto* Modifier = ItemDefinition->FindFragment<UTerItemFragment_BurstSlotUpgradeModule>())
 	{
 		FTerBurstModifiers Values;
 		if (!Modifier->GetModifiers(*ItemDefinition, Values, OutError)) return false;

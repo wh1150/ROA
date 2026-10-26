@@ -10,7 +10,7 @@
 #include "AbilitySystem/TerGameplayAbility_EquipmentPassive.h"
 #if WITH_EDITORONLY_DATA
 #include "Items/Fragment/TerItemFragment_BurstSlotUpgradeModule.h"
-#include "Player/Combat/SwordWave/TerSwordWaveModuleData.h"
+#include "Player/Combat/Data/TerBurstSlotUpgradeModuleData.h"
 #endif
 #include "System/TerAssetManager.h"
 
@@ -53,7 +53,7 @@ void UTerItemDefinition::UpdateAssetBundleData()
 	Super::UpdateAssetBundleData();
 	if (const auto* Fragment = FindFragment<UTerItemFragment_BurstSlotUpgradeModule>())
 	{
-		if (const auto* Module = Cast<UTerSwordWaveModuleData>(Fragment->Module.Get()))
+		if (const auto* Module = Fragment->Module.Get())
 		{
 			TArray<FSoftObjectPath> Paths;
 			Module->GetPreloadAssets(Paths);

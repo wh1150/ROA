@@ -17,6 +17,7 @@
 class APawn;
 class UTerEquipmentInstance;
 class UTerItemDefinition;
+class UTerItemFragment_BurstSlotUpgradeModule;
 class UTerItemInstance;
 struct FStreamableHandle;
 
@@ -150,7 +151,7 @@ public:
 	/** Reapplies avatar-side equipment and activates existing passives without granting new specs. */
 	void InitializeEquipmentForAvatar(APawn* Avatar);
 
-	/** 장비가 요청하는 액터 태그(Ter.Equipment.Actor.*)와 스폰할 액터 클래스입니다. */
+	/** 장비가 요청하는 액터 태그(Ter.Item.Equipment.Actor.*)와 스폰할 액터 클래스입니다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Equipment")
 	TObjectPtr<UTerEquipmentActorRegistry> EquipmentActorRegistry;
 
@@ -239,6 +240,7 @@ private:
 	bool ValidateEquipmentDuplicates(const UTerItemInstance* ItemInstance, FTerEquipmentSlot EquipmentSlot) const;
 	bool ValidateEquipmentPower(const UTerItemInstance* ItemInstance, FTerEquipmentSlot EquipmentSlot, float NewPowerCost) const;
 	bool RemoveCommittedEquipment(FTerEquipmentSlot EquipmentSlot, bool bBroadcastChange = true);
+	const UTerItemFragment_BurstSlotUpgradeModule* FindBurstModuleFragment(int32 BurstNumber, const UTerItemDefinition*& OutDefinition) const;
 	void RemoveModuleAbility(FTerEquipmentSlot EquipmentSlot);
 	void BroadcastEquipmentChange(FTerEquipmentSlot Slot, UTerItemInstance* PreviousItem, UTerItemInstance* CurrentItem);
 	/** Clears an existing cell on authority even when the authored layout has become invalid. */

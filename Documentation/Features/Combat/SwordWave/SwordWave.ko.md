@@ -26,7 +26,7 @@
 새 C++ 클래스를 포함한 일반 빌드와 에디터 재시작 후 설정한다. 이번 작업에서는 빌드·Live Coding·Blueprint 컴파일을 실행하지 않았다.
 
 1. Data Asset을 만들고 클래스는 **Sword Wave Module (`UTerSwordWaveModuleData`)**을 선택한다. 예: `/Game/Ter/Player/Combat/SwordWave/DA_SwordWaveModule`. `GrantedAbility` 기본값은 `TerGameplayAbility_SwordWave`다. 협공 액터가 필요하지 않으므로 `EquipmentActors`는 비워둔다.
-2. 기존 버스트 모듈 아이템과 같은 `UTerItemDefinition`을 만들고 고유한 아이템 공통 데이터 행을 연결한다. `Equippable` 프래그먼트의 `SlotType`을 `Ter.Equipment.Slot.BurstModule.1`~`.4` 중 해당 번호로 지정한다. `BurstSlotUpgradeModule` 프래그먼트의 `Module`에 1번에서 만든 DA를 연결한다. 번호별 아이템은 하나의 검기 모듈 DA를 공유할 수 있다. 이 프래그먼트는 `BurstModule.Common`을 지원하지 않는다.
+2. 기존 버스트 모듈 아이템과 같은 `UTerItemDefinition`을 만들고 고유한 아이템 공통 데이터 행을 연결한다. `Equippable` 프래그먼트의 `SlotType`을 `Ter.Item.Equipment.Slot.BurstModule.1`~`.4` 중 해당 번호 또는 `Ter.Item.Equipment.Slot.BurstModule.Common`으로 지정한다. `BurstSlotUpgradeModule` 프래그먼트의 `Module`에 1번에서 만든 DA를 연결한다. 번호별 아이템은 하나의 검기 모듈 DA를 공유할 수 있다. Common 아이템은 장착한 칸의 번호로 조회한다. 기존 번호별 아이템은 그대로 사용할 수 있다. 배율도 필요하면 같은 프래그먼트의 선택 항목 `ModifierRow`를 지정한다.
 3. 검기 모듈 DA의 **Sword Wave → Slash / Thrust**에 아래 6개 검기 BP를 연결한다. 모듈을 참조하는 아이템을 저장해 `Equipped` 번들을 갱신한다. 모듈의 BP 연결을 변경했을 때도 관련 아이템을 다시 저장해야 한다. 기존 몽타주의 `Ter Sword Wave` Notify를 재사용한다. 평타의 테스트 Notify는 제거하지 않아도 실행 조건에서 차단된다.
 4. 아이템을 인벤토리에 획득한 뒤 기존 장비 장착 API/UI로 해당 번호 슬롯에 장착한다. 검기 GA를 별도로 직접 부여하지 않는다.
 

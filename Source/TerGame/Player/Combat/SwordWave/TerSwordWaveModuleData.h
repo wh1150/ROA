@@ -36,5 +36,5 @@ public:
 
 	/** Returns only an already-loaded class. Empty or not-yet-loaded entries do not fire. */
 	TSubclassOf<ATerSwordWaveActor> GetProjectileClass(bool bThrust, ETerSwordWaveStrength Strength) const;
-	void GetPreloadAssets(TArray<FSoftObjectPath>& OutPaths) const;
+	virtual void GetPreloadAssets(TArray<FSoftObjectPath>& OutPaths) const override;
 };
