@@ -221,12 +221,15 @@ void UTerGA_EnemyCharge::BeginChargeFinisher()
 		return;
 	}
 	
+	// Finish 시 제한된 거리만큼 플레이어에게 이동
 	if (IsValid(Enemy->TargetPlayer))
 	{
-		Enemy->MotionWarpingComponent->AddOrUpdateWarpTargetFromComponent(TEXT("ChargeFinishTarget"), 
-			Enemy->TargetPlayer->GetRootComponent(), NAME_None, true,
-			EWarpTargetLocationOffsetDirection::VectorFromTargetToOwner,
-			FVector(FinishDistanceOffset, 0.f, 0.f), FRotator::ZeroRotator);
+		const FVector FinishStartLoc = Enemy->GetActorLocation();
+		const FVector ToPlayer = Enemy->TargetPlayer->GetActorLocation() - FinishStartLoc;
+		const float DesiredTravelDist = FMath::Max(0.f, ToPlayer.Size2D() - FinishDistanceOffset);
+		const float LimitedTravelDist = FMath::Min(DesiredTravelDist, MaxFinishTravelDistance);
+		const FVector LimitedTravelLoc = FinishStartLoc + ToPlayer.GetSafeNormal2D() * LimitedTravelDist;
+		Enemy->MotionWarpingComponent->AddOrUpdateWarpTargetFromLocation(TEXT("ChargeFinishTarget"), LimitedTravelLoc);
 	}
 	
 	Enemy->AttackTrace->EndAttack();

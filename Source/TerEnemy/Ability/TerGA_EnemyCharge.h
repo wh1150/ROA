@@ -60,6 +60,7 @@ private:
 	float PoiseDamage = 0.f;
 	float ChargeSpeed = 900.f;
 	float ChargeAcceptanceRadius = 10.f;
+	float MaxFinishTravelDistance = 300.f;
 	float FinishDistanceOffset = 200.f;
 	
 	int32 RemainingRepeatHits = 0;
