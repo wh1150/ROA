@@ -115,9 +115,13 @@ namespace TerEquipmentManagerComponentPrivate
 			{
 				TypeText = TEXT("BurstModule.") + TypeText.Right(1);
 			}
-			if (!TypeText.StartsWith(TEXT("Ter.Equipment.Slot.")))
+			if (TypeText.RemoveFromStart(TEXT("Ter.Equipment.Slot.")))
 			{
-				TypeText = TEXT("Ter.Equipment.Slot.") + TypeText;
+				TypeText = TEXT("Ter.Item.Equipment.Slot.") + TypeText;
+			}
+			if (!TypeText.StartsWith(TEXT("Ter.Item.Equipment.Slot.")))
+			{
+				TypeText = TEXT("Ter.Item.Equipment.Slot.") + TypeText;
 			}
 			SlotType = FGameplayTag::RequestGameplayTag(FName(*TypeText), false);
 			IndexText = MoveTemp(ExplicitIndex);
@@ -145,7 +149,7 @@ namespace TerEquipmentManagerComponentPrivate
 
 	FAutoConsoleCommandWithWorldAndArgs CCmdTerEquipInventoryItem(
 		TEXT("Ter.Debug.EquipInventoryItem"),
-		TEXT("Usage: Ter.Debug.EquipInventoryItem <InventoryIndex> [SlotIndex|SlotType[SlotIndex]]. Common items require an explicit physical slot, e.g. Ter.Debug.EquipInventoryItem 4 Head[0] or Burst1[0]. CharacterModule.Head[0], BurstModule.1[0] and full Ter.Equipment.Slot.* tags are also accepted."),
+		TEXT("Usage: Ter.Debug.EquipInventoryItem <InventoryIndex> [SlotIndex|SlotType[SlotIndex]]. Common items require an explicit physical slot, e.g. Ter.Debug.EquipInventoryItem 4 Head[0] or Burst1[0]. CharacterModule.Head[0], BurstModule.1[0] and full Ter.Item.Equipment.Slot.* tags are also accepted."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			ATerPlayerState* PlayerState = GetFirstTerPlayerState(World);
@@ -1131,7 +1135,9 @@ bool UTerEquipmentManagerComponent::PrepareSaveData(const FString& DataJson, con
 		const FTerEquipmentSaveEntry& SaveEntry = SaveData.Entries[EntryArrayIndex];
 		FGuid InstanceId;
 		if (!FGuid::Parse(SaveEntry.InstanceId, InstanceId) || !InstanceId.IsValid() ||
-			SaveEntry.SlotIndex < 0 || !SaveEntry.SlotType.StartsWith(TEXT("Ter.Equipment.Slot.")) ||
+			SaveEntry.SlotIndex < 0 ||
+			(!SaveEntry.SlotType.StartsWith(TEXT("Ter.Item.Equipment.Slot.")) &&
+			 !SaveEntry.SlotType.StartsWith(TEXT("Ter.Equipment.Slot."))) ||
 			ItemInstanceIds.Contains(InstanceId))
 		{
 			OutError = FString::Printf(TEXT("Entries[%d] has malformed or duplicate slot/InstanceId."), EntryArrayIndex);

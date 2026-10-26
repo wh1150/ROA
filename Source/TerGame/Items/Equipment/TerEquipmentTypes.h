@@ -28,7 +28,7 @@ namespace TerEquipmentSlotTags
 /** Item type -> physical slot type. Common is an item type, never a layout cell. */
 namespace TerEquipmentSlotCompatibility
 {
-	/** Ter.Equipment.Slot.<Group>.Common is reserved for item types. */
+	/** Ter.Item.Equipment.Slot.<Group>.Common is reserved for item types. */
 	TERGAME_API bool IsCommonItemType(FGameplayTag SlotType);
 	TERGAME_API bool CanEquip(FGameplayTag ItemSlotType, FGameplayTag DestinationSlotType);
 }
@@ -43,7 +43,7 @@ struct TERGAME_API FTerEquipmentSlot
 	explicit FTerEquipmentSlot(FGameplayTag InSlotType, int32 InSlotIndex = 0)
 		: SlotType(InSlotType), SlotIndex(InSlotIndex) {}
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Equipment", meta=(Categories="Ter.Equipment.Slot"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Equipment", meta=(Categories="Ter.Item.Equipment.Slot"))
 	FGameplayTag SlotType;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Equipment", meta=(ClampMin="0"))
@@ -71,7 +71,7 @@ struct TERGAME_API FTerEquipmentSlotLayout
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment")
 	FText DisplayName;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(Categories="Ter.Equipment.Slot"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(Categories="Ter.Item.Equipment.Slot"))
 	FGameplayTag SlotType;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(ClampMin="1"))

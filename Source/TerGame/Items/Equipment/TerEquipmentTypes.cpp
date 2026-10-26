@@ -4,20 +4,20 @@
 
 namespace TerEquipmentSlotTags
 {
-	UE_DEFINE_GAMEPLAY_TAG(CharacterModule_Common, "Ter.Equipment.Slot.CharacterModule.Common");
-	UE_DEFINE_GAMEPLAY_TAG(Root, "Ter.Equipment.Slot");
-	UE_DEFINE_GAMEPLAY_TAG(Weapon_Katana, "Ter.Equipment.Slot.Weapon.Katana");
-	UE_DEFINE_GAMEPLAY_TAG(Weapon_GreatSword, "Ter.Equipment.Slot.Weapon.GreatSword");
-	UE_DEFINE_GAMEPLAY_TAG(CharacterModule_Head, "Ter.Equipment.Slot.CharacterModule.Head");
-	UE_DEFINE_GAMEPLAY_TAG(CharacterModule_Torso, "Ter.Equipment.Slot.CharacterModule.Torso");
-	UE_DEFINE_GAMEPLAY_TAG(CharacterModule_Arm, "Ter.Equipment.Slot.CharacterModule.Arm");
-	UE_DEFINE_GAMEPLAY_TAG(CharacterModule_Leg, "Ter.Equipment.Slot.CharacterModule.Leg");
-	UE_DEFINE_GAMEPLAY_TAG(BurstModule, "Ter.Equipment.Slot.BurstModule");
-	UE_DEFINE_GAMEPLAY_TAG(BurstModule_1, "Ter.Equipment.Slot.BurstModule.1");
-	UE_DEFINE_GAMEPLAY_TAG(BurstModule_2, "Ter.Equipment.Slot.BurstModule.2");
-	UE_DEFINE_GAMEPLAY_TAG(BurstModule_3, "Ter.Equipment.Slot.BurstModule.3");
-	UE_DEFINE_GAMEPLAY_TAG(BurstModule_4, "Ter.Equipment.Slot.BurstModule.4");
-	UE_DEFINE_GAMEPLAY_TAG(BurstModule_Common, "Ter.Equipment.Slot.BurstModule.Common");
+	UE_DEFINE_GAMEPLAY_TAG(CharacterModule_Common, "Ter.Item.Equipment.Slot.CharacterModule.Common");
+	UE_DEFINE_GAMEPLAY_TAG(Root, "Ter.Item.Equipment.Slot");
+	UE_DEFINE_GAMEPLAY_TAG(Weapon_Katana, "Ter.Item.Equipment.Slot.Weapon.Katana");
+	UE_DEFINE_GAMEPLAY_TAG(Weapon_GreatSword, "Ter.Item.Equipment.Slot.Weapon.GreatSword");
+	UE_DEFINE_GAMEPLAY_TAG(CharacterModule_Head, "Ter.Item.Equipment.Slot.CharacterModule.Head");
+	UE_DEFINE_GAMEPLAY_TAG(CharacterModule_Torso, "Ter.Item.Equipment.Slot.CharacterModule.Torso");
+	UE_DEFINE_GAMEPLAY_TAG(CharacterModule_Arm, "Ter.Item.Equipment.Slot.CharacterModule.Arm");
+	UE_DEFINE_GAMEPLAY_TAG(CharacterModule_Leg, "Ter.Item.Equipment.Slot.CharacterModule.Leg");
+	UE_DEFINE_GAMEPLAY_TAG(BurstModule, "Ter.Item.Equipment.Slot.BurstModule");
+	UE_DEFINE_GAMEPLAY_TAG(BurstModule_1, "Ter.Item.Equipment.Slot.BurstModule.1");
+	UE_DEFINE_GAMEPLAY_TAG(BurstModule_2, "Ter.Item.Equipment.Slot.BurstModule.2");
+	UE_DEFINE_GAMEPLAY_TAG(BurstModule_3, "Ter.Item.Equipment.Slot.BurstModule.3");
+	UE_DEFINE_GAMEPLAY_TAG(BurstModule_4, "Ter.Item.Equipment.Slot.BurstModule.4");
+	UE_DEFINE_GAMEPLAY_TAG(BurstModule_Common, "Ter.Item.Equipment.Slot.BurstModule.Common");
 }
 
 namespace TerEquipmentSlots

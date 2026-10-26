@@ -21,7 +21,7 @@ EDataValidationResult UTerItemFragment_Equippable::ValidateFragment(
 {
 	if (!FTerEquipmentSlot::IsValidSlotType(SlotType))
 	{
-		Context.AddError(LOCTEXT("InvalidSlotType", "Equippable SlotType must be a child of Ter.Equipment.Slot."));
+		Context.AddError(LOCTEXT("InvalidSlotType", "Equippable SlotType must be a child of Ter.Item.Equipment.Slot."));
 		return EDataValidationResult::Invalid;
 	}
 	return EDataValidationResult::Valid;

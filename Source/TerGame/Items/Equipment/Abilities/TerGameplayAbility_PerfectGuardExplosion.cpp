@@ -23,8 +23,8 @@
 
 namespace TerEquipmentScriptTags
 {
-	UE_DEFINE_GAMEPLAY_TAG(PerfectGuardExplosion_Armed, "Ter.Equipment.State.PerfectGuardExplosion.Armed");
-	UE_DEFINE_GAMEPLAY_TAG(Attack_PerfectGuardExplosion, "Ter.Equipment.Attack.PerfectGuardExplosion");
+	UE_DEFINE_GAMEPLAY_TAG(PerfectGuardExplosion_Armed, "Ter.Item.Equipment.State.PerfectGuardExplosion.Armed");
+	UE_DEFINE_GAMEPLAY_TAG(Attack_PerfectGuardExplosion, "Ter.Item.Equipment.Attack.PerfectGuardExplosion");
 }
 
 namespace TerGameplayAbility_PerfectGuardExplosionPrivate
