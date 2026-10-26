@@ -15,7 +15,8 @@ enum class ETerPlayerDebugMode : uint8
 	Simple,
 	Full,
 	Charge,
-	Hit
+	Hit,
+	JumpAttack UMETA(ToolTip="점프 공격의 현재 높이, End 전환 높이, 목표 및 실제 전진 거리와 전진 막힘 상태를 표시합니다.")
 };
 
 /** Draws the owning player's state, input results and recent combat events above its head. */
@@ -30,7 +31,7 @@ public:
 	void RecordEvent(const FString& Event);
 	void RecordInput(FGameplayTag InputTag, const FString& Result);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(ToolTip="플레이어 상태 표시 모드입니다. JumpAttack을 선택하면 현재 높이, 발동 높이, 목표 및 실제 전진 거리와 전진 막힘 여부를 표시합니다."))
 	ETerPlayerDebugMode DebugMode = ETerPlayerDebugMode::Simple;
 
 	/** Controls attack trace shapes and hit markers independently of the state text DebugMode. */

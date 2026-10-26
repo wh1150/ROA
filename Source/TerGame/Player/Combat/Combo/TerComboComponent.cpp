@@ -7,6 +7,9 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Items/TerItemTags.h"
+#include "Character/TerCharacter.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/Data/TerCharacterMovementProfile.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
 #include "TimerManager.h"
@@ -37,6 +40,20 @@ FGameplayTag UTerComboComponent::ResolveAttack(const ETerAttackInput Input) cons
 {
 	if (Input == ETerAttackInput::Weak)
 	{
+		const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+		const UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
+		if (Movement && Movement->IsFalling())
+		{
+			return TerItemTags::Equipment_Katana_JumpAttack;
+		}
+		const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
+		if (Movement && Movement->IsMovingOnGround() && AbilitySystem &&
+			AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Locomotion_Sprint) &&
+			Movement->Velocity.SizeSquared2D() >= FMath::Square(
+				FMath::Max(0.0f, Movement->GetLocomotionData()->SprintAttackMinSpeed)))
+		{
+			return TerItemTags::Equipment_Katana_SprintAttack;
+		}
 		switch (AttackHistory.Num() % 4)
 		{
 		case 1: return TerItemTags::Equipment_Katana_Attack2;
