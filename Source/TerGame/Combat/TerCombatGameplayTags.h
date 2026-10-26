@@ -4,6 +4,8 @@
 
 namespace TerCombatGameplayTags
 {
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(AttackSource_Player);
+
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_PlayerDetected);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_EquipmentPassive);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Attack_PerfectGuardCounter);

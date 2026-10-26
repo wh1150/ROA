@@ -4,6 +4,7 @@
 #include "VFX/TerFluidInteractionSubsystem.h"
 #include "Engine/World.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "VFX/TerFluidTrailPath.h"
 
 bool UTerFluidInteractionComponent::TriggerInteraction(FTransform WorldTransform, UTerFluidInteractionProfile* Profile)
 {
@@ -43,3 +44,28 @@ void UTerFluidInteractionComponent::UpdateTrail(const UObject* Source, USkeletal
 }
 
 void UTerFluidInteractionComponent::EndTrail(const UObject* Source) { TrailSamples.Remove(Source); }
+
+void UTerFluidInteractionComponent::BeginAuthoredTrail(const UObject* Source, USkeletalMeshComponent* Mesh, UTerFluidTrailPath* Path)
+{
+	if (!Source || !Mesh || !Path || !Path->IsValidPath()) { return; }
+	FTrailSource Sample;
+	Sample.Anchor = Mesh->GetComponentTransform();
+	for (int32 I = 1; I < Path->Points.Num(); ++I) { Sample.SegmentIds.Add(FGuid::NewGuid()); }
+	TrailSamples.Add(Source, MoveTemp(Sample));
+}
+
+void UTerFluidInteractionComponent::UpdateAuthoredTrail(const UObject* Source, UTerFluidTrailPath* Path, float Time, float DeltaTime)
+{
+	auto* Sample = TrailSamples.Find(Source);
+	if (!Sample || !Path || !Path->IsValidPath() || !GetWorld() || Time < Sample->PreviousTime || DeltaTime <= 0) { return; }
+	Time = FMath::Clamp(Time, 0.f, Path->EndTime - Path->StartTime);
+	if (ReceiverActor)
+	{
+		if (auto* Receiver = IsValid(ReceiverActor) ? ReceiverActor->FindComponentByClass<UTerFluidInteractionReceiverComponent>() : nullptr)
+		{
+			Receiver->UpdateAuthoredTrail(Path, Sample->Anchor, Sample->PreviousTime, Time, DeltaTime, Sample->SegmentIds);
+		}
+	}
+	else { GetWorld()->GetSubsystem<UTerFluidInteractionSubsystem>()->UpdateAuthoredTrail(Path, Sample->Anchor, Sample->PreviousTime, Time, DeltaTime, Sample->SegmentIds); }
+	Sample->PreviousTime = Time;
+}

@@ -141,6 +141,7 @@ void UTerCombatComponent::HandleDamageResolved(
 	}
 
 	if (Resolution.DefenseResult == ETerDamageDefenseResult::None
+		&& CombatHitData.ShouldHitStop()
 		&& (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f))
 	{
 		if (UTerTimeControlSubsystem* TimeControl = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>())

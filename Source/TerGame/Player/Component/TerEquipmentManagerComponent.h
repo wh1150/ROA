@@ -5,6 +5,7 @@
 #include "Components/ActorComponent.h"
 #include "GameplayTagContainer.h"
 #include "GameplayEffectTypes.h"
+#include "GameplayAbilitySpecHandle.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "Items/Equipment/TerEquipmentEffectSource.h"
 #include "Items/TerItemActionTypes.h"
@@ -13,6 +14,7 @@
 #include "Combat/TerBurstModifierProvider.h"
 #include "TerEquipmentManagerComponent.generated.h"
 
+class APawn;
 class UTerEquipmentInstance;
 class UTerItemDefinition;
 class UTerItemInstance;
@@ -68,6 +70,11 @@ struct FTerEquipmentSetRuntimeRecord
 	UPROPERTY()
 	TObjectPtr<class UTerEquipmentEffectRuntime> Runtime;
 };
+
+class UTerEquipmentActorRegistry;
+class UTerBurstSlotUpgradeModuleData;
+
+DECLARE_MULTICAST_DELEGATE(FTerEquipmentActorsChanged);
 
 /** PlayerState-owned equipment state and application entry point. */
 UCLASS(ClassGroup=(Ter), meta=(BlueprintSpawnableComponent))
@@ -139,6 +146,25 @@ public:
 	/** Reapplies all loaded equipment definitions to the current pawn's presentation component. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Equipment")
 	void RefreshEquipmentPresentation();
+
+	/** Reapplies avatar-side equipment and activates existing passives without granting new specs. */
+	void InitializeEquipmentForAvatar(APawn* Avatar);
+
+	/** 장비가 요청하는 액터 태그(Ter.Equipment.Actor.*)와 스폰할 액터 클래스입니다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Equipment")
+	TObjectPtr<UTerEquipmentActorRegistry> EquipmentActorRegistry;
+
+	/** 번호 BurstModule 슬롯(1~4)에 장착된 아이템의 Burst Slot Upgrade Module입니다. 없으면 nullptr. */
+	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
+	UTerBurstSlotUpgradeModuleData* GetBurstSlotUpgradeModule(int32 BurstNumber) const;
+
+	/** Every equipment actor tag currently requested by equipped Burst Slot Upgrade Modules. */
+	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
+	FGameplayTagContainer GetRequiredEquipmentActors() const;
+
+	/** Call after anything that requests equipment actors changes; the pawn's EquipmentActorComponent resyncs. */
+	void NotifyEquipmentActorsChanged() { OnEquipmentActorsChanged.Broadcast(); }
+	FTerEquipmentActorsChanged OnEquipmentActorsChanged;
 
 private:
 	struct FMutationScope
@@ -213,6 +239,7 @@ private:
 	bool ValidateEquipmentDuplicates(const UTerItemInstance* ItemInstance, FTerEquipmentSlot EquipmentSlot) const;
 	bool ValidateEquipmentPower(const UTerItemInstance* ItemInstance, FTerEquipmentSlot EquipmentSlot, float NewPowerCost) const;
 	bool RemoveCommittedEquipment(FTerEquipmentSlot EquipmentSlot, bool bBroadcastChange = true);
+	void RemoveModuleAbility(FTerEquipmentSlot EquipmentSlot);
 	void BroadcastEquipmentChange(FTerEquipmentSlot Slot, UTerItemInstance* PreviousItem, UTerItemInstance* CurrentItem);
 	/** Clears an existing cell on authority even when the authored layout has become invalid. */
 	bool ClearEquipmentInternal(FTerEquipmentSlot EquipmentSlot);
@@ -247,6 +274,7 @@ private:
 	TMap<FTerEquipmentSlot, TObjectPtr<UTerItemInstance>> PendingItemInstances;
 
 	TMap<FTerEquipmentSlot, uint32> EquipmentLoadRevisions;
+	TMap<FTerEquipmentSlot, FGameplayAbilitySpecHandle> ModuleAbilityHandles;
 	TMap<FTerEquipmentSlot, TSharedPtr<FStreamableHandle>> EquipmentLoadHandles;
 
 	mutable TArray<FPreparedEquipmentEntry> PreparedEquipmentEntries;

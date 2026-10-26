@@ -41,6 +41,7 @@ void UTerPlayerCombatComponent::UninitializeFromAbilitySystem()
 {
 #if !UE_BUILD_SHIPPING
 	CheatMode = 0;
+	bInfiniteShield = false;
 #endif
 	StopChargePush();
 	CancelDodgeSlowMotion();
@@ -59,6 +60,29 @@ bool UTerPlayerCombatComponent::SetCheatMode(const int32 Mode)
 		return false;
 	}
 	CheatMode = Mode;
+	return true;
+}
+
+bool UTerPlayerCombatComponent::SetInfiniteShield(const bool bEnabled)
+{
+	UAbilitySystemComponent* AbilitySystem = GetInitializedAbilitySystem();
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !AbilitySystem)
+	{
+		return false;
+	}
+	if (bEnabled)
+	{
+		if (IsDead() || !AbilitySystem->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute())
+			|| AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute()) <= 0.0f)
+		{
+			return false;
+		}
+		ClearArmorRecoveryTimers();
+		bRegenerativeArmorBroken = false;
+		AbilitySystem->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(),
+			AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute()));
+	}
+	bInfiniteShield = bEnabled;
 	return true;
 }
 
@@ -82,6 +106,29 @@ bool UTerPlayerCombatComponent::CheatRequestReaction(
 	return bRequested;
 }
 #endif
+
+bool UTerPlayerCombatComponent::IsHeavyReacting() const
+{
+	return GetActiveReaction() == ETerCombatReaction::PoiseBroken
+		&& GetActiveReactionStage() == TerCombatGameplayTags::Reaction_Heavy;
+}
+
+bool UTerPlayerCombatComponent::PlayReactionAnimation(
+	const FTerCombatReactionResult& Result,
+	const FVector& AttackDirection,
+	const FTerCombatReactionMontages* OneShotMontages)
+{
+	if (AActor* Owner = GetOwner(); Owner && Result.Reaction == ETerCombatReaction::PoiseBroken
+		&& Result.ReactionStage == TerCombatGameplayTags::Reaction_Heavy)
+	{
+		const FVector DirectionToAttacker = -AttackDirection.GetSafeNormal2D();
+		if (!DirectionToAttacker.IsNearlyZero())
+		{
+			Owner->SetActorRotation(DirectionToAttacker.Rotation());
+		}
+	}
+	return Super::PlayReactionAnimation(Result, AttackDirection, OneShotMontages);
+}
 
 void UTerPlayerCombatComponent::HandleDamageResolved(
 	const FTerGameplayEffectContext& EffectContext,

@@ -58,3 +58,14 @@ int32 UTerFluidInteractionSubsystem::AddTrailSegment(UTerFluidInteractionProfile
 	}
 	return Count;
 }
+
+int32 UTerFluidInteractionSubsystem::UpdateAuthoredTrail(UTerFluidTrailPath* Path, const FTransform& Anchor, float PreviousTime, float Time, float DeltaTime, const TArray<FGuid>& SegmentIds)
+{
+	Receivers.RemoveAll([](const auto& Entry) { return !Entry.IsValid(); });
+	int32 Count = 0;
+	for (const auto& Entry : Receivers)
+	{
+		if (auto* Receiver = Entry.Get()) { Count += Receiver->UpdateAuthoredTrail(Path, Anchor, PreviousTime, Time, DeltaTime, SegmentIds) ? 1 : 0; }
+	}
+	return Count;
+}

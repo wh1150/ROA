@@ -26,6 +26,7 @@ public:
 	void BeginDodgeInvulnerability(float DashDuration, float StartRatio, float EndRatio);
 	void EndDodgeInvulnerability();
 	bool IsDodgeInvulnerable() const;
+	bool IsHeavyReacting() const;
 
 	/** Guard cancellation follows the requested stage rules. */
 	bool CanEnterGuard() const;
@@ -38,6 +39,8 @@ public:
 	/** Pawn-local debug mode: 0 normal, 1 Health protection, 2 ignore incoming combat hits. */
 	bool SetCheatMode(int32 Mode);
 	int32 GetCheatMode() const { return CheatMode; }
+	bool SetInfiniteShield(bool bEnabled);
+	bool HasInfiniteShield() const { return bInfiniteShield; }
 	bool CheatRequestReaction(const FTerCombatReactionResult& Result, const FVector& AttackDirection);
 #endif
 
@@ -46,6 +49,10 @@ protected:
 		FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void EnterDeath(const FVector& AttackDirection) override;
 	virtual void ClearOwnedStateTags() override;
+	virtual bool PlayReactionAnimation(
+		const FTerCombatReactionResult& Result,
+		const FVector& AttackDirection,
+		const FTerCombatReactionMontages* OneShotMontages = nullptr) override;
 
 	/** Real-time duration. Zero disables Perfect Guard slow motion. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Perfect Guard Slow Motion", meta=(ClampMin="0.0", Units="s"))
@@ -85,6 +92,7 @@ protected:
 private:
 #if !UE_BUILD_SHIPPING
 	int32 CheatMode = 0;
+	bool bInfiniteShield = false;
 #endif
 
 	UFUNCTION()

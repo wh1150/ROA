@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "Engine/OverlapResult.h"
 #include "Interaction/TerInteractionTypes.h"
 #include "TerInteractionComponent.generated.h"
 
@@ -21,7 +22,9 @@ public:
 	void CycleSelection(int32 Direction);
 
 private:
+	friend class FTerInteractionSortCacheTest;
 	void RefreshOptions();
+	void UpdateSortedOptions(const FVector& Location);
 	void BroadcastPrompt(bool bForceClear = false);
 	bool IsLocallyControlledCharacter() const;
 	bool IsPromptUnchanged(const FTerInteractionPromptMessage& Message) const;
@@ -40,6 +43,20 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<FTerInteractionOption> Options;
+	UPROPERTY(Transient)
+	TArray<FTerInteractionOption> PendingOptions;
+	UPROPERTY(Transient)
+	TArray<FTerInteractionOption> TargetOptions;
+	TArray<FOverlapResult> OverlapScratch;
+	TSet<TWeakObjectPtr<AActor>> ProcessedTargets;
+	struct FSortKey
+	{
+		int32 Priority = 0;
+		float Distance = 0;
+		FName StableId;
+	};
+	TArray<FSortKey> SortKeys;
+	TArray<int32> SortedIndices;
 
 	UPROPERTY(Transient)
 	FTerInteractionPromptMessage LastPromptMessage;

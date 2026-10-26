@@ -1,6 +1,7 @@
 #include "Boss/Crunch/TerCrunchBossCharacter.h"
 
 #include "AI/Combat/TerAIHurtboxComponent.h"
+#include "Animation/AnimInstance.h"
 #include "Boss/TerBossAttributeSet.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -15,6 +16,9 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace CrunchBossCharacterPrivate
 {
@@ -45,6 +49,28 @@ ACrunchBossCharacter::ACrunchBossCharacter()
 	PrimaryActorTick.bStartWithTickEnabled = false;
 	HitPhysicalAnimation = CreateDefaultSubobject<UPhysicalAnimationComponent>(TEXT("HitPhysicalAnimation"));
 	FluidInteraction = CreateDefaultSubobject<UTerFluidInteractionComponent>(TEXT("FluidInteraction"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> FaultSystem(TEXT("/Game/Ter/VFX/Boss_Crunch/Groggy/NS_TerGroggy_JointFault"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> SmokeSystem(TEXT("/Game/Ter/VFX/Boss_Crunch/Reusable/Malfunction/NS_TerBlackMachinerySmoke"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> OilSystem(TEXT("/Game/Ter/VFX/Boss_Crunch/Reusable/Malfunction/NS_TerViscousOilLeak"));
+	auto AddGroggyEffect = [this](FName Name, UNiagaraSystem* System, FName Socket,
+		const FVector& Offset, float Scale)
+	{
+		UNiagaraComponent* Effect = CreateDefaultSubobject<UNiagaraComponent>(Name);
+		Effect->SetupAttachment(GetMesh(), Socket);
+		Effect->SetRelativeLocation(Offset);
+		Effect->SetRelativeScale3D(FVector(Scale));
+		Effect->SetAutoActivate(false);
+		Effect->SetAsset(System);
+		GroggyEffects.Add(Effect);
+	};
+	AddGroggyEffect(TEXT("Groggy_LeftShoulder"), FaultSystem.Object, TEXT("clavicle_l"), FVector(6.6f, 8.2f, 13.7f), 1.0f);
+	AddGroggyEffect(TEXT("Groggy_RightElbow"), FaultSystem.Object, TEXT("lowerarm_r"), FVector(-10.1f, -2.1f, 14.7f), 0.9f);
+	AddGroggyEffect(TEXT("Groggy_Chest"), FaultSystem.Object, TEXT("Chest"), FVector(18.5f, -18.8f, 16.4f), 1.65f);
+	AddGroggyEffect(TEXT("Groggy_BackSmoke"), SmokeSystem.Object, TEXT("FX_UltSteam_Back"), FVector::ZeroVector, 1.0f);
+	AddGroggyEffect(TEXT("Groggy_LeftArmEmbers"), FaultSystem.Object, TEXT("lowerarm_l"), FVector(28, 0, -20), 0.55f);
+	AddGroggyEffect(TEXT("Groggy_RightArmEmbers"), FaultSystem.Object, TEXT("lowerarm_r"), FVector(-28, 0, -20), 0.55f);
+	AddGroggyEffect(TEXT("Groggy_LeftOilLeak"), OilSystem.Object, TEXT("lowerarm_l"), FVector(35.5f, -10.3f, -20.2f), 1.0f);
+	AddGroggyEffect(TEXT("Groggy_RightOilLeak"), OilSystem.Object, TEXT("lowerarm_r"), FVector(-36.5f, 8.2f, -17.8f), 1.0f);
 	// 애니메이션을 따르는 부착만 사용한다. 적중 부위는 뼈 조회 없이 박스의 Region으로 반환한다.
 	auto AddHurtbox = [this](FName Name, EAIHitRegion Region, FName Socket,
 		const FVector& Extent, const FVector& Offset)
@@ -81,9 +107,26 @@ void ACrunchBossCharacter::BeginPlay()
 		if (ArmSlot != INDEX_NONE)
 		{
 			ArmGlowMaterial = BossMesh->CreateDynamicMaterialInstance(ArmSlot);
-			if (ArmGlowMaterial) { ArmGlowMaterial->SetScalarParameterValue(TEXT("isEmpowered"), 0.0f); }
+			if (ArmGlowMaterial)
+			{
+				ArmGlowMaterial->SetScalarParameterValue(TEXT("isEmpowered"), 0.0f);
+				ArmLightIntensity = ArmGlowMaterial->K2_GetScalarParameterValue(TEXT("Light Source Intensity"));
+			}
+		}
+		const int32 HeadSlot = BossMesh->GetMaterialIndex(TEXT("M06_head"));
+		if (HeadSlot != INDEX_NONE)
+		{
+			HeadGlowMaterial = BossMesh->CreateDynamicMaterialInstance(HeadSlot);
+			if (HeadGlowMaterial) { HeadGlowColor = HeadGlowMaterial->K2_GetVectorParameterValue(TEXT("Iris Color")); }
 		}
 		OnRep_ArmGlowActive();
+		OnRep_GroggyGlowSuppressed();
+	}
+	CombatComponent->OnReactionRequested.AddDynamic(this, &ThisClass::HandleGlowReaction);
+	CombatComponent->OnReactionFinished.AddDynamic(this, &ThisClass::HandleGlowReactionFinished);
+	if (UAnimInstance* AnimInstance = BossMesh->GetAnimInstance())
+	{
+		AnimInstance->OnMontageSectionChanged.AddDynamic(this, &ThisClass::HandleGlowMontageSection);
 	}
 	BossMesh->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
 	BossMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
@@ -112,14 +155,69 @@ void ACrunchBossCharacter::OnCombatStateChanged(bool bInCombat)
 
 void ACrunchBossCharacter::OnRep_ArmGlowActive()
 {
-	if (!ArmGlowMaterial) { return; }
+	if (!ArmGlowMaterial && !HeadGlowMaterial) { return; }
 	ArmGlowStartAlpha = ArmGlowAlpha;
 	ArmGlowStartTime = GetWorld()->GetTimeSeconds();
-	GetWorldTimerManager().ClearTimer(ArmGlowTimer);
-	if (!FMath::IsNearlyEqual(ArmGlowAlpha, bArmGlowActive ? 1.0f : 0.0f))
+	GetWorldTimerManager().SetTimer(ArmGlowTimer, this, &ThisClass::UpdateArmGlow, 1.0f / 60.0f, true);
+	UpdateArmGlow();
+}
+
+void ACrunchBossCharacter::OnRep_GroggyGlowSuppressed()
+{
+	if (GetNetMode() == NM_DedicatedServer) { return; }
+	for (UNiagaraComponent* Effect : GroggyEffects)
 	{
-		GetWorldTimerManager().SetTimer(ArmGlowTimer, this, &ACrunchBossCharacter::UpdateArmGlow, 1.0f / 30.0f, true);
-		UpdateArmGlow();
+		if (!Effect) { continue; }
+		if (bGroggyGlowSuppressed && !IsDead())
+		{
+			Effect->Activate(true);
+			if (Effect->GetFName() == TEXT("Groggy_LeftArmEmbers") || Effect->GetFName() == TEXT("Groggy_RightArmEmbers"))
+			{
+				Effect->SetEmitterEnable(TEXT("NE_TerGroggy_ElectricArc"), false);
+			}
+		}
+		else { Effect->Deactivate(); }
+	}
+	if (!ArmGlowMaterial && !HeadGlowMaterial) { return; }
+	GroggyGlowStartAlpha = GroggyGlowAlpha;
+	GroggyGlowStartTime = GetWorld()->GetTimeSeconds();
+	GetWorldTimerManager().SetTimer(ArmGlowTimer, this, &ThisClass::UpdateArmGlow, 1.0f / 60.0f, true);
+	UpdateArmGlow();
+}
+
+void ACrunchBossCharacter::SetGroggyGlowSuppressed(bool bSuppressed)
+{
+	if (!HasAuthority() || bGroggyGlowSuppressed == bSuppressed) { return; }
+	bGroggyGlowSuppressed = bSuppressed;
+	OnRep_GroggyGlowSuppressed();
+	ForceNetUpdate();
+}
+
+void ACrunchBossCharacter::HandleGlowReaction(FTerCombatReactionResult Result, FVector AttackDirection)
+{
+	// Armor depletion plays the long groggy montage; ordinary hit flinches keep their lights.
+	if (Result.Reaction == ETerCombatReaction::ArmorDepleted && CombatComponent->GetActiveReaction() == Result.Reaction)
+	{
+		SetGroggyGlowSuppressed(true);
+	}
+}
+
+void ACrunchBossCharacter::HandleGlowReactionFinished(FTerCombatReactionResult Result)
+{
+	if (Result.Reaction == ETerCombatReaction::ArmorDepleted && !IsDead()) { SetGroggyGlowSuppressed(false); }
+	if (IsDead())
+	{
+		for (UNiagaraComponent* Effect : GroggyEffects) { if (Effect) { Effect->Deactivate(); } }
+	}
+}
+
+void ACrunchBossCharacter::HandleGlowMontageSection(UAnimMontage* Montage, FName SectionName, bool bLooped)
+{
+	if (CombatComponent->GetActiveReaction() == ETerCombatReaction::ArmorDepleted
+		&& !IsDead() && SectionName == TEXT("Recover")
+		&& GetMesh()->GetAnimInstance()->GetCurrentActiveMontage() == Montage)
+	{
+		SetGroggyGlowSuppressed(false);
 	}
 }
 
@@ -128,19 +226,36 @@ void ACrunchBossCharacter::UpdateArmGlow()
 	const float Progress = ArmGlowFadeDuration > 0.0f
 		? FMath::Clamp(static_cast<float>(GetWorld()->GetTimeSeconds() - ArmGlowStartTime) / ArmGlowFadeDuration, 0.0f, 1.0f) : 1.0f;
 	ArmGlowAlpha = FMath::Lerp(ArmGlowStartAlpha, bArmGlowActive ? 1.0f : 0.0f, FMath::SmoothStep(0.0f, 1.0f, Progress));
-	ArmGlowMaterial->SetScalarParameterValue(TEXT("isEmpowered"), ArmGlowAlpha);
-	if (Progress >= 1.0f) { GetWorldTimerManager().ClearTimer(ArmGlowTimer); }
+	const float GroggyDuration = bGroggyGlowSuppressed ? GroggyGlowFadeOutDuration : GroggyGlowFadeInDuration;
+	const float GroggyProgress = GroggyDuration > 0.0f
+		? FMath::Clamp(static_cast<float>(GetWorld()->GetTimeSeconds() - GroggyGlowStartTime) / GroggyDuration, 0.0f, 1.0f) : 1.0f;
+	GroggyGlowAlpha = FMath::Lerp(GroggyGlowStartAlpha, bGroggyGlowSuppressed ? 0.0f : 1.0f,
+		FMath::SmoothStep(0.0f, 1.0f, GroggyProgress));
+	if (ArmGlowMaterial)
+	{
+		ArmGlowMaterial->SetScalarParameterValue(TEXT("isEmpowered"), ArmGlowAlpha);
+		ArmGlowMaterial->SetScalarParameterValue(TEXT("Light Source Intensity"), ArmLightIntensity * GroggyGlowAlpha);
+	}
+	if (HeadGlowMaterial) { HeadGlowMaterial->SetVectorParameterValue(TEXT("Iris Color"), HeadGlowColor * GroggyGlowAlpha); }
+	if (Progress >= 1.0f && GroggyProgress >= 1.0f) { GetWorldTimerManager().ClearTimer(ArmGlowTimer); }
 }
 
 void ACrunchBossCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ACrunchBossCharacter, bArmGlowActive);
+	DOREPLIFETIME(ACrunchBossCharacter, bGroggyGlowSuppressed);
 }
 
 void ACrunchBossCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	GetWorldTimerManager().ClearTimer(ArmGlowTimer);
+	CombatComponent->OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleGlowReaction);
+	CombatComponent->OnReactionFinished.RemoveDynamic(this, &ThisClass::HandleGlowReactionFinished);
+	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
+	{
+		AnimInstance->OnMontageSectionChanged.RemoveDynamic(this, &ThisClass::HandleGlowMontageSection);
+	}
 	Super::EndPlay(EndPlayReason);
 }
 

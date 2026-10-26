@@ -1,13 +1,15 @@
 #include "TerAnimNotifyState_AttackTrace.h"
 
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
-#include "GameFramework/GameplayMessageSubsystem.h"
+#include "Player/Combat/Abilities/TerGameplayAbility_Attack.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
-#include "Player/TerPlayerAttackMessage.h"
-#include "Player/TerPlayerTags.h"
+#include "Player/Event/TerPlayerEventLibrary.h"
+#include "Player/Event/TerPlayerEventTags.h"
 #include "TerAttackTraceComponent.h"
 #include "TerAttackTraceData.h"
 
@@ -37,20 +39,35 @@ void UTerAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCo
 		return;
 	}
 	UTerAttackTraceComponent* Component = FindTraceComponent(MeshComp);
-	if (UWorld* World = MeshComp->GetWorld(); World && World->IsGameWorld() &&
-		UGameplayMessageSubsystem::HasInstance(Owner))
+	if (UWorld* World = MeshComp->GetWorld(); World && World->IsGameWorld())
 	{
-		FTerPlayerAttackTimingMessage Message;
-		Message.Character = Owner;
-		UGameplayMessageSubsystem::Get(Owner).BroadcastMessage(TerPlayerTags::Message_Player_AttackTiming, Message);
+		FGameplayEventData Event;
+		if (const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Owner))
+		{
+			if (const auto* Attack = Cast<UTerGameplayAbility_Attack>(ASC->GetAnimatingAbility()))
+			{
+				Event = Attack->MakeAttackEventData();
+			}
+		}
+		Event.Instigator = Owner;
+		UTerPlayerEventLibrary::SendPlayerGameplayEvent(Owner, TerPlayerEventTags::Attack_Timing, Event);
 	}
 
+	FTerAttackTraceRequest Request;
+	Request.TraceData = TraceData;
+	Request.Source = this;
+	Request.BaseOffset = BaseOffset;
+	Request.TipOffset = TipOffset;
+	Request.DamageMultiplier = DamageMultiplier;
+	Request.PoiseMultiplier = PoiseMultiplier;
+	Request.ReactionStageOverride = ReactionStageOverride;
+	Request.HitStopOverride = HitStopOverride;
 	if (!TraceData)
 	{
 #if !UE_BUILD_SHIPPING
 		if (Component)
 		{
-			Component->StartTrace(TraceData, this, BaseOffset, TipOffset, DamageMultiplier, PoiseMultiplier, ReactionStageOverride);
+			Component->StartTrace(Request);
 		}
 #endif
 		return;
@@ -65,7 +82,7 @@ void UTerAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCo
 		}
 		if (Component->IsTracing())
 		{
-			Component->StartTrace(TraceData, this, BaseOffset, TipOffset, DamageMultiplier, PoiseMultiplier, ReactionStageOverride);
+			Component->StartTrace(Request);
 			return;
 		}
 		UMeshComponent* PreviewWeapon = nullptr;
@@ -87,7 +104,7 @@ void UTerAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCo
 #endif
 	if (Component)
 	{
-		Component->StartTrace(TraceData, this, BaseOffset, TipOffset, DamageMultiplier, PoiseMultiplier, ReactionStageOverride);
+		Component->StartTrace(Request);
 	}
 }
 

@@ -48,6 +48,10 @@ public:
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Missile|Combat")
 	float ExplosionDamage = 0.0f;
 
+	// Attack identity of the explosion hit (e.g. Ter.Attack.Crunch.Missile).
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Missile|Combat", meta=(Categories="Ter.Attack"))
+	FGameplayTag ExplosionAttackTag;
+
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Missile|Combat")
 	float ExplosionPoiseDamage = 0.0f;
 

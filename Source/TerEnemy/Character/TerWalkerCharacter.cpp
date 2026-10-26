@@ -342,11 +342,16 @@ bool ATerWalkerCharacter::StartTurn(const float TargetYaw)
 
 bool ATerWalkerCharacter::StartDodge()
 {
-	if (DodgeInvulnerabilityHandle.IsValid() || !CombatComponent || CombatComponent->IsReacting() 
-		|| CombatComponent->IsDead() || !IsValid(TargetPlayer) || !IsValid(MotionWarpingComponent)) return false;
+	if (DodgeInvulnerabilityHandle.IsValid() || !CombatComponent || CombatComponent->IsDead()
+	|| !IsValid(TargetPlayer) || !IsValid(MotionWarpingComponent)) return false;
 	
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	if (!IsValid(AnimInstance) || !IsValid(MontageData) || !IsValid(MontageData->DodgeMontage)) return false;
+	
+	// 피격 반응 중 회피하는 경우 취소처리
+	if (CombatComponent->IsReacting()) CombatComponent->FinishReaction();
+	CombatComponent->EndKnockback();
+	AIController->CancelCombatMovement();
 	
 	// 회피 워핑이 시작되기 전에 남아 있는 넉백과 루트모션 무시 상태를 정리한다.
 	CombatComponent->EndKnockback();
@@ -354,12 +359,16 @@ bool ATerWalkerCharacter::StartDodge()
 	
 	GetCharacterMovement()->bUseControllerDesiredRotation = false;
 	
-	const FVector ReverseToPlayer = GetActorLocation() - TargetPlayer->GetActorLocation();
-	const FVector ReverseToPlayerDirection = ReverseToPlayer.GetSafeNormal();
-	const double TargetYaw = ReverseToPlayer.Rotation().Yaw;
-	const FRotator TargetRotation(0.0, TargetYaw, 0.0);
+	// 이동 목적지: 플레이어 -> Walker 방향에서 좌우 랜덤 회전
+	const FVector AwayFromPlayerDirection = (GetActorLocation() - TargetPlayer->GetActorLocation()).GetSafeNormal2D();
+	const FVector DodgeDirection = AwayFromPlayerDirection.RotateAngleAxis(FMath::FRandRange(-90.f, 90.f), FVector::UpVector);
+	const FVector DodgeTargetLocation = GetActorLocation() + DodgeDirection * DodgeDistance;
 
-	MotionWarpingComponent->AddOrUpdateWarpTargetFromLocationAndRotation(TEXT("DodgeTarget"), GetActorLocation() + ReverseToPlayerDirection * DodgeDistance, TargetRotation);
+	// 바라보는 방향: 회피 목적지에서 플레이어를 향하는 방향
+	const FVector ToPlayer = TargetPlayer->GetActorLocation() - DodgeTargetLocation;
+	const FRotator TargetRotation(0.0, ToPlayer.Rotation().Yaw, 0.0);
+
+	MotionWarpingComponent->AddOrUpdateWarpTargetFromLocationAndRotation(TEXT("DodgeTarget"), DodgeTargetLocation, TargetRotation);
 	DodgeInvulnerabilityHandle = CombatComponent->AddStateWindow(TerCombatGameplayTags::State_DodgeInvulnerable); // 무적 설정
 	if (!DodgeInvulnerabilityHandle.IsValid()) return false;
 	if (AnimInstance->Montage_Play(MontageData->DodgeMontage) <= 0.f)
