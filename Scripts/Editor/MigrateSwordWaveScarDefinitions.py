@@ -2,6 +2,7 @@
 import datetime
 import json
 import os
+import re
 import shutil
 
 import unreal
@@ -12,6 +13,27 @@ FIELDS = (
     "scar_sample_distance", "scar_spawn_distance",
 )
 ROOT = "/Game/Ter/Player/Combat/SwordWave"
+
+
+def legacy_values(defaults):
+    # The old actor fields are intentionally private after the native migration.
+    data = json.loads(unreal.CURemoteLibrary.describe_object(defaults.get_path_name()))
+    if not data.get("success"):
+        raise RuntimeError(f"Cannot inspect legacy defaults: {defaults.get_path_name()}")
+    properties = data["properties"]
+    values = {}
+    for key in FIELDS:
+        words = key.split("_")
+        name = words[0] + "".join(word.title() for word in words[1:])
+        value = properties[name]
+        if key == "scar_material":
+            if value in (None, "None"):
+                value = None
+            else:
+                match = re.search(r"'([^']+)'", value)
+                value = match.group(1) if match else value
+        values[key] = value
+    return values
 
 
 def migrate(apply=False):
@@ -26,11 +48,9 @@ def migrate(apply=False):
             defaults = unreal.get_default_object(cls)
             if parent and defaults.get_editor_property("scar_class"):
                 continue
-            material = defaults.get_editor_property("scar_material")
-            if not material:
+            values = legacy_values(defaults)
+            if not values["scar_material"]:
                 continue
-            values = {key: defaults.get_editor_property(key) for key in FIELDS}
-            values["scar_material"] = material.get_path_name()
             scar_path = f"{ROOT}/Decals/BP_SwordWaveScar_{form}_{size}"
             if unreal.EditorAssetLibrary.does_asset_exist(scar_path):
                 raise RuntimeError(f"Will not overwrite existing scar BP: {scar_path}")
@@ -82,7 +102,10 @@ def migrate(apply=False):
             unreal.EditorAssetLibrary.load_blueprint_class(row["projectile"]))
         defaults.modify()
         defaults.set_editor_property("scar_class", scar_cls)
-        defaults.set_editor_property("scar_material", None)
+        cleared = json.loads(unreal.CURemoteLibrary.set_object_property_by_path(
+            defaults.get_path_name(), "ScarMaterial", "None"))
+        if not cleared.get("success"):
+            raise RuntimeError(f"Could not clear migrated legacy material: {row['projectile']}")
         if not unreal.EditorAssetLibrary.save_loaded_asset(projectile, False):
             raise RuntimeError(f"Could not save {row['projectile']}")
         for key, expected in row["values"].items():

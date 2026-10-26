@@ -18,6 +18,7 @@ struct FTerSwordWaveScar
 {
 	TWeakObjectPtr<UDecalComponent> Decal;
 	TWeakObjectPtr<UMaterialInstanceDynamic> Material;
+	TWeakObjectPtr<UNiagaraComponent> Effects;
 	FVector Start;
 	FVector Direction;
 	float Length = 0.0f;
@@ -81,6 +82,8 @@ private:
 	// Initialize also uses these fields as the wave's immutable resolved scar settings.
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> ScarMaterial;
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraSystem> ScarEffect;
 	UPROPERTY()
 	float ScarWidth = 80.0f;
 	UPROPERTY()

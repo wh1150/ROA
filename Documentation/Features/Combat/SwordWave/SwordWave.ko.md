@@ -1,5 +1,27 @@
 # 검기 Blueprint 설정
 
+검흔 복사본의 `Shake` 이미터는 비활성화했다. `MI_SwordWaveScar_Barbar`의 `Emissive Color`와 `NS_SwordWaveScar_BarbarEffects`의 `User.MainColor`는 선형 HDR 색상 `(0.5, 10, 25, 1)`로 맞춰 내부 발광·불꽃을 검기와 비슷한 하늘색/푸른색으로 변경했다. 바바 원본은 수정하지 않았다.
+
+PIE에서 복사본을 직접 생성해 푸른 발광·불꽃을 확인했다. SimCache에서 앞뒤 불꽃은 `(0.5, 10, 25)`, Lava 파티클은 `(0.25, 5, 12.5)`로 적용됐고 Shake는 활성 이미터 목록에 없었다. Niagara 검증은 오류 0개이며 기존 비활성 Debris Sprite의 재질 누락 경고 1개가 남는다. 결과는 `Saved/Automation/SwordWaveScarBlue/validation.json`에 있다. 실제 몽타주에서 전체 검흔 생성 경로는 이번 색상 변경에서 재검증하지 않았다.
+
+## 바바 NumPad 0 검흔 복사본
+
+원본 `Showcase_BarBar` 레벨의 `NumPadZero`는 `BP_BarBar_Skill_SlashHeavyProj`를 생성한다. 이 BP의 검흔 Niagara는 `NS_Decal_Crack_Ground_Projectile`이며, 추가 연출은 생성된 `BP_BarBar_Projectile`의 `NS_Projectile_Ground`가 담당한다. 원본 데칼·추가 효과가 함께 나타나는 것을 바바 PIE에서 확인했다.
+
+프로젝트의 `/Game/Ter/Player/Combat/SwordWave/Decals` 아래에 다음 복사본을 연결했다.
+
+- `MI_SwordWaveScar_Barbar`: 원본 `MI_Decal_crack_long_02`의 스칼라·벡터·텍스처 오버라이드를 그대로 복사했다. 부모는 기존 `M_SwordWaveScar`로 연결해 회전된 바닥/벽 POM 보정과 Brush 생성·소멸 제어를 유지한다.
+- `NS_SwordWaveScar_BarbarEffects`: 원본 `NS_Projectile_Ground`의 12개 이미터와 렌더러 설정을 복사했다. 불꽃·화염/용암·연기·돌 파편 등의 원본 표현을 유지한다. 텍스처·메시·보조 재질은 원본 리소스를 공유하며 수정하지 않는다.
+- `BP_SwordWaveScar_Slash_Large`: 기존 Large의 폭 400cm, 길이 배율 15, 유지 5초, 접촉 간격 40cm, 검흔 생성 간격 400cm를 이전했다. 재질은 새 MI를 사용하며 현재 `BP_SwordWave_Slash_Small/Medium/Large` 3종의 `ScarClass`가 이 BP를 공유한다. Notify의 `Leave Scars` 선택은 그대로 유지한다.
+
+검흔 BP의 `Scar Effect`는 새 Niagara 복사본을 기본값으로 사용한다. 해당 설정이 네이티브 코드에 추가됐으므로 새 C++ 반영·에디터 재시작 후 표시된다. 초기 로드는 검흔 설정 클래스와 함께 이루어지며 접촉 쿼리에서 동기 로딩하지 않는다. 추가 효과는 검흔이 그려지는 경계를 따라 표면 진행 방향으로 이동한다. 폭은 현재 원본 기준 400cm에 대한 비율로 컴포넌트 크기에 반영한다. 접촉이 끊기거나 그리기가 완료되면 새 입자 생성을 중지하고, 검흔의 전체 수명이 끝나면 잔여 컴포넌트도 제거한다. 임시 효과는 별도 Actor 없이 생성하며 만료 타이머가 재사용된 컴포넌트에 영향을 주지 않도록 풀링하지 않는다.
+
+기존 `ScarWidth`, `ScarLengthScale`, `ScarSampleDistance`, `ScarSpawnDistance` 계산과 `그리기 시간=길이/표면 진행 속도`, `지우기 시간=동일`, `전체 수명=그리기+유지+지우기` 계산은 유지했다. 접촉 중단 시 BrushDrawLimit과 표면 소유자 보존도 유지한다. 복사본은 기존 `Leave Scars` 체크가 켜진 검기에서만 생성한다.
+
+검증: BP 생성·수치 이전·Large 연결 및 새 MI 오버라이드 보존을 확인했다. 복사본의 재질/효과를 직접 구성한 바바 PIE 테스트에서 800cm/1500cm/s 기준 그리기·지우기 각각 0.5333초, 유지 5초, 전체 6.0667초를 전달했다. SimCache에서 전후 불꽃 각각 18개, 용암 파편 2+1개, 연기 좌우 각각 5개, 돌 파편 3개 등을 확인하고 임시 객체 정리와 PIE 종료를 확인했다. 복사본 Niagara 구조 검사 오류는 0이며, 원본에 남은 이전 Sprite Renderer의 재질 경고 1개는 이번에 수정하지 않았다. 결과는 `Saved/Automation/SwordWaveScarBarbar/validation.json`에 있다.
+
+이번에는 프로젝트 빌드를 실행하지 않았다. 위 테스트는 복사본의 조합 검증이며 새 C++를 통한 실제 몽타주 공격·벽/경사면·접촉 중단·반복 생성·최종 네트워크/패키징 검증은 남아 있다. 원본 ARPGVFX 에셋과 쇼케이스 맵은 저장/변경하지 않았다. 분석 중 미리 불러온 맵의 Python 참조를 유지한 채 맵을 전환해 월드 GC 오류로 에디터가 한 번 종료됐고, 바바 맵을 직접 여는 방식으로 재시작했다.
+
 ## Notify 검흔 선택과 검흔 BP
 
 검흔 생성 여부는 Notify의 **Leave Scars**로 선택한다. 켜면 검기 BP의 **Scar Class**에 지정한 검흔 BP 설정을 사용하고, 끄면 검흔 접촉 쿼리도 실행하지 않는다. 종류 태그와 독립적인 옵션이므로 새 Notify에서는 Large 베기를 고르더라도 직접 체크해야 한다. 기존 형식의 Notify는 로드 시 Large 베기만 체크된 상태로 이전한다. 애니메이션 편집기 미리보기는 검흔을 생성하지 않는다.
@@ -13,7 +35,7 @@
 3. 현재 dry run 대상은 `BP_SwordWave_Slash_Large` 하나이며, `Decals/BP_SwordWaveScar_Slash_Large` 생성 계획을 확인했다. 기존 재질 `MI_Decal_crack_long_02`, 폭 400cm, 길이 배율 15, 유지 5초, 접촉 샘플 간격 40cm, 생성 간격 400cm를 그대로 옮긴다. 나머지 5개 검기의 숨겨진 기존 수치는 수정하지 않는다. 다른 검기에서도 검흔이 필요하면 해당 검기 BP에 원하는 `Scar Class`를 연결하고 해당 Notify의 `Leave Scars`를 켠다.
 4. 연결 후 검흔 BP 수치와 Notify 체크를 확인한다. 검흔 클래스를 다시 비우면 기존 숨겨진 재질이 되살아나지 않도록 처리했다.
 
-이전 전 6개 검기 BP 기본값을 `Saved/Automation/SwordWaveScarNotify/before.json`에 기록했으며 현재 편집 맵에 배치된 검기 인스턴스는 없었다. 기존 저장값을 보존하기 위해 예전 검흔 필드는 숨긴 채 유지한다. 아직 `Scar Class`가 연결되지 않은 이전 BP는 기존 재질·수치를 읽어 동작하고, 이전 스크립트로 연결하면 그 BP의 숨겨진 재질을 비운다. 현재 실행 중인 에디터에는 새 네이티브 클래스가 없어 실제 검흔 BP 생성·연결은 실행하지 못했다. dry run·호출 경로·쿼리 비활성 가드 및 `git diff --check`만 확인했으며, C++ 반영 후 BP 이전과 실제 검흔 동작 확인이 필요하다.
+이전 전 6개 검기 BP 기본값을 `Saved/Automation/SwordWaveScarNotify/before.json`에 기록했으며 당시 편집 맵에 배치된 검기 인스턴스는 없었다. 기존 저장값을 보존하기 위해 예전 검흔 필드는 숨긴 채 유지한다. 아직 `Scar Class`가 연결되지 않은 이전 BP는 기존 재질·수치를 읽어 동작하고, 이전 스크립트로 연결하면 그 BP의 숨겨진 재질을 비운다. 바바 복사본 작업에서 기존 네이티브 클래스가 반영된 것을 확인하고 실제 Large BP 이전·생성·연결을 완료했다. 비공개 이전용 필드를 Python의 일반 getter로 읽을 수 없어 이전 스크립트는 NarshaMCP의 속성 조회/설정 API를 사용하도록 수정했다. 재실행 시 이미 연결된 BP는 건너뛴다. 추가 Niagara 호출을 포함한 최신 C++의 빌드와 실제 공격 검증은 별도다.
 
 ## 검기 종류 태그
 

@@ -17,7 +17,9 @@
 #include "Math/RotationMatrix.h"
 #include "Physics/TerPhysics.h"
 #include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
 #if WITH_EDITOR
@@ -60,6 +62,7 @@ void ATerSwordWaveActor::Initialize(const FVector& Direction, bool bInLeaveScars
 	{
 		const auto* Settings = ScarClass->GetDefaultObject<UTerSwordWaveScarDefinition>();
 		ScarMaterial = Settings->ScarMaterial;
+		ScarEffect = Settings->ScarEffect;
 		ScarWidth = Settings->ScarWidth;
 		ScarLengthScale = Settings->ScarLengthScale;
 		ScarFadeDelay = Settings->ScarFadeDelay;
@@ -314,6 +317,10 @@ void ATerSwordWaveActor::UpdateScarProgress(int32 ContactIndex, const FVector* C
 			{
 				Scar.Progress = FMath::Clamp(static_cast<float>(FVector::DotProduct(*ContactPoint - Scar.Start, Scar.Direction) / Scar.Length),
 					Scar.Progress, 1.0f);
+				if (UNiagaraComponent* Effects = Scar.Effects.Get())
+				{
+					Effects->SetWorldLocation(Scar.Start + Scar.Direction * (Scar.Length * Scar.Progress));
+				}
 				if (Scar.Progress < 1.0f)
 				{
 					continue;
@@ -326,9 +333,15 @@ void ATerSwordWaveActor::UpdateScarProgress(int32 ContactIndex, const FVector* C
 				if (Scar.Progress <= UE_KINDA_SMALL_NUMBER)
 				{
 					Decal->DestroyComponent();
+					if (UNiagaraComponent* Effects = Scar.Effects.Get()) Effects->DestroyComponent();
 				}
 				// Keep the original lifespan so a soft erase can finish even after partial contact.
 			}
+		}
+		if (UNiagaraComponent* Effects = Scar.Effects.Get())
+		{
+			// Stop spawning once the brush completes or loses contact; existing particles finish naturally.
+			Effects->Deactivate();
 		}
 		DrawingScars.RemoveAtSwap(Index, 1, EAllowShrinking::No);
 	}
@@ -418,12 +431,32 @@ void ATerSwordWaveActor::SampleScarContacts(const FVector& Center, float SampleT
 						ScarDistanceSinceSpawn[Index] = bConnected ? FMath::Max(0.0f, ScarDistanceSinceSpawn[Index] - SpawnSpacing) : 0.0f;
 						// The contacted structure owns the decal; never destroy that owner on fade.
 						Decal->bDestroyOwnerAfterFade = false;
+						UNiagaraComponent* Effects = nullptr;
+						if (ScarEffect)
+						{
+							// The source effect travels along local X, with local Z pointing off the surface.
+							const FRotator EffectRotation = FRotationMatrix::MakeFromXZ(AlongSurface, Normal).Rotator();
+							const FVector EffectStart = Contact.ImpactPoint + Normal * 0.15;
+							// 400 cm is the preserved Large scar's authored width; distance is covered by brush motion.
+							const FVector EffectScale(FMath::Max(ScarWidth, 1.0f) / 400.0f);
+							Effects = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), ScarEffect,
+								EffectStart, EffectRotation, EffectScale, true, true, ENCPoolMethod::None, false);
+							if (Effects)
+							{
+								// Use an unpooled component: an outstanding expiry timer must never affect a reused effect.
+								FTimerHandle Expiry;
+								GetWorld()->GetTimerManager().SetTimer(Expiry,
+									FTimerDelegate::CreateWeakLambda(Effects, [Effects]() { Effects->DestroyComponent(); }),
+									Lifetime, false);
+							}
+						}
 						if (!bHeadOn)
 						{
 							FTerSwordWaveScar& Scar = DrawingScars.AddDefaulted_GetRef();
 							Scar.Decal = Decal;
 							Scar.Material = DynamicMaterial;
-							Scar.Start = Contact.ImpactPoint;
+							Scar.Effects = Effects;
+							Scar.Start = Contact.ImpactPoint + Normal * 0.15;
 							Scar.Direction = AlongSurface;
 							Scar.Length = DecalHalfLength * 2.0f;
 							Scar.ContactIndex = Index;
