@@ -250,7 +250,7 @@ int32 UTerTargetInfoWidget::NativePaint(const FPaintArgs& Args, const FGeometry&
     {
         const FVector2D Size = InfoPanel->GetDesiredSize();
         const FVector2D Min = GetInfoPanelPosition(AllottedGeometry);
-        const double Thickness = GetLineThickness() / Scale;
+        const double Thickness = GetLeaderThickness() / Scale;
         const double Width = Size.X * InfoLineProgress;
         const bool bFromLeft = Min.X + Size.X * 0.5 >= ScreenBounds.GetCenter().X;
         const FVector2D Position(Min.X + (bFromLeft ? 0.0 : Size.X - Width),
@@ -2811,6 +2811,11 @@ float UTerTargetInfoWidget::GetLineThickness() const
     return FMath::Max(0.01f, MarkerThickness);
 }
 
+float UTerTargetInfoWidget::GetLeaderThickness() const
+{
+    return FMath::Max(0.01f, LeaderThickness);
+}
+
 float UTerTargetInfoWidget::GetBlinkPulse(float Progress)
 {
     return UTerUIEffectLibrary::GetBlinkPulse(Progress);
@@ -2967,7 +2972,7 @@ void UTerTargetInfoWidget::UpdateLeader(const FGeometry& Geometry, float DeltaTi
     if (LeaderMID)
     {
         const float Scale = FMath::Max(Geometry.Scale, UE_SMALL_NUMBER);
-        const float Thickness = GetLineThickness();
+        const float Thickness = GetLeaderThickness();
         LeaderBounds += Start;
         LeaderBounds += Elbow;
         LeaderBounds += End;
