@@ -28,6 +28,8 @@ public class TerEditor : ModuleRules
 			"ImageWrapper",
 			"PCG",
 			"GameplayTags",
+			"NiagaraAnimNotifies",
+			"Niagara",
 			"UnrealEd",
 			"GameplayAbilities",
 			"MotionWarping",

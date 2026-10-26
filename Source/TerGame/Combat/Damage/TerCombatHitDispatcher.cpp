@@ -50,6 +50,8 @@ bool FTerCombatHitDispatcher::Dispatch(const FTerCombatHitDispatchParams& Params
 	if (Params.SourceObject) EffectContext.AddSourceObject(Params.SourceObject);
 	FTerCombatHitData CombatHitData;
 	CombatHitData.SetHitId(Params.HitId);
+	CombatHitData.SetAttackSource(Params.AttackSource);
+	CombatHitData.SetHitStop(Params.bHitStop);
 	CombatHitData.SetAttackDirection(Params.AttackDirection.ContainsNaN() ? FVector::ZeroVector : Params.AttackDirection);
 	CombatHitData.SetCanBeGuarded(Params.bCanBeGuarded);
 	CombatHitData.AttackType = Params.AttackType;

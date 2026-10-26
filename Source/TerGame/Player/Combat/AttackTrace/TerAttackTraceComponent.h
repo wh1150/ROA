@@ -11,7 +11,7 @@ class USceneComponent;
 class UAnimNotifyState;
 class UTerAttackTraceData;
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTerAttackTraceHitDelegate, const FHitResult&, HitResult, FGameplayTag, ReactionStageOverride);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FTerAttackTraceHitDelegate, const FHitResult&, HitResult, FGameplayTag, ReactionStageOverride, ETerHitStopOverride, HitStopOverride);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FTerAttackTraceStartedDelegate, const FVector&, const FVector&);
 DECLARE_MULTICAST_DELEGATE(FTerAttackTraceEndedDelegate);
 
@@ -51,9 +51,7 @@ public:
 	FTerAttackTraceDebugSettings DebugSettings;
 
 	// A new interval replaces the active one. Only its source may update or end it.
-	bool StartTrace(UTerAttackTraceData* InTraceData, UAnimNotifyState* Source = nullptr,
-		const FVector& InBaseOffset = FVector::ZeroVector, const FVector& InTipOffset = FVector::ZeroVector,
-		float InDamageMultiplier = 1.0f, float InPoiseMultiplier = 1.0f, FGameplayTag InReactionStageOverride = FGameplayTag());
+	bool StartTrace(const FTerAttackTraceRequest& Request);
 	void UpdateTrace(UAnimNotifyState* Source = nullptr);
 	void EndTrace(UAnimNotifyState* Source = nullptr);
 
@@ -85,6 +83,7 @@ private:
 	FTerHyperArmorHandle PoiseHandle;
 	float DamageMultiplier = 1.0f;
 	FGameplayTag ActiveReactionStageOverride;
+	ETerHitStopOverride ActiveHitStopOverride = ETerHitStopOverride::UseAttack;
 	FVector BaseOffset = FVector::ZeroVector;
 	FVector TipOffset = FVector::ZeroVector;
 	uint32 TraceRevision = 0;

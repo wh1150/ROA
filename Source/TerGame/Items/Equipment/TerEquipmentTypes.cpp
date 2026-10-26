@@ -20,6 +20,12 @@ namespace TerEquipmentSlotTags
 	UE_DEFINE_GAMEPLAY_TAG(BurstModule_Common, "Ter.Item.Equipment.Slot.BurstModule.Common");
 }
 
+namespace TerEquipmentActorTags
+{
+	UE_DEFINE_GAMEPLAY_TAG(Root, "Ter.Equipment.Actor");
+	UE_DEFINE_GAMEPLAY_TAG(CooperativeAttack, "Ter.Equipment.Actor.CooperativeAttack");
+}
+
 namespace TerEquipmentSlots
 {
 	int32 GetBurstNumber(const FGameplayTag SlotType)

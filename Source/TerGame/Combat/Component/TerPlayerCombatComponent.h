@@ -26,6 +26,7 @@ public:
 	void BeginDodgeInvulnerability(float DashDuration, float StartRatio, float EndRatio);
 	void EndDodgeInvulnerability();
 	bool IsDodgeInvulnerable() const;
+	bool IsHeavyReacting() const;
 
 	/** Guard cancellation follows the requested stage rules. */
 	bool CanEnterGuard() const;
@@ -46,6 +47,10 @@ protected:
 		FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void EnterDeath(const FVector& AttackDirection) override;
 	virtual void ClearOwnedStateTags() override;
+	virtual bool PlayReactionAnimation(
+		const FTerCombatReactionResult& Result,
+		const FVector& AttackDirection,
+		const FTerCombatReactionMontages* OneShotMontages = nullptr) override;
 
 	/** Real-time duration. Zero disables Perfect Guard slow motion. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Perfect Guard Slow Motion", meta=(ClampMin="0.0", Units="s"))
