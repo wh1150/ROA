@@ -35,6 +35,7 @@
 #include "UI/TargetInfo/TerTargetInfoWidget.h"
 #include "UI/Foundation/TerHUDSurfaceWidget.h"
 #include "UI/FrontEnd/TerPauseMenuWidget.h"
+#include "UI/FrontEnd/TerInventoryScreen.h"
 #include "UI/FrontEnd/TerSaveSlotPopupWidget.h"
 #include "Save/TerSaveGameSubsystem.h"
 #include "Save/TerSaveTags.h"
@@ -484,9 +485,23 @@ void ATerPlayerController::UpdateSugetLocationWidget()
 	Widget->SetMarkerData(Direction, Distance / 100.0f, !bOnScreen);
 }
 
+void ATerPlayerController::RegisterInventoryScreen(UTerInventoryScreen* Screen)
+{
+	if (!IsValid(Screen) || Screen->GetOwningPlayer() != this) return;
+	ActiveInventoryScreen = Screen;
+	LastPlayerInputAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+}
+
+void ATerPlayerController::UnregisterInventoryScreen(UTerInventoryScreen* Screen)
+{
+	if (ActiveInventoryScreen != Screen) return;
+	ActiveInventoryScreen.Reset();
+	LastPlayerInputAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+}
+
 float ATerPlayerController::GetPlayerInactivitySeconds() const
 {
-	if (bSugetPingClickHeld) return 0.0f;
+	if (IsInventoryOpen() || bSugetPingClickHeld) return 0.0f;
 	for (const FKey& Key : HeldInputKeys)
 	{
 		if (IsInputKeyDown(Key)) return 0.0f;
