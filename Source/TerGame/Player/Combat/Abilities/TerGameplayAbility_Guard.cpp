@@ -2,6 +2,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
+#include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Character/TerCharacter.h"
@@ -138,6 +139,17 @@ void UTerGameplayAbility_Guard::EndAbility(const FGameplayAbilitySpecHandle Hand
 		? Avatar->FindComponentByClass<UTerWeaponPresentationComponent>()
 		: nullptr; Presentation && ActiveEquipmentSlot.IsValid())
 	{
+		// Guard break cancels this ability before OnReactionRequested is broadcast.
+		// Spawn at the guarding weapon before it transitions back to its stowed socket.
+		if (bWasCancelled && ActiveCombat.IsValid()
+			&& ActiveCombat->GetActiveReaction() == ETerCombatReaction::GuardBroken)
+		{
+			const ATerPresentationActor* Weapon = Presentation->GetPresentedActor(ActiveEquipmentSlot);
+			if (UTerGuardEffectComponent* GuardEffect = Weapon ? Weapon->FindComponentByClass<UTerGuardEffectComponent>() : nullptr)
+			{
+				GuardEffect->PlayGuardBreakEffect(Avatar->GetActorRotation());
+			}
+		}
 		Presentation->SetWeaponPresentationState(ActiveEquipmentSlot, ETerWeaponPresentationState::Stowed);
 	}
 
@@ -326,7 +338,10 @@ void UTerGameplayAbility_Guard::OpenPerfectGuardWindow()
 		return;
 	}
 
-	const double RemainingTime = ActiveGuardMotion->PerfectGuardDuration
+	const float DurationBonus = AbilitySystem->HasAttributeSetForAttribute(
+		UTerPlayerAttributeSet::GetPerfectGuardDurationBonusAttribute())
+		? AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetPerfectGuardDurationBonusAttribute()) : 0.0f;
+	const double RemainingTime = FMath::Max(0.0f, ActiveGuardMotion->PerfectGuardDuration + DurationBonus)
 		- (World->GetTimeSeconds() - AbilitySystem->GetLastGuardInputTime());
 	if (RemainingTime <= 0.0)
 	{

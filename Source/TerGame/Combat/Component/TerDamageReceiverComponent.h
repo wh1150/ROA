@@ -7,6 +7,7 @@
 class UAbilitySystemComponent;
 class UTerCharacterAttributeSet;
 class UTerCombatComponent;
+class UTerHitEffectProfile;
 class UTerPoiseComponent;
 struct FGameplayEffectSpec;
 struct FTerCombatHitData;
@@ -23,6 +24,10 @@ class TERGAME_API UTerDamageReceiverComponent : public UActorComponent
 
 public:
 	UTerDamageReceiverComponent();
+
+	/** Target-owned profile; multiple monsters can reference the same asset. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Hit Effects")
+	TObjectPtr<UTerHitEffectProfile> HitEffectProfile = nullptr;
 
 	virtual void InitializeWithAbilitySystem(UAbilitySystemComponent* InAbilitySystemComponent);
 	virtual void UninitializeFromAbilitySystem();
@@ -51,7 +56,8 @@ protected:
 	void NotifyCombatResolved(
 		const FTerGameplayEffectContext& EffectContext,
 		const FTerCombatHitData& CombatHitData,
-		const FTerDamageResolution& Resolution) const;
+		const FTerDamageResolution& Resolution,
+		bool bSendPlayerGameplayEvents = true) const;
 
 private:
 	struct FPendingDamageExecution

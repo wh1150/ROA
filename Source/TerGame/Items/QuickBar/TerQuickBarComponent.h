@@ -92,6 +92,7 @@ private:
 	UFUNCTION()
 	void HandleInventoryChanged(ETerInventoryChangeType ChangeType, UTerItemInstance* ItemInstance, int32 InventoryIndex);
 	void HandleItemChargeChanged(FGameplayTag Channel, const FTerItemChargeChangedMessage& Message);
+	void HandleStateRequest(FGameplayTag Channel, const FTerQuickBarStateRequest& Request);
 
 	bool CanMutateQuickBar() const;
 	bool IsValidSlotIndex(int32 SlotIndex) const;
@@ -105,4 +106,5 @@ private:
 	TArray<FPreparedQuickBarSlot> PreparedSlots;
 	bool bHasPreparedSaveData = false;
 	FGameplayMessageListenerHandle ChargeChangedListener;
+	FGameplayMessageListenerHandle StateRequestListener;
 };

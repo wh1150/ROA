@@ -16,6 +16,12 @@
 #include "Sound/TerSoundSubsystem.h"
 #include "System/TerUtilLibrary.h"
 #include "TimerManager.h"
+#include "Combat/GAS/TerGameplayEffectContext.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/RootMotionSource.h"
+#include "Animation/AnimInstance.h"
+#include "Components/SkeletalMeshComponent.h"
 
 UTerPlayerCombatComponent::UTerPlayerCombatComponent()
 {
@@ -35,7 +41,9 @@ void UTerPlayerCombatComponent::UninitializeFromAbilitySystem()
 {
 #if !UE_BUILD_SHIPPING
 	CheatMode = 0;
+	bInfiniteShield = false;
 #endif
+	StopChargePush();
 	CancelDodgeSlowMotion();
 	EndDodgeInvulnerability();
 	ClearArmorRecoveryTimers();
@@ -52,6 +60,29 @@ bool UTerPlayerCombatComponent::SetCheatMode(const int32 Mode)
 		return false;
 	}
 	CheatMode = Mode;
+	return true;
+}
+
+bool UTerPlayerCombatComponent::SetInfiniteShield(const bool bEnabled)
+{
+	UAbilitySystemComponent* AbilitySystem = GetInitializedAbilitySystem();
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !AbilitySystem)
+	{
+		return false;
+	}
+	if (bEnabled)
+	{
+		if (IsDead() || !AbilitySystem->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute())
+			|| AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute()) <= 0.0f)
+		{
+			return false;
+		}
+		ClearArmorRecoveryTimers();
+		bRegenerativeArmorBroken = false;
+		AbilitySystem->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(),
+			AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute()));
+	}
+	bInfiniteShield = bEnabled;
 	return true;
 }
 
@@ -75,6 +106,29 @@ bool UTerPlayerCombatComponent::CheatRequestReaction(
 	return bRequested;
 }
 #endif
+
+bool UTerPlayerCombatComponent::IsHeavyReacting() const
+{
+	return GetActiveReaction() == ETerCombatReaction::PoiseBroken
+		&& GetActiveReactionStage() == TerCombatGameplayTags::Reaction_Heavy;
+}
+
+bool UTerPlayerCombatComponent::PlayReactionAnimation(
+	const FTerCombatReactionResult& Result,
+	const FVector& AttackDirection,
+	const FTerCombatReactionMontages* OneShotMontages)
+{
+	if (AActor* Owner = GetOwner(); Owner && Result.Reaction == ETerCombatReaction::PoiseBroken
+		&& Result.ReactionStage == TerCombatGameplayTags::Reaction_Heavy)
+	{
+		const FVector DirectionToAttacker = -AttackDirection.GetSafeNormal2D();
+		if (!DirectionToAttacker.IsNearlyZero())
+		{
+			Owner->SetActorRotation(DirectionToAttacker.Rotation());
+		}
+	}
+	return Super::PlayReactionAnimation(Result, AttackDirection, OneShotMontages);
+}
 
 void UTerPlayerCombatComponent::HandleDamageResolved(
 	const FTerGameplayEffectContext& EffectContext,
@@ -155,6 +209,7 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 
 	OnReactionRequested.AddUniqueDynamic(this, &ThisClass::HandleHitReactionSound);
 	Super::HandleDamageResolved(EffectContext, CombatHitData, Resolution);
+	ApplyChargeHitFeedback(EffectContext, CombatHitData, Resolution);
 	OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleHitReactionSound);
 	if (Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard
 		&& !Resolution.bKilled && !Resolution.bArmorDepleted && !Resolution.bPoiseBroken)
@@ -172,6 +227,16 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 	else if (Resolution.DefenseResult == ETerDamageDefenseResult::None
 		&& (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f))
 	{
+		if (!Resolution.bPoiseBroken && !Resolution.bKilled)
+		{
+			const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character && Character->SoundData)
+			{
+				const FTerCharacterRandomSoundSettings& Settings = Character->SoundData->NormalHit;
+				Sound->PlaySFXAtLocation(Settings.Sound.Get(), Character->GetActorLocation(),
+					FRotator::ZeroRotator, Settings.Volume, Settings.GetRandomPitch());
+			}
+		}
 		PlayDefenseCameraEffect(TerCameraTags::Effect_Shake_Player_Hit);
 	}
 }
@@ -239,6 +304,7 @@ void UTerPlayerCombatComponent::PlayDefenseCameraEffect(FGameplayTag EffectTag, 
 
 void UTerPlayerCombatComponent::EnterDeath(const FVector& AttackDirection)
 {
+	StopChargePush();
 	CancelDodgeSlowMotion();
 	EndDodgeInvulnerability();
 	ClearArmorRecoveryTimers();
@@ -348,6 +414,83 @@ bool UTerPlayerCombatComponent::TryInterruptReactionForGuard()
 		FinishReaction();
 	}
 	return !IsDead() && !IsReacting();
+}
+
+// Spear walker의 연속 타격 처리를 위해 작성함
+void UTerPlayerCombatComponent::ApplyChargeHitFeedback(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution)
+{
+	ACharacter* Character = Cast<ACharacter>(GetOwner());
+	if (!IsValid(Character) || !Character->HasAuthority() || IsDead()) return;
+	
+	const FName HitId = CombatHitData.GetHitId();
+	const bool bChargeHit = HitId == TEXT("ChargeLoop") || HitId == TEXT("ChargeRepeat");
+	const bool bDamageApplied = Resolution.HealthDamage > 0.f || Resolution.RegenerativeArmorDamage > 0.f;
+	const bool bUnguardedHit = Resolution.DefenseResult == ETerDamageDefenseResult::None && bDamageApplied;
+	if (!bChargeHit || !bUnguardedHit || IsDead()) return;
+	
+	const UAbilitySystemComponent* SourceASC = EffectContext.GetOriginalInstigatorAbilitySystemComponent();
+	const ACharacter* Attacker = SourceASC ? Cast<ACharacter>(SourceASC->GetAvatarActor()) : nullptr;
+	const UCharacterMovementComponent* AttackerMovement = Attacker ? Attacker->GetCharacterMovement() : nullptr;
+	if (!AttackerMovement) return;
+	
+	const FVector AttackDirection = CombatHitData.GetAttackDirection();
+	const float PushSpeed = AttackerMovement->MaxWalkSpeed / 2.f;
+	const float PushDuration = 0.1f;
+
+	const FGameplayTag ReactionStage = CombatHitData.GetReactionStage();
+	BeginReaction({ ETerCombatReaction::PoiseBroken, ReactionStage }, AttackDirection, nullptr, true);
+
+	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
+	const FVector Direction = AttackDirection.GetSafeNormal2D();
+	if (!Movement || Direction.IsNearlyZero()) return;
+	
+	// RootMotionMode 저장, 연속 타격 시 넉백을 위해 IgnoreRootMotion 지정
+	if (UAnimInstance* AnimInstance = Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr)
+	{
+		if (!ChargePushAnimInstance.IsValid())
+		{
+			ChargePushAnimInstance = AnimInstance;
+			PreviousChargePushRootMotionMode = AnimInstance->RootMotionMode;
+		}
+		AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+	}
+	
+	Movement->RemoveRootMotionSource(TEXT("ChargePush"));
+
+	TSharedPtr<FRootMotionSource_ConstantForce> Source = MakeShared<FRootMotionSource_ConstantForce>();
+	Source->InstanceName = TEXT("ChargePush");
+	Source->AccumulateMode = ERootMotionAccumulateMode::Override;
+	Source->Priority = 1000;
+	Source->Force = Direction * FMath::Max(0.f, PushSpeed);
+	Source->Duration = PushDuration;
+	Source->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::ClampVelocity;
+	Source->FinishVelocityParams.ClampVelocity = 0.f;
+
+	Movement->ApplyRootMotionSource(Source);
+	
+	// 후속 피격마다 종료 시간이 갱신됨
+	GetWorld()->GetTimerManager().SetTimer(ChargePushEndTimerHandle, this, &ThisClass::StopChargePush, PushDuration, false);
+}
+
+// Spear walker의 연속 타격 처리 종료를 위해 작성함
+void UTerPlayerCombatComponent::StopChargePush()
+{
+	GetWorld()->GetTimerManager().ClearTimer(ChargePushEndTimerHandle);
+
+	if (ACharacter* Character = Cast<ACharacter>(GetOwner()))
+	{
+		if (UCharacterMovementComponent* Movement = Character->GetCharacterMovement())
+		{
+			Movement->RemoveRootMotionSource(TEXT("ChargePush"));
+		}
+	}
+
+	if (UAnimInstance* AnimInstance = ChargePushAnimInstance.Get())
+	{
+		AnimInstance->SetRootMotionMode(PreviousChargePushRootMotionMode);
+	}
+
+	ChargePushAnimInstance.Reset();
 }
 
 void UTerPlayerCombatComponent::ScheduleArmorRecovery()

@@ -171,12 +171,17 @@ protected:
 	
 	virtual FTerCombatReactionResult ResolveHitReaction(const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution) const;
 	virtual UAnimMontage* ResolveReactionMontage(const FTerCombatReactionResult& Result, const FVector& AttackDirection) const;
+	virtual bool PlayReactionAnimation(
+		const FTerCombatReactionResult& Result,
+		const FVector& AttackDirection,
+		const FTerCombatReactionMontages* OneShotMontages = nullptr);
 	
 	/** Shared reaction entry for specialized combat components. Keeps normal priority and cancellation rules. */
 	bool BeginReaction(
 		const FTerCombatReactionResult& Result,
 		const FVector& AttackDirection,
-		const FTerCombatReactionMontages* OneShotMontages = nullptr);
+		const FTerCombatReactionMontages* OneShotMontages = nullptr, 
+		bool bRestartSameReaction = false);
 
 	/** Shared by state-specific receivers, including Walker armed/unarmed maps in R4b. */
 	UAnimMontage* ResolveStageReactionMontage(
@@ -188,10 +193,6 @@ private:
 	void FinishGuardReaction();
 	void ClearGuardReaction();
 	void RefreshStateWindowTag(const FGameplayTag& StateTag);
-	bool PlayReactionAnimation(
-		const FTerCombatReactionResult& Result,
-		const FVector& AttackDirection,
-		const FTerCombatReactionMontages* OneShotMontages = nullptr);
 	void StopReactionAnimation();
 
 	void HandleReactionMontageEnded(UAnimMontage* Montage, bool bInterrupted, uint64 AnimationSerial);

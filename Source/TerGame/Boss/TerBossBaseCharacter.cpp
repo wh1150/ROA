@@ -12,6 +12,7 @@
 #include "Combat/Component/TerCombatComponent.h"
 #include "Combat/Component/TerMonsterDamageReceiverComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "Physics/TerPhysics.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
@@ -23,12 +24,14 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "TimerManager.h"
+#include "Sound/TerSoundCatalogComponent.h"
 
 ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
 		ACharacter::CharacterMovementComponentName))
 {
 	PrimaryActorTick.bCanEverTick = false;
+	TargetRankTag = TerCombatGameplayTags::Character_Type_Enemy_Boss;
 	AbilitySystemComponent = CreateDefaultSubobject<UTerAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	Attributes = CreateDefaultSubobject<UBossAttributeSet>(TEXT("Attributes"));
 	PatternSelector = CreateDefaultSubobject<UBossPatternSelectorComponent>(TEXT("PatternSelector"));
@@ -39,6 +42,7 @@ ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializ
 	DamageReceiverComponent = CreateDefaultSubobject<UTerMonsterDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
+	SoundCatalogComponent = CreateDefaultSubobject<UTerSoundCatalogComponent>(TEXT("SoundCatalogComponent"));
 	// 리액션 Montage가 없으면 Stagger Ability가 FinishStagger로 리액션을 끝낸다.
 	CombatComponent->SetFinishReactionWithoutMontage(false);
 	// 이동은 캡슐, 피격은 파생 AI에 배치한 단순 Hurtbox만 사용한다.
@@ -175,6 +179,10 @@ void ABossBaseCharacter::BeginPlay()
 		PatternSelector->RecentPatternPenalty = Values.RecentPatternPenalty;
 	}
 	AbilitySystemComponent->InitAbilityActorInfo(this, this);
+	if (TargetRankTag.IsValid())
+	{
+		AbilitySystemComponent->SetLooseGameplayTagCount(TargetRankTag, 1);
+	}
 	PoiseComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 	CombatComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 	DamageReceiverComponent->InitializeWithAbilitySystem(AbilitySystemComponent);

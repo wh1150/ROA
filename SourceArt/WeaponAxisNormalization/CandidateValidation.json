@@ -1,0 +1,41 @@
+[
+  {
+    "mesh": "SM_Void_Sword_Sword",
+    "lods_before": 4,
+    "lods_after": 4,
+    "uv_count_matches": true,
+    "uv0_max_delta": 0.00048798322677612305,
+    "materials_match": true,
+    "bounds": "<Struct 'Box' (0x000001C7E4E13C80) {min: {x: -2.463923, y: -17.286692, z: -4.888027}, max: {x: 2.463925, y: 95.223305, z: 6.146573}, is_valid: True}>",
+    "vertices_before": 2417,
+    "vertices_after": 2417,
+    "triangles_before": 4355,
+    "triangles_after": 4355
+  },
+  {
+    "mesh": "SM_Two_Colors_Epee_Sword",
+    "lods_before": 4,
+    "lods_after": 4,
+    "uv_count_matches": true,
+    "uv0_max_delta": 0.0004881620407104492,
+    "materials_match": true,
+    "bounds": "<Struct 'Box' (0x000001C7E4E1C500) {min: {x: -5.203759, y: -39.356140, z: -12.568418}, max: {x: 5.244631, y: 175.072433, z: 13.088978}, is_valid: True}>",
+    "vertices_before": 5317,
+    "vertices_after": 5317,
+    "triangles_before": 9941,
+    "triangles_after": 9941
+  },
+  {
+    "mesh": "SM_Two_Colors_Epee_Sheath",
+    "lods_before": 4,
+    "lods_after": 4,
+    "uv_count_matches": true,
+    "uv0_max_delta": 0.0009419918060302734,
+    "materials_match": true,
+    "bounds": "<Struct 'Box' (0x000001C7E4D560C0) {min: {x: -3.391277, y: 11.631498, z: -9.880319}, max: {x: 3.391302, y: 176.947113, z: 8.201628}, is_valid: True}>",
+    "vertices_before": 2408,
+    "vertices_after": 2408,
+    "triangles_before": 4520,
+    "triangles_after": 4520
+  }
+]

@@ -26,3 +26,11 @@ Texture A → Opacity의 실제 연결선을 확인했다.
 Texture A → Opacity는 유지했다. 편집기를 먼저 닫고 수정·저장 후 다시 열었다.
 Multiply의 실제 입력 두 개와 Final Color/Opacity 입력 노드를 확인했다.
 캡처: Saved/Screenshots/MCP_20261013_164836.png.
+
+## 2026-10-23 — 소켓 선택 표시 미표시 수정
+
+- 증상: ModuleSocketList 선택 시 SocketSelectionIndicatorImage가 리스트 왼쪽에 나타나지 않음.
+- 원인: 생성 시 ResetSocketSelection이 첫 Paint 전에 표시기를 Hidden으로 만들어 캐시 지오메트리가 0으로 남았고,
+  UpdateSelectionIndicator가 크기 0이면 계속 대기해 표시 단계에 도달하지 못했다.
+- 구현 완료: TerInventoryPlayerPresentation.cpp에서 투명 배치로 1프레임 측정 후 Designer 불투명도로 표시.
+- 검증: Live Coding 컴파일 성공. PIE 화면 확인은 사용자 확인 대기.

@@ -8,7 +8,9 @@
 #include "Common/TerEnemyNativeGameplayTags.h"
 #include "AI/Combat/TerAIAnimNotifyState_AttackTrace.h"
 #include "AnimNotifyState_MotionWarping.h"
+#include "RootMotionModifier.h"
 #include "Ability/TerGA_EnemyAttack.h"
+#include "Ability/TerGA_EnemyCharge.h"
 #include "Components/CapsuleComponent.h"
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "AbilitySystem/TerAbilitySystemComponent.h"
@@ -16,14 +18,18 @@
 #include "AI/Combat/TerAIAttackTraceComponent.h"
 #include "Combat/Component/TerMonsterDamageReceiverComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "AbilitySystem/TerAbilitySet.h"
 #include "Combat/TerEnemyCombatComponent.h"
 #include "Components/StateTreeAIComponent.h"
 #include "Data/TerEnemyStatusTableRow.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
+#include "Character/TerCharacter.h"
+#include "Combat/TerCombatGameplayTags.h"
 
 ATerWalkerCharacter::ATerWalkerCharacter()
 {
+	TargetRankTag = TerCombatGameplayTags::Character_Type_Enemy_Normal;
 	PrimaryActorTick.bCanEverTick = false;
 	
 	bUseControllerRotationYaw = false;
@@ -70,9 +76,6 @@ void ATerWalkerCharacter::BeginPlay()
 		const FTerEnemyStatusTableRow& Values = *Balance;
 		InitialHealth = Values.MaxHealth;
 		InitialPoise = Values.MaxPoise;
-		NeedChaseDistance = Values.NeedChaseDistance;
-		MaxChaseDistance = Values.MaxChaseDistance;
-		MaxAttackComboCount = Values.MaxAttackComboCount;
 	}
 	
 	bPlayerDead = false;
@@ -122,6 +125,7 @@ void ATerWalkerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	CombatComponent->UninitializeFromAbilitySystem();
 	PoiseComponent->UninitializeFromAbilitySystem();
 	AbilitySystemComponent->CancelAllAbilities();
+	EndDodgeInvulnerability(); // Dodge 무적 해제
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -133,8 +137,7 @@ bool ATerWalkerCharacter::TryGetLockOnLocation(FVector& OutLocation) const
 		OutLocation = GetMesh()->GetSocketLocation(LockOnSocketName);
 		return true;
 	}
-	OutLocation = GetCapsuleComponent()->GetComponentLocation() 
-		+ FVector::UpVector * GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * LockOnHeightRatio;
+	OutLocation = GetCapsuleComponent()->GetComponentLocation() + FVector::UpVector * GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * LockOnHeightRatio;
 	
 	return true;
 }
@@ -144,7 +147,14 @@ UTerTargetInfoViewModel* ATerWalkerCharacter::CreateTargetInfoViewModel(UObject*
 	return UTerTargetInfoViewModel::CreateFromActor(Outer, this, DisplayName, TargetInfoMeshes);
 }
 
-void ATerWalkerCharacter::OnSquadEngaged(ACharacter* Player)
+// Walker와 플레이어가 높이 차 있을 때 시야 처리를 위함.
+bool ATerWalkerCharacter::IsTargetWithinSightHeight(const ACharacter* Target) const
+{
+	if (!IsValid(Target)) return false;
+	return FMath::Abs(GetCharacterMovement()->GetActorFeetLocation().Z - Target->GetCharacterMovement()->GetActorFeetLocation().Z) < MaxPlayerDetectZOffset;
+}
+
+void ATerWalkerCharacter::OnSquadEngaged(ATerCharacter* Player)
 {
 	if (!IsValid(Player)) return;
 
@@ -158,6 +168,22 @@ bool ATerWalkerCharacter::TryCalculateAttackStartDistance(float& OutDistance)
 
 	USkeletalMeshComponent* CharacterMesh = GetMesh();
 	if (!IsValid(ReservedAttackMontage) || !IsValid(CharacterMesh)) return false;
+
+	// 창끝 기준점이 설정된 공격은 실제 접촉 위치를 공격 시작 거리로 사용한다.
+	for (const FAnimNotifyEvent& NotifyEvent : ReservedAttackMontage->Notifies)
+	{
+		const UAnimNotifyState_MotionWarping* WarpNotify = Cast<UAnimNotifyState_MotionWarping>(NotifyEvent.NotifyStateClass.Get());
+		const URootMotionModifier_Warp* Modifier = IsValid(WarpNotify) ? Cast<URootMotionModifier_Warp>(WarpNotify->RootMotionModifier.Get()) : nullptr;
+		if (!IsValid(Modifier) || Modifier->WarpTargetName != TEXT("AttackTarget") || Modifier->WarpPointAnimProvider != EWarpPointAnimProvider::Static) continue;
+
+		const FTransform StartRootTransform = UMotionWarpingUtilities::ExtractRootTransformFromAnimation(ReservedAttackMontage, 0.f);
+		const FTransform ContactTransform = Modifier->WarpPointAnimTransform.GetRelativeTransform(StartRootTransform);
+		const FTransform WorldContactTransform = CharacterMesh->ConvertLocalRootMotionToWorld(ContactTransform);
+		const float ForwardReach = FVector::DotProduct(WorldContactTransform.GetTranslation(), GetActorForwardVector());
+		const float TargetRadius = IsValid(TargetPlayer) ? TargetPlayer->GetCapsuleComponent()->GetScaledCapsuleRadius() : 0.f;
+		OutDistance = FMath::Max(0.f, ForwardReach + TargetRadius - AttackContactDepth);
+		return true;
+	}
 
 	// 타격 구간의 중간 시점 찾기
 	float MidTime = -1.f;
@@ -193,7 +219,10 @@ bool ATerWalkerCharacter::TryCalculateAttackStartDistance(float& OutDistance)
 
 bool ATerWalkerCharacter::SetAttackWarpTarget()
 {
+	if (!IsValid(ReservedAttackMontage) || !IsValid(TargetPlayer)) return false;
+
 	float WarpEndTime = -1.f;
+	const URootMotionModifier_Warp* AttackWarpModifier = nullptr;
 
 	for (const FAnimNotifyEvent& NotifyEvent : ReservedAttackMontage->Notifies)
 	{
@@ -204,10 +233,20 @@ bool ATerWalkerCharacter::SetAttackWarpTarget()
 		if (!IsValid(Modifier) || Modifier->WarpTargetName != TEXT("AttackTarget")) continue;
 
 		WarpEndTime = NotifyEvent.GetEndTriggerTime();
+		AttackWarpModifier = Modifier;
 		break;
 	}
 
 	if (WarpEndTime <= 0.f) return false;
+
+	if (AttackWarpModifier->WarpPointAnimProvider == EWarpPointAnimProvider::Static)
+	{
+		const FVector AttackDirection = (TargetPlayer->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+		const float TargetRadius = TargetPlayer->GetCapsuleComponent()->GetScaledCapsuleRadius();
+		const FVector ContactTarget = TargetPlayer->GetActorLocation() - AttackDirection * FMath::Max(0.f, TargetRadius - AttackContactDepth);
+		MotionWarpingComponent->AddOrUpdateWarpTargetFromLocationAndRotation(TEXT("AttackTarget"), ContactTarget, AttackDirection.Rotation());
+		return true;
+	}
 
 	WarpEndTime = FMath::Min(WarpEndTime, ReservedAttackMontage->GetPlayLength());
 
@@ -297,29 +336,46 @@ bool ATerWalkerCharacter::StartTurn(const float TargetYaw)
 	FOnMontageEnded EndDelegate;
 	EndDelegate.BindUObject(this, &ThisClass::OnTurnMontageEnded);
 	AnimInstance->Montage_SetEndDelegate(EndDelegate, TurnMontage);
-	
+
 	return true;
 }
 
 bool ATerWalkerCharacter::StartDodge()
 {
-	if (!IsValid(TargetPlayer)) return false;
-	if (!IsValid(MotionWarpingComponent)) return false;
+	if (DodgeInvulnerabilityHandle.IsValid() || !CombatComponent || CombatComponent->IsDead()
+	|| !IsValid(TargetPlayer) || !IsValid(MotionWarpingComponent)) return false;
+	
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	if (!IsValid(AnimInstance) || !IsValid(MontageData) || !IsValid(MontageData->DodgeMontage)) return false;
 	
+	// 피격 반응 중 회피하는 경우 취소처리
+	if (CombatComponent->IsReacting()) CombatComponent->FinishReaction();
+	CombatComponent->EndKnockback();
+	AIController->CancelCombatMovement();
+	
+	// 회피 워핑이 시작되기 전에 남아 있는 넉백과 루트모션 무시 상태를 정리한다.
+	CombatComponent->EndKnockback();
 	AIController->CancelCombatMovement();
 	
 	GetCharacterMovement()->bUseControllerDesiredRotation = false;
 	
-	const FVector ReverseToPlayer = GetActorLocation() - TargetPlayer->GetActorLocation();
-	const FVector ReverseToPlayerDirection = ReverseToPlayer.GetSafeNormal();
-	const double TargetYaw = ReverseToPlayer.Rotation().Yaw;
-	const FRotator TargetRotation(0.0, TargetYaw, 0.0);
+	// 이동 목적지: 플레이어 -> Walker 방향에서 좌우 랜덤 회전
+	const FVector AwayFromPlayerDirection = (GetActorLocation() - TargetPlayer->GetActorLocation()).GetSafeNormal2D();
+	const FVector DodgeDirection = AwayFromPlayerDirection.RotateAngleAxis(FMath::FRandRange(-90.f, 90.f), FVector::UpVector);
+	const FVector DodgeTargetLocation = GetActorLocation() + DodgeDirection * DodgeDistance;
 
-	MotionWarpingComponent->AddOrUpdateWarpTargetFromLocationAndRotation(TEXT("DodgeTarget"), GetActorLocation() + ReverseToPlayerDirection * DodgeDistance, TargetRotation);
+	// 바라보는 방향: 회피 목적지에서 플레이어를 향하는 방향
+	const FVector ToPlayer = TargetPlayer->GetActorLocation() - DodgeTargetLocation;
+	const FRotator TargetRotation(0.0, ToPlayer.Rotation().Yaw, 0.0);
 
-	if (AnimInstance->Montage_Play(MontageData->DodgeMontage) <= 0.f) return false;
+	MotionWarpingComponent->AddOrUpdateWarpTargetFromLocationAndRotation(TEXT("DodgeTarget"), DodgeTargetLocation, TargetRotation);
+	DodgeInvulnerabilityHandle = CombatComponent->AddStateWindow(TerCombatGameplayTags::State_DodgeInvulnerable); // 무적 설정
+	if (!DodgeInvulnerabilityHandle.IsValid()) return false;
+	if (AnimInstance->Montage_Play(MontageData->DodgeMontage) <= 0.f)
+	{
+		EndDodgeInvulnerability();
+		return false;
+	}
 	
 	FOnMontageEnded EndDelegate;
 	EndDelegate.BindUObject(this, &ThisClass::OnDodgeMontageEnded);
@@ -350,12 +406,36 @@ bool ATerWalkerCharacter::StartSheathe()
 	return true;
 }
 
+bool ATerWalkerCharacter::StartCharge()
+{
+	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!IsValid(AnimInstance) || !IsValid(MontageData) || !IsValid(MontageData->ChargeMontage)) return false;
+	ReservedAttackMontage = MontageData->ChargeMontage;
+	
+	return AbilitySystemComponent->TryActivateAbilityByClass(UTerGA_EnemyCharge::StaticClass(), false);
+}
+
 bool ATerWalkerCharacter::IsStrongAttackActive() const
 {
 	const UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
 	if (!IsValid(MontageData) || !IsValid(ReservedAttackMontage) || !IsValid(AnimInstance)) return false;
 
 	return MontageData->StrongAttackMontageArr.Contains(ReservedAttackMontage) && AnimInstance->Montage_IsPlaying(ReservedAttackMontage);
+}
+
+bool ATerWalkerCharacter::UpdateTurnToYaw(float DeltaTime)
+{
+	const float YawError = FMath::Abs(FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, HomeRotation.Yaw));
+	const bool bRotationFinished = YawError <= 1.f;
+	if (!bRotationFinished)
+	{
+		const FRotator CurrentRotation = GetActorRotation();
+		const FRotator TargetRotation = FMath::RInterpConstantTo(CurrentRotation, HomeRotation, DeltaTime, 90.f);
+		const FRotator NewRotation(0.f, TargetRotation.Yaw, 0.f);
+		SetActorRotation(NewRotation);
+	}
+
+	return bRotationFinished;
 }
 
 void ATerWalkerCharacter::DropWeapon()
@@ -369,19 +449,19 @@ void ATerWalkerCharacter::DropWeapon()
 	
 	// 사망 시 무기를 놓아 떨어뜨리게 함
 	TInlineComponentArray<UStaticMeshComponent*> StaticMeshes(this);
-	for (UStaticMeshComponent* SwordMesh : StaticMeshes)
+	for (UStaticMeshComponent* WeaponMesh : StaticMeshes)
 	{
-		if (SwordMesh->GetFName() != FName(TEXT("SM_Sword"))) continue;
+		if (!WeaponMesh->IsAttachedTo(GetMesh())) continue;
 
-		SwordMesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
-		SwordMesh->SetCollisionObjectType(ECC_PhysicsBody);
-		SwordMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
-		SwordMesh->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
-		SwordMesh->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
-		SwordMesh->SetCollisionResponseToChannel(TerObjectType::Obstacle, ECR_Block);
-		SwordMesh->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
-		SwordMesh->SetSimulatePhysics(true);
-		SwordMesh->WakeAllRigidBodies();
+		WeaponMesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+		WeaponMesh->SetCollisionObjectType(ECC_PhysicsBody);
+		WeaponMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+		WeaponMesh->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+		WeaponMesh->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
+		WeaponMesh->SetCollisionResponseToChannel(TerObjectType::Obstacle, ECR_Block);
+		WeaponMesh->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
+		WeaponMesh->SetSimulatePhysics(true);
+		WeaponMesh->WakeAllRigidBodies();
 	}
 }
 
@@ -476,13 +556,17 @@ void ATerWalkerCharacter::HandleAttackComboLink()
 
 void ATerWalkerCharacter::HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection)
 {
+	EndDodgeInvulnerability(); // Dodge 무적 해제
+	
 	const ETerCombatReaction Reaction = Result.Reaction;
 	AIController->CancelCombatMovement();
 	if (Reaction == ETerCombatReaction::Death)
 	{
-		AIController->StateTreeAIComponent->StopLogic(TEXT("Death"));
+		AIController->HandleWalkerDeath();
 		return;
 	}
+
+	AIController->CancelCombatMovement();
 	AIController->SendAIEvent(TerEnemyNativeGameplayTags::Enemy_HitReactStarted);
 }
 
@@ -494,6 +578,10 @@ void ATerWalkerCharacter::HandleCombatReactionFinished(FTerCombatReactionResult 
 void ATerWalkerCharacter::InitAbilitySystemComponent()
 {
 	AbilitySystemComponent->InitAbilityActorInfo(this, this);
+	if (TargetRankTag.IsValid())
+	{
+		AbilitySystemComponent->SetLooseGameplayTagCount(TargetRankTag, 1);
+	}
 	PoiseComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 	CombatComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 	DamageReceiverComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
@@ -504,16 +592,27 @@ void ATerWalkerCharacter::InitAbilitySystemComponent()
 	AbilitySystemComponent->SetNumericAttributeBase(UTerEnemyAttributeSet::GetPoiseAttribute(), AttributeSet->GetMaxPoise());
 	
 	// UTerGA_EnemyAttack 에 구글시트에서 가져온 공격력 값 세팅
-	const FGameplayAbilitySpecHandle AttackHandle = AbilitySystemComponent->
+	FGameplayAbilitySpecHandle AttackHandle = AbilitySystemComponent->
 		GiveAbility(FGameplayAbilitySpec(UTerGA_EnemyAttack::StaticClass(), 1, INDEX_NONE, this));
 	FGameplayAbilitySpec* AttackSpec = AbilitySystemComponent->FindAbilitySpecFromHandle(AttackHandle);
-	UTerGA_EnemyAttack* GA = AttackSpec ? Cast<UTerGA_EnemyAttack>(AttackSpec->GetPrimaryInstance()) : nullptr;
-	if (GA && !BalanceRow.IsNull())
+	UTerGA_EnemyAttack* EnemyAttackGA = AttackSpec ? Cast<UTerGA_EnemyAttack>(AttackSpec->GetPrimaryInstance()) : nullptr;
+	if (EnemyAttackGA && !BalanceRow.IsNull())
 	{
 		if (const FTerEnemyStatusTableRow* Values = BalanceRow.GetRow<FTerEnemyStatusTableRow>(TEXT("EnemyStatus")))
 		{
-			GA->SetAttackDamage(Values->WeakDamage, Values->WeakPoiseDamage, Values->StrongDamage, Values->StrongPoiseDamage,
-				Values->WeakReactionStage, Values->StrongReactionStage);
+			EnemyAttackGA->SetAttackDamage(Values->WeakDamage, Values->WeakPoiseDamage, Values->StrongDamage, Values->StrongPoiseDamage);
+		}
+	}
+	
+	// UTerGA_EnemyCharge 에 공격력 세팅
+	AttackHandle = AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(UTerGA_EnemyCharge::StaticClass(), 1, INDEX_NONE, this));
+	AttackSpec = AbilitySystemComponent->FindAbilitySpecFromHandle(AttackHandle);
+	UTerGA_EnemyCharge* EnemyChargeGA = AttackSpec ? Cast<UTerGA_EnemyCharge>(AttackSpec->GetPrimaryInstance()) : nullptr;
+	if (EnemyChargeGA && !BalanceRow.IsNull())
+	{
+		if (const FTerEnemyStatusTableRow* Values = BalanceRow.GetRow<FTerEnemyStatusTableRow>(TEXT("EnemyStatus")))
+		{
+			EnemyChargeGA->SetAttackDamage(Values->StrongDamage, Values->StrongPoiseDamage);
 		}
 	}
 }
@@ -537,14 +636,19 @@ void ATerWalkerCharacter::OnDrawMontageEnded(UAnimMontage* Montage, bool bInterr
 
 void ATerWalkerCharacter::OnTurnMontageEnded(UAnimMontage* Montage, bool bInterrupted)
 {
-	if (!bInterrupted) bTurnMontageEnded = true;
+	bTurnMontageEnded = true;
+	bTurnMontageInterrupted = bInterrupted;
 }
 
 void ATerWalkerCharacter::OnDodgeMontageEnded(UAnimMontage* Montage, bool bInterrupted)
 {
 	if (Montage != MontageData->DodgeMontage.Get()) return;
 	
+	EndDodgeInvulnerability(); // Dodge 종료 시 무적 해제
+	
+	if (CombatComponent && (CombatComponent->IsReacting() || CombatComponent->IsDead())) return;
 	if (!IsValid(AIController)) return;
+	
 	const FGameplayTag EventTag = bInterrupted ? TerEnemyNativeGameplayTags::Enemy_DodgeFailed : TerEnemyNativeGameplayTags::Enemy_DodgeFinished;
 	AIController->SendAIEvent(EventTag);
 }
@@ -565,4 +669,15 @@ void ATerWalkerCharacter::OnSheatheMontageEnded(UAnimMontage* Montage, bool bInt
 	
 	const FGameplayTag EventTag = bInterrupted ? TerEnemyNativeGameplayTags::Enemy_SheatheFailed : TerEnemyNativeGameplayTags::Enemy_SheatheFinished;
 	AIController->SendAIEvent(EventTag);
+}
+
+// Dodge 무적 해제
+void ATerWalkerCharacter::EndDodgeInvulnerability()
+{
+	if (CombatComponent && DodgeInvulnerabilityHandle.IsValid())
+	{
+		CombatComponent->RemoveStateWindow(DodgeInvulnerabilityHandle);
+	}
+
+	DodgeInvulnerabilityHandle.Invalidate();
 }

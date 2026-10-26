@@ -10,6 +10,7 @@
 #include "Combat/TerCombatGameplayTags.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
 #include "Physics/TerPhysics.h"
 #include "Player/Component/TerLockOnComponent.h"
 #include "Player/Component/TerLookAtComponent.h"
@@ -18,10 +19,16 @@
 #include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
+#include "Player/Component/TerEquipmentActorComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
+#include "VFX/TerPlayerShieldVFXComponent.h"
+#include "AI/Perception/TerSightHeightPolicy.h"
+#include "AISystem.h"
+#include "CollisionQueryParams.h"
+#include "Engine/World.h"
 
 float TerCharacterFacing::GetVisibleFacingYaw(const ACharacter* Character)
 {
@@ -48,6 +55,7 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 {
 	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Player"));
 	WeaponPresentationComponent = CreateDefaultSubobject<UTerWeaponPresentationComponent>(TEXT("PresentationComponent"));
+	EquipmentActorComponent = CreateDefaultSubobject<UTerEquipmentActorComponent>(TEXT("EquipmentActorComponent"));
 	ComboComponent = CreateDefaultSubobject<UTerChargeComboComponent>(TEXT("ComboComponent"));
 
 	AttackTraceComponent = CreateDefaultSubobject<UTerAttackTraceComponent>(TEXT("AttackTraceComponent"));
@@ -60,6 +68,7 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerPlayerCombatComponent>(TEXT("CombatComponent"));
 	InteractionComponent = CreateDefaultSubobject<UTerInteractionComponent>(TEXT("InteractionComponent"));
+	ShieldVFXComponent = CreateDefaultSubobject<UTerPlayerShieldVFXComponent>(TEXT("ShieldVFXComponent"));
 
 	// The camera computes its own world transform each frame; the attachment only keeps it with the pawn.
 	CameraComponent = CreateDefaultSubobject<UTerCameraComponent>(TEXT("TerCameraComponent"));
@@ -255,10 +264,48 @@ void ATerCharacter::OnRep_PlayerState()
 	InitializeAbilitySystem();
 }
 
+UAISense_Sight::EVisibilityResult ATerCharacter::CanBeSeenFrom(const FCanBeSeenFromContext& Context, FVector& OutSeenLocation, int32& OutNumberOfLoSChecksPerformed, int32& OutNumberOfAsyncLosCheckRequested, float& OutSightStrength, int32* UserData, const FOnPendingVisibilityQueryProcessedDelegate* Delegate)
+{
+	OutNumberOfLoSChecksPerformed = 0;
+	OutNumberOfAsyncLosCheckRequested = 0;
+	OutSightStrength = 0.f;
+	OutSeenLocation = GetActorLocation();
+
+	// IsTargetWithinSightHeight 는 Walker에서 오버라이드함. 높이 차 있으면 NotVisible 처리.
+	const ITerSightHeightPolicy* HeightPolicy = Cast<ITerSightHeightPolicy>(Context.IgnoreActor);
+	if (HeightPolicy && !HeightPolicy->IsTargetWithinSightHeight(this))
+	{
+		return UAISense_Sight::EVisibilityResult::NotVisible;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World) return UAISense_Sight::EVisibilityResult::NotVisible;
+
+	// 벽 너머 보지 않도록 처리.
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerSightVisibility), true, Context.IgnoreActor);
+	FHitResult HitResult;
+	const bool bBlockingHit = World->LineTraceSingleByChannel(HitResult, Context.ObserverLocation, OutSeenLocation, GET_AI_CONFIG_VAR(DefaultSightCollisionChannel), QueryParams);
+	++OutNumberOfLoSChecksPerformed;
+
+	const AActor* HitActor = HitResult.GetActor();
+	if (bBlockingHit && (!HitActor || !HitActor->IsOwnedBy(this)))
+	{
+		return UAISense_Sight::EVisibilityResult::NotVisible;
+	}
+
+	OutSightStrength = 1.f;
+	return UAISense_Sight::EVisibilityResult::Visible;
+}
+
 void ATerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 	GetMesh()->SetCollisionResponseToChannel(TerObjectType::Enemy, ECR_Ignore);
+}
+
+void ATerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	Super::EndPlay(EndPlayReason);
 }
 
 void ATerCharacter::InitializeAbilitySystem()
@@ -275,18 +322,21 @@ void ATerCharacter::InitializeAbilitySystem()
 		PoiseComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 		CombatComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 		DamageReceiverComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
+		ShieldVFXComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 		TerPlayerState->GrantAbilitySets();
 	}
 
 	if (UTerEquipmentManagerComponent* EquipmentManager = TerPlayerState->GetEquipmentManagerComponent())
 	{
-		EquipmentManager->RefreshEquipmentPresentation();
+		EquipmentManager->InitializeEquipmentForAvatar(this);
 	}
 }
 
 void ATerCharacter::UninitializeAbilitySystem()
 {
+	EquipmentActorComponent->Uninitialize();
 	UTerPlayerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent();
+	ShieldVFXComponent->UninitializeFromAbilitySystem();
 	DamageReceiverComponent->UninitializeFromAbilitySystem();
 	CombatComponent->UninitializeFromAbilitySystem();
 	PoiseComponent->UninitializeFromAbilitySystem();

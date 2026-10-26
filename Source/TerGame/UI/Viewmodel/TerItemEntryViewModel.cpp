@@ -54,7 +54,9 @@ void UTerItemEntryViewModel::Refresh()
     TArray<FText> Lines;
     for (const FTerItemInfoRow& Row : InfoRows)
     {
-        Lines.Add(FText::Format(NSLOCTEXT("TerItemViewModel", "InfoLine", "{0}: {1}"), Row.Label, Row.Value));
+        Lines.Add(!Row.bUseDescription
+            ? FText::Format(NSLOCTEXT("TerItemViewModel", "InfoLine", "{0}: {1}"), Row.Label, Row.Value)
+            : Row.Description);
     }
     UE_MVVM_SET_PROPERTY_VALUE(InfoText, FText::Join(FText::FromString(TEXT("\n")), Lines));
     UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetActions);

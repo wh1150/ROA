@@ -5,6 +5,13 @@
 #include "Items/TerItemRowData.h"
 #include "Items/TerItemFragment.h"
 #include "Items/Fragment/TerItemFragment_Usable.h"
+#include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
+#include "AbilitySystem/TerGameplayAbility_EquipmentPassive.h"
+#if WITH_EDITORONLY_DATA
+#include "Items/Fragment/TerItemFragment_BurstSlotUpgradeModule.h"
+#include "Player/Combat/SwordWave/TerSwordWaveModuleData.h"
+#endif
+#include "System/TerAssetManager.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -13,6 +20,35 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerItemDefinition)
 
 #define LOCTEXT_NAMESPACE "TerItemDefinition"
+
+#if WITH_EDITORONLY_DATA
+void UTerItemDefinition::UpdateAssetBundleData()
+{
+	Super::UpdateAssetBundleData();
+	if (const auto* Fragment = FindFragment<UTerItemFragment_BurstSlotUpgradeModule>())
+	{
+		if (const auto* Module = Cast<UTerSwordWaveModuleData>(Fragment->Module.Get()))
+		{
+			TArray<FSoftObjectPath> Paths;
+			Module->GetPreloadAssets(Paths);
+			AssetBundleData.AddBundleAssetsTruncated(FTerBundles::Equipped, Paths);
+		}
+	}
+	if (const auto* Equipment = FindFragment<UTerItemFragment_EquipmentEffects>())
+	{
+		for (const auto& Ability : Equipment->PassiveAbilities)
+		{
+			// Editor bundle authoring only; gameplay never loads a class synchronously.
+			if (UClass* Class = Ability.LoadSynchronous())
+			{
+				TArray<FSoftObjectPath> Paths;
+				Class->GetDefaultObject<UTerGameplayAbility_EquipmentPassive>()->GetPreloadAssets(Paths);
+				AssetBundleData.AddBundleAssetsTruncated(FTerBundles::Equipped, Paths);
+			}
+		}
+	}
+}
+#endif
 
 const FTerItemCommonRow* UTerItemDefinition::GetCommonData() const
 {

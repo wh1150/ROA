@@ -47,6 +47,8 @@ void ATerPlayerState::PostInitializeComponents()
 	AbilitySystemComponent->InitAbilityActorInfo(this, GetPawn());
 	if (HasAuthority() && AttributeDefaults)
 	{
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetMaxPowerAttribute(),
+			FMath::Max(0.0f, AttributeDefaults->MaxPower));
 		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetMaxHealthAttribute(),
 			FMath::Max(1.0f, AttributeDefaults->MaxHealth));
 		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetMaxPoiseAttribute(),
@@ -55,8 +57,22 @@ void ATerPlayerState::PostInitializeComponents()
 			FMath::Max(0.0f, AttributeDefaults->MaxRegenerativeArmor));
 		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetAttackPowerAttribute(),
 			FMath::Max(0.0f, AttributeDefaults->AttackPower));
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetAttackSpeedMultiplierAttribute(),
+			AttributeDefaults->AttackSpeedMultiplier);
 		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetImpactPowerAttribute(),
 			FMath::Max(0.0f, AttributeDefaults->ImpactPower));
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetDashMaxChargesBonusAttribute(),
+			AttributeDefaults->DashMaxChargesBonus);
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetDashDistanceMultiplierAttribute(),
+			AttributeDefaults->DashDistanceMultiplier);
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetPerfectGuardDurationBonusAttribute(),
+			AttributeDefaults->PerfectGuardDurationBonus);
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetNormalTargetDamageBonusAttribute(),
+			AttributeDefaults->NormalTargetDamageBonus);
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetEliteTargetDamageBonusAttribute(),
+			AttributeDefaults->EliteTargetDamageBonus);
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetBossTargetDamageBonusAttribute(),
+			AttributeDefaults->BossTargetDamageBonus);
 
 		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetHealthAttribute(), PlayerAttributes->GetMaxHealth());
 		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetPoiseAttribute(), PlayerAttributes->GetMaxPoise());

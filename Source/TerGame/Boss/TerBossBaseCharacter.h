@@ -14,6 +14,7 @@
 
 class UTerAbilitySystemComponent;
 class UTerAbilitySet;
+class UTerSoundCatalogComponent;
 class UBossAttributeSet;
 class UBossPatternSelectorComponent;
 class UBossPatternData;
@@ -35,6 +36,9 @@ class TERGAME_API ABossBaseCharacter : public ACharacter, public IAbilitySystemI
 
 public:
 	ABossBaseCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss", meta=(Categories="Ter.Character.Type.Enemy"))
+	FGameplayTag TargetRankTag;
+
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 	virtual bool TryGetLockOnLocation(FVector& OutLocation) const override;
@@ -44,6 +48,10 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnCombatStateChanged(bool bInCombat) {}
+
+	/** Boss-owned tag catalog; its sounds load with this boss class. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|Sound")
+	TObjectPtr<UTerSoundCatalogComponent> SoundCatalogComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss")
 	TObjectPtr<UTerAbilitySystemComponent> AbilitySystemComponent;

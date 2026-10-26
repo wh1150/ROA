@@ -6,12 +6,20 @@
 #include "Camera/TerCameraTags.h"
 #include "Combat/Component/TerCombatComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
+#include "Combat/Data/TerHitEffectProfile.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/GAS/TerGE_Damage.h"
 #include "Combat/GAS/TerGE_PoiseDamage.h"
+#include "Components/PrimitiveComponent.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameFramework/Pawn.h"
+#include "NiagaraFunctionLibrary.h"
+#include "AbilitySystemBlueprintLibrary.h"
+#include "Abilities/GameplayAbilityTargetTypes.h"
+#include "Player/Event/TerPlayerEventLibrary.h"
+#include "Player/Event/TerPlayerBurstEvents.h"
+#include "Player/Event/TerPlayerEventTags.h"
 
 UTerDamageReceiverComponent::UTerDamageReceiverComponent()
 {
@@ -168,12 +176,99 @@ void UTerDamageReceiverComponent::ApplyHealthDamage(
 void UTerDamageReceiverComponent::NotifyCombatResolved(
 	const FTerGameplayEffectContext& EffectContext,
 	const FTerCombatHitData& CombatHitData,
-	const FTerDamageResolution& Resolution) const
+	const FTerDamageResolution& Resolution,
+	const bool bSendPlayerGameplayEvents) const
 {
+	// Snapshot the resolved hit before reactions/delegates can change equipment, tags or actors.
+	UAbilitySystemComponent* SourceASC = EffectContext.GetOriginalInstigatorAbilitySystemComponent();
+	UAbilitySystemComponent* TargetASC = GetInitializedAbilitySystem();
+	FGameplayEventData Event;
+	Event.Instigator = SourceASC && SourceASC->GetAvatarActor() ? SourceASC->GetAvatarActor() : EffectContext.GetOriginalInstigator();
+	Event.Target = GetOwner();
+	Event.ContextHandle = FGameplayEffectContextHandle(EffectContext.Duplicate());
+	if (const FHitResult* Hit = EffectContext.GetHitResult()) Event.TargetData.Add(new FGameplayAbilityTargetData_SingleTargetHit(*Hit));
+	if (SourceASC) SourceASC->GetOwnedGameplayTags(Event.InstigatorTags);
+	if (TargetASC) TargetASC->GetOwnedGameplayTags(Event.TargetTags);
+	const FGameplayTag AttackTag = CombatHitData.AttackTag.IsValid()
+		? CombatHitData.AttackTag : FGameplayTag::RequestGameplayTag(CombatHitData.GetHitId(), false);
+	if (AttackTag.IsValid()) Event.InstigatorTags.AddTag(AttackTag);
+	Event.InstigatorTags.AddTag(CombatHitData.AttackType == ETerAttackType::Burst ? TerPlayerEventTags::AttackType_Burst.GetTag() :
+		CombatHitData.AttackType == ETerAttackType::Strong ? TerPlayerEventTags::AttackType_Strong.GetTag() : TerPlayerEventTags::AttackType_Weak.GetTag());
+	Event.EventMagnitude = Resolution.HealthDamage;
+	Event.OptionalObject = EffectContext.GetSourceObject();
+	const int32 BurstNumber = CombatHitData.AttackType == ETerAttackType::Burst ? TerPlayerBurstEvents::GetNumber(AttackTag) : 0;
+	FGameplayEventData BurstEvent;
+	if (bSendPlayerGameplayEvents && BurstNumber > 0 && Resolution.DefenseResult != ETerDamageDefenseResult::Dodged)
+	{
+		BurstEvent = Event;
+		BurstEvent.EventMagnitude = BurstNumber;
+		auto* Details = new FTerPlayerBurstEventData();
+		Details->HealthDamage = Resolution.HealthDamage;
+		BurstEvent.TargetData.Add(Details);
+	}
+
+	if (HitEffectProfile && Resolution.DefenseResult != ETerDamageDefenseResult::Dodged)
+	{
+		const FHitResult* HitResult = EffectContext.GetHitResult();
+		UNiagaraSystem* Effect = HitEffectProfile->GetEffect(CombatHitData.AttackType);
+		if (HitResult && Effect)
+		{
+			const FVector ImpactNormal = HitResult->ImpactNormal.GetSafeNormal(UE_SMALL_NUMBER,
+				-CombatHitData.GetAttackDirection().GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector));
+			const FVector EffectLocation = HitResult->ImpactPoint + ImpactNormal * 2.0f;
+			if (UPrimitiveComponent* HitComponent = HitResult->GetComponent())
+			{
+				// Local-space surface marks follow the hit part; world-space sparks stay free.
+				UNiagaraFunctionLibrary::SpawnSystemAttached(Effect, HitComponent, HitResult->BoneName,
+					EffectLocation, ImpactNormal.Rotation(), EAttachLocation::KeepWorldPosition, true);
+			}
+			else
+			{
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect,
+					EffectLocation, ImpactNormal.Rotation());
+			}
+		}
+	}
 	OnCombatResolved.Broadcast(EffectContext, CombatHitData, Resolution);
 	if (UTerCombatComponent* Combat = CombatComponent.Get())
 	{
 		Combat->HandleDamageResolved(EffectContext, CombatHitData, Resolution);
+	}
+	if (bSendPlayerGameplayEvents)
+	{
+		if (Resolution.DefenseResult != ETerDamageDefenseResult::Dodged)
+		{
+			AActor* SourceOwner = SourceASC ? SourceASC->GetOwnerActor() : nullptr;
+			UTerPlayerEventLibrary::SendPlayerGameplayEvent(SourceOwner, TerPlayerEventTags::Attack_Hit, Event);
+			if (Resolution.bKilled && Resolution.HealthDamage > 0.0f)
+				UTerPlayerEventLibrary::SendPlayerGameplayEvent(SourceOwner, TerPlayerEventTags::Kill, Event);
+			if (BurstNumber > 0)
+			{
+				UTerPlayerEventLibrary::SendPlayerGameplayEvent(SourceOwner,
+					TerPlayerBurstEvents::GetNumberedTag(TerPlayerEventTags::Burst_Hit, BurstNumber), BurstEvent);
+				if (Resolution.bKilled && Resolution.HealthDamage > 0.0f)
+					UTerPlayerEventLibrary::SendPlayerGameplayEvent(SourceOwner,
+						TerPlayerBurstEvents::GetNumberedTag(TerPlayerEventTags::Burst_Kill, BurstNumber), BurstEvent);
+			}
+		}
+		AActor* TargetOwner = TargetASC ? TargetASC->GetOwnerActor() : nullptr;
+		if (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f)
+			UTerPlayerEventLibrary::SendPlayerGameplayEvent(TargetOwner, TerPlayerEventTags::Damaged, Event);
+		if (Resolution.bPoiseBroken)
+		{
+			FGameplayEventData PoiseEvent = Event;
+			PoiseEvent.EventMagnitude = Resolution.PoiseDamage;
+			UTerPlayerEventLibrary::SendPlayerGameplayEvent(TargetOwner, TerPlayerEventTags::PoiseBroken, PoiseEvent);
+		}
+		if (Resolution.DefenseResult == ETerDamageDefenseResult::Guarded || Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard)
+		{
+			FGameplayEventData GuardEvent = Event;
+			GuardEvent.Instigator = Event.Target;
+			GuardEvent.Target = Event.Instigator;
+			Swap(GuardEvent.InstigatorTags, GuardEvent.TargetTags);
+			UTerPlayerEventLibrary::SendPlayerGameplayEvent(TargetOwner,
+				Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard ? TerPlayerEventTags::Guard_Perfect.GetTag() : TerPlayerEventTags::Guard_Blocked.GetTag(), GuardEvent);
+		}
 	}
 	if (Resolution.HealthDamage > 0.0f)
 	{

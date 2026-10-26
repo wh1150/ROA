@@ -1,0 +1,126 @@
+[
+  {
+    "asset": "SM_Sword",
+    "verified_lods": [
+      {
+        "object": "SM_Sword.001",
+        "ue_y_range_cm": [
+          -19.912980496883392,
+          187.33662366867065
+        ],
+        "vertices": 2877
+      }
+    ]
+  },
+  {
+    "asset": "SM_Void_Sword_Sword",
+    "verified_lods": [
+      {
+        "object": "SM_Void_Sword_Sword_LOD0.001",
+        "ue_y_range_cm": [
+          -17.286691069602966,
+          95.22330164909363
+        ],
+        "vertices": 2417
+      },
+      {
+        "object": "SM_Void_Sword_Sword_LOD1.001",
+        "ue_y_range_cm": [
+          -17.261846363544464,
+          95.22330164909363
+        ],
+        "vertices": 1261
+      },
+      {
+        "object": "SM_Void_Sword_Sword_LOD2.001",
+        "ue_y_range_cm": [
+          -17.360572516918182,
+          95.22330164909363
+        ],
+        "vertices": 673
+      },
+      {
+        "object": "SM_Void_Sword_Sword_LOD3.001",
+        "ue_y_range_cm": [
+          -17.383329570293427,
+          95.22330164909363
+        ],
+        "vertices": 369
+      }
+    ]
+  },
+  {
+    "asset": "SM_Two_Colors_Epee_Sword",
+    "verified_lods": [
+      {
+        "object": "SM_Two_Colors_Epee_Sword_LOD0.001",
+        "ue_y_range_cm": [
+          -39.35613930225372,
+          175.07243156433105
+        ],
+        "vertices": 5317
+      },
+      {
+        "object": "SM_Two_Colors_Epee_Sword_LOD1.001",
+        "ue_y_range_cm": [
+          -39.35613930225372,
+          175.08171796798706
+        ],
+        "vertices": 2741
+      },
+      {
+        "object": "SM_Two_Colors_Epee_Sword_LOD2.001",
+        "ue_y_range_cm": [
+          -39.48145508766174,
+          175.08171796798706
+        ],
+        "vertices": 1452
+      },
+      {
+        "object": "SM_Two_Colors_Epee_Sword_LOD3.001",
+        "ue_y_range_cm": [
+          -39.54997658729553,
+          175.5512833595276
+        ],
+        "vertices": 762
+      }
+    ]
+  },
+  {
+    "asset": "SM_Two_Colors_Epee_Sheath",
+    "verified_lods": [
+      {
+        "object": "SM_Two_Colors_Epee_Sheath_LOD0.001",
+        "ue_y_range_cm": [
+          11.631497740745544,
+          176.94710493087769
+        ],
+        "vertices": 2408
+      },
+      {
+        "object": "SM_Two_Colors_Epee_Sheath_LOD1.001",
+        "ue_y_range_cm": [
+          11.602579802274704,
+          177.05799341201782
+        ],
+        "vertices": 1212
+      },
+      {
+        "object": "SM_Two_Colors_Epee_Sheath_LOD2.001",
+        "ue_y_range_cm": [
+          11.570040136575699,
+          176.87945365905762
+        ],
+        "vertices": 608
+      },
+      {
+        "object": "SM_Two_Colors_Epee_Sheath_LOD3.001",
+        "ue_y_range_cm": [
+          11.570040136575699,
+          176.87945365905762
+        ],
+        "vertices": 308
+      }
+    ]
+  }
+]

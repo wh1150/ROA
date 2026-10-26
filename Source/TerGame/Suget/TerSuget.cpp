@@ -650,6 +650,7 @@ void ATerSuget::UpdateIdlePlayRequest()
 		IdlePlayAction == ETerSugetIdlePlay::BodyBump &&
 		Combat && Combat->IsHarmlessStaggerActive();
 	const bool bCanPlay = LeaderController && LeaderController->IsLocalController() && IsValid(Leader) &&
+		!LeaderController->IsInventoryOpen() &&
 		(bReturningHome || LeaderController->GetPlayerInactivitySeconds() >= IdlePlayDelay) &&
 		GetWorld()->GetTimeSeconds() >= NextIdlePlayAt && !bEncounterActive && !bReturningViaLastSeenLocation &&
 		GetWorld()->GetTimeSeconds() >= HitReactionUntil && (!ScanComponent || !ScanComponent->IsScanActive()) &&

@@ -7,6 +7,8 @@ class UAIHurtboxComponent;
 class UPhysicalAnimationComponent;
 class UTerFluidInteractionComponent;
 class UMaterialInstanceDynamic;
+class UAnimMontage;
+class UNiagaraComponent;
 
 // BP_Boss_Crunch에서 Crunch 메시, AnimBP, 패턴 데이터와 초기 수치를 설정한다.
 // 피격 박스의 시작 위치/크기는 Crunch에 맞추고, BP에서 모션에 맞게 조절한다.
@@ -36,6 +38,16 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="Boss|VFX", meta=(ClampMin="0.0", Units="s"))
 	float ArmGlowFadeDuration = 0.4f;
 
+	UPROPERTY(EditDefaultsOnly, Category="Boss|VFX", meta=(ClampMin="0.0", Units="s"))
+	float GroggyGlowFadeOutDuration = 0.15f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Boss|VFX", meta=(ClampMin="0.0", Units="s"))
+	float GroggyGlowFadeInDuration = 1.0f;
+
+	// Individual attachments can be adjusted on Crunch without changing the reusable systems.
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|VFX|Groggy")
+	TArray<TObjectPtr<UNiagaraComponent>> GroggyEffects;
+
 	// 팔다리 공통 값. 기존 BP에 저장한 튜닝값을 유지하기 위해 프로퍼티 이름은 유지한다.
 	UPROPERTY(EditDefaultsOnly, Category="Boss|Hit Feedback", meta=(DisplayName="Hit Duration", ClampMin="0.01"))
 	float RightArmHitDuration = 0.25f;
@@ -61,11 +73,29 @@ public:
 private:
 	UFUNCTION()
 	void OnRep_ArmGlowActive();
+	UFUNCTION()
+	void OnRep_GroggyGlowSuppressed();
+	UFUNCTION()
+	void HandleGlowReaction(FTerCombatReactionResult Result, FVector AttackDirection);
+	UFUNCTION()
+	void HandleGlowReactionFinished(FTerCombatReactionResult Result);
+	UFUNCTION()
+	void HandleGlowMontageSection(UAnimMontage* Montage, FName SectionName, bool bLooped);
+	void SetGroggyGlowSuppressed(bool bSuppressed);
 	void UpdateArmGlow();
 	UPROPERTY(ReplicatedUsing=OnRep_ArmGlowActive)
 	bool bArmGlowActive = false;
+	UPROPERTY(ReplicatedUsing=OnRep_GroggyGlowSuppressed)
+	bool bGroggyGlowSuppressed = false;
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> ArmGlowMaterial;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> HeadGlowMaterial;
+	FLinearColor HeadGlowColor = FLinearColor::Black;
+	float ArmLightIntensity = 0.0f;
+	double GroggyGlowStartTime = 0.0;
+	float GroggyGlowStartAlpha = 1.0f;
+	float GroggyGlowAlpha = 1.0f;
 	FTimerHandle ArmGlowTimer;
 	double ArmGlowStartTime = 0.0;
 	float ArmGlowStartAlpha = 0.0f;

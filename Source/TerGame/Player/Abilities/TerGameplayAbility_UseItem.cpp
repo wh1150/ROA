@@ -1,4 +1,6 @@
 #include "Player/Abilities/TerGameplayAbility_UseItem.h"
+#include "Player/Event/TerPlayerEventLibrary.h"
+#include "Player/Event/TerPlayerEventTags.h"
 
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
@@ -359,6 +361,14 @@ bool UTerGameplayAbility_UseItem::ApplyConsumable()
 		}
 	}
 	bApplied = bAllEffectsApplied;
+	if (bAllEffectsApplied)
+	{
+		FGameplayEventData Event;
+		Event.Instigator = GetAvatarActorFromActorInfo();
+		Event.Target = Event.Instigator;
+		Event.OptionalObject = ActiveItemInstance;
+		UTerPlayerEventLibrary::SendPlayerGameplayEvent(GetOwningActorFromActorInfo(), TerPlayerEventTags::Item_Used, Event);
+	}
 	return bAllEffectsApplied;
 }
 

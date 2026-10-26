@@ -2,8 +2,17 @@
 
 namespace TerCombatGameplayTags
 {
-	UE_DEFINE_GAMEPLAY_TAG(Event_PlayerDetected, "Ter.Event.PlayerDetected");
 
+	UE_DEFINE_GAMEPLAY_TAG(Event_PlayerDetected, "Ter.Event.PlayerDetected");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_EquipmentPassive, "Ter.Ability.Type.EquipmentPassive");
+	UE_DEFINE_GAMEPLAY_TAG(Attack_PerfectGuardCounter, "Ter.Combat.Attack.PerfectGuardCounter");
+
+	UE_DEFINE_GAMEPLAY_TAG(Character_Type_Enemy_Normal, "Ter.Character.Type.Enemy.Normal");
+	UE_DEFINE_GAMEPLAY_TAG(Character_Type_Enemy_Elite, "Ter.Character.Type.Enemy.Elite");
+	UE_DEFINE_GAMEPLAY_TAG(Character_Type_Enemy_Boss, "Ter.Character.Type.Enemy.Boss");
+
+	UE_DEFINE_GAMEPLAY_TAG(AttackSource_Player, "Ter.Combat.AttackSource.Player");
+	
 	UE_DEFINE_GAMEPLAY_TAG(Reaction_None, "Ter.Combat.Reaction.None");
 	UE_DEFINE_GAMEPLAY_TAG(Reaction_Light, "Ter.Combat.Reaction.Light");
 	UE_DEFINE_GAMEPLAY_TAG(Reaction_Medium, "Ter.Combat.Reaction.Medium");

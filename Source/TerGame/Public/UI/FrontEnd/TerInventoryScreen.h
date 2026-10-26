@@ -5,6 +5,8 @@
 #include "UI/TerUIActivatableWidget.h"
 #include "TerInventoryScreen.generated.h"
 
+class UTerInventoryPlayerWidget;
+
 // --- 공통 인벤토리 화면의 메뉴 입력·닫기 동작. 몸체 표시는 플레이어 패널이 담당한다.
 UCLASS(Abstract, Blueprintable)
 class TERGAME_API UTerInventoryScreen : public UTerUIActivatableWidget
@@ -27,12 +29,16 @@ public:
     UFUNCTION(BlueprintCallable, Category="Inventory|Camera")
     bool SetInventoryCameraProfile(FGameplayTag ProfileTag);
 
-    // --- 상세/컬렉션 Back의 분기는 스크린 BP가 소유한다. 미구현 BP의 기본 동작은 메뉴 종료다.
+    // --- 상세 화면에서는 전신샷으로 복귀하고 전신샷에서는 메뉴를 닫는다.
     UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="Inventory|Navigation")
     void RequestInventoryBack();
     virtual void RequestInventoryBack_Implementation();
 
 protected:
+    // --- Designer가 구성한 플레이어 패널. 다른 인벤토리 화면에서는 생략할 수 있다.
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UTerInventoryPlayerWidget> PlayerPanel;
+
     virtual void NativeOnActivated() override;
     virtual void NativeOnDeactivated() override;
     virtual void NativeDestruct() override;

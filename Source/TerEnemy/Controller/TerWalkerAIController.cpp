@@ -13,6 +13,7 @@
 #include "Player/TerPlayerTags.h"
 #include "Player/TerPlayerAttackMessage.h"
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
+#include "Combat/TerEnemyCombatComponent.h"
 
 ATerWalkerAIController::ATerWalkerAIController()
 {
@@ -26,10 +27,10 @@ ATerWalkerAIController::ATerWalkerAIController()
 	SightConfig->SightRadius = 1500.f;
 	SightConfig->LoseSightRadius = 1800.f;
 	SightConfig->PeripheralVisionAngleDegrees = 180.f;
-	
 	SightConfig->DetectionByAffiliation.bDetectEnemies = true;
 	SightConfig->DetectionByAffiliation.bDetectFriendlies = false;
 	SightConfig->DetectionByAffiliation.bDetectNeutrals = true;
+	SightConfig->AutoSuccessRangeFromLastSeenLocation = -1.f;
 	
 	AIPerception->ConfigureSense(*SightConfig);
 	AIPerception->SetDominantSense(SightConfig->GetSenseImplementation());
@@ -87,6 +88,10 @@ bool ATerWalkerAIController::StartApproach()
 	{
 		SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ApproachFinished);
 		return true;
+	}
+	if (Result == EPathFollowingRequestResult::RequestSuccessful)
+	{
+		ApproachRequestID = GetCurrentMoveRequestID();
 	}
 	
 	GetWorld()->GetTimerManager().SetTimer(CheckApproachDistanceTimerHandle, this, &ATerWalkerAIController::CheckApproachDistance, 0.1f, true);
@@ -319,11 +324,20 @@ void ATerWalkerAIController::OnMoveCompleted(FAIRequestID RequestID, const FPath
 		return;
 	}
 	
+	// Charge 이동 종료 시 Delegate 활성
+	if (ChargeRequestID.IsValid() && RequestID == ChargeRequestID)
+	{
+		ChargeRequestID = FAIRequestID::InvalidRequest;
+		OnChargeMoveFinished.ExecuteIfBound(Result);
+		return;
+	}
+	
 	if (!IsValid(TargetPlayer)) return;
 
+	const bool bApproachCompleted = ApproachRequestID.IsValid() && RequestID == ApproachRequestID;
 	const bool bBackStepCompleted = BackStepRequestID.IsValid() && RequestID == BackStepRequestID;
 	const bool bChaseCompleted = ChaseRequestID.IsValid() && RequestID == ChaseRequestID;
-	if (!bBackStepCompleted && !bChaseCompleted) return;
+	if (!bApproachCompleted && !bBackStepCompleted && !bChaseCompleted) return;
 	
 	const float Distance = (ControlledEnemy->GetActorLocation() - TargetPlayer->GetActorLocation()).Size2D();
 	if (Distance > ControlledEnemy->MaxChaseDistance)
@@ -332,7 +346,12 @@ void ATerWalkerAIController::OnMoveCompleted(FAIRequestID RequestID, const FPath
 		return;
 	}
 	
-	if (bBackStepCompleted)
+	if (bApproachCompleted)
+	{
+		ApproachRequestID = FAIRequestID::InvalidRequest;
+		SendAIEvent(Result.IsSuccess() ? TerEnemyNativeGameplayTags::Enemy_ApproachFinished : TerEnemyNativeGameplayTags::Enemy_ApproachFailed);
+	}
+	else if (bBackStepCompleted)
 	{
 		BackStepRequestID = FAIRequestID::InvalidRequest;
 		SendAIEvent(Result.IsSuccess() ? TerEnemyNativeGameplayTags::Enemy_BackStepFinished : TerEnemyNativeGameplayTags::Enemy_BackStepFailed);
@@ -364,6 +383,8 @@ void ATerWalkerAIController::OnUnPossess()
 {
 	ControlledEnemy = nullptr;
 	PlayerAttackListener.Unregister();
+	GetWorld()->GetTimerManager().ClearTimer(CheckPlayerInZOffsetTimerHandle);
+	GetWorld()->GetTimerManager().ClearTimer(PlayerDeathReturnHomeTimerHandle);
 	Super::OnUnPossess();
 }
 
@@ -371,10 +392,19 @@ void ATerWalkerAIController::OnTargetPerceptionUpdated(AActor* Actor, FAIStimulu
 {
 	if (!IsValid(Actor)) return;
 	if (Stimulus.Type != UAISense::GetSenseID<UAISense_Sight>()) return;
-	if (!Stimulus.WasSuccessfullySensed()) return;
 	
 	ATerCharacter* Player = Cast<ATerCharacter>(Actor);
 	if (!Player) return;
+	
+	// 플레이어와 높이 차로 감지 상실 시 복귀 요청
+	if (!Stimulus.WasSuccessfullySensed())
+	{
+		if (Player == TargetPlayer && IsValid(ControlledEnemy) && !ControlledEnemy->IsTargetWithinSightHeight(Player))
+		{
+			SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeRequested);
+		}
+		return;
+	}
 	
 	if (UTerWalkerSquadSubsystem* SquadSubsystem = GetWorld()->GetSubsystem<UTerWalkerSquadSubsystem>())
 	{
@@ -397,28 +427,33 @@ void ATerWalkerAIController::HandlePlayerAttackStarted(FGameplayTag Channel, con
 // 플레이어 사망 시 Reset task 실행
 void ATerWalkerAIController::HandlePlayerDeathChanged(const FGameplayTag Tag, int32 NewCount)
 {
-	if (NewCount <= 0) return;
+	if (NewCount <= 0 || !IsValid(ControlledEnemy)) return;
 	
 	ControlledEnemy->bPlayerDead = true;
 	
 	// 3초 후 복귀 처리
-	FTimerHandle TimerHandle;
-	GetWorld()->GetTimerManager().SetTimer(TimerHandle, [this]()
+	FTimerDelegate ReturnHomeDelegate;
+	ReturnHomeDelegate.BindWeakLambda(this, [this]()
 	{
+		if (ControlledEnemy->CombatComponent->IsDead()) return;
 		SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeRequested);
-	}, 3.0f, false);
-	
+	});
+
+	GetWorld()->GetTimerManager().SetTimer(PlayerDeathReturnHomeTimerHandle, ReturnHomeDelegate, 3.f, false);
 }
 
+// Approach/Chase 타이머, 모든 이동 RequestID 및 이동 정리.
 void ATerWalkerAIController::CancelCombatMovement()
 {
 	GetWorld()->GetTimerManager().ClearTimer(CheckApproachDistanceTimerHandle);
 	GetWorld()->GetTimerManager().ClearTimer(CheckNeedChaseTimerHandle);
 
+	ApproachRequestID = FAIRequestID::InvalidRequest;
 	BackStepRequestID = FAIRequestID::InvalidRequest;
 	StrafeRequestID = FAIRequestID::InvalidRequest;
 	ChaseRequestID = FAIRequestID::InvalidRequest;
 	ReturnHomeRequestID = FAIRequestID::InvalidRequest;;
+	ChargeRequestID = FAIRequestID::InvalidRequest;
 	
 	StopMovement();
 	
@@ -430,21 +465,31 @@ void ATerWalkerAIController::CancelCombatMovement()
 
 bool ATerWalkerAIController::ReturnHome()
 {
+	CancelCombatMovement();
 	const EPathFollowingRequestResult::Type Result = MoveToLocation(ControlledEnemy->HomeLocation, 20.f, false, true, true, true);
 	
 	if (Result == EPathFollowingRequestResult::Failed)
 	{
-		SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeRequested);
-		return false;
+		SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeFailed);
+	}
+	if (Result == EPathFollowingRequestResult::AlreadyAtGoal)
+	{
+		SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeFinished);
+	}
+	if (Result == EPathFollowingRequestResult::RequestSuccessful)
+	{
+		ReturnHomeRequestID = GetCurrentMoveRequestID();
 	}
 	
-	ReturnHomeRequestID = GetCurrentMoveRequestID();
-	
-	ClearFocus(EAIFocusPriority::Gameplay); 
+	ClearFocus(EAIFocusPriority::Gameplay);
+	SetActorTickEnabled(false);
+	PlayerAttackListener.Unregister();
+	PlayerDeathHandle.Reset();
 	TargetPlayer = nullptr;
 	ControlledEnemy->TargetPlayer = nullptr;
 	ControlledEnemy->GetCharacterMovement()->bUseControllerDesiredRotation = false;
 	ControlledEnemy->GetCharacterMovement()->bOrientRotationToMovement = true;
+	GetWorld()->GetTimerManager().ClearTimer(CheckPlayerInZOffsetTimerHandle);
 	
 	if (UTerWalkerSquadSubsystem* SquadSubsystem = GetWorld()->GetSubsystem<UTerWalkerSquadSubsystem>())
 	{
@@ -455,5 +500,65 @@ bool ATerWalkerAIController::ReturnHome()
 	return true;
 }
 
+EPathFollowingRequestResult::Type ATerWalkerAIController::StartChargeMovement(float AcceptanceRadius)
+{
+	if (!IsValid(TargetPlayer)) return EPathFollowingRequestResult::Failed;
 
+	ControlledEnemy->GetCharacterMovement()->bUseControllerDesiredRotation = true;
+	ControlledEnemy->GetCharacterMovement()->bOrientRotationToMovement = false;
 
+	const EPathFollowingRequestResult::Type Result = MoveToActor(TargetPlayer, AcceptanceRadius);
+	ChargeRequestID = Result == EPathFollowingRequestResult::RequestSuccessful ? GetCurrentMoveRequestID() : FAIRequestID::InvalidRequest;
+	return Result;
+}
+
+void ATerWalkerAIController::StopChargeMovement()
+{
+	ChargeRequestID = FAIRequestID::InvalidRequest;
+	StopMovement();
+
+	ControlledEnemy->GetCharacterMovement()->StopMovementImmediately();
+}
+
+// 사망 시 정리
+void ATerWalkerAIController::HandleWalkerDeath()
+{
+	// 높이 검사, 예약된 플레이어 사망 후 복귀 중단.
+	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
+	TimerManager.ClearTimer(CheckPlayerInZOffsetTimerHandle);
+	TimerManager.ClearTimer(PlayerDeathReturnHomeTimerHandle);
+	
+	OnChargeMoveFinished.Unbind();
+	CancelCombatMovement();
+	PlayerAttackListener.Unregister();
+
+	if (IsValid(TargetPlayer) && PlayerDeathHandle.IsValid())
+	{
+		if (UAbilitySystemComponent* PlayerASC = TargetPlayer->GetAbilitySystemComponent())
+		{
+			PlayerASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved).Remove(PlayerDeathHandle);
+		}
+	}
+	PlayerDeathHandle.Reset();
+
+	ClearFocus(EAIFocusPriority::Gameplay);
+	SetActorTickEnabled(false);
+
+	TargetPlayer = nullptr;
+	if (IsValid(ControlledEnemy))
+	{
+		ControlledEnemy->TargetPlayer = nullptr;
+	}
+	
+	if (IsValid(AIPerception))
+	{
+		AIPerception->OnTargetPerceptionUpdated.RemoveDynamic(this, &ThisClass::OnTargetPerceptionUpdated);
+		AIPerception->SetSenseEnabled(UAISense_Sight::StaticClass(), false);
+		AIPerception->ForgetAll();
+	}
+
+	if (IsValid(StateTreeAIComponent))
+	{
+		StateTreeAIComponent->StopLogic(TEXT("Death"));
+	}
+}

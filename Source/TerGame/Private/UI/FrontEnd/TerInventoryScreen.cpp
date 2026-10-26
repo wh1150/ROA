@@ -3,6 +3,8 @@
 #include "Camera/Mode/TerCameraMode.h"
 #include "InputCoreTypes.h"
 #include "GameFramework/PlayerController.h"
+#include "Player/TerPlayerController.h"
+#include "UI/FrontEnd/TerInventoryPlayerWidget.h"
 
 UTerInventoryScreen::UTerInventoryScreen(const FObjectInitializer& ObjectInitializer)
     : Super(ObjectInitializer)
@@ -14,6 +16,10 @@ UTerInventoryScreen::UTerInventoryScreen(const FObjectInitializer& ObjectInitial
 
 void UTerInventoryScreen::NativeOnActivated()
 {
+    if (ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>())
+    {
+        Controller->RegisterInventoryScreen(this);
+    }
     ReleaseInventoryCamera();
     if (InventoryCameraMode)
     {
@@ -26,16 +32,29 @@ void UTerInventoryScreen::NativeOnActivated()
     }
     // BP의 OnActivated 초기화부터 전신/소켓 프로필을 변경할 수 있게 요청을 먼저 만든다.
     Super::NativeOnActivated();
+    if (PlayerPanel)
+    {
+        PlayerPanel->InitializeModulePhases();
+        PlayerPanel->ReplayModuleLinks();
+    }
 }
 
 void UTerInventoryScreen::NativeOnDeactivated()
 {
+    if (ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>())
+    {
+        Controller->UnregisterInventoryScreen(this);
+    }
     ReleaseInventoryCamera();
     Super::NativeOnDeactivated();
 }
 
 void UTerInventoryScreen::NativeDestruct()
 {
+    if (ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>())
+    {
+        Controller->UnregisterInventoryScreen(this);
+    }
     ReleaseInventoryCamera();
     Super::NativeDestruct();
 }
@@ -63,7 +82,18 @@ UWidget* UTerInventoryScreen::NativeGetDesiredFocusTarget() const
 
 void UTerInventoryScreen::RequestInventoryBack_Implementation()
 {
-    DeactivateWidget();
+    if (PlayerPanel && PlayerPanel->ReturnToSocketSelection())
+    {
+        return;
+    }
+    if (PlayerPanel && PlayerPanel->CurrentModulePhase != ETerInventoryModulePhase::None)
+    {
+        PlayerPanel->SelectModulePhase(ETerInventoryModulePhase::None);
+    }
+    else
+    {
+        DeactivateWidget();
+    }
 }
 
 bool UTerInventoryScreen::NativeOnHandleBackAction()

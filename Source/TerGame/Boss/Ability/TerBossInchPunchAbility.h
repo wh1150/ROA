@@ -35,6 +35,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Explosion")
 	bool bExplosionCanBeGuarded = true;
 
+	// Attack identity of the explosion hit (e.g. Ter.Attack.Crunch.InchPunch).
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Explosion", meta=(Categories="Ter.Attack"))
+	FGameplayTag ExplosionAttackTag;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Explosion")
 	TObjectPtr<UNiagaraSystem> ExplosionEffect;
 

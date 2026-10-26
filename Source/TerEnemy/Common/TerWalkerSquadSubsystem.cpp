@@ -4,6 +4,7 @@
 #include "Character/TerCharacter.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Combat/TerEnemyCombatComponent.h"
 #include "Combat/Message/TerEnemyPlayerDetectedMessage.h"
 
 void UTerWalkerSquadSubsystem::OnWorldBeginPlay(UWorld& InWorld)
@@ -69,7 +70,7 @@ void UTerWalkerSquadSubsystem::ReportPlayerDetected(ATerWalkerCharacter* Reporte
 	
 	for (ATerWalkerCharacter* Enemy : Squads[*SquadIndex].Members)
 	{
-		if (IsValid(Enemy)) Enemy->OnSquadEngaged(Player);
+		if (IsValid(Enemy) && !Enemy->CombatComponent->IsDead()) Enemy->OnSquadEngaged(Player);
 	}
 	
 	const FTerEnemyPlayerDetectedMessage Message = {Reporter};

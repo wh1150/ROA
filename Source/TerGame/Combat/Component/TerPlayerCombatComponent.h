@@ -3,6 +3,7 @@
 #include "Combat/Component/TerCombatComponent.h"
 #include "Curves/CurveFloat.h"
 #include "Engine/TimerHandle.h"
+#include "Animation/AnimEnums.h"
 #include "TerPlayerCombatComponent.generated.h"
 
 class USoundBase;
@@ -25,15 +26,21 @@ public:
 	void BeginDodgeInvulnerability(float DashDuration, float StartRatio, float EndRatio);
 	void EndDodgeInvulnerability();
 	bool IsDodgeInvulnerable() const;
+	bool IsHeavyReacting() const;
 
 	/** Guard cancellation follows the requested stage rules. */
 	bool CanEnterGuard() const;
 	bool TryInterruptReactionForGuard();
 
+	void ApplyChargeHitFeedback(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution);
+	void StopChargePush();
+	
 #if !UE_BUILD_SHIPPING
 	/** Pawn-local debug mode: 0 normal, 1 Health protection, 2 ignore incoming combat hits. */
 	bool SetCheatMode(int32 Mode);
 	int32 GetCheatMode() const { return CheatMode; }
+	bool SetInfiniteShield(bool bEnabled);
+	bool HasInfiniteShield() const { return bInfiniteShield; }
 	bool CheatRequestReaction(const FTerCombatReactionResult& Result, const FVector& AttackDirection);
 #endif
 
@@ -42,6 +49,10 @@ protected:
 		FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void EnterDeath(const FVector& AttackDirection) override;
 	virtual void ClearOwnedStateTags() override;
+	virtual bool PlayReactionAnimation(
+		const FTerCombatReactionResult& Result,
+		const FVector& AttackDirection,
+		const FTerCombatReactionMontages* OneShotMontages = nullptr) override;
 
 	/** Real-time duration. Zero disables Perfect Guard slow motion. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Perfect Guard Slow Motion", meta=(ClampMin="0.0", Units="s"))
@@ -81,6 +92,7 @@ protected:
 private:
 #if !UE_BUILD_SHIPPING
 	int32 CheatMode = 0;
+	bool bInfiniteShield = false;
 #endif
 
 	UFUNCTION()
@@ -97,6 +109,8 @@ private:
 
 	bool bRegenerativeArmorBroken = false;
 	bool bDodgeSucceeded = false;
+	TEnumAsByte<ERootMotionMode::Type> PreviousChargePushRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
+	TWeakObjectPtr<UAnimInstance> ChargePushAnimInstance;
 	TWeakObjectPtr<USoundBase> LastHitSound;
 	FGuid DodgeInvulnerabilityHandle;
 	FGuid DodgeSlowMotionHandle;
@@ -106,4 +120,5 @@ private:
 	FTimerHandle ArmorRecoveryDelayTimerHandle;
 	FTimerHandle ArmorRecoveryTickTimerHandle;
 	FTimerHandle BrokenArmorRecoveryTimerHandle;
+	FTimerHandle ChargePushEndTimerHandle;
 };

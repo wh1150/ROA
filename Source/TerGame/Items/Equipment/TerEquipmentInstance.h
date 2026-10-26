@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Abilities/GameplayAbilityTypes.h"
 #include "GameplayAbilitySpecHandle.h"
 #include "GameplayEffectTypes.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
@@ -23,7 +24,8 @@ class TERGAME_API UTerEquipmentInstance : public UObject
 	GENERATED_BODY()
 
 public:
-	/** Checks registration and residency without loading or logging. Failed calls leave OutAssets empty. */
+	/** Checks registration, residency and the modifier row when a BurstModifier fragment is present,
+	 * without loading or logging. Failed calls leave OutAssets empty. */
 	static bool TryResolveLoadedEquippedAssets(
 		const UTerItemDefinition* ItemDefinition,
 		FString& OutError,
@@ -53,18 +55,11 @@ public:
 private:
 	friend class UTerEquipmentManagerComponent;
 
-	bool ApplyStatEffects(UAbilitySystemComponent* AbilitySystem, const TArray<FGameplayEffectSpecHandle>& Specs);
+	bool ApplyEffects(UAbilitySystemComponent* AbilitySystem, const TArray<FGameplayEffectSpecHandle>& Specs);
 	void GrantPassiveAbilities(const UTerItemFragment_EquipmentEffects& Effects);
+	void StartEventSubscriptions(const UTerItemFragment_EquipmentEffects& Effects);
 	void RemoveEquipmentEffects();
-
-	UPROPERTY(Transient)
-	TWeakObjectPtr<UAbilitySystemComponent> AppliedAbilitySystem;
-
-	UPROPERTY(Transient)
-	TArray<FActiveGameplayEffectHandle> AppliedStatEffects;
-
-	UPROPERTY(Transient)
-	TArray<FGameplayAbilitySpecHandle> GrantedPassiveAbilities;
+	UPROPERTY(Transient) TObjectPtr<class UTerEquipmentEffectRuntime> EffectRuntime;
 
 	/** Snapshot at commit; table edits do not silently alter the committed budget. */
 	UPROPERTY(Transient)
