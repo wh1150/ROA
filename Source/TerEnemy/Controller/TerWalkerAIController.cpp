@@ -14,6 +14,7 @@
 #include "Player/TerPlayerAttackMessage.h"
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Combat/TerEnemyCombatComponent.h"
+#include "Ability/TerGA_EnemyCharge.h"
 
 ATerWalkerAIController::ATerWalkerAIController()
 {
@@ -466,6 +467,15 @@ void ATerWalkerAIController::CancelCombatMovement()
 bool ATerWalkerAIController::ReturnHome()
 {
 	CancelCombatMovement();
+	
+	// Charge GA 취소
+	if (UAbilitySystemComponent* ASC = ControlledEnemy->GetAbilitySystemComponent())
+	{
+		const FGameplayAbilitySpec* Spec = ASC->FindAbilitySpecFromClass(UTerGA_EnemyCharge::StaticClass());
+		UTerGA_EnemyCharge* ChargeGA = Spec ? Cast<UTerGA_EnemyCharge>(Spec->GetPrimaryInstance()) : nullptr;
+		if (ChargeGA) ChargeGA->AbortChargeGA();
+	}
+	
 	const EPathFollowingRequestResult::Type Result = MoveToLocation(ControlledEnemy->HomeLocation, 20.f, false, true, true, true);
 	
 	if (Result == EPathFollowingRequestResult::Failed)

@@ -57,6 +57,13 @@ void UTerGA_EnemyCharge::StartChargeLoop()
 	}
 }
 
+// Return home 시 GA 취소 용도.
+void UTerGA_EnemyCharge::AbortChargeGA()
+{
+	if (!IsActive()) return;
+	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+}
+
 
 void UTerGA_EnemyCharge::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {

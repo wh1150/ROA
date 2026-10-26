@@ -20,6 +20,7 @@ public:
 	UTerGA_EnemyCharge();
 	void SetAttackDamage(float InDamage, float InPoiseDamage);
 	void StartChargeLoop();
+	void AbortChargeGA();
 	
 protected:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
