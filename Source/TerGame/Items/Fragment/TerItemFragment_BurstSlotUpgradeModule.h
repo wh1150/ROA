@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Combat/TerBurstModifierProvider.h"
+#include "Containers/ArrayView.h"
 #include "Engine/DataTable.h"
 #include "Items/TerItemFragment.h"
 #include "TerItemFragment_BurstSlotUpgradeModule.generated.h"
@@ -13,8 +14,8 @@ struct TERGAME_API FTerBurstModifierRow : public FTableRowBase
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Burst")
-	FName ItemRowName;
+	/** Case-sensitive names shared by runtime formatting and sheet import validation. */
+	static TConstArrayView<FString> GetDescriptionArgumentNames();
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Burst", meta=(ClampMin="0"))
 	float DamageMultiplier = 1.0f;
@@ -34,12 +35,13 @@ class TERGAME_API UTerItemFragment_BurstSlotUpgradeModule : public UTerItemFragm
 	GENERATED_BODY()
 
 public:
-	/** Optional behavior data; at least Module or ModifierRow must be configured. */
+	/** Optional behavior data; at least Module or BurstModifierTable must be configured. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Burst")
 	TObjectPtr<UTerBurstSlotUpgradeModuleData> Module;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Burst", meta=(RowType="/Script/TerGame.TerBurstModifierRow"))
-	FDataTableRowHandle ModifierRow;
+	/** Optional modifier table keyed by the owning ItemDefinition common RowName; absent means no modifiers. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Burst|Data", meta=(RequiredAssetDataTags="RowStructure=/Script/TerGame.TerBurstModifierRow"))
+	TObjectPtr<UDataTable> BurstModifierTable;
 
 	const FTerBurstModifierRow* ResolveRow(const UTerItemDefinition& Definition, FString& OutError) const;
 	bool GetModifiers(const UTerItemDefinition& Definition, FTerBurstModifiers& OutModifiers, FString& OutError) const;

@@ -28,24 +28,22 @@
 
 namespace TerEquipmentEffectSourcePrivate
 {
-	// Case-sensitive, deliberately closed description vocabulary.
-	const TCHAR* const DescriptionArgumentNames[] = {TEXT("Value"), TEXT("Duration"), TEXT("MaxStack"), TEXT("Event")};
-
 	FFormatNamedArguments GetDescriptionArguments(const FTerEquipmentEffectDefinition& Entry,
 	                                              const UTerEquipmentEffectRegistry& Registry)
 	{
 		FFormatNamedArguments Arguments;
+		const auto Names = FTerEquipmentEffectRow::GetDescriptionArgumentNames();
 		const auto* Registration = Registry.Effects.Find(Entry.EffectTag);
-		Arguments.Add(TEXT("Value"), Registration
+		Arguments.Add(Names[0], Registration
 		                             ? Registration->FormatValue(Entry.Magnitude)
 		                             : FText::AsNumber(Entry.Magnitude));
 		if (!TerEquipmentEffects::IsEventEffect(Entry.Timing)) return Arguments;
 		const FText* EventName = Registry.EventDisplayNames.Find(Entry.EventTag);
-		if (EventName && !EventName->IsEmpty()) Arguments.Add(TEXT("Event"), *EventName);
+		if (EventName && !EventName->IsEmpty()) Arguments.Add(Names[3], *EventName);
 		if ((Entry.Timing == ETerEquipmentEffectTiming::EventDuration || Entry.Timing == ETerEquipmentEffectTiming::EventStack) &&
 			FMath::IsFinite(Entry.Duration) && Entry.Duration > 0.0f)
 		{
-			Arguments.Add(TEXT("Duration"), Entry.Duration);
+			Arguments.Add(Names[1], Entry.Duration);
 		}
 		UClass* EffectClass = Entry.ResolvedEffectClass.Get();
 		if (!EffectClass && Registration) EffectClass = Registration->EffectClass.Get();
@@ -53,7 +51,7 @@ namespace TerEquipmentEffectSourcePrivate
 		if (!GE) return Arguments;
 		if (Entry.Timing == ETerEquipmentEffectTiming::EventStack && GE->GetStackLimitCount() > 0)
 		{
-			Arguments.Add(TEXT("MaxStack"), GE->GetStackLimitCount());
+			Arguments.Add(Names[2], GE->GetStackLimitCount());
 		}
 		return Arguments;
 	}
@@ -341,7 +339,7 @@ EDataValidationResult FTerEquipmentEffectSource::ValidateData(FDataValidationCon
 			for (const FString& Name : Names)
 			{
 				bool bKnown = false;
-				for (const TCHAR* Known : TerEquipmentEffectSourcePrivate::DescriptionArgumentNames)
+				for (const FString& Known : FTerEquipmentEffectRow::GetDescriptionArgumentNames())
 				{
 					bKnown |= Name.Equals(Known, ESearchCase::CaseSensitive);
 				}

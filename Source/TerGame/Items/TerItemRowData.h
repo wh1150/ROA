@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "Engine/DataTable.h"
 #include "GameplayTagContainer.h"
 #include "TerItemRowData.generated.h"
@@ -64,6 +65,9 @@ USTRUCT(BlueprintType)
 struct TERGAME_API FTerEquipmentEffectRow : public FTableRowBase
 {
 	GENERATED_BODY()
+
+	/** Case-sensitive names shared by runtime formatting and sheet import validation. */
+	static TConstArrayView<FString> GetDescriptionArgumentNames();
 
 	/** Localizable named format: Value, Duration, MaxStack, Event. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(MultiLine=true, DataTableImportOptional))

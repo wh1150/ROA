@@ -6,7 +6,6 @@
 #include "Items/TerItemActionDisplayData.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
-#include "Items/TerItemRowData.h"
 #include "Items/TerItemTags.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
@@ -37,10 +36,9 @@ void UTerItemEntryViewModel::Refresh()
 {
     ATerPlayerState* PlayerState = GetSourcePlayerState();
     const UTerItemDefinition* Definition = PlayerState ? ItemInstance->GetDefinition() : nullptr;
-    const FTerItemCommonRow* Common = Definition ? Definition->GetCommonData() : nullptr;
     const UTerItemFragment_UI* UI = Definition ? Definition->FindFragment<UTerItemFragment_UI>() : nullptr;
-    UE_MVVM_SET_PROPERTY_VALUE(DisplayName, Common ? Common->DisplayName : (Definition ? Definition->GetDisplayName() : FText()));
-    UE_MVVM_SET_PROPERTY_VALUE(Description, Common ? Common->Description : (Definition ? Definition->GetDescription() : FText()));
+    UE_MVVM_SET_PROPERTY_VALUE(DisplayName, Definition ? Definition->GetDisplayName() : FText::GetEmpty());
+    UE_MVVM_SET_PROPERTY_VALUE(Description, Definition ? Definition->GetDescription() : FText::GetEmpty());
     UE_MVVM_SET_PROPERTY_VALUE(Icon, UI ? UI->Icon : TSoftObjectPtr<UTexture2D>());
     UE_MVVM_SET_PROPERTY_VALUE(Quantity, Definition ? ItemInstance->GetStackCount() : 0);
     UE_MVVM_SET_PROPERTY_VALUE(Category, Definition ? Definition->ItemCategory : FGameplayTag());

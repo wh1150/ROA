@@ -86,6 +86,18 @@ const FTerItemCommonRow* UTerItemDefinition::GetCommonData() const
 	return CommonDataRow.GetRow<FTerItemCommonRow>(TEXT("UTerItemDefinition::GetCommonData"));
 }
 
+FText UTerItemDefinition::GetDisplayName() const
+{
+	const FTerItemCommonRow* Row = GetCommonData();
+	return Row ? Row->DisplayName : FText::GetEmpty();
+}
+
+FText UTerItemDefinition::GetDescription() const
+{
+	const FTerItemCommonRow* Row = GetCommonData();
+	return Row ? Row->Description : FText::GetEmpty();
+}
+
 int32 UTerItemDefinition::GetMaxStackCount() const
 {
 	const FTerItemCommonRow* CommonData = GetCommonData();

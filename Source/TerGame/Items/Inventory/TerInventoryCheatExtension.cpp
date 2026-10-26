@@ -276,13 +276,9 @@ void UTerInventoryCheatExtension::TerInventoryInfo(const FString& InventoryIndex
 		*Definition->ItemCategory.ToString(), Item->IsEquipped() ? TEXT("true") : TEXT("false"));
 	UE_LOG(LogTer, Log, TEXT("  CommonDataRow: %s / %s"),
 		*GetPathNameSafe(Definition->CommonDataRow.DataTable), *Definition->CommonDataRow.RowName.ToString());
-	TerInventoryCheatExtensionPrivate::LogText(Common ? TEXT("표시 이름 (CommonDataRow.DisplayName)") : TEXT("표시 이름 (Definition.DisplayNameText)"), ViewModel->DisplayName);
-	TerInventoryCheatExtensionPrivate::LogText(Common ? TEXT("아이템 설명 (CommonDataRow.Description)") : TEXT("아이템 설명 (Definition.DescriptionText)"), ViewModel->Description);
+	TerInventoryCheatExtensionPrivate::LogText(TEXT("표시 이름 (CommonDataRow.DisplayName)"), ViewModel->DisplayName);
+	TerInventoryCheatExtensionPrivate::LogText(TEXT("아이템 설명 (CommonDataRow.Description)"), ViewModel->Description);
 	if (Common) TerInventoryCheatExtensionPrivate::LogText(TEXT("도움말 (CommonDataRow.HelpText; InfoText에는 포함하지 않음)"), Common->HelpText);
-	UE_LOG(LogTer, Log, TEXT("[Definition 대체 텍스트 — %s]"),
-		Common ? TEXT("Common Row가 존재하므로 현재 미사용; 공통 필드가 비어 있어도 사용하지 않음") : TEXT("Common Row가 없어 현재 사용"));
-	TerInventoryCheatExtensionPrivate::LogText(TEXT("DisplayNameText"), Definition->DisplayNameText);
-	TerInventoryCheatExtensionPrivate::LogText(TEXT("DescriptionText"), Definition->DescriptionText);
 	UE_LOG(LogTer, Log, TEXT("[InfoText 시작 — ItemEntryViewModel.InfoText 실제 값]"));
 	if (ViewModel->InfoText.IsEmpty())
 	{

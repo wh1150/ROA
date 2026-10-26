@@ -12,32 +12,41 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerItemFragment_BurstSlotUpgradeModule)
 
+TConstArrayView<FString> FTerBurstModifierRow::GetDescriptionArgumentNames()
+{
+	static const FString Names[] = {TEXT("DamageMultiplier"), TEXT("PoiseDamageMultiplier")};
+	return Names;
+}
+
 namespace TerItemFragment_BurstSlotUpgradeModulePrivate
 {
 	FFormatNamedArguments GetArguments(const FTerBurstModifierRow& Row)
 	{
 		FFormatNamedArguments Arguments;
-		Arguments.Add(TEXT("DamageMultiplier"), FText::AsNumber(Row.DamageMultiplier));
-		Arguments.Add(TEXT("PoiseDamageMultiplier"), FText::AsNumber(Row.PoiseDamageMultiplier));
+		const auto Names = FTerBurstModifierRow::GetDescriptionArgumentNames();
+		Arguments.Add(Names[0], FText::AsNumber(Row.DamageMultiplier));
+		Arguments.Add(Names[1], FText::AsNumber(Row.PoiseDamageMultiplier));
 		return Arguments;
 	}
 	const FTerBurstModifierRow* CollectData(const UTerItemFragment_BurstSlotUpgradeModule& Fragment,
 		const UTerItemDefinition& Definition, TArray<FString>& Errors, bool bEditor)
 	{
 		using namespace TerEquipmentValidation;
-		const FString Location = Path(&Definition, TEXT("BurstSlotUpgradeModule.ModifierRow"), Fragment.ModifierRow.DataTable, Fragment.ModifierRow.RowName);
-		const auto* Row = Fragment.ModifierRow.IsNull() ? nullptr
-			: CollectRow<FTerBurstModifierRow>(Fragment.ModifierRow, Location, Errors);
+		FDataTableRowHandle Handle;
+		Handle.DataTable = Fragment.BurstModifierTable;
+		Handle.RowName = Definition.GetRowName();
+		const FString Location = Path(&Definition, TEXT("BurstSlotUpgradeModule.BurstModifierTable"), Handle.DataTable, Handle.RowName);
+		const auto* Row = Fragment.BurstModifierTable
+			? CollectRow<FTerBurstModifierRow>(Handle, Location, Errors) : nullptr;
 		if (!bEditor) return Row;
-		if (Fragment.ModifierRow.IsNull() && !Fragment.Module)
-			Errors.Add(Message(Path(&Definition, TEXT("BurstSlotUpgradeModule.ModifierRow / Module")), TEXT("배율 row와 강화 모듈 중 하나 이상을 지정해야 함")));
+		if (!Fragment.BurstModifierTable && !Fragment.Module)
+			Errors.Add(Message(Path(&Definition, TEXT("BurstSlotUpgradeModule.BurstModifierTable / Module")), TEXT("배율 row와 강화 모듈 중 하나 이상을 지정해야 함")));
 		const auto* Equippable = Definition.FindFragment<UTerItemFragment_Equippable>();
 		if (!Equippable) Errors.Add(Message(Path(&Definition, TEXT("BurstSlotUpgradeModule.Equippable")), TEXT("Equippable Fragment가 없음")));
 		else if (TerEquipmentSlots::GetBurstNumber(Equippable->SlotType) == 0 && Equippable->SlotType != TerEquipmentSlotTags::BurstModule_Common)
 			Errors.Add(Message(Path(&Definition, TEXT("BurstSlotUpgradeModule.Equippable.SlotType")), TEXT("버스트 모듈을 지원하지 않는 슬롯"), Equippable->SlotType.ToString(), TEXT("Ter.Item.Equipment.Slot.BurstModule.1~4 / Ter.Item.Equipment.Slot.BurstModule.Common")));
 		if (Row)
 		{
-			if (Row->ItemRowName != Definition.GetRowName()) Errors.Add(Message(Location + TEXT(".ItemRowName"), TEXT("아이템 row 이름과 다름"), Row->ItemRowName.ToString(), Definition.GetRowName().ToString()));
 			for (const auto& Pair : {TPair<const TCHAR*, float>(TEXT("DamageMultiplier"), Row->DamageMultiplier), TPair<const TCHAR*, float>(TEXT("PoiseDamageMultiplier"), Row->PoiseDamageMultiplier)})
 			{
 				if (!FMath::IsFinite(Pair.Value)) Errors.Add(Message(Location + TEXT(".") + Pair.Key, TEXT("배율이 유한하지 않음"), LexToString(Pair.Value), TEXT("finite")));
@@ -62,7 +71,7 @@ bool UTerItemFragment_BurstSlotUpgradeModule::GetModifiers(const UTerItemDefinit
 	FTerBurstModifiers& OutModifiers, FString& OutError) const
 {
 	OutModifiers = FTerBurstModifiers();
-	if (ModifierRow.IsNull()) return true;
+	if (!BurstModifierTable) return true;
 	const auto* Row = ResolveRow(Definition, OutError);
 	if (!Row) return false;
 	OutModifiers.DamageMultiplier = Row->DamageMultiplier;
@@ -126,7 +135,7 @@ EDataValidationResult UTerItemFragment_BurstSlotUpgradeModule::ValidateFragment(
 		if (!Arguments.Contains(Name))
 		{
 			Context.AddWarning(FText::FromString(FString::Printf(
-				TEXT("%s: 알 수 없는 인자 %s를 빈 값으로 표시함"), *TerEquipmentValidation::Path(&Definition, TEXT("BurstSlotUpgradeModule.ModifierRow.Description"), ModifierRow.DataTable, ModifierRow.RowName), *Name)));
+				TEXT("%s: 알 수 없는 인자 %s를 빈 값으로 표시함"), *TerEquipmentValidation::Path(&Definition, TEXT("BurstSlotUpgradeModule.BurstModifierTable.Description"), BurstModifierTable, Definition.GetRowName()), *Name)));
 		}
 	}
 	return Result;
