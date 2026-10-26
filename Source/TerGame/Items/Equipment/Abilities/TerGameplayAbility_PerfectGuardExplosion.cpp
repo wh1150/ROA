@@ -2,6 +2,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "Abilities/GameplayAbilityTargetTypes.h"
+#include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Combat/Damage/TerDamageable.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
@@ -22,8 +23,8 @@
 
 namespace TerEquipmentScriptTags
 {
-	UE_DEFINE_GAMEPLAY_TAG(PerfectGuardExplosion_Armed, "Ter.Equipment.State.PerfectGuardExplosion.Armed");
-	UE_DEFINE_GAMEPLAY_TAG(Attack_PerfectGuardExplosion, "Ter.Equipment.Attack.PerfectGuardExplosion");
+	UE_DEFINE_GAMEPLAY_TAG(PerfectGuardExplosion_Armed, "Ter.Item.Equipment.State.PerfectGuardExplosion.Armed");
+	UE_DEFINE_GAMEPLAY_TAG(Attack_PerfectGuardExplosion, "Ter.Item.Equipment.Attack.PerfectGuardExplosion");
 }
 
 namespace TerGameplayAbility_PerfectGuardExplosionPrivate
@@ -240,12 +241,32 @@ void UTerGameplayAbility_PerfectGuardExplosion::Explode(const FVector& Location)
 	TArray<FOverlapResult> Overlaps;
 	World->OverlapMultiByObjectType(Overlaps, Location, FQuat::Identity,
 		FCollisionObjectQueryParams(TerObjectType::Enemy), FCollisionShape::MakeSphere(Values.Radius), Query);
-	TSet<TWeakObjectPtr<AActor>> Seen;
+	TMap<TWeakObjectPtr<AActor>, int32> TargetIndices;
+	TArray<FOverlapResult> TargetOverlaps;
 	for (const auto& Overlap : Overlaps)
 	{
 		AActor* Target = Overlap.GetActor();
-		if (!IsValid(Target) || Target == Avatar || !Cast<ITerDamageable>(Target) || Seen.Contains(Target)) continue;
-		Seen.Add(Target);
+		if (!IsValid(Target) || Target == Avatar || !Cast<ITerDamageable>(Target)) continue;
+		if (const int32* Index = TargetIndices.Find(Target))
+		{
+			const auto* HurtBox = Cast<UAIHurtboxComponent>(Overlap.GetComponent());
+			const auto* SelectedHurtBox = Cast<UAIHurtboxComponent>(TargetOverlaps[*Index].GetComponent());
+			if (HurtBox && (!SelectedHurtBox ||
+				FVector::DistSquared(HurtBox->GetComponentLocation(), Location) <
+				FVector::DistSquared(SelectedHurtBox->GetComponentLocation(), Location)))
+			{
+				TargetOverlaps[*Index] = Overlap;
+			}
+		}
+		else
+		{
+			TargetIndices.Add(Target, TargetOverlaps.Add(Overlap));
+		}
+	}
+	for (const auto& Overlap : TargetOverlaps)
+	{
+		AActor* Target = Overlap.GetActor();
+		if (!IsValid(Target)) continue;
 		FTerCombatHitDispatchParams Params;
 		Params.SourceAbilitySystem = GetScriptASC();
 		Params.Target = Target;

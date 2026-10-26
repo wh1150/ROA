@@ -20,6 +20,7 @@ class UTerSaveSlotPopupWidget;
 struct FTerSaveOperationCompletedMessage;
 class UTerSugetCommandWheelWidget;
 class UTerSugetLocationWidget;
+class UTerInventoryScreen;
 struct FInputActionValue;
 
 UENUM(BlueprintType)
@@ -57,6 +58,9 @@ public:
 	void RegisterActiveSuget(ATerSuget* Suget);
 	void UnregisterActiveSuget(ATerSuget* Suget);
 	float GetPlayerInactivitySeconds() const;
+	void RegisterInventoryScreen(UTerInventoryScreen* Screen);
+	void UnregisterInventoryScreen(UTerInventoryScreen* Screen);
+	bool IsInventoryOpen() const { return ActiveInventoryScreen.IsValid(); }
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 	virtual void FlushPressedKeys() override;
 	bool IsAimingSugetPing() const { return PingCameraRequest.IsValid(); }
@@ -229,6 +233,7 @@ private:
 	UPROPERTY(Transient, BlueprintReadOnly, Category="Ter|Companion", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<ATerSuget> ActiveSuget;
 	double LastPlayerInputAt = 0.0;
+	TWeakObjectPtr<UTerInventoryScreen> ActiveInventoryScreen;
 	TSet<FKey> HeldInputKeys;
 
 };

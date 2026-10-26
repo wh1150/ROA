@@ -3,6 +3,7 @@
 #include "Camera/Mode/TerCameraMode.h"
 #include "InputCoreTypes.h"
 #include "GameFramework/PlayerController.h"
+#include "Player/TerPlayerController.h"
 #include "UI/FrontEnd/TerInventoryPlayerWidget.h"
 
 UTerInventoryScreen::UTerInventoryScreen(const FObjectInitializer& ObjectInitializer)
@@ -15,6 +16,10 @@ UTerInventoryScreen::UTerInventoryScreen(const FObjectInitializer& ObjectInitial
 
 void UTerInventoryScreen::NativeOnActivated()
 {
+    if (ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>())
+    {
+        Controller->RegisterInventoryScreen(this);
+    }
     ReleaseInventoryCamera();
     if (InventoryCameraMode)
     {
@@ -36,12 +41,20 @@ void UTerInventoryScreen::NativeOnActivated()
 
 void UTerInventoryScreen::NativeOnDeactivated()
 {
+    if (ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>())
+    {
+        Controller->UnregisterInventoryScreen(this);
+    }
     ReleaseInventoryCamera();
     Super::NativeOnDeactivated();
 }
 
 void UTerInventoryScreen::NativeDestruct()
 {
+    if (ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>())
+    {
+        Controller->UnregisterInventoryScreen(this);
+    }
     ReleaseInventoryCamera();
     Super::NativeDestruct();
 }

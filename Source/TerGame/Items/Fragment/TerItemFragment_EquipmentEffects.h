@@ -24,7 +24,7 @@ class TERGAME_API UTerItemFragment_EquipmentEffects : public UTerItemFragment
 
 public:
 	bool GetEffectSource(const UTerItemDefinition& Definition, FTerEquipmentEffectSource& OutSource, FString& OutError) const;
-	bool ValidateSetMembership(FString& OutError) const;
+	bool ValidateSetMembership(const UTerItemDefinition& Definition, FString& OutError) const;
 	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Set")
 	TObjectPtr<class UTerEquipmentSetDefinition> SetDefinition;
@@ -46,13 +46,10 @@ public:
 	TArray<TSoftClassPtr<UTerGameplayAbility_EquipmentPassive>> PassiveAbilities;
 
 	const FTerEquipmentRow* GetEquipmentData(const UTerItemDefinition& Definition, FString& OutError) const;
-	bool ValidateLoadedEffects(const UTerItemDefinition& Definition, FString& OutError) const;
 	const FTerEquipmentEffectRow* ResolveEffectRow(const FTerEquipmentEffectEntry& Entry, const UTerItemDefinition& Definition, FString& OutError) const;
 	bool BuildEffectSpecs(UAbilitySystemComponent& AbilitySystem, const UTerItemDefinition& Definition,
 		UObject* SourceObject, TArray<FGameplayEffectSpecHandle>& OutSpecs, FString& OutError) const;
-	bool BuildEventEffectSpec(const FTerEquipmentEffectEntry& Entry, UAbilitySystemComponent& SourceASC,
-		UAbilitySystemComponent& TargetASC, const UTerItemDefinition& Definition, UObject* SourceObject,
-		FGameplayEffectSpecHandle& OutSpec, FString& OutError) const;
+
 
 #if WITH_EDITOR
 	virtual EDataValidationResult ValidateFragment(const UTerItemDefinition& OwnerDefinition, FDataValidationContext& Context) const override;

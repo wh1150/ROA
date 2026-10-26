@@ -47,6 +47,7 @@ bool FTerCombatHitDispatcher::Dispatch(const FTerCombatHitDispatchParams& Params
 	}
 
 	EffectContext.AddHitResult(Params.HitResult);
+	if (Params.SourceObject) EffectContext.AddSourceObject(Params.SourceObject);
 	FTerCombatHitData CombatHitData;
 	CombatHitData.SetHitId(Params.HitId);
 	CombatHitData.SetAttackDirection(Params.AttackDirection.ContainsNaN() ? FVector::ZeroVector : Params.AttackDirection);

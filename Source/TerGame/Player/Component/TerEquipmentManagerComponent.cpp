@@ -15,6 +15,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Items/Equipment/TerEquipmentInstance.h"
 #include "Items/Fragment/TerItemFragment_AnimationData.h"
+#include "Items/Fragment/TerItemFragment_BurstModifier.h"
 #include "Items/Fragment/TerItemFragment_Equippable.h"
 #include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
 #include "Items/Fragment/TerItemFragment_WeaponPresentation.h"
@@ -109,9 +110,18 @@ namespace TerEquipmentManagerComponentPrivate
 			{
 				TypeText = TEXT("CharacterModule.") + TypeText;
 			}
-			if (!TypeText.StartsWith(TEXT("Ter.Equipment.Slot.")))
+			else if (TypeText.Len() == 6 && TypeText.StartsWith(TEXT("Burst"), ESearchCase::IgnoreCase) &&
+				TypeText[5] >= TEXT('1') && TypeText[5] <= TEXT('4'))
 			{
-				TypeText = TEXT("Ter.Equipment.Slot.") + TypeText;
+				TypeText = TEXT("BurstModule.") + TypeText.Right(1);
+			}
+			if (TypeText.RemoveFromStart(TEXT("Ter.Equipment.Slot.")))
+			{
+				TypeText = TEXT("Ter.Item.Equipment.Slot.") + TypeText;
+			}
+			if (!TypeText.StartsWith(TEXT("Ter.Item.Equipment.Slot.")))
+			{
+				TypeText = TEXT("Ter.Item.Equipment.Slot.") + TypeText;
 			}
 			SlotType = FGameplayTag::RequestGameplayTag(FName(*TypeText), false);
 			IndexText = MoveTemp(ExplicitIndex);
@@ -139,7 +149,7 @@ namespace TerEquipmentManagerComponentPrivate
 
 	FAutoConsoleCommandWithWorldAndArgs CCmdTerEquipInventoryItem(
 		TEXT("Ter.Debug.EquipInventoryItem"),
-		TEXT("Usage: Ter.Debug.EquipInventoryItem <InventoryIndex> [SlotIndex|SlotType[SlotIndex]]. Common items require an explicit physical slot, e.g. Ter.Debug.EquipInventoryItem 4 Head[0]. CharacterModule.Head[0] and full Ter.Equipment.Slot.* tags are also accepted."),
+		TEXT("Usage: Ter.Debug.EquipInventoryItem <InventoryIndex> [SlotIndex|SlotType[SlotIndex]]. Common items require an explicit physical slot, e.g. Ter.Debug.EquipInventoryItem 4 Head[0] or Burst1[0]. CharacterModule.Head[0], BurstModule.1[0] and full Ter.Item.Equipment.Slot.* tags are also accepted."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			ATerPlayerState* PlayerState = GetFirstTerPlayerState(World);
@@ -150,7 +160,7 @@ namespace TerEquipmentManagerComponentPrivate
 			FTerEquipmentSlot Slot;
 			if (!Equipment || !Equippable || !ParseDebugEquipmentSlot(Args, Equippable->SlotType, Slot))
 			{
-				UE_LOG(LogTer, Warning, TEXT("EQUIPMENT DEBUG: expected <InventoryIndex> [SlotIndex|SlotType[SlotIndex]] for an equippable item. Common items require Head/Torso/Arm/Leg, e.g. Ter.Debug.EquipInventoryItem 4 Head[0]."));
+				UE_LOG(LogTer, Warning, TEXT("EQUIPMENT DEBUG: expected <InventoryIndex> [SlotIndex|SlotType[SlotIndex]] for an equippable item. Common items require Head/Torso/Arm/Leg or Burst1/Burst2/Burst3/Burst4, e.g. Ter.Debug.EquipInventoryItem 4 Burst1[0]."));
 				return;
 			}
 			const bool bAccepted = Equipment->EquipItem(ItemInstance, Slot);
@@ -188,6 +198,10 @@ UTerEquipmentManagerComponent::UTerEquipmentManagerComponent()
 	AddSlot(TerEquipmentSlotTags::CharacterModule_Torso, TerItemTags::Equipment_Equipped_CharacterModule_Torso, NSLOCTEXT("TerEquipmentSlots", "CharacterModule_Torso", "Torso"));
 	AddSlot(TerEquipmentSlotTags::CharacterModule_Arm, TerItemTags::Equipment_Equipped_CharacterModule_Arm, NSLOCTEXT("TerEquipmentSlots", "CharacterModule_Arm", "Arm"));
 	AddSlot(TerEquipmentSlotTags::CharacterModule_Leg, TerItemTags::Equipment_Equipped_CharacterModule_Leg, NSLOCTEXT("TerEquipmentSlots", "CharacterModule_Leg", "Leg"));
+	AddSlot(TerEquipmentSlotTags::BurstModule_1, TerItemTags::Equipment_Equipped_BurstModule_1, NSLOCTEXT("TerEquipmentSlots", "BurstModule_1", "버스트 1"));
+	AddSlot(TerEquipmentSlotTags::BurstModule_2, TerItemTags::Equipment_Equipped_BurstModule_2, NSLOCTEXT("TerEquipmentSlots", "BurstModule_2", "버스트 2"));
+	AddSlot(TerEquipmentSlotTags::BurstModule_3, TerItemTags::Equipment_Equipped_BurstModule_3, NSLOCTEXT("TerEquipmentSlots", "BurstModule_3", "버스트 3"));
+	AddSlot(TerEquipmentSlotTags::BurstModule_4, TerItemTags::Equipment_Equipped_BurstModule_4, NSLOCTEXT("TerEquipmentSlots", "BurstModule_4", "버스트 4"));
 }
 
 FTerItemInfoContext UTerEquipmentManagerComponent::GetItemInfoContext() const
@@ -217,7 +231,12 @@ bool UTerEquipmentManagerComponent::ValidateSlotLayout(FString& OutError) const
 			OutError = TEXT("Katana and GreatSword combat slot types must each have exactly one cell.");
 			return false;
 		}
-		if (!FTerEquipmentSlot::IsValidSlotType(Entry.SlotType) || Entry.SlotType == TerEquipmentSlotTags::CharacterModule_Common || Entry.SlotCount < 1 ||
+		if (TerEquipmentSlots::GetBurstNumber(Entry.SlotType) != 0 && Entry.SlotCount != 1)
+		{
+			OutError = TEXT("Numbered BurstModule slot types must each have exactly one cell.");
+			return false;
+		}
+		if (!FTerEquipmentSlot::IsValidSlotType(Entry.SlotType) || TerEquipmentSlotCompatibility::IsCommonItemType(Entry.SlotType) || Entry.SlotCount < 1 ||
 			SlotTypes.Contains(Entry.SlotType) || !Entry.EquippedTag.IsValid() ||
 			Entry.EquippedTag == TerItemTags::Equipment_Equipped ||
 			!Entry.EquippedTag.MatchesTag(TerItemTags::Equipment_Equipped))
@@ -542,6 +561,29 @@ const UTerItemDefinition* UTerEquipmentManagerComponent::GetItemDefinition(const
 {
 	const UTerEquipmentInstance* Instance = GetEquipmentInstance(EquipmentSlot);
 	return Instance ? Instance->GetSourceItemDefinition() : nullptr;
+}
+
+FTerBurstModifiers UTerEquipmentManagerComponent::GetBurstModifiers(const int32 BurstNumber) const
+{
+	FTerBurstModifiers Result;
+	if (BurstNumber < 1 || BurstNumber > 4) return Result;
+	for (const auto& Pair : EquipmentInstances)
+	{
+		if (Pair.Key.SlotIndex != 0 || TerEquipmentSlots::GetBurstNumber(Pair.Key.SlotType) != BurstNumber) continue;
+		const UTerEquipmentInstance* Equipment = Pair.Value;
+		const UTerItemDefinition* Definition = Equipment ? Equipment->GetSourceItemDefinition() : nullptr;
+		const auto* Fragment = Definition ? Definition->FindFragment<UTerItemFragment_BurstModifier>() : nullptr;
+		if (Fragment)
+		{
+			FString Error;
+			if (!Fragment->GetModifiers(*Definition, Result, Error))
+			{
+				UE_LOG(LogTer, Warning, TEXT("Burst %d modifier '%s': %s"), BurstNumber, *GetNameSafe(Definition), *Error);
+			}
+		}
+		break;
+	}
+	return Result;
 }
 
 const UTerEquipmentInstance* UTerEquipmentManagerComponent::GetEquipmentInstance(const FTerEquipmentSlot EquipmentSlot) const
@@ -1093,7 +1135,9 @@ bool UTerEquipmentManagerComponent::PrepareSaveData(const FString& DataJson, con
 		const FTerEquipmentSaveEntry& SaveEntry = SaveData.Entries[EntryArrayIndex];
 		FGuid InstanceId;
 		if (!FGuid::Parse(SaveEntry.InstanceId, InstanceId) || !InstanceId.IsValid() ||
-			SaveEntry.SlotIndex < 0 || !SaveEntry.SlotType.StartsWith(TEXT("Ter.Equipment.Slot.")) ||
+			SaveEntry.SlotIndex < 0 ||
+			(!SaveEntry.SlotType.StartsWith(TEXT("Ter.Item.Equipment.Slot.")) &&
+			 !SaveEntry.SlotType.StartsWith(TEXT("Ter.Equipment.Slot."))) ||
 			ItemInstanceIds.Contains(InstanceId))
 		{
 			OutError = FString::Printf(TEXT("Entries[%d] has malformed or duplicate slot/InstanceId."), EntryArrayIndex);
@@ -1108,7 +1152,7 @@ bool UTerEquipmentManagerComponent::PrepareSaveData(const FString& DataJson, con
 			OutError = FString::Printf(TEXT("Entries[%d].Slot is duplicated after tag import."), EntryArrayIndex);
 			return false;
 		}
-		if (SlotTag == TerEquipmentSlotTags::CharacterModule_Common)
+		if (TerEquipmentSlotCompatibility::IsCommonItemType(SlotTag))
 		{
 			OutError = TEXT("Common is an item type, not a saved equipment slot.");
 			return false;

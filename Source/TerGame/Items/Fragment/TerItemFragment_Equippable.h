@@ -20,7 +20,7 @@ public:
 
 	virtual void GetProvidedActions(FGameplayTagContainer& OutActions) const override;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment", meta=(Categories="Ter.Equipment.Slot"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment", meta=(Categories="Ter.Item.Equipment.Slot"))
 	FGameplayTag SlotType;
 
 	/** Allows other instances with the same common RowName to be equipped together. */

@@ -1,6 +1,7 @@
 #include "Player/Event/TerPlayerEventLibrary.h"
 
 #include "AbilitySystemComponent.h"
+#include "Player/Event/TerPlayerBurstEvents.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
 #include "Player/TerPlayerState.h"
@@ -16,4 +17,30 @@ bool UTerPlayerEventLibrary::SendPlayerGameplayEvent(AActor* PlayerContext, FGam
 	Data.EventTag = EventTag;
 	ASC->HandleGameplayEvent(EventTag, &Data);
 	return true;
+}
+
+namespace TerPlayerEventLibraryPrivate
+{
+	const FTerPlayerBurstEventData* FindBurstData(const FGameplayEventData& Payload)
+	{
+		for (int32 Index = 0; Index < Payload.TargetData.Num(); ++Index)
+		{
+			const FGameplayAbilityTargetData* Data = Payload.TargetData.Get(Index);
+			if (Data && Data->GetScriptStruct() == FTerPlayerBurstEventData::StaticStruct())
+				return static_cast<const FTerPlayerBurstEventData*>(Data);
+		}
+		return nullptr;
+	}
+}
+
+int32 UTerPlayerEventLibrary::GetBurstFollowUpStage(const FGameplayEventData& Payload)
+{
+	const FTerPlayerBurstEventData* Data = TerPlayerEventLibraryPrivate::FindBurstData(Payload);
+	return Data ? Data->FollowUpStage : 0;
+}
+
+float UTerPlayerEventLibrary::GetBurstHealthDamage(const FGameplayEventData& Payload)
+{
+	const FTerPlayerBurstEventData* Data = TerPlayerEventLibraryPrivate::FindBurstData(Payload);
+	return Data ? Data->HealthDamage : 0.0f;
 }

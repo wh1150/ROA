@@ -16,6 +16,7 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Action_UI_Equip, "Ter.Item.Action.UI.Equip");
 	UE_DEFINE_GAMEPLAY_TAG(Action_UI_Unequip, "Ter.Item.Action.UI.Unequip");
 	UE_DEFINE_GAMEPLAY_TAG(Action_UI_AssignQuickSlot, "Ter.Item.Action.UI.AssignQuickSlot");
+	UE_DEFINE_GAMEPLAY_TAG(Info_Section, "Ter.Item.Info.Section");
 	UE_DEFINE_GAMEPLAY_TAG(Info_Charges, "Ter.Item.Info.Charges");
 	UE_DEFINE_GAMEPLAY_TAG(Info_UpgradeLevel, "Ter.Item.Info.UpgradeLevel");
 	UE_DEFINE_GAMEPLAY_TAG(Info_SlotType, "Ter.Item.Info.SlotType");
@@ -68,6 +69,10 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_CharacterModule_Torso, "Ter.Item.Equipment.Equipped.CharacterModule.Torso");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_CharacterModule_Arm, "Ter.Item.Equipment.Equipped.CharacterModule.Arm");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_CharacterModule_Leg, "Ter.Item.Equipment.Equipped.CharacterModule.Leg");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_BurstModule_1, "Ter.Item.Equipment.Equipped.BurstModule.1");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_BurstModule_2, "Ter.Item.Equipment.Equipped.BurstModule.2");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_BurstModule_3, "Ter.Item.Equipment.Equipped.BurstModule.3");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Equipped_BurstModule_4, "Ter.Item.Equipment.Equipped.BurstModule.4");
 
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana_Attack1, "Ter.Item.Equipment.Katana.Attack1");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana_Attack2, "Ter.Item.Equipment.Katana.Attack2");

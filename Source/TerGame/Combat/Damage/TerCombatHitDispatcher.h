@@ -13,6 +13,7 @@ struct TERGAME_API FTerCombatHitDispatchParams
 {
 	UAbilitySystemComponent* SourceAbilitySystem = nullptr;
 	AActor* Target = nullptr;
+	const UObject* SourceObject = nullptr;
 	FHitResult HitResult;
 	FName HitId = NAME_None;
 	FVector AttackDirection = FVector::ZeroVector;
