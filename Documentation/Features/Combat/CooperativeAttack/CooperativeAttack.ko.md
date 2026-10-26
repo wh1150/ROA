@@ -33,6 +33,7 @@
 - 준비 유지 시간(`PreparationHoldDuration`, 기본 2초)은 협공 모션(복귀 블렌드 포함)이 끝난 순간과 마지막 플레이어 공격 시작 중 더 늦은 쪽부터 센다.
 - **패턴 선택:** 협공 모듈(`UTerCooperativeAttackModuleData`, `UTerBurstSlotUpgradeModuleData` 상속)을 아이템의 `BurstSlotUpgradeModule.Module`에 지정한다. `Equippable.SlotType`은 `Ter.Item.Equipment.Slot.BurstModule.1`~`.4` 또는 `.Common`을 허용하고, Manager가 장착한 칸 번호로 조회한다. 기존 번호별 아이템은 유지한다. `MainPattern`은 그 버스트 본 동작에, `FollowUpPatterns[i]`는 i번째 후속타에 나간다. 아이템이 부여한 협공 GA가 기존 버스트 이벤트와 번호 필터로 패턴을 선택한다. 모듈이 없거나 평타면 출격하지 않는다.
 - **장비 액터와 프리로드:** 모듈 `EquipmentActors`와 장비 액터 레지스트리의 키는 `Ter.Item.Equipment.Actor.CooperativeAttack`으로 지정한다. 저장된 `Ter.Equipment.Actor.CooperativeAttack`은 redirect로 읽고 에셋을 다시 저장한다. `MainPattern`·`FollowUpPatterns`의 애니메이션은 데이터 에셋 `GetPreloadAssets`를 통해 아이템 `Equipped` 번들과 GA에 같은 목록으로 전달한다. 아이템도 다시 저장해 번들을 갱신한다.
+- 패턴 DA의 애니메이션 경로를 바꾸면 그 협공 모듈을 참조하는 아이템도 다시 저장해야 `Equipped` 번들이 갱신되고, 번들 경로가 로드되지 않으면 장착과 세이브 복원이 실패한다.
 - **한 모션 안 여러 번 출격:** 플레이어 공격 모션이 이어지는 동안 그 모션의 패턴을 기억하고, `AttackTrace` 노티파이(발동 신호)가 올 때마다 협공이 공격 가능한 상태(협공 애니 중이 아니고 쿨타임 끝)면 출격한다. 기억은 플레이어가 공격 상태를 벗어나거나 다음 공격 모션이 시작될 때 지운다. 테스트 모드는 출격할 때마다 다음 테스트 패턴으로 넘어간다.
 - 공격 애니메이션 중 요청은 무시하고 예약하지 않는다. 쿨타임(기본 1초)은 **협공 애니메이션이 끝난 순간**부터 센다. 준비 자세로 돌아오는 블렌드 중에도 쿨타임이 끝났으면 블렌드를 끊고 다음 협공을 준비·출격한다.
 - 출격 전에 플레이어 공격이 취소되면 그 공격의 협공 트리거만 해제하고 준비 자세는 유지한다.

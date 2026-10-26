@@ -202,6 +202,7 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 				if (!Active) continue;
 				BeforeStacks = Active->Spec.GetStackCount();
 				// GAS shares class/source stacks. Never adopt external stacks or silently replace their magnitude.
+				// Duration is not compared: successful applications refresh the whole stack with the last duration (D11).
 				bCompatible &= CountOwnedEventStacks(Target, Handle) == BeforeStacks &&
 					Active->Spec.SetByCallerTagMagnitudes.OrderIndependentCompareEqual(
 						Spec.Data->SetByCallerTagMagnitudes);

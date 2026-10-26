@@ -78,6 +78,10 @@ struct TERGAME_API FTerEquipmentEffectRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment")
 	float Magnitude = 0.0f;
 
+	/** Event duration in seconds; zero keeps EventStack until unequip. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(Units="s", DataTableImportOptional))
+	float Duration = 0.0f;
+
 	/** Per equipped effect entry. Zero permits every event; cooldown is not saved. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Equipment", meta=(ClampMin="0", Units="s"))
 	float CooldownSeconds = 0.0f;

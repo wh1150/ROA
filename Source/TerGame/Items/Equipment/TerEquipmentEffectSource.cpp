@@ -42,21 +42,15 @@ namespace TerEquipmentEffectSourcePrivate
 		if (!TerEquipmentEffects::IsEventEffect(Entry.Timing)) return Arguments;
 		const FText* EventName = Registry.EventDisplayNames.Find(Entry.EventTag);
 		if (EventName && !EventName->IsEmpty()) Arguments.Add(TEXT("Event"), *EventName);
+		if ((Entry.Timing == ETerEquipmentEffectTiming::EventDuration || Entry.Timing == ETerEquipmentEffectTiming::EventStack) &&
+			FMath::IsFinite(Entry.Duration) && Entry.Duration > 0.0f)
+		{
+			Arguments.Add(TEXT("Duration"), Entry.Duration);
+		}
 		UClass* EffectClass = Entry.ResolvedEffectClass.Get();
 		if (!EffectClass && Registration) EffectClass = Registration->EffectClass.Get();
 		const UGameplayEffect* GE = EffectClass ? EffectClass->GetDefaultObject<UGameplayEffect>() : nullptr;
 		if (!GE) return Arguments;
-		if (Entry.Timing == ETerEquipmentEffectTiming::EventDuration || Entry.Timing ==
-			ETerEquipmentEffectTiming::EventStack)
-		{
-			float Duration = 0.0f;
-			if (GE->DurationPolicy == EGameplayEffectDurationType::HasDuration &&
-				GE->DurationMagnitude.GetStaticMagnitudeIfPossible(1.0f, Duration) && FMath::IsFinite(Duration) &&
-				Duration > 0.0f)
-			{
-				Arguments.Add(TEXT("Duration"), Duration);
-			}
-		}
 		if (Entry.Timing == ETerEquipmentEffectTiming::EventStack && GE->GetStackLimitCount() > 0)
 		{
 			Arguments.Add(TEXT("MaxStack"), GE->GetStackLimitCount());
@@ -117,26 +111,22 @@ namespace TerEquipmentEffectSourcePrivate
 		case ETerEquipmentEffectTiming::Persistent:
 		case ETerEquipmentEffectTiming::TagConditional: RequiredDuration = EGameplayEffectDurationType::Infinite; break;
 		case ETerEquipmentEffectTiming::EventInstant: RequiredDuration = EGameplayEffectDurationType::Instant; break;
-		case ETerEquipmentEffectTiming::EventDuration: RequiredDuration = EGameplayEffectDurationType::HasDuration; break;
-		case ETerEquipmentEffectTiming::EventStack:
-			Check(Effect.DurationPolicy != EGameplayEffectDurationType::Infinite && Effect.DurationPolicy != EGameplayEffectDurationType::HasDuration, TEXT("DurationPolicy"), TEXT("스택 효과의 기간 형식이 다름"), UEnum::GetValueAsString(Effect.DurationPolicy), TEXT("Infinite / HasDuration")); break;
+		case ETerEquipmentEffectTiming::EventDuration:
+		case ETerEquipmentEffectTiming::EventStack: RequiredDuration = EGameplayEffectDurationType::Infinite; break;
 		default: break; // Timing itself is reported by ValidateEntry.
 		}
-		Check(Effect.DurationPolicy != RequiredDuration, TEXT("DurationPolicy"), TEXT("Timing에 맞는 기간 형식이 필요함"), UEnum::GetValueAsString(Effect.DurationPolicy), UEnum::GetValueAsString(RequiredDuration));
-		const bool bDuration = Effect.DurationPolicy == EGameplayEffectDurationType::HasDuration;
-		if (bDuration)
-		{
-			float Duration = 0.0f;
-			const bool bStatic = Effect.DurationMagnitude.GetStaticMagnitudeIfPossible(1.0f, Duration);
-			Check(!bStatic, TEXT("DurationMagnitude"), TEXT("레벨 1에서 평가할 ScalableFloat가 필요함"));
-			if (bStatic) Check(!FMath::IsFinite(Duration) || Duration <= 0.0f, TEXT("DurationMagnitude"), TEXT("양의 유한 기간이 필요함"), LexToString(Duration), TEXT("finite > 0"));
-		}
+		Check(Effect.DurationPolicy == EGameplayEffectDurationType::HasDuration || Effect.DurationPolicy != RequiredDuration,
+			TEXT("DurationPolicy"), TEXT("Timing에 맞는 기간 형식이 필요함; 지속시간은 효과 row의 Duration에서 정함"),
+			UEnum::GetValueAsString(Effect.DurationPolicy), UEnum::GetValueAsString(RequiredDuration));
 		const auto RequiredStacking = bStack ? EGameplayEffectStackingType::AggregateBySource : EGameplayEffectStackingType::None;
 		Check(Effect.GetStackingType() != RequiredStacking, TEXT("StackingType"), TEXT("Timing에 맞는 스택 형식이 필요함"), UEnum::GetValueAsString(Effect.GetStackingType()), UEnum::GetValueAsString(RequiredStacking));
 		if (bStack)
 		{
 			Check(Effect.GetStackLimitCount() < 1, TEXT("StackLimitCount"), TEXT("스택 상한이 너무 작음"), LexToString(Effect.GetStackLimitCount()), TEXT(">= 1"));
-			Check(bDuration && Effect.GetStackExpirationPolicy() != EGameplayEffectStackingExpirationPolicy::ClearEntireStack, TEXT("StackExpirationPolicy"), TEXT("기간 만료 때 전체 스택을 제거해야 함"), UEnum::GetValueAsString(Effect.GetStackExpirationPolicy()), TEXT("ClearEntireStack"));
+			Check(Effect.GetStackExpirationPolicy() != EGameplayEffectStackingExpirationPolicy::ClearEntireStack, TEXT("StackExpirationPolicy"), TEXT("기간 만료 때 전체 스택을 제거해야 함"), UEnum::GetValueAsString(Effect.GetStackExpirationPolicy()), TEXT("ClearEntireStack"));
+			Check(Effect.StackDurationRefreshPolicy != EGameplayEffectStackingDurationPolicy::RefreshOnSuccessfulApplication,
+				TEXT("StackDurationRefreshPolicy"), TEXT("새 스택 적용 때 마지막 지속시간으로 갱신해야 함"),
+				UEnum::GetValueAsString(Effect.StackDurationRefreshPolicy), TEXT("RefreshOnSuccessfulApplication"));
 			Check(Effect.bClearStackOnOverflow, TEXT("bClearStackOnOverflow"), TEXT("장비 스택 소유권을 유지해야 함"), TEXT("true"), TEXT("false"));
 			Check(!Effect.OverflowEffects.IsEmpty(), TEXT("OverflowEffects"), TEXT("초과 효과를 지원하지 않음"), LexToString(Effect.OverflowEffects.Num()), TEXT("0"));
 		}
@@ -177,6 +167,11 @@ namespace TerEquipmentEffectSourcePrivate
 		if (!bHasMagnitudeData) return; // Missing row fields are unknown, not default-valued authoring errors.
 		Check(!Entry.EffectTag.IsValid(), TEXT("EffectTag"), TEXT("효과 태그가 지정되지 않음"));
 		Check(!FMath::IsFinite(Entry.Magnitude), TEXT("Magnitude"), TEXT("유한한 값이 필요함"), LexToString(Entry.Magnitude), TEXT("finite"));
+		Check(!FMath::IsFinite(Entry.Duration), TEXT("Duration"), TEXT("유한한 값이 필요함"), LexToString(Entry.Duration), TEXT("finite"));
+		Check(Entry.Timing == ETerEquipmentEffectTiming::EventDuration && Entry.Duration <= 0.0f, TEXT("Duration"), TEXT("EventDuration은 양의 지속시간이 필요함"), LexToString(Entry.Duration), TEXT("> 0"));
+		Check(Entry.Timing == ETerEquipmentEffectTiming::EventStack && Entry.Duration < 0.0f, TEXT("Duration"), TEXT("EventStack은 음수 지속시간을 사용할 수 없음"), LexToString(Entry.Duration), TEXT(">= 0"));
+		Check((Entry.Timing == ETerEquipmentEffectTiming::Persistent || Entry.Timing == ETerEquipmentEffectTiming::TagConditional || Entry.Timing == ETerEquipmentEffectTiming::EventInstant) && Entry.Duration != 0.0f,
+			TEXT("Duration"), TEXT("이 Timing의 지속시간은 0이어야 함"), LexToString(Entry.Duration), TEXT("0"));
 		Check(!FMath::IsFinite(Entry.CooldownSeconds), TEXT("CooldownSeconds"), TEXT("유한한 값이 필요함"), LexToString(Entry.CooldownSeconds), TEXT("finite"));
 		Check(Entry.CooldownSeconds < 0.0f, TEXT("CooldownSeconds"), TEXT("음수 대기 시간은 사용할 수 없음"), LexToString(Entry.CooldownSeconds), TEXT(">= 0"));
 		Check(!bEvent && Entry.CooldownSeconds != 0.0f, TEXT("CooldownSeconds"), TEXT("지속 효과는 대기 시간을 사용할 수 없음"), LexToString(Entry.CooldownSeconds), TEXT("0"));
@@ -198,8 +193,7 @@ void TerEquipmentEffects::CollectEffectShapeErrors(const UGameplayEffect& Effect
 	Entry.Timing = Effect.GetStackingType() == EGameplayEffectStackingType::AggregateBySource ? ETerEquipmentEffectTiming::EventStack
 		: Effect.FindComponent<UTargetTagRequirementsGameplayEffectComponent>() ? ETerEquipmentEffectTiming::TagConditional
 		: Effect.DurationPolicy == EGameplayEffectDurationType::Instant ? ETerEquipmentEffectTiming::EventInstant
-		: Effect.DurationPolicy == EGameplayEffectDurationType::Infinite ? ETerEquipmentEffectTiming::Persistent
-		: ETerEquipmentEffectTiming::EventDuration;
+		: ETerEquipmentEffectTiming::Persistent; // Infinite supports both Persistent and EventDuration; HasDuration fails validation.
 	TerEquipmentEffectSourcePrivate::ValidateEffect(Effect, Entry, SetByCallerTag, Errors);
 }
 #endif
@@ -215,6 +209,7 @@ FTerEquipmentEffectDefinition FTerEquipmentEffectDefinition::FromRow(
 	Result.bMatchEquippedBurstNumber = Entry.bMatchEquippedBurstNumber;
 	Result.EffectTag = Row.EffectTag;
 	Result.Magnitude = Row.Magnitude;
+	Result.Duration = Row.Duration;
 	Result.CooldownSeconds = Row.CooldownSeconds;
 	Result.Description = Row.Description;
 	Result.SourceLabel = FString::Printf(TEXT("%s row '%s'"),
@@ -231,6 +226,16 @@ bool FTerEquipmentEffectSource::BuildEffectSpecs(UAbilitySystemComponent& Abilit
 	EffectContext.AddSourceObject(SourceObject);
 	for (auto& Entry : Effects)
 	{
+		const bool bDuration = Entry.Timing == ETerEquipmentEffectTiming::EventDuration;
+		const bool bStack = Entry.Timing == ETerEquipmentEffectTiming::EventStack;
+		if ((bDuration && (!FMath::IsFinite(Entry.Duration) || Entry.Duration <= 0.0f)) ||
+			(bStack && (!FMath::IsFinite(Entry.Duration) || Entry.Duration < 0.0f)))
+		{
+			OutError = Message(Entry.SourceLabel + TEXT(".Duration"),
+				TEXT("이벤트 효과의 지속시간이 올바르지 않음"), LexToString(Entry.Duration),
+				bDuration ? TEXT("finite > 0") : TEXT("finite >= 0"));
+			OutSpecs.Reset(); return false;
+		}
 		if (!EffectRegistry)
 		{
 			OutError = Message(Entry.SourceLabel + TEXT(".EffectRegistry"), TEXT("효과 레지스트리가 지정되지 않음"));
@@ -303,6 +308,10 @@ bool FTerEquipmentEffectSource::BuildEventEffectSpec(const FTerEquipmentEffectDe
 		return false;
 	}
 	OutSpec.Data->SetSetByCallerMagnitude(Entry.ResolvedSetByCallerTag, Entry.Magnitude);
+	if ((Entry.Timing == ETerEquipmentEffectTiming::EventDuration || Entry.Timing == ETerEquipmentEffectTiming::EventStack) && Entry.Duration > 0.0f)
+	{
+		OutSpec.Data->SetDuration(Entry.Duration, true);
+	}
 	return true;
 }
 
