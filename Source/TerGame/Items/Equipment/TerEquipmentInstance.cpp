@@ -66,6 +66,11 @@ void UTerEquipmentInstance::GrantPassiveAbilities()
 	if (EffectRuntime) EffectRuntime->GrantPassiveAbilities();
 }
 
+const FTerEquipmentEffectSource* UTerEquipmentInstance::GetEffectSource() const
+{
+	return EffectRuntime ? &EffectRuntime->GetEffectSource() : nullptr;
+}
+
 void UTerEquipmentInstance::StartEventSubscriptions()
 {
 	if (EffectRuntime) EffectRuntime->StartEventSubscriptions();

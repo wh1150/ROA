@@ -4,6 +4,7 @@
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
 #include "Items/TerItemTags.h"
+#include "Items/Equipment/TerEquipmentValidation.h"
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
 #endif
@@ -17,39 +18,37 @@ namespace TerItemFragment_BurstModifierPrivate
 		Arguments.Add(TEXT("PoiseDamageMultiplier"), FText::AsNumber(Row.PoiseDamageMultiplier));
 		return Arguments;
 	}
+	const FTerBurstModifierRow* CollectData(const UTerItemFragment_BurstModifier& Fragment,
+		const UTerItemDefinition& Definition, TArray<FString>& Errors, bool bEditor)
+	{
+		using namespace TerEquipmentValidation;
+		const FString Location = Path(&Definition, TEXT("BurstModifier.ModifierRow"), Fragment.ModifierRow.DataTable, Fragment.ModifierRow.RowName);
+		const auto* Row = CollectRow<FTerBurstModifierRow>(Fragment.ModifierRow, Location, Errors);
+		if (!bEditor) return Row;
+		const auto* Equippable = Definition.FindFragment<UTerItemFragment_Equippable>();
+		if (!Equippable) Errors.Add(Message(Path(&Definition, TEXT("BurstModifier.Equippable")), TEXT("Equippable Fragment가 없음")));
+		else if (TerEquipmentSlots::GetBurstNumber(Equippable->SlotType) == 0 && Equippable->SlotType != TerEquipmentSlotTags::BurstModule_Common)
+			Errors.Add(Message(Path(&Definition, TEXT("BurstModifier.Equippable.SlotType")), TEXT("버스트 수정자를 지원하지 않는 슬롯"), Equippable->SlotType.ToString(), TEXT("numbered / Common BurstModule")));
+		if (Row)
+		{
+			if (Row->ItemRowName != Definition.GetRowName()) Errors.Add(Message(Location + TEXT(".ItemRowName"), TEXT("아이템 row 이름과 다름"), Row->ItemRowName.ToString(), Definition.GetRowName().ToString()));
+			for (const auto& Pair : {TPair<const TCHAR*, float>(TEXT("DamageMultiplier"), Row->DamageMultiplier), TPair<const TCHAR*, float>(TEXT("PoiseDamageMultiplier"), Row->PoiseDamageMultiplier)})
+			{
+				if (!FMath::IsFinite(Pair.Value)) Errors.Add(Message(Location + TEXT(".") + Pair.Key, TEXT("배율이 유한하지 않음"), LexToString(Pair.Value), TEXT("finite")));
+				if (Pair.Value < 0.0f) Errors.Add(Message(Location + TEXT(".") + Pair.Key, TEXT("배율이 음수임"), LexToString(Pair.Value), TEXT(">= 0")));
+			}
+		}
+		return Row;
+	}
+
 }
 
 const FTerBurstModifierRow* UTerItemFragment_BurstModifier::ResolveRow(
 	const UTerItemDefinition& Definition, FString& OutError) const
 {
-	const auto* Equippable = Definition.FindFragment<UTerItemFragment_Equippable>();
-	if (!Equippable || (TerEquipmentSlots::GetBurstNumber(Equippable->SlotType) == 0 &&
-		Equippable->SlotType != TerEquipmentSlotTags::BurstModule_Common))
-	{
-		OutError = TEXT("BurstModifier requires a numbered or Common BurstModule Equippable type.");
-		return nullptr;
-	}
-	if (!ModifierRow.DataTable || ModifierRow.DataTable->GetRowStruct() != FTerBurstModifierRow::StaticStruct() ||
-		ModifierRow.RowName.IsNone())
-	{
-		OutError = TEXT("BurstModifier requires a selected FTerBurstModifierRow.");
-		return nullptr;
-	}
-	const auto* Row = ModifierRow.DataTable->FindRow<FTerBurstModifierRow>(ModifierRow.RowName, TEXT("BurstModifier"), false);
-	if (!Row || Definition.GetRowName().IsNone() || Row->ItemRowName != Definition.GetRowName())
-	{
-		OutError = FString::Printf(TEXT("BurstModifier row '%s': expected ItemRowName '%s'."),
-			*ModifierRow.RowName.ToString(), *Definition.GetRowName().ToString());
-		return nullptr;
-	}
-	FTerBurstModifiers Values;
-	Values.DamageMultiplier = Row->DamageMultiplier;
-	Values.PoiseDamageMultiplier = Row->PoiseDamageMultiplier;
-	if (!Values.IsValid())
-	{
-		OutError = TEXT("BurstModifier multipliers must be finite and nonnegative.");
-		return nullptr;
-	}
+	TArray<FString> Errors;
+	const auto* Row = TerItemFragment_BurstModifierPrivate::CollectData(*this, Definition, Errors, false);
+	if (!Errors.IsEmpty()) { OutError = Errors[0]; return nullptr; }
 	return Row;
 }
 
@@ -108,13 +107,10 @@ void UTerItemFragment_BurstModifier::GetInfoRows(const UTerItemInstance& Instanc
 EDataValidationResult UTerItemFragment_BurstModifier::ValidateFragment(
 	const UTerItemDefinition& Definition, FDataValidationContext& Context) const
 {
-	FString Error;
-	const auto* Row = ResolveRow(Definition, Error);
-	if (!Row)
-	{
-		Context.AddError(FText::FromString(Error));
-		return EDataValidationResult::Invalid;
-	}
+	TArray<FString> Errors;
+	const auto* Row = TerItemFragment_BurstModifierPrivate::CollectData(*this, Definition, Errors, true);
+	const auto Result = TerEquipmentValidation::Report(Context, Errors);
+	if (!Row) return Result;
 	const FFormatNamedArguments Arguments = TerItemFragment_BurstModifierPrivate::GetArguments(*Row);
 	TArray<FString> Names;
 	FTextFormat(Row->Description).GetFormatArgumentNames(Names);
@@ -123,9 +119,9 @@ EDataValidationResult UTerItemFragment_BurstModifier::ValidateFragment(
 		if (!Arguments.Contains(Name))
 		{
 			Context.AddWarning(FText::FromString(FString::Printf(
-				TEXT("BurstModifier description: unknown argument '%s'; displayed as empty."), *Name)));
+				TEXT("%s: 알 수 없는 인자 %s를 빈 값으로 표시함"), *TerEquipmentValidation::Path(&Definition, TEXT("BurstModifier.ModifierRow.Description"), ModifierRow.DataTable, ModifierRow.RowName), *Name)));
 		}
 	}
-	return EDataValidationResult::Valid;
+	return Result;
 }
 #endif

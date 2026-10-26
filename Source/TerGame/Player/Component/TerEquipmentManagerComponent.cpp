@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Player/Component/TerEquipmentManagerComponent.h"
+#include "Items/Equipment/TerEquipmentValidation.h"
+#include "UObject/UnrealType.h"
 #include "Items/Equipment/TerEquipmentSetDefinition.h"
 #include "Items/Equipment/TerEquipmentEffectRuntime.h"
 
@@ -63,7 +65,7 @@ namespace TerEquipmentManagerComponentPrivate
 		OutError.Reset();
 		if (!IsValid(ItemDefinition))
 		{
-			OutError = TEXT("ItemDefinition is invalid.");
+			OutError = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("ItemDefinition")), TEXT("아이템 정의가 유효하지 않음"));
 			return false;
 		}
 
@@ -72,8 +74,7 @@ namespace TerEquipmentManagerComponentPrivate
 		if (!DefinitionId.IsValid()
 			|| !UTerAssetManager::Get().GetPrimaryAssetLoadList(EquippedPaths, DefinitionId, { FTerBundles::Equipped }, false))
 		{
-			OutError = FString::Printf(TEXT("ItemDefinition '%s' with PrimaryAssetId '%s' is not registered."),
-				*GetNameSafe(ItemDefinition), *DefinitionId.ToString());
+			OutError = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("ItemDefinition.PrimaryAssetId")), TEXT("AssetManager에 등록되지 않음"), DefinitionId.ToString(), TEXT("registered PrimaryAssetId"));
 			return false;
 		}
 		for (const FSoftObjectPath& Path : EquippedPaths)
@@ -81,7 +82,7 @@ namespace TerEquipmentManagerComponentPrivate
 			UObject* Asset = Path.ResolveObject();
 			if (!Asset)
 			{
-				OutError = FString::Printf(TEXT("Equipped asset '%s' is not loaded."), *Path.ToString());
+				OutError = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("ItemDefinition.Equipped")), TEXT("에셋이 로드되지 않음"), Path.ToString(), TEXT("resident asset"));
 				if (OutAssets) OutAssets->Reset();
 				return false;
 			}
@@ -121,62 +122,75 @@ FTerItemInfoContext UTerEquipmentManagerComponent::GetItemInfoContext() const
 		Context.SlotDisplayNames.Add(Entry.SlotType, Entry.DisplayName);
 	}
 	Context.EquipmentSets = SetSummaries;
+	for (const auto& Pair : EquipmentInstances)
+	{
+		const auto* Instance = Pair.Value.Get();
+		const auto* Source = Instance ? Instance->GetEffectSource() : nullptr;
+		if (Source && Instance->GetSourceItemInstance())
+			Context.EquippedEffectSources.Add(Instance->GetSourceItemInstance()->GetInstanceId(), *Source);
+	}
 	return Context;
 }
 
 FText UTerEquipmentManagerComponent::GetSlotDisplayName(FGameplayTag SlotType) const
 {
-	return GetItemInfoContext().GetSlotDisplayName(SlotType);
+	for (const auto& Entry : SlotLayout)
+		if (Entry.SlotType == SlotType && !Entry.DisplayName.IsEmpty()) return Entry.DisplayName;
+	return FText::FromString(SlotType.ToString());
+}
+
+void UTerEquipmentManagerComponent::CollectSlotLayoutErrors(TArray<FString>& Errors) const
+{
+	using namespace TerEquipmentValidation;
+	TSet<FGameplayTag> SlotTypes;
+	for (int32 Index = 0; Index < SlotLayout.Num(); ++Index)
+	{
+		const auto& Entry = SlotLayout[Index];
+		const FString Location = Path(this, FString::Printf(TEXT("EquipmentManager.SlotLayout[%d]"), Index));
+		if ((Entry.SlotType == TerEquipmentSlots::Katana.SlotType || Entry.SlotType == TerEquipmentSlots::GreatSword.SlotType) && Entry.SlotCount != 1)
+			Errors.Add(Message(Location + TEXT(".SlotCount"), TEXT("무기 슬롯은 칸이 하나여야 함"), LexToString(Entry.SlotCount), TEXT("1")));
+		if (TerEquipmentSlots::GetBurstNumber(Entry.SlotType) != 0 && Entry.SlotCount != 1)
+			Errors.Add(Message(Location + TEXT(".SlotCount"), TEXT("번호별 버스트 슬롯은 칸이 하나여야 함"), LexToString(Entry.SlotCount), TEXT("1")));
+		if (!FTerEquipmentSlot::IsValidSlotType(Entry.SlotType)) Errors.Add(Message(Location + TEXT(".SlotType"), TEXT("슬롯 종류가 유효하지 않음"), Entry.SlotType.ToString(), TEXT("Ter.Item.Equipment.Slot child")));
+		if (TerEquipmentSlotCompatibility::IsCommonItemType(Entry.SlotType)) Errors.Add(Message(Location + TEXT(".SlotType"), TEXT("Common은 물리 슬롯에 사용할 수 없음"), Entry.SlotType.ToString(), TEXT("physical slot type")));
+		if (Entry.SlotCount < 1) Errors.Add(Message(Location + TEXT(".SlotCount"), TEXT("칸 개수는 양수여야 함"), LexToString(Entry.SlotCount), TEXT(">= 1")));
+		if (SlotTypes.Contains(Entry.SlotType)) Errors.Add(Message(Location + TEXT(".SlotType"), TEXT("슬롯 종류가 중복됨"), Entry.SlotType.ToString(), TEXT("unique slot type")));
+		if (!Entry.EquippedTag.IsValid()) Errors.Add(Message(Location + TEXT(".EquippedTag"), TEXT("장착 태그가 지정되지 않음")));
+		if (Entry.EquippedTag == TerItemTags::Equipment_Equipped) Errors.Add(Message(Location + TEXT(".EquippedTag"), TEXT("장착 태그에 루트를 사용할 수 없음"), Entry.EquippedTag.ToString(), TEXT("Ter.Item.Equipment.Equipped child")));
+		if (Entry.EquippedTag.IsValid() && !Entry.EquippedTag.MatchesTag(TerItemTags::Equipment_Equipped)) Errors.Add(Message(Location + TEXT(".EquippedTag"), TEXT("장착 태그의 계층이 다름"), Entry.EquippedTag.ToString(), TEXT("Ter.Item.Equipment.Equipped child")));
+		SlotTypes.Add(Entry.SlotType);
+	}
 }
 
 bool UTerEquipmentManagerComponent::ValidateSlotLayout(FString& OutError) const
 {
-	TSet<FGameplayTag> SlotTypes;
-	for (const FTerEquipmentSlotLayout& Entry : SlotLayout)
-	{
-		if ((Entry.SlotType == TerEquipmentSlots::Katana.SlotType || Entry.SlotType == TerEquipmentSlots::GreatSword.SlotType) &&
-			Entry.SlotCount != 1)
-		{
-			OutError = TEXT("Katana and GreatSword combat slot types must each have exactly one cell.");
-			return false;
-		}
-		if (TerEquipmentSlots::GetBurstNumber(Entry.SlotType) != 0 && Entry.SlotCount != 1)
-		{
-			OutError = TEXT("Numbered BurstModule slot types must each have exactly one cell.");
-			return false;
-		}
-		if (!FTerEquipmentSlot::IsValidSlotType(Entry.SlotType) || TerEquipmentSlotCompatibility::IsCommonItemType(Entry.SlotType) || Entry.SlotCount < 1 ||
-			SlotTypes.Contains(Entry.SlotType) || !Entry.EquippedTag.IsValid() ||
-			Entry.EquippedTag == TerItemTags::Equipment_Equipped ||
-			!Entry.EquippedTag.MatchesTag(TerItemTags::Equipment_Equipped))
-		{
-			OutError = TEXT("Slot layout requires unique slot types, positive counts and child tags of Ter.Item.Equipment.Equipped.");
-			return false;
-		}
-		SlotTypes.Add(Entry.SlotType);
-	}
-	return true;
+	TArray<FString> Errors;
+	CollectSlotLayoutErrors(Errors);
+	OutError = FString::Join(Errors, TEXT("\n"));
+	return Errors.IsEmpty();
 }
 
 #if WITH_EDITOR
+void UTerEquipmentManagerComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UTerEquipmentManagerComponent, SlotLayout))
+	{
+		bSlotLayoutValidated = false;
+		bSlotLayoutValid = false;
+		SlotLayoutError.Reset();
+	}
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
 EDataValidationResult UTerEquipmentManagerComponent::IsDataValid(FDataValidationContext& Context) const
 {
-	const EDataValidationResult SuperResult = Super::IsDataValid(Context);
-	for (const FTerEquipmentSlotLayout& Entry : SlotLayout)
-	{
-		if (Entry.DisplayName.IsEmpty())
-		{
-			Context.AddWarning(FText::FromString(FString::Printf(TEXT("Equipment slot layout '%s' has no display name for '%s'; tag text will be displayed."),
-				*GetName(), *Entry.SlotType.ToString())));
-		}
-	}
-	FString Error;
-	if (!ValidateSlotLayout(Error))
-	{
-		Context.AddError(FText::FromString(Error));
-		return EDataValidationResult::Invalid;
-	}
-	return SuperResult == EDataValidationResult::Invalid ? SuperResult : EDataValidationResult::Valid;
+	const auto SuperResult = Super::IsDataValid(Context);
+	TArray<FString> Errors;
+	CollectSlotLayoutErrors(Errors);
+	for (int32 Index = 0; Index < SlotLayout.Num(); ++Index)
+		if (SlotLayout[Index].DisplayName.IsEmpty()) Context.AddWarning(FText::FromString(TerEquipmentValidation::Message(
+			TerEquipmentValidation::Path(this, FString::Printf(TEXT("EquipmentManager.SlotLayout[%d].DisplayName"), Index)), TEXT("표시 이름이 없어 태그를 표시함"))));
+	return CombineDataValidationResults(SuperResult, TerEquipmentValidation::Report(Context, Errors));
 }
 #endif
 
@@ -232,7 +246,7 @@ bool UTerEquipmentManagerComponent::ValidateEquipmentDuplicates(const UTerItemIn
 	// Preserve restored violations, but do not let a request increase them. Moves and replacements remain legal.
 	if (!bAllowDuplicates && After > 1 && After > Before)
 	{
-		UE_LOG(LogTer, Warning, TEXT("Cannot equip item: duplicate RowName '%s' is not allowed."), *Definition->GetRowName().ToString());
+		UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(TerEquipmentValidation::Path(Definition, TEXT("Equippable.bAllowDuplicateRowName")), TEXT("중복 장착이 허용되지 않음"), Definition->GetRowName().ToString(), TEXT("unique RowName")));
 		return false;
 	}
 	return true;
@@ -244,7 +258,7 @@ bool UTerEquipmentManagerComponent::ValidateEquipmentPower(const UTerItemInstanc
 	UAbilitySystemComponent* AbilitySystem = TerEquipmentManagerComponentPrivate::GetAbilitySystem(GetOwner());
 	if (!AbilitySystem || !AbilitySystem->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetMaxPowerAttribute()))
 	{
-		UE_LOG(LogTer, Warning, TEXT("Cannot equip item: owner's ASC has no MaxPower attribute."));
+		UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemInstance ? ItemInstance->GetDefinition() : nullptr, TEXT("EquipmentManager.ASC.MaxPower")), TEXT("소유자 ASC에 MaxPower AttributeSet이 없음")));
 		return false;
 	}
 	// Exclude the destination and the source's original cell once each, including during a move.
@@ -273,7 +287,7 @@ bool UTerEquipmentManagerComponent::ValidateEquipmentPower(const UTerItemInstanc
 	const float MaxPower = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxPowerAttribute());
 	if (!FMath::IsFinite(RequiredPower) || !FMath::IsFinite(MaxPower) || RequiredPower > MaxPower)
 	{
-		UE_LOG(LogTer, Warning, TEXT("Cannot equip item: required power %.3f exceeds MaxPower %.3f (or budget is invalid)."), RequiredPower, MaxPower);
+		UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemInstance ? ItemInstance->GetDefinition() : nullptr, TEXT("Equippable.EquipmentTable.PowerCost")), TEXT("전력 예산을 만족하지 못함"), LexToString(RequiredPower), TEXT("<= ") + LexToString(MaxPower)));
 		return false;
 	}
 	return true;
@@ -392,7 +406,7 @@ bool UTerEquipmentManagerComponent::BeginApplyItem(const UTerItemDefinition* Ite
 	FString DataError;
 	if (!TerEquipmentManagerComponentPrivate::GetPowerCost(*ItemDefinition, PowerCost, DataError))
 	{
-		UE_LOG(LogTer, Warning, TEXT("Cannot equip '%s': %s"), *GetNameSafe(ItemDefinition), *DataError);
+		UE_LOG(LogTer, Warning, TEXT("%s"), *DataError);
 		return false;
 	}
 	if (!ValidateEquipmentDuplicates(ItemInstance, EquipmentSlot) || !ValidateEquipmentPower(ItemInstance, EquipmentSlot, PowerCost))
@@ -487,7 +501,7 @@ FTerBurstModifiers UTerEquipmentManagerComponent::GetBurstModifiers(const int32 
 			FString Error;
 			if (!Fragment->GetModifiers(*Definition, Result, Error))
 			{
-				UE_LOG(LogTer, Warning, TEXT("Burst %d modifier '%s': %s"), BurstNumber, *GetNameSafe(Definition), *Error);
+				UE_LOG(LogTer, Warning, TEXT("%s"), *Error);
 			}
 		}
 		break;
@@ -590,7 +604,7 @@ bool UTerEquipmentManagerComponent::CommitLoadedItemDefinition(
 	FString DataError;
 	if (!ResolveLoadedEquipmentItem(EquipmentSlot, ItemDefinition, Resolved, DataError))
 	{
-		UE_LOG(LogTer, Warning, TEXT("Cannot apply '%s': %s"), *GetNameSafe(ItemDefinition), *DataError);
+		UE_LOG(LogTer, Warning, TEXT("%s"), *DataError);
 		return false;
 	}
 	const float PowerCost = Resolved.PowerCost;
@@ -612,7 +626,8 @@ bool UTerEquipmentManagerComponent::CommitLoadedItemDefinition(
 	TArray<FGameplayEffectSpecHandle> EffectSpecs;
 	if (!AbilitySystem || (Resolved.bHasEffects && !Resolved.EffectSource.BuildEffectSpecs(*AbilitySystem, Instance, EffectSpecs, DataError)))
 	{
-		UE_LOG(LogTer, Warning, TEXT("Cannot prepare effects for '%s': %s"), *GetNameSafe(ItemDefinition), *DataError);
+		if (!AbilitySystem) DataError = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("EquipmentEffects.ASC")), TEXT("소유자 ASC가 없음"));
+		UE_LOG(LogTer, Warning, TEXT("%s"), *DataError);
 		return false;
 	}
 	TArray<const UTerItemDefinition*> FinalDefinitions;
@@ -622,7 +637,7 @@ bool UTerEquipmentManagerComponent::CommitLoadedItemDefinition(
 	FinalDefinitions.Add(ItemDefinition);
 	if (!ValidateSetDefinitions(FinalDefinitions, DataError))
 	{
-		UE_LOG(LogTer, Warning, TEXT("Cannot prepare equipment sets: %s"), *DataError);
+		UE_LOG(LogTer, Warning, TEXT("%s"), *DataError);
 		return false;
 	}
 	// Stage reversible, independent stat handles first. A rejected application leaves old equipment intact.
@@ -819,7 +834,10 @@ void UTerEquipmentManagerComponent::BeginPlay()
 {
 	Super::BeginPlay();
 	FString LayoutError;
-	GetCachedSlotLayoutValidity(LayoutError);
+	if (!GetCachedSlotLayoutValidity(LayoutError))
+	{
+		UE_LOG(LogTer, Error, TEXT("%s"), *LayoutError);
+	}
 
 	UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
 	if (GetOwner() && GetOwner()->HasAuthority() && GameInstance)
@@ -886,14 +904,14 @@ bool UTerEquipmentManagerComponent::ResolveLoadedEquipmentItem(
 	OutError.Reset();
 	if (!IsValid(ItemDefinition) || !IsValidSlot(EquipmentSlot))
 	{
-		OutError = TEXT("ItemDefinition or equipment slot is invalid.");
+		OutError = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("EquipmentManager.Slot")), TEXT("아이템 또는 장착 칸이 유효하지 않음"));
 		return false;
 	}
 	FTerResolvedEquipmentItem Resolved;
 	const auto* Equippable = ItemDefinition->FindFragment<UTerItemFragment_Equippable>();
 	if (!Equippable || !TerEquipmentSlotCompatibility::CanEquip(Equippable->SlotType, EquipmentSlot.SlotType))
 	{
-		OutError = TEXT("Equippable is missing or incompatible with the equipment slot.");
+		OutError = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("Equippable.SlotType")), TEXT("Equippable이 없거나 장착 칸과 호환되지 않음"));
 		return false;
 	}
 	const auto* Presentation = ItemDefinition->FindFragment<UTerItemFragment_WeaponPresentation>();
@@ -905,7 +923,7 @@ bool UTerEquipmentManagerComponent::ResolveLoadedEquipmentItem(
 		(Animation && ((!Animation->AttackMotionPreset.IsNull() && !Resolved.AttackMotionPreset) ||
 			(!Animation->GuardMotionData.IsNull() && !Resolved.GuardMotionData))))
 	{
-		OutError = TEXT("Equipped bundle did not resolve presentation or animation data.");
+		OutError = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("ItemDefinition.Equipped")), TEXT("프레젠테이션 또는 애니메이션 데이터가 로드되지 않음"));
 		return false;
 	}
 	if (!Equippable->GetPowerCost(*ItemDefinition, Resolved.PowerCost, OutError)) return false;
@@ -917,8 +935,7 @@ bool UTerEquipmentManagerComponent::ResolveLoadedEquipmentItem(
 	if (const auto* Effects = ItemDefinition->FindFragment<UTerItemFragment_EquipmentEffects>())
 	{
 		Resolved.bHasEffects = true;
-		if (!Effects->ValidateSetMembership(*ItemDefinition, OutError) ||
-			!Effects->GetEffectSource(*ItemDefinition, Resolved.EffectSource, OutError)) return false;
+		if (!Effects->GetEffectSource(*ItemDefinition, Resolved.EffectSource, OutError)) return false;
 	}
 	if (!TerEquipmentManagerComponentPrivate::ResolveLoadedEquippedAssets(ItemDefinition, OutError, &Resolved.EquippedAssets)) return false;
 	OutResolved = MoveTemp(Resolved);

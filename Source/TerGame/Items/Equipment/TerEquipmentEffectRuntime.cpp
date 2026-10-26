@@ -9,6 +9,7 @@
 #include "GameplayEffect.h"
 #include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
 #include "Items/Equipment/TerEquipmentInstance.h"
+#include "Items/Equipment/TerEquipmentValidation.h"
 #include "Player/Event/TerPlayerEventTags.h"
 #include "Items/TerItemInstance.h"
 #include "Items/TerItemDefinition.h"
@@ -50,8 +51,7 @@ bool UTerEquipmentEffectRuntime::ApplyEffects(UAbilitySystemComponent* AbilitySy
 		}
 		if (!Handle.IsValid())
 		{
-			UE_LOG(LogTer, Warning, TEXT("Cannot apply equipment stat effect for '%s'; rolling back staged effects."),
-			       *GetNameSafe(SourceObject));
+			UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(Source.SourceLabel + TEXT(".Effects"), TEXT("효과 적용이 거부되어 임시 효과를 되돌림")));
 			RemoveEquipmentEffects();
 			return false;
 		}
@@ -67,11 +67,20 @@ void UTerEquipmentEffectRuntime::GrantPassiveAbilities()
 	{
 		return;
 	}
-	for (const TSoftClassPtr<UTerGameplayAbility_EquipmentPassive>& Ability : Source.PassiveAbilities)
+	for (int32 Index = 0; Index < Source.PassiveAbilities.Num(); ++Index)
 	{
+		UClass* AbilityClass = Source.PassiveAbilities[Index].Get();
+		if (!AbilityClass || AbilityClass->HasAnyClassFlags(CLASS_Abstract))
+		{
+			UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(
+				Source.SourceLabel + FString::Printf(TEXT(".PassiveAbilities[%d]"), Index),
+				!AbilityClass ? TEXT("패시브 클래스가 없거나 로드되지 않아 부여하지 않음") : TEXT("abstract 패시브 클래스는 부여할 수 없음"),
+				Source.PassiveAbilities[Index].ToString()));
+			continue;
+		}
 		const uint32 Generation = EventGeneration;
 		const FGameplayAbilitySpecHandle Handle = AbilitySystem->GiveAbility(
-			FGameplayAbilitySpec(Ability.Get(), 1, INDEX_NONE, SourceObject.Get()));
+			FGameplayAbilitySpec(AbilityClass, 1, INDEX_NONE, SourceObject.Get()));
 		if (Generation != EventGeneration || AppliedAbilitySystem.Get() != AbilitySystem)
 		{
 			AbilitySystem->CancelAbilityHandle(Handle);
@@ -164,15 +173,14 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 				                                  const_cast<AActor*>(Event.Target.Get()));
 		if (!Target)
 		{
-			UE_LOG(LogTer, Warning, TEXT("Equipment event '%s': target '%s' has no ASC; skipped."),
-			       *EventTag.ToString(), *GetNameSafe(Event.Target.Get()));
+			UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(Entry.SourceLabel + TEXT(".Target"), FString::Printf(TEXT("이벤트 대상 %s에 ASC가 없어 건너뜀"), *GetNameSafe(Event.Target.Get()))));
 			continue;
 		}
 		FString Error;
 		FGameplayEffectSpecHandle Spec;
 		if (!EffectSource->BuildEventEffectSpec(Entry, *SourceASC, *Target, SourceObject, Spec, Error))
 		{
-			UE_LOG(LogTer, Warning, TEXT("Equipment event '%s' skipped: %s"), *EventTag.ToString(), *Error);
+			UE_LOG(LogTer, Warning, TEXT("%s"), *Error);
 			continue;
 		}
 		if (const FHitResult* Hit = Event.ContextHandle.GetHitResult()) Spec.Data->GetContext().
@@ -200,10 +208,7 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 			}
 			if (!bCompatible)
 			{
-				UE_LOG(LogTer, Warning,
-				       TEXT(
-					       "Equipment event stack '%s' conflicts with external ownership or different magnitudes; skipped."
-				       ), *GetNameSafe(Spec.Data->Def));
+				UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(Entry.SourceLabel + TEXT(".EffectClass.StackingType"), FString::Printf(TEXT("GE %s의 공유 스택 소유권 또는 크기가 충돌하여 건너뜀"), *GetNameSafe(Spec.Data->Def))));
 				continue;
 			}
 		}
@@ -229,7 +234,7 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 		if (!bSuccess)
 		{
 			EventRuntime[Index].NextAllowedTime = PreviousCooldown;
-			UE_LOG(LogTer, Warning, TEXT("Equipment event GE '%s' was rejected."), *GetNameSafe(Spec.Data->Def));
+			UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(Entry.SourceLabel + TEXT(".EffectClass"), FString::Printf(TEXT("이벤트 효과 %s 적용이 거부됨"), *GetNameSafe(Spec.Data->Def))));
 		}
 		else if (Handle.IsValid() && Contribution != 0)
 		{

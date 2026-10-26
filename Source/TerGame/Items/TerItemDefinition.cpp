@@ -3,6 +3,7 @@
 #include "Items/TerItemDefinition.h"
 
 #include "Items/TerItemRowData.h"
+#include "Items/Equipment/TerEquipmentValidation.h"
 #include "Items/TerItemFragment.h"
 #include "Items/Fragment/TerItemFragment_Usable.h"
 #include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
@@ -16,6 +17,31 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerItemDefinition)
 
 #define LOCTEXT_NAMESPACE "TerItemDefinition"
+
+namespace TerItemDefinitionPrivate
+{
+	void CollectRuntimeStateDeclarationErrors(const UTerItemDefinition& Definition, TArray<FString>& Errors)
+	{
+		using namespace TerEquipmentValidation;
+		TSet<const UScriptStruct*> DeclaredTypes;
+		for (int32 Index = 0; Index < Definition.Fragments.Num(); ++Index)
+		{
+			const auto* Fragment = Definition.Fragments[Index].Get();
+			if (!Fragment) continue;
+			TArray<TInstancedStruct<FTerItemRuntimeState>> InitialStates;
+			Fragment->GetInitialRuntimeState(InitialStates);
+			for (int32 StateIndex = 0; StateIndex < InitialStates.Num(); ++StateIndex)
+			{
+				const auto* Type = InitialStates[StateIndex].GetScriptStruct();
+				const FString Location = Path(&Definition, FString::Printf(TEXT("ItemDefinition.Fragments[%d].RuntimeState[%d]"), Index, StateIndex));
+				if (!Type || Type == FTerItemRuntimeState::StaticStruct() || !Type->IsChildOf(FTerItemRuntimeState::StaticStruct()))
+					Errors.Add(Message(Location, TEXT("RuntimeState 형식이 유효하지 않음"), GetNameSafe(Type), TEXT("FTerItemRuntimeState derived struct")));
+				if (DeclaredTypes.Contains(Type)) Errors.Add(Message(Location, TEXT("RuntimeState 형식이 중복됨"), GetNameSafe(Type), TEXT("unique type")));
+				DeclaredTypes.Add(Type);
+			}
+		}
+	}
+}
 
 #if WITH_EDITORONLY_DATA
 void UTerItemDefinition::UpdateAssetBundleData()
@@ -90,28 +116,9 @@ bool UTerItemDefinition::HasRuntimeState() const
 
 bool UTerItemDefinition::ValidateRuntimeStateDeclarations(FString& OutError) const
 {
-	TSet<const UScriptStruct*> DeclaredTypes;
-	for (const UTerItemFragment* Fragment : Fragments)
-	{
-		if (!Fragment)
-		{
-			continue;
-		}
-		TArray<TInstancedStruct<FTerItemRuntimeState>> InitialStates;
-		Fragment->GetInitialRuntimeState(InitialStates);
-		for (const auto& State : InitialStates)
-		{
-			const UScriptStruct* Type = State.GetScriptStruct();
-			if (!Type || Type == FTerItemRuntimeState::StaticStruct() ||
-				!Type->IsChildOf(FTerItemRuntimeState::StaticStruct()) || DeclaredTypes.Contains(Type))
-			{
-				OutError = FString::Printf(TEXT("Item '%s' declares an invalid or duplicate RuntimeState type '%s'."),
-					*GetName(), *GetNameSafe(Type));
-				return false;
-			}
-			DeclaredTypes.Add(Type);
-		}
-	}
+	TArray<FString> Errors;
+	TerItemDefinitionPrivate::CollectRuntimeStateDeclarationErrors(*this, Errors);
+	if (!Errors.IsEmpty()) { OutError = Errors[0]; return false; }
 	return true;
 }
 
@@ -137,64 +144,18 @@ const UTerItemFragment* UTerItemDefinition::FindFragmentByClass(TSubclassOf<UTer
 EDataValidationResult UTerItemDefinition::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
-	FString StateError;
-	if (!ValidateRuntimeStateDeclarations(StateError))
+	using namespace TerEquipmentValidation;
+	TArray<FString> Errors;
+	if (!ItemCategory.IsValid()) Errors.Add(Message(Path(this, TEXT("ItemDefinition.ItemCategory")), TEXT("아이템 분류가 지정되지 않음")));
+	const FString CommonPath = Path(this, TEXT("ItemDefinition.CommonDataRow"), CommonDataRow.DataTable, CommonDataRow.RowName);
+	const auto* CommonData = CollectRow<FTerItemCommonRow>(CommonDataRow, CommonPath, Errors);
+	if (CommonData)
 	{
-		Context.AddError(FText::FromString(StateError));
-		Result = EDataValidationResult::Invalid;
+		if (CommonData->MaxStackCount < 1) Errors.Add(Message(CommonPath + TEXT(".MaxStackCount"), TEXT("최대 스택 개수가 너무 작음"), LexToString(CommonData->MaxStackCount), TEXT(">= 1")));
+		if (HasRuntimeState() && CommonData->MaxStackCount != 1) Errors.Add(Message(CommonPath + TEXT(".MaxStackCount"), TEXT("RuntimeState 아이템은 스택 개수가 1이어야 함"), LexToString(CommonData->MaxStackCount), TEXT("1")));
+		if (CommonData->Price < 0) Errors.Add(Message(CommonPath + TEXT(".Price"), TEXT("가격이 음수임"), LexToString(CommonData->Price), TEXT(">= 0")));
 	}
-
-	if (!ItemCategory.IsValid())
-	{
-		Context.AddError(LOCTEXT("MissingItemCategory", "ItemCategory must be valid."));
-		Result = EDataValidationResult::Invalid;
-	}
-
-	if (!CommonDataRow.DataTable)
-	{
-		Context.AddError(LOCTEXT("MissingCommonTable", "CommonDataRow must reference the item common DataTable."));
-		Result = EDataValidationResult::Invalid;
-	}
-	else if (CommonDataRow.DataTable->GetRowStruct() != FTerItemCommonRow::StaticStruct())
-	{
-		Context.AddError(FText::Format(
-			LOCTEXT("WrongCommonTableRowStruct", "CommonDataRow table {0} must use FTerItemCommonRow."),
-			FText::FromString(GetNameSafe(CommonDataRow.DataTable))));
-		Result = EDataValidationResult::Invalid;
-	}
-	else if (CommonDataRow.RowName.IsNone())
-	{
-		Context.AddError(LOCTEXT("MissingRowName", "CommonDataRow must select a RowName."));
-		Result = EDataValidationResult::Invalid;
-	}
-	else if (const FTerItemCommonRow* CommonData = CommonDataRow.DataTable->FindRow<FTerItemCommonRow>(CommonDataRow.RowName, TEXT("UTerItemDefinition::IsDataValid"), false))
-	{
-		if (CommonData->MaxStackCount < 1)
-		{
-			Context.AddError(LOCTEXT("InvalidMaxStackCount", "CommonDataRow MaxStackCount must be at least 1."));
-			Result = EDataValidationResult::Invalid;
-		}
-		if (HasRuntimeState() && CommonData->MaxStackCount != 1)
-		{
-			Context.AddError(LOCTEXT("StateRequiresSingleStack", "Items declaring RuntimeState must have MaxStackCount 1."));
-			Result = EDataValidationResult::Invalid;
-		}
-
-		if (CommonData->Price < 0)
-		{
-			Context.AddError(LOCTEXT("InvalidPrice", "CommonDataRow Price cannot be negative."));
-			Result = EDataValidationResult::Invalid;
-		}
-	}
-	else
-	{
-		Context.AddError(FText::Format(
-			LOCTEXT("MissingCommonRow", "RowName {0} has no row in {1}."),
-			FText::FromName(CommonDataRow.RowName),
-			FText::FromString(GetNameSafe(CommonDataRow.DataTable))));
-		Result = EDataValidationResult::Invalid;
-	}
-
+	TerItemDefinitionPrivate::CollectRuntimeStateDeclarationErrors(*this, Errors);
 	TSet<const UClass*> FragmentClasses;
 	FGameplayTagContainer DeclaredActions;
 	int32 UsableFragmentCount = 0;
@@ -203,7 +164,7 @@ EDataValidationResult UTerItemDefinition::IsDataValid(FDataValidationContext& Co
 		const UTerItemFragment* Fragment = Fragments[Index];
 		if (!Fragment)
 		{
-			Context.AddError(FText::Format(LOCTEXT("NullFragment", "Null Fragment at index {0}."), FText::AsNumber(Index)));
+			Errors.Add(Message(Path(this, FString::Printf(TEXT("ItemDefinition.Fragments[%d]"), Index)), TEXT("Fragment가 지정되지 않음")));
 			Result = EDataValidationResult::Invalid;
 			continue;
 		}
@@ -214,7 +175,7 @@ EDataValidationResult UTerItemDefinition::IsDataValid(FDataValidationContext& Co
 		{
 			if (DeclaredActions.HasTagExact(Action))
 			{
-				Context.AddError(FText::FromString(FString::Printf(TEXT("Multiple Fragments declare action '%s'."), *Action.ToString())));
+				Errors.Add(Message(Path(this, FString::Printf(TEXT("ItemDefinition.Fragments[%d].ProvidedActions"), Index)), TEXT("동일한 액션을 여러 Fragment가 선언함"), Action.ToString(), TEXT("unique action")));
 				Result = EDataValidationResult::Invalid;
 			}
 			DeclaredActions.AddTag(Action);
@@ -222,22 +183,20 @@ EDataValidationResult UTerItemDefinition::IsDataValid(FDataValidationContext& Co
 		bool bAlreadyInSet = false;
 		if (Fragment->IsA<UTerItemFragment_Usable>() && ++UsableFragmentCount > 1)
 		{
-			Context.AddError(LOCTEXT("MultipleUsableFragments", "An item may have only one usable Fragment."));
+			Errors.Add(Message(Path(this, FString::Printf(TEXT("ItemDefinition.Fragments[%d]"), Index)), TEXT("Usable Fragment는 하나만 사용할 수 있음")));
 			Result = EDataValidationResult::Invalid;
 		}
 		FragmentClasses.Add(Fragment->GetClass(), &bAlreadyInSet);
 		if (bAlreadyInSet)
 		{
-			Context.AddError(FText::Format(
-				LOCTEXT("DuplicateFragment", "Fragment class {0} is used more than once."),
-				FText::FromString(Fragment->GetClass()->GetName())));
+			Errors.Add(Message(Path(this, FString::Printf(TEXT("ItemDefinition.Fragments[%d]"), Index)), TEXT("Fragment 클래스가 중복됨"), Fragment->GetClass()->GetName(), TEXT("unique class")));
 			Result = EDataValidationResult::Invalid;
 		}
 
 		Result = CombineDataValidationResults(Result, Fragment->ValidateFragment(*this, Context));
 	}
 
-	return Result;
+	return CombineDataValidationResults(Result, Report(Context, Errors));
 }
 #endif
 

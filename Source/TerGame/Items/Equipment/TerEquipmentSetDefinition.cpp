@@ -2,40 +2,40 @@
 #include "AbilitySystem/TerGameplayAbility_EquipmentPassive.h"
 #include "Items/TerItemActionTypes.h"
 #include "Items/TerItemTags.h"
+#include "Items/Equipment/TerEquipmentValidation.h"
 #include "Misc/DataValidation.h"
 
 FTerEquipmentEffectSource UTerEquipmentSetDefinition::GetEffectSource(int32 Index) const
 {
 	FTerEquipmentEffectSource Source;
 	Source.SetTag = SetTag;
+	Source.SourceLabel = TerEquipmentValidation::Path(this, FString::Printf(TEXT("SetDefinition.Stages[%d]"), Index));
 	Source.Effects = Stages[Index].EffectDefinitions;
 	Source.EffectRegistry = EffectRegistry;
 	for (int32 EffectIndex = 0; EffectIndex < Source.Effects.Num(); ++EffectIndex)
-		Source.Effects[EffectIndex].SourceLabel = FString::Printf(TEXT("%s stage %d (requires %d), effect %d"),
-			*GetPathName(), Index, Stages[Index].RequiredCount, EffectIndex);
+		Source.Effects[EffectIndex].SourceLabel = TerEquipmentValidation::Path(this,
+			FString::Printf(TEXT("SetDefinition.Stages[%d].EffectDefinitions[%d]"), Index, EffectIndex));
 	for (const auto& Ability : Stages[Index].PassiveAbilities) Source.PassiveAbilities.Add(Ability.Get());
 	return Source;
 }
 
-bool UTerEquipmentSetDefinition::ValidateDefinition(FString& Error) const
+namespace TerEquipmentSetDefinitionPrivate
 {
-	if (!SetTag.IsValid() || DisplayName.IsEmpty() || Stages.IsEmpty())
+	void CollectDefinitionErrors(const UTerEquipmentSetDefinition& Definition, TArray<FString>& Errors)
 	{
-		Error = TEXT("Set requires a tag, display name and stages.");
-		return false;
-	}
-	int32 Previous = 0;
-	for (int32 Index = 0; Index < Stages.Num(); ++Index)
-	{
-		if (Stages[Index].RequiredCount <= Previous)
+		using namespace TerEquipmentValidation;
+		if (!Definition.SetTag.IsValid()) Errors.Add(Message(Path(&Definition, TEXT("SetDefinition.SetTag")), TEXT("세트 태그가 지정되지 않음")));
+		if (Definition.DisplayName.IsEmpty()) Errors.Add(Message(Path(&Definition, TEXT("SetDefinition.DisplayName")), TEXT("표시 이름이 비어 있음")));
+		if (Definition.Stages.IsEmpty()) Errors.Add(Message(Path(&Definition, TEXT("SetDefinition.Stages")), TEXT("세트 단계가 없음")));
+		for (int32 Index = 0; Index < Definition.Stages.Num(); ++Index)
 		{
-			Error = TEXT("Set thresholds must be positive and strictly increasing.");
-			return false;
+			const int32 Count = Definition.Stages[Index].RequiredCount;
+			const FString Location = Path(&Definition, FString::Printf(TEXT("SetDefinition.Stages[%d].RequiredCount"), Index));
+			if (Count < 1) Errors.Add(Message(Location, TEXT("단계 요구 개수는 양수여야 함"), LexToString(Count), TEXT(">= 1")));
+			if (Index > 0 && Count <= Definition.Stages[Index - 1].RequiredCount)
+				Errors.Add(Message(Location, TEXT("이전 단계보다 요구 개수가 커야 함"), LexToString(Count), FString::Printf(TEXT("> %d"), Definition.Stages[Index - 1].RequiredCount)));
 		}
-		Previous = Stages[Index].RequiredCount;
-		if (!GetEffectSource(Index).ValidateLoadedEffects(Error)) return false;
 	}
-	return true;
 }
 
 FTerEquipmentSetSummary UTerEquipmentSetDefinition::MakeSummary(int32 Count) const
@@ -96,12 +96,9 @@ void UTerEquipmentSetDefinition::GetInfoRows(const FTerItemInfoContext& Context,
 EDataValidationResult UTerEquipmentSetDefinition::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
-	FString Error;
-	if (!ValidateDefinition(Error))
-	{
-		Context.AddError(FText::FromString(Error));
-		Result = EDataValidationResult::Invalid;
-	}
+	TArray<FString> Errors;
+	TerEquipmentSetDefinitionPrivate::CollectDefinitionErrors(*this, Errors);
+	Result = CombineDataValidationResults(Result, TerEquipmentValidation::Report(Context, Errors));
 	for (int32 Index = 0; Index < Stages.Num(); ++Index)
 		if (GetEffectSource(Index).ValidateData(Context) == EDataValidationResult::Invalid) Result =
 			EDataValidationResult::Invalid;

@@ -3,6 +3,7 @@
 #include "Items/Equipment/TerEquipmentInstance.h"
 #include "Items/Equipment/TerEquipmentEffectRuntime.h"
 #include "Items/Equipment/TerEquipmentSetDefinition.h"
+#include "Items/Equipment/TerEquipmentValidation.h"
 #include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemTags.h"
@@ -31,30 +32,22 @@ bool UTerEquipmentManagerComponent::ValidateSetDefinitions(const TArray<const UT
                                                            FString& Error) const
 {
 	TMap<FGameplayTag, const UTerEquipmentSetDefinition*> Sets;
-	const auto* PS = Cast<ATerPlayerState>(GetOwner());
-	auto* ASC = PS ? PS->GetAbilitySystemComponent() : nullptr;
 	for (const auto* Definition : Definitions)
 	{
 		const auto* Fragment = Definition ? Definition->FindFragment<UTerItemFragment_EquipmentEffects>() : nullptr;
 		if (!Fragment) continue;
-		if (!Fragment->ValidateSetMembership(*Definition, Error)) return false;
 		const auto* Set = Fragment->SetDefinition.Get();
 		if (!Set) continue;
 		if (const auto* Existing = Sets.Find(Set->SetTag))
 		{
 			if (*Existing != Set)
 			{
-				Error = TEXT("One set tag references conflicting set definitions.");
+				Error = TerEquipmentValidation::Message(TerEquipmentValidation::Path(Definition, TEXT("EquipmentEffects.SetDefinition")), TEXT("같은 SetTag가 서로 다른 세트 정의를 가리킴"), Set->GetPathName(), (*Existing)->GetPathName());
 				return false;
 			}
 			continue;
 		}
 		Sets.Add(Set->SetTag, Set);
-		for (int32 Index = 0; Index < Set->Stages.Num(); ++Index)
-		{
-			TArray<FGameplayEffectSpecHandle> Specs;
-			if (!ASC || !Set->GetEffectSource(Index).BuildEffectSpecs(*ASC, nullptr, Specs, Error)) return false;
-		}
 	}
 	return true;
 }
@@ -142,7 +135,6 @@ void UTerEquipmentManagerComponent::RecalculateSets()
 				continue;
 			auto* Runtime = NewObject<UTerEquipmentEffectRuntime>(this);
 			auto Source = Definition->GetEffectSource(Index);
-			Runtime->Initialize(this, Source, Runtime);
 			FTerEquipmentSetRuntimeRecord Record;
 			Record.Definition = Definition;
 			Record.StageIndex = Index;
@@ -150,7 +142,9 @@ void UTerEquipmentManagerComponent::RecalculateSets()
 			SetRuntimes.Add(Record);
 			TArray<FGameplayEffectSpecHandle> Specs;
 			FString Error;
-			bool bApplied = Source.BuildEffectSpecs(*ASC, Runtime, Specs, Error) && Runtime->ApplyEffects(ASC, Specs);
+			const bool bPrepared = Source.BuildEffectSpecs(*ASC, Runtime, Specs, Error);
+			Runtime->Initialize(this, Source, Runtime);
+			bool bApplied = bPrepared && Runtime->ApplyEffects(ASC, Specs);
 			if (Revision != EquipmentRevision || bEndingEquipment)
 			{
 				SetRuntimes.RemoveAll([Runtime](const auto& R) { return R.Runtime == Runtime; });
@@ -167,8 +161,8 @@ void UTerEquipmentManagerComponent::RecalculateSets()
 				Runtime->RemoveEquipmentEffects();
 				for (auto& R : SetRuntimes) if (R.Runtime == Runtime) R.Runtime = nullptr;
 				UE_LOG(LogTer, Warning,
-				       TEXT("Set '%s' stage %d failed; eligible but inactive until the stage is re-entered: %s"),
-				       *Definition->SetTag.ToString(), Definition->Stages[Index].RequiredCount, *Error);
+				       TEXT("%s"), *TerEquipmentValidation::Message(Source.SourceLabel,
+					TEXT("세트 단계 적용 실패; 재진입할 때까지 비활성") + (Error.IsEmpty() ? FString() : TEXT(" / ") + Error)));
 			}
 			if (Revision != EquipmentRevision || bEndingEquipment) return;
 		}
@@ -180,7 +174,18 @@ void UTerEquipmentManagerComponent::RecalculateSets()
 		auto Summary = Definition->MakeSummary(Members.FindChecked(Definition->SetTag).Num());
 		for (const auto& Record : SetRuntimes)
 			if (Record.Definition == Definition && Summary.Stages.IsValidIndex(Record.StageIndex))
-				Summary.Stages[Record.StageIndex].bActive = Record.Runtime && Record.Runtime->IsActive();
+			{
+				auto& Stage = Summary.Stages[Record.StageIndex];
+				Stage.bActive = Record.Runtime && Record.Runtime->IsActive();
+				if (Stage.bActive)
+				{
+					TArray<FTerItemInfoRow> Rows;
+					Record.Runtime->GetEffectSource().GetInfoRows(Rows);
+					Stage.EffectDescriptions.Reset();
+					for (const auto& Row : Rows) Stage.EffectDescriptions.Add(Row.bUseDescription ? Row.Description :
+						FText::Format(NSLOCTEXT("TerEquipmentSet", "Effect", "{0}: {1}"), Row.Label, Row.Value));
+				}
+			}
 		SetSummaries.Add(MoveTemp(Summary));
 	}
 }

@@ -7,6 +7,7 @@
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
 #include "Items/TerItemRowData.h"
+#include "Items/Equipment/TerEquipmentValidation.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -16,49 +17,46 @@
 
 #define LOCTEXT_NAMESPACE "TerItemFragment_Equippable"
 
+namespace TerItemFragment_EquippablePrivate
+{
+	const FTerEquipmentRow* CollectCostRow(const UTerItemFragment_Equippable& Fragment,
+		const UTerItemDefinition& Definition, TArray<FString>& Errors)
+	{
+		if (!Fragment.EquipmentTable) return nullptr; // D4: optional table means zero cost.
+		FDataTableRowHandle Handle;
+		Handle.DataTable = Fragment.EquipmentTable;
+		Handle.RowName = Definition.GetRowName();
+		return TerEquipmentValidation::CollectRow<FTerEquipmentRow>(Handle,
+			TerEquipmentValidation::Path(&Definition, TEXT("Equippable.EquipmentTable"), Handle.DataTable, Handle.RowName), Errors);
+	}
+}
+
 bool UTerItemFragment_Equippable::GetPowerCost(const UTerItemDefinition& Definition, float& OutCost, FString& OutError) const
 {
 	OutCost = 0.0f;
 	if (!EquipmentTable) return true;
-	if (EquipmentTable->GetRowStruct() != FTerEquipmentRow::StaticStruct() || Definition.GetRowName().IsNone())
-	{
-		OutError = TEXT("Equippable requires an EquipmentTable of FTerEquipmentRow and a common RowName.");
-		return false;
-	}
-	const FTerEquipmentRow* Row = EquipmentTable->FindRow<FTerEquipmentRow>(Definition.GetRowName(), TEXT("Equippable"), false);
-	if (!Row)
-	{
-		OutError = FString::Printf(TEXT("Equipment row '%s' is missing in '%s'."), *Definition.GetRowName().ToString(), *EquipmentTable->GetName());
-		return false;
-	}
-	if (!FMath::IsFinite(Row->PowerCost) || Row->PowerCost < 0.0f)
-	{
-		OutError = TEXT("Equipment PowerCost must be finite and nonnegative.");
-		return false;
-	}
-
+	TArray<FString> Errors;
+	const auto* Row = TerItemFragment_EquippablePrivate::CollectCostRow(*this, Definition, Errors);
+	if (!Errors.IsEmpty()) { OutError = Errors[0]; return false; }
 	OutCost = Row->PowerCost;
 	return true;
 }
 
 #if WITH_EDITOR
 EDataValidationResult UTerItemFragment_Equippable::ValidateFragment(
-	const UTerItemDefinition& OwnerDefinition,
-	FDataValidationContext& Context) const
+	const UTerItemDefinition& Definition, FDataValidationContext& Context) const
 {
-	if (!FTerEquipmentSlot::IsValidSlotType(SlotType))
+	using namespace TerEquipmentValidation;
+	TArray<FString> Errors;
+	if (!FTerEquipmentSlot::IsValidSlotType(SlotType)) Errors.Add(Message(Path(&Definition, TEXT("Equippable.SlotType")), TEXT("슬롯 종류가 유효하지 않음"), SlotType.ToString(), TEXT("Ter.Item.Equipment.Slot child")));
+	const auto* Row = TerItemFragment_EquippablePrivate::CollectCostRow(*this, Definition, Errors);
+	if (Row)
 	{
-		Context.AddError(LOCTEXT("InvalidSlotType", "Equippable SlotType must be a child of Ter.Item.Equipment.Slot."));
-		return EDataValidationResult::Invalid;
+		const FString Location = Path(&Definition, TEXT("Equippable.EquipmentTable.PowerCost"), EquipmentTable, Definition.GetRowName());
+		if (!FMath::IsFinite(Row->PowerCost)) Errors.Add(Message(Location, TEXT("비용이 유한하지 않음"), LexToString(Row->PowerCost), TEXT("finite")));
+		if (Row->PowerCost < 0.0f) Errors.Add(Message(Location, TEXT("비용이 음수임"), LexToString(Row->PowerCost), TEXT(">= 0")));
 	}
-	FString Error;
-	float PowerCost;
-	if (!GetPowerCost(OwnerDefinition, PowerCost, Error))
-	{
-		Context.AddError(FText::FromString(Error));
-		return EDataValidationResult::Invalid;
-	}
-	return EDataValidationResult::Valid;
+	return Report(Context, Errors);
 }
 #endif
 
@@ -84,7 +82,7 @@ void UTerItemFragment_Equippable::GetInfoRows(const UTerItemInstance& Instance, 
 	FString Error;
 	float PowerCost;
 	const auto* Definition = Instance.GetDefinition();
-	if (!Definition || !GetPowerCost(*Definition, PowerCost, Error)) return;
+	if (!EquipmentTable || !Definition || !GetPowerCost(*Definition, PowerCost, Error)) return;
 	auto& PowerHeader = OutRows.AddDefaulted_GetRef();
 	PowerHeader.KeyTag = TerItemTags::Info_Section;
 	PowerHeader.bUseDescription = true;

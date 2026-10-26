@@ -1,4 +1,5 @@
 #include "Player/Component/TerEquipmentManagerComponent.h"
+#include "Items/Equipment/TerEquipmentValidation.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemInterface.h"
 #include "Items/Equipment/TerEquipmentInstance.h"
@@ -234,7 +235,7 @@ bool UTerEquipmentManagerComponent::ResolveEquippedItemForSaveLoad(
 	UAbilitySystemComponent* AbilitySystem = TerEquipmentManager_SavePrivate::GetAbilitySystem(GetOwner());
 	if (!AbilitySystem)
 	{
-		OutError = TEXT("The owning equipment ASC is unavailable.");
+		OutError = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("EquipmentEffects.ASC")), TEXT("소유자 ASC가 없음"));
 		return false;
 	}
 	TArray<FGameplayEffectSpecHandle> Specs;
