@@ -37,6 +37,7 @@ public:
 	void RemoveEquipmentEffects();
 	int32 CountContributedStacks(UAbilitySystemComponent* Target, FActiveGameplayEffectHandle Handle) const;
 	bool IsActive() const { return AppliedAbilitySystem.IsValid(); }
+	const FTerEquipmentEffectSource& GetEffectSource() const { return Source; }
 	void GetSourceKeys(FName& OutItemRowName, FGameplayTag& OutSetTag) const
 	{
 		OutItemRowName = Source.ItemRowName;

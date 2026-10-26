@@ -12,7 +12,6 @@ class UAbilitySystemComponent;
 class UDataTable;
 class UTerGameplayAbility_EquipmentPassive;
 class UGameplayEffect;
-struct FTerEquipmentRow;
 class UTerEquipmentEffectRegistry;
 struct FTerEquipmentEffectRow;
 
@@ -31,10 +30,6 @@ public:
 
 	virtual void GetInfoRows(const UTerItemInstance& Instance, TArray<FTerItemInfoRow>& OutRows, const FTerItemInfoContext& Context = FTerItemInfoContext()) const override;
 
-	/** Uses the owning ItemDefinition's common RowName. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Data", meta=(RequiredAssetDataTags="RowStructure=/Script/TerGame.TerEquipmentRow"))
-	TObjectPtr<UDataTable> EquipmentTable;
-
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Effects")
 	TObjectPtr<UTerEquipmentEffectRegistry> EffectRegistry;
 
@@ -45,12 +40,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Effects", meta=(AssetBundles="Equipped"))
 	TArray<TSoftClassPtr<UTerGameplayAbility_EquipmentPassive>> PassiveAbilities;
 
-	const FTerEquipmentRow* GetEquipmentData(const UTerItemDefinition& Definition, FString& OutError) const;
 	const FTerEquipmentEffectRow* ResolveEffectRow(const FTerEquipmentEffectEntry& Entry, const UTerItemDefinition& Definition, FString& OutError) const;
-	bool BuildEffectSpecs(UAbilitySystemComponent& AbilitySystem, const UTerItemDefinition& Definition,
-		UObject* SourceObject, TArray<FGameplayEffectSpecHandle>& OutSpecs, FString& OutError) const;
-
-
 #if WITH_EDITOR
 	virtual EDataValidationResult ValidateFragment(const UTerItemDefinition& OwnerDefinition, FDataValidationContext& Context) const override;
 #endif

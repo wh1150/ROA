@@ -14,12 +14,12 @@ FGameplayEventData UTerGameplayAbility_Attack::MakeAttackEventData() const
 	FGameplayEventData Event;
 	Event.Instigator = GetAvatarActorFromActorInfo();
 	if (const UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo()) ASC->GetOwnedGameplayTags(Event.InstigatorTags);
-	if (ActiveAttackTag.IsValid()) Event.InstigatorTags.AddTag(ActiveAttackTag);
-	const UTerAttackMotionData* Data = ActiveAttackData.Get();
+	if (AttackContext.AttackTag.IsValid()) Event.InstigatorTags.AddTag(AttackContext.AttackTag);
+	const UTerAttackMotionData* Data = AttackContext.AttackData.Get();
 	Event.InstigatorTags.AddTag(Data && Data->AttackType == ETerAttackType::Burst ? TerPlayerEventTags::AttackType_Burst.GetTag() :
 		Data && Data->AttackType == ETerAttackType::Strong ? TerPlayerEventTags::AttackType_Strong.GetTag() : TerPlayerEventTags::AttackType_Weak.GetTag());
 	Event.OptionalObject = GetAttackWeapon();
-	Event.EventMagnitude = TerPlayerBurstEvents::GetNumber(ActiveAttackTag);
+	Event.EventMagnitude = TerPlayerBurstEvents::GetNumber(AttackContext.AttackTag);
 	return Event;
 }
 
@@ -29,7 +29,7 @@ void UTerGameplayAbility_Attack::NotifyAttackStarted()
 	const int32 Number = static_cast<int32>(Event.EventMagnitude);
 	const bool bSendBurst = Number > 0 && !bBurstUseEventSent;
 	if (bSendBurst) bBurstUseEventSent = true;
-	const int32 FollowUpStage = NextFollowUpIndex;
+	const int32 FollowUpStage = FollowUpState.NextIndex;
 	const bool bSendFollowUp = Number > 0 && FollowUpStage > LastFollowUpEventStage;
 	if (bSendFollowUp) LastFollowUpEventStage = FollowUpStage;
 	if (Number > 0) bBurstExecutionStarted = true;
@@ -64,7 +64,7 @@ const UTerItemInstance* UTerGameplayAbility_Attack::GetAttackWeapon() const
 	const ATerPlayerState* Player = Cast<ATerPlayerState>(GetOwningActorFromActorInfo());
 	if (const UTerEquipmentManagerComponent* Equipment = Player ? Player->GetEquipmentManagerComponent() : nullptr)
 	{
-		return Equipment->GetEquippedItem(ActiveEquipmentSlot);
+		return Equipment->GetEquippedItem(AttackContext.EquipmentSlot);
 	}
 	return nullptr;
 }

@@ -7,6 +7,7 @@
 class UAbilitySystemComponent;
 class UTerEquipmentEffectRegistry;
 class UTerGameplayAbility_EquipmentPassive;
+class UGameplayEffect;
 struct FTerEquipmentEffectRow;
 struct FTerItemInfoRow;
 
@@ -19,6 +20,20 @@ enum class ETerEquipmentEffectTiming : uint8
 	EventInstant,
 	EventStack
 };
+
+namespace TerEquipmentEffects
+{
+#if WITH_EDITOR
+	/** Registry-only shape checks infer the supported timing from the GE's own policy. */
+	TERGAME_API void CollectEffectShapeErrors(const UGameplayEffect& Effect, FGameplayTag SetByCallerTag,
+		const FString& Path, TArray<FString>& Errors);
+#endif
+	inline bool IsEventEffect(ETerEquipmentEffectTiming Timing)
+	{
+		return Timing == ETerEquipmentEffectTiming::EventDuration || Timing == ETerEquipmentEffectTiming::EventInstant
+			|| Timing == ETerEquipmentEffectTiming::EventStack;
+	}
+}
 
 UENUM(BlueprintType)
 enum class ETerEquipmentEffectTarget : uint8
@@ -53,12 +68,6 @@ struct TERGAME_API FTerEquipmentEffectEntry
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect|Event",
 		meta=(EditCondition="Timing == ETerEquipmentEffectTiming::EventDuration || Timing == ETerEquipmentEffectTiming::EventInstant || Timing == ETerEquipmentEffectTiming::EventStack"))
 	bool bMatchEquippedBurstNumber = false;
-
-	bool IsEventEffect() const
-	{
-		return Timing == ETerEquipmentEffectTiming::EventDuration || Timing == ETerEquipmentEffectTiming::EventInstant
-			|| Timing == ETerEquipmentEffectTiming::EventStack;
-	}
 };
 
 /** Directly authored set effect and normalized item/set execution data. */
@@ -78,6 +87,10 @@ struct TERGAME_API FTerEquipmentEffectDefinition
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect")
 	float Magnitude = 0.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect|Event",
+		meta=(Units="s", EditCondition="Timing == ETerEquipmentEffectTiming::EventDuration || Timing == ETerEquipmentEffectTiming::EventStack"))
+	float Duration = 0.0f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect", meta=(MultiLine=true))
 	FText Description;
@@ -99,11 +112,12 @@ struct TERGAME_API FTerEquipmentEffectDefinition
 	UPROPERTY()
 	FString SourceLabel;
 
-	bool IsEventEffect() const
-	{
-		return Timing == ETerEquipmentEffectTiming::EventDuration || Timing == ETerEquipmentEffectTiming::EventInstant
-			|| Timing == ETerEquipmentEffectTiming::EventStack;
-	}
+	/** Equip-time resolution snapshot, retained by the existing EffectRuntime source. */
+	UPROPERTY(Transient)
+	TSubclassOf<UGameplayEffect> ResolvedEffectClass;
+
+	UPROPERTY(Transient)
+	FGameplayTag ResolvedSetByCallerTag;
 
 	static FTerEquipmentEffectDefinition FromRow(const FTerEquipmentEffectEntry& Entry,
 		const FTerEquipmentEffectRow& Row);
@@ -129,16 +143,18 @@ struct TERGAME_API FTerEquipmentEffectSource
 	
 	UPROPERTY()
 	TArray<TSoftClassPtr<UTerGameplayAbility_EquipmentPassive>> PassiveAbilities;
+
+	UPROPERTY()
+	FString SourceLabel;
 	
-	bool ValidateLoadedEffects(FString& OutError) const;
 	bool BuildEffectSpecs(UAbilitySystemComponent& ASC, UObject* SourceObject,
-	                      TArray<FGameplayEffectSpecHandle>& OutSpecs, FString& OutError) const;
+	                      TArray<FGameplayEffectSpecHandle>& OutSpecs, FString& OutError);
 	bool BuildEventEffectSpec(const FTerEquipmentEffectDefinition& Entry, UAbilitySystemComponent& SourceASC,
 	                          UAbilitySystemComponent& TargetASC, UObject* SourceObject,
 	                          FGameplayEffectSpecHandle& OutSpec, FString& OutError) const;
 	void GetInfoRows(TArray<FTerItemInfoRow>& OutRows) const;
 	
 #if WITH_EDITOR
-	EDataValidationResult ValidateData(FDataValidationContext& Context) const;
+	EDataValidationResult ValidateData(FDataValidationContext& Context, bool bHasMagnitudeData = true) const;
 #endif
 };

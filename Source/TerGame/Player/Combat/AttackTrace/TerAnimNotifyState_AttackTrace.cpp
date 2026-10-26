@@ -1,13 +1,19 @@
 #include "TerAnimNotifyState_AttackTrace.h"
 
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
+#include "Animation/ActiveMontageInstanceScope.h"
+#include "Animation/AnimNotifyEndDataContext.h"
+#include "Animation/AnimNotifies/AnimNotify.h"
+#include "Animation/AnimSequenceBase.h"
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
-#include "GameFramework/GameplayMessageSubsystem.h"
+#include "Player/Combat/Abilities/TerGameplayAbility_Attack.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
-#include "Player/TerPlayerAttackMessage.h"
-#include "Player/TerPlayerTags.h"
+#include "Player/Event/TerPlayerEventLibrary.h"
+#include "Player/Event/TerPlayerEventTags.h"
 #include "TerAttackTraceComponent.h"
 #include "TerAttackTraceData.h"
 
@@ -37,20 +43,38 @@ void UTerAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCo
 		return;
 	}
 	UTerAttackTraceComponent* Component = FindTraceComponent(MeshComp);
-	if (UWorld* World = MeshComp->GetWorld(); World && World->IsGameWorld() &&
-		UGameplayMessageSubsystem::HasInstance(Owner))
+	if (UWorld* World = MeshComp->GetWorld(); World && World->IsGameWorld())
 	{
-		FTerPlayerAttackTimingMessage Message;
-		Message.Character = Owner;
-		UGameplayMessageSubsystem::Get(Owner).BroadcastMessage(TerPlayerTags::Message_Player_AttackTiming, Message);
+		FGameplayEventData Event;
+		if (const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Owner))
+		{
+			if (const auto* Attack = Cast<UTerGameplayAbility_Attack>(ASC->GetAnimatingAbility()))
+			{
+				Event = Attack->MakeAttackEventData();
+			}
+		}
+		Event.Instigator = Owner;
+		UTerPlayerEventLibrary::SendPlayerGameplayEvent(Owner, TerPlayerEventTags::Attack_Timing, Event);
 	}
 
+	FTerAttackTraceRequest Request;
+	Request.TraceData = TraceData;
+	Request.Source = this;
+	Request.AnimationMesh = MeshComp;
+	Request.Animation = Animation;
+	Request.EventReference = EventReference;
+	Request.BaseOffset = BaseOffset;
+	Request.TipOffset = TipOffset;
+	Request.DamageMultiplier = DamageMultiplier;
+	Request.PoiseMultiplier = PoiseMultiplier;
+	Request.ReactionStageOverride = ReactionStageOverride;
+	Request.HitStopOverride = HitStopOverride;
 	if (!TraceData)
 	{
 #if !UE_BUILD_SHIPPING
 		if (Component)
 		{
-			Component->StartTrace(TraceData, this, BaseOffset, TipOffset, DamageMultiplier, PoiseMultiplier, ReactionStageOverride);
+			Component->StartTrace(Request);
 		}
 #endif
 		return;
@@ -65,7 +89,7 @@ void UTerAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCo
 		}
 		if (Component->IsTracing())
 		{
-			Component->StartTrace(TraceData, this, BaseOffset, TipOffset, DamageMultiplier, PoiseMultiplier, ReactionStageOverride);
+			Component->StartTrace(Request);
 			return;
 		}
 		UMeshComponent* PreviewWeapon = nullptr;
@@ -87,7 +111,7 @@ void UTerAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCo
 #endif
 	if (Component)
 	{
-		Component->StartTrace(TraceData, this, BaseOffset, TipOffset, DamageMultiplier, PoiseMultiplier, ReactionStageOverride);
+		Component->StartTrace(Request);
 	}
 }
 
@@ -96,7 +120,7 @@ void UTerAnimNotifyState_AttackTrace::NotifyTick(USkeletalMeshComponent* MeshCom
 {
 	if (UTerAttackTraceComponent* Component = FindTraceComponent(MeshComp))
 	{
-		Component->UpdateTrace(this);
+		Component->UpdateTrace(this, EventReference);
 	}
 }
 
@@ -105,6 +129,29 @@ void UTerAnimNotifyState_AttackTrace::NotifyEnd(USkeletalMeshComponent* MeshComp
 {
 	if (UTerAttackTraceComponent* Component = FindTraceComponent(MeshComp))
 	{
-		Component->EndTrace(this);
+		Component->EndTrace(this, &EventReference);
 	}
+}
+
+void UTerAnimNotifyState_AttackTrace::BranchingPointNotifyBegin(FBranchingPointNotifyPayload& Payload)
+{
+	FAnimNotifyEventReference Reference(Payload.NotifyEvent, Payload.SequenceAsset);
+	Reference.AddContextData<UE::Anim::FAnimNotifyMontageInstanceContext>(Payload.MontageInstanceID);
+	NotifyBegin(Payload.SkelMeshComponent, Payload.SequenceAsset,
+		Payload.NotifyEvent ? Payload.NotifyEvent->GetDuration() : 0.0f, Reference);
+}
+
+void UTerAnimNotifyState_AttackTrace::BranchingPointNotifyTick(FBranchingPointNotifyPayload& Payload, float FrameDeltaTime)
+{
+	FAnimNotifyEventReference Reference(Payload.NotifyEvent, Payload.SequenceAsset);
+	Reference.AddContextData<UE::Anim::FAnimNotifyMontageInstanceContext>(Payload.MontageInstanceID);
+	NotifyTick(Payload.SkelMeshComponent, Payload.SequenceAsset, FrameDeltaTime, Reference);
+}
+
+void UTerAnimNotifyState_AttackTrace::BranchingPointNotifyEnd(FBranchingPointNotifyPayload& Payload)
+{
+	FAnimNotifyEventReference Reference(Payload.NotifyEvent, Payload.SequenceAsset);
+	Reference.AddContextData<UE::Anim::FAnimNotifyMontageInstanceContext>(Payload.MontageInstanceID);
+	Reference.AddContextData<UE::Anim::FAnimNotifyEndDataContext>(Payload.bReachedEnd);
+	NotifyEnd(Payload.SkelMeshComponent, Payload.SequenceAsset, Reference);
 }

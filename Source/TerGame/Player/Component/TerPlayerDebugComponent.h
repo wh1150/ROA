@@ -33,6 +33,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug")
 	ETerPlayerDebugMode DebugMode = ETerPlayerDebugMode::Simple;
 
+	/** Controls attack trace shapes and hit markers independently of the state text DebugMode. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Attack Trace")
+	bool bShowAttackTrace = true;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode != ETerPlayerDebugMode::Off", EditConditionHides))
 	FVector TextOffset = FVector(0.0, 0.0, 120.0);
 

@@ -57,6 +57,8 @@ void ATerPlayerState::PostInitializeComponents()
 			FMath::Max(0.0f, AttributeDefaults->MaxRegenerativeArmor));
 		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetAttackPowerAttribute(),
 			FMath::Max(0.0f, AttributeDefaults->AttackPower));
+		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetAttackSpeedMultiplierAttribute(),
+			AttributeDefaults->AttackSpeedMultiplier);
 		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetImpactPowerAttribute(),
 			FMath::Max(0.0f, AttributeDefaults->ImpactPower));
 		AbilitySystemComponent->SetNumericAttributeBase(UTerPlayerAttributeSet::GetDashMaxChargesBonusAttribute(),

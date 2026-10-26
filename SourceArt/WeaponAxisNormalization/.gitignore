@@ -1,0 +1,6 @@
+# Local safety copy location and Blender automatic backups.
+BackupManifest.json
+*.blend[0-9]*
+
+# Re-exported verification data; reproducible from the saved Unreal assets.
+AppliedExports/

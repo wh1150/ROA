@@ -12,6 +12,10 @@
 #include "HAL/IConsoleManager.h"
 #include "PropertyEditorModule.h"
 #include "TargetInfo/TerTargetInfoDetails.h"
+#include "VFX/TerFluidTrailAuthor.h"
+#include "VFX/TerFluidTrailPath.h"
+#include "Engine/Selection.h"
+#include "EngineUtils.h"
 
 static void OpenSugetFaceEditor()
 {
@@ -65,6 +69,22 @@ public:
 	}
 
 private:
+	void OpenFluidTrailAuthor()
+	{
+		if (!GEditor || GEditor->PlayWorld) { return; }
+		UWorld* World = GEditor->GetEditorWorldContext().World();
+		if (!World) { return; }
+		ATerFluidTrailAuthor* Author = nullptr;
+		for (TActorIterator<ATerFluidTrailAuthor> It(World); It; ++It) { Author = *It; break; }
+		if (!Author) { Author = World->SpawnActor<ATerFluidTrailAuthor>(); }
+		if (!Author) { return; }
+		if (auto* Path = GEditor->GetSelectedObjects()->GetTop<UTerFluidTrailPath>()) { Author->Path = Path; }
+		Author->LoadPath();
+		GEditor->SelectNone(false, true);
+		GEditor->SelectActor(Author, true, true);
+		GEditor->MoveViewportCamerasToActor(*Author, false);
+	}
+
 	void RegisterFaceMenu()
 	{
 		FToolMenuOwnerScoped Owner(this);
@@ -73,6 +93,10 @@ private:
 			FText::FromString(TEXT("Suget Face Editor")),
 			FText::FromString(TEXT("수겟봇 포즈와 얼굴 애니메이션을 편집합니다.")), FSlateIcon(),
 			FUIAction(FExecuteAction::CreateStatic(&OpenSugetFaceEditor)));
+		Menu->FindOrAddSection("Ter").AddMenuEntry("TerFluidTrailAuthor",
+			FText::FromString(TEXT("Fluid Trail Author")),
+			FText::FromString(TEXT("주먹 궤도를 추출하고 안개 반응 범위와 복구를 미리 봅니다.")), FSlateIcon(),
+			FUIAction(FExecuteAction::CreateRaw(this, &FTerEditorModule::OpenFluidTrailAuthor)));
 	}
 
 	void OnBeginPIE(const bool bIsSimulating)

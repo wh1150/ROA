@@ -1,19 +1,31 @@
 #include "TerAttackTraceComponent.h"
 
 #include "Animation/AnimNotifies/AnimNotifyState.h"
+#include "Animation/ActiveMontageInstanceScope.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimNotifyLibrary.h"
+#include "Animation/AnimationPoseData.h"
+#include "Animation/AttributesRuntime.h"
+#include "BonePose.h"
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Combat/Component/TerAttackSoundComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/SkeletalMeshSocket.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Player/Component/TerWeaponPresentationComponent.h"
 #include "TerAttackTraceData.h"
 
 namespace TerAttackTraceComponentPrivate
 {
 	const FName PlayerAttackProfile(TEXT("PlayerAttack"));
+	constexpr float AnimationSampleInterval = 1.0f / 120.0f;
 }
 
 #if !UE_BUILD_SHIPPING
@@ -72,29 +84,186 @@ bool UTerAttackTraceComponent::GetBladePositions(FVector& Base, FVector& Tip) co
 	return !Base.ContainsNaN() && !Tip.ContainsNaN();
 }
 
-bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAnimNotifyState* Source,
-	const FVector& InBaseOffset, const FVector& InTipOffset,
-	const float InDamageMultiplier, const float InPoiseMultiplier, const FGameplayTag InReactionStageOverride)
+bool UTerAttackTraceComponent::InitializeAnimationSampling(const FTerAttackTraceRequest& Request)
 {
-	if (!InTraceData || InTraceData->BaseSocket.IsNone() || InTraceData->TipSocket.IsNone() ||
-		InTraceData->BaseSocket == InTraceData->TipSocket || InTraceData->SampleCount < 2 ||
-		!FMath::IsFinite(InTraceData->TraceRadius) || InTraceData->TraceRadius <= 0.0f)
+	USkeletalMeshComponent* Mesh = Request.AnimationMesh;
+	const FAnimNotifyEvent* Notify = Request.EventReference.GetNotify();
+	if (!Mesh || !Mesh->GetSkeletalMeshAsset() || !Request.Animation || !Notify)
+	{
+		return false;
+	}
+	AnimationMesh = Mesh;
+	TraceAnimation = Request.Animation;
+	NotifyInstanceId = Request.EventReference.GetNotifyInstanceID();
+	if (const auto* Context = Request.EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>())
+	{
+		MontageInstanceId = Context->MontageInstanceID;
+	}
+	TraceStartTime = FMath::Max(0.0f, Notify->GetTriggerTime());
+	TraceEndTime = FMath::Min(Request.Animation->GetPlayLength(), Notify->GetEndTriggerTime());
+	LastSampleTime = TraceStartTime;
+	NextSampleIndex = 1;
+	if (TraceEndTime <= TraceStartTime)
+	{
+		return false;
+	}
+
+	USceneComponent* Child = WeaponMesh.Get();
+	WeaponRelativeTransform = FTransform::Identity;
+	while (Child)
+	{
+		USceneComponent* Parent = Child->GetAttachParent();
+		if (!Parent)
+		{
+			return false;
+		}
+		if (USkeletalMeshComponent* ParentMesh = Cast<USkeletalMeshComponent>(Parent);
+			ParentMesh && ParentMesh->GetOwner() == GetOwner())
+		{
+			break;
+		}
+		WeaponRelativeTransform = WeaponRelativeTransform * Child->GetRelativeTransform() *
+			Parent->GetSocketTransform(Child->GetAttachSocketName(), RTS_Component);
+		Child = Parent;
+	}
+	if (!Child)
+	{
+		return false;
+	}
+	FTransform AttachmentTransform = Child->GetRelativeTransform();
+	if (const auto* Presentation = GetOwner()->FindComponentByClass<UTerWeaponPresentationComponent>())
+	{
+		Presentation->GetActionAttachmentTransform(Child, AttachmentTransform);
+	}
+	WeaponRelativeTransform = WeaponRelativeTransform * AttachmentTransform;
+	const FName SocketName = Child->GetAttachSocketName();
+	// Sampled bones and their socket offsets must use the same source skeleton.
+	const USkeletalMeshSocket* Socket = Mesh->GetSocketByName(SocketName);
+	const int32 BoneIndex = Mesh->GetBoneIndex(Socket ? Socket->BoneName : SocketName);
+	if (BoneIndex == INDEX_NONE)
+	{
+		return false;
+	}
+	AttachSocketTransform = Socket ? Socket->GetSocketLocalTransform() : FTransform::Identity;
+	const FReferenceSkeleton& Skeleton = Mesh->GetSkeletalMeshAsset()->GetRefSkeleton();
+	TArray<FBoneIndexType> RequiredBones;
+	for (int32 Index = BoneIndex; Index != INDEX_NONE; Index = Skeleton.GetParentIndex(Index))
+	{
+		RequiredBones.Insert(static_cast<FBoneIndexType>(Index), 0);
+	}
+	PoseBones.InitializeTo(RequiredBones, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll),
+		*Mesh->GetSkeletalMeshAsset());
+	AttachBoneIndex = PoseBones.MakeCompactPoseIndex(FMeshPoseBoneIndex(BoneIndex));
+	LocalBase = WeaponMesh->GetSocketTransform(TraceData->BaseSocket, RTS_Component).TransformPosition(BaseOffset);
+	LocalTip = WeaponMesh->GetSocketTransform(TraceData->TipSocket, RTS_Component).TransformPosition(TipOffset);
+	return true;
+}
+
+bool UTerAttackTraceComponent::EvaluateBladePositions(float AnimationTime, FVector& Base, FVector& Tip) const
+{
+	const USkeletalMeshComponent* Mesh = AnimationMesh.Get();
+	const UAnimSequenceBase* Animation = TraceAnimation.Get();
+	if (!Mesh || !Animation || !PoseBones.IsValid() ||
+		Mesh->GetSkeletalMeshAsset() != PoseBones.GetSkeletalMeshAsset())
+	{
+		return false;
+	}
+	FMemMark Mark(FMemStack::Get());
+	FCompactPose Pose;
+	Pose.SetBoneContainer(&PoseBones);
+	FBlendedCurve Curve;
+	Curve.InitFrom(PoseBones);
+	UE::Anim::FStackAttributeContainer Attributes;
+	FAnimationPoseData PoseData(Pose, Curve, Attributes);
+	const FAnimExtractContext ExtractContext(AnimationTime, true);
+	if (const UAnimMontage* Montage = Cast<UAnimMontage>(Animation))
+	{
+		// The trace follows one source animation, without AnimBP slot blending.
+		if (Montage->SlotAnimTracks.Num() != 1 || Montage->SlotAnimTracks[0].AnimTrack.IsAdditive() ||
+			!Montage->SlotAnimTracks[0].AnimTrack.GetSegmentAtTime(AnimationTime))
+		{
+			return false;
+		}
+		Montage->SlotAnimTracks[0].AnimTrack.GetAnimationPose(PoseData, ExtractContext);
+	}
+	else
+	{
+		if (Animation->IsValidAdditive())
+		{
+			return false;
+		}
+		Animation->GetAnimationPose(PoseData, ExtractContext);
+	}
+	FTransform BoneTransform = Pose[AttachBoneIndex];
+	for (FCompactPoseBoneIndex Parent = PoseBones.GetParentBoneIndex(AttachBoneIndex); Parent.IsValid();
+		Parent = PoseBones.GetParentBoneIndex(Parent))
+	{
+		BoneTransform = BoneTransform * Pose[Parent];
+	}
+	const FTransform WeaponTransform = WeaponRelativeTransform * AttachSocketTransform * BoneTransform * Mesh->GetComponentTransform();
+	Base = WeaponTransform.TransformPosition(LocalBase);
+	Tip = WeaponTransform.TransformPosition(LocalTip);
+	return !Base.ContainsNaN() && !Tip.ContainsNaN();
+}
+
+bool UTerAttackTraceComponent::GetAnimationTime(const FAnimNotifyEventReference& EventReference, float& AnimationTime) const
+{
+	AnimationTime = EventReference.GetCurrentAnimationTime();
+	if (MontageInstanceId != INDEX_NONE)
+	{
+		const USkeletalMeshComponent* Mesh = AnimationMesh.Get();
+		UAnimInstance* AnimInstance = Mesh ? Mesh->GetAnimInstance() : nullptr;
+		const FAnimMontageInstance* Instance = AnimInstance ? AnimInstance->GetMontageInstanceForID(MontageInstanceId) : nullptr;
+		if (!Instance || Instance->IsStopped())
+		{
+			return false;
+		}
+		AnimationTime = Instance->GetPosition();
+		if (TraceAnimation.Get() != Instance->Montage)
+		{
+			if (Instance->Montage->SlotAnimTracks.Num() != 1)
+			{
+				return false;
+			}
+			const FAnimSegment* Segment = Instance->Montage->SlotAnimTracks[0].AnimTrack.GetSegmentAtTime(AnimationTime);
+			if (!Segment || Segment->GetAnimReference() != TraceAnimation.Get())
+			{
+				return false;
+			}
+			AnimationTime = Segment->ConvertTrackPosToAnimPos(AnimationTime);
+		}
+	}
+	return FMath::IsFinite(AnimationTime);
+}
+
+bool UTerAttackTraceComponent::MatchesNotify(UAnimNotifyState* Source, const FAnimNotifyEventReference& EventReference) const
+{
+	const auto* Context = EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
+	return bTracing && ActiveSource.Get() == Source && NotifyInstanceId == EventReference.GetNotifyInstanceID() &&
+		MontageInstanceId == (Context ? Context->MontageInstanceID : INDEX_NONE);
+}
+
+bool UTerAttackTraceComponent::StartTrace(const FTerAttackTraceRequest& Request)
+{
+	if (!Request.TraceData || Request.TraceData->BaseSocket.IsNone() || Request.TraceData->TipSocket.IsNone() ||
+		Request.TraceData->BaseSocket == Request.TraceData->TipSocket || Request.TraceData->SampleCount < 2 ||
+		!FMath::IsFinite(Request.TraceData->TraceRadius) || Request.TraceData->TraceRadius <= 0.0f)
 	{
 #if !UE_BUILD_SHIPPING
 		FString Reason;
-		if (!InTraceData)
+		if (!Request.TraceData)
 		{
 			Reason = TEXT("TraceData is missing");
 		}
-		else if (InTraceData->BaseSocket.IsNone() || InTraceData->TipSocket.IsNone())
+		else if (Request.TraceData->BaseSocket.IsNone() || Request.TraceData->TipSocket.IsNone())
 		{
 			Reason = TEXT("base or tip socket name is empty");
 		}
-		else if (InTraceData->BaseSocket == InTraceData->TipSocket)
+		else if (Request.TraceData->BaseSocket == Request.TraceData->TipSocket)
 		{
 			Reason = TEXT("base and tip socket names are identical");
 		}
-		else if (InTraceData->SampleCount < 2)
+		else if (Request.TraceData->SampleCount < 2)
 		{
 			Reason = TEXT("SampleCount must be at least 2");
 		}
@@ -107,14 +276,24 @@ bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAni
 		return false;
 	}
 	EndTrace();
-	TraceData = InTraceData;
-	BaseOffset = InBaseOffset;
-	TipOffset = InTipOffset;
+	TraceData = Request.TraceData;
+	BaseOffset = Request.BaseOffset;
+	TipOffset = Request.TipOffset;
 	FVector Base, Tip;
 	if (!GetBladePositions(Base, Tip))
 	{
 #if !UE_BUILD_SHIPPING
 		RecordTraceDebug(TEXT("Start rejected: ") + GetDebugBladeFailure());
+#endif
+		ResetTrace();
+		return false;
+	}
+	const FVector PresentationBase = Base;
+	const FVector PresentationTip = Tip;
+	if (!InitializeAnimationSampling(Request) || !EvaluateBladePositions(TraceStartTime, Base, Tip))
+	{
+#if !UE_BUILD_SHIPPING
+		RecordTraceDebug(TEXT("Start rejected: animation pose or weapon attachment cannot be sampled"));
 #endif
 		ResetTrace();
 		return false;
@@ -125,13 +304,14 @@ bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAni
 		PreviousPoints[Index] = FMath::Lerp(Base, Tip, float(Index) / (PreviousPoints.Num() - 1));
 	}
 	HitComponents.Reset();
-	ActiveSource = Source;
-	ActiveReactionStageOverride = InReactionStageOverride;
-	DamageMultiplier = FMath::IsFinite(InDamageMultiplier) ? FMath::Max(0.0f, InDamageMultiplier) : 1.0f;
+	ActiveSource = Request.Source;
+	ActiveReactionStageOverride = Request.ReactionStageOverride;
+	ActiveHitStopOverride = Request.HitStopOverride;
+	DamageMultiplier = FMath::IsFinite(Request.DamageMultiplier) ? FMath::Max(0.0f, Request.DamageMultiplier) : 1.0f;
 	if (UTerPoiseComponent* Poise = GetOwner()->FindComponentByClass<UTerPoiseComponent>())
 	{
 		ActivePoise = Poise;
-		PoiseHandle = Poise->AddAttackHyperArmor(InPoiseMultiplier);
+		PoiseHandle = Poise->AddAttackHyperArmor(Request.PoiseMultiplier);
 	}
 	bTracing = true;
 	++TraceRevision;
@@ -148,19 +328,71 @@ bool UTerAttackTraceComponent::StartTrace(UTerAttackTraceData* InTraceData, UAni
 	}
 	RecordTraceDebug(TEXT("Started: ") + TraceData->GetName());
 #endif
-	OnTraceStarted.Broadcast(Base, Tip);
+	// Presentation listeners use the currently displayed weapon, rather than the sampled past pose.
+	OnTraceStarted.Broadcast(PresentationBase, PresentationTip);
 	return true;
 }
 
-void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
+void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source, const FAnimNotifyEventReference& EventReference)
 {
-	if (!bTracing || ActiveSource.Get() != Source)
+	if (!MatchesNotify(Source, EventReference))
 	{
 		return;
 	}
-	FVector Base, Tip;
+	float AnimationTime;
+	if (!GetAnimationTime(EventReference, AnimationTime))
+	{
+		EndTrace(Source);
+		return;
+	}
+	SampleTraceUntil(AnimationTime, AnimationTime >= TraceEndTime);
+}
+
+void UTerAttackTraceComponent::SampleTraceUntil(float AnimationTime, bool bIncludeEnd)
+{
+	const float TargetTime = FMath::Clamp(AnimationTime, TraceStartTime, TraceEndTime);
+	if (TargetTime < LastSampleTime - UE_KINDA_SMALL_NUMBER)
+	{
+		// A loop, backward section jump or editor scrub must not sweep across a discontinuity.
+		EndTrace();
+		return;
+	}
+	const uint32 Revision = TraceRevision;
+	float NextTime = TraceStartTime + NextSampleIndex * TerAttackTraceComponentPrivate::AnimationSampleInterval;
+	while (NextTime <= TargetTime)
+	{
+		FVector Base, Tip;
+		if (!EvaluateBladePositions(NextTime, Base, Tip))
+		{
+			EndTrace();
+			return;
+		}
+		LastSampleTime = NextTime;
+		++NextSampleIndex;
+		SweepBlade(Base, Tip);
+		if (TraceRevision != Revision)
+		{
+			return;
+		}
+		NextTime = TraceStartTime + NextSampleIndex * TerAttackTraceComponentPrivate::AnimationSampleInterval;
+	}
+	if (bIncludeEnd && TargetTime > LastSampleTime)
+	{
+		FVector Base, Tip;
+		if (!EvaluateBladePositions(TargetTime, Base, Tip))
+		{
+			EndTrace();
+			return;
+		}
+		LastSampleTime = TargetTime;
+		SweepBlade(Base, Tip);
+	}
+}
+
+void UTerAttackTraceComponent::SweepBlade(const FVector& Base, const FVector& Tip)
+{
 	UWorld* World = GetWorld();
-	if (!World || !GetBladePositions(Base, Tip))
+	if (!World || !WeaponMesh.IsValid())
 	{
 #if !UE_BUILD_SHIPPING
 		RecordTraceDebug(TEXT("Aborted: ") + (World ? GetDebugBladeFailure() : FString(TEXT("world is unavailable"))));
@@ -223,6 +455,7 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 	Swap(PreviousPoints, CurrentPointsBuffer);
 	const uint32 CurrentRevision = TraceRevision;
 	const FGameplayTag ReactionStageOverride = ActiveReactionStageOverride;
+	const ETerHitStopOverride HitStopOverride = ActiveHitStopOverride;
 	for (const TPair<FHitResult, bool>& Contact : NewHits)
 	{
 		const FHitResult& Hit = Contact.Key;
@@ -240,7 +473,7 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 			}
 #endif
 #endif
-			OnArmorTraceHit.Broadcast(Hit, ReactionStageOverride);
+			OnArmorTraceHit.Broadcast(Hit, ReactionStageOverride, HitStopOverride);
 			if (TraceRevision != CurrentRevision)
 			{
 				break;
@@ -260,7 +493,7 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 		}
 #endif
 #endif
-		OnTraceHit.Broadcast(Hit, ReactionStageOverride);
+		OnTraceHit.Broadcast(Hit, ReactionStageOverride, HitStopOverride);
 		if (TraceRevision != CurrentRevision)
 		{
 			break;
@@ -307,10 +540,23 @@ void UTerAttackTraceComponent::DrawTraceDebug(const FVector& Base, const FVector
 #endif
 }
 
-void UTerAttackTraceComponent::EndTrace(UAnimNotifyState* Source)
+void UTerAttackTraceComponent::EndTrace(UAnimNotifyState* Source, const FAnimNotifyEventReference* EventReference)
 {
+	if (EventReference && !MatchesNotify(Source, *EventReference))
+	{
+		return;
+	}
 	if (bTracing && (!Source || ActiveSource.Get() == Source))
 	{
+		const uint32 Revision = TraceRevision;
+		if (EventReference && UAnimNotifyLibrary::NotifyStateReachedEnd(*EventReference))
+		{
+			SampleTraceUntil(TraceEndTime, true);
+		}
+		if (TraceRevision != Revision)
+		{
+			return;
+		}
 #if !UE_BUILD_SHIPPING
 		RecordTraceDebug(FString::Printf(TEXT("Interval ended; totals: %d hits, %d duplicate exclusions"),
 			DebugHitCount, DebugDuplicateHitCount));
@@ -366,8 +612,14 @@ void UTerAttackTraceComponent::ResetTrace()
 	PoiseHandle = FTerHyperArmorHandle();
 	DamageMultiplier = 1.0f;
 	ActiveReactionStageOverride = FGameplayTag();
+	ActiveHitStopOverride = ETerHitStopOverride::UseAttack;
 	bTracing = false;
 	ActiveSource = nullptr;
+	AnimationMesh.Reset();
+	TraceAnimation.Reset();
+	PoseBones.Reset();
+	NotifyInstanceId = INDEX_NONE;
+	MontageInstanceId = INDEX_NONE;
 	TraceData = nullptr;
 	BaseOffset = FVector::ZeroVector;
 	TipOffset = FVector::ZeroVector;

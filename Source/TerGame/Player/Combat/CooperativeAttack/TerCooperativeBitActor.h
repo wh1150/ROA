@@ -1,0 +1,75 @@
+#pragma once
+
+#include "GameFramework/Actor.h"
+#include "TerCooperativeBitActor.generated.h"
+
+class UNiagaraComponent;
+class USceneComponent;
+class UStaticMeshComponent;
+
+/**
+ * One visible cooperative attack bit. The cooperative attack actor moves it every frame and tells it when to show
+ * the trail; a Blueprint child sets the mesh, materials and trail effect.
+ * The root carries location and rotation only. The animation's bit scale goes to the mesh, never to the trail.
+ */
+UCLASS(Blueprintable)
+class TERGAME_API ATerCooperativeBitActor : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ATerCooperativeBitActor();
+
+	/** Called once right after spawn. 0 = bit_a, 1 = bit_b, 2 = bit_c. */
+	void InitializeBit(int32 InBitIndex);
+
+	/** Places the bit. The transform's scale multiplies the mesh's own scale set in the Blueprint. */
+	void ApplyBitTransform(const FTransform& Transform);
+
+	/**
+	 * Shows or hides the trail. Showing starts a pooled copy of the Trail template attached to the bit; hiding detaches
+	 * that copy so its tail fades out where it is (it never follows a teleport) and returns to the Niagara pool by itself.
+	 */
+	void SetTrailActive(bool bActive);
+
+	UFUNCTION(BlueprintPure, Category="Cooperative Attack|Bit")
+	int32 GetBitIndex() const { return BitIndex; }
+
+	UFUNCTION(BlueprintPure, Category="Cooperative Attack|Bit")
+	bool IsTrailActive() const { return bTrailActive; }
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	/** 비트 번호가 정해진 직후 호출됩니다. 비트별 머티리얼 등을 여기서 바꿉니다. (0 = a, 1 = b, 2 = c) */
+	UFUNCTION(BlueprintImplementableEvent, Category="Cooperative Attack|Bit")
+	void OnBitInitialized(int32 Index);
+
+	/** 트레일이 켜지거나 꺼질 때 호출됩니다. 트레일 외의 연출을 맞출 때 씁니다. */
+	UFUNCTION(BlueprintImplementableEvent, Category="Cooperative Attack|Bit")
+	void OnTrailChanged(bool bActive);
+
+	/** 위치·회전만 받는 루트입니다. 원점이 비트 본(손잡이) 위치입니다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Cooperative Attack|Bit")
+	TObjectPtr<USceneComponent> BitRoot;
+
+	/** 비트 메시입니다. 손잡이가 원점, 칼끝이 +X가 되도록 메시·상대 위치를 맞춥니다. 여기 스케일에 애니메이션 스케일이 곱해집니다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Cooperative Attack|Bit")
+	TObjectPtr<UStaticMeshComponent> Mesh;
+
+	/** 트레일 원본입니다. 이펙트와 위치·회전·크기를 BP에서 정합니다. 이 컴포넌트 자체는 켜지지 않고, 트레일이 켜질 때마다 같은 에셋·배치로 엔진 풀에서 꺼낸 사본이 붙습니다. 꺼지면 사본은 그 자리에 남아 꼬리가 자연스럽게 사라집니다. 사용자 파라미터(User Parameter) 덮어쓰기는 사본에 복사되지 않으니 이펙트 에셋에서 정합니다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Cooperative Attack|Bit")
+	TObjectPtr<UNiagaraComponent> Trail;
+
+private:
+	FVector BaseMeshScale = FVector::OneVector;
+	int32 BitIndex = INDEX_NONE;
+	bool bTrailActive = false;
+
+	/** The pooled trail copy currently attached and emitting. Dropped as soon as it is detached, since the pool may reuse it. */
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraComponent> ActiveTrail;
+
+	void ReleaseActiveTrail();
+};

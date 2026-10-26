@@ -45,10 +45,20 @@ Automatic routing checks registered receivers only, at attack time, then rejects
 out-of-bounds impulses before allocating mask resources. There is no registry or
 attacker Tick and no per-attack scan of all level actors.
 
-Each accepting receiver supports up to eight simultaneous interactions and lazily
-allocates two mask RTs. At 512x512 RGBA16f their pixel storage totals about 4 MiB,
-excluding engine/resource overhead. Resources are reused; receiver Tick is enabled
-only while interactions are active.
+Each accepting receiver supports up to eight simultaneous interactions. The two
+Ter source-mask materials support a single composite pass and lazily allocate one
+mask RT (512x512 RGBA16f: about 2 MiB of pixel storage). The original source is
+sampled once; circle, semicircle and baked footprint suppression factors are
+multiplied in the shader. Hemisphere-only interactions still skip the 2D pass.
+Externally authored single-mask materials keep the two-RT sequential path for
+compatibility. Resources are reused; receiver Tick is enabled only while
+interactions or trails are active.
+
+Trail/dome parameter names are fixed FNames. Empty slots are cleared on material
+changes and when occupied slots disappear, rather than every Tick. Reflected
+properties are cached per component class with field paths, and DataChannel
+layout detection is refreshed when its channel/version changes. Velocity writes
+reuse two bounded sample buffers and precomputed 10x10 local sample offsets.
 
 The same automatically routed attack writes velocity once per DataChannel per
 engine frame, even when multiple receivers accept it. Each still masks its own
@@ -63,6 +73,19 @@ It does not add camera-facing character smoke, moving containers, vertical fluid
 motion, continuous socket tracking, or network synchronization.
 
 Automation: `Ter.VFX.FluidInteraction` (Recovery and RuntimeRegistry).
+`Tools/fluid_perf_validation.py` (`run` entry point in Unreal Python) compares
+actual 64x64 GPU results from sequential and batched masks at 1, 2 and 8
+interactions, including rotated/scaled and baked-footprint shapes. It performs
+editor-only synchronous readback, never runtime readback. Results are saved to
+`Saved/FluidPerfValidation.json`. `Tools/upgrade_fluid_batch_mask.py` upgrades
+only the two known Ter mask graphs and backs them up under
+`Saved/VFXBackups/FluidPerf_20261021`; run its `dry_run` before `run` if the
+legacy setup script has regenerated these materials.
+
+CPU scopes `TerFluid_RenderSourceMask`, `TerFluid_WriteVelocity`,
+`TerFluid_WriteVelocityPoints` and `TerInteraction_RefreshOptions` are available
+in Unreal Insights. Pass-count reduction is structural; frame-time/GPU-time
+savings still need representative combat captures.
 Runtime checks: spawn smoke after PIE starts, attack with ReceiverActor empty,
 check two overlapping receivers, reject a distant impulse, restore each original
 RT on stop, and destroy smoke before attacking again. Evaluate final smoke shape

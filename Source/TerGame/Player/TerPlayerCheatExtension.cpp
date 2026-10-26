@@ -2,7 +2,7 @@
 
 #include "Player/TerPlayerCheatExtension.h"
 
-#include "AbilitySystem/TerCharacterAttributeSet.h"
+#include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
@@ -12,6 +12,34 @@
 #include "TerLogChannels.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerPlayerCheatExtension)
+
+void UTerPlayerCheatExtension::AttackSpeed(const float Multiplier)
+{
+#if !UE_BUILD_SHIPPING
+	APlayerController* Controller = GetPlayerController();
+	if (!Controller)
+	{
+		return;
+	}
+	if (!FMath::IsFinite(Multiplier) || Multiplier <= 0.0f)
+	{
+		Controller->ClientMessage(TEXT("AttackSpeed: enter a positive multiplier. Example: AttackSpeed 3"));
+		return;
+	}
+	UAbilitySystemComponent* AbilitySystem = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Controller->GetPawn());
+	if (!AbilitySystem || !AbilitySystem->IsOwnerActorAuthoritative() ||
+		!AbilitySystem->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetAttackSpeedMultiplierAttribute()))
+	{
+		Controller->ClientMessage(TEXT("AttackSpeed: requires an authoritative player with initialized attributes."));
+		return;
+	}
+	const FGameplayAttribute Attribute = UTerPlayerAttributeSet::GetAttackSpeedMultiplierAttribute();
+	AbilitySystem->SetNumericAttributeBase(Attribute, Multiplier);
+	Controller->ClientMessage(FString::Printf(
+		TEXT("AttackSpeed base=%g, current=%g (applies on the next Ter Attack Speed notify)."),
+		AbilitySystem->GetNumericAttributeBase(Attribute), AbilitySystem->GetNumericAttribute(Attribute)));
+#endif
+}
 
 void UTerPlayerCheatExtension::TerPlayerCheatMode(const int32 Mode)
 {
@@ -48,6 +76,29 @@ void UTerPlayerCheatExtension::TerPlayerHeal()
 	UE_LOG(LogTer, Log, TEXT("PLAYER CHEAT: Health=%g/%g."),
 		AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute()),
 		AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetMaxHealthAttribute()));
+#endif
+}
+
+void UTerPlayerCheatExtension::TerPlayerInfiniteShield(const int32 Enabled)
+{
+#if !UE_BUILD_SHIPPING
+	if (Enabled != 0 && Enabled != 1)
+	{
+		UE_LOG(LogTer, Warning, TEXT("PLAYER CHEAT: TerPlayerInfiniteShield requires 0 or 1."));
+		return;
+	}
+	if (UTerPlayerCombatComponent* Combat = GetPlayerCombat())
+	{
+		if (Combat->SetInfiniteShield(Enabled != 0))
+		{
+			UE_LOG(LogTer, Log, TEXT("PLAYER CHEAT: infinite shield %s; Health damage is unchanged. Resets on pawn/ASC teardown."),
+				Enabled ? TEXT("ON") : TEXT("OFF"));
+		}
+		else
+		{
+			UE_LOG(LogTer, Warning, TEXT("PLAYER CHEAT: infinite shield requires a living player with initialized shield attributes and positive capacity."));
+		}
+	}
 #endif
 }
 

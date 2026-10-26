@@ -45,4 +45,7 @@ protected:
 
 private:
 	void SyncScannableInfo();
+	mutable FName CachedInteractionId;
+	mutable FString CachedIdentity;
+	mutable TMap<TWeakObjectPtr<UTerInteractionAction>, TPair<FName, FName>> StableIds;
 };

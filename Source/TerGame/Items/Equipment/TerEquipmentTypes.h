@@ -25,6 +25,13 @@ namespace TerEquipmentSlotTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(BurstModule_Common);
 }
 
+/** Actors that equipped content asks the pawn to spawn; classes come from the EquipmentManager's registry. */
+namespace TerEquipmentActorTags
+{
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Root);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(CooperativeAttack);
+}
+
 /** Item type -> physical slot type. Common is an item type, never a layout cell. */
 namespace TerEquipmentSlotCompatibility
 {

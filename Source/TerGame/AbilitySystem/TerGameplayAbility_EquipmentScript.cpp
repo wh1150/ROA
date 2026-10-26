@@ -1,4 +1,5 @@
 #include "AbilitySystem/TerGameplayAbility_EquipmentScript.h"
+#include "Items/Equipment/TerEquipmentValidation.h"
 
 #include "AbilitySystemComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
@@ -34,12 +35,10 @@ void UTerGameplayAbility_EquipmentScript::ActivateAbility(const FGameplayAbility
 {
 	FName ItemRowName;
 	FGameplayTag SetTag;
-	FString Error;
 	if (!ActorInfo || !ActorInfo->IsNetAuthority() || !ActorInfo->AvatarActor.IsValid()
-		|| !ResolveSourceKeys(GetSourceObject(Handle, ActorInfo), ItemRowName, SetTag)
-		|| !ValidateEquipmentData(ItemRowName, SetTag, Error))
+		|| !ResolveSourceKeys(GetSourceObject(Handle, ActorInfo), ItemRowName, SetTag))
 	{
-		UE_LOG(LogTer, Warning, TEXT("Cannot start equipment script '%s': %s"), *GetName(), *Error);
+		UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(TerEquipmentValidation::Path(this, TEXT("EquipmentScript.Source")), TEXT("스크립트 실행 권한, 아바타 또는 source가 유효하지 않음")));
 		EndAbility(Handle, ActorInfo, ActivationInfo, false, true);
 		return;
 	}

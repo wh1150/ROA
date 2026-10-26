@@ -6,12 +6,15 @@
 #include "Camera/TerCameraTags.h"
 #include "Combat/Component/TerCombatComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
+#include "Combat/Data/TerHitEffectProfile.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/GAS/TerGE_Damage.h"
 #include "Combat/GAS/TerGE_PoiseDamage.h"
+#include "Components/PrimitiveComponent.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameFramework/Pawn.h"
+#include "NiagaraFunctionLibrary.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "Abilities/GameplayAbilityTargetTypes.h"
 #include "Player/Event/TerPlayerEventLibrary.h"
@@ -186,7 +189,8 @@ void UTerDamageReceiverComponent::NotifyCombatResolved(
 	if (const FHitResult* Hit = EffectContext.GetHitResult()) Event.TargetData.Add(new FGameplayAbilityTargetData_SingleTargetHit(*Hit));
 	if (SourceASC) SourceASC->GetOwnedGameplayTags(Event.InstigatorTags);
 	if (TargetASC) TargetASC->GetOwnedGameplayTags(Event.TargetTags);
-	const FGameplayTag AttackTag = FGameplayTag::RequestGameplayTag(CombatHitData.GetHitId(), false);
+	const FGameplayTag AttackTag = CombatHitData.AttackTag.IsValid()
+		? CombatHitData.AttackTag : FGameplayTag::RequestGameplayTag(CombatHitData.GetHitId(), false);
 	if (AttackTag.IsValid()) Event.InstigatorTags.AddTag(AttackTag);
 	Event.InstigatorTags.AddTag(CombatHitData.AttackType == ETerAttackType::Burst ? TerPlayerEventTags::AttackType_Burst.GetTag() :
 		CombatHitData.AttackType == ETerAttackType::Strong ? TerPlayerEventTags::AttackType_Strong.GetTag() : TerPlayerEventTags::AttackType_Weak.GetTag());
@@ -201,6 +205,29 @@ void UTerDamageReceiverComponent::NotifyCombatResolved(
 		auto* Details = new FTerPlayerBurstEventData();
 		Details->HealthDamage = Resolution.HealthDamage;
 		BurstEvent.TargetData.Add(Details);
+	}
+
+	if (HitEffectProfile && Resolution.DefenseResult != ETerDamageDefenseResult::Dodged)
+	{
+		const FHitResult* HitResult = EffectContext.GetHitResult();
+		UNiagaraSystem* Effect = HitEffectProfile->GetEffect(CombatHitData.AttackType);
+		if (HitResult && Effect)
+		{
+			const FVector ImpactNormal = HitResult->ImpactNormal.GetSafeNormal(UE_SMALL_NUMBER,
+				-CombatHitData.GetAttackDirection().GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector));
+			const FVector EffectLocation = HitResult->ImpactPoint + ImpactNormal * 2.0f;
+			if (UPrimitiveComponent* HitComponent = HitResult->GetComponent())
+			{
+				// Local-space surface marks follow the hit part; world-space sparks stay free.
+				UNiagaraFunctionLibrary::SpawnSystemAttached(Effect, HitComponent, HitResult->BoneName,
+					EffectLocation, ImpactNormal.Rotation(), EAttachLocation::KeepWorldPosition, true);
+			}
+			else
+			{
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect,
+					EffectLocation, ImpactNormal.Rotation());
+			}
+		}
 	}
 	OnCombatResolved.Broadcast(EffectContext, CombatHitData, Resolution);
 	if (UTerCombatComponent* Combat = CombatComponent.Get())

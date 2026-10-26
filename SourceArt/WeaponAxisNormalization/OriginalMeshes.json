@@ -1,0 +1,91 @@
+[
+  {
+    "mesh": "/Game/Ter/Item/Definition/PresenterActor/Mesh/Katana/SM_Katana01",
+    "fbx": "E:/Projects/ue5/TeamProject/Ter/SourceArt\\WeaponAxisNormalization\\OriginalExports\\SM_Katana01.fbx",
+    "lods": 1,
+    "collision": 0,
+    "materials": [
+      {
+        "slot": "Material #3",
+        "material": "/Game/Ter/Item/Definition/PresenterActor/Mesh/Katana/Mat_Weapon.Mat_Weapon"
+      },
+      {
+        "slot": "Material #25",
+        "material": "/Game/Ter/Item/Definition/PresenterActor/Mesh/Katana/Mat_Weapon_2.Mat_Weapon_2"
+      },
+      {
+        "slot": "Material #10",
+        "material": "/Game/Ter/Item/Definition/PresenterActor/Mesh/Katana/Mat_Weapon_3.Mat_Weapon_3"
+      },
+      {
+        "slot": "Material #62",
+        "material": "/Game/Ter/Item/Definition/PresenterActor/Mesh/Katana/Mat_Weapon_2.Mat_Weapon_2"
+      }
+    ],
+    "referencers": [
+      "/Game/GASP/Characters/UEFN_Mannequin/Meshes/SK_UEFN_Mannequin",
+      "/Game/Ter/Item/Definition/PresenterActor/BP_SmearPresentationActor",
+      "/Game/Ter/Item/Definition/PresenterActor/BP_Weapon_GreatSword"
+    ]
+  },
+  {
+    "mesh": "/Game/Ter/Item/Definition/PresenterActor/Mesh/GreatSword/SM_Sword",
+    "fbx": "E:/Projects/ue5/TeamProject/Ter/SourceArt\\WeaponAxisNormalization\\OriginalExports\\SM_Sword.fbx",
+    "lods": 1,
+    "collision": 0,
+    "materials": [
+      {
+        "slot": "lambert1",
+        "material": "/Game/Ter/Item/Definition/PresenterActor/Mesh/GreatSword/MI_Sword.MI_Sword"
+      }
+    ],
+    "referencers": [
+      "/Game/Ter/Item/Definition/PresenterActor/BP_Weapon_GreatSword"
+    ]
+  },
+  {
+    "mesh": "/Game/Sci-fi_Swords_Pack_1/Meshes/SM_Void_Sword_Sword",
+    "fbx": "E:/Projects/ue5/TeamProject/Ter/SourceArt\\WeaponAxisNormalization\\OriginalExports\\SM_Void_Sword_Sword.fbx",
+    "lods": 4,
+    "collision": 0,
+    "materials": [
+      {
+        "slot": "M_Void_Sword2",
+        "material": "/Game/Sci-fi_Swords_Pack_1/Materials/MI_Void_Sword.MI_Void_Sword"
+      }
+    ],
+    "referencers": [
+      "/Game/Ter/Item/Definition/PresenterActor/BP_Weapon_Katana1"
+    ]
+  },
+  {
+    "mesh": "/Game/Sci-fi_Swords_Pack_1/Meshes/SM_Two_Colors_Epee_Sword",
+    "fbx": "E:/Projects/ue5/TeamProject/Ter/SourceArt\\WeaponAxisNormalization\\OriginalExports\\SM_Two_Colors_Epee_Sword.fbx",
+    "lods": 4,
+    "collision": 0,
+    "materials": [
+      {
+        "slot": "M_Two_Colors_Epee-Remake",
+        "material": "/Game/Sci-fi_Swords_Pack_1/Materials/MI_Two_Colors_Epee_Blue.MI_Two_Colors_Epee_Blue"
+      }
+    ],
+    "referencers": [
+      "/Game/Ter/Item/Definition/PresenterActor/BP_Weapon_GreatSword1"
+    ]
+  },
+  {
+    "mesh": "/Game/Sci-fi_Swords_Pack_1/Meshes/SM_Two_Colors_Epee_Sheath",
+    "fbx": "E:/Projects/ue5/TeamProject/Ter/SourceArt\\WeaponAxisNormalization\\OriginalExports\\SM_Two_Colors_Epee_Sheath.fbx",
+    "lods": 4,
+    "collision": 0,
+    "materials": [
+      {
+        "slot": "M_Two_Colors_Epee-Remake2",
+        "material": "/Game/Sci-fi_Swords_Pack_1/Materials/MI_Two_Colors_Epee_Blue.MI_Two_Colors_Epee_Blue"
+      }
+    ],
+    "referencers": [
+      "/Game/Ter/Item/Definition/PresenterActor/BP_Weapon_GreatSword1"
+    ]
+  }
+]

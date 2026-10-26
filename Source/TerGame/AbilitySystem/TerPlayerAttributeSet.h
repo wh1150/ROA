@@ -31,6 +31,11 @@ public:
 	FGameplayAttributeData AttackPower;
 	TER_PLAYER_ATTRIBUTE_ACCESSORS(AttackPower)
 
+	/** 1 is the authored rate; sampled when a Ter Attack Speed notify window begins. */
+	UPROPERTY(BlueprintReadOnly, Category="Player|Attack Speed")
+	FGameplayAttributeData AttackSpeedMultiplier;
+	TER_PLAYER_ATTRIBUTE_ACCESSORS(AttackSpeedMultiplier)
+
 	UPROPERTY(BlueprintReadOnly, Category="Player")
 	FGameplayAttributeData ImpactPower;
 	TER_PLAYER_ATTRIBUTE_ACCESSORS(ImpactPower)
