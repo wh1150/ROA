@@ -85,6 +85,7 @@ public:
 	UTerGameplayAbility_Attack();
 
 	const UTerBurstSlotUpgradeModuleData* GetActiveBurstSlotUpgradeModule() const { return ActiveBurstSlotUpgradeModule; }
+	FGameplayEventData MakeAttackEventData() const;
 
 	void BeginAttackMovement(const UTerAnimNotifyState_AttackMovement* Source, float TotalDuration);
 	void EndAttackMovement(const UTerAnimNotifyState_AttackMovement* Source);
@@ -110,7 +111,6 @@ protected:
 
 private:
 	const UTerItemInstance* GetAttackWeapon() const;
-	FGameplayEventData MakeAttackEventData() const;
 	void NotifyAttackStarted();
 	bool bBurstUseEventSent = false;
 	bool bBurstExecutionStarted = false;

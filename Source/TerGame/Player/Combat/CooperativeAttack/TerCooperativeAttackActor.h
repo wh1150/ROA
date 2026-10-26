@@ -2,7 +2,6 @@
 
 #include "GameFramework/Actor.h"
 #include "Engine/EngineTypes.h"
-#include "GameFramework/GameplayMessageSubsystem.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TransformMotion/TerPresentationMotionTypes.h"
 #include "TerCooperativeAttackActor.generated.h"
@@ -20,10 +19,6 @@ class UTerCooperativeAttackPattern;
 class UTerCooperativeAttackDebugComponent;
 class UTerFloatingMotionComponent;
 class UTerTransformFollowComponent;
-struct FTerPlayerAttackStartedMessage;
-struct FTerPlayerAttackTimingMessage;
-struct FTerPlayerActionStateMessage;
-struct FStreamableHandle;
 
 UENUM(BlueprintType)
 enum class ETerCooperativeAttackState : uint8
@@ -44,14 +39,14 @@ public:
 	ATerCooperativeAttackActor();
 
 	UFUNCTION(BlueprintCallable, Category="Cooperative Attack")
-	bool PrepareAttack(UTerCooperativeAttackPattern* Pattern, bool bIgnoreCooldown = false);
+	bool PrepareAttack(UTerCooperativeAttackPattern* Pattern, UObject* Requester);
 
 	/** 즉시 공격 애니메이션을 시작합니다. 준비가 끝나지 않았어도 시작하며, 진행 중인 공격은 끊지 않습니다. */
 	UFUNCTION(BlueprintCallable, Category="Cooperative Attack")
-	bool RequestAttack(UTerCooperativeAttackPattern* Pattern, bool bIgnoreCooldown = false);
+	bool RequestAttack(UTerCooperativeAttackPattern* Pattern, UObject* Requester);
 
-	UFUNCTION(BlueprintPure, Category="Cooperative Attack")
-	float GetCooldownRemaining() const;
+	bool IsRequestOwner(const UObject* Requester) const;
+	void CancelRequests(const UObject* Requester);
 
 	UFUNCTION(BlueprintPure, Category="Cooperative Attack")
 	float GetPreparationHoldRemaining() const;
@@ -86,11 +81,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack")
 	TSubclassOf<ATerCooperativeBitActor> BitClass;
 
-	/** 협공 재사용 대기 시간입니다. 협공 애니메이션이 끝난 순간부터 계산합니다. 준비 자세로 돌아오는 블렌드 중에도 쿨타임이 끝났으면 블렌드를 끊고 다음 협공을 시작합니다. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack", meta=(ClampMin="0.0", Units="s"))
-	float Cooldown = 1.0f;
-
-	/** 준비 자세를 유지하는 시간입니다. 협공 모션(복귀 블렌드 포함)이 끝난 순간과 마지막 플레이어 공격 시작 중 더 늦은 쪽부터 계산합니다. 끝나면 합체 대기 자세(막대)로 돌아갑니다. */
+	/** 준비 자세를 유지하는 시간입니다. 협공 모션(복귀 블렌드 포함)이 끝난 순간과 마지막 준비 요청 중 더 늦은 쪽부터 계산합니다. 끝나면 합체 대기 자세(막대)로 돌아갑니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack", meta=(ClampMin="0.0", Units="s"))
 	float PreparationHoldDuration = 2.0f;
 
@@ -218,18 +209,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cooperative Attack|Idle", meta=(ClampMin="1.0", Units="cm"))
 	float IdleAvoidanceRadius = 65.0f;
 
-	/** 테스트용입니다. 켜면 장착된 협공 모듈 대신 Test Patterns를 순서대로 모든 플레이어 공격에서 출격합니다. 끄면 버스트 슬롯에 장착된 협공 모듈(Cooperative Attack Module)의 패턴을 씁니다. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Test")
-	bool bTestAllPlayerAttacks = true;
-
-	/** 테스트용입니다. 켜면 쿨타임을 무시합니다. 공격 애니메이션 중에는 여전히 새 출격을 받지 않습니다. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Test")
-	bool bTestIgnoreCooldown = false;
-
-	/** 테스트용 패턴 목록입니다. 출격에 성공할 때마다 다음 패턴으로 넘어갑니다. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cooperative Attack|Test")
-	TArray<TObjectPtr<UTerCooperativeAttackPattern>> TestPatterns;
-
 	/** 현재 장치 상태입니다. (읽기 전용) */
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category="Cooperative Attack")
 	ETerCooperativeAttackState State = ETerCooperativeAttackState::Idle;
@@ -257,7 +236,7 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-	bool CanAcceptRequest(bool bIgnoreCooldown) const;
+	bool CanAcceptRequest() const;
 	bool AreBitsValid() const;
 	FTransform GetPlayerFrame() const;
 	FTransform GetAttackOrigin(const UTerCooperativeAttackPattern& Pattern) const;
@@ -284,11 +263,6 @@ private:
 	void UpdateFollowPlayer(const UTerAnimNotifyState_CoopFollowPlayer& Follow, float DeltaSeconds);
 	bool DispatchHit(UAbilitySystemComponent& AbilitySystem, AActor* Target, UPrimitiveComponent* HitComponent,
 		const FVector& Center, ETerHitStopOverride HitStopOverride) const;
-	void OnPlayerAttackStarted(FGameplayTag Channel, const FTerPlayerAttackStartedMessage& Message);
-	void OnPlayerAttackTiming(FGameplayTag Channel, const FTerPlayerAttackTimingMessage& Message);
-	void OnPlayerActionState(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message);
-	/** 장착된 협공 모듈(테스트 패턴 포함)의 애니메이션을 비동기로 미리 로드합니다. 장비 액터 변경 때마다 다시 요청합니다. */
-	void PreloadEquippedPatterns();
 	/** 미리 로드가 끝나지 않았을 때를 위한 동기 로드입니다. */
 	static void LoadPatternAnimations(const UTerCooperativeAttackPattern& Pattern);
 
@@ -333,20 +307,11 @@ private:
 	TWeakObjectPtr<const UTerAnimNotifyState_CoopFollowPlayer> FollowSource;
 	FTransform FollowRelativeTransform;
 	FVector FollowLocationOffset = FVector::ZeroVector;
-	FGameplayMessageListenerHandle AttackStartedListener;
-	FGameplayMessageListenerHandle AttackTimingListener;
-	FGameplayMessageListenerHandle ActionStateListener;
-	FDelegateHandle EquipmentActorsChangedHandle;
-	TSharedPtr<FStreamableHandle> PatternPreloadHandle;
-	/** Pattern of the player attack motion in progress; every timing signal of that motion may fire it. */
-	UPROPERTY(Transient)
-	TObjectPtr<UTerCooperativeAttackPattern> MotionPattern;
-	double NextAttackTime = 0.0;
+	TWeakObjectPtr<UObject> RequestOwner;
+	TWeakObjectPtr<UObject> ActiveAttackRequester;
 	double LastAttackRequestTime = 0.0;
 	float TransitionTime = 0.0f;
 	float AttackElapsed = 0.0f;
 	float ActiveAttackBlendIn = 0.0f;
-	int32 NextTestPatternIndex = 0;
-	bool bTestAttackPrepared = false;
 	bool bAttackSequenceFinished = false;
 };

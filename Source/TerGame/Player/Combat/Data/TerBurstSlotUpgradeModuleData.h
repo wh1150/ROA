@@ -2,9 +2,11 @@
 
 #include "Engine/DataAsset.h"
 #include "GameplayTagContainer.h"
+#include "Templates/SubclassOf.h"
 #include "TerBurstSlotUpgradeModuleData.generated.h"
 
 class UNiagaraSystem;
+class UTerGameplayAbility_EquipmentScript;
 
 UCLASS(BlueprintType, meta=(DisplayName="Burst Slot Upgrade Module"))
 class TERGAME_API UTerBurstSlotUpgradeModuleData : public UDataAsset
@@ -12,6 +14,10 @@ class TERGAME_API UTerBurstSlotUpgradeModuleData : public UDataAsset
 	GENERATED_BODY()
 
 public:
+	/** Granted while this module is equipped in a numbered BurstModule slot. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Burst Slot Upgrade Module")
+	TSubclassOf<UTerGameplayAbility_EquipmentScript> GrantedAbility;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Burst Slot Upgrade Module")
 	FText Name;
 

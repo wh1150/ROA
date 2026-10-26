@@ -12,6 +12,8 @@ class TERGAME_API UTerCooperativeAttackModuleData : public UTerBurstSlotUpgradeM
 	GENERATED_BODY()
 
 public:
+	UTerCooperativeAttackModuleData();
+
 	/** 버스트 본 동작에 나가는 협공입니다. 비우면 본 동작에는 협공이 나가지 않습니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cooperative Attack")
 	TObjectPtr<UTerCooperativeAttackPattern> MainPattern;

@@ -12,24 +12,15 @@
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SphereComponent.h"
-#include "Engine/AssetManager.h"
 #include "Engine/HitResult.h"
 #include "Engine/SkeletalMesh.h"
-#include "Engine/StreamableManager.h"
 #include "Engine/World.h"
-#include "GameFramework/Pawn.h"
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
 #include "Player/Combat/CooperativeAttack/TerAnimNotifyState_CoopFollowPlayer.h"
 #include "Player/Combat/CooperativeAttack/TerAnimNotifyState_CoopTrail.h"
 #include "Player/Combat/CooperativeAttack/TerCooperativeAttackDebugComponent.h"
-#include "Player/Combat/CooperativeAttack/TerCooperativeAttackModuleData.h"
 #include "Player/Combat/CooperativeAttack/TerCooperativeAttackPattern.h"
 #include "Player/Combat/CooperativeAttack/TerCooperativeBitActor.h"
-#include "Player/Component/TerEquipmentManagerComponent.h"
-#include "Player/TerPlayerActionStateMessage.h"
-#include "Player/TerPlayerAttackMessage.h"
-#include "Player/TerPlayerState.h"
-#include "Player/TerPlayerTags.h"
 #include "TransformMotion/TerFloatingMotionComponent.h"
 #include "TransformMotion/TerTransformFollowComponent.h"
 
@@ -136,80 +127,12 @@ void ATerCooperativeAttackActor::BeginPlay()
 	TransitionTime = ReturnToIdleDuration;
 	Tick(0.0f);
 	SetActorTickEnabled(true);
-	if (UGameplayMessageSubsystem::HasInstance(this))
-	{
-		UGameplayMessageSubsystem& Messages = UGameplayMessageSubsystem::Get(this);
-		AttackStartedListener = Messages.RegisterListener(
-			TerPlayerTags::Message_Player_AttackStarted, this, &ThisClass::OnPlayerAttackStarted);
-		AttackTimingListener = Messages.RegisterListener(
-			TerPlayerTags::Message_Player_AttackTiming, this, &ThisClass::OnPlayerAttackTiming);
-		ActionStateListener = Messages.RegisterListener(
-			TerPlayerTags::Message_Player_ActionStateChanged, this, &ThisClass::OnPlayerActionState);
-	}
-	const APawn* PlayerPawn = Cast<APawn>(GetOwner());
-	const ATerPlayerState* PlayerState = PlayerPawn ? PlayerPawn->GetPlayerState<ATerPlayerState>() : nullptr;
-	if (UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr)
-	{
-		EquipmentActorsChangedHandle = Equipment->OnEquipmentActorsChanged.AddUObject(this, &ThisClass::PreloadEquippedPatterns);
-	}
-	PreloadEquippedPatterns();
-}
-
-void ATerCooperativeAttackActor::PreloadEquippedPatterns()
-{
-	TArray<const UTerCooperativeAttackPattern*> Patterns;
-	const APawn* PlayerPawn = Cast<APawn>(GetOwner());
-	const ATerPlayerState* PlayerState = PlayerPawn ? PlayerPawn->GetPlayerState<ATerPlayerState>() : nullptr;
-	if (const UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr)
-	{
-		for (int32 BurstNumber = 1; BurstNumber <= 4; ++BurstNumber)
-		{
-			if (const UTerCooperativeAttackModuleData* Module = Cast<UTerCooperativeAttackModuleData>(Equipment->GetBurstSlotUpgradeModule(BurstNumber)))
-			{
-				Patterns.Add(Module->MainPattern);
-				for (const UTerCooperativeAttackPattern* FollowUp : Module->FollowUpPatterns)
-				{
-					Patterns.Add(FollowUp);
-				}
-			}
-		}
-	}
-	if (bTestAllPlayerAttacks)
-	{
-		for (const UTerCooperativeAttackPattern* TestPattern : TestPatterns)
-		{
-			Patterns.Add(TestPattern);
-		}
-	}
-	TArray<FSoftObjectPath> Paths;
-	for (const UTerCooperativeAttackPattern* Pattern : Patterns)
-	{
-		if (Pattern)
-		{
-			Pattern->GetAnimationPaths(Paths);
-		}
-	}
-	// The new request keeps shared paths loaded before the previous handle is released.
-	TSharedPtr<FStreamableHandle> PreviousHandle = MoveTemp(PatternPreloadHandle);
-	if (!Paths.IsEmpty())
-	{
-		PatternPreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths);
-	}
-	if (PreviousHandle)
-	{
-		PreviousHandle->ReleaseHandle();
-	}
 }
 
 void ATerCooperativeAttackActor::LoadPatternAnimations(const UTerCooperativeAttackPattern& Pattern)
 {
 	Pattern.Animation.LoadSynchronous();
 	Pattern.PreparationPoseOverride.LoadSynchronous();
-}
-
-float ATerCooperativeAttackActor::GetCooldownRemaining() const
-{
-	return GetWorld() ? static_cast<float>(FMath::Max(0.0, NextAttackTime - GetWorld()->GetTimeSeconds())) : 0.0f;
 }
 
 float ATerCooperativeAttackActor::GetPreparationHoldRemaining() const
@@ -227,12 +150,11 @@ float ATerCooperativeAttackActor::GetPreparationHoldRemaining() const
 		LastAttackRequestTime + FMath::Max(0.0f, PreparationHoldDuration) - GetWorld()->GetTimeSeconds()));
 }
 
-bool ATerCooperativeAttackActor::CanAcceptRequest(bool bIgnoreCooldown) const
+bool ATerCooperativeAttackActor::CanAcceptRequest() const
 {
 	// The return blend after an attack can be cut short by the next request.
 	return IsValid(GetOwner()) && AreBitsValid() && BitRig->GetSkeletalMeshAsset() &&
-		(State != ETerCooperativeAttackState::Attacking || bAttackSequenceFinished) &&
-		(bIgnoreCooldown || GetCooldownRemaining() <= 0.0f);
+		(State != ETerCooperativeAttackState::Attacking || bAttackSequenceFinished);
 }
 
 bool ATerCooperativeAttackActor::AreBitsValid() const
@@ -498,17 +420,24 @@ void ATerCooperativeAttackActor::CaptureTransition()
 	bTransitionLiftsValid = false;
 }
 
-bool ATerCooperativeAttackActor::PrepareAttack(UTerCooperativeAttackPattern* Pattern, bool bIgnoreCooldown)
+bool ATerCooperativeAttackActor::PrepareAttack(UTerCooperativeAttackPattern* Pattern, UObject* Requester)
 {
+	if (!IsValid(Requester))
+	{
+		return false;
+	}
+	// Claim future requests without interrupting an attack already in flight.
+	RequestOwner = Requester;
 	if (GetWorld())
 	{
 		LastAttackRequestTime = GetWorld()->GetTimeSeconds();
 	}
-	if (IsValid(Pattern))
+	if (!CanAcceptRequest() || !IsValid(Pattern))
 	{
-		LoadPatternAnimations(*Pattern);
+		return false;
 	}
-	if (!CanAcceptRequest(bIgnoreCooldown) || !IsValid(Pattern) || !Pattern->IsUsable() ||
+	LoadPatternAnimations(*Pattern);
+	if (!Pattern->IsUsable() ||
 		!SamplePose(GetPreparationAnimation(*Pattern), 0.0f, PreparationPose))
 	{
 		return false;
@@ -529,15 +458,16 @@ void ATerCooperativeAttackActor::BeginPreparation()
 	State = ETerCooperativeAttackState::Preparing;
 }
 
-bool ATerCooperativeAttackActor::RequestAttack(UTerCooperativeAttackPattern* Pattern, bool bIgnoreCooldown)
+bool ATerCooperativeAttackActor::RequestAttack(UTerCooperativeAttackPattern* Pattern, UObject* Requester)
 {
+	if (!IsRequestOwner(Requester) || !CanAcceptRequest() || !IsValid(Pattern))
+	{
+		return false;
+	}
 	TArray<FTransform> FirstPose;
 	TArray<FTransform> PreparedPose;
-	if (IsValid(Pattern))
-	{
-		LoadPatternAnimations(*Pattern);
-	}
-	if (!CanAcceptRequest(bIgnoreCooldown) || !IsValid(Pattern) || !Pattern->IsUsable() ||
+	LoadPatternAnimations(*Pattern);
+	if (!Pattern->IsUsable() ||
 		!SamplePose(Pattern->Animation.Get(), 0.0f, FirstPose) ||
 		!SamplePose(GetPreparationAnimation(*Pattern), 0.0f, PreparedPose))
 	{
@@ -547,10 +477,7 @@ bool ATerCooperativeAttackActor::RequestAttack(UTerCooperativeAttackPattern* Pat
 	PreparationPose = PreparedPose;
 	AttackPose = FirstPose;
 	ActiveAttackBlendIn = FMath::Max(0.0f, Pattern->bOverrideAttackBlendIn ? Pattern->AttackBlendInDuration : AttackBlendInDuration);
-	if (!bTestAttackPrepared)
-	{
-		LastAttackRequestTime = GetWorld()->GetTimeSeconds();
-	}
+	ActiveAttackRequester = Requester;
 	CaptureTransition();
 	AttackElapsed = 0.0f;
 	SetActorTransform(GetAttackOrigin(*Pattern));
@@ -724,7 +651,7 @@ void ATerCooperativeAttackActor::TickAttack(float DeltaSeconds)
 	ApplyRig(Root, Pose, DeltaSeconds);
 	if (Time >= 1.0f)
 	{
-		// The preparation hold counts from the end of the whole motion; the cooldown already started.
+		// The preparation hold counts from the end of the whole motion.
 		const double Now = GetWorld()->GetTimeSeconds();
 		LastAttackRequestTime = FMath::Max(LastAttackRequestTime, Now);
 		State = ETerCooperativeAttackState::Ready;
@@ -739,8 +666,6 @@ void ATerCooperativeAttackActor::TickAttack(float DeltaSeconds)
 void ATerCooperativeAttackActor::FinishAttackAnimation()
 {
 	bAttackSequenceFinished = true;
-	// The cooldown counts from the end of the attack animation, not the return blend.
-	NextAttackTime = GetWorld()->GetTimeSeconds() + FMath::Max(0.0f, Cooldown);
 	AttackEndRoot = CurrentRoot;
 	AttackEndPlayerOffset = CurrentRoot.GetLocation() - GetOwner()->GetActorLocation();
 	TransitionTime = 0.0f;
@@ -870,66 +795,36 @@ void ATerCooperativeAttackActor::BeginReturn()
 	State = ETerCooperativeAttackState::Returning;
 }
 
-void ATerCooperativeAttackActor::OnPlayerAttackStarted(FGameplayTag Channel, const FTerPlayerAttackStartedMessage& Message)
+bool ATerCooperativeAttackActor::IsRequestOwner(const UObject* Requester) const
 {
-	if (Message.Character != GetOwner())
-	{
-		return;
-	}
-	LastAttackRequestTime = GetWorld()->GetTimeSeconds();
-	// Only a Cooperative Attack Module equipped on the started Burst fires, with the pattern for this motion of it.
-	const UTerCooperativeAttackModuleData* Module = Cast<UTerCooperativeAttackModuleData>(Message.BurstSlotUpgradeModule);
-	MotionPattern = Module ? Module->GetPattern(Message.FollowUpIndex) : nullptr;
-	if (bTestAllPlayerAttacks)
-	{
-		NextTestPatternIndex = TestPatterns.IsEmpty() ? 0 : NextTestPatternIndex % TestPatterns.Num();
-		MotionPattern = TestPatterns.IsEmpty() ? nullptr : TestPatterns[NextTestPatternIndex].Get();
-	}
-	// Remembered for the whole motion; preparing now is only a head start and may be refused.
-	bTestAttackPrepared = IsValid(MotionPattern);
-	if (bTestAttackPrepared)
-	{
-		PrepareAttack(MotionPattern, bTestAllPlayerAttacks && bTestIgnoreCooldown);
-	}
+	return IsValid(Requester) && RequestOwner.Get() == Requester;
 }
 
-void ATerCooperativeAttackActor::OnPlayerAttackTiming(FGameplayTag Channel, const FTerPlayerAttackTimingMessage& Message)
+void ATerCooperativeAttackActor::CancelRequests(const UObject* Requester)
 {
-	// Every timing signal of the motion fires the pattern whenever the device can attack again.
-	if (Message.Character == GetOwner() && bTestAttackPrepared &&
-		RequestAttack(MotionPattern, bTestAllPlayerAttacks && bTestIgnoreCooldown) &&
-		bTestAllPlayerAttacks && !TestPatterns.IsEmpty())
+	const bool bOwnsRequest = IsRequestOwner(Requester);
+	const bool bOwnsAttack = IsValid(Requester) && ActiveAttackRequester.Get() == Requester &&
+		State == ETerCooperativeAttackState::Attacking;
+	if (bOwnsRequest)
 	{
-		NextTestPatternIndex = (NextTestPatternIndex + 1) % TestPatterns.Num();
-		MotionPattern = TestPatterns[NextTestPatternIndex];
+		RequestOwner.Reset();
 	}
-}
-
-void ATerCooperativeAttackActor::OnPlayerActionState(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message)
-{
-	if (bTestAttackPrepared && Message.Character == GetOwner() && Message.State != TerPlayerTags::State_Action_Attack)
+	if (bOwnsAttack)
 	{
-		bTestAttackPrepared = false;
-		MotionPattern = nullptr;
+		BitRig->Stop();
+		AttackArea->EndArea();
+		FollowSource.Reset();
+		ActiveAttackRequester.Reset();
+		BeginReturn();
+	}
+	else if (bOwnsRequest && (State == ETerCooperativeAttackState::Preparing || State == ETerCooperativeAttackState::Ready))
+	{
+		BeginReturn();
 	}
 }
 
 void ATerCooperativeAttackActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	AttackStartedListener.Unregister();
-	AttackTimingListener.Unregister();
-	ActionStateListener.Unregister();
-	const APawn* PlayerPawn = Cast<APawn>(GetOwner());
-	const ATerPlayerState* PlayerState = PlayerPawn ? PlayerPawn->GetPlayerState<ATerPlayerState>() : nullptr;
-	if (UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr)
-	{
-		Equipment->OnEquipmentActorsChanged.Remove(EquipmentActorsChangedHandle);
-	}
-	if (PatternPreloadHandle)
-	{
-		PatternPreloadHandle->ReleaseHandle();
-		PatternPreloadHandle.Reset();
-	}
 	for (ATerCooperativeBitActor* Bit : Bits)
 	{
 		if (IsValid(Bit))

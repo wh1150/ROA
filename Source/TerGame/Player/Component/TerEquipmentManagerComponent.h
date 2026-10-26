@@ -5,6 +5,7 @@
 #include "Components/ActorComponent.h"
 #include "GameplayTagContainer.h"
 #include "GameplayEffectTypes.h"
+#include "GameplayAbilitySpecHandle.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "Items/TerItemActionTypes.h"
 #include "Items/TerItemMessages.h"
@@ -221,6 +222,7 @@ private:
 	bool ValidateEquipmentDuplicates(const UTerItemInstance* ItemInstance, FTerEquipmentSlot EquipmentSlot) const;
 	bool ValidateEquipmentPower(const UTerItemInstance* ItemInstance, FTerEquipmentSlot EquipmentSlot, float NewPowerCost) const;
 	bool RemoveCommittedEquipment(FTerEquipmentSlot EquipmentSlot, bool bBroadcastChange = true);
+	void RemoveModuleAbility(FTerEquipmentSlot EquipmentSlot);
 	void BroadcastEquipmentChange(FTerEquipmentSlot Slot, UTerItemInstance* PreviousItem, UTerItemInstance* CurrentItem);
 	/** Clears an existing cell on authority even when the authored layout has become invalid. */
 	bool ClearEquipmentInternal(FTerEquipmentSlot EquipmentSlot);
@@ -248,6 +250,7 @@ private:
 	TMap<FTerEquipmentSlot, TObjectPtr<UTerItemInstance>> PendingItemInstances;
 
 	TMap<FTerEquipmentSlot, uint32> EquipmentLoadRevisions;
+	TMap<FTerEquipmentSlot, FGameplayAbilitySpecHandle> ModuleAbilityHandles;
 	TMap<FTerEquipmentSlot, TSharedPtr<FStreamableHandle>> EquipmentLoadHandles;
 
 	mutable TArray<FPreparedEquipmentEntry> PreparedEquipmentEntries;
