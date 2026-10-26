@@ -8,6 +8,47 @@
 #include "NiagaraDataChannelAsset.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
+#include "VFX/TerFluidTrailPath.h"
+#include "Animation/AnimMontage.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Components/SceneComponent.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerFluidReceiverCacheTest, "Ter.VFX.FluidInteraction.ReceiverCache", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerFluidReceiverCacheTest::RunTest(const FString& Parameters)
+{
+	auto* Receiver = NewObject<UTerFluidInteractionReceiverComponent>();
+	auto* Component = NewObject<USceneComponent>();
+	FProperty* Property = Receiver->FluidProperty(Component, TEXT("bAutoActivate"));
+	TestNotNull(TEXT("Reflected component field is available"), Property);
+	TestEqual(TEXT("Repeated lookup resolves the cached field"), Receiver->FluidProperty(Component, TEXT("bAutoActivate")), Property);
+	TestEqual(TEXT("The class cache contains one entry"), Receiver->FluidProperties.Num(), 1);
+	TestNull(TEXT("Missing optional fields remain supported"), Receiver->FluidProperty(Component, TEXT("TerMissingField")));
+	Receiver->FluidProperty(Receiver, TEXT("bAutoActivate"));
+	TestEqual(TEXT("Changing the component class invalidates old entries"), Receiver->FluidProperties.Num(), 1);
+
+	auto* Material = UMaterialInstanceDynamic::Create(UMaterial::GetDefaultMaterial(MD_Surface), Receiver);
+	Receiver->PreviousTrailMaterial = Material;
+	Receiver->PreviousTrailSlots = 2;
+	Material->SetVectorParameterValue(TEXT("TerTrailStartRadius0"), FLinearColor(1, 2, 3, 100));
+	Material->SetVectorParameterValue(TEXT("TerTrailStartRadius1"), FLinearColor(1, 2, 3, 100));
+	Receiver->UpdateTrailMasks();
+	FLinearColor Value;
+	Material->GetVectorParameterValue(TEXT("TerTrailStartRadius1"), Value);
+	TestTrue(TEXT("Disabling/changing the volume material clears old trail slots"), Value == FLinearColor::Transparent);
+	TestEqual(TEXT("No old trail slots remain active"), Receiver->PreviousTrailSlots, 0);
+	Receiver->PreviousDomeMaterial = Material;
+	Receiver->PreviousDomeSlots = 1;
+	Material->SetVectorParameterValue(TEXT("TerDomeCenterRadius0"), FLinearColor(1, 2, 3, 100));
+	Receiver->UpdateHemisphereMasks(nullptr, {}, 0);
+	Material->GetVectorParameterValue(TEXT("TerDomeCenterRadius0"), Value);
+	TestTrue(TEXT("Disabling/changing the volume material clears old dome slots"), Value == FLinearColor::Transparent);
+	TestEqual(TEXT("No old dome slots remain active"), Receiver->PreviousDomeSlots, 0);
+	Receiver->StopInteractions();
+	TestFalse(TEXT("An empty receiver stays unticked"), Receiver->IsComponentTickEnabled());
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerFluidRecoveryTest, "Ter.VFX.FluidInteraction.Recovery", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -75,6 +116,35 @@ bool FTerFluidRegistryTest::RunTest(const FString& Parameters)
 	GEngine->DestroyWorldContext(World);
 	World->GetOutermost()->SetDirtyFlag(false);
 	World->DestroyWorld(false);
+	return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerFluidTrailPathTest, "Ter.VFX.FluidInteraction.AuthoredPath", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerFluidTrailPathTest::RunTest(const FString& Parameters)
+{
+	auto* Path = NewObject<UTerFluidTrailPath>();
+	TestFalse(TEXT("Empty path cannot replace a working trail"), Path->IsValidPath());
+	Path->Montage = NewObject<UAnimMontage>();
+	Path->Profile = NewObject<UTerFluidInteractionProfile>();
+	Path->SocketName = TEXT("hand_l");
+	for (int32 I = 0; I < 3; ++I)
+	{
+		FTerFluidTrailPoint Point;
+		Point.Position = FVector(I * 100, I == 1 ? 100 : 0, 100);
+		Point.Time = I * .5f;
+		Path->Points.Add(Point);
+	}
+	TestTrue(TEXT("A curved, timed path is accepted"), Path->IsValidPath());
+	TestTrue(TEXT("Beginning fills before the end"), Path->GetSegmentStrength(0, .1f) < Path->GetSegmentStrength(1, .1f));
+	Path->bRecoverFromEnd = true;
+	TestTrue(TEXT("Recovery direction is reversible"), Path->GetSegmentStrength(1, .1f) < Path->GetSegmentStrength(0, .1f));
+	TestEqual(TEXT("Every segment starts fully cleared"), Path->GetSegmentStrength(1, 0), 1.f);
+	TestEqual(TEXT("Every segment fully recovers"), Path->GetSegmentStrength(0, 1), 0.f);
+	Path->Points[1].Time = 0;
+	TestFalse(TEXT("Duplicate sample times cannot cause division by zero"), Path->IsValidPath());
+	Path->Points[1].Time = .5f;
+	Path->Points[1].Radius = 0;
+	TestFalse(TEXT("Zero radius is rejected"), Path->IsValidPath());
 	return true;
 }
 #endif

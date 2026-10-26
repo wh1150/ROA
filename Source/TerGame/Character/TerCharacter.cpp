@@ -24,6 +24,7 @@
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
+#include "VFX/TerPlayerShieldVFXComponent.h"
 #include "AI/Perception/TerSightHeightPolicy.h"
 #include "AISystem.h"
 #include "CollisionQueryParams.h"
@@ -67,6 +68,7 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerPlayerCombatComponent>(TEXT("CombatComponent"));
 	InteractionComponent = CreateDefaultSubobject<UTerInteractionComponent>(TEXT("InteractionComponent"));
+	ShieldVFXComponent = CreateDefaultSubobject<UTerPlayerShieldVFXComponent>(TEXT("ShieldVFXComponent"));
 
 	// The camera computes its own world transform each frame; the attachment only keeps it with the pawn.
 	CameraComponent = CreateDefaultSubobject<UTerCameraComponent>(TEXT("TerCameraComponent"));
@@ -320,6 +322,7 @@ void ATerCharacter::InitializeAbilitySystem()
 		PoiseComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 		CombatComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 		DamageReceiverComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
+		ShieldVFXComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 		TerPlayerState->GrantAbilitySets();
 	}
 
@@ -333,6 +336,7 @@ void ATerCharacter::UninitializeAbilitySystem()
 {
 	EquipmentActorComponent->Uninitialize();
 	UTerPlayerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent();
+	ShieldVFXComponent->UninitializeFromAbilitySystem();
 	DamageReceiverComponent->UninitializeFromAbilitySystem();
 	CombatComponent->UninitializeFromAbilitySystem();
 	PoiseComponent->UninitializeFromAbilitySystem();

@@ -50,6 +50,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="AI|Attack Trace")
 	bool IsTracing() const { return bTracing; }
 
+	// Attack tag of the active trace notify. Read it synchronously inside OnTraceHit.
+	UFUNCTION(BlueprintPure, Category="AI|Attack Trace")
+	FGameplayTag GetActiveAttackTag() const { return ActiveAttackTag; }
+
 	UFUNCTION(BlueprintPure, Category="AI|Attack Trace")
 	bool IsCurrentTraceGuardable() const { return bTracing && TraceData && TraceData->bCanBeGuarded; }
 
@@ -103,6 +107,7 @@ private:
 	float RehitInterval = 0.0f;
 	FName ActiveHitId;
 	FGameplayTag ActiveReactionStageOverride;
+	FGameplayTag ActiveAttackTag;
 	FVector BaseOffset = FVector::ZeroVector;
 	FVector TipOffset = FVector::ZeroVector;
 	uint32 TraceRevision = 0;

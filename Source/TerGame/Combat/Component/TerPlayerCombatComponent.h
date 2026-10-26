@@ -39,6 +39,8 @@ public:
 	/** Pawn-local debug mode: 0 normal, 1 Health protection, 2 ignore incoming combat hits. */
 	bool SetCheatMode(int32 Mode);
 	int32 GetCheatMode() const { return CheatMode; }
+	bool SetInfiniteShield(bool bEnabled);
+	bool HasInfiniteShield() const { return bInfiniteShield; }
 	bool CheatRequestReaction(const FTerCombatReactionResult& Result, const FVector& AttackDirection);
 #endif
 
@@ -90,6 +92,7 @@ protected:
 private:
 #if !UE_BUILD_SHIPPING
 	int32 CheatMode = 0;
+	bool bInfiniteShield = false;
 #endif
 
 	UFUNCTION()

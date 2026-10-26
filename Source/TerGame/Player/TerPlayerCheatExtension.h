@@ -26,6 +26,10 @@ public:
 	UFUNCTION(Exec)
 	void TerPlayerHeal();
 
+	/** 1: refill and preserve shield while retaining hit reactions, 0: normal shield consumption. */
+	UFUNCTION(Exec)
+	void TerPlayerInfiniteShield(int32 Enabled = 1);
+
 	/** Direction in degrees relative to the player: 0 front, 90 right, 180 back. */
 	UFUNCTION(Exec)
 	void TerPlayerHitSmall(float DirectionDegrees = 0.0f);

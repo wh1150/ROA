@@ -2,6 +2,7 @@
 
 #include "GameplayEffectTypes.h"
 #include "Combat/Data/TerCombatReactionTypes.h"
+#include "GameplayTagContainer.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerGameplayEffectContext.generated.h"
 
@@ -34,6 +35,10 @@ struct TERGAME_API FTerCombatHitData
 	
 	UPROPERTY()
 	ETerAttackType AttackType = ETerAttackType::Weak;
+
+	/** Optional attack identity (e.g. Ter.Attack.Crunch.Punch). Empty for attacks without one. */
+	UPROPERTY()
+	FGameplayTag AttackTag;
 
 private:
 	UPROPERTY()

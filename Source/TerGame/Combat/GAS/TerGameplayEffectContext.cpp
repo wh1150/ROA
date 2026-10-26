@@ -18,9 +18,19 @@ bool FTerCombatHitData::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutS
 
 	bool bStageSuccess = false;
 	ReactionStage.NetSerialize(Ar, Map, bStageSuccess);
+	uint8 AttackTypeByte = static_cast<uint8>(AttackType);
+	Ar << AttackTypeByte;
+	if (Ar.IsLoading())
+	{
+		AttackType = static_cast<ETerAttackType>(AttackTypeByte);
+	}
+
+	bool bAttackTagSuccess = true;
+	AttackTag.NetSerialize(Ar, Map, bAttackTagSuccess);
+
 	bool bSourceSuccess = false;
 	AttackSource.NetSerialize(Ar, Map, bSourceSuccess);
-	bOutSuccess = bDirectionSuccess && bStageSuccess && bSourceSuccess;
+	bOutSuccess = bDirectionSuccess && bStageSuccess && bAttackTagSuccess && bSourceSuccess;
 	return true;
 }
 

@@ -79,6 +79,29 @@ void UTerPlayerCheatExtension::TerPlayerHeal()
 #endif
 }
 
+void UTerPlayerCheatExtension::TerPlayerInfiniteShield(const int32 Enabled)
+{
+#if !UE_BUILD_SHIPPING
+	if (Enabled != 0 && Enabled != 1)
+	{
+		UE_LOG(LogTer, Warning, TEXT("PLAYER CHEAT: TerPlayerInfiniteShield requires 0 or 1."));
+		return;
+	}
+	if (UTerPlayerCombatComponent* Combat = GetPlayerCombat())
+	{
+		if (Combat->SetInfiniteShield(Enabled != 0))
+		{
+			UE_LOG(LogTer, Log, TEXT("PLAYER CHEAT: infinite shield %s; Health damage is unchanged. Resets on pawn/ASC teardown."),
+				Enabled ? TEXT("ON") : TEXT("OFF"));
+		}
+		else
+		{
+			UE_LOG(LogTer, Warning, TEXT("PLAYER CHEAT: infinite shield requires a living player with initialized shield attributes and positive capacity."));
+		}
+	}
+#endif
+}
+
 void UTerPlayerCheatExtension::TerPlayerHitSmall(const float DirectionDegrees)
 {
 	RequestReaction({ ETerCombatReaction::PoiseBroken, TerCombatGameplayTags::Reaction_Light }, DirectionDegrees);

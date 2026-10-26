@@ -52,6 +52,7 @@ void UBossInchPunchAbility::HandleBossEvent(const FGameplayEventData& EventData)
 		Params.FixedDamage = ExplosionDamage;
 		Params.PoiseDamage = ExplosionPoiseDamage;
 		Params.ReactionStage = ExplosionReactionStage;
+		Params.AttackTag = ExplosionAttackTag;
 		FTerCombatHitDispatcher::Dispatch(Params);
 	}
 }

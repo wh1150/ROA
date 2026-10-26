@@ -22,6 +22,7 @@ class UTerDamageReceiverComponent;
 class UTerPoiseComponent;
 class UTerCombatComponent;
 class UTerPlayerCombatComponent;
+class UTerPlayerShieldVFXComponent;
 class UTerInteractionComponent;
 class UTerEquipmentActorComponent;
 class UInputAction;
@@ -114,6 +115,9 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Shield VFX", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerPlayerShieldVFXComponent> ShieldVFXComponent;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerComboComponent> ComboComponent;
 

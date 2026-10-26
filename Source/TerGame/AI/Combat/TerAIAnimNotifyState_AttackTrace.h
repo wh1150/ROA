@@ -29,6 +29,9 @@ public:
 	/** Overrides the attack default for this notify interval. Unspecified inherits; explicit Reaction.None suppresses the Poise reaction. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace", meta=(Categories="Ter.Combat.Reaction"))
 	FGameplayTag ReactionStageOverride;
+	// Identifies this attack for receiver-side presentation (e.g. Ter.Attack.Crunch.Punch). Empty uses defaults.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace", meta=(Categories="Ter.Attack"))
+	FGameplayTag AttackTag;
 
 	// Legacy notify offsets are added to every part. New profiles should put offsets in Parts.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, AdvancedDisplay, Category="Attack Trace|Offsets", meta=(Units="cm"))
