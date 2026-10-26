@@ -34,4 +34,7 @@ namespace BossGameplayTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_GuardableWindow_End);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Flight_Begin);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Flight_End);
+
+	// 점프 공격의 양손 내려찍기 충돌음. Ter Sound Anim Notify에서 요청한다.
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Crunch_JumpAttack_Impact);
 }
