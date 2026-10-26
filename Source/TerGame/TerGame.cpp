@@ -5,6 +5,7 @@
 #include "Dialogue/TerDialogueCheatExtension.h"
 #include "Items/Inventory/TerInventoryCheatExtension.h"
 #include "Player/TerPlayerCheatExtension.h"
+#include "Player/Combat/CooperativeAttack/TerCooperativeAttackCheatExtension.h"
 #include "GameFramework/CheatManager.h"
 
 class FTerGameModule : public FDefaultGameModuleImpl
@@ -22,6 +23,8 @@ public:
 			{ Manager->AddCheatManagerExtension(NewObject<UTerInventoryCheatExtension>(Manager)); }
 			if (!Manager->FindCheatManagerExtension<UTerPlayerCheatExtension>())
 			{ Manager->AddCheatManagerExtension(NewObject<UTerPlayerCheatExtension>(Manager)); }
+			if (!Manager->FindCheatManagerExtension<UTerCooperativeAttackCheatExtension>())
+			{ Manager->AddCheatManagerExtension(NewObject<UTerCooperativeAttackCheatExtension>(Manager)); }
 		}));
 #endif
 	}
