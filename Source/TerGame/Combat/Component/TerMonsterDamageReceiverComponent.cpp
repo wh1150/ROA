@@ -154,6 +154,6 @@ bool UTerMonsterDamageReceiverComponent::ResolveArmorOnlyHit(
 	Resolution.bShouldReactToArmorDepletion = ArmorResult.bShouldReactToDepletion;
 	Resolution.bHasArmorDepletedReactionMontages = ArmorResult.bHasDepletionReactionMontages;
 	Resolution.ArmorDepletedReactionMontages = ArmorResult.DepletionReactionMontages;
-	NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
+	NotifyCombatResolved(EffectContext, CombatHitData, Resolution, false);
 	return true;
 }

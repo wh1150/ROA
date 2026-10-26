@@ -156,6 +156,29 @@ public:
     UPROPERTY(Transient, BlueprintReadOnly, Category = "Target Info|Armor|ViewModel")
     TObjectPtr<UTerArmorInfoViewModel> ViewModel;
 
+    // --- BP에서 Manual ViewModel 소스를 교체한다. C++은 View Binding을 생성하지 않는다.
+    UFUNCTION(BlueprintImplementableEvent, Category="Target Info|Armor|ViewModel")
+    void OnArmorViewModelChanged(UTerArmorInfoViewModel* Model);
+
+    UFUNCTION(BlueprintCallable, Category="Target Info|Armor|Bindings")
+    void SetArmorDisplayName(FText Text);
+
+    UFUNCTION(BlueprintCallable, Category="Target Info|Armor|Bindings")
+    void SetArmorValueText(FText Text);
+
+    // --- 표시량 보간만 수행한다. 호출 시점과 데이터 필드는 BP View Binding에서 정한다.
+    UFUNCTION(BlueprintCallable, Category="Target Info|Armor|Bindings")
+    void SetArmorGaugeValue(float Value);
+
+    UFUNCTION(BlueprintCallable, Category="Target Info|Armor|Bindings")
+    void SetArmorGaugeMaximum(float Value);
+
+    UFUNCTION(BlueprintCallable, Category="Target Info|Armor|Bindings")
+    void SetArmorGaugeCellCount(int32 Count);
+
+    UFUNCTION(BlueprintCallable, Category="Target Info|Armor|Bindings")
+    void SetArmorGaugeUnit(float Value);
+
     // --- Designer에 배치된 가로/세로 패널을 전환한다. 위젯 부모나 슬롯은 변경하지 않는다.
     bool SetCompactLayout(bool bCompact);
 
@@ -218,7 +241,6 @@ private:
     // --- 칸 수/활성 레이아웃 변경 시에만 엔트리를 만들고, 피해 시에는 비율만 갱신한다.
     void RebuildGaugeWidgets();
     int32 RefreshGaugeFill();
-    void StartGaugeTransition();
     void UpdateGaugeTransition(float DeltaTime);
     void UpdateGaugeVisibility();
 
@@ -266,7 +288,6 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UProgressBar> HorizontalProgressBar;
 
-    bool bViewModelDelegatesBound = false;
     bool bHorizontalLayoutActive = false;
     float SignalLossElapsed = -1.0f;
     bool bSignalLossCollapsed = false;

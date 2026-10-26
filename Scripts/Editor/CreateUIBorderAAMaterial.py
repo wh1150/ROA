@@ -1,13 +1,13 @@
 """Create reusable AA Border material and instance without overwriting existing assets."""
 import unreal
 
-ROOT = "/Game/Ter/UI/Hud/Material"
+ROOT = "/Game/Ter/UI/Style/Materials"
 EDIT = unreal.MaterialEditingLibrary
 TOOLS = unreal.AssetToolsHelpers.get_asset_tools()
-material = unreal.load_asset(ROOT + "/M_UIBorderAA")
+material = unreal.load_asset(ROOT + "/M_UI_Border_AA")
 
 if material is None:
-    material = TOOLS.create_asset("M_UIBorderAA", ROOT, unreal.Material, unreal.MaterialFactoryNew())
+    material = TOOLS.create_asset("M_UI_Border_AA", ROOT, unreal.Material, unreal.MaterialFactoryNew())
     material.set_editor_property("material_domain", unreal.MaterialDomain.MD_UI)
     material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
     uv = EDIT.create_material_expression(material, unreal.MaterialExpressionTextureCoordinate)
@@ -76,9 +76,10 @@ return float4(Color, saturate(Alpha));
     EDIT.recompile_material(material)
     assert unreal.EditorAssetLibrary.save_loaded_asset(material), "Stop PIE before saving material"
 
-instance = unreal.load_asset(ROOT + "/MI_UIBorderAA")
+INSTANCE_ROOT = ROOT + "/Instances/Common"
+instance = unreal.load_asset(INSTANCE_ROOT + "/MI_UI_Border_AA")
 if instance is None:
-    instance = TOOLS.create_asset("MI_UIBorderAA", ROOT, unreal.MaterialInstanceConstant,
+    instance = TOOLS.create_asset("MI_UI_Border_AA", INSTANCE_ROOT, unreal.MaterialInstanceConstant,
                                   unreal.MaterialInstanceConstantFactoryNew())
     EDIT.set_material_instance_parent(instance, material)
     assert unreal.EditorAssetLibrary.save_loaded_asset(instance), "Stop PIE before saving instance"

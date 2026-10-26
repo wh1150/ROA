@@ -5,6 +5,7 @@
 #include "Items/TerItemInstance.h"
 #include "Items/TerItemRowData.h"
 #include "Items/TerItemTags.h"
+#include "Player/Event/TerPlayerEventTags.h"
 #include "TerLogChannels.h"
 #include "Misc/DataValidation.h"
 
@@ -49,8 +50,14 @@ bool UTerItemFragment_EquipmentEffects::GetEffectSource(const UTerItemDefinition
 	return true;
 }
 
-bool UTerItemFragment_EquipmentEffects::ValidateSetMembership(FString& Error) const
+bool UTerItemFragment_EquipmentEffects::ValidateSetMembership(const UTerItemDefinition& Definition, FString& Error) const
 {
+	const auto* Equippable = Definition.FindFragment<UTerItemFragment_Equippable>();
+	if (SetDefinition && Equippable && Equippable->SlotType.MatchesTag(TerEquipmentSlotTags::BurstModule))
+	{
+		Error = TEXT("BurstModule equipment cannot reference a SetDefinition or participate in a set.");
+		return false;
+	}
 	return !SetDefinition || SetDefinition->ValidateDefinition(Error);
 }
 
@@ -75,39 +82,16 @@ const FTerEquipmentEffectRow* UTerItemFragment_EquipmentEffects::ResolveEffectRo
 	return Row;
 }
 
-bool UTerItemFragment_EquipmentEffects::ValidateLoadedEffects(const UTerItemDefinition& Definition,
-                                                              FString& Error) const
-{
-	FTerEquipmentEffectSource Source;
-	return GetEquipmentData(Definition, Error) && ValidateSetMembership(Error) &&
-		GetEffectSource(Definition, Source, Error) && Source.ValidateLoadedEffects(Error);
-}
-
 bool UTerItemFragment_EquipmentEffects::BuildEffectSpecs(UAbilitySystemComponent& ASC,
                                                          const UTerItemDefinition& Definition, UObject* SourceObject,
                                                          TArray<FGameplayEffectSpecHandle>& Specs, FString& Error) const
 {
 	Specs.Reset();
 	FTerEquipmentEffectSource Source;
-	return GetEquipmentData(Definition, Error) && ValidateSetMembership(Error) &&
+	return GetEquipmentData(Definition, Error) && ValidateSetMembership(Definition, Error) &&
 		GetEffectSource(Definition, Source, Error) && Source.BuildEffectSpecs(ASC, SourceObject, Specs, Error);
 }
 
-bool UTerItemFragment_EquipmentEffects::BuildEventEffectSpec(const FTerEquipmentEffectEntry& Entry,
-                                                             UAbilitySystemComponent& ASC,
-                                                             UAbilitySystemComponent& Target,
-                                                             const UTerItemDefinition& Definition,
-                                                             UObject* SourceObject, FGameplayEffectSpecHandle& Spec,
-                                                             FString& Error) const
-{
-	Spec = FGameplayEffectSpecHandle();
-	const auto* Row = ResolveEffectRow(Entry, Definition, Error);
-	if (!Row) return false;
-	FTerEquipmentEffectSource Source;
-	Source.ItemRowName = Definition.GetRowName();
-	Source.EffectRegistry = EffectRegistry;
-	return Source.BuildEventEffectSpec(FTerEquipmentEffectDefinition::FromRow(Entry, *Row), ASC, Target, SourceObject, Spec, Error);
-}
 #if WITH_EDITOR
 EDataValidationResult UTerItemFragment_EquipmentEffects::ValidateFragment(
 	const UTerItemDefinition& Definition, FDataValidationContext& Context) const
@@ -118,10 +102,26 @@ EDataValidationResult UTerItemFragment_EquipmentEffects::ValidateFragment(
 	if (GetEffectSource(Definition, Source, Error)) Result = Source.ValidateData(Context);
 	else Context.AddError(FText::FromString(Error));
 	if (!Definition.FindFragment<UTerItemFragment_Equippable>() || !GetEquipmentData(Definition, Error) || !
-		ValidateSetMembership(Error))
+		ValidateSetMembership(Definition, Error))
 	{
 		Context.AddError(FText::FromString(Error.IsEmpty() ? TEXT("EquipmentEffects requires Equippable.") : Error));
 		Result = EDataValidationResult::Invalid;
+	}
+	const auto* Equippable = Definition.FindFragment<UTerItemFragment_Equippable>();
+	for (const auto& Entry : Effects)
+	{
+		if (Entry.bMatchEquippedBurstNumber && (!Equippable ||
+			(TerEquipmentSlots::GetBurstNumber(Equippable->SlotType) == 0 &&
+			 Equippable->SlotType != TerEquipmentSlotTags::BurstModule_Common)))
+		{
+			Context.AddWarning(FText::FromString(TEXT(
+				"MatchEquippedBurstNumber requires a numbered or Common BurstModule slot; this effect will never match.")));
+		}
+		if (Entry.bMatchEquippedBurstNumber && !Entry.EventTag.MatchesTag(TerPlayerEventTags::Burst))
+		{
+			Context.AddWarning(FText::FromString(TEXT(
+				"MatchEquippedBurstNumber only matches Ter.Player.Event.Burst events; this effect will never match.")));
+		}
 	}
 	return Result;
 }
@@ -134,12 +134,12 @@ void UTerItemFragment_EquipmentEffects::GetInfoRows(const UTerItemInstance& Inst
 	const FTerEquipmentRow* Data = Definition ? GetEquipmentData(*Definition, Error) : nullptr;
 	if (!Data) return;
 	auto& Header = OutRows.AddDefaulted_GetRef();
-	Header.KeyTag = TerItemTags::Info_PowerCost;
+	Header.KeyTag = TerItemTags::Info_Section;
 	Header.bUseDescription = true;
 	Header.Description = NSLOCTEXT("TerItemInfo", "EquipmentSection", "[장비 정보]");
 	auto& Power = OutRows.AddDefaulted_GetRef();
 	Power.KeyTag = TerItemTags::Info_PowerCost;
-	Power.Label = NSLOCTEXT("TerItemInfo", "PowerCost", "Power cost");
+	Power.Label = NSLOCTEXT("TerItemInfo", "PowerCost", "소모 전력");
 	Power.Value = FText::AsNumber(Data->PowerCost);
 	FTerEquipmentEffectSource Source;
 	if (GetEffectSource(*Definition, Source, Error))
@@ -149,6 +149,7 @@ void UTerItemFragment_EquipmentEffects::GetInfoRows(const UTerItemInstance& Inst
 		if (!EffectRows.IsEmpty())
 		{
 			auto& EffectsHeader = OutRows.AddDefaulted_GetRef();
+			EffectsHeader.KeyTag = TerItemTags::Info_Section;
 			EffectsHeader.bUseDescription = true;
 			EffectsHeader.Description = NSLOCTEXT("TerItemInfo", "EquipmentEffectsSection", "[장비 개별 효과]");
 			for (int32 Index = 0; Index < EffectRows.Num(); ++Index)

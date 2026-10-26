@@ -76,6 +76,10 @@ public:
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Armor|Shield")
     bool bDepleted = false;
 
+    // --- BP View Binding에서 복호화 표시 함수로 전달할 현재 / 최대 아머 원문이다.
+    UFUNCTION(BlueprintPure, FieldNotify, Category="Armor|Data")
+    FText GetArmorText() const;
+
     // --- 함수 --------------------------------------------------------------------------------------
     // --- 초기 엔트리 상태를 표시하고 R3 실시간 비교 갱신의 기준을 만든다.
     void Initialize(UTerTargetInfoViewModel* Target,

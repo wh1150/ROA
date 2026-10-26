@@ -52,6 +52,16 @@ public:
         meta=(DeprecatedProperty, DeprecationMessage="Compatibility only; always zero. Use per-entry gauge fields."))
     int32 WeakShieldCount = 0;
 
+    // --- BP View Binding에서 복호화 표시 함수에 전달하는 원문이다.
+    UFUNCTION(BlueprintPure, FieldNotify, Category="Target|Data")
+    FText GetHealthText() const;
+
+    UFUNCTION(BlueprintPure, FieldNotify, Category="Target|Data")
+    FText GetMarkerSummary() const;
+
+    UFUNCTION(BlueprintPure, FieldNotify, Category="Target|Data")
+    FText GetShieldSummary() const;
+
     UPROPERTY(BlueprintAssignable, Category = "Target|Events")
     FTerTargetInfoChanged OnInfoChanged;
 

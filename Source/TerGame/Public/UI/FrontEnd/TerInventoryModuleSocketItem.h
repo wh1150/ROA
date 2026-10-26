@@ -4,6 +4,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/IUserObjectListEntry.h"
 #include "Styling/SlateBrush.h"
+#include "Items/Equipment/TerEquipmentTypes.h"
 #include "TerInventoryModuleSocketItem.generated.h"
 
 // --- BP가 작성하는 표시용 소켓. 실제 장착 데이터와 구분하며 위젯 배치는 포함하지 않는다.
@@ -44,6 +45,10 @@ public:
 
     UPROPERTY(BlueprintReadOnly, Category="Socket")
     int32 SocketIndex = INDEX_NONE;
+
+    // --- 실제 장착 위치. 캐릭터 부위만 장비 ViewModel의 유효 슬롯에서 연결한다.
+    UPROPERTY(BlueprintReadOnly, Category="Socket")
+    FTerEquipmentSlot EquipmentSlot;
 
     UPROPERTY(BlueprintReadOnly, Category="Socket")
     TArray<TObjectPtr<UObject>> AdditionalSlots;

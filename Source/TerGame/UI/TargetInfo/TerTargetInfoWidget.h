@@ -444,11 +444,17 @@ public:
             ToolTip = "리드라인이 없을 때 패널 가장자리 선에 사용할 색상. 마커/리드라인 색은 머티리얼에서 설정합니다."))
     FLinearColor MarkerColor = FLinearColor(0.1f, 0.8f, 1.0f);
 
-    // --- 마커 및 리드라인의 공통 두께(px). 1px 미만은 커버리지로 더 얇게 표시합니다.
+    // --- 코너 마커 두께(px). 리드라인 두께와 독립적으로 조절한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Style",
-        meta = (ClampMin = "0.01", UIMin = "0.01", DisplayName = "Line Thickness",
-            ToolTip = "마커와 리드라인의 두께(px). 최소 0.01. 1 미만은 픽셀 커버리지를 줄여 얇게 표시합니다."))
+        meta = (ClampMin = "0.01", UIMin = "0.01", DisplayName = "Corner Line Thickness",
+            ToolTip = "코너 마커 두께(px). 최소 0.01. 1 미만은 픽셀 커버리지를 줄여 얇게 표시합니다."))
     float MarkerThickness = 2.0f;
+
+    // --- 리드라인 및 패널 연결선 두께(px). 코너 마커 두께에 영향을 주지 않는다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Style",
+        meta = (ClampMin = "0.01", UIMin = "0.01", DisplayName = "Leader Line Thickness",
+            ToolTip = "리드라인과 패널 연결선 두께(px). 최소 0.01. MID의 Thickness에 전달합니다."))
+    float LeaderThickness = 1.0f;
 
     // --- 락온 시작 시 문자를 복호화하는 시간(초). 작을수록 빠르고 0이면 즉시 복원한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Text Reveal",
@@ -825,6 +831,19 @@ public:
     UFUNCTION(BlueprintPure, Category = "Target Info|Target|ViewModel")
     UTerTargetInfoViewModel* GetTargetViewModel() const { return TargetViewModel; }
 
+    // --- BP View Binding의 텍스트 목적지. 원문만 받아 기존 복호화 연출을 유지한다.
+    UFUNCTION(BlueprintCallable, Category="Target Info|Bindings")
+    void SetTargetDisplayName(FText Text);
+
+    UFUNCTION(BlueprintCallable, Category="Target Info|Bindings")
+    void SetTargetHealthText(FText Text);
+
+    UFUNCTION(BlueprintCallable, Category="Target Info|Bindings")
+    void SetTargetMarkerSummary(FText Text);
+
+    UFUNCTION(BlueprintCallable, Category="Target Info|Bindings")
+    void SetTargetShieldSummary(FText Text);
+
     UFUNCTION(BlueprintCallable, Category = "Target Info|Target|Control")
     void ClearLockOnTarget();
 
@@ -1069,8 +1088,10 @@ private:
     void UpdateCornerScanMarker(const FGeometry& Geometry);
     // --- 선→박스→내용의 최초 패널 연출을 진행한다.
     void UpdateInfoReveal(float DeltaTime);
-    // --- 최소 두께를 반영한 공통 선 두께를 반환한다.
+    // --- 최소 두께를 반영한 코너 마커 두께를 반환한다.
     float GetLineThickness() const;
+    // --- 리드라인 머테리얼과 패널 연결선에 사용할 두께를 반환한다.
+    float GetLeaderThickness() const;
     // --- 리드라인·내용·토글이 공유하는 블링크 강도를 반환한다.
     static float GetBlinkPulse(float Progress);
 
@@ -1091,7 +1112,6 @@ private:
     float GetScanInfoRowDisappearDuration() const;
     float GetScanInfoRevealEndTime() const;
     float GetScanInfoRowDisappearAlpha(int32 Row, int32 Seed) const;
-    void RefreshTargetInfoRows();
     // --- 이름·HP·쉴드는 데이터 이벤트로 갱신하고, 거리만 표시 중 매 프레임 추적한다.
     void RefreshTargetDistanceText();
     void UpdateTextReveal(float DeltaTime);

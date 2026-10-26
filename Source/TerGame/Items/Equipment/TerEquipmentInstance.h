@@ -24,7 +24,8 @@ class TERGAME_API UTerEquipmentInstance : public UObject
 	GENERATED_BODY()
 
 public:
-	/** Checks registration and residency without loading or logging. Failed calls leave OutAssets empty. */
+	/** Checks registration, residency and the modifier row when a BurstModifier fragment is present,
+	 * without loading or logging. Failed calls leave OutAssets empty. */
 	static bool TryResolveLoadedEquippedAssets(
 		const UTerItemDefinition* ItemDefinition,
 		FString& OutError,

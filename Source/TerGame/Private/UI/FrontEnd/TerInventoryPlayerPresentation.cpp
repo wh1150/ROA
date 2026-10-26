@@ -6,6 +6,9 @@
 #include "Components/ListView.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UI/FrontEnd/TerInventoryScreen.h"
+#include "UI/Viewmodel/TerEquipmentViewModel.h"
+#include "UI/Viewmodel/TerItemEntryViewModel.h"
+#include "Items/TerItemInstance.h"
 
 void UTerInventoryPlayerWidget::BindModuleInputs()
 {
@@ -45,10 +48,18 @@ void UTerInventoryPlayerWidget::BindModuleInputs()
     {
         ModuleSocketList->OnItemClicked().AddUObject(this, &ThisClass::SelectModuleSocket);
     }
+    if (CommonListView_88)
+    {
+        CommonListView_88->OnItemClicked().AddUObject(this, &ThisClass::HandleInventoryItemClicked);
+    }
 }
 
 void UTerInventoryPlayerWidget::UnbindModuleInputs()
 {
+    if (CommonListView_88)
+    {
+        CommonListView_88->OnItemClicked().RemoveAll(this);
+    }
     if (CharacterModuleLink)
     {
         CharacterModuleLink->OnPhaseRequested.RemoveDynamic(this, &ThisClass::SelectModulePhase);
@@ -245,6 +256,11 @@ void UTerInventoryPlayerWidget::OnModuleSocketCloseFinished_Implementation()
 
 void UTerInventoryPlayerWidget::ResetSocketSelection()
 {
+    bSelectingInventoryItem = false;
+    if (EquipmentViewModel && EquipmentViewModel->bHasSelectedSlot)
+    {
+        EquipmentViewModel->ClearSelection();
+    }
     if (WGA_SelectionBar_Appear)
     {
         StopAnimation(WGA_SelectionBar_Appear);
@@ -265,6 +281,49 @@ void UTerInventoryPlayerWidget::ResetSocketSelection()
     {
         ModuleSocketList->ClearSelection();
     }
+}
+
+void UTerInventoryPlayerWidget::SetEquipmentViewModel(UTerEquipmentViewModel* NewViewModel)
+{
+    EquipmentViewModel = NewViewModel;
+}
+
+bool UTerInventoryPlayerWidget::EquipSelectedInventoryItem(UObject* Item)
+{
+    UTerItemInstance* Instance = Cast<UTerItemInstance>(Item);
+    if (!bSelectingInventoryItem || !Instance || !EquipmentViewModel || !EquipmentViewModel->bHasSelectedSlot
+        || CurrentModulePhase != ETerInventoryModulePhase::Character || !ShouldShowModuleSockets())
+    {
+        return false;
+    }
+    for (const UTerItemEntryViewModel* Candidate : EquipmentViewModel->Candidates)
+    {
+        if (Candidate && Candidate->ItemInstance == Instance)
+        {
+            // 장착 수락과 비동기 로딩 완료는 구분한다. 소유권·전력·중복 검증은 기존 시스템이 맡는다.
+            return EquipmentViewModel->Equip(EquipmentViewModel->SelectedSlot, Instance);
+        }
+    }
+    return false;
+}
+
+void UTerInventoryPlayerWidget::HandleInventoryItemClicked(UObject* Item)
+{
+    EquipSelectedInventoryItem(Item);
+}
+
+bool UTerInventoryPlayerWidget::ReturnToSocketSelection()
+{
+    if (!bSelectingInventoryItem)
+    {
+        return false;
+    }
+    bSelectingInventoryItem = false;
+    if (ModuleSocketList)
+    {
+        ModuleSocketList->SetUserFocus(GetOwningPlayer());
+    }
+    return true;
 }
 
 void UTerInventoryPlayerWidget::OnModuleSocketSelected_Implementation(int32 SocketIndex)
