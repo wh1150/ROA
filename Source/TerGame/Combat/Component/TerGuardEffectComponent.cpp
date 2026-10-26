@@ -21,5 +21,6 @@ void UTerGuardEffectComponent::PlayEffect(UNiagaraSystem* Effect, const FRotator
 
 	const FRotator EffectRotation = (FacingRotation.Quaternion() * EffectRotationOffset.Quaternion()).Rotator();
 	UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect,
-		GetComponentLocation(), EffectRotation, GetComponentScale());
+		GetComponentLocation(), EffectRotation, GetComponentScale(),
+		true, true, ENCPoolMethod::AutoRelease);
 }
