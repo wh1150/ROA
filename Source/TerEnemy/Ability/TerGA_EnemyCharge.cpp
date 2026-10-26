@@ -41,6 +41,12 @@ void UTerGA_EnemyCharge::StartChargeLoop()
 	ATerWalkerAIController* AI = Enemy->AIController;
 	
 	const EPathFollowingRequestResult::Type Result = AI->StartChargeMovement(ChargeAcceptanceRadius);
+	if (Result == EPathFollowingRequestResult::RequestSuccessful)
+	{
+		PrevYawInLoop = Enemy->GetActorRotation().Yaw;
+		AccumulatedYawInLoop = 0.f;
+		GetWorld()->GetTimerManager().SetTimer(CheckRotationTimerHandle, this, &ThisClass::CheckRotationInLoop, 1.f, true);
+	}
 	if (Result == EPathFollowingRequestResult::AlreadyAtGoal)
 	{
 		BeginChargeFinisher();
@@ -94,6 +100,7 @@ void UTerGA_EnemyCharge::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 	if (!IsActive()) return;
 	
 	GetWorld()->GetTimerManager().ClearTimer(RepeatDamageTimerHandle);
+	GetWorld()->GetTimerManager().ClearTimer(CheckRotationTimerHandle);
 	
 	if (UTerDamageReceiverComponent* Receiver = BoundDamageReceiver.Get())
 	{
@@ -301,4 +308,26 @@ void UTerGA_EnemyCharge::HandleChargeMoveFinished(const FPathFollowingResult& Re
 {
 	if (!IsActive()) return;
 	Result.IsSuccess() ? BeginChargeFinisher() : FinishAttack(true);
+}
+
+// Charge 중 과하게 회전하는 경우 루프 중단하고 finish 동작으로 전환
+void UTerGA_EnemyCharge::CheckRotationInLoop()
+{
+	ATerWalkerCharacter* Enemy = ActiveEnemy.Get();
+	if (!IsActive() || !IsValid(Enemy))
+	{
+		GetWorld()->GetTimerManager().ClearTimer(CheckRotationTimerHandle);
+		BeginChargeFinisher();
+		return;
+	}
+	
+	const float CurrentYaw = Enemy->GetActorRotation().Yaw;
+	AccumulatedYawInLoop += FMath::Abs(FMath::FindDeltaAngleDegrees(PrevYawInLoop, CurrentYaw));
+	PrevYawInLoop = CurrentYaw;
+	if (AccumulatedYawInLoop >= MaxYawRotationAngleInLoop)
+	{
+		GetWorld()->GetTimerManager().ClearTimer(CheckRotationTimerHandle);
+		BeginChargeFinisher();
+	}
+	else AccumulatedYawInLoop = 0.f;
 }
