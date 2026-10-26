@@ -33,6 +33,13 @@ void UTerPlayerDebugComponent::BeginPlay()
 	Super::BeginPlay();
 
 #if !UE_BUILD_SHIPPING
+	if (const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner()))
+	{
+		if (UTerAttackTraceComponent* Trace = Character->GetAttackTraceComponent())
+		{
+			Trace->DebugSettings.bShowTrace = bShowAttackTrace;
+		}
+	}
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
 		ActionStateListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
@@ -196,14 +203,22 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 
 #if ENABLE_DRAW_DEBUG && !UE_BUILD_SHIPPING
 	ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
-	if (DebugMode == ETerPlayerDebugMode::Off || !Character || !Character->IsLocallyControlled())
+	if (!Character || !Character->IsLocallyControlled())
+	{
+		return;
+	}
+	UTerAttackTraceComponent* Trace = Character->GetAttackTraceComponent();
+	if (Trace && Trace->DebugSettings.bShowTrace != bShowAttackTrace)
+	{
+		Trace->DebugSettings.bShowTrace = bShowAttackTrace;
+	}
+	if (DebugMode == ETerPlayerDebugMode::Off)
 	{
 		return;
 	}
 
 	const UTerComboComponent* Combo = Character->GetComboComponent();
 	const UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement();
-	const UTerAttackTraceComponent* Trace = Character->GetAttackTraceComponent();
 	UAbilitySystemComponent* AbilitySystem = Character->GetAbilitySystemComponent();
 	FString Text;
 	if (DebugMode == ETerPlayerDebugMode::Hit)
