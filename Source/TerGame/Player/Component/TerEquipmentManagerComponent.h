@@ -6,6 +6,7 @@
 #include "GameplayTagContainer.h"
 #include "GameplayEffectTypes.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
+#include "Items/Equipment/TerEquipmentEffectSource.h"
 #include "Items/TerItemActionTypes.h"
 #include "Items/TerItemMessages.h"
 #include "Save/TerSaveSectionParticipant.h"
@@ -16,6 +17,18 @@ class UTerEquipmentInstance;
 class UTerItemDefinition;
 class UTerItemInstance;
 struct FStreamableHandle;
+
+/** Temporary loaded-item interpretation; committed UObject owners retain the referenced assets. */
+struct FTerResolvedEquipmentItem
+{
+	TSubclassOf<class ATerPresentationActor> PresentationActorClass;
+	const class UTerAttackMotionPreset* AttackMotionPreset = nullptr;
+	const class UTerGuardMotionData* GuardMotionData = nullptr;
+	float PowerCost = 0.0f;
+	bool bHasEffects = false;
+	FTerEquipmentEffectSource EffectSource;
+	TArray<TObjectPtr<UObject>> EquippedAssets;
+};
 
 USTRUCT()
 struct TERGAME_API FTerEquipmentSaveEntry
@@ -177,7 +190,6 @@ private:
 	virtual FName GetSaveSectionName() const override;
 	virtual int32 GetSaveSectionVersion() const override;
 	virtual int32 GetSaveLoadPriority() const override;
-	virtual bool MigrateSaveData(int32 FromVersion, FString& InOutDataJson, FString& OutError) override;
 	virtual bool CaptureSaveData(FString& OutDataJson, FString& OutError) const override;
 	virtual bool CollectSaveAssets(const FString& DataJson, bool bResetToDefault,
 		const FTerSaveAssetCollectionContext& Context, FTerSaveAssetRequests& OutRequests, FString& OutError) const override;
@@ -207,9 +219,15 @@ private:
 	void CancelEquipmentLoad(FTerEquipmentSlot EquipmentSlot);
 	void ReleaseCompletedEquipmentLoad(FTerEquipmentSlot EquipmentSlot);
 	void SetEquipmentSlotTag(UTerEquipmentInstance* EquipmentInstance, bool bEquipped);
+	bool ResolveLoadedEquipmentItem(FTerEquipmentSlot EquipmentSlot, const UTerItemDefinition* ItemDefinition,
+		FTerResolvedEquipmentItem& OutResolved, FString& OutError) const;
 	bool ResolveEquippedItemForSaveLoad(FTerEquipmentSlot EquipmentSlot, const UTerItemDefinition* ItemDefinition, FString& OutError) const;
 	void ResetEquipmentForSaveLoad();
 	bool ValidateSlotLayout(FString& OutError) const;
+	bool GetCachedSlotLayoutValidity(FString& OutError) const;
+	mutable bool bSlotLayoutValidated = false;
+	mutable bool bSlotLayoutValid = false;
+	mutable FString SlotLayoutError;
 	void CancelPendingItem(UTerItemInstance* ItemInstance);
 
 	class UTerWeaponPresentationComponent* GetCurrentWeaponPresentationComponent() const;

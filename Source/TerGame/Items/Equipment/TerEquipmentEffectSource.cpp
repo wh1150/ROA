@@ -38,7 +38,7 @@ namespace TerEquipmentEffectSourcePrivate
 		Arguments.Add(TEXT("Value"), Registration
 		                             ? Registration->FormatValue(Entry.Magnitude)
 		                             : FText::AsNumber(Entry.Magnitude));
-		if (!Entry.IsEventEffect()) return Arguments;
+		if (!TerEquipmentEffects::IsEventEffect(Entry.Timing)) return Arguments;
 		const FText* EventName = Registry.EventDisplayNames.Find(Entry.EventTag);
 		if (EventName && !EventName->IsEmpty()) Arguments.Add(TEXT("Event"), *EventName);
 		const UGameplayEffect* GE = Registration && Registration->EffectClass
@@ -240,15 +240,15 @@ namespace TerEquipmentEffectSourcePrivate
 	{
 		const auto Validate = [&]()
 		{
-			if (!Entry.IsEventEffect() && Entry.bMatchEquippedBurstNumber)
+			if (!TerEquipmentEffects::IsEventEffect(Entry.Timing) && Entry.bMatchEquippedBurstNumber)
 			{
 				OutError = TEXT("Persistent equipment effects cannot use MatchEquippedBurstNumber.");
 				return false;
 			}
-			if ((!Entry.IsEventEffect() && Entry.Timing != ETerEquipmentEffectTiming::Persistent && Entry.Timing !=
+			if ((!TerEquipmentEffects::IsEventEffect(Entry.Timing) && Entry.Timing != ETerEquipmentEffectTiming::Persistent && Entry.Timing !=
 					ETerEquipmentEffectTiming::TagConditional) ||
 				(Entry.Target != ETerEquipmentEffectTarget::Self && Entry.Target != ETerEquipmentEffectTarget::EventTarget) ||
-				(Entry.IsEventEffect()
+				(TerEquipmentEffects::IsEventEffect(Entry.Timing)
 					 ? !Entry.EventTag.IsValid()
 					 : (Entry.Target != ETerEquipmentEffectTarget::Self || Entry.EventTag.IsValid() || !Entry.EventTagConditions
 						 .IsEmpty())))
@@ -259,7 +259,7 @@ namespace TerEquipmentEffectSourcePrivate
 			}
 			if (!Entry.EffectTag.IsValid() || !FMath::IsFinite(Entry.Magnitude) ||
 				!FMath::IsFinite(Entry.CooldownSeconds) || Entry.CooldownSeconds < 0.0f ||
-				(!Entry.IsEventEffect() && Entry.CooldownSeconds != 0.0f))
+				(!TerEquipmentEffects::IsEventEffect(Entry.Timing) && Entry.CooldownSeconds != 0.0f))
 			{
 				OutError = TEXT("Effect requires a valid EffectTag, finite Magnitude and finite nonnegative event-only CooldownSeconds.");
 				return false;
@@ -345,7 +345,7 @@ bool FTerEquipmentEffectSource::BuildEffectSpecs(UAbilitySystemComponent& Abilit
 				return false;
 			}
 		}
-		if (Entry.IsEventEffect()) continue;
+		if (TerEquipmentEffects::IsEventEffect(Entry.Timing)) continue;
 		FGameplayEffectSpecHandle Spec = AbilitySystem.MakeOutgoingSpec(Registration->EffectClass, 1.0f, EffectContext);
 		if (!Spec.IsValid())
 		{
@@ -366,7 +366,7 @@ bool FTerEquipmentEffectSource::BuildEventEffectSpec(const FTerEquipmentEffectDe
                                                      FString& OutError) const
 {
 	OutSpec = FGameplayEffectSpecHandle();
-	if (!Entry.IsEventEffect())
+	if (!TerEquipmentEffects::IsEventEffect(Entry.Timing))
 	{
 		OutError = TEXT("Cannot build an event spec for a non-event effect.");
 		return false;

@@ -20,6 +20,15 @@ enum class ETerEquipmentEffectTiming : uint8
 	EventStack
 };
 
+namespace TerEquipmentEffects
+{
+	inline bool IsEventEffect(ETerEquipmentEffectTiming Timing)
+	{
+		return Timing == ETerEquipmentEffectTiming::EventDuration || Timing == ETerEquipmentEffectTiming::EventInstant
+			|| Timing == ETerEquipmentEffectTiming::EventStack;
+	}
+}
+
 UENUM(BlueprintType)
 enum class ETerEquipmentEffectTarget : uint8
 {
@@ -53,12 +62,6 @@ struct TERGAME_API FTerEquipmentEffectEntry
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effect|Event",
 		meta=(EditCondition="Timing == ETerEquipmentEffectTiming::EventDuration || Timing == ETerEquipmentEffectTiming::EventInstant || Timing == ETerEquipmentEffectTiming::EventStack"))
 	bool bMatchEquippedBurstNumber = false;
-
-	bool IsEventEffect() const
-	{
-		return Timing == ETerEquipmentEffectTiming::EventDuration || Timing == ETerEquipmentEffectTiming::EventInstant
-			|| Timing == ETerEquipmentEffectTiming::EventStack;
-	}
 };
 
 /** Directly authored set effect and normalized item/set execution data. */
@@ -98,12 +101,6 @@ struct TERGAME_API FTerEquipmentEffectDefinition
 	/** Diagnostic locator; never used to choose gameplay data. */
 	UPROPERTY()
 	FString SourceLabel;
-
-	bool IsEventEffect() const
-	{
-		return Timing == ETerEquipmentEffectTiming::EventDuration || Timing == ETerEquipmentEffectTiming::EventInstant
-			|| Timing == ETerEquipmentEffectTiming::EventStack;
-	}
 
 	static FTerEquipmentEffectDefinition FromRow(const FTerEquipmentEffectEntry& Entry,
 		const FTerEquipmentEffectRow& Row);

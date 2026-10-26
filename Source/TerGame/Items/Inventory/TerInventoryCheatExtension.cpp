@@ -7,6 +7,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
 #include "Items/QuickBar/TerQuickBarComponent.h"
+#include "Items/Fragment/TerItemFragment_Equippable.h"
+#include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Items/Fragment/TerItemFragment_Rechargeable.h"
 #include "Items/TerItemActionDispatcher.h"
 #include "Items/TerItemTags.h"
@@ -24,6 +26,60 @@
 #if !UE_BUILD_SHIPPING
 namespace TerInventoryCheatExtensionPrivate
 {
+	bool ParseDebugEquipmentSlot(const TArray<FString>& Args, FGameplayTag ItemSlotType, FTerEquipmentSlot& OutSlot)
+	{
+		if (Args.Num() < 1 || Args.Num() > 2)
+		{
+			return false;
+		}
+		FString IndexText = Args.Num() > 1 ? Args[1] : TEXT("0");
+		FGameplayTag SlotType = ItemSlotType;
+		FString TypeText;
+		FString ExplicitIndex;
+		if (IndexText.Split(TEXT("["), &TypeText, &ExplicitIndex))
+		{
+			if (TypeText.IsEmpty() || !ExplicitIndex.RemoveFromEnd(TEXT("]")))
+			{
+				return false;
+			}
+			if (TypeText.Equals(TEXT("Head"), ESearchCase::IgnoreCase) || TypeText.Equals(TEXT("Torso"), ESearchCase::IgnoreCase) ||
+				TypeText.Equals(TEXT("Arm"), ESearchCase::IgnoreCase) || TypeText.Equals(TEXT("Leg"), ESearchCase::IgnoreCase))
+			{
+				TypeText = TEXT("CharacterModule.") + TypeText;
+			}
+			else if (TypeText.Len() == 6 && TypeText.StartsWith(TEXT("Burst"), ESearchCase::IgnoreCase) &&
+				TypeText[5] >= TEXT('1') && TypeText[5] <= TEXT('4'))
+			{
+				TypeText = TEXT("BurstModule.") + TypeText.Right(1);
+			}
+			if (!TypeText.StartsWith(TEXT("Ter.Item.Equipment.Slot.")))
+			{
+				TypeText = TEXT("Ter.Item.Equipment.Slot.") + TypeText;
+			}
+			SlotType = FGameplayTag::RequestGameplayTag(FName(*TypeText), false);
+			IndexText = MoveTemp(ExplicitIndex);
+		}
+		if (IndexText.IsEmpty())
+		{
+			return false;
+		}
+		for (const TCHAR Character : IndexText)
+		{
+			if (!FChar::IsDigit(Character))
+			{
+				return false;
+			}
+		}
+		int32 SlotIndex = INDEX_NONE;
+		if (!LexTryParseString(SlotIndex, *IndexText) || SlotIndex < 0 ||
+			!TerEquipmentSlotCompatibility::CanEquip(ItemSlotType, SlotType))
+		{
+			return false;
+		}
+		OutSlot = FTerEquipmentSlot(SlotType, SlotIndex);
+		return true;
+	}
+
 	void LogText(const TCHAR* Label, const FText& Text)
 	{
 		if (Text.IsEmpty())
@@ -275,4 +331,40 @@ UTerItemDefinition* UTerInventoryCheatExtension::LoadItemDefinition(const FStrin
 		UE_LOG(LogTer, Warning, TEXT("INVENTORY CHEAT: ItemDefinition '%s' is not registered or could not be loaded."), *ItemPrimaryAssetId);
 	}
 	return Definition;
+}
+
+void UTerInventoryCheatExtension::TerInventoryEquipIndex(const FString& InventoryIndex, const FString& Slot)
+{
+#if !UE_BUILD_SHIPPING
+	const auto* PC = GetPlayerController();
+	const auto* PS = PC ? PC->GetPlayerState<ATerPlayerState>() : nullptr;
+	auto* Equipment = PS ? PS->GetEquipmentManagerComponent() : nullptr;
+	auto* Inventory = GetInventoryManager();
+	auto* Item = Inventory && InventoryIndex.IsNumeric() ? Inventory->FindItemByIndex(FCString::Atoi(*InventoryIndex)) : nullptr;
+	const auto* Definition = Item ? Item->GetDefinition() : nullptr;
+	const auto* Equippable = Definition ? Definition->FindFragment<UTerItemFragment_Equippable>() : nullptr;
+	TArray<FString> Args { InventoryIndex };
+	if (!Slot.IsEmpty()) Args.Add(Slot);
+	FTerEquipmentSlot EquipmentSlot;
+	if (!Equipment || !Equippable || !TerInventoryCheatExtensionPrivate::ParseDebugEquipmentSlot(Args, Equippable->SlotType, EquipmentSlot))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Usage: TerInventoryEquipIndex <InventoryIndex> [SlotIndex|SlotType[SlotIndex]]. Common items require a physical slot, e.g. Head[0] or Burst1[0]. CharacterModule.Head[0] and full Ter.Item.Equipment.Slot.* tags are accepted."));
+		return;
+	}
+	const bool bAccepted = Equipment->EquipItem(Item, EquipmentSlot);
+	UE_LOG(LogTer, Log, TEXT("EQUIPMENT DEBUG: equip index %s %s."), *InventoryIndex, bAccepted ? TEXT("accepted") : TEXT("failed"));
+#endif
+}
+
+void UTerInventoryCheatExtension::TerInventoryUnequipIndex(const FString& InventoryIndex)
+{
+#if !UE_BUILD_SHIPPING
+	const auto* PC = GetPlayerController();
+	const auto* PS = PC ? PC->GetPlayerState<ATerPlayerState>() : nullptr;
+	auto* Equipment = PS ? PS->GetEquipmentManagerComponent() : nullptr;
+	auto* Inventory = GetInventoryManager();
+	auto* Item = Inventory && InventoryIndex.IsNumeric() ? Inventory->FindItemByIndex(FCString::Atoi(*InventoryIndex)) : nullptr;
+	const bool bSucceeded = Equipment && Item && Equipment->RemoveItemEquipment(Item);
+	UE_LOG(LogTer, Log, TEXT("EQUIPMENT DEBUG: unequip index %s %s."), *InventoryIndex, bSucceeded ? TEXT("succeeded") : TEXT("failed"));
+#endif
 }

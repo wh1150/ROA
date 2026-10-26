@@ -9,29 +9,6 @@
 #include "TerLogChannels.h"
 #include "Misc/DataValidation.h"
 
-const FTerEquipmentRow* UTerItemFragment_EquipmentEffects::GetEquipmentData(const UTerItemDefinition& Definition, FString& OutError) const
-{
-	if (!EquipmentTable || EquipmentTable->GetRowStruct() != FTerEquipmentRow::StaticStruct() || Definition.GetRowName().IsNone())
-	{
-		OutError = TEXT("EquipmentEffects requires an EquipmentTable of FTerEquipmentRow and a common RowName.");
-		return nullptr;
-	}
-	const FTerEquipmentRow* Row = EquipmentTable->FindRow<FTerEquipmentRow>(Definition.GetRowName(), TEXT("EquipmentEffects"), false);
-	if (!Row)
-	{
-		OutError = FString::Printf(TEXT("Equipment row '%s' is missing in '%s'."), *Definition.GetRowName().ToString(), *EquipmentTable->GetName());
-		return nullptr;
-	}
-	if (!FMath::IsFinite(Row->PowerCost) || Row->PowerCost < 0.0f)
-	{
-		OutError = TEXT("Equipment PowerCost must be finite and nonnegative.");
-		return nullptr;
-	}
-
-	return Row;
-}
-
-
 bool UTerItemFragment_EquipmentEffects::GetEffectSource(const UTerItemDefinition& Definition,
 	FTerEquipmentEffectSource& OutSource, FString& Error) const
 {
@@ -82,16 +59,6 @@ const FTerEquipmentEffectRow* UTerItemFragment_EquipmentEffects::ResolveEffectRo
 	return Row;
 }
 
-bool UTerItemFragment_EquipmentEffects::BuildEffectSpecs(UAbilitySystemComponent& ASC,
-                                                         const UTerItemDefinition& Definition, UObject* SourceObject,
-                                                         TArray<FGameplayEffectSpecHandle>& Specs, FString& Error) const
-{
-	Specs.Reset();
-	FTerEquipmentEffectSource Source;
-	return GetEquipmentData(Definition, Error) && ValidateSetMembership(Definition, Error) &&
-		GetEffectSource(Definition, Source, Error) && Source.BuildEffectSpecs(ASC, SourceObject, Specs, Error);
-}
-
 #if WITH_EDITOR
 EDataValidationResult UTerItemFragment_EquipmentEffects::ValidateFragment(
 	const UTerItemDefinition& Definition, FDataValidationContext& Context) const
@@ -101,7 +68,7 @@ EDataValidationResult UTerItemFragment_EquipmentEffects::ValidateFragment(
 	EDataValidationResult Result = EDataValidationResult::Invalid;
 	if (GetEffectSource(Definition, Source, Error)) Result = Source.ValidateData(Context);
 	else Context.AddError(FText::FromString(Error));
-	if (!Definition.FindFragment<UTerItemFragment_Equippable>() || !GetEquipmentData(Definition, Error) || !
+	if (!Definition.FindFragment<UTerItemFragment_Equippable>() || !
 		ValidateSetMembership(Definition, Error))
 	{
 		Context.AddError(FText::FromString(Error.IsEmpty() ? TEXT("EquipmentEffects requires Equippable.") : Error));
@@ -131,16 +98,7 @@ void UTerItemFragment_EquipmentEffects::GetInfoRows(const UTerItemInstance& Inst
 {
 	FString Error;
 	const UTerItemDefinition* Definition = Instance.GetDefinition();
-	const FTerEquipmentRow* Data = Definition ? GetEquipmentData(*Definition, Error) : nullptr;
-	if (!Data) return;
-	auto& Header = OutRows.AddDefaulted_GetRef();
-	Header.KeyTag = TerItemTags::Info_Section;
-	Header.bUseDescription = true;
-	Header.Description = NSLOCTEXT("TerItemInfo", "EquipmentSection", "[장비 정보]");
-	auto& Power = OutRows.AddDefaulted_GetRef();
-	Power.KeyTag = TerItemTags::Info_PowerCost;
-	Power.Label = NSLOCTEXT("TerItemInfo", "PowerCost", "소모 전력");
-	Power.Value = FText::AsNumber(Data->PowerCost);
+	if (!Definition) return;
 	FTerEquipmentEffectSource Source;
 	if (GetEffectSource(*Definition, Source, Error))
 	{

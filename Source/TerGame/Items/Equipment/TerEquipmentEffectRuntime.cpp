@@ -90,7 +90,7 @@ void UTerEquipmentEffectRuntime::StartEventSubscriptions()
 	bEventSubscriptionsActive = true;
 	EventRuntime.SetNum(Source.Effects.Num());
 	for (const FTerEquipmentEffectDefinition& Entry : Source.Effects)
-		if (Entry.IsEventEffect()) EventFilter.AddTag(Entry.EventTag);
+		if (TerEquipmentEffects::IsEventEffect(Entry.Timing)) EventFilter.AddTag(Entry.EventTag);
 	if (!EventFilter.IsEmpty())
 		EventDelegate = ASC->AddGameplayEventTagContainerDelegate(EventFilter,
 		                                                          FGameplayEventTagMulticastDelegate::FDelegate::CreateUObject(
@@ -146,7 +146,7 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 		if (!bEventSubscriptionsActive || Generation != EventGeneration || !EventRuntime.IsValidIndex(Index)) return;
 		// No references into mutable runtime arrays survive calls into GAS.
 		const FTerEquipmentEffectDefinition Entry = EffectSource->Effects[Index];
-		if (!Entry.IsEventEffect() || !EventTag.MatchesTag(Entry.EventTag) ||
+		if (!TerEquipmentEffects::IsEventEffect(Entry.Timing) || !EventTag.MatchesTag(Entry.EventTag) ||
 			(!Entry.EventTagConditions.IsEmpty() && !Entry.EventTagConditions.Matches(Event.InstigatorTags)) ||
 			World->GetTimeSeconds() < EventRuntime[Index].NextAllowedTime)
 			continue;

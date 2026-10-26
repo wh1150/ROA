@@ -15,7 +15,8 @@ class UTerItemDefinition;
 class UTerItemInstance;
 class ATerPresentationActor;
 class UAbilitySystemComponent;
-class UTerItemFragment_EquipmentEffects;
+struct FTerResolvedEquipmentItem;
+struct FTerEquipmentEffectSource;
 
 /** Runtime state for equipment committed to an equipment manager slot. */
 UCLASS(BlueprintType, NotBlueprintable)
@@ -24,18 +25,11 @@ class TERGAME_API UTerEquipmentInstance : public UObject
 	GENERATED_BODY()
 
 public:
-	/** Checks registration, residency and the modifier row when a BurstModifier fragment is present,
-	 * without loading or logging. Failed calls leave OutAssets empty. */
-	static bool TryResolveLoadedEquippedAssets(
-		const UTerItemDefinition* ItemDefinition,
-		FString& OutError,
-		TArray<TObjectPtr<UObject>>* OutAssets = nullptr);
-
 	static UTerEquipmentInstance* Create(
 		UTerEquipmentManagerComponent* Outer,
 		FTerEquipmentSlot EquipmentSlot,
 		const UTerItemDefinition* SourceItemDefinition,
-		TSubclassOf<ATerPresentationActor> ResolvedPresentationActorClass,
+		const FTerResolvedEquipmentItem& Resolved,
 		UTerItemInstance* SourceItemInstance);
 
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
@@ -55,9 +49,10 @@ public:
 private:
 	friend class UTerEquipmentManagerComponent;
 
-	bool ApplyEffects(UAbilitySystemComponent* AbilitySystem, const TArray<FGameplayEffectSpecHandle>& Specs);
-	void GrantPassiveAbilities(const UTerItemFragment_EquipmentEffects& Effects);
-	void StartEventSubscriptions(const UTerItemFragment_EquipmentEffects& Effects);
+	bool ApplyEffects(UAbilitySystemComponent* AbilitySystem, const TArray<FGameplayEffectSpecHandle>& Specs,
+		const FTerEquipmentEffectSource& Source);
+	void GrantPassiveAbilities();
+	void StartEventSubscriptions();
 	void RemoveEquipmentEffects();
 	UPROPERTY(Transient) TObjectPtr<class UTerEquipmentEffectRuntime> EffectRuntime;
 
