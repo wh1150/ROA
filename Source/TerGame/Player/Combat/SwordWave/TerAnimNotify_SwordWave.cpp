@@ -1,7 +1,12 @@
 #include "TerAnimNotify_SwordWave.h"
 
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Player/Combat/SwordWave/TerSwordWaveComponent.h"
+#include "Player/Combat/Abilities/TerGameplayAbility_Attack.h"
+#include "Player/Combat/Data/TerBurstSlotUpgradeModuleData.h"
+#include "Player/Event/TerPlayerEventLibrary.h"
+#include "Player/Event/TerPlayerEventTags.h"
 
 UTerAnimNotify_SwordWave::UTerAnimNotify_SwordWave()
 {
@@ -15,10 +20,16 @@ void UTerAnimNotify_SwordWave::Notify(USkeletalMeshComponent* MeshComp, UAnimSeq
 {
 	Super::Notify(MeshComp, Animation, EventReference);
 	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
-	UTerSwordWaveComponent* SwordWave = Owner ? Owner->FindComponentByClass<UTerSwordWaveComponent>() : nullptr;
-	if (SwordWave)
+	const UAbilitySystemComponent* ASC = Owner
+		? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Owner) : nullptr;
+	const auto* Attack = ASC ? Cast<UTerGameplayAbility_Attack>(ASC->GetAnimatingAbility()) : nullptr;
+	if (Attack && Attack->IsActive() && Attack->GetActiveBurstSlotUpgradeModule())
 	{
-		SwordWave->FireSwordWave(bThrust, Strength, RotationOffset, SpawnOffset);
+		FGameplayEventData Event = Attack->MakeAttackEventData();
+		// Shared notify data is read synchronously by the equipped module's passive ability.
+		Event.OptionalObject = this;
+		Event.OptionalObject2 = Attack->GetActiveBurstSlotUpgradeModule();
+		UTerPlayerEventLibrary::SendPlayerGameplayEvent(Owner, TerPlayerEventTags::Attack_SwordWave, Event);
 	}
 }
 

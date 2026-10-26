@@ -1,16 +1,74 @@
 # 검기 Blueprint 설정
 
+## 버스트 강화 모듈 장착
+
+검기는 이제 **검기 모듈을 장착한 버스트의 Notify에서만** 발사한다. 평타, 모듈이 없는 버스트, 협공 등 다른 모듈을 장착한 버스트에서는 같은 Notify가 있어도 발사하지 않는다.
+
+협공과 같은 장비 패시브 GA 경로를 사용한다.
+
+```text
+번호 BurstModule 슬롯에 아이템 장착
+  → BurstSlotUpgradeModule 프래그먼트의 TerSwordWaveModuleData
+  → GrantedAbility: TerGameplayAbility_SwordWave 부여·활성화
+버스트 실행 → 공격 시작 시 모듈 확정
+  → Ter Sword Wave Notify → Ter.Player.Event.Attack.SwordWave
+  → 검기 GA가 장착 슬롯 번호·모듈 일치 확인
+  → 검기 GA가 모듈에서 검기 BP를 선택하고 직접 생성
+아이템 해제·교체 → 기존 EquipmentManager가 해당 GA 제거
+```
+
+요청 이벤트의 `Instigator`는 공격 캐릭터, `EventMagnitude`는 버스트 번호, `OptionalObject`는 읽기 전용 Notify 설정, `OptionalObject2`는 공격 시작 시 확정한 모듈이다. 같은 모듈 DA를 여러 슬롯에서 사용해도 번호가 일치하는 GA 하나만 처리한다. Notify에 실행 상태를 저장하거나 매번 슬롯을 검색하지 않는다.
+
+버스트 본 동작과 후속타에서 기존 검기 Notify의 타이밍·세기·찌르기 여부·회전·위치 설정을 그대로 사용한다. 후속타에 Notify가 없으면 검기도 나가지 않는다. 이미 발사한 검기는 공격 취소나 모듈 해제 후에도 기존 수명·충돌 규칙으로 마무리된다. 검기 대미지는 기존 검기 BP의 `Damage`를 사용하며, 이번 변경은 버스트의 수치 배율을 검기에 추가 적용하지 않는다.
+
+### 에디터 연결 순서
+
+새 C++ 클래스를 포함한 일반 빌드와 에디터 재시작 후 설정한다. 이번 작업에서는 빌드·Live Coding·Blueprint 컴파일을 실행하지 않았다.
+
+1. Data Asset을 만들고 클래스는 **Sword Wave Module (`UTerSwordWaveModuleData`)**을 선택한다. 예: `/Game/Ter/Player/Combat/SwordWave/DA_SwordWaveModule`. `GrantedAbility` 기본값은 `TerGameplayAbility_SwordWave`다. 협공 액터가 필요하지 않으므로 `EquipmentActors`는 비워둔다.
+2. 기존 버스트 모듈 아이템과 같은 `UTerItemDefinition`을 만들고 고유한 아이템 공통 데이터 행을 연결한다. `Equippable` 프래그먼트의 `SlotType`을 `Ter.Equipment.Slot.BurstModule.1`~`.4` 중 해당 번호로 지정한다. `BurstSlotUpgradeModule` 프래그먼트의 `Module`에 1번에서 만든 DA를 연결한다. 번호별 아이템은 하나의 검기 모듈 DA를 공유할 수 있다. 이 프래그먼트는 `BurstModule.Common`을 지원하지 않는다.
+3. 검기 모듈 DA의 **Sword Wave → Slash / Thrust**에 아래 6개 검기 BP를 연결한다. 모듈을 참조하는 아이템을 저장해 `Equipped` 번들을 갱신한다. 모듈의 BP 연결을 변경했을 때도 관련 아이템을 다시 저장해야 한다. 기존 몽타주의 `Ter Sword Wave` Notify를 재사용한다. 평타의 테스트 Notify는 제거하지 않아도 실행 조건에서 차단된다.
+4. 아이템을 인벤토리에 획득한 뒤 기존 장비 장착 API/UI로 해당 번호 슬롯에 장착한다. 검기 GA를 별도로 직접 부여하지 않는다.
+
+2026-10-26 이전 전 에디터 조회에서 `BP_PlayerCharacter`와 `BP_PlayerCharacter_SchoolGirl` CDO의 검기 클래스 6칸은 모두 비어 있었고, 현재 맵에 검기 컴포넌트를 가진 배치 인스턴스는 없었다. 6개 검기 BP의 대미지·속도·거리·크기·Niagara 설정을 확인했으며 해당 에셋은 변경하지 않았다. 코드에서는 캐릭터의 컴포넌트 생성·프로퍼티·Getter와 컴포넌트 클래스를 제거했다. `BP_PlayerCharacter_SchoolGirl` 바이너리에 이전 컴포넌트 이름이 남아 있어 새 네이티브 코드 반영 후 두 플레이어 BP의 컴파일·저장 및 이전 컴포넌트 참조 정리를 확인해야 한다. 바이너리 문자열 검색은 Blueprint 그래프 검증을 대신하지 않는다. 플레이어 BP는 컴파일하거나 저장하지 않았다. 새 모듈 DA·아이템 생성 결과는 아래에 기록했다.
+
+6개 클래스는 모듈의 소프트 참조다. 아이템 저장 시 이 경로들을 `Equipped` 번들에 넣고 기존 장착 비동기 로딩으로 준비한다. 장착된 검기 GA도 기존 장비 스크립트의 비동기 프리로드 핸들로 클래스를 유지한다. 해제 시 GA가 모듈 참조를 비우고 기본 스크립트가 핸들을 정리한다. 발사 시에는 `.Get()`으로 로드된 클래스만 사용하고 동기 로딩하지 않는다. 비어 있거나 로드되지 않은 칸은 발사하지 않는다. 다른 참조나 이미 발사된 검기가 있을 수 있으므로 해제 즉시 에셋 메모리가 반환된다는 의미는 아니다.
+
+### 확인할 동작
+
+2026-10-26 생성·저장 완료:
+
+- `/Game/Ter/Player/Combat/SwordWave/DA_SwordWaveModule`: 기존 검기 BP 6개를 연결하고 검기 GA 기본값 유지.
+- `/Game/Ter/Item/Definition/Equipment/Burst_Module/DA_BurstModule_1_SwordWave`~`DA_BurstModule_4_SwordWave`: 대응 번호 슬롯과 위 모듈을 연결.
+- `DT_Item_Common`: `BurstModule_1_SwordWave`~`BurstModule_4_SwordWave` 행 추가. 기존 13개 행의 내용 보존 확인.
+- 테이블·모듈·아이템 4개 모두 데이터 검증 Valid, 오류·경고 0 및 저장 성공. PrimaryAssetId 등록 경로도 확인.
+- `L_Test_Suget`의 새 PIE에서 `Test-SwordWave` 실행 후 1~4번 슬롯 모두 검기 모듈이 장착된 것을 조회했다. 실제 공격 Notify·발사·피해 및 패키징은 이번 검증에 포함하지 않았다.
+
+생성 스크립트는 `Scripts/Editor/CreateSwordWaveModuleAssets.py`이며 기본값은 dry run이다. 기존 대상 에셋이 있으면 덮어쓰지 않고 중단한다. 생성 전 공통 테이블 백업과 검증 결과는 `Saved/Automation/SwordWaveModules/20261026-114800`에 있다.
+
+개발용 콘솔에서 `Test-SwordWave`를 실행하면 협공의 `Test-CoopAttack`과 같은 방식으로 검기 모듈 4개를 획득하고 버스트 슬롯에 일괄 장착한다. Exec 함수 이름인 `TestSwordWave`로도 호출할 수 있다. 보유 아이템을 재사용하고 이미 같은 아이템이 장착된 슬롯은 그대로 둔다. 다른 모듈이 장착된 슬롯은 검기 모듈로 교체한다. 권한이 있는 플레이어와 활성 CheatManager가 필요하며 Shipping에서는 동작하지 않는다.
+
+치트가 찾는 아이템 이름은 `DA_BurstModule_1_SwordWave`, `DA_BurstModule_2_SwordWave`, `DA_BurstModule_3_SwordWave`, `DA_BurstModule_4_SwordWave`다. 위 연결 순서대로 해당 번호의 `Equippable`과 검기 모듈 프래그먼트를 지정하고 AssetManager에 등록해야 한다. 치트는 에셋을 생성하지 않으며, 누락되거나 잘못 설정된 아이템은 메시지를 출력하고 건너뛴다. 결과의 `accepted`는 비동기 장착 요청 수이며 장착 완료를 뜻하지 않는다. 검기 BP 6칸은 플레이어 대신 모듈 DA에 연결한다.
+
+- 모듈 없음 / 평타 / 다른 슬롯 버스트 / 협공 모듈: 검기 미발사.
+- 검기 모듈 슬롯의 버스트 본 동작·후속타: 해당 Notify마다 지정한 종류·세기의 검기 발사.
+- 같은 검기 모듈 DA를 두 번호 슬롯에서 사용: 공격한 슬롯에서 한 번씩만 발사.
+- 해제·교체 후 다음 공격: 검기 미발사. 이미 발사한 검기는 기존 방식으로 종료.
+- 공격 종료 후 Notify 요청: 미발사. 컴포넌트 직접 호출 API는 제거했다.
+
+검기 GA는 협공과 같은 서버 전용 장비 스크립트다. 검기 액터의 클라이언트 복제·표현은 이번 범위에 추가하지 않았다. 위 항목의 실제 장착·전투 검증은 새 네이티브 코드 반영과 에셋 연결 후 필요하다.
+
 ## 구조
 
 ```text
-공격 몽타주 → Ter Sword Wave Notify
+검기 모듈 버스트 몽타주 → Ter Sword Wave Notify → 장착 검기 GA
                 Thrust / Strength / RotationOffset / SpawnOffset
-                  → 캐릭터의 TerSwordWaveComponent.FireSwordWave
-                      → 선택한 검기 BP 생성
+                  → GA가 모듈의 소프트 클래스 참조에서 BP 선택
+                      → GA가 선택한 검기 BP 직접 생성
                       Damage / Speed / Distance / Size / WaveEffect
 ```
 
-검기는 베기·찌르기 각각 소·중·대로 나눈 **6개의 BP**로 관리한다. BP는 `ATerSwordWaveActor`를 상속하며 별도 Event Graph 로직 없이 Class Defaults에 설정을 보관한다. 캐릭터의 `SwordWaveComponent`에 6개 BP를 연결하고, Notify는 찌르기 여부·세기·각도·오프셋만 전달한다.
+검기는 베기·찌르기 각각 소·중·대로 나눈 **6개의 BP**로 관리한다. BP는 `ATerSwordWaveActor`를 상속하며 별도 Event Graph 로직 없이 Class Defaults에 설정을 보관한다. 검기 모듈 DA에 6개 BP를 연결하고, Notify는 찌르기 여부·세기·각도·오프셋만 전달한다. 캐릭터에 상시 검기 컴포넌트를 생성하지 않는다.
 
 ## 6개 BP 경로
 
@@ -21,13 +79,13 @@
 | 베기 | `BP_SwordWave_Slash_Small` | `BP_SwordWave_Slash_Medium` | `BP_SwordWave_Slash_Large` |
 | 찌르기 | `BP_SwordWave_Thrust_Small` | `BP_SwordWave_Thrust_Medium` | `BP_SwordWave_Thrust_Large` |
 
-DA는 사용하지 않는다. 이전 `DA_SwordWave_Default`의 저장된 수치를 먼저 백업하고 BP 기본값으로 옮긴 뒤, 참조가 없음을 확인하고 기존 DA 에셋과 C++ 데이터 클래스를 제거했다.
+검기별 투사체 수치는 DA 대신 BP에서 관리한다. 장착 기능은 위의 검기 모듈 DA를 사용한다. 이전 `DA_SwordWave_Default`의 저장된 수치를 먼저 백업하고 BP 기본값으로 옮긴 뒤, 참조가 없음을 확인하고 기존 투사체 DA 에셋과 C++ 데이터 클래스를 제거했다.
 
 ## BP에서 조절하기
 
-### 캐릭터 컴포넌트의 BP 연결
+### 모듈 DA의 BP 연결
 
-`BP_PlayerCharacter`의 Components에서 상속된 `SwordWaveComponent`를 선택한다. Details의 **Combat → Sword Wave → Slash / Thrust**에서 `SlashSmall`, `SlashMedium`, `SlashLarge`, `ThrustSmall`, `ThrustMedium`, `ThrustLarge`에 대응하는 BP를 지정한다. `BP_PlayerCharacter_SchoolGirl`은 이 연결을 상속한다. 선택한 칸이 비어 있으면 해당 종류·세기는 발사하지 않는다.
+`UTerSwordWaveModuleData`로 만든 DA를 열고 Details의 **Sword Wave → Slash / Thrust**에서 `SlashSmall`, `SlashMedium`, `SlashLarge`, `ThrustSmall`, `ThrustMedium`, `ThrustLarge`에 대응하는 BP를 지정한다. 모듈 DA와 이를 참조하는 아이템을 저장한다. 플레이어 BP에는 연결하지 않는다. 선택한 칸이 비어 있으면 해당 종류·세기는 발사하지 않는다.
 
 ### 검기별 수치와 외형
 
@@ -227,6 +285,8 @@ Notify는 찌르기 여부·세기·회전·오프셋을 컴포넌트의 `FireSw
 추가로 실제 `AM_Weak01` 몽타주 Notify → 컴포넌트 → 검기 경로로 임시 정면 벽에 검흔이 생성되는 것을 검사하고 SceneCapture로 생성·소멸 영상을 각각 렌더링했다. `AM_Burst_SwingSmashFollow` 몽타주는 실제 맵의 `Floor`를 대상으로 접촉 검흔 13개가 렌더링되는 것을 확인했다. 자료는 `Saved/Automation/SwordWaveScarDiagnosis`의 `montage_result.json`, `montage_floor_result.json`, `montage_wall_visible.png`, `montage_wall_gone.png`, `montage_floor_visible.png`, `montage_floor_gone.png`에 있다. 캡처는 별도 SceneCapture 카메라이며 플레이어 카메라의 화면 녹화는 아니다. 연속 조각의 시각적 이음새와 동시 다수 검기 비용은 추가 조절·프로파일링 대상이다.
 
 ## 검증 기록
+
+아래는 이전 구현 단계의 기록이다. 현재 GA 직접 생성 구조의 빌드·Blueprint 컴파일·PIE 결과가 아니며, 당시 컴포넌트 연결 방법은 현재 사용하지 않는다.
 
 ### BP 선택 설정을 컴포넌트로 이전
 

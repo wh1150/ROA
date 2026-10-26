@@ -5,6 +5,7 @@ namespace TerPlayerEventTags
 	UE_DEFINE_GAMEPLAY_TAG(Event, "Ter.Player.Event");
 	UE_DEFINE_GAMEPLAY_TAG(Attack_Started, "Ter.Player.Event.Attack.Started");
 	UE_DEFINE_GAMEPLAY_TAG(Attack_Timing, "Ter.Player.Event.Attack.Timing");
+	UE_DEFINE_GAMEPLAY_TAG(Attack_SwordWave, "Ter.Player.Event.Attack.SwordWave");
 	UE_DEFINE_GAMEPLAY_TAG(Attack_Hit, "Ter.Player.Event.Attack.Hit");
 	UE_DEFINE_GAMEPLAY_TAG(Kill, "Ter.Player.Event.Kill");
 	UE_DEFINE_GAMEPLAY_TAG(Burst_Used, "Ter.Player.Event.Burst.Used");

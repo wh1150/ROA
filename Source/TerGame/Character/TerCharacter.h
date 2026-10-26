@@ -18,7 +18,6 @@ class UTerLockOnComponent;
 class UTerLookAtComponent;
 class UTerAttackTraceComponent;
 class UTerAttackAreaComponent;
-class UTerSwordWaveComponent;
 class UTerDamageReceiverComponent;
 class UTerPoiseComponent;
 class UTerCombatComponent;
@@ -77,9 +76,6 @@ public:
 	UTerAttackAreaComponent* GetAttackAreaComponent() const { return AttackAreaComponent; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
-	UTerSwordWaveComponent* GetSwordWaveComponent() const { return SwordWaveComponent; }
-
-	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerLockOnComponent* GetLockOnComponent() const { return LockOnComponent; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|LookAt")
@@ -126,9 +122,6 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerAttackAreaComponent> AttackAreaComponent;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
-	TObjectPtr<UTerSwordWaveComponent> SwordWaveComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerLockOnComponent> LockOnComponent;
