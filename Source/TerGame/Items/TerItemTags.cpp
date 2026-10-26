@@ -26,7 +26,7 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Event_Apply, "Ter.Item.Event.Apply");
 	UE_DEFINE_GAMEPLAY_TAG(Data_HealAmount, "Ter.Item.Data.HealAmount");
 	UE_DEFINE_GAMEPLAY_TAG(Effect, "Ter.Item.Effect");
-	UE_DEFINE_GAMEPLAY_TAG(Effect_Heal, "Ter.Item.Effect.Heal");
+	UE_DEFINE_GAMEPLAY_TAG(Effect_Consumable_Heal, "Ter.Item.Effect.Consumable.Heal");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Equipment_AttackPower, "Ter.Item.Effect.Equipment.AttackPower");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Equipment_ImpactPower, "Ter.Item.Effect.Equipment.ImpactPower");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Equipment_Health, "Ter.Item.Effect.Equipment.Health");

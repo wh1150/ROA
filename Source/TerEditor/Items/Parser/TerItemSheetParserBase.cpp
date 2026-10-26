@@ -180,6 +180,24 @@ namespace TerItemSheetParserBasePrivate
 		{
 			FGameplayTag Tag;
 			if (Cell.Len() < NAME_SIZE) { Tag = FGameplayTag::RequestGameplayTag(FName(*Cell), false); }
+			if (!Tag.IsValid() && Property->GetOwnerStruct() == FTerEquipmentEffectRow::StaticStruct()
+				&& Property->GetFName() == GET_MEMBER_NAME_CHECKED(FTerEquipmentEffectRow, EffectTag))
+			{
+				const FString ExpandedTag = TEXT("Ter.Item.Effect.Equipment.") + Cell;
+				if (ExpandedTag.Len() < NAME_SIZE)
+				{
+					Tag = FGameplayTag::RequestGameplayTag(FName(*ExpandedTag), false);
+				}
+			}
+			else if (!Tag.IsValid() && Property->GetOwnerStruct() == FTerConsumableEffectRow::StaticStruct()
+				&& Property->GetFName() == GET_MEMBER_NAME_CHECKED(FTerConsumableEffectRow, EffectTag))
+			{
+				const FString ExpandedTag = TEXT("Ter.Item.Effect.Consumable.") + Cell;
+				if (ExpandedTag.Len() < NAME_SIZE)
+				{
+					Tag = FGameplayTag::RequestGameplayTag(FName(*ExpandedTag), false);
+				}
+			}
 			bValid = Tag.IsValid();
 			*static_cast<FGameplayTag*>(Address) = Tag;
 			if (!bValid)
