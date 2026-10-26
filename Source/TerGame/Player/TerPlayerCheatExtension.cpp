@@ -2,7 +2,7 @@
 
 #include "Player/TerPlayerCheatExtension.h"
 
-#include "AbilitySystem/TerCharacterAttributeSet.h"
+#include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
@@ -26,8 +26,18 @@ void UTerPlayerCheatExtension::AttackSpeed(const float Multiplier)
 		Controller->ClientMessage(TEXT("AttackSpeed: enter a positive multiplier. Example: AttackSpeed 3"));
 		return;
 	}
-	AttackSpeedMultiplier = Multiplier;
-	Controller->ClientMessage(FString::Printf(TEXT("AttackSpeed = %g (applies on the next Ter Attack Speed notify)."), Multiplier));
+	UAbilitySystemComponent* AbilitySystem = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Controller->GetPawn());
+	if (!AbilitySystem || !AbilitySystem->IsOwnerActorAuthoritative() ||
+		!AbilitySystem->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetAttackSpeedMultiplierAttribute()))
+	{
+		Controller->ClientMessage(TEXT("AttackSpeed: requires an authoritative player with initialized attributes."));
+		return;
+	}
+	const FGameplayAttribute Attribute = UTerPlayerAttributeSet::GetAttackSpeedMultiplierAttribute();
+	AbilitySystem->SetNumericAttributeBase(Attribute, Multiplier);
+	Controller->ClientMessage(FString::Printf(
+		TEXT("AttackSpeed base=%g, current=%g (applies on the next Ter Attack Speed notify)."),
+		AbilitySystem->GetNumericAttributeBase(Attribute), AbilitySystem->GetNumericAttribute(Attribute)));
 #endif
 }
 

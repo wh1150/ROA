@@ -28,10 +28,6 @@
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
 #include "Player/Combat/Combo/TerAnimNotifyState_AttackMovement.h"
 #include "Player/Combat/Combo/TerAnimNotifyState_AttackSpeed.h"
-#if !UE_BUILD_SHIPPING
-#include "GameFramework/PlayerController.h"
-#include "Player/TerPlayerCheatExtension.h"
-#endif
 #include "Player/Combat/Data/TerAttackMotionData.h"
 #include "Player/Combat/Data/TerBurstSlotUpgradeModuleData.h"
 #include "Player/Combat/Data/TerAttackChargeData.h"
@@ -685,15 +681,11 @@ void UTerGameplayAbility_Attack::BeginAttackSpeed(const UTerAnimNotifyState_Atta
 		AttackSpeedBaseRate = Instance->GetPlayRate();
 	}
 	float Multiplier = 1.0f;
-#if !UE_BUILD_SHIPPING
-	const APlayerController* Controller = CurrentActorInfo->PlayerController.Get();
-	const UTerPlayerCheatExtension* Cheats = Controller && Controller->CheatManager
-		? Controller->CheatManager->FindCheatManagerExtension<UTerPlayerCheatExtension>() : nullptr;
-	if (Cheats)
+	if (const UAbilitySystemComponent* AbilitySystem = GetAbilitySystemComponentFromActorInfo();
+		AbilitySystem && AbilitySystem->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetAttackSpeedMultiplierAttribute()))
 	{
-		Multiplier = Cheats->GetAttackSpeedMultiplier();
+		Multiplier = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetAttackSpeedMultiplierAttribute());
 	}
-#endif
 	const float Influence = FMath::IsFinite(Source->Influence) ? FMath::Clamp(Source->Influence, 0.0f, 1.0f) : 1.0f;
 	const float TargetRate = AttackSpeedBaseRate * FMath::Lerp(1.0f, Multiplier, Influence);
 	AttackSpeedWindow = Source;

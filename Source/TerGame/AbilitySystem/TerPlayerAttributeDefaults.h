@@ -25,6 +25,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player Attributes", meta=(ClampMin="0.0"))
 	float AttackPower = 300.0f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player Attributes|Attack Speed", meta=(ClampMin="0.01"))
+	float AttackSpeedMultiplier = 1.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player Attributes", meta=(ClampMin="0.0"))
 	float ImpactPower = 30.0f;
 

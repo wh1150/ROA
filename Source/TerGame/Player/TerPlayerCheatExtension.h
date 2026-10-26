@@ -15,11 +15,9 @@ class TERGAME_API UTerPlayerCheatExtension : public UCheatManagerExtension
 	GENERATED_BODY()
 
 public:
-	/** Test multiplier used only inside Ter Attack Speed notify windows. 1 restores normal speed. */
+	/** Sets the attack speed attribute's base multiplier; applies on the next Ter Attack Speed notify. */
 	UFUNCTION(Exec)
 	void AttackSpeed(float Multiplier = 1.0f);
-
-	float GetAttackSpeedMultiplier() const { return AttackSpeedMultiplier; }
 
 	/** 0: normal, 1: protect Health, 2: ignore incoming combat hits. */
 	UFUNCTION(Exec)
@@ -42,8 +40,6 @@ public:
 	void TerPlayerGuardBreak(float DirectionDegrees = 0.0f);
 
 private:
-	float AttackSpeedMultiplier = 1.0f;
-
 	UTerPlayerCombatComponent* GetPlayerCombat() const;
 	void RequestReaction(const FTerCombatReactionResult& Result, float DirectionDegrees);
 };
