@@ -31,4 +31,5 @@ namespace BossGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Event_GuardableWindow_End, "Ter.Combat.Event.GuardableWindow.End");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Flight_Begin, "Boss.Event.Flight.Begin");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Flight_End, "Boss.Event.Flight.End");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_JumpAttack_Impact, "Ter.Sound.Boss.Crunch.JumpAttack.Impact");
 }

@@ -1,294 +1,337 @@
 #include "Sound/TerSoundSubsystem.h"
 
 #include "Components/AudioComponent.h"
+#include "Components/SceneComponent.h"
 #include "Engine/GameInstance.h"
+#include "GameFramework/Actor.h"
 #include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "Sound/TerSoundCatalog.h"
+#include "UI/FrontEnd/TerGameUserSettings.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogTerSound, Log, All);
 
 namespace TerSoundSubsystemPrivate
 {
+	// AdjustVolume treats nearly-zero targets as a stop request.
+	constexpr float MinimumDuckFadeLevel = 0.001f;
+
 	bool CanPlayAudio(const UWorld* World)
 	{
 		return World && World->GetNetMode() != NM_DedicatedServer;
 	}
 
-	float SanitizeVolume(const float Volume)
+	float SanitizeVolume(float Value)
 	{
-		return FMath::IsFinite(Volume) ? FMath::Max(0.0f, Volume) : 1.0f;
+		return FMath::IsFinite(Value) ? FMath::Max(0.0f, Value) : 1.0f;
 	}
 
-	float SanitizePitch(const float Pitch)
+	float SanitizePitch(float Value)
 	{
-		return FMath::IsFinite(Pitch) ? FMath::Max(0.01f, Pitch) : 1.0f;
+		return FMath::IsFinite(Value) ? FMath::Max(0.01f, Value) : 1.0f;
 	}
 
-	float SanitizeStartTime(const float StartTime)
+	float SanitizeDuration(float Value)
 	{
-		return FMath::IsFinite(StartTime) ? FMath::Max(0.0f, StartTime) : 0.0f;
+		return FMath::IsFinite(Value) ? FMath::Max(0.0f, Value) : 0.0f;
+	}
+
+	UTerGameUserSettings* GetSettings()
+	{
+		return Cast<UTerGameUserSettings>(UGameUserSettings::GetGameUserSettings());
+	}
+
+	void StopPersistentSound(TObjectPtr<UAudioComponent>& Current, TObjectPtr<UAudioComponent>& Fading, float Duration)
+	{
+		if (IsValid(Fading)) Fading->Stop();
+		Fading = Current;
+		Current = nullptr;
+		if (IsValid(Fading))
+		{
+			const float SafeDuration = SanitizeDuration(Duration);
+			if (SafeDuration > 0.0f) Fading->FadeOut(SafeDuration, 0.0f);
+			else Fading->Stop();
+		}
+	}
+
+	bool PlayPersistentSound(UWorld* World, USoundBase* Sound, float Duration, float Volume, float FadeLevel,
+		TObjectPtr<UAudioComponent>& Current, TObjectPtr<UAudioComponent>& Fading)
+	{
+		if (!IsValid(Sound) || !CanPlayAudio(World)) return false;
+		const float SafeVolume = SanitizeVolume(Volume);
+		if (IsValid(Current) && Current->IsPlaying() && Current->GetSound() == Sound)
+		{
+			Current->SetVolumeMultiplier(SafeVolume);
+			return true;
+		}
+
+		// Create first: a failed creation must not discard the current music.
+		UAudioComponent* NewComponent = UGameplayStatics::CreateSound2D(
+			World, Sound, SafeVolume, 1.0f, 0.0f, nullptr, true, true);
+		if (!IsValid(NewComponent)) return false;
+
+		StopPersistentSound(Current, Fading, Duration);
+		Current = NewComponent;
+		Current->bIsUISound = false;
+		Current->FadeIn(SanitizeDuration(Duration), FadeLevel);
+		return true;
 	}
 }
 
 void UTerSoundSubsystem::Deinitialize()
 {
-	if (IsValid(CurrentBGMComponent))
-	{
-		CurrentBGMComponent->Stop();
-	}
-	if (IsValid(CurrentAmbientComponent))
-	{
-		CurrentAmbientComponent->Stop();
-	}
-
-	CurrentBGMComponent = nullptr;
-	CurrentAmbientComponent = nullptr;
+	TerSoundSubsystemPrivate::StopPersistentSound(CurrentBGMComponent, FadingBGMComponent, 0.0f);
+	TerSoundSubsystemPrivate::StopPersistentSound(CurrentAmbientComponent, FadingAmbientComponent, 0.0f);
+	FadingBGMComponent = nullptr;
+	FadingAmbientComponent = nullptr;
+	CurrentMusicTag = FGameplayTag();
+	SoundsByTag.Empty();
+	RegisteredCatalogs.Empty();
+	ReportedMissingTags.Empty();
 	Super::Deinitialize();
 }
 
 UTerSoundSubsystem* UTerSoundSubsystem::Get(const UObject* WorldContextObject)
 {
-	if (!IsValid(WorldContextObject))
-	{
-		return nullptr;
-	}
-
+	if (!IsValid(WorldContextObject)) return nullptr;
 	const UWorld* World = WorldContextObject->GetWorld();
 	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
 	return GameInstance ? GameInstance->GetSubsystem<UTerSoundSubsystem>() : nullptr;
 }
 
-void UTerSoundSubsystem::PlaySFX(USoundBase* Sound, const float Volume, const float Pitch, const float StartTime)
+bool UTerSoundSubsystem::RegisterCatalog(UTerSoundCatalog* Catalog)
 {
-	UWorld* World = GetWorld();
-	if (!IsValid(Sound) || !TerSoundSubsystemPrivate::CanPlayAudio(World))
+	if (!IsValid(Catalog) || Catalog->Sounds.IsEmpty())
 	{
-		return;
+		UE_LOG(LogTerSound, Error, TEXT("Cannot register sound catalog: null or empty catalog."));
+		return false;
+	}
+	for (FTerSoundCatalogRegistration& Registration : RegisteredCatalogs)
+	{
+		if (Registration.Catalog == Catalog)
+		{
+			++Registration.ReferenceCount;
+			return true;
+		}
 	}
 
-	UGameplayStatics::PlaySound2D(
-		World,
-		Sound,
-		TerSoundSubsystemPrivate::SanitizeVolume(Volume) * SFXVolume * MasterVolume,
-		TerSoundSubsystemPrivate::SanitizePitch(Pitch),
-		TerSoundSubsystemPrivate::SanitizeStartTime(StartTime));
-}
-
-void UTerSoundSubsystem::PlaySFXAtLocation(
-	USoundBase* Sound,
-	const FVector Location,
-	const FRotator Rotation,
-	const float Volume,
-	const float Pitch,
-	const float StartTime,
-	USoundAttenuation* AttenuationSettings,
-	USoundConcurrency* ConcurrencySettings)
-{
-	UWorld* World = GetWorld();
-	if (!IsValid(Sound) || !TerSoundSubsystemPrivate::CanPlayAudio(World))
+	// Validate the whole scope before publishing any entry. Playback never loads assets.
+	for (const auto& Pair : Catalog->Sounds)
 	{
-		return;
+		if (!Pair.Key.IsValid() || !IsValid(Pair.Value.Get()))
+		{
+			UE_LOG(LogTerSound, Error, TEXT("Cannot register sound catalog %s: invalid tag or sound not preloaded (%s)."),
+				*GetNameSafe(Catalog), *Pair.Key.ToString());
+			return false;
+		}
+		if (SoundsByTag.Contains(Pair.Key))
+		{
+			UE_LOG(LogTerSound, Error, TEXT("Cannot register sound catalog %s: duplicate tag %s."),
+				*GetNameSafe(Catalog), *Pair.Key.ToString());
+			return false;
+		}
 	}
 
-	UGameplayStatics::PlaySoundAtLocation(
-		World,
-		Sound,
-		Location,
-		Rotation,
-		TerSoundSubsystemPrivate::SanitizeVolume(Volume) * SFXVolume * MasterVolume,
-		TerSoundSubsystemPrivate::SanitizePitch(Pitch),
-		TerSoundSubsystemPrivate::SanitizeStartTime(StartTime),
-		AttenuationSettings,
-		ConcurrencySettings);
+	FTerSoundCatalogRegistration& Registration = RegisteredCatalogs.AddDefaulted_GetRef();
+	Registration.Catalog = Catalog;
+	Registration.Tags.Reserve(Catalog->Sounds.Num());
+	for (const auto& Pair : Catalog->Sounds)
+	{
+		SoundsByTag.Add(Pair.Key, Pair.Value.Get());
+		Registration.Tags.Add(Pair.Key);
+		ReportedMissingTags.Remove(Pair.Key);
+	}
+	return true;
 }
 
-void UTerSoundSubsystem::PlaySFXAtLocationRandomPitch(
-	USoundBase* Sound, const FVector Location, const float PitchMin, const float PitchMax)
+void UTerSoundSubsystem::UnregisterCatalog(UTerSoundCatalog* Catalog)
+{
+	const int32 Index = RegisteredCatalogs.IndexOfByPredicate(
+		[Catalog](const FTerSoundCatalogRegistration& Registration) { return Registration.Catalog == Catalog; });
+	if (Index == INDEX_NONE) return;
+	FTerSoundCatalogRegistration& Registration = RegisteredCatalogs[Index];
+	if (--Registration.ReferenceCount > 0) return;
+
+	for (const FGameplayTag Tag : Registration.Tags) SoundsByTag.Remove(Tag);
+	RegisteredCatalogs.RemoveAtSwap(Index);
+	if (CurrentMusicTag.IsValid() && !IsSoundRegistered(CurrentMusicTag)) StopMusic(0.0f);
+}
+
+bool UTerSoundSubsystem::IsSoundRegistered(FGameplayTag SoundTag) const
+{
+	const TObjectPtr<USoundBase>* Sound = SoundsByTag.Find(SoundTag);
+	return Sound && IsValid(Sound->Get());
+}
+
+USoundBase* UTerSoundSubsystem::FindSound(FGameplayTag SoundTag)
+{
+	if (const TObjectPtr<USoundBase>* Sound = SoundsByTag.Find(SoundTag); Sound && IsValid(Sound->Get()))
+	{
+		return Sound->Get();
+	}
+	if (!ReportedMissingTags.Contains(SoundTag))
+	{
+		ReportedMissingTags.Add(SoundTag);
+		UE_LOG(LogTerSound, Warning, TEXT("Sound tag %s is not registered. Preload its catalog before playback."), *SoundTag.ToString());
+	}
+	return nullptr;
+}
+
+void UTerSoundSubsystem::Play2D(FGameplayTag SoundTag)
+{
+	if (!TerSoundSubsystemPrivate::CanPlayAudio(GetWorld())) return;
+	if (USoundBase* Sound = FindSound(SoundTag))
+	{
+		UGameplayStatics::PlaySound2D(GetWorld(), Sound, 1.0f, 1.0f, 0.0f, nullptr, nullptr, false);
+	}
+}
+
+void UTerSoundSubsystem::PlayUI(FGameplayTag SoundTag)
+{
+	if (!TerSoundSubsystemPrivate::CanPlayAudio(GetWorld())) return;
+	if (USoundBase* Sound = FindSound(SoundTag)) UGameplayStatics::PlaySound2D(GetWorld(), Sound);
+}
+
+void UTerSoundSubsystem::PlayAtLocation(FGameplayTag SoundTag, FVector Location, AActor* SourceActor)
+{
+	UWorld* World = GetWorld();
+	if (!TerSoundSubsystemPrivate::CanPlayAudio(World) || Location.ContainsNaN()) return;
+	if (SourceActor && (!IsValid(SourceActor) || SourceActor->GetWorld() != World)) return;
+	if (USoundBase* Sound = FindSound(SoundTag))
+	{
+		UGameplayStatics::PlaySoundAtLocation(World, Sound, Location, FRotator::ZeroRotator,
+			1.0f, 1.0f, 0.0f, nullptr, nullptr, SourceActor);
+	}
+}
+
+UAudioComponent* UTerSoundSubsystem::SpawnAttached(FGameplayTag SoundTag, USceneComponent* Component, FName SocketName)
+{
+	if (!TerSoundSubsystemPrivate::CanPlayAudio(GetWorld()) || !IsValid(Component) || Component->GetWorld() != GetWorld()) return nullptr;
+	USoundBase* Sound = FindSound(SoundTag);
+	return Sound ? UGameplayStatics::SpawnSoundAttached(Sound, Component, SocketName,
+		FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::SnapToTarget, true,
+		1.0f, 1.0f, 0.0f, nullptr, nullptr, true) : nullptr;
+}
+
+void UTerSoundSubsystem::PlayMusic(FGameplayTag SoundTag, float FadeDuration)
+{
+	if (!TerSoundSubsystemPrivate::CanPlayAudio(GetWorld())) return;
+	USoundBase* Sound = FindSound(SoundTag);
+	if (TerSoundSubsystemPrivate::PlayPersistentSound(GetWorld(), Sound, FadeDuration, 1.0f,
+		FMath::Max(BGMDuckMultiplier, TerSoundSubsystemPrivate::MinimumDuckFadeLevel), CurrentBGMComponent, FadingBGMComponent))
+	{
+		CurrentMusicTag = SoundTag;
+	}
+}
+
+void UTerSoundSubsystem::StopMusic(float FadeDuration)
+{
+	CurrentMusicTag = FGameplayTag();
+	TerSoundSubsystemPrivate::StopPersistentSound(CurrentBGMComponent, FadingBGMComponent, FadeDuration);
+}
+
+void UTerSoundSubsystem::PlaySFX(USoundBase* Sound, float Volume, float Pitch, float StartTime)
+{
+	if (!IsValid(Sound) || !TerSoundSubsystemPrivate::CanPlayAudio(GetWorld())) return;
+	UGameplayStatics::PlaySound2D(GetWorld(), Sound, TerSoundSubsystemPrivate::SanitizeVolume(Volume),
+		TerSoundSubsystemPrivate::SanitizePitch(Pitch), TerSoundSubsystemPrivate::SanitizeDuration(StartTime));
+}
+
+void UTerSoundSubsystem::PlaySFXAtLocation(USoundBase* Sound, FVector Location, FRotator Rotation, float Volume,
+	float Pitch, float StartTime, USoundAttenuation* AttenuationSettings, USoundConcurrency* ConcurrencySettings)
+{
+	if (!IsValid(Sound) || !TerSoundSubsystemPrivate::CanPlayAudio(GetWorld())) return;
+	UGameplayStatics::PlaySoundAtLocation(GetWorld(), Sound, Location, Rotation,
+		TerSoundSubsystemPrivate::SanitizeVolume(Volume), TerSoundSubsystemPrivate::SanitizePitch(Pitch),
+		TerSoundSubsystemPrivate::SanitizeDuration(StartTime), AttenuationSettings, ConcurrencySettings);
+}
+
+void UTerSoundSubsystem::PlaySFXAtLocationRandomPitch(USoundBase* Sound, FVector Location, float PitchMin, float PitchMax)
 {
 	const float Min = TerSoundSubsystemPrivate::SanitizePitch(PitchMin);
 	const float Max = TerSoundSubsystemPrivate::SanitizePitch(PitchMax);
-	const float Pitch = FMath::FRandRange(FMath::Min(Min, Max), FMath::Max(Min, Max));
-	PlaySFXAtLocation(Sound, Location, FRotator::ZeroRotator, 1.0f, Pitch);
+	PlaySFXAtLocation(Sound, Location, FRotator::ZeroRotator, 1.0f, FMath::FRandRange(FMath::Min(Min, Max), FMath::Max(Min, Max)));
 }
 
-UAudioComponent* UTerSoundSubsystem::SpawnSFXAtLocation(
-	USoundBase* Sound, const FVector Location, const float Volume, const float Pitch)
+UAudioComponent* UTerSoundSubsystem::SpawnSFXAtLocation(USoundBase* Sound, FVector Location, float Volume, float Pitch)
 {
-	UWorld* World = GetWorld();
-	if (!IsValid(Sound) || !TerSoundSubsystemPrivate::CanPlayAudio(World))
-	{
-		return nullptr;
-	}
-	return UGameplayStatics::SpawnSoundAtLocation(World, Sound, Location, FRotator::ZeroRotator,
-		TerSoundSubsystemPrivate::SanitizeVolume(Volume) * SFXVolume * MasterVolume,
-		TerSoundSubsystemPrivate::SanitizePitch(Pitch));
+	if (!IsValid(Sound) || !TerSoundSubsystemPrivate::CanPlayAudio(GetWorld())) return nullptr;
+	return UGameplayStatics::SpawnSoundAtLocation(GetWorld(), Sound, Location, FRotator::ZeroRotator,
+		TerSoundSubsystemPrivate::SanitizeVolume(Volume), TerSoundSubsystemPrivate::SanitizePitch(Pitch));
 }
 
-void UTerSoundSubsystem::PlayBGM(USoundBase* Sound, const float FadeDuration, const float Volume)
+void UTerSoundSubsystem::PlayBGM(USoundBase* Sound, float FadeDuration, float Volume)
 {
-	UWorld* World = GetWorld();
-	if (!IsValid(Sound) || !TerSoundSubsystemPrivate::CanPlayAudio(World))
-	{
-		return;
-	}
-
-	const float SafeFadeDuration = FMath::IsFinite(FadeDuration) ? FMath::Max(0.0f, FadeDuration) : 1.0f;
-	const float SafeVolume = TerSoundSubsystemPrivate::SanitizeVolume(Volume);
-	const float TargetVolume = SafeVolume * BGMVolume * MasterVolume;
-
-	if (IsValid(CurrentBGMComponent) && CurrentBGMComponent->IsPlaying()
-		&& CurrentBGMComponent->GetSound() == Sound)
-	{
-		CurrentBGMBaseVolume = SafeVolume;
-		CurrentBGMComponent->SetVolumeMultiplier(CurrentBGMBaseVolume * BGMVolume * MasterVolume);
-		return;
-	}
-
-	UAudioComponent* NewBGMComponent = UGameplayStatics::CreateSound2D(
-		World,
-		Sound,
-		TargetVolume,
-		1.0f,
-		0.0f,
-		nullptr,
-		true,
-		true);
-
-	if (!IsValid(NewBGMComponent))
-	{
-		return;
-	}
-
-	UAudioComponent* PreviousBGMComponent = CurrentBGMComponent;
-	CurrentBGMComponent = NewBGMComponent;
-	CurrentBGMBaseVolume = SafeVolume;
-
-	if (IsValid(PreviousBGMComponent) && PreviousBGMComponent->IsPlaying())
-	{
-		PreviousBGMComponent->FadeOut(SafeFadeDuration, 0.0f);
-	}
-
-	CurrentBGMComponent->FadeIn(SafeFadeDuration, BGMDuckMultiplier);
+	if (TerSoundSubsystemPrivate::PlayPersistentSound(GetWorld(), Sound, FadeDuration, Volume,
+		FMath::Max(BGMDuckMultiplier, TerSoundSubsystemPrivate::MinimumDuckFadeLevel), CurrentBGMComponent, FadingBGMComponent)) CurrentMusicTag = FGameplayTag();
 }
 
-void UTerSoundSubsystem::StopBGM(const float FadeOutDuration)
+void UTerSoundSubsystem::StopBGM(float FadeOutDuration)
 {
-	UAudioComponent* BGMComponentToStop = CurrentBGMComponent;
-	CurrentBGMComponent = nullptr;
-
-	if (!IsValid(BGMComponentToStop) || !BGMComponentToStop->IsPlaying())
-	{
-		return;
-	}
-
-	const float SafeFadeOutDuration = FMath::IsFinite(FadeOutDuration)
-		? FMath::Max(0.0f, FadeOutDuration)
-		: 1.0f;
-	BGMComponentToStop->FadeOut(SafeFadeOutDuration, 0.0f);
+	StopMusic(FadeOutDuration);
 }
 
-void UTerSoundSubsystem::PlayAmbient(
-	USoundBase* Sound,
-	const float FadeDuration,
-	const float Volume)
+void UTerSoundSubsystem::PlayAmbient(USoundBase* Sound, float FadeDuration, float Volume)
 {
-	UWorld* World = GetWorld();
-	if (!IsValid(Sound) || !TerSoundSubsystemPrivate::CanPlayAudio(World))
-	{
-		return;
-	}
-
-	const float SafeFadeDuration = FMath::IsFinite(FadeDuration)
-		? FMath::Max(0.0f, FadeDuration)
-		: 1.0f;
-	const float SafeVolume = TerSoundSubsystemPrivate::SanitizeVolume(Volume);
-	const float TargetVolume = SafeVolume * BGMVolume * MasterVolume;
-
-	if (IsValid(CurrentAmbientComponent)
-		&& CurrentAmbientComponent->IsPlaying()
-		&& CurrentAmbientComponent->GetSound() == Sound)
-	{
-		CurrentAmbientBaseVolume = SafeVolume;
-		CurrentAmbientComponent->SetVolumeMultiplier(
-			CurrentAmbientBaseVolume * BGMVolume * MasterVolume);
-		return;
-	}
-
-	UAudioComponent* NewAmbientComponent = UGameplayStatics::CreateSound2D(
-		World,
-		Sound,
-		TargetVolume,
-		1.0f,
-		0.0f,
-		nullptr,
-		true,
-		true);
-	if (!IsValid(NewAmbientComponent))
-	{
-		return;
-	}
-
-	UAudioComponent* PreviousAmbientComponent = CurrentAmbientComponent;
-	CurrentAmbientComponent = NewAmbientComponent;
-	CurrentAmbientBaseVolume = SafeVolume;
-
-	if (IsValid(PreviousAmbientComponent)
-		&& PreviousAmbientComponent->IsPlaying())
-	{
-		PreviousAmbientComponent->FadeOut(SafeFadeDuration, 0.0f);
-	}
-
-	CurrentAmbientComponent->FadeIn(
-		SafeFadeDuration,
-		1.0f);
+	TerSoundSubsystemPrivate::PlayPersistentSound(GetWorld(), Sound, FadeDuration, Volume, 1.0f,
+		CurrentAmbientComponent, FadingAmbientComponent);
 }
 
-void UTerSoundSubsystem::SetMasterVolume(const float InVolume)
+float UTerSoundSubsystem::GetMasterVolume() const
 {
-	MasterVolume = FMath::IsFinite(InVolume) ? FMath::Clamp(InVolume, 0.0f, 1.0f) : 1.0f;
+	const UTerGameUserSettings* Settings = TerSoundSubsystemPrivate::GetSettings();
+	return Settings ? Settings->MasterVolume : 1.0f;
+}
 
+float UTerSoundSubsystem::GetSFXVolume() const
+{
+	const UTerGameUserSettings* Settings = TerSoundSubsystemPrivate::GetSettings();
+	return Settings ? Settings->EffectsVolume : 1.0f;
+}
+
+float UTerSoundSubsystem::GetBGMVolume() const
+{
+	const UTerGameUserSettings* Settings = TerSoundSubsystemPrivate::GetSettings();
+	return Settings ? Settings->MusicVolume : 1.0f;
+}
+
+void UTerSoundSubsystem::SetMasterVolume(float InVolume)
+{
+	if (UTerGameUserSettings* Settings = TerSoundSubsystemPrivate::GetSettings())
+	{
+		Settings->MasterVolume = InVolume;
+		Settings->SanitizeAudioVolumes();
+		Settings->ApplyAudioSettings(GetWorld());
+	}
+}
+
+void UTerSoundSubsystem::SetSFXVolume(float InVolume)
+{
+	if (UTerGameUserSettings* Settings = TerSoundSubsystemPrivate::GetSettings())
+	{
+		Settings->EffectsVolume = InVolume;
+		Settings->SanitizeAudioVolumes();
+		Settings->ApplyAudioSettings(GetWorld());
+	}
+}
+
+void UTerSoundSubsystem::SetBGMVolume(float InVolume)
+{
+	if (UTerGameUserSettings* Settings = TerSoundSubsystemPrivate::GetSettings())
+	{
+		Settings->MusicVolume = InVolume;
+		Settings->SanitizeAudioVolumes();
+		Settings->ApplyAudioSettings(GetWorld());
+	}
+}
+
+void UTerSoundSubsystem::SetBGMDuckMultiplier(float InMultiplier, float FadeDuration)
+{
+	BGMDuckMultiplier = FMath::IsFinite(InMultiplier) ? FMath::Clamp(InMultiplier, 0.0f, 1.0f) : 1.0f;
 	if (IsValid(CurrentBGMComponent))
 	{
-		CurrentBGMComponent->SetVolumeMultiplier(CurrentBGMBaseVolume * BGMVolume * MasterVolume);
+		// A zero component fader stops playback; preserve the timeline while ducked.
+		CurrentBGMComponent->AdjustVolume(TerSoundSubsystemPrivate::SanitizeDuration(FadeDuration),
+			FMath::Max(BGMDuckMultiplier, TerSoundSubsystemPrivate::MinimumDuckFadeLevel));
 	}
-	if (IsValid(CurrentAmbientComponent))
-	{
-		CurrentAmbientComponent->SetVolumeMultiplier(
-			CurrentAmbientBaseVolume * BGMVolume * MasterVolume);
-	}
-}
-
-void UTerSoundSubsystem::SetSFXVolume(const float InVolume)
-{
-	SFXVolume = FMath::IsFinite(InVolume) ? FMath::Clamp(InVolume, 0.0f, 1.0f) : 1.0f;
-}
-
-void UTerSoundSubsystem::SetBGMVolume(const float InVolume)
-{
-	BGMVolume = FMath::IsFinite(InVolume) ? FMath::Clamp(InVolume, 0.0f, 1.0f) : 1.0f;
-
-	if (IsValid(CurrentBGMComponent))
-	{
-		CurrentBGMComponent->SetVolumeMultiplier(CurrentBGMBaseVolume * BGMVolume * MasterVolume);
-	}
-	if (IsValid(CurrentAmbientComponent))
-	{
-		CurrentAmbientComponent->SetVolumeMultiplier(
-			CurrentAmbientBaseVolume * BGMVolume * MasterVolume);
-	}
-}
-
-void UTerSoundSubsystem::SetBGMDuckMultiplier(
-	const float InMultiplier,
-	const float FadeDuration)
-{
-	BGMDuckMultiplier = FMath::IsFinite(InMultiplier)
-		? FMath::Clamp(InMultiplier, 0.0f, 1.0f)
-		: 1.0f;
-	if (!IsValid(CurrentBGMComponent))
-	{
-		return;
-	}
-
-	const float SafeFadeDuration = FMath::IsFinite(FadeDuration)
-		? FMath::Max(0.0f, FadeDuration)
-		: 0.25f;
-	CurrentBGMComponent->AdjustVolume(SafeFadeDuration, BGMDuckMultiplier);
 }
