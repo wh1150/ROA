@@ -6,8 +6,6 @@
 #include "Animation/AnimEnums.h"
 #include "TerPlayerCombatComponent.generated.h"
 
-class USoundBase;
-
 /** Player guard entry, dodge invulnerability, defensive slow motion, and regenerative armor recovery. */
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
 class TERGAME_API UTerPlayerCombatComponent : public UTerCombatComponent
@@ -111,7 +109,7 @@ private:
 	bool bDodgeSucceeded = false;
 	TEnumAsByte<ERootMotionMode::Type> PreviousChargePushRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
 	TWeakObjectPtr<UAnimInstance> ChargePushAnimInstance;
-	TWeakObjectPtr<USoundBase> LastHitSound;
+	FGameplayTag LastHitSoundTag;
 	FGuid DodgeInvulnerabilityHandle;
 	FGuid DodgeSlowMotionHandle;
 	float DodgeElapsedTime = 0.0f;

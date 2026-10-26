@@ -204,6 +204,14 @@ void UTerSoundSubsystem::PlayAtLocation(FGameplayTag SoundTag, FVector Location,
 	}
 }
 
+UAudioComponent* UTerSoundSubsystem::SpawnAtLocation(FGameplayTag SoundTag, FVector Location)
+{
+	UWorld* World = GetWorld();
+	if (!TerSoundSubsystemPrivate::CanPlayAudio(World) || Location.ContainsNaN()) return nullptr;
+	USoundBase* Sound = FindSound(SoundTag);
+	return Sound ? UGameplayStatics::SpawnSoundAtLocation(World, Sound, Location) : nullptr;
+}
+
 UAudioComponent* UTerSoundSubsystem::SpawnAttached(FGameplayTag SoundTag, USceneComponent* Component, FName SocketName)
 {
 	if (!TerSoundSubsystemPrivate::CanPlayAudio(GetWorld()) || !IsValid(Component) || Component->GetWorld() != GetWorld()) return nullptr;
