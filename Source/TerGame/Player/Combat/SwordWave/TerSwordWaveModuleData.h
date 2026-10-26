@@ -35,6 +35,7 @@ public:
 	TSoftClassPtr<ATerSwordWaveActor> ThrustLarge;
 
 	/** Returns only an already-loaded class. Empty or not-yet-loaded entries do not fire. */
-	TSubclassOf<ATerSwordWaveActor> GetProjectileClass(bool bThrust, ETerSwordWaveStrength Strength) const;
+	TSubclassOf<ATerSwordWaveActor> GetProjectileClass(FGameplayTag SwordWaveTag) const;
+	const TSoftClassPtr<ATerSwordWaveActor>* FindProjectileClass(FGameplayTag SwordWaveTag) const;
 	void GetPreloadAssets(TArray<FSoftObjectPath>& OutPaths) const;
 };

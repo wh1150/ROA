@@ -1,5 +1,46 @@
 # 검기 Blueprint 설정
 
+## Notify 검흔 선택과 검흔 BP
+
+검흔 생성 여부는 Notify의 **Leave Scars**로 선택한다. 켜면 검기 BP의 **Scar Class**에 지정한 검흔 BP 설정을 사용하고, 끄면 검흔 접촉 쿼리도 실행하지 않는다. 종류 태그와 독립적인 옵션이므로 새 Notify에서는 Large 베기를 고르더라도 직접 체크해야 한다. 기존 형식의 Notify는 로드 시 Large 베기만 체크된 상태로 이전한다. 애니메이션 편집기 미리보기는 검흔을 생성하지 않는다.
+
+검기 BP에는 검흔용 `Scar Class` 선택만 남긴다. 재질·폭·길이 배율·유지 시간·샘플/생성 간격은 `Sword Wave Scar (UTerSwordWaveScarDefinition)`를 부모로 만든 검흔 BP의 Class Defaults에서 수정한다. 이 BP는 설정만 제공하며 별도의 Actor를 생성하거나 Tick하지 않는다. 검흔 BP의 클래스/CDO 참조를 사용하므로 발사 시 동기 로딩을 추가하지 않는다. 검흔 BP의 재질이 비어 있으면 검흔을 생성하지 않는다.
+
+### 기존 Large 설정 이전
+
+1. 새 네이티브 코드 반영 후 에디터를 재시작한다. 이번 작업에서는 프로젝트 빌드·Blueprint 컴파일을 실행하지 않았다.
+2. Python에서 `Scripts/Editor/MigrateSwordWaveScarDefinitions.py`를 실행하면 기본 dry run이다. `migrate(apply=True)`를 호출하면 현재 검흔 재질이 지정된 검기 BP만 대상으로 원본 파일을 백업하고 검흔 BP를 생성·설정·연결한다. 기존 대상 검흔 BP가 있으면 덮어쓰지 않고 중단한다.
+3. 현재 dry run 대상은 `BP_SwordWave_Slash_Large` 하나이며, `Decals/BP_SwordWaveScar_Slash_Large` 생성 계획을 확인했다. 기존 재질 `MI_Decal_crack_long_02`, 폭 400cm, 길이 배율 15, 유지 5초, 접촉 샘플 간격 40cm, 생성 간격 400cm를 그대로 옮긴다. 나머지 5개 검기의 숨겨진 기존 수치는 수정하지 않는다. 다른 검기에서도 검흔이 필요하면 해당 검기 BP에 원하는 `Scar Class`를 연결하고 해당 Notify의 `Leave Scars`를 켠다.
+4. 연결 후 검흔 BP 수치와 Notify 체크를 확인한다. 검흔 클래스를 다시 비우면 기존 숨겨진 재질이 되살아나지 않도록 처리했다.
+
+이전 전 6개 검기 BP 기본값을 `Saved/Automation/SwordWaveScarNotify/before.json`에 기록했으며 현재 편집 맵에 배치된 검기 인스턴스는 없었다. 기존 저장값을 보존하기 위해 예전 검흔 필드는 숨긴 채 유지한다. 아직 `Scar Class`가 연결되지 않은 이전 BP는 기존 재질·수치를 읽어 동작하고, 이전 스크립트로 연결하면 그 BP의 숨겨진 재질을 비운다. 현재 실행 중인 에디터에는 새 네이티브 클래스가 없어 실제 검흔 BP 생성·연결은 실행하지 못했다. dry run·호출 경로·쿼리 비활성 가드 및 `git diff --check`만 확인했으며, C++ 반영 후 BP 이전과 실제 검흔 동작 확인이 필요하다.
+
+## 검기 종류 태그
+
+Notify의 `Thrust`와 `Strength` 대신 **Sword Wave Tag** 한 개로 종류를 선택한다. 태그 선택기는 `Ter.Combat.SwordWave` 하위로 제한한다.
+
+| 종류 | 소 | 중 | 대 |
+|---|---|---|---|
+| 베기 | `Ter.Combat.SwordWave.Slash.Small` | `Ter.Combat.SwordWave.Slash.Medium` | `Ter.Combat.SwordWave.Slash.Large` |
+| 찌르기 | `Ter.Combat.SwordWave.Thrust.Small` | `Ter.Combat.SwordWave.Thrust.Medium` | `Ter.Combat.SwordWave.Thrust.Large` |
+
+신규 Notify의 기본값은 베기·중이다. 6개 말단 태그만 BP에 매핑하며, `None`이나 상위 태그를 선택하면 발사·미리보기를 하지 않는다. 모듈 DA의 기존 BP 6칸과 비동기 프리로드는 유지하며 게임 발사와 에디터 미리보기가 같은 태그 매핑을 사용한다.
+
+기존 몽타주는 저장된 `bThrust`·`Strength`를 읽어 커스텀 버전 기반으로 로드 시 태그로 자동 이전한다. 이전용 필드는 원래 이름으로 남기되 편집 항목에서는 숨겼다. 이미 태그 형식으로 저장된 에셋은 다시 변환하지 않으므로 명시적으로 비운 태그도 유지한다. 새 C++ 반영·에디터 재시작 후 몽타주를 다시 열고 선택값을 확인한 뒤 저장한다. 이번 작업에서는 프로젝트 빌드·Blueprint 컴파일·몽타주 재저장을 실행하지 않았다. 이전 전 10개 몽타주 19개 Notify의 종류·각도·오프셋 조회는 `Saved/Automation/SwordWaveTags/before.json`에 보관했다. 이전 코드와 6개 매핑은 정적으로 확인했으며 실제 역직렬화·재저장·발사 검증은 남아 있다.
+
+## 몽타주에서 검기 미리보기
+
+`Ter Sword Wave` Notify는 애니메이션 에디터의 `EditorPreview` 월드에서 검기 BP를 직접 미리보기로 생성한다. 모듈 장착이나 GA가 필요하지 않으며 실제 게임의 모듈·슬롯 검사는 그대로 유지한다. 미리보기는 BP의 외형·크기·속도·거리를 사용해 이동하고 연기 잔류 후 제거되지만, 피해·벽 충돌 쿼리·표면 흉터는 실행하지 않는다.
+
+1. 새 네이티브 코드를 반영하고 에디터를 재시작한 뒤 몽타주를 연다. 이번 작업에서는 프로젝트 빌드·Live Coding·Blueprint 컴파일을 실행하지 않았다.
+2. 검기 Notify를 선택하고 고급 항목 **Should Fire in Editor**를 켠다. 새 Notify의 기본값은 켜짐이지만 기존 저장값이 꺼져 있으면 직접 켜야 한다. 몽타주 미리보기에서 Notify 재생도 허용해야 한다.
+3. **Sword Wave → Preview → Preview Module**은 기본 `DA_SwordWaveModule`을 사용한다. 다른 모듈 설정을 보고 싶으면 이 미리보기용 참조만 바꾼다. 선택한 종류·세기의 BP가 비어 있으면 표시하지 않는다.
+4. Notify 이전부터 재생하면서 `SpawnOffset`, `RotationOffset`, `SwordWaveTag`를 조절하고 다시 재생해 확인한다. 일시정지 중 이미 생성된 검기에 대한 실시간 갱신이나 타임라인 스크럽에 맞춘 역재생은 지원하지 않는다.
+
+기본 `Preview Origin Offset=(0,0,88)`, `Preview Facing Yaw Offset=90`은 현재 `BP_PlayerCharacter`와 `BP_PlayerCharacter_SchoolGirl`의 메시 상대 위치 `(0,0,-88)`·Yaw `-90`을 보정한다. 다른 리그의 미리보기는 이 에디터 전용 보정값을 맞춘다. 실제 공격에 적용할 위치·각도는 기존 `SpawnOffset`·`RotationOffset`에 입력한다. 미리보기 에셋 로드는 에디터 전용 동기 로딩이며, 게임 발사 경로의 비동기 프리로드는 변경하지 않았다.
+
+검증은 현재 BP 기본값·몽타주 Notify 옵션 조회, 엔진의 Persona 월드 Tick/수명 타이머 구현 확인, C++ 분기 및 `git diff --check`까지다. 변경된 네이티브 코드의 컴파일과 몽타주에서 실제 생성·이동·정리, 게임 회귀 확인은 수행하지 않았다.
+
 ## 버스트 강화 모듈 장착
 
 검기는 이제 **검기 모듈을 장착한 버스트의 Notify에서만** 발사한다. 평타, 모듈이 없는 버스트, 협공 등 다른 모듈을 장착한 버스트에서는 같은 Notify가 있어도 발사하지 않는다.
@@ -62,13 +103,13 @@
 
 ```text
 검기 모듈 버스트 몽타주 → Ter Sword Wave Notify → 장착 검기 GA
-                Thrust / Strength / RotationOffset / SpawnOffset
+                SwordWaveTag / RotationOffset / SpawnOffset
                   → GA가 모듈의 소프트 클래스 참조에서 BP 선택
                       → GA가 선택한 검기 BP 직접 생성
                       Damage / Speed / Distance / Size / WaveEffect
 ```
 
-검기는 베기·찌르기 각각 소·중·대로 나눈 **6개의 BP**로 관리한다. BP는 `ATerSwordWaveActor`를 상속하며 별도 Event Graph 로직 없이 Class Defaults에 설정을 보관한다. 검기 모듈 DA에 6개 BP를 연결하고, Notify는 찌르기 여부·세기·각도·오프셋만 전달한다. 캐릭터에 상시 검기 컴포넌트를 생성하지 않는다.
+검기는 베기·찌르기 각각 소·중·대로 나눈 **6개의 BP**로 관리한다. BP는 `ATerSwordWaveActor`를 상속하며 별도 Event Graph 로직 없이 Class Defaults에 설정을 보관한다. 검기 모듈 DA에 6개 BP를 연결하고, Notify는 검기 종류 태그·각도·오프셋만 전달한다. 캐릭터에 상시 검기 컴포넌트를 생성하지 않는다.
 
 ## 6개 BP 경로
 
@@ -159,20 +200,19 @@ Niagara의 재질 인스턴스 3개·부모 재질 3개·텍스처 9개는 `Swor
 ## 몽타주 Notify 설정
 
 1. 원하는 발사 시점에 **Add Notify → Ter Sword Wave**를 추가한다.
-2. `Thrust`를 체크하면 찌르기, 해제하면 베기다. `Strength`에서 `Small` / `Medium` / `Large`를 고른다.
+2. `Sword Wave Tag`에서 위 표의 베기·찌르기 × 소·중·대 태그 하나를 고른다.
 3. `RotationOffset`과 `SpawnOffset`으로 해당 공격의 기울기·생성 위치를 지정한다.
+4. 구조물에 검흔을 남길 공격이면 `Leave Scars`를 켠다. 사용할 검흔 BP는 선택된 검기 BP의 `Scar Class`에서 정한다.
 
 `Roll`은 진행 방향 X를 중심으로 베기 면을 기울인다. 0도는 수평, 90도는 수직이다. 일반적인 베기에서는 Pitch/Yaw를 0으로 두고 Roll만 조절한다. Pitch/Yaw는 메시의 전후·좌우 방향까지 회전시킨다.
 
 생성 위치는 캐릭터 중심 기준이다. 기본 `SpawnOffset`은 `(100, 0, 20)` cm이며 X 전방 / Y 오른쪽 / Z 위다. 발사 방향은 생성 순간 캐릭터의 보이는 수평 전방으로 확정하고 직진한다. 이후 캐릭터의 이동·회전이나 공격 취소를 따라가지 않는다.
 
-`ATerCharacter`가 네이티브 기본 서브오브젝트 `SwordWaveComponent`를 소유한다. 기존 플레이어 BP에도 상속되므로 수동으로 추가할 필요는 없다. 다른 Character를 사용한다면 `TerSwordWaveComponent`를 한 개 추가해야 한다. 컴포넌트가 없으면 Notify는 발사하지 않는다.
-
-Notify는 찌르기 여부·세기·회전·오프셋을 컴포넌트의 `FireSwordWave`에 전달한다. 컴포넌트가 해당 BP를 선택하고 소유 캐릭터의 전방과 생성 위치를 계산하여 Deferred Spawn / 초기화를 처리한다. 검기의 Owner와 Instigator는 계속 캐릭터다. 컴포넌트는 Tick을 사용하지 않는다. BP에서는 `GetSwordWaveComponent`와 `FireSwordWave`로 직접 발사할 수도 있다. 애니메이션 편집기에서는 발사하지 않으므로 발사는 PIE에서 확인한다.
+Notify는 검기 종류 태그·회전·오프셋을 장착 검기 GA 경로로 전달한다. GA가 모듈 DA의 태그에 대응하는 BP를 골라 Deferred Spawn / 초기화를 처리한다. 검기의 Owner와 Instigator는 캐릭터다. 애니메이션 편집기에서는 별도 미리보기 경로를 사용한다.
 
 ### 기존 몽타주 연결
 
-`DA_AnimationDefaultPreset`의 기본 1~4타와 버스트 4종 및 SwingSmash 후속타, 총 9개 몽타주의 18개 Notify를 이전했다. 현재 Sting은 찌르기·Medium, JumpSmash는 베기·Large, 나머지는 베기·Medium이다. 기존 시작 시각·트랙·각도·오프셋은 보존했다. 원하면 각 Notify의 Strength를 Small / Large로 바꾸면 된다.
+태그 변경 전 현재 Player/Montages 조회에서는 10개 몽타주의 검기 Notify 19개를 확인했다. Sting은 찌르기·Medium, Charged_Strong_Slash는 베기·Large, 나머지는 베기·Medium이었다. 종류의 로드 시 이전만 추가했으며 기존 시각·트랙·각도·오프셋은 편집하지 않았다. 새 종류 선택은 각 Notify의 `SwordWaveTag`를 수정한다.
 
 | 공격 | 타격 순서별 Roll (도) |
 |---|---|
