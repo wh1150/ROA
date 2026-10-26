@@ -185,6 +185,30 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 		}
 		if (const FHitResult* Hit = Event.ContextHandle.GetHitResult()) Spec.Data->GetContext().
 		                                                                     AddHitResult(*Hit, true);
+		if (Entry.Timing == ETerEquipmentEffectTiming::EventDuration)
+		{
+			FActiveGameplayEffectHandle RefreshHandle;
+			float StartTimeDiff = 0.0f;
+			if (const FTerEquipmentEventApplication* Existing = EventApplications.FindByPredicate(
+				[Index, Target](const FTerEquipmentEventApplication& Application)
+				{
+					return Application.EntryIndex == Index && Application.Target == Target;
+				}))
+			{
+				if (const FActiveGameplayEffect* Active = Target->GetActiveGameplayEffect(Existing->Handle))
+				{
+					RefreshHandle = Existing->Handle;
+					StartTimeDiff = World->GetTimeSeconds() - Active->StartWorldTime;
+				}
+			}
+			if (RefreshHandle.IsValid())
+			{
+				EventRuntime[Index].NextAllowedTime = World->GetTimeSeconds() + Entry.CooldownSeconds;
+				Target->ModifyActiveEffectStartTime(RefreshHandle, StartTimeDiff);
+				if (!bEventSubscriptionsActive || Generation != EventGeneration) return;
+				continue;
+			}
+		}
 		int32 BeforeStacks = 0;
 		if (Entry.Timing == ETerEquipmentEffectTiming::EventStack)
 		{
@@ -245,7 +269,7 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 					return Application.Target == Target && Application.Handle == Handle;
 				});
 			if (Existing && Contribution > 0) Existing->Stacks += Contribution;
-			else EventApplications.Add({Target, Handle, Contribution});
+			else EventApplications.Add({Target, Handle, Contribution, Index});
 		}
 	}
 }

@@ -14,6 +14,7 @@ struct FTerEquipmentEventApplication
 	FActiveGameplayEffectHandle Handle;
 	// -1 owns an independent duration handle; positive values own that many shared stacks.
 	int32 Stacks = -1;
+	int32 EntryIndex = INDEX_NONE;
 };
 
 struct FTerEquipmentEventRuntime

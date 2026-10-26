@@ -148,7 +148,7 @@ namespace TerEquipmentEffectSourcePrivate
 	}
 
 	void ValidateEntry(const FTerEquipmentEffectDefinition& Entry, const UTerEquipmentEffectRegistry* Registry,
-		TArray<FString>& Errors, bool bHasMagnitudeData)
+		TArray<FString>& Errors, TArray<FString>& Warnings, bool bHasMagnitudeData)
 	{
 		using namespace TerEquipmentValidation;
 		auto Check = [&](bool Invalid, const TCHAR* Field, const TCHAR* Description, const FString& Current = FString(), const FString& Required = FString())
@@ -170,8 +170,8 @@ namespace TerEquipmentEffectSourcePrivate
 		Check(!FMath::IsFinite(Entry.Duration), TEXT("Duration"), TEXT("유한한 값이 필요함"), LexToString(Entry.Duration), TEXT("finite"));
 		Check(Entry.Timing == ETerEquipmentEffectTiming::EventDuration && Entry.Duration <= 0.0f, TEXT("Duration"), TEXT("EventDuration은 양의 지속시간이 필요함"), LexToString(Entry.Duration), TEXT("> 0"));
 		Check(Entry.Timing == ETerEquipmentEffectTiming::EventStack && Entry.Duration < 0.0f, TEXT("Duration"), TEXT("EventStack은 음수 지속시간을 사용할 수 없음"), LexToString(Entry.Duration), TEXT(">= 0"));
-		Check((Entry.Timing == ETerEquipmentEffectTiming::Persistent || Entry.Timing == ETerEquipmentEffectTiming::TagConditional || Entry.Timing == ETerEquipmentEffectTiming::EventInstant) && Entry.Duration != 0.0f,
-			TEXT("Duration"), TEXT("이 Timing의 지속시간은 0이어야 함"), LexToString(Entry.Duration), TEXT("0"));
+		if ((Entry.Timing == ETerEquipmentEffectTiming::Persistent || Entry.Timing == ETerEquipmentEffectTiming::TagConditional || Entry.Timing == ETerEquipmentEffectTiming::EventInstant) && Entry.Duration != 0.0f)
+			Warnings.Add(Message(Entry.SourceLabel + TEXT(".Duration"), TEXT("이 Timing의 지속시간은 0이어야 함"), LexToString(Entry.Duration), TEXT("0")));
 		Check(!FMath::IsFinite(Entry.CooldownSeconds), TEXT("CooldownSeconds"), TEXT("유한한 값이 필요함"), LexToString(Entry.CooldownSeconds), TEXT("finite"));
 		Check(Entry.CooldownSeconds < 0.0f, TEXT("CooldownSeconds"), TEXT("음수 대기 시간은 사용할 수 없음"), LexToString(Entry.CooldownSeconds), TEXT(">= 0"));
 		Check(!bEvent && Entry.CooldownSeconds != 0.0f, TEXT("CooldownSeconds"), TEXT("지속 효과는 대기 시간을 사용할 수 없음"), LexToString(Entry.CooldownSeconds), TEXT("0"));
@@ -328,7 +328,9 @@ EDataValidationResult FTerEquipmentEffectSource::ValidateData(FDataValidationCon
 			Result = EDataValidationResult::Invalid;
 		}
 		TArray<FString> Errors;
-		TerEquipmentEffectSourcePrivate::ValidateEntry(Entry, EffectRegistry, Errors, bHasMagnitudeData);
+		TArray<FString> Warnings;
+		TerEquipmentEffectSourcePrivate::ValidateEntry(Entry, EffectRegistry, Errors, Warnings, bHasMagnitudeData);
+		for (const FString& Warning : Warnings) Context.AddWarning(FText::FromString(Warning));
 		Result = CombineDataValidationResults(Result, TerEquipmentValidation::Report(Context, Errors));
 		if (bHasMagnitudeData && EffectRegistry && !Entry.Description.IsEmpty())
 		{
