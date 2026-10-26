@@ -114,13 +114,13 @@ bool UTerItemFragment_Rechargeable::ResolveUse(const UTerItemInstance& Instance,
 		OutError = TEXT("Rechargeable item effect registry is missing.");
 		return false;
 	}
-	const FTerConsumableEffectRegistration* Registration = EffectRegistry->ResolveEffect(TerItemTags::Effect_Heal, OutError);
+	const FTerConsumableEffectRegistration* Registration = EffectRegistry->ResolveEffect(TerItemTags::Effect_Consumable_Heal, OutError);
 	if (!Registration)
 	{
 		return false;
 	}
 	FTerResolvedConsumableEffect& Effect = OutEffects.AddDefaulted_GetRef();
-	Effect.EffectTag = TerItemTags::Effect_Heal;
+	Effect.EffectTag = TerItemTags::Effect_Consumable_Heal;
 	Effect.EffectClass = Registration->EffectClass;
 	Effect.SetByCallerTag = Registration->SetByCallerTag;
 	Effect.Magnitude = Stage.HealAmount;
@@ -256,7 +256,7 @@ EDataValidationResult UTerItemFragment_Rechargeable::ValidateFragment(const UTer
 		Context.AddError(FText::FromString(Error));
 		Result = EDataValidationResult::Invalid;
 	}
-	const FTerConsumableEffectRegistration* Registration = EffectRegistry ? EffectRegistry->ResolveEffect(TerItemTags::Effect_Heal, Error) : nullptr;
+	const FTerConsumableEffectRegistration* Registration = EffectRegistry ? EffectRegistry->ResolveEffect(TerItemTags::Effect_Consumable_Heal, Error) : nullptr;
 	if (!Registration)
 	{
 		Context.AddError(FText::FromString(EffectRegistry ? Error : TEXT("Rechargeable Fragment requires a healing effect registry.")));
@@ -301,7 +301,7 @@ void UTerItemFragment_Rechargeable::GetInfoRows(const UTerItemInstance& Instance
 	Charges.Label = NSLOCTEXT("TerItemInfo", "Charges", "Charges");
 	Charges.Value = FText::Format(NSLOCTEXT("TerItemInfo", "ChargeFraction", "{0}/{1}"), FText::AsNumber(State->CurrentCharges), FText::AsNumber(Stage.MaxCharges));
 	FTerItemInfoRow& Heal = OutRows.AddDefaulted_GetRef();
-	Heal.KeyTag = TerItemTags::Effect_Heal;
-	Heal.Label = EffectRegistry ? EffectRegistry->GetEffectDisplayName(TerItemTags::Effect_Heal) : FText::FromString(TerItemTags::Effect_Heal.GetTag().ToString());
+	Heal.KeyTag = TerItemTags::Effect_Consumable_Heal;
+	Heal.Label = EffectRegistry ? EffectRegistry->GetEffectDisplayName(TerItemTags::Effect_Consumable_Heal) : FText::FromString(TerItemTags::Effect_Consumable_Heal.GetTag().ToString());
 	Heal.Value = FText::AsNumber(Stage.HealAmount);
 }
