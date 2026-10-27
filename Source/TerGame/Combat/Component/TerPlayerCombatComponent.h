@@ -6,6 +6,9 @@
 #include "Animation/AnimEnums.h"
 #include "TerPlayerCombatComponent.generated.h"
 
+enum class ETerHUDNoiseEvent : uint8;
+class ATerJustDodgeDetector;
+
 /** Player guard entry, dodge invulnerability, defensive slow motion, and regenerative armor recovery. */
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
 class TERGAME_API UTerPlayerCombatComponent : public UTerCombatComponent
@@ -24,6 +27,7 @@ public:
 	void BeginDodgeInvulnerability(float DashDuration, float StartRatio, float EndRatio);
 	void EndDodgeInvulnerability();
 	bool IsDodgeInvulnerable() const;
+	bool TryConfirmJustDodge(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& CombatHitData);
 	bool IsHeavyReacting() const;
 
 	/** Clears only regenerative armor recovery state; death and other combat states are unchanged. */
@@ -77,7 +81,7 @@ protected:
 
 	/** Real-time reward after the initial dodge slow motion: the world stays slow while the player returns to normal speed. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Dodge Slow Motion", meta=(ClampMin="0.0", Units="s"))
-	float DodgeSlowMotionRewardDuration = 2.5f;
+	float DodgeSlowMotionRewardDuration = 3.5f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.0"))
 	float ArmorRecoveryDelay = 3.0f;
@@ -95,6 +99,7 @@ protected:
 	float BrokenArmorRecoveryRatio = 0.5f;
 
 private:
+	void BroadcastHUDNoise(ETerHUDNoiseEvent Event);
 #if !UE_BUILD_SHIPPING
 	int32 CheatMode = 0;
 	bool bInfiniteShield = false;
@@ -105,6 +110,8 @@ private:
 
 	void PlayDefenseCameraEffect(FGameplayTag EffectTag, float PostProcessDuration = 0.0f);
 	void OpenDodgeInvulnerabilityWindow();
+	void DisableJustDodgeDetector();
+	void DestroyJustDodgeDetector();
 	void CancelDodgeSlowMotion();
 	void ScheduleArmorRecovery();
 	void BeginArmorRecovery();
@@ -114,6 +121,7 @@ private:
 
 	bool bRegenerativeArmorBroken = false;
 	bool bDodgeSucceeded = false;
+	TWeakObjectPtr<ATerJustDodgeDetector> JustDodgeDetector;
 	TEnumAsByte<ERootMotionMode::Type> PreviousChargePushRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
 	TWeakObjectPtr<UAnimInstance> ChargePushAnimInstance;
 	FGameplayTag LastHitSoundTag;

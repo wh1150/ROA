@@ -5,6 +5,7 @@
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
+#include "Combat/TerJustDodgeDetector.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
@@ -229,7 +230,20 @@ void UAIAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source)
 				if (IsValid(Actor) && Actor != GetOwner()
 					&& (!LastHit || (RehitInterval > 0.0f && Now - *LastHit >= RehitInterval)))
 				{
-					HitActors.Add(Actor, Now);
+					if (Actor->IsA<ATerJustDodgeDetector>())
+					{
+						// The detector is reused across dodges. Only deduplicate this update,
+						// so a later dodge can detect the same continuing attack window.
+						if (NewHits.ContainsByPredicate([Actor](const FHitResult& NewHit)
+							{ return NewHit.GetActor() == Actor; }))
+						{
+							continue;
+						}
+					}
+					else
+					{
+						HitActors.Add(Actor, Now);
+					}
 					NewHits.Add(Hit);
 				}
 			}

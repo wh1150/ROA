@@ -15,11 +15,21 @@
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Combat/TerEnemyCombatComponent.h"
 #include "Ability/TerGA_EnemyCharge.h"
+#include "Navigation/CrowdFollowingComponent.h"
 
-ATerWalkerAIController::ATerWalkerAIController()
+ATerWalkerAIController::ATerWalkerAIController(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UCrowdFollowingComponent>(TEXT("PathFollowingComponent")))
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
+	
+	UCrowdFollowingComponent* CrowdFollowing = CastChecked<UCrowdFollowingComponent>(GetPathFollowingComponent());
+	CrowdFollowing->SetCrowdObstacleAvoidance(true, false);
+	CrowdFollowing->SetCrowdSeparation(true, false);
+	CrowdFollowing->SetCrowdSeparationWeight(2.f, false);
+	CrowdFollowing->SetCrowdCollisionQueryRange(600.f, false);
+	CrowdFollowing->SetCrowdAvoidanceQuality(ECrowdAvoidanceQuality::Medium, false);
+	CrowdFollowing->SetCrowdRotateToVelocity(false);
 	
 	AIPerception = CreateDefaultSubobject<UAIPerceptionComponent>(TEXT("AIPerception"));
 	SetPerceptionComponent(*AIPerception);
@@ -489,8 +499,11 @@ void ATerWalkerAIController::HandlePlayerDeathChanged(const FGameplayTag Tag, in
 // Approach/Chase 타이머, 모든 이동 RequestID 및 이동 정리.
 void ATerWalkerAIController::CancelCombatMovement()
 {
-	GetWorld()->GetTimerManager().ClearTimer(CheckApproachDistanceTimerHandle);
-	GetWorld()->GetTimerManager().ClearTimer(CheckNeedChaseTimerHandle);
+	if (const UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(CheckApproachDistanceTimerHandle);
+		World->GetTimerManager().ClearTimer(CheckNeedChaseTimerHandle);
+	}
 
 	ApproachRequestID = FAIRequestID::InvalidRequest;
 	BackStepRequestID = FAIRequestID::InvalidRequest;
@@ -541,8 +554,11 @@ bool ATerWalkerAIController::ReturnHome()
 	ClearPlayerDeathSubscription();
 	TargetPlayer = nullptr;
 	ControlledEnemy->TargetPlayer = nullptr;
-	ControlledEnemy->GetCharacterMovement()->bUseControllerDesiredRotation = false;
-	ControlledEnemy->GetCharacterMovement()->bOrientRotationToMovement = true;
+	
+	UCharacterMovementComponent* CM = ControlledEnemy->GetCharacterMovement();
+	CM->bUseControllerDesiredRotation = false;
+	CM->bOrientRotationToMovement = true;
+	CM->MaxWalkSpeed = ControlledEnemy->DefaultWalkSpeed;
 	GetWorld()->GetTimerManager().ClearTimer(CheckPlayerInZOffsetTimerHandle);
 	
 	if (UTerWalkerSquadSubsystem* SquadSubsystem = GetWorld()->GetSubsystem<UTerWalkerSquadSubsystem>())

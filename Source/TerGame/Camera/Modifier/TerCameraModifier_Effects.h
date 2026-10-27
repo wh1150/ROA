@@ -19,6 +19,7 @@ public:
 
 	void SetEffectSet(const UTerCameraEffectSet* InEffectSet);
 	bool PlayEffect(FGameplayTag EffectTag, AActor* Instigator, float PostProcessDuration = 0.0f);
+	void StopJustDodgeEffect();
 	void ClearEffects();
 	void SetCinematicBlocked(bool bBlocked);
 	void PlayDistortion(UMaterialInterface* Material, float Duration, float Strength,
