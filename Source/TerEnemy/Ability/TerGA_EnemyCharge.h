@@ -20,6 +20,7 @@ public:
 	UTerGA_EnemyCharge();
 	void SetAttackDamage(float InDamage, float InPoiseDamage);
 	void StartChargeLoop();
+	void AbortChargeGA();
 	
 protected:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
@@ -40,6 +41,7 @@ private:
 	void HandlePlayerCombatResolved(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& HitData, const FTerDamageResolution& Resolution);
 	void ApplyRepeatChargeDamage();
 	void HandleChargeMoveFinished(const FPathFollowingResult& Result);
+	void CheckRotationInLoop();
 	
 	TWeakObjectPtr<ATerWalkerCharacter> ActiveEnemy;
 	TWeakObjectPtr<ATerCharacter> RepeatTarget;
@@ -48,6 +50,7 @@ private:
 	TEnumAsByte<ERootMotionMode::Type> PreviousChargeRootMotionMode = ERootMotionMode::RootMotionFromMontagesOnly;
 	FDelegateHandle CombatResolvedHandle;
 	FTimerHandle RepeatDamageTimerHandle;
+	FTimerHandle CheckRotationTimerHandle;
 	FHitResult InitialChargeHit;
 	FGameplayTag RepeatReactionStage;
 	
@@ -60,7 +63,11 @@ private:
 	float PoiseDamage = 0.f;
 	float ChargeSpeed = 900.f;
 	float ChargeAcceptanceRadius = 10.f;
+	float MaxFinishTravelDistance = 300.f;
 	float FinishDistanceOffset = 200.f;
+	float PrevYawInLoop = 0.f;
+	float AccumulatedYawInLoop = 0.f;
+	float MaxYawRotationAngleInLoop = 100.f;
 	
 	int32 RemainingRepeatHits = 0;
 };

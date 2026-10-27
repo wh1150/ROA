@@ -10,6 +10,7 @@
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/Data/TerCharacterMovementProfile.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
 
@@ -221,6 +222,28 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	const UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement();
 	UAbilitySystemComponent* AbilitySystem = Character->GetAbilitySystemComponent();
 	FString Text;
+	if (DebugMode == ETerPlayerDebugMode::JumpAttack && Movement)
+	{
+		const UTerCharacterMovementProfile* Data = Movement->GetLocomotionData();
+		float Height;
+		const bool bHasGround = Movement->GetJumpAttackHeight(Height);
+		Text = TEXT("Jump Attack Debug\n");
+		Text += bHasGround ? FString::Printf(TEXT("Current height: %.1f cm\n"), Height)
+			: TEXT("Current height: no ground in trace range\n");
+		Text += FString::Printf(TEXT("End start height: %.1f cm\n"), Data->JumpAttackEndStartHeight);
+		Text += FString::Printf(TEXT("Landing slide: %.1f cm  Duration: %.2fs (0 = auto)\n"),
+			Data->JumpAttackLandingSlideDistance, Data->JumpAttackLandingSlideDuration);
+		Text += FString::Printf(TEXT("Minimum attack height: %.1f cm\nHeight range: %.1f - %.1f cm -> Distance: %.1f - %.1f cm\n"),
+			Data->JumpAttackMinHeight, Data->JumpAttackForwardHeightRange.X, Data->JumpAttackForwardHeightRange.Y,
+			Data->JumpAttackForwardDistanceRange.X, Data->JumpAttackForwardDistanceRange.Y);
+		Text += FString::Printf(TEXT("State: %s\nStart height: %.1f cm\nForward: %.1f / %.1f cm\nPlanned speed: %.1f cm/s\nForward blocked: %s\n"),
+			Movement->IsJumpAttacking() ? (Movement->IsJumpAttackDescending() ? TEXT("Descent") : TEXT("Rise"))
+				: (Movement->IsJumpAttackLandingSliding() ? TEXT("Landing slide") : TEXT("Idle")),
+			Movement->GetJumpAttackStartHeight(), Movement->GetJumpAttackTravelledDistance(), Movement->GetJumpAttackTargetDistance(),
+			Movement->GetJumpAttackForwardSpeed(), Movement->IsJumpAttackForwardBlocked() ? TEXT("Yes") : TEXT("No"));
+		DrawDebugString(GetWorld(), TextOffset, Text, Character, FColor::White, 0.0f, true);
+		return;
+	}
 	if (DebugMode == ETerPlayerDebugMode::Hit)
 	{
 		const APlayerController* DebugController = Cast<APlayerController>(Character->GetController());

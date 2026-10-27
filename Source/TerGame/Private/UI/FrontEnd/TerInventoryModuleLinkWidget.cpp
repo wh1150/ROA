@@ -61,11 +61,18 @@ void UTerInventoryModuleLinkWidget::SetSelected(bool bInSelected)
         return;
     }
     bSelected = bInSelected;
+    // 도킹된 링크는 표시를 유지하되 전신샷용 포커스 탐색에서는 제외한다.
+    PhaseButton->SetVisibility(bSelected ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Visible);
     OnSelectionChanged(bSelected);
     if (const TSharedPtr<SWidget> Cached = GetCachedWidget())
     {
         Cached->Invalidate(EInvalidateWidgetReason::Paint);
     }
+}
+
+UWidget* UTerInventoryModuleLinkWidget::GetNavigationFocusTarget() const
+{
+    return PhaseButton;
 }
 
 void UTerInventoryModuleLinkWidget::ReplayReveal(bool bBlinkOnly)

@@ -20,7 +20,7 @@ public:
 	void Uninitialize();
 
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
-	AActor* FindEquipmentActor(UPARAM(meta=(Categories="Ter.Equipment.Actor")) FGameplayTag ActorTag) const;
+	AActor* FindEquipmentActor(UPARAM(meta=(Categories="Ter.Item.Equipment.Actor")) FGameplayTag ActorTag) const;
 
 protected:
 	virtual void BeginPlay() override;

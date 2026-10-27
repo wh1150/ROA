@@ -1003,6 +1003,17 @@ void UTerWeaponPresentationComponent::UpdateTransitionEffectTick()
 	SetComponentTickEnabled(bEffectsActive);
 }
 
+bool UTerWeaponPresentationComponent::GetActionAttachmentTransform(const USceneComponent* Attachment, FTransform& OutTransform) const
+{
+	const FTerPresentedMeshEntry* Entry = PresentedMeshes.Find(ActionEquipmentSlot);
+	if (!Entry || Entry->PresentationState != ETerWeaponPresentationState::Action || Entry->TransitionComponent.Get() != Attachment)
+	{
+		return false;
+	}
+	OutTransform = Entry->ActiveActionRelativeTransform;
+	return true;
+}
+
 void UTerWeaponPresentationComponent::SyncAttackTraceWeaponMesh() const
 {
 	AActor* Owner = GetOwner();

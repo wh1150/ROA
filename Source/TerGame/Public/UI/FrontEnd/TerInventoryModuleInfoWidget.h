@@ -16,6 +16,9 @@ public:
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Info")
     void SetModuleInfo(const FText& Name, const FText& Description, const FText& Stats);
 
+    // --- 장착/세트 상태 원문을 준비한다. 본문과 함께 갱신한 뒤 호출자가 복호화를 재생한다.
+    bool SetModuleStatus(const FText& EquipmentStatus, const FText& SetBonusStatus);
+
     // --- 현재 정보로 생성·복호화·완료 점멸을 다시 실행한다.
     UFUNCTION(BlueprintCallable, Category="Inventory|Module Info")
     void ReplayReveal();
@@ -60,6 +63,10 @@ public:
     float CompleteBlinkDuration = 0.2f;
 
 protected:
+    // --- 설명 유무가 바뀔 때 BP가 빈 설명 행의 Visibility를 결정한다.
+    UFUNCTION(BlueprintImplementableEvent, Category="Inventory|Module Info")
+    void OnDescriptionPresenceChanged(bool bHasDescription);
+
     virtual void NativeOnInitialized() override;
     virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
 
@@ -72,7 +79,16 @@ protected:
     UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UTextBlock> ModuleStatsText;
 
+    UPROPERTY(BlueprintReadOnly, Category="Inventory|Module Info", meta=(BindWidgetOptional))
+    TObjectPtr<UTextBlock> MarkerNameText_3;
+
+    UPROPERTY(BlueprintReadOnly, Category="Inventory|Module Info", meta=(BindWidgetOptional))
+    TObjectPtr<UTextBlock> MarkerNameText_4;
+
 private:
+    FText EquipmentStatusText;
+    FText SetBonusStatusText;
+
     // --- 고정된 Designer 계층은 한 번만 읽고, 재생 중인 원문·색상은 시작 전에 복원한다.
     void CacheRevealWidgets();
     void RestoreRevealContent();

@@ -98,7 +98,7 @@ private:
 	TWeakObjectPtr<UTerDamageReceiverComponent> Receiver;
 	FDelegateHandle ArmorChangedHandle;
 	FDelegateHandle CombatResolvedHandle;
-	bool bAwaitingFullRestore = false;
+	bool bAwaitingRestore = false;
 	UPROPERTY(Transient)
 	TArray<FTerActiveShieldVisual> ActiveVisuals;
 	// Retain up to six inactive component/MID pairs across hit, break and restore.

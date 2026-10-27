@@ -2,6 +2,10 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "Animation/ActiveMontageInstanceScope.h"
+#include "Animation/AnimNotifyEndDataContext.h"
+#include "Animation/AnimNotifies/AnimNotify.h"
+#include "Animation/AnimSequenceBase.h"
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -56,6 +60,9 @@ void UTerAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCo
 	FTerAttackTraceRequest Request;
 	Request.TraceData = TraceData;
 	Request.Source = this;
+	Request.AnimationMesh = MeshComp;
+	Request.Animation = Animation;
+	Request.EventReference = EventReference;
 	Request.BaseOffset = BaseOffset;
 	Request.TipOffset = TipOffset;
 	Request.DamageMultiplier = DamageMultiplier;
@@ -113,7 +120,7 @@ void UTerAnimNotifyState_AttackTrace::NotifyTick(USkeletalMeshComponent* MeshCom
 {
 	if (UTerAttackTraceComponent* Component = FindTraceComponent(MeshComp))
 	{
-		Component->UpdateTrace(this);
+		Component->UpdateTrace(this, EventReference);
 	}
 }
 
@@ -122,6 +129,29 @@ void UTerAnimNotifyState_AttackTrace::NotifyEnd(USkeletalMeshComponent* MeshComp
 {
 	if (UTerAttackTraceComponent* Component = FindTraceComponent(MeshComp))
 	{
-		Component->EndTrace(this);
+		Component->EndTrace(this, &EventReference);
 	}
+}
+
+void UTerAnimNotifyState_AttackTrace::BranchingPointNotifyBegin(FBranchingPointNotifyPayload& Payload)
+{
+	FAnimNotifyEventReference Reference(Payload.NotifyEvent, Payload.SequenceAsset);
+	Reference.AddContextData<UE::Anim::FAnimNotifyMontageInstanceContext>(Payload.MontageInstanceID);
+	NotifyBegin(Payload.SkelMeshComponent, Payload.SequenceAsset,
+		Payload.NotifyEvent ? Payload.NotifyEvent->GetDuration() : 0.0f, Reference);
+}
+
+void UTerAnimNotifyState_AttackTrace::BranchingPointNotifyTick(FBranchingPointNotifyPayload& Payload, float FrameDeltaTime)
+{
+	FAnimNotifyEventReference Reference(Payload.NotifyEvent, Payload.SequenceAsset);
+	Reference.AddContextData<UE::Anim::FAnimNotifyMontageInstanceContext>(Payload.MontageInstanceID);
+	NotifyTick(Payload.SkelMeshComponent, Payload.SequenceAsset, FrameDeltaTime, Reference);
+}
+
+void UTerAnimNotifyState_AttackTrace::BranchingPointNotifyEnd(FBranchingPointNotifyPayload& Payload)
+{
+	FAnimNotifyEventReference Reference(Payload.NotifyEvent, Payload.SequenceAsset);
+	Reference.AddContextData<UE::Anim::FAnimNotifyMontageInstanceContext>(Payload.MontageInstanceID);
+	Reference.AddContextData<UE::Anim::FAnimNotifyEndDataContext>(Payload.bReachedEnd);
+	NotifyEnd(Payload.SkelMeshComponent, Payload.SequenceAsset, Reference);
 }

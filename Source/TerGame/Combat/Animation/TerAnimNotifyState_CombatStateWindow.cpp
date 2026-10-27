@@ -61,12 +61,6 @@ void UTerAnimNotifyState_CombatStateWindow::NotifyEnd(
 	}
 }
 
-FGameplayTag UTerAnimNotifyState_PerfectGuardWindow::GetStateTag() const
-{
-	// Keep existing montage references loadable; input now owns the Perfect Guard window.
-	return FGameplayTag();
-}
-
 FGameplayTag UTerAnimNotifyState_GuardRecovery::GetStateTag() const
 {
 	return TerCombatGameplayTags::State_GuardRecovery;

@@ -22,8 +22,8 @@ namespace TerEquipmentSlotTags
 
 namespace TerEquipmentActorTags
 {
-	UE_DEFINE_GAMEPLAY_TAG(Root, "Ter.Equipment.Actor");
-	UE_DEFINE_GAMEPLAY_TAG(CooperativeAttack, "Ter.Equipment.Actor.CooperativeAttack");
+	UE_DEFINE_GAMEPLAY_TAG(Root, "Ter.Item.Equipment.Actor");
+	UE_DEFINE_GAMEPLAY_TAG(CooperativeAttack, "Ter.Item.Equipment.Actor.CooperativeAttack");
 }
 
 namespace TerEquipmentSlots

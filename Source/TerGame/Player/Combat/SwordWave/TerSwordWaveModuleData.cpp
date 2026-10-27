@@ -11,19 +11,22 @@ UTerSwordWaveModuleData::UTerSwordWaveModuleData()
 }
 
 TSubclassOf<ATerSwordWaveActor> UTerSwordWaveModuleData::GetProjectileClass(
-	const bool bThrust, const ETerSwordWaveStrength Strength) const
+	const FGameplayTag SwordWaveTag) const
 {
-	switch (Strength)
-	{
-	case ETerSwordWaveStrength::Small:
-		return (bThrust ? ThrustSmall : SlashSmall).Get();
-	case ETerSwordWaveStrength::Medium:
-		return (bThrust ? ThrustMedium : SlashMedium).Get();
-	case ETerSwordWaveStrength::Large:
-		return (bThrust ? ThrustLarge : SlashLarge).Get();
-	default:
-		return nullptr;
-	}
+	const auto* Class = FindProjectileClass(SwordWaveTag);
+	return Class ? Class->Get() : nullptr;
+}
+
+const TSoftClassPtr<ATerSwordWaveActor>* UTerSwordWaveModuleData::FindProjectileClass(
+	const FGameplayTag SwordWaveTag) const
+{
+	if (SwordWaveTag == TerSwordWaveTags::Slash_Small) return &SlashSmall;
+	if (SwordWaveTag == TerSwordWaveTags::Slash_Medium) return &SlashMedium;
+	if (SwordWaveTag == TerSwordWaveTags::Slash_Large) return &SlashLarge;
+	if (SwordWaveTag == TerSwordWaveTags::Thrust_Small) return &ThrustSmall;
+	if (SwordWaveTag == TerSwordWaveTags::Thrust_Medium) return &ThrustMedium;
+	if (SwordWaveTag == TerSwordWaveTags::Thrust_Large) return &ThrustLarge;
+	return nullptr;
 }
 
 void UTerSwordWaveModuleData::GetPreloadAssets(TArray<FSoftObjectPath>& OutPaths) const

@@ -1,4 +1,5 @@
 #include "TerSwordWaveActor.h"
+#include "TerSwordWaveScarDefinition.h"
 
 #include "AbilitySystemGlobals.h"
 #include "CollisionQueryParams.h"
@@ -16,8 +17,14 @@
 #include "Math/RotationMatrix.h"
 #include "Physics/TerPhysics.h"
 #include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
+
+#if WITH_EDITOR
+#include "UObject/UnrealType.h"
+#endif
 
 namespace
 {
@@ -48,17 +55,45 @@ ATerSwordWaveActor::ATerSwordWaveActor()
 	WaveEffect = DefaultEffect.Object;
 }
 
-void ATerSwordWaveActor::Initialize(const FVector& Direction)
+void ATerSwordWaveActor::Initialize(const FVector& Direction, bool bInLeaveScars)
 {
+	bLeaveScars = bInLeaveScars;
+	if (ScarClass)
+	{
+		const auto* Settings = ScarClass->GetDefaultObject<UTerSwordWaveScarDefinition>();
+		ScarMaterial = Settings->ScarMaterial;
+		ScarEffect = Settings->ScarEffect;
+		ScarWidth = Settings->ScarWidth;
+		ScarLengthScale = Settings->ScarLengthScale;
+		ScarFadeDelay = Settings->ScarFadeDelay;
+		ScarSampleDistance = Settings->ScarSampleDistance;
+		ScarSpawnDistance = Settings->ScarSpawnDistance;
+	}
 	TravelDirection = Direction.GetSafeNormal();
 	HalfSize = Size.ComponentMax(FVector(1.0)) * 0.5;
 	StopDistance = FMath::Max(0.0f, Distance);
 }
 
+#if WITH_EDITOR
+void ATerSwordWaveActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	if (PropertyChangedEvent.MemberProperty &&
+		PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(ATerSwordWaveActor, ScarClass))
+	{
+		// Once an author chooses a definition, clearing it must not resurrect hidden legacy scars.
+		ScarMaterial = nullptr;
+	}
+}
+#endif
+
 void ATerSwordWaveActor::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
 	Niagara->SetAsset(WaveEffect);
+	// The trailing material scrolls backwards at the projectile's travel speed (cm/s).
+	Niagara->SetCustomPrimitiveDataFloat(0, Speed);
+	Niagara->SetCustomPrimitiveDataFloat(3, Travelled);
 	// The slash system's main render geometry spans 550 cm along local X/Y.
 	Niagara->SetRelativeScale3D(Size.ComponentMax(FVector(1.0)) / 550.0);
 	Mesh->SetVisibility(!WaveEffect);
@@ -72,6 +107,17 @@ void ATerSwordWaveActor::OnConstruction(const FTransform& Transform)
 		Mesh->SetRelativeScale3D(MeshScale);
 		Mesh->SetRelativeLocation(-Bounds.Origin * MeshScale);
 	}
+#if WITH_EDITOR
+	if (GetWorld() && GetWorld()->WorldType == EWorldType::EditorPreview)
+	{
+		// Persona preview worlds do not dispatch BeginPlay.
+		bAllowTickBeforeBeginPlay = true;
+		if (WaveEffect)
+		{
+			Niagara->Activate(true);
+		}
+	}
+#endif
 }
 
 void ATerSwordWaveActor::BeginPlay()
@@ -113,6 +159,20 @@ void ATerSwordWaveActor::MoveAndHit(float Step)
 {
 	const FVector Start = GetActorLocation();
 	Step = FMath::Min(Step, FMath::Max(0.0f, StopDistance - Travelled));
+#if WITH_EDITOR
+	if (GetWorld()->WorldType == EWorldType::EditorPreview)
+	{
+		// Show the actual projectile defaults without any gameplay collision or damage.
+		SetActorLocation(Start + TravelDirection * Step);
+		Travelled += Step;
+		Niagara->SetCustomPrimitiveDataFloat(3, Travelled);
+		if (Speed <= 0.0f || Travelled >= StopDistance - UE_KINDA_SMALL_NUMBER)
+		{
+			FinishTravel();
+		}
+		return;
+	}
+#endif
 	const FQuat Rotation = GetActorQuat();
 	const FCollisionShape Shape = FCollisionShape::MakeBox(HalfSize);
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(TerSwordWave), false, GetOwner());
@@ -179,7 +239,30 @@ void ATerSwordWaveActor::MoveAndHit(float Step)
 	LeaveScars(Start, Step, Query);
 	SetActorLocation(End);
 	Travelled += Step;
+	// Use actual movement so pauses, hitches and the final shortened step stay in sync.
+	Niagara->SetCustomPrimitiveDataFloat(3, Travelled);
 	if (Travelled >= StopDistance - UE_KINDA_SMALL_NUMBER)
+	{
+		FinishTravel();
+	}
+}
+
+void ATerSwordWaveActor::FinishTravel()
+{
+	if (WaveEffect && GetNetMode() != NM_DedicatedServer)
+	{
+		constexpr float SmokeLingerTime = 0.4f;
+		Niagara->SetCustomPrimitiveDataFloat(1, FMath::Max(GetGameTimeSinceCreation(), UE_KINDA_SMALL_NUMBER));
+		Niagara->SetCustomPrimitiveDataFloat(2, SmokeLingerTime);
+		// Finish surface contact now; the remaining lifetime is visual only.
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(ScarContacts); ++Index)
+		{
+			UpdateScarProgress(Index, nullptr);
+		}
+		SetActorTickEnabled(false);
+		SetLifeSpan(SmokeLingerTime);
+	}
+	else
 	{
 		Destroy();
 	}
@@ -187,7 +270,7 @@ void ATerSwordWaveActor::MoveAndHit(float Step)
 
 void ATerSwordWaveActor::LeaveScars(const FVector& Start, float Step, const FCollisionQueryParams& Query)
 {
-	if (!ScarMaterial || GetNetMode() == NM_DedicatedServer)
+	if (!bLeaveScars || !ScarMaterial || GetNetMode() == NM_DedicatedServer)
 	{
 		return;
 	}
@@ -234,6 +317,10 @@ void ATerSwordWaveActor::UpdateScarProgress(int32 ContactIndex, const FVector* C
 			{
 				Scar.Progress = FMath::Clamp(static_cast<float>(FVector::DotProduct(*ContactPoint - Scar.Start, Scar.Direction) / Scar.Length),
 					Scar.Progress, 1.0f);
+				if (UNiagaraComponent* Effects = Scar.Effects.Get())
+				{
+					Effects->SetWorldLocation(Scar.Start + Scar.Direction * (Scar.Length * Scar.Progress));
+				}
 				if (Scar.Progress < 1.0f)
 				{
 					continue;
@@ -246,9 +333,15 @@ void ATerSwordWaveActor::UpdateScarProgress(int32 ContactIndex, const FVector* C
 				if (Scar.Progress <= UE_KINDA_SMALL_NUMBER)
 				{
 					Decal->DestroyComponent();
+					if (UNiagaraComponent* Effects = Scar.Effects.Get()) Effects->DestroyComponent();
 				}
 				// Keep the original lifespan so a soft erase can finish even after partial contact.
 			}
+		}
+		if (UNiagaraComponent* Effects = Scar.Effects.Get())
+		{
+			// Stop spawning once the brush completes or loses contact; existing particles finish naturally.
+			Effects->Deactivate();
 		}
 		DrawingScars.RemoveAtSwap(Index, 1, EAllowShrinking::No);
 	}
@@ -300,7 +393,8 @@ void ATerSwordWaveActor::SampleScarContacts(const FVector& Center, float SampleT
 			const FVector Delta = bConnected ? FVector::VectorPlaneProject(Contact.ImpactPoint - Previous.ImpactPoint, Normal) : FVector::ZeroVector;
 			ScarDistanceSinceSpawn[Index] = bConnected ? ScarDistanceSinceSpawn[Index] + Delta.Size() : 0.0f;
 			const float SpawnSpacing = FMath::Max(ScarSpawnDistance, 10.0f);
-			const bool bSpawn = !bConnected || ScarDistanceSinceSpawn[Index] + UE_KINDA_SMALL_NUMBER >= SpawnSpacing;
+			const bool bSpawn = (!bConnected || ScarDistanceSinceSpawn[Index] + UE_KINDA_SMALL_NUMBER >= SpawnSpacing) &&
+				(ScarMaxCount <= 0 || ScarSpawnCount[Index] < ScarMaxCount);
 			if (bSpawn && !Tangent.IsNearlyZero() && !(bHeadOn && bConnected))
 			{
 				const float Length = bHeadOn ? SurfaceSpan.Size() * 2.0f :
@@ -335,15 +429,36 @@ void ATerSwordWaveActor::SampleScarContacts(const FVector& Center, float SampleT
 						NAME_None, Position, Rotation, EAttachLocation::KeepWorldPosition, Lifetime);
 					if (Decal)
 					{
+						++ScarSpawnCount[Index];
 						ScarDistanceSinceSpawn[Index] = bConnected ? FMath::Max(0.0f, ScarDistanceSinceSpawn[Index] - SpawnSpacing) : 0.0f;
 						// The contacted structure owns the decal; never destroy that owner on fade.
 						Decal->bDestroyOwnerAfterFade = false;
+						UNiagaraComponent* Effects = nullptr;
+						if (ScarEffect)
+						{
+							// The source effect travels along local X, with local Z pointing off the surface.
+							const FRotator EffectRotation = FRotationMatrix::MakeFromXZ(AlongSurface, Normal).Rotator();
+							const FVector EffectStart = Contact.ImpactPoint + Normal * 0.15;
+							// 400 cm is the preserved Large scar's authored width; distance is covered by brush motion.
+							const FVector EffectScale(FMath::Max(ScarWidth, 1.0f) / 400.0f);
+							Effects = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), ScarEffect,
+								EffectStart, EffectRotation, EffectScale, true, true, ENCPoolMethod::None, false);
+							if (Effects)
+							{
+								// Use an unpooled component: an outstanding expiry timer must never affect a reused effect.
+								FTimerHandle Expiry;
+								GetWorld()->GetTimerManager().SetTimer(Expiry,
+									FTimerDelegate::CreateWeakLambda(Effects, [Effects]() { Effects->DestroyComponent(); }),
+									Lifetime, false);
+							}
+						}
 						if (!bHeadOn)
 						{
 							FTerSwordWaveScar& Scar = DrawingScars.AddDefaulted_GetRef();
 							Scar.Decal = Decal;
 							Scar.Material = DynamicMaterial;
-							Scar.Start = Contact.ImpactPoint;
+							Scar.Effects = Effects;
+							Scar.Start = Contact.ImpactPoint + Normal * 0.15;
 							Scar.Direction = AlongSurface;
 							Scar.Length = DecalHalfLength * 2.0f;
 							Scar.ContactIndex = Index;

@@ -16,6 +16,12 @@ class TERGAME_API UTerInventoryCheatExtension : public UCheatManagerExtension
 
 public:
 	UFUNCTION(Exec)
+	void TerInventoryEquipIndex(const FString& InventoryIndex, const FString& Slot = TEXT(""));
+
+	UFUNCTION(Exec)
+	void TerInventoryUnequipIndex(const FString& InventoryIndex);
+
+	UFUNCTION(Exec)
 	void TerInventoryAdd(const FString& ItemPrimaryAssetId, int32 Quantity = 1);
 
 	UFUNCTION(Exec)

@@ -34,21 +34,7 @@ bool UTerGameplayAbility_CooperativeAttack::StartScript(FName ItemRowName, FGame
 
 void UTerGameplayAbility_CooperativeAttack::GetPreloadAssets(TArray<FSoftObjectPath>& OutPaths) const
 {
-	if (!Module)
-	{
-		return;
-	}
-	if (Module->MainPattern)
-	{
-		Module->MainPattern->GetAnimationPaths(OutPaths);
-	}
-	for (const UTerCooperativeAttackPattern* Pattern : Module->FollowUpPatterns)
-	{
-		if (Pattern)
-		{
-			Pattern->GetAnimationPaths(OutPaths);
-		}
-	}
+	if (Module) Module->GetPreloadAssets(OutPaths);
 }
 
 void UTerGameplayAbility_CooperativeAttack::HandleScriptEvent(FGameplayTag EventTag, const FGameplayEventData& Payload)

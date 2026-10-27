@@ -41,8 +41,6 @@ public:
 	TArray<FTerEquipmentSetStage> Stages;
 	FTerEquipmentEffectSource GetEffectSource(int32 Index) const;
 
-	bool ValidateDefinition(FString& Error) const;
-
 	FTerEquipmentSetSummary MakeSummary(int32 Count) const;
 
 	void GetInfoRows(const FTerItemInfoContext& Context, TArray<FTerItemInfoRow>& Rows) const;

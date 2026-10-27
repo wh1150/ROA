@@ -13,10 +13,10 @@
 #include "Player/Component/TerPlayerDebugComponent.h"
 #endif
 #include "Player/Data/TerCharacterMovementProfile.h"
-#include "Player/Data/TerCharacterSoundData.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
 #include "Sound/TerSoundSubsystem.h"
+#include "Sound/TerSoundTags.h"
 
 UTerGameplayAbility_Dash::UTerGameplayAbility_Dash()
 {
@@ -125,11 +125,9 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 	}
 	ActiveMovement = Movement;
 	Movement->OnDashFinished.AddUObject(this, &ThisClass::OnDashFinished);
-	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character->SoundData)
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
 	{
-		const FTerCharacterRandomSoundSettings& Settings = Character->SoundData->Dash;
-		Sound->PlaySFXAtLocation(Settings.Sound.Get(), Character->GetActorLocation(),
-			FRotator::ZeroRotator, Settings.Volume, Settings.GetRandomPitch());
+		Sound->PlayAtLocation(TerSoundTags::Player_Dash, Character->GetActorLocation(), Character);
 	}
 	ActiveCombat = Character->GetPlayerCombatComponent();
 	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())

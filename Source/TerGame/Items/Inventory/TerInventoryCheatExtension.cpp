@@ -7,6 +7,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
 #include "Items/QuickBar/TerQuickBarComponent.h"
+#include "Items/Fragment/TerItemFragment_Equippable.h"
+#include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Items/Fragment/TerItemFragment_Rechargeable.h"
 #include "Items/TerItemActionDispatcher.h"
 #include "Items/TerItemTags.h"
@@ -24,6 +26,60 @@
 #if !UE_BUILD_SHIPPING
 namespace TerInventoryCheatExtensionPrivate
 {
+	bool ParseDebugEquipmentSlot(const TArray<FString>& Args, FGameplayTag ItemSlotType, FTerEquipmentSlot& OutSlot)
+	{
+		if (Args.Num() < 1 || Args.Num() > 2)
+		{
+			return false;
+		}
+		FString IndexText = Args.Num() > 1 ? Args[1] : TEXT("0");
+		FGameplayTag SlotType = ItemSlotType;
+		FString TypeText;
+		FString ExplicitIndex;
+		if (IndexText.Split(TEXT("["), &TypeText, &ExplicitIndex))
+		{
+			if (TypeText.IsEmpty() || !ExplicitIndex.RemoveFromEnd(TEXT("]")))
+			{
+				return false;
+			}
+			if (TypeText.Equals(TEXT("Head"), ESearchCase::IgnoreCase) || TypeText.Equals(TEXT("Torso"), ESearchCase::IgnoreCase) ||
+				TypeText.Equals(TEXT("Arm"), ESearchCase::IgnoreCase) || TypeText.Equals(TEXT("Leg"), ESearchCase::IgnoreCase))
+			{
+				TypeText = TEXT("CharacterModule.") + TypeText;
+			}
+			else if (TypeText.Len() == 6 && TypeText.StartsWith(TEXT("Burst"), ESearchCase::IgnoreCase) &&
+				TypeText[5] >= TEXT('1') && TypeText[5] <= TEXT('4'))
+			{
+				TypeText = TEXT("BurstModule.") + TypeText.Right(1);
+			}
+			if (!TypeText.StartsWith(TEXT("Ter.Item.Equipment.Slot.")))
+			{
+				TypeText = TEXT("Ter.Item.Equipment.Slot.") + TypeText;
+			}
+			SlotType = FGameplayTag::RequestGameplayTag(FName(*TypeText), false);
+			IndexText = MoveTemp(ExplicitIndex);
+		}
+		if (IndexText.IsEmpty())
+		{
+			return false;
+		}
+		for (const TCHAR Character : IndexText)
+		{
+			if (!FChar::IsDigit(Character))
+			{
+				return false;
+			}
+		}
+		int32 SlotIndex = INDEX_NONE;
+		if (!LexTryParseString(SlotIndex, *IndexText) || SlotIndex < 0 ||
+			!TerEquipmentSlotCompatibility::CanEquip(ItemSlotType, SlotType))
+		{
+			return false;
+		}
+		OutSlot = FTerEquipmentSlot(SlotType, SlotIndex);
+		return true;
+	}
+
 	void LogText(const TCHAR* Label, const FText& Text)
 	{
 		if (Text.IsEmpty())
@@ -220,13 +276,9 @@ void UTerInventoryCheatExtension::TerInventoryInfo(const FString& InventoryIndex
 		*Definition->ItemCategory.ToString(), Item->IsEquipped() ? TEXT("true") : TEXT("false"));
 	UE_LOG(LogTer, Log, TEXT("  CommonDataRow: %s / %s"),
 		*GetPathNameSafe(Definition->CommonDataRow.DataTable), *Definition->CommonDataRow.RowName.ToString());
-	TerInventoryCheatExtensionPrivate::LogText(Common ? TEXT("표시 이름 (CommonDataRow.DisplayName)") : TEXT("표시 이름 (Definition.DisplayNameText)"), ViewModel->DisplayName);
-	TerInventoryCheatExtensionPrivate::LogText(Common ? TEXT("아이템 설명 (CommonDataRow.Description)") : TEXT("아이템 설명 (Definition.DescriptionText)"), ViewModel->Description);
+	TerInventoryCheatExtensionPrivate::LogText(TEXT("표시 이름 (CommonDataRow.DisplayName)"), ViewModel->DisplayName);
+	TerInventoryCheatExtensionPrivate::LogText(TEXT("아이템 설명 (CommonDataRow.Description)"), ViewModel->Description);
 	if (Common) TerInventoryCheatExtensionPrivate::LogText(TEXT("도움말 (CommonDataRow.HelpText; InfoText에는 포함하지 않음)"), Common->HelpText);
-	UE_LOG(LogTer, Log, TEXT("[Definition 대체 텍스트 — %s]"),
-		Common ? TEXT("Common Row가 존재하므로 현재 미사용; 공통 필드가 비어 있어도 사용하지 않음") : TEXT("Common Row가 없어 현재 사용"));
-	TerInventoryCheatExtensionPrivate::LogText(TEXT("DisplayNameText"), Definition->DisplayNameText);
-	TerInventoryCheatExtensionPrivate::LogText(TEXT("DescriptionText"), Definition->DescriptionText);
 	UE_LOG(LogTer, Log, TEXT("[InfoText 시작 — ItemEntryViewModel.InfoText 실제 값]"));
 	if (ViewModel->InfoText.IsEmpty())
 	{
@@ -275,4 +327,40 @@ UTerItemDefinition* UTerInventoryCheatExtension::LoadItemDefinition(const FStrin
 		UE_LOG(LogTer, Warning, TEXT("INVENTORY CHEAT: ItemDefinition '%s' is not registered or could not be loaded."), *ItemPrimaryAssetId);
 	}
 	return Definition;
+}
+
+void UTerInventoryCheatExtension::TerInventoryEquipIndex(const FString& InventoryIndex, const FString& Slot)
+{
+#if !UE_BUILD_SHIPPING
+	const auto* PC = GetPlayerController();
+	const auto* PS = PC ? PC->GetPlayerState<ATerPlayerState>() : nullptr;
+	auto* Equipment = PS ? PS->GetEquipmentManagerComponent() : nullptr;
+	auto* Inventory = GetInventoryManager();
+	auto* Item = Inventory && InventoryIndex.IsNumeric() ? Inventory->FindItemByIndex(FCString::Atoi(*InventoryIndex)) : nullptr;
+	const auto* Definition = Item ? Item->GetDefinition() : nullptr;
+	const auto* Equippable = Definition ? Definition->FindFragment<UTerItemFragment_Equippable>() : nullptr;
+	TArray<FString> Args { InventoryIndex };
+	if (!Slot.IsEmpty()) Args.Add(Slot);
+	FTerEquipmentSlot EquipmentSlot;
+	if (!Equipment || !Equippable || !TerInventoryCheatExtensionPrivate::ParseDebugEquipmentSlot(Args, Equippable->SlotType, EquipmentSlot))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Usage: TerInventoryEquipIndex <InventoryIndex> [SlotIndex|SlotType[SlotIndex]]. Common items require a physical slot, e.g. Head[0] or Burst1[0]. CharacterModule.Head[0] and full Ter.Item.Equipment.Slot.* tags are accepted."));
+		return;
+	}
+	const bool bAccepted = Equipment->EquipItem(Item, EquipmentSlot);
+	UE_LOG(LogTer, Log, TEXT("EQUIPMENT DEBUG: equip index %s %s."), *InventoryIndex, bAccepted ? TEXT("accepted") : TEXT("failed"));
+#endif
+}
+
+void UTerInventoryCheatExtension::TerInventoryUnequipIndex(const FString& InventoryIndex)
+{
+#if !UE_BUILD_SHIPPING
+	const auto* PC = GetPlayerController();
+	const auto* PS = PC ? PC->GetPlayerState<ATerPlayerState>() : nullptr;
+	auto* Equipment = PS ? PS->GetEquipmentManagerComponent() : nullptr;
+	auto* Inventory = GetInventoryManager();
+	auto* Item = Inventory && InventoryIndex.IsNumeric() ? Inventory->FindItemByIndex(FCString::Atoi(*InventoryIndex)) : nullptr;
+	const bool bSucceeded = Equipment && Item && Equipment->RemoveItemEquipment(Item);
+	UE_LOG(LogTer, Log, TEXT("EQUIPMENT DEBUG: unequip index %s %s."), *InventoryIndex, bSucceeded ? TEXT("succeeded") : TEXT("failed"));
+#endif
 }
