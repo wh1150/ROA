@@ -121,8 +121,12 @@ void UTerGA_EnemyCharge::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 		ActiveEnemy->AttackTrace->OnTraceHit.RemoveDynamic(this, &ThisClass::HandleAttackTraceHit);
 		ActiveEnemy->AttackTrace->EndAttack();
 		ActiveEnemy->WeaponAirTrail->StopTrail();
-		ActiveEnemy->AIController->OnChargeMoveFinished.Unbind();
-		ActiveEnemy->AIController->StopChargeMovement();
+		// 스포너 리셋 등으로 컨트롤러가 먼저 제거됐을 수 있다.
+		if (IsValid(ActiveEnemy->AIController))
+		{
+			ActiveEnemy->AIController->OnChargeMoveFinished.Unbind();
+			ActiveEnemy->AIController->StopChargeMovement();
+		}
 		ActiveEnemy->MotionWarpingComponent->RemoveWarpTarget(TEXT("ChargeFinishTarget"));
 	}
 	
@@ -227,8 +231,8 @@ void UTerGA_EnemyCharge::BeginChargeFinisher()
 
 	ATerWalkerCharacter* Enemy = ActiveEnemy.Get();
 	if (!IsValid(Enemy)) return;
-	
-	Enemy->AIController->StopChargeMovement();
+
+	if (IsValid(Enemy->AIController)) Enemy->AIController->StopChargeMovement();
 
 	UAnimInstance* AnimInstance = ChargeAnimInstance.Get();
 	if (!IsValid(AnimInstance))

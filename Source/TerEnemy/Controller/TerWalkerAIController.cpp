@@ -590,7 +590,11 @@ void ATerWalkerAIController::StopChargeMovement()
 	ChargeRequestID = FAIRequestID::InvalidRequest;
 	StopMovement();
 
-	ControlledEnemy->GetCharacterMovement()->StopMovementImmediately();
+	// 폰 Destroy 시 UnPossess가 ASC 정리(돌진 GA 종료)보다 먼저 와서 null일 수 있다.
+	if (IsValid(ControlledEnemy))
+	{
+		ControlledEnemy->GetCharacterMovement()->StopMovementImmediately();
+	}
 }
 
 // 사망 시 정리
