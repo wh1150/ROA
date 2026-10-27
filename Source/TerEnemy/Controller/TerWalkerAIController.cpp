@@ -15,11 +15,21 @@
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Combat/TerEnemyCombatComponent.h"
 #include "Ability/TerGA_EnemyCharge.h"
+#include "Navigation/CrowdFollowingComponent.h"
 
-ATerWalkerAIController::ATerWalkerAIController()
+ATerWalkerAIController::ATerWalkerAIController(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UCrowdFollowingComponent>(TEXT("PathFollowingComponent")))
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
+	
+	UCrowdFollowingComponent* CrowdFollowing = CastChecked<UCrowdFollowingComponent>(GetPathFollowingComponent());
+	CrowdFollowing->SetCrowdObstacleAvoidance(true, false);
+	CrowdFollowing->SetCrowdSeparation(true, false);
+	CrowdFollowing->SetCrowdSeparationWeight(2.f, false);
+	CrowdFollowing->SetCrowdCollisionQueryRange(600.f, false);
+	CrowdFollowing->SetCrowdAvoidanceQuality(ECrowdAvoidanceQuality::Medium, false);
+	CrowdFollowing->SetCrowdRotateToVelocity(false);
 	
 	AIPerception = CreateDefaultSubobject<UAIPerceptionComponent>(TEXT("AIPerception"));
 	SetPerceptionComponent(*AIPerception);

@@ -26,6 +26,8 @@
 #include "Character/TerCharacter.h"
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "Common/TerWeaponAirTrailComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Physics/TerPhysics.h"
 
 ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
@@ -64,7 +66,6 @@ UAbilitySystemComponent* ATerWalkerCharacter::GetAbilitySystemComponent() const
 
 bool ATerWalkerCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
-	
 	return DamageReceiverComponent && DamageReceiverComponent->ReceiveCombatHit(Request);
 }
 
@@ -85,9 +86,22 @@ void ATerWalkerCharacter::BeginPlay()
 	HomeLocation = GetActorLocation();
 	HomeRotation = GetActorRotation();
 	
-	GetCharacterMovement()->GetNavMovementProperties()->bUseAccelerationForPaths = true;
-	GetCharacterMovement()->MaxDepenetrationWithPawn = 0.f;			// 겹칠 때 밀려나지 않도록 설정
-	GetCharacterMovement()->MaxDepenetrationWithPawnAsProxy = 0.f;	// 겹칠 때 밀려나지 않도록 설정
+	UCharacterMovementComponent* CM = GetCharacterMovement();
+	CM->GetNavMovementProperties()->bUseAccelerationForPaths = true;
+	CM->MaxDepenetrationWithPawn = 0.f;			// 겹칠 때 밀려나지 않도록 설정
+	CM->MaxDepenetrationWithPawnAsProxy = 0.f;	// 겹칠 때 밀려나지 않도록 설정
+	CM->SetAvoidanceEnabled(false);		// RVO 비활성화
+	
+	// Walker 간 메시 충돌 무시
+	GetCapsuleComponent()->SetCollisionResponseToChannel(TerObjectType::Enemy, ECR_Block);
+	GetMesh()->SetCollisionResponseToChannel(TerObjectType::Enemy, ECR_Ignore);
+
+	TInlineComponentArray<UStaticMeshComponent*> StaticMeshes(this);
+	for (UStaticMeshComponent* StaticMesh : StaticMeshes)
+	{
+		if (!StaticMesh->IsAttachedTo(GetMesh())) continue;
+		StaticMesh->SetCollisionResponseToChannel(TerObjectType::Enemy, ECR_Ignore);
+	}
 	
 	CombatComponent->SetFinishReactionWithoutMontage(true);
 	CombatComponent->OnReactionRequested.AddUniqueDynamic(this, &ThisClass::HandleCombatReaction);

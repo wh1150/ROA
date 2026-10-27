@@ -24,7 +24,7 @@ class TERENEMY_API ATerWalkerAIController : public AAIController {
 	GENERATED_BODY()
 
 public:
-	ATerWalkerAIController();
+	ATerWalkerAIController(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<ATerCharacter> TargetPlayer;
