@@ -67,6 +67,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sword Wave|Scar", meta=(BlueprintBaseOnly))
 	TSubclassOf<UTerSwordWaveScarDefinition> ScarClass;
 
+	/** Scars painted per surface contact over the whole flight; 0 = unlimited. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sword Wave|Scar", meta=(ClampMin="0"))
+	int32 ScarMaxCount = 0;
+
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
@@ -113,6 +117,7 @@ private:
 	TArray<FTerSwordWaveScar> DrawingScars;
 	FHitResult ScarContacts[6];
 	float ScarDistanceSinceSpawn[6] = {};
+	int32 ScarSpawnCount[6] = {};
 	float DistanceToScarSample = 0.0f;
 	FVector TravelDirection = FVector::ForwardVector;
 	FVector HalfSize = FVector::OneVector;

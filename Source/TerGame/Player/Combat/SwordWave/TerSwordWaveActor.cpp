@@ -393,7 +393,8 @@ void ATerSwordWaveActor::SampleScarContacts(const FVector& Center, float SampleT
 			const FVector Delta = bConnected ? FVector::VectorPlaneProject(Contact.ImpactPoint - Previous.ImpactPoint, Normal) : FVector::ZeroVector;
 			ScarDistanceSinceSpawn[Index] = bConnected ? ScarDistanceSinceSpawn[Index] + Delta.Size() : 0.0f;
 			const float SpawnSpacing = FMath::Max(ScarSpawnDistance, 10.0f);
-			const bool bSpawn = !bConnected || ScarDistanceSinceSpawn[Index] + UE_KINDA_SMALL_NUMBER >= SpawnSpacing;
+			const bool bSpawn = (!bConnected || ScarDistanceSinceSpawn[Index] + UE_KINDA_SMALL_NUMBER >= SpawnSpacing) &&
+				(ScarMaxCount <= 0 || ScarSpawnCount[Index] < ScarMaxCount);
 			if (bSpawn && !Tangent.IsNearlyZero() && !(bHeadOn && bConnected))
 			{
 				const float Length = bHeadOn ? SurfaceSpan.Size() * 2.0f :
@@ -428,6 +429,7 @@ void ATerSwordWaveActor::SampleScarContacts(const FVector& Center, float SampleT
 						NAME_None, Position, Rotation, EAttachLocation::KeepWorldPosition, Lifetime);
 					if (Decal)
 					{
+						++ScarSpawnCount[Index];
 						ScarDistanceSinceSpawn[Index] = bConnected ? FMath::Max(0.0f, ScarDistanceSinceSpawn[Index] - SpawnSpacing) : 0.0f;
 						// The contacted structure owns the decal; never destroy that owner on fade.
 						Decal->bDestroyOwnerAfterFade = false;
