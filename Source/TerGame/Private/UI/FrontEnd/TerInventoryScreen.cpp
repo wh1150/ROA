@@ -22,6 +22,10 @@ UTerInventoryScreen::UTerInventoryScreen(const FObjectInitializer& ObjectInitial
 
 void UTerInventoryScreen::NativeOnActivated()
 {
+    if (ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>())
+    {
+        Controller->RegisterInventoryScreen(this);
+    }
     ReleaseInventoryEntry();
     ReleaseInventoryCamera();
     if (InventoryCameraMode)
@@ -59,6 +63,10 @@ void UTerInventoryScreen::StartPlayerPresentation()
 
 void UTerInventoryScreen::NativeOnDeactivated()
 {
+    if (ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>())
+    {
+        Controller->UnregisterInventoryScreen(this);
+    }
     if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(EntryTimer);
     ReleaseInventoryCamera();
     Super::NativeOnDeactivated();
@@ -72,6 +80,10 @@ void UTerInventoryScreen::NativeOnDeactivated()
 
 void UTerInventoryScreen::NativeDestruct()
 {
+    if (ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>())
+    {
+        Controller->UnregisterInventoryScreen(this);
+    }
     ReleaseInventoryEntry();
     ReleaseInventoryCamera();
     Super::NativeDestruct();
