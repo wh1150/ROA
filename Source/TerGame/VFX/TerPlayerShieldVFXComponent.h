@@ -10,6 +10,8 @@ class UTerShieldHitVFXProfile;
 class UMaterialInstanceDynamic;
 class UNiagaraComponent;
 class UNiagaraSystem;
+class UMaterialInterface;
+class UTerCameraModifier_ShieldTransition;
 class UTerDamageReceiverComponent;
 struct FOnAttributeChangeData;
 struct FTerGameplayEffectContext;
@@ -73,6 +75,22 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Hit", meta=(ClampMin="0.0"))
 	float BreakImpactHitRadiusMultiplier = 1.3f;
 
+	// --- 생성 완료·파괴 시 소유 플레이어 카메라에 적용할 포스트 프로세스 MI. 비우면 생략한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition")
+	TObjectPtr<UMaterialInterface> TransitionMaterial;
+
+	// --- 재생 쉴드가 최대치에 도달한 뒤 중앙에서 가장자리까지 채우는 시간(초).
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition", meta=(ClampMin="0.001"))
+	float RestoreTransitionDuration = 0.5f;
+
+	// --- 완전 파괴 시 가장자리에서 중앙으로 되감는 시간(초).
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition", meta=(ClampMin="0.001"))
+	float BreakTransitionDuration = 0.35f;
+
+	// --- 진행 완료 후 남아 있는 왜곡을 제거하는 시간(초).
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition", meta=(ClampMin="0.001"))
+	float TransitionFadeOutDuration = 0.25f;
+
 	/** Manual visual preview only. Gameplay uses actual resolved shield damage and attribute changes. */
 	UFUNCTION(BlueprintCallable, Category="Shield VFX|Preview")
 	void PreviewShieldEffect(ETerShieldVisualEvent Event, FVector HitDirection,
@@ -84,6 +102,8 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	void PlayTransition(ETerShieldVisualEvent Event);
+	TWeakObjectPtr<UTerCameraModifier_ShieldTransition> TransitionModifier;
 	void HandleCombatResolved(const FTerGameplayEffectContext& Context, const FTerCombatHitData& Hit, const FTerDamageResolution& Resolution);
 	void HandleArmorChanged(const FOnAttributeChangeData& Change);
 	void SpawnVisual(ETerShieldVisualEvent Event, const FVector& Direction, ETerAttackType AttackType,
