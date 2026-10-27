@@ -132,6 +132,7 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 	ActiveCombat = Character->GetPlayerCombatComponent();
 	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())
 	{
+		Combat->StopChargePush();
 		if (Combat->CanCancelReactionWithDash())
 		{
 			Combat->FinishReaction();
@@ -148,7 +149,13 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 	if (UAnimInstance* AnimInstance = ActorInfo->GetAnimInstance())
 	{
 		DashAnimInstance = AnimInstance;
-		PreviousRootMotionMode = AnimInstance->RootMotionMode;
+		// Restore an enabled mode even if a previous action left root motion suppressed.
+		PreviousRootMotionMode = AnimInstance->GetClass()->GetDefaultObject<UAnimInstance>()->RootMotionMode;
+		if (PreviousRootMotionMode == ERootMotionMode::IgnoreRootMotion ||
+			PreviousRootMotionMode == ERootMotionMode::NoRootMotionExtraction)
+		{
+			PreviousRootMotionMode = ERootMotionMode::RootMotionFromMontagesOnly;
+		}
 		// Dash displacement comes from CharacterMovement, including during the attack blend-out.
 		AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
 	}
