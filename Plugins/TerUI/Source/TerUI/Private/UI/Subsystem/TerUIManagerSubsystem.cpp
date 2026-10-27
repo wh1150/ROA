@@ -11,6 +11,45 @@
 #include "UI/TerUIManagerSettings.h"
 #include "UObject/UObjectHash.h"
 
+bool UTerUIManagerSubsystem::RegisterLayerWidget(
+	ULocalPlayer* LocalPlayer, FGameplayTag LayerTag, UUserWidget* Widget)
+{
+	if (!LocalPlayer || !IsValid(Widget) || !LayerTag.IsValid()
+		|| Widget->GetOwningLocalPlayer() != LocalPlayer) return false;
+	if (RegisteredLayerWidgets.ContainsByPredicate(
+		[Widget](const FTerRegisteredLayerWidget& Entry) { return Entry.Widget == Widget; })) return true;
+	FTerRegisteredLayerWidget& Entry = RegisteredLayerWidgets.AddDefaulted_GetRef();
+	Entry.LocalPlayer = LocalPlayer;
+	Entry.Widget = Widget;
+	Entry.LayerTag = LayerTag;
+	if (UTerUIRootLayout* Root = CurrentPolicy ? CurrentPolicy->GetRootLayout(LocalPlayer) : nullptr)
+	{
+		Root->AttachLayerWidget(LayerTag, Widget);
+	}
+	return true;
+}
+
+void UTerUIManagerSubsystem::UnregisterLayerWidget(UUserWidget* Widget)
+{
+	RegisteredLayerWidgets.RemoveAll(
+		[Widget](const FTerRegisteredLayerWidget& Entry) { return Entry.Widget == Widget; });
+}
+
+void UTerUIManagerSubsystem::AttachRegisteredLayerWidgets(ULocalPlayer* LocalPlayer)
+{
+	UTerUIRootLayout* Root = CurrentPolicy ? CurrentPolicy->GetRootLayout(LocalPlayer) : nullptr;
+	if (!Root) return;
+	// BP 부착 이벤트가 등록 목록을 변경해도 순회를 무효화하지 않도록 스냅샷을 사용한다.
+	const TArray<FTerRegisteredLayerWidget> Widgets = RegisteredLayerWidgets;
+	for (const FTerRegisteredLayerWidget& Entry : Widgets)
+	{
+		if (Entry.LocalPlayer == LocalPlayer && IsValid(Entry.Widget))
+		{
+			Root->AttachLayerWidget(Entry.LayerTag, Entry.Widget);
+		}
+	}
+}
+
 bool UTerUIManagerSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
 	TArray<UClass*> DerivedClasses;
@@ -52,6 +91,7 @@ void UTerUIManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UTerUIManagerSubsystem::Deinitialize()
 {
+	RegisteredLayerWidgets.Reset();
 	if (UGameInstance* GameInstance = GetGameInstance())
 	{
 		GameInstance->OnLocalPlayerAddedEvent.Remove(LocalPlayerAddedHandle);
@@ -117,6 +157,7 @@ void UTerUIManagerSubsystem::InitializePolicyClassWithResult(
 		const bool bLayoutReady = bMatchesCurrentPolicy && CurrentPolicy->CreateLayout(LocalPlayer);
 		if (bLayoutReady && !bHadLayout)
 		{
+			AttachRegisteredLayerWidgets(LocalPlayer);
 			RootLayoutAdded.Broadcast(LocalPlayer);
 		}
 		OnComplete.ExecuteIfBound(bLayoutReady
@@ -270,6 +311,7 @@ void UTerUIManagerSubsystem::CompletePolicyInitialization(
 		bAnyLayoutCreated |= bLayoutCreated;
 		if (bLayoutCreated && !bHadLayout)
 		{
+			AttachRegisteredLayerWidgets(LocalPlayer);
 			RootLayoutAdded.Broadcast(LocalPlayer);
 		}
 		Waiters[Index].ExecuteIfBound(
@@ -457,6 +499,42 @@ UTerUIActivatableWidget* UTerUIManagerSubsystem::PushWidgetForPlayer(
 bool UTerUIManagerSubsystem::IsPolicyInitializedForPlayer(ULocalPlayer* LocalPlayer) const
 {
 	return CurrentPolicy && CurrentPolicy->GetRootLayout(LocalPlayer);
+}
+
+UTerUIActivatableWidget* UTerUIManagerSubsystem::PushExtensionWidgetForPlayer(
+	ULocalPlayer* LocalPlayer, FGameplayTag LayerTag, FGameplayTag ExtensionTag)
+{
+	if (!LocalPlayer || !ExtensionTag.IsValid() || !IsPolicyInitializedForPlayer(LocalPlayer))
+	{
+		return nullptr;
+	}
+
+	UClass* WidgetClass = nullptr;
+	int32 HighestPriority = MIN_int32;
+	for (const UTerUIExtensionData* Data : CachedExtensionData)
+	{
+		if (!Data || !RegisteredExtensionDataPaths.Contains(FSoftObjectPath(Data)))
+		{
+			continue;
+		}
+		for (const FTerUIExtensionEntry& Entry : Data->ExtensionEntries)
+		{
+			if (Entry.ExtensionPointTag == ExtensionTag
+				&& (!WidgetClass || Entry.Priority > HighestPriority))
+			{
+				WidgetClass = Entry.WidgetClass.Get();
+				HighestPriority = Entry.Priority;
+			}
+		}
+	}
+
+	if (!WidgetClass || !WidgetClass->IsChildOf(UTerUIActivatableWidget::StaticClass()))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[TerUI] No activatable extension screen: %s"),
+			*ExtensionTag.ToString());
+		return nullptr;
+	}
+	return PushWidgetForPlayer(LocalPlayer, LayerTag, WidgetClass);
 }
 
 void UTerUIManagerSubsystem::RemoveWidget(
@@ -1128,6 +1206,7 @@ void UTerUIManagerSubsystem::HandleLocalPlayerAdded(ULocalPlayer* LocalPlayer)
 		const bool bHadLayout = CurrentPolicy->GetRootLayout(LocalPlayer) != nullptr;
 		if (CurrentPolicy->CreateLayout(LocalPlayer) && !bHadLayout)
 		{
+			AttachRegisteredLayerWidgets(LocalPlayer);
 			RootLayoutAdded.Broadcast(LocalPlayer);
 		}
 	}
@@ -1140,6 +1219,10 @@ void UTerUIManagerSubsystem::HandleLocalPlayerAdded(ULocalPlayer* LocalPlayer)
 
 void UTerUIManagerSubsystem::HandleLocalPlayerRemoved(ULocalPlayer* LocalPlayer)
 {
+	RegisteredLayerWidgets.RemoveAll([LocalPlayer](const FTerRegisteredLayerWidget& Entry)
+	{
+		return Entry.LocalPlayer == LocalPlayer;
+	});
 	for (int32 Index = PendingPolicyLocalPlayers.Num() - 1; Index >= 0; --Index)
 	{
 		if (PendingPolicyLocalPlayers[Index].Get() == LocalPlayer)
@@ -1166,6 +1249,10 @@ void UTerUIManagerSubsystem::HandleGameInstanceWorldChanged(
 	{
 		return;
 	}
+	RegisteredLayerWidgets.RemoveAll([NewWorld](const FTerRegisteredLayerWidget& Entry)
+	{
+		return !IsValid(Entry.Widget) || Entry.Widget->GetWorld() != NewWorld;
+	});
 	for (TPair<FSoftObjectPath, TArray<FUIExtensionHandle>>& Pair : RegisteredExtensionHandles)
 	{
 		for (FUIExtensionHandle& Handle : Pair.Value)

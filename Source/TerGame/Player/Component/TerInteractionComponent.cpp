@@ -8,7 +8,9 @@
 #include "HAL/IConsoleManager.h"
 #include "Interaction/Action/TerInteractionAction.h"
 #include "Interaction/TerInteractable.h"
+#include "Physics/TerPhysics.h"
 #include "Player/TerPlayerTags.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #if !UE_BUILD_SHIPPING
 namespace TerInteractionComponentPrivate
@@ -69,6 +71,7 @@ void UTerInteractionComponent::CycleSelection(const int32 Direction)
 
 void UTerInteractionComponent::RefreshOptions()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(TerInteraction_RefreshOptions);
 	ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
 	UWorld* World = GetWorld();
 	if (!Character || !World) return;
@@ -89,22 +92,21 @@ void UTerInteractionComponent::RefreshOptions()
 	}
 	const TWeakObjectPtr<AActor> PreviousTarget = GetSelectedOption() ? GetSelectedOption()->Target.Get() : nullptr;
 	const TWeakObjectPtr<UTerInteractionAction> PreviousAction = GetSelectedOption() ? GetSelectedOption()->Action.Get() : nullptr;
-	TArray<FOverlapResult> Overlaps;
+	OverlapScratch.Reset();
+	auto& Overlaps = OverlapScratch;
 	FCollisionObjectQueryParams Query;
-	Query.AddObjectTypesToQuery(ECC_WorldStatic);
-	Query.AddObjectTypesToQuery(ECC_WorldDynamic);
-	Query.AddObjectTypesToQuery(ECC_Pawn);
+	Query.AddObjectTypesToQuery(TerObjectType::Interactable);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerInteraction), false, Character);
 	World->OverlapMultiByObjectType(Overlaps, Character->GetActorLocation(), FQuat::Identity, Query, FCollisionShape::MakeSphere(SearchRadius), Params);
-	Options.Reset();
-	TSet<TObjectPtr<AActor>> ProcessedTargets;
+	PendingOptions.Reset();
+	ProcessedTargets.Reset();
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
 		AActor* Target = Overlap.GetActor();
 		if (!IsValid(Target) || ProcessedTargets.Contains(Target)
 			|| !Target->GetClass()->ImplementsInterface(UTerInteractable::StaticClass())) continue;
 		ProcessedTargets.Add(Target);
-		TArray<FTerInteractionOption> TargetOptions;
+		TargetOptions.Reset();
 		ITerInteractable::Execute_GetInteractionOptions(Target, Character, TargetOptions);
 		for (int32 OptionIndex = 0; OptionIndex < TargetOptions.Num(); ++OptionIndex)
 		{
@@ -116,16 +118,9 @@ void UTerInteractionComponent::RefreshOptions()
 					Option.Action ? *Option.Action->GetName() : *FString::FromInt(OptionIndex)));
 			}
 		}
-		Options.Append(MoveTemp(TargetOptions));
+		PendingOptions.Append(MoveTemp(TargetOptions));
 	}
-	Options.Sort([Location = Character->GetActorLocation()](const FTerInteractionOption& Left, const FTerInteractionOption& Right)
-	{
-		if (Left.Priority != Right.Priority) return Left.Priority > Right.Priority;
-		const float LeftDistance = FVector::DistSquared(Location, Left.Target ? Left.Target->GetActorLocation() : Location);
-		const float RightDistance = FVector::DistSquared(Location, Right.Target ? Right.Target->GetActorLocation() : Location);
-		if (!FMath::IsNearlyEqual(LeftDistance, RightDistance)) return LeftDistance < RightDistance;
-		return Left.StableId.LexicalLess(Right.StableId);
-	});
+	UpdateSortedOptions(Character->GetActorLocation());
 	SelectedIndex = Options.IndexOfByPredicate([PreviousTarget, PreviousAction](const FTerInteractionOption& Option)
 	{
 		return Option.Target == PreviousTarget.Get() && Option.Action == PreviousAction.Get();
@@ -138,6 +133,40 @@ void UTerInteractionComponent::RefreshOptions()
 #endif
 }
 
+void UTerInteractionComponent::UpdateSortedOptions(const FVector& Location)
+{
+	// Providers are still queried: CanInteract/CanExecute may change without movement.
+	// Reuse the permutation only while every comparator input is unchanged.
+	bool bSortChanged = SortKeys.Num() != PendingOptions.Num();
+	SortKeys.SetNum(PendingOptions.Num(), EAllowShrinking::No);
+	for (int32 Index = 0; Index < PendingOptions.Num(); ++Index)
+	{
+		const auto& Option = PendingOptions[Index];
+		const float Distance = FVector::DistSquared(Location, Option.Target ? Option.Target->GetActorLocation() : Location);
+		auto& Key = SortKeys[Index];
+		bSortChanged |= Key.Priority != Option.Priority || Key.Distance != Distance || Key.StableId != Option.StableId;
+		Key = {Option.Priority, Distance, Option.StableId};
+	}
+	if (bSortChanged)
+	{
+		SortedIndices.SetNum(PendingOptions.Num(), EAllowShrinking::No);
+		for (int32 Index = 0; Index < SortedIndices.Num(); ++Index) { SortedIndices[Index] = Index; }
+		SortedIndices.Sort([this](int32 LeftIndex, int32 RightIndex)
+		{
+			const auto& Left = SortKeys[LeftIndex];
+			const auto& Right = SortKeys[RightIndex];
+			if (Left.Priority != Right.Priority) return Left.Priority > Right.Priority;
+			if (!FMath::IsNearlyEqual(Left.Distance, Right.Distance)) return Left.Distance < Right.Distance;
+			return Left.StableId.LexicalLess(Right.StableId);
+		});
+	}
+	Options.Reset();
+	for (const int32 Index : SortedIndices) { Options.Add(MoveTemp(PendingOptions[Index])); }
+	PendingOptions.Reset();
+	TargetOptions.Reset();
+	OverlapScratch.Reset();
+	ProcessedTargets.Reset();}
+
 bool UTerInteractionComponent::IsCurrentOptionValid(const FTerInteractionOption& Option) const
 {
 	ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
@@ -148,9 +177,7 @@ bool UTerInteractionComponent::IsCurrentOptionValid(const FTerInteractionOption&
 
 	TArray<FOverlapResult> Overlaps;
 	FCollisionObjectQueryParams Query;
-	Query.AddObjectTypesToQuery(ECC_WorldStatic);
-	Query.AddObjectTypesToQuery(ECC_WorldDynamic);
-	Query.AddObjectTypesToQuery(ECC_Pawn);
+	Query.AddObjectTypesToQuery(TerObjectType::Interactable);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerInteractionValidation), false, Character);
 	World->OverlapMultiByObjectType(Overlaps, Character->GetActorLocation(), FQuat::Identity, Query, FCollisionShape::MakeSphere(SearchRadius), Params);
 	if (!Overlaps.ContainsByPredicate([Target](const FOverlapResult& Overlap) { return Overlap.GetActor() == Target; })) return false;

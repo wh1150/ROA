@@ -1,5 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITORONLY_DATA
 
+#include "UI/FrontEnd/TerConfirmDialogWidget.h"
 #include "UI/FrontEnd/TerGameUserSettings.h"
 #include "UI/FrontEnd/TerMainMenuWidget.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
@@ -8,26 +9,33 @@
 #include "UI/TerUIRootLayout.h"
 #include "UI/TerUITagList.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
+#include "UI/Style/TerUIStyleSettings.h"
+#include "Sound/SoundClass.h"
 #include "GameModes/TerExperienceDefinition.h"
 #include "GameModes/TerGameFeatureAction_ActivateTerUI.h"
 #include "GameModes/TerGameFeatureAction_AddTerUIExtensions.h"
 #include "GameModes/TerUserFacingExperienceDefinition.h"
 #include "GameFeaturesSubsystemSettings.h"
+#include "InputAction.h"
+#include "InputMappingContext.h"
+#include "Player/Input/TerInputConfig.h"
+#include "Player/Input/TerInputSettings.h"
 #include "AssetRegistry/AssetBundleData.h"
 #include "Widgets/CommonActivatableWidgetContainer.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/Image.h"
-#include "Components/ProgressBar.h"
 #include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/WidgetSwitcher.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
-#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
+#include "Internationalization/Culture.h"
+#include "Internationalization/Internationalization.h"
+#include "Internationalization/TextLocalizationManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
 #include "UObject/StrongObjectPtr.h"
@@ -59,17 +67,9 @@ bool FTerSettingsClassConfigured::RunTest(const FString&)
 	TestEqual(TEXT("Look speed X clamps"), Temporary->LookSpeedX, 0.25f);
 	TestEqual(TEXT("Invalid look speed Y is repaired"), Temporary->LookSpeedY, 1.f);
 	TestEqual(TEXT("Zoom speed clamps"), Temporary->CameraZoomSpeed, 1.5f);
-	Temporary->SetInputChordBinding(TEXT("TestAction"), 0, false, EKeys::K, {EKeys::LeftControl, EKeys::LeftShift});
-	const FTerInputChordBinding* Chord = Temporary->FindInputChordBinding(TEXT("TestAction"), 0, false);
-	if (TestNotNull(TEXT("Keyboard chord is stored"), Chord))
-	{
-		TestEqual(TEXT("Chord base key"), Chord->BaseKey, EKeys::K);
-		TestEqual(TEXT("Chord modifier count"), Chord->Modifiers.Num(), 2);
-	}
-	TestFalse(TEXT("Keyboard placeholder is not a gamepad key"), UTerGameUserSettings::GetChordPlaceholderKey(false).IsGamepadKey());
-	TestTrue(TEXT("Gamepad placeholder preserves device filtering"), UTerGameUserSettings::GetChordPlaceholderKey(true).IsGamepadKey());
-	Temporary->ClearInputChordBindings();
-	TestEqual(TEXT("Chord reset clears metadata"), Temporary->InputChordBindings.Num(), 0);
+	TestEqual(TEXT("UI sounds play in the effects volume class"),
+		UTerUIStyleSettings::Get().UISoundClass.ToSoftObjectPath(), Temporary->EffectsSoundClass.ToSoftObjectPath());
+	TestNotNull(TEXT("UI sound class loads"), UTerUIStyleSettings::Get().UISoundClass.LoadSynchronous());
 	return true;
 }
 
@@ -95,7 +95,7 @@ bool FTerAudioSettingsRoundTrip::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerFrontEndAssets, "Ter.FrontEnd.AssetBindingsAndDraft",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerFrontEndAssets, "Ter.FrontEnd.AssetBindingsAndImmediateApply",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FTerFrontEndAssets::RunTest(const FString&)
 {
@@ -105,6 +105,23 @@ bool FTerFrontEndAssets::RunTest(const FString&)
 	const auto* MainDefaults = MainClass->GetDefaultObject<UTerMainMenuWidget>();
 	TestEqual(TEXT("Options class is linked"), MainDefaults->SettingsWidgetClass.Get(), SettingsClass);
 	TestFalse(TEXT("Production Start travels to its configured world"), MainDefaults->bStartInCurrentLevel);
+	TestNotNull(TEXT("Reset warning dialog is linked"), SettingsClass->GetDefaultObject<UTerSettingsWidget>()->ConfirmDialogClass.Get());
+	// The key list reads its IMCs from the project setting and each action's description from the IA.
+	const UTerInputConfig* InputData = GetDefault<UTerInputSettings>()->PlayerInputConfig.LoadSynchronous();
+	if (TestNotNull(TEXT("Key list input config is set"), InputData))
+	{
+		TestFalse(TEXT("Key list input config has mapping contexts"), InputData->DefaultMappings.IsEmpty());
+		bool bAnyDescription = false;
+		for (const FTerInputMappingContextAndPriority& Mapping : InputData->DefaultMappings)
+		{
+			if (!TestNotNull(TEXT("Key list mapping context loads"), Mapping.InputMapping.Get())) { continue; }
+			for (const FEnhancedActionKeyMapping& Key : Mapping.InputMapping->GetMappings())
+			{
+				bAnyDescription |= Key.Action && !Key.Action->ActionDescription.IsEmpty();
+			}
+		}
+		TestTrue(TEXT("Remappable actions carry their description"), bAnyDescription);
+	}
 	if (const UTerUserFacingExperienceDefinition* StartExperience = MainDefaults->StartExperience.Get())
 	{
 		TestEqual(TEXT("Start map is Matrix XI demo"), StartExperience->MapID.ToString(),
@@ -117,10 +134,14 @@ bool FTerFrontEndAssets::RunTest(const FString&)
 		AddError(TEXT("Production Start Experience is linked"));
 	}
 	auto Instance = TStrongObjectPtr<UGameInstance>(NewObject<UGameInstance>(GEngine)); Instance->InitializeStandalone();
+	// Start from the current user values so applying the panel changes nothing in the editor, and save to a temporary INI.
 	auto Settings = TStrongObjectPtr<UTerGameUserSettings>(NewObject<UTerGameUserSettings>());
-	Settings->SetScreenResolution(FIntPoint(1920, 1080)); Settings->SetFullscreenMode(EWindowMode::WindowedFullscreen);
-	Settings->SetOverallScalabilityLevel(2); Settings->SetFrameRateLimit(60.f); Settings->MusicVolume = 1.f;
+	Settings->LoadSettings(true);
+	Settings->MusicVolume = 1.f;
+	const FString TestFile = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("FrontEnd/OptionsPanelTest.ini"));
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(TestFile), true);
 	{
+		TGuardValue<FString> IniGuard(GGameUserSettingsIni, TestFile);
 		TGuardValue<TObjectPtr<UGameUserSettings>> Guard(GEngine->GameUserSettings, Settings.Get());
 		auto Panel = TStrongObjectPtr<UTerSettingsWidget>(CreateWidget<UTerSettingsWidget>(Instance.Get(), SettingsClass));
 		if (TestNotNull(TEXT("Options widget"), Panel.Get()))
@@ -129,47 +150,37 @@ bool FTerFrontEndAssets::RunTest(const FString&)
 			auto* Pages = Cast<UWidgetSwitcher>(Panel->WidgetTree->FindWidget(TEXT("SettingsPages")));
 			auto* Slider = Cast<UTerStepSlider>(Panel->WidgetTree->FindWidget(TEXT("MusicVolume")));
 			auto* Value = Cast<UTextBlock>(Panel->WidgetTree->FindWidget(TEXT("MusicValue")));
-			auto* Apply = Cast<UButton>(Panel->WidgetTree->FindWidget(TEXT("ApplyButton")));
+			auto* GraphicsMode = Cast<UTerSettingsChoiceButton>(Panel->WidgetTree->FindWidget(TEXT("GraphicsMode")));
 			auto* Bindings = Cast<UVerticalBox>(Panel->WidgetTree->FindWidget(TEXT("KeyBindingsList")));
 			auto* SettingsScroll = Cast<UScrollBox>(Panel->WidgetTree->FindWidget(TEXT("SettingsScroll")));
-			auto* ControlsRight = Panel->WidgetTree->FindWidget(TEXT("ControlsRightPanel"));
+			auto* DescriptionTitle = Cast<UTextBlock>(Panel->WidgetTree->FindWidget(TEXT("DescriptionTitle")));
+			auto* DescriptionText = Cast<UTextBlock>(Panel->WidgetTree->FindWidget(TEXT("DescriptionText")));
+			auto* ChoicePopup = Panel->WidgetTree->FindWidget(TEXT("ChoicePopup"));
 			auto* RebindModal = Panel->WidgetTree->FindWidget(TEXT("RebindModal"));
-			auto* ResetProgress = Cast<UProgressBar>(Panel->WidgetTree->FindWidget(TEXT("ResetHoldProgress")));
-			auto* PreviousIcon = Cast<UTerKeyHintWidget>(Panel->WidgetTree->FindWidget(TEXT("TabPreviousHint")));
-			auto* NextIcon = Cast<UTerKeyHintWidget>(Panel->WidgetTree->FindWidget(TEXT("TabNextHint")));
+			auto* Diagram = Panel->WidgetTree->FindWidget(TEXT("ControllerDiagram"));
 			auto* BackHint = Cast<UTerKeyHintWidget>(Panel->WidgetTree->FindWidget(TEXT("BackHint")));
+			auto* ResetAllHint = Cast<UTerKeyHintWidget>(Panel->WidgetTree->FindWidget(TEXT("ResetAllHint")));
+			auto* ResetHint = Cast<UTerKeyHintWidget>(Panel->WidgetTree->FindWidget(TEXT("ResetHint")));
+			auto* ConfirmHint = Cast<UTerKeyHintWidget>(Panel->WidgetTree->FindWidget(TEXT("ConfirmHint")));
 			auto* TabScreen = Cast<UButton>(Panel->WidgetTree->FindWidget(TEXT("TabScreen")));
-			auto* LeftModifier = Cast<UTextBlock>(Panel->WidgetTree->FindWidget(TEXT("GamepadModifierLeft")));
-			auto* RightModifier = Cast<UTextBlock>(Panel->WidgetTree->FindWidget(TEXT("GamepadModifierRight")));
 			if (TestNotNull(TEXT("Pages bound"), Pages) && TestNotNull(TEXT("Volume bound"), Slider)
-				&& TestNotNull(TEXT("Value label"), Value) && TestNotNull(TEXT("Apply button"), Apply)
+				&& TestNotNull(TEXT("Value label"), Value) && TestNotNull(TEXT("Graphics choice"), GraphicsMode)
 				&& TestNotNull(TEXT("Key bindings container"), Bindings)
 				&& TestNotNull(TEXT("Settings scroll"), SettingsScroll)
-				&& TestNotNull(TEXT("Controls detail panel"), ControlsRight)
+				&& TestNotNull(TEXT("Description title"), DescriptionTitle) && TestNotNull(TEXT("Description text"), DescriptionText)
+				&& TestNotNull(TEXT("Option popup"), ChoicePopup)
 				&& TestNotNull(TEXT("Rebind modal"), RebindModal)
-				&& TestNotNull(TEXT("Reset hold progress"), ResetProgress)
-				&& TestNotNull(TEXT("Previous tab icon"), PreviousIcon)
-				&& TestNotNull(TEXT("Next tab icon"), NextIcon)
-				&& TestNotNull(TEXT("Back key hint"), BackHint)
-				&& TestNotNull(TEXT("Screen tab"), TabScreen)
-				&& TestNotNull(TEXT("Left modifier layer"), LeftModifier)
-				&& TestNotNull(TEXT("Right modifier layer"), RightModifier))
+				&& TestNotNull(TEXT("Controller diagram"), Diagram)
+				&& TestNotNull(TEXT("Back key hint"), BackHint) && TestNotNull(TEXT("Reset all key hint"), ResetAllHint)
+				&& TestNotNull(TEXT("Reset category key hint"), ResetHint) && TestNotNull(TEXT("Select key hint"), ConfirmHint)
+				&& TestNotNull(TEXT("Screen category"), TabScreen))
 			{
-				TestNotNull(TEXT("Keyboard Q glyph loads"), LoadObject<UTexture2D>(nullptr,
-					TEXT("/Game/Ter/UI/Foundation/Texture/Controller_Icon/Keyboard___Mouse/Default/keyboard_q.keyboard_q")));
-				TestNotNull(TEXT("Keyboard E glyph loads"), LoadObject<UTexture2D>(nullptr,
-					TEXT("/Game/Ter/UI/Foundation/Texture/Controller_Icon/Keyboard___Mouse/Default/keyboard_e.keyboard_e")));
-				for (const ETerUIKeyHint Hint : {ETerUIKeyHint::Back, ETerUIKeyHint::Confirm, ETerUIKeyHint::Reset, ETerUIKeyHint::TabPrevious, ETerUIKeyHint::TabNext})
-				{
-					TestNotNull(TEXT("Keyboard hint glyph loads"), TerUIKeyIcons::LoadIcon(Hint, ECommonInputType::MouseAndKeyboard, FString()));
-					TestNotNull(TEXT("Xbox hint glyph loads"), TerUIKeyIcons::LoadIcon(Hint, ECommonInputType::Gamepad, FString()));
-					TestNotNull(TEXT("PlayStation hint glyph loads"), TerUIKeyIcons::LoadIcon(Hint, ECommonInputType::Gamepad, TEXT("PS5")));
-				}
-				TestNotNull(TEXT("Xbox controller picture loads"), LoadObject<UTexture2D>(nullptr,
-					TEXT("/Game/Ter/UI/Foundation/Texture/Controller_Icon/Xbox_Series/Default/controller_xboxseries.controller_xboxseries")));
-				TestFalse(TEXT("Category tabs never take focus"), TabScreen->GetIsFocusable());
+				TestTrue(TEXT("Categories take focus"), TabScreen->GetIsFocusable());
+				TestFalse(TEXT("Option popup starts closed"), Panel->IsChoicePopupOpen());
+				TestEqual(TEXT("Graphics preset has four options"), GraphicsMode->GetOptionCount(), 4);
 				const auto ActivePageName = [Pages]() { return Pages->GetActiveWidget() ? Pages->GetActiveWidget()->GetFName() : NAME_None; };
-				TestEqual(TEXT("Screen is initial page"), ActivePageName(), FName(TEXT("ScreenPage")));
+				TestEqual(TEXT("First category is initial page"), ActivePageName(), FName(TEXT("LanguagePage")));
+				TestFalse(TEXT("Category description shown"), DescriptionText->GetText().IsEmpty());
 				const TArray<TPair<FName, FName>> TabPages{{TEXT("Language"), TEXT("LanguagePage")}, {TEXT("Gameplay"), TEXT("PlaceholderPage")},
 					{TEXT("Camera"), TEXT("CameraPage")}, {TEXT("Screen"), TEXT("ScreenPage")}, {TEXT("Audio"), TEXT("AudioPage")},
 					{TEXT("Misc"), TEXT("PlaceholderPage")}, {TEXT("Controls"), TEXT("ControlsPage")}};
@@ -178,15 +189,53 @@ bool FTerFrontEndAssets::RunTest(const FString&)
 					Panel->SelectTab(TabPage.Key);
 					TestEqual(FString::Printf(TEXT("%s page"), *TabPage.Key.ToString()), ActivePageName(), TabPage.Value);
 				}
+				TArray<TWeakObjectPtr<UWidget>> OriginalBindingRows;
+				for (int32 Index = 0; Index < Bindings->GetChildrenCount(); ++Index)
+				{
+					OriginalBindingRows.Add(Bindings->GetChildAt(Index));
+				}
+				Panel->SelectTab(TEXT("Controls"));
+				TestEqual(TEXT("Controls tab reuses the key binding row count"), Bindings->GetChildrenCount(), OriginalBindingRows.Num());
+				for (int32 Index = 0; Index < OriginalBindingRows.Num(); ++Index)
+				{
+					TestTrue(FString::Printf(TEXT("Controls tab reuses key binding row %d"), Index),
+						OriginalBindingRows[Index].Get() == Bindings->GetChildAt(Index));
+				}
+				Panel->SelectTab(TEXT("Audio"));
 				Slider->SetStep(3, true);
-				TestEqual(TEXT("Draft does not alter settings"), Settings->MusicVolume, 1.f);
-				TestTrue(TEXT("Draft enables Apply"), Apply->GetIsEnabled());
+				TestEqual(TEXT("A change applies immediately"), Settings->MusicVolume, 0.3f, 0.001f);
 				TestEqual(TEXT("Step label populated"), Value->GetText().ToString(), FString(TEXT("3")));
-				Panel->CloseSettings(); TestEqual(TEXT("Closing discards unapplied draft"), Settings->MusicVolume, 1.f);
+				auto Saved = TStrongObjectPtr<UTerGameUserSettings>(NewObject<UTerGameUserSettings>());
+				Saved->LoadConfig(UTerGameUserSettings::StaticClass(), *TestFile);
+				TestEqual(TEXT("A change is saved"), Saved->MusicVolume, 0.3f, 0.001f);
+				Panel->ResetToDefaults(false);
+				TestEqual(TEXT("Category reset restores the default"), Settings->MusicVolume, 1.f);
+				TestEqual(TEXT("Category reset updates the slider"), Slider->GetStep(), 10);
+				Panel->CloseSettings();
 			}
 		}
 	}
+	IFileManager::Get().Delete(*TestFile);
 	UWorld* World = Instance->GetWorld(); Instance->Shutdown(); GEngine->DestroyWorldContext(World); World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerPIEKeepsEditorSettings, "Ter.FrontEnd.PIEKeepsEditorSettings",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerPIEKeepsEditorSettings::RunTest(const FString&)
+{
+	if (!GIsEditor) { AddInfo(TEXT("Editor-only behaviour.")); return true; }
+	// Language: the editor culture stays; only game text is previewed.
+	const FString EditorCulture = FInternationalization::Get().GetCurrentCulture()->GetName();
+	const FString Target = EditorCulture.StartsWith(TEXT("ko")) ? TEXT("en") : TEXT("ko");
+	UTerPIESettingsSubsystem::ApplyGameCulture(nullptr, Target);
+	TestEqual(TEXT("Editor culture is unchanged"), FInternationalization::Get().GetCurrentCulture()->GetName(), EditorCulture);
+	FTextLocalizationManager::Get().DisableGameLocalizationPreview();
+
+	// Brightness: only game viewports get the gamma; the engine gamma the editor viewports render with stays.
+	const float EditorGamma = GEngine->DisplayGamma;
+	UTerGameUserSettings::ApplyDisplayGamma(EditorGamma + 0.3f);
+	TestEqual(TEXT("Editor gamma is unchanged"), GEngine->DisplayGamma, EditorGamma);
 	return true;
 }
 
@@ -240,6 +289,26 @@ bool FTerFrontEndExperienceIsolation::RunTest(const FString&)
 			TEXT("/Game/Ter/UI/Fonts/Preload/DA_FontPreload_Display.DA_FontPreload_Display"),
 			TEXT("/Game/Ter/UI/Fonts/FNT_Display.FNT_Display")})
 		{ TestTrue(FString::Printf(TEXT("Client preloads %s"), Path), Client->AssetPaths.Contains(FTopLevelAssetPath(Path))); }
+		TArray<FSoftObjectPath> StylePaths;
+		UTerUIStyleSettings::Get().GetPreloadPaths(StylePaths);
+		TestEqual(TEXT("Client preloads every configured UI style dependency"), StylePaths.Num(), 14);
+		for (const FSoftObjectPath& Path : StylePaths)
+		{
+			TestTrue(FString::Printf(TEXT("Client preloads UI style %s"), *Path.ToString()),
+				Client->AssetPaths.Contains(Path.GetAssetPath()));
+		}
+		TArray<FSoftObjectPath> InputIconPaths;
+		TerUIKeyIcons::GetPreloadPaths(InputIconPaths);
+		TestEqual(TEXT("Client preloads exactly the supported input hint icons"), InputIconPaths.Num(), 24);
+		for (const FSoftObjectPath& Path : InputIconPaths)
+		{
+			TestTrue(FString::Printf(TEXT("Client preloads input hint %s"), *Path.ToString()),
+				Client->AssetPaths.Contains(Path.GetAssetPath()));
+		}
+		const FSoftObjectPath PlayerInputConfigPath =
+			GetDefault<UTerInputSettings>()->PlayerInputConfig.ToSoftObjectPath();
+		TestTrue(TEXT("Client preloads the player input config"),
+			Client->AssetPaths.Contains(PlayerInputConfigPath.GetAssetPath()));
 	}
 	UClass* GameplayExperienceClass = LoadClass<UTerExperienceDefinition>(nullptr,
 		TEXT("/Game/Ter/Experiences/B_MainExperience.B_MainExperience_C"));

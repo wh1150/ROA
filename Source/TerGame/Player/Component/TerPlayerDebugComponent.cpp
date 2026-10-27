@@ -10,6 +10,7 @@
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/Data/TerCharacterMovementProfile.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
 
@@ -33,6 +34,13 @@ void UTerPlayerDebugComponent::BeginPlay()
 	Super::BeginPlay();
 
 #if !UE_BUILD_SHIPPING
+	if (const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner()))
+	{
+		if (UTerAttackTraceComponent* Trace = Character->GetAttackTraceComponent())
+		{
+			Trace->DebugSettings.bShowTrace = bShowAttackTrace;
+		}
+	}
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
 		ActionStateListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
@@ -196,16 +204,46 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 
 #if ENABLE_DRAW_DEBUG && !UE_BUILD_SHIPPING
 	ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
-	if (DebugMode == ETerPlayerDebugMode::Off || !Character || !Character->IsLocallyControlled())
+	if (!Character || !Character->IsLocallyControlled())
+	{
+		return;
+	}
+	UTerAttackTraceComponent* Trace = Character->GetAttackTraceComponent();
+	if (Trace && Trace->DebugSettings.bShowTrace != bShowAttackTrace)
+	{
+		Trace->DebugSettings.bShowTrace = bShowAttackTrace;
+	}
+	if (DebugMode == ETerPlayerDebugMode::Off)
 	{
 		return;
 	}
 
 	const UTerComboComponent* Combo = Character->GetComboComponent();
 	const UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement();
-	const UTerAttackTraceComponent* Trace = Character->GetAttackTraceComponent();
 	UAbilitySystemComponent* AbilitySystem = Character->GetAbilitySystemComponent();
 	FString Text;
+	if (DebugMode == ETerPlayerDebugMode::JumpAttack && Movement)
+	{
+		const UTerCharacterMovementProfile* Data = Movement->GetLocomotionData();
+		float Height;
+		const bool bHasGround = Movement->GetJumpAttackHeight(Height);
+		Text = TEXT("Jump Attack Debug\n");
+		Text += bHasGround ? FString::Printf(TEXT("Current height: %.1f cm\n"), Height)
+			: TEXT("Current height: no ground in trace range\n");
+		Text += FString::Printf(TEXT("End start height: %.1f cm\n"), Data->JumpAttackEndStartHeight);
+		Text += FString::Printf(TEXT("Landing slide: %.1f cm  Duration: %.2fs (0 = auto)\n"),
+			Data->JumpAttackLandingSlideDistance, Data->JumpAttackLandingSlideDuration);
+		Text += FString::Printf(TEXT("Minimum attack height: %.1f cm\nHeight range: %.1f - %.1f cm -> Distance: %.1f - %.1f cm\n"),
+			Data->JumpAttackMinHeight, Data->JumpAttackForwardHeightRange.X, Data->JumpAttackForwardHeightRange.Y,
+			Data->JumpAttackForwardDistanceRange.X, Data->JumpAttackForwardDistanceRange.Y);
+		Text += FString::Printf(TEXT("State: %s\nStart height: %.1f cm\nForward: %.1f / %.1f cm\nPlanned speed: %.1f cm/s\nForward blocked: %s\n"),
+			Movement->IsJumpAttacking() ? (Movement->IsJumpAttackDescending() ? TEXT("Descent") : TEXT("Rise"))
+				: (Movement->IsJumpAttackLandingSliding() ? TEXT("Landing slide") : TEXT("Idle")),
+			Movement->GetJumpAttackStartHeight(), Movement->GetJumpAttackTravelledDistance(), Movement->GetJumpAttackTargetDistance(),
+			Movement->GetJumpAttackForwardSpeed(), Movement->IsJumpAttackForwardBlocked() ? TEXT("Yes") : TEXT("No"));
+		DrawDebugString(GetWorld(), TextOffset, Text, Character, FColor::White, 0.0f, true);
+		return;
+	}
 	if (DebugMode == ETerPlayerDebugMode::Hit)
 	{
 		const APlayerController* DebugController = Cast<APlayerController>(Character->GetController());
@@ -283,7 +321,7 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			{
 				CachedInputs.Add(Input == ETerAttackInput::Weak ? TEXT("Weak") : TEXT("Strong"));
 			}
-			Text += FString::Printf(TEXT("Charge cache: [%s]\n"), *FString::Join(CachedInputs, TEXT(", ")));
+			Text += FString::Printf(TEXT("Weak combo: [%s]\n"), *FString::Join(CachedInputs, TEXT(", ")));
 			const FGameplayAbilitySpec* PendingSpec = AbilitySystem
 				? AbilitySystem->FindAbilitySpecFromHandle(Combo->GetPendingAbility()) : nullptr;
 			Text += FString::Printf(TEXT("Input buffer: %s  Transition: %s\nQueued: %s  Queued hold: %s\n"),

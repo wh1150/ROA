@@ -44,7 +44,26 @@ void UTerSystemMenuWidget::NativeDestruct()
 
 UWidget* UTerSystemMenuWidget::NativeGetDesiredFocusTarget() const
 {
+	// Keep the focused button when CommonUI refocuses on an input method change (see UTerPauseMenuWidget).
+	if (APlayerController* PlayerController = GetOwningPlayer())
+	{
+		for (UButton* Button : {SaveButton.Get(), LoadButton.Get(), OptionsButton.Get(), TitleButton.Get(), QuitButton.Get()})
+		{
+			if (Button && Button->HasUserFocus(PlayerController)) { return Button; }
+		}
+	}
 	return LastFocusedButton.IsValid() ? LastFocusedButton.Get() : SaveButton.Get();
+}
+
+FReply UTerSystemMenuWidget::NativeOnFocusReceived(const FGeometry& Geometry, const FFocusEvent& Event)
+{
+	// Same as the pause panel: never leave focus on the panel itself, where no button can be entered.
+	if (UWidget* FocusTarget = NativeGetDesiredFocusTarget())
+	{
+		FocusTarget->SetUserFocus(GetOwningPlayer());
+		return FReply::Handled();
+	}
+	return Super::NativeOnFocusReceived(Geometry, Event);
 }
 
 FReply UTerSystemMenuWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)

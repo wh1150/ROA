@@ -1,171 +1,392 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Player/Component/TerEquipmentManagerComponent.h"
+#include "Items/Equipment/TerEquipmentValidation.h"
+#include "UObject/UnrealType.h"
+#include "Items/Equipment/TerEquipmentSetDefinition.h"
+#include "Items/Equipment/TerEquipmentEffectRuntime.h"
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemInterface.h"
+#include "AbilitySystem/TerPlayerAttributeSet.h"
+#include "AbilitySystem/TerGameplayAbility_EquipmentScript.h"
+#include "AbilitySystem/TerGameplayAbility_EquipmentPassive.h"
+#include "GameplayAbilitySpec.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
-#include "HAL/IConsoleManager.h"
-#include "Items/Equipment/TerEquipmentDefinition.h"
 #include "Items/Equipment/TerEquipmentInstance.h"
 #include "Items/Fragment/TerItemFragment_AnimationData.h"
 #include "Items/Fragment/TerItemFragment_Equippable.h"
+#include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
 #include "Items/Fragment/TerItemFragment_WeaponPresentation.h"
 #include "Items/TerItemDefinition.h"
 #include "Items/TerItemInstance.h"
+#include "Items/TerItemRowData.h"
 #include "Items/TerItemTags.h"
+#include "Items/TerItemMessages.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "Player/Combat/Data/TerAttackMotionPreset.h"
+#include "Player/Combat/Data/TerBurstSlotUpgradeModuleData.h"
+#include "Items/Fragment/TerItemFragment_BurstSlotUpgradeModule.h"
 #include "Player/Combat/Data/TerGuardMotionData.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
+#include "Player/Component/TerEquipmentActorComponent.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
 #include "Player/TerPlayerState.h"
 #include "Save/TerSaveGameSubsystem.h"
-#include "Save/TerSaveSectionSerialization.h"
 #include "TransformMotion/TerPresentationActor.h"
 #include "System/TerAssetManager.h"
 #include "TerLogChannels.h"
+#if WITH_EDITOR
+#include "Misc/DataValidation.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerEquipmentManagerComponent)
 
 namespace TerEquipmentManagerComponentPrivate
 {
-	bool TryGetEquipmentSlot(const FString& SlotName, ETerEquipmentSlot& OutSlot)
+	UAbilitySystemComponent* GetAbilitySystem(const AActor* Owner)
 	{
-		if (SlotName == TEXT("Katana"))
-		{
-			OutSlot = ETerEquipmentSlot::Katana;
-			return true;
-		}
-
-		if (SlotName == TEXT("GreatSword"))
-		{
-			OutSlot = ETerEquipmentSlot::GreatSword;
-			return true;
-		}
-
-		return false;
+		const IAbilitySystemInterface* Interface = Cast<IAbilitySystemInterface>(Owner);
+		return Interface ? Interface->GetAbilitySystemComponent() : nullptr;
 	}
 
-	FString GetEquipmentSlotName(const ETerEquipmentSlot EquipmentSlot)
+	bool GetPowerCost(const UTerItemDefinition& Definition, float& OutCost, FString& OutError)
 	{
-		switch (EquipmentSlot)
+		OutCost = 0.0f;
+		const auto* Equippable = Definition.FindFragment<UTerItemFragment_Equippable>();
+		return !Equippable || Equippable->GetPowerCost(Definition, OutCost, OutError);
+	}
+
+	bool ResolveLoadedEquippedAssets(
+		const UTerItemDefinition* ItemDefinition,
+		FString& OutError,
+		TArray<TObjectPtr<UObject>>* OutAssets)
+	{
+		if (OutAssets) OutAssets->Reset();
+		OutError.Reset();
+		if (!IsValid(ItemDefinition))
 		{
-		case ETerEquipmentSlot::Katana:
-			return TEXT("Katana");
-		case ETerEquipmentSlot::GreatSword:
-			return TEXT("GreatSword");
-		case ETerEquipmentSlot::None:
-		default:
-			return FString();
+			OutError = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("ItemDefinition")), TEXT("아이템 정의가 유효하지 않음"));
+			return false;
 		}
+
+		TArray<FSoftObjectPath> EquippedPaths;
+		const FPrimaryAssetId DefinitionId = ItemDefinition->GetPrimaryAssetId();
+		if (!DefinitionId.IsValid()
+			|| !UTerAssetManager::Get().GetPrimaryAssetLoadList(EquippedPaths, DefinitionId, { FTerBundles::Equipped }, false))
+		{
+			OutError = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("ItemDefinition.PrimaryAssetId")), TEXT("AssetManager에 등록되지 않음"), DefinitionId.ToString(), TEXT("registered PrimaryAssetId"));
+			return false;
+		}
+		for (const FSoftObjectPath& Path : EquippedPaths)
+		{
+			UObject* Asset = Path.ResolveObject();
+			if (!Asset)
+			{
+				OutError = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("ItemDefinition.Equipped")), TEXT("에셋이 로드되지 않음"), Path.ToString(), TEXT("resident asset"));
+				if (OutAssets) OutAssets->Reset();
+				return false;
+			}
+			if (OutAssets) OutAssets->Add(Asset);
+		}
+		return true;
+	}
+
+}
+
+UTerEquipmentManagerComponent::UTerEquipmentManagerComponent()
+{
+	const auto AddSlot = [this](FGameplayTag SlotType, FGameplayTag EquippedTag, const FText& DisplayName)
+	{
+		FTerEquipmentSlotLayout& Entry = SlotLayout.AddDefaulted_GetRef();
+		Entry.SlotType = SlotType;
+		Entry.EquippedTag = EquippedTag;
+		Entry.DisplayName = DisplayName;
+	};
+	AddSlot(TerEquipmentSlotTags::Weapon_Katana, TerItemTags::Equipment_Equipped_Katana, NSLOCTEXT("TerEquipmentSlots", "Weapon_Katana", "Katana"));
+	AddSlot(TerEquipmentSlotTags::Weapon_GreatSword, TerItemTags::Equipment_Equipped_GreatSword, NSLOCTEXT("TerEquipmentSlots", "Weapon_GreatSword", "Great sword"));
+	AddSlot(TerEquipmentSlotTags::CharacterModule_Head, TerItemTags::Equipment_Equipped_CharacterModule_Head, NSLOCTEXT("TerEquipmentSlots", "CharacterModule_Head", "Head"));
+	AddSlot(TerEquipmentSlotTags::CharacterModule_Torso, TerItemTags::Equipment_Equipped_CharacterModule_Torso, NSLOCTEXT("TerEquipmentSlots", "CharacterModule_Torso", "Torso"));
+	AddSlot(TerEquipmentSlotTags::CharacterModule_Arm, TerItemTags::Equipment_Equipped_CharacterModule_Arm, NSLOCTEXT("TerEquipmentSlots", "CharacterModule_Arm", "Arm"));
+	AddSlot(TerEquipmentSlotTags::CharacterModule_Leg, TerItemTags::Equipment_Equipped_CharacterModule_Leg, NSLOCTEXT("TerEquipmentSlots", "CharacterModule_Leg", "Leg"));
+	AddSlot(TerEquipmentSlotTags::BurstModule_1, TerItemTags::Equipment_Equipped_BurstModule_1, NSLOCTEXT("TerEquipmentSlots", "BurstModule_1", "버스트 1"));
+	AddSlot(TerEquipmentSlotTags::BurstModule_2, TerItemTags::Equipment_Equipped_BurstModule_2, NSLOCTEXT("TerEquipmentSlots", "BurstModule_2", "버스트 2"));
+	AddSlot(TerEquipmentSlotTags::BurstModule_3, TerItemTags::Equipment_Equipped_BurstModule_3, NSLOCTEXT("TerEquipmentSlots", "BurstModule_3", "버스트 3"));
+	AddSlot(TerEquipmentSlotTags::BurstModule_4, TerItemTags::Equipment_Equipped_BurstModule_4, NSLOCTEXT("TerEquipmentSlots", "BurstModule_4", "버스트 4"));
+}
+
+FTerItemInfoContext UTerEquipmentManagerComponent::GetItemInfoContext() const
+{
+	FTerItemInfoContext Context;
+	for (const FTerEquipmentSlotLayout& Entry : SlotLayout)
+	{
+		Context.SlotDisplayNames.Add(Entry.SlotType, Entry.DisplayName);
+	}
+	Context.EquipmentSets = SetSummaries;
+	for (const auto& Pair : EquipmentInstances)
+	{
+		const auto* Instance = Pair.Value.Get();
+		const auto* Source = Instance ? Instance->GetEffectSource() : nullptr;
+		if (Source && Instance->GetSourceItemInstance())
+			Context.EquippedEffectSources.Add(Instance->GetSourceItemInstance()->GetInstanceId(), *Source);
+	}
+	return Context;
+}
+
+FText UTerEquipmentManagerComponent::GetSlotDisplayName(FGameplayTag SlotType) const
+{
+	for (const auto& Entry : SlotLayout)
+		if (Entry.SlotType == SlotType && !Entry.DisplayName.IsEmpty()) return Entry.DisplayName;
+	return FText::FromString(SlotType.ToString());
+}
+
+void UTerEquipmentManagerComponent::CollectSlotLayoutErrors(TArray<FString>& Errors) const
+{
+	using namespace TerEquipmentValidation;
+	TSet<FGameplayTag> SlotTypes;
+	for (int32 Index = 0; Index < SlotLayout.Num(); ++Index)
+	{
+		const auto& Entry = SlotLayout[Index];
+		const FString Location = Path(this, FString::Printf(TEXT("EquipmentManager.SlotLayout[%d]"), Index));
+		if ((Entry.SlotType == TerEquipmentSlots::Katana.SlotType || Entry.SlotType == TerEquipmentSlots::GreatSword.SlotType) && Entry.SlotCount != 1)
+			Errors.Add(Message(Location + TEXT(".SlotCount"), TEXT("무기 슬롯은 칸이 하나여야 함"), LexToString(Entry.SlotCount), TEXT("1")));
+		if (TerEquipmentSlots::GetBurstNumber(Entry.SlotType) != 0 && Entry.SlotCount != 1)
+			Errors.Add(Message(Location + TEXT(".SlotCount"), TEXT("번호별 버스트 슬롯은 칸이 하나여야 함"), LexToString(Entry.SlotCount), TEXT("1")));
+		if (!FTerEquipmentSlot::IsValidSlotType(Entry.SlotType)) Errors.Add(Message(Location + TEXT(".SlotType"), TEXT("슬롯 종류가 유효하지 않음"), Entry.SlotType.ToString(), TEXT("Ter.Item.Equipment.Slot child")));
+		if (TerEquipmentSlotCompatibility::IsCommonItemType(Entry.SlotType)) Errors.Add(Message(Location + TEXT(".SlotType"), TEXT("Common은 물리 슬롯에 사용할 수 없음"), Entry.SlotType.ToString(), TEXT("physical slot type")));
+		if (Entry.SlotCount < 1) Errors.Add(Message(Location + TEXT(".SlotCount"), TEXT("칸 개수는 양수여야 함"), LexToString(Entry.SlotCount), TEXT(">= 1")));
+		if (SlotTypes.Contains(Entry.SlotType)) Errors.Add(Message(Location + TEXT(".SlotType"), TEXT("슬롯 종류가 중복됨"), Entry.SlotType.ToString(), TEXT("unique slot type")));
+		if (!Entry.EquippedTag.IsValid()) Errors.Add(Message(Location + TEXT(".EquippedTag"), TEXT("장착 태그가 지정되지 않음")));
+		if (Entry.EquippedTag == TerItemTags::Equipment_Equipped) Errors.Add(Message(Location + TEXT(".EquippedTag"), TEXT("장착 태그에 루트를 사용할 수 없음"), Entry.EquippedTag.ToString(), TEXT("Ter.Item.Equipment.Equipped child")));
+		if (Entry.EquippedTag.IsValid() && !Entry.EquippedTag.MatchesTag(TerItemTags::Equipment_Equipped)) Errors.Add(Message(Location + TEXT(".EquippedTag"), TEXT("장착 태그의 계층이 다름"), Entry.EquippedTag.ToString(), TEXT("Ter.Item.Equipment.Equipped child")));
+		SlotTypes.Add(Entry.SlotType);
 	}
 }
 
-#if !UE_BUILD_SHIPPING
-namespace TerEquipmentManagerComponentPrivate
+bool UTerEquipmentManagerComponent::ValidateSlotLayout(FString& OutError) const
 {
-	ATerPlayerState* GetFirstTerPlayerState(UWorld* World)
+	TArray<FString> Errors;
+	CollectSlotLayoutErrors(Errors);
+	OutError = FString::Join(Errors, TEXT("\n"));
+	return Errors.IsEmpty();
+}
+
+#if WITH_EDITOR
+void UTerEquipmentManagerComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UTerEquipmentManagerComponent, SlotLayout))
 	{
-		APlayerController* PlayerController = World ? World->GetFirstPlayerController() : nullptr;
-		return PlayerController ? PlayerController->GetPlayerState<ATerPlayerState>() : nullptr;
+		bSlotLayoutValidated = false;
+		bSlotLayoutValid = false;
+		SlotLayoutError.Reset();
 	}
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
 
-	UTerItemInstance* GetDebugInventoryItem(const TArray<FString>& Args, UWorld* World)
-	{
-		ATerPlayerState* PlayerState = GetFirstTerPlayerState(World);
-		UTerInventoryManagerComponent* Inventory = PlayerState ? PlayerState->GetInventoryManagerComponent() : nullptr;
-		if (!Inventory || Args.IsEmpty() || !Args[0].IsNumeric())
-		{
-			UE_LOG(LogTer, Warning, TEXT("EQUIPMENT DEBUG: expected an InventoryIndex from TerInventoryDump."));
-			return nullptr;
-		}
-		return Inventory->FindItemByIndex(FCString::Atoi(*Args[0]));
-	}
-
-	FAutoConsoleCommandWithWorldAndArgs CCmdTerEquipInventoryItem(
-		TEXT("Ter.Debug.EquipInventoryItem"),
-		TEXT("Temporarily equips an inventory item by index. Usage: Ter.Debug.EquipInventoryItem <InventoryIndex>"),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			ATerPlayerState* PlayerState = GetFirstTerPlayerState(World);
-			UTerItemInstance* ItemInstance = GetDebugInventoryItem(Args, World);
-			UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr;
-			const bool bAccepted = Equipment && ItemInstance && Equipment->EquipItem(ItemInstance);
-			UE_LOG(LogTer, Log, TEXT("EQUIPMENT DEBUG: equip index %s %s."),
-				Args.IsEmpty() ? TEXT("<missing>") : *Args[0], bAccepted ? TEXT("accepted") : TEXT("failed"));
-		}));
-
-	FAutoConsoleCommandWithWorldAndArgs CCmdTerUnequipInventoryItem(
-		TEXT("Ter.Debug.UnequipInventoryItem"),
-		TEXT("Temporarily unequips an inventory item by index. Usage: Ter.Debug.UnequipInventoryItem <InventoryIndex>"),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-		{
-			ATerPlayerState* PlayerState = GetFirstTerPlayerState(World);
-			UTerItemInstance* ItemInstance = GetDebugInventoryItem(Args, World);
-			UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr;
-			const bool bSucceeded = Equipment && ItemInstance && Equipment->UnequipItem(ItemInstance);
-			UE_LOG(LogTer, Log, TEXT("EQUIPMENT DEBUG: unequip index %s %s."),
-				Args.IsEmpty() ? TEXT("<missing>") : *Args[0], bSucceeded ? TEXT("succeeded") : TEXT("failed"));
-		}));
+EDataValidationResult UTerEquipmentManagerComponent::IsDataValid(FDataValidationContext& Context) const
+{
+	const auto SuperResult = Super::IsDataValid(Context);
+	TArray<FString> Errors;
+	CollectSlotLayoutErrors(Errors);
+	for (int32 Index = 0; Index < SlotLayout.Num(); ++Index)
+		if (SlotLayout[Index].DisplayName.IsEmpty()) Context.AddWarning(FText::FromString(TerEquipmentValidation::Message(
+			TerEquipmentValidation::Path(this, FString::Printf(TEXT("EquipmentManager.SlotLayout[%d].DisplayName"), Index)), TEXT("표시 이름이 없어 태그를 표시함"))));
+	return CombineDataValidationResults(SuperResult, TerEquipmentValidation::Report(Context, Errors));
 }
 #endif
 
-bool UTerEquipmentManagerComponent::EquipItem(UTerItemInstance* ItemInstance)
+bool UTerEquipmentManagerComponent::IsValidSlot(const FTerEquipmentSlot EquipmentSlot) const
+{
+	FString Error;
+	if (!EquipmentSlot.IsValid() || !GetCachedSlotLayoutValidity(Error))
+	{
+		return false;
+	}
+	for (const FTerEquipmentSlotLayout& Entry : SlotLayout)
+	{
+		if (Entry.SlotType == EquipmentSlot.SlotType)
+		{
+			return EquipmentSlot.SlotIndex < Entry.SlotCount;
+		}
+	}
+	return false;
+}
+
+float UTerEquipmentManagerComponent::GetUsedPower() const
+{
+	float UsedPower = 0.0f;
+	for (const auto& Pair : EquipmentInstances)
+	{
+		if (Pair.Value)
+		{
+			UsedPower += Pair.Value->GetAppliedPowerCost();
+		}
+	}
+	return UsedPower;
+}
+
+bool UTerEquipmentManagerComponent::ValidateEquipmentDuplicates(const UTerItemInstance* ItemInstance,
+	const FTerEquipmentSlot EquipmentSlot) const
+{
+	const UTerItemDefinition* Definition = ItemInstance ? ItemInstance->GetDefinition() : nullptr;
+	const auto* Equippable = Definition ? Definition->FindFragment<UTerItemFragment_Equippable>() : nullptr;
+	if (!Equippable) return false;
+	bool bAllowDuplicates = Equippable->bAllowDuplicateRowName;
+	int32 Before = 0;
+	int32 After = 1;
+	for (const auto& Pair : EquipmentInstances)
+	{
+		const UTerItemInstance* Existing = Pair.Value ? Pair.Value->GetSourceItemInstance() : nullptr;
+		const UTerItemDefinition* ExistingDefinition = Existing ? Existing->GetDefinition() : nullptr;
+		if (!ExistingDefinition || ExistingDefinition->GetRowName() != Definition->GetRowName()) continue;
+		++Before;
+		const auto* ExistingEquippable = ExistingDefinition->FindFragment<UTerItemFragment_Equippable>();
+		bAllowDuplicates &= ExistingEquippable && ExistingEquippable->bAllowDuplicateRowName;
+		if (Pair.Key != EquipmentSlot && Existing != ItemInstance) ++After;
+	}
+	// Preserve restored violations, but do not let a request increase them. Moves and replacements remain legal.
+	if (!bAllowDuplicates && After > 1 && After > Before)
+	{
+		UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(TerEquipmentValidation::Path(Definition, TEXT("Equippable.bAllowDuplicateRowName")), TEXT("중복 장착이 허용되지 않음"), Definition->GetRowName().ToString(), TEXT("unique RowName")));
+		return false;
+	}
+	return true;
+}
+
+bool UTerEquipmentManagerComponent::ValidateEquipmentPower(const UTerItemInstance* ItemInstance,
+	const FTerEquipmentSlot EquipmentSlot, const float NewPowerCost) const
+{
+	UAbilitySystemComponent* AbilitySystem = TerEquipmentManagerComponentPrivate::GetAbilitySystem(GetOwner());
+	if (!AbilitySystem || !AbilitySystem->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetMaxPowerAttribute()))
+	{
+		UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemInstance ? ItemInstance->GetDefinition() : nullptr, TEXT("EquipmentManager.ASC.MaxPower")), TEXT("소유자 ASC에 MaxPower AttributeSet이 없음")));
+		return false;
+	}
+	// Exclude the destination and the source's original cell once each, including during a move.
+	double RequiredPower = NewPowerCost;
+	double ReplacedPower = 0.0;
+	for (const auto& Pair : EquipmentInstances)
+	{
+		if (!Pair.Value)
+		{
+			continue;
+		}
+		if (Pair.Key == EquipmentSlot || Pair.Value->GetSourceItemInstance() == ItemInstance)
+		{
+			ReplacedPower += Pair.Value->GetAppliedPowerCost();
+		}
+		else
+		{
+			RequiredPower += Pair.Value->GetAppliedPowerCost();
+		}
+	}
+	// D38: a request that does not increase used power is allowed even above the budget.
+	if (NewPowerCost <= ReplacedPower)
+	{
+		return true;
+	}
+	const float MaxPower = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxPowerAttribute());
+	if (!FMath::IsFinite(RequiredPower) || !FMath::IsFinite(MaxPower) || RequiredPower > MaxPower)
+	{
+		UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemInstance ? ItemInstance->GetDefinition() : nullptr, TEXT("Equippable.EquipmentTable.PowerCost")), TEXT("전력 예산을 만족하지 못함"), LexToString(RequiredPower), TEXT("<= ") + LexToString(MaxPower)));
+		return false;
+	}
+	return true;
+}
+
+bool UTerEquipmentManagerComponent::EquipItem(UTerItemInstance* ItemInstance, const FTerEquipmentSlot EquipmentSlot)
 {
 	ATerPlayerState* PlayerState = Cast<ATerPlayerState>(GetOwner());
 	UTerInventoryManagerComponent* Inventory = PlayerState ? PlayerState->GetInventoryManagerComponent() : nullptr;
-	if (!Inventory || !Inventory->ContainsItem(ItemInstance))
+	if (!IsValid(ItemInstance) || !Inventory || !Inventory->ContainsItem(ItemInstance))
 	{
 		UE_LOG(LogTer, Warning, TEXT("Cannot equip item '%s': it is not owned by this player's inventory."), *GetNameSafe(ItemInstance));
 		return false;
 	}
-	return BeginApplyItem(ItemInstance->GetDefinition(), ItemInstance);
-}
-
-bool UTerEquipmentManagerComponent::UnequipItem(UTerItemInstance* ItemInstance)
-{
-	if (!GetOwner() || !GetOwner()->HasAuthority() || !IsValid(ItemInstance))
-	{
-		return false;
-	}
-
 	const UTerItemDefinition* ItemDefinition = ItemInstance->GetDefinition();
-	const UTerItemFragment_Equippable* Equippable = ItemDefinition
-		? ItemDefinition->FindFragment<UTerItemFragment_Equippable>()
-		: nullptr;
-	if (!Equippable || Equippable->EquipmentSlot == ETerEquipmentSlot::None)
+	const UTerItemFragment_Equippable* Equippable = ItemDefinition ? ItemDefinition->FindFragment<UTerItemFragment_Equippable>() : nullptr;
+	if (GetOwner()->HasAuthority() && IsValidSlot(EquipmentSlot) && Equippable && TerEquipmentSlotCompatibility::CanEquip(Equippable->SlotType, EquipmentSlot.SlotType) &&
+		GetEquippedItem(EquipmentSlot) == ItemInstance)
 	{
-		return !ItemInstance->IsEquipped();
-	}
-
-	const ETerEquipmentSlot EquipmentSlot = Equippable->EquipmentSlot;
-	if (const TObjectPtr<UTerItemInstance>* PendingItem = PendingItemInstances.Find(EquipmentSlot);
-		PendingItem && *PendingItem == ItemInstance)
-	{
+		CancelPendingItem(ItemInstance);
 		++EquipmentLoadRevisions.FindOrAdd(EquipmentSlot);
 		PendingItemDefinitions.Remove(EquipmentSlot);
 		PendingItemInstances.Remove(EquipmentSlot);
 		CancelEquipmentLoad(EquipmentSlot);
+		return true;
 	}
+	return BeginApplyItem(ItemDefinition, ItemInstance, EquipmentSlot);
+}
 
-	const UTerEquipmentInstance* EquipmentInstance = GetEquipmentInstance(EquipmentSlot);
-	if (EquipmentInstance && EquipmentInstance->GetSourceItemInstance() == ItemInstance)
+void UTerEquipmentManagerComponent::CancelPendingItem(UTerItemInstance* ItemInstance)
+{
+	TArray<FTerEquipmentSlot> Slots;
+	for (const auto& Pair : PendingItemInstances)
+	{
+		if (Pair.Value == ItemInstance)
+		{
+			Slots.Add(Pair.Key);
+		}
+	}
+	for (const FTerEquipmentSlot Slot : Slots)
+	{
+		++EquipmentLoadRevisions.FindOrAdd(Slot);
+		PendingItemDefinitions.Remove(Slot);
+		PendingItemInstances.Remove(Slot);
+		CancelEquipmentLoad(Slot);
+	}
+}
+
+bool UTerEquipmentManagerComponent::UnequipItem(UTerItemInstance* ItemInstance, const FTerEquipmentSlot EquipmentSlot)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !IsValid(ItemInstance) || !EquipmentSlot.IsValid())
+	{
+		return false;
+	}
+	const TObjectPtr<UTerItemInstance>* PendingItem = PendingItemInstances.Find(EquipmentSlot);
+	const bool bPending = PendingItem && *PendingItem == ItemInstance;
+	const bool bCommitted = GetEquippedItem(EquipmentSlot) == ItemInstance;
+	if (!bPending && !bCommitted)
+	{
+		return false;
+	}
+	// Only this item's requests are canceled; another item's replacement may still complete.
+	CancelPendingItem(ItemInstance);
+	if (bCommitted)
 	{
 		RemoveCommittedEquipment(EquipmentSlot);
+	}
+	return true;
+}
+
+bool UTerEquipmentManagerComponent::RemoveItemEquipment(UTerItemInstance* ItemInstance)
+{
+	FMutationScope Mutation(*this);
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !IsValid(ItemInstance))
+	{
+		return false;
+	}
+	CancelPendingItem(ItemInstance);
+	TArray<FTerEquipmentSlot> Slots;
+	for (const auto& Pair : EquipmentInstances)
+	{
+		if (Pair.Value && Pair.Value->GetSourceItemInstance() == ItemInstance)
+		{
+			Slots.Add(Pair.Key);
+		}
+	}
+	for (const FTerEquipmentSlot Slot : Slots)
+	{
+		RemoveCommittedEquipment(Slot);
 	}
 	return !ItemInstance->IsEquipped();
 }
 
-bool UTerEquipmentManagerComponent::ApplyItemDefinition(const UTerItemDefinition* ItemDefinition)
-{
-	return BeginApplyItem(ItemDefinition, nullptr);
-}
-
-bool UTerEquipmentManagerComponent::BeginApplyItem(const UTerItemDefinition* ItemDefinition, UTerItemInstance* ItemInstance)
+bool UTerEquipmentManagerComponent::BeginApplyItem(const UTerItemDefinition* ItemDefinition, UTerItemInstance* ItemInstance, const FTerEquipmentSlot EquipmentSlot)
 {
 	if (!GetOwner() || !GetOwner()->HasAuthority())
 	{
@@ -175,9 +396,9 @@ bool UTerEquipmentManagerComponent::BeginApplyItem(const UTerItemDefinition* Ite
 	const UTerItemFragment_Equippable* Equippable = ItemDefinition
 		? ItemDefinition->FindFragment<UTerItemFragment_Equippable>()
 		: nullptr;
-	if (!Equippable || Equippable->EquipmentSlot == ETerEquipmentSlot::None)
+	if (!IsValidSlot(EquipmentSlot) || !Equippable || !TerEquipmentSlotCompatibility::CanEquip(Equippable->SlotType, EquipmentSlot.SlotType))
 	{
-		UE_LOG(LogTer, Warning, TEXT("Cannot apply item '%s': an Equippable Fragment with a valid slot is required."), *GetNameSafe(ItemDefinition));
+		UE_LOG(LogTer, Warning, TEXT("Cannot equip item '%s' in %s: invalid layout, slot index or incompatible slot type."), *GetNameSafe(ItemDefinition), *EquipmentSlot.ToString());
 		return false;
 	}
 	const FPrimaryAssetId ItemId = ItemDefinition->GetPrimaryAssetId();
@@ -186,18 +407,26 @@ bool UTerEquipmentManagerComponent::BeginApplyItem(const UTerItemDefinition* Ite
 		UE_LOG(LogTer, Warning, TEXT("Cannot apply item '%s': the PrimaryAssetId is not registered."), *GetNameSafe(ItemDefinition));
 		return false;
 	}
+	float PowerCost = 0.0f;
+	FString DataError;
+	if (!TerEquipmentManagerComponentPrivate::GetPowerCost(*ItemDefinition, PowerCost, DataError))
+	{
+		UE_LOG(LogTer, Warning, TEXT("%s"), *DataError);
+		return false;
+	}
+	if (!ValidateEquipmentDuplicates(ItemInstance, EquipmentSlot) || !ValidateEquipmentPower(ItemInstance, EquipmentSlot, PowerCost))
+	{
+		return false;
+	}
 
-	const ETerEquipmentSlot EquipmentSlot = Equippable->EquipmentSlot;
+	CancelPendingItem(ItemInstance);
 	uint32& LoadRevision = EquipmentLoadRevisions.FindOrAdd(EquipmentSlot);
 	++LoadRevision;
 	PendingItemDefinitions.Remove(EquipmentSlot);
 	PendingItemInstances.Remove(EquipmentSlot);
 	CancelEquipmentLoad(EquipmentSlot);
 	PendingItemDefinitions.Add(EquipmentSlot, ItemDefinition);
-	if (ItemInstance)
-	{
-		PendingItemInstances.Add(EquipmentSlot, ItemInstance);
-	}
+	PendingItemInstances.Add(EquipmentSlot, ItemInstance);
 
 	const TArray<FName> BundlesToLoad = { FTerBundles::Equipped };
 	FAssetManagerLoadParams LoadParams;
@@ -217,7 +446,7 @@ bool UTerEquipmentManagerComponent::BeginApplyItem(const UTerItemDefinition* Ite
 		MoveTemp(LoadParams));
 	if (!PendingItemDefinitions.Contains(EquipmentSlot))
 	{
-		return GetItemDefinition(EquipmentSlot) == ItemDefinition;
+		return GetEquippedItem(EquipmentSlot) == ItemInstance;
 	}
 	if (LoadHandle.IsValid())
 	{
@@ -225,17 +454,26 @@ bool UTerEquipmentManagerComponent::BeginApplyItem(const UTerItemDefinition* Ite
 		return true;
 	}
 	HandleItemDefinitionLoaded(nullptr, EquipmentSlot, LoadRevision);
-	return GetItemDefinition(EquipmentSlot) == ItemDefinition;
+	return GetEquippedItem(EquipmentSlot) == ItemInstance;
 }
 
-bool UTerEquipmentManagerComponent::ClearEquipment(const ETerEquipmentSlot EquipmentSlot)
+bool UTerEquipmentManagerComponent::ClearEquipment(const FTerEquipmentSlot EquipmentSlot)
 {
 	if (!GetOwner() || !GetOwner()->HasAuthority())
 	{
 		UE_LOG(LogTer, Warning, TEXT("Cannot clear equipment: EquipmentManagerComponent must run on authority."));
 		return false;
 	}
-	if (EquipmentSlot == ETerEquipmentSlot::None)
+	if (!IsValidSlot(EquipmentSlot))
+	{
+		return false;
+	}
+	return ClearEquipmentInternal(EquipmentSlot);
+}
+
+bool UTerEquipmentManagerComponent::ClearEquipmentInternal(const FTerEquipmentSlot EquipmentSlot)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority())
 	{
 		return false;
 	}
@@ -247,33 +485,76 @@ bool UTerEquipmentManagerComponent::ClearEquipment(const ETerEquipmentSlot Equip
 	return bHadEquipment || bHadPendingEquipment;
 }
 
-const UTerEquipmentDefinition* UTerEquipmentManagerComponent::GetEquipmentDefinition(const ETerEquipmentSlot EquipmentSlot) const
-{
-	const UTerEquipmentInstance* Instance = GetEquipmentInstance(EquipmentSlot);
-	return Instance ? Instance->GetEquipmentDefinition() : nullptr;
-}
-
-const UTerItemDefinition* UTerEquipmentManagerComponent::GetItemDefinition(const ETerEquipmentSlot EquipmentSlot) const
+const UTerItemDefinition* UTerEquipmentManagerComponent::GetItemDefinition(const FTerEquipmentSlot EquipmentSlot) const
 {
 	const UTerEquipmentInstance* Instance = GetEquipmentInstance(EquipmentSlot);
 	return Instance ? Instance->GetSourceItemDefinition() : nullptr;
 }
 
-const UTerEquipmentInstance* UTerEquipmentManagerComponent::GetEquipmentInstance(const ETerEquipmentSlot EquipmentSlot) const
+const UTerItemFragment_BurstSlotUpgradeModule* UTerEquipmentManagerComponent::FindBurstModuleFragment(
+	const int32 BurstNumber, const UTerItemDefinition*& OutDefinition) const
+{
+	OutDefinition = nullptr;
+	if (BurstNumber < 1 || BurstNumber > 4) return nullptr;
+	for (const auto& Pair : EquipmentInstances)
+	{
+		if (Pair.Key.SlotIndex != 0 || TerEquipmentSlots::GetBurstNumber(Pair.Key.SlotType) != BurstNumber) continue;
+		OutDefinition = Pair.Value ? Pair.Value->GetSourceItemDefinition() : nullptr;
+		return OutDefinition ? OutDefinition->FindFragment<UTerItemFragment_BurstSlotUpgradeModule>() : nullptr;
+	}
+	return nullptr;
+}
+
+FTerBurstModifiers UTerEquipmentManagerComponent::GetBurstModifiers(const int32 BurstNumber) const
+{
+	FTerBurstModifiers Result;
+	const UTerItemDefinition* Definition;
+	if (const auto* Fragment = FindBurstModuleFragment(BurstNumber, Definition))
+	{
+		FString Error;
+		if (!Fragment->GetModifiers(*Definition, Result, Error))
+		{
+			UE_LOG(LogTer, Warning, TEXT("%s"), *Error);
+		}
+	}
+	return Result;
+}
+
+const UTerEquipmentInstance* UTerEquipmentManagerComponent::GetEquipmentInstance(const FTerEquipmentSlot EquipmentSlot) const
 {
 	const TObjectPtr<UTerEquipmentInstance>* Instance = EquipmentInstances.Find(EquipmentSlot);
 	return Instance ? *Instance : nullptr;
 }
 
-const UTerItemInstance* UTerEquipmentManagerComponent::GetEquippedItem(const ETerEquipmentSlot EquipmentSlot) const
+const UTerItemInstance* UTerEquipmentManagerComponent::GetEquippedItem(const FTerEquipmentSlot EquipmentSlot) const
 {
 	const UTerEquipmentInstance* Instance = GetEquipmentInstance(EquipmentSlot);
 	return Instance ? Instance->GetSourceItemInstance() : nullptr;
 }
 
+UTerBurstSlotUpgradeModuleData* UTerEquipmentManagerComponent::GetBurstSlotUpgradeModule(const int32 BurstNumber) const
+{
+	const UTerItemDefinition* Definition;
+	const auto* Fragment = FindBurstModuleFragment(BurstNumber, Definition);
+	return Fragment ? Fragment->Module.Get() : nullptr;
+}
+
+FGameplayTagContainer UTerEquipmentManagerComponent::GetRequiredEquipmentActors() const
+{
+	FGameplayTagContainer Required;
+	for (int32 BurstNumber = 1; BurstNumber <= 4; ++BurstNumber)
+	{
+		if (const UTerBurstSlotUpgradeModuleData* Module = GetBurstSlotUpgradeModule(BurstNumber))
+		{
+			Required.AppendTags(Module->EquipmentActors);
+		}
+	}
+	return Required;
+}
+
 void UTerEquipmentManagerComponent::RefreshEquipmentPresentation()
 {
-	for (const TPair<ETerEquipmentSlot, TObjectPtr<UTerEquipmentInstance>>& Pair : EquipmentInstances)
+	for (const TPair<FTerEquipmentSlot, TObjectPtr<UTerEquipmentInstance>>& Pair : EquipmentInstances)
 	{
 		if (Pair.Value)
 		{
@@ -282,9 +563,57 @@ void UTerEquipmentManagerComponent::RefreshEquipmentPresentation()
 	}
 }
 
+void UTerEquipmentManagerComponent::InitializeEquipmentForAvatar(APawn* Avatar)
+{
+	UAbilitySystemComponent* AbilitySystem = TerEquipmentManagerComponentPrivate::GetAbilitySystem(GetOwner());
+	if (!IsValid(Avatar) || !AbilitySystem || AbilitySystem->GetAvatarActor() != Avatar || bEndingEquipment)
+	{
+		return;
+	}
+	RefreshEquipmentPresentation();
+	if (auto* EquipmentActors = Avatar->FindComponentByClass<UTerEquipmentActorComponent>())
+	{
+		EquipmentActors->InitializeWithEquipmentManager(this);
+	}
+	if (!AbilitySystem->IsOwnerActorAuthoritative())
+	{
+		return;
+	}
+
+	// Activation callbacks may change the equipment or the ASC's ability list.
+	TArray<FGameplayAbilitySpecHandle> Handles;
+	for (const FGameplayAbilitySpec& Spec : AbilitySystem->GetActivatableAbilities())
+	{
+		if (Spec.Ability && Spec.Ability->IsA<UTerGameplayAbility_EquipmentPassive>() && !Spec.IsActive() && !Spec.PendingRemove)
+		{
+			Handles.Add(Spec.Handle);
+		}
+	}
+	for (const FGameplayAbilitySpecHandle Handle : Handles)
+	{
+		if (bEndingEquipment || AbilitySystem->GetAvatarActor() != Avatar)
+		{
+			return;
+		}
+		const FGameplayAbilitySpec* Spec = AbilitySystem->FindAbilitySpecFromHandle(Handle);
+		if (!Spec || Spec->IsActive() || Spec->PendingRemove)
+		{
+			continue;
+		}
+		const auto* Instance = Cast<UTerEquipmentInstance>(Spec->SourceObject.Get());
+		auto* Runtime = Cast<UTerEquipmentEffectRuntime>(Spec->SourceObject.Get());
+		const bool bEquippedItem = Instance && GetEquipmentInstance(Instance->GetEquipmentSlot()) == Instance;
+		const bool bActiveRuntime = Runtime && Runtime->IsActive() && EffectRuntimes.Contains(Runtime);
+		if (bEquippedItem || bActiveRuntime)
+		{
+			AbilitySystem->TryActivateAbility(Handle, false);
+		}
+	}
+}
+
 void UTerEquipmentManagerComponent::HandleItemDefinitionLoaded(
 	TSharedPtr<FStreamableHandle> LoadHandle,
-	const ETerEquipmentSlot EquipmentSlot,
+	const FTerEquipmentSlot EquipmentSlot,
 	const uint32 LoadRevision)
 {
 	(void)LoadHandle;
@@ -314,7 +643,7 @@ void UTerEquipmentManagerComponent::HandleItemDefinitionLoaded(
 
 void UTerEquipmentManagerComponent::HandleItemDefinitionLoadCanceled(
 	TSharedPtr<FStreamableHandle> LoadHandle,
-	const ETerEquipmentSlot EquipmentSlot,
+	const FTerEquipmentSlot EquipmentSlot,
 	const uint32 LoadRevision)
 {
 	(void)LoadHandle;
@@ -330,81 +659,148 @@ void UTerEquipmentManagerComponent::HandleItemDefinitionLoadCanceled(
 }
 
 bool UTerEquipmentManagerComponent::CommitLoadedItemDefinition(
-	const ETerEquipmentSlot EquipmentSlot,
+	const FTerEquipmentSlot EquipmentSlot,
 	const UTerItemDefinition* ItemDefinition,
-	UTerItemInstance* ItemInstance)
+	UTerItemInstance* ItemInstance,
+	const bool bValidateLoadout)
 {
-	if (ItemInstance)
+	FMutationScope Mutation(*this);
+	if (bEndingEquipment || !GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return false;
+	}
 	{
 		const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(GetOwner());
 		const UTerInventoryManagerComponent* Inventory = PlayerState ? PlayerState->GetInventoryManagerComponent() : nullptr;
-		if (!Inventory || !Inventory->ContainsItem(ItemInstance) || ItemInstance->GetDefinition() != ItemDefinition)
+		if (!IsValid(ItemInstance) || !Inventory || !Inventory->ContainsItem(ItemInstance) || ItemInstance->GetDefinition() != ItemDefinition)
 		{
 			UE_LOG(LogTer, Warning, TEXT("Cannot apply item '%s': its source ItemInstance is no longer in the inventory."), *GetNameSafe(ItemDefinition));
 			return false;
 		}
 	}
 
-	const UTerItemFragment_Equippable* Equippable = ItemDefinition
-		? ItemDefinition->FindFragment<UTerItemFragment_Equippable>()
-		: nullptr;
-	const UTerItemFragment_WeaponPresentation* WeaponPresentation = ItemDefinition
-		? ItemDefinition->FindFragment<UTerItemFragment_WeaponPresentation>()
-		: nullptr;
-	const UTerEquipmentDefinition* EquipmentDefinition = Equippable ? Equippable->EquipmentDefinition.Get() : nullptr;
-	TSubclassOf<ATerPresentationActor> PresentationActorClass = WeaponPresentation ? WeaponPresentation->PresentationActorClass.Get() : nullptr;
-	const UTerItemFragment_AnimationData* AnimationData = ItemDefinition
-		? ItemDefinition->FindFragment<UTerItemFragment_AnimationData>()
-		: nullptr;
-	const UTerAttackMotionPreset* AttackMotionPreset = AnimationData ? AnimationData->AttackMotionPreset.Get() : nullptr;
-	const bool bAnimationLoadFailed = AnimationData && ((!AnimationData->AttackMotionPreset.IsNull() && !AttackMotionPreset) ||
-		(!AnimationData->GuardMotionData.IsNull() && !AnimationData->GuardMotionData.Get()));
-	if (!Equippable || Equippable->EquipmentSlot != EquipmentSlot || !EquipmentDefinition ||
-		!WeaponPresentation || !PresentationActorClass || bAnimationLoadFailed)
+	FTerResolvedEquipmentItem Resolved;
+	FString DataError;
+	if (!ResolveLoadedEquipmentItem(EquipmentSlot, ItemDefinition, Resolved, DataError))
 	{
-		UE_LOG(LogTer, Warning, TEXT("Cannot apply item '%s': Equipped bundle did not resolve equipment and weapon presentation data."), *GetNameSafe(ItemDefinition));
+		UE_LOG(LogTer, Warning, TEXT("%s"), *DataError);
+		return false;
+	}
+	const float PowerCost = Resolved.PowerCost;
+	if (bValidateLoadout && (!ValidateEquipmentDuplicates(ItemInstance, EquipmentSlot) || !ValidateEquipmentPower(ItemInstance, EquipmentSlot, PowerCost)))
+	{
 		return false;
 	}
 	UTerEquipmentInstance* Instance = UTerEquipmentInstance::Create(
 		this,
-		EquipmentDefinition,
 		EquipmentSlot,
 		ItemDefinition,
-		PresentationActorClass,
+		Resolved,
 		ItemInstance);
 	if (!Instance)
 	{
 		return false;
 	}
-	RemoveCommittedEquipment(EquipmentSlot);
+	UAbilitySystemComponent* AbilitySystem = TerEquipmentManagerComponentPrivate::GetAbilitySystem(GetOwner());
+	TArray<FGameplayEffectSpecHandle> EffectSpecs;
+	if (!AbilitySystem || (Resolved.bHasEffects && !Resolved.EffectSource.BuildEffectSpecs(*AbilitySystem, Instance, EffectSpecs, DataError)))
+	{
+		if (!AbilitySystem) DataError = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("EquipmentEffects.ASC")), TEXT("소유자 ASC가 없음"));
+		UE_LOG(LogTer, Warning, TEXT("%s"), *DataError);
+		return false;
+	}
+	TArray<const UTerItemDefinition*> FinalDefinitions;
+	for (const auto& Pair : EquipmentInstances)
+		if (Pair.Key != EquipmentSlot && Pair.Value && Pair.Value->GetSourceItemInstance() != ItemInstance)
+			FinalDefinitions.Add(Pair.Value->GetSourceItemDefinition());
+	FinalDefinitions.Add(ItemDefinition);
+	if (!ValidateSetDefinitions(FinalDefinitions, DataError))
+	{
+		UE_LOG(LogTer, Warning, TEXT("%s"), *DataError);
+		return false;
+	}
+	// Stage reversible, independent stat handles first. A rejected application leaves old equipment intact.
+	if (!Instance->ApplyEffects(AbilitySystem, EffectSpecs, Resolved.EffectSource))
+	{
+		return false;
+	}
+	// Move the source only when the destination is ready.
+	TArray<FTerEquipmentSlot> PreviousSlots;
+	for (const auto& Pair : EquipmentInstances)
+	{
+		if (Pair.Key != EquipmentSlot && Pair.Value && Pair.Value->GetSourceItemInstance() == ItemInstance)
+		{
+			PreviousSlots.Add(Pair.Key);
+		}
+	}
+	for (const FTerEquipmentSlot PreviousSlot : PreviousSlots)
+	{
+		RemoveCommittedEquipment(PreviousSlot);
+	}
+	UTerItemInstance* PreviousItem = const_cast<UTerItemInstance*>(GetEquippedItem(EquipmentSlot));
+	RemoveCommittedEquipment(EquipmentSlot, false);
 	EquipmentInstances.Add(EquipmentSlot, Instance);
+	++EquipmentRevision; bSetsDirty = true;
 	PendingItemDefinitions.Remove(EquipmentSlot);
 	PendingItemInstances.Remove(EquipmentSlot);
-	if (ItemInstance)
-	{
-		ItemInstance->SetEquipped(true);
-	}
-	SetEquipmentSlotTag(EquipmentSlot, true);
+	ItemInstance->SetEquipped(true);
+	SetEquipmentSlotTag(Instance, true);
 	if (ATerPlayerState* PlayerState = Cast<ATerPlayerState>(GetOwner()))
 	{
-		PlayerState->SetAttackPresetForSlot(EquipmentSlot, AttackMotionPreset);
+		PlayerState->SetAttackPresetForSlot(EquipmentSlot, Resolved.AttackMotionPreset);
 	}
 	ApplyEquipmentPresentation(EquipmentSlot, Instance);
+	if (Resolved.bHasEffects)
+	{
+		Instance->StartEventSubscriptions();
+		PendingPassiveGrants.Add(Instance);
+	}
+	if (TerEquipmentSlots::GetBurstNumber(EquipmentSlot.SlotType) != 0)
+	{
+		const auto* Fragment = ItemDefinition->FindFragment<UTerItemFragment_BurstSlotUpgradeModule>();
+		const UTerBurstSlotUpgradeModuleData* Module = Fragment ? Fragment->Module.Get() : nullptr;
+		UClass* ModuleAbility = Module ? Module->GrantedAbility.Get() : nullptr;
+		if (ModuleAbility && ModuleAbility->HasAnyClassFlags(CLASS_Abstract))
+		{
+			UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(
+				TerEquipmentValidation::Path(ItemDefinition, TEXT("BurstSlotUpgradeModule.Module.GrantedAbility")),
+				TEXT("abstract 클래스는 부여하지 않음 — ") + TerEquipmentValidation::Path(Module, TEXT("GrantedAbility")),
+				ModuleAbility->GetPathName()));
+		}
+		else if (ModuleAbility)
+		{
+			FGameplayAbilitySpec Spec(Module->GrantedAbility, 1, INDEX_NONE, Instance);
+			ModuleAbilityHandles.Add(EquipmentSlot, Spec.Handle);
+			AbilitySystem->GiveAbility(Spec);
+			if (bEndingEquipment || EquipmentInstances.FindRef(EquipmentSlot) != Instance)
+			{
+				return true;
+			}
+		}
+	}
+	BroadcastEquipmentChange(EquipmentSlot, PreviousItem, ItemInstance);
 	return true;
 }
 
-bool UTerEquipmentManagerComponent::RemoveCommittedEquipment(const ETerEquipmentSlot EquipmentSlot)
+bool UTerEquipmentManagerComponent::RemoveCommittedEquipment(const FTerEquipmentSlot EquipmentSlot, bool bBroadcastChange)
 {
+	FMutationScope Mutation(*this);
 	TObjectPtr<UTerEquipmentInstance> RemovedInstance;
 	if (!EquipmentInstances.RemoveAndCopyValue(EquipmentSlot, RemovedInstance))
 	{
 		return false;
 	}
+	++EquipmentRevision; bSetsDirty = true;
+	RemoveModuleAbility(EquipmentSlot);
 	if (RemovedInstance && RemovedInstance->GetSourceItemInstance())
 	{
 		RemovedInstance->GetSourceItemInstance()->SetEquipped(false);
 	}
-	SetEquipmentSlotTag(EquipmentSlot, false);
+	if (RemovedInstance)
+	{
+		RemovedInstance->RemoveEquipmentEffects();
+	}
+	SetEquipmentSlotTag(RemovedInstance, false);
 	if (ATerPlayerState* PlayerState = Cast<ATerPlayerState>(GetOwner()))
 	{
 		PlayerState->ClearAttackPresetForSlot(EquipmentSlot);
@@ -413,10 +809,49 @@ bool UTerEquipmentManagerComponent::RemoveCommittedEquipment(const ETerEquipment
 	{
 		Presentation->ClearEquipmentVisual(EquipmentSlot);
 	}
+	if (bBroadcastChange)
+	{
+		BroadcastEquipmentChange(EquipmentSlot, RemovedInstance ? RemovedInstance->GetSourceItemInstance() : nullptr, nullptr);
+	}
 	return true;
 }
 
-bool UTerEquipmentManagerComponent::ApplyEquipmentPresentation(const ETerEquipmentSlot EquipmentSlot, const UTerEquipmentInstance* Instance)
+void UTerEquipmentManagerComponent::RemoveModuleAbility(const FTerEquipmentSlot EquipmentSlot)
+{
+	FGameplayAbilitySpecHandle Handle;
+	if (!ModuleAbilityHandles.RemoveAndCopyValue(EquipmentSlot, Handle))
+	{
+		return;
+	}
+	if (UAbilitySystemComponent* AbilitySystem = TerEquipmentManagerComponentPrivate::GetAbilitySystem(GetOwner());
+		AbilitySystem && AbilitySystem->IsOwnerActorAuthoritative())
+	{
+		AbilitySystem->CancelAbilityHandle(Handle);
+		AbilitySystem->ClearAbility(Handle);
+	}
+}
+
+void UTerEquipmentManagerComponent::BroadcastEquipmentChange(FTerEquipmentSlot Slot, UTerItemInstance* PreviousItem, UTerItemInstance* CurrentItem)
+{
+	if (bEndingEquipment) return;
+	auto* Existing = QueuedChanges.FindByPredicate([Slot](const auto& Change) { return Change.Slot == Slot; });
+	if (Existing) Existing->CurrentItem = CurrentItem;
+	else
+	{
+		auto& Message = QueuedChanges.AddDefaulted_GetRef();
+		Message.PlayerState = Cast<ATerPlayerState>(GetOwner());
+		Message.Slot = Slot;
+		Message.PreviousItem = PreviousItem;
+		Message.CurrentItem = CurrentItem;
+	}
+	FlushEquipmentChanges();
+	if (TerEquipmentSlots::GetBurstNumber(Slot.SlotType) != 0)
+	{
+		NotifyEquipmentActorsChanged();
+	}
+}
+
+bool UTerEquipmentManagerComponent::ApplyEquipmentPresentation(const FTerEquipmentSlot EquipmentSlot, const UTerEquipmentInstance* Instance)
 {
 	UTerWeaponPresentationComponent* Presentation = GetCurrentWeaponPresentationComponent();
 	const UTerItemDefinition* ItemDefinition = Instance ? Instance->GetSourceItemDefinition() : nullptr;
@@ -440,9 +875,15 @@ bool UTerEquipmentManagerComponent::ApplyEquipmentPresentation(const ETerEquipme
 		TransitionEffects);
 }
 
-void UTerEquipmentManagerComponent::SetEquipmentSlotTag(const ETerEquipmentSlot EquipmentSlot, const bool bEquipped)
+void UTerEquipmentManagerComponent::SetEquipmentSlotTag(UTerEquipmentInstance* EquipmentInstance, const bool bEquipped)
 {
-	const FGameplayTag EquippedTag = GetEquippedTagForSlot(EquipmentSlot);
+	if (!EquipmentInstance)
+	{
+		return;
+	}
+	const FGameplayTag EquippedTag = bEquipped
+		? GetEquippedTagForSlot(EquipmentInstance->GetEquipmentSlot())
+		: EquipmentInstance->AppliedEquippedTag;
 	if (!EquippedTag.IsValid())
 	{
 		return;
@@ -451,24 +892,35 @@ void UTerEquipmentManagerComponent::SetEquipmentSlotTag(const ETerEquipmentSlot 
 	UAbilitySystemComponent* ASC = AbilityInterface ? AbilityInterface->GetAbilitySystemComponent() : nullptr;
 	if (ASC)
 	{
-		ASC->SetLooseGameplayTagCount(EquippedTag, bEquipped ? 1 : 0);
+		if (bEquipped)
+		{
+			EquipmentInstance->AppliedEquippedTag = EquippedTag;
+			ASC->AddLooseGameplayTag(EquippedTag);
+		}
+		else
+		{
+			EquipmentInstance->AppliedEquippedTag = FGameplayTag();
+			ASC->RemoveLooseGameplayTag(EquippedTag);
+		}
 	}
 }
 
-FGameplayTag UTerEquipmentManagerComponent::GetEquippedTagForSlot(const ETerEquipmentSlot EquipmentSlot)
+FGameplayTag UTerEquipmentManagerComponent::GetEquippedTagForSlot(const FTerEquipmentSlot EquipmentSlot) const
 {
-	switch (EquipmentSlot)
+	if (IsValidSlot(EquipmentSlot))
 	{
-	case ETerEquipmentSlot::Katana:
-		return TerItemTags::Equipment_Equipped_Katana;
-	case ETerEquipmentSlot::GreatSword:
-		return TerItemTags::Equipment_Equipped_GreatSword;
-	default:
-		return FGameplayTag();
+		for (const FTerEquipmentSlotLayout& Entry : SlotLayout)
+		{
+			if (Entry.SlotType == EquipmentSlot.SlotType)
+			{
+				return Entry.EquippedTag;
+			}
+		}
 	}
+	return FGameplayTag();
 }
 
-void UTerEquipmentManagerComponent::CancelEquipmentLoad(const ETerEquipmentSlot EquipmentSlot)
+void UTerEquipmentManagerComponent::CancelEquipmentLoad(const FTerEquipmentSlot EquipmentSlot)
 {
 	TSharedPtr<FStreamableHandle> Handle;
 	if (EquipmentLoadHandles.RemoveAndCopyValue(EquipmentSlot, Handle))
@@ -481,7 +933,7 @@ void UTerEquipmentManagerComponent::CancelEquipmentLoad(const ETerEquipmentSlot 
 	}
 }
 
-void UTerEquipmentManagerComponent::ReleaseCompletedEquipmentLoad(const ETerEquipmentSlot EquipmentSlot)
+void UTerEquipmentManagerComponent::ReleaseCompletedEquipmentLoad(const FTerEquipmentSlot EquipmentSlot)
 {
 	if (TSharedPtr<FStreamableHandle>* Handle = EquipmentLoadHandles.Find(EquipmentSlot))
 	{
@@ -503,6 +955,11 @@ UTerWeaponPresentationComponent* UTerEquipmentManagerComponent::GetCurrentWeapon
 void UTerEquipmentManagerComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	FString LayoutError;
+	if (!GetCachedSlotLayoutValidity(LayoutError))
+	{
+		UE_LOG(LogTer, Error, TEXT("%s"), *LayoutError);
+	}
 
 	UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
 	if (GetOwner() && GetOwner()->HasAuthority() && GameInstance)
@@ -513,215 +970,102 @@ void UTerEquipmentManagerComponent::BeginPlay()
 
 void UTerEquipmentManagerComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	bEndingEquipment = true;
+	TArray<FTerEquipmentSlot> ModuleSlots;
+	ModuleAbilityHandles.GenerateKeyArray(ModuleSlots);
+	for (const FTerEquipmentSlot Slot : ModuleSlots)
+	{
+		RemoveModuleAbility(Slot);
+	}
+	ClearSetEffects();
 	if (UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr)
 	{
 		GameInstance->GetSubsystem<UTerSaveGameSubsystem>()->UnregisterSaveSectionParticipant(this);
 	}
+	TSet<FTerEquipmentSlot> PendingSlots;
+	for (const auto& Pair : PendingItemDefinitions)
+	{
+		PendingSlots.Add(Pair.Key);
+	}
+	for (const auto& Pair : PendingItemInstances)
+	{
+		PendingSlots.Add(Pair.Key);
+	}
+	for (const auto& Pair : EquipmentLoadHandles)
+	{
+		PendingSlots.Add(Pair.Key);
+	}
+	for (const FTerEquipmentSlot Slot : PendingSlots)
+	{
+		++EquipmentLoadRevisions.FindOrAdd(Slot);
+		PendingItemDefinitions.Remove(Slot);
+		PendingItemInstances.Remove(Slot);
+		CancelEquipmentLoad(Slot);
+	}
 	DiscardPreparedSaveData();
+	// The ASC survives pawn changes, but world teardown must stop gameplay event reactions.
+	TArray<TObjectPtr<UTerEquipmentInstance>> EndingInstances;
+	EquipmentInstances.GenerateValueArray(EndingInstances);
+	for (const auto& Instance : EndingInstances)
+		if (Instance) Instance->RemoveEquipmentEffects();
+	PendingPassiveGrants.Reset();
+	QueuedChanges.Reset();
 	Super::EndPlay(EndPlayReason);
 }
 
-FName UTerEquipmentManagerComponent::GetSaveCategory() const
+bool UTerEquipmentManagerComponent::GetCachedSlotLayoutValidity(FString& OutError) const
 {
-	return FName(TEXT("Items"));
-}
-
-FName UTerEquipmentManagerComponent::GetSaveSectionName() const
-{
-	return FName(TEXT("Equipment"));
-}
-
-int32 UTerEquipmentManagerComponent::GetSaveSectionVersion() const
-{
-	return 1;
-}
-
-int32 UTerEquipmentManagerComponent::GetSaveLoadPriority() const
-{
-	return 200;
-}
-
-bool UTerEquipmentManagerComponent::CaptureSaveData(FString& OutDataJson, FString& OutError) const
-{
-	FTerEquipmentSaveData SaveData;
-	SaveData.Entries.Reserve(EquipmentInstances.Num());
-	for (const TPair<ETerEquipmentSlot, TObjectPtr<UTerEquipmentInstance>>& Pair : EquipmentInstances)
+	if (!bSlotLayoutValidated)
 	{
-		const UTerItemInstance* ItemInstance = Pair.Value ? Pair.Value->GetSourceItemInstance() : nullptr;
-		const FString SlotName = TerEquipmentManagerComponentPrivate::GetEquipmentSlotName(Pair.Key);
-		if (!ItemInstance || !ItemInstance->GetInstanceId().IsValid() || SlotName.IsEmpty())
-		{
-			OutError = FString::Printf(TEXT("Committed equipment in slot %d is invalid."), static_cast<int32>(Pair.Key));
-			return false;
-		}
-
-		FTerEquipmentSaveEntry& SaveEntry = SaveData.Entries.AddDefaulted_GetRef();
-		SaveEntry.Slot = SlotName;
-		SaveEntry.InstanceId = ItemInstance->GetInstanceId().ToString(EGuidFormats::DigitsWithHyphens);
+		bSlotLayoutValid = ValidateSlotLayout(SlotLayoutError);
+		bSlotLayoutValidated = true;
 	}
-	SaveData.Entries.Sort([](const FTerEquipmentSaveEntry& Left, const FTerEquipmentSaveEntry& Right)
-	{
-		return Left.Slot < Right.Slot;
-	});
-	return FTerSaveSectionSerialization::StructToJson(FTerEquipmentSaveData::StaticStruct(), &SaveData, OutDataJson, OutError);
+	OutError = SlotLayoutError;
+	return bSlotLayoutValid;
 }
 
-bool UTerEquipmentManagerComponent::PrepareSaveData(const FString& DataJson, const bool bResetToDefault, FString& OutError)
+bool UTerEquipmentManagerComponent::ResolveLoadedEquipmentItem(
+	const FTerEquipmentSlot EquipmentSlot, const UTerItemDefinition* ItemDefinition,
+	FTerResolvedEquipmentItem& OutResolved, FString& OutError) const
 {
-	DiscardPreparedSaveData();
-	bHasPreparedSaveData = true;
-	if (bResetToDefault)
+	OutResolved = FTerResolvedEquipmentItem();
+	OutError.Reset();
+	if (!IsValid(ItemDefinition) || !IsValidSlot(EquipmentSlot))
 	{
-		return true;
-	}
-
-	FTerEquipmentSaveData SaveData;
-	if (!FTerSaveSectionSerialization::JsonToStruct(DataJson, FTerEquipmentSaveData::StaticStruct(), &SaveData, OutError))
-	{
+		OutError = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("EquipmentManager.Slot")), TEXT("아이템 또는 장착 칸이 유효하지 않음"));
 		return false;
 	}
-
-	TSet<ETerEquipmentSlot> Slots;
-	TSet<FGuid> ItemInstanceIds;
-	for (int32 EntryArrayIndex = 0; EntryArrayIndex < SaveData.Entries.Num(); ++EntryArrayIndex)
+	FTerResolvedEquipmentItem Resolved;
+	const auto* Equippable = ItemDefinition->FindFragment<UTerItemFragment_Equippable>();
+	if (!Equippable || !TerEquipmentSlotCompatibility::CanEquip(Equippable->SlotType, EquipmentSlot.SlotType))
 	{
-		const FTerEquipmentSaveEntry& SaveEntry = SaveData.Entries[EntryArrayIndex];
-		FPreparedEquipmentEntry& PreparedEntry = PreparedEquipmentEntries.AddDefaulted_GetRef();
-		if (!TerEquipmentManagerComponentPrivate::TryGetEquipmentSlot(SaveEntry.Slot, PreparedEntry.EquipmentSlot))
-		{
-			OutError = FString::Printf(TEXT("Entries[%d].Slot '%s' is invalid."), EntryArrayIndex, *SaveEntry.Slot);
-			return false;
-		}
-		if (!FGuid::Parse(SaveEntry.InstanceId, PreparedEntry.ItemInstanceId) || !PreparedEntry.ItemInstanceId.IsValid())
-		{
-			OutError = FString::Printf(TEXT("Entries[%d].InstanceId must be a valid GUID."), EntryArrayIndex);
-			return false;
-		}
-		if (Slots.Contains(PreparedEntry.EquipmentSlot))
-		{
-			OutError = FString::Printf(TEXT("Entries[%d].Slot is duplicated."), EntryArrayIndex);
-			return false;
-		}
-		if (ItemInstanceIds.Contains(PreparedEntry.ItemInstanceId))
-		{
-			OutError = FString::Printf(TEXT("Entries[%d].InstanceId is duplicated."), EntryArrayIndex);
-			return false;
-		}
-
-		Slots.Add(PreparedEntry.EquipmentSlot);
-		ItemInstanceIds.Add(PreparedEntry.ItemInstanceId);
+		OutError = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("Equippable.SlotType")), TEXT("Equippable이 없거나 장착 칸과 호환되지 않음"));
+		return false;
 	}
-
+	const auto* Presentation = ItemDefinition->FindFragment<UTerItemFragment_WeaponPresentation>();
+	Resolved.PresentationActorClass = Presentation ? Presentation->PresentationActorClass.Get() : nullptr;
+	const auto* Animation = ItemDefinition->FindFragment<UTerItemFragment_AnimationData>();
+	Resolved.AttackMotionPreset = Animation ? Animation->AttackMotionPreset.Get() : nullptr;
+	Resolved.GuardMotionData = Animation ? Animation->GuardMotionData.Get() : nullptr;
+	if ((Presentation && !Resolved.PresentationActorClass) ||
+		(Animation && ((!Animation->AttackMotionPreset.IsNull() && !Resolved.AttackMotionPreset) ||
+			(!Animation->GuardMotionData.IsNull() && !Resolved.GuardMotionData))))
+	{
+		OutError = TerEquipmentValidation::Message(TerEquipmentValidation::Path(ItemDefinition, TEXT("ItemDefinition.Equipped")), TEXT("프레젠테이션 또는 애니메이션 데이터가 로드되지 않음"));
+		return false;
+	}
+	if (!Equippable->GetPowerCost(*ItemDefinition, Resolved.PowerCost, OutError)) return false;
+	if (const auto* Modifier = ItemDefinition->FindFragment<UTerItemFragment_BurstSlotUpgradeModule>())
+	{
+		FTerBurstModifiers Values;
+		if (!Modifier->GetModifiers(*ItemDefinition, Values, OutError)) return false;
+	}
+	if (const auto* Effects = ItemDefinition->FindFragment<UTerItemFragment_EquipmentEffects>())
+	{
+		Resolved.bHasEffects = true;
+		if (!Effects->GetEffectSource(*ItemDefinition, Resolved.EffectSource, OutError)) return false;
+	}
+	if (!TerEquipmentManagerComponentPrivate::ResolveLoadedEquippedAssets(ItemDefinition, OutError, &Resolved.EquippedAssets)) return false;
+	OutResolved = MoveTemp(Resolved);
 	return true;
-}
-
-bool UTerEquipmentManagerComponent::ValidatePreparedSaveData(FString& OutError) const
-{
-	if (!bHasPreparedSaveData)
-	{
-		OutError = TEXT("Equipment data was not prepared.");
-		return false;
-	}
-
-	const ATerPlayerState* PlayerState = Cast<ATerPlayerState>(GetOwner());
-	const UTerInventoryManagerComponent* Inventory = PlayerState ? PlayerState->GetInventoryManagerComponent() : nullptr;
-	if (!Inventory)
-	{
-		OutError = TEXT("The owning InventoryManagerComponent is unavailable.");
-		return false;
-	}
-
-	for (FPreparedEquipmentEntry& PreparedEntry : PreparedEquipmentEntries)
-	{
-		PreparedEntry.ItemDefinition = Inventory->FindPreparedItemDefinitionByInstanceId(PreparedEntry.ItemInstanceId);
-		if (!PreparedEntry.ItemDefinition)
-		{
-			OutError = FString::Printf(TEXT("ItemInstanceId '%s' is not present in the prepared inventory."), *PreparedEntry.ItemInstanceId.ToString());
-			return false;
-		}
-
-		if (!ResolveEquippedItemForSaveLoad(PreparedEntry.EquipmentSlot, PreparedEntry.ItemDefinition, OutError))
-		{
-			return false;
-		}
-	}
-
-	return true;
-}
-
-void UTerEquipmentManagerComponent::ApplyPreparedSaveData()
-{
-	check(bHasPreparedSaveData);
-	ResetEquipmentForSaveLoad();
-
-	ATerPlayerState* PlayerState = Cast<ATerPlayerState>(GetOwner());
-	UTerInventoryManagerComponent* Inventory = PlayerState ? PlayerState->GetInventoryManagerComponent() : nullptr;
-	check(Inventory);
-	for (const FPreparedEquipmentEntry& PreparedEntry : PreparedEquipmentEntries)
-	{
-		UTerItemInstance* ItemInstance = Inventory->FindItemByInstanceId(PreparedEntry.ItemInstanceId);
-		check(ItemInstance && ItemInstance->GetDefinition() == PreparedEntry.ItemDefinition);
-		const bool bCommitted = CommitLoadedItemDefinition(PreparedEntry.EquipmentSlot, PreparedEntry.ItemDefinition, ItemInstance);
-		checkf(bCommitted, TEXT("Validated equipment failed to apply for slot %d."), static_cast<int32>(PreparedEntry.EquipmentSlot));
-	}
-}
-
-void UTerEquipmentManagerComponent::DiscardPreparedSaveData()
-{
-	PreparedEquipmentEntries.Reset();
-	bHasPreparedSaveData = false;
-}
-
-bool UTerEquipmentManagerComponent::ResolveEquippedItemForSaveLoad(
-	const ETerEquipmentSlot EquipmentSlot,
-	const UTerItemDefinition* ItemDefinition,
-	FString& OutError) const
-{
-	if (!ItemDefinition || ItemDefinition->GetPrimaryAssetId().IsValid() == false)
-	{
-		OutError = TEXT("The prepared inventory item has no valid ItemDefinition.");
-		return false;
-	}
-
-	const TArray<FName> BundlesToLoad = { FTerBundles::Equipped };
-	TSharedPtr<FStreamableHandle> LoadHandle = UTerAssetManager::Get().LoadPrimaryAsset(ItemDefinition->GetPrimaryAssetId(), BundlesToLoad);
-	if (LoadHandle.IsValid())
-	{
-		LoadHandle->WaitUntilComplete();
-		LoadHandle->ReleaseHandle();
-	}
-
-	const UTerItemFragment_Equippable* Equippable = ItemDefinition->FindFragment<UTerItemFragment_Equippable>();
-	const UTerItemFragment_WeaponPresentation* WeaponPresentation = ItemDefinition->FindFragment<UTerItemFragment_WeaponPresentation>();
-	const UTerEquipmentDefinition* EquipmentDefinition = Equippable ? Equippable->EquipmentDefinition.Get() : nullptr;
-	TSubclassOf<ATerPresentationActor> PresentationActorClass = WeaponPresentation ? WeaponPresentation->PresentationActorClass.Get() : nullptr;
-	const UTerItemFragment_AnimationData* AnimationData = ItemDefinition->FindFragment<UTerItemFragment_AnimationData>();
-	const bool bAnimationLoadFailed = AnimationData &&
-		((!AnimationData->AttackMotionPreset.IsNull() && !AnimationData->AttackMotionPreset.Get()) ||
-		(!AnimationData->GuardMotionData.IsNull() && !AnimationData->GuardMotionData.Get()));
-	if (!Equippable || Equippable->EquipmentSlot != EquipmentSlot || !EquipmentDefinition || !WeaponPresentation || !PresentationActorClass || bAnimationLoadFailed)
-	{
-		OutError = FString::Printf(TEXT("Item '%s' could not resolve its Equipped bundle for slot %s."),
-			*GetNameSafe(ItemDefinition), *TerEquipmentManagerComponentPrivate::GetEquipmentSlotName(EquipmentSlot));
-		return false;
-	}
-
-	return true;
-}
-
-void UTerEquipmentManagerComponent::ResetEquipmentForSaveLoad()
-{
-	TSet<ETerEquipmentSlot> Slots;
-	for (const TPair<ETerEquipmentSlot, TObjectPtr<UTerEquipmentInstance>>& Pair : EquipmentInstances)
-	{
-		Slots.Add(Pair.Key);
-	}
-	for (const TPair<ETerEquipmentSlot, TObjectPtr<const UTerItemDefinition>>& Pair : PendingItemDefinitions)
-	{
-		Slots.Add(Pair.Key);
-	}
-	for (const ETerEquipmentSlot EquipmentSlot : Slots)
-	{
-		ClearEquipment(EquipmentSlot);
-	}
 }

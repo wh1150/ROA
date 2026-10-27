@@ -43,6 +43,7 @@ namespace TerUIKeyIcons
 			case ETerUIKeyHint::Back: return MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_escape"));
 			case ETerUIKeyHint::Confirm: return MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_enter"));
 			case ETerUIKeyHint::Reset: return MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_r"));
+			case ETerUIKeyHint::ResetAll: return MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_backspace"));
 			case ETerUIKeyHint::TabPrevious: return MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_q"));
 			case ETerUIKeyHint::TabNext: return MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_e"));
 			}
@@ -54,6 +55,7 @@ namespace TerUIKeyIcons
 			case ETerUIKeyHint::Back: return MakePath(TEXT("PlayStation_Series"), TEXT("playstation_button_circle"));
 			case ETerUIKeyHint::Confirm: return MakePath(TEXT("PlayStation_Series"), TEXT("playstation_button_cross"));
 			case ETerUIKeyHint::Reset: return MakePath(TEXT("PlayStation_Series"), TEXT("playstation_button_triangle"));
+			case ETerUIKeyHint::ResetAll: return MakePath(TEXT("PlayStation_Series"), TEXT("playstation_button_square"));
 			case ETerUIKeyHint::TabPrevious: return MakePath(TEXT("PlayStation_Series"), TEXT("playstation_trigger_l1"));
 			case ETerUIKeyHint::TabNext: return MakePath(TEXT("PlayStation_Series"), TEXT("playstation_trigger_r1"));
 			}
@@ -66,6 +68,7 @@ namespace TerUIKeyIcons
 			case ETerUIKeyHint::Back: return MakePath(TEXT("Nintendo_Switch"), TEXT("switch_button_a"));
 			case ETerUIKeyHint::Confirm: return MakePath(TEXT("Nintendo_Switch"), TEXT("switch_button_b"));
 			case ETerUIKeyHint::Reset: return MakePath(TEXT("Nintendo_Switch"), TEXT("switch_button_x"));
+			case ETerUIKeyHint::ResetAll: return MakePath(TEXT("Nintendo_Switch"), TEXT("switch_button_y"));
 			case ETerUIKeyHint::TabPrevious: return MakePath(TEXT("Nintendo_Switch"), TEXT("switch_button_l"));
 			case ETerUIKeyHint::TabNext: return MakePath(TEXT("Nintendo_Switch"), TEXT("switch_button_r"));
 			}
@@ -75,15 +78,36 @@ namespace TerUIKeyIcons
 		case ETerUIKeyHint::Back: return MakePath(TEXT("Xbox_Series"), TEXT("xbox_button_b"));
 		case ETerUIKeyHint::Confirm: return MakePath(TEXT("Xbox_Series"), TEXT("xbox_button_a"));
 		case ETerUIKeyHint::Reset: return MakePath(TEXT("Xbox_Series"), TEXT("xbox_button_y"));
+		case ETerUIKeyHint::ResetAll: return MakePath(TEXT("Xbox_Series"), TEXT("xbox_button_x"));
 		case ETerUIKeyHint::TabPrevious: return MakePath(TEXT("Xbox_Series"), TEXT("xbox_lb"));
 		case ETerUIKeyHint::TabNext: return MakePath(TEXT("Xbox_Series"), TEXT("xbox_rb"));
 		}
 		return FSoftObjectPath();
 	}
 
-	UTexture2D* LoadIcon(const ETerUIKeyHint Hint, const ECommonInputType InputType, const FString& GamepadName)
+	void GetPreloadPaths(TArray<FSoftObjectPath>& OutPaths)
 	{
-		return Cast<UTexture2D>(ResolveIconPath(Hint, InputType, GamepadName).TryLoad());
+		static constexpr ETerUIKeyHint Hints[] =
+		{
+			ETerUIKeyHint::Back,
+			ETerUIKeyHint::Confirm,
+			ETerUIKeyHint::Reset,
+			ETerUIKeyHint::ResetAll,
+			ETerUIKeyHint::TabPrevious,
+			ETerUIKeyHint::TabNext
+		};
+		for (const ETerUIKeyHint Hint : Hints)
+		{
+			OutPaths.AddUnique(ResolveIconPath(Hint, ECommonInputType::MouseAndKeyboard, FString()));
+			OutPaths.AddUnique(ResolveIconPath(Hint, ECommonInputType::Gamepad, FString()));
+			OutPaths.AddUnique(ResolveIconPath(Hint, ECommonInputType::Gamepad, TEXT("PS5")));
+			OutPaths.AddUnique(ResolveIconPath(Hint, ECommonInputType::Gamepad, TEXT("Nintendo Switch")));
+		}
+	}
+
+	UTexture2D* FindLoadedIcon(const ETerUIKeyHint Hint, const ECommonInputType InputType, const FString& GamepadName)
+	{
+		return Cast<UTexture2D>(ResolveIconPath(Hint, InputType, GamepadName).ResolveObject());
 	}
 
 	ECommonInputType GetInputType(const ULocalPlayer* LocalPlayer, FString* OutGamepadName)
@@ -180,9 +204,6 @@ void UTerKeyHintWidget::HandleInputMethodChanged(ECommonInputType)
 void UTerKeyHintWidget::ApplyIcon(const ECommonInputType InputType, const FString& GamepadName)
 {
 	if (!KeyIcon) { return; }
-	if (UTexture2D* Texture = TerUIKeyIcons::LoadIcon(Hint, InputType, GamepadName))
-	{
-		KeyIcon->SetBrushFromTexture(Texture, false);
-		KeyIcon->SetDesiredSizeOverride(IconSize);
-	}
+	KeyIcon->SetBrushFromTexture(TerUIKeyIcons::FindLoadedIcon(Hint, InputType, GamepadName), false);
+	KeyIcon->SetDesiredSizeOverride(IconSize);
 }

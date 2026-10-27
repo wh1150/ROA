@@ -22,7 +22,11 @@ void UTerCharacterAttributeSet::PreAttributeChange(const FGameplayAttribute& Att
 	{
 		NewValue = FMath::Clamp(NewValue, 0.0f, GetMaxPoise());
 	}
-	else if (Attribute == GetMaxHealthAttribute() || Attribute == GetMaxPoiseAttribute())
+	else if (Attribute == GetMaxHealthAttribute())
+	{
+		NewValue = FMath::Max(1.0f, NewValue);
+	}
+	else if (Attribute == GetMaxPoiseAttribute())
 	{
 		NewValue = FMath::Max(1.0f, NewValue);
 	}

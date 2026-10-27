@@ -24,12 +24,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Data", meta=(RowType="/Script/TerGame.TerItemCommonRow"))
 	FDataTableRowHandle CommonDataRow;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Text")
-	FText DisplayNameText;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Text")
-	FText DescriptionText;
-
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Instanced, Category="Item")
 	TArray<TObjectPtr<UTerItemFragment>> Fragments;
 
@@ -40,7 +34,7 @@ public:
 	/** Returns the common table row, or nullptr when the row is missing. */
 	const FTerItemCommonRow* GetCommonData() const;
 
-	/** Returns the table MaxStackCount, or 1 when the common row is missing. */
+	/** Returns 1 for stateful items or missing rows; otherwise the table MaxStackCount. */
 	UFUNCTION(BlueprintPure, Category="Item")
 	int32 GetMaxStackCount() const;
 
@@ -48,10 +42,19 @@ public:
 	int32 GetPrice() const;
 
 	UFUNCTION(BlueprintPure, Category="Item")
-	FText GetDisplayName() const { return DisplayNameText; }
+	bool IsSellable() const;
 
 	UFUNCTION(BlueprintPure, Category="Item")
-	FText GetDescription() const { return DescriptionText; }
+	bool IsRemovalBlocked() const;
+
+	bool HasRuntimeState() const;
+	bool ValidateRuntimeStateDeclarations(FString& OutError) const;
+
+	UFUNCTION(BlueprintPure, Category="Item")
+	FText GetDisplayName() const;
+
+	UFUNCTION(BlueprintPure, Category="Item")
+	FText GetDescription() const;
 
 	UFUNCTION(BlueprintPure, Category="Item", meta=(DeterminesOutputType="FragmentClass"))
 	const UTerItemFragment* FindFragmentByClass(TSubclassOf<UTerItemFragment> FragmentClass) const;
@@ -64,5 +67,8 @@ public:
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+#endif
+#if WITH_EDITORONLY_DATA
+	virtual void UpdateAssetBundleData() override;
 #endif
 };

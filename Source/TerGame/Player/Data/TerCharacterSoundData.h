@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/DataAsset.h"
+#include "GameplayTagContainer.h"
 #include "TerCharacterSoundData.generated.h"
 
 class USoundBase;
@@ -28,6 +29,15 @@ struct TERGAME_API FTerCharacterRandomSoundSettings
 	{
 		return FMath::FRandRange(FMath::Min(PitchMin, PitchMax), FMath::Max(PitchMin, PitchMax));
 	}
+};
+
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerCharacterHitSoundSet
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Sound")
+	TArray<FTerCharacterRandomSoundSettings> Sounds;
 };
 
 USTRUCT(BlueprintType)
@@ -94,6 +104,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Charge")
 	FTerCharacterFixedSoundSettings ChargeEnd;
 
+	/** 자세 붕괴와 사망을 제외하고, 방어 없이 체력 또는 재생 아머에 피해를 받았을 때 재생합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Hit")
+	FTerCharacterRandomSoundSettings NormalHit;
+
 	/** Small 자세 붕괴 반응의 피격음입니다. 직전 사운드를 제외하고 랜덤 선택합니다. 유효한 사운드가 하나뿐이면 반복됩니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Hit")
 	TArray<FTerCharacterRandomSoundSettings> HitSmall;
@@ -105,4 +119,10 @@ public:
 	/** Large 자세 붕괴 반응의 피격음입니다. 각 항목에서 사운드, 볼륨, 피치 범위를 지정합니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Hit")
 	TArray<FTerCharacterRandomSoundSettings> HitLarge;
+
+	/** Optional stage overrides. Existing HitSmall/Middle/Large remain Light/Medium/Heavy defaults. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Hit", meta=(Categories="Ter.Combat.Reaction"))
+	TMap<FGameplayTag, FTerCharacterHitSoundSet> ReactionHitSounds;
+
+	const TArray<FTerCharacterRandomSoundSettings>* ResolveReactionHitSounds(FGameplayTag ReactionStage) const;
 };

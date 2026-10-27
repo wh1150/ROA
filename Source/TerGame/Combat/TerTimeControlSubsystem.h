@@ -22,8 +22,10 @@ public:
 	virtual bool IsTickable() const override;
 	virtual TStatId GetStatId() const override;
 
-	/** Curve X is normalized real-time progress; Y multiplies the original world dilation. */
-	FGuid RequestSlowMotion(const FRichCurve& Curve, float Duration, int32 Priority = 0);
+	/** Curve X is normalized real-time progress; Y multiplies the original world dilation.
+	 * FullSpeedActor cancels the world slow motion on its ticks after FullSpeedDelay real-time seconds. */
+	FGuid RequestSlowMotion(const FRichCurve& Curve, float Duration, int32 Priority = 0,
+		AActor* FullSpeedActor = nullptr, float FullSpeedDelay = 0.0f);
 	void CancelSlowMotion(const FGuid& Handle);
 
 	/** Scales base duration by applied poise damage and global settings. Overlaps extend each character's real-time deadline. */
@@ -46,6 +48,8 @@ private:
 		double StartTime = 0.0;
 		float Duration = 0.0f;
 		int32 Priority = 0;
+		TWeakObjectPtr<AActor> FullSpeedActor;
+		float FullSpeedDelay = 0.0f;
 	};
 
 	void UpdateSlowMotion();
@@ -55,5 +59,6 @@ private:
 
 	TMap<FGuid, FSlowMotionRequest> SlowMotionRequests;
 	TMap<TWeakObjectPtr<ACharacter>, FHitStopState> HitStopStates;
+	TMap<TWeakObjectPtr<AActor>, float> OriginalActorTimeDilations;
 	float OriginalTimeDilation = 1.0f;
 };

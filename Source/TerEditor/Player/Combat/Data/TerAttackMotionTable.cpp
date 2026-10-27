@@ -1,11 +1,12 @@
 #include "TerAttackMotionTable.h"
+#include "TerAttackSheetUtils.h"
 
 #include "Animation/AnimMontage.h"
+#include "Combat/Data/TerCombatReactionTypes.h"
 #include "DataTableEditorUtils.h"
 #include "Engine/DataTable.h"
 #include "Parser/SheetParserUtils.h"
 #include "Player/Combat/Data/TerAttackMotionData.h"
-#include "Player/Combat/Data/TerAttackMotionPreset.h"
 #include "Player/Combat/Data/TerAttackMotionTableRow.h"
 #include "String/LexFromString.h"
 
@@ -47,17 +48,12 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 	}
 	const TArray<FString> RequiredHeaders = {
 		TEXT("RowName"), TEXT("DisplayName"), TEXT("Description"), TEXT("DamageMultiplier"),
-		TEXT("PoiseMultiplier"), TEXT("PoiseDamageMultiplier"), TEXT("ChargeDuration"), TEXT("AttackTag"), TEXT("Montage"),
-		TEXT("AttackType"), TEXT("AttackIndex"), TEXT("ActionSocketName")
+		TEXT("PoiseMultiplier"), TEXT("PoiseDamageMultiplier"), TEXT("ReactionStage"), TEXT("AttackTag"), TEXT("Montage"),
+		TEXT("AttackType"), TEXT("ActionSocketName"), TEXT("BurstType")
 	};
-	const TArray<FString> SheetHeaders = GetHeaders();
-	for (const FString& Header : RequiredHeaders)
+	if (!TerAttackSheetUtils::ValidateHeaders(GetHeaders(), RequiredHeaders, OutError))
 	{
-		if (!SheetHeaders.Contains(Header))
-		{
-			OutError = FString::Printf(TEXT("Missing required header: %s"), *Header);
-			return false;
-		}
+		return false;
 	}
 
 	struct FParsedMotion
@@ -68,11 +64,11 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 		float DamageMultiplier = 1.0f;
 		float PoiseMultiplier = 1.0f;
 		float PoiseDamageMultiplier = 0.0f;
-		float ChargeDuration = 0.6f;
 		FGameplayTag AttackTag;
+		FGameplayTag ReactionStage;
 		UAnimMontage* Montage = nullptr;
 		ETerAttackType AttackType = ETerAttackType::Weak;
-		int32 AttackIndex = 1;
+		ETerBurstType BurstType = ETerBurstType::Normal;
 		FName ActionSocketName;
 	};
 	TArray<FParsedMotion> ParsedMotions;
@@ -98,21 +94,32 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 			return false;
 		}
 		RowNames.Add(Motion.RowName);
-		const FString AssetName = SheetParserUtils::MakeGeneratedAssetName(TEXT("DA_{0}"), Motion.RowName);
-		if (!FPackageName::IsValidLongPackageName(UPathDataLoadHelper::MakePackagePath(AssetFolder, AssetName)))
+		if (!TerAttackSheetUtils::ValidateAsset(AssetFolder, Motion.RowName, UTerAttackMotionData::StaticClass(), OutError))
 		{
-			OutError = FString::Printf(TEXT("Invalid asset name in row %s."), *RowNameString);
-			return false;
-		}
-		const FString AssetPath = UPathDataLoadHelper::MakeAssetReferencePath(AssetFolder, AssetName);
-		const UObject* ExistingAsset = LoadObject<UObject>(nullptr, *AssetPath, {}, LOAD_NoWarn);
-		if (ExistingAsset && !ExistingAsset->IsA<UTerAttackMotionData>())
-		{
-			OutError = FString::Printf(TEXT("An asset of another class already exists: %s"), *AssetPath);
 			return false;
 		}
 		Motion.DisplayName = FText::FromString(SheetParserUtils::TrimCell(RowData.FindRef(TEXT("DisplayName"))));
 		Motion.Description = FText::FromString(SheetParserUtils::TrimCell(RowData.FindRef(TEXT("Description"))));
+		FString ReactionStageString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("ReactionStage")));
+		if (ReactionStageString.IsEmpty())
+		{
+			ReactionStageString = TEXT("Light");
+		}
+		else if (ReactionStageString == TEXT("Middle"))
+		{
+			ReactionStageString = TEXT("Medium");
+		}
+		if (!ReactionStageString.StartsWith(TEXT("Ter.Combat.Reaction.")))
+		{
+			ReactionStageString = TEXT("Ter.Combat.Reaction.") + ReactionStageString;
+		}
+		Motion.ReactionStage = FGameplayTag::RequestGameplayTag(FName(*ReactionStageString), false);
+		if (!TerCombatReactionStages::FindDefinition(Motion.ReactionStage))
+		{
+			OutError = FString::Printf(TEXT("Invalid ReactionStage in row %s: %s. Expected None, Light, Middle, Medium or Heavy."),
+				*RowNameString, *RowData.FindRef(TEXT("ReactionStage")));
+			return false;
+		}
 		const FString AttackTagString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("AttackTag")));
 		Motion.AttackTag = FGameplayTag::RequestGameplayTag(FName(*AttackTagString), false);
 		if (!Motion.AttackTag.IsValid())
@@ -160,41 +167,33 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 				*RowNameString, *AttackTypeString);
 			return false;
 		}
-		const FString ChargeDurationString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("ChargeDuration")));
-		if (Motion.AttackType == ETerAttackType::Burst || !SheetParserUtils::IsUnsetValue(ChargeDurationString))
+		const FString BurstTypeString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("BurstType")));
+		if (SheetParserUtils::IsUnsetValue(BurstTypeString) || BurstTypeString == TEXT("Normal"))
 		{
-			if (!LexTryParseString(Motion.ChargeDuration, *ChargeDurationString) ||
-				!FMath::IsFinite(Motion.ChargeDuration) || Motion.ChargeDuration <= 0.0f)
-			{
-				OutError = FString::Printf(TEXT("Invalid ChargeDuration in row %s: %s. Expected a positive number."),
-					*RowNameString, *ChargeDurationString);
-				return false;
-			}
+			Motion.BurstType = ETerBurstType::Normal;
 		}
-		const FString AttackIndexString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("AttackIndex")));
-		if (!LexTryParseString(Motion.AttackIndex, *AttackIndexString) || Motion.AttackIndex < 1)
+		else if (BurstTypeString == TEXT("FollowUp"))
 		{
-			OutError = FString::Printf(TEXT("Invalid AttackIndex in row %s: %s. Expected a positive integer."),
-				*RowNameString, *AttackIndexString);
+			Motion.BurstType = ETerBurstType::FollowUp;
+		}
+		else if (BurstTypeString == TEXT("Charge"))
+		{
+			Motion.BurstType = ETerBurstType::Charge;
+		}
+		else
+		{
+			OutError = FString::Printf(TEXT("Invalid BurstType in row %s: %s. Expected Normal, FollowUp or Charge."),
+				*RowNameString, *BurstTypeString);
 			return false;
 		}
 		Motion.ActionSocketName = SheetParserUtils::ParseNameValue(RowData.FindRef(TEXT("ActionSocketName")));
 		const FString MontageString = SheetParserUtils::TrimCell(RowData.FindRef(TEXT("Montage")));
 		if (!SheetParserUtils::IsUnsetValue(MontageString))
 		{
-			FString MontagePath = MontageString;
-			if (!MontagePath.StartsWith(TEXT("/")))
-			{
-				MontagePath = UPathDataLoadHelper::MakeAssetReferencePath(MontageFolder, MontageString);
-			}
-			else if (!MontagePath.Contains(TEXT(".")))
-			{
-				MontagePath += TEXT(".") + FPackageName::GetLongPackageAssetName(MontageString);
-			}
-			Motion.Montage = LoadObject<UAnimMontage>(nullptr, *MontagePath);
+			Motion.Montage = TerAttackSheetUtils::FindMontage(MontageFolder, MontageString, OutError);
 			if (!Motion.Montage)
 			{
-				OutError = FString::Printf(TEXT("Montage not found in row %s: %s"), *RowNameString, *MontagePath);
+				OutError = FString::Printf(TEXT("Row %s: %s"), *RowNameString, *OutError);
 				return false;
 			}
 		}
@@ -229,14 +228,22 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 		Asset->Modify();
 		Asset->Name = Motion.DisplayName;
 		Asset->Description = Motion.Description;
-		Asset->DamageMultiplier = Motion.DamageMultiplier;
+		Asset->DamageSettings.DamageMultiplier = Motion.DamageMultiplier;
 		Asset->PoiseMultiplier = Motion.PoiseMultiplier;
-		Asset->PoiseDamageMultiplier = Motion.PoiseDamageMultiplier;
-		Asset->ChargeDuration = Motion.ChargeDuration;
+		Asset->DamageSettings.PoiseDamageMultiplier = Motion.PoiseDamageMultiplier;
+		Asset->DamageSettings.ReactionStage = Motion.ReactionStage;
 		Asset->AttackTag = Motion.AttackTag;
 		Asset->Montage = Motion.Montage;
 		Asset->AttackType = Motion.AttackType;
-		Asset->AttackIndex = Motion.AttackIndex;
+		Asset->BurstType = Motion.BurstType;
+		if (Motion.BurstType != ETerBurstType::Charge)
+		{
+			Asset->ChargeData = nullptr;
+		}
+		if (Motion.BurstType != ETerBurstType::FollowUp)
+		{
+			Asset->FollowUpData = nullptr;
+		}
 		Asset->ActionSocketName = Motion.ActionSocketName;
 		Asset->MarkPackageDirty();
 		FTerAttackMotionTableRow TableRow;

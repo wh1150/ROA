@@ -4,14 +4,14 @@
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Blueprint/WidgetTree.h"
 #include "Camera/TerCameraComponent.h"
-#include "Companion/TerSuget.h"
+#include "Suget/TerSuget.h"
 #include "Components/BackgroundBlur.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Materials/MaterialInterface.h"
 #include "Player/TerPlayerController.h"
 #include "Rendering/DrawElementTypes.h"
-#include "UObject/ConstructorHelpers.h"
+#include "Widgets/SWidget.h"
 
 namespace
 {
@@ -30,9 +30,6 @@ void GetSugetWheelLayout(const FVector2D& Size, bool bSideWheel, FVector2D& Cent
 UTerSugetPingWidget::UTerSugetPingWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> GradientBlurMaterial(
-		TEXT("/Game/Ter/UI/Materials/M_SugetWheelGradientBlur.M_SugetWheelGradientBlur"));
-	CommandWheelGradientBlurMaterial = GradientBlurMaterial.Object;
 }
 
 void UTerSugetPingWidget::NativeOnInitialized()
@@ -45,8 +42,10 @@ void UTerSugetPingWidget::NativeOnInitialized()
 	CommandWheelBlur->SetApplyAlphaToBlur(false);
 	CommandWheelBlur->SetVisibility(ESlateVisibility::Collapsed);
 	UCanvasPanelSlot* BlurSlot = Root->AddChildToCanvas(CommandWheelBlur);
+	BlurSlot->SetAlignment(FVector2D::ZeroVector);
 	BlurSlot->SetAnchors(FAnchors(0, 0, 1, 1));
 	BlurSlot->SetOffsets(FMargin(0));
+	CommandWheelBlur->SetCornerRadius(FVector4(0, 0, 0, 0));
 	CommandWheel = WidgetTree->ConstructWidget<UTerSugetCommandWheelWidget>();
 	Root->AddChildToCanvas(CommandWheel);
 	CommandWheel->SetWheelOpen(false);
@@ -58,27 +57,26 @@ void UTerSugetPingWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	const ATerPlayerController* Player = Cast<ATerPlayerController>(GetOwningPlayer());
 	const bool bWheelOpen = Player && Player->IsSugetCommandWheelOpen();
-	const bool bSideWheel = bWheelOpen && Player->GetSugetWheelPresentation() == ETerSugetWheelPresentation::CameraShift;
-	UTerCameraComponent* Camera = bSideWheel ? UTerCameraComponent::FindCameraComponent(Player->GetPawn()) : nullptr;
-	if (GradientBlurCamera.Get() != Camera) ClearGradientBlur();
-	if (Camera && CommandWheelGradientBlurMaterial)
+	const ETerSugetWheelPresentation Presentation = Player ? Player->GetSugetWheelPresentation() : ETerSugetWheelPresentation::BlurredCenter;
+	const bool bSideWheel = bWheelOpen && Presentation == ETerSugetWheelPresentation::CameraShift;
+	UTerCameraComponent* Camera = bSideWheel && CommandWheelGradientBlurMaterial
+		? UTerCameraComponent::FindCameraComponent(Player->GetPawn()) : nullptr;
+	UMaterialInterface* Material = Camera ? CommandWheelGradientBlurMaterial.Get() : nullptr;
+	if (GradientBlurCamera.Get() != Camera || AppliedGradientBlurMaterial.Get() != Material)
 	{
-		Camera->AddOrUpdateBlendable(CommandWheelGradientBlurMaterial.Get(), 1.0f);
-		GradientBlurCamera = Camera;
+		ClearGradientBlur();
+		if (Camera && Material)
+		{
+			Camera->AddOrUpdateBlendable(Material, 1.0f);
+			GradientBlurCamera = Camera;
+			AppliedGradientBlurMaterial = Material;
+		}
 	}
 	if (CommandWheelBlur)
 	{
-		const ETerSugetWheelPresentation Presentation = Player ? Player->GetSugetWheelPresentation() : ETerSugetWheelPresentation::BlurredCenter;
 		const bool bBlur = bWheelOpen && Presentation == ETerSugetWheelPresentation::BlurredCenter;
-		if (bBlur)
-		{
-			UCanvasPanelSlot* BlurSlot = CastChecked<UCanvasPanelSlot>(CommandWheelBlur->Slot);
-			BlurSlot->SetAlignment(FVector2D::ZeroVector);
-			BlurSlot->SetAnchors(FAnchors(0, 0, 1, 1));
-			BlurSlot->SetOffsets(FMargin(0));
-			CommandWheelBlur->SetCornerRadius(FVector4(0, 0, 0, 0));
-		}
-		CommandWheelBlur->SetVisibility(bBlur ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		const ESlateVisibility BlurVisibility = bBlur ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
+		if (CommandWheelBlur->GetVisibility() != BlurVisibility) CommandWheelBlur->SetVisibility(BlurVisibility);
 	}
 	if (bWheelOpen && CommandWheel)
 	{
@@ -87,21 +85,35 @@ void UTerSugetPingWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 		GetSugetWheelLayout(MyGeometry.GetLocalSize(), bSideWheel, Center, Scale);
 		const FVector2D Extent(197.0f * 1.18f * Scale, 197.0f * 1.18f * Scale);
 		UCanvasPanelSlot* WheelSlot = CastChecked<UCanvasPanelSlot>(CommandWheel->Slot);
-		WheelSlot->SetPosition(Center - Extent);
-		WheelSlot->SetSize(Extent * 2.0);
+		// Canvas slots store float offsets; compare in that precision to avoid false changes every frame.
+		const FVector2D Position = FVector2D(FVector2f(Center - Extent));
+		const FVector2D Size = FVector2D(FVector2f(Extent * 2.0));
+		if (WheelSlot->GetPosition() != Position) WheelSlot->SetPosition(Position);
+		if (WheelSlot->GetSize() != Size) WheelSlot->SetSize(Size);
 		CommandWheel->SetWheelRenderScale(Scale);
-		CommandWheel->SetCaptionBelowCenter(Player->GetSugetWheelPresentation() == ETerSugetWheelPresentation::ClearCenter);
+		CommandWheel->SetCaptionBelowCenter(Presentation == ETerSugetWheelPresentation::ClearCenter);
 	}
-	InvalidateLayoutAndVolatility();
+	// NativePaint reads moving world/camera state. Clear its last drawing once when it becomes inactive.
+	const ATerSuget* Suget = Player ? Player->GetActiveSuget() : nullptr;
+	const bool bDynamicPaint = Player && Player->GetPawn() &&
+		((Player->IsAimingSugetPing() && !Player->IsSugetWheelLockOnActive() &&
+			(!bWheelOpen || Presentation != ETerSugetWheelPresentation::BlurredCenter)) ||
+			(IsValid(Suget) && Suget->HasPingDestination()));
+	if (bDynamicPaint || bHadDynamicPaint)
+	{
+		if (TSharedPtr<SWidget> Widget = GetCachedWidget()) Widget->Invalidate(EInvalidateWidgetReason::Paint);
+	}
+	bHadDynamicPaint = bDynamicPaint;
 }
 
 void UTerSugetPingWidget::ClearGradientBlur()
 {
 	if (UTerCameraComponent* Camera = GradientBlurCamera.Get())
 	{
-		Camera->RemoveBlendable(CommandWheelGradientBlurMaterial.Get());
+		Camera->RemoveBlendable(AppliedGradientBlurMaterial.Get());
 	}
 	GradientBlurCamera.Reset();
+	AppliedGradientBlurMaterial.Reset();
 }
 
 void UTerSugetPingWidget::NativeDestruct()
@@ -118,7 +130,8 @@ int32 UTerSugetPingWidget::NativePaint(const FPaintArgs& Args, const FGeometry& 
 	ATerPlayerController* Player = Cast<ATerPlayerController>(GetOwningPlayer());
 	if (!Player || !Player->GetPawn()) return Layer;
 	const ETerSugetWheelPresentation Presentation = Player->GetSugetWheelPresentation();
-	if (Player->IsAimingSugetPing() && (!Player->IsSugetCommandWheelOpen() || Presentation != ETerSugetWheelPresentation::BlurredCenter))
+	if (Player->IsAimingSugetPing() && !Player->IsSugetWheelLockOnActive() &&
+		(!Player->IsSugetCommandWheelOpen() || Presentation != ETerSugetWheelPresentation::BlurredCenter))
 	{
 		FHitResult Hit;
 		const bool bHit = Player->GetSugetPingAimHit(Hit);

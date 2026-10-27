@@ -2,12 +2,26 @@
 
 namespace TerCombatGameplayTags
 {
+
+	UE_DEFINE_GAMEPLAY_TAG(Event_PlayerDetected, "Ter.Event.PlayerDetected");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_EquipmentPassive, "Ter.Ability.Type.EquipmentPassive");
+	UE_DEFINE_GAMEPLAY_TAG(Attack_PerfectGuardCounter, "Ter.Combat.Attack.PerfectGuardCounter");
+
+	UE_DEFINE_GAMEPLAY_TAG(Character_Type_Enemy_Normal, "Ter.Character.Type.Enemy.Normal");
+	UE_DEFINE_GAMEPLAY_TAG(Character_Type_Enemy_Elite, "Ter.Character.Type.Enemy.Elite");
+	UE_DEFINE_GAMEPLAY_TAG(Character_Type_Enemy_Boss, "Ter.Character.Type.Enemy.Boss");
+
+	UE_DEFINE_GAMEPLAY_TAG(AttackSource_Player, "Ter.Combat.AttackSource.Player");
+	
+	UE_DEFINE_GAMEPLAY_TAG(Reaction_None, "Ter.Combat.Reaction.None");
+	UE_DEFINE_GAMEPLAY_TAG(Reaction_Light, "Ter.Combat.Reaction.Light");
+	UE_DEFINE_GAMEPLAY_TAG(Reaction_Medium, "Ter.Combat.Reaction.Medium");
+	UE_DEFINE_GAMEPLAY_TAG(Reaction_Heavy, "Ter.Combat.Reaction.Heavy");
+
 	UE_DEFINE_GAMEPLAY_TAG(Data_Damage_Fixed, "Ter.Combat.Data.Damage.Fixed");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Damage_AttackPowerMultiplier, "Ter.Combat.Data.Damage.AttackPowerMultiplier");
 	UE_DEFINE_GAMEPLAY_TAG(Data_PoiseDamage, "Ter.Combat.Data.PoiseDamage");
-	UE_DEFINE_GAMEPLAY_TAG(Data_ArmorDamage_Weak, "Ter.Combat.Data.ArmorDamage.Weak");
-	UE_DEFINE_GAMEPLAY_TAG(Data_ArmorDamage_Strong, "Ter.Combat.Data.ArmorDamage.Strong");
-	UE_DEFINE_GAMEPLAY_TAG(Data_ArmorDamage_Special, "Ter.Combat.Data.ArmorDamage.Special");
+	UE_DEFINE_GAMEPLAY_TAG(Data_ArmorDamage, "Ter.Combat.Data.ArmorDamage");
 
 	UE_DEFINE_GAMEPLAY_TAG(State_Guarding, "Ter.Combat.State.Guarding");
 	UE_DEFINE_GAMEPLAY_TAG(State_PerfectGuard, "Ter.Combat.State.PerfectGuard");

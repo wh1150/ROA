@@ -1,0 +1,47 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Items/Equipment/TerEquipmentEffectSource.h"
+#include "Engine/DataTable.h"
+#include "Items/TerItemFragment.h"
+#include "UObject/SoftObjectPtr.h"
+#include "TerItemFragment_EquipmentEffects.generated.h"
+
+class UAbilitySystemComponent;
+class UDataTable;
+class UTerGameplayAbility_EquipmentPassive;
+class UGameplayEffect;
+class UTerEquipmentEffectRegistry;
+struct FTerEquipmentEffectRow;
+
+/** Static equipment effects. Committed EquipmentInstances own all granted handles. */
+UCLASS()
+class TERGAME_API UTerItemFragment_EquipmentEffects : public UTerItemFragment
+{
+	GENERATED_BODY()
+
+public:
+	bool GetEffectSource(const UTerItemDefinition& Definition, FTerEquipmentEffectSource& OutSource, FString& OutError) const;
+	bool ValidateSetMembership(const UTerItemDefinition& Definition, FString& OutError) const;
+	
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Set")
+	TObjectPtr<class UTerEquipmentSetDefinition> SetDefinition;
+
+	virtual void GetInfoRows(const UTerItemInstance& Instance, TArray<FTerItemInfoRow>& OutRows, const FTerItemInfoContext& Context = FTerItemInfoContext()) const override;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Effects")
+	TObjectPtr<UTerEquipmentEffectRegistry> EffectRegistry;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Effects")
+	TArray<FTerEquipmentEffectEntry> Effects;
+
+	/** Granted at level 1; the passive activates itself on grant/avatar assignment and is removed on unequip. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Equipment|Effects", meta=(AssetBundles="Equipped"))
+	TArray<TSoftClassPtr<UTerGameplayAbility_EquipmentPassive>> PassiveAbilities;
+
+	const FTerEquipmentEffectRow* ResolveEffectRow(const FTerEquipmentEffectEntry& Entry, const UTerItemDefinition& Definition, FString& OutError) const;
+#if WITH_EDITOR
+	virtual EDataValidationResult ValidateFragment(const UTerItemDefinition& OwnerDefinition, FDataValidationContext& Context) const override;
+#endif
+};

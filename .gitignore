@@ -153,6 +153,11 @@ fabric.properties
 SourceArt/**/*.png
 SourceArt/**/*.tga
 
+# Local source art and one-off authoring / inspection / validation tools
+/SourceArt/
+/Tools/
+/Scripts/Editor/
+
 # Binary Files
 Binaries/*
 Plugins/*/Binaries/*
@@ -243,3 +248,6 @@ Source/**/*FTTemp*.h
 .uecodegen/
 
 # Test Commit Content
+
+# Machine-local Fab plugin copy used for project-scoped incremental builds
+/Plugins/NarshaMCP/

@@ -12,6 +12,7 @@
 #include "Combat/Component/TerCombatComponent.h"
 #include "Combat/Component/TerMonsterDamageReceiverComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "Physics/TerPhysics.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
@@ -23,21 +24,25 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "TimerManager.h"
+#include "Sound/TerSoundCatalogComponent.h"
 
 ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
 		ACharacter::CharacterMovementComponentName))
 {
 	PrimaryActorTick.bCanEverTick = false;
+	TargetRankTag = TerCombatGameplayTags::Character_Type_Enemy_Boss;
 	AbilitySystemComponent = CreateDefaultSubobject<UTerAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	Attributes = CreateDefaultSubobject<UBossAttributeSet>(TEXT("Attributes"));
 	PatternSelector = CreateDefaultSubobject<UBossPatternSelectorComponent>(TEXT("PatternSelector"));
 	MotionWarping = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarping"));
 	AttackTrace = CreateDefaultSubobject<UAIAttackTraceComponent>(TEXT("AIAttackTrace"));
+	AttackTrace->bUseNotifyDebug = false;
 	Armor = CreateDefaultSubobject<UBossArmorComponent>(TEXT("Armor"));
 	DamageReceiverComponent = CreateDefaultSubobject<UTerMonsterDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
+	SoundCatalogComponent = CreateDefaultSubobject<UTerSoundCatalogComponent>(TEXT("SoundCatalogComponent"));
 	// 리액션 Montage가 없으면 Stagger Ability가 FinishStagger로 리액션을 끝낸다.
 	CombatComponent->SetFinishReactionWithoutMontage(false);
 	// 이동은 캡슐, 피격은 파생 AI에 배치한 단순 Hurtbox만 사용한다.
@@ -75,6 +80,41 @@ bool ABossBaseCharacter::TryGetLockOnLocation(FVector& OutLocation) const
 	return true;
 }
 
+bool ABossBaseCharacter::TryGetLockOnPointLocation(FName PointId, FVector& OutLocation) const
+{
+	if (IsDead() || PointId.IsNone() || !GetMesh()) return false;
+	const FTerLockOnPointDefinition* FoundPoint = nullptr;
+	for (const FTerLockOnPointDefinition& Point : LockOnPoints)
+	{
+		if (Point.PointId != PointId) continue;
+		// Ambiguous identities cannot be selected.
+		if (FoundPoint) return false;
+		FoundPoint = &Point;
+	}
+	if (!FoundPoint || FoundPoint->SocketOrBoneName.IsNone()
+		|| !GetMesh()->DoesSocketExist(FoundPoint->SocketOrBoneName)) return false;
+	if (!FoundPoint->ArmorEntryId.IsNone())
+	{
+		FBossArmorEntryState ArmorState;
+		if (!Armor || !Armor->GetArmorEntryState(FoundPoint->ArmorEntryId, ArmorState)
+			|| !ArmorState.bValid || ArmorState.CurrentArmor <= 0.0f) return false;
+	}
+	OutLocation = GetMesh()->GetSocketLocation(FoundPoint->SocketOrBoneName);
+	return true;
+}
+
+TArray<FName> ABossBaseCharacter::GetLockOnSocketNameOptions() const
+{
+	TArray<FName> Options;
+	Options.Add(NAME_None);
+	if (GetMesh())
+	{
+		for (const FName Name : GetMesh()->GetAllSocketNames()) Options.AddUnique(Name);
+	}
+	Options.Sort([](FName Left, FName Right) { return Left.LexicalLess(Right); });
+	return Options;
+}
+
 UTerTargetInfoViewModel* ABossBaseCharacter::CreateTargetInfoViewModel(UObject* Outer)
 {
 	return UTerTargetInfoViewModel::CreateFromActor(
@@ -108,13 +148,17 @@ void ABossBaseCharacter::SetAttackTracking(bool bEnabled)
 	bTrackingAttackTarget = bEnabled;
 }
 
-void ABossBaseCharacter::TrackAttackTarget(float TargetYaw, float DefaultTurnSpeed, float DeltaSeconds)
+void ABossBaseCharacter::TrackAttackTarget(float TargetYaw, float TargetDistance, float DefaultTurnSpeed, float DeltaSeconds)
 {
 	if (!bTrackingAttackTarget || IsDead() || IsStaggered()) { return; }
+	TrackingAimOffset = FMath::FInterpConstantTo(TrackingAimOffset, TrackingAimOffsetTarget, DeltaSeconds, TrackingAimOffsetRate);
+	// 타겟을 정면선 오른쪽 Offset(cm)에 두려면 그만큼 왼쪽으로 돈다: asin(Offset / 거리).
+	const float AimYaw = TargetDistance > 1.0f
+		? -FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(TrackingAimOffset / TargetDistance, -0.9f, 0.9f))) : 0.0f;
 	const float Speed = TrackingTurnSpeed >= 0.0f ? TrackingTurnSpeed : DefaultTurnSpeed;
 	const float Limit = FMath::Min(FMath::Max(0.0f, Speed * DeltaSeconds), FMath::Max(0.0f, TrackingMaxAngle - TrackingAngleUsed));
 	FRotator Rotation = GetActorRotation();
-	const float Step = FMath::Clamp(FMath::FindDeltaAngleDegrees(Rotation.Yaw, TargetYaw), -Limit, Limit);
+	const float Step = FMath::Clamp(FMath::FindDeltaAngleDegrees(Rotation.Yaw, TargetYaw + AimYaw), -Limit, Limit);
 	Rotation.Yaw += Step;
 	TrackingAngleUsed += FMath::Abs(Step);
 	SetActorRotation(Rotation);
@@ -135,6 +179,10 @@ void ABossBaseCharacter::BeginPlay()
 		PatternSelector->RecentPatternPenalty = Values.RecentPatternPenalty;
 	}
 	AbilitySystemComponent->InitAbilityActorInfo(this, this);
+	if (TargetRankTag.IsValid())
+	{
+		AbilitySystemComponent->SetLooseGameplayTagCount(TargetRankTag, 1);
+	}
 	PoiseComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 	CombatComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 	DamageReceiverComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
@@ -172,6 +220,7 @@ void ABossBaseCharacter::BeginPlay()
 void ABossBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	AttackTrace->EndAttack();
+	ClearStaggerState();
 	DamageReceiverComponent->UninitializeFromAbilitySystem();
 	CombatComponent->OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleCombatReaction);
 	CombatComponent->OnReactionFinished.RemoveDynamic(this, &ThisClass::HandleCombatReactionFinished);
@@ -230,9 +279,10 @@ void ABossBaseCharacter::OnAbilityEnded(const FAbilityEndedData& Data)
 }
 
 void ABossBaseCharacter::HandleCombatReaction(
-	const ETerCombatReaction Reaction,
+	const FTerCombatReactionResult Result,
 	const FVector AttackDirection)
 {
+	const ETerCombatReaction Reaction = Result.Reaction;
 	(void)AttackDirection;
 	if (Reaction == ETerCombatReaction::Death)
 	{
@@ -244,11 +294,26 @@ void ABossBaseCharacter::HandleCombatReaction(
 	}
 }
 
-void ABossBaseCharacter::HandleCombatReactionFinished(const ETerCombatReaction Reaction)
+void ABossBaseCharacter::HandleCombatReactionFinished(const FTerCombatReactionResult Result)
 {
+	const ETerCombatReaction Reaction = Result.Reaction;
 	if (UTerCombatComponent::IsStaggerReaction(Reaction))
 	{
-		AbilitySystemComponent->RemoveLooseGameplayTag(BossGameplayTags::State_Staggered);
+		ClearStaggerState();
+	}
+}
+
+void ABossBaseCharacter::ClearStaggerState()
+{
+	++StaggerSerial;
+	GetWorldTimerManager().ClearTimer(StaggerLoopTimer);
+	AbilitySystemComponent->SetLooseGameplayTagCount(BossGameplayTags::State_Staggered, 0);
+	// Detach before cancellation: OnAbilityEnded must not finish the replacement reaction.
+	const FGameplayAbilitySpecHandle PreviousHandle = ActiveStaggerHandle;
+	ActiveStaggerHandle = FGameplayAbilitySpecHandle();
+	if (PreviousHandle.IsValid())
+	{
+		AbilitySystemComponent->CancelAbilityHandle(PreviousHandle);
 	}
 }
 
@@ -258,7 +323,7 @@ void ABossBaseCharacter::BeginStagger()
 	{
 		return;
 	}
-	AbilitySystemComponent->AddLooseGameplayTag(BossGameplayTags::State_Staggered);
+	AbilitySystemComponent->SetLooseGameplayTagCount(BossGameplayTags::State_Staggered, 1);
 	bTrackingAttackTarget = false;
 	if (ActivePatternHandle.IsValid())
 	{
@@ -313,13 +378,14 @@ void ABossBaseCharacter::RepeatStaggerLoop()
 	const float Delay = (LastLoopStart - AnimInstance->Montage_GetPosition(Montage)) / PlayRate + 0.1f;
 	TWeakObjectPtr<UAnimInstance> WeakAnimInstance = AnimInstance;
 	TWeakObjectPtr<UAnimMontage> WeakMontage = Montage;
-	GetWorldTimerManager().SetTimer(StaggerLoopTimer, [WeakAnimInstance, WeakMontage, ExitSection]()
+	const uint64 CurrentSerial = StaggerSerial;
+	GetWorldTimerManager().SetTimer(StaggerLoopTimer, FTimerDelegate::CreateWeakLambda(this, [this, WeakAnimInstance, WeakMontage, ExitSection, CurrentSerial]()
 	{
-		if (WeakAnimInstance.IsValid() && WeakMontage.IsValid() && WeakAnimInstance->Montage_IsPlaying(WeakMontage.Get()))
+		if (CurrentSerial == StaggerSerial && WeakAnimInstance.IsValid() && WeakMontage.IsValid() && WeakAnimInstance->Montage_IsPlaying(WeakMontage.Get()))
 		{
 			WeakAnimInstance->Montage_SetNextSection(LoopSection, ExitSection, WeakMontage.Get());
 		}
-	}, Delay, false);
+	}), Delay, false);
 }
 
 void ABossBaseCharacter::FinishStagger()
@@ -329,7 +395,6 @@ void ABossBaseCharacter::FinishStagger()
 		return;
 	}
 	CombatComponent->FinishReaction();
-	AbilitySystemComponent->RemoveLooseGameplayTag(BossGameplayTags::State_Staggered);
 }
 
 void ABossBaseCharacter::Die()
@@ -339,11 +404,7 @@ void ABossBaseCharacter::Die()
 		return;
 	}
 	AttackTrace->EndAttack();
-	GetWorldTimerManager().ClearTimer(StaggerLoopTimer);
-	if (AbilitySystemComponent->HasMatchingGameplayTag(BossGameplayTags::State_Staggered))
-	{
-		AbilitySystemComponent->RemoveLooseGameplayTag(BossGameplayTags::State_Staggered);
-	}
+	ClearStaggerState();
 	bTrackingAttackTarget = false;
 	AbilitySystemComponent->AddLooseGameplayTag(BossGameplayTags::State_Dead);
 	if (ABossAIController* AI = Cast<ABossAIController>(GetController()))

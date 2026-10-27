@@ -1,12 +1,8 @@
 #include "UI/FrontEnd/TerPauseMenuWidget.h"
 
-#include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
-#include "AbilitySystemGlobals.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
-#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
-#include "Player/TerPlayerTags.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 #include "UI/FrontEnd/TerSystemMenuWidget.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
@@ -45,7 +41,30 @@ void UTerPauseMenuWidget::NativeDestruct()
 
 UWidget* UTerPauseMenuWidget::NativeGetDesiredFocusTarget() const
 {
+	// CommonUI refocuses the desired target whenever the input method changes (mouse/keyboard/gamepad), a tick
+	// after the click or press that changed it. Keeping the focused button stops that from moving focus off the
+	// button being pressed, which cancelled mouse clicks and made gamepad A press Inventory.
+	if (APlayerController* PlayerController = GetOwningPlayer())
+	{
+		for (UButton* Button : {InventoryButton.Get(), SystemButton.Get()})
+		{
+			if (Button && Button->HasUserFocus(PlayerController)) { return Button; }
+		}
+	}
 	return SystemMenu ? static_cast<UWidget*>(SystemButton.Get()) : static_cast<UWidget*>(InventoryButton.Get());
+}
+
+FReply UTerPauseMenuWidget::NativeOnFocusReceived(const FGeometry& Geometry, const FFocusEvent& Event)
+{
+	// A click on the panel background (or CommonUI's fallback) focuses this widget itself, where
+	// arrow keys/D-pad and Enter reach no button. Hand focus back to a button. This takes priority over
+	// the designer Desired Focus Widget, which cannot follow the dynamic target.
+	if (UWidget* FocusTarget = NativeGetDesiredFocusTarget())
+	{
+		FocusTarget->SetUserFocus(GetOwningPlayer());
+		return FReply::Handled();
+	}
+	return Super::NativeOnFocusReceived(Geometry, Event);
 }
 
 FReply UTerPauseMenuWidget::NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
@@ -81,19 +100,19 @@ void UTerPauseMenuWidget::CloseMenu()
 
 void UTerPauseMenuWidget::OpenInventory()
 {
-	APlayerController* PlayerController = GetOwningPlayer();
-	APawn* Pawn = PlayerController ? PlayerController->GetPawn() : nullptr;
-	UTerPlayerAbilitySystemComponent* AbilitySystem = Cast<UTerPlayerAbilitySystemComponent>(
-		UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Pawn));
-	if (!AbilitySystem)
+	UTerUIManagerSubsystem* Manager = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>()
+		: nullptr;
+	if (!InventoryExtensionTag.IsValid() || !Manager || !Manager->IsPolicyInitialized())
 	{
 		StatusText->SetText(LOCTEXT("NoInventory", "인벤토리를 열 수 없습니다."));
 		return;
 	}
-	// Resume the game first, then send the same input tag as the inventory key (GA_UIOpen).
+
+	// 닫힘 알림에서 컨트롤러가 Menu 레이어를 정리하므로 인벤토리는 그 이후에 연다.
 	CloseMenu();
-	AbilitySystem->AbilityInputTagPressed(TerPlayerTags::Input_UI_Inventory);
-	AbilitySystem->AbilityInputTagReleased(TerPlayerTags::Input_UI_Inventory);
+	Manager->PushExtensionWidgetForPlayer(
+		GetOwningLocalPlayer(), UITags::UI_Layer_Menu, InventoryExtensionTag);
 }
 
 void UTerPauseMenuWidget::OpenSystemMenu()

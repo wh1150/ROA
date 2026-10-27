@@ -1,0 +1,197 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Suget/TerCompanionMovementComponent.h"
+#include "Engine/World.h"
+
+UTerCompanionMovementComponent::UTerCompanionMovementComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+}
+
+void UTerCompanionMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	if (ShouldSkipUpdate(DeltaTime) || !UpdatedComponent)
+	{
+		ResetBlockedMoveTime();
+		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (LastMovementSampleAt >= 0.0 && Now - LastMovementSampleAt > FMath::Max(0.1f, DeltaTime * 2.0f))
+		ResetBlockedMoveTime();
+	LastMovementSampleAt = Now;
+	if (IsAtMoveGoal())
+	{
+		StopMovementImmediately();
+		return;
+	}
+
+	FVector DesiredVelocity = FVector::ZeroVector;
+	FVector GoalDirection = FVector::ZeroVector;
+	float RemainingDistance = 0.0f;
+	float GoalSpeed = MaxSpeed;
+	bool bNormalBraking = false;
+	bool bPreciseBraking = false;
+	if (bHasMoveGoal)
+	{
+		const FVector ToGoal = MoveGoal - UpdatedComponent->GetComponentLocation();
+		// Precise/soft goals use the full remaining distance rather than the normal acceptance radius.
+		const float GoalRadius = PreciseFinalApproachDistance >= 0.0f || bSoftMoveGoal ? 0.0f : ArrivalRadius;
+		if (ToGoal.SizeSquared() > FMath::Square(GoalRadius))
+		{
+			RemainingDistance = FMath::Max(0.0f, ToGoal.Size() - GoalRadius);
+			GoalDirection = ToGoal.GetSafeNormal();
+			if (PreciseFinalApproachDistance >= 0.0f)
+			{
+				if (RemainingDistance <= PreciseFinalApproachDistance)
+				{
+					// Finish exactly without teleporting through an obstacle. A blocked sweep is not arrival.
+					FHitResult FinalHit;
+					SafeMoveUpdatedComponent(ToGoal, UpdatedComponent->GetComponentQuat(), true, FinalHit);
+					StopMovementImmediately();
+					return;
+				}
+				bPreciseBraking = RemainingDistance <= FMath::Max(BrakingDistance, PreciseFinalApproachDistance);
+				GoalSpeed = FMath::Min(GoalSpeed, FMath::Sqrt(2.0f * FMath::Max(Deceleration, 1.0f) * RemainingDistance));
+				GoalSpeed = FMath::Min(GoalSpeed, ToGoal.Size() / FMath::Max(DeltaTime, SMALL_NUMBER));
+			}
+			else if (bSoftMoveGoal)
+			{
+				// Gentle returns keep their current momentum instead of instantly projecting it toward the goal.
+				bNormalBraking = SoftAccelerationLimit < 0.0f;
+				GoalSpeed *= FMath::Clamp(RemainingDistance / SoftBrakingDistance, 0.0f, 1.0f);
+				GoalSpeed = FMath::Min(GoalSpeed, FMath::Sqrt(2.0f * FMath::Max(Deceleration, 1.0f) * RemainingDistance));
+			}
+			else
+			{
+				const float BrakeRange = FMath::Max(BrakingDistance, 1.0f);
+				bNormalBraking = !bBurstMoveGoal && RemainingDistance <= BrakeRange;
+				if (bNormalBraking)
+				{
+					GoalSpeed *= FMath::Sqrt(RemainingDistance / BrakeRange);
+				}
+			}
+			DesiredVelocity = GoalDirection * GoalSpeed;
+		}
+		else
+		{
+			StopMovementImmediately();
+			return;
+		}
+	}
+
+	const bool bSlowingDown = DesiredVelocity.SizeSquared() < Velocity.SizeSquared();
+	const float ChangeRate = bSoftMoveGoal && SoftAccelerationLimit >= 0.0f ? SoftAccelerationLimit
+		: (DesiredVelocity.IsNearlyZero() || bSlowingDown ? Deceleration : Acceleration);
+	Velocity = bBurstMoveGoal ? DesiredVelocity
+		: FMath::VInterpConstantTo(Velocity, DesiredVelocity, DeltaTime, ChangeRate);
+	if (bNormalBraking || bPreciseBraking)
+	{
+		// Remove lateral momentum near arrival and enforce the chosen braking profile even for short ranges.
+		Velocity = GoalDirection * FMath::Min(Velocity.Size(), GoalSpeed);
+	}
+	if (bHasMoveGoal)
+	{
+		// Never travel farther than the remaining gap in a single frame, regardless of braking strength.
+		Velocity = Velocity.GetClampedToMaxSize(RemainingDistance / FMath::Max(DeltaTime, SMALL_NUMBER));
+	}
+
+	if (Velocity.IsNearlyZero())
+	{
+		Velocity = FVector::ZeroVector;
+		ResetBlockedMoveTime();
+		return;
+	}
+
+	const FVector BeforeMove = UpdatedComponent->GetComponentLocation();
+	const FVector CommandedMove = Velocity * DeltaTime;
+	FHitResult Hit;
+	SafeMoveUpdatedComponent(Velocity * DeltaTime, UpdatedComponent->GetComponentQuat(), true, Hit);
+	if (Hit.IsValidBlockingHit())
+	{
+		SlideAlongSurface(Velocity * DeltaTime, 1.0f - Hit.Time, Hit.Normal, Hit);
+	}
+	// Velocity can remain high while a sweep is blocked; measure the achieved displacement instead.
+	const float AchievedProgress = FVector::DotProduct(UpdatedComponent->GetComponentLocation() - BeforeMove,
+		CommandedMove.GetSafeNormal());
+	if (bHasMoveGoal && Hit.bBlockingHit && CommandedMove.Size() > DeltaTime * 5.0f &&
+		AchievedProgress < CommandedMove.Size() * 0.75f)
+		BlockedMoveSeconds += DeltaTime;
+	else
+		ResetBlockedMoveTime();
+	if (IsAtMoveGoal())
+	{
+		StopMovementImmediately();
+	}
+}
+
+void UTerCompanionMovementComponent::StopMovementImmediately()
+{
+	Super::StopMovementImmediately();
+	Velocity = FVector::ZeroVector;
+	ResetBlockedMoveTime();
+}
+
+void UTerCompanionMovementComponent::SetMoveGoal(const FVector& NewMoveGoal)
+{
+	bBurstMoveGoal = false;
+	bSoftMoveGoal = false;
+	PreciseFinalApproachDistance = -1.0f;
+	MoveGoal = NewMoveGoal;
+	bHasMoveGoal = true;
+}
+
+void UTerCompanionMovementComponent::SetSoftMoveGoal(const FVector& NewMoveGoal, float SlowdownDistance,
+	float AccelerationLimit)
+{
+	SetMoveGoal(NewMoveGoal);
+	bSoftMoveGoal = true;
+	SoftBrakingDistance = FMath::Max(1.0f, SlowdownDistance);
+	SoftAccelerationLimit = AccelerationLimit < 0.0f ? -1.0f : FMath::Max(1.0f, AccelerationLimit);
+}
+
+void UTerCompanionMovementComponent::SetBurstMoveGoal(const FVector& NewMoveGoal)
+{
+	SetMoveGoal(NewMoveGoal);
+	bBurstMoveGoal = true;
+}
+
+void UTerCompanionMovementComponent::SetPreciseMoveGoal(const FVector& NewMoveGoal, float FinalApproachDistance)
+{
+	bBurstMoveGoal = false;
+	bSoftMoveGoal = false;
+	MoveGoal = NewMoveGoal;
+	PreciseFinalApproachDistance = FMath::Max(0.01f, FinalApproachDistance);
+	bHasMoveGoal = true;
+}
+
+void UTerCompanionMovementComponent::ClearMoveGoal()
+{
+	bBurstMoveGoal = false;
+	bSoftMoveGoal = false;
+	PreciseFinalApproachDistance = -1.0f;
+	bHasMoveGoal = false;
+	ResetBlockedMoveTime();
+}
+
+bool UTerCompanionMovementComponent::IsAtMoveGoal() const
+{
+	return bHasMoveGoal && (PreciseFinalApproachDistance >= 0.0f
+		? IsAtPreciseLocation(MoveGoal) : IsAtLocation(MoveGoal, bSoftMoveGoal ? 0.0f : ArrivalRadius));
+}
+
+bool UTerCompanionMovementComponent::IsAtPreciseLocation(const FVector& Location) const
+{
+	constexpr float PrecisionTolerance = 0.001f;
+	return UpdatedComponent && FVector::DistSquared(UpdatedComponent->GetComponentLocation(), Location) <=
+		FMath::Square(PrecisionTolerance);
+}
+
+bool UTerCompanionMovementComponent::IsAtLocation(const FVector& Location, float AcceptanceRadius) const
+{
+	// One millimetre absorbs float rounding and near-zero velocity without changing the braking boundary.
+	constexpr float ArrivalEpsilon = 0.1f;
+	return UpdatedComponent && FVector::DistSquared(UpdatedComponent->GetComponentLocation(), Location) <=
+		FMath::Square(FMath::Max(0.0f, AcceptanceRadius) + ArrivalEpsilon);
+}

@@ -4,6 +4,7 @@
 #include "TerGuardMotionData.generated.h"
 
 class UAnimMontage;
+class UCurveFloat;
 
 /**
  * Weapon-specific guard animations.
@@ -35,7 +36,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard", meta=(ClampMin="0.0", Units="s"))
 	float PerfectGuardDuration = 0.2f;
 
-	/** 충격 강도가 최대가 되는 들어온 공격의 자세 피해량입니다. 충격 강도 = 자세 피해량 / 이 값(0~1). 강도가 높을수록 더 멀리 밀리고 가드 반응 애니메이션은 느려집니다. */
+	/** 충격 강도가 최대가 되는 들어온 공격의 자세 피해량입니다. 충격 강도 = 자세 피해량 / 이 값(0~1). 강도가 높을수록 더 멀리, 오래 밀리고 가드 반응 애니메이션은 느려집니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Impact", meta=(ClampMin="0.01"))
 	float ImpactReferencePoiseDamage = 100.0f;
 
@@ -51,9 +52,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Impact", meta=(ClampMin="0.0", Units="cm"))
 	float MaxGuardPushbackDistance = 60.0f;
 
-	/** 가드 성공 후 밀림 이동에 걸리는 시간(초)입니다. 일반 가드와 퍼펙트 가드에 공통 적용되며, 같은 거리라면 짧을수록 빠르게 밀립니다. 0이면 밀림 이동을 적용하지 않습니다. */
+	/** 밀림 시간의 최솟값(초)입니다. 충격 강도로 계산한 시간이 이 값보다 짧으면 이 시간을 사용합니다. 최대 밀림 시간보다 크게 설정하면 최대값까지만 적용됩니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Impact", meta=(ClampMin="0.0", Units="s"))
+	float MinGuardPushbackDuration = 0.0f;
+
+	/** 충격 강도가 최대일 때의 밀림 시간(초)입니다. 실제 시간은 이 값에 충격 강도(0~1)를 곱한 뒤 최소 밀림 시간 이상으로 제한합니다. 일반 가드와 퍼펙트 가드에 공통 적용되며, 0이면 밀림 이동을 적용하지 않습니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Impact", meta=(ClampMin="0.0", Units="s"))
 	float GuardPushbackDuration = 0.2f;
+
+	/** X는 경과 시간 비율(0~1), Y는 누적 이동 거리 비율(0~1)입니다. (0,0)에서 (1,1)로 증가하도록 설정하며, 비워두면 등속으로 이동합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Impact")
+	TObjectPtr<UCurveFloat> GuardPushbackCurve = nullptr;
 
 	/** 퍼펙트 가드 시 밀림 거리에 곱하는 배율입니다. 0이면 밀리지 않고, 1이면 같은 충격 강도의 일반 가드와 동일합니다. 예: 최대 거리 60cm, 강도 1, 배율 0.4이면 목표 거리는 24cm입니다. 판정 시간에는 영향을 주지 않습니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Impact", meta=(ClampMin="0.0", ClampMax="1.0"))

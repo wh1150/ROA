@@ -4,6 +4,7 @@
 #include "TerCameraMode_LockOn.generated.h"
 
 class UTerLockOnComponent;
+struct FTerCameraFraming;
 
 /**
  * Shoulder view that aims the control rotation at the lock-on component's target.
@@ -73,6 +74,7 @@ protected:
 	bool bDrawFramingDebug = false;
 
 private:
+	FTerCameraFraming MakeFramingContext(const FVector& PivotLocation, TConstArrayView<FVector> Points) const;
 	bool UpdateFramingProjection();
 	float GetFramingOverflow(const FVector& PivotLocation, const FRotator& Rotation, float ArmLength) const;
 	FVector2D SolveFramingRotation(const FVector& PivotLocation, float ArmLength) const;

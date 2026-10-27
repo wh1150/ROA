@@ -2,6 +2,7 @@
 
 #include "AbilitySystem/TerCharacterAttributeSet.h"
 #include "AbilitySystemComponent.h"
+#include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Boss/TerBossArmorComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
@@ -37,13 +38,19 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 	{
 		return false;
 	}
+	
+	// Dodge 시 무적 처리
+	if (AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_DodgeInvulnerable))
+	{
+		FTerDamageResolution Resolution;
+		Resolution.DefenseResult = ETerDamageDefenseResult::Dodged;
+		NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
+		return true;
+	}
 
 	const bool bHasPoiseSpec = Request.PoiseDamageSpec.IsValid()
 		&& Request.PoiseDamageSpec.Data->Def
 		&& Request.PoiseDamageSpec.Data->Def->IsA<UTerGE_PoiseDamage>();
-	const bool bHasArmorSpec = Request.ArmorDamageSpec.IsValid()
-		&& Request.ArmorDamageSpec.Data->Def
-		&& Request.ArmorDamageSpec.Data->Def->IsA<UTerGE_ArmorDamage>();
 	const bool bGuarding = CombatHitData.CanBeGuarded()
 		&& IsSourceInGuardArc(EffectContext)
 		&& AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Guarding);
@@ -62,28 +69,23 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 		FinalDamage *= FMath::Clamp(GuardDamageMultiplier, 0.0f, 1.0f);
 	}
 
+	if (Request.SwingTargetState.IsValid())
+	{
+		Request.SwingTargetState->ArmorDamage = FinalDamage;
+		Request.SwingTargetState->bHasArmorDamage = true;
+	}
 	UBossArmorComponent* MonsterArmor = MonsterArmorComponent.Get();
 	bool bHadApplicableArmor = false;
 	if (MonsterArmor)
 	{
-		int32 WeakArmorDamage = 0;
-		int32 StrongArmorDamage = 0;
-		int32 SpecialArmorDamage = 0;
-		if (bHasArmorSpec)
-		{
-			ReadMonsterArmorDamage(
-				Request.ArmorDamageSpec,
-				WeakArmorDamage,
-				StrongArmorDamage,
-				SpecialArmorDamage);
-		}
+		// D9: one scalar, captured after guard and before any armor multiplier.
+		const FGameplayEffectSpec ArmorDamageSpec = UTerGE_ArmorDamage::MakeDamageSpec(
+			FinalDamage, FGameplayEffectContextHandle(EffectContext.Duplicate()));
 		const FHitResult* HitResult = EffectContext.GetHitResult();
 		const FBossArmorHitResult ArmorResult = MonsterArmor->ResolveArmorHit(
 			HitResult ? HitResult->GetComponent() : nullptr,
-			WeakArmorDamage,
-			StrongArmorDamage,
-			SpecialArmorDamage,
-			FinalDamage);
+			UTerGE_ArmorDamage::GetDamage(ArmorDamageSpec),
+			Request.SwingTargetState.IsValid() ? &Request.SwingTargetState->AppliedArmorEntries : nullptr);
 		FinalDamage = ArmorResult.Damage;
 		bHadApplicableArmor = ArmorResult.bHadApplicableArmor;
 		Resolution.bArmorDepleted = ArmorResult.bAnyEntryDepleted;
@@ -120,27 +122,38 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 	return true;
 }
 
-void UTerMonsterDamageReceiverComponent::ReadMonsterArmorDamage(
-	const FGameplayEffectSpecHandle& ArmorDamageSpec,
-	int32& OutWeak,
-	int32& OutStrong,
-	int32& OutSpecial) const
+bool UTerMonsterDamageReceiverComponent::ResolveArmorOnlyHit(
+	const FTerCombatHitRequest& Request,
+	const FTerGameplayEffectContext& EffectContext,
+	const FTerCombatHitData& CombatHitData)
 {
-	OutWeak = 0;
-	OutStrong = 0;
-	OutSpecial = 0;
-	if (!ArmorDamageSpec.IsValid())
+	// Dodge 시 무적 처리
+	const UAbilitySystemComponent* AbilitySystem = GetInitializedAbilitySystem();
+	if (AbilitySystem && AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_DodgeInvulnerable))
 	{
-		return;
+		return true;
 	}
-
-	const FGameplayEffectSpec* Spec = ArmorDamageSpec.Data.Get();
-	const auto ReadCount = [Spec](const FGameplayTag& Tag)
+	
+	UBossArmorComponent* Armor = MonsterArmorComponent.Get();
+	const FHitResult* Hit = EffectContext.GetHitResult();
+	if (!Armor || !Hit || !Cast<UAIHurtboxComponent>(Hit->GetComponent())
+		|| Hit->GetComponent()->GetOwner() != GetOwner())
 	{
-		const float Value = Spec->GetSetByCallerMagnitude(Tag, false, 0.0f);
-		return FMath::IsFinite(Value) ? FMath::Max(0, FMath::RoundToInt(Value)) : 0;
-	};
-	OutWeak = ReadCount(TerCombatGameplayTags::Data_ArmorDamage_Weak);
-	OutStrong = ReadCount(TerCombatGameplayTags::Data_ArmorDamage_Strong);
-	OutSpecial = ReadCount(TerCombatGameplayTags::Data_ArmorDamage_Special);
+		return false;
+	}
+	const FGameplayEffectSpec ArmorSpec = UTerGE_ArmorDamage::MakeDamageSpec(
+		Request.SwingTargetState->ArmorDamage, FGameplayEffectContextHandle(EffectContext.Duplicate()));
+	const FBossArmorHitResult ArmorResult = Armor->ResolveArmorHit(Hit->GetComponent(),
+		UTerGE_ArmorDamage::GetDamage(ArmorSpec), &Request.SwingTargetState->AppliedArmorEntries, false);
+	if (!ArmorResult.bShouldReactToDepletion)
+	{
+		return true;
+	}
+	FTerDamageResolution Resolution;
+	Resolution.bArmorDepleted = ArmorResult.bAnyEntryDepleted;
+	Resolution.bShouldReactToArmorDepletion = ArmorResult.bShouldReactToDepletion;
+	Resolution.bHasArmorDepletedReactionMontages = ArmorResult.bHasDepletionReactionMontages;
+	Resolution.ArmorDepletedReactionMontages = ArmorResult.DepletionReactionMontages;
+	NotifyCombatResolved(EffectContext, CombatHitData, Resolution, false);
+	return true;
 }

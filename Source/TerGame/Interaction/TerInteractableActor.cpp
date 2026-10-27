@@ -1,9 +1,10 @@
 #include "Interaction/TerInteractableActor.h"
 
 #include "Components/BoxComponent.h"
-#include "Companion/Scan/TerScannableComponent.h"
+#include "Suget/Scan/TerScannableComponent.h"
 #include "Interaction/Action/TerInteractionAction.h"
 #include "Character/TerCharacter.h"
+#include "Physics/TerPhysics.h"
 
 #define LOCTEXT_NAMESPACE "Ter.Interaction"
 
@@ -12,7 +13,7 @@ ATerInteractableActor::ATerInteractableActor()
 	InteractionBounds = CreateDefaultSubobject<UBoxComponent>(TEXT("InteractionBounds"));
 	SetRootComponent(InteractionBounds);
 	InteractionBounds->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-	InteractionBounds->SetCollisionObjectType(ECC_WorldDynamic);
+	InteractionBounds->SetCollisionObjectType(TerObjectType::Interactable);
 	InteractionBounds->SetCollisionResponseToAllChannels(ECR_Ignore);
 	InteractionBounds->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
 	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("ScannableComponent"));
@@ -43,6 +44,16 @@ void ATerInteractableActor::GetInteractionOptions_Implementation(const ATerChara
 {
 	OutOptions.Reset();
 	if (!ITerInteractable::Execute_CanInteract(const_cast<ATerInteractableActor*>(this), Interactor)) return;
+	if (CachedIdentity.IsEmpty() || CachedInteractionId != InteractionId)
+	{
+		CachedInteractionId = InteractionId;
+		CachedIdentity = InteractionId.IsNone() ? GetPathName() : InteractionId.ToString();
+		StableIds.Reset();
+	}
+	for (auto It = StableIds.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid() || !Actions.Contains(It.Key().Get())) { It.RemoveCurrent(); }
+	}
 	for (UTerInteractionAction* Action : Actions)
 	{
 		if (!IsValid(Action) || !Action->CanExecute(Interactor, this)) continue;
@@ -52,7 +63,13 @@ void ATerInteractableActor::GetInteractionOptions_Implementation(const ATerChara
 		Option.Priority = Action->GetPriority();
 		Option.HoldDuration = Action->GetHoldDuration();
 		Option.Montage = Action->GetMontage();
-		Option.StableId = FName(*FString::Printf(TEXT("%s:%s"), InteractionId.IsNone() ? *GetPathName() : *InteractionId.ToString(), *Action->GetName()));
+		auto& CachedId = StableIds.FindOrAdd(Action);
+		if (CachedId.Value.IsNone() || CachedId.Key != Action->GetFName())
+		{
+			CachedId.Key = Action->GetFName();
+			CachedId.Value = FName(*FString::Printf(TEXT("%s:%s"), *CachedIdentity, *Action->GetName()));
+		}
+		Option.StableId = CachedId.Value;
 		Option.Prompt = FText::Format(LOCTEXT("PromptFormat", "{0} {1}"), DisplayNameText, Action->GetVerb());
 	}
 }
@@ -67,6 +84,8 @@ bool ATerInteractableActor::ExecuteInteractionOption_Implementation(ATerCharacte
 
 void ATerInteractableActor::SyncScannableInfo()
 {
+	CachedIdentity.Reset();
+	StableIds.Reset();
 	if (ScannableComponent) ScannableComponent->SetScannableInfo(DisplayNameText, DescriptionText);
 }
 

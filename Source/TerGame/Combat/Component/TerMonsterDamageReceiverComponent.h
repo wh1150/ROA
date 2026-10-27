@@ -23,17 +23,14 @@ protected:
 	float GuardPoiseDamageMultiplier = 0.5f;
 
 private:
+	virtual bool ResolveArmorOnlyHit(const FTerCombatHitRequest& Request,
+		const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& CombatHitData) override;
+
 	virtual bool ResolveCombatHit(
 		const FTerCombatHitRequest& Request,
 		const FTerGameplayEffectContext& EffectContext,
 		const FTerCombatHitData& CombatHitData,
 		float IncomingDamage) override;
-
-	void ReadMonsterArmorDamage(
-		const FGameplayEffectSpecHandle& ArmorDamageSpec,
-		int32& OutWeak,
-		int32& OutStrong,
-		int32& OutSpecial) const;
 
 	TWeakObjectPtr<UBossArmorComponent> MonsterArmorComponent;
 };

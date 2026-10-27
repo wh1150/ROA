@@ -19,4 +19,15 @@ class TERGAME_API UTerGameplayAbility : public UGameplayAbility
 
 public:
 	UTerGameplayAbility();
+	virtual bool CommitAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo, FGameplayTagContainer* OptionalRelevantTags = nullptr) override;
+
+	/** Called by the player ASC's actual activation/end notifications, including Blueprint abilities. */
+	void NotifyPlayerAbilityActivated(UAbilitySystemComponent* AbilitySystem);
+	void NotifyPlayerAbilityEnded(UAbilitySystemComponent* AbilitySystem, bool bWasCancelled);
+
+private:
+	void SendPlayerAbilityEvent(UAbilitySystemComponent* AbilitySystem, FGameplayTag EventTag, float Magnitude = 0.0f) const;
+	bool bPlayerCommitEventSent = false;
+	uint32 PlayerActivationSerial = 0;
 };

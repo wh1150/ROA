@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "Player/Component/TerInventoryManagerComponent.h"
 #include "Save/TerSaveSectionParticipant.h"
 #include "TerQuickBarTypes.h"
@@ -9,6 +10,7 @@
 class APlayerController;
 class UTerItemDefinition;
 class UTerItemInstance;
+struct FTerItemChargeChangedMessage;
 
 USTRUCT()
 struct TERGAME_API FTerQuickBarSaveSlot
@@ -80,6 +82,8 @@ private:
 	virtual int32 GetSaveSectionVersion() const override;
 	virtual int32 GetSaveLoadPriority() const override;
 	virtual bool CaptureSaveData(FString& OutDataJson, FString& OutError) const override;
+	virtual bool CollectSaveAssets(const FString& DataJson, bool bResetToDefault,
+		const FTerSaveAssetCollectionContext& Context, FTerSaveAssetRequests& OutRequests, FString& OutError) const override;
 	virtual bool PrepareSaveData(const FString& DataJson, bool bResetToDefault, FString& OutError) override;
 	virtual bool ValidatePreparedSaveData(FString& OutError) const override;
 	virtual void ApplyPreparedSaveData() override;
@@ -87,6 +91,8 @@ private:
 
 	UFUNCTION()
 	void HandleInventoryChanged(ETerInventoryChangeType ChangeType, UTerItemInstance* ItemInstance, int32 InventoryIndex);
+	void HandleItemChargeChanged(FGameplayTag Channel, const FTerItemChargeChangedMessage& Message);
+	void HandleStateRequest(FGameplayTag Channel, const FTerQuickBarStateRequest& Request);
 
 	bool CanMutateQuickBar() const;
 	bool IsValidSlotIndex(int32 SlotIndex) const;
@@ -99,4 +105,6 @@ private:
 	TArray<FTerQuickBarRuntimeSlot> Slots;
 	TArray<FPreparedQuickBarSlot> PreparedSlots;
 	bool bHasPreparedSaveData = false;
+	FGameplayMessageListenerHandle ChargeChangedListener;
+	FGameplayMessageListenerHandle StateRequestListener;
 };

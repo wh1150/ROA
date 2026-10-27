@@ -1,6 +1,5 @@
 #include "TerGameplayAbility_Dash.h"
 
-#include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "Animation/AnimInstance.h"
 #include "Camera/TerCameraMessages.h"
 #include "Camera/TerCameraTags.h"
@@ -14,17 +13,16 @@
 #include "Player/Component/TerPlayerDebugComponent.h"
 #endif
 #include "Player/Data/TerCharacterMovementProfile.h"
-#include "Player/Data/TerCharacterSoundData.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
 #include "Sound/TerSoundSubsystem.h"
+#include "Sound/TerSoundTags.h"
 
 UTerGameplayAbility_Dash::UTerGameplayAbility_Dash()
 {
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalOnly;
 	ActivationOwnedTags.AddTag(TerPlayerTags::State_Action_Dash);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Dash);
-	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Reacting);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Dead);
 	CancelAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_Guard);
 	CancelAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_UseItem);
@@ -40,6 +38,11 @@ bool UTerGameplayAbility_Dash::CanActivateAbility(const FGameplayAbilitySpecHand
 		return false;
 	}
 	const ATerCharacter* Character = Cast<ATerCharacter>(ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr);
+	const UTerPlayerCombatComponent* Combat = Character ? Character->GetPlayerCombatComponent() : nullptr;
+	if (Combat && Combat->IsReacting() && !Combat->CanCancelReactionWithDash())
+	{
+		return false;
+	}
 	const UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
 	const UTerComboComponent* Combo = Character ? Character->GetComboComponent() : nullptr;
 	const UTerCharacterMovementProfile* Data = Movement ? Movement->GetLocomotionData() : nullptr;
@@ -121,15 +124,18 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 		return;
 	}
 	ActiveMovement = Movement;
-	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character->SoundData)
+	Movement->OnDashFinished.AddUObject(this, &ThisClass::OnDashFinished);
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
 	{
-		const FTerCharacterRandomSoundSettings& Settings = Character->SoundData->Dash;
-		Sound->PlaySFXAtLocation(Settings.Sound.Get(), Character->GetActorLocation(),
-			FRotator::ZeroRotator, Settings.Volume, Settings.GetRandomPitch());
+		Sound->PlayAtLocation(TerSoundTags::Player_Dash, Character->GetActorLocation(), Character);
 	}
 	ActiveCombat = Character->GetPlayerCombatComponent();
 	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())
 	{
+		if (Combat->CanCancelReactionWithDash())
+		{
+			Combat->FinishReaction();
+		}
 		Combat->BeginDodgeInvulnerability(DashDuration,
 			Data->DashInvulnerabilityStartRatio, Data->DashInvulnerabilityEndRatio);
 	}
@@ -151,9 +157,6 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 	{
 		return;
 	}
-	UAbilityTask_WaitDelay* Task = UAbilityTask_WaitDelay::WaitDelay(this, DashDuration);
-	Task->OnFinish.AddDynamic(this, &ThisClass::OnDashFinished);
-	Task->ReadyForActivation();
 	if (IsActive() && ActiveMovement.Get() == Movement && UGameplayMessageSubsystem::HasInstance(this))
 	{
 		FTerCameraPlayEffectMessage Message;
@@ -193,6 +196,7 @@ void UTerGameplayAbility_Dash::EndAbility(const FGameplayAbilitySpecHandle Handl
 #endif
 	if (UTerCharacterMovementComponent* Movement = ActiveMovement.Get())
 	{
+		Movement->OnDashFinished.RemoveAll(this);
 		Movement->EndDash(!bWasCancelled);
 	}
 	ActiveMovement.Reset();

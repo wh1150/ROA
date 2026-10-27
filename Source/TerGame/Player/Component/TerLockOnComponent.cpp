@@ -9,6 +9,7 @@
 #include "EnhancedInputComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Player/Component/TerLockOnTarget.h"
 #include "Player/TerPlayerController.h"
@@ -47,7 +48,8 @@ void UTerLockOnComponent::UpdateSwitchInput()
 	const APlayerController* Controller = GetOwningPlayerController();
 	const ATerPlayerController* TerController = Cast<ATerPlayerController>(Controller);
 	if (!InputComponent || !Controller || InputComponent->GetOwner() != Controller || !Controller->IsLocalController()
-		|| !Controller->InputEnabled() || Controller->IsLookInputIgnored() || (TerController && TerController->IsAimingSugetPing()))
+		|| !Controller->InputEnabled() || Controller->IsLookInputIgnored()
+		|| (TerController && (TerController->IsAimingSugetPing() || TerController->IsSugetCommandWheelOpen())))
 	{
 		ResetSwitchInput();
 		return;
@@ -103,7 +105,8 @@ void UTerLockOnComponent::UpdateSwitchInput()
 	{
 		NextMouseSwitchTime = Now + FMath::Max(MouseSwitchCooldown, 0.0f);
 		MouseLookSamples.Reset();
-		RequestSwitchLockOnTarget(FVector2D(AccumulatedInput.X, -AccumulatedInput.Y));
+		// Mouse look Y already matches screen Y (positive down); do not apply the stick pitch conversion.
+		RequestSwitchLockOnTarget(AccumulatedInput);
 	}
 }
 
@@ -132,11 +135,17 @@ void UTerLockOnComponent::ToggleLockOn()
 
 bool UTerLockOnComponent::StartLockOn()
 {
-	AActor* NewTarget = FindBestTarget();
-	if (!NewTarget)
+	return StartLockOnTarget(FindBestTarget());
+}
+
+bool UTerLockOnComponent::StartLockOnTarget(AActor* NewTarget)
+{
+	if (!IsLockOnCandidate(NewTarget) || !GetOwner() ||
+		FVector::DistSquared(GetOwner()->GetActorLocation(), NewTarget->GetActorLocation()) > FMath::Square(SearchRadius))
 	{
 		return false;
 	}
+	if (GetLockOnTarget() == NewTarget) return true;
 
 	SetLockOnTarget(NewTarget);
 
@@ -170,17 +179,45 @@ bool UTerLockOnComponent::GetLockOnTargetLocation(FVector& OutLocation) const
 {
 	const AActor* Target = LockOnTarget.Get();
 	const ITerLockOnTarget* LockOnTargetInterface = Cast<ITerLockOnTarget>(Target);
-	if (!LockOnTargetInterface)
+	if (!IsValid(Target) || !LockOnTargetInterface
+		|| !LockOnTargetInterface->TryGetLockOnLocation(OutLocation))
 	{
 		return false;
 	}
-	return LockOnTargetInterface->TryGetLockOnLocation(OutLocation);
+	FVector PointLocation;
+	if (!LockOnPointId.IsNone()
+		&& LockOnTargetInterface->TryGetLockOnPointLocation(LockOnPointId, PointLocation))
+	{
+		OutLocation = PointLocation;
+	}
+	return true;
+}
+
+FName UTerLockOnComponent::GetLockOnPointId() const
+{
+	const AActor* Target = LockOnTarget.Get();
+	const ITerLockOnTarget* TargetInterface = Cast<ITerLockOnTarget>(Target);
+	FVector Location;
+	return IsValid(Target) && TargetInterface && !LockOnPointId.IsNone()
+		&& TargetInterface->TryGetLockOnLocation(Location)
+		&& TargetInterface->TryGetLockOnPointLocation(LockOnPointId, Location)
+		? LockOnPointId : NAME_None;
+}
+
+void UTerLockOnComponent::NormalizeLockOnPoint()
+{
+	const FName PreviousPoint = LockOnPointId;
+	LockOnPointId = GetLockOnPointId();
+	if (PreviousPoint != LockOnPointId)
+	{
+		BroadcastTargetChanged(PresentationPlayerController.Get(), LockOnTarget.Get());
+	}
 }
 
 bool UTerLockOnComponent::RequestSwitchLockOnTarget(const FVector2D& ScreenDirection)
 {
 	const ATerPlayerController* Controller = Cast<ATerPlayerController>(GetOwningPlayerController());
-	if (Controller && Controller->IsAimingSugetPing()) return false;
+	if (Controller && (Controller->IsAimingSugetPing() || Controller->IsSugetCommandWheelOpen())) return false;
 	const AActor* CurrentTarget = LockOnTarget.Get();
 	const FVector2D Direction = ScreenDirection.GetSafeNormal();
 	const AActor* Owner = GetOwner();
@@ -188,45 +225,58 @@ bool UTerLockOnComponent::RequestSwitchLockOnTarget(const FVector2D& ScreenDirec
 	{
 		return false;
 	}
+	NormalizeLockOnPoint();
 
 	FVector2D CurrentScreenPosition;
 	FVector2D ViewportSize;
-	if (!ProjectToScreen(GetTargetPoint(CurrentTarget), CurrentScreenPosition, ViewportSize))
+	FVector CurrentLocation;
+	if (!GetLockOnTargetLocation(CurrentLocation)
+		|| !ProjectToScreen(CurrentLocation, CurrentScreenPosition, ViewportSize))
 	{
 		return false;
 	}
 
 	const float MinAlignment = FMath::Cos(FMath::DegreesToRadians(SwitchMaxAngle));
 	AActor* BestTarget = nullptr;
+	FName BestPointId;
 	double BestScore = TNumericLimits<double>::Max();
 
-	for (AActor* Candidate : TActorRange<AActor>(GetWorld()))
+	// Lock-on candidates must be Pawns; non-Pawn interface implementers are excluded.
+	for (APawn* Candidate : TActorRange<APawn>(GetWorld()))
 	{
-		if (Candidate == CurrentTarget || !IsLockOnCandidate(Candidate)
+		if (!IsLockOnCandidate(Candidate)
 			|| FVector::Dist(Owner->GetActorLocation(), Candidate->GetActorLocation()) > SearchRadius)
 		{
 			continue;
 		}
 
-		FVector2D CandidateScreenPosition;
-		if (!ProjectToScreen(GetTargetPoint(Candidate), CandidateScreenPosition, ViewportSize))
+		const ITerLockOnTarget* TargetInterface = Cast<ITerLockOnTarget>(Candidate);
+		auto ConsiderPoint = [&](FName PointId, const FVector& Location)
 		{
-			continue;
-		}
-
-		const FVector2D Offset = CandidateScreenPosition - CurrentScreenPosition;
-		const double Alignment = Offset.GetSafeNormal() | Direction;
-		if (Alignment < MinAlignment)
+			if (Candidate == CurrentTarget && PointId == LockOnPointId) return;
+			FVector2D CandidateScreenPosition;
+			if (!ProjectToScreen(Location, CandidateScreenPosition, ViewportSize)) return;
+			const FVector2D Offset = CandidateScreenPosition - CurrentScreenPosition;
+			const double Alignment = Offset.GetSafeNormal() | Direction;
+			if (Alignment <= 0.0 || Alignment < MinAlignment) return;
+			// Preserve the existing screen distance/direction score across actors and points.
+			const double Score = Offset.Size() / Alignment;
+			if (Score < BestScore)
+			{
+				BestScore = Score;
+				BestTarget = Candidate;
+				BestPointId = PointId;
+			}
+		};
+		ConsiderPoint(NAME_None, GetTargetPoint(Candidate));
+		for (const FTerLockOnPointDefinition& Point : TargetInterface->GetLockOnPoints())
 		{
-			continue;
-		}
-
-		// Prefer candidates that are close on screen and well aligned with the push direction.
-		const double Score = Offset.Size() / Alignment;
-		if (Score < BestScore)
-		{
-			BestScore = Score;
-			BestTarget = Candidate;
+			FVector Location;
+			if (!Point.PointId.IsNone()
+				&& TargetInterface->TryGetLockOnPointLocation(Point.PointId, Location))
+			{
+				ConsiderPoint(Point.PointId, Location);
+			}
 		}
 	}
 
@@ -235,7 +285,7 @@ bool UTerLockOnComponent::RequestSwitchLockOnTarget(const FVector2D& ScreenDirec
 		return false;
 	}
 
-	SetLockOnTarget(BestTarget);
+	SetLockOnSelection(BestTarget, BestPointId);
 	OffScreenTime = 0.0f;
 	return true;
 }
@@ -253,6 +303,7 @@ void UTerLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 		return;
 	}
 
+	NormalizeLockOnPoint();
 	UpdateSwitchInput();
 	// Switching may change the target used by the off-screen release check below.
 	Target = LockOnTarget.Get();
@@ -270,7 +321,9 @@ void UTerLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 
 	FVector2D ScreenPosition;
 	FVector2D ViewportSize;
-	const bool bOnScreen = ProjectToScreen(GetTargetPoint(Target), ScreenPosition, ViewportSize)
+	FVector TargetLocation;
+	const bool bOnScreen = GetLockOnTargetLocation(TargetLocation)
+		&& ProjectToScreen(TargetLocation, ScreenPosition, ViewportSize)
 		&& ScreenPosition.X >= 0.0 && ScreenPosition.X <= ViewportSize.X
 		&& ScreenPosition.Y >= 0.0 && ScreenPosition.Y <= ViewportSize.Y;
 
@@ -365,6 +418,18 @@ void UTerLockOnComponent::BroadcastTargetChanged(APlayerController* PlayerContro
 	{
 		Message.TargetViewModel = TargetViewModel;
 		Message.bHasCompletedEntry = HasCompletedLockOnEntry(Target);
+
+		if (const ITerLockOnTarget* TargetInterface = Cast<ITerLockOnTarget>(Target))
+		{
+			for (const FTerLockOnPointDefinition& Point : TargetInterface->GetLockOnPoints())
+			{
+				if (Point.PointId == LockOnPointId)
+				{
+					Message.SelectedArmorEntryId = Point.ArmorEntryId;
+					break;
+				}
+			}
+		}
 	}
 	UGameplayMessageSubsystem::Get(this).BroadcastMessage(
 		TerTargetInfoTags::Message_LockOn_TargetChanged, Message);
@@ -416,7 +481,8 @@ AActor* UTerLockOnComponent::FindBestTarget() const
 	AActor* BestTarget = nullptr;
 	double BestScore = TNumericLimits<double>::Max();
 
-	for (AActor* Candidate : TActorRange<AActor>(GetWorld()))
+	// Lock-on candidates must be Pawns; non-Pawn interface implementers are excluded.
+	for (APawn* Candidate : TActorRange<APawn>(GetWorld()))
 	{
 		if (!IsLockOnCandidate(Candidate))
 		{
@@ -457,12 +523,24 @@ AActor* UTerLockOnComponent::FindBestTarget() const
 
 void UTerLockOnComponent::SetLockOnTarget(AActor* NewTarget)
 {
+	SetLockOnSelection(NewTarget, NAME_None);
+}
+
+void UTerLockOnComponent::SetLockOnSelection(AActor* NewTarget, FName PointId)
+{
 	if (!LockOnTarget.IsStale() && LockOnTarget.Get() == NewTarget)
 	{
+		const FName PreviousPoint = LockOnPointId;
+		LockOnPointId = NewTarget ? PointId : NAME_None;
+		if (PreviousPoint != LockOnPointId)
+		{
+			BroadcastTargetChanged(PresentationPlayerController.Get(), NewTarget);
+		}
 		return;
 	}
 
 	LockOnTarget = NewTarget;
+	LockOnPointId = NewTarget ? PointId : NAME_None;
 	if (!NewTarget)
 	{
 		LastTargetViewModel = TargetViewModel;

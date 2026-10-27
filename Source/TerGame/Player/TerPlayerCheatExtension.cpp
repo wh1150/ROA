@@ -1,0 +1,153 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Player/TerPlayerCheatExtension.h"
+
+#include "AbilitySystem/TerPlayerAttributeSet.h"
+#include "AbilitySystemBlueprintLibrary.h"
+#include "AbilitySystemComponent.h"
+#include "Combat/Component/TerPlayerCombatComponent.h"
+#include "Combat/TerCombatGameplayTags.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "TerLogChannels.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TerPlayerCheatExtension)
+
+void UTerPlayerCheatExtension::AttackSpeed(const float Multiplier)
+{
+#if !UE_BUILD_SHIPPING
+	APlayerController* Controller = GetPlayerController();
+	if (!Controller)
+	{
+		return;
+	}
+	if (!FMath::IsFinite(Multiplier) || Multiplier <= 0.0f)
+	{
+		Controller->ClientMessage(TEXT("AttackSpeed: enter a positive multiplier. Example: AttackSpeed 3"));
+		return;
+	}
+	UAbilitySystemComponent* AbilitySystem = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Controller->GetPawn());
+	if (!AbilitySystem || !AbilitySystem->IsOwnerActorAuthoritative() ||
+		!AbilitySystem->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetAttackSpeedMultiplierAttribute()))
+	{
+		Controller->ClientMessage(TEXT("AttackSpeed: requires an authoritative player with initialized attributes."));
+		return;
+	}
+	const FGameplayAttribute Attribute = UTerPlayerAttributeSet::GetAttackSpeedMultiplierAttribute();
+	AbilitySystem->SetNumericAttributeBase(Attribute, Multiplier);
+	Controller->ClientMessage(FString::Printf(
+		TEXT("AttackSpeed base=%g, current=%g (applies on the next Ter Attack Speed notify)."),
+		AbilitySystem->GetNumericAttributeBase(Attribute), AbilitySystem->GetNumericAttribute(Attribute)));
+#endif
+}
+
+void UTerPlayerCheatExtension::TerPlayerCheatMode(const int32 Mode)
+{
+#if !UE_BUILD_SHIPPING
+	if (UTerPlayerCombatComponent* Combat = GetPlayerCombat())
+	{
+		if (Combat->SetCheatMode(Mode))
+		{
+			UE_LOG(LogTer, Log, TEXT("PLAYER CHEAT: mode=%d (0 normal, 1 Health protected, 2 invincible + super armor). Resets on pawn/ASC teardown."), Mode);
+		}
+		else
+		{
+			UE_LOG(LogTer, Warning, TEXT("PLAYER CHEAT: mode must be 0, 1 or 2; an initialized AbilitySystem is required."));
+		}
+	}
+#endif
+}
+
+void UTerPlayerCheatExtension::TerPlayerHeal()
+{
+#if !UE_BUILD_SHIPPING
+	UTerPlayerCombatComponent* Combat = GetPlayerCombat();
+	UAbilitySystemComponent* AbilitySystem = Combat
+		? UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Combat->GetOwner()) : nullptr;
+	if (!AbilitySystem || Combat->IsDead()
+		|| !AbilitySystem->HasAttributeSetForAttribute(UTerCharacterAttributeSet::GetHealthAttribute())
+		|| AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute()) <= 0.0f)
+	{
+		UE_LOG(LogTer, Warning, TEXT("PLAYER CHEAT: heal requires a living player and initialized Health attributes; it does not revive."));
+		return;
+	}
+	AbilitySystem->SetNumericAttributeBase(UTerCharacterAttributeSet::GetHealthAttribute(),
+		AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetMaxHealthAttribute()));
+	UE_LOG(LogTer, Log, TEXT("PLAYER CHEAT: Health=%g/%g."),
+		AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute()),
+		AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetMaxHealthAttribute()));
+#endif
+}
+
+void UTerPlayerCheatExtension::TerPlayerInfiniteShield(const int32 Enabled)
+{
+#if !UE_BUILD_SHIPPING
+	if (Enabled != 0 && Enabled != 1)
+	{
+		UE_LOG(LogTer, Warning, TEXT("PLAYER CHEAT: TerPlayerInfiniteShield requires 0 or 1."));
+		return;
+	}
+	if (UTerPlayerCombatComponent* Combat = GetPlayerCombat())
+	{
+		if (Combat->SetInfiniteShield(Enabled != 0))
+		{
+			UE_LOG(LogTer, Log, TEXT("PLAYER CHEAT: infinite shield %s; Health damage is unchanged. Resets on pawn/ASC teardown."),
+				Enabled ? TEXT("ON") : TEXT("OFF"));
+		}
+		else
+		{
+			UE_LOG(LogTer, Warning, TEXT("PLAYER CHEAT: infinite shield requires a living player with initialized shield attributes and positive capacity."));
+		}
+	}
+#endif
+}
+
+void UTerPlayerCheatExtension::TerPlayerHitSmall(const float DirectionDegrees)
+{
+	RequestReaction({ ETerCombatReaction::PoiseBroken, TerCombatGameplayTags::Reaction_Light }, DirectionDegrees);
+}
+
+void UTerPlayerCheatExtension::TerPlayerHitMiddle(const float DirectionDegrees)
+{
+	RequestReaction({ ETerCombatReaction::PoiseBroken, TerCombatGameplayTags::Reaction_Medium }, DirectionDegrees);
+}
+
+void UTerPlayerCheatExtension::TerPlayerHitLarge(const float DirectionDegrees)
+{
+	RequestReaction({ ETerCombatReaction::PoiseBroken, TerCombatGameplayTags::Reaction_Heavy }, DirectionDegrees);
+}
+
+void UTerPlayerCheatExtension::TerPlayerGuardBreak(const float DirectionDegrees)
+{
+	RequestReaction(ETerCombatReaction::GuardBroken, DirectionDegrees);
+}
+
+UTerPlayerCombatComponent* UTerPlayerCheatExtension::GetPlayerCombat() const
+{
+	const APlayerController* Controller = GetPlayerController();
+	APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
+	UTerPlayerCombatComponent* Combat = Pawn ? Pawn->FindComponentByClass<UTerPlayerCombatComponent>() : nullptr;
+	if (!Pawn || !Pawn->HasAuthority() || !Combat)
+	{
+		UE_LOG(LogTer, Warning, TEXT("PLAYER CHEAT: current pawn requires authority and PlayerCombat. Run on standalone or the server player."));
+		return nullptr;
+	}
+	return Combat;
+}
+
+void UTerPlayerCheatExtension::RequestReaction(const FTerCombatReactionResult& Result, const float DirectionDegrees)
+{
+#if !UE_BUILD_SHIPPING
+	UTerPlayerCombatComponent* Combat = GetPlayerCombat();
+	if (!Combat || !FMath::IsFinite(DirectionDegrees))
+	{
+		return;
+	}
+	// Combat montage selection uses the attack's travel direction, opposite the attacker's side.
+	const FVector Direction = -Combat->GetOwner()->GetActorForwardVector().RotateAngleAxis(
+		FMath::Fmod(DirectionDegrees, 360.0f), FVector::UpVector);
+	const bool bRequested = Combat->CheatRequestReaction(Result, Direction);
+	UE_LOG(LogTer, Log, TEXT("PLAYER CHEAT: %s [%s] %s (normal priority applies; a missing montage may finish immediately)."),
+		*UEnum::GetValueAsString(Result.Reaction), *Result.ReactionStage.ToString(), bRequested ? TEXT("requested") : TEXT("rejected: priority, death, initialization or a synchronous callback"));
+#endif
+}

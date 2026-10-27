@@ -7,6 +7,7 @@
 class UAbilitySystemComponent;
 class UTerCharacterAttributeSet;
 class UTerCombatComponent;
+class UTerHitEffectProfile;
 class UTerPoiseComponent;
 struct FGameplayEffectSpec;
 struct FTerCombatHitData;
@@ -23,6 +24,10 @@ class TERGAME_API UTerDamageReceiverComponent : public UActorComponent
 
 public:
 	UTerDamageReceiverComponent();
+
+	/** Target-owned profile; multiple monsters can reference the same asset. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Hit Effects")
+	TObjectPtr<UTerHitEffectProfile> HitEffectProfile = nullptr;
 
 	virtual void InitializeWithAbilitySystem(UAbilitySystemComponent* InAbilitySystemComponent);
 	virtual void UninitializeFromAbilitySystem();
@@ -43,13 +48,16 @@ protected:
 		PURE_VIRTUAL(UTerDamageReceiverComponent::ResolveCombatHit, return false;);
 
 	UAbilitySystemComponent* GetInitializedAbilitySystem() const { return AbilitySystemComponent.Get(); }
+	virtual bool ResolveArmorOnlyHit(const FTerCombatHitRequest& Request,
+		const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& CombatHitData) { return false; }
 	UTerPoiseComponent* GetPoiseComponent() const { return PoiseComponent.Get(); }
 	bool IsSourceInGuardArc(const FTerGameplayEffectContext& EffectContext) const;
 	void ApplyHealthDamage(float HealthDamage, FTerDamageResolution& OutResolution) const;
 	void NotifyCombatResolved(
 		const FTerGameplayEffectContext& EffectContext,
 		const FTerCombatHitData& CombatHitData,
-		const FTerDamageResolution& Resolution) const;
+		const FTerDamageResolution& Resolution,
+		bool bSendPlayerGameplayEvents = true) const;
 
 private:
 	struct FPendingDamageExecution
@@ -60,6 +68,7 @@ private:
 	};
 
 	void HandleIncomingDamageExecuted(const FGameplayEffectSpec& DamageSpec, float IncomingDamage);
+	/** bArmorOnly requests have empty specs; ArmorHitContext is the final context candidate. */
 	const FTerGameplayEffectContext* GetGameplayEffectContext(const FTerCombatHitRequest& Request) const;
 
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;

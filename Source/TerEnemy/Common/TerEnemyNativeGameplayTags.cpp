@@ -1,0 +1,35 @@
+﻿#include "TerEnemyNativeGameplayTags.h"
+
+namespace TerEnemyNativeGameplayTags
+{
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_PlayerDetected, "Ter.Enemy.PlayerDetected");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_DrawFinished, "Ter.Enemy.DrawFinished");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_DrawFailed, "Ter.Enemy.DrawFailed");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_ApproachRequested, "Ter.Enemy.ApproachRequested");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_ApproachFinished, "Ter.Enemy.ApproachFinished");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_ApproachFailed, "Ter.Enemy.ApproachFailed");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_ChaseFinished, "Ter.Enemy.ChaseFinished");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_ChaseFailed, "Ter.Enemy.ChaseFailed");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_AttackFinished, "Ter.Enemy.AttackFinished");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_AttackFailed, "Ter.Enemy.AttackFailed");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_NextAttackComboStart, "Ter.Enemy.NextAttackComboStart");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_DodgeRequested, "Ter.Enemy.DodgeRequested");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_DodgeFinished, "Ter.Enemy.DodgeFinished");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_DodgeFailed, "Ter.Enemy.DodgeFailed");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_BackStepFinished, "Ter.Enemy.BackStepFinished");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_BackStepFailed, "Ter.Enemy.BackStepFailed");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_StrafeRequested, "Ter.Enemy.StrafeRequested");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_StrafeFinished, "Ter.Enemy.StrafeFinished");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_StrafeFailed, "Ter.Enemy.StrafeFailed");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_HitReactStarted, "Ter.Enemy.HitReactStarted");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_HitReactFinished, "Ter.Enemy.HitReactFinished");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_NeedChase, "Ter.Enemy.NeedChase");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_SheatheFinished, "Ter.Enemy.SheatheFinished");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_SheatheFailed, "Ter.Enemy.SheatheFailed");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_ReturnHomeRequested, "Ter.Enemy.ReturnHomeRequested");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_ReturnHomeFinished, "Ter.Enemy.ReturnHomeFinished");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_ReturnHomeFailed, "Ter.Enemy.ReturnHomeFailed");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_ChargeRequested, "Ter.Enemy.ChargeRequested");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_ChargeFinished, "Ter.Enemy.ChargeFinished");
+	UE_DEFINE_GAMEPLAY_TAG(Enemy_ChargeFailed, "Ter.Enemy.ChargeFailed");
+}

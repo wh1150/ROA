@@ -56,7 +56,8 @@ private:
 	void StartIdle();
 	void AdvanceFinishedSequence();
 
-	bool PlaySequence(ULevelSequence* Sequence, EPlaybackPhase NewPhase, bool bLoop, bool bBindCharacter);
+	bool PlaySequence(ULevelSequence* Sequence, EPlaybackPhase NewPhase, bool bLoop,
+		bool bBindCharacter, bool bReverse = false);
 	bool EnsurePlaybackObjects(ULevelSequence* InitialSequence);
 	void StopPlayback();
 	void DestroyPlaybackObjects();

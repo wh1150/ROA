@@ -8,6 +8,8 @@
 class FDebugDisplayInfo;
 class UCameraShakeBase;
 class UCanvas;
+class UCurveFloat;
+class UMaterialInterface;
 class UTerCameraEffectSet;
 class UTerCameraModifier_Effects;
 struct FTerCameraPlayEffectMessage;
@@ -31,6 +33,10 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="Ter|Camera")
 	void SetCinematicEffectBlocked(UObject* Source, bool bBlocked);
+
+	void PlayCameraDistortion(UMaterialInterface* Material, float Duration, float Strength,
+		UCurveFloat* StrengthCurve, FName StrengthParameterName);
+	void PlayChromaticAberration(float Duration, float Intensity, UCurveFloat* IntensityCurve);
 
 protected:
 	virtual void BeginPlay() override;

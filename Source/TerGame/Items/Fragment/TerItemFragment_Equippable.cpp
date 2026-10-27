@@ -2,9 +2,12 @@
 
 #include "Items/Fragment/TerItemFragment_Equippable.h"
 
-#include "Items/Fragment/TerItemFragment_WeaponPresentation.h"
-#include "Items/TerItemDefinition.h"
 #include "Items/TerItemTags.h"
+
+#include "Items/TerItemDefinition.h"
+#include "Items/TerItemInstance.h"
+#include "Items/TerItemRowData.h"
+#include "Items/Equipment/TerEquipmentValidation.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -14,42 +17,78 @@
 
 #define LOCTEXT_NAMESPACE "TerItemFragment_Equippable"
 
+namespace TerItemFragment_EquippablePrivate
+{
+	const FTerEquipmentRow* CollectCostRow(const UTerItemFragment_Equippable& Fragment,
+		const UTerItemDefinition& Definition, TArray<FString>& Errors)
+	{
+		if (!Fragment.EquipmentTable) return nullptr; // D4: optional table means zero cost.
+		FDataTableRowHandle Handle;
+		Handle.DataTable = Fragment.EquipmentTable;
+		Handle.RowName = Definition.GetRowName();
+		return TerEquipmentValidation::CollectRow<FTerEquipmentRow>(Handle,
+			TerEquipmentValidation::Path(&Definition, TEXT("Equippable.EquipmentTable"), Handle.DataTable, Handle.RowName), Errors);
+	}
+}
+
+bool UTerItemFragment_Equippable::GetPowerCost(const UTerItemDefinition& Definition, float& OutCost, FString& OutError) const
+{
+	OutCost = 0.0f;
+	if (!EquipmentTable) return true;
+	TArray<FString> Errors;
+	const auto* Row = TerItemFragment_EquippablePrivate::CollectCostRow(*this, Definition, Errors);
+	if (!Errors.IsEmpty()) { OutError = Errors[0]; return false; }
+	OutCost = Row->PowerCost;
+	return true;
+}
+
 #if WITH_EDITOR
 EDataValidationResult UTerItemFragment_Equippable::ValidateFragment(
-	const UTerItemDefinition& OwnerDefinition,
-	FDataValidationContext& Context) const
+	const UTerItemDefinition& Definition, FDataValidationContext& Context) const
 {
-	EDataValidationResult Result = EDataValidationResult::Valid;
-	if (EquipmentSlot == ETerEquipmentSlot::None)
+	using namespace TerEquipmentValidation;
+	TArray<FString> Errors;
+	if (!FTerEquipmentSlot::IsValidSlotType(SlotType)) Errors.Add(Message(Path(&Definition, TEXT("Equippable.SlotType")), TEXT("슬롯 종류가 유효하지 않음"), SlotType.ToString(), TEXT("Ter.Item.Equipment.Slot child")));
+	const auto* Row = TerItemFragment_EquippablePrivate::CollectCostRow(*this, Definition, Errors);
+	if (Row)
 	{
-		Context.AddError(LOCTEXT("MissingEquipmentSlot", "Equippable Fragment EquipmentSlot must be valid."));
-		Result = EDataValidationResult::Invalid;
+		const FString Location = Path(&Definition, TEXT("Equippable.EquipmentTable.PowerCost"), EquipmentTable, Definition.GetRowName());
+		if (!FMath::IsFinite(Row->PowerCost)) Errors.Add(Message(Location, TEXT("비용이 유한하지 않음"), LexToString(Row->PowerCost), TEXT("finite")));
+		if (Row->PowerCost < 0.0f) Errors.Add(Message(Location, TEXT("비용이 음수임"), LexToString(Row->PowerCost), TEXT(">= 0")));
 	}
-
-	if (EquipmentDefinition.IsNull())
-	{
-		Context.AddError(LOCTEXT("MissingEquipmentDefinition", "Equippable Fragment must reference an EquipmentDefinition."));
-		Result = EDataValidationResult::Invalid;
-	}
-
-	if ((OwnerDefinition.ItemCategory == TerItemTags::Category_Equipment_Katana && EquipmentSlot != ETerEquipmentSlot::Katana) ||
-		(OwnerDefinition.ItemCategory == TerItemTags::Category_Equipment_GreatSword && EquipmentSlot != ETerEquipmentSlot::GreatSword) ||
-		(EquipmentSlot == ETerEquipmentSlot::Katana && OwnerDefinition.ItemCategory != TerItemTags::Category_Equipment_Katana) ||
-		(EquipmentSlot == ETerEquipmentSlot::GreatSword && OwnerDefinition.ItemCategory != TerItemTags::Category_Equipment_GreatSword))
-	{
-		Context.AddError(LOCTEXT("MismatchedItemCategory", "Equippable Fragment EquipmentSlot must match the item's Katana or GreatSword category."));
-		Result = EDataValidationResult::Invalid;
-	}
-
-	if ((EquipmentSlot == ETerEquipmentSlot::Katana || EquipmentSlot == ETerEquipmentSlot::GreatSword) &&
-		!OwnerDefinition.FindFragment<UTerItemFragment_WeaponPresentation>())
-	{
-		Context.AddError(LOCTEXT("MissingWeaponPresentation", "Katana and GreatSword items require a WeaponPresentation Fragment."));
-		Result = EDataValidationResult::Invalid;
-	}
-
-	return Result;
+	return Report(Context, Errors);
 }
 #endif
 
 #undef LOCTEXT_NAMESPACE
+
+void UTerItemFragment_Equippable::GetProvidedActions(FGameplayTagContainer& OutActions) const
+{
+	Super::GetProvidedActions(OutActions);
+	OutActions.AddTag(TerItemTags::Action_UI_Equip);
+	OutActions.AddTag(TerItemTags::Action_UI_Unequip);
+}
+
+void UTerItemFragment_Equippable::GetInfoRows(const UTerItemInstance& Instance, TArray<FTerItemInfoRow>& OutRows, const FTerItemInfoContext& Context) const
+{
+	FTerItemInfoRow& Header = OutRows.AddDefaulted_GetRef();
+	Header.KeyTag = TerItemTags::Info_Section;
+	Header.bUseDescription = true;
+	Header.Description = NSLOCTEXT("TerItemInfo", "SlotSection", "[장착 부위]");
+	FTerItemInfoRow& Row = OutRows.AddDefaulted_GetRef();
+	Row.KeyTag = TerItemTags::Info_SlotType;
+	Row.Label = NSLOCTEXT("TerItemInfo", "SlotType", "슬롯 종류");
+	Row.Value = Context.GetSlotDisplayName(SlotType);
+	FString Error;
+	float PowerCost;
+	const auto* Definition = Instance.GetDefinition();
+	if (!EquipmentTable || !Definition || !GetPowerCost(*Definition, PowerCost, Error)) return;
+	auto& PowerHeader = OutRows.AddDefaulted_GetRef();
+	PowerHeader.KeyTag = TerItemTags::Info_Section;
+	PowerHeader.bUseDescription = true;
+	PowerHeader.Description = NSLOCTEXT("TerItemInfo", "EquipmentSection", "[장비 정보]");
+	auto& Power = OutRows.AddDefaulted_GetRef();
+	Power.KeyTag = TerItemTags::Info_PowerCost;
+	Power.Label = NSLOCTEXT("TerItemInfo", "PowerCost", "소모 전력");
+	Power.Value = FText::AsNumber(PowerCost);
+}

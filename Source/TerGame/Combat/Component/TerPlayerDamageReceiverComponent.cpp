@@ -25,8 +25,19 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 		return false;
 	}
 
-	if (const UTerPlayerCombatComponent* Combat = Owner->FindComponentByClass<UTerPlayerCombatComponent>();
-		Combat && Combat->IsDodgeInvulnerable())
+	const UTerPlayerCombatComponent* Combat = Owner->FindComponentByClass<UTerPlayerCombatComponent>();
+	if (Combat && Combat->IsHeavyReacting())
+	{
+		return true;
+	}
+#if !UE_BUILD_SHIPPING
+	// Accept the hit without mutating attributes or publishing defensive/reaction side effects.
+	if (Combat && Combat->GetCheatMode() == 2)
+	{
+		return true;
+	}
+#endif
+	if (Combat && Combat->IsDodgeInvulnerable())
 	{
 		FTerDamageResolution Resolution;
 		Resolution.DefenseResult = ETerDamageDefenseResult::Dodged;
@@ -105,6 +116,12 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 		HealthDamageToApply = FinalDamage;
 	}
 
+#if !UE_BUILD_SHIPPING
+	if (Combat && Combat->GetCheatMode() == 1)
+	{
+		HealthDamageToApply = 0.0f;
+	}
+#endif
 	ApplyResolvedAttributeDamage(
 		HealthDamageToApply,
 		RegenerativeArmorDamageToApply,
@@ -165,6 +182,17 @@ void UTerPlayerDamageReceiverComponent::ApplyResolvedAttributeDamage(
 	}
 	if (bHasRegenerativeArmor && RegenerativeArmorDamage > 0.0f)
 	{
+#if !UE_BUILD_SHIPPING
+		const UTerPlayerCombatComponent* Combat = GetOwner()->FindComponentByClass<UTerPlayerCombatComponent>();
+		if (Combat && Combat->HasInfiniteShield())
+		{
+			// Report absorbed damage for normal hit VFX without draining/refilling or firing break/restore events.
+			OutResolution.HealthDamage = FMath::Max(0.0f, HealthBefore - AbilitySystem->GetNumericAttribute(
+				UTerCharacterAttributeSet::GetHealthAttribute()));
+			OutResolution.RegenerativeArmorDamage = FMath::Min(RegenerativeArmorBefore, RegenerativeArmorDamage);
+			return;
+		}
+#endif
 		AbilitySystem->ApplyModToAttribute(
 			UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(),
 			EGameplayModOp::Additive,
@@ -218,9 +246,10 @@ void UTerPlayerDamageReceiverComponent::ApplyPerfectGuardCounter(
 	if (FTerGameplayEffectContext* MutableContext = FTerGameplayEffectContext::Extract(CounterEffectContext))
 	{
 		FTerCombatHitData CounterCombatHitData;
-		CounterCombatHitData.SetHitId(CombatHitData.GetHitId());
+		CounterCombatHitData.SetHitId(TerCombatGameplayTags::Attack_PerfectGuardCounter.GetTag().GetTagName());
 		CounterCombatHitData.SetAttackDirection(-CombatHitData.GetAttackDirection());
 		CounterCombatHitData.SetCanBeGuarded(false);
+		CounterCombatHitData.SetReactionStage(PerfectGuardReactionStage);
 		MutableContext->SetCombatHitData(CounterCombatHitData);
 		if (const FHitResult* HitResult = EffectContext.GetHitResult())
 		{

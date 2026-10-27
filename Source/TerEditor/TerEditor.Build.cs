@@ -14,6 +14,7 @@ public class TerEditor : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"TerGame",
+			"TerEnemy",
 			"GoogleSheetLoader"
 		});
 
@@ -27,6 +28,8 @@ public class TerEditor : ModuleRules
 			"ImageWrapper",
 			"PCG",
 			"GameplayTags",
+			"NiagaraAnimNotifies",
+			"Niagara",
 			"UnrealEd",
 			"GameplayAbilities",
 			"MotionWarping",
@@ -42,7 +45,10 @@ public class TerEditor : ModuleRules
 			"SequencerCore",
 			"CurveEditor",
 			"MovieScene",
-			"LevelSequence"
+			"MovieSceneTracks",
+			"LevelSequence",
+			"UMG",
+			"UMGEditor"
 		});
 	}
 }

@@ -38,6 +38,7 @@ public:
 	void RevealTarget(UTerScannableComponent* Target, float Duration);
 	void ClearMarkers();
 	bool HasMarkers() const { return !Markers.IsEmpty(); }
+	UMaterialInterface* GetOutlineMaterial() const { return OutlineMaterial; }
 
 protected:
 	virtual void NativeOnInitialized() override;
@@ -50,12 +51,19 @@ protected:
 
 private:
 	void DestroyOutline(FTerScanMarkerEntry& Entry);
+	struct FOutlineStyleState
+	{
+		float Remaining = 0.0f;
+		float LastOpacity = -1.0f;
+	};
+	// Non-owning keys: the last marker releases its style before releasing the MID reference.
+	TMap<UMaterialInstanceDynamic*, FOutlineStyleState> OutlineStyles;
 	UPROPERTY(Transient)
 	TArray<FTerScanMarkerEntry> Markers;
-	UPROPERTY()
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Scan|Presentation", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UMaterialInterface> OutlineMaterial;
 	UPROPERTY(EditDefaultsOnly, Category = "Scan|Presentation")
-	TSoftObjectPtr<UFont> MarkerFont;
+	TObjectPtr<UFont> MarkerFont;
 	UPROPERTY(Transient)
 	TObjectPtr<UCameraComponent> OutlineCamera;
 	float PreviousBlendWeight = 0.0f;

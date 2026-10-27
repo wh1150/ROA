@@ -1156,3 +1156,165 @@ PlayerCombat 1개와 TargetInfo 7개, 총 8개 테스트 모두 Success 및 종�
 컴파일러가 정리한 GUID 메타데이터를 강제 저장했다. 재로드 성공, 재컴파일 error_count=0,
 복구/재로드 구간의 GUID Ensure 0건 확인. HUDInfoLayout NamedSlot 연결은 유지했다.
 기존 Message Log 항목은 과거 기록이므로 자동 삭제하지 않았다. C++ 재빌드와 PIE는 수행하지 않았다.
+
+## 2026-10-20 HUD 갱신 비용 정리
+
+- 구현 완료: 아머 1회 정렬, 작업 배열 용량 재사용, 액터 메시 목록과 프레임 투영 공유.
+- 구현 완료: 텍스트/glyph 완료 상태와 변경된 알파만 적용. 늦은 원문 변경·소멸·재진입 보존.
+- 구현 완료: 연결선 MID의 변경된 float 입력만 전송, 고정 FName 재사용.
+- 검증 진행 중: 최종 빌드 및 TargetInfo 회귀 테스트.
+- 미검증: 실제 PIE 시각 비교, 패키징, 대표 부하의 Insights CPU/GPU 측정.
+- 검증 완료: 최종 TerGameEditor Win64 Development 빌드 성공(58.65초). 로그 Saved/Logs/TargetHUDUpdateCaches-final-build.log.
+- 검증 완료: 최종 DLL로 Ter.UI.TargetInfo 9/9 성공. 신규 TEST.UpdateCaches 및 기존 TextReveal/Presentation/ArmorDocking/ArmorShields/ArmorSignalLoss/HUDSurface/LockOnEntry/ViewModel 포함. 로그 Saved/Logs/TargetHUDUpdateCaches-tests-final.log, 보고서 Saved/TargetInfo/UpdateCacheTestReport.
+- 신규 회귀 검사: 연결선 최초 5회→동일 입력 0회, 꺾임만 변경 1회, 두께만 변경 1회, 전체 평행이동 0회, MID 교체 5회. 텍스트 완료·늦은 데이터 갱신·재시작·완료 후 행 소멸 알파 보존 통과. 현재 메시 bounds/가시성 및 같은 개수의 컴포넌트 교체 감지 통과.
+- 테스트 구성 수정: 첫 실행의 추상 TerTargetInfoWidget 직접 생성 ensure를 기존 구체 TerArmorInfoWidget 사용으로 수정했다. 최종 실행의 신규 테스트에는 해당 ensure가 없다.
+- 정적 최적화 확인: 아머 정렬은 생성 시 1회, 작업 배열 용량 재사용, 액터/투영 키 해시 조회, 안정된 텍스트/연결선 setter 생략. 메시 구성 검증과 이동 중 화면 투영은 여전히 필요하다. 실제 ms 개선 및 PIE 시각 비교는 미측정이다.
+
+## 2026-10-22 아머 리드라인 시작점 부착 수정
+
+- 증상: 아머(부위) 리드라인의 부위 쪽 끝이 ㄱ자 코너스캔에 닿지 않고 떨어져 있음.
+- 원인: Armor는 시작점을 HUDLeaderSocketName 소켓의 화면 투영 위치로 덮어썼다(78a9426a).
+  907487e3에서 ㄱ자에 Corner Line Padding/Inset Ratio가 추가되면서 소켓 위치와 실제 ㄱ자 영역이 어긋났다.
+- 조치(사용자 정의 반영): 시작점은 렌더박스 중앙에서 연결점 방향으로 출발하고, 그려진 ㄱ자 영역 경계에서
+  보이기 시작한다(내부 미표시). `GetLeaderStartBounds`가 TerTargetCornerScanWidget::GetCornerBounds와 같은 규칙으로
+  아머 ㄱ자 영역을 계산한다. 일반 타겟은 패딩이 없어 기존 결과와 같다.
+- 리드라인 시작에 소켓(TryGetLeaderWorldLocation)은 더 이상 사용하지 않는다. 데이터·뷰모델 API는 남겨 두었다.
+- 검증: 빌드 성공, Ter.UI.TargetInfo.* 통과(기존 ArmorGauge 1건 실패는 무관). L_HUDTest 락온 스크린샷에서
+  네 부위 리드라인이 각 ㄱ자 경계에서 시작함을 확인.
+
+## 2026-10-23 락온 배치 복구 검증
+
+- 완료: 손상된 두 Config를 승인받아 HEAD 바이트로 복구. git diff 없음, 손상본 별도 보존.
+- 완료: Full Extension Fill 및 영벡터 SpacingPattern 적용, PC의 별도 HUD 생성 해제.
+- 완료: 승인한 ArmorPerCell 75→1000 BP 기본값 변경. 컴파일 error_count=0, 저장 성공.
+- PIE 확인: WholeTarget HUD 1개, HP X=708.291의 화면 중앙 상단 배치.
+- PIE 확인: 네 아머 모두 10개 엔트리, 패널 HitTestInvisible(표시), Current/MaxArmor=10000 유지.
+- 이전 PIE 실험에서 134개/폭1741/Hidden → 10개/폭약213/표시 전환 확인.
+- 제한: 최종 스크린샷은 메뉴가 HUD를 가린 상태라 리드라인 시각 확인 증거로 사용하지 않았다.
+  합류 전 리드라인의 최종 육안 확인은 남아 있다. 합류 후 리드라인 숨김은 기존 동작이다.
+- 검증용 보스·표시 실험은 PIE에서만 수행하고 종료했다. 맵/전투 기본값은 저장하지 않았다.
+- C++ 변경이 없어 재빌드는 하지 않았다. 갱신 루프나 캐시 추가 없이 BP 설정으로 해결했다.
+
+### 추가 검증 완료: 기본 HP·아머 아이콘 실제 화면
+
+- 발견/복구: M_TargetInfo_ShieldTile Texture Sample의 Texture=None → 기존 T_TileBlock.
+- 런타임 확인: 아이콘 12×12, FillRatio=1, BaseColor 파랑, opacity=1. 기존 HP Percent도 정상 전달.
+- 최종 육안 확인: Saved/Screenshots/WindowsEditor/ScreenShot00097.png에서 기존 빨간 타겟 HP 바와
+  네 아머 이름·파란 아이콘을 확인했다. 9400/10000, 5380/10000 등 실제 감소량에 따라 오른쪽 표시가 줄어든다.
+- 앞선 패널 가시성 확인만으로 아이콘 표시까지 확인했다고 판단한 것은 불충분했다.
+  이번에는 실제 게임 화면에서 확인했으며, 기본 HP 바의 제거·재생성은 하지 않았다.
+- 머티리얼 재컴파일·저장 성공. C++ 변경 없음, PIE 종료 완료.
+
+## 2026-10-23 아머 게이지 표시 방식
+
+- 구현/빌드 완료: Icons/ProgressBar BP 선택, 보간 재사용, 최대값 알림, 비활성 경로 엔트리 생성 생략.
+- BP 연결 완료: Ver/Hor에 공통 WBP_ArmorInfoWidget 배치, BindArmorProgressBars 명시적 연결.
+- 검증 완료: TerGameEditor 빌드 성공(79.64초), Ter.UI.TargetInfo.TEST.ArmorGauge Success.
+  보간 중간값, 월드 delta=0, 최대값 단독 변경, 가로 전환, 같은 값 setter 생략 및 기존 아이콘 MID 검사 포함.
+- BP 4개 컴파일 error_count=0 확인. 기본 모드는 ProgressBar.
+- PIE 확인: Hor 게이지 4개와 기존 빨간 HP바(ScreenShot00099), Ver 게이지와 부위 리드라인 4개(ScreenShot00100).
+  Icons 런타임 전환 시 각 부위 10개 엔트리 복구 확인. 게이지 모드 엔트리 0개.
+- 테스트 종료 및 에디터 백그라운드 CPU 제한 원래 값 복원 완료. 맵/전투 기본값 저장 없음.
+- 승인한 손상 소스 23개 복구 완료. 기존 인벤토리 변경 6개는 세션 패치로 복원하여 크기 대조 완료.
+- 발견 사항: Git index에도 기존 NUL 손상본이 있다. 이번 작업은 stage/commit을 변경하지 않았다.
+- 후속 요구(진행 전 확인 중): 최대 수치에 비례한 폭 100~1500, 높이 BP 값 유지.
+
+### 최대값 기반 폭 구현·검증
+
+- 구현 완료: HP MaxHealth MVVM → BP UpdateGaugeWidth. 아머 MaxArmor 이벤트 → Ver/Hor BP UpdateGaugeWidth.
+- BP Width 범위 속성 4개 노출: Minimum/Maximum Capacity, Minimum/Maximum Gauge Width.
+- 빌드 성공: Saved/Logs/ArmorGaugeWidth-build.log (47.85초).
+- 검증 완료: 실제 BP 함수 입력 0/100/15050/30000/50000에 폭 100/100/800/1500/1500.
+  기존 HeightOverride 값 유지 확인. 결과 Saved/TEST_GaugeWidthResults.json.
+- 검증 완료: HP MVVM 4개 + 아머 4부위×4개 최대값 알림, 두 레이아웃 폭 모두 일치(20개 검사).
+  결과 Saved/TEST_GaugeWidthNotifications.json. 현재 아머 변경 시 전체 폭 불변 확인.
+- 최종 관련 BP 5개 컴파일/저장 성공. PIE 종료 완료.
+- 발견/확인 요청 중: 아머 외부 높이 20과 내부 SizeBox_57 높이40의 충돌로 실제 화면에서 행 겹침.
+  내부 높이 고정 해제는 자동 승인 검토에서 범위 초과로 거절되어 아직 적용하지 않았다.
+  사용자에게 외부 BP 높이만 따르도록 정리할지 확인 중이다. 폭 수식 검증과 화면 높이 검증은 별개다.
+- 자동화 함수 핀은 real/double을 사용해야 한다. 구형 float/double 카테고리는 연결 실패를 유발했다.
+  현재 그래프는 누락 노드·연결만 수정한 후 컴파일 성공을 확인했다.
+
+### 높이 충돌 정리 완료
+
+- 사용자 승인 후 공통 아머 WBP의 내부 SizeBox_57 HeightOverride만 해제했다.
+- Ver/ArmorGaugeContainer 및 Hor/SizeBox_64의 높이20 유지. 외부 BP가 최종 높이를 소유한다.
+- PIE 최종 패널 높이20 확인, ScreenShot00102에서 네 게이지가 겹치지 않고 표시됨을 확인했다.
+- 폭 범위/최대값 기반 동작은 유지. 앞의 높이 확인 요청은 해소되었고 PIE 종료했다.
+
+## 2026-10-23 — 락온 코너스캔·텍스트 복호화 미표시 수정
+
+- 증상: 락온 시 코너스캔과 텍스트 복호화가 보이지 않음. 연출 시계는 진행되나 렌더박스가 화면 밖(X≈-3000)에 계산됨.
+- 원인: ProjectWorldBounds가 플레이어 화면 지오메트리 절대좌표와 RetainerBox 안 HUD Tick 절대좌표를 섞음.
+  PIE 창 위치에 따라 재현 여부가 달라졌다. 코너스캔 마커도 Tick→Paint 절대좌표를 섞고 있었다.
+- 구현 완료: 투영은 뷰포트 픽셀 비율 → HUD 로컬 직접 매핑. 마커는 Tick 공간에서 로컬 좌표 계산.
+  진단용 TEST CornerPaint/CornerState 로그 제거.
+- 빌드 성공: Saved/Logs/TargetProjection-build.log. Ter.UI.TargetInfo 10개 모두 Success(TargetProjection-tests.log).
+- 검증 완료: 사용자가 에디터에서 락온 코너스캔·텍스트 복호화 정상 표시를 확인했다.
+- 남은 점: 분할 화면 미지원(shortcut 주석). 회피 영역 수집(ExtraAvoidance)은 아직 절대좌표 변환을 사용한다.
+
+### HP 기준 선택바 정렬 / Signal Loss 페이드
+- 구현 완료: 선택바 X=HP 패널 왼쪽, Y=선택 행 상단. BP Offset=(0,0) 저장.
+- 구현 완료: 복호화·블링크 및 Hold 이후 기본 0.2초 Fade, 완료 후 Collapse.
+  Fade Duration BP 노출, 변경된 알파만 적용, delta=0 유지 및 복구 opacity 초기화.
+- 검증 완료: ArmorSelectionFade-final-build.log 빌드 Success(34.74초).
+- 검증 완료: ArmorDocking / ArmorSignalLoss / LockOnEntry 자동화 검사 모두 Success.
+  중간 페이드, 정지, 완료 후 Collapse, 선택 이동 목표값 포함. 최종 화면 정렬은 별도 PIE 확인 필요.
+
+### 코너스캔 진입 재구성
+- 구현 완료: 완성된 길이의 코너가 시작 배율·회전 위치에서 3회 점멸하고 대기한 뒤 렌더박스로 이동.
+- 구현 완료: 코너 도착 후 내부 점 생성·이동·3회 점멸·페이드. 내부 이동 시간은 코너 이동과 독립.
+- BP 노출: Start Scale, Start Rotation, Corner Blink Duration, Corner Move Delay, Corner Move Duration, Corner Move Curve.
+- 검증 완료: CornerArrival-final-build.log 빌드 Success(60.79초), Presentation/LockOnEntry/ArmorDocking 모두 Success.
+- BP WBP_TargetInfoHUD와 WBP_ArmorInfoLayout 컴파일 error_count=0 및 새 속성 기본값 확인.
+- PIE 화면 검증: 런타임 TEST 배율1.3·회전20으로 시작 → 원래 사각형 도착 → 내부 점과 아머 코너 순차 생성 확인.
+  ScreenShot00112~00115. TEST 설정은 맵/BP에 저장하지 않았다.
+- 인벤토리의 공통 코너스캔 함수는 변경하지 않았다. 점멸·점 프레임·선 좌표 생성은 기존 공통 함수를 사용한다.
+
+### 코너 시작·종료 변환과 개별 커브
+- 구현 완료: Corner Appearance에 Start/End Scale + Scale Curve, Start/End Rotation + Rotation Curve.
+- 기존 GrowthCurve 직렬화는 유지하며 Scale Curve로 표시. 기존 두 BP 회전 커브 초기 이관·백업 완료.
+- 검증 완료: CornerTransformCurves-final-build.log 빌드 Success(35.49초).
+- 검증 완료: Presentation Success. 시작 대기값, 서로 다른 커브의 중간값, 종료 배율0.8·회전360도 검사 포함.
+- 두 BP 컴파일 error_count=0 및 저장 후 시작·종료값과 커브 참조 확인. 이번 추가 변경의 PIE 시각 검사는 별도 미실행.
+
+## 2026-10-23 — 코너스캔 중앙 축소 / 아머 합류 순서
+
+- 요청: 아머 텍스트 복호화 후 코너스캔이 중앙으로 모인 뒤 Hor 위젯으로 HP바 합류. 축소는 타겟·아머 모두 적용(사용자 선택).
+- 원인: 새 PaintCornerScan이 MarkerExpansion을 박스 크기에 반영하지 않았고, 아머 소멸은 복호화와 무관한 고정 시각이었다.
+  합류 시작 시 마커가 즉시 숨겨져 축소가 보이지 않았다.
+- 구현 완료: 박스 중앙 축소, 아머 소멸을 Hold 종료까지 지연, 축소 완료(Settled) 후 합류. 테스트 1건 추가.
+- 검증 완료: Live Coding 성공, 에디터 내 Ter.UI.TargetInfo 10/10 Success. PIE 0.5초 간격 캡처(ScreenShot00116~140)에서
+  6.5초 박스 유지 → 7.0초 축소·합류 시작 → 8.0초 4개 합류 확인. 축소 중간 프레임은 샘플 간격상 1장만 확인.
+- 미검증: 전체 빌드(Build.bat)는 에디터 실행 중이라 수행하지 않았다(Live Coding으로만 반영).
+
+### 선택 아머 Hor/Ver 포커스 왕복
+- 구현 완료: SelectedArmorEntryId 변화 → 합류 완료 대기 → Ver 이동 → 코너·라인3회 점멸 → Hold → Hor 복귀.
+- 다른 부위 선택 시 기존 부위 즉시 복귀, 같은 부위 유지 시 반복 금지. DockOrder 및 BP 위젯 계층 유지.
+- BP 설정: WBP_ArmorInfoLayout → Target Info/Armor/Selection Focus (Move Duration/Curve, Blink Duration, Hold Duration).
+- 검증 완료: ArmorSelectionFocus-build.log Success(26.43초). ArmorDocking/ArmorSignalLoss/LockOnEntry 모두 Success.
+  Docking 검사에 Ver 전환·정지·점멸·표시 종료·원래 순서 복귀·중복 금지·다른 부위 취소 검사 추가.
+- PIE: IA_Look 입력으로 Right_Arm 선택 경로 확인. 별도 TEST VM 선택으로 Right_Arm→Left_Leg 연속 변경 검증.
+  실제 레이아웃 Ver 인덱스3→0→없음, 모든 프레임 Ver 최대1개 확인. 표시 완료 후 Hor4개 복귀.
+  결과 Saved/TEST_ArmorSelectionFocus.json, TEST_ArmorFocusSwitch.json 및 ScreenShot00149.
+- 최적화 확인: 선택 불변·Pending 없음 구간은 추가 목록 탐색 없이 반환. Focus 시계만 갱신하고 별도 타이머·위젯 생성 없음.
+  실제 CPU/GPU 시간 개선은 측정하지 않았다. PIE 종료, TEST 값 미저장.
+
+## 2026-10-23 — 아머 배치 실패 즉시 합류
+- 구현 완료: 공통 배치 실패 상태를 이용해 최초 아머는 Hold/축소 대기 없이 기존 Hor 합류 경로로 전환한다. 선택 펼치기 중 배치 실패는 점멸·Hold 없이 기존 행으로 복귀한다. 화면 투영 불가·안전 높이 부족·회피 후보 없음 경로를 포함한다.
+- 검증 완료: UBT Result Succeeded (49.19초), 편집기 자동화 Ter.UI.TargetInfo.ArmorDocking / Ter.UI.TargetInfo.Presentation 각 1개 통과. 배치 실패 세 경우의 초기 합류·선택 표시 복귀·행 순서 보존과 기존 정상 Hold/축소 경로 검증. 수정 소스 diff whitespace 검사 통과.
+- 검증 한계: 이번 변경의 실제 PIE 화면 시각 검증 및 CPU/GPU 프로파일링은 수행하지 않았다.
+- 비용 검토: 기존 실패 판정과 합류 함수를 사용하고 Tick마다 추가 수집·정렬·쿼리·할당을 넣지 않았다. 배치 실패 시 불필요한 표시 Hold 및 선택 Focus 시간을 건너뛴다. 시간 성능 개선 수치는 측정하지 않았다.
+
+## 2026-10-23 — ArmorInfo 현재 / 전체 아머 텍스트
+- 구현 완료: Ver의 기존 ArmorInfo Common Text를 초기 레이아웃 연결에서 찾아 보관. ArmorVM CurrentArmor/MaxArmor FieldNotify에서만 수치 원문을 갱신하며 공통 SetInfoText Row 1 복호화에 등록.
+- 검증 완료: Live Coding Success, 최종 UBT Result Succeeded (46.81초). WBP_ArmorInfoLayout / WBP_ArmorInfo_VerWidget 컴파일 error_count 0. Ter.UI.TargetInfo.ArmorDocking 통과(최종 run ef631b82-0271-4d3c-8f74-b2a37e60cfd9): 초기 320/500, 복호화 행 등록 및 완료 최종값, 현재값 150, 최대값 600, 동일 데이터에서 텍스트 행 중복 생성 없음 검증.
+- 비용 검토: 수치 포맷은 초기화·관련 FieldNotify에 한정한다. 기존 텍스트 원문 비교와 복호화 완료 setter 생략을 재사용하며 Tick에 별도 데이터 수집·포맷·바인딩 검색을 추가하지 않는다. CPU/GPU 시간은 측정하지 않음.
+- 검증 한계: 실제 PIE에서의 최종 화면 시각 확인은 미실행. Live Coding 중 별도 인벤토리 BP의 PlayerPanel 중복 컴파일 오류 및 기존 머티리얼 경로 누락도 로그에 있었으나 이번 아머 범위 밖이므로 수정하지 않았다.
+
+## 2026-10-23 — 아머 배치 완화 및 코드 정리 검증
+- 구현 완료: 일반 배치 실패 시에만 겹침48px·가장자리64px(각 축 패널 크기25% 상한)의 완화 배치를 시도한다. 완화 실패는 기존 HP 아래 합류 경로를 사용한다.
+- 정리 완료: 불필요한 IsAreaClear 람다 제거, 배치 성공 상태를 bPlacementFound로 통합, 허용량 계산을 min(PanelSize*0.25, Settings/Scale)로 단순화, fallback 상태 중복 대입 제거. 공개 속성·기본값·정상 배치·대기·합류 동작은 유지한다.
+- 검증 완료: TEST_ArmorPlacementCleanup-build.log Result Succeeded (8.41초). 별도 UnrealEditor-Cmd NullRHI 자동화 Ter.UI.TargetInfo.ArmorDocking Success, 1 test performed, 프로세스 exit0. 로그는 TEST_ArmorPlacementCleanup-tests-output.log. 엄격/완화 배치, 전체 막힘의 fallback, 선택 복귀·행 순서, 기존 복호화 수치 갱신 회귀를 포함한다. 수정 소스 whitespace 검사 통과.
+- 비용 검토: 완화는 기존 탐색 실패 시에만 수행하고 스크래치 배열을 재사용한다. 새 Tick·검색·정렬·캐시를 추가하지 않았다. CPU/GPU 시간 개선은 측정하지 않았으며 시각 동작은 사용자 확인과 별도 자동화 결과를 구분한다.
+- 별도 사항: 앞선 편집기 자동화도 13:42:35 로그에서 Success였으나 이후 편집기 종료 중 UTerInventoryPlayerWidget 소멸자 access violation 기록이 있다. 이번 정리 범위 밖이므로 수정하지 않았다. 이번 검증은 새 프로세스에서 실행했고 테스트 종료 exit0을 확인했다. 시작 로그의 기존 머티리얼 참조 누락도 별도 문제로 남는다.

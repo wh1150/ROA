@@ -1,9 +1,12 @@
 #pragma once
 
 #include "Engine/DataAsset.h"
+#include "Curves/CurveFloat.h"
+#include "Player/Data/TerAnimSpeedMatch.h"
 #include "TerCharacterMovementProfile.generated.h"
 
 class UCurveFloat;
+class UMaterialInterface;
 
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerDirectionalSpeeds
@@ -32,6 +35,11 @@ class TERGAME_API UTerCharacterMovementProfile : public UDataAsset
 public:
 	UTerCharacterMovementProfile();
 
+	virtual void PostLoad() override;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Speeds")
 	FTerDirectionalSpeeds WalkSpeeds = FTerDirectionalSpeeds(200.0f, 180.0f, 150.0f);
 
@@ -44,8 +52,90 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Speeds")
 	FTerDirectionalSpeeds CrouchSpeeds = FTerDirectionalSpeeds(225.0f, 200.0f, 180.0f);
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jumping", meta=(ClampMin="0.0", Units="cm/s"))
+	float JumpZVelocity = 900.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jumping", meta=(ClampMin="0.0"))
+	float GravityScale = 2.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Sprint Attack", meta=(ClampMin="0.0", Units="cm/s", ToolTip="질주 공격에 필요한 최소 수평 이동 속도입니다. 질주 상태여도 이 속도보다 느리면 일반 약공격을 사용합니다."))
+	float SprintAttackMinSpeed = 600.0f;
+
+	/** Minimum clearance from the capsule bottom to the ground to start a jump attack. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="0.0", Units="cm", ToolTip="점프 공격을 시작할 수 있는 최소 높이입니다. 캡슐 발밑에서 지면까지의 거리로 판정합니다."))
+	float JumpAttackMinHeight = 100.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="0.0", Units="cm", ToolTip="하강 중 캡슐 발밑과 지면 사이의 거리가 이 값 이하이면 End 모션을 미리 재생합니다. 실제 착지까지 하강은 계속되며 End의 타격 노티파이는 공중에서도 실행됩니다. 0이면 착지 시 전환합니다."))
+	float JumpAttackEndStartHeight = 100.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="0.0", Units="cm", ToolTip="Start 모션 동안 추가로 상승할 높이입니다. 0이면 상승하지 않습니다."))
+	float JumpAttackRiseHeight = 20.0f;
+
+	/** X: Start section progress (0-1). Y: fraction of Rise Height (0-1). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ToolTip="Start 구간의 상승 진행을 조절하는 커브입니다. X는 실제 모션 진행률, Y는 상승 높이의 비율이며 모두 0~1 범위로 적용됩니다. 기본값은 끝으로 갈수록 느려지는 Ease-out입니다."))
+	FRuntimeFloatCurve JumpAttackRiseCurve;
+
+	/** Downward acceleration after the Start montage section finishes. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="1.0", Units="cm/s^2", ToolTip="Start 이후 아래로 가속하는 강도입니다. 높을수록 강하 속도가 빠르게 증가합니다."))
+	float JumpAttackDownwardAcceleration = 6000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="1.0", Units="cm/s", ToolTip="점프 공격의 최대 강하 속도입니다. 강하 가속도로 빨라지더라도 이 속도를 넘지 않으며 물리 볼륨의 종단 속도 제한도 적용됩니다."))
+	float JumpAttackMaxDownwardSpeed = 1800.0f;
+
+	/** X: distance at the lower height. Y: distance at the upper height. Equal values give a fixed distance. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="0.0", Units="cm", ToolTip="발동 높이에 따른 전체 목표 전진 거리이며 착지 슬라이드 거리도 포함합니다. X는 낮은 높이의 거리, Y는 높은 높이의 거리입니다. 둘 다 300으로 설정하면 고정 300cm를 목표로 하며 장애물이나 중간 착지 시 짧아질 수 있습니다."))
+	FVector2D JumpAttackForwardDistanceRange = FVector2D(300.0, 600.0);
+
+	/** Capsule-bottom clearance used to interpolate the forward distance. X: lower height, Y: upper height. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="0.0", Units="cm", ToolTip="전진 거리를 결정하는 발동 높이 범위입니다. X 이하에서는 거리 범위의 X, Y 이상에서는 거리 범위의 Y를 사용하고 그 사이는 보간합니다. 높이는 캡슐 발밑에서 측정합니다."))
+	FVector2D JumpAttackForwardHeightRange = FVector2D(100.0, 1000.0);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="0.0", Units="cm", ToolTip="착지 후 감속하며 미끄러질 거리입니다. 전체 목표 전진 거리 안에서 이 거리를 미리 확보하며, 0이면 슬라이드하지 않습니다. 벽이나 턱에 막히면 중단합니다."))
+	float JumpAttackLandingSlideDistance = 50.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="0.0", Units="s", ToolTip="착지 슬라이드의 감속 시간입니다. 0이면 공중 전진 속도와 슬라이드 거리로 자동 계산하여 속도를 연결합니다. 양수이면 지정한 시간에 맞춰 감속합니다."))
+	float JumpAttackLandingSlideDuration = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="1.0", Units="cm", ToolTip="점프 공격 높이를 측정하는 아래 방향 지면 검사의 최대 거리입니다. 범위 안에 지면이 없으면 발동하지 않으며 디버그에도 지면을 찾지 못했다고 표시합니다."))
+	float JumpAttackGroundTraceDistance = 100000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Just Dodge")
+	TObjectPtr<UMaterialInterface> JustDodgeMaterial;
+
+	/** X: normalized reward time (0-1). Y: camera overlay strength (0-1), ending at zero for a smooth fade-out. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Just Dodge")
+	TObjectPtr<UCurveFloat> JustDodgeStrengthCurve;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Speeds")
 	TObjectPtr<UCurveFloat> StrafeSpeedMapCurve;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Anim Speed Match",
+		meta=(ClampMin="1.0", ClampMax="1.3", ToolTip="속도 차이 중 보폭으로 처리할 최대 배율입니다. 모든 Gait와 방향에 적용하며 나머지는 재생 속도로 보정합니다. 다리 길이 한계 때문에 1.0~1.2를 권장합니다."))
+	float MaxStrideScale = 1.15f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Anim Speed Match",
+		meta=(ClampMin="0.0", ToolTip="재생 속도 보정의 상한입니다. 넘는 만큼은 보정하지 않아 발이 미끄러질 수 있습니다. 0이면 제한하지 않습니다."))
+	float MaxPlayRateMultiplier = 1.3f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Anim Speed Match", meta=(ClampMin="0.0",
+		ToolTip="보정값이 목표값으로 따라가는 보간 속도입니다. 0이면 즉시 적용합니다."))
+	float AnimSpeedMatchInterpSpeed = 8.0f;
+
+	/** 현재 설정으로 계산한 보정 수치입니다. 수정할 수 없으며 위 값을 바꾸면 갱신됩니다. */
+	UPROPERTY(VisibleAnywhere, Transient, Category="Anim Speed Match|Preview")
+	TArray<FTerAnimSpeedMatchPreview> AnimSpeedMatchPreview;
+
+	FTerAnimSpeedMatch CalculateAnimSpeedMatch(float MoveSpeed, float AnimSpeed) const;
+
+	/** GASP 애니메이션 원본 이동속도입니다. 보정 비율의 기준이며 에디터에서 조절하지 않습니다. */
+	static const FTerDirectionalSpeeds WalkAnimSpeeds;
+	static const FTerDirectionalSpeeds RunAnimSpeeds;
+	static const FTerDirectionalSpeeds SprintAnimSpeeds;
+	static const FTerDirectionalSpeeds CrouchAnimSpeeds;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera", meta=(ClampMin="0.0", ClampMax="1.0",
+		ToolTip="이동 중 카메라 좌우 감도 배율입니다. 정지 시 1에서 Run 전진 속도에 도달하면 이 값이 됩니다. 조준·포커스·대시 중에는 적용하지 않습니다. 1이면 끕니다."))
+	float MovingLookYawScale = 0.6f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rotation", meta=(ClampMin="0.0", Units="deg/s"))
 	float NormalRotationSpeed = 540.0f;
@@ -56,6 +146,10 @@ public:
 	/** Input direction change that releases a held camera-relative movement basis. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rotation", meta=(ClampMin="0.0", ClampMax="180.0", Units="deg"))
 	float MovementReferenceYawReleaseAngle = 20.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rotation", meta=(ClampMin="0.0", Units="deg/s",
+		ToolTip="이동 중 카메라 기준 이동 방향이 카메라 회전을 따라가는 최대 속도입니다. 빠른 카메라 회전에도 이동 궤적이 급변하지 않아 회전 시작 모션이 반복 선택되는 것을 줄입니다. 0이면 카메라를 즉시 따라갑니다."))
+	float MovementReferenceYawRate = 360.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Acceleration", meta=(ClampMin="0.0", Units="cm/s^2"))
 	float MaxAcceleration = 800.0f;
@@ -110,4 +204,7 @@ public:
 	/** Speed multiplier over normalized time. A constant value of 1 preserves DashSpeed. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash")
 	TObjectPtr<UCurveFloat> DashSpeedCurve;
+
+private:
+	void RefreshAnimSpeedMatchPreview();
 };

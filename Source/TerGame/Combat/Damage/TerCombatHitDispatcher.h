@@ -2,24 +2,35 @@
 
 #include "CoreMinimal.h"
 #include "Engine/HitResult.h"
+#include "GameplayTagContainer.h"
+#include "Player/Combat/Data/TerAttackTypes.h"
 
 class UAbilitySystemComponent;
+struct FTerCombatSwingTargetState;
 
 /** Inputs authored by one attack contact before target-side combat resolution. */
 struct TERGAME_API FTerCombatHitDispatchParams
 {
 	UAbilitySystemComponent* SourceAbilitySystem = nullptr;
 	AActor* Target = nullptr;
+	const UObject* SourceObject = nullptr;
 	FHitResult HitResult;
 	FName HitId = NAME_None;
+	FGameplayTag AttackSource;
 	FVector AttackDirection = FVector::ZeroVector;
 	bool bCanBeGuarded = false;
+	/** The attack decides hit stop; the target applies it only to unblocked damaging hits. */
+	bool bHitStop = false;
+	/** Unspecified = Light; explicit Reaction.None suppresses only the Poise reaction. */
+	FGameplayTag ReactionStage;
+	bool bArmorOnly = false;
+	TSharedPtr<FTerCombatSwingTargetState> SwingTargetState;
 	float FixedDamage = 0.0f;
 	float AttackPowerMultiplier = 0.0f;
 	float PoiseDamage = 0.0f;
-	int32 WeakArmorDamage = 0;
-	int32 StrongArmorDamage = 0;
-	int32 SpecialArmorDamage = 0;
+	ETerAttackType AttackType = ETerAttackType::Weak;
+	/** Optional attack identity (e.g. Ter.Attack.Crunch.Punch) for receiver-side presentation. */
+	FGameplayTag AttackTag;
 };
 
 /** Builds the shared combat context and routes its transient specs to a damageable target. */

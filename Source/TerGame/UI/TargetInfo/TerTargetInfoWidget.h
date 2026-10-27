@@ -4,12 +4,16 @@
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "UI/TerUIUserWidget.h"
 #include "Styling/SlateBrush.h"
+#include "UI/Foundation/TerUIEffectTypes.h"
 #include "TerTargetInfoWidget.generated.h"
 
 class UTerTargetInfoViewModel;
 class UTerArmorInfoWidget;
 class UProgressBar;
 class UTextBlock;
+class UImage;
+class UMeshComponent;
+class UTerTargetCornerScanWidget;
 class UInputAction;
 class UEnhancedInputComponent;
 class UMaterialInterface;
@@ -19,46 +23,6 @@ class FSlateTextLayout;
 struct FTerLockOnTargetChangedMessage;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerLockOnEntryFinished, AActor*, Target);
-
-// --- 한 행의 원문·시드·글자 캐시. 리드라인과 스캔 정보는 독립된 복원 시계를 사용한다.
-USTRUCT()
-struct FTerTargetTextLine
-{
-    GENERATED_BODY()
-
-    UPROPERTY(Transient)
-    TObjectPtr<UTextBlock> Widget;
-
-    UPROPERTY(Transient)
-    FText FinalText;
-
-    int32 Row = 0;
-    bool bMarkerText = false;
-    int32 RevealSeed = 0;
-    // --- 원문과 시드가 바뀔 때만 글자 경계와 복원 순서를 다시 계산한다.
-    TArray<FString> OriginalGlyphs;
-    TArray<float> RestoreProgress;
-    int32 CachedRestoreSeed = INDEX_NONE;
-    // --- Tick에서 만든 표시 글자를 Paint에서도 재사용한다.
-    FString DisplayText;
-    TArray<FString> DisplayGlyphs;
-    TArray<float> GlyphAlphas;
-    TSharedPtr<FSlateTextLayout> GlyphLayout;
-    float PaintAlpha = 1.0f;
-};
-
-// --- 스캔 정보 이미지·보더의 원래 색상과 연결된 행을 보관한다.
-USTRUCT()
-struct FTerTargetScanVisual
-{
-    GENERATED_BODY()
-
-    UPROPERTY(Transient)
-    TObjectPtr<UWidget> Widget;
-
-    FLinearColor BaseColor = FLinearColor::White;
-    int32 Row = 0;
-};
 
 UENUM(BlueprintType)
 enum class ETerTargetInfoKind : uint8
@@ -110,7 +74,7 @@ enum class ETerTargetLeaderStartMode : uint8
     AttachedThenDetach
 };
 
-// --- 점 생성 → 모서리 확장 → 내부 점 점멸 → 시계방향 소멸의 시간 설정.
+// --- 완성된 모서리 점멸 → 렌더박스 도착 → 내부 점 생성·이동·점멸 → 시계방향 소멸.
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerTargetCornerScanSettings
 {
@@ -131,16 +95,16 @@ struct TERGAME_API FTerTargetCornerScanSettings
         meta = (ClampMin = "0"))
     float InnerEndRatio = 1.0f;
 
-    // --- 외부 모서리와 내부 마름모 꼭짓점의 점만 보여주는 시간(초).
+    // --- 코너가 도착한 후 내부 점이 시작 위치에서 생성되는 시간(초).
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Corner Scan|Inner Dot Animation",
-        meta = (ClampMin = "0"))
+        meta = (ClampMin = "0", DisplayName = "Inner Dot Create Duration", Units = "s"))
     float DotDuration = 0.04f;
 
     // --- 최초 점 생성의 불투명도. X=Dot Duration의 시간 0~1, Y=불투명도 0~1.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Corner Scan|Inner Dot Animation")
     TObjectPtr<UCurveFloat> DotOpacityCurve;
 
-    // --- 내부 점 확장 시간(초). 외부 생성 시간의 95% 이하로 제한한다.
+    // --- 내부 점 이동 시간(초). 외부 코너 이동 시간과 독립적으로 조절한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Corner Scan|Inner Dot Animation",
         meta = (ClampMin = "0"))
     float InnerExpandDuration = 0.15f;
@@ -154,13 +118,12 @@ struct TERGAME_API FTerTargetCornerScanSettings
         meta = (ClampMin = "0"))
     float InnerBlinkDuration = 0.12f;
 
-    // --- 내부 점 깜빡임의 한 주기(초).
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Corner Scan|Inner Dot Animation",
-        meta = (ClampMin = "0.01"))
+    // --- 구형 공통 연출 호환값. 타겟 코너스캔은 Inner Blink Duration 동안 3회 점멸한다.
+    UPROPERTY(BlueprintReadWrite, Category = "Corner Scan|Inner Dot Animation")
     float BlinkInterval = 0.06f;
 
-    // --- 내부 점 점멸 불투명도. X=점멸 구간 전체 시간 0~1, Y=불투명도 0~1.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Corner Scan|Inner Dot Animation")
+    // --- 구형 연출 호환값. 현재 내부 점은 공통 함수로 3회 점멸한다.
+    UPROPERTY(BlueprintReadWrite, Category = "Corner Scan|Inner Dot Animation")
     TObjectPtr<UCurveFloat> InnerBlinkCurve;
 
     // --- 내부 점이 사라지는 시간(초). 완료 후 스캔 정보가 표시된다.
@@ -177,15 +140,49 @@ struct TERGAME_API FTerTargetCornerScanSettings
         meta = (ClampMin = "0"))
     float CornerLength = 14.0f;
 
-    // --- 외부 ㄱ자 생성 시간(초). 내부 점 도착보다 항상 늦게 완료된다.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Corner Scan|Corner Animation",
-        meta = (ClampMin = "0.01"))
-    float GrowDuration = 0.25f;
+    // --- 렌더박스 중심 기준 시작 배율. 1은 원래 위치, 1.2는 120%. 선 길이는 유지한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Corner Scan|Corner Appearance",
+        meta = (ClampMin = "0"))
+    float StartScale = 1.2f;
 
-    // --- 외부 ㄱ자 생성 진행률. X=단계 시간 0~1, Y=진행률 0~1. 미지정 시 기본 감속.
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Corner Scan|Corner Animation",
-        meta = (DisplayName = "Outer Growth Curve"))
+    // --- 렌더박스 중심 기준 종료 배율. 1은 렌더박스 원래 크기이며 선 길이는 유지한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Corner Scan|Corner Appearance",
+        meta = (ClampMin = "0"))
+    float EndScale = 1.0f;
+
+    // --- 스케일 보간 커브. X=이동 시간 0~1, Y=진행률 0~1. None은 기본 감속.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Corner Scan|Corner Appearance",
+        meta = (DisplayName = "Scale Curve"))
     TObjectPtr<UCurveFloat> GrowthCurve;
+
+    // --- 시작 회전(도). 렌더박스 중심 기준이며 종료 회전까지 숫자 그대로 보간한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Corner Scan|Corner Appearance",
+        meta = (Units = "deg"))
+    float StartRotation = 0.0f;
+
+    // --- 종료 회전(도). 0은 원래 방향이며 360을 지정하면 한 바퀴 회전한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Corner Scan|Corner Appearance",
+        meta = (Units = "deg"))
+    float EndRotation = 0.0f;
+
+    // --- 회전 보간 커브. X=이동 시간 0~1, Y=진행률 0~1. None은 기본 감속.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Corner Scan|Corner Appearance")
+    TObjectPtr<UCurveFloat> RotationCurve;
+
+    // --- 완성된 코너가 시작 위치에서 3회 점멸하는 시간(초). 완료 후 알파는 1이다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Corner Scan|Corner Animation",
+        meta = (ClampMin = "0", Units = "s"))
+    float CornerBlinkDuration = 0.3f;
+
+    // --- 3회 점멸 완료 후 렌더박스로 이동하기 전 대기 시간(초).
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Corner Scan|Corner Animation",
+        meta = (ClampMin = "0", Units = "s"))
+    float CornerMoveDelay = 0.1f;
+
+    // --- 외부 ㄱ자가 시작 배율·회전에서 종료 배율·회전까지 이동하는 공통 시간(초).
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Corner Scan|Corner Animation",
+        meta = (ClampMin = "0.01", DisplayName = "Corner Move Duration", Units = "s"))
+    float GrowDuration = 0.25f;
 
     // --- 내부 점 소멸과 외부 생성이 모두 끝난 뒤 외부 ㄱ자 유지 시간(초).
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Corner Scan|Corner Animation",
@@ -217,6 +214,10 @@ struct TERGAME_API FTerTargetCornerScanSettings
     // --- 스캔 정보 각 줄의 소멸률. X=해당 줄의 소멸 시간 0~1, Y=소멸률 0~1.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Corner Scan")
     TObjectPtr<UCurveFloat> ScanInfoFadeCurve;
+
+    // --- 생성 연출 값만 공통 코너스캔 설정으로 복사한다. 저장된 BP 값의 구조는 그대로 둔다.
+    float GetCornerArrivalTime() const;
+    void EvaluateCornerTransform(float Elapsed, float& OutScale, float& OutRotation) const;
 };
 
 // --- 전체 타겟과 장갑에 독립적으로 적용할 표시 조합.
@@ -279,6 +280,10 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Target Info|HUD")
     bool AddHUDToPlayerScreen(int32 ZOrder = 0);
 
+    // --- 루트 BP가 배치할 레이어 태그. 장갑은 전체 타겟의 태그를 공유한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|HUD")
+    FGameplayTag HUDLayerTag;
+
     // --- BP로 구성한 외부 HUD와 내용 위젯의 수명을 함께 관리한다.
     void SetHUDRoot(UUserWidget* Root) { HUDRoot = Root; }
 
@@ -303,6 +308,16 @@ public:
             DisplayName = "Widget Gap",
             ToolTip = "등록 위젯 및 다른 정보 패널과의 회피 간격(px)."))
     float WidgetGap = 8.0f;
+
+    // --- 아머의 일반 배치 실패 시 허용할 겹침(px). 각 축은 패널 크기의 25% 이내로 제한한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Armor|Placement",
+        meta = (ClampMin = "0"))
+    float ArmorPlacementOverlapTolerance = 48.0f;
+
+    // --- 아머의 일반 배치 실패 시 화면 밖 허용 여유(px). 패널의 최소 75%는 화면 안에 둔다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Armor|Placement",
+        meta = (ClampMin = "0"))
+    float ArmorPlacementEdgeTolerance = 64.0f;
 
     // --- 중심 기준 가로·세로 비율. 이 영역과 겹치면 대기 없이 보간 회피합니다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Avoidance",
@@ -388,6 +403,17 @@ public:
         meta = (DisplayName = "Leader Material", ToolTip = "이 WBP 전용 리드라인 머티리얼입니다."))
     TObjectPtr<UMaterialInterface> LeaderMaterial;
 
+    // --- 코너스캔 내부 배경에 사용할 UI 머티리얼/인스턴스. 지정 시 전용 마커 위젯의 배경을 덮어쓴다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = SetBackgroundMaterial,
+        Category = "Target Info|Appearance|Materials",
+        meta = (DisplayName = "Background Material"))
+    TObjectPtr<UMaterialInterface> BackgroundMaterial;
+
+    // --- 코너스캔 배경을 안쪽으로 줄일 좌/상/우/하 여백(px). 코너와 점에는 적용하지 않는다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Materials",
+        meta = (DisplayName = "Background Padding", ClampMin = "0"))
+    FMargin BackgroundPadding = FMargin(0.0f);
+
     // --- 최초 패널 연결 가장자리의 선 그리기 시간(초). 리드라인 블링크 후 시작합니다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Panel Reveal",
         meta = (ClampMin = "0",
@@ -418,10 +444,17 @@ public:
             ToolTip = "리드라인이 없을 때 패널 가장자리 선에 사용할 색상. 마커/리드라인 색은 머티리얼에서 설정합니다."))
     FLinearColor MarkerColor = FLinearColor(0.1f, 0.8f, 1.0f);
 
-    // --- 마커 및 리드라인의 공통 두께(px). DPI를 반영합니다.
+    // --- 코너 마커 두께(px). 리드라인 두께와 독립적으로 조절한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Style",
-        meta = (ClampMin = "0.1", DisplayName = "Line Thickness"))
+        meta = (ClampMin = "0.01", UIMin = "0.01", DisplayName = "Corner Line Thickness",
+            ToolTip = "코너 마커 두께(px). 최소 0.01. 1 미만은 픽셀 커버리지를 줄여 얇게 표시합니다."))
     float MarkerThickness = 2.0f;
+
+    // --- 리드라인 및 패널 연결선 두께(px). 코너 마커 두께에 영향을 주지 않는다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Style",
+        meta = (ClampMin = "0.01", UIMin = "0.01", DisplayName = "Leader Line Thickness",
+            ToolTip = "리드라인과 패널 연결선 두께(px). 최소 0.01. MID의 Thickness에 전달합니다."))
+    float LeaderThickness = 1.0f;
 
     // --- 락온 시작 시 문자를 복호화하는 시간(초). 작을수록 빠르고 0이면 즉시 복원한다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Appearance|Text Reveal",
@@ -488,6 +521,12 @@ public:
         meta = (EditConditionHides, ClampMin = "0",
             EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget"))
     float HealthBarTopMargin = 40.0f;
+
+    // --- 이름·체력 패널의 표시 가능 영역에서 제외할 좌/상/우/하 화면 비율.
+    // --- 패널이 이 영역 또는 렌더박스가 화면을 벗어나면 기존 중앙 상단으로 이동한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Health",
+        meta = (EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides))
+    FMargin HealthSafeAreaInsets = FMargin(0.0f, 0.15f, 0.0f, 0.0f);
 
     // --- 적 머리 위 모드에서 적 바운드 상단과 패널 사이 간격(px).
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Health",
@@ -600,6 +639,44 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Armor Docking",
         meta = (ClampMin = "0", EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides))
     float ArmorDockRowGap = 4.0f;
+
+    // --- HP 패널 왼쪽 라인(X)과 선택 행 상단(Y) 기준 보정(px). 외형은 Designer에서 설정한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Armor Selection")
+    FVector2D ArmorSelectionOffset = FVector2D::ZeroVector;
+
+    // --- 합류한 아머를 선택하면 Ver 패널로 바꿔 리드라인 위치까지 이동하는 시간(초).
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Armor|Selection Focus",
+        meta = (ClampMin = "0", Units = "s", EditCondition = "InfoKind == ETerTargetInfoKind::Armor", EditConditionHides))
+    float ArmorFocusMoveDuration = 0.25f;
+
+    // --- 선택 아머 이동 커브. X=시간0~1, Y=진행률0~1. None이면 기본 감속을 사용한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Armor|Selection Focus",
+        meta = (EditCondition = "InfoKind == ETerTargetInfoKind::Armor", EditConditionHides))
+    TObjectPtr<UCurveFloat> ArmorFocusMoveCurve;
+
+    // --- 리드라인 위치 도착 후 코너·리드라인이 함께 3회 점멸하는 시간(초).
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Armor|Selection Focus",
+        meta = (ClampMin = "0", Units = "s", EditCondition = "InfoKind == ETerTargetInfoKind::Armor", EditConditionHides))
+    float ArmorFocusBlinkDuration = 0.3f;
+
+    // --- 3회 점멸이 끝난 뒤 표시할 시간(초). 완료 후 Hor로 바뀌며 기존 HP 목록에 복귀한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Armor|Selection Focus",
+        meta = (ClampMin = "0", Units = "s", EditCondition = "InfoKind == ETerTargetInfoKind::Armor", EditConditionHides))
+    float ArmorFocusHoldDuration = 2.0f;
+
+    // --- 선택바 최초 등장 시 공통 블링크 3회를 재생할 시간(초). 0이면 즉시 표시한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Armor Selection",
+        meta = (ClampMin = "0", Units = "s"))
+    float ArmorSelectionBlinkDuration = 0.4f;
+
+    // --- 부위 변경 시 현재 표시 위치에서 새 행까지 이동하는 시간(초).
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Armor Selection",
+        meta = (ClampMin = "0", Units = "s"))
+    float ArmorSelectionMoveDuration = 0.2f;
+
+    // --- X=정규화 시간, Y=이동 진행도. 미지정 시 기본 감속을 사용한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Armor Selection")
+    TObjectPtr<UCurveFloat> ArmorSelectionMoveCurve;
 
     // --- 목록 높이 외에 이름·체력 패널을 추가로 올릴 거리(px).
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Armor Docking",
@@ -731,6 +808,18 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Target Info|Appearance|Materials")
     void SetWidgetMaterials(UMaterialInterface* Marker, UMaterialInterface* Leader);
 
+    // --- 배경 머티리얼을 변경한다. nullptr이면 연결된 Image의 리소스를 비운다.
+    UFUNCTION(BlueprintCallable, Category = "Target Info|Appearance|Materials")
+    void SetBackgroundMaterial(UMaterialInterface* Material);
+
+    // --- Designer의 배경 Image를 연결한다. 부모·슬롯·크기·순서·가시성은 변경하지 않는다.
+    UFUNCTION(BlueprintCallable, Category = "Target Info|Bindings")
+    void BindBackgroundImage(UImage* Image);
+
+    // --- BP Overlay에 배치한 전용 코너스캔 View를 연결한다. 레이아웃은 BP가 관리한다.
+    UFUNCTION(BlueprintCallable, Category = "Target Info|Bindings")
+    void BindCornerScanMarker(UTerTargetCornerScanWidget* Marker);
+
     UFUNCTION(BlueprintPure, Category = "Target Info|Target|Bounds")
     bool GetTargetScreenBounds(FVector2D& Min, FVector2D& Max) const;
 
@@ -741,6 +830,19 @@ public:
 
     UFUNCTION(BlueprintPure, Category = "Target Info|Target|ViewModel")
     UTerTargetInfoViewModel* GetTargetViewModel() const { return TargetViewModel; }
+
+    // --- BP View Binding의 텍스트 목적지. 원문만 받아 기존 복호화 연출을 유지한다.
+    UFUNCTION(BlueprintCallable, Category="Target Info|Bindings")
+    void SetTargetDisplayName(FText Text);
+
+    UFUNCTION(BlueprintCallable, Category="Target Info|Bindings")
+    void SetTargetHealthText(FText Text);
+
+    UFUNCTION(BlueprintCallable, Category="Target Info|Bindings")
+    void SetTargetMarkerSummary(FText Text);
+
+    UFUNCTION(BlueprintCallable, Category="Target Info|Bindings")
+    void SetTargetShieldSummary(FText Text);
 
     UFUNCTION(BlueprintCallable, Category = "Target Info|Target|Control")
     void ClearLockOnTarget();
@@ -789,6 +891,7 @@ public:
         UMaterialInterface* ArmorMarker, UMaterialInterface* ArmorLeader);
 
 protected:
+    virtual void NativePreConstruct() override;
     // --- 함수 --------------------------------------------------------------------------------------
     // Widget 생명주기
     virtual void NativeConstruct() override;
@@ -800,6 +903,13 @@ protected:
 
     // --- 속성 --------------------------------------------------------------------------------------
     // WBP 컨트롤 바인딩
+    // --- Designer에서 같은 이름의 Image를 배치하면 자동 연결한다. 다른 이름은 BindBackgroundImage로 연결한다.
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Target Info|Bindings")
+    TObjectPtr<UImage> BackgroundImage;
+
+    // --- 같은 이름의 전용 위젯을 Designer에 배치하면 자동 연결한다.
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Target Info|Bindings")
+    TObjectPtr<UTerTargetCornerScanWidget> CornerScanMarker;
     // --- 전체 화면 Canvas/Overlay의 직접 자식 정보 컨테이너. 없으면 InfoContent를 사용합니다.
     UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional,
             DisplayName = "Info Panel",
@@ -822,6 +932,10 @@ protected:
     // --- HP 바와 테두리를 함께 점멸할 컨테이너. 없으면 WBP_TargetHPInfoWidget 또는 TargetHealth를 쓴다.
     UPROPERTY(BlueprintReadOnly, Category = "Target Info|Bindings", meta = (BindWidgetOptional))
     TObjectPtr<UWidget> TargetHealthPanel;
+
+    // --- BP에 배치한 선택바. T_SelectionBar 브러시·폭·색상은 Designer가 소유한다.
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Target Info|Bindings")
+    TObjectPtr<UImage> ArmorSelectionIndicator;
 
     UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional,
             DisplayName = "Target Health Text",
@@ -871,6 +985,8 @@ private:
     friend class FTerTargetPresentationTest;
     friend class FTerLockOnEntryTest;
     friend class FTerTargetArmorDockingTest;
+    friend class FTerArmorSignalLossTest;
+    friend class FTerTargetHUDUpdateCacheTest;
 
     // --- 함수 --------------------------------------------------------------------------------------
     // Target / Armor 정보 갱신
@@ -893,6 +1009,8 @@ private:
     // --- 리드라인 유지 → 커브 이동 → 체력 패널 추적. 기존 연출 모드는 변경하지 않는다.
     void UpdateArmorDocking(const FGeometry& Geometry, float DeltaTime);
     void ResetArmorDocking();
+    void UpdateArmorSelectionIndicator(const FGeometry& Geometry, float DeltaTime);
+    void ResetArmorSelectionIndicator();
     float GetArmorDockProgress() const;
     bool UpdateArmorDockPlacement(const FGeometry& Geometry, float DeltaTime);
     // --- 실제 아머 행 높이만큼 체력 패널 공간을 확보하고 합류 위치를 계산한다.
@@ -919,6 +1037,8 @@ private:
     void UpdateHealthAutoPlacement(const FGeometry& Geometry, float DeltaTime);
     // --- 이름·체력 패널을 중앙 상단 또는 타겟 상단 목적지로 보간한다.
     void UpdateFixedInfoPlacement(const FGeometry& Geometry, float DeltaTime);
+
+    FVector2D GetHealthScreenTopPosition(const FGeometry& Geometry) const;
     // --- 모든 패널 이동에서 동일한 속도와 음수 DeltaTime 처리를 사용한다.
     double GetInfoFollowAlpha(float DeltaTime) const;
     // --- 현재 WBP 역할의 표시 설정만 사용한다. 부모의 연출 설정은 읽지 않는다.
@@ -965,13 +1085,13 @@ private:
     bool IsLeaderReady() const;
     // --- 진행 커브를 0~1로 제한하고 시작/종료 값을 보장한다. 점멸 커브는 별도로 평가한다.
     static float EvaluateScanProgress(const UCurveFloat* Curve, float Time, bool bEaseOut = false);
-    void PaintCornerScan(const FGeometry& Geometry, FSlateWindowElementList& OutDrawElements,
-        int32 LayerId, const FLinearColor& Tint) const;
-    FVector2D GetMarkerPerimeterPoint(double Distance) const;
+    void UpdateCornerScanMarker(const FGeometry& Geometry);
     // --- 선→박스→내용의 최초 패널 연출을 진행한다.
     void UpdateInfoReveal(float DeltaTime);
-    // --- 최소 두께를 반영한 공통 선 두께를 반환한다.
+    // --- 최소 두께를 반영한 코너 마커 두께를 반환한다.
     float GetLineThickness() const;
+    // --- 리드라인 머테리얼과 패널 연결선에 사용할 두께를 반환한다.
+    float GetLeaderThickness() const;
     // --- 리드라인·내용·토글이 공유하는 블링크 강도를 반환한다.
     static float GetBlinkPulse(float Progress);
 
@@ -992,13 +1112,12 @@ private:
     float GetScanInfoRowDisappearDuration() const;
     float GetScanInfoRevealEndTime() const;
     float GetScanInfoRowDisappearAlpha(int32 Row, int32 Seed) const;
-    void RefreshTargetInfoRows();
     // --- 이름·HP·쉴드는 데이터 이벤트로 갱신하고, 거리만 표시 중 매 프레임 추적한다.
     void RefreshTargetDistanceText();
     void UpdateTextReveal(float DeltaTime);
     void ResetTextReveal();
     // --- 타겟·아머 각각의 현재 연출에 맞는 복호화 시간을 선택한다.
-    float GetTextRevealDuration(bool bScanInfo = false) const;
+    virtual float GetTextRevealDuration(bool bScanInfo = false) const;
     // --- 행의 시작 지연을 원문 갱신과 매 프레임 복원에서 동일하게 적용한다.
     float GetTextRowDelay(const FTerTargetTextLine& Line) const;
     static FText MakeShieldSummary(const UTerTargetInfoViewModel* Target);
@@ -1012,6 +1131,7 @@ private:
     static TArray<float> GetGlyphRestoreProgress(const TArray<FString>& Letters, int32 Seed);
     // --- 시드 변경은 복원 순서만, 표시 문자열 변경은 표시 글자 캐시만 갱신한다.
     static void PrepareGlyphCache(FTerTargetTextLine& Line);
+    float GetGlyphAnimationEndTime(bool bMarkerText) const;
     void UpdateGlyphBlink(FTerTargetTextLine& Line, float Age);
     // --- 원래 TextBlock 배치를 유지하고 글자별 복호화·점멸 알파를 Slate에 적용한다.
     int32 PaintGlyphText(const FPaintArgs& Args, const FSlateRect& CullingRect,
@@ -1025,6 +1145,8 @@ private:
     ETerInfoLinePlacement GetInfoLinePlacement() const;
     // --- 전체 타겟 중심에서 장갑 점으로 향하는 절댓값 방향을 반환한다.
     FVector2D GetArmorLeaderDirection() const;
+    // --- 리드라인이 출발하는 그려진 ㄱ자 영역. 아머는 Corner Line Padding/Inset Ratio를 반영한다.
+    FBox2D GetLeaderStartBounds(float Scale) const;
     // --- 시작·꺾임·끝·위젯 연결점을 계산하고 연결 변경을 보간한다.
     void GetLeaderPoints(const FGeometry& Geometry, float DeltaTime, FVector2D& Start,
         FVector2D& Elbow, FVector2D& End, FVector2D& Connection);
@@ -1049,6 +1171,9 @@ private:
     // Armor: 자식 위젯 / 순차 시작 상태
     UPROPERTY(Transient)
     TArray<TObjectPtr<UTerTargetInfoWidget>> ArmorWidgets; // 인덱스로 전체 TargetInfo를 공유하는 장갑 UI 목록
+    // --- 프레임 작업 배열은 용량을 재사용한다. ArmorWidgets는 생성 완료 시 인덱스로 정렬한다.
+    TArray<UTerTargetInfoWidget*> OrderedArmorScratch;
+    TArray<FBox2D> ArmorPanelScratch;
     TWeakObjectPtr<UTerTargetInfoWidget> ParentHUD; // 장갑 UI를 관리하는 전체 HUD의 약한 참조
     FBox TargetWorldBounds = FBox(ForceInit); // 장갑 높이 정렬에 사용하는 실제 월드 바운드
     bool bArmorWidgetsCreated = false; // 목록의 최초 생성 완료 여부
@@ -1061,12 +1186,33 @@ private:
         Docked
     };
     EArmorDockPhase ArmorDockPhase = EArmorDockPhase::Leader;
+    enum class EArmorFocusPhase : uint8
+    {
+        None,
+        MovingOut,
+        Visible
+    };
+    EArmorFocusPhase ArmorFocusPhase = EArmorFocusPhase::None;
+    float ArmorFocusElapsed = 0.0f;
+    FVector2D ArmorFocusStartRatio = FVector2D::ZeroVector;
+    FName LastArmorFocusSelection;
+    FName PendingArmorFocusSelection;
+    void UpdateArmorFocusSelection();
+    bool BeginArmorFocus();
+    void ReturnArmorFocus();
+    void UpdateArmorFocus(const FGeometry& Geometry, float DeltaTime);
+    float GetArmorFocusOpacity() const;
     float ArmorLeaderElapsed = 0.0f; // 내용과 리드라인이 표시된 상태의 유지 시간
     float ArmorDockElapsed = 0.0f; // 합류 이동 시간
     FVector2D ArmorDockStartRatio = FVector2D::ZeroVector; // 이동 시작 좌표의 화면 비율
     float ArmorDockLeaderAlpha = 0.0f; // 합류 시작 시 리드라인 불투명도
     int32 ArmorDockOrder = INDEX_NONE; // 합류 시작 순서. 이미 합류한 행의 순서를 유지한다.
     int32 NextArmorDockOrder = 0; // 전체 HUD가 할당하는 다음 합류 순서
+    TWeakObjectPtr<UTerTargetInfoWidget> SelectedArmorRow;
+    FVector2D ArmorSelectionStart = FVector2D::ZeroVector;
+    FVector2D ArmorSelectionPosition = FVector2D::ZeroVector;
+    float ArmorSelectionMoveElapsed = 0.0f;
+    float ArmorSelectionBlinkElapsed = 0.0f;
     float HealthDockLift = 0.0f; // 체력 패널의 현재 상승 거리(HUD 로컬 단위)
     float HealthDockLiftStart = 0.0f;
     float HealthDockLiftGoal = 0.0f;
@@ -1077,6 +1223,17 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> LeaderMID; // 전체 또는 장갑의 리드라인 동적 머티리얼
     FSlateBrush LeaderBrush; // 리드라인을 Slate로 그리는 브러시
+    // --- 연결선의 최종 셰이더 입력만 비교한다. MID 교체 시 전체 입력을 다시 전달한다.
+    struct FLeaderMaterialOutput
+    {
+        TWeakObjectPtr<UMaterialInstanceDynamic> Material;
+        FLinearColor Vectors[4];
+        float Thickness = 0.0f;
+        bool bWritten = false;
+    };
+    FLeaderMaterialOutput LeaderMaterialOutput;
+    int32 WriteLeaderMaterialParameters(const FVector2D& Start, const FVector2D& Bend,
+        const FVector2D& End, float Scale, float Thickness);
     // 리드라인 연결 위치 및 기울기 보간
     FBox2D LeaderBounds = FBox2D(ForceInit); // 리드라인 브러시의 화면 영역
     bool bLeaderConnectionInitialized = false; // 연결점 보간의 초기화 여부
@@ -1119,11 +1276,30 @@ private:
     FBox2D PlayerScreenBounds = FBox2D(ForceInit); // 로컬 플레이어의 HUD 로컬 회피 바운드
     TArray<FBox2D> ExtraAvoidanceBounds; // 외부 위젯 및 앞서 예약한 정보 패널 높이 구간
     TArray<FBox2D> ExtraActorAvoidanceBounds; // 등록 Actor의 HUD 로컬 바운드
+    // --- 배치 후보 검사도 같은 작업 배열을 재사용하여 매 프레임 할당을 피한다.
+    TArray<FBox2D> PlacementObstacleScratch;
+    TArray<FBox2D> ImmediateObstacleScratch;
     // 회피 대상은 약한 참조로 보관하며 락온 대상 변경 시에도 등록을 유지한다.
     UPROPERTY(Transient)
     TArray<TWeakObjectPtr<AActor>> AvoidanceActors; // 사용자가 등록한 Actor의 약한 참조
     UPROPERTY(Transient)
     TArray<TWeakObjectPtr<UWidget>> AvoidanceWidgets; // 사용자가 등록한 Widget의 약한 참조
+    // --- 소유 컴포넌트 집합이 바뀔 때만 메시 목록을 재수집한다. 숨김·등록·bounds는 매번 읽는다.
+    struct FActorMeshCache
+    {
+        TArray<TWeakObjectPtr<UActorComponent>> Components;
+        TArray<TWeakObjectPtr<UMeshComponent>> Meshes;
+    };
+    TMap<TWeakObjectPtr<AActor>, FActorMeshCache> AvoidanceMeshCaches;
+    TWeakObjectPtr<AActor> BoundsCachedPawn;
+    FBox GetVisibleActorBounds(AActor* Actor);
+
+    // --- 같은 프레임·플레이어·Geometry의 투영 결과와 화면 변환 정보를 아머와 공유한다.
+    mutable TMap<FBox, FBox2D> BoundsProjectionCache[2];
+    mutable uint64 BoundsProjectionFrame = MAX_uint64;
+    mutable TWeakObjectPtr<APlayerController> BoundsProjectionPlayer;
+    mutable FGeometry BoundsProjectionGeometry;
+    mutable FVector2D BoundsViewportSize = FVector2D::ZeroVector; // 투영 픽셀 기준 뷰포트 크기
     // 위젯 위치 및 개체별 회피 타이머
     bool bHasInfoPosition = false; // 현재 패널 위치의 초기화 여부
     float MonsterAvoidanceElapsed = 0.0f; // 몬스터 외곽 영역 연속 접촉 시간

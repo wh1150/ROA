@@ -26,6 +26,7 @@ const FTerDialogueProviderRegistration* UTerDialogueSettings::FindProvider(const
 	});
 }
 
+#if WITH_EDITOR
 bool UTerDialogueSettings::GetProviderValueDescriptors(
 	const FName ProviderId,
 	TArray<FTerDialogueProvidedValueDescriptor>& OutValues,
@@ -68,6 +69,7 @@ bool UTerDialogueSettings::GetProviderValueDescriptors(
 	}
 	return true;
 }
+#endif
 
 bool UTerDialogueSettings::IsProviderInstanceCompatible(
 	const FName ProviderId,
@@ -80,7 +82,8 @@ bool UTerDialogueSettings::IsProviderInstanceCompatible(
 		// every runtime provider must use one of the same stable IDs as authoring.
 		return Providers.IsEmpty();
 	}
-	const UClass* ExpectedClass = Registration->ProviderClass.LoadSynchronous();
+	// A live instance keeps its class and superclass chain resident, including the registered base.
+	const UClass* ExpectedClass = Registration->ProviderClass.Get();
 	return ExpectedClass && IsValid(Provider) && Provider->IsA(ExpectedClass);
 }
 

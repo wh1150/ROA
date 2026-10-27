@@ -11,6 +11,10 @@ FTerShoulderCameraProfile FTerShoulderCameraProfile::Lerp(const FTerShoulderCame
 	Result.PivotHeightOffset = FMath::Lerp(A.PivotHeightOffset, B.PivotHeightOffset, Alpha);
 	Result.FieldOfView = FMath::Lerp(A.FieldOfView, B.FieldOfView, Alpha);
 	Result.LocationLagSpeed = FMath::Lerp(A.LocationLagSpeed, B.LocationLagSpeed, Alpha);
+	// Blend effective speeds so the inheritance sentinel never becomes a transition speed.
+	const float VerticalSpeedA = A.VerticalLocationLagSpeed < 0.0f ? A.LocationLagSpeed : A.VerticalLocationLagSpeed;
+	const float VerticalSpeedB = B.VerticalLocationLagSpeed < 0.0f ? B.LocationLagSpeed : B.VerticalLocationLagSpeed;
+	Result.VerticalLocationLagSpeed = FMath::Lerp(VerticalSpeedA, VerticalSpeedB, Alpha);
 	return Result;
 }
 
@@ -33,7 +37,8 @@ void UTerCameraMode_Shoulder::UpdateView(float DeltaTime)
 	UpdateProfile(DeltaTime);
 
 	const float BaseArmLength = ComputeBaseArmLength(DeltaTime);
-	const FVector PivotLocation = GetLaggedPivotLocation(DeltaTime) + FVector::UpVector * CurrentProfile.PivotHeightOffset;
+	const FVector PlayerPivot = GetLaggedPivotLocation(DeltaTime) + FVector::UpVector * CurrentProfile.PivotHeightOffset;
+	const FVector PivotLocation = ComputeCameraPivotLocation(PlayerPivot, DeltaTime);
 	const FRotator ViewRotation = ComputeViewRotation(PivotLocation, BaseArmLength, DeltaTime);
 	const float FinalArmLength = ComputeFinalArmLength(PivotLocation, ViewRotation, BaseArmLength, DeltaTime);
 	const FVector ViewSpaceOffset(0.0f, CurrentProfile.CameraRightOffset, CurrentProfile.CameraUpOffset);
@@ -44,7 +49,7 @@ void UTerCameraMode_Shoulder::UpdateView(float DeltaTime)
 	View.Rotation = ViewRotation;
 	View.ControlRotation = ViewRotation;
 	View.Location = ResolveCameraCollision(
-		PivotLocation,
+		PlayerPivot,
 		DesiredLocation,
 		DeltaTime,
 		true,
@@ -57,6 +62,11 @@ float UTerCameraMode_Shoulder::ComputeBaseArmLength(float)
 {
 	const float ZoomMultiplier = bApplyUserZoom ? GetTerCameraComponent()->GetZoomArmLengthMultiplier() : 1.0f;
 	return CurrentProfile.ArmLength * ZoomMultiplier;
+}
+
+FVector UTerCameraMode_Shoulder::ComputeCameraPivotLocation(const FVector& PlayerPivot, float)
+{
+	return PlayerPivot;
 }
 
 FRotator UTerCameraMode_Shoulder::ComputeViewRotation(const FVector& PivotLocation, float BaseArmLength, float DeltaTime)
@@ -79,13 +89,21 @@ FVector UTerCameraMode_Shoulder::GetLaggedPivotLocation(float DeltaTime)
 {
 	const FVector PivotLocation = GetPivotLocation();
 
-	if (bResetInterpolation || CurrentProfile.LocationLagSpeed <= 0.0f)
+	if (bResetInterpolation)
 	{
 		LaggedPivotLocation = PivotLocation;
 	}
 	else
 	{
-		LaggedPivotLocation = FMath::VInterpTo(LaggedPivotLocation, PivotLocation, DeltaTime, CurrentProfile.LocationLagSpeed);
+		const float VerticalSpeed = CurrentProfile.VerticalLocationLagSpeed < 0.0f
+			? CurrentProfile.LocationLagSpeed : CurrentProfile.VerticalLocationLagSpeed;
+		const FVector HorizontalTarget(PivotLocation.X, PivotLocation.Y, LaggedPivotLocation.Z);
+		LaggedPivotLocation = CurrentProfile.LocationLagSpeed <= 0.0f
+			? HorizontalTarget
+			: FMath::VInterpTo(LaggedPivotLocation, HorizontalTarget, DeltaTime, CurrentProfile.LocationLagSpeed);
+		LaggedPivotLocation.Z = VerticalSpeed <= 0.0f
+			? PivotLocation.Z
+			: FMath::FInterpTo(LaggedPivotLocation.Z, PivotLocation.Z, DeltaTime, VerticalSpeed);
 	}
 
 	return LaggedPivotLocation;

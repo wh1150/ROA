@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Animation/AnimNotifies/AnimNotifyState.h"
+#include "GameplayTagContainer.h"
 #include "TerAttackTraceTypes.h"
 #include "TerAnimNotifyState_AttackTrace.generated.h"
 
@@ -24,6 +25,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace|Combat", meta=(ClampMin="0.0", ClampMax="1.0", ToolTip="Incoming Poise damage multiplier during this trace interval. The lowest active multiplier applies."))
 	float PoiseMultiplier = 1.0f;
 
+	/** Empty or unsupported = inherit the attack motion stage. Explicit Reaction.None suppresses the reaction. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace|Combat", meta=(Categories="Ter.Combat.Reaction"))
+	FGameplayTag ReactionStageOverride;
+
+	/** 이 판정 구간의 히트스톱입니다. Use Attack Setting이면 공격 모션 DA의 Hit Stop을 따릅니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace|Combat")
+	ETerHitStopOverride HitStopOverride = ETerHitStopOverride::UseAttack;
+
 	// Offsets are relative to each weapon socket's local transform.
 	UPROPERTY(EditAnywhere, Category="Attack Trace|Offsets", meta=(Units="cm"))
 	FVector BaseOffset = FVector::ZeroVector;
@@ -43,6 +52,9 @@ public:
 		float FrameDeltaTime, const FAnimNotifyEventReference& EventReference) override;
 	virtual void NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
 		const FAnimNotifyEventReference& EventReference) override;
+	virtual void BranchingPointNotifyBegin(FBranchingPointNotifyPayload& Payload) override;
+	virtual void BranchingPointNotifyTick(FBranchingPointNotifyPayload& Payload, float FrameDeltaTime) override;
+	virtual void BranchingPointNotifyEnd(FBranchingPointNotifyPayload& Payload) override;
 
 private:
 	UTerAttackTraceComponent* FindTraceComponent(USkeletalMeshComponent* MeshComp) const;

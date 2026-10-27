@@ -6,6 +6,9 @@
 #include "Boss/TerBossPatternSelectorComponent.h"
 #include "Boss/Data/TerBossBalanceData.h"
 #include "Components/StateTreeAIComponent.h"
+#include "Combat/Message/TerEnemyPlayerDetectedMessage.h"
+#include "Combat/TerCombatGameplayTags.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
@@ -43,6 +46,11 @@ void ABossAIController::StartCombat(AActor* InTarget)
 	Boss->OnCombatStateChanged(true);
 	DecideNextAction(true);
 	StateTreeComponent->StartLogic();
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		const FTerEnemyPlayerDetectedMessage Message = {Boss};
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCombatGameplayTags::Event_PlayerDetected, Message);
+	}
 }
 
 void ABossAIController::EndCombat()
@@ -100,8 +108,8 @@ void ABossAIController::Tick(float DeltaSeconds)
 	ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetPawn());
 	if (Boss && IsValid(TargetActor) && !Boss->IsDead() && !Boss->IsStaggered() && Boss->IsTrackingAttackTarget())
 	{
-		Boss->TrackAttackTarget((TargetActor->GetActorLocation() - Boss->GetActorLocation()).Rotation().Yaw,
-			AttackTurnSpeed, DeltaSeconds);
+		const FVector ToTarget = TargetActor->GetActorLocation() - Boss->GetActorLocation();
+		Boss->TrackAttackTarget(ToTarget.Rotation().Yaw, ToTarget.Size2D(), AttackTurnSpeed, DeltaSeconds);
 	}
 	if (HasAuthority() && Boss && Boss->IsPatternActive())
 	{
@@ -112,6 +120,7 @@ void ABossAIController::Tick(float DeltaSeconds)
 				if (UBossAttackAbility* Attack = Cast<UBossAttackAbility>(Spec.GetPrimaryInstance()))
 				{
 					Attack->UpdateWindupApproach(DeltaSeconds);
+					Attack->UpdateChaseWarp(DeltaSeconds);
 					Attack->UpdateMovementSafety(DeltaSeconds);
 				}
 			}
@@ -136,7 +145,7 @@ EBossAction ABossAIController::GetDesiredAction() const
 void ABossAIController::TurnTowardsTarget(float DeltaSeconds)
 {
 	APawn* Boss = GetPawn();
-	DecideNextAction(true);
+	DecideNextAction();
 	if (!Boss || !IsValid(TargetActor) || GetDesiredAction() != EBossAction::TurnToTarget)
 	{
 		return;
@@ -145,7 +154,13 @@ void ABossAIController::TurnTowardsTarget(float DeltaSeconds)
 	Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw,
 		(TargetActor->GetActorLocation() - Boss->GetActorLocation()).Rotation().Yaw, TurnToTargetSpeed * DeltaSeconds);
 	Boss->SetActorRotation(Rotation);
-	DecideNextAction(true);
+	// 회전 완료만 즉시 반영한다. 공간 계획은 판단 주기와 공격 진입 시 다시 검증한다.
+	UpdateCombatContext();
+	if (FMath::Abs(AngleToTarget) <= GetPendingFacingTolerance())
+	{
+		DesiredAction = EBossAction::Attack;
+		DecisionReason = TEXT("Reserved pattern ready");
+	}
 }
 
 void ABossAIController::ClearPendingPattern(float RetryDelay)

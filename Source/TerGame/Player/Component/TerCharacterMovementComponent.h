@@ -2,10 +2,14 @@
 
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "Engine/EngineTypes.h"
+#include "Animation/AnimEnums.h"
 #include "GameplayTagContainer.h"
+#include "Player/Data/TerAnimSpeedMatch.h"
 #include "TerCharacterMovementComponent.generated.h"
 
 class UCurveFloat;
+class UAnimMontage;
+class UAnimInstance;
 class UEnhancedInputComponent;
 class UInputAction;
 class UTerCharacterMovementProfile;
@@ -41,7 +45,7 @@ struct TERGAME_API FTerLocomotionInputState
 	bool bWantsToWalk = false;
 
 	UPROPERTY(BlueprintReadWrite, Category="Ter|Locomotion")
-	bool bWantsToStrafe = true;
+	bool bWantsToStrafe = false;
 
 	UPROPERTY(BlueprintReadWrite, Category="Ter|Locomotion")
 	bool bWantsToAim = false;
@@ -77,6 +81,22 @@ public:
 	bool ShouldDisableOffsetRootBone() const { return bFixedCameraMovementFacing; }
 	void SetSprintRequested(bool bRequested);
 	bool IsSprintInputHeld() const;
+	bool CanStartJumpAttack() const;
+	bool GetJumpAttackHeight(float& OutHeight) const;
+	bool IsJumpAttacking() const { return bJumpAttacking; }
+	bool IsJumpAttackDescending() const { return bJumpAttackDescending; }
+	bool IsJumpAttackLandingSliding() const { return bJumpAttackLandingSliding; }
+	bool IsJumpAttackForwardBlocked() const { return bJumpAttackForwardBlocked; }
+	float GetJumpAttackStartHeight() const { return JumpAttackStartHeight; }
+	float GetJumpAttackTargetDistance() const { return JumpAttackTargetDistance; }
+	float GetJumpAttackTravelledDistance() const;
+	float GetJumpAttackForwardSpeed() const { return JumpAttackForwardSpeed; }
+	void BeginJumpAttack(UAnimMontage* Montage);
+	void StartJumpAttackDescent();
+	void EndJumpAttack(bool bLanded = false);
+	void StopJumpAttackLandingSlide();
+	virtual float GetGravityZ() const override;
+	virtual FVector NewFallVelocity(const FVector& InitialVelocity, const FVector& Gravity, float DeltaTime) const override;
 	void ToggleWalk();
 	void ToggleStrafe();
 	void SetAimRequested(bool bRequested);
@@ -92,9 +112,13 @@ public:
 	bool IsGuardMovement() const { return bGuardMovement; }
 	bool StartDash(const FVector& Direction, float Speed, float Duration, const UCurveFloat* SpeedCurve);
 	void EndDash(bool bRequestSprint);
+	FSimpleMulticastDelegate OnDashFinished;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Dash")
 	bool IsDashing() const { return bIsDashing; }
+
+	/** 카메라 좌우 입력 배율입니다. 지면 이동 중에만 속도에 비례해 MovingLookYawScale까지 줄고, 조준·포커스·대시 중에는 1입니다. */
+	float GetMovingLookYawScale() const;
 
 	/** X is Forward and Y is Right, captured relative to the facing at dash start. */
 	UFUNCTION(BlueprintPure, Category="Ter|Dash")
@@ -123,6 +147,18 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Locomotion")
 	ETerLocomotionGait GetLocomotionGait() const { return Gait; }
 
+	/** 모션 매칭 속도 보정값입니다. ABP의 Pose History, Motion Matching, Stride Warping에 연결합니다. */
+	UFUNCTION(BlueprintPure, Category="Ter|Locomotion", meta=(BlueprintThreadSafe))
+	FTerAnimSpeedMatch GetAnimSpeedMatch() const
+	{
+		FTerAnimSpeedMatch Result = AnimSpeedMatch;
+		if (Velocity.SizeSquared2D() < 1.0)
+		{
+			Result.StrideScale = 1.0f;
+		}
+		return Result;
+	}
+
 	UFUNCTION(BlueprintPure, Category="Ter|Locomotion")
 	FTerLocomotionInputState GetLocomotionInputState() const { return LocomotionInputState; }
 
@@ -138,12 +174,41 @@ protected:
 		FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration) override;
 	virtual void PhysWalking(float DeltaTime, int32 Iterations) override;
+	virtual void PhysFalling(float DeltaTime, int32 Iterations) override;
+	virtual void HandleImpact(const FHitResult& Hit, float TimeSlice = 0.0f, const FVector& MoveDelta = FVector::ZeroVector) override;
 	virtual void PhysicsRotation(float DeltaTime) override;
 	virtual void OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation, const FVector& OldVelocity) override;
 
 private:
+	bool bJumpAttacking = false;
+	bool bJumpAttackDescending = false;
+	FVector JumpAttackForwardDirection = FVector::ZeroVector;
+	TWeakObjectPtr<UAnimMontage> JumpAttackMontage;
+	FVector::FReal JumpAttackRiseStartZ = 0.0;
+	float JumpAttackRiseStartTime = 0.0f;
+	float JumpAttackRiseEndTime = 0.0f;
+	bool bJumpAttackForwardBlocked = false;
+	FVector JumpAttackStartLocation = FVector::ZeroVector;
+	float JumpAttackStartHeight = 0.0f;
+	float JumpAttackTargetDistance = 0.0f;
+	float JumpAttackTravelledDistance = 0.0f;
+	float JumpAttackForwardSpeed = 0.0f;
+	float JumpAttackForwardTimeRemaining = 0.0f;
+	bool bJumpAttackLandingSliding = false;
+	float JumpAttackLandingSlideDistance = 0.0f;
+	float JumpAttackLandingSlideDuration = 0.0f;
+	float JumpAttackLandingSlideElapsed = 0.0f;
+	FVector JumpAttackLandingSlideDirection = FVector::ZeroVector;
+	TWeakObjectPtr<UAnimInstance> JumpAttackLandingSlideAnimInstance;
+	TEnumAsByte<ERootMotionMode::Type> JumpAttackLandingSlidePreviousRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
+	bool GetJumpAttackGroundHit(const FVector& CapsuleLocation, FHitResult& OutHit) const;
+
 	void UpdateDashCharges(float DeltaTime);
 	void UpdateLocomotion(const FVector& PendingInput);
+	void UpdateAnimSpeedMatch(float DeltaTime);
+	void UpdateSmoothedMovementReferenceYaw(float DeltaTime);
+	bool GetLockOnFacingYaw(float& OutYaw) const;
+	float GetAttackRotationYaw() const;
 	ETerLocomotionGait CalculateDesiredGait(const FVector& PendingInput) const;
 	float CalculateDirectionalSpeed(const FTerDirectionalSpeeds& Speeds, bool bUseDirectionalSpeed) const;
 	void SetStateTag(FGameplayTag& CurrentTag, const FGameplayTag& NewTag);
@@ -198,6 +263,13 @@ private:
 	UPROPERTY(VisibleInstanceOnly, Category="Ter|Locomotion")
 	FTerLocomotionInputState LocomotionInputState;
 
+	/** 현재 적용 중인 모션 매칭 속도 보정값입니다. PIE 중 디테일 패널에서 확인합니다. */
+	UPROPERTY(VisibleInstanceOnly, Category="Ter|Locomotion")
+	FTerAnimSpeedMatch AnimSpeedMatch;
+
+	FTerAnimSpeedMatch AnimSpeedMatchTarget;
+	FVector AnimStrideDirection = FVector(0.0, 1.0, 0.0);
+
 	UPROPERTY(Transient)
 	TObjectPtr<const UInputAction> MoveInputAction;
 
@@ -222,6 +294,8 @@ private:
 	bool bHoldingMovementReferenceYaw = false;
 	bool bFixedCameraMovementFacing = false;
 	float MovementReferenceYaw = 0.0f;
+	/** 이동 입력에 쓰는 카메라 기준 Yaw입니다. MovementReferenceYaw를 프로필의 MovementReferenceYawRate로 따라갑니다. */
+	float SmoothedMovementReferenceYaw = 0.0f;
 	FVector2D HeldMovementInputDirection = FVector2D::ZeroVector;
 	float AttackWallCorrectionDistance = 0.0f;
 	FVector DashDirection = FVector::ZeroVector;
@@ -230,7 +304,7 @@ private:
 	float DashSpeed = 0.0f;
 	float DashDuration = 0.0f;
 	float DashTimeRemaining = 0.0f;
-	double DashStartTime = 0.0;
+	float DashElapsedTime = 0.0f;
 
 	FGameplayTag MovementTag;
 	FGameplayTag LocomotionTag;

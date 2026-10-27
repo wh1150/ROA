@@ -18,6 +18,7 @@ enum class ETerUIKeyHint : uint8
 	Back,
 	Confirm,
 	Reset,
+	ResetAll,
 	TabPrevious,
 	TabNext
 };
@@ -26,7 +27,10 @@ namespace TerUIKeyIcons
 {
 	/** Foundation Controller_Icon texture for the hint on the given device. */
 	TERGAME_API FSoftObjectPath ResolveIconPath(ETerUIKeyHint Hint, ECommonInputType InputType, const FString& GamepadName);
-	TERGAME_API UTexture2D* LoadIcon(ETerUIKeyHint Hint, ECommonInputType InputType, const FString& GamepadName);
+	/** Every icon path required by keyboard and the supported gamepad families. */
+	TERGAME_API void GetPreloadPaths(TArray<FSoftObjectPath>& OutPaths);
+	/** Finds an icon that the active UI Client bundle has already loaded. Never loads synchronously. */
+	TERGAME_API UTexture2D* FindLoadedIcon(ETerUIKeyHint Hint, ECommonInputType InputType, const FString& GamepadName);
 	TERGAME_API bool IsPlayStationGamepad(const FString& GamepadName);
 	TERGAME_API bool IsNintendoGamepad(const FString& GamepadName);
 	/** Current input type and gamepad name of a local player (Mouse & Keyboard when unknown). */

@@ -109,6 +109,19 @@ bool FTerLockOnEntryTest::RunTest(const FString& Parameters)
         HUD->GetTargetViewModel(), SecondInfo);
     TestTrue(TEXT("Message enables the HUD"), HUD->bTargetInfoEnabled);
     TestTrue(TEXT("Unvisited target plays full entry"), HUD->bLockOnEntryPending);
+    HUD->ScanElapsed = 0.25f;
+    Message.SelectedArmorEntryId = TEXT("Left_Arm");
+    HUD->HandleLockOnTargetChangedMessage(FGameplayTag(), Message);
+    TestEqual(TEXT("Armor selection preserves entry progress"), HUD->ScanElapsed, 0.25f);
+    TestTrue(TEXT("Armor selection does not skip unfinished entry"), HUD->bLockOnEntryPending);
+    TestEqual(TEXT("Armor selection updates view model"), SecondInfo->SelectedArmorEntryId,
+        FName(TEXT("Left_Arm")));
+    HUD->PlayTargetChangeAnimation();
+    const float SettledElapsed = HUD->ScanElapsed;
+    Message.SelectedArmorEntryId = TEXT("Right_Arm");
+    HUD->HandleLockOnTargetChangedMessage(FGameplayTag(), Message);
+    TestEqual(TEXT("Armor selection does not restart completed entry"), HUD->ScanElapsed, SettledElapsed);
+    TestFalse(TEXT("Armor selection keeps completed entry settled"), HUD->bLockOnEntryPending);
     Message.TargetActor = First;
     Message.TargetViewModel = Info;
     Message.bHasCompletedEntry = true;

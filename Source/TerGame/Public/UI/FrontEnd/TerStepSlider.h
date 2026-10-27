@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "CommonUserWidget.h"
 #include "Styling/SlateBrush.h"
+#include "UI/Style/TerUIPalette.h"
 #include "TerStepSlider.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerStepSliderValueChanged, float, Value);
@@ -13,7 +14,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerStepSliderValueChanged, float, V
  * Gamepad/keyboard Left and Right move one step; Up and Down keep normal navigation.
  */
 UCLASS(Blueprintable)
-class TERGAME_API UTerStepSlider : public UCommonUserWidget
+class TERGAME_API UTerStepSlider : public UCommonUserWidget, public ITerUIInvertible
 {
 	GENERATED_BODY()
 
@@ -61,10 +62,10 @@ public:
 	FSlateBrush SegmentBrush;
 
 	UPROPERTY(EditAnywhere, Category="Ter|StepSlider|Style")
-	FLinearColor FilledColor = FLinearColor(0.77f, 0.95f, 0.06f, 1.f);
+	FLinearColor FilledColor = FLinearColor(0.04f, 0.23f, 1.f, 1.f);
 
 	UPROPERTY(EditAnywhere, Category="Ter|StepSlider|Style")
-	FLinearColor PreviewColor = FLinearColor(0.77f, 0.95f, 0.06f, 0.45f);
+	FLinearColor PreviewColor = FLinearColor(0.04f, 0.23f, 1.f, 0.45f);
 
 	UPROPERTY(EditAnywhere, Category="Ter|StepSlider|Style")
 	FLinearColor EmptyColor = FLinearColor(1.f, 1.f, 1.f, 0.12f);
@@ -78,8 +79,15 @@ public:
 	UPROPERTY(EditAnywhere, Category="Ter|StepSlider|Style")
 	FVector2D DesiredSize = FVector2D(360.f, 28.f);
 
+	/** M_UI_Tech_Gauge (segmented gauge). When set it replaces the pip drawing; colors come from MPC_UI_Global. */
+	UPROPERTY(EditAnywhere, Category="Ter|StepSlider|Style")
+	TObjectPtr<UMaterialInterface> GaugeMaterial;
+
+	virtual void SetSkinInversion(float Inversion) override;
+
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
+	virtual void NativeConstruct() override;
 	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	virtual FReply NativeOnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
@@ -96,6 +104,10 @@ private:
 
 	int32 Step = 10;
 	int32 PreviewStep = INDEX_NONE;
+	float SkinInversion = 0.f;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> GaugeInstance;
+	FSlateBrush GaugeBrush;
 	bool bDragging = false;
 	bool bFocused = false;
 };

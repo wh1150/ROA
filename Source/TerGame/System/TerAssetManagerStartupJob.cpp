@@ -3,6 +3,7 @@
 #include "System/TerAssetManagerStartupJob.h"
 
 #include "TerLogChannels.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 TSharedPtr<FStreamableHandle> FTerAssetManagerStartupJob::DoJob() const
 {
@@ -15,7 +16,10 @@ TSharedPtr<FStreamableHandle> FTerAssetManagerStartupJob::DoJob() const
 	if (Handle.IsValid())
 	{
 		Handle->BindUpdateDelegate(FStreamableUpdateDelegate::CreateRaw(this, &FTerAssetManagerStartupJob::UpdateSubstepProgressFromStreamable));
-		Handle->WaitUntilComplete(0.0f, false);
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(TerAssetManagerStartupJob_WaitUntilComplete);
+			Handle->WaitUntilComplete(0.0f, false);
+		}
 		Handle->BindUpdateDelegate(FStreamableUpdateDelegate());
 	}
 

@@ -2,11 +2,14 @@
 
 #include "Components/DynamicEntryBox.h"
 #include "Components/Image.h"
+#include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
 #include "Engine/Texture2D.h"
+#include "Curves/CurveFloat.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UI/Viewmodel/TerArmorInfoViewModel.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
+#include "UI/Foundation/TerHUDAnimationLibrary.h"
 
 // 위젯 생명주기
 
@@ -20,27 +23,25 @@ void UTerArmorInfoWidget::NativeConstruct()
 {
     InitializeArmorLayouts();
     Super::NativeConstruct();
-    // Destruct에서 해제한 구독은 같은 위젯을 다시 표시할 때도 복구한다.
-    if (!bViewModelDelegatesBound)
-    {
-        SetArmorViewModel(ViewModel ? ViewModel.Get() : NewObject<UTerArmorInfoViewModel>(this));
-    }
+    // 같은 위젯의 재사용에서도 BP가 Manual ViewModel을 다시 주입한다.
+    SetArmorViewModel(ViewModel ? ViewModel.Get() : NewObject<UTerArmorInfoViewModel>(this));
 }
 
 void UTerArmorInfoWidget::NativeDestruct()
 {
+    RestoreSignalLossColor();
     ClearShieldBindings();
-    if (ViewModel)
-    {
-        ViewModel->RemoveAllFieldValueChangedDelegates(this);
-    }
-    bViewModelDelegatesBound = false;
+    GaugeVisuals.Reset();
+    DisplayedArmor = -1.0f;
+    GaugeTransitionElapsed = -1.0f;
     Super::NativeDestruct();
 }
 
 void UTerArmorInfoWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
 {
+    DeltaTime = UTerHUDAnimationLibrary::GetHUDDeltaSeconds(this);
     Super::NativeTick(Geometry, DeltaTime);
+    UpdateGaugeTransition(DeltaTime);
     if (ViewModel)
     {
         ViewModel->AdvanceDissolve(DeltaTime, ShieldDissolveDuration);
@@ -58,9 +59,10 @@ void UTerArmorInfoWidget::BindArmorLayouts(UUserWidget* Vertical, UUserWidget* H
     UTextBlock* HorizontalName = Cast<UTextBlock>(Horizontal->GetWidgetFromName(TEXT("ArmorName")));
     UDynamicEntryBox* HorizontalEntries = Cast<UDynamicEntryBox>(
         Horizontal->GetWidgetFromName(TEXT("ShieldEntries")));
-    if (!Name || !Entries || !HorizontalName || !HorizontalEntries) return;
+    if (!Name || !HorizontalName) return;
     VerticalInfoPanel = Vertical;
     VerticalArmorName = Name;
+    ArmorInfo = Cast<UTextBlock>(Vertical->GetWidgetFromName(TEXT("ArmorInfo")));
     VerticalShieldEntries = Entries;
     HorizontalLayout = Horizontal;
     HorizontalArmorName = HorizontalName;
@@ -69,6 +71,42 @@ void UTerArmorInfoWidget::BindArmorLayouts(UUserWidget* Vertical, UUserWidget* H
     ArmorName = Name;
     ShieldEntries = Entries;
     Horizontal->SetVisibility(ESlateVisibility::Collapsed);
+    UpdateGaugeVisibility();
+}
+
+void UTerArmorInfoWidget::BindArmorProgressBars(UWidget* VerticalContainer, UProgressBar* VerticalBar,
+    UWidget* HorizontalContainer, UProgressBar* HorizontalBar)
+{
+    VerticalGaugeContainer = VerticalContainer;
+    HorizontalGaugeContainer = HorizontalContainer;
+    VerticalProgressBar = VerticalBar;
+    HorizontalProgressBar = HorizontalBar;
+    UpdateGaugeVisibility();
+    RefreshGaugeFill();
+}
+
+void UTerArmorInfoWidget::SetGaugeDisplay(ETerArmorGaugeDisplay Display)
+{
+    if (GaugeDisplay == Display) return;
+    GaugeDisplay = Display;
+    // 모드 전환에서만 이전 엔트리를 비운다. 보간 중이면 현재 표시량을 그대로 이어간다.
+    if (VerticalShieldEntries) VerticalShieldEntries->Reset();
+    if (HorizontalShieldEntries) HorizontalShieldEntries->Reset();
+    UpdateGaugeVisibility();
+    RebuildGaugeWidgets();
+}
+
+void UTerArmorInfoWidget::UpdateGaugeVisibility()
+{
+    const bool bIcons = GaugeDisplay == ETerArmorGaugeDisplay::Icons;
+    const ESlateVisibility IconVisibility = bIcons
+        ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed;
+    const ESlateVisibility BarVisibility = bIcons
+        ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible;
+    if (VerticalShieldEntries) VerticalShieldEntries->SetVisibility(IconVisibility);
+    if (HorizontalShieldEntries) HorizontalShieldEntries->SetVisibility(IconVisibility);
+    if (VerticalGaugeContainer) VerticalGaugeContainer->SetVisibility(BarVisibility);
+    if (HorizontalGaugeContainer) HorizontalGaugeContainer->SetVisibility(BarVisibility);
 }
 
 bool UTerArmorInfoWidget::SetCompactLayout(bool bCompact)
@@ -78,7 +116,8 @@ bool UTerArmorInfoWidget::SetCompactLayout(bool bCompact)
     UTextBlock* NextName = bCompact ? HorizontalArmorName.Get() : VerticalArmorName.Get();
     UDynamicEntryBox* NextEntries = bCompact
         ? HorizontalShieldEntries.Get() : VerticalShieldEntries.Get();
-    if (!InfoPanel || !NextPanel || !NextName || !NextEntries) return false;
+    if (!InfoPanel || !NextPanel || !NextName) return false;
+    RestoreSignalLossColor();
     const FWidgetTransform Transform = InfoPanel->GetRenderTransform();
     const ESlateVisibility PanelVisibility = InfoPanel->GetVisibility();
     const float Opacity = InfoPanel->GetRenderOpacity();
@@ -99,7 +138,7 @@ bool UTerArmorInfoWidget::SetCompactLayout(bool bCompact)
         Line.Widget = ArmorName;
         Line.GlyphLayout.Reset();
     }
-    if (ViewModel) HandleModelChanged(ViewModel, {});
+    RebuildGaugeWidgets();
     LastTextShuffleStep = INDEX_NONE;
     UpdateTextReveal(0.0f);
     ForceLayoutPrepass();
@@ -116,6 +155,97 @@ void UTerArmorInfoWidget::HandleInfoChanged()
     Super::HandleInfoChanged();
 }
 
+// 파괴된 아머의 안내는 일반 배치 시계와 분리하고 현재 패널 위치에서 끝까지 표시한다.
+
+float UTerArmorInfoWidget::GetTextRevealDuration(bool bScanInfo) const
+{
+    return !bScanInfo && SignalLossElapsed >= 0.0f
+        ? FMath::Max(0.0f, SignalLossRevealDuration) : Super::GetTextRevealDuration(bScanInfo);
+}
+
+bool UTerArmorInfoWidget::UpdateSignalLoss(float DeltaTime)
+{
+    if (!ViewModel || !ViewModel->bDepleted)
+    {
+        if (SignalLossElapsed >= 0.0f || bSignalLossCollapsed)
+        {
+            RestoreSignalLossColor();
+            SignalLossElapsed = -1.0f;
+            bSignalLossCollapsed = false;
+            SetRenderOpacity(1.0f);
+            SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+            if (HUDRoot) HUDRoot->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+            SetInfoText(ArmorName, ViewModel ? ViewModel->DisplayName : FText::GetEmpty(), 0);
+            ResetTextReveal();
+        }
+        return false;
+    }
+    // 처음부터 파괴된 대상이나 한 번도 배치되지 않은 패널은 화면 원점에 안내를 만들지 않는다.
+    if (bSignalLossCollapsed || !bHasInfoPosition || !InfoPanel || !ArmorName)
+    {
+        CollapseSignalLoss();
+        return true;
+    }
+    if (SignalLossElapsed < 0.0f)
+    {
+        SignalLossElapsed = 0.0f;
+        ResetTextReveal();
+        SetInfoText(ArmorName, SignalLossText, 0);
+    }
+    else
+    {
+        SignalLossElapsed += FMath::Max(0.0f, DeltaTime);
+    }
+    if (SignalLossColorTarget.Get() != ArmorName)
+    {
+        RestoreSignalLossColor();
+        SignalLossColorTarget = ArmorName;
+        SignalLossOriginalColor = ArmorName->GetColorAndOpacity();
+    }
+    ArmorName->SetColorAndOpacity(FSlateColor(SignalLossColor));
+    bTargetInfoEnabled = true;
+    bToggleAnimating = false;
+    MarkerPhase = ETerTargetMarkerPhase::Settled;
+    LeaderAlpha = 0.0f;
+    InfoLineProgress = 0.0f;
+    InfoRevealPhase = EInfoRevealPhase::Complete;
+    InfoPanel->SetVisibility(ESlateVisibility::HitTestInvisible);
+    InfoPanel->SetRenderOpacity(1.0f);
+    SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    TextRevealElapsed = SignalLossElapsed;
+    bTextRevealStarted = true;
+    UpdateTextReveal(0.0f);
+    const float RevealEnd = FMath::Max(GetTextRevealDuration() + FMath::Max(0.0f,
+        TextCompleteBlinkDuration), FMath::Max(0.0f, TextAppearBlinkDuration)
+        + (TextAppearBlinkDuration > 0.0f ? FMath::Max(0.0f, TextAppearGlyphDelay) : 0.0f));
+    const float FadeElapsed = SignalLossElapsed - RevealEnd - FMath::Max(0.0f, SignalLossHoldDuration);
+    const float Progress = FadeElapsed < 0.0f ? 0.0f : SignalLossFadeDuration > 0.0f
+        ? FMath::Clamp(FadeElapsed / SignalLossFadeDuration, 0.0f, 1.0f) : 1.0f;
+    const float Opacity = 1.0f - Progress;
+    if (GetRenderOpacity() != Opacity) SetRenderOpacity(Opacity);
+    if (Progress >= 1.0f) CollapseSignalLoss();
+    return true;
+}
+
+void UTerArmorInfoWidget::CollapseSignalLoss()
+{
+    bSignalLossCollapsed = true;
+    bTargetInfoEnabled = false;
+    bToggleAnimating = false;
+    if (InfoPanel) InfoPanel->SetVisibility(ESlateVisibility::Collapsed);
+    SetVisibility(ESlateVisibility::Collapsed);
+    if (HUDRoot) HUDRoot->SetVisibility(ESlateVisibility::Collapsed);
+}
+
+void UTerArmorInfoWidget::RestoreSignalLossColor()
+{
+    if (UTextBlock* Text = SignalLossColorTarget.Get())
+    {
+        Text->SetColorAndOpacity(SignalLossOriginalColor);
+    }
+    SignalLossColorTarget.Reset();
+}
+
 // ViewModel의 FieldNotify 구독과 표시 갱신
 
 void UTerArmorInfoWidget::SetArmorViewModel(UTerArmorInfoViewModel* NewViewModel)
@@ -126,41 +256,24 @@ void UTerArmorInfoWidget::SetArmorViewModel(UTerArmorInfoViewModel* NewViewModel
     }
     if (ViewModel != NewViewModel)
     {
-        if (ViewModel && bViewModelDelegatesBound)
-        {
-            ViewModel->RemoveAllFieldValueChangedDelegates(this);
-        }
+        RestoreSignalLossColor();
         ViewModel = NewViewModel;
-        bViewModelDelegatesBound = false;
+        DisplayedArmor = ViewModel->CurrentArmor;
+        GaugeTransitionElapsed = -1.0f;
+        ViewModel->SetArmorPerCell(ArmorPerCell);
+        SignalLossElapsed = -1.0f;
+        bSignalLossCollapsed = NewViewModel->bDepleted;
+        if (!bSignalLossCollapsed)
+        {
+            SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+            if (HUDRoot) HUDRoot->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+        }
     }
-    if (!bViewModelDelegatesBound)
-    {
-        const auto Changed = INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateUObject(
-            this, &ThisClass::HandleModelChanged);
-        ViewModel->AddFieldValueChangedDelegate(
-            UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::DisplayName, Changed);
-        ViewModel->AddFieldValueChangedDelegate(
-            UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::Shields, Changed);
-        bViewModelDelegatesBound = true;
-    }
-    HandleModelChanged(ViewModel, {});
+    OnArmorViewModelChanged(ViewModel);
 }
 
 void UTerArmorInfoWidget::HandleModelChanged(UObject* Object, UE::FieldNotification::FFieldId Field)
 {
-    if (ViewModel && Object == ViewModel)
-    {
-        if (ArmorName)
-        {
-            SetInfoText(ArmorName, ViewModel->DisplayName, 0);
-        }
-        if (!Field.IsValid()
-            || Field == UTerArmorInfoViewModel::FFieldNotificationClassDescriptor::Shields)
-        {
-            RebuildShieldImages();
-        }
-        return;
-    }
     for (FTerArmorShieldVisual& Visual : ShieldVisuals)
     {
         if (Visual.Model == Object)
@@ -171,6 +284,104 @@ void UTerArmorInfoWidget::HandleModelChanged(UObject* Object, UE::FieldNotificat
     }
 }
 
+void UTerArmorInfoWidget::SetArmorDisplayName(FText Text)
+{
+    SetInfoText(ArmorName, ViewModel && ViewModel->bDepleted && SignalLossElapsed >= 0.0f
+        ? SignalLossText : Text, 0);
+}
+
+void UTerArmorInfoWidget::SetArmorValueText(FText Text)
+{
+    SetInfoText(ArmorInfo, Text, 1);
+}
+
+void UTerArmorInfoWidget::SetArmorGaugeMaximum(float Value)
+{
+    ApplyArmorGaugeMaximum(Value);
+    RefreshGaugeFill();
+}
+
+void UTerArmorInfoWidget::SetArmorGaugeCellCount(int32 Count)
+{
+    RebuildGaugeWidgets();
+}
+
+void UTerArmorInfoWidget::SetArmorGaugeUnit(float Value)
+{
+    RefreshGaugeFill();
+}
+
+void UTerArmorInfoWidget::RebuildGaugeWidgets()
+{
+    ClearShieldBindings();
+    GaugeVisuals.Reset();
+    if (ShieldEntries) ShieldEntries->Reset();
+    if (!ViewModel) return;
+    if (GaugeTransitionElapsed < 0.0f) DisplayedArmor = ViewModel->CurrentArmor;
+    if (GaugeDisplay == ETerArmorGaugeDisplay::ProgressBar)
+    {
+        RefreshGaugeFill();
+        return;
+    }
+    if (!ShieldEntries) return;
+    GaugeVisuals.Reserve(ViewModel->GaugeCellCount);
+    for (int32 Index = 0; Index < ViewModel->GaugeCellCount; ++Index)
+    {
+        FTerArmorGaugeVisual& Visual = GaugeVisuals.AddDefaulted_GetRef();
+        Visual.Widget = ShieldEntries->CreateEntry();
+    }
+    RefreshGaugeFill();
+}
+
+int32 UTerArmorInfoWidget::RefreshGaugeFill()
+{
+    if (!ViewModel) return 0;
+    if (GaugeDisplay == ETerArmorGaugeDisplay::ProgressBar)
+    {
+        UProgressBar* Bar = bHorizontalLayoutActive ? HorizontalProgressBar : VerticalProgressBar;
+        const float Ratio = ViewModel->MaxArmor > 0.0f
+            ? FMath::Clamp(DisplayedArmor / ViewModel->MaxArmor, 0.0f, 1.0f) : 0.0f;
+        if (!Bar || Bar->GetPercent() == Ratio) return 0;
+        Bar->SetPercent(Ratio);
+        return 1;
+    }
+    int32 Updates = 0;
+    for (int32 Index = 0; Index < GaugeVisuals.Num(); ++Index)
+    {
+        FTerArmorGaugeVisual& Visual = GaugeVisuals[Index];
+        const float Ratio = FMath::Clamp(
+            (DisplayedArmor - Index * ViewModel->ArmorPerCell) / ViewModel->ArmorPerCell, 0.0f, 1.0f);
+        if (!Visual.Widget || Visual.FillRatio == Ratio) continue;
+        Visual.FillRatio = Ratio;
+        ApplyArmorGaugeCell(Visual.Widget, Ratio);
+        ++Updates;
+    }
+    return Updates;
+}
+
+void UTerArmorInfoWidget::SetArmorGaugeValue(float Value)
+{
+    if (DisplayedArmor < 0.0f) DisplayedArmor = Value;
+    GaugeStartArmor = DisplayedArmor;
+    GaugeTargetArmor = Value;
+    GaugeTransitionElapsed = GaugeStartArmor != GaugeTargetArmor ? 0.0f : -1.0f;
+    if (GaugeFillDuration <= 0.0f) UpdateGaugeTransition(0.0f);
+}
+
+void UTerArmorInfoWidget::UpdateGaugeTransition(float DeltaTime)
+{
+    if (GaugeTransitionElapsed < 0.0f || !ViewModel) return;
+    GaugeTransitionElapsed += FMath::Max(0.0f, DeltaTime);
+    const float Time = GaugeFillDuration > 0.0f
+        ? FMath::Min(GaugeTransitionElapsed / GaugeFillDuration, 1.0f) : 1.0f;
+    const float Alpha = GaugeFillCurve && Time < 1.0f
+        ? FMath::Clamp(GaugeFillCurve->GetFloatValue(Time), 0.0f, 1.0f) : Time;
+    // 전체 아머 표시량을 보간하므로 여러 칸이 줄어도 오른쪽부터 연속해서 잘린다.
+    DisplayedArmor = FMath::Lerp(GaugeStartArmor, GaugeTargetArmor, Alpha);
+    if (Time >= 1.0f) GaugeTransitionElapsed = -1.0f;
+    RefreshGaugeFill();
+}
+
 void UTerArmorInfoWidget::ClearShieldBindings()
 {
     for (FTerArmorShieldVisual& Visual : ShieldVisuals)
@@ -178,46 +389,6 @@ void UTerArmorInfoWidget::ClearShieldBindings()
         if (Visual.Model) Visual.Model->RemoveAllFieldValueChangedDelegates(this);
     }
     ShieldVisuals.Reset();
-}
-
-void UTerArmorInfoWidget::RebuildShieldImages()
-{
-    ClearShieldBindings();
-    if (!ShieldEntries || !ViewModel) return;
-    TArray<UTerArmorShieldViewModel*> Models;
-    Models.Reserve(ViewModel->Shields.Num());
-    for (UTerArmorShieldViewModel* Model : ViewModel->Shields)
-    {
-        if (!IsValid(Model)) continue;
-        const FLinearColor& Color = Model->ArmorType == ETerArmorShieldType::SkillShield
-            ? SkillShieldColor : Model->ArmorType == ETerArmorShieldType::HardShield
-            ? HardShieldColor : WeakShieldColor;
-        Model->SetShieldColor(Color);
-        Models.Add(Model);
-    }
-    // 종류·개수는 ViewModel, 아이콘 외형·크기·간격은 BP가 결정한다.
-    RebuildShieldWidgets(ShieldEntries, Models);
-}
-
-void UTerArmorInfoWidget::RebuildShieldWidgets(UDynamicEntryBox* Entries,
-    const TArray<UTerArmorShieldViewModel*>& Shields)
-{
-    if (!Entries) return;
-    Entries->Reset();
-    for (UTerArmorShieldViewModel* Shield : Shields)
-    {
-        if (!IsValid(Shield)) continue;
-        UUserWidget* Entry = Entries->CreateEntry();
-        if (!Entry) continue;
-        UImage* Image = Cast<UImage>(Entry->GetWidgetFromName(TEXT("ShieldImage")));
-        if (!ensureMsgf(Image, TEXT("Shield entry '%s' requires an Image named ShieldImage."),
-            *GetNameSafe(Entry->GetClass())))
-        {
-            Entries->RemoveEntry(Entry);
-            continue;
-        }
-        BindShieldImage(Shield, Image);
-    }
 }
 
 void UTerArmorInfoWidget::BindShieldImage(UTerArmorShieldViewModel* Model, UImage* Image)

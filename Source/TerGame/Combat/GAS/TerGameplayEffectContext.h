@@ -1,6 +1,9 @@
 #pragma once
 
 #include "GameplayEffectTypes.h"
+#include "Combat/Data/TerCombatReactionTypes.h"
+#include "GameplayTagContainer.h"
+#include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerGameplayEffectContext.generated.h"
 
 /** Optional replicated metadata that identifies an effect as one confirmed combat hit. */
@@ -14,13 +17,36 @@ struct TERGAME_API FTerCombatHitData
 	void SetHitId(const FName InHitId) { HitId = InHitId; }
 	FName GetHitId() const { return HitId; }
 
+	void SetAttackSource(FGameplayTag InAttackSource) { AttackSource = InAttackSource; }
+	FGameplayTag GetAttackSource() const { return AttackSource; }
+
 	void SetAttackDirection(const FVector& InAttackDirection);
 	FVector GetAttackDirection() const { return AttackDirection; }
+
+	void SetHitStop(const bool bInHitStop) { bHitStop = bInHitStop; }
+	/** The attacker's choice; the target still needs an unblocked damaging hit to stop. */
+	bool ShouldHitStop() const { return bHitStop; }
 
 	void SetCanBeGuarded(const bool bInCanBeGuarded) { bCanBeGuarded = bInCanBeGuarded; }
 	bool CanBeGuarded() const { return bCanBeGuarded; }
 
+	void SetReactionStage(FGameplayTag InStage) { ReactionStage = TerCombatReactionStages::NormalizeAttackStage(InStage); }
+	FGameplayTag GetReactionStage() const { return TerCombatReactionStages::NormalizeAttackStage(ReactionStage); }
+	
+	UPROPERTY()
+	ETerAttackType AttackType = ETerAttackType::Weak;
+
+	/** Optional attack identity (e.g. Ter.Attack.Crunch.Punch). Empty for attacks without one. */
+	UPROPERTY()
+	FGameplayTag AttackTag;
+
 private:
+	UPROPERTY()
+	FGameplayTag AttackSource;
+
+	UPROPERTY()
+	FGameplayTag ReactionStage;
+
 	UPROPERTY()
 	FName HitId = NAME_None;
 
@@ -29,6 +55,9 @@ private:
 
 	UPROPERTY()
 	bool bCanBeGuarded = false;
+
+	UPROPERTY()
+	bool bHitStop = false;
 };
 
 template<>

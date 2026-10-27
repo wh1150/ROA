@@ -84,6 +84,7 @@ void UBossMissileBurstAbility::OnMissileVolley_Implementation(FName LaunchSocket
 			Missile->ExplosionRadius = ExplosionRadius;
 			Missile->ExplosionDamage = Pattern ? Pattern->Damage : 0.0f;
 			Missile->ExplosionPoiseDamage = Pattern ? Pattern->PoiseDamage : 0.0f;
+			if (Pattern) { Missile->ExplosionReactionStage = Pattern->ReactionStage; }
 			if (!Missile->Launch(GroundHit.ImpactPoint, GroundHit.ImpactNormal)) { Missile->Destroy(); }
 		}
 	}

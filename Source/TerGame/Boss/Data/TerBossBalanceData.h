@@ -23,12 +23,18 @@ struct TERGAME_API FBossBalanceTableRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", ClampMax="180")) float RepositionAngle = 100.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) int32 RecentHistorySize = 3;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float RecentPatternPenalty = 0.5f;
-	// D16: Legacy serialized columns retained for sheet compatibility; runtime armor no longer reads them.
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) int32 WeakArmor = 0;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) int32 StrongArmor = 0;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) int32 SpecialArmor = 0;
-	// D16: Legacy 0-100 percent column; runtime armor no longer reads it.
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", ClampMax="100")) float ArmorDamageReduction = 0.0f;
+};
+
+// 한 행은 한 보스의 기존 ArmorEntries 항목 하나를 갱신한다.
+USTRUCT(BlueprintType)
+struct TERGAME_API FBossArmorBalanceTableRow : public FTableRowBase
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName BossID;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName EntryId;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float MaxArmor = 0.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", ClampMax="1")) float MaxDamageReduction = 0.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float DestroyedDamageMultiplier = 1.0f;
 };
 
 USTRUCT(BlueprintType)
@@ -52,6 +58,8 @@ struct TERGAME_API FBossPatternBalanceTableRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float Damage = 0.0f;
 	// 동일 패턴의 각 타격에 적용하는 강인도 피해다.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float PoiseDamage = 0.0f;
+	// Missing column preserves DA authoring; empty cell means the default Light stage.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(SheetOptional, Categories="Ter.Combat.Reaction")) FGameplayTag ReactionStage;
 	// 열이 없으면 연결된 GA의 수동 설정을 보존한다.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="-1", SheetOptional)) float TrackingTurnSpeed = -1.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", ClampMax="180", SheetOptional)) float TrackingMaxAngle = 60.0f;
@@ -59,6 +67,8 @@ struct TERGAME_API FBossPatternBalanceTableRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", SheetOptional)) float ChasingSpeed = 0.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", SheetOptional)) float ChasingStopDistance = 250.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", SheetOptional)) float ChasingMaxDistance = 300.0f;
+	// 접근 중 Root Motion 최대 배율(GA의 WindupApproachMaxRootScale). 1은 줄이기만 한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="1", ClampMax="4", SheetOptional)) float ChasingMaxRootScale = 1.0f;
 	// 타격 사이 추적 구간마다 접근을 다시 연다(GA의 bWindupApproachEveryWindow).
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(SheetOptional)) bool WindupApproachEveryWindow = false;
 	// 패턴 전체 강인도 피해 배율. 열을 생략하면 GA의 기존 설정을 보존한다.

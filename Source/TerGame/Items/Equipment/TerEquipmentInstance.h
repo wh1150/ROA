@@ -3,15 +3,20 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Abilities/GameplayAbilityTypes.h"
+#include "GameplayAbilitySpecHandle.h"
+#include "GameplayEffectTypes.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "UObject/Object.h"
 #include "TerEquipmentInstance.generated.h"
 
-class UTerEquipmentDefinition;
 class UTerEquipmentManagerComponent;
 class UTerItemDefinition;
 class UTerItemInstance;
 class ATerPresentationActor;
+class UAbilitySystemComponent;
+struct FTerResolvedEquipmentItem;
+struct FTerEquipmentEffectSource;
 
 /** Runtime state for equipment committed to an equipment manager slot. */
 UCLASS(BlueprintType, NotBlueprintable)
@@ -20,19 +25,8 @@ class TERGAME_API UTerEquipmentInstance : public UObject
 	GENERATED_BODY()
 
 public:
-	static UTerEquipmentInstance* Create(
-		UTerEquipmentManagerComponent* Outer,
-		const UTerEquipmentDefinition* EquipmentDefinition,
-		ETerEquipmentSlot EquipmentSlot,
-		const UTerItemDefinition* SourceItemDefinition,
-		TSubclassOf<ATerPresentationActor> ResolvedPresentationActorClass,
-		UTerItemInstance* SourceItemInstance = nullptr);
-
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
-	const UTerEquipmentDefinition* GetEquipmentDefinition() const { return EquipmentDefinition; }
-
-	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
-	ETerEquipmentSlot GetEquipmentSlot() const { return EquipmentSlotType; }
+	FTerEquipmentSlot GetEquipmentSlot() const { return EquipmentSlotType; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
 	UTerItemInstance* GetSourceItemInstance() const { return SourceItemInstance; }
@@ -42,22 +36,50 @@ public:
 
 	TSubclassOf<ATerPresentationActor> GetResolvedPresentationActorClass() const { return ResolvedPresentationActorClass; }
 
+	UFUNCTION(BlueprintPure, Category="Ter|Equipment")
+	float GetAppliedPowerCost() const { return AppliedPowerCost; }
+
 private:
-	UPROPERTY()
-	TObjectPtr<const UTerEquipmentDefinition> EquipmentDefinition;
+	friend class UTerEquipmentManagerComponent;
+	const FTerEquipmentEffectSource* GetEffectSource() const;
+	static UTerEquipmentInstance* Create(
+		UTerEquipmentManagerComponent* Outer,
+		FTerEquipmentSlot EquipmentSlot,
+		const UTerItemDefinition* SourceItemDefinition,
+		const FTerResolvedEquipmentItem& Resolved,
+		UTerItemInstance* SourceItemInstance);
+
+	bool ApplyEffects(UAbilitySystemComponent* AbilitySystem, const TArray<FGameplayEffectSpecHandle>& Specs,
+		const FTerEquipmentEffectSource& Source);
+	void GrantPassiveAbilities();
+	void StartEventSubscriptions();
+	void RemoveEquipmentEffects();
+	UPROPERTY(Transient) TObjectPtr<class UTerEquipmentEffectRuntime> EffectRuntime;
+
+	/** Snapshot at commit; table edits do not silently alter the committed budget. */
+	UPROPERTY(Transient)
+	float AppliedPowerCost = 0.0f;
+
+	/** The tag actually contributed to the ASC; removal must not consult the current slot layout. */
+	UPROPERTY(Transient)
+	FGameplayTag AppliedEquippedTag;
 
 	UPROPERTY()
-	ETerEquipmentSlot EquipmentSlotType = ETerEquipmentSlot::None;
+	FTerEquipmentSlot EquipmentSlotType = FTerEquipmentSlot();
 
-	/** Null only for the temporary debug direct-definition equipment path. */
+	/** Always valid for committed equipment; owned by the player inventory. */
 	UPROPERTY()
 	TObjectPtr<UTerItemInstance> SourceItemInstance;
 
-	/** Hard reference used after the request handle is released; AssetManager keeps the bundle loaded until explicit unload. */
+	/** Hard reference used after the request handle is released. */
 	UPROPERTY()
 	TObjectPtr<const UTerItemDefinition> SourceItemDefinition;
 
 	/** Hard reference used to rebuild presentation independently of the completed request handle. */
 	UPROPERTY()
 	TSubclassOf<ATerPresentationActor> ResolvedPresentationActorClass;
+
+	/** Keeps every resolved Equipped bundle asset resident for this equipment instance's lifetime. */
+	UPROPERTY()
+	TArray<TObjectPtr<UObject>> EquippedAssets;
 };

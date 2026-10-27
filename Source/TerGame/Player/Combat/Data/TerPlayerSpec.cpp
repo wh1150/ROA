@@ -1,7 +1,7 @@
 #include "TerPlayerSpec.h"
 
-#include "TerAttackMotionData.h"
 #include "TerAttackMotionPreset.h"
+#include "TerAttackMotionData.h"
 
 UTerAttackMotionData* FTerPlayerSpec::GetAttackData(const FGameplayTag AttackTag) const
 {
@@ -17,11 +17,11 @@ UTerAttackMotionData* FTerPlayerSpec::GetAttackData(const FGameplayTag AttackTag
 }
 
 void FTerPlayerSpec::SetAttackPresetForSlot(
-	const ETerEquipmentSlot EquipmentSlot,
+	const FTerEquipmentSlot EquipmentSlot,
 	const UTerAttackMotionPreset* Preset,
 	UObject* Outer)
 {
-	if (EquipmentSlot == ETerEquipmentSlot::None)
+	if (!EquipmentSlot.IsValid())
 	{
 		return;
 	}
@@ -36,9 +36,9 @@ void FTerPlayerSpec::SetAttackPresetForSlot(
 	RebuildCurrentAttackPreset(Outer);
 }
 
-void FTerPlayerSpec::ClearAttackPresetForSlot(const ETerEquipmentSlot EquipmentSlot, UObject* Outer)
+void FTerPlayerSpec::ClearAttackPresetForSlot(const FTerEquipmentSlot EquipmentSlot, UObject* Outer)
 {
-	if (EquipmentSlot == ETerEquipmentSlot::None)
+	if (!EquipmentSlot.IsValid())
 	{
 		return;
 	}
@@ -55,8 +55,8 @@ void FTerPlayerSpec::ResetCurrentAttackPreset(UObject* Outer)
 void FTerPlayerSpec::RebuildCurrentAttackPreset(UObject* Outer)
 {
 	CurrentAttackPreset = DefaultAttackPreset ? DefaultAttackPreset->CreateRuntimeCopy(Outer) : nullptr;
-	const ETerEquipmentSlot Slots[] = { ETerEquipmentSlot::Katana, ETerEquipmentSlot::GreatSword };
-	for (const ETerEquipmentSlot EquipmentSlot : Slots)
+	const FTerEquipmentSlot Slots[] = { TerEquipmentSlots::Katana, TerEquipmentSlots::GreatSword };
+	for (const FTerEquipmentSlot EquipmentSlot : Slots)
 	{
 		const TObjectPtr<const UTerAttackMotionPreset>* SourcePreset = AttackPresetsBySlot.Find(EquipmentSlot);
 		if (!SourcePreset || !*SourcePreset)
@@ -68,12 +68,6 @@ void FTerPlayerSpec::RebuildCurrentAttackPreset(UObject* Outer)
 			CurrentAttackPreset = (*SourcePreset)->CreateRuntimeCopy(Outer);
 			continue;
 		}
-		for (const TPair<FGameplayTag, TObjectPtr<UTerAttackMotionData>>& Entry : (*SourcePreset)->AttackMotionsByTag)
-		{
-			if (Entry.Value)
-			{
-				CurrentAttackPreset->AttackMotionsByTag.Add(Entry.Key, Entry.Value->CreateRuntimeCopy(CurrentAttackPreset));
-			}
-		}
+		CurrentAttackPreset->ApplyOverrides(**SourcePreset);
 	}
 }

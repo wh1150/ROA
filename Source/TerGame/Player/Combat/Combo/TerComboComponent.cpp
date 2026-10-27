@@ -3,11 +3,16 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Items/TerItemTags.h"
+#include "Character/TerCharacter.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/Data/TerCharacterMovementProfile.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
+#include "TimerManager.h"
 
 #if !UE_BUILD_SHIPPING
 #include "Player/Component/TerPlayerDebugComponent.h"
@@ -33,30 +38,38 @@ UTerComboComponent* UTerComboComponent::FindActiveCombo(const AActor* Actor)
 
 FGameplayTag UTerComboComponent::ResolveAttack(const ETerAttackInput Input) const
 {
-	const bool bWeak = Input == ETerAttackInput::Weak;
-	if (AttackHistory.IsEmpty())
+	if (Input == ETerAttackInput::Weak)
 	{
-		return bWeak ? TerItemTags::Equipment_Katana_Attack1 : TerItemTags::Equipment_GreatSword_Attack1;
-	}
-	if (AttackHistory.Num() == 1)
-	{
-		return bWeak ? TerItemTags::Equipment_Katana_Attack2 : TerItemTags::Equipment_GreatSword_Attack2;
-	}
-	const bool bFirstWeak = AttackHistory[0] == ETerAttackInput::Weak;
-	const bool bSecondWeak = AttackHistory[1] == ETerAttackInput::Weak;
-	if (bFirstWeak)
-	{
-		if (bSecondWeak)
+		const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+		const UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
+		if (Movement && Movement->IsFalling())
 		{
-			return bWeak ? TerItemTags::Equipment_Katana_WWW : TerItemTags::Equipment_GreatSword_WWS;
+			return TerItemTags::Equipment_Katana_JumpAttack;
 		}
-		return bWeak ? TerItemTags::Equipment_Katana_WSW : TerItemTags::Equipment_GreatSword_WSS;
+		const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
+		if (Movement && Movement->IsMovingOnGround() && AbilitySystem &&
+			AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Locomotion_Sprint) &&
+			Movement->Velocity.SizeSquared2D() >= FMath::Square(
+				FMath::Max(0.0f, Movement->GetLocomotionData()->SprintAttackMinSpeed)))
+		{
+			return TerItemTags::Equipment_Katana_SprintAttack;
+		}
+		switch (AttackHistory.Num() % 4)
+		{
+		case 1: return TerItemTags::Equipment_Katana_Attack2;
+		case 2: return TerItemTags::Equipment_Katana_Attack3;
+		case 3: return TerItemTags::Equipment_Katana_Attack4;
+		default: return TerItemTags::Equipment_Katana_Attack1;
+		}
 	}
-	if (bSecondWeak)
+	switch (AttackHistory.Num())
 	{
-		return bWeak ? TerItemTags::Equipment_Katana_SWW : TerItemTags::Equipment_GreatSword_SWS;
+	case 1: return TerItemTags::Equipment_GreatSword_Burst1;
+	case 2: return TerItemTags::Equipment_GreatSword_Burst2;
+	case 3: return TerItemTags::Equipment_GreatSword_Burst3;
+	case 4: return TerItemTags::Equipment_GreatSword_Burst4;
+	default: return TerItemTags::Equipment_GreatSword_Attack1;
 	}
-	return bWeak ? TerItemTags::Equipment_Katana_SSW : TerItemTags::Equipment_GreatSword_SSS;
 }
 
 bool UTerComboComponent::IsInputBufferOpen() const
@@ -90,6 +103,14 @@ ETerComboState UTerComboComponent::GetComboState() const
 
 void UTerComboComponent::BeginAttack(const ETerAttackInput AttackInput)
 {
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(ComboGraceTimer);
+	}
+	if (AttackInput == ETerAttackInput::Weak && AttackHistory.Num() == 4)
+	{
+		AttackHistory.Reset();
+	}
 	ActiveDashWindows.Reset();
 	bDashAllowedUntilAttackEnd = false;
 	CurrentAttackInput = AttackInput;
@@ -105,18 +126,26 @@ FGameplayAbilitySpecHandle UTerComboComponent::FinishAttack(bool bWasCancelled)
 	}
 	if (bWasCancelled || !ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_Transition) || !PendingAbility.IsValid())
 	{
+		if (!bWasCancelled && IsComboGraceActive())
+		{
+			ActiveDashWindows.Reset();
+			bDashAllowedUntilAttackEnd = false;
+			SetActionState(FGameplayTag(), FGameplayTagContainer());
+			return FGameplayAbilitySpecHandle();
+		}
 		ResetCombo();
 		return FGameplayAbilitySpecHandle();
 	}
 
 	const FGameplayAbilitySpecHandle NextAbility = PendingAbility;
 	PendingAbility = FGameplayAbilitySpecHandle();
-	// CanMove already reset the combo, so an attack from it starts a new one.
-	if (!ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_CanMove))
+	// CanMove already recorded the attack or expired its history.
+	if (CurrentAttackInput == ETerAttackInput::Weak &&
+		!ActionWindows.HasTagExact(TerPlayerTags::Phase_Attack_CanMove))
 	{
 		AttackHistory.Add(CurrentAttackInput);
 	}
-	if (AttackHistory.Num() == 3)
+	if (CurrentAttackInput == ETerAttackInput::Strong)
 	{
 		ResetCombo();
 	}
@@ -177,7 +206,15 @@ void UTerComboComponent::EnterCanMove()
 		OpenTransition();
 		return;
 	}
-	AttackHistory.Reset();
+	if (UWorld* World = GetWorld(); World && ComboGraceTime > 0.0f && CurrentAttackInput == ETerAttackInput::Weak)
+	{
+		AttackHistory.Add(CurrentAttackInput);
+		World->GetTimerManager().SetTimer(ComboGraceTimer, this, &ThisClass::OnComboGraceExpired, ComboGraceTime, false);
+	}
+	else
+	{
+		AttackHistory.Reset();
+	}
 	FGameplayTagContainer Windows = ActionWindows;
 	Windows.AddTag(TerPlayerTags::Phase_Attack_PreInput);
 	Windows.AddTag(TerPlayerTags::Phase_Attack_Transition);
@@ -204,6 +241,10 @@ bool UTerComboComponent::RequestMovement()
 		}
 #endif
 		OnMovementRequested.Broadcast();
+	}
+	if (!IsAttacking() && IsComboGraceActive())
+	{
+		ResetCombo();
 	}
 	return !IsAttacking();
 }
@@ -269,6 +310,10 @@ bool UTerComboComponent::RequestDash()
 #endif
 		OnMovementRequested.Broadcast();
 	}
+	if (!IsAttacking() && IsComboGraceActive())
+	{
+		ResetCombo();
+	}
 	return !IsAttacking();
 }
 
@@ -288,11 +333,37 @@ bool UTerComboComponent::RequestGuard()
 #endif
 		OnMovementRequested.Broadcast();
 	}
+	if (!IsAttacking() && IsComboGraceActive())
+	{
+		ResetCombo();
+	}
 	return !IsAttacking();
+}
+
+bool UTerComboComponent::IsComboGraceActive() const
+{
+	const UWorld* World = GetWorld();
+	return World && World->GetTimerManager().IsTimerActive(ComboGraceTimer);
+}
+
+void UTerComboComponent::OnComboGraceExpired()
+{
+	if (IsAttacking())
+	{
+		AttackHistory.Reset();
+	}
+	else
+	{
+		ResetCombo();
+	}
 }
 
 void UTerComboComponent::ResetCombo()
 {
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(ComboGraceTimer);
+	}
 	ActiveDashWindows.Reset();
 	bDashAllowedUntilAttackEnd = false;
 	AttackHistory.Reset();

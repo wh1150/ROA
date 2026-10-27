@@ -27,7 +27,9 @@ class TERGAME_API UTerItemFragment_Pickup : public UTerItemFragment
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Pickup")
+	virtual void GetProvidedActions(FGameplayTagContainer& OutActions) const override;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Pickup", meta=(AssetBundles="Pickup"))
 	TSoftObjectPtr<UStaticMesh> WorldMesh;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Pickup")

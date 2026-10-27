@@ -16,7 +16,9 @@ UAIAnimNotifyState_AttackTrace::UAIAnimNotifyState_AttackTrace()
 
 FString UAIAnimNotifyState_AttackTrace::GetNotifyName_Implementation() const
 {
-	return TEXT("AI Attack Trace");
+	return AttackTag.IsValid()
+		? FString::Printf(TEXT("AI Attack Trace (%s)"), *AttackTag.GetTagName().ToString())
+		: FString(TEXT("AI Attack Trace"));
 }
 
 UAIAttackTraceComponent* UAIAnimNotifyState_AttackTrace::FindTraceComponent(USkeletalMeshComponent* MeshComp) const
@@ -38,8 +40,8 @@ void UAIAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCom
 	{
 		if (!Component->IsTracing())
 		{
-			Component->bShowDebug = bShowDebug;
-			Component->StartTrace(TraceData, this, HitId, BaseOffset, TipOffset);
+			if (Component->bUseNotifyDebug) { Component->bShowDebug = bShowDebug; }
+			Component->StartTrace(TraceData, this, HitId, BaseOffset, TipOffset, RehitInterval, ReactionStageOverride);
 		}
 	}
 }

@@ -11,14 +11,23 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameFramework/Pawn.h"
-#include "Player/Data/TerCharacterSoundData.h"
-#include "Sound/SoundBase.h"
 #include "Sound/TerSoundSubsystem.h"
+#include "Sound/TerSoundCatalog.h"
+#include "Sound/TerSoundCatalogComponent.h"
+#include "Sound/TerSoundTags.h"
 #include "System/TerUtilLibrary.h"
 #include "TimerManager.h"
+#include "Combat/GAS/TerGameplayEffectContext.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/RootMotionSource.h"
+#include "Animation/AnimInstance.h"
+#include "Components/SkeletalMeshComponent.h"
 
 UTerPlayerCombatComponent::UTerPlayerCombatComponent()
 {
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
 	FRichCurve* SlowMotionCurve = PerfectGuardSlowMotionCurve.GetRichCurve();
 	SlowMotionCurve->AddKey(0.0f, 0.2f);
 	SlowMotionCurve->AddKey(0.4f, 0.2f);
@@ -31,10 +40,95 @@ UTerPlayerCombatComponent::UTerPlayerCombatComponent()
 
 void UTerPlayerCombatComponent::UninitializeFromAbilitySystem()
 {
+#if !UE_BUILD_SHIPPING
+	CheatMode = 0;
+	bInfiniteShield = false;
+#endif
+	StopChargePush();
+	CancelDodgeSlowMotion();
 	EndDodgeInvulnerability();
 	ClearArmorRecoveryTimers();
 	bRegenerativeArmorBroken = false;
 	Super::UninitializeFromAbilitySystem();
+}
+
+#if !UE_BUILD_SHIPPING
+bool UTerPlayerCombatComponent::SetCheatMode(const int32 Mode)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !GetInitializedAbilitySystem()
+		|| Mode < 0 || Mode > 2)
+	{
+		return false;
+	}
+	CheatMode = Mode;
+	return true;
+}
+
+bool UTerPlayerCombatComponent::SetInfiniteShield(const bool bEnabled)
+{
+	UAbilitySystemComponent* AbilitySystem = GetInitializedAbilitySystem();
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !AbilitySystem)
+	{
+		return false;
+	}
+	if (bEnabled)
+	{
+		if (IsDead() || !AbilitySystem->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute())
+			|| AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute()) <= 0.0f)
+		{
+			return false;
+		}
+		ClearArmorRecoveryTimers();
+		bRegenerativeArmorBroken = false;
+		AbilitySystem->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(),
+			AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute()));
+	}
+	bInfiniteShield = bEnabled;
+	return true;
+}
+
+bool UTerPlayerCombatComponent::CheatRequestReaction(
+	const FTerCombatReactionResult& Result, const FVector& AttackDirection)
+{
+	const ETerCombatReaction Reaction = Result.Reaction;
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !GetInitializedAbilitySystem() || IsDead()
+		|| (Reaction != ETerCombatReaction::PoiseBroken && Reaction != ETerCombatReaction::GuardBroken))
+	{
+		return false;
+	}
+
+	const bool bHadSoundBinding = OnReactionRequested.IsAlreadyBound(this, &ThisClass::HandleHitReactionSound);
+	OnReactionRequested.AddUniqueDynamic(this, &ThisClass::HandleHitReactionSound);
+	const bool bRequested = BeginReaction(Result, AttackDirection);
+	if (!bHadSoundBinding)
+	{
+		OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleHitReactionSound);
+	}
+	return bRequested;
+}
+#endif
+
+bool UTerPlayerCombatComponent::IsHeavyReacting() const
+{
+	return GetActiveReaction() == ETerCombatReaction::PoiseBroken
+		&& GetActiveReactionStage() == TerCombatGameplayTags::Reaction_Heavy;
+}
+
+bool UTerPlayerCombatComponent::PlayReactionAnimation(
+	const FTerCombatReactionResult& Result,
+	const FVector& AttackDirection,
+	const FTerCombatReactionMontages* OneShotMontages)
+{
+	if (AActor* Owner = GetOwner(); Owner && Result.Reaction == ETerCombatReaction::PoiseBroken
+		&& Result.ReactionStage == TerCombatGameplayTags::Reaction_Heavy)
+	{
+		const FVector DirectionToAttacker = -AttackDirection.GetSafeNormal2D();
+		if (!DirectionToAttacker.IsNearlyZero())
+		{
+			Owner->SetActorRotation(DirectionToAttacker.Rotation());
+		}
+	}
+	return Super::PlayReactionAnimation(Result, AttackDirection, OneShotMontages);
 }
 
 void UTerPlayerCombatComponent::HandleDamageResolved(
@@ -54,18 +148,30 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 		{
 			bDodgeSucceeded = true;
 			const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
-			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character && Character->SoundData)
+			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character)
 			{
-				const FTerCharacterRandomSoundSettings& Settings = Character->SoundData->JustDodge;
-				Sound->PlaySFXAtLocation(Settings.Sound.Get(), Character->GetActorLocation(),
-					FRotator::ZeroRotator, Settings.Volume, Settings.GetRandomPitch());
+				Sound->PlayAtLocation(TerSoundTags::Player_JustDodge, Character->GetActorLocation(), GetOwner());
 			}
 			BroadcastDefenseMessage(EffectContext, CombatHitData, Resolution.DefenseResult);
 			if (UTerTimeControlSubsystem* TimeControl = GetWorld()->GetSubsystem<UTerTimeControlSubsystem>())
 			{
-				TimeControl->RequestSlowMotion(*DodgeSlowMotionCurve.GetRichCurveConst(), DodgeSlowMotionDuration);
+				CancelDodgeSlowMotion();
+				if (DodgeSlowMotionRewardDuration > 0.0f)
+				{
+					FRichCurve RewardCurve;
+					const float Multiplier = DodgeSlowMotionCurve.GetRichCurveConst()->Eval(0.0f, 0.2f);
+					RewardCurve.AddKey(0.0f, Multiplier);
+					RewardCurve.AddKey(1.0f, Multiplier);
+					DodgeSlowMotionHandle = TimeControl->RequestSlowMotion(RewardCurve,
+						DodgeSlowMotionDuration + DodgeSlowMotionRewardDuration, 0, GetOwner(), DodgeSlowMotionDuration);
+				}
+				else
+				{
+					DodgeSlowMotionHandle = TimeControl->RequestSlowMotion(
+						*DodgeSlowMotionCurve.GetRichCurveConst(), DodgeSlowMotionDuration);
+				}
 			}
-			PlayDefenseCameraEffect(TerCameraTags::Effect_FOV_Player_Slow);
+			PlayDefenseCameraEffect(TerCameraTags::Effect_FOV_Player_Slow, DodgeSlowMotionRewardDuration);
 		}
 		return;
 	}
@@ -102,6 +208,7 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 
 	OnReactionRequested.AddUniqueDynamic(this, &ThisClass::HandleHitReactionSound);
 	Super::HandleDamageResolved(EffectContext, CombatHitData, Resolution);
+	ApplyChargeHitFeedback(EffectContext, CombatHitData, Resolution);
 	OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleHitReactionSound);
 	if (Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard
 		&& !Resolution.bKilled && !Resolution.bArmorDepleted && !Resolution.bPoiseBroken)
@@ -119,62 +226,70 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 	else if (Resolution.DefenseResult == ETerDamageDefenseResult::None
 		&& (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f))
 	{
+		if (!Resolution.bPoiseBroken && !Resolution.bKilled)
+		{
+			const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character)
+			{
+				Sound->PlayAtLocation(TerSoundTags::Player_HitNormal, Character->GetActorLocation(), GetOwner());
+			}
+		}
 		PlayDefenseCameraEffect(TerCameraTags::Effect_Shake_Player_Hit);
 	}
 }
 
-void UTerPlayerCombatComponent::HandleHitReactionSound(const ETerCombatReaction Reaction, const FVector AttackDirection)
+void UTerPlayerCombatComponent::HandleHitReactionSound(const FTerCombatReactionResult Result, const FVector AttackDirection)
 {
+	const ETerCombatReaction Reaction = Result.Reaction;
 	const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
 	UTerSoundSubsystem* Subsystem = UTerSoundSubsystem::Get(this);
-	if (!Character || !Character->SoundData || !Subsystem)
+	if (!Character || !Subsystem)
 	{
 		return;
 	}
-	const TArray<FTerCharacterRandomSoundSettings>* Sounds = nullptr;
+	FGameplayTag SoundTag;
 	switch (Reaction)
 	{
 	case ETerCombatReaction::GuardBroken:
-	{
-		const FTerCharacterRandomSoundSettings& Settings = Character->SoundData->GuardBreak;
-		Subsystem->PlaySFXAtLocation(Settings.Sound.Get(), Character->GetActorLocation(),
-			FRotator::ZeroRotator, Settings.Volume, Settings.GetRandomPitch());
-		return;
-	}
-	case ETerCombatReaction::PoiseBrokenSmall:
-		Sounds = &Character->SoundData->HitSmall;
+		SoundTag = TerSoundTags::Player_GuardBreak;
 		break;
-	case ETerCombatReaction::PoiseBrokenMiddle:
-		Sounds = &Character->SoundData->HitMiddle;
-		break;
-	case ETerCombatReaction::PoiseBrokenLarge:
-		Sounds = &Character->SoundData->HitLarge;
+	case ETerCombatReaction::PoiseBroken:
+		for (FGameplayTag Stage = Result.ReactionStage; Stage.IsValid() && Stage != TerCombatGameplayTags::Reaction_None;
+			Stage = TerCombatReactionStages::GetLowerStage(Stage))
+		{
+			if (Stage == TerCombatGameplayTags::Reaction_Light) SoundTag = TerSoundTags::Player_HitLight;
+			else if (Stage == TerCombatGameplayTags::Reaction_Medium) SoundTag = TerSoundTags::Player_HitMedium;
+			else if (Stage == TerCombatGameplayTags::Reaction_Heavy) SoundTag = TerSoundTags::Player_HitHeavy;
+			if (SoundTag.IsValid()) break;
+		}
 		break;
 	default:
 		return;
 	}
-	TArray<const FTerCharacterRandomSoundSettings*> Candidates;
-	for (const FTerCharacterRandomSoundSettings& Settings : *Sounds)
+	if (Reaction == ETerCombatReaction::PoiseBroken && SoundTag.IsValid())
 	{
-		if (Settings.Sound && !Candidates.ContainsByPredicate([&Settings](const FTerCharacterRandomSoundSettings* Candidate)
-			{ return Candidate->Sound == Settings.Sound; }))
+		const UTerSoundCatalog* Catalog = Character->SoundCatalogComponent ? Character->SoundCatalogComponent->Catalog.Get() : nullptr;
+		if (!Catalog) return;
+		TArray<FGameplayTag, TInlineAllocator<3>> Candidates;
+		for (const auto& Pair : Catalog->Sounds)
 		{
-			Candidates.Add(&Settings);
+			if (Pair.Value && Pair.Key.RequestDirectParent() == SoundTag)
+			{
+				Candidates.Add(Pair.Key);
+			}
 		}
+		const int32 Index = UTerUtilLibrary::RandomIndexExcluding(Candidates.Num(), Candidates.Find(LastHitSoundTag));
+		if (!Candidates.IsValidIndex(Index)) return;
+		SoundTag = Candidates[Index];
+		LastHitSoundTag = SoundTag;
 	}
-	const int32 PreviousIndex = Candidates.IndexOfByPredicate([this](const FTerCharacterRandomSoundSettings* Candidate)
-		{ return Candidate->Sound.Get() == LastHitSound.Get(); });
-	const int32 Index = UTerUtilLibrary::RandomIndexExcluding(Candidates.Num(), PreviousIndex);
-	if (Candidates.IsValidIndex(Index))
+	if (SoundTag.IsValid())
 	{
-		const FTerCharacterRandomSoundSettings& Settings = *Candidates[Index];
-		Subsystem->PlaySFXAtLocation(Settings.Sound.Get(), Character->GetActorLocation(),
-			FRotator::ZeroRotator, Settings.Volume, Settings.GetRandomPitch());
-		LastHitSound = Settings.Sound.Get();
+		Subsystem->PlayAtLocation(SoundTag, Character->GetActorLocation(), GetOwner());
 	}
 }
 
-void UTerPlayerCombatComponent::PlayDefenseCameraEffect(FGameplayTag EffectTag)
+void UTerPlayerCombatComponent::PlayDefenseCameraEffect(FGameplayTag EffectTag, const float PostProcessDuration)
 {
 	APawn* Pawn = Cast<APawn>(GetOwner());
 	if (!Pawn || !Pawn->IsLocallyControlled() || !UGameplayMessageSubsystem::HasInstance(this))
@@ -184,11 +299,14 @@ void UTerPlayerCombatComponent::PlayDefenseCameraEffect(FGameplayTag EffectTag)
 	FTerCameraPlayEffectMessage Message;
 	Message.Instigator = Pawn;
 	Message.EffectTag = EffectTag;
+	Message.PostProcessDuration = PostProcessDuration;
 	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCameraTags::Message_Effect_Play, Message);
 }
 
 void UTerPlayerCombatComponent::EnterDeath(const FVector& AttackDirection)
 {
+	StopChargePush();
+	CancelDodgeSlowMotion();
 	EndDodgeInvulnerability();
 	ClearArmorRecoveryTimers();
 	Super::EnterDeath(AttackDirection);
@@ -223,14 +341,26 @@ void UTerPlayerCombatComponent::BeginDodgeInvulnerability(const float DashDurati
 		return;
 	}
 
-	DodgeInvulnerabilityEndTime = World->GetTimeSeconds() + DashDuration * End;
-	const float StartDelay = DashDuration * Start;
-	if (StartDelay > 0.0f)
+	DodgeElapsedTime = 0.0f;
+	DodgeInvulnerabilityStartTime = DashDuration * Start;
+	DodgeInvulnerabilityEndTime = DashDuration * End;
+	SetComponentTickEnabled(true);
+	if (DodgeInvulnerabilityStartTime <= 0.0f)
 	{
-		World->GetTimerManager().SetTimer(DodgeInvulnerabilityTimerHandle, this,
-			&ThisClass::OpenDodgeInvulnerabilityWindow, StartDelay, false);
+		OpenDodgeInvulnerabilityWindow();
 	}
-	else
+}
+
+void UTerPlayerCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType,
+	FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	DodgeElapsedTime += DeltaTime;
+	if (DodgeElapsedTime >= DodgeInvulnerabilityEndTime)
+	{
+		EndDodgeInvulnerability();
+	}
+	else if (DodgeElapsedTime >= DodgeInvulnerabilityStartTime && !DodgeInvulnerabilityHandle.IsValid())
 	{
 		OpenDodgeInvulnerabilityWindow();
 	}
@@ -238,44 +368,40 @@ void UTerPlayerCombatComponent::BeginDodgeInvulnerability(const float DashDurati
 
 void UTerPlayerCombatComponent::OpenDodgeInvulnerabilityWindow()
 {
-	UWorld* World = GetWorld();
-	const float RemainingTime = World ? static_cast<float>(DodgeInvulnerabilityEndTime - World->GetTimeSeconds()) : 0.0f;
-	if (RemainingTime <= 0.0f)
-	{
-		EndDodgeInvulnerability();
-		return;
-	}
-
 	DodgeInvulnerabilityHandle = AddStateWindow(TerCombatGameplayTags::State_DodgeInvulnerable);
-	if (DodgeInvulnerabilityHandle.IsValid())
-	{
-		World->GetTimerManager().SetTimer(DodgeInvulnerabilityTimerHandle, this,
-			&ThisClass::EndDodgeInvulnerability, RemainingTime, false);
-	}
 }
 
 void UTerPlayerCombatComponent::EndDodgeInvulnerability()
 {
-	if (UWorld* World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(DodgeInvulnerabilityTimerHandle);
-	}
+	SetComponentTickEnabled(false);
 	RemoveStateWindow(DodgeInvulnerabilityHandle);
 	DodgeInvulnerabilityHandle.Invalidate();
-	DodgeInvulnerabilityEndTime = 0.0;
+	DodgeInvulnerabilityEndTime = 0.0f;
 }
 
 bool UTerPlayerCombatComponent::IsDodgeInvulnerable() const
 {
 	return !IsDead() && HasStateWindow(DodgeInvulnerabilityHandle)
-		&& GetWorld() && GetWorld()->GetTimeSeconds() < DodgeInvulnerabilityEndTime;
+		&& DodgeElapsedTime < DodgeInvulnerabilityEndTime;
+}
+
+void UTerPlayerCombatComponent::CancelDodgeSlowMotion()
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (UTerTimeControlSubsystem* TimeControl = World->GetSubsystem<UTerTimeControlSubsystem>())
+		{
+			TimeControl->CancelSlowMotion(DodgeSlowMotionHandle);
+		}
+	}
+	DodgeSlowMotionHandle.Invalidate();
 }
 
 bool UTerPlayerCombatComponent::CanEnterGuard() const
 {
+	const FTerCombatReactionStageDefinition* Definition = TerCombatReactionStages::FindDefinition(GetActiveReactionStage());
 	return !IsDead() && (GetActiveReaction() == ETerCombatReaction::None
-		|| GetActiveReaction() == ETerCombatReaction::PoiseBrokenSmall
-		|| GetActiveReaction() == ETerCombatReaction::PoiseBrokenMiddle);
+		|| (GetActiveReaction() == ETerCombatReaction::PoiseBroken && Definition && Definition->bCanCancelWithGuard));
 }
 
 bool UTerPlayerCombatComponent::TryInterruptReactionForGuard()
@@ -289,6 +415,83 @@ bool UTerPlayerCombatComponent::TryInterruptReactionForGuard()
 		FinishReaction();
 	}
 	return !IsDead() && !IsReacting();
+}
+
+// Spear walker의 연속 타격 처리를 위해 작성함
+void UTerPlayerCombatComponent::ApplyChargeHitFeedback(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution)
+{
+	ACharacter* Character = Cast<ACharacter>(GetOwner());
+	if (!IsValid(Character) || !Character->HasAuthority() || IsDead()) return;
+	
+	const FName HitId = CombatHitData.GetHitId();
+	const bool bChargeHit = HitId == TEXT("ChargeLoop") || HitId == TEXT("ChargeRepeat");
+	const bool bDamageApplied = Resolution.HealthDamage > 0.f || Resolution.RegenerativeArmorDamage > 0.f;
+	const bool bUnguardedHit = Resolution.DefenseResult == ETerDamageDefenseResult::None && bDamageApplied;
+	if (!bChargeHit || !bUnguardedHit || IsDead()) return;
+	
+	const UAbilitySystemComponent* SourceASC = EffectContext.GetOriginalInstigatorAbilitySystemComponent();
+	const ACharacter* Attacker = SourceASC ? Cast<ACharacter>(SourceASC->GetAvatarActor()) : nullptr;
+	const UCharacterMovementComponent* AttackerMovement = Attacker ? Attacker->GetCharacterMovement() : nullptr;
+	if (!AttackerMovement) return;
+	
+	const FVector AttackDirection = CombatHitData.GetAttackDirection();
+	const float PushSpeed = AttackerMovement->MaxWalkSpeed / 2.f;
+	const float PushDuration = 0.1f;
+
+	const FGameplayTag ReactionStage = CombatHitData.GetReactionStage();
+	BeginReaction({ ETerCombatReaction::PoiseBroken, ReactionStage }, AttackDirection, nullptr, true);
+
+	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
+	const FVector Direction = AttackDirection.GetSafeNormal2D();
+	if (!Movement || Direction.IsNearlyZero()) return;
+	
+	// RootMotionMode 저장, 연속 타격 시 넉백을 위해 IgnoreRootMotion 지정
+	if (UAnimInstance* AnimInstance = Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr)
+	{
+		if (!ChargePushAnimInstance.IsValid())
+		{
+			ChargePushAnimInstance = AnimInstance;
+			PreviousChargePushRootMotionMode = AnimInstance->RootMotionMode;
+		}
+		AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+	}
+	
+	Movement->RemoveRootMotionSource(TEXT("ChargePush"));
+
+	TSharedPtr<FRootMotionSource_ConstantForce> Source = MakeShared<FRootMotionSource_ConstantForce>();
+	Source->InstanceName = TEXT("ChargePush");
+	Source->AccumulateMode = ERootMotionAccumulateMode::Override;
+	Source->Priority = 1000;
+	Source->Force = Direction * FMath::Max(0.f, PushSpeed);
+	Source->Duration = PushDuration;
+	Source->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::ClampVelocity;
+	Source->FinishVelocityParams.ClampVelocity = 0.f;
+
+	Movement->ApplyRootMotionSource(Source);
+	
+	// 후속 피격마다 종료 시간이 갱신됨
+	GetWorld()->GetTimerManager().SetTimer(ChargePushEndTimerHandle, this, &ThisClass::StopChargePush, PushDuration, false);
+}
+
+// Spear walker의 연속 타격 처리 종료를 위해 작성함
+void UTerPlayerCombatComponent::StopChargePush()
+{
+	GetWorld()->GetTimerManager().ClearTimer(ChargePushEndTimerHandle);
+
+	if (ACharacter* Character = Cast<ACharacter>(GetOwner()))
+	{
+		if (UCharacterMovementComponent* Movement = Character->GetCharacterMovement())
+		{
+			Movement->RemoveRootMotionSource(TEXT("ChargePush"));
+		}
+	}
+
+	if (UAnimInstance* AnimInstance = ChargePushAnimInstance.Get())
+	{
+		AnimInstance->SetRootMotionMode(PreviousChargePushRootMotionMode);
+	}
+
+	ChargePushAnimInstance.Reset();
 }
 
 void UTerPlayerCombatComponent::ScheduleArmorRecovery()

@@ -1,21 +1,26 @@
 #pragma once
 
 #include "AbilitySystemInterface.h"
-#include "GameplayTagContainer.h"
 #include "Camera/TerCameraComponent.h"
+#include "GameplayTagContainer.h"
 #include "ModularPlayerController.h"
+#include "Containers/Ticker.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "TerPlayerController.generated.h"
 
 class UAbilitySystemComponent;
 class UTerPlayerAbilitySystemComponent;
 class UTerInputConfig;
-class UInputMappingContext;
 class UTerTargetInfoWidget;
 class UUserWidget;
 class ATerSuget;
 class UTerSugetPingWidget;
 class UTerPauseMenuWidget;
+class UTerSaveSlotPopupWidget;
+struct FTerSaveOperationCompletedMessage;
 class UTerSugetCommandWheelWidget;
+class UTerSugetLocationWidget;
+class UTerInventoryScreen;
 struct FInputActionValue;
 
 UENUM(BlueprintType)
@@ -53,15 +58,21 @@ public:
 	void RegisterActiveSuget(ATerSuget* Suget);
 	void UnregisterActiveSuget(ATerSuget* Suget);
 	float GetPlayerInactivitySeconds() const;
+	void RegisterInventoryScreen(UTerInventoryScreen* Screen);
+	void UnregisterInventoryScreen(UTerInventoryScreen* Screen);
+	bool IsInventoryOpen() const { return ActiveInventoryScreen.IsValid(); }
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 	virtual void FlushPressedKeys() override;
 	bool IsAimingSugetPing() const { return PingCameraRequest.IsValid(); }
 	bool IsSugetCommandWheelOpen() const { return bSugetCommandWheelOpen; }
+	UFUNCTION(BlueprintPure, Category="Ter|Companion|CommandWheel")
+	bool IsSugetWheelLockOnActive() const;
 	FVector2D GetSugetCommandWheelOffset() const { return SugetCommandWheelOffset; }
 	const TArray<FText>& GetSugetCommandLabels() const { return SugetCommandLabels; }
 	ETerSugetWheelPresentation GetSugetWheelPresentation() const { return SugetWheelPresentation; }
-	int32 GetSugetCommandCameraRequestId() const { return CommandWheelCameraRequest.GetId(); }
 	bool GetSugetPingAimHit(FHitResult& Hit) const;
+	/** Held click aim: a fixed world point, or the boss lock-on location acquired by dragging. */
+	bool GetSugetHeldAimLocation(FVector& OutLocation) const;
 
 	/** HUD owns placement/lifetime; controller supplies the existing gameplay input. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Companion|CommandWheel")
@@ -72,6 +83,16 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|Companion|CommandWheel")
 	UTerSugetCommandWheelWidget* GetSugetCommandWheelWidget() const;
+
+	/** HUD owns placement/lifetime; controller supplies off-screen direction, meters and menu visibility. */
+	UFUNCTION(BlueprintCallable, Category="Ter|Companion|Location")
+	void RegisterSugetLocationWidget(UTerSugetLocationWidget* Widget);
+
+	UFUNCTION(BlueprintCallable, Category="Ter|Companion|Location")
+	void UnregisterSugetLocationWidget(UTerSugetLocationWidget* Widget);
+
+	UFUNCTION(BlueprintPure, Category="Ter|Companion|Location")
+	UTerSugetLocationWidget* GetSugetLocationWidget() const;
 
 	UFUNCTION(BlueprintCallable, Category="Ter|Companion|CommandWheel")
 	void SetSugetWheelPresentation(ETerSugetWheelPresentation Presentation);
@@ -93,15 +114,15 @@ public:
 	/** Closes the pause menu together with every system/options screen opened from it. */
 	UFUNCTION(BlueprintCallable, Category="Ter|UI")
 	void ClosePauseMenu();
+	/** Retains pause through menu closure until the accepted load and loading screen finish. */
+	void WatchRuntimeLoad(int32 SlotIndex, TSubclassOf<UTerSaveSlotPopupWidget> PopupClass);
 
 	UFUNCTION(BlueprintPure, Category="Ter|UI")
 	bool IsPauseMenuOpen() const { return PauseMenu != nullptr; }
 
-	/** Rebuilds the transient high-priority mappings used by saved modifier chords. */
-	void RefreshInputChordMappings();
-
 protected:
 	virtual void BeginPlay() override;
+	virtual void PlayerTick(float DeltaTime) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	/** BP: 타겟 내용 WBP 또는 공통 효과 위젯에 타겟 내용을 탑재한 HUD WBP. */
@@ -123,15 +144,26 @@ protected:
 	//~End of AController interface
 
 private:
+	UPROPERTY(Transient)
+	TObjectPtr<UTerSugetLocationWidget> SugetLocationWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerSugetLocationWidget> ExternalLocationWidget;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Companion|Location", meta=(AllowPrivateAccess="true", ClampMin="0.0", Units="cm"))
+	float SugetLocationMinDistance = 350.0f;
+
+	void UpdateSugetLocationWidget();
+
 	void CloseSugetCustomization();
 	void BeginSugetPingAim();
 	void EndSugetPingAim();
 	void ConfirmSugetPing();
 	void OpenSugetCommandWheel();
 	void CloseSugetCommandWheel(bool bNotifyCancellation = true);
+	TWeakObjectPtr<class UTerLockOnComponent> SugetWheelLockOnComponent;
 	void UpdateSugetCommandWheelWidget();
 	FTerCameraRequestHandle PingCameraRequest;
-	FTerCameraRequestHandle CommandWheelCameraRequest;
 	TWeakObjectPtr<UTerCameraComponent> PingCamera;
 	TSet<FKey> ConsumedPingKeys;
 	bool bSugetPingClickHeld = false;
@@ -150,6 +182,9 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Companion|Ping")
 	TSubclassOf<UTerCameraMode> PingCameraModeClass;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Companion|Ping", meta=(AllowPrivateAccess="true"))
+	TSubclassOf<UTerSugetPingWidget> SugetPingWidgetClass;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UTerSugetPingWidget> SugetPingWidget;
 
@@ -164,6 +199,18 @@ private:
 
 	UFUNCTION()
 	void HandlePauseMenuClosed();
+	void HandleRuntimeLoadCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message);
+	bool TickLoadFailurePopup(float DeltaTime);
+	void ReleaseRuntimeLoadPause();
+	UFUNCTION() void HandleLoadFailurePopupClosed();
+	FGameplayMessageListenerHandle RuntimeLoadListener;
+	FTSTicker::FDelegateHandle LoadFailureTicker;
+	int32 WatchedLoadSlot = INDEX_NONE;
+	bool bRuntimeLoadHoldsPause = false;
+	bool bRuntimeLoadSucceeded = false;
+	UPROPERTY(Transient) TSubclassOf<UTerSaveSlotPopupWidget> LoadFailurePopupClass;
+	UPROPERTY(Transient) TObjectPtr<UTerSaveSlotPopupWidget> LoadFailurePopup;
+	void UpdateSugetMarkerVisibility();
 
 	/** Designer에서 구성한 락온 HUD 루트. 내용 위젯의 수명도 함께 유지합니다. */
 	UPROPERTY(Transient)
@@ -183,12 +230,10 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Input")
 	TObjectPtr<const UTerInputConfig> InputConfig;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UInputMappingContext> RuntimeChordMappingContext;
-
 	UPROPERTY(Transient, BlueprintReadOnly, Category="Ter|Companion", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<ATerSuget> ActiveSuget;
 	double LastPlayerInputAt = 0.0;
+	TWeakObjectPtr<UTerInventoryScreen> ActiveInventoryScreen;
 	TSet<FKey> HeldInputKeys;
 
 };

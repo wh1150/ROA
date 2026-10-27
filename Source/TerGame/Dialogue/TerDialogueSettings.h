@@ -39,10 +39,13 @@ public:
 
 	const FTerDialogueProviderRegistration* FindProvider(FName ProviderId) const;
 
+#if WITH_EDITOR
+	/** Loads provider defaults only for editor authoring validation; runtime providers are preloaded asynchronously. */
 	bool GetProviderValueDescriptors(
 		FName ProviderId,
 		TArray<FTerDialogueProvidedValueDescriptor>& OutValues,
 		FText& OutError) const;
+#endif
 
 	bool IsProviderInstanceCompatible(FName ProviderId, const UObject* Provider) const;
 };

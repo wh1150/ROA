@@ -9,13 +9,16 @@
 #include "GameFeaturesSubsystemSettings.h"
 #include "Misc/DataValidation.h"
 #include "NKMLocalizationSubsystem.h"
+#include "Player/Input/TerInputSettings.h"
 #include "TerLogChannels.h"
+#include "UI/FrontEnd/TerKeyHintWidget.h"
 #include "UI/TerUIExtensionData.h"
 #include "UI/TerUIManagerSettings.h"
 #include "UI/Fonts/TerUIFontPreloadSet.h"
 #include "UI/TerUIPolicy.h"
 #include "UI/TerUIRootLayout.h"
 #include "UI/TerUIActivatableWidget.h"
+#include "UI/Style/TerUIStyleSettings.h"
 #include "UI/TerUITagList.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UI/Subsystem/TerUIFontSubsystem.h"
@@ -576,6 +579,27 @@ void UTerGameFeatureAction_ActivateTerUI::AddAdditionalAssetBundleData(
 		{
 			AssetBundleData.AddBundleAsset(ClientBundle, Entry.WidgetClass.ToSoftObjectPath().GetAssetPath());
 		}
+	}
+	TArray<FSoftObjectPath> InputIconPaths;
+	TerUIKeyIcons::GetPreloadPaths(InputIconPaths);
+	for (const FSoftObjectPath& Path : InputIconPaths)
+	{
+		if (Path.IsValid())
+		{
+			AssetBundleData.AddBundleAsset(ClientBundle, Path.GetAssetPath());
+		}
+	}
+	const FSoftObjectPath PlayerInputConfigPath =
+		GetDefault<UTerInputSettings>()->PlayerInputConfig.ToSoftObjectPath();
+	if (PlayerInputConfigPath.IsValid())
+	{
+		AssetBundleData.AddBundleAsset(ClientBundle, PlayerInputConfigPath.GetAssetPath());
+	}
+	TArray<FSoftObjectPath> StylePaths;
+	UTerUIStyleSettings::Get().GetPreloadPaths(StylePaths);
+	for (const FSoftObjectPath& Path : StylePaths)
+	{
+		AssetBundleData.AddBundleAsset(ClientBundle, Path.GetAssetPath());
 	}
 	const TSoftClassPtr<UTerUIPolicy> EffectivePolicy = PolicyClass.IsNull()
 		? GetDefault<UTerUIManagerSettings>()->DefaultPolicyClass

@@ -44,8 +44,6 @@ UTerCameraComponent::UTerCameraComponent(const FObjectInitializer& ObjectInitial
 	: Super(ObjectInitializer)
 {
 	DefaultCameraModeClass = UTerCameraMode_Shoulder::StaticClass();
-	DefaultProfileTag = TerCameraTags::Profile_NonCombat;
-	CombatProfileTag = TerCameraTags::Profile_Combat;
 	ZoomArmLengthMultipliers = { 0.6f, 1.0f, 1.4f };
 }
 
@@ -231,7 +229,7 @@ FGameplayTag UTerCameraComponent::GetProfileTagForMode(TSubclassOf<UTerCameraMod
 		return BestRequest->ProfileTag;
 	}
 
-	return (NormalizeModeClass(ModeClass) == DefaultCameraModeClass) ? DefaultProfileTag : FGameplayTag();
+	return FGameplayTag();
 }
 
 const FTerCameraRequest* UTerCameraComponent::GetWinningRequestForMode(TSubclassOf<UTerCameraMode> ModeClass) const
@@ -351,6 +349,10 @@ void UTerCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desir
 	const APawn* TargetPawn = Cast<APawn>(GetTargetActor());
 	APlayerController* PlayerController = TargetPawn ? TargetPawn->GetController<APlayerController>() : nullptr;
 
+	ExternalControlRotationDelta = PlayerController && LastRotationController.Get() == PlayerController
+		? (PlayerController->GetControlRotation() - LastWrittenControlRotation).GetNormalized()
+		: FRotator::ZeroRotator;
+
 	UpdateCameraModes();
 	UpdateZoom(DeltaTime);
 
@@ -375,6 +377,8 @@ void UTerCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desir
 			}
 		}
 		PlayerController->SetControlRotation(CameraModeView.ControlRotation);
+		LastWrittenControlRotation = PlayerController->GetControlRotation();
+		LastRotationController = PlayerController;
 	}
 
 	CameraModeView.FieldOfView += UpdateSpeedFieldOfViewOffset(DeltaTime);
@@ -409,7 +413,7 @@ void UTerCameraComponent::OnCombatStateMessage(FGameplayTag Channel, const FTerC
 
 	if (Message.bInCombat && !CombatProfileRequest.IsValid())
 	{
-		CombatProfileRequest = PushCameraRequest(DefaultCameraModeClass, CombatProfileTag, ETerCameraRequestPriority::Combat);
+		CombatProfileRequest = PushCameraRequest(CombatCameraModeClass, FGameplayTag(), ETerCameraRequestPriority::Combat);
 	}
 	else if (!Message.bInCombat)
 	{
