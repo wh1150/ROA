@@ -46,4 +46,6 @@ protected:
 	const UTerExperienceDefinition* LoadedExperience = nullptr;
 	bool bGameplayRuntimeStarted = false;
 	bool bSaveRuntimeFailureLatched = false;
+	bool bLoggedSaveRuntimeWait = false;
+	bool bIsTitleWorld = false;
 };

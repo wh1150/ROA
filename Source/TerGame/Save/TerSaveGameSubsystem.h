@@ -12,6 +12,9 @@
 
 struct FStreamableHandle;
 
+DECLARE_MULTICAST_DELEGATE(FTerRuntimeLoadStarted);
+DECLARE_MULTICAST_DELEGATE(FTerSaveSectionsApplied);
+
 UENUM(BlueprintType)
 enum class ETerSaveReason : uint8
 {
@@ -45,11 +48,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
 	bool RequestLoadForNextRuntime(const FString& SlotName);
 
+	bool HasPendingLoadForNextRuntime() const { return PendingLoadSlotName.IsSet(); }
+	void ClearPendingLoadForNextRuntime() { PendingLoadSlotName.Reset(); }
+
 	UFUNCTION(BlueprintPure, Category = "Ter|Save")
 	bool IsRuntimeReady() const;
 
 	/** True while an accepted runtime load is waiting or executing. */
 	bool IsRuntimeLoadPending() const { return RuntimeLoadPhase != ERuntimeLoadPhase::Idle; }
+
+	/** Native lifecycle hooks; operation results still use the existing completion messages. */
+	FTerRuntimeLoadStarted OnRuntimeLoadStarted;
+	/** All sections are applied/discarded, while the runtime loading screen is still held. */
+	FTerSaveSectionsApplied OnSaveSectionsApplied;
 
 	/** Returns the last queued-load failure after gameplay travel so the destination menu can present it. */
 	UFUNCTION(BlueprintPure, Category = "Ter|Save")

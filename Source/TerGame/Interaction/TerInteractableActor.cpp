@@ -29,10 +29,6 @@ void ATerInteractableActor::BeginPlay()
 {
 	Super::BeginPlay();
 	SyncScannableInfo();
-	if (InteractionId.IsNone())
-	{
-		UE_LOG(LogTemp, Warning, TEXT("Interactable '%s' has no InteractionId; its path is used as a temporary identity."), *GetPathName());
-	}
 }
 
 bool ATerInteractableActor::CanInteract_Implementation(const ATerCharacter* Interactor) const
