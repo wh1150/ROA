@@ -6,6 +6,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/WorldSettings.h"
+#include "NiagaraComponent.h"
 
 bool UTerTimeControlSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
@@ -28,6 +29,15 @@ void UTerTimeControlSubsystem::Deinitialize()
 		}
 	}
 	OriginalActorTimeDilations.Reset();
+	for (const FActorEffectState& State : ActorEffects)
+	{
+		if (UNiagaraComponent* Effect = State.Effect.Get())
+		{
+			Effect->SetCustomTimeDilation(State.OriginalDilation);
+			Effect->SetForceSolo(State.bOriginalForceSolo);
+		}
+	}
+	ActorEffects.Reset();
 	if (!SlowMotionRequests.IsEmpty())
 	{
 		GetWorld()->GetWorldSettings()->SetTimeDilation(OriginalTimeDilation);
@@ -141,6 +151,62 @@ void UTerTimeControlSubsystem::UpdateSlowMotion()
 		}
 		Actor->CustomTimeDilation = OriginalActorTimeDilations[Key] * OriginalTimeDilation /
 			FMath::Max(AppliedDilation, UE_SMALL_NUMBER);
+	}
+	UpdateActorEffects();
+}
+
+void UTerTimeControlSubsystem::RegisterActorEffect(UNiagaraComponent* Effect, AActor* SourceActor)
+{
+	if (!IsValid(Effect) || !IsValid(SourceActor) || Effect->GetWorld() != GetWorld()
+		|| SourceActor->GetWorld() != GetWorld())
+	{
+		return;
+	}
+	// Prune completed effects even when no slow-motion request is ticking the subsystem.
+	UpdateActorEffects();
+	FActorEffectState& State = ActorEffects.AddDefaulted_GetRef();
+	State.Effect = Effect;
+	State.SourceActor = SourceActor;
+	State.OriginalDilation = Effect->GetCustomTimeDilation();
+	State.bOriginalForceSolo = Effect->GetForceSolo();
+	ApplyActorEffectDilation(State);
+}
+
+void UTerTimeControlSubsystem::ApplyActorEffectDilation(const FActorEffectState& State) const
+{
+	UNiagaraComponent* Effect = State.Effect.Get();
+	const bool bFullSpeed = OriginalActorTimeDilations.Contains(State.SourceActor);
+	float Dilation = State.OriginalDilation;
+	if (bFullSpeed)
+	{
+		// Solo Niagara ticks already receive their owning actor's CustomTimeDilation.
+		// Keep solo mode explicit: a resulting dilation of 1 must not switch back to world-time batching.
+		const AActor* EffectOwner = Effect->GetOwner();
+		const float OwnerDilation = EffectOwner ? EffectOwner->CustomTimeDilation : 1.0f;
+		Dilation *= OriginalTimeDilation /
+			FMath::Max(GetWorld()->GetWorldSettings()->TimeDilation * OwnerDilation, UE_SMALL_NUMBER);
+	}
+	Effect->SetForceSolo(bFullSpeed || State.bOriginalForceSolo);
+	Effect->SetCustomTimeDilation(Dilation);
+}
+
+void UTerTimeControlSubsystem::UpdateActorEffects()
+{
+	for (int32 Index = ActorEffects.Num() - 1; Index >= 0; --Index)
+	{
+		const FActorEffectState& State = ActorEffects[Index];
+		UNiagaraComponent* Effect = State.Effect.Get();
+		if (!Effect || !Effect->IsActive() || !State.SourceActor.IsValid())
+		{
+			if (Effect)
+			{
+				Effect->SetCustomTimeDilation(State.OriginalDilation);
+				Effect->SetForceSolo(State.bOriginalForceSolo);
+			}
+			ActorEffects.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+			continue;
+		}
+		ApplyActorEffectDilation(State);
 	}
 }
 
