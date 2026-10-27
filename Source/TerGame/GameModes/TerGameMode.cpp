@@ -15,6 +15,8 @@
 #include "GameFramework/PlayerState.h"
 #include "Player/TerPlayerState.h"
 #include "Save/TerSaveGameSubsystem.h"
+#include "World/Progress/TerWorldProgressSubsystem.h"
+#include "World/Progress/TerGlobalWorldProgressSubsystem.h"
 #include "System/TerAssetManager.h"
 #include "System/TerDeveloperSettings.h"
 #include "TerLogChannels.h"
@@ -33,6 +35,17 @@ ATerGameMode::ATerGameMode(const FObjectInitializer& ObjectInitializer)
 void ATerGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
+	if (const UTerWorldProgressSubsystem* Progress = GetWorld()->GetSubsystem<UTerWorldProgressSubsystem>())
+	{
+		bIsTitleWorld = Progress->GetCurrentMapPackage() == TEXT("/Game/Ter/Map/L_MainMenu");
+		if (bIsTitleWorld)
+		{
+			if (UGameInstance* GameInstance = GetGameInstance())
+			{
+				GameInstance->GetSubsystem<UTerGlobalWorldProgressSubsystem>()->EndGameplaySession();
+			}
+		}
+	}
 
 	GetWorld()->GetTimerManager().SetTimerForNextTick(this, &ThisClass::HandleMatchAssignmentIfNotExpectingOne);
 }
@@ -219,25 +232,38 @@ void ATerGameMode::TryStartGameplayRuntime()
 		return;
 	}
 
+	UTerWorldProgressSubsystem* WorldProgress = GetWorld()->GetSubsystem<UTerWorldProgressSubsystem>();
 	if (LoadedExperience->bSupportsSaveRuntime)
 	{
 		ATerPlayerState* ReadyPlayerState = nullptr;
+		int32 TerPlayerStateCount = 0;
 		if (ATerGameState* TerGameState = GetGameState<ATerGameState>())
 		{
 			for (APlayerState* PlayerState : TerGameState->PlayerArray)
 			{
-				if (ATerPlayerState* TerPlayerState = Cast<ATerPlayerState>(PlayerState); TerPlayerState && TerPlayerState->IsSaveSectionBundleReady())
+				ATerPlayerState* TerPlayerState = Cast<ATerPlayerState>(PlayerState);
+				if (TerPlayerState) ++TerPlayerStateCount;
+				if (TerPlayerState && TerPlayerState->IsSaveSectionBundleReady())
 				{
 					ReadyPlayerState = TerPlayerState;
 					break;
 				}
 			}
 		}
-		if (!ReadyPlayerState) return;
+		if (!ReadyPlayerState)
+		{
+			if (!bLoggedSaveRuntimeWait)
+			{
+				bLoggedSaveRuntimeWait = true;
+				UE_LOG(LogTerExperience, Warning, TEXT("EXPERIENCE: '%s' is waiting for a Ter PlayerState with registered Inventory/Equipment/QuickBar save sections. GameState='%s', PlayerStateClass='%s', TerPlayerStates=%d. Menu Experiences must set bSupportsSaveRuntime=false."),
+					*GetNameSafe(LoadedExperience), *GetNameSafe(GameState), *GetNameSafe(PlayerStateClass.Get()), TerPlayerStateCount);
+			}
+			return;
+		}
 
 		UGameInstance* GameInstance = GetGameInstance();
 		UTerSaveGameSubsystem* SaveSubsystem = GameInstance ? GameInstance->GetSubsystem<UTerSaveGameSubsystem>() : nullptr;
-		if (!SaveSubsystem || !SaveSubsystem->BeginRuntime(ReadyPlayerState))
+		if (!SaveSubsystem || !WorldProgress || !WorldProgress->RegisterSaveSection() || !SaveSubsystem->BeginRuntime(ReadyPlayerState))
 		{
 			bSaveRuntimeFailureLatched = true;
 			UE_LOG(LogTerExperience, Error, TEXT("EXPERIENCE: Save runtime could not open. Returning to the main menu."));
@@ -246,6 +272,7 @@ void ATerGameMode::TryStartGameplayRuntime()
 		}
 	}
 
+	if (WorldProgress && !bIsTitleWorld) WorldProgress->BeginGameplayRuntime();
 	bGameplayRuntimeStarted = true;
 
 	if (UTerGamePhaseSubsystem* PhaseSubsystem = GetWorld()->GetSubsystem<UTerGamePhaseSubsystem>())

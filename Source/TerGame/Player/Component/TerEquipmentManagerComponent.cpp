@@ -3,6 +3,7 @@
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Items/Equipment/TerEquipmentValidation.h"
 #include "UObject/UnrealType.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Items/Equipment/TerEquipmentSetDefinition.h"
 #include "Items/Equipment/TerEquipmentEffectRuntime.h"
 
@@ -12,6 +13,7 @@
 #include "AbilitySystem/TerGameplayAbility_EquipmentScript.h"
 #include "AbilitySystem/TerGameplayAbility_EquipmentPassive.h"
 #include "GameplayAbilitySpec.h"
+#include "GameplayEffect.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -609,6 +611,134 @@ void UTerEquipmentManagerComponent::InitializeEquipmentForAvatar(APawn* Avatar)
 			AbilitySystem->TryActivateAbility(Handle, false);
 		}
 	}
+}
+
+bool UTerEquipmentManagerComponent::RestoreEquipmentForRecovery(TFunctionRef<void()> RemoveTemporaryPlayerEffects)
+{
+	UAbilitySystemComponent* AbilitySystem = TerEquipmentManagerComponentPrivate::GetAbilitySystem(GetOwner());
+	if (!AbilitySystem || !AbilitySystem->IsOwnerActorAuthoritative() || bEndingEquipment || bRestoringEquipment
+		|| MutationDepth || bFlushingChanges)
+	{
+		return false;
+	}
+	TGuardValue<bool> RecoveryGuard(bRestoringEquipment, true);
+	FMutationScope Mutation(*this);
+	const uint32 Revision = EquipmentRevision;
+	const TWeakObjectPtr<AActor> Avatar = AbilitySystem->GetAvatarActor();
+	const bool bHadAvatar = Avatar.IsValid();
+	const auto IsCurrent = [this, AbilitySystem, Revision, Avatar, bHadAvatar]()
+	{
+		return !bEndingEquipment && EquipmentRevision == Revision && (!bHadAvatar || Avatar.IsValid())
+			&& AbilitySystem->GetAvatarActor() == Avatar.Get();
+	};
+
+	// Pin all committed item/set runtimes through callbacks, even while they are unregistered.
+	bool bEquipmentComplete = true;
+	TArray<TStrongObjectPtr<UTerEquipmentEffectRuntime>> Runtimes;
+	for (const auto& Pair : EquipmentInstances)
+	{
+		if (!Pair.Value || !Pair.Value->EffectRuntime)
+		{
+			UE_LOG(LogTer, Warning, TEXT("Equipment recovery preparation failed: an equipped item has no runtime."));
+			return false;
+		}
+		Runtimes.Emplace(Pair.Value->EffectRuntime.Get());
+	}
+	for (const auto& Stage : SetRuntimes)
+	{
+		if (!Stage.Runtime)
+		{
+			UE_LOG(LogTer, Warning, TEXT("Recovery skips an inactive equipped set stage with no runtime."));
+			bEquipmentComplete = false;
+			continue;
+		}
+		Runtimes.Emplace(Stage.Runtime.Get());
+	}
+	TArray<TArray<FGameplayEffectSpecHandle>> Specs;
+	Specs.SetNum(Runtimes.Num());
+	for (int32 Index = 0; Index < Runtimes.Num(); ++Index)
+	{
+		FString Error;
+		bool bSkippedPassives = false;
+		if (!Runtimes[Index]->BuildRecoverySpecs(*AbilitySystem, Specs[Index], bSkippedPassives, Error))
+		{
+			UE_LOG(LogTer, Warning, TEXT("Equipment recovery preparation failed: %s"), *Error);
+			return false;
+		}
+		bEquipmentComplete &= !bSkippedPassives;
+	}
+	const auto AbortRecovery = [this, &Runtimes]()
+	{
+		for (const auto& Runtime : Runtimes) Runtime->RemoveEquipmentEffects();
+		// Old records would make RecalculateSets skip stages whose effects were just removed.
+		ClearSetEffects();
+		bSetsDirty = true;
+		TArray<TStrongObjectPtr<UTerEquipmentInstance>> CurrentItems;
+		for (const auto& Pair : EquipmentInstances)
+		{
+			if (Pair.Value) CurrentItems.Emplace(Pair.Value.Get());
+		}
+		for (const auto& Item : CurrentItems)
+		{
+			if (bEndingEquipment) break;
+			if (GetEquipmentInstance(Item->GetEquipmentSlot()) != Item.Get() || !Item->EffectRuntime) continue;
+			TStrongObjectPtr<UTerEquipmentEffectRuntime> Runtime(Item->EffectRuntime.Get());
+			// A callback may have equipped a new item; leave its already-active runtime alone.
+			if (Runtime->IsActive()) continue;
+			UAbilitySystemComponent* CurrentASC = TerEquipmentManagerComponentPrivate::GetAbilitySystem(GetOwner());
+			if (!CurrentASC || !CurrentASC->IsOwnerActorAuthoritative()) break;
+			const auto IsStillEquipped = [this, &Item, &Runtime]()
+			{
+				return !bEndingEquipment && GetEquipmentInstance(Item->GetEquipmentSlot()) == Item.Get()
+					&& Item->EffectRuntime == Runtime.Get();
+			};
+			TArray<FGameplayEffectSpecHandle> RepairSpecs;
+			FString Error;
+			bool bSkippedPassives = false;
+			if (!Runtime->BuildRecoverySpecs(*CurrentASC, RepairSpecs, bSkippedPassives, Error))
+			{
+				UE_LOG(LogTer, Warning, TEXT("Interrupted recovery could not prepare equipment repair: %s"), *Error);
+				continue;
+			}
+			if (!Runtime->ReapplyRecoveryEffects(CurrentASC, RepairSpecs) || !IsStillEquipped())
+			{
+				Runtime->RemoveEquipmentEffects();
+				UE_LOG(LogTer, Warning, TEXT("Interrupted recovery could not restore equipment '%s'."), *GetNameSafe(Item.Get()));
+				continue;
+			}
+			Runtime->StartEventSubscriptions();
+			Runtime->GrantPassiveAbilities();
+			if (!IsStillEquipped()) Runtime->RemoveEquipmentEffects();
+		}
+		// The mutation scope rebuilds sets from current equipment before returning to PlayerState.
+		UE_LOG(LogTer, Warning, TEXT("Equipment recovery interrupted or rejected; attempted current equipment repair and queued set rebuild."));
+		return false;
+	};
+	for (const auto& Runtime : Runtimes)
+	{
+		Runtime->RemoveEquipmentEffects();
+		if (!IsCurrent()) return AbortRecovery();
+	}
+	RemoveTemporaryPlayerEffects();
+	if (!IsCurrent()) return AbortRecovery();
+	for (int32 Index = 0; Index < Runtimes.Num(); ++Index)
+	{
+		// Do not retain source tags from the temporary effects removed after preparation.
+		for (const auto& Spec : Specs[Index]) Spec.Data->RecaptureSourceActorTags();
+		if (!Runtimes[Index]->ReapplyRecoveryEffects(AbilitySystem, Specs[Index]) || !IsCurrent())
+		{
+			return AbortRecovery();
+		}
+	}
+	for (const auto& Runtime : Runtimes) Runtime->StartEventSubscriptions();
+	for (const auto& Runtime : Runtimes)
+	{
+		Runtime->GrantPassiveAbilities();
+		if (!Runtime->IsActive() || !IsCurrent()) return AbortRecovery();
+	}
+	if (APawn* Pawn = Cast<APawn>(Avatar.Get())) InitializeEquipmentForAvatar(Pawn);
+	if (!IsCurrent()) return AbortRecovery();
+	return bEquipmentComplete;
 }
 
 void UTerEquipmentManagerComponent::HandleItemDefinitionLoaded(

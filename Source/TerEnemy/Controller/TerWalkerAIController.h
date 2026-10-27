@@ -15,6 +15,7 @@ struct FAIStimulus;
 class UStateTree;
 class UStateTreeAIComponent;
 class UAISenseConfig_Sight;
+class UAbilitySystemComponent;
 struct FPathFollowingResult;
 
 DECLARE_DELEGATE_OneParam(FOnChargeMoveFinished, const FPathFollowingResult&);
@@ -24,7 +25,7 @@ class TERENEMY_API ATerWalkerAIController : public AAIController {
 	GENERATED_BODY()
 
 public:
-	ATerWalkerAIController();
+	ATerWalkerAIController(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<ATerCharacter> TargetPlayer;
@@ -66,11 +67,14 @@ protected:
 	
 	virtual void OnPossess(APawn* InPawn) override;
 	virtual void OnUnPossess() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	
 	UFUNCTION()
 	void OnTargetPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus);
 	
 private:
+	void ClearPlayerDeathSubscription();
+	void CleanupPossession();
 	
 	FTimerHandle CheckApproachDistanceTimerHandle;
 	FTimerHandle CheckNeedChaseTimerHandle;
@@ -91,6 +95,7 @@ private:
 	void HandlePlayerAttackStarted(FGameplayTag Channel, const FTerPlayerAttackStartedMessage& Message);
 	
 	FDelegateHandle PlayerDeathHandle;
+	TWeakObjectPtr<UAbilitySystemComponent> PlayerDeathAbilitySystem;
 	void HandlePlayerDeathChanged(const FGameplayTag Tag, int32 NewCount);
 
 };

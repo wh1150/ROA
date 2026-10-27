@@ -2,6 +2,7 @@
 
 #include "GameFramework/PlayerController.h"
 #include "Items/Fragment/TerItemFragment_UI.h"
+#include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
 #include "Items/QuickBar/TerQuickBarComponent.h"
 #include "Items/TerItemActionDisplayData.h"
 #include "Items/TerItemDefinition.h"
@@ -43,6 +44,9 @@ void UTerItemEntryViewModel::Refresh()
     UE_MVVM_SET_PROPERTY_VALUE(Quantity, Definition ? ItemInstance->GetStackCount() : 0);
     UE_MVVM_SET_PROPERTY_VALUE(Category, Definition ? Definition->ItemCategory : FGameplayTag());
     UE_MVVM_SET_PROPERTY_VALUE(bEquipped, Definition && ItemInstance->IsEquipped());
+    const UTerItemFragment_EquipmentEffects* Effects = Definition
+        ? Definition->FindFragment<UTerItemFragment_EquipmentEffects>() : nullptr;
+    UE_MVVM_SET_PROPERTY_VALUE(bHasSetBonus, Effects && Effects->SetDefinition != nullptr);
 
     const UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr;
     // Context is a snapshot: always ask the manager again when refreshing presentation.

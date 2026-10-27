@@ -11,12 +11,14 @@ class UMaterialInstanceDynamic;
 class UDecalComponent;
 class UNiagaraComponent;
 class UNiagaraSystem;
+class UTerSwordWaveScarDefinition;
 struct FCollisionQueryParams;
 
 struct FTerSwordWaveScar
 {
 	TWeakObjectPtr<UDecalComponent> Decal;
 	TWeakObjectPtr<UMaterialInstanceDynamic> Material;
+	TWeakObjectPtr<UNiagaraComponent> Effects;
 	FVector Start;
 	FVector Direction;
 	float Length = 0.0f;
@@ -32,7 +34,7 @@ class TERGAME_API ATerSwordWaveActor : public AActor
 
 public:
 	ATerSwordWaveActor();
-	void Initialize(const FVector& Direction);
+	void Initialize(const FVector& Direction, bool bInLeaveScars);
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sword Wave", meta=(ClampMin="0.0"))
 	float Damage = 35.0f;
@@ -61,27 +63,17 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sword Wave")
 	TObjectPtr<UMaterialInterface> Material;
 
-	/** No material disables surface scars, including their contact queries. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sword Wave|Scar")
-	TObjectPtr<UMaterialInterface> ScarMaterial;
+	/** Selects the scar's appearance and sizing; the montage notify enables painting. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sword Wave|Scar", meta=(BlueprintBaseOnly))
+	TSubclassOf<UTerSwordWaveScarDefinition> ScarClass;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sword Wave|Scar", meta=(ClampMin="1.0", Units="cm"))
-	float ScarWidth = 80.0f;
+	/** Scars painted per surface contact over the whole flight; 0 = unlimited. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sword Wave|Scar", meta=(ClampMin="0"))
+	int32 ScarMaxCount = 0;
 
-	/** Length multiplier along surface travel. Frontal blade-span scars keep their original length. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sword Wave|Scar", meta=(ClampMin="0.01"))
-	float ScarLengthScale = 10.0f;
-
-	/** Seconds to keep the painted scar before erasing begins. Does not change erase speed. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sword Wave|Scar", meta=(ClampMin="0.0", Units="s"))
-	float ScarFadeDelay = 0.0f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sword Wave|Scar", meta=(ClampMin="10.0", Units="cm"))
-	float ScarSampleDistance = 40.0f;
-
-	/** Distance along a continuous surface contact between decal spawns. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sword Wave|Scar", meta=(ClampMin="10.0", Units="cm"))
-	float ScarSpawnDistance = 200.0f;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
@@ -90,7 +82,25 @@ protected:
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
+	// Hidden legacy defaults remain readable until the existing BP is assigned a scar definition.
+	// Initialize also uses these fields as the wave's immutable resolved scar settings.
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> ScarMaterial;
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraSystem> ScarEffect;
+	UPROPERTY()
+	float ScarWidth = 80.0f;
+	UPROPERTY()
+	float ScarLengthScale = 10.0f;
+	UPROPERTY()
+	float ScarFadeDelay = 0.0f;
+	UPROPERTY()
+	float ScarSampleDistance = 40.0f;
+	UPROPERTY()
+	float ScarSpawnDistance = 200.0f;
+
 	void MoveAndHit(float Step);
+	void FinishTravel();
 	void LeaveScars(const FVector& Start, float Step, const FCollisionQueryParams& Query);
 	void SampleScarContacts(const FVector& Center, float SampleTime, const FCollisionQueryParams& Query);
 	void UpdateScarProgress(int32 ContactIndex, const FVector* ContactPoint);
@@ -107,10 +117,12 @@ private:
 	TArray<FTerSwordWaveScar> DrawingScars;
 	FHitResult ScarContacts[6];
 	float ScarDistanceSinceSpawn[6] = {};
+	int32 ScarSpawnCount[6] = {};
 	float DistanceToScarSample = 0.0f;
 	FVector TravelDirection = FVector::ForwardVector;
 	FVector HalfSize = FVector::OneVector;
 	float Travelled = 0.0f;
 	float StopDistance = 0.0f;
 	bool bHitWall = false;
+	bool bLeaveScars = false;
 };

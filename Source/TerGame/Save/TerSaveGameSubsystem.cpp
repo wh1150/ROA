@@ -404,6 +404,7 @@ bool UTerSaveGameSubsystem::RequestRuntimeLoad(const FString& SlotName, const FG
 		Manager->RegisterLoadingProcessor(Processor);
 	}
 	RuntimeLoadTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::TickRuntimeLoad));
+	OnRuntimeLoadStarted.Broadcast();
 	return true;
 }
 
@@ -1331,6 +1332,7 @@ void UTerSaveGameSubsystem::ApplyPreparedSaveSections(const TArray<FPreparedSave
 	}
 
 	DiscardPreparedSaveSections(PreparedSections);
+	OnSaveSectionsApplied.Broadcast();
 }
 
 void UTerSaveGameSubsystem::DiscardPreparedSaveSections(const TArray<FPreparedSaveSection>& PreparedSections) const

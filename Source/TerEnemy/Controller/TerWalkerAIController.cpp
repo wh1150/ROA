@@ -15,11 +15,21 @@
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Combat/TerEnemyCombatComponent.h"
 #include "Ability/TerGA_EnemyCharge.h"
+#include "Navigation/CrowdFollowingComponent.h"
 
-ATerWalkerAIController::ATerWalkerAIController()
+ATerWalkerAIController::ATerWalkerAIController(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UCrowdFollowingComponent>(TEXT("PathFollowingComponent")))
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
+	
+	UCrowdFollowingComponent* CrowdFollowing = CastChecked<UCrowdFollowingComponent>(GetPathFollowingComponent());
+	CrowdFollowing->SetCrowdObstacleAvoidance(true, false);
+	CrowdFollowing->SetCrowdSeparation(true, false);
+	CrowdFollowing->SetCrowdSeparationWeight(2.f, false);
+	CrowdFollowing->SetCrowdCollisionQueryRange(600.f, false);
+	CrowdFollowing->SetCrowdAvoidanceQuality(ECrowdAvoidanceQuality::Medium, false);
+	CrowdFollowing->SetCrowdRotateToVelocity(false);
 	
 	AIPerception = CreateDefaultSubobject<UAIPerceptionComponent>(TEXT("AIPerception"));
 	SetPerceptionComponent(*AIPerception);
@@ -49,10 +59,13 @@ void ATerWalkerAIController::SendAIEvent(const FGameplayTag EventTag) const
 
 void ATerWalkerAIController::SetCombatTarget(ACharacter* Player)
 {
-	if (!IsValid(Player)) return;
+	ATerCharacter* NewTarget = Cast<ATerCharacter>(Player);
+	if (!IsValid(NewTarget) || !NewTarget->GetAbilitySystemComponent()) return;
+	if (NewTarget->GetAbilitySystemComponent()->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)) return;
 	if (TargetPlayer == Player) return;
 	
-	TargetPlayer = Cast<ATerCharacter>(Player);
+	ClearPlayerDeathSubscription();
+	TargetPlayer = NewTarget;
 	SetActorTickEnabled(true);
 	SetFocus(Player, EAIFocusPriority::Gameplay);
 	
@@ -64,7 +77,8 @@ void ATerWalkerAIController::SetCombatTarget(ACharacter* Player)
 	}
 	
 	// 플레이어 사망 태그 구독
-	PlayerDeathHandle = TargetPlayer->GetAbilitySystemComponent()
+	PlayerDeathAbilitySystem = TargetPlayer->GetAbilitySystemComponent();
+	PlayerDeathHandle = PlayerDeathAbilitySystem.Get()
 		->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &ThisClass::HandlePlayerDeathChanged);
 	
@@ -377,21 +391,59 @@ void ATerWalkerAIController::OnPossess(APawn* InPawn)
 	}
 	
 	ControlledEnemy = Cast<ATerWalkerCharacter>(InPawn);
+	if (!ControlledEnemy) return;
+	AIPerception->OnTargetPerceptionUpdated.AddUniqueDynamic(this, &ThisClass::OnTargetPerceptionUpdated);
+	AIPerception->SetSenseEnabled(UAISense_Sight::StaticClass(), true);
 	StateTreeAIComponent->StartLogic();
 }
 
 void ATerWalkerAIController::OnUnPossess()
 {
-	ControlledEnemy = nullptr;
+	CleanupPossession();
+	Super::OnUnPossess();
+}
+
+void ATerWalkerAIController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	CleanupPossession();
+	Super::EndPlay(EndPlayReason);
+}
+
+void ATerWalkerAIController::ClearPlayerDeathSubscription()
+{
+	if (UAbilitySystemComponent* ASC = PlayerDeathAbilitySystem.Get())
+	{
+		ASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved).Remove(PlayerDeathHandle);
+	}
+	PlayerDeathHandle.Reset();
+	PlayerDeathAbilitySystem.Reset();
+}
+
+void ATerWalkerAIController::CleanupPossession()
+{
+	if (IsValid(StateTreeAIComponent)) StateTreeAIComponent->StopLogic(TEXT("Unpossess"));
 	PlayerAttackListener.Unregister();
+	ClearPlayerDeathSubscription();
+	CancelCombatMovement();
 	GetWorld()->GetTimerManager().ClearTimer(CheckPlayerInZOffsetTimerHandle);
 	GetWorld()->GetTimerManager().ClearTimer(PlayerDeathReturnHomeTimerHandle);
-	Super::OnUnPossess();
+	OnChargeMoveFinished.Unbind();
+	if (IsValid(AIPerception))
+	{
+		AIPerception->OnTargetPerceptionUpdated.RemoveDynamic(this, &ThisClass::OnTargetPerceptionUpdated);
+		AIPerception->SetSenseEnabled(UAISense_Sight::StaticClass(), false);
+		AIPerception->ForgetAll();
+	}
+	ClearFocus(EAIFocusPriority::Gameplay);
+	SetActorTickEnabled(false);
+	if (IsValid(ControlledEnemy)) ControlledEnemy->TargetPlayer = nullptr;
+	TargetPlayer = nullptr;
+	ControlledEnemy = nullptr;
 }
 
 void ATerWalkerAIController::OnTargetPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus)
 {
-	if (!IsValid(Actor)) return;
+	if (!IsValid(Actor) || !IsValid(ControlledEnemy) || !ControlledEnemy->CombatComponent || ControlledEnemy->CombatComponent->IsDead()) return;
 	if (Stimulus.Type != UAISense::GetSenseID<UAISense_Sight>()) return;
 	
 	ATerCharacter* Player = Cast<ATerCharacter>(Actor);
@@ -416,6 +468,7 @@ void ATerWalkerAIController::OnTargetPerceptionUpdated(AActor* Actor, FAIStimulu
 // 플레이어가 근거리에서 공격 시 회피율에 따라 Dodge
 void ATerWalkerAIController::HandlePlayerAttackStarted(FGameplayTag Channel, const FTerPlayerAttackStartedMessage& Message)
 {
+	if (!IsValid(TargetPlayer) || !IsValid(ControlledEnemy)) return;
 	if ((TargetPlayer->GetActorLocation() - ControlledEnemy->GetActorLocation()).Size2D() <= ControlledEnemy->MinAvoidanceDistance)
 	{
 		if (FMath::RandRange(0.f, 1.f) <= ControlledEnemy->AvoidanceProbability)
@@ -436,7 +489,7 @@ void ATerWalkerAIController::HandlePlayerDeathChanged(const FGameplayTag Tag, in
 	FTimerDelegate ReturnHomeDelegate;
 	ReturnHomeDelegate.BindWeakLambda(this, [this]()
 	{
-		if (ControlledEnemy->CombatComponent->IsDead()) return;
+		if (!IsValid(ControlledEnemy) || ControlledEnemy->CombatComponent->IsDead()) return;
 		SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeRequested);
 	});
 
@@ -446,8 +499,11 @@ void ATerWalkerAIController::HandlePlayerDeathChanged(const FGameplayTag Tag, in
 // Approach/Chase 타이머, 모든 이동 RequestID 및 이동 정리.
 void ATerWalkerAIController::CancelCombatMovement()
 {
-	GetWorld()->GetTimerManager().ClearTimer(CheckApproachDistanceTimerHandle);
-	GetWorld()->GetTimerManager().ClearTimer(CheckNeedChaseTimerHandle);
+	if (const UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(CheckApproachDistanceTimerHandle);
+		World->GetTimerManager().ClearTimer(CheckNeedChaseTimerHandle);
+	}
 
 	ApproachRequestID = FAIRequestID::InvalidRequest;
 	BackStepRequestID = FAIRequestID::InvalidRequest;
@@ -466,6 +522,7 @@ void ATerWalkerAIController::CancelCombatMovement()
 
 bool ATerWalkerAIController::ReturnHome()
 {
+	if (!IsValid(ControlledEnemy)) return false;
 	CancelCombatMovement();
 	
 	// Charge GA 취소
@@ -494,17 +551,23 @@ bool ATerWalkerAIController::ReturnHome()
 	ClearFocus(EAIFocusPriority::Gameplay);
 	SetActorTickEnabled(false);
 	PlayerAttackListener.Unregister();
-	PlayerDeathHandle.Reset();
+	ClearPlayerDeathSubscription();
 	TargetPlayer = nullptr;
 	ControlledEnemy->TargetPlayer = nullptr;
-	ControlledEnemy->GetCharacterMovement()->bUseControllerDesiredRotation = false;
-	ControlledEnemy->GetCharacterMovement()->bOrientRotationToMovement = true;
+	
+	UCharacterMovementComponent* CM = ControlledEnemy->GetCharacterMovement();
+	CM->bUseControllerDesiredRotation = false;
+	CM->bOrientRotationToMovement = true;
+	CM->MaxWalkSpeed = ControlledEnemy->DefaultWalkSpeed;
 	GetWorld()->GetTimerManager().ClearTimer(CheckPlayerInZOffsetTimerHandle);
 	
 	if (UTerWalkerSquadSubsystem* SquadSubsystem = GetWorld()->GetSubsystem<UTerWalkerSquadSubsystem>())
 	{
 		const int32* SquadIndex = SquadSubsystem->EnemyToSquadIndex.Find(ControlledEnemy);
-		SquadSubsystem->Squads[*SquadIndex].bPlayerDiscovered = false;
+		if (SquadIndex && SquadSubsystem->Squads.IsValidIndex(*SquadIndex))
+		{
+			SquadSubsystem->Squads[*SquadIndex].bPlayerDiscovered = false;
+		}
 	}
 
 	return true;
@@ -527,7 +590,11 @@ void ATerWalkerAIController::StopChargeMovement()
 	ChargeRequestID = FAIRequestID::InvalidRequest;
 	StopMovement();
 
-	ControlledEnemy->GetCharacterMovement()->StopMovementImmediately();
+	// 폰 Destroy 시 UnPossess가 ASC 정리(돌진 GA 종료)보다 먼저 와서 null일 수 있다.
+	if (IsValid(ControlledEnemy))
+	{
+		ControlledEnemy->GetCharacterMovement()->StopMovementImmediately();
+	}
 }
 
 // 사망 시 정리
@@ -542,14 +609,7 @@ void ATerWalkerAIController::HandleWalkerDeath()
 	CancelCombatMovement();
 	PlayerAttackListener.Unregister();
 
-	if (IsValid(TargetPlayer) && PlayerDeathHandle.IsValid())
-	{
-		if (UAbilitySystemComponent* PlayerASC = TargetPlayer->GetAbilitySystemComponent())
-		{
-			PlayerASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved).Remove(PlayerDeathHandle);
-		}
-	}
-	PlayerDeathHandle.Reset();
+	ClearPlayerDeathSubscription();
 
 	ClearFocus(EAIFocusPriority::Gameplay);
 	SetActorTickEnabled(false);

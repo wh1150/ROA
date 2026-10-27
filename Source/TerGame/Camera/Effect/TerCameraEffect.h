@@ -126,6 +126,7 @@ class TERGAME_API FTerCameraEffectRuntime
 {
 public:
 	bool Play(FGameplayTag EffectTag, float Duration);
+	void Stop(FGameplayTag EffectTag);
 	void Advance(float DeltaTime);
 	void Clear();
 	void SetBlocked(bool bInBlocked);

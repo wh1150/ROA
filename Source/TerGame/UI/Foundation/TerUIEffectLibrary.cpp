@@ -1,5 +1,7 @@
 #include "UI/Foundation/TerUIEffectLibrary.h"
 
+#include "Blueprint/UserWidget.h"
+
 #include "Curves/CurveFloat.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
@@ -455,4 +457,13 @@ FTerUITextDecodeCache UTerUIEffectLibrary::PrepareTextDecode(
 FString UTerUIEffectLibrary::EvaluateTextDecode(const FTerUITextDecodeCache& Cache, float Progress)
 {
     return MakeScrambledText(Cache.Glyphs, Cache.RestoreProgress, Cache.RandomGlyphs, Progress);
+}
+
+void UTerUIEffectLibrary::RevealWidgetText(UUserWidget* Host, UTextBlock* Text,
+    const FTerUITextRevealSettings& Settings, float Delay)
+{
+    if (Host && Text && !Host->IsDesignTime())
+    {
+        Host->GetOrAddExtension<UTerUITextRevealExtension>().Play(Text, Settings, Delay);
+    }
 }

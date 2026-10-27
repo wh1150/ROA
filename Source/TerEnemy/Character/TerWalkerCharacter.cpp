@@ -25,6 +25,9 @@
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
 #include "Character/TerCharacter.h"
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
+#include "Common/TerWeaponAirTrailComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Physics/TerPhysics.h"
 
 ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
@@ -32,6 +35,7 @@ ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitial
 {
 	TargetRankTag = TerCombatGameplayTags::Character_Type_Enemy_Normal;
 	PrimaryActorTick.bCanEverTick = false;
+	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 	
 	bUseControllerRotationYaw = false;
 	GetCharacterMovement()->bOrientRotationToMovement = false;
@@ -53,6 +57,7 @@ ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitial
 	DamageReceiverComponent = CreateDefaultSubobject<UTerMonsterDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerEnemyCombatComponent>(TEXT("CombatComponent"));
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
+	WeaponAirTrail = CreateDefaultSubobject<UTerWeaponAirTrailComponent>(TEXT("WeaponAirTrail"));
 }
 
 UAbilitySystemComponent* ATerWalkerCharacter::GetAbilitySystemComponent() const
@@ -62,7 +67,6 @@ UAbilitySystemComponent* ATerWalkerCharacter::GetAbilitySystemComponent() const
 
 bool ATerWalkerCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
-	
 	return DamageReceiverComponent && DamageReceiverComponent->ReceiveCombatHit(Request);
 }
 
@@ -83,9 +87,22 @@ void ATerWalkerCharacter::BeginPlay()
 	HomeLocation = GetActorLocation();
 	HomeRotation = GetActorRotation();
 	
-	GetCharacterMovement()->GetNavMovementProperties()->bUseAccelerationForPaths = true;
-	GetCharacterMovement()->MaxDepenetrationWithPawn = 0.f;			// 겹칠 때 밀려나지 않도록 설정
-	GetCharacterMovement()->MaxDepenetrationWithPawnAsProxy = 0.f;	// 겹칠 때 밀려나지 않도록 설정
+	UCharacterMovementComponent* CM = GetCharacterMovement();
+	CM->GetNavMovementProperties()->bUseAccelerationForPaths = true;
+	CM->MaxDepenetrationWithPawn = 0.f;			// 겹칠 때 밀려나지 않도록 설정
+	CM->MaxDepenetrationWithPawnAsProxy = 0.f;	// 겹칠 때 밀려나지 않도록 설정
+	CM->SetAvoidanceEnabled(false);		// RVO 비활성화
+	
+	// Walker 간 메시 충돌 무시
+	GetCapsuleComponent()->SetCollisionResponseToChannel(TerObjectType::Enemy, ECR_Block);
+	GetMesh()->SetCollisionResponseToChannel(TerObjectType::Enemy, ECR_Ignore);
+
+	TInlineComponentArray<UStaticMeshComponent*> StaticMeshes(this);
+	for (UStaticMeshComponent* StaticMesh : StaticMeshes)
+	{
+		if (!StaticMesh->IsAttachedTo(GetMesh())) continue;
+		StaticMesh->SetCollisionResponseToChannel(TerObjectType::Enemy, ECR_Ignore);
+	}
 	
 	CombatComponent->SetFinishReactionWithoutMontage(true);
 	CombatComponent->OnReactionRequested.AddUniqueDynamic(this, &ThisClass::HandleCombatReaction);
@@ -157,8 +174,11 @@ bool ATerWalkerCharacter::IsTargetWithinSightHeight(const ACharacter* Target) co
 
 void ATerWalkerCharacter::OnSquadEngaged(ATerCharacter* Player)
 {
-	if (!IsValid(Player)) return;
+	if (!IsValid(Player) || !IsValid(AIController)) return;
 
+	MaintainDistanceToPlayer = GetCapsuleComponent()->GetScaledCapsuleRadius() + 
+		Player->GetCapsuleComponent()->GetScaledCapsuleRadius() + AttackDistanceAdjustment;
+	
 	TargetPlayer = Player;
 	AIController->SetCombatTarget(Player);
 }
@@ -273,7 +293,12 @@ bool ATerWalkerCharacter::SetAttackWarpTarget()
 
 bool ATerWalkerCharacter::StartDraw()
 {
-	if (bDrawn) return true;
+	if (bDrawn)
+	{
+		if (!IsValid(AIController)) return false;
+		AIController->SendAIEvent(TerEnemyNativeGameplayTags::Enemy_DrawFinished);
+		return true;
+	}
 
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	if (!IsValid(AnimInstance) || !IsValid(MontageData) || !IsValid(MontageData->DrawMontage)) return false;
@@ -333,6 +358,7 @@ bool ATerWalkerCharacter::StartTurn(const float TargetYaw)
 
 	if (AnimInstance->Montage_Play(TurnMontage) <= 0.f) return false;
 	bTurnMontageEnded = false;
+	bTurnMontageInterrupted = false;
 	
 	FOnMontageEnded EndDelegate;
 	EndDelegate.BindUObject(this, &ThisClass::OnTurnMontageEnded);
@@ -344,7 +370,7 @@ bool ATerWalkerCharacter::StartTurn(const float TargetYaw)
 bool ATerWalkerCharacter::StartDodge()
 {
 	if (DodgeInvulnerabilityHandle.IsValid() || !CombatComponent || CombatComponent->IsDead()
-	|| !IsValid(TargetPlayer) || !IsValid(MotionWarpingComponent)) return false;
+	|| !IsValid(TargetPlayer) || !IsValid(MotionWarpingComponent) || !IsValid(AIController)) return false;
 	
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	if (!IsValid(AnimInstance) || !IsValid(MontageData) || !IsValid(MontageData->DodgeMontage)) return false;
@@ -533,8 +559,11 @@ void ATerWalkerCharacter::RefillAttackBag(TArray<int32>& AttackBag, int32 Montag
 
 void ATerWalkerCharacter::HandleAttackComboLink()
 {
+	// 플레이어와 거리 체크
+	const float CurrentDistance = (GetActorLocation() - TargetPlayer->GetActorLocation()).Size2D();
+	
 	// 최대 연속 공격 수 처리
-	if (CurrentAttackComboCount >= MaxAttackComboCount)
+	if (CurrentAttackComboCount >= MaxAttackComboCount || CurrentDistance < MaintainDistanceToPlayer)
 	{
 		CurrentAttackComboCount = 0;
 		return;
@@ -558,9 +587,9 @@ void ATerWalkerCharacter::HandleAttackComboLink()
 void ATerWalkerCharacter::HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection)
 {
 	EndDodgeInvulnerability(); // Dodge 무적 해제
+	if (!IsValid(AIController)) return;
 	
 	const ETerCombatReaction Reaction = Result.Reaction;
-	AIController->CancelCombatMovement();
 	if (Reaction == ETerCombatReaction::Death)
 	{
 		AIController->HandleWalkerDeath();
@@ -573,6 +602,7 @@ void ATerWalkerCharacter::HandleCombatReaction(FTerCombatReactionResult Result, 
 
 void ATerWalkerCharacter::HandleCombatReactionFinished(FTerCombatReactionResult Result)
 {
+	if (!IsValid(AIController)) return;
 	AIController->SendAIEvent(TerEnemyNativeGameplayTags::Enemy_HitReactFinished);
 }
 
@@ -663,9 +693,7 @@ void ATerWalkerCharacter::OnSheatheMontageBlendedIn(UAnimMontage* Montage)
 void ATerWalkerCharacter::OnSheatheMontageEnded(UAnimMontage* Montage, bool bInterrupted)
 {
 	if (Montage != MontageData->SheatheMontage.Get()) return;
-	
 	if (!bInterrupted) bDrawn = false;
-	
 	if (!IsValid(AIController)) return;
 	
 	const FGameplayTag EventTag = bInterrupted ? TerEnemyNativeGameplayTags::Enemy_SheatheFailed : TerEnemyNativeGameplayTags::Enemy_SheatheFinished;

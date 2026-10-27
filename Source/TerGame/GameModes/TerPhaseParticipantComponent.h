@@ -23,6 +23,12 @@ public:
 	void ApplyPhaseDefinition(const UTerGamePhaseDefinition* PhaseDefinition);
 	void ClearActivePhaseDefinition(const UTerGamePhaseDefinition* PhaseDefinition);
 
+	/** Phase-owned effects survive player rest/respawn recovery, including timed effects. */
+	bool OwnsActiveGameplayEffect(FActiveGameplayEffectHandle Handle) const
+	{
+		return ActiveGameplayEffectHandles.Contains(Handle);
+	}
+
 	/** Read-only runtime summary used by the persistent Ter debug overlay. */
 	FString GetDebugSummary() const;
 

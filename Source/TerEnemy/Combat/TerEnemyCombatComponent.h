@@ -17,6 +17,7 @@ public:
 	virtual void HandleDamageResolved(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution) override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	void EndKnockback();
+	void NotifyAttackEnd();
 	
 protected:
 	virtual void EnterDeath(const FVector& AttackDirection) override;
@@ -32,6 +33,9 @@ private:
 	UPROPERTY(EditDefaultsOnly, meta=(ClampMin="0.0", Units="s"))
 	float KnockbackDuration = 0.2f;
 
+	bool bKnockbackActive = false;
+	bool bRootMotionSuppressedByKnockback = false;
+	bool bWaitForAttackEnd = false;
 	uint16 KnockbackRootMotionSourceID = 0;
 	TWeakObjectPtr<UAnimInstance> KnockbackAnimInstance;
 	TEnumAsByte<ERootMotionMode::Type> PreviousKnockbackRootMotionMode = ERootMotionMode::NoRootMotionExtraction;

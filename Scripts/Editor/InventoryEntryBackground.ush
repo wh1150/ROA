@@ -1,0 +1,70 @@
+float age = IsExiting > 0.5 ? max(ExitStartAge - max(Time - ExitStartTime, 0.0), 0.0) :
+    max(Time - EntryStartTime, 0.0);
+float desat = DesaturationDuration > 0.0 ? saturate(age / DesaturationDuration) : 1.0;
+float radius = max(WaveRadiusWorld, 1.0);
+float distanceWorld = length(SurfacePosition - WaveOriginWorld.xyz);
+float distanceFromCenter = distanceWorld / radius;
+float desatRadius = desat * radius;
+float worldDesatMask = desat <= 0.0 ? 0.0 : 1.0 - smoothstep(
+    max(0.0, desatRadius - max(WaveSoftnessWorld, 0.01)), desatRadius, distanceWorld);
+// Cover distant scenery and sky from the vignette edges inward, completing within the original duration.
+float skyDuration = min(max(SkyFadeDuration, 0.0001), max(DesaturationDuration, 0.0001));
+float skyProgress = saturate((age - max(0.0, DesaturationDuration - skyDuration)) / skyDuration);
+skyProgress = smoothstep(0.0, 1.0, skyProgress);
+float2 resolution = rcp(max(float2(length(ddx(UV)), length(ddy(UV))), 0.000001));
+float aspect = resolution.x / max(resolution.y, 1.0);
+float edgeRadius = saturate(length((UV - 0.5) * float2(aspect, 1.0)) /
+    max(length(float2(aspect, 1.0) * 0.5), 0.0001));
+float feather = clamp(SkyFadeSoftness, 0.01, 1.0);
+float skyDelay = (1.0 - edgeRadius) * (1.0 - feather);
+float skyMask = smoothstep(skyDelay, skyDelay + feather, skyProgress);
+float desatMask = max(worldDesatMask, skyMask);
+
+// World-space projection follows the dominant wall/floor normal, independent of camera movement.
+float3 normal = abs(WorldNormal.rgb);
+float2 surfacePosition = normal.z >= max(normal.x, normal.y) ? SurfacePosition.xy :
+    (normal.x >= normal.y ? SurfacePosition.yz : SurfacePosition.xz);
+float spacing = max(GridSpacingWorld, 1.0);
+float2 cellUV = surfacePosition / spacing;
+float2 cell = floor(cellUV);
+float randomValue = frac(sin(dot(cell, float2(127.1, 311.7))) * 43758.5453);
+float threshold = distanceFromCenter + randomValue * saturate(GridScatter);
+float fillAge = age - max(PixelFillDelay, 0.0);
+float fill = PixelFillDuration > 0.0 ? saturate(fillAge / PixelFillDuration) : step(0.0, fillAge);
+float cellReveal = fill <= 0.0 ? 0.0 : step(threshold, fill);
+float2 p = abs((frac(cellUV + 0.5) - 0.5) * spacing);
+float halfWidth = clamp(CrossLineWidthWorld * 0.5, 0.01, spacing * 0.2);
+float arm = clamp(CrossArmLengthWorld, halfWidth, spacing * 0.45);
+float2 horizontal = p - float2(arm, halfWidth);
+float2 vertical = p - float2(halfWidth, arm);
+float h = length(max(horizontal, 0.0)) + min(max(horizontal.x, horizontal.y), 0.0);
+float v = length(max(vertical, 0.0)) + min(max(vertical.x, vertical.y), 0.0);
+float distanceToCross = min(h, v);
+float filterWidth = max(fwidth(distanceToCross), 0.01);
+float crossShape = 1.0 - smoothstep(-filterWidth * 0.5, filterWidth * 0.5, distanceToCross);
+
+float isPlayer = (BodyStencil > 0.0 && abs(Stencil.r - BodyStencil) < 0.5) ? 1.0 : 0.0;
+isPlayer *= step(CustomDepth.r, SceneDepth.r + 2.0);
+float backgroundMask = 1.0 - isPlayer;
+float luminance = dot(SceneColor.rgb, float3(0.2126, 0.7152, 0.0722));
+float3 desaturated = lerp(SceneColor.rgb, luminance.xxx,
+    desatMask * saturate(DesaturationStrength) * backgroundMask);
+float validSurface = SceneDepth.r < 10000000.0 ? 1.0 : 0.0;
+float reveal = cellReveal * backgroundMask * validSurface;
+float3 worldColor = lerp(desaturated, desaturated * saturate(WorldBrightness), reveal);
+float3 gridColor = lerp(worldColor, GridColor.rgb, crossShape * reveal * saturate(GridOpacity));
+
+// Integrate each repeating horizontal line over one pixel to preserve thin lines without hard aliasing.
+float rowSpacing = max(ScanlineSpacingPixels, 2.0);
+float rowWidth = clamp(ScanlineThicknessPixels, 0.0, rowSpacing);
+float duty = rowWidth / rowSpacing;
+float row = UV.y * resolution.y / rowSpacing;
+float footprint = max(fwidth(row), 0.0001);
+float a = row - footprint * 0.5;
+float b = row + footprint * 0.5;
+float integralA = floor(a) * duty + min(frac(a), duty);
+float integralB = floor(b) * duty + min(frac(b), duty);
+float rowCoverage = saturate((integralB - integralA) / footprint);
+// Screen-space scanlines also cover the character; world desaturation/grid exclusions remain independent.
+float rowOpacity = rowCoverage * saturate(ScanlineOpacity) * desat;
+return lerp(gridColor, ScanlineColor.rgb, rowOpacity);

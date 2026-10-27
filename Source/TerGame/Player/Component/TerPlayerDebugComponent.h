@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "Animation/AnimEnums.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "InputCoreTypes.h"
 #include "TimerManager.h"
@@ -16,7 +17,8 @@ enum class ETerPlayerDebugMode : uint8
 	Full,
 	Charge,
 	Hit,
-	JumpAttack UMETA(ToolTip="점프 공격의 현재 높이, End 전환 높이, 목표 및 실제 전진 거리와 전진 막힘 상태를 표시합니다.")
+	JumpAttack UMETA(ToolTip="점프 공격의 현재 높이, End 전환 높이, 목표 및 실제 전진 거리와 전진 막힘 상태를 표시합니다."),
+	RootMotion UMETA(ToolTip="연속 피격 넉백 직후 대쉬를 실행하여 루트 모션 모드의 저장 및 복구 충돌을 재현합니다.")
 };
 
 /** Draws the owning player's state, input results and recent combat events above its head. */
@@ -59,6 +61,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode == ETerPlayerDebugMode::Hit", EditConditionHides, ClampMin="0.01", Units="s"))
 	float DebugHitInterval = 0.5f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Root Motion", meta=(EditCondition="DebugMode == ETerPlayerDebugMode::RootMotion", EditConditionHides, ToolTip="연속 피격 넉백과 대쉬의 루트 모션 복구 충돌 시험을 시작합니다. 체력은 감소시키지 않으며 실제 넉백과 대쉬를 실행합니다."))
+	FKey RootMotionDebugKey = EKeys::F10;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug|Root Motion", meta=(EditCondition="DebugMode == ETerPlayerDebugMode::RootMotion", EditConditionHides, ClampMin="0.001", Units="s", ToolTip="피격 넉백 처리 후 대쉬 입력까지의 게임 시간입니다. 기본 0.03초는 0.1초 넉백과 겹치며, 0.1초보다 크게 설정하면 겹치지 않는 비교 시험을 할 수 있습니다."))
+	float RootMotionDebugDashDelay = 0.03f;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -66,6 +74,14 @@ protected:
 		FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
+	void StartRootMotionDebug();
+	void DashRootMotionDebug();
+	void FinishRootMotionDebug();
+	FTimerHandle RootMotionDebugTimer;
+	FString RootMotionDebugStatus;
+	bool bRootMotionDebugRunning = false;
+	TEnumAsByte<ERootMotionMode::Type> RootMotionDebugInitialMode = ERootMotionMode::NoRootMotionExtraction;
+
 	void ExecuteDebugHit();
 	void SimulateGuardHit();
 	void OnActionStateChanged(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message);

@@ -218,13 +218,14 @@ EStateTreeRunStatus FSwordWalkerSheatheTask::Tick(FStateTreeExecutionContext& Co
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
 	if (!IsValid(Data.Enemy)) return EStateTreeRunStatus::Failed;
-	
-	if (Data.Enemy->bTurnMontageInterrupted)
-	{
-		return EStateTreeRunStatus::Failed;
-	}
+	if (Data.Enemy->bTurnMontageInterrupted) return EStateTreeRunStatus::Failed;
 
-	return Data.Enemy->UpdateTurnToYaw(DeltaTime) && !Data.Enemy->bDrawn ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
+	// 회전 몽타주가 끝날 때까지 루트모션에 회전을 맡긴다.
+	if (!Data.Enemy->bTurnMontageEnded) return EStateTreeRunStatus::Running;
+
+	// 몽타주 종료 후 남은 각도만 보정한다.
+	const bool bRotationFinished = Data.Enemy->UpdateTurnToYaw(DeltaTime);
+	return bRotationFinished && !Data.Enemy->bDrawn ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
 }
 
 FWalkerReturnHomeTask::FWalkerReturnHomeTask()

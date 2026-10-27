@@ -47,7 +47,7 @@ public:
 	virtual UTerTargetInfoViewModel* CreateTargetInfoViewModel(UObject* Outer) override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual void OnCombatStateChanged(bool bInCombat) {}
+	virtual void OnCombatStateChanged(bool bInCombat);
 
 	/** Boss-owned tag catalog; its sounds load with this boss class. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|Sound")

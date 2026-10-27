@@ -6,6 +6,7 @@
 #include "Components/ListView.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UI/FrontEnd/TerInventoryScreen.h"
+#include "UI/FrontEnd/TerInventorySocketWidget.h"
 #include "UI/Viewmodel/TerEquipmentViewModel.h"
 #include "UI/Viewmodel/TerItemEntryViewModel.h"
 #include "Items/TerItemInstance.h"
@@ -176,6 +177,23 @@ void UTerInventoryPlayerWidget::OnModulePhaseChanged_Implementation(ETerInventor
         }
         MenuOwner->SetInventoryCameraProfile(Profile);
     }
+    if (Phase == ETerInventoryModulePhase::None && CharacterModuleLink)
+    {
+        RequestNavigationFocus();
+    }
+}
+
+UWidget* UTerInventoryPlayerWidget::GetNavigationFocusTarget() const
+{
+    if (bSelectingInventoryItem) return CommonListView_88;
+    if (bSocketListOpenRequested) return ModuleSocketList;
+    return CurrentModulePhase == ETerInventoryModulePhase::None && CharacterModuleLink
+        ? CharacterModuleLink->GetNavigationFocusTarget() : nullptr;
+}
+
+void UTerInventoryPlayerWidget::RequestNavigationFocus()
+{
+    bNavigationFocusPending = true;
 }
 
 void UTerInventoryPlayerWidget::ApplyModuleLinkFrame(UTerInventoryModuleLinkWidget* Link,
@@ -234,6 +252,7 @@ void UTerInventoryPlayerWidget::RefreshModuleSocketList()
     if (ModuleSocketList)
     {
         ModuleSocketList->SetListItems(GetModuleSocketItems());
+        bSocketFocusPending = true;
     }
     if (WGA_ModuleSocket_Open)
     {
@@ -257,6 +276,7 @@ void UTerInventoryPlayerWidget::OnModuleSocketCloseFinished_Implementation()
 void UTerInventoryPlayerWidget::ResetSocketSelection()
 {
     bSelectingInventoryItem = false;
+    bSocketFocusPending = false;
     if (EquipmentViewModel && EquipmentViewModel->bHasSelectedSlot)
     {
         EquipmentViewModel->ClearSelection();
@@ -285,31 +305,88 @@ void UTerInventoryPlayerWidget::ResetSocketSelection()
 
 void UTerInventoryPlayerWidget::SetEquipmentViewModel(UTerEquipmentViewModel* NewViewModel)
 {
+    // 입력은 BP가 만든 소스를 공유하고 표시 갱신은 BP View Bindings에 맡긴다.
     EquipmentViewModel = NewViewModel;
 }
 
-bool UTerInventoryPlayerWidget::EquipSelectedInventoryItem(UObject* Item)
+void UTerInventoryPlayerWidget::FocusSocketList()
 {
-    UTerItemInstance* Instance = Cast<UTerItemInstance>(Item);
+    if (ModuleSocketList && ModuleSocketList->GetNumItems() > 0)
+    {
+        ModuleSocketList->SetUserFocus(GetOwningPlayer());
+        ModuleSocketList->NavigateToIndex(SelectedModuleSocketIndex != INDEX_NONE ? SelectedModuleSocketIndex : 0);
+    }
+}
+
+void UTerInventoryPlayerWidget::UpdatePendingSocketFocus()
+{
+    if (bSocketFocusPending && bSocketListOpenRequested && ModuleSocketList
+        && !ModuleSocketList->GetDisplayedEntryWidgets().IsEmpty())
+    {
+        bSocketFocusPending = false;
+        FocusSocketList();
+    }
+    if (bNavigationFocusPending && MenuOwner.IsValid() && MenuOwner->IsActivated())
+    {
+        if (UWidget* Target = GetNavigationFocusTarget(); Target && Target->GetCachedWidget().IsValid())
+        {
+            // 생성/진입 연출과 CommonUI 활성화 순서로 실패하면 준비된 다음 프레임에 다시 시도한다.
+            Target->SetUserFocus(GetOwningPlayer());
+            if (Target->HasUserFocus(GetOwningPlayer()) || Target->HasUserFocusedDescendants(GetOwningPlayer()))
+            {
+                bNavigationFocusPending = false;
+            }
+        }
+    }
+}
+
+const UTerItemEntryViewModel* UTerInventoryPlayerWidget::FindInventoryCandidate(UObject* Item) const
+{
+    const UTerItemEntryViewModel* Entry = Cast<UTerItemEntryViewModel>(Item);
+    UTerItemInstance* Instance = Entry ? Entry->ItemInstance.Get() : Cast<UTerItemInstance>(Item);
     if (!bSelectingInventoryItem || !Instance || !EquipmentViewModel || !EquipmentViewModel->bHasSelectedSlot
         || CurrentModulePhase != ETerInventoryModulePhase::Character || !ShouldShowModuleSockets())
     {
-        return false;
+        return nullptr;
     }
     for (const UTerItemEntryViewModel* Candidate : EquipmentViewModel->Candidates)
     {
         if (Candidate && Candidate->ItemInstance == Instance)
         {
-            // 장착 수락과 비동기 로딩 완료는 구분한다. 소유권·전력·중복 검증은 기존 시스템이 맡는다.
-            return EquipmentViewModel->Equip(EquipmentViewModel->SelectedSlot, Instance);
+            return Candidate;
         }
     }
-    return false;
+    return nullptr;
+}
+
+bool UTerInventoryPlayerWidget::EquipSelectedInventoryItem(UObject* Item)
+{
+    const UTerItemEntryViewModel* Candidate = FindInventoryCandidate(Item);
+    if (!Candidate)
+    {
+        return false;
+    }
+    EquipmentViewModel->SelectInventoryItem(Candidate->ItemInstance);
+    // 장착 수락과 비동기 완료는 구분하며 소유권·전력·중복 검증은 기존 시스템에 맡긴다.
+    return EquipmentViewModel->Equip(EquipmentViewModel->SelectedSlot, Candidate->ItemInstance);
 }
 
 void UTerInventoryPlayerWidget::HandleInventoryItemClicked(UObject* Item)
 {
-    EquipSelectedInventoryItem(Item);
+    const UTerItemEntryViewModel* Candidate = FindInventoryCandidate(Item);
+    if (!Candidate)
+    {
+        return;
+    }
+    // 첫 클릭은 정보 미리보기만 갱신하고 같은 후보를 다시 클릭했을 때 장착한다.
+    if (EquipmentViewModel->SelectedInventoryItem == Candidate)
+    {
+        EquipSelectedInventoryItem(Item);
+    }
+    else
+    {
+        EquipmentViewModel->SelectInventoryItem(Candidate->ItemInstance);
+    }
 }
 
 bool UTerInventoryPlayerWidget::ReturnToSocketSelection()
@@ -319,10 +396,11 @@ bool UTerInventoryPlayerWidget::ReturnToSocketSelection()
         return false;
     }
     bSelectingInventoryItem = false;
-    if (ModuleSocketList)
+    if (EquipmentViewModel)
     {
-        ModuleSocketList->SetUserFocus(GetOwningPlayer());
+        EquipmentViewModel->SelectInventoryItem(nullptr);
     }
+    FocusSocketList();
     return true;
 }
 
@@ -362,10 +440,20 @@ void UTerInventoryPlayerWidget::UpdateSelectionIndicator(float DeltaTime)
             return;
         }
         const FGeometry& ParentGeometry = SocketListOverlay->GetCachedGeometry();
-        const FVector2D AnchorPoint = ParentGeometry.AbsoluteToLocal(AnchorGeometry.LocalToAbsolute(
-            FVector2D(0.0f, AnchorGeometry.GetLocalSize().Y * 0.5f)));
-        const FVector2D IndicatorPoint = ParentGeometry.AbsoluteToLocal(IndicatorGeometry.LocalToAbsolute(
-            FVector2D(0.0f, IndicatorGeometry.GetLocalSize().Y * 0.5f)));
+        // 회전된 세로 브러시도 시각 영역의 상하/좌우 기준으로 정렬한다. 크기·회전은 BP가 소유한다.
+        FBox2D AnchorBounds(ForceInit);
+        FBox2D IndicatorBounds(ForceInit);
+        const FVector2D Corners[] = { FVector2D(0, 0), FVector2D(1, 0), FVector2D(0, 1), FVector2D(1, 1) };
+        for (const FVector2D& Corner : Corners)
+        {
+            AnchorBounds += ParentGeometry.AbsoluteToLocal(AnchorGeometry.LocalToAbsolute(
+                AnchorGeometry.GetLocalSize() * Corner));
+            IndicatorBounds += ParentGeometry.AbsoluteToLocal(IndicatorGeometry.LocalToAbsolute(
+                IndicatorGeometry.GetLocalSize() * Corner));
+        }
+        const FVector2D AnchorPoint = AnchorBounds.Min + AnchorBounds.GetSize() * SelectionAnchorAlignment;
+        const FVector2D IndicatorPoint = IndicatorBounds.Min
+            + IndicatorBounds.GetSize() * SelectionIndicatorAlignment;
         SelectionIndicatorTarget = SocketSelectionIndicator->GetRenderTransform().Translation
             + AnchorPoint - IndicatorPoint + SelectionIndicatorOffset;
         bSelectionIndicatorTargetPending = false;

@@ -36,7 +36,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction", meta=(MultiLine="true"))
 	FText DescriptionText;
 
-	/** Stable authored identifier reserved for persistence in a later slice. */
+	/** Optional readable interaction name. Permanent save identity belongs to WorldProgressComponent. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction")
 	FName InteractionId;
 
