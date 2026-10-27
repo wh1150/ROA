@@ -179,6 +179,11 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 	if (Resolution.RegenerativeArmorDamage > 0.0f)
 	{
 		const float Armor = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
+		if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+		{
+			Sound->PlayAtLocation(Armor <= 0.0f ? TerSoundTags::Player_Shield_Break : TerSoundTags::Player_Shield_Hit,
+				GetOwner()->GetActorLocation(), GetOwner());
+		}
 		if (Armor <= 0.0f)
 		{
 			if (!bRegenerativeArmorBroken)
@@ -547,9 +552,23 @@ void UTerPlayerCombatComponent::RecoverArmorTick()
 		MaxArmor,
 		CurrentArmor + MaxArmor * FMath::Max(0.0f, ArmorRecoveryRatePerSecond) * FMath::Max(0.01f, ArmorRecoveryTickInterval));
 	AbilitySystem->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), RecoveredArmor);
+	if (CurrentArmor <= 0.0f && RecoveredArmor > 0.0f)
+	{
+		if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && GetOwner())
+		{
+			Sound->PlayAtLocation(TerSoundTags::Player_Shield_RestoreStart, GetOwner()->GetActorLocation(), GetOwner());
+		}
+	}
 	if (RecoveredArmor >= MaxArmor)
 	{
 		ClearArmorRecoveryTimers();
+		if (CurrentArmor < MaxArmor)
+		{
+			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && GetOwner())
+			{
+				Sound->PlayAtLocation(TerSoundTags::Player_Shield_Full, GetOwner()->GetActorLocation(), GetOwner());
+			}
+		}
 	}
 }
 
@@ -563,9 +582,21 @@ void UTerPlayerCombatComponent::RecoverBrokenArmor()
 
 	const float MaxArmor = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute());
 	const float CurrentArmor = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
+	const float RecoveredArmor = FMath::Max(CurrentArmor, MaxArmor * FMath::Clamp(BrokenArmorRecoveryRatio, 0.0f, 1.0f));
 	AbilitySystem->SetNumericAttributeBase(
 		UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(),
-		FMath::Max(CurrentArmor, MaxArmor * FMath::Clamp(BrokenArmorRecoveryRatio, 0.0f, 1.0f)));
+		RecoveredArmor);
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && GetOwner())
+	{
+		if (CurrentArmor <= 0.0f && RecoveredArmor > 0.0f)
+		{
+			Sound->PlayAtLocation(TerSoundTags::Player_Shield_RestoreStart, GetOwner()->GetActorLocation(), GetOwner());
+		}
+		if (CurrentArmor < MaxArmor && RecoveredArmor >= MaxArmor)
+		{
+			Sound->PlayAtLocation(TerSoundTags::Player_Shield_Full, GetOwner()->GetActorLocation(), GetOwner());
+		}
+	}
 	bRegenerativeArmorBroken = false;
 	BeginArmorRecovery();
 }

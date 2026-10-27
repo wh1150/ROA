@@ -24,6 +24,10 @@ namespace TerSoundTags
 	UE_DEFINE_GAMEPLAY_TAG(Player_HitHeavy_03, "Ter.Sound.Player.HitHeavy.03");
 	UE_DEFINE_GAMEPLAY_TAG(Player_ChargeStart, "Ter.Sound.Player.ChargeStart");
 	UE_DEFINE_GAMEPLAY_TAG(Player_ChargeEnd, "Ter.Sound.Player.ChargeEnd");
+	UE_DEFINE_GAMEPLAY_TAG(Player_Shield_Hit, "Ter.Sound.Player.Shield.Hit");
+	UE_DEFINE_GAMEPLAY_TAG(Player_Shield_RestoreStart, "Ter.Sound.Player.Shield.RestoreStart");
+	UE_DEFINE_GAMEPLAY_TAG(Player_Shield_Full, "Ter.Sound.Player.Shield.Full");
+	UE_DEFINE_GAMEPLAY_TAG(Player_Shield_Break, "Ter.Sound.Player.Shield.Break");
 	UE_DEFINE_GAMEPLAY_TAG(Weapon_Swing, "Ter.Sound.Weapon.Swing");
 	UE_DEFINE_GAMEPLAY_TAG(Weapon_Hit, "Ter.Sound.Weapon.Hit");
 }
