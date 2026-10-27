@@ -220,6 +220,11 @@ bool FTerCameraEffectRuntime::Play(const FGameplayTag EffectTag, const float Dur
 	return true;
 }
 
+void FTerCameraEffectRuntime::Stop(const FGameplayTag EffectTag)
+{
+	ActiveEffects.Remove(EffectTag);
+}
+
 void FTerCameraEffectRuntime::Advance(const float DeltaTime)
 {
 	if (bBlocked)

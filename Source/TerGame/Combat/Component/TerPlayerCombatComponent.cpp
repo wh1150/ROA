@@ -2,6 +2,8 @@
 
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "AbilitySystemComponent.h"
+#include "Camera/Modifier/TerCameraModifier_Effects.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Camera/TerCameraMessages.h"
 #include "Camera/TerCameraTags.h"
 #include "Character/TerCharacter.h"
@@ -11,6 +13,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "Sound/TerSoundSubsystem.h"
 #include "Sound/TerSoundCatalog.h"
 #include "Sound/TerSoundCatalogComponent.h"
@@ -174,6 +177,13 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 			PlayDefenseCameraEffect(TerCameraTags::Effect_FOV_Player_Slow, DodgeSlowMotionRewardDuration);
 		}
 		return;
+	}
+
+	if ((Resolution.DefenseResult == ETerDamageDefenseResult::None
+		|| Resolution.DefenseResult == ETerDamageDefenseResult::GuardBroken)
+		&& (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f))
+	{
+		CancelDodgeSlowMotion();
 	}
 
 	if (Resolution.RegenerativeArmorDamage > 0.0f)
@@ -395,6 +405,16 @@ void UTerPlayerCombatComponent::CancelDodgeSlowMotion()
 		}
 	}
 	DodgeSlowMotionHandle.Invalidate();
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	const APlayerController* Controller = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+	if (Controller && Controller->IsLocalController() && Controller->PlayerCameraManager)
+	{
+		if (UTerCameraModifier_Effects* Effects = Cast<UTerCameraModifier_Effects>(
+			Controller->PlayerCameraManager->FindCameraModifierByClass(UTerCameraModifier_Effects::StaticClass())))
+		{
+			Effects->StopJustDodgeEffect();
+		}
+	}
 }
 
 bool UTerPlayerCombatComponent::CanEnterGuard() const
