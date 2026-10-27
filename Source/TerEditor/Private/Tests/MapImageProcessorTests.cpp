@@ -1,10 +1,45 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MapImport/MapImageProcessor.h"
+#include "MapImport/MapRoadCenterlines.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMapRoadCenterlineTest,
+	"Ter.MapImport.Roads.CenterlinesAndImageOrientation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMapRoadCenterlineTest::RunTest(const FString& Parameters)
+{
+	TArray<FColor> Pixels;
+	Pixels.Init(FColor::Blue, 32*24);
+	for (int32 Y = 3; Y < 20; ++Y)
+	{
+		for (int32 X = 4; X < 9; ++X) { Pixels[Y*32+X] = FColor::Green; }
+	}
+	const auto Paths = FMapRoadCenterlines::Extract(Pixels, FIntPoint(32,24), 100., 300., 2.);
+	TestEqual(TEXT("A solid road strip creates one centerline, not two boundary splines"), Paths.Num(), 1);
+	if (Paths.Num() == 1)
+	{
+		TestTrue(TEXT("Road has at least two control points"), Paths[0].Points.Num() >= 2);
+		for (int32 I = 0; I < Paths[0].Points.Num(); ++I)
+		{
+			TestTrue(TEXT("Left-hand image road lies on the +X side of the generator"), Paths[0].Points[I].X > 0.);
+			TestTrue(TEXT("Centerline stays inside the road rather than on its boundary"),
+				FMath::IsNearlyEqual(Paths[0].Points[I].X, 950., 100.));
+			TestTrue(TEXT("Width is approximately the five-pixel road width"),
+				FMath::IsNearlyEqual(Paths[0].Widths[I], 500.f, 100.f));
+		}
+	}
+	TestTrue(TEXT("Short spur filter rejects the strip when its required length is too large"),
+		FMapRoadCenterlines::Extract(Pixels, FIntPoint(32,24), 100., 10000., 2.).IsEmpty());
+	Pixels.Init(FColor::Blue, 32*24);
+	TestTrue(TEXT("A mask without roads produces no road actors"),
+		FMapRoadCenterlines::Extract(Pixels, FIntPoint(32,24), 100., 0., 2.).IsEmpty());
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FMapImageProcessorTest,
