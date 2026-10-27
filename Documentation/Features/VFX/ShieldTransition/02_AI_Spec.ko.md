@@ -15,3 +15,11 @@ Runtime MID 파라미터는 시작/반전 때만 설정한다. 셰이더 Time(ig
 기본 MI 튜닝: DistortionPixels 28 / Smoothness 0.12 / FilledDistortion 0.3. 카메라가 정지된 pause 직후에는 이전 캐시 화면이 남을 수 있으므로 시각 검증은 월드가 진행되는 상태에서 수행한다.
 
 색상은 Custom 출력에 TintColor와 TintStrength를 추가해 가산한다. tintMask=saturate(boundary+Mask*FilledDistortion)*vignette*saturate(Fade). 추가 텍스처 샘플·C++ setter·Tick은 없다. 기존 입력 연결 9개를 보존하고 색상 입력 2개만 추가했다.
+
+생성/파괴 색상은 MI TintColor/BreakTintColor이며 TargetProgress로 선택한다. 기존 TintColor 및 MI override를 유지한다. 생성 페이드는 저장 호환성을 위해 TransitionFadeOutDuration 필드에 DisplayName=Restore Fade Out Duration, 파괴 페이드는 BreakFadeOutDuration 새 필드로 분리했다. 기존 진행 시간 두 개는 각 Restore/Break BP 카테고리로 옮겼다.
+
+파괴색 진단: runtime MID TargetProgress=0, 사용자 붉은 BreakTintColor 확인. 임시 초록색 HDR10 출력으로 실제 카메라의 파괴색 분기가 작동함을 시각 확인한 후 runtime 디버그 값 복원했다. 원인은 색상 분기 누락이 아니라 어두운 파괴색×낮은 공용 TintStrength의 가산 합성이었다. BreakTintStrength를 MI에 추가하고 TargetProgress에 따라 생성 TintStrength와 선택한다. 추가 텍스처 샘플/매 프레임 C++ setter 없음.
+
+BreakProgressCurve는 BP 컴포넌트에서 지정하고 Modifier가 보유한다. 선택된 커브만 활성 진행 구간에 평가하며 최종 출력이 바뀔 때 ProgressOverride를 MID로 전달한다. 커브 미지정은 -1로 셰이더 선형 타임라인을 사용한다. 페이드는 기존 셰이더 시간 경로를 유지한다. 재요청 시 이전 커브 출력에서 이어가고, 완료 시 참조를 해제한다. 월드 시간 기준이라 정지/시간 배율을 따른다.
+
+생성 커브 분리: RestoreProgressCurve를 Restore 카테고리에 추가하고 이벤트 방향에 따라 RestoreProgressCurve/BreakProgressCurve를 기존 Modifier::Play에 전달한다. Modifier/머티리얼 계산은 공유하며 추가 Tick이나 별도 MID를 생성하지 않는다. 기존 커브 미지정의 선형 동작과 사용자 저장값을 보존한다.

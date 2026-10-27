@@ -156,7 +156,9 @@ void UTerPlayerShieldVFXComponent::PlayTransition(const ETerShieldVisualEvent Ev
 	{
 		const bool bRestore = Event == ETerShieldVisualEvent::Restore;
 		TransitionModifier->Play(TransitionMaterial, bRestore,
-			bRestore ? RestoreTransitionDuration : BreakTransitionDuration, TransitionFadeOutDuration);
+			bRestore ? RestoreTransitionDuration : BreakTransitionDuration,
+			bRestore ? TransitionFadeOutDuration : BreakFadeOutDuration,
+			bRestore ? RestoreProgressCurve.Get() : BreakProgressCurve.Get());
 	}
 }
 

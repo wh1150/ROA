@@ -21,6 +21,8 @@
 #include "Sound/TerSoundTags.h"
 #include "System/TerUtilLibrary.h"
 #include "TimerManager.h"
+#include "Player/TerPlayerTags.h"
+#include "Player/TerPlayerUIMessages.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -183,6 +185,14 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 		return;
 	}
 
+	// 피해가 실제로 적용된 경우만 발행한다. 치명타의 사망 연출은 EnterDeath에서 한 번 발행한다.
+	if (!Resolution.bKilled && (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f))
+	{
+		const float RemainingShield = AbilitySystem->GetNumericAttribute(
+			UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
+		const bool bShieldBroken = Resolution.RegenerativeArmorDamage > 0.0f && RemainingShield <= 0.0f;
+		BroadcastHUDNoise(bShieldBroken ? ETerHUDNoiseEvent::ShieldBreak
+			: RemainingShield > 0.0f ? ETerHUDNoiseEvent::Hit : ETerHUDNoiseEvent::UnshieldedHit);
 	if ((Resolution.DefenseResult == ETerDamageDefenseResult::None
 		|| Resolution.DefenseResult == ETerDamageDefenseResult::GuardBroken)
 		&& (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f))
@@ -319,11 +329,28 @@ void UTerPlayerCombatComponent::PlayDefenseCameraEffect(FGameplayTag EffectTag, 
 
 void UTerPlayerCombatComponent::EnterDeath(const FVector& AttackDirection)
 {
+	if (!IsDead())
+	{
+		BroadcastHUDNoise(ETerHUDNoiseEvent::Death);
+	}
 	StopChargePush();
 	CancelDodgeSlowMotion();
 	EndDodgeInvulnerability();
 	ClearArmorRecoveryTimers();
 	Super::EnterDeath(AttackDirection);
+}
+
+void UTerPlayerCombatComponent::BroadcastHUDNoise(const ETerHUDNoiseEvent Event)
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	if (!Pawn || !Pawn->IsLocallyControlled() || !UGameplayMessageSubsystem::HasInstance(this))
+	{
+		return;
+	}
+	FTerHUDNoiseMessage Message;
+	Message.Avatar = GetOwner();
+	Message.Event = Event;
+	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::UI_HUD_Noise, Message);
 }
 
 void UTerPlayerCombatComponent::ClearOwnedStateTags()

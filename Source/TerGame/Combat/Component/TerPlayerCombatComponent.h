@@ -6,6 +6,7 @@
 #include "Animation/AnimEnums.h"
 #include "TerPlayerCombatComponent.generated.h"
 
+enum class ETerHUDNoiseEvent : uint8;
 class ATerJustDodgeDetector;
 
 /** Player guard entry, dodge invulnerability, defensive slow motion, and regenerative armor recovery. */
@@ -91,6 +92,7 @@ protected:
 	float BrokenArmorRecoveryRatio = 0.5f;
 
 private:
+	void BroadcastHUDNoise(ETerHUDNoiseEvent Event);
 #if !UE_BUILD_SHIPPING
 	int32 CheatMode = 0;
 	bool bInfiniteShield = false;

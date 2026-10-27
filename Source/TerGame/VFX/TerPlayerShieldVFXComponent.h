@@ -11,6 +11,7 @@ class UMaterialInstanceDynamic;
 class UNiagaraComponent;
 class UNiagaraSystem;
 class UMaterialInterface;
+class UCurveFloat;
 class UTerCameraModifier_ShieldTransition;
 class UTerDamageReceiverComponent;
 struct FOnAttributeChangeData;
@@ -80,16 +81,29 @@ public:
 	TObjectPtr<UMaterialInterface> TransitionMaterial;
 
 	// --- 재생 쉴드가 최대치에 도달한 뒤 중앙에서 가장자리까지 채우는 시간(초).
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition", meta=(ClampMin="0.001"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition|Restore", meta=(ClampMin="0.001"))
 	float RestoreTransitionDuration = 0.5f;
 
+	// --- 생성 진행 커브. X=정규화 시간 0~1, Y=진행률 0~1. (0,0)~(1,1)로 작성하며 비우면 선형이다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition|Restore")
+	TObjectPtr<UCurveFloat> RestoreProgressCurve;
+
 	// --- 완전 파괴 시 가장자리에서 중앙으로 되감는 시간(초).
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition", meta=(ClampMin="0.001"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition|Break", meta=(ClampMin="0.001"))
 	float BreakTransitionDuration = 0.35f;
 
-	// --- 진행 완료 후 남아 있는 왜곡을 제거하는 시간(초).
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition", meta=(ClampMin="0.001"))
+	// --- 파괴 진행 커브. X=정규화 시간 0~1, Y=진행률 0~1. (0,0)~(1,1)로 작성하며 비우면 선형이다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition|Break")
+	TObjectPtr<UCurveFloat> BreakProgressCurve;
+
+	// --- 생성 진행 완료 후 왜곡·색상이 사라지는 시간(초). 기존 BP 저장값을 유지한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition|Restore",
+		meta=(ClampMin="0.001", DisplayName="Restore Fade Out Duration"))
 	float TransitionFadeOutDuration = 0.25f;
+
+	// --- 파괴 진행 완료 후 왜곡·색상이 사라지는 시간(초). 생성 페이드와 독립적으로 조절한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition|Break", meta=(ClampMin="0.001"))
+	float BreakFadeOutDuration = 0.25f;
 
 	/** Manual visual preview only. Gameplay uses actual resolved shield damage and attribute changes. */
 	UFUNCTION(BlueprintCallable, Category="Shield VFX|Preview")
