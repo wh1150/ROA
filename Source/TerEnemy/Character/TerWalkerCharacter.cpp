@@ -25,6 +25,7 @@
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
 #include "Character/TerCharacter.h"
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
+#include "Common/TerWeaponAirTrailComponent.h"
 
 ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
@@ -53,6 +54,7 @@ ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitial
 	DamageReceiverComponent = CreateDefaultSubobject<UTerMonsterDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerEnemyCombatComponent>(TEXT("CombatComponent"));
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
+	WeaponAirTrail = CreateDefaultSubobject<UTerWeaponAirTrailComponent>(TEXT("WeaponAirTrail"));
 }
 
 UAbilitySystemComponent* ATerWalkerCharacter::GetAbilitySystemComponent() const
@@ -159,6 +161,9 @@ void ATerWalkerCharacter::OnSquadEngaged(ATerCharacter* Player)
 {
 	if (!IsValid(Player) || !IsValid(AIController)) return;
 
+	MaintainDistanceToPlayer = GetCapsuleComponent()->GetScaledCapsuleRadius() + 
+		Player->GetCapsuleComponent()->GetScaledCapsuleRadius() + AttackDistanceAdjustment;
+	
 	TargetPlayer = Player;
 	AIController->SetCombatTarget(Player);
 }
@@ -533,8 +538,11 @@ void ATerWalkerCharacter::RefillAttackBag(TArray<int32>& AttackBag, int32 Montag
 
 void ATerWalkerCharacter::HandleAttackComboLink()
 {
+	// 플레이어와 거리 체크
+	const float CurrentDistance = (GetActorLocation() - TargetPlayer->GetActorLocation()).Size2D();
+	
 	// 최대 연속 공격 수 처리
-	if (CurrentAttackComboCount >= MaxAttackComboCount)
+	if (CurrentAttackComboCount >= MaxAttackComboCount || CurrentDistance < MaintainDistanceToPlayer)
 	{
 		CurrentAttackComboCount = 0;
 		return;
@@ -664,9 +672,7 @@ void ATerWalkerCharacter::OnSheatheMontageBlendedIn(UAnimMontage* Montage)
 void ATerWalkerCharacter::OnSheatheMontageEnded(UAnimMontage* Montage, bool bInterrupted)
 {
 	if (Montage != MontageData->SheatheMontage.Get()) return;
-	
 	if (!bInterrupted) bDrawn = false;
-	
 	if (!IsValid(AIController)) return;
 	
 	const FGameplayTag EventTag = bInterrupted ? TerEnemyNativeGameplayTags::Enemy_SheatheFailed : TerEnemyNativeGameplayTags::Enemy_SheatheFinished;

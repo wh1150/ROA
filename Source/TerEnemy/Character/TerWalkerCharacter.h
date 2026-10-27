@@ -10,6 +10,7 @@
 #include "AI/Perception/TerSightHeightPolicy.h"
 #include "TerWalkerCharacter.generated.h"
 
+class UTerWeaponAirTrailComponent;
 class ATerCharacter;
 class UTerAbilitySet;
 class UTerEnemyCombatComponent;
@@ -108,6 +109,9 @@ public:
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation")
 	TObjectPtr<UMotionWarpingComponent> MotionWarpingComponent;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat|VFX")
+	TObjectPtr<UTerWeaponAirTrailComponent> WeaponAirTrail;
 	
 	// --------- GAS 및 전투 관련 ---------
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="GAS")
@@ -209,5 +213,6 @@ private:
 	
 	int32 CurrentAttackComboCount = 0;
 	float AttackContactDepth = 20.f;
+	float MaintainDistanceToPlayer = 0.f;
 	FGuid DodgeInvulnerabilityHandle;
 };
