@@ -2,10 +2,14 @@
 
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "AbilitySystemComponent.h"
+#include "Camera/Modifier/TerCameraModifier_ShieldTransition.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Combat/Component/TerDamageReceiverComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
@@ -52,6 +56,11 @@ void UTerPlayerShieldVFXComponent::UninitializeFromAbilitySystem()
 	AbilitySystem.Reset();
 	Receiver.Reset();
 	bAwaitingRestore = false;
+	if (TransitionModifier.IsValid())
+	{
+		TransitionModifier->FinishEffect();
+	}
+	TransitionModifier.Reset();
 	for (FTerActiveShieldVisual& Visual : ActiveVisuals)
 	{
 		if (Visual.Component) Visual.Component->DestroyComponent();
@@ -100,15 +109,18 @@ void UTerPlayerShieldVFXComponent::HandleArmorChanged(const FOnAttributeChangeDa
 	if (Change.OldValue > 0.0f && Change.NewValue <= UE_KINDA_SMALL_NUMBER)
 	{
 		bAwaitingRestore = true;
+		PlayTransition(ETerShieldVisualEvent::Break);
 	}
 	if (!bAwaitingRestore || !AbilitySystem.IsValid() || Change.NewValue <= Change.OldValue) return;
-	// Restore when broken armor first returns, rather than waiting for a full charge.
-	if (Change.NewValue > UE_KINDA_SMALL_NUMBER)
+	// 생성 완료는 최대 쉴드에 도달한 시점이다. 초기 스냅샷과 일반 보충은 재생하지 않는다.
+	const float Maximum = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute());
+	if (Maximum > 0.0f && Change.NewValue >= Maximum - UE_KINDA_SMALL_NUMBER)
 	{
 		bAwaitingRestore = false;
 		if (AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute()) > 0.0f)
 		{
 			SpawnVisual(ETerShieldVisualEvent::Restore, FVector::ForwardVector, ETerAttackType::Weak, FGameplayTag());
+			PlayTransition(ETerShieldVisualEvent::Restore);
 		}
 	}
 }
@@ -117,6 +129,37 @@ void UTerPlayerShieldVFXComponent::PreviewShieldEffect(const ETerShieldVisualEve
 	const ETerAttackType AttackType, const FGameplayTag AttackTag)
 {
 	SpawnVisual(Event, HitDirection, AttackType, AttackTag);
+	PlayTransition(Event);
+}
+
+void UTerPlayerShieldVFXComponent::PlayTransition(const ETerShieldVisualEvent Event)
+{
+	if (Event == ETerShieldVisualEvent::Impact || !TransitionMaterial)
+	{
+		return;
+	}
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	APlayerController* Player = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+	if (!Player || !Player->IsLocalController() || !Player->PlayerCameraManager)
+	{
+		return;
+	}
+	// 완료된 modifier는 GC 전까지 유효할 수 있으므로 카메라에 등록된 인스턴스를 확인한다.
+	TransitionModifier = Cast<UTerCameraModifier_ShieldTransition>(
+		Player->PlayerCameraManager->FindCameraModifierByClass(UTerCameraModifier_ShieldTransition::StaticClass()));
+	if (!TransitionModifier.IsValid())
+	{
+		TransitionModifier = Cast<UTerCameraModifier_ShieldTransition>(
+			Player->PlayerCameraManager->AddNewCameraModifier(UTerCameraModifier_ShieldTransition::StaticClass()));
+	}
+	if (TransitionModifier.IsValid())
+	{
+		const bool bRestore = Event == ETerShieldVisualEvent::Restore;
+		TransitionModifier->Play(TransitionMaterial, bRestore,
+			bRestore ? RestoreTransitionDuration : BreakTransitionDuration,
+			bRestore ? TransitionFadeOutDuration : BreakFadeOutDuration,
+			bRestore ? RestoreProgressCurve.Get() : BreakProgressCurve.Get());
+	}
 }
 
 bool UTerPlayerShieldVFXComponent::GetImpactHitRadius(const FGameplayTag& AttackTag, const ETerAttackType AttackType,

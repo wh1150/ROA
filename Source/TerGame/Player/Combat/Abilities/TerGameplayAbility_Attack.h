@@ -78,7 +78,7 @@ struct FTerAttackMovementState
 	TEnumAsByte<ERootMotionMode::Type> PreviousRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
 };
 
-/** Ground-only combo attacks. */
+/** Combo attacks, including sprint and jump weak attacks. */
 UCLASS(Abstract)
 class TERGAME_API UTerGameplayAbility_Attack : public UTerGameplayAbility
 {
@@ -116,6 +116,15 @@ protected:
 	ETerAttackInput AttackInput = ETerAttackInput::Weak;
 
 private:
+	void StopJumpAttack(bool bLanded = false);
+	void StartJumpAttackEnd();
+	UFUNCTION()
+	void OnJumpAttackLanded(const FHitResult& Hit);
+	TWeakObjectPtr<UAnimInstance> JumpAttackAnimInstance;
+	TEnumAsByte<ERootMotionMode::Type> JumpAttackPreviousRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
+	bool bJumpAttackLanded = false;
+	bool bJumpAttackEndStarted = false;
+
 	void BlendAttackSpeed(float TargetRate, float Duration);
 	void ResetAttackSpeed();
 	TWeakObjectPtr<const UTerAnimNotifyState_AttackSpeed> AttackSpeedWindow;

@@ -3,19 +3,25 @@
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "UI/Foundation/TerUIEffectTypes.h"
+#include "UI/Foundation/TerUITextRevealExtension.h"
 #include "TerUIEffectLibrary.generated.h"
 
 class FSlateWindowElementList;
 struct FGeometry;
 struct FSlateFontInfo;
 
-// --- UI 공통 연출 계산. 대상 탐색·시계·완료 상태·위젯 구성은 호출자가 관리한다.
+// --- UI 공통 연출 계산과 BP 재생 진입점. 위젯 구성과 배치는 BP가 관리한다.
 UCLASS()
 class TERGAME_API UTerUIEffectLibrary : public UBlueprintFunctionLibrary
 {
     GENERATED_BODY()
 
 public:
+    // --- BP가 배치한 TextBlock을 복호화한다. 새 원문 설정 후 호출하며 완료 시 자동으로 멈춘다.
+    UFUNCTION(BlueprintCallable, Category="UI|Effects|Text", meta=(DefaultToSelf="Host"))
+    static void RevealWidgetText(UUserWidget* Host, UTextBlock* Text,
+        const FTerUITextRevealSettings& Settings, float Delay = 0.0f);
+
     // --- 정규화 시간 0~1 → 진행도. 시작/끝은 고정하며 None은 선형 또는 기본 감속이다.
     UFUNCTION(BlueprintPure, Category="UI|Effects|Curve")
     static float EvaluateProgress(const UCurveFloat* Curve, float Time, bool bEaseOut = false);

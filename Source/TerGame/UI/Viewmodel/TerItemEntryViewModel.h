@@ -10,6 +10,31 @@ class UTerItemInstance;
 class UTerItemActionDisplayData;
 class UTexture2D;
 
+// --- 정보 패널의 한 번의 표시 갱신. BP 바인딩이 데이터와 선택 표시를 함께 전달한다.
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerInventoryModulePresentation
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, Category="Inventory")
+    FText Name;
+
+    UPROPERTY(BlueprintReadOnly, Category="Inventory")
+    FText Description;
+
+    UPROPERTY(BlueprintReadOnly, Category="Inventory")
+    FText Stats;
+
+    UPROPERTY(BlueprintReadOnly, Category="Inventory")
+    FText EquipmentStatus;
+
+    UPROPERTY(BlueprintReadOnly, Category="Inventory")
+    FText SetBonusStatus;
+
+    UPROPERTY(BlueprintReadOnly, Category="Inventory")
+    bool bVisible = false;
+};
+
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerItemActionViewData
 {
@@ -78,6 +103,10 @@ public:
 
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Item")
     bool bEquipped = false;
+
+    // --- 개별 효과 Fragment가 세트 정의를 참조하는지 나타낸다. 현재 세트 활성 여부와 별개다.
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Item|Info")
+    bool bHasSetBonus = false;
 
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Item|Info")
     TArray<FTerItemInfoRow> InfoRows;

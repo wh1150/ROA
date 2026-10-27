@@ -1,6 +1,9 @@
 #include "TerAnimNotify_ChargeNiagara.h"
 
 #include "Components/SkeletalMeshComponent.h"
+#include "Combat/TerTimeControlSubsystem.h"
+#include "Engine/World.h"
+#include "NiagaraComponent.h"
 #include "TerChargeComboComponent.h"
 
 void UTerAnimNotify_ChargeNiagara::Notify(USkeletalMeshComponent* MeshComp,
@@ -18,4 +21,11 @@ void UTerAnimNotify_ChargeNiagara::Notify(USkeletalMeshComponent* MeshComp,
 		return;
 	}
 	Super::Notify(MeshComp, Animation, EventReference);
+	if (UWorld* World = MeshComp->GetWorld())
+	{
+		if (UTerTimeControlSubsystem* TimeControl = World->GetSubsystem<UTerTimeControlSubsystem>())
+		{
+			TimeControl->RegisterActorEffect(Cast<UNiagaraComponent>(GetSpawnedEffect()), MeshComp->GetOwner());
+		}
+	}
 }

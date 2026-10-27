@@ -9,6 +9,7 @@ class AActor;
 class ACharacter;
 class USkeletalMeshComponent;
 class UCharacterMovementComponent;
+class UNiagaraComponent;
 
 UCLASS()
 class TERGAME_API UTerTimeControlSubsystem : public UTickableWorldSubsystem
@@ -28,11 +29,22 @@ public:
 		AActor* FullSpeedActor = nullptr, float FullSpeedDelay = 0.0f);
 	void CancelSlowMotion(const FGuid& Handle);
 
+	/** Keeps an attack effect on its source actor's slow-motion clock, including detached effects. */
+	void RegisterActorEffect(UNiagaraComponent* Effect, AActor* SourceActor);
+
 	/** Scales base duration by applied poise damage and global settings. Overlaps extend each character's real-time deadline. */
 	void RequestHitStop(AActor* Attacker, AActor* Victim, float Duration, float PoiseDamage);
 	void CancelHitStop(AActor* Actor);
 
 private:
+	struct FActorEffectState
+	{
+		TWeakObjectPtr<UNiagaraComponent> Effect;
+		TWeakObjectPtr<AActor> SourceActor;
+		float OriginalDilation = 1.0f;
+		bool bOriginalForceSolo = false;
+	};
+
 	struct FHitStopState
 	{
 		TWeakObjectPtr<USkeletalMeshComponent> Mesh;
@@ -53,6 +65,8 @@ private:
 	};
 
 	void UpdateSlowMotion();
+	void UpdateActorEffects();
+	void ApplyActorEffectDilation(const FActorEffectState& State) const;
 	void ApplyHitStop(ACharacter* Character, double EndTime);
 	void UpdateHitStops();
 	void RestoreHitStop(const FHitStopState& State);
@@ -60,5 +74,6 @@ private:
 	TMap<FGuid, FSlowMotionRequest> SlowMotionRequests;
 	TMap<TWeakObjectPtr<ACharacter>, FHitStopState> HitStopStates;
 	TMap<TWeakObjectPtr<AActor>, float> OriginalActorTimeDilations;
+	TArray<FActorEffectState> ActorEffects;
 	float OriginalTimeDilation = 1.0f;
 };

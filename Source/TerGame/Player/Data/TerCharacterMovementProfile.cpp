@@ -10,6 +10,12 @@ const FTerDirectionalSpeeds UTerCharacterMovementProfile::CrouchAnimSpeeds(225.0
 
 UTerCharacterMovementProfile::UTerCharacterMovementProfile()
 {
+	FRichCurveKey RiseStart(0.0f, 0.0f, 2.0f, 2.0f, RCIM_Cubic);
+	FRichCurveKey RiseEnd(1.0f, 1.0f, 0.0f, 0.0f, RCIM_Cubic);
+	RiseStart.TangentMode = RCTM_User;
+	RiseEnd.TangentMode = RCTM_User;
+	JumpAttackRiseCurve.GetRichCurve()->SetKeys({RiseStart, RiseEnd});
+
 	static ConstructorHelpers::FObjectFinder<UCurveFloat> StrafeSpeedCurve(
 		TEXT("/Game/GASP/Blueprints/Data/Curve_StrafeSpeedMap.Curve_StrafeSpeedMap"));
 	StrafeSpeedMapCurve = StrafeSpeedCurve.Object;

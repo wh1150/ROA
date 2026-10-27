@@ -6,6 +6,28 @@
 class APlayerController;
 class ATerPlayerState;
 
+UENUM(BlueprintType)
+enum class ETerHUDNoiseEvent : uint8
+{
+    Hit UMETA(DisplayName="Shielded Hit"),
+    ShieldBreak,
+    Death,
+    UnshieldedHit
+};
+
+// --- 실제 피해/사망이 확정된 순간만 발행한다. 소유 Pawn으로 다른 플레이어의 HUD를 구분한다.
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerHUDNoiseMessage
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadWrite, Category="Ter|UI")
+    TObjectPtr<AActor> Avatar = nullptr;
+
+    UPROPERTY(BlueprintReadWrite, Category="Ter|UI")
+    ETerHUDNoiseEvent Event = ETerHUDNoiseEvent::Hit;
+};
+
 // --- GAS 체력·재생 쉴드 스냅샷. PlayerState로 수신 HUD의 소유 플레이어를 구분한다.
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerPlayerUIHealthMessage
