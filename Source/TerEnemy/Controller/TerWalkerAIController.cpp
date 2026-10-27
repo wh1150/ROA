@@ -51,6 +51,7 @@ void ATerWalkerAIController::SetCombatTarget(ACharacter* Player)
 {
 	ATerCharacter* NewTarget = Cast<ATerCharacter>(Player);
 	if (!IsValid(NewTarget) || !NewTarget->GetAbilitySystemComponent()) return;
+	if (NewTarget->GetAbilitySystemComponent()->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)) return;
 	if (TargetPlayer == Player) return;
 	
 	ClearPlayerDeathSubscription();

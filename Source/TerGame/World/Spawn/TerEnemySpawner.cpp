@@ -118,6 +118,7 @@ bool ATerEnemySpawner::IsCompleted() const
 void ATerEnemySpawner::HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message)
 {
 	if (Message.World != GetWorld() || !HasAuthority() || bEndingPlay) return;
+	GetWorldTimerManager().ClearTimer(DeferredDefeatTimer);
 	bResetRequested = true;
 	if (bProcessingSpawn)
 	{
@@ -185,8 +186,16 @@ void ATerEnemySpawner::HandleEnemyDeath(FGameplayTag Tag, int32 NewCount)
 	bDeathNotified = true;
 	TWeakObjectPtr<APawn> Enemy = SpawnedEnemy;
 	if (bNeverRespawnAfterDefeat && ProgressComponent) ProgressComponent->RecordCompleted();
-	// Record first, so a boss BP AutoSave captures the defeated entry.
-	if (!bEndingPlay && !IsActorBeingDestroyed() && Enemy.IsValid()) OnSpawnedEnemyDefeated.Broadcast(Enemy.Get());
+	// Leave the death call stack before BP AutoSave; the completed record is already visible.
+	if (!bEndingPlay && !IsActorBeingDestroyed() && !bResetRequested && Enemy.IsValid())
+	{
+		DeferredDefeatTimer = GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Enemy]()
+		{
+			if (bEndingPlay || IsActorBeingDestroyed() || !Enemy.IsValid() || SpawnedEnemy != Enemy.Get()) return;
+			TGuardValue<bool> NotificationGuard(bProcessingSpawn, true);
+			OnSpawnedEnemyDefeated.Broadcast(Enemy.Get());
+		}));
+	}
 }
 
 void ATerEnemySpawner::UnbindEnemyDeath()
@@ -201,6 +210,7 @@ void ATerEnemySpawner::UnbindEnemyDeath()
 
 void ATerEnemySpawner::DestroySpawnedEnemy()
 {
+	GetWorldTimerManager().ClearTimer(DeferredDefeatTimer);
 	UnbindEnemyDeath();
 	APawn* Enemy = SpawnedEnemy;
 	AAIController* Controller = IsValid(Enemy) ? Cast<AAIController>(Enemy->GetController()) : nullptr;
@@ -219,6 +229,7 @@ void ATerEnemySpawner::DestroySpawnedEnemy()
 void ATerEnemySpawner::HandleSpawnedEnemyDestroyed(AActor* Actor)
 {
 	if (Actor != SpawnedEnemy) return;
+	GetWorldTimerManager().ClearTimer(DeferredDefeatTimer);
 	UnbindEnemyDeath();
 	SpawnedEnemy = nullptr;
 	AAIController* Controller = SpawnedController;
@@ -237,6 +248,7 @@ void ATerEnemySpawner::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	bEndingPlay = true;
 	GetWorldTimerManager().ClearTimer(DeferredResetTimer);
+	GetWorldTimerManager().ClearTimer(DeferredDefeatTimer);
 	ResetListener.Unregister();
 	if (ProgressComponent) ProgressComponent->OnProgressResolved.RemoveDynamic(this, &ThisClass::HandleProgressResolved);
 	DestroySpawnedEnemy();

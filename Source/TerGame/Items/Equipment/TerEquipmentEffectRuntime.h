@@ -48,7 +48,7 @@ public:
 private:
 	friend class UTerEquipmentManagerComponent;
 	bool BuildRecoverySpecs(UAbilitySystemComponent& AbilitySystem,
-		TArray<FGameplayEffectSpecHandle>& OutSpecs, FString& OutError);
+		TArray<FGameplayEffectSpecHandle>& OutSpecs, bool& bOutSkippedPassives, FString& OutError);
 	bool ReapplyRecoveryEffects(UAbilitySystemComponent* AbilitySystem,
 		const TArray<FGameplayEffectSpecHandle>& Specs);
 	void StopEventSubscriptions();

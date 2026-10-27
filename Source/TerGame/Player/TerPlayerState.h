@@ -71,7 +71,8 @@ public:
 	void GrantAbilitySets();
 
 	/** Authority-only recovery after avatar initialization. Does not revive a dead avatar.
-	 * Returns false on unavailable state or failed equipment/charge recovery; no transactional rollback. */
+	 * Equipment failure still refills resources/charges and returns false; unavailable/dead avatars reject.
+	 * Interrupted equipment recovery attempts reapplication, without transactional rollback. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Recovery")
 	bool RestoreForRestOrRespawn();
 

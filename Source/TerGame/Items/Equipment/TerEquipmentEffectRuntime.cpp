@@ -61,15 +61,17 @@ bool UTerEquipmentEffectRuntime::ApplyEffects(UAbilitySystemComponent* AbilitySy
 }
 
 bool UTerEquipmentEffectRuntime::BuildRecoverySpecs(UAbilitySystemComponent& AbilitySystem,
-	TArray<FGameplayEffectSpecHandle>& OutSpecs, FString& OutError)
+	TArray<FGameplayEffectSpecHandle>& OutSpecs, bool& bOutSkippedPassives, FString& OutError)
 {
+	bOutSkippedPassives = false;
 	for (const auto& Ability : Source.PassiveAbilities)
 	{
 		UClass* AbilityClass = Ability.Get();
 		if (!AbilityClass || AbilityClass->HasAnyClassFlags(CLASS_Abstract))
 		{
-			OutError = Source.SourceLabel + TEXT(": recovery requires a resident, non-abstract passive class: ") + Ability.ToString();
-			return false;
+			bOutSkippedPassives = true;
+			UE_LOG(LogTer, Warning, TEXT("%s: recovery skips a missing, nonresident or abstract passive class: %s"),
+				*Source.SourceLabel, *Ability.ToString());
 		}
 	}
 	return Source.BuildEffectSpecs(AbilitySystem, SourceObject, OutSpecs, OutError);

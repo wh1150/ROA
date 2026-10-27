@@ -14,8 +14,9 @@ EDataValidationResult ATerEnemySpawner::IsDataValid(FDataValidationContext& Cont
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
 	UClass* Class = EnemyClass.LoadSynchronous(); // Authoring only; never used by runtime spawning.
-	if (!Class || !Class->IsChildOf(APawn::StaticClass()) || Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated) ||
-		!Class->ImplementsInterface(UAbilitySystemInterface::StaticClass()))
+	if (!(IsTemplate() && EnemyClass.IsNull()) &&
+		(!Class || !Class->IsChildOf(APawn::StaticClass()) || Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated) ||
+		!Class->ImplementsInterface(UAbilitySystemInterface::StaticClass())))
 	{
 		Context.AddError(NSLOCTEXT("TerEnemySpawner", "InvalidEnemyClass", "EnemyClass must be a concrete Pawn class with AbilitySystemInterface."));
 		Result = EDataValidationResult::Invalid;

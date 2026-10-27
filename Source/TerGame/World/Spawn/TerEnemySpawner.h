@@ -35,7 +35,7 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Enemy Spawner")
 	APawn* GetSpawnedEnemy() const { return SpawnedEnemy; }
 
-	/** Actual death only. Reset/Destroy and loading a completed record never broadcast this event. */
+	/** Actual death, on the next tick after recording. Pending events are cancelled by reset/EndPlay/enemy Destroy. */
 	UPROPERTY(BlueprintAssignable, Category="Ter|Enemy Spawner")
 	FTerSpawnedEnemyDefeated OnSpawnedEnemyDefeated;
 
@@ -89,6 +89,7 @@ private:
 	FDelegateHandle EnemyDeathHandle;
 	FGameplayMessageListenerHandle ResetListener;
 	FTimerHandle DeferredResetTimer;
+	FTimerHandle DeferredDefeatTimer;
 	bool bExperienceReady = false;
 	bool bProgressResolved = false;
 	bool bInitialized = false;

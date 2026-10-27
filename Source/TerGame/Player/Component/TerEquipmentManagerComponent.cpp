@@ -633,18 +633,24 @@ bool UTerEquipmentManagerComponent::RestoreEquipmentForRecovery(TFunctionRef<voi
 	};
 
 	// Pin all committed item/set runtimes through callbacks, even while they are unregistered.
+	bool bEquipmentComplete = true;
 	TArray<TStrongObjectPtr<UTerEquipmentEffectRuntime>> Runtimes;
 	for (const auto& Pair : EquipmentInstances)
 	{
-		if (!Pair.Value || !Pair.Value->EffectRuntime) return false;
+		if (!Pair.Value || !Pair.Value->EffectRuntime)
+		{
+			UE_LOG(LogTer, Warning, TEXT("Equipment recovery preparation failed: an equipped item has no runtime."));
+			return false;
+		}
 		Runtimes.Emplace(Pair.Value->EffectRuntime.Get());
 	}
 	for (const auto& Stage : SetRuntimes)
 	{
 		if (!Stage.Runtime)
 		{
-			UE_LOG(LogTer, Warning, TEXT("Recovery rejected: an equipped set stage has no active runtime."));
-			return false;
+			UE_LOG(LogTer, Warning, TEXT("Recovery skips an inactive equipped set stage with no runtime."));
+			bEquipmentComplete = false;
+			continue;
 		}
 		Runtimes.Emplace(Stage.Runtime.Get());
 	}
@@ -653,16 +659,59 @@ bool UTerEquipmentManagerComponent::RestoreEquipmentForRecovery(TFunctionRef<voi
 	for (int32 Index = 0; Index < Runtimes.Num(); ++Index)
 	{
 		FString Error;
-		if (!Runtimes[Index]->BuildRecoverySpecs(*AbilitySystem, Specs[Index], Error))
+		bool bSkippedPassives = false;
+		if (!Runtimes[Index]->BuildRecoverySpecs(*AbilitySystem, Specs[Index], bSkippedPassives, Error))
 		{
 			UE_LOG(LogTer, Warning, TEXT("Equipment recovery preparation failed: %s"), *Error);
 			return false;
 		}
+		bEquipmentComplete &= !bSkippedPassives;
 	}
-	const auto AbortRecovery = [&Runtimes]()
+	const auto AbortRecovery = [this, &Runtimes]()
 	{
 		for (const auto& Runtime : Runtimes) Runtime->RemoveEquipmentEffects();
-		UE_LOG(LogTer, Warning, TEXT("Equipment recovery interrupted or rejected; player recovery did not complete."));
+		// Old records would make RecalculateSets skip stages whose effects were just removed.
+		ClearSetEffects();
+		bSetsDirty = true;
+		TArray<TStrongObjectPtr<UTerEquipmentInstance>> CurrentItems;
+		for (const auto& Pair : EquipmentInstances)
+		{
+			if (Pair.Value) CurrentItems.Emplace(Pair.Value.Get());
+		}
+		for (const auto& Item : CurrentItems)
+		{
+			if (bEndingEquipment) break;
+			if (GetEquipmentInstance(Item->GetEquipmentSlot()) != Item.Get() || !Item->EffectRuntime) continue;
+			TStrongObjectPtr<UTerEquipmentEffectRuntime> Runtime(Item->EffectRuntime.Get());
+			// A callback may have equipped a new item; leave its already-active runtime alone.
+			if (Runtime->IsActive()) continue;
+			UAbilitySystemComponent* CurrentASC = TerEquipmentManagerComponentPrivate::GetAbilitySystem(GetOwner());
+			if (!CurrentASC || !CurrentASC->IsOwnerActorAuthoritative()) break;
+			const auto IsStillEquipped = [this, &Item, &Runtime]()
+			{
+				return !bEndingEquipment && GetEquipmentInstance(Item->GetEquipmentSlot()) == Item.Get()
+					&& Item->EffectRuntime == Runtime.Get();
+			};
+			TArray<FGameplayEffectSpecHandle> RepairSpecs;
+			FString Error;
+			bool bSkippedPassives = false;
+			if (!Runtime->BuildRecoverySpecs(*CurrentASC, RepairSpecs, bSkippedPassives, Error))
+			{
+				UE_LOG(LogTer, Warning, TEXT("Interrupted recovery could not prepare equipment repair: %s"), *Error);
+				continue;
+			}
+			if (!Runtime->ReapplyRecoveryEffects(CurrentASC, RepairSpecs) || !IsStillEquipped())
+			{
+				Runtime->RemoveEquipmentEffects();
+				UE_LOG(LogTer, Warning, TEXT("Interrupted recovery could not restore equipment '%s'."), *GetNameSafe(Item.Get()));
+				continue;
+			}
+			Runtime->StartEventSubscriptions();
+			Runtime->GrantPassiveAbilities();
+			if (!IsStillEquipped()) Runtime->RemoveEquipmentEffects();
+		}
+		// The mutation scope rebuilds sets from current equipment before returning to PlayerState.
+		UE_LOG(LogTer, Warning, TEXT("Equipment recovery interrupted or rejected; attempted current equipment repair and queued set rebuild."));
 		return false;
 	};
 	for (const auto& Runtime : Runtimes)
@@ -688,7 +737,8 @@ bool UTerEquipmentManagerComponent::RestoreEquipmentForRecovery(TFunctionRef<voi
 		if (!Runtime->IsActive() || !IsCurrent()) return AbortRecovery();
 	}
 	if (APawn* Pawn = Cast<APawn>(Avatar.Get())) InitializeEquipmentForAvatar(Pawn);
-	return IsCurrent();
+	if (!IsCurrent()) return AbortRecovery();
+	return bEquipmentComplete;
 }
 
 void UTerEquipmentManagerComponent::HandleItemDefinitionLoaded(

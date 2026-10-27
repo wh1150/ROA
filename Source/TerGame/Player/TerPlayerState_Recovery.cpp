@@ -52,13 +52,14 @@ bool ATerPlayerState::RestoreForRestOrRespawn()
 			}
 		}
 	};
-	if (!EquipmentManagerComponent->RestoreEquipmentForRecovery(RemoveTemporaryEffects))
+	const bool bEquipmentRestored = EquipmentManagerComponent->RestoreEquipmentForRecovery(RemoveTemporaryEffects);
+	if (!bEquipmentRestored)
 	{
-		UE_LOG(LogTer, Warning, TEXT("Player recovery failed while restoring equipment."));
-		return false;
+		UE_LOG(LogTer, Warning, TEXT("Player recovery could not fully restore equipment; continuing resource and charge recovery."));
 	}
 	if (GetPawn() != Avatar || (Avatar && !IsValid(Avatar)) || (Combat && (!IsValid(Combat) || Combat->IsDead())))
 	{
+		UE_LOG(LogTer, Warning, TEXT("Player recovery interrupted: the living avatar changed or became invalid."));
 		return false;
 	}
 
@@ -84,5 +85,5 @@ bool ATerPlayerState::RestoreForRestOrRespawn()
 			UE_LOG(LogTer, Warning, TEXT("Recovery could not refill '%s'; check its charge state and stage data."), *GetNameSafe(Definition));
 		}
 	}
-	return bRefilled;
+	return bEquipmentRestored && bRefilled;
 }

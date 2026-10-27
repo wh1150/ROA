@@ -6,6 +6,7 @@
 #include "Combat/TerCombatGameplayTags.h"
 #include "Combat/TerEnemyCombatComponent.h"
 #include "Combat/Message/TerEnemyPlayerDetectedMessage.h"
+#include "AbilitySystemComponent.h"
 
 void UTerWalkerSquadSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
@@ -59,6 +60,8 @@ void UTerWalkerSquadSubsystem::InitSquad()
 void UTerWalkerSquadSubsystem::ReportPlayerDetected(ATerWalkerCharacter* Reporter, ATerCharacter* Player)
 {
 	if (!IsValid(Reporter) || !Reporter->HasAuthority() || !IsValid(Player) || !Reporter->CombatComponent || Reporter->CombatComponent->IsDead()) return;
+	const auto* PlayerASC = Player->GetAbilitySystemComponent();
+	if (PlayerASC && PlayerASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)) return;
 	const int32* SquadIndex = EnemyToSquadIndex.Find(Reporter);
 	if (!SquadIndex || !Squads.IsValidIndex(*SquadIndex))
 	{
@@ -73,6 +76,7 @@ void UTerWalkerSquadSubsystem::ReportPlayerDetected(ATerWalkerCharacter* Reporte
 		Squad.bPlayerDiscovered = true;
 		for (ATerWalkerCharacter* Enemy : Squad.Members)
 		{
+			if (!IsValid(Player) || (PlayerASC && PlayerASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead))) break;
 			if (IsValid(Enemy) && Enemy->CombatComponent && !Enemy->CombatComponent->IsDead()) Enemy->OnSquadEngaged(Player);
 		}
 	}
