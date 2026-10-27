@@ -25,6 +25,8 @@
 #include "Animation/AnimMontage.h"
 #include "TimerManager.h"
 #include "Sound/TerSoundCatalogComponent.h"
+#include "Sound/TerSoundSubsystem.h"
+#include "Sound/TerSoundTags.h"
 
 ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
@@ -397,6 +399,17 @@ void ABossBaseCharacter::FinishStagger()
 	CombatComponent->FinishReaction();
 }
 
+void ABossBaseCharacter::OnCombatStateChanged(bool bInCombat)
+{
+	if (!bInCombat) return;
+
+	// TODO : 임시로 사용중 - 보스 전투 시작 시 크런치 BGM을 재생한다.
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+	{
+		Sound->PlayMusic(TerSoundTags::Music_Boss_Crunch, 1.0f);
+	}
+}
+
 void ABossBaseCharacter::Die()
 {
 	if (!IsDead() || AbilitySystemComponent->HasMatchingGameplayTag(BossGameplayTags::State_Dead))
@@ -410,6 +423,11 @@ void ABossBaseCharacter::Die()
 	if (ABossAIController* AI = Cast<ABossAIController>(GetController()))
 	{
 		AI->EndCombat();
+	}
+	// TODO : 임시로 사용중 - 보스 사망 시 BGM을 1초에 걸쳐 페이드아웃하고 정지한다.
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+	{
+		Sound->StopMusic(2.0f);
 	}
 	OnBossDied();
 }
