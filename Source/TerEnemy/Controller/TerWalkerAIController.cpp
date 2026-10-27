@@ -510,8 +510,11 @@ bool ATerWalkerAIController::ReturnHome()
 	PlayerDeathHandle.Reset();
 	TargetPlayer = nullptr;
 	ControlledEnemy->TargetPlayer = nullptr;
-	ControlledEnemy->GetCharacterMovement()->bUseControllerDesiredRotation = false;
-	ControlledEnemy->GetCharacterMovement()->bOrientRotationToMovement = true;
+	
+	UCharacterMovementComponent* CM = ControlledEnemy->GetCharacterMovement();
+	CM->bUseControllerDesiredRotation = false;
+	CM->bOrientRotationToMovement = true;
+	CM->MaxWalkSpeed = ControlledEnemy->DefaultWalkSpeed;
 	GetWorld()->GetTimerManager().ClearTimer(CheckPlayerInZOffsetTimerHandle);
 	
 	if (UTerWalkerSquadSubsystem* SquadSubsystem = GetWorld()->GetSubsystem<UTerWalkerSquadSubsystem>())

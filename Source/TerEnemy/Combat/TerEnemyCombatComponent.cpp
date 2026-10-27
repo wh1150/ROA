@@ -9,6 +9,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
+#include "Ability/TerGA_EnemyAttack.h"
+#include "AbilitySystemComponent.h"
 
 UTerEnemyCombatComponent::UTerEnemyCombatComponent()
 {
@@ -80,8 +82,8 @@ void UTerEnemyCombatComponent::EnterDeath(const FVector& AttackDirection)
 // 넉백 처리
 void UTerEnemyCombatComponent::ApplyKnockback(const FVector& AttackDirection)
 {
-	ACharacter* Character = Cast<ACharacter>(GetOwner());
-	UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+	ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetOwner());
+	UCharacterMovementComponent* Movement = Enemy ? Enemy->GetCharacterMovement() : nullptr;
 	if (!Movement) return;
 	
 	EndKnockback();
@@ -91,7 +93,7 @@ void UTerEnemyCombatComponent::ApplyKnockback(const FVector& AttackDirection)
 	Source->InstanceName = TEXT("EnemyKnockback");
 	Source->AccumulateMode = ERootMotionAccumulateMode::Override;
 	Source->Priority = 1000;
-	Source->StartLocation = Character->GetActorLocation();
+	Source->StartLocation = Enemy->GetActorLocation();
 	Source->TargetLocation = Source->StartLocation + Direction * KnockbackDistance;
 	Source->Duration = KnockbackDuration;
 	Source->bRestrictSpeedToExpected = true;
@@ -100,12 +102,21 @@ void UTerEnemyCombatComponent::ApplyKnockback(const FVector& AttackDirection)
 	KnockbackRootMotionSourceID = Movement->ApplyRootMotionSource(Source);
 	if (KnockbackRootMotionSourceID == static_cast<uint16>(ERootMotionSourceID::Invalid)) return;
 
-	if (UAnimInstance* AnimInstance = Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr)
+	UAnimInstance* AnimInstance = Enemy->GetMesh() ? Enemy->GetMesh()->GetAnimInstance() : nullptr;
+	if (IsValid(AnimInstance) && !bRootMotionSuppressedByKnockback)
 	{
 		KnockbackAnimInstance = AnimInstance;
 		PreviousKnockbackRootMotionMode = AnimInstance->RootMotionMode;
 		AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
 	}
+	
+	// 공격 중인지 확인
+	UAbilitySystemComponent* ASC = Enemy ? Enemy->GetAbilitySystemComponent() : nullptr;
+	const FGameplayAbilitySpec* AttackSpec = ASC ? ASC->FindAbilitySpecFromClass(UTerGA_EnemyAttack::StaticClass()) : nullptr;
+	bWaitForAttackEnd = AttackSpec && AttackSpec->IsActive();
+	
+	bKnockbackActive = true;
+	bRootMotionSuppressedByKnockback = true;
 	
 	// 넉백 중에만 Tick 실행
 	SetComponentTickEnabled(true);
@@ -113,6 +124,8 @@ void UTerEnemyCombatComponent::ApplyKnockback(const FVector& AttackDirection)
 
 void UTerEnemyCombatComponent::EndKnockback()
 {
+	bKnockbackActive = false;
+	
 	if (KnockbackRootMotionSourceID != static_cast<uint16>(ERootMotionSourceID::Invalid))
 	{
 		if (const ACharacter* Character = Cast<ACharacter>(GetOwner()))
@@ -125,13 +138,27 @@ void UTerEnemyCombatComponent::EndKnockback()
 		KnockbackRootMotionSourceID = static_cast<uint16>(ERootMotionSourceID::Invalid);
 	}
 	
-	if (UAnimInstance* AnimInstance = KnockbackAnimInstance.Get())
+	UAnimInstance* AnimInstance = KnockbackAnimInstance.Get();
+	if (IsValid(AnimInstance) && !bWaitForAttackEnd && bRootMotionSuppressedByKnockback)
 	{
 		AnimInstance->SetRootMotionMode(PreviousKnockbackRootMotionMode);
+		bRootMotionSuppressedByKnockback = false;
 	}
 	
-	KnockbackAnimInstance.Reset();
 	SetComponentTickEnabled(false);
+}
+
+// 공격을 마치고 루트모션 복구하기 위해 생성함. 공격 마치기 전에 루트모션 복구하면 넉백 후 다시 되돌아온다.
+void UTerEnemyCombatComponent::NotifyAttackEnd()
+{
+	bWaitForAttackEnd = false;
+	
+	UAnimInstance* AnimInstance = KnockbackAnimInstance.Get();
+	if (IsValid(AnimInstance) && !bKnockbackActive && bWaitForAttackEnd && bRootMotionSuppressedByKnockback)
+	{
+		AnimInstance->SetRootMotionMode(PreviousKnockbackRootMotionMode);
+		bRootMotionSuppressedByKnockback = false;
+	}
 }
 
 // Enemy 무기 든 상태 / 들지 않은 상태

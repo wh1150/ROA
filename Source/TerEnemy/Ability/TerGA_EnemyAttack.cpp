@@ -80,6 +80,7 @@ void UTerGA_EnemyAttack::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 		ActiveEnemy->AttackTrace->EndAttack();
 		ActiveEnemy->WeaponAirTrail->StopTrail();
 		ActiveEnemy->GetCharacterMovement()->bUseControllerDesiredRotation = true;
+		ActiveEnemy->CombatComponent->NotifyAttackEnd();
 	}
 	ActiveEnemy.Reset();
 	

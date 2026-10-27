@@ -292,7 +292,12 @@ bool ATerWalkerCharacter::SetAttackWarpTarget()
 
 bool ATerWalkerCharacter::StartDraw()
 {
-	if (bDrawn) return true;
+	if (bDrawn)
+	{
+		if (!IsValid(AIController)) return false;
+		AIController->SendAIEvent(TerEnemyNativeGameplayTags::Enemy_DrawFinished);
+		return true;
+	}
 
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	if (!IsValid(AnimInstance) || !IsValid(MontageData) || !IsValid(MontageData->DrawMontage)) return false;
@@ -352,6 +357,7 @@ bool ATerWalkerCharacter::StartTurn(const float TargetYaw)
 
 	if (AnimInstance->Montage_Play(TurnMontage) <= 0.f) return false;
 	bTurnMontageEnded = false;
+	bTurnMontageInterrupted = false;
 	
 	FOnMontageEnded EndDelegate;
 	EndDelegate.BindUObject(this, &ThisClass::OnTurnMontageEnded);
