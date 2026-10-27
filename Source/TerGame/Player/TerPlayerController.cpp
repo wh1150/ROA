@@ -32,6 +32,7 @@
 #include "Player/Input/TerInputConfig.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
+#include "Player/Abilities/TerGameplayAbility_Rest.h"
 #include "UI/TargetInfo/TerTargetInfoWidget.h"
 #include "UI/Foundation/TerHUDSurfaceWidget.h"
 #include "UI/FrontEnd/TerPauseMenuWidget.h"
@@ -150,6 +151,7 @@ void ATerPlayerController::SetPawn(APawn* InPawn)
 	ConsumedPingKeys.Reset();
 	if (APawn* PreviousPawn = GetPawn(); PreviousPawn && PreviousPawn != InPawn)
 	{
+		UTerGameplayAbility_Rest::AbortForCharacter(Cast<ATerCharacter>(PreviousPawn));
 		if (UTerLockOnComponent* LockOn = PreviousPawn->FindComponentByClass<UTerLockOnComponent>())
 		{
 			LockOn->InitializeLookInput(nullptr, nullptr, nullptr);
@@ -163,6 +165,9 @@ void ATerPlayerController::SetPawn(APawn* InPawn)
 
 bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+	if (IsLocalController() && Params.Event == IE_Pressed
+		&& (Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_Special_Right || Params.Key == EKeys::Gamepad_FaceButton_Right)
+		&& UTerGameplayAbility_Rest::ConsumeExitInput(Cast<ATerCharacter>(GetPawn()))) return true;
 	// Use captured mouse deltas so selection stays centered without changing input mode.
 	if (bSugetPingClickHeld && (Params.Key == EKeys::MouseX || Params.Key == EKeys::MouseY))
 	{
@@ -266,6 +271,8 @@ void ATerPlayerController::FlushPressedKeys()
 
 bool ATerPlayerController::TogglePauseMenu()
 {
+	// Rest uses cancel to rise, and never opens a pause/system menu during the session.
+	if (UTerGameplayAbility_Rest::ConsumeExitInput(Cast<ATerCharacter>(GetPawn()))) return false;
 	const UGameInstance* GameInstance = GetGameInstance();
 	const UTerSaveGameSubsystem* Save = GameInstance ? GameInstance->GetSubsystem<UTerSaveGameSubsystem>() : nullptr;
 	const ULoadingScreenManager* Loading = GameInstance ? GameInstance->GetSubsystem<ULoadingScreenManager>() : nullptr;
@@ -722,6 +729,7 @@ void ATerPlayerController::Input_AbilityInputTagReleased(FGameplayTag InputTag)
 
 void ATerPlayerController::Input_LockOn()
 {
+	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent(); ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)) return;
 	if (IsAimingSugetPing()) return;
 	const APawn* ControlledPawn = GetPawn();
 	if (UTerLockOnComponent* LockOnComponent = ControlledPawn ? ControlledPawn->FindComponentByClass<UTerLockOnComponent>() : nullptr)
@@ -732,6 +740,7 @@ void ATerPlayerController::Input_LockOn()
 
 void ATerPlayerController::Input_Scan()
 {
+	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent(); ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)) return;
 	if (!IsLocalController() || !IsValid(ActiveSuget) || !ActiveSuget->CanScan())
 	{
 		return;
@@ -745,6 +754,7 @@ void ATerPlayerController::Input_Scan()
 
 void ATerPlayerController::Input_InteractionWheel(const FInputActionValue& Value)
 {
+	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent(); ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)) return;
 	ATerCharacter* TerCharacter = Cast<ATerCharacter>(GetPawn());
 	const float WheelDelta = Value.Get<float>();
 	if (FMath::IsNearlyZero(WheelDelta))
@@ -765,6 +775,7 @@ void ATerPlayerController::Input_InteractionWheel(const FInputActionValue& Value
 
 void ATerPlayerController::Input_QuickBarSlot(const int32 SlotIndex)
 {
+	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent(); ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)) return;
 	ATerPlayerState* TerPlayerState = GetPlayerState<ATerPlayerState>();
 	if (UTerQuickBarComponent* QuickBar = TerPlayerState ? TerPlayerState->GetQuickBarComponent() : nullptr)
 	{

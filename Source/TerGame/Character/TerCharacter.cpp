@@ -25,6 +25,7 @@
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
+#include "Player/Abilities/TerGameplayAbility_Rest.h"
 #include "VFX/TerPlayerShieldVFXComponent.h"
 #include "AI/Perception/TerSightHeightPolicy.h"
 #include "AISystem.h"
@@ -180,6 +181,7 @@ void ATerCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 
 
 void ATerCharacter::Input_Move(const FInputActionValue& Value)
 {
+	if (!Value.Get<FVector2D>().IsNearlyZero() && UTerGameplayAbility_Rest::ConsumeExitInput(this)) return;
 	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() ||
 		GetTerCharacterMovement()->ShouldBlockMovementInput() || IsGuardStunned() ||
 		!GetComboComponent()->RequestMovement())
@@ -194,6 +196,7 @@ void ATerCharacter::Input_Move(const FInputActionValue& Value)
 
 void ATerCharacter::Input_MoveWorldSpace(const FInputActionValue& Value)
 {
+	if (!Value.Get<FVector2D>().IsNearlyZero() && UTerGameplayAbility_Rest::ConsumeExitInput(this)) return;
 	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() ||
 		GetTerCharacterMovement()->ShouldBlockMovementInput() || IsGuardStunned() ||
 		!GetComboComponent()->RequestMovement())

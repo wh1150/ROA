@@ -27,6 +27,7 @@
 
 UTerGameplayAbility_Guard::UTerGameplayAbility_Guard()
 {
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Rest);
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalOnly;
 	SetAssetTags(FGameplayTagContainer(TerPlayerTags::State_Action_Guard));
 	ActivationOwnedTags.AddTag(TerPlayerTags::State_Action_Guard);
