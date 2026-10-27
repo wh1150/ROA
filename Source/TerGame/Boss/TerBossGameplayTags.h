@@ -37,4 +37,9 @@ namespace BossGameplayTags
 
 	// 점프 공격의 양손 내려찍기 충돌음. Ter Sound Anim Notify에서 요청한다.
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Crunch_JumpAttack_Impact);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Crunch_Swing);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Crunch_SwingFast);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Crunch_EngineHumbleLoop);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Crunch_EngineHumbleOn);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Crunch_EngineHumbleOff);
 }

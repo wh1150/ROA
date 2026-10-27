@@ -31,5 +31,11 @@ namespace BossGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Event_GuardableWindow_End, "Ter.Combat.Event.GuardableWindow.End");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Flight_Begin, "Boss.Event.Flight.Begin");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Flight_End, "Boss.Event.Flight.End");
+	
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_JumpAttack_Impact, "Ter.Sound.Boss.Crunch.JumpAttack.Impact");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Swing, "Ter.Sound.Boss.Crunch.Swing");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_SwingFast, "Ter.Sound.Boss.Crunch.SwingFast");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_EngineHumbleLoop, "Ter.Sound.Boss.Crunch.EngineHumbleLoop");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_EngineHumbleOn, "Ter.Sound.Boss.Crunch.EngineHumbleOn");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_EngineHumbleOff, "Ter.Sound.Boss.Crunch.EngineHumbleOff");
 }
