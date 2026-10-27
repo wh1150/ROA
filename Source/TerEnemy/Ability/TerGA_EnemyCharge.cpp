@@ -16,6 +16,7 @@
 #include "Combat/Damage/TerDamageTypes.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
 #include "MotionWarpingComponent.h"
+#include "Common/TerWeaponAirTrailComponent.h"
 
 UTerGA_EnemyCharge::UTerGA_EnemyCharge()
 {
@@ -119,6 +120,7 @@ void UTerGA_EnemyCharge::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 		ActiveEnemy->GetCharacterMovement()->MaxWalkSpeed = ActiveEnemy->DefaultWalkSpeed;
 		ActiveEnemy->AttackTrace->OnTraceHit.RemoveDynamic(this, &ThisClass::HandleAttackTraceHit);
 		ActiveEnemy->AttackTrace->EndAttack();
+		ActiveEnemy->WeaponAirTrail->StopTrail();
 		ActiveEnemy->AIController->OnChargeMoveFinished.Unbind();
 		ActiveEnemy->AIController->StopChargeMovement();
 		ActiveEnemy->MotionWarpingComponent->RemoveWarpTarget(TEXT("ChargeFinishTarget"));

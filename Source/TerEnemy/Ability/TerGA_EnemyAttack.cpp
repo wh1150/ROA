@@ -11,6 +11,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Combat/TerEnemyCombatComponent.h"
 #include "Character/TerCharacter.h"
+#include "Common/TerWeaponAirTrailComponent.h"
 
 UTerGA_EnemyAttack::UTerGA_EnemyAttack()
 {
@@ -77,6 +78,7 @@ void UTerGA_EnemyAttack::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 	{
 		ActiveEnemy->AttackTrace->OnTraceHit.RemoveDynamic(this, &ThisClass::HandleAttackTraceHit);
 		ActiveEnemy->AttackTrace->EndAttack();
+		ActiveEnemy->WeaponAirTrail->StopTrail();
 		ActiveEnemy->GetCharacterMovement()->bUseControllerDesiredRotation = true;
 	}
 	ActiveEnemy.Reset();
