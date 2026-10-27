@@ -446,8 +446,11 @@ void ATerWalkerAIController::HandlePlayerDeathChanged(const FGameplayTag Tag, in
 // Approach/Chase 타이머, 모든 이동 RequestID 및 이동 정리.
 void ATerWalkerAIController::CancelCombatMovement()
 {
-	GetWorld()->GetTimerManager().ClearTimer(CheckApproachDistanceTimerHandle);
-	GetWorld()->GetTimerManager().ClearTimer(CheckNeedChaseTimerHandle);
+	if (const UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(CheckApproachDistanceTimerHandle);
+		World->GetTimerManager().ClearTimer(CheckNeedChaseTimerHandle);
+	}
 
 	ApproachRequestID = FAIRequestID::InvalidRequest;
 	BackStepRequestID = FAIRequestID::InvalidRequest;

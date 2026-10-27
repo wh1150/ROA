@@ -157,7 +157,7 @@ bool ATerWalkerCharacter::IsTargetWithinSightHeight(const ACharacter* Target) co
 
 void ATerWalkerCharacter::OnSquadEngaged(ATerCharacter* Player)
 {
-	if (!IsValid(Player)) return;
+	if (!IsValid(Player) || !IsValid(AIController)) return;
 
 	TargetPlayer = Player;
 	AIController->SetCombatTarget(Player);
@@ -344,7 +344,7 @@ bool ATerWalkerCharacter::StartTurn(const float TargetYaw)
 bool ATerWalkerCharacter::StartDodge()
 {
 	if (DodgeInvulnerabilityHandle.IsValid() || !CombatComponent || CombatComponent->IsDead()
-	|| !IsValid(TargetPlayer) || !IsValid(MotionWarpingComponent)) return false;
+	|| !IsValid(TargetPlayer) || !IsValid(MotionWarpingComponent) || !IsValid(AIController)) return false;
 	
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	if (!IsValid(AnimInstance) || !IsValid(MontageData) || !IsValid(MontageData->DodgeMontage)) return false;
@@ -558,9 +558,9 @@ void ATerWalkerCharacter::HandleAttackComboLink()
 void ATerWalkerCharacter::HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection)
 {
 	EndDodgeInvulnerability(); // Dodge 무적 해제
+	if (!IsValid(AIController)) return;
 	
 	const ETerCombatReaction Reaction = Result.Reaction;
-	AIController->CancelCombatMovement();
 	if (Reaction == ETerCombatReaction::Death)
 	{
 		AIController->HandleWalkerDeath();
@@ -573,6 +573,7 @@ void ATerWalkerCharacter::HandleCombatReaction(FTerCombatReactionResult Result, 
 
 void ATerWalkerCharacter::HandleCombatReactionFinished(FTerCombatReactionResult Result)
 {
+	if (!IsValid(AIController)) return;
 	AIController->SendAIEvent(TerEnemyNativeGameplayTags::Enemy_HitReactFinished);
 }
 
