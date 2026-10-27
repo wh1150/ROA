@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "InputCoreTypes.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/Pawn.h"
 #include "Player/TerPlayerController.h"
 #include "UI/FrontEnd/TerInventoryPlayerWidget.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -16,7 +17,7 @@ UTerInventoryScreen::UTerInventoryScreen(const FObjectInitializer& ObjectInitial
 {
     InputConfig = ETerUIWidgetInputMode::Menu;
     bIsBackHandler = true;
-    SetIsFocusable(true);
+    SetIsFocusable(false);
 }
 
 void UTerInventoryScreen::NativeOnActivated()
@@ -34,6 +35,10 @@ void UTerInventoryScreen::NativeOnActivated()
     }
     // BP의 OnActivated 초기화부터 전신/소켓 프로필을 변경할 수 있게 요청을 먼저 만든다.
     Super::NativeOnActivated();
+    if (PlayerPanel)
+    {
+        PlayerPanel->RequestNavigationFocus();
+    }
     if (!BeginInventoryEntry())
     {
         StartPlayerPresentation();
@@ -46,6 +51,9 @@ void UTerInventoryScreen::StartPlayerPresentation()
     {
         PlayerPanel->InitializeModulePhases();
         PlayerPanel->ReplayModuleLinks();
+        PlayerPanel->ReplayInventoryText();
+        PlayerPanel->RequestNavigationFocus();
+        RequestRefreshFocus();
     }
 }
 
@@ -73,6 +81,8 @@ bool UTerInventoryScreen::BeginInventoryEntry()
 {
     APlayerController* Player = GetOwningPlayer();
     APlayerCameraManager* Camera = Player ? Player->PlayerCameraManager : nullptr;
+    APawn* Pawn = Player ? Player->GetPawn() : nullptr;
+    if (!Pawn) return false;
     if (!EntryBackgroundMaterial || !EntryBackgroundMaterial->IsPostProcessMaterial() || !Camera || !GetWorld())
     {
         return false;
@@ -89,7 +99,8 @@ bool UTerInventoryScreen::BeginInventoryEntry()
         return false;
     }
     UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(EntryBackgroundMaterial, this);
-    const FVector Origin = Camera->GetCameraLocation();
+    // 진입 순간 조종 캐릭터 중심을 고정해 카메라 시퀀스 이동과 독립적으로 확산한다.
+    const FVector Origin = Pawn->GetActorLocation();
     Material->SetVectorParameterValue(TEXT("WaveOriginWorld"), FLinearColor(Origin.X, Origin.Y, Origin.Z, 0.0f));
     Material->SetScalarParameterValue(TEXT("WaveRadiusWorld"), FMath::Max(1.0f, EntryWaveRadiusWorld));
     Material->SetScalarParameterValue(TEXT("EntryStartTime"), GetWorld()->GetTimeSeconds());
@@ -98,7 +109,7 @@ bool UTerInventoryScreen::BeginInventoryEntry()
     Material->SetScalarParameterValue(TEXT("PixelFillDuration"), FMath::Max(0.0f, PixelFillDuration));
     const float TimelineDuration = FMath::Max(FMath::Max(0.0f, DesaturationDuration),
         FMath::Max(0.0f, PixelFillDelay) + FMath::Max(0.0f, PixelFillDuration));
-    Modifier->Initialize(Material, PlayerPanel, Player->GetPawn(), TimelineDuration);
+    Modifier->Initialize(Material, PlayerPanel, Pawn, TimelineDuration);
     EntryModifier = Modifier;
     OnInventoryEntryStarted();
     const float Duration = TimelineDuration + FMath::Max(0.0f, ContentRevealDelay);
@@ -148,7 +159,7 @@ bool UTerInventoryScreen::SetInventoryCameraProfile(FGameplayTag ProfileTag)
 
 UWidget* UTerInventoryScreen::NativeGetDesiredFocusTarget() const
 {
-    return const_cast<UTerInventoryScreen*>(this);
+    return PlayerPanel ? PlayerPanel->GetNavigationFocusTarget() : nullptr;
 }
 
 void UTerInventoryScreen::RequestInventoryBack_Implementation()

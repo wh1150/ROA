@@ -1,6 +1,7 @@
 #include "UI/FrontEnd/TerInventorySocketWidget.h"
 
 #include "Components/TextBlock.h"
+#include "UI/Foundation/TerUIEffectLibrary.h"
 #include "InputCoreTypes.h"
 #include "UI/FrontEnd/TerInventoryModuleInfoWidget.h"
 
@@ -14,6 +15,10 @@ void UTerInventorySocketWidget::NativeOnInitialized()
     if (!ModuleNameText)
     {
         ModuleNameText = Cast<UTextBlock>(GetWidgetFromName(TEXT("CommonTextBlock_32")));
+    }
+    if (!ModuleNameText)
+    {
+        ModuleNameText = Cast<UTextBlock>(GetWidgetFromName(TEXT("SocketName")));
     }
     // 데이터 수신과 정보창 표시를 분리하여 메뉴를 열 때 연출이 자동 실행되지 않게 한다.
     CompleteModuleInfoRollback();
@@ -29,12 +34,21 @@ void UTerInventorySocketWidget::NativeOnInitialized()
 void UTerInventorySocketWidget::SetModuleInfo(
     const FText& Name, const FText& Description, const FText& Stats)
 {
+    if (ModuleName.EqualTo(Name) && ModuleDescription.EqualTo(Description) && ModuleStats.EqualTo(Stats))
+    {
+        return;
+    }
+    const bool bNameChanged = !ModuleName.EqualTo(Name);
     ModuleName = Name;
     ModuleDescription = Description;
     ModuleStats = Stats;
-    if (ModuleNameText)
+    if (ModuleNameText && bNameChanged)
     {
         ModuleNameText->SetText(Name);
+        if (bSelected)
+        {
+            UTerUIEffectLibrary::RevealWidgetText(this, ModuleNameText, TextReveal);
+        }
     }
     if (bSelected && ModuleScanInfo)
     {
@@ -69,6 +83,7 @@ void UTerInventorySocketWidget::SetSelected(bool bNewSelected)
     {
         ModuleScanInfo->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
         ModuleScanInfo->SetModuleInfo(ModuleName, ModuleDescription, ModuleStats);
+        UTerUIEffectLibrary::RevealWidgetText(this, ModuleNameText, TextReveal);
         OnModuleInfoShown();
     }
     else
@@ -117,4 +132,26 @@ FReply UTerInventorySocketWidget::NativeOnMouseButtonDown(const FGeometry& Geome
         return FReply::Handled();
     }
     return Super::NativeOnMouseButtonDown(Geometry, Event);
+}
+
+void UTerInventorySocketWidget::ApplyModulePresentation(const FTerInventoryModulePresentation& Presentation)
+{
+    if (!Presentation.bVisible)
+    {
+        HideModuleInfo();
+        SetVisibility(ESlateVisibility::Hidden);
+        return;
+    }
+    const bool bBodyUnchanged = ModuleName.EqualTo(Presentation.Name)
+        && ModuleDescription.EqualTo(Presentation.Description) && ModuleStats.EqualTo(Presentation.Stats);
+    const bool bStatusChanged = ModuleScanInfo
+        && ModuleScanInfo->SetModuleStatus(Presentation.EquipmentStatus, Presentation.SetBonusStatus);
+    const bool bReplayStatus = bSelected && bBodyUnchanged && bStatusChanged;
+    SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+    SetModuleInfo(Presentation.Name, Presentation.Description, Presentation.Stats);
+    ShowModuleInfo();
+    if (bReplayStatus)
+    {
+        ModuleScanInfo->ReplayReveal();
+    }
 }

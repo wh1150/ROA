@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "UI/Foundation/TerUITextRevealExtension.h"
+#include "UI/Viewmodel/TerItemEntryViewModel.h"
 #include "TerInventorySocketWidget.generated.h"
 
 class UTerInventoryModuleInfoWidget;
@@ -15,6 +17,10 @@ class TERGAME_API UTerInventorySocketWidget : public UUserWidget
     GENERATED_BODY()
 
 public:
+    // --- BP View Binding 목적지. 표시 데이터와 선택 연출만 적용하며 게임플레이를 조회하지 않는다.
+    UFUNCTION(BlueprintCallable, Category="Inventory|Socket")
+    void ApplyModulePresentation(const FTerInventoryModulePresentation& Presentation);
+
     // --- 소켓의 최신 모듈 정보. 정보창이 열려 있을 때만 복호화를 다시 실행한다.
     UFUNCTION(BlueprintCallable, Category="Inventory|Socket")
     void SetModuleInfo(const FText& Name, const FText& Description, const FText& Stats);
@@ -48,6 +54,10 @@ public:
     }
 
 protected:
+    // --- 정보 패널 헤더 복호화. 설명문은 ModuleScanInfo의 독립 설정을 사용한다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Inventory|Text Reveal")
+    FTerUITextRevealSettings TextReveal;
+
     virtual void NativeOnInitialized() override;
     virtual FReply NativeOnMouseButtonDown(const FGeometry& Geometry,
         const FPointerEvent& Event) override;

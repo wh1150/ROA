@@ -5,7 +5,7 @@
 - [x] 선택적 입장 시간/머테리얼 속성, 배경 완료 후 패널 재생, 종료 정리 구현.
 - [x] 소유 카메라 modifier, 기존 몸체 스텐실 공유/없을 때 임시 마스크 구현.
 - [x] 최종 요구 변경: 벽·바닥 월드 공간에 1m 간격 십자 그리드. 닷/셀 채움 제거.
-- [x] 최종 확산 요구: 진입 카메라 월드 위치에서 3D 구형 파동. 화면 UV 원형 효과 제거.
+- [x] 확산 요구: 진입 캐릭터 월드 중심 위치에서 3D 구형 파동. 화면 UV 원형 효과 제거.
 - [x] 월드 구형 탈색·십자 그리드 머테리얼/MI 작성, 월드 형태 보존.
 - [x] 최종 빌드 통과: InventoryWorldSphere-build.log, Succeeded 26.76초.
 - [x] Refac BP 이벤트·확장 연결 및 컴파일 오류 0.
@@ -15,7 +15,8 @@
 - [x] 실제 Menu.Inventory 확장 경로가 Refac을 열고 처음 내용을 숨기는 것 확인.
   TEST_EXTENSION_REFAC_PASS.
 - [x] PIE 화면에서 조종 캐릭터 원래 색/십자 제외, 주변 월드 탈색·1m 십자 표면 패턴 확인.
-- [x] MID의 WaveOriginWorld가 진입 카메라 월드 좌표, BodyStencil=1인 것 확인.
+- [x] 이전 검증: MID의 WaveOriginWorld가 당시 카메라 월드 좌표, BodyStencil=1인 것 확인.
+  이후 캐릭터 중심 요구로 변경됐으며 아래 최신 검증을 따른다.
 - [ ] 모든 시퀀스 카메라 조합, 반투명 경계, 정지·시간 배율 변경 실측.
 
 패키징 실행은 별도 미검증이다. 성능 시간 개선은 측정하지 않았다.
@@ -61,3 +62,14 @@
 - [x] 머테리얼 재컴파일·저장 및 실제 그래프 입력/기본값 확인.
 - [x] HUDTest PIE에서 실제 MID 기본값(4px/1px/0.15) 및 월드·캐릭터·스겟 위 가로줄 표시 확인.
   기존 16개 메시의 탈색/월드 그리드 제외 마스크도 정상 확인.
+
+## 캐릭터 중심 확산 변경
+
+- BeginInventoryEntry의 WaveOriginWorld를 OwningPlayer Pawn.GetActorLocation()으로 변경.
+- 진입 순간 한 번 설정하며 이후 카메라/캐릭터 이동을 따라 갱신하지 않음.
+- 캐릭터가 없으면 효과를 시작하지 않고 기존 즉시 UI 진입 경로 사용.
+- 기존 탈색/그리드/하늘/스캔라인/종료 역재생 타이밍과 마스크 유지.
+- InventoryEntryCharacterOrigin_Build.log: TerGameEditor Win64 Development 빌드 성공.
+- PIE 확인: Pawn=(0, 60.25, 87.65), Camera=(-400, 60.25, 177.65)에서 MID WaveOriginWorld가 Pawn 좌표와 일치.
+- PIE 확인: 카메라 전환 이후 및 종료 역재생 시작 시 같은 중심 좌표 유지.
+- 화면 외형의 모든 지형/카메라 조합은 별도 미검증.

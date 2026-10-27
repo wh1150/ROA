@@ -88,6 +88,9 @@ public:
     UFUNCTION(BlueprintCallable, Category="Module Link|Selection")
     void SetSelected(bool bSelected);
 
+    // --- 전신샷 탐색은 링크의 실제 버튼을 사용한다. 외부 컨테이너에는 포커스를 주지 않는다.
+    UWidget* GetNavigationFocusTarget() const;
+
     // --- 선택 변화만 BP로 알린다. 아이콘 MID의 Selected 해칭 파라미터는 BP에서 적용한다.
     UFUNCTION(BlueprintImplementableEvent, Category="Module Link|Selection")
     void OnSelectionChanged(bool bIsSelected);

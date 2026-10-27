@@ -35,8 +35,9 @@ ExitTimer는 월드 시간 기준이며 완료 시 임시 스텐실 복원, modi
 ## 머테리얼
 
 Time(ignore_pause=false)와 시작 WorldTime으로 진행도를 계산한다. 시간 파라미터는 시작 시 1회 설정한다.
-탈색·그리드 확산은 SurfacePosition과 시작 카메라 위치 사이의 3D 거리로 계산하는 구형 웨이브다.
-시작 시 PCM 위치를 WaveOriginWorld에 한 번 설정한다. EntryWaveRadiusWorld 기본 반경은 10000cm이며
+탈색·그리드 확산은 SurfacePosition과 진입 순간 조종 Pawn의 중심 위치 사이의 3D 거리로 계산하는 구형 웨이브다.
+시작 시 OwningPlayer.GetPawn().GetActorLocation()을 WaveOriginWorld에 한 번 설정한다.
+Pawn이 없으면 월드 확산 효과를 시작하지 않고 기존 즉시 UI 진입 경로를 사용한다. EntryWaveRadiusWorld 기본 반경은 10000cm이며
 그리드는 반경 밖을 채우지 않는다. 탈색은 마지막 min(SkyFadeDuration, DesaturationDuration) 구간에
 화면 가장자리부터 안쪽으로 비네팅형 마스크를 부드럽게 확장한다. UV는 이 마무리용 마스크에만 사용한다.
 월드 구형 마스크와 max로 결합하며, 완료 프레임에 전체 마스크를 강제로 켜는 분기는 없다.

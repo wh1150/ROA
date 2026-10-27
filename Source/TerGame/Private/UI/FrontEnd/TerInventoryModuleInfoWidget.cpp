@@ -49,6 +49,7 @@ void UTerInventoryModuleInfoWidget::SetModuleInfo(
     if (ModuleDescriptionText)
     {
         ModuleDescriptionText->SetText(Description);
+        OnDescriptionPresenceChanged(!Description.IsEmpty());
     }
     if (ModuleStatsText)
     {
@@ -239,4 +240,25 @@ void UTerInventoryModuleInfoWidget::NativeTick(const FGeometry& Geometry, float 
     }
     LastShuffleStep = Step;
     bRevealing = !ActiveLines.IsEmpty() || !ActiveVisuals.IsEmpty();
+}
+
+bool UTerInventoryModuleInfoWidget::SetModuleStatus(
+    const FText& EquipmentStatus, const FText& SetBonusStatus)
+{
+    if (EquipmentStatusText.EqualTo(EquipmentStatus) && SetBonusStatusText.EqualTo(SetBonusStatus))
+    {
+        return false;
+    }
+    RestoreRevealContent();
+    EquipmentStatusText = EquipmentStatus;
+    SetBonusStatusText = SetBonusStatus;
+    if (MarkerNameText_3)
+    {
+        MarkerNameText_3->SetText(EquipmentStatus);
+    }
+    if (MarkerNameText_4)
+    {
+        MarkerNameText_4->SetText(SetBonusStatus);
+    }
+    return true;
 }

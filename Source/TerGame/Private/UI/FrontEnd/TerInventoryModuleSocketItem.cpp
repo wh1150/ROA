@@ -1,5 +1,8 @@
 #include "UI/FrontEnd/TerInventoryModuleSocketItem.h"
 
+#include "Components/TextBlock.h"
+#include "UI/Foundation/TerUIEffectLibrary.h"
+
 #include "Animation/WidgetAnimation.h"
 
 UWidget* UTerInventoryModuleSocketEntryWidget::GetSelectionAnchor() const
@@ -10,6 +13,7 @@ UWidget* UTerInventoryModuleSocketEntryWidget::GetSelectionAnchor() const
 void UTerInventoryModuleSocketEntryWidget::PlaySocketOpen()
 {
     PlaySocketAnimation(WGA_Open, WGA_Close);
+    UTerUIEffectLibrary::RevealWidgetText(this, SocketLabel, TextReveal, GetSocketAnimationDelay());
 }
 
 void UTerInventoryModuleSocketEntryWidget::PlaySocketClose()
