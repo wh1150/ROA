@@ -32,6 +32,7 @@ ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitial
 {
 	TargetRankTag = TerCombatGameplayTags::Character_Type_Enemy_Normal;
 	PrimaryActorTick.bCanEverTick = false;
+	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 	
 	bUseControllerRotationYaw = false;
 	GetCharacterMovement()->bOrientRotationToMovement = false;
@@ -157,7 +158,7 @@ bool ATerWalkerCharacter::IsTargetWithinSightHeight(const ACharacter* Target) co
 
 void ATerWalkerCharacter::OnSquadEngaged(ATerCharacter* Player)
 {
-	if (!IsValid(Player)) return;
+	if (!IsValid(Player) || !IsValid(AIController)) return;
 
 	TargetPlayer = Player;
 	AIController->SetCombatTarget(Player);

@@ -58,21 +58,26 @@ void UTerWalkerSquadSubsystem::InitSquad()
 
 void UTerWalkerSquadSubsystem::ReportPlayerDetected(ATerWalkerCharacter* Reporter, ATerCharacter* Player)
 {
-	if (!IsValid(Reporter)) return;
-	
+	if (!IsValid(Reporter) || !Reporter->HasAuthority() || !IsValid(Player) || !Reporter->CombatComponent || Reporter->CombatComponent->IsDead()) return;
 	const int32* SquadIndex = EnemyToSquadIndex.Find(Reporter);
-	if (!SquadIndex) return;
-	
-	FEnemySqaud& Squad = Squads[*SquadIndex];
-	if (Squad.bPlayerDiscovered) return;
-	
-	Squad.bPlayerDiscovered = true;
-	
-	for (ATerWalkerCharacter* Enemy : Squads[*SquadIndex].Members)
+	if (!SquadIndex || !Squads.IsValidIndex(*SquadIndex))
 	{
-		if (IsValid(Enemy) && !Enemy->CombatComponent->IsDead()) Enemy->OnSquadEngaged(Player);
+		// Runtime spawns remain unassigned; they can still engage independently.
+		if (Reporter->TargetPlayer == Player) return;
+		Reporter->OnSquadEngaged(Player);
+	}
+	else
+	{
+		FEnemySqaud& Squad = Squads[*SquadIndex];
+		if (Squad.bPlayerDiscovered) return;
+		Squad.bPlayerDiscovered = true;
+		for (ATerWalkerCharacter* Enemy : Squad.Members)
+		{
+			if (IsValid(Enemy) && Enemy->CombatComponent && !Enemy->CombatComponent->IsDead()) Enemy->OnSquadEngaged(Player);
+		}
 	}
 	
+	if (!IsValid(Reporter)) return;
 	const FTerEnemyPlayerDetectedMessage Message = {Reporter};
 	
 	UGameplayMessageSubsystem::Get(GetWorld()).BroadcastMessage(TerCombatGameplayTags::Event_PlayerDetected, Message);
