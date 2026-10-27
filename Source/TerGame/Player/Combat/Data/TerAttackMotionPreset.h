@@ -36,6 +36,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Weak")
 	FTerWeakAttackMotion WeakAttack4;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Weak", meta=(ToolTip="질주 중 최소 이동 속도를 만족했을 때 사용하는 카타나 약공격 모션과 재생 속도입니다."))
+	FTerWeakAttackMotion SprintAttack;
+
+	/** Montage sections: Start -> Loop -> End, with End selected by height or landing. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Weak", meta=(ToolTip="공중에서 사용하는 카타나 약공격 모션과 재생 속도입니다. 몽타주에 Start, Loop, End 섹션이 필요하며 설정한 지면 높이에 도달하거나 착지하면 End로 전환합니다."))
+	FTerWeakAttackMotion JumpAttack;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Strong")
 	TObjectPtr<UTerAttackMotionData> StrongAttack = nullptr;
 

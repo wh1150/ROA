@@ -6,6 +6,14 @@
 
 const FTerWeakAttackMotion* UTerAttackMotionPreset::FindWeakAttack(const FGameplayTag AttackTag) const
 {
+	if (AttackTag == TerItemTags::Equipment_Katana_SprintAttack)
+	{
+		return &SprintAttack;
+	}
+	if (AttackTag == TerItemTags::Equipment_Katana_JumpAttack)
+	{
+		return &JumpAttack;
+	}
 	if (AttackTag == TerItemTags::Equipment_Katana_Attack1)
 	{
 		return &WeakAttack1;
@@ -81,6 +89,8 @@ void UTerAttackMotionPreset::ApplyOverrides(const UTerAttackMotionPreset& Preset
 	CopyWeakAttack(WeakAttack2, Preset.WeakAttack2);
 	CopyWeakAttack(WeakAttack3, Preset.WeakAttack3);
 	CopyWeakAttack(WeakAttack4, Preset.WeakAttack4);
+	CopyWeakAttack(SprintAttack, Preset.SprintAttack);
+	CopyWeakAttack(JumpAttack, Preset.JumpAttack);
 	CopyMotion(StrongAttack, Preset.StrongAttack);
 	CopyMotion(BurstAttack1, Preset.BurstAttack1);
 	CopyMotion(BurstAttack2, Preset.BurstAttack2);
