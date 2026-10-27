@@ -193,6 +193,7 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 		const bool bShieldBroken = Resolution.RegenerativeArmorDamage > 0.0f && RemainingShield <= 0.0f;
 		BroadcastHUDNoise(bShieldBroken ? ETerHUDNoiseEvent::ShieldBreak
 			: RemainingShield > 0.0f ? ETerHUDNoiseEvent::Hit : ETerHUDNoiseEvent::UnshieldedHit);
+	}
 	if ((Resolution.DefenseResult == ETerDamageDefenseResult::None
 		|| Resolution.DefenseResult == ETerDamageDefenseResult::GuardBroken)
 		&& (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f))

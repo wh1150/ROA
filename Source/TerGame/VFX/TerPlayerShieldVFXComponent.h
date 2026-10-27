@@ -76,33 +76,37 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Hit", meta=(ClampMin="0.0"))
 	float BreakImpactHitRadiusMultiplier = 1.3f;
 
-	// --- 생성 완료·파괴 시 소유 플레이어 카메라에 적용할 포스트 프로세스 MI. 비우면 생략한다.
+	// --- 카메라 전환: 생성/파괴 외형은 공통 MI, 시간과 커브는 방향별 BP 설정을 사용한다.
+	// --- 소유 플레이어 카메라에 적용할 포스트 프로세스 MI. 비우면 카메라 효과만 생략한다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition")
 	TObjectPtr<UMaterialInterface> TransitionMaterial;
 
 	// --- 재생 쉴드가 최대치에 도달한 뒤 중앙에서 가장자리까지 채우는 시간(초).
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition|Restore", meta=(ClampMin="0.001"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition|Restore",
+		meta=(ClampMin="0.001", Units="s"))
 	float RestoreTransitionDuration = 0.5f;
 
 	// --- 생성 진행 커브. X=정규화 시간 0~1, Y=진행률 0~1. (0,0)~(1,1)로 작성하며 비우면 선형이다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition|Restore")
 	TObjectPtr<UCurveFloat> RestoreProgressCurve;
 
+	// --- 생성 진행 완료 후 왜곡·색상이 사라지는 시간(초). 높을수록 천천히 사라진다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition|Restore",
+		meta=(ClampMin="0.001", Units="s", DisplayName="Restore Fade Out Duration"))
+	float TransitionFadeOutDuration = 0.25f;
+
 	// --- 완전 파괴 시 가장자리에서 중앙으로 되감는 시간(초).
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition|Break", meta=(ClampMin="0.001"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition|Break",
+		meta=(ClampMin="0.001", Units="s"))
 	float BreakTransitionDuration = 0.35f;
 
 	// --- 파괴 진행 커브. X=정규화 시간 0~1, Y=진행률 0~1. (0,0)~(1,1)로 작성하며 비우면 선형이다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition|Break")
 	TObjectPtr<UCurveFloat> BreakProgressCurve;
 
-	// --- 생성 진행 완료 후 왜곡·색상이 사라지는 시간(초). 기존 BP 저장값을 유지한다.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition|Restore",
-		meta=(ClampMin="0.001", DisplayName="Restore Fade Out Duration"))
-	float TransitionFadeOutDuration = 0.25f;
-
 	// --- 파괴 진행 완료 후 왜곡·색상이 사라지는 시간(초). 생성 페이드와 독립적으로 조절한다.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition|Break", meta=(ClampMin="0.001"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Transition|Break",
+		meta=(ClampMin="0.001", Units="s"))
 	float BreakFadeOutDuration = 0.25f;
 
 	/** Manual visual preview only. Gameplay uses actual resolved shield damage and attribute changes. */
@@ -117,6 +121,7 @@ protected:
 
 private:
 	void PlayTransition(ETerShieldVisualEvent Event);
+	// --- 카메라 등록 여부는 매 요청 시 재확인한다. 완료된 Modifier의 GC 지연과 구분한다.
 	TWeakObjectPtr<UTerCameraModifier_ShieldTransition> TransitionModifier;
 	void HandleCombatResolved(const FTerGameplayEffectContext& Context, const FTerCombatHitData& Hit, const FTerDamageResolution& Resolution);
 	void HandleArmorChanged(const FOnAttributeChangeData& Change);

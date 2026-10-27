@@ -14,6 +14,7 @@ class TERGAME_API UTerCameraModifier_ShieldTransition : public UCameraModifier
     GENERATED_BODY()
 
 public:
+    // --- 중단된 진행률에서 이어 재생한다. 커브는 정규화 시간/진행률이며 미지정 시 선형이다.
     void Play(UMaterialInterface* Parent, bool bRestore, float Duration, float FadeOutDuration,
         UCurveFloat* Curve = nullptr);
     void FinishEffect();
@@ -38,4 +39,5 @@ private:
     float StartProgress = 0.0f;
     float TargetProgress = 1.0f;
     float LastCurveProgress = -1.0f;
+    float LastCurveUpdateTime = -1.0f;
 };

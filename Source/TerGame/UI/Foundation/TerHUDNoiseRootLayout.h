@@ -31,6 +31,12 @@ class TERGAME_API UTerHUDNoiseRootLayout : public UTerUIRootLayout
     GENERATED_BODY()
 
 public:
+    UTerHUDNoiseRootLayout(const FObjectInitializer& ObjectInitializer);
+
+    // --- BP 연출/미리보기 요청도 소유 Pawn을 포함한 동일 메시지 라우터 경로로 전달한다.
+    UFUNCTION(BlueprintCallable, Category="HUD|Noise")
+    void RequestNoise(ETerHUDNoiseEvent Event);
+
     // --- Texture 매개변수로 HUD 전체 캡처를 받는 UI/AlphaComposite MI.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="HUD|Noise")
     TObjectPtr<UMaterialInterface> NoiseMaterial;
@@ -59,21 +65,20 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="HUD|Death", meta=(ClampMin="1"))
     int32 DeathBlinkCount = 3;
 
-    // --- BP 연출/미리보기 요청도 소유 Pawn을 포함한 동일 메시지 라우터 경로로 전달한다.
-    UFUNCTION(BlueprintCallable, Category="HUD|Noise")
-    void RequestNoise(ETerHUDNoiseEvent Event);
-
-    // --- 메시지 라우터를 거친 요청만 수신한다. 테스트/BP에서도 같은 메시지를 발행한다.
-    UTerHUDNoiseRootLayout(const FObjectInitializer& ObjectInitializer);
-
 protected:
     virtual void NativeConstruct() override;
     virtual void NativeDestruct() override;
     virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 private:
+    friend class FTerHUDDeathPresentationTest;
+
     void HandleNoise(FGameplayTag Channel, const FTerHUDNoiseMessage& Message);
+    const FTerHUDNoiseProfile& GetNoiseProfile(ETerHUDNoiseEvent Event) const;
+    void StartNoise(const FTerHUDNoiseProfile& Profile);
+    void UpdateNoise(float DeltaTime);
     void StopNoise();
+
     void UpdateDeathBlink(float DeltaTime);
     void ResetDeathPresentation();
 
@@ -87,6 +92,8 @@ private:
     float Elapsed = 0.0f;
     float ActiveStrength = 0.0f;
     float ActiveDuration = 0.0f;
+
+    // --- Pawn 교체 시 사망 표시를 초기화한다. 게임플레이 객체의 수명을 연장하지 않는다.
     TWeakObjectPtr<APawn> PresentationPawn;
     ESlateVisibility ShownDeathHUDVisibility = ESlateVisibility::SelfHitTestInvisible;
     float DeathElapsed = 0.0f;

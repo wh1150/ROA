@@ -29,7 +29,7 @@ MI_TerShield_TransitionPP → Tint 그룹: TintColor로 색상, TintStrength로 
 
 ShieldVFXComponent → Shield VFX → Transition → Restore / Break에서 각 진행 시간과 페이드 시간을 조절한다. Restore Fade Out Duration의 내부 C++ 속성명은 기존 BP 저장값 보존을 위해 TransitionFadeOutDuration을 유지했다.
 
-MI_TerShield_TransitionPP → Tint: TintColor는 생성 완료 색상(기존 색 유지), BreakTintColor는 파괴 색상(기본 주황 1, 0.12, 0.02). TintStrength는 공통 밝기다. 이미 전달하던 TargetProgress 1/0으로 색상을 선택하므로 C++의 매 프레임 색상 setter는 추가하지 않는다.
+MI_TerShield_TransitionPP → Tint: TintColor/TintStrength는 생성 색상/밝기, BreakTintColor/BreakTintStrength는 파괴 색상/밝기다. TargetProgress 1/0으로 방향을 선택하므로 C++의 매 프레임 색상 setter는 없다. 실제 MI에 저장한 사용자 색상과 강도를 우선한다.
 
 ## 파괴 색상 밝기
 
@@ -40,3 +40,5 @@ ShieldVFXComponent → Shield VFX → Transition → Break → Break Progress Cu
 
 ## 생성 진행 커브
 ShieldVFXComponent → Shield VFX → Transition → Restore → Restore Progress Curve에 생성용 Curve Float를 지정한다. X=정규화 시간 0~1, Y=생성 완료율 0~1이며 (0,0)~(1,1)로 작성한다. Break Progress Curve와 독립적으로 선택하며, 비워둔 방향만 선형 진행한다. 생성 시간은 Restore Transition Duration, 페이드는 Restore Fade Out Duration으로 조절한다.
+
+방향별 BP 속성은 진행 시간 → 진행 커브 → 페이드 시간 순으로 정리했다. 필드 이름과 기존 저장값은 유지한다. 반대 이벤트가 진행 도중 발생하면 현재 표시량에서 이어가며, 실제 진행 시간은 남은 진행량에 비례한다.

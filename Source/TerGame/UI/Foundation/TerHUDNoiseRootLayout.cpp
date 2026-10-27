@@ -2,7 +2,7 @@
 
 #include "Components/RetainerBox.h"
 #include "Engine/World.h"
-#include "GameFramework/PlayerController.h"
+#include "GameFramework/Pawn.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Player/TerPlayerTags.h"
 #include "UI/Foundation/TerUIEffectLibrary.h"
@@ -45,46 +45,79 @@ void UTerHUDNoiseRootLayout::NativeDestruct()
 
 void UTerHUDNoiseRootLayout::RequestNoise(const ETerHUDNoiseEvent Event)
 {
-    if (!GetOwningPlayerPawn() || !UGameplayMessageSubsystem::HasInstance(this))
+    APawn* Pawn = GetOwningPlayerPawn();
+    if (!Pawn || !UGameplayMessageSubsystem::HasInstance(this))
     {
         return;
     }
     FTerHUDNoiseMessage Message;
-    Message.Avatar = GetOwningPlayerPawn();
+    Message.Avatar = Pawn;
     Message.Event = Event;
     UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::UI_HUD_Noise, Message);
 }
 
-void UTerHUDNoiseRootLayout::HandleNoise(FGameplayTag Channel, const FTerHUDNoiseMessage& Message)
+void UTerHUDNoiseRootLayout::HandleNoise(FGameplayTag, const FTerHUDNoiseMessage& Message)
 {
-    if (!GetOwningPlayer() || Message.Avatar != GetOwningPlayerPawn() || !Message.Avatar)
+    APawn* Pawn = GetOwningPlayerPawn();
+    if (!Pawn || Message.Avatar != Pawn)
     {
         return;
     }
-    if (PresentationPawn.Get() != GetOwningPlayerPawn()) ResetDeathPresentation();
-    if (bDeathStarted) return;
+    if (PresentationPawn.Get() != Pawn)
+    {
+        StopNoise();
+        ResetDeathPresentation();
+    }
+    if (bDeathStarted)
+    {
+        return;
+    }
     if (Message.Event == ETerHUDNoiseEvent::Death)
     {
         bDeathStarted = true;
         UpdateDeathBlink(0.0f);
     }
+    StartNoise(GetNoiseProfile(Message.Event));
+}
+
+const FTerHUDNoiseProfile& UTerHUDNoiseRootLayout::GetNoiseProfile(const ETerHUDNoiseEvent Event) const
+{
+    switch (Event)
+    {
+    case ETerHUDNoiseEvent::Death:
+        return DeathNoise;
+    case ETerHUDNoiseEvent::ShieldBreak:
+        return ShieldBreakNoise;
+    case ETerHUDNoiseEvent::UnshieldedHit:
+        return UnshieldedHitNoise;
+    default:
+        return HitNoise;
+    }
+}
+
+void UTerHUDNoiseRootLayout::StartNoise(const FTerHUDNoiseProfile& Profile)
+{
     // 사망 종료 연출은 노이즈 MI 유무와 독립적으로 실행한다.
-    if (bDeathComplete || !HUDNoiseRetainer || !NoiseMaterial) return;
-    const FTerHUDNoiseProfile& Profile = Message.Event == ETerHUDNoiseEvent::Death ? DeathNoise
-        : Message.Event == ETerHUDNoiseEvent::ShieldBreak ? ShieldBreakNoise
-        : Message.Event == ETerHUDNoiseEvent::UnshieldedHit ? UnshieldedHitNoise : HitNoise;
+    if (bDeathComplete || !HUDNoiseRetainer || !NoiseMaterial)
+    {
+        return;
+    }
     const float Strength = FMath::Clamp(Profile.Strength, 0.0f, 1.0f);
     if (!FMath::IsFinite(Strength) || !FMath::IsFinite(Profile.Duration)
         || Strength <= 0.0f || Profile.Duration <= 0.0f || ActiveStrength > Strength)
     {
         return;
     }
-    if (!NoiseMID || HUDNoiseRetainer->GetEffectMaterialInterface() != NoiseMaterial)
+    if (HUDNoiseRetainer->GetTextureParameter() != TEXT("Texture"))
     {
         HUDNoiseRetainer->SetTextureParameter(TEXT("Texture"));
-        HUDNoiseRetainer->SetEffectMaterial(NoiseMaterial);
-        NoiseMID = HUDNoiseRetainer->GetEffectMaterial();
     }
+    if (HUDNoiseRetainer->GetEffectMaterialInterface() != NoiseMaterial)
+    {
+        HUDNoiseRetainer->SetEffectMaterial(NoiseMaterial);
+    }
+    // Retainer의 Slate 재생성으로 MID가 바뀌어도 다음 이벤트는 현재 인스턴스를 사용한다.
+    NoiseMID = HUDNoiseRetainer->GetEffectMaterial();
     if (!NoiseMID)
     {
         return;
@@ -107,25 +140,39 @@ void UTerHUDNoiseRootLayout::NativeTick(const FGeometry& MyGeometry, float InDel
         StopNoise();
         ResetDeathPresentation();
     }
-    const float Delta = GetWorld() && !GetWorld()->IsPaused()
-        ? FMath::Max(0.0f, GetWorld()->GetDeltaSeconds()) : 0.0f;
-    if (Delta > 0.0f) UpdateDeathBlink(Delta);
-    if (ActiveStrength <= 0.0f || !NoiseMID || !GetWorld() || GetWorld()->IsPaused())
+    if (ActiveStrength <= 0.0f && (!bDeathStarted || bDeathComplete))
     {
         return;
     }
-    if (Delta <= 0.0f)
+    const UWorld* World = GetWorld();
+    if (!World || World->IsPaused())
     {
         return;
     }
-    Elapsed += Delta;
+    const float DeltaTime = FMath::Max(0.0f, World->GetDeltaSeconds());
+    if (DeltaTime <= 0.0f)
+    {
+        return;
+    }
+    UpdateDeathBlink(DeltaTime);
+    UpdateNoise(DeltaTime);
+}
+
+void UTerHUDNoiseRootLayout::UpdateNoise(const float DeltaTime)
+{
+    if (ActiveStrength <= 0.0f || !NoiseMID)
+    {
+        return;
+    }
+    Elapsed += DeltaTime;
     if (Elapsed >= ActiveDuration)
     {
         StopNoise();
         return;
     }
     // 한 개의 시간 값만 연출 중 전송한다. 일시정지·시간 배율을 HUD와 일치시킨다.
-    NoiseMID->SetScalarParameterValue(TEXT("NoiseAge"), Elapsed);
+    static const FName NoiseAgeName(TEXT("NoiseAge"));
+    NoiseMID->SetScalarParameterValue(NoiseAgeName, Elapsed);
     HUDNoiseRetainer->RequestRender();
 }
 
@@ -144,7 +191,10 @@ void UTerHUDNoiseRootLayout::ResetDeathPresentation()
 
 void UTerHUDNoiseRootLayout::UpdateDeathBlink(const float DeltaTime)
 {
-    if (!bDeathStarted || bDeathComplete || !HUDNoiseRetainer) return;
+    if (!bDeathStarted || bDeathComplete || !HUDNoiseRetainer)
+    {
+        return;
+    }
     DeathElapsed += DeltaTime;
     if (DeathBlinkDuration <= 0.0f || DeathElapsed >= DeathBlinkDuration)
     {

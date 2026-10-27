@@ -17,3 +17,5 @@ RequestNoise는 BP 연출/미리보기용 진입점이며 직접 HandleNoise를 
 ETerHUDNoiseEvent의 기존 Hit=0/ShieldBreak=1/Death=2 순서는 보존하고 UnshieldedHit를 뒤에 추가했다. Hit의 표시 이름만 Shielded Hit로 변경했다. HitNoise 속성도 이름을 유지하고 DisplayName만 Shielded Hit Noise로 바꿔 기존 BP 튜닝값을 보존한다. 실제 남은 RegenerativeArmor>0은 Hit, 0이며 쉴드 피해가 있는 타격은 ShieldBreak, 0에서 체력 피해는 UnshieldedHit. 치명타는 기존 EnterDeath 경로만 발행한다. 추가 Tick/수집/배열 할당 없음.
 
 사망 종료는 기존 Noise 채널의 Death 메시지로 시작하며 MI 유효성과 독립적이다. 위젯 생성/계층 변경 없이 BP Retainer 부모에 GetToggleBlink를 적용한다. DeathBlinkDuration 완료 후 한 번만 Collapsed하며 입력·락온 게임플레이 상태를 직접 제어하지 않는다. 중복 Death는 재시작하지 않고, 월드 정지 중 진행하지 않는다. 별도 Pawn 참조는 weak이며 소유 Pawn 교체/NativeConstruct 시 초기화한다. 완료 후 반복 setter가 없다.
+
+정리된 실행 경로: HandleNoise는 소유자 확인/사망 상태 전환, GetNoiseProfile은 이벤트별 설정 선택, StartNoise는 MID/프로필 적용, UpdateNoise는 시간 갱신, UpdateDeathBlink는 그룹 종료만 담당한다. NativeTick은 부모 갱신 및 Pawn 교체 확인 후 활성 연출이 없으면 월드 시간 조회 전에 반환한다. 활성 구간의 월드/정지/DeltaSeconds는 한 번만 조회한다. Retainer MID는 이벤트 시 현재 Slate 인스턴스에서 다시 얻어 Slate 재생성 후 오래된 MID 참조를 재사용하지 않는다. BP 외형·계층을 변경하지 않는다.

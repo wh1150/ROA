@@ -6,7 +6,8 @@
 
 WBP_TerUIRootLayout의 부모 TerHUDNoiseRootLayout → HUD|Noise:
 - Noise Material: MI_HUD_TornNoise.
-- Hit Noise: Strength 0.22 / Duration 0.3초.
+- Shielded Hit Noise: 쉴드가 남아 있는 피격. 네이티브 기본값 0.22 / 0.3초이며 기존 BP 튜닝값을 우선한다.
+- Unshielded Hit Noise: 쉴드 없는 체력 피격. 네이티브 기본값 0.35 / 0.4초.
 - Shield Break Noise: Strength 0.55 / Duration 0.65초.
 - Death Noise: Strength 1 / Duration 1.5초.
 
@@ -38,3 +39,5 @@ HUD|Noise의 Shielded Hit Noise는 기존 Hit Noise의 저장값을 그대로 �
 
 ## 사망 HUD 종료
 WBP_TerUIRootLayout → HUD → Death의 Death Blink Duration(초), Death Blink Count로 조절한다. 소유 플레이어 Death 메시지로 HUDNoiseRetainer 전체를 공통 블링크 후 Collapsed 처리한다. HUDLayer와 HUDWidgets 안의 타겟·아머·락온도 포함하며 Menu/Modal은 유지한다. 사망 후 약한 피격 메시지는 무시하고 새 Pawn으로 교체 시 표시 상태를 초기화한다.
+
+코드 정리 후에도 BP 속성·위젯 계층·연결 방법은 동일하다. 노이즈 MI가 없어도 사망 블링크는 동작한다. 사망 종료가 노이즈 지속시간보다 빠르면 HUD 숨김과 함께 노이즈 캡처도 종료한다.

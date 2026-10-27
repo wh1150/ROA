@@ -26,3 +26,9 @@
 - 생성 진행 커브 분리 구현 완료: RestoreProgressCurve BP 속성과 방향별 전달. 생성/파괴 곡선 독립성 및 생성 완료 경계를 기존 네이티브 테스트에 추가했다. 관련 C++ 컴파일은 통과했으나 열린 Ter 에디터가 DLL을 점유해 링크 LNK1104로 빌드 완료 실패 (Saved/Logs/ShieldRestoreCurve_RetryBuild.log). 저장/에디터 종료 확인 후 최종 빌드 및 새 테스트 실행 필요. 기존 테스트 성공을 이번 변경의 검증으로 간주하지 않는다.
 
 - 에디터 저장/종료 후 최종 빌드 Succeeded (Saved/Logs/ShieldRestoreCurve_FinalBuild.log). 확장한 Ter.Camera.ShieldTransition.Curve 자동 테스트 Success (Saved/Logs/ShieldRestoreCurve_Test.log): 생성·파괴 서로 다른 커브, 완료값, 선형 폴백, 반전 경로 검증. 실제 화면 시각 검수는 미실행. 위 링크 점유 문제는 해소됨.
+
+## 최근 쉴드 전환 코드 정리 검증 (2026-10-27)
+- 완료: 정지/같은 시간의 커브 재평가 및 완료 후 평가 생략, 프레임 파라미터 FName 재사용, 호출당 월드/현재 시간 공유, 중첩 삼항식 정리. 캐시 Play마다 초기화/완료 시 참조 정리 유지.
+- BP Restore/Break 속성을 시간·커브·페이드 순서로 모으고 시간 단위/툴팁 정리. 속성명/저장값/기본값/에셋 변경 없음.
+- 빌드 Succeeded: Saved/Logs/HUDEffectsCleanup_Build.log. Ter.Camera.ShieldTransition.Curve 및 Ter.UI.HUDNoise.DeathPresentation 두 자동 테스트 모두 Success (Saved/Logs/HUDEffectsCleanup_Test.log). 생성/파괴 독립, 선형 폴백, 완료/반전 동작 확인.
+- 실제 커브 평가 횟수 감소는 코드 경로로 확인했으며 CPU/GPU 시간 향상은 미측정. 실제 화면 아트 검수/패키징은 미실행.

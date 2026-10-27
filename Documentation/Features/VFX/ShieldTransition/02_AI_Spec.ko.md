@@ -8,7 +8,7 @@ UTerPlayerShieldVFXComponent의 기존 GAS RegenerativeArmor 변경 델리게이
 
 UTerCameraModifier_ShieldTransition이 소유 카메라의 최종 뷰에 합성한다. BP에 MI·정/역방향 시간·페이드 시간을 노출한다. 새 위젯·레이아웃은 없다. 전환 중 반대 이벤트는 현재 Progress에서 반전한다. 종료 시 카메라 modifier와 MID 참조를 해제하고 ASC 해제/EndPlay 시에도 정리한다.
 
-Runtime MID 파라미터는 시작/반전 때만 설정한다. 셰이더 Time(ignore_pause=false)이 진행·페이드를 계산하고 C++ 월드 시간이 수명만 확인한다. 매 프레임 setter·문자열 생성·임시 수집을 추가하지 않는다. 실제 CPU/GPU 개선 수치는 측정하지 않았다.
+커브 미지정 시 Runtime MID 파라미터는 시작/반전 때만 설정한다. 셰이더 Time(ignore_pause=false)이 선형 진행·페이드를 계산하고 C++ 월드 시간이 수명을 확인한다. 커브 지정 시에는 아래 ProgressOverride 경로를 사용한다. 실제 CPU/GPU 개선 수치는 측정하지 않았다.
 
 완료된 modifier는 GC 전 WeakObjectPtr가 유효할 수 있다. 이벤트 시작 때 카메라 FindCameraModifierByClass로 실제 등록 여부를 조회하고, 제거된 인스턴스를 재사용하지 않는다.
 
@@ -23,3 +23,5 @@ Runtime MID 파라미터는 시작/반전 때만 설정한다. 셰이더 Time(ig
 BreakProgressCurve는 BP 컴포넌트에서 지정하고 Modifier가 보유한다. 선택된 커브만 활성 진행 구간에 평가하며 최종 출력이 바뀔 때 ProgressOverride를 MID로 전달한다. 커브 미지정은 -1로 셰이더 선형 타임라인을 사용한다. 페이드는 기존 셰이더 시간 경로를 유지한다. 재요청 시 이전 커브 출력에서 이어가고, 완료 시 참조를 해제한다. 월드 시간 기준이라 정지/시간 배율을 따른다.
 
 생성 커브 분리: RestoreProgressCurve를 Restore 카테고리에 추가하고 이벤트 방향에 따라 RestoreProgressCurve/BreakProgressCurve를 기존 Modifier::Play에 전달한다. Modifier/머티리얼 계산은 공유하며 추가 Tick이나 별도 MID를 생성하지 않는다. 기존 커브 미지정의 선형 동작과 사용자 저장값을 보존한다.
+
+정리 후 UpdateCurveProgress는 같은 월드 시간의 중복 평가와 진행 완료 후 페이드 구간의 재평가를 생략한다. LastCurveUpdateTime은 Play마다 초기화하며, 완료 시 커브/MID 참조를 해제한다. 출력이 바뀔 때만 고정 FName으로 ProgressOverride를 전달한다. ModifyCamera의 월드와 현재 시간 조회는 호출당 한 번이며, 여전히 최종 카메라 합성은 매 유효 프레임 유지한다.
