@@ -70,6 +70,11 @@ public:
 	/** Grants AbilitySets on authority. Safe to call on every ASC init and possession; grants only once. */
 	void GrantAbilitySets();
 
+	/** Authority-only recovery after avatar initialization. Does not revive a dead avatar.
+	 * Returns false on unavailable state or failed equipment/charge recovery; no transactional rollback. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Recovery")
+	bool RestoreForRestOrRespawn();
+
 	bool IsSaveSectionBundleReady() const { return bSaveSectionBundleReady; }
 	FTerSaveSectionBundleReady OnSaveSectionBundleReady;
 
@@ -120,6 +125,7 @@ private:
 	TObjectPtr<UTerItemDefinition> DefaultRechargeableItemDefinition;
 
 	bool bAbilitySetsGranted = false;
+	bool bRestoringForRestOrRespawn = false;
 	bool bSaveSectionBundleReady = false;
 
 	void UpdateSaveSectionBundleReady();

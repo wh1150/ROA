@@ -3,6 +3,7 @@
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Items/Equipment/TerEquipmentValidation.h"
 #include "UObject/UnrealType.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Items/Equipment/TerEquipmentSetDefinition.h"
 #include "Items/Equipment/TerEquipmentEffectRuntime.h"
 
@@ -12,6 +13,7 @@
 #include "AbilitySystem/TerGameplayAbility_EquipmentScript.h"
 #include "AbilitySystem/TerGameplayAbility_EquipmentPassive.h"
 #include "GameplayAbilitySpec.h"
+#include "GameplayEffect.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -609,6 +611,84 @@ void UTerEquipmentManagerComponent::InitializeEquipmentForAvatar(APawn* Avatar)
 			AbilitySystem->TryActivateAbility(Handle, false);
 		}
 	}
+}
+
+bool UTerEquipmentManagerComponent::RestoreEquipmentForRecovery(TFunctionRef<void()> RemoveTemporaryPlayerEffects)
+{
+	UAbilitySystemComponent* AbilitySystem = TerEquipmentManagerComponentPrivate::GetAbilitySystem(GetOwner());
+	if (!AbilitySystem || !AbilitySystem->IsOwnerActorAuthoritative() || bEndingEquipment || bRestoringEquipment
+		|| MutationDepth || bFlushingChanges)
+	{
+		return false;
+	}
+	TGuardValue<bool> RecoveryGuard(bRestoringEquipment, true);
+	FMutationScope Mutation(*this);
+	const uint32 Revision = EquipmentRevision;
+	const TWeakObjectPtr<AActor> Avatar = AbilitySystem->GetAvatarActor();
+	const bool bHadAvatar = Avatar.IsValid();
+	const auto IsCurrent = [this, AbilitySystem, Revision, Avatar, bHadAvatar]()
+	{
+		return !bEndingEquipment && EquipmentRevision == Revision && (!bHadAvatar || Avatar.IsValid())
+			&& AbilitySystem->GetAvatarActor() == Avatar.Get();
+	};
+
+	// Pin all committed item/set runtimes through callbacks, even while they are unregistered.
+	TArray<TStrongObjectPtr<UTerEquipmentEffectRuntime>> Runtimes;
+	for (const auto& Pair : EquipmentInstances)
+	{
+		if (!Pair.Value || !Pair.Value->EffectRuntime) return false;
+		Runtimes.Emplace(Pair.Value->EffectRuntime.Get());
+	}
+	for (const auto& Stage : SetRuntimes)
+	{
+		if (!Stage.Runtime)
+		{
+			UE_LOG(LogTer, Warning, TEXT("Recovery rejected: an equipped set stage has no active runtime."));
+			return false;
+		}
+		Runtimes.Emplace(Stage.Runtime.Get());
+	}
+	TArray<TArray<FGameplayEffectSpecHandle>> Specs;
+	Specs.SetNum(Runtimes.Num());
+	for (int32 Index = 0; Index < Runtimes.Num(); ++Index)
+	{
+		FString Error;
+		if (!Runtimes[Index]->BuildRecoverySpecs(*AbilitySystem, Specs[Index], Error))
+		{
+			UE_LOG(LogTer, Warning, TEXT("Equipment recovery preparation failed: %s"), *Error);
+			return false;
+		}
+	}
+	const auto AbortRecovery = [&Runtimes]()
+	{
+		for (const auto& Runtime : Runtimes) Runtime->RemoveEquipmentEffects();
+		UE_LOG(LogTer, Warning, TEXT("Equipment recovery interrupted or rejected; player recovery did not complete."));
+		return false;
+	};
+	for (const auto& Runtime : Runtimes)
+	{
+		Runtime->RemoveEquipmentEffects();
+		if (!IsCurrent()) return AbortRecovery();
+	}
+	RemoveTemporaryPlayerEffects();
+	if (!IsCurrent()) return AbortRecovery();
+	for (int32 Index = 0; Index < Runtimes.Num(); ++Index)
+	{
+		// Do not retain source tags from the temporary effects removed after preparation.
+		for (const auto& Spec : Specs[Index]) Spec.Data->RecaptureSourceActorTags();
+		if (!Runtimes[Index]->ReapplyRecoveryEffects(AbilitySystem, Specs[Index]) || !IsCurrent())
+		{
+			return AbortRecovery();
+		}
+	}
+	for (const auto& Runtime : Runtimes) Runtime->StartEventSubscriptions();
+	for (const auto& Runtime : Runtimes)
+	{
+		Runtime->GrantPassiveAbilities();
+		if (!Runtime->IsActive() || !IsCurrent()) return AbortRecovery();
+	}
+	if (APawn* Pawn = Cast<APawn>(Avatar.Get())) InitializeEquipmentForAvatar(Pawn);
+	return IsCurrent();
 }
 
 void UTerEquipmentManagerComponent::HandleItemDefinitionLoaded(

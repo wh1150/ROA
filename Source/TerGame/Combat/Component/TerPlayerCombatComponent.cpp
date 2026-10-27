@@ -38,6 +38,15 @@ UTerPlayerCombatComponent::UTerPlayerCombatComponent()
 	DodgeCurve->AddKey(1.0f, 1.0f);
 }
 
+void UTerPlayerCombatComponent::ResetRegenerativeArmorRecovery()
+{
+	if (GetOwner() && GetOwner()->HasAuthority())
+	{
+		ClearArmorRecoveryTimers();
+		bRegenerativeArmorBroken = false;
+	}
+}
+
 void UTerPlayerCombatComponent::UninitializeFromAbilitySystem()
 {
 #if !UE_BUILD_SHIPPING

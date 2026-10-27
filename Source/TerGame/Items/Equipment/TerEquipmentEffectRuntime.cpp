@@ -60,6 +60,28 @@ bool UTerEquipmentEffectRuntime::ApplyEffects(UAbilitySystemComponent* AbilitySy
 	return true;
 }
 
+bool UTerEquipmentEffectRuntime::BuildRecoverySpecs(UAbilitySystemComponent& AbilitySystem,
+	TArray<FGameplayEffectSpecHandle>& OutSpecs, FString& OutError)
+{
+	for (const auto& Ability : Source.PassiveAbilities)
+	{
+		UClass* AbilityClass = Ability.Get();
+		if (!AbilityClass || AbilityClass->HasAnyClassFlags(CLASS_Abstract))
+		{
+			OutError = Source.SourceLabel + TEXT(": recovery requires a resident, non-abstract passive class: ") + Ability.ToString();
+			return false;
+		}
+	}
+	return Source.BuildEffectSpecs(AbilitySystem, SourceObject, OutSpecs, OutError);
+}
+
+bool UTerEquipmentEffectRuntime::ReapplyRecoveryEffects(UAbilitySystemComponent* AbilitySystem,
+	const TArray<FGameplayEffectSpecHandle>& Specs)
+{
+	Manager->RegisterEffectRuntime(this);
+	return ApplyEffects(AbilitySystem, Specs);
+}
+
 void UTerEquipmentEffectRuntime::GrantPassiveAbilities()
 {
 	UAbilitySystemComponent* AbilitySystem = AppliedAbilitySystem.Get();

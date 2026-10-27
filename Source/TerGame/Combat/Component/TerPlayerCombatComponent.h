@@ -26,6 +26,13 @@ public:
 	bool IsDodgeInvulnerable() const;
 	bool IsHeavyReacting() const;
 
+	/** Clears only regenerative armor recovery state; death and other combat states are unchanged. */
+	void ResetRegenerativeArmorRecovery();
+	bool IsInitializedWithAbilitySystem(const UAbilitySystemComponent* AbilitySystem) const
+	{
+		return GetInitializedAbilitySystem() == AbilitySystem;
+	}
+
 	/** Guard cancellation follows the requested stage rules. */
 	bool CanEnterGuard() const;
 	bool TryInterruptReactionForGuard();

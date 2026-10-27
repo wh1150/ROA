@@ -39,9 +39,9 @@ public:
 	virtual void Apply_Implementation(ATerCharacter* Interactor, AActor* Target) override;
 };
 
-/** Refills all inventory items with a Rechargeable Fragment to their current stage capacity. */
+/** Runs the PlayerState's shared rest/respawn recovery. */
 UCLASS(Blueprintable, EditInlineNew)
-class TERGAME_API UTerRestEffect_RefillItemCharges : public UTerRestEffect
+class TERGAME_API UTerRestEffect_RestorePlayer : public UTerRestEffect
 {
 	GENERATED_BODY()
 
