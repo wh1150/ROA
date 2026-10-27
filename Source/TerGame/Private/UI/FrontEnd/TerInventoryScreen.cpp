@@ -1,10 +1,15 @@
 #include "UI/FrontEnd/TerInventoryScreen.h"
 
 #include "Camera/Mode/TerCameraMode.h"
+#include "Camera/Modifier/TerCameraModifier_InventoryEntry.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Engine/World.h"
 #include "InputCoreTypes.h"
 #include "GameFramework/PlayerController.h"
 #include "Player/TerPlayerController.h"
 #include "UI/FrontEnd/TerInventoryPlayerWidget.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "TimerManager.h"
 
 UTerInventoryScreen::UTerInventoryScreen(const FObjectInitializer& ObjectInitializer)
     : Super(ObjectInitializer)
@@ -16,10 +21,7 @@ UTerInventoryScreen::UTerInventoryScreen(const FObjectInitializer& ObjectInitial
 
 void UTerInventoryScreen::NativeOnActivated()
 {
-    if (ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>())
-    {
-        Controller->RegisterInventoryScreen(this);
-    }
+    ReleaseInventoryEntry();
     ReleaseInventoryCamera();
     if (InventoryCameraMode)
     {
@@ -32,6 +34,14 @@ void UTerInventoryScreen::NativeOnActivated()
     }
     // BP의 OnActivated 초기화부터 전신/소켓 프로필을 변경할 수 있게 요청을 먼저 만든다.
     Super::NativeOnActivated();
+    if (!BeginInventoryEntry())
+    {
+        StartPlayerPresentation();
+    }
+}
+
+void UTerInventoryScreen::StartPlayerPresentation()
+{
     if (PlayerPanel)
     {
         PlayerPanel->InitializeModulePhases();
@@ -41,22 +51,83 @@ void UTerInventoryScreen::NativeOnActivated()
 
 void UTerInventoryScreen::NativeOnDeactivated()
 {
-    if (ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>())
-    {
-        Controller->UnregisterInventoryScreen(this);
-    }
+    if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(EntryTimer);
     ReleaseInventoryCamera();
     Super::NativeOnDeactivated();
+    if (UTerCameraModifier_InventoryEntry* Modifier = EntryModifier.Get())
+    {
+        Modifier->BeginExit();
+    }
+    // 종료 효과는 카메라가 소유한다. 위젯이 제거되어도 완료 시점까지 유지한다.
+    EntryModifier.Reset();
 }
 
 void UTerInventoryScreen::NativeDestruct()
 {
-    if (ATerPlayerController* Controller = GetOwningPlayer<ATerPlayerController>())
-    {
-        Controller->UnregisterInventoryScreen(this);
-    }
+    ReleaseInventoryEntry();
     ReleaseInventoryCamera();
     Super::NativeDestruct();
+}
+
+bool UTerInventoryScreen::BeginInventoryEntry()
+{
+    APlayerController* Player = GetOwningPlayer();
+    APlayerCameraManager* Camera = Player ? Player->PlayerCameraManager : nullptr;
+    if (!EntryBackgroundMaterial || !EntryBackgroundMaterial->IsPostProcessMaterial() || !Camera || !GetWorld())
+    {
+        return false;
+    }
+    if (UTerCameraModifier_InventoryEntry* Previous = Cast<UTerCameraModifier_InventoryEntry>(
+        Camera->FindCameraModifierByClass(UTerCameraModifier_InventoryEntry::StaticClass())))
+    {
+        Previous->FinishEffect();
+    }
+    UTerCameraModifier_InventoryEntry* Modifier = Cast<UTerCameraModifier_InventoryEntry>(
+        Camera->AddNewCameraModifier(UTerCameraModifier_InventoryEntry::StaticClass()));
+    if (!Modifier)
+    {
+        return false;
+    }
+    UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(EntryBackgroundMaterial, this);
+    const FVector Origin = Camera->GetCameraLocation();
+    Material->SetVectorParameterValue(TEXT("WaveOriginWorld"), FLinearColor(Origin.X, Origin.Y, Origin.Z, 0.0f));
+    Material->SetScalarParameterValue(TEXT("WaveRadiusWorld"), FMath::Max(1.0f, EntryWaveRadiusWorld));
+    Material->SetScalarParameterValue(TEXT("EntryStartTime"), GetWorld()->GetTimeSeconds());
+    Material->SetScalarParameterValue(TEXT("DesaturationDuration"), FMath::Max(0.0f, DesaturationDuration));
+    Material->SetScalarParameterValue(TEXT("PixelFillDelay"), FMath::Max(0.0f, PixelFillDelay));
+    Material->SetScalarParameterValue(TEXT("PixelFillDuration"), FMath::Max(0.0f, PixelFillDuration));
+    const float TimelineDuration = FMath::Max(FMath::Max(0.0f, DesaturationDuration),
+        FMath::Max(0.0f, PixelFillDelay) + FMath::Max(0.0f, PixelFillDuration));
+    Modifier->Initialize(Material, PlayerPanel, Player->GetPawn(), TimelineDuration);
+    EntryModifier = Modifier;
+    OnInventoryEntryStarted();
+    const float Duration = TimelineDuration + FMath::Max(0.0f, ContentRevealDelay);
+    if (Duration > 0.0f)
+    {
+        GetWorld()->GetTimerManager().SetTimer(EntryTimer, this, &ThisClass::FinishInventoryEntry, Duration);
+    }
+    else
+    {
+        FinishInventoryEntry();
+    }
+    return true;
+}
+
+void UTerInventoryScreen::FinishInventoryEntry()
+{
+    if (!IsActivated()) return;
+    OnInventoryEntryFinished();
+    StartPlayerPresentation();
+}
+
+void UTerInventoryScreen::ReleaseInventoryEntry()
+{
+    if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(EntryTimer);
+    if (UTerCameraModifier_InventoryEntry* Modifier = EntryModifier.Get())
+    {
+        Modifier->FinishEffect();
+    }
+    EntryModifier.Reset();
 }
 
 void UTerInventoryScreen::ReleaseInventoryCamera()

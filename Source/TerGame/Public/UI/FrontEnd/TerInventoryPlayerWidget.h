@@ -41,6 +41,9 @@ class TERGAME_API UTerInventoryPlayerWidget : public UUserWidget
 public:
     UTerInventoryPlayerWidget(const FObjectInitializer& ObjectInitializer);
 
+    // --- 인벤토리 효과가 기존 몸체 스텐실을 공유한다. 0이면 아직 몸체 마스크가 없다.
+    int32 GetBodyStencil() const { return BodyStencil; }
+
     // --- 메뉴 진입 시 선택할 모듈 페이즈. 화면 구성과 가시성은 BP 이벤트에서 결정한다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Module Phase")
     ETerInventoryModulePhase InitialModulePhase = ETerInventoryModulePhase::None;
