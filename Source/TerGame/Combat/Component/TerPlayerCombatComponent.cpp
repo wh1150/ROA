@@ -8,6 +8,7 @@
 #include "Camera/TerCameraTags.h"
 #include "Character/TerCharacter.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Combat/TerJustDodgeDetector.h"
 #include "Combat/TerTimeControlSubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -26,6 +27,7 @@
 #include "GameFramework/RootMotionSource.h"
 #include "Animation/AnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/CapsuleComponent.h"
 
 UTerPlayerCombatComponent::UTerPlayerCombatComponent()
 {
@@ -50,6 +52,7 @@ void UTerPlayerCombatComponent::UninitializeFromAbilitySystem()
 	StopChargePush();
 	CancelDodgeSlowMotion();
 	EndDodgeInvulnerability();
+	DestroyJustDodgeDetector();
 	ClearArmorRecoveryTimers();
 	bRegenerativeArmorBroken = false;
 	Super::UninitializeFromAbilitySystem();
@@ -150,6 +153,7 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 		if (!bDodgeSucceeded)
 		{
 			bDodgeSucceeded = true;
+			DisableJustDodgeDetector();
 			const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
 			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character)
 			{
@@ -354,6 +358,26 @@ void UTerPlayerCombatComponent::BeginDodgeInvulnerability(const float DashDurati
 	DodgeElapsedTime = 0.0f;
 	DodgeInvulnerabilityStartTime = DashDuration * Start;
 	DodgeInvulnerabilityEndTime = DashDuration * End;
+	if (const ACharacter* Character = Cast<ACharacter>(GetOwner()); Character && Character->HasAuthority())
+	{
+		const UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
+		const FTransform Transform(Capsule->GetComponentQuat(), Capsule->GetComponentLocation());
+		ATerJustDodgeDetector* Detector = JustDodgeDetector.Get();
+		if (!Detector)
+		{
+			FActorSpawnParameters SpawnParams;
+			SpawnParams.Owner = GetOwner();
+			SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			Detector = World->SpawnActor<ATerJustDodgeDetector>(
+				ATerJustDodgeDetector::StaticClass(), Transform, SpawnParams);
+			JustDodgeDetector = Detector;
+		}
+		if (Detector)
+		{
+			Detector->SetActorTransform(Transform);
+			Detector->Initialize(this, Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight());
+		}
+	}
 	SetComponentTickEnabled(true);
 	if (DodgeInvulnerabilityStartTime <= 0.0f)
 	{
@@ -379,11 +403,34 @@ void UTerPlayerCombatComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 void UTerPlayerCombatComponent::OpenDodgeInvulnerabilityWindow()
 {
 	DodgeInvulnerabilityHandle = AddStateWindow(TerCombatGameplayTags::State_DodgeInvulnerable);
+	if (ATerJustDodgeDetector* Detector = JustDodgeDetector.Get())
+	{
+		Detector->SetDetectionEnabled(true);
+	}
+}
+
+void UTerPlayerCombatComponent::DisableJustDodgeDetector()
+{
+	if (ATerJustDodgeDetector* Detector = JustDodgeDetector.Get())
+	{
+		Detector->SetDetectionEnabled(false);
+	}
+}
+
+void UTerPlayerCombatComponent::DestroyJustDodgeDetector()
+{
+	if (ATerJustDodgeDetector* Detector = JustDodgeDetector.Get())
+	{
+		Detector->SetActorEnableCollision(false);
+		Detector->Destroy();
+	}
+	JustDodgeDetector.Reset();
 }
 
 void UTerPlayerCombatComponent::EndDodgeInvulnerability()
 {
 	SetComponentTickEnabled(false);
+	DisableJustDodgeDetector();
 	RemoveStateWindow(DodgeInvulnerabilityHandle);
 	DodgeInvulnerabilityHandle.Invalidate();
 	DodgeInvulnerabilityEndTime = 0.0f;
@@ -393,6 +440,25 @@ bool UTerPlayerCombatComponent::IsDodgeInvulnerable() const
 {
 	return !IsDead() && HasStateWindow(DodgeInvulnerabilityHandle)
 		&& DodgeElapsedTime < DodgeInvulnerabilityEndTime;
+}
+
+bool UTerPlayerCombatComponent::TryConfirmJustDodge(
+	const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& CombatHitData)
+{
+	if (bDodgeSucceeded || !IsDodgeInvulnerable() || IsHeavyReacting())
+	{
+		return false;
+	}
+#if !UE_BUILD_SHIPPING
+	if (CheatMode == 2)
+	{
+		return false;
+	}
+#endif
+	FTerDamageResolution Resolution;
+	Resolution.DefenseResult = ETerDamageDefenseResult::Dodged;
+	HandleDamageResolved(EffectContext, CombatHitData, Resolution);
+	return bDodgeSucceeded;
 }
 
 void UTerPlayerCombatComponent::CancelDodgeSlowMotion()
