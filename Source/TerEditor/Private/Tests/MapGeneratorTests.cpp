@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MapImport/MapGenerater.h"
+#include "Map/MapRoadSpline.h"
+#include "EngineUtils.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -60,6 +62,27 @@ struct FMapGeneratorTestAccess
 		Generator->PlacementMesh = nullptr;
 		Generator->PlacementActorClass = AStaticMeshActor::StaticClass();
 	}
+	static void ConfigureSettlement(AMapGenerater* Generator)
+	{
+		TArray<FColor> Pixels;
+		Pixels.Init(FColor::Blue, 48*48);
+		for (int32 Y = 8; Y < 22; ++Y)
+		{
+			for (int32 X = 8; X < 22; ++X) { Pixels[Y*48+X] = FColor::Red; }
+		}
+		for (int32 Y = 2; Y < 46; ++Y)
+		{
+			for (int32 X = 32; X < 37; ++X) { Pixels[Y*48+X] = FColor::Green; }
+		}
+		Generator->MaskTexture->Source.Init(48,48,1,1,TSF_BGRA8,reinterpret_cast<const uint8*>(Pixels.GetData()));
+		Generator->WorldUnitsPerPixel = 100.;
+		const TSoftObjectPtr<UStaticMesh> Cube(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube")));
+		Generator->SlumMeshes = {Cube};
+		Generator->DetailMeshes = {Cube};
+		Generator->RoadMeshes = {Cube};
+	}
+	static UPCGComponent* SettlementPCG(AMapGenerater* Generator) { return Generator->SettlementComponent; }
+	static AActor* Target(AMapGenerater* Generator) { return Generator->SettlementTarget; }
 };
 
 namespace MapGeneratorTests
@@ -130,8 +153,15 @@ bool FMapGeneratorScaleTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("One building generated"), FMapGeneratorTestAccess::BuildingCount(Generator), 1);
 	AMapBuilding* Building = FMapGeneratorTestAccess::Building(Generator);
 	const FVector OriginalBuildingLocation = Building->GetActorLocation();
+	TestTrue(TEXT("Top-left image building stays top-left in the +Y-up top view"),
+		OriginalBuildingLocation.Equals(FVector(10.0, 10.0, 0.0)));
 	const FVector OriginalPoint = Spline->GetLocationAtSplinePoint(0, ESplineCoordinateSpace::Local);
-	const FVector EditedPoint = OriginalPoint + FVector(5.0, 0.0, 0.0);
+	const FVector2D ImageCenter(3.0, 3.0);
+	const FVector2D ImagePoint = Generator->GetProcessedResult().Polygons[0].Points[0];
+	TestTrue(TEXT("Spline uses the same unmirrored image-to-map conversion as buildings"),
+		OriginalPoint.Equals(FVector((ImageCenter.X - ImagePoint.X) * 10.0,
+			(ImagePoint.Y - ImageCenter.Y) * 10.0, 10.0)));
+	const FVector EditedPoint = OriginalPoint + FVector(-5.0, 0.0, 0.0);
 	Spline->SetLocationAtSplinePoint(0, EditedPoint, ESplineCoordinateSpace::Local);
 	FMapGeneratorTestAccess::SetScale(Generator, 20.0);
 	Generator->ApplyScale();
@@ -323,6 +353,115 @@ bool FMapGeneratorPersistenceTest::RunTest(const FString& Parameters)
 	MapGeneratorTests::DestroyWorld(World);
 	FPackageName::UnRegisterMountPoint(MountPoint, TestDirectory);
 	// Retain the temporary test package under Saved for inspection, never in project Content.
+	return true;
+}
+
+class FMapSettlementCommand : public IAutomationLatentCommand
+{
+public:
+	FMapSettlementCommand(FAutomationTestBase* InTest, UWorld* InWorld, AMapGenerater* InGenerator)
+		: Test(InTest), World(InWorld), Generator(InGenerator), Started(FPlatformTime::Seconds()) {}
+	virtual bool Update() override
+	{
+		World->GetSubsystem<UPCGSubsystem>()->Tick(1.f/60.f);
+		if (FMapGeneratorTestAccess::SettlementPCG(Generator)->IsGenerating())
+		{
+			if (FPlatformTime::Seconds() - Started < 30.) { return false; }
+			Test->AddError(TEXT("Settlement PCG generation timed out."));
+			MapGeneratorTests::DestroyWorld(World);
+			return true;
+		}
+		AActor* Target = FMapGeneratorTestAccess::Target(Generator);
+		Test->TestNotNull(TEXT("PCG uses a runtime instance container"), Target);
+		int32 Count = 0, Roads = 0;
+		if (Target)
+		{
+			Test->TestFalse(TEXT("PCG instance owner is not editor-only"), Target->IsEditorOnly());
+			TArray<UInstancedStaticMeshComponent*> Components;
+			Target->GetComponents(Components);
+			for (auto* Component : Components) { Count += Component->GetInstanceCount(); }
+		}
+		for (TActorIterator<AMapRoadSpline> It(World); It; ++It)
+		{
+			++Roads;
+			Test->TestFalse(TEXT("Road actor is not editor-only"), It->IsEditorOnly());
+			TArray<UInstancedStaticMeshComponent*> Segments;
+			It->GetComponents(Segments);
+			Test->TestTrue(TEXT("A centerline road produces instanced road tiles"), Segments.Num() > 0 && Segments[0]->GetInstanceCount() > 0);
+		}
+		Test->TestTrue(TEXT("Building and two details are instanced"), Count == 3);
+		Test->TestEqual(TEXT("A solid road strip produces one PCG-managed spline actor"), Roads, 1);
+		Test->TestEqual(TEXT("Tracked blockout buildings were replaced"), FMapGeneratorTestAccess::BuildingCount(Generator), 0);
+		if (Phase++ == 0)
+		{
+			Generator->GenerateSettlementPCG();
+			Started = FPlatformTime::Seconds();
+			return false;
+		}
+		// Cleanup is ownership-scoped and must preserve unrelated actors in the same world.
+		AMapRoadSpline* Unrelated = World->SpawnActor<AMapRoadSpline>();
+		Generator->ClearSettlementPCG();
+		Test->TestTrue(TEXT("Cleanup removes the previous runtime container"), !IsValid(Target));
+		Roads = 0;
+		for (TActorIterator<AMapRoadSpline> It(World); It; ++It) { ++Roads; }
+		Test->TestEqual(TEXT("Cleanup removes generated roads and preserves the unrelated road"), Roads, 1);
+		Test->TestTrue(TEXT("Unrelated road still exists"), IsValid(Unrelated));
+		MapGeneratorTests::DestroyWorld(World);
+		return true;
+	}
+private:
+	FAutomationTestBase* Test;
+	UWorld* World;
+	AMapGenerater* Generator;
+	double Started;
+	int32 Phase = 0;
+};
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMapSettlementTest,
+	"Ter.MapImport.Generator.SettlementPCGReplaceRegenerateAndCleanup",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMapSettlementTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = MapGeneratorTests::CreateWorld();
+	AMapGenerater* Generator = World->SpawnActor<AMapGenerater>();
+	FMapGeneratorTestAccess::Configure(Generator);
+	FMapGeneratorTestAccess::ConfigureSettlement(Generator);
+	Generator->ProcessImage();
+	Generator->GenerateBuildings();
+	Generator->GenerateSettlementPCG();
+	ADD_LATENT_AUTOMATION_COMMAND(FMapSettlementCommand(this, World, Generator));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMapRoadDistanceTilesTest,
+	"Ter.MapImport.Roads.DistanceTilesIgnoreControlPointDensity",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMapRoadDistanceTilesTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = MapGeneratorTests::CreateWorld();
+	AMapRoadSpline* Sparse = World->SpawnActor<AMapRoadSpline>();
+	AMapRoadSpline* Dense = World->SpawnActor<AMapRoadSpline>();
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	Sparse->Configure({FVector::ZeroVector,FVector(10000,0,0)}, {400.f,400.f}, {Cube}, 1);
+	TArray<FVector> Points;
+	TArray<float> Widths;
+	for (int32 I = 0; I <= 500; ++I) { Points.Add(FVector(I*20.,0,0)); Widths.Add(400.f); }
+	Dense->Configure(Points, Widths, {Cube}, 1);
+	auto Count = [](AMapRoadSpline* Road)
+	{
+		TArray<UInstancedStaticMeshComponent*> Groups;
+		Road->GetComponents(Groups);
+		int32 Result = 0;
+		for (auto* Group : Groups) { Result += Group->GetInstanceCount(); }
+		return Result;
+	};
+	TestEqual(TEXT("100 m of 4 m road creates 25 square tiles"), Count(Sparse), 25);
+	TestEqual(TEXT("501 control points do not create 500 compressed tiles"), Count(Dense), Count(Sparse));
+	Dense->RebuildRoad();
+	TestEqual(TEXT("Editing and rebuilding a road does not duplicate its tiles"), Count(Dense), 25);
+	MapGeneratorTests::DestroyWorld(World);
 	return true;
 }
 
