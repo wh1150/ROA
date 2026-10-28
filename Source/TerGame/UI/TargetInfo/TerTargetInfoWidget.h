@@ -21,6 +21,7 @@ class UMaterialInstanceDynamic;
 class UCurveFloat;
 class FSlateTextLayout;
 struct FTerLockOnTargetChangedMessage;
+struct FTerBossEncounterMessage;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerLockOnEntryFinished, AActor*, Target);
 
@@ -516,6 +517,14 @@ public:
         meta = (EditCondition = "InfoKind == ETerTargetInfoKind::WholeTarget", EditConditionHides))
     ETerTargetHealthPlacement HealthBarPlacement = ETerTargetHealthPlacement::LeaderLine;
 
+    // --- 등급 태그별 최종 HP 배치. 태그가 없으면 기존 Health Bar Placement를 사용한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Target Info|Target|Health|Rank")
+    TMap<FGameplayTag, ETerTargetHealthPlacement> HealthPlacementByRank;
+
+    // --- 보스 HP가 표시 중일 때 다른 적의 HP 배치. 기본은 코너스캔 박스 위다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Target Info|Target|Health|Rank")
+    ETerTargetHealthPlacement OtherTargetPlacementDuringBoss = ETerTargetHealthPlacement::AboveTarget;
+
     // --- 화면 중앙 상단 및 상단 15% 진입 시 임시 고정 위치의 위쪽 여백(px).
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Target Info|Target|Health",
         meta = (EditConditionHides, ClampMin = "0",
@@ -831,6 +840,19 @@ public:
     UFUNCTION(BlueprintPure, Category = "Target Info|Target|ViewModel")
     UTerTargetInfoViewModel* GetTargetViewModel() const { return TargetViewModel; }
 
+    // --- 락온 연출의 불투명도/숨김과 독립적인 BP 패널을 연결한다. 패널 구성·배치는 BP 책임이다.
+    UFUNCTION(BlueprintCallable, Category="Target Info|Boss")
+    void BindBossHealthPanel(UUserWidget* Panel);
+
+    UFUNCTION(BlueprintPure, Category="Target Info|Target|Health")
+    ETerTargetHealthPlacement GetEffectiveHealthBarPlacement() const;
+
+    UPROPERTY(Transient, BlueprintReadOnly, Category="Target Info|Boss")
+    TObjectPtr<UUserWidget> BossHealthPanel;
+
+    UPROPERTY(Transient, BlueprintReadOnly, Category="Target Info|Boss")
+    TObjectPtr<UTerTargetInfoViewModel> BossViewModel;
+
     // --- BP View Binding의 텍스트 목적지. 원문만 받아 기존 복호화 연출을 유지한다.
     UFUNCTION(BlueprintCallable, Category="Target Info|Bindings")
     void SetTargetDisplayName(FText Text);
@@ -976,6 +998,10 @@ protected:
     UFUNCTION(BlueprintImplementableEvent, Category = "Target Info|Events")
     void OnTargetInfoChanged(UTerTargetInfoViewModel* Target);
 
+    // --- BP가 독립 패널의 Manual ViewModel을 연결한다. nullptr이면 보스 패널 데이터를 비운다.
+    UFUNCTION(BlueprintImplementableEvent, Category="Target Info|Boss")
+    void OnBossTargetChanged(UTerTargetInfoViewModel* Target);
+
 private:
     UPROPERTY(Transient)
     TObjectPtr<UUserWidget> HUDRoot;
@@ -987,6 +1013,7 @@ private:
     friend class FTerTargetArmorDockingTest;
     friend class FTerArmorSignalLossTest;
     friend class FTerTargetHUDUpdateCacheTest;
+    friend class FTerTargetRankHealthTest;
 
     // --- 함수 --------------------------------------------------------------------------------------
     // Target / Armor 정보 갱신
@@ -995,6 +1022,19 @@ private:
     void HandleArmorListChanged();
     void HandleLockOnTargetChangedMessage(FGameplayTag Channel,
         const FTerLockOnTargetChangedMessage& Message);
+
+    // --- 보스 HP: 락온 대상과 독립된 구독·표시 수명
+    void HandleBossEncounter(FGameplayTag Channel, const FTerBossEncounterMessage& Message);
+    void ClearBossEncounter();
+    void RefreshBossHealthPanel();
+    // --- 별도 보스 HP를 표시 중인 동일 대상인지 판정한다. 아머도 이 BP 패널에 합류한다.
+    bool UsesBossHealthPanel() const;
+    // --- BP 패널 영역을 HUD 좌표계로 변환한다. 첫 배치 전에는 기존 상단 목적지를 사용한다.
+    FBox2D GetBossHealthPanelBounds(const FGeometry& Geometry) const;
+    UFUNCTION()
+    void HandleBossHealthChanged();
+    UFUNCTION()
+    void HandleBossDestroyed(AActor* Actor);
 
     // Widget 프레임 갱신 / Armor 자식 관리
     // --- 전체 HUD 한 프레임의 바운드·배치·연출 순서를 실행한다.
@@ -1319,4 +1359,5 @@ private:
     TObjectPtr<UTerTargetInfoViewModel> TargetViewModel;
 
     FGameplayMessageListenerHandle TargetChangedListener;
+    FGameplayMessageListenerHandle BossEncounterListener;
 };

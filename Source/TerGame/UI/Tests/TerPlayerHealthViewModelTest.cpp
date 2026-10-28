@@ -8,6 +8,9 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/Pawn.h"
+#include "Player/TerPlayerUIMessages.h"
+#include "Player/TerPlayerTags.h"
 #include "Player/TerPlayerState.h"
 #include "UI/Viewmodel/TerPlayerHealthViewModel.h"
 #include "UObject/StrongObjectPtr.h"
@@ -88,7 +91,38 @@ bool FTerPlayerHealthViewModelTest::RunTest(const FString& Parameters)
     ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute(), 0.0f);
     TestEqual(TEXT("Zero armor capacity gives zero ratio"), Model->RegenerativeArmorPercent, 0.0f);
 
+    APawn* Pawn = World->SpawnActor<APawn>();
+    APawn* OtherPawn = World->SpawnActor<APawn>();
+    Controller->Possess(Pawn);
+    FTerPlayerUIDashMessage Dash;
+    Dash.Pawn = Pawn;
+    Dash.MaxCharges = 3;
+    Dash.Charges = 2;
+    Dash.bCanDash = true;
+    UGameplayMessageSubsystem& Router = UGameplayMessageSubsystem::Get(Controller);
+    Router.BroadcastMessage(TerPlayerTags::UI_Dash_Changed, Dash);
+    TestEqual(TEXT("Dash message updates available charges"), Model->DashCharges, 2);
+    TestEqual(TEXT("Dash message updates maximum"), Model->MaxDashCharges, 3);
+    TestTrue(TEXT("Actual dash availability reaches view model"), Model->bCanDash);
+    Dash.bCanDash = false;
+    Router.BroadcastMessage(TerPlayerTags::UI_Dash_Changed, Dash);
+    TestFalse(TEXT("Dash can be blocked with charges remaining"), Model->bCanDash);
+    TestTrue(TEXT("Dash ratio updates material source"), FMath::IsNearlyEqual(Model->DashPercent, 2.0f / 3.0f));
+    Dash.Pawn = OtherPawn;
+    Dash.Charges = 1;
+    Router.BroadcastMessage(TerPlayerTags::UI_Dash_Changed, Dash);
+    TestEqual(TEXT("Other pawn dash message is ignored"), Model->DashCharges, 2);
+    Dash.Pawn = Pawn;
+    Dash.Charges = 0;
+    Dash.MaxCharges = 0;
+    Router.BroadcastMessage(TerPlayerTags::UI_Dash_Changed, Dash);
+    TestEqual(TEXT("Zero dash capacity gives zero ratio"), Model->DashPercent, 0.0f);
+
     Model->StopListening();
+    Dash.Charges = 3;
+    Dash.MaxCharges = 3;
+    Router.BroadcastMessage(TerPlayerTags::UI_Dash_Changed, Dash);
+    TestEqual(TEXT("Stopped model ignores dash changes"), Model->DashCharges, 0);
     ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetHealthAttribute(), 25.0f);
     TestEqual(TEXT("Stopped HUD remains reset"), Model->HP, 0.0f);
     ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute(), 100.0f);

@@ -2,13 +2,13 @@
 
 #include "CoreMinimal.h"
 #include "Animation/AnimNotifies/AnimNotifyState.h"
-#include "TerWeaponAirTrail.generated.h"
+#include "TerAnimNotify_WeaponAirTrail.generated.h"
 
 class UNiagaraSystem;
 class UTerWeaponAirTrailComponent;
 
 UCLASS(meta=(DisplayName="Weapon Air Trail"))
-class TERENEMY_API UTerWeaponAirTrail : public UAnimNotifyState
+class TERENEMY_API UTerAnimNotify_WeaponAirTrail : public UAnimNotifyState
 {
 	GENERATED_BODY()
 
@@ -19,10 +19,11 @@ public:
 	virtual void NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference) override;
 	virtual void NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override;
 
+	UPROPERTY(EditAnywhere)
+	TObjectPtr<UNiagaraSystem> NiagaraSystem;
+	
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(EditAnywhere, Category="Editor Preview")
-	TObjectPtr<UNiagaraSystem> PreviewTrailSystem;
-
+	
 	UPROPERTY(EditAnywhere, Category="Editor Preview")
 	FName PreviewBaseSocketName = TEXT("AirTrail_Base");
 
