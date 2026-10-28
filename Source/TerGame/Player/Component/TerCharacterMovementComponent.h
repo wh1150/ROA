@@ -117,6 +117,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Dash")
 	bool IsDashing() const { return bIsDashing; }
 
+	// --- 실제 대쉬 시작 시 확정한 월드 방향. 종료 후에도 마지막 방향을 유지한다.
+	FVector GetDashWorldDirection() const { return DashDirection; }
+
 	/** 카메라 좌우 입력 배율입니다. 지면 이동 중에만 속도에 비례해 MovingLookYawScale까지 줄고, 조준·포커스·대시 중에는 1입니다. */
 	float GetMovingLookYawScale() const;
 
