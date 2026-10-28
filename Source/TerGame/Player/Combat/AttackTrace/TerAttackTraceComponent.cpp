@@ -18,6 +18,7 @@
 #include "Engine/SkeletalMeshSocket.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInterface.h"
 #include "GameFramework/Actor.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "TerAttackTraceData.h"
@@ -307,6 +308,8 @@ bool UTerAttackTraceComponent::StartTrace(const FTerAttackTraceRequest& Request)
 	ActiveSource = Request.Source;
 	ActiveReactionStageOverride = Request.ReactionStageOverride;
 	ActiveHitStopOverride = Request.HitStopOverride;
+	ActiveScarMaterial = Request.ScarMaterial;
+	bScarSuppressed = Request.bSuppressScar;
 	DamageMultiplier = FMath::IsFinite(Request.DamageMultiplier) ? FMath::Max(0.0f, Request.DamageMultiplier) : 1.0f;
 	if (UTerPoiseComponent* Poise = GetOwner()->FindComponentByClass<UTerPoiseComponent>())
 	{
@@ -625,6 +628,8 @@ void UTerAttackTraceComponent::ResetTrace()
 	ActiveHitStopOverride = ETerHitStopOverride::UseAttack;
 	bTracing = false;
 	ActiveSource = nullptr;
+	ActiveScarMaterial = nullptr;
+	bScarSuppressed = false;
 	AnimationMesh.Reset();
 	TraceAnimation.Reset();
 	PoseBones.Reset();

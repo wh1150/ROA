@@ -10,6 +10,10 @@ class UNiagaraComponent;
 class UNiagaraSystem;
 class UPrimitiveComponent;
 class UTerAttackTraceComponent;
+class UTerAnimNotifyState_WeaponScar;
+class USkeletalMeshComponent;
+class USceneComponent;
+struct FAnimNotifyEventReference;
 struct FHitResult;
 struct FCollisionQueryParams;
 
@@ -39,6 +43,8 @@ struct FTerWeaponScarStrip
 	bool bActive = false;
 	bool bDirty = false;
 	int32 ReceiverStencil = 0;
+	float Lifetime = 3.0f;
+	float FadeDuration = 1.0f;
 };
 
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
@@ -50,6 +56,23 @@ public:
 	UTerWeaponScarComponent();
 	void SetAttackTrace(UTerAttackTraceComponent* InAttackTrace);
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+	// One drawing stream per weapon. A new stream replaces the old one; existing decals keep fading.
+	UFUNCTION(BlueprintCallable, Category="Scar")
+	int32 BeginScar(UMaterialInterface* Material = nullptr);
+
+	// World-space contact ray. External callers provide their own endpoints without attack tip extension.
+	UFUNCTION(BlueprintCallable, Category="Scar")
+	void UpdateScar(int32 Handle, const FVector& RayStart, const FVector& RayEnd);
+
+	UFUNCTION(BlueprintCallable, Category="Scar")
+	void EndScar(int32 Handle);
+
+	// Notify state bookkeeping stays on the weapon instance, never on the shared notify asset.
+	void BeginNotifyScar(UTerAnimNotifyState_WeaponScar* Source, USkeletalMeshComponent* Mesh,
+		USceneComponent* WeaponMesh, const FAnimNotifyEventReference& EventReference);
+	void UpdateNotifyScar(const UTerAnimNotifyState_WeaponScar* Source, const FAnimNotifyEventReference& EventReference);
+	void EndNotifyScar(const UTerAnimNotifyState_WeaponScar* Source, const FAnimNotifyEventReference& EventReference);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Scar")
 	bool bEnabled = true;
@@ -123,6 +146,9 @@ private:
 	void HandleAttackStarted(const FVector& Base, const FVector& Tip);
 	void HandleBladeSampled(const FVector& Base, const FVector& Tip);
 	void HandleAttackEnded();
+	bool MatchesScarNotify(const UTerAnimNotifyState_WeaponScar* Source, const FAnimNotifyEventReference& EventReference) const;
+	void SampleNotifyScar();
+	void ClearNotifyScar();
 	void ProcessBladeFrame(const FVector& RayStart, const FVector& Tip, double Time, bool bStarting = false);
 	bool FindMonsterContact(const FVector& Start, const FVector& End, const FCollisionQueryParams& Params,
 		FHitResult& OutHit) const;
@@ -133,6 +159,7 @@ private:
 	void AppendContact(const FHitResult& Hit, double PointTime);
 	void AddStripPoint(const FTerWeaponScarPoint& Point);
 	int32 AcquireStrip(const FVector& Position, double PointTime);
+	void SetStripMaterial(FTerWeaponScarStrip& Strip, UMaterialInterface* Material);
 	void RebuildDecal(FTerWeaponScarStrip& Strip);
 	void UpdateSparks(const FHitResult& Hit);
 
@@ -142,7 +169,20 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraComponent> Sparks;
 
+	// In addition to the strip pool, retain at most MaxScars spare MIDs for switching attack MIs.
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> CachedMaterials;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> ActiveScarMaterial;
+
 	TWeakObjectPtr<UTerAttackTraceComponent> AttackTrace;
+	TWeakObjectPtr<UTerAnimNotifyState_WeaponScar> ScarNotifySource;
+	TWeakObjectPtr<USkeletalMeshComponent> ScarNotifyMesh;
+	TWeakObjectPtr<USceneComponent> ScarNotifyWeaponMesh;
+	int32 ScarNotifyInstanceId = INDEX_NONE;
+	int32 ScarNotifyMontageId = INDEX_NONE;
+	int32 NotifyScarHandle = INDEX_NONE;
 	TWeakObjectPtr<UPrimitiveComponent> CurrentSurface;
 	FName CurrentBoneName = NAME_None;
 	FTerWeaponScarPoint LastContact;
@@ -152,7 +192,11 @@ private:
 	FVector PreviousRayStart = FVector::ZeroVector;
 	FVector PreviousTip = FVector::ZeroVector;
 	double PreviousSampleTime = 0.0;
-	bool bAttackActive = false;
+	float ActiveLifetime = 3.0f;
+	float ActiveFadeDuration = 1.0f;
+	int32 LastScarHandle = 0;
+	int32 ActiveScarHandle = INDEX_NONE;
+	int32 AttackScarHandle = INDEX_NONE;
 	bool bHasBladeSample = false;
 	bool bHasContact = false;
 	int32 CurrentStrip = INDEX_NONE;

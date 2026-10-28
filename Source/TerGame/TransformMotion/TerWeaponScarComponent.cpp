@@ -1,6 +1,10 @@
 #include "TransformMotion/TerWeaponScarComponent.h"
 
 #include "AI/Combat/TerAIHurtboxComponent.h"
+#include "Animation/ActiveMontageInstanceScope.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimNotifyLibrary.h"
 #include "CollisionQueryParams.h"
 #include "Components/DecalComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -9,6 +13,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "Math/RotationMatrix.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
@@ -17,6 +22,7 @@
 #include "Physics/TerPhysics.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/UObjectIterator.h"
+#include "TransformMotion/TerAnimNotifyState_WeaponScar.h"
 
 namespace TerWeaponScarPrivate
 {
@@ -33,6 +39,7 @@ namespace TerWeaponScarPrivate
 	TMap<TWeakObjectPtr<UPrimitiveComponent>, FReceiverMask> ReceiverMasks;
 	const FName UseReceiverMask(TEXT("UseReceiverMask"));
 	const FName ReceiverStencil(TEXT("ReceiverStencil"));
+	const FName Period(TEXT("Period"));
 
 	int32 AcquireReceiverMask(UPrimitiveComponent* Surface)
 	{
@@ -114,6 +121,146 @@ UTerWeaponScarComponent::UTerWeaponScarComponent()
 	SparkSystem = SparkEffect.Object;
 }
 
+int32 UTerWeaponScarComponent::BeginScar(UMaterialInterface* Material)
+{
+	UMaterialInterface* SelectedMaterial = Material ? Material : DecalMaterial.Get();
+	if (!bEnabled || !IsValid(SelectedMaterial) || Strips.IsEmpty() || GetNetMode() == NM_DedicatedServer || LastScarHandle == MAX_int32)
+	{
+		return INDEX_NONE;
+	}
+	EndScar(ActiveScarHandle);
+	ActiveScarMaterial = SelectedMaterial;
+	ActiveLifetime = FMath::Max(Lifetime, 0.1f);
+	float MaterialPeriod = 0.0f;
+	if (SelectedMaterial->GetScalarParameterValue(FMaterialParameterInfo(TerWeaponScarPrivate::Period), MaterialPeriod))
+	{
+		// Keep the pool slot alive long enough for a longer-lived MI, without changing its animation.
+		ActiveLifetime = FMath::Max(ActiveLifetime, MaterialPeriod);
+	}
+	ActiveFadeDuration = FMath::Clamp(FadeDuration, 0.01f, ActiveLifetime);
+	bHasBladeSample = false;
+	ActiveScarHandle = ++LastScarHandle;
+	return ActiveScarHandle;
+}
+
+void UTerWeaponScarComponent::UpdateScar(int32 Handle, const FVector& RayStart, const FVector& RayEnd)
+{
+	if (Handle == INDEX_NONE || Handle != ActiveScarHandle || !bEnabled)
+	{
+		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (bHasBladeSample && Now <= PreviousSampleTime && RayStart.Equals(PreviousRayStart) && RayEnd.Equals(PreviousTip))
+	{
+		return;
+	}
+	ProcessBladeFrame(RayStart, RayEnd, Now, !bHasBladeSample);
+	bHasBladeSample = true;
+	SetComponentTickEnabled(true);
+}
+
+void UTerWeaponScarComponent::EndScar(int32 Handle)
+{
+	if (Handle == INDEX_NONE || Handle != ActiveScarHandle)
+	{
+		return;
+	}
+	ActiveScarHandle = INDEX_NONE;
+	ActiveScarMaterial = nullptr;
+	bHasBladeSample = false;
+	FinishContact();
+}
+
+bool UTerWeaponScarComponent::MatchesScarNotify(const UTerAnimNotifyState_WeaponScar* Source,
+	const FAnimNotifyEventReference& EventReference) const
+{
+	const auto* Context = EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
+	return ScarNotifySource.Get() == Source && ScarNotifyInstanceId == EventReference.GetNotifyInstanceID() &&
+		ScarNotifyMontageId == (Context ? Context->MontageInstanceID : INDEX_NONE);
+}
+
+void UTerWeaponScarComponent::BeginNotifyScar(UTerAnimNotifyState_WeaponScar* Source,
+	USkeletalMeshComponent* Mesh, USceneComponent* WeaponMesh, const FAnimNotifyEventReference& EventReference)
+{
+	if (!Source || !Mesh || !WeaponMesh || !bEnabled || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	ClearNotifyScar();
+	EndScar(AttackScarHandle);
+	AttackScarHandle = INDEX_NONE;
+	ScarNotifySource = Source;
+	ScarNotifyMesh = Mesh;
+	ScarNotifyWeaponMesh = WeaponMesh;
+	ScarNotifyInstanceId = EventReference.GetNotifyInstanceID();
+	const auto* Context = EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
+	ScarNotifyMontageId = Context ? Context->MontageInstanceID : INDEX_NONE;
+	SampleNotifyScar();
+	SetComponentTickEnabled(true);
+}
+
+void UTerWeaponScarComponent::UpdateNotifyScar(const UTerAnimNotifyState_WeaponScar* Source,
+	const FAnimNotifyEventReference& EventReference)
+{
+	if (MatchesScarNotify(Source, EventReference))
+	{
+		SampleNotifyScar();
+	}
+}
+
+void UTerWeaponScarComponent::EndNotifyScar(const UTerAnimNotifyState_WeaponScar* Source,
+	const FAnimNotifyEventReference& EventReference)
+{
+	if (!MatchesScarNotify(Source, EventReference))
+	{
+		return;
+	}
+	if (NotifyScarHandle != INDEX_NONE && UAnimNotifyLibrary::NotifyStateReachedEnd(EventReference))
+	{
+		SampleNotifyScar();
+	}
+	ClearNotifyScar();
+}
+
+void UTerWeaponScarComponent::SampleNotifyScar()
+{
+	if (!bEnabled)
+	{
+		return;
+	}
+	const UTerAnimNotifyState_WeaponScar* Source = ScarNotifySource.Get();
+	USceneComponent* WeaponMesh = ScarNotifyWeaponMesh.Get();
+	USkeletalMeshComponent* Mesh = ScarNotifyMesh.Get();
+	AActor* Owner = Mesh ? Mesh->GetOwner() : nullptr;
+	if (!Source || !WeaponMesh || !Owner || !WeaponMesh->DoesSocketExist(Source->TipSocket))
+	{
+		ClearNotifyScar();
+		return;
+	}
+	if (NotifyScarHandle == INDEX_NONE || NotifyScarHandle != ActiveScarHandle)
+	{
+		// Do not take over a stream explicitly started through the public API.
+		if (ActiveScarHandle != INDEX_NONE) return;
+		NotifyScarHandle = BeginScar(Source->ScarMaterial);
+	}
+	WeaponMesh->UpdateComponentToWorld();
+	const FVector Tip = WeaponMesh->GetSocketTransform(Source->TipSocket, RTS_World).TransformPosition(Source->TipOffset);
+	const FVector RayStart = Owner->GetActorLocation() + FVector::UpVector * RayOriginHeightOffset;
+	const FVector End = Tip + (Tip - RayStart).GetSafeNormal() * FMath::Max(TipExtension, 0.0f);
+	UpdateScar(NotifyScarHandle, RayStart, End);
+}
+
+void UTerWeaponScarComponent::ClearNotifyScar()
+{
+	EndScar(NotifyScarHandle);
+	NotifyScarHandle = INDEX_NONE;
+	ScarNotifySource.Reset();
+	ScarNotifyMesh.Reset();
+	ScarNotifyWeaponMesh.Reset();
+	ScarNotifyInstanceId = INDEX_NONE;
+	ScarNotifyMontageId = INDEX_NONE;
+}
+
 void UTerWeaponScarComponent::BeginPlay()
 {
 	Super::BeginPlay();
@@ -127,6 +274,7 @@ void UTerWeaponScarComponent::BeginPlay()
 	FadeDuration = FMath::Clamp(FadeDuration, 0.01f, Lifetime);
 	PendingPoints.Reserve(FMath::CeilToInt(FMath::Max(MinScarLength, 0.0f) / FMath::Max(SampleDistance, 0.1f)) + 2);
 	Strips.SetNum(MaxScars);
+	CachedMaterials.Reserve(MaxScars);
 	for (FTerWeaponScarStrip& Strip : Strips)
 	{
 		Strip.Points.Reserve(FMath::Max(2, (MaxPointsPerScar - 1) / 3 + 1));
@@ -152,9 +300,8 @@ void UTerWeaponScarComponent::SetAttackTrace(UTerAttackTraceComponent* InAttackT
 		Previous->OnBladeSampled.RemoveAll(this);
 		Previous->OnTraceEnded.RemoveAll(this);
 	}
-	bAttackActive = false;
-	bHasBladeSample = false;
-	FinishContact();
+	ClearNotifyScar();
+	HandleAttackEnded();
 	AttackTrace = InAttackTrace;
 	if (InAttackTrace)
 	{
@@ -167,43 +314,39 @@ void UTerWeaponScarComponent::SetAttackTrace(UTerAttackTraceComponent* InAttackT
 
 void UTerWeaponScarComponent::HandleAttackStarted(const FVector&, const FVector&)
 {
-	FinishContact();
-	bHasBladeSample = false;
-	bAttackActive = bEnabled && !Strips.IsEmpty() && GetNetMode() != NM_DedicatedServer;
+	const UTerAttackTraceComponent* Trace = AttackTrace.Get();
+	if (ScarNotifySource.IsValid() || (Trace && Trace->IsScarSuppressed()))
+	{
+		EndScar(AttackScarHandle);
+		AttackScarHandle = INDEX_NONE;
+		return;
+	}
+	AttackScarHandle = BeginScar(Trace ? Trace->GetScarMaterial() : nullptr);
 }
 
 void UTerWeaponScarComponent::HandleAttackEnded()
 {
-	bAttackActive = false;
-	bHasBladeSample = false;
-	FinishContact();
+	EndScar(AttackScarHandle);
+	AttackScarHandle = INDEX_NONE;
 }
 
 void UTerWeaponScarComponent::HandleBladeSampled(const FVector&, const FVector& Tip)
 {
-	if (!bAttackActive || !bEnabled)
+	if (AttackScarHandle == INDEX_NONE || AttackScarHandle != ActiveScarHandle)
 	{
 		return;
 	}
 	UTerAttackTraceComponent* Trace = AttackTrace.Get();
 	AActor* TraceOwner = Trace ? Trace->GetOwner() : nullptr;
-	const double Now = GetWorld()->GetTimeSeconds();
 	if (!TraceOwner)
 	{
-		bAttackActive = false;
-		FinishContact();
+		HandleAttackEnded();
 		return;
 	}
 	const FVector RayStart = TraceOwner->GetActorLocation() + FVector::UpVector * RayOriginHeightOffset;
 	const FVector ExtendedTip = Tip + (Tip - RayStart).GetSafeNormal() * FMath::Max(TipExtension, 0.0f);
-	if (bHasBladeSample && Now <= PreviousSampleTime && RayStart.Equals(PreviousRayStart) && ExtendedTip.Equals(PreviousTip))
-	{
-		return;
-	}
 	// Reuse every evaluated animation pose, even when several arrive in one rendered frame.
-	ProcessBladeFrame(RayStart, ExtendedTip, Now, !bHasBladeSample);
-	bHasBladeSample = true;
-	SetComponentTickEnabled(true);
+	UpdateScar(AttackScarHandle, RayStart, ExtendedTip);
 }
 
 void UTerWeaponScarComponent::ProcessBladeFrame(const FVector& RayStart, const FVector& Tip,
@@ -216,9 +359,9 @@ void UTerWeaponScarComponent::ProcessBladeFrame(const FVector& RayStart, const F
 	const int32 Steps = bStarting ? 1 : FMath::Clamp(FMath::CeilToInt(FMath::Min(
 		Movement / FMath::Max(MaxBladeSampleTravel, 1.0f), double(Limit))), Minimum, Limit);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerWeaponScarContact), true, GetOwner());
-	if (UTerAttackTraceComponent* Trace = AttackTrace.Get())
+	if (AActor* Owner = GetOwner())
 	{
-		Params.AddIgnoredActor(Trace->GetOwner());
+		Params.AddIgnoredActor(Owner->GetOwner());
 	}
 	const FCollisionObjectQueryParams Objects(ECC_WorldStatic);
 	for (int32 Step = 1; Step <= Steps; ++Step)
@@ -460,12 +603,16 @@ int32 UTerWeaponScarComponent::AcquireStrip(const FVector& Position, const doubl
 		}
 	}
 	FTerWeaponScarStrip& Strip = Strips[Index];
+	Strip.Decal->SetVisibility(false);
 	TerWeaponScarPrivate::ReleaseReceiverMask(Strip);
 	Strip.bActive = true;
 	Strip.bDirty = true;
 	Strip.Points.Reset();
 	Strip.Surface = CurrentSurface;
 	Strip.BoneName = CurrentBoneName;
+	Strip.Lifetime = ActiveLifetime;
+	Strip.FadeDuration = ActiveFadeDuration;
+	SetStripMaterial(Strip, ActiveScarMaterial.Get());
 	const bool bMaskReceiver = !Strip.BoneName.IsNone();
 	Strip.ReceiverStencil = bMaskReceiver ? TerWeaponScarPrivate::AcquireReceiverMask(Strip.Surface.Get()) : 0;
 	Strip.Material->SetScalarParameterValue(TerWeaponScarPrivate::UseReceiverMask, bMaskReceiver ? 1.0f : 0.0f);
@@ -484,6 +631,34 @@ int32 UTerWeaponScarComponent::AcquireStrip(const FVector& Position, const doubl
 	Strip.Material->SetScalarParameterValue(TEXT("ScarFade"), 1.0f);
 	Strip.Material->SetScalarParameterValue(TEXT("Age"), GetWorld()->GetTimeSeconds() - PointTime);
 	return Index;
+}
+
+void UTerWeaponScarComponent::SetStripMaterial(FTerWeaponScarStrip& Strip, UMaterialInterface* Material)
+{
+	if (Strip.Material && Strip.Material->Parent == Material)
+	{
+		return;
+	}
+	for (TObjectPtr<UMaterialInstanceDynamic>& Cached : CachedMaterials)
+	{
+		if (Cached->Parent == Material)
+		{
+			Swap(Cached, Strip.Material);
+			Strip.Decal->SetDecalMaterial(Strip.Material);
+			return;
+		}
+	}
+	UMaterialInstanceDynamic* Replacement = UMaterialInstanceDynamic::Create(Material, this);
+	if (Strip.Material)
+	{
+		if (CachedMaterials.Num() >= MaxScars)
+		{
+			CachedMaterials.RemoveAt(0, 1, EAllowShrinking::No);
+		}
+		CachedMaterials.Add(Strip.Material);
+	}
+	Strip.Material = Replacement;
+	Strip.Decal->SetDecalMaterial(Replacement);
 }
 
 void UTerWeaponScarComponent::RebuildDecal(FTerWeaponScarStrip& Strip)
@@ -583,12 +758,22 @@ void UTerWeaponScarComponent::TickComponent(float DeltaTime, ELevelTick TickType
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	if (!bEnabled)
 	{
-		bAttackActive = false;
-		bHasBladeSample = false;
-		FinishContact();
+		ClearNotifyScar();
+		EndScar(ActiveScarHandle);
+	}
+	if (ScarNotifySource.IsStale() || (ScarNotifySource.IsValid() &&
+		(!ScarNotifyMesh.IsValid() || !ScarNotifyWeaponMesh.IsValid())))
+	{
+		ClearNotifyScar();
+	}
+	else if (ScarNotifySource.IsValid() && ScarNotifyMontageId != INDEX_NONE)
+	{
+		UAnimInstance* Anim = ScarNotifyMesh->GetAnimInstance();
+		const FAnimMontageInstance* Instance = Anim ? Anim->GetMontageInstanceForID(ScarNotifyMontageId) : nullptr;
+		if (!Instance || Instance->IsStopped()) ClearNotifyScar();
 	}
 	const double Now = GetWorld()->GetTimeSeconds();
-	if (bHasContact && Now - LastContact.Time >= Lifetime)
+	if (bHasContact && Now - LastContact.Time >= ActiveLifetime)
 	{
 		FinishContact();
 	}
@@ -600,7 +785,7 @@ void UTerWeaponScarComponent::TickComponent(float DeltaTime, ELevelTick TickType
 		{
 			continue;
 		}
-		if (!Strip.Surface.IsValid() || Now - Strip.LastPointTime >= Lifetime)
+		if (!Strip.Surface.IsValid() || Now - Strip.LastPointTime >= Strip.Lifetime)
 		{
 			Strip.bActive = false;
 			Strip.Decal->SetVisibility(false);
@@ -615,7 +800,7 @@ void UTerWeaponScarComponent::TickComponent(float DeltaTime, ELevelTick TickType
 		else
 		{
 			Strip.Material->SetScalarParameterValue(TEXT("Age"), Now - Strip.StartTime);
-			const float Fade = FMath::Clamp((Lifetime - (Now - Strip.LastPointTime)) / FadeDuration, 0.0, 1.0);
+			const float Fade = FMath::Clamp((Strip.Lifetime - (Now - Strip.LastPointTime)) / Strip.FadeDuration, 0.0, 1.0);
 			Strip.Material->SetScalarParameterValue(TEXT("ScarFade"), Fade);
 			if (Strip.bDirty)
 			{
@@ -625,12 +810,14 @@ void UTerWeaponScarComponent::TickComponent(float DeltaTime, ELevelTick TickType
 			bAnyActive = true;
 		}
 	}
-	SetComponentTickEnabled(bAttackActive || bAnyActive);
+	SetComponentTickEnabled(ActiveScarHandle != INDEX_NONE || ScarNotifySource.IsValid() || bAnyActive);
 }
 
 void UTerWeaponScarComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	SetAttackTrace(nullptr);
+	ClearNotifyScar();
+	EndScar(ActiveScarHandle);
 	FinishContact();
 	if (IsValid(Sparks))
 	{
@@ -643,5 +830,6 @@ void UTerWeaponScarComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		Strip.Decal->DestroyComponent();
 	}
 	Strips.Reset();
+	CachedMaterials.Reset();
 	Super::EndPlay(EndPlayReason);
 }

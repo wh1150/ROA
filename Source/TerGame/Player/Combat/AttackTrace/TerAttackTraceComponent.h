@@ -11,6 +11,7 @@
 class USceneComponent;
 class UAnimNotifyState;
 class UTerAttackTraceData;
+class UMaterialInterface;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FTerAttackTraceHitDelegate, const FHitResult&, HitResult, FGameplayTag, ReactionStageOverride, ETerHitStopOverride, HitStopOverride);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FTerAttackTraceStartedDelegate, const FVector&, const FVector&);
@@ -33,6 +34,8 @@ public:
 	USceneComponent* GetWeaponMesh() const;
 
 	float GetDamageMultiplier() const { return DamageMultiplier; }
+	UMaterialInterface* GetScarMaterial() const { return ActiveScarMaterial.Get(); }
+	bool IsScarSuppressed() const { return bScarSuppressed; }
 
 	int32 GetDebugHitCount() const { return DebugHitCount; }
 	// Counted once per actor per update to avoid repeated blade sample reports.
@@ -110,6 +113,9 @@ private:
 	ETerHitStopOverride ActiveHitStopOverride = ETerHitStopOverride::UseAttack;
 	FVector BaseOffset = FVector::ZeroVector;
 	FVector TipOffset = FVector::ZeroVector;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> ActiveScarMaterial;
+	bool bScarSuppressed = false;
 	uint32 TraceRevision = 0;
 	bool bTracing = false;
 	int32 DebugHitCount = 0;
