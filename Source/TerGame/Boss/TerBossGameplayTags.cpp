@@ -34,6 +34,7 @@ namespace BossGameplayTags
 	
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_GroundImpact, "Ter.Sound.Boss.Crunch.GroundImpact");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_GroundImpactSmall, "Ter.Sound.Boss.Crunch.GroundImpactSmall");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Clap, "Ter.Sound.Boss.Crunch.Clap");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Swing, "Ter.Sound.Boss.Crunch.Swing");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_SwingFast, "Ter.Sound.Boss.Crunch.SwingFast");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_EngineHumbleLoop, "Ter.Sound.Boss.Crunch.EngineHumbleLoop");
@@ -47,4 +48,6 @@ namespace BossGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_TurnFast, "Ter.Sound.Boss.Crunch.TurnFast");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_EngineCharging, "Ter.Sound.Boss.Crunch.EngineCharging");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Explode, "Ter.Sound.Boss.Crunch.Explode");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Steam, "Ter.Sound.Boss.Crunch.Steam");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Dizzy, "Ter.Sound.Boss.Crunch.Dizzy");
 }
