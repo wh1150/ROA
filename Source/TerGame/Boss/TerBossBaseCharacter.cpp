@@ -16,6 +16,9 @@
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "Physics/TerPhysics.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
+#include "UI/TargetInfo/TerTargetInfoMessages.h"
+#include "UI/TargetInfo/TerTargetInfoTags.h"
+#include "GameFramework/PlayerController.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "MotionWarpingComponent.h"
 #include "AI/Combat/TerAIAttackTraceComponent.h"
@@ -169,6 +172,11 @@ void ABossBaseCharacter::TrackAttackTarget(float TargetYaw, float TargetDistance
 void ABossBaseCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		EncounterRequestListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			TerTargetInfoTags::Message_BossEncounter_Request, this, &ThisClass::HandleEncounterRequest);
+	}
 	AttackTrace->SetTraceMesh(GetMesh());
 	if (const FBossBalanceTableRow* Balance = GetBalanceValues())
 	{
@@ -221,6 +229,8 @@ void ABossBaseCharacter::BeginPlay()
 
 void ABossBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	EncounterRequestListener.Unregister();
+	EncounterPlayer.Reset();
 	AttackTrace->EndAttack();
 	ClearStaggerState();
 	DamageReceiverComponent->UninitializeFromAbilitySystem();
@@ -408,6 +418,39 @@ void ABossBaseCharacter::OnCombatStateChanged(bool bInCombat)
 	{
 		Sound->PlayMusic(TerSoundTags::Music_Boss_Crunch, 1.0f);
 	}
+}
+
+void ABossBaseCharacter::NotifyEncounterStarted(AActor* Target)
+{
+    if (IsDead() || !AbilitySystemComponent->HasMatchingGameplayTag(
+        TerCombatGameplayTags::Character_Type_Enemy_Boss))
+    {
+        return;
+    }
+	const APawn* Pawn = Cast<APawn>(Target);
+	APlayerController* Player = Pawn ? Cast<APlayerController>(Pawn->GetController())
+		: Cast<APlayerController>(Target);
+    if (Player)
+	{
+		EncounterPlayer = Player;
+		PublishEncounter();
+	}
+}
+
+void ABossBaseCharacter::PublishEncounter()
+{
+    APlayerController* Player = EncounterPlayer.Get();
+    if (!Player || IsDead() || !UGameplayMessageSubsystem::HasInstance(this)) return;
+	FTerBossEncounterMessage Message;
+    Message.PlayerController = Player;
+	Message.BossActor = this;
+	UGameplayMessageSubsystem::Get(this).BroadcastMessage(
+		TerTargetInfoTags::Message_BossEncounter_Started, Message);
+}
+
+void ABossBaseCharacter::HandleEncounterRequest(FGameplayTag Channel, const FTerBossEncounterRequest& Request)
+{
+	if (Request.PlayerController && Request.PlayerController == EncounterPlayer.Get()) PublishEncounter();
 }
 
 void ABossBaseCharacter::Die()
