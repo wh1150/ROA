@@ -36,6 +36,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard", meta=(ClampMin="0.0", Units="s"))
 	float PerfectGuardDuration = 0.2f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard", meta=(ClampMin="0.0", Units="s", ToolTip="가드가 실제로 켜진 직후 공격 시작을 막는 시간입니다. 가드 판정과 퍼펙트 가드는 즉시 유지되며, 가드를 놓아도 남은 제한은 유지됩니다. 제한 중 공격 입력은 예약하지 않습니다. 0이면 제한하지 않습니다."))
+	float AttackBlockDurationAfterGuard = 0.1f;
+
 	/** 충격 강도가 최대가 되는 들어온 공격의 자세 피해량입니다. 충격 강도 = 자세 피해량 / 이 값(0~1). 강도가 높을수록 더 멀리, 오래 밀리고 가드 반응 애니메이션은 느려집니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Impact", meta=(ClampMin="0.01"))
 	float ImpactReferencePoiseDamage = 100.0f;

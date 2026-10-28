@@ -7,6 +7,7 @@
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "Abilities/Tasks/AbilityTask_WaitInputRelease.h"
 #include "AbilitySystemComponent.h"
+#include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Character/TerCharacter.h"
@@ -135,6 +136,11 @@ bool UTerGameplayAbility_Attack::CanActivateAbility(const FGameplayAbilitySpecHa
 	}
 	const AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
 	const ATerCharacter* Character = Cast<ATerCharacter>(Avatar);
+	const UTerPlayerAbilitySystemComponent* PlayerAbilitySystem = Character ? Character->GetTerAbilitySystemComponent() : nullptr;
+	if (PlayerAbilitySystem && PlayerAbilitySystem->IsGuardAttackBlocked())
+	{
+		return false;
+	}
 	const UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
 	const UTerComboComponent* Combo = UTerComboComponent::FindActiveCombo(Avatar);
 	const UTerChargeComboComponent* ChargeCombo = Cast<UTerChargeComboComponent>(Combo);
