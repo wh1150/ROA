@@ -9,6 +9,7 @@ class UTerFluidInteractionComponent;
 class UMaterialInstanceDynamic;
 class UAnimMontage;
 class UNiagaraComponent;
+class UTerDamageVFXComponent;
 
 // BP_Boss_Crunch에서 Crunch 메시, AnimBP, 패턴 데이터와 초기 수치를 설정한다.
 // 피격 박스의 시작 위치/크기는 Crunch에 맞추고, BP에서 모션에 맞게 조절한다.
@@ -34,6 +35,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|VFX")
 	TObjectPtr<UTerFluidInteractionComponent> FluidInteraction;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|VFX")
+	TObjectPtr<UTerDamageVFXComponent> DamageVFX;
 
 	UPROPERTY(EditDefaultsOnly, Category="Boss|VFX", meta=(ClampMin="0.0", Units="s"))
 	float ArmGlowFadeDuration = 0.4f;

@@ -1,11 +1,14 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Character/TerCharacter.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
+#include "Combat/Component/TerDamageReceiverComponent.h"
+#include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Engine/Engine.h"
 #include "Engine/TargetPoint.h"
 #include "Engine/World.h"
@@ -43,6 +46,20 @@ bool FTerPlayerShieldVFXIntegrationTest::RunTest(const FString& Parameters)
 	Source->AddInstanceComponent(SourceASC); SourceASC->RegisterComponent();
 	SourceASC->InitAbilityActorInfo(Source, Source);
 	Source->SetActorLocation(Player->GetActorLocation() + Player->GetActorForwardVector() * 300.0f);
+	FTerDamageResolution LastResolution;
+	UTerDamageReceiverComponent* Receiver = Player->FindComponentByClass<UTerDamageReceiverComponent>();
+	const FDelegateHandle ResolutionHandle = Receiver->OnCombatResolved.AddLambda(
+		[&](const FTerGameplayEffectContext& Context, const FTerCombatHitData& Data, const FTerDamageResolution& Result)
+		{
+			LastResolution = Result;
+			if (Result.bHadRegenerativeArmor)
+			{
+				const FVector Center = Player->GetActorTransform().TransformPositionNoScale(VFX->CenterOffset);
+				TestTrue(TEXT("Shield contact is outside the body hit point"),
+					FVector::Distance(Center, VFX->GetImpactTransform(Context, Data).GetLocation()) > 100.0f);
+			}
+		});
+	ON_SCOPE_EXIT { Receiver->OnCombatResolved.Remove(ResolutionHandle); };
 	auto Hit = [&](float Damage)
 	{
 		FTerCombatHitDispatchParams Request;
@@ -72,12 +89,15 @@ bool FTerPlayerShieldVFXIntegrationTest::RunTest(const FString& Parameters)
 	Combat->SetCheatMode(OldCheatMode);
 	VFX->TickComponent(10.0f, LEVELTICK_All, nullptr);
 	TestTrue(TEXT("Real combat dispatcher accepts shielded hit"), Hit(10.0f));
+	TestTrue(TEXT("Shield presence is captured before damage"), LastResolution.bHadRegenerativeArmor);
 	TestEqual(TEXT("Shield damage spawns local impact"), VFX->GetActiveShieldEffectCount(), 1);
 	TestTrue(TEXT("Armor decreased"), ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()) < Maximum);
 	TestTrue(TEXT("Real combat dispatcher accepts breaking hit"), Hit(Maximum * 2.0f));
+	TestTrue(TEXT("Breaking hit retains shield contact"), LastResolution.bHadRegenerativeArmor);
 	TestEqual(TEXT("Shield exhausted"), ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()), 0.0f);
 	TestEqual(TEXT("Breaking hit replaces old impacts with a local shell and shatter"), VFX->GetActiveShieldEffectCount(), 2);
 	TestTrue(TEXT("Armorless hit still resolves"), Hit(1.0f));
+	TestFalse(TEXT("Armorless hit cannot spawn a shield wave"), LastResolution.bHadRegenerativeArmor);
 	TestEqual(TEXT("Armorless hit adds no shield visual"), VFX->GetActiveShieldEffectCount(), 2);
 	ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), Maximum * 0.25f);
 	TestEqual(TEXT("Partial regeneration adds no full restore"), VFX->GetActiveShieldEffectCount(), 2);

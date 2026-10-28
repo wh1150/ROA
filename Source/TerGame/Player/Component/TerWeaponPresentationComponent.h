@@ -162,6 +162,8 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|WeaponPresentation")
 	ATerPresentationActor* GetPresentedActor(FTerEquipmentSlot EquipmentSlot) const;
 
+	ATerPresentationActor* GetActionPresentedActor() const { return GetPresentedActor(ActionEquipmentSlot); }
+
 	/** Returns true when the action weapon handles the smear. Null EffectPreset uses the weapon's AttackSmearEffectPreset. */
 	bool StartNotifySmear(USkeletalMeshComponent* MeshComponent, const FAnimNotifyEventReference& EventReference,
 		UTerSmearEffectPreset* EffectPreset = nullptr);

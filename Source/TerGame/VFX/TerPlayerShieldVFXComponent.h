@@ -62,6 +62,12 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Assets")
 	TSoftObjectPtr<UNiagaraSystem> RestoreSystem;
 
+	/** Additional contact shockwave. Appearance and lifetime are authored in Niagara/materials. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Assets")
+	TObjectPtr<UNiagaraSystem> ShockwaveSystem;
+
+	FTransform GetImpactTransform(const FTerGameplayEffectContext& Context, const FTerCombatHitData& Hit) const;
+
 	/** Impact presentation by attack tag / attack type (e.g. Hit_Radius scale). Empty keeps the authored MI values. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Assets")
 	TObjectPtr<UTerShieldHitVFXProfile> HitProfile;
@@ -94,6 +100,8 @@ private:
 	void UpdateVisual(FTerActiveShieldVisual& Visual);
 	void ReleaseVisual(int32 Index);
 	FVector GetShieldCenter() const;
+	FVector GetImpactDirection(const FTerGameplayEffectContext& Context, const FTerCombatHitData& Hit) const;
+	float CachedShieldRadius = 130.0f;
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystem;
 	TWeakObjectPtr<UTerDamageReceiverComponent> Receiver;
 	FDelegateHandle ArmorChangedHandle;

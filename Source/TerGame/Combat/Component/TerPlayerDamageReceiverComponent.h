@@ -25,6 +25,9 @@ protected:
 	FGameplayTag PerfectGuardReactionStage;
 
 private:
+	virtual bool ResolveHitEffectTransform(const FTerGameplayEffectContext& Context,
+		const FTerCombatHitData& Hit, const FTerDamageResolution& Resolution, FTransform& OutTransform) const override;
+
 	virtual bool ResolveCombatHit(
 		const FTerCombatHitRequest& Request,
 		const FTerGameplayEffectContext& EffectContext,

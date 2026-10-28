@@ -13,6 +13,7 @@
 #include "PhysicsEngine/PhysicalAnimationComponent.h"
 #include "Physics/TerPhysics.h"
 #include "VFX/TerFluidInteractionComponent.h"
+#include "VFX/TerDamageVFXComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
@@ -49,6 +50,7 @@ ACrunchBossCharacter::ACrunchBossCharacter()
 	PrimaryActorTick.bStartWithTickEnabled = false;
 	HitPhysicalAnimation = CreateDefaultSubobject<UPhysicalAnimationComponent>(TEXT("HitPhysicalAnimation"));
 	FluidInteraction = CreateDefaultSubobject<UTerFluidInteractionComponent>(TEXT("FluidInteraction"));
+	DamageVFX = CreateDefaultSubobject<UTerDamageVFXComponent>(TEXT("DamageVFX"));
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> FaultSystem(TEXT("/Game/Ter/VFX/Boss_Crunch/Groggy/NS_TerGroggy_JointFault"));
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> SmokeSystem(TEXT("/Game/Ter/VFX/Boss_Crunch/Reusable/Malfunction/NS_TerBlackMachinerySmoke"));
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> OilSystem(TEXT("/Game/Ter/VFX/Boss_Crunch/Reusable/Malfunction/NS_TerViscousOilLeak"));
@@ -95,6 +97,7 @@ ACrunchBossCharacter::ACrunchBossCharacter()
 void ACrunchBossCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	DamageVFX->Initialize(GetMesh());
 	// 캐릭터와 겹쳐도 보스가 밀려나지 않게 한다. 지형 겹침 보정은 유지한다.
 	GetCharacterMovement()->MaxDepenetrationWithPawn = 0.0f;
 	GetCharacterMovement()->MaxDepenetrationWithPawnAsProxy = 0.0f;
@@ -272,6 +275,10 @@ bool ACrunchBossCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 		? FTerGameplayEffectContext::Extract(Request.ArmorHitContext)
 		: (HitSpec.IsValid() ? FTerGameplayEffectContext::Extract(HitSpec.Data->GetContext()) : nullptr);
 	const FHitResult* Hit = Context ? Context->GetHitResult() : nullptr;
+	if (bResolved && !Request.bArmorOnly)
+	{
+		DamageVFX->ProcessHealthDamage(HealthBefore, Attributes->GetHealth(), Attributes->GetMaxHealth(), Hit);
+	}
 	const EAIHitRegion Region = Hit ? UAIHurtboxComponent::GetHitRegion(*Hit) : EAIHitRegion::Unknown;
 	USkeletalMeshComponent* BossMesh = GetMesh();
 	int32 LimbIndex = INDEX_NONE;
