@@ -300,6 +300,11 @@ void UTerGameplayAbility_Rest::PlayMontage(UAnimMontage* Montage)
 	PlayingMontage = Montage;
 	MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, Montage, 1.0f, NAME_None, true);
 	MontageTask->OnCompleted.AddDynamic(this, &ThisClass::HandleMontageCompleted);
+	if (Phase == EPhase::Sitting)
+	{
+		// Start the seated loop before the sit montage blends back to the base pose.
+		MontageTask->OnBlendOut.AddDynamic(this, &ThisClass::HandleMontageCompleted);
+	}
 	MontageTask->OnInterrupted.AddDynamic(this, &ThisClass::HandleMontageInterrupted);
 	MontageTask->OnCancelled.AddDynamic(this, &ThisClass::HandleMontageInterrupted);
 	if (Phase == EPhase::Sitting || Phase == EPhase::Rising)
@@ -319,6 +324,7 @@ void UTerGameplayAbility_Rest::StopRestMontage()
 	if (MontageTask)
 	{
 		MontageTask->OnCompleted.RemoveAll(this);
+		MontageTask->OnBlendOut.RemoveAll(this);
 		MontageTask->OnInterrupted.RemoveAll(this);
 		MontageTask->OnCancelled.RemoveAll(this);
 		MontageTask->EndTask();
