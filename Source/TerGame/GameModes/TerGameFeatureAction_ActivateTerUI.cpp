@@ -10,6 +10,8 @@
 #include "Misc/DataValidation.h"
 #include "NKMLocalizationSubsystem.h"
 #include "Player/Input/TerInputSettings.h"
+#include "Player/TerPlayerController.h"
+#include "UI/Death/TerDeathScreenWidget.h"
 #include "TerLogChannels.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 #include "UI/TerUIExtensionData.h"
@@ -24,6 +26,11 @@
 #include "UI/Subsystem/TerUIFontSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerGameFeatureAction_ActivateTerUI)
+
+TSubclassOf<UTerDeathScreenWidget> UTerGameFeatureAction_ActivateTerUI::GetLoadedDeathScreenClass() const
+{
+	return DeathScreenClass.Get();
+}
 
 namespace
 {
@@ -371,6 +378,13 @@ void UTerGameFeatureAction_ActivateTerUI::ActivateForLocalPlayerNow(
 								*GetNameSafe(WeakLocalPlayer.Get()));
 						}
 					}
+					if (ULocalPlayer* Player = WeakLocalPlayer.Get())
+					{
+						if (ATerPlayerController* PC = Cast<ATerPlayerController>(Player->GetPlayerController(Player->GetWorld())))
+						{
+							PC->ConfigureDeathScreen(GetLoadedDeathScreenClass(), this);
+						}
+					}
 				}
 				Completion.ExecuteIfBound();
 			}));
@@ -384,6 +398,13 @@ void UTerGameFeatureAction_ActivateTerUI::HandleLocalPlayerRemoved(
 	UTerUIManagerSubsystem* Manager,
 	ULocalPlayer* LocalPlayer)
 {
+	if (LocalPlayer)
+	{
+		if (ATerPlayerController* PC = Cast<ATerPlayerController>(LocalPlayer->GetPlayerController(LocalPlayer->GetWorld())))
+		{
+			PC->ClearDeathScreenConfiguration(this);
+		}
+	}
 	for (FObservedGameInstanceContext& Observed : ObservedGameInstanceContexts)
 	{
 		if (Observed.Manager.Get() != Manager)
@@ -477,7 +498,7 @@ void UTerGameFeatureAction_ActivateTerUI::OnGameFeatureDeactivating(
 		}
 		return false;
 	});
-	ActiveUIContexts.RemoveAllSwap([&Context](const FActiveUIContext& ActiveContext)
+	ActiveUIContexts.RemoveAllSwap([this, &Context](const FActiveUIContext& ActiveContext)
 	{
 		UTerUIManagerSubsystem* Manager = ActiveContext.Manager.Get();
 		UGameInstance* GameInstance = Manager ? Manager->GetGameInstance() : nullptr;
@@ -487,6 +508,13 @@ void UTerGameFeatureAction_ActivateTerUI::OnGameFeatureDeactivating(
 		{
 			if (Manager)
 			{
+				if (ULocalPlayer* Player = ActiveContext.LocalPlayer.Get())
+				{
+					if (ATerPlayerController* PC = Cast<ATerPlayerController>(Player->GetPlayerController(World)))
+					{
+						PC->ClearDeathScreenConfiguration(this);
+					}
+				}
 				Manager->DeactivateExperienceUI(ActiveContext.Handle);
 			}
 			return true;
@@ -573,6 +601,10 @@ void UTerGameFeatureAction_ActivateTerUI::AddAdditionalAssetBundleData(
 {
 	Super::AddAdditionalAssetBundleData(AssetBundleData);
 	const FName ClientBundle = UGameFeaturesSubsystemSettings::LoadStateClient;
+	if (!DeathScreenClass.IsNull())
+	{
+		AssetBundleData.AddBundleAsset(ClientBundle, DeathScreenClass.ToSoftObjectPath().GetAssetPath());
+	}
 	for (const FTerExperienceUIWidget& Entry : InitialWidgets)
 	{
 		if (!Entry.WidgetClass.IsNull())

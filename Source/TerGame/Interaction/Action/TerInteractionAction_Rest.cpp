@@ -120,7 +120,7 @@ EDataValidationResult UTerInteractionAction_Rest::IsDataValid(FDataValidationCon
 	EDataValidationResult Result = CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
 	if (!FMath::IsFinite(CoverTimeout) || CoverTimeout <= 0.0f || !FMath::IsFinite(RevealTimeout) || RevealTimeout <= 0.0f
 		|| !FMath::IsFinite(CenterSeatRadius) || CenterSeatRadius <= 0.0f || !FMath::IsFinite(CenterSeatHeightOffset)
-		|| ChairTransform.ContainsNaN())
+		|| !FMath::IsFinite(CoveredHoldDuration) || CoveredHoldDuration < 0.0f || ChairTransform.ContainsNaN())
 	{
 		Context.AddError(LOCTEXT("InvalidRestSettings", "휴식 위치는 유한한 값이어야 하며 반경과 안개 제한 시간은 0보다 커야 합니다."));
 		Result = EDataValidationResult::Invalid;

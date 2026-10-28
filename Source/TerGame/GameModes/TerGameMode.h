@@ -36,6 +36,10 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	bool RequestPlayerRespawn(ATerPlayerController* Controller);
 	bool RequestPlayerRespawnFromInput(ATerPlayerController* Controller);
+	bool IsRespawnInputReadyFor(const ATerPlayerController* Controller) const
+	{
+		return bRespawnInputReady && RespawnInputController.Get() == Controller;
+	}
 	void UpdateRespawnInput();
 	void CancelPlayerTransition(ATerPlayerController* Controller);
 	void NotifyTransitionPawnChanging(ATerPlayerController* Controller);
@@ -89,7 +93,7 @@ private:
 	bool bAutoRespawnEnabled = true;
 	/** World-time delay before accepting respawn input; pauses with the game. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Respawn", meta=(ClampMin="0.0", Units="s", DisplayName="Respawn Input Delay"))
-	float AutoRespawnDelay = 6.5f;
+	float AutoRespawnDelay = 3.0f;
 
 	void HandleRuntimeLoadStarted();
 	void HandleSaveSectionsApplied();
