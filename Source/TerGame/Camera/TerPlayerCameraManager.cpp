@@ -5,7 +5,7 @@
 #include "Camera/TerCameraMessages.h"
 #include "Camera/Modifier/TerCameraModifier_Effects.h"
 #include "Camera/Modifier/TerCameraModifier_DashScreen.h"
-#include "Camera/Modifier/TerCameraModifier_DodgeRadar.h"
+#include "Camera/Modifier/TerCameraModifier_DodgeWorldScan.h"
 #include "Combat/TerCombatDefenseMessage.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Camera/TerCameraTags.h"
@@ -92,9 +92,9 @@ void ATerPlayerCameraManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	PlayEffectListener.Unregister();
 	DashStateListener.Unregister();
 	DefenseListener.Unregister();
-	if (DodgeRadarModifier)
+	if (DodgeWorldScanModifier)
 	{
-		DodgeRadarModifier->Stop();
+		DodgeWorldScanModifier->Stop();
 	}
 	if (DashScreenModifier)
 	{
@@ -235,23 +235,22 @@ void ATerPlayerCameraManager::OnDefenseMessage(FGameplayTag, const FTerCombatDef
 	APawn* Pawn = PCOwner->GetPawn();
 	const UTerCharacterMovementComponent* Movement = Cast<UTerCharacterMovementComponent>(Pawn->GetMovementComponent());
 	const UTerCharacterMovementProfile* Profile = Movement ? Movement->GetLocomotionData() : nullptr;
-	if (bCinematicEffectsBlocked || !Profile || !Profile->DodgeRadar.Material)
+	if (bCinematicEffectsBlocked || !Profile || !Profile->DodgeWorldScan.bEnabled || !Profile->DodgeWorldScan.Material)
 	{
+		if (DodgeWorldScanModifier)
+		{
+			DodgeWorldScanModifier->Stop();
+		}
 		return;
 	}
-	if (!DodgeRadarModifier)
+	if (!DodgeWorldScanModifier)
 	{
-		DodgeRadarModifier = Cast<UTerCameraModifier_DodgeRadar>(
-			AddNewCameraModifier(UTerCameraModifier_DodgeRadar::StaticClass()));
+		DodgeWorldScanModifier = Cast<UTerCameraModifier_DodgeWorldScan>(
+			AddNewCameraModifier(UTerCameraModifier_DodgeWorldScan::StaticClass()));
 	}
-	if (DodgeRadarModifier)
+	if (DodgeWorldScanModifier)
 	{
-		AActor* DodgeTarget = Message.Attacker.Get();
-		if (DodgeTarget && !DodgeTarget->IsA<APawn>() && DodgeTarget->GetInstigator())
-		{
-			DodgeTarget = DodgeTarget->GetInstigator();
-		}
-		DodgeRadarModifier->Play(Pawn, Profile->DodgeRadar, DodgeTarget);
+		DodgeWorldScanModifier->Play(Pawn, Profile->DodgeWorldScan);
 	}
 }
 
@@ -302,9 +301,9 @@ void ATerPlayerCameraManager::UpdateCinematicEffectBlockState()
 	}
 	if (bCinematicEffectsBlocked)
 	{
-		if (DodgeRadarModifier)
+		if (DodgeWorldScanModifier)
 		{
-			DodgeRadarModifier->Stop();
+			DodgeWorldScanModifier->Stop();
 		}
 		if (DashScreenModifier)
 		{

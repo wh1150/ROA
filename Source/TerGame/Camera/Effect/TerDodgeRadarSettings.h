@@ -12,6 +12,10 @@ struct TERGAME_API FTerDodgeRadarSettings
 {
     GENERATED_BODY()
 
+    // --- 저스트 회피 레이더 전체 On/Off. 링·적 인디케이터·거리 텍스트·수직선을 함께 제어한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(DisplayName="Enable Dodge Radar"))
+    bool bEnabled = true;
+
     // --- 바닥의 링·방향 인디케이터를 그릴 PP MI. 비우면 효과를 사용하지 않는다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
     TObjectPtr<UMaterialInterface> Material;

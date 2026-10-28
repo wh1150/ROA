@@ -73,3 +73,8 @@ Runtime 회귀 테스트에 플레이어와 다른 카메라 위치 및 카메�
 ## 리베이스 후 Unity 빌드 보정 (2026-10-28)
 최신 develop 리베이스 완료 후 Unity 빌드의 C4723 확인. GetOpacity의 블링크 분모를 안전하게 보정했으며, 기존 Zero blink duration 테스트로 회귀 검증한다. 이 후속 수정은 자동 커밋하지 않는다.
 - 최종 검증: 최신 develop 통합 후 build-verify.log Succeeded, DashScreen.Math / DodgeRadar.Timing / DodgeRadar.Runtime 모두 Success. 기록: Saved/Recovery/Rebase_20261028_113115. 원격 맵 LFS 1,308개는 서버 404로 별도 미해결이며 VFX 검증에 필요한 에셋은 복원됐다.
+
+
+## 레이더 전체 On/Off (2026-10-28)
+레이더 전체 On/Off 옵션 구현: bEnabled 기본true, CameraManager 메시지 진입 차단/기존 재생 정리, Modifier 직접 호출 방어. Runtime off/stop/restart 회귀 검사 추가. 기존 Niagara NS_WeaponAirTrail 미커밋 수정은 보존했다. 빌드/테스트 검증 진행 중.
+- 검증 완료: Saved/Logs/DodgeRadar_Toggle_Build.log Succeeded. DodgeRadar_Toggle_Test.log Runtime / Timing 모두 Success. 비활성 자원 미생성, 활성 중 disabled 요청 정리, 재활성화 생성 검증 통과. 에디터 Details 시각 검수는 별도이며 UHT/BP 노출 빌드는 완료.

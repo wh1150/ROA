@@ -39,7 +39,10 @@ void UTerGlobalWorldProgressSubsystem::EnsureSessionStarted()
 {
 	const UTerSaveGameSubsystem* Save = SaveSubsystem.Get();
 	// A destination gameplay world is not a new game when this GameInstance already has a session.
-	if (!bSessionActive && Save && !Save->HasPendingLoadForNextRuntime()) ResetSession(true);
+	if (!bSessionActive && Save && !Save->HasPendingLoadForNextRuntime() && !Save->IsRuntimeLoadPending())
+	{
+		ResetSession(true);
+	}
 }
 
 bool UTerGlobalWorldProgressSubsystem::StartNewGame()

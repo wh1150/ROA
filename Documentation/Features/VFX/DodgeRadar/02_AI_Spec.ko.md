@@ -70,3 +70,9 @@ Runtime 테스트는 캐릭터와 다른 방향의 대상, 카메라만 이동, 
 
 ## 리베이스 후 Unity 빌드 보정 (2026-10-28)
 최신 develop 리베이스 후 Unity 빌드에서 0초 BlinkDuration 테스트가 GetOpacity에 인라인되어 C4723 발생. 기존 GetEndTime 조기 종료와 별도로 FMath::Max(BlinkDuration, UE_SMALL_NUMBER)로 나눗셈 분모를 보호한다. 0초 종료 동작과 양수 시간의 기존 흐름을 유지한다.
+
+
+## 레이더 전체 On/Off (2026-10-28)
+FTerDodgeRadarSettings.bEnabled(EditAnywhere, BlueprintReadWrite, DisplayName Enable Dodge Radar) 기본 true. 기존 에셋 리세이브 없이 기존 동작 보존. CameraManager의 기존 Defense 메시지 핸들러에서 off면 Modifier 생성 전 반환, 기존 Modifier가 있으면 Stop. Modifier Play도 disabled 입력을 방어하여 직접 호출 경로에서 활성 자원을 정리한다.
+전체 레이더 단위이며 링/인디케이터/거리 Actor 포함. 다른 대쉬/저스트 회피 효과의 메시지 경로는 변경하지 않는다. 설정은 이벤트 시 스냅샷으로 읽고 새 Tick/폴링/동기 로드를 추가하지 않는다. BP 레이아웃이나 기존 에셋/MI 값은 수정하지 않는다.
+Runtime 테스트에 false 시작(자원 미생성), 활성 중 false 요청(정리), true 재시작(재생성)을 추가한다.

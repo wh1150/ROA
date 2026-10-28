@@ -38,6 +38,11 @@ void UTerPlayerAbilitySystemComponent::HandlePlayerAbilityEnded(const FAbilityEn
 void UTerPlayerAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag& InputTag)
 {
 	ABILITYLIST_SCOPE_LOCK();
+	// Do not buffer attacks/held guard while a rest session consumes player actions.
+	if (HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest))
+	{
+		return;
+	}
 
 	if (InputTag == TerPlayerTags::Input_Guard)
 	{

@@ -39,6 +39,7 @@ UTerGameplayAbility_UseItem::UTerGameplayAbility_UseItem()
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Dead);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_GuardStun);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_UseItem);
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Rest);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Attack);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_ChargeInput);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Charge);

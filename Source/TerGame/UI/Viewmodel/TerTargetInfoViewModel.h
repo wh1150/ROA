@@ -20,6 +20,10 @@ class TERGAME_API UTerTargetInfoViewModel : public UMVVMViewModelBase
     GENERATED_BODY()
 
 public:
+    // --- 대상 ASC의 등급 태그. 초기화 때 읽고 BP의 등급별 표시 정책에 사용한다.
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Target|Data")
+    FGameplayTag TargetRankTag;
+
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Target|Data")
     FText DisplayName;
 
