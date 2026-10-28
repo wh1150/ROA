@@ -7,6 +7,7 @@
 
 class APlayerController;
 struct FTerPlayerUIHealthMessage;
+struct FTerPlayerUIDashMessage;
 
 // --- 소유 플레이어의 라우터 메시지를 체력 HUD의 FieldNotify 값으로 변환한다.
 UCLASS(BlueprintType, Blueprintable)
@@ -47,6 +48,22 @@ public:
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Player Health|Regenerative Armor")
     float RegenerativeArmorPercent = 0.0f;
 
+    // --- 현재 사용 가능한 대쉬 개수. 실제 소모/충전 메시지를 수신한다.
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Player Dash")
+    int32 DashCharges = 0;
+
+    // --- GAS 보너스를 포함한 최대 횟수. 게이지 SegmentCount에 전달한다.
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Player Dash")
+    int32 MaxDashCharges = 0;
+
+    // --- 현재 / 최대 대쉬 횟수(0~1). 머테리얼 Percent에 전달한다.
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Player Dash")
+    float DashPercent = 0.0f;
+
+    // --- 실제 어빌리티 시전 가능 상태. BP가 불가 시 채도를 50% 낮춰 표시한다.
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Player Dash")
+    bool bCanDash = false;
+
     // --- 기존 HUD의 현재 체력 / 최대 체력 표시용 텍스트.
     UFUNCTION(BlueprintPure, FieldNotify, Category="Player Health")
     FText GetHPText() const;
@@ -58,7 +75,10 @@ private:
     void SetHealth(float NewHP, float NewMaxHP);
     void SetRegenerativeArmor(float NewArmor, float NewMaxArmor);
     void HandleHealthChanged(FGameplayTag Channel, const FTerPlayerUIHealthMessage& Message);
+    void HandleDashChanged(FGameplayTag Channel, const FTerPlayerUIDashMessage& Message);
+    void SetDashCharges(int32 Charges, int32 Maximum);
 
     TWeakObjectPtr<APlayerController> OwnerController;
     FGameplayMessageListenerHandle HealthListener;
+    FGameplayMessageListenerHandle DashListener;
 };
