@@ -4,6 +4,10 @@
 #include "Camera/Effect/TerCameraEffect.h"
 #include "Camera/TerCameraMessages.h"
 #include "Camera/Modifier/TerCameraModifier_Effects.h"
+#include "Camera/Modifier/TerCameraModifier_DashScreen.h"
+#include "Camera/Modifier/TerCameraModifier_DodgeRadar.h"
+#include "Combat/TerCombatDefenseMessage.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Camera/TerCameraTags.h"
 #include "Camera/Mode/TerCameraMode.h"
 #include "Camera/CameraShakeBase.h"
@@ -11,6 +15,10 @@
 #include "Engine/Engine.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/Data/TerCharacterMovementProfile.h"
+#include "Player/TerPlayerActionStateMessage.h"
+#include "Player/TerPlayerTags.h"
 
 ATerPlayerCameraManager::ATerPlayerCameraManager(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -72,12 +80,26 @@ void ATerPlayerCameraManager::BeginPlay()
 		Params.MatchType = EGameplayMessageMatch::ExactMatch;
 		Params.SetMessageReceivedCallback(this, &ThisClass::OnPlayEffectMessage);
 		PlayEffectListener = UGameplayMessageSubsystem::Get(this).RegisterListener(TerCameraTags::Message_Effect_Play, Params);
+		DashStateListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			TerPlayerTags::Message_Player_ActionStateChanged, this, &ThisClass::OnDashStateMessage);
+		DefenseListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			TerCombatGameplayTags::Message_Defense, this, &ThisClass::OnDefenseMessage);
 	}
 }
 
 void ATerPlayerCameraManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	PlayEffectListener.Unregister();
+	DashStateListener.Unregister();
+	DefenseListener.Unregister();
+	if (DodgeRadarModifier)
+	{
+		DodgeRadarModifier->Stop();
+	}
+	if (DashScreenModifier)
+	{
+		DashScreenModifier->Stop();
+	}
 	if (EffectModifier)
 	{
 		EffectModifier->ClearEffects();
@@ -114,6 +136,11 @@ void ATerPlayerCameraManager::OnPlayEffectMessage(
 	const FTerCameraPlayEffectMessage& Message)
 {
 	ensure(IsInGameThread());
+	if (Message.EffectTag == TerCameraTags::Effect_FOV_Player_Slow
+		&& PCOwner && Message.Instigator == PCOwner->GetPawn())
+	{
+		PlayDashScreenEffect(true);
+	}
 	if (!Message.EffectTag.IsValid() || !EffectSet)
 	{
 		return;
@@ -165,6 +192,69 @@ void ATerPlayerCameraManager::OnPlayEffectMessage(
 	}
 }
 
+void ATerPlayerCameraManager::OnDashStateMessage(FGameplayTag, const FTerPlayerActionStateMessage& Message)
+{
+	if (PCOwner && Message.Character == PCOwner->GetPawn() && Message.State == TerPlayerTags::State_Action_Dash)
+	{
+		PlayDashScreenEffect(false);
+	}
+}
+
+void ATerPlayerCameraManager::PlayDashScreenEffect(const bool bPerfect)
+{
+	PruneCinematicEffectBlockers();
+	APawn* Pawn = PCOwner ? PCOwner->GetPawn() : nullptr;
+	const UTerCharacterMovementComponent* Movement = Pawn
+		? Cast<UTerCharacterMovementComponent>(Pawn->GetMovementComponent()) : nullptr;
+	const UTerCharacterMovementProfile* Profile = Movement ? Movement->GetLocomotionData() : nullptr;
+	if (bCinematicEffectsBlocked || !Profile || !Profile->DashScreenMaterial)
+	{
+		return;
+	}
+	if (!DashScreenModifier)
+	{
+		DashScreenModifier = Cast<UTerCameraModifier_DashScreen>(
+			AddNewCameraModifier(UTerCameraModifier_DashScreen::StaticClass()));
+	}
+	if (DashScreenModifier)
+	{
+		DashScreenModifier->Play(Pawn, Profile->DashScreenMaterial, Movement->GetDashWorldDirection(),
+			Profile->HorizontalDashEllipse, Profile->VerticalDashEllipse,
+			bPerfect ? Profile->PerfectDodgeScreenEffect : Profile->DashScreenEffect, bPerfect);
+	}
+}
+
+void ATerPlayerCameraManager::OnDefenseMessage(FGameplayTag, const FTerCombatDefenseMessage& Message)
+{
+	if (!PCOwner || !Message.Defender || Message.Defender != PCOwner->GetPawn()
+		|| Message.DefenseResult != ETerDamageDefenseResult::Dodged)
+	{
+		return;
+	}
+	PruneCinematicEffectBlockers();
+	APawn* Pawn = PCOwner->GetPawn();
+	const UTerCharacterMovementComponent* Movement = Cast<UTerCharacterMovementComponent>(Pawn->GetMovementComponent());
+	const UTerCharacterMovementProfile* Profile = Movement ? Movement->GetLocomotionData() : nullptr;
+	if (bCinematicEffectsBlocked || !Profile || !Profile->DodgeRadar.Material)
+	{
+		return;
+	}
+	if (!DodgeRadarModifier)
+	{
+		DodgeRadarModifier = Cast<UTerCameraModifier_DodgeRadar>(
+			AddNewCameraModifier(UTerCameraModifier_DodgeRadar::StaticClass()));
+	}
+	if (DodgeRadarModifier)
+	{
+		AActor* DodgeTarget = Message.Attacker.Get();
+		if (DodgeTarget && !DodgeTarget->IsA<APawn>() && DodgeTarget->GetInstigator())
+		{
+			DodgeTarget = DodgeTarget->GetInstigator();
+		}
+		DodgeRadarModifier->Play(Pawn, Profile->DodgeRadar, DodgeTarget);
+	}
+}
+
 void ATerPlayerCameraManager::PlayCameraDistortion(UMaterialInterface* Material, const float Duration,
 	const float Strength, UCurveFloat* StrengthCurve, const FName StrengthParameterName)
 {
@@ -212,6 +302,14 @@ void ATerPlayerCameraManager::UpdateCinematicEffectBlockState()
 	}
 	if (bCinematicEffectsBlocked)
 	{
+		if (DodgeRadarModifier)
+		{
+			DodgeRadarModifier->Stop();
+		}
+		if (DashScreenModifier)
+		{
+			DashScreenModifier->Stop();
+		}
 		StopAllCameraShakes(true);
 		ActiveEffectShakes.Reset();
 	}
