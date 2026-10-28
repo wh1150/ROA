@@ -68,3 +68,8 @@ Runtime 회귀 테스트에 플레이어와 다른 카메라 위치 및 카메�
 - 미저장 에셋/맵/PIE 없음 확인 후 에디터 종료. DodgeRadar_TargetBasis_Build.log: Result Succeeded.
 - 새 DLL 에디터 재시작 후 Runtime/Timing 검증 예정. 실제 전투 카메라 화면 검수는 별도.
 - 검증 완료: 새 DLL 에디터에서 Runtime / Timing 모두 Success (2026-10-28). 대상 이동/교체/소멸, 캐릭터 제자리 회전, 카메라 이동 중 오프셋 위치 유지 및 표기 방향 분리 검사 통과. 보스 테스트 에셋 로드 시 기존 WaveformTransformations 스크립트 패키지 참조 경고가 있었으나 테스트는 성공했고 해당 사운드/플러그인은 변경하지 않았다.
+
+
+## 리베이스 후 Unity 빌드 보정 (2026-10-28)
+최신 develop 리베이스 완료 후 Unity 빌드의 C4723 확인. GetOpacity의 블링크 분모를 안전하게 보정했으며, 기존 Zero blink duration 테스트로 회귀 검증한다. 이 후속 수정은 자동 커밋하지 않는다.
+- 최종 검증: 최신 develop 통합 후 build-verify.log Succeeded, DashScreen.Math / DodgeRadar.Timing / DodgeRadar.Runtime 모두 Success. 기록: Saved/Recovery/Rebase_20261028_113115. 원격 맵 LFS 1,308개는 서버 404로 별도 미해결이며 VFX 검증에 필요한 에셋은 복원됐다.

@@ -66,3 +66,7 @@ Modifier Play가 LastDodgeTarget 약한 참조를 교체한다. UpdateDistanceLa
 BP Actor 루트는 대상 방향 기준, BP TextRender/StaticMesh의 표시 면만 카메라 Yaw를 따른다. BP 위치/크기/계층을 덮어쓰지 않으며 원래 각도는 생성 시 캐시하여 보존한다. 기존 BP는 두 시각 컴포넌트가 루트 직속인 구조다. 루트와 표시 면 분리로 카메라 회전이 BP 오프셋 위치에 영향을 주지 않는다.
 표시 컴포넌트는 생성 시만 수집하여 weak cache; Actor 교체/클래스 변경 시 재수집하고 종료 시 해제. 반복 배열 용량은 2개 inline 저장. 매 프레임 별도 컴포넌트 수집/정렬/할당이 없고 변환이 바뀐 경우에만 setter를 호출한다. 대상 움직임에 필요한 위치/바닥 갱신은 유지한다.
 Runtime 테스트는 캐릭터와 다른 방향의 대상, 카메라만 이동, 캐릭터 제자리 회전, 대상 이동, 대상 교체, 대상 소멸을 검증한다. 위치 오프셋은 대상 기준이고 표시 면만 카메라를 바라보는지 분리 검사한다.
+
+
+## 리베이스 후 Unity 빌드 보정 (2026-10-28)
+최신 develop 리베이스 후 Unity 빌드에서 0초 BlinkDuration 테스트가 GetOpacity에 인라인되어 C4723 발생. 기존 GetEndTime 조기 종료와 별도로 FMath::Max(BlinkDuration, UE_SMALL_NUMBER)로 나눗셈 분모를 보호한다. 0초 종료 동작과 양수 시간의 기존 흐름을 유지한다.

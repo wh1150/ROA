@@ -34,6 +34,8 @@ float FTerDodgeRadarSettings::GetOpacity(const float Age) const
         return 0.0f;
     }
     const float BlinkStart = GetRevealEnd() + FMath::Max(0.0f, HoldDuration);
+    // 종료 조건과 별도로 분모도 보호해 0초 설정의 인라인 컴파일 경고를 방지한다.
+    const float SafeBlinkDuration = FMath::Max(BlinkDuration, UE_SMALL_NUMBER);
     return Age < BlinkStart ? 1.0f
-        : UTerUIEffectLibrary::GetToggleBlink((Age - BlinkStart) / BlinkDuration, BlinkCount);
+        : UTerUIEffectLibrary::GetToggleBlink((Age - BlinkStart) / SafeBlinkDuration, BlinkCount);
 }
