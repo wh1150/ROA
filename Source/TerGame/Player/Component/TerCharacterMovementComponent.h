@@ -2,11 +2,14 @@
 
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "Engine/EngineTypes.h"
+#include "Animation/AnimEnums.h"
 #include "GameplayTagContainer.h"
 #include "Player/Data/TerAnimSpeedMatch.h"
 #include "TerCharacterMovementComponent.generated.h"
 
 class UCurveFloat;
+class UAnimMontage;
+class UAnimInstance;
 class UEnhancedInputComponent;
 class UInputAction;
 class UTerCharacterMovementProfile;
@@ -78,6 +81,22 @@ public:
 	bool ShouldDisableOffsetRootBone() const { return bFixedCameraMovementFacing; }
 	void SetSprintRequested(bool bRequested);
 	bool IsSprintInputHeld() const;
+	bool CanStartJumpAttack() const;
+	bool GetJumpAttackHeight(float& OutHeight) const;
+	bool IsJumpAttacking() const { return bJumpAttacking; }
+	bool IsJumpAttackDescending() const { return bJumpAttackDescending; }
+	bool IsJumpAttackLandingSliding() const { return bJumpAttackLandingSliding; }
+	bool IsJumpAttackForwardBlocked() const { return bJumpAttackForwardBlocked; }
+	float GetJumpAttackStartHeight() const { return JumpAttackStartHeight; }
+	float GetJumpAttackTargetDistance() const { return JumpAttackTargetDistance; }
+	float GetJumpAttackTravelledDistance() const;
+	float GetJumpAttackForwardSpeed() const { return JumpAttackForwardSpeed; }
+	void BeginJumpAttack(UAnimMontage* Montage);
+	void StartJumpAttackDescent();
+	void EndJumpAttack(bool bLanded = false);
+	void StopJumpAttackLandingSlide();
+	virtual float GetGravityZ() const override;
+	virtual FVector NewFallVelocity(const FVector& InitialVelocity, const FVector& Gravity, float DeltaTime) const override;
 	void ToggleWalk();
 	void ToggleStrafe();
 	void SetAimRequested(bool bRequested);
@@ -98,6 +117,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Dash")
 	bool IsDashing() const { return bIsDashing; }
 
+	// --- 실제 대쉬 시작 시 확정한 월드 방향. 종료 후에도 마지막 방향을 유지한다.
+	FVector GetDashWorldDirection() const { return DashDirection; }
+
 	/** 카메라 좌우 입력 배율입니다. 지면 이동 중에만 속도에 비례해 MovingLookYawScale까지 줄고, 조준·포커스·대시 중에는 1입니다. */
 	float GetMovingLookYawScale() const;
 
@@ -116,6 +138,13 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|Dash")
 	int32 GetDashCharges() const;
+
+	// --- 기본 프로필 + GAS 보너스를 적용한 최대 대쉬 횟수.
+	UFUNCTION(BlueprintPure, Category="Ter|Dash")
+	int32 GetMaxDashCharges() const;
+
+	// --- 게임플레이 변경/늦은 HUD 요청에 현재 횟수 스냅샷을 발행한다.
+	void BroadcastDashCharges(bool bForce = false) const;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Dash")
 	float GetDashRechargeTimeRemaining() const { return DashRechargeTimeRemaining; }
@@ -155,10 +184,35 @@ protected:
 		FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration) override;
 	virtual void PhysWalking(float DeltaTime, int32 Iterations) override;
+	virtual void PhysFalling(float DeltaTime, int32 Iterations) override;
+	virtual void HandleImpact(const FHitResult& Hit, float TimeSlice = 0.0f, const FVector& MoveDelta = FVector::ZeroVector) override;
 	virtual void PhysicsRotation(float DeltaTime) override;
 	virtual void OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation, const FVector& OldVelocity) override;
 
 private:
+	bool bJumpAttacking = false;
+	bool bJumpAttackDescending = false;
+	FVector JumpAttackForwardDirection = FVector::ZeroVector;
+	TWeakObjectPtr<UAnimMontage> JumpAttackMontage;
+	FVector::FReal JumpAttackRiseStartZ = 0.0;
+	float JumpAttackRiseStartTime = 0.0f;
+	float JumpAttackRiseEndTime = 0.0f;
+	bool bJumpAttackForwardBlocked = false;
+	FVector JumpAttackStartLocation = FVector::ZeroVector;
+	float JumpAttackStartHeight = 0.0f;
+	float JumpAttackTargetDistance = 0.0f;
+	float JumpAttackTravelledDistance = 0.0f;
+	float JumpAttackForwardSpeed = 0.0f;
+	float JumpAttackForwardTimeRemaining = 0.0f;
+	bool bJumpAttackLandingSliding = false;
+	float JumpAttackLandingSlideDistance = 0.0f;
+	float JumpAttackLandingSlideDuration = 0.0f;
+	float JumpAttackLandingSlideElapsed = 0.0f;
+	FVector JumpAttackLandingSlideDirection = FVector::ZeroVector;
+	TWeakObjectPtr<UAnimInstance> JumpAttackLandingSlideAnimInstance;
+	TEnumAsByte<ERootMotionMode::Type> JumpAttackLandingSlidePreviousRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
+	bool GetJumpAttackGroundHit(const FVector& CapsuleLocation, FHitResult& OutHit) const;
+
 	void UpdateDashCharges(float DeltaTime);
 	void UpdateLocomotion(const FVector& PendingInput);
 	void UpdateAnimSpeedMatch(float DeltaTime);
@@ -242,6 +296,11 @@ private:
 	bool bIsDashing = false;
 	int32 DashAnimationIndex = INDEX_NONE;
 	int32 UsedDashCharges = 0;
+
+	// --- 변경 없는 상태 메시지 중복 발행을 막는다. 늦은 HUD 요청은 bForce로 스냅샷을 받는다.
+	mutable int32 LastDashCharges = INDEX_NONE;
+	mutable int32 LastMaxDashCharges = INDEX_NONE;
+	mutable bool bLastCanDash = false;
 	float DashRechargeTimeRemaining = 0.0f;
 	bool bAttackRotationAllowed = false;
 	bool bAttackRotationWindowActive = false;

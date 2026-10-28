@@ -3,8 +3,10 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "GameplayTagContainer.h"
+#include "FieldNotificationId.h"
 #include "UI/FrontEnd/TerInventoryModuleLinkWidget.h"
 #include "UI/FrontEnd/TerInventoryModuleSocketItem.h"
+#include "UI/Foundation/TerUITextRevealExtension.h"
 #include "TerInventoryPlayerWidget.generated.h"
 
 class UTerInventoryScreen;
@@ -17,6 +19,8 @@ class UListView;
 class UButton;
 class UImage;
 class UTerEquipmentViewModel;
+class UTerInventorySocketWidget;
+class UTerItemEntryViewModel;
 
 // --- BP가 배치한 연결 지점만 참조한다. 위젯 생성이나 배치를 소유하지 않는다.
 struct FTerInventoryCollectionLeader
@@ -40,6 +44,29 @@ class TERGAME_API UTerInventoryPlayerWidget : public UUserWidget
 
 public:
     UTerInventoryPlayerWidget(const FObjectInitializer& ObjectInitializer);
+
+    // --- 진입 효과 완료 후 BP가 지정한 제목 텍스트만 재생한다. 조작 기호는 목록에 넣지 않는다.
+    UFUNCTION(BlueprintCallable, Category="Inventory|Text Reveal")
+    void ReplayInventoryText();
+
+    // --- 복호화 대상 TextBlock 이름. BP 위젯 계층과 배치는 변경하지 않는다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Text Reveal")
+    TArray<FName> RevealTextNames;
+
+    // --- 제목 복호화 시간·점멸·미복원 불투명도. 메뉴의 위젯 시계를 따른다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Text Reveal")
+    FTerUITextRevealSettings TextReveal;
+
+
+    // --- 인벤토리 효과가 기존 몸체 스텐실을 공유한다. 0이면 아직 몸체 마스크가 없다.
+    int32 GetBodyStencil() const { return BodyStencil; }
+
+    // --- 메뉴 자동 포커스는 현재 입력 단계의 링크·소켓 목록·인벤 목록으로만 전달한다.
+    UWidget* GetNavigationFocusTarget() const;
+
+    // --- 열림/재진입 시 실제 탐색 대상이 Slate에 준비되면 한 번 포커스를 잡는다.
+    UFUNCTION(BlueprintCallable, Category="Inventory|Navigation")
+    void RequestNavigationFocus();
 
     // --- 메뉴 진입 시 선택할 모듈 페이즈. 화면 구성과 가시성은 BP 이벤트에서 결정한다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Module Phase")
@@ -109,7 +136,15 @@ public:
         meta=(ClampMin="0"))
     float SelectionIndicatorInterpSpeed = 14.0f;
 
-    // --- 모듈 칸 왼쪽·세로 중앙 정렬 후 위치 보정(Slate 단위). X+ 오른쪽, Y+ 아래쪽.
+    // --- 선택한 모듈 칸의 시각 영역 기준 정렬점. (0,0)은 좌상단, (0.5,1)은 하단 중앙이다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category="Inventory|Socket Selection")
+    FVector2D SelectionAnchorAlignment = FVector2D(0.0f, 0.5f);
+
+    // --- 인디케이터 시각 영역에서 맞출 점. (0.5,0)은 위쪽 중앙이며 회전된 BP도 지원한다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category="Inventory|Socket Selection")
+    FVector2D SelectionIndicatorAlignment = FVector2D(0.0f, 0.5f);
+
+    // --- 정렬점 적용 후 위치 보정(Slate 단위). X+ 오른쪽, Y+ 아래쪽.
     UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category="Inventory|Socket Selection")
     FVector2D SelectionIndicatorOffset = FVector2D::ZeroVector;
 
@@ -176,6 +211,7 @@ public:
     // --- BP가 생성한 ViewModel을 입력 처리에 공유한다. 표시 연결은 BP View Binding이 소유한다.
     UFUNCTION(BlueprintCallable, Category="Inventory|Equipment")
     void SetEquipmentViewModel(UTerEquipmentViewModel* NewViewModel);
+
 
     UPROPERTY(BlueprintReadOnly, Category="Inventory|Module Sockets")
     int32 SelectedModuleSocketIndex = INDEX_NONE;
@@ -297,6 +333,13 @@ protected:
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
     TObjectPtr<UListView> CommonListView_88;
 
+    // --- Designer가 배치한 현재 장착/인벤 선택 정보 패널. 레이아웃은 BP가 소유한다.
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UTerInventorySocketWidget> EquipedSocketInfo;
+
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
+    TObjectPtr<UTerInventorySocketWidget> SelectedSocketInfo;
+
     UPROPERTY(Transient, BlueprintReadOnly, Category="Inventory|Equipment")
     TObjectPtr<UTerEquipmentViewModel> EquipmentViewModel;
 
@@ -320,6 +363,11 @@ private:
     void ResetSocketSelection();
     void UpdateSelectionIndicator(float DeltaTime);
     void HandleInventoryItemClicked(UObject* Item);
+    const UTerItemEntryViewModel* FindInventoryCandidate(UObject* Item) const;
+    void UpdatePendingSocketFocus();
+    void FocusSocketList();
+    bool bSocketFocusPending = false;
+    bool bNavigationFocusPending = false;
 
     bool bSelectingInventoryItem = false;
 

@@ -17,16 +17,17 @@
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
-#include "Player/Data/TerCharacterSoundData.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "Sound/TerSoundSubsystem.h"
+#include "Sound/TerSoundTags.h"
 #include "System/TerUtilLibrary.h"
 #include "TimerManager.h"
 #include "TransformMotion/TerPresentationActor.h"
 
 UTerGameplayAbility_Guard::UTerGameplayAbility_Guard()
 {
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Rest);
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalOnly;
 	SetAssetTags(FGameplayTagContainer(TerPlayerTags::State_Action_Guard));
 	ActivationOwnedTags.AddTag(TerPlayerTags::State_Action_Guard);
@@ -310,6 +311,13 @@ void UTerGameplayAbility_Guard::SetGuarding(const bool bEnable)
 	bGuarding = bEnable;
 	if (UAbilitySystemComponent* AbilitySystem = GetAbilitySystemComponentFromActorInfo())
 	{
+		if (bEnable && ActiveGuardMotion)
+		{
+			if (UTerPlayerAbilitySystemComponent* PlayerAbilitySystem = Cast<UTerPlayerAbilitySystemComponent>(AbilitySystem))
+			{
+				PlayerAbilitySystem->BeginGuardAttackBlock(ActiveGuardMotion->AttackBlockDurationAfterGuard);
+			}
+		}
 		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Guarding, bEnable ? 1 : 0);
 	}
 	if (const ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo()))
@@ -515,12 +523,10 @@ void UTerGameplayAbility_Guard::HandleCombatReaction(const FTerCombatReactionRes
 
 	AActor* Avatar = GetAvatarActorFromActorInfo();
 	const ATerCharacter* Character = Cast<ATerCharacter>(Avatar);
-	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character && Character->SoundData)
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character)
 	{
-		const FTerCharacterRandomSoundSettings& Settings = Reaction == ETerCombatReaction::PerfectGuard
-			? Character->SoundData->PerfectGuard : Character->SoundData->GuardHit;
-		Sound->PlaySFXAtLocation(Settings.Sound.Get(), Character->GetActorLocation(),
-			FRotator::ZeroRotator, Settings.Volume, Settings.GetRandomPitch());
+		Sound->PlayAtLocation(Reaction == ETerCombatReaction::PerfectGuard
+			? TerSoundTags::Player_PerfectGuard : TerSoundTags::Player_GuardHit, Character->GetActorLocation(), Avatar);
 	}
 	const UTerWeaponPresentationComponent* Presentation = Avatar
 		? Avatar->FindComponentByClass<UTerWeaponPresentationComponent>()

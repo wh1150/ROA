@@ -13,16 +13,17 @@
 #include "Player/Component/TerPlayerDebugComponent.h"
 #endif
 #include "Player/Data/TerCharacterMovementProfile.h"
-#include "Player/Data/TerCharacterSoundData.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
 #include "Sound/TerSoundSubsystem.h"
+#include "Sound/TerSoundTags.h"
 
 UTerGameplayAbility_Dash::UTerGameplayAbility_Dash()
 {
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalOnly;
 	ActivationOwnedTags.AddTag(TerPlayerTags::State_Action_Dash);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Dash);
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Rest);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Dead);
 	CancelAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_Guard);
 	CancelAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_UseItem);
@@ -125,15 +126,14 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 	}
 	ActiveMovement = Movement;
 	Movement->OnDashFinished.AddUObject(this, &ThisClass::OnDashFinished);
-	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character->SoundData)
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
 	{
-		const FTerCharacterRandomSoundSettings& Settings = Character->SoundData->Dash;
-		Sound->PlaySFXAtLocation(Settings.Sound.Get(), Character->GetActorLocation(),
-			FRotator::ZeroRotator, Settings.Volume, Settings.GetRandomPitch());
+		Sound->PlayAtLocation(TerSoundTags::Player_Dash, Character->GetActorLocation(), Character);
 	}
 	ActiveCombat = Character->GetPlayerCombatComponent();
 	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())
 	{
+		Combat->StopChargePush();
 		if (Combat->CanCancelReactionWithDash())
 		{
 			Combat->FinishReaction();
@@ -150,7 +150,13 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 	if (UAnimInstance* AnimInstance = ActorInfo->GetAnimInstance())
 	{
 		DashAnimInstance = AnimInstance;
-		PreviousRootMotionMode = AnimInstance->RootMotionMode;
+		// Restore an enabled mode even if a previous action left root motion suppressed.
+		PreviousRootMotionMode = AnimInstance->GetClass()->GetDefaultObject<UAnimInstance>()->RootMotionMode;
+		if (PreviousRootMotionMode == ERootMotionMode::IgnoreRootMotion ||
+			PreviousRootMotionMode == ERootMotionMode::NoRootMotionExtraction)
+		{
+			PreviousRootMotionMode = ERootMotionMode::RootMotionFromMontagesOnly;
+		}
 		// Dash displacement comes from CharacterMovement, including during the attack blend-out.
 		AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
 	}

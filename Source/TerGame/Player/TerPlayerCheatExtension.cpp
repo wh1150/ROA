@@ -2,13 +2,16 @@
 
 #include "Player/TerPlayerCheatExtension.h"
 
-#include "AbilitySystem/TerCharacterAttributeSet.h"
+#include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Combat/GAS/TerGameplayEffectContext.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Player/TerPlayerController.h"
+#include "World/Progress/TerWorldProgressSubsystem.h"
 #include "TerLogChannels.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerPlayerCheatExtension)
@@ -26,8 +29,18 @@ void UTerPlayerCheatExtension::AttackSpeed(const float Multiplier)
 		Controller->ClientMessage(TEXT("AttackSpeed: enter a positive multiplier. Example: AttackSpeed 3"));
 		return;
 	}
-	AttackSpeedMultiplier = Multiplier;
-	Controller->ClientMessage(FString::Printf(TEXT("AttackSpeed = %g (applies on the next Ter Attack Speed notify)."), Multiplier));
+	UAbilitySystemComponent* AbilitySystem = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Controller->GetPawn());
+	if (!AbilitySystem || !AbilitySystem->IsOwnerActorAuthoritative() ||
+		!AbilitySystem->HasAttributeSetForAttribute(UTerPlayerAttributeSet::GetAttackSpeedMultiplierAttribute()))
+	{
+		Controller->ClientMessage(TEXT("AttackSpeed: requires an authoritative player with initialized attributes."));
+		return;
+	}
+	const FGameplayAttribute Attribute = UTerPlayerAttributeSet::GetAttackSpeedMultiplierAttribute();
+	AbilitySystem->SetNumericAttributeBase(Attribute, Multiplier);
+	Controller->ClientMessage(FString::Printf(
+		TEXT("AttackSpeed base=%g, current=%g (applies on the next Ter Attack Speed notify)."),
+		AbilitySystem->GetNumericAttributeBase(Attribute), AbilitySystem->GetNumericAttribute(Attribute)));
 #endif
 }
 
@@ -88,6 +101,53 @@ void UTerPlayerCheatExtension::TerPlayerInfiniteShield(const int32 Enabled)
 		{
 			UE_LOG(LogTer, Warning, TEXT("PLAYER CHEAT: infinite shield requires a living player with initialized shield attributes and positive capacity."));
 		}
+	}
+#endif
+}
+
+void UTerPlayerCheatExtension::TerPlayerDie()
+{
+#if !UE_BUILD_SHIPPING
+	UTerPlayerCombatComponent* Combat = GetPlayerCombat();
+	UAbilitySystemComponent* ASC = Combat ? UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Combat->GetOwner()) : nullptr;
+	const ATerPlayerController* Controller = Cast<ATerPlayerController>(GetPlayerController());
+	if (!Combat || !ASC || Combat->IsDead() || (Controller && Controller->IsTransitionInputBlocked()))
+	{
+		return;
+	}
+	ASC->SetNumericAttributeBase(UTerCharacterAttributeSet::GetHealthAttribute(), 0.0f);
+	FTerCombatHitData Hit;
+	Hit.SetHitStop(false);
+	FTerDamageResolution Resolution;
+	Resolution.bKilled = true;
+	// Exercise the existing death entry without changing death detection or adding a revive shortcut.
+	Combat->HandleDamageResolved(FTerGameplayEffectContext(), Hit, Resolution);
+	UE_LOG(LogTer, Log, TEXT("PLAYER CHEAT: death requested; automatic respawn follows when enabled. TerRespawn skips the delay."));
+#endif
+}
+
+void UTerPlayerCheatExtension::TerRespawn()
+{
+#if !UE_BUILD_SHIPPING
+	ATerPlayerController* Controller = Cast<ATerPlayerController>(GetPlayerController());
+	const bool bAccepted = Controller && Controller->RequestRespawn();
+	UE_LOG(LogTer, Log, TEXT("PLAYER CHEAT: respawn %s (requires death, an active gameplay runtime and no other transition)."),
+		bAccepted ? TEXT("accepted") : TEXT("rejected"));
+#endif
+}
+
+void UTerPlayerCheatExtension::TerRespawnStatus()
+{
+#if !UE_BUILD_SHIPPING
+	const ATerPlayerController* Controller = Cast<ATerPlayerController>(GetPlayerController());
+	const UTerWorldProgressSubsystem* Progress = Controller && Controller->GetWorld()
+		? Controller->GetWorld()->GetSubsystem<UTerWorldProgressSubsystem>() : nullptr;
+	if (Controller && Progress)
+	{
+		const FTerWorldProgressRestPoint Rest = Progress->GetLastRestPoint();
+		UE_LOG(LogTer, Log, TEXT("PLAYER CHEAT: transition=%s, inputBlocked=%d, pawn=%s, lastRest=%s:%s, currentMap=%s."),
+			*UEnum::GetValueAsString(Controller->GetPlayerTransitionState()), Controller->IsTransitionInputBlocked(),
+			*GetNameSafe(Controller->GetPawn()), *Rest.MapPackage, *Rest.Id.ToString(), *Progress->GetCurrentMapPackage());
 	}
 #endif
 }

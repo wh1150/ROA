@@ -22,6 +22,8 @@ public:
 	virtual bool CanInteract_Implementation(const ATerCharacter* Interactor) const override;
 	virtual void GetInteractionOptions_Implementation(const ATerCharacter* Interactor, TArray<FTerInteractionOption>& OutOptions) const override;
 	virtual bool ExecuteInteractionOption_Implementation(ATerCharacter* Interactor, const FTerInteractionOption& Option) override;
+	/** Authored configuration only; callers must still use the interaction admission API before execution. */
+	const TArray<TObjectPtr<UTerInteractionAction>>& GetConfiguredInteractionActions() const { return Actions; }
 
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Interaction")
@@ -36,7 +38,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction", meta=(MultiLine="true"))
 	FText DescriptionText;
 
-	/** Stable authored identifier reserved for persistence in a later slice. */
+	/** Optional readable interaction name. Permanent save identity belongs to WorldProgressComponent. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction")
 	FName InteractionId;
 

@@ -87,6 +87,7 @@ void UTerInteractionAction_Chest::Execute_Implementation(ATerCharacter* Interact
 	}
 
 	bOpened = true;
+	OnOpened.Broadcast(Target);
 }
 
 #if WITH_EDITOR

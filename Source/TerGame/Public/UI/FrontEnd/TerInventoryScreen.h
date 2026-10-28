@@ -6,6 +6,8 @@
 #include "TerInventoryScreen.generated.h"
 
 class UTerInventoryPlayerWidget;
+class UTerCameraModifier_InventoryEntry;
+class UMaterialInterface;
 
 // --- 공통 인벤토리 화면의 메뉴 입력·닫기 동작. 몸체 표시는 플레이어 패널이 담당한다.
 UCLASS(Abstract, Blueprintable)
@@ -34,6 +36,41 @@ public:
     void RequestInventoryBack();
     virtual void RequestInventoryBack_Implementation();
 
+    // --- 카메라 월드 위치에서 구형으로 퍼지는 탈색·십자 그리드 MI. 비우면 기존 즉시 진입을 사용한다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Entry|Material")
+    TObjectPtr<UMaterialInterface> EntryBackgroundMaterial;
+
+    // --- 카메라의 진입 순간 월드 위치에서 설정 반경까지 탈색이 퍼지는 시간(초).
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Entry|Timing", meta=(ClampMin="0"))
+    float DesaturationDuration = 0.45f;
+
+    // --- 탈색 시작 후 월드 그리드가 뒤따르기까지의 시간(초).
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Entry|Timing",
+        meta=(ClampMin="0", DisplayName="Grid Reveal Delay"))
+    float PixelFillDelay = 0.12f;
+
+    // --- 월드 그리드가 중앙에서 화면 전체로 퍼지는 시간(초).
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Entry|Timing",
+        meta=(ClampMin="0", DisplayName="Grid Reveal Duration"))
+    float PixelFillDuration = 0.45f;
+
+    // --- 탈색과 월드 그리드가 모두 끝난 후 내용 표시 전 추가 대기 시간(초).
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Entry|Timing", meta=(ClampMin="0"))
+    float ContentRevealDelay = 0.0f;
+
+    // --- 진입 카메라의 월드 위치를 중심으로 확산할 최종 반경(cm). 밖의 월드는 효과를 받지 않는다.
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Inventory|Entry|Wave",
+        meta=(ClampMin="1", Units="cm"))
+    float EntryWaveRadiusWorld = 10000.0f;
+
+    // --- BP가 내용의 표시·입력 상태를 정한다. C++은 위젯 트리와 레이아웃을 변경하지 않는다.
+    UFUNCTION(BlueprintImplementableEvent, Category="Inventory|Entry")
+    void OnInventoryEntryStarted();
+
+    // --- 배경 채움 완료. BP에서 내용 표시나 추가 위젯 애니메이션을 실행한다.
+    UFUNCTION(BlueprintImplementableEvent, Category="Inventory|Entry")
+    void OnInventoryEntryFinished();
+
 protected:
     // --- Designer가 구성한 플레이어 패널. 다른 인벤토리 화면에서는 생략할 수 있다.
     UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional))
@@ -47,7 +84,13 @@ protected:
     virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry,
         const FKeyEvent& Event) override;
 private:
+    bool BeginInventoryEntry();
+    void FinishInventoryEntry();
+    void ReleaseInventoryEntry();
+    void StartPlayerPresentation();
     void ReleaseInventoryCamera();
     TWeakObjectPtr<UTerCameraComponent> InventoryCamera;
     FTerCameraRequestHandle InventoryCameraRequest;
+    TWeakObjectPtr<UTerCameraModifier_InventoryEntry> EntryModifier;
+    FTimerHandle EntryTimer;
 };

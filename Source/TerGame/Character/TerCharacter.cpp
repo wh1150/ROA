@@ -12,6 +12,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "Physics/TerPhysics.h"
+#include "Sound/TerSoundCatalogComponent.h"
 #include "Player/Component/TerLockOnComponent.h"
 #include "Player/Component/TerLookAtComponent.h"
 #include "Player/Component/TerInteractionComponent.h"
@@ -24,6 +25,7 @@
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
+#include "Player/Abilities/TerGameplayAbility_Rest.h"
 #include "VFX/TerPlayerShieldVFXComponent.h"
 #include "AI/Perception/TerSightHeightPolicy.h"
 #include "AISystem.h"
@@ -57,6 +59,7 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 	WeaponPresentationComponent = CreateDefaultSubobject<UTerWeaponPresentationComponent>(TEXT("PresentationComponent"));
 	EquipmentActorComponent = CreateDefaultSubobject<UTerEquipmentActorComponent>(TEXT("EquipmentActorComponent"));
 	ComboComponent = CreateDefaultSubobject<UTerChargeComboComponent>(TEXT("ComboComponent"));
+	SoundCatalogComponent = CreateDefaultSubobject<UTerSoundCatalogComponent>(TEXT("SoundCatalogComponent"));
 
 	AttackTraceComponent = CreateDefaultSubobject<UTerAttackTraceComponent>(TEXT("AttackTraceComponent"));
 	AttackAreaComponent = CreateDefaultSubobject<UTerAttackAreaComponent>(TEXT("AttackAreaComponent"));
@@ -178,6 +181,10 @@ void ATerCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 
 
 void ATerCharacter::Input_Move(const FInputActionValue& Value)
 {
+	if (!Value.Get<FVector2D>().IsNearlyZero() && UTerGameplayAbility_Rest::ConsumeExitInput(this))
+	{
+		return;
+	}
 	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() ||
 		GetTerCharacterMovement()->ShouldBlockMovementInput() || IsGuardStunned() ||
 		!GetComboComponent()->RequestMovement())
@@ -192,6 +199,10 @@ void ATerCharacter::Input_Move(const FInputActionValue& Value)
 
 void ATerCharacter::Input_MoveWorldSpace(const FInputActionValue& Value)
 {
+	if (!Value.Get<FVector2D>().IsNearlyZero() && UTerGameplayAbility_Rest::ConsumeExitInput(this))
+	{
+		return;
+	}
 	if (Value.Get<FVector2D>().IsNearlyZero() || GetTerCharacterMovement()->IsDashing() ||
 		GetTerCharacterMovement()->ShouldBlockMovementInput() || IsGuardStunned() ||
 		!GetComboComponent()->RequestMovement())

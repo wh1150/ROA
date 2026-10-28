@@ -10,14 +10,21 @@
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/Data/TerCharacterMovementProfile.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
 
 #if !UE_BUILD_SHIPPING
+#include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
+#include "Animation/AnimInstance.h"
 #include "AbilitySystem/TerCharacterAttributeSet.h"
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "Combat/Component/TerPoiseComponent.h"
+#include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
+#include "Combat/Damage/TerDamageTypes.h"
+#include "Combat/GAS/TerGameplayEffectContext.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Combat/TerCombatDefenseMessage.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Engine/TargetPoint.h"
@@ -53,6 +60,7 @@ void UTerPlayerDebugComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (GetWorld())
 	{
 		GetWorld()->GetTimerManager().ClearTimer(DebugHitTimer);
+		GetWorld()->GetTimerManager().ClearTimer(RootMotionDebugTimer);
 	}
 	if (AActor* Source = DebugHitSource.Get())
 	{
@@ -88,6 +96,102 @@ void UTerPlayerDebugComponent::RecordInput(FGameplayTag InputTag, const FString&
 		LastInputResult = Result;
 		RecordEvent(FString::Printf(TEXT("Input %s: %s"), *InputTag.ToString(), *Result));
 	}
+#endif
+}
+
+void UTerPlayerDebugComponent::StartRootMotionDebug()
+{
+#if !UE_BUILD_SHIPPING
+	ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+	UTerPlayerCombatComponent* Combat = Character ? Character->GetPlayerCombatComponent() : nullptr;
+	UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
+	UAnimInstance* AnimInstance = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+	if (!GetWorld() || !Character || !Character->IsLocallyControlled() || !Character->HasAuthority() || !Combat || !Movement || !AnimInstance)
+	{
+		RootMotionDebugStatus = TEXT("Requires a standalone or local server player with an AnimInstance.");
+		return;
+	}
+	const UTerComboComponent* Combo = Character->GetComboComponent();
+	if (!Movement->IsMovingOnGround() || Movement->IsDashing() || Movement->GetDashCharges() <= 0 ||
+		Combat->IsDead() || Combat->IsReacting() || (Combo && Combo->GetActionState().IsValid()))
+	{
+		RootMotionDebugStatus = TEXT("Stand idle on the ground with a dash charge. Release guard and attack inputs.");
+		return;
+	}
+	RootMotionDebugInitialMode = AnimInstance->RootMotionMode;
+	if (RootMotionDebugInitialMode == ERootMotionMode::IgnoreRootMotion)
+	{
+		RootMotionDebugStatus = TEXT("Root motion is already ignored. Restart PIE for a clean comparison.");
+		return;
+	}
+	FTerGameplayEffectContext Context;
+	Context.AddInstigator(Character, Character);
+	FTerCombatHitData Hit;
+	Hit.SetHitId(TEXT("ChargeRepeat"));
+	Hit.SetReactionStage(TerCombatGameplayTags::Reaction_Light);
+	Hit.SetAttackDirection(-Character->GetActorForwardVector());
+	FTerDamageResolution Resolution;
+	// Exercise the real hit feedback without applying damage to attributes.
+	Resolution.HealthDamage = 1.0f;
+	RootMotionDebugStatus = FString::Printf(TEXT("Before: %s\n"), *UEnum::GetValueAsString(RootMotionDebugInitialMode.GetValue()));
+	Combat->ApplyChargeHitFeedback(Context, Hit, Resolution);
+	RootMotionDebugStatus += FString::Printf(TEXT("After ChargeRepeat feedback: %s\n"), *UEnum::GetValueAsString(AnimInstance->RootMotionMode.GetValue()));
+	if (AnimInstance->RootMotionMode != ERootMotionMode::IgnoreRootMotion)
+	{
+		RootMotionDebugStatus += TEXT("ChargePush did not enter IgnoreRootMotion; sequence stopped.");
+		return;
+	}
+	bRootMotionDebugRunning = true;
+	GetWorld()->GetTimerManager().SetTimer(RootMotionDebugTimer, this, &ThisClass::DashRootMotionDebug,
+		FMath::Max(0.001f, RootMotionDebugDashDelay), false);
+#endif
+}
+
+void UTerPlayerDebugComponent::DashRootMotionDebug()
+{
+#if !UE_BUILD_SHIPPING
+	ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+	UTerPlayerAbilitySystemComponent* AbilitySystem = Character ? Character->GetTerAbilitySystemComponent() : nullptr;
+	if (DebugMode != ETerPlayerDebugMode::RootMotion || !Character || !Character->HasAuthority() || !AbilitySystem)
+	{
+		bRootMotionDebugRunning = false;
+		return;
+	}
+	AbilitySystem->AbilityInputTagPressed(TerPlayerTags::Input_Dash);
+	AbilitySystem->AbilityInputTagReleased(TerPlayerTags::Input_Dash);
+	const UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement();
+	const UAnimInstance* AnimInstance = Character->GetMesh()->GetAnimInstance();
+	RootMotionDebugStatus += FString::Printf(TEXT("Dash started: %s  Mode: %s\n"), Movement->IsDashing() ? TEXT("Yes") : TEXT("No"),
+		AnimInstance ? *UEnum::GetValueAsString(AnimInstance->RootMotionMode.GetValue()) : TEXT("No AnimInstance"));
+	GetWorld()->GetTimerManager().SetTimer(RootMotionDebugTimer, this, &ThisClass::FinishRootMotionDebug,
+		FMath::Max(0.1f, Movement->GetLocomotionData()->DashDuration) + 0.1f, false);
+#endif
+}
+
+void UTerPlayerDebugComponent::FinishRootMotionDebug()
+{
+#if !UE_BUILD_SHIPPING
+	bRootMotionDebugRunning = false;
+	const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+	const UAnimInstance* AnimInstance = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+	if (!AnimInstance)
+	{
+		RootMotionDebugStatus += TEXT("No AnimInstance at completion.");
+		return;
+	}
+	RootMotionDebugStatus += FString::Printf(TEXT("After dash/push timers: %s\n"), *UEnum::GetValueAsString(AnimInstance->RootMotionMode.GetValue()));
+	const UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement();
+	const UTerPlayerCombatComponent* Combat = Character->GetPlayerCombatComponent();
+	const UTerComboComponent* Combo = Character->GetComboComponent();
+	if (Movement->IsDashing() || Movement->IsJumpAttacking() || Movement->IsJumpAttackLandingSliding() ||
+		(Combat && Combat->IsReacting()) || (Combo && Combo->GetActionState().IsValid()))
+	{
+		RootMotionDebugStatus += TEXT("Another action/reaction remains active; result is inconclusive.");
+		return;
+	}
+	RootMotionDebugStatus += AnimInstance->RootMotionMode == ERootMotionMode::IgnoreRootMotion
+		? TEXT("IgnoreRootMotion remains. Test an attack that normally moves forward.")
+		: TEXT("IgnoreRootMotion did not remain in this run.");
 #endif
 }
 
@@ -212,6 +316,12 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	{
 		Trace->DebugSettings.bShowTrace = bShowAttackTrace;
 	}
+	if (DebugMode != ETerPlayerDebugMode::RootMotion && bRootMotionDebugRunning)
+	{
+		GetWorld()->GetTimerManager().ClearTimer(RootMotionDebugTimer);
+		bRootMotionDebugRunning = false;
+		RootMotionDebugStatus += TEXT("Sequence stopped after debug mode changed.");
+	}
 	if (DebugMode == ETerPlayerDebugMode::Off)
 	{
 		return;
@@ -221,6 +331,43 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	const UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement();
 	UAbilitySystemComponent* AbilitySystem = Character->GetAbilitySystemComponent();
 	FString Text;
+	if (DebugMode == ETerPlayerDebugMode::RootMotion)
+	{
+		const APlayerController* Controller = Cast<APlayerController>(Character->GetController());
+		if (Controller && Controller->WasInputKeyJustPressed(RootMotionDebugKey) && !bRootMotionDebugRunning)
+		{
+			StartRootMotionDebug();
+		}
+		const UAnimInstance* AnimInstance = Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+		Text = FString::Printf(TEXT("Root Motion Debug\n%s: ChargeRepeat feedback -> dash after %.3fs\nCurrent mode: %s\nDash charges: %d  Running: %s\n%s"),
+			*RootMotionDebugKey.GetDisplayName().ToString(), RootMotionDebugDashDelay,
+			AnimInstance ? *UEnum::GetValueAsString(AnimInstance->RootMotionMode.GetValue()) : TEXT("No AnimInstance"),
+			Movement ? Movement->GetDashCharges() : 0, bRootMotionDebugRunning ? TEXT("Yes") : TEXT("No"), *RootMotionDebugStatus);
+		DrawDebugString(GetWorld(), TextOffset, Text, Character, FColor::White, 0.0f, true);
+		return;
+	}
+	if (DebugMode == ETerPlayerDebugMode::JumpAttack && Movement)
+	{
+		const UTerCharacterMovementProfile* Data = Movement->GetLocomotionData();
+		float Height;
+		const bool bHasGround = Movement->GetJumpAttackHeight(Height);
+		Text = TEXT("Jump Attack Debug\n");
+		Text += bHasGround ? FString::Printf(TEXT("Current height: %.1f cm\n"), Height)
+			: TEXT("Current height: no ground in trace range\n");
+		Text += FString::Printf(TEXT("End start height: %.1f cm\n"), Data->JumpAttackEndStartHeight);
+		Text += FString::Printf(TEXT("Landing slide: %.1f cm  Duration: %.2fs (0 = auto)\n"),
+			Data->JumpAttackLandingSlideDistance, Data->JumpAttackLandingSlideDuration);
+		Text += FString::Printf(TEXT("Minimum attack height: %.1f cm\nHeight range: %.1f - %.1f cm -> Distance: %.1f - %.1f cm\n"),
+			Data->JumpAttackMinHeight, Data->JumpAttackForwardHeightRange.X, Data->JumpAttackForwardHeightRange.Y,
+			Data->JumpAttackForwardDistanceRange.X, Data->JumpAttackForwardDistanceRange.Y);
+		Text += FString::Printf(TEXT("State: %s\nStart height: %.1f cm\nForward: %.1f / %.1f cm\nPlanned speed: %.1f cm/s\nForward blocked: %s\n"),
+			Movement->IsJumpAttacking() ? (Movement->IsJumpAttackDescending() ? TEXT("Descent") : TEXT("Rise"))
+				: (Movement->IsJumpAttackLandingSliding() ? TEXT("Landing slide") : TEXT("Idle")),
+			Movement->GetJumpAttackStartHeight(), Movement->GetJumpAttackTravelledDistance(), Movement->GetJumpAttackTargetDistance(),
+			Movement->GetJumpAttackForwardSpeed(), Movement->IsJumpAttackForwardBlocked() ? TEXT("Yes") : TEXT("No"));
+		DrawDebugString(GetWorld(), TextOffset, Text, Character, FColor::White, 0.0f, true);
+		return;
+	}
 	if (DebugMode == ETerPlayerDebugMode::Hit)
 	{
 		const APlayerController* DebugController = Cast<APlayerController>(Character->GetController());

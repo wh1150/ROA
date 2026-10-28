@@ -5,6 +5,8 @@
 
 class UTerItemDefinition;
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerChestOpened, AActor*, Target);
+
 USTRUCT(BlueprintType)
 struct FTerChestItemGrant
 {
@@ -17,7 +19,7 @@ struct FTerChestItemGrant
 	int32 Quantity = 1;
 };
 
-/** Grants the authored contents once for the lifetime of this instanced action. */
+/** Grants the authored contents once until Blueprint restores a different opened state. */
 UCLASS(Blueprintable, EditInlineNew)
 class TERGAME_API UTerInteractionAction_Chest : public UTerInteractionAction
 {
@@ -35,6 +37,14 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|Interaction")
 	bool IsOpened() const { return bOpened; }
+
+	/** Restores state without granting items or firing OnOpened. Blueprint also restores its own visuals. */
+	UFUNCTION(BlueprintCallable, Category="Ter|Interaction")
+	void SetOpened(bool bInOpened) { bOpened = bInOpened; }
+
+	/** Fired after all contents were granted successfully. Bind the actor's progress recording here. */
+	UPROPERTY(BlueprintAssignable, Category="Ter|Interaction")
+	FTerChestOpened OnOpened;
 
 protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="ChestAction")

@@ -4,6 +4,7 @@
 #include "MVVMViewModelBase.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "Items/Equipment/TerEquipmentSetTypes.h"
+#include "UI/Viewmodel/TerItemEntryViewModel.h"
 #include "TerEquipmentViewModel.generated.h"
 
 class APlayerController;
@@ -46,6 +47,10 @@ public:
     UFUNCTION(BlueprintCallable, Category="Equipment")
     void ClearSelection();
 
+    // --- 현재 소켓의 호환 후보만 선택한다. 미리보기 선택과 실제 장착 요청을 분리한다.
+    UFUNCTION(BlueprintCallable, Category="Equipment|Selection")
+    bool SelectInventoryItem(UTerItemInstance* ItemInstance);
+
     /** Hook for UI OnCandidateItemSelected. True means accepted, not async load completion. */
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Equipment|Action")
     bool Equip(FTerEquipmentSlot Slot, UTerItemInstance* ItemInstance);
@@ -59,9 +64,24 @@ public:
     UFUNCTION(BlueprintPure, FieldNotify, Category="Equipment")
     TArray<UObject*> GetCandidateListItems() const;
 
-    // --- 전신샷은 전체 보유 아이템, 부위 선택은 장착 후보의 원본 인스턴스를 제공한다.
+    // --- 전신샷은 전체 항목 ViewModel, 부위 선택은 호환 후보 ViewModel을 제공한다.
     UFUNCTION(BlueprintPure, FieldNotify, Category="Equipment|Selection")
     TArray<UObject*> GetInventoryListItems() const;
+
+    // --- 선택한 소켓의 장착 정보. 빈 소켓도 선택되면 기본 문구를 표시한다.
+    UFUNCTION(BlueprintPure, FieldNotify, Category="Equipment|Presentation")
+    FTerInventoryModulePresentation GetEquippedModulePresentation() const;
+
+    // --- 인벤 항목을 클릭/확정했을 때만 표시한다. 탐색 포커스는 표시 조건이 아니다.
+    UFUNCTION(BlueprintPure, FieldNotify, Category="Equipment|Presentation")
+    FTerInventoryModulePresentation GetSelectedModulePresentation() const;
+
+    // --- 빈 소켓 이름과 설명. BP ViewModel 기본값에서 문구를 편집한다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Equipment|Presentation")
+    FText EmptyModuleName = NSLOCTEXT("TerInventory", "EmptyModuleName", "Module NULL");
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Equipment|Presentation")
+    FText EmptyModuleDescription = NSLOCTEXT("TerInventory", "EmptyModuleDescription", "No Infomations");
 
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment")
     TArray<TObjectPtr<UTerEquipmentSlotViewModel>> Slots;
@@ -74,6 +94,10 @@ public:
 
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment|Selection")
     TObjectPtr<UTerItemEntryViewModel> SelectedEquippedItem;
+
+    // --- 인벤토리에서 선택한 후보 정보. 소켓 변경·후보 제거 시 비운다.
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment|Selection")
+    TObjectPtr<UTerItemEntryViewModel> SelectedInventoryItem;
 
     /** Shared slot compatibility, including items equipped in other cells. No VM power/duplicate eligibility rule. */
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category="Equipment|Selection")
@@ -95,6 +119,9 @@ private:
     ATerPlayerState* GetSourcePlayerState() const;
     void RefreshSelection();
     void RefreshInventoryListItems();
+    void NotifyModulePresentation();
+    FTerInventoryModulePresentation MakeModulePresentation(
+        const UTerItemEntryViewModel* Item, bool bVisible) const;
     void RefreshPower();
     void HandleEquipmentChanged(FGameplayTag Channel, const FTerEquipmentChangedMessage& Message);
     void HandleInventoryChanged(FGameplayTag Channel, const FTerInventoryChangedMessage& Message);

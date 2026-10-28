@@ -2,6 +2,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "Combat/TerTimeControlSubsystem.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "NiagaraComponent.h"
@@ -69,6 +70,10 @@ UFXSystemComponent* UTerAnimNotify_BurstNiagara::SpawnEffect(
 	{
 		Component->SetUsingAbsoluteScale(bAbsoluteScale);
 		Component->SetRelativeScale3D_Direct(Scale);
+		if (UTerTimeControlSubsystem* TimeControl = World->GetSubsystem<UTerTimeControlSubsystem>())
+		{
+			TimeControl->RegisterActorEffect(Component, MeshComp->GetOwner());
+		}
 	}
 	return Component;
 }

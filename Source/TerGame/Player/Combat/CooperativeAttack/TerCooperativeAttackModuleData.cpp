@@ -18,3 +18,18 @@ UTerCooperativeAttackPattern* UTerCooperativeAttackModuleData::GetPattern(const 
 	}
 	return FollowUpPatterns.IsValidIndex(FollowUpIndex) ? FollowUpPatterns[FollowUpIndex].Get() : nullptr;
 }
+
+void UTerCooperativeAttackModuleData::GetPreloadAssets(TArray<FSoftObjectPath>& OutPaths) const
+{
+	if (MainPattern)
+	{
+		MainPattern->GetAnimationPaths(OutPaths);
+	}
+	for (const UTerCooperativeAttackPattern* Pattern : FollowUpPatterns)
+	{
+		if (Pattern)
+		{
+			Pattern->GetAnimationPaths(OutPaths);
+		}
+	}
+}

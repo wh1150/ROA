@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameplayTagContainer.h"
 #include "Items/Equipment/TerEquipmentSetTypes.h"
+#include "Items/Equipment/TerEquipmentEffectSource.h"
 #include "TerItemActionTypes.generated.h"
 
 /** Presentation values supplied by the caller; Items never resolves PlayerState ownership. */
@@ -16,6 +17,10 @@ struct TERGAME_API FTerItemInfoContext
 
 	UPROPERTY(BlueprintReadWrite, Category="Item|Info")
 	TArray<FTerEquipmentSetSummary> EquipmentSets;
+
+	/** Presentation snapshot supplied by EquipmentManager; keyed by inventory instance identity. */
+	UPROPERTY()
+	TMap<FGuid, FTerEquipmentEffectSource> EquippedEffectSources;
 
 	FText GetSlotDisplayName(FGameplayTag SlotType) const;
 };

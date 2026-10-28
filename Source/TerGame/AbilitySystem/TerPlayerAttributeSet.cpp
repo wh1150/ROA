@@ -4,6 +4,7 @@ UTerPlayerAttributeSet::UTerPlayerAttributeSet()
 {
 	InitMaxPower(100.0f);
 	InitAttackPower(300.0f);
+	InitAttackSpeedMultiplier(1.0f);
 	InitImpactPower(30.0f);
 	InitMaxRegenerativeArmor(50.0f);
 	InitRegenerativeArmor(50.0f);
@@ -23,6 +24,11 @@ void UTerPlayerAttributeSet::PreAttributeBaseChange(const FGameplayAttribute& At
 
 void UTerPlayerAttributeSet::ClampGearAttribute(const FGameplayAttribute& Attribute, float& NewValue) const
 {
+	if (Attribute == GetAttackSpeedMultiplierAttribute())
+	{
+		NewValue = FMath::IsFinite(NewValue) ? FMath::Max(0.01f, NewValue) : 1.0f;
+		return;
+	}
 	float Minimum = 0.0f;
 	float Maximum;
 	float DefaultValue = 0.0f;

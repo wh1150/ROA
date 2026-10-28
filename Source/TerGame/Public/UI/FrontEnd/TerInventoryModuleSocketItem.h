@@ -5,6 +5,7 @@
 #include "Blueprint/IUserObjectListEntry.h"
 #include "Styling/SlateBrush.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
+#include "UI/Foundation/TerUITextRevealExtension.h"
 #include "TerInventoryModuleSocketItem.generated.h"
 
 // --- BP가 작성하는 표시용 소켓. 실제 장착 데이터와 구분하며 위젯 배치는 포함하지 않는다.
@@ -77,6 +78,13 @@ public:
     UWidget* GetSelectionAnchor() const;
 
 protected:
+    // --- 소켓 라벨 복호화. 행별 생성 지연은 StaggerInterval을 함께 사용한다.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Socket|Text Reveal")
+    FTerUITextRevealSettings TextReveal;
+
+    UPROPERTY(BlueprintReadOnly, meta=(BindWidgetOptional), Category="Socket|Text Reveal")
+    TObjectPtr<UTextBlock> SocketLabel;
+
     UPROPERTY(meta=(BindWidgetOptional))
     TObjectPtr<UWidget> MainSocketSize;
 

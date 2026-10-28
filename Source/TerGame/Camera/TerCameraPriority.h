@@ -13,6 +13,7 @@ enum class ETerCameraRequestPriority : uint8
 	LockOn = 20,
 	Charge = 25,
 	BossPattern = 30,
+	Rest = 35,
 	Fixed = 40,
 	UI = 50,
 	QTE = 60,

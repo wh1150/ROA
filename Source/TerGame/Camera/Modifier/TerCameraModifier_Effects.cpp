@@ -77,6 +77,16 @@ bool UTerCameraModifier_Effects::PlayEffect(const FGameplayTag EffectTag, AActor
 	return true;
 }
 
+void UTerCameraModifier_Effects::StopJustDodgeEffect()
+{
+	Runtime.Stop(TerCameraTags::Effect_FOV_Player_Slow);
+	EffectInstigators.Remove(TerCameraTags::Effect_FOV_Player_Slow);
+	JustDodgeInstance = nullptr;
+	JustDodgeMaterial = nullptr;
+	JustDodgeStrengthCurve = nullptr;
+	JustDodgeDuration = 0.0f;
+}
+
 void UTerCameraModifier_Effects::ClearEffects()
 {
 	Runtime.Clear();

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GameFramework/Character.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "AbilitySystemInterface.h"
 #include "Combat/Component/TerCombatComponent.h"
 #include "Combat/Damage/TerDamageable.h"
@@ -14,6 +15,7 @@
 
 class UTerAbilitySystemComponent;
 class UTerAbilitySet;
+class UTerSoundCatalogComponent;
 class UBossAttributeSet;
 class UBossPatternSelectorComponent;
 class UBossPatternData;
@@ -25,6 +27,7 @@ class UMeshComponent;
 class UTerTargetInfoViewModel;
 struct FBossBalanceTableRow;
 struct FAbilityEndedData;
+struct FTerBossEncounterRequest;
 
 // 보스 한 개체의 생명주기와 GAS를 소유한다. 모델/패턴은 파생 BP에서 설정한다.
 UCLASS(Abstract, Blueprintable)
@@ -46,7 +49,14 @@ public:
 	virtual UTerTargetInfoViewModel* CreateTargetInfoViewModel(UObject* Outer) override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual void OnCombatStateChanged(bool bInCombat) {}
+	virtual void OnCombatStateChanged(bool bInCombat);
+
+	// --- 실제 전투 시작 때 호출한다. HUD는 라우터를 구독하며 전투 이탈 후에도 사망까지 유지한다.
+	void NotifyEncounterStarted(AActor* Target);
+
+	/** Boss-owned tag catalog; its sounds load with this boss class. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|Sound")
+	TObjectPtr<UTerSoundCatalogComponent> SoundCatalogComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss")
 	TObjectPtr<UTerAbilitySystemComponent> AbilitySystemComponent;
@@ -162,6 +172,10 @@ public:
 	bool WasLastPatternCancelled() const { return bLastPatternCancelled; }
 
 private:
+	// --- 보스 전투 스냅샷: 이탈 후에도 유지하고 EndPlay에서 구독을 해제한다.
+	void PublishEncounter();
+	void HandleEncounterRequest(FGameplayTag Channel, const FTerBossEncounterRequest& Request);
+
 	UFUNCTION()
 	void HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection);
 	UFUNCTION()
@@ -172,6 +186,8 @@ private:
 	void RepeatStaggerLoop();
 	void Die();
 
+	FGameplayMessageListenerHandle EncounterRequestListener;
+	TWeakObjectPtr<APlayerController> EncounterPlayer;
 	FDelegateHandle AbilityEndedHandle;
 	FGameplayAbilitySpecHandle ActivePatternHandle;
 	FGameplayAbilitySpecHandle ActiveStaggerHandle;

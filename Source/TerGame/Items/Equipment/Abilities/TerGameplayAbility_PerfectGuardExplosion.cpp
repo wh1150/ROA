@@ -11,6 +11,7 @@
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "Items/TerItemActionTypes.h"
+#include "Items/Equipment/TerEquipmentValidation.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/DataValidation.h"
 #include "NiagaraFunctionLibrary.h"
@@ -18,6 +19,7 @@
 #include "Physics/TerPhysics.h"
 #include "Player/Event/TerPlayerEventTags.h"
 #include "Sound/SoundBase.h"
+#include "TerLogChannels.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerGameplayAbility_PerfectGuardExplosion)
 
@@ -48,6 +50,36 @@ namespace TerGameplayAbility_PerfectGuardExplosionPrivate
 		for (const auto& Name : Names) if (!Args.Contains(Name)) Args.Add(Name, FText::GetEmpty());
 		return FText::Format(Row.Description, Args);
 	}
+	const FTerPerfectGuardExplosionRow* CollectRowErrors(const UTerGameplayAbility_PerfectGuardExplosion& Ability,
+		FName ItemRowName, FGameplayTag SetTag, bool bCheckSource, TArray<FString>& Errors)
+	{
+		using namespace TerEquipmentValidation;
+		const auto& Handle = Ability.MagnitudeRow;
+		const FString Location = Path(&Ability, TEXT("PerfectGuardExplosion.MagnitudeRow"), Handle.DataTable, Handle.RowName);
+		const auto* Row = CollectRow<FTerPerfectGuardExplosionRow>(Handle, Location, Errors);
+		if (bCheckSource && ItemRowName.IsNone() && !SetTag.IsValid()) Errors.Add(Message(Location, TEXT("source에 ItemRowName과 SetTag가 모두 없음")));
+		if (bCheckSource && !ItemRowName.IsNone() && SetTag.IsValid()) Errors.Add(Message(Location, TEXT("source에 ItemRowName과 SetTag가 모두 지정됨")));
+		if (!Row) return nullptr;
+		if (Row->ItemRowName.IsNone() && !Row->SetTag.IsValid()) Errors.Add(Message(Location, TEXT("row에 ItemRowName과 SetTag가 모두 없음")));
+		if (!Row->ItemRowName.IsNone() && Row->SetTag.IsValid()) Errors.Add(Message(Location, TEXT("row에 ItemRowName과 SetTag가 모두 지정됨")));
+		if (bCheckSource)
+		{
+			if (Row->ItemRowName != ItemRowName) Errors.Add(Message(Location + TEXT(".ItemRowName"), TEXT("source의 ItemRowName과 다름"), Row->ItemRowName.ToString(), ItemRowName.ToString()));
+			if (Row->SetTag != SetTag) Errors.Add(Message(Location + TEXT(".SetTag"), TEXT("source의 SetTag와 다름"), Row->SetTag.ToString(), SetTag.ToString()));
+		}
+		for (const auto& Pair : { TPair<const TCHAR*, float>(TEXT("AttackPowerMultiplier"), Row->AttackPowerMultiplier),
+			TPair<const TCHAR*, float>(TEXT("FixedDamage"), Row->FixedDamage), TPair<const TCHAR*, float>(TEXT("Radius"), Row->Radius),
+			TPair<const TCHAR*, float>(TEXT("ArmedDuration"), Row->ArmedDuration), TPair<const TCHAR*, float>(TEXT("PoiseDamage"), Row->PoiseDamage) })
+		{
+			if (!FMath::IsFinite(Pair.Value)) Errors.Add(Message(Location + TEXT(".") + Pair.Key, TEXT("유한한 값이 필요함"), LexToString(Pair.Value), TEXT("finite")));
+			if (Pair.Value < 0.0f) Errors.Add(Message(Location + TEXT(".") + Pair.Key, TEXT("음수는 사용할 수 없음"), LexToString(Pair.Value), TEXT(">= 0")));
+		}
+		if (Row->Radius <= 0.0f) Errors.Add(Message(Location + TEXT(".Radius"), TEXT("양의 반경이 필요함"), LexToString(Row->Radius), TEXT("> 0")));
+		if (Row->ArmedDuration <= 0.0f) Errors.Add(Message(Location + TEXT(".ArmedDuration"), TEXT("양의 대기 기간이 필요함"), LexToString(Row->ArmedDuration), TEXT("> 0")));
+		if (Row->FixedDamage <= 0.0f && Row->AttackPowerMultiplier <= 0.0f) Errors.Add(Message(Location + TEXT(".FixedDamage"), TEXT("FixedDamage 또는 AttackPowerMultiplier 중 하나는 양수여야 함")));
+		return Row;
+	}
+
 }
 
 UTerGameplayAbility_PerfectGuardExplosion::UTerGameplayAbility_PerfectGuardExplosion()
@@ -59,39 +91,19 @@ UTerGameplayAbility_PerfectGuardExplosion::UTerGameplayAbility_PerfectGuardExplo
 const FTerPerfectGuardExplosionRow* UTerGameplayAbility_PerfectGuardExplosion::ResolveRow(
 	FName ItemRowName, FGameplayTag SetTag, FString& OutError) const
 {
-	if (!MagnitudeRow.DataTable || MagnitudeRow.DataTable->GetRowStruct() != FTerPerfectGuardExplosionRow::StaticStruct()
-		|| MagnitudeRow.RowName.IsNone())
-	{
-		OutError = TEXT("Perfect guard explosion requires a selected FTerPerfectGuardExplosionRow.");
-		return nullptr;
-	}
-	const auto* Row = MagnitudeRow.DataTable->FindRow<FTerPerfectGuardExplosionRow>(MagnitudeRow.RowName, TEXT("EquipmentScript"), false);
-	if (!Row || (SetTag.IsValid()
-		? (!ItemRowName.IsNone() || !Row->ItemRowName.IsNone() || Row->SetTag != SetTag)
-		: (ItemRowName.IsNone() || Row->ItemRowName != ItemRowName || Row->SetTag.IsValid())))
-	{
-		OutError = TEXT("Script row must match exactly one source key: ItemRowName or SetTag.");
-		return nullptr;
-	}
-	for (float Value : { Row->AttackPowerMultiplier, Row->FixedDamage, Row->Radius, Row->ArmedDuration, Row->PoiseDamage })
-	{
-		if (!FMath::IsFinite(Value) || Value < 0.0f)
-		{
-			OutError = TEXT("Explosion numeric values must be finite and nonnegative.");
-			return nullptr;
-		}
-	}
-	if (Row->Radius <= 0.0f || Row->ArmedDuration <= 0.0f || (Row->FixedDamage <= 0.0f && Row->AttackPowerMultiplier <= 0.0f))
-	{
-		OutError = TEXT("Explosion requires positive radius, armed duration and at least one Health damage input.");
-		return nullptr;
-	}
+	TArray<FString> Errors;
+	const auto* Row = TerEquipmentValidation::CollectRow<FTerPerfectGuardExplosionRow>(MagnitudeRow,
+		TerEquipmentValidation::Path(this, TEXT("PerfectGuardExplosion.MagnitudeRow"), MagnitudeRow.DataTable, MagnitudeRow.RowName), Errors);
+	if (!Errors.IsEmpty()) { OutError = Errors[0]; return nullptr; }
 	return Row;
 }
 
 bool UTerGameplayAbility_PerfectGuardExplosion::ValidateEquipmentData(FName ItemRowName, FGameplayTag SetTag, FString& OutError) const
 {
-	return ResolveRow(ItemRowName, SetTag, OutError) != nullptr;
+	TArray<FString> Errors;
+	TerGameplayAbility_PerfectGuardExplosionPrivate::CollectRowErrors(*this, ItemRowName, SetTag, true, Errors);
+	OutError = FString::Join(Errors, TEXT("\n"));
+	return Errors.IsEmpty();
 }
 
 void UTerGameplayAbility_PerfectGuardExplosion::GetEquipmentInfoRows(FName ItemRowName, FGameplayTag SetTag, TArray<FTerItemInfoRow>& OutRows) const
@@ -118,22 +130,17 @@ void UTerGameplayAbility_PerfectGuardExplosion::GetPreloadAssets(TArray<FSoftObj
 EDataValidationResult UTerGameplayAbility_PerfectGuardExplosion::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
-	FString Error;
-	const auto* Authored = MagnitudeRow.DataTable && MagnitudeRow.DataTable->GetRowStruct() == FTerPerfectGuardExplosionRow::StaticStruct()
-		? MagnitudeRow.DataTable->FindRow<FTerPerfectGuardExplosionRow>(MagnitudeRow.RowName, TEXT("EquipmentScriptValidation"), false) : nullptr;
-	const auto* Row = Authored ? ResolveRow(Authored->ItemRowName, Authored->SetTag, Error) : nullptr;
-	if (!Row)
-	{
-		Context.AddError(FText::FromString(Error.IsEmpty() ? TEXT("Missing explosion row.") : Error));
-		return EDataValidationResult::Invalid;
-	}
+	TArray<FString> Errors;
+	const auto* Row = TerGameplayAbility_PerfectGuardExplosionPrivate::CollectRowErrors(*this, NAME_None, FGameplayTag(), false, Errors);
+	Result = CombineDataValidationResults(Result, TerEquipmentValidation::Report(Context, Errors));
+	if (!Row) return EDataValidationResult::Invalid;
 	const auto Args = TerGameplayAbility_PerfectGuardExplosionPrivate::DescriptionArguments(*Row);
 	TArray<FString> Names;
 	FTextFormat(Row->Description).GetFormatArgumentNames(Names);
 	for (const auto& Name : Names)
 	{
 		if (!Args.Contains(Name)) Context.AddWarning(FText::FromString(FString::Printf(
-			TEXT("Script description argument '%s' is unknown; displayed as empty."), *Name)));
+			TEXT("%s: 알 수 없는 인자 %s를 빈 값으로 표시함"), *TerEquipmentValidation::Path(this, TEXT("PerfectGuardExplosion.MagnitudeRow.Description"), MagnitudeRow.DataTable, MagnitudeRow.RowName), *Name)));
 	}
 	return Result == EDataValidationResult::Invalid ? Result : EDataValidationResult::Valid;
 }
@@ -143,7 +150,11 @@ bool UTerGameplayAbility_PerfectGuardExplosion::StartScript(FName ItemRowName, F
 {
 	FString Error;
 	const auto* Row = ResolveRow(ItemRowName, SetTag, Error);
-	if (!Row) return false;
+	if (!Row)
+	{
+		UE_LOG(LogTer, Warning, TEXT("%s"), *Error);
+		return false;
+	}
 	Values = *Row;
 	return true;
 }

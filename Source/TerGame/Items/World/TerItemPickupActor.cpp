@@ -106,6 +106,31 @@ void ATerItemPickupActor::GetInteractionOptions_Implementation(
 	}
 }
 
+void ATerItemPickupActor::SetPickupAvailable(const bool bAvailable)
+{
+	if (!HasAuthority()) return;
+	bPickupAvailable = bAvailable;
+	SetActorHiddenInGame(!bAvailable);
+	SetActorEnableCollision(bAvailable);
+	if (NiagaraComponent && NiagaraComponent->GetAsset())
+	{
+		if (bAvailable) NiagaraComponent->Activate();
+		else NiagaraComponent->Deactivate();
+	}
+}
+
+void ATerItemPickupActor::NotifyCollected(ATerCharacter* Interactor)
+{
+	if (!HasAuthority() || !bPickupAvailable) return;
+	SetPickupAvailable(false);
+	OnCollected(Interactor);
+}
+
+void ATerItemPickupActor::OnCollected_Implementation(ATerCharacter* Interactor)
+{
+	Destroy();
+}
+
 ATerItemPickupActor* ATerItemPickupActor::SpawnPickup(
 	UObject* WorldContextObject,
 	TSubclassOf<ATerItemPickupActor> PickupActorClass,

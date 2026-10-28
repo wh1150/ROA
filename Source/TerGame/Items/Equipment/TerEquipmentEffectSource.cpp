@@ -2,6 +2,7 @@
 
 #include "Items/Equipment/TerEquipmentEffectSource.h"
 #include "Items/TerItemActionTypes.h"
+#include "Items/Equipment/TerEquipmentValidation.h"
 
 #include "AbilitySystem/TerGameplayAbility_EquipmentPassive.h"
 #include "AbilitySystemComponent.h"
@@ -27,38 +28,38 @@
 
 namespace TerEquipmentEffectSourcePrivate
 {
-	// Case-sensitive, deliberately closed description vocabulary.
-	const TCHAR* const DescriptionArgumentNames[] = {TEXT("Value"), TEXT("Duration"), TEXT("MaxStack"), TEXT("Event")};
+	// Must match FTerEquipmentEffectRow::GetDescriptionArgumentNames in TerItemRowData.cpp.
+	constexpr int32 ValueArgumentIndex = 0;
+	constexpr int32 DurationArgumentIndex = 1;
+	constexpr int32 MaxStackArgumentIndex = 2;
+	constexpr int32 EventArgumentIndex = 3;
+	constexpr int32 DescriptionArgumentCount = 4;
+	static_assert(EventArgumentIndex + 1 == DescriptionArgumentCount);
 
 	FFormatNamedArguments GetDescriptionArguments(const FTerEquipmentEffectDefinition& Entry,
 	                                              const UTerEquipmentEffectRegistry& Registry)
 	{
 		FFormatNamedArguments Arguments;
+		const auto Names = FTerEquipmentEffectRow::GetDescriptionArgumentNames();
 		const auto* Registration = Registry.Effects.Find(Entry.EffectTag);
-		Arguments.Add(TEXT("Value"), Registration
+		Arguments.Add(Names[ValueArgumentIndex], Registration
 		                             ? Registration->FormatValue(Entry.Magnitude)
 		                             : FText::AsNumber(Entry.Magnitude));
-		if (!Entry.IsEventEffect()) return Arguments;
+		if (!TerEquipmentEffects::IsEventEffect(Entry.Timing)) return Arguments;
 		const FText* EventName = Registry.EventDisplayNames.Find(Entry.EventTag);
-		if (EventName && !EventName->IsEmpty()) Arguments.Add(TEXT("Event"), *EventName);
-		const UGameplayEffect* GE = Registration && Registration->EffectClass
-			                            ? Registration->EffectClass->GetDefaultObject<UGameplayEffect>()
-			                            : nullptr;
-		if (!GE) return Arguments;
-		if (Entry.Timing == ETerEquipmentEffectTiming::EventDuration || Entry.Timing ==
-			ETerEquipmentEffectTiming::EventStack)
+		if (EventName && !EventName->IsEmpty()) Arguments.Add(Names[EventArgumentIndex], *EventName);
+		if ((Entry.Timing == ETerEquipmentEffectTiming::EventDuration || Entry.Timing == ETerEquipmentEffectTiming::EventStack) &&
+			FMath::IsFinite(Entry.Duration) && Entry.Duration > 0.0f)
 		{
-			float Duration = 0.0f;
-			if (GE->DurationPolicy == EGameplayEffectDurationType::HasDuration &&
-				GE->DurationMagnitude.GetStaticMagnitudeIfPossible(1.0f, Duration) && FMath::IsFinite(Duration) &&
-				Duration > 0.0f)
-			{
-				Arguments.Add(TEXT("Duration"), Duration);
-			}
+			Arguments.Add(Names[DurationArgumentIndex], Entry.Duration);
 		}
+		UClass* EffectClass = Entry.ResolvedEffectClass.Get();
+		if (!EffectClass && Registration) EffectClass = Registration->EffectClass.Get();
+		const UGameplayEffect* GE = EffectClass ? EffectClass->GetDefaultObject<UGameplayEffect>() : nullptr;
+		if (!GE) return Arguments;
 		if (Entry.Timing == ETerEquipmentEffectTiming::EventStack && GE->GetStackLimitCount() > 0)
 		{
-			Arguments.Add(TEXT("MaxStack"), GE->GetStackLimitCount());
+			Arguments.Add(Names[MaxStackArgumentIndex], GE->GetStackLimitCount());
 		}
 		return Arguments;
 	}
@@ -75,212 +76,133 @@ namespace TerEquipmentEffectSourcePrivate
 		return FText::Format(Format, Arguments);
 	}
 
-	bool ValidateEffect(const UGameplayEffect& Effect, const FTerEquipmentEffectDefinition& Entry,
-	                    const FGameplayTag SetByCallerTag, FString& OutError)
+#if WITH_EDITOR
+	void ValidateEffect(const UGameplayEffect& Effect, const FTerEquipmentEffectDefinition& Entry,
+		FGameplayTag SetByCallerTag, TArray<FString>& Errors)
 	{
-		const FArrayProperty* ComponentsProperty = FindFProperty<FArrayProperty>(
-			UGameplayEffect::StaticClass(), TEXT("GEComponents"));
-		const FObjectPropertyBase* ComponentProperty = ComponentsProperty
-			                                               ? CastField<FObjectPropertyBase>(ComponentsProperty->Inner)
-			                                               : nullptr;
-		if (!ComponentsProperty || !ComponentProperty)
+		using namespace TerEquipmentValidation;
+		const FString GEPath = Entry.SourceLabel + TEXT(".EffectClass[") + Effect.GetPathName() + TEXT("]");
+		auto Check = [&](bool Invalid, const FString& Field, const FString& Description,
+			const FString& Current = FString(), const FString& Required = FString())
 		{
-			OutError = TEXT("Cannot inspect equipment GE components.");
-			return false;
-		}
+			if (Invalid) Errors.Add(Message(GEPath + TEXT(".") + Field, Description, Current, Required));
+		};
+		const auto* ComponentsProperty = FindFProperty<FArrayProperty>(UGameplayEffect::StaticClass(), TEXT("GEComponents"));
+		const auto* ComponentProperty = ComponentsProperty ? CastField<FObjectPropertyBase>(ComponentsProperty->Inner) : nullptr;
 		bool bHasOngoingConditions = false;
-		FScriptArrayHelper Components(ComponentsProperty, ComponentsProperty->ContainerPtrToValuePtr<void>(&Effect));
-		for (int32 Index = 0; Index < Components.Num(); ++Index)
+		Check(!ComponentProperty, TEXT("GEComponents"), TEXT("컴포넌트 정보를 검사할 수 없음"));
+		if (ComponentProperty)
 		{
-			const UObject* Component = ComponentProperty->GetObjectPropertyValue(Components.GetRawPtr(Index));
-			if (Component && Component->GetClass() == UTargetTagRequirementsGameplayEffectComponent::StaticClass() &&
-				Entry.Timing == ETerEquipmentEffectTiming::TagConditional)
+			FScriptArrayHelper Components(ComponentsProperty, ComponentsProperty->ContainerPtrToValuePtr<void>(&Effect));
+			for (int32 Index = 0; Index < Components.Num(); ++Index)
 			{
-				const auto* Requirements = CastChecked<UTargetTagRequirementsGameplayEffectComponent>(Component);
-				if (!Requirements->ApplicationTagRequirements.IsEmpty() || !Requirements->RemovalTagRequirements.
-					IsEmpty())
+				const UObject* Component = ComponentProperty->GetObjectPropertyValue(Components.GetRawPtr(Index));
+				const FString Field = FString::Printf(TEXT("GEComponents[%d]"), Index);
+				if (Component && Component->GetClass() == UTargetTagRequirementsGameplayEffectComponent::StaticClass() && Entry.Timing == ETerEquipmentEffectTiming::TagConditional)
 				{
-					OutError = TEXT(
-						"Conditional equipment GE may use only OngoingTagRequirements, not application/removal requirements.");
-					return false;
+					const auto* Requirements = CastChecked<UTargetTagRequirementsGameplayEffectComponent>(Component);
+					Check(!Requirements->ApplicationTagRequirements.IsEmpty(), Field + TEXT(".ApplicationTagRequirements"), TEXT("조건부 효과에는 적용 조건을 사용할 수 없음"), TEXT("nonempty"), TEXT("empty"));
+					Check(!Requirements->RemovalTagRequirements.IsEmpty(), Field + TEXT(".RemovalTagRequirements"), TEXT("조건부 효과에는 제거 조건을 사용할 수 없음"), TEXT("nonempty"), TEXT("empty"));
+					bHasOngoingConditions |= !Requirements->OngoingTagRequirements.IsEmpty();
 				}
-				bHasOngoingConditions = !Requirements->OngoingTagRequirements.IsEmpty();
-			}
-			else if (!Component || (Component->GetClass() != UAssetTagsGameplayEffectComponent::StaticClass() &&
-				Component->GetClass() != UTargetTagsGameplayEffectComponent::StaticClass()))
-			{
-				OutError = FString::Printf(TEXT("Equipment GE '%s' has unsupported component '%s' for its timing."),
-				                           *Effect.GetName(),
-				                           *GetNameSafe(Component ? Component->GetClass() : nullptr));
-				return false;
+				else Check(!Component || (Component->GetClass() != UAssetTagsGameplayEffectComponent::StaticClass() && Component->GetClass() != UTargetTagsGameplayEffectComponent::StaticClass()), Field,
+					TEXT("이 Timing에서 지원하지 않는 컴포넌트"), GetNameSafe(Component ? Component->GetClass() : nullptr), TEXT("AssetTags / TargetTags"));
 			}
 		}
-		if (Entry.Timing == ETerEquipmentEffectTiming::TagConditional && !bHasOngoingConditions)
-		{
-			OutError = TEXT("Conditional equipment GE requires nonempty OngoingTagRequirements.");
-			return false;
-		}
+		Check(Entry.Timing == ETerEquipmentEffectTiming::TagConditional && !bHasOngoingConditions, TEXT("OngoingTagRequirements"), TEXT("조건부 효과에 지속 조건이 필요함"));
 		const bool bStack = Entry.Timing == ETerEquipmentEffectTiming::EventStack;
-		EGameplayEffectDurationType RequiredDuration;
+		EGameplayEffectDurationType RequiredDuration = Effect.DurationPolicy;
 		switch (Entry.Timing)
 		{
 		case ETerEquipmentEffectTiming::Persistent:
-		case ETerEquipmentEffectTiming::TagConditional:
-			RequiredDuration = EGameplayEffectDurationType::Infinite;
-			break;
-		case ETerEquipmentEffectTiming::EventInstant:
-			RequiredDuration = EGameplayEffectDurationType::Instant;
-			break;
+		case ETerEquipmentEffectTiming::TagConditional: RequiredDuration = EGameplayEffectDurationType::Infinite; break;
+		case ETerEquipmentEffectTiming::EventInstant: RequiredDuration = EGameplayEffectDurationType::Instant; break;
 		case ETerEquipmentEffectTiming::EventDuration:
-			RequiredDuration = EGameplayEffectDurationType::HasDuration;
-			break;
-		case ETerEquipmentEffectTiming::EventStack:
-			if (Effect.DurationPolicy != EGameplayEffectDurationType::Infinite &&
-				Effect.DurationPolicy != EGameplayEffectDurationType::HasDuration)
-			{
-				OutError = FString::Printf(TEXT("DurationPolicy is %s; EventStack requires Infinite or HasDuration."),
-					*UEnum::GetValueAsString(Effect.DurationPolicy));
-				return false;
-			}
-			RequiredDuration = Effect.DurationPolicy;
-			break;
-		default:
-			OutError = TEXT("Unsupported equipment effect timing.");
-			return false;
+		case ETerEquipmentEffectTiming::EventStack: RequiredDuration = EGameplayEffectDurationType::Infinite; break;
+		default: break; // Timing itself is reported by ValidateEntry.
 		}
-		if (Effect.DurationPolicy != RequiredDuration)
-		{
-			OutError = FString::Printf(TEXT("DurationPolicy is %s; expected %s."),
-				*UEnum::GetValueAsString(Effect.DurationPolicy), *UEnum::GetValueAsString(RequiredDuration));
-			return false;
-		}
-		const bool bDuration = Effect.DurationPolicy == EGameplayEffectDurationType::HasDuration;
-		if (bDuration)
-		{
-			float Duration = 0.0f;
-			if (!Effect.DurationMagnitude.GetStaticMagnitudeIfPossible(1.0f, Duration))
-			{
-				OutError = TEXT("DurationMagnitude must use ScalableFloat evaluated at level 1; SetByCaller/attribute/MMC duration is unsupported.");
-				return false;
-			}
-			if (!FMath::IsFinite(Duration) || Duration <= 0.0f)
-			{
-				OutError = FString::Printf(TEXT("DurationMagnitude at level 1 is %g; expected a finite value > 0."), Duration);
-				return false;
-			}
-		}
-		const EGameplayEffectStackingType RequiredStacking = bStack
-			? EGameplayEffectStackingType::AggregateBySource : EGameplayEffectStackingType::None;
-		if (Effect.GetStackingType() != RequiredStacking)
-		{
-			OutError = FString::Printf(TEXT("StackingType is %s; expected %s."),
-				*UEnum::GetValueAsString(Effect.GetStackingType()), *UEnum::GetValueAsString(RequiredStacking));
-			return false;
-		}
+		Check(Effect.DurationPolicy == EGameplayEffectDurationType::HasDuration || Effect.DurationPolicy != RequiredDuration,
+			TEXT("DurationPolicy"), TEXT("Timing에 맞는 기간 형식이 필요함; 지속시간은 효과 row의 Duration에서 정함"),
+			UEnum::GetValueAsString(Effect.DurationPolicy), UEnum::GetValueAsString(RequiredDuration));
+		const auto RequiredStacking = bStack ? EGameplayEffectStackingType::AggregateBySource : EGameplayEffectStackingType::None;
+		Check(Effect.GetStackingType() != RequiredStacking, TEXT("StackingType"), TEXT("Timing에 맞는 스택 형식이 필요함"), UEnum::GetValueAsString(Effect.GetStackingType()), UEnum::GetValueAsString(RequiredStacking));
 		if (bStack)
 		{
-			if (Effect.GetStackLimitCount() < 1)
-			{
-				OutError = FString::Printf(TEXT("StackLimitCount is %d; expected >= 1."), Effect.GetStackLimitCount());
-				return false;
-			}
-			if (bDuration && Effect.GetStackExpirationPolicy() != EGameplayEffectStackingExpirationPolicy::ClearEntireStack)
-			{
-				OutError = FString::Printf(TEXT("StackExpirationPolicy is %s; timed stacks require ClearEntireStack."),
-					*UEnum::GetValueAsString(Effect.GetStackExpirationPolicy()));
-				return false;
-			}
-			if (Effect.bClearStackOnOverflow)
-			{
-				OutError = TEXT("bClearStackOnOverflow must be false to preserve equipment stack ownership.");
-				return false;
-			}
-			if (!Effect.OverflowEffects.IsEmpty())
-			{
-				OutError = FString::Printf(TEXT("OverflowEffects has %d entries; expected none."), Effect.OverflowEffects.Num());
-				return false;
-			}
+			Check(Effect.GetStackLimitCount() < 1, TEXT("StackLimitCount"), TEXT("스택 상한이 너무 작음"), LexToString(Effect.GetStackLimitCount()), TEXT(">= 1"));
+			Check(Effect.GetStackExpirationPolicy() != EGameplayEffectStackingExpirationPolicy::ClearEntireStack, TEXT("StackExpirationPolicy"), TEXT("기간 만료 때 전체 스택을 제거해야 함"), UEnum::GetValueAsString(Effect.GetStackExpirationPolicy()), TEXT("ClearEntireStack"));
+			Check(Effect.StackDurationRefreshPolicy != EGameplayEffectStackingDurationPolicy::RefreshOnSuccessfulApplication,
+				TEXT("StackDurationRefreshPolicy"), TEXT("새 스택 적용 때 마지막 지속시간으로 갱신해야 함"),
+				UEnum::GetValueAsString(Effect.StackDurationRefreshPolicy), TEXT("RefreshOnSuccessfulApplication"));
+			Check(Effect.bClearStackOnOverflow, TEXT("bClearStackOnOverflow"), TEXT("장비 스택 소유권을 유지해야 함"), TEXT("true"), TEXT("false"));
+			Check(!Effect.OverflowEffects.IsEmpty(), TEXT("OverflowEffects"), TEXT("초과 효과를 지원하지 않음"), LexToString(Effect.OverflowEffects.Num()), TEXT("0"));
 		}
 		if (Effect.DurationPolicy != EGameplayEffectDurationType::Instant)
 		{
-			if (!Effect.Period.IsStatic())
-			{
-				OutError = TEXT("Period must be a constant 0 without a curve; periodic effects are unsupported.");
-				return false;
-			}
-			const float Period = Effect.Period.GetValueAtLevel(1.0f);
-			if (Period != 0.0f)
-			{
-				OutError = FString::Printf(TEXT("Period is %g; expected 0."), Period);
-				return false;
-			}
+			Check(!Effect.Period.IsStatic(), TEXT("Period"), TEXT("곡선 없는 상수 주기가 필요함"), TEXT("curve"), TEXT("constant 0"));
+			Check(Effect.Period.GetValueAtLevel(1.0f) != 0.0f, TEXT("Period"), TEXT("주기 효과를 지원하지 않음"), LexToString(Effect.Period.GetValueAtLevel(1.0f)), TEXT("0"));
 		}
-		if (!Effect.Executions.IsEmpty())
+		Check(!Effect.Executions.IsEmpty(), TEXT("Executions"), TEXT("Execution을 지원하지 않음"), LexToString(Effect.Executions.Num()), TEXT("0"));
+		for (int32 Index = 0; Index < Effect.Modifiers.Num(); ++Index)
 		{
-			OutError = FString::Printf(TEXT("Executions has %d entries; executions are unsupported."), Effect.Executions.Num());
-			return false;
+			const auto& Modifier = Effect.Modifiers[Index];
+			const FString Field = FString::Printf(TEXT("Modifiers[%d]"), Index);
+			Check(!Modifier.Attribute.IsValid(), Field + TEXT(".Attribute"), TEXT("유효한 Attribute가 필요함"));
+			const bool bSetByCaller = Modifier.ModifierMagnitude.GetMagnitudeCalculationType() == EGameplayEffectMagnitudeCalculation::SetByCaller;
+			Check(!bSetByCaller, Field + TEXT(".ModifierMagnitude"), TEXT("수정자 크기 형식이 다름"), UEnum::GetValueAsString(Modifier.ModifierMagnitude.GetMagnitudeCalculationType()), TEXT("SetByCaller"));
+			if (bSetByCaller) Check(Modifier.ModifierMagnitude.GetSetByCallerFloat().DataTag != SetByCallerTag, Field + TEXT(".DataTag"), TEXT("레지스트리의 SetByCallerTag와 다름"), Modifier.ModifierMagnitude.GetSetByCallerFloat().DataTag.ToString(), SetByCallerTag.ToString());
 		}
-		for (const FGameplayModifierInfo& Modifier : Effect.Modifiers)
-		{
-			if (!Modifier.Attribute.IsValid() ||
-				Modifier.ModifierMagnitude.GetMagnitudeCalculationType() !=
-				EGameplayEffectMagnitudeCalculation::SetByCaller ||
-				Modifier.ModifierMagnitude.GetSetByCallerFloat().DataTag != SetByCallerTag)
-			{
-				OutError = TEXT(
-					"Equipment modifiers require a valid attribute and the registry's SetByCaller tag; magnitudes come from the selected table row.");
-				return false;
-			}
-		}
-		return true;
 	}
 
-	bool ValidateEntry(const FTerEquipmentEffectDefinition& Entry, const UTerEquipmentEffectRegistry* Registry,
-		FString& OutError)
+	void ValidateEntry(const FTerEquipmentEffectDefinition& Entry, const UTerEquipmentEffectRegistry* Registry,
+		TArray<FString>& Errors, TArray<FString>& Warnings, bool bHasMagnitudeData)
 	{
-		const auto Validate = [&]()
+		using namespace TerEquipmentValidation;
+		auto Check = [&](bool Invalid, const TCHAR* Field, const TCHAR* Description, const FString& Current = FString(), const FString& Required = FString())
 		{
-			if (!Entry.IsEventEffect() && Entry.bMatchEquippedBurstNumber)
-			{
-				OutError = TEXT("Persistent equipment effects cannot use MatchEquippedBurstNumber.");
-				return false;
-			}
-			if ((!Entry.IsEventEffect() && Entry.Timing != ETerEquipmentEffectTiming::Persistent && Entry.Timing !=
-					ETerEquipmentEffectTiming::TagConditional) ||
-				(Entry.Target != ETerEquipmentEffectTarget::Self && Entry.Target != ETerEquipmentEffectTarget::EventTarget) ||
-				(Entry.IsEventEffect()
-					 ? !Entry.EventTag.IsValid()
-					 : (Entry.Target != ETerEquipmentEffectTarget::Self || Entry.EventTag.IsValid() || !Entry.EventTagConditions
-						 .IsEmpty())))
-			{
-				OutError = TEXT(
-					"Equipment timing/target/event data combination is invalid; event effects require EventTag and persistent effects require Self with no event data.");
-				return false;
-			}
-			if (!Entry.EffectTag.IsValid() || !FMath::IsFinite(Entry.Magnitude) ||
-				!FMath::IsFinite(Entry.CooldownSeconds) || Entry.CooldownSeconds < 0.0f ||
-				(!Entry.IsEventEffect() && Entry.CooldownSeconds != 0.0f))
-			{
-				OutError = TEXT("Effect requires a valid EffectTag, finite Magnitude and finite nonnegative event-only CooldownSeconds.");
-				return false;
-			}
-			if (!Registry)
-			{
-				OutError = TEXT("An effect registry is required.");
-				return false;
-			}
-			const auto* Registration = Registry->ResolveEffect(Entry.EffectTag, OutError);
-			return Registration && ValidateEffect(*Registration->EffectClass->GetDefaultObject<UGameplayEffect>(),
-				Entry, Registration->SetByCallerTag, OutError);
+			if (Invalid) Errors.Add(Message(Entry.SourceLabel + TEXT(".") + Field, Description, Current, Required));
 		};
-		if (Validate()) return true;
-		const auto* Registration = Registry ? Registry->Effects.Find(Entry.EffectTag) : nullptr;
-		OutError = FString::Printf(TEXT("%s: effect '%s', timing %s, GE '%s': %s"),
-			*Entry.SourceLabel, *Entry.EffectTag.ToString(), *UEnum::GetValueAsString(Entry.Timing),
-			*GetNameSafe(Registration ? Registration->EffectClass.Get() : nullptr), *OutError);
-		return false;
+		const bool bEvent = TerEquipmentEffects::IsEventEffect(Entry.Timing);
+		Check(!bEvent && Entry.Timing != ETerEquipmentEffectTiming::Persistent && Entry.Timing != ETerEquipmentEffectTiming::TagConditional, TEXT("Timing"), TEXT("지원하지 않는 Timing"), UEnum::GetValueAsString(Entry.Timing), TEXT("Persistent / TagConditional / EventDuration / EventInstant / EventStack"));
+		Check(Entry.Target != ETerEquipmentEffectTarget::Self && Entry.Target != ETerEquipmentEffectTarget::EventTarget, TEXT("Target"), TEXT("지원하지 않는 Target"), UEnum::GetValueAsString(Entry.Target), TEXT("Self / EventTarget"));
+		Check(bEvent && !Entry.EventTag.IsValid(), TEXT("EventTag"), TEXT("이벤트 효과에 이벤트 태그가 필요함"));
+		Check(!bEvent && Entry.Target != ETerEquipmentEffectTarget::Self, TEXT("Target"), TEXT("지속 효과는 자신에게 적용해야 함"), UEnum::GetValueAsString(Entry.Target), TEXT("Self"));
+		Check(!bEvent && Entry.EventTag.IsValid(), TEXT("EventTag"), TEXT("지속 효과는 이벤트 태그를 사용할 수 없음"), Entry.EventTag.ToString(), TEXT("None"));
+		Check(!bEvent && !Entry.EventTagConditions.IsEmpty(), TEXT("EventTagConditions"), TEXT("지속 효과는 이벤트 조건을 사용할 수 없음"));
+		Check(!bEvent && Entry.bMatchEquippedBurstNumber, TEXT("bMatchEquippedBurstNumber"), TEXT("지속 효과는 장착 번호 조건을 사용할 수 없음"));
+		Check(!Registry, TEXT("EffectRegistry"), TEXT("효과 레지스트리가 지정되지 않음"));
+		if (!bHasMagnitudeData) return; // Missing row fields are unknown, not default-valued authoring errors.
+		Check(!Entry.EffectTag.IsValid(), TEXT("EffectTag"), TEXT("효과 태그가 지정되지 않음"));
+		Check(!FMath::IsFinite(Entry.Magnitude), TEXT("Magnitude"), TEXT("유한한 값이 필요함"), LexToString(Entry.Magnitude), TEXT("finite"));
+		Check(!FMath::IsFinite(Entry.Duration), TEXT("Duration"), TEXT("유한한 값이 필요함"), LexToString(Entry.Duration), TEXT("finite"));
+		Check(Entry.Timing == ETerEquipmentEffectTiming::EventDuration && Entry.Duration <= 0.0f, TEXT("Duration"), TEXT("EventDuration은 양의 지속시간이 필요함"), LexToString(Entry.Duration), TEXT("> 0"));
+		Check(Entry.Timing == ETerEquipmentEffectTiming::EventStack && Entry.Duration < 0.0f, TEXT("Duration"), TEXT("EventStack은 음수 지속시간을 사용할 수 없음"), LexToString(Entry.Duration), TEXT(">= 0"));
+		if ((Entry.Timing == ETerEquipmentEffectTiming::Persistent || Entry.Timing == ETerEquipmentEffectTiming::TagConditional || Entry.Timing == ETerEquipmentEffectTiming::EventInstant) && Entry.Duration != 0.0f)
+			Warnings.Add(Message(Entry.SourceLabel + TEXT(".Duration"), TEXT("이 Timing의 지속시간은 0이어야 함"), LexToString(Entry.Duration), TEXT("0")));
+		Check(!FMath::IsFinite(Entry.CooldownSeconds), TEXT("CooldownSeconds"), TEXT("유한한 값이 필요함"), LexToString(Entry.CooldownSeconds), TEXT("finite"));
+		Check(Entry.CooldownSeconds < 0.0f, TEXT("CooldownSeconds"), TEXT("음수 대기 시간은 사용할 수 없음"), LexToString(Entry.CooldownSeconds), TEXT(">= 0"));
+		Check(!bEvent && Entry.CooldownSeconds != 0.0f, TEXT("CooldownSeconds"), TEXT("지속 효과는 대기 시간을 사용할 수 없음"), LexToString(Entry.CooldownSeconds), TEXT("0"));
+		if (!Registry) return;
+		Registry->CollectRegistrationErrors(Entry.EffectTag, Entry.SourceLabel, Errors);
+		const auto* Registration = Registry->Effects.Find(Entry.EffectTag);
+		if (Registration && Registration->EffectClass) ValidateEffect(*Registration->EffectClass->GetDefaultObject<UGameplayEffect>(), Entry, Registration->SetByCallerTag, Errors);
 	}
+#endif
+
 }
+
+#if WITH_EDITOR
+void TerEquipmentEffects::CollectEffectShapeErrors(const UGameplayEffect& Effect, FGameplayTag SetByCallerTag,
+	const FString& Path, TArray<FString>& Errors)
+{
+	FTerEquipmentEffectDefinition Entry;
+	Entry.SourceLabel = Path;
+	Entry.Timing = Effect.GetStackingType() == EGameplayEffectStackingType::AggregateBySource ? ETerEquipmentEffectTiming::EventStack
+		: Effect.FindComponent<UTargetTagRequirementsGameplayEffectComponent>() ? ETerEquipmentEffectTiming::TagConditional
+		: Effect.DurationPolicy == EGameplayEffectDurationType::Instant ? ETerEquipmentEffectTiming::EventInstant
+		: ETerEquipmentEffectTiming::Persistent; // Infinite supports both Persistent and EventDuration; HasDuration fails validation.
+	TerEquipmentEffectSourcePrivate::ValidateEffect(Effect, Entry, SetByCallerTag, Errors);
+}
+#endif
 
 FTerEquipmentEffectDefinition FTerEquipmentEffectDefinition::FromRow(
 	const FTerEquipmentEffectEntry& Entry, const FTerEquipmentEffectRow& Row)
@@ -293,6 +215,7 @@ FTerEquipmentEffectDefinition FTerEquipmentEffectDefinition::FromRow(
 	Result.bMatchEquippedBurstNumber = Entry.bMatchEquippedBurstNumber;
 	Result.EffectTag = Row.EffectTag;
 	Result.Magnitude = Row.Magnitude;
+	Result.Duration = Row.Duration;
 	Result.CooldownSeconds = Row.CooldownSeconds;
 	Result.Description = Row.Description;
 	Result.SourceLabel = FString::Printf(TEXT("%s row '%s'"),
@@ -300,102 +223,106 @@ FTerEquipmentEffectDefinition FTerEquipmentEffectDefinition::FromRow(
 	return Result;
 }
 
-bool FTerEquipmentEffectSource::ValidateLoadedEffects(FString& OutError) const
-{
-	for (const FTerEquipmentEffectDefinition& Entry : Effects)
-	{
-		if (SetTag.IsValid() && Entry.bMatchEquippedBurstNumber)
-		{
-			OutError = TEXT("Set stages cannot match an equipped burst number.");
-			return false;
-		}
-		if (!TerEquipmentEffectSourcePrivate::ValidateEntry(Entry, EffectRegistry, OutError)) return false;
-	}
-	for (const TSoftClassPtr<UTerGameplayAbility_EquipmentPassive>& Ability : PassiveAbilities)
-	{
-		if (!Ability.Get() || Ability.Get()->HasAnyClassFlags(CLASS_Abstract))
-		{
-			OutError = TEXT("Equipment passive class is missing, abstract or not loaded by the Equipped bundle.");
-			return false;
-		}
-		if (!Ability.Get()->GetDefaultObject<UTerGameplayAbility_EquipmentPassive>()->ValidateEquipmentData(ItemRowName, SetTag, OutError)) return false;
-	}
-	return true;
-}
-
 bool FTerEquipmentEffectSource::BuildEffectSpecs(UAbilitySystemComponent& AbilitySystem,
-                                                 UObject* SourceObject, TArray<FGameplayEffectSpecHandle>& OutSpecs,
-                                                 FString& OutError) const
+	UObject* SourceObject, TArray<FGameplayEffectSpecHandle>& OutSpecs, FString& OutError)
 {
+	using namespace TerEquipmentValidation;
 	OutSpecs.Reset();
-	if (!ValidateLoadedEffects(OutError)) return false;
 	FGameplayEffectContextHandle EffectContext = AbilitySystem.MakeEffectContext();
 	EffectContext.AddSourceObject(SourceObject);
-	for (const FTerEquipmentEffectDefinition& Entry : Effects)
+	for (auto& Entry : Effects)
 	{
-		const auto* Registration = EffectRegistry->ResolveEffect(Entry.EffectTag, OutError);
-		for (const FGameplayModifierInfo& Modifier : Registration->EffectClass->GetDefaultObject<UGameplayEffect>()->
-		                                                           Modifiers)
+		const bool bDuration = Entry.Timing == ETerEquipmentEffectTiming::EventDuration;
+		const bool bStack = Entry.Timing == ETerEquipmentEffectTiming::EventStack;
+		if ((bDuration && (!FMath::IsFinite(Entry.Duration) || Entry.Duration <= 0.0f)) ||
+			(bStack && (!FMath::IsFinite(Entry.Duration) || Entry.Duration < 0.0f)))
 		{
-			if (Entry.Target == ETerEquipmentEffectTarget::Self && !AbilitySystem.HasAttributeSetForAttribute(
-				Modifier.Attribute))
+			OutError = Message(Entry.SourceLabel + TEXT(".Duration"),
+				TEXT("이벤트 효과의 지속시간이 올바르지 않음"), LexToString(Entry.Duration),
+				bDuration ? TEXT("finite > 0") : TEXT("finite >= 0"));
+			OutSpecs.Reset(); return false;
+		}
+		if (!EffectRegistry)
+		{
+			OutError = Message(Entry.SourceLabel + TEXT(".EffectRegistry"), TEXT("효과 레지스트리가 지정되지 않음"));
+			OutSpecs.Reset(); return false;
+		}
+		const auto* Registration = EffectRegistry->Effects.Find(Entry.EffectTag);
+		if (!Registration || !Registration->EffectClass)
+		{
+			OutError = RegistryMessage(Entry.SourceLabel, EffectRegistry, Entry.EffectTag,
+				Registration ? TEXT(".EffectClass") : TEXT(""),
+				Registration ? TEXT("GE 클래스가 지정되지 않음") : TEXT("레지스트리에 등록되지 않음"));
+			OutSpecs.Reset(); return false;
+		}
+		Entry.ResolvedEffectClass = Registration->EffectClass;
+		Entry.ResolvedSetByCallerTag = Registration->SetByCallerTag;
+		const auto& Modifiers = Registration->EffectClass->GetDefaultObject<UGameplayEffect>()->Modifiers;
+		for (int32 Index = 0; Index < Modifiers.Num(); ++Index)
+		{
+			const auto& Modifier = Modifiers[Index];
+			if (Entry.Target == ETerEquipmentEffectTarget::Self && !AbilitySystem.HasAttributeSetForAttribute(Modifier.Attribute))
 			{
-				OutError = TEXT("Equipment GE references an attribute missing from the owner's ASC.");
-				OutSpecs.Reset();
-				return false;
+				OutError = Message(Entry.SourceLabel + FString::Printf(TEXT(".EffectClass.Modifiers[%d].Attribute"), Index), FString::Printf(TEXT("소유자 ASC %s에 AttributeSet이 없음: %s"), *GetNameSafe(AbilitySystem.GetOwner()), *Modifier.Attribute.GetName()));
+				OutSpecs.Reset(); return false;
 			}
 		}
-		if (Entry.IsEventEffect()) continue;
-		FGameplayEffectSpecHandle Spec = AbilitySystem.MakeOutgoingSpec(Registration->EffectClass, 1.0f, EffectContext);
+		if (TerEquipmentEffects::IsEventEffect(Entry.Timing)) continue;
+		auto Spec = AbilitySystem.MakeOutgoingSpec(Entry.ResolvedEffectClass, 1.0f, EffectContext);
 		if (!Spec.IsValid())
 		{
-			OutError = TEXT("Could not build equipment GE spec.");
-			OutSpecs.Reset();
-			return false;
+			OutError = Message(Entry.SourceLabel + TEXT(".EffectClass"), TEXT("효과 spec을 만들 수 없음"));
+			OutSpecs.Reset(); return false;
 		}
-		Spec.Data->SetSetByCallerMagnitude(Registration->SetByCallerTag, Entry.Magnitude);
+		Spec.Data->SetSetByCallerMagnitude(Entry.ResolvedSetByCallerTag, Entry.Magnitude);
 		OutSpecs.Add(MoveTemp(Spec));
 	}
 	return true;
 }
 
 bool FTerEquipmentEffectSource::BuildEventEffectSpec(const FTerEquipmentEffectDefinition& Entry,
-                                                     UAbilitySystemComponent& SourceASC,
-                                                     UAbilitySystemComponent& TargetASC,
-                                                     UObject* SourceObject, FGameplayEffectSpecHandle& OutSpec,
-                                                     FString& OutError) const
+	UAbilitySystemComponent& SourceASC, UAbilitySystemComponent& TargetASC, UObject* SourceObject,
+	FGameplayEffectSpecHandle& OutSpec, FString& OutError) const
 {
+	using namespace TerEquipmentValidation;
 	OutSpec = FGameplayEffectSpecHandle();
-	if (!Entry.IsEventEffect())
+	if (!Entry.ResolvedEffectClass)
 	{
-		OutError = TEXT("Cannot build an event spec for a non-event effect.");
+		OutError = Message(Entry.SourceLabel + TEXT(".EffectClass"), TEXT("장착 때 해석된 GE 클래스가 없음"));
 		return false;
 	}
-	if (!TerEquipmentEffectSourcePrivate::ValidateEntry(Entry, EffectRegistry, OutError)) return false;
-	const auto* Registration = EffectRegistry->ResolveEffect(Entry.EffectTag, OutError);
-	const UGameplayEffect* GE = Registration->EffectClass->GetDefaultObject<UGameplayEffect>();
-	for (const FGameplayModifierInfo& Modifier : GE->Modifiers)
+	if (Entry.Target == ETerEquipmentEffectTarget::EventTarget)
 	{
-		if (!TargetASC.HasAttributeSetForAttribute(Modifier.Attribute))
+		const auto& Modifiers = Entry.ResolvedEffectClass->GetDefaultObject<UGameplayEffect>()->Modifiers;
+		for (int32 Index = 0; Index < Modifiers.Num(); ++Index)
 		{
-			OutError = TEXT("Event target ASC is missing a required AttributeSet.");
-			return false;
+			if (!TargetASC.HasAttributeSetForAttribute(Modifiers[Index].Attribute))
+			{
+				OutError = Message(Entry.SourceLabel + FString::Printf(TEXT(".EffectClass.Modifiers[%d].Attribute"), Index),
+					FString::Printf(TEXT("이벤트 대상 ASC %s에 AttributeSet이 없음: %s"), *GetNameSafe(TargetASC.GetOwner()), *Modifiers[Index].Attribute.GetName()));
+				return false;
+			}
 		}
 	}
+
 	FGameplayEffectContextHandle Context = SourceASC.MakeEffectContext();
 	Context.AddSourceObject(SourceObject);
-	OutSpec = SourceASC.MakeOutgoingSpec(Registration->EffectClass, 1.0f, Context);
+	OutSpec = SourceASC.MakeOutgoingSpec(Entry.ResolvedEffectClass, 1.0f, Context);
 	if (!OutSpec.IsValid())
 	{
-		OutError = TEXT("Could not build event GE spec.");
+		OutError = Message(Entry.SourceLabel + TEXT(".EffectClass"), TEXT("이벤트 효과 spec을 만들 수 없음"));
 		return false;
 	}
-	OutSpec.Data->SetSetByCallerMagnitude(Registration->SetByCallerTag, Entry.Magnitude);
+	OutSpec.Data->SetSetByCallerMagnitude(Entry.ResolvedSetByCallerTag, Entry.Magnitude);
+	if ((Entry.Timing == ETerEquipmentEffectTiming::EventDuration || Entry.Timing == ETerEquipmentEffectTiming::EventStack) && Entry.Duration > 0.0f)
+	{
+		OutSpec.Data->SetDuration(Entry.Duration, true);
+	}
 	return true;
 }
 
 #if WITH_EDITOR
-EDataValidationResult FTerEquipmentEffectSource::ValidateData(FDataValidationContext& Context) const
+EDataValidationResult FTerEquipmentEffectSource::ValidateData(FDataValidationContext& Context, bool bHasMagnitudeData) const
 {
 	EDataValidationResult Result = EDataValidationResult::Valid;
 	FString Error;
@@ -403,15 +330,15 @@ EDataValidationResult FTerEquipmentEffectSource::ValidateData(FDataValidationCon
 	{
 		if (SetTag.IsValid() && Entry.bMatchEquippedBurstNumber)
 		{
-			Context.AddError(FText::FromString(TEXT("Set stages cannot match an equipped burst number.")));
+			Context.AddError(FText::FromString(TerEquipmentValidation::Message(Entry.SourceLabel + TEXT(".bMatchEquippedBurstNumber"), TEXT("세트 단계에는 장착 번호 조건을 사용할 수 없음"))));
 			Result = EDataValidationResult::Invalid;
 		}
-		if (!TerEquipmentEffectSourcePrivate::ValidateEntry(Entry, EffectRegistry, Error))
-		{
-			Context.AddError(FText::FromString(Error));
-			Result = EDataValidationResult::Invalid;
-		}
-		if (EffectRegistry && !Entry.Description.IsEmpty())
+		TArray<FString> Errors;
+		TArray<FString> Warnings;
+		TerEquipmentEffectSourcePrivate::ValidateEntry(Entry, EffectRegistry, Errors, Warnings, bHasMagnitudeData);
+		for (const FString& Warning : Warnings) Context.AddWarning(FText::FromString(Warning));
+		Result = CombineDataValidationResults(Result, TerEquipmentValidation::Report(Context, Errors));
+		if (bHasMagnitudeData && EffectRegistry && !Entry.Description.IsEmpty())
 		{
 			const auto Arguments = TerEquipmentEffectSourcePrivate::GetDescriptionArguments(
 				Entry, *EffectRegistry);
@@ -420,42 +347,50 @@ EDataValidationResult FTerEquipmentEffectSource::ValidateData(FDataValidationCon
 			for (const FString& Name : Names)
 			{
 				bool bKnown = false;
-				for (const TCHAR* Known : TerEquipmentEffectSourcePrivate::DescriptionArgumentNames)
+				for (const FString& Known : FTerEquipmentEffectRow::GetDescriptionArgumentNames())
 				{
 					bKnown |= Name.Equals(Known, ESearchCase::CaseSensitive);
 				}
 				if (!bKnown || !Arguments.Contains(Name))
 				{
-					Context.AddWarning(FText::FromString(FString::Printf(
-						TEXT("Equipment description '%s': argument '%s' is %s; displayed as empty."),
-						*Entry.SourceLabel, *Name,
-						bKnown ? TEXT("unavailable for this effect") : TEXT("unknown"))));
+					Context.AddWarning(FText::FromString(TerEquipmentValidation::Message(Entry.SourceLabel + TEXT(".Description"),
+						FString::Printf(TEXT("인자 %s를 빈 값으로 표시함: %s"), *Name, bKnown ? TEXT("이 효과에서 사용할 수 없음") : TEXT("알 수 없는 인자")))));
 				}
 			}
 		}
 	}
-	for (const TSoftClassPtr<UTerGameplayAbility_EquipmentPassive>& Ability : PassiveAbilities)
+	for (int32 Index = 0; Index < PassiveAbilities.Num(); ++Index)
 	{
-		if (Ability.IsNull())
+		using namespace TerEquipmentValidation;
+		const FString Location = SourceLabel + FString::Printf(TEXT(".PassiveAbilities[%d]"), Index);
+		const auto& Ability = PassiveAbilities[Index];
+		UClass* Class = Ability.LoadSynchronous(); // Editor authoring only.
+		if (!Class)
 		{
-			Context.AddError(FText::FromString(TEXT("Equipment passive ability class must be set.")));
+			Context.AddError(FText::FromString(Message(Location, TEXT("패시브 클래스가 지정되지 않았거나 로드할 수 없음"), Ability.ToString(), TEXT("EquipmentPassive class"))));
+			Result = EDataValidationResult::Invalid;
+			continue;
+		}
+		if (Class->HasAnyClassFlags(CLASS_Abstract))
+		{
+			Context.AddError(FText::FromString(Message(Location, TEXT("abstract 패시브 클래스를 사용할 수 없음"), Class->GetPathName(), TEXT("concrete class"))));
 			Result = EDataValidationResult::Invalid;
 		}
-		else
+		const auto* CDO = Class->GetDefaultObject<UTerGameplayAbility_EquipmentPassive>();
+		Error.Reset();
+		TArray<FString> SourceErrors;
+		if (!CDO->ValidateEquipmentData(ItemRowName, SetTag, Error))
 		{
-			// Authoring only: resolve soft classes to validate their selected script rows.
-			UClass* Class = Ability.LoadSynchronous();
-			if (!Class || Class->HasAnyClassFlags(CLASS_Abstract) ||
-				!Class->GetDefaultObject<UTerGameplayAbility_EquipmentPassive>()->ValidateEquipmentData(ItemRowName, SetTag, Error))
-			{
-				Context.AddError(FText::FromString(Error.IsEmpty() ? TEXT("Invalid equipment passive class.") : Error));
-				Result = EDataValidationResult::Invalid;
-			}
-			else if (Class->GetDefaultObject<UTerGameplayAbility_EquipmentPassive>()->IsDataValid(Context) == EDataValidationResult::Invalid)
-			{
-				Result = EDataValidationResult::Invalid;
-			}
+			Error.ParseIntoArrayLines(SourceErrors, true);
+			Result = EDataValidationResult::Invalid;
 		}
+		FDataValidationContext AbilityContext(Context.WasAssetLoadedForValidation(), Context.GetValidationUsecase(), Context.GetAssociatedExternalObjects(), Context.GetMessageLogName());
+		Result = CombineDataValidationResults(Result, CDO->IsDataValid(AbilityContext));
+		TArray<FText> Warnings, DataErrors;
+		AbilityContext.SplitIssues(Warnings, DataErrors);
+		for (const auto& Warning : Warnings) Context.AddWarning(FText::FromString(Message(Location, Warning.ToString())));
+		for (const auto& DataError : DataErrors) SourceErrors.AddUnique(DataError.ToString());
+		for (const auto& Line : SourceErrors) Context.AddError(FText::FromString(Message(Location, Line)));
 	}
 	return Result;
 }
@@ -467,14 +402,10 @@ void FTerEquipmentEffectSource::GetInfoRows(TArray<FTerItemInfoRow>& OutRows) co
 	{
 		if (UClass* Class = Ability.Get()) Class->GetDefaultObject<UTerGameplayAbility_EquipmentPassive>()->GetEquipmentInfoRows(ItemRowName, SetTag, OutRows);
 	}
-	FString Error;
 	for (const FTerEquipmentEffectDefinition& Entry : Effects)
 	{
-		if (!TerEquipmentEffectSourcePrivate::ValidateEntry(Entry, EffectRegistry, Error))
-		{
-			UE_LOG(LogTer, Warning, TEXT("Cannot build equipment effect info: %s"), *Error);
-			continue;
-		}
+		// Preview sources need only a vocabulary lookup; committed sources retain their resolved GE data.
+		if (!EffectRegistry || !EffectRegistry->Effects.Contains(Entry.EffectTag)) continue;
 		FTerItemInfoRow& Info = OutRows.AddDefaulted_GetRef();
 		Info.KeyTag = Entry.EffectTag;
 		Info.bUseDescription = !Entry.Description.IsEmpty();

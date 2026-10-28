@@ -51,7 +51,7 @@ void UTerGameplayAbility_SwordWave::HandleScriptEvent(FGameplayTag EventTag, con
 	{
 		return;
 	}
-	const TSubclassOf<ATerSwordWaveActor> ProjectileClass = Module->GetProjectileClass(Notify->bThrust, Notify->Strength);
+	const TSubclassOf<ATerSwordWaveActor> ProjectileClass = Module->GetProjectileClass(Notify->SwordWaveTag);
 	if (!ProjectileClass)
 	{
 		return;
@@ -64,7 +64,7 @@ void UTerGameplayAbility_SwordWave::HandleScriptEvent(FGameplayTag EventTag, con
 		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (Wave)
 	{
-		Wave->Initialize(Facing.Vector());
+		Wave->Initialize(Facing.Vector(), Notify->bLeaveScars);
 		Wave->FinishSpawning(Transform);
 	}
 }

@@ -4,7 +4,60 @@
 #include "TerPlayerUIMessages.generated.h"
 
 class APlayerController;
+class APawn;
 class ATerPlayerState;
+
+// --- 실제 대쉬 소모/충전 및 최대 횟수 변경 스냅샷. Pawn으로 HUD 소유자를 구분한다.
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerPlayerUIDashMessage
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, Category="Ter|Player|UI")
+    TObjectPtr<APawn> Pawn = nullptr;
+
+    UPROPERTY(BlueprintReadOnly, Category="Ter|Player|UI")
+    int32 Charges = 0;
+
+    UPROPERTY(BlueprintReadOnly, Category="Ter|Player|UI")
+    int32 MaxCharges = 0;
+
+    // --- 잔여 횟수 외에도 GAS/이동/피격/콤보 제한을 포함한 실제 시전 가능 판정.
+    UPROPERTY(BlueprintReadOnly, Category="Ter|Player|UI")
+    bool bCanDash = false;
+};
+
+// --- HUD를 늦게 생성한 경우에도 현재 대쉬 횟수를 즉시 받는다.
+USTRUCT()
+struct FTerPlayerUIDashRequest
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    TObjectPtr<APlayerController> PlayerController = nullptr;
+};
+
+UENUM(BlueprintType)
+enum class ETerHUDNoiseEvent : uint8
+{
+    Hit UMETA(DisplayName="Shielded Hit"),
+    ShieldBreak,
+    Death,
+    UnshieldedHit
+};
+
+// --- 실제 피해/사망이 확정된 순간만 발행한다. 소유 Pawn으로 다른 플레이어의 HUD를 구분한다.
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerHUDNoiseMessage
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadWrite, Category="Ter|UI")
+    TObjectPtr<AActor> Avatar = nullptr;
+
+    UPROPERTY(BlueprintReadWrite, Category="Ter|UI")
+    ETerHUDNoiseEvent Event = ETerHUDNoiseEvent::Hit;
+};
 
 // --- GAS 체력·재생 쉴드 스냅샷. PlayerState로 수신 HUD의 소유 플레이어를 구분한다.
 USTRUCT(BlueprintType)

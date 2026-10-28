@@ -164,6 +164,9 @@ public:
 
 	ATerPresentationActor* GetActionPresentedActor() const { return GetPresentedActor(ActionEquipmentSlot); }
 
+	/** Intended hand offset, independent of the weapon's visual transition. */
+	bool GetActionAttachmentTransform(const USceneComponent* Attachment, FTransform& OutTransform) const;
+
 	/** Returns true when the action weapon handles the smear. Null EffectPreset uses the weapon's AttackSmearEffectPreset. */
 	bool StartNotifySmear(USkeletalMeshComponent* MeshComponent, const FAnimNotifyEventReference& EventReference,
 		UTerSmearEffectPreset* EffectPreset = nullptr);

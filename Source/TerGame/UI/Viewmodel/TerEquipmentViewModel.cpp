@@ -98,12 +98,12 @@ void UTerEquipmentViewModel::Refresh()
     {
         UTerItemInstance* Item = Entry.GetItemInstance();
         const UTerItemDefinition* Definition = IsValid(Item) ? Item->GetDefinition() : nullptr;
-        if (!Definition || !Definition->FindFragment<UTerItemFragment_Equippable>()) continue;
+        if (!Definition) continue;
         Present.Add(Item);
         TObjectPtr<UTerItemEntryViewModel>& View = EntryCache.FindOrAdd(Item);
         if (!View) View = NewObject<UTerItemEntryViewModel>(this);
         View->Initialize(OwnerController.Get(), Item, ActionDisplayData, false);
-        EquipmentEntries.Add(View);
+        if (Definition->FindFragment<UTerItemFragment_Equippable>()) EquipmentEntries.Add(View);
     }
     for (auto It = EntryCache.CreateIterator(); It; ++It)
     {
@@ -156,6 +156,10 @@ UTerEquipmentSlotViewModel* UTerEquipmentViewModel::FindSlot(FTerEquipmentSlot K
 bool UTerEquipmentViewModel::SelectSlot(FTerEquipmentSlot Key)
 {
     if (!GetSourcePlayerState() || !FindSlot(Key)) return false;
+    if (!bHasSelectedSlot || SelectedSlot != Key)
+    {
+        UE_MVVM_SET_PROPERTY_VALUE(SelectedInventoryItem, nullptr);
+    }
     UE_MVVM_SET_PROPERTY_VALUE(SelectedSlot, Key);
     UE_MVVM_SET_PROPERTY_VALUE(bHasSelectedSlot, true);
     Refresh();
@@ -164,9 +168,26 @@ bool UTerEquipmentViewModel::SelectSlot(FTerEquipmentSlot Key)
 
 void UTerEquipmentViewModel::ClearSelection()
 {
+    UE_MVVM_SET_PROPERTY_VALUE(SelectedInventoryItem, nullptr);
     UE_MVVM_SET_PROPERTY_VALUE(bHasSelectedSlot, false);
     UE_MVVM_SET_PROPERTY_VALUE(SelectedSlot, FTerEquipmentSlot());
     RefreshSelection();
+}
+
+bool UTerEquipmentViewModel::SelectInventoryItem(UTerItemInstance* ItemInstance)
+{
+    for (UTerItemEntryViewModel* Candidate : Candidates)
+    {
+        if (ItemInstance && Candidate && Candidate->ItemInstance == ItemInstance)
+        {
+            UE_MVVM_SET_PROPERTY_VALUE(SelectedInventoryItem, Candidate);
+            NotifyModulePresentation();
+            return true;
+        }
+    }
+    UE_MVVM_SET_PROPERTY_VALUE(SelectedInventoryItem, nullptr);
+    NotifyModulePresentation();
+    return false;
 }
 
 void UTerEquipmentViewModel::RefreshSelection()
@@ -183,9 +204,14 @@ void UTerEquipmentViewModel::RefreshSelection()
             if (Fragment && TerEquipmentSlotCompatibility::CanEquip(Fragment->SlotType, SelectedSlot.SlotType)) Candidates.Add(Entry);
         }
     }
+    if (!Candidates.Contains(SelectedInventoryItem))
+    {
+        UE_MVVM_SET_PROPERTY_VALUE(SelectedInventoryItem, nullptr);
+    }
     UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Candidates);
     UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetCandidateListItems);
     RefreshInventoryListItems();
+    NotifyModulePresentation();
 }
 
 void UTerEquipmentViewModel::RefreshPower()
@@ -243,7 +269,11 @@ void UTerEquipmentViewModel::RefreshInventoryListItems()
     TArray<UObject*> Result;
     if (!bHasSelectedSlot)
     {
-        Result = UTerInventoryBlueprintLibrary::GetInventoryListItems(OwnerController.Get());
+        for (UObject* Object : UTerInventoryBlueprintLibrary::GetInventoryListItems(OwnerController.Get()))
+        {
+            const TObjectPtr<UTerItemEntryViewModel>* Entry = EntryCache.Find(Cast<UTerItemInstance>(Object));
+            if (Entry && *Entry) Result.Add(Entry->Get());
+        }
     }
     else
     {
@@ -252,7 +282,7 @@ void UTerEquipmentViewModel::RefreshInventoryListItems()
         {
             if (Candidate && Candidate->ItemInstance)
             {
-                Result.Add(Candidate->ItemInstance);
+                Result.Add(const_cast<UTerItemEntryViewModel*>(Candidate));
             }
         }
     }
@@ -294,4 +324,73 @@ void UTerEquipmentViewModel::BeginDestroy()
         ASC->GetGameplayAttributeValueChangeDelegate(UTerPlayerAttributeSet::GetMaxPowerAttribute()).Remove(MaxPowerChangedHandle);
     }
     Super::BeginDestroy();
+}
+
+FTerInventoryModulePresentation UTerEquipmentViewModel::MakeModulePresentation(
+    const UTerItemEntryViewModel* Item, bool bVisible) const
+{
+    FTerInventoryModulePresentation Result;
+    Result.Name = Item ? Item->DisplayName : EmptyModuleName;
+    Result.Description = Item ? Item->Description : EmptyModuleDescription;
+    Result.EquipmentStatus = Item && Item->bEquipped
+        ? NSLOCTEXT("TerInventory", "EquippedModule", "Equipped Module")
+        : NSLOCTEXT("TerInventory", "UnequippedModule", "Unequipped Module");
+    Result.SetBonusStatus = Item && Item->bHasSetBonus
+        ? NSLOCTEXT("TerInventory", "HasSetBonus", "Set Bonus Available")
+        : NSLOCTEXT("TerInventory", "NoSetBonus", "No Set Bonus");
+    Result.bVisible = bVisible;
+    if (!Item)
+    {
+        return Result;
+    }
+    // 목록 이름과 원본 정보는 유지하고 정보 패널에서만 중복 설명과 슬롯/전력 행을 정리한다.
+    if (Item->Description.EqualTo(Item->DisplayName))
+    {
+        Result.Description = FText::GetEmpty();
+    }
+    TArray<FText> Lines;
+    Lines.Reserve(Item->InfoRows.Num());
+    for (int32 Index = 0; Index < Item->InfoRows.Num(); ++Index)
+    {
+        const FTerItemInfoRow& Row = Item->InfoRows[Index];
+        if (Row.KeyTag == TerItemTags::Info_Section && Item->InfoRows.IsValidIndex(Index + 1))
+        {
+            const FGameplayTag NextTag = Item->InfoRows[Index + 1].KeyTag;
+            // 제외하는 행의 제목만 생략하고 세트 효과의 상위/단계별 제목은 그대로 유지한다.
+            if (NextTag == TerItemTags::Info_SlotType || NextTag == TerItemTags::Info_PowerCost)
+            {
+                continue;
+            }
+        }
+        if (Row.KeyTag == TerItemTags::Info_PowerCost)
+        {
+            Result.Name = FText::Format(NSLOCTEXT("TerInventory", "ModuleNameWithPower", "{0} ({1}W)"),
+                Item->DisplayName, Row.Value);
+            continue;
+        }
+        if (Row.KeyTag == TerItemTags::Info_SlotType)
+        {
+            continue;
+        }
+        Lines.Add(Row.bUseDescription ? Row.Description
+            : FText::Format(NSLOCTEXT("TerItemViewModel", "InfoLine", "{0}: {1}"), Row.Label, Row.Value));
+    }
+    Result.Stats = FText::Join(FText::FromString(TEXT("\n")), Lines);
+    return Result;
+}
+
+FTerInventoryModulePresentation UTerEquipmentViewModel::GetEquippedModulePresentation() const
+{
+    return MakeModulePresentation(SelectedEquippedItem, bHasSelectedSlot);
+}
+
+FTerInventoryModulePresentation UTerEquipmentViewModel::GetSelectedModulePresentation() const
+{
+    return MakeModulePresentation(SelectedInventoryItem, bHasSelectedSlot && SelectedInventoryItem != nullptr);
+}
+
+void UTerEquipmentViewModel::NotifyModulePresentation()
+{
+    UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetEquippedModulePresentation);
+    UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetSelectedModulePresentation);
 }

@@ -3,6 +3,8 @@
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Boss/TerBossAttributeSet.h"
+#include "Boss/TerBossGameplayTags.h"
+#include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
@@ -12,6 +14,8 @@
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/PhysicalAnimationComponent.h"
 #include "Physics/TerPhysics.h"
+#include "Sound/TerSoundSubsystem.h"
+#include "Sound/SoundBase.h"
 #include "VFX/TerFluidInteractionComponent.h"
 #include "VFX/TerDamageVFXComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -24,6 +28,7 @@
 namespace CrunchBossCharacterPrivate
 {
 	const FName TorsoBody(TEXT("spine_03"));
+	const FName EngineLoopSockets[] = { TEXT("Muzzle_01"), TEXT("Muzzle_02") };
 	struct FCrunchHitLimb
 	{
 		EAIHitRegion Region;
@@ -158,6 +163,7 @@ void ACrunchBossCharacter::OnCombatStateChanged(bool bInCombat)
 
 void ACrunchBossCharacter::OnRep_ArmGlowActive()
 {
+	UpdateEngineLoopSound();
 	if (!ArmGlowMaterial && !HeadGlowMaterial) { return; }
 	ArmGlowStartAlpha = ArmGlowAlpha;
 	ArmGlowStartTime = GetWorld()->GetTimeSeconds();
@@ -168,6 +174,7 @@ void ACrunchBossCharacter::OnRep_ArmGlowActive()
 void ACrunchBossCharacter::OnRep_GroggyGlowSuppressed()
 {
 	if (GetNetMode() == NM_DedicatedServer) { return; }
+	UpdateEngineLoopSound();
 	for (UNiagaraComponent* Effect : GroggyEffects)
 	{
 		if (!Effect) { continue; }
@@ -198,6 +205,7 @@ void ACrunchBossCharacter::SetGroggyGlowSuppressed(bool bSuppressed)
 
 void ACrunchBossCharacter::HandleGlowReaction(FTerCombatReactionResult Result, FVector AttackDirection)
 {
+	if (Result.Reaction == ETerCombatReaction::Death) { UpdateEngineLoopSound(); }
 	// Armor depletion plays the long groggy montage; ordinary hit flinches keep their lights.
 	if (Result.Reaction == ETerCombatReaction::ArmorDepleted && CombatComponent->GetActiveReaction() == Result.Reaction)
 	{
@@ -207,7 +215,17 @@ void ACrunchBossCharacter::HandleGlowReaction(FTerCombatReactionResult Result, F
 
 void ACrunchBossCharacter::HandleGlowReactionFinished(FTerCombatReactionResult Result)
 {
-	if (Result.Reaction == ETerCombatReaction::ArmorDepleted && !IsDead()) { SetGroggyGlowSuppressed(false); }
+	if (Result.Reaction == ETerCombatReaction::ArmorDepleted && !IsDead())
+	{
+		// A replacement groggy starts after the old reaction's finish callbacks return.
+		GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			if (HasActorBegunPlay() && !IsDead() && CombatComponent->GetActiveReaction() != ETerCombatReaction::ArmorDepleted)
+			{
+				SetGroggyGlowSuppressed(false);
+			}
+		}));
+	}
 	if (IsDead())
 	{
 		for (UNiagaraComponent* Effect : GroggyEffects) { if (Effect) { Effect->Deactivate(); } }
@@ -221,6 +239,100 @@ void ACrunchBossCharacter::HandleGlowMontageSection(UAnimMontage* Montage, FName
 		&& GetMesh()->GetAnimInstance()->GetCurrentActiveMontage() == Montage)
 	{
 		SetGroggyGlowSuppressed(false);
+	}
+}
+
+void ACrunchBossCharacter::UpdateEngineLoopSound()
+{
+	if (!HasActorBegunPlay() || GetNetMode() == NM_DedicatedServer) { return; }
+	const bool bShouldPlay = bArmGlowActive && !bGroggyGlowSuppressed && !IsDead();
+	if (bEngineSoundActive == bShouldPlay) { return; }
+	bEngineSoundActive = bShouldPlay;
+	GetWorldTimerManager().ClearTimer(EngineLoopCrossfadeTimer);
+	PendingEngineStartSounds = 0;
+	for (TWeakObjectPtr<UAudioComponent>& Component : EngineTransitionSoundComponents)
+	{
+		if (UAudioComponent* Sound = Component.Get())
+		{
+			Sound->OnAudioFinished.RemoveDynamic(this, &ThisClass::HandleEngineStartSoundFinished);
+			Sound->Stop();
+		}
+		Component.Reset();
+	}
+	for (TWeakObjectPtr<UAudioComponent>& Component : EngineLoopSoundComponents)
+	{
+		if (UAudioComponent* Sound = Component.Get()) { Sound->Stop(); }
+		Component.Reset();
+	}
+#if !UE_BUILD_SHIPPING
+	UE_LOG(LogTemp, Log, TEXT("[CrunchEngineAudio] time=%.3f boss=%s state=%s armActive=%d groggySuppressed=%d armAlpha=%.3f groggyAlpha=%.3f"),
+		GetWorld()->GetTimeSeconds(), *GetName(), bShouldPlay ? TEXT("On") : TEXT("Off"),
+		bArmGlowActive, bGroggyGlowSuppressed, ArmGlowAlpha, GroggyGlowAlpha);
+#endif
+	float StartSoundDuration = 0.0f;
+	if (UTerSoundSubsystem* Subsystem = UTerSoundSubsystem::Get(this))
+	{
+		const FGameplayTag SoundTag = bShouldPlay ? BossGameplayTags::Sound_Crunch_EngineHumbleOn
+			: BossGameplayTags::Sound_Crunch_EngineHumbleOff;
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(EngineTransitionSoundComponents); ++Index)
+		{
+			UAudioComponent* Sound = Subsystem->SpawnAttached(SoundTag, GetMesh(),
+				CrunchBossCharacterPrivate::EngineLoopSockets[Index]);
+			EngineTransitionSoundComponents[Index] = Sound;
+			if (bShouldPlay && Sound)
+			{
+				++PendingEngineStartSounds;
+				Sound->OnAudioFinished.AddDynamic(this, &ThisClass::HandleEngineStartSoundFinished);
+				if (USoundBase* Asset = Sound->GetSound(); Asset && !Asset->IsLooping())
+				{
+					const float Duration = Asset->GetDuration();
+					if (FMath::IsFinite(Duration)) { StartSoundDuration = FMath::Max(StartSoundDuration, Duration); }
+				}
+			}
+		}
+	}
+	const float FadeDuration = FMath::Clamp(EngineLoopCrossfadeDuration, 0.0f, StartSoundDuration);
+	if (bShouldPlay && PendingEngineStartSounds > 0 && FadeDuration > 0.0f)
+	{
+		GetWorldTimerManager().SetTimer(EngineLoopCrossfadeTimer, FTimerDelegate::CreateWeakLambda(this, [this, FadeDuration]()
+		{
+			PendingEngineStartSounds = 0;
+			for (TWeakObjectPtr<UAudioComponent>& Component : EngineTransitionSoundComponents)
+			{
+				if (UAudioComponent* Sound = Component.Get())
+				{
+					Sound->OnAudioFinished.RemoveDynamic(this, &ThisClass::HandleEngineStartSoundFinished);
+					Sound->FadeOut(FadeDuration, 0.0f);
+				}
+			}
+			StartEngineLoopSounds(FadeDuration);
+		}), FMath::Max(UE_SMALL_NUMBER, StartSoundDuration - FadeDuration), false);
+	}
+	if (bShouldPlay && PendingEngineStartSounds == 0) { StartEngineLoopSounds(); }
+}
+
+void ACrunchBossCharacter::HandleEngineStartSoundFinished()
+{
+	if (PendingEngineStartSounds > 0 && --PendingEngineStartSounds == 0)
+	{
+		GetWorldTimerManager().ClearTimer(EngineLoopCrossfadeTimer);
+		StartEngineLoopSounds();
+	}
+}
+
+void ACrunchBossCharacter::StartEngineLoopSounds(float FadeDuration)
+{
+	if (!HasActorBegunPlay() || !bEngineSoundActive || !bArmGlowActive || bGroggyGlowSuppressed || IsDead()) { return; }
+	if (UTerSoundSubsystem* Subsystem = UTerSoundSubsystem::Get(this))
+	{
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(EngineLoopSoundComponents); ++Index)
+		{
+			TWeakObjectPtr<UAudioComponent>& Component = EngineLoopSoundComponents[Index];
+			if (Component.IsValid() && Component->IsPlaying()) { continue; }
+			Component = Subsystem->SpawnAttached(BossGameplayTags::Sound_Crunch_EngineHumbleLoop,
+				GetMesh(), CrunchBossCharacterPrivate::EngineLoopSockets[Index]);
+			if (Component.IsValid() && FadeDuration > 0.0f) { Component->FadeIn(FadeDuration); }
+		}
 	}
 }
 
@@ -252,6 +364,23 @@ void ACrunchBossCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 
 void ACrunchBossCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	bEngineSoundActive = false;
+	GetWorldTimerManager().ClearTimer(EngineLoopCrossfadeTimer);
+	PendingEngineStartSounds = 0;
+	for (TWeakObjectPtr<UAudioComponent>& Component : EngineTransitionSoundComponents)
+	{
+		if (UAudioComponent* Sound = Component.Get())
+		{
+			Sound->OnAudioFinished.RemoveDynamic(this, &ThisClass::HandleEngineStartSoundFinished);
+			Sound->Stop();
+		}
+		Component.Reset();
+	}
+	for (TWeakObjectPtr<UAudioComponent>& Component : EngineLoopSoundComponents)
+	{
+		if (UAudioComponent* Sound = Component.Get()) { Sound->Stop(); }
+		Component.Reset();
+	}
 	GetWorldTimerManager().ClearTimer(ArmGlowTimer);
 	CombatComponent->OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleGlowReaction);
 	CombatComponent->OnReactionFinished.RemoveDynamic(this, &ThisClass::HandleGlowReactionFinished);

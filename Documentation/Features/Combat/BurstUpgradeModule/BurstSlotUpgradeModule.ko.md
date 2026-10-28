@@ -1,6 +1,6 @@
 # 버스트 슬롯 강화 모듈
 
-기준일: 2026-10-22. 확정한 기획, 현재 구현, 이후 검토할 내용을 구분한다.
+기준일: 2026-10-26. 확정한 기획, 현재 구현, 이후 검토할 내용을 구분한다.
 
 ## 목적
 
@@ -10,24 +10,35 @@
 
 - 버스트별로 독립된 슬롯이 있고, 슬롯당 모듈 한 개를 장착한다.
 - 기존 모듈을 다른 모듈로 교체할 수 있다. 영구적인 일회성 강화가 아니다.
-- 동일한 모듈 DataAsset을 여러 슬롯에서 참조할 수 있다. 인벤토리 수량 제한은 현재 없다.
+- 여러 아이템이 동일한 모듈 DataAsset을 참조할 수 있다. 장착에는 소유한 인벤토리 아이템과 기존 전력·중복 장착 규칙을 사용한다.
 - 전투 중에는 교체하지 않는 기획이지만, 현재 장착 함수에는 전투 상태 제한을 넣지 않는다.
-- 슬롯은 기존 버스트의 `AttackTag`로 식별한다. 애니메이션 에셋 주소로 식별하지 않는다.
+- 물리 슬롯은 `Ter.Item.Equipment.Slot.BurstModule.1`~`.4`와 `SlotIndex=0`으로 식별한다. 아이템의 `Equippable.SlotType`은 번호 타입 또는 `.Common`을 허용하며, Common 아이템의 적용 번호는 장착한 칸에서 정한다.
 - 애니메이션의 0~4 구분값에 따른 모듈 호환 제한은 보류한다. 2~3을 함께 취급하더라도 슬롯을 공유한다는 의미는 아니다.
 
 ## 현재 구현
 
 | 구성 | 역할 |
 |---|---|
-| `UTerBurstSlotUpgradeModuleData` | 모듈 이름, 설명, `NiagaraOverrides` 정의 |
-| `FTerPlayerSpec` | 버스트 태그별 장착 모듈 보관 |
-| `ATerPlayerState` | Blueprint에서 장착·교체·조회할 함수 제공 |
+| `UTerItemFragment_BurstSlotUpgradeModule` | 선택적인 `ModifierRow`와 `Module` 참조. 하나 이상 필요 |
+| `FTerBurstModifierRow` | 아이템 row 이름, 피해·강인도 피해 배율, 정보 설명 |
+| `UTerBurstSlotUpgradeModuleData` | `GrantedAbility`, `NiagaraOverrides`, `EquipmentActors`, virtual `GetPreloadAssets` |
+| `UTerEquipmentManagerComponent` | 아이템 장착·해제와 GA 부여·회수. 장착한 칸 번호로 배율·모듈 조회 |
 | `UTerGameplayAbility_Attack` | 버스트 실행 시 장착 모듈을 확정하고 공격 종료 시 참조 해제 |
 | `UTerAnimNotify_BurstNiagara` | 기본 Niagara 또는 모듈의 교체 Niagara 재생 |
 
-장착·조회 함수는 `TryEquipBurstSlotUpgradeModule`, `GetEquippedBurstSlotUpgradeModule`이다. 장착 대상은 현재 공격 프리셋에 설정된 `AttackType = Burst` 공격이어야 한다. 잘못된 대상이나 유효하지 않은 모듈은 실패 사유를 반환하며 기존 장착 상태를 유지한다.
+아이템에 `Equippable`과 `BurstSlotUpgradeModule` Fragment를 구성하고 Manager의 `EquipItem`으로 장착한다. `GetBurstModifiers(N)`과 `GetBurstSlotUpgradeModule(N)`은 동일한 장착 Fragment 조회를 사용한다. 배율 row만, 강화 모듈만, 둘 다 있는 아이템을 지원한다. 둘 다 없거나 슬롯 타입이 잘못되면 에디터 검증 오류다. row를 지정한 경우 기존 row·ItemRowName·배율·Description 인자 검증을 적용한다.
 
-장착 상태는 공유 공격 DataAsset과 분리되어 있고 공격 프리셋 재구성 후에도 유지된다. 저장·불러오기, 인벤토리 연동, 전용 UI, 해제 기능은 현재 범위에 포함하지 않는다.
+장착 상태는 PlayerState의 EquipmentManager가 소유하며 기존 인벤토리·장비 세이브 경로를 사용한다. `GrantedAbility`가 비어 있으면 부여하지 않고 abstract 클래스면 위치가 붙은 Warning과 함께 건너뛴다. 검기·협공 GA의 부모 클래스와 이벤트 필터는 유지한다.
+
+검기는 투사체 클래스 6칸, 협공은 `MainPattern`과 `FollowUpPatterns`의 애니메이션 경로를 데이터 에셋의 `GetPreloadAssets`로 수집한다. 아이템 `Equipped` 번들과 각 GA가 이 함수를 재사용한다. 변경된 번들은 아이템을 다시 저장해야 반영된다. 장비 액터 태그는 `Ter.Item.Equipment.Actor` 아래이며, 협공은 `.CooperativeAttack`을 사용한다. 저장된 이전 태그는 config redirect로 읽는다.
+
+## 기존 에셋의 수동 이관 (R2b)
+
+`BurstModifier` 클래스 redirect는 사용하지 않는다. 기존 row 데이터를 새 `BurstSlotUpgradeModule.ModifierRow`에 수동 지정한다. 현재 에디터에서 조회한 아이템 20개 중 버스트 관련 9개에는 두 Fragment가 함께 있는 경우가 없었다. 확인 범위 밖 패키지까지 보장하는 결과는 아니다.
+
+확인된 이관 대상은 `/Game/Ter/Item/Definition/Equipment/Burst_Module/DA_BurstModule_1_Power`이다. 새 Fragment를 추가하고 `ModifierRow.DataTable`을 `/Game/Ter/Item/DataTable/DT_Item_BurstModifier.DT_Item_BurstModifier`, `ModifierRow.RowName`을 `BurstModule_1_Damage`로 지정한다. 재빌드한 에디터에서 이전 클래스가 없다는 로드 경고나 빈 Fragment 항목이 생길 수 있다. 이전 항목을 정리하고 새 row 연결을 확인한 뒤 저장한다. DataTable의 `TerBurstModifierRow` 형식은 바꾸지 않는다.
+
+이미 만든 번호별 검기·협공 아이템은 유지한다. 장비 액터 레지스트리와 협공 모듈은 태그 redirect를 읽은 뒤 다시 저장하고, 검기·협공 아이템은 번들 갱신을 위해 다시 저장한다. 에셋 수정·저장은 사용자 작업이며 Codex는 수행하지 않았다.
 
 ## 이펙트 교체와 미리보기
 
@@ -58,7 +69,7 @@
 | 검기 사출                | 검기 모듈 아이템이 부여한 패시브 GA가 해당 버스트의 검기 Notify 요청만 처리. 새 모듈·아이템 에셋 연결과 런타임 검증 필요. [사용 가이드](../SwordWave/SwordWave.ko.md) |
 | 이기어검 협공              | 논리적인 장치 하나가 여러 비트를 제어하고 플레이어의 공격 대상에 협공        |
 
-예를 들어 2번 슬롯의 대미지 강화는 해당 버스트 태그로 장착 모듈을 조회해 `기존 공격 배율 × 모듈 배율`로 계산한다. 차지·후속타까지 같은 강화를 적용할지는 효과 구현 전에 확정한다.
+예를 들어 2번 슬롯의 대미지 강화는 해당 번호의 장착 배율을 버스트 시작 때 읽어 `기존 공격 배율 × 모듈 배율`로 계산한다. 해당 실행의 후속타도 같은 배율 스냅샷을 사용한다.
 
 비트 협공은 모듈과 분리한 테스트 기반을 작성했다. 현재는 플레이어 전방을 기준으로 실행한다. 설정과 확인 순서는 `Documentation/Features/Combat/CooperativeAttack/CooperativeAttack.ko.md`를 참고한다. 다음은 장기적인 구성 방향이다.
 
@@ -78,14 +89,14 @@
 
 1. 모듈 DataAsset을 만들고 `NiagaraOverrides`에 기본·교체 이펙트를 지정한다.
 2. 몽타주의 `Ter Burst Niagara`에서 `PreviewModule`을 지정해 타이밍과 배치를 확인한다.
-3. PlayerState의 장착 함수에 버스트 태그와 모듈을 전달하고 조회 결과를 확인한다.
+3. 아이템의 `BurstSlotUpgradeModule.Module`에 DA를 연결하고, `Equippable.SlotType`을 번호 또는 Common으로 설정한다. 인벤토리에 획득한 아이템을 Manager로 번호 칸에 장착하고 조회 결과를 확인한다.
 4. 게임에서 해당 버스트의 이펙트가 교체되고, 모듈이 없는 다른 슬롯은 기존 이펙트를 사용하는지 확인한다.
 
 ## 관련 코드
 
 - `Source/TerGame/Player/Combat/Data/TerBurstSlotUpgradeModuleData.h`
-- `Source/TerGame/Player/Combat/Data/TerPlayerSpec.h`, `.cpp`
-- `Source/TerGame/Player/TerPlayerState.h`, `.cpp`
+- `Source/TerGame/Items/Fragment/TerItemFragment_BurstSlotUpgradeModule.h`, `.cpp`
+- `Source/TerGame/Player/Component/TerEquipmentManagerComponent.h`, `.cpp`
 - `Source/TerGame/Player/Combat/Abilities/TerGameplayAbility_Attack.h`, `.cpp`
 - `Source/TerGame/Player/Animation/TerAnimNotify_BurstNiagara.h`, `.cpp`
 - `Source/TerEditor/Player/Animation/TerBurstNiagaraNotifyEditorLibrary.h`, `.cpp`

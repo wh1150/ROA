@@ -1,5 +1,8 @@
 #include "UI/FrontEnd/TerInventoryPlayerWidget.h"
 
+#include "Components/TextBlock.h"
+#include "UI/Foundation/TerUIEffectLibrary.h"
+
 #include "Camera/CameraComponent.h"
 #include "Animation/WidgetAnimation.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
@@ -379,13 +382,19 @@ void UTerInventoryPlayerWidget::SelectModuleSocket(UObject* Item)
     {
         // 같은 부위를 다시 눌러도 선택 연출은 재시작하지 않고 아이템 선택 단계에 재진입한다.
         bSelectingInventoryItem = true;
+        bSocketFocusPending = false;
         CommonListView_88->SetUserFocus(GetOwningPlayer());
+        if (CommonListView_88->GetNumItems() > 0)
+        {
+            CommonListView_88->NavigateToIndex(0);
+        }
     }
 }
 
 void UTerInventoryPlayerWidget::PlayModuleSocketClose(UListView* SocketList)
 {
     bSelectingInventoryItem = false;
+    bSocketFocusPending = false;
     if (EquipmentViewModel && EquipmentViewModel->bHasSelectedSlot)
     {
         EquipmentViewModel->ClearSelection();
@@ -461,9 +470,11 @@ void UTerInventoryPlayerWidget::NativeConstruct()
 
 void UTerInventoryPlayerWidget::NativeDestruct()
 {
+    bNavigationFocusPending = false;
     UnbindModuleInputs();
     ModuleSocketCloseRemaining = -1.0f;
     ResetSocketSelection();
+    SetEquipmentViewModel(nullptr);
     if (MenuOwner.IsValid())
     {
         MenuOwner->OnActivated().RemoveAll(this);
@@ -540,6 +551,7 @@ void UTerInventoryPlayerWidget::NativeTick(const FGeometry& Geometry, float Delt
     UpdateModuleDock(UTerHUDAnimationLibrary::GetHUDDeltaSeconds(this));
     UpdateModuleSocketClose(DeltaTime);
     UpdateSelectionIndicator(UTerHUDAnimationLibrary::GetHUDDeltaSeconds(this));
+    UpdatePendingSocketFocus();
     const APlayerController* Player = GetOwningPlayer();
     if (!bShowBodyLeaders || !IsVisible() || !Player
         || (MenuOwner.IsValid() && !MenuOwner->IsActivated()))
@@ -758,3 +770,11 @@ void UTerInventoryPlayerWidget::UpdateBodyLeaders()
     BodyLeaderMID->SetScalarParameterValue(TEXT("LeaderCount"), Count);
 }
 
+
+void UTerInventoryPlayerWidget::ReplayInventoryText()
+{
+    for (FName Name : RevealTextNames)
+    {
+        UTerUIEffectLibrary::RevealWidgetText(this, Cast<UTextBlock>(GetWidgetFromName(Name)), TextReveal);
+    }
+}

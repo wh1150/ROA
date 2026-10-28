@@ -1,4 +1,5 @@
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
+#include "Combat/TerCombatGameplayTags.h"
 
 #include "AbilitySystem/TerCharacterAttributeSet.h"
 #include "AbilitySystemComponent.h"
@@ -75,6 +76,21 @@ void UTerTargetInfoViewModel::Initialize(AActor* Target, UBossArmorComponent* Ar
         PreviousArmor->OnArmorEntryChanged.RemoveDynamic(this, &ThisClass::HandleArmorEntryChanged);
     }
     TargetActor = Target;
+    FGameplayTag Rank;
+    if (const UAbilitySystemComponent* Source = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target))
+    {
+        for (const FGameplayTag& Candidate : {TerCombatGameplayTags::Character_Type_Enemy_Boss.GetTag(),
+            TerCombatGameplayTags::Character_Type_Enemy_Elite.GetTag(),
+            TerCombatGameplayTags::Character_Type_Enemy_Normal.GetTag()})
+        {
+            if (Source->HasMatchingGameplayTag(Candidate))
+            {
+                Rank = Candidate;
+                break;
+            }
+        }
+    }
+    UE_MVVM_SET_PROPERTY_VALUE(TargetRankTag, Rank);
     ArmorComponent = Armor;
     if (Armor)
     {

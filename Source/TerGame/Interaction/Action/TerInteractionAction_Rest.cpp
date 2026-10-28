@@ -1,66 +1,23 @@
 #include "Interaction/Action/TerInteractionAction_Rest.h"
 
 #include "Character/TerCharacter.h"
-#include "Engine/GameInstance.h"
-#include "Engine/World.h"
-#include "Items/Fragment/TerItemFragment_Rechargeable.h"
-#include "Items/TerItemDefinition.h"
-#include "Items/TerItemInstance.h"
-#include "Player/Component/TerInventoryManagerComponent.h"
-#include "Player/TerPlayerState.h"
-#include "Save/TerSaveGameSubsystem.h"
+#include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
+#include "Combat/TerCombatGameplayTags.h"
+#include "Components/CapsuleComponent.h"
+#include "Interaction/TerInteractable.h"
+#include "Interaction/TerInteractableActor.h"
+#include "Player/Abilities/TerGameplayAbility_Rest.h"
+#include "Player/TerPlayerTags.h"
 #include "TerLogChannels.h"
+#include "World/Progress/TerWorldProgressComponent.h"
+
+#if WITH_EDITOR
+#include "Misc/DataValidation.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerInteractionAction_Rest)
 
 #define LOCTEXT_NAMESPACE "TerInteractionAction_Rest"
-
-UWorld* UTerRestEffect::GetWorld() const
-{
-	return HasAnyFlags(RF_ClassDefaultObject) || !GetOuter() ? nullptr : GetOuter()->GetWorld();
-}
-
-void UTerRestEffect::Apply_Implementation(ATerCharacter* Interactor, AActor* Target)
-{
-}
-
-void UTerRestEffect_AutoSave::Apply_Implementation(ATerCharacter* Interactor, AActor* Target)
-{
-	UWorld* World = IsValid(Target) ? Target->GetWorld() : GetWorld();
-	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
-	UTerSaveGameSubsystem* SaveSubsystem = GameInstance ? GameInstance->GetSubsystem<UTerSaveGameSubsystem>() : nullptr;
-	if (!SaveSubsystem)
-	{
-		UE_LOG(LogTer, Warning, TEXT("Rest interaction '%s' failed: save subsystem is unavailable."), *GetNameSafe(Target));
-		return;
-	}
-
-	if (!SaveSubsystem->RequestAutoSave())
-	{
-		UE_LOG(LogTer, Warning, TEXT("Rest interaction '%s' AutoSave request was rejected; see the save failure message for details."),
-			*GetNameSafe(Target));
-	}
-}
-
-void UTerRestEffect_RefillItemCharges::Apply_Implementation(ATerCharacter* Interactor, AActor* Target)
-{
-	ATerPlayerState* PlayerState = IsValid(Interactor) ? Interactor->GetPlayerState<ATerPlayerState>() : nullptr;
-	UTerInventoryManagerComponent* Inventory = PlayerState ? PlayerState->GetInventoryManagerComponent() : nullptr;
-	if (!Inventory || !PlayerState->HasAuthority())
-	{
-		return;
-	}
-	for (const FTerInventoryEntry& Entry : Inventory->GetInventoryEntries())
-	{
-		UTerItemInstance* Item = Entry.GetItemInstance();
-		const UTerItemDefinition* Definition = Item ? Item->GetDefinition() : nullptr;
-		const UTerItemFragment_Rechargeable* Rechargeable = Definition ? Definition->FindFragment<UTerItemFragment_Rechargeable>() : nullptr;
-		if (Rechargeable && !Rechargeable->RefillCharges(Inventory, Item))
-		{
-			UE_LOG(LogTer, Warning, TEXT("Rest could not refill item '%s': check its charge declaration and stage table/rows; stage lookup failures are logged above."), *GetNameSafe(Definition));
-		}
-	}
-}
 
 UTerInteractionAction_Rest::UTerInteractionAction_Rest()
 {
@@ -69,7 +26,12 @@ UTerInteractionAction_Rest::UTerInteractionAction_Rest()
 
 bool UTerInteractionAction_Rest::CanExecute_Implementation(const ATerCharacter* Interactor, const AActor* Target) const
 {
-	return IsValid(Interactor) && IsValid(Target) && !Effects.IsEmpty();
+	const UTerPlayerAbilitySystemComponent* ASC = IsValid(Interactor) ? Interactor->GetTerAbilitySystemComponent() : nullptr;
+	const UTerWorldProgressComponent* Progress = IsValid(Target) ? Target->FindComponentByClass<UTerWorldProgressComponent>() : nullptr;
+	return ASC && Interactor->HasAuthority() && ASC->GetAvatarActor() == Interactor
+		&& !ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)
+		&& !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)
+		&& Progress && Progress->IsProgressReady() && Progress->IsPersistentParticipant();
 }
 
 void UTerInteractionAction_Rest::Execute_Implementation(ATerCharacter* Interactor, AActor* Target)
@@ -79,19 +41,96 @@ void UTerInteractionAction_Rest::Execute_Implementation(ATerCharacter* Interacto
 		return;
 	}
 
-	ApplyEffects(ETerRestEffectTiming::Enter, Interactor, Target);
-	ApplyEffects(ETerRestEffectTiming::Exit, Interactor, Target);
-}
-
-void UTerInteractionAction_Rest::ApplyEffects(const ETerRestEffectTiming Timing, ATerCharacter* Interactor, AActor* Target)
-{
-	for (UTerRestEffect* Effect : Effects)
+	if (!UTerGameplayAbility_Rest::Start(Interactor, Target, this, ETerRestStartMode::Interaction))
 	{
-		if (IsValid(Effect) && Effect->GetTiming() == Timing)
-		{
-			Effect->Apply(Interactor, Target);
-		}
+		UE_LOG(LogTer, Warning, TEXT("Rest interaction '%s' could not start its rest ability."), *GetNameSafe(Target));
 	}
 }
+
+bool UTerInteractionAction_Rest::StartSeated(ATerCharacter* Interactor, AActor* Target, bool bPerformRestProcessing, bool bDeferExitInput)
+{
+	const ETerRestStartMode Mode = bDeferExitInput
+		? (bPerformRestProcessing ? ETerRestStartMode::SeatedWithRestProcessingHeld : ETerRestStartMode::SeatedPresentationHeld)
+		: (bPerformRestProcessing ? ETerRestStartMode::SeatedWithRestProcessing : ETerRestStartMode::SeatedPresentationOnly);
+	return UTerGameplayAbility_Rest::Start(Interactor, Target, this, Mode);
+}
+
+bool UTerInteractionAction_Rest::StartSeatedAtRestPoint(ATerCharacter* Interactor, AActor* Target, bool bPerformRestProcessing, bool bDeferExitInput)
+{
+	UTerInteractionAction_Rest* Action = FindRestAction(Interactor, Target);
+	return Action && Action->StartSeated(Interactor, Target, bPerformRestProcessing, bDeferExitInput);
+}
+
+UTerInteractionAction_Rest* UTerInteractionAction_Rest::FindRestAction(ATerCharacter* Interactor, AActor* Target, bool bRequireExecutable)
+{
+	if (!IsValid(Target) || !Target->GetClass()->ImplementsInterface(UTerInteractable::StaticClass()))
+	{
+		return nullptr;
+	}
+	if (!bRequireExecutable)
+	{
+		if (const ATerInteractableActor* Actor = Cast<ATerInteractableActor>(Target))
+		{
+			for (UTerInteractionAction* ConfiguredAction : Actor->GetConfiguredInteractionActions())
+			{
+				if (UTerInteractionAction_Rest* Rest = Cast<UTerInteractionAction_Rest>(ConfiguredAction))
+				{
+					return Rest;
+				}
+			}
+			return nullptr;
+		}
+	}
+	TArray<FTerInteractionOption> Options;
+	ITerInteractable::Execute_GetInteractionOptions(Target, Interactor, Options);
+	for (const FTerInteractionOption& Option : Options)
+	{
+		if (UTerInteractionAction_Rest* Action = Cast<UTerInteractionAction_Rest>(Option.Action); Action && Option.Target == Target)
+		{
+			return Action;
+		}
+	}
+	return nullptr;
+}
+
+FTransform UTerInteractionAction_Rest::GetSeatTransform(const ATerCharacter* Interactor, const AActor* Target) const
+{
+	if (SeatMode == ETerRestSeatMode::Chair)
+	{
+		const FTransform WorldSeat = ChairTransform * Target->GetActorTransform();
+		return FTransform(FRotator(0.0, WorldSeat.Rotator().Yaw, 0.0), WorldSeat.GetLocation());
+	}
+	FVector Outward = (Interactor->GetActorLocation() - Target->GetActorLocation()).GetSafeNormal2D();
+	if (Outward.IsNearlyZero())
+	{
+		Outward = Target->GetActorForwardVector().GetSafeNormal2D();
+	}
+	if (Outward.IsNearlyZero())
+	{
+		Outward = FVector::ForwardVector;
+	}
+	const FVector Location = Target->GetActorLocation() + Outward * CenterSeatRadius
+		+ FVector(0.0, 0.0, Interactor->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + CenterSeatHeightOffset);
+	return FTransform((-Outward).Rotation(), Location);
+}
+
+#if WITH_EDITOR
+EDataValidationResult UTerInteractionAction_Rest::IsDataValid(FDataValidationContext& Context) const
+{
+	EDataValidationResult Result = CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
+	if (!FMath::IsFinite(CoverTimeout) || CoverTimeout <= 0.0f || !FMath::IsFinite(RevealTimeout) || RevealTimeout <= 0.0f
+		|| !FMath::IsFinite(CenterSeatRadius) || CenterSeatRadius <= 0.0f || !FMath::IsFinite(CenterSeatHeightOffset)
+		|| ChairTransform.ContainsNaN())
+	{
+		Context.AddError(LOCTEXT("InvalidRestSettings", "휴식 위치는 유한한 값이어야 하며 반경과 안개 제한 시간은 0보다 커야 합니다."));
+		Result = EDataValidationResult::Invalid;
+	}
+	if (!GetMontage() || !SeatedLoopMontage || !StandMontage)
+	{
+		Context.AddWarning(LOCTEXT("MissingRestMontages", "휴식의 앉기·앉은 루프·일어나기 몽타주를 모두 설정하세요. 미설정 단계는 생략합니다."));
+	}
+	return Result;
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE

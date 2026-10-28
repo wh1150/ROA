@@ -26,7 +26,7 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Event_Apply, "Ter.Item.Event.Apply");
 	UE_DEFINE_GAMEPLAY_TAG(Data_HealAmount, "Ter.Item.Data.HealAmount");
 	UE_DEFINE_GAMEPLAY_TAG(Effect, "Ter.Item.Effect");
-	UE_DEFINE_GAMEPLAY_TAG(Effect_Heal, "Ter.Item.Effect.Heal");
+	UE_DEFINE_GAMEPLAY_TAG(Effect_Consumable_Heal, "Ter.Item.Effect.Consumable.Heal");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Equipment_AttackPower, "Ter.Item.Effect.Equipment.AttackPower");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Equipment_ImpactPower, "Ter.Item.Effect.Equipment.ImpactPower");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Equipment_Health, "Ter.Item.Effect.Equipment.Health");
@@ -78,6 +78,8 @@ namespace TerItemTags
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana_Attack2, "Ter.Item.Equipment.Katana.Attack2");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana_Attack3, "Ter.Item.Equipment.Katana.Attack3");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana_Attack4, "Ter.Item.Equipment.Katana.Attack4");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana_SprintAttack, "Ter.Item.Equipment.Katana.SprintAttack");
+	UE_DEFINE_GAMEPLAY_TAG(Equipment_Katana_JumpAttack, "Ter.Item.Equipment.Katana.JumpAttack");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Attack1, "Ter.Item.Equipment.GreatSword.Attack1");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Burst1, "Ter.Item.Equipment.GreatSword.Burst1");
 	UE_DEFINE_GAMEPLAY_TAG(Equipment_GreatSword_Burst2, "Ter.Item.Equipment.GreatSword.Burst2");

@@ -24,12 +24,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Data", meta=(RowType="/Script/TerGame.TerItemCommonRow"))
 	FDataTableRowHandle CommonDataRow;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Text")
-	FText DisplayNameText;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Item|Text")
-	FText DescriptionText;
-
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Instanced, Category="Item")
 	TArray<TObjectPtr<UTerItemFragment>> Fragments;
 
@@ -57,10 +51,10 @@ public:
 	bool ValidateRuntimeStateDeclarations(FString& OutError) const;
 
 	UFUNCTION(BlueprintPure, Category="Item")
-	FText GetDisplayName() const { return DisplayNameText; }
+	FText GetDisplayName() const;
 
 	UFUNCTION(BlueprintPure, Category="Item")
-	FText GetDescription() const { return DescriptionText; }
+	FText GetDescription() const;
 
 	UFUNCTION(BlueprintPure, Category="Item", meta=(DeterminesOutputType="FragmentClass"))
 	const UTerItemFragment* FindFragmentByClass(TSubclassOf<UTerItemFragment> FragmentClass) const;

@@ -7,6 +7,29 @@ class AActor;
 class APlayerController;
 class UTerTargetInfoViewModel;
 
+// --- 전투가 한 번 시작된 보스. 전투 이탈로는 제거하지 않으며 사망/대상 제거 시 UI가 정리한다.
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerBossEncounterMessage
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, Category="Ter|Target Info")
+    TObjectPtr<APlayerController> PlayerController = nullptr;
+
+    UPROPERTY(BlueprintReadOnly, Category="Ter|Target Info")
+    TObjectPtr<AActor> BossActor = nullptr;
+};
+
+// --- 늦게 생성된 HUD가 진행 중인 보스의 스냅샷을 요청한다.
+USTRUCT()
+struct FTerBossEncounterRequest
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    TObjectPtr<APlayerController> PlayerController = nullptr;
+};
+
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerLockOnTargetChangedMessage
 {

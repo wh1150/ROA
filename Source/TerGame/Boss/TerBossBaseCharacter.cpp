@@ -16,6 +16,9 @@
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "Physics/TerPhysics.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
+#include "UI/TargetInfo/TerTargetInfoMessages.h"
+#include "UI/TargetInfo/TerTargetInfoTags.h"
+#include "GameFramework/PlayerController.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "MotionWarpingComponent.h"
 #include "AI/Combat/TerAIAttackTraceComponent.h"
@@ -24,6 +27,9 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "TimerManager.h"
+#include "Sound/TerSoundCatalogComponent.h"
+#include "Sound/TerSoundSubsystem.h"
+#include "Sound/TerSoundTags.h"
 
 ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
@@ -41,6 +47,7 @@ ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializ
 	DamageReceiverComponent = CreateDefaultSubobject<UTerMonsterDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
+	SoundCatalogComponent = CreateDefaultSubobject<UTerSoundCatalogComponent>(TEXT("SoundCatalogComponent"));
 	// 리액션 Montage가 없으면 Stagger Ability가 FinishStagger로 리액션을 끝낸다.
 	CombatComponent->SetFinishReactionWithoutMontage(false);
 	// 이동은 캡슐, 피격은 파생 AI에 배치한 단순 Hurtbox만 사용한다.
@@ -165,6 +172,11 @@ void ABossBaseCharacter::TrackAttackTarget(float TargetYaw, float TargetDistance
 void ABossBaseCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		EncounterRequestListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			TerTargetInfoTags::Message_BossEncounter_Request, this, &ThisClass::HandleEncounterRequest);
+	}
 	AttackTrace->SetTraceMesh(GetMesh());
 	if (const FBossBalanceTableRow* Balance = GetBalanceValues())
 	{
@@ -217,6 +229,8 @@ void ABossBaseCharacter::BeginPlay()
 
 void ABossBaseCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	EncounterRequestListener.Unregister();
+	EncounterPlayer.Reset();
 	AttackTrace->EndAttack();
 	ClearStaggerState();
 	DamageReceiverComponent->UninitializeFromAbilitySystem();
@@ -395,6 +409,50 @@ void ABossBaseCharacter::FinishStagger()
 	CombatComponent->FinishReaction();
 }
 
+void ABossBaseCharacter::OnCombatStateChanged(bool bInCombat)
+{
+	if (!bInCombat) return;
+
+	// TODO : 임시로 사용중 - 보스 전투 시작 시 크런치 BGM을 재생한다.
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+	{
+		Sound->PlayMusic(TerSoundTags::Music_Boss_Crunch, 1.0f);
+	}
+}
+
+void ABossBaseCharacter::NotifyEncounterStarted(AActor* Target)
+{
+    if (IsDead() || !AbilitySystemComponent->HasMatchingGameplayTag(
+        TerCombatGameplayTags::Character_Type_Enemy_Boss))
+    {
+        return;
+    }
+	const APawn* Pawn = Cast<APawn>(Target);
+	APlayerController* Player = Pawn ? Cast<APlayerController>(Pawn->GetController())
+		: Cast<APlayerController>(Target);
+    if (Player)
+	{
+		EncounterPlayer = Player;
+		PublishEncounter();
+	}
+}
+
+void ABossBaseCharacter::PublishEncounter()
+{
+    APlayerController* Player = EncounterPlayer.Get();
+    if (!Player || IsDead() || !UGameplayMessageSubsystem::HasInstance(this)) return;
+	FTerBossEncounterMessage Message;
+    Message.PlayerController = Player;
+	Message.BossActor = this;
+	UGameplayMessageSubsystem::Get(this).BroadcastMessage(
+		TerTargetInfoTags::Message_BossEncounter_Started, Message);
+}
+
+void ABossBaseCharacter::HandleEncounterRequest(FGameplayTag Channel, const FTerBossEncounterRequest& Request)
+{
+	if (Request.PlayerController && Request.PlayerController == EncounterPlayer.Get()) PublishEncounter();
+}
+
 void ABossBaseCharacter::Die()
 {
 	if (!IsDead() || AbilitySystemComponent->HasMatchingGameplayTag(BossGameplayTags::State_Dead))
@@ -408,6 +466,11 @@ void ABossBaseCharacter::Die()
 	if (ABossAIController* AI = Cast<ABossAIController>(GetController()))
 	{
 		AI->EndCombat();
+	}
+	// TODO : 임시로 사용중 - 보스 사망 시 BGM을 1초에 걸쳐 페이드아웃하고 정지한다.
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+	{
+		Sound->StopMusic(2.0f);
 	}
 	OnBossDied();
 }

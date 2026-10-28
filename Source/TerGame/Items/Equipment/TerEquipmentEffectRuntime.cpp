@@ -9,6 +9,7 @@
 #include "GameplayEffect.h"
 #include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
 #include "Items/Equipment/TerEquipmentInstance.h"
+#include "Items/Equipment/TerEquipmentValidation.h"
 #include "Player/Event/TerPlayerEventTags.h"
 #include "Items/TerItemInstance.h"
 #include "Items/TerItemDefinition.h"
@@ -50,14 +51,37 @@ bool UTerEquipmentEffectRuntime::ApplyEffects(UAbilitySystemComponent* AbilitySy
 		}
 		if (!Handle.IsValid())
 		{
-			UE_LOG(LogTer, Warning, TEXT("Cannot apply equipment stat effect for '%s'; rolling back staged effects."),
-			       *GetNameSafe(SourceObject));
+			UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(Source.SourceLabel + TEXT(".Effects"), TEXT("효과 적용이 거부되어 임시 효과를 되돌림")));
 			RemoveEquipmentEffects();
 			return false;
 		}
 		AppliedEffects.Add(Handle);
 	}
 	return true;
+}
+
+bool UTerEquipmentEffectRuntime::BuildRecoverySpecs(UAbilitySystemComponent& AbilitySystem,
+	TArray<FGameplayEffectSpecHandle>& OutSpecs, bool& bOutSkippedPassives, FString& OutError)
+{
+	bOutSkippedPassives = false;
+	for (const auto& Ability : Source.PassiveAbilities)
+	{
+		UClass* AbilityClass = Ability.Get();
+		if (!AbilityClass || AbilityClass->HasAnyClassFlags(CLASS_Abstract))
+		{
+			bOutSkippedPassives = true;
+			UE_LOG(LogTer, Warning, TEXT("%s: recovery skips a missing, nonresident or abstract passive class: %s"),
+				*Source.SourceLabel, *Ability.ToString());
+		}
+	}
+	return Source.BuildEffectSpecs(AbilitySystem, SourceObject, OutSpecs, OutError);
+}
+
+bool UTerEquipmentEffectRuntime::ReapplyRecoveryEffects(UAbilitySystemComponent* AbilitySystem,
+	const TArray<FGameplayEffectSpecHandle>& Specs)
+{
+	Manager->RegisterEffectRuntime(this);
+	return ApplyEffects(AbilitySystem, Specs);
 }
 
 void UTerEquipmentEffectRuntime::GrantPassiveAbilities()
@@ -67,11 +91,20 @@ void UTerEquipmentEffectRuntime::GrantPassiveAbilities()
 	{
 		return;
 	}
-	for (const TSoftClassPtr<UTerGameplayAbility_EquipmentPassive>& Ability : Source.PassiveAbilities)
+	for (int32 Index = 0; Index < Source.PassiveAbilities.Num(); ++Index)
 	{
+		UClass* AbilityClass = Source.PassiveAbilities[Index].Get();
+		if (!AbilityClass || AbilityClass->HasAnyClassFlags(CLASS_Abstract))
+		{
+			UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(
+				Source.SourceLabel + FString::Printf(TEXT(".PassiveAbilities[%d]"), Index),
+				!AbilityClass ? TEXT("패시브 클래스가 없거나 로드되지 않아 부여하지 않음") : TEXT("abstract 패시브 클래스는 부여할 수 없음"),
+				Source.PassiveAbilities[Index].ToString()));
+			continue;
+		}
 		const uint32 Generation = EventGeneration;
 		const FGameplayAbilitySpecHandle Handle = AbilitySystem->GiveAbility(
-			FGameplayAbilitySpec(Ability.Get(), 1, INDEX_NONE, SourceObject.Get()));
+			FGameplayAbilitySpec(AbilityClass, 1, INDEX_NONE, SourceObject.Get()));
 		if (Generation != EventGeneration || AppliedAbilitySystem.Get() != AbilitySystem)
 		{
 			AbilitySystem->CancelAbilityHandle(Handle);
@@ -90,7 +123,7 @@ void UTerEquipmentEffectRuntime::StartEventSubscriptions()
 	bEventSubscriptionsActive = true;
 	EventRuntime.SetNum(Source.Effects.Num());
 	for (const FTerEquipmentEffectDefinition& Entry : Source.Effects)
-		if (Entry.IsEventEffect()) EventFilter.AddTag(Entry.EventTag);
+		if (TerEquipmentEffects::IsEventEffect(Entry.Timing)) EventFilter.AddTag(Entry.EventTag);
 	if (!EventFilter.IsEmpty())
 		EventDelegate = ASC->AddGameplayEventTagContainerDelegate(EventFilter,
 		                                                          FGameplayEventTagMulticastDelegate::FDelegate::CreateUObject(
@@ -146,7 +179,7 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 		if (!bEventSubscriptionsActive || Generation != EventGeneration || !EventRuntime.IsValidIndex(Index)) return;
 		// No references into mutable runtime arrays survive calls into GAS.
 		const FTerEquipmentEffectDefinition Entry = EffectSource->Effects[Index];
-		if (!Entry.IsEventEffect() || !EventTag.MatchesTag(Entry.EventTag) ||
+		if (!TerEquipmentEffects::IsEventEffect(Entry.Timing) || !EventTag.MatchesTag(Entry.EventTag) ||
 			(!Entry.EventTagConditions.IsEmpty() && !Entry.EventTagConditions.Matches(Event.InstigatorTags)) ||
 			World->GetTimeSeconds() < EventRuntime[Index].NextAllowedTime)
 			continue;
@@ -164,19 +197,42 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 				                                  const_cast<AActor*>(Event.Target.Get()));
 		if (!Target)
 		{
-			UE_LOG(LogTer, Warning, TEXT("Equipment event '%s': target '%s' has no ASC; skipped."),
-			       *EventTag.ToString(), *GetNameSafe(Event.Target.Get()));
+			UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(Entry.SourceLabel + TEXT(".Target"), FString::Printf(TEXT("이벤트 대상 %s에 ASC가 없어 건너뜀"), *GetNameSafe(Event.Target.Get()))));
 			continue;
 		}
 		FString Error;
 		FGameplayEffectSpecHandle Spec;
 		if (!EffectSource->BuildEventEffectSpec(Entry, *SourceASC, *Target, SourceObject, Spec, Error))
 		{
-			UE_LOG(LogTer, Warning, TEXT("Equipment event '%s' skipped: %s"), *EventTag.ToString(), *Error);
+			UE_LOG(LogTer, Warning, TEXT("%s"), *Error);
 			continue;
 		}
 		if (const FHitResult* Hit = Event.ContextHandle.GetHitResult()) Spec.Data->GetContext().
 		                                                                     AddHitResult(*Hit, true);
+		if (Entry.Timing == ETerEquipmentEffectTiming::EventDuration)
+		{
+			FActiveGameplayEffectHandle RefreshHandle;
+			float StartTimeDiff = 0.0f;
+			if (const FTerEquipmentEventApplication* Existing = EventApplications.FindByPredicate(
+				[Index, Target](const FTerEquipmentEventApplication& Application)
+				{
+					return Application.EntryIndex == Index && Application.Target == Target;
+				}))
+			{
+				if (const FActiveGameplayEffect* Active = Target->GetActiveGameplayEffect(Existing->Handle))
+				{
+					RefreshHandle = Existing->Handle;
+					StartTimeDiff = World->GetTimeSeconds() - Active->StartWorldTime;
+				}
+			}
+			if (RefreshHandle.IsValid())
+			{
+				EventRuntime[Index].NextAllowedTime = World->GetTimeSeconds() + Entry.CooldownSeconds;
+				Target->ModifyActiveEffectStartTime(RefreshHandle, StartTimeDiff);
+				if (!bEventSubscriptionsActive || Generation != EventGeneration) return;
+				continue;
+			}
+		}
 		int32 BeforeStacks = 0;
 		if (Entry.Timing == ETerEquipmentEffectTiming::EventStack)
 		{
@@ -194,16 +250,14 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 				if (!Active) continue;
 				BeforeStacks = Active->Spec.GetStackCount();
 				// GAS shares class/source stacks. Never adopt external stacks or silently replace their magnitude.
+				// Duration is not compared: successful applications refresh the whole stack with the last duration (D11).
 				bCompatible &= CountOwnedEventStacks(Target, Handle) == BeforeStacks &&
 					Active->Spec.SetByCallerTagMagnitudes.OrderIndependentCompareEqual(
 						Spec.Data->SetByCallerTagMagnitudes);
 			}
 			if (!bCompatible)
 			{
-				UE_LOG(LogTer, Warning,
-				       TEXT(
-					       "Equipment event stack '%s' conflicts with external ownership or different magnitudes; skipped."
-				       ), *GetNameSafe(Spec.Data->Def));
+				UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(Entry.SourceLabel + TEXT(".EffectClass.StackingType"), FString::Printf(TEXT("GE %s의 공유 스택 소유권 또는 크기가 충돌하여 건너뜀"), *GetNameSafe(Spec.Data->Def))));
 				continue;
 			}
 		}
@@ -229,7 +283,7 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 		if (!bSuccess)
 		{
 			EventRuntime[Index].NextAllowedTime = PreviousCooldown;
-			UE_LOG(LogTer, Warning, TEXT("Equipment event GE '%s' was rejected."), *GetNameSafe(Spec.Data->Def));
+			UE_LOG(LogTer, Warning, TEXT("%s"), *TerEquipmentValidation::Message(Entry.SourceLabel + TEXT(".EffectClass"), FString::Printf(TEXT("이벤트 효과 %s 적용이 거부됨"), *GetNameSafe(Spec.Data->Def))));
 		}
 		else if (Handle.IsValid() && Contribution != 0)
 		{
@@ -239,7 +293,7 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 					return Application.Target == Target && Application.Handle == Handle;
 				});
 			if (Existing && Contribution > 0) Existing->Stacks += Contribution;
-			else EventApplications.Add({Target, Handle, Contribution});
+			else EventApplications.Add({Target, Handle, Contribution, Index});
 		}
 	}
 }

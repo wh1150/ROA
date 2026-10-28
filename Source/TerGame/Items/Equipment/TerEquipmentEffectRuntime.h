@@ -14,6 +14,7 @@ struct FTerEquipmentEventApplication
 	FActiveGameplayEffectHandle Handle;
 	// -1 owns an independent duration handle; positive values own that many shared stacks.
 	int32 Stacks = -1;
+	int32 EntryIndex = INDEX_NONE;
 };
 
 struct FTerEquipmentEventRuntime
@@ -37,6 +38,7 @@ public:
 	void RemoveEquipmentEffects();
 	int32 CountContributedStacks(UAbilitySystemComponent* Target, FActiveGameplayEffectHandle Handle) const;
 	bool IsActive() const { return AppliedAbilitySystem.IsValid(); }
+	const FTerEquipmentEffectSource& GetEffectSource() const { return Source; }
 	void GetSourceKeys(FName& OutItemRowName, FGameplayTag& OutSetTag) const
 	{
 		OutItemRowName = Source.ItemRowName;
@@ -44,6 +46,11 @@ public:
 	}
 
 private:
+	friend class UTerEquipmentManagerComponent;
+	bool BuildRecoverySpecs(UAbilitySystemComponent& AbilitySystem,
+		TArray<FGameplayEffectSpecHandle>& OutSpecs, bool& bOutSkippedPassives, FString& OutError);
+	bool ReapplyRecoveryEffects(UAbilitySystemComponent* AbilitySystem,
+		const TArray<FGameplayEffectSpecHandle>& Specs);
 	void StopEventSubscriptions();
 	void HandleEquipmentEvent(FGameplayTag EventTag, const FGameplayEventData* Payload);
 	int32 CountOwnedEventStacks(UAbilitySystemComponent* Target, FActiveGameplayEffectHandle Handle) const;

@@ -53,10 +53,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Effects", meta=(ForceInlineRow, Categories="Ter.Player.Event"))
 	TMap<FGameplayTag, FText> EventDisplayNames;
 
-	const FTerEquipmentEffectRegistration* ResolveEffect(FGameplayTag EffectTag, FString& OutError) const;
 	FText GetEffectDisplayName(FGameplayTag EffectTag) const;
 
 #if WITH_EDITOR
+	void CollectRegistrationErrors(FGameplayTag EffectTag, const FString& Path, TArray<FString>& Errors) const;
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
 };
