@@ -98,13 +98,18 @@ bool UTerInteractionAction_Rest::StartSeated(ATerCharacter* Interactor, AActor* 
 
 bool UTerInteractionAction_Rest::StartSeatedAtRestPoint(ATerCharacter* Interactor, AActor* Target, bool bPerformRestProcessing)
 {
-	if (!IsValid(Target) || !Target->GetClass()->ImplementsInterface(UTerInteractable::StaticClass())) return false;
+	if (!IsValid(Target) || !Target->GetClass()->ImplementsInterface(UTerInteractable::StaticClass()))
+	{
+		return false;
+	}
 	TArray<FTerInteractionOption> Options;
 	ITerInteractable::Execute_GetInteractionOptions(Target, Interactor, Options);
 	for (const FTerInteractionOption& Option : Options)
 	{
 		if (UTerInteractionAction_Rest* Action = Cast<UTerInteractionAction_Rest>(Option.Action); Action && Option.Target == Target)
+		{
 			return Action->StartSeated(Interactor, Target, bPerformRestProcessing);
+		}
 	}
 	return false;
 }
@@ -117,8 +122,14 @@ FTransform UTerInteractionAction_Rest::GetSeatTransform(const ATerCharacter* Int
 		return FTransform(FRotator(0.0, WorldSeat.Rotator().Yaw, 0.0), WorldSeat.GetLocation());
 	}
 	FVector Outward = (Interactor->GetActorLocation() - Target->GetActorLocation()).GetSafeNormal2D();
-	if (Outward.IsNearlyZero()) Outward = Target->GetActorForwardVector().GetSafeNormal2D();
-	if (Outward.IsNearlyZero()) Outward = FVector::ForwardVector;
+	if (Outward.IsNearlyZero())
+	{
+		Outward = Target->GetActorForwardVector().GetSafeNormal2D();
+	}
+	if (Outward.IsNearlyZero())
+	{
+		Outward = FVector::ForwardVector;
+	}
 	const FVector Location = Target->GetActorLocation() + Outward * CenterSeatRadius
 		+ FVector(0.0, 0.0, Interactor->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + CenterSeatHeightOffset);
 	return FTransform((-Outward).Rotation(), Location);
@@ -131,7 +142,10 @@ void UTerInteractionAction_Rest::ApplyAdditionalEffects(const ETerRestEffectTimi
 	{
 		if (!IsValid(Interactor) || !IsValid(Target) || !ASC || ASC->GetAvatarActor() != Interactor
 			|| !ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)
-			|| ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)) return;
+			|| ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead))
+		{
+			return;
+		}
 		// Built-in recovery/save belong to the fixed core sequence, including BP subclasses of these effects.
 		if (IsValid(Effect) && !Effect->IsA<UTerRestEffect_AutoSave>() && !Effect->IsA<UTerRestEffect_RestorePlayer>()
 			&& Effect->GetTiming() == Timing)
@@ -153,11 +167,15 @@ EDataValidationResult UTerInteractionAction_Rest::IsDataValid(FDataValidationCon
 		Result = EDataValidationResult::Invalid;
 	}
 	if (!GetMontage() || !SeatedLoopMontage || !StandMontage)
+	{
 		Context.AddWarning(LOCTEXT("MissingRestMontages", "휴식의 앉기·앉은 루프·일어나기 몽타주를 모두 설정하세요. 미설정 단계는 생략합니다."));
+	}
 	for (const UTerRestEffect* Effect : Effects)
 	{
 		if (Effect && (Effect->IsA<UTerRestEffect_AutoSave>() || Effect->IsA<UTerRestEffect_RestorePlayer>()))
+		{
 			Context.AddWarning(LOCTEXT("LegacyCoreRestEffect", "AutoSave·RestorePlayer(하위 BP 포함)는 휴식 핵심 처리와 중복되어 실행하지 않습니다. Effects 배열에서 제거하세요."));
+		}
 	}
 	return Result;
 }

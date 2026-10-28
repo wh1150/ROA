@@ -55,8 +55,14 @@ bool UTerGameplayAbility_Rest::Start(ATerCharacter* Character, AActor* Target, U
 	UTerPlayerAbilitySystemComponent* ASC = IsValid(Character) ? Character->GetTerAbilitySystemComponent() : nullptr;
 	const ATerPlayerController* Controller = IsValid(Character) ? Cast<ATerPlayerController>(Character->GetController()) : nullptr;
 	if (!ASC || !Character->HasAuthority() || ASC->GetAvatarActor() != Character || !Controller || Controller->IsPauseMenuOpen()
-		|| !IsValid(Target) || Target->GetWorld() != Character->GetWorld() || !IsValid(Action) || !Action->CanExecute(Character, Target)) return false;
-	if (Mode == ETerRestStartMode::Interaction && !Character->GetCharacterMovement()->IsMovingOnGround()) return false;
+		|| !IsValid(Target) || Target->GetWorld() != Character->GetWorld() || !IsValid(Action) || !Action->CanExecute(Character, Target))
+	{
+		return false;
+	}
+	if (Mode == ETerRestStartMode::Interaction && !Character->GetCharacterMovement()->IsMovingOnGround())
+	{
+		return false;
+	}
 
 	FGameplayEventData Request;
 	Request.Instigator = Character;
@@ -70,13 +76,19 @@ bool UTerGameplayAbility_Rest::Start(ATerCharacter* Character, AActor* Target, U
 UTerGameplayAbility_Rest* UTerGameplayAbility_Rest::FindActive(ATerCharacter* Character)
 {
 	UTerPlayerAbilitySystemComponent* ASC = IsValid(Character) ? Character->GetTerAbilitySystemComponent() : nullptr;
-	if (!ASC || !ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)) return nullptr;
+	if (!ASC || !ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest))
+	{
+		return nullptr;
+	}
 	for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
 	{
 		if (Spec.IsActive())
 		{
 			UTerGameplayAbility_Rest* Rest = Cast<UTerGameplayAbility_Rest>(Spec.GetPrimaryInstance());
-			if (Rest && !Rest->bEnding && Rest->RestCharacter.Get() == Character) return Rest;
+			if (Rest && !Rest->bEnding && Rest->RestCharacter.Get() == Character)
+			{
+				return Rest;
+			}
 		}
 	}
 	return nullptr;
@@ -86,7 +98,10 @@ bool UTerGameplayAbility_Rest::ConsumeExitInput(ATerCharacter* Character)
 {
 	if (UTerGameplayAbility_Rest* Rest = FindActive(Character))
 	{
-		if (Rest->Phase == EPhase::Waiting) Rest->BeginRise();
+		if (Rest->Phase == EPhase::Waiting)
+		{
+			Rest->BeginRise();
+		}
 		return true;
 	}
 	return false;
@@ -94,7 +109,10 @@ bool UTerGameplayAbility_Rest::ConsumeExitInput(ATerCharacter* Character)
 
 void UTerGameplayAbility_Rest::AbortForCharacter(ATerCharacter* Character)
 {
-	if (UTerGameplayAbility_Rest* Rest = FindActive(Character)) Rest->Abort();
+	if (UTerGameplayAbility_Rest* Rest = FindActive(Character))
+	{
+		Rest->Abort();
+	}
 }
 
 bool UTerGameplayAbility_Rest::IsSessionCurrent() const
@@ -127,7 +145,11 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 		Abort();
 		return;
 	}
-	if (!IsSessionCurrent()) { Abort(); return; }
+	if (!IsSessionCurrent())
+	{
+		Abort();
+		return;
+	}
 
 	Character->OnEndPlay.AddUniqueDynamic(this, &ThisClass::HandleActorEndPlay);
 	RestPoint->OnEndPlay.AddUniqueDynamic(this, &ThisClass::HandleActorEndPlay);
@@ -156,7 +178,11 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 	Character->bUseControllerRotationYaw = false;
 	Movement->StopMovementImmediately();
 	Movement->DisableMovement();
-	if (!IsSessionCurrent()) { Abort(); return; }
+	if (!IsSessionCurrent())
+	{
+		Abort();
+		return;
+	}
 	bRestStartedSent = true;
 	// A listener may cancel synchronously. Deliver Started to all listeners before its matching Ended.
 	IncrementListLock();
@@ -169,7 +195,11 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 	}
 	const FTransform Seat = RestAction->GetSeatTransform(Character, RestPoint.Get());
 	Character->SetActorLocationAndRotation(Seat.GetLocation(), Seat.Rotator(), false, nullptr, ETeleportType::TeleportPhysics);
-	if (!IsSessionCurrent()) { Abort(); return; }
+	if (!IsSessionCurrent())
+	{
+		Abort();
+		return;
+	}
 	if (bAutoRise)
 	{
 		Phase = EPhase::Covering;
@@ -187,7 +217,11 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 void UTerGameplayAbility_Rest::PlayMontage(UAnimMontage* Montage)
 {
 	StopRestMontage();
-	if (!IsSessionCurrent()) { Abort(); return; }
+	if (!IsSessionCurrent())
+	{
+		Abort();
+		return;
+	}
 	if (!Montage)
 	{
 		HandleMontageCompleted();
@@ -208,7 +242,10 @@ void UTerGameplayAbility_Rest::PlayMontage(UAnimMontage* Montage)
 
 void UTerGameplayAbility_Rest::StopRestMontage()
 {
-	if (UWorld* World = RestWorld.Get()) World->GetTimerManager().ClearTimer(MontageTimer);
+	if (UWorld* World = RestWorld.Get())
+	{
+		World->GetTimerManager().ClearTimer(MontageTimer);
+	}
 	if (MontageTask)
 	{
 		MontageTask->OnCompleted.RemoveAll(this);
@@ -226,7 +263,10 @@ void UTerGameplayAbility_Rest::StopRestMontage()
 		}
 		else if (ATerCharacter* Character = RestCharacter.Get())
 		{
-			if (UAnimInstance* Anim = Character->GetMesh()->GetAnimInstance()) Anim->Montage_Stop(0.1f, PlayingMontage);
+			if (UAnimInstance* Anim = Character->GetMesh()->GetAnimInstance())
+			{
+				Anim->Montage_Stop(0.1f, PlayingMontage);
+			}
 		}
 		PlayingMontage = nullptr;
 	}
@@ -234,7 +274,11 @@ void UTerGameplayAbility_Rest::StopRestMontage()
 
 void UTerGameplayAbility_Rest::HandleMontageCompleted()
 {
-	if (!IsSessionCurrent()) { Abort(); return; }
+	if (!IsSessionCurrent())
+	{
+		Abort();
+		return;
+	}
 	if (Phase == EPhase::Sitting)
 	{
 		BeginCover();
@@ -250,7 +294,11 @@ void UTerGameplayAbility_Rest::BeginCover()
 {
 	Phase = EPhase::Covering;
 	PlayMontage(RestAction->GetSeatedLoopMontage());
-	if (!IsSessionCurrent()) { Abort(); return; }
+	if (!IsSessionCurrent())
+	{
+		Abort();
+		return;
+	}
 	bFogActive = true;
 	const float Timeout = FMath::Max(0.01f, RestAction->GetCoverTimeout());
 	GetWorld()->GetTimerManager().SetTimer(FogTimer, this, &ThisClass::HandleCoverTimeout, Timeout);
@@ -259,65 +307,132 @@ void UTerGameplayAbility_Rest::BeginCover()
 
 void UTerGameplayAbility_Rest::NotifyFogCovered()
 {
-	if (!IsActive() || bEnding || Phase != EPhase::Covering) return;
-	if (!IsSessionCurrent()) { Abort(); return; }
+	if (!IsActive() || bEnding || Phase != EPhase::Covering)
+	{
+		return;
+	}
+	if (!IsSessionCurrent())
+	{
+		Abort();
+		return;
+	}
 	GetWorld()->GetTimerManager().ClearTimer(FogTimer);
 	Phase = EPhase::Processing;
 	BroadcastPresentation(ETerRestPresentationEvent::Covered);
-	if (!IsSessionCurrent()) { Abort(); return; }
+	if (!IsSessionCurrent())
+	{
+		Abort();
+		return;
+	}
 	if (bProcessRest)
 	{
-		if (!ProcessRest()) { Abort(); return; }
+		if (!ProcessRest())
+		{
+			Abort();
+			return;
+		}
 		bEnteredEffects = true;
 		RestAction->ApplyAdditionalEffects(ETerRestEffectTiming::Enter, RestCharacter.Get(), RestPoint.Get());
 	}
-	if (!IsSessionCurrent()) { Abort(); return; }
+	if (!IsSessionCurrent())
+	{
+		Abort();
+		return;
+	}
 	Phase = EPhase::Waiting;
-	if (bAutoRise) AutoRiseTimer = GetWorld()->GetTimerManager().SetTimerForNextTick(this, &ThisClass::BeginRise);
+	if (bAutoRise)
+	{
+		AutoRiseTimer = GetWorld()->GetTimerManager().SetTimerForNextTick(this, &ThisClass::BeginRise);
+	}
 }
 
 bool UTerGameplayAbility_Rest::ProcessRest()
 {
-	if (bProcessedRest) return IsSessionCurrent();	
+	if (bProcessedRest)
+	{
+		return IsSessionCurrent();
+	}
 	bProcessedRest = true;
 	ATerPlayerState* Player = Cast<ATerPlayerState>(RestASC->GetOwnerActor());
 	if (!Player || !Player->RestoreForRestOrRespawn())
+	{
 		UE_LOG(LogTer, Warning, TEXT("Rest '%s': incomplete player recovery; continuing reset/record/save."), *GetNameSafe(RestPoint.Get()));
-	if (!IsSessionCurrent()) return false;
+	}
+	if (!IsSessionCurrent())
+	{
+		return false;
+	}
 	UTerWorldResetSubsystem* Reset = GetWorld()->GetSubsystem<UTerWorldResetSubsystem>();
 	if (!Reset || !Reset->RequestWorldReset(ETerWorldResetReason::Rest))
+	{
 		UE_LOG(LogTer, Warning, TEXT("Rest '%s': world reset request failed."), *GetNameSafe(RestPoint.Get()));
-	if (!IsSessionCurrent()) return false;
+	}
+	if (!IsSessionCurrent())
+	{
+		return false;
+	}
 	UTerWorldProgressComponent* Progress = RestPoint->FindComponentByClass<UTerWorldProgressComponent>();
 	if (!Progress || !Progress->RecordAsLastRest())
+	{
 		UE_LOG(LogTer, Warning, TEXT("Rest '%s': last-rest recording failed."), *GetNameSafe(RestPoint.Get()));
-	if (!IsSessionCurrent()) return false;
+	}
+	if (!IsSessionCurrent())
+	{
+		return false;
+	}
 	UGameInstance* GameInstance = GetWorld()->GetGameInstance();
 	UTerSaveGameSubsystem* Save = GameInstance ? GameInstance->GetSubsystem<UTerSaveGameSubsystem>() : nullptr;
 	if (!Save || !Save->RequestAutoSave())
+	{
 		UE_LOG(LogTer, Warning, TEXT("Rest '%s': AutoSave request failed."), *GetNameSafe(RestPoint.Get()));
+	}
 	return IsSessionCurrent();
 }
 
 void UTerGameplayAbility_Rest::BeginRise()
 {
-	if (!IsActive() || bEnding || Phase != EPhase::Waiting) return;
-	if (!IsSessionCurrent()) { Abort(); return; }
+	if (!IsActive() || bEnding || Phase != EPhase::Waiting)
+	{
+		return;
+	}
+	if (!IsSessionCurrent())
+	{
+		Abort();
+		return;
+	}
 	Phase = EPhase::Processing;
-	if (bEnteredEffects) RestAction->ApplyAdditionalEffects(ETerRestEffectTiming::Exit, RestCharacter.Get(), RestPoint.Get());
-	if (!IsSessionCurrent()) { Abort(); return; }
+	if (bEnteredEffects)
+	{
+		RestAction->ApplyAdditionalEffects(ETerRestEffectTiming::Exit, RestCharacter.Get(), RestPoint.Get());
+	}
+	if (!IsSessionCurrent())
+	{
+		Abort();
+		return;
+	}
 	Phase = EPhase::Rising;
 	const float Timeout = FMath::Max(0.01f, RestAction->GetRevealTimeout());
 	GetWorld()->GetTimerManager().SetTimer(FogTimer, this, &ThisClass::HandleRevealTimeout, Timeout);
 	BroadcastPresentation(ETerRestPresentationEvent::RevealStarted, Timeout);
-	if (!IsSessionCurrent()) { Abort(); return; }
+	if (!IsSessionCurrent())
+	{
+		Abort();
+		return;
+	}
 	PlayMontage(RestAction->GetStandMontage());
 }
 
 void UTerGameplayAbility_Rest::NotifyFogRevealed()
 {
-	if (!IsActive() || bEnding || Phase != EPhase::Rising || bFogRevealed) return;
-	if (!IsSessionCurrent()) { Abort(); return; }
+	if (!IsActive() || bEnding || Phase != EPhase::Rising || bFogRevealed)
+	{
+		return;
+	}
+	if (!IsSessionCurrent())
+	{
+		Abort();
+		return;
+	}
 	GetWorld()->GetTimerManager().ClearTimer(FogTimer);
 	bFogRevealed = true;
 	BroadcastPresentation(ETerRestPresentationEvent::Revealed);
@@ -327,14 +442,19 @@ void UTerGameplayAbility_Rest::NotifyFogRevealed()
 void UTerGameplayAbility_Rest::TryFinishRise()
 {
 	if (IsActive() && !bEnding && Phase == EPhase::Rising && bStandFinished && bFogRevealed)
+	{
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+	}
 }
 
 void UTerGameplayAbility_Rest::BroadcastPresentation(ETerRestPresentationEvent Event, float Duration)
 {
 	UGameInstance* GameInstance = RestWorld.IsValid() ? RestWorld->GetGameInstance() : nullptr;
 	UGameplayMessageSubsystem* Messages = GameInstance ? GameInstance->GetSubsystem<UGameplayMessageSubsystem>() : nullptr;
-	if (!Messages) return;
+	if (!Messages)
+	{
+		return;
+	}
 	FTerRestPresentationMessage Message;
 	Message.PlayerState = RestASC.IsValid() ? Cast<ATerPlayerState>(RestASC->GetOwnerActor()) : nullptr;
 	Message.Character = RestCharacter.Get();
@@ -357,20 +477,44 @@ void UTerGameplayAbility_Rest::HandleRevealTimeout()
 	NotifyFogRevealed();
 }
 
-void UTerGameplayAbility_Rest::HandleMontageInterrupted() { Abort(); }
-void UTerGameplayAbility_Rest::HandleDamaged(FGameplayEventData Payload) { Abort(); }
-void UTerGameplayAbility_Rest::HandleActorEndPlay(AActor* Actor, EEndPlayReason::Type Reason) { Abort(); }
-void UTerGameplayAbility_Rest::HandleInvalidState(FGameplayTag Tag, int32 Count) { if (Count > 0) Abort(); }
+void UTerGameplayAbility_Rest::HandleMontageInterrupted()
+{
+	Abort();
+}
+
+void UTerGameplayAbility_Rest::HandleDamaged(FGameplayEventData Payload)
+{
+	Abort();
+}
+
+void UTerGameplayAbility_Rest::HandleActorEndPlay(AActor* Actor, EEndPlayReason::Type Reason)
+{
+	Abort();
+}
+
+void UTerGameplayAbility_Rest::HandleInvalidState(FGameplayTag Tag, int32 Count)
+{
+	if (Count > 0)
+	{
+		Abort();
+	}
+}
 
 void UTerGameplayAbility_Rest::Abort()
 {
-	if (IsActive() && !bEnding) EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+	if (IsActive() && !bEnding)
+	{
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+	}
 }
 
 void UTerGameplayAbility_Rest::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
-	if (bEnding || !IsEndAbilityValid(Handle, ActorInfo)) return;
+	if (bEnding || !IsEndAbilityValid(Handle, ActorInfo))
+	{
+		return;
+	}
 	if (ScopeLockCount > 0)
 	{
 		WaitingToExecute.Add(FPostLockDelegate::CreateUObject(this, &ThisClass::EndAbility,
@@ -389,7 +533,10 @@ void UTerGameplayAbility_Rest::EndAbility(const FGameplayAbilitySpecHandle Handl
 		ASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Reacting).Remove(ReactingHandle);
 	}
 	StopRestMontage();
-	if (AActor* Target = RestPoint.Get()) Target->OnEndPlay.RemoveDynamic(this, &ThisClass::HandleActorEndPlay);
+	if (AActor* Target = RestPoint.Get())
+	{
+		Target->OnEndPlay.RemoveDynamic(this, &ThisClass::HandleActorEndPlay);
+	}
 	if (ATerCharacter* Character = RestCharacter.Get())
 	{
 		Character->OnEndPlay.RemoveDynamic(this, &ThisClass::HandleActorEndPlay);
@@ -399,10 +546,15 @@ void UTerGameplayAbility_Rest::EndAbility(const FGameplayAbilitySpecHandle Handl
 			UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
 			const UAbilitySystemComponent* ASC = RestASC.Get();
 			if (Movement->MovementMode == MOVE_None && ASC && !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead))
+			{
 				Movement->SetMovementMode(static_cast<EMovementMode>(PreviousMovementMode), PreviousCustomMode);
+			}
 		}
 	}
-	if (bFogActive && bWasCancelled) BroadcastPresentation(ETerRestPresentationEvent::Aborted);
+	if (bFogActive && bWasCancelled)
+	{
+		BroadcastPresentation(ETerRestPresentationEvent::Aborted);
+	}
 	bFogActive = false;
 	if (bRestStartedSent)
 	{
