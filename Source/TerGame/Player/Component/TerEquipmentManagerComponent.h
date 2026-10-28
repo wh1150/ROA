@@ -151,6 +151,10 @@ public:
 	/** Reapplies avatar-side equipment and activates existing passives without granting new specs. */
 	void InitializeEquipmentForAvatar(APawn* Avatar);
 
+	/** Removes owned item/set runtimes, invokes player-effect cleanup, then reapplies loaded equipment.
+	 * Does not change equipped items, slots, budget, or module ability grants. */
+	bool RestoreEquipmentForRecovery(TFunctionRef<void()> RemoveTemporaryPlayerEffects);
+
 	/** 장비가 요청하는 액터 태그(Ter.Item.Equipment.Actor.*)와 스폰할 액터 클래스입니다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Equipment")
 	TObjectPtr<UTerEquipmentActorRegistry> EquipmentActorRegistry;
@@ -209,6 +213,7 @@ private:
 	bool bSetsDirty = false;
 	bool bFlushingChanges = false;
 	bool bEndingEquipment = false;
+	bool bRestoringEquipment = false;
 	
 	friend class UTerEquipmentInstance;
 	virtual void BeginPlay() override;

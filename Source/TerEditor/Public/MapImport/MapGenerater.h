@@ -53,6 +53,12 @@ public:
 	UFUNCTION(CallInEditor, Category = "Map Generation|Placement")
 	void ClearSplinePlacement();
 
+	UFUNCTION(CallInEditor, Category = "Map Generation|Settlement PCG")
+	void GenerateSettlementPCG();
+
+	UFUNCTION(CallInEditor, Category = "Map Generation|Settlement PCG")
+	void ClearSettlementPCG();
+
 private:
 	friend struct FMapGeneratorTestAccess;
 
@@ -72,6 +78,37 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Map Generation|Placement")
 	TObjectPtr<UPCGComponent> PlacementComponent;
+
+	UPROPERTY(VisibleAnywhere, Category = "Map Generation|Settlement PCG")
+	TObjectPtr<UPCGComponent> SettlementComponent;
+
+	UPROPERTY(VisibleInstanceOnly, Instanced, Category = "Map Generation|Settlement PCG")
+	TObjectPtr<UPCGGraph> SettlementGraph;
+
+	// A runtime container keeps baked PCG instances visible when the editor-only generator is stripped.
+	UPROPERTY(VisibleInstanceOnly, Category = "Map Generation|Settlement PCG")
+	TObjectPtr<AActor> SettlementTarget;
+
+	UPROPERTY(EditAnywhere, Category = "Map Generation|Settlement PCG")
+	TArray<TSoftObjectPtr<UStaticMesh>> SlumMeshes;
+
+	UPROPERTY(EditAnywhere, Category = "Map Generation|Settlement PCG")
+	TArray<TSoftObjectPtr<UStaticMesh>> DetailMeshes;
+
+	UPROPERTY(EditAnywhere, Category = "Map Generation|Settlement PCG")
+	TArray<TSoftObjectPtr<UStaticMesh>> RoadMeshes;
+
+	UPROPERTY(EditAnywhere, Category = "Map Generation|Settlement PCG")
+	int32 SettlementSeed = 2710;
+
+	UPROPERTY(EditAnywhere, Category = "Map Generation|Settlement PCG", meta = (ClampMin = "0", ClampMax = "20"))
+	int32 DetailsPerBuilding = 2;
+
+	UPROPERTY(EditAnywhere, Category = "Map Generation|Settlement PCG", meta = (ClampMin = "0", Units = "m"))
+	double MinimumRoadLengthMeters = 3.0;
+
+	UPROPERTY(EditAnywhere, Category = "Map Generation|Settlement PCG", meta = (Units = "cm"))
+	double RoadSurfaceHeight = 10.0;
 
 	UPROPERTY(EditAnywhere, Category = "Map Generation|Input")
 	TObjectPtr<UTexture2D> MaskTexture;

@@ -183,7 +183,8 @@ bool UTerCombatComponent::PlayHarmlessStagger(const FVector& AttackDirection, fl
 	{
 		return false;
 	}
-	BeginReaction({ ETerCombatReaction::PoiseBroken, TerCombatGameplayTags::Reaction_Light }, AttackDirection);
+	// Companion의 강제 리액션 발생 일단 주석 처리 (신다인)
+	//BeginReaction({ ETerCombatReaction::PoiseBroken, TerCombatGameplayTags::Reaction_Light }, AttackDirection);
 	if (ActiveReactionResult.Reaction != ETerCombatReaction::PoiseBroken
 		|| ActiveReactionResult.ReactionStage != TerCombatGameplayTags::Reaction_Light) return false;
 	const uint64 AnimationSerial = ReactionAnimationSerial;

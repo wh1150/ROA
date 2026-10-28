@@ -5,6 +5,7 @@
 #include "Character/TerCharacter.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Interaction/TerInteractable.h"
+#include "Interaction/Action/TerInteractionAction_Rest.h"
 #include "Player/Component/TerInteractionComponent.h"
 #include "Player/TerPlayerTags.h"
 #include "TerLogChannels.h"
@@ -23,6 +24,7 @@ UTerGameplayAbility_Interact::UTerGameplayAbility_Interact()
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Dash);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Guard);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_UseItem);
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Rest);
 }
 
 void UTerGameplayAbility_Interact::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -39,6 +41,13 @@ void UTerGameplayAbility_Interact::ActivateAbility(const FGameplayAbilitySpecHan
 	}
 	ActiveOption = *SelectedOption;
 	bApplied = false;
+	if (ActiveOption.Action && ActiveOption.Action->IsA<UTerInteractionAction_Rest>())
+	{
+		// Rest owns alignment and its full montage/fog lifecycle, before the generic apply notify.
+		ExecuteSnapshot();
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, !bApplied);
+		return;
+	}
 	if (AActor* Target = ActiveOption.Target.Get())
 	{
 		FVector Direction = Target->GetActorLocation() - Character->GetActorLocation();

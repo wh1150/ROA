@@ -24,6 +24,8 @@ public:
 	void ResetActionInput();
 	/** Actual button press time; automatic held-guard restoration does not update it. */
 	double GetLastGuardInputTime() const { return LastGuardInputTime; }
+	void BeginGuardAttackBlock(float Duration);
+	bool IsGuardAttackBlocked() const;
 
 protected:
 	virtual void NotifyAbilityEnded(FGameplayAbilitySpecHandle Handle, UGameplayAbility* Ability, bool bWasCancelled) override;
@@ -38,4 +40,5 @@ private:
 	FTimerHandle ActionEvaluationTimer;
 	bool bGuardInputHeld = false;
 	double LastGuardInputTime = -1.0;
+	double GuardAttackBlockedUntil = 0.0;
 };

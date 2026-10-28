@@ -38,6 +38,11 @@ void UTerPlayerAbilitySystemComponent::HandlePlayerAbilityEnded(const FAbilityEn
 void UTerPlayerAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag& InputTag)
 {
 	ABILITYLIST_SCOPE_LOCK();
+	// Do not buffer attacks/held guard while a rest session consumes player actions.
+	if (HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest))
+	{
+		return;
+	}
 
 	if (InputTag == TerPlayerTags::Input_Guard)
 	{
@@ -231,11 +236,26 @@ void UTerPlayerAbilitySystemComponent::ResetActionInput()
 {
 	bGuardInputHeld = false;
 	LastGuardInputTime = -1.0;
+	GuardAttackBlockedUntil = 0.0;
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(ActionEvaluationTimer);
 	}
 	ActionEvaluationTimer.Invalidate();
+}
+
+void UTerPlayerAbilitySystemComponent::BeginGuardAttackBlock(float Duration)
+{
+	if (const UWorld* World = GetWorld())
+	{
+		GuardAttackBlockedUntil = World->GetTimeSeconds() + FMath::Max(0.0f, Duration);
+	}
+}
+
+bool UTerPlayerAbilitySystemComponent::IsGuardAttackBlocked() const
+{
+	const UWorld* World = GetWorld();
+	return World && World->GetTimeSeconds() < GuardAttackBlockedUntil;
 }
 
 FGameplayAbilitySpec* UTerPlayerAbilitySystemComponent::FindAbilitySpecForInputTag(const FGameplayTag& InputTag)

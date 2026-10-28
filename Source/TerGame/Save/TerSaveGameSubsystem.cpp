@@ -265,7 +265,8 @@ bool UTerSaveGameSubsystem::BeginRuntime(UObject* InRuntimeOwner)
 	PendingLoadSlotName.Reset();
 	LastPendingLoadFailure.Reset();
 	bCapturingPendingLoadFailure = true;
-	const bool bLoadSucceeded = LoadSaveInternal(SlotName, TerSaveTags::Reason_Load_UserSelection, false);
+	bRuntimeLoadFromQueue = true;
+	const bool bLoadSucceeded = RequestRuntimeLoad(SlotName, TerSaveTags::Reason_Load_UserSelection);
 	bCapturingPendingLoadFailure = false;
 	if (bLoadSucceeded)
 	{
@@ -284,6 +285,7 @@ bool UTerSaveGameSubsystem::BeginRuntime(UObject* InRuntimeOwner)
 	}
 
 	RuntimeOwner.Reset();
+	bRuntimeLoadFromQueue = false;
 	OnPendingLoadFailed.Broadcast(SlotName);
 	return false;
 }
@@ -298,7 +300,7 @@ void UTerSaveGameSubsystem::EndRuntime(UObject* InRuntimeOwner)
 		{
 			const FPendingSaveRequest RejectedRequest = PendingSaveRequest.GetValue();
 			PendingSaveRequest.Reset();
-			RejectRuntimeNotReady(ETerSaveOperation::Save, RejectedRequest.SlotName, RejectedRequest.RequestReason, RejectedRequest.SaveDataReason);
+			RejectRuntimeNotReady(ETerSaveOperation::Save, RejectedRequest.SlotName, RejectedRequest.RequestReason, RejectedRequest.SaveDataReason, RejectedRequest.RequestId);
 		}
 	}
 }
@@ -352,6 +354,12 @@ bool UTerSaveGameSubsystem::RequestAutoSave()
 	return RequestSave({ ETerSaveReason::Auto, TerSaveGame::AutoSaveSlotName, TerSaveTags::Reason_Save_Auto, TerSaveTags::Reason_Save_Auto });
 }
 
+bool UTerSaveGameSubsystem::RequestAutoSaveWithId(const FGuid RequestId)
+{
+	check(RequestId.IsValid());
+	return RequestSave({ ETerSaveReason::Auto, TerSaveGame::AutoSaveSlotName, TerSaveTags::Reason_Save_Auto, TerSaveTags::Reason_Save_Auto, RequestId });
+}
+
 bool UTerSaveGameSubsystem::LoadSave(const FString& SlotName)
 {
 	return RequestRuntimeLoad(SlotName, TerSaveTags::Reason_Load_UserSelection);
@@ -369,9 +377,10 @@ bool UTerSaveGameSubsystem::ShouldShowLoadingScreen(FString& OutReason) const
 	return true;
 }
 
-bool UTerSaveGameSubsystem::RejectLoadBusy(const ETerSaveOperation Operation, const FString& SlotName, const FGameplayTag RequestReason)
+bool UTerSaveGameSubsystem::RejectLoadBusy(const ETerSaveOperation Operation, const FString& SlotName, const FGameplayTag RequestReason, const FGuid RequestId)
 {
 	FTerSaveOperationCompletedMessage Message;
+	Message.RequestId = RequestId;
 	Message.Operation = Operation;
 	Message.Result = ETerSaveOperationResult::Rejected;
 	Message.SlotName = SlotName;
@@ -387,8 +396,12 @@ bool UTerSaveGameSubsystem::RequestRuntimeLoad(const FString& SlotName, const FG
 {
 	if (!IsRuntimeReady()) return RejectRuntimeNotReady(ETerSaveOperation::Load, SlotName, RequestReason, FGameplayTag());
 	if (IsRuntimeLoadPending()) return RejectLoadBusy(ETerSaveOperation::Load, SlotName, RequestReason);
+	if (CanStartRuntimeLoad.IsBound() && !CanStartRuntimeLoad.Execute())
+	{
+		return RejectLoadBusy(ETerSaveOperation::Load, SlotName, RequestReason);
+	}
 	// These paths only validate and reject; no file reads or participant work is performed.
-	if (bSaveInProgress || !IsValidSlotName(SlotName)) return LoadSaveInternal(SlotName, RequestReason);
+	if (!ValidateLoadRequest(SlotName, RequestReason)) return false;
 	RuntimeLoadPhase = ERuntimeLoadPhase::WaitingForScreen;
 	RuntimeLoadSlot = SlotName;
 	RuntimeLoadReason = RequestReason;
@@ -404,6 +417,7 @@ bool UTerSaveGameSubsystem::RequestRuntimeLoad(const FString& SlotName, const FG
 		Manager->RegisterLoadingProcessor(Processor);
 	}
 	RuntimeLoadTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::TickRuntimeLoad));
+	OnRuntimeLoadStarted.Broadcast();
 	return true;
 }
 
@@ -412,6 +426,13 @@ bool UTerSaveGameSubsystem::TickRuntimeLoad(float DeltaTime)
 	if (!RuntimeLoadOwner.IsValid() || RuntimeOwner != RuntimeLoadOwner || !RuntimeLoadWorld.IsValid() || GetWorld() != RuntimeLoadWorld.Get())
 	{
 		CancelRuntimeLoad();
+		return false;
+	}
+	if (bRuntimeLoadPresentationFailed)
+	{
+		RuntimeLoadCompletion = MakeLoadCompletion(RuntimeLoadSlot, RuntimeLoadReason, RuntimeLoadCandidate,
+			ETerSaveFailureReason::SectionValidationFailed, TEXT("Player placement failed. Applied save data, if any, was not rolled back."));
+		FinishRuntimeLoad();
 		return false;
 	}
 	if (RuntimeLoadPhase == ERuntimeLoadPhase::WaitingForScreen)
@@ -464,8 +485,39 @@ bool UTerSaveGameSubsystem::TickRuntimeLoad(float DeltaTime)
 			return FailRuntimeLoadCandidate(Error, ETerSaveFailureReason::SectionValidationFailed);
 		}
 	}
+	RuntimeLoadPhase = ERuntimeLoadPhase::WaitingForPresentation;
+	if (RuntimeLoadPresentationOwner.IsValid())
+	{
+		return true;
+	}
 	FinishRuntimeLoad();
 	return false;
+}
+
+bool UTerSaveGameSubsystem::HoldRuntimeLoadPresentation(UObject* Owner)
+{
+	if (!IsValid(Owner) || !IsRuntimeLoadPending() || RuntimeLoadPresentationOwner.IsValid())
+	{
+		return false;
+	}
+	RuntimeLoadPresentationOwner = Owner;
+	return true;
+}
+
+void UTerSaveGameSubsystem::CompleteRuntimeLoadPresentation(UObject* Owner, bool bSuccess)
+{
+	if (RuntimeLoadPresentationOwner != Owner)
+	{
+		return;
+	}
+	RuntimeLoadPresentationOwner.Reset();
+	bRuntimeLoadPresentationFailed |= !bSuccess;
+	if (!bSuccess && RuntimeLoadCompletion.IsSet())
+	{
+		RuntimeLoadCompletion->Result = ETerSaveOperationResult::Failed;
+		RuntimeLoadCompletion->FailureReason = ETerSaveFailureReason::SectionValidationFailed;
+		RuntimeLoadCompletion->DiagnosticMessage = TEXT("Save data applied, but player placement/presentation could not complete. No rollback was performed.");
+	}
 }
 
 bool UTerSaveGameSubsystem::FailRuntimeLoadCandidate(const FString& Error, const ETerSaveFailureReason FailureReason)
@@ -497,8 +549,19 @@ void UTerSaveGameSubsystem::FinishRuntimeLoad()
 		Completion.FailureReason = ETerSaveFailureReason::SectionValidationFailed;
 		Completion.DiagnosticMessage = TEXT("Accepted runtime load ended with only a rejection.");
 	}
+	const bool bFromQueue = bRuntimeLoadFromQueue;
+	const FString SlotName = RuntimeLoadSlot;
 	ClearRuntimeLoad();
+	if (bFromQueue && Completion.Result != ETerSaveOperationResult::Success)
+	{
+		LastPendingLoadFailure = Completion;
+		RuntimeOwner.Reset();
+	}
 	BroadcastSaveOperationCompleted(Completion);
+	if (bFromQueue && Completion.Result != ETerSaveOperationResult::Success)
+	{
+		OnPendingLoadFailed.Broadcast(SlotName);
+	}
 }
 
 void UTerSaveGameSubsystem::ClearRuntimeLoad()
@@ -521,6 +584,9 @@ void UTerSaveGameSubsystem::ClearRuntimeLoad()
 	RuntimeLoadWorld.Reset();
 	LoadingScreenObservedFrame.Reset();
 	RuntimeLoadCompletion.Reset();
+	RuntimeLoadPresentationOwner.Reset();
+	bRuntimeLoadFromQueue = false;
+	bRuntimeLoadPresentationFailed = false;
 }
 
 void UTerSaveGameSubsystem::CancelRuntimeLoad()
@@ -549,12 +615,8 @@ void UTerSaveGameSubsystem::HandleWorldCleanup(UWorld* World, bool bSessionEnded
 	}
 }
 
-bool UTerSaveGameSubsystem::LoadSaveInternal(const FString& SlotName, const FGameplayTag RequestReason, const bool bRequireRuntimeReady)
+bool UTerSaveGameSubsystem::ValidateLoadRequest(const FString& SlotName, const FGameplayTag RequestReason)
 {
-	if (bRequireRuntimeReady && !IsRuntimeReady())
-	{
-		return RejectRuntimeNotReady(ETerSaveOperation::Load, SlotName, RequestReason, FGameplayTag());
-	}
 	if (bSaveInProgress)
 	{
 		const FString Message = TEXT("Load rejected because an asynchronous save is in progress.");
@@ -586,41 +648,7 @@ bool UTerSaveGameSubsystem::LoadSaveInternal(const FString& SlotName, const FGam
 		return false;
 	}
 
-	FString PrimaryError;
-	for (int32 CandidateIndex = 0; CandidateIndex < 2; ++CandidateIndex)
-	{
-		FSaveLoadCandidate Candidate;
-		FString Error;
-		ETerSaveFailureReason FailureReason = ETerSaveFailureReason::ReadFailed;
-		bool bPrepared = StartSaveLoadCandidate(SlotName, CandidateIndex == 1, Candidate, Error, FailureReason);
-		if (bPrepared)
-		{
-			// BeginRuntime preserves its synchronous return, with one wait per candidate batch.
-			if (Candidate.Handle.IsValid()) Candidate.Handle->WaitUntilComplete();
-			bPrepared = PrepareSaveLoadCandidate(Candidate, Error);
-			if (!bPrepared) FailureReason = ETerSaveFailureReason::SectionValidationFailed;
-		}
-		if (bPrepared)
-		{
-			ApplyPreparedSaveSections(Candidate.Sections);
-			const FTerSaveOperationCompletedMessage Completion = MakeLoadCompletion(SlotName, RequestReason, Candidate, ETerSaveFailureReason::None, FString());
-			ClearSaveLoadCandidate(Candidate);
-			BroadcastSaveOperationCompleted(Completion);
-			return true;
-		}
-		ClearSaveLoadCandidate(Candidate);
-		if (CandidateIndex == 0)
-		{
-			UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame primary '%s' failed; trying backup. Primary error: %s"), *SlotName, *Error);
-			PrimaryError = Error;
-		}
-		else
-		{
-			Error = FString::Printf(TEXT("Primary save failed: %s Backup failed: %s"), *PrimaryError, *Error);
-			BroadcastSaveOperationCompleted(MakeLoadCompletion(SlotName, RequestReason, Candidate, FailureReason, Error));
-		}
-	}
-	return false;
+	return true;
 }
 
 bool UTerSaveGameSubsystem::StartSaveLoadCandidate(const FString& SlotName, const bool bFromBackup,
@@ -814,13 +842,20 @@ bool UTerSaveGameSubsystem::IsSaveInProgress() const
 	return bSaveInProgress;
 }
 
-bool UTerSaveGameSubsystem::RequestSave(const FPendingSaveRequest& Request)
+bool UTerSaveGameSubsystem::RequestSave(FPendingSaveRequest Request)
 {
-	if (IsRuntimeLoadPending()) return RejectLoadBusy(ETerSaveOperation::Save, Request.SlotName, Request.RequestReason);
+	if (!Request.RequestId.IsValid())
+	{
+		Request.RequestId = FGuid::NewGuid();
+	}
+	if (IsRuntimeLoadPending())
+	{
+		return RejectLoadBusy(ETerSaveOperation::Save, Request.SlotName, Request.RequestReason, Request.RequestId);
+	}
 #if UE_BUILD_SHIPPING
 	if (!IsRuntimeReady())
 	{
-		return RejectRuntimeNotReady(ETerSaveOperation::Save, Request.SlotName, Request.RequestReason, Request.SaveDataReason);
+		return RejectRuntimeNotReady(ETerSaveOperation::Save, Request.SlotName, Request.RequestReason, Request.SaveDataReason, Request.RequestId);
 	}
 #else
 	if (!IsRuntimeReady())
@@ -830,8 +865,22 @@ bool UTerSaveGameSubsystem::RequestSave(const FPendingSaveRequest& Request)
 #endif
 	if (bSaveInProgress)
 	{
+		const TOptional<FPendingSaveRequest> SupersededRequest = PendingSaveRequest;
 		PendingSaveRequest = Request;
 		UE_LOG(LogTer, Log, TEXT("Ter.SaveGame queued a %s save request."), Request.Reason == ETerSaveReason::Manual ? TEXT("manual") : TEXT("automatic"));
+		if (SupersededRequest.IsSet())
+		{
+			FTerSaveOperationCompletedMessage Completion;
+			Completion.RequestId = SupersededRequest->RequestId;
+			Completion.Result = ETerSaveOperationResult::Rejected;
+			Completion.SlotName = SupersededRequest->SlotName;
+			Completion.SlotIndex = GetManualSlotIndex(Completion.SlotName);
+			Completion.RequestReason = SupersededRequest->RequestReason;
+			Completion.SaveDataReason = SupersededRequest->SaveDataReason;
+			Completion.FailureReason = ETerSaveFailureReason::RequestSuperseded;
+			Completion.DiagnosticMessage = TEXT("Queued save was replaced by a newer request.");
+			BroadcastSaveOperationCompleted(Completion);
+		}
 		return true;
 	}
 
@@ -840,11 +889,14 @@ bool UTerSaveGameSubsystem::RequestSave(const FPendingSaveRequest& Request)
 
 bool UTerSaveGameSubsystem::StartSave(const FPendingSaveRequest& Request)
 {
-	if (IsRuntimeLoadPending()) return RejectLoadBusy(ETerSaveOperation::Save, Request.SlotName, Request.RequestReason);
+	if (IsRuntimeLoadPending())
+	{
+		return RejectLoadBusy(ETerSaveOperation::Save, Request.SlotName, Request.RequestReason, Request.RequestId);
+	}
 #if UE_BUILD_SHIPPING
 	if (!IsRuntimeReady())
 	{
-		return RejectRuntimeNotReady(ETerSaveOperation::Save, Request.SlotName, Request.RequestReason, Request.SaveDataReason);
+		return RejectRuntimeNotReady(ETerSaveOperation::Save, Request.SlotName, Request.RequestReason, Request.SaveDataReason, Request.RequestId);
 	}
 #else
 	if (!IsRuntimeReady())
@@ -863,6 +915,7 @@ bool UTerSaveGameSubsystem::StartSave(const FPendingSaveRequest& Request)
 		CompletionMessage.RequestReason = Request.RequestReason;
 		CompletionMessage.SaveDataReason = Request.SaveDataReason;
 		CompletionMessage.FailureReason = ETerSaveFailureReason::NoFreeManualSlot;
+		CompletionMessage.RequestId = Request.RequestId;
 		CompletionMessage.DiagnosticMessage = Message;
 		BroadcastSaveOperationCompleted(CompletionMessage);
 		return false;
@@ -887,6 +940,7 @@ bool UTerSaveGameSubsystem::StartSave(const FPendingSaveRequest& Request)
 		CompletionMessage.RequestReason = Request.RequestReason;
 		CompletionMessage.SaveDataReason = Request.SaveDataReason;
 		CompletionMessage.FailureReason = ETerSaveFailureReason::BuildFailed;
+		CompletionMessage.RequestId = Request.RequestId;
 		CompletionMessage.DiagnosticMessage = Message;
 		BroadcastSaveOperationCompleted(CompletionMessage);
 		return false;
@@ -908,6 +962,7 @@ bool UTerSaveGameSubsystem::StartSave(const FPendingSaveRequest& Request)
 		CompletionMessage.RequestReason = Request.RequestReason;
 		CompletionMessage.SaveDataReason = Request.SaveDataReason;
 		CompletionMessage.FailureReason = ETerSaveFailureReason::SaveDirectoryUnavailable;
+		CompletionMessage.RequestId = Request.RequestId;
 		CompletionMessage.DiagnosticMessage = Message;
 		BroadcastSaveOperationCompleted(CompletionMessage);
 		return false;
@@ -970,6 +1025,7 @@ void UTerSaveGameSubsystem::HandleSaveCompleted(const FPendingSaveRequest& Reque
 	FTerSaveOperationCompletedMessage CompletionMessage;
 	CompletionMessage.Operation = ETerSaveOperation::Save;
 	CompletionMessage.Result = bSuccess ? ETerSaveOperationResult::Success : ETerSaveOperationResult::Failed;
+	CompletionMessage.RequestId = Request.RequestId;
 	CompletionMessage.SlotName = SlotName;
 	CompletionMessage.SlotIndex = GetManualSlotIndex(SlotName);
 	CompletionMessage.RequestReason = Request.RequestReason;
@@ -1331,6 +1387,7 @@ void UTerSaveGameSubsystem::ApplyPreparedSaveSections(const TArray<FPreparedSave
 	}
 
 	DiscardPreparedSaveSections(PreparedSections);
+	OnSaveSectionsApplied.Broadcast();
 }
 
 void UTerSaveGameSubsystem::DiscardPreparedSaveSections(const TArray<FPreparedSaveSection>& PreparedSections) const
@@ -1489,9 +1546,10 @@ bool UTerSaveGameSubsystem::IsValidSlotName(const FString& SlotName) const
 	return true;
 }
 
-bool UTerSaveGameSubsystem::RejectRuntimeNotReady(const ETerSaveOperation Operation, const FString& SlotName, const FGameplayTag RequestReason, const FGameplayTag SaveDataReason)
+bool UTerSaveGameSubsystem::RejectRuntimeNotReady(const ETerSaveOperation Operation, const FString& SlotName, const FGameplayTag RequestReason, const FGameplayTag SaveDataReason, const FGuid RequestId)
 {
 	FTerSaveOperationCompletedMessage CompletionMessage;
+	CompletionMessage.RequestId = RequestId;
 	CompletionMessage.Operation = Operation;
 	CompletionMessage.Result = ETerSaveOperationResult::Rejected;
 	CompletionMessage.SlotName = SlotName;

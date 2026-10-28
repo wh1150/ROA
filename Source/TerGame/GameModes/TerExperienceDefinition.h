@@ -72,7 +72,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="Phase")
 	TSubclassOf<UTerGamePhaseAbility> InitialPhaseAbility;
 
-	/** Gameplay Experiences opt in to the player save-runtime readiness barrier. */
+	/** Gameplay Experiences that use saves opt in to the save-runtime readiness barrier. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Save")
 	bool bSupportsSaveRuntime = false;
 };

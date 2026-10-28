@@ -27,6 +27,7 @@
 
 UTerGameplayAbility_Guard::UTerGameplayAbility_Guard()
 {
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Rest);
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalOnly;
 	SetAssetTags(FGameplayTagContainer(TerPlayerTags::State_Action_Guard));
 	ActivationOwnedTags.AddTag(TerPlayerTags::State_Action_Guard);
@@ -310,6 +311,13 @@ void UTerGameplayAbility_Guard::SetGuarding(const bool bEnable)
 	bGuarding = bEnable;
 	if (UAbilitySystemComponent* AbilitySystem = GetAbilitySystemComponentFromActorInfo())
 	{
+		if (bEnable && ActiveGuardMotion)
+		{
+			if (UTerPlayerAbilitySystemComponent* PlayerAbilitySystem = Cast<UTerPlayerAbilitySystemComponent>(AbilitySystem))
+			{
+				PlayerAbilitySystem->BeginGuardAttackBlock(ActiveGuardMotion->AttackBlockDurationAfterGuard);
+			}
+		}
 		AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Guarding, bEnable ? 1 : 0);
 	}
 	if (const ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo()))

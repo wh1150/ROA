@@ -54,6 +54,7 @@
 #include "UserSettings/EnhancedInputUserSettings.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UI/TerUITagList.h"
+#include "World/Progress/TerGlobalWorldProgressSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerMainMenuWidget)
 
@@ -1634,8 +1635,17 @@ void UTerMainMenuWidget::NativeDestruct()
 }
 void UTerMainMenuWidget::StartGame()
 {
+	const auto TryStartNewGame = [this]()
+	{
+		UGameInstance* GameInstance = GetGameInstance();
+		UTerGlobalWorldProgressSubsystem* Progress = GameInstance ? GameInstance->GetSubsystem<UTerGlobalWorldProgressSubsystem>() : nullptr;
+		if (Progress && Progress->StartNewGame()) return true;
+		MenuStatus->SetText(LOCTEXT("NewGameBusy", "저장·불러오기 중에는 새 게임을 시작할 수 없습니다."));
+		return false;
+	};
 	if (bStartInCurrentLevel)
 	{
+		if (!TryStartNewGame()) return;
 		DeactivateWidget();
 		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerFrontEndTags::StartInCurrentLevel, FGameplayTagContainer());
 		return;
@@ -1647,6 +1657,7 @@ void UTerMainMenuWidget::StartGame()
 	FString Options = TEXT("Experience=") + StartExperience->ExperienceID.PrimaryAssetName.ToString();
 	for (const auto& Pair : StartExperience->ExtraArgs) { Options += TEXT("?") + Pair.Key + TEXT("=") + Pair.Value; }
 	StartButton->SetIsEnabled(false);
+	if (!TryStartNewGame()) { StartButton->SetIsEnabled(true); return; }
 	UGameplayStatics::OpenLevelBySoftObjectPtr(this, TSoftObjectPtr<UWorld>(Map), true, Options);
 }
 void UTerMainMenuWidget::ExitGame()

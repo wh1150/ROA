@@ -28,6 +28,21 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Items|Pickup")
 	int32 GetQuantity() const { return Quantity; }
 
+	UFUNCTION(BlueprintPure, Category="Ter|Items|Pickup")
+	bool IsPickupAvailable() const { return bPickupAvailable; }
+
+	/** Reversible placed-pickup state. Blueprint connects this to its progress-resolved event. */
+	UFUNCTION(BlueprintCallable, Category="Ter|Items|Pickup")
+	void SetPickupAvailable(bool bAvailable);
+
+	/** Inventory action calls this only after a successful grant; prevents a second collection. */
+	void NotifyCollected(ATerCharacter* Interactor);
+
+	/** Default destroys a runtime drop. A placed-pickup BP overrides this to record progress and retain the actor. */
+	UFUNCTION(BlueprintNativeEvent, Category="Ter|Items|Pickup")
+	void OnCollected(ATerCharacter* Interactor);
+	virtual void OnCollected_Implementation(ATerCharacter* Interactor);
+
 	/** Spawns at the supplied transform with no lifespan and no save registration. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Items|Pickup", meta=(WorldContext="WorldContextObject", DeterminesOutputType="PickupActorClass", UnsafeDuringActorConstruction="true"))
 	static ATerItemPickupActor* SpawnPickup(
@@ -57,4 +72,7 @@ private:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Items|Pickup", meta=(ClampMin="1", ExposeOnSpawn="true", AllowPrivateAccess="true"))
 	int32 Quantity = 1;
+
+	UPROPERTY(Transient)
+	bool bPickupAvailable = true;
 };

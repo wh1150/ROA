@@ -1,0 +1,78 @@
+#include "World/Progress/TerWorldProgressComponent.h"
+
+#if WITH_EDITOR
+#include "Engine/Level.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "Misc/DataValidation.h"
+#include "UObject/ObjectSaveContext.h"
+
+void UTerWorldProgressComponent::SyncEditorIdentity()
+{
+	AActor* Owner = GetOwner();
+	if (IsTemplate() || !Owner || Owner->IsTemplate())
+	{
+		PersistentId = FGuid();
+		return;
+	}
+	const UWorld* World = GetWorld();
+	// Inactive worlds are also saved by cook. Game/PIE worlds must retain their serialized copy.
+	if (!World || (World->WorldType != EWorldType::Editor && World->WorldType != EWorldType::Inactive)
+		|| Owner->HasAnyFlags(RF_Transient) || !Owner->GetLevel()) return;
+	const FGuid& ActorGuid = Owner->GetActorGuid();
+	if (PersistentId != ActorGuid) PersistentId = ActorGuid;
+	// Saving the level persists this value. Reconstruction/map load must not dirty the package.
+}
+
+void UTerWorldProgressComponent::PreSave(FObjectPreSaveContext SaveContext)
+{
+	SyncEditorIdentity();
+	Super::PreSave(SaveContext);
+}
+
+void UTerWorldProgressComponent::PostEditImport()
+{
+	Super::PostEditImport();
+	SyncEditorIdentity();
+}
+
+EDataValidationResult UTerWorldProgressComponent::IsDataValid(FDataValidationContext& Context) const
+{
+	EDataValidationResult Result = CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
+	if (!CompletionKind.IsValid())
+	{
+		Context.AddError(FText::FromString(FString::Printf(TEXT("%s: CompletionKind가 비어 있습니다."), *GetPathName())));
+		Result = EDataValidationResult::Invalid;
+	}
+	const AActor* Owner = GetOwner();
+	if (IsTemplate() || !Owner || Owner->IsTemplate() || !Owner->GetLevel()) return Result;
+	if (!PersistentId.IsValid())
+	{
+		Context.AddError(FText::FromString(FString::Printf(TEXT("%s: 영구 GUID가 없습니다. 레벨을 다시 저장하세요."), *Owner->GetPathName())));
+		return EDataValidationResult::Invalid;
+	}
+	for (const AActor* Actor : Owner->GetLevel()->Actors)
+	{
+		if (!IsValid(Actor)) continue;
+		TInlineComponentArray<UTerWorldProgressComponent*> Components;
+		Actor->GetComponents(Components);
+		for (const UTerWorldProgressComponent* Other : Components)
+		{
+			if (Other == this) continue;
+			if (Actor == Owner && Other->CompletionKind == CompletionKind)
+			{
+				Context.AddError(FText::FromString(FString::Printf(TEXT("%s: CompletionKind '%s'인 진행도 컴포넌트가 중복됩니다."),
+					*Owner->GetPathName(), *CompletionKind.ToString())));
+				return EDataValidationResult::Invalid;
+			}
+			if (Actor != Owner && Other->PersistentId == PersistentId)
+			{
+				Context.AddError(FText::FromString(FString::Printf(TEXT("%s: 영구 GUID %s가 %s와 중복됩니다."),
+					*Owner->GetPathName(), *PersistentId.ToString(), *Actor->GetPathName())));
+				return EDataValidationResult::Invalid;
+			}
+		}
+	}
+	return Result;
+}
+#endif

@@ -3,7 +3,8 @@
 #include "Misc/AutomationTest.h"
 #include "Boss/Projectile/TerBossMissileActor.h"
 #include "Components/BoxComponent.h"
-#include "Components/DecalComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
 #include "Curves/CurveVector.h"
 #include "Engine/Engine.h"
@@ -32,22 +33,38 @@ bool FBossMissileActorTest::RunTest(const FString& Parameters)
 		return Actor;
 	};
 	SpawnBox(FVector(0, 0, -10), FVector(2000, 2000, 10));
+	// 실제 구성은 BP 소유다. 순수 C++ 비행 테스트에서는 같은 태그 메시를 구성한다.
+	const auto AddIndicator = [](ABossMissileActor* Actor)
+	{
+		UStaticMeshComponent* Mesh = NewObject<UStaticMeshComponent>(Actor);
+		Mesh->SetupAttachment(Actor->GetRootComponent());
+		Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")));
+		Mesh->ComponentTags.Add(TEXT("Missile.ImpactIndicator"));
+		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Mesh->RegisterComponent();
+	};
 	ABossMissileActor* Missile = World->SpawnActor<ABossMissileActor>(FVector(-500, 0, 100), FRotator::ZeroRotator);
+	AddIndicator(Missile);
 	Missile->ImpactIndicatorMaterial = LoadObject<UMaterialInterface>(nullptr,
-		TEXT("/Game/Ter/Boss/Crunch/Projectile/M_Crunch_MissileImpact.M_Crunch_MissileImpact"));
-	TestNotNull(TEXT("The decal material exists"), Missile->ImpactIndicatorMaterial.Get());
+		TEXT("/Game/Ter/Boss/Crunch/Projectile/"
+			"MI_Crunch_MissileImpact_Surface.MI_Crunch_MissileImpact_Surface"));
+	TestNotNull(TEXT("The surface material exists"), Missile->ImpactIndicatorMaterial.Get());
 	Missile->ExplosionRadius = 350.0f;
 	TestTrue(TEXT("A missile accepts its fixed target"), Missile->Launch(FVector(500, 0, 0)));
-	UDecalComponent* Indicator = Missile->ImpactIndicator;
+	UStaticMeshComponent* Indicator = Missile->ImpactIndicator;
 	if (!TestNotNull(TEXT("Launch creates the landing indicator"), Indicator)) { return false; }
-	TestTrue(TEXT("Indicator is centred on the target"), Indicator->GetComponentLocation().Equals(FVector(500, 0, 0)));
-	TestTrue(TEXT("Indicator size uses the explosion radius"), Indicator->DecalSize.Equals(FVector(64, 350, 350)));
+	const FVector IndicatorTarget(500, 0, Missile->ImpactIndicatorHeight);
+	TestTrue(TEXT("Indicator is centred on the target"),
+		Indicator->GetComponentLocation().Equals(IndicatorTarget));
+	TestTrue(TEXT("Indicator size uses the explosion radius"),
+		FMath::IsNearlyEqual(Indicator->GetComponentScale().X, 7.0, 0.01));
 	TestFalse(TEXT("A flying missile cannot be retargeted"), Missile->Launch(FVector(1000, 0, 0)));
 	Missile->Tick(0.3f);
 	const float EarlyDistance = Missile->GetActorLocation().X + 500.0f;
 	TestTrue(TEXT("The cylinder rises into the arc"), Missile->GetActorLocation().Z > 200.0f);
 	TestTrue(TEXT("Early motion is slow"), EarlyDistance < 100.0f);
-	TestTrue(TEXT("Indicator stays at the target while the missile moves"), Indicator->GetComponentLocation().Equals(FVector(500, 0, 0)));
+	TestTrue(TEXT("Indicator stays at the target while the missile moves"),
+		Indicator->GetComponentLocation().Equals(IndicatorTarget));
 	Missile->Tick(0.3f);
 	TestTrue(TEXT("The middle of the trajectory stays above the ground"), Missile->GetActorLocation().Z > 400.0f);
 	Missile->Tick(0.3f);
@@ -73,9 +90,10 @@ bool FBossMissileActorTest::RunTest(const FString& Parameters)
 	for (int32 Index = 0; Index < 24 && !Owned->bHasImpacted; ++Index) { Owned->Tick(0.05f); }
 	TestTrue(TEXT("The source actor is ignored by the moving collision"), Owned->GetActorLocation().X > 400.0f);
 	ABossMissileActor* Removed = World->SpawnActor<ABossMissileActor>(FVector(-500, 0, 100), FRotator::ZeroRotator);
+	AddIndicator(Removed);
 	Removed->ImpactIndicatorMaterial = Missile->ImpactIndicatorMaterial;
 	Removed->Launch(FVector(500, 0, 0));
-	UDecalComponent* RemovedIndicator = Removed->ImpactIndicator;
+	UStaticMeshComponent* RemovedIndicator = Removed->ImpactIndicator;
 	Removed->Destroy();
 	TestTrue(TEXT("Removing a missile early leaves no indicator"), Removed->ImpactIndicator == nullptr
 		&& RemovedIndicator && !RemovedIndicator->IsRegistered());

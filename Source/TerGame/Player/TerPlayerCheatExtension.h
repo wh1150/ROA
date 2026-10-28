@@ -25,6 +25,15 @@ public:
 
 	UFUNCTION(Exec)
 	void TerPlayerHeal();
+	
+	UFUNCTION(Exec)
+	void TerPlayerDie();
+	
+	UFUNCTION(Exec)
+	void TerRespawn();
+	
+	UFUNCTION(Exec)
+	void TerRespawnStatus();
 
 	/** 1: refill and preserve shield while retaining hit reactions, 0: normal shield consumption. */
 	UFUNCTION(Exec)

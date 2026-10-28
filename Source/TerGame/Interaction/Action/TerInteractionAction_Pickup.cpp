@@ -19,13 +19,14 @@ UTerInteractionAction_Pickup::UTerInteractionAction_Pickup()
 bool UTerInteractionAction_Pickup::CanExecute_Implementation(const ATerCharacter* Interactor, const AActor* Target) const
 {
 	const ATerItemPickupActor* PickupActor = Cast<ATerItemPickupActor>(Target);
-	return IsValid(Interactor) && IsValid(PickupActor) && IsValid(PickupActor->GetItemDefinition()) && PickupActor->GetQuantity() > 0;
+	return IsValid(Interactor) && IsValid(PickupActor) && PickupActor->IsPickupAvailable()
+		&& IsValid(PickupActor->GetItemDefinition()) && PickupActor->GetQuantity() > 0;
 }
 
 void UTerInteractionAction_Pickup::Execute_Implementation(ATerCharacter* Interactor, AActor* Target)
 {
 	ATerItemPickupActor* PickupActor = Cast<ATerItemPickupActor>(Target);
-	if (!IsValid(Interactor) || !IsValid(PickupActor))
+	if (!CanExecute(Interactor, Target))
 	{
 		return;
 	}
@@ -53,7 +54,7 @@ void UTerInteractionAction_Pickup::Execute_Implementation(ATerCharacter* Interac
 		return;
 	}
 
-	PickupActor->Destroy();
+	PickupActor->NotifyCollected(Interactor);
 }
 
 #undef LOCTEXT_NAMESPACE

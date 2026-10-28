@@ -46,7 +46,7 @@ MarkerNameText_4는 Set Bonus Available / No Set Bonus다.
 상태 문구는 기존 스캔 인포 복호화/블링크를 재사용한다.
 
 소켓 목록의 가로 선택 인디케이터는 WBP_InventoryPlayerWidget_Refac에서 편집한다.
-Inventory > Socket Selection: SelectionAnchorAlignment=(0.5,1), SelectionIndicatorAlignment=(0.5,0),
-SelectionIndicatorOffset=(0,4)로 소켓 아래 중앙에 배치한다. 위쪽은 (0.5,0)/(0.5,1) 및 음수 Y 간격이다.
+Inventory > Socket Selection: SelectionAnchorAlignment=(0.5,0), SelectionIndicatorAlignment=(0.5,1),
+SelectionIndicatorOffset=(0,-4)로 소켓 상단 중앙에 배치한다. 선택 칸의 윗변과 인디케이터 아랫변을 맞춘다.
 선택 표시의 SizeBox/회전/브러시는 Designer의 SocketSelectionIndicator/SocketSelectionIndicatorImage에서 수정한다.
 기존 8x72 세로 브러시의 BP 회전 90도를 유지해 72x8의 가로 표시를 사용한다.

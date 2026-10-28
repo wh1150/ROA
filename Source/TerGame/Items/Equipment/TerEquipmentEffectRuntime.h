@@ -46,6 +46,11 @@ public:
 	}
 
 private:
+	friend class UTerEquipmentManagerComponent;
+	bool BuildRecoverySpecs(UAbilitySystemComponent& AbilitySystem,
+		TArray<FGameplayEffectSpecHandle>& OutSpecs, bool& bOutSkippedPassives, FString& OutError);
+	bool ReapplyRecoveryEffects(UAbilitySystemComponent* AbilitySystem,
+		const TArray<FGameplayEffectSpecHandle>& Specs);
 	void StopEventSubscriptions();
 	void HandleEquipmentEvent(FGameplayTag EventTag, const FGameplayEventData* Payload);
 	int32 CountOwnedEventStacks(UAbilitySystemComponent* Target, FActiveGameplayEffectHandle Handle) const;

@@ -1,0 +1,12 @@
+#pragma once
+
+#include "NativeGameplayTags.h"
+
+namespace TerWorldProgressTags
+{
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Kind_Completed);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Kind_Chest);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Kind_Pickup);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Kind_Defeated);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Message_Changed);
+}
