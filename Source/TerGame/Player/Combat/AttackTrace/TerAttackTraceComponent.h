@@ -14,6 +14,7 @@ class UTerAttackTraceData;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FTerAttackTraceHitDelegate, const FHitResult&, HitResult, FGameplayTag, ReactionStageOverride, ETerHitStopOverride, HitStopOverride);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FTerAttackTraceStartedDelegate, const FVector&, const FVector&);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FTerAttackTraceSampledDelegate, const FVector&, const FVector&);
 DECLARE_MULTICAST_DELEGATE(FTerAttackTraceEndedDelegate);
 
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
@@ -46,6 +47,8 @@ public:
 	FTerAttackTraceHitDelegate OnArmorTraceHit;
 
 	FTerAttackTraceStartedDelegate OnTraceStarted;
+	// Source-animation blade positions, including the interval's start and final sample.
+	FTerAttackTraceSampledDelegate OnBladeSampled;
 	FTerAttackTraceEndedDelegate OnTraceEnded;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Attack Trace")

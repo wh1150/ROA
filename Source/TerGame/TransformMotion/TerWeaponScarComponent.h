@@ -9,7 +9,6 @@ class UMaterialInstanceDynamic;
 class UNiagaraComponent;
 class UNiagaraSystem;
 class UPrimitiveComponent;
-class USceneComponent;
 class UTerAttackTraceComponent;
 struct FHitResult;
 struct FCollisionQueryParams;
@@ -117,8 +116,8 @@ protected:
 
 private:
 	void HandleAttackStarted(const FVector& Base, const FVector& Tip);
+	void HandleBladeSampled(const FVector& Base, const FVector& Tip);
 	void HandleAttackEnded();
-	void SampleBlade();
 	void ProcessBladeFrame(const FVector& RayStart, const FVector& Tip, double Time, bool bStarting = false);
 	bool FindMonsterContact(const FVector& Start, const FVector& End, const FCollisionQueryParams& Params,
 		FHitResult& OutHit) const;
@@ -139,19 +138,17 @@ private:
 	TObjectPtr<UNiagaraComponent> Sparks;
 
 	TWeakObjectPtr<UTerAttackTraceComponent> AttackTrace;
-	TWeakObjectPtr<USceneComponent> WeaponMesh;
 	TWeakObjectPtr<UPrimitiveComponent> CurrentSurface;
 	FName CurrentBoneName = NAME_None;
 	FTerWeaponScarPoint LastContact;
 	TArray<FTerWeaponScarPoint> PendingPoints;
 	double PendingLength = 0.0;
 	FVector LastDirection = FVector::ZeroVector;
-	FVector LocalTip = FVector::ZeroVector;
 	FVector PreviousRayStart = FVector::ZeroVector;
 	FVector PreviousTip = FVector::ZeroVector;
 	double PreviousSampleTime = 0.0;
 	bool bAttackActive = false;
-	bool bPendingAttackEnd = false;
+	bool bHasBladeSample = false;
 	bool bHasContact = false;
 	int32 CurrentStrip = INDEX_NONE;
 };

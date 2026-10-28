@@ -64,74 +64,60 @@ void UTerWeaponScarComponent::SetAttackTrace(UTerAttackTraceComponent* InAttackT
 	if (UTerAttackTraceComponent* Previous = AttackTrace.Get())
 	{
 		Previous->OnTraceStarted.RemoveAll(this);
+		Previous->OnBladeSampled.RemoveAll(this);
 		Previous->OnTraceEnded.RemoveAll(this);
 	}
 	bAttackActive = false;
-	bPendingAttackEnd = false;
+	bHasBladeSample = false;
 	FinishContact();
 	AttackTrace = InAttackTrace;
-	WeaponMesh = InAttackTrace ? InAttackTrace->GetWeaponMesh() : nullptr;
 	if (InAttackTrace)
 	{
 		InAttackTrace->OnTraceStarted.AddUObject(this, &ThisClass::HandleAttackStarted);
+		InAttackTrace->OnBladeSampled.AddUObject(this, &ThisClass::HandleBladeSampled);
 		InAttackTrace->OnTraceEnded.AddUObject(this, &ThisClass::HandleAttackEnded);
 	}
 	SetComponentTickEnabled(GetNetMode() != NM_DedicatedServer);
 }
 
-void UTerWeaponScarComponent::HandleAttackStarted(const FVector&, const FVector& Tip)
+void UTerWeaponScarComponent::HandleAttackStarted(const FVector&, const FVector&)
 {
 	FinishContact();
-	bPendingAttackEnd = false;
-	USceneComponent* Mesh = WeaponMesh.Get();
-	UTerAttackTraceComponent* Trace = AttackTrace.Get();
-	AActor* TraceOwner = Trace ? Trace->GetOwner() : nullptr;
-	if (!Mesh || !TraceOwner || !bEnabled || Strips.IsEmpty())
-	{
-		return;
-	}
-	const FTransform Transform = Mesh->GetComponentTransform();
-	LocalTip = Transform.InverseTransformPosition(Tip);
-	const double Now = GetWorld()->GetTimeSeconds();
-	const FVector RayStart = TraceOwner->GetActorLocation() + FVector::UpVector * RayOriginHeightOffset;
-	bAttackActive = true;
-	ProcessBladeFrame(RayStart, Tip, Now, true);
-	SetComponentTickEnabled(true);
+	bHasBladeSample = false;
+	bAttackActive = bEnabled && !Strips.IsEmpty() && GetNetMode() != NM_DedicatedServer;
 }
 
 void UTerWeaponScarComponent::HandleAttackEnded()
 {
-	if (bAttackActive && bEnabled)
-	{
-		bPendingAttackEnd = true;
-		SetComponentTickEnabled(true);
-		return;
-	}
 	bAttackActive = false;
+	bHasBladeSample = false;
 	FinishContact();
 }
 
-void UTerWeaponScarComponent::SampleBlade()
+void UTerWeaponScarComponent::HandleBladeSampled(const FVector&, const FVector& Tip)
 {
-	USceneComponent* Mesh = WeaponMesh.Get();
+	if (!bAttackActive || !bEnabled)
+	{
+		return;
+	}
 	UTerAttackTraceComponent* Trace = AttackTrace.Get();
 	AActor* TraceOwner = Trace ? Trace->GetOwner() : nullptr;
 	const double Now = GetWorld()->GetTimeSeconds();
-	if (!Mesh || !TraceOwner)
+	if (!TraceOwner)
 	{
 		bAttackActive = false;
 		FinishContact();
 		return;
 	}
-	Mesh->UpdateComponentToWorld();
-	const FTransform Transform = Mesh->GetComponentTransform();
 	const FVector RayStart = TraceOwner->GetActorLocation() + FVector::UpVector * RayOriginHeightOffset;
-	const FVector Tip = Transform.TransformPosition(LocalTip);
-	if (Now <= PreviousSampleTime && RayStart.Equals(PreviousRayStart) && Tip.Equals(PreviousTip))
+	if (bHasBladeSample && Now <= PreviousSampleTime && RayStart.Equals(PreviousRayStart) && Tip.Equals(PreviousTip))
 	{
 		return;
 	}
-	ProcessBladeFrame(RayStart, Tip, Now);
+	// Reuse every evaluated animation pose, even when several arrive in one rendered frame.
+	ProcessBladeFrame(RayStart, Tip, Now, !bHasBladeSample);
+	bHasBladeSample = true;
+	SetComponentTickEnabled(true);
 }
 
 void UTerWeaponScarComponent::ProcessBladeFrame(const FVector& RayStart, const FVector& Tip,
@@ -458,17 +444,7 @@ void UTerWeaponScarComponent::TickComponent(float DeltaTime, ELevelTick TickType
 	if (!bEnabled)
 	{
 		bAttackActive = false;
-		bPendingAttackEnd = false;
-		FinishContact();
-	}
-	if (bAttackActive)
-	{
-		SampleBlade();
-	}
-	if (bPendingAttackEnd)
-	{
-		bAttackActive = false;
-		bPendingAttackEnd = false;
+		bHasBladeSample = false;
 		FinishContact();
 	}
 	const double Now = GetWorld()->GetTimeSeconds();
@@ -508,7 +484,7 @@ void UTerWeaponScarComponent::TickComponent(float DeltaTime, ELevelTick TickType
 			bAnyActive = true;
 		}
 	}
-	SetComponentTickEnabled(AttackTrace.IsValid() || bAnyActive);
+	SetComponentTickEnabled(bAttackActive || bAnyActive);
 }
 
 void UTerWeaponScarComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
