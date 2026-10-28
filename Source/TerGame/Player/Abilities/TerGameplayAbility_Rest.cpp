@@ -280,7 +280,8 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 	else
 	{
 		Phase = EPhase::Sitting;
-		PlayMontage(RestAction->GetMontage());
+		BeginCover();
+		if (IsSessionCurrent()) PlayMontage(RestAction->GetMontage());
 	}
 }
 
@@ -358,7 +359,9 @@ void UTerGameplayAbility_Rest::HandleMontageCompleted()
 	}
 	if (Phase == EPhase::Sitting)
 	{
-		BeginCover();
+		Phase = EPhase::Covering;
+		PlayMontage(RestAction->GetSeatedLoopMontage());
+		TryProcessCoveredRest();
 	}
 	else if (Phase == EPhase::Rising)
 	{
@@ -369,8 +372,6 @@ void UTerGameplayAbility_Rest::HandleMontageCompleted()
 
 void UTerGameplayAbility_Rest::BeginCover()
 {
-	Phase = EPhase::Covering;
-	PlayMontage(RestAction->GetSeatedLoopMontage());
 	if (!IsSessionCurrent())
 	{
 		Abort();
@@ -384,7 +385,7 @@ void UTerGameplayAbility_Rest::BeginCover()
 
 void UTerGameplayAbility_Rest::NotifyFogCovered()
 {
-	if (!IsActive() || bEnding || Phase != EPhase::Covering)
+	if (!IsActive() || bEnding || bFogCovered || (Phase != EPhase::Covering && Phase != EPhase::Sitting))
 	{
 		return;
 	}
@@ -394,13 +395,20 @@ void UTerGameplayAbility_Rest::NotifyFogCovered()
 		return;
 	}
 	GetWorld()->GetTimerManager().ClearTimer(FogTimer);
-	Phase = EPhase::Processing;
+	bFogCovered = true;
 	BroadcastPresentation(ETerRestPresentationEvent::Covered);
+	TryProcessCoveredRest();
+}
+
+void UTerGameplayAbility_Rest::TryProcessCoveredRest()
+{
+	if (!IsActive() || bEnding || Phase != EPhase::Covering || !bFogCovered) return;
 	if (!IsSessionCurrent())
 	{
 		Abort();
 		return;
 	}
+	Phase = EPhase::Processing;
 	if (bProcessRest)
 	{
 		if (!ProcessRest())
@@ -414,7 +422,23 @@ void UTerGameplayAbility_Rest::NotifyFogCovered()
 		Abort();
 		return;
 	}
-	Phase = EPhase::Waiting;
+	if (bSeatedStart && !bExitInputEnabled)
+	{
+		// GameMode owns the cover and releases exit input after its fade-in.
+		Phase = EPhase::Waiting;
+		bFogActive = false;
+		return;
+	}
+	Phase = EPhase::Holding;
+	const float Hold = RestAction->GetCoveredHoldDuration();
+	if (FMath::IsFinite(Hold) && Hold > 0.0f)
+	{
+		GetWorld()->GetTimerManager().SetTimer(FogTimer, this, &ThisClass::BeginReveal, Hold);
+	}
+	else
+	{
+		BeginReveal();
+	}
 }
 
 bool UTerGameplayAbility_Rest::ProcessRest()
@@ -467,32 +491,40 @@ bool UTerGameplayAbility_Rest::ProcessRest()
 	return IsSessionCurrent();
 }
 
-void UTerGameplayAbility_Rest::BeginRise()
+void UTerGameplayAbility_Rest::BeginReveal()
 {
-	if (!IsActive() || bEnding || Phase != EPhase::Waiting)
+	if (!IsActive() || bEnding || Phase != EPhase::Holding)
 	{
 		return;
 	}
+	if (!IsSessionCurrent())
+	{
+		Abort();
+		return;
+	}
+	Phase = EPhase::Revealing;
+	const float Timeout = FMath::Max(0.01f, RestAction->GetRevealTimeout());
+	GetWorld()->GetTimerManager().SetTimer(FogTimer, this, &ThisClass::HandleRevealTimeout, Timeout);
+	BroadcastPresentation(ETerRestPresentationEvent::RevealStarted, Timeout);
+}
+
+void UTerGameplayAbility_Rest::BeginRise()
+{
+	if (!IsActive() || bEnding || Phase != EPhase::Waiting) return;
 	if (!IsSessionCurrent())
 	{
 		Abort();
 		return;
 	}
 	Phase = EPhase::Rising;
-	const float Timeout = FMath::Max(0.01f, RestAction->GetRevealTimeout());
-	GetWorld()->GetTimerManager().SetTimer(FogTimer, this, &ThisClass::HandleRevealTimeout, Timeout);
-	BroadcastPresentation(ETerRestPresentationEvent::RevealStarted, Timeout);
-	if (!IsSessionCurrent())
-	{
-		Abort();
-		return;
-	}
+	BroadcastPresentation(ETerRestPresentationEvent::RiseStarted);
+	if (!IsSessionCurrent()) return;
 	PlayMontage(RestAction->GetStandMontage());
 }
 
 void UTerGameplayAbility_Rest::NotifyFogRevealed()
 {
-	if (!IsActive() || bEnding || Phase != EPhase::Rising || bFogRevealed)
+	if (!IsActive() || bEnding || Phase != EPhase::Revealing || bFogRevealed)
 	{
 		return;
 	}
@@ -503,13 +535,14 @@ void UTerGameplayAbility_Rest::NotifyFogRevealed()
 	}
 	GetWorld()->GetTimerManager().ClearTimer(FogTimer);
 	bFogRevealed = true;
+	bFogActive = false;
+	Phase = EPhase::Waiting;
 	BroadcastPresentation(ETerRestPresentationEvent::Revealed);
-	TryFinishRise();
 }
 
 void UTerGameplayAbility_Rest::TryFinishRise()
 {
-	if (IsActive() && !bEnding && Phase == EPhase::Rising && bStandFinished && bFogRevealed)
+	if (IsActive() && !bEnding && Phase == EPhase::Rising && bStandFinished)
 	{
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 	}
@@ -530,6 +563,7 @@ void UTerGameplayAbility_Rest::BroadcastPresentation(ETerRestPresentationEvent E
 	Message.Session = this;
 	Message.Event = Event;
 	Message.FallbackDuration = Duration;
+	Message.bExternalPresentation = bSeatedStart && !bExitInputEnabled;
 	Messages->BroadcastMessage(TerPlayerTags::Message_Rest_Presentation, Message);
 }
 

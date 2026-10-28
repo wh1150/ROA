@@ -17,7 +17,8 @@ enum class ETerRestPresentationEvent : uint8
 	Revealed,
 	Aborted,
 	RestStarted,
-	RestEnded
+	RestEnded,
+	RiseStarted
 };
 
 /** Transient, player-scoped presentation signal on Ter.Player.Message.Rest.Presentation. */
@@ -45,4 +46,8 @@ struct TERGAME_API FTerRestPresentationMessage
 	/** Presentation must finish within this duration; code uses it as a missing-signal fallback. */
 	UPROPERTY(BlueprintReadOnly, Category="Ter|Rest")
 	float FallbackDuration = 0.0f;
+
+	/** Respawn/load already owns the screen cover; do not add a second fog overlay. */
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Rest")
+	bool bExternalPresentation = false;
 };

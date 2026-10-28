@@ -36,6 +36,7 @@ public:
 	UAnimMontage* GetStandMontage() const { return StandMontage; }
 	float GetCoverTimeout() const { return CoverTimeout; }
 	float GetRevealTimeout() const { return RevealTimeout; }
+	float GetCoveredHoldDuration() const { return CoveredHoldDuration; }
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
@@ -68,4 +69,8 @@ protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="RestAction|Fog", meta=(ClampMin="0.01"))
 	float RevealTimeout = 1.0f;
+
+	/** Minimum covered hold after seating and rest processing, before revealing the seated player. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="RestAction|Fog", meta=(ClampMin="0.0", Units="s"))
+	float CoveredHoldDuration = 0.5f;
 };
