@@ -88,7 +88,6 @@ private:
 	bool bAutoRise = false;
 	bool bProcessRest = false;
 	bool bProcessedRest = false;
-	bool bEnteredEffects = false;
 	bool bFogActive = false;
 	bool bFogRevealed = false;
 	bool bStandFinished = false;

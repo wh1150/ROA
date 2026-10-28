@@ -4,13 +4,9 @@
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Components/CapsuleComponent.h"
-#include "Engine/GameInstance.h"
-#include "Engine/World.h"
 #include "Interaction/TerInteractable.h"
 #include "Player/Abilities/TerGameplayAbility_Rest.h"
-#include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
-#include "Save/TerSaveGameSubsystem.h"
 #include "TerLogChannels.h"
 #include "World/Progress/TerWorldProgressComponent.h"
 
@@ -21,46 +17,6 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerInteractionAction_Rest)
 
 #define LOCTEXT_NAMESPACE "TerInteractionAction_Rest"
-
-UWorld* UTerRestEffect::GetWorld() const
-{
-	return HasAnyFlags(RF_ClassDefaultObject) || !GetOuter() ? nullptr : GetOuter()->GetWorld();
-}
-
-void UTerRestEffect::Apply_Implementation(ATerCharacter* Interactor, AActor* Target)
-{
-}
-
-void UTerRestEffect_AutoSave::Apply_Implementation(ATerCharacter* Interactor, AActor* Target)
-{
-	UWorld* World = IsValid(Target) ? Target->GetWorld() : GetWorld();
-	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
-	UTerSaveGameSubsystem* SaveSubsystem = GameInstance ? GameInstance->GetSubsystem<UTerSaveGameSubsystem>() : nullptr;
-	if (!SaveSubsystem)
-	{
-		UE_LOG(LogTer, Warning, TEXT("Rest interaction '%s' failed: save subsystem is unavailable."), *GetNameSafe(Target));
-		return;
-	}
-
-	if (!SaveSubsystem->RequestAutoSave())
-	{
-		UE_LOG(LogTer, Warning, TEXT("Rest interaction '%s' AutoSave request was rejected; see the save failure message for details."),
-			*GetNameSafe(Target));
-	}
-}
-
-void UTerRestEffect_RestorePlayer::Apply_Implementation(ATerCharacter* Interactor, AActor* Target)
-{
-	ATerPlayerState* PlayerState = IsValid(Interactor) ? Interactor->GetPlayerState<ATerPlayerState>() : nullptr;
-	if (!PlayerState || !PlayerState->HasAuthority())
-	{
-		return;
-	}
-	if (!PlayerState->RestoreForRestOrRespawn())
-	{
-		UE_LOG(LogTer, Warning, TEXT("Rest interaction '%s' could not complete player recovery."), *GetNameSafe(Target));
-	}
-}
 
 UTerInteractionAction_Rest::UTerInteractionAction_Rest()
 {
@@ -135,26 +91,6 @@ FTransform UTerInteractionAction_Rest::GetSeatTransform(const ATerCharacter* Int
 	return FTransform((-Outward).Rotation(), Location);
 }
 
-void UTerInteractionAction_Rest::ApplyAdditionalEffects(const ETerRestEffectTiming Timing, ATerCharacter* Interactor, AActor* Target)
-{
-	const UTerPlayerAbilitySystemComponent* ASC = IsValid(Interactor) ? Interactor->GetTerAbilitySystemComponent() : nullptr;
-	for (UTerRestEffect* Effect : Effects)
-	{
-		if (!IsValid(Interactor) || !IsValid(Target) || !ASC || ASC->GetAvatarActor() != Interactor
-			|| !ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)
-			|| ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead))
-		{
-			return;
-		}
-		// Built-in recovery/save belong to the fixed core sequence, including BP subclasses of these effects.
-		if (IsValid(Effect) && !Effect->IsA<UTerRestEffect_AutoSave>() && !Effect->IsA<UTerRestEffect_RestorePlayer>()
-			&& Effect->GetTiming() == Timing)
-		{
-			Effect->Apply(Interactor, Target);
-		}
-	}
-}
-
 #if WITH_EDITOR
 EDataValidationResult UTerInteractionAction_Rest::IsDataValid(FDataValidationContext& Context) const
 {
@@ -169,13 +105,6 @@ EDataValidationResult UTerInteractionAction_Rest::IsDataValid(FDataValidationCon
 	if (!GetMontage() || !SeatedLoopMontage || !StandMontage)
 	{
 		Context.AddWarning(LOCTEXT("MissingRestMontages", "휴식의 앉기·앉은 루프·일어나기 몽타주를 모두 설정하세요. 미설정 단계는 생략합니다."));
-	}
-	for (const UTerRestEffect* Effect : Effects)
-	{
-		if (Effect && (Effect->IsA<UTerRestEffect_AutoSave>() || Effect->IsA<UTerRestEffect_RestorePlayer>()))
-		{
-			Context.AddWarning(LOCTEXT("LegacyCoreRestEffect", "AutoSave·RestorePlayer(하위 BP 포함)는 휴식 핵심 처리와 중복되어 실행하지 않습니다. Effects 배열에서 제거하세요."));
-		}
 	}
 	return Result;
 }

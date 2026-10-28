@@ -331,8 +331,6 @@ void UTerGameplayAbility_Rest::NotifyFogCovered()
 			Abort();
 			return;
 		}
-		bEnteredEffects = true;
-		RestAction->ApplyAdditionalEffects(ETerRestEffectTiming::Enter, RestCharacter.Get(), RestPoint.Get());
 	}
 	if (!IsSessionCurrent())
 	{
@@ -394,16 +392,6 @@ void UTerGameplayAbility_Rest::BeginRise()
 	if (!IsActive() || bEnding || Phase != EPhase::Waiting)
 	{
 		return;
-	}
-	if (!IsSessionCurrent())
-	{
-		Abort();
-		return;
-	}
-	Phase = EPhase::Processing;
-	if (bEnteredEffects)
-	{
-		RestAction->ApplyAdditionalEffects(ETerRestEffectTiming::Exit, RestCharacter.Get(), RestPoint.Get());
 	}
 	if (!IsSessionCurrent())
 	{

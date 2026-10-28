@@ -4,56 +4,10 @@
 #include "TerInteractionAction_Rest.generated.h"
 
 UENUM(BlueprintType)
-enum class ETerRestEffectTiming : uint8
-{
-	Enter,
-	Exit
-};
-
-UENUM(BlueprintType)
 enum class ETerRestSeatMode : uint8
 {
 	FaceCenter,
 	Chair
-};
-
-/** One immediately-requested effect in a rest interaction. */
-UCLASS(Abstract, Blueprintable, EditInlineNew, DefaultToInstanced)
-class TERGAME_API UTerRestEffect : public UObject
-{
-	GENERATED_BODY()
-
-public:
-	virtual UWorld* GetWorld() const override;
-
-	UFUNCTION(BlueprintNativeEvent, Category="Ter|Rest")
-	void Apply(ATerCharacter* Interactor, AActor* Target);
-
-	ETerRestEffectTiming GetTiming() const { return Timing; }
-
-protected:
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="RestEffect")
-	ETerRestEffectTiming Timing = ETerRestEffectTiming::Enter;
-};
-
-/** Requests the managed AutoSave slot. Save completion remains owned by the save subsystem. */
-UCLASS(Blueprintable, EditInlineNew)
-class TERGAME_API UTerRestEffect_AutoSave : public UTerRestEffect
-{
-	GENERATED_BODY()
-
-public:
-	virtual void Apply_Implementation(ATerCharacter* Interactor, AActor* Target) override;
-};
-
-/** Runs the PlayerState's shared rest/respawn recovery. */
-UCLASS(Blueprintable, EditInlineNew)
-class TERGAME_API UTerRestEffect_RestorePlayer : public UTerRestEffect
-{
-	GENERATED_BODY()
-
-public:
-	virtual void Apply_Implementation(ATerCharacter* Interactor, AActor* Target) override;
 };
 
 /** Rest-point configuration. The PlayerState ASC owns each runtime rest session. */
@@ -81,16 +35,12 @@ public:
 	UAnimMontage* GetStandMontage() const { return StandMontage; }
 	float GetCoverTimeout() const { return CoverTimeout; }
 	float GetRevealTimeout() const { return RevealTimeout; }
-	void ApplyAdditionalEffects(ETerRestEffectTiming Timing, ATerCharacter* Interactor, AActor* Target);
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
 
 protected:
-	UPROPERTY(EditAnywhere, Instanced, BlueprintReadOnly, Category="RestAction")
-	TArray<TObjectPtr<UTerRestEffect>> Effects;
-
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="RestAction|Seat")
 	ETerRestSeatMode SeatMode = ETerRestSeatMode::FaceCenter;
 
