@@ -286,7 +286,8 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 
 void UTerGameplayAbility_Rest::PlayMontage(UAnimMontage* Montage)
 {
-	StopRestMontage();
+	// Keep the outgoing pose until Montage_Play crossfades using the incoming montage's blend-in.
+	StopRestMontage(Montage == nullptr);
 	if (!IsSessionCurrent())
 	{
 		Abort();
@@ -315,7 +316,7 @@ void UTerGameplayAbility_Rest::PlayMontage(UAnimMontage* Montage)
 	MontageTask->ReadyForActivation();
 }
 
-void UTerGameplayAbility_Rest::StopRestMontage()
+void UTerGameplayAbility_Rest::StopRestMontage(bool bStopAnimation)
 {
 	if (UWorld* World = RestWorld.Get())
 	{
@@ -330,7 +331,7 @@ void UTerGameplayAbility_Rest::StopRestMontage()
 		MontageTask->EndTask();
 		MontageTask = nullptr;
 	}
-	if (PlayingMontage)
+	if (bStopAnimation && PlayingMontage)
 	{
 		UAbilitySystemComponent* ASC = RestASC.Get();
 		if (ASC && ASC->GetAvatarActor() == RestCharacter.Get() && ASC->GetAnimatingAbility() == this)

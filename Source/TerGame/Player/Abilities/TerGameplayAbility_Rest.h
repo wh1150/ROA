@@ -54,7 +54,7 @@ private:
 	void BeginRise();
 	bool ProcessRest();
 	void PlayMontage(UAnimMontage* Montage);
-	void StopRestMontage();
+	void StopRestMontage(bool bStopAnimation = true);
 	void BroadcastPresentation(ETerRestPresentationEvent Event, float Duration = 0.0f);
 	void HandleCoverTimeout();
 	void HandleRevealTimeout();

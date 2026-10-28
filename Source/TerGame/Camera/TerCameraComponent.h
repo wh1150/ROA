@@ -12,13 +12,11 @@ class UCanvas;
 class UCurveFloat;
 class UTerCameraMode;
 class UTerCameraModeStack;
-class UTerGameplayAbility_Rest;
 struct FTerCameraPushRequestMessage;
 struct FTerCameraRemoveRequestMessage;
 struct FTerCameraSetRequestProfileMessage;
 struct FTerCombatStateMessage;
 struct FTerPlayerActionStateMessage;
-struct FTerRestPresentationMessage;
 
 /** Handle returned by UTerCameraComponent::PushCameraRequest. */
 USTRUCT(BlueprintType)
@@ -186,7 +184,6 @@ private:
 
 	void OnCombatStateMessage(FGameplayTag Channel, const FTerCombatStateMessage& Message);
 	void OnActionStateMessage(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message);
-	void OnRestPresentationMessage(FGameplayTag Channel, const FTerRestPresentationMessage& Message);
 	void OnPushRequestMessage(FGameplayTag Channel, const FTerCameraPushRequestMessage& Message);
 	void OnRemoveRequestMessage(FGameplayTag Channel, const FTerCameraRemoveRequestMessage& Message);
 	void OnSetRequestProfileMessage(FGameplayTag Channel, const FTerCameraSetRequestProfileMessage& Message);
@@ -202,11 +199,8 @@ private:
 	FTerCameraRequestHandle CombatProfileRequest;
 	FTerCameraRequestHandle SprintProfileRequest;
 	FTerCameraRequestHandle ChargeProfileRequest;
-	FTerCameraRequestHandle RestProfileRequest;
-	TWeakObjectPtr<UTerGameplayAbility_Rest> RestCameraSession;
 	FGameplayMessageListenerHandle CombatStateListener;
 	FGameplayMessageListenerHandle ActionStateListener;
-	FGameplayMessageListenerHandle RestPresentationListener;
 	FGameplayMessageListenerHandle PushRequestListener;
 	FGameplayMessageListenerHandle RemoveRequestListener;
 	FGameplayMessageListenerHandle SetRequestProfileListener;

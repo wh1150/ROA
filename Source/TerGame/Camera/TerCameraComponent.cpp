@@ -13,8 +13,6 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
-#include "Interaction/TerRestTypes.h"
-#include "Player/Abilities/TerGameplayAbility_Rest.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Combat/TerCombatMessages.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
@@ -73,7 +71,6 @@ void UTerCameraComponent::BeginPlay()
 		UGameplayMessageSubsystem& MessageSubsystem = UGameplayMessageSubsystem::Get(this);
 		CombatStateListener = MessageSubsystem.RegisterListener(TerPlayerTags::Message_CombatState, this, &ThisClass::OnCombatStateMessage);
 		ActionStateListener = MessageSubsystem.RegisterListener(TerPlayerTags::Message_Player_ActionStateChanged, this, &ThisClass::OnActionStateMessage);
-		RestPresentationListener = MessageSubsystem.RegisterListener(TerPlayerTags::Message_Rest_Presentation, this, &ThisClass::OnRestPresentationMessage);
 
 		FGameplayMessageListenerParams<FTerCameraPushRequestMessage> PushParams;
 		PushParams.MatchType = EGameplayMessageMatch::ExactMatch;
@@ -109,9 +106,6 @@ void UTerCameraComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 	CombatStateListener.Unregister();
 	ActionStateListener.Unregister();
-	RestPresentationListener.Unregister();
-	RemoveCameraRequest(RestProfileRequest);
-	RestCameraSession.Reset();
 	PushRequestListener.Unregister();
 	RemoveRequestListener.Unregister();
 	SetRequestProfileListener.Unregister();
@@ -445,33 +439,6 @@ void UTerCameraComponent::OnActionStateMessage(FGameplayTag Channel, const FTerP
 	else
 	{
 		RemoveCameraRequest(ChargeProfileRequest);
-	}
-}
-
-void UTerCameraComponent::OnRestPresentationMessage(FGameplayTag Channel, const FTerRestPresentationMessage& Message)
-{
-	if (Message.Character != GetOwner())
-	{
-		return;
-	}
-
-	if (Message.Event == ETerRestPresentationEvent::RestStarted)
-	{
-		if (!IsValid(Message.Session.Get()) || (RestCameraSession.Get() == Message.Session.Get() && RestProfileRequest.IsValid()))
-		{
-			return;
-		}
-
-		RemoveCameraRequest(RestProfileRequest);
-		RestCameraSession = Message.Session.Get();
-		RestProfileRequest = AddCameraRequest(DefaultCameraModeClass,
-			TerCameraTags::Profile_NonCombat_Player_Rest, ETerCameraRequestPriority::Rest,
-			Message.Session.Get(), nullptr, nullptr);
-	}
-	else if (Message.Event == ETerRestPresentationEvent::RestEnded && RestCameraSession.Get() == Message.Session.Get())
-	{
-		RemoveCameraRequest(RestProfileRequest);
-		RestCameraSession.Reset();
 	}
 }
 
