@@ -64,7 +64,7 @@ private:
 	TObjectPtr<UTerWorldProgressComponent> ProgressComponent;
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TObjectPtr<UTerEnemySpawnPreviewComponent> SpawnPreview;
 #endif
 

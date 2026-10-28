@@ -304,8 +304,14 @@ void ATerEnemySpawner::PostRegisterAllComponents()
 void ATerEnemySpawner::UpdateEditorPreview()
 {
 #if WITH_EDITORONLY_DATA
-	if (SpawnPreview && GetWorld() && (GetWorld()->WorldType == EWorldType::Editor || GetWorld()->WorldType == EWorldType::EditorPreview))
+	if (GetWorld() && (GetWorld()->WorldType == EWorldType::Editor || GetWorld()->WorldType == EWorldType::EditorPreview))
 	{
+		if (!SpawnPreview)
+		{
+			SpawnPreview = FindComponentByClass<UTerEnemySpawnPreviewComponent>();
+		}
+		if (!SpawnPreview) return;
+
 		SpawnPreview->SetRelativeTransform(SpawnTransform);
 		// Authoring-only load. Gameplay uses only the Experience-resident class.
 		SpawnPreview->SetChildActorClass(EnemyClass.LoadSynchronous());
