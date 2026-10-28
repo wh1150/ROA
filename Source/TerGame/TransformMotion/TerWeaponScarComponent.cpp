@@ -1,5 +1,6 @@
 #include "TransformMotion/TerWeaponScarComponent.h"
 
+#include "AI/Combat/TerAIHurtboxComponent.h"
 #include "CollisionQueryParams.h"
 #include "Components/DecalComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -15,6 +16,90 @@
 #include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
 #include "Physics/TerPhysics.h"
 #include "UObject/ConstructorHelpers.h"
+#include "UObject/UObjectIterator.h"
+
+namespace TerWeaponScarPrivate
+{
+	struct FReceiverMask
+	{
+		int32 Stencil = 0;
+		int32 References = 0;
+		int32 PreviousStencil = 0;
+		ERendererStencilMask PreviousWriteMask = ERendererStencilMask::ERSM_Default;
+		bool bPreviousCustomDepth = false;
+	};
+
+	// Shared across weapons so one weapon cannot restore a receiver still used by another scar.
+	TMap<TWeakObjectPtr<UPrimitiveComponent>, FReceiverMask> ReceiverMasks;
+	const FName UseReceiverMask(TEXT("UseReceiverMask"));
+	const FName ReceiverStencil(TEXT("ReceiverStencil"));
+
+	int32 AcquireReceiverMask(UPrimitiveComponent* Surface)
+	{
+		if (FReceiverMask* Existing = ReceiverMasks.Find(Surface))
+		{
+			++Existing->References;
+			return Existing->Stencil;
+		}
+		for (auto It = ReceiverMasks.CreateIterator(); It; ++It)
+		{
+			if (!It.Key().IsValid()) It.RemoveCurrent();
+		}
+		// Only inspect occupied IDs when a new receiver is acquired, never per sample or frame.
+		bool Used[256] = {};
+		for (TObjectIterator<UPrimitiveComponent> It; It; ++It)
+		{
+			if (It->GetWorld() == Surface->GetWorld() && It->bRenderCustomDepth)
+			{
+				Used[FMath::Clamp(It->CustomDepthStencilValue, 0, 255)] = true;
+			}
+		}
+		for (const auto& Pair : ReceiverMasks)
+		{
+			if (Pair.Key.IsValid() && Pair.Key->GetWorld() == Surface->GetWorld())
+			{
+				Used[Pair.Value.Stencil] = true;
+			}
+		}
+		// 0 is unmarked; 255 is used by the scan effect. Inventory allocates from the low end.
+		for (int32 Stencil = 254; Stencil > 0; --Stencil)
+		{
+			if (Used[Stencil]) continue;
+			FReceiverMask& State = ReceiverMasks.Add(Surface);
+			State.Stencil = Stencil;
+			State.References = 1;
+			State.PreviousStencil = Surface->CustomDepthStencilValue;
+			State.PreviousWriteMask = Surface->CustomDepthStencilWriteMask;
+			State.bPreviousCustomDepth = Surface->bRenderCustomDepth;
+			Surface->SetCustomDepthStencilWriteMask(ERendererStencilMask::ERSM_Default);
+			Surface->SetCustomDepthStencilValue(Stencil);
+			Surface->SetRenderCustomDepth(true);
+			return Stencil;
+		}
+		return 0; // The material hides a masked scar if no receiver ID is available.
+	}
+
+	void ReleaseReceiverMask(FTerWeaponScarStrip& Strip)
+	{
+		if (!Strip.ReceiverStencil) return;
+		if (FReceiverMask* State = ReceiverMasks.Find(Strip.Surface))
+		{
+			if (--State->References == 0)
+			{
+				if (UPrimitiveComponent* Surface = Strip.Surface.Get(); Surface &&
+					Surface->CustomDepthStencilValue == State->Stencil &&
+					Surface->CustomDepthStencilWriteMask == ERendererStencilMask::ERSM_Default)
+				{
+					Surface->SetRenderCustomDepth(State->bPreviousCustomDepth);
+					Surface->SetCustomDepthStencilValue(State->PreviousStencil);
+					Surface->SetCustomDepthStencilWriteMask(State->PreviousWriteMask);
+				}
+				ReceiverMasks.Remove(Strip.Surface);
+			}
+		}
+		Strip.ReceiverStencil = 0;
+	}
+}
 
 UTerWeaponScarComponent::UTerWeaponScarComponent()
 {
@@ -110,12 +195,13 @@ void UTerWeaponScarComponent::HandleBladeSampled(const FVector&, const FVector& 
 		return;
 	}
 	const FVector RayStart = TraceOwner->GetActorLocation() + FVector::UpVector * RayOriginHeightOffset;
-	if (bHasBladeSample && Now <= PreviousSampleTime && RayStart.Equals(PreviousRayStart) && Tip.Equals(PreviousTip))
+	const FVector ExtendedTip = Tip + (Tip - RayStart).GetSafeNormal() * FMath::Max(TipExtension, 0.0f);
+	if (bHasBladeSample && Now <= PreviousSampleTime && RayStart.Equals(PreviousRayStart) && ExtendedTip.Equals(PreviousTip))
 	{
 		return;
 	}
 	// Reuse every evaluated animation pose, even when several arrive in one rendered frame.
-	ProcessBladeFrame(RayStart, Tip, Now, !bHasBladeSample);
+	ProcessBladeFrame(RayStart, ExtendedTip, Now, !bHasBladeSample);
 	bHasBladeSample = true;
 	SetComponentTickEnabled(true);
 }
@@ -182,7 +268,25 @@ bool UTerWeaponScarComponent::FindMonsterContact(const FVector& Start, const FVe
 		ACharacter* Character = Cast<ACharacter>(Actor);
 		USkeletalMeshComponent* Mesh = Character ? Character->GetMesh() :
 			Actor ? Actor->FindComponentByClass<USkeletalMeshComponent>() : nullptr;
-		if (!IsValid(Mesh) || CheckedMeshes.Contains(Mesh))
+		if (!IsValid(Mesh))
+		{
+			continue;
+		}
+		// Hurtboxes cover armor that the coarse PhysicsAsset can miss. Keep the decal on the mesh's bone.
+		const UAIHurtboxComponent* Hurtbox = Cast<UAIHurtboxComponent>(Candidate.GetComponent());
+		if (Hurtbox && Hurtbox->GetAttachParent() == Mesh && !Candidate.bStartPenetrating &&
+			!Candidate.ImpactNormal.IsNearlyZero())
+		{
+			const FName BoneName = Mesh->GetSocketBoneName(Hurtbox->GetAttachSocketName());
+			if (Mesh->GetBoneIndex(BoneName) != INDEX_NONE && (!bFound || Candidate.Time < OutHit.Time))
+			{
+				OutHit = Candidate;
+				OutHit.Component = Mesh;
+				OutHit.BoneName = BoneName;
+				bFound = true;
+			}
+		}
+		if (CheckedMeshes.Contains(Mesh))
 		{
 			continue;
 		}
@@ -227,6 +331,37 @@ void UTerWeaponScarComponent::AppendContact(const FHitResult& Hit, const double 
 		const FTransform Transform = GetSurfaceTransform(Hit.GetComponent(), BoneName);
 		Point.Position = Transform.InverseTransformPosition(Point.Position);
 		Point.Normal = Transform.InverseTransformVectorNoScale(Point.Normal).GetSafeNormal();
+	}
+	if (bHasContact && CurrentSurface.Get() == Hit.GetComponent() && CurrentBoneName != BoneName &&
+		!CurrentBoneName.IsNone() && !BoneName.IsNone())
+	{
+		const FTransform PreviousTransform = GetSurfaceTransform(Hit.GetComponent(), CurrentBoneName);
+		const FTransform NextTransform = GetSurfaceTransform(Hit.GetComponent(), BoneName);
+		auto RebasePoint = [&PreviousTransform, &NextTransform](FTerWeaponScarPoint& Contact)
+		{
+			Contact.Position = NextTransform.InverseTransformPosition(PreviousTransform.TransformPosition(Contact.Position));
+			Contact.Normal = NextTransform.InverseTransformVectorNoScale(
+				PreviousTransform.TransformVectorNoScale(Contact.Normal)).GetSafeNormal();
+		};
+		RebasePoint(LastContact);
+		LastDirection = NextTransform.InverseTransformVectorNoScale(
+			PreviousTransform.TransformVectorNoScale(LastDirection)).GetSafeNormal();
+		if (CurrentStrip != INDEX_NONE)
+		{
+			// Keep the completed decal on its bone; share its endpoint with the next bone's strip.
+			CurrentStrip = INDEX_NONE;
+			PendingPoints.Reset();
+			PendingPoints.Add(LastContact);
+			PendingLength = 0.0;
+		}
+		else
+		{
+			for (FTerWeaponScarPoint& Pending : PendingPoints)
+			{
+				RebasePoint(Pending);
+			}
+		}
+		CurrentBoneName = BoneName;
 	}
 	const FVector Delta = Point.Position - LastContact.Position;
 	const double Distance = Delta.Size();
@@ -325,11 +460,16 @@ int32 UTerWeaponScarComponent::AcquireStrip(const FVector& Position, const doubl
 		}
 	}
 	FTerWeaponScarStrip& Strip = Strips[Index];
+	TerWeaponScarPrivate::ReleaseReceiverMask(Strip);
 	Strip.bActive = true;
 	Strip.bDirty = true;
 	Strip.Points.Reset();
 	Strip.Surface = CurrentSurface;
 	Strip.BoneName = CurrentBoneName;
+	const bool bMaskReceiver = !Strip.BoneName.IsNone();
+	Strip.ReceiverStencil = bMaskReceiver ? TerWeaponScarPrivate::AcquireReceiverMask(Strip.Surface.Get()) : 0;
+	Strip.Material->SetScalarParameterValue(TerWeaponScarPrivate::UseReceiverMask, bMaskReceiver ? 1.0f : 0.0f);
+	Strip.Material->SetScalarParameterValue(TerWeaponScarPrivate::ReceiverStencil, Strip.ReceiverStencil);
 	Strip.Decal->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 	Strip.Decal->SetAbsolute(true, true, true);
 	if (!Strip.BoneName.IsNone())
@@ -464,6 +604,7 @@ void UTerWeaponScarComponent::TickComponent(float DeltaTime, ELevelTick TickType
 		{
 			Strip.bActive = false;
 			Strip.Decal->SetVisibility(false);
+			TerWeaponScarPrivate::ReleaseReceiverMask(Strip);
 			Strip.Decal->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 			Strip.Decal->SetAbsolute(true, true, true);
 			if (CurrentStrip == Index)
@@ -498,6 +639,7 @@ void UTerWeaponScarComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 	for (FTerWeaponScarStrip& Strip : Strips)
 	{
+		TerWeaponScarPrivate::ReleaseReceiverMask(Strip);
 		Strip.Decal->DestroyComponent();
 	}
 	Strips.Reset();

@@ -38,6 +38,7 @@ struct FTerWeaponScarStrip
 	double LastPointTime = 0.0;
 	bool bActive = false;
 	bool bDirty = false;
+	int32 ReceiverStencil = 0;
 };
 
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
@@ -60,7 +61,7 @@ public:
 	float DecalProjectionDepth = 8.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Scar|Decal", meta=(ClampMin="0.1", Units="cm"))
-	float MonsterDecalProjectionDepth = 32.0f;
+	float MonsterDecalProjectionDepth = 96.0f;
 
 	// Use a looping system with world-space particles; local +Z faces away from the surface.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Scar")
@@ -93,6 +94,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Scar", meta=(Units="cm"))
 	float RayOriginHeightOffset = 30.0f;
 
+	// Extends only the scar ray beyond the sampled tip (including the attack notify's TipOffset).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Scar", meta=(ClampMin="0.0", Units="cm"))
+	float TipExtension = 60.0f;
+
 	// Minimum pose count, including the previous and current ray endpoints.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Scar", meta=(ClampMin="2", ClampMax="8"))
 	int32 BladeSamplesPerUpdate = 4;
@@ -104,7 +109,7 @@ public:
 	int32 MaxBladeSubsteps = 16;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Scar|Pool", meta=(ClampMin="1", ClampMax="32"))
-	int32 MaxScars = 8;
+	int32 MaxScars = 20;
 
 	// Preserve the previous contact-point capacity for existing Blueprint settings.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Scar|Pool", meta=(ClampMin="4", ClampMax="256"))
