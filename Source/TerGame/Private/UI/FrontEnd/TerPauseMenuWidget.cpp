@@ -3,6 +3,7 @@
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
 #include "GameFramework/PlayerController.h"
+#include "Player/TerPlayerController.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 #include "UI/FrontEnd/TerSystemMenuWidget.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
@@ -32,11 +33,24 @@ void UTerPauseMenuWidget::NativeDestruct()
 {
 	if (SystemMenu)
 	{
+		if (ATerPlayerController* PlayerController = Cast<ATerPlayerController>(GetOwningPlayer()))
+		{
+			PlayerController->CancelLeaveGame(SystemMenu);
+		}
 		SystemMenu->OnClosed.RemoveDynamic(this, &ThisClass::HandleSystemMenuClosed);
 		SystemMenu->CloseMenu();
 		SystemMenu = nullptr;
 	}
 	Super::NativeDestruct();
+}
+
+void UTerPauseMenuWidget::NativeOnDeactivated()
+{
+	if (ATerPlayerController* PlayerController = Cast<ATerPlayerController>(GetOwningPlayer()))
+	{
+		PlayerController->CancelLeaveGame(SystemMenu);
+	}
+	Super::NativeOnDeactivated();
 }
 
 UWidget* UTerPauseMenuWidget::NativeGetDesiredFocusTarget() const
@@ -86,6 +100,10 @@ bool UTerPauseMenuWidget::NativeOnHandleBackAction()
 
 void UTerPauseMenuWidget::CloseMenu()
 {
+	if (const ATerPlayerController* PlayerController = Cast<ATerPlayerController>(GetOwningPlayer()); PlayerController && PlayerController->IsLeaveGamePending())
+	{
+		return;
+	}
 	if (bClosing) { return; }
 	TGuardValue<bool> ClosingGuard(bClosing, true);
 	if (SystemMenu)
@@ -100,6 +118,10 @@ void UTerPauseMenuWidget::CloseMenu()
 
 void UTerPauseMenuWidget::OpenInventory()
 {
+	if (const ATerPlayerController* PlayerController = Cast<ATerPlayerController>(GetOwningPlayer()); PlayerController && PlayerController->IsLeaveGamePending())
+	{
+		return;
+	}
 	UTerUIManagerSubsystem* Manager = GetGameInstance()
 		? GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>()
 		: nullptr;
@@ -117,6 +139,10 @@ void UTerPauseMenuWidget::OpenInventory()
 
 void UTerPauseMenuWidget::OpenSystemMenu()
 {
+	if (const ATerPlayerController* PlayerController = Cast<ATerPlayerController>(GetOwningPlayer()); PlayerController && PlayerController->IsLeaveGamePending())
+	{
+		return;
+	}
 	if (!SystemMenuClass || SystemMenu) { return; }
 	UTerUIManagerSubsystem* Manager = GetGameInstance()
 		? GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>()

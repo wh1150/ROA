@@ -44,6 +44,7 @@ void ABossAIController::StartCombat(AActor* InTarget)
 	TargetActor = InTarget;
 	bCombatActive = true;
 	Boss->OnCombatStateChanged(true);
+	Boss->NotifyEncounterStarted(InTarget);
 	DecideNextAction(true);
 	StateTreeComponent->StartLogic();
 	if (UGameplayMessageSubsystem::HasInstance(this))

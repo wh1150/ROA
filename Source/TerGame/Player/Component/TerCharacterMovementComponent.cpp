@@ -1,6 +1,7 @@
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Event/TerPlayerEventLibrary.h"
 #include "Player/Event/TerPlayerEventTags.h"
+#include "Player/Abilities/TerGameplayAbility_Dash.h"
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -18,6 +19,7 @@
 #include "EnhancedPlayerInput.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PhysicsVolume.h"
 #include "Physics/TerPhysics.h"
@@ -25,6 +27,7 @@
 #include "Player/Data/TerCharacterMovementProfile.h"
 #include "Player/Data/TerMovementModifierSet.h"
 #include "Player/TerPlayerTags.h"
+#include "Player/TerPlayerUIMessages.h"
 #include "System/TerUtilLibrary.h"
 #include "TerLogChannels.h"
 #include "UObject/UObjectGlobals.h"
@@ -480,6 +483,7 @@ bool UTerCharacterMovementComponent::StartDash(const FVector& Direction, float S
 	Event.Instigator = CharacterOwner;
 	Event.EventMagnitude = GetDashCharges();
 	UTerPlayerEventLibrary::SendPlayerGameplayEvent(CharacterOwner, TerPlayerEventTags::Dash_Started, Event);
+	BroadcastDashCharges();
 	return true;
 }
 
@@ -502,6 +506,12 @@ void UTerCharacterMovementComponent::EndDash(bool bRequestSprint)
 
 int32 UTerCharacterMovementComponent::GetDashCharges() const
 {
+	return FMath::Max(0, GetMaxDashCharges()
+		- (GetLocomotionData()->DashRechargeTime > 0.0f ? UsedDashCharges : 0));
+}
+
+int32 UTerCharacterMovementComponent::GetMaxDashCharges() const
+{
 	const UTerCharacterMovementProfile* Data = GetLocomotionData();
 	const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
 	const float Bonus = AbilitySystem && AbilitySystem->HasAttributeSetForAttribute(
@@ -509,7 +519,41 @@ int32 UTerCharacterMovementComponent::GetDashCharges() const
 		? AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetDashMaxChargesBonusAttribute()) : 0.0f;
 	// Keep spent charges and the running recharge timer, including when the new maximum is below spent charges.
 	const int64 Maximum = FMath::Clamp<int64>(static_cast<int64>(Data->DashMaxCharges) + FMath::FloorToInt(Bonus), 0, MAX_int32);
-	return static_cast<int32>(FMath::Max<int64>(0, Maximum - (Data->DashRechargeTime > 0.0f ? UsedDashCharges : 0)));
+	return static_cast<int32>(Maximum);
+}
+
+void UTerCharacterMovementComponent::BroadcastDashCharges(bool bForce) const
+{
+	if (!CharacterOwner || !UGameplayMessageSubsystem::HasInstance(this))
+	{
+		return;
+	}
+	FTerPlayerUIDashMessage Message;
+	Message.Pawn = CharacterOwner;
+	Message.MaxCharges = GetMaxDashCharges();
+	Message.Charges = FMath::Max(0, Message.MaxCharges
+		- (GetLocomotionData()->DashRechargeTime > 0.0f ? UsedDashCharges : 0));
+	if (UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
+		AbilitySystem && AbilitySystem->AbilityActorInfo.IsValid())
+	{
+		for (const FGameplayAbilitySpec& Spec : AbilitySystem->GetActivatableAbilities())
+		{
+			if (Spec.Ability && Spec.Ability->IsA<UTerGameplayAbility_Dash>())
+			{
+				Message.bCanDash = Spec.Ability->CanActivateAbility(Spec.Handle, AbilitySystem->AbilityActorInfo.Get());
+				break;
+			}
+		}
+	}
+	if (!bForce && LastDashCharges == Message.Charges && LastMaxDashCharges == Message.MaxCharges
+		&& bLastCanDash == Message.bCanDash)
+	{
+		return;
+	}
+	LastDashCharges = Message.Charges;
+	LastMaxDashCharges = Message.MaxCharges;
+	bLastCanDash = Message.bCanDash;
+	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::UI_Dash_Changed, Message);
 }
 
 void UTerCharacterMovementComponent::UpdateDashCharges(float DeltaTime)
@@ -523,8 +567,10 @@ void UTerCharacterMovementComponent::UpdateDashCharges(float DeltaTime)
 	{
 		UsedDashCharges = 0;
 		DashRechargeTimeRemaining = 0.0f;
+		BroadcastDashCharges();
 		return;
 	}
+	const int32 PreviousUsedCharges = UsedDashCharges;
 	DashRechargeTimeRemaining -= DeltaTime;
 	while (UsedDashCharges > 0 && DashRechargeTimeRemaining <= 0.0f)
 	{
@@ -534,6 +580,10 @@ void UTerCharacterMovementComponent::UpdateDashCharges(float DeltaTime)
 	if (UsedDashCharges == 0)
 	{
 		DashRechargeTimeRemaining = 0.0f;
+	}
+	if (PreviousUsedCharges != UsedDashCharges)
+	{
+		BroadcastDashCharges();
 	}
 }
 

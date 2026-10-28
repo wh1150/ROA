@@ -5,6 +5,7 @@
 #include "Player/Data/TerAnimSpeedMatch.h"
 #include "Camera/Effect/TerDashScreenEffect.h"
 #include "Camera/Effect/TerDodgeRadarSettings.h"
+#include "Camera/Effect/TerDodgeWorldScanSettings.h"
 #include "TerCharacterMovementProfile.generated.h"
 
 class UCurveFloat;
@@ -128,9 +129,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash Screen Effect")
 	FTerDashScreenProfile PerfectDodgeScreenEffect;
 
-	// --- 저스트 회피 성공 시 플레이어를 따라가는 바닥 링과 주변 적 방향 표시.
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Just Dodge Radar")
+    // --- 이전 레이더 설정 보존용. 새 회피 연출은 DodgeWorldScan에서 조절한다.
+	UPROPERTY()
 	FTerDodgeRadarSettings DodgeRadar;
+
+	// --- 발동 위치에 고정된 월드 그리드·탈색 효과. 기존 바닥 레이더 대신 실행한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Just Dodge World Scan")
+	FTerDodgeWorldScanSettings DodgeWorldScan;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Speeds")
 	TObjectPtr<UCurveFloat> StrafeSpeedMapCurve;

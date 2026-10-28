@@ -12,24 +12,32 @@ bool UTerPlayerHealthViewModel::StartListening(APlayerController* PlayerControll
         StopListening();
         return false;
     }
-    if (OwnerController == PlayerController && HealthListener.IsValid()) return true;
+    if (OwnerController == PlayerController && HealthListener.IsValid() && DashListener.IsValid()) return true;
     StopListening();
     OwnerController = PlayerController;
     UGameplayMessageSubsystem& Router = UGameplayMessageSubsystem::Get(PlayerController);
     HealthListener = Router.RegisterListener(
         TerPlayerTags::UI_Health_Changed, this, &ThisClass::HandleHealthChanged);
+    DashListener = Router.RegisterListener(
+        TerPlayerTags::UI_Dash_Changed, this, &ThisClass::HandleDashChanged);
     FTerPlayerUIHealthRequest Request;
     Request.PlayerController = PlayerController;
     Router.BroadcastMessage(TerPlayerTags::UI_Health_Request, Request);
+    FTerPlayerUIDashRequest DashRequest;
+    DashRequest.PlayerController = PlayerController;
+    Router.BroadcastMessage(TerPlayerTags::UI_Dash_Request, DashRequest);
     return true;
 }
 
 void UTerPlayerHealthViewModel::StopListening()
 {
     HealthListener.Unregister();
+    DashListener.Unregister();
     OwnerController.Reset();
     SetHealth(0.0f, 1.0f);
     SetRegenerativeArmor(0.0f, 0.0f);
+    SetDashCharges(0, 0);
+    UE_MVVM_SET_PROPERTY_VALUE(bCanDash, false);
 }
 
 FText UTerPlayerHealthViewModel::GetHPText() const
@@ -58,6 +66,26 @@ void UTerPlayerHealthViewModel::SetHealth(float NewHP, float NewMaxHP)
     UE_MVVM_SET_PROPERTY_VALUE(HP, SafeHP);
     UE_MVVM_SET_PROPERTY_VALUE(HPPercent, SafeHP / SafeMax);
     if (bChanged) UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetHPText);
+}
+
+void UTerPlayerHealthViewModel::HandleDashChanged(
+    FGameplayTag Channel, const FTerPlayerUIDashMessage& Message)
+{
+    const APlayerController* Controller = OwnerController.Get();
+    if (Controller && Message.Pawn && Controller->GetPawn() == Message.Pawn)
+    {
+        SetDashCharges(Message.Charges, Message.MaxCharges);
+        UE_MVVM_SET_PROPERTY_VALUE(bCanDash, Message.bCanDash);
+    }
+}
+
+void UTerPlayerHealthViewModel::SetDashCharges(int32 Charges, int32 Maximum)
+{
+    const int32 SafeMax = FMath::Max(0, Maximum);
+    const int32 SafeCharges = FMath::Clamp(Charges, 0, SafeMax);
+    UE_MVVM_SET_PROPERTY_VALUE(MaxDashCharges, SafeMax);
+    UE_MVVM_SET_PROPERTY_VALUE(DashCharges, SafeCharges);
+    UE_MVVM_SET_PROPERTY_VALUE(DashPercent, SafeMax > 0 ? float(SafeCharges) / SafeMax : 0.0f);
 }
 
 void UTerPlayerHealthViewModel::SetRegenerativeArmor(float NewArmor, float NewMaxArmor)

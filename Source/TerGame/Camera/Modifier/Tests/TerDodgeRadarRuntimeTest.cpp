@@ -39,6 +39,13 @@ bool FTerDodgeRadarRuntimeTest::RunTest(const FString& Parameters)
         Camera->AddNewCameraModifier(UTerCameraModifier_DodgeRadar::StaticClass()));
     FTerDodgeRadarSettings Settings;
     Settings.Material = Parent;
+    Settings.bEnabled = false;
+    Effect->Play(Pawn, Settings);
+    TestTrue(TEXT("Disabled radar stays idle"), Effect->IsDisabled());
+    TestNull(TEXT("Disabled radar does not create a material"), Effect->Material.Get());
+    TestNull(TEXT("Disabled radar does not create a texture"), Effect->TargetTexture.Get());
+    TestTrue(TEXT("Disabled radar does not create labels"), Effect->DistanceLabels.IsEmpty());
+    Settings.bEnabled = true;
     Effect->Play(Pawn, Settings);
     FMinimalViewInfo View;
     Effect->ModifyCamera(0.0f, View);
@@ -188,12 +195,20 @@ bool FTerDodgeRadarRuntimeTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("Text follows ring blink off"), Label.Actor.IsValid() && Label.Actor->IsHidden());
         }
     }
-    Effect->Stop();
+    Settings.bEnabled = false;
+    Effect->Play(Pawn, Settings);
+    TestTrue(TEXT("Disabled request stops an active radar"), Effect->IsDisabled());
     TestTrue(TEXT("Idle modifier is disabled"), Effect->IsDisabled());
     TestNull(TEXT("Stop releases target texture"), Effect->TargetTexture.Get());
     TestNull(TEXT("Stop releases MID"), Effect->Material.Get());
     TestTrue(TEXT("Stop releases all distance actors"), Effect->DistanceLabels.IsEmpty());
     TestFalse(TEXT("Stop releases the last dodge target"), Effect->LastDodgeTarget.IsValid());
+    Settings.bEnabled = true;
+    Effect->Play(Pawn, Settings);
+    TestFalse(TEXT("Radar can restart after being disabled"), Effect->IsDisabled());
+    TestNotNull(TEXT("Enabled radar recreates material"), Effect->Material.Get());
+    TestEqual(TEXT("Enabled radar recreates all labels"), Effect->DistanceLabels.Num(), 6);
+    Effect->Stop();
     FlushRenderingCommands();
     World->DestroyWorld(false);
     GEngine->DestroyWorldContext(World);
