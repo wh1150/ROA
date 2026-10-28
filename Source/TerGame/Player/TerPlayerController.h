@@ -6,9 +6,14 @@
 #include "ModularPlayerController.h"
 #include "Containers/Ticker.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
+#include "Player/TerLeaveGameTypes.h"
+#include "Player/TerRespawnTypes.h"
+#include "UI/TerUIDialogBase.h"
 #include "TerPlayerController.generated.h"
 
 class UAbilitySystemComponent;
+class IInputProcessor;
+class SWidget;
 class UTerPlayerAbilitySystemComponent;
 class UTerInputConfig;
 class UTerTargetInfoWidget;
@@ -17,6 +22,7 @@ class ATerSuget;
 class UTerSugetPingWidget;
 class UTerPauseMenuWidget;
 class UTerSaveSlotPopupWidget;
+class UTerConfirmDialogWidget;
 struct FTerSaveOperationCompletedMessage;
 class UTerSugetCommandWheelWidget;
 class UTerSugetLocationWidget;
@@ -120,6 +126,41 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|UI")
 	bool IsPauseMenuOpen() const { return PauseMenu != nullptr; }
 
+	/** Call after initial confirmation. False means not accepted; never leaves on rejection. */
+	UFUNCTION(BlueprintCallable, Category="Ter|UI|LeaveGame")
+	bool RequestLeaveGame(ETerLeaveGameAction Action, bool bSaveBeforeLeaving, UObject* RequestOwner,
+		TSubclassOf<UTerConfirmDialogWidget> FailureDialogClass, TSoftObjectPtr<UWorld> TitleMap);
+
+	/** Call when the requesting screen closes. Does not cancel disk writes already in flight. */
+	UFUNCTION(BlueprintCallable, Category="Ter|UI|LeaveGame")
+	void CancelLeaveGame(UObject* RequestOwner);
+
+	UFUNCTION(BlueprintPure, Category="Ter|UI|LeaveGame")
+	bool IsLeaveGamePending() const { return LeaveGameState != ETerLeaveGameState::Idle; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|UI|LeaveGame")
+	ETerLeaveGameState GetLeaveGameState() const { return LeaveGameState; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|UI|LeaveGame")
+	bool SupportsSaveBeforeLeaving() const;
+
+	/** R7 entry. True means accepted; only a dead authoritative player may request respawn. */
+	UFUNCTION(BlueprintCallable, Category="Ter|Respawn")
+	bool RequestRespawn();
+	UFUNCTION(BlueprintPure, Category="Ter|Respawn")
+	ETerPlayerTransitionState GetPlayerTransitionState() const;
+	/** Reusable R7 fade. Completion/cancellation uses Ter.Player.Message.ScreenFade.Completed. */
+	UFUNCTION(BlueprintCallable, Category="Ter|Presentation")
+	bool RequestScreenFade(bool bToBlack, float Duration = 0.35f);
+	UFUNCTION(BlueprintCallable, Category="Ter|Presentation")
+	void CancelScreenFade();
+	UFUNCTION(BlueprintPure, Category="Ter|Presentation")
+	bool IsScreenFadeActive() const { return ScreenFadeTicker.IsValid(); }
+	bool IsScreenCovered() const { return ScreenFadeAlpha >= 1.0f; }
+	bool IsTransitionInputBlocked() const { return bTransitionInputBlocked || IsScreenFadeActive() || ScreenFadeAlpha > 0.0f; }
+	void SetTransitionInputBlocked(bool bBlocked);
+	void PrepareForPlayerTransition();
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void PlayerTick(float DeltaTime) override;
@@ -144,6 +185,22 @@ protected:
 	//~End of AController interface
 
 private:
+	friend class ATerGameMode;
+	bool RequestScreenFadeInternal(bool bToBlack, float Duration);
+	void CancelScreenFadeInternal();
+	bool TickScreenFade(float DeltaTime);
+	void UpdateTransitionInputBlocker();
+	void BroadcastScreenFade(bool bCancelled);
+	TSharedPtr<SWidget> ScreenFadeWidget;
+	TSharedPtr<IInputProcessor> TransitionInputProcessor;
+	FTSTicker::FDelegateHandle ScreenFadeTicker;
+	double ScreenFadeStartedAt = 0.0;
+	float ScreenFadeAlpha = 0.0f;
+	float ScreenFadeFrom = 0.0f;
+	float ScreenFadeTo = 0.0f;
+	float ScreenFadeDuration = 0.0f;
+	bool bTransitionInputBlocked = false;
+	bool bTransitionIgnoredInput = false;
 	UPROPERTY(Transient)
 	TObjectPtr<UTerSugetLocationWidget> SugetLocationWidget;
 
@@ -212,6 +269,27 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTerSaveSlotPopupWidget> LoadFailurePopup;
 	void UpdateSugetMarkerVisibility();
 
+	void ResetLeaveGame();
+	void SetLeaveGameState(ETerLeaveGameState State);
+	void HandleLeaveGameSaveCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message);
+	void DeferLeaveGameResult(bool bSuccess);
+	bool TickLeaveGameResult(float DeltaTime);
+	bool IsLeaveGameContextValid() const;
+	UFUNCTION() void HandleLeaveGameFailureResult(ETerUIDialogResult Result);
+	FGameplayMessageListenerHandle LeaveGameSaveListener;
+	FTSTicker::FDelegateHandle LeaveGameTicker;
+	FGuid LeaveGameSaveRequestId;
+	TWeakObjectPtr<UObject> LeaveGameOwner;
+	TWeakObjectPtr<APawn> LeaveGamePawn;
+	TWeakObjectPtr<UWorld> LeaveGameWorld;
+	ETerLeaveGameAction LeaveGameAction = ETerLeaveGameAction::Quit;
+	ETerLeaveGameState LeaveGameState = ETerLeaveGameState::Idle;
+	bool bLeaveGameSaveSucceeded = false;
+	bool bResettingLeaveGame = false;
+	UPROPERTY(Transient) TSoftObjectPtr<UWorld> LeaveGameTitleMap;
+	UPROPERTY(Transient) TSubclassOf<UTerConfirmDialogWidget> LeaveGameFailureDialogClass;
+	UPROPERTY(Transient) TObjectPtr<UTerConfirmDialogWidget> LeaveGameFailureDialog;
+
 	/** Designer에서 구성한 락온 HUD 루트. 내용 위젯의 수명도 함께 유지합니다. */
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> LockOnHUDRoot;
@@ -223,6 +301,7 @@ private:
 	void Input_AbilityInputTagPressed(FGameplayTag InputTag);
 	void Input_AbilityInputTagReleased(FGameplayTag InputTag);
 	void Input_LockOn();
+	void Input_Respawn();
 	void Input_Scan();
 	void Input_InteractionWheel(const FInputActionValue& Value);
 	void Input_QuickBarSlot(int32 SlotIndex);

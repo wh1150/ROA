@@ -19,6 +19,7 @@ namespace TerCameraTags
 
 	UE_DEFINE_GAMEPLAY_TAG(Profile_NonCombat, "Ter.Camera.Profile.NonCombat");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_NonCombat_Player_Sprint, "Ter.Camera.Profile.NonCombat.Player.Sprint");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_NonCombat_Player_Rest, "Ter.Camera.Profile.NonCombat.Player.Rest");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_Combat, "Ter.Camera.Profile.Combat");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_Combat_Player_Charge, "Ter.Camera.Profile.Combat.Player.Charge");
 	

@@ -6,9 +6,9 @@
 
 class USphereComponent;
 class UStaticMeshComponent;
-class UDecalComponent;
 class UMaterialInterface;
 class UCurveVector;
+class ATerMissileImpactIndicator;
 
 // 한 발의 비행, 착탄과 범위 피해를 담당한다. 메시와 착탄 연출은 파생 BP에서 지정한다.
 UCLASS(Blueprintable)
@@ -39,8 +39,18 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Missile|Flight")
 	TObjectPtr<UCurveVector> FlightPathCurve;
 
+	// --- 착탄 경고를 조립한 BP. 지정하면 비행 중 진행도를 전달하고 착탄 후 블링크 수명을 분리한다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Missile|Indicator")
+	TSubclassOf<ATerMissileImpactIndicator> ImpactIndicatorClass;
+
+	// --- 경고 BP가 없을 때 사용하는 단일 메시 머테리얼.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Missile|Indicator",
+		meta=(EditCondition="ImpactIndicatorClass == nullptr", EditConditionHides))
 	TObjectPtr<UMaterialInterface> ImpactIndicatorMaterial;
+
+	// --- 착탄면 법선 방향으로 띄우는 거리(cm). z-fighting을 피하며 기본 1cm다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Missile|Indicator", meta=(Units="cm"))
+	float ImpactIndicatorHeight = 1.0f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Missile|Indicator", meta=(ClampMin="1", Units="cm"))
 	float ExplosionRadius = 200.0f;
@@ -60,7 +70,10 @@ public:
 	FGameplayTag ExplosionReactionStage;
 
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Missile|Indicator")
-	TObjectPtr<UDecalComponent> ImpactIndicator;
+	TObjectPtr<UStaticMeshComponent> ImpactIndicator;
+
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Missile|Indicator")
+	TObjectPtr<ATerMissileImpactIndicator> IndicatorActor;
 
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Missile|Flight")
 	bool bIsFlying = false;

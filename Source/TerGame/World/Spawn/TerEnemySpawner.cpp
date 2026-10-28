@@ -17,6 +17,7 @@
 #include "World/Progress/TerWorldProgressTags.h"
 #include "World/Reset/TerWorldResetTags.h"
 #include "World/Reset/TerWorldResetTypes.h"
+#include "World/Reset/TerWorldResetSubsystem.h"
 #include "World/Spawn/TerEnemySpawnPreviewComponent.h"
 
 namespace TerEnemySpawnerPrivate
@@ -56,6 +57,10 @@ void ATerEnemySpawner::BeginPlay()
 {
 	Super::BeginPlay();
 	if (!HasAuthority()) return;
+	if (UTerWorldResetSubsystem* Reset = GetWorld()->GetSubsystem<UTerWorldResetSubsystem>())
+	{
+		Reset->OnEnemySpawnHoldReleased.AddUObject(this, &ThisClass::HandleSpawnHoldReleased);
+	}
 	ResetListener = UGameplayMessageSubsystem::Get(this).RegisterListener<FTerWorldResetMessage>(
 		TerWorldResetTags::Message_Reset, this, &ThisClass::HandleWorldReset);
 	if (bNeverRespawnAfterDefeat)
@@ -130,7 +135,18 @@ void ATerEnemySpawner::HandleWorldReset(FGameplayTag Channel, const FTerWorldRes
 
 void ATerEnemySpawner::ProcessSpawnRequest()
 {
-	if (bEndingPlay || IsActorBeingDestroyed() || bProcessingSpawn || !HasAuthority() ||
+	if (bEndingPlay || IsActorBeingDestroyed() || bProcessingSpawn || !HasAuthority())
+	{
+		return;
+	}
+	// Reset teardown cannot wait for progress/Experience or the new player. Only creation is held.
+	if (bResetRequested && SpawnedEnemy)
+	{
+		TGuardValue<bool> CleanupGuard(bProcessingSpawn, true);
+		DestroySpawnedEnemy();
+	}
+	const UTerWorldResetSubsystem* Reset = GetWorld()->GetSubsystem<UTerWorldResetSubsystem>();
+	if (bEndingPlay || IsActorBeingDestroyed() || (Reset && Reset->IsEnemySpawnHeld()) ||
 		!bExperienceReady || !bProgressResolved || (bInitialized && !bResetRequested)) return;
 	if (bNeverRespawnAfterDefeat && (!ProgressComponent || !ProgressComponent->IsProgressReady())) return;
 	UClass* Class = EnemyClass.Get();
@@ -177,6 +193,20 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 	EnemyDeathHandle = ASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &ThisClass::HandleEnemyDeath);
 	HandleEnemyDeath(TerCombatGameplayTags::State_Dead, ASC->GetTagCount(TerCombatGameplayTags::State_Dead));
+}
+
+void ATerEnemySpawner::HandleSpawnHoldReleased(bool bResumeSpawning)
+{
+	if (bResumeSpawning)
+	{
+		ProcessSpawnRequest();
+	}
+	else
+	{
+		// Failed player replacement must not activate pending enemies against an absent avatar.
+		bResetRequested = false;
+		bInitialized = true;
+	}
 }
 
 void ATerEnemySpawner::HandleEnemyDeath(FGameplayTag Tag, int32 NewCount)
@@ -246,6 +276,10 @@ void ATerEnemySpawner::HandleEnemyControllerChanged(APawn* Pawn, AController* Ol
 
 void ATerEnemySpawner::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (UTerWorldResetSubsystem* Reset = GetWorld()->GetSubsystem<UTerWorldResetSubsystem>())
+	{
+		Reset->OnEnemySpawnHoldReleased.RemoveAll(this);
+	}
 	bEndingPlay = true;
 	GetWorldTimerManager().ClearTimer(DeferredResetTimer);
 	GetWorldTimerManager().ClearTimer(DeferredDefeatTimer);
@@ -270,8 +304,14 @@ void ATerEnemySpawner::PostRegisterAllComponents()
 void ATerEnemySpawner::UpdateEditorPreview()
 {
 #if WITH_EDITORONLY_DATA
-	if (SpawnPreview && GetWorld() && (GetWorld()->WorldType == EWorldType::Editor || GetWorld()->WorldType == EWorldType::EditorPreview))
+	if (GetWorld() && (GetWorld()->WorldType == EWorldType::Editor || GetWorld()->WorldType == EWorldType::EditorPreview))
 	{
+		if (!SpawnPreview)
+		{
+			SpawnPreview = FindComponentByClass<UTerEnemySpawnPreviewComponent>();
+		}
+		if (!SpawnPreview) return;
+
 		SpawnPreview->SetRelativeTransform(SpawnTransform);
 		// Authoring-only load. Gameplay uses only the Experience-resident class.
 		SpawnPreview->SetChildActorClass(EnemyClass.LoadSynchronous());
