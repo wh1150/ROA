@@ -719,20 +719,7 @@ void ATerGameMode::SetRespawnInputReady(bool bReady)
 		return;
 	}
 	bRespawnInputReady = bReady;
-#if !UE_BUILD_SHIPPING
-	if (GEngine)
-	{
-		if (bReady)
-		{
-			GEngine->AddOnScreenDebugMessage(TerGameMode_RespawnPrivate::RespawnInputDebugKey,
-				MAX_flt, FColor::White, TEXT("버튼을 눌러 부활"));
-		}
-		else
-		{
-			GEngine->RemoveOnScreenDebugMessage(TerGameMode_RespawnPrivate::RespawnInputDebugKey);
-		}
-	}
-#endif
+
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
 		FTerRespawnInputReadyMessage Message;
