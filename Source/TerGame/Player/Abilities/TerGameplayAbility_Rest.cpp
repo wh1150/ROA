@@ -13,6 +13,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Interaction/Action/TerInteractionAction_Rest.h"
+#include "Player/Component/TerLockOnComponent.h"
 #include "Player/Event/TerPlayerEventTags.h"
 #include "Player/TerPlayerController.h"
 #include "Player/TerPlayerState.h"
@@ -137,6 +138,15 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 	DamageTask->EventReceived.AddDynamic(this, &ThisClass::HandleDamaged);
 	DamageTask->ReadyForActivation();
 	CastChecked<UTerPlayerAbilitySystemComponent>(ASC)->ResetActionInput();
+	if (UTerLockOnComponent* LockOn = Character->FindComponentByClass<UTerLockOnComponent>())
+	{
+		LockOn->EndLockOn();
+	}
+	if (!IsSessionCurrent())
+	{
+		Abort();
+		return;
+	}
 
 	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
 	PreviousMovementMode = Movement->MovementMode;
@@ -147,6 +157,16 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 	Movement->StopMovementImmediately();
 	Movement->DisableMovement();
 	if (!IsSessionCurrent()) { Abort(); return; }
+	bRestStartedSent = true;
+	// A listener may cancel synchronously. Deliver Started to all listeners before its matching Ended.
+	IncrementListLock();
+	BroadcastPresentation(ETerRestPresentationEvent::RestStarted);
+	DecrementListLock();
+	if (!IsSessionCurrent())
+	{
+		Abort();
+		return;
+	}
 	const FTransform Seat = RestAction->GetSeatTransform(Character, RestPoint.Get());
 	Character->SetActorLocationAndRotation(Seat.GetLocation(), Seat.Rotator(), false, nullptr, ETeleportType::TeleportPhysics);
 	if (!IsSessionCurrent()) { Abort(); return; }
@@ -258,7 +278,7 @@ void UTerGameplayAbility_Rest::NotifyFogCovered()
 
 bool UTerGameplayAbility_Rest::ProcessRest()
 {
-	if (bProcessedRest) return IsSessionCurrent();
+	if (bProcessedRest) return IsSessionCurrent();	
 	bProcessedRest = true;
 	ATerPlayerState* Player = Cast<ATerPlayerState>(RestASC->GetOwnerActor());
 	if (!Player || !Player->RestoreForRestOrRespawn())
@@ -384,6 +404,11 @@ void UTerGameplayAbility_Rest::EndAbility(const FGameplayAbilitySpecHandle Handl
 	}
 	if (bFogActive && bWasCancelled) BroadcastPresentation(ETerRestPresentationEvent::Aborted);
 	bFogActive = false;
+	if (bRestStartedSent)
+	{
+		bRestStartedSent = false;
+		BroadcastPresentation(ETerRestPresentationEvent::RestEnded);
+	}
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 	RestAction = nullptr;
 	RestCharacter.Reset();

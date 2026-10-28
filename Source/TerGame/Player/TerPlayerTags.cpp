@@ -59,5 +59,6 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(Message_Interaction_PromptChanged, "Ter.Interaction.Message.PromptChanged");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Interaction_Apply, "Ter.Interaction.Event.Apply");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Rest_Presentation, "Ter.Player.Message.Rest.Presentation");
+	UE_DEFINE_GAMEPLAY_TAG(Message_LeaveGame_StateChanged, "Ter.Player.Message.LeaveGame.StateChanged");
 	UE_DEFINE_GAMEPLAY_TAG(State_Action_Rest, "Ter.Player.State.Action.Rest");
 }

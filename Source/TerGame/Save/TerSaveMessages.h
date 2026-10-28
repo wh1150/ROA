@@ -3,6 +3,7 @@
 #pragma once
 
 #include "GameplayTagContainer.h"
+#include "Misc/Guid.h"
 
 #include "TerSaveMessages.generated.h"
 
@@ -37,7 +38,8 @@ enum class ETerSaveFailureReason : uint8
 	ReadFailed,
 	ParseFailed,
 	SectionValidationFailed,
-	LoadInProgress
+	LoadInProgress,
+	RequestSuperseded
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerPendingLoadFailed, const FString&, SlotName);
@@ -52,6 +54,10 @@ struct TERGAME_API FTerSaveOperationCompletedMessage
 
 	UPROPERTY(BlueprintReadOnly, Category = "Ter|Save")
 	ETerSaveOperationResult Result = ETerSaveOperationResult::Failed;
+
+	/** Transient correlation only; never serialized to the save file. */
+	UPROPERTY(BlueprintReadOnly, Category = "Ter|Save")
+	FGuid RequestId;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Ter|Save")
 	FString SlotName;

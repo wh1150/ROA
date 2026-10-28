@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "UI/TerUIActivatableWidget.h"
 #include "UI/TerUIDialogBase.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "TerSystemMenuWidget.generated.h"
 
 class UButton;
@@ -11,6 +12,7 @@ class UTerConfirmDialogWidget;
 class UTerKeyHintWidget;
 class UTerSaveSlotPopupWidget;
 class UTerSettingsWidget;
+struct FTerLeaveGameStateMessage;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTerSystemMenuClosed);
 
@@ -42,9 +44,17 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="Ter|SystemMenu")
 	TSoftObjectPtr<UWorld> TitleMap = TSoftObjectPtr<UWorld>(FSoftObjectPath(TEXT("/Game/Ter/Map/L_MainMenu.L_MainMenu")));
 
+	/** Applies to both existing Title and Quit buttons. Unsupported Experiences always skip saving. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|SystemMenu")
+	bool bSaveBeforeLeaving = true;
+
+	UFUNCTION(BlueprintPure, Category="Ter|SystemMenu")
+	bool IsWaitingToLeaveGame() const;
+
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual void NativeOnDeactivated() override;
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	virtual FReply NativeOnFocusReceived(const FGeometry& Geometry, const FFocusEvent& Event) override;
 	virtual FReply NativeOnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
@@ -65,6 +75,8 @@ private:
 	void OpenSlotPopup(bool bSaveMode);
 	void RequestConfirmation(EPendingAction Action);
 	void CloseChildren();
+	void HandleLeaveGameStateChanged(FGameplayTag Channel, const FTerLeaveGameStateMessage& Message);
+	void RefreshLeaveGameState();
 	UFUNCTION() void OpenSave() { OpenSlotPopup(true); }
 	UFUNCTION() void OpenLoad() { OpenSlotPopup(false); }
 	UFUNCTION() void OpenOptions();
@@ -79,4 +91,5 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTerConfirmDialogWidget> PendingDialog;
 	TWeakObjectPtr<UWidget> LastFocusedButton;
 	EPendingAction PendingAction = EPendingAction::None;
+	FGameplayMessageListenerHandle LeaveGameStateListener;
 };

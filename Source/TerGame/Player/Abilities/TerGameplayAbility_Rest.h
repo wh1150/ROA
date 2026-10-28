@@ -92,5 +92,6 @@ private:
 	bool bFogActive = false;
 	bool bFogRevealed = false;
 	bool bStandFinished = false;
+	bool bRestStartedSent = false;
 	bool bEnding = false;
 };

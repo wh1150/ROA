@@ -6,6 +6,8 @@
 #include "ModularPlayerController.h"
 #include "Containers/Ticker.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
+#include "Player/TerLeaveGameTypes.h"
+#include "UI/TerUIDialogBase.h"
 #include "TerPlayerController.generated.h"
 
 class UAbilitySystemComponent;
@@ -17,6 +19,7 @@ class ATerSuget;
 class UTerSugetPingWidget;
 class UTerPauseMenuWidget;
 class UTerSaveSlotPopupWidget;
+class UTerConfirmDialogWidget;
 struct FTerSaveOperationCompletedMessage;
 class UTerSugetCommandWheelWidget;
 class UTerSugetLocationWidget;
@@ -120,6 +123,24 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|UI")
 	bool IsPauseMenuOpen() const { return PauseMenu != nullptr; }
 
+	/** Call after initial confirmation. False means not accepted; never leaves on rejection. */
+	UFUNCTION(BlueprintCallable, Category="Ter|UI|LeaveGame")
+	bool RequestLeaveGame(ETerLeaveGameAction Action, bool bSaveBeforeLeaving, UObject* RequestOwner,
+		TSubclassOf<UTerConfirmDialogWidget> FailureDialogClass, TSoftObjectPtr<UWorld> TitleMap);
+
+	/** Call when the requesting screen closes. Does not cancel disk writes already in flight. */
+	UFUNCTION(BlueprintCallable, Category="Ter|UI|LeaveGame")
+	void CancelLeaveGame(UObject* RequestOwner);
+
+	UFUNCTION(BlueprintPure, Category="Ter|UI|LeaveGame")
+	bool IsLeaveGamePending() const { return LeaveGameState != ETerLeaveGameState::Idle; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|UI|LeaveGame")
+	ETerLeaveGameState GetLeaveGameState() const { return LeaveGameState; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|UI|LeaveGame")
+	bool SupportsSaveBeforeLeaving() const;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void PlayerTick(float DeltaTime) override;
@@ -211,6 +232,27 @@ private:
 	UPROPERTY(Transient) TSubclassOf<UTerSaveSlotPopupWidget> LoadFailurePopupClass;
 	UPROPERTY(Transient) TObjectPtr<UTerSaveSlotPopupWidget> LoadFailurePopup;
 	void UpdateSugetMarkerVisibility();
+
+	void ResetLeaveGame();
+	void SetLeaveGameState(ETerLeaveGameState State);
+	void HandleLeaveGameSaveCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message);
+	void DeferLeaveGameResult(bool bSuccess);
+	bool TickLeaveGameResult(float DeltaTime);
+	bool IsLeaveGameContextValid() const;
+	UFUNCTION() void HandleLeaveGameFailureResult(ETerUIDialogResult Result);
+	FGameplayMessageListenerHandle LeaveGameSaveListener;
+	FTSTicker::FDelegateHandle LeaveGameTicker;
+	FGuid LeaveGameSaveRequestId;
+	TWeakObjectPtr<UObject> LeaveGameOwner;
+	TWeakObjectPtr<APawn> LeaveGamePawn;
+	TWeakObjectPtr<UWorld> LeaveGameWorld;
+	ETerLeaveGameAction LeaveGameAction = ETerLeaveGameAction::Quit;
+	ETerLeaveGameState LeaveGameState = ETerLeaveGameState::Idle;
+	bool bLeaveGameSaveSucceeded = false;
+	bool bResettingLeaveGame = false;
+	UPROPERTY(Transient) TSoftObjectPtr<UWorld> LeaveGameTitleMap;
+	UPROPERTY(Transient) TSubclassOf<UTerConfirmDialogWidget> LeaveGameFailureDialogClass;
+	UPROPERTY(Transient) TObjectPtr<UTerConfirmDialogWidget> LeaveGameFailureDialog;
 
 	/** Designer에서 구성한 락온 HUD 루트. 내용 위젯의 수명도 함께 유지합니다. */
 	UPROPERTY(Transient)

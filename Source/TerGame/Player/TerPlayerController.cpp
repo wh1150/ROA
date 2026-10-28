@@ -111,6 +111,7 @@ void ATerPlayerController::BeginPlay()
 
 void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ResetLeaveGame();
 	RuntimeLoadListener.Unregister();
 	FTSTicker::GetCoreTicker().RemoveTicker(LoadFailureTicker);
 	LoadFailureTicker.Reset();
@@ -146,6 +147,10 @@ void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ATerPlayerController::SetPawn(APawn* InPawn)
 {
+	if (InPawn != GetPawn())
+	{
+		ResetLeaveGame();
+	}
 	if (InPawn != GetPawn()) CloseSugetCustomization();
 	EndSugetPingAim();
 	ConsumedPingKeys.Reset();
@@ -165,6 +170,12 @@ void ATerPlayerController::SetPawn(APawn* InPawn)
 
 bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+	if (IsLeaveGamePending() && (Params.Key == EKeys::Gamepad_Special_Right
+		|| (GetLeaveGameState() != ETerLeaveGameState::SaveFailed
+			&& (Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_FaceButton_Right))))
+	{
+		return true;
+	}
 	if (IsLocalController() && Params.Event == IE_Pressed
 		&& (Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_Special_Right || Params.Key == EKeys::Gamepad_FaceButton_Right)
 		&& UTerGameplayAbility_Rest::ConsumeExitInput(Cast<ATerCharacter>(GetPawn()))) return true;
@@ -271,6 +282,10 @@ void ATerPlayerController::FlushPressedKeys()
 
 bool ATerPlayerController::TogglePauseMenu()
 {
+	if (IsLeaveGamePending())
+	{
+		return false;
+	}
 	// Rest uses cancel to rise, and never opens a pause/system menu during the session.
 	if (UTerGameplayAbility_Rest::ConsumeExitInput(Cast<ATerCharacter>(GetPawn()))) return false;
 	const UGameInstance* GameInstance = GetGameInstance();
@@ -322,6 +337,10 @@ bool ATerPlayerController::TogglePauseMenu()
 
 void ATerPlayerController::ClosePauseMenu()
 {
+	if (IsLeaveGamePending())
+	{
+		return;
+	}
 	if (LoadFailurePopup) LoadFailurePopup->ClosePopup();
 	if (PauseMenu)
 	{

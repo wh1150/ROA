@@ -83,6 +83,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
 	bool RequestAutoSave();
 
+	/** Caller allocates a nonzero ID before subscribing/requesting, including synchronous rejection. */
+	bool RequestAutoSaveWithId(FGuid RequestId);
+
 	/** Returns true when accepted. The existing load-completed message reports the eventual result. */
 	UFUNCTION(BlueprintCallable, Category = "Ter|Save")
 	bool LoadSave(const FString& SlotName);
@@ -116,6 +119,7 @@ private:
 		FString SlotName;
 		FGameplayTag RequestReason;
 		FGameplayTag SaveDataReason;
+		FGuid RequestId;
 	};
 
 	struct FSaveFileMetadata
@@ -156,7 +160,7 @@ private:
 		Applying
 	};
 
-	bool RequestSave(const FPendingSaveRequest& Request);
+	bool RequestSave(FPendingSaveRequest Request);
 	bool RequestRuntimeLoad(const FString& SlotName, FGameplayTag RequestReason);
 	bool TickRuntimeLoad(float DeltaTime);
 	void ClearRuntimeLoad();
@@ -169,7 +173,7 @@ private:
 	FTerSaveOperationCompletedMessage MakeLoadCompletion(const FString& SlotName, FGameplayTag RequestReason,
 		const FSaveLoadCandidate& Candidate, ETerSaveFailureReason FailureReason, const FString& Error) const;
 	void HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
-	bool RejectLoadBusy(ETerSaveOperation Operation, const FString& SlotName, FGameplayTag RequestReason);
+	bool RejectLoadBusy(ETerSaveOperation Operation, const FString& SlotName, FGameplayTag RequestReason, FGuid RequestId = FGuid());
 	bool RequestManualSaveToSlotInternal(int32 SlotIndex, FGameplayTag RequestReason);
 	bool LoadSaveInternal(const FString& SlotName, FGameplayTag RequestReason, bool bRequireRuntimeReady = true);
 	bool StartSave(const FPendingSaveRequest& Request);
@@ -196,7 +200,7 @@ private:
 	static FString GetManualSlotName(int32 SlotIndex);
 	static int32 GetManualSlotIndex(const FString& SlotName);
 	bool IsValidSlotName(const FString& SlotName) const;
-	bool RejectRuntimeNotReady(ETerSaveOperation Operation, const FString& SlotName, FGameplayTag RequestReason, FGameplayTag SaveDataReason);
+	bool RejectRuntimeNotReady(ETerSaveOperation Operation, const FString& SlotName, FGameplayTag RequestReason, FGameplayTag SaveDataReason, FGuid RequestId = FGuid());
 
 	bool bSaveInProgress = false;
 	ERuntimeLoadPhase RuntimeLoadPhase = ERuntimeLoadPhase::Idle;
