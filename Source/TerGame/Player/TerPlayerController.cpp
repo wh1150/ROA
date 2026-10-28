@@ -114,9 +114,10 @@ void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr)
 	{
+		Mode->NotifyTransitionPawnChanging(this);
 		Mode->CancelPlayerTransition(this);
 	}
-	CancelScreenFade();
+	CancelScreenFadeInternal();
 	SetTransitionInputBlocked(false);
 	ResetLeaveGame();
 	RuntimeLoadListener.Unregister();
@@ -629,7 +630,11 @@ void ATerPlayerController::SetupInputComponent()
 
 	for (const FTerInputAction& Action : InputConfig->NativeInputActions)
 	{
-		if (Action.InputAction && (Action.InputTag == TerPlayerTags::Input_Look_Mouse
+		if (Action.InputAction && Action.InputTag == TerPlayerTags::Input_Respawn)
+		{
+			EnhancedInputComponent->BindAction(Action.InputAction, ETriggerEvent::Started, this, &ThisClass::Input_Respawn);
+		}
+		else if (Action.InputAction && (Action.InputTag == TerPlayerTags::Input_Look_Mouse
 			|| Action.InputTag == TerPlayerTags::Input_Look_Gamepad))
 		{
 			EnhancedInputComponent->BindActionValue(Action.InputAction);

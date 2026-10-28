@@ -3,6 +3,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
+#include "GameModes/TerGameMode.h"
 #include "GameModes/TerExperienceDefinition.h"
 #include "GameModes/TerExperienceManagerComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -24,6 +25,11 @@ bool ATerPlayerController::SupportsSaveBeforeLeaving() const
 bool ATerPlayerController::RequestLeaveGame(const ETerLeaveGameAction Action, const bool bSaveBeforeLeaving,
 	UObject* RequestOwner, TSubclassOf<UTerConfirmDialogWidget> FailureDialogClass, const TSoftObjectPtr<UWorld> TitleMap)
 {
+	const ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr;
+	if (bTransitionInputBlocked || (Mode && Mode->IsPlayerTransitionPending()))
+	{
+		return false;
+	}
 	if (!IsLocalController() || !HasAuthority() || IsActorBeingDestroyed() || bResettingLeaveGame || IsLeaveGamePending() || !IsValid(RequestOwner))
 	{
 		return false;
@@ -127,6 +133,10 @@ void ATerPlayerController::SetLeaveGameState(const ETerLeaveGameState State)
 		return;
 	}
 	LeaveGameState = State;
+	if (ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr)
+	{
+		Mode->UpdateRespawnInput();
+	}
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
 		FTerLeaveGameStateMessage Message;

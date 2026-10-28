@@ -14,6 +14,7 @@ class ATerPlayerState;
 class APlayerController;
 class ATerPlayerController;
 class ATerCharacter;
+class UTerPlayerAbilitySystemComponent;
 struct FTerSaveOperationCompletedMessage;
 
 /**
@@ -34,6 +35,8 @@ public:
 	virtual bool PlayerCanRestart_Implementation(APlayerController* Player) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	bool RequestPlayerRespawn(ATerPlayerController* Controller);
+	bool RequestPlayerRespawnFromInput(ATerPlayerController* Controller);
+	void UpdateRespawnInput();
 	void CancelPlayerTransition(ATerPlayerController* Controller);
 	void NotifyTransitionPawnChanging(ATerPlayerController* Controller);
 	bool IsPlayerTransitionPending() const;
@@ -64,6 +67,30 @@ protected:
 	bool bIsTitleWorld = false;
 
 private:
+	void RegisterRespawnInput(ATerPlayerState* PlayerState);
+	void UnregisterRespawnInput();
+	void HandleRespawnInputDeadChanged(FGameplayTag Tag, int32 Count);
+	void CancelRespawnInput();
+	void HandleRespawnInputDelayElapsed();
+	void SetRespawnInputReady(bool bReady);
+	UFUNCTION()
+	void HandleRespawnInputControllerEndPlay(AActor* Actor, EEndPlayReason::Type Reason);
+	TWeakObjectPtr<UTerPlayerAbilitySystemComponent> RespawnInputASC;
+	TWeakObjectPtr<ATerPlayerController> RespawnInputController;
+	FDelegateHandle RespawnInputDeadHandle;
+	FTimerHandle RespawnInputTimer;
+	bool bRespawnInputReady = false;
+	bool bRespawnInputDelayElapsed = false;
+	bool bRespawnInputPawnChanged = false;
+	bool bRespawnRequestInProgress = false;
+	bool bRespawnInputShuttingDown = false;
+	// Retain serialized names so existing GameMode Blueprint overrides survive D50's change.
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Respawn", meta=(DisplayName="Respawn Input Enabled"))
+	bool bAutoRespawnEnabled = true;
+	/** World-time delay before accepting respawn input; pauses with the game. */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Respawn", meta=(ClampMin="0.0", Units="s", DisplayName="Respawn Input Delay"))
+	float AutoRespawnDelay = 6.5f;
+
 	void HandleRuntimeLoadStarted();
 	void HandleSaveSectionsApplied();
 	void HandlePlayerLoadCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message);
@@ -90,6 +117,7 @@ private:
 	bool bTransitionFinishing = false;
 	bool bTransitionSpawnHeld = false;
 	bool bTransitionWantsSeat = false;
+	bool bTransitionOwnsFade = false;
 	bool bStartPhaseAfterLoad = false;
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Respawn", meta=(ClampMin="0.0"))
 	float RespawnFadeOutDuration = 0.35f;

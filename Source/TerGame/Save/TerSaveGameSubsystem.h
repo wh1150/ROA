@@ -14,6 +14,7 @@ struct FStreamableHandle;
 
 DECLARE_MULTICAST_DELEGATE(FTerRuntimeLoadStarted);
 DECLARE_MULTICAST_DELEGATE(FTerSaveSectionsApplied);
+DECLARE_DELEGATE_RetVal(bool, FTerCanStartRuntimeLoad);
 
 UENUM(BlueprintType)
 enum class ETerSaveReason : uint8
@@ -61,6 +62,8 @@ public:
 	FTerRuntimeLoadStarted OnRuntimeLoadStarted;
 	/** All sections are applied/discarded, while the runtime loading screen is still held. */
 	FTerSaveSectionsApplied OnSaveSectionsApplied;
+	/** Optional world-owned admission gate, evaluated before accepting a runtime load. */
+	FTerCanStartRuntimeLoad CanStartRuntimeLoad;
 	/** Runtime-only presentation barrier. Acquire on load start; release after all sections and player placement are ready. */
 	bool HoldRuntimeLoadPresentation(UObject* Owner);
 	void CompleteRuntimeLoadPresentation(UObject* Owner, bool bSuccess);

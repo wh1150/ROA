@@ -122,7 +122,7 @@ void UTerPlayerCheatExtension::TerPlayerDie()
 	Resolution.bKilled = true;
 	// Exercise the existing death entry without changing death detection or adding a revive shortcut.
 	Combat->HandleDamageResolved(FTerGameplayEffectContext(), Hit, Resolution);
-	UE_LOG(LogTer, Log, TEXT("PLAYER CHEAT: death requested; use TerRespawn after the death presentation."));
+	UE_LOG(LogTer, Log, TEXT("PLAYER CHEAT: death requested; automatic respawn follows when enabled. TerRespawn skips the delay."));
 #endif
 }
 

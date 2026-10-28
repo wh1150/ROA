@@ -1,24 +1,36 @@
 #include "GameModes/TerGameMode.h"
 
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
+#include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "Character/TerCharacter.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameModes/TerExperienceDefinition.h"
 #include "Interaction/Action/TerInteractionAction_Rest.h"
 #include "Kismet/GameplayStatics.h"
 #include "LoadingScreenManager.h"
+#include "Misc/ScopeExit.h"
 #include "Player/Abilities/TerGameplayAbility_Rest.h"
 #include "Player/TerPlayerController.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerRespawnTags.h"
 #include "Save/TerSaveGameSubsystem.h"
 #include "TerLogChannels.h"
+#include "TimerManager.h"
 #include "World/Progress/TerWorldProgressComponent.h"
 #include "World/Progress/TerWorldProgressSubsystem.h"
 #include "World/Reset/TerWorldResetSubsystem.h"
+
+namespace TerGameMode_RespawnPrivate
+{
+#if !UE_BUILD_SHIPPING
+	constexpr uint64 RespawnInputDebugKey = 0x5445525253504E49ULL;
+#endif
+}
 
 bool ATerGameMode::IsPlayerTransitionPending() const
 {
@@ -30,18 +42,28 @@ bool ATerGameMode::CanStartPlayerLoad() const
 	const ATerPlayerController* Controller = Cast<ATerPlayerController>(UGameplayStatics::GetPlayerController(this, 0));
 	return HasAuthority() && !bIsTitleWorld && !bTransitionFinishing && !IsPlayerTransitionPending()
 		&& IsValid(Controller) && IsValid(Controller->GetPawn()) && Controller->IsLocalController()
-		&& !Controller->IsLeaveGamePending();
+		&& !Controller->IsLeaveGamePending() && !Controller->IsScreenFadeActive();
 }
 
 bool ATerGameMode::RequestPlayerRespawn(ATerPlayerController* Controller)
 {
+	if (bRespawnRequestInProgress)
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { UpdateRespawnInput(); };
+	TGuardValue<bool> RequestGuard(bRespawnRequestInProgress, true);
+	if (RespawnInputController == Controller)
+	{
+		CancelRespawnInput();
+	}
 	const UTerPlayerAbilitySystemComponent* ASC = IsValid(Controller)
 		                                              ? Controller->GetTerAbilitySystemComponent()
 		                                              : nullptr;
 	const UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>();
 	if (!HasAuthority() || !bGameplayRuntimeStarted || bIsTitleWorld || !ASC || !Controller->GetPawn()
 		|| !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)
-		|| Controller->IsLeaveGamePending() || (Save && Save->IsRuntimeLoadPending()))
+		|| Controller->IsLeaveGamePending() || Controller->IsScreenFadeActive() || (Save && Save->IsRuntimeLoadPending()))
 	{
 		return false;
 	}
@@ -49,7 +71,8 @@ bool ATerGameMode::RequestPlayerRespawn(ATerPlayerController* Controller)
 	{
 		return false;
 	}
-	if (!Controller->RequestScreenFade(true, RespawnFadeOutDuration))
+	bTransitionOwnsFade = Controller->RequestScreenFadeInternal(true, RespawnFadeOutDuration);
+	if (!bTransitionOwnsFade)
 	{
 		FinishPlayerTransition(false);
 		return false;
@@ -71,6 +94,7 @@ bool ATerGameMode::BeginPlayerTransition(ATerPlayerController* Controller, bool 
 	TransitionRestPoint.Reset();
 	const uint32 Serial = ++TransitionSerial;
 	bTransitionWantsSeat = false;
+	bTransitionOwnsFade = false;
 	bTransitionFromLoad = bFromLoad;
 	bTransitionLoadApplied = false;
 	TransitionState = bFromLoad ? ETerPlayerTransitionState::Loading : ETerPlayerTransitionState::FadingOut;
@@ -80,6 +104,10 @@ bool ATerGameMode::BeginPlayerTransition(ATerPlayerController* Controller, bool 
 	Controller->SetTransitionInputBlocked(true);
 	if (Serial != TransitionSerial || !IsValid(Controller) || !IsPlayerTransitionPending())
 	{
+		if (Serial == TransitionSerial && IsPlayerTransitionPending())
+		{
+			FinishPlayerTransition(false);
+		}
 		return false;
 	}
 	PlayerTransitionTicker = FTSTicker::GetCoreTicker().AddTicker(
@@ -96,6 +124,7 @@ void ATerGameMode::HandleRuntimeLoadStarted()
 	}
 	ATerPlayerController* Controller = Cast<ATerPlayerController>(UGameplayStatics::GetPlayerController(this, 0));
 	UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>();
+	CancelRespawnInput();
 	if (!Save || !Save->HoldRuntimeLoadPresentation(this))
 	{
 		return;
@@ -128,6 +157,7 @@ void ATerGameMode::HandleSaveSectionsApplied()
 
 void ATerGameMode::HandlePlayerLoadCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message)
 {
+	ON_SCOPE_EXIT { UpdateRespawnInput(); };
 	if (Message.Result == ETerSaveOperationResult::Rejected || bIsTitleWorld)
 	{
 		return;
@@ -251,6 +281,13 @@ bool ATerGameMode::PrepareTransitionPlayer()
 		return false;
 	}
 	UTerGameplayAbility_Rest::AbortForCharacter(Character);
+	if (bTransitionFromLoad && !bReplacePawn)
+	{
+		if (!UTerGameplayAbility_Rest::PrepareForLoad(Character))
+		{
+			return false;
+		}
+	}
 	if (Serial != TransitionSerial || !IsValid(Character))
 	{
 		return false;
@@ -266,7 +303,18 @@ bool ATerGameMode::PrepareTransitionPlayer()
 	{
 		return false;
 	}
-	if (bReplacePawn && !PlayerState->RestoreForRestOrRespawn())
+	if (bTransitionFromLoad && bReplacePawn)
+	{
+		// AttributeSets live on PlayerState, so a new pawn still has the old zero Health.
+		// Refill only unsaved resources; retain loaded charges and effects/equipment state.
+		ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetHealthAttribute(),
+			ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxHealthAttribute()));
+		ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetPoiseAttribute(),
+			ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxPoiseAttribute()));
+		ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(),
+			ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute()));
+	}
+	if (!bTransitionFromLoad && bReplacePawn && !PlayerState->RestoreForRestOrRespawn())
 	{
 		UE_LOG(LogTer, Warning,
 		       TEXT("Player respawn: recovery reported partial failure; continuing with the initialized avatar."));
@@ -279,7 +327,8 @@ bool ATerGameMode::PrepareTransitionPlayer()
 	}
 	if (RestPoint)
 	{
-		return UTerInteractionAction_Rest::StartSeatedAtRestPoint(Character, RestPoint, false, true);
+		return UTerInteractionAction_Rest::StartSeatedAtRestPoint(Character, RestPoint, false, true)
+			&& UTerGameplayAbility_Rest::IsSeatedReady(Character);
 	}
 	return true;
 }
@@ -312,7 +361,8 @@ bool ATerGameMode::TickPlayerTransition(float DeltaTime)
 		{
 			return true;
 		}
-		if (!Controller->RequestScreenFade(true, 0.0f))
+		bTransitionOwnsFade = Controller->RequestScreenFadeInternal(true, 0.0f);
+		if (!bTransitionOwnsFade)
 		{
 			FinishPlayerTransition(false);
 			return false;
@@ -382,7 +432,11 @@ bool ATerGameMode::TickPlayerTransition(float DeltaTime)
 		}
 		else
 		{
-			if (!Save || !Save->RequestAutoSave())
+			if (!LoadedExperience || !LoadedExperience->bSupportsSaveRuntime)
+			{
+				UE_LOG(LogTer, Verbose, TEXT("Player respawn: skipping AutoSave; Experience does not support save runtime."));
+			}
+			else if (!Save || !Save->RequestAutoSave())
 			{
 				UE_LOG(LogTer, Warning, TEXT("Player respawn: AutoSave request failed; continuing presentation."));
 			}
@@ -409,7 +463,7 @@ bool ATerGameMode::TickPlayerTransition(float DeltaTime)
 		{
 			return false;
 		}
-		if (!Controller->RequestScreenFade(false, RespawnFadeInDuration))
+		if (!Controller->RequestScreenFadeInternal(false, RespawnFadeInDuration))
 		{
 			FinishPlayerTransition(false);
 			return false;
@@ -444,6 +498,7 @@ void ATerGameMode::FinishPlayerTransition(bool bSuccess)
 	{
 		return;
 	}
+	ON_SCOPE_EXIT { UpdateRespawnInput(); };
 	TGuardValue<bool> FinishingGuard(bTransitionFinishing, true);
 	++TransitionSerial;
 	FTSTicker::GetCoreTicker().RemoveTicker(PlayerTransitionTicker);
@@ -458,7 +513,7 @@ void ATerGameMode::FinishPlayerTransition(bool bSuccess)
 	{
 		UE_LOG(LogTer, Warning,
 		       TEXT(
-			       "Player transition cancelled/failed. Pending enemy creation is discarded if no living avatar remains."
+			       "Player transition cancelled/failed. Pending enemies resume only with a living avatar and valid world/controller."
 		       ));
 		UTerGameplayAbility_Rest::AbortForCharacter(Character);
 	}
@@ -476,16 +531,20 @@ void ATerGameMode::FinishPlayerTransition(bool bSuccess)
 			                                          : nullptr;
 		if (UTerWorldResetSubsystem* Reset = GetWorld() ? GetWorld()->GetSubsystem<UTerWorldResetSubsystem>() : nullptr)
 		{
-			Reset->EndEnemySpawnHold(this, bTransitionFromLoad && IsValid(Character) && Combat && !Combat->IsDead()
+			Reset->EndEnemySpawnHold(this, IsValid(Character) && Combat && !Combat->IsDead()
 			                         && !GetWorld()->bIsTearingDown && IsValid(Controller) && !Controller->
 			                         IsActorBeingDestroyed());
 		}
 	}
 	if (Controller)
 	{
-		Controller->CancelScreenFade();
+		if (bTransitionOwnsFade)
+		{
+			Controller->CancelScreenFadeInternal();
+		}
 		Controller->SetTransitionInputBlocked(false);
 	}
+	bTransitionOwnsFade = false;
 	SetPlayerTransitionState(bSuccess ? ETerPlayerTransitionState::Idle : ETerPlayerTransitionState::Failed);
 	TransitionController.Reset();
 	TransitionPawn.Reset();
@@ -504,12 +563,19 @@ void ATerGameMode::NotifyTransitionPawnChanging(ATerPlayerController* Controller
 {
 	if (!bTransitionReplacingPawn)
 	{
+		if (RespawnInputController == Controller)
+		{
+			bRespawnInputPawnChanged = true;
+			CancelRespawnInput();
+		}
 		CancelPlayerTransition(Controller);
 	}
 }
 
 void ATerGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	bRespawnInputShuttingDown = true;
+	UnregisterRespawnInput();
 	if (IsPlayerTransitionPending())
 	{
 		FinishPlayerTransition(false);
@@ -520,7 +586,158 @@ void ATerGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		Save->OnRuntimeLoadStarted.Remove(LoadStartedHandle);
 		Save->OnSaveSectionsApplied.Remove(SectionsAppliedHandle);
+		if (Save->CanStartRuntimeLoad.IsBoundToObject(this))
+		{
+			Save->CanStartRuntimeLoad.Unbind();
+		}
 	}
 	PlayerLoadListener.Unregister();
 	Super::EndPlay(EndPlayReason);
+}
+
+void ATerGameMode::RegisterRespawnInput(ATerPlayerState* PlayerState)
+{
+	ATerPlayerController* Controller = PlayerState ? Cast<ATerPlayerController>(PlayerState->GetOwner()) : nullptr;
+	UTerPlayerAbilitySystemComponent* ASC = PlayerState ? PlayerState->GetTerAbilitySystemComponent() : nullptr;
+	if (!HasAuthority() || bIsTitleWorld || !IsValid(Controller) || !Controller->IsLocalController() || !ASC)
+	{
+		return;
+	}
+	if (RespawnInputController == Controller && RespawnInputASC == ASC)
+	{
+		return;
+	}
+	UnregisterRespawnInput();
+	RespawnInputController = Controller;
+	RespawnInputASC = ASC;
+	RespawnInputDeadHandle = ASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead,
+		EGameplayTagEventType::NewOrRemoved).AddUObject(this, &ThisClass::HandleRespawnInputDeadChanged);
+	Controller->OnEndPlay.AddDynamic(this, &ThisClass::HandleRespawnInputControllerEndPlay);
+	UpdateRespawnInput();
+}
+
+void ATerGameMode::UnregisterRespawnInput()
+{
+	ATerPlayerController* Controller = RespawnInputController.Get();
+	if (UTerPlayerAbilitySystemComponent* ASC = RespawnInputASC.Get())
+	{
+		ASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead,
+			EGameplayTagEventType::NewOrRemoved).Remove(RespawnInputDeadHandle);
+	}
+	if (Controller)
+	{
+		Controller->OnEndPlay.RemoveDynamic(this, &ThisClass::HandleRespawnInputControllerEndPlay);
+	}
+	RespawnInputDeadHandle.Reset();
+	RespawnInputASC.Reset();
+	bRespawnInputDelayElapsed = false;
+	bRespawnInputPawnChanged = false;
+	// Clear the ASC before publishing not-ready; teardown listeners cannot re-arm the wait.
+	CancelRespawnInput();
+	RespawnInputController.Reset();
+}
+
+void ATerGameMode::HandleRespawnInputControllerEndPlay(AActor* Actor, EEndPlayReason::Type Reason)
+{
+	UnregisterRespawnInput();
+}
+
+void ATerGameMode::CancelRespawnInput()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(RespawnInputTimer);
+	}
+	SetRespawnInputReady(false);
+}
+
+void ATerGameMode::HandleRespawnInputDeadChanged(FGameplayTag Tag, int32 Count)
+{
+	bRespawnInputDelayElapsed = false;
+	bRespawnInputPawnChanged = false;
+	CancelRespawnInput();
+	if (Count > 0)
+	{
+		UpdateRespawnInput();
+	}
+}
+
+void ATerGameMode::UpdateRespawnInput()
+{
+	UWorld* World = GetWorld();
+	ATerPlayerController* Controller = RespawnInputController.Get();
+	const UTerPlayerAbilitySystemComponent* ASC = RespawnInputASC.Get();
+	if (!HasAuthority() || !bAutoRespawnEnabled || bRespawnInputShuttingDown || !bGameplayRuntimeStarted
+		|| bIsTitleWorld || bSaveRuntimeFailureLatched || bRespawnInputPawnChanged
+		|| !World || World->bIsTearingDown || !IsValid(Controller) || Controller->IsActorBeingDestroyed()
+		|| Controller->GetWorld() != World || !IsValid(Controller->GetPawn()) || !ASC
+		|| Controller->GetTerAbilitySystemComponent() != ASC
+		|| !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead))
+	{
+		CancelRespawnInput();
+		return;
+	}
+	if (!bRespawnInputDelayElapsed && !World->GetTimerManager().IsTimerActive(RespawnInputTimer))
+	{
+		if (!FMath::IsFinite(AutoRespawnDelay) || AutoRespawnDelay < 0.0f)
+		{
+			UE_LOG(LogTer, Warning, TEXT("Respawn input requires a finite nonnegative delay."));
+			SetRespawnInputReady(false);
+			return;
+		}
+		// World time: pauses with the game. Even zero waits until EnterDeath has returned.
+		World->GetTimerManager().SetTimer(RespawnInputTimer, this, &ThisClass::HandleRespawnInputDelayElapsed,
+			FMath::Max(AutoRespawnDelay, KINDA_SMALL_NUMBER), false);
+	}
+	const UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>();
+	SetRespawnInputReady(bRespawnInputDelayElapsed && !bRespawnRequestInProgress
+		&& !IsPlayerTransitionPending() && !bTransitionFinishing && !Controller->IsLeaveGamePending()
+		&& !Controller->IsTransitionInputBlocked() && !(Save && Save->IsRuntimeLoadPending()));
+}
+
+void ATerGameMode::HandleRespawnInputDelayElapsed()
+{
+	bRespawnInputDelayElapsed = true;
+	UpdateRespawnInput();
+}
+
+bool ATerGameMode::RequestPlayerRespawnFromInput(ATerPlayerController* Controller)
+{
+	// Inspect the existing wait first: early presses are never buffered or promoted to requests.
+	if (!bRespawnInputReady || RespawnInputController != Controller)
+	{
+		return false;
+	}
+	UpdateRespawnInput();
+	return bRespawnInputReady && RequestPlayerRespawn(Controller);
+}
+
+void ATerGameMode::SetRespawnInputReady(bool bReady)
+{
+	if (bRespawnInputReady == bReady)
+	{
+		return;
+	}
+	bRespawnInputReady = bReady;
+#if !UE_BUILD_SHIPPING
+	if (GEngine)
+	{
+		if (bReady)
+		{
+			GEngine->AddOnScreenDebugMessage(TerGameMode_RespawnPrivate::RespawnInputDebugKey,
+				MAX_flt, FColor::White, TEXT("버튼을 눌러 부활"));
+		}
+		else
+		{
+			GEngine->RemoveOnScreenDebugMessage(TerGameMode_RespawnPrivate::RespawnInputDebugKey);
+		}
+	}
+#endif
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		FTerRespawnInputReadyMessage Message;
+		Message.PlayerController = RespawnInputController.Get();
+		Message.bReady = bReady;
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerRespawnTags::Message_Respawn_InputReady, Message);
+	}
 }

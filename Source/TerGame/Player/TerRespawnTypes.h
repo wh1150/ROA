@@ -5,6 +5,18 @@
 
 class ATerPlayerController;
 
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerRespawnInputReadyMessage
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly)
+	TObjectPtr<ATerPlayerController> PlayerController = nullptr;
+
+	UPROPERTY(BlueprintReadOnly)
+	bool bReady = false;
+};
+
 UENUM(BlueprintType)
 enum class ETerPlayerTransitionState : uint8
 {

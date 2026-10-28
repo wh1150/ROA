@@ -58,6 +58,7 @@ void ATerGameMode::InitGameState()
 	{
 		LoadStartedHandle = Save->OnRuntimeLoadStarted.AddUObject(this, &ThisClass::HandleRuntimeLoadStarted);
 		SectionsAppliedHandle = Save->OnSaveSectionsApplied.AddUObject(this, &ThisClass::HandleSaveSectionsApplied);
+		Save->CanStartRuntimeLoad.BindUObject(this, &ThisClass::CanStartPlayerLoad);
 		PlayerLoadListener = UGameplayMessageSubsystem::Get(this).RegisterListener<FTerSaveOperationCompletedMessage>(
 			TerSaveTags::Message_LoadCompleted, this, &ThisClass::HandlePlayerLoadCompleted);
 	}
@@ -231,6 +232,7 @@ void ATerGameMode::RegisterSaveSectionBundle(ATerPlayerState* PlayerState)
 
 	PlayerState->OnSaveSectionBundleReady.RemoveAll(this);
 	PlayerState->OnSaveSectionBundleReady.AddUObject(this, &ThisClass::HandleSaveSectionBundleReady);
+	RegisterRespawnInput(PlayerState);
 }
 
 void ATerGameMode::TryStartGameplayRuntime()
@@ -290,6 +292,7 @@ void ATerGameMode::TryStartGameplayRuntime()
 	}
 	if (WorldProgress && !bIsTitleWorld) WorldProgress->BeginGameplayRuntime();
 	bGameplayRuntimeStarted = true;
+	UpdateRespawnInput();
 	const UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>();
 	if (Save && Save->IsRuntimeLoadPending())
 	{

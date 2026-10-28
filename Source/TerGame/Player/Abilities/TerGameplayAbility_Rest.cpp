@@ -7,11 +7,15 @@
 #include "Animation/AnimMontage.h"
 #include "Character/TerCharacter.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
+#include "GameFramework/GameStateBase.h"
+#include "GameModes/TerExperienceDefinition.h"
+#include "GameModes/TerExperienceManagerComponent.h"
 #include "Interaction/Action/TerInteractionAction_Rest.h"
 #include "Player/Component/TerLockOnComponent.h"
 #include "Player/Event/TerPlayerEventTags.h"
@@ -131,6 +135,52 @@ void UTerGameplayAbility_Rest::AbortForCharacter(ATerCharacter* Character)
 	{
 		Rest->Abort();
 	}
+}
+
+bool UTerGameplayAbility_Rest::PrepareForLoad(ATerCharacter* Character)
+{
+	UTerPlayerAbilitySystemComponent* ASC = IsValid(Character) ? Character->GetTerAbilitySystemComponent() : nullptr;
+	if (!ASC || !Character->HasAuthority() || ASC->GetAvatarActor() != Character
+		|| ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead))
+	{
+		return false;
+	}
+	ASC->ResetActionInput();
+	// Some actions (e.g. Dash) own a blocker tag without an asset tag. Preserve only equipment passives.
+	const FGameplayTagContainer PreservedAbilities(TerCombatGameplayTags::Ability_EquipmentPassive);
+	ASC->CancelAbilities(nullptr, &PreservedAbilities);
+	if (!IsValid(Character) || ASC->GetAvatarActor() != Character)
+	{
+		return false;
+	}
+	if (UTerPlayerCombatComponent* Combat = Character->FindComponentByClass<UTerPlayerCombatComponent>())
+	{
+		Combat->StopGuardReaction();
+		if (!IsValid(Character) || ASC->GetAvatarActor() != Character)
+		{
+			return false;
+		}
+		Combat->FinishReaction();
+	}
+	if (!IsValid(Character) || ASC->GetAvatarActor() != Character
+		|| ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead))
+	{
+		return false;
+	}
+	// Keep this aligned with Rest admission, excluding death and the separately aborted Rest session.
+	FGameplayTagContainer CleanupTags = GetDefault<UTerGameplayAbility_Rest>()->ActivationBlockedTags;
+	CleanupTags.RemoveTag(TerCombatGameplayTags::State_Dead);
+	CleanupTags.RemoveTag(TerPlayerTags::State_Action_Rest);
+	FGameplayTagContainer OwnedTags;
+	ASC->GetOwnedGameplayTags(OwnedTags);
+	CleanupTags.AppendTags(OwnedTags.Filter(CleanupTags));
+	for (const FGameplayTag Tag : CleanupTags)
+	{
+		ASC->SetLooseGameplayTagCount(Tag, 0);
+	}
+	ASC->ResetActionInput();
+	return IsValid(Character) && ASC->GetAvatarActor() == Character
+		&& !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead);
 }
 
 bool UTerGameplayAbility_Rest::IsSessionCurrent() const
@@ -396,7 +446,14 @@ bool UTerGameplayAbility_Rest::ProcessRest()
 	}
 	UGameInstance* GameInstance = GetWorld()->GetGameInstance();
 	UTerSaveGameSubsystem* Save = GameInstance ? GameInstance->GetSubsystem<UTerSaveGameSubsystem>() : nullptr;
-	if (!Save || !Save->RequestAutoSave())
+	const AGameStateBase* GameState = GetWorld()->GetGameState();
+	const UTerExperienceManagerComponent* Experience = GameState
+		? GameState->FindComponentByClass<UTerExperienceManagerComponent>() : nullptr;
+	if (!Experience || !Experience->IsExperienceLoaded() || !Experience->GetCurrentExperienceChecked()->bSupportsSaveRuntime)
+	{
+		UE_LOG(LogTer, Verbose, TEXT("Rest '%s': skipping AutoSave; Experience does not support save runtime."), *GetNameSafe(RestPoint.Get()));
+	}
+	else if (!Save || !Save->RequestAutoSave())
 	{
 		UE_LOG(LogTer, Warning, TEXT("Rest '%s': AutoSave request failed."), *GetNameSafe(RestPoint.Get()));
 	}

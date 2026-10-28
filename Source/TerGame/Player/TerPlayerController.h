@@ -185,6 +185,9 @@ protected:
 	//~End of AController interface
 
 private:
+	friend class ATerGameMode;
+	bool RequestScreenFadeInternal(bool bToBlack, float Duration);
+	void CancelScreenFadeInternal();
 	bool TickScreenFade(float DeltaTime);
 	void UpdateTransitionInputBlocker();
 	void BroadcastScreenFade(bool bCancelled);
@@ -298,6 +301,7 @@ private:
 	void Input_AbilityInputTagPressed(FGameplayTag InputTag);
 	void Input_AbilityInputTagReleased(FGameplayTag InputTag);
 	void Input_LockOn();
+	void Input_Respawn();
 	void Input_Scan();
 	void Input_InteractionWheel(const FInputActionValue& Value);
 	void Input_QuickBarSlot(int32 SlotIndex);

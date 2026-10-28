@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Save/TerSaveGameSubsystem.h"
-#include "GameModes/TerGameMode.h"
 
 #include "Async/Async.h"
 #include "Engine/World.h"
@@ -397,8 +396,7 @@ bool UTerSaveGameSubsystem::RequestRuntimeLoad(const FString& SlotName, const FG
 {
 	if (!IsRuntimeReady()) return RejectRuntimeNotReady(ETerSaveOperation::Load, SlotName, RequestReason, FGameplayTag());
 	if (IsRuntimeLoadPending()) return RejectLoadBusy(ETerSaveOperation::Load, SlotName, RequestReason);
-	if (const ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr;
-		Mode && !Mode->CanStartPlayerLoad())
+	if (CanStartRuntimeLoad.IsBound() && !CanStartRuntimeLoad.Execute())
 	{
 		return RejectLoadBusy(ETerSaveOperation::Load, SlotName, RequestReason);
 	}

@@ -30,6 +30,8 @@ public:
 	static void AbortForCharacter(ATerCharacter* Character);
 	static bool IsSeatedReady(ATerCharacter* Character);
 	static bool EnableExitInput(ATerCharacter* Character);
+	/** Clear transient actions/reactions before seating an existing living avatar after load. */
+	static bool PrepareForLoad(ATerCharacter* Character);
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Rest")
 	void NotifyFogCovered();

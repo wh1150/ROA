@@ -52,7 +52,7 @@ namespace TerPlayerController_RespawnPrivate
 		}
 
 	private:
-		bool IsBlocked() const { return Controller.IsValid() && Controller->IsTransitionInputBlocked(); }
+		bool IsBlocked() const { return !GIsEditor && Controller.IsValid() && Controller->IsTransitionInputBlocked(); }
 		TWeakObjectPtr<ATerPlayerController> Controller;
 	};
 }
@@ -61,6 +61,17 @@ bool ATerPlayerController::RequestRespawn()
 {
 	ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr;
 	return Mode && Mode->RequestPlayerRespawn(this);
+}
+
+void ATerPlayerController::Input_Respawn()
+{
+	if (IsLocalController() && !IsTransitionInputBlocked())
+	{
+		if (ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr)
+		{
+			Mode->RequestPlayerRespawnFromInput(this);
+		}
+	}
 }
 
 ETerPlayerTransitionState ATerPlayerController::GetPlayerTransitionState() const
@@ -86,6 +97,10 @@ void ATerPlayerController::SetTransitionInputBlocked(bool bBlocked)
 
 void ATerPlayerController::UpdateTransitionInputBlocker()
 {
+	if (ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr)
+	{
+		Mode->UpdateRespawnInput();
+	}
 	const bool bBlocked = IsTransitionInputBlocked();
 	if (bBlocked != bTransitionIgnoredInput)
 	{
@@ -115,6 +130,16 @@ void ATerPlayerController::UpdateTransitionInputBlocker()
 }
 
 bool ATerPlayerController::RequestScreenFade(bool bToBlack, float Duration)
+{
+	const ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr;
+	if (bTransitionInputBlocked || (Mode && Mode->IsPlayerTransitionPending()))
+	{
+		return false;
+	}
+	return RequestScreenFadeInternal(bToBlack, Duration);
+}
+
+bool ATerPlayerController::RequestScreenFadeInternal(bool bToBlack, float Duration)
 {
 	UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
 	if (!IsLocalController() || IsActorBeingDestroyed() || !Viewport || !FSlateApplication::IsInitialized()
@@ -148,7 +173,7 @@ bool ATerPlayerController::TickScreenFade(float DeltaTime)
 {
 	if (!GetWorld() || !GetWorld()->GetGameViewport() || GetWorld()->bIsTearingDown || IsActorBeingDestroyed())
 	{
-		CancelScreenFade();
+		CancelScreenFadeInternal();
 		return false;
 	}
 	const float Progress = ScreenFadeDuration > 0.0f
@@ -173,6 +198,16 @@ bool ATerPlayerController::TickScreenFade(float DeltaTime)
 }
 
 void ATerPlayerController::CancelScreenFade()
+{
+	const ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr;
+	if (bTransitionInputBlocked || (Mode && Mode->IsPlayerTransitionPending()))
+	{
+		return;
+	}
+	CancelScreenFadeInternal();
+}
+
+void ATerPlayerController::CancelScreenFadeInternal()
 {
 	const bool bHadFade = IsScreenFadeActive() || ScreenFadeWidget.IsValid();
 	FTSTicker::GetCoreTicker().RemoveTicker(ScreenFadeTicker);
