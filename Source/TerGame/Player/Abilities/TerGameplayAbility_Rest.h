@@ -12,7 +12,9 @@ enum class ETerRestStartMode : uint8
 {
 	Interaction,
 	SeatedPresentationOnly,
-	SeatedWithRestProcessing
+	SeatedWithRestProcessing,
+	SeatedPresentationHeld,
+	SeatedWithRestProcessingHeld
 };
 
 /** One authority-only rest session on the PlayerState ASC; automatically removed on end. */
@@ -26,6 +28,8 @@ public:
 	static bool Start(ATerCharacter* Character, AActor* RestPoint, UTerInteractionAction_Rest* Action, ETerRestStartMode Mode);
 	static bool ConsumeExitInput(ATerCharacter* Character);
 	static void AbortForCharacter(ATerCharacter* Character);
+	static bool IsSeatedReady(ATerCharacter* Character);
+	static bool EnableExitInput(ATerCharacter* Character);
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Rest")
 	void NotifyFogCovered();
@@ -79,13 +83,13 @@ private:
 	FDelegateHandle ReactingHandle;
 	FTimerHandle MontageTimer;
 	FTimerHandle FogTimer;
-	FTimerHandle AutoRiseTimer;
 	EPhase Phase = EPhase::Sitting;
 	uint8 PreviousMovementMode = 0;
 	uint8 PreviousCustomMode = 0;
 	bool bPreviousControllerYaw = false;
 	bool bMovementLocked = false;
-	bool bAutoRise = false;
+	bool bSeatedStart = false;
+	bool bExitInputEnabled = true;
 	bool bProcessRest = false;
 	bool bProcessedRest = false;
 	bool bFogActive = false;

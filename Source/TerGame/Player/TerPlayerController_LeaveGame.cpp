@@ -70,6 +70,10 @@ bool ATerPlayerController::RequestLeaveGame(const ETerLeaveGameAction Action, co
 	SetLeaveGameState(ETerLeaveGameState::Saving);
 	if (!IsLeaveGameContextValid() || LeaveGameSaveRequestId != RequestId)
 	{
+		if (IsLeaveGamePending())
+		{
+			ResetLeaveGame();
+		}
 		return false;
 	}
 	UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>();
@@ -173,6 +177,10 @@ bool ATerPlayerController::TickLeaveGameResult(float DeltaTime)
 		SetLeaveGameState(ETerLeaveGameState::SaveFailed);
 		if (!IsLeaveGameContextValid())
 		{
+			if (IsLeaveGamePending())
+			{
+				ResetLeaveGame();
+			}
 			return false;
 		}
 		UTerUIManagerSubsystem* Manager = GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>();

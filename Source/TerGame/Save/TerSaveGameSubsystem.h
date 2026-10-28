@@ -40,7 +40,7 @@ public:
 	void UnregisterSaveSectionParticipant(UObject* Participant);
 	bool IsSaveSectionParticipantRegistered(const UObject* Participant) const;
 
-	/** Opens the active gameplay runtime after its save participants are ready. */
+	/** Opens the runtime after participants are ready. A queued load is accepted asynchronously under screen cover. */
 	bool BeginRuntime(UObject* RuntimeOwner);
 	void EndRuntime(UObject* RuntimeOwner);
 
@@ -61,6 +61,9 @@ public:
 	FTerRuntimeLoadStarted OnRuntimeLoadStarted;
 	/** All sections are applied/discarded, while the runtime loading screen is still held. */
 	FTerSaveSectionsApplied OnSaveSectionsApplied;
+	/** Runtime-only presentation barrier. Acquire on load start; release after all sections and player placement are ready. */
+	bool HoldRuntimeLoadPresentation(UObject* Owner);
+	void CompleteRuntimeLoadPresentation(UObject* Owner, bool bSuccess);
 
 	/** Returns the last queued-load failure after gameplay travel so the destination menu can present it. */
 	UFUNCTION(BlueprintPure, Category = "Ter|Save")
@@ -157,7 +160,8 @@ private:
 		WaitingForScreen,
 		ReadingCandidate,
 		WaitingForAssets,
-		Applying
+		Applying,
+		WaitingForPresentation
 	};
 
 	bool RequestSave(FPendingSaveRequest Request);
@@ -175,7 +179,7 @@ private:
 	void HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
 	bool RejectLoadBusy(ETerSaveOperation Operation, const FString& SlotName, FGameplayTag RequestReason, FGuid RequestId = FGuid());
 	bool RequestManualSaveToSlotInternal(int32 SlotIndex, FGameplayTag RequestReason);
-	bool LoadSaveInternal(const FString& SlotName, FGameplayTag RequestReason, bool bRequireRuntimeReady = true);
+	bool ValidateLoadRequest(const FString& SlotName, FGameplayTag RequestReason);
 	bool StartSave(const FPendingSaveRequest& Request);
 	void HandleSaveCompleted(const FPendingSaveRequest& Request, const FString& SlotName, const FDateTime& SavedAtUtc, bool bSuccess, ETerSaveFailureReason FailureReason, const FString& Message);
 	void BroadcastSaveOperationCompleted(const FTerSaveOperationCompletedMessage& Message);
@@ -224,4 +228,7 @@ private:
 	TOptional<FTerSaveOperationCompletedMessage> LastPendingLoadFailure;
 	TArray<FRegisteredSaveSection> SaveSectionParticipants;
 	bool bCapturingPendingLoadFailure = false;
+	bool bRuntimeLoadFromQueue = false;
+	bool bRuntimeLoadPresentationFailed = false;
+	TWeakObjectPtr<UObject> RuntimeLoadPresentationOwner;
 };

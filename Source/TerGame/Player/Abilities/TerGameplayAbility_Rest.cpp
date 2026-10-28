@@ -98,10 +98,28 @@ bool UTerGameplayAbility_Rest::ConsumeExitInput(ATerCharacter* Character)
 {
 	if (UTerGameplayAbility_Rest* Rest = FindActive(Character))
 	{
-		if (Rest->Phase == EPhase::Waiting)
+		const ATerPlayerController* Controller = Cast<ATerPlayerController>(Character->GetController());
+		if (Rest->Phase == EPhase::Waiting && Rest->bExitInputEnabled
+			&& (!Controller || !Controller->IsTransitionInputBlocked()))
 		{
 			Rest->BeginRise();
 		}
+		return true;
+	}
+	return false;
+}
+
+bool UTerGameplayAbility_Rest::IsSeatedReady(ATerCharacter* Character)
+{
+	const UTerGameplayAbility_Rest* Rest = FindActive(Character);
+	return Rest && Rest->IsSessionCurrent() && Rest->bSeatedStart && Rest->Phase == EPhase::Waiting;
+}
+
+bool UTerGameplayAbility_Rest::EnableExitInput(ATerCharacter* Character)
+{
+	if (UTerGameplayAbility_Rest* Rest = FindActive(Character); Rest && IsSeatedReady(Character))
+	{
+		Rest->bExitInputEnabled = true;
 		return true;
 	}
 	return false;
@@ -134,12 +152,14 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 	RestPoint = TriggerEventData ? const_cast<AActor*>(TriggerEventData->Target.Get()) : nullptr;
 	RestAction = TriggerEventData ? const_cast<UTerInteractionAction_Rest*>(Cast<UTerInteractionAction_Rest>(TriggerEventData->OptionalObject.Get())) : nullptr;
 	const ETerRestStartMode Mode = TriggerEventData ? static_cast<ETerRestStartMode>(static_cast<uint8>(TriggerEventData->EventMagnitude)) : ETerRestStartMode::Interaction;
-	bAutoRise = Mode != ETerRestStartMode::Interaction;
-	bProcessRest = Mode != ETerRestStartMode::SeatedPresentationOnly;
+	bSeatedStart = Mode != ETerRestStartMode::Interaction;
+	bExitInputEnabled = Mode != ETerRestStartMode::SeatedPresentationHeld && Mode != ETerRestStartMode::SeatedWithRestProcessingHeld;
+	bProcessRest = Mode == ETerRestStartMode::Interaction || Mode == ETerRestStartMode::SeatedWithRestProcessing
+		|| Mode == ETerRestStartMode::SeatedWithRestProcessingHeld;
 	ATerCharacter* Character = RestCharacter.Get();
 	const UTerWorldProgressComponent* Progress = RestPoint.IsValid() ? RestPoint->FindComponentByClass<UTerWorldProgressComponent>() : nullptr;
 	if (!IsSessionCurrent() || !Character->HasAuthority() || !Progress || !Progress->IsProgressReady()
-		|| (!bAutoRise && !Character->GetCharacterMovement()->IsMovingOnGround())
+		|| (!bSeatedStart && !Character->GetCharacterMovement()->IsMovingOnGround())
 		|| !CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
 		Abort();
@@ -200,7 +220,7 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 		Abort();
 		return;
 	}
-	if (bAutoRise)
+	if (bSeatedStart)
 	{
 		Phase = EPhase::Covering;
 		bFogActive = true;
@@ -338,10 +358,6 @@ void UTerGameplayAbility_Rest::NotifyFogCovered()
 		return;
 	}
 	Phase = EPhase::Waiting;
-	if (bAutoRise)
-	{
-		AutoRiseTimer = GetWorld()->GetTimerManager().SetTimerForNextTick(this, &ThisClass::BeginRise);
-	}
 }
 
 bool UTerGameplayAbility_Rest::ProcessRest()
@@ -513,7 +529,6 @@ void UTerGameplayAbility_Rest::EndAbility(const FGameplayAbilitySpecHandle Handl
 	if (UWorld* World = RestWorld.Get())
 	{
 		World->GetTimerManager().ClearTimer(FogTimer);
-		World->GetTimerManager().ClearTimer(AutoRiseTimer);
 	}
 	if (UAbilitySystemComponent* ASC = RestASC.Get())
 	{

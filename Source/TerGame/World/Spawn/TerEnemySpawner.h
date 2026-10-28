@@ -72,6 +72,7 @@ private:
 	void UpdateEditorPreview();
 	void HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message);
 	void ProcessSpawnRequest();
+	void HandleSpawnHoldReleased(bool bResumeSpawning);
 	void DestroySpawnedEnemy();
 	void UnbindEnemyDeath();
 	void HandleEnemyDeath(FGameplayTag Tag, int32 NewCount);

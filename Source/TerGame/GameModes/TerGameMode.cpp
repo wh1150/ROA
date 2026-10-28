@@ -15,6 +15,7 @@
 #include "GameFramework/PlayerState.h"
 #include "Player/TerPlayerState.h"
 #include "Save/TerSaveGameSubsystem.h"
+#include "Save/TerSaveTags.h"
 #include "World/Progress/TerWorldProgressSubsystem.h"
 #include "World/Progress/TerGlobalWorldProgressSubsystem.h"
 #include "System/TerAssetManager.h"
@@ -53,6 +54,13 @@ void ATerGameMode::InitGame(const FString& MapName, const FString& Options, FStr
 void ATerGameMode::InitGameState()
 {
 	Super::InitGameState();
+	if (UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>())
+	{
+		LoadStartedHandle = Save->OnRuntimeLoadStarted.AddUObject(this, &ThisClass::HandleRuntimeLoadStarted);
+		SectionsAppliedHandle = Save->OnSaveSectionsApplied.AddUObject(this, &ThisClass::HandleSaveSectionsApplied);
+		PlayerLoadListener = UGameplayMessageSubsystem::Get(this).RegisterListener<FTerSaveOperationCompletedMessage>(
+			TerSaveTags::Message_LoadCompleted, this, &ThisClass::HandlePlayerLoadCompleted);
+	}
 
 	ATerGameState* TerGameState = GetGameState<ATerGameState>();
 	if (!TerGameState)
@@ -272,9 +280,27 @@ void ATerGameMode::TryStartGameplayRuntime()
 		}
 	}
 
+	if (!LoadedExperience->bSupportsSaveRuntime && !bIsTitleWorld)
+	{
+		if (UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>(); Save && Save->HasPendingLoadForNextRuntime())
+		{
+			UE_LOG(LogTerExperience, Warning, TEXT("EXPERIENCE: '%s' does not support saves; cancelling queued load and continuing the progress session."), *GetNameSafe(LoadedExperience));
+			Save->ClearPendingLoadForNextRuntime();
+		}
+	}
 	if (WorldProgress && !bIsTitleWorld) WorldProgress->BeginGameplayRuntime();
 	bGameplayRuntimeStarted = true;
+	const UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>();
+	if (Save && Save->IsRuntimeLoadPending())
+	{
+		bStartPhaseAfterLoad = true;
+		return;
+	}
+	StartGameplayPhase();
+}
 
+void ATerGameMode::StartGameplayPhase()
+{
 	if (UTerGamePhaseSubsystem* PhaseSubsystem = GetWorld()->GetSubsystem<UTerGamePhaseSubsystem>())
 	{
 		PhaseSubsystem->SetExperiencePhaseAbilities(LoadedExperience->PhaseAbilities);

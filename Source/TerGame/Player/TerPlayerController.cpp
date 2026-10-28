@@ -11,6 +11,7 @@
 #include "Boss/TerBossBaseCharacter.h"
 #include "Physics/TerPhysics.h"
 #include "GameFramework/PlayerInput.h"
+#include "GameModes/TerGameMode.h"
 #include "Suget/TerSuget.h"
 #include "Suget/Customization/TerSugetCustomizationProvider.h"
 #include "Suget/Scan/TerScanComponent.h"
@@ -111,6 +112,12 @@ void ATerPlayerController::BeginPlay()
 
 void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr)
+	{
+		Mode->CancelPlayerTransition(this);
+	}
+	CancelScreenFade();
+	SetTransitionInputBlocked(false);
 	ResetLeaveGame();
 	RuntimeLoadListener.Unregister();
 	FTSTicker::GetCoreTicker().RemoveTicker(LoadFailureTicker);
@@ -149,6 +156,10 @@ void ATerPlayerController::SetPawn(APawn* InPawn)
 {
 	if (InPawn != GetPawn())
 	{
+		if (ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr)
+		{
+			Mode->NotifyTransitionPawnChanging(this);
+		}
 		ResetLeaveGame();
 	}
 	if (InPawn != GetPawn()) CloseSugetCustomization();
@@ -170,6 +181,10 @@ void ATerPlayerController::SetPawn(APawn* InPawn)
 
 bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+	if (IsTransitionInputBlocked())
+	{
+		return true;
+	}
 	if (IsLeaveGamePending() && (Params.Key == EKeys::Gamepad_Special_Right
 		|| (GetLeaveGameState() != ETerLeaveGameState::SaveFailed
 			&& (Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_FaceButton_Right))))
@@ -285,6 +300,10 @@ void ATerPlayerController::FlushPressedKeys()
 
 bool ATerPlayerController::TogglePauseMenu()
 {
+	if (IsTransitionInputBlocked())
+	{
+		return false;
+	}
 	if (IsLeaveGamePending())
 	{
 		return false;
@@ -738,6 +757,10 @@ void ATerPlayerController::RemoveInputMappings()
 
 void ATerPlayerController::Input_AbilityInputTagPressed(FGameplayTag InputTag)
 {
+	if (IsTransitionInputBlocked())
+	{
+		return;
+	}
 	if (UTerPlayerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent())
 	{
 		AbilitySystemComponent->AbilityInputTagPressed(InputTag);
@@ -754,6 +777,10 @@ void ATerPlayerController::Input_AbilityInputTagReleased(FGameplayTag InputTag)
 
 void ATerPlayerController::Input_LockOn()
 {
+	if (IsTransitionInputBlocked())
+	{
+		return;
+	}
 	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent(); ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest))
 	{
 		return;
@@ -768,6 +795,10 @@ void ATerPlayerController::Input_LockOn()
 
 void ATerPlayerController::Input_Scan()
 {
+	if (IsTransitionInputBlocked())
+	{
+		return;
+	}
 	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent(); ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest))
 	{
 		return;
@@ -785,6 +816,10 @@ void ATerPlayerController::Input_Scan()
 
 void ATerPlayerController::Input_InteractionWheel(const FInputActionValue& Value)
 {
+	if (IsTransitionInputBlocked())
+	{
+		return;
+	}
 	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent(); ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest))
 	{
 		return;
@@ -809,6 +844,10 @@ void ATerPlayerController::Input_InteractionWheel(const FInputActionValue& Value
 
 void ATerPlayerController::Input_QuickBarSlot(const int32 SlotIndex)
 {
+	if (IsTransitionInputBlocked())
+	{
+		return;
+	}
 	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent(); ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest))
 	{
 		return;

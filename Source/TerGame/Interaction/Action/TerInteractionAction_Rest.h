@@ -22,13 +22,14 @@ public:
 	virtual bool CanExecute_Implementation(const ATerCharacter* Interactor, const AActor* Target) const override;
 	virtual void Execute_Implementation(ATerCharacter* Interactor, AActor* Target) override;
 
-	/** R5/event entry: no sit-down, starts covered and automatically rises. No R5 travel/load logic here. */
+	/** Starts covered/seated and waits for exit input. Callers may hold input until their fade completes. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Rest")
-	bool StartSeated(ATerCharacter* Interactor, AActor* Target, bool bPerformRestProcessing = false);
+	bool StartSeated(ATerCharacter* Interactor, AActor* Target, bool bPerformRestProcessing = false, bool bDeferExitInput = false);
 
 	/** Resolves the first available rest action through the rest point's public interaction API. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Rest")
-	static bool StartSeatedAtRestPoint(ATerCharacter* Interactor, AActor* Target, bool bPerformRestProcessing = false);
+	static bool StartSeatedAtRestPoint(ATerCharacter* Interactor, AActor* Target, bool bPerformRestProcessing = false, bool bDeferExitInput = false);
+	static UTerInteractionAction_Rest* FindRestAction(ATerCharacter* Interactor, AActor* Target, bool bRequireExecutable = true);
 
 	FTransform GetSeatTransform(const ATerCharacter* Interactor, const AActor* Target) const;
 	UAnimMontage* GetSeatedLoopMontage() const { return SeatedLoopMontage; }

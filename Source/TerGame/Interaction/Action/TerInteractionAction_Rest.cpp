@@ -5,6 +5,7 @@
 #include "Combat/TerCombatGameplayTags.h"
 #include "Components/CapsuleComponent.h"
 #include "Interaction/TerInteractable.h"
+#include "Interaction/TerInteractableActor.h"
 #include "Player/Abilities/TerGameplayAbility_Rest.h"
 #include "Player/TerPlayerTags.h"
 #include "TerLogChannels.h"
@@ -46,17 +47,39 @@ void UTerInteractionAction_Rest::Execute_Implementation(ATerCharacter* Interacto
 	}
 }
 
-bool UTerInteractionAction_Rest::StartSeated(ATerCharacter* Interactor, AActor* Target, bool bPerformRestProcessing)
+bool UTerInteractionAction_Rest::StartSeated(ATerCharacter* Interactor, AActor* Target, bool bPerformRestProcessing, bool bDeferExitInput)
 {
-	return UTerGameplayAbility_Rest::Start(Interactor, Target, this, bPerformRestProcessing
-		? ETerRestStartMode::SeatedWithRestProcessing : ETerRestStartMode::SeatedPresentationOnly);
+	const ETerRestStartMode Mode = bDeferExitInput
+		? (bPerformRestProcessing ? ETerRestStartMode::SeatedWithRestProcessingHeld : ETerRestStartMode::SeatedPresentationHeld)
+		: (bPerformRestProcessing ? ETerRestStartMode::SeatedWithRestProcessing : ETerRestStartMode::SeatedPresentationOnly);
+	return UTerGameplayAbility_Rest::Start(Interactor, Target, this, Mode);
 }
 
-bool UTerInteractionAction_Rest::StartSeatedAtRestPoint(ATerCharacter* Interactor, AActor* Target, bool bPerformRestProcessing)
+bool UTerInteractionAction_Rest::StartSeatedAtRestPoint(ATerCharacter* Interactor, AActor* Target, bool bPerformRestProcessing, bool bDeferExitInput)
+{
+	UTerInteractionAction_Rest* Action = FindRestAction(Interactor, Target);
+	return Action && Action->StartSeated(Interactor, Target, bPerformRestProcessing, bDeferExitInput);
+}
+
+UTerInteractionAction_Rest* UTerInteractionAction_Rest::FindRestAction(ATerCharacter* Interactor, AActor* Target, bool bRequireExecutable)
 {
 	if (!IsValid(Target) || !Target->GetClass()->ImplementsInterface(UTerInteractable::StaticClass()))
 	{
-		return false;
+		return nullptr;
+	}
+	if (!bRequireExecutable)
+	{
+		if (const ATerInteractableActor* Actor = Cast<ATerInteractableActor>(Target))
+		{
+			for (UTerInteractionAction* ConfiguredAction : Actor->GetConfiguredInteractionActions())
+			{
+				if (UTerInteractionAction_Rest* Rest = Cast<UTerInteractionAction_Rest>(ConfiguredAction))
+				{
+					return Rest;
+				}
+			}
+			return nullptr;
+		}
 	}
 	TArray<FTerInteractionOption> Options;
 	ITerInteractable::Execute_GetInteractionOptions(Target, Interactor, Options);
@@ -64,10 +87,10 @@ bool UTerInteractionAction_Rest::StartSeatedAtRestPoint(ATerCharacter* Interacto
 	{
 		if (UTerInteractionAction_Rest* Action = Cast<UTerInteractionAction_Rest>(Option.Action); Action && Option.Target == Target)
 		{
-			return Action->StartSeated(Interactor, Target, bPerformRestProcessing);
+			return Action;
 		}
 	}
-	return false;
+	return nullptr;
 }
 
 FTransform UTerInteractionAction_Rest::GetSeatTransform(const ATerCharacter* Interactor, const AActor* Target) const

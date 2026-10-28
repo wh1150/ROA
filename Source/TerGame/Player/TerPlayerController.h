@@ -7,10 +7,13 @@
 #include "Containers/Ticker.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Player/TerLeaveGameTypes.h"
+#include "Player/TerRespawnTypes.h"
 #include "UI/TerUIDialogBase.h"
 #include "TerPlayerController.generated.h"
 
 class UAbilitySystemComponent;
+class IInputProcessor;
+class SWidget;
 class UTerPlayerAbilitySystemComponent;
 class UTerInputConfig;
 class UTerTargetInfoWidget;
@@ -141,6 +144,23 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|UI|LeaveGame")
 	bool SupportsSaveBeforeLeaving() const;
 
+	/** R7 entry. True means accepted; only a dead authoritative player may request respawn. */
+	UFUNCTION(BlueprintCallable, Category="Ter|Respawn")
+	bool RequestRespawn();
+	UFUNCTION(BlueprintPure, Category="Ter|Respawn")
+	ETerPlayerTransitionState GetPlayerTransitionState() const;
+	/** Reusable R7 fade. Completion/cancellation uses Ter.Player.Message.ScreenFade.Completed. */
+	UFUNCTION(BlueprintCallable, Category="Ter|Presentation")
+	bool RequestScreenFade(bool bToBlack, float Duration = 0.35f);
+	UFUNCTION(BlueprintCallable, Category="Ter|Presentation")
+	void CancelScreenFade();
+	UFUNCTION(BlueprintPure, Category="Ter|Presentation")
+	bool IsScreenFadeActive() const { return ScreenFadeTicker.IsValid(); }
+	bool IsScreenCovered() const { return ScreenFadeAlpha >= 1.0f; }
+	bool IsTransitionInputBlocked() const { return bTransitionInputBlocked || IsScreenFadeActive() || ScreenFadeAlpha > 0.0f; }
+	void SetTransitionInputBlocked(bool bBlocked);
+	void PrepareForPlayerTransition();
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void PlayerTick(float DeltaTime) override;
@@ -165,6 +185,19 @@ protected:
 	//~End of AController interface
 
 private:
+	bool TickScreenFade(float DeltaTime);
+	void UpdateTransitionInputBlocker();
+	void BroadcastScreenFade(bool bCancelled);
+	TSharedPtr<SWidget> ScreenFadeWidget;
+	TSharedPtr<IInputProcessor> TransitionInputProcessor;
+	FTSTicker::FDelegateHandle ScreenFadeTicker;
+	double ScreenFadeStartedAt = 0.0;
+	float ScreenFadeAlpha = 0.0f;
+	float ScreenFadeFrom = 0.0f;
+	float ScreenFadeTo = 0.0f;
+	float ScreenFadeDuration = 0.0f;
+	bool bTransitionInputBlocked = false;
+	bool bTransitionIgnoredInput = false;
 	UPROPERTY(Transient)
 	TObjectPtr<UTerSugetLocationWidget> SugetLocationWidget;
 
