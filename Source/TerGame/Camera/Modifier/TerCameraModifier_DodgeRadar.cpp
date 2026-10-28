@@ -41,6 +41,11 @@ FVector UTerCameraModifier_DodgeRadar::GetFeetLocation(const AActor* Actor)
 void UTerCameraModifier_DodgeRadar::Play(
     APawn* Pawn, const FTerDodgeRadarSettings& InSettings, AActor* DodgeTarget)
 {
+    if (!InSettings.bEnabled)
+    {
+        Stop();
+        return;
+    }
     if (!Pawn || !InSettings.Material || !InSettings.Material->IsPostProcessMaterial() || !GetWorld())
     {
         return;

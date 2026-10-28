@@ -13,7 +13,7 @@ class UMaterialInterface;
 class UTerCameraEffectSet;
 class UTerCameraModifier_Effects;
 class UTerCameraModifier_DashScreen;
-class UTerCameraModifier_DodgeRadar;
+class UTerCameraModifier_DodgeWorldScan;
 struct FTerCameraPlayEffectMessage;
 struct FTerPlayerActionStateMessage;
 struct FTerCombatDefenseMessage;
@@ -70,7 +70,7 @@ private:
 	TObjectPtr<UTerCameraModifier_DashScreen> DashScreenModifier;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UTerCameraModifier_DodgeRadar> DodgeRadarModifier;
+	TObjectPtr<UTerCameraModifier_DodgeWorldScan> DodgeWorldScanModifier;
 
 	FGameplayMessageListenerHandle PlayEffectListener;
 	FGameplayMessageListenerHandle DashStateListener;
