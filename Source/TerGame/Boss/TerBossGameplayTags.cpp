@@ -42,4 +42,6 @@ namespace BossGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Footstepsmall, "Ter.Sound.Boss.Crunch.FootstepSmall");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Hop, "Ter.Sound.Boss.Crunch.Hop");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Leap, "Ter.Sound.Boss.Crunch.Leap");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Turn, "Ter.Sound.Boss.Crunch.Turn");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_TurnFast, "Ter.Sound.Boss.Crunch.TurnFast");
 }
