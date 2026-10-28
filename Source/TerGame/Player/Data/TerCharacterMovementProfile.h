@@ -3,6 +3,8 @@
 #include "Engine/DataAsset.h"
 #include "Curves/CurveFloat.h"
 #include "Player/Data/TerAnimSpeedMatch.h"
+#include "Camera/Effect/TerDashScreenEffect.h"
+#include "Camera/Effect/TerDodgeRadarSettings.h"
 #include "TerCharacterMovementProfile.generated.h"
 
 class UCurveFloat;
@@ -105,6 +107,30 @@ public:
 	/** X: normalized reward time (0-1). Y: camera overlay strength (0-1), ending at zero for a smooth fade-out. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Just Dodge")
 	TObjectPtr<UCurveFloat> JustDodgeStrengthCurve;
+
+	// --- 대쉬/저스트 회피 시 월드 화면에 적용할 타원 블러·색수차 PP MI. 비우면 생략한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash Screen Effect")
+	TObjectPtr<UMaterialInterface> DashScreenMaterial;
+
+	// --- 카메라 기준 좌우 대쉬의 타원 크기·플레이어 오프셋·경계 증가 폭.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash Screen Effect")
+	FTerDashEllipseSettings HorizontalDashEllipse;
+
+	// --- 카메라 기준 전후 대쉬의 타원 크기·플레이어 오프셋·경계 증가 폭.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash Screen Effect")
+	FTerDashEllipseSettings VerticalDashEllipse;
+
+	// --- 일반 대쉬의 블러/색수차 강도·시간·커브. 각 채널을 독립 조절한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash Screen Effect")
+	FTerDashScreenProfile DashScreenEffect;
+
+	// --- 저스트 회피 성공 시의 강화 설정. 기존 저스트 회피 PP·FOV·슬로모션과 함께 재생한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash Screen Effect")
+	FTerDashScreenProfile PerfectDodgeScreenEffect;
+
+	// --- 저스트 회피 성공 시 플레이어를 따라가는 바닥 링과 주변 적 방향 표시.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Just Dodge Radar")
+	FTerDodgeRadarSettings DodgeRadar;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Speeds")
 	TObjectPtr<UCurveFloat> StrafeSpeedMapCurve;

@@ -12,7 +12,11 @@ class UCurveFloat;
 class UMaterialInterface;
 class UTerCameraEffectSet;
 class UTerCameraModifier_Effects;
+class UTerCameraModifier_DashScreen;
+class UTerCameraModifier_DodgeRadar;
 struct FTerCameraPlayEffectMessage;
+struct FTerPlayerActionStateMessage;
+struct FTerCombatDefenseMessage;
 
 /**
  * Ter player camera manager. Owns local one-shot effect routing and cinematic suppression.
@@ -49,6 +53,9 @@ protected:
 
 private:
 	void OnPlayEffectMessage(FGameplayTag Channel, const FTerCameraPlayEffectMessage& Message);
+	void OnDashStateMessage(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message);
+	void PlayDashScreenEffect(bool bPerfect);
+	void OnDefenseMessage(FGameplayTag Channel, const FTerCombatDefenseMessage& Message);
 	void PruneCinematicEffectBlockers();
 	void UpdateCinematicEffectBlockState();
 
@@ -58,7 +65,16 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTerCameraModifier_Effects> EffectModifier;
 
+	// --- 로컬 카메라당 하나만 소유한다. 미재생 시 비활성화하며 MID는 종료 시 해제한다.
+	UPROPERTY(Transient)
+	TObjectPtr<UTerCameraModifier_DashScreen> DashScreenModifier;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerCameraModifier_DodgeRadar> DodgeRadarModifier;
+
 	FGameplayMessageListenerHandle PlayEffectListener;
+	FGameplayMessageListenerHandle DashStateListener;
+	FGameplayMessageListenerHandle DefenseListener;
 	TMap<FGameplayTag, TWeakObjectPtr<UCameraShakeBase>> ActiveEffectShakes;
 	TSet<TWeakObjectPtr<UObject>> CinematicEffectBlockers;
 	bool bCinematicEffectsBlocked = false;
