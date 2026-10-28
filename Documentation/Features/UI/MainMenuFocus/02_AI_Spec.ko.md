@@ -1,0 +1,21 @@
+# 메인 메뉴 빈 영역 포커스 수정
+
+## 요구사항
+
+WBP_MainMenu 표시 중 빈 화면 클릭으로 메뉴 조작 포커스가 사라지는 현상을 수정한다.
+수정은 해당 BP 두 속성에 한정하고 위젯 배치/계층 및 C++은 변경하지 않는다.
+
+## 확인과 구현
+
+MainMenu는 IsFocusable=true이나 DesiredFocusWidget이 비어 있었다.
+MenuRoot Overlay도 SelfHitTestInvisible이어서 빈 영역 클릭을 받지 않았다.
+DesiredFocusWidget.WidgetName을 StartButton으로, MenuRoot의 Visibility를 Visible로 바꾼다.
+엔진 UUserWidget::NativeOnFocusReceived는 DesiredFocusWidget이 유효하고 같은 위젯 경로에
+있을 때 SetUserFocus로 전달한다. 기존 CommonUI 활성화 포커스 로직은 그대로 유지한다.
+Pause/System 메뉴에는 이미 C++ 포커스 전달이 있지만 이 메뉴는 기본 BP 설정만으로 연결한다.
+
+## 비용과 범위
+
+Tick/타이머/입력 라우터 강제 변경은 없다. 속성과 이벤트 시점의 엔진 포커스 전달만 사용한다.
+시작 버튼으로 복귀하며 마지막 선택 버튼 기억 기능은 추가하지 않는다.
+사용자의 기존 MainMenu 수정은 보존하여 같은 BP에 저장했고 다른 미저장 FrontEndScreen은 저장하지 않았다.
