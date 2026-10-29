@@ -35,8 +35,7 @@
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "Player/Abilities/TerGameplayAbility_Rest.h"
-#include "UI/TargetInfo/TerTargetInfoWidget.h"
-#include "UI/Foundation/TerHUDSurfaceWidget.h"
+#include "Player/Abilities/TerGameplayAbility_Portal.h"
 #include "UI/FrontEnd/TerPauseMenuWidget.h"
 #include "UI/FrontEnd/TerInventoryScreen.h"
 #include "UI/FrontEnd/TerSaveSlotPopupWidget.h"
@@ -83,6 +82,11 @@ void ATerPlayerController::BeginPlay()
 	{
 		return;
 	}
+	if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
+	{
+		LoadingVisibilityHandle = Loading->OnLoadingScreenVisibilityChangedDelegate().AddUObject(this, &ThisClass::HandleLoadingVisibilityChanged);
+		HandleLoadingVisibilityChanged(Loading->GetLoadingScreenDisplayStatus());
+	}
 	if (const ULocalPlayer* LocalPlayer = GetLocalPlayer())
 	{
 		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
@@ -96,24 +100,12 @@ void ATerPlayerController::BeginPlay()
 			}
 		}
 	}
-	if (LockOnHUDClass)
-	{
-		LockOnHUDRoot = CreateWidget<UUserWidget>(this, LockOnHUDClass);
-		LockOnHUD = Cast<UTerTargetInfoWidget>(
-			UTerHUDSurfaceWidget::FindHUDContent(LockOnHUDRoot));
-		if (LockOnHUD)
-		{
-			// 표시 입력은 락온 컴포넌트의 상태로 제어한다. WBP 기본값은 유지한다.
-			LockOnHUD->ToggleInputAction = nullptr;
-			LockOnHUD->SetTargetInfoEnabled(false);
-			if (LockOnHUDRoot != LockOnHUD) LockOnHUD->SetHUDRoot(LockOnHUDRoot);
-			LockOnHUD->AddHUDToPlayerScreen();
-		}
-	}
 }
 
 void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>()) Loading->OnLoadingScreenVisibilityChangedDelegate().Remove(LoadingVisibilityHandle);
+	bLoadingInputBlocked = false;
 	StopDeathPresentation();
 	if (ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr)
 	{
@@ -135,25 +127,21 @@ void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 	if (ExternalLocationWidget) ExternalLocationWidget->SetMarkerData(FVector2D::ZeroVector, 0.0f, false);
 	ExternalLocationWidget = nullptr;
-	if (PauseMenu)
-	{
-		PauseMenu->OnClosed.RemoveDynamic(this, &ThisClass::HandlePauseMenuClosed);
-		PauseMenu->DeactivateWidget();
-		PauseMenu = nullptr;
-	}
+	ClosePauseMenu();
 	EndSugetPingAim();
 	if (SugetPingWidget) SugetPingWidget->RemoveFromParent();
 	SugetPingWidget = nullptr;
 	if (SugetLocationWidget) SugetLocationWidget->RemoveFromParent();
 	SugetLocationWidget = nullptr;
 	CloseSugetCustomization();
-	if (LockOnHUD)
-	{
-		LockOnHUD->RemoveFromParent();
-		LockOnHUD = nullptr;
-	}
-	LockOnHUDRoot = nullptr;
+
 	Super::EndPlay(EndPlayReason);
+}
+
+void ATerPlayerController::HandleLoadingVisibilityChanged(bool bVisible)
+{
+	bLoadingInputBlocked = bVisible;
+	UpdateTransitionInputBlocker();
 }
 
 void ATerPlayerController::SetPawn(APawn* InPawn)
@@ -173,6 +161,7 @@ void ATerPlayerController::SetPawn(APawn* InPawn)
 	if (APawn* PreviousPawn = GetPawn(); PreviousPawn && PreviousPawn != InPawn)
 	{
 		UTerGameplayAbility_Rest::AbortForCharacter(Cast<ATerCharacter>(PreviousPawn));
+		UTerGameplayAbility_Portal::AbortForCharacter(Cast<ATerCharacter>(PreviousPawn));
 		if (UTerLockOnComponent* LockOn = PreviousPawn->FindComponentByClass<UTerLockOnComponent>())
 		{
 			LockOn->InitializeLookInput(nullptr, nullptr, nullptr);
@@ -243,7 +232,7 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		// Esc/Start opens the pause menu. Once open, Esc/B step back inside the menu widgets and Start closes everything.
 		if (Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_Special_Right)
 		{
-			if (!PauseMenu)
+			if (!IsPauseMenuOpen())
 			{
 				TogglePauseMenu();
 				return true;
@@ -318,6 +307,11 @@ bool ATerPlayerController::TogglePauseMenu()
 	{
 		return false;
 	}
+	if (const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+		ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Portal))
+	{
+		return false;
+	}
 	// Rest uses cancel to rise, and never opens a pause/system menu during the session.
 	if (UTerGameplayAbility_Rest::ConsumeExitInput(Cast<ATerCharacter>(GetPawn())))
 	{
@@ -339,14 +333,10 @@ bool ATerPlayerController::TogglePauseMenu()
 	{
 		return false;
 	}
-	if (PauseMenu)
+	if (IsPauseMenuOpen())
 	{
-		PauseMenu->CloseMenu();
+		ClosePauseMenu();
 		return true;
-	}
-	if (!PauseMenuClass)
-	{
-		return false;
 	}
 
 	UTerUIManagerSubsystem* Manager = GetGameInstance()
@@ -357,14 +347,13 @@ bool ATerPlayerController::TogglePauseMenu()
 		return false;
 	}
 
-	PauseMenu = Cast<UTerPauseMenuWidget>(
-		Manager->PushWidgetForPlayer(GetLocalPlayer(), UITags::UI_Layer_Menu, PauseMenuClass));
-	if (!PauseMenu)
+	UTerPauseMenuWidget* Menu = Cast<UTerPauseMenuWidget>(Manager->PushExtensionWidgetForPlayer(
+		GetLocalPlayer(), UITags::UI_Layer_Menu, UITags::UI_Extension_Menu_Pause));
+	if (!Menu)
 	{
 		return false;
 	}
-
-	PauseMenu->OnClosed.AddUniqueDynamic(this, &ThisClass::HandlePauseMenuClosed);
+	Menu->OnClosed.AddUniqueDynamic(this, &ThisClass::HandlePauseMenuClosed);
 	UpdateSugetMarkerVisibility();
 	SetPause(true);
 	return true;
@@ -377,10 +366,22 @@ void ATerPlayerController::ClosePauseMenu()
 		return;
 	}
 	if (LoadFailurePopup) LoadFailurePopup->ClosePopup();
-	if (PauseMenu)
+	UTerUIManagerSubsystem* Manager = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>() : nullptr;
+	if (UTerPauseMenuWidget* Menu = Manager
+		? Cast<UTerPauseMenuWidget>(Manager->FindActiveExtensionWidgetForPlayer(
+			GetLocalPlayer(), UITags::UI_Extension_Menu_Pause, true)) : nullptr)
 	{
-		PauseMenu->CloseMenu();
+		Menu->CloseMenu();
 	}
+}
+
+bool ATerPlayerController::IsPauseMenuOpen() const
+{
+	const UTerUIManagerSubsystem* Manager = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>() : nullptr;
+	return Manager && Manager->FindActiveExtensionWidgetForPlayer(
+		GetLocalPlayer(), UITags::UI_Extension_Menu_Pause, true);
 }
 
 void ATerPlayerController::WatchRuntimeLoad(const int32 SlotIndex, TSubclassOf<UTerSaveSlotPopupWidget> PopupClass)
@@ -450,23 +451,18 @@ void ATerPlayerController::ReleaseRuntimeLoadPause()
 {
 	const bool bHeldPause = bRuntimeLoadHoldsPause;
 	bRuntimeLoadHoldsPause = false;
-	if (bHeldPause && !PauseMenu && !LoadFailurePopup) SetPause(false);
+	if (bHeldPause && !IsPauseMenuOpen() && !LoadFailurePopup) SetPause(false);
 }
 
 void ATerPlayerController::HandleLoadFailurePopupClosed()
 {
 	if (LoadFailurePopup) LoadFailurePopup->OnClosed.RemoveDynamic(this, &ThisClass::HandleLoadFailurePopupClosed);
 	LoadFailurePopup = nullptr;
-	if (!PauseMenu && !bRuntimeLoadHoldsPause) SetPause(false);
+	if (!IsPauseMenuOpen() && !bRuntimeLoadHoldsPause) SetPause(false);
 }
 
 void ATerPlayerController::HandlePauseMenuClosed()
 {
-	if (PauseMenu)
-	{
-		PauseMenu->OnClosed.RemoveDynamic(this, &ThisClass::HandlePauseMenuClosed);
-		PauseMenu = nullptr;
-	}
 	if (!bRuntimeLoadHoldsPause) SetPause(false);
 	UpdateSugetMarkerVisibility();
 }
@@ -796,7 +792,9 @@ void ATerPlayerController::Input_LockOn()
 	{
 		return;
 	}
-	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent(); ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest))
+	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent();
+		ASC && (ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)
+			|| ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Portal)))
 	{
 		return;
 	}
@@ -814,7 +812,9 @@ void ATerPlayerController::Input_Scan()
 	{
 		return;
 	}
-	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent(); ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest))
+	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent();
+		ASC && (ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)
+			|| ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Portal)))
 	{
 		return;
 	}
@@ -835,7 +835,9 @@ void ATerPlayerController::Input_InteractionWheel(const FInputActionValue& Value
 	{
 		return;
 	}
-	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent(); ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest))
+	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent();
+		ASC && (ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)
+			|| ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Portal)))
 	{
 		return;
 	}
@@ -863,7 +865,9 @@ void ATerPlayerController::Input_QuickBarSlot(const int32 SlotIndex)
 	{
 		return;
 	}
-	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent(); ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest))
+	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent();
+		ASC && (ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)
+			|| ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Portal)))
 	{
 		return;
 	}

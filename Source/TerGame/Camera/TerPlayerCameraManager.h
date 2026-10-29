@@ -6,6 +6,7 @@
 #include "TerPlayerCameraManager.generated.h"
 
 class FDebugDisplayInfo;
+struct FStreamableHandle;
 class UCameraShakeBase;
 class UCanvas;
 class UCurveFloat;
@@ -15,8 +16,10 @@ class UTerCameraModifier_Effects;
 class UTerCameraModifier_DashScreen;
 class UTerCameraModifier_DodgeWorldScan;
 struct FTerCameraPlayEffectMessage;
+struct FTerCameraStopEffectMessage;
 struct FTerPlayerActionStateMessage;
 struct FTerCombatDefenseMessage;
+struct FTerCameraScreenNoiseMessage;
 
 /**
  * Ter player camera manager. Owns local one-shot effect routing and cinematic suppression.
@@ -38,8 +41,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|Camera")
 	void SetCinematicEffectBlocked(UObject* Source, bool bBlocked);
 
-	void PlayCameraDistortion(UMaterialInterface* Material, float Duration, float Strength,
-		UCurveFloat* StrengthCurve, FName StrengthParameterName);
+	void PlayCameraDistortion();
 	void PlayChromaticAberration(float Duration, float Intensity, UCurveFloat* IntensityCurve);
 
 protected:
@@ -52,7 +54,9 @@ protected:
 	TSubclassOf<UTerCameraModifier_Effects> EffectModifierClass;
 
 private:
+	void OnScreenNoiseMessage(FGameplayTag Channel, const FTerCameraScreenNoiseMessage& Message);
 	void OnPlayEffectMessage(FGameplayTag Channel, const FTerCameraPlayEffectMessage& Message);
+	void OnStopEffectMessage(FGameplayTag Channel, const FTerCameraStopEffectMessage& Message);
 	void OnDashStateMessage(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message);
 	void PlayDashScreenEffect(bool bPerfect);
 	void OnDefenseMessage(FGameplayTag Channel, const FTerCombatDefenseMessage& Message);
@@ -72,10 +76,14 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTerCameraModifier_DodgeWorldScan> DodgeWorldScanModifier;
 
+	FGameplayMessageListenerHandle ScreenNoiseListener;
 	FGameplayMessageListenerHandle PlayEffectListener;
+	FGameplayMessageListenerHandle StopEffectListener;
 	FGameplayMessageListenerHandle DashStateListener;
 	FGameplayMessageListenerHandle DefenseListener;
 	TMap<FGameplayTag, TWeakObjectPtr<UCameraShakeBase>> ActiveEffectShakes;
 	TSet<TWeakObjectPtr<UObject>> CinematicEffectBlockers;
+	// --- 카메라 수명 동안 공통 왜곡 머티리얼을 유지하고 EndPlay에서 해제한다.
+	TSharedPtr<FStreamableHandle> DistortionLoadHandle;
 	bool bCinematicEffectsBlocked = false;
 };

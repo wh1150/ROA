@@ -17,6 +17,8 @@
 #include "GameModes/TerExperienceDefinition.h"
 #include "GameModes/TerExperienceManagerComponent.h"
 #include "Interaction/Action/TerInteractionAction_Rest.h"
+#include "Interaction/TerInteractable.h"
+#include "Player/Abilities/TerAbilityTask_InteractionApproach.h"
 #include "Player/Component/TerLockOnComponent.h"
 #include "Player/Event/TerPlayerEventTags.h"
 #include "Player/TerPlayerController.h"
@@ -36,6 +38,7 @@ UTerGameplayAbility_Rest::UTerGameplayAbility_Rest()
 	SetAssetTags(FGameplayTagContainer(TerPlayerTags::State_Action_Rest));
 	ActivationOwnedTags.AddTag(TerPlayerTags::State_Action_Rest);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Rest);
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Portal);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Attack);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_ChargeInput);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Charge);
@@ -240,6 +243,30 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 		return;
 	}
 
+	if (bSeatedStart)
+	{
+		HandleApproachFinished(true);
+		return;
+	}
+	Phase = EPhase::Approaching;
+	FTerInteractionOption Option;
+	Option.Target = RestPoint.Get();
+	Option.Action = RestAction;
+	UTerAbilityTask_InteractionApproach* Task = UTerAbilityTask_InteractionApproach::Create(this, Option);
+	Task->Finished.AddDynamic(this, &ThisClass::HandleApproachFinished);
+	Task->ReadyForActivation();
+}
+
+void UTerGameplayAbility_Rest::HandleApproachFinished(bool bSucceeded)
+{
+	if (!IsActive() || bEnding) return;
+	ATerCharacter* Character = RestCharacter.Get();
+	if (!bSucceeded || !IsSessionCurrent()
+		|| (!bSeatedStart && !ITerInteractable::Execute_CanInteract(RestPoint.Get(), Character)))
+	{
+		Abort();
+		return;
+	}
 	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
 	PreviousMovementMode = Movement->MovementMode;
 	PreviousCustomMode = Movement->CustomMovementMode;
@@ -263,8 +290,11 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 		Abort();
 		return;
 	}
-	const FTransform Seat = RestAction->GetSeatTransform(Character, RestPoint.Get());
-	Character->SetActorLocationAndRotation(Seat.GetLocation(), Seat.Rotator(), false, nullptr, ETeleportType::TeleportPhysics);
+	if (bSeatedStart)
+	{
+		const FTransform Seat = RestAction->GetSeatTransform(Character, RestPoint.Get());
+		Character->SetActorLocationAndRotation(Seat.GetLocation(), Seat.Rotator(), false, nullptr, ETeleportType::TeleportPhysics);
+	}
 	if (!IsSessionCurrent())
 	{
 		Abort();

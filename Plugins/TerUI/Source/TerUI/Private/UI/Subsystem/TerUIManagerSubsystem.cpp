@@ -111,6 +111,7 @@ void UTerUIManagerSubsystem::Deinitialize()
 	}
 	RetainedWidgetClassHandles.Reset();
 	CachedExtensionData.Reset();
+	PushedExtensionWidgets.Reset();
 	PendingExtensionData.Reset();
 	PendingExtensionLoads.Reset();
 	PendingExtensionRequests.Reset();
@@ -509,6 +510,11 @@ UTerUIActivatableWidget* UTerUIManagerSubsystem::PushExtensionWidgetForPlayer(
 		return nullptr;
 	}
 
+	if (UTerUIActivatableWidget* Existing = FindActiveExtensionWidgetForPlayer(LocalPlayer, ExtensionTag))
+	{
+		return Existing;
+	}
+
 	UClass* WidgetClass = nullptr;
 	int32 HighestPriority = MIN_int32;
 	for (const UTerUIExtensionData* Data : CachedExtensionData)
@@ -534,7 +540,42 @@ UTerUIActivatableWidget* UTerUIManagerSubsystem::PushExtensionWidgetForPlayer(
 			*ExtensionTag.ToString());
 		return nullptr;
 	}
-	return PushWidgetForPlayer(LocalPlayer, LayerTag, WidgetClass);
+	UTerUIActivatableWidget* Widget = PushWidgetForPlayer(LocalPlayer, LayerTag, WidgetClass);
+	if (Widget)
+	{
+		for (auto It = PushedExtensionWidgets.CreateIterator(); It; ++It)
+		{
+			if (!It.Key().IsValid())
+			{
+				It.RemoveCurrent();
+			}
+		}
+		PushedExtensionWidgets.FindOrAdd(LocalPlayer).Add(ExtensionTag, Widget);
+	}
+	return Widget;
+}
+
+UTerUIActivatableWidget* UTerUIManagerSubsystem::FindActiveExtensionWidgetForPlayer(
+	ULocalPlayer* LocalPlayer, FGameplayTag ExtensionTag, bool bIncludeInactive) const
+{
+	const auto* Widgets = PushedExtensionWidgets.Find(LocalPlayer);
+	const auto* Entry = Widgets ? Widgets->Find(ExtensionTag) : nullptr;
+	UTerUIActivatableWidget* Widget = Entry ? Entry->Get() : nullptr;
+	return Widget && (bIncludeInactive || Widget->IsActivated()) ? Widget : nullptr;
+}
+
+void UTerUIManagerSubsystem::ForgetExtensionWidget(UUserWidget* Widget)
+{
+	for (auto& PlayerEntries : PushedExtensionWidgets)
+	{
+		for (auto It = PlayerEntries.Value.CreateIterator(); It; ++It)
+		{
+			if (!It.Value().IsValid() || It.Value().Get() == Widget)
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
 }
 
 void UTerUIManagerSubsystem::RemoveWidget(

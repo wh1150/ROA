@@ -252,6 +252,7 @@ void UTerPlayerDebugComponent::SimulateGuardHit()
 	Hit.bCanBeGuarded = true;
 	Hit.FixedDamage = DebugHitDamage;
 	Hit.PoiseDamage = DebugHitPoiseDamage;
+	Hit.ReactionStage = DebugHitReactionStage;
 
 	ETerDamageDefenseResult DefenseResult = ETerDamageDefenseResult::None;
 	FGameplayMessageListenerHandle Listener;

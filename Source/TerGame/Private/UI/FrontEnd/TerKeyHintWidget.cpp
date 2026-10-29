@@ -5,16 +5,15 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
-#include "Components/TextBlock.h"
+#include "CommonTextBlock.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/Texture2D.h"
-#include "Styling/CoreStyle.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerKeyHintWidget)
 
 namespace TerUIKeyIcons
 {
-	namespace
+	namespace TerKeyHintWidgetPrivate
 	{
 		const TCHAR* IconRoot = TEXT("/Game/Ter/UI/Foundation/Texture/Controller_Icon");
 
@@ -23,6 +22,7 @@ namespace TerUIKeyIcons
 			return FSoftObjectPath(FString::Printf(TEXT("%s/%s/Default/%s.%s"), IconRoot, Folder, Name, Name));
 		}
 	}
+	using namespace TerKeyHintWidgetPrivate;
 
 	bool IsPlayStationGamepad(const FString& GamepadName)
 	{
@@ -127,7 +127,6 @@ namespace TerUIKeyIcons
 UTerKeyHintWidget::UTerKeyHintWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	LabelFont = FCoreStyle::GetDefaultFontStyle("Regular", 18);
 	SetVisibilityInternal(ESlateVisibility::HitTestInvisible);
 }
 
@@ -137,7 +136,7 @@ TSharedRef<SWidget> UTerKeyHintWidget::RebuildWidget()
 	{
 		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("KeyHintRow"));
 		KeyIcon = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("KeyIcon"));
-		KeyLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("KeyLabel"));
+		KeyLabel = WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("KeyLabel"));
 		UHorizontalBoxSlot* IconSlot = Row->AddChildToHorizontalBox(KeyIcon);
 		IconSlot->SetVerticalAlignment(VAlign_Center);
 		IconSlot->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
@@ -152,7 +151,7 @@ void UTerKeyHintWidget::NativePreConstruct()
 	Super::NativePreConstruct();
 	if (KeyLabel)
 	{
-		KeyLabel->SetFont(LabelFont);
+		if (LabelTextStyle) KeyLabel->SetStyle(LabelTextStyle);
 		KeyLabel->SetText(Label);
 		KeyLabel->SetVisibility(Label.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}

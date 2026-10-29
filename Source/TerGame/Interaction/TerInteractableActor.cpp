@@ -1,8 +1,10 @@
 #include "Interaction/TerInteractableActor.h"
 
 #include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Suget/Scan/TerScannableComponent.h"
 #include "Interaction/Action/TerInteractionAction.h"
+#include "Interaction/Action/TerInteractionAction_Rest.h"
 #include "Character/TerCharacter.h"
 #include "Physics/TerPhysics.h"
 
@@ -33,7 +35,34 @@ void ATerInteractableActor::BeginPlay()
 
 bool ATerInteractableActor::CanInteract_Implementation(const ATerCharacter* Interactor) const
 {
-	return IsValid(Interactor);
+	return ITerEventActivatable::Execute_IsEventActive(const_cast<ATerInteractableActor*>(this))
+		&& IsValid(Interactor);
+}
+
+bool ATerInteractableActor::RequiresInteractionApproach_Implementation(const ATerCharacter* Interactor, const FTerInteractionOption& Option) const
+{
+	return ApproachMode != ETerInteractionApproachMode::None;
+}
+
+bool ATerInteractableActor::TryGetInteractionApproachTransform_Implementation(const ATerCharacter* Interactor, const FTerInteractionOption& Option, FTransform& OutTransform) const
+{
+	if (!IsValid(Interactor) || Option.Target != this) return false;
+	if (ApproachMode == ETerInteractionApproachMode::FixedTransform)
+	{
+		OutTransform = ApproachTransform * GetActorTransform();
+		return !OutTransform.ContainsNaN();
+	}
+	if (ApproachMode == ETerInteractionApproachMode::RestSeat)
+	{
+		if (const UTerInteractionAction_Rest* Rest = Cast<UTerInteractionAction_Rest>(Option.Action.Get()))
+		{
+			OutTransform = Rest->GetSeatTransform(Interactor, this);
+			// Keep the rest/respawn seat API in capsule space; approach providers return floor space.
+			OutTransform.AddToTranslation(FVector(0.0f, 0.0f, -Interactor->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
+			return !OutTransform.ContainsNaN();
+		}
+	}
+	return false;
 }
 
 void ATerInteractableActor::GetInteractionOptions_Implementation(const ATerCharacter* Interactor, TArray<FTerInteractionOption>& OutOptions) const

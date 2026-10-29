@@ -63,6 +63,16 @@ class TERGAME_API UTerCharacterMovementComponent : public UTerGroundingCharacter
 	GENERATED_BODY()
 
 public:
+	void SetInteractionApproach(bool bEnabled)
+	{
+		bInteractionApproach = bEnabled;
+		InteractionApproachSpeed = 150.0f;
+		InteractionApproachInput = FVector::ZeroVector;
+	}
+
+	void SetInteractionApproachSpeed(float Speed) { InteractionApproachSpeed = Speed; }
+	void SetInteractionApproachInput(const FVector& Direction) { InteractionApproachInput = Direction; }
+	bool IsInteractionApproaching() const { return bInteractionApproach; }
 	void InitializeLocomotion(UEnhancedInputComponent* InputComponent, const UInputAction* MoveAction,
 		const UInputAction* WorldSpaceMoveAction, const UInputAction* SprintAction);
 
@@ -193,6 +203,9 @@ protected:
 	virtual void OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation, const FVector& OldVelocity) override;
 
 private:
+	bool bInteractionApproach = false;
+	float InteractionApproachSpeed = 150.0f;
+	FVector InteractionApproachInput = FVector::ZeroVector;
 	bool bJumpAttacking = false;
 	bool bJumpAttackDescending = false;
 	FVector JumpAttackForwardDirection = FVector::ZeroVector;

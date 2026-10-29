@@ -11,7 +11,6 @@
 #include "NKMLocalizationSubsystem.h"
 #include "Player/Input/TerInputSettings.h"
 #include "Player/TerPlayerController.h"
-#include "UI/Death/TerDeathScreenWidget.h"
 #include "TerLogChannels.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 #include "UI/TerUIExtensionData.h"
@@ -26,11 +25,6 @@
 #include "UI/Subsystem/TerUIFontSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerGameFeatureAction_ActivateTerUI)
-
-TSubclassOf<UTerDeathScreenWidget> UTerGameFeatureAction_ActivateTerUI::GetLoadedDeathScreenClass() const
-{
-	return DeathScreenClass.Get();
-}
 
 namespace
 {
@@ -94,7 +88,8 @@ void UTerGameFeatureAction_ActivateTerUI::OnGameFeatureActivatingAsync(
 			UE_LOG(LogTerExperience, Error,
 				TEXT("EXPERIENCE: TerUI activation skipped for world '%s'; Manager=%s"),
 				*GetNameSafe(World), *GetNameSafe(Manager));
-			continue;
+			FailActivation(World, TEXT("The UI manager subsystem is missing."));
+			return;
 		}
 		ObserveGameInstance(WorldContext.OwningGameInstance, Manager);
 		for (ULocalPlayer* LocalPlayer : WorldContext.OwningGameInstance->GetLocalPlayers())
@@ -187,6 +182,7 @@ void UTerGameFeatureAction_ActivateTerUI::ObserveGameInstance(
 			UE_LOG(LogTerExperience, Error,
 				TEXT("EXPERIENCE: TerUI font preload continues without a FontSubsystem for '%s'."),
 				*GetNameSafe(GameInstance));
+			FailActivation(GameInstance->GetWorld(), TEXT("The UI font subsystem is missing."));
 		}
 	}
 }
@@ -242,6 +238,8 @@ void UTerGameFeatureAction_ActivateTerUI::ActivateForLocalPlayer(
 			UE_LOG(LogTerExperience, Error,
 				TEXT("EXPERIENCE: TerUI activation continues after %d String Table preload failure(s)."),
 				Localization->GetFailedTableCount());
+			FailActivation(GameInstance->GetWorld(), TEXT("Required localization string tables failed to load."));
+			return;
 		}
 		ActivateForLocalPlayerNow(Manager, LocalPlayer, MoveTemp(OnComplete));
 		return;
@@ -284,6 +282,8 @@ void UTerGameFeatureAction_ActivateTerUI::ActivateForLocalPlayer(
 				UE_LOG(LogTerExperience, Error,
 					TEXT("EXPERIENCE: TerUI activation continues after %d String Table preload failure(s)."),
 					Localization->GetFailedTableCount());
+				if (const UTerUIManagerSubsystem* ReadyManager = WeakManager.Get()) FailActivation(ReadyManager->GetGameInstance()->GetWorld(), TEXT("Required localization string tables failed to load."));
+				return;
 			}
 			FSimpleDelegate CombinedCompletion = FSimpleDelegate::CreateLambda(
 				[Completions = MoveTemp(Completed.Completions)]() mutable
@@ -317,6 +317,8 @@ void UTerGameFeatureAction_ActivateTerUI::HandleFontSetsReady(
 		UE_LOG(LogTerExperience, Error,
 			TEXT("EXPERIENCE: TerUI font preload completed with result %d for '%s'; continuing with font fallback."),
 			static_cast<int32>(Result), *GetNameSafe(Manager ? Manager->GetGameInstance() : nullptr));
+		if (Manager) FailActivation(Manager->GetGameInstance()->GetWorld(), TEXT("Required UI fonts failed to load."));
+		return;
 	}
 
 	TArray<FObservedGameInstanceContext::FPendingPlayerActivation> PendingActivations =
@@ -363,6 +365,8 @@ void UTerGameFeatureAction_ActivateTerUI::ActivateForLocalPlayerNow(
 					UE_LOG(LogTerExperience, Error,
 						TEXT("EXPERIENCE: TerUI activation %d completed with result %d."),
 						ExperienceHandle, static_cast<int32>(Result));
+					if (const ULocalPlayer* Player = WeakLocalPlayer.Get()) FailActivation(Player->GetWorld(), FString::Printf(TEXT("UI activation failed (result %d)."), static_cast<int32>(Result)));
+					return;
 				}
 				else if (UTerUIManagerSubsystem* ReadyManager = WeakManager.Get())
 				{
@@ -376,13 +380,8 @@ void UTerGameFeatureAction_ActivateTerUI::ActivateForLocalPlayerNow(
 								TEXT("EXPERIENCE: Failed to push initial UI '%s' to '%s' for '%s'."),
 								*Entry.WidgetClass.ToString(), *Entry.LayerTag.ToString(),
 								*GetNameSafe(WeakLocalPlayer.Get()));
-						}
-					}
-					if (ULocalPlayer* Player = WeakLocalPlayer.Get())
-					{
-						if (ATerPlayerController* PC = Cast<ATerPlayerController>(Player->GetPlayerController(Player->GetWorld())))
-						{
-							PC->ConfigureDeathScreen(GetLoadedDeathScreenClass(), this);
+							FailActivation(ReadyManager->GetGameInstance()->GetWorld(), TEXT("Could not create required UI widget: ") + Entry.WidgetClass.ToString());
+							return;
 						}
 					}
 				}
@@ -398,13 +397,6 @@ void UTerGameFeatureAction_ActivateTerUI::HandleLocalPlayerRemoved(
 	UTerUIManagerSubsystem* Manager,
 	ULocalPlayer* LocalPlayer)
 {
-	if (LocalPlayer)
-	{
-		if (ATerPlayerController* PC = Cast<ATerPlayerController>(LocalPlayer->GetPlayerController(LocalPlayer->GetWorld())))
-		{
-			PC->ClearDeathScreenConfiguration(this);
-		}
-	}
 	for (FObservedGameInstanceContext& Observed : ObservedGameInstanceContexts)
 	{
 		if (Observed.Manager.Get() != Manager)
@@ -508,13 +500,6 @@ void UTerGameFeatureAction_ActivateTerUI::OnGameFeatureDeactivating(
 		{
 			if (Manager)
 			{
-				if (ULocalPlayer* Player = ActiveContext.LocalPlayer.Get())
-				{
-					if (ATerPlayerController* PC = Cast<ATerPlayerController>(Player->GetPlayerController(World)))
-					{
-						PC->ClearDeathScreenConfiguration(this);
-					}
-				}
 				Manager->DeactivateExperienceUI(ActiveContext.Handle);
 			}
 			return true;
@@ -601,10 +586,6 @@ void UTerGameFeatureAction_ActivateTerUI::AddAdditionalAssetBundleData(
 {
 	Super::AddAdditionalAssetBundleData(AssetBundleData);
 	const FName ClientBundle = UGameFeaturesSubsystemSettings::LoadStateClient;
-	if (!DeathScreenClass.IsNull())
-	{
-		AssetBundleData.AddBundleAsset(ClientBundle, DeathScreenClass.ToSoftObjectPath().GetAssetPath());
-	}
 	for (const FTerExperienceUIWidget& Entry : InitialWidgets)
 	{
 		if (!Entry.WidgetClass.IsNull())

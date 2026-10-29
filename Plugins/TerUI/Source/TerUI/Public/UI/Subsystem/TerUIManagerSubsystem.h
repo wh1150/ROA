@@ -115,6 +115,14 @@ public:
 	UTerUIActivatableWidget* PushExtensionWidgetForPlayer(
 		ULocalPlayer* LocalPlayer, FGameplayTag LayerTag, FGameplayTag ExtensionTag);
 
+	// --- 태그로 연 Extension 화면 중 현재 활성화된 인스턴스만 반환한다. 소유권은 레이어가 유지한다.
+	UFUNCTION(BlueprintPure, Category="Ter|UI|Extensions")
+	UTerUIActivatableWidget* FindActiveExtensionWidgetForPlayer(
+		ULocalPlayer* LocalPlayer, FGameplayTag ExtensionTag, bool bIncludeInactive = false) const;
+
+	// --- 명시적으로 닫힌 Extension 화면의 약한 참조를 제거한다. 하위 화면에 의한 일시 비활성화와 구분한다.
+	void ForgetExtensionWidget(UUserWidget* Widget);
+
 	UFUNCTION(BlueprintCallable, Category = "Ter|UI")
 	void RemoveWidget(FGameplayTag LayerTag, UTerUIActivatableWidget* Widget);
 	void RemoveWidgetForPlayer(
@@ -256,6 +264,10 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<UTerUIExtensionData>> CachedExtensionData;
+
+	// --- 플레이어/태그별 마지막 요청 화면. 약한 참조만 보관하며 종료 시 전체 해제한다.
+	TMap<TWeakObjectPtr<ULocalPlayer>, TMap<FGameplayTag, TWeakObjectPtr<UTerUIActivatableWidget>>> PushedExtensionWidgets;
+
 
 	UPROPERTY()
 	TMap<FSoftObjectPath, TObjectPtr<UTerUIExtensionData>> PendingExtensionData;
