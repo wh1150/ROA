@@ -186,6 +186,11 @@ void ATerCharacter::Input_Move(const FInputActionValue& Value)
 	{
 		return;
 	}
+	if (UTerPlayerCombatComponent* Combat = GetPlayerCombatComponent())
+	{
+		// Moving after a guard reaction's CanMove cuts the rest of that montage.
+		Combat->StopCanMoveReactionMontage();
+	}
 	const FVector2D Input = GetTerCharacterMovement()->GetMovementInputScaleValue(Value.Get<FVector2D>());
 	const FRotator YawRotation(0.0, GetTerCharacterMovement()->GetMovementReferenceYaw(), 0.0);
 	AddMovementInput(FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y), Input.X);
@@ -199,6 +204,10 @@ void ATerCharacter::Input_MoveWorldSpace(const FInputActionValue& Value)
 		!GetComboComponent()->RequestMovement())
 	{
 		return;
+	}
+	if (UTerPlayerCombatComponent* Combat = GetPlayerCombatComponent())
+	{
+		Combat->StopCanMoveReactionMontage();
 	}
 	const FVector2D Input = Value.Get<FVector2D>().GetSafeNormal();
 	AddMovementInput(FVector::RightVector, Input.X);
