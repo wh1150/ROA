@@ -44,6 +44,7 @@ struct FTerWeaponScarStrip
 	bool bActive = false;
 	bool bDirty = false;
 	bool bUsesShaderTime = false;
+	bool bDirectionalAttack = false;
 	int32 ReceiverStencil = 0;
 	float Lifetime = 3.0f;
 	float FadeDuration = 1.0f;
@@ -89,6 +90,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Scar|Decal", meta=(ClampMin="0.1", Units="cm"))
 	float MonsterDecalProjectionDepth = 96.0f;
 
+	// Only automatic attack scars filter static receivers; two mesh dimensions must reach this size.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Scar|Attack Surface", meta=(ClampMin="1.0", Units="cm"))
+	float MinWallDimension = 100.0f;
+
 	// Use a looping system with world-space particles; local +Z faces away from the surface.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Scar")
 	TObjectPtr<UNiagaraSystem> SparkSystem;
@@ -117,6 +122,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Scar", meta=(ClampMin="0.0"))
 	float SurfaceOffset = 0.15f;
 
+	// Character-based origin used by the dedicated Weapon Scar notify state.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Scar", meta=(Units="cm"))
 	float RayOriginHeightOffset = 30.0f;
 
@@ -154,13 +160,19 @@ private:
 	void ClearNotifyScar();
 	void UpdateScarSample(int32 Handle, const FVector& RayStart, const FVector& RayEnd, bool bDensePoseSample);
 	void ProcessBladeFrame(const FVector& RayStart, const FVector& Tip, double Time, bool bStarting, bool bDensePoseSample);
+	bool IsAttackWallReceiver(const FHitResult& Hit) const;
+	bool FindAttackWallContact(const FVector& Start, const FVector& End, const FCollisionQueryParams& Params,
+		FHitResult& OutHit, float& OutOcclusionTime);
 	bool FindMonsterContact(const FVector& Start, const FVector& End, const FCollisionQueryParams& Params,
 		float MaxTime, FHitResult& OutHit);
 	FTransform GetSurfaceTransform(UPrimitiveComponent* Surface, FName BoneName) const;
 	bool ProjectContact(UPrimitiveComponent* Surface, const FVector& Position, const FVector& Normal,
 		FHitResult& Hit) const;
 	void FinishContact();
-	void AppendContact(const FHitResult& Hit, double PointTime);
+	void ResetAttackScarDirection();
+	bool IsAttackScarActive() const { return ActiveScarHandle != INDEX_NONE && ActiveScarHandle == AttackScarHandle; }
+	bool AppendContact(const FHitResult& Hit, double PointTime);
+	bool AppendAttackContact(const FHitResult& Hit, double PointTime);
 	void AddStripPoint(const FTerWeaponScarPoint& Point);
 	int32 AcquireStrip(const FVector& Position, double PointTime);
 	void SetStripMaterial(FTerWeaponScarStrip& Strip, UMaterialInterface* Material);
@@ -190,8 +202,19 @@ private:
 	TWeakObjectPtr<UPrimitiveComponent> CurrentSurface;
 	FName CurrentBoneName = NAME_None;
 	FTerWeaponScarPoint LastContact;
+	FTerWeaponScarPoint AttackScarStart;
+	FVector AttackScarDirection = FVector::ZeroVector;
+	FVector AttackScarSampleOffset = FVector::ZeroVector;
+	FVector AttackScarSampleDirection = FVector::ZeroVector;
+	TWeakObjectPtr<UPrimitiveComponent> AttackScarSurface;
+	FName AttackScarBoneName = NAME_None;
+	double AttackScarProgress = 0.0;
+	double AttackScarPathLength = 0.0;
+	double AttackScarForwardProgress = 0.0;
+	bool bHasAttackScarStart = false;
 	TArray<FTerWeaponScarPoint> PendingPoints;
 	TArray<FHitResult> MonsterQueryHits;
+	TArray<FHitResult> WallQueryHits;
 	double PendingLength = 0.0;
 	FVector LastDirection = FVector::ZeroVector;
 	FVector PreviousRayStart = FVector::ZeroVector;
