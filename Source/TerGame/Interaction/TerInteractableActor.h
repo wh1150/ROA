@@ -1,6 +1,6 @@
 #pragma once
 
-#include "GameFramework/Actor.h"
+#include "World/Event/TerEventActiveActor.h"
 #include "Interaction/TerInteractable.h"
 #include "TerInteractableActor.generated.h"
 
@@ -17,7 +17,7 @@ enum class ETerInteractionApproachMode : uint8
 };
 
 UCLASS(Abstract, Blueprintable)
-class TERGAME_API ATerInteractableActor : public AActor, public ITerInteractable
+class TERGAME_API ATerInteractableActor : public ATerEventActiveActor, public ITerInteractable
 {
 	GENERATED_BODY()
 

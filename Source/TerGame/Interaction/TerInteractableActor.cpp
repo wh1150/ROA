@@ -35,7 +35,8 @@ void ATerInteractableActor::BeginPlay()
 
 bool ATerInteractableActor::CanInteract_Implementation(const ATerCharacter* Interactor) const
 {
-	return IsValid(Interactor);
+	return ITerEventActivatable::Execute_IsEventActive(const_cast<ATerInteractableActor*>(this))
+		&& IsValid(Interactor);
 }
 
 bool ATerInteractableActor::RequiresInteractionApproach_Implementation(const ATerCharacter* Interactor, const FTerInteractionOption& Option) const

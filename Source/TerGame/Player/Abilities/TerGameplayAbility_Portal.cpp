@@ -86,6 +86,8 @@ bool UTerGameplayAbility_Portal::IsSessionCurrent() const
 	const UWorld* World = PortalWorld.Get();
 	return IsActive() && !bEnding && IsValid(Character) && World && !World->bIsTearingDown
 		&& PortalTarget.IsValid() && IsValid(PortalAction)
+		&& ((Phase != EPhase::Approaching && Phase != EPhase::Covering)
+			|| ITerInteractable::Execute_CanInteract(PortalTarget.Get(), Character))
 		&& ASC && ASC->GetAvatarActor() == Character && Character->GetController() == PortalController.Get()
 		&& PortalController.IsValid() && Character->HasAuthority() && Character->IsLocallyControlled()
 		&& !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)
@@ -181,8 +183,13 @@ void UTerGameplayAbility_Portal::HandleCoverTimeout()
 
 void UTerGameplayAbility_Portal::NotifyFogCovered()
 {
-	if (!IsSessionCurrent() || Phase != EPhase::Covering)
+	if (Phase != EPhase::Covering)
 	{
+		return;
+	}
+	if (!IsSessionCurrent())
+	{
+		Abort();
 		return;
 	}
 	// Claim the acknowledgement before any synchronous movement/presentation callbacks.
@@ -190,7 +197,10 @@ void UTerGameplayAbility_Portal::NotifyFogCovered()
 	PortalWorld->GetTimerManager().ClearTimer(FogTimer);
 	BroadcastPresentation(ETerPortalPresentationEvent::Covered);
 	FTransform Destination;
-	if (!IsSessionCurrent() || !PortalAction->TryGetDestination(PortalCharacter.Get(), PortalTarget.Get(), Destination))
+	// Holding already claims the cover acknowledgement; admission still applies before teleporting.
+	if (!IsSessionCurrent()
+		|| !ITerInteractable::Execute_CanInteract(PortalTarget.Get(), PortalCharacter.Get())
+		|| !PortalAction->TryGetDestination(PortalCharacter.Get(), PortalTarget.Get(), Destination))
 	{
 		Abort();
 		return;
