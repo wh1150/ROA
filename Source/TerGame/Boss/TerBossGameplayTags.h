@@ -58,4 +58,5 @@ namespace BossGameplayTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Crunch_Spark);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Crunch_Missile_Launcher);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Crunch_Missile_Explode);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Crunch_Missile_Warning);
 }
