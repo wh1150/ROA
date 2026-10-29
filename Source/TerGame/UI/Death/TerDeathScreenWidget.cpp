@@ -5,6 +5,9 @@
 #include "Player/TerRespawnTags.h"
 #include "Player/TerRespawnTypes.h"
 #include "UI/FrontEnd/TerKeyHintWidget.h"
+#include "UI/Foundation/TerUIEffectLibrary.h"
+#include "Camera/TerCameraTags.h"
+#include "Components/TextBlock.h"
 #include "Engine/World.h"
 #include "Blueprint/WidgetTree.h"
 #include "CommonTextBlock.h"
@@ -16,6 +19,17 @@
 UTerDeathScreenWidget::UTerDeathScreenWidget(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	InputConfig = ETerUIWidgetInputMode::Default;
+}
+
+void UTerDeathScreenWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+	DeactivateWidget();
+	SetVisibility(ESlateVisibility::Collapsed);
+	if (ATerPlayerController* Controller = Cast<ATerPlayerController>(GetOwningPlayer()))
+	{
+		Controller->RegisterDeathScreen(this);
+	}
 }
 
 void UTerDeathScreenWidget::NativePreConstruct()
@@ -86,8 +100,17 @@ void UTerDeathScreenWidget::StartErrorLogs()
 
 bool UTerDeathScreenWidget::RevealNextErrorRows(float)
 {
-	if (LeftRows.IsValidIndex(NextLogRow) && LeftRows[NextLogRow]) LeftRows[NextLogRow]->SetRenderOpacity(1.0f);
-	if (RightRows.IsValidIndex(NextLogRow) && RightRows[NextLogRow]) RightRows[NextLogRow]->SetRenderOpacity(1.0f);
+	for (const auto* Rows : {&LeftRows, &RightRows})
+	{
+		if (Rows->IsValidIndex(NextLogRow))
+		{
+			if (UCommonTextBlock* Row = (*Rows)[NextLogRow])
+			{
+				Row->SetRenderOpacity(1.0f);
+				UTerUIEffectLibrary::RevealWidgetText(this, Row, TextReveal);
+			}
+		}
+	}
 	++NextLogRow;
 	const bool bContinue = NextLogRow < FMath::Max(LeftRows.Num(), RightRows.Num());
 	if (!bContinue) ErrorLogTicker.Reset();
@@ -100,8 +123,8 @@ void UTerDeathScreenWidget::StopErrorLogs(bool bShowAll)
 	ErrorLogTicker.Reset();
 	if (bShowAll)
 	{
-		for (UCommonTextBlock* Row : LeftRows) if (Row) Row->SetRenderOpacity(1.0f);
-		for (UCommonTextBlock* Row : RightRows) if (Row) Row->SetRenderOpacity(1.0f);
+		// 인트로 종료 시 아직 시작하지 않은 줄만 복호화한다. 진행 중인 연출은 자르지 않는다.
+		while (NextLogRow < FMath::Max(LeftRows.Num(), RightRows.Num())) RevealNextErrorRows(0.0f);
 	}
 }
 
@@ -119,6 +142,7 @@ void UTerDeathScreenWidget::NativeOnActivated()
 	bHintDelayElapsed = false;
 	bExiting = false;
 	if (LeftRows.Num() != LeftErrorLines.Num() || RightRows.Num() != RightErrorLines.Num()) BuildErrorLogs();
+	if (UTerUITextRevealExtension* Reveal = GetExtension<UTerUITextRevealExtension>()) Reveal->StopAll();
 	StopAllAnimations();
 	StopErrorLogs(false);
 	HideIntroText();
@@ -134,6 +158,7 @@ void UTerDeathScreenWidget::NativeOnActivated()
 	}
 	const ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr;
 	bInputReady = Mode && Mode->IsRespawnInputReadyFor(Cast<ATerPlayerController>(GetOwningPlayer()));
+	RequestWorldNoise(false);
 	StartDeathEffects();
 	StartHintDelay();
 }
@@ -147,6 +172,26 @@ void UTerDeathScreenWidget::HideIntroText()
 	}
 	for (UCommonTextBlock* Row : LeftRows) if (Row) Row->SetRenderOpacity(0.0f);
 	for (UCommonTextBlock* Row : RightRows) if (Row) Row->SetRenderOpacity(0.0f);
+}
+
+void UTerDeathScreenWidget::RevealIntroText()
+{
+	if (ErrorTitle)
+	{
+		ErrorTitle->SetRenderOpacity(1.0f);
+		UTerUIEffectLibrary::RevealWidgetText(this, ErrorTitle, TextReveal, TitleRevealDelay);
+	}
+	int32 Index = 0;
+	for (const FName Name : {FName(TEXT("ErrorLine1")), FName(TEXT("ErrorLine2")), FName(TEXT("ErrorLine3"))})
+	{
+		if (UTextBlock* Text = Cast<UTextBlock>(GetWidgetFromName(Name)))
+		{
+			Text->SetRenderOpacity(1.0f);
+			UTerUIEffectLibrary::RevealWidgetText(this, Text, TextReveal,
+				ErrorTextStartDelay + Index * ErrorTextInterval);
+		}
+		++Index;
+	}
 }
 
 void UTerDeathScreenWidget::ScheduleDeathIntro()
@@ -168,6 +213,7 @@ bool UTerDeathScreenWidget::HandleIntroDelayElapsed(float)
 	bIntroStarted = true;
 	StartErrorLogs();
 	ReceiveDeathStarted();
+	RevealIntroText();
 	return false;
 }
 
@@ -266,12 +312,22 @@ void UTerDeathScreenWidget::RefreshHint()
 	bHintVisible = bVisible;
 	if (RespawnKeyHint) RespawnKeyHint->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	ReceiveRespawnHintChanged(bVisible);
+	if (bVisible && RespawnKeyHint)
+	{
+		if (UTextBlock* Label = Cast<UTextBlock>(RespawnKeyHint->GetWidgetFromName(TEXT("KeyLabel"))))
+		{
+			Label->SetRenderOpacity(1.0f);
+			UTerUIEffectLibrary::RevealWidgetText(this, Label, TextReveal);
+		}
+	}
 }
 
 void UTerDeathScreenWidget::BeginExit()
 {
 	if (bExiting) return;
 	bExiting = true;
+	RequestWorldNoise(true);
+	if (UTerUITextRevealExtension* Reveal = GetExtension<UTerUITextRevealExtension>()) Reveal->StopAll();
 	FTSTicker::GetCoreTicker().RemoveTicker(IntroDelayTicker);
 	IntroDelayTicker.Reset();
 	FTSTicker::GetCoreTicker().RemoveTicker(HintDelayTicker);
@@ -292,5 +348,20 @@ void UTerDeathScreenWidget::NativeOnDeactivated()
 void UTerDeathScreenWidget::NativeDestruct()
 {
 	BeginExit();
+	if (ATerPlayerController* Controller = Cast<ATerPlayerController>(GetOwningPlayer()))
+	{
+		Controller->UnregisterDeathScreen(this);
+	}
 	Super::NativeDestruct();
+}
+
+void UTerDeathScreenWidget::RequestWorldNoise(bool bStop)
+{
+	if (!GetOwningPlayer() || !UGameplayMessageSubsystem::HasInstance(this)) return;
+	FTerCameraScreenNoiseMessage Message;
+	Message.PlayerController = GetOwningPlayer();
+	Message.Source = this;
+	Message.Settings = WorldNoise;
+	Message.bStop = bStop;
+	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCameraTags::Message_Effect_ScreenNoise, Message);
 }

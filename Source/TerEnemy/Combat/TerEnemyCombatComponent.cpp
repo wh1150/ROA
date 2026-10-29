@@ -11,6 +11,7 @@
 #include "GameFramework/RootMotionSource.h"
 #include "Ability/TerGA_EnemyAttack.h"
 #include "AbilitySystemComponent.h"
+#include "Combat/TerCombatGameplayTags.h"
 
 UTerEnemyCombatComponent::UTerEnemyCombatComponent()
 {
@@ -35,8 +36,17 @@ void UTerEnemyCombatComponent::HandleDamageResolved(const FTerGameplayEffectCont
 	Super::HandleDamageResolved(EffectContext, CombatHitData, Resolution);
 	if (IsDead()) return;
 	
+	const FTerCombatReactionResult ActiveResult = GetActiveReactionResult();
+	const bool bStrongHitReaction = ActiveResult.Reaction == ETerCombatReaction::PoiseBroken 
+		&& (ActiveResult.ReactionStage == TerCombatGameplayTags::Reaction_Medium 
+		|| ActiveResult.ReactionStage == TerCombatGameplayTags::Reaction_Heavy);
+	
 	// 이번 타격이 피격 반응을 유발할 때만 넉백을 적용한다.
-	if (bShouldApplyKnockback)
+	if (bStrongHitReaction)
+	{
+		EndKnockback(); // 강한 넉백 모션은 자체 루트모션 있어서 넉백 적용 안함
+	}
+	else if (bShouldApplyKnockback)
 	{
 		ApplyKnockback(CombatHitData.GetAttackDirection());
 	}
@@ -154,7 +164,7 @@ void UTerEnemyCombatComponent::NotifyAttackEnd()
 	bWaitForAttackEnd = false;
 	
 	UAnimInstance* AnimInstance = KnockbackAnimInstance.Get();
-	if (IsValid(AnimInstance) && !bKnockbackActive && bWaitForAttackEnd && bRootMotionSuppressedByKnockback)
+	if (IsValid(AnimInstance) && !bKnockbackActive && bRootMotionSuppressedByKnockback)
 	{
 		AnimInstance->SetRootMotionMode(PreviousKnockbackRootMotionMode);
 		bRootMotionSuppressedByKnockback = false;

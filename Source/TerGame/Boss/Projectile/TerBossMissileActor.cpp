@@ -1,6 +1,8 @@
 #include "Boss/Projectile/TerBossMissileActor.h"
 #include "Boss/Projectile/TerMissileImpactIndicator.h"
+#include "Boss/TerBossGameplayTags.h"
 
+#include "Components/AudioComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -12,6 +14,7 @@
 #include "Engine/World.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
+#include "Sound/TerSoundSubsystem.h"
 
 ABossMissileActor::ABossMissileActor()
 {
@@ -45,6 +48,10 @@ bool ABossMissileActor::Launch(FVector InTargetLocation, FVector InGroundNormal)
 	Collision->IgnoreActorWhenMoving(GetInstigator(), true);
 	bIsFlying = true;
 	SetActorTickEnabled(true);
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+	{
+		FlightSoundComponent = Sound->SpawnAttached(BossGameplayTags::Sound_Crunch_Missile_Launcher, Collision);
+	}
 	if (FlightSmoke && GetNetMode() != NM_DedicatedServer)
 	{
 		// World-owned so the existing smoke can finish after the missile is destroyed.
@@ -108,6 +115,7 @@ void ABossMissileActor::ClearImpactIndicator()
 
 void ABossMissileActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	StopFlightSound();
 	StopFlightSmoke();
 	ClearImpactIndicator();
 	Super::EndPlay(EndPlayReason);
@@ -115,9 +123,16 @@ void ABossMissileActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void ABossMissileActor::Destroyed()
 {
+	StopFlightSound();
 	StopFlightSmoke();
 	ClearImpactIndicator();
 	Super::Destroyed();
+}
+
+void ABossMissileActor::StopFlightSound()
+{
+	if (UAudioComponent* Sound = FlightSoundComponent.Get()) { Sound->Stop(); }
+	FlightSoundComponent.Reset();
 }
 
 void ABossMissileActor::StopFlightSmoke()
@@ -182,6 +197,11 @@ void ABossMissileActor::Impact(const FHitResult& Hit)
 	bIsFlying = false;
 	SetActorTickEnabled(false);
 	Collision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	StopFlightSound();
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+	{
+		Sound->PlayAtLocation(BossGameplayTags::Sound_Crunch_Missile_Explode, Hit.ImpactPoint);
+	}
 	if (IndicatorActor)
 	{
 		// 미사일은 즉시 제거하되 경고의 착탄 블링크는 끝까지 실행한다.

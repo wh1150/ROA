@@ -24,6 +24,7 @@ public:
 	void ResetActionInput();
 	/** Actual button press time; automatic held-guard restoration does not update it. */
 	double GetLastGuardInputTime() const { return LastGuardInputTime; }
+	bool IsGuardInputHeld() const { return bGuardInputHeld; }
 	void BeginGuardAttackBlock(float Duration);
 	bool IsGuardAttackBlocked() const;
 

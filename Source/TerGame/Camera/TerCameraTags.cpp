@@ -6,13 +6,20 @@ namespace TerCameraTags
 	UE_DEFINE_GAMEPLAY_TAG(Message_Request_Remove, "Ter.Camera.Message.Request.Remove");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Request_SetProfile, "Ter.Camera.Message.Request.SetProfile");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Effect_Play, "Ter.Camera.Message.Effect.Play");
+	UE_DEFINE_GAMEPLAY_TAG(Message_Effect_ScreenNoise, "Ter.Camera.Message.Effect.ScreenNoise");
+	UE_DEFINE_GAMEPLAY_TAG(Message_Effect_Stop, "Ter.Camera.Message.Effect.Stop");
 
 	UE_DEFINE_GAMEPLAY_TAG(Effect_FOV, "Ter.Camera.Effect.FOV");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_FOV_Player_LightAction, "Ter.Camera.Effect.FOV.Player.LightAction");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_FOV_Player_PerfectGuard, "Ter.Camera.Effect.FOV.Player.PerfectGuard");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_FOV_Player_Slow, "Ter.Camera.Effect.FOV.Player.Slow");
+	UE_DEFINE_GAMEPLAY_TAG(Effect_FOV_Player_GuardHeavyKnockback, "Ter.Camera.Effect.FOV.Player.GuardHeavyKnockback");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Zoom, "Ter.Camera.Effect.Zoom");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Shake, "Ter.Camera.Effect.Shake");
+	UE_DEFINE_GAMEPLAY_TAG(Effect_Offset, "Ter.Camera.Effect.Offset");
+	UE_DEFINE_GAMEPLAY_TAG(Effect_Offset_Player_GuardHeavyKnockback, "Ter.Camera.Effect.Offset.Player.GuardHeavyKnockback");
+	UE_DEFINE_GAMEPLAY_TAG(Effect_Align, "Ter.Camera.Effect.Align");
+	UE_DEFINE_GAMEPLAY_TAG(Effect_Align_Player_GuardHeavyKnockback, "Ter.Camera.Effect.Align.Player.GuardHeavyKnockback");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Shake_Player_Attack, "Ter.Camera.Effect.Shake.Player.Attack");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Shake_Player_Hit, "Ter.Camera.Effect.Shake.Player.Hit");
 	UE_DEFINE_GAMEPLAY_TAG(Effect_Shake_Player_Hit_Guard, "Ter.Camera.Effect.Shake.Player.Hit.Guard");

@@ -35,6 +35,7 @@ namespace TerEnemyNativeGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Enemy_ChargeFailed, "Ter.Enemy.ChargeFailed");
 	
 	// Sound
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_Walker_Footstep, "Ter.Sound.Enemy.Walker.Footstep");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_SwordWalker_WeakAttack, "Ter.Sound.Enemy.SwordWalker.WeakAttack");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_SwordWalker_StrongAttack, "Ter.Sound.Enemy.SwordWalker.StrongAttack");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_SpearWalker_WeakAttack, "Ter.Sound.Enemy.SpearWalker.WeakAttack");

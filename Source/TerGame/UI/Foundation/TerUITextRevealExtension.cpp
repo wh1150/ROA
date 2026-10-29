@@ -135,12 +135,18 @@ void UTerUITextRevealExtension::Restore(FPlayback& Playback)
     }
 }
 
-void UTerUITextRevealExtension::Destruct()
+void UTerUITextRevealExtension::StopAll()
 {
     for (FPlayback& Playback : Playbacks)
     {
         Restore(Playback);
     }
     Playbacks.Reset();
+    GetUserWidget()->UpdateCanTick();
+}
+
+void UTerUITextRevealExtension::Destruct()
+{
+    StopAll();
     Super::Destruct();
 }

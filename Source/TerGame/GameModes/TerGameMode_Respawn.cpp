@@ -594,7 +594,9 @@ void ATerGameMode::NotifyTransitionPawnChanging(ATerPlayerController* Controller
 void ATerGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	bRespawnInputShuttingDown = true;
-	if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>()) Loading->OnLoadingScreenVisibilityChangedDelegate().Remove(LoadingVisibilityHandle);
+	if (ULoadingScreenManager* Loading = UGameInstance::GetSubsystem<ULoadingScreenManager>(GetGameInstance()))
+		Loading->OnLoadingScreenVisibilityChangedDelegate().Remove(LoadingVisibilityHandle);
+	
 	if (bInitialWorldPreparation && bTransitionSpawnHeld)
 	{
 		GetWorld()->GetSubsystem<UTerWorldResetSubsystem>()->EndEnemySpawnHold(this, false);

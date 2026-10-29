@@ -12,6 +12,8 @@
 #include "Camera/Mode/TerCameraMode.h"
 #include "Camera/CameraShakeBase.h"
 #include "Engine/Canvas.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/Engine.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -62,6 +64,13 @@ void ATerPlayerCameraManager::BeginPlay()
 	}
 	EffectModifier = Cast<UTerCameraModifier_Effects>(ConfiguredEffectModifier);
 	EffectSet = GetDefault<UTerCameraSettings>()->EffectSet.Get();
+	if (EffectSet && !EffectSet->Distortion.Material.IsNull())
+	{
+		// 전투 Notify에서는 로드하지 않고 이미 준비된 머티리얼만 사용한다.
+		DistortionLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+			EffectSet->Distortion.Material.ToSoftObjectPath());
+	}
+
 	if (EffectModifier)
 	{
 		EffectModifier->SetEffectSet(EffectSet);
@@ -76,10 +85,16 @@ void ATerPlayerCameraManager::BeginPlay()
 
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
+		ScreenNoiseListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			TerCameraTags::Message_Effect_ScreenNoise, this, &ThisClass::OnScreenNoiseMessage);
 		FGameplayMessageListenerParams<FTerCameraPlayEffectMessage> Params;
 		Params.MatchType = EGameplayMessageMatch::ExactMatch;
 		Params.SetMessageReceivedCallback(this, &ThisClass::OnPlayEffectMessage);
 		PlayEffectListener = UGameplayMessageSubsystem::Get(this).RegisterListener(TerCameraTags::Message_Effect_Play, Params);
+		FGameplayMessageListenerParams<FTerCameraStopEffectMessage> StopParams;
+		StopParams.MatchType = EGameplayMessageMatch::ExactMatch;
+		StopParams.SetMessageReceivedCallback(this, &ThisClass::OnStopEffectMessage);
+		StopEffectListener = UGameplayMessageSubsystem::Get(this).RegisterListener(TerCameraTags::Message_Effect_Stop, StopParams);
 		DashStateListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
 			TerPlayerTags::Message_Player_ActionStateChanged, this, &ThisClass::OnDashStateMessage);
 		DefenseListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
@@ -89,7 +104,9 @@ void ATerPlayerCameraManager::BeginPlay()
 
 void ATerPlayerCameraManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ScreenNoiseListener.Unregister();
 	PlayEffectListener.Unregister();
+	StopEffectListener.Unregister();
 	DashStateListener.Unregister();
 	DefenseListener.Unregister();
 	if (DodgeWorldScanModifier)
@@ -104,6 +121,7 @@ void ATerPlayerCameraManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		EffectModifier->ClearEffects();
 	}
+	DistortionLoadHandle.Reset();
 	StopAllCameraShakes(true);
 	ActiveEffectShakes.Reset();
 	CinematicEffectBlockers.Reset();
@@ -192,6 +210,30 @@ void ATerPlayerCameraManager::OnPlayEffectMessage(
 	}
 }
 
+void ATerPlayerCameraManager::OnStopEffectMessage(
+	FGameplayTag,
+	const FTerCameraStopEffectMessage& Message)
+{
+	ensure(IsInGameThread());
+	if (!Message.EffectTag.IsValid())
+	{
+		return;
+	}
+	if (Message.EffectTag.MatchesTag(TerCameraTags::Effect_Shake))
+	{
+		if (const TWeakObjectPtr<UCameraShakeBase>* ExistingShake = ActiveEffectShakes.Find(Message.EffectTag))
+		{
+			StopCameraShake(ExistingShake->Get(), false);
+			ActiveEffectShakes.Remove(Message.EffectTag);
+		}
+		return;
+	}
+	if (EffectModifier)
+	{
+		EffectModifier->StopEffect(Message.EffectTag);
+	}
+}
+
 void ATerPlayerCameraManager::OnDashStateMessage(FGameplayTag, const FTerPlayerActionStateMessage& Message)
 {
 	if (PCOwner && Message.Character == PCOwner->GetPawn() && Message.State == TerPlayerTags::State_Action_Dash)
@@ -254,13 +296,21 @@ void ATerPlayerCameraManager::OnDefenseMessage(FGameplayTag, const FTerCombatDef
 	}
 }
 
-void ATerPlayerCameraManager::PlayCameraDistortion(UMaterialInterface* Material, const float Duration,
-	const float Strength, UCurveFloat* StrengthCurve, const FName StrengthParameterName)
+void ATerPlayerCameraManager::PlayCameraDistortion()
 {
 	PruneCinematicEffectBlockers();
-	if (!bCinematicEffectsBlocked && EffectModifier)
+	if (bCinematicEffectsBlocked || !EffectModifier || !EffectSet)
 	{
-		EffectModifier->PlayDistortion(Material, Duration, Strength, StrengthCurve, StrengthParameterName);
+		return;
+	}
+
+	const FTerCameraDistortionSettings& Settings = EffectSet->Distortion;
+	EffectModifier->PlayDistortion(Settings.Material.Get(), Settings.Duration, Settings.Strength,
+		Settings.StrengthCurve, Settings.StrengthParameterName);
+	if (Settings.bEnableChromaticAberration)
+	{
+		PlayChromaticAberration(Settings.ChromaticAberrationDuration,
+			Settings.ChromaticAberrationIntensity, Settings.ChromaticAberrationCurve);
 	}
 }
 
@@ -330,4 +380,12 @@ void ATerPlayerCameraManager::DisplayDebug(UCanvas* Canvas, const FDebugDisplayI
 	{
 		CameraComponent->DrawDebug(Canvas);
 	}
+}
+
+void ATerPlayerCameraManager::OnScreenNoiseMessage(FGameplayTag,
+	const FTerCameraScreenNoiseMessage& Message)
+{
+	if (Message.PlayerController != PCOwner || !Message.Source || !EffectModifier) return;
+	if (Message.bStop) EffectModifier->StopScreenNoise(Message.Source);
+	else EffectModifier->PlayScreenNoise(Message.Source, Message.Settings);
 }

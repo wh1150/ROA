@@ -93,7 +93,20 @@ public:
 	/** Stops a Perfect Guard or GuardHit reaction early, for example when the guard is released. */
 	void StopGuardReaction();
 
+	/** CanMove notify on a guard reaction montage: finishes the guard reaction (input free) while the montage keeps playing. */
+	void EnterGuardReactionCanMove();
+	/** Blends out a montage left playing by EnterGuardReactionCanMove with its own blend-out settings. Returns true when one was stopped. */
+	bool StopCanMoveReactionMontage();
+	/** The montage still playing after EnterGuardReactionCanMove, or null. */
+	UAnimMontage* GetActiveCanMoveReactionMontage() const;
+	/** True only while OnReactionRequested is broadcast for a guarded hit absorbed by an ongoing heavy guard. */
+	bool IsAbsorbingGuardReaction() const { return bAbsorbingGuardReaction; }
+
 	float GetGuardImpactPoiseDamage() const { return GuardImpactPoiseDamage; }
+	/** Normalized attack ReactionStage of the latest guarded hit. */
+	FGameplayTag GetGuardImpactReactionStage() const { return GuardImpactReactionStage; }
+	/** Played instead of the GuardHit montage when a normal guard blocks a Heavy attack. */
+	void SetHeavyGuardHitMontage(UAnimMontage* Montage) { HeavyGuardHitMontage = Montage; }
 	void SetGuardReactionPlayRate(float PlayRate);
 
 	/** Disable when another system finishes reactions that have no montage, such as the boss stagger ability. */
@@ -168,6 +181,9 @@ protected:
 
 	UPROPERTY(Transient)
 	TMap<ETerCombatReaction, TObjectPtr<UAnimMontage>> ReactionMontageOverrides;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> HeavyGuardHitMontage;
 	
 	virtual FTerCombatReactionResult ResolveHitReaction(const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution) const;
 	virtual UAnimMontage* ResolveReactionMontage(const FTerCombatReactionResult& Result, const FVector& AttackDirection) const;
@@ -189,7 +205,7 @@ protected:
 		FGameplayTag ReactionStage, const FVector& AttackDirection) const;
 
 private:
-	void BeginGuardReaction(ETerCombatReaction Reaction, const FVector& AttackDirection, float IncomingPoiseDamage);
+	void BeginGuardReaction(ETerCombatReaction Reaction, const FVector& AttackDirection, float IncomingPoiseDamage, FGameplayTag ReactionStage);
 	void FinishGuardReaction();
 	void ClearGuardReaction();
 	void RefreshStateWindowTag(const FGameplayTag& StateTag);
@@ -201,6 +217,9 @@ private:
 	TWeakObjectPtr<UTerPoiseComponent> PoiseComponent;
 	TWeakObjectPtr<UAnimInstance> ReactionAnimInstance;
 	uint64 ReactionAnimationSerial = 0;
+	TWeakObjectPtr<UAnimInstance> CanMoveAnimInstance;
+	TWeakObjectPtr<UAnimMontage> CanMoveMontage;
+	bool bAbsorbingGuardReaction = false;
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimMontage> ActiveReactionMontage;
 	
@@ -208,6 +227,7 @@ private:
 	FTerCombatReactionResult ActiveReactionResult;
 	ETerCombatReaction ActiveGuardReaction = ETerCombatReaction::None;
 	float GuardImpactPoiseDamage = 0.0f;
+	FGameplayTag GuardImpactReactionStage;
 	bool bDead = false;
 	FTimerHandle HarmlessStaggerTimerHandle;
 };

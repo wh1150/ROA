@@ -9,7 +9,6 @@
 #include "Player/TerLeaveGameTypes.h"
 #include "Player/TerRespawnTypes.h"
 #include "UI/TerUIDialogBase.h"
-#include "Styling/SlateBrush.h"
 #include "TerPlayerController.generated.h"
 
 class UAbilitySystemComponent;
@@ -17,15 +16,12 @@ class IInputProcessor;
 class SWidget;
 class UTerPlayerAbilitySystemComponent;
 class UTerInputConfig;
-class UTerTargetInfoWidget;
 class UUserWidget;
 class ATerSuget;
 class UTerSugetPingWidget;
-class UTerPauseMenuWidget;
 class UTerSaveSlotPopupWidget;
 class UTerDeathScreenWidget;
 class UTerRebootWidget;
-class UMaterialInstanceDynamic;
 class UTerConfirmDialogWidget;
 struct FTerSaveOperationCompletedMessage;
 class UTerSugetCommandWheelWidget;
@@ -128,11 +124,13 @@ public:
 	void WatchRuntimeLoad(int32 SlotIndex, TSubclassOf<UTerSaveSlotPopupWidget> PopupClass);
 
 	UFUNCTION(BlueprintPure, Category="Ter|UI")
-	bool IsPauseMenuOpen() const { return PauseMenu != nullptr; }
+	bool IsPauseMenuOpen() const;
 
-	/** Experience ActivateTerUI owns configuration/preload; this controller owns on-demand display. */
-	void ConfigureDeathScreen(TSubclassOf<UTerDeathScreenWidget> WidgetClass, UObject* ConfigurationOwner);
-	void ClearDeathScreenConfiguration(UObject* ConfigurationOwner);
+	// --- FrontEnd extension instances register for state delivery; the controller never creates them.
+	void RegisterDeathScreen(UTerDeathScreenWidget* Widget);
+	void UnregisterDeathScreen(UTerDeathScreenWidget* Widget);
+	void RegisterRebootWidget(UTerRebootWidget* Widget);
+	void UnregisterRebootWidget(UTerRebootWidget* Widget);
 
 	/** Call after initial confirmation. False means not accepted; never leaves on rejection. */
 	UFUNCTION(BlueprintCallable, Category="Ter|UI|LeaveGame")
@@ -174,14 +172,6 @@ protected:
 	virtual void PlayerTick(float DeltaTime) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
-	/** BP: 타겟 내용 WBP 또는 공통 효과 위젯에 타겟 내용을 탑재한 HUD WBP. */
-	UPROPERTY(EditDefaultsOnly, Category="Ter|UI|LockOn")
-	TSubclassOf<UUserWidget> LockOnHUDClass;
-
-	/** BP: 컨트롤러가 소유하는 전체 타겟·장갑 HUD입니다. */
-	UPROPERTY(Transient, BlueprintReadOnly, Category="Ter|UI|LockOn")
-	TObjectPtr<UTerTargetInfoWidget> LockOnHUD;
-
 	//~APlayerController interface
 	virtual void SetupInputComponent() override;
 	//~End of APlayerController interface
@@ -205,22 +195,17 @@ private:
 	bool bLoadingInputBlocked = false;
 	void BroadcastScreenFade(bool bCancelled);
 	void RefreshDeathPresentation();
+	bool HandleDeathScreenDelay(float DeltaTime);
+	FTSTicker::FDelegateHandle DeathScreenDelayTicker;
+	bool bDeathScreenDelayComplete = false;
 	void StopDeathPresentation();
 	void RemoveDeathScreen();
 	void HandleDeathTagChanged(FGameplayTag Tag, int32 Count);
-	TWeakObjectPtr<UObject> DeathScreenConfigurationOwner;
 	TWeakObjectPtr<UTerPlayerAbilitySystemComponent> DeathPresentationASC;
 	FDelegateHandle DeathPresentationHandle;
-	UPROPERTY(Transient)
-	TSubclassOf<UTerDeathScreenWidget> DeathScreenClass;
-	UPROPERTY(Transient)
-	TObjectPtr<UTerDeathScreenWidget> DeathScreen;
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> ScreenFadeMID;
-	UPROPERTY(Transient)
-	TObjectPtr<UTerRebootWidget> RebootWidget;
-	FSlateBrush ScreenFadeBrush;
-	bool bDeathScreenPushing = false;
+	TWeakObjectPtr<UTerDeathScreenWidget> DeathScreen;
+	TWeakObjectPtr<UTerRebootWidget> RebootWidget;
+	bool bDeathTransitionPresentation = false;
 	TSharedPtr<SWidget> ScreenFadeWidget;
 	TSharedPtr<IInputProcessor> TransitionInputProcessor;
 	FTSTicker::FDelegateHandle ScreenFadeTicker;
@@ -278,12 +263,6 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTerSugetCommandWheelWidget> ExternalCommandWheelWidget;
 
-	UPROPERTY(EditDefaultsOnly, Category="Ter|UI|Pause")
-	TSubclassOf<UTerPauseMenuWidget> PauseMenuClass;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UTerPauseMenuWidget> PauseMenu;
-
 	UFUNCTION()
 	void HandlePauseMenuClosed();
 	void HandleRuntimeLoadCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message);
@@ -319,10 +298,6 @@ private:
 	UPROPERTY(Transient) TSoftObjectPtr<UWorld> LeaveGameTitleMap;
 	UPROPERTY(Transient) TSubclassOf<UTerConfirmDialogWidget> LeaveGameFailureDialogClass;
 	UPROPERTY(Transient) TObjectPtr<UTerConfirmDialogWidget> LeaveGameFailureDialog;
-
-	/** Designer에서 구성한 락온 HUD 루트. 내용 위젯의 수명도 함께 유지합니다. */
-	UPROPERTY(Transient)
-	TObjectPtr<UUserWidget> LockOnHUDRoot;
 
 	void AddInputMappings();
 	void RemoveInputMappings();
