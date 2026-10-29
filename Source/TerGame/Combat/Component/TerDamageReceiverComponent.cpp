@@ -210,13 +210,25 @@ void UTerDamageReceiverComponent::NotifyCombatResolved(
 	if (HitEffectProfile && Resolution.DefenseResult != ETerDamageDefenseResult::Dodged)
 	{
 		const FHitResult* HitResult = EffectContext.GetHitResult();
-		UNiagaraSystem* Effect = HitEffectProfile->GetEffect(CombatHitData.AttackType);
+		UNiagaraSystem* TaggedEffect = HitEffectProfile->GetTaggedEffect(AttackTag);
+		UNiagaraSystem* Effect = TaggedEffect ? TaggedEffect : HitEffectProfile->GetEffect(CombatHitData.AttackType);
 		if (HitResult && Effect)
 		{
 			const FVector ImpactNormal = HitResult->ImpactNormal.GetSafeNormal(UE_SMALL_NUMBER,
 				-CombatHitData.GetAttackDirection().GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector));
 			const FVector EffectLocation = HitResult->ImpactPoint + ImpactNormal * 2.0f;
-			if (UPrimitiveComponent* HitComponent = HitResult->GetComponent())
+			FTransform ResolvedTransform;
+			if (ResolveHitEffectTransform(EffectContext, CombatHitData, Resolution, ResolvedTransform))
+			{
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect,
+					ResolvedTransform.GetLocation(), ResolvedTransform.Rotator());
+			}
+			else if (TaggedEffect)
+			{
+				const FVector Direction = CombatHitData.GetAttackDirection().GetSafeNormal(UE_SMALL_NUMBER, -ImpactNormal);
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect, EffectLocation, Direction.Rotation());
+			}
+			else if (UPrimitiveComponent* HitComponent = HitResult->GetComponent())
 			{
 				// Local-space surface marks follow the hit part; world-space sparks stay free.
 				UNiagaraFunctionLibrary::SpawnSystemAttached(Effect, HitComponent, HitResult->BoneName,

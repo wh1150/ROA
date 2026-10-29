@@ -25,6 +25,13 @@ bool FTerHitEffectProfileTest::RunTest(const FString& Parameters)
 	TestNull(TEXT("Unknown attack types play no effect"), Metal->GetEffect(static_cast<ETerAttackType>(255)));
 
 	OtherTarget->WeakEffect = Metal->WeakEffect;
+	const FGameplayTag PunchTag = FGameplayTag::RequestGameplayTag(TEXT("Ter.Attack.Crunch.Punch"));
+	UNiagaraSystem* PunchImpact = NewObject<UNiagaraSystem>();
+	Metal->ByAttackTag.Add(PunchTag, PunchImpact);
+	TestEqual(TEXT("Exact attack tag selects its impact"), Metal->GetTaggedEffect(PunchTag), PunchImpact);
+	TestNull(TEXT("Empty attack tag does not select an impact"), Metal->GetTaggedEffect(FGameplayTag()));
+	TestNull(TEXT("Unmapped tag does not select an impact"), OtherTarget->GetTaggedEffect(PunchTag));
+	TestTrue(TEXT("Tag mapping preserves existing weak effects"), Metal->GetEffect(ETerAttackType::Weak) == Metal->WeakEffect);
 	TestTrue(TEXT("Targets can reuse the same effect asset"),
 		Metal->GetEffect(ETerAttackType::Weak) == OtherTarget->GetEffect(ETerAttackType::Weak));
 	return true;

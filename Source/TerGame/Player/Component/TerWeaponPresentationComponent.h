@@ -162,6 +162,8 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|WeaponPresentation")
 	ATerPresentationActor* GetPresentedActor(FTerEquipmentSlot EquipmentSlot) const;
 
+	ATerPresentationActor* GetActionPresentedActor() const { return GetPresentedActor(ActionEquipmentSlot); }
+
 	/** Intended hand offset, independent of the weapon's visual transition. */
 	bool GetActionAttachmentTransform(const USceneComponent* Attachment, FTransform& OutTransform) const;
 
