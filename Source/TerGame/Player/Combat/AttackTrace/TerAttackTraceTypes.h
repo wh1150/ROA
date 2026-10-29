@@ -10,6 +10,7 @@ class UAnimNotifyState;
 class UTerAttackTraceData;
 class USkeletalMeshComponent;
 class UAnimSequenceBase;
+class UMaterialInterface;
 
 struct FTerAttackTraceRequest
 {
@@ -24,6 +25,8 @@ struct FTerAttackTraceRequest
 	float PoiseMultiplier = 1.0f;
 	FGameplayTag ReactionStageOverride;
 	ETerHitStopOverride HitStopOverride = ETerHitStopOverride::UseAttack;
+	UMaterialInterface* ScarMaterial = nullptr;
+	bool bSuppressScar = false;
 };
 
 USTRUCT(BlueprintType)

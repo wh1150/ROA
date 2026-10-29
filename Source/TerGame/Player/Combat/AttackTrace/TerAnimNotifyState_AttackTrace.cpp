@@ -3,6 +3,8 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Animation/ActiveMontageInstanceScope.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Animation/AnimNotifyEndDataContext.h"
 #include "Animation/AnimNotifies/AnimNotify.h"
 #include "Animation/AnimSequenceBase.h"
@@ -16,6 +18,7 @@
 #include "Player/Event/TerPlayerEventTags.h"
 #include "TerAttackTraceComponent.h"
 #include "TerAttackTraceData.h"
+#include "TransformMotion/TerAnimNotifyState_WeaponScar.h"
 
 UTerAnimNotifyState_AttackTrace::UTerAnimNotifyState_AttackTrace()
 {
@@ -69,6 +72,25 @@ void UTerAnimNotifyState_AttackTrace::NotifyBegin(USkeletalMeshComponent* MeshCo
 	Request.PoiseMultiplier = PoiseMultiplier;
 	Request.ReactionStageOverride = ReactionStageOverride;
 	Request.HitStopOverride = HitStopOverride;
+	Request.ScarMaterial = ScarMaterial;
+	// A dedicated scar state owns the entire animation, including gaps outside its window.
+	const auto HasScarState = [](const UAnimSequenceBase* Asset)
+	{
+		if (!Asset) return false;
+		for (const FAnimNotifyEvent& Event : Asset->Notifies)
+		{
+			if (Event.NotifyStateClass && Event.NotifyStateClass->IsA<UTerAnimNotifyState_WeaponScar>()) return true;
+		}
+		return false;
+	};
+	Request.bSuppressScar = HasScarState(Animation);
+	if (const auto* Context = EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
+		Context && !Request.bSuppressScar)
+	{
+		UAnimInstance* AnimInstance = MeshComp->GetAnimInstance();
+		const FAnimMontageInstance* Instance = AnimInstance ? AnimInstance->GetMontageInstanceForID(Context->MontageInstanceID) : nullptr;
+		Request.bSuppressScar = Instance && HasScarState(Instance->Montage);
+	}
 	if (!TraceData)
 	{
 #if !UE_BUILD_SHIPPING
