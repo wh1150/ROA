@@ -7,6 +7,7 @@
 
 class UTerAttackTraceComponent;
 class UTerAttackTraceData;
+class UMaterialInterface;
 
 UCLASS(meta=(DisplayName="Ter Attack Trace"))
 class TERGAME_API UTerAnimNotifyState_AttackTrace : public UAnimNotifyState
@@ -18,6 +19,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace")
 	TObjectPtr<UTerAttackTraceData> TraceData;
+
+	// Empty uses the weapon default. Ignored when the animation has a Ter Weapon Scar state.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace|Scar")
+	TObjectPtr<UMaterialInterface> ScarMaterial;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace|Combat", meta=(ClampMin="0.0", ToolTip="Multiplies the attack motion's outgoing Health and Poise damage for this trace interval."))
 	float DamageMultiplier = 1.0f;

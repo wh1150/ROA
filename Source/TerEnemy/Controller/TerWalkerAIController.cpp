@@ -193,18 +193,14 @@ void ATerWalkerAIController::CheckNeedChase()
 	if (StrafeRequestID.IsValid() && RemainingDistance <= DecisionDistance)
 	{
 		const float ApproachProbability = 0.25 + 0.5 * ControlledEnemy->Aggressiveness;
+		StrafeRequestID = FAIRequestID::InvalidRequest;
 		if (FMath::RandRange(0.0, 1.0) < ApproachProbability)
 		{
-			ChaseRequestID = FAIRequestID::InvalidRequest;
 			GetWorld()->GetTimerManager().ClearTimer(CheckNeedChaseTimerHandle);
 			StopMovement();
 			SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ApproachRequested);
 		}
-		else
-		{
-			StrafeRequestID = FAIRequestID::InvalidRequest;
-			StartStrafe();
-		}
+		else StartStrafe();
 		return;
 	}
 	
@@ -351,8 +347,9 @@ void ATerWalkerAIController::OnMoveCompleted(FAIRequestID RequestID, const FPath
 
 	const bool bApproachCompleted = ApproachRequestID.IsValid() && RequestID == ApproachRequestID;
 	const bool bBackStepCompleted = BackStepRequestID.IsValid() && RequestID == BackStepRequestID;
+	const bool bStrafeCompleted = StrafeRequestID.IsValid() && RequestID == StrafeRequestID;
 	const bool bChaseCompleted = ChaseRequestID.IsValid() && RequestID == ChaseRequestID;
-	if (!bApproachCompleted && !bBackStepCompleted && !bChaseCompleted) return;
+	if (!bApproachCompleted && !bBackStepCompleted && !bStrafeCompleted && !bChaseCompleted) return;
 	
 	const float Distance = (ControlledEnemy->GetActorLocation() - TargetPlayer->GetActorLocation()).Size2D();
 	if (Distance > ControlledEnemy->MaxChaseDistance)
@@ -360,6 +357,8 @@ void ATerWalkerAIController::OnMoveCompleted(FAIRequestID RequestID, const FPath
 		SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeRequested);
 		return;
 	}
+	
+	GetWorld()->GetTimerManager().ClearTimer(CheckNeedChaseTimerHandle);
 	
 	if (bApproachCompleted)
 	{
@@ -371,10 +370,14 @@ void ATerWalkerAIController::OnMoveCompleted(FAIRequestID RequestID, const FPath
 		BackStepRequestID = FAIRequestID::InvalidRequest;
 		SendAIEvent(Result.IsSuccess() ? TerEnemyNativeGameplayTags::Enemy_BackStepFinished : TerEnemyNativeGameplayTags::Enemy_BackStepFailed);
 	}
+	else if (bStrafeCompleted)
+	{
+		StrafeRequestID = FAIRequestID::InvalidRequest;
+		SendAIEvent(Result.IsSuccess() ? TerEnemyNativeGameplayTags::Enemy_StrafeFinished : TerEnemyNativeGameplayTags::Enemy_StrafeFailed);
+	}
 	else if (bChaseCompleted)
 	{
 		ChaseRequestID = FAIRequestID::InvalidRequest;
-		GetWorld()->GetTimerManager().ClearTimer(CheckNeedChaseTimerHandle);
 		SendAIEvent(Result.IsSuccess() ? TerEnemyNativeGameplayTags::Enemy_ChaseFinished : TerEnemyNativeGameplayTags::Enemy_ChaseFailed);
 	}
 }

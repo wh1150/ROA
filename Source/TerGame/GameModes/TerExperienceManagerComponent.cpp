@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GameModes/TerExperienceManagerComponent.h"
+#include "GameModes/TerGameMode.h"
+#include "LoadingScreenManager.h"
 #include "Camera/Effect/TerCameraEffect.h"
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
@@ -16,6 +18,7 @@
 #include "TimerManager.h"
 #include "TerLogChannels.h"
 #include "Engine/AssetManager.h"
+#include "Engine/Texture.h"
 #include "Engine/GameInstance.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
@@ -35,6 +38,7 @@
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "UObject/UObjectIterator.h"
 #include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Performance/TerPSOPrecacheSubsystem.h"
 #if WITH_EDITOR
 #include "TextureCompiler.h"
@@ -62,12 +66,6 @@ namespace TerConsoleVariables
 		TEXT("ter.Experience.NiagaraWarmupTimeout"),
 		NiagaraWarmupTimeout,
 		TEXT("Maximum seconds the loading screen waits for warmup Niagara systems to become ready to run (compiled) before continuing."),
-		ECVF_Default);
-	static float TextureStreamingTimeout = 5.0f;
-	static FAutoConsoleVariableRef CVarTextureStreamingTimeout(
-		TEXT("ter.Experience.TextureStreamingTimeout"),
-		TextureStreamingTimeout,
-		TEXT("Maximum seconds the loading screen waits for texture streaming around local player views before the experience is marked loaded. 0 disables the wait."),
 		ECVF_Default);
 	static float ExperienceLoadRandomDelayMin = 0.0f;
 	static FAutoConsoleVariableRef CVarExperienceLoadRandomDelayMin(
@@ -117,8 +115,7 @@ namespace TerConsoleVariables
 	constexpr uint64 PSOPrecacheQuietFrames = 3;
 	// Lets the streamer run several full updates with the fed views before in-flight requests are trusted.
 	constexpr float TextureStreamingMinWaitSeconds = 0.5f;
-	// Some requests never settle (e.g. budget-limited mips); stop once the in-flight count stops changing for this long.
-	constexpr float TextureStreamingStallSeconds = 1.0f;
+	constexpr uint64 TextureStreamingQuietFrames = 3;
 
 	bool DoesPSOMatchActiveExperience(uint64 ReferenceMask, uint64 PSOMask)
 	{
@@ -461,7 +458,11 @@ void UTerExperienceManagerComponent::OnCurrentExperienceDefinitionLoaded(const F
 	UTerAssetManager& AssetManager = UTerAssetManager::Get();
 	const FSoftObjectPath AssetPath = AssetManager.GetPrimaryAssetPath(ExperienceId);
 	const TSubclassOf<UTerExperienceDefinition> AssetClass = Cast<UClass>(AssetPath.ResolveObject());
-	checkf(AssetClass, TEXT("Could not asynchronously load Experience class %s."), *ExperienceId.ToString());
+	if (!AssetClass)
+	{
+		FailExperienceLoad(FString::Printf(TEXT("Could not load Experience class %s."), *ExperienceId.ToString()));
+		return;
+	}
 	CurrentExperience = GetDefault<UTerExperienceDefinition>(AssetClass);
 	check(CurrentExperience != nullptr);
 
@@ -665,7 +666,17 @@ void UTerExperienceManagerComponent::StartExperienceLoad()
 
 void UTerExperienceManagerComponent::OnExperienceLoadComplete()
 {
-	check(LoadState == ETerExperienceLoadState::Loading);
+	if (LoadState != ETerExperienceLoadState::Loading) return;
+	if (ActiveLoadHandle.IsValid())
+	{
+		TArray<UObject*> Assets;
+		ActiveLoadHandle->GetLoadedAssets(Assets);
+		if (ActiveLoadHandle->WasCanceled() || Assets.Contains(nullptr))
+		{
+			FailExperienceLoad(TEXT("An Experience asset failed to load or was cancelled."));
+			return;
+		}
+	}
 	check(CurrentExperience != nullptr);
 
 	UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: OnExperienceLoadComplete(CurrentExperience = %s, %s)"),
@@ -685,7 +696,7 @@ void UTerExperienceManagerComponent::OnExperienceLoadComplete()
 			}
 			else
 			{
-				ensureMsgf(false, TEXT("OnExperienceLoadComplete failed to find plugin URL from PluginName %s for experience %s - fix data, ignoring for this run"), *PluginName, *Context->GetPrimaryAssetId().ToString());
+				This->FailExperienceLoad(FString::Printf(TEXT("Game Feature plugin %s was not found for %s."), *PluginName, *Context->GetPrimaryAssetId().ToString()));
 			}
 		}
 	};
@@ -699,6 +710,7 @@ void UTerExperienceManagerComponent::OnExperienceLoadComplete()
 		}
 	}
 
+	if (LoadState == ETerExperienceLoadState::Failed) return;
 	NumGameFeaturePluginsLoading = GameFeaturePluginURLs.Num();
 	if (NumGameFeaturePluginsLoading > 0)
 	{
@@ -718,6 +730,12 @@ void UTerExperienceManagerComponent::OnExperienceLoadComplete()
 
 void UTerExperienceManagerComponent::OnGameFeaturePluginLoadComplete(const UE::GameFeatures::FResult& Result)
 {
+	if (LoadState != ETerExperienceLoadState::LoadingGameFeatures) return;
+	if (Result.HasError())
+	{
+		FailExperienceLoad(TEXT("Game Feature activation failed: ") + Result.GetError());
+		return;
+	}
 	NumGameFeaturePluginsLoading--;
 
 	if (NumGameFeaturePluginsLoading == 0)
@@ -761,15 +779,18 @@ void UTerExperienceManagerComponent::OnExperienceFullLoadCompleted()
 		{
 			if (LoadState != ETerExperienceLoadState::ExecutingActions) { return; }
 			ActionActivationBarrier.Reset();
-			BeginNiagaraWarmup();
+			LoadState = ETerExperienceLoadState::PreparingWorld;
+			PollWorldPreparation();
 		}));
 	const TSharedRef<FTerExperienceActionActivationBarrier> Barrier = ActionActivationBarrier.ToSharedRef();
-	auto ActivateListOfActions = [&Context, &Barrier](const TArray<UGameFeatureAction*>& ActionList)
+	auto ActivateListOfActions = [this, &Context, &Barrier](const TArray<UGameFeatureAction*>& ActionList)
 	{
 		for (UGameFeatureAction* Action : ActionList)
 		{
+			if (LoadState == ETerExperienceLoadState::Failed) break;
 			if (Action != nullptr)
 			{
+				ActivatedActions.Add(Action);
 				Action->OnGameFeatureRegistering();
 				Action->OnGameFeatureLoading();
 				if (UTerExperienceActionAsync* AsyncAction = Cast<UTerExperienceActionAsync>(Action))
@@ -794,6 +815,54 @@ void UTerExperienceManagerComponent::OnExperienceFullLoadCompleted()
 	}
 
 	Barrier->Seal();
+}
+
+void UTerExperienceManagerComponent::PollWorldPreparation()
+{
+	if (LoadState != ETerExperienceLoadState::PreparingWorld) return;
+	if (ATerGameMode* Mode = GetWorld()->GetAuthGameMode<ATerGameMode>())
+	{
+		FString Error;
+		if (!Mode->PrepareLoadingWorld(CurrentExperience, WorldPreparationReason, Error))
+		{
+			if (!Error.IsEmpty()) FailExperienceLoad(Error);
+			else GetWorld()->GetTimerManager().SetTimer(ExperienceDelayTimerHandle, this, &ThisClass::PollWorldPreparation, 0.05f, false);
+			return;
+		}
+	}
+	BeginNiagaraWarmup();
+}
+
+void UTerExperienceManagerComponent::PreparePresentationResources()
+{
+	if (LoadState != ETerExperienceLoadState::Loaded) return;
+	bPresentationResourcesOnly = true;
+	LoadState = ETerExperienceLoadState::WarmingUp;
+	BeginExperiencePSOPrecacheWait();
+}
+
+void UTerExperienceManagerComponent::FailExperienceLoad(const FString& Error)
+{
+	if (LoadState == ETerExperienceLoadState::Failed || LoadState == ETerExperienceLoadState::Deactivating) return;
+	LastError = Error;
+	LoadState = ETerExperienceLoadState::Failed;
+	LoadingExperienceId = FPrimaryAssetId();
+	if (GetWorld())
+	{
+		GetWorld()->GetTimerManager().ClearTimer(ExperienceDelayTimerHandle);
+		GetWorld()->GetTimerManager().ClearTimer(NiagaraWarmupTimerHandle);
+		GetWorld()->GetTimerManager().ClearTimer(PSOPrecacheTimerHandle);
+		GetWorld()->GetTimerManager().ClearTimer(TextureStreamingTimerHandle);
+	}
+	ReleaseNiagaraWarmupComponents();
+	bWaitingForTextureStreaming = false;
+	bWaitingForExperiencePSOPrecache = false;
+	if (UGameInstance* Instance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr)
+	{
+		if (ULoadingScreenManager* Manager = Instance->GetSubsystem<ULoadingScreenManager>()) Manager->SetLoadingFailure(Error);
+	}
+	UE_LOG(LogTerExperience, Error, TEXT("EXPERIENCE: Loading failed: %s"), *Error);
+	BroadcastDebugStateChanged();
 }
 
 void UTerExperienceManagerComponent::BeginExperiencePSOPhase()
@@ -829,7 +898,7 @@ void UTerExperienceManagerComponent::BeginExperiencePSOPhase()
 
 void UTerExperienceManagerComponent::BeginNiagaraWarmup()
 {
-	check(LoadState == ETerExperienceLoadState::ExecutingActions);
+	check(LoadState == ETerExperienceLoadState::PreparingWorld);
 	check(CurrentExperience != nullptr);
 
 	LoadState = ETerExperienceLoadState::WarmingUp;
@@ -926,7 +995,12 @@ void UTerExperienceManagerComponent::PollNiagaraWarmup()
 
 	const double ElapsedSeconds = FPlatformTime::Seconds() - NiagaraWarmupStartTime;
 	const bool bWarmupSettled = ElapsedSeconds >= TerConsoleVariables::NiagaraWarmupDuration && NotReadyCount == 0;
-	if (bWarmupSettled || ElapsedSeconds >= TerConsoleVariables::NiagaraWarmupTimeout)
+	if (!bWarmupSettled && ElapsedSeconds >= TerConsoleVariables::NiagaraWarmupTimeout)
+	{
+		FailExperienceLoad(FString::Printf(TEXT("Niagara warmup failed: %d systems not ready after %.2fs."), NotReadyCount, ElapsedSeconds));
+		return;
+	}
+	if (bWarmupSettled)
 	{
 		UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: Niagara warmup finished in %.2f seconds (%d of %d systems not ready)."),
 			ElapsedSeconds, NotReadyCount, NiagaraWarmupSystems.Num());
@@ -1148,7 +1222,6 @@ void UTerExperienceManagerComponent::BeginTextureStreamingWait()
 {
 	check(LoadState == ETerExperienceLoadState::WarmingUp);
 	if (GetOwner()->GetNetMode() == NM_DedicatedServer
-		|| TerConsoleVariables::TextureStreamingTimeout <= 0.0f
 		|| !IStreamingManager::Get().IsTextureStreamingEnabled())
 	{
 		CompleteExperienceLoad();
@@ -1158,9 +1231,14 @@ void UTerExperienceManagerComponent::BeginTextureStreamingWait()
 	// The loading screen disables world rendering, so the streamer gets no views unless we feed it the local player views.
 	bWaitingForTextureStreaming = true;
 	TextureStreamingWaitStartTime = FPlatformTime::Seconds();
-	TextureStreamingLastProgressTime = TextureStreamingWaitStartTime;
-	LastTextureInFlightCount = -1;
+	TextureStreamingLastPendingFrame = GFrameCounter;
 	PollTextureStreamingWait();
+}
+
+bool UTerExperienceManagerComponent::CanFinishTextureStreaming(double Elapsed, int32 PendingCount, uint64 QuietFrames)
+{
+	return Elapsed >= TerConsoleVariables::TextureStreamingMinWaitSeconds && PendingCount == 0
+		&& QuietFrames >= TerConsoleVariables::TextureStreamingQuietFrames;
 }
 
 void UTerExperienceManagerComponent::PollTextureStreamingWait()
@@ -1171,6 +1249,7 @@ void UTerExperienceManagerComponent::PollTextureStreamingWait()
 	}
 
 	IStreamingManager& StreamingManager = IStreamingManager::Get();
+	bool bHasPlayerView = false;
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		const APlayerController* PlayerController = It->Get();
@@ -1179,38 +1258,84 @@ void UTerExperienceManagerComponent::PollTextureStreamingWait()
 			FVector ViewLocation;
 			FRotator ViewRotation;
 			PlayerController->GetPlayerViewPoint(ViewLocation, ViewRotation);
-			StreamingManager.AddViewLocation(ViewLocation, 1.0f, false, TerConsoleVariables::PSOPrecachePollIntervalSeconds * 4.0f);
+			int32 ViewWidth = 0;
+			int32 ViewHeight = 0;
+			PlayerController->GetViewportSize(ViewWidth, ViewHeight);
+			if (ViewWidth <= 0 || ViewHeight <= 0) continue;
+			const float FOV = PlayerController->PlayerCameraManager ? PlayerController->PlayerCameraManager->GetFOVAngle() : 90.f;
+			const float FOVScreenSize = ViewWidth / FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(FOV, 1.f, 179.f) * 0.5f));
+			// AddViewLocation alone falls back to a 1280px/80-degree view when world rendering is disabled.
+			StreamingManager.AddViewInformation(ViewLocation, ViewWidth, FOVScreenSize, 1.f, false,
+				TerConsoleVariables::PSOPrecachePollIntervalSeconds * 4.f, PlayerController->GetPawn(), GetWorld());
+			bHasPlayerView = true;
 		}
 	}
 
-	// GetNumWantingResources is not implemented by the render asset streamer, so count in-flight mip requests instead.
-	// A tiny time limit makes this a non-blocking query (at most one flush).
-	const int32 InFlightRequestCount = StreamingManager.BlockTillAllRequestsFinished(0.001f);
+	// The collection includes audio, animation and plugin work, which is not a texture readiness signal.
+	const int32 InFlightRequestCount = IStreamingManager::Get().GetRenderAssetStreamingManager().BlockTillAllRequestsFinished(0.001f);
 	int32 CompilingTextureCount = 0;
 #if WITH_EDITOR
 	// In the editor, textures not yet in the DDC are built on demand and cannot stream until that finishes.
 	CompilingTextureCount = FTextureCompilingManager::Get().GetNumRemainingTextures();
 #endif
-	RemainingTextureStreamingCount = InFlightRequestCount + CompilingTextureCount;
+	// Resource initialization can outlive compilation and may not yet be in the render-asset streamer's queue.
+	// Only scan the loaded textures when the queues otherwise look ready, avoiding a per-poll scan during I/O.
+	int32 PendingTextureUpdates = 0;
+	if (InFlightRequestCount == 0 && CompilingTextureCount == 0)
+	{
+		for (TObjectIterator<UTexture> It; It; ++It)
+		{
+			if (IsValid(*It) && !It->IsTemplate() && It->HasPendingInitOrStreaming()) ++PendingTextureUpdates;
+		}
+	}
+	RemainingTextureStreamingCount = InFlightRequestCount + CompilingTextureCount + PendingTextureUpdates;
+#if !UE_BUILD_SHIPPING
+	// Report actual texture work only; do not invoke other streaming managers from a diagnostic poll.
+	static double LastStreamingDiagnosticTime = 0.0;
+	static int32 LastDiagnosticRemainingCount = 0;
+	const double DiagnosticTime = FPlatformTime::Seconds();
+	const bool bBecameSingleRemaining = RemainingTextureStreamingCount == 1 && LastDiagnosticRemainingCount != 1;
+	const double DiagnosticInterval = RemainingTextureStreamingCount == 1 ? 5.0 : 15.0;
+	LastDiagnosticRemainingCount = RemainingTextureStreamingCount;
+	if (RemainingTextureStreamingCount > 0 && (bBecameSingleRemaining || DiagnosticTime - LastStreamingDiagnosticTime >= DiagnosticInterval))
+	{
+		LastStreamingDiagnosticTime = DiagnosticTime;
+		int32 PendingTextures = 0;
+		UE_LOG(LogTerExperience, Display, TEXT("TEXTURE WAIT DIAG: RenderAssetRequests=%d TextureCompiles=%d PendingTextureUpdates=%d Total=%d WaitSeconds=%.2f World=%s"),
+			InFlightRequestCount, CompilingTextureCount, PendingTextureUpdates, RemainingTextureStreamingCount,
+			DiagnosticTime - TextureStreamingWaitStartTime, *GetWorld()->GetPathName());
+		for (TObjectIterator<UTexture> It; It; ++It)
+		{
+			UTexture* Texture = *It;
+			if (!IsValid(Texture) || Texture->IsTemplate()) continue;
+			bool bCompiling = false;
+#if WITH_EDITOR
+			bCompiling = FTextureCompilingManager::Get().IsCompilingTexture(Texture);
+#endif
+			const bool bPending = Texture->HasPendingInitOrStreaming();
+			const FStreamableRenderResourceState& State = Texture->GetStreamableResourceState();
+			if (bCompiling || bPending || State.NumRequestedLODs != State.NumResidentLODs)
+			{
+				++PendingTextures;
+				if (PendingTextures <= 64) UE_LOG(LogTerExperience, Display, TEXT("TEXTURE WAIT ASSET: %s Compiling=%d PendingInitOrStream=%d RequestedLODs=%u ResidentLODs=%u"),
+					*Texture->GetPathName(), bCompiling, bPending, uint32(State.NumRequestedLODs), uint32(State.NumResidentLODs));
+			}
+		}
+		UE_LOG(LogTerExperience, Display, TEXT("TEXTURE WAIT DIAG: PendingTextureObjects=%d (first 64 listed)"), PendingTextures);
+		if (PendingTextures == 0)
+		{
+			UE_LOG(LogTerExperience, Display, TEXT("TEXTURE WAIT DIAG: No pending texture found in this snapshot; requests may have completed or belong to a non-texture render asset."));
+		}
+	}
+#endif
 	BroadcastDebugStateChanged();
 
-	// Progress means a new lowest in-flight count; the count can oscillate while a few requests never settle.
-	const double NowSeconds = FPlatformTime::Seconds();
-	if (LastTextureInFlightCount < 0 || InFlightRequestCount < LastTextureInFlightCount)
+	const double ElapsedSeconds = FPlatformTime::Seconds() - TextureStreamingWaitStartTime;
+	if (!bHasPlayerView || RemainingTextureStreamingCount > 0) TextureStreamingLastPendingFrame = GFrameCounter;
+	if (CanFinishTextureStreaming(ElapsedSeconds, RemainingTextureStreamingCount, GFrameCounter - TextureStreamingLastPendingFrame))
 	{
-		LastTextureInFlightCount = InFlightRequestCount;
-		TextureStreamingLastProgressTime = NowSeconds;
-	}
-
-	const double ElapsedSeconds = NowSeconds - TextureStreamingWaitStartTime;
-	const bool bStalled = CompilingTextureCount == 0 && NowSeconds - TextureStreamingLastProgressTime >= TerConsoleVariables::TextureStreamingStallSeconds;
-	const bool bStreamingSettled = ElapsedSeconds >= TerConsoleVariables::TextureStreamingMinWaitSeconds && (RemainingTextureStreamingCount == 0 || bStalled);
-	if (bStreamingSettled || ElapsedSeconds >= TerConsoleVariables::TextureStreamingTimeout)
-	{
-		const TCHAR* Result = RemainingTextureStreamingCount == 0 ? TEXT("Ready") :
-			(bStreamingSettled ? TEXT("Stalled") : TEXT("Timeout"));
-		UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: Texture streaming wait %s in %.2f seconds (%d requests in flight, %d textures compiling)."),
-			Result, ElapsedSeconds, InFlightRequestCount, CompilingTextureCount);
+		UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: Texture streaming Ready in %.2f seconds (RenderRequests=%d, Compiles=%d, PendingUpdates=%d; stable texture state)."),
+			ElapsedSeconds, InFlightRequestCount, CompilingTextureCount, PendingTextureUpdates);
 		FinishTextureStreamingWait();
 		return;
 	}
@@ -1257,6 +1382,11 @@ void UTerExperienceManagerComponent::CompleteExperienceLoad()
 	}
 	BroadcastDebugStateChanged();
 
+	if (bPresentationResourcesOnly)
+	{
+		bPresentationResourcesOnly = false;
+		return;
+	}
 	OnExperienceLoaded_HighPriority.Broadcast(CurrentExperience);
 	OnExperienceLoaded_HighPriority.Clear();
 	OnExperienceLoaded.Broadcast(CurrentExperience);
@@ -1309,9 +1439,11 @@ void UTerExperienceManagerComponent::EndPlay(const EEndPlayReason::Type EndPlayR
 		}
 	}
 
-	if (LoadState == ETerExperienceLoadState::Loaded
+	if (CurrentExperience && (LoadState == ETerExperienceLoadState::Loaded
 		|| LoadState == ETerExperienceLoadState::ExecutingActions
-		|| LoadState == ETerExperienceLoadState::WarmingUp)
+		|| LoadState == ETerExperienceLoadState::WarmingUp
+		|| LoadState == ETerExperienceLoadState::PreparingWorld
+		|| LoadState == ETerExperienceLoadState::Failed))
 	{
 		LoadState = ETerExperienceLoadState::Deactivating;
 		NumExpectedPausers = INDEX_NONE;
@@ -1337,14 +1469,8 @@ void UTerExperienceManagerComponent::EndPlay(const EEndPlayReason::Type EndPlayR
 			}
 		};
 
-		DeactivateListOfActions(CurrentExperience->Actions);
-		for (const TObjectPtr<UTerExperienceActionSet>& ActionSet : CurrentExperience->ActionSets)
-		{
-			if (ActionSet != nullptr)
-			{
-				DeactivateListOfActions(ActionSet->Actions);
-			}
-		}
+		DeactivateListOfActions(ActivatedActions);
+		ActivatedActions.Reset();
 
 		NumExpectedPausers = Context.GetNumPausers();
 
@@ -1362,6 +1488,16 @@ void UTerExperienceManagerComponent::EndPlay(const EEndPlayReason::Type EndPlayR
 
 bool UTerExperienceManagerComponent::ShouldShowLoadingScreen(FString& OutReason) const
 {
+	if (LoadState == ETerExperienceLoadState::Failed)
+	{
+		OutReason = LastError;
+		return true;
+	}
+	if (LoadState == ETerExperienceLoadState::PreparingWorld)
+	{
+		OutReason = WorldPreparationReason;
+		return true;
+	}
 	if (LoadState == ETerExperienceLoadState::WarmingUp)
 	{
 		if (bWaitingForTextureStreaming)

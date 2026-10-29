@@ -4,6 +4,7 @@
 
 namespace TerEnemyNativeGameplayTags
 {
+	// State Tree
 	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_PlayerDetected);
 	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_DrawFinished);
 	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_DrawFailed);
@@ -34,4 +35,11 @@ namespace TerEnemyNativeGameplayTags
 	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_ChargeRequested);
 	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_ChargeFinished);
 	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_ChargeFailed);
+	
+	// Sound
+	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Enemy_SwordWalker_WeakAttack);
+	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Enemy_SwordWalker_StrongAttack);
+	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Enemy_SpearWalker_WeakAttack);
+	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Enemy_SpearWalker_StrongAttack);
+	TERENEMY_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Sound_Enemy_SpearWalker_ChargeAttack);
 }

@@ -17,6 +17,7 @@ namespace TerCombatGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Reaction_Light, "Ter.Combat.Reaction.Light");
 	UE_DEFINE_GAMEPLAY_TAG(Reaction_Medium, "Ter.Combat.Reaction.Medium");
 	UE_DEFINE_GAMEPLAY_TAG(Reaction_Heavy, "Ter.Combat.Reaction.Heavy");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Reaction_Heavy_GuardKnockback, "Ter.Combat.Reaction.Heavy.GuardKnockback", "Heavy when unguarded; a normal guard is knocked back with the heavy guard motion.");
 
 	UE_DEFINE_GAMEPLAY_TAG(Data_Damage_Fixed, "Ter.Combat.Data.Damage.Fixed");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Damage_AttackPowerMultiplier, "Ter.Combat.Data.Damage.AttackPowerMultiplier");
@@ -28,6 +29,7 @@ namespace TerCombatGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(State_DodgeInvulnerable, "Ter.Combat.State.DodgeInvulnerable");
 	UE_DEFINE_GAMEPLAY_TAG(State_GuardRecovery, "Ter.Combat.State.GuardRecovery");
 	UE_DEFINE_GAMEPLAY_TAG(State_GuardStun, "Ter.Combat.State.GuardStun");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_HeavyGuard, "Ter.Combat.State.HeavyGuard", "A normal guard is playing the Heavy guard hit montage.");
 	UE_DEFINE_GAMEPLAY_TAG(State_Reacting, "Ter.Combat.State.Reacting");
 	UE_DEFINE_GAMEPLAY_TAG(State_Staggered, "Ter.Combat.State.Staggered");
 	UE_DEFINE_GAMEPLAY_TAG(State_Dead, "Ter.Combat.State.Dead");

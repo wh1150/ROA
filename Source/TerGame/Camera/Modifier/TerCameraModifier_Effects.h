@@ -2,6 +2,7 @@
 
 #include "Camera/CameraModifier.h"
 #include "Camera/Effect/TerCameraEffect.h"
+#include "Camera/TerCameraMessages.h"
 #include "TerCameraModifier_Effects.generated.h"
 
 class AActor;
@@ -19,17 +20,38 @@ public:
 
 	void SetEffectSet(const UTerCameraEffectSet* InEffectSet);
 	bool PlayEffect(FGameplayTag EffectTag, AActor* Instigator, float PostProcessDuration = 0.0f);
+	/** Offset effects fade out over their StopBlendTime; FOV and zoom effects stop at once. */
+	void StopEffect(FGameplayTag EffectTag);
 	void StopJustDodgeEffect();
 	void ClearEffects();
 	void SetCinematicBlocked(bool bBlocked);
 	void PlayDistortion(UMaterialInterface* Material, float Duration, float Strength,
 		UCurveFloat* StrengthCurve, FName StrengthParameterName);
+	void PlayScreenNoise(UObject* Source, const FTerCameraScreenNoiseSettings& Settings);
+	void StopScreenNoise(UObject* Source = nullptr);
 	void PlayChromaticAberration(float Duration, float Intensity, UCurveFloat* IntensityCurve);
 
 	virtual bool ModifyCamera(float DeltaTime, FMinimalViewInfo& InOutPOV) override;
 
 private:
+	friend class FTerScreenNoiseTest;
+	void UpdateScreenNoise();
+	UPROPERTY(Transient)
+	FTerCameraScreenNoiseSettings ScreenNoiseSettings;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ScreenNoiseMID;
+	TWeakObjectPtr<UObject> ScreenNoiseSource;
+	double ScreenNoiseStartedAt = 0.0;
 	void UpdateJustDodge();
+	bool PlayOffset(FGameplayTag EffectTag, const FTerCameraOffsetEffect& Effect);
+	void BeginOffsetStop();
+	void ResetOffset();
+	void ApplyOffset(float DeltaTime, FMinimalViewInfo& InOutPOV, TConstArrayView<const AActor*> IgnoredActors);
+	FVector ComputeOffsetTarget(const FTerCameraOffsetEffect& Effect, const FMinimalViewInfo& POV) const;
+	bool PlayAlign(FGameplayTag EffectTag, const FTerCameraAlignEffect& Effect);
+	void ResetAlign();
+	void ApplyAlign(float DeltaTime);
+	void SetLookInputBlocked(bool bBlocked);
 	void UpdateDistortion();
 	void UpdateChromaticAberration();
 
@@ -68,4 +90,22 @@ private:
 
 	TMap<FGameplayTag, TWeakObjectPtr<AActor>> EffectInstigators;
 	FTerCameraEffectRuntime Runtime;
+
+	// --- Single offset slot. Deltas are kept in view space so blends follow the camera rotation.
+	FGameplayTag OffsetTag;
+	float OffsetElapsed = 0.0f;
+	float OffsetDuration = 0.0f;
+	FVector OffsetFromLocalDelta = FVector::ZeroVector;
+	FVector OffsetLastLocalDelta = FVector::ZeroVector;
+	bool bOffsetStopping = false;
+	float OffsetStopElapsed = 0.0f;
+	FVector OffsetStopLocalDelta = FVector::ZeroVector;
+	float OffsetSuppressionWeight = 1.0f;
+
+	// --- Single align slot. The look-input block is owned here and always released by ResetAlign.
+	FGameplayTag AlignTag;
+	float AlignElapsed = 0.0f;
+	float AlignDuration = 0.0f;
+	float AlignProgress = 0.0f;
+	bool bLookInputBlocked = false;
 };

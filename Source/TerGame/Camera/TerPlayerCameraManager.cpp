@@ -76,10 +76,16 @@ void ATerPlayerCameraManager::BeginPlay()
 
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
+		ScreenNoiseListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			TerCameraTags::Message_Effect_ScreenNoise, this, &ThisClass::OnScreenNoiseMessage);
 		FGameplayMessageListenerParams<FTerCameraPlayEffectMessage> Params;
 		Params.MatchType = EGameplayMessageMatch::ExactMatch;
 		Params.SetMessageReceivedCallback(this, &ThisClass::OnPlayEffectMessage);
 		PlayEffectListener = UGameplayMessageSubsystem::Get(this).RegisterListener(TerCameraTags::Message_Effect_Play, Params);
+		FGameplayMessageListenerParams<FTerCameraStopEffectMessage> StopParams;
+		StopParams.MatchType = EGameplayMessageMatch::ExactMatch;
+		StopParams.SetMessageReceivedCallback(this, &ThisClass::OnStopEffectMessage);
+		StopEffectListener = UGameplayMessageSubsystem::Get(this).RegisterListener(TerCameraTags::Message_Effect_Stop, StopParams);
 		DashStateListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
 			TerPlayerTags::Message_Player_ActionStateChanged, this, &ThisClass::OnDashStateMessage);
 		DefenseListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
@@ -89,7 +95,9 @@ void ATerPlayerCameraManager::BeginPlay()
 
 void ATerPlayerCameraManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ScreenNoiseListener.Unregister();
 	PlayEffectListener.Unregister();
+	StopEffectListener.Unregister();
 	DashStateListener.Unregister();
 	DefenseListener.Unregister();
 	if (DodgeWorldScanModifier)
@@ -189,6 +197,30 @@ void ATerPlayerCameraManager::OnPlayEffectMessage(
 	if (!EffectModifier || !EffectModifier->PlayEffect(Message.EffectTag, Message.Instigator, Message.PostProcessDuration))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Camera effect tag '%s' could not be played."), *Message.EffectTag.ToString());
+	}
+}
+
+void ATerPlayerCameraManager::OnStopEffectMessage(
+	FGameplayTag,
+	const FTerCameraStopEffectMessage& Message)
+{
+	ensure(IsInGameThread());
+	if (!Message.EffectTag.IsValid())
+	{
+		return;
+	}
+	if (Message.EffectTag.MatchesTag(TerCameraTags::Effect_Shake))
+	{
+		if (const TWeakObjectPtr<UCameraShakeBase>* ExistingShake = ActiveEffectShakes.Find(Message.EffectTag))
+		{
+			StopCameraShake(ExistingShake->Get(), false);
+			ActiveEffectShakes.Remove(Message.EffectTag);
+		}
+		return;
+	}
+	if (EffectModifier)
+	{
+		EffectModifier->StopEffect(Message.EffectTag);
 	}
 }
 
@@ -330,4 +362,12 @@ void ATerPlayerCameraManager::DisplayDebug(UCanvas* Canvas, const FDebugDisplayI
 	{
 		CameraComponent->DrawDebug(Canvas);
 	}
+}
+
+void ATerPlayerCameraManager::OnScreenNoiseMessage(FGameplayTag,
+	const FTerCameraScreenNoiseMessage& Message)
+{
+	if (Message.PlayerController != PCOwner || !Message.Source || !EffectModifier) return;
+	if (Message.bStop) EffectModifier->StopScreenNoise(Message.Source);
+	else EffectModifier->PlayScreenNoise(Message.Source, Message.Settings);
 }

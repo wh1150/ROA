@@ -14,6 +14,20 @@
 
 MI의 Grid 그룹에서 GridSpacingWorld(100cm=1m), CrossArmLengthWorld(십자 반길이), CrossLineWidthWorld(굵기), GridOpacity를 조절한다. Wave 그룹의 WaveSoftnessWorld는 외곽 페더, FrontWidthWorld는 흰 경계 폭, FrontStrength는 흰색 혼합 강도다. Color 그룹 GradientExponent는 청색에서 흰색으로 넘어가는 분포, DesaturationStrength/TintStrength는 탈색/청색 혼합 강도다. Runtime 그룹은 C++ 전달값이므로 기본 프리뷰용이다.
 
+## 하늘·원거리 색상 (2026-10-29)
+
+확산 후반에 화면 아래에서 위로 하늘 색상이 번진다. 정면이 마지막에 채워지는 비네팅은 사용하지 않는다.
+확산 완료 시 하늘과 반경 밖 배경도 전부 덮고 기존 전체 Opacity와 함께 소멸한다.
+하늘에는 십자 그리드·월드 경계선을 그리지 않으며 캐릭터/적/무기/스겟의 기존 제외 마스크도 유지한다.
+
+`MI_TerDodgeWorldScanPP → Sky`에서 조절한다.
+- `SkyFadeStartProgress`: 하늘 색상 시작 확산 진행률. 기본 0.375. 낮추면 일찍, 높이면 늦게 시작한다.
+- `SkyFadeSoftness`: 아래→위 진행 경계의 부드러움. 기본 0.6, 범위 0.01~1.
+
+SkyFadeStartProgress는 초 단위가 아니라 Expand Curve를 거친 반경 진행률 기준이다.
+하늘 색상도 기존 Front Color(등장 초기)에서 Center Color(완료)로 변하며, 탈색/색상 강도는
+기존 DesaturationStrength/TintStrength를 공유한다. 추가 C++ 타이머나 효과 기간 연장은 없다.
+
 ## 마스크와 수명
 플레이어, 부착 무기, 스겟, 모든 락온 인터페이스 적 Pawn을 제외한다. 획득 가능 여부로 필터링하지 않으므로 죽거나 락온 불가 상태인 적도 포함한다. 효과 중 생성된 관련 Actor도 다음 카메라 갱신에서 처리한다. 대상의 메인 패스 Mesh에 임시 Custom Depth 스텐실을 배정하고 종료 시 기존 플래그/번호/쓰기 마스크를 복원한다. 다른 효과가 이후 번호를 바꾼 경우 강제로 복원하지 않는다. Custom Depth 쓰기를 지원하지 않는 투명 재질은 별도 재질 지원이 필요하다.
 

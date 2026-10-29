@@ -9,6 +9,9 @@ class UCommonTextBlock;
 class UCommonTextStyle;
 class UImage;
 class UMaterialInterface;
+class UButton;
+class UTextBlock;
+class UVerticalBox;
 struct FStreamableHandle;
 
 /**
@@ -60,9 +63,15 @@ protected:
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UCommonTextBlock> ReasonText;
 
 private:
+	friend class FTerLoadingErrorPresentationTest;
 	void ResolveVisualAssets();
 	void HandleVisualAssetsLoaded();
 	void RefreshReason();
+	UFUNCTION() void ReturnToMainMenu();
+	UPROPERTY(Transient) TObjectPtr<UVerticalBox> ErrorPanel;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> ErrorText;
+	UPROPERTY(Transient) TObjectPtr<UButton> MenuButton;
+	FString DisplayedFailure;
 
 	TSharedPtr<FStreamableHandle> VisualAssetLoadHandle;
 };

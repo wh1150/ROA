@@ -13,6 +13,7 @@ class UTerEnemySpawnPreviewComponent;
 class UTerExperienceDefinition;
 class UTerWorldProgressComponent;
 struct FTerWorldResetMessage;
+struct FStreamableHandle;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerSpawnedEnemyDefeated, APawn*, Enemy);
 
@@ -68,7 +69,8 @@ private:
 	TObjectPtr<UTerEnemySpawnPreviewComponent> SpawnPreview;
 #endif
 
-	void HandleExperienceReady(const UTerExperienceDefinition* Experience);
+	void HandleExperienceReady(const UTerExperienceDefinition* Experience, uint64 Generation);
+	void BeginEnemyClassLoad();
 	void UpdateEditorPreview();
 	void HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message);
 	void ProcessSpawnRequest();
@@ -91,6 +93,11 @@ private:
 	FGameplayMessageListenerHandle ResetListener;
 	FTimerHandle DeferredResetTimer;
 	FTimerHandle DeferredDefeatTimer;
+	TSharedPtr<FStreamableHandle> EnemyClassLoad;
+	FName RuntimeSpawnerKey;
+	uint64 PlayGeneration = 0;
+	bool bEnemyClassReady = false;
+	bool bEnemyClassLoadFailed = false;
 	bool bExperienceReady = false;
 	bool bProgressResolved = false;
 	bool bInitialized = false;

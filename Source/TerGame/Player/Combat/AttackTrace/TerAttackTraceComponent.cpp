@@ -18,6 +18,7 @@
 #include "Engine/SkeletalMeshSocket.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInterface.h"
 #include "GameFramework/Actor.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "TerAttackTraceData.h"
@@ -307,6 +308,8 @@ bool UTerAttackTraceComponent::StartTrace(const FTerAttackTraceRequest& Request)
 	ActiveSource = Request.Source;
 	ActiveReactionStageOverride = Request.ReactionStageOverride;
 	ActiveHitStopOverride = Request.HitStopOverride;
+	ActiveScarMaterial = Request.ScarMaterial;
+	bScarSuppressed = Request.bSuppressScar;
 	DamageMultiplier = FMath::IsFinite(Request.DamageMultiplier) ? FMath::Max(0.0f, Request.DamageMultiplier) : 1.0f;
 	if (UTerPoiseComponent* Poise = GetOwner()->FindComponentByClass<UTerPoiseComponent>())
 	{
@@ -329,7 +332,12 @@ bool UTerAttackTraceComponent::StartTrace(const FTerAttackTraceRequest& Request)
 	RecordTraceDebug(TEXT("Started: ") + TraceData->GetName());
 #endif
 	// Presentation listeners use the currently displayed weapon, rather than the sampled past pose.
+	const uint32 Revision = TraceRevision;
 	OnTraceStarted.Broadcast(PresentationBase, PresentationTip);
+	if (TraceRevision == Revision)
+	{
+		OnBladeSampled.Broadcast(Base, Tip);
+	}
 	return true;
 }
 
@@ -454,6 +462,11 @@ void UTerAttackTraceComponent::SweepBlade(const FVector& Base, const FVector& Ti
 	DrawTraceDebug(Base, Tip, CurrentPointsBuffer);
 	Swap(PreviousPoints, CurrentPointsBuffer);
 	const uint32 CurrentRevision = TraceRevision;
+	OnBladeSampled.Broadcast(Base, Tip);
+	if (TraceRevision != CurrentRevision)
+	{
+		return;
+	}
 	const FGameplayTag ReactionStageOverride = ActiveReactionStageOverride;
 	const ETerHitStopOverride HitStopOverride = ActiveHitStopOverride;
 	for (const TPair<FHitResult, bool>& Contact : NewHits)
@@ -615,6 +628,8 @@ void UTerAttackTraceComponent::ResetTrace()
 	ActiveHitStopOverride = ETerHitStopOverride::UseAttack;
 	bTracing = false;
 	ActiveSource = nullptr;
+	ActiveScarMaterial = nullptr;
+	bScarSuppressed = false;
 	AnimationMesh.Reset();
 	TraceAnimation.Reset();
 	PoseBones.Reset();

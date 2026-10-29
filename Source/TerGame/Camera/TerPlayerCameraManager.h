@@ -15,8 +15,10 @@ class UTerCameraModifier_Effects;
 class UTerCameraModifier_DashScreen;
 class UTerCameraModifier_DodgeWorldScan;
 struct FTerCameraPlayEffectMessage;
+struct FTerCameraStopEffectMessage;
 struct FTerPlayerActionStateMessage;
 struct FTerCombatDefenseMessage;
+struct FTerCameraScreenNoiseMessage;
 
 /**
  * Ter player camera manager. Owns local one-shot effect routing and cinematic suppression.
@@ -52,7 +54,9 @@ protected:
 	TSubclassOf<UTerCameraModifier_Effects> EffectModifierClass;
 
 private:
+	void OnScreenNoiseMessage(FGameplayTag Channel, const FTerCameraScreenNoiseMessage& Message);
 	void OnPlayEffectMessage(FGameplayTag Channel, const FTerCameraPlayEffectMessage& Message);
+	void OnStopEffectMessage(FGameplayTag Channel, const FTerCameraStopEffectMessage& Message);
 	void OnDashStateMessage(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message);
 	void PlayDashScreenEffect(bool bPerfect);
 	void OnDefenseMessage(FGameplayTag Channel, const FTerCombatDefenseMessage& Message);
@@ -72,7 +76,9 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTerCameraModifier_DodgeWorldScan> DodgeWorldScanModifier;
 
+	FGameplayMessageListenerHandle ScreenNoiseListener;
 	FGameplayMessageListenerHandle PlayEffectListener;
+	FGameplayMessageListenerHandle StopEffectListener;
 	FGameplayMessageListenerHandle DashStateListener;
 	FGameplayMessageListenerHandle DefenseListener;
 	TMap<FGameplayTag, TWeakObjectPtr<UCameraShakeBase>> ActiveEffectShakes;
