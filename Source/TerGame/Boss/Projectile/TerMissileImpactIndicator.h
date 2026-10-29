@@ -8,6 +8,7 @@ class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UTextRenderComponent;
 class USceneComponent;
+class UNiagaraComponent;
 
 // --- BP가 구성한 착탄 경고를 진행도와 공통 블링크로 제어한다. 시각 컴포넌트는 생성하지 않는다.
 UCLASS(Blueprintable)
@@ -42,7 +43,7 @@ public:
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Indicator|Exit", meta=(ClampMin="1"))
     int32 BlinkCount = 3;
 
-    void Initialize(float Radius, const FVector& GroundNormal);
+    void Initialize(float Radius, const FVector& GroundNormal, float Duration = 1.6f);
     void SetFlightProgress(float Progress);
     void BeginImpact();
     virtual void Tick(float DeltaSeconds) override;
@@ -60,6 +61,8 @@ private:
     TArray<FVisual> Visuals;
     TArray<TWeakObjectPtr<UTextRenderComponent>> WarningTexts;
     TArray<TWeakObjectPtr<USceneComponent>> RotatingComponents;
+    TWeakObjectPtr<UNiagaraComponent> NiagaraVisual;
+    float NiagaraStartTime = 0.0f;
     float LastProgress = -1.0f;
     float LastGridProgress = -1.0f;
     float ExitElapsed = 0.0f;

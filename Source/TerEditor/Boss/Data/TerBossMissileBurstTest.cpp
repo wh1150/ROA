@@ -52,8 +52,7 @@ public:
 		const int32 Delta = Ability->FiredMissileCount - PreviousCount;
 		if (Delta > 0)
 		{
-			Test->TestEqual(TEXT("Each notify requests two missiles or the final remainder"), Delta,
-				FMath::Min(2, Counts[Trial] - PreviousCount));
+			Test->TestEqual(TEXT("Each notify launches exactly one missile"), Delta, 1);
 			++VolleyCount;
 			PreviousCount = Ability->FiredMissileCount;
 			const FVector ExpectedCenter = Ability->bTrackTargetPerVolley ? Target->GetActorLocation() : FVector(250, 0, 0);
@@ -81,7 +80,7 @@ public:
 		Test->TestFalse(TEXT("Fire loops exit through End and complete"), Boss->IsPatternActive());
 		Test->TestFalse(TEXT("Normal completion is not cancellation"), Boss->WasLastPatternCancelled());
 		Test->TestEqual(TEXT("Requested count is exact, including a partial final set"), Ability->FiredMissileCount, Counts[Trial]);
-		Test->TestEqual(TEXT("The requested volleys cross the Fire loops"), VolleyCount, FMath::DivideAndRoundUp(Counts[Trial], 2));
+		Test->TestEqual(TEXT("The requested shots cross the Fire loops"), VolleyCount, Counts[Trial]);
 		if (!Ability->bTrackTargetPerVolley)
 		{
 			Test->TestTrue(TEXT("Fixed mode keeps the committed position despite target movement"), Ability->ImpactCenter.Equals(FVector(250, 0, 0), 1.0f));

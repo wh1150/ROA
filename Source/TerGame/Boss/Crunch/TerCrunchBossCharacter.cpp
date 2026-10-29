@@ -25,6 +25,13 @@
 #include "NiagaraSystem.h"
 #include "UObject/ConstructorHelpers.h"
 
+bool ACrunchBossCharacter::IsFlamePunchActive() const
+{
+	return bEnableFlamePunch && Attributes && Attributes->GetHealth() > 0.0f
+		&& Attributes->GetMaxHealth() > 0.0f
+		&& Attributes->GetHealth() <= Attributes->GetMaxHealth() * FlamePunchHealthThreshold;
+}
+
 namespace CrunchBossCharacterPrivate
 {
 	const FName TorsoBody(TEXT("spine_03"));
