@@ -56,7 +56,8 @@ void ATerEventActiveActor::OnEventActiveChanged_Implementation(bool bActive, boo
 
 void ATerEventActiveActor::HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message)
 {
-	if (Message.World != GetWorld() || !HasAuthority() || bEndingPlay || IsActorBeingDestroyed())
+	if (Message.World != GetWorld() || !HasAuthority() || bEndingPlay || IsActorBeingDestroyed()
+		|| !bRestoreOnWorldReset)
 	{
 		return;
 	}

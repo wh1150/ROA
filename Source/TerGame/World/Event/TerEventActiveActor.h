@@ -26,6 +26,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|World Event")
 	bool bStartActive = true;
 
+	/** Restore bStartActive on World Reset; disabling keeps the current activation state. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|World Event")
+	bool bRestoreOnWorldReset = true;
+
 	/** Called once at startup, then only on actual changes. Immediate skips authored transitions. */
 	UFUNCTION(BlueprintNativeEvent, Category="Ter|World Event")
 	void OnEventActiveChanged(bool bActive, bool bImmediate);
