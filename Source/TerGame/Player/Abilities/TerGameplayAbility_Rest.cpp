@@ -38,6 +38,7 @@ UTerGameplayAbility_Rest::UTerGameplayAbility_Rest()
 	SetAssetTags(FGameplayTagContainer(TerPlayerTags::State_Action_Rest));
 	ActivationOwnedTags.AddTag(TerPlayerTags::State_Action_Rest);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Rest);
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Portal);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Attack);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_ChargeInput);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Charge);

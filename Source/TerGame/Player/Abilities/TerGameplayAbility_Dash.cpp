@@ -25,6 +25,7 @@ UTerGameplayAbility_Dash::UTerGameplayAbility_Dash()
 	ActivationOwnedTags.AddTag(TerPlayerTags::State_Action_Dash);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Dash);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Rest);
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Portal);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Dead);
 	// No dash out of a heavy guard until its CanMove notify (jump is already blocked by GuardStun).
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_HeavyGuard);

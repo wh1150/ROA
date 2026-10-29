@@ -3,6 +3,7 @@
 #include "Animation/WidgetAnimation.h"
 #include "Components/Image.h"
 #include "Player/Abilities/TerGameplayAbility_Rest.h"
+#include "Player/Abilities/TerGameplayAbility_Portal.h"
 #include "Player/TerPlayerTags.h"
 #include "Player/TerPlayerState.h"
 #include "GameFramework/PlayerController.h"
@@ -16,12 +17,15 @@ void UTerRestFogWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 	PresentationListener.Unregister();
+	PortalPresentationListener.Unregister();
 	SetVisibility(ESlateVisibility::HitTestInvisible);
 	ClearVisuals();
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
 		PresentationListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
 			TerPlayerTags::Message_Rest_Presentation, this, &ThisClass::HandlePresentation);
+		PortalPresentationListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			TerPlayerTags::Message_Portal_Presentation, this, &ThisClass::HandlePortalPresentation);
 	}
 }
 
@@ -52,54 +56,110 @@ void UTerRestFogWidget::ClearVisuals()
 void UTerRestFogWidget::HandlePresentation(FGameplayTag, const FTerRestPresentationMessage& Message)
 {
 	const APlayerController* PC = GetOwningPlayer();
-	if (!PC || Message.PlayerState != PC->PlayerState || !Message.Session) return;
-	if (Message.Event == ETerRestPresentationEvent::CoverStarted || Message.Event == ETerRestPresentationEvent::Covered)
+	if (!PC || Message.PlayerState != PC->PlayerState || !Message.Session)
 	{
-		if (Message.bExternalPresentation)
-		{
-			ClearVisuals();
-			return;
-		}
+		return;
+	}
+	if (Message.bExternalPresentation
+		&& (Message.Event == ETerRestPresentationEvent::CoverStarted || Message.Event == ETerRestPresentationEvent::Covered))
+	{
+		ClearVisuals();
+		return;
+	}
+	HandleFogPresentation(Message.Session, Message.Event);
+}
+
+void UTerRestFogWidget::HandlePortalPresentation(FGameplayTag, const FTerPortalPresentationMessage& Message)
+{
+	const APlayerController* PC = GetOwningPlayer();
+	if (!PC || Message.PlayerState != PC->PlayerState || !Message.Session)
+	{
+		return;
+	}
+	ETerRestPresentationEvent Event = ETerRestPresentationEvent::Aborted;
+	switch (Message.Event)
+	{
+	case ETerPortalPresentationEvent::CoverStarted:
+		Event = ETerRestPresentationEvent::CoverStarted;
+		break;
+	case ETerPortalPresentationEvent::Covered:
+		Event = ETerRestPresentationEvent::Covered;
+		break;
+	case ETerPortalPresentationEvent::RevealStarted:
+		Event = ETerRestPresentationEvent::RevealStarted;
+		break;
+	case ETerPortalPresentationEvent::Revealed:
+		Event = ETerRestPresentationEvent::Revealed;
+		break;
+	case ETerPortalPresentationEvent::Aborted:
+		break;
+	}
+	HandleFogPresentation(Message.Session, Event, Message.Duration);
+}
+
+void UTerRestFogWidget::HandleFogPresentation(UObject* Session, ETerRestPresentationEvent Event, float Duration)
+{
+	if (Event == ETerRestPresentationEvent::CoverStarted || Event == ETerRestPresentationEvent::Covered)
+	{
 		StopVisuals();
-		ActiveSession = Message.Session;
-		if (FogImage) FogImage->SetVisibility(ESlateVisibility::HitTestInvisible);
-		if (Message.Event == ETerRestPresentationEvent::Covered)
+		ActiveSession = Session;
+		if (FogImage)
+		{
+			FogImage->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		if (Event == ETerRestPresentationEvent::Covered)
 		{
 			Playback = EPlayback::Covered;
-			if (FogImage) FogImage->SetRenderOpacity(1.0f);
+			if (FogImage)
+			{
+				FogImage->SetRenderOpacity(1.0f);
+			}
 			ReceiveSetCovered();
 			return;
 		}
 		Playback = EPlayback::Cover;
-		if (FogImage) FogImage->SetRenderOpacity(0.0f);
-		ReceiveCover();
-		if (FogCover && ActiveSession == Message.Session && Playback == EPlayback::Cover)
+		if (FogImage)
 		{
+			FogImage->SetRenderOpacity(0.0f);
+		}
+		ReceiveCover();
+		if (FogCover && ActiveSession == Session && Playback == EPlayback::Cover)
+		{
+			float PlaybackDuration = FMath::Clamp(CoverDuration, 0.1f, 5.0f);
+			if (Duration > 0.0f)
+			{
+				PlaybackDuration = FMath::Max(Duration, 0.1f);
+			}
 			FWidgetAnimationDynamicEvent Finished;
 			Finished.BindDynamic(this, &ThisClass::HandleCoverFinished);
 			BindToAnimationFinished(FogCover, Finished);
 			PlayAnimation(FogCover, 0.0f, 1, EUMGSequencePlayMode::Forward,
-				FogCover->GetEndTime() / FMath::Clamp(CoverDuration, 0.1f, 5.0f));
+				(FogCover->GetEndTime() - FogCover->GetStartTime()) / PlaybackDuration);
 		}
 	}
-	else if (ActiveSession == Message.Session)
+	else if (ActiveSession == Session)
 	{
-		if (Message.Event == ETerRestPresentationEvent::RevealStarted)
+		if (Event == ETerRestPresentationEvent::RevealStarted)
 		{
 			StopVisuals();
 			Playback = EPlayback::Reveal;
 			ReceiveReveal();
-			if (FogReveal && ActiveSession == Message.Session && Playback == EPlayback::Reveal)
+			if (FogReveal && ActiveSession == Session && Playback == EPlayback::Reveal)
 			{
+				float PlaybackDuration = FMath::Clamp(RevealDuration, 0.1f, 5.0f);
+				if (Duration > 0.0f)
+				{
+					PlaybackDuration = FMath::Max(Duration, 0.1f);
+				}
 				FWidgetAnimationDynamicEvent Finished;
 				Finished.BindDynamic(this, &ThisClass::HandleRevealFinished);
 				BindToAnimationFinished(FogReveal, Finished);
 				PlayAnimation(FogReveal, 0.0f, 1, EUMGSequencePlayMode::Forward,
-					FogReveal->GetEndTime() / FMath::Clamp(RevealDuration, 0.1f, 5.0f));
+					(FogReveal->GetEndTime() - FogReveal->GetStartTime()) / PlaybackDuration);
 			}
 		}
-		else if (Message.Event == ETerRestPresentationEvent::Revealed || Message.Event == ETerRestPresentationEvent::Aborted
-			|| Message.Event == ETerRestPresentationEvent::RestEnded)
+		else if (Event == ETerRestPresentationEvent::Revealed || Event == ETerRestPresentationEvent::Aborted
+			|| Event == ETerRestPresentationEvent::RestEnded)
 		{
 			ClearVisuals();
 		}
@@ -108,23 +168,44 @@ void UTerRestFogWidget::HandlePresentation(FGameplayTag, const FTerRestPresentat
 
 void UTerRestFogWidget::HandleCoverFinished()
 {
-	UTerGameplayAbility_Rest* Session = ActiveSession.Get();
-	if (Playback != EPlayback::Cover || !Session) return;
+	UObject* Session = ActiveSession.Get();
+	if (Playback != EPlayback::Cover || !Session)
+	{
+		return;
+	}
 	Playback = EPlayback::Covered;
-	Session->NotifyFogCovered();
+	if (UTerGameplayAbility_Rest* Rest = Cast<UTerGameplayAbility_Rest>(Session))
+	{
+		Rest->NotifyFogCovered();
+	}
+	else if (UTerGameplayAbility_Portal* Portal = Cast<UTerGameplayAbility_Portal>(Session))
+	{
+		Portal->NotifyFogCovered();
+	}
 }
 
 void UTerRestFogWidget::HandleRevealFinished()
 {
-	UTerGameplayAbility_Rest* Session = ActiveSession.Get();
-	if (Playback != EPlayback::Reveal || !Session) return;
+	UObject* Session = ActiveSession.Get();
+	if (Playback != EPlayback::Reveal || !Session)
+	{
+		return;
+	}
 	Playback = EPlayback::None;
-	Session->NotifyFogRevealed();
+	if (UTerGameplayAbility_Rest* Rest = Cast<UTerGameplayAbility_Rest>(Session))
+	{
+		Rest->NotifyFogRevealed();
+	}
+	else if (UTerGameplayAbility_Portal* Portal = Cast<UTerGameplayAbility_Portal>(Session))
+	{
+		Portal->NotifyFogRevealed();
+	}
 }
 
 void UTerRestFogWidget::NativeDestruct()
 {
 	PresentationListener.Unregister();
+	PortalPresentationListener.Unregister();
 	ClearVisuals();
 	Super::NativeDestruct();
 }
