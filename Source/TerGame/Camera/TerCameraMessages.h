@@ -105,6 +105,8 @@ struct TERGAME_API FTerCameraStopEffectMessage
 
 	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera", meta=(Categories="Ter.Camera.Effect"))
 	FGameplayTag EffectTag;
+};
+
 // --- 화면 노이즈의 BP 설정. 머티리얼은 Extension 위젯과 함께 선로딩한다.
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerCameraScreenNoiseSettings

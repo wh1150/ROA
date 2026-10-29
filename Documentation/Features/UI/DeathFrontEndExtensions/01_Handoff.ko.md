@@ -34,4 +34,6 @@ MI_DeathWorldTornNoisePP에서 ShiftPixels(가로 이동), RowDensity(줄 밀도
 사용자 요청에 따라 TV 점 잡음은 넣지 않고, 기존 HUD 피격 계열의 수평 찢김/RGB 분리/짧은 드롭아웃을 월드 전체에서 강화했다. MI 기본 오버라이드: ShiftPixels=450, CenterInfluence=1, TearCount=8, TearWidth=8, TearShiftPixels=220, ChromaticPixels=9, DropoutStrength=.8, JitterRate=30. Death BP 시작 강도=1.8, 기간=.9초. 머티리얼 알고리즘과 UI 레이어는 유지한다.
 
 ## 화면 실행 지연
+카메라 메시지 헤더의 구조체 종료 구문 누락을 복구했다. BP 설정과 런타임 연출 동작은 변경하지 않았다.
+
 WBP_DeathScreen → Class Defaults → Ter / Death / Timing → Activation Delay(실제 초). 기본 0초는 기존처럼 즉시 표시한다. 배경·복호화·월드 노이즈가 함께 대기 후 시작한다. 기존 Intro Start Delay는 화면 활성화 후 배경이 완료된 뒤 텍스트를 기다리는 별도 설정이다. 리스폰 입력 준비 시간은 이 속성으로 바뀌지 않는다.

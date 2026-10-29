@@ -49,6 +49,10 @@
 - 실제 PIE 카메라 연결 관찰용 Python은 EditDefaultsOnly/비공개 프로퍼티 접근 제한으로 완료하지 못했다. 이는 화면 외형 확인 완료로 간주하지 않는다. Native lifetime 테스트는 Success이며 최종 강도의 시각적 결과는 미검증이다.
 
 ## 실행 지연 BP 속성
+### 통합 후 UHT 선언 오류 복구
+- [x] TerCameraMessages.h의 FTerCameraStopEffectMessage 종료 `};` 누락 복구.
+- [x] CameraMessagesStructFix_Build.log: TerGameEditor Win64 Development 전체 빌드 성공(72.65초). NarshaMCP 의존성 및 기존 C++ 경고는 별도이며 이번 변경 범위에서 수정하지 않았다.
+
 - [x] Activation Delay 노출, 중복 예약 방지 및 취소 경로 연결.
 - [x] C++ 빌드 및 BP 컴파일/속성 검증.
 
