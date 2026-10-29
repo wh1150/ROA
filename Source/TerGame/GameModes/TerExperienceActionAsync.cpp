@@ -1,4 +1,9 @@
 #include "GameModes/TerExperienceActionAsync.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "GameFeaturesSubsystem.h"
+#include "GameModes/TerExperienceManagerComponent.h"
+#include "GameFramework/GameStateBase.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerExperienceActionAsync)
 
@@ -71,4 +76,23 @@ void UTerExperienceActionAsync::OnGameFeatureActivatingAsync(
 {
 	OnGameFeatureActivating(Context);
 	OnComplete.ExecuteIfBound();
+}
+
+void UTerExperienceActionAsync::FailActivation(const FGameFeatureStateChangeContext& Context, const FString& Error)
+{
+	for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
+	{
+		if (Context.ShouldApplyToWorldContext(WorldContext)) FailActivation(WorldContext.World(), Error);
+	}
+}
+
+void UTerExperienceActionAsync::FailActivation(UWorld* World, const FString& Error)
+{
+	if (const AGameStateBase* State = World ? World->GetGameState() : nullptr)
+	{
+		if (UTerExperienceManagerComponent* Manager = State->FindComponentByClass<UTerExperienceManagerComponent>())
+		{
+			Manager->FailExperienceLoad(Error);
+		}
+	}
 }

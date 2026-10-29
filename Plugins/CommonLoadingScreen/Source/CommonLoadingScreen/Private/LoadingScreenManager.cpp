@@ -25,6 +25,9 @@
 
 //@TODO: Used as the placeholder widget in error cases, should probably create a wrapper that at least centers it/etc...
 #include "Widgets/Images/SThrobber.h"
+#include "Widgets/SViewport.h"
+#include "InputCoreTypes.h"
+#include "UnrealClient.h"
 #include "Blueprint/UserWidget.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LoadingScreenManager)
@@ -99,27 +102,35 @@ namespace LoadingScreenCVars
 class FLoadingScreenInputPreProcessor : public IInputProcessor
 {
 public:
-	FLoadingScreenInputPreProcessor() { }
+	explicit FLoadingScreenInputPreProcessor(UGameViewportClient* InViewport) : Viewport(InViewport) { }
 	virtual ~FLoadingScreenInputPreProcessor() { }
 
 	bool CanEatInput() const
 	{
-		return !GIsEditor;
+		const UGameViewportClient* Client = Viewport.Get();
+		return Client && (!GIsEditor || (Client->Viewport && Client->Viewport->HasFocus()));
+	}
+	bool CanEatPointer(const FPointerEvent& Event) const
+	{
+		const UGameViewportClient* Client = Viewport.Get();
+		const TSharedPtr<SViewport> Widget = Client ? Client->GetGameViewportWidget() : nullptr;
+		return CanEatInput() && (!GIsEditor || (Widget && Widget->GetCachedGeometry().IsUnderLocation(Event.GetScreenSpacePosition())));
 	}
 
 	//~IInputProcess interface
 	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override { }
 
-	virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override { return CanEatInput(); }
-	virtual bool HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override { return CanEatInput(); }
+	virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override { return !(GIsEditor && InKeyEvent.GetKey() == EKeys::Escape) && CanEatInput(); }
+	virtual bool HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override { return !(GIsEditor && InKeyEvent.GetKey() == EKeys::Escape) && CanEatInput(); }
 	virtual bool HandleAnalogInputEvent(FSlateApplication& SlateApp, const FAnalogInputEvent& InAnalogInputEvent) override { return CanEatInput(); }
-	virtual bool HandleMouseMoveEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override { return CanEatInput(); }
-	virtual bool HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override { return CanEatInput(); }
-	virtual bool HandleMouseButtonUpEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override { return CanEatInput(); }
-	virtual bool HandleMouseButtonDoubleClickEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override { return CanEatInput(); }
-	virtual bool HandleMouseWheelOrGestureEvent(FSlateApplication& SlateApp, const FPointerEvent& InWheelEvent, const FPointerEvent* InGestureEvent) override { return CanEatInput(); }
+	virtual bool HandleMouseMoveEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override { return CanEatPointer(MouseEvent); }
+	virtual bool HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override { return CanEatPointer(MouseEvent); }
+	virtual bool HandleMouseButtonUpEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override { return CanEatPointer(MouseEvent); }
+	virtual bool HandleMouseButtonDoubleClickEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override { return CanEatPointer(MouseEvent); }
+	virtual bool HandleMouseWheelOrGestureEvent(FSlateApplication& SlateApp, const FPointerEvent& InWheelEvent, const FPointerEvent* InGestureEvent) override { return CanEatPointer(InWheelEvent); }
 	virtual bool HandleMotionDetectedEvent(FSlateApplication& SlateApp, const FMotionEvent& MotionEvent) override { return CanEatInput(); }
 	//~End of IInputProcess interface
+	TWeakObjectPtr<UGameViewportClient> Viewport;
 };
 
 //////////////////////////////////////////////////////////////////////
@@ -207,6 +218,13 @@ void ULoadingScreenManager::HandlePreLoadMap(const FWorldContext& WorldContext, 
 {
 	if (WorldContext.OwningGameInstance == GetGameInstance())
 	{
+		if (!LoadingFailure.IsEmpty() && bCurrentlyShowingLoadingScreen)
+		{
+			RemoveWidgetFromViewport();
+			ChangePerformanceSettings(false);
+			bCurrentlyShowingLoadingScreen = false;
+		}
+		LoadingFailure.Reset();
 		bCurrentlyInLoadMap = true;
 
 		// Update the loading screen immediately if the engine is initialized
@@ -259,6 +277,11 @@ void ULoadingScreenManager::UpdateLoadingScreen()
 
 bool ULoadingScreenManager::CheckForAnyNeedToShowLoadingScreen()
 {
+	if (!LoadingFailure.IsEmpty())
+	{
+		DebugReasonForShowingOrHidingLoadingScreen = LoadingFailure;
+		return true;
+	}
 	// Start out with 'unknown' reason in case someone forgets to put a reason when changing this in the future.
 	DebugReasonForShowingOrHidingLoadingScreen = TEXT("Reason for Showing/Hiding LoadingScreen is unknown!");
 
@@ -509,7 +532,7 @@ void ULoadingScreenManager::ShowLoadingScreen()
 		UGameInstance* LocalGameInstance = GetGameInstance();
 
 		// Eat input while the loading screen is displayed
-		StartBlockingInput();
+		if (LoadingFailure.IsEmpty()) StartBlockingInput();
 
 		LoadingScreenVisibilityChanged.Broadcast(/*bIsVisible=*/ true);
 
@@ -646,7 +669,7 @@ void ULoadingScreenManager::StartBlockingInput()
 {
 	if (!InputPreProcessor.IsValid())
 	{
-		InputPreProcessor = MakeShareable<FLoadingScreenInputPreProcessor>(new FLoadingScreenInputPreProcessor());
+		InputPreProcessor = MakeShareable<FLoadingScreenInputPreProcessor>(new FLoadingScreenInputPreProcessor(GetGameInstance()->GetGameViewportClient()));
 		FSlateApplication::Get().RegisterInputPreProcessor(InputPreProcessor, 0);
 	}
 }
@@ -658,6 +681,14 @@ void ULoadingScreenManager::StopBlockingInput()
 		FSlateApplication::Get().UnregisterInputPreProcessor(InputPreProcessor);
 		InputPreProcessor.Reset();
 	}
+}
+
+void ULoadingScreenManager::SetLoadingFailure(const FString& Error)
+{
+	LoadingFailure = Error;
+	// The project controller keeps gameplay locked; allow the error screen's button to receive UI input.
+	StopBlockingInput();
+	if (!bCurrentlyShowingLoadingScreen) UpdateLoadingScreen();
 }
 
 void ULoadingScreenManager::ChangePerformanceSettings(bool bEnabingLoadingScreen)

@@ -60,7 +60,8 @@ void UTerGameFeatureAction_PreloadSounds::OnGameFeatureActivatingAsync(
 		UTerSoundSubsystem* Subsystem = UTerSoundSubsystem::Get(World);
 		if (!Subsystem)
 		{
-			UE_LOG(LogTerExperience, Error, TEXT("SOUND PRELOAD: no sound subsystem for %s; Experience readiness is blocked."), *GetNameSafe(World));
+			UE_LOG(LogTerExperience, Error, TEXT("SOUND PRELOAD: no sound subsystem for %s; Experience loading failed."), *GetNameSafe(World));
+			FailActivation(ChangeContext, FString::Printf(TEXT("SOUND PRELOAD: no sound subsystem for %s; Experience loading failed."), *GetNameSafe(World)));
 			return;
 		}
 		if (!Load->Worlds.ContainsByPredicate([Subsystem](const FActiveSoundLoad::FWorldRegistration& Entry)
@@ -80,7 +81,8 @@ void UTerGameFeatureAction_PreloadSounds::OnGameFeatureActivatingAsync(
 	{
 		if (!IsValid(Catalog) || Catalog->Sounds.IsEmpty() || Load->CatalogsToRegister.Contains(Catalog))
 		{
-			UE_LOG(LogTerExperience, Error, TEXT("SOUND PRELOAD: catalogs must be nonempty, non-null and unique; Experience readiness is blocked."));
+			UE_LOG(LogTerExperience, Error, TEXT("SOUND PRELOAD: catalogs must be nonempty, non-null and unique; Experience loading failed."));
+			FailActivation(ChangeContext, FString::Printf(TEXT("SOUND PRELOAD: catalogs must be nonempty, non-null and unique; Experience loading failed.")));
 			return;
 		}
 		Load->CatalogsToRegister.Add(Catalog);
@@ -88,7 +90,8 @@ void UTerGameFeatureAction_PreloadSounds::OnGameFeatureActivatingAsync(
 	}
 	if (Paths.IsEmpty() || Paths.Contains(FSoftObjectPath()))
 	{
-		UE_LOG(LogTerExperience, Error, TEXT("SOUND PRELOAD: no sounds or a null sound reference; Experience readiness is blocked."));
+		UE_LOG(LogTerExperience, Error, TEXT("SOUND PRELOAD: no sounds or a null sound reference; Experience loading failed."));
+		FailActivation(ChangeContext, FString::Printf(TEXT("SOUND PRELOAD: no sounds or a null sound reference; Experience loading failed.")));
 		return;
 	}
 
@@ -106,7 +109,8 @@ void UTerGameFeatureAction_PreloadSounds::OnGameFeatureActivatingAsync(
 				if (!Subsystem)
 				{
 					CurrentLoad->UnregisterCatalogs();
-					UE_LOG(LogTerExperience, Error, TEXT("SOUND PRELOAD: world expired during load; Experience readiness is blocked."));
+					UE_LOG(LogTerExperience, Error, TEXT("SOUND PRELOAD: world expired during load; Experience loading failed."));
+					FailActivation(ChangeContext, FString::Printf(TEXT("SOUND PRELOAD: world expired during load; Experience loading failed.")));
 					return;
 				}
 				for (const TWeakObjectPtr<UTerSoundCatalog>& Catalog : CurrentLoad->CatalogsToRegister)
@@ -114,7 +118,8 @@ void UTerGameFeatureAction_PreloadSounds::OnGameFeatureActivatingAsync(
 					if (!Catalog.IsValid() || !Subsystem->RegisterCatalog(Catalog.Get()))
 					{
 						CurrentLoad->UnregisterCatalogs();
-						UE_LOG(LogTerExperience, Error, TEXT("SOUND PRELOAD: failed to register %s; Experience readiness is blocked."), *GetNameSafe(Catalog.Get()));
+						UE_LOG(LogTerExperience, Error, TEXT("SOUND PRELOAD: failed to register %s; Experience loading failed."), *GetNameSafe(Catalog.Get()));
+						FailActivation(ChangeContext, FString::Printf(TEXT("SOUND PRELOAD: failed to register %s; Experience loading failed."), *GetNameSafe(Catalog.Get())));
 						return;
 					}
 					World.RegisteredCatalogs.Add(Catalog);
@@ -130,7 +135,8 @@ void UTerGameFeatureAction_PreloadSounds::OnGameFeatureActivatingAsync(
 	}
 	else
 	{
-		UE_LOG(LogTerExperience, Error, TEXT("SOUND PRELOAD: could not start loading; Experience readiness is blocked."));
+		UE_LOG(LogTerExperience, Error, TEXT("SOUND PRELOAD: could not start loading; Experience loading failed."));
+		FailActivation(ChangeContext, FString::Printf(TEXT("SOUND PRELOAD: could not start loading; Experience loading failed.")));
 	}
 }
 

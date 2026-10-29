@@ -28,6 +28,7 @@ void UTerGameFeatureAction_PreloadSugetAssets::OnGameFeatureActivatingAsync(
 	FGameFeatureActivatingContext& Context, FSimpleDelegate OnComplete)
 {
 	Super::OnGameFeatureActivating(Context);
+	const FGameFeatureStateChangeContext ChangeContext(Context);
 	bool bIncludeClientAssets = true;
 	for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
 	{
@@ -41,11 +42,11 @@ void UTerGameFeatureAction_PreloadSugetAssets::OnGameFeatureActivatingAsync(
 	CollectAssetPaths(Paths, bIncludeClientAssets);
 	if (Paths.IsEmpty() || Paths.Contains(FSoftObjectPath()))
 	{
-		UE_LOG(LogTerExperience, Error, TEXT("SUGET PRELOAD: resource groups are empty or contain null references; Experience readiness is blocked."));
+		UE_LOG(LogTerExperience, Error, TEXT("SUGET PRELOAD: resource groups are empty or contain null references; Experience loading failed."));
+		FailActivation(ChangeContext, FString::Printf(TEXT("SUGET PRELOAD: resource groups are empty or contain null references; Experience loading failed.")));
 		return;
 	}
 
-	const FGameFeatureStateChangeContext ChangeContext(Context);
 	TSharedPtr<FStreamableHandle>& Handle = ActiveLoads.FindOrAdd(ChangeContext);
 	if (Handle) Handle->CancelHandle();
 	Handle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths,
@@ -57,7 +58,8 @@ void UTerGameFeatureAction_PreloadSugetAssets::OnGameFeatureActivatingAsync(
 			{
 				if (!Path.ResolveObject())
 				{
-					UE_LOG(LogTerExperience, Error, TEXT("SUGET PRELOAD: failed to load %s; Experience readiness is blocked."), *Path.ToString());
+					UE_LOG(LogTerExperience, Error, TEXT("SUGET PRELOAD: failed to load %s; Experience loading failed."), *Path.ToString());
+					FailActivation(ChangeContext, FString::Printf(TEXT("SUGET PRELOAD: failed to load %s; Experience loading failed."), *Path.ToString()));
 					bAllLoaded = false;
 				}
 			}
@@ -73,7 +75,8 @@ void UTerGameFeatureAction_PreloadSugetAssets::OnGameFeatureActivatingAsync(
 	}
 	else
 	{
-		UE_LOG(LogTerExperience, Error, TEXT("SUGET PRELOAD: could not start loading; Experience readiness is blocked."));
+		UE_LOG(LogTerExperience, Error, TEXT("SUGET PRELOAD: could not start loading; Experience loading failed."));
+		FailActivation(ChangeContext, FString::Printf(TEXT("SUGET PRELOAD: could not start loading; Experience loading failed.")));
 	}
 }
 

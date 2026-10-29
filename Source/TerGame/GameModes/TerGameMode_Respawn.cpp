@@ -10,6 +10,8 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameModes/TerExperienceDefinition.h"
+#include "GameModes/TerExperienceManagerComponent.h"
+#include "GameModes/TerGameState.h"
 #include "Interaction/Action/TerInteractionAction_Rest.h"
 #include "Kismet/GameplayStatics.h"
 #include "LoadingScreenManager.h"
@@ -132,7 +134,7 @@ void ATerGameMode::HandleRuntimeLoadStarted()
 	if (BeginPlayerTransition(Controller, true))
 	{
 		UTerWorldResetSubsystem* Reset = GetWorld()->GetSubsystem<UTerWorldResetSubsystem>();
-		bTransitionSpawnHeld = Reset && Reset->BeginEnemySpawnHold(this);
+		if (!bTransitionSpawnHeld) bTransitionSpawnHeld = Reset && Reset->BeginEnemySpawnHold(this);
 		if (!bTransitionSpawnHeld)
 		{
 			FinishPlayerTransition(false);
@@ -164,6 +166,7 @@ void ATerGameMode::HandlePlayerLoadCompleted(FGameplayTag Channel, const FTerSav
 	}
 	if (Message.Result != ETerSaveOperationResult::Success)
 	{
+		if (bInitialWorldPreparation) bSaveRuntimeFailureLatched = true;
 		if (bTransitionFromLoad && IsPlayerTransitionPending())
 		{
 			FinishPlayerTransition(false);
@@ -172,14 +175,14 @@ void ATerGameMode::HandlePlayerLoadCompleted(FGameplayTag Channel, const FTerSav
 		{
 			bStartPhaseAfterLoad = false;
 			bSaveRuntimeFailureLatched = true;
-			UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/Ter/Map/L_MainMenu")), true);
+			if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>()) Loading->SetLoadingFailure(TEXT("Initial save restoration failed."));
 		}
 		return;
 	}
 	if (bStartPhaseAfterLoad)
 	{
 		bStartPhaseAfterLoad = false;
-		StartGameplayPhase();
+		TryStartGameplayRuntime();
 	}
 }
 
@@ -292,6 +295,12 @@ bool ATerGameMode::PrepareTransitionPlayer()
 	{
 		return false;
 	}
+	FString PlacementError;
+	if (!ValidateLoadingPlacement(Character, Transform, PlacementError))
+	{
+		if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>()) Loading->SetLoadingFailure(PlacementError);
+		return false;
+	}
 	Character->SetActorTransform(Transform, false, nullptr, ETeleportType::TeleportPhysics);
 	if (Serial != TransitionSerial || !IsValid(Character) || !IsValid(Controller))
 	{
@@ -335,6 +344,11 @@ bool ATerGameMode::PrepareTransitionPlayer()
 
 bool ATerGameMode::TickPlayerTransition(float DeltaTime)
 {
+	if (const ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>(); Loading && !Loading->GetLoadingFailure().IsEmpty())
+	{
+		FinishPlayerTransition(false);
+		return false;
+	}
 	const uint32 Serial = TransitionSerial;
 	ATerPlayerController* Controller = TransitionController.Get();
 	if (!IsPlayerTransitionPending() || !IsValid(Controller) || Controller->IsActorBeingDestroyed() || !GetWorld()
@@ -370,7 +384,7 @@ bool ATerGameMode::TickPlayerTransition(float DeltaTime)
 		SetPlayerTransitionState(ETerPlayerTransitionState::FadingOut);
 		return true;
 	}
-	if (FPlatformTime::Seconds() > TransitionDeadline)
+	if (TransitionState != ETerPlayerTransitionState::WaitingForLoadingScreen && FPlatformTime::Seconds() > TransitionDeadline)
 	{
 		UE_LOG(LogTer, Error, TEXT("Player transition timed out waiting for avatar/presentation readiness."));
 		FinishPlayerTransition(false);
@@ -413,8 +427,12 @@ bool ATerGameMode::TickPlayerTransition(float DeltaTime)
 		{
 			return true;
 		}
-		bTransitionSpawnHeld = false;
-		GetWorld()->GetSubsystem<UTerWorldResetSubsystem>()->EndEnemySpawnHold(this, true);
+		if (!bInitialWorldPreparation)
+		{
+			bTransitionSpawnHeld = false;
+			GetWorld()->GetSubsystem<UTerWorldResetSubsystem>()->EndEnemySpawnHold(this, true);
+		}
+		if (ATerGameState* State = GetGameState<ATerGameState>()) State->GetExperienceManagerComponent()->PreparePresentationResources();
 		if (!IsPlayerTransitionPending() || !TransitionController.IsValid() || Serial != TransitionSerial)
 		{
 			return false;
@@ -523,7 +541,7 @@ void ATerGameMode::FinishPlayerTransition(bool bSuccess)
 	{
 		Save->CompleteRuntimeLoadPresentation(this, bSuccess);
 	}
-	if (bTransitionSpawnHeld)
+	if (bTransitionSpawnHeld && !bInitialWorldPreparation)
 	{
 		bTransitionSpawnHeld = false;
 		const UTerPlayerCombatComponent* Combat = Character
@@ -531,7 +549,8 @@ void ATerGameMode::FinishPlayerTransition(bool bSuccess)
 			                                          : nullptr;
 		if (UTerWorldResetSubsystem* Reset = GetWorld() ? GetWorld()->GetSubsystem<UTerWorldResetSubsystem>() : nullptr)
 		{
-			Reset->EndEnemySpawnHold(this, IsValid(Character) && Combat && !Combat->IsDead()
+			const ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>();
+			Reset->EndEnemySpawnHold(this, (!Loading || Loading->GetLoadingFailure().IsEmpty()) && IsValid(Character) && Combat && !Combat->IsDead()
 			                         && !GetWorld()->bIsTearingDown && IsValid(Controller) && !Controller->
 			                         IsActorBeingDestroyed());
 		}
@@ -575,6 +594,12 @@ void ATerGameMode::NotifyTransitionPawnChanging(ATerPlayerController* Controller
 void ATerGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	bRespawnInputShuttingDown = true;
+	if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>()) Loading->OnLoadingScreenVisibilityChangedDelegate().Remove(LoadingVisibilityHandle);
+	if (bInitialWorldPreparation && bTransitionSpawnHeld)
+	{
+		GetWorld()->GetSubsystem<UTerWorldResetSubsystem>()->EndEnemySpawnHold(this, false);
+		bTransitionSpawnHeld = false;
+	}
 	UnregisterRespawnInput();
 	if (IsPlayerTransitionPending())
 	{

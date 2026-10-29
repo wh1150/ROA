@@ -64,6 +64,8 @@ public:
 
 	UE_API void RegisterLoadingProcessor(TScriptInterface<ILoadingProcessInterface> Interface);
 	UE_API void UnregisterLoadingProcessor(TScriptInterface<ILoadingProcessInterface> Interface);
+	UE_API void SetLoadingFailure(const FString& Error);
+	const FString& GetLoadingFailure() const { return LoadingFailure; }
 	
 private:
 	UE_API void HandlePreLoadMap(const FWorldContext& WorldContext, const FString& MapName);
@@ -114,6 +116,7 @@ private:
 
 	/** The reason why the loading screen is up (or not) */
 	FString DebugReasonForShowingOrHidingLoadingScreen;
+	FString LoadingFailure;
 
 	/** The time when we started showing the loading screen */
 	double TimeLoadingScreenShown = 0.0;
