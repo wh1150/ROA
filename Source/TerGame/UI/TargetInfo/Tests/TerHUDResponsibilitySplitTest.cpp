@@ -3,6 +3,7 @@
 #include "UI/TargetInfo/TerTargetCornerScanWidget.h"
 #include "Materials/Material.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
+#include "Curves/CurveFloat.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerPlayerResourceGaugeTest, "Ter.UI.HUD.TEST.ResourceGaugeBlend",
@@ -36,6 +37,25 @@ bool FTerPlayerResourceGaugeTest::RunTest(const FString& Parameters)
     Blend.SetTarget(0.0f);
     Blend.Update(0.0f, 1.0f);
     TestEqual(TEXT("Paused time preserves current output"), Blend.Current, 1.0f);
+
+    UCurveFloat* Curve = NewObject<UCurveFloat>(GetTransientPackage(), TEXT("TEST_DashDimCurve"));
+    Curve->FloatCurve.AddKey(0.0f, 0.0f);
+    Curve->FloatCurve.AddKey(0.5f, 0.25f);
+    Curve->FloatCurve.AddKey(1.0f, 1.0f);
+    UTerPlayerStateWidget::FScalarBlend Dim;
+    Dim.SetTarget(1.0f);
+    Dim.Update(0.5f, 1.0f, Curve);
+    TestEqual(TEXT("Color curve changes dimming speed"), Dim.Current, 0.25f);
+    Dim.SetTarget(0.0f);
+    Dim.Update(0.5f, 1.0f, Curve);
+    TestEqual(TEXT("Restoration starts from current curved output"), Dim.Current, 0.1875f);
+    Dim.Update(0.5f, 1.0f, Curve);
+    TestEqual(TEXT("Curved restoration reaches exact original color"), Dim.Current, 0.0f);
+    TestFalse(TEXT("Finished color stops updating"), Dim.Update(1.0f, 1.0f, Curve));
+    Dim.SetTarget(1.0f);
+    TestFalse(TEXT("Paused color does not emit unchanged output"), Dim.Update(0.0f, 1.0f, Curve));
+    Dim.Update(0.0f, 0.0f, Curve);
+    TestEqual(TEXT("Zero duration bypasses color curve"), Dim.Current, 1.0f);
     return true;
 }
 

@@ -1,5 +1,15 @@
 # 진행도
 
+## 2026-10-29 대쉬 색상 속도 커브
+
+- 구현: `Dash Availability Blend Curve` BP 속성, 공통 보간 헬퍼 연결.
+- 구현: None은 기존 선형, 재요청 시 현재 색상에서 시작, 완료 후 갱신 중단.
+- 회귀 검사 추가: 커브 적용·복원·일시정지·0초·완료 후 중단.
+- 검증: `DashAvailabilityCurve_Build.log` Editor 빌드 성공.
+- 검증: NullRHI에서 `Ter.UI.HUD.TEST.ResourceGaugeBlend` 성공, 프로세스 종료 코드 0.
+- 기존 BP 클래스 로드·NativeTick 유지 및 커브 적용·복원·일시정지·0초·완료 후 중단 통과.
+- 실제 커브 에셋 선택에 따른 최종 화면 느낌은 미검증. None 기본값과 기존 시간·강도는 유지했다.
+
 ## 구현 완료
 
 - 코너스캔 배경 NativePaint 제거, BP SizeBox/Image 및 머티리얼·프레임 이벤트 연결.

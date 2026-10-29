@@ -2,6 +2,9 @@
 
 #include "CoreMinimal.h"
 #include "UI/TerUIUserWidget.h"
+#include "UI/Foundation/TerHUDMotionTypes.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
+#include "Player/TerPlayerUIMessages.h"
 #include "TerPlayerStateWidget.generated.h"
 
 class UImage;
@@ -32,6 +35,10 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Player HUD|Dash", meta = (ClampMin = "0", Units = "s"))
     float DashAvailabilityBlendDuration = 0.12f;
 
+    // --- 채도·밝기 저하/복원 속도 커브. X=정규화 시간, Y=진행률0~1. None이면 선형이다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Player HUD|Dash")
+    TObjectPtr<UCurveFloat> DashAvailabilityBlendCurve;
+
     // --- 대쉬 불가 시 탈색 비율. 0은 원래 색, 1은 흑백이다.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Player HUD|Dash", meta = (ClampMin = "0", ClampMax = "1"))
     float DashUnavailableDesaturation = 0.5f;
@@ -59,6 +66,17 @@ public:
     UFUNCTION(BlueprintCallable, Category = "Player HUD|Materials")
     void RefreshGaugeMaterials();
 
+    // --- Designer에서 확대할 HP 바 컨테이너 이름. None이면 회복 확대를 사용하지 않는다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player HUD|Heal")
+    FName HealPulseWidgetName;
+
+    // --- 회복 시 HP 바 최대 확대 배율. BP 기본 Scale에 곱하며 1이면 확대하지 않는다.
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player HUD|Heal", meta=(ClampMin="1"))
+    float HealPulseScale = 1.08f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Player HUD|Heal")
+    FTerHUDMotionTiming HealPulseTiming;
+
 protected:
     virtual void NativeConstruct() override;
     virtual void NativeDestruct() override;
@@ -81,10 +99,11 @@ private:
         float Elapsed = 0.0f;
 
         void SetTarget(float Value);
-        bool Update(float DeltaTime, float Duration);
+        bool Update(float DeltaTime, float Duration, const UCurveFloat* Curve = nullptr);
     };
 
     void ApplyDashColor() const;
+    void HandleHeal(FGameplayTag Channel, const FTerPlayerUIHealthMessage& Message);
     static void SetMaterialScalar(UMaterialInstanceDynamic* Material, FName Name, float Value);
 
     FScalarBlend ShieldFill;
@@ -92,6 +111,15 @@ private:
     FScalarBlend DashDim;
     float ShieldMaximum = 0.0f;
     int32 DashMaximum = 0;
+
+    FGameplayMessageListenerHandle HealListener;
+    FTerHUDMotionPulse HealPulse;
+    TWeakObjectPtr<UWidget> HealWidget;
+    TWeakObjectPtr<ATerPlayerState> HealSource;
+    TWeakObjectPtr<APawn> HealPawn;
+    FVector2D HealBaseScale = FVector2D(1.0, 1.0);
+    float LastHealHP = 0.0f;
+    bool bHasHealHP = false;
 
     UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> ShieldMaterial;

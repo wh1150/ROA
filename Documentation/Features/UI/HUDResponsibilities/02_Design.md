@@ -10,6 +10,11 @@
 
 각 게이지는 Current/Target/Start/Elapsed를 갖는 클래스 내부 FScalarBlend를 사용한다. 재요청은 현재 표시량에서 시작하고 동일 목표는 시계를 초기화하지 않는다. 끝점은 정확한 목표값으로 설정하며 완료 후 setter 호출을 중단한다. 월드 델타가 0이면 갱신하지 않는다.
 
+대쉬 사용 가능 색상 보간은 BP의 `DashAvailabilityBlendCurve`를 선택적으로 받는다.
+기존 공통 `UIEffectLibrary::EvaluateProgress`로 정규화 시간을 변환하며 None은 선형이다.
+시간 끝에 목표 색상을 정확히 복원하고, 커브 정체 구간에서는 MID에 같은 값을 재전송하지 않는다.
+이 커브는 대쉬 채도·밝기에만 전달하며 쉴드·대쉬 충전량은 기존 선형 보간을 유지한다.
+
 MID는 기존 BP Image의 GetDynamicMaterial로 연결하고 NativeDestruct에서 참조를 해제한다. 초기 MVVM 데이터가 Construct보다 먼저 도착해도 목표량/최대량은 보관한다. 런타임 브러시 교체는 RefreshGaugeMaterials를 통해 명시적으로 재연결한다. 에셋 경로를 네이티브 생성자에 하드코딩하지 않는다.
 
 BP 내부 보간 그래프와 중복 상태 변수를 제거한 뒤 새 Native 바인딩으로 교체했다. 이전 BP 백업은 Saved/Backups/HUDResponsibilitySplit에 있다. 백업은 마이그레이션 전 저장된 에셋 기준이다. 사용자 요청에 따라 종료 시 미저장 TargetInfoHUD는 저장하지 않았다.

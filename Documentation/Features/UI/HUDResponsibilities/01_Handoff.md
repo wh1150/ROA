@@ -8,7 +8,11 @@
 - 기존 배경 MI/패딩: `WBP_TargetInfoHUD → Target Info → Appearance → Materials`. 기존 연결을 유지한다.
 - 플레이어 Image 배치·머티리얼: 기존 `WBP_PlayerStateWidget`의 Image_shield / Image_dash.
 - 재생 쉴드 연출: Class Defaults → Player HUD → Shield의 `Shield Gauge Blend Duration`, `Shield Units Per Segment`.
-- 대쉬 연출: Player HUD → Dash의 `Dash Gauge Blend Duration`, `Dash Availability Blend Duration`, `Dash Unavailable Desaturation`, `Dash Unavailable Brightness Scale`.
+- 대쉬 연출: Player HUD → Dash의 `Dash Gauge Blend Duration`, `Dash Availability Blend Duration`, `Dash Availability Blend Curve`, `Dash Unavailable Desaturation`, `Dash Unavailable Brightness Scale`.
+
+`Dash Availability Blend Curve`는 채도·밝기 저하와 복원의 속도를 함께 조절한다.
+Curve Float의 X는 전체 시간의 0~1, Y는 진행률 0~1이다. None이면 기존 선형 보간이다.
+전체 시간은 `Dash Availability Blend Duration`으로 조절하며, 충전/소모 게이지의 시간에는 영향을 주지 않는다.
 
 기존 값(쉴드 .2초, 대쉬 .08초, 색상 .12초, 탈색 .5, 불가 밝기 .7)을 유지했다. 쉴드 칸수는 최대량 / 10을 내림 처리한다. Image 브러시를 런타임 교체하면 `Refresh Gauge Materials`를 호출한다.
 
