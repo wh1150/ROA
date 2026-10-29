@@ -10,6 +10,7 @@ class UMaterialInterface;
 class UCurveVector;
 class UNiagaraSystem;
 class UNiagaraComponent;
+class UAudioComponent;
 class ATerMissileImpactIndicator;
 
 // 한 발의 비행, 착탄과 범위 피해를 담당한다. 메시와 착탄 연출은 파생 BP에서 지정한다.
@@ -109,6 +110,8 @@ private:
 	void ApplyExplosionDamage(const FVector& Origin);
 	void ClearImpactIndicator();
 	void StopFlightSmoke();
+	void StopFlightSound();
+	TWeakObjectPtr<UAudioComponent> FlightSoundComponent;
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraComponent> FlightSmokeComponent;
 	FVector StartLocation = FVector::ZeroVector;

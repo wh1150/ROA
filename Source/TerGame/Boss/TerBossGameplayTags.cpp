@@ -53,4 +53,6 @@ namespace BossGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Jet1sc, "Ter.Sound.Boss.Crunch.Jet1sc");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_JetShort, "Ter.Sound.Boss.Crunch.JetShort");
 	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Spark, "Ter.Sound.Boss.Crunch.Spark");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Missile_Launcher, "Ter.Sound.Boss.Crunch.Missile.Launcher");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Missile_Explode, "Ter.Sound.Boss.Crunch.Missile.Explode");
 }
