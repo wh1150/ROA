@@ -20,7 +20,8 @@ enum class ETerUIKeyHint : uint8
 	Reset,
 	ResetAll,
 	TabPrevious,
-	TabNext
+	TabNext,
+	Respawn
 };
 
 namespace TerUIKeyIcons

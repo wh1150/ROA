@@ -12,19 +12,116 @@ UTerTargetCornerScanWidget::UTerTargetCornerScanWidget(const FObjectInitializer&
     DrawPoints.Reserve(6);
 }
 
+void UTerTargetCornerScanWidget::NativePreConstruct()
+{
+    Super::NativePreConstruct();
+    OnBackgroundMaterialChanged(BackgroundMaterial);
+}
+
+void UTerTargetCornerScanWidget::NativeConstruct()
+{
+    Super::NativeConstruct();
+    ResetTracking();
+    bBackgroundFrameValid = false;
+    OnBackgroundMaterialChanged(BackgroundMaterial);
+    UpdateBackgroundFrame();
+}
+
+void UTerTargetCornerScanWidget::ResetTracking()
+{
+    bTrackingInitialized = false;
+    TrackingViewSize = FVector2D::ZeroVector;
+    ScreenBounds.Init();
+}
+
+FVector2D UTerTargetCornerScanWidget::TrackVector(FVector2D Current, FVector2D Target,
+    float ScreenUnit, float DeltaTime, float Speed, float DistanceGain, float MaxSpeed, float DeadZone)
+{
+    const FVector2D Difference = Target - Current;
+    const double Distance = Difference.Size();
+    const double DeadZoneDistance = FMath::Max(0.0f, DeadZone) * ScreenUnit;
+    if (DeltaTime <= 0.0f || Distance <= FMath::Max(DeadZoneDistance, double(UE_SMALL_NUMBER)))
+    {
+        return Current;
+    }
+    const float BaseSpeed = FMath::Max(0.0f, Speed);
+    const double TrackingSpeed = FMath::Min(double(FMath::Max(BaseSpeed, MaxSpeed)),
+        BaseSpeed + FMath::Max(0.0f, DistanceGain) * Distance / ScreenUnit);
+    const double Follow = 1.0 - FMath::Exp(-TrackingSpeed * DeltaTime);
+    // 데드존 경계까지만 추적하여 작은 오차를 매 프레임 쫓는 떨림과 오버슈트를 방지한다.
+    return Current + Difference * (Follow * (1.0 - DeadZoneDistance / Distance));
+}
+
+void UTerTargetCornerScanWidget::UpdateTrackedBounds(const FBox2D& Bounds,
+    FVector2D ViewSize, float DeltaTime)
+{
+    if (!Bounds.bIsValid || Bounds.GetSize().GetMin() <= 0.0)
+    {
+        ResetTracking();
+        return;
+    }
+    if (!bDampedTracking || !bTrackingInitialized || !bMarkerVisible)
+    {
+        ScreenBounds = Bounds;
+        TrackingViewSize = ViewSize;
+        bTrackingInitialized = bMarkerVisible;
+        return;
+    }
+    // 해상도·DPI 변경은 이전 표시 비율을 유지한다. 카메라/대상 이동만 추적 오차로 처리한다.
+    if (ViewSize.GetMin() > UE_SMALL_NUMBER && TrackingViewSize.GetMin() > UE_SMALL_NUMBER
+        && !TrackingViewSize.Equals(ViewSize))
+    {
+        const FVector2D Resize = ViewSize / TrackingViewSize;
+        ScreenBounds = FBox2D(ScreenBounds.Min * Resize, ScreenBounds.Max * Resize);
+    }
+    TrackingViewSize = ViewSize;
+    if (DeltaTime <= 0.0f) return;
+    const float ScreenUnit = FMath::Max(1.0, ViewSize.GetMin());
+    const FVector2D Center = TrackVector(ScreenBounds.GetCenter(), Bounds.GetCenter(), ScreenUnit,
+        DeltaTime, PositionTrackingSpeed, PositionDistanceGain, MaxPositionTrackingSpeed, PositionDeadZone);
+    const FVector2D Size = TrackVector(ScreenBounds.GetSize(), Bounds.GetSize(), ScreenUnit,
+        DeltaTime, SizeTrackingSpeed, SizeDistanceGain, MaxSizeTrackingSpeed, SizeDeadZone);
+    ScreenBounds = FBox2D(Center - Size * 0.5, Center + Size * 0.5);
+}
+
+void UTerTargetCornerScanWidget::SetBackgroundMaterial(UMaterialInterface* Material)
+{
+    if (BackgroundMaterial == Material) return;
+    BackgroundMaterial = Material;
+    OnBackgroundMaterialChanged(Material);
+    UpdateBackgroundFrame();
+}
+
+void UTerTargetCornerScanWidget::UpdateBackgroundFrame()
+{
+    const FBox2D Bounds = GetBackgroundBounds(GetCachedGeometry().Scale);
+    const bool bVisible = bMarkerVisible && BackgroundMaterial && Bounds.bIsValid;
+    const FVector2D Position = bVisible ? Bounds.Min : LastBackgroundPosition;
+    const FVector2D Size = bVisible ? Bounds.GetSize() : LastBackgroundSize;
+    FLinearColor Color = BackgroundTint;
+    Color.A *= bVisible ? FMath::Clamp(MarkerExpansion, 0.0f, 1.0f) : 0.0f;
+    if (bBackgroundFrameValid && Position.Equals(LastBackgroundPosition)
+        && Size.Equals(LastBackgroundSize) && Color.Equals(LastBackgroundColor)) return;
+    bBackgroundFrameValid = true;
+    LastBackgroundPosition = Position;
+    LastBackgroundSize = Size;
+    LastBackgroundColor = Color;
+    OnBackgroundFrameChanged(Position, Size, Color);
+}
+
 void UTerTargetCornerScanWidget::SetMarkerState(const FGeometry& SourceGeometry,
     const FBox2D& Bounds, const FTerTargetCornerScanSettings& Settings, float Elapsed,
     float EraseStart, float Expansion, float Thickness,
     FLinearColor Color, bool bVisible, const FMargin& InBackgroundPadding,
-    const FMargin& InCornerPadding, const FMargin& InCornerInsetRatio)
+    const FMargin& InCornerPadding, const FMargin& InCornerInsetRatio, float DeltaTime)
 {
-    ScreenBounds.Init();
+    FBox2D TargetBounds(ForceInit);
+    const FGeometry& MarkerGeometry = GetCachedGeometry();
     if (Bounds.bIsValid)
     {
         // RetainerBox 안에서는 Tick/Paint의 절대좌표계가 달라, 같은 Tick 공간에서 마커 로컬로 변환한다.
-        const FGeometry& MarkerGeometry = GetCachedGeometry();
-        ScreenBounds += MarkerGeometry.AbsoluteToLocal(SourceGeometry.LocalToAbsolute(Bounds.Min));
-        ScreenBounds += MarkerGeometry.AbsoluteToLocal(SourceGeometry.LocalToAbsolute(Bounds.Max));
+        TargetBounds += MarkerGeometry.AbsoluteToLocal(SourceGeometry.LocalToAbsolute(Bounds.Min));
+        TargetBounds += MarkerGeometry.AbsoluteToLocal(SourceGeometry.LocalToAbsolute(Bounds.Max));
     }
     CornerScan = Settings;
     ScanElapsed = Elapsed;
@@ -33,9 +130,13 @@ void UTerTargetCornerScanWidget::SetMarkerState(const FGeometry& SourceGeometry,
     LineThickness = Thickness;
     MarkerColor = Color;
     bMarkerVisible = bVisible;
+    const FVector2D ViewSize = MarkerGeometry.GetLocalSize().GetMin() > UE_SMALL_NUMBER
+        ? MarkerGeometry.GetLocalSize() : SourceGeometry.GetLocalSize();
+    UpdateTrackedBounds(TargetBounds, ViewSize, DeltaTime);
     BackgroundPadding = InBackgroundPadding;
     CornerPadding = InCornerPadding;
     CornerInsetRatio = InCornerInsetRatio;
+    UpdateBackgroundFrame();
     if (const TSharedPtr<SWidget> Cached = GetCachedWidget())
     {
         Cached->Invalidate(EInvalidateWidgetReason::Paint);
@@ -50,23 +151,6 @@ int32 UTerTargetCornerScanWidget::NativePaint(const FPaintArgs& Args, const FGeo
         Style, bParentEnabled);
     if (!bMarkerVisible || !ScreenBounds.bIsValid) return LastLayer;
     if (ScreenBounds.GetSize().GetMin() <= 0.0) return LastLayer;
-    // 계산된 렌더박스 안에만 배경을 그리며 BP의 위젯 크기·슬롯은 덮어쓰지 않는다.
-    if (BackgroundMaterial)
-    {
-        const float Expansion = FMath::Clamp(MarkerExpansion, 0.0f, 1.0f);
-        const FBox2D Bounds = GetBackgroundBounds(Geometry.Scale);
-        if (Bounds.bIsValid)
-        {
-            FSlateBrush Background;
-            Background.SetResourceObject(BackgroundMaterial);
-            Background.DrawAs = ESlateBrushDrawType::Image;
-            FLinearColor Tint = BackgroundTint * Style.GetColorAndOpacityTint();
-            Tint.A *= Expansion;
-            FSlateDrawElement::MakeBox(DrawElements, ++LastLayer,
-                Geometry.ToPaintGeometry(Bounds.GetSize(), FSlateLayoutTransform(Bounds.Min)), &Background,
-                ESlateDrawEffect::None, Tint);
-        }
-    }
     PaintCornerScan(Geometry, DrawElements, ++LastLayer, Style.GetColorAndOpacityTint());
     return LastLayer;
 }

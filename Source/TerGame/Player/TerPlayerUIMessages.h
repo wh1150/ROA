@@ -7,6 +7,22 @@ class APlayerController;
 class APawn;
 class ATerPlayerState;
 
+// --- 카메라 기준 실제 이동/대쉬 방향. X=오른쪽, Y=전방, 이동은 속도 비율0~1이다.
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerHUDMotionMessage
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadWrite)
+    TObjectPtr<APawn> Pawn = nullptr;
+
+    UPROPERTY(BlueprintReadWrite)
+    FVector2D Direction = FVector2D::ZeroVector;
+
+    UPROPERTY(BlueprintReadWrite)
+    bool bDash = false;
+};
+
 // --- 실제 대쉬 소모/충전 및 최대 횟수 변경 스냅샷. Pawn으로 HUD 소유자를 구분한다.
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerPlayerUIDashMessage

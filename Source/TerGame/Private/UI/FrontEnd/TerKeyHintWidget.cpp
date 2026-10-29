@@ -46,6 +46,7 @@ namespace TerUIKeyIcons
 			case ETerUIKeyHint::ResetAll: return MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_backspace"));
 			case ETerUIKeyHint::TabPrevious: return MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_q"));
 			case ETerUIKeyHint::TabNext: return MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_e"));
+			case ETerUIKeyHint::Respawn: return MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_r"));
 			}
 		}
 		if (IsPlayStationGamepad(GamepadName))
@@ -58,6 +59,7 @@ namespace TerUIKeyIcons
 			case ETerUIKeyHint::ResetAll: return MakePath(TEXT("PlayStation_Series"), TEXT("playstation_button_square"));
 			case ETerUIKeyHint::TabPrevious: return MakePath(TEXT("PlayStation_Series"), TEXT("playstation_trigger_l1"));
 			case ETerUIKeyHint::TabNext: return MakePath(TEXT("PlayStation_Series"), TEXT("playstation_trigger_r1"));
+			case ETerUIKeyHint::Respawn: return MakePath(TEXT("PlayStation_Series"), TEXT("playstation_button_cross"));
 			}
 		}
 		if (IsNintendoGamepad(GamepadName))
@@ -71,6 +73,7 @@ namespace TerUIKeyIcons
 			case ETerUIKeyHint::ResetAll: return MakePath(TEXT("Nintendo_Switch"), TEXT("switch_button_y"));
 			case ETerUIKeyHint::TabPrevious: return MakePath(TEXT("Nintendo_Switch"), TEXT("switch_button_l"));
 			case ETerUIKeyHint::TabNext: return MakePath(TEXT("Nintendo_Switch"), TEXT("switch_button_r"));
+			case ETerUIKeyHint::Respawn: return MakePath(TEXT("Nintendo_Switch"), TEXT("switch_button_b"));
 			}
 		}
 		switch (Hint)
@@ -81,6 +84,7 @@ namespace TerUIKeyIcons
 		case ETerUIKeyHint::ResetAll: return MakePath(TEXT("Xbox_Series"), TEXT("xbox_button_x"));
 		case ETerUIKeyHint::TabPrevious: return MakePath(TEXT("Xbox_Series"), TEXT("xbox_lb"));
 		case ETerUIKeyHint::TabNext: return MakePath(TEXT("Xbox_Series"), TEXT("xbox_rb"));
+		case ETerUIKeyHint::Respawn: return MakePath(TEXT("Xbox_Series"), TEXT("xbox_button_a"));
 		}
 		return FSoftObjectPath();
 	}
@@ -94,7 +98,8 @@ namespace TerUIKeyIcons
 			ETerUIKeyHint::Reset,
 			ETerUIKeyHint::ResetAll,
 			ETerUIKeyHint::TabPrevious,
-			ETerUIKeyHint::TabNext
+			ETerUIKeyHint::TabNext,
+			ETerUIKeyHint::Respawn
 		};
 		for (const ETerUIKeyHint Hint : Hints)
 		{

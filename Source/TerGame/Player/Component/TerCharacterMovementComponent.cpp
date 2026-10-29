@@ -43,6 +43,11 @@ void UTerCharacterMovementComponent::BeginPlay()
 	const UTerCharacterMovementProfile* Data = GetLocomotionData();
 	JumpZVelocity = Data->JumpZVelocity;
 	GravityScale = Data->GravityScale;
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		HUDMotionRequest = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			TerPlayerTags::UI_HUD_Motion_Request, this, &ThisClass::HandleHUDMotionRequest);
+	}
 	if (!MovementModifierSet)
 	{
 		UE_LOG(LogTer, Warning, TEXT("Movement modifier set is not configured on '%s'; tag-driven speed multiplier defaults to 1.0."),
@@ -710,6 +715,44 @@ void UTerCharacterMovementComponent::OnMovementUpdated(float DeltaSeconds, const
 {
 	Super::OnMovementUpdated(DeltaSeconds, OldLocation, OldVelocity);
 	CorrectAttackWallPenetration(DeltaSeconds, OldLocation);
+	BroadcastHUDMotion();
+}
+
+void UTerCharacterMovementComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	HUDMotionRequest.Unregister();
+	Super::EndPlay(EndPlayReason);
+}
+
+void UTerCharacterMovementComponent::HandleHUDMotionRequest(
+	FGameplayTag, const FTerPlayerUIDashRequest& Message)
+{
+	if (Message.PlayerController && Message.PlayerController->GetPawn() == CharacterOwner)
+	{
+		BroadcastHUDMotion(true);
+	}
+}
+
+void UTerCharacterMovementComponent::BroadcastHUDMotion(bool bForce)
+{
+	if (!CharacterOwner || !CharacterOwner->IsLocallyControlled()
+		|| !UGameplayMessageSubsystem::HasInstance(this)) return;
+	if (!bForce && LastHUDMovement.IsZero() && (bIsDashing || Velocity.SizeSquared2D() < 1.0)) return;
+	const AController* Controller = CharacterOwner->GetController();
+	if (!Controller) return;
+	const FRotator CameraYaw(0.0, Controller->GetControlRotation().Yaw, 0.0);
+	const FVector Relative = CameraYaw.UnrotateVector(bIsDashing ? FVector::ZeroVector : Velocity);
+	FVector2D Direction = (FVector2D(Relative.Y, Relative.X)
+		/ FMath::Max(1.0f, MaxWalkSpeed)).GetClampedToMaxSize(1.0);
+	if (Relative.SizeSquared2D() < 1.0) Direction = FVector2D::ZeroVector;
+	// 작은 속도 변화는 생략하되 정지 전환은 반드시 보내 미세한 UI 오프셋이 남지 않게 한다.
+	const bool bStopped = Direction.IsZero() && !LastHUDMovement.IsZero();
+	if (!bForce && !bStopped && Direction.Equals(LastHUDMovement, 0.01)) return;
+	LastHUDMovement = Direction;
+	FTerHUDMotionMessage Message;
+	Message.Pawn = CharacterOwner;
+	Message.Direction = Direction;
+	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::UI_HUD_Motion, Message);
 }
 
 void UTerCharacterMovementComponent::CorrectAttackWallPenetration(float DeltaSeconds, const FVector& OldLocation)

@@ -13,6 +13,7 @@ class UTerUIManagerSubsystem;
 class UTerUIPolicy;
 class UNKMLocalizationSubsystem;
 class UTerUIActivatableWidget;
+class UTerDeathScreenWidget;
 enum class ETerUIFontLoadResult : uint8;
 
 /** Widgets pushed in order after the Experience policy is ready. */
@@ -35,6 +36,7 @@ class TERGAME_API UTerGameFeatureAction_ActivateTerUI final : public UTerExperie
 	GENERATED_BODY()
 
 public:
+	TSubclassOf<UTerDeathScreenWidget> GetLoadedDeathScreenClass() const;
 	virtual void OnGameFeatureActivating(FGameFeatureActivatingContext& Context) override;
 	virtual void OnGameFeatureActivatingAsync(
 		FGameFeatureActivatingContext& Context,
@@ -108,6 +110,10 @@ private:
 
 	UPROPERTY(EditAnywhere, Category="Ter UI", meta=(TitleProperty="WidgetClass"))
 	TArray<FTerExperienceUIWidget> InitialWidgets;
+
+	/** Preloaded with this Experience; PC pushes it to Menu only while dead. */
+	UPROPERTY(EditAnywhere, Category="Ter UI", meta=(AssetBundles="Client"))
+	TSoftClassPtr<UTerDeathScreenWidget> DeathScreenClass;
 
 	TArray<FActiveUIContext> ActiveUIContexts;
 	TArray<FPendingLocalizationContext> PendingLocalizationContexts;

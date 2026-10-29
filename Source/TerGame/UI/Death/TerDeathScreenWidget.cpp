@@ -1,0 +1,251 @@
+#include "UI/Death/TerDeathScreenWidget.h"
+
+#include "GameModes/TerGameMode.h"
+#include "Player/TerPlayerController.h"
+#include "Player/TerRespawnTags.h"
+#include "Player/TerRespawnTypes.h"
+#include "UI/FrontEnd/TerKeyHintWidget.h"
+#include "Engine/World.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
+#include "Components/Image.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Styling/CoreStyle.h"
+
+UTerDeathScreenWidget::UTerDeathScreenWidget(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
+{
+	InputConfig = ETerUIWidgetInputMode::Default;
+	LogFont = FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 24);
+}
+
+void UTerDeathScreenWidget::NativePreConstruct()
+{
+	Super::NativePreConstruct();
+	if (ErrorTitle)
+	{
+		FSlateFontInfo TitleFont = LogFont;
+		TitleFont.Size = ErrorTitleSize;
+		ErrorTitle->SetFont(TitleFont);
+	}
+	if (DeathDim)
+	{
+		FLinearColor Color = DimColor;
+		Color.A = FMath::Clamp(DimOpacity, 0.0f, 1.0f);
+		DeathDim->SetColorAndOpacity(Color);
+	}
+	BuildErrorLogs();
+	if (!IsDesignTime() && IsActivated() && !bIntroFinished && !bExiting) StartErrorLogs();
+}
+
+void UTerDeathScreenWidget::BuildErrorLogs()
+{
+	LeftRows.Reset();
+	RightRows.Reset();
+	if (!WidgetTree) return;
+	const auto Populate = [this](UVerticalBox* Box, const TArray<FText>& Lines,
+		TArray<TObjectPtr<UTextBlock>>& Rows, bool bBottomUp)
+	{
+		if (!Box) return;
+		Box->ClearChildren();
+		Rows.SetNum(Lines.Num());
+		for (int32 SlotIndex = 0; SlotIndex < Lines.Num(); ++SlotIndex)
+		{
+			const int32 Index = bBottomUp ? Lines.Num() - SlotIndex - 1 : SlotIndex;
+			UTextBlock* Row = WidgetTree->ConstructWidget<UTextBlock>();
+			Row->SetText(Lines[Index]);
+			Row->SetFont(LogFont);
+			Row->SetColorAndOpacity(ErrorLogColor);
+			Row->SetJustification(ETextJustify::Left);
+			Row->SetVisibility(ESlateVisibility::HitTestInvisible);
+			UVerticalBoxSlot* Slot = Box->AddChildToVerticalBox(Row);
+			Slot->SetPadding(FMargin(0.0f, 2.0f));
+			Rows[Index] = Row;
+		}
+	};
+	Populate(LeftErrorLog, LeftErrorLines, LeftRows, false);
+	Populate(RightErrorLog, RightErrorLines, RightRows, true);
+}
+
+void UTerDeathScreenWidget::StartErrorLogs()
+{
+	StopErrorLogs(false);
+	for (UTextBlock* Row : LeftRows) if (Row) Row->SetRenderOpacity(0.0f);
+	for (UTextBlock* Row : RightRows) if (Row) Row->SetRenderOpacity(0.0f);
+	NextLogRow = 0;
+	const int32 Count = FMath::Max(LeftRows.Num(), RightRows.Num());
+	if (Count == 0) return;
+	RevealNextErrorRows(0.0f);
+	if (NextLogRow < Count)
+	{
+		const float Duration = FMath::IsFinite(IntroDuration) ? FMath::Clamp(IntroDuration, 0.1f, 5.0f) : 2.0f;
+		ErrorLogTicker = FTSTicker::GetCoreTicker().AddTicker(
+			FTickerDelegate::CreateUObject(this, &ThisClass::RevealNextErrorRows), Duration / Count);
+	}
+}
+
+bool UTerDeathScreenWidget::RevealNextErrorRows(float)
+{
+	if (LeftRows.IsValidIndex(NextLogRow) && LeftRows[NextLogRow]) LeftRows[NextLogRow]->SetRenderOpacity(1.0f);
+	if (RightRows.IsValidIndex(NextLogRow) && RightRows[NextLogRow]) RightRows[NextLogRow]->SetRenderOpacity(1.0f);
+	++NextLogRow;
+	const bool bContinue = NextLogRow < FMath::Max(LeftRows.Num(), RightRows.Num());
+	if (!bContinue) ErrorLogTicker.Reset();
+	return bContinue;
+}
+
+void UTerDeathScreenWidget::StopErrorLogs(bool bShowAll)
+{
+	FTSTicker::GetCoreTicker().RemoveTicker(ErrorLogTicker);
+	ErrorLogTicker.Reset();
+	if (bShowAll)
+	{
+		for (UTextBlock* Row : LeftRows) if (Row) Row->SetRenderOpacity(1.0f);
+		for (UTextBlock* Row : RightRows) if (Row) Row->SetRenderOpacity(1.0f);
+	}
+}
+
+void UTerDeathScreenWidget::NativeOnActivated()
+{
+	Super::NativeOnActivated();
+	InputReadyListener.Unregister();
+	bInputReady = false;
+	bIntroFinished = false;
+	bHintVisible = false;
+	bHintDelayElapsed = false;
+	bExiting = false;
+	if (LeftRows.Num() != LeftErrorLines.Num() || RightRows.Num() != RightErrorLines.Num()) BuildErrorLogs();
+	StartErrorLogs();
+	if (RespawnKeyHint)
+	{
+		RespawnKeyHint->SetHint(ETerUIKeyHint::Respawn);
+		RespawnKeyHint->SetVisibility(ESlateVisibility::Hidden);
+	}
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		InputReadyListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			TerRespawnTags::Message_Respawn_InputReady, this, &ThisClass::HandleInputReady);
+	}
+	const ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr;
+	bInputReady = Mode && Mode->IsRespawnInputReadyFor(Cast<ATerPlayerController>(GetOwningPlayer()));
+	ReceiveDeathStarted();
+	StartDeathEffects();
+	StartHintDelay();
+}
+
+void UTerDeathScreenWidget::StartHintDelay()
+{
+	FTSTicker::GetCoreTicker().RemoveTicker(HintDelayTicker);
+	HintDelayTicker.Reset();
+	if (bExiting || !IsActivated()) return;
+	const float Delay = FMath::IsFinite(HintDelay) ? FMath::Max(0.0f, HintDelay) : 2.0f;
+	if (Delay == 0.0f)
+	{
+		HandleHintDelayElapsed(0.0f);
+		return;
+	}
+	HintDelayTicker = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateUObject(this, &ThisClass::HandleHintDelayElapsed), Delay);
+}
+
+bool UTerDeathScreenWidget::HandleHintDelayElapsed(float)
+{
+	HintDelayTicker.Reset();
+	if (!bExiting && IsActivated())
+	{
+		bHintDelayElapsed = true;
+		RefreshHint();
+	}
+	return false;
+}
+
+void UTerDeathScreenWidget::StartDeathEffects()
+{
+	StopDeathEffects();
+	if (DeathDim) DeathDim->SetRenderOpacity(0.0f);
+	if (DeathBackground)
+	{
+		DeathBackground->SetRenderOpacity(1.0f);
+		DeathGlitchMID = DeathBackground->GetDynamicMaterial();
+		if (DeathGlitchMID) DeathGlitchMID->SetScalarParameterValue(TEXT("Progress"), 0.0f);
+	}
+	DeathEffectStartedAt = FPlatformTime::Seconds();
+	DeathEffectTicker = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateUObject(this, &ThisClass::TickDeathEffects));
+}
+
+bool UTerDeathScreenWidget::TickDeathEffects(float)
+{
+	if (bExiting || !IsActivated() || !GetWorld() || GetWorld()->bIsTearingDown)
+	{
+		DeathEffectTicker.Reset();
+		return false;
+	}
+	const float Speed = FMath::IsFinite(EffectSpeed) ? FMath::Clamp(EffectSpeed, 0.25f, 4.0f) : 1.0f;
+	const float Elapsed = static_cast<float>(FPlatformTime::Seconds() - DeathEffectStartedAt) * Speed;
+	const float DimTime = FMath::IsFinite(DimDuration) ? FMath::Clamp(DimDuration, 0.1f, 5.0f) : 0.5f;
+	const float GlitchTime = FMath::IsFinite(DeathGlitchDuration) ? FMath::Clamp(DeathGlitchDuration, 0.1f, 5.0f) : 0.5f;
+	if (DeathDim) DeathDim->SetRenderOpacity(FMath::SmoothStep(0.0f, DimTime, Elapsed));
+	if (DeathGlitchMID) DeathGlitchMID->SetScalarParameterValue(TEXT("Progress"), FMath::Clamp(Elapsed / GlitchTime, 0.0f, 1.0f));
+	if (Elapsed < FMath::Max(DimTime, GlitchTime)) return true;
+	if (DeathBackground) DeathBackground->SetRenderOpacity(0.0f);
+	DeathEffectTicker.Reset();
+	return false;
+}
+
+void UTerDeathScreenWidget::StopDeathEffects()
+{
+	FTSTicker::GetCoreTicker().RemoveTicker(DeathEffectTicker);
+	DeathEffectTicker.Reset();
+	DeathGlitchMID = nullptr;
+}
+
+void UTerDeathScreenWidget::HandleInputReady(FGameplayTag, const FTerRespawnInputReadyMessage& Message)
+{
+	if (Message.PlayerController != GetOwningPlayer()) return;
+	bInputReady = Message.bReady;
+	RefreshHint();
+}
+
+void UTerDeathScreenWidget::NotifyDeathIntroFinished()
+{
+	if (!IsActivated() || bExiting) return;
+	bIntroFinished = true;
+	StopErrorLogs(true);
+	RefreshHint();
+}
+
+void UTerDeathScreenWidget::RefreshHint()
+{
+	const bool bVisible = bInputReady && bHintDelayElapsed && !bExiting;
+	if (bHintVisible == bVisible) return;
+	bHintVisible = bVisible;
+	if (RespawnKeyHint) RespawnKeyHint->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	ReceiveRespawnHintChanged(bVisible);
+}
+
+void UTerDeathScreenWidget::BeginExit()
+{
+	if (bExiting) return;
+	bExiting = true;
+	FTSTicker::GetCoreTicker().RemoveTicker(HintDelayTicker);
+	HintDelayTicker.Reset();
+	StopDeathEffects();
+	StopErrorLogs(false);
+	InputReadyListener.Unregister();
+	RefreshHint();
+	ReceiveDeathExit();
+}
+
+void UTerDeathScreenWidget::NativeOnDeactivated()
+{
+	BeginExit();
+	Super::NativeOnDeactivated();
+}
+
+void UTerDeathScreenWidget::NativeDestruct()
+{
+	BeginExit();
+	Super::NativeDestruct();
+}
