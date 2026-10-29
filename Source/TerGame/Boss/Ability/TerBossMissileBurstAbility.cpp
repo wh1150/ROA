@@ -24,7 +24,18 @@ namespace BossMissileBurstPrivate
 
 int32 UBossMissileBurstAbility::GetFireSetCount() const
 {
-	return FMath::DivideAndRoundUp(FMath::Max(0, MissileCount), 4);
+	if (!HasValidMissileMontage()) { return 0; }
+	float Start = 0.0f;
+	float End = 0.0f;
+	AttackMontage->GetSectionStartAndEndTime(AttackMontage->GetSectionIndex(BossMissileBurstPrivate::FireSection), Start, End);
+	int32 Shots = 0;
+	for (const FAnimNotifyEvent& Event : AttackMontage->Notifies)
+	{
+		const UBossAnimNotify* Notify = Cast<UBossAnimNotify>(Event.Notify);
+		if (Notify && Event.GetTriggerTime() >= Start && Event.GetTriggerTime() < End
+			&& (Notify->EventTag == BossGameplayTags::Event_Missile_Left || Notify->EventTag == BossGameplayTags::Event_Missile_Right)) { ++Shots; }
+	}
+	return FMath::DivideAndRoundUp(FMath::Max(0, MissileCount), Shots);
 }
 
 void UBossMissileBurstAbility::OnMissileVolley_Implementation(FName LaunchSocket, FTransform LaunchTransform,
@@ -116,7 +127,7 @@ bool UBossMissileBurstAbility::HasValidMissileMontage() const
 		if (Notify->EventTag == BossGameplayTags::Event_Missile_Left) { ++LeftCount; LeftTime = Time; }
 		if (Notify->EventTag == BossGameplayTags::Event_Missile_Right) { ++RightCount; RightTime = Time; }
 	}
-	return CommitCount == 1 && LeftCount == 1 && RightCount == 1 && LeftTime < RightTime;
+	return CommitCount == 1 && LeftCount > 0 && LeftCount == RightCount && LeftTime < RightTime;
 }
 
 void UBossMissileBurstAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle,
@@ -182,9 +193,8 @@ void UBossMissileBurstAbility::HandleBossEvent(const FGameplayEventData& EventDa
 		ImpactRotation = (ImpactCenter - Boss->GetActorLocation()).GetSafeNormal2D().Rotation();
 	}
 	const int32 FirstIndex = FiredMissileCount;
-	const int32 Count = FMath::Min(2, MissileCount - FiredMissileCount);
-	FiredMissileCount += Count;
+	++FiredMissileCount;
 	Anim->Montage_SetNextSection(BossMissileBurstPrivate::FireSection,
 		FiredMissileCount < MissileCount ? BossMissileBurstPrivate::FireSection : BossMissileBurstPrivate::EndSection, AttackMontage);
-	OnMissileVolley(Socket, Boss->GetMesh()->GetSocketTransform(Socket, RTS_World), Count, FirstIndex);
+	OnMissileVolley(Socket, Boss->GetMesh()->GetSocketTransform(Socket, RTS_World), 1, FirstIndex);
 }

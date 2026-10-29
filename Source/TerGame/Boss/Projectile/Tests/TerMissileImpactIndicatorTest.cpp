@@ -5,6 +5,7 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "NiagaraComponent.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -117,6 +118,42 @@ bool FTerMissileImpactIndicatorTest::RunTest(const FString& Parameters)
     TestFalse(TEXT("Impact blinks back on"), Actor->IsHidden());
     Actor->Tick(Actor->BlinkDuration);
     TestTrue(TEXT("Indicator is removed after blinking"), Actor->IsActorBeingDestroyed());
+    World->DestroyWorld(false);
+    GEngine->DestroyWorldContext(World);
+    return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerMissileNiagaraIndicatorTest, "Ter.Boss.MissileIndicator.Niagara",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FTerMissileNiagaraIndicatorTest::RunTest(const FString& Parameters)
+{
+    UClass* Class = LoadClass<ATerMissileImpactIndicator>(nullptr,
+        TEXT("/Game/Ter/VFX/Boss_Crunch/Missile/Indicator/"
+            "BP_MissileIndicator_Niagara.BP_MissileIndicator_Niagara_C"));
+    if (!TestNotNull(TEXT("Niagara indicator Blueprint exists"), Class)) { return false; }
+    UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+    GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+    auto* Actor = World->SpawnActor<ATerMissileImpactIndicator>(Class);
+    Actor->Initialize(150.0f, FVector(0.0, 0.6, 0.8), 2.5f);
+    if (UNiagaraComponent* Effect = Actor->FindComponentByClass<UNiagaraComponent>();
+        TestNotNull(TEXT("Warning is rendered by Niagara"), Effect))
+    {
+        bool bValid = false;
+        TestEqual(TEXT("Damage radius reaches Niagara"), Effect->GetVariableFloat(TEXT("User.Radius"), bValid), 150.0f);
+        TestEqual(TEXT("Flight duration reaches Niagara"), Effect->GetVariableFloat(TEXT("User.Duration"), bValid), 2.5f);
+        TestFalse(TEXT("Niagara warning needs no actor Tick"), Actor->IsActorTickEnabled());
+        TestTrue(TEXT("Radius is not applied twice"), Actor->GetActorScale3D().Equals(FVector::OneVector));
+        Actor->SetFlightProgress(0.9f);
+        TestEqual(TEXT("Progress does not start exit"), Effect->GetVariableFloat(TEXT("User.ImpactTime"), bValid), -1.0f);
+        Actor->BeginImpact();
+        const float ImpactTime = Effect->GetVariableFloat(TEXT("User.ImpactTime"), bValid);
+        TestTrue(TEXT("Actual impact starts Niagara exit"), ImpactTime >= 0.0f);
+        Actor->BeginImpact();
+        TestEqual(TEXT("Repeated impact does not restart exit"), Effect->GetVariableFloat(TEXT("User.ImpactTime"), bValid), ImpactTime);
+        TestTrue(TEXT("Actor cleanup follows Niagara blink duration"), FMath::IsNearlyEqual(
+            Actor->GetLifeSpan(), Effect->GetVariableFloat(TEXT("User.BlinkDuration"), bValid)));
+        TestFalse(TEXT("Blink does not enable actor Tick"), Actor->IsActorTickEnabled());
+    }
     World->DestroyWorld(false);
     GEngine->DestroyWorldContext(World);
     return true;

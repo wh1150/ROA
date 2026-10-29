@@ -65,6 +65,10 @@ struct TERGAME_API FTerDamageResolution
 	UPROPERTY(Transient)
 	float RegenerativeArmorDamage = 0.0f;
 
+	/** Snapshot before damage/counters: also true for the hit that breaks the shield. */
+	UPROPERTY(Transient)
+	bool bHadRegenerativeArmor = false;
+
 	/** Final amount accepted by the Poise component after its mitigation rules. */
 	UPROPERTY(Transient)
 	float PoiseDamage = 0.0f;
