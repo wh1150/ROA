@@ -204,6 +204,12 @@ void UTerCameraComponent::PruneInvalidRequesterRequests()
 	});
 }
 
+int32 UTerCameraComponent::GetTopRequestPriority() const
+{
+	const FTerCameraRequest* TopRequest = FindTopRequest();
+	return TopRequest ? TopRequest->Priority : static_cast<int32>(ETerCameraRequestPriority::Exploration);
+}
+
 const FTerCameraRequest* UTerCameraComponent::FindTopRequest() const
 {
 	const FTerCameraRequest* TopRequest = nullptr;

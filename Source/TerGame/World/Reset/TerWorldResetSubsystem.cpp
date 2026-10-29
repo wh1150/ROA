@@ -14,11 +14,25 @@ bool UTerWorldResetSubsystem::RequestWorldReset(ETerWorldResetReason Reason)
 	UWorld* World = GetWorld();
 	if (!World || World->GetNetMode() == NM_Client || World->bIsTearingDown || bDispatchingReset) return false;
 	TGuardValue<bool> DispatchGuard(bDispatchingReset, true);
+	DefeatedEnemySpawners.Reset();
 	FTerWorldResetMessage Message;
 	Message.World = World;
 	Message.Reason = Reason;
 	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerWorldResetTags::Message_Reset, Message);
 	return true;
+}
+
+bool UTerWorldResetSubsystem::IsEnemyDefeated(FName SpawnerKey) const
+{
+	return DefeatedEnemySpawners.Contains(SpawnerKey);
+}
+
+void UTerWorldResetSubsystem::RecordEnemyDefeated(FName SpawnerKey)
+{
+	if (!SpawnerKey.IsNone() && GetWorld() && GetWorld()->GetNetMode() != NM_Client && !GetWorld()->bIsTearingDown)
+	{
+		DefeatedEnemySpawners.Add(SpawnerKey);
+	}
 }
 
 bool UTerWorldResetSubsystem::BeginEnemySpawnHold(UObject* Owner)

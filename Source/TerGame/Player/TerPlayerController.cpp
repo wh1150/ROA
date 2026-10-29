@@ -35,6 +35,7 @@
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "Player/Abilities/TerGameplayAbility_Rest.h"
+#include "Player/Abilities/TerGameplayAbility_Portal.h"
 #include "UI/TargetInfo/TerTargetInfoWidget.h"
 #include "UI/Foundation/TerHUDSurfaceWidget.h"
 #include "UI/FrontEnd/TerPauseMenuWidget.h"
@@ -83,6 +84,11 @@ void ATerPlayerController::BeginPlay()
 	{
 		return;
 	}
+	if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
+	{
+		LoadingVisibilityHandle = Loading->OnLoadingScreenVisibilityChangedDelegate().AddUObject(this, &ThisClass::HandleLoadingVisibilityChanged);
+		HandleLoadingVisibilityChanged(Loading->GetLoadingScreenDisplayStatus());
+	}
 	if (const ULocalPlayer* LocalPlayer = GetLocalPlayer())
 	{
 		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
@@ -114,6 +120,8 @@ void ATerPlayerController::BeginPlay()
 
 void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>()) Loading->OnLoadingScreenVisibilityChangedDelegate().Remove(LoadingVisibilityHandle);
+	bLoadingInputBlocked = false;
 	StopDeathPresentation();
 	if (ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr)
 	{
@@ -156,6 +164,12 @@ void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+void ATerPlayerController::HandleLoadingVisibilityChanged(bool bVisible)
+{
+	bLoadingInputBlocked = bVisible;
+	UpdateTransitionInputBlocker();
+}
+
 void ATerPlayerController::SetPawn(APawn* InPawn)
 {
 	if (InPawn != GetPawn())
@@ -173,6 +187,7 @@ void ATerPlayerController::SetPawn(APawn* InPawn)
 	if (APawn* PreviousPawn = GetPawn(); PreviousPawn && PreviousPawn != InPawn)
 	{
 		UTerGameplayAbility_Rest::AbortForCharacter(Cast<ATerCharacter>(PreviousPawn));
+		UTerGameplayAbility_Portal::AbortForCharacter(Cast<ATerCharacter>(PreviousPawn));
 		if (UTerLockOnComponent* LockOn = PreviousPawn->FindComponentByClass<UTerLockOnComponent>())
 		{
 			LockOn->InitializeLookInput(nullptr, nullptr, nullptr);
@@ -315,6 +330,11 @@ bool ATerPlayerController::TogglePauseMenu()
 		return false;
 	}
 	if (IsLeaveGamePending())
+	{
+		return false;
+	}
+	if (const UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+		ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Portal))
 	{
 		return false;
 	}
@@ -796,7 +816,9 @@ void ATerPlayerController::Input_LockOn()
 	{
 		return;
 	}
-	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent(); ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest))
+	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent();
+		ASC && (ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)
+			|| ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Portal)))
 	{
 		return;
 	}
@@ -814,7 +836,9 @@ void ATerPlayerController::Input_Scan()
 	{
 		return;
 	}
-	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent(); ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest))
+	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent();
+		ASC && (ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)
+			|| ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Portal)))
 	{
 		return;
 	}
@@ -835,7 +859,9 @@ void ATerPlayerController::Input_InteractionWheel(const FInputActionValue& Value
 	{
 		return;
 	}
-	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent(); ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest))
+	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent();
+		ASC && (ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)
+			|| ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Portal)))
 	{
 		return;
 	}
@@ -863,7 +889,9 @@ void ATerPlayerController::Input_QuickBarSlot(const int32 SlotIndex)
 	{
 		return;
 	}
-	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent(); ASC && ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest))
+	if (const UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent();
+		ASC && (ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)
+			|| ASC->HasMatchingGameplayTag(TerPlayerTags::State_Action_Portal)))
 	{
 		return;
 	}

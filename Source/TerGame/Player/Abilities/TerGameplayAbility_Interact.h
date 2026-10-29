@@ -18,6 +18,12 @@ protected:
 
 private:
 	bool ExecuteSnapshot();
+	
+	UFUNCTION()
+	void HandleApproachFinished(bool bSucceeded);
+	
+	UFUNCTION()
+	void HandleDamaged(FGameplayEventData Payload);
 
 	UFUNCTION()
 	void HandleApplyEvent(FGameplayEventData Payload);
