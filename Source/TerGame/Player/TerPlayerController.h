@@ -164,7 +164,7 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Presentation")
 	bool IsScreenFadeActive() const { return ScreenFadeTicker.IsValid(); }
 	bool IsScreenCovered() const { return ScreenFadeAlpha >= 1.0f; }
-	bool IsTransitionInputBlocked() const { return bTransitionInputBlocked || IsScreenFadeActive() || ScreenFadeAlpha > 0.0f; }
+	bool IsTransitionInputBlocked() const { return bLoadingInputBlocked || bTransitionInputBlocked || IsScreenFadeActive() || ScreenFadeAlpha > 0.0f; }
 	void SetTransitionInputBlocked(bool bBlocked);
 	void PrepareForPlayerTransition();
 
@@ -193,11 +193,15 @@ protected:
 	//~End of AController interface
 
 private:
+	friend class FTerLoadingInputTest;
 	friend class ATerGameMode;
 	bool RequestScreenFadeInternal(bool bToBlack, float Duration, bool bDeathPresentation = false);
 	void CancelScreenFadeInternal();
 	bool TickScreenFade(float DeltaTime);
 	void UpdateTransitionInputBlocker();
+	void HandleLoadingVisibilityChanged(bool bVisible);
+	FDelegateHandle LoadingVisibilityHandle;
+	bool bLoadingInputBlocked = false;
 	void BroadcastScreenFade(bool bCancelled);
 	void RefreshDeathPresentation();
 	void StopDeathPresentation();

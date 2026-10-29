@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GameModes/TerGameMode.h"
+#include "LoadingScreenManager.h"
 
 #include "GameModes/TerExperienceDefinition.h"
 #include "GameModes/TerExperienceManagerComponent.h"
@@ -54,6 +55,10 @@ void ATerGameMode::InitGame(const FString& MapName, const FString& Options, FStr
 void ATerGameMode::InitGameState()
 {
 	Super::InitGameState();
+	if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
+	{
+		LoadingVisibilityHandle = Loading->OnLoadingScreenVisibilityChangedDelegate().AddUObject(this, &ThisClass::HandleLoadingScreenVisibilityChanged);
+	}
 	if (UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>())
 	{
 		LoadStartedHandle = Save->OnRuntimeLoadStarted.AddUObject(this, &ThisClass::HandleRuntimeLoadStarted);
@@ -86,8 +91,8 @@ void ATerGameMode::PostLogin(APlayerController* NewPlayer)
 
 bool ATerGameMode::PlayerCanRestart_Implementation(APlayerController* Player)
 {
-	// Players are spawned from OnExperienceLoaded so nothing plays behind the loading screen.
-	return IsExperienceLoaded() && Super::PlayerCanRestart_Implementation(Player);
+	// Only the preparation pass may create a pawn before the Experience is ready.
+	return (bPreparingInitialPlayers || IsExperienceLoaded()) && Super::PlayerCanRestart_Implementation(Player);
 }
 
 bool ATerGameMode::IsExperienceLoaded() const
@@ -160,7 +165,7 @@ void ATerGameMode::OnMatchAssignmentGiven(FPrimaryAssetId ExperienceId, const FS
 {
 	if (!IsExperienceRegistered(ExperienceId))
 	{
-		UE_LOG(LogTerExperience, Error, TEXT("EXPERIENCE: Failed to identify a valid Experience. The loading screen will remain active."));
+		if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>()) Loading->SetLoadingFailure(TEXT("No valid gameplay Experience was configured for this map."));
 		return;
 	}
 
@@ -204,16 +209,6 @@ void ATerGameMode::OnExperienceLoaded(const UTerExperienceDefinition* Experience
 			RegisterSaveSectionBundle(Cast<ATerPlayerState>(PlayerState));
 		}
 	}
-
-	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
-	{
-		APlayerController* PlayerController = It->Get();
-		if (PlayerController && !PlayerController->GetPawn() && !MustSpectate(PlayerController) && PlayerCanRestart(PlayerController))
-		{
-			RestartPlayer(PlayerController);
-		}
-	}
-
 	TryStartGameplayRuntime();
 }
 
@@ -237,50 +232,14 @@ void ATerGameMode::RegisterSaveSectionBundle(ATerPlayerState* PlayerState)
 
 void ATerGameMode::TryStartGameplayRuntime()
 {
-	if (bGameplayRuntimeStarted || bSaveRuntimeFailureLatched || !HasAuthority() || !LoadedExperience || !GetWorld())
+	if (bGameplayRuntimeStarted || bSaveRuntimeFailureLatched || !HasAuthority() || !LoadedExperience || !GetWorld() || !bInitialWorldPrepared || !IsExperienceLoaded())
 	{
 		return;
 	}
 
+	const ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>();
+	if (Loading && Loading->GetLoadingScreenDisplayStatus()) return;
 	UTerWorldProgressSubsystem* WorldProgress = GetWorld()->GetSubsystem<UTerWorldProgressSubsystem>();
-	if (LoadedExperience->bSupportsSaveRuntime)
-	{
-		ATerPlayerState* ReadyPlayerState = nullptr;
-		int32 TerPlayerStateCount = 0;
-		if (ATerGameState* TerGameState = GetGameState<ATerGameState>())
-		{
-			for (APlayerState* PlayerState : TerGameState->PlayerArray)
-			{
-				ATerPlayerState* TerPlayerState = Cast<ATerPlayerState>(PlayerState);
-				if (TerPlayerState) ++TerPlayerStateCount;
-				if (TerPlayerState && TerPlayerState->IsSaveSectionBundleReady())
-				{
-					ReadyPlayerState = TerPlayerState;
-					break;
-				}
-			}
-		}
-		if (!ReadyPlayerState)
-		{
-			if (!bLoggedSaveRuntimeWait)
-			{
-				bLoggedSaveRuntimeWait = true;
-				UE_LOG(LogTerExperience, Warning, TEXT("EXPERIENCE: '%s' is waiting for a Ter PlayerState with registered Inventory/Equipment/QuickBar save sections. GameState='%s', PlayerStateClass='%s', TerPlayerStates=%d. Menu Experiences must set bSupportsSaveRuntime=false."),
-					*GetNameSafe(LoadedExperience), *GetNameSafe(GameState), *GetNameSafe(PlayerStateClass.Get()), TerPlayerStateCount);
-			}
-			return;
-		}
-
-		UGameInstance* GameInstance = GetGameInstance();
-		UTerSaveGameSubsystem* SaveSubsystem = GameInstance ? GameInstance->GetSubsystem<UTerSaveGameSubsystem>() : nullptr;
-		if (!SaveSubsystem || !WorldProgress || !WorldProgress->RegisterSaveSection() || !SaveSubsystem->BeginRuntime(ReadyPlayerState))
-		{
-			bSaveRuntimeFailureLatched = true;
-			UE_LOG(LogTerExperience, Error, TEXT("EXPERIENCE: Save runtime could not open. Returning to the main menu."));
-			UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/Ter/Map/L_MainMenu")), true);
-			return;
-		}
-	}
 
 	if (!LoadedExperience->bSupportsSaveRuntime && !bIsTitleWorld)
 	{
@@ -292,6 +251,7 @@ void ATerGameMode::TryStartGameplayRuntime()
 	}
 	if (WorldProgress && !bIsTitleWorld) WorldProgress->BeginGameplayRuntime();
 	bGameplayRuntimeStarted = true;
+	ReleaseStartupPlayers();
 	UpdateRespawnInput();
 	const UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>();
 	if (Save && Save->IsRuntimeLoadPending())

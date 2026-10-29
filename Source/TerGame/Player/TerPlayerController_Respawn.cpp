@@ -3,6 +3,10 @@
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
+#include "Engine/GameInstance.h"
+#include "LoadingScreenManager.h"
+#include "UnrealClient.h"
+#include "Widgets/SViewport.h"
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameModes/TerGameMode.h"
@@ -32,36 +36,51 @@ namespace TerPlayerController_RespawnPrivate
 		{
 		}
 
-		virtual bool HandleKeyDownEvent(FSlateApplication&, const FKeyEvent&) override { return IsBlocked(); }
-		virtual bool HandleKeyUpEvent(FSlateApplication&, const FKeyEvent&) override { return IsBlocked(); }
+		virtual bool HandleKeyDownEvent(FSlateApplication&, const FKeyEvent& Event) override { return !(GIsEditor && Event.GetKey() == EKeys::Escape) && IsBlocked(); }
+		virtual bool HandleKeyUpEvent(FSlateApplication&, const FKeyEvent& Event) override { return !(GIsEditor && Event.GetKey() == EKeys::Escape) && IsBlocked(); }
 
 		virtual bool HandleAnalogInputEvent(FSlateApplication&, const FAnalogInputEvent&) override
 		{
 			return IsBlocked();
 		}
 
-		virtual bool HandleMouseMoveEvent(FSlateApplication&, const FPointerEvent&) override { return IsBlocked(); }
+		virtual bool HandleMouseMoveEvent(FSlateApplication&, const FPointerEvent& Event) override { return IsPointerBlocked(Event); }
 
-		virtual bool HandleMouseButtonDownEvent(FSlateApplication&, const FPointerEvent&) override
+		virtual bool HandleMouseButtonDownEvent(FSlateApplication&, const FPointerEvent& Event) override
 		{
-			return IsBlocked();
+			return IsPointerBlocked(Event);
 		}
 
-		virtual bool HandleMouseButtonUpEvent(FSlateApplication&, const FPointerEvent&) override { return IsBlocked(); }
+		virtual bool HandleMouseButtonUpEvent(FSlateApplication&, const FPointerEvent& Event) override { return IsPointerBlocked(Event); }
 
-		virtual bool HandleMouseButtonDoubleClickEvent(FSlateApplication&, const FPointerEvent&) override
+		virtual bool HandleMouseButtonDoubleClickEvent(FSlateApplication&, const FPointerEvent& Event) override
 		{
-			return IsBlocked();
+			return IsPointerBlocked(Event);
 		}
 
 		virtual bool
-		HandleMouseWheelOrGestureEvent(FSlateApplication&, const FPointerEvent&, const FPointerEvent*) override
+		HandleMouseWheelOrGestureEvent(FSlateApplication&, const FPointerEvent& Event, const FPointerEvent*) override
 		{
-			return IsBlocked();
+			return IsPointerBlocked(Event);
 		}
 
 	private:
-		bool IsBlocked() const { return !GIsEditor && Controller.IsValid() && Controller->IsTransitionInputBlocked(); }
+		bool IsPointerBlocked(const FPointerEvent& Event) const
+		{
+			if (!IsBlocked()) return false;
+			const UGameViewportClient* Viewport = Controller->GetGameInstance()->GetGameViewportClient();
+			const TSharedPtr<SViewport> Widget = Viewport->GetGameViewportWidget();
+			return !GIsEditor || (Widget && Widget->GetCachedGeometry().IsUnderLocation(Event.GetScreenSpacePosition()));
+		}
+		bool IsBlocked() const
+		{
+			if (!Controller.IsValid() || !Controller->IsTransitionInputBlocked()) return false;
+			const UGameInstance* Instance = Controller->GetGameInstance();
+			const ULoadingScreenManager* Loading = Instance ? Instance->GetSubsystem<ULoadingScreenManager>() : nullptr;
+			if (Loading && !Loading->GetLoadingFailure().IsEmpty()) return false;
+			const UGameViewportClient* Viewport = Instance ? Instance->GetGameViewportClient() : nullptr;
+			return Viewport && (!GIsEditor || (Viewport->Viewport && Viewport->Viewport->HasFocus()));
+		}
 		TWeakObjectPtr<ATerPlayerController> Controller;
 	};
 }

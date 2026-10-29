@@ -83,6 +83,11 @@ void ATerPlayerController::BeginPlay()
 	{
 		return;
 	}
+	if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
+	{
+		LoadingVisibilityHandle = Loading->OnLoadingScreenVisibilityChangedDelegate().AddUObject(this, &ThisClass::HandleLoadingVisibilityChanged);
+		HandleLoadingVisibilityChanged(Loading->GetLoadingScreenDisplayStatus());
+	}
 	if (const ULocalPlayer* LocalPlayer = GetLocalPlayer())
 	{
 		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
@@ -114,6 +119,8 @@ void ATerPlayerController::BeginPlay()
 
 void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>()) Loading->OnLoadingScreenVisibilityChangedDelegate().Remove(LoadingVisibilityHandle);
+	bLoadingInputBlocked = false;
 	StopDeathPresentation();
 	if (ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr)
 	{
@@ -154,6 +161,12 @@ void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 	LockOnHUDRoot = nullptr;
 	Super::EndPlay(EndPlayReason);
+}
+
+void ATerPlayerController::HandleLoadingVisibilityChanged(bool bVisible)
+{
+	bLoadingInputBlocked = bVisible;
+	UpdateTransitionInputBlocker();
 }
 
 void ATerPlayerController::SetPawn(APawn* InPawn)
