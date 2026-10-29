@@ -157,7 +157,7 @@ Character는 주 메시, 그 외 액터는 첫 Skeletal Mesh를 사용한다. �
 - BeginPlay에서 무기별 `MaxScars`개 데칼과 MID를 준비하고 재사용한다. 별도 WorldSubsystem은 없다.
 - 비활성 항목을 우선 사용하고 풀이 가득 차면 마지막 점 생성 시간이 가장 오래된 항목부터 재사용한다.
 - 한 구간의 점 한도에 도달하면 마지막 점을 다음 데칼의 시작점으로 넘긴다.
-- 머티리얼 `Age`는 구간 첫 점 이후 경과 시간이다. `ScarFade`는 마지막 점의 수명 끝에서 `FadeDuration` 동안 감소한다. 정점마다 따로 사라지는 방식이 아니라 데칼 전체가 사라진다.
+- 경과 시간은 구간 첫 점 기준, 전체 Fade는 마지막 점의 수명 끝에서 `FadeDuration` 동안 감소한다. 기본 A/B/C는 시작·종료 시각을 받아 셰이더에서 계산하며, 시간 파라미터가 없는 사용자 머티리얼은 기존 CPU `Age`/`ScarFade`를 사용한다. 정점마다 따로 사라지는 방식이 아니라 데칼 전체가 사라진다.
 - 수명 종료/대상 제거 시 숨기고 부모에서 분리한다. 무기 제거 시 데칼과 불꽃 컴포넌트를 정리한다.
 - 불꽃은 무기별 Niagara 컴포넌트 하나를 재사용한다. 접촉 중 위치와 방향을 갱신하고 접촉 종료 시 비활성화한다. 월드 공간 입자의 루프 시스템을 사용한다.
 
@@ -179,7 +179,7 @@ Character는 주 메시, 그 외 액터는 첫 Skeletal Mesh를 사용한다. �
 | MaxConnectionDistance | 30cm | 연속점 최대 연결 거리 |
 | SurfaceOffset | 0.15cm | 표면 바깥쪽 위치 보정 |
 | RayOriginHeightOffset | +30cm | 플레이어 원점에서 월드 위쪽 오프셋 |
-| BladeSamplesPerUpdate | 4 | 이전/현재 포함 최소 자세 수; 기본 보간 Ray는 3회 |
+| BladeSamplesPerUpdate | 4 | 전용 State/외부 입력의 이전·현재 포함 최소 자세 수; 공격의 고밀도 포즈는 이동량으로 보간 |
 | MaxBladeSampleTravel | 10cm | 보간 구간의 목표 끝점 이동 간격 |
 | MaxBladeSubsteps | 16 | 보간 구간 수 상한; 최소 자세 수 설정 우선 |
 | MaxScars | 8 | 무기별 데칼 풀 개수, 1~32 |

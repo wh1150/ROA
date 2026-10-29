@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "Engine/HitResult.h"
 #include "TerWeaponScarComponent.generated.h"
 
 class UMaterialInterface;
@@ -42,9 +43,11 @@ struct FTerWeaponScarStrip
 	double LastPointTime = 0.0;
 	bool bActive = false;
 	bool bDirty = false;
+	bool bUsesShaderTime = false;
 	int32 ReceiverStencil = 0;
 	float Lifetime = 3.0f;
 	float FadeDuration = 1.0f;
+	float LastFade = 1.0f;
 };
 
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
@@ -121,7 +124,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Scar", meta=(ClampMin="0.0", Units="cm"))
 	float TipExtension = 60.0f;
 
-	// Minimum pose count, including the previous and current ray endpoints.
+	// Notify/external minimum pose count, including both endpoints. Dense attack poses use spatial travel only.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Scar", meta=(ClampMin="2", ClampMax="8"))
 	int32 BladeSamplesPerUpdate = 4;
 
@@ -149,9 +152,10 @@ private:
 	bool MatchesScarNotify(const UTerAnimNotifyState_WeaponScar* Source, const FAnimNotifyEventReference& EventReference) const;
 	void SampleNotifyScar();
 	void ClearNotifyScar();
-	void ProcessBladeFrame(const FVector& RayStart, const FVector& Tip, double Time, bool bStarting = false);
+	void UpdateScarSample(int32 Handle, const FVector& RayStart, const FVector& RayEnd, bool bDensePoseSample);
+	void ProcessBladeFrame(const FVector& RayStart, const FVector& Tip, double Time, bool bStarting, bool bDensePoseSample);
 	bool FindMonsterContact(const FVector& Start, const FVector& End, const FCollisionQueryParams& Params,
-		FHitResult& OutHit) const;
+		float MaxTime, FHitResult& OutHit);
 	FTransform GetSurfaceTransform(UPrimitiveComponent* Surface, FName BoneName) const;
 	bool ProjectContact(UPrimitiveComponent* Surface, const FVector& Position, const FVector& Normal,
 		FHitResult& Hit) const;
@@ -187,6 +191,7 @@ private:
 	FName CurrentBoneName = NAME_None;
 	FTerWeaponScarPoint LastContact;
 	TArray<FTerWeaponScarPoint> PendingPoints;
+	TArray<FHitResult> MonsterQueryHits;
 	double PendingLength = 0.0;
 	FVector LastDirection = FVector::ZeroVector;
 	FVector PreviousRayStart = FVector::ZeroVector;

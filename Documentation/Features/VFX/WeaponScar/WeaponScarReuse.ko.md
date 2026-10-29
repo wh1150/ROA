@@ -15,7 +15,7 @@
 | CutDuration / CoolTime | 그려지는 속도와 열기가 식는 시간 |
 | GlowIntensity | 발광 강도 |
 
-`Width`, `Bend`, `Age`, `ScarFade`, `UseReceiverMask`, `ReceiverStencil`은 컴포넌트가 궤적에 맞춰 갱신하는 내부 파라미터다. MI별 너비 조절에는 `Width` 대신 `ScarWidthScale`을 쓴다. 투영 박스는 기존 무기 튜닝을 유지하므로 극단적으로 큰 너비 배율은 잘릴 수 있다.
+`Width`, `Bend`, `UseReceiverMask`, `ReceiverStencil`은 컴포넌트가 궤적에 맞춰 갱신하는 내부 파라미터다. 기본 검흔은 `ScarUseWorldTime`, `ScarStartTime`, `ScarEndTime`, `ScarFadeDuration`으로 셰이더에서 Age/Fade를 계산한다. 이 시간 파라미터가 없는 사용자 머티리얼에는 기존 `Age`/`ScarFade`를 전달한다. MI별 너비 조절에는 `Width` 대신 `ScarWidthScale`을 쓴다. 투영 박스는 기존 무기 튜닝을 유지하므로 극단적으로 큰 너비 배율은 잘릴 수 있다.
 
 색상 변경은 발광에 적용된다. 식은 금속 자국·노멀과 Niagara 불꽃의 색은 기존 설정을 따른다.
 
@@ -85,3 +85,16 @@ GroundScarHandle = INDEX_NONE;
 - 기본 MI의 표시 시간·색상과 범위는 유지하며, 대상 마스크와 양옆 보조 선 제거도 유지한다.
 - 명령줄 에디터의 NullRHI 실행으로 머티리얼을 수정·저장한다. C++/UHT 빌드, Blueprint compile/save, GPU 렌더 및 PIE 통합 검증은 미실행이다.
 - 새 반사 API를 사용하므로 정상 빌드 후 에디터를 재시작해야 한다. 프로젝트 빌드는 에이전트가 실행하지 않는다.
+
+## 충돌 질의와 갱신 비용
+
+- 공격 경로는 AttackTrace의 1/120초 애니메이션 포즈 샘플을 모두 받고, 각 포즈 사이를 `MaxBladeSampleTravel`에 필요한 만큼만 나눈다. 기본 설정에서 이동량이 10cm 이하면 기존 최소 3 substep 대신 1회, 10~20cm면 2회다. 실제 질의 수 감소는 이동량과 후보 수에 따라 다르다.
+- 전용 검흔 State는 NotifyTick의 현재 포즈, 외부 API는 전달받은 검사선을 사용하며 기존 `BladeSamplesPerUpdate - 1` 최소 보간을 유지한다. 기본 설정은 3회다.
+- `MaxBladeSubsteps`는 프레임 전체가 아닌 입력 샘플 한 번의 상한이다. C++ 기본값은 16, 설정 상한은 32이며 시작 샘플은 1회다. 별도 프레임 예산·시각 LOD로 과거 포즈를 버리지는 않는다.
+- 각 substep은 WorldStatic complex Ray와 Enemy simple 후보 Ray를 수행한다. 후보 메시의 `LineTraceComponent`도 simple이며, 동일 substep 안에서는 같은 메시를 한 번만 검사한다. 정적 표면의 연결 확인에서는 추가 투영 검사가 발생할 수 있다.
+- 몬스터 후보·메시 Ray는 가장 가까운 지형 접촉점까지로 잘라 벽 뒤 후보를 제외하고, 반환된 `Hit.Time`은 원래 검사선 기준으로 환산한다. 후보 배열은 컴포넌트에서 용량을 재사용하고 EndPlay에서 해제한다. 공격 Sweep은 검사선·충돌 프로필·검 끝 확장·뼈 접촉 조건이 달라 검흔 접촉으로 직접 대체하지 않는다.
+- AttackTrace 바인딩만으로 Tick을 켜지 않는다. 유효한 `BeginScar` 또는 검흔 State 시작 시 켜고, 그리기 입력·검흔 State·잔여 strip이 모두 없으면 Tick 끝에서 끈다.
+- `M_WeaponScarDecal` 및 A/B/C 자식은 셰이더에서 `max(GameTime - ScarStartTime, 0)`과 `saturate((ScarEndTime - GameTime) / ScarFadeDuration)`을 계산한다. 시작/구간 재사용 시 시각·수명을 설정하고, 점이 추가되어 모양을 재계산할 때만 종료 시각을 갱신한다. 접촉이 끝난 strip에는 매 프레임 MID setter를 호출하지 않는다. Tick은 수명·대상 정리와 진행 중 모양 갱신에 사용한다.
+- GameTime은 pause를 따르고 월드 시간 배율을 반영한다. 기존 CPU 경과 시간처럼 소유자 CustomTimeDilation은 별도로 곱하지 않는다. `ScarUseWorldTime` 기본값은 0이며 컴포넌트가 1로 켜므로 수동 Age 미리보기와 기존 실행 파일도 유지된다. 시간 파라미터가 없는 사용자 머티리얼은 기존 CPU Age/Fade를 사용하며, Fade는 값이 바뀔 때만 전송한다.
+- 에셋 수정·검증 스크립트는 [OptimizeWeaponScarMaterial.py](scripts/OptimizeWeaponScarMaterial.py)다. Python commandlet에서 기본은 dry run, `-ScarApply`는 대상 머티리얼만 백업·저장, `-ScarVerify`는 새로 로드한 그래프와 기존 CPU 시간식의 일치를 검증한다. 미저장 콘텐츠나 PIE가 있는 에디터에서는 실행하지 않는다.
+- 변경된 C++는 빌드하지 않았다. 실제 병목·절감 시간 및 빠른 근접 궤적의 시각 품질은 PIE/Unreal Insights 비교가 필요하다. 셰이더 시간식의 수치 검증은 인게임 렌더 검증을 대신하지 않는다.

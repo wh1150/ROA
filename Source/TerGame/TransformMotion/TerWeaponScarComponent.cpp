@@ -40,6 +40,14 @@ namespace TerWeaponScarPrivate
 	const FName UseReceiverMask(TEXT("UseReceiverMask"));
 	const FName ReceiverStencil(TEXT("ReceiverStencil"));
 	const FName Period(TEXT("Period"));
+	const FName Age(TEXT("Age"));
+	const FName ScarFade(TEXT("ScarFade"));
+	const FName Bend(TEXT("Bend"));
+	const FName Width(TEXT("Width"));
+	const FName UseWorldTime(TEXT("ScarUseWorldTime"));
+	const FName StartTime(TEXT("ScarStartTime"));
+	const FName EndTime(TEXT("ScarEndTime"));
+	const FName FadeDuration(TEXT("ScarFadeDuration"));
 
 	int32 AcquireReceiverMask(UPrimitiveComponent* Surface)
 	{
@@ -140,10 +148,17 @@ int32 UTerWeaponScarComponent::BeginScar(UMaterialInterface* Material)
 	ActiveFadeDuration = FMath::Clamp(FadeDuration, 0.01f, ActiveLifetime);
 	bHasBladeSample = false;
 	ActiveScarHandle = ++LastScarHandle;
+	SetComponentTickEnabled(true);
 	return ActiveScarHandle;
 }
 
 void UTerWeaponScarComponent::UpdateScar(int32 Handle, const FVector& RayStart, const FVector& RayEnd)
+{
+	UpdateScarSample(Handle, RayStart, RayEnd, false);
+}
+
+void UTerWeaponScarComponent::UpdateScarSample(int32 Handle, const FVector& RayStart, const FVector& RayEnd,
+	const bool bDensePoseSample)
 {
 	if (Handle == INDEX_NONE || Handle != ActiveScarHandle || !bEnabled)
 	{
@@ -154,7 +169,7 @@ void UTerWeaponScarComponent::UpdateScar(int32 Handle, const FVector& RayStart, 
 	{
 		return;
 	}
-	ProcessBladeFrame(RayStart, RayEnd, Now, !bHasBladeSample);
+	ProcessBladeFrame(RayStart, RayEnd, Now, !bHasBladeSample, bDensePoseSample);
 	bHasBladeSample = true;
 	SetComponentTickEnabled(true);
 }
@@ -309,7 +324,9 @@ void UTerWeaponScarComponent::SetAttackTrace(UTerAttackTraceComponent* InAttackT
 		InAttackTrace->OnBladeSampled.AddUObject(this, &ThisClass::HandleBladeSampled);
 		InAttackTrace->OnTraceEnded.AddUObject(this, &ThisClass::HandleAttackEnded);
 	}
-	SetComponentTickEnabled(GetNetMode() != NM_DedicatedServer);
+	SetComponentTickEnabled(GetNetMode() != NM_DedicatedServer &&
+		(ActiveScarHandle != INDEX_NONE || ScarNotifySource.IsValid() ||
+			Strips.ContainsByPredicate([](const FTerWeaponScarStrip& Strip) { return Strip.bActive; })));
 }
 
 void UTerWeaponScarComponent::HandleAttackStarted(const FVector&, const FVector&)
@@ -346,15 +363,16 @@ void UTerWeaponScarComponent::HandleBladeSampled(const FVector&, const FVector& 
 	const FVector RayStart = TraceOwner->GetActorLocation() + FVector::UpVector * RayOriginHeightOffset;
 	const FVector ExtendedTip = Tip + (Tip - RayStart).GetSafeNormal() * FMath::Max(TipExtension, 0.0f);
 	// Reuse every evaluated animation pose, even when several arrive in one rendered frame.
-	UpdateScar(AttackScarHandle, RayStart, ExtendedTip);
+	UpdateScarSample(AttackScarHandle, RayStart, ExtendedTip, true);
 }
 
 void UTerWeaponScarComponent::ProcessBladeFrame(const FVector& RayStart, const FVector& Tip,
-	const double Time, const bool bStarting)
+	const double Time, const bool bStarting, const bool bDensePoseSample)
 {
 	const double Movement = bStarting ? 0.0 : FMath::Max(FVector::Distance(PreviousRayStart, RayStart),
 		FVector::Distance(PreviousTip, Tip));
-	const int32 Minimum = FMath::Clamp(BladeSamplesPerUpdate, 2, 8) - 1;
+	// Dense attack poses already describe the curved path. Subdivide them only for spatial travel.
+	const int32 Minimum = bDensePoseSample ? 1 : FMath::Clamp(BladeSamplesPerUpdate, 2, 8) - 1;
 	const int32 Limit = FMath::Max(Minimum, FMath::Clamp(MaxBladeSubsteps, 1, 32));
 	const int32 Steps = bStarting ? 1 : FMath::Clamp(FMath::CeilToInt(FMath::Min(
 		Movement / FMath::Max(MaxBladeSampleTravel, 1.0f), double(Limit))), Minimum, Limit);
@@ -372,7 +390,8 @@ void UTerWeaponScarComponent::ProcessBladeFrame(const FVector& RayStart, const F
 		FHitResult Hit;
 		bool bHit = GetWorld()->LineTraceSingleByObjectType(Hit, Start, End, Objects, Params);
 		FHitResult MonsterHit;
-		if (FindMonsterContact(Start, End, Params, MonsterHit) && (!bHit || MonsterHit.Time < Hit.Time))
+		if (FindMonsterContact(Start, End, Params, bHit ? Hit.Time : 1.0f, MonsterHit) &&
+			(!bHit || MonsterHit.Time < Hit.Time))
 		{
 			Hit = MonsterHit;
 			bHit = true;
@@ -396,16 +415,19 @@ void UTerWeaponScarComponent::ProcessBladeFrame(const FVector& RayStart, const F
 }
 
 bool UTerWeaponScarComponent::FindMonsterContact(const FVector& Start, const FVector& End,
-	const FCollisionQueryParams& Params, FHitResult& OutHit) const
+	const FCollisionQueryParams& Params, const float MaxTime, FHitResult& OutHit)
 {
+	// A monster beyond the nearest wall cannot win this contact; exclude it from both queries.
+	if (MaxTime <= 0.0f) return false;
+	const FVector TraceEnd = FMath::Lerp(Start, End, double(MaxTime));
 	FCollisionQueryParams MeshParams = Params;
 	MeshParams.bTraceComplex = false;
 	const FCollisionObjectQueryParams Objects(TerObjectType::Enemy);
-	TArray<FHitResult> Candidates;
-	GetWorld()->LineTraceMultiByObjectType(Candidates, Start, End, Objects, MeshParams);
+	MonsterQueryHits.Reset();
+	GetWorld()->LineTraceMultiByObjectType(MonsterQueryHits, Start, TraceEnd, Objects, MeshParams);
 	TArray<USkeletalMeshComponent*, TInlineAllocator<8>> CheckedMeshes;
 	bool bFound = false;
-	for (const FHitResult& Candidate : Candidates)
+	for (const FHitResult& Candidate : MonsterQueryHits)
 	{
 		AActor* Actor = Candidate.GetActor();
 		ACharacter* Character = Cast<ACharacter>(Actor);
@@ -435,13 +457,19 @@ bool UTerWeaponScarComponent::FindMonsterContact(const FVector& Start, const FVe
 		}
 		CheckedMeshes.Add(Mesh);
 		FHitResult Hit;
-		if (Mesh->LineTraceComponent(Hit, Start, End, MeshParams) && !Hit.bStartPenetrating &&
+		if (Mesh->LineTraceComponent(Hit, Start, TraceEnd, MeshParams) && !Hit.bStartPenetrating &&
 			!Hit.ImpactNormal.IsNearlyZero() && Mesh->GetBoneIndex(Hit.BoneName) != INDEX_NONE &&
 			(!bFound || Hit.Time < OutHit.Time))
 		{
 			OutHit = Hit;
 			bFound = true;
 		}
+	}
+	if (bFound)
+	{
+		// Keep Time in the original ray's domain for the wall comparison above.
+		OutHit.Time *= MaxTime;
+		OutHit.TraceEnd = End;
 	}
 	return bFound;
 }
@@ -613,6 +641,9 @@ int32 UTerWeaponScarComponent::AcquireStrip(const FVector& Position, const doubl
 	Strip.Lifetime = ActiveLifetime;
 	Strip.FadeDuration = ActiveFadeDuration;
 	SetStripMaterial(Strip, ActiveScarMaterial.Get());
+	float UseWorldTime = 0.0f;
+	Strip.bUsesShaderTime = ActiveScarMaterial->GetScalarParameterValue(
+		FMaterialParameterInfo(TerWeaponScarPrivate::UseWorldTime), UseWorldTime);
 	const bool bMaskReceiver = !Strip.BoneName.IsNone();
 	Strip.ReceiverStencil = bMaskReceiver ? TerWeaponScarPrivate::AcquireReceiverMask(Strip.Surface.Get()) : 0;
 	Strip.Material->SetScalarParameterValue(TerWeaponScarPrivate::UseReceiverMask, bMaskReceiver ? 1.0f : 0.0f);
@@ -628,8 +659,20 @@ int32 UTerWeaponScarComponent::AcquireStrip(const FVector& Position, const doubl
 	Strip.LastPointTime = PointTime;
 	Strip.Decal->SetWorldTransform(FTransform(Position));
 	Strip.Decal->SetVisibility(false);
-	Strip.Material->SetScalarParameterValue(TEXT("ScarFade"), 1.0f);
-	Strip.Material->SetScalarParameterValue(TEXT("Age"), GetWorld()->GetTimeSeconds() - PointTime);
+	Strip.LastFade = 1.0f;
+	if (Strip.bUsesShaderTime)
+	{
+		Strip.Material->SetScalarParameterValue(TerWeaponScarPrivate::UseWorldTime, 1.0f);
+		Strip.Material->SetScalarParameterValue(TerWeaponScarPrivate::StartTime, PointTime);
+		Strip.Material->SetScalarParameterValue(TerWeaponScarPrivate::EndTime, PointTime + Strip.Lifetime);
+		Strip.Material->SetScalarParameterValue(TerWeaponScarPrivate::FadeDuration, Strip.FadeDuration);
+	}
+	else
+	{
+		// Existing custom materials without the world-time contract still receive Age/ScarFade.
+		Strip.Material->SetScalarParameterValue(TerWeaponScarPrivate::ScarFade, Strip.LastFade);
+		Strip.Material->SetScalarParameterValue(TerWeaponScarPrivate::Age, GetWorld()->GetTimeSeconds() - PointTime);
+	}
 	return Index;
 }
 
@@ -709,8 +752,12 @@ void UTerWeaponScarComponent::RebuildDecal(FTerWeaponScarStrip& Strip)
 	}
 	Strip.Decal->SetWorldTransform(Transform);
 	Strip.Decal->MarkRenderStateDirty();
-	Strip.Material->SetScalarParameterValue(TEXT("Bend"), Bend);
-	Strip.Material->SetScalarParameterValue(TEXT("Width"), ScarWidth / (2.0 * Span));
+	Strip.Material->SetScalarParameterValue(TerWeaponScarPrivate::Bend, Bend);
+	Strip.Material->SetScalarParameterValue(TerWeaponScarPrivate::Width, ScarWidth / (2.0 * Span));
+	if (Strip.bUsesShaderTime)
+	{
+		Strip.Material->SetScalarParameterValue(TerWeaponScarPrivate::EndTime, Strip.LastPointTime + Strip.Lifetime);
+	}
 	Strip.Decal->SetVisibility(true);
 }
 
@@ -799,9 +846,16 @@ void UTerWeaponScarComponent::TickComponent(float DeltaTime, ELevelTick TickType
 		}
 		else
 		{
-			Strip.Material->SetScalarParameterValue(TEXT("Age"), Now - Strip.StartTime);
-			const float Fade = FMath::Clamp((Strip.Lifetime - (Now - Strip.LastPointTime)) / Strip.FadeDuration, 0.0, 1.0);
-			Strip.Material->SetScalarParameterValue(TEXT("ScarFade"), Fade);
+			if (!Strip.bUsesShaderTime)
+			{
+				Strip.Material->SetScalarParameterValue(TerWeaponScarPrivate::Age, Now - Strip.StartTime);
+				const float Fade = FMath::Clamp((Strip.Lifetime - (Now - Strip.LastPointTime)) / Strip.FadeDuration, 0.0, 1.0);
+				if (Fade != Strip.LastFade)
+				{
+					Strip.Material->SetScalarParameterValue(TerWeaponScarPrivate::ScarFade, Fade);
+					Strip.LastFade = Fade;
+				}
+			}
 			if (Strip.bDirty)
 			{
 				RebuildDecal(Strip);
@@ -831,5 +885,6 @@ void UTerWeaponScarComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 	Strips.Reset();
 	CachedMaterials.Reset();
+	MonsterQueryHits.Empty();
 	Super::EndPlay(EndPlayReason);
 }
