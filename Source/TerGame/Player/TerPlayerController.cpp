@@ -35,8 +35,6 @@
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "Player/Abilities/TerGameplayAbility_Rest.h"
-#include "UI/TargetInfo/TerTargetInfoWidget.h"
-#include "UI/Foundation/TerHUDSurfaceWidget.h"
 #include "UI/FrontEnd/TerPauseMenuWidget.h"
 #include "UI/FrontEnd/TerInventoryScreen.h"
 #include "UI/FrontEnd/TerSaveSlotPopupWidget.h"
@@ -101,20 +99,6 @@ void ATerPlayerController::BeginPlay()
 			}
 		}
 	}
-	if (LockOnHUDClass)
-	{
-		LockOnHUDRoot = CreateWidget<UUserWidget>(this, LockOnHUDClass);
-		LockOnHUD = Cast<UTerTargetInfoWidget>(
-			UTerHUDSurfaceWidget::FindHUDContent(LockOnHUDRoot));
-		if (LockOnHUD)
-		{
-			// 표시 입력은 락온 컴포넌트의 상태로 제어한다. WBP 기본값은 유지한다.
-			LockOnHUD->ToggleInputAction = nullptr;
-			LockOnHUD->SetTargetInfoEnabled(false);
-			if (LockOnHUDRoot != LockOnHUD) LockOnHUD->SetHUDRoot(LockOnHUDRoot);
-			LockOnHUD->AddHUDToPlayerScreen();
-		}
-	}
 }
 
 void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -142,24 +126,14 @@ void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 	if (ExternalLocationWidget) ExternalLocationWidget->SetMarkerData(FVector2D::ZeroVector, 0.0f, false);
 	ExternalLocationWidget = nullptr;
-	if (PauseMenu)
-	{
-		PauseMenu->OnClosed.RemoveDynamic(this, &ThisClass::HandlePauseMenuClosed);
-		PauseMenu->DeactivateWidget();
-		PauseMenu = nullptr;
-	}
+	ClosePauseMenu();
 	EndSugetPingAim();
 	if (SugetPingWidget) SugetPingWidget->RemoveFromParent();
 	SugetPingWidget = nullptr;
 	if (SugetLocationWidget) SugetLocationWidget->RemoveFromParent();
 	SugetLocationWidget = nullptr;
 	CloseSugetCustomization();
-	if (LockOnHUD)
-	{
-		LockOnHUD->RemoveFromParent();
-		LockOnHUD = nullptr;
-	}
-	LockOnHUDRoot = nullptr;
+
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -256,7 +230,7 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		// Esc/Start opens the pause menu. Once open, Esc/B step back inside the menu widgets and Start closes everything.
 		if (Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_Special_Right)
 		{
-			if (!PauseMenu)
+			if (!IsPauseMenuOpen())
 			{
 				TogglePauseMenu();
 				return true;
@@ -352,14 +326,10 @@ bool ATerPlayerController::TogglePauseMenu()
 	{
 		return false;
 	}
-	if (PauseMenu)
+	if (IsPauseMenuOpen())
 	{
-		PauseMenu->CloseMenu();
+		ClosePauseMenu();
 		return true;
-	}
-	if (!PauseMenuClass)
-	{
-		return false;
 	}
 
 	UTerUIManagerSubsystem* Manager = GetGameInstance()
@@ -370,14 +340,13 @@ bool ATerPlayerController::TogglePauseMenu()
 		return false;
 	}
 
-	PauseMenu = Cast<UTerPauseMenuWidget>(
-		Manager->PushWidgetForPlayer(GetLocalPlayer(), UITags::UI_Layer_Menu, PauseMenuClass));
-	if (!PauseMenu)
+	UTerPauseMenuWidget* Menu = Cast<UTerPauseMenuWidget>(Manager->PushExtensionWidgetForPlayer(
+		GetLocalPlayer(), UITags::UI_Layer_Menu, UITags::UI_Extension_Menu_Pause));
+	if (!Menu)
 	{
 		return false;
 	}
-
-	PauseMenu->OnClosed.AddUniqueDynamic(this, &ThisClass::HandlePauseMenuClosed);
+	Menu->OnClosed.AddUniqueDynamic(this, &ThisClass::HandlePauseMenuClosed);
 	UpdateSugetMarkerVisibility();
 	SetPause(true);
 	return true;
@@ -390,10 +359,22 @@ void ATerPlayerController::ClosePauseMenu()
 		return;
 	}
 	if (LoadFailurePopup) LoadFailurePopup->ClosePopup();
-	if (PauseMenu)
+	UTerUIManagerSubsystem* Manager = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>() : nullptr;
+	if (UTerPauseMenuWidget* Menu = Manager
+		? Cast<UTerPauseMenuWidget>(Manager->FindActiveExtensionWidgetForPlayer(
+			GetLocalPlayer(), UITags::UI_Extension_Menu_Pause, true)) : nullptr)
 	{
-		PauseMenu->CloseMenu();
+		Menu->CloseMenu();
 	}
+}
+
+bool ATerPlayerController::IsPauseMenuOpen() const
+{
+	const UTerUIManagerSubsystem* Manager = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>() : nullptr;
+	return Manager && Manager->FindActiveExtensionWidgetForPlayer(
+		GetLocalPlayer(), UITags::UI_Extension_Menu_Pause, true);
 }
 
 void ATerPlayerController::WatchRuntimeLoad(const int32 SlotIndex, TSubclassOf<UTerSaveSlotPopupWidget> PopupClass)
@@ -463,23 +444,18 @@ void ATerPlayerController::ReleaseRuntimeLoadPause()
 {
 	const bool bHeldPause = bRuntimeLoadHoldsPause;
 	bRuntimeLoadHoldsPause = false;
-	if (bHeldPause && !PauseMenu && !LoadFailurePopup) SetPause(false);
+	if (bHeldPause && !IsPauseMenuOpen() && !LoadFailurePopup) SetPause(false);
 }
 
 void ATerPlayerController::HandleLoadFailurePopupClosed()
 {
 	if (LoadFailurePopup) LoadFailurePopup->OnClosed.RemoveDynamic(this, &ThisClass::HandleLoadFailurePopupClosed);
 	LoadFailurePopup = nullptr;
-	if (!PauseMenu && !bRuntimeLoadHoldsPause) SetPause(false);
+	if (!IsPauseMenuOpen() && !bRuntimeLoadHoldsPause) SetPause(false);
 }
 
 void ATerPlayerController::HandlePauseMenuClosed()
 {
-	if (PauseMenu)
-	{
-		PauseMenu->OnClosed.RemoveDynamic(this, &ThisClass::HandlePauseMenuClosed);
-		PauseMenu = nullptr;
-	}
 	if (!bRuntimeLoadHoldsPause) SetPause(false);
 	UpdateSugetMarkerVisibility();
 }

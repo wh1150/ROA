@@ -6,6 +6,7 @@
 #include "TerPlayerCameraManager.generated.h"
 
 class FDebugDisplayInfo;
+struct FStreamableHandle;
 class UCameraShakeBase;
 class UCanvas;
 class UCurveFloat;
@@ -40,8 +41,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|Camera")
 	void SetCinematicEffectBlocked(UObject* Source, bool bBlocked);
 
-	void PlayCameraDistortion(UMaterialInterface* Material, float Duration, float Strength,
-		UCurveFloat* StrengthCurve, FName StrengthParameterName);
+	void PlayCameraDistortion();
 	void PlayChromaticAberration(float Duration, float Intensity, UCurveFloat* IntensityCurve);
 
 protected:
@@ -83,5 +83,7 @@ private:
 	FGameplayMessageListenerHandle DefenseListener;
 	TMap<FGameplayTag, TWeakObjectPtr<UCameraShakeBase>> ActiveEffectShakes;
 	TSet<TWeakObjectPtr<UObject>> CinematicEffectBlockers;
+	// --- 카메라 수명 동안 공통 왜곡 머티리얼을 유지하고 EndPlay에서 해제한다.
+	TSharedPtr<FStreamableHandle> DistortionLoadHandle;
 	bool bCinematicEffectsBlocked = false;
 };

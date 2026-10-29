@@ -41,6 +41,13 @@ void UTerPauseMenuWidget::NativeDestruct()
 		SystemMenu->CloseMenu();
 		SystemMenu = nullptr;
 	}
+	if (GetGameInstance())
+	{
+		if (UTerUIManagerSubsystem* Manager = GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>())
+		{
+			Manager->ForgetExtensionWidget(this);
+		}
+	}
 	Super::NativeDestruct();
 }
 
@@ -111,6 +118,10 @@ void UTerPauseMenuWidget::CloseMenu()
 		SystemMenu->OnClosed.RemoveDynamic(this, &ThisClass::HandleSystemMenuClosed);
 		SystemMenu->CloseMenu();
 		SystemMenu = nullptr;
+	}
+	if (UTerUIManagerSubsystem* Manager = GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>())
+	{
+		Manager->ForgetExtensionWidget(this);
 	}
 	OnClosed.Broadcast();
 	DeactivateWidget();

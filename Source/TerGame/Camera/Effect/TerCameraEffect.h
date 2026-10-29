@@ -10,6 +10,7 @@
 class FDataValidationContext;
 class UCameraShakeBase;
 class UCurveFloat;
+class UMaterialInterface;
 class UTerCharacterMovementProfile;
 
 USTRUCT(BlueprintType)
@@ -179,6 +180,53 @@ struct TERGAME_API FTerCameraAlignEffect
 	ETerCameraRequestPriority Priority = ETerCameraRequestPriority::LockOn;
 };
 
+// --- 몽타주 Notify가 공유하는 화면 왜곡 설정. 시간은 슬로모션과 무관한 실제 초다.
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerCameraDistortionSettings
+{
+	GENERATED_BODY()
+
+	// --- 공통 Post Process 머티리얼. 카메라 시작 시 비동기 선로딩하며 비어 있으면 왜곡을 생략한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Distortion")
+	TSoftObjectPtr<UMaterialInterface> Material = TSoftObjectPtr<UMaterialInterface>(
+		FSoftObjectPath(TEXT("/Game/Ter/Camera/Materials/M_AttackDistortion.M_AttackDistortion")));
+
+	// --- 왜곡 재생 시간(실제 초).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Distortion", meta=(ClampMin="0.01", Units="s"))
+	float Duration = 0.5f;
+
+	// --- 커브 출력에 곱할 왜곡 강도.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Distortion", meta=(ClampMin="0"))
+	float Strength = 1.0f;
+
+	// --- X=진행도 0~1, Y=강도 배율. 비어 있으면 일정한 강도를 사용한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Distortion")
+	TObjectPtr<UCurveFloat> StrengthCurve;
+
+	// --- 머티리얼에 전달할 강도 Scalar Parameter 이름.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Distortion")
+	FName StrengthParameterName = TEXT("DistortionStrength");
+
+	// --- 왜곡과 함께 카메라 색수차를 실행한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Chromatic Aberration")
+	bool bEnableChromaticAberration = true;
+
+	// --- 색수차 최대 강도(0~5).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Chromatic Aberration",
+		meta=(EditCondition="bEnableChromaticAberration", EditConditionHides, ClampMin="0", ClampMax="5"))
+	float ChromaticAberrationIntensity = 1.0f;
+
+	// --- 색수차 재생 시간(실제 초). 왜곡 시간과 독립적이다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Chromatic Aberration",
+		meta=(EditCondition="bEnableChromaticAberration", EditConditionHides, ClampMin="0.01", Units="s"))
+	float ChromaticAberrationDuration = 0.75f;
+
+	// --- X=진행도 0~1, Y=색수차 강도 배율. 비어 있으면 일정한 강도를 사용한다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Chromatic Aberration",
+		meta=(EditCondition="bEnableChromaticAberration", EditConditionHides))
+	TObjectPtr<UCurveFloat> ChromaticAberrationCurve;
+};
+
 /** Project camera-effect catalog. Effect kind is defined by the tag hierarchy. */
 UCLASS(BlueprintType, Const)
 class TERGAME_API UTerCameraEffectSet : public UDataAsset
@@ -186,6 +234,10 @@ class TERGAME_API UTerCameraEffectSet : public UDataAsset
 	GENERATED_BODY()
 
 public:
+	// --- 모든 Ter Camera Distortion Notify가 사용하는 공통 설정. 개별 Notify에는 값을 저장하지 않는다.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Effects")
+	FTerCameraDistortionSettings Distortion;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Effects", meta=(Categories="Ter.Camera.Effect.FOV"))
 	TMap<FGameplayTag, FTerCameraFieldOfViewEffect> FieldOfViewEffects;
 

@@ -12,6 +12,8 @@
 #include "Camera/Mode/TerCameraMode.h"
 #include "Camera/CameraShakeBase.h"
 #include "Engine/Canvas.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/Engine.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -62,6 +64,13 @@ void ATerPlayerCameraManager::BeginPlay()
 	}
 	EffectModifier = Cast<UTerCameraModifier_Effects>(ConfiguredEffectModifier);
 	EffectSet = GetDefault<UTerCameraSettings>()->EffectSet.Get();
+	if (EffectSet && !EffectSet->Distortion.Material.IsNull())
+	{
+		// 전투 Notify에서는 로드하지 않고 이미 준비된 머티리얼만 사용한다.
+		DistortionLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+			EffectSet->Distortion.Material.ToSoftObjectPath());
+	}
+
 	if (EffectModifier)
 	{
 		EffectModifier->SetEffectSet(EffectSet);
@@ -112,6 +121,7 @@ void ATerPlayerCameraManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		EffectModifier->ClearEffects();
 	}
+	DistortionLoadHandle.Reset();
 	StopAllCameraShakes(true);
 	ActiveEffectShakes.Reset();
 	CinematicEffectBlockers.Reset();
@@ -286,13 +296,21 @@ void ATerPlayerCameraManager::OnDefenseMessage(FGameplayTag, const FTerCombatDef
 	}
 }
 
-void ATerPlayerCameraManager::PlayCameraDistortion(UMaterialInterface* Material, const float Duration,
-	const float Strength, UCurveFloat* StrengthCurve, const FName StrengthParameterName)
+void ATerPlayerCameraManager::PlayCameraDistortion()
 {
 	PruneCinematicEffectBlockers();
-	if (!bCinematicEffectsBlocked && EffectModifier)
+	if (bCinematicEffectsBlocked || !EffectModifier || !EffectSet)
 	{
-		EffectModifier->PlayDistortion(Material, Duration, Strength, StrengthCurve, StrengthParameterName);
+		return;
+	}
+
+	const FTerCameraDistortionSettings& Settings = EffectSet->Distortion;
+	EffectModifier->PlayDistortion(Settings.Material.Get(), Settings.Duration, Settings.Strength,
+		Settings.StrengthCurve, Settings.StrengthParameterName);
+	if (Settings.bEnableChromaticAberration)
+	{
+		PlayChromaticAberration(Settings.ChromaticAberrationDuration,
+			Settings.ChromaticAberrationIntensity, Settings.ChromaticAberrationCurve);
 	}
 }
 

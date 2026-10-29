@@ -19,11 +19,6 @@ void UTerAnimNotify_CameraDistortion::Notify(USkeletalMeshComponent* MeshComp, U
 	}
 	if (ATerPlayerCameraManager* CameraManager = Cast<ATerPlayerCameraManager>(Controller->PlayerCameraManager))
 	{
-		CameraManager->PlayCameraDistortion(Material, Duration, Strength, StrengthCurve, StrengthParameterName);
-		if (bEnableChromaticAberration)
-		{
-			CameraManager->PlayChromaticAberration(ChromaticAberrationDuration,
-				ChromaticAberrationIntensity, ChromaticAberrationCurve);
-		}
+		CameraManager->PlayCameraDistortion();
 	}
 }
