@@ -2,6 +2,7 @@
 
 namespace TerEnemyNativeGameplayTags
 {
+	// State Tree
 	UE_DEFINE_GAMEPLAY_TAG(Enemy_PlayerDetected, "Ter.Enemy.PlayerDetected");
 	UE_DEFINE_GAMEPLAY_TAG(Enemy_DrawFinished, "Ter.Enemy.DrawFinished");
 	UE_DEFINE_GAMEPLAY_TAG(Enemy_DrawFailed, "Ter.Enemy.DrawFailed");
@@ -32,4 +33,11 @@ namespace TerEnemyNativeGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Enemy_ChargeRequested, "Ter.Enemy.ChargeRequested");
 	UE_DEFINE_GAMEPLAY_TAG(Enemy_ChargeFinished, "Ter.Enemy.ChargeFinished");
 	UE_DEFINE_GAMEPLAY_TAG(Enemy_ChargeFailed, "Ter.Enemy.ChargeFailed");
+	
+	// Sound
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_SwordWalker_WeakAttack, "Ter.Sound.Enemy.SwordWalker.WeakAttack");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_SwordWalker_StrongAttack, "Ter.Sound.Enemy.SwordWalker.StrongAttack");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_SpearWalker_WeakAttack, "Ter.Sound.Enemy.SpearWalker.WeakAttack");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_SpearWalker_StrongAttack, "Ter.Sound.Enemy.SpearWalker.StrongAttack");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Enemy_SpearWalker_ChargeAttack, "Ter.Sound.Enemy.SpearWalker.ChargeAttack");
 }

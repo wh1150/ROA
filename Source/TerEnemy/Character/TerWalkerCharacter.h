@@ -10,6 +10,7 @@
 #include "AI/Perception/TerSightHeightPolicy.h"
 #include "TerWalkerCharacter.generated.h"
 
+class UTerSoundCatalogComponent;
 class UTerWeaponAirTrailComponent;
 class ATerCharacter;
 class UTerAbilitySet;
@@ -112,6 +113,9 @@ public:
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat|VFX")
 	TObjectPtr<UTerWeaponAirTrailComponent> WeaponAirTrail;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Sound")
+	TObjectPtr<UTerSoundCatalogComponent> SoundCatalogComponent;
 	
 	// --------- GAS 및 전투 관련 ---------
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="GAS")
