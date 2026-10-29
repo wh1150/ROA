@@ -15,6 +15,7 @@
 #include "Player/Data/TerCharacterMovementProfile.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
+#include "Player/TerPlayerUIMessages.h"
 #include "Sound/TerSoundSubsystem.h"
 #include "Sound/TerSoundTags.h"
 
@@ -236,4 +237,19 @@ void UTerGameplayAbility_Dash::BroadcastDashState(bool bStarted)
 	Message.PreviousState = bStarted ? FGameplayTag() : TerPlayerTags::State_Action_Dash;
 	Message.State = bStarted ? TerPlayerTags::State_Action_Dash : FGameplayTag();
 	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::Message_Player_ActionStateChanged, Message);
+	if (bStarted && ActiveMovement.IsValid())
+	{
+		APawn* Pawn = Cast<APawn>(Message.Character);
+		const AController* Controller = Pawn ? Pawn->GetController() : nullptr;
+		if (Controller)
+		{
+			const FRotator CameraYaw(0.0, Controller->GetControlRotation().Yaw, 0.0);
+			const FVector Local = CameraYaw.UnrotateVector(ActiveMovement->GetDashWorldDirection());
+			FTerHUDMotionMessage Motion;
+			Motion.Pawn = Pawn;
+			Motion.Direction = FVector2D(Local.Y, Local.X);
+			Motion.bDash = true;
+			UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::UI_HUD_Motion, Motion);
+		}
+	}
 }

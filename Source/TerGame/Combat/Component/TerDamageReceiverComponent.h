@@ -52,6 +52,8 @@ protected:
 		const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& CombatHitData) { return false; }
 	UTerPoiseComponent* GetPoiseComponent() const { return PoiseComponent.Get(); }
 	bool IsSourceInGuardArc(const FTerGameplayEffectContext& EffectContext) const;
+	virtual bool ResolveHitEffectTransform(const FTerGameplayEffectContext& Context,
+		const FTerCombatHitData& Hit, const FTerDamageResolution& Resolution, FTransform& OutTransform) const { return false; }
 	void ApplyHealthDamage(float HealthDamage, FTerDamageResolution& OutResolution) const;
 	void NotifyCombatResolved(
 		const FTerGameplayEffectContext& EffectContext,

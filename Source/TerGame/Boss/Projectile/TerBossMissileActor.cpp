@@ -10,6 +10,8 @@
 #include "AbilitySystemComponent.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Engine/World.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
 
 ABossMissileActor::ABossMissileActor()
 {
@@ -37,10 +39,25 @@ bool ABossMissileActor::Launch(FVector InTargetLocation, FVector InGroundNormal)
 	StartLocation = GetActorLocation();
 	TargetLocation = InTargetLocation;
 	ElapsedTime = 0.0f;
+	FlightArcHeight = ArcHeight * FMath::FRandRange(ArcHeightScaleRange.X, ArcHeightScaleRange.Y);
+	FlightLateralOffset = FMath::FRandRange(-LateralArcSpread, LateralArcSpread);
 	Collision->IgnoreActorWhenMoving(GetOwner(), true);
 	Collision->IgnoreActorWhenMoving(GetInstigator(), true);
 	bIsFlying = true;
 	SetActorTickEnabled(true);
+	if (FlightSmoke && GetNetMode() != NM_DedicatedServer)
+	{
+		// World-owned so the existing smoke can finish after the missile is destroyed.
+		FlightSmokeComponent = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), FlightSmoke,
+			GetActorTransform().TransformPosition(FlightSmokeOffset), GetActorRotation());
+		if (FlightSmokeComponent)
+		{
+			FlightSmokeComponent->AttachToComponent(Collision, FAttachmentTransformRules::KeepWorldTransform);
+			FlightSmokeComponent->SetAbsolute(false, false, false);
+			FlightSmokeComponent->SetRelativeLocation(FlightSmokeOffset);
+			FlightSmokeComponent->SetRelativeRotation(FRotator::ZeroRotator);
+		}
+	}
 	if (ImpactIndicatorClass && FMath::IsFinite(ExplosionRadius) && ExplosionRadius > 0.0f)
 	{
 		const FVector Normal = InGroundNormal.GetSafeNormal(SMALL_NUMBER, FVector::UpVector);
@@ -49,7 +66,7 @@ bool ABossMissileActor::Launch(FVector InTargetLocation, FVector InGroundNormal)
 		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		IndicatorActor = GetWorld()->SpawnActor<ATerMissileImpactIndicator>(ImpactIndicatorClass,
 			TargetLocation + Normal * ImpactIndicatorHeight, FRotator::ZeroRotator, Spawn);
-		if (IndicatorActor) { IndicatorActor->Initialize(ExplosionRadius, Normal); }
+		if (IndicatorActor) { IndicatorActor->Initialize(ExplosionRadius, Normal, FlightDuration); }
 		return true;
 	}
 	// 모양/머테리얼은 BP가 구성하며, 발사 시 착탄면 위치와 반경만 적용한다.
@@ -91,14 +108,26 @@ void ABossMissileActor::ClearImpactIndicator()
 
 void ABossMissileActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	StopFlightSmoke();
 	ClearImpactIndicator();
 	Super::EndPlay(EndPlayReason);
 }
 
 void ABossMissileActor::Destroyed()
 {
+	StopFlightSmoke();
 	ClearImpactIndicator();
 	Super::Destroyed();
+}
+
+void ABossMissileActor::StopFlightSmoke()
+{
+	if (IsValid(FlightSmokeComponent))
+	{
+		FlightSmokeComponent->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+		FlightSmokeComponent->Deactivate();
+	}
+	FlightSmokeComponent = nullptr;
 }
 
 void ABossMissileActor::Tick(float DeltaSeconds)
@@ -113,14 +142,21 @@ void ABossMissileActor::Tick(float DeltaSeconds)
 	FVector Position = FMath::Lerp(StartLocation, TargetLocation, Progress);
 	if (FlightPathCurve)
 	{
-		const FVector Shape = FlightPathCurve->GetVectorValue(Progress);
+		// Authored curves already contain their launch acceleration and early crest.
+		const FVector Shape = FlightPathCurve->GetVectorValue(Time);
 		const FVector Forward = (TargetLocation - StartLocation).GetSafeNormal2D();
 		const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
 		Position = FMath::Lerp(StartLocation, TargetLocation, Shape.X)
-			+ Right * (Shape.Y * ArcHeight) + FVector::UpVector * (Shape.Z * ArcHeight);
+			+ Right * (Shape.Y * ArcHeight + FlightLateralOffset * 4.0f * Time * (1.0f - Time))
+			+ FVector::UpVector * (Shape.Z * FlightArcHeight);
 		if (Time >= 1.0f) { Position = TargetLocation; }
 	}
-	else { Position.Z += 4.0f * ArcHeight * Progress * (1.0f - Progress); }
+	else
+	{
+		Position.Z += 4.0f * FlightArcHeight * Progress * (1.0f - Progress);
+		const FVector Right = FVector::CrossProduct(FVector::UpVector, (TargetLocation - StartLocation).GetSafeNormal2D());
+		Position += Right * (FlightLateralOffset * 4.0f * Progress * (1.0f - Progress));
+	}
 	const FVector Direction = Position - GetActorLocation();
 	FHitResult Hit;
 	SetActorLocationAndRotation(Position, Direction.IsNearlyZero() ? GetActorRotation() : Direction.Rotation(), true, &Hit);

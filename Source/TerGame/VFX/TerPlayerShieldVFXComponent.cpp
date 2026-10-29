@@ -33,6 +33,17 @@ void UTerPlayerShieldVFXComponent::InitializeWithAbilitySystem(UAbilitySystemCom
 	UninitializeFromAbilitySystem();
 	AbilitySystem = InAbilitySystem;
 	if (!InAbilitySystem || !GetOwner()) return;
+	// Resolve geometry at initialization, never synchronously load it for contact placement.
+	CachedShieldRadius = 130.0f;
+	if (const UNiagaraSystem* System = ReactionSystem.LoadSynchronous())
+	{
+		const FNiagaraVariable Parameter(FNiagaraTypeDefinition::GetUMaterialDef(), TEXT("User.ShieldMaterial"));
+		if (const auto* Material = Cast<UMaterialInterface>(System->GetExposedParameters().GetUObject(Parameter)))
+		{
+			Material->GetScalarParameterValue(FMaterialParameterInfo(TEXT("ShieldRadius")), CachedShieldRadius);
+		}
+	}
+	CachedShieldRadius = FMath::Max(30.0f, CachedShieldRadius);
 	// Starting with a full shield must not count as a restoration.
 	bAwaitingRestore = false;
 	ArmorChangedHandle = InAbilitySystem->GetGameplayAttributeValueChangeDelegate(
@@ -85,11 +96,9 @@ FVector UTerPlayerShieldVFXComponent::GetShieldCenter() const
 	return GetOwner() ? GetOwner()->GetActorTransform().TransformPositionNoScale(CenterOffset) : FVector::ZeroVector;
 }
 
-void UTerPlayerShieldVFXComponent::HandleCombatResolved(const FTerGameplayEffectContext& Context,
-	const FTerCombatHitData& Hit, const FTerDamageResolution& Resolution)
+FVector UTerPlayerShieldVFXComponent::GetImpactDirection(const FTerGameplayEffectContext& Context,
+	const FTerCombatHitData& Hit) const
 {
-	// Dodge, perfect guard and unshielded health damage never consume this shield.
-	if (!AbilitySystem.IsValid() || Resolution.RegenerativeArmorDamage <= 0.0f) return;
 	FVector Direction = -Hit.GetAttackDirection();
 	if (const FHitResult* Result = Context.GetHitResult(); Result
 		&& (Result->bBlockingHit || Result->GetComponent() || !Result->ImpactPoint.IsNearlyZero()))
@@ -97,6 +106,31 @@ void UTerPlayerShieldVFXComponent::HandleCombatResolved(const FTerGameplayEffect
 		const FVector FromCenter = Result->ImpactPoint - GetShieldCenter();
 		if (!FromCenter.IsNearlyZero()) Direction = FromCenter;
 	}
+	return Direction.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+}
+
+FTransform UTerPlayerShieldVFXComponent::GetImpactTransform(const FTerGameplayEffectContext& Context,
+	const FTerCombatHitData& Hit) const
+{
+	const FVector Normal = GetImpactDirection(Context, Hit);
+	return FTransform(Hit.GetAttackDirection().GetSafeNormal(UE_SMALL_NUMBER, -Normal).Rotation(),
+		GetShieldCenter() + Normal * (CachedShieldRadius + 2.0f));
+}
+
+void UTerPlayerShieldVFXComponent::HandleCombatResolved(const FTerGameplayEffectContext& Context,
+	const FTerCombatHitData& Hit, const FTerDamageResolution& Resolution)
+{
+	if (!AbilitySystem.IsValid() || Resolution.DefenseResult == ETerDamageDefenseResult::Dodged) return;
+	const FVector Direction = GetImpactDirection(Context, Hit);
+	if (Resolution.bHadRegenerativeArmor && ShockwaveSystem && GetWorld()
+		&& GetWorld()->GetNetMode() != NM_DedicatedServer)
+	{
+		const FTransform Contact = GetImpactTransform(Context, Hit);
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), ShockwaveSystem, Contact.GetLocation(),
+			Direction.Rotation(), FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+	}
+	// Perfect guard has a contact wave but does not consume/crack the armor shell.
+	if (Resolution.RegenerativeArmorDamage <= 0.0f) return;
 	const float Remaining = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
 	const bool bBroken = Remaining <= UE_KINDA_SMALL_NUMBER;
 	if (bBroken) bAwaitingRestore = true;

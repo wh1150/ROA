@@ -24,6 +24,7 @@ class UTerSugetPingWidget;
 class UTerPauseMenuWidget;
 class UTerSaveSlotPopupWidget;
 class UTerDeathScreenWidget;
+class UTerRebootWidget;
 class UMaterialInstanceDynamic;
 class UTerConfirmDialogWidget;
 struct FTerSaveOperationCompletedMessage;
@@ -216,6 +217,8 @@ private:
 	TObjectPtr<UTerDeathScreenWidget> DeathScreen;
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> ScreenFadeMID;
+	UPROPERTY(Transient)
+	TObjectPtr<UTerRebootWidget> RebootWidget;
 	FSlateBrush ScreenFadeBrush;
 	bool bDeathScreenPushing = false;
 	TSharedPtr<SWidget> ScreenFadeWidget;

@@ -5,7 +5,7 @@
 
 class ABossMissileActor;
 
-// Charge -> Fire(왼쪽 2발, 오른쪽 2발 반복) -> End.
+// Charge -> Fire(왼쪽/오른쪽 한 발씩 교대) -> End.
 UCLASS(Abstract, Blueprintable)
 class TERGAME_API UBossMissileBurstAbility : public UBossAttackAbility
 {
@@ -52,7 +52,7 @@ public:
 	UFUNCTION(BlueprintPure, Category="Boss|Missile")
 	int32 GetFireSetCount() const;
 
-	// Count는 보통 2, 마지막 부분 발사는 1. FirstMissileIndex는 0부터 시작한다.
+	// 연발의 각 발사마다 Count=1로 호출한다. FirstMissileIndex는 0부터 시작한다.
 	// 기본 구현은 직사각형 안의 지면으로 발사한다. BP 재정의 시 부모 호출로 기본 발사를 유지한다.
 	UFUNCTION(BlueprintNativeEvent, Category="Boss|Missile")
 	void OnMissileVolley(FName LaunchSocket, FTransform LaunchTransform, int32 Count, int32 FirstMissileIndex);

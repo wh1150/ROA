@@ -90,7 +90,7 @@ void UTerTargetInfoWidget::NativePreConstruct()
 void UTerTargetInfoWidget::SetBackgroundMaterial(UMaterialInterface* Material)
 {
     BackgroundMaterial = Material;
-    if (CornerScanMarker) CornerScanMarker->BackgroundMaterial = Material;
+    if (CornerScanMarker) CornerScanMarker->SetBackgroundMaterial(Material);
     if (!BackgroundImage) return;
     // Designer의 이미지 크기·색·슬롯을 보존하고 브러시 리소스만 교체한다.
     FSlateBrush Brush = BackgroundImage->GetBrush();
@@ -109,7 +109,7 @@ void UTerTargetInfoWidget::BindCornerScanMarker(UTerTargetCornerScanWidget* Mark
     CornerScanMarker = Marker;
     if (CornerScanMarker && BackgroundMaterial)
     {
-        CornerScanMarker->BackgroundMaterial = BackgroundMaterial;
+        CornerScanMarker->SetBackgroundMaterial(BackgroundMaterial);
     }
 }
 
@@ -130,7 +130,7 @@ void FTerTargetCornerScanSettings::EvaluateCornerTransform(float Elapsed,
         UTerUIEffectLibrary::EvaluateProgress(RotationCurve, Time, true));
 }
 
-void UTerTargetInfoWidget::UpdateCornerScanMarker(const FGeometry& Geometry)
+void UTerTargetInfoWidget::UpdateCornerScanMarker(const FGeometry& Geometry, float DeltaTime)
 {
     if (!CornerScanMarker) return;
     FLinearColor Color = MarkerColor;
@@ -146,7 +146,7 @@ void UTerTargetInfoWidget::UpdateCornerScanMarker(const FGeometry& Geometry)
         && MarkerPhase != ETerTargetMarkerPhase::None
         && (bFocus || MarkerPhase != ETerTargetMarkerPhase::Settled), BackgroundPadding,
         Armor ? Armor->CornerLinePadding : FMargin(0.0f),
-        Armor ? Armor->CornerLineInsetRatio : FMargin(0.0f));
+        Armor ? Armor->CornerLineInsetRatio : FMargin(0.0f), DeltaTime);
 }
 
 void UTerTargetInfoWidget::NativeConstruct()
@@ -686,7 +686,7 @@ void UTerTargetInfoWidget::UpdateDisplay(const FGeometry& Geometry, float DeltaT
     BoundsProjectionFrame = MAX_uint64;
     UpdateScreenBounds(Geometry);
     UpdateMarker(DeltaTime);
-    UpdateCornerScanMarker(Geometry);
+    UpdateCornerScanMarker(Geometry, DeltaTime);
     UpdateMarkerInfo(DeltaTime);
     UpdateHealthDocking(Geometry, DeltaTime);
     UpdateInfoPlacement(Geometry, DeltaTime);
@@ -786,7 +786,7 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
         if (Armor && Armor->UpdateSignalLoss(DeltaTime))
         {
             Widget->ArmorFocusPhase = EArmorFocusPhase::None;
-            Widget->UpdateCornerScanMarker(Geometry);
+            Widget->UpdateCornerScanMarker(Geometry, DeltaTime);
             if (Widget->InfoPanel && Widget->InfoPanel->IsVisible())
             {
                 const FVector2D Min = Widget->GetInfoPanelPosition(Geometry);
@@ -825,7 +825,7 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
             Widget->LeaderAlpha = Widget->bLeaderVisible ? Widget->GetArmorFocusOpacity() : 0.0f;
             Widget->InfoLineProgress = Widget->ArmorFocusPhase == EArmorFocusPhase::MovingOut ? 0.0f : 1.0f;
         }
-        Widget->UpdateCornerScanMarker(Geometry);
+        Widget->UpdateCornerScanMarker(Geometry, DeltaTime);
         Widget->UpdateTextReveal(DeltaTime);
         if (Widget->InfoPanel && Widget->InfoPanel->IsVisible())
         {
@@ -2086,6 +2086,7 @@ void UTerTargetInfoWidget::UpdateToggleAnimation(float DeltaTime)
 
 void UTerTargetInfoWidget::ResetMarkerAnimation()
 {
+    if (CornerScanMarker) CornerScanMarker->ResetTracking();
     bHealthAtScreenTop = false;
     bHealthReturning = false;
     HealthTopHoldElapsed = -1.0f;

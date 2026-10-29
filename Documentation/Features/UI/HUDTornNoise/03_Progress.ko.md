@@ -1,5 +1,36 @@
 # 진행도
 
+## 최종 요구 — 모든 노이즈 프로필 통합
+
+- 사망 전용 강도/증가시간/커브 제거. 네 노이즈 모두 Start Strength / End Strength / Duration / Curve로 통일.
+- C++ GetNoiseStrength 및 UpdateNoise 공통화. 사망 여부에 따른 강도 계산 분기 제거.
+- 머티리얼의 Death 전용 입력·숨겨진 감쇠식·미사용 NoiseDuration 노드 제거. 현재 강도 하나만 수신한다.
+- 기존 BP 시작값·기간 스냅샷: Saved/NoiseProfilesBeforeUnify.json. 종료는 일반0/사망2, 사망 Curve는 기존 값 이관.
+- 빌드 성공: Saved/Logs/HUDNoiseProfiles_Build.log. BP 컴파일 오류 0, 저장 성공.
+- `Ter.UI.HUDNoise.DeathPresentation` 성공: 네 프로필을 순회하며 시작값·선형/커브 보간·종료값·기간 종료·MID 반영과 시작0 증가를 같은 경로로 검사했다.
+- BP 기존 시작/기간(.15/.4, .45/.8, .7/1, 1/2) 유지, 일반 종료0/사망 종료2, 사망 전용 Native 속성 3개 제거 확인.
+- 셰이더에서 Death 분기 및 미사용 입력 제거 확인. 해당 머티리얼 컴파일 오류 로그 없음. 실제 화면의 최종 시각 비교는 별도다.
+- 자동화 이후 NarshaMCP.BenchmarkMode 0 해제 명령 및 상태 복구 완료.
+
+아래 사망 전용 속성 기록은 이전 구현 이력이며, 현재 설정 방법은 01_Handoff의 공통 프로필을 따른다.
+
+## 사망 노이즈 시작·종료 강도와 커브
+
+- 구현: 시작값은 기존 DeathNoise.Strength, 독립 종료 강도 기본2, 보간 시간 기본0.5초, 선택 커브(None은 선형).
+- C++/셰이더 강도1 상한 제거, 일반 피격 감쇠 유지, Dropout 최종 제한.
+- 시작0 증가·강한 피격 이후 사망 우선·MID 진행률·커브·종료 경계 테스트 추가.
+- 빌드 성공: Saved/Logs/HUDDeathNoiseCurve_Build.log.
+- 머티리얼 Runtime Death 입력을 DeathGrowthEnabled / DeathEndStrength / DeathGrowthProgress로 연결하고 저장했다. BP 시작 Strength=1, 기존 Duration=2 유지, 종료=2, 보간시간=.5, 커브=None 확인. BP 컴파일 오류 0 및 저장 성공 로그 확인.
+- `Ter.UI.HUDNoise.DeathPresentation` 성공: 1 초과 강도, 사망 우선, 시작0 증가, 독립 종료값, 선형/커브 진행률 및 종료 경계 확인.
+- 머티리얼 재컴파일 후 해당 셰이더 오류 로그 없음. 실제 화면의 최종 강도·곡선 느낌은 직접 시각 검증하지 않았다.
+- 자동화 후 NarshaMCP.BenchmarkMode 0 실행으로 도구 상태를 해제했다.
+
+- 후속 요구 정정: 사망 HUD 시작 대기 DeathBlinkDelay 0.5초 추가, 블링크 시간은 0.45초로 복원. 대기·경계 프레임·대기+소멸 완료·0초 소멸의 지연 적용 회귀 검사 추가.
+- `Saved/Logs/HUDDeathDelay_Build.log` 빌드 성공, `Ter.UI.HUDNoise.DeathPresentation` 성공. BP 값 0.5 / 0.45 / 3 확인, 컴파일 오류 0, 저장 성공 로그 확인.
+- 자동화 후 NarshaMCP.BenchmarkMode 0 실행 및 DISABLED 로그 확인. 실제 사망 장면의 시각 확인은 별도다.
+
+- 2026-10-29: WBP_TerUIRootLayout 사망 소멸 0.45초 → 0.7초, 점멸 3회 유지. BP 컴파일 오류 0, 저장 및 적용 값 재조회 확인. 자동화 테스트·벤치마크 모드 실행 없음. 실제 사망 화면은 이번 값 조정 후 별도 확인하지 않았다.
+
 - 요구/트리거 확인 완료: 실제 피격/쉴드 파괴/사망, 메시지 라우터.
 - 구현 완료: 라우터 발행, 루트 수신 및 수명, UI 가로 찢김 머티리얼, BP Retainer 배치/연결.
 - 검증 완료: 셰이더 컴파일, 최종 네이티브 빌드 Succeeded (Saved/Logs/HUDTornNoise_FinalVerifyBuild.log), 루트 BP 컴파일 오류 0.

@@ -7,27 +7,25 @@
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 #include "Engine/World.h"
 #include "Blueprint/WidgetTree.h"
-#include "Components/TextBlock.h"
+#include "CommonTextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Components/Image.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "Styling/CoreStyle.h"
 
 UTerDeathScreenWidget::UTerDeathScreenWidget(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	InputConfig = ETerUIWidgetInputMode::Default;
-	LogFont = FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 24);
 }
 
 void UTerDeathScreenWidget::NativePreConstruct()
 {
 	Super::NativePreConstruct();
-	if (ErrorTitle)
+	if (ErrorTitle && ErrorTitleTextStyle)
 	{
-		FSlateFontInfo TitleFont = LogFont;
-		TitleFont.Size = ErrorTitleSize;
-		ErrorTitle->SetFont(TitleFont);
+		const FSlateColor TitleColor = ErrorTitle->GetColorAndOpacity();
+		ErrorTitle->SetStyle(ErrorTitleTextStyle);
+		ErrorTitle->SetColorAndOpacity(TitleColor);
 	}
 	if (DeathDim)
 	{
@@ -36,7 +34,7 @@ void UTerDeathScreenWidget::NativePreConstruct()
 		DeathDim->SetColorAndOpacity(Color);
 	}
 	BuildErrorLogs();
-	if (!IsDesignTime() && IsActivated() && !bIntroFinished && !bExiting) StartErrorLogs();
+	if (!IsDesignTime() && IsActivated() && bIntroStarted && !bIntroFinished && !bExiting) StartErrorLogs();
 }
 
 void UTerDeathScreenWidget::BuildErrorLogs()
@@ -45,7 +43,7 @@ void UTerDeathScreenWidget::BuildErrorLogs()
 	RightRows.Reset();
 	if (!WidgetTree) return;
 	const auto Populate = [this](UVerticalBox* Box, const TArray<FText>& Lines,
-		TArray<TObjectPtr<UTextBlock>>& Rows, bool bBottomUp)
+		TArray<TObjectPtr<UCommonTextBlock>>& Rows, bool bBottomUp)
 	{
 		if (!Box) return;
 		Box->ClearChildren();
@@ -53,12 +51,13 @@ void UTerDeathScreenWidget::BuildErrorLogs()
 		for (int32 SlotIndex = 0; SlotIndex < Lines.Num(); ++SlotIndex)
 		{
 			const int32 Index = bBottomUp ? Lines.Num() - SlotIndex - 1 : SlotIndex;
-			UTextBlock* Row = WidgetTree->ConstructWidget<UTextBlock>();
+			UCommonTextBlock* Row = WidgetTree->ConstructWidget<UCommonTextBlock>();
 			Row->SetText(Lines[Index]);
-			Row->SetFont(LogFont);
+			if (LogTextStyle) Row->SetStyle(LogTextStyle);
 			Row->SetColorAndOpacity(ErrorLogColor);
 			Row->SetJustification(ETextJustify::Left);
 			Row->SetVisibility(ESlateVisibility::HitTestInvisible);
+			Row->SetRenderOpacity(IsDesignTime() || bIntroFinished ? 1.0f : 0.0f);
 			UVerticalBoxSlot* Slot = Box->AddChildToVerticalBox(Row);
 			Slot->SetPadding(FMargin(0.0f, 2.0f));
 			Rows[Index] = Row;
@@ -71,8 +70,8 @@ void UTerDeathScreenWidget::BuildErrorLogs()
 void UTerDeathScreenWidget::StartErrorLogs()
 {
 	StopErrorLogs(false);
-	for (UTextBlock* Row : LeftRows) if (Row) Row->SetRenderOpacity(0.0f);
-	for (UTextBlock* Row : RightRows) if (Row) Row->SetRenderOpacity(0.0f);
+	for (UCommonTextBlock* Row : LeftRows) if (Row) Row->SetRenderOpacity(0.0f);
+	for (UCommonTextBlock* Row : RightRows) if (Row) Row->SetRenderOpacity(0.0f);
 	NextLogRow = 0;
 	const int32 Count = FMath::Max(LeftRows.Num(), RightRows.Num());
 	if (Count == 0) return;
@@ -101,8 +100,8 @@ void UTerDeathScreenWidget::StopErrorLogs(bool bShowAll)
 	ErrorLogTicker.Reset();
 	if (bShowAll)
 	{
-		for (UTextBlock* Row : LeftRows) if (Row) Row->SetRenderOpacity(1.0f);
-		for (UTextBlock* Row : RightRows) if (Row) Row->SetRenderOpacity(1.0f);
+		for (UCommonTextBlock* Row : LeftRows) if (Row) Row->SetRenderOpacity(1.0f);
+		for (UCommonTextBlock* Row : RightRows) if (Row) Row->SetRenderOpacity(1.0f);
 	}
 }
 
@@ -110,13 +109,19 @@ void UTerDeathScreenWidget::NativeOnActivated()
 {
 	Super::NativeOnActivated();
 	InputReadyListener.Unregister();
+	FTSTicker::GetCoreTicker().RemoveTicker(IntroDelayTicker);
+	IntroDelayTicker.Reset();
 	bInputReady = false;
 	bIntroFinished = false;
+	bIntroStarted = false;
+	bBackgroundComplete = false;
 	bHintVisible = false;
 	bHintDelayElapsed = false;
 	bExiting = false;
 	if (LeftRows.Num() != LeftErrorLines.Num() || RightRows.Num() != RightErrorLines.Num()) BuildErrorLogs();
-	StartErrorLogs();
+	StopAllAnimations();
+	StopErrorLogs(false);
+	HideIntroText();
 	if (RespawnKeyHint)
 	{
 		RespawnKeyHint->SetHint(ETerUIKeyHint::Respawn);
@@ -129,9 +134,41 @@ void UTerDeathScreenWidget::NativeOnActivated()
 	}
 	const ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr;
 	bInputReady = Mode && Mode->IsRespawnInputReadyFor(Cast<ATerPlayerController>(GetOwningPlayer()));
-	ReceiveDeathStarted();
 	StartDeathEffects();
 	StartHintDelay();
+}
+
+void UTerDeathScreenWidget::HideIntroText()
+{
+	if (ErrorTitle) ErrorTitle->SetRenderOpacity(0.0f);
+	for (const FName Name : {FName(TEXT("ErrorLine1")), FName(TEXT("ErrorLine2")), FName(TEXT("ErrorLine3"))})
+	{
+		if (UWidget* Text = GetWidgetFromName(Name)) Text->SetRenderOpacity(0.0f);
+	}
+	for (UCommonTextBlock* Row : LeftRows) if (Row) Row->SetRenderOpacity(0.0f);
+	for (UCommonTextBlock* Row : RightRows) if (Row) Row->SetRenderOpacity(0.0f);
+}
+
+void UTerDeathScreenWidget::ScheduleDeathIntro()
+{
+	const float Delay = FMath::IsFinite(IntroStartDelay) ? FMath::Max(0.0f, IntroStartDelay) : 0.0f;
+	if (Delay == 0.0f)
+	{
+		HandleIntroDelayElapsed(0.0f);
+		return;
+	}
+	IntroDelayTicker = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateUObject(this, &ThisClass::HandleIntroDelayElapsed), Delay);
+}
+
+bool UTerDeathScreenWidget::HandleIntroDelayElapsed(float)
+{
+	IntroDelayTicker.Reset();
+	if (bExiting || !IsActivated() || bIntroStarted) return false;
+	bIntroStarted = true;
+	StartErrorLogs();
+	ReceiveDeathStarted();
+	return false;
 }
 
 void UTerDeathScreenWidget::StartHintDelay()
@@ -188,6 +225,12 @@ bool UTerDeathScreenWidget::TickDeathEffects(float)
 	const float GlitchTime = FMath::IsFinite(DeathGlitchDuration) ? FMath::Clamp(DeathGlitchDuration, 0.1f, 5.0f) : 0.5f;
 	if (DeathDim) DeathDim->SetRenderOpacity(FMath::SmoothStep(0.0f, DimTime, Elapsed));
 	if (DeathGlitchMID) DeathGlitchMID->SetScalarParameterValue(TEXT("Progress"), FMath::Clamp(Elapsed / GlitchTime, 0.0f, 1.0f));
+	if (!bBackgroundComplete && Elapsed >= DimTime)
+	{
+		bBackgroundComplete = true;
+		ScheduleDeathIntro();
+		if (bExiting || !IsActivated()) return false;
+	}
 	if (Elapsed < FMath::Max(DimTime, GlitchTime)) return true;
 	if (DeathBackground) DeathBackground->SetRenderOpacity(0.0f);
 	DeathEffectTicker.Reset();
@@ -210,7 +253,7 @@ void UTerDeathScreenWidget::HandleInputReady(FGameplayTag, const FTerRespawnInpu
 
 void UTerDeathScreenWidget::NotifyDeathIntroFinished()
 {
-	if (!IsActivated() || bExiting) return;
+	if (!IsActivated() || bExiting || !bIntroStarted) return;
 	bIntroFinished = true;
 	StopErrorLogs(true);
 	RefreshHint();
@@ -229,6 +272,8 @@ void UTerDeathScreenWidget::BeginExit()
 {
 	if (bExiting) return;
 	bExiting = true;
+	FTSTicker::GetCoreTicker().RemoveTicker(IntroDelayTicker);
+	IntroDelayTicker.Reset();
 	FTSTicker::GetCoreTicker().RemoveTicker(HintDelayTicker);
 	HintDelayTicker.Reset();
 	StopDeathEffects();

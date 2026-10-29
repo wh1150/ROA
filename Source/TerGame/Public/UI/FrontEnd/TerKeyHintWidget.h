@@ -3,11 +3,11 @@
 #include "CoreMinimal.h"
 #include "CommonInputTypeEnum.h"
 #include "CommonUserWidget.h"
-#include "Fonts/SlateFontInfo.h"
 #include "TerKeyHintWidget.generated.h"
 
 class UImage;
-class UTextBlock;
+class UCommonTextBlock;
+class UCommonTextStyle;
 class UTexture2D;
 class ULocalPlayer;
 
@@ -40,7 +40,7 @@ namespace TerUIKeyIcons
 
 /**
  * Key glyph + label used for footer and navigation hints.
- * Builds its own Image/TextBlock when the Widget Blueprint has no designer tree.
+ * Builds its own Image/CommonTextBlock when the Widget Blueprint has no designer tree.
  */
 UCLASS(Blueprintable)
 class TERGAME_API UTerKeyHintWidget : public UCommonUserWidget
@@ -68,8 +68,9 @@ public:
 	UPROPERTY(EditAnywhere, Category="Ter|KeyHint")
 	FVector2D IconSize = FVector2D(36.f, 36.f);
 
-	UPROPERTY(EditAnywhere, Category="Ter|KeyHint")
-	FSlateFontInfo LabelFont;
+	/** Label font settings come only from this CommonTextStyle. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint")
+	TSubclassOf<UCommonTextStyle> LabelTextStyle;
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -78,7 +79,7 @@ protected:
 	virtual void NativeDestruct() override;
 
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UImage> KeyIcon;
-	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UTextBlock> KeyLabel;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UCommonTextBlock> KeyLabel;
 
 private:
 	void HandleInputMethodChanged(ECommonInputType NewInputType);
