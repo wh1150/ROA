@@ -6,6 +6,8 @@
 #include "UI/TargetInfo/TerTargetCornerScanWidget.h"
 #include "UI/TargetInfo/TerTargetInfoMessages.h"
 #include "UI/TargetInfo/TerTargetInfoTags.h"
+#include "UI/TargetInfo/TerTargetInfoProvider.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "UI/Foundation/TerHUDSurfaceWidget.h"
 #include "UI/Foundation/TerHUDAnimationLibrary.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
@@ -39,6 +41,12 @@ UTerTargetInfoWidget::UTerTargetInfoWidget(const FObjectInitializer& ObjectIniti
     : Super(ObjectInitializer)
 {
     bUseWorldTime = true;
+    HealthPlacementByRank.Add(TerCombatGameplayTags::Character_Type_Enemy_Boss,
+        ETerTargetHealthPlacement::ScreenTopCenter);
+    HealthPlacementByRank.Add(TerCombatGameplayTags::Character_Type_Enemy_Elite,
+        ETerTargetHealthPlacement::ScreenTopCenter);
+    HealthPlacementByRank.Add(TerCombatGameplayTags::Character_Type_Enemy_Normal,
+        ETerTargetHealthPlacement::AboveTarget);
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> DefaultLeaderMaterial(
         TEXT("/Game/Ter/UI/Style/Materials/M_TargetInfoLeader.M_TargetInfoLeader"));
     LeaderMaterial = DefaultLeaderMaterial.Object;
@@ -82,7 +90,7 @@ void UTerTargetInfoWidget::NativePreConstruct()
 void UTerTargetInfoWidget::SetBackgroundMaterial(UMaterialInterface* Material)
 {
     BackgroundMaterial = Material;
-    if (CornerScanMarker) CornerScanMarker->BackgroundMaterial = Material;
+    if (CornerScanMarker) CornerScanMarker->SetBackgroundMaterial(Material);
     if (!BackgroundImage) return;
     // Designer의 이미지 크기·색·슬롯을 보존하고 브러시 리소스만 교체한다.
     FSlateBrush Brush = BackgroundImage->GetBrush();
@@ -101,7 +109,7 @@ void UTerTargetInfoWidget::BindCornerScanMarker(UTerTargetCornerScanWidget* Mark
     CornerScanMarker = Marker;
     if (CornerScanMarker && BackgroundMaterial)
     {
-        CornerScanMarker->BackgroundMaterial = BackgroundMaterial;
+        CornerScanMarker->SetBackgroundMaterial(BackgroundMaterial);
     }
 }
 
@@ -122,7 +130,7 @@ void FTerTargetCornerScanSettings::EvaluateCornerTransform(float Elapsed,
         UTerUIEffectLibrary::EvaluateProgress(RotationCurve, Time, true));
 }
 
-void UTerTargetInfoWidget::UpdateCornerScanMarker(const FGeometry& Geometry)
+void UTerTargetInfoWidget::UpdateCornerScanMarker(const FGeometry& Geometry, float DeltaTime)
 {
     if (!CornerScanMarker) return;
     FLinearColor Color = MarkerColor;
@@ -138,7 +146,7 @@ void UTerTargetInfoWidget::UpdateCornerScanMarker(const FGeometry& Geometry)
         && MarkerPhase != ETerTargetMarkerPhase::None
         && (bFocus || MarkerPhase != ETerTargetMarkerPhase::Settled), BackgroundPadding,
         Armor ? Armor->CornerLinePadding : FMargin(0.0f),
-        Armor ? Armor->CornerLineInsetRatio : FMargin(0.0f));
+        Armor ? Armor->CornerLineInsetRatio : FMargin(0.0f), DeltaTime);
 }
 
 void UTerTargetInfoWidget::NativeConstruct()
@@ -176,6 +184,13 @@ void UTerTargetInfoWidget::NativeConstruct()
             .RegisterListener<FTerLockOnTargetChangedMessage>(
                 TerTargetInfoTags::Message_LockOn_TargetChanged,
                 this, &ThisClass::HandleLockOnTargetChangedMessage);
+        BossEncounterListener.Unregister();
+        BossEncounterListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+            TerTargetInfoTags::Message_BossEncounter_Started, this, &ThisClass::HandleBossEncounter);
+        FTerBossEncounterRequest Request;
+        Request.PlayerController = Player;
+        UGameplayMessageSubsystem::Get(this).BroadcastMessage(
+            TerTargetInfoTags::Message_BossEncounter_Request, Request);
     }
     if (UTerTargetInfoViewModel* Target = GetLockOnTarget())
     {
@@ -203,6 +218,9 @@ void UTerTargetInfoWidget::NativeDestruct()
     ToggleInputComponent = nullptr;
     ToggleInputPlayer.Reset();
     TargetChangedListener.Unregister();
+    BossEncounterListener.Unregister();
+    ClearBossEncounter();
+    BossHealthPanel = nullptr;
     if (UTerTargetInfoViewModel* Target = GetLockOnTarget())
     {
         Target->OnInfoChanged.RemoveDynamic(this, &ThisClass::HandleInfoChanged);
@@ -319,6 +337,99 @@ void UTerTargetInfoWidget::SetHealthBarPlacement(ETerTargetHealthPlacement Place
     bInfoDetached = false;
 }
 
+ETerTargetHealthPlacement UTerTargetInfoWidget::GetEffectiveHealthBarPlacement() const
+{
+    const UTerTargetInfoViewModel* Target = GetLockOnTarget();
+    if (BossViewModel && Target && Target->GetTargetActor() != BossViewModel->GetTargetActor())
+    {
+        return OtherTargetPlacementDuringBoss;
+    }
+    if (Target)
+    {
+        if (const ETerTargetHealthPlacement* Placement = HealthPlacementByRank.Find(Target->TargetRankTag))
+        {
+            return *Placement;
+        }
+    }
+    return HealthBarPlacement;
+}
+
+void UTerTargetInfoWidget::BindBossHealthPanel(UUserWidget* Panel)
+{
+    BossHealthPanel = Panel;
+    RefreshBossHealthPanel();
+}
+
+void UTerTargetInfoWidget::RefreshBossHealthPanel()
+{
+    if (BossHealthPanel)
+    {
+        BossHealthPanel->SetVisibility(BossViewModel
+            ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    }
+    OnBossTargetChanged(BossViewModel);
+}
+
+void UTerTargetInfoWidget::HandleBossEncounter(FGameplayTag Channel, const FTerBossEncounterMessage& Message)
+{
+    if (ParentHUD.IsValid() || Message.PlayerController != GetOwningPlayer()
+        || !IsValid(Message.BossActor))
+    {
+        return;
+    }
+    // 같은 보스의 스냅샷은 기존 VM과 델리게이트를 유지한다.
+    if (BossViewModel && BossViewModel->GetTargetActor() == Message.BossActor) return;
+    ITerTargetInfoProvider* Provider = Cast<ITerTargetInfoProvider>(Message.BossActor);
+    if (!Provider) return;
+    UTerTargetInfoViewModel* Model = Provider->CreateTargetInfoViewModel(this);
+    if (!Model || Model->Health <= 0.0f
+        || Model->TargetRankTag != TerCombatGameplayTags::Character_Type_Enemy_Boss) return;
+    ClearBossEncounter();
+    BossViewModel = Model;
+    BossViewModel->OnInfoChanged.AddUniqueDynamic(this, &ThisClass::HandleBossHealthChanged);
+    Message.BossActor->OnDestroyed.AddUniqueDynamic(this, &ThisClass::HandleBossDestroyed);
+    bInfoDetached = false;
+    bHealthAtScreenTop = false;
+    RefreshBossHealthPanel();
+}
+
+void UTerTargetInfoWidget::ClearBossEncounter()
+{
+    if (BossViewModel)
+    {
+        BossViewModel->OnInfoChanged.RemoveDynamic(this, &ThisClass::HandleBossHealthChanged);
+        if (AActor* Actor = BossViewModel->GetTargetActor())
+        {
+            Actor->OnDestroyed.RemoveDynamic(this, &ThisClass::HandleBossDestroyed);
+        }
+        BossViewModel = nullptr;
+        bInfoDetached = false;
+        bHealthAtScreenTop = false;
+        RefreshBossHealthPanel();
+    }
+    else if (BossHealthPanel)
+    {
+        BossHealthPanel->SetVisibility(ESlateVisibility::Collapsed);
+    }
+}
+
+void UTerTargetInfoWidget::HandleBossHealthChanged()
+{
+    if (BossViewModel && BossViewModel->Health <= 0.0f) ClearBossEncounter();
+}
+
+void UTerTargetInfoWidget::HandleBossDestroyed(AActor* Actor)
+{
+    ClearBossEncounter();
+}
+
+bool UTerTargetInfoWidget::UsesBossHealthPanel() const
+{
+    const UTerTargetInfoViewModel* Target = GetLockOnTarget();
+    return !ParentHUD.IsValid() && BossHealthPanel && BossViewModel && Target
+        && Target->GetTargetActor() == BossViewModel->GetTargetActor();
+}
+
 bool UTerTargetInfoWidget::IsHealthInfoFixed() const
 {
     if (bHealthAtScreenTop) return true;
@@ -327,7 +438,7 @@ bool UTerTargetInfoWidget::IsHealthInfoFixed() const
     if (Settings.DisplayMode == ETerTargetInfoDisplayMode::MarkerBox
         && MarkerPhase < ETerTargetMarkerPhase::Shrink) return false;
     return !ParentHUD.IsValid() && InfoKind == ETerTargetInfoKind::WholeTarget
-        && HealthBarPlacement != ETerTargetHealthPlacement::LeaderLine;
+        && GetEffectiveHealthBarPlacement() != ETerTargetHealthPlacement::LeaderLine;
 }
 
 bool UTerTargetInfoWidget::IsInfoAttached() const
@@ -575,7 +686,7 @@ void UTerTargetInfoWidget::UpdateDisplay(const FGeometry& Geometry, float DeltaT
     BoundsProjectionFrame = MAX_uint64;
     UpdateScreenBounds(Geometry);
     UpdateMarker(DeltaTime);
-    UpdateCornerScanMarker(Geometry);
+    UpdateCornerScanMarker(Geometry, DeltaTime);
     UpdateMarkerInfo(DeltaTime);
     UpdateHealthDocking(Geometry, DeltaTime);
     UpdateInfoPlacement(Geometry, DeltaTime);
@@ -675,7 +786,7 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
         if (Armor && Armor->UpdateSignalLoss(DeltaTime))
         {
             Widget->ArmorFocusPhase = EArmorFocusPhase::None;
-            Widget->UpdateCornerScanMarker(Geometry);
+            Widget->UpdateCornerScanMarker(Geometry, DeltaTime);
             if (Widget->InfoPanel && Widget->InfoPanel->IsVisible())
             {
                 const FVector2D Min = Widget->GetInfoPanelPosition(Geometry);
@@ -714,7 +825,7 @@ void UTerTargetInfoWidget::UpdateArmorWidgets(const FGeometry& Geometry, float D
             Widget->LeaderAlpha = Widget->bLeaderVisible ? Widget->GetArmorFocusOpacity() : 0.0f;
             Widget->InfoLineProgress = Widget->ArmorFocusPhase == EArmorFocusPhase::MovingOut ? 0.0f : 1.0f;
         }
-        Widget->UpdateCornerScanMarker(Geometry);
+        Widget->UpdateCornerScanMarker(Geometry, DeltaTime);
         Widget->UpdateTextReveal(DeltaTime);
         if (Widget->InfoPanel && Widget->InfoPanel->IsVisible())
         {
@@ -880,7 +991,10 @@ void UTerTargetInfoWidget::UpdateArmorDocking(const FGeometry& Geometry, float D
     if (!bInfoFallback && ArmorLeaderElapsed < HoldDuration)
     {
         // 박스 부착 분리는 Hold 뒤 축소 시작에 일어나므로 여기서는 대기하지 않는다.
-        const bool bVisibleReady = Parent->InfoPanel && Parent->InfoPanel->IsVisible()
+        // 보스는 중복 HP를 숨기고 별도 패널을 쓰므로 실제 HP 표시 경로로 준비 여부를 판정한다.
+        const bool bHealthVisible = Parent->InfoPanel
+            && (Parent->InfoPanel->IsVisible() || Parent->UsesBossHealthPanel());
+        const bool bVisibleReady = bHealthVisible
             && !Parent->IsInfoAttached() && LeaderAlpha >= 0.99f
             && bTextRevealStarted && InfoRevealPhase == EInfoRevealPhase::Complete;
         if (!bHidden && !bVisibleReady) return;
@@ -1008,6 +1122,10 @@ bool UTerTargetInfoWidget::UpdateArmorDockPlacement(const FGeometry& Geometry, f
 
 FVector2D UTerTargetInfoWidget::GetInfoPanelPosition(const FGeometry& Geometry) const
 {
+    if (UsesBossHealthPanel())
+    {
+        return GetBossHealthPanelBounds(Geometry).Min;
+    }
     FVector2D Position = InfoPositionRatio * Geometry.GetLocalSize();
     if (!ParentHUD.IsValid() && HealthDockLift > 0.0f)
     {
@@ -1016,12 +1134,36 @@ FVector2D UTerTargetInfoWidget::GetInfoPanelPosition(const FGeometry& Geometry) 
     return Position;
 }
 
+FBox2D UTerTargetInfoWidget::GetBossHealthPanelBounds(const FGeometry& Geometry) const
+{
+    const FGeometry& PanelGeometry = BossHealthPanel->GetCachedGeometry();
+    if (!PanelGeometry.GetLocalSize().IsNearlyZero())
+    {
+        // 부모가 다른 BP 패널의 원점과 하단을 같은 HUD 좌표계에서 계산한다.
+        return FBox2D(
+            Geometry.AbsoluteToLocal(PanelGeometry.LocalToAbsolute(FVector2D::ZeroVector)),
+            Geometry.AbsoluteToLocal(PanelGeometry.LocalToAbsolute(PanelGeometry.GetLocalSize())));
+    }
+    const FVector2D Position = GetHealthScreenTopPosition(Geometry);
+    return FBox2D(Position, Position + InfoPanel->GetDesiredSize());
+}
+
 FVector2D UTerTargetInfoWidget::GetArmorDockGoal(const UTerTargetInfoWidget* Armor,
     const FGeometry& Geometry) const
 {
     const float Scale = FMath::Max(Geometry.Scale, UE_SMALL_NUMBER);
-    FVector2D Position = GetInfoPanelPosition(Geometry);
-    Position.Y += InfoPanel->GetDesiredSize().Y + FMath::Max(0.0f, ArmorDockPanelGap) / Scale;
+    FVector2D Position;
+    if (UsesBossHealthPanel())
+    {
+        const FBox2D Bounds = GetBossHealthPanelBounds(Geometry);
+        Position = FVector2D(Bounds.Min.X, Bounds.Max.Y);
+    }
+    else
+    {
+        Position = GetInfoPanelPosition(Geometry);
+        Position.Y += InfoPanel->GetDesiredSize().Y;
+    }
+    Position.Y += FMath::Max(0.0f, ArmorDockPanelGap) / Scale;
     for (const UTerTargetInfoWidget* Other : ArmorWidgets)
     {
         if (!IsValid(Other) || !Other->InfoPanel || Other->ArmorDockOrder == INDEX_NONE
@@ -1302,6 +1444,7 @@ double UTerTargetInfoWidget::GetInfoFollowAlpha(float DeltaTime) const
 void UTerTargetInfoWidget::UpdateHealthAutoPlacement(const FGeometry& Geometry, float DeltaTime)
 {
     if (ParentHUD.IsValid() || InfoKind != ETerTargetInfoKind::WholeTarget) return;
+    const ETerTargetHealthPlacement Placement = GetEffectiveHealthBarPlacement();
     const FVector2D ViewportSize = Geometry.GetLocalSize();
     const bool bWasAtScreenTop = bHealthAtScreenTop;
     if (bWasAtScreenTop && HealthTopHoldElapsed >= 0.0f)
@@ -1311,7 +1454,7 @@ void UTerTargetInfoWidget::UpdateHealthAutoPlacement(const FGeometry& Geometry, 
     }
     bHealthAtScreenTop = false;
     if (ScreenBounds.bIsValid
-        && (HealthBarPlacement != ETerTargetHealthPlacement::ScreenTopCenter || IsInfoAttached()))
+        && (Placement != ETerTargetHealthPlacement::ScreenTopCenter || IsInfoAttached()))
     {
         const float Scale = FMath::Max(Geometry.Scale, UE_SMALL_NUMBER);
         const FTerTargetInfoPresentation& Settings = GetPresentation();
@@ -1327,7 +1470,7 @@ void UTerTargetInfoWidget::UpdateHealthAutoPlacement(const FGeometry& Geometry, 
                 - InfoPanel->GetDesiredSize().Y
                 - FMath::Max(0.0f, Settings.AttachedBorderPadding) / Scale;
         }
-        else if (HealthBarPlacement == ETerTargetHealthPlacement::AboveTarget)
+        else if (Placement == ETerTargetHealthPlacement::AboveTarget)
         {
             PanelTop -= FMath::Max(0.0f, HealthBarHeadGap) / Scale;
         }
@@ -1345,7 +1488,7 @@ void UTerTargetInfoWidget::UpdateHealthAutoPlacement(const FGeometry& Geometry, 
                 + (ScreenBounds.Min.X - ScreenBounds.GetCenter().X) * MarkerExpansion
                 + FMath::Max(0.0f, Settings.AttachedBorderPadding) / Scale;
         }
-        else if (HealthBarPlacement == ETerTargetHealthPlacement::LeaderLine)
+        else if (Placement == ETerTargetHealthPlacement::LeaderLine)
         {
             const double Right = ScreenBounds.Max.X + FMath::Max(0.0f, InfoGap) / Scale;
             PanelLeft = Right + PanelSize.X <= ViewportSize.X ? Right
@@ -1400,7 +1543,7 @@ void UTerTargetInfoWidget::UpdateFixedInfoPlacement(const FGeometry& Geometry, f
     if (HUDSize.IsNearlyZero() || Size.IsNearlyZero()) return;
     const float Scale = FMath::Max(Geometry.Scale, UE_SMALL_NUMBER);
     FVector2D Position = GetHealthScreenTopPosition(Geometry);
-    if (!bHealthAtScreenTop && HealthBarPlacement == ETerTargetHealthPlacement::AboveTarget)
+    if (!bHealthAtScreenTop && GetEffectiveHealthBarPlacement() == ETerTargetHealthPlacement::AboveTarget)
     {
         if (!ScreenBounds.bIsValid || ScreenBounds.Max.X <= 0.0
             || ScreenBounds.Min.X >= HUDSize.X || ScreenBounds.Max.Y <= 0.0
@@ -1433,6 +1576,7 @@ void UTerTargetInfoWidget::UpdateInfoPlacement(const FGeometry& Geometry, float 
     bInfoFallback = false;
     if (!InfoPanel) return;
     InfoPanel->SetVisibility(ESlateVisibility::Hidden);
+    if (UsesBossHealthPanel()) return;
     const FVector2D ViewportSize = Geometry.GetLocalSize();
     if (!GetLockOnTarget() || ViewportSize.X <= 0.0 || ViewportSize.Y <= 0.0) return;
     if (UpdateArmorDockPlacement(Geometry, DeltaTime)) return;
@@ -1942,6 +2086,7 @@ void UTerTargetInfoWidget::UpdateToggleAnimation(float DeltaTime)
 
 void UTerTargetInfoWidget::ResetMarkerAnimation()
 {
+    if (CornerScanMarker) CornerScanMarker->ResetTracking();
     bHealthAtScreenTop = false;
     bHealthReturning = false;
     HealthTopHoldElapsed = -1.0f;

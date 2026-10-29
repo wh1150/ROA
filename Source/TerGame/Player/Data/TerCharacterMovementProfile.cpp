@@ -10,6 +10,13 @@ const FTerDirectionalSpeeds UTerCharacterMovementProfile::CrouchAnimSpeeds(225.0
 
 UTerCharacterMovementProfile::UTerCharacterMovementProfile()
 {
+	VerticalDashEllipse.Size = FVector2D(0.5, 0.9);
+	DashScreenEffect.Chromatic.Strength = 1.5f;
+	PerfectDodgeScreenEffect.Blur.Duration = 0.65f;
+	PerfectDodgeScreenEffect.Blur.Strength = 12.0f;
+	PerfectDodgeScreenEffect.Chromatic.Duration = 0.65f;
+	PerfectDodgeScreenEffect.Chromatic.Strength = 4.0f;
+
 	FRichCurveKey RiseStart(0.0f, 0.0f, 2.0f, 2.0f, RCIM_Cubic);
 	FRichCurveKey RiseEnd(1.0f, 1.0f, 0.0f, 0.0f, RCIM_Cubic);
 	RiseStart.TangentMode = RCTM_User;

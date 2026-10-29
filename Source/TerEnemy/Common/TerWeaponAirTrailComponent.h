@@ -18,15 +18,12 @@ class TERENEMY_API UTerWeaponAirTrailComponent : public UActorComponent
 public:
 	UTerWeaponAirTrailComponent();
 
-	void BeginTrail(USkeletalMeshComponent* AnimationMesh, UAnimNotifyState* NotifySource);
+	void BeginTrail(USkeletalMeshComponent* AnimationMesh, UAnimNotifyState* NotifySource, UNiagaraSystem* NiagaraSystem);
 	void UpdateTrail(UAnimNotifyState* NotifySource, float TrailProgress);
 	void EndTrail(UAnimNotifyState* NotifySource);
 
 	UFUNCTION(BlueprintCallable)
 	void StopTrail();
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	TObjectPtr<UNiagaraSystem> TrailSystem;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	FName SourceMeshComponentName = NAME_None;

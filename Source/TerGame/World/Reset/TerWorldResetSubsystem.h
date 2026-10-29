@@ -4,6 +4,8 @@
 #include "World/Reset/TerWorldResetTypes.h"
 #include "TerWorldResetSubsystem.generated.h"
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FTerEnemySpawnHoldReleased, bool);
+
 /** Dispatches world-local resets. Callers own the covered-screen and player-readiness barriers. */
 UCLASS(BlueprintType)
 class TERGAME_API UTerWorldResetSubsystem : public UWorldSubsystem
@@ -13,10 +15,16 @@ class TERGAME_API UTerWorldResetSubsystem : public UWorldSubsystem
 public:
 	virtual bool DoesSupportWorldType(EWorldType::Type WorldType) const override;
 
-	/** Invoke after the screen is covered, successful load application and new-player initialization. */
+	/** Invoke under screen cover. A spawn hold permits removing enemies before replacing the player. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|World Reset")
 	bool RequestWorldReset(ETerWorldResetReason Reason);
+	bool BeginEnemySpawnHold(UObject* Owner);
+	void EndEnemySpawnHold(UObject* Owner, bool bResumeSpawning);
+	bool IsEnemySpawnHeld() const { return bEnemySpawnHeld; }
+	FTerEnemySpawnHoldReleased OnEnemySpawnHoldReleased;
 
 private:
+	TWeakObjectPtr<UObject> SpawnHoldOwner;
+	bool bEnemySpawnHeld = false;
 	bool bDispatchingReset = false;
 };

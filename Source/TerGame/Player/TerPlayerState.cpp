@@ -1,4 +1,7 @@
 #include "Player/TerPlayerState.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
+#include "GameFramework/Character.h"
+#include "TimerManager.h"
 
 #include "AbilitySystem/TerAbilitySet.h"
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
@@ -225,11 +228,26 @@ void ATerPlayerState::StartHealthMessages()
             this, &ThisClass::HandleHealthChanged);
     HealthRequestHandle = UGameplayMessageSubsystem::Get(this).RegisterListener(
         TerPlayerTags::UI_Health_Request, this, &ThisClass::HandleHealthRequest);
+    DashRequestHandle = UGameplayMessageSubsystem::Get(this).RegisterListener(
+        TerPlayerTags::UI_Dash_Request, this, &ThisClass::HandleDashRequest);
+    DashMaximumChangedHandle = AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+        UTerPlayerAttributeSet::GetDashMaxChargesBonusAttribute()).AddUObject(
+            this, &ThisClass::HandleDashMaximumChanged);
+    DashTagsChangedHandle = AbilitySystemComponent->RegisterGenericGameplayTagEvent().AddUObject(
+        this, &ThisClass::HandleDashTagsChanged);
     BroadcastHealth();
+    BroadcastDashCharges();
 }
 
 void ATerPlayerState::StopHealthMessages()
 {
+    if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(DashRefreshTimer);
+    AbilitySystemComponent->RegisterGenericGameplayTagEvent().Remove(DashTagsChangedHandle);
+    DashTagsChangedHandle.Reset();
+    DashRequestHandle.Unregister();
+    AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
+        UTerPlayerAttributeSet::GetDashMaxChargesBonusAttribute()).Remove(DashMaximumChangedHandle);
+    DashMaximumChangedHandle.Reset();
     AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
         UTerPlayerAttributeSet::GetHealthAttribute()).Remove(HealthChangedHandle);
     AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(
@@ -265,4 +283,44 @@ void ATerPlayerState::HandleHealthChanged(const FOnAttributeChangeData& Data)
 void ATerPlayerState::HandleHealthRequest(FGameplayTag Channel, const FTerPlayerUIHealthRequest& Message)
 {
     if (Message.PlayerController && Message.PlayerController->PlayerState == this) BroadcastHealth();
+}
+
+void ATerPlayerState::BroadcastDashCharges(bool bForce)
+{
+    if (const ACharacter* Character = Cast<ACharacter>(GetPawn()))
+    {
+        if (const auto* Movement = Cast<UTerCharacterMovementComponent>(Character->GetCharacterMovement()))
+        {
+            Movement->BroadcastDashCharges(bForce);
+        }
+    }
+}
+
+void ATerPlayerState::HandleDashMaximumChanged(const FOnAttributeChangeData& Data)
+{
+    BroadcastDashCharges();
+}
+
+void ATerPlayerState::HandleDashRequest(FGameplayTag Channel, const FTerPlayerUIDashRequest& Message)
+{
+    if (Message.PlayerController && Message.PlayerController->PlayerState == this)
+    {
+        BroadcastDashCharges(true);
+    }
+}
+
+void ATerPlayerState::HandleDashTagsChanged(FGameplayTag Tag, int32 Count)
+{
+    // 상태 갱신 중간을 판정하지 않고 같은 프레임의 태그 변경을 다음 Tick 한 번으로 합친다.
+    if (GetPawn() && GetWorld() && !DashRefreshTimer.IsValid())
+    {
+        DashRefreshTimer = GetWorld()->GetTimerManager().SetTimerForNextTick(
+            this, &ThisClass::FlushDashState);
+    }
+}
+
+void ATerPlayerState::FlushDashState()
+{
+    DashRefreshTimer.Invalidate();
+    BroadcastDashCharges();
 }

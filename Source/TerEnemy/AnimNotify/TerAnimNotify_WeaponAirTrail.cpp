@@ -1,4 +1,4 @@
-﻿#include "AnimNotify/TerWeaponAirTrail.h"
+﻿#include "AnimNotify/TerAnimNotify_WeaponAirTrail.h"
 #include "Common/TerWeaponAirTrailComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -9,12 +9,12 @@
 #include "Animation/AnimNotifyQueue.h"
 #include "Animation/AnimTypes.h"
 
-FString UTerWeaponAirTrail::GetNotifyName_Implementation() const
+FString UTerAnimNotify_WeaponAirTrail::GetNotifyName_Implementation() const
 {
 	return TEXT("Weapon Air Trail");
 }
 
-UTerWeaponAirTrailComponent* UTerWeaponAirTrail::FindTrailComponent(USkeletalMeshComponent* MeshComp, bool bCreateForPreview) const
+UTerWeaponAirTrailComponent* UTerAnimNotify_WeaponAirTrail::FindTrailComponent(USkeletalMeshComponent* MeshComp, bool bCreateForPreview) const
 {
 	if (!IsValid(MeshComp)) return nullptr;
 
@@ -36,15 +36,14 @@ UTerWeaponAirTrailComponent* UTerWeaponAirTrail::FindTrailComponent(USkeletalMes
 
 	// Tick과 End에서는 기존 컴포넌트만 찾는다.
 	if (!bCreateForPreview) return Component;
-	if (!IsValid(PreviewTrailSystem)) return nullptr;
+	if (!IsValid(NiagaraSystem)) return nullptr;
 
 	if (!Component)
 	{
 		Component = NewObject<UTerWeaponAirTrailComponent>(Owner, NAME_None, RF_Transient);
 		Component->RegisterComponent();
 	}
-
-	Component->TrailSystem = PreviewTrailSystem;
+	
 	Component->SourceMeshComponentName = NAME_None;
 	Component->BaseSocketName = PreviewBaseSocketName;
 	Component->TipSocketName = PreviewTipSocketName;
@@ -56,17 +55,17 @@ UTerWeaponAirTrailComponent* UTerWeaponAirTrail::FindTrailComponent(USkeletalMes
 #endif
 }
 
-void UTerWeaponAirTrail::NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference)
+void UTerAnimNotify_WeaponAirTrail::NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference)
 {
 	Super::NotifyBegin(MeshComp, Animation, TotalDuration, EventReference);
 
 	if (UTerWeaponAirTrailComponent* Component = FindTrailComponent(MeshComp, true))
 	{
-		Component->BeginTrail(MeshComp, this);
+		Component->BeginTrail(MeshComp, this, NiagaraSystem);
 	}
 }
 
-void UTerWeaponAirTrail::NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference)
+void UTerAnimNotify_WeaponAirTrail::NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference)
 {
 	Super::NotifyTick(MeshComp, Animation, FrameDeltaTime, EventReference);
 
@@ -87,7 +86,7 @@ void UTerWeaponAirTrail::NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSeque
 	Component->UpdateTrail(this, TrailProgress);
 }
 
-void UTerWeaponAirTrail::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
+void UTerAnimNotify_WeaponAirTrail::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
 	if (UTerWeaponAirTrailComponent* Component = FindTrailComponent(MeshComp))
 	{

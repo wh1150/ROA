@@ -1,0 +1,298 @@
+#include "Player/TerPlayerController.h"
+
+#include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
+#include "Framework/Application/IInputProcessor.h"
+#include "Framework/Application/SlateApplication.h"
+#include "GameModes/TerGameMode.h"
+#include "Player/TerRespawnTags.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/SOverlay.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UI/Death/TerDeathScreenWidget.h"
+#include "UI/Death/TerRebootWidget.h"
+
+namespace TerPlayerController_RespawnPrivate
+{
+	class FTransitionInputProcessor : public IInputProcessor
+	{
+	public:
+		explicit FTransitionInputProcessor(ATerPlayerController* InController) : Controller(InController)
+		{
+		}
+
+		virtual void Tick(float, FSlateApplication&, TSharedRef<ICursor>) override
+		{
+		}
+
+		virtual bool HandleKeyDownEvent(FSlateApplication&, const FKeyEvent&) override { return IsBlocked(); }
+		virtual bool HandleKeyUpEvent(FSlateApplication&, const FKeyEvent&) override { return IsBlocked(); }
+
+		virtual bool HandleAnalogInputEvent(FSlateApplication&, const FAnalogInputEvent&) override
+		{
+			return IsBlocked();
+		}
+
+		virtual bool HandleMouseMoveEvent(FSlateApplication&, const FPointerEvent&) override { return IsBlocked(); }
+
+		virtual bool HandleMouseButtonDownEvent(FSlateApplication&, const FPointerEvent&) override
+		{
+			return IsBlocked();
+		}
+
+		virtual bool HandleMouseButtonUpEvent(FSlateApplication&, const FPointerEvent&) override { return IsBlocked(); }
+
+		virtual bool HandleMouseButtonDoubleClickEvent(FSlateApplication&, const FPointerEvent&) override
+		{
+			return IsBlocked();
+		}
+
+		virtual bool
+		HandleMouseWheelOrGestureEvent(FSlateApplication&, const FPointerEvent&, const FPointerEvent*) override
+		{
+			return IsBlocked();
+		}
+
+	private:
+		bool IsBlocked() const { return !GIsEditor && Controller.IsValid() && Controller->IsTransitionInputBlocked(); }
+		TWeakObjectPtr<ATerPlayerController> Controller;
+	};
+}
+
+bool ATerPlayerController::RequestRespawn()
+{
+	ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr;
+	return Mode && Mode->RequestPlayerRespawn(this);
+}
+
+void ATerPlayerController::Input_Respawn()
+{
+	if (IsLocalController() && !IsTransitionInputBlocked())
+	{
+		if (ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr)
+		{
+			Mode->RequestPlayerRespawnFromInput(this);
+		}
+	}
+}
+
+ETerPlayerTransitionState ATerPlayerController::GetPlayerTransitionState() const
+{
+	const ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr;
+	return Mode ? Mode->GetPlayerTransitionState() : ETerPlayerTransitionState::Idle;
+}
+
+void ATerPlayerController::PrepareForPlayerTransition()
+{
+	ClosePauseMenu();
+	ReleaseRuntimeLoadPause();
+	// Accepted respawn/load returns control to gameplay; montage/world timers require an unpaused world.
+	SetPause(false);
+	FlushPressedKeys();
+}
+
+void ATerPlayerController::SetTransitionInputBlocked(bool bBlocked)
+{
+	bTransitionInputBlocked = bBlocked;
+	UpdateTransitionInputBlocker();
+	if (!bBlocked) RefreshDeathPresentation();
+}
+
+void ATerPlayerController::UpdateTransitionInputBlocker()
+{
+	if (ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr)
+	{
+		Mode->UpdateRespawnInput();
+	}
+	const bool bBlocked = IsTransitionInputBlocked();
+	if (bBlocked != bTransitionIgnoredInput)
+	{
+		bTransitionIgnoredInput = bBlocked;
+		SetIgnoreMoveInput(bBlocked);
+		SetIgnoreLookInput(bBlocked);
+		FlushPressedKeys();
+		if (UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent())
+		{
+			ASC->ResetActionInput();
+		}
+	}
+	if (!FSlateApplication::IsInitialized())
+	{
+		return;
+	}
+	if (bBlocked && !TransitionInputProcessor)
+	{
+		TransitionInputProcessor = MakeShared<TerPlayerController_RespawnPrivate::FTransitionInputProcessor>(this);
+		FSlateApplication::Get().RegisterInputPreProcessor(TransitionInputProcessor, 0);
+	}
+	else if (!bBlocked && TransitionInputProcessor)
+	{
+		FSlateApplication::Get().UnregisterInputPreProcessor(TransitionInputProcessor);
+		TransitionInputProcessor.Reset();
+	}
+}
+
+bool ATerPlayerController::RequestScreenFade(bool bToBlack, float Duration)
+{
+	const ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr;
+	if (bTransitionInputBlocked || (Mode && Mode->IsPlayerTransitionPending()))
+	{
+		return false;
+	}
+	return RequestScreenFadeInternal(bToBlack, Duration);
+}
+
+bool ATerPlayerController::RequestScreenFadeInternal(bool bToBlack, float Duration, bool bDeathPresentation)
+{
+	UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
+	if (!IsLocalController() || IsActorBeingDestroyed() || !Viewport || !FSlateApplication::IsInitialized()
+		|| IsScreenFadeActive() || !FMath::IsFinite(Duration) || Duration < 0.0f)
+	{
+		return false;
+	}
+	if (ScreenFadeWidget)
+	{
+		Viewport->RemoveViewportWidgetContent(ScreenFadeWidget.ToSharedRef());
+		ScreenFadeWidget.Reset();
+	}
+	RebootWidget = nullptr;
+	ScreenFadeMID = nullptr;
+	ScreenFadeBrush.SetResourceObject(nullptr);
+	const UTerDeathScreenWidget* Style = bDeathPresentation && DeathScreenClass
+		? DeathScreenClass->GetDefaultObject<UTerDeathScreenWidget>() : nullptr;
+	if (Style && bToBlack)
+	{
+		const float Speed = FMath::IsFinite(Style->EffectSpeed) ? FMath::Clamp(Style->EffectSpeed, 0.25f, 4.0f) : 1.0f;
+		Duration = FMath::Clamp(Style->TVOffDuration / Speed, 0.1f, 5.0f);
+	}
+	UMaterialInterface* Material = Style ? (bToBlack ? Style->TVOffMaterial.Get() : Style->RebootMaterial.Get()) : nullptr;
+	if (Material && Material->GetMaterial()->MaterialDomain == MD_UI)
+	{
+		ScreenFadeMID = UMaterialInstanceDynamic::Create(Material, this);
+		ScreenFadeMID->SetScalarParameterValue(TEXT("Progress"), ScreenFadeAlpha);
+		ScreenFadeMID->SetVectorParameterValue(TEXT("FadeColor"), Style->TransitionColor);
+		ScreenFadeMID->SetScalarParameterValue(TEXT("TileOrder"), Style->TileOrder);
+		ScreenFadeMID->SetScalarParameterValue(TEXT("GridSize"), Style->TileGridSize);
+		ScreenFadeBrush.SetResourceObject(ScreenFadeMID);
+		ScreenFadeBrush.DrawAs = ESlateBrushDrawType::Image;
+		ScreenFadeWidget = SNew(SImage).Image(&ScreenFadeBrush).Visibility(EVisibility::HitTestInvisible);
+		if (!bToBlack)
+		{
+			if (Style->RebootWidgetClass)
+			{
+				RebootWidget = CreateWidget<UTerRebootWidget>(this, Style->RebootWidgetClass);
+				if (RebootWidget)
+				{
+					ScreenFadeWidget = SNew(SOverlay).Visibility(EVisibility::HitTestInvisible)
+						+ SOverlay::Slot()[ScreenFadeWidget.ToSharedRef()]
+						+ SOverlay::Slot()[RebootWidget->TakeWidget()];
+					RebootWidget->SetRebootProgress(1.0f - ScreenFadeAlpha);
+				}
+			}
+			Duration = FMath::IsFinite(Style->RebootDuration) ? FMath::Clamp(Style->RebootDuration, 0.1f, 5.0f) : 2.0f;
+		}
+	}
+	else
+	{
+		ScreenFadeWidget = SNew(SBorder)
+			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor_Lambda([WeakThis = TWeakObjectPtr<ATerPlayerController>(this)]()
+			{
+				return FLinearColor(0.0f, 0.0f, 0.0f, WeakThis.IsValid() ? WeakThis->ScreenFadeAlpha : 0.0f);
+			})
+			.Visibility(EVisibility::HitTestInvisible);
+	}
+	// Same cover contract for death and load; the opaque hold survives pawn/widget replacement.
+	Viewport->AddViewportWidgetContent(ScreenFadeWidget.ToSharedRef(), 20000);
+	ScreenFadeFrom = ScreenFadeAlpha;
+	ScreenFadeTo = bToBlack ? 1.0f : 0.0f;
+	ScreenFadeDuration = Duration;
+	ScreenFadeStartedAt = FPlatformTime::Seconds();
+	ScreenFadeTicker = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateUObject(this, &ThisClass::TickScreenFade));
+	UpdateTransitionInputBlocker();
+	return true;
+}
+
+bool ATerPlayerController::TickScreenFade(float DeltaTime)
+{
+	if (!GetWorld() || !GetWorld()->GetGameViewport() || GetWorld()->bIsTearingDown || IsActorBeingDestroyed())
+	{
+		CancelScreenFadeInternal();
+		return false;
+	}
+	const float Progress = ScreenFadeDuration > 0.0f
+		                       ? FMath::Clamp(
+			                       static_cast<float>((FPlatformTime::Seconds() - ScreenFadeStartedAt) /
+				                       ScreenFadeDuration), 0.0f, 1.0f)
+		                       : 1.0f;
+	ScreenFadeAlpha = FMath::Lerp(ScreenFadeFrom, ScreenFadeTo, Progress);
+	if (ScreenFadeMID) ScreenFadeMID->SetScalarParameterValue(TEXT("Progress"), ScreenFadeAlpha);
+	if (RebootWidget) RebootWidget->SetRebootProgress(1.0f - ScreenFadeAlpha);
+	if (Progress < 1.0f)
+	{
+		return true;
+	}
+	ScreenFadeTicker.Reset();
+	if (ScreenFadeAlpha == 0.0f && ScreenFadeWidget)
+	{
+		GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(ScreenFadeWidget.ToSharedRef());
+		ScreenFadeWidget.Reset();
+		RebootWidget = nullptr;
+		ScreenFadeMID = nullptr;
+		ScreenFadeBrush.SetResourceObject(nullptr);
+	}
+	UpdateTransitionInputBlocker();
+	BroadcastScreenFade(false);
+	return false;
+}
+
+void ATerPlayerController::CancelScreenFade()
+{
+	const ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr;
+	if (bTransitionInputBlocked || (Mode && Mode->IsPlayerTransitionPending()))
+	{
+		return;
+	}
+	CancelScreenFadeInternal();
+}
+
+void ATerPlayerController::CancelScreenFadeInternal()
+{
+	const bool bHadFade = IsScreenFadeActive() || ScreenFadeWidget.IsValid();
+	FTSTicker::GetCoreTicker().RemoveTicker(ScreenFadeTicker);
+	ScreenFadeTicker.Reset();
+	if (ScreenFadeWidget)
+	{
+		if (UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr)
+		{
+			Viewport->RemoveViewportWidgetContent(ScreenFadeWidget.ToSharedRef());
+		}
+		ScreenFadeWidget.Reset();
+	}
+	ScreenFadeAlpha = 0.0f;
+	RebootWidget = nullptr;
+	ScreenFadeMID = nullptr;
+	ScreenFadeBrush.SetResourceObject(nullptr);
+	UpdateTransitionInputBlocker();
+	if (bHadFade)
+	{
+		BroadcastScreenFade(true);
+	}
+}
+
+void ATerPlayerController::BroadcastScreenFade(bool bCancelled)
+{
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		FTerScreenFadeMessage Message;
+		Message.PlayerController = this;
+		Message.bCovered = IsScreenCovered();
+		Message.bCancelled = bCancelled;
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerRespawnTags::Message_ScreenFade_Completed, Message);
+	}
+}

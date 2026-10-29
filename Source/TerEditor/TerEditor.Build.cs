@@ -30,6 +30,7 @@ public class TerEditor : ModuleRules
 			"GameplayTags",
 			"NiagaraAnimNotifies",
 			"Niagara",
+			"NiagaraEditor",
 			"UnrealEd",
 			"GameplayAbilities",
 			"MotionWarping",

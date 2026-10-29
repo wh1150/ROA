@@ -117,6 +117,7 @@ UTerGameplayAbility_Attack::UTerGameplayAbility_Attack()
 {
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::LocalOnly;
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Dash);
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Rest);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Reacting);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Dead);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_GuardStun);

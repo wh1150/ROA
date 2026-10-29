@@ -2,6 +2,7 @@
 
 #include "MapImport/MapGenerater.h"
 
+#include "Algo/Reverse.h"
 #include "Components/SceneComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/SplineComponent.h"
@@ -39,6 +40,23 @@ AMapGenerater::AMapGenerater()
 	GenerationBounds->SetBoxExtent(FVector(50.0));
 	PlacementComponent = CreateDefaultSubobject<UPCGComponent>(TEXT("SplinePlacement"));
 	PlacementComponent->GenerationTrigger = EPCGComponentGenerationTrigger::GenerateOnDemand;
+	SettlementComponent = CreateDefaultSubobject<UPCGComponent>(TEXT("SettlementPCG"));
+	SettlementComponent->GenerationTrigger = EPCGComponentGenerationTrigger::GenerateOnDemand;
+	const FString Base(TEXT("/Game/MapAssets/TheIronCapital/Models/"));
+	for (int32 Index = 1; Index <= 6; ++Index)
+	{
+		SlumMeshes.Add(TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(Base + FString::Printf(TEXT("SM_slum_%d.SM_slum_%d"), Index, Index))));
+	}
+	for (int32 Index = 1; Index <= 7; ++Index)
+	{
+		const FString Name = Index <= 3 ? FString::Printf(TEXT("SM_slum_detail_%d"), Index)
+			: FString::Printf(TEXT("SM_slum_details_%d"), Index);
+		DetailMeshes.Add(TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(Base + Name + TEXT(".") + Name)));
+	}
+	for (int32 Index = 1; Index <= 3; ++Index)
+	{
+		RoadMeshes.Add(TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(Base + FString::Printf(TEXT("SM_road_%d.SM_road_%d"), Index, Index))));
+	}
 }
 
 void AMapGenerater::ProcessImage()
@@ -146,6 +164,7 @@ void AMapGenerater::ClearPreview()
 	const FScopedTransaction Transaction(NSLOCTEXT("MapGenerator", "ClearPreview", "Clear Map Splines"));
 	Modify();
 	ClearSplinePlacement();
+	ClearSettlementPCG();
 	for (USplineComponent* PreviewSpline : PreviewSplines)
 	{
 		if (IsValid(PreviewSpline))
@@ -190,6 +209,7 @@ void AMapGenerater::GenerateBuildings()
 	const FScopedTransaction Transaction(NSLOCTEXT("MapGenerator", "GenerateBuildings", "Update Map Buildings"));
 	Modify();
 	CapturePreviewEdits();
+	if (SettlementGraph) { ClearSettlementPCG(); }
 	UpdateBuildings();
 	LastResult = FString::Printf(TEXT("Updated %d building actors from editable splines."), GeneratedBuildings.Num());
 }
@@ -239,7 +259,8 @@ void AMapGenerater::UpdateBuildings()
 		}
 
 		const FVector2D FootprintCenter = FootprintBounds.GetCenter();
-		const FVector2D LocalCenter = (FootprintCenter - ImageCenter) * WorldUnitsPerPixel;
+		const FVector2D CenteredCenter = (FootprintCenter - ImageCenter) * WorldUnitsPerPixel;
+		const FVector2D LocalCenter(-CenteredCenter.X, CenteredCenter.Y);
 		FTransform BuildingTransform = GetActorTransform();
 		BuildingTransform.SetLocation(GetActorTransform().TransformPosition(FVector(LocalCenter, 0.0)));
 
@@ -271,8 +292,11 @@ void AMapGenerater::UpdateBuildings()
 		LocalFootprint.Reserve(Polygon.Points.Num());
 		for (const FVector2D Point : Polygon.Points)
 		{
-			LocalFootprint.Add((Point - FootprintCenter) * WorldUnitsPerPixel);
+			const FVector2D CenteredPoint = (Point - FootprintCenter) * WorldUnitsPerPixel;
+			LocalFootprint.Add(FVector2D(-CenteredPoint.X, CenteredPoint.Y));
 		}
+		// Reflecting one axis reverses winding; keep the generated mesh facing outward.
+		Algo::Reverse(LocalFootprint);
 
 		Building->SetFootprint(LocalFootprint, BuildingHeight);
 		Building->SetActorLabel(FString::Printf(TEXT("MapBuilding_%03d"), ++BuildingIndex));
@@ -348,7 +372,8 @@ void AMapGenerater::CreatePreviewSplines()
 		for (const FVector2D Point : Polygon.Points)
 		{
 			const FVector2D CenteredPoint = (Point - ImageCenter) * WorldUnitsPerPixel;
-			SplinePoints.Add(FVector(CenteredPoint.X, CenteredPoint.Y, PreviewHeight));
+			// In the +Y-up top view, screen right is -X. Image processing already flips Y.
+			SplinePoints.Add(FVector(-CenteredPoint.X, CenteredPoint.Y, PreviewHeight));
 		}
 
 		PreviewSpline->SetSplinePoints(SplinePoints, ESplineCoordinateSpace::Local, false);
@@ -375,7 +400,8 @@ bool AMapGenerater::CanEditGeneratedMap()
 		LastResult = TEXT("Map generation is only available in the editor world.");
 		return false;
 	}
-	if (PlacementComponent->IsGenerating() || PlacementComponent->IsCleaningUp())
+	if (PlacementComponent->IsGenerating() || PlacementComponent->IsCleaningUp()
+		|| SettlementComponent->IsGenerating() || SettlementComponent->IsCleaningUp())
 	{
 		LastResult = TEXT("Wait for the current PCG generation or cleanup to finish.");
 		return false;
@@ -415,7 +441,7 @@ void AMapGenerater::CapturePreviewEdits()
 		{
 			const FVector Point = Spline->GetLocationAtSplinePoint(PointIndex, ESplineCoordinateSpace::World);
 			const FVector LocalPoint = GetActorTransform().InverseTransformPosition(Point);
-			Points.Add(FVector2D(LocalPoint) / AppliedWorldUnitsPerPixel + ImageCenter);
+			Points.Add(FVector2D(-LocalPoint.X, LocalPoint.Y) / AppliedWorldUnitsPerPixel + ImageCenter);
 		}
 	}
 }
@@ -510,6 +536,7 @@ void AMapGenerater::ApplyScale()
 	{
 		GenerateSplinePlacement();
 	}
+	if (SettlementGraph) { GenerateSettlementPCG(); }
 	LastResult = FString::Printf(TEXT("Applied %.3f cm/pixel; building height and PCG spacing remain in real units."), WorldUnitsPerPixel);
 }
 

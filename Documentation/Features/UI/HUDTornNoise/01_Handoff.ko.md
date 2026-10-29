@@ -1,5 +1,19 @@
 # HUD 가로 찢김 노이즈
 
+## 모든 HUD 노이즈의 공통 프로필
+
+`WBP_TerUIRootLayout → Class Defaults → HUD → Noise`에서 설정한다.
+
+- Shielded Hit Noise / Unshielded Hit Noise / Shield Break Noise / Death Noise 모두 동일한 네 항목을 가진다.
+- `Start Strength`: 시작 강도. 기존 Strength 저장값을 유지한다.
+- `End Strength`: 종료 강도. 배율이 아닌 절대값이며 1을 초과할 수 있다.
+- `Duration`: 시작→종료 강도 보간 및 재생의 전체 시간(초).
+- `Curve`: X=정규화 시간, Y=진행률. None이면 선형이다. 시작/끝은 정확히 0/1이며 출력은 0~1로 제한한다.
+
+시작 1·종료 2는 강도가 증가하고, 시작 0·종료 2도 가능하다. 종료가 낮으면 감소한다. 네 종류 모두 동일한 보간 함수를 사용하며 별도 사망 노이즈 강도 속성은 없다. 기존 시작값과 기간은 보존했다. 일반 피격/쉴드 파괴의 종료는 0, 사망의 종료는 2다. 사망 HUD 숨김 대기·블링크는 이 프로필과 별개로 유지되므로 HUD가 먼저 숨겨지면 노이즈도 종료된다.
+
+2026-10-29 요구 정정: 소멸 속도가 아닌 시작 딜레이를 추가했다. WBP_TerUIRootLayout의 `HUD → Death → Death Blink Delay`는 0.5초, `Death Blink Duration`은 원래 0.45초, 점멸 횟수는 3회다. 사망 후 0.5초 유지 → 0.45초간 점멸 → Collapsed 순서다.
+
 피격은 약하게, 쉴드 완전 파괴는 중간, 사망은 강하게 실행한다. 실제 전투 결과에서 Ter.Player.UI.HUD.Noise 메시지를 발행하고 루트 HUD가 자신의 Avatar 메시지만 수신한다. 메뉴·모달·월드 화면은 이 효과에 포함되지 않는다.
 
 ## BP 설정
