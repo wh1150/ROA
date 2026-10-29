@@ -14,9 +14,9 @@ public:
 	virtual bool Execute_Implementation(const FTerEventExecutionContext& Context) override;
 
 protected:
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|World Event")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Event Action")
 	TArray<TObjectPtr<AActor>> Targets;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|World Event")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Event Action")
 	bool bActive = true;
 };
