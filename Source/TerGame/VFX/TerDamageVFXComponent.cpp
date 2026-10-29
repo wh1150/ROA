@@ -77,7 +77,18 @@ int32 UTerDamageVFXComponent::FindSite(const FHitResult* Hit, int32 StageIndex, 
 void UTerDamageVFXComponent::ProcessHealthDamage(float HealthBefore, float HealthAfter, float MaxHealth, const FHitResult* Hit)
 {
 	if (!GetOwner() || !GetOwner()->HasAuthority()) return;
-	if (HealthAfter <= 0.0f) { ResetDamageVFX(); return; }
+	if (HealthAfter <= 0.0f)
+	{
+		bool bChanged = false;
+		for (auto& State : States)
+		{
+			if (State.bOwnerDead) continue;
+			State.bOwnerDead = true;
+			bChanged = true;
+		}
+		if (bChanged) { RefreshPresentation(); GetOwner()->ForceNetUpdate(); }
+		return;
+	}
 	if (!Profile || !Mesh || MaxHealth <= 0.0f || HealthAfter >= HealthBefore) return;
 	const float Before = HealthBefore / MaxHealth, After = HealthAfter / MaxHealth;
 	int32 SelectedStage = INDEX_NONE;
@@ -125,7 +136,30 @@ void UTerDamageVFXComponent::RefreshPresentation()
 	for (int32 Index = Presentation.Num() - 1; Index >= 0; --Index)
 	{
 		const auto& Rendered = Presentation[Index];
-		if (States.ContainsByPredicate([&Rendered](const auto& S) { return S.SiteIndex == Rendered.SiteIndex && S.StageIndex == Rendered.StageIndex; })) continue;
+		const auto* State = States.FindByPredicate([&Rendered](const auto& S)
+		{
+			return S.SiteIndex == Rendered.SiteIndex && S.StageIndex == Rendered.StageIndex;
+		});
+		if (State)
+		{
+			if (State->bOwnerDead && Profile->Stages.IsValidIndex(State->StageIndex))
+			{
+				for (UNiagaraComponent* Effect : Rendered.Effects)
+				{
+					if (!IsValid(Effect)) continue;
+					const auto* Layer = Profile->Stages[State->StageIndex].Layers.FindByPredicate([Effect](const auto& L)
+					{
+						return L.DeathSystem && L.DeathSystem != L.System && Effect->GetAsset() == L.System;
+					});
+					if (!Layer) continue;
+					Effect->SetAsset(Layer->DeathSystem);
+					for (const auto& Parameter : Layer->FloatParameters) Effect->SetVariableFloat(Parameter.Key, Parameter.Value);
+					for (const auto& Parameter : Layer->ColorParameters) Effect->SetVariableLinearColor(Parameter.Key, Parameter.Value);
+					Effect->Activate(true);
+				}
+			}
+			continue;
+		}
 		for (UNiagaraComponent* Effect : Rendered.Effects)
 		{
 			if (IsValid(Effect)) { Effect->SetAutoDestroy(true); Effect->Deactivate(); }
@@ -143,9 +177,10 @@ void UTerDamageVFXComponent::RefreshPresentation()
 		Rendered.StageIndex = State.StageIndex;
 		for (const auto& Layer : Profile->Stages[State.StageIndex].Layers)
 		{
-			if (!Layer.System) continue;
+			UNiagaraSystem* System = State.bOwnerDead && Layer.DeathSystem ? Layer.DeathSystem.Get() : Layer.System.Get();
+			if (!System) continue;
 			const FTransform Transform = Layer.Offset * Site.Offset;
-			UNiagaraComponent* Effect = UNiagaraFunctionLibrary::SpawnSystemAttached(Layer.System, Mesh, Site.SocketName,
+			UNiagaraComponent* Effect = UNiagaraFunctionLibrary::SpawnSystemAttached(System, Mesh, Site.SocketName,
 				Transform.GetLocation(), Transform.Rotator(), EAttachLocation::KeepRelativeOffset, false, false, ENCPoolMethod::None, false);
 			if (!Effect) continue;
 			Effect->SetRelativeScale3D(Transform.GetScale3D());

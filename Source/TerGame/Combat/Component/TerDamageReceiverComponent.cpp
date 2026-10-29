@@ -214,6 +214,8 @@ void UTerDamageReceiverComponent::NotifyCombatResolved(
 		UNiagaraSystem* Effect = TaggedEffect ? TaggedEffect : HitEffectProfile->GetEffect(CombatHitData.AttackType);
 		if (HitResult && Effect)
 		{
+			// Tagged impacts retain their authored size; tier scales apply to the fallback effects.
+			const FVector EffectScale(TaggedEffect ? 1.0f : HitEffectProfile->GetEffectScale(CombatHitData.AttackType));
 			const FVector ImpactNormal = HitResult->ImpactNormal.GetSafeNormal(UE_SMALL_NUMBER,
 				-CombatHitData.GetAttackDirection().GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector));
 			const FVector EffectLocation = HitResult->ImpactPoint + ImpactNormal * 2.0f;
@@ -221,23 +223,23 @@ void UTerDamageReceiverComponent::NotifyCombatResolved(
 			if (ResolveHitEffectTransform(EffectContext, CombatHitData, Resolution, ResolvedTransform))
 			{
 				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect,
-					ResolvedTransform.GetLocation(), ResolvedTransform.Rotator());
+					ResolvedTransform.GetLocation(), ResolvedTransform.Rotator(), EffectScale);
 			}
 			else if (TaggedEffect)
 			{
 				const FVector Direction = CombatHitData.GetAttackDirection().GetSafeNormal(UE_SMALL_NUMBER, -ImpactNormal);
-				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect, EffectLocation, Direction.Rotation());
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect, EffectLocation, Direction.Rotation(), EffectScale);
 			}
 			else if (UPrimitiveComponent* HitComponent = HitResult->GetComponent())
 			{
 				// Local-space surface marks follow the hit part; world-space sparks stay free.
 				UNiagaraFunctionLibrary::SpawnSystemAttached(Effect, HitComponent, HitResult->BoneName,
-					EffectLocation, ImpactNormal.Rotation(), EAttachLocation::KeepWorldPosition, true);
+					EffectLocation, ImpactNormal.Rotation(), EffectScale, EAttachLocation::KeepWorldPosition, true, ENCPoolMethod::None);
 			}
 			else
 			{
 				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect,
-					EffectLocation, ImpactNormal.Rotation());
+					EffectLocation, ImpactNormal.Rotation(), EffectScale);
 			}
 		}
 	}

@@ -14,6 +14,7 @@ struct FTerDamageVFXState
 	GENERATED_BODY()
 	UPROPERTY(BlueprintReadOnly) int32 SiteIndex = INDEX_NONE;
 	UPROPERTY(BlueprintReadOnly) int32 StageIndex = INDEX_NONE;
+	UPROPERTY(BlueprintReadOnly) bool bOwnerDead = false;
 };
 
 USTRUCT()
