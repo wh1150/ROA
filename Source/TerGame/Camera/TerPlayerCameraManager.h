@@ -15,6 +15,7 @@ class UTerCameraModifier_Effects;
 class UTerCameraModifier_DashScreen;
 class UTerCameraModifier_DodgeWorldScan;
 struct FTerCameraPlayEffectMessage;
+struct FTerCameraStopEffectMessage;
 struct FTerPlayerActionStateMessage;
 struct FTerCombatDefenseMessage;
 
@@ -53,6 +54,7 @@ protected:
 
 private:
 	void OnPlayEffectMessage(FGameplayTag Channel, const FTerCameraPlayEffectMessage& Message);
+	void OnStopEffectMessage(FGameplayTag Channel, const FTerCameraStopEffectMessage& Message);
 	void OnDashStateMessage(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message);
 	void PlayDashScreenEffect(bool bPerfect);
 	void OnDefenseMessage(FGameplayTag Channel, const FTerCombatDefenseMessage& Message);
@@ -73,6 +75,7 @@ private:
 	TObjectPtr<UTerCameraModifier_DodgeWorldScan> DodgeWorldScanModifier;
 
 	FGameplayMessageListenerHandle PlayEffectListener;
+	FGameplayMessageListenerHandle StopEffectListener;
 	FGameplayMessageListenerHandle DashStateListener;
 	FGameplayMessageListenerHandle DefenseListener;
 	TMap<FGameplayTag, TWeakObjectPtr<UCameraShakeBase>> ActiveEffectShakes;

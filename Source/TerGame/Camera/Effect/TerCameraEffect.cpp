@@ -64,6 +64,34 @@ const FTerCameraShakeEffect* UTerCameraEffectSet::FindShakeEffect(const FGamepla
 		: nullptr;
 }
 
+const FTerCameraOffsetEffect* UTerCameraEffectSet::FindOffsetEffect(const FGameplayTag EffectTag) const
+{
+	return TerCameraEffectPrivate::IsNamedChildOf(EffectTag, TerCameraTags::Effect_Offset)
+		? OffsetEffects.Find(EffectTag)
+		: nullptr;
+}
+
+const FTerCameraAlignEffect* UTerCameraEffectSet::FindAlignEffect(const FGameplayTag EffectTag) const
+{
+	return TerCameraEffectPrivate::IsNamedChildOf(EffectTag, TerCameraTags::Effect_Align)
+		? AlignEffects.Find(EffectTag)
+		: nullptr;
+}
+
+float UTerCameraEffectSet::ResolveDuration(const FTerCameraAlignEffect& Effect) const
+{
+	return Effect.Duration > 0.0f
+		? Effect.Duration
+		: TerCameraEffectPrivate::GetCurveDuration(Effect.Curve);
+}
+
+float UTerCameraEffectSet::ResolveDuration(const FTerCameraOffsetEffect& Effect) const
+{
+	return Effect.Duration > 0.0f
+		? Effect.Duration
+		: TerCameraEffectPrivate::GetCurveDuration(Effect.Curve);
+}
+
 float UTerCameraEffectSet::ResolveDuration(const FTerCameraFieldOfViewEffect& Effect) const
 {
 	return Effect.Duration > 0.0f
@@ -178,6 +206,52 @@ EDataValidationResult UTerCameraEffectSet::IsDataValid(FDataValidationContext& C
 		{
 			Context.AddError(FText::Format(
 				LOCTEXT("MissingZoomDuration", "Zoom effect '{0}' needs a positive duration or a curve with a positive time range."),
+				FText::FromName(EffectTag.GetTagName())));
+			Result = EDataValidationResult::Invalid;
+		}
+	}
+
+	for (const TPair<FGameplayTag, FTerCameraOffsetEffect>& Entry : OffsetEffects)
+	{
+		const FGameplayTag EffectTag = Entry.Key;
+		const FTerCameraOffsetEffect& Effect = Entry.Value;
+		if (!TerCameraEffectPrivate::IsNamedChildOf(EffectTag, TerCameraTags::Effect_Offset))
+		{
+			Context.AddError(FText::Format(
+				LOCTEXT("InvalidOffsetTag", "Offset effect tag '{0}' must be a named child of Ter.Camera.Effect.Offset."),
+				FText::FromName(EffectTag.GetTagName())));
+			Result = EDataValidationResult::Invalid;
+		}
+		if (ResolveDuration(Effect) <= 0.0f)
+		{
+			Context.AddError(FText::Format(
+				LOCTEXT("MissingOffsetDuration", "Offset effect '{0}' needs a positive duration or a curve with a positive time range."),
+				FText::FromName(EffectTag.GetTagName())));
+			Result = EDataValidationResult::Invalid;
+		}
+		if (Effect.CollisionSweepRadius <= 0.0f)
+		{
+			Context.AddError(FText::Format(
+				LOCTEXT("MissingOffsetSweep", "Offset effect '{0}' requires a positive collision sweep radius."),
+				FText::FromName(EffectTag.GetTagName())));
+			Result = EDataValidationResult::Invalid;
+		}
+	}
+
+	for (const TPair<FGameplayTag, FTerCameraAlignEffect>& Entry : AlignEffects)
+	{
+		const FGameplayTag EffectTag = Entry.Key;
+		if (!TerCameraEffectPrivate::IsNamedChildOf(EffectTag, TerCameraTags::Effect_Align))
+		{
+			Context.AddError(FText::Format(
+				LOCTEXT("InvalidAlignTag", "Align effect tag '{0}' must be a named child of Ter.Camera.Effect.Align."),
+				FText::FromName(EffectTag.GetTagName())));
+			Result = EDataValidationResult::Invalid;
+		}
+		if (ResolveDuration(Entry.Value) <= 0.0f)
+		{
+			Context.AddError(FText::Format(
+				LOCTEXT("MissingAlignDuration", "Align effect '{0}' needs a positive duration or a curve with a positive time range."),
 				FText::FromName(EffectTag.GetTagName())));
 			Result = EDataValidationResult::Invalid;
 		}

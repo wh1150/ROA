@@ -12,6 +12,7 @@
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Curves/CurveFloat.h"
@@ -924,7 +925,8 @@ void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInpu
 	if (bIsDashing || (AbilitySystem &&
 		(AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Attack) ||
 		 AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_ChargeInput) ||
-		 AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Charge))))
+		 AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Charge) ||
+		 AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_HeavyGuard))))
 	{
 		bUseControllerDesiredRotation = false;
 		bOrientRotationToMovement = false;

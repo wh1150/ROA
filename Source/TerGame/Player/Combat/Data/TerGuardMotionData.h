@@ -1,10 +1,12 @@
 #pragma once
 
 #include "Engine/DataAsset.h"
+#include "GameplayTagContainer.h"
 #include "TerGuardMotionData.generated.h"
 
 class UAnimMontage;
 class UCurveFloat;
+class UNiagaraSystem;
 
 /**
  * Weapon-specific guard animations.
@@ -70,6 +72,50 @@ public:
 	/** 퍼펙트 가드 시 밀림 거리에 곱하는 배율입니다. 0이면 밀리지 않고, 1이면 같은 충격 강도의 일반 가드와 동일합니다. 예: 최대 거리 60cm, 강도 1, 배율 0.4이면 목표 거리는 24cm입니다. 판정 시간에는 영향을 주지 않습니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Impact", meta=(ClampMin="0.0", ClampMax="1.0"))
 	float PerfectGuardPushbackMultiplier = 0.5f;
+
+	/** 일반 가드 중 Heavy.GuardKnockback(Ter.Combat.Reaction.Heavy.GuardKnockback) 공격을 막았을 때 가드 피격 몽타주 대신 재생합니다. 일반 Heavy는 일반 가드 피격입니다. 비우면 Heavy.GuardKnockback도 일반 가드 피격으로 처리합니다. 퍼펙트 가드에는 적용하지 않습니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy")
+	TObjectPtr<UAnimMontage> HeavyGuardHitMontage = nullptr;
+
+	/** Heavy 가드 시 밀리는 거리(cm)입니다. 충격 강도와 무관한 고정값입니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy", meta=(ClampMin="0.0", Units="cm"))
+	float HeavyGuardPushbackDistance = 600.0f;
+
+	/** Heavy 가드 밀림 시간(초)입니다. 이 시간이 지나면 몽타주를 Heavy Guard End Section으로 넘깁니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy", meta=(ClampMin="0.0", Units="s"))
+	float HeavyGuardPushbackDuration = 1.2f;
+
+	/** Heavy 가드 밀림 그래프입니다. X는 경과 시간 비율(0~1), Y는 누적 이동 거리 비율(0~1)입니다. 비워두면 등속으로 이동합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy")
+	TObjectPtr<UCurveFloat> HeavyGuardPushbackCurve = nullptr;
+
+	/** 밀림이 끝날 때 넘어갈 Heavy 가드 몽타주 섹션입니다. 그 전까지는 몽타주의 섹션 연결(예: Loop 반복)을 따릅니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy")
+	FName HeavyGuardEndSectionName = TEXT("End");
+
+	/** Heavy 가드 밀림이 시작될 때 함께 재생할 카메라 이펙트들입니다(예: Offset + FOV). Heavy 가드 리액션이 끝나거나 가드가 해제되면 모두 중단합니다. 비우면 재생하지 않습니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy", meta=(Categories="Ter.Camera.Effect"))
+	FGameplayTagContainer HeavyGuardCameraEffects;
+
+	/** Heavy 가드 밀림이 시작될 때 각 발 소켓 위치에 한 번 터뜨리는 먼지입니다. 월드에 남고 발을 따라가지 않습니다. 비우면 생략합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy|Dust")
+	TObjectPtr<UNiagaraSystem> HeavyGuardDustBurstEffect = nullptr;
+
+	/** Heavy 가드로 밀리는 동안 각 발 소켓에 붙여 재생하는 루프 먼지입니다. 밀림이 끝나면 비활성화되어 남은 파티클만 사라집니다. 파티클은 월드 공간(Local Space 끔)을 권장합니다. 비우면 생략합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy|Dust")
+	TObjectPtr<UNiagaraSystem> HeavyGuardDustLoopEffect = nullptr;
+
+	/** 루프 먼지를 내는 시간(초)입니다. 밀림 시작부터 이 시간이 지나면 새 먼지 생성을 멈춥니다. 0이면 밀림이 끝날 때까지 냅니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy|Dust", meta=(ClampMin="0.0", Units="s"))
+	float HeavyGuardDustLoopDuration = 0.0f;
+
+	/** 루프 먼지 생성이 멈춘 뒤 남은 파티클을 유지하는 최대 시간(초)입니다. 지나면 남은 파티클을 즉시 지웁니다. 0이면 파티클 수명대로 자연스럽게 사라집니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy|Dust", meta=(ClampMin="0.0", Units="s"))
+	float HeavyGuardDustFadeOutTime = 0.0f;
+
+	/** 먼지를 붙일 본/소켓입니다. 보이는 메시(라이브 리타겟 대상)에 없으면 캐릭터 메시 기준으로 찾습니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy|Dust")
+	TArray<FName> HeavyGuardDustSockets = { TEXT("foot_l"), TEXT("ball_r") };
 
 	/** 가드 중 무기를 부착할 손 소켓 이름입니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Weapon Presentation")
