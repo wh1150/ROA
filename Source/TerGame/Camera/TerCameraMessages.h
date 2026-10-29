@@ -90,3 +90,16 @@ struct TERGAME_API FTerCameraPlayEffectMessage
 	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera", meta=(ClampMin="0.0", Units="s"))
 	float PostProcessDuration = 0.0f;
 };
+
+/** Stops one playing camera effect. Offset effects fade out over their StopBlendTime; other kinds stop at once. */
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerCameraStopEffectMessage
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera")
+	TObjectPtr<AActor> Instigator = nullptr;
+
+	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera", meta=(Categories="Ter.Camera.Effect"))
+	FGameplayTag EffectTag;
+};

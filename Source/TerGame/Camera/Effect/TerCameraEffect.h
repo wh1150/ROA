@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Camera/TerCameraPriority.h"
 #include "Engine/DataAsset.h"
 #include "Engine/DeveloperSettings.h"
 #include "GameplayTagContainer.h"
@@ -67,6 +68,117 @@ struct TERGAME_API FTerCameraShakeEffect
 	float Scale = 1.0f;
 };
 
+UENUM(BlueprintType)
+enum class ETerCameraOffsetMode : uint8
+{
+	/** Moves the current camera by Offset in view space. */
+	Additive,
+	/** Places the camera from the owner's pivot with its own shoulder values, keeping the current view rotation. */
+	Absolute,
+};
+
+/** Camera location effect. Only one offset applies at a time; a new one blends from the currently applied offset. */
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerCameraOffsetEffect
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset")
+	ETerCameraOffsetMode Mode = ETerCameraOffsetMode::Additive;
+
+	/** View-space move: X forward, Y right, Z up. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset", meta=(EditCondition="Mode==ETerCameraOffsetMode::Additive", EditConditionHides, Units="cm"))
+	FVector Offset = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset", meta=(EditCondition="Mode==ETerCameraOffsetMode::Absolute", EditConditionHides, ClampMin="0.0", Units="cm"))
+	float ArmLength = 300.0f;
+
+	/** Added to the owner's eye-height pivot, like the shoulder profile value. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset", meta=(EditCondition="Mode==ETerCameraOffsetMode::Absolute", EditConditionHides, Units="cm"))
+	float PivotHeightOffset = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset", meta=(EditCondition="Mode==ETerCameraOffsetMode::Absolute", EditConditionHides, Units="cm"))
+	float CameraRightOffset = 50.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset", meta=(EditCondition="Mode==ETerCameraOffsetMode::Absolute", EditConditionHides, Units="cm"))
+	float CameraUpOffset = 10.0f;
+
+	/** Multiplies ArmLength by the player's wheel zoom. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset", meta=(EditCondition="Mode==ETerCameraOffsetMode::Absolute", EditConditionHides))
+	bool bApplyUserZoom = false;
+
+	/** Weight over time, expected 0..1 (0 = current camera, 1 = full offset). Empty holds full weight for Duration. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset")
+	TObjectPtr<UCurveFloat> Curve = nullptr;
+
+	/** Zero derives the duration from the curve range. Reaching the end fades out over StopBlendTime. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset", meta=(ClampMin="0.0", Units="s"))
+	float Duration = 0.0f;
+
+	/** Blend from the previously applied offset when this one starts, and the fade when a higher camera request suppresses it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset", meta=(ClampMin="0.0", Units="s"))
+	float BlendTime = 0.2f;
+
+	/** Fade back to the plain camera on a stop message or when the duration ends. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset", meta=(ClampMin="0.0", Units="s"))
+	float StopBlendTime = 0.3f;
+
+	/** Not applied while a camera request above this priority wins (for example a boss pattern camera).
+	 * A new offset below the playing offset's priority is ignored. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset")
+	ETerCameraRequestPriority Priority = ETerCameraRequestPriority::LockOn;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset", meta=(ClampMin="0.0"))
+	float CollisionSweepRadius = 12.0f;
+};
+
+UENUM(BlueprintType)
+enum class ETerCameraAlignYaw : uint8
+{
+	/** The owner's facing direction plus YawOffset. */
+	OwnerForward,
+	/** Keeps the current yaw; only the pitch is aligned. */
+	KeepCurrent,
+};
+
+/** Turns the player's view (control rotation) toward a direction. Only one align applies at a time.
+ * Skipped while locked on, because the lock-on camera already aims at the target. */
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerCameraAlignEffect
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Align")
+	ETerCameraAlignYaw YawSource = ETerCameraAlignYaw::OwnerForward;
+
+	/** Added to the owner's facing yaw. 0 looks where the character faces, 180 looks back at it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Align", meta=(EditCondition="YawSource==ETerCameraAlignYaw::OwnerForward", EditConditionHides, Units="deg"))
+	float YawOffset = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Align")
+	bool bAlignPitch = true;
+
+	/** Target pitch. Negative looks down. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Align", meta=(EditCondition="bAlignPitch", Units="deg", ClampMin="-89.0", ClampMax="89.0"))
+	float Pitch = -10.0f;
+
+	/** Progress toward the target over time, expected 0..1. Reaching 1 faces the target exactly. Empty turns at a constant rate over Duration. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Align")
+	TObjectPtr<UCurveFloat> Curve = nullptr;
+
+	/** Zero derives the duration from the curve range. Look input is blocked until the end or a stop message. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Align", meta=(ClampMin="0.0", Units="s"))
+	float Duration = 0.0f;
+
+	/** Ignores mouse/stick look input while playing. Off lets the player turn against the align. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Align")
+	bool bBlockLookInput = true;
+
+	/** Not turned while a camera request above this priority wins. A new align below the playing align's priority is ignored. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Align")
+	ETerCameraRequestPriority Priority = ETerCameraRequestPriority::LockOn;
+};
+
 /** Project camera-effect catalog. Effect kind is defined by the tag hierarchy. */
 UCLASS(BlueprintType, Const)
 class TERGAME_API UTerCameraEffectSet : public UDataAsset
@@ -83,6 +195,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Effects", meta=(Categories="Ter.Camera.Effect.Shake"))
 	TMap<FGameplayTag, FTerCameraShakeEffect> ShakeEffects;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Effects", meta=(Categories="Ter.Camera.Effect.Offset"))
+	TMap<FGameplayTag, FTerCameraOffsetEffect> OffsetEffects;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Effects", meta=(Categories="Ter.Camera.Effect.Align"))
+	TMap<FGameplayTag, FTerCameraAlignEffect> AlignEffects;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="FieldOfView", meta=(ClampMin="0.001"))
 	float MinimumFieldOfView = 5.0f;
 
@@ -92,8 +210,12 @@ public:
 	const FTerCameraFieldOfViewEffect* FindFieldOfViewEffect(FGameplayTag EffectTag) const;
 	const FTerCameraEmphasisZoomEffect* FindZoomEffect(FGameplayTag EffectTag) const;
 	const FTerCameraShakeEffect* FindShakeEffect(FGameplayTag EffectTag) const;
+	const FTerCameraOffsetEffect* FindOffsetEffect(FGameplayTag EffectTag) const;
+	const FTerCameraAlignEffect* FindAlignEffect(FGameplayTag EffectTag) const;
 	float ResolveDuration(const FTerCameraFieldOfViewEffect& Effect) const;
 	float ResolveDuration(const FTerCameraEmphasisZoomEffect& Effect) const;
+	float ResolveDuration(const FTerCameraOffsetEffect& Effect) const;
+	float ResolveDuration(const FTerCameraAlignEffect& Effect) const;
 	static float EvaluateCurve(const UCurveFloat* Curve, float ElapsedTime, float Duration);
 
 #if WITH_EDITOR
