@@ -1,6 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "Handlers/Widget/WidgetHandlers.h"
+#include "Handlers/WidgetHandlers.h"
 #include "HandlerRegistry.h"
 #include "Misc/AutomationTest.h"
 

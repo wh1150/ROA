@@ -1,6 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "Handlers/Sequencer/SequencerHandlers.h"
+#include "Handlers/SequencerHandlers.h"
 #include "HandlerRegistry.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"

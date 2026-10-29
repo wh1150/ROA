@@ -1,5 +1,4 @@
 #include "MCPEngineStatus.h"
-#include "MCPBridgeStateDir.h"
 
 #include "CoreGlobals.h"
 #include "Containers/Ticker.h"
@@ -186,17 +185,20 @@ void FMCPEngineStatus::Shutdown()
 		ModulesChangedHandle.Reset();
 	}
 
-	// Only the current GWarn is known to be alive. A binding on any other
-	// context is dropped without touching it; its handlers check bInstalled.
-	for (const FContextBinding& Binding : Bindings)
+	if (BoundContext)
 	{
-		if (Binding.Context && Binding.Context == GWarn)
+		if (SlowTaskStartHandle.IsValid())
 		{
-			Binding.Context->OnStartSlowTask().Remove(Binding.SlowTaskStartHandle);
-			Binding.Context->OnFinalizeSlowTask().Remove(Binding.SlowTaskFinalizeHandle);
+			BoundContext->OnStartSlowTask().Remove(SlowTaskStartHandle);
+			SlowTaskStartHandle.Reset();
 		}
+		if (SlowTaskFinalizeHandle.IsValid())
+		{
+			BoundContext->OnFinalizeSlowTask().Remove(SlowTaskFinalizeHandle);
+			SlowTaskFinalizeHandle.Reset();
+		}
+		BoundContext = nullptr;
 	}
-	Bindings.Empty();
 
 	ModalProvider = nullptr;
 	CompileProvider = nullptr;
@@ -235,39 +237,35 @@ bool FMCPEngineStatus::SharedStatusBelongsToThisProcess()
 
 void FMCPEngineStatus::RebindFeedbackContextIfNeeded()
 {
-	// GWarn is swapped during startup and, briefly, by code that installs its
-	// own context. Each context is bound once and never touched again unless it
-	// is GWarn at that moment, so a temporary one going away is harmless (#1268).
-	if (!GWarn)
+	// GWarn is swapped from the bootstrap context to FFeedbackContextEditor
+	// partway through startup, taking any bindings with it, so check identity
+	// rather than binding once and assuming it holds.
+	if (!GWarn || GWarn == BoundContext)
 	{
 		return;
 	}
-	for (const FContextBinding& Binding : Bindings)
+
+	if (BoundContext)
 	{
-		if (Binding.Context == GWarn)
+		if (SlowTaskStartHandle.IsValid())
 		{
-			return;
+			BoundContext->OnStartSlowTask().Remove(SlowTaskStartHandle);
+		}
+		if (SlowTaskFinalizeHandle.IsValid())
+		{
+			BoundContext->OnFinalizeSlowTask().Remove(SlowTaskFinalizeHandle);
 		}
 	}
 
-	// Bounded: a dropped entry's handlers stay on its context and are harmless.
-	constexpr int32 MaxBindings = 16;
-	if (Bindings.Num() >= MaxBindings)
-	{
-		Bindings.RemoveAt(0);
-	}
-
-	FContextBinding Binding;
-	Binding.Context = GWarn;
-	Binding.SlowTaskStartHandle = GWarn->OnStartSlowTask().AddLambda([this](const FText&)
+	BoundContext = GWarn;
+	SlowTaskStartHandle = GWarn->OnStartSlowTask().AddLambda([this](const FText&)
 	{
 		CaptureNow();
 	});
-	Binding.SlowTaskFinalizeHandle = GWarn->OnFinalizeSlowTask().AddLambda([this](const FText&, double)
+	SlowTaskFinalizeHandle = GWarn->OnFinalizeSlowTask().AddLambda([this](const FText&, double)
 	{
 		CaptureNow();
 	});
-	Bindings.Add(Binding);
 }
 
 void FMCPEngineStatus::SetPhase(const FString& InPhase)
@@ -307,15 +305,7 @@ void FMCPEngineStatus::NoteHandlerEnd(const FString& Method)
 
 void FMCPEngineStatus::CaptureNow()
 {
-	if (!IsInGameThread() || !bInstalled)
-	{
-		return;
-	}
-
-	// A commandlet publishes nothing (ShouldPublishStatus), and it is where
-	// code swaps GWarn for a stack-local context, so nothing is captured or
-	// bound there (#1268).
-	if (IsRunningCommandlet())
+	if (!IsInGameThread())
 	{
 		return;
 	}
@@ -535,7 +525,7 @@ TSharedPtr<FJsonObject> FMCPEngineStatus::Snapshot() const
 
 FString FMCPEngineStatus::StatusDir()
 {
-	return UEMCP::BridgeStateDir();
+	return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("UE_MCP_Bridge"));
 }
 
 FString FMCPEngineStatus::StatusFilePath()

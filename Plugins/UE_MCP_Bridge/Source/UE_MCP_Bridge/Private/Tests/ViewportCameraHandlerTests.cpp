@@ -1,6 +1,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "Handlers/Editor/EditorHandlers.h"
+#include "Handlers/EditorHandlers.h"
 #include "HandlerRegistry.h"
 
 #include "Editor.h"
