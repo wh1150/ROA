@@ -22,6 +22,8 @@ struct TERGAME_API FTerDamageVFXLayer
 {
 	GENERATED_BODY()
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TObjectPtr<UNiagaraSystem> System;
+	/** Optional replacement for this layer after death; unset keeps the living effect. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TObjectPtr<UNiagaraSystem> DeathSystem;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FTransform Offset;
 	/** Niagara User.* float overrides, applied once before activation. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TMap<FName, float> FloatParameters;
