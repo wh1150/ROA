@@ -36,7 +36,6 @@ class TERGAME_API UTerGameFeatureAction_ActivateTerUI final : public UTerExperie
 	GENERATED_BODY()
 
 public:
-	TSubclassOf<UTerDeathScreenWidget> GetLoadedDeathScreenClass() const;
 	virtual void OnGameFeatureActivating(FGameFeatureActivatingContext& Context) override;
 	virtual void OnGameFeatureActivatingAsync(
 		FGameFeatureActivatingContext& Context,
@@ -111,8 +110,8 @@ private:
 	UPROPERTY(EditAnywhere, Category="Ter UI", meta=(TitleProperty="WidgetClass"))
 	TArray<FTerExperienceUIWidget> InitialWidgets;
 
-	/** Preloaded with this Experience; PC pushes it to Menu only while dead. */
-	UPROPERTY(EditAnywhere, Category="Ter UI", meta=(AssetBundles="Client"))
+	/** Legacy serialized reference. Configure FrontEnd widgets in ExtensionDataAssets instead. */
+	UPROPERTY(meta=(DeprecatedProperty))
 	TSoftClassPtr<UTerDeathScreenWidget> DeathScreenClass;
 
 	TArray<FActiveUIContext> ActiveUIContexts;

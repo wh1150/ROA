@@ -6,6 +6,7 @@ namespace TerCameraTags
 	UE_DEFINE_GAMEPLAY_TAG(Message_Request_Remove, "Ter.Camera.Message.Request.Remove");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Request_SetProfile, "Ter.Camera.Message.Request.SetProfile");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Effect_Play, "Ter.Camera.Message.Effect.Play");
+	UE_DEFINE_GAMEPLAY_TAG(Message_Effect_ScreenNoise, "Ter.Camera.Message.Effect.ScreenNoise");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Effect_Stop, "Ter.Camera.Message.Effect.Stop");
 
 	UE_DEFINE_GAMEPLAY_TAG(Effect_FOV, "Ter.Camera.Effect.FOV");

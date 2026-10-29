@@ -76,6 +76,8 @@ void ATerPlayerCameraManager::BeginPlay()
 
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
+		ScreenNoiseListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			TerCameraTags::Message_Effect_ScreenNoise, this, &ThisClass::OnScreenNoiseMessage);
 		FGameplayMessageListenerParams<FTerCameraPlayEffectMessage> Params;
 		Params.MatchType = EGameplayMessageMatch::ExactMatch;
 		Params.SetMessageReceivedCallback(this, &ThisClass::OnPlayEffectMessage);
@@ -93,6 +95,7 @@ void ATerPlayerCameraManager::BeginPlay()
 
 void ATerPlayerCameraManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ScreenNoiseListener.Unregister();
 	PlayEffectListener.Unregister();
 	StopEffectListener.Unregister();
 	DashStateListener.Unregister();
@@ -359,4 +362,12 @@ void ATerPlayerCameraManager::DisplayDebug(UCanvas* Canvas, const FDebugDisplayI
 	{
 		CameraComponent->DrawDebug(Canvas);
 	}
+}
+
+void ATerPlayerCameraManager::OnScreenNoiseMessage(FGameplayTag,
+	const FTerCameraScreenNoiseMessage& Message)
+{
+	if (Message.PlayerController != PCOwner || !Message.Source || !EffectModifier) return;
+	if (Message.bStop) EffectModifier->StopScreenNoise(Message.Source);
+	else EffectModifier->PlayScreenNoise(Message.Source, Message.Settings);
 }
