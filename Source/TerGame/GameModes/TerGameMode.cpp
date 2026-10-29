@@ -55,11 +55,16 @@ void ATerGameMode::InitGame(const FString& MapName, const FString& Options, FStr
 void ATerGameMode::InitGameState()
 {
 	Super::InitGameState();
-	if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
+	UGameInstance* GameInstance = GetGameInstance();
+	if (!GetWorld() || !GetWorld()->IsGameWorld() || !GameInstance)
+	{
+		return;
+	}
+	if (ULoadingScreenManager* Loading = GameInstance->GetSubsystem<ULoadingScreenManager>())
 	{
 		LoadingVisibilityHandle = Loading->OnLoadingScreenVisibilityChangedDelegate().AddUObject(this, &ThisClass::HandleLoadingScreenVisibilityChanged);
 	}
-	if (UTerSaveGameSubsystem* Save = GetGameInstance()->GetSubsystem<UTerSaveGameSubsystem>())
+	if (UTerSaveGameSubsystem* Save = GameInstance->GetSubsystem<UTerSaveGameSubsystem>())
 	{
 		LoadStartedHandle = Save->OnRuntimeLoadStarted.AddUObject(this, &ThisClass::HandleRuntimeLoadStarted);
 		SectionsAppliedHandle = Save->OnSaveSectionsApplied.AddUObject(this, &ThisClass::HandleSaveSectionsApplied);
