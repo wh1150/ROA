@@ -124,6 +124,9 @@ public:
 	/** Profile tag from the highest-priority request, or empty to use the mode's DefaultProfile. */
 	FGameplayTag GetProfileTagForMode(TSubclassOf<UTerCameraMode> ModeClass) const;
 
+	/** Priority of the winning camera request, or Exploration when there is none. */
+	int32 GetTopRequestPriority() const;
+
 	/** Winning request context for a mode. The returned pointer is valid only within the current call scope and must not be cached. */
 	const FTerCameraRequest* GetWinningRequestForMode(TSubclassOf<UTerCameraMode> ModeClass) const;
 

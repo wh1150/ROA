@@ -1,6 +1,10 @@
 #include "Camera/Modifier/TerCameraModifier_Effects.h"
 
 #include "Camera/TerCameraCollision.h"
+#include "Camera/TerCameraComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Player/Component/TerLockOnComponent.h"
+#include "GameFramework/Character.h"
 #include "Camera/TerCameraTags.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
@@ -35,6 +39,15 @@ bool UTerCameraModifier_Effects::PlayEffect(const FGameplayTag EffectTag, AActor
 	if (!EffectSet)
 	{
 		return false;
+	}
+
+	if (const FTerCameraOffsetEffect* OffsetEffect = EffectSet->FindOffsetEffect(EffectTag))
+	{
+		return PlayOffset(EffectTag, *OffsetEffect);
+	}
+	if (const FTerCameraAlignEffect* AlignEffect = EffectSet->FindAlignEffect(EffectTag))
+	{
+		return PlayAlign(EffectTag, *AlignEffect);
 	}
 
 	float Duration = 0.0f;
@@ -77,6 +90,270 @@ bool UTerCameraModifier_Effects::PlayEffect(const FGameplayTag EffectTag, AActor
 	return true;
 }
 
+void UTerCameraModifier_Effects::StopEffect(const FGameplayTag EffectTag)
+{
+	if (!EffectTag.IsValid())
+	{
+		return;
+	}
+	if (EffectTag == OffsetTag)
+	{
+		BeginOffsetStop();
+		return;
+	}
+	if (EffectTag == AlignTag)
+	{
+		ResetAlign();
+		return;
+	}
+	if (EffectTag == TerCameraTags::Effect_FOV_Player_Slow)
+	{
+		StopJustDodgeEffect();
+		return;
+	}
+	Runtime.Stop(EffectTag);
+	EffectInstigators.Remove(EffectTag);
+}
+
+bool UTerCameraModifier_Effects::PlayOffset(const FGameplayTag EffectTag, const FTerCameraOffsetEffect& Effect)
+{
+	const float Duration = EffectSet ? EffectSet->ResolveDuration(Effect) : 0.0f;
+	if (Runtime.IsBlocked() || Duration <= 0.0f)
+	{
+		return false;
+	}
+	if (OffsetTag.IsValid() && !bOffsetStopping)
+	{
+		const FTerCameraOffsetEffect* Playing = EffectSet->FindOffsetEffect(OffsetTag);
+		if (Playing && Effect.Priority < Playing->Priority)
+		{
+			// Lower than the playing offset: ignored on purpose, not a failure.
+			return true;
+		}
+	}
+
+	// Start from whatever is applied now (playing, blending or fading) so the camera never jumps.
+	OffsetFromLocalDelta = OffsetLastLocalDelta;
+	OffsetTag = EffectTag;
+	OffsetElapsed = 0.0f;
+	OffsetDuration = Duration;
+	bOffsetStopping = false;
+	OffsetStopElapsed = 0.0f;
+	OffsetSuppressionWeight = 1.0f;
+	return true;
+}
+
+void UTerCameraModifier_Effects::BeginOffsetStop()
+{
+	if (!OffsetTag.IsValid() || bOffsetStopping)
+	{
+		return;
+	}
+	bOffsetStopping = true;
+	OffsetStopElapsed = 0.0f;
+	OffsetStopLocalDelta = OffsetLastLocalDelta;
+}
+
+void UTerCameraModifier_Effects::ResetOffset()
+{
+	OffsetTag = FGameplayTag();
+	OffsetElapsed = 0.0f;
+	OffsetDuration = 0.0f;
+	OffsetFromLocalDelta = FVector::ZeroVector;
+	OffsetLastLocalDelta = FVector::ZeroVector;
+	bOffsetStopping = false;
+	OffsetStopElapsed = 0.0f;
+	OffsetStopLocalDelta = FVector::ZeroVector;
+	OffsetSuppressionWeight = 1.0f;
+}
+
+FVector UTerCameraModifier_Effects::ComputeOffsetTarget(const FTerCameraOffsetEffect& Effect, const FMinimalViewInfo& POV) const
+{
+	if (Effect.Mode == ETerCameraOffsetMode::Additive)
+	{
+		return POV.Location + POV.Rotation.RotateVector(Effect.Offset);
+	}
+
+	const AActor* Target = CameraOwner ? CameraOwner->GetViewTarget() : nullptr;
+	if (!Target)
+	{
+		return POV.Location;
+	}
+	// Same pivot as UTerCameraMode::GetPivotLocation, without the mode's location lag.
+	FVector Pivot = Target->GetActorLocation();
+	if (const ACharacter* Character = Cast<ACharacter>(Target))
+	{
+		const ACharacter* CharacterCDO = Character->GetClass()->GetDefaultObject<ACharacter>();
+		Pivot += FVector::UpVector * ((CharacterCDO->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()
+			- Character->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()) + CharacterCDO->BaseEyeHeight);
+	}
+	else if (const APawn* Pawn = Cast<APawn>(Target))
+	{
+		Pivot = Pawn->GetPawnViewLocation();
+	}
+	Pivot += FVector::UpVector * Effect.PivotHeightOffset;
+
+	const UTerCameraComponent* Camera = UTerCameraComponent::FindCameraComponent(Target);
+	const float ArmLength = Effect.ArmLength * (Effect.bApplyUserZoom && Camera ? Camera->GetZoomArmLengthMultiplier() : 1.0f);
+	return Pivot - POV.Rotation.Vector() * ArmLength
+		+ POV.Rotation.RotateVector(FVector(0.0f, Effect.CameraRightOffset, Effect.CameraUpOffset));
+}
+
+void UTerCameraModifier_Effects::ApplyOffset(const float DeltaTime, FMinimalViewInfo& InOutPOV,
+	const TConstArrayView<const AActor*> IgnoredActors)
+{
+	const FTerCameraOffsetEffect* Effect = OffsetTag.IsValid() && EffectSet ? EffectSet->FindOffsetEffect(OffsetTag) : nullptr;
+	if (!Effect)
+	{
+		ResetOffset();
+		return;
+	}
+
+	const FVector BaseLocation = InOutPOV.Location;
+	const FRotator BaseRotation = InOutPOV.Rotation;
+	FVector Delta = FVector::ZeroVector;
+	if (bOffsetStopping)
+	{
+		const float StopAlpha = Effect->StopBlendTime > 0.0f ? FMath::Clamp(OffsetStopElapsed / Effect->StopBlendTime, 0.0f, 1.0f) : 1.0f;
+		Delta = BaseRotation.RotateVector(OffsetStopLocalDelta) * (1.0f - FMath::SmoothStep(0.0f, 1.0f, StopAlpha));
+	}
+	else
+	{
+		const float Weight = Effect->Curve
+			? FMath::Clamp(UTerCameraEffectSet::EvaluateCurve(Effect->Curve, OffsetElapsed, OffsetDuration), 0.0f, 1.0f)
+			: 1.0f;
+		const AActor* Target = CameraOwner ? CameraOwner->GetViewTarget() : nullptr;
+		const UTerCameraComponent* Camera = UTerCameraComponent::FindCameraComponent(Target);
+		const bool bSuppressed = Camera && Camera->GetTopRequestPriority() > static_cast<int32>(Effect->Priority);
+		OffsetSuppressionWeight = Effect->BlendTime > 0.0f
+			? FMath::FInterpConstantTo(OffsetSuppressionWeight, bSuppressed ? 0.0f : 1.0f, DeltaTime, 1.0f / Effect->BlendTime)
+			: (bSuppressed ? 0.0f : 1.0f);
+		const FVector EffectDelta = (ComputeOffsetTarget(*Effect, InOutPOV) - BaseLocation) * (Weight * OffsetSuppressionWeight);
+		const float BlendAlpha = Effect->BlendTime > 0.0f ? FMath::Clamp(OffsetElapsed / Effect->BlendTime, 0.0f, 1.0f) : 1.0f;
+		Delta = FMath::Lerp(BaseRotation.RotateVector(OffsetFromLocalDelta), EffectDelta, FMath::SmoothStep(0.0f, 1.0f, BlendAlpha));
+	}
+
+	if (!Delta.IsNearlyZero())
+	{
+		const FVector DesiredLocation = BaseLocation + Delta;
+		const float SweepFraction = TerCameraCollision::SweepSegment(
+			GetWorld(), BaseLocation, DesiredLocation, Effect->CollisionSweepRadius, IgnoredActors);
+		InOutPOV.Location = FMath::Lerp(BaseLocation, DesiredLocation, SweepFraction);
+	}
+	OffsetLastLocalDelta = BaseRotation.UnrotateVector(InOutPOV.Location - BaseLocation);
+
+	if (bOffsetStopping)
+	{
+		OffsetStopElapsed += DeltaTime;
+		if (OffsetStopElapsed >= Effect->StopBlendTime)
+		{
+			ResetOffset();
+		}
+	}
+	else
+	{
+		OffsetElapsed += DeltaTime;
+		if (OffsetElapsed >= OffsetDuration)
+		{
+			// A curve that does not end at zero still returns smoothly.
+			BeginOffsetStop();
+		}
+	}
+}
+
+bool UTerCameraModifier_Effects::PlayAlign(const FGameplayTag EffectTag, const FTerCameraAlignEffect& Effect)
+{
+	const float Duration = EffectSet ? EffectSet->ResolveDuration(Effect) : 0.0f;
+	if (Runtime.IsBlocked() || Duration <= 0.0f)
+	{
+		return false;
+	}
+	if (AlignTag.IsValid())
+	{
+		const FTerCameraAlignEffect* Playing = EffectSet->FindAlignEffect(AlignTag);
+		if (Playing && Effect.Priority < Playing->Priority)
+		{
+			// Lower than the playing align: ignored on purpose, not a failure.
+			return true;
+		}
+	}
+
+	AlignTag = EffectTag;
+	AlignElapsed = 0.0f;
+	AlignDuration = Duration;
+	AlignProgress = 0.0f;
+	SetLookInputBlocked(Effect.bBlockLookInput);
+	return true;
+}
+
+void UTerCameraModifier_Effects::ResetAlign()
+{
+	SetLookInputBlocked(false);
+	AlignTag = FGameplayTag();
+	AlignElapsed = 0.0f;
+	AlignDuration = 0.0f;
+	AlignProgress = 0.0f;
+}
+
+void UTerCameraModifier_Effects::SetLookInputBlocked(const bool bBlocked)
+{
+	if (bLookInputBlocked == bBlocked)
+	{
+		return;
+	}
+	// SetIgnoreLookInput is a counter shared with other systems, so only undo our own increment.
+	if (APlayerController* PlayerController = CameraOwner ? CameraOwner->GetOwningPlayerController() : nullptr)
+	{
+		PlayerController->SetIgnoreLookInput(bBlocked);
+	}
+	bLookInputBlocked = bBlocked;
+}
+
+void UTerCameraModifier_Effects::ApplyAlign(const float DeltaTime)
+{
+	const FTerCameraAlignEffect* Effect = AlignTag.IsValid() && EffectSet ? EffectSet->FindAlignEffect(AlignTag) : nullptr;
+	APlayerController* PlayerController = CameraOwner ? CameraOwner->GetOwningPlayerController() : nullptr;
+	const APawn* Pawn = PlayerController ? PlayerController->GetPawn() : nullptr;
+	if (!Effect || !Pawn)
+	{
+		ResetAlign();
+		return;
+	}
+
+	AlignElapsed += DeltaTime;
+	const float Progress = Effect->Curve
+		? FMath::Clamp(UTerCameraEffectSet::EvaluateCurve(Effect->Curve, AlignElapsed, AlignDuration), 0.0f, 1.0f)
+		: FMath::Clamp(AlignElapsed / AlignDuration, 0.0f, 1.0f);
+	const UTerLockOnComponent* LockOn = Pawn->FindComponentByClass<UTerLockOnComponent>();
+	const UTerCameraComponent* Camera = UTerCameraComponent::FindCameraComponent(Pawn);
+	const bool bSkip = (LockOn && LockOn->IsLockedOn())
+		|| (Camera && Camera->GetTopRequestPriority() > static_cast<int32>(Effect->Priority));
+	if (!bSkip && Progress > AlignProgress)
+	{
+		// Move the share of the remaining turn that this frame's progress covers. Look input (when not
+		// blocked) is kept, and progress 1 lands exactly on the target.
+		const float Step = AlignProgress < 1.0f ? (Progress - AlignProgress) / (1.0f - AlignProgress) : 1.0f;
+		const FRotator Current = PlayerController->GetControlRotation();
+		FRotator Target = Current;
+		if (Effect->YawSource == ETerCameraAlignYaw::OwnerForward)
+		{
+			Target.Yaw = Pawn->GetActorRotation().Yaw + Effect->YawOffset;
+		}
+		if (Effect->bAlignPitch)
+		{
+			Target.Pitch = Effect->Pitch;
+		}
+		const FRotator Delta = (Target - Current).GetNormalized();
+		PlayerController->SetControlRotation((Current + Delta * Step).GetNormalized());
+	}
+	AlignProgress = FMath::Max(AlignProgress, Progress);
+
+	if (AlignElapsed >= AlignDuration)
+	{
+		ResetAlign();
+	}
+}
+
 void UTerCameraModifier_Effects::StopJustDodgeEffect()
 {
 	Runtime.Stop(TerCameraTags::Effect_FOV_Player_Slow);
@@ -90,6 +367,8 @@ void UTerCameraModifier_Effects::StopJustDodgeEffect()
 void UTerCameraModifier_Effects::ClearEffects()
 {
 	Runtime.Clear();
+	ResetOffset();
+	ResetAlign();
 	EffectInstigators.Reset();
 	JustDodgeInstance = nullptr;
 	ChromaticAberrationDuration = 0.0f;
@@ -103,6 +382,8 @@ void UTerCameraModifier_Effects::SetCinematicBlocked(const bool bBlocked)
 	Runtime.SetBlocked(bBlocked);
 	if (bBlocked)
 	{
+		ResetOffset();
+		ResetAlign();
 		EffectInstigators.Reset();
 		JustDodgeInstance = nullptr;
 		ChromaticAberrationDuration = 0.0f;
@@ -225,7 +506,11 @@ bool UTerCameraModifier_Effects::ModifyCamera(const float DeltaTime, FMinimalVie
 
 	TArray<FGameplayTag> ActiveTags;
 	Runtime.GetActiveTags(ActiveTags);
-	if (ActiveTags.IsEmpty())
+	if (AlignTag.IsValid())
+	{
+		ApplyAlign(DeltaTime);
+	}
+	if (ActiveTags.IsEmpty() && !OffsetTag.IsValid())
 	{
 		return false;
 	}
@@ -312,6 +597,8 @@ bool UTerCameraModifier_Effects::ModifyCamera(const float DeltaTime, FMinimalVie
 	{
 		InOutPOV.Location = DesiredLocation;
 	}
+
+	ApplyOffset(DeltaTime, InOutPOV, IgnoredActors);
 
 	InOutPOV.FOV = FTerCameraEffectRuntime::ClampFieldOfView(
 		InOutPOV.FOV,

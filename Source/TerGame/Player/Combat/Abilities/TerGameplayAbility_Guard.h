@@ -7,6 +7,8 @@
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "TerGameplayAbility_Guard.generated.h"
 
+class UNiagaraComponent;
+class UCurveFloat;
 class UAnimInstance;
 class UAnimMontage;
 class UTerGuardMotionData;
@@ -48,7 +50,8 @@ private:
 		const FGameplayAbilityActorInfo* ActorInfo,
 		FTerEquipmentSlot& OutEquipmentSlot);
 
-	void EnterGuard(bool bPlayStartMontage);
+	/** bAllowPerfectGuardWindow false: plain guard only, for the automatic re-entry after a heavy knockback. */
+	void EnterGuard(bool bPlayStartMontage, bool bAllowPerfectGuardWindow = true);
 	void ReleaseGuard();
 	void SetGuarding(bool bEnable);
 	void OpenPerfectGuardWindow();
@@ -56,6 +59,13 @@ private:
 	void PreparePerfectGuardMontage();
 	void PrepareGuardHitMontage();
 	void ApplyGuardImpact(bool bPerfectGuard, const FVector& AttackDirection);
+	/** Fixed-distance pushback for a normal guard against a Heavy attack; the montage moves to its end section afterwards. */
+	void ApplyHeavyGuardImpact(const FVector& AttackDirection);
+	void StartGuardPushback(const FVector& AttackDirection, float Distance, float Duration, UCurveFloat* Curve);
+	void FinishHeavyGuardPushback();
+	void StopHeavyGuardCameraEffect();
+	void StartHeavyGuardDust();
+	void StopHeavyGuardDust();
 
 	UFUNCTION()
 	void EndGuardPushback();
@@ -67,6 +77,11 @@ private:
 	void HandleCombatReactionFinished(FTerCombatReactionResult Result);
 
 	void HandleEndMontageEnded(UAnimMontage* Montage, bool bInterrupted);
+	void HandleHeavyGuardMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted);
+	void HandleHeavyGuardMontageEnded(UAnimMontage* Montage, bool bInterrupted);
+	/** A heavy knockback ends the guard at its CanMove; the guard input then decides at the montage end. */
+	void BeginHeavyKnockbackRecovery();
+	void FinishHeavyKnockbackRecovery();
 
 	TWeakObjectPtr<UTerPlayerCombatComponent> ActiveCombat;
 	FGuid PerfectGuardWindowHandle;
@@ -77,6 +92,10 @@ private:
 	TWeakObjectPtr<UTerCharacterMovementComponent> GuardPushbackMovement;
 	uint16 GuardPushbackSourceID = 0;
 	FTimerHandle GuardPushbackTimer;
+	FTimerHandle HeavyGuardEndTimer;
+	FGameplayTagContainer ActiveHeavyGuardCameraEffects;
+	TArray<TWeakObjectPtr<UNiagaraComponent>> HeavyGuardDustComponents;
+	FTimerHandle HeavyGuardDustLoopTimer;
 
 	TWeakObjectPtr<UAnimMontage> PreparedPerfectGuardMontage;
 	// Keep the last played montage across guard activations and weapon changes.
@@ -90,4 +109,13 @@ private:
 	bool bReleasing = false;
 	bool bReleasePending = false;
 	bool bRecentPerfectGuard = false;
+	enum class EHeavyKnockbackPhase : uint8
+	{
+		None,
+		/** Pushed back by a heavy knockback; the guard is stunned. */
+		Knockback,
+		/** After CanMove: guard ended, waiting for the montage to finish before re-entering or ending. */
+		Recovery,
+	};
+	EHeavyKnockbackPhase HeavyKnockbackPhase = EHeavyKnockbackPhase::None;
 };
