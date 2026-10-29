@@ -1,9 +1,13 @@
 # 코너스캔 전용 위젯
 
+## 자동화 검사 후 플레이 속도
+
+Narsha 자동화 검사가 `NarshaMCP.BenchmarkMode 1`을 켜고 남길 수 있다. 이 상태는 프레임마다 1/60초를 진행하므로 Global Time Dilation이 1이어도 실제 FPS에 따라 게임 전체가 빨라질 수 있다. 검사 후에는 `NarshaMCP.BenchmarkMode 0`으로 해제하고 실제 시간 대비 게임 시간 진행률을 확인한다. 2026-10-29 발생 건은 해제 후 실제 37.02초 / 게임 37.00초로 정상 복구를 확인했다. 게임플레이 배율이나 코너스캔 설정을 바꿔 해결할 문제가 아니다.
+
 `/Game/Ter/UI/Hud/TargetInfo/WBP_TargetCornerScan`을 새로 만들고 기존 타겟 HUD와
 아머 레이아웃의 Overlay 첫 자식 `CornerScanMarker`로 배치한다.
 부모 C++ 클래스는 TerTargetCornerScanWidget이다.
-코너·점·배경은 이 View가 그리고 타겟 HUD는 영역과 현재 연출 시각만 전달한다.
+코너·점은 이 View가 계산해서 그리고, 배경은 BP의 `BackgroundBounds(SizeBox) → BackgroundImage(Image)`로 구성한다.
 
 ## 배경 변경
 
@@ -37,4 +41,20 @@ HUDSurface의 RetainerBox 안에서도 위치가 어긋나지 않도록 Paint �
 이름이 다르거나 별도 WBP 안에 배치하면 `Bind Corner Scan Marker`로 명시적으로 연결한다.
 
 이것은 화면 UI 배경이다. 적 실루엣 뒤에만 합성하는 Post Process와는 별도다.
-직전 추가한 일반 BackgroundImage 연결은 코너스캔에 사용하지 않는다.
+호스트의 일반 BackgroundImage 연결과 전용 코너스캔 WBP 내부 BackgroundImage는 별개다.
+
+## 2026-10-29 역할 정리
+
+코너스캔 배경의 NativePaint 직접 그리기는 제거했다. 실제 배경 Image는 WBP_TargetCornerScan의 Designer에서 편집한다. C++은 렌더박스·패딩·축소 진행도로부터 Position/Size/Color만 계산하고, 변경 시 `OnBackgroundFrameChanged`를 호출한다. BP 그래프가 SizeBox 크기·위치와 Image 색상/알파를 적용한다. 머티리얼 교체는 `OnBackgroundMaterialChanged` → Image.SetBrushFromMaterial로 처리한다. 런타임 C++에서 위젯 생성·연결은 하지 않는다.
+
+## 거리 비례 추적 댐핑
+
+`WBP_TargetInfoHUD` 또는 `WBP_ArmorInfoLayout` Designer에서 `CornerScanMarker`를 선택하고 **Corner Scan → Tracking**을 편집한다. 공통 기본값은 `WBP_TargetCornerScan` Class Defaults에서 편집한다.
+
+- `Damped Tracking`: 끄면 기존 즉시 추적.
+- Position: 기본 속도 10, 거리 가속 80, 최대 속도 35, 데드존 0.002.
+- Size: 기본 속도 6, 거리 가속 40, 최대 속도 24, 데드존 0.001.
+
+속도는 지수 보간 계수(1/초)로 높을수록 빨리 붙는다. 거리 가속에는 `오차 / 화면 짧은 변`을 사용한다. 데드존 0.002는 화면 짧은 변의 0.2%다. 더 묵직하게 하려면 기본 속도를 낮추고, 멀리 벌어졌을 때 빨리 붙이려면 Distance Gain을 높인다. 최대 속도가 기본 속도보다 낮으면 기본 속도가 우선한다.
+
+코너선·내부 점·배경은 같은 표시 박스를 사용한다. 실제 타겟 bounds, HP/아머 정보 배치, 게임플레이 판정은 변경하지 않는다. 최초 표시·타겟 변경·추적 유실 후 재표시는 새 박스에서 시작한다. 기존 코너스캔의 진입 스케일/회전·축소 연출은 그 위에 유지된다. 월드 정지 시 추적 시간도 진행하지 않는다.

@@ -15,6 +15,7 @@ UTerHUDNoiseRootLayout::UTerHUDNoiseRootLayout(const FObjectInitializer& ObjectI
     ShieldBreakNoise.Strength = 0.55f;
     ShieldBreakNoise.Duration = 0.65f;
     DeathNoise.Strength = 1.0f;
+    DeathNoise.EndStrength = 2.0f;
     DeathNoise.Duration = 1.5f;
 }
 
@@ -74,6 +75,7 @@ void UTerHUDNoiseRootLayout::HandleNoise(FGameplayTag, const FTerHUDNoiseMessage
     }
     if (Message.Event == ETerHUDNoiseEvent::Death)
     {
+        StopNoise();
         bDeathStarted = true;
         UpdateDeathBlink(0.0f);
     }
@@ -102,9 +104,13 @@ void UTerHUDNoiseRootLayout::StartNoise(const FTerHUDNoiseProfile& Profile)
     {
         return;
     }
-    const float Strength = FMath::Clamp(Profile.Strength, 0.0f, 1.0f);
-    if (!FMath::IsFinite(Strength) || !FMath::IsFinite(Profile.Duration)
-        || Strength <= 0.0f || Profile.Duration <= 0.0f || ActiveStrength > Strength)
+    const float Strength = FMath::Max(Profile.Strength, 0.0f);
+    const float EndStrength = FMath::Max(Profile.EndStrength, 0.0f);
+    const float PeakStrength = FMath::Max(Strength, EndStrength);
+    const float PreviousPeak = FMath::Max(ActiveProfile.Strength, ActiveProfile.EndStrength);
+    if (!FMath::IsFinite(Strength) || !FMath::IsFinite(EndStrength) || !FMath::IsFinite(Profile.Duration)
+        || PeakStrength <= 0.0f || Profile.Duration <= 0.0f
+        || (ActiveDuration > 0.0f && PreviousPeak > PeakStrength))
     {
         return;
     }
@@ -122,11 +128,13 @@ void UTerHUDNoiseRootLayout::StartNoise(const FTerHUDNoiseProfile& Profile)
     {
         return;
     }
-    ActiveStrength = Strength;
+    ActiveProfile = Profile;
+    ActiveProfile.Strength = Strength;
+    ActiveProfile.EndStrength = EndStrength;
     ActiveDuration = FMath::Max(0.01f, Profile.Duration);
     Elapsed = 0.0f;
+    ActiveStrength = GetNoiseStrength();
     NoiseMID->SetScalarParameterValue(TEXT("NoiseStrength"), ActiveStrength);
-    NoiseMID->SetScalarParameterValue(TEXT("NoiseDuration"), ActiveDuration);
     NoiseMID->SetScalarParameterValue(TEXT("NoiseAge"), 0.0f);
     HUDNoiseRetainer->SetRetainRendering(true);
     HUDNoiseRetainer->RequestRender();
@@ -140,7 +148,7 @@ void UTerHUDNoiseRootLayout::NativeTick(const FGeometry& MyGeometry, float InDel
         StopNoise();
         ResetDeathPresentation();
     }
-    if (ActiveStrength <= 0.0f && (!bDeathStarted || bDeathComplete))
+    if (ActiveDuration <= 0.0f && (!bDeathStarted || bDeathComplete))
     {
         return;
     }
@@ -160,20 +168,34 @@ void UTerHUDNoiseRootLayout::NativeTick(const FGeometry& MyGeometry, float InDel
 
 void UTerHUDNoiseRootLayout::UpdateNoise(const float DeltaTime)
 {
-    if (ActiveStrength <= 0.0f || !NoiseMID)
+    if (ActiveDuration <= 0.0f || !NoiseMID)
     {
         return;
     }
-    Elapsed += DeltaTime;
+    Elapsed += FMath::Max(0.0f, DeltaTime);
     if (Elapsed >= ActiveDuration)
     {
         StopNoise();
         return;
     }
-    // 한 개의 시간 값만 연출 중 전송한다. 일시정지·시간 배율을 HUD와 일치시킨다.
+    // 패턴 시간과 변경된 강도만 보낸다. 모든 이벤트가 동일한 프로필 보간을 사용한다.
     static const FName NoiseAgeName(TEXT("NoiseAge"));
     NoiseMID->SetScalarParameterValue(NoiseAgeName, Elapsed);
+    const float Strength = GetNoiseStrength();
+    if (ActiveStrength != Strength)
+    {
+        static const FName StrengthName(TEXT("NoiseStrength"));
+        NoiseMID->SetScalarParameterValue(StrengthName, Strength);
+        ActiveStrength = Strength;
+    }
     HUDNoiseRetainer->RequestRender();
+}
+
+float UTerHUDNoiseRootLayout::GetNoiseStrength() const
+{
+    const float Time = ActiveDuration > 0.0f ? Elapsed / ActiveDuration : 1.0f;
+    const float Progress = UTerUIEffectLibrary::EvaluateProgress(ActiveProfile.Curve, Time);
+    return FMath::Lerp(ActiveProfile.Strength, ActiveProfile.EndStrength, Progress);
 }
 
 void UTerHUDNoiseRootLayout::ResetDeathPresentation()
@@ -195,8 +217,10 @@ void UTerHUDNoiseRootLayout::UpdateDeathBlink(const float DeltaTime)
     {
         return;
     }
-    DeathElapsed += DeltaTime;
-    if (DeathBlinkDuration <= 0.0f || DeathElapsed >= DeathBlinkDuration)
+    DeathElapsed += FMath::Max(0.0f, DeltaTime);
+    const float BlinkElapsed = DeathElapsed - FMath::Max(0.0f, DeathBlinkDelay);
+    if (BlinkElapsed < 0.0f) return;
+    if (DeathBlinkDuration <= 0.0f || BlinkElapsed >= DeathBlinkDuration)
     {
         HUDNoiseRetainer->SetRenderOpacity(0.0f);
         HUDNoiseRetainer->SetVisibility(ESlateVisibility::Collapsed);
@@ -206,7 +230,7 @@ void UTerHUDNoiseRootLayout::UpdateDeathBlink(const float DeltaTime)
     }
     // BP에 구성된 HUD 그룹을 한 번에 점멸시켜 타겟·아머와 일반 HUD의 종료를 맞춘다.
     const float Opacity = UTerUIEffectLibrary::GetToggleBlink(
-        DeathElapsed / DeathBlinkDuration, DeathBlinkCount);
+        BlinkElapsed / DeathBlinkDuration, DeathBlinkCount);
     if (HUDNoiseRetainer->GetRenderOpacity() != Opacity)
     {
         HUDNoiseRetainer->SetRenderOpacity(Opacity);
@@ -215,6 +239,7 @@ void UTerHUDNoiseRootLayout::UpdateDeathBlink(const float DeltaTime)
 
 void UTerHUDNoiseRootLayout::StopNoise()
 {
+    ActiveProfile = FTerHUDNoiseProfile();
     ActiveStrength = 0.0f;
     ActiveDuration = 0.0f;
     Elapsed = 0.0f;

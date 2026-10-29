@@ -1,5 +1,15 @@
 # 설계
 
+## 공통 노이즈 프로필 — 현재 구현
+
+모든 FTerHUDNoiseProfile에 Strength(BP 표시명 Start Strength), EndStrength, Duration, Curve를 둔다. 사망 전용 EndStrength/GrowthDuration/GrowthCurve는 제거했다. Strength의 기존 직렬화 이름은 유지해 사용자 시작값을 보존한다. 일반 피격·파괴는 EndStrength=0, 사망은 EndStrength=2를 기본값으로 한다. 기존 사용자 Duration은 보존하며 하나의 Duration이 전체 보간 시간을 제어한다.
+
+StartNoise가 활성 프로필을 복사해 Curve의 수명을 유지한다. GetNoiseStrength는 Elapsed/Duration → 공통 UIEffectLibrary.EvaluateProgress → 시작/종료 Lerp 한 경로만 사용한다. UpdateNoise는 패턴용 NoiseAge 및 변경된 NoiseStrength만 전송한다. 셰이더는 전달된 현재 강도를 사용하며 숨겨진 감쇠 envelope·사망 분기·중복 진행률 입력은 없다. Dropout의 최종 0~1 제한은 유지한다.
+
+시작0→종료양수도 지원하도록 활성 판단은 ActiveDuration을 사용한다. 일반 이벤트의 겹침 우선순위는 프로필 시작/종료 중 큰 값으로 비교한다. 사망 이벤트 수신은 기존 노이즈를 정리한 후 동일 StartNoise를 호출한다. 이 이벤트 우선권과 HUD 숨김 처리는 강도 보간 알고리즘과 별개다. StopNoise에서 활성 프로필/Curve 참조를 해제한다. 새 Tick·타이머·레이아웃 변경은 없다.
+
+2026-10-29 요구 정정: 사망 소멸 속도 조정 대신 별도 DeathBlinkDelay=0.5초를 추가했다. DeathElapsed에서 대기 시간을 뺀 BlinkElapsed로 기존 공통 블링크를 평가한다. 지연 중 HUD 불투명도는 유지하며, 블링크 시간이 0이어도 지연 뒤에 숨긴다. DeathBlinkDuration은 원래 0.45초로 복원한다. 메시지 경로·노이즈 프로필·점멸 횟수는 유지하고 타이머는 추가하지 않는다. 기존 월드 델타 및 리셋 경로를 재사용한다.
+
 요구: Wind처럼 얇은 가로 조각이 찢기고, 주변 HUD는 강하게 왜곡되며 중앙은 3~5개 얇은 줄을 제외하면 선명하다. 공격 입력이 아니라 실제 피해/사망 결과를 기준으로 라우터 트리거를 사용한다.
 
 FTerHUDNoiseMessage(Avatar, Event)를 Ter.Player.UI.HUD.Noise로 발행한다. UTerPlayerCombatComponent::HandleDamageResolved에서 실제 체력/쉴드 피해만 발행하고 회피/무피해는 제외한다. 치명타는 Hit를 생략하고 EnterDeath가 Death를 한 번 발행한다. 쉴드 파괴는 재생 예약 전에 실제 남은 수치로 판별한다. 현재 전투 경로의 로컬 플레이어 모델을 따른다. GameplayMessageSubsystem은 네트워크 복제 시스템이 아니다.

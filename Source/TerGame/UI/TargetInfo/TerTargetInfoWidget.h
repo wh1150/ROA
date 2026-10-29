@@ -1125,7 +1125,7 @@ private:
     bool IsLeaderReady() const;
     // --- 진행 커브를 0~1로 제한하고 시작/종료 값을 보장한다. 점멸 커브는 별도로 평가한다.
     static float EvaluateScanProgress(const UCurveFloat* Curve, float Time, bool bEaseOut = false);
-    void UpdateCornerScanMarker(const FGeometry& Geometry);
+    void UpdateCornerScanMarker(const FGeometry& Geometry, float DeltaTime = 0.0f);
     // --- 선→박스→내용의 최초 패널 연출을 진행한다.
     void UpdateInfoReveal(float DeltaTime);
     // --- 최소 두께를 반영한 코너 마커 두께를 반환한다.

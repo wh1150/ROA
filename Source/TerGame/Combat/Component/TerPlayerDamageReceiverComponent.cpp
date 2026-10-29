@@ -11,6 +11,39 @@
 #include "Combat/GAS/TerGE_PoiseDamage.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "GameFramework/Actor.h"
+#include "Combat/Component/TerGuardEffectComponent.h"
+#include "Player/Component/TerWeaponPresentationComponent.h"
+#include "TransformMotion/TerPresentationActor.h"
+#include "VFX/TerPlayerShieldVFXComponent.h"
+
+bool UTerPlayerDamageReceiverComponent::ResolveHitEffectTransform(const FTerGameplayEffectContext& Context,
+	const FTerCombatHitData& Hit, const FTerDamageResolution& Resolution, FTransform& OutTransform) const
+{
+	const AActor* Owner = GetOwner();
+	if (!Owner) return false;
+	const bool bGuard = Resolution.DefenseResult == ETerDamageDefenseResult::Guarded
+		|| Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard
+		|| Resolution.DefenseResult == ETerDamageDefenseResult::GuardBroken;
+	if (bGuard)
+	{
+		const auto* Presentation = Owner->FindComponentByClass<UTerWeaponPresentationComponent>();
+		const auto* Weapon = Presentation ? Presentation->GetActionPresentedActor() : nullptr;
+		const auto* Guard = Weapon ? Weapon->FindComponentByClass<UTerGuardEffectComponent>() : nullptr;
+		if (!Guard) return false;
+		OutTransform = FTransform(Hit.GetAttackDirection().GetSafeNormal(UE_SMALL_NUMBER,
+			-Owner->GetActorForwardVector()).Rotation(), Guard->GetComponentLocation());
+		return true;
+	}
+	if (Resolution.bHadRegenerativeArmor)
+	{
+		if (const auto* Shield = Owner->FindComponentByClass<UTerPlayerShieldVFXComponent>())
+		{
+			OutTransform = Shield->GetImpactTransform(Context, Hit);
+			return true;
+		}
+	}
+	return false;
+}
 
 bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	const FTerCombatHitRequest& Request,
@@ -59,6 +92,8 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 		&& (bPerfectGuard || AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Guarding));
 
 	FTerDamageResolution Resolution;
+	Resolution.bHadRegenerativeArmor = bHasRegenerativeArmor && AbilitySystem->GetNumericAttribute(
+		UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()) > 0.0f;
 	const float IncomingPoiseDamage = bHasPoiseSpec
 		? Request.PoiseDamageSpec.Data->GetSetByCallerMagnitude(TerCombatGameplayTags::Data_PoiseDamage, false, 0.0f)
 		: 0.0f;

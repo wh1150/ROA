@@ -1,5 +1,33 @@
 # 코너스캔 위젯 분리 진행도
 
+## 자동화 후 월드 가속 진단·복구
+
+- 재현 측정: Global/플레이어/보스 Custom Time Dilation은 1, 고정 프레임레이트는 비활성인데 실제 17.59초 동안 게임 시간 26.03초(약 1.48배) 진행. 월드 델타는 고정 1/60초였다.
+- 원인 확인: 현재 에디터 로그에 Narsha 자동화 테스트 호출 직전 BenchmarkMode 1 실행 및 고정 60 FPS 모드 활성화 기록이 있었고 해제 기록은 없었다. 엔진 플러그인 명령 구현까지 확인했다.
+- `NarshaMCP.BenchmarkMode 0` 실행 후 해제 로그 확인. 실제 37.016초 동안 게임 37.000초, 비율 0.99956으로 정상 복구 확인. 측정 결과는 Saved/WorldTickProbeResult.json.
+- 게임플레이/시간 제어 소스·프로젝트 설정 변경 없음. 추가 자동화 테스트는 실행하지 않았다. 이후 테스트 종료 단계에 도구 모드 해제·시간 진행률 검증을 포함한다.
+- 앞선 답변에서 테스트와 무관하다고 단정한 내용은 이 진단 결과로 정정한다.
+
+## 거리 비례 추적 댐핑
+
+- 구현: 위치/크기 독립 지수 댐핑, 오차 비례 가속·속도 상한·정규화 데드존.
+- 기존 코너/점/BP 배경이 표시용 bounds를 공유하고 진입 스케일/회전 연출은 유지한다.
+- 최초 표시·타겟 변경·유실/재표시 초기화, 월드 DeltaTime 및 viewport 재기준화 연결.
+- `Saved/Logs/CornerTracking_Build.log`: 빌드 성공.
+- `Ter.UI.TargetInfo.TEST.CornerTracking` 성공: 오차 비례 추적 가속·상한·해상도 정규화·데드존·정지·최초 표시·유실/재획득·리셋·옵션 해제 검사.
+- `Ter.UI.TargetInfo.Presentation` 성공: 기존 코너스캔 시계·변환·패딩·배경 전달 회귀 확인.
+- 관련 CornerScan/TargetInfoHUD/ArmorInfoLayout BP 컴파일 오류 0. CDO에서 새 Tracking 기본값 반영 확인.
+- 초기 정지 검사에서 박스 재조합에 의한 부동소수점 차이를 발견해 DeltaTime 0에서는 좌표를 그대로 보존하도록 보완했다.
+- 실제 플레이 화면의 추적 감각은 이번 변경 후 직접 시각 검증하지 않았다. BP 값 튜닝이 필요한 경우 Position/Size를 독립적으로 조절한다.
+
+## 2026-10-29 BP 배경 이관
+
+- NativePaint의 배경 MakeBox 제거, WBP_TargetCornerScan에 BackgroundBounds/BackgroundImage 배치.
+- BP가 머티리얼·Position/Size/Color 이벤트를 받아 실제 구조를 제어한다.
+- 변경 없는 배경 프레임은 이벤트 재전송하지 않고, 기존 선·점 연출은 C++에 유지한다.
+- 빌드 성공: Saved/Logs/HUDResponsibilitySplit_FinalBuild.log.
+- CornerBackgroundFrame 및 기존 Presentation 회귀 테스트 성공. CornerScan/TargetInfoHUD/ArmorInfoLayout BP 컴파일 오류 0. 실제 화면 시각 비교의 제한은 HUDResponsibilities/03_Progress.md에 기록했다.
+
 2026-10-18
 
 - 구현 완료: 전용 TerTargetCornerScanWidget, 기존 선·점 Paint 이전.

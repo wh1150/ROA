@@ -9,6 +9,7 @@ class UTerFluidInteractionComponent;
 class UMaterialInstanceDynamic;
 class UAnimMontage;
 class UNiagaraComponent;
+class UTerDamageVFXComponent;
 class UAudioComponent;
 
 // BP_Boss_Crunch에서 Crunch 메시, AnimBP, 패턴 데이터와 초기 수치를 설정한다.
@@ -35,6 +36,19 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|VFX")
 	TObjectPtr<UTerFluidInteractionComponent> FluidInteraction;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|VFX")
+	TObjectPtr<UTerDamageVFXComponent> DamageVFX;
+
+	// Checked when an attack's flame notify starts; Niagara owns the visual envelope.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Boss|VFX|Flame Punch")
+	bool bEnableFlamePunch = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Boss|VFX|Flame Punch", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float FlamePunchHealthThreshold = 0.5f;
+
+	UFUNCTION(BlueprintPure, Category="Boss|VFX|Flame Punch")
+	bool IsFlamePunchActive() const;
 
 	UPROPERTY(EditDefaultsOnly, Category="Boss|VFX", meta=(ClampMin="0.0", Units="s"))
 	float ArmGlowFadeDuration = 0.4f;

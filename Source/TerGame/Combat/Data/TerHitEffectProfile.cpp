@@ -2,6 +2,12 @@
 
 #include "NiagaraSystem.h"
 
+UNiagaraSystem* UTerHitEffectProfile::GetTaggedEffect(const FGameplayTag& AttackTag) const
+{
+	const TObjectPtr<UNiagaraSystem>* Effect = AttackTag.IsValid() ? ByAttackTag.Find(AttackTag) : nullptr;
+	return Effect ? Effect->Get() : nullptr;
+}
+
 UNiagaraSystem* UTerHitEffectProfile::GetEffect(const ETerAttackType AttackType) const
 {
 	switch (AttackType)
