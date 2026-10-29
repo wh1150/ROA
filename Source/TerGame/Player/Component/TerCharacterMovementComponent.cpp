@@ -291,6 +291,7 @@ FVector2D UTerCharacterMovementComponent::GetMovementInputScaleValue(const FVect
 
 bool UTerCharacterMovementComponent::HasMovementInput() const
 {
+	if (bInteractionApproach) return !InteractionApproachInput.IsNearlyZero();
 	const UEnhancedInputComponent* InputComponent = LocomotionInputComponent.Get();
 	return InputComponent &&
 		((MoveInputAction && !InputComponent->GetBoundActionValue(MoveInputAction).Get<FVector2D>().IsNearlyZero()) ||
@@ -404,6 +405,7 @@ void UTerCharacterMovementComponent::UpdateMovementReferenceYaw(float ControlYaw
 
 FVector UTerCharacterMovementComponent::GetWorldMovementInput() const
 {
+	if (bInteractionApproach) return InteractionApproachInput;
 	const APlayerController* Controller = CharacterOwner ? CharacterOwner->GetController<APlayerController>() : nullptr;
 	const UEnhancedPlayerInput* PlayerInput = Controller ? Cast<UEnhancedPlayerInput>(Controller->PlayerInput) : nullptr;
 	if (!PlayerInput)
@@ -600,6 +602,7 @@ float UTerCharacterMovementComponent::GetDashProgress() const
 
 float UTerCharacterMovementComponent::GetMaxSpeed() const
 {
+	if (bInteractionApproach) return InteractionApproachSpeed;
 	if (bIsDashing && DashTimeRemaining > 0.0f && IsMovingOnGround())
 	{
 		return DashSpeed;
@@ -616,6 +619,7 @@ float UTerCharacterMovementComponent::GetMaxSpeed() const
 
 bool UTerCharacterMovementComponent::ShouldBlockMovementInput() const
 {
+	if (bInteractionApproach) return true;
 	if (!MovementModifierSet)
 	{
 		return false;
@@ -922,7 +926,7 @@ void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInpu
 		(LocomotionInputState.bWantsToStrafe || LocomotionInputState.bWantsToAim || bGuardMovement)));
 	bOrientRotationToMovement = !bUseControllerDesiredRotation;
 	const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
-	if (bIsDashing || (AbilitySystem &&
+	if (bInteractionApproach || bIsDashing || (AbilitySystem &&
 		(AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Attack) ||
 		 AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_ChargeInput) ||
 		 AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Charge) ||
@@ -975,7 +979,7 @@ void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInpu
 
 ETerLocomotionGait UTerCharacterMovementComponent::CalculateDesiredGait(const FVector& PendingInput) const
 {
-	if (bGuardMovement)
+	if (bInteractionApproach || bGuardMovement)
 	{
 		return ETerLocomotionGait::Walk;
 	}

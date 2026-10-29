@@ -7,6 +7,8 @@
 #include "Interaction/TerInteractable.h"
 #include "Interaction/Action/TerInteractionAction_Rest.h"
 #include "Player/Component/TerInteractionComponent.h"
+#include "Player/Abilities/TerAbilityTask_InteractionApproach.h"
+#include "Player/Event/TerPlayerEventTags.h"
 #include "Player/TerPlayerTags.h"
 #include "TerLogChannels.h"
 
@@ -25,6 +27,13 @@ UTerGameplayAbility_Interact::UTerGameplayAbility_Interact()
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Guard);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_UseItem);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Rest);
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Interact);
+	BlockAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_Attack);
+	BlockAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_ChargeInput);
+	BlockAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_Charge);
+	BlockAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_Dash);
+	BlockAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_Guard);
+	BlockAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_UseItem);
 }
 
 void UTerGameplayAbility_Interact::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -48,7 +57,25 @@ void UTerGameplayAbility_Interact::ActivateAbility(const FGameplayAbilitySpecHan
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, !bApplied);
 		return;
 	}
-	if (AActor* Target = ActiveOption.Target.Get())
+	UAbilityTask_WaitGameplayEvent* DamageTask = UAbilityTask_WaitGameplayEvent::WaitGameplayEvent(this, TerPlayerEventTags::Damaged);
+	DamageTask->EventReceived.AddDynamic(this, &ThisClass::HandleDamaged);
+	DamageTask->ReadyForActivation();
+	UTerAbilityTask_InteractionApproach* Task = UTerAbilityTask_InteractionApproach::Create(this, ActiveOption);
+	Task->Finished.AddDynamic(this, &ThisClass::HandleApproachFinished);
+	Task->ReadyForActivation();
+}
+
+void UTerGameplayAbility_Interact::HandleApproachFinished(bool bSucceeded)
+{
+	if (!IsActive()) return;
+	ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo());
+	const UTerInteractionComponent* Interaction = Character ? Character->GetInteractionComponent() : nullptr;
+	if (!bSucceeded || !Interaction || !Interaction->IsCurrentOptionValid(ActiveOption))
+	{
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+		return;
+	}
+	if (AActor* Target = ActiveOption.Target.Get(); Target && !ITerInteractable::Execute_RequiresInteractionApproach(Target, Character, ActiveOption))
 	{
 		FVector Direction = Target->GetActorLocation() - Character->GetActorLocation();
 		Direction.Z = 0.0f;
@@ -57,7 +84,7 @@ void UTerGameplayAbility_Interact::ActivateAbility(const FGameplayAbilitySpecHan
 	if (!ActiveOption.Montage)
 	{
 		ExecuteSnapshot();
-		EndAbility(Handle, ActorInfo, ActivationInfo, true, !bApplied);
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, !bApplied);
 		return;
 	}
 	UAbilityTask_WaitGameplayEvent* EventTask = UAbilityTask_WaitGameplayEvent::WaitGameplayEvent(this, TerPlayerTags::Event_Interaction_Apply, nullptr, true, true);
@@ -68,6 +95,11 @@ void UTerGameplayAbility_Interact::ActivateAbility(const FGameplayAbilitySpecHan
 	MontageTask->OnInterrupted.AddDynamic(this, &ThisClass::HandleMontageInterrupted);
 	MontageTask->OnCancelled.AddDynamic(this, &ThisClass::HandleMontageInterrupted);
 	MontageTask->ReadyForActivation();
+}
+
+void UTerGameplayAbility_Interact::HandleDamaged(FGameplayEventData Payload)
+{
+	if (IsActive()) EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 }
 
 bool UTerGameplayAbility_Interact::ExecuteSnapshot()

@@ -46,7 +46,17 @@ protected:
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 private:
-	enum class EPhase : uint8 { Sitting, Covering, Processing, Holding, Revealing, Waiting, Rising };
+	enum class EPhase : uint8
+	{
+		Approaching,
+		Sitting,
+		Covering, 
+		Processing,
+		Holding,
+		Revealing,
+		Waiting,
+		Rising
+	};
 	static UTerGameplayAbility_Rest* FindActive(ATerCharacter* Character);
 	bool IsSessionCurrent() const;
 	void Abort();
@@ -62,6 +72,9 @@ private:
 	void HandleRevealTimeout();
 	void TryFinishRise();
 	void HandleInvalidState(FGameplayTag Tag, int32 Count);
+	
+	UFUNCTION()
+	void HandleApproachFinished(bool bSucceeded);
 
 	UFUNCTION()
 	void HandleMontageCompleted();
