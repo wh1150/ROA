@@ -5,16 +5,15 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
-#include "Components/TextBlock.h"
+#include "CommonTextBlock.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/Texture2D.h"
-#include "Styling/CoreStyle.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerKeyHintWidget)
 
 namespace TerUIKeyIcons
 {
-	namespace
+	namespace TerKeyHintWidgetPrivate
 	{
 		const TCHAR* IconRoot = TEXT("/Game/Ter/UI/Foundation/Texture/Controller_Icon");
 
@@ -23,6 +22,7 @@ namespace TerUIKeyIcons
 			return FSoftObjectPath(FString::Printf(TEXT("%s/%s/Default/%s.%s"), IconRoot, Folder, Name, Name));
 		}
 	}
+	using namespace TerKeyHintWidgetPrivate;
 
 	bool IsPlayStationGamepad(const FString& GamepadName)
 	{
@@ -46,6 +46,7 @@ namespace TerUIKeyIcons
 			case ETerUIKeyHint::ResetAll: return MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_backspace"));
 			case ETerUIKeyHint::TabPrevious: return MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_q"));
 			case ETerUIKeyHint::TabNext: return MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_e"));
+			case ETerUIKeyHint::Respawn: return MakePath(TEXT("Keyboard___Mouse"), TEXT("keyboard_r"));
 			}
 		}
 		if (IsPlayStationGamepad(GamepadName))
@@ -58,6 +59,7 @@ namespace TerUIKeyIcons
 			case ETerUIKeyHint::ResetAll: return MakePath(TEXT("PlayStation_Series"), TEXT("playstation_button_square"));
 			case ETerUIKeyHint::TabPrevious: return MakePath(TEXT("PlayStation_Series"), TEXT("playstation_trigger_l1"));
 			case ETerUIKeyHint::TabNext: return MakePath(TEXT("PlayStation_Series"), TEXT("playstation_trigger_r1"));
+			case ETerUIKeyHint::Respawn: return MakePath(TEXT("PlayStation_Series"), TEXT("playstation_button_cross"));
 			}
 		}
 		if (IsNintendoGamepad(GamepadName))
@@ -71,6 +73,7 @@ namespace TerUIKeyIcons
 			case ETerUIKeyHint::ResetAll: return MakePath(TEXT("Nintendo_Switch"), TEXT("switch_button_y"));
 			case ETerUIKeyHint::TabPrevious: return MakePath(TEXT("Nintendo_Switch"), TEXT("switch_button_l"));
 			case ETerUIKeyHint::TabNext: return MakePath(TEXT("Nintendo_Switch"), TEXT("switch_button_r"));
+			case ETerUIKeyHint::Respawn: return MakePath(TEXT("Nintendo_Switch"), TEXT("switch_button_b"));
 			}
 		}
 		switch (Hint)
@@ -81,6 +84,7 @@ namespace TerUIKeyIcons
 		case ETerUIKeyHint::ResetAll: return MakePath(TEXT("Xbox_Series"), TEXT("xbox_button_x"));
 		case ETerUIKeyHint::TabPrevious: return MakePath(TEXT("Xbox_Series"), TEXT("xbox_lb"));
 		case ETerUIKeyHint::TabNext: return MakePath(TEXT("Xbox_Series"), TEXT("xbox_rb"));
+		case ETerUIKeyHint::Respawn: return MakePath(TEXT("Xbox_Series"), TEXT("xbox_button_a"));
 		}
 		return FSoftObjectPath();
 	}
@@ -94,7 +98,8 @@ namespace TerUIKeyIcons
 			ETerUIKeyHint::Reset,
 			ETerUIKeyHint::ResetAll,
 			ETerUIKeyHint::TabPrevious,
-			ETerUIKeyHint::TabNext
+			ETerUIKeyHint::TabNext,
+			ETerUIKeyHint::Respawn
 		};
 		for (const ETerUIKeyHint Hint : Hints)
 		{
@@ -122,7 +127,6 @@ namespace TerUIKeyIcons
 UTerKeyHintWidget::UTerKeyHintWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	LabelFont = FCoreStyle::GetDefaultFontStyle("Regular", 18);
 	SetVisibilityInternal(ESlateVisibility::HitTestInvisible);
 }
 
@@ -132,7 +136,7 @@ TSharedRef<SWidget> UTerKeyHintWidget::RebuildWidget()
 	{
 		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("KeyHintRow"));
 		KeyIcon = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("KeyIcon"));
-		KeyLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("KeyLabel"));
+		KeyLabel = WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("KeyLabel"));
 		UHorizontalBoxSlot* IconSlot = Row->AddChildToHorizontalBox(KeyIcon);
 		IconSlot->SetVerticalAlignment(VAlign_Center);
 		IconSlot->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
@@ -147,7 +151,7 @@ void UTerKeyHintWidget::NativePreConstruct()
 	Super::NativePreConstruct();
 	if (KeyLabel)
 	{
-		KeyLabel->SetFont(LabelFont);
+		if (LabelTextStyle) KeyLabel->SetStyle(LabelTextStyle);
 		KeyLabel->SetText(Label);
 		KeyLabel->SetVisibility(Label.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}

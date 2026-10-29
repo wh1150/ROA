@@ -9,6 +9,12 @@
 #include "Player/TerRespawnTags.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/SOverlay.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UI/Death/TerDeathScreenWidget.h"
+#include "UI/Death/TerRebootWidget.h"
 
 namespace TerPlayerController_RespawnPrivate
 {
@@ -93,6 +99,7 @@ void ATerPlayerController::SetTransitionInputBlocked(bool bBlocked)
 {
 	bTransitionInputBlocked = bBlocked;
 	UpdateTransitionInputBlocker();
+	if (!bBlocked) RefreshDeathPresentation();
 }
 
 void ATerPlayerController::UpdateTransitionInputBlocker()
@@ -139,7 +146,7 @@ bool ATerPlayerController::RequestScreenFade(bool bToBlack, float Duration)
 	return RequestScreenFadeInternal(bToBlack, Duration);
 }
 
-bool ATerPlayerController::RequestScreenFadeInternal(bool bToBlack, float Duration)
+bool ATerPlayerController::RequestScreenFadeInternal(bool bToBlack, float Duration, bool bDeathPresentation)
 {
 	UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
 	if (!IsLocalController() || IsActorBeingDestroyed() || !Viewport || !FSlateApplication::IsInitialized()
@@ -147,7 +154,49 @@ bool ATerPlayerController::RequestScreenFadeInternal(bool bToBlack, float Durati
 	{
 		return false;
 	}
-	if (!ScreenFadeWidget)
+	if (ScreenFadeWidget)
+	{
+		Viewport->RemoveViewportWidgetContent(ScreenFadeWidget.ToSharedRef());
+		ScreenFadeWidget.Reset();
+	}
+	RebootWidget = nullptr;
+	ScreenFadeMID = nullptr;
+	ScreenFadeBrush.SetResourceObject(nullptr);
+	const UTerDeathScreenWidget* Style = bDeathPresentation && DeathScreenClass
+		? DeathScreenClass->GetDefaultObject<UTerDeathScreenWidget>() : nullptr;
+	if (Style && bToBlack)
+	{
+		const float Speed = FMath::IsFinite(Style->EffectSpeed) ? FMath::Clamp(Style->EffectSpeed, 0.25f, 4.0f) : 1.0f;
+		Duration = FMath::Clamp(Style->TVOffDuration / Speed, 0.1f, 5.0f);
+	}
+	UMaterialInterface* Material = Style ? (bToBlack ? Style->TVOffMaterial.Get() : Style->RebootMaterial.Get()) : nullptr;
+	if (Material && Material->GetMaterial()->MaterialDomain == MD_UI)
+	{
+		ScreenFadeMID = UMaterialInstanceDynamic::Create(Material, this);
+		ScreenFadeMID->SetScalarParameterValue(TEXT("Progress"), ScreenFadeAlpha);
+		ScreenFadeMID->SetVectorParameterValue(TEXT("FadeColor"), Style->TransitionColor);
+		ScreenFadeMID->SetScalarParameterValue(TEXT("TileOrder"), Style->TileOrder);
+		ScreenFadeMID->SetScalarParameterValue(TEXT("GridSize"), Style->TileGridSize);
+		ScreenFadeBrush.SetResourceObject(ScreenFadeMID);
+		ScreenFadeBrush.DrawAs = ESlateBrushDrawType::Image;
+		ScreenFadeWidget = SNew(SImage).Image(&ScreenFadeBrush).Visibility(EVisibility::HitTestInvisible);
+		if (!bToBlack)
+		{
+			if (Style->RebootWidgetClass)
+			{
+				RebootWidget = CreateWidget<UTerRebootWidget>(this, Style->RebootWidgetClass);
+				if (RebootWidget)
+				{
+					ScreenFadeWidget = SNew(SOverlay).Visibility(EVisibility::HitTestInvisible)
+						+ SOverlay::Slot()[ScreenFadeWidget.ToSharedRef()]
+						+ SOverlay::Slot()[RebootWidget->TakeWidget()];
+					RebootWidget->SetRebootProgress(1.0f - ScreenFadeAlpha);
+				}
+			}
+			Duration = FMath::IsFinite(Style->RebootDuration) ? FMath::Clamp(Style->RebootDuration, 0.1f, 5.0f) : 2.0f;
+		}
+	}
+	else
 	{
 		ScreenFadeWidget = SNew(SBorder)
 			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
@@ -156,9 +205,9 @@ bool ATerPlayerController::RequestScreenFadeInternal(bool bToBlack, float Durati
 				return FLinearColor(0.0f, 0.0f, 0.0f, WeakThis.IsValid() ? WeakThis->ScreenFadeAlpha : 0.0f);
 			})
 			.Visibility(EVisibility::HitTestInvisible);
-		// CommonLoadingScreen defaults to 10000. This layer bridges its dismissal without exposing the world.
-		Viewport->AddViewportWidgetContent(ScreenFadeWidget.ToSharedRef(), 20000);
 	}
+	// Same cover contract for death and load; the opaque hold survives pawn/widget replacement.
+	Viewport->AddViewportWidgetContent(ScreenFadeWidget.ToSharedRef(), 20000);
 	ScreenFadeFrom = ScreenFadeAlpha;
 	ScreenFadeTo = bToBlack ? 1.0f : 0.0f;
 	ScreenFadeDuration = Duration;
@@ -182,6 +231,8 @@ bool ATerPlayerController::TickScreenFade(float DeltaTime)
 				                       ScreenFadeDuration), 0.0f, 1.0f)
 		                       : 1.0f;
 	ScreenFadeAlpha = FMath::Lerp(ScreenFadeFrom, ScreenFadeTo, Progress);
+	if (ScreenFadeMID) ScreenFadeMID->SetScalarParameterValue(TEXT("Progress"), ScreenFadeAlpha);
+	if (RebootWidget) RebootWidget->SetRebootProgress(1.0f - ScreenFadeAlpha);
 	if (Progress < 1.0f)
 	{
 		return true;
@@ -191,6 +242,9 @@ bool ATerPlayerController::TickScreenFade(float DeltaTime)
 	{
 		GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(ScreenFadeWidget.ToSharedRef());
 		ScreenFadeWidget.Reset();
+		RebootWidget = nullptr;
+		ScreenFadeMID = nullptr;
+		ScreenFadeBrush.SetResourceObject(nullptr);
 	}
 	UpdateTransitionInputBlocker();
 	BroadcastScreenFade(false);
@@ -221,6 +275,9 @@ void ATerPlayerController::CancelScreenFadeInternal()
 		ScreenFadeWidget.Reset();
 	}
 	ScreenFadeAlpha = 0.0f;
+	RebootWidget = nullptr;
+	ScreenFadeMID = nullptr;
+	ScreenFadeBrush.SetResourceObject(nullptr);
 	UpdateTransitionInputBlocker();
 	if (bHadFade)
 	{

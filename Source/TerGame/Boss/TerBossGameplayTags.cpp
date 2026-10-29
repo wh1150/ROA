@@ -31,5 +31,23 @@ namespace BossGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Event_GuardableWindow_End, "Ter.Combat.Event.GuardableWindow.End");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Flight_Begin, "Boss.Event.Flight.Begin");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Flight_End, "Boss.Event.Flight.End");
-	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_JumpAttack_Impact, "Ter.Sound.Boss.Crunch.JumpAttack.Impact");
+	
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_GroundImpact, "Ter.Sound.Boss.Crunch.GroundImpact");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_GroundImpactSmall, "Ter.Sound.Boss.Crunch.GroundImpactSmall");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Clap, "Ter.Sound.Boss.Crunch.Clap");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Swing, "Ter.Sound.Boss.Crunch.Swing");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_SwingFast, "Ter.Sound.Boss.Crunch.SwingFast");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_EngineHumbleLoop, "Ter.Sound.Boss.Crunch.EngineHumbleLoop");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_EngineHumbleOn, "Ter.Sound.Boss.Crunch.EngineHumbleOn");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_EngineHumbleOff, "Ter.Sound.Boss.Crunch.EngineHumbleOff");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Footstep, "Ter.Sound.Boss.Crunch.Footstep");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Footstepsmall, "Ter.Sound.Boss.Crunch.FootstepSmall");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Hop, "Ter.Sound.Boss.Crunch.Hop");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Leap, "Ter.Sound.Boss.Crunch.Leap");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Turn, "Ter.Sound.Boss.Crunch.Turn");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_TurnFast, "Ter.Sound.Boss.Crunch.TurnFast");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_EngineCharging, "Ter.Sound.Boss.Crunch.EngineCharging");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Explode, "Ter.Sound.Boss.Crunch.Explode");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Steam, "Ter.Sound.Boss.Crunch.Steam");
+	UE_DEFINE_GAMEPLAY_TAG(Sound_Crunch_Dizzy, "Ter.Sound.Boss.Crunch.Dizzy");
 }

@@ -46,11 +46,13 @@ protected:
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 private:
-	enum class EPhase : uint8 { Sitting, Covering, Processing, Waiting, Rising };
+	enum class EPhase : uint8 { Sitting, Covering, Processing, Holding, Revealing, Waiting, Rising };
 	static UTerGameplayAbility_Rest* FindActive(ATerCharacter* Character);
 	bool IsSessionCurrent() const;
 	void Abort();
 	void BeginCover();
+	void TryProcessCoveredRest();
+	void BeginReveal();
 	void BeginRise();
 	bool ProcessRest();
 	void PlayMontage(UAnimMontage* Montage);
@@ -96,6 +98,7 @@ private:
 	bool bProcessedRest = false;
 	bool bFogActive = false;
 	bool bFogRevealed = false;
+	bool bFogCovered = false;
 	bool bStandFinished = false;
 	bool bRestStartedSent = false;
 	bool bEnding = false;

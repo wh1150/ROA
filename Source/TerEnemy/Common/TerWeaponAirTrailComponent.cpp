@@ -86,7 +86,7 @@ bool UTerWeaponAirTrailComponent::ReadBladePositions(UMeshComponent* Mesh, FVect
 	return !OutBase.ContainsNaN() && !OutTip.ContainsNaN() && !OutBase.Equals(OutTip, KINDA_SMALL_NUMBER);
 }
 
-void UTerWeaponAirTrailComponent::BeginTrail(USkeletalMeshComponent* AnimationMesh, UAnimNotifyState* NotifySource)
+void UTerWeaponAirTrailComponent::BeginTrail(USkeletalMeshComponent* AnimationMesh, UAnimNotifyState* NotifySource, UNiagaraSystem* NiagaraSystem)
 {
 	StopTrail();
 
@@ -99,7 +99,7 @@ void UTerWeaponAirTrailComponent::BeginTrail(USkeletalMeshComponent* AnimationMe
 
 	if (!bAllowedWorld) return;
 
-	if (World->GetNetMode() == NM_DedicatedServer || !IsValid(TrailSystem) || !IsValid(AnimationMesh)
+	if (World->GetNetMode() == NM_DedicatedServer || !IsValid(NiagaraSystem) || !IsValid(AnimationMesh)
 		|| !IsValid(NotifySource)) return;
 
 	UMeshComponent* Mesh = ResolveSourceMesh(AnimationMesh);
@@ -108,7 +108,7 @@ void UTerWeaponAirTrailComponent::BeginTrail(USkeletalMeshComponent* AnimationMe
 
 	if (!ReadBladePositions(Mesh, BasePosition, TipPosition)) return;
 
-	ActiveTrail = UNiagaraFunctionLibrary::SpawnSystemAttached(TrailSystem.Get(), Mesh, NAME_None, FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true, false, ENCPoolMethod::None, false);
+	ActiveTrail = UNiagaraFunctionLibrary::SpawnSystemAttached(NiagaraSystem, Mesh, NAME_None, FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true, false, ENCPoolMethod::None, false);
 
 	if (!IsValid(ActiveTrail)) return;
 

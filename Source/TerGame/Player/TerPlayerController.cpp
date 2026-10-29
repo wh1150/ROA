@@ -1,6 +1,7 @@
 #include "Player/TerPlayerController.h"
 
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "AIController.h"
 #include "Camera/TerPlayerCameraManager.h"
 #include "Camera/TerCameraMode_SugetAim.h"
@@ -76,6 +77,7 @@ void ATerPlayerController::SetCinematicMode(
 void ATerPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+	RefreshDeathPresentation();
 	LastPlayerInputAt = GetWorld()->GetTimeSeconds();
 	if (!IsLocalController())
 	{
@@ -112,6 +114,7 @@ void ATerPlayerController::BeginPlay()
 
 void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	StopDeathPresentation();
 	if (ATerGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ATerGameMode>() : nullptr)
 	{
 		Mode->NotifyTransitionPawnChanging(this);
@@ -162,6 +165,7 @@ void ATerPlayerController::SetPawn(APawn* InPawn)
 			Mode->NotifyTransitionPawnChanging(this);
 		}
 		ResetLeaveGame();
+		RemoveDeathScreen();
 	}
 	if (InPawn != GetPawn()) CloseSugetCustomization();
 	EndSugetPingAim();
@@ -178,6 +182,7 @@ void ATerPlayerController::SetPawn(APawn* InPawn)
 	InitializePawnLookInput();
 	LastPlayerInputAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	HeldInputKeys.Reset();
+	RefreshDeathPresentation();
 }
 
 bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
@@ -301,6 +306,10 @@ void ATerPlayerController::FlushPressedKeys()
 
 bool ATerPlayerController::TogglePauseMenu()
 {
+	if (const UAbilitySystemComponent* ASC = GetAbilitySystemComponent(); ASC && ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead))
+	{
+		return false;
+	}
 	if (IsTransitionInputBlocked())
 	{
 		return false;
@@ -694,6 +703,7 @@ void ATerPlayerController::InitializePawnLookInput()
 void ATerPlayerController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
+	RefreshDeathPresentation();
 
 	AddInputMappings();
 

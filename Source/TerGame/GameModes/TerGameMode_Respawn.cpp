@@ -71,7 +71,7 @@ bool ATerGameMode::RequestPlayerRespawn(ATerPlayerController* Controller)
 	{
 		return false;
 	}
-	bTransitionOwnsFade = Controller->RequestScreenFadeInternal(true, RespawnFadeOutDuration);
+	bTransitionOwnsFade = Controller->RequestScreenFadeInternal(true, RespawnFadeOutDuration, true);
 	if (!bTransitionOwnsFade)
 	{
 		FinishPlayerTransition(false);
@@ -463,7 +463,7 @@ bool ATerGameMode::TickPlayerTransition(float DeltaTime)
 		{
 			return false;
 		}
-		if (!Controller->RequestScreenFadeInternal(false, RespawnFadeInDuration))
+		if (!Controller->RequestScreenFadeInternal(false, RespawnFadeInDuration, !bTransitionFromLoad))
 		{
 			FinishPlayerTransition(false);
 			return false;
@@ -719,20 +719,7 @@ void ATerGameMode::SetRespawnInputReady(bool bReady)
 		return;
 	}
 	bRespawnInputReady = bReady;
-#if !UE_BUILD_SHIPPING
-	if (GEngine)
-	{
-		if (bReady)
-		{
-			GEngine->AddOnScreenDebugMessage(TerGameMode_RespawnPrivate::RespawnInputDebugKey,
-				MAX_flt, FColor::White, TEXT("버튼을 눌러 부활"));
-		}
-		else
-		{
-			GEngine->RemoveOnScreenDebugMessage(TerGameMode_RespawnPrivate::RespawnInputDebugKey);
-		}
-	}
-#endif
+
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
 		FTerRespawnInputReadyMessage Message;

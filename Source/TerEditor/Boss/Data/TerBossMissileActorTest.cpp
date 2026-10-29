@@ -102,18 +102,40 @@ bool FBossMissileActorTest::RunTest(const FString& Parameters)
 		TEXT("/Game/Ter/Boss/Crunch/Projectile/CV_Crunch_MissileFlight.CV_Crunch_MissileFlight"));
 	TestNotNull(TEXT("The authored flight curve exists"), Curved->FlightPathCurve.Get());
 	Curved->Launch(FVector(500, -500, 0));
-	Curved->Tick(0.3f);
-	TestTrue(TEXT("The custom path initially rises almost vertically"),
-		Curved->GetActorLocation().Z > 200 && Curved->GetActorLocation().X < -480);
-	Curved->Tick(0.3f);
-	TestTrue(TEXT("The custom path crests near the launch side"),
-		Curved->GetActorLocation().Z > 650 && Curved->GetActorLocation().X < -350);
-	Curved->Tick(0.3f);
+	Curved->Tick(0.12f);
+	TestTrue(TEXT("The custom path rises while advancing from launch"),
+		Curved->GetActorLocation().Z > 200 && Curved->GetActorLocation().X > -420);
+	Curved->Tick(0.18f);
+	TestTrue(TEXT("The custom path continues a rounded ascent"),
+		Curved->GetActorLocation().Z > 450 && Curved->GetActorLocation().X > -300);
+	Curved->Tick(0.6f);
 	TestTrue(TEXT("The custom path turns toward its target while descending"),
 		Curved->GetActorLocation().Z < 650 && Curved->GetActorLocation().X > -100);
 	Curved->Tick(0.3f);
 	TestTrue(TEXT("The custom path still impacts its fixed ground target"), Curved->bHasImpacted
 		&& FMath::Abs(Curved->GetActorLocation().X - 500) < 25 && Curved->GetActorLocation().Z >= 7);
+	float MinHeight = TNumericLimits<float>::Max();
+	float MaxHeight = 0.0f;
+	bool bLeft = false;
+	bool bRight = false;
+	for (int32 Index = 0; Index < 32; ++Index)
+	{
+		ABossMissileActor* Varied = World->SpawnActor<ABossMissileActor>(FVector(-500, -800, 100), FRotator::ZeroRotator);
+		Varied->FlightPathCurve = Curved->FlightPathCurve;
+		Varied->ArcHeightScaleRange = FVector2D(0.65, 1.35);
+		Varied->LateralArcSpread = 240.0f;
+		Varied->Launch(FVector(500, -800, 100));
+		Varied->Tick(Varied->FlightDuration * 0.4f);
+		const FVector Sample = Varied->GetActorLocation();
+		MinHeight = FMath::Min(MinHeight, static_cast<float>(Sample.Z));
+		MaxHeight = FMath::Max(MaxHeight, static_cast<float>(Sample.Z));
+		bLeft |= Sample.Y < -800;
+		bRight |= Sample.Y > -800;
+		Varied->Tick(Varied->FlightDuration * 0.6f);
+		TestTrue(TEXT("Varied paths preserve their target"), Varied->GetActorLocation().Equals(FVector(500, -800, 100), 0.1));
+	}
+	TestTrue(TEXT("Missiles use different arc heights"), MaxHeight - MinHeight > 100.0f);
+	TestTrue(TEXT("Missiles arc to both sides"), bLeft && bRight);
 	World->EndPlay(EEndPlayReason::Quit);
 	GEngine->DestroyWorldContext(World);
 	World->DestroyWorld(false);

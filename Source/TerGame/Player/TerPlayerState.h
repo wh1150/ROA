@@ -19,6 +19,7 @@ class UTerItemDefinition;
 class ATerPlayerState;
 struct FOnAttributeChangeData;
 struct FTerPlayerUIHealthRequest;
+struct FTerPlayerUIDashRequest;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FTerSaveSectionBundleReady, ATerPlayerState*);
 
@@ -137,10 +138,19 @@ private:
     void BroadcastHealth();
     void HandleHealthChanged(const FOnAttributeChangeData& Data);
     void HandleHealthRequest(FGameplayTag Channel, const FTerPlayerUIHealthRequest& Message);
+    void BroadcastDashCharges(bool bForce = false);
+    void HandleDashMaximumChanged(const FOnAttributeChangeData& Data);
+    void HandleDashRequest(FGameplayTag Channel, const FTerPlayerUIDashRequest& Message);
+    void HandleDashTagsChanged(FGameplayTag Tag, int32 Count);
+    void FlushDashState();
 
     FDelegateHandle HealthChangedHandle;
     FDelegateHandle MaxHealthChangedHandle;
     FDelegateHandle RegenerativeArmorChangedHandle;
     FDelegateHandle MaxRegenerativeArmorChangedHandle;
     FGameplayMessageListenerHandle HealthRequestHandle;
+    FGameplayMessageListenerHandle DashRequestHandle;
+    FDelegateHandle DashMaximumChangedHandle;
+    FDelegateHandle DashTagsChangedHandle;
+    FTimerHandle DashRefreshTimer;
 };

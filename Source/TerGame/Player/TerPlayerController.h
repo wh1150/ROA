@@ -9,6 +9,7 @@
 #include "Player/TerLeaveGameTypes.h"
 #include "Player/TerRespawnTypes.h"
 #include "UI/TerUIDialogBase.h"
+#include "Styling/SlateBrush.h"
 #include "TerPlayerController.generated.h"
 
 class UAbilitySystemComponent;
@@ -22,6 +23,9 @@ class ATerSuget;
 class UTerSugetPingWidget;
 class UTerPauseMenuWidget;
 class UTerSaveSlotPopupWidget;
+class UTerDeathScreenWidget;
+class UTerRebootWidget;
+class UMaterialInstanceDynamic;
 class UTerConfirmDialogWidget;
 struct FTerSaveOperationCompletedMessage;
 class UTerSugetCommandWheelWidget;
@@ -126,6 +130,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|UI")
 	bool IsPauseMenuOpen() const { return PauseMenu != nullptr; }
 
+	/** Experience ActivateTerUI owns configuration/preload; this controller owns on-demand display. */
+	void ConfigureDeathScreen(TSubclassOf<UTerDeathScreenWidget> WidgetClass, UObject* ConfigurationOwner);
+	void ClearDeathScreenConfiguration(UObject* ConfigurationOwner);
+
 	/** Call after initial confirmation. False means not accepted; never leaves on rejection. */
 	UFUNCTION(BlueprintCallable, Category="Ter|UI|LeaveGame")
 	bool RequestLeaveGame(ETerLeaveGameAction Action, bool bSaveBeforeLeaving, UObject* RequestOwner,
@@ -182,15 +190,33 @@ protected:
 	virtual void SetPawn(APawn* InPawn) override;
 	virtual void OnPossess(APawn* InPawn) override;
 	virtual void OnUnPossess() override;
+	virtual void OnRep_PlayerState() override;
 	//~End of AController interface
 
 private:
 	friend class ATerGameMode;
-	bool RequestScreenFadeInternal(bool bToBlack, float Duration);
+	bool RequestScreenFadeInternal(bool bToBlack, float Duration, bool bDeathPresentation = false);
 	void CancelScreenFadeInternal();
 	bool TickScreenFade(float DeltaTime);
 	void UpdateTransitionInputBlocker();
 	void BroadcastScreenFade(bool bCancelled);
+	void RefreshDeathPresentation();
+	void StopDeathPresentation();
+	void RemoveDeathScreen();
+	void HandleDeathTagChanged(FGameplayTag Tag, int32 Count);
+	TWeakObjectPtr<UObject> DeathScreenConfigurationOwner;
+	TWeakObjectPtr<UTerPlayerAbilitySystemComponent> DeathPresentationASC;
+	FDelegateHandle DeathPresentationHandle;
+	UPROPERTY(Transient)
+	TSubclassOf<UTerDeathScreenWidget> DeathScreenClass;
+	UPROPERTY(Transient)
+	TObjectPtr<UTerDeathScreenWidget> DeathScreen;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ScreenFadeMID;
+	UPROPERTY(Transient)
+	TObjectPtr<UTerRebootWidget> RebootWidget;
+	FSlateBrush ScreenFadeBrush;
+	bool bDeathScreenPushing = false;
 	TSharedPtr<SWidget> ScreenFadeWidget;
 	TSharedPtr<IInputProcessor> TransitionInputProcessor;
 	FTSTicker::FDelegateHandle ScreenFadeTicker;

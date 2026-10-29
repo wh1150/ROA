@@ -9,6 +9,8 @@ class UTerFluidInteractionComponent;
 class UMaterialInstanceDynamic;
 class UAnimMontage;
 class UNiagaraComponent;
+class UTerDamageVFXComponent;
+class UAudioComponent;
 
 // BP_Boss_Crunch에서 Crunch 메시, AnimBP, 패턴 데이터와 초기 수치를 설정한다.
 // 피격 박스의 시작 위치/크기는 Crunch에 맞추고, BP에서 모션에 맞게 조절한다.
@@ -35,6 +37,19 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|VFX")
 	TObjectPtr<UTerFluidInteractionComponent> FluidInteraction;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|VFX")
+	TObjectPtr<UTerDamageVFXComponent> DamageVFX;
+
+	// Checked when an attack's flame notify starts; Niagara owns the visual envelope.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Boss|VFX|Flame Punch")
+	bool bEnableFlamePunch = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Boss|VFX|Flame Punch", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float FlamePunchHealthThreshold = 0.5f;
+
+	UFUNCTION(BlueprintPure, Category="Boss|VFX|Flame Punch")
+	bool IsFlamePunchActive() const;
+
 	UPROPERTY(EditDefaultsOnly, Category="Boss|VFX", meta=(ClampMin="0.0", Units="s"))
 	float ArmGlowFadeDuration = 0.4f;
 
@@ -43,6 +58,9 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, Category="Boss|VFX", meta=(ClampMin="0.0", Units="s"))
 	float GroggyGlowFadeInDuration = 1.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Boss|Sound", meta=(ClampMin="0.0", Units="s"))
+	float EngineLoopCrossfadeDuration = 0.3f;
 
 	// Individual attachments can be adjusted on Crunch without changing the reusable systems.
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|VFX|Groggy")
@@ -83,6 +101,15 @@ private:
 	void HandleGlowMontageSection(UAnimMontage* Montage, FName SectionName, bool bLooped);
 	void SetGroggyGlowSuppressed(bool bSuppressed);
 	void UpdateArmGlow();
+	void UpdateEngineLoopSound();
+	void StartEngineLoopSounds(float FadeDuration = 0.0f);
+	UFUNCTION()
+	void HandleEngineStartSoundFinished();
+	TWeakObjectPtr<UAudioComponent> EngineLoopSoundComponents[2];
+	TWeakObjectPtr<UAudioComponent> EngineTransitionSoundComponents[2];
+	bool bEngineSoundActive = false;
+	int32 PendingEngineStartSounds = 0;
+	FTimerHandle EngineLoopCrossfadeTimer;
 	UPROPERTY(ReplicatedUsing=OnRep_ArmGlowActive)
 	bool bArmGlowActive = false;
 	UPROPERTY(ReplicatedUsing=OnRep_GroggyGlowSuppressed)

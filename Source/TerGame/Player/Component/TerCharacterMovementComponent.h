@@ -5,6 +5,7 @@
 #include "Animation/AnimEnums.h"
 #include "GameplayTagContainer.h"
 #include "Player/Data/TerAnimSpeedMatch.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "TerCharacterMovementComponent.generated.h"
 
 class UCurveFloat;
@@ -15,6 +16,7 @@ class UInputAction;
 class UTerCharacterMovementProfile;
 class UTerMovementModifierSet;
 struct FTerDirectionalSpeeds;
+struct FTerPlayerUIDashRequest;
 
 UENUM(BlueprintType)
 enum class ETerLocomotionGait : uint8
@@ -139,6 +141,13 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Dash")
 	int32 GetDashCharges() const;
 
+	// --- 기본 프로필 + GAS 보너스를 적용한 최대 대쉬 횟수.
+	UFUNCTION(BlueprintPure, Category="Ter|Dash")
+	int32 GetMaxDashCharges() const;
+
+	// --- 게임플레이 변경/늦은 HUD 요청에 현재 횟수 스냅샷을 발행한다.
+	void BroadcastDashCharges(bool bForce = false) const;
+
 	UFUNCTION(BlueprintPure, Category="Ter|Dash")
 	float GetDashRechargeTimeRemaining() const { return DashRechargeTimeRemaining; }
 
@@ -173,6 +182,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType,
 		FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration) override;
@@ -289,6 +299,11 @@ private:
 	bool bIsDashing = false;
 	int32 DashAnimationIndex = INDEX_NONE;
 	int32 UsedDashCharges = 0;
+
+	// --- 변경 없는 상태 메시지 중복 발행을 막는다. 늦은 HUD 요청은 bForce로 스냅샷을 받는다.
+	mutable int32 LastDashCharges = INDEX_NONE;
+	mutable int32 LastMaxDashCharges = INDEX_NONE;
+	mutable bool bLastCanDash = false;
 	float DashRechargeTimeRemaining = 0.0f;
 	bool bAttackRotationAllowed = false;
 	bool bAttackRotationWindowActive = false;
@@ -302,6 +317,11 @@ private:
 	FVector2D HeldMovementInputDirection = FVector2D::ZeroVector;
 	float AttackWallCorrectionDistance = 0.0f;
 	FVector DashDirection = FVector::ZeroVector;
+	// --- 실제 이동 방향만 변경 시 발행한다. HUD는 게임플레이 이동 구현을 조회하지 않는다.
+	void BroadcastHUDMotion(bool bForce = false);
+	void HandleHUDMotionRequest(FGameplayTag Channel, const FTerPlayerUIDashRequest& Message);
+	FGameplayMessageListenerHandle HUDMotionRequest;
+	FVector2D LastHUDMovement = FVector2D::ZeroVector;
 	FVector2D DashLocalDirection = FVector2D::ZeroVector;
 	float DashBaseSpeed = 0.0f;
 	float DashSpeed = 0.0f;

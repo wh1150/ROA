@@ -56,7 +56,11 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(UI_Burst_ChargeEnded, "Ter.Player.UI.Burst.ChargeEnded");
 	UE_DEFINE_GAMEPLAY_TAG(UI_Health_Changed, "Ter.Player.UI.Health.Changed");
 	UE_DEFINE_GAMEPLAY_TAG(UI_Health_Request, "Ter.Player.UI.Health.Request");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Dash_Changed, "Ter.Player.UI.Dash.Changed");
+	UE_DEFINE_GAMEPLAY_TAG(UI_Dash_Request, "Ter.Player.UI.Dash.Request");
 	UE_DEFINE_GAMEPLAY_TAG(UI_HUD_Noise, "Ter.Player.UI.HUD.Noise");
+	UE_DEFINE_GAMEPLAY_TAG(UI_HUD_Motion, "Ter.Player.UI.HUD.Motion");
+	UE_DEFINE_GAMEPLAY_TAG(UI_HUD_Motion_Request, "Ter.Player.UI.HUD.Motion.Request");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Interaction_PromptChanged, "Ter.Interaction.Message.PromptChanged");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Interaction_Apply, "Ter.Interaction.Event.Apply");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Rest_Presentation, "Ter.Player.Message.Rest.Presentation");

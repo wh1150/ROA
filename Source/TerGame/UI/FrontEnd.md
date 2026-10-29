@@ -1,5 +1,14 @@
 # Ter 메인 메뉴와 옵션
 
+## 메인 메뉴 빈 영역의 포커스 (2026-10-28)
+
+`WBP_MainMenu`의 엔진 기본 속성 `DesiredFocusWidget.WidgetName`을 `StartButton`으로 저장했다.
+별도 BP 변수/노드를 만든 것은 아니며, 실제 Details 패널에서의 표시 위치는 확인하지 않았다.
+메뉴 자체에 포커스가 잡히면 엔진의 UUserWidget 경로가 시작 버튼으로 넘긴다.
+Designer의 최상위 `MenuRoot` Overlay는 Visibility를 `Visible`로 두어 빈 영역도 히트 테스트한다.
+자식 버튼은 기존처럼 클릭 가능하며 레이아웃/애니메이션/C++ 입력 모드는 변경하지 않았다.
+이 설정은 빈 클릭으로 포커스를 잃은 뒤의 기본 복귀 대상이며 마지막 선택 항목을 별도 저장하지 않는다.
+
 - 메인: `/Game/Ter/UI/FrontEnd/WBP_MainMenu`
 - 옵션: `/Game/Ter/UI/FrontEnd/WBP_Options`
 - UI 전용 테스트 맵: `/Game/Ter/UI/L_UITest`

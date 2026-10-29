@@ -4,6 +4,8 @@
 #include "Components/TextRenderComponent.h"
 #include "Curves/CurveFloat.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "NiagaraComponent.h"
+#include "Engine/World.h"
 #include "UI/Foundation/TerUIEffectLibrary.h"
 
 ATerMissileImpactIndicator::ATerMissileImpactIndicator()
@@ -13,7 +15,7 @@ ATerMissileImpactIndicator::ATerMissileImpactIndicator()
     SetActorEnableCollision(false);
 }
 
-void ATerMissileImpactIndicator::Initialize(const float Radius, const FVector& GroundNormal)
+void ATerMissileImpactIndicator::Initialize(const float Radius, const FVector& GroundNormal, const float Duration)
 {
     Visuals.Reset();
     WarningTexts.Reset();
@@ -24,6 +26,22 @@ void ATerMissileImpactIndicator::Initialize(const float Radius, const FVector& G
     bExiting = false;
     SetActorTickEnabled(false);
     SetActorHiddenInGame(false);
+    NiagaraVisual = FindComponentByClass<UNiagaraComponent>();
+    if (UNiagaraComponent* Effect = NiagaraVisual.Get(); Effect && Effect->GetAsset())
+    {
+        // Only launch data is supplied here; Niagara owns reveal, rotation and blink timing.
+        SetActorScale3D(FVector::OneVector);
+        Effect->SetVariableFloat(TEXT("User.Radius"), FMath::Max(1.0f, Radius));
+        Effect->SetVariableFloat(TEXT("User.Duration"), FMath::Max(UE_SMALL_NUMBER, Duration));
+        Effect->SetVariableFloat(TEXT("User.ImpactTime"), -1.0f);
+        const FRotator GroundRotation = FRotationMatrix::MakeFromZ(
+            GroundNormal.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector)).Rotator();
+        Effect->SetVariableVec3(TEXT("User.GroundRotation"), GroundRotation.Euler());
+        NiagaraStartTime = GetWorld()->GetTimeSeconds();
+        Effect->Activate(true);
+        return;
+    }
+    NiagaraVisual.Reset();
     const float Scale = FMath::Max(1.0f, Radius) / FMath::Max(1.0f, ReferenceRadius);
     SetActorScale3D(FVector(Scale, Scale, 1.0));
     static const FName GroundTag(TEXT("MissileIndicator.Ground"));
@@ -66,7 +84,7 @@ void ATerMissileImpactIndicator::Initialize(const float Radius, const FVector& G
 
 void ATerMissileImpactIndicator::SetFlightProgress(const float Progress)
 {
-    if (bExiting)
+    if (bExiting || NiagaraVisual.IsValid())
     {
         return;
     }
@@ -117,6 +135,22 @@ void ATerMissileImpactIndicator::BeginImpact()
 {
     if (bExiting)
     {
+        return;
+    }
+    if (UNiagaraComponent* Effect = NiagaraVisual.Get())
+    {
+        bExiting = true;
+        Effect->SetVariableFloat(TEXT("User.ImpactTime"), GetWorld()->GetTimeSeconds() - NiagaraStartTime);
+        bool bValid = false;
+        const float NiagaraBlinkDuration = Effect->GetVariableFloat(TEXT("User.BlinkDuration"), bValid);
+        if (bValid && NiagaraBlinkDuration > 0.0f)
+        {
+            SetLifeSpan(NiagaraBlinkDuration);
+        }
+        else
+        {
+            Destroy();
+        }
         return;
     }
     SetFlightProgress(1.0f);
