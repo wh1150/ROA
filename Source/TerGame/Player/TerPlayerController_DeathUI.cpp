@@ -2,54 +2,49 @@
 
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
-#include "Engine/LocalPlayer.h"
-#include "GameModes/TerExperienceDefinition.h"
-#include "GameModes/TerExperienceManagerComponent.h"
-#include "GameModes/TerGameFeatureAction_ActivateTerUI.h"
-#include "GameFramework/GameStateBase.h"
 #include "UI/Death/TerDeathScreenWidget.h"
-#include "UI/Subsystem/TerUIManagerSubsystem.h"
-#include "UI/TerUITagList.h"
+#include "UI/Death/TerRebootWidget.h"
 
-void ATerPlayerController::ConfigureDeathScreen(TSubclassOf<UTerDeathScreenWidget> WidgetClass, UObject* ConfigurationOwner)
+void ATerPlayerController::RegisterDeathScreen(UTerDeathScreenWidget* Widget)
 {
-	if (DeathScreenClass != WidgetClass || DeathScreenConfigurationOwner != ConfigurationOwner) RemoveDeathScreen();
-	DeathScreenClass = WidgetClass;
-	DeathScreenConfigurationOwner = ConfigurationOwner;
+	if (!Widget || Widget->GetOwningPlayer() != this) return;
+	if (DeathScreen.Get() != Widget) RemoveDeathScreen();
+	DeathScreen = Widget;
 	RefreshDeathPresentation();
 }
 
-void ATerPlayerController::ClearDeathScreenConfiguration(UObject* ConfigurationOwner)
+void ATerPlayerController::UnregisterDeathScreen(UTerDeathScreenWidget* Widget)
 {
-	if (DeathScreenConfigurationOwner != ConfigurationOwner) return;
-	StopDeathPresentation();
-	DeathScreenClass = nullptr;
-	DeathScreenConfigurationOwner.Reset();
+	if (DeathScreen.Get() == Widget)
+	{
+		RemoveDeathScreen();
+		DeathScreen.Reset();
+	}
+}
+
+void ATerPlayerController::RegisterRebootWidget(UTerRebootWidget* Widget)
+{
+	if (!Widget || Widget->GetOwningPlayer() != this) return;
+	RebootWidget = Widget;
+	if (bDeathTransitionPresentation && DeathScreen.IsValid())
+	{
+		Widget->BeginTransition(ScreenFadeTo > 0.0f, DeathScreen.Get());
+		Widget->SetTransitionProgress(ScreenFadeAlpha);
+	}
+}
+
+void ATerPlayerController::UnregisterRebootWidget(UTerRebootWidget* Widget)
+{
+	if (RebootWidget.Get() == Widget) RebootWidget.Reset();
 }
 
 void ATerPlayerController::RefreshDeathPresentation()
 {
 	if (!IsLocalController() || IsActorBeingDestroyed()) return;
-	if (!DeathScreenConfigurationOwner.IsValid())
-	{
-		const AGameStateBase* State = GetWorld() ? GetWorld()->GetGameState() : nullptr;
-		const UTerExperienceManagerComponent* Experience = State ? State->FindComponentByClass<UTerExperienceManagerComponent>() : nullptr;
-		if (Experience && Experience->IsExperienceLoaded())
-		{
-			for (UGameFeatureAction* Action : Experience->GetCurrentExperienceChecked()->Actions)
-			{
-				if (UTerGameFeatureAction_ActivateTerUI* UI = Cast<UTerGameFeatureAction_ActivateTerUI>(Action))
-				{
-					DeathScreenConfigurationOwner = UI;
-					DeathScreenClass = UI->GetLoadedDeathScreenClass();
-					break;
-				}
-			}
-		}
-	}
 	UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent();
 	if (DeathPresentationASC != ASC)
 	{
+		RemoveDeathScreen();
 		if (UTerPlayerAbilitySystemComponent* Previous = DeathPresentationASC.Get())
 		{
 			Previous->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved).Remove(DeathPresentationHandle);
@@ -69,22 +64,31 @@ void ATerPlayerController::RefreshDeathPresentation()
 	}
 	if (IsTransitionInputBlocked() || !GetPawn() || ASC->GetAvatarActor() != GetPawn()) return;
 	ClosePauseMenu();
-	if (DeathScreen || bDeathScreenPushing || !DeathScreenClass) return;
-	UTerUIManagerSubsystem* Manager = GetGameInstance() ? GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>() : nullptr;
-	if (!Manager || !Manager->IsPolicyInitializedForPlayer(GetLocalPlayer())) return;
-	TGuardValue<bool> Guard(bDeathScreenPushing, true);
-	UTerDeathScreenWidget* Pushed = Cast<UTerDeathScreenWidget>(
-		Manager->PushWidgetForPlayer(GetLocalPlayer(), UITags::UI_Layer_Menu, DeathScreenClass));
-	if (!Pushed) return;
-	// Activation can synchronously replace the pawn/configuration or remove Dead.
-	if (!IsValid(ASC) || GetTerAbilitySystemComponent() != ASC || !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)
-		|| !DeathScreenClass || IsTransitionInputBlocked())
+	if (UTerDeathScreenWidget* Widget = DeathScreen.Get())
 	{
-		Pushed->BeginExit();
-		Manager->RemoveWidgetForPlayer(GetLocalPlayer(), UITags::UI_Layer_Menu, Pushed);
-		return;
+		if (Widget->IsActivated()) return;
+		const float Delay = FMath::IsFinite(Widget->ActivationDelay)
+			? FMath::Max(0.0f, Widget->ActivationDelay) : 0.0f;
+		// 반복 갱신은 기존 대기를 유지한다. 만료 후 사망/아바타/입력 상태를 다시 확인한다.
+		if (!bDeathScreenDelayComplete && Delay > 0.0f)
+		{
+			if (!DeathScreenDelayTicker.IsValid())
+			{
+				DeathScreenDelayTicker = FTSTicker::GetCoreTicker().AddTicker(
+					FTickerDelegate::CreateUObject(this, &ThisClass::HandleDeathScreenDelay), Delay);
+			}
+			return;
+		}
+		Widget->ActivateWidget();
 	}
-	DeathScreen = Pushed;
+}
+
+bool ATerPlayerController::HandleDeathScreenDelay(float)
+{
+	DeathScreenDelayTicker.Reset();
+	bDeathScreenDelayComplete = true;
+	RefreshDeathPresentation();
+	return false;
 }
 
 void ATerPlayerController::HandleDeathTagChanged(FGameplayTag, int32)
@@ -94,18 +98,13 @@ void ATerPlayerController::HandleDeathTagChanged(FGameplayTag, int32)
 
 void ATerPlayerController::RemoveDeathScreen()
 {
-	UTerDeathScreenWidget* Previous = DeathScreen;
-	DeathScreen = nullptr;
-	if (!Previous) return;
-	Previous->BeginExit();
-	if (UTerUIManagerSubsystem* Manager = GetGameInstance() ? GetGameInstance()->GetSubsystem<UTerUIManagerSubsystem>() : nullptr)
+	FTSTicker::GetCoreTicker().RemoveTicker(DeathScreenDelayTicker);
+	DeathScreenDelayTicker.Reset();
+	bDeathScreenDelayComplete = false;
+	if (UTerDeathScreenWidget* Widget = DeathScreen.Get())
 	{
-		Manager->RemoveWidgetForPlayer(GetLocalPlayer(), UITags::UI_Layer_Menu, Previous);
-	}
-	else
-	{
-		Previous->DeactivateWidget();
-		Previous->RemoveFromParent();
+		Widget->BeginExit();
+		Widget->DeactivateWidget();
 	}
 }
 

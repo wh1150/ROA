@@ -2,6 +2,7 @@
 
 #include "Camera/CameraModifier.h"
 #include "Camera/Effect/TerCameraEffect.h"
+#include "Camera/TerCameraMessages.h"
 #include "TerCameraModifier_Effects.generated.h"
 
 class AActor;
@@ -26,11 +27,21 @@ public:
 	void SetCinematicBlocked(bool bBlocked);
 	void PlayDistortion(UMaterialInterface* Material, float Duration, float Strength,
 		UCurveFloat* StrengthCurve, FName StrengthParameterName);
+	void PlayScreenNoise(UObject* Source, const FTerCameraScreenNoiseSettings& Settings);
+	void StopScreenNoise(UObject* Source = nullptr);
 	void PlayChromaticAberration(float Duration, float Intensity, UCurveFloat* IntensityCurve);
 
 	virtual bool ModifyCamera(float DeltaTime, FMinimalViewInfo& InOutPOV) override;
 
 private:
+	friend class FTerScreenNoiseTest;
+	void UpdateScreenNoise();
+	UPROPERTY(Transient)
+	FTerCameraScreenNoiseSettings ScreenNoiseSettings;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ScreenNoiseMID;
+	TWeakObjectPtr<UObject> ScreenNoiseSource;
+	double ScreenNoiseStartedAt = 0.0;
 	void UpdateJustDodge();
 	bool PlayOffset(FGameplayTag EffectTag, const FTerCameraOffsetEffect& Effect);
 	void BeginOffsetStop();

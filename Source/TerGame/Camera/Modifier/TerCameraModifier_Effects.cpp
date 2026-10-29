@@ -12,6 +12,7 @@
 #include "Curves/CurveFloat.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "HAL/PlatformTime.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Data/TerCharacterMovementProfile.h"
 
@@ -366,6 +367,7 @@ void UTerCameraModifier_Effects::StopJustDodgeEffect()
 
 void UTerCameraModifier_Effects::ClearEffects()
 {
+	StopScreenNoise();
 	Runtime.Clear();
 	ResetOffset();
 	ResetAlign();
@@ -493,6 +495,8 @@ void UTerCameraModifier_Effects::UpdateChromaticAberration()
 
 bool UTerCameraModifier_Effects::ModifyCamera(const float DeltaTime, FMinimalViewInfo& InOutPOV)
 {
+	// Death Screen은 시네마 억제 중에도 표시되므로 게임플레이 연출 차단과 별도로 처리한다.
+	UpdateScreenNoise();
 	if (!Runtime.IsBlocked())
 	{
 		UpdateDistortion();
@@ -616,4 +620,43 @@ bool UTerCameraModifier_Effects::ModifyCamera(const float DeltaTime, FMinimalVie
 	}
 
 	return false;
+}
+
+void UTerCameraModifier_Effects::PlayScreenNoise(UObject* Source, const FTerCameraScreenNoiseSettings& Settings)
+{
+	if (!Source || !Settings.Material || !Settings.Material->IsPostProcessMaterial()
+		|| !FMath::IsFinite(Settings.Duration) || Settings.Duration <= 0.0f) return;
+	if (!ScreenNoiseMID || ScreenNoiseSettings.Material != Settings.Material)
+	{
+		ScreenNoiseMID = UMaterialInstanceDynamic::Create(Settings.Material, this);
+	}
+	ScreenNoiseSource = Source;
+	ScreenNoiseSettings = Settings;
+	ScreenNoiseStartedAt = FPlatformTime::Seconds();
+	ScreenNoiseMID->SetScalarParameterValue(TEXT("NoiseAge"), 0.0f);
+	ScreenNoiseMID->SetScalarParameterValue(TEXT("NoiseStrength"), Settings.EvaluateStrength(0.0f));
+}
+
+void UTerCameraModifier_Effects::StopScreenNoise(UObject* Source)
+{
+	if (Source && ScreenNoiseSource.Get() != Source) return;
+	ScreenNoiseMID = nullptr;
+	ScreenNoiseSettings = FTerCameraScreenNoiseSettings();
+	ScreenNoiseSource.Reset();
+}
+
+void UTerCameraModifier_Effects::UpdateScreenNoise()
+{
+	if (!ScreenNoiseMID) return;
+	const float Age = static_cast<float>(FPlatformTime::Seconds() - ScreenNoiseStartedAt);
+	if (!ScreenNoiseSource.IsValid() || Age >= ScreenNoiseSettings.Duration || !CameraOwner)
+	{
+		StopScreenNoise();
+		return;
+	}
+	ScreenNoiseMID->SetScalarParameterValue(TEXT("NoiseAge"), Age);
+	ScreenNoiseMID->SetScalarParameterValue(TEXT("NoiseStrength"), ScreenNoiseSettings.EvaluateStrength(Age));
+	FPostProcessSettings Settings;
+	Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.0f, ScreenNoiseMID));
+	CameraOwner->AddCachedPPBlend(Settings, 1.0f);
 }
