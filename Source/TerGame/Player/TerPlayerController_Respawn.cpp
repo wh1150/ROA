@@ -11,13 +11,10 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/SOverlay.h"
-#include "Widgets/SBoxPanel.h"
-#include "Widgets/Text/STextBlock.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UI/Death/TerDeathScreenWidget.h"
-#include "Slate/SRetainerWidget.h"
-#include "Widgets/Layout/SBox.h"
+#include "UI/Death/TerRebootWidget.h"
 
 namespace TerPlayerController_RespawnPrivate
 {
@@ -162,6 +159,7 @@ bool ATerPlayerController::RequestScreenFadeInternal(bool bToBlack, float Durati
 		Viewport->RemoveViewportWidgetContent(ScreenFadeWidget.ToSharedRef());
 		ScreenFadeWidget.Reset();
 	}
+	RebootWidget = nullptr;
 	ScreenFadeMID = nullptr;
 	ScreenFadeBrush.SetResourceObject(nullptr);
 	const UTerDeathScreenWidget* Style = bDeathPresentation && DeathScreenClass
@@ -184,48 +182,17 @@ bool ATerPlayerController::RequestScreenFadeInternal(bool bToBlack, float Durati
 		ScreenFadeWidget = SNew(SImage).Image(&ScreenFadeBrush).Visibility(EVisibility::HitTestInvisible);
 		if (!bToBlack)
 		{
-			const TSharedRef<SVerticalBox> LeftLog = SNew(SVerticalBox);
-			const TSharedRef<SVerticalBox> RightLog = SNew(SVerticalBox);
-			const TWeakObjectPtr<ATerPlayerController> WeakThis(this);
-			const auto AddLines = [WeakThis, Style](const TSharedRef<SVerticalBox>& Box, const TArray<FText>& Lines, bool bBottomUp)
+			if (Style->RebootWidgetClass)
 			{
-				for (int32 SlotIndex = 0; SlotIndex < Lines.Num(); ++SlotIndex)
+				RebootWidget = CreateWidget<UTerRebootWidget>(this, Style->RebootWidgetClass);
+				if (RebootWidget)
 				{
-					const int32 Index = bBottomUp ? Lines.Num() - SlotIndex - 1 : SlotIndex;
-					const int32 Count = Lines.Num();
-					const FLinearColor Tint = Style->RebootLogColor;
-					Box->AddSlot().AutoHeight().Padding(0.0f, 2.0f)
-					[
-						SNew(STextBlock).Text(Lines[Index]).Font(Style->LogFont)
-						.Justification(ETextJustify::Left)
-						.ColorAndOpacity_Lambda([WeakThis, Index, Count, Tint]()
-						{
-							FLinearColor Color = Tint;
-							const ATerPlayerController* PC = WeakThis.Get();
-							const float Alpha = PC ? PC->ScreenFadeAlpha : 0.0f;
-							const float Appearance = FMath::Clamp(((1.0f - Alpha) - static_cast<float>(Index) / FMath::Max(Count + 1, 1)) * 12.0f, 0.0f, 1.0f);
-							Color.A *= Appearance * FMath::Clamp(Alpha * 5.0f, 0.0f, 1.0f);
-							return FSlateColor(Color);
-						})
-					];
+					ScreenFadeWidget = SNew(SOverlay).Visibility(EVisibility::HitTestInvisible)
+						+ SOverlay::Slot()[ScreenFadeWidget.ToSharedRef()]
+						+ SOverlay::Slot()[RebootWidget->TakeWidget()];
+					RebootWidget->SetRebootProgress(1.0f - ScreenFadeAlpha);
 				}
-			};
-			AddLines(LeftLog, Style->RebootLeftLines, false);
-			AddLines(RightLog, Style->RebootRightLines, true);
-			const auto RetainLog = [this, Style](const TSharedRef<SVerticalBox>& Log) -> TSharedRef<SWidget>
-			{
-				if (!Style->TerminalEffectMaterial) return Log;
-				TSharedRef<SRetainerWidget> Retainer = SNew(SRetainerWidget).RenderOnPhase(true).Phase(0).PhaseCount(1)
-					[SNew(SBox).Padding(20.0f)[Log]];
-				Retainer->SetWorld(GetWorld());
-				Retainer->SetTextureParameter(TEXT("TerminalTexture"));
-				Retainer->SetEffectMaterial(Style->TerminalEffectMaterial);
-				return Retainer;
-			};
-			ScreenFadeWidget = SNew(SOverlay).Visibility(EVisibility::HitTestInvisible)
-				+ SOverlay::Slot()[ScreenFadeWidget.ToSharedRef()]
-				+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(76.0f, 76.0f, 0.0f, 0.0f)[RetainLog(LeftLog)]
-				+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(0.0f, 0.0f, 76.0f, 76.0f)[RetainLog(RightLog)];
+			}
 			Duration = FMath::IsFinite(Style->RebootDuration) ? FMath::Clamp(Style->RebootDuration, 0.1f, 5.0f) : 2.0f;
 		}
 	}
@@ -265,6 +232,7 @@ bool ATerPlayerController::TickScreenFade(float DeltaTime)
 		                       : 1.0f;
 	ScreenFadeAlpha = FMath::Lerp(ScreenFadeFrom, ScreenFadeTo, Progress);
 	if (ScreenFadeMID) ScreenFadeMID->SetScalarParameterValue(TEXT("Progress"), ScreenFadeAlpha);
+	if (RebootWidget) RebootWidget->SetRebootProgress(1.0f - ScreenFadeAlpha);
 	if (Progress < 1.0f)
 	{
 		return true;
@@ -274,6 +242,7 @@ bool ATerPlayerController::TickScreenFade(float DeltaTime)
 	{
 		GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(ScreenFadeWidget.ToSharedRef());
 		ScreenFadeWidget.Reset();
+		RebootWidget = nullptr;
 		ScreenFadeMID = nullptr;
 		ScreenFadeBrush.SetResourceObject(nullptr);
 	}
@@ -306,6 +275,7 @@ void ATerPlayerController::CancelScreenFadeInternal()
 		ScreenFadeWidget.Reset();
 	}
 	ScreenFadeAlpha = 0.0f;
+	RebootWidget = nullptr;
 	ScreenFadeMID = nullptr;
 	ScreenFadeBrush.SetResourceObject(nullptr);
 	UpdateTransitionInputBlocker();
