@@ -57,3 +57,9 @@
 - [x] C++ 빌드 및 BP 컴파일/속성 검증.
 
 - DeathActivationDelay_Build.log 빌드 성공, DeathActivationDelay_BP.log의 DEATH_ACTIVATION_DELAY_BP_VERIFIED 0.0 확인. 지연·취소의 실제 PIE 시간 검사는 아직 수행하지 않았다.
+
+## 리스폰 입력 복귀 조사
+- [x] HUDTest 사망→리스폰 상태 추적: Idle 복귀, 이동/시점 차단 해제, Death collapse 확인(Saved/TEST_RespawnInput_Before.json).
+- [x] 기존 FrontEnd 호스트 Default와 CommonUI no ActiveInputConfig 확인.
+- [x] 사용자가 FrontEnd InputConfig를 Game으로 직접 지정 후 조작 정상 확인.
+- 자동 변경 저장은 중복 에디터 파일 잠금으로 실패했으며, 최종 적용/동작은 사용자의 직접 수정 확인을 근거로 한다. 무관한 파일·컨트롤러 입력 코드는 변경하지 않았다.

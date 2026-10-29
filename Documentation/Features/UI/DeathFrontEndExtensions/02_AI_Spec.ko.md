@@ -36,3 +36,6 @@ Death UI와 같은 실제 시간 시계를 사용한다. 게임플레이 시네�
 통합 후 `FTerCameraStopEffectMessage`의 `};` 누락으로 ScreenNoise 구조체가 중첩 선언되던 UHT 오류를 복구했다. 각 메시지와 설정은 전역 범위의 독립 USTRUCT를 유지한다.
 
 BP 위젯이 ActivationDelay를 소유하고 컨트롤러는 표시 요청 시 CoreTicker 하나만 예약한다. 반복 Refresh는 타이머를 재시작하지 않는다. 만료 시 RefreshDeathPresentation을 다시 호출해 현재 사망 태그/아바타/입력 전환 상태를 재검증한다. 사망 해제, Pawn/ASC 교체, 위젯 해제, 리스폰/컨트롤러 종료 시 RemoveDeathScreen이 예약과 완료 플래그를 초기화한다. 활성화 전에는 배경·텍스트·WorldNoise 메시지를 시작하지 않는다. 기존 Death UI 시계와 같은 실제 시간 기준이다.
+
+## FrontEnd 호스트 입력 정책
+CommonUI 최상위 상시 활성 FrontEnd 호스트가 Default(설정 없음)이면 하위 화면 종료 후 Game 입력을 명시하지 못한다. HUDTest 재현에서 리스폰 상태 Idle, move/look ignore=false, Death 비활성화에도 ActionRouter ActiveInputConfig가 없음을 관찰했다. 호스트 InputConfig=Game을 기본값으로 사용하며 컨트롤러에 강제 SetInputModeGameOnly를 추가하지 않는다.

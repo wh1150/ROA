@@ -37,3 +37,6 @@ MI_DeathWorldTornNoisePP에서 ShiftPixels(가로 이동), RowDensity(줄 밀도
 카메라 메시지 헤더의 구조체 종료 구문 누락을 복구했다. BP 설정과 런타임 연출 동작은 변경하지 않았다.
 
 WBP_DeathScreen → Class Defaults → Ter / Death / Timing → Activation Delay(실제 초). 기본 0초는 기존처럼 즉시 표시한다. 배경·복호화·월드 노이즈가 함께 대기 후 시작한다. 기존 Intro Start Delay는 화면 활성화 후 배경이 완료된 뒤 텍스트를 기다리는 별도 설정이다. 리스폰 입력 준비 시간은 이 속성으로 바뀌지 않는다.
+
+## 리스폰 후 입력 복귀
+WBP_TerUIFrontEndScreen의 Class Defaults → UI / Input → Input Config는 Game으로 설정한다. 상시 활성 FrontEnd 호스트는 게임 입력의 기본값을 제공하며 실제 메뉴의 Menu 설정은 해당 메뉴가 우선 적용한다. 사용자가 직접 Game으로 지정한 뒤 리스폰 조작 정상 복귀를 확인했다.
