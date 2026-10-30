@@ -7,6 +7,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/WorldSettings.h"
 #include "NiagaraComponent.h"
+#include "Sound/TerSoundSubsystem.h"
 
 bool UTerTimeControlSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
@@ -41,6 +42,7 @@ void UTerTimeControlSubsystem::Deinitialize()
 	if (!SlowMotionRequests.IsEmpty())
 	{
 		GetWorld()->GetWorldSettings()->SetTimeDilation(OriginalTimeDilation);
+		if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this)) { Sound->UpdateBossSoundTimeDilation(GetWorld()); }
 		SlowMotionRequests.Reset();
 	}
 	Super::Deinitialize();
@@ -153,6 +155,7 @@ void UTerTimeControlSubsystem::UpdateSlowMotion()
 			FMath::Max(AppliedDilation, UE_SMALL_NUMBER);
 	}
 	UpdateActorEffects();
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this)) { Sound->UpdateBossSoundTimeDilation(GetWorld()); }
 }
 
 void UTerTimeControlSubsystem::RegisterActorEffect(UNiagaraComponent* Effect, AActor* SourceActor)
