@@ -101,8 +101,6 @@ bool ATerGameMode::BeginPlayerTransition(ATerPlayerController* Controller, bool 
 	bTransitionLoadApplied = false;
 	TransitionState = bFromLoad ? ETerPlayerTransitionState::Loading : ETerPlayerTransitionState::FadingOut;
 	TransitionCoveredFrame = 0;
-	TransitionDeadline = FPlatformTime::Seconds() + FMath::Max(
-		10.0f, RespawnFadeOutDuration + RespawnFadeInDuration + 10.0f);
 	Controller->SetTransitionInputBlocked(true);
 	if (Serial != TransitionSerial || !IsValid(Controller) || !IsPlayerTransitionPending())
 	{
@@ -154,7 +152,6 @@ void ATerGameMode::HandleSaveSectionsApplied()
 		return;
 	}
 	bTransitionLoadApplied = true;
-	TransitionDeadline = FPlatformTime::Seconds() + FMath::Max(10.0f, RespawnFadeInDuration + 10.0f);
 }
 
 void ATerGameMode::HandlePlayerLoadCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message)
@@ -383,12 +380,6 @@ bool ATerGameMode::TickPlayerTransition(float DeltaTime)
 		}
 		SetPlayerTransitionState(ETerPlayerTransitionState::FadingOut);
 		return true;
-	}
-	if (TransitionState != ETerPlayerTransitionState::WaitingForLoadingScreen && FPlatformTime::Seconds() > TransitionDeadline)
-	{
-		UE_LOG(LogTer, Error, TEXT("Player transition timed out waiting for avatar/presentation readiness."));
-		FinishPlayerTransition(false);
-		return false;
 	}
 	if (TransitionState == ETerPlayerTransitionState::FadingOut)
 	{

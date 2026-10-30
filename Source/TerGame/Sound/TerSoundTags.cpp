@@ -4,9 +4,11 @@ namespace TerSoundTags
 {
 	UE_DEFINE_GAMEPLAY_TAG(Player_Dash, "Ter.Sound.Player.Dash");
 	UE_DEFINE_GAMEPLAY_TAG(Player_JustDodge, "Ter.Sound.Player.JustDodge");
+	UE_DEFINE_GAMEPLAY_TAG(Player_Scrap, "Ter.Sound.Player.Scrap");
 	UE_DEFINE_GAMEPLAY_TAG(Player_GuardOn, "Ter.Sound.Player.GuardOn");
 	UE_DEFINE_GAMEPLAY_TAG(Player_GuardOff, "Ter.Sound.Player.GuardOff");
 	UE_DEFINE_GAMEPLAY_TAG(Player_GuardHit, "Ter.Sound.Player.GuardHit");
+	UE_DEFINE_GAMEPLAY_TAG(Player_GuardKnockback, "Ter.Sound.Player.GuardKnockback");
 	UE_DEFINE_GAMEPLAY_TAG(Player_PerfectGuard, "Ter.Sound.Player.PerfectGuard");
 	UE_DEFINE_GAMEPLAY_TAG(Player_GuardBreak, "Ter.Sound.Player.GuardBreak");
 	UE_DEFINE_GAMEPLAY_TAG(Player_HitNormal, "Ter.Sound.Player.HitNormal");

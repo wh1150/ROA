@@ -59,13 +59,7 @@ namespace TerConsoleVariables
 	static FAutoConsoleVariableRef CVarNiagaraWarmupDuration(
 		TEXT("ter.Experience.NiagaraWarmupDuration"),
 		NiagaraWarmupDuration,
-		TEXT("How long Niagara warmup components remain active before the experience is marked loaded."),
-		ECVF_Default);
-	static float NiagaraWarmupTimeout = 10.0f;
-	static FAutoConsoleVariableRef CVarNiagaraWarmupTimeout(
-		TEXT("ter.Experience.NiagaraWarmupTimeout"),
-		NiagaraWarmupTimeout,
-		TEXT("Maximum seconds the loading screen waits for warmup Niagara systems to become ready to run (compiled) before continuing."),
+		TEXT("Minimum seconds Niagara warmup components remain active; all systems must also be ready before continuing."),
 		ECVF_Default);
 	static float ExperienceLoadRandomDelayMin = 0.0f;
 	static FAutoConsoleVariableRef CVarExperienceLoadRandomDelayMin(
@@ -995,11 +989,6 @@ void UTerExperienceManagerComponent::PollNiagaraWarmup()
 
 	const double ElapsedSeconds = FPlatformTime::Seconds() - NiagaraWarmupStartTime;
 	const bool bWarmupSettled = ElapsedSeconds >= TerConsoleVariables::NiagaraWarmupDuration && NotReadyCount == 0;
-	if (!bWarmupSettled && ElapsedSeconds >= TerConsoleVariables::NiagaraWarmupTimeout)
-	{
-		FailExperienceLoad(FString::Printf(TEXT("Niagara warmup failed: %d systems not ready after %.2fs."), NotReadyCount, ElapsedSeconds));
-		return;
-	}
 	if (bWarmupSettled)
 	{
 		UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: Niagara warmup finished in %.2f seconds (%d of %d systems not ready)."),

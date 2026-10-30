@@ -3,7 +3,9 @@
 #include "Components/AudioComponent.h"
 #include "Components/SceneComponent.h"
 #include "Engine/GameInstance.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/WorldSettings.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
 #include "Sound/TerSoundCatalog.h"
@@ -15,6 +17,17 @@ namespace TerSoundSubsystemPrivate
 {
 	// AdjustVolume treats nearly-zero targets as a stop request.
 	constexpr float MinimumDuckFadeLevel = 0.001f;
+
+	bool IsBossSound(FGameplayTag SoundTag)
+	{
+		static const FGameplayTag BossSoundTag = FGameplayTag::RequestGameplayTag(TEXT("Ter.Sound.Boss"));
+		return SoundTag.MatchesTag(BossSoundTag);
+	}
+
+	float BossSoundPitch(const UWorld* World)
+	{
+		return World ? FMath::Max(0.01f, World->GetWorldSettings()->GetEffectiveTimeDilation()) : 1.0f;
+	}
 
 	bool CanPlayAudio(const UWorld* World)
 	{
@@ -80,6 +93,11 @@ namespace TerSoundSubsystemPrivate
 
 void UTerSoundSubsystem::Deinitialize()
 {
+	for (const TWeakObjectPtr<UAudioComponent>& Entry : BossSoundComponents)
+	{
+		if (UAudioComponent* Component = Entry.Get()) { Component->SetPitchMultiplier(1.0f); }
+	}
+	BossSoundComponents.Reset();
 	TerSoundSubsystemPrivate::StopPersistentSound(CurrentBGMComponent, FadingBGMComponent, 0.0f);
 	TerSoundSubsystemPrivate::StopPersistentSound(CurrentAmbientComponent, FadingAmbientComponent, 0.0f);
 	FadingBGMComponent = nullptr;
@@ -182,6 +200,18 @@ void UTerSoundSubsystem::Play2D(FGameplayTag SoundTag)
 	if (!TerSoundSubsystemPrivate::CanPlayAudio(GetWorld())) return;
 	if (USoundBase* Sound = FindSound(SoundTag))
 	{
+		if (TerSoundSubsystemPrivate::IsBossSound(SoundTag))
+		{
+			UAudioComponent* Component = UGameplayStatics::CreateSound2D(GetWorld(), Sound, 1.0f,
+				TerSoundSubsystemPrivate::BossSoundPitch(GetWorld()));
+			if (Component)
+			{
+				Component->bIsUISound = false;
+				Component->Play();
+				TrackBossSound(SoundTag, Component);
+			}
+			return;
+		}
 		UGameplayStatics::PlaySound2D(GetWorld(), Sound, 1.0f, 1.0f, 0.0f, nullptr, nullptr, false);
 	}
 }
@@ -199,6 +229,14 @@ void UTerSoundSubsystem::PlayAtLocation(FGameplayTag SoundTag, FVector Location,
 	if (SourceActor && (!IsValid(SourceActor) || SourceActor->GetWorld() != World)) return;
 	if (USoundBase* Sound = FindSound(SoundTag))
 	{
+		if (TerSoundSubsystemPrivate::IsBossSound(SoundTag))
+		{
+			UAudioComponent* Component = UGameplayStatics::SpawnSoundAtLocation(
+				SourceActor ? static_cast<UObject*>(SourceActor) : static_cast<UObject*>(World),
+				Sound, Location, FRotator::ZeroRotator, 1.0f, TerSoundSubsystemPrivate::BossSoundPitch(World));
+			TrackBossSound(SoundTag, Component);
+			return;
+		}
 		UGameplayStatics::PlaySoundAtLocation(World, Sound, Location, FRotator::ZeroRotator,
 			1.0f, 1.0f, 0.0f, nullptr, nullptr, SourceActor);
 	}
@@ -209,16 +247,50 @@ UAudioComponent* UTerSoundSubsystem::SpawnAtLocation(FGameplayTag SoundTag, FVec
 	UWorld* World = GetWorld();
 	if (!TerSoundSubsystemPrivate::CanPlayAudio(World) || Location.ContainsNaN()) return nullptr;
 	USoundBase* Sound = FindSound(SoundTag);
-	return Sound ? UGameplayStatics::SpawnSoundAtLocation(World, Sound, Location) : nullptr;
+	const float Pitch = TerSoundSubsystemPrivate::IsBossSound(SoundTag) ? TerSoundSubsystemPrivate::BossSoundPitch(World) : 1.0f;
+	UAudioComponent* Component = Sound ? UGameplayStatics::SpawnSoundAtLocation(World, Sound, Location,
+		FRotator::ZeroRotator, 1.0f, Pitch) : nullptr;
+	TrackBossSound(SoundTag, Component);
+	return Component;
 }
 
 UAudioComponent* UTerSoundSubsystem::SpawnAttached(FGameplayTag SoundTag, USceneComponent* Component, FName SocketName)
 {
 	if (!TerSoundSubsystemPrivate::CanPlayAudio(GetWorld()) || !IsValid(Component) || Component->GetWorld() != GetWorld()) return nullptr;
 	USoundBase* Sound = FindSound(SoundTag);
-	return Sound ? UGameplayStatics::SpawnSoundAttached(Sound, Component, SocketName,
+	const float Pitch = TerSoundSubsystemPrivate::IsBossSound(SoundTag) ? TerSoundSubsystemPrivate::BossSoundPitch(GetWorld()) : 1.0f;
+	UAudioComponent* Audio = Sound ? UGameplayStatics::SpawnSoundAttached(Sound, Component, SocketName,
 		FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::SnapToTarget, true,
-		1.0f, 1.0f, 0.0f, nullptr, nullptr, true) : nullptr;
+		1.0f, Pitch, 0.0f, nullptr, nullptr, true) : nullptr;
+	TrackBossSound(SoundTag, Audio);
+	return Audio;
+}
+
+void UTerSoundSubsystem::TrackBossSound(FGameplayTag SoundTag, UAudioComponent* Component)
+{
+	if (!Component || !TerSoundSubsystemPrivate::IsBossSound(SoundTag)) { return; }
+	BossSoundComponents.RemoveAllSwap([](const TWeakObjectPtr<UAudioComponent>& Entry)
+	{
+		return !Entry.IsValid() || !Entry->IsPlaying();
+	});
+	BossSoundComponents.Add(Component);
+}
+
+void UTerSoundSubsystem::UpdateBossSoundTimeDilation(UWorld* World)
+{
+	const float Pitch = TerSoundSubsystemPrivate::BossSoundPitch(World);
+	for (int32 Index = BossSoundComponents.Num() - 1; Index >= 0; --Index)
+	{
+		UAudioComponent* Component = BossSoundComponents[Index].Get();
+		if (!Component || !Component->IsPlaying())
+		{
+			BossSoundComponents.RemoveAtSwap(Index);
+		}
+		else if (Component->GetWorld() == World && !FMath::IsNearlyEqual(Component->PitchMultiplier, Pitch))
+		{
+			Component->SetPitchMultiplier(Pitch);
+		}
+	}
 }
 
 void UTerSoundSubsystem::PlayMusic(FGameplayTag SoundTag, float FadeDuration)

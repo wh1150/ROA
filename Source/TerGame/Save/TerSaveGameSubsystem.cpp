@@ -6,7 +6,6 @@
 #include "Engine/World.h"
 #include "Engine/StreamableManager.h"
 #include "System/TerAssetManager.h"
-#include "HAL/PlatformTime.h"
 #include "LoadingScreenManager.h"
 #include "Dom/JsonObject.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
@@ -407,7 +406,6 @@ bool UTerSaveGameSubsystem::RequestRuntimeLoad(const FString& SlotName, const FG
 	RuntimeLoadReason = RequestReason;
 	RuntimeLoadOwner = RuntimeOwner;
 	RuntimeLoadWorld = GetWorld();
-	RuntimeLoadRequestedAt = FPlatformTime::Seconds();
 	RuntimeLoadingManager = GetGameInstance()->GetSubsystem<ULoadingScreenManager>();
 	if (ULoadingScreenManager* Manager = RuntimeLoadingManager.Get())
 	{
@@ -444,8 +442,7 @@ bool UTerSaveGameSubsystem::TickRuntimeLoad(float DeltaTime)
 			LoadingScreenObservedFrame = GFrameCounter;
 		}
 		const bool bScreenReady = LoadingScreenObservedFrame.IsSet() && GFrameCounter > LoadingScreenObservedFrame.GetValue();
-		if (bCanDisplayLoadingScreen && !bScreenReady && FPlatformTime::Seconds() - RuntimeLoadRequestedAt < 2.0) return true;
-		if (bCanDisplayLoadingScreen && !bScreenReady) UE_LOG(LogTer, Warning, TEXT("Ter.SaveGame loading screen did not become ready within 2 seconds; proceeding with runtime load."));
+		if (bCanDisplayLoadingScreen && !bScreenReady) return true;
 		RuntimeLoadPhase = ERuntimeLoadPhase::ReadingCandidate;
 	}
 	if (RuntimeLoadPhase == ERuntimeLoadPhase::ReadingCandidate)

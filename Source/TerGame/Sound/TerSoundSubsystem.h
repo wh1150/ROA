@@ -58,7 +58,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Sound|Playback", meta=(GameplayTagFilter="Ter.Sound"))
 	void PlayUI(FGameplayTag SoundTag);
 
-	/** One-shot without a component registry. SourceActor is the engine concurrency owner. */
+	/** Boss-tagged one-shots follow world slow motion. SourceActor is the engine concurrency owner. */
 	UFUNCTION(BlueprintCallable, Category="Sound|Playback", meta=(GameplayTagFilter="Ter.Sound"))
 	void PlayAtLocation(FGameplayTag SoundTag, FVector Location, AActor* SourceActor = nullptr);
 
@@ -119,8 +119,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Sound|Music")
 	void SetBGMDuckMultiplier(float InMultiplier, float FadeDuration = 0.25f);
 
+	/** Called after the world's slow-motion multiplier changes. */
+	void UpdateBossSoundTimeDilation(UWorld* World);
+
 private:
 	USoundBase* FindSound(FGameplayTag SoundTag);
+	void TrackBossSound(FGameplayTag SoundTag, UAudioComponent* Component);
+	TArray<TWeakObjectPtr<UAudioComponent>> BossSoundComponents;
 
 	UPROPERTY(Transient)
 	TMap<FGameplayTag, TObjectPtr<USoundBase>> SoundsByTag;
