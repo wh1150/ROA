@@ -251,9 +251,6 @@ void ULoadingScreenManager::UpdateLoadingScreen()
 	{
 		const UCommonLoadingScreenSettings* Settings = GetDefault<UCommonLoadingScreenSettings>();
 		
-		// If we don't make it to the specified checkpoint in the given time will trigger the hang detector so we can better determine where progress stalled.
- 		FThreadHeartBeat::Get().MonitorCheckpointStart(GetFName(), Settings->LoadingScreenHeartbeatHangDuration);
-
 		ShowLoadingScreen();
 
  		if ((Settings->LogLoadingScreenHeartbeatInterval > 0.0f) && (TimeUntilNextLogHeartbeatSeconds <= 0.0))
@@ -265,8 +262,6 @@ void ULoadingScreenManager::UpdateLoadingScreen()
 	else
 	{
 		HideLoadingScreen();
- 
- 		FThreadHeartBeat::Get().MonitorCheckpointEnd(GetFName());
 	}
 
 	if (bLogLoadingScreenStatus)

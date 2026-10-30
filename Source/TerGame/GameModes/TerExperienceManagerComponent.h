@@ -148,6 +148,7 @@ public:
 
 private:
 	friend class FTerLoadingReadinessTest;
+	friend class FTerNiagaraWarmupReadinessTest;
 	static bool CanFinishTextureStreaming(double Elapsed, int32 PendingCount, uint64 QuietFrames);
 	UFUNCTION()
 	void OnRep_CurrentExperience();

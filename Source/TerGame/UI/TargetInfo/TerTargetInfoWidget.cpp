@@ -48,7 +48,7 @@ UTerTargetInfoWidget::UTerTargetInfoWidget(const FObjectInitializer& ObjectIniti
     HealthPlacementByRank.Add(TerCombatGameplayTags::Character_Type_Enemy_Normal,
         ETerTargetHealthPlacement::AboveTarget);
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> DefaultLeaderMaterial(
-        TEXT("/Game/Ter/UI/Style/Materials/M_TargetInfoLeader.M_TargetInfoLeader"));
+        TEXT("/Game/Ter/UI/Style/Materials/M_TargetInfo_LeaderLine.M_TargetInfo_LeaderLine"));
     LeaderMaterial = DefaultLeaderMaterial.Object;
 }
 

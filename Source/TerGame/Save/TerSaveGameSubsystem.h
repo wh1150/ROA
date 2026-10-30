@@ -222,7 +222,6 @@ private:
 	TWeakObjectPtr<class ULoadingScreenManager> RuntimeLoadingManager;
 	FTSTicker::FDelegateHandle RuntimeLoadTicker;
 	FDelegateHandle WorldCleanupHandle;
-	double RuntimeLoadRequestedAt = 0.0;
 	TOptional<uint64> LoadingScreenObservedFrame;
 	TOptional<FTerSaveOperationCompletedMessage> RuntimeLoadCompletion;
 	TWeakObjectPtr<UObject> RuntimeOwner;

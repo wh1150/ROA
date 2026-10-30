@@ -137,7 +137,6 @@ private:
 	TWeakObjectPtr<APawn> TransitionPawn;
 	TWeakObjectPtr<AActor> TransitionRestPoint;
 	ETerPlayerTransitionState TransitionState = ETerPlayerTransitionState::Idle;
-	double TransitionDeadline = 0.0;
 	uint64 TransitionCoveredFrame = 0;
 	uint32 TransitionSerial = 0;
 	bool bTransitionFromLoad = false;
