@@ -105,7 +105,7 @@ bool UTerItemFragment_Rechargeable::ResolveUse(const UTerItemInstance& Instance,
 {
 	OutEffects.Reset();
 	FTerItemChargeStageRow Stage;
-	if (!CanUse(Instance, OutError) || !GetCurrentStage(Instance, Stage, OutError))
+	if (!CanUse(Instance, Stage, OutError))
 	{
 		return false;
 	}
@@ -129,13 +129,19 @@ bool UTerItemFragment_Rechargeable::ResolveUse(const UTerItemInstance& Instance,
 
 bool UTerItemFragment_Rechargeable::CanUse(const UTerItemInstance& Instance, FString& OutError) const
 {
+	FTerItemChargeStageRow Stage;
+	return CanUse(Instance, Stage, OutError);
+}
+
+bool UTerItemFragment_Rechargeable::CanUse(const UTerItemInstance& Instance,
+	FTerItemChargeStageRow& OutStage, FString& OutError) const
+{
 	if (Instance.GetStackCount() != 1)
 	{
 		OutError = TEXT("Rechargeable item requires a single-item stack.");
 		return false;
 	}
-	FTerItemChargeStageRow Stage;
-	if (!GetCurrentStage(Instance, Stage, OutError))
+	if (!GetCurrentStage(Instance, OutStage, OutError))
 	{
 		return false;
 	}
@@ -150,7 +156,12 @@ bool UTerItemFragment_Rechargeable::CanUse(const UTerItemInstance& Instance, FSt
 bool UTerItemFragment_Rechargeable::PayUseCost(UTerInventoryManagerComponent& Inventory, UTerItemInstance& Instance) const
 {
 	FString Error;
-	return CanUse(Instance, Error) && ConsumeCharge(Inventory, Instance);
+	FTerItemChargeStageRow Stage;
+	if (!CanUse(Instance, Stage, Error) || !CanMutate(Inventory, Instance))
+	{
+		return false;
+	}
+	return ConsumeValidatedCharge(Inventory, Instance);
 }
 
 bool UTerItemFragment_Rechargeable::CanMutate(const UTerInventoryManagerComponent& Inventory, const UTerItemInstance& Instance) const
@@ -166,6 +177,12 @@ bool UTerItemFragment_Rechargeable::ConsumeCharge(UTerInventoryManagerComponent&
 	{
 		return false;
 	}
+	return ConsumeValidatedCharge(Inventory, Instance);
+}
+
+bool UTerItemFragment_Rechargeable::ConsumeValidatedCharge(
+	UTerInventoryManagerComponent& Inventory, UTerItemInstance& Instance) const
+{
 	FTerItemChargeState* State = Instance.FindMutableRuntimeState<FTerItemChargeState>();
 	if (State->CurrentCharges == 0)
 	{

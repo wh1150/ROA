@@ -24,9 +24,14 @@ void UTerItemFragment::GetInitialRuntimeState(TArray<TInstancedStruct<FTerItemRu
 
 void UTerItemFragment::OnInstanceCreated(UTerItemInstance& Instance) const
 {
-	TArray<TInstancedStruct<FTerItemRuntimeState>> InitialStates;
-	GetInitialRuntimeState(InitialStates);
-	for (const TInstancedStruct<FTerItemRuntimeState>& State : InitialStates)
+	TArray<TInstancedStruct<FTerItemRuntimeState>> FallbackStates;
+	const TArray<TInstancedStruct<FTerItemRuntimeState>>* InitialStates = Instance.InitializingStates;
+	if (Instance.InitializingFragment != this || !InitialStates)
+	{
+		GetInitialRuntimeState(FallbackStates);
+		InitialStates = &FallbackStates;
+	}
+	for (const TInstancedStruct<FTerItemRuntimeState>& State : *InitialStates)
 	{
 		Instance.AddInitialRuntimeState(State);
 	}

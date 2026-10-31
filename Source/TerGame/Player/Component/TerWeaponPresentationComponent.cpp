@@ -860,7 +860,7 @@ void UTerWeaponPresentationComponent::TickComponent(
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-	TArray<FTerEquipmentSlot> EquipmentSlots;
+	TArray<FTerEquipmentSlot, TInlineAllocator<4>> EquipmentSlots;
 	PresentedMeshes.GetKeys(EquipmentSlots);
 	for (const FTerEquipmentSlot EquipmentSlot : EquipmentSlots)
 	{
@@ -879,7 +879,7 @@ void UTerWeaponPresentationComponent::TickTransitionEffects(const FTerEquipmentS
 	}
 
 	bool bAnchorUseChanged = false;
-	const TArray<TObjectPtr<UTerPresentationTransitionEffect>> RealEffects = Entry->ActiveRealEffects;
+	const TArray<TObjectPtr<UTerPresentationTransitionEffect>, TInlineAllocator<4>> RealEffects(Entry->ActiveRealEffects);
 	for (UTerPresentationTransitionEffect* Effect : RealEffects)
 	{
 		Entry = PresentedMeshes.Find(EquipmentSlot);
@@ -904,7 +904,7 @@ void UTerWeaponPresentationComponent::TickTransitionEffects(const FTerEquipmentS
 	{
 		return;
 	}
-	TArray<ATerPresentationActor*> Ghosts;
+	TArray<ATerPresentationActor*, TInlineAllocator<4>> Ghosts;
 	for (const FTerPresentationGhostRun& Run : Entry->GhostRuns)
 	{
 		Ghosts.Add(Run.Ghost);
@@ -926,7 +926,7 @@ void UTerWeaponPresentationComponent::TickTransitionEffects(const FTerEquipmentS
 			continue;
 		}
 		const bool bGhostAlive = IsValid(Ghost);
-		const TArray<TObjectPtr<UTerPresentationTransitionEffect>> GhostEffects = Run->Effects;
+		const TArray<TObjectPtr<UTerPresentationTransitionEffect>, TInlineAllocator<4>> GhostEffects(Run->Effects);
 		for (UTerPresentationTransitionEffect* Effect : GhostEffects)
 		{
 			Run = FindRun();

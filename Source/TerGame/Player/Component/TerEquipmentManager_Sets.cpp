@@ -171,21 +171,17 @@ void UTerEquipmentManagerComponent::RecalculateSets()
 	Definitions.Sort([](const auto& A, const auto& B) { return A.SetTag.ToString() < B.SetTag.ToString(); });
 	for (const auto* Definition : Definitions)
 	{
-		auto Summary = Definition->MakeSummary(Members.FindChecked(Definition->SetTag).Num());
+		TArray<const FTerEquipmentEffectSource*, TInlineAllocator<4>> ActiveSources;
+		ActiveSources.SetNumZeroed(Definition->Stages.Num());
 		for (const auto& Record : SetRuntimes)
-			if (Record.Definition == Definition && Summary.Stages.IsValidIndex(Record.StageIndex))
+		{
+			if (Record.Definition == Definition && ActiveSources.IsValidIndex(Record.StageIndex)
+				&& Record.Runtime && Record.Runtime->IsActive())
 			{
-				auto& Stage = Summary.Stages[Record.StageIndex];
-				Stage.bActive = Record.Runtime && Record.Runtime->IsActive();
-				if (Stage.bActive)
-				{
-					TArray<FTerItemInfoRow> Rows;
-					Record.Runtime->GetEffectSource().GetInfoRows(Rows);
-					Stage.EffectDescriptions.Reset();
-					for (const auto& Row : Rows) Stage.EffectDescriptions.Add(Row.bUseDescription ? Row.Description :
-						FText::Format(NSLOCTEXT("TerEquipmentSet", "Effect", "{0}: {1}"), Row.Label, Row.Value));
-				}
+				ActiveSources[Record.StageIndex] = &Record.Runtime->GetEffectSource();
 			}
+		}
+		auto Summary = Definition->MakeSummary(Members.FindChecked(Definition->SetTag).Num(), ActiveSources);
 		SetSummaries.Add(MoveTemp(Summary));
 	}
 }

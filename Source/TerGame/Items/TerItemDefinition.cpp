@@ -24,23 +24,25 @@
 
 namespace TerItemDefinitionPrivate
 {
-	void CollectRuntimeStateDeclarationErrors(const UTerItemDefinition& Definition, TArray<FString>& Errors)
+	void CollectRuntimeStateDeclarationErrors(const UTerItemDefinition& Definition,
+		const TArray<TArray<TInstancedStruct<FTerItemRuntimeState>>>& InitialStates, TArray<FString>& Errors)
 	{
 		using namespace TerEquipmentValidation;
 		TSet<const UScriptStruct*> DeclaredTypes;
-		for (int32 Index = 0; Index < Definition.Fragments.Num(); ++Index)
+		for (int32 Index = 0; Index < InitialStates.Num(); ++Index)
 		{
-			const auto* Fragment = Definition.Fragments[Index].Get();
-			if (!Fragment) continue;
-			TArray<TInstancedStruct<FTerItemRuntimeState>> InitialStates;
-			Fragment->GetInitialRuntimeState(InitialStates);
-			for (int32 StateIndex = 0; StateIndex < InitialStates.Num(); ++StateIndex)
+			for (int32 StateIndex = 0; StateIndex < InitialStates[Index].Num(); ++StateIndex)
 			{
-				const auto* Type = InitialStates[StateIndex].GetScriptStruct();
+				const auto* Type = InitialStates[Index][StateIndex].GetScriptStruct();
 				const FString Location = Path(&Definition, FString::Printf(TEXT("ItemDefinition.Fragments[%d].RuntimeState[%d]"), Index, StateIndex));
 				if (!Type || Type == FTerItemRuntimeState::StaticStruct() || !Type->IsChildOf(FTerItemRuntimeState::StaticStruct()))
+				{
 					Errors.Add(Message(Location, TEXT("RuntimeState 형식이 유효하지 않음"), GetNameSafe(Type), TEXT("FTerItemRuntimeState derived struct")));
-				if (DeclaredTypes.Contains(Type)) Errors.Add(Message(Location, TEXT("RuntimeState 형식이 중복됨"), GetNameSafe(Type), TEXT("unique type")));
+				}
+				if (DeclaredTypes.Contains(Type))
+				{
+					Errors.Add(Message(Location, TEXT("RuntimeState 형식이 중복됨"), GetNameSafe(Type), TEXT("unique type")));
+				}
 				DeclaredTypes.Add(Type);
 			}
 		}
@@ -139,11 +141,51 @@ bool UTerItemDefinition::HasRuntimeState() const
 	return false;
 }
 
+void UTerItemDefinition::CollectInitialRuntimeStates(
+	TArray<TArray<TInstancedStruct<FTerItemRuntimeState>>>& OutStates) const
+{
+	OutStates.Reset();
+	OutStates.SetNum(Fragments.Num());
+	for (int32 Index = 0; Index < Fragments.Num(); ++Index)
+	{
+		if (const UTerItemFragment* Fragment = Fragments[Index])
+		{
+			Fragment->GetInitialRuntimeState(OutStates[Index]);
+		}
+	}
+}
+
+int32 UTerItemDefinition::GetMaxStackCount(
+	const TArray<TArray<TInstancedStruct<FTerItemRuntimeState>>>& InitialStates) const
+{
+	const FTerItemCommonRow* CommonData = GetCommonData();
+	for (const auto& States : InitialStates)
+	{
+		if (!States.IsEmpty())
+		{
+			return 1;
+		}
+	}
+	return CommonData ? FMath::Max(1, CommonData->MaxStackCount) : 1;
+}
+
 bool UTerItemDefinition::ValidateRuntimeStateDeclarations(FString& OutError) const
 {
+	TArray<TArray<TInstancedStruct<FTerItemRuntimeState>>> InitialStates;
+	CollectInitialRuntimeStates(InitialStates);
+	return ValidateRuntimeStateDeclarations(InitialStates, OutError);
+}
+
+bool UTerItemDefinition::ValidateRuntimeStateDeclarations(
+	const TArray<TArray<TInstancedStruct<FTerItemRuntimeState>>>& InitialStates, FString& OutError) const
+{
 	TArray<FString> Errors;
-	TerItemDefinitionPrivate::CollectRuntimeStateDeclarationErrors(*this, Errors);
-	if (!Errors.IsEmpty()) { OutError = Errors[0]; return false; }
+	TerItemDefinitionPrivate::CollectRuntimeStateDeclarationErrors(*this, InitialStates, Errors);
+	if (!Errors.IsEmpty())
+	{
+		OutError = Errors[0];
+		return false;
+	}
 	return true;
 }
 
@@ -180,7 +222,9 @@ EDataValidationResult UTerItemDefinition::IsDataValid(FDataValidationContext& Co
 		if (HasRuntimeState() && CommonData->MaxStackCount != 1) Errors.Add(Message(CommonPath + TEXT(".MaxStackCount"), TEXT("RuntimeState 아이템은 스택 개수가 1이어야 함"), LexToString(CommonData->MaxStackCount), TEXT("1")));
 		if (CommonData->Price < 0) Errors.Add(Message(CommonPath + TEXT(".Price"), TEXT("가격이 음수임"), LexToString(CommonData->Price), TEXT(">= 0")));
 	}
-	TerItemDefinitionPrivate::CollectRuntimeStateDeclarationErrors(*this, Errors);
+	TArray<TArray<TInstancedStruct<FTerItemRuntimeState>>> InitialStates;
+	CollectInitialRuntimeStates(InitialStates);
+	TerItemDefinitionPrivate::CollectRuntimeStateDeclarationErrors(*this, InitialStates, Errors);
 	TSet<const UClass*> FragmentClasses;
 	FGameplayTagContainer DeclaredActions;
 	int32 UsableFragmentCount = 0;

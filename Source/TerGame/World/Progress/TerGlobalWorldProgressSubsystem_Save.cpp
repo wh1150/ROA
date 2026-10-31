@@ -29,12 +29,34 @@ bool UTerGlobalWorldProgressSubsystem::CaptureSaveData(FString& OutDataJson, FSt
 	for (const FString& Map : MapNames)
 	{
 		FTerWorldProgressMapSaveData& MapData = Data.Maps.Add(Map);
-		MapData.Completed = CompletedByMap.FindChecked(Map).Array();
-		MapData.Completed.Sort([](const FTerWorldProgressKey& A, const FTerWorldProgressKey& B)
+		struct FSortableCompletion
 		{
-			if (A.Kind != B.Kind) return A.Kind.ToString() < B.Kind.ToString();
-			return A.Id.ToString() < B.Id.ToString();
+			FTerWorldProgressKey Key;
+			FString Kind;
+			FString Id;
+		};
+		TArray<FSortableCompletion> Completions;
+		Completions.Reserve(CompletedByMap.FindChecked(Map).Num());
+		for (const FTerWorldProgressKey& Key : CompletedByMap.FindChecked(Map))
+		{
+			FSortableCompletion& Completion = Completions.AddDefaulted_GetRef();
+			Completion.Key = Key;
+			Completion.Kind = Key.Kind.ToString();
+			Completion.Id = Key.Id.ToString();
+		}
+		Completions.Sort([](const FSortableCompletion& A, const FSortableCompletion& B)
+		{
+			if (A.Key.Kind != B.Key.Kind)
+			{
+				return A.Kind < B.Kind;
+			}
+			return A.Id < B.Id;
 		});
+		MapData.Completed.Reserve(Completions.Num());
+		for (const FSortableCompletion& Completion : Completions)
+		{
+			MapData.Completed.Add(Completion.Key);
+		}
 	}
 	Data.LastRest = LastRest;
 	return FTerSaveSectionSerialization::StructToJson(FTerGlobalWorldProgressSaveData::StaticStruct(), &Data, OutDataJson, OutError);

@@ -121,6 +121,11 @@ struct TERGAME_API FTerEquipmentEffectDefinition
 
 	static FTerEquipmentEffectDefinition FromRow(const FTerEquipmentEffectEntry& Entry,
 		const FTerEquipmentEffectRow& Row);
+
+private:
+	friend class UTerItemFragment_EquipmentEffects;
+	static FTerEquipmentEffectDefinition FromRow(const FTerEquipmentEffectEntry& Entry,
+		const FTerEquipmentEffectRow& Row, FString SourceLabel);
 };
 
 /** Shared static execution contract. Exactly one owner key is populated. */
@@ -157,4 +162,9 @@ struct TERGAME_API FTerEquipmentEffectSource
 #if WITH_EDITOR
 	EDataValidationResult ValidateData(FDataValidationContext& Context, bool bHasMagnitudeData = true) const;
 #endif
+
+private:
+	friend class UTerEquipmentEffectRuntime;
+	bool ValidateEventEffectTarget(const FTerEquipmentEffectDefinition& Entry,
+		UAbilitySystemComponent& TargetASC, FString& OutError) const;
 };

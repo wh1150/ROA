@@ -177,19 +177,27 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 	for (int32 Index = 0; Index < EffectSource->Effects.Num(); ++Index)
 	{
 		if (!bEventSubscriptionsActive || Generation != EventGeneration || !EventRuntime.IsValidIndex(Index)) return;
-		// No references into mutable runtime arrays survive calls into GAS.
-		const FTerEquipmentEffectDefinition Entry = EffectSource->Effects[Index];
-		if (!TerEquipmentEffects::IsEventEffect(Entry.Timing) || !EventTag.MatchesTag(Entry.EventTag) ||
-			(!Entry.EventTagConditions.IsEmpty() && !Entry.EventTagConditions.Matches(Event.InstigatorTags)) ||
-			World->GetTimeSeconds() < EventRuntime[Index].NextAllowedTime)
-			continue;
-		if (Entry.bMatchEquippedBurstNumber)
+		FTerEquipmentEffectDefinition Entry;
 		{
-			const auto* Equipment = Cast<UTerEquipmentInstance>(SourceObject.Get());
-			const FTerEquipmentSlot Slot = Equipment ? Equipment->GetEquipmentSlot() : FTerEquipmentSlot();
-			const int32 Number = Slot.SlotIndex == 0 ? TerEquipmentSlots::GetBurstNumber(Slot.SlotType) : 0;
-			if (Number == 0 || !EventTag.MatchesTag(TerPlayerEventTags::Burst) || Event.EventMagnitude != static_cast<float>(Number))
+			// No references into mutable runtime arrays survive calls into GAS.
+			const FTerEquipmentEffectDefinition& Candidate = EffectSource->Effects[Index];
+			if (!TerEquipmentEffects::IsEventEffect(Candidate.Timing) || !EventTag.MatchesTag(Candidate.EventTag) ||
+				(!Candidate.EventTagConditions.IsEmpty() && !Candidate.EventTagConditions.Matches(Event.InstigatorTags)) ||
+				World->GetTimeSeconds() < EventRuntime[Index].NextAllowedTime)
+			{
 				continue;
+			}
+			if (Candidate.bMatchEquippedBurstNumber)
+			{
+				const auto* Equipment = Cast<UTerEquipmentInstance>(SourceObject.Get());
+				const FTerEquipmentSlot Slot = Equipment ? Equipment->GetEquipmentSlot() : FTerEquipmentSlot();
+				const int32 Number = Slot.SlotIndex == 0 ? TerEquipmentSlots::GetBurstNumber(Slot.SlotType) : 0;
+				if (Number == 0 || !EventTag.MatchesTag(TerPlayerEventTags::Burst) || Event.EventMagnitude != static_cast<float>(Number))
+				{
+					continue;
+				}
+			}
+			Entry = Candidate;
 		}
 		UAbilitySystemComponent* Target = Entry.Target == ETerEquipmentEffectTarget::Self
 			                                  ? SourceASC
@@ -201,14 +209,6 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 			continue;
 		}
 		FString Error;
-		FGameplayEffectSpecHandle Spec;
-		if (!EffectSource->BuildEventEffectSpec(Entry, *SourceASC, *Target, SourceObject, Spec, Error))
-		{
-			UE_LOG(LogTer, Warning, TEXT("%s"), *Error);
-			continue;
-		}
-		if (const FHitResult* Hit = Event.ContextHandle.GetHitResult()) Spec.Data->GetContext().
-		                                                                     AddHitResult(*Hit, true);
 		if (Entry.Timing == ETerEquipmentEffectTiming::EventDuration)
 		{
 			FActiveGameplayEffectHandle RefreshHandle;
@@ -227,11 +227,29 @@ void UTerEquipmentEffectRuntime::HandleEquipmentEvent(FGameplayTag EventTag, con
 			}
 			if (RefreshHandle.IsValid())
 			{
+				if (!EffectSource->ValidateEventEffectTarget(Entry, *Target, Error))
+				{
+					UE_LOG(LogTer, Warning, TEXT("%s"), *Error);
+					continue;
+				}
 				EventRuntime[Index].NextAllowedTime = World->GetTimeSeconds() + Entry.CooldownSeconds;
 				Target->ModifyActiveEffectStartTime(RefreshHandle, StartTimeDiff);
-				if (!bEventSubscriptionsActive || Generation != EventGeneration) return;
+				if (!bEventSubscriptionsActive || Generation != EventGeneration)
+				{
+					return;
+				}
 				continue;
 			}
+		}
+		FGameplayEffectSpecHandle Spec;
+		if (!EffectSource->BuildEventEffectSpec(Entry, *SourceASC, *Target, SourceObject, Spec, Error))
+		{
+			UE_LOG(LogTer, Warning, TEXT("%s"), *Error);
+			continue;
+		}
+		if (const FHitResult* Hit = Event.ContextHandle.GetHitResult())
+		{
+			Spec.Data->GetContext().AddHitResult(*Hit, true);
 		}
 		int32 BeforeStacks = 0;
 		if (Entry.Timing == ETerEquipmentEffectTiming::EventStack)
