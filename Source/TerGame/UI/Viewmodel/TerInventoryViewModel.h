@@ -58,6 +58,10 @@ protected:
     virtual void BeginDestroy() override;
 
 private:
+    void RefreshOnce();
+    void RefreshItem(UTerItemInstance* Item);
+    bool bRefreshing = false;
+    bool bRefreshPending = false;
     ATerPlayerState* GetSourcePlayerState() const;
     void HandleInventoryChanged(FGameplayTag Channel, const FTerInventoryChangedMessage& Message);
     void HandleEquipmentChanged(FGameplayTag Channel, const FTerEquipmentChangedMessage& Message);
