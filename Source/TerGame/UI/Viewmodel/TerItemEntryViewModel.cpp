@@ -130,7 +130,11 @@ void UTerItemEntryViewModel::RefreshPresentation(ATerPlayerState* PlayerState, c
             ? FText::Format(NSLOCTEXT("TerItemViewModel", "InfoLine", "{0}: {1}"), Row.Label, Row.Value)
             : Row.Description);
     }
-    UE_MVVM_SET_PROPERTY_VALUE(InfoText, FText::Join(FText::FromString(TEXT("\n")), Lines));
+    const FText NewInfoText = FText::Join(FText::FromString(TEXT("\n")), Lines);
+    if (!InfoText.EqualTo(NewInfoText))
+    {
+        UE_MVVM_SET_PROPERTY_VALUE(InfoText, NewInfoText);
+    }
     if (Revision != PresentationRevision)
     {
         return;

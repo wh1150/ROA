@@ -7,6 +7,13 @@
 
 class UCurveFloat;
 
+UENUM(BlueprintType)
+enum class ETerDissolveDirectionParameterType : uint8
+{
+	Scalar,
+	Vector
+};
+
 /**
  * Drives a scalar material parameter on the target's meshes: the real weapon dissolves in, the ghost dissolves out.
  * Materials without the parameter are left unchanged.
@@ -19,6 +26,25 @@ class TERGAME_API UTerPresentationTransitionEffect_Dissolve : public UTerPresent
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dissolve")
 	FName ParameterName = TEXT("DissolveAmount");
+
+	/**
+	 * Optional spatial-gradient direction parameter; None leaves it unused.
+	 * 값은 런타임 MID에만 쓴다. 이름·타입이 머티리얼과 다르면 아무 효과가 없다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dissolve")
+	FName DirectionParameterName = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dissolve")
+	ETerDissolveDirectionParameterType DirectionParameterType = ETerDissolveDirectionParameterType::Scalar;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dissolve",
+		meta=(EditCondition="DirectionParameterType == ETerDissolveDirectionParameterType::Scalar"))
+	float DirectionScalarValue = 0.0f;
+
+	/** Direction XYZ is stored in RGB; the mesh vector setter does not use Alpha. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dissolve",
+		meta=(EditCondition="DirectionParameterType == ETerDissolveDirectionParameterType::Vector"))
+	FLinearColor DirectionVectorValue = FLinearColor(0.0f, 1.0f, 0.0f, 0.0f);
 
 	/** Parameter value of a fully visible weapon. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dissolve")
