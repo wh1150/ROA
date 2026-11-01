@@ -43,7 +43,7 @@ public:
 	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0"))
 	float StartDelay = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category="Timing", meta=(EditCondition="!bChannelDefinesDuration", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category="Timing", meta=(EditCondition="!bChannelDefinesDuration", EditConditionHides, HideEditConditionToggle))
 	ETerScreenEffectLength LengthMode = ETerScreenEffectLength::Fixed;
 
 	/** Explicit seconds. Request mode falls back here; curves never determine duration. */
