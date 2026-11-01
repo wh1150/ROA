@@ -1,11 +1,15 @@
 #include "Camera/ScreenEffect/TerScreenEffectRuntime.h"
 
+#include "Camera/ScreenEffect/TerScreenEffectPostProcess.h"
+
 #include "Camera/TerPlayerCameraManager.h"
 #include "Camera/TerCameraTags.h"
 #include "Camera/CameraShakeBase.h"
 #include "Engine/Canvas.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include <limits>
 
 bool FTerScreenEffectState::IsStopping() const
 {
@@ -73,6 +77,11 @@ bool UTerCameraModifier_ScreenEffect::Expand(FTerScreenEffectPlayback& Playback,
 		{
 			State.Kind = ETerScreenEffectKind::Shake;
 		}
+		else if (const UTerScreenEffectPostProcessMaterial* Material = Cast<UTerScreenEffectPostProcessMaterial>(Element))
+		{
+			State.Kind = ETerScreenEffectKind::PostProcessMaterial;
+			State.MaterialIndex = FindOrCreateMaterial(Material->Material);
+		}
 		else if (const UTerScreenEffectEntryReference* Reference = Cast<UTerScreenEffectEntryReference>(Element))
 		{
 			State.Kind = ETerScreenEffectKind::Reference;
@@ -87,9 +96,11 @@ bool UTerCameraModifier_ScreenEffect::Expand(FTerScreenEffectPlayback& Playback,
 	return true;
 }
 
-int32 UTerCameraModifier_ScreenEffect::Play(UTerScreenEffectLibrary* Library, const FTerScreenEffectRequest& Request)
+int32 UTerCameraModifier_ScreenEffect::Play(UTerScreenEffectLibrary* Library, const FTerScreenEffectRequest& Request,
+	float RadiusAttenuation)
 {
 	if (bClearRequested || !IsValid(Library) || !FMath::IsFinite(Request.PlaybackDuration) || Request.PlaybackDuration < 0.0f
+		|| !FMath::IsFinite(RadiusAttenuation) || RadiusAttenuation <= 0.0f || RadiusAttenuation > 1.0f
 		|| Request.EntryTag == TerCameraTags::ScreenEffect || !Request.EntryTag.MatchesTag(TerCameraTags::ScreenEffect))
 	{
 		return 0;
@@ -101,6 +112,7 @@ int32 UTerCameraModifier_ScreenEffect::Play(UTerScreenEffectLibrary* Library, co
 	Next.Instigator = Request.Instigator;
 	Next.Target = Request.Target;
 	Next.RequestDuration = Request.PlaybackDuration;
+	Next.RadiusAttenuation = RadiusAttenuation;
 	TArray<FGameplayTag> Path;
 	if (!Expand(Next, Request.EntryTag, INDEX_NONE, Path) || Next.Elements.IsEmpty())
 	{
@@ -276,6 +288,7 @@ void UTerCameraModifier_ScreenEffect::Clear()
 	Pending.Reset();
 	DeferredStops.Reset();
 	LastOffsetLocalDelta = FVector::ZeroVector;
+	LastOffsetSuppression = 1.0f;
 	SetLookBlocked(nullptr, false);
 	DisableModifier(true);
 	bUpdating = false;
@@ -320,6 +333,18 @@ void UTerCameraModifier_ScreenEffect::ApplyPendingPlaybacks()
 		{
 			return Playback.Id == Next.Id;
 		});
+		const bool bAllDone = !Next.Elements.ContainsByPredicate([](const FTerScreenEffectState& State)
+		{
+			return !State.bDone;
+		});
+		if (bAllDone)
+		{
+			if (Previous)
+			{
+				StopPlayback(*Previous);
+			}
+			continue;
+		}
 		if (Previous)
 		{
 			ReplacePlayback(*Previous, MoveTemp(Next));
@@ -355,6 +380,7 @@ void UTerCameraModifier_ScreenEffect::RestartElement(FTerScreenEffectState& Stat
 	Fresh.Shake = State.Shake;
 	Fresh.Kind = State.Kind;
 	Fresh.SourceIndex = State.SourceIndex;
+	Fresh.MaterialIndex = State.MaterialIndex;
 	Fresh.EntryTag = State.EntryTag;
 	Fresh.Parent = State.Parent;
 	Fresh.CycleSerial = State.CycleSerial + 1;
@@ -524,8 +550,105 @@ void UTerCameraModifier_ScreenEffect::AdvancePlaybacks(APlayerController* Contro
 	}
 }
 
+int32 UTerCameraModifier_ScreenEffect::FindOrCreateMaterial(UMaterialInterface* Material)
+{
+	if (!IsValid(Material) || !Material->IsPostProcessMaterial())
+	{
+		return INDEX_NONE;
+	}
+	for (int32 Index = 0; Index < Materials.Num(); ++Index)
+	{
+		if (Materials[Index].Material == Material)
+		{
+			return Index;
+		}
+	}
+
+	UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Material, this);
+	if (!MID)
+	{
+		return INDEX_NONE;
+	}
+	const int32 Index = Materials.AddDefaulted();
+	FTerScreenEffectMaterialState& Cache = Materials[Index];
+	Cache.Material = Material;
+	Cache.MID = MID;
+	Cache.Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.0f, MID));
+	return Index;
+}
+
+void UTerCameraModifier_ScreenEffect::ApplyPostProcessMaterial(const UTerScreenEffectPostProcessMaterial& Definition,
+	const FTerScreenEffectContext& Context, FTerScreenEffectState& State)
+{
+	if (!CameraOwner || !Materials.IsValidIndex(State.MaterialIndex))
+	{
+		return;
+	}
+	FTerScreenEffectMaterialState& Cache = Materials[State.MaterialIndex];
+	if (Cache.SelectionSerial != MaterialSelectionSerial || Cache.SelectedState != &State || !Cache.MID)
+	{
+		return;
+	}
+	const float Weight = TerScreenEffectPostProcess::EvaluateWeight(Definition.WeightCurve, State.Sample,
+		Definition.GetOutputWeight(Context, State));
+	if (Weight <= 0.0f)
+	{
+		return;
+	}
+
+	bool bBindingsChanged = Cache.ParameterNames.Num() != Definition.Parameters.Num();
+	if (!bBindingsChanged)
+	{
+		for (int32 Index = 0; Index < Definition.Parameters.Num(); ++Index)
+		{
+			FName BoundName = NAME_None;
+			if (Definition.Parameters[Index].Curve)
+			{
+				BoundName = Definition.Parameters[Index].Name;
+			}
+			if (Cache.ParameterNames[Index] != BoundName)
+			{
+				bBindingsChanged = true;
+				break;
+			}
+		}
+	}
+	if (bBindingsChanged)
+	{
+		// Restore authored defaults for names removed by a winner change or PIE edit.
+		Cache.MID->ClearParameterValues();
+		Cache.ParameterNames.SetNum(Definition.Parameters.Num());
+		Cache.ParameterValues.SetNum(Definition.Parameters.Num());
+		for (int32 Index = 0; Index < Definition.Parameters.Num(); ++Index)
+		{
+			Cache.ParameterNames[Index] = NAME_None;
+			if (Definition.Parameters[Index].Curve)
+			{
+				Cache.ParameterNames[Index] = Definition.Parameters[Index].Name;
+			}
+			Cache.ParameterValues[Index] = std::numeric_limits<float>::quiet_NaN();
+		}
+	}
+	for (int32 Index = 0; Index < Definition.Parameters.Num(); ++Index)
+	{
+		const FTerScreenEffectScalarParameter& Parameter = Definition.Parameters[Index];
+		if (Parameter.Name.IsNone() || !Parameter.Curve)
+		{
+			continue;
+		}
+		const float Value = TerScreenEffectPostProcess::SampleCurve(Parameter.Curve, State.Sample, 0.0f);
+		if (Cache.ParameterValues[Index] != Value)
+		{
+			Cache.MID->SetScalarParameterValue(Parameter.Name, Value);
+			Cache.ParameterValues[Index] = Value;
+		}
+	}
+	CameraOwner->AddCachedPPBlend(Cache.Settings, Weight);
+}
+
 void UTerCameraModifier_ScreenEffect::SelectElements(FTerScreenEffectState*& Offset, FTerScreenEffectState*& Align)
 {
+	++MaterialSelectionSerial;
 	for (FTerScreenEffectPlayback& Playback : Active)
 	{
 		for (FTerScreenEffectState& State : Playback.Elements)
@@ -542,17 +665,45 @@ void UTerCameraModifier_ScreenEffect::SelectElements(FTerScreenEffectState*& Off
 			{
 				Align = &State;
 			}
+			else if (State.Kind == ETerScreenEffectKind::PostProcessMaterial)
+			{
+				const UTerScreenEffectPostProcessMaterial* Definition = CastChecked<UTerScreenEffectPostProcessMaterial>(State.Definition);
+				if (!IsValid(Definition->Material) || !Definition->Material->IsPostProcessMaterial())
+				{
+					State.MaterialIndex = INDEX_NONE;
+					continue;
+				}
+				// Repair the cache only when the material is edited during PIE.
+				if (!Materials.IsValidIndex(State.MaterialIndex)
+					|| Materials[State.MaterialIndex].Material != Definition->Material)
+				{
+					State.MaterialIndex = FindOrCreateMaterial(Definition->Material);
+				}
+				float Weight = State.Weight;
+				if (Definition->bApplyRadiusAttenuation)
+				{
+					Weight *= Playback.RadiusAttenuation;
+				}
+				if (Materials.IsValidIndex(State.MaterialIndex)
+					&& TerScreenEffectPostProcess::EvaluateWeight(Definition->WeightCurve, State.Sample, Weight) > 0.0f)
+				{
+					Materials[State.MaterialIndex].SelectedState = &State;
+					Materials[State.MaterialIndex].SelectionSerial = MaterialSelectionSerial;
+				}
+			}
 		}
 	}
 	if (!Offset)
 	{
 		LastOffsetLocalDelta = FVector::ZeroVector;
+		LastOffsetSuppression = 1.0f;
 		return;
 	}
 	if (!Offset->bOffsetSelected)
 	{
 		Offset->SelectionAge = 0.0f;
 		Offset->OffsetFrom = LastOffsetLocalDelta;
+		Offset->Suppression = LastOffsetSuppression;
 	}
 	for (FTerScreenEffectPlayback& Playback : Active)
 	{
@@ -576,8 +727,10 @@ void UTerCameraModifier_ScreenEffect::ApplyPlaybacks(APlayerController* Controll
 	{
 		FTerScreenEffectContext Context;
 		Context.Camera = Cast<ATerPlayerCameraManager>(CameraOwner);
+		Context.Runtime = this;
 		Context.Controller = Controller;
 		Context.Playback = &Playback;
+		Context.RadiusAttenuation = Playback.RadiusAttenuation;
 		Context.POV = &POV;
 		bool bAppliedFOV = false;
 		for (FTerScreenEffectState& State : Playback.Elements)
@@ -603,6 +756,7 @@ void UTerCameraModifier_ScreenEffect::ApplyPlaybacks(APlayerController* Controll
 			{
 				LastOffsetLocalDelta = POV.Rotation.UnrotateVector(POV.Location - BeforeOffset);
 				State.LastOffset = LastOffsetLocalDelta;
+				LastOffsetSuppression = State.Suppression;
 			}
 		}
 		if (bAppliedFOV)
@@ -648,6 +802,7 @@ bool UTerCameraModifier_ScreenEffect::FinishPlaybacks()
 	if (!bHasOffset)
 	{
 		LastOffsetLocalDelta = FVector::ZeroVector;
+		LastOffsetSuppression = 1.0f;
 	}
 	return bBlockLook;
 }

@@ -63,11 +63,17 @@ public:
 	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0"))
 	float StrengthMultiplier = 1.0f;
 
+	/** Scales output, never timing or material parameters. References do not apply it again. */
+	UPROPERTY(EditAnywhere, Category="Effect")
+	bool bApplyRadiusAttenuation = true;
+
 	/** Optional persistent attack envelope; body uses the effect's own normalized curves. */
 	UPROPERTY(EditAnywhere, Category="Timing", meta=(EditCondition="LengthMode==ETerScreenEffectLength::Persistent", EditConditionHides))
 	TObjectPtr<UCurveFloat> StartCurve;
 
 	float ResolveDuration(float RequestDuration) const;
+
+	float GetOutputWeight(const FTerScreenEffectContext& Context, const FTerScreenEffectState& State) const;
 
 	virtual void Apply(FTerScreenEffectContext& Context, FTerScreenEffectState& State) const;
 
@@ -272,6 +278,13 @@ class TERGAME_API UTerScreenEffectFunctions : public UBlueprintFunctionLibrary
 public:
 	UFUNCTION(BlueprintCallable, Category="Ter|Screen Effect")
 	static FTerScreenEffectHandle PlayScreenEffect(const FTerScreenEffectRequest& Request);
+
+	UFUNCTION(BlueprintCallable, Category="Ter|Screen Effect", meta=(WorldContext="WorldContextObject"))
+	static void PlayScreenEffectInRadius(const UObject* WorldContextObject, FGameplayTag EntryTag,
+		FVector Location, float InnerRadius, float OuterRadius, AActor* Instigator);
+
+	/** Returns zero for invalid radii/distances. Inner==outer is a hard cutoff. */
+	static float CalculateRadiusAttenuation(float Distance, float InnerRadius, float OuterRadius);
 
 	UFUNCTION(BlueprintCallable, Category="Ter|Screen Effect")
 	static void StopScreenEffect(FTerScreenEffectHandle Handle);

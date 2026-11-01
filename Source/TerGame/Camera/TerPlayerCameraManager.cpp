@@ -35,6 +35,35 @@ ATerPlayerCameraManager::ATerPlayerCameraManager(const FObjectInitializer& Objec
 
 FTerScreenEffectHandle ATerPlayerCameraManager::PlayScreenEffect(const FTerScreenEffectRequest& Request)
 {
+	return PlayScreenEffectRequest(Request, 1.0f);
+}
+
+void ATerPlayerCameraManager::PlayScreenEffectInRadius(FGameplayTag EntryTag, const FVector& Location,
+	float InnerRadius, float OuterRadius, AActor* InInstigator)
+{
+	const APlayerController* Controller = GetOwningPlayerController();
+	APawn* ReceiverPawn = Controller ? Controller->GetPawn() : nullptr;
+	if (!IsValid(ReceiverPawn) || ReceiverPawn->IsActorBeingDestroyed() || Location.ContainsNaN())
+	{
+		return;
+	}
+	const float Attenuation = UTerScreenEffectFunctions::CalculateRadiusAttenuation(
+		FVector::Distance(ReceiverPawn->GetActorLocation(), Location), InnerRadius, OuterRadius);
+	if (Attenuation <= 0.0f)
+	{
+		return;
+	}
+
+	FTerScreenEffectRequest Request;
+	Request.EntryTag = EntryTag;
+	Request.Instigator = InInstigator;
+	Request.Target = ReceiverPawn;
+	PlayScreenEffectRequest(Request, Attenuation);
+}
+
+FTerScreenEffectHandle ATerPlayerCameraManager::PlayScreenEffectRequest(const FTerScreenEffectRequest& Request,
+	float RadiusAttenuation)
+{
 	FTerScreenEffectHandle Handle;
 	PruneCinematicEffectBlockers();
 	const APlayerController* Controller = GetOwningPlayerController();
@@ -47,7 +76,7 @@ FTerScreenEffectHandle ATerPlayerCameraManager::PlayScreenEffect(const FTerScree
 
 	// Experience preload owns residency. Never synchronously load on a presentation request.
 	UTerScreenEffectLibrary* Library = GetDefault<UTerCameraSettings>()->ScreenEffectLibrary.Get();
-	Handle.Id = ScreenEffectModifier->Play(Library, Request);
+	Handle.Id = ScreenEffectModifier->Play(Library, Request, RadiusAttenuation);
 	if (Handle.Id != 0)
 	{
 		Handle.Camera = this;

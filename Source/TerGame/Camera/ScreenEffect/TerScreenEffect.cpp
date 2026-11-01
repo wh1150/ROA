@@ -1,6 +1,7 @@
 #include "Camera/ScreenEffect/TerScreenEffect.h"
 
 #include "Camera/ScreenEffect/TerScreenEffectRuntime.h"
+#include "Camera/ScreenEffect/TerScreenEffectPostProcess.h"
 #include "Camera/TerCameraComponent.h"
 #include "Camera/TerCameraCollision.h"
 #include "Camera/TerCameraTags.h"
@@ -10,6 +11,9 @@
 #include "Curves/CurveFloat.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "Materials/MaterialInterface.h"
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
 #endif
@@ -53,6 +57,15 @@ float UTerScreenEffectElement::ResolveDuration(float RequestDuration) const
 	return FixedDuration;
 }
 
+float UTerScreenEffectElement::GetOutputWeight(const FTerScreenEffectContext& Context, const FTerScreenEffectState& State) const
+{
+	if (bApplyRadiusAttenuation)
+	{
+		return State.Weight * Context.RadiusAttenuation;
+	}
+	return State.Weight;
+}
+
 void UTerScreenEffectElement::Apply(FTerScreenEffectContext& Context, FTerScreenEffectState& State) const
 {
 }
@@ -63,7 +76,7 @@ void UTerScreenEffectElement::GetCurves(TArray<const UCurveFloat*>& OutCurves) c
 
 void UTerScreenEffectFOV::Apply(FTerScreenEffectContext& Context, FTerScreenEffectState& State) const
 {
-	Context.POV->FOV += TerScreenEffectPrivate::Sample(Curve, State.Sample) * Strength * State.Weight;
+	Context.POV->FOV += TerScreenEffectPrivate::Sample(Curve, State.Sample) * Strength * GetOutputWeight(Context, State);
 }
 
 void UTerScreenEffectFOV::GetCurves(TArray<const UCurveFloat*>& OutCurves) const
@@ -74,7 +87,7 @@ void UTerScreenEffectFOV::GetCurves(TArray<const UCurveFloat*>& OutCurves) const
 void UTerScreenEffectZoom::Apply(FTerScreenEffectContext& Context, FTerScreenEffectState& State) const
 {
 	const FRotator BaseRotation = Context.POV->Rotation;
-	const float Dolly = TerScreenEffectPrivate::Sample(DollyCurve, State.Sample) * DollyDistance * State.Weight;
+	const float Dolly = TerScreenEffectPrivate::Sample(DollyCurve, State.Sample) * DollyDistance * GetOutputWeight(Context, State);
 	const FVector Desired = Context.POV->Location + BaseRotation.Vector() * Dolly;
 	if (Dolly < 0.0f)
 	{
@@ -94,7 +107,8 @@ void UTerScreenEffectZoom::Apply(FTerScreenEffectContext& Context, FTerScreenEff
 			const float Angle = Base.AngularDistance(Target);
 			const float CurveWeight = FMath::Clamp(TerScreenEffectPrivate::Sample(RotationWeightCurve, State.Sample), 0.0f, 1.0f);
 			const float Alpha = FMath::Min(1.0f, FMath::DegreesToRadians(MaxRotationAngle) / FMath::Max(Angle, UE_SMALL_NUMBER));
-			Context.POV->Rotation = FQuat::Slerp(Base, Target, FMath::Clamp(Alpha * CurveWeight * State.Weight, 0.0f, 1.0f)).Rotator();
+			Context.POV->Rotation = FQuat::Slerp(Base, Target,
+				FMath::Clamp(Alpha * CurveWeight * GetOutputWeight(Context, State), 0.0f, 1.0f)).Rotator();
 		}
 	}
 }
@@ -127,7 +141,7 @@ void UTerScreenEffectShake::Apply(FTerScreenEffectContext& Context, FTerScreenEf
 	}
 	if (State.Shake)
 	{
-		State.Shake->UpdateAndApplyCameraShake(Context.DeltaTime, Scale * State.Weight, *Context.POV);
+		State.Shake->UpdateAndApplyCameraShake(Context.DeltaTime, Scale * GetOutputWeight(Context, State), *Context.POV);
 	}
 }
 
@@ -146,7 +160,7 @@ void UTerScreenEffectOffset::Apply(FTerScreenEffectContext& Context, FTerScreenE
 	{
 		CurveWeight = FMath::Clamp(TerScreenEffectPrivate::Sample(Curve, State.Sample), 0.0f, 1.0f);
 	}
-	const float Weight = CurveWeight * State.Weight * State.Suppression;
+	const float Weight = CurveWeight * GetOutputWeight(Context, State) * State.Suppression;
 	FVector Desired = Context.POV->Location + Context.POV->Rotation.RotateVector(Offset);
 	if (Mode == ETerCameraOffsetMode::Absolute)
 	{
@@ -201,7 +215,7 @@ void UTerScreenEffectOffset::GetCurves(TArray<const UCurveFloat*>& OutCurves) co
 
 void UTerScreenEffectAlign::Apply(FTerScreenEffectContext& Context, FTerScreenEffectState& State) const
 {
-	if (!Context.bApplyAlign || State.IsStopping() || State.Weight <= UE_SMALL_NUMBER
+	if (!Context.bApplyAlign || State.IsStopping() || GetOutputWeight(Context, State) <= UE_SMALL_NUMBER
 		|| !TerScreenEffectPrivate::Accepts(Context, TerCameraTags::EffectType_Align))
 	{
 		return;
@@ -232,7 +246,7 @@ void UTerScreenEffectAlign::Apply(FTerScreenEffectContext& Context, FTerScreenEf
 			Target.Pitch = Pitch;
 		}
 		Controller->SetControlRotation((Current + (Target - Current).GetNormalized()
-			* FMath::Clamp(Step * State.Weight, 0.0f, 1.0f)).GetNormalized());
+			* FMath::Clamp(Step * GetOutputWeight(Context, State), 0.0f, 1.0f)).GetNormalized());
 	}
 	State.PreviousProgress = FMath::Max(State.PreviousProgress, Progress);
 }
@@ -256,6 +270,45 @@ FTerScreenEffectHandle UTerScreenEffectFunctions::PlayScreenEffect(const FTerScr
 		}
 	}
 	return FTerScreenEffectHandle();
+}
+
+float UTerScreenEffectFunctions::CalculateRadiusAttenuation(float Distance, float InnerRadius, float OuterRadius)
+{
+	if (!FMath::IsFinite(Distance) || !FMath::IsFinite(InnerRadius) || !FMath::IsFinite(OuterRadius)
+		|| Distance < 0.0f || InnerRadius < 0.0f || OuterRadius < InnerRadius)
+	{
+		return 0.0f;
+	}
+	if (Distance <= InnerRadius)
+	{
+		return 1.0f;
+	}
+	if (Distance >= OuterRadius)
+	{
+		return 0.0f;
+	}
+	return 1.0f - (Distance - InnerRadius) / (OuterRadius - InnerRadius);
+}
+
+void UTerScreenEffectFunctions::PlayScreenEffectInRadius(const UObject* WorldContextObject, FGameplayTag EntryTag,
+	FVector Location, float InnerRadius, float OuterRadius, AActor* Instigator)
+{
+	UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::ReturnNull) : nullptr;
+	if (!World || !World->IsGameWorld() || Location.ContainsNaN()
+		|| CalculateRadiusAttenuation(0.0f, InnerRadius, OuterRadius) <= 0.0f)
+	{
+		return;
+	}
+	// One event-time broadcast; each receiving camera owns local/Target admission.
+	for (FConstPlayerControllerIterator Iterator = World->GetPlayerControllerIterator(); Iterator; ++Iterator)
+	{
+		const APlayerController* Controller = Iterator->Get();
+		ATerPlayerCameraManager* Camera = Controller ? Cast<ATerPlayerCameraManager>(Controller->PlayerCameraManager) : nullptr;
+		if (Camera)
+		{
+			Camera->PlayScreenEffectInRadius(EntryTag, Location, InnerRadius, OuterRadius, Instigator);
+		}
+	}
 }
 
 void UTerScreenEffectFunctions::StopScreenEffect(FTerScreenEffectHandle Handle)
@@ -412,6 +465,36 @@ EDataValidationResult UTerScreenEffectLibrary::IsDataValid(FDataValidationContex
 				if (Align->YawSource != ETerCameraAlignYaw::OwnerForward && !Align->bAlignPitch)
 				{
 					Context.AddWarning(FText::FromString(Prefix + TEXT(": Align has neither owner-forward yaw nor pitch alignment.")));
+				}
+			}
+			if (const UTerScreenEffectPostProcess* PostProcess = Cast<UTerScreenEffectPostProcess>(Element))
+			{
+				if (!PostProcess->Settings.WeightedBlendables.Array.IsEmpty())
+				{
+					Error(Prefix + TEXT(": PP value elements cannot contain blendables; use a PP material element."));
+				}
+			}
+			if (const UTerScreenEffectPostProcessMaterial* PostProcessMaterial = Cast<UTerScreenEffectPostProcessMaterial>(Element))
+			{
+				const UMaterialInterface* Material = PostProcessMaterial->Material;
+				if (!Material || !Material->IsPostProcessMaterial())
+				{
+					Error(Prefix + TEXT(": PP material is missing or is not a post-process material."));
+				}
+				TSet<FName> Names;
+				for (const FTerScreenEffectScalarParameter& Parameter : PostProcessMaterial->Parameters)
+				{
+					if (Parameter.Name.IsNone() || Names.Contains(Parameter.Name) || !Parameter.Curve)
+					{
+						Error(Prefix + TEXT(": PP scalar parameters need unique nonempty names and curves."));
+					}
+					float DefaultValue = 0.0f;
+					if (Material && !Parameter.Name.IsNone()
+						&& !Material->GetScalarParameterValue(FMaterialParameterInfo(Parameter.Name), DefaultValue))
+					{
+						Error(Prefix + TEXT(": PP scalar parameter does not exist: ") + Parameter.Name.ToString());
+					}
+					Names.Add(Parameter.Name);
 				}
 			}
 			if (const UTerScreenEffectEntryReference* Reference = Cast<UTerScreenEffectEntryReference>(Element))

@@ -2,6 +2,7 @@
 
 #include "Camera/CameraModifier.h"
 #include "Camera/ScreenEffect/TerScreenEffect.h"
+#include "Engine/Scene.h"
 #include "TerScreenEffectRuntime.generated.h"
 
 enum class ETerScreenEffectKind : uint8
@@ -11,8 +12,15 @@ enum class ETerScreenEffectKind : uint8
 	Shake,
 	Offset,
 	Align,
+	PostProcessMaterial,
 	Reference
 };
+
+class UTerScreenEffectPostProcessMaterial;
+
+class UMaterialInterface;
+
+class UMaterialInstanceDynamic;
 
 /** Mutable operation state only. Definition points directly into the library asset. */
 USTRUCT()
@@ -29,6 +37,8 @@ struct FTerScreenEffectState
 	ETerScreenEffectKind Kind = ETerScreenEffectKind::Other;
 
 	int32 SourceIndex = INDEX_NONE;
+
+	int32 MaterialIndex = INDEX_NONE;
 
 	FGameplayTag EntryTag;
 
@@ -99,6 +109,31 @@ struct FTerScreenEffectState
 	void ResetShake(bool bReleaseInstance = true);
 };
 
+/** One reusable MID per authored material per camera, retained for the camera lifetime. */
+USTRUCT()
+struct FTerScreenEffectMaterialState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> Material;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> MID;
+
+	UPROPERTY(Transient)
+	FPostProcessSettings Settings;
+
+	TArray<FName> ParameterNames;
+
+	TArray<float> ParameterValues;
+
+	// Frame-local pointer, selected after playback arrays have stopped changing.
+	FTerScreenEffectState* SelectedState = nullptr;
+
+	uint64 SelectionSerial = 0;
+};
+
 USTRUCT()
 struct FTerScreenEffectPlayback
 {
@@ -121,11 +156,15 @@ struct FTerScreenEffectPlayback
 	int64 Order = 0;
 
 	float RequestDuration = 0.0f;
+
+	float RadiusAttenuation = 1.0f;
 };
 
 struct FTerScreenEffectContext
 {
 	ATerPlayerCameraManager* Camera = nullptr;
+
+	class UTerCameraModifier_ScreenEffect* Runtime = nullptr;
 
 	APlayerController* Controller = nullptr;
 
@@ -134,6 +173,8 @@ struct FTerScreenEffectContext
 	FMinimalViewInfo* POV = nullptr;
 
 	float DeltaTime = 0.0f;
+
+	float RadiusAttenuation = 1.0f;
 
 	bool bApplyOffset = false;
 
@@ -150,7 +191,10 @@ class TERGAME_API UTerCameraModifier_ScreenEffect : public UCameraModifier
 public:
 	UTerCameraModifier_ScreenEffect();
 
-	int32 Play(UTerScreenEffectLibrary* Library, const FTerScreenEffectRequest& Request);
+	int32 Play(UTerScreenEffectLibrary* Library, const FTerScreenEffectRequest& Request, float RadiusAttenuation = 1.0f);
+
+	void ApplyPostProcessMaterial(const UTerScreenEffectPostProcessMaterial& Definition,
+		const FTerScreenEffectContext& Context, FTerScreenEffectState& State);
 
 	void Stop(int32 Id);
 
@@ -181,6 +225,8 @@ private:
 
 	void SelectElements(FTerScreenEffectState*& Offset, FTerScreenEffectState*& Align);
 
+	int32 FindOrCreateMaterial(UMaterialInterface* Material);
+
 	void ApplyPlaybacks(APlayerController* Controller, FMinimalViewInfo& POV, FTerScreenEffectState* Offset, FTerScreenEffectState* Align);
 
 	bool FinishPlaybacks();
@@ -197,6 +243,9 @@ private:
 	UPROPERTY(Transient)
 	TArray<FTerScreenEffectPlayback> Pending;
 
+	UPROPERTY(Transient)
+	TArray<FTerScreenEffectMaterialState> Materials;
+
 	TSet<int32> DeferredStops;
 
 	TWeakObjectPtr<APlayerController> LookController;
@@ -204,6 +253,8 @@ private:
 	int32 NextId = 0;
 
 	int64 NextOrder = 0;
+
+	uint64 MaterialSelectionSerial = 0;
 
 	double LastRealTime = 0.0;
 
@@ -214,4 +265,6 @@ private:
 	bool bClearRequested = false;
 
 	FVector LastOffsetLocalDelta = FVector::ZeroVector;
+
+	float LastOffsetSuppression = 1.0f;
 };

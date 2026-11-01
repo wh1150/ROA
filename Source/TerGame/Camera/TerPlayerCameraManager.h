@@ -45,6 +45,8 @@ public:
 
 	void PlayCameraDistortion();
 	FTerScreenEffectHandle PlayScreenEffect(const FTerScreenEffectRequest& Request);
+	void PlayScreenEffectInRadius(FGameplayTag EntryTag, const FVector& Location,
+		float InnerRadius, float OuterRadius, AActor* InInstigator);
 	void StopScreenEffect(FTerScreenEffectHandle Handle);
 	void DrawScreenEffectDebug(UCanvas* Canvas) const;
 
@@ -66,6 +68,8 @@ protected:
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTerCameraModifier_ScreenEffect> ScreenEffectModifier;
+
+	FTerScreenEffectHandle PlayScreenEffectRequest(const FTerScreenEffectRequest& Request, float RadiusAttenuation);
 	void OnScreenNoiseMessage(FGameplayTag Channel, const FTerCameraScreenNoiseMessage& Message);
 	void OnPlayEffectMessage(FGameplayTag Channel, const FTerCameraPlayEffectMessage& Message);
 	void OnStopEffectMessage(FGameplayTag Channel, const FTerCameraStopEffectMessage& Message);
