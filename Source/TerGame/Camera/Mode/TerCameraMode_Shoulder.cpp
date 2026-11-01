@@ -1,6 +1,7 @@
 #include "Camera/Mode/TerCameraMode_Shoulder.h"
 
 #include "Camera/TerCameraComponent.h"
+#include "Camera/TerCameraTags.h"
 
 FTerShoulderCameraProfile FTerShoulderCameraProfile::Lerp(const FTerShoulderCameraProfile& A, const FTerShoulderCameraProfile& B, float Alpha)
 {
@@ -18,8 +19,15 @@ FTerShoulderCameraProfile FTerShoulderCameraProfile::Lerp(const FTerShoulderCame
 	return Result;
 }
 
+bool UTerCameraMode_Shoulder::HasProfile(FGameplayTag ProfileTag) const
+{
+	return Profiles.Contains(ProfileTag);
+}
+
 UTerCameraMode_Shoulder::UTerCameraMode_Shoulder()
 {
+	AcceptedEffectTypes.AddTag(TerCameraTags::EffectType_Offset);
+	AcceptedEffectTypes.AddTag(TerCameraTags::EffectType_Align);
 	CurrentProfile = DefaultProfile;
 }
 

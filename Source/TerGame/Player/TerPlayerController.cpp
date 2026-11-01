@@ -5,6 +5,7 @@
 #include "AIController.h"
 #include "Camera/TerPlayerCameraManager.h"
 #include "Camera/TerCameraMode_SugetAim.h"
+#include "Camera/TerCameraTags.h"
 #include "UI/Companion/TerSugetPingWidget.h"
 #include "UI/Companion/TerSugetCommandWheelWidget.h"
 #include "UI/Companion/TerSugetLocationWidget.h"
@@ -930,7 +931,7 @@ void ATerPlayerController::BeginSugetPingAim()
 		}
 	}
 	PingCamera = Camera;
-	PingCameraRequest = Camera->PushCameraRequest(PingCameraModeClass, FGameplayTag(), ETerCameraRequestPriority::CompanionAim);
+	PingCameraRequest = Camera->PushCameraRequest(PingCameraModeClass, TerCameraTags::Request_CompanionAim);
 	LastPlayerInputAt = GetWorld()->GetTimeSeconds();
 }
 

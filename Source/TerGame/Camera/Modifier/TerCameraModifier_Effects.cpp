@@ -3,7 +3,6 @@
 #include "Camera/TerCameraCollision.h"
 #include "Camera/TerCameraComponent.h"
 #include "Components/CapsuleComponent.h"
-#include "Player/Component/TerLockOnComponent.h"
 #include "GameFramework/Character.h"
 #include "Camera/TerCameraTags.h"
 #include "Camera/PlayerCameraManager.h"
@@ -123,15 +122,6 @@ bool UTerCameraModifier_Effects::PlayOffset(const FGameplayTag EffectTag, const 
 	{
 		return false;
 	}
-	if (OffsetTag.IsValid() && !bOffsetStopping)
-	{
-		const FTerCameraOffsetEffect* Playing = EffectSet->FindOffsetEffect(OffsetTag);
-		if (Playing && Effect.Priority < Playing->Priority)
-		{
-			// Lower than the playing offset: ignored on purpose, not a failure.
-			return true;
-		}
-	}
 
 	// Start from whatever is applied now (playing, blending or fading) so the camera never jumps.
 	OffsetFromLocalDelta = OffsetLastLocalDelta;
@@ -212,26 +202,31 @@ void UTerCameraModifier_Effects::ApplyOffset(const float DeltaTime, FMinimalView
 
 	const FVector BaseLocation = InOutPOV.Location;
 	const FRotator BaseRotation = InOutPOV.Rotation;
+	const AActor* Target = CameraOwner ? CameraOwner->GetViewTarget() : nullptr;
+	const UTerCameraComponent* Camera = UTerCameraComponent::FindCameraComponent(Target);
+	const bool bSuppressed = !Camera || !Camera->AcceptsCameraEffect(TerCameraTags::EffectType_Offset);
+	OffsetSuppressionWeight = Effect->BlendTime > 0.0f
+		? FMath::FInterpConstantTo(OffsetSuppressionWeight, bSuppressed ? 0.0f : 1.0f, DeltaTime, 1.0f / Effect->BlendTime)
+		: (bSuppressed ? 0.0f : 1.0f);
+
 	FVector Delta = FVector::ZeroVector;
-	if (bOffsetStopping)
+	if (OffsetSuppressionWeight > 0.0f)
 	{
-		const float StopAlpha = Effect->StopBlendTime > 0.0f ? FMath::Clamp(OffsetStopElapsed / Effect->StopBlendTime, 0.0f, 1.0f) : 1.0f;
-		Delta = BaseRotation.RotateVector(OffsetStopLocalDelta) * (1.0f - FMath::SmoothStep(0.0f, 1.0f, StopAlpha));
-	}
-	else
-	{
-		const float Weight = Effect->Curve
-			? FMath::Clamp(UTerCameraEffectSet::EvaluateCurve(Effect->Curve, OffsetElapsed, OffsetDuration), 0.0f, 1.0f)
-			: 1.0f;
-		const AActor* Target = CameraOwner ? CameraOwner->GetViewTarget() : nullptr;
-		const UTerCameraComponent* Camera = UTerCameraComponent::FindCameraComponent(Target);
-		const bool bSuppressed = Camera && Camera->GetTopRequestPriority() > static_cast<int32>(Effect->Priority);
-		OffsetSuppressionWeight = Effect->BlendTime > 0.0f
-			? FMath::FInterpConstantTo(OffsetSuppressionWeight, bSuppressed ? 0.0f : 1.0f, DeltaTime, 1.0f / Effect->BlendTime)
-			: (bSuppressed ? 0.0f : 1.0f);
-		const FVector EffectDelta = (ComputeOffsetTarget(*Effect, InOutPOV) - BaseLocation) * (Weight * OffsetSuppressionWeight);
-		const float BlendAlpha = Effect->BlendTime > 0.0f ? FMath::Clamp(OffsetElapsed / Effect->BlendTime, 0.0f, 1.0f) : 1.0f;
-		Delta = FMath::Lerp(BaseRotation.RotateVector(OffsetFromLocalDelta), EffectDelta, FMath::SmoothStep(0.0f, 1.0f, BlendAlpha));
+		if (bOffsetStopping)
+		{
+			const float StopAlpha = Effect->StopBlendTime > 0.0f ? FMath::Clamp(OffsetStopElapsed / Effect->StopBlendTime, 0.0f, 1.0f) : 1.0f;
+			Delta = BaseRotation.RotateVector(OffsetStopLocalDelta) * (1.0f - FMath::SmoothStep(0.0f, 1.0f, StopAlpha));
+		}
+		else
+		{
+			const float Weight = Effect->Curve
+				? FMath::Clamp(UTerCameraEffectSet::EvaluateCurve(Effect->Curve, OffsetElapsed, OffsetDuration), 0.0f, 1.0f)
+				: 1.0f;
+			const FVector EffectDelta = (ComputeOffsetTarget(*Effect, InOutPOV) - BaseLocation) * Weight;
+			const float BlendAlpha = Effect->BlendTime > 0.0f ? FMath::Clamp(OffsetElapsed / Effect->BlendTime, 0.0f, 1.0f) : 1.0f;
+			Delta = FMath::Lerp(BaseRotation.RotateVector(OffsetFromLocalDelta), EffectDelta, FMath::SmoothStep(0.0f, 1.0f, BlendAlpha));
+		}
+		Delta *= OffsetSuppressionWeight;
 	}
 
 	if (!Delta.IsNearlyZero())
@@ -269,21 +264,14 @@ bool UTerCameraModifier_Effects::PlayAlign(const FGameplayTag EffectTag, const F
 	{
 		return false;
 	}
-	if (AlignTag.IsValid())
-	{
-		const FTerCameraAlignEffect* Playing = EffectSet->FindAlignEffect(AlignTag);
-		if (Playing && Effect.Priority < Playing->Priority)
-		{
-			// Lower than the playing align: ignored on purpose, not a failure.
-			return true;
-		}
-	}
 
 	AlignTag = EffectTag;
 	AlignElapsed = 0.0f;
 	AlignDuration = Duration;
 	AlignProgress = 0.0f;
-	SetLookInputBlocked(Effect.bBlockLookInput);
+	const AActor* Target = CameraOwner ? CameraOwner->GetViewTarget() : nullptr;
+	const UTerCameraComponent* Camera = UTerCameraComponent::FindCameraComponent(Target);
+	SetLookInputBlocked(Effect.bBlockLookInput && Camera && Camera->AcceptsCameraEffect(TerCameraTags::EffectType_Align));
 	return true;
 }
 
@@ -325,10 +313,10 @@ void UTerCameraModifier_Effects::ApplyAlign(const float DeltaTime)
 	const float Progress = Effect->Curve
 		? FMath::Clamp(UTerCameraEffectSet::EvaluateCurve(Effect->Curve, AlignElapsed, AlignDuration), 0.0f, 1.0f)
 		: FMath::Clamp(AlignElapsed / AlignDuration, 0.0f, 1.0f);
-	const UTerLockOnComponent* LockOn = Pawn->FindComponentByClass<UTerLockOnComponent>();
-	const UTerCameraComponent* Camera = UTerCameraComponent::FindCameraComponent(Pawn);
-	const bool bSkip = (LockOn && LockOn->IsLockedOn())
-		|| (Camera && Camera->GetTopRequestPriority() > static_cast<int32>(Effect->Priority));
+	const AActor* ViewTarget = CameraOwner ? CameraOwner->GetViewTarget() : nullptr;
+	const UTerCameraComponent* Camera = UTerCameraComponent::FindCameraComponent(ViewTarget);
+	const bool bSkip = !Camera || !Camera->AcceptsCameraEffect(TerCameraTags::EffectType_Align);
+	SetLookInputBlocked(!bSkip && Effect->bBlockLookInput);
 	if (!bSkip && Progress > AlignProgress)
 	{
 		// Move the share of the remaining turn that this frame's progress covers. Look input (when not

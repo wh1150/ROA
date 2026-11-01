@@ -24,6 +24,7 @@ class TERGAME_API UTerCameraMode_Sequence : public UTerCameraMode
 public:
 	virtual void OnActivation() override;
 	virtual void OnDeactivation() override;
+	virtual bool HasProfile(FGameplayTag ProfileTag) const override;
 
 protected:
 	virtual void UpdateView(float DeltaTime) override;

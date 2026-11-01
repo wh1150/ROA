@@ -9,6 +9,29 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerCameraEffect)
 
+UTerCameraSettings::UTerCameraSettings()
+{
+	RequestKindOrder =
+	{
+		TerCameraTags::Request_CompanionAim,
+		TerCameraTags::Request_Execution,
+		TerCameraTags::Request_QTE,
+		TerCameraTags::Request_UI,
+		TerCameraTags::Request_Death,
+		TerCameraTags::Request_Fixed,
+		TerCameraTags::Request_Rest,
+		TerCameraTags::Request_BossPattern,
+		TerCameraTags::Request_LockOn,
+		TerCameraTags::Request_Combat,
+		TerCameraTags::Request_Exploration
+	};
+	StateOrder =
+	{
+		TerCameraTags::Profile_Combat_Player_Charge,
+		TerCameraTags::Profile_NonCombat_Player_Sprint
+	};
+}
+
 void UTerCameraSettings::GetPreloadAssetPaths(TArray<FSoftObjectPath>& OutPaths) const
 {
 	for (const FSoftObjectPath& Path : { EffectSet.ToSoftObjectPath(), PreloadMovementProfile.ToSoftObjectPath() })

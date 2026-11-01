@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Camera/TerCameraPriority.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
@@ -32,7 +31,7 @@ struct FTerCameraRequestHandle
 	int32 Id = INDEX_NONE;
 };
 
-/** A request for a camera mode and profile. The highest priority wins; ties go to the newest request. */
+/** A mode request ranked by its kind in the settings order list. Ties go to the newest request. */
 USTRUCT()
 struct FTerCameraRequest
 {
@@ -45,7 +44,7 @@ struct FTerCameraRequest
 	FGameplayTag ProfileTag;
 
 	UPROPERTY()
-	int32 Priority = 0;
+	FGameplayTag RequestKind;
 
 	UPROPERTY()
 	int32 Id = INDEX_NONE;
@@ -67,8 +66,8 @@ struct FTerCameraRequest
 /**
  * Player camera built on a weighted camera mode stack (ported from Lyra's ULyraCameraComponent).
  *
- * Instead of Lyra's per-frame delegate, the active mode is chosen by prioritized requests from
- * gameplay (combat state, lock-on, and later volumes or cinematics). With no request, the default
+ * Instead of Lyra's per-frame delegate, the active mode is chosen by request kinds ranked in the
+ * settings order list (combat, lock-on, volumes or presentation). With no request, the default
  * mode and profile are used. The blended view also drives the controller's control rotation.
  */
 UCLASS(ClassGroup=Camera, meta=(BlueprintSpawnableComponent))
@@ -90,8 +89,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|Camera", meta=(AdvancedDisplay="TargetActor,AnchorActor"))
 	FTerCameraRequestHandle PushCameraRequest(
 		TSubclassOf<UTerCameraMode> ModeClass,
-		UPARAM(meta=(Categories="Ter.Camera.Profile")) FGameplayTag ProfileTag,
-		ETerCameraRequestPriority Priority,
+		UPARAM(meta=(Categories="Ter.Camera.Request")) FGameplayTag RequestKind,
+		UPARAM(meta=(Categories="Ter.Camera.Profile")) FGameplayTag ProfileTag = FGameplayTag(),
 		AActor* TargetActor = nullptr,
 		AActor* AnchorActor = nullptr);
 
@@ -99,11 +98,27 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|Camera")
 	void RemoveCameraRequest(UPARAM(ref) FTerCameraRequestHandle& Handle);
 
-	/** Updates only the profile; request id, priority, and target context are preserved. */
+	/** Updates only the profile; request id, kind, and target context are preserved. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Camera")
 	bool SetCameraRequestProfile(
 		FTerCameraRequestHandle Handle,
 		UPARAM(meta=(Categories="Ter.Camera.Profile")) FGameplayTag ProfileTag);
+
+	/** Activates a profile state for one producer without requesting a mode. Producers release independently. */
+	UFUNCTION(BlueprintCallable, Category="Ter|Camera")
+	bool SetCameraStateActive(
+		UObject* Source,
+		UPARAM(meta=(Categories="Ter.Camera.Profile")) FGameplayTag StateTag,
+		bool bActive);
+
+	/** World-independent selection. Order lists run from highest to lowest; unlisted kinds cannot win. */
+	static const FTerCameraRequest* SelectWinningRequest(
+		TConstArrayView<FTerCameraRequest> Requests,
+		TConstArrayView<FGameplayTag> RequestOrder,
+		TSubclassOf<UTerCameraMode> ModeClass = nullptr);
+	static FGameplayTag SelectHighestPriorityState(
+		const FGameplayTagContainer& States,
+		TConstArrayView<FGameplayTag> StateOrder);
 
 	TSubclassOf<UTerCameraMode> GetDefaultCameraModeClass() const { return DefaultCameraModeClass; }
 	float GetFieldOfViewWithoutSpeedOffset() const;
@@ -121,11 +136,12 @@ public:
 	/** Smoothed arm length multiplier read by modes that use zoom. */
 	float GetZoomArmLengthMultiplier() const { return ZoomArmLengthMultiplier; }
 
-	/** Profile tag from the highest-priority request, or empty to use the mode's DefaultProfile. */
+	/** Looks up the highest active state in the queried mode's table, including modes blending out.
+	 * If unsupported, uses that mode's request profile or DefaultProfile; never tries a lower state. */
 	FGameplayTag GetProfileTagForMode(TSubclassOf<UTerCameraMode> ModeClass) const;
 
-	/** Priority of the winning camera request, or Exploration when there is none. */
-	int32 GetTopRequestPriority() const;
+	/** Whether the winning mode declares support for this exact effect kind. */
+	bool AcceptsCameraEffect(FGameplayTag EffectType) const;
 
 	/** Winning request context for a mode. The returned pointer is valid only within the current call scope and must not be cached. */
 	const FTerCameraRequest* GetWinningRequestForMode(TSubclassOf<UTerCameraMode> ModeClass) const;
@@ -172,7 +188,7 @@ private:
 	FTerCameraRequestHandle AddCameraRequest(
 		TSubclassOf<UTerCameraMode> ModeClass,
 		FGameplayTag ProfileTag,
-		ETerCameraRequestPriority Priority,
+		FGameplayTag RequestKind,
 		UObject* Requester,
 		AActor* TargetActor,
 		AActor* AnchorActor);
@@ -180,6 +196,9 @@ private:
 	FTerCameraRequest* FindExternalRequest(UObject* Requester, TSubclassOf<UTerCameraMode> ModeClass);
 	void PruneInvalidRequesterRequests();
 	const FTerCameraRequest* FindTopRequest() const;
+	bool ValidateRequestKind(FGameplayTag RequestKind) const;
+	void PruneInvalidStateSources();
+	void RebuildActiveStates();
 	void UpdateCameraModes();
 	float UpdateSpeedFieldOfViewOffset(float DeltaTime);
 	float GetTargetZoomArmLengthMultiplier() const;
@@ -200,8 +219,14 @@ private:
 	int32 NextRequestId = 0;
 
 	FTerCameraRequestHandle CombatProfileRequest;
-	FTerCameraRequestHandle SprintProfileRequest;
-	FTerCameraRequestHandle ChargeProfileRequest;
+	struct FCameraStateSource
+	{
+		TWeakObjectPtr<UObject> Source;
+		FGameplayTag StateTag;
+	};
+
+	TArray<FCameraStateSource> StateSources;
+	FGameplayTagContainer ActiveStates;
 	FGameplayMessageListenerHandle CombatStateListener;
 	FGameplayMessageListenerHandle ActionStateListener;
 	FGameplayMessageListenerHandle PushRequestListener;

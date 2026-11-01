@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Camera/TerCameraPriority.h"
 #include "GameplayTagContainer.h"
 #include "TerCameraMessages.generated.h"
 
@@ -30,8 +29,8 @@ struct TERGAME_API FTerCameraPushRequestMessage
 	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera", meta=(Categories="Ter.Camera.Profile"))
 	FGameplayTag ProfileTag;
 
-	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera")
-	ETerCameraRequestPriority Priority = ETerCameraRequestPriority::Exploration;
+	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera", meta=(Categories="Ter.Camera.Request"))
+	FGameplayTag RequestKind;
 
 	/** Reserved for target-aware modes such as Focus. */
 	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera")

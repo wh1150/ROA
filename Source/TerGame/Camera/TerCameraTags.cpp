@@ -2,6 +2,20 @@
 
 namespace TerCameraTags
 {
+	UE_DEFINE_GAMEPLAY_TAG(Request_Exploration, "Ter.Camera.Request.Exploration");
+	UE_DEFINE_GAMEPLAY_TAG(Request_Combat, "Ter.Camera.Request.Combat");
+	UE_DEFINE_GAMEPLAY_TAG(Request_LockOn, "Ter.Camera.Request.LockOn");
+	UE_DEFINE_GAMEPLAY_TAG(Request_BossPattern, "Ter.Camera.Request.BossPattern");
+	UE_DEFINE_GAMEPLAY_TAG(Request_Rest, "Ter.Camera.Request.Rest");
+	UE_DEFINE_GAMEPLAY_TAG(Request_Fixed, "Ter.Camera.Request.Fixed");
+	UE_DEFINE_GAMEPLAY_TAG(Request_Death, "Ter.Camera.Request.Death");
+	UE_DEFINE_GAMEPLAY_TAG(Request_UI, "Ter.Camera.Request.UI");
+	UE_DEFINE_GAMEPLAY_TAG(Request_QTE, "Ter.Camera.Request.QTE");
+	UE_DEFINE_GAMEPLAY_TAG(Request_Execution, "Ter.Camera.Request.Execution");
+	UE_DEFINE_GAMEPLAY_TAG(Request_CompanionAim, "Ter.Camera.Request.CompanionAim");
+	UE_DEFINE_GAMEPLAY_TAG(EffectType_Offset, "Ter.Camera.EffectType.Offset");
+	UE_DEFINE_GAMEPLAY_TAG(EffectType_Align, "Ter.Camera.EffectType.Align");
+
 	UE_DEFINE_GAMEPLAY_TAG(Message_Request_Push, "Ter.Camera.Message.Request.Push");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Request_Remove, "Ter.Camera.Message.Request.Remove");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Request_SetProfile, "Ter.Camera.Message.Request.SetProfile");

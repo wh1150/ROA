@@ -1,6 +1,7 @@
 #include "Player/Component/TerLockOnComponent.h"
 
 #include "Camera/Mode/TerCameraMode_LockOn.h"
+#include "Camera/TerCameraTags.h"
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Boss/TerBossArmorComponent.h"
 #include "Components/MeshComponent.h"
@@ -153,7 +154,7 @@ bool UTerLockOnComponent::StartLockOnTarget(AActor* NewTarget)
 	{
 		CameraComponent->RemoveCameraRequest(LockOnCameraRequest);
 		LockOnCameraRequest = CameraComponent->PushCameraRequest(
-			LockOnCameraModeClass, FGameplayTag(), ETerCameraRequestPriority::LockOn);
+			LockOnCameraModeClass, TerCameraTags::Request_LockOn);
 	}
 
 	OffScreenTime = 0.0f;

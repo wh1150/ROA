@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Camera/TerCameraPriority.h"
 #include "Engine/DataAsset.h"
 #include "Engine/DeveloperSettings.h"
 #include "GameplayTagContainer.h"
@@ -124,11 +123,6 @@ struct TERGAME_API FTerCameraOffsetEffect
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset", meta=(ClampMin="0.0", Units="s"))
 	float StopBlendTime = 0.3f;
 
-	/** Not applied while a camera request above this priority wins (for example a boss pattern camera).
-	 * A new offset below the playing offset's priority is ignored. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset")
-	ETerCameraRequestPriority Priority = ETerCameraRequestPriority::LockOn;
-
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset", meta=(ClampMin="0.0"))
 	float CollisionSweepRadius = 12.0f;
 };
@@ -174,10 +168,6 @@ struct TERGAME_API FTerCameraAlignEffect
 	/** Ignores mouse/stick look input while playing. Off lets the player turn against the align. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Align")
 	bool bBlockLookInput = true;
-
-	/** Not turned while a camera request above this priority wins. A new align below the playing align's priority is ignored. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Align")
-	ETerCameraRequestPriority Priority = ETerCameraRequestPriority::LockOn;
 };
 
 // --- 몽타주 Notify가 공유하는 화면 왜곡 설정. 시간은 슬로모션과 무관한 실제 초다.
@@ -282,6 +272,16 @@ class TERGAME_API UTerCameraSettings : public UDeveloperSettings
 	GENERATED_BODY()
 
 public:
+	UTerCameraSettings();
+
+	/** Highest to lowest. Only exact kinds in this list can request a mode. */
+	UPROPERTY(Config, EditAnywhere, Category="Requests", meta=(Categories="Ter.Camera.Request"))
+	TArray<FGameplayTag> RequestKindOrder;
+
+	/** Highest to lowest. Only the first active state is looked up in the selected mode. */
+	UPROPERTY(Config, EditAnywhere, Category="Requests", meta=(Categories="Ter.Camera.Profile"))
+	TArray<FGameplayTag> StateOrder;
+
 	virtual FName GetCategoryName() const override { return TEXT("Game"); }
 
 	UPROPERTY(Config, EditAnywhere, Category="Effects")
