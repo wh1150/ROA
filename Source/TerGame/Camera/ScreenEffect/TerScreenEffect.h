@@ -219,6 +219,10 @@ struct TERGAME_API FTerScreenEffectEntry
 
 	UPROPERTY(EditAnywhere, Instanced, Category="Effect")
 	TArray<TObjectPtr<UTerScreenEffectElement>> Elements;
+
+	/** Root entry policy; referenced entries inherit their caller's permission. */
+	UPROPERTY(EditAnywhere, Category="Effect")
+	bool bAllowDuringCinematic = false;
 };
 
 UCLASS(BlueprintType)
@@ -228,6 +232,8 @@ class TERGAME_API UTerScreenEffectLibrary : public UDataAsset
 public:
 	UPROPERTY(EditAnywhere, Category="Effects", meta=(Categories="Ter.ScreenEffect"))
 	TMap<FGameplayTag, FTerScreenEffectEntry> Entries;
+
+	FGameplayTag ResolveHitEntry(FGameplayTag AttackStage) const;
 
 	UPROPERTY(EditAnywhere, Category="Effects", meta=(ClampMin="1", ClampMax="179"))
 	float MinimumFOV = 5.0f;

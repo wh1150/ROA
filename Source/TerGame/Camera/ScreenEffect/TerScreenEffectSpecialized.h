@@ -1,0 +1,53 @@
+#pragma once
+
+#include "Camera/ScreenEffect/TerScreenEffect.h"
+#include "Camera/Effect/TerDashScreenEffect.h"
+#include "Camera/Effect/TerDodgeWorldScanSettings.h"
+#include "TerScreenEffectSpecialized.generated.h"
+
+class UMaterialInterface;
+
+/** One configuration per situation entry; Perfect protects its playback from ordinary dashes. */
+UCLASS(EditInlineNew)
+class TERGAME_API UTerScreenEffectDashScreen : public UTerScreenEffectElement
+{
+	GENERATED_BODY()
+
+public:
+	UTerScreenEffectDashScreen();
+
+	UPROPERTY(EditAnywhere, Category="Dash Screen")
+	TObjectPtr<UMaterialInterface> Material;
+
+	UPROPERTY(EditAnywhere, Category="Dash Screen")
+	FTerDashEllipseSettings HorizontalEllipse;
+
+	UPROPERTY(EditAnywhere, Category="Dash Screen")
+	FTerDashEllipseSettings VerticalEllipse;
+
+	UPROPERTY(EditAnywhere, Category="Dash Screen")
+	FTerDashScreenProfile Profile;
+
+	UPROPERTY(EditAnywhere, Category="Dash Screen")
+	bool bPerfect = false;
+
+	virtual void Apply(FTerScreenEffectContext& Context, FTerScreenEffectState& State) const override;
+
+	virtual void GetCurves(TArray<const UCurveFloat*>& OutCurves) const override;
+};
+
+UCLASS(EditInlineNew)
+class TERGAME_API UTerScreenEffectDodgeWorldScan : public UTerScreenEffectElement
+{
+	GENERATED_BODY()
+
+public:
+	UTerScreenEffectDodgeWorldScan();
+
+	UPROPERTY(EditAnywhere, Category="World Scan")
+	FTerDodgeWorldScanSettings Settings;
+
+	virtual void Apply(FTerScreenEffectContext& Context, FTerScreenEffectState& State) const override;
+
+	virtual void GetCurves(TArray<const UCurveFloat*>& OutCurves) const override;
+};

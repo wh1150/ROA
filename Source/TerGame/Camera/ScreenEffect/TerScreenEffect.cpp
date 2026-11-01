@@ -2,6 +2,7 @@
 
 #include "Camera/ScreenEffect/TerScreenEffectRuntime.h"
 #include "Camera/ScreenEffect/TerScreenEffectPostProcess.h"
+#include "Camera/ScreenEffect/TerScreenEffectSpecialized.h"
 #include "Camera/TerCameraComponent.h"
 #include "Camera/TerCameraCollision.h"
 #include "Camera/TerCameraTags.h"
@@ -319,6 +320,42 @@ void UTerScreenEffectFunctions::StopScreenEffect(FTerScreenEffectHandle Handle)
 	}
 }
 
+FGameplayTag UTerScreenEffectLibrary::ResolveHitEntry(FGameplayTag AttackStage) const
+{
+	const FString ReactionPrefix(TEXT("Ter.Combat.Reaction."));
+	FString StageName = AttackStage.ToString();
+	if (!StageName.StartsWith(ReactionPrefix) || StageName == ReactionPrefix + TEXT("None"))
+	{
+		return Entries.Contains(TerCameraTags::ScreenEffect_Player_Hit_Light)
+			? TerCameraTags::ScreenEffect_Player_Hit_Light.GetTag() : FGameplayTag();
+	}
+
+	FGameplayTag Candidate = FGameplayTag::RequestGameplayTag(
+		FName(*(FString(TEXT("Ter.ScreenEffect.Player.Hit.")) + StageName.RightChop(ReactionPrefix.Len()))), false);
+	// An unregistered variant can still fall back to its registered attack parent.
+	while (!Candidate.IsValid() && AttackStage.IsValid())
+	{
+		AttackStage = AttackStage.RequestDirectParent();
+		StageName = AttackStage.ToString();
+		if (!StageName.StartsWith(ReactionPrefix))
+		{
+			return FGameplayTag();
+		}
+		Candidate = FGameplayTag::RequestGameplayTag(
+			FName(*(FString(TEXT("Ter.ScreenEffect.Player.Hit.")) + StageName.RightChop(ReactionPrefix.Len()))), false);
+	}
+	const FGameplayTag HitRoot = TerCameraTags::ScreenEffect_Player_Hit_Light.GetTag().RequestDirectParent();
+	while (Candidate.IsValid() && Candidate != HitRoot)
+	{
+		if (Entries.Contains(Candidate))
+		{
+			return Candidate;
+		}
+		Candidate = Candidate.RequestDirectParent();
+	}
+	return FGameplayTag();
+}
+
 #if WITH_EDITOR
 EDataValidationResult UTerScreenEffectLibrary::IsDataValid(FDataValidationContext& Context) const
 {
@@ -437,6 +474,34 @@ EDataValidationResult UTerScreenEffectLibrary::IsDataValid(FDataValidationContex
 					|| !FMath::IsNearlyEqual(TerScreenEffectPrivate::Sample(Element->StartCurve, 1.0f), 1.0f)))
 				{
 					Context.AddWarning(FText::FromString(Prefix + TEXT(": start envelope should begin at 0 and end at 1.")));
+				}
+			}
+			if (const UTerScreenEffectDashScreen* Dash = Cast<UTerScreenEffectDashScreen>(Element))
+			{
+				if (!IsValid(Dash->Material) || !Dash->Material->IsPostProcessMaterial())
+				{
+					Error(Prefix + TEXT(": DashScreen requires a post-process material."));
+				}
+				if (!FMath::IsFinite(Dash->Profile.Blur.Duration) || !FMath::IsFinite(Dash->Profile.Chromatic.Duration)
+					|| Dash->Profile.Blur.Duration < 0.0f || Dash->Profile.Chromatic.Duration < 0.0f
+					|| FMath::Max(Dash->Profile.Blur.Duration, Dash->Profile.Chromatic.Duration) <= 0.0f
+					|| !FMath::IsFinite(Dash->Profile.Blur.Strength) || Dash->Profile.Blur.Strength < 0.0f
+					|| !FMath::IsFinite(Dash->Profile.Chromatic.Strength) || Dash->Profile.Chromatic.Strength < 0.0f)
+				{
+					Error(Prefix + TEXT(": DashScreen requires valid channel durations and strengths."));
+				}
+			}
+			if (const UTerScreenEffectDodgeWorldScan* Scan = Cast<UTerScreenEffectDodgeWorldScan>(Element))
+			{
+				const FTerDodgeWorldScanSettings& Settings = Scan->Settings;
+				if (Settings.bEnabled && (!IsValid(Settings.Material) || !Settings.Material->IsPostProcessMaterial()
+					|| !FMath::IsFinite(Settings.RadiusMeters) || Settings.RadiusMeters <= 0.0f
+					|| !FMath::IsFinite(Settings.ExpandDuration) || Settings.ExpandDuration < 0.0f
+					|| !FMath::IsFinite(Settings.HoldDuration) || Settings.HoldDuration < 0.0f
+					|| !FMath::IsFinite(Settings.FadeOutDuration) || Settings.FadeOutDuration < 0.0f
+					|| Settings.GetDuration() <= 0.0f))
+				{
+					Error(Prefix + TEXT(": enabled DodgeWorldScan requires a PP material, radius and valid timing."));
 				}
 			}
 			if (const UTerScreenEffectFOV* FOV = Cast<UTerScreenEffectFOV>(Element))

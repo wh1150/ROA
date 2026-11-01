@@ -44,6 +44,7 @@ public:
 	void SetCinematicEffectBlocked(UObject* Source, bool bBlocked);
 
 	void PlayCameraDistortion();
+	FTerScreenEffectHandle PlayHitScreenEffect(APawn* InTarget, AActor* InInstigator, FGameplayTag AttackStage);
 	FTerScreenEffectHandle PlayScreenEffect(const FTerScreenEffectRequest& Request);
 	void PlayScreenEffectInRadius(FGameplayTag EntryTag, const FVector& Location,
 		float InnerRadius, float OuterRadius, AActor* InInstigator);
@@ -66,6 +67,7 @@ protected:
 	TSubclassOf<UTerCameraModifier_Effects> EffectModifierClass;
 
 private:
+	friend struct FTerScreenEffectContext;
 	UPROPERTY(Transient)
 	TObjectPtr<UTerCameraModifier_ScreenEffect> ScreenEffectModifier;
 
@@ -73,9 +75,6 @@ private:
 	void OnScreenNoiseMessage(FGameplayTag Channel, const FTerCameraScreenNoiseMessage& Message);
 	void OnPlayEffectMessage(FGameplayTag Channel, const FTerCameraPlayEffectMessage& Message);
 	void OnStopEffectMessage(FGameplayTag Channel, const FTerCameraStopEffectMessage& Message);
-	void OnDashStateMessage(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message);
-	void PlayDashScreenEffect(bool bPerfect);
-	void OnDefenseMessage(FGameplayTag Channel, const FTerCombatDefenseMessage& Message);
 	void PruneCinematicEffectBlockers();
 	void UpdateCinematicEffectBlockState();
 
@@ -85,7 +84,6 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTerCameraModifier_Effects> EffectModifier;
 
-	// --- 로컬 카메라당 하나만 소유한다. 미재생 시 비활성화하며 MID는 종료 시 해제한다.
 	UPROPERTY(Transient)
 	TObjectPtr<UTerCameraModifier_DashScreen> DashScreenModifier;
 
@@ -95,8 +93,6 @@ private:
 	FGameplayMessageListenerHandle ScreenNoiseListener;
 	FGameplayMessageListenerHandle PlayEffectListener;
 	FGameplayMessageListenerHandle StopEffectListener;
-	FGameplayMessageListenerHandle DashStateListener;
-	FGameplayMessageListenerHandle DefenseListener;
 	TMap<FGameplayTag, TWeakObjectPtr<UCameraShakeBase>> ActiveEffectShakes;
 	TSet<TWeakObjectPtr<UObject>> CinematicEffectBlockers;
 	// --- 카메라 수명 동안 공통 왜곡 머티리얼을 유지하고 EndPlay에서 해제한다.

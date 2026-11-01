@@ -49,6 +49,12 @@ void FTerScreenEffectState::ResetShake(bool bReleaseInstance)
 	}
 }
 
+void FTerScreenEffectState::ResetRuntimeEffects(bool bReleaseShake)
+{
+	FTerScreenEffectContext::ReleaseSpecialized(*this);
+	ResetShake(bReleaseShake);
+}
+
 UTerCameraModifier_ScreenEffect::UTerCameraModifier_ScreenEffect()
 {
 	Priority = 101;
@@ -124,8 +130,15 @@ int32 UTerCameraModifier_ScreenEffect::Play(UTerScreenEffectLibrary* Library, co
 		return 0;
 	}
 
+	const FTerScreenEffectEntry* Entry = Library->Entries.Find(Request.EntryTag);
+	if (!Entry || (bCinematicBlocked && !Entry->bAllowDuringCinematic))
+	{
+		return 0;
+	}
+
 	FTerScreenEffectPlayback Next;
 	Next.Library = Library;
+	Next.bAllowDuringCinematic = Entry->bAllowDuringCinematic;
 	Next.EntryTag = Request.EntryTag;
 	Next.Instigator = Request.Instigator;
 	Next.Target = Request.Target;
@@ -293,6 +306,52 @@ void UTerCameraModifier_ScreenEffect::SetLookBlocked(APlayerController* Controll
 	}
 }
 
+void UTerCameraModifier_ScreenEffect::SetCinematicBlocked(bool bBlocked)
+{
+	bCinematicBlocked = bBlocked;
+	bCinematicPruneRequested = bBlocked;
+	if (bUpdating || !bBlocked)
+	{
+		return;
+	}
+	bUpdating = true;
+	PruneCinematicPlaybacks();
+	bUpdating = false;
+	if (bClearRequested)
+	{
+		Clear();
+	}
+}
+
+void UTerCameraModifier_ScreenEffect::PruneCinematicPlaybacks()
+{
+	bCinematicPruneRequested = false;
+	if (!bCinematicBlocked)
+	{
+		return;
+	}
+	for (FTerScreenEffectPlayback& Playback : Active)
+	{
+		if (!Playback.bAllowDuringCinematic)
+		{
+			for (FTerScreenEffectState& State : Playback.Elements)
+			{
+				State.bDone = true;
+			}
+		}
+	}
+	Pending.RemoveAll([](const FTerScreenEffectPlayback& Playback)
+	{
+		return !Playback.bAllowDuringCinematic;
+	});
+	APlayerController* Controller = CameraOwner ? CameraOwner->GetOwningPlayerController() : nullptr;
+	SetLookBlocked(Controller, FinishPlaybacks());
+	if (Active.IsEmpty() && Pending.IsEmpty())
+	{
+		DisableModifier(true);
+	}
+}
+
 void UTerCameraModifier_ScreenEffect::Clear()
 {
 	if (bUpdating)
@@ -306,7 +365,7 @@ void UTerCameraModifier_ScreenEffect::Clear()
 	{
 		for (FTerScreenEffectState& State : Playback.Elements)
 		{
-			State.ResetShake();
+			State.ResetRuntimeEffects();
 		}
 	}
 	Active.Reset();
@@ -325,7 +384,20 @@ void UTerCameraModifier_ScreenEffect::ReplacePlayback(FTerScreenEffectPlayback& 
 	for (int32 Index = 0; Index < Previous.Elements.Num(); ++Index)
 	{
 		FTerScreenEffectState& Old = Previous.Elements[Index];
-		Old.ResetShake(false);
+		if (Next.Elements.IsValidIndex(Index))
+		{
+			FTerScreenEffectState& Fresh = Next.Elements[Index];
+			if (Fresh.Definition == Old.Definition && Fresh.Definition->StartDelay <= 0.0f
+				&& Old.bStarted && !Old.bDone)
+			{
+				// Keep the old visual until the restarted element can capture its current strength.
+				Fresh.SpecializedModifier = Old.SpecializedModifier;
+				Fresh.SpecializedSerial = Old.SpecializedSerial;
+				Old.SpecializedModifier.Reset();
+				Old.SpecializedSerial = 0;
+			}
+		}
+		Old.ResetRuntimeEffects(false);
 		if (Old.Shake && Next.Elements.IsValidIndex(Index))
 		{
 			FTerScreenEffectState& Fresh = Next.Elements[Index];
@@ -399,7 +471,7 @@ void UTerCameraModifier_ScreenEffect::ApplyPendingPlaybacks()
 
 void UTerCameraModifier_ScreenEffect::RestartElement(FTerScreenEffectState& State, int32 ParentCycle)
 {
-	State.ResetShake(false);
+	State.ResetRuntimeEffects(false);
 	FTerScreenEffectState Fresh;
 	Fresh.Definition = State.Definition;
 	Fresh.Shake = State.Shake;
@@ -750,6 +822,10 @@ void UTerCameraModifier_ScreenEffect::ApplyPlaybacks(APlayerController* Controll
 {
 	for (FTerScreenEffectPlayback& Playback : Active)
 	{
+		if (bCinematicBlocked && !Playback.bAllowDuringCinematic)
+		{
+			continue;
+		}
 		FTerScreenEffectContext Context;
 		Context.Camera = Cast<ATerPlayerCameraManager>(CameraOwner);
 		Context.Runtime = this;
@@ -760,7 +836,7 @@ void UTerCameraModifier_ScreenEffect::ApplyPlaybacks(APlayerController* Controll
 		bool bAppliedFOV = false;
 		for (FTerScreenEffectState& State : Playback.Elements)
 		{
-			if (bClearRequested)
+			if (bClearRequested || (bCinematicBlocked && !Playback.bAllowDuringCinematic))
 			{
 				return;
 			}
@@ -807,7 +883,7 @@ bool UTerCameraModifier_ScreenEffect::FinishPlaybacks()
 			}
 			if (State.bDone)
 			{
-				State.ResetShake();
+				State.ResetRuntimeEffects();
 			}
 			else
 			{
@@ -840,6 +916,10 @@ bool UTerCameraModifier_ScreenEffect::ModifyCamera(float DeltaTime, FMinimalView
 	}
 	bUpdating = true;
 	ApplyPendingPlaybacks();
+	if (bCinematicPruneRequested)
+	{
+		PruneCinematicPlaybacks();
+	}
 	if (bOrderDirty)
 	{
 		Active.Sort([](const FTerScreenEffectPlayback& A, const FTerScreenEffectPlayback& B)
@@ -858,6 +938,10 @@ bool UTerCameraModifier_ScreenEffect::ModifyCamera(float DeltaTime, FMinimalView
 	FTerScreenEffectState* Align = nullptr;
 	SelectElements(Offset, Align);
 	ApplyPlaybacks(Controller, InOutPOV, Offset, Align);
+	if (bCinematicPruneRequested)
+	{
+		PruneCinematicPlaybacks();
+	}
 	const bool bBlockLook = FinishPlaybacks();
 	SetLookBlocked(Controller, bBlockLook);
 	bUpdating = false;

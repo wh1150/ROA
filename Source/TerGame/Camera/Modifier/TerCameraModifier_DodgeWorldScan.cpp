@@ -39,12 +39,25 @@ void UTerCameraModifier_DodgeWorldScan::Play(
             Stop();
             return;
         }
-        Material = UMaterialInstanceDynamic::Create(InSettings.Material, this);
+        const TObjectPtr<UMaterialInstanceDynamic>* Cached = MaterialCache.FindByPredicate(
+            [&InSettings](const UMaterialInstanceDynamic* Candidate)
+            {
+                return Candidate && Candidate->Parent == InSettings.Material;
+            });
+        Material = Cached ? Cached->Get() : UMaterialInstanceDynamic::Create(InSettings.Material, this);
+        if (!Cached)
+        {
+            MaterialCache.Add(Material);
+        }
         PostProcess.WeightedBlendables.Array.Emplace(1.0f, Material);
         SpawnHandle = GetWorld()->AddOnActorSpawnedHandler(
             FOnActorSpawned::FDelegate::CreateUObject(this, &ThisClass::OnActorSpawned));
     }
     Settings = InSettings;
+    ++ScreenEffectSerial;
+    bScreenEffectDriven = false;
+    ScreenEffectWeight = 1.0f;
+    ScreenEffectAge = 0.0f;
     StartTime = GetWorld()->GetTimeSeconds();
     LastProgress = -1.0f;
     LastOpacity = -1.0f;
@@ -217,15 +230,15 @@ bool UTerCameraModifier_DodgeWorldScan::ModifyCamera(float DeltaTime, FMinimalVi
         Stop();
         return false;
     }
-    const float Age = GetWorld()->GetTimeSeconds() - StartTime;
-    if (Age >= Settings.GetDuration())
+    const float Age = bScreenEffectDriven ? ScreenEffectAge : GetWorld()->GetTimeSeconds() - StartTime;
+    if (!bScreenEffectDriven && Age >= Settings.GetDuration())
     {
         Stop();
         return false;
     }
     UpdatePendingMasks();
     const float Progress = Settings.GetProgress(Age);
-    const float Opacity = Settings.GetOpacity(Age);
+    const float Opacity = Settings.GetOpacity(Age) * ScreenEffectWeight;
     if (LastProgress != Progress)
     {
         static const FName ProgressName(TEXT("Progress"));
@@ -247,6 +260,9 @@ bool UTerCameraModifier_DodgeWorldScan::ModifyCamera(float DeltaTime, FMinimalVi
 
 void UTerCameraModifier_DodgeWorldScan::Stop()
 {
+    ++ScreenEffectSerial;
+    bScreenEffectDriven = false;
+    ScreenEffectWeight = 1.0f;
     if (GetWorld() && SpawnHandle.IsValid())
     {
         GetWorld()->RemoveOnActorSpawnedHandler(SpawnHandle);

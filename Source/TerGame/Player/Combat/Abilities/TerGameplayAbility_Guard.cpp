@@ -5,7 +5,7 @@
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
-#include "Camera/TerCameraMessages.h"
+#include "Camera/ScreenEffect/TerScreenEffect.h"
 #include "Camera/TerCameraTags.h"
 #include "Character/TerCharacter.h"
 #include "Character/TerPresentationMesh.h"
@@ -494,17 +494,14 @@ void UTerGameplayAbility_Guard::ApplyHeavyGuardImpact(const FVector& AttackDirec
 		Presentation->SetWeaponPresentationStateWithAction(ActiveEquipmentSlot, ETerWeaponPresentationState::Action,
 			GuardMotion->ActionSocketName, GuardMotion->ActionRelativeTransform, FGameplayTag());
 	}
-	if (!GuardMotion->HeavyGuardCameraEffects.IsEmpty() && Avatar && UGameplayMessageSubsystem::HasInstance(Avatar))
+	if (GuardMotion->HeavyGuardScreenEffect.IsValid())
 	{
-		// A repeated heavy guard replays the same effects; the offset blends from the current camera.
-		ActiveHeavyGuardCameraEffects = GuardMotion->HeavyGuardCameraEffects;
-		for (const FGameplayTag& EffectTag : ActiveHeavyGuardCameraEffects)
-		{
-			FTerCameraPlayEffectMessage Message;
-			Message.Instigator = Avatar;
-			Message.EffectTag = EffectTag;
-			UGameplayMessageSubsystem::Get(Avatar).BroadcastMessage(TerCameraTags::Message_Effect_Play, Message);
-		}
+		FTerScreenEffectRequest Request;
+		Request.Target = Cast<APawn>(Avatar);
+		Request.Instigator = Avatar;
+		Request.EntryTag = GuardMotion->HeavyGuardScreenEffect;
+		Request.PlaybackDuration = Duration;
+		ActiveHeavyGuardScreenEffect = UTerScreenEffectFunctions::PlayScreenEffect(Request);
 	}
 	// The end section is reached even when the pushback could not start, so a looping hold never sticks.
 	UWorld* World = GetWorld();
@@ -520,22 +517,8 @@ void UTerGameplayAbility_Guard::ApplyHeavyGuardImpact(const FVector& AttackDirec
 
 void UTerGameplayAbility_Guard::StopHeavyGuardCameraEffect()
 {
-	if (ActiveHeavyGuardCameraEffects.IsEmpty())
-	{
-		return;
-	}
-	AActor* Avatar = GetAvatarActorFromActorInfo();
-	if (Avatar && UGameplayMessageSubsystem::HasInstance(Avatar))
-	{
-		for (const FGameplayTag& EffectTag : ActiveHeavyGuardCameraEffects)
-		{
-			FTerCameraStopEffectMessage Message;
-			Message.Instigator = Avatar;
-			Message.EffectTag = EffectTag;
-			UGameplayMessageSubsystem::Get(Avatar).BroadcastMessage(TerCameraTags::Message_Effect_Stop, Message);
-		}
-	}
-	ActiveHeavyGuardCameraEffects.Reset();
+	UTerScreenEffectFunctions::StopScreenEffect(ActiveHeavyGuardScreenEffect);
+	ActiveHeavyGuardScreenEffect = FTerScreenEffectHandle();
 }
 
 void UTerGameplayAbility_Guard::StartHeavyGuardDust()

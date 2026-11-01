@@ -23,6 +23,16 @@ public:
     virtual bool ModifyCamera(float DeltaTime, FMinimalViewInfo& InOutPOV) override;
 
 private:
+    friend struct FTerScreenEffectContext;
+
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UMaterialInstanceDynamic>> MaterialCache;
+
+    uint64 ScreenEffectSerial = 0;
+    bool bScreenEffectDriven = false;
+    float ScreenEffectAge = 0.0f;
+    float ScreenEffectWeight = 1.0f;
+
     friend class FTerDashScreenEffectTest;
 
     static FVector2D GetDirectionAxis(const FVector& Direction, const FRotator& CameraRotation);

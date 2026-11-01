@@ -97,6 +97,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy", meta=(Categories="Ter.Camera.Effect"))
 	FGameplayTagContainer HeavyGuardCameraEffects;
 
+	/** Complete heavy guard screen presentation. The old container is migration storage only. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy", meta=(Categories="Ter.ScreenEffect"))
+	FGameplayTag HeavyGuardScreenEffect;
+
 	/** Heavy 가드 밀림이 시작될 때 각 발 소켓 위치에 한 번 터뜨리는 먼지입니다. 월드에 남고 발을 따라가지 않습니다. 비우면 생략합니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy|Dust")
 	TObjectPtr<UNiagaraSystem> HeavyGuardDustBurstEffect = nullptr;

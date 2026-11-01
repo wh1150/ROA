@@ -44,18 +44,28 @@ void UTerCameraModifier_DashScreen::Play(APawn* Pawn, UMaterialInterface* Parent
         return;
     }
     const float Now = GetWorld()->GetTimeSeconds();
+    const float PreviousAge = bScreenEffectDriven ? ScreenEffectAge : Now - StartTime;
     const bool bContinuing = Material && PlayerPawn.Get() == Pawn
-        && Now - StartTime < FMath::Max(ActiveProfile.Blur.Duration, ActiveProfile.Chromatic.Duration);
+        && PreviousAge < FMath::Max(ActiveProfile.Blur.Duration, ActiveProfile.Chromatic.Duration);
     if (bContinuing && bPerfectActive && !bPerfect)
     {
         return;
     }
-    InitialBlur = bContinuing ? ActiveProfile.Blur.Evaluate(Now - StartTime, InitialBlur) : 0.0f;
+    InitialBlur = bContinuing ? ActiveProfile.Blur.Evaluate(PreviousAge, InitialBlur) * ScreenEffectWeight : 0.0f;
     InitialChromatic = bContinuing
-        ? ActiveProfile.Chromatic.Evaluate(Now - StartTime, InitialChromatic) : 0.0f;
+        ? ActiveProfile.Chromatic.Evaluate(PreviousAge, InitialChromatic) * ScreenEffectWeight : 0.0f;
     if (!Material || Material->Parent != Parent)
     {
-        Material = UMaterialInstanceDynamic::Create(Parent, this);
+        const TObjectPtr<UMaterialInstanceDynamic>* Cached = MaterialCache.FindByPredicate(
+            [Parent](const UMaterialInstanceDynamic* Candidate)
+            {
+                return Candidate && Candidate->Parent == Parent;
+            });
+        Material = Cached ? Cached->Get() : UMaterialInstanceDynamic::Create(Parent, this);
+        if (!Cached)
+        {
+            MaterialCache.Add(Material);
+        }
         Settings.WeightedBlendables.Array.Reset(1);
         Settings.WeightedBlendables.Array.Emplace(1.0f, Material);
     }
@@ -67,6 +77,10 @@ void UTerCameraModifier_DashScreen::Play(APawn* Pawn, UMaterialInterface* Parent
     Ellipse.PlayerOffset = FMath::Clamp(Ellipse.PlayerOffset, 0.0f, float(FMath::Max(0.0, Radius * 0.95)));
     ActiveProfile = Profile;
     StartTime = Now;
+    ++ScreenEffectSerial;
+    bScreenEffectDriven = false;
+    ScreenEffectAge = 0.0f;
+    ScreenEffectWeight = 1.0f;
     bPerfectActive = bPerfect;
     LastCenter = FVector2D(-1.0, -1.0);
     LastAspectRatio = -1.0f;
@@ -160,16 +174,16 @@ bool UTerCameraModifier_DashScreen::ModifyCamera(float DeltaTime, FMinimalViewIn
         return false;
     }
     const APlayerController* Player = CameraOwner->GetOwningPlayerController();
-    const float Age = World->GetTimeSeconds() - StartTime;
+    const float Age = bScreenEffectDriven ? ScreenEffectAge : World->GetTimeSeconds() - StartTime;
     if (!Player || Player->GetPawn() != PlayerPawn.Get()
-        || Age >= FMath::Max(ActiveProfile.Blur.Duration, ActiveProfile.Chromatic.Duration))
+        || (!bScreenEffectDriven && Age >= FMath::Max(ActiveProfile.Blur.Duration, ActiveProfile.Chromatic.Duration)))
     {
         Stop();
         return false;
     }
     const float Blur = ActiveProfile.Blur.Evaluate(Age, InitialBlur);
     const float Chromatic = ActiveProfile.Chromatic.Evaluate(Age, InitialChromatic);
-    SetStrengths(Blur, Chromatic);
+    SetStrengths(Blur * ScreenEffectWeight, Chromatic * ScreenEffectWeight);
     if (Blur <= 0.0f && Chromatic <= 0.0f)
     {
         return false;
@@ -199,6 +213,9 @@ bool UTerCameraModifier_DashScreen::ModifyCamera(float DeltaTime, FMinimalViewIn
 
 void UTerCameraModifier_DashScreen::Stop()
 {
+    ++ScreenEffectSerial;
+    bScreenEffectDriven = false;
+    ScreenEffectWeight = 1.0f;
     Material = nullptr;
     Settings.WeightedBlendables.Array.Reset();
     ActiveProfile = FTerDashScreenProfile();

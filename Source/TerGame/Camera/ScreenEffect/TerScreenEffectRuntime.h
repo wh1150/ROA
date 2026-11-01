@@ -17,6 +17,8 @@ enum class ETerScreenEffectKind : uint8
 };
 
 class UTerScreenEffectPostProcessMaterial;
+class UTerScreenEffectDashScreen;
+class UTerScreenEffectDodgeWorldScan;
 
 class UMaterialInterface;
 
@@ -107,6 +109,14 @@ struct FTerScreenEffectState
 	bool IsStopping() const;
 
 	void ResetShake(bool bReleaseInstance = true);
+
+	void ResetRuntimeEffects(bool bReleaseShake = true);
+
+	TWeakObjectPtr<UCameraModifier> SpecializedModifier;
+
+	uint64 SpecializedSerial = 0;
+
+	bool bSpecializedStarted = false;
 };
 
 /** One reusable MID per authored material per camera, retained for the camera lifetime. */
@@ -158,6 +168,8 @@ struct FTerScreenEffectPlayback
 	float RequestDuration = 0.0f;
 
 	float RadiusAttenuation = 1.0f;
+
+	bool bAllowDuringCinematic = false;
 };
 
 struct FTerScreenEffectContext
@@ -181,6 +193,12 @@ struct FTerScreenEffectContext
 	bool bApplyAlign = false;
 
 	bool bBlockLook = false;
+
+	void ApplyDashScreen(const UTerScreenEffectDashScreen& Definition, FTerScreenEffectState& State) const;
+
+	void ApplyDodgeWorldScan(const UTerScreenEffectDodgeWorldScan& Definition, FTerScreenEffectState& State) const;
+
+	static void ReleaseSpecialized(FTerScreenEffectState& State);
 };
 
 /** Player-camera-owned parallel runtime. Disabled completely when empty. */
@@ -201,6 +219,8 @@ public:
 	void StopTag(FGameplayTag Tag);
 
 	void Clear();
+
+	void SetCinematicBlocked(bool bBlocked);
 
 	void DrawDebug(UCanvas* Canvas) const;
 
@@ -237,6 +257,8 @@ private:
 
 	void SetLookBlocked(APlayerController* Controller, bool bBlocked);
 
+	void PruneCinematicPlaybacks();
+
 	UPROPERTY(Transient)
 	TArray<FTerScreenEffectPlayback> Active;
 
@@ -263,6 +285,10 @@ private:
 	bool bUpdating = false;
 
 	bool bClearRequested = false;
+
+	bool bCinematicBlocked = false;
+
+	bool bCinematicPruneRequested = false;
 
 	FVector LastOffsetLocalDelta = FVector::ZeroVector;
 

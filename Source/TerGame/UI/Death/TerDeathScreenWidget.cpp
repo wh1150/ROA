@@ -7,6 +7,7 @@
 #include "UI/FrontEnd/TerKeyHintWidget.h"
 #include "UI/Foundation/TerUIEffectLibrary.h"
 #include "Camera/TerCameraTags.h"
+#include "GameFramework/Pawn.h"
 #include "Components/TextBlock.h"
 #include "Engine/World.h"
 #include "Blueprint/WidgetTree.h"
@@ -19,6 +20,7 @@
 UTerDeathScreenWidget::UTerDeathScreenWidget(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	InputConfig = ETerUIWidgetInputMode::Default;
+	WorldNoiseEntry = TerCameraTags::ScreenEffect_Player_Death_ScreenShown;
 }
 
 void UTerDeathScreenWidget::NativeConstruct()
@@ -357,11 +359,15 @@ void UTerDeathScreenWidget::NativeDestruct()
 
 void UTerDeathScreenWidget::RequestWorldNoise(bool bStop)
 {
-	if (!GetOwningPlayer() || !UGameplayMessageSubsystem::HasInstance(this)) return;
-	FTerCameraScreenNoiseMessage Message;
-	Message.PlayerController = GetOwningPlayer();
-	Message.Source = this;
-	Message.Settings = WorldNoise;
-	Message.bStop = bStop;
-	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCameraTags::Message_Effect_ScreenNoise, Message);
+	UTerScreenEffectFunctions::StopScreenEffect(WorldNoiseHandle);
+	WorldNoiseHandle = FTerScreenEffectHandle();
+	if (bStop)
+	{
+		return;
+	}
+	FTerScreenEffectRequest Request;
+	Request.Target = GetOwningPlayerPawn();
+	Request.Instigator = Request.Target;
+	Request.EntryTag = WorldNoiseEntry;
+	WorldNoiseHandle = UTerScreenEffectFunctions::PlayScreenEffect(Request);
 }

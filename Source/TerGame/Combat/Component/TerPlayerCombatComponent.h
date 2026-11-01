@@ -2,6 +2,7 @@
 
 #include "Combat/Component/TerCombatComponent.h"
 #include "Curves/CurveFloat.h"
+#include "Camera/ScreenEffect/TerScreenEffect.h"
 #include "Engine/TimerHandle.h"
 #include "Animation/AnimEnums.h"
 #include "TerPlayerCombatComponent.generated.h"
@@ -108,7 +109,7 @@ private:
 	UFUNCTION()
 	void HandleHitReactionSound(FTerCombatReactionResult Result, FVector AttackDirection);
 
-	void PlayDefenseCameraEffect(FGameplayTag EffectTag, float PostProcessDuration = 0.0f);
+	void PlayDefenseCameraEffect(FGameplayTag EntryTag, float PlaybackDuration = 0.0f);
 	void OpenDodgeInvulnerabilityWindow();
 	void DisableJustDodgeDetector();
 	void DestroyJustDodgeDetector();
@@ -127,6 +128,7 @@ private:
 	FGameplayTag LastHitSoundTag;
 	FGuid DodgeInvulnerabilityHandle;
 	FGuid DodgeSlowMotionHandle;
+	FTerScreenEffectHandle JustDodgeScreenEffect;
 	float DodgeElapsedTime = 0.0f;
 	float DodgeInvulnerabilityStartTime = 0.0f;
 	float DodgeInvulnerabilityEndTime = 0.0f;

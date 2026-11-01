@@ -1,7 +1,7 @@
 #include "TerGameplayAbility_Dash.h"
 
 #include "Animation/AnimInstance.h"
-#include "Camera/TerCameraMessages.h"
+#include "Camera/ScreenEffect/TerScreenEffect.h"
 #include "Camera/TerCameraTags.h"
 #include "Character/TerCharacter.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
@@ -169,13 +169,11 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 	{
 		return;
 	}
-	if (IsActive() && ActiveMovement.Get() == Movement && UGameplayMessageSubsystem::HasInstance(this))
-	{
-		FTerCameraPlayEffectMessage Message;
-		Message.Instigator = Character;
-		Message.EffectTag = TerCameraTags::Effect_FOV_Player_LightAction;
-		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCameraTags::Message_Effect_Play, Message);
-	}
+	FTerScreenEffectRequest Request;
+	Request.Instigator = Character;
+	Request.Target = Character;
+	Request.EntryTag = TerCameraTags::ScreenEffect_Player_Dash_Start;
+	UTerScreenEffectFunctions::PlayScreenEffect(Request);
 }
 
 void UTerGameplayAbility_Dash::EndAbility(const FGameplayAbilitySpecHandle Handle,

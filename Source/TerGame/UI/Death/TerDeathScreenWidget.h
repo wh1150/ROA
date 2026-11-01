@@ -4,6 +4,7 @@
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Containers/Ticker.h"
 #include "Camera/TerCameraMessages.h"
+#include "Camera/ScreenEffect/TerScreenEffect.h"
 #include "UI/Foundation/TerUITextRevealExtension.h"
 #include "TerDeathScreenWidget.generated.h"
 
@@ -100,6 +101,11 @@ public:
 	// --- Death Screen 활성화 시 월드 전체의 찢김 노이즈. UI 노이즈와 독립적으로 조절한다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Death|World Noise")
 	FTerCameraScreenNoiseSettings WorldNoise;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Death|World Noise", meta=(Categories="Ter.ScreenEffect"))
+	FGameplayTag WorldNoiseEntry;
+
+	FTerScreenEffectHandle WorldNoiseHandle;
 	// --- 로그·오류 문구의 공용 복호화/블링크 설정. 시간 단위는 초이다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Death|Text Reveal")
 	FTerUITextRevealSettings TextReveal;
