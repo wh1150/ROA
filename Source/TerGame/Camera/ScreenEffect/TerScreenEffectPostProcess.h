@@ -55,6 +55,8 @@ public:
 	virtual void Apply(FTerScreenEffectContext& Context, FTerScreenEffectState& State) const override;
 
 	virtual void GetCurves(TArray<const UCurveFloat*>& OutCurves) const override;
+
+	virtual void GetMaterials(TArray<UMaterialInterface*>& OutMaterials) const override;
 };
 
 namespace TerScreenEffectPostProcess

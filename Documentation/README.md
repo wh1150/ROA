@@ -30,7 +30,8 @@
 
 - [검흔 시스템](Features/VFX/WeaponScar/WeaponScar.md)
 - [몬스터 검흔 머티리얼 테스트](Features/VFX/WeaponScar/MonsterScarDecal.md)
-- [화면 디스토션 Notify](Features/Camera/CameraDistortionNotify.ko.md)
+- [화면 연출 파이프라인 (ScreenEffect)](Features/Camera/ScreenEffect/ScreenEffectPipeline.ko.md)
+- [화면 디스토션 Notify](Features/Camera/CameraDistortionNotify.ko.md) (R7 이후 사용 중지, 화면 연출 파이프라인의 `Player.Attack.Emphasis` 엔트리로 대체)
 
 ## 기존 문서
 

@@ -3,7 +3,6 @@
 #include "UI/TerUIActivatableWidget.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Containers/Ticker.h"
-#include "Camera/TerCameraMessages.h"
 #include "Camera/ScreenEffect/TerScreenEffect.h"
 #include "UI/Foundation/TerUITextRevealExtension.h"
 #include "TerDeathScreenWidget.generated.h"
@@ -98,10 +97,6 @@ public:
 	TArray<FText> RebootLeftLines;
 	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Edit WBP_Reboot RightLines instead."))
 	TArray<FText> RebootRightLines;
-	// --- Death Screen 활성화 시 월드 전체의 찢김 노이즈. UI 노이즈와 독립적으로 조절한다.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Death|World Noise")
-	FTerCameraScreenNoiseSettings WorldNoise;
-
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Death|World Noise", meta=(Categories="Ter.ScreenEffect"))
 	FGameplayTag WorldNoiseEntry;
 

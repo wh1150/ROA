@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Camera/ScreenEffect/TerScreenEffectChannel.h"
-#include "Camera/Effect/TerDodgeWorldScanSettings.h"
+#include "Camera/ScreenEffect/TerDodgeWorldScanSettings.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/Scene.h"
 #include "TerScreenEffectChannel_DodgeWorldScan.generated.h"

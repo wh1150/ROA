@@ -2,7 +2,7 @@
 
 #include "Camera/TerCameraMessages.h"
 #include "Camera/TerPlayerCameraManager.h"
-#include "Camera/Effect/TerCameraEffect.h"
+#include "Camera/TerCameraSettings.h"
 #include "Camera/Mode/TerCameraMode.h"
 #include "Camera/Mode/TerCameraMode_Shoulder.h"
 #include "Camera/PlayerCameraManager.h"

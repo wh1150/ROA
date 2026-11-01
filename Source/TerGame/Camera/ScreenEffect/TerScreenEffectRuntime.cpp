@@ -547,7 +547,7 @@ void UTerCameraModifier_ScreenEffect::AdvanceSample(FTerScreenEffectState& State
 		State.Envelope = Elapsed / Definition->StartDuration;
 		if (Definition->StartCurve)
 		{
-			State.Envelope = UTerCameraEffectSet::EvaluateCurve(Definition->StartCurve, Elapsed, Definition->StartDuration);
+			State.Envelope = TerScreenEffect::EvaluateCurve(Definition->StartCurve, Elapsed, Definition->StartDuration);
 		}
 		return;
 	}

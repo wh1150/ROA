@@ -1,5 +1,6 @@
 #include "Camera/ScreenEffect/TerScreenEffectSpecialized.h"
 
+#include "Materials/MaterialInterface.h"
 #include "Camera/ScreenEffect/TerScreenEffectChannel_DashScreen.h"
 #include "Camera/ScreenEffect/TerScreenEffectChannel_DodgeWorldScan.h"
 
@@ -45,4 +46,20 @@ void UTerScreenEffectDodgeWorldScan::GetCurves(TArray<const UCurveFloat*>& OutCu
 {
 	OutCurves.Add(Settings.ExpandCurve);
 	OutCurves.Add(Settings.FadeOutCurve);
+}
+
+void UTerScreenEffectDashScreen::GetMaterials(TArray<UMaterialInterface*>& OutMaterials) const
+{
+	if (Material)
+	{
+		OutMaterials.AddUnique(Material);
+	}
+}
+
+void UTerScreenEffectDodgeWorldScan::GetMaterials(TArray<UMaterialInterface*>& OutMaterials) const
+{
+	if (Settings.Material)
+	{
+		OutMaterials.AddUnique(Settings.Material);
+	}
 }

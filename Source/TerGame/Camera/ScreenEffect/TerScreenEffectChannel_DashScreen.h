@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Camera/ScreenEffect/TerScreenEffectChannel.h"
-#include "Camera/Effect/TerDashScreenEffect.h"
+#include "Camera/ScreenEffect/TerDashScreenEffect.h"
 #include "Engine/Scene.h"
 #include "TerScreenEffectChannel_DashScreen.generated.h"
 

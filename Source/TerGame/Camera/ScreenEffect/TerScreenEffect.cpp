@@ -19,11 +19,27 @@
 #include "Misc/DataValidation.h"
 #endif
 
+float TerScreenEffect::EvaluateCurve(const UCurveFloat* Curve, const float ElapsedTime, const float Duration)
+{
+	if (!Curve)
+	{
+		return 0.0f;
+	}
+
+	float MinimumTime = 0.0f;
+	float MaximumTime = 0.0f;
+	Curve->FloatCurve.GetTimeRange(MinimumTime, MaximumTime);
+	const float PlaybackAlpha = Duration > 0.0f
+		? FMath::Clamp(ElapsedTime / Duration, 0.0f, 1.0f)
+		: 0.0f;
+	return Curve->GetFloatValue(FMath::Lerp(MinimumTime, MaximumTime, PlaybackAlpha));
+}
+
 namespace TerScreenEffectPrivate
 {
 	float Sample(const UCurveFloat* Curve, float Progress)
 	{
-		return UTerCameraEffectSet::EvaluateCurve(Curve, Progress, 1.0f);
+		return TerScreenEffect::EvaluateCurve(Curve, Progress, 1.0f);
 	}
 
 	void MoveWithCollision(FTerScreenEffectContext& Context, FVector Desired, float Radius)
@@ -87,6 +103,10 @@ void UTerScreenEffectElement::Apply(FTerScreenEffectContext& Context, FTerScreen
 }
 
 void UTerScreenEffectElement::GetCurves(TArray<const UCurveFloat*>& OutCurves) const
+{
+}
+
+void UTerScreenEffectElement::GetMaterials(TArray<UMaterialInterface*>& OutMaterials) const
 {
 }
 

@@ -1,8 +1,8 @@
 #pragma once
 
 #include "Camera/ScreenEffect/TerScreenEffect.h"
-#include "Camera/Effect/TerDashScreenEffect.h"
-#include "Camera/Effect/TerDodgeWorldScanSettings.h"
+#include "Camera/ScreenEffect/TerDashScreenEffect.h"
+#include "Camera/ScreenEffect/TerDodgeWorldScanSettings.h"
 #include "TerScreenEffectSpecialized.generated.h"
 
 class UMaterialInterface;
@@ -38,6 +38,8 @@ public:
 	virtual TSubclassOf<UTerScreenEffectChannel> GetChannelClass() const override;
 
 	virtual void GetCurves(TArray<const UCurveFloat*>& OutCurves) const override;
+
+	virtual void GetMaterials(TArray<UMaterialInterface*>& OutMaterials) const override;
 };
 
 UCLASS(EditInlineNew)
@@ -54,4 +56,6 @@ public:
 	virtual TSubclassOf<UTerScreenEffectChannel> GetChannelClass() const override;
 
 	virtual void GetCurves(TArray<const UCurveFloat*>& OutCurves) const override;
+
+	virtual void GetMaterials(TArray<UMaterialInterface*>& OutMaterials) const override;
 };

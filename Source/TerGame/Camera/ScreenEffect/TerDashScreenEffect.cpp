@@ -1,4 +1,4 @@
-#include "Camera/Effect/TerDashScreenEffect.h"
+#include "Camera/ScreenEffect/TerDashScreenEffect.h"
 
 float FTerDashScreenChannel::Evaluate(const float Age, const float InitialStrength) const
 {

@@ -1,25 +1,13 @@
 #pragma once
 
 #include "Camera/PlayerCameraManager.h"
-#include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameplayTagContainer.h"
 #include "Camera/ScreenEffect/TerScreenEffect.h"
 #include "TerPlayerCameraManager.generated.h"
 
 class FDebugDisplayInfo;
-struct FStreamableHandle;
-class UCameraShakeBase;
 class UCanvas;
-class UCurveFloat;
-class UMaterialInterface;
-class UTerCameraEffectSet;
-class UTerCameraModifier_Effects;
 class UTerCameraModifier_ScreenEffect;
-struct FTerCameraPlayEffectMessage;
-struct FTerCameraStopEffectMessage;
-struct FTerPlayerActionStateMessage;
-struct FTerCombatDefenseMessage;
-struct FTerCameraScreenNoiseMessage;
 
 /**
  * Ter player camera manager. Owns local one-shot effect routing and cinematic suppression.
@@ -41,7 +29,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|Camera")
 	void SetCinematicEffectBlocked(UObject* Source, bool bBlocked);
 
-	void PlayCameraDistortion();
 	FTerScreenEffectHandle PlayHitScreenEffect(APawn* InTarget, AActor* InInstigator, FGameplayTag AttackStage);
 	FTerScreenEffectHandle PlayScreenEffect(const FTerScreenEffectRequest& Request);
 	void PlayScreenEffectInRadius(FGameplayTag EntryTag, const FVector& Location,
@@ -53,40 +40,20 @@ public:
 	void ScreenEffectPlay(FString Tag, float Duration = 0.0f);
 	UFUNCTION(Exec)
 	void ScreenEffectStop(FString Tag);
-	void PlayChromaticAberration(float Duration, float Intensity, UCurveFloat* IntensityCurve);
 
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void DisplayDebug(UCanvas* Canvas, const FDebugDisplayInfo& DebugDisplay, float& YL, float& YPos) override;
 
-	/** Modifier class used for non-shake gameplay camera effects. */
-	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera|Effects", meta=(NoClear))
-	TSubclassOf<UTerCameraModifier_Effects> EffectModifierClass;
-
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTerCameraModifier_ScreenEffect> ScreenEffectModifier;
 
 	FTerScreenEffectHandle PlayScreenEffectRequest(const FTerScreenEffectRequest& Request, float RadiusAttenuation);
-	void OnScreenNoiseMessage(FGameplayTag Channel, const FTerCameraScreenNoiseMessage& Message);
-	void OnPlayEffectMessage(FGameplayTag Channel, const FTerCameraPlayEffectMessage& Message);
-	void OnStopEffectMessage(FGameplayTag Channel, const FTerCameraStopEffectMessage& Message);
 	void PruneCinematicEffectBlockers();
 	void UpdateCinematicEffectBlockState();
 
-	UPROPERTY(Transient)
-	TObjectPtr<UTerCameraEffectSet> EffectSet;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UTerCameraModifier_Effects> EffectModifier;
-
-	FGameplayMessageListenerHandle ScreenNoiseListener;
-	FGameplayMessageListenerHandle PlayEffectListener;
-	FGameplayMessageListenerHandle StopEffectListener;
-	TMap<FGameplayTag, TWeakObjectPtr<UCameraShakeBase>> ActiveEffectShakes;
 	TSet<TWeakObjectPtr<UObject>> CinematicEffectBlockers;
-	// --- 카메라 수명 동안 공통 왜곡 머티리얼을 유지하고 EndPlay에서 해제한다.
-	TSharedPtr<FStreamableHandle> DistortionLoadHandle;
 	bool bCinematicEffectsBlocked = false;
 };

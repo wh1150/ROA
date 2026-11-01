@@ -1,5 +1,6 @@
 #include "Camera/ScreenEffect/TerScreenEffectPostProcess.h"
 
+#include "Materials/MaterialInterface.h"
 #include "Camera/ScreenEffect/TerScreenEffectRuntime.h"
 #include "Camera/TerPlayerCameraManager.h"
 #include "Curves/CurveFloat.h"
@@ -63,5 +64,13 @@ void UTerScreenEffectPostProcessMaterial::Apply(FTerScreenEffectContext& Context
 	if (Context.Runtime)
 	{
 		Context.Runtime->ApplyPostProcessMaterial(*this, Context, State);
+	}
+}
+
+void UTerScreenEffectPostProcessMaterial::GetMaterials(TArray<UMaterialInterface*>& OutMaterials) const
+{
+	if (Material)
+	{
+		OutMaterials.AddUnique(Material);
 	}
 }

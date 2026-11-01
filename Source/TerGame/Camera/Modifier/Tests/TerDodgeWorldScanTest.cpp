@@ -1,4 +1,4 @@
-#include "Camera/Effect/TerDodgeWorldScanSettings.h"
+#include "Camera/ScreenEffect/TerDodgeWorldScanSettings.h"
 
 #include "Curves/CurveFloat.h"
 #include "Misc/AutomationTest.h"

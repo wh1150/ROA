@@ -1,6 +1,6 @@
 #include "TerWorldScanDetails.h"
 
-#include "Camera/Effect/TerDodgeWorldScanSettings.h"
+#include "Camera/ScreenEffect/TerDodgeWorldScanSettings.h"
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
 #include "PropertyHandle.h"

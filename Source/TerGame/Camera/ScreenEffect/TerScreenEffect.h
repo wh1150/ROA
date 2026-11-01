@@ -1,9 +1,12 @@
 #pragma once
 
-#include "Camera/Effect/TerCameraEffect.h"
+#include "Engine/DataAsset.h"
+#include "GameplayTagContainer.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "TerScreenEffect.generated.h"
 
+class UCurveFloat;
+class UMaterialInterface;
 class UTerScreenEffectChannel;
 
 class ATerPlayerCameraManager;
@@ -17,6 +20,30 @@ class UCanvas;
 struct FTerScreenEffectState;
 
 struct FTerScreenEffectContext;
+
+UENUM(BlueprintType)
+enum class ETerCameraOffsetMode : uint8
+{
+	/** Moves the current camera by Offset in view space. */
+	Additive,
+	/** Places the camera from the owner's pivot with its own shoulder values, keeping the current view rotation. */
+	Absolute,
+};
+
+UENUM(BlueprintType)
+enum class ETerCameraAlignYaw : uint8
+{
+	/** The owner's facing direction plus YawOffset. */
+	OwnerForward,
+	/** Keeps the current yaw; only the pitch is aligned. */
+	KeepCurrent,
+};
+
+namespace TerScreenEffect
+{
+	/** Maps elapsed playback time to the curve key range; missing curves contribute zero. */
+	TERGAME_API float EvaluateCurve(const UCurveFloat* Curve, float ElapsedTime, float Duration);
+}
 
 UENUM(BlueprintType)
 enum class ETerScreenEffectLength : uint8
@@ -93,6 +120,9 @@ public:
 	virtual void Apply(FTerScreenEffectContext& Context, FTerScreenEffectState& State) const;
 
 	virtual void GetCurves(TArray<const UCurveFloat*>& OutCurves) const;
+
+	/** Authored PP resources collected once for Experience render warmup. */
+	virtual void GetMaterials(TArray<UMaterialInterface*>& OutMaterials) const;
 };
 
 UCLASS(EditInlineNew)
