@@ -7,6 +7,18 @@
 #include "GameFramework/Pawn.h"
 #include "TerLogChannels.h"
 
+#if WITH_EDITOR
+void UTerAnimNotify_ScreenEffect::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (Target == ETerScreenEffectNotifyTarget::Radius && OuterRadius < InnerRadius)
+	{
+		OuterRadius = InnerRadius;
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+#endif
+
 FString UTerAnimNotify_ScreenEffect::GetNotifyName_Implementation() const
 {
 	if (EntryTag.IsValid())

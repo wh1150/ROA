@@ -11,6 +11,24 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include <limits>
 
+namespace TerScreenEffectRuntimePrivate
+{
+	bool ShouldIgnoreWeakerRequest(const FTerScreenEffectPlayback& Playback, float RadiusAttenuation,
+		bool bStopRequested)
+	{
+		if (bStopRequested || RadiusAttenuation >= Playback.RadiusAttenuation)
+		{
+			return false;
+		}
+
+		return Playback.Elements.ContainsByPredicate([](const FTerScreenEffectState& State)
+		{
+			// Stop marks roots immediately; descendants inherit it during the next update.
+			return State.Parent == INDEX_NONE && !State.bDone && !State.IsStopping();
+		});
+	}
+}
+
 bool FTerScreenEffectState::IsStopping() const
 {
 	return bStopping || bParentStopping;
@@ -113,11 +131,6 @@ int32 UTerCameraModifier_ScreenEffect::Play(UTerScreenEffectLibrary* Library, co
 	Next.Target = Request.Target;
 	Next.RequestDuration = Request.PlaybackDuration;
 	Next.RadiusAttenuation = RadiusAttenuation;
-	TArray<FGameplayTag> Path;
-	if (!Expand(Next, Request.EntryTag, INDEX_NONE, Path) || Next.Elements.IsEmpty())
-	{
-		return 0;
-	}
 
 	auto Matches = [&Request](const FTerScreenEffectPlayback& Playback)
 	{
@@ -128,6 +141,18 @@ int32 UTerCameraModifier_ScreenEffect::Play(UTerScreenEffectLibrary* Library, co
 	{
 		Existing = Active.FindByPredicate(Matches);
 	}
+	if (Existing && TerScreenEffectRuntimePrivate::ShouldIgnoreWeakerRequest(
+		*Existing, RadiusAttenuation, DeferredStops.Contains(Existing->Id)))
+	{
+		return Existing->Id;
+	}
+
+	TArray<FGameplayTag> Path;
+	if (!Expand(Next, Request.EntryTag, INDEX_NONE, Path) || Next.Elements.IsEmpty())
+	{
+		return 0;
+	}
+
 	if (Existing)
 	{
 		Next.Id = Existing->Id;
@@ -144,7 +169,7 @@ int32 UTerCameraModifier_ScreenEffect::Play(UTerScreenEffectLibrary* Library, co
 	const int32 Id = Next.Id;
 	DeferredStops.Remove(Id);
 
-	// Always defer replacement across engine Shake callbacks. The latest request for an Id wins.
+	// Defer accepted replacements across engine Shake callbacks.
 	if (FTerScreenEffectPlayback* Queued = Pending.FindByPredicate(Matches))
 	{
 		*Queued = MoveTemp(Next);

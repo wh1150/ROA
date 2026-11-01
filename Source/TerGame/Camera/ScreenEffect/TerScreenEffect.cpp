@@ -500,6 +500,13 @@ EDataValidationResult UTerScreenEffectLibrary::IsDataValid(FDataValidationContex
 			if (const UTerScreenEffectEntryReference* Reference = Cast<UTerScreenEffectEntryReference>(Element))
 			{
 				const FTerScreenEffectEntry* ChildEntry = Entries.Find(Reference->EntryTag);
+				if (!Reference->bApplyRadiusAttenuation)
+				{
+					Context.AddWarning(FText::FromString(FString::Printf(
+						TEXT("%s: reference %s ignores bApplyRadiusAttenuation; radius attenuation is applied only by child output elements (D27)."),
+						*Prefix, *Reference->GetName())));
+				}
+
 				float AvailableLength = Reference->ResolveDuration(0.0f);
 				if (Reference->LengthMode == ETerScreenEffectLength::Persistent)
 				{
