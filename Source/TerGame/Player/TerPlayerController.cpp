@@ -4,7 +4,7 @@
 #include "Combat/TerCombatGameplayTags.h"
 #include "AIController.h"
 #include "Camera/TerPlayerCameraManager.h"
-#include "Camera/TerCameraMode_SugetAim.h"
+#include "Camera/Mode/TerCameraMode.h"
 #include "Camera/TerCameraTags.h"
 #include "UI/Companion/TerSugetPingWidget.h"
 #include "UI/Companion/TerSugetCommandWheelWidget.h"
@@ -51,7 +51,6 @@ ATerPlayerController::ATerPlayerController(const FObjectInitializer& ObjectIniti
 	: Super(ObjectInitializer)
 {
 	PlayerCameraManagerClass = ATerPlayerCameraManager::StaticClass();
-	PingCameraModeClass = UTerCameraMode_SugetAim::StaticClass();
 	SugetCommandLabels = {
 		NSLOCTEXT("SugetCommandWheel", "Slot1", "1번"),
 		NSLOCTEXT("SugetCommandWheel", "Slot2", "2번"),
@@ -916,7 +915,23 @@ void ATerPlayerController::UnregisterActiveSuget(ATerSuget* Suget)
 
 void ATerPlayerController::BeginSugetPingAim()
 {
-	if (IsAimingSugetPing() || !PingCameraModeClass) return;
+	if (IsAimingSugetPing())
+	{
+		return;
+	}
+
+	const ATerCharacter* PlayerCharacter = Cast<ATerCharacter>(GetPawn());
+	if (!PlayerCharacter)
+	{
+		return;
+	}
+
+	const TSubclassOf<UTerCameraMode> PingCameraModeClass = PlayerCharacter->GetPingCameraModeClass();
+	if (!PingCameraModeClass)
+	{
+		return;
+	}
+
 	UTerCameraComponent* Camera = UTerCameraComponent::FindCameraComponent(GetPawn());
 	if (!Camera) return;
 	if (!SugetPingWidget)

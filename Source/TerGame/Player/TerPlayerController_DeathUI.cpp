@@ -4,6 +4,7 @@
 #include "Combat/TerCombatGameplayTags.h"
 #include "Camera/TerCameraTags.h"
 #include "Camera/Mode/TerCameraMode_Focus.h"
+#include "Character/TerCharacter.h"
 #include "UI/Death/TerDeathScreenWidget.h"
 #include "UI/Death/TerRebootWidget.h"
 
@@ -157,13 +158,21 @@ void ATerPlayerController::RefreshDeathCameraRequest(UTerPlayerAbilitySystemComp
 		return;
 	}
 
+	const ATerCharacter* PlayerCharacter = Cast<ATerCharacter>(GetPawn());
+	if (!PlayerCharacter)
+	{
+		RemoveDeathCameraRequest();
+		return;
+	}
+
+	const TSubclassOf<UTerCameraMode_Focus> DeathCameraModeClass = PlayerCharacter->GetDeathCameraModeClass();
 	if (!DeathCameraModeClass)
 	{
 #if !UE_BUILD_SHIPPING
 		if (IsLocalController() && !bMissingDeathCameraWarned)
 		{
 			bMissingDeathCameraWarned = true;
-			UE_LOG(LogTemp, Warning, TEXT("%s: DeathCameraModeClass is empty; assign the Death Focus camera Blueprint."), *GetName());
+			UE_LOG(LogTemp, Warning, TEXT("%s: DeathCameraModeClass is empty on %s; assign the Death Focus camera Blueprint on the Character."), *GetName(), *PlayerCharacter->GetName());
 		}
 #endif
 		RemoveDeathCameraRequest();

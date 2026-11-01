@@ -276,6 +276,7 @@ void UTerCharacterMovementComponent::HandleImpact(const FHitResult& Hit, float T
 void UTerCharacterMovementComponent::InitializeLocomotion(UEnhancedInputComponent* InputComponent,
 	const UInputAction* MoveAction, const UInputAction* WorldSpaceMoveAction, const UInputAction* SprintAction)
 {
+	SetSprintStateActive(false);
 	LocomotionInputComponent = InputComponent;
 	MoveInputAction = MoveAction;
 	WorldSpaceMoveInputAction = WorldSpaceMoveAction;
@@ -725,6 +726,7 @@ void UTerCharacterMovementComponent::OnMovementUpdated(float DeltaSeconds, const
 
 void UTerCharacterMovementComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	SetSprintStateActive(false);
 	HUDMotionRequest.Unregister();
 	Super::EndPlay(EndPlayReason);
 }
@@ -904,6 +906,10 @@ void UTerCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 			MoveUpdatedComponent(FVector::ZeroVector, Rotation, false);
 		}
 	}
+	else
+	{
+		SetSprintStateActive(false);
+	}
 
 	UpdateAnimSpeedMatch(DeltaTime);
 
@@ -939,6 +945,7 @@ void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInpu
 	RotationRate = FRotator(0.0, IsFalling() ? 200.0 : Data->NormalRotationSpeed, 0.0);
 
 	Gait = CalculateDesiredGait(PendingInput);
+	SetSprintStateActive(Gait == ETerLocomotionGait::Sprint || (IsDashing() && IsSprintInputHeld()));
 	const FTerDirectionalSpeeds& Speeds = Gait == ETerLocomotionGait::Walk ? Data->WalkSpeeds :
 		Gait == ETerLocomotionGait::Sprint ? Data->SprintSpeeds : Data->RunSpeeds;
 
@@ -1084,4 +1091,29 @@ float UTerCharacterMovementComponent::CalculateDirectionalSpeed(const FTerDirect
 			FVector2D(Speeds.ForwardSpeed, Speeds.SideSpeed), SpeedMap) :
 		FMath::GetMappedRangeValueClamped(FVector2D(1.0, 2.0),
 			FVector2D(Speeds.SideSpeed, Speeds.BackwardSpeed), SpeedMap);
+}
+
+bool UTerCharacterMovementComponent::IsSprintStateActive() const
+{
+	return bSprintStateActive;
+}
+
+void UTerCharacterMovementComponent::SetSprintStateActive(bool bActive)
+{
+	if (bSprintStateActive == bActive)
+	{
+		return;
+	}
+
+	bSprintStateActive = bActive;
+	OnSprintStateChanged.Broadcast(bActive);
+}
+
+void UTerCharacterMovementComponent::SetComponentTickEnabled(bool bEnabled)
+{
+	Super::SetComponentTickEnabled(bEnabled);
+	if (!bEnabled)
+	{
+		SetSprintStateActive(false);
+	}
 }

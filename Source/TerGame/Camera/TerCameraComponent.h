@@ -14,8 +14,6 @@ class UTerCameraModeStack;
 struct FTerCameraPushRequestMessage;
 struct FTerCameraRemoveRequestMessage;
 struct FTerCameraSetRequestProfileMessage;
-struct FTerCombatStateMessage;
-struct FTerPlayerActionStateMessage;
 
 /** Handle returned by UTerCameraComponent::PushCameraRequest. */
 USTRUCT(BlueprintType)
@@ -71,7 +69,8 @@ struct FTerCameraRequest
  *
  * Instead of Lyra's per-frame delegate, the active mode is chosen by request kinds ranked in the
  * settings order list (combat, lock-on, volumes or presentation). With no request, the default
- * mode and profile are used. The blended view also drives the controller's control rotation.
+ * mode and profile are used. Character situation policy belongs to ATerCharacter; this component
+ * stores requests/states and executes their selected view. The blended view also drives control rotation.
  */
 UCLASS(ClassGroup=Camera, meta=(BlueprintSpawnableComponent))
 class TERGAME_API UTerCameraComponent : public UCameraComponent
@@ -165,13 +164,9 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void GetCameraView(float DeltaTime, FMinimalViewInfo& DesiredView) override;
 
-	/** Mode used when no request is active. Also used for combat when CombatCameraModeClass is empty. */
+	/** Mode used when no request is active or a producer requests a null mode class. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera")
 	TSubclassOf<UTerCameraMode> DefaultCameraModeClass;
-
-	/** Optional combat mode; empty uses DefaultCameraModeClass. Combat camera values come from the selected mode BP's DefaultProfile. */
-	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera")
-	TSubclassOf<UTerCameraMode> CombatCameraModeClass;
 
 	/** Maps horizontal owner speed (cm/s) to a field of view offset (degrees), applied after mode blending. */
 	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera|Speed")
@@ -217,8 +212,6 @@ private:
 	float GetTargetZoomArmLengthMultiplier() const;
 	void UpdateZoom(float DeltaTime);
 
-	void OnCombatStateMessage(FGameplayTag Channel, const FTerCombatStateMessage& Message);
-	void OnActionStateMessage(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message);
 	void OnPushRequestMessage(FGameplayTag Channel, const FTerCameraPushRequestMessage& Message);
 	void OnRemoveRequestMessage(FGameplayTag Channel, const FTerCameraRemoveRequestMessage& Message);
 	void OnSetRequestProfileMessage(FGameplayTag Channel, const FTerCameraSetRequestProfileMessage& Message);
@@ -231,7 +224,6 @@ private:
 
 	int32 NextRequestId = 0;
 
-	FTerCameraRequestHandle CombatProfileRequest;
 	struct FCameraStateSource
 	{
 		TWeakObjectPtr<UObject> Source;
@@ -240,8 +232,6 @@ private:
 
 	TArray<FCameraStateSource> StateSources;
 	FGameplayTagContainer ActiveStates;
-	FGameplayMessageListenerHandle CombatStateListener;
-	FGameplayMessageListenerHandle ActionStateListener;
 	FGameplayMessageListenerHandle PushRequestListener;
 	FGameplayMessageListenerHandle RemoveRequestListener;
 	FGameplayMessageListenerHandle SetRequestProfileListener;

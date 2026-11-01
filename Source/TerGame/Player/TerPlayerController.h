@@ -21,7 +21,6 @@ class ATerSuget;
 class UTerSugetPingWidget;
 class UTerSaveSlotPopupWidget;
 class UTerDeathScreenWidget;
-class UTerCameraMode_Focus;
 class UTerRebootWidget;
 class UTerConfirmDialogWidget;
 struct FTerSaveOperationCompletedMessage;
@@ -207,10 +206,6 @@ private:
 	bool bMissingDeathCameraWarned = false;
 	TWeakObjectPtr<AActor> DeathPresentationAvatar;
 
-	/** User-authored Focus BP with an Orbit profile at Ter.Camera.Profile.Death. */
-	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera|Death")
-	TSubclassOf<UTerCameraMode_Focus> DeathCameraModeClass;
-
 	void RemoveDeathScreen();
 	void HandleDeathTagChanged(FGameplayTag Tag, int32 Count);
 	TWeakObjectPtr<UTerPlayerAbilitySystemComponent> DeathPresentationASC;
@@ -262,9 +257,6 @@ private:
 	/** Clockwise from twelve o'clock. The wheel keeps at least two slots. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category="Ter|Companion|CommandWheel", meta=(AllowPrivateAccess="true"))
 	TArray<FText> SugetCommandLabels;
-
-	UPROPERTY(EditDefaultsOnly, Category="Ter|Companion|Ping")
-	TSubclassOf<UTerCameraMode> PingCameraModeClass;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Companion|Ping", meta=(AllowPrivateAccess="true"))
 	TSubclassOf<UTerSugetPingWidget> SugetPingWidgetClass;

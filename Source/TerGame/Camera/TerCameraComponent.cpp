@@ -14,33 +14,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
-#include "HAL/IConsoleManager.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
-#include "Player/Combat/TerCombatMessages.h"
-#include "Player/Component/TerCharacterMovementComponent.h"
-#include "Player/TerPlayerActionStateMessage.h"
-#include "Player/TerPlayerTags.h"
-
-#if !UE_BUILD_SHIPPING
-static FAutoConsoleCommandWithWorldAndArgs CCmdTerSetCombatState(
-	TEXT("Ter.Debug.SetCombatState"),
-	TEXT("Broadcasts a combat state message for the first local player's pawn until a combat component sends it. Usage: Ter.Debug.SetCombatState 0|1"),
-	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
-	{
-		APlayerController* PlayerController = World ? World->GetFirstPlayerController() : nullptr;
-		APawn* Pawn = PlayerController ? PlayerController->GetPawn() : nullptr;
-		if (!Pawn || !UGameplayMessageSubsystem::HasInstance(World))
-		{
-			return;
-		}
-
-		FTerCombatStateMessage Message;
-		Message.Instigator = Pawn;
-		Message.bInCombat = Args.IsEmpty() || Args[0].ToBool();
-
-		UGameplayMessageSubsystem::Get(World).BroadcastMessage(TerPlayerTags::Message_CombatState, Message);
-	}));
-#endif
 
 UTerCameraComponent::UTerCameraComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -71,8 +45,6 @@ void UTerCameraComponent::BeginPlay()
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
 		UGameplayMessageSubsystem& MessageSubsystem = UGameplayMessageSubsystem::Get(this);
-		CombatStateListener = MessageSubsystem.RegisterListener(TerPlayerTags::Message_CombatState, this, &ThisClass::OnCombatStateMessage);
-		ActionStateListener = MessageSubsystem.RegisterListener(TerPlayerTags::Message_Player_ActionStateChanged, this, &ThisClass::OnActionStateMessage);
 
 		FGameplayMessageListenerParams<FTerCameraPushRequestMessage> PushParams;
 		PushParams.MatchType = EGameplayMessageMatch::ExactMatch;
@@ -106,15 +78,12 @@ void UTerCameraComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		CameraModeStack->DeactivateAll();
 	}
 
-	CombatStateListener.Unregister();
-	ActionStateListener.Unregister();
 	PushRequestListener.Unregister();
 	RemoveRequestListener.Unregister();
 	SetRequestProfileListener.Unregister();
 	StateSources.Reset();
 	ActiveStates.Reset();
 	CameraRequests.Reset();
-	CombatProfileRequest.Reset();
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -409,13 +378,6 @@ const FTerCameraRequest* UTerCameraComponent::GetWinningRequestForMode(TSubclass
 
 void UTerCameraComponent::UpdateCameraModes()
 {
-	const AActor* TargetActor = GetTargetActor();
-	const UTerCharacterMovementComponent* Movement = TargetActor
-		? TargetActor->FindComponentByClass<UTerCharacterMovementComponent>() : nullptr;
-	const bool bSprinting = Movement && (Movement->GetLocomotionGait() == ETerLocomotionGait::Sprint
-		|| (Movement->IsDashing() && Movement->IsSprintInputHeld()));
-	SetCameraStateActive(this, TerCameraTags::Profile_NonCombat_Player_Sprint, bSprinting);
-
 	PruneInvalidStateSources();
 	PruneInvalidRequesterRequests();
 	const FTerCameraRequest* TopRequest = FindTopRequest();
@@ -565,34 +527,6 @@ void UTerCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& Desir
 	{
 		DesiredView.PostProcessSettings = PostProcessSettings;
 	}
-}
-
-void UTerCameraComponent::OnCombatStateMessage(FGameplayTag Channel, const FTerCombatStateMessage& Message)
-{
-	if (Message.Instigator != GetOwner())
-	{
-		return;
-	}
-
-	if (Message.bInCombat && !CombatProfileRequest.IsValid())
-	{
-		CombatProfileRequest = PushCameraRequest(CombatCameraModeClass, TerCameraTags::Request_Combat);
-	}
-	else if (!Message.bInCombat)
-	{
-		RemoveCameraRequest(CombatProfileRequest);
-	}
-}
-
-void UTerCameraComponent::OnActionStateMessage(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message)
-{
-	if (Message.Character != GetOwner())
-	{
-		return;
-	}
-
-	SetCameraStateActive(this, TerCameraTags::Profile_Combat_Player_Charge,
-		Message.State == TerPlayerTags::State_Action_Charge);
 }
 
 void UTerCameraComponent::OnPushRequestMessage(FGameplayTag Channel, const FTerCameraPushRequestMessage& Message)
