@@ -45,13 +45,23 @@ namespace TerScreenEffectPrivate
 	}
 }
 
+ETerScreenEffectLength UTerScreenEffectElement::GetLengthMode() const
+{
+	return LengthMode;
+}
+
+TSubclassOf<UTerScreenEffectChannel> UTerScreenEffectElement::GetChannelClass() const
+{
+	return nullptr;
+}
+
 float UTerScreenEffectElement::ResolveDuration(float RequestDuration) const
 {
-	if (LengthMode == ETerScreenEffectLength::Persistent)
+	if (GetLengthMode() == ETerScreenEffectLength::Persistent)
 	{
 		return 0.0f;
 	}
-	if (LengthMode == ETerScreenEffectLength::Request && RequestDuration > 0.0f)
+	if (GetLengthMode() == ETerScreenEffectLength::Request && RequestDuration > 0.0f)
 	{
 		return RequestDuration;
 	}
@@ -122,7 +132,7 @@ void UTerScreenEffectZoom::GetCurves(TArray<const UCurveFloat*>& OutCurves) cons
 
 void UTerScreenEffectShake::Apply(FTerScreenEffectContext& Context, FTerScreenEffectState& State) const
 {
-	if (LengthMode == ETerScreenEffectLength::Persistent && State.LastLoop != State.ShakeLoop && !State.IsStopping())
+	if (GetLengthMode() == ETerScreenEffectLength::Persistent && State.LastLoop != State.ShakeLoop && !State.IsStopping())
 	{
 		State.ResetShake(false);
 	}
@@ -443,9 +453,9 @@ EDataValidationResult UTerScreenEffectLibrary::IsDataValid(FDataValidationContex
 			{
 				Error(Prefix + TEXT(": invalid delay, stop blend or strength."));
 			}
-			if (Element->LengthMode != ETerScreenEffectLength::Persistent)
+			if (Element->GetLengthMode() != ETerScreenEffectLength::Persistent)
 			{
-				if (!FMath::IsFinite(Element->FixedDuration) || Element->FixedDuration <= 0.0f)
+				if (!FMath::IsFinite(Element->ResolveDuration(0.0f)) || Element->ResolveDuration(0.0f) <= 0.0f)
 				{
 					Error(Prefix + TEXT(": fixed/fallback duration must be positive; no curve-duration inference."));
 				}
@@ -573,7 +583,7 @@ EDataValidationResult UTerScreenEffectLibrary::IsDataValid(FDataValidationContex
 				}
 
 				float AvailableLength = Reference->ResolveDuration(0.0f);
-				if (Reference->LengthMode == ETerScreenEffectLength::Persistent)
+				if (Reference->GetLengthMode() == ETerScreenEffectLength::Persistent)
 				{
 					AvailableLength = Reference->LoopPeriod;
 				}
@@ -586,7 +596,7 @@ EDataValidationResult UTerScreenEffectLibrary::IsDataValid(FDataValidationContex
 							continue;
 						}
 						const float ChildLength = Child->ResolveDuration(AvailableLength);
-						if (Child->LengthMode == ETerScreenEffectLength::Persistent || Child->StartDelay + ChildLength > AvailableLength + UE_KINDA_SMALL_NUMBER)
+						if (Child->GetLengthMode() == ETerScreenEffectLength::Persistent || Child->StartDelay + ChildLength > AvailableLength + UE_KINDA_SMALL_NUMBER)
 						{
 							Context.AddWarning(FText::FromString(FString::Printf(
 								TEXT("%s -> %s: child %s exceeds the reference length %.3fs (authored fallback/period); it will be cut or restarted."),

@@ -14,7 +14,6 @@ class UCurveFloat;
 class UMaterialInterface;
 class UTerCameraEffectSet;
 class UTerCameraModifier_Effects;
-class UTerCameraModifier_DashScreen;
 class UTerCameraModifier_DodgeWorldScan;
 class UTerCameraModifier_ScreenEffect;
 struct FTerCameraPlayEffectMessage;
@@ -83,9 +82,6 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTerCameraModifier_Effects> EffectModifier;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UTerCameraModifier_DashScreen> DashScreenModifier;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTerCameraModifier_DodgeWorldScan> DodgeWorldScanModifier;

@@ -3,6 +3,7 @@
 #include "Camera/CameraModifier.h"
 #include "Camera/ScreenEffect/TerScreenEffect.h"
 #include "Engine/Scene.h"
+#include "Camera/ScreenEffect/TerScreenEffectChannel.h"
 #include "TerScreenEffectRuntime.generated.h"
 
 enum class ETerScreenEffectKind : uint8
@@ -17,8 +18,7 @@ enum class ETerScreenEffectKind : uint8
 };
 
 class UTerScreenEffectPostProcessMaterial;
-class UTerScreenEffectDashScreen;
-class UTerScreenEffectDodgeWorldScan;
+class UTerCameraModifier_DodgeWorldScan;
 
 class UMaterialInterface;
 
@@ -112,11 +112,7 @@ struct FTerScreenEffectState
 
 	void ResetRuntimeEffects(bool bReleaseShake = true);
 
-	TWeakObjectPtr<UCameraModifier> SpecializedModifier;
-
-	uint64 SpecializedSerial = 0;
-
-	bool bSpecializedStarted = false;
+	FTerScreenEffectClaim Claim;
 };
 
 /** One reusable MID per authored material per camera, retained for the camera lifetime. */
@@ -194,11 +190,19 @@ struct FTerScreenEffectContext
 
 	bool bBlockLook = false;
 
-	void ApplyDashScreen(const UTerScreenEffectDashScreen& Definition, FTerScreenEffectState& State) const;
+	UWorld* GetEffectWorld() const;
 
-	void ApplyDodgeWorldScan(const UTerScreenEffectDodgeWorldScan& Definition, FTerScreenEffectState& State) const;
+	APawn* GetTargetPawn() const;
 
-	static void ReleaseSpecialized(FTerScreenEffectState& State);
+	bool GetTargetBounds(APawn* Target, FBox& Bounds) const;
+
+	bool GetProjection(FMatrix& ViewProjection, FIntRect& ViewRect) const;
+
+	FRotator GetCameraRotation() const;
+
+	void SubmitPostProcess(FPostProcessSettings& Settings, float Weight) const;
+
+	UTerCameraModifier_DodgeWorldScan* GetLegacyWorldScan() const;
 };
 
 /** Player-camera-owned parallel runtime. Disabled completely when empty. */
@@ -227,6 +231,10 @@ public:
 	virtual bool ModifyCamera(float DeltaTime, FMinimalViewInfo& InOutPOV) override;
 
 private:
+	UTerScreenEffectChannel* FindOrCreateChannel(TSubclassOf<UTerScreenEffectChannel> Type);
+
+	void SubmitChannels(APlayerController* Controller, FMinimalViewInfo& POV);
+
 	bool Expand(FTerScreenEffectPlayback& Playback, FGameplayTag Tag, int32 Parent, TArray<FGameplayTag>& Path);
 
 	static void BeginStop(FTerScreenEffectState& State, bool bFromParent = false);
@@ -267,6 +275,12 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<FTerScreenEffectMaterialState> Materials;
+
+	UPROPERTY(Transient)
+	TMap<TSubclassOf<UTerScreenEffectChannel>, TObjectPtr<UTerScreenEffectChannel>> Channels;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTerScreenEffectChannel>> SubmissionChannels;
 
 	TSet<int32> DeferredStops;
 

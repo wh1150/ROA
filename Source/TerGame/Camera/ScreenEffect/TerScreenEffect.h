@@ -4,6 +4,8 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "TerScreenEffect.generated.h"
 
+class UTerScreenEffectChannel;
+
 class ATerPlayerCameraManager;
 
 class APawn;
@@ -41,17 +43,17 @@ public:
 	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0"))
 	float StartDelay = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category="Timing")
+	UPROPERTY(EditAnywhere, Category="Timing", meta=(EditCondition="!bChannelDefinesDuration", EditConditionHides))
 	ETerScreenEffectLength LengthMode = ETerScreenEffectLength::Fixed;
 
 	/** Explicit seconds. Request mode falls back here; curves never determine duration. */
-	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0", EditCondition="LengthMode!=ETerScreenEffectLength::Persistent", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0", EditCondition="!bChannelDefinesDuration && LengthMode!=ETerScreenEffectLength::Persistent", EditConditionHides))
 	float FixedDuration = 1.0f;
 
-	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0", EditCondition="LengthMode==ETerScreenEffectLength::Persistent", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0", EditCondition="!bChannelDefinesDuration && LengthMode==ETerScreenEffectLength::Persistent", EditConditionHides))
 	float StartDuration = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0.001", EditCondition="LengthMode==ETerScreenEffectLength::Persistent", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0.001", EditCondition="!bChannelDefinesDuration && LengthMode==ETerScreenEffectLength::Persistent", EditConditionHides))
 	float LoopPeriod = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0"))
@@ -68,10 +70,21 @@ public:
 	bool bApplyRadiusAttenuation = true;
 
 	/** Optional persistent attack envelope; body uses the effect's own normalized curves. */
-	UPROPERTY(EditAnywhere, Category="Timing", meta=(EditCondition="LengthMode==ETerScreenEffectLength::Persistent", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category="Timing", meta=(EditCondition="!bChannelDefinesDuration && LengthMode==ETerScreenEffectLength::Persistent", EditConditionHides))
 	TObjectPtr<UCurveFloat> StartCurve;
 
-	float ResolveDuration(float RequestDuration) const;
+	virtual ETerScreenEffectLength GetLengthMode() const;
+
+	virtual float ResolveDuration(float RequestDuration) const;
+
+	virtual TSubclassOf<UTerScreenEffectChannel> GetChannelClass() const;
+
+protected:
+	/** Internal authoring gate; channel-defined durations ignore serialized generic timing. */
+	UPROPERTY(Transient)
+	bool bChannelDefinesDuration = false;
+
+public:
 
 	float GetOutputWeight(const FTerScreenEffectContext& Context, const FTerScreenEffectState& State) const;
 

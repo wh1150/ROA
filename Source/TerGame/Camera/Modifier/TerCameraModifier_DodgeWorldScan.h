@@ -22,7 +22,7 @@ public:
     virtual bool ModifyCamera(float DeltaTime, FMinimalViewInfo& InOutPOV) override;
 
 private:
-    friend struct FTerScreenEffectContext;
+    friend class UTerScreenEffectChannel_DodgeWorldScanBridge;
 
     UPROPERTY(Transient)
     TArray<TObjectPtr<UMaterialInstanceDynamic>> MaterialCache;

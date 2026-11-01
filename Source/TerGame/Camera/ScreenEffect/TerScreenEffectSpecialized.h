@@ -16,6 +16,10 @@ class TERGAME_API UTerScreenEffectDashScreen : public UTerScreenEffectElement
 public:
 	UTerScreenEffectDashScreen();
 
+	virtual ETerScreenEffectLength GetLengthMode() const override;
+
+	virtual float ResolveDuration(float RequestDuration) const override;
+
 	UPROPERTY(EditAnywhere, Category="Dash Screen")
 	TObjectPtr<UMaterialInterface> Material;
 
@@ -31,7 +35,7 @@ public:
 	UPROPERTY(EditAnywhere, Category="Dash Screen")
 	bool bPerfect = false;
 
-	virtual void Apply(FTerScreenEffectContext& Context, FTerScreenEffectState& State) const override;
+	virtual TSubclassOf<UTerScreenEffectChannel> GetChannelClass() const override;
 
 	virtual void GetCurves(TArray<const UCurveFloat*>& OutCurves) const override;
 };
@@ -47,7 +51,7 @@ public:
 	UPROPERTY(EditAnywhere, Category="World Scan")
 	FTerDodgeWorldScanSettings Settings;
 
-	virtual void Apply(FTerScreenEffectContext& Context, FTerScreenEffectState& State) const override;
+	virtual TSubclassOf<UTerScreenEffectChannel> GetChannelClass() const override;
 
 	virtual void GetCurves(TArray<const UCurveFloat*>& OutCurves) const override;
 };

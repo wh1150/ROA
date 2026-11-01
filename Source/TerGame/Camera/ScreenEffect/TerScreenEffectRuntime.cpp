@@ -51,7 +51,7 @@ void FTerScreenEffectState::ResetShake(bool bReleaseInstance)
 
 void FTerScreenEffectState::ResetRuntimeEffects(bool bReleaseShake)
 {
-	FTerScreenEffectContext::ReleaseSpecialized(*this);
+	Claim.Release();
 	ResetShake(bReleaseShake);
 }
 
@@ -368,6 +368,17 @@ void UTerCameraModifier_ScreenEffect::Clear()
 			State.ResetRuntimeEffects();
 		}
 	}
+	for (FTerScreenEffectPlayback& Playback : Pending)
+	{
+		for (FTerScreenEffectState& State : Playback.Elements)
+		{
+			State.ResetRuntimeEffects();
+		}
+	}
+	for (const auto& Pair : Channels)
+	{
+		Pair.Value->Clear();
+	}
 	Active.Reset();
 	Pending.Reset();
 	DeferredStops.Reset();
@@ -388,13 +399,16 @@ void UTerCameraModifier_ScreenEffect::ReplacePlayback(FTerScreenEffectPlayback& 
 		{
 			FTerScreenEffectState& Fresh = Next.Elements[Index];
 			if (Fresh.Definition == Old.Definition && Fresh.Definition->StartDelay <= 0.0f
-				&& Old.bStarted && !Old.bDone)
+				&& Fresh.Parent == INDEX_NONE && Old.Parent == INDEX_NONE
+				&& !Old.bDone)
 			{
 				// Keep the old visual until the restarted element can capture its current strength.
-				Fresh.SpecializedModifier = Old.SpecializedModifier;
-				Fresh.SpecializedSerial = Old.SpecializedSerial;
-				Old.SpecializedModifier.Reset();
-				Old.SpecializedSerial = 0;
+				UTerScreenEffectChannel* Channel = Old.Claim.Channel.Get();
+				if (Channel && Channel->PrepareHandoff(Old.Claim.Generation))
+				{
+					Fresh.Claim = Old.Claim;
+					Old.Claim = FTerScreenEffectClaim();
+				}
 			}
 		}
 		Old.ResetRuntimeEffects(false);
@@ -510,7 +524,7 @@ void UTerCameraModifier_ScreenEffect::AdvanceSample(FTerScreenEffectState& State
 	const UTerScreenEffectElement* Definition = State.Definition;
 	const float Elapsed = FMath::Max(0.0f, State.Age - Definition->StartDelay);
 	State.Envelope = 1.0f;
-	if (Definition->LengthMode != ETerScreenEffectLength::Persistent)
+	if (Definition->GetLengthMode() != ETerScreenEffectLength::Persistent)
 	{
 		const float Duration = Definition->ResolveDuration(RequestDuration);
 		if (!FMath::IsFinite(Duration) || Duration <= 0.0f)
@@ -572,7 +586,7 @@ void UTerCameraModifier_ScreenEffect::AdvanceElement(FTerScreenEffectPlayback& P
 			return;
 		}
 		RequestDuration = Parent.Definition->ResolveDuration(Parent.EffectiveRequestDuration);
-		if (Parent.Definition->LengthMode == ETerScreenEffectLength::Persistent)
+		if (Parent.Definition->GetLengthMode() == ETerScreenEffectLength::Persistent)
 		{
 			RequestDuration = Parent.Definition->LoopPeriod;
 		}
@@ -633,6 +647,7 @@ void UTerCameraModifier_ScreenEffect::AdvancePlaybacks(APlayerController* Contro
 			State.bAppliedLookBlock = false;
 			if (State.bDone)
 			{
+				State.ResetRuntimeEffects();
 				continue;
 			}
 			if (!bTargetValid || !RefreshDefinition(Playback, State))
@@ -642,6 +657,10 @@ void UTerCameraModifier_ScreenEffect::AdvancePlaybacks(APlayerController* Contro
 			if (!State.bDone)
 			{
 				AdvanceElement(Playback, State, GameDelta, RealDelta);
+			}
+			if (State.bDone)
+			{
+				State.ResetRuntimeEffects();
 			}
 		}
 	}
@@ -850,7 +869,15 @@ void UTerCameraModifier_ScreenEffect::ApplyPlaybacks(APlayerController* Controll
 			Context.bBlockLook = false;
 			State.SelectionAge += Context.DeltaTime;
 			const FVector BeforeOffset = POV.Location;
-			State.Definition->Apply(Context, State);
+			const TSubclassOf<UTerScreenEffectChannel> ChannelClass = State.Definition->GetChannelClass();
+			if (ChannelClass)
+			{
+				FindOrCreateChannel(ChannelClass)->Drive(Context, State);
+			}
+			else
+			{
+				State.Definition->Apply(Context, State);
+			}
 			State.bAppliedLookBlock = Context.bBlockLook;
 			bAppliedFOV |= State.Kind == ETerScreenEffectKind::FOV;
 			if (Context.bApplyOffset)
@@ -942,6 +969,10 @@ bool UTerCameraModifier_ScreenEffect::ModifyCamera(float DeltaTime, FMinimalView
 	{
 		PruneCinematicPlaybacks();
 	}
+	if (!bClearRequested)
+	{
+		SubmitChannels(Controller, InOutPOV);
+	}
 	const bool bBlockLook = FinishPlaybacks();
 	SetLookBlocked(Controller, bBlockLook);
 	bUpdating = false;
@@ -982,5 +1013,42 @@ void UTerCameraModifier_ScreenEffect::DrawDebug(UCanvas* Canvas) const
 					State.Age, State.Sample, State.Weight));
 			}
 		}
+	}
+}
+
+UTerScreenEffectChannel* UTerCameraModifier_ScreenEffect::FindOrCreateChannel(TSubclassOf<UTerScreenEffectChannel> Type)
+{
+	if (const TObjectPtr<UTerScreenEffectChannel>* Existing = Channels.Find(Type))
+	{
+		return Existing->Get();
+	}
+
+	UTerScreenEffectChannel* Channel = NewObject<UTerScreenEffectChannel>(this, Type);
+	Channels.Add(Type, Channel);
+	const int32 InsertIndex = SubmissionChannels.IndexOfByPredicate([Channel](const UTerScreenEffectChannel* Existing)
+	{
+		return Existing->GetSubmissionOrder() > Channel->GetSubmissionOrder();
+	});
+	if (InsertIndex == INDEX_NONE)
+	{
+		SubmissionChannels.Add(Channel);
+	}
+	else
+	{
+		SubmissionChannels.Insert(Channel, InsertIndex);
+	}
+	return Channel;
+}
+
+void UTerCameraModifier_ScreenEffect::SubmitChannels(APlayerController* Controller, FMinimalViewInfo& POV)
+{
+	FTerScreenEffectContext Context;
+	Context.Camera = Cast<ATerPlayerCameraManager>(CameraOwner);
+	Context.Runtime = this;
+	Context.Controller = Controller;
+	Context.POV = &POV;
+	for (UTerScreenEffectChannel* Channel : SubmissionChannels)
+	{
+		Channel->Submit(Context);
 	}
 }
