@@ -3,6 +3,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameplayTagContainer.h"
+#include "Camera/ScreenEffect/TerScreenEffect.h"
 #include "TerPlayerCameraManager.generated.h"
 
 class FDebugDisplayInfo;
@@ -15,6 +16,7 @@ class UTerCameraEffectSet;
 class UTerCameraModifier_Effects;
 class UTerCameraModifier_DashScreen;
 class UTerCameraModifier_DodgeWorldScan;
+class UTerCameraModifier_ScreenEffect;
 struct FTerCameraPlayEffectMessage;
 struct FTerCameraStopEffectMessage;
 struct FTerPlayerActionStateMessage;
@@ -42,6 +44,14 @@ public:
 	void SetCinematicEffectBlocked(UObject* Source, bool bBlocked);
 
 	void PlayCameraDistortion();
+	FTerScreenEffectHandle PlayScreenEffect(const FTerScreenEffectRequest& Request);
+	void StopScreenEffect(FTerScreenEffectHandle Handle);
+	void DrawScreenEffectDebug(UCanvas* Canvas) const;
+
+	UFUNCTION(Exec)
+	void ScreenEffectPlay(FString Tag, float Duration = 0.0f);
+	UFUNCTION(Exec)
+	void ScreenEffectStop(FString Tag);
 	void PlayChromaticAberration(float Duration, float Intensity, UCurveFloat* IntensityCurve);
 
 protected:
@@ -54,6 +64,8 @@ protected:
 	TSubclassOf<UTerCameraModifier_Effects> EffectModifierClass;
 
 private:
+	UPROPERTY(Transient)
+	TObjectPtr<UTerCameraModifier_ScreenEffect> ScreenEffectModifier;
 	void OnScreenNoiseMessage(FGameplayTag Channel, const FTerCameraScreenNoiseMessage& Message);
 	void OnPlayEffectMessage(FGameplayTag Channel, const FTerCameraPlayEffectMessage& Message);
 	void OnStopEffectMessage(FGameplayTag Channel, const FTerCameraStopEffectMessage& Message);

@@ -1,6 +1,7 @@
 #include "Camera/TerCameraComponent.h"
 
 #include "Camera/TerCameraMessages.h"
+#include "Camera/TerPlayerCameraManager.h"
 #include "Camera/Effect/TerCameraEffect.h"
 #include "Camera/Mode/TerCameraMode.h"
 #include "Camera/Mode/TerCameraMode_Shoulder.h"
@@ -361,7 +362,11 @@ FGameplayTag UTerCameraComponent::GetSelectedProfileTag(TSubclassOf<UTerCameraMo
 {
 	const UTerCameraMode* Mode = FindModeForProfileQuery(ModeClass);
 	const FGameplayTag ProfileTag = GetProfileTagForMode(ModeClass);
-	return ProfileTag.IsValid() && Mode && Mode->HasProfile(ProfileTag) ? ProfileTag : FGameplayTag();
+	if (ProfileTag.IsValid() && Mode && Mode->HasProfile(ProfileTag))
+	{
+		return ProfileTag;
+	}
+	return FGameplayTag();
 }
 
 FGameplayTag UTerCameraComponent::GetProfileTagForMode(TSubclassOf<UTerCameraMode> ModeClass) const
@@ -695,7 +700,12 @@ void UTerCameraComponent::DrawDebug(UCanvas* Canvas) const
 	{
 		CameraModeStack->DrawDebug(Canvas);
 	}
-	// R3 appends its running entry/element rows after this heading in the same debug display.
 	DisplayDebugManager.SetDrawColor(FColor::White);
-	DisplayDebugManager.DrawString(TEXT("   Screen presentation: runtime rows reserved for R3"));
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	const APlayerController* Controller = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+	const ATerPlayerCameraManager* Manager = Controller ? Cast<ATerPlayerCameraManager>(Controller->PlayerCameraManager) : nullptr;
+	if (Manager)
+	{
+		Manager->DrawScreenEffectDebug(Canvas);
+	}
 }

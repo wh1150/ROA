@@ -1,0 +1,722 @@
+#include "Camera/ScreenEffect/TerScreenEffectRuntime.h"
+
+#include "Camera/TerPlayerCameraManager.h"
+#include "Camera/TerCameraTags.h"
+#include "Camera/CameraShakeBase.h"
+#include "Engine/Canvas.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+
+bool FTerScreenEffectState::IsStopping() const
+{
+	return bStopping || bParentStopping;
+}
+
+void FTerScreenEffectState::ResetShake(bool bReleaseInstance)
+{
+	if (Shake && bShakeStarted)
+	{
+		// Claim cleanup before engine callbacks can reenter the runtime.
+		bShakeStarted = false;
+		Shake->StopShake(true);
+		Shake->TeardownShake();
+	}
+	if (bReleaseInstance)
+	{
+		Shake = nullptr;
+	}
+}
+
+UTerCameraModifier_ScreenEffect::UTerCameraModifier_ScreenEffect()
+{
+	Priority = 101;
+	DisableModifier(true);
+}
+
+bool UTerCameraModifier_ScreenEffect::Expand(FTerScreenEffectPlayback& Playback, FGameplayTag Tag,
+	int32 Parent, TArray<FGameplayTag>& Path)
+{
+	const FTerScreenEffectEntry* Entry = Playback.Library->Entries.Find(Tag);
+	if (!Entry || Path.Contains(Tag))
+	{
+		return false;
+	}
+
+	Path.Add(Tag);
+	for (int32 SourceIndex = 0; SourceIndex < Entry->Elements.Num(); ++SourceIndex)
+	{
+		UTerScreenEffectElement* Element = Entry->Elements[SourceIndex];
+		if (!IsValid(Element))
+		{
+			continue;
+		}
+
+		const int32 Index = Playback.Elements.AddDefaulted();
+		FTerScreenEffectState& State = Playback.Elements[Index];
+		State.Definition = Element;
+		State.EntryTag = Tag;
+		State.Parent = Parent;
+		State.SourceIndex = SourceIndex;
+		if (Element->IsA<UTerScreenEffectFOV>())
+		{
+			State.Kind = ETerScreenEffectKind::FOV;
+		}
+		else if (Element->IsA<UTerScreenEffectOffset>())
+		{
+			State.Kind = ETerScreenEffectKind::Offset;
+		}
+		else if (Element->IsA<UTerScreenEffectAlign>())
+		{
+			State.Kind = ETerScreenEffectKind::Align;
+		}
+		else if (Element->IsA<UTerScreenEffectShake>())
+		{
+			State.Kind = ETerScreenEffectKind::Shake;
+		}
+		else if (const UTerScreenEffectEntryReference* Reference = Cast<UTerScreenEffectEntryReference>(Element))
+		{
+			State.Kind = ETerScreenEffectKind::Reference;
+			if (!Expand(Playback, Reference->EntryTag, Index, Path))
+			{
+				Path.Pop();
+				return false;
+			}
+		}
+	}
+	Path.Pop();
+	return true;
+}
+
+int32 UTerCameraModifier_ScreenEffect::Play(UTerScreenEffectLibrary* Library, const FTerScreenEffectRequest& Request)
+{
+	if (bClearRequested || !IsValid(Library) || !FMath::IsFinite(Request.PlaybackDuration) || Request.PlaybackDuration < 0.0f
+		|| Request.EntryTag == TerCameraTags::ScreenEffect || !Request.EntryTag.MatchesTag(TerCameraTags::ScreenEffect))
+	{
+		return 0;
+	}
+
+	FTerScreenEffectPlayback Next;
+	Next.Library = Library;
+	Next.EntryTag = Request.EntryTag;
+	Next.Instigator = Request.Instigator;
+	Next.Target = Request.Target;
+	Next.RequestDuration = Request.PlaybackDuration;
+	TArray<FGameplayTag> Path;
+	if (!Expand(Next, Request.EntryTag, INDEX_NONE, Path) || Next.Elements.IsEmpty())
+	{
+		return 0;
+	}
+
+	auto Matches = [&Request](const FTerScreenEffectPlayback& Playback)
+	{
+		return Playback.EntryTag == Request.EntryTag && Playback.Target.Get() == Request.Target.Get();
+	};
+	FTerScreenEffectPlayback* Existing = Pending.FindByPredicate(Matches);
+	if (!Existing)
+	{
+		Existing = Active.FindByPredicate(Matches);
+	}
+	if (Existing)
+	{
+		Next.Id = Existing->Id;
+	}
+	else
+	{
+		if (NextId == MAX_int32)
+		{
+			return 0;
+		}
+		Next.Id = ++NextId;
+	}
+	Next.Order = ++NextOrder;
+	const int32 Id = Next.Id;
+	DeferredStops.Remove(Id);
+
+	// Always defer replacement across engine Shake callbacks. The latest request for an Id wins.
+	if (FTerScreenEffectPlayback* Queued = Pending.FindByPredicate(Matches))
+	{
+		*Queued = MoveTemp(Next);
+	}
+	else
+	{
+		Pending.Add(MoveTemp(Next));
+	}
+	if (Active.IsEmpty())
+	{
+		LastRealTime = GetWorld()->GetRealTimeSeconds();
+	}
+	if (!bUpdating)
+	{
+		bUpdating = true;
+		ApplyPendingPlaybacks();
+		bUpdating = false;
+		if (bClearRequested)
+		{
+			Clear();
+			return 0;
+		}
+	}
+	EnableModifier();
+	return Id;
+}
+
+void UTerCameraModifier_ScreenEffect::BeginStop(FTerScreenEffectState& State, bool bFromParent)
+{
+	if (State.bDone || State.bParentStopping || (State.bStopping && !bFromParent))
+	{
+		return;
+	}
+	if (!State.bStarted)
+	{
+		State.bDone = true;
+		return;
+	}
+	State.bStopping = !bFromParent;
+	State.bParentStopping = bFromParent;
+	State.bFinishAfterApply = false;
+	State.StopSample = State.Sample;
+	State.StopEnvelope = State.Envelope;
+	State.StopWeight = State.Weight;
+	State.StopSuppression = State.Suppression;
+	State.StopOffset = State.LastOffset;
+	State.StopAge = 0.0f;
+}
+
+void UTerCameraModifier_ScreenEffect::StopPlayback(FTerScreenEffectPlayback& Playback)
+{
+	for (FTerScreenEffectState& State : Playback.Elements)
+	{
+		// Descendants inherit their reference's fade, rather than starting a second fade.
+		if (State.Parent == INDEX_NONE)
+		{
+			BeginStop(State);
+		}
+	}
+}
+
+void UTerCameraModifier_ScreenEffect::Stop(int32 Id)
+{
+	if (bUpdating)
+	{
+		DeferredStops.Add(Id);
+	}
+	for (FTerScreenEffectPlayback& Playback : Pending)
+	{
+		if (Playback.Id == Id)
+		{
+			StopPlayback(Playback);
+		}
+	}
+	for (FTerScreenEffectPlayback& Playback : Active)
+	{
+		if (Playback.Id == Id)
+		{
+			StopPlayback(Playback);
+		}
+	}
+}
+
+void UTerCameraModifier_ScreenEffect::StopTag(FGameplayTag Tag)
+{
+	for (FTerScreenEffectPlayback& Playback : Pending)
+	{
+		if (Playback.EntryTag == Tag)
+		{
+			if (bUpdating)
+			{
+				DeferredStops.Add(Playback.Id);
+			}
+			StopPlayback(Playback);
+		}
+	}
+	for (FTerScreenEffectPlayback& Playback : Active)
+	{
+		if (Playback.EntryTag == Tag)
+		{
+			if (bUpdating)
+			{
+				DeferredStops.Add(Playback.Id);
+			}
+			StopPlayback(Playback);
+		}
+	}
+}
+
+void UTerCameraModifier_ScreenEffect::SetLookBlocked(APlayerController* Controller, bool bBlocked)
+{
+	if (LookController.IsValid() && (!bBlocked || LookController.Get() != Controller))
+	{
+		LookController->SetIgnoreLookInput(false);
+		LookController.Reset();
+	}
+	if (bBlocked && Controller && !LookController.IsValid())
+	{
+		Controller->SetIgnoreLookInput(true);
+		LookController = Controller;
+	}
+}
+
+void UTerCameraModifier_ScreenEffect::Clear()
+{
+	if (bUpdating)
+	{
+		bClearRequested = true;
+		return;
+	}
+	bUpdating = true;
+	bClearRequested = true;
+	for (FTerScreenEffectPlayback& Playback : Active)
+	{
+		for (FTerScreenEffectState& State : Playback.Elements)
+		{
+			State.ResetShake();
+		}
+	}
+	Active.Reset();
+	Pending.Reset();
+	DeferredStops.Reset();
+	LastOffsetLocalDelta = FVector::ZeroVector;
+	SetLookBlocked(nullptr, false);
+	DisableModifier(true);
+	bUpdating = false;
+	bClearRequested = false;
+}
+
+void UTerCameraModifier_ScreenEffect::ReplacePlayback(FTerScreenEffectPlayback& Previous, FTerScreenEffectPlayback&& Next)
+{
+	for (int32 Index = 0; Index < Previous.Elements.Num(); ++Index)
+	{
+		FTerScreenEffectState& Old = Previous.Elements[Index];
+		Old.ResetShake(false);
+		if (Old.Shake && Next.Elements.IsValidIndex(Index))
+		{
+			FTerScreenEffectState& Fresh = Next.Elements[Index];
+			if (Fresh.Kind == ETerScreenEffectKind::Shake && Fresh.Definition == Old.Definition)
+			{
+				const UTerScreenEffectShake* Definition = CastChecked<UTerScreenEffectShake>(Fresh.Definition);
+				if (Old.Shake->GetClass() == Definition->ShakeClass)
+				{
+					Fresh.Shake = Old.Shake;
+				}
+			}
+		}
+		Old.Shake = nullptr;
+	}
+	Previous = MoveTemp(Next);
+}
+
+void UTerCameraModifier_ScreenEffect::ApplyPendingPlaybacks()
+{
+	if (Pending.IsEmpty() && DeferredStops.IsEmpty())
+	{
+		return;
+	}
+	// Teardown callbacks may enqueue further requests, so consume a separate snapshot.
+	TArray<FTerScreenEffectPlayback> Requests = MoveTemp(Pending);
+	Pending.Reset();
+	for (FTerScreenEffectPlayback& Next : Requests)
+	{
+		FTerScreenEffectPlayback* Previous = Active.FindByPredicate([&Next](const FTerScreenEffectPlayback& Playback)
+		{
+			return Playback.Id == Next.Id;
+		});
+		if (Previous)
+		{
+			ReplacePlayback(*Previous, MoveTemp(Next));
+		}
+		else
+		{
+			Active.Add(MoveTemp(Next));
+		}
+		bOrderDirty = true;
+	}
+	for (FTerScreenEffectPlayback& Playback : Active)
+	{
+		if (DeferredStops.Contains(Playback.Id))
+		{
+			StopPlayback(Playback);
+		}
+	}
+	for (FTerScreenEffectPlayback& Playback : Pending)
+	{
+		if (DeferredStops.Contains(Playback.Id))
+		{
+			StopPlayback(Playback);
+		}
+	}
+	DeferredStops.Reset();
+}
+
+void UTerCameraModifier_ScreenEffect::RestartElement(FTerScreenEffectState& State, int32 ParentCycle)
+{
+	State.ResetShake(false);
+	FTerScreenEffectState Fresh;
+	Fresh.Definition = State.Definition;
+	Fresh.Shake = State.Shake;
+	Fresh.Kind = State.Kind;
+	Fresh.SourceIndex = State.SourceIndex;
+	Fresh.EntryTag = State.EntryTag;
+	Fresh.Parent = State.Parent;
+	Fresh.CycleSerial = State.CycleSerial + 1;
+	Fresh.ParentCycle = ParentCycle;
+	State = MoveTemp(Fresh);
+}
+
+bool UTerCameraModifier_ScreenEffect::RefreshDefinition(FTerScreenEffectPlayback& Playback, FTerScreenEffectState& State)
+{
+	if (!IsValid(State.Definition))
+	{
+		return false;
+	}
+	const FTerScreenEffectEntry* Entry = Playback.Library->Entries.Find(State.EntryTag);
+	if (!Entry)
+	{
+		return false;
+	}
+	if (Entry->Elements.IsValidIndex(State.SourceIndex) && Entry->Elements[State.SourceIndex] == State.Definition)
+	{
+		return true;
+	}
+	// Only structural edits need a linear search; ordinary frame updates use the cached slot.
+	State.SourceIndex = Entry->Elements.IndexOfByKey(State.Definition);
+	return State.SourceIndex != INDEX_NONE;
+}
+
+void UTerCameraModifier_ScreenEffect::AdvanceSample(FTerScreenEffectState& State, float RequestDuration)
+{
+	const UTerScreenEffectElement* Definition = State.Definition;
+	const float Elapsed = FMath::Max(0.0f, State.Age - Definition->StartDelay);
+	State.Envelope = 1.0f;
+	if (Definition->LengthMode != ETerScreenEffectLength::Persistent)
+	{
+		const float Duration = Definition->ResolveDuration(RequestDuration);
+		if (!FMath::IsFinite(Duration) || Duration <= 0.0f)
+		{
+			State.bDone = true;
+			return;
+		}
+		State.Sample = FMath::Clamp(Elapsed / Duration, 0.0f, 1.0f);
+		State.bFinishAfterApply = Elapsed >= Duration;
+		return;
+	}
+	if (!FMath::IsFinite(Definition->LoopPeriod) || Definition->LoopPeriod <= 0.0f)
+	{
+		State.bDone = true;
+		return;
+	}
+	if (Elapsed < Definition->StartDuration)
+	{
+		State.Sample = 0.0f;
+		State.Envelope = Elapsed / Definition->StartDuration;
+		if (Definition->StartCurve)
+		{
+			State.Envelope = UTerCameraEffectSet::EvaluateCurve(Definition->StartCurve, Elapsed, Definition->StartDuration);
+		}
+		return;
+	}
+	const float BodyTime = Elapsed - Definition->StartDuration;
+	const float Loop = FMath::FloorToFloat(BodyTime / Definition->LoopPeriod);
+	if (Loop != State.LastLoop)
+	{
+		State.PreviousProgress = 0.0f;
+		State.LastLoop = Loop;
+		++State.CycleSerial;
+	}
+	State.Sample = FMath::Fmod(BodyTime, Definition->LoopPeriod) / Definition->LoopPeriod;
+}
+
+void UTerCameraModifier_ScreenEffect::AdvanceElement(FTerScreenEffectPlayback& Playback, FTerScreenEffectState& State,
+	float GameDelta, float RealDelta)
+{
+	const UTerScreenEffectElement* Definition = State.Definition;
+	float Step = Definition->Clock == ETerScreenEffectClock::RealTime ? RealDelta : GameDelta;
+	float RequestDuration = Playback.RequestDuration;
+	float ParentWeight = 1.0f;
+	if (State.Parent != INDEX_NONE)
+	{
+		const FTerScreenEffectState& Parent = Playback.Elements[State.Parent];
+		if (Parent.bDone)
+		{
+			State.bDone = true;
+			return;
+		}
+		if (Parent.IsStopping())
+		{
+			BeginStop(State, true);
+		}
+		if (!Parent.bStarted || State.bDone)
+		{
+			return;
+		}
+		RequestDuration = Parent.Definition->ResolveDuration(Parent.EffectiveRequestDuration);
+		if (Parent.Definition->LengthMode == ETerScreenEffectLength::Persistent)
+		{
+			RequestDuration = Parent.Definition->LoopPeriod;
+		}
+		ParentWeight = Parent.Weight;
+		const float ParentStep = Parent.Definition->Clock == ETerScreenEffectClock::RealTime ? RealDelta : GameDelta;
+		if (ParentStep > 0.0f)
+		{
+			Step *= FMath::Clamp(Parent.ActiveDelta / ParentStep, 0.0f, 1.0f);
+		}
+	}
+
+	State.EffectiveRequestDuration = RequestDuration;
+	State.Age += Step;
+	State.ActiveDelta = FMath::Min(Step, FMath::Max(0.0f, State.Age - Definition->StartDelay));
+	if (!State.bStarted && State.Age < Definition->StartDelay)
+	{
+		return;
+	}
+	State.bStarted = true;
+	if (!State.IsStopping())
+	{
+		AdvanceSample(State, RequestDuration);
+	}
+	else
+	{
+		State.Sample = State.StopSample;
+		State.Envelope = State.StopEnvelope;
+		if (State.bStopping)
+		{
+			State.StopAge += Step;
+			if (Definition->StopBlendTime <= 0.0f || State.StopAge >= Definition->StopBlendTime)
+			{
+				State.bDone = true;
+				return;
+			}
+			State.Envelope *= 1.0f - FMath::SmoothStep(0.0f, 1.0f, State.StopAge / Definition->StopBlendTime);
+		}
+	}
+	State.Weight = State.Envelope * Definition->StrengthMultiplier * ParentWeight;
+}
+
+void UTerCameraModifier_ScreenEffect::AdvancePlaybacks(APlayerController* Controller, float GameDelta, float RealDelta)
+{
+	for (FTerScreenEffectPlayback& Playback : Active)
+	{
+		const bool bTargetValid = Playback.Target.IsValid() && !Playback.Target->IsActorBeingDestroyed()
+			&& Controller && Controller->GetPawn() == Playback.Target.Get();
+		for (FTerScreenEffectState& State : Playback.Elements)
+		{
+			if (State.Parent != INDEX_NONE && !State.bReplaced)
+			{
+				const FTerScreenEffectState& Parent = Playback.Elements[State.Parent];
+				if (!Parent.bDone && !Parent.IsStopping() && Parent.bStarted && State.ParentCycle != Parent.CycleSerial)
+				{
+					RestartElement(State, Parent.CycleSerial);
+				}
+			}
+			State.bAppliedLookBlock = false;
+			if (State.bDone)
+			{
+				continue;
+			}
+			if (!bTargetValid || !RefreshDefinition(Playback, State))
+			{
+				State.bDone = true;
+			}
+			if (!State.bDone)
+			{
+				AdvanceElement(Playback, State, GameDelta, RealDelta);
+			}
+		}
+	}
+}
+
+void UTerCameraModifier_ScreenEffect::SelectElements(FTerScreenEffectState*& Offset, FTerScreenEffectState*& Align)
+{
+	for (FTerScreenEffectPlayback& Playback : Active)
+	{
+		for (FTerScreenEffectState& State : Playback.Elements)
+		{
+			if (State.bDone || !State.bStarted)
+			{
+				continue;
+			}
+			if (State.Kind == ETerScreenEffectKind::Offset)
+			{
+				Offset = &State;
+			}
+			else if (State.Kind == ETerScreenEffectKind::Align)
+			{
+				Align = &State;
+			}
+		}
+	}
+	if (!Offset)
+	{
+		LastOffsetLocalDelta = FVector::ZeroVector;
+		return;
+	}
+	if (!Offset->bOffsetSelected)
+	{
+		Offset->SelectionAge = 0.0f;
+		Offset->OffsetFrom = LastOffsetLocalDelta;
+	}
+	for (FTerScreenEffectPlayback& Playback : Active)
+	{
+		for (FTerScreenEffectState& State : Playback.Elements)
+		{
+			if (&State != Offset && State.Kind == ETerScreenEffectKind::Offset && State.bStarted && !State.bDone)
+			{
+				// Replacing a reference child ends only that element, never its siblings or parent.
+				State.bDone = true;
+				State.bReplaced = true;
+			}
+		}
+	}
+	Offset->bOffsetSelected = true;
+}
+
+void UTerCameraModifier_ScreenEffect::ApplyPlaybacks(APlayerController* Controller, FMinimalViewInfo& POV,
+	FTerScreenEffectState* Offset, FTerScreenEffectState* Align)
+{
+	for (FTerScreenEffectPlayback& Playback : Active)
+	{
+		FTerScreenEffectContext Context;
+		Context.Camera = Cast<ATerPlayerCameraManager>(CameraOwner);
+		Context.Controller = Controller;
+		Context.Playback = &Playback;
+		Context.POV = &POV;
+		bool bAppliedFOV = false;
+		for (FTerScreenEffectState& State : Playback.Elements)
+		{
+			if (bClearRequested)
+			{
+				return;
+			}
+			if (State.bDone || !State.bStarted)
+			{
+				continue;
+			}
+			Context.DeltaTime = State.ActiveDelta;
+			Context.bApplyOffset = &State == Offset;
+			Context.bApplyAlign = &State == Align;
+			Context.bBlockLook = false;
+			State.SelectionAge += Context.DeltaTime;
+			const FVector BeforeOffset = POV.Location;
+			State.Definition->Apply(Context, State);
+			State.bAppliedLookBlock = Context.bBlockLook;
+			bAppliedFOV |= State.Kind == ETerScreenEffectKind::FOV;
+			if (Context.bApplyOffset)
+			{
+				LastOffsetLocalDelta = POV.Rotation.UnrotateVector(POV.Location - BeforeOffset);
+				State.LastOffset = LastOffsetLocalDelta;
+			}
+		}
+		if (bAppliedFOV)
+		{
+			POV.FOV = FMath::Clamp(POV.FOV, Playback.Library->MinimumFOV, Playback.Library->MaximumFOV);
+		}
+	}
+}
+
+bool UTerCameraModifier_ScreenEffect::FinishPlaybacks()
+{
+	bool bBlockLook = false;
+	bool bHasOffset = false;
+	for (FTerScreenEffectPlayback& Playback : Active)
+	{
+		for (FTerScreenEffectState& State : Playback.Elements)
+		{
+			if (State.bFinishAfterApply || (State.Parent != INDEX_NONE && Playback.Elements[State.Parent].bDone))
+			{
+				// Natural completion has no StopBlendTime tail, including Offset and references.
+				State.bDone = true;
+				State.bFinishAfterApply = false;
+			}
+			if (State.bDone)
+			{
+				State.ResetShake();
+			}
+			else
+			{
+				bBlockLook |= State.bAppliedLookBlock;
+				bHasOffset |= State.bOffsetSelected && State.Kind == ETerScreenEffectKind::Offset;
+			}
+		}
+	}
+	const int32 Removed = Active.RemoveAll([](const FTerScreenEffectPlayback& Playback)
+	{
+		return !Playback.Elements.ContainsByPredicate([](const FTerScreenEffectState& State)
+		{
+			return !State.bDone;
+		});
+	});
+	bOrderDirty |= Removed > 0;
+	if (!bHasOffset)
+	{
+		LastOffsetLocalDelta = FVector::ZeroVector;
+	}
+	return bBlockLook;
+}
+
+bool UTerCameraModifier_ScreenEffect::ModifyCamera(float DeltaTime, FMinimalViewInfo& InOutPOV)
+{
+	if (Active.IsEmpty() && Pending.IsEmpty())
+	{
+		return false;
+	}
+	bUpdating = true;
+	ApplyPendingPlaybacks();
+	if (bOrderDirty)
+	{
+		Active.Sort([](const FTerScreenEffectPlayback& A, const FTerScreenEffectPlayback& B)
+		{
+			return A.Order < B.Order;
+		});
+		bOrderDirty = false;
+	}
+
+	APlayerController* Controller = CameraOwner ? CameraOwner->GetOwningPlayerController() : nullptr;
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	const float RealDelta = FMath::Max(0.0, Now - LastRealTime);
+	LastRealTime = Now;
+	AdvancePlaybacks(Controller, FMath::Max(0.0f, DeltaTime), RealDelta);
+	FTerScreenEffectState* Offset = nullptr;
+	FTerScreenEffectState* Align = nullptr;
+	SelectElements(Offset, Align);
+	ApplyPlaybacks(Controller, InOutPOV, Offset, Align);
+	const bool bBlockLook = FinishPlaybacks();
+	SetLookBlocked(Controller, bBlockLook);
+	bUpdating = false;
+	if (bClearRequested)
+	{
+		Clear();
+		return false;
+	}
+	if (Active.IsEmpty() && Pending.IsEmpty())
+	{
+		DisableModifier(true);
+	}
+	return false;
+}
+
+void UTerCameraModifier_ScreenEffect::DrawDebug(UCanvas* Canvas) const
+{
+	FDisplayDebugManager& Display = Canvas->DisplayDebugManager;
+	Display.DrawString(TEXT("   Screen presentation:"));
+	for (const FTerScreenEffectPlayback& Playback : Active)
+	{
+		Display.DrawString(FString::Printf(TEXT("      #%d %s"), Playback.Id, *Playback.EntryTag.ToString()));
+		for (const FTerScreenEffectState& State : Playback.Elements)
+		{
+			if (!State.bDone)
+			{
+				const TCHAR* Phase = TEXT("delayed");
+				if (State.IsStopping())
+				{
+					Phase = TEXT("stopping");
+				}
+				else if (State.bStarted)
+				{
+					Phase = TEXT("playing");
+				}
+				Display.DrawString(FString::Printf(TEXT("         %s %s age=%.2f sample=%.2f weight=%.2f"),
+					*GetNameSafe(State.Definition), Phase,
+					State.Age, State.Sample, State.Weight));
+			}
+		}
+	}
+}

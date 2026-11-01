@@ -151,9 +151,21 @@ void ATerPlayerController::RefreshDeathCameraRequest(UTerPlayerAbilitySystemComp
 	}
 
 	if (!ASC || !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)
-		|| !IsValid(Avatar) || Avatar != GetPawn() || Avatar->IsActorBeingDestroyed()
-		|| !DeathCameraModeClass)
+		|| !IsValid(Avatar) || Avatar != GetPawn() || Avatar->IsActorBeingDestroyed())
 	{
+		RemoveDeathCameraRequest();
+		return;
+	}
+
+	if (!DeathCameraModeClass)
+	{
+#if !UE_BUILD_SHIPPING
+		if (IsLocalController() && !bMissingDeathCameraWarned)
+		{
+			bMissingDeathCameraWarned = true;
+			UE_LOG(LogTemp, Warning, TEXT("%s: DeathCameraModeClass is empty; assign the Death Focus camera Blueprint."), *GetName());
+		}
+#endif
 		RemoveDeathCameraRequest();
 		return;
 	}

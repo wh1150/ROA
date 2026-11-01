@@ -11,6 +11,7 @@ class UCameraShakeBase;
 class UCurveFloat;
 class UMaterialInterface;
 class UTerCharacterMovementProfile;
+class UTerScreenEffectLibrary;
 
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerCameraFieldOfViewEffect
@@ -290,6 +291,9 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category="Effects")
 	TSoftObjectPtr<UTerCameraEffectSet> EffectSet;
+
+	UPROPERTY(Config, EditAnywhere, Category="Screen Effects")
+	TSoftObjectPtr<UTerScreenEffectLibrary> ScreenEffectLibrary;
 
 	/** Profile to preload with the Experience. Runtime effects use the instigator's own movement profile. */
 	UPROPERTY(Config, EditAnywhere, Category="Preloading")

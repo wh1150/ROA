@@ -1,6 +1,7 @@
 #include "Camera/TerPlayerCameraManager.h"
 
 #include "Camera/TerCameraComponent.h"
+#include "Camera/ScreenEffect/TerScreenEffectRuntime.h"
 #include "Camera/Effect/TerCameraEffect.h"
 #include "Camera/TerCameraMessages.h"
 #include "Camera/Modifier/TerCameraModifier_Effects.h"
@@ -32,9 +33,75 @@ ATerPlayerCameraManager::ATerPlayerCameraManager(const FObjectInitializer& Objec
 	DefaultModifiers.Add(EffectModifierClass);
 }
 
+FTerScreenEffectHandle ATerPlayerCameraManager::PlayScreenEffect(const FTerScreenEffectRequest& Request)
+{
+	FTerScreenEffectHandle Handle;
+	PruneCinematicEffectBlockers();
+	const APlayerController* Controller = GetOwningPlayerController();
+	if (!Controller || !Controller->IsLocalController() || !IsValid(Request.Target)
+		|| Request.Target->IsActorBeingDestroyed() || Controller->GetPawn() != Request.Target
+		|| bCinematicEffectsBlocked || !ScreenEffectModifier || IsActorBeingDestroyed())
+	{
+		return Handle;
+	}
+
+	// Experience preload owns residency. Never synchronously load on a presentation request.
+	UTerScreenEffectLibrary* Library = GetDefault<UTerCameraSettings>()->ScreenEffectLibrary.Get();
+	Handle.Id = ScreenEffectModifier->Play(Library, Request);
+	if (Handle.Id != 0)
+	{
+		Handle.Camera = this;
+	}
+	return Handle;
+}
+
+void ATerPlayerCameraManager::StopScreenEffect(FTerScreenEffectHandle Handle)
+{
+	if (Handle.Camera.Get() == this && ScreenEffectModifier)
+	{
+		ScreenEffectModifier->Stop(Handle.Id);
+	}
+}
+
+void ATerPlayerCameraManager::DrawScreenEffectDebug(UCanvas* Canvas) const
+{
+	if (ScreenEffectModifier)
+	{
+		ScreenEffectModifier->DrawDebug(Canvas);
+	}
+}
+
+void ATerPlayerCameraManager::ScreenEffectPlay(FString Tag, float Duration)
+{
+#if !UE_BUILD_SHIPPING
+	if (!GetWorld() || GetWorld()->WorldType != EWorldType::PIE || !GetOwningPlayerController())
+	{
+		return;
+	}
+	FTerScreenEffectRequest Request;
+	Request.EntryTag = FGameplayTag::RequestGameplayTag(FName(*Tag), false);
+	Request.Target = GetOwningPlayerController()->GetPawn();
+	Request.Instigator = Request.Target;
+	Request.PlaybackDuration = Duration;
+	const FTerScreenEffectHandle Handle = PlayScreenEffect(Request);
+	UE_LOG(LogTemp, Display, TEXT("ScreenEffectPlay %s -> handle %d (0 = rejected; check library preload, target and tag)."), *Tag, Handle.Id);
+#endif
+}
+
+void ATerPlayerCameraManager::ScreenEffectStop(FString Tag)
+{
+#if !UE_BUILD_SHIPPING
+	if (GetWorld() && GetWorld()->WorldType == EWorldType::PIE && ScreenEffectModifier)
+	{
+		ScreenEffectModifier->StopTag(FGameplayTag::RequestGameplayTag(FName(*Tag), false));
+	}
+#endif
+}
+
 void ATerPlayerCameraManager::BeginPlay()
 {
 	Super::BeginPlay();
+	ScreenEffectModifier = Cast<UTerCameraModifier_ScreenEffect>(AddNewCameraModifier(UTerCameraModifier_ScreenEffect::StaticClass()));
 
 	UCameraModifier* ConfiguredEffectModifier = nullptr;
 	TArray<UCameraModifier*, TInlineAllocator<2>> EffectModifiersToRemove;
@@ -104,6 +171,10 @@ void ATerPlayerCameraManager::BeginPlay()
 
 void ATerPlayerCameraManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (ScreenEffectModifier)
+	{
+		ScreenEffectModifier->Clear();
+	}
 	ScreenNoiseListener.Unregister();
 	PlayEffectListener.Unregister();
 	StopEffectListener.Unregister();
@@ -345,6 +416,10 @@ void ATerPlayerCameraManager::UpdateCinematicEffectBlockState()
 	}
 
 	bCinematicEffectsBlocked = bShouldBlock;
+	if (bCinematicEffectsBlocked && ScreenEffectModifier)
+	{
+		ScreenEffectModifier->Clear();
+	}
 	if (EffectModifier)
 	{
 		EffectModifier->SetCinematicBlocked(bCinematicEffectsBlocked);

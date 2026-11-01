@@ -204,6 +204,7 @@ private:
 	void RefreshDeathCameraRequest(UTerPlayerAbilitySystemComponent* ASC);
 	FTerCameraRequestHandle DeathCameraRequest;
 	TWeakObjectPtr<UTerCameraComponent> DeathCamera;
+	bool bMissingDeathCameraWarned = false;
 	TWeakObjectPtr<AActor> DeathPresentationAvatar;
 
 	/** User-authored Focus BP with an Orbit profile at Ter.Camera.Profile.Death. */

@@ -1,6 +1,7 @@
 #include "Camera/Effect/TerCameraEffect.h"
 
 #include "Camera/TerCameraTags.h"
+#include "Camera/ScreenEffect/TerScreenEffect.h"
 #include "Curves/CurveFloat.h"
 
 #if WITH_EDITOR
@@ -65,7 +66,7 @@ void UTerCameraSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 
 void UTerCameraSettings::GetPreloadAssetPaths(TArray<FSoftObjectPath>& OutPaths) const
 {
-	for (const FSoftObjectPath& Path : { EffectSet.ToSoftObjectPath(), PreloadMovementProfile.ToSoftObjectPath() })
+	for (const FSoftObjectPath& Path : { EffectSet.ToSoftObjectPath(), ScreenEffectLibrary.ToSoftObjectPath(), PreloadMovementProfile.ToSoftObjectPath() })
 	{
 		if (Path.IsValid())
 		{
