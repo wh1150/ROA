@@ -21,6 +21,7 @@ class ATerSuget;
 class UTerSugetPingWidget;
 class UTerSaveSlotPopupWidget;
 class UTerDeathScreenWidget;
+class UTerCameraMode_Focus;
 class UTerRebootWidget;
 class UTerConfirmDialogWidget;
 struct FTerSaveOperationCompletedMessage;
@@ -199,6 +200,16 @@ private:
 	FTSTicker::FDelegateHandle DeathScreenDelayTicker;
 	bool bDeathScreenDelayComplete = false;
 	void StopDeathPresentation();
+	void RemoveDeathCameraRequest();
+	void RefreshDeathCameraRequest(UTerPlayerAbilitySystemComponent* ASC);
+	FTerCameraRequestHandle DeathCameraRequest;
+	TWeakObjectPtr<UTerCameraComponent> DeathCamera;
+	TWeakObjectPtr<AActor> DeathPresentationAvatar;
+
+	/** User-authored Focus BP with an Orbit profile at Ter.Camera.Profile.Death. */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera|Death")
+	TSubclassOf<UTerCameraMode_Focus> DeathCameraModeClass;
+
 	void RemoveDeathScreen();
 	void HandleDeathTagChanged(FGameplayTag Tag, int32 Count);
 	TWeakObjectPtr<UTerPlayerAbilitySystemComponent> DeathPresentationASC;

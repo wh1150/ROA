@@ -2,6 +2,7 @@
 
 namespace TerCameraTags
 {
+	UE_DEFINE_GAMEPLAY_TAG(Profile_Death, "Ter.Camera.Profile.Death");
 	UE_DEFINE_GAMEPLAY_TAG(Request_Exploration, "Ter.Camera.Request.Exploration");
 	UE_DEFINE_GAMEPLAY_TAG(Request_Combat, "Ter.Camera.Request.Combat");
 	UE_DEFINE_GAMEPLAY_TAG(Request_LockOn, "Ter.Camera.Request.LockOn");

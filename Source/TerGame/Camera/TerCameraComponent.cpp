@@ -329,7 +329,24 @@ const FTerCameraRequest* UTerCameraComponent::FindTopRequest() const
 	return SelectWinningRequest(CameraRequests, GetDefault<UTerCameraSettings>()->RequestKindOrder);
 }
 
-FGameplayTag UTerCameraComponent::GetProfileTagForMode(TSubclassOf<UTerCameraMode> ModeClass) const
+bool UTerCameraComponent::IsCameraRequestWinning(FTerCameraRequestHandle Handle) const
+{
+	const FTerCameraRequest* Request = FindTopRequest();
+	return Handle.IsValid() && Request && Request->Id == Handle.Id;
+}
+
+FGameplayTag UTerCameraComponent::GetAppliedCameraRequestProfile(FTerCameraRequestHandle Handle) const
+{
+	const FTerCameraRequest* Request = FindTopRequest();
+	if (!Handle.IsValid() || !Request || Request->Id != Handle.Id)
+	{
+		return FGameplayTag();
+	}
+
+	return GetSelectedProfileTag(Request->ModeClass);
+}
+
+const UTerCameraMode* UTerCameraComponent::FindModeForProfileQuery(TSubclassOf<UTerCameraMode> ModeClass) const
 {
 	const TSubclassOf<UTerCameraMode> NormalizedMode = NormalizeModeClass(ModeClass);
 	const UTerCameraMode* Mode = CameraModeStack ? CameraModeStack->FindCameraModeInstance(NormalizedMode) : nullptr;
@@ -337,6 +354,20 @@ FGameplayTag UTerCameraComponent::GetProfileTagForMode(TSubclassOf<UTerCameraMod
 	{
 		Mode = NormalizedMode->GetDefaultObject<UTerCameraMode>();
 	}
+	return Mode;
+}
+
+FGameplayTag UTerCameraComponent::GetSelectedProfileTag(TSubclassOf<UTerCameraMode> ModeClass) const
+{
+	const UTerCameraMode* Mode = FindModeForProfileQuery(ModeClass);
+	const FGameplayTag ProfileTag = GetProfileTagForMode(ModeClass);
+	return ProfileTag.IsValid() && Mode && Mode->HasProfile(ProfileTag) ? ProfileTag : FGameplayTag();
+}
+
+FGameplayTag UTerCameraComponent::GetProfileTagForMode(TSubclassOf<UTerCameraMode> ModeClass) const
+{
+	const TSubclassOf<UTerCameraMode> NormalizedMode = NormalizeModeClass(ModeClass);
+	const UTerCameraMode* Mode = FindModeForProfileQuery(NormalizedMode);
 
 	const FGameplayTag StateTag = SelectHighestPriorityState(ActiveStates, GetDefault<UTerCameraSettings>()->StateOrder);
 	// D1/D3 supersede D-R14-3: a state never changes the mode, and missing states do not fall through.
@@ -383,6 +414,20 @@ void UTerCameraComponent::UpdateCameraModes()
 	PruneInvalidStateSources();
 	PruneInvalidRequesterRequests();
 	const FTerCameraRequest* TopRequest = FindTopRequest();
+
+#if !UE_BUILD_SHIPPING
+	if (TopRequest && TopRequest->ProfileTag.IsValid() && !TopRequest->bMissingProfileWarned)
+	{
+		const UTerCameraMode* Mode = FindModeForProfileQuery(TopRequest->ModeClass);
+		if (Mode && !Mode->HasProfile(TopRequest->ProfileTag))
+		{
+			TopRequest->bMissingProfileWarned = true;
+			UE_LOG(LogTemp, Warning, TEXT("Camera request %d (%s) on %s: profile %s is missing from mode %s; using state/default fallback."),
+				TopRequest->Id, *TopRequest->RequestKind.ToString(), *GetNameSafe(GetOwner()),
+				*TopRequest->ProfileTag.ToString(), *GetNameSafe(TopRequest->ModeClass.Get()));
+		}
+	}
+#endif
 	CameraModeStack->PushCameraMode(TopRequest ? TopRequest->ModeClass : DefaultCameraModeClass);
 }
 
@@ -621,12 +666,36 @@ void UTerCameraComponent::DrawDebug(UCanvas* Canvas) const
 	DisplayDebugManager.DrawString(FString::Printf(TEXT("   Zoom: step %d/%d arm x%.2f (target x%.2f)"),
 		ZoomStep, ZoomArmLengthMultipliers.Num(), ZoomArmLengthMultiplier, GetTargetZoomArmLengthMultiplier()));
 
+	const FTerCameraRequest* Winner = FindTopRequest();
+	const TSubclassOf<UTerCameraMode> SelectedMode = Winner ? Winner->ModeClass : DefaultCameraModeClass;
+	const FGameplayTag SelectedProfile = GetSelectedProfileTag(SelectedMode);
+	DisplayDebugManager.DrawString(FString::Printf(TEXT("   Winner: %d mode=%s selected profile=%s (blend destination)"),
+		Winner ? Winner->Id : INDEX_NONE, *GetNameSafe(SelectedMode.Get()),
+		SelectedProfile.IsValid() ? *SelectedProfile.ToString() : TEXT("DefaultProfile")));
+	DisplayDebugManager.DrawString(TEXT("   Requests:"));
 	for (const FTerCameraRequest& Request : CameraRequests)
 	{
+		DisplayDebugManager.SetDrawColor(&Request == Winner ? FColor::Green : FColor::White);
 		DisplayDebugManager.DrawString(FString::Printf(TEXT("   Request %d: %s [%s] kind %s requester=%s target=%s"),
 			Request.Id, *GetNameSafe(Request.ModeClass.Get()), *Request.ProfileTag.ToString(), *Request.RequestKind.ToString(),
-			*GetNameSafe(Request.Requester.Get()), *GetNameSafe(Request.TargetActor.Get())));
+			Request.bRequesterBound ? *GetNameSafe(Request.Requester.Get()) : TEXT("Unbound (direct API)"),
+			*GetNameSafe(Request.TargetActor.Get())));
 	}
 
-	CameraModeStack->DrawDebug(Canvas);
+	DisplayDebugManager.SetDrawColor(FColor::White);
+	const FGameplayTag HighestState = SelectHighestPriorityState(ActiveStates, GetDefault<UTerCameraSettings>()->StateOrder);
+	DisplayDebugManager.DrawString(TEXT("   Active profile states:"));
+	for (const FGameplayTag State : ActiveStates)
+	{
+		DisplayDebugManager.DrawString(FString::Printf(TEXT("      %s%s"), *State.ToString(),
+			State == HighestState ? TEXT(" [highest; applied only when mode supports it]") : TEXT("")));
+	}
+
+	if (CameraModeStack)
+	{
+		CameraModeStack->DrawDebug(Canvas);
+	}
+	// R3 appends its running entry/element rows after this heading in the same debug display.
+	DisplayDebugManager.SetDrawColor(FColor::White);
+	DisplayDebugManager.DrawString(TEXT("   Screen presentation: runtime rows reserved for R3"));
 }

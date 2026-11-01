@@ -274,6 +274,10 @@ class TERGAME_API UTerCameraSettings : public UDeveloperSettings
 public:
 	UTerCameraSettings();
 
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+
 	/** Highest to lowest. Only exact kinds in this list can request a mode. */
 	UPROPERTY(Config, EditAnywhere, Category="Requests", meta=(Categories="Ter.Camera.Request"))
 	TArray<FGameplayTag> RequestKindOrder;

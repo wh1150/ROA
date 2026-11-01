@@ -154,6 +154,7 @@ void ATerPlayerController::SetPawn(APawn* InPawn)
 			Mode->NotifyTransitionPawnChanging(this);
 		}
 		ResetLeaveGame();
+		RemoveDeathCameraRequest();
 		RemoveDeathScreen();
 	}
 	if (InPawn != GetPawn()) CloseSugetCustomization();
@@ -480,7 +481,19 @@ void ATerPlayerController::UpdateSugetMarkerVisibility()
 void ATerPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
-	if (IsLocalController()) UpdateSugetLocationWidget();
+	if (IsLocalController())
+	{
+		UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent();
+		AActor* Avatar = ASC ? ASC->GetAvatarActor() : nullptr;
+		// Actor-info changes have no delegate. Check identity on the existing PC tick only.
+		if (DeathPresentationASC.IsStale() || DeathPresentationASC.Get() != ASC
+			|| DeathPresentationAvatar.IsStale() || DeathPresentationAvatar.Get() != Avatar
+			|| (DeathCameraRequest.IsValid() && !DeathCamera.IsValid()))
+		{
+			RefreshDeathPresentation();
+		}
+		UpdateSugetLocationWidget();
+	}
 }
 
 UTerSugetLocationWidget* ATerPlayerController::GetSugetLocationWidget() const

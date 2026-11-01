@@ -61,6 +61,9 @@ struct FTerCameraRequest
 
 	UPROPERTY()
 	bool bRequesterBound = false;
+
+	/** Development diagnostic latch; profile changes do not rearm the same request. */
+	mutable bool bMissingProfileWarned = false;
 };
 
 /**
@@ -103,6 +106,14 @@ public:
 	bool SetCameraRequestProfile(
 		FTerCameraRequestHandle Handle,
 		UPARAM(meta=(Categories="Ter.Camera.Profile")) FGameplayTag ProfileTag);
+
+	UFUNCTION(BlueprintPure, Category="Ter|Camera")
+	bool IsCameraRequestWinning(FTerCameraRequestHandle Handle) const;
+
+	/** Selected profile of the winning handle, including state overrides. Empty means DefaultProfile
+	 * or a nonwinning/removed handle. Reports the blend destination, not intermediate numeric values. */
+	UFUNCTION(BlueprintPure, Category="Ter|Camera")
+	FGameplayTag GetAppliedCameraRequestProfile(FTerCameraRequestHandle Handle) const;
 
 	/** Activates a profile state for one producer without requesting a mode. Producers release independently. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Camera")
@@ -197,6 +208,8 @@ private:
 	void PruneInvalidRequesterRequests();
 	const FTerCameraRequest* FindTopRequest() const;
 	bool ValidateRequestKind(FGameplayTag RequestKind) const;
+	const UTerCameraMode* FindModeForProfileQuery(TSubclassOf<UTerCameraMode> ModeClass) const;
+	FGameplayTag GetSelectedProfileTag(TSubclassOf<UTerCameraMode> ModeClass) const;
 	void PruneInvalidStateSources();
 	void RebuildActiveStates();
 	void UpdateCameraModes();
