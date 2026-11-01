@@ -1,7 +1,8 @@
 #include "Camera/ScreenEffect/TerScreenEffectRuntime.h"
 
 #include "Camera/TerPlayerCameraManager.h"
-#include "Camera/Modifier/TerCameraModifier_DodgeWorldScan.h"
+#include "Player/TerPlayerController.h"
+#include "Suget/TerSuget.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -78,7 +79,9 @@ void FTerScreenEffectContext::SubmitPostProcess(FPostProcessSettings& Settings, 
 	}
 }
 
-UTerCameraModifier_DodgeWorldScan* FTerScreenEffectContext::GetLegacyWorldScan() const
+AActor* FTerScreenEffectContext::GetActiveSuget() const
 {
-	return Camera ? Camera->DodgeWorldScanModifier.Get() : nullptr;
+	const APawn* Pawn = GetTargetPawn();
+	const ATerPlayerController* Player = Pawn ? Cast<ATerPlayerController>(Pawn->GetController()) : nullptr;
+	return Player ? Player->GetActiveSuget() : nullptr;
 }

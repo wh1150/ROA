@@ -97,19 +97,25 @@ bool UTerScreenEffectChannel_DashScreen::Start(const FTerScreenEffectContext& Co
 		return false;
 	}
 
-	InitialBlur = bContinuing ? VisibleBlur : 0.0f;
-	InitialChromatic = bContinuing ? VisibleChromatic : 0.0f;
-	InitialWeight = Definition->GetOutputWeight(Context, State);
 	const int32 PreviousMaterial = MaterialIndex;
-	MaterialIndex = Materials.IndexOfByPredicate([Definition](const FTerDashScreenMaterialCache& Entry)
+	int32 NextMaterialIndex = Materials.IndexOfByPredicate([Definition](const FTerDashScreenMaterialCache& Entry)
 	{
 		return Entry.MID && Entry.MID->Parent == Definition->Material;
 	});
-	if (MaterialIndex == INDEX_NONE)
+	if (NextMaterialIndex == INDEX_NONE)
 	{
-		MaterialIndex = Materials.AddDefaulted();
-		Materials[MaterialIndex].MID = UMaterialInstanceDynamic::Create(Definition->Material, this);
+		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Definition->Material, this);
+		if (!MID)
+		{
+			return false;
+		}
+		NextMaterialIndex = Materials.AddDefaulted();
+		Materials[NextMaterialIndex].MID = MID;
 	}
+	MaterialIndex = NextMaterialIndex;
+	InitialBlur = bContinuing ? VisibleBlur : 0.0f;
+	InitialChromatic = bContinuing ? VisibleChromatic : 0.0f;
+	InitialWeight = Definition->GetOutputWeight(Context, State);
 	if (PreviousMaterial != MaterialIndex || PostProcess.WeightedBlendables.Array.IsEmpty())
 	{
 		PostProcess.WeightedBlendables.Array.Reset(1);

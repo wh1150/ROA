@@ -14,7 +14,6 @@ class UCurveFloat;
 class UMaterialInterface;
 class UTerCameraEffectSet;
 class UTerCameraModifier_Effects;
-class UTerCameraModifier_DodgeWorldScan;
 class UTerCameraModifier_ScreenEffect;
 struct FTerCameraPlayEffectMessage;
 struct FTerCameraStopEffectMessage;
@@ -66,7 +65,6 @@ protected:
 	TSubclassOf<UTerCameraModifier_Effects> EffectModifierClass;
 
 private:
-	friend struct FTerScreenEffectContext;
 	UPROPERTY(Transient)
 	TObjectPtr<UTerCameraModifier_ScreenEffect> ScreenEffectModifier;
 
@@ -82,9 +80,6 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTerCameraModifier_Effects> EffectModifier;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UTerCameraModifier_DodgeWorldScan> DodgeWorldScanModifier;
 
 	FGameplayMessageListenerHandle ScreenNoiseListener;
 	FGameplayMessageListenerHandle PlayEffectListener;

@@ -73,6 +73,8 @@ public:
 	UPROPERTY(EditAnywhere, Category="Timing", meta=(EditCondition="!bChannelDefinesDuration && LengthMode==ETerScreenEffectLength::Persistent", EditConditionHides))
 	TObjectPtr<UCurveFloat> StartCurve;
 
+	bool HasChannelDefinedDuration() const;
+
 	virtual ETerScreenEffectLength GetLengthMode() const;
 
 	virtual float ResolveDuration(float RequestDuration) const;

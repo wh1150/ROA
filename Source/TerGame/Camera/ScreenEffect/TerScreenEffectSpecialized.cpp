@@ -1,7 +1,7 @@
 #include "Camera/ScreenEffect/TerScreenEffectSpecialized.h"
 
 #include "Camera/ScreenEffect/TerScreenEffectChannel_DashScreen.h"
-#include "Camera/ScreenEffect/TerScreenEffectChannel_DodgeWorldScanBridge.h"
+#include "Camera/ScreenEffect/TerScreenEffectChannel_DodgeWorldScan.h"
 
 UTerScreenEffectDashScreen::UTerScreenEffectDashScreen()
 {
@@ -38,7 +38,7 @@ UTerScreenEffectDodgeWorldScan::UTerScreenEffectDodgeWorldScan()
 
 TSubclassOf<UTerScreenEffectChannel> UTerScreenEffectDodgeWorldScan::GetChannelClass() const
 {
-	return UTerScreenEffectChannel_DodgeWorldScanBridge::StaticClass();
+	return UTerScreenEffectChannel_DodgeWorldScan::StaticClass();
 }
 
 void UTerScreenEffectDodgeWorldScan::GetCurves(TArray<const UCurveFloat*>& OutCurves) const

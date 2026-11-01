@@ -18,7 +18,6 @@ enum class ETerScreenEffectKind : uint8
 };
 
 class UTerScreenEffectPostProcessMaterial;
-class UTerCameraModifier_DodgeWorldScan;
 
 class UMaterialInterface;
 
@@ -202,7 +201,7 @@ struct FTerScreenEffectContext
 
 	void SubmitPostProcess(FPostProcessSettings& Settings, float Weight) const;
 
-	UTerCameraModifier_DodgeWorldScan* GetLegacyWorldScan() const;
+	AActor* GetActiveSuget() const;
 };
 
 /** Player-camera-owned parallel runtime. Disabled completely when empty. */

@@ -5,7 +5,6 @@
 #include "Camera/Effect/TerCameraEffect.h"
 #include "Camera/TerCameraMessages.h"
 #include "Camera/Modifier/TerCameraModifier_Effects.h"
-#include "Camera/Modifier/TerCameraModifier_DodgeWorldScan.h"
 #include "Camera/TerCameraTags.h"
 #include "Camera/Mode/TerCameraMode.h"
 #include "Camera/CameraShakeBase.h"
@@ -143,7 +142,6 @@ void ATerPlayerCameraManager::BeginPlay()
 {
 	Super::BeginPlay();
 	ScreenEffectModifier = Cast<UTerCameraModifier_ScreenEffect>(AddNewCameraModifier(UTerCameraModifier_ScreenEffect::StaticClass()));
-	DodgeWorldScanModifier = Cast<UTerCameraModifier_DodgeWorldScan>(AddNewCameraModifier(UTerCameraModifier_DodgeWorldScan::StaticClass()));
 
 	UCameraModifier* ConfiguredEffectModifier = nullptr;
 	TArray<UCameraModifier*, TInlineAllocator<2>> EffectModifiersToRemove;
@@ -210,10 +208,6 @@ void ATerPlayerCameraManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	ScreenNoiseListener.Unregister();
 	PlayEffectListener.Unregister();
 	StopEffectListener.Unregister();
-	if (DodgeWorldScanModifier)
-	{
-		DodgeWorldScanModifier->Stop();
-	}
 	if (EffectModifier)
 	{
 		EffectModifier->ClearEffects();

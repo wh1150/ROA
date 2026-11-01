@@ -48,7 +48,7 @@ class TERGAME_API UTerScreenEffectDodgeWorldScan : public UTerScreenEffectElemen
 public:
 	UTerScreenEffectDodgeWorldScan();
 
-	UPROPERTY(EditAnywhere, Category="World Scan")
+	UPROPERTY(EditAnywhere, Category="World Scan", meta=(ScreenEffectTotalDuration))
 	FTerDodgeWorldScanSettings Settings;
 
 	virtual TSubclassOf<UTerScreenEffectChannel> GetChannelClass() const override;

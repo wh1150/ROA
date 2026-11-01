@@ -45,6 +45,11 @@ namespace TerScreenEffectPrivate
 	}
 }
 
+bool UTerScreenEffectElement::HasChannelDefinedDuration() const
+{
+	return bChannelDefinesDuration;
+}
+
 ETerScreenEffectLength UTerScreenEffectElement::GetLengthMode() const
 {
 	return LengthMode;
@@ -439,7 +444,10 @@ EDataValidationResult UTerScreenEffectLibrary::IsDataValid(FDataValidationContex
 			}
 			TArray<const UCurveFloat*> ElementCurves;
 			Element->GetCurves(ElementCurves);
-			ElementCurves.Add(Element->StartCurve);
+			if (!Element->HasChannelDefinedDuration())
+			{
+				ElementCurves.Add(Element->StartCurve);
+			}
 			for (const UCurveFloat* Curve : ElementCurves)
 			{
 				if (Curve && Curve->FloatCurve.GetNumKeys() == 0)
@@ -503,13 +511,15 @@ EDataValidationResult UTerScreenEffectLibrary::IsDataValid(FDataValidationContex
 			}
 			if (const UTerScreenEffectDodgeWorldScan* Scan = Cast<UTerScreenEffectDodgeWorldScan>(Element))
 			{
+				if (Scan->GetLengthMode() == ETerScreenEffectLength::Persistent)
+				{
+					Error(Prefix + TEXT(": DodgeWorldScan supports Fixed or Request duration only."));
+				}
 				const FTerDodgeWorldScanSettings& Settings = Scan->Settings;
 				if (Settings.bEnabled && (!IsValid(Settings.Material) || !Settings.Material->IsPostProcessMaterial()
 					|| !FMath::IsFinite(Settings.RadiusMeters) || Settings.RadiusMeters <= 0.0f
 					|| !FMath::IsFinite(Settings.ExpandDuration) || Settings.ExpandDuration < 0.0f
-					|| !FMath::IsFinite(Settings.HoldDuration) || Settings.HoldDuration < 0.0f
-					|| !FMath::IsFinite(Settings.FadeOutDuration) || Settings.FadeOutDuration < 0.0f
-					|| Settings.GetDuration() <= 0.0f))
+					|| !FMath::IsFinite(Settings.FadeOutDuration) || Settings.FadeOutDuration < 0.0f))
 				{
 					Error(Prefix + TEXT(": enabled DodgeWorldScan requires a PP material, radius and valid timing."));
 				}
