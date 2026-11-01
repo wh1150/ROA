@@ -1,32 +1,10 @@
 #include "TerWorldScanDetails.h"
 
 #include "Camera/Effect/TerDodgeWorldScanSettings.h"
-#include "Camera/ScreenEffect/TerScreenEffectSpecialized.h"
-#include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
 #include "PropertyHandle.h"
-#include "PropertyRestriction.h"
 #include "UObject/UnrealType.h"
-
-TSharedRef<IDetailCustomization> FTerWorldScanElementDetails::MakeInstance()
-{
-    return MakeShared<FTerWorldScanElementDetails>();
-}
-
-void FTerWorldScanElementDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
-{
-    const TSharedRef<IPropertyHandle> Length = DetailBuilder.GetProperty(
-        GET_MEMBER_NAME_CHECKED(UTerScreenEffectElement, LengthMode));
-    const TSharedRef<FPropertyRestriction> Restriction = MakeShared<FPropertyRestriction>(
-        NSLOCTEXT("TerWorldScanDetails", "FiniteOnly", "WorldScan supports Fixed or Request duration only."));
-    Restriction->AddHiddenValue(TEXT("Persistent"));
-    Length->AddRestriction(Restriction);
-
-    DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UTerScreenEffectElement, StartDuration));
-    DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UTerScreenEffectElement, LoopPeriod));
-    DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UTerScreenEffectElement, StartCurve));
-}
 
 TSharedRef<IPropertyTypeCustomization> FTerWorldScanSettingsDetails::MakeInstance()
 {

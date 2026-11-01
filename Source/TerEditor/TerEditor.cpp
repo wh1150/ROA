@@ -45,8 +45,6 @@ public:
 			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FTerTargetInfoDetails::MakeInstance));
 		Properties.RegisterCustomPropertyTypeLayout(TEXT("TerTargetInfoPresentation"),
 			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FTerTargetInfoDetails::MakeInstance));
-		Properties.RegisterCustomClassLayout(TEXT("TerScreenEffectDodgeWorldScan"),
-			FOnGetDetailCustomizationInstance::CreateStatic(&FTerWorldScanElementDetails::MakeInstance));
 		Properties.RegisterCustomPropertyTypeLayout(TEXT("TerDodgeWorldScanSettings"),
 			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FTerWorldScanSettingsDetails::MakeInstance));
 		FEditorDelegates::BeginPIE.AddRaw(this, &FTerEditorModule::OnBeginPIE);
@@ -64,7 +62,6 @@ public:
 		if (FPropertyEditorModule* Properties =
 			FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 		{
-			Properties->UnregisterCustomClassLayout(TEXT("TerScreenEffectDodgeWorldScan"));
 			Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerDodgeWorldScanSettings"));
 			Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerTargetCornerScanSettings"));
 			Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerTargetInfoPresentation"));
