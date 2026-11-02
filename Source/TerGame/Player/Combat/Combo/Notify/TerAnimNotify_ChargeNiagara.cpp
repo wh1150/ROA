@@ -4,7 +4,7 @@
 #include "Combat/TerTimeControlSubsystem.h"
 #include "Engine/World.h"
 #include "NiagaraComponent.h"
-#include "TerChargeComboComponent.h"
+#include "Player/Combat/Combo/TerChargeComboComponent.h"
 
 void UTerAnimNotify_ChargeNiagara::Notify(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)

@@ -2,7 +2,7 @@
 
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Actor.h"
-#include "TerComboComponent.h"
+#include "Player/Combat/Combo/TerComboComponent.h"
 
 UTerAnimNotifyState_CanDash::UTerAnimNotifyState_CanDash()
 {

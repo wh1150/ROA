@@ -1,4 +1,4 @@
-#include "Player/Animation/TerAnimNotify_PlayerGameplayEvent.h"
+#include "Player/Event/Notify/TerAnimNotify_PlayerGameplayEvent.h"
 
 #include "AbilitySystemBlueprintLibrary.h"
 #include "Components/SkeletalMeshComponent.h"

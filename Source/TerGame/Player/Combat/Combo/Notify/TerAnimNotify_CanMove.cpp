@@ -3,7 +3,7 @@
 #include "Combat/Component/TerCombatComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Actor.h"
-#include "TerComboComponent.h"
+#include "Player/Combat/Combo/TerComboComponent.h"
 
 UTerAnimNotify_CanMove::UTerAnimNotify_CanMove()
 {
