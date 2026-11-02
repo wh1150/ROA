@@ -1,0 +1,14 @@
+#ifndef TER_SCAN_BLINK_USH
+#define TER_SCAN_BLINK_USH
+
+// Same visible-first square pulse as UTerUIEffectLibrary::GetToggleBlink.
+// Settings: X = count, Y = duration in game seconds. Hold before start, stay off after completion.
+float TerScanExitBlink(float Time, float Start, float2 Settings)
+{
+    float Progress = (Time - Start) / max(Settings.y, 0.01);
+    if (Progress < 0.0) return 1.0;
+    if (Progress >= 1.0) return 0.0;
+    return frac(Progress * max(1.0, floor(Settings.x))) < 0.5 ? 1.0 : 0.0;
+}
+
+#endif
