@@ -21,9 +21,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
-#include "NiagaraComponent.h"
-#include "NiagaraSystem.h"
-#include "UObject/ConstructorHelpers.h"
+#include "GameplayCueManager.h"
+#include "VFX/TerGameplayCueAttachedLoop.h"
 
 bool ACrunchBossCharacter::IsFlamePunchActive() const
 {
@@ -63,28 +62,6 @@ ACrunchBossCharacter::ACrunchBossCharacter()
 	HitPhysicalAnimation = CreateDefaultSubobject<UPhysicalAnimationComponent>(TEXT("HitPhysicalAnimation"));
 	FluidInteraction = CreateDefaultSubobject<UTerFluidInteractionComponent>(TEXT("FluidInteraction"));
 	DamageVFX = CreateDefaultSubobject<UTerDamageVFXComponent>(TEXT("DamageVFX"));
-	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> FaultSystem(TEXT("/Game/Ter/VFX/Boss_Crunch/Groggy/NS_TerGroggy_JointFault"));
-	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> SmokeSystem(TEXT("/Game/Ter/VFX/Boss_Crunch/Reusable/Malfunction/NS_TerBlackMachinerySmoke"));
-	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> OilSystem(TEXT("/Game/Ter/VFX/Boss_Crunch/Reusable/Malfunction/NS_TerViscousOilLeak"));
-	auto AddGroggyEffect = [this](FName Name, UNiagaraSystem* System, FName Socket,
-		const FVector& Offset, float Scale)
-	{
-		UNiagaraComponent* Effect = CreateDefaultSubobject<UNiagaraComponent>(Name);
-		Effect->SetupAttachment(GetMesh(), Socket);
-		Effect->SetRelativeLocation(Offset);
-		Effect->SetRelativeScale3D(FVector(Scale));
-		Effect->SetAutoActivate(false);
-		Effect->SetAsset(System);
-		GroggyEffects.Add(Effect);
-	};
-	AddGroggyEffect(TEXT("Groggy_LeftShoulder"), FaultSystem.Object, TEXT("clavicle_l"), FVector(6.6f, 8.2f, 13.7f), 1.0f);
-	AddGroggyEffect(TEXT("Groggy_RightElbow"), FaultSystem.Object, TEXT("lowerarm_r"), FVector(-10.1f, -2.1f, 14.7f), 0.9f);
-	AddGroggyEffect(TEXT("Groggy_Chest"), FaultSystem.Object, TEXT("Chest"), FVector(18.5f, -18.8f, 16.4f), 1.65f);
-	AddGroggyEffect(TEXT("Groggy_BackSmoke"), SmokeSystem.Object, TEXT("FX_UltSteam_Back"), FVector::ZeroVector, 1.0f);
-	AddGroggyEffect(TEXT("Groggy_LeftArmEmbers"), FaultSystem.Object, TEXT("lowerarm_l"), FVector(28, 0, -20), 0.55f);
-	AddGroggyEffect(TEXT("Groggy_RightArmEmbers"), FaultSystem.Object, TEXT("lowerarm_r"), FVector(-28, 0, -20), 0.55f);
-	AddGroggyEffect(TEXT("Groggy_LeftOilLeak"), OilSystem.Object, TEXT("lowerarm_l"), FVector(35.5f, -10.3f, -20.2f), 1.0f);
-	AddGroggyEffect(TEXT("Groggy_RightOilLeak"), OilSystem.Object, TEXT("lowerarm_r"), FVector(-36.5f, 8.2f, -17.8f), 1.0f);
 	// 애니메이션을 따르는 부착만 사용한다. 적중 부위는 뼈 조회 없이 박스의 Region으로 반환한다.
 	auto AddHurtbox = [this](FName Name, EAIHitRegion Region, FName Socket,
 		const FVector& Extent, const FVector& Offset)
@@ -182,24 +159,25 @@ void ACrunchBossCharacter::OnRep_GroggyGlowSuppressed()
 {
 	if (GetNetMode() == NM_DedicatedServer) { return; }
 	UpdateEngineLoopSound();
-	for (UNiagaraComponent* Effect : GroggyEffects)
-	{
-		if (!Effect) { continue; }
-		if (bGroggyGlowSuppressed && !IsDead())
-		{
-			Effect->Activate(true);
-			if (Effect->GetFName() == TEXT("Groggy_LeftArmEmbers") || Effect->GetFName() == TEXT("Groggy_RightArmEmbers"))
-			{
-				Effect->SetEmitterEnable(TEXT("NE_TerGroggy_ElectricArc"), false);
-			}
-		}
-		else { Effect->Deactivate(); }
-	}
+	SetGroggyCueActive(bGroggyGlowSuppressed && !IsDead());
 	if (!ArmGlowMaterial && !HeadGlowMaterial) { return; }
 	GroggyGlowStartAlpha = GroggyGlowAlpha;
 	GroggyGlowStartTime = GetWorld()->GetTimeSeconds();
 	GetWorldTimerManager().SetTimer(ArmGlowTimer, this, &ThisClass::UpdateArmGlow, 1.0f / 60.0f, true);
 	UpdateArmGlow();
+}
+
+void ACrunchBossCharacter::SetGroggyCueActive(bool bActive)
+{
+	if (GetNetMode() == NM_DedicatedServer || bGroggyCueActive == bActive || !GroggyCueClass) { return; }
+	const FGameplayTag CueTag = GroggyCueClass->GetDefaultObject<ATerGameplayCueAttachedLoop>()->GameplayCueTag;
+	if (!CueTag.IsValid()) { return; }
+	bGroggyCueActive = bActive;
+	FGameplayCueParameters Parameters;
+	Parameters.TargetAttachComponent = GetMesh();
+	// The existing RepNotify carries the state; do not also send a cue multicast.
+	if (bActive) { UGameplayCueManager::AddGameplayCue_NonReplicated(this, CueTag, Parameters); }
+	else { UGameplayCueManager::RemoveGameplayCue_NonReplicated(this, CueTag, Parameters); }
 }
 
 void ACrunchBossCharacter::SetGroggyGlowSuppressed(bool bSuppressed)
@@ -212,7 +190,11 @@ void ACrunchBossCharacter::SetGroggyGlowSuppressed(bool bSuppressed)
 
 void ACrunchBossCharacter::HandleGlowReaction(FTerCombatReactionResult Result, FVector AttackDirection)
 {
-	if (Result.Reaction == ETerCombatReaction::Death) { UpdateEngineLoopSound(); }
+	if (Result.Reaction == ETerCombatReaction::Death)
+	{
+		UpdateEngineLoopSound();
+		SetGroggyCueActive(false);
+	}
 	// Armor depletion plays the long groggy montage; ordinary hit flinches keep their lights.
 	if (Result.Reaction == ETerCombatReaction::ArmorDepleted && CombatComponent->GetActiveReaction() == Result.Reaction)
 	{
@@ -235,7 +217,7 @@ void ACrunchBossCharacter::HandleGlowReactionFinished(FTerCombatReactionResult R
 	}
 	if (IsDead())
 	{
-		for (UNiagaraComponent* Effect : GroggyEffects) { if (Effect) { Effect->Deactivate(); } }
+		SetGroggyCueActive(false);
 	}
 }
 
@@ -371,6 +353,7 @@ void ACrunchBossCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 
 void ACrunchBossCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	SetGroggyCueActive(false);
 	bEngineSoundActive = false;
 	GetWorldTimerManager().ClearTimer(EngineLoopCrossfadeTimer);
 	PendingEngineStartSounds = 0;

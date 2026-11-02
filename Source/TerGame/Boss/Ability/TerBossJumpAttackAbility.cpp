@@ -13,6 +13,8 @@
 #include "Animation/AnimMontage.h"
 #include "AnimNotifyState_MotionWarping.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "AbilitySystemComponent.h"
+#include "GameplayCueNotify_Static.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogBossJumpSafety, Log, All);
 
@@ -140,6 +142,7 @@ FVector UBossJumpAttackAbility::ComputeLandingLocation(const FVector& BossLocati
 void UBossJumpAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
+	bLandingCuePlayed = false;
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 	if (!IsActive())
 	{
@@ -229,6 +232,7 @@ void UBossJumpAttackAbility::SetAirborne(bool bInAirborne)
 	UCharacterMovementComponent* Movement = Boss->GetCharacterMovement();
 	if (bAirborne)
 	{
+		Boss->LandedDelegate.AddUniqueDynamic(this, &ThisClass::OnJumpLanded);
 		PreviousRootMotionPostConvert = Movement->ProcessRootMotionPostConvertToWorld;
 		Movement->ProcessRootMotionPostConvertToWorld.BindUObject(this, &ThisClass::ScaleJumpRootMotion);
 	}
@@ -255,11 +259,29 @@ FTransform UBossJumpAttackAbility::ScaleJumpRootMotion(const FTransform& RootMot
 	return Result;
 }
 
+void UBossJumpAttackAbility::OnJumpLanded(const FHitResult& Hit)
+{
+	ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
+	if (!IsActive() || !Boss || !Boss->HasAuthority() || Boss->IsDead() || Boss->IsStaggered()
+		|| bAirborne || !bLandingCommitted || bLandingCuePlayed || !LandingCueClass) { return; }
+	bLandingCuePlayed = true;
+	FGameplayCueParameters Parameters;
+	Parameters.Location = Boss->GetMesh()->GetComponentLocation();
+	Parameters.Normal = Boss->GetMesh()->GetForwardVector();
+	Parameters.TargetAttachComponent = Boss->GetMesh();
+	const UGameplayCueNotify_Static* Cue = LandingCueClass->GetDefaultObject<UGameplayCueNotify_Static>();
+	GetAbilitySystemComponentFromActorInfo()->ExecuteGameplayCue(Cue->GameplayCueTag, Parameters);
+}
+
 void UBossJumpAttackAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
 	if (IsActive())
 	{
+		if (ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo()))
+		{
+			Boss->LandedDelegate.RemoveDynamic(this, &ThisClass::OnJumpLanded);
+		}
 		if (UWorld* World = GetWorld())
 		{
 			World->GetTimerManager().ClearTimer(TrackTimer);

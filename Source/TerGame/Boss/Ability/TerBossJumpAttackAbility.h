@@ -4,6 +4,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "TerBossJumpAttackAbility.generated.h"
 
+class UGameplayCueNotify_Static;
+
 // 도약 후 타겟 앞에 착지하는 Montage 공격. Montage의 Motion Warping 구간이 착지 지점으로 수평 이동을 늘리고 줄인다.
 // 타겟 추적은 Boss.Event.Commit까지만 하고, Boss.Event.Flight 구간 동안 Root Motion 수직 이동을 위해 Flying으로 전환한다.
 UCLASS(Abstract, Blueprintable)
@@ -30,6 +32,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Jump", meta=(ClampMin="0"))
 	float JumpHeightScale = 0.5f;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Jump")
+	TSubclassOf<UGameplayCueNotify_Static> LandingCueClass;
+
 	// 수평 거리가 LandingOffset 이하면 제자리 착지(현재 위치)를 반환한다. Z는 보스 위치를 유지한다.
 	UFUNCTION(BlueprintPure, Category="Boss|Jump")
 	static FVector ComputeLandingLocation(const FVector& BossLocation, const FVector& TargetLocation, float Offset);
@@ -41,6 +46,9 @@ protected:
 	virtual void HandleBossEvent(const FGameplayEventData& EventData) override;
 
 private:
+	UFUNCTION()
+	void OnJumpLanded(const FHitResult& Hit);
+	bool bLandingCuePlayed = false;
 	void UpdateWarpTarget() const;
 	void LockLandingTarget();
 	void SetAirborne(bool bInAirborne);

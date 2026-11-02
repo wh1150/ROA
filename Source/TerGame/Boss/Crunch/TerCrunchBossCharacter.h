@@ -8,7 +8,7 @@ class UPhysicalAnimationComponent;
 class UTerFluidInteractionComponent;
 class UMaterialInstanceDynamic;
 class UAnimMontage;
-class UNiagaraComponent;
+class ATerGameplayCueAttachedLoop;
 class UTerDamageVFXComponent;
 class UAudioComponent;
 
@@ -62,9 +62,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="Boss|Sound", meta=(ClampMin="0.0", Units="s"))
 	float EngineLoopCrossfadeDuration = 0.3f;
 
-	// Individual attachments can be adjusted on Crunch without changing the reusable systems.
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|VFX|Groggy")
-	TArray<TObjectPtr<UNiagaraComponent>> GroggyEffects;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|VFX|Groggy")
+	TSubclassOf<ATerGameplayCueAttachedLoop> GroggyCueClass;
 
 	// 팔다리 공통 값. 기존 BP에 저장한 튜닝값을 유지하기 위해 프로퍼티 이름은 유지한다.
 	UPROPERTY(EditDefaultsOnly, Category="Boss|Hit Feedback", meta=(DisplayName="Hit Duration", ClampMin="0.01"))
@@ -100,6 +99,8 @@ private:
 	UFUNCTION()
 	void HandleGlowMontageSection(UAnimMontage* Montage, FName SectionName, bool bLooped);
 	void SetGroggyGlowSuppressed(bool bSuppressed);
+	void SetGroggyCueActive(bool bActive);
+	bool bGroggyCueActive = false;
 	void UpdateArmGlow();
 	void UpdateEngineLoopSound();
 	void StartEngineLoopSounds(float FadeDuration = 0.0f);

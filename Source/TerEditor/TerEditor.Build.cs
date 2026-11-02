@@ -34,6 +34,7 @@ public class TerEditor : ModuleRules
 			"UnrealEd",
 			"GameplayAbilities",
 			"MotionWarping",
+			"NavigationSystem",
 			"Projects",
 			"Slate",
 			"SlateCore",
