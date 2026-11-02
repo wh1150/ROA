@@ -1,10 +1,9 @@
 #include "TerAnimNotify_ChargeNiagara.h"
 
 #include "Components/SkeletalMeshComponent.h"
-#include "Combat/TerTimeControlSubsystem.h"
-#include "Engine/World.h"
-#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
+#include "VFX/BulletTime/TerBulletTimeNiagaraComponent.h"
 
 void UTerAnimNotify_ChargeNiagara::Notify(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
@@ -21,11 +20,24 @@ void UTerAnimNotify_ChargeNiagara::Notify(USkeletalMeshComponent* MeshComp,
 		return;
 	}
 	Super::Notify(MeshComp, Animation, EventReference);
-	if (UWorld* World = MeshComp->GetWorld())
+}
+
+UFXSystemComponent* UTerAnimNotify_ChargeNiagara::SpawnEffect(
+	USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation)
+{
+	if (!MeshComp || !Template || Template->IsLooping())
 	{
-		if (UTerTimeControlSubsystem* TimeControl = World->GetSubsystem<UTerTimeControlSubsystem>())
-		{
-			TimeControl->RegisterActorEffect(Cast<UNiagaraComponent>(GetSpawnedEffect()), MeshComp->GetOwner());
-		}
+		return nullptr;
 	}
+	FTransform EffectTransform(RotationOffset, LocationOffset, Scale);
+	if (Attached)
+	{
+		return UTerBulletTimeNiagaraComponent::Spawn(Template, MeshComp->GetOwner(), EffectTransform,
+			MeshComp, SocketName, bAbsoluteScale);
+	}
+	const FTransform SocketTransform = MeshComp->GetSocketTransform(SocketName);
+	EffectTransform.SetLocation(SocketTransform.TransformPosition(LocationOffset));
+	EffectTransform.SetRotation(SocketTransform.GetRotation() * FQuat(RotationOffset));
+	return UTerBulletTimeNiagaraComponent::Spawn(Template, MeshComp->GetOwner(), EffectTransform,
+		nullptr, NAME_None, bAbsoluteScale);
 }
