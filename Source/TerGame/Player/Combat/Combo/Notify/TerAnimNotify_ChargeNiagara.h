@@ -11,4 +11,7 @@ class TERGAME_API UTerAnimNotify_ChargeNiagara : public UAnimNotify_PlayNiagaraE
 public:
 	virtual void Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
 		const FAnimNotifyEventReference& EventReference) override;
+
+protected:
+	virtual UFXSystemComponent* SpawnEffect(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation) override;
 };

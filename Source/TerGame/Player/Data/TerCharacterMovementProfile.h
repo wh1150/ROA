@@ -58,8 +58,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jumping", meta=(ClampMin="0.0"))
 	float GravityScale = 2.5f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Sprint Attack", meta=(ClampMin="0.0", Units="cm/s", ToolTip="질주 공격에 필요한 최소 수평 이동 속도입니다. 질주 상태여도 이 속도보다 느리면 일반 약공격을 사용합니다."))
-	float SprintAttackMinSpeed = 600.0f;
+	/** 대쉬 정상 종료 후 대쉬 공격을 허용하는 시간입니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Sprint Attack", meta=(ClampMin="0.0", Units="s"))
+	float DashAttackGraceTime = 0.2f;
 
 	/** Minimum clearance from the capsule bottom to the ground to start a jump attack. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="0.0", Units="cm", ToolTip="점프 공격을 시작할 수 있는 최소 높이입니다. 캡슐 발밑에서 지면까지의 거리로 판정합니다."))

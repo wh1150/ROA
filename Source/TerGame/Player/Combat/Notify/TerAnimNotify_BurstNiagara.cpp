@@ -2,14 +2,12 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
-#include "Combat/TerTimeControlSubsystem.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
-#include "NiagaraComponent.h"
-#include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Player/Combat/Abilities/TerGameplayAbility_Attack.h"
 #include "Player/Combat/Data/TerBurstSlotUpgradeModuleData.h"
+#include "VFX/BulletTime/TerBulletTimeNiagaraComponent.h"
 
 UFXSystemComponent* UTerAnimNotify_BurstNiagara::SpawnEffect(
 	USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation)
@@ -53,27 +51,15 @@ UFXSystemComponent* UTerAnimNotify_BurstNiagara::SpawnEffect(
 		return nullptr;
 	}
 
-	UNiagaraComponent* Component = nullptr;
+	FTransform EffectTransform(RotationOffset, LocationOffset, Scale);
 	if (Attached)
 	{
-		Component = UNiagaraFunctionLibrary::SpawnSystemAttached(System, MeshComp, SocketName,
-			LocationOffset, RotationOffset, EAttachLocation::KeepRelativeOffset, true);
+		return UTerBulletTimeNiagaraComponent::Spawn(System, MeshComp->GetOwner(), EffectTransform,
+			MeshComp, SocketName, bAbsoluteScale);
 	}
-	else
-	{
-		const FTransform SocketTransform = MeshComp->GetSocketTransform(SocketName);
-		Component = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System,
-			SocketTransform.TransformPosition(LocationOffset),
-			(SocketTransform.GetRotation() * FQuat(RotationOffset)).Rotator(), FVector::OneVector, true);
-	}
-	if (Component)
-	{
-		Component->SetUsingAbsoluteScale(bAbsoluteScale);
-		Component->SetRelativeScale3D_Direct(Scale);
-		if (UTerTimeControlSubsystem* TimeControl = World->GetSubsystem<UTerTimeControlSubsystem>())
-		{
-			TimeControl->RegisterActorEffect(Component, MeshComp->GetOwner());
-		}
-	}
-	return Component;
+	const FTransform SocketTransform = MeshComp->GetSocketTransform(SocketName);
+	EffectTransform.SetLocation(SocketTransform.TransformPosition(LocationOffset));
+	EffectTransform.SetRotation(SocketTransform.GetRotation() * FQuat(RotationOffset));
+	return UTerBulletTimeNiagaraComponent::Spawn(System, MeshComp->GetOwner(), EffectTransform,
+		nullptr, NAME_None, bAbsoluteScale);
 }

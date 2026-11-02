@@ -134,6 +134,8 @@ public:
 	bool StartDash(const FVector& Direction, float Speed, float Duration, const UCurveFloat* SpeedCurve);
 	void EndDash(bool bRequestSprint);
 	FSimpleMulticastDelegate OnDashFinished;
+	bool CanDashAttack() const;
+	void ConsumeDashAttack() { DashAttackWindowEnd = 0.0; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Dash")
 	bool IsDashing() const { return bIsDashing; }
@@ -353,6 +355,7 @@ private:
 	float DashDuration = 0.0f;
 	float DashTimeRemaining = 0.0f;
 	float DashElapsedTime = 0.0f;
+	double DashAttackWindowEnd = 0.0;
 
 	FGameplayTag MovementTag;
 	FGameplayTag LocomotionTag;

@@ -476,6 +476,7 @@ bool UTerCharacterMovementComponent::StartDash(const FVector& Direction, float S
 	DashDuration = Duration;
 	DashTimeRemaining = Duration;
 	DashElapsedTime = 0.0f;
+	ConsumeDashAttack();
 	bIsDashing = true;
 	const float RechargeTime = GetLocomotionData()->DashRechargeTime;
 	if (RechargeTime > 0.0f)
@@ -505,12 +506,21 @@ void UTerCharacterMovementComponent::EndDash(bool bRequestSprint)
 	bIsDashing = false;
 	DashTimeRemaining = 0.0f;
 	DashSpeedCurve = nullptr;
+	const UWorld* World = GetWorld();
+	DashAttackWindowEnd = bRequestSprint && World
+		? World->GetAudioTimeSeconds() + FMath::Max(0.0f, GetLocomotionData()->DashAttackGraceTime) : 0.0;
 	if (!bRequestSprint)
 	{
 		Velocity.X = 0.0;
 		Velocity.Y = 0.0;
 	}
 	SetSprintRequested(bRequestSprint && IsSprintInputHeld());
+}
+
+bool UTerCharacterMovementComponent::CanDashAttack() const
+{
+	const UWorld* World = GetWorld();
+	return !IsDashing() && IsMovingOnGround() && World && World->GetAudioTimeSeconds() < DashAttackWindowEnd;
 }
 
 int32 UTerCharacterMovementComponent::GetDashCharges() const

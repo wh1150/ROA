@@ -1,4 +1,4 @@
-#include "Player/Animation/TerAnimNotify_ScreenEffect.h"
+#include "Camera/ScreenEffect/Notify/TerAnimNotify_ScreenEffect.h"
 
 #include "Camera/ScreenEffect/TerScreenEffect.h"
 #include "Components/SkeletalMeshComponent.h"
