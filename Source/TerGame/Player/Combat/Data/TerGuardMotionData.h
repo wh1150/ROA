@@ -93,9 +93,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy")
 	FName HeavyGuardEndSectionName = TEXT("End");
 
-	/** Heavy 가드 밀림이 시작될 때 함께 재생할 카메라 이펙트들입니다(예: Offset + FOV). Heavy 가드 리액션이 끝나거나 가드가 해제되면 모두 중단합니다. 비우면 재생하지 않습니다. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy", meta=(Categories="Ter.Camera.Effect"))
-	FGameplayTagContainer HeavyGuardCameraEffects;
+	/** Complete heavy guard screen presentation. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy", meta=(Categories="Ter.ScreenEffect"))
+	FGameplayTag HeavyGuardScreenEffect;
 
 	/** Heavy 가드 밀림이 시작될 때 각 발 소켓 위치에 한 번 터뜨리는 먼지입니다. 월드에 남고 발을 따라가지 않습니다. 비우면 생략합니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy|Dust")

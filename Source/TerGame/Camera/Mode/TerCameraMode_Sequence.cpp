@@ -22,6 +22,11 @@ namespace TerCameraModeSequencePrivate
 	const FName CharacterBindingTag(TEXT("TerSequenceCharacter"));
 }
 
+bool UTerCameraMode_Sequence::HasProfile(FGameplayTag ProfileTag) const
+{
+	return SequenceData && SequenceData->Profiles.Contains(ProfileTag);
+}
+
 void UTerCameraMode_Sequence::OnActivation()
 {
 	Super::OnActivation();
@@ -59,12 +64,13 @@ void UTerCameraMode_Sequence::UpdateView(float DeltaTime)
 
 	const bool bRequestChanged = !bRequestContextInitialized || WinningRequest->Id != RequestContext.Id;
 	const bool bTargetChanged = bRequestContextInitialized && WinningRequest->TargetActor != RequestContext.TargetActor;
-	const bool bProfileChanged = bRequestContextInitialized && WinningRequest->ProfileTag != RequestContext.ProfileTag;
+	const FGameplayTag SelectedProfileTag = GetTerCameraComponent()->GetProfileTagForMode(GetClass());
+	const bool bProfileChanged = bRequestContextInitialized && SelectedProfileTag != RequestContext.ProfileTag;
 	const FGameplayTag PreviousProfileTag = RequestContext.ProfileTag;
 
 	bRequestContextInitialized = true;
 	RequestContext.Id = WinningRequest->Id;
-	RequestContext.ProfileTag = WinningRequest->ProfileTag;
+	RequestContext.ProfileTag = SelectedProfileTag;
 	RequestContext.TargetActor = WinningRequest->TargetActor;
 	RequestContext.bTargetWasProvided = !WinningRequest->TargetActor.IsExplicitlyNull();
 

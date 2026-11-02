@@ -22,7 +22,11 @@ struct TERGAME_API FTerEventExecutionContext
 	TObjectPtr<UWorld> World = nullptr;
 };
 
-/** Authored inline on a trigger; execution is synchronous and failure does not stop later actions. */
+/**
+ * Authored inline on a trigger; execution is synchronous and failure does not stop later actions.
+ * Inline action property Categories must differ from the trigger category (Ter|World Event).
+ * This preserves the 2026-10-30 Details panel infinite-loop fix (d8d2957b2).
+ */
 UCLASS(Abstract, Blueprintable, BlueprintType, EditInlineNew, DefaultToInstanced)
 class TERGAME_API UTerEventAction : public UObject
 {

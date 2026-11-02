@@ -44,4 +44,7 @@ public:
 #if WITH_EDITOR
 	virtual EDataValidationResult ValidateFragment(const UTerItemDefinition& OwnerDefinition, FDataValidationContext& Context) const override;
 #endif
+private:
+	const FTerEquipmentEffectRow* ResolveEffectRow(const FTerEquipmentEffectEntry& Entry,
+		const UTerItemDefinition& Definition, int32 Index, FString& OutError) const;
 };

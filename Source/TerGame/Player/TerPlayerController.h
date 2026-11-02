@@ -199,6 +199,13 @@ private:
 	FTSTicker::FDelegateHandle DeathScreenDelayTicker;
 	bool bDeathScreenDelayComplete = false;
 	void StopDeathPresentation();
+	void RemoveDeathCameraRequest();
+	void RefreshDeathCameraRequest(UTerPlayerAbilitySystemComponent* ASC);
+	FTerCameraRequestHandle DeathCameraRequest;
+	TWeakObjectPtr<UTerCameraComponent> DeathCamera;
+	bool bMissingDeathCameraWarned = false;
+	TWeakObjectPtr<AActor> DeathPresentationAvatar;
+
 	void RemoveDeathScreen();
 	void HandleDeathTagChanged(FGameplayTag Tag, int32 Count);
 	TWeakObjectPtr<UTerPlayerAbilitySystemComponent> DeathPresentationASC;
@@ -250,9 +257,6 @@ private:
 	/** Clockwise from twelve o'clock. The wheel keeps at least two slots. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category="Ter|Companion|CommandWheel", meta=(AllowPrivateAccess="true"))
 	TArray<FText> SugetCommandLabels;
-
-	UPROPERTY(EditDefaultsOnly, Category="Ter|Companion|Ping")
-	TSubclassOf<UTerCameraMode> PingCameraModeClass;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Companion|Ping", meta=(AllowPrivateAccess="true"))
 	TSubclassOf<UTerSugetPingWidget> SugetPingWidgetClass;

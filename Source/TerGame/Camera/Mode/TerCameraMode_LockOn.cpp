@@ -2,6 +2,7 @@
 
 #include "Camera/TerCameraComponent.h"
 #include "Camera/TerCameraFraming.h"
+#include "Camera/TerCameraTags.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "GameFramework/Pawn.h"
@@ -36,6 +37,8 @@ namespace TerCameraMode_LockOnPrivate
 
 UTerCameraMode_LockOn::UTerCameraMode_LockOn()
 {
+	AcceptedEffectTypes.RemoveTag(TerCameraTags::EffectType_Align);
+
 	BlendTime = 0.3f;
 }
 

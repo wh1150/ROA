@@ -148,6 +148,8 @@ void UTerCameraMode_Combat::UpdateFramingTargets(const FVector& PlayerPivot)
 		}
 	}
 	bHadLockOnTarget = bHasLockOn;
+	TSet<TWeakObjectPtr<AActor>, DefaultKeyFuncs<TWeakObjectPtr<AActor>>, TInlineSetAllocator<8>> ValidCandidates;
+	ValidCandidates.Reserve(CandidateTargets.Num());
 	for (int32 Index = 0; Index < CandidateTargets.Num();)
 	{
 		AActor* Target = CandidateTargets[Index].Get();
@@ -155,6 +157,7 @@ void UTerCameraMode_Combat::UpdateFramingTargets(const FVector& PlayerPivot)
 			&& FVector::DistSquared(FramingPoints[0], TargetPoint) < RadiusSquared)
 		{
 			TargetEvaluations.Add(EvaluateTarget(Target, TargetPoint, PlayerPivot));
+			ValidCandidates.Add(Target);
 			++Index;
 		}
 		else
@@ -164,14 +167,33 @@ void UTerCameraMode_Combat::UpdateFramingTargets(const FVector& PlayerPivot)
 	}
 	for (auto It = PriorityTargets.CreateIterator(); It; ++It)
 	{
-		if (!It->IsValid() || !CandidateTargets.Contains(*It)) { It.RemoveCurrent(); }
+		if (!It->IsValid() || !ValidCandidates.Contains(*It))
+		{
+			It.RemoveCurrent();
+		}
 	}
-	TargetEvaluations.Sort([](const FTargetEvaluation& A, const FTargetEvaluation& B)
+	const auto IsBetterTarget = [](const FTargetEvaluation& A, const FTargetEvaluation& B)
 	{
-		if (A.bPriority != B.bPriority) { return A.bPriority; }
+		if (A.bPriority != B.bPriority)
+		{
+			return A.bPriority;
+		}
 		return A.Score == B.Score ? A.Actor->GetUniqueID() < B.Actor->GetUniqueID() : A.Score > B.Score;
-	});
+	};
 	const int32 TargetCount = FMath::Min(TargetEvaluations.Num(), bHasLockOn ? 1 : FMath::Max(1, MaxFramingTargets));
+	// Pop only the selected prefix in the same priority/score/ID order as the former full sort.
+	TargetEvaluations.Heapify(IsBetterTarget);
+	TArray<FTargetEvaluation, TInlineAllocator<8>> SelectedTargets;
+	SelectedTargets.Reserve(TargetCount);
+	for (int32 Index = 0; Index < TargetCount; ++Index)
+	{
+		FTargetEvaluation& Selected = SelectedTargets.AddDefaulted_GetRef();
+		TargetEvaluations.HeapPop(Selected, IsBetterTarget, EAllowShrinking::No);
+	}
+	if (!SelectedTargets.IsEmpty())
+	{
+		TargetEvaluations.Insert(SelectedTargets.GetData(), SelectedTargets.Num(), 0);
+	}
 	for (int32 Index = 0; Index < TargetCount; ++Index)
 	{
 		FTargetEvaluation& Target = TargetEvaluations[Index];

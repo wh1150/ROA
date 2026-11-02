@@ -94,6 +94,7 @@ public:
 	UTerCameraMode_Focus();
 
 	virtual void OnActivation() override;
+	virtual bool HasProfile(FGameplayTag ProfileTag) const override;
 
 protected:
 	virtual void UpdateView(float DeltaTime) override;

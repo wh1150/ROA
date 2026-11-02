@@ -20,7 +20,9 @@
 #include "GameModes/TerGameFeatureAction_PreloadEnemyClasses.h"
 #include "GameModes/TerGameMode.h"
 #include "Misc/AutomationTest.h"
+#include "NiagaraSystem.h"
 #include "Player/TerPlayerController.h"
+#include "TimerManager.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerLoadingReadinessTest, "Ter.Loading.TextureCompletion",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -31,6 +33,39 @@ bool FTerLoadingReadinessTest::RunTest(const FString&)
 	TestFalse(TEXT("A stalled request never becomes success through elapsed time"), UTerExperienceManagerComponent::CanFinishTextureStreaming(3600, 1, 10000));
 	TestFalse(TEXT("A transient empty queue is not sufficient"), UTerExperienceManagerComponent::CanFinishTextureStreaming(10, 0, 2));
 	TestTrue(TEXT("Only minimum time plus an empty stable queue allows release"), UTerExperienceManagerComponent::CanFinishTextureStreaming(10, 0, 3));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerNiagaraWarmupReadinessTest, "Ter.Loading.NiagaraWaitsForReadiness",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerNiagaraWarmupReadinessTest::RunTest(const FString&)
+{
+	const UWorld::InitializationValues Values = UWorld::InitializationValues().AllowAudioPlayback(false).CreatePhysicsScene(false)
+		.CreateNavigation(false).CreateAISystem(false).ShouldSimulatePhysics(false);
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, NAME_None, nullptr, true, ERHIFeatureLevel::Num, &Values);
+	AGameStateBase* State = World->SpawnActor<AGameStateBase>();
+	World->SetGameState(State);
+	UTerExperienceManagerComponent* Manager = NewObject<UTerExperienceManagerComponent>(State);
+	Manager->RegisterComponent();
+	Manager->LoadState = ETerExperienceLoadState::WarmingUp;
+	Manager->NiagaraWarmupStartTime = FPlatformTime::Seconds();
+	Manager->PollNiagaraWarmup();
+	TestEqual(TEXT("An empty queue still respects minimum warmup time"), uint8(Manager->LoadState), uint8(ETerExperienceLoadState::WarmingUp));
+	UNiagaraSystem* PendingSystem = NewObject<UNiagaraSystem>(Manager);
+	TestFalse(TEXT("An uncompiled system is not ready to run"), PendingSystem->IsReadyToRun());
+	Manager->NiagaraWarmupSystems.Add(PendingSystem);
+	Manager->NiagaraWarmupStartTime = FPlatformTime::Seconds() - 3600.0;
+	Manager->PollNiagaraWarmup();
+	TestEqual(TEXT("A long warmup remains pending instead of failing or completing"), uint8(Manager->LoadState), uint8(ETerExperienceLoadState::WarmingUp));
+	TestEqual(TEXT("The outstanding system remains visible"), Manager->RemainingNiagaraWarmupCount, 1);
+	TestTrue(TEXT("Elapsed time does not become a loading error"), Manager->LastError.IsEmpty());
+	TestTrue(TEXT("Readiness continues to be polled"), World->GetTimerManager().IsTimerActive(Manager->NiagaraWarmupTimerHandle));
+	FString Reason;
+	TestTrue(TEXT("The loading screen remains visible"), Manager->ShouldShowLoadingScreen(Reason));
+	TestTrue(TEXT("The pending Niagara count is reported"), Reason.Contains(TEXT("Warming Niagara systems (1 remaining)")));
+	World->GetTimerManager().ClearTimer(Manager->NiagaraWarmupTimerHandle);
+	World->GetOutermost()->SetDirtyFlag(false);
+	World->DestroyWorld(false);
 	return true;
 }
 

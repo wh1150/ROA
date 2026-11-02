@@ -22,6 +22,25 @@ void UTerPresentationTransitionEffect_Dissolve::StartEffect_Implementation(const
 	EndVisibility = GetEffectTarget() == ETerPresentationEffectTarget::Real ? 1.0f : 0.0f;
 	ChangeDuration = Duration * FMath::Abs(EndVisibility - StartVisibility);
 	ElapsedTime = 0.0f;
+	if (!DirectionParameterName.IsNone())
+	{
+		for (const TWeakObjectPtr<UMeshComponent>& WeakMesh : TargetMeshes)
+		{
+			if (UMeshComponent* Mesh = WeakMesh.Get())
+			{
+				if (DirectionParameterType == ETerDissolveDirectionParameterType::Scalar)
+				{
+					Mesh->SetScalarParameterValueOnMaterials(DirectionParameterName, DirectionScalarValue);
+				}
+				else
+				{
+					Mesh->SetVectorParameterValueOnMaterials(
+						DirectionParameterName,
+						FVector(DirectionVectorValue.R, DirectionVectorValue.G, DirectionVectorValue.B));
+				}
+			}
+		}
+	}
 	ApplyVisibility(StartVisibility);
 }
 

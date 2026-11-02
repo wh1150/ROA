@@ -42,6 +42,16 @@ void FTerCameraModeView::Blend(const FTerCameraModeView& Other, float OtherWeigh
 	FieldOfView = FMath::Lerp(FieldOfView, Other.FieldOfView, OtherWeight);
 }
 
+bool UTerCameraMode::HasProfile(FGameplayTag ProfileTag) const
+{
+	return false;
+}
+
+bool UTerCameraMode::AcceptsEffectType(FGameplayTag EffectType) const
+{
+	return AcceptedEffectTypes.HasTagExact(EffectType);
+}
+
 UTerCameraMode::UTerCameraMode()
 {
 	FieldOfView = TER_CAMERA_DEFAULT_FOV;

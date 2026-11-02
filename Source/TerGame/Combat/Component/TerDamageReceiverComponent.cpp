@@ -2,7 +2,7 @@
 
 #include "AbilitySystem/TerCharacterAttributeSet.h"
 #include "AbilitySystemComponent.h"
-#include "Camera/TerCameraMessages.h"
+#include "Camera/ScreenEffect/TerScreenEffect.h"
 #include "Camera/TerCameraTags.h"
 #include "Combat/Component/TerCombatComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
@@ -179,32 +179,58 @@ void UTerDamageReceiverComponent::NotifyCombatResolved(
 	const FTerDamageResolution& Resolution,
 	const bool bSendPlayerGameplayEvents) const
 {
-	// Snapshot the resolved hit before reactions/delegates can change equipment, tags or actors.
+	const FGameplayTag AttackTag = CombatHitData.AttackTag.IsValid()
+		? CombatHitData.AttackTag : FGameplayTag::RequestGameplayTag(CombatHitData.GetHitId(), false);
 	UAbilitySystemComponent* SourceASC = EffectContext.GetOriginalInstigatorAbilitySystemComponent();
 	UAbilitySystemComponent* TargetASC = GetInitializedAbilitySystem();
 	FGameplayEventData Event;
-	Event.Instigator = SourceASC && SourceASC->GetAvatarActor() ? SourceASC->GetAvatarActor() : EffectContext.GetOriginalInstigator();
-	Event.Target = GetOwner();
-	Event.ContextHandle = FGameplayEffectContextHandle(EffectContext.Duplicate());
-	if (const FHitResult* Hit = EffectContext.GetHitResult()) Event.TargetData.Add(new FGameplayAbilityTargetData_SingleTargetHit(*Hit));
-	if (SourceASC) SourceASC->GetOwnedGameplayTags(Event.InstigatorTags);
-	if (TargetASC) TargetASC->GetOwnedGameplayTags(Event.TargetTags);
-	const FGameplayTag AttackTag = CombatHitData.AttackTag.IsValid()
-		? CombatHitData.AttackTag : FGameplayTag::RequestGameplayTag(CombatHitData.GetHitId(), false);
-	if (AttackTag.IsValid()) Event.InstigatorTags.AddTag(AttackTag);
-	Event.InstigatorTags.AddTag(CombatHitData.AttackType == ETerAttackType::Burst ? TerPlayerEventTags::AttackType_Burst.GetTag() :
-		CombatHitData.AttackType == ETerAttackType::Strong ? TerPlayerEventTags::AttackType_Strong.GetTag() : TerPlayerEventTags::AttackType_Weak.GetTag());
-	Event.EventMagnitude = Resolution.HealthDamage;
-	Event.OptionalObject = EffectContext.GetSourceObject();
-	const int32 BurstNumber = CombatHitData.AttackType == ETerAttackType::Burst ? TerPlayerBurstEvents::GetNumber(AttackTag) : 0;
 	FGameplayEventData BurstEvent;
-	if (bSendPlayerGameplayEvents && BurstNumber > 0 && Resolution.DefenseResult != ETerDamageDefenseResult::Dodged)
+	int32 BurstNumber = 0;
+	if (bSendPlayerGameplayEvents)
 	{
-		BurstEvent = Event;
-		BurstEvent.EventMagnitude = BurstNumber;
-		auto* Details = new FTerPlayerBurstEventData();
-		Details->HealthDamage = Resolution.HealthDamage;
-		BurstEvent.TargetData.Add(Details);
+		// Snapshot the resolved hit before reactions/delegates can change equipment, tags or actors.
+		Event.Instigator = SourceASC && SourceASC->GetAvatarActor()
+			? SourceASC->GetAvatarActor() : EffectContext.GetOriginalInstigator();
+		Event.Target = GetOwner();
+		Event.ContextHandle = FGameplayEffectContextHandle(EffectContext.Duplicate());
+		if (const FHitResult* Hit = EffectContext.GetHitResult())
+		{
+			Event.TargetData.Add(new FGameplayAbilityTargetData_SingleTargetHit(*Hit));
+		}
+		if (SourceASC)
+		{
+			SourceASC->GetOwnedGameplayTags(Event.InstigatorTags);
+		}
+		if (TargetASC)
+		{
+			TargetASC->GetOwnedGameplayTags(Event.TargetTags);
+		}
+		if (AttackTag.IsValid())
+		{
+			Event.InstigatorTags.AddTag(AttackTag);
+		}
+		FGameplayTag AttackTypeTag = TerPlayerEventTags::AttackType_Weak;
+		if (CombatHitData.AttackType == ETerAttackType::Burst)
+		{
+			AttackTypeTag = TerPlayerEventTags::AttackType_Burst;
+		}
+		else if (CombatHitData.AttackType == ETerAttackType::Strong)
+		{
+			AttackTypeTag = TerPlayerEventTags::AttackType_Strong;
+		}
+		Event.InstigatorTags.AddTag(AttackTypeTag);
+		Event.EventMagnitude = Resolution.HealthDamage;
+		Event.OptionalObject = EffectContext.GetSourceObject();
+		BurstNumber = CombatHitData.AttackType == ETerAttackType::Burst
+			? TerPlayerBurstEvents::GetNumber(AttackTag) : 0;
+		if (BurstNumber > 0 && Resolution.DefenseResult != ETerDamageDefenseResult::Dodged)
+		{
+			BurstEvent = Event;
+			BurstEvent.EventMagnitude = BurstNumber;
+			auto* Details = new FTerPlayerBurstEventData();
+			Details->HealthDamage = Resolution.HealthDamage;
+			BurstEvent.TargetData.Add(Details);
+		}
 	}
 
 	if (HitEffectProfile && Resolution.DefenseResult != ETerDamageDefenseResult::Dodged)
@@ -289,15 +315,11 @@ void UTerDamageReceiverComponent::NotifyCombatResolved(
 		const UAbilitySystemComponent* SourceAbilitySystem = EffectContext.GetOriginalInstigatorAbilitySystemComponent();
 		APawn* Attacker = Cast<APawn>(SourceAbilitySystem
 			? SourceAbilitySystem->GetAvatarActor() : EffectContext.GetOriginalInstigator());
-		// 로컬 플레이어가 공격해 피해를 준 경우에만 공격 카메라 셰이크를 재생한다.
-		if (Attacker && Attacker->IsLocallyControlled() && Attacker->IsPlayerControlled()
-			&& UGameplayMessageSubsystem::HasInstance(this))
-		{
-			FTerCameraPlayEffectMessage Message;
-			Message.Instigator = Attacker;
-			Message.EffectTag = TerCameraTags::Effect_Shake_Player_Attack;
-			UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCameraTags::Message_Effect_Play, Message);
-		}
+		FTerScreenEffectRequest Request;
+		Request.Instigator = Attacker;
+		Request.Target = Attacker;
+		Request.EntryTag = TerCameraTags::ScreenEffect_Player_Attack_Hit;
+		UTerScreenEffectFunctions::PlayScreenEffect(Request);
 	}
 }
 

@@ -6,7 +6,6 @@
 #include "Boss/TerBossArmorComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
-#include "Combat/GAS/TerGE_ArmorDamage.h"
 #include "Combat/GAS/TerGE_PoiseDamage.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "GameFramework/Actor.h"
@@ -79,12 +78,11 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 	if (MonsterArmor)
 	{
 		// D9: one scalar, captured after guard and before any armor multiplier.
-		const FGameplayEffectSpec ArmorDamageSpec = UTerGE_ArmorDamage::MakeDamageSpec(
-			FinalDamage, FGameplayEffectContextHandle(EffectContext.Duplicate()));
+		const float ArmorDamage = FMath::IsFinite(FinalDamage) ? FMath::Max(0.0f, FinalDamage) : 0.0f;
 		const FHitResult* HitResult = EffectContext.GetHitResult();
 		const FBossArmorHitResult ArmorResult = MonsterArmor->ResolveArmorHit(
 			HitResult ? HitResult->GetComponent() : nullptr,
-			UTerGE_ArmorDamage::GetDamage(ArmorDamageSpec),
+			ArmorDamage,
 			Request.SwingTargetState.IsValid() ? &Request.SwingTargetState->AppliedArmorEntries : nullptr);
 		FinalDamage = ArmorResult.Damage;
 		bHadApplicableArmor = ArmorResult.bHadApplicableArmor;
@@ -141,10 +139,11 @@ bool UTerMonsterDamageReceiverComponent::ResolveArmorOnlyHit(
 	{
 		return false;
 	}
-	const FGameplayEffectSpec ArmorSpec = UTerGE_ArmorDamage::MakeDamageSpec(
-		Request.SwingTargetState->ArmorDamage, FGameplayEffectContextHandle(EffectContext.Duplicate()));
+	const float IncomingArmorDamage = Request.SwingTargetState->ArmorDamage;
+	const float ArmorDamage = FMath::IsFinite(IncomingArmorDamage)
+		? FMath::Max(0.0f, IncomingArmorDamage) : 0.0f;
 	const FBossArmorHitResult ArmorResult = Armor->ResolveArmorHit(Hit->GetComponent(),
-		UTerGE_ArmorDamage::GetDamage(ArmorSpec), &Request.SwingTargetState->AppliedArmorEntries, false);
+		ArmorDamage, &Request.SwingTargetState->AppliedArmorEntries, false);
 	if (!ArmorResult.bShouldReactToDepletion)
 	{
 		return true;

@@ -93,7 +93,7 @@ private:
 	uint16 GuardPushbackSourceID = 0;
 	FTimerHandle GuardPushbackTimer;
 	FTimerHandle HeavyGuardEndTimer;
-	FGameplayTagContainer ActiveHeavyGuardCameraEffects;
+	FTerScreenEffectHandle ActiveHeavyGuardScreenEffect;
 	TArray<TWeakObjectPtr<UNiagaraComponent>> HeavyGuardDustComponents;
 	FTimerHandle HeavyGuardDustLoopTimer;
 

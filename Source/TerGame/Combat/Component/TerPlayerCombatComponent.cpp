@@ -2,9 +2,8 @@
 
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "AbilitySystemComponent.h"
-#include "Camera/Modifier/TerCameraModifier_Effects.h"
+#include "Camera/TerPlayerCameraManager.h"
 #include "Camera/PlayerCameraManager.h"
-#include "Camera/TerCameraMessages.h"
 #include "Camera/TerCameraTags.h"
 #include "Character/TerCharacter.h"
 #include "Combat/TerCombatGameplayTags.h"
@@ -189,7 +188,7 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 						*DodgeSlowMotionCurve.GetRichCurveConst(), DodgeSlowMotionDuration);
 				}
 			}
-			PlayDefenseCameraEffect(TerCameraTags::Effect_FOV_Player_Slow, DodgeSlowMotionRewardDuration);
+			PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_Dodge_Just, DodgeSlowMotionRewardDuration);
 		}
 		return;
 	}
@@ -256,11 +255,11 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 		{
 			TimeControl->RequestSlowMotion(*PerfectGuardSlowMotionCurve.GetRichCurveConst(), PerfectGuardSlowMotionDuration);
 		}
-		PlayDefenseCameraEffect(TerCameraTags::Effect_FOV_Player_PerfectGuard);
+		PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_Guard_Perfect);
 	}
 	else if (Resolution.DefenseResult == ETerDamageDefenseResult::Guarded)
 	{
-		PlayDefenseCameraEffect(TerCameraTags::Effect_Shake_Player_Hit_Guard);
+		PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_Guard_Blocked);
 	}
 	else if (Resolution.DefenseResult == ETerDamageDefenseResult::None
 		&& (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f))
@@ -273,7 +272,13 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 				Sound->PlayAtLocation(TerSoundTags::Player_HitNormal, Character->GetActorLocation(), GetOwner());
 			}
 		}
-		PlayDefenseCameraEffect(TerCameraTags::Effect_Shake_Player_Hit);
+		APawn* TargetPawn = Cast<APawn>(GetOwner());
+		const APlayerController* PlayerController = TargetPawn ? Cast<APlayerController>(TargetPawn->GetController()) : nullptr;
+		ATerPlayerCameraManager* Camera = PlayerController ? Cast<ATerPlayerCameraManager>(PlayerController->PlayerCameraManager) : nullptr;
+		if (Camera)
+		{
+			Camera->PlayHitScreenEffect(TargetPawn, EffectContext.GetOriginalInstigator(), CombatHitData.GetReactionStage());
+		}
 	}
 }
 
@@ -328,18 +333,18 @@ void UTerPlayerCombatComponent::HandleHitReactionSound(const FTerCombatReactionR
 	}
 }
 
-void UTerPlayerCombatComponent::PlayDefenseCameraEffect(FGameplayTag EffectTag, const float PostProcessDuration)
+void UTerPlayerCombatComponent::PlayDefenseCameraEffect(FGameplayTag EntryTag, const float PlaybackDuration)
 {
-	APawn* Pawn = Cast<APawn>(GetOwner());
-	if (!Pawn || !Pawn->IsLocallyControlled() || !UGameplayMessageSubsystem::HasInstance(this))
+	FTerScreenEffectRequest Request;
+	Request.Target = Cast<APawn>(GetOwner());
+	Request.Instigator = GetOwner();
+	Request.EntryTag = EntryTag;
+	Request.PlaybackDuration = PlaybackDuration;
+	const FTerScreenEffectHandle Handle = UTerScreenEffectFunctions::PlayScreenEffect(Request);
+	if (EntryTag == TerCameraTags::ScreenEffect_Player_Dodge_Just)
 	{
-		return;
+		JustDodgeScreenEffect = Handle;
 	}
-	FTerCameraPlayEffectMessage Message;
-	Message.Instigator = Pawn;
-	Message.EffectTag = EffectTag;
-	Message.PostProcessDuration = PostProcessDuration;
-	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCameraTags::Message_Effect_Play, Message);
 }
 
 void UTerPlayerCombatComponent::EnterDeath(const FVector& AttackDirection)
@@ -513,16 +518,8 @@ void UTerPlayerCombatComponent::CancelDodgeSlowMotion()
 		}
 	}
 	DodgeSlowMotionHandle.Invalidate();
-	const APawn* Pawn = Cast<APawn>(GetOwner());
-	const APlayerController* Controller = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
-	if (Controller && Controller->IsLocalController() && Controller->PlayerCameraManager)
-	{
-		if (UTerCameraModifier_Effects* Effects = Cast<UTerCameraModifier_Effects>(
-			Controller->PlayerCameraManager->FindCameraModifierByClass(UTerCameraModifier_Effects::StaticClass())))
-		{
-			Effects->StopJustDodgeEffect();
-		}
-	}
+	UTerScreenEffectFunctions::StopScreenEffect(JustDodgeScreenEffect);
+	JustDodgeScreenEffect = FTerScreenEffectHandle();
 }
 
 bool UTerPlayerCombatComponent::CanEnterGuard() const

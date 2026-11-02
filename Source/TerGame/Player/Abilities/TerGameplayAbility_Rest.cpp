@@ -28,6 +28,7 @@
 #include "TerLogChannels.h"
 #include "TimerManager.h"
 #include "World/Progress/TerWorldProgressComponent.h"
+#include "World/Progress/TerWorldProgressSubsystem.h"
 #include "World/Reset/TerWorldResetSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerGameplayAbility_Rest)
@@ -497,9 +498,19 @@ bool UTerGameplayAbility_Rest::ProcessRest()
 		return false;
 	}
 	UTerWorldProgressComponent* Progress = RestPoint->FindComponentByClass<UTerWorldProgressComponent>();
-	if (!Progress || !Progress->RecordAsLastRest())
+	const bool bRestChanged = Progress && Progress->RecordAsLastRest();
+	if (!bRestChanged)
 	{
-		UE_LOG(LogTer, Warning, TEXT("Rest '%s': last-rest recording failed."), *GetNameSafe(RestPoint.Get()));
+		const UTerWorldProgressSubsystem* WorldProgress = GetWorld()->GetSubsystem<UTerWorldProgressSubsystem>();
+		const bool bAlreadyRecorded = Progress && Progress->IsPersistentParticipant() && Progress->IsProgressReady()
+			&& WorldProgress && WorldProgress->IsProgressReady() && GetWorld()->GetNetMode() != NM_Client
+			&& Progress->GetPersistentId().IsValid()
+			&& WorldProgress->GetLastRestPoint().MapPackage == WorldProgress->GetCurrentMapPackage()
+			&& WorldProgress->GetLastRestId() == Progress->GetPersistentId();
+		if (!bAlreadyRecorded)
+		{
+			UE_LOG(LogTer, Warning, TEXT("Rest '%s': last-rest recording failed."), *GetNameSafe(RestPoint.Get()));
+		}
 	}
 	if (!IsSessionCurrent())
 	{

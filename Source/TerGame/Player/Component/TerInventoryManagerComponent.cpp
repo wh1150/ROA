@@ -362,33 +362,9 @@ bool UTerInventoryManagerComponent::DropItem(UTerItemInstance* ItemInstance, int
 		UE_LOG(LogTer, Warning, TEXT("Cannot drop item: pickup class '%s' is not spawnable."), *GetNameSafe(PickupClass));
 		return false;
 	}
-	UTerEquipmentManagerComponent* Equipment = PlayerState->GetEquipmentManagerComponent();
-	if (ItemInstance->IsEquipped())
+	if (!PrepareItemForRemoval(ItemInstance))
 	{
-		bool bUnequipped = false;
-		if (Equipment)
-		{
-			for (const FTerEquipmentSlotLayout& Layout : Equipment->SlotLayout)
-			{
-				for (int32 Index = 0; Index < Layout.SlotCount; ++Index)
-				{
-					const FTerEquipmentSlot Slot(Layout.SlotType, Index);
-					if (Equipment->GetEquippedItem(Slot) == ItemInstance)
-					{
-						bUnequipped = Equipment->UnequipItem(ItemInstance, Slot);
-						break;
-					}
-				}
-				if (bUnequipped)
-				{
-					break;
-				}
-			}
-		}
-		if (!bUnequipped || ItemInstance->IsEquipped())
-		{
-			return false;
-		}
+		return false;
 	}
 	const int32 EntryIndex = InventoryEntries.IndexOfByPredicate([ItemInstance](const FTerInventoryEntry& Entry)
 	{
@@ -679,9 +655,12 @@ bool UTerInventoryManagerComponent::PrepareSaveData(const FString& DataJson, con
 			OutError = FString::Printf(TEXT("Entries[%d].PrimaryAssetId '%s' is not a registered ItemDefinition."), EntryArrayIndex, *SaveEntry.PrimaryAssetId);
 			return false;
 		}
-		if (PreparedEntry.StackCount < 1 || PreparedEntry.StackCount > PreparedEntry.Definition->GetMaxStackCount())
+		TArray<TArray<TInstancedStruct<FTerItemRuntimeState>>> InitialStates;
+		PreparedEntry.Definition->CollectInitialRuntimeStates(InitialStates);
+		const int32 MaxStackCount = PreparedEntry.Definition->GetMaxStackCount(InitialStates);
+		if (PreparedEntry.StackCount < 1 || PreparedEntry.StackCount > MaxStackCount)
 		{
-			OutError = FString::Printf(TEXT("Entries[%d].StackCount must be in [1, %d]."), EntryArrayIndex, PreparedEntry.Definition->GetMaxStackCount());
+			OutError = FString::Printf(TEXT("Entries[%d].StackCount must be in [1, %d]."), EntryArrayIndex, MaxStackCount);
 			return false;
 		}
 		if (PreparedEntry.InventoryIndex < 0)
@@ -702,14 +681,14 @@ bool UTerInventoryManagerComponent::PrepareSaveData(const FString& DataJson, con
 
 		InstanceIds.Add(PreparedEntry.InstanceId);
 		UTerItemInstance* StagedInstance = UTerItemInstance::CreateForRestore(
-			this, PreparedEntry.Definition, PreparedEntry.StackCount, PreparedEntry.InstanceId);
+			this, PreparedEntry.Definition, PreparedEntry.StackCount, PreparedEntry.InstanceId, InitialStates);
 		if (!StagedInstance)
 		{
 			OutError = FString::Printf(TEXT("Entries[%d] could not initialize Fragment RuntimeState."), EntryArrayIndex);
 			return false;
 		}
 		PreparedItemInstances.Add(StagedInstance);
-		if (!StagedInstance->RestoreRuntimeState(SaveEntry.RuntimeState, OutError))
+		if (!StagedInstance->RestoreRuntimeState(SaveEntry.RuntimeState, InitialStates, OutError))
 		{
 			return false;
 		}

@@ -17,6 +17,11 @@ FTerFocusCameraProfile FTerFocusCameraProfile::Lerp(const FTerFocusCameraProfile
 	return Result;
 }
 
+bool UTerCameraMode_Focus::HasProfile(FGameplayTag ProfileTag) const
+{
+	return Profiles.Contains(ProfileTag);
+}
+
 UTerCameraMode_Focus::UTerCameraMode_Focus()
 {
 	CurrentProfile = DefaultProfile;
@@ -151,6 +156,11 @@ UTerCameraMode_Focus::ERequestContextChange UTerCameraMode_Focus::UpdateRequestC
 	const FTerCameraRequest* WinningRequest = GetTerCameraComponent()->GetWinningRequestForMode(GetClass());
 	if (!WinningRequest)
 	{
+		if (GetTerCameraComponent()->GetDefaultCameraModeClass() == GetClass())
+		{
+			RequestContext.ProfileTag = GetTerCameraComponent()->GetProfileTagForMode(GetClass());
+		}
+
 		if (bRequestContextInitialized)
 		{
 			// Preserve the last value context while this mode blends out after its request is removed.
@@ -159,6 +169,7 @@ UTerCameraMode_Focus::ERequestContextChange UTerCameraMode_Focus::UpdateRequestC
 
 		bRequestContextInitialized = true;
 		RequestContext = FRequestContext();
+		RequestContext.ProfileTag = GetTerCameraComponent()->GetProfileTagForMode(GetClass());
 		if (const AActor* CameraOwner = GetTargetActor())
 		{
 			CapturedTargetYaw = CameraOwner->GetActorRotation().Yaw;
@@ -171,7 +182,7 @@ UTerCameraMode_Focus::ERequestContextChange UTerCameraMode_Focus::UpdateRequestC
 	const bool bAnchorChanged = bRequestContextInitialized && WinningRequest->AnchorActor != RequestContext.AnchorActor;
 	bRequestContextInitialized = true;
 	RequestContext.Id = WinningRequest->Id;
-	RequestContext.ProfileTag = WinningRequest->ProfileTag;
+	RequestContext.ProfileTag = GetTerCameraComponent()->GetProfileTagForMode(GetClass());
 	RequestContext.TargetActor = WinningRequest->TargetActor;
 	RequestContext.AnchorActor = WinningRequest->AnchorActor;
 	RequestContext.bTargetWasProvided = !WinningRequest->TargetActor.IsExplicitlyNull();

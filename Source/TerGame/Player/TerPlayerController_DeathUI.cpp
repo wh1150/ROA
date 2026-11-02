@@ -2,6 +2,9 @@
 
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Camera/TerCameraTags.h"
+#include "Camera/Mode/TerCameraMode_Focus.h"
+#include "Character/TerCharacter.h"
 #include "UI/Death/TerDeathScreenWidget.h"
 #include "UI/Death/TerRebootWidget.h"
 
@@ -40,10 +43,16 @@ void ATerPlayerController::UnregisterRebootWidget(UTerRebootWidget* Widget)
 
 void ATerPlayerController::RefreshDeathPresentation()
 {
-	if (!IsLocalController() || IsActorBeingDestroyed()) return;
-	UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent();
-	if (DeathPresentationASC != ASC)
+	if (!IsLocalController() || IsActorBeingDestroyed())
 	{
+		RemoveDeathCameraRequest();
+		return;
+	}
+
+	UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent();
+	if (DeathPresentationASC.IsStale() || DeathPresentationASC.Get() != ASC)
+	{
+		RemoveDeathCameraRequest();
 		RemoveDeathScreen();
 		if (UTerPlayerAbilitySystemComponent* Previous = DeathPresentationASC.Get())
 		{
@@ -57,6 +66,8 @@ void ATerPlayerController::RefreshDeathPresentation()
 				.AddUObject(this, &ThisClass::HandleDeathTagChanged);
 		}
 	}
+	RefreshDeathCameraRequest(ASC);
+
 	if (!ASC || !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead))
 	{
 		RemoveDeathScreen();
@@ -110,6 +121,8 @@ void ATerPlayerController::RemoveDeathScreen()
 
 void ATerPlayerController::StopDeathPresentation()
 {
+	RemoveDeathCameraRequest();
+	DeathPresentationAvatar.Reset();
 	if (UTerPlayerAbilitySystemComponent* ASC = DeathPresentationASC.Get())
 	{
 		ASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved).Remove(DeathPresentationHandle);
@@ -117,6 +130,72 @@ void ATerPlayerController::StopDeathPresentation()
 	DeathPresentationASC.Reset();
 	DeathPresentationHandle.Reset();
 	RemoveDeathScreen();
+}
+
+void ATerPlayerController::RemoveDeathCameraRequest()
+{
+	if (UTerCameraComponent* Camera = DeathCamera.Get())
+	{
+		Camera->RemoveCameraRequest(DeathCameraRequest);
+	}
+	DeathCameraRequest.Reset();
+	DeathCamera.Reset();
+}
+
+void ATerPlayerController::RefreshDeathCameraRequest(UTerPlayerAbilitySystemComponent* ASC)
+{
+	AActor* Avatar = ASC ? ASC->GetAvatarActor() : nullptr;
+	if (DeathPresentationAvatar.IsStale() || DeathPresentationAvatar.Get() != Avatar)
+	{
+		RemoveDeathCameraRequest();
+		DeathPresentationAvatar = Avatar;
+	}
+
+	if (!ASC || !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)
+		|| !IsValid(Avatar) || Avatar != GetPawn() || Avatar->IsActorBeingDestroyed())
+	{
+		RemoveDeathCameraRequest();
+		return;
+	}
+
+	const ATerCharacter* PlayerCharacter = Cast<ATerCharacter>(GetPawn());
+	if (!PlayerCharacter)
+	{
+		RemoveDeathCameraRequest();
+		return;
+	}
+
+	const TSubclassOf<UTerCameraMode_Focus> DeathCameraModeClass = PlayerCharacter->GetDeathCameraModeClass();
+	if (!DeathCameraModeClass)
+	{
+#if !UE_BUILD_SHIPPING
+		if (IsLocalController() && !bMissingDeathCameraWarned)
+		{
+			bMissingDeathCameraWarned = true;
+			UE_LOG(LogTemp, Warning, TEXT("%s: DeathCameraModeClass is empty on %s; assign the Death Focus camera Blueprint on the Character."), *GetName(), *PlayerCharacter->GetName());
+		}
+#endif
+		RemoveDeathCameraRequest();
+		return;
+	}
+
+	UTerCameraComponent* Camera = UTerCameraComponent::FindCameraComponent(Avatar);
+	if (!IsValid(Camera) || Camera->IsBeingDestroyed())
+	{
+		RemoveDeathCameraRequest();
+		return;
+	}
+
+	if (DeathCamera.Get() != Camera)
+	{
+		RemoveDeathCameraRequest();
+	}
+	if (!DeathCameraRequest.IsValid())
+	{
+		DeathCamera = Camera;
+		DeathCameraRequest = Camera->PushCameraRequest(
+			DeathCameraModeClass, TerCameraTags::Request_Death, TerCameraTags::Profile_Death, Avatar);
+	}
 }
 
 void ATerPlayerController::OnRep_PlayerState()

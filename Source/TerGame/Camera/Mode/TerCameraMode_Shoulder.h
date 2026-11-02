@@ -58,6 +58,7 @@ public:
 	UTerCameraMode_Shoulder();
 
 	virtual void OnActivation() override;
+	virtual bool HasProfile(FGameplayTag ProfileTag) const override;
 	virtual bool UsesUserZoom() const override { return bApplyUserZoom; }
 
 protected:

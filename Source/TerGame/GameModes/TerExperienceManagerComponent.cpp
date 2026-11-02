@@ -3,7 +3,8 @@
 #include "GameModes/TerExperienceManagerComponent.h"
 #include "GameModes/TerGameMode.h"
 #include "LoadingScreenManager.h"
-#include "Camera/Effect/TerCameraEffect.h"
+#include "Camera/TerCameraSettings.h"
+#include "Camera/ScreenEffect/TerScreenEffect.h"
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
 #include "GameModes/TerExperienceDefinition.h"
@@ -29,7 +30,6 @@
 #include "LocalVertexFactory.h"
 #include "Materials/MaterialInterface.h"
 #include "PSOPrecache.h"
-#include "Player/Data/TerCharacterMovementProfile.h"
 #include "Suget/Scan/TerScanComponent.h"
 #include "PSOPrecacheValidation.h"
 #include "ContentStreaming.h"
@@ -59,13 +59,7 @@ namespace TerConsoleVariables
 	static FAutoConsoleVariableRef CVarNiagaraWarmupDuration(
 		TEXT("ter.Experience.NiagaraWarmupDuration"),
 		NiagaraWarmupDuration,
-		TEXT("How long Niagara warmup components remain active before the experience is marked loaded."),
-		ECVF_Default);
-	static float NiagaraWarmupTimeout = 10.0f;
-	static FAutoConsoleVariableRef CVarNiagaraWarmupTimeout(
-		TEXT("ter.Experience.NiagaraWarmupTimeout"),
-		NiagaraWarmupTimeout,
-		TEXT("Maximum seconds the loading screen waits for warmup Niagara systems to become ready to run (compiled) before continuing."),
+		TEXT("Minimum seconds Niagara warmup components remain active; all systems must also be ready before continuing."),
 		ECVF_Default);
 	static float ExperienceLoadRandomDelayMin = 0.0f;
 	static FAutoConsoleVariableRef CVarExperienceLoadRandomDelayMin(
@@ -995,11 +989,6 @@ void UTerExperienceManagerComponent::PollNiagaraWarmup()
 
 	const double ElapsedSeconds = FPlatformTime::Seconds() - NiagaraWarmupStartTime;
 	const bool bWarmupSettled = ElapsedSeconds >= TerConsoleVariables::NiagaraWarmupDuration && NotReadyCount == 0;
-	if (!bWarmupSettled && ElapsedSeconds >= TerConsoleVariables::NiagaraWarmupTimeout)
-	{
-		FailExperienceLoad(FString::Printf(TEXT("Niagara warmup failed: %d systems not ready after %.2fs."), NotReadyCount, ElapsedSeconds));
-		return;
-	}
 	if (bWarmupSettled)
 	{
 		UE_LOG(LogTerExperience, Log, TEXT("EXPERIENCE: Niagara warmup finished in %.2f seconds (%d of %d systems not ready)."),
@@ -1087,11 +1076,27 @@ void UTerExperienceManagerComponent::BeginRenderWarmup()
 	ReleaseRenderWarmup();
 	// These assets/templates are already resident through the Experience preload handles.
 	// Reading their authored references avoids a separate, easily outdated warmup asset list.
-	for (TObjectIterator<UTerCharacterMovementProfile> It; It; ++It)
+	const UTerScreenEffectLibrary* Library = GetDefault<UTerCameraSettings>()->ScreenEffectLibrary.Get();
+	if (Library)
 	{
-		if (!It->IsTemplate() && It->JustDodgeMaterial)
+		TArray<UMaterialInterface*> Materials;
+		for (const TPair<FGameplayTag, FTerScreenEffectEntry>& Entry : Library->Entries)
 		{
-			EffectWarmupMaterials.AddUnique(It->JustDodgeMaterial);
+			for (const UTerScreenEffectElement* Element : Entry.Value.Elements)
+			{
+				if (Element)
+				{
+					Element->GetMaterials(Materials);
+				}
+			}
+		}
+
+		for (UMaterialInterface* Material : Materials)
+		{
+			if (Material)
+			{
+				EffectWarmupMaterials.AddUnique(Material);
+			}
 		}
 	}
 	for (TObjectIterator<UTerScanComponent> It; It; ++It)

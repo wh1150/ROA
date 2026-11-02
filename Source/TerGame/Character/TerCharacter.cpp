@@ -4,6 +4,7 @@
 #include "EnhancedInputComponent.h"
 #include "InputActionValue.h"
 #include "Camera/TerCameraComponent.h"
+#include "Camera/TerCameraMode_SugetAim.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Combat/Component/TerPlayerDamageReceiverComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
@@ -72,6 +73,8 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 	CombatComponent = CreateDefaultSubobject<UTerPlayerCombatComponent>(TEXT("CombatComponent"));
 	InteractionComponent = CreateDefaultSubobject<UTerInteractionComponent>(TEXT("InteractionComponent"));
 	ShieldVFXComponent = CreateDefaultSubobject<UTerPlayerShieldVFXComponent>(TEXT("ShieldVFXComponent"));
+
+	PingCameraModeClass = UTerCameraMode_SugetAim::StaticClass();
 
 	// The camera computes its own world transform each frame; the attachment only keeps it with the pawn.
 	CameraComponent = CreateDefaultSubobject<UTerCameraComponent>(TEXT("TerCameraComponent"));
@@ -267,10 +270,17 @@ void ATerCharacter::PossessedBy(AController* NewController)
 	Super::PossessedBy(NewController);
 
 	InitializeAbilitySystem();
+	if (HasActorBegunPlay())
+	{
+		InitializeCameraPolicy();
+	}
 }
 
 void ATerCharacter::UnPossessed()
 {
+	UninitializeCameraPolicy();
+	GetTerCharacterMovement()->InitializeLocomotion(nullptr, nullptr, nullptr, nullptr);
+
 	// APawn::UnPossessed clears PlayerState, so release the ASC avatar first.
 	UninitializeAbilitySystem();
 
@@ -321,10 +331,12 @@ void ATerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 	GetMesh()->SetCollisionResponseToChannel(TerObjectType::Enemy, ECR_Ignore);
+	InitializeCameraPolicy();
 }
 
 void ATerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	UninitializeCameraPolicy();
 	Super::EndPlay(EndPlayReason);
 }
 

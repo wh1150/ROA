@@ -22,12 +22,17 @@ namespace TerItemFragment_EquippablePrivate
 	const FTerEquipmentRow* CollectCostRow(const UTerItemFragment_Equippable& Fragment,
 		const UTerItemDefinition& Definition, TArray<FString>& Errors)
 	{
-		if (!Fragment.EquipmentTable) return nullptr; // D4: optional table means zero cost.
+		if (!Fragment.EquipmentTable)
+		{
+			return nullptr; // D4: optional table means zero cost.
+		}
 		FDataTableRowHandle Handle;
 		Handle.DataTable = Fragment.EquipmentTable;
 		Handle.RowName = Definition.GetRowName();
-		return TerEquipmentValidation::CollectRow<FTerEquipmentRow>(Handle,
-			TerEquipmentValidation::Path(&Definition, TEXT("Equippable.EquipmentTable"), Handle.DataTable, Handle.RowName), Errors);
+		return TerEquipmentValidation::CollectRowDeferred<FTerEquipmentRow>(Handle, [&]()
+		{
+			return TerEquipmentValidation::Path(&Definition, TEXT("Equippable.EquipmentTable"), Handle.DataTable, Handle.RowName);
+		}, Errors);
 	}
 }
 
@@ -52,9 +57,16 @@ EDataValidationResult UTerItemFragment_Equippable::ValidateFragment(
 	const auto* Row = TerItemFragment_EquippablePrivate::CollectCostRow(*this, Definition, Errors);
 	if (Row)
 	{
-		const FString Location = Path(&Definition, TEXT("Equippable.EquipmentTable.PowerCost"), EquipmentTable, Definition.GetRowName());
-		if (!FMath::IsFinite(Row->PowerCost)) Errors.Add(Message(Location, TEXT("비용이 유한하지 않음"), LexToString(Row->PowerCost), TEXT("finite")));
-		if (Row->PowerCost < 0.0f) Errors.Add(Message(Location, TEXT("비용이 음수임"), LexToString(Row->PowerCost), TEXT(">= 0")));
+		if (!FMath::IsFinite(Row->PowerCost))
+		{
+			Errors.Add(Message(Path(&Definition, TEXT("Equippable.EquipmentTable.PowerCost"), EquipmentTable, Definition.GetRowName()),
+				TEXT("비용이 유한하지 않음"), LexToString(Row->PowerCost), TEXT("finite")));
+		}
+		if (Row->PowerCost < 0.0f)
+		{
+			Errors.Add(Message(Path(&Definition, TEXT("Equippable.EquipmentTable.PowerCost"), EquipmentTable, Definition.GetRowName()),
+				TEXT("비용이 음수임"), LexToString(Row->PowerCost), TEXT(">= 0")));
+		}
 	}
 	return Report(Context, Errors);
 }

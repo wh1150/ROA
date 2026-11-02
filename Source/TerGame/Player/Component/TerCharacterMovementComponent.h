@@ -56,6 +56,8 @@ struct TERGAME_API FTerLocomotionInputState
 	bool bWantsToCrouch = false;
 };
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FTerSprintStateChanged, bool);
+
 /** Applies the GASP locomotion policy before CharacterMovement consumes input. */
 UCLASS()
 class TERGAME_API UTerCharacterMovementComponent : public UTerGroundingCharacterMovementComponent
@@ -63,6 +65,12 @@ class TERGAME_API UTerCharacterMovementComponent : public UTerGroundingCharacter
 	GENERATED_BODY()
 
 public:
+	/** Sprint gait or dash with Sprint input held. Broadcast only when the value changes. */
+	FTerSprintStateChanged OnSprintStateChanged;
+
+	bool IsSprintStateActive() const;
+	virtual void SetComponentTickEnabled(bool bEnabled) override;
+
 	void SetInteractionApproach(bool bEnabled)
 	{
 		bInteractionApproach = bEnabled;
@@ -73,6 +81,7 @@ public:
 	void SetInteractionApproachSpeed(float Speed) { InteractionApproachSpeed = Speed; }
 	void SetInteractionApproachInput(const FVector& Direction) { InteractionApproachInput = Direction; }
 	bool IsInteractionApproaching() const { return bInteractionApproach; }
+	/** Replaces the input binding and clears the previous Sprint notification; null unbinds input. */
 	void InitializeLocomotion(UEnhancedInputComponent* InputComponent, const UInputAction* MoveAction,
 		const UInputAction* WorldSpaceMoveAction, const UInputAction* SprintAction);
 
@@ -203,6 +212,9 @@ protected:
 	virtual void OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation, const FVector& OldVelocity) override;
 
 private:
+	void SetSprintStateActive(bool bActive);
+	bool bSprintStateActive = false;
+
 	bool bInteractionApproach = false;
 	float InteractionApproachSpeed = 150.0f;
 	FVector InteractionApproachInput = FVector::ZeroVector;
