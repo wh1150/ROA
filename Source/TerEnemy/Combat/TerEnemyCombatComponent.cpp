@@ -39,7 +39,8 @@ void UTerEnemyCombatComponent::HandleDamageResolved(const FTerGameplayEffectCont
 	const FTerCombatReactionResult ActiveResult = GetActiveReactionResult();
 	const bool bStrongHitReaction = ActiveResult.Reaction == ETerCombatReaction::PoiseBroken 
 		&& (ActiveResult.ReactionStage == TerCombatGameplayTags::Reaction_Medium 
-		|| ActiveResult.ReactionStage == TerCombatGameplayTags::Reaction_Heavy);
+		|| ActiveResult.ReactionStage == TerCombatGameplayTags::Reaction_Large
+		|| ActiveResult.ReactionStage == TerCombatGameplayTags::Reaction_Falldown);
 	
 	// 이번 타격이 피격 반응을 유발할 때만 넉백을 적용한다.
 	if (bStrongHitReaction)

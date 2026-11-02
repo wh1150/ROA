@@ -458,7 +458,7 @@ void UTerGameplayAbility_Guard::ApplyGuardImpact(const bool bPerfectGuard, const
 		World->GetTimerManager().ClearTimer(HeavyGuardEndTimer);
 	}
 	if (!bPerfectGuard && GuardMotion->HeavyGuardHitMontage
-		&& Combat->GetGuardImpactReactionStage() == TerCombatGameplayTags::Reaction_Heavy_GuardKnockback)
+		&& Combat->GetGuardImpactReactionStage() == TerCombatGameplayTags::Reaction_Falldown_GuardKnockback)
 	{
 		ApplyHeavyGuardImpact(AttackDirection);
 		return;
@@ -709,7 +709,7 @@ void UTerGameplayAbility_Guard::HandleCombatReaction(const FTerCombatReactionRes
 			? TerSoundTags::Player_PerfectGuard : TerSoundTags::Player_GuardHit;
 		if (Reaction == ETerCombatReaction::GuardHit && ReactionCombat && !ReactionCombat->IsAbsorbingGuardReaction()
 			&& ActiveGuardMotion && ActiveGuardMotion->HeavyGuardHitMontage
-			&& ReactionCombat->GetGuardImpactReactionStage() == TerCombatGameplayTags::Reaction_Heavy_GuardKnockback)
+			&& ReactionCombat->GetGuardImpactReactionStage() == TerCombatGameplayTags::Reaction_Falldown_GuardKnockback)
 		{
 			SoundTag = TerSoundTags::Player_GuardKnockback;
 		}

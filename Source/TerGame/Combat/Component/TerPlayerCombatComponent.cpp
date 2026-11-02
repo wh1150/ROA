@@ -27,6 +27,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/CapsuleComponent.h"
 
@@ -55,6 +56,7 @@ void UTerPlayerCombatComponent::ResetRegenerativeArmorRecovery()
 
 void UTerPlayerCombatComponent::UninitializeFromAbilitySystem()
 {
+	StopLightReaction();
 #if !UE_BUILD_SHIPPING
 	CheatMode = 0;
 	bInfiniteShield = false;
@@ -127,7 +129,76 @@ bool UTerPlayerCombatComponent::CheatRequestReaction(
 bool UTerPlayerCombatComponent::IsHeavyReacting() const
 {
 	return GetActiveReaction() == ETerCombatReaction::PoiseBroken
-		&& GetActiveReactionStage() == TerCombatGameplayTags::Reaction_Heavy;
+		&& GetActiveReactionStage() == TerCombatGameplayTags::Reaction_Falldown;
+}
+
+bool UTerPlayerCombatComponent::DoesReactionBlockMovement() const
+{
+	const FGameplayTag Stage = GetActiveReactionStage();
+	return GetActiveReaction() == ETerCombatReaction::PoiseBroken &&
+		(Stage == TerCombatGameplayTags::Reaction_Medium || Stage == TerCombatGameplayTags::Reaction_Large ||
+			Stage == TerCombatGameplayTags::Reaction_Falldown);
+}
+
+bool UTerPlayerCombatComponent::BeginReaction(const FTerCombatReactionResult& Result, const FVector& AttackDirection,
+	const FTerCombatReactionMontages* OneShotMontages, bool bRestartSameReaction)
+{
+	if (Result.Reaction != ETerCombatReaction::PoiseBroken ||
+		TerCombatReactionStages::GetBaseStage(Result.ReactionStage) != TerCombatGameplayTags::Reaction_Light)
+	{
+		StopLightReaction();
+		return Super::BeginReaction(Result, AttackDirection, OneShotMontages, bRestartSameReaction);
+	}
+	ACharacter* Character = Cast<ACharacter>(GetOwner());
+	UAnimInstance* AnimInstance = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+	UAnimMontage* Montage = OneShotMontages ? OneShotMontages->Resolve(Character, AttackDirection)
+		: ResolveReactionMontage(Result, AttackDirection);
+	if (!GetInitializedAbilitySystem() || IsDead() || IsReacting() || !AnimInstance || !Montage || Montage->HasRootMotion())
+	{
+		return false;
+	}
+	// An overlay needs its own slot group; never interrupt an action sharing the configured group.
+	for (const FAnimMontageInstance* Instance : AnimInstance->MontageInstances)
+	{
+		if (Instance && Instance->IsActive() && Instance->Montage && Instance->Montage != LightReactionMontage.Get()
+			&& Instance->Montage->GetGroupName() == Montage->GetGroupName())
+		{
+			return false;
+		}
+	}
+	StopLightReaction();
+	if (AnimInstance->Montage_Play(Montage, 1.0f, EMontagePlayReturnType::MontageLength, 0.0f, false) <= 0.0f)
+	{
+		return false;
+	}
+	LightReactionAnimInstance = AnimInstance;
+	LightReactionMontage = Montage;
+	FOnMontageEnded EndDelegate;
+	EndDelegate.BindUObject(this, &ThisClass::HandleLightReactionEnded, LightReactionSerial);
+	AnimInstance->Montage_SetEndDelegate(EndDelegate, Montage);
+	OnReactionRequested.Broadcast(Result, AttackDirection);
+	return true;
+}
+
+void UTerPlayerCombatComponent::StopLightReaction()
+{
+	++LightReactionSerial;
+	UAnimInstance* AnimInstance = LightReactionAnimInstance.Get();
+	UAnimMontage* Montage = LightReactionMontage.Get();
+	LightReactionAnimInstance.Reset();
+	LightReactionMontage.Reset();
+	if (AnimInstance && Montage && AnimInstance->Montage_IsActive(Montage))
+	{
+		AnimInstance->Montage_Stop(0.1f, Montage);
+	}
+}
+
+void UTerPlayerCombatComponent::HandleLightReactionEnded(UAnimMontage* Montage, bool bInterrupted, uint64 AnimationSerial)
+{
+	if (AnimationSerial != LightReactionSerial || Montage != LightReactionMontage.Get()) return;
+	LightReactionAnimInstance.Reset();
+	LightReactionMontage.Reset();
+	OnReactionFinished.Broadcast(FTerCombatReactionResult(ETerCombatReaction::PoiseBroken, TerCombatGameplayTags::Reaction_Light));
 }
 
 bool UTerPlayerCombatComponent::PlayReactionAnimation(
@@ -135,8 +206,17 @@ bool UTerPlayerCombatComponent::PlayReactionAnimation(
 	const FVector& AttackDirection,
 	const FTerCombatReactionMontages* OneShotMontages)
 {
+	StopLightReaction();
+	if (DoesReactionBlockMovement())
+	{
+		if (ACharacter* Character = Cast<ACharacter>(GetOwner()))
+		{
+			Character->ConsumeMovementInputVector();
+			Character->GetCharacterMovement()->StopMovementImmediately();
+		}
+	}
 	if (AActor* Owner = GetOwner(); Owner && Result.Reaction == ETerCombatReaction::PoiseBroken
-		&& Result.ReactionStage == TerCombatGameplayTags::Reaction_Heavy)
+		&& Result.ReactionStage == TerCombatGameplayTags::Reaction_Falldown)
 	{
 		const FVector DirectionToAttacker = -AttackDirection.GetSafeNormal2D();
 		if (!DirectionToAttacker.IsNearlyZero())
@@ -303,7 +383,8 @@ void UTerPlayerCombatComponent::HandleHitReactionSound(const FTerCombatReactionR
 		{
 			if (Stage == TerCombatGameplayTags::Reaction_Light) SoundTag = TerSoundTags::Player_HitLight;
 			else if (Stage == TerCombatGameplayTags::Reaction_Medium) SoundTag = TerSoundTags::Player_HitMedium;
-			else if (Stage == TerCombatGameplayTags::Reaction_Heavy) SoundTag = TerSoundTags::Player_HitHeavy;
+			else if (Stage == TerCombatGameplayTags::Reaction_Large || Stage == TerCombatGameplayTags::Reaction_Falldown)
+				SoundTag = TerSoundTags::Player_HitHeavy;
 			if (SoundTag.IsValid()) break;
 		}
 		break;
@@ -349,6 +430,7 @@ void UTerPlayerCombatComponent::PlayDefenseCameraEffect(FGameplayTag EntryTag, c
 
 void UTerPlayerCombatComponent::EnterDeath(const FVector& AttackDirection)
 {
+	StopLightReaction();
 	if (!IsDead())
 	{
 		BroadcastHUDNoise(ETerHUDNoiseEvent::Death);

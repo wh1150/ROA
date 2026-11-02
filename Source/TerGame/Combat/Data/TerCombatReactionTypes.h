@@ -22,7 +22,7 @@ namespace TerCombatReactionStages
 	TERGAME_API const FTerCombatReactionStageDefinition* FindDefinition(FGameplayTag Stage);
 	/** Unspecified or unsupported attack stages resolve to Light. Explicit Reaction.None is preserved. */
 	TERGAME_API FGameplayTag NormalizeAttackStage(FGameplayTag Stage);
-	/** Maps an attack-side variant (e.g. Heavy.GuardKnockback) to its base stage; other stages are returned unchanged. */
+	/** Maps an attack-side variant (e.g. Falldown.GuardKnockback) to its base stage; other stages are returned unchanged. */
 	TERGAME_API FGameplayTag GetBaseStage(FGameplayTag Stage);
 	/** Only centrally defined stages override the attack default; otherwise preserve DefaultStage unchanged. */
 	TERGAME_API FGameplayTag ResolveOverride(FGameplayTag OverrideStage, FGameplayTag DefaultStage);

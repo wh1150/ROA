@@ -631,6 +631,8 @@ float UTerCharacterMovementComponent::GetMaxSpeed() const
 bool UTerCharacterMovementComponent::ShouldBlockMovementInput() const
 {
 	if (bInteractionApproach) return true;
+	const UTerPlayerCombatComponent* Combat = CharacterOwner ? CharacterOwner->FindComponentByClass<UTerPlayerCombatComponent>() : nullptr;
+	if (Combat && Combat->DoesReactionBlockMovement()) return true;
 	if (!MovementModifierSet)
 	{
 		return false;

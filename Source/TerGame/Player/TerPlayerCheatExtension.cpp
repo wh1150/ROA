@@ -164,7 +164,12 @@ void UTerPlayerCheatExtension::TerPlayerHitMiddle(const float DirectionDegrees)
 
 void UTerPlayerCheatExtension::TerPlayerHitLarge(const float DirectionDegrees)
 {
-	RequestReaction({ ETerCombatReaction::PoiseBroken, TerCombatGameplayTags::Reaction_Heavy }, DirectionDegrees);
+	RequestReaction({ ETerCombatReaction::PoiseBroken, TerCombatGameplayTags::Reaction_Large }, DirectionDegrees);
+}
+
+void UTerPlayerCheatExtension::TerPlayerHitFalldown(const float DirectionDegrees)
+{
+	RequestReaction({ ETerCombatReaction::PoiseBroken, TerCombatGameplayTags::Reaction_Falldown }, DirectionDegrees);
 }
 
 void UTerPlayerCheatExtension::TerPlayerGuardBreak(const float DirectionDegrees)

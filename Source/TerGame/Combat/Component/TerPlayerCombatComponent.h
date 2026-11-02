@@ -29,7 +29,9 @@ public:
 	void EndDodgeInvulnerability();
 	bool IsDodgeInvulnerable() const;
 	bool TryConfirmJustDodge(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& CombatHitData);
+	/** 기존 Heavy 피격에 해당하는 넘어짐 상태입니다. */
 	bool IsHeavyReacting() const;
+	bool DoesReactionBlockMovement() const;
 
 	/** Clears only regenerative armor recovery state; death and other combat states are unchanged. */
 	void ResetRegenerativeArmorRecovery();
@@ -59,6 +61,8 @@ protected:
 		FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void EnterDeath(const FVector& AttackDirection) override;
 	virtual void ClearOwnedStateTags() override;
+	virtual bool BeginReaction(const FTerCombatReactionResult& Result, const FVector& AttackDirection,
+		const FTerCombatReactionMontages* OneShotMontages = nullptr, bool bRestartSameReaction = false) override;
 	virtual bool PlayReactionAnimation(
 		const FTerCombatReactionResult& Result,
 		const FVector& AttackDirection,
@@ -100,6 +104,12 @@ protected:
 	float BrokenArmorRecoveryRatio = 0.5f;
 
 private:
+	void StopLightReaction();
+	void HandleLightReactionEnded(UAnimMontage* Montage, bool bInterrupted, uint64 AnimationSerial);
+	TWeakObjectPtr<UAnimInstance> LightReactionAnimInstance;
+	TWeakObjectPtr<UAnimMontage> LightReactionMontage;
+	uint64 LightReactionSerial = 0;
+
 	void BroadcastHUDNoise(ETerHUDNoiseEvent Event);
 #if !UE_BUILD_SHIPPING
 	int32 CheatMode = 0;
