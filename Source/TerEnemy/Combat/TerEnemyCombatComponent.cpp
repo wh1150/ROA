@@ -1,10 +1,8 @@
 ﻿#include "TerEnemyCombatComponent.h"
-
 #include "Animation/AnimInstance.h"
 #include "Character/TerCharacter.h"
 #include "Character/TerWalkerCharacter.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
-#include "AbilitySystem/TerAbilitySystemComponent.h"
 #include "Common/TerWalkerSquadSubsystem.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -12,6 +10,8 @@
 #include "Ability/TerGA_EnemyAttack.h"
 #include "AbilitySystemComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Combat/Message/TerEnemyDeathMessage.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 
 UTerEnemyCombatComponent::UTerEnemyCombatComponent()
 {
@@ -87,6 +87,11 @@ void UTerEnemyCombatComponent::EnterDeath(const FVector& AttackDirection)
 {
 	EndKnockback();
 	Super::EnterDeath(AttackDirection);
+	if (!IsDead()) return;
+	
+	// TODO: 재화 시스템 추가 후 몬스터가 드랍하는 NUX 값 세팅하기.
+	const FTerEnemyDeathMessage Message = {GetOwner(), 50.f};
+	UGameplayMessageSubsystem::Get(GetWorld()).BroadcastMessage(TerCombatGameplayTags::Event_EnemyDeath, Message);
 }
 
 // 넉백 처리

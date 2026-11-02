@@ -4,6 +4,8 @@ namespace TerCombatGameplayTags
 {
 
 	UE_DEFINE_GAMEPLAY_TAG(Event_PlayerDetected, "Ter.Event.PlayerDetected");
+	UE_DEFINE_GAMEPLAY_TAG(Event_EnemyDeath, "Ter.Event.EnemyDeath");
+	UE_DEFINE_GAMEPLAY_TAG(Event_PlayerLost, "Ter.Event.PlayerLost");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_EquipmentPassive, "Ter.Ability.Type.EquipmentPassive");
 	UE_DEFINE_GAMEPLAY_TAG(Attack_PerfectGuardCounter, "Ter.Combat.Attack.PerfectGuardCounter");
 
