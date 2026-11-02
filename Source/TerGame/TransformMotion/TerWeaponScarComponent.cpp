@@ -21,7 +21,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
-#include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
+#include "Player/Combat/PlayerAttack/TerPlayerAttackComponent.h"
 #include "Physics/TerPhysics.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/UObjectIterator.h"
@@ -309,13 +309,13 @@ void UTerWeaponScarComponent::BeginPlay()
 	}
 }
 
-void UTerWeaponScarComponent::SetAttackTrace(UTerAttackTraceComponent* InAttackTrace)
+void UTerWeaponScarComponent::SetAttackTrace(UTerPlayerAttackComponent* InAttackTrace)
 {
 	if (AttackTrace.Get() == InAttackTrace)
 	{
 		return;
 	}
-	if (UTerAttackTraceComponent* Previous = AttackTrace.Get())
+	if (UTerPlayerAttackComponent* Previous = AttackTrace.Get())
 	{
 		Previous->OnTraceStarted.RemoveAll(this);
 		Previous->OnBladeSampled.RemoveAll(this);
@@ -337,7 +337,7 @@ void UTerWeaponScarComponent::SetAttackTrace(UTerAttackTraceComponent* InAttackT
 
 void UTerWeaponScarComponent::HandleAttackStarted(const FVector&, const FVector&)
 {
-	const UTerAttackTraceComponent* Trace = AttackTrace.Get();
+	const UTerPlayerAttackComponent* Trace = AttackTrace.Get();
 	if (ScarNotifySource.IsValid() || (Trace && Trace->IsScarSuppressed()))
 	{
 		EndScar(AttackScarHandle);
@@ -359,7 +359,7 @@ void UTerWeaponScarComponent::HandleBladeSampled(const FVector& Base, const FVec
 	{
 		return;
 	}
-	UTerAttackTraceComponent* Trace = AttackTrace.Get();
+	UTerPlayerAttackComponent* Trace = AttackTrace.Get();
 	AActor* TraceOwner = Trace ? Trace->GetOwner() : nullptr;
 	if (!TraceOwner)
 	{

@@ -5,26 +5,26 @@
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Engine/HitResult.h"
 #include "GameplayTagContainer.h"
-#include "TerAttackTraceTypes.h"
-#include "TerAttackTraceComponent.generated.h"
+#include "TerPlayerAttackTypes.h"
+#include "TerPlayerAttackComponent.generated.h"
 
 class USceneComponent;
 class UAnimNotifyState;
 class UTerAttackTraceData;
 class UMaterialInterface;
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FTerAttackTraceHitDelegate, const FHitResult&, HitResult, FGameplayTag, ReactionStageOverride, ETerHitStopOverride, HitStopOverride);
-DECLARE_MULTICAST_DELEGATE_TwoParams(FTerAttackTraceStartedDelegate, const FVector&, const FVector&);
-DECLARE_MULTICAST_DELEGATE_TwoParams(FTerAttackTraceSampledDelegate, const FVector&, const FVector&);
-DECLARE_MULTICAST_DELEGATE(FTerAttackTraceEndedDelegate);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FTerPlayerAttackHitDelegate, const FHitResult&, HitResult, FGameplayTag, ReactionStageOverride, ETerHitStopOverride, HitStopOverride);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FTerPlayerAttackStartedDelegate, const FVector&, const FVector&);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FTerPlayerAttackSampledDelegate, const FVector&, const FVector&);
+DECLARE_MULTICAST_DELEGATE(FTerPlayerAttackEndedDelegate);
 
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
-class TERGAME_API UTerAttackTraceComponent : public UActorComponent
+class TERGAME_API UTerPlayerAttackComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
 public:
-	UTerAttackTraceComponent();
+	UTerPlayerAttackComponent();
 
 	UFUNCTION(BlueprintCallable, Category="Combat|Attack Trace")
 	void SetWeaponMesh(USceneComponent* InWeaponMesh);
@@ -44,21 +44,21 @@ public:
 	void ResetDebugHitCounts();
 
 	UPROPERTY(BlueprintAssignable, Category="Combat|Attack Trace")
-	FTerAttackTraceHitDelegate OnTraceHit;
+	FTerPlayerAttackHitDelegate OnTraceHit;
 
 	UPROPERTY(BlueprintAssignable, Category="Combat|Attack Trace")
-	FTerAttackTraceHitDelegate OnArmorTraceHit;
+	FTerPlayerAttackHitDelegate OnArmorTraceHit;
 
-	FTerAttackTraceStartedDelegate OnTraceStarted;
+	FTerPlayerAttackStartedDelegate OnTraceStarted;
 	// Source-animation blade positions, including the interval's start and final sample.
-	FTerAttackTraceSampledDelegate OnBladeSampled;
-	FTerAttackTraceEndedDelegate OnTraceEnded;
+	FTerPlayerAttackSampledDelegate OnBladeSampled;
+	FTerPlayerAttackEndedDelegate OnTraceEnded;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Combat|Attack Trace")
-	FTerAttackTraceDebugSettings DebugSettings;
+	FTerPlayerAttackDebugSettings DebugSettings;
 
 	// A new interval replaces the active one. Only its source may update or end it.
-	bool StartTrace(const FTerAttackTraceRequest& Request);
+	bool StartTrace(const FTerPlayerAttackRequest& Request);
 	void UpdateTrace(UAnimNotifyState* Source, const FAnimNotifyEventReference& EventReference);
 	void EndTrace(UAnimNotifyState* Source = nullptr, const FAnimNotifyEventReference* EventReference = nullptr);
 
@@ -67,12 +67,14 @@ protected:
 
 private:
 	bool GetBladePositions(FVector& Base, FVector& Tip) const;
-	bool InitializeAnimationSampling(const FTerAttackTraceRequest& Request);
+	bool InitializeAnimationSampling(const FTerPlayerAttackRequest& Request);
 	bool EvaluateBladePositions(float AnimationTime, FVector& Base, FVector& Tip) const;
 	bool GetAnimationTime(const FAnimNotifyEventReference& EventReference, float& AnimationTime) const;
 	bool MatchesNotify(UAnimNotifyState* Source, const FAnimNotifyEventReference& EventReference) const;
 	void SampleTraceUntil(float AnimationTime, bool bIncludeEnd);
 	void SweepBlade(const FVector& Base, const FVector& Tip);
+	void SweepArea();
+	void ProcessHits(const TArray<FHitResult>& Hits);
 	void DrawTraceDebug(const FVector& Base, const FVector& Tip, const TArray<FVector>& CurrentPoints) const;
 	void ResetTrace();
 
@@ -90,6 +92,12 @@ private:
 	TArray<FVector> PreviousPoints;
 	TArray<FVector> CurrentPointsBuffer;
 	TArray<FHitResult> SweepHits;
+	TArray<FHitResult> SampleHits;
+	ETerPlayerAttackShape AttackShape = ETerPlayerAttackShape::WeaponTrace;
+	FTransform LocalAreaTransform = FTransform::Identity;
+	FTransform PreviousAreaTransform = FTransform::Identity;
+	FVector AreaBoxSize = FVector(200.0f);
+	float AreaSphereRadius = 100.0f;
 	TMap<TWeakObjectPtr<AActor>, TSet<TWeakObjectPtr<UPrimitiveComponent>>> HitComponents;
 	TWeakObjectPtr<UAnimNotifyState> ActiveSource;
 	TWeakObjectPtr<USkeletalMeshComponent> AnimationMesh;

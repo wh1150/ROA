@@ -12,7 +12,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"
-#include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
+#include "Player/Combat/PlayerAttack/TerPlayerAttackComponent.h"
 #include "TransformMotion/TerFloatingMotionComponent.h"
 #include "TransformMotion/TerTransformFollowComponent.h"
 #include "TransformMotion/TerPresentationActor.h"
@@ -1418,7 +1418,7 @@ void UTerWeaponPresentationComponent::SyncAttackTraceWeaponMesh() const
 		return;
 	}
 
-	if (UTerAttackTraceComponent* AttackTraceComponent = Owner->FindComponentByClass<UTerAttackTraceComponent>())
+	if (UTerPlayerAttackComponent* AttackTraceComponent = Owner->FindComponentByClass<UTerPlayerAttackComponent>())
 	{
 		UMeshComponent* ActionMesh = ActionEquipmentSlot.IsValid()
 			? GetPresentedMesh(ActionEquipmentSlot)

@@ -12,7 +12,7 @@
 | 공격 이동 | `FTerAttackMovementState` | 이동 Task, Notify 구간, AnimInstance와 이전 RootMotion 모드 |
 | 피해 설정 | `FTerAttackDamageSettings` | DamageMultiplier, PoiseDamageMultiplier, ReactionStage |
 | 범위 형태 | `FTerAttackAreaShapeSettings` | Sphere/Box, Radius, BoxSize, 박스 LocalRotation |
-| 무기 궤적 요청 | `FTerAttackTraceRequest` | TraceData, Source Notify, 양 끝 오프셋, 피해·받는 Poise 배율, 반응 덮어쓰기 |
+| 무기 궤적 요청 | `FTerPlayerAttackRequest` | TraceData, Source Notify, 양 끝 오프셋, 피해·받는 Poise 배율, 반응 덮어쓰기 |
 | 범위 시작 요청 | `FTerAttackAreaRequest` | 월드 Transform, CollisionShape, 채널·프로필, Source Notify, 재타격 간격 |
 
 버스트 강화 모듈은 Ability 실행 단위의 참조를 유지한다. 후속타 전환에서 바뀌는 현재 모션과 함께 초기화하지 않는다. Task·후속타 목록은 UPROPERTY로 추적되는 실행 상태 안에 보관하며, 기존 Task 종료·타이머 해제·RootMotion 복구 순서를 유지한다.

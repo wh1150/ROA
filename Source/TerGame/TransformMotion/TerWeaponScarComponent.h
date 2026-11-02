@@ -10,7 +10,7 @@ class UMaterialInstanceDynamic;
 class UNiagaraComponent;
 class UNiagaraSystem;
 class UPrimitiveComponent;
-class UTerAttackTraceComponent;
+class UTerPlayerAttackComponent;
 class UTerAnimNotifyState_WeaponScar;
 class USkeletalMeshComponent;
 class USceneComponent;
@@ -58,7 +58,7 @@ class TERGAME_API UTerWeaponScarComponent : public UActorComponent
 
 public:
 	UTerWeaponScarComponent();
-	void SetAttackTrace(UTerAttackTraceComponent* InAttackTrace);
+	void SetAttackTrace(UTerPlayerAttackComponent* InAttackTrace);
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	// One drawing stream per weapon. A new stream replaces the old one; existing decals keep fading.
@@ -192,7 +192,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> ActiveScarMaterial;
 
-	TWeakObjectPtr<UTerAttackTraceComponent> AttackTrace;
+	TWeakObjectPtr<UTerPlayerAttackComponent> AttackTrace;
 	TWeakObjectPtr<UTerAnimNotifyState_WeaponScar> ScarNotifySource;
 	TWeakObjectPtr<USkeletalMeshComponent> ScarNotifyMesh;
 	TWeakObjectPtr<USceneComponent> ScarNotifyWeaponMesh;

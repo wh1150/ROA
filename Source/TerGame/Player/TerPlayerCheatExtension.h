@@ -50,6 +50,9 @@ public:
 	void TerPlayerHitLarge(float DirectionDegrees = 0.0f);
 
 	UFUNCTION(Exec)
+	void TerPlayerHitFalldown(float DirectionDegrees = 0.0f);
+
+	UFUNCTION(Exec)
 	void TerPlayerGuardBreak(float DirectionDegrees = 0.0f);
 
 private:

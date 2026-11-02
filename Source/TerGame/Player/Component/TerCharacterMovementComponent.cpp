@@ -170,11 +170,10 @@ void UTerCharacterMovementComponent::EndJumpAttack(bool bLanded)
 		JumpAttackLandingSlideElapsed = 0.0f;
 		JumpAttackLandingSlideDirection = JumpAttackForwardDirection;
 		bJumpAttackLandingSliding = true;
-		if (UAnimInstance* AnimInstance = CharacterOwner->GetMesh()->GetAnimInstance())
+		if (UTerPlayerCombatComponent* Combat = CharacterOwner->FindComponentByClass<UTerPlayerCombatComponent>())
 		{
-			JumpAttackLandingSlideAnimInstance = AnimInstance;
-			JumpAttackLandingSlidePreviousRootMotionMode = AnimInstance->RootMotionMode;
-			AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+			JumpAttackLandingSlideCombat = Combat;
+			Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::LandingSlide, true);
 		}
 	}
 	bJumpAttacking = false;
@@ -193,11 +192,11 @@ void UTerCharacterMovementComponent::StopJumpAttackLandingSlide()
 	bJumpAttackLandingSliding = false;
 	Velocity.X = 0.0;
 	Velocity.Y = 0.0;
-	if (UAnimInstance* AnimInstance = JumpAttackLandingSlideAnimInstance.Get())
+	if (UTerPlayerCombatComponent* Combat = JumpAttackLandingSlideCombat.Get())
 	{
-		AnimInstance->SetRootMotionMode(JumpAttackLandingSlidePreviousRootMotionMode);
+		Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::LandingSlide, false);
 	}
-	JumpAttackLandingSlideAnimInstance.Reset();
+	JumpAttackLandingSlideCombat.Reset();
 }
 
 float UTerCharacterMovementComponent::GetGravityZ() const
@@ -631,6 +630,8 @@ float UTerCharacterMovementComponent::GetMaxSpeed() const
 bool UTerCharacterMovementComponent::ShouldBlockMovementInput() const
 {
 	if (bInteractionApproach) return true;
+	const UTerPlayerCombatComponent* Combat = CharacterOwner ? CharacterOwner->FindComponentByClass<UTerPlayerCombatComponent>() : nullptr;
+	if (Combat && Combat->DoesReactionBlockMovement()) return true;
 	if (!MovementModifierSet)
 	{
 		return false;
