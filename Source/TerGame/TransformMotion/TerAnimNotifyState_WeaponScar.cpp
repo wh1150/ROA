@@ -5,7 +5,7 @@
 #include "Animation/AnimNotifies/AnimNotify.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Actor.h"
-#include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
+#include "Player/Combat/PlayerAttack/TerPlayerAttackComponent.h"
 #include "TransformMotion/TerWeaponScarComponent.h"
 
 UTerAnimNotifyState_WeaponScar::UTerAnimNotifyState_WeaponScar()
@@ -19,7 +19,7 @@ UTerWeaponScarComponent* UTerAnimNotifyState_WeaponScar::FindScarComponent(
 	USkeletalMeshComponent* MeshComp, USceneComponent*& WeaponMesh) const
 {
 	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
-	const UTerAttackTraceComponent* Trace = Owner ? Owner->FindComponentByClass<UTerAttackTraceComponent>() : nullptr;
+	const UTerPlayerAttackComponent* Trace = Owner ? Owner->FindComponentByClass<UTerPlayerAttackComponent>() : nullptr;
 	// This component tracks the Action weapon even when no attack notify is active.
 	WeaponMesh = Trace ? Trace->GetWeaponMesh() : nullptr;
 	AActor* Weapon = WeaponMesh ? WeaponMesh->GetOwner() : nullptr;

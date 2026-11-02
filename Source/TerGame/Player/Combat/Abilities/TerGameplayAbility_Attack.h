@@ -14,7 +14,7 @@
 
 class UTerItemInstance;
 class UTerComboComponent;
-class UTerAttackTraceComponent;
+class UTerPlayerAttackComponent;
 class UTerAttackMotionData;
 class UTerBurstSlotUpgradeModuleData;
 class UAbilityTask_PlayMontageAndWait;
@@ -187,7 +187,7 @@ private:
 	void OnMontageCancelled();
 
 	TWeakObjectPtr<UTerComboComponent> ActiveCombo;
-	TWeakObjectPtr<UTerAttackTraceComponent> ActiveTrace;
+	TWeakObjectPtr<UTerPlayerAttackComponent> ActiveTrace;
 	TMap<TWeakObjectPtr<AActor>, TSharedPtr<FTerCombatSwingTargetState>> SwingTargetStates;
 	TWeakObjectPtr<UTerPoiseComponent> ActivePoise;
 	FTerHyperArmorHandle PoiseHandle;

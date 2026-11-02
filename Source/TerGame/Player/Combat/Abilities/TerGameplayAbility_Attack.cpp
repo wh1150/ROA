@@ -22,7 +22,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameFramework/RootMotionSource.h"
-#include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
+#include "Player/Combat/PlayerAttack/TerPlayerAttackComponent.h"
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
@@ -246,7 +246,7 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 		ActiveBurstModifiers = TerBurstModifiers::Query(ActorInfo->OwnerActor.Get(), TerPlayerBurstEvents::GetNumber(AttackTag));
 	}
 	AttackContext.EquipmentSlot = EquipmentSlot;
-	if (UTerAttackTraceComponent* Trace = Avatar->FindComponentByClass<UTerAttackTraceComponent>())
+	if (UTerPlayerAttackComponent* Trace = Avatar->FindComponentByClass<UTerPlayerAttackComponent>())
 	{
 		ActiveTrace = Trace;
 		Trace->OnTraceHit.AddUniqueDynamic(this, &ThisClass::HandleAttackTraceHit);
@@ -255,7 +255,7 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 		Trace->OnTraceEnded.AddUObject(this, &ThisClass::ResetAttackTraceHits);
 	}
 #if !UE_BUILD_SHIPPING
-	if (UTerAttackTraceComponent* Trace = Avatar->FindComponentByClass<UTerAttackTraceComponent>())
+	if (UTerPlayerAttackComponent* Trace = Avatar->FindComponentByClass<UTerPlayerAttackComponent>())
 	{
 		Trace->ResetDebugHitCounts();
 	}
@@ -431,7 +431,7 @@ void UTerGameplayAbility_Attack::PlayFollowUpAttack(const UTerAttackMotionData* 
 	GetWorld()->GetTimerManager().ClearTimer(MontageEndTimer);
 	ResetAttackSpeed();
 	EndAttackMovement(MovementState.Window.Get());
-	if (UTerAttackTraceComponent* Trace = ActiveTrace.Get())
+	if (UTerPlayerAttackComponent* Trace = ActiveTrace.Get())
 	{
 		Trace->EndTrace();
 	}
@@ -967,7 +967,7 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 	AttackMontageTask = nullptr;
 	AttackContext.AttackTag = FGameplayTag();
 	AttackContext.EquipmentSlot = FTerEquipmentSlot();
-	if (UTerAttackTraceComponent* Trace = ActiveTrace.Get())
+	if (UTerPlayerAttackComponent* Trace = ActiveTrace.Get())
 	{
 		Trace->OnTraceHit.RemoveDynamic(this, &ThisClass::HandleAttackTraceHit);
 		Trace->OnArmorTraceHit.RemoveDynamic(this, &ThisClass::HandleArmorTraceHit);
@@ -1083,7 +1083,7 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 	Params.bCanBeGuarded = true;
 	Params.AttackPowerMultiplier = AttackContext.HitValues.DamageMultiplier * ActiveBurstModifiers.DamageMultiplier;;
 	Params.PoiseDamage = AttackContext.HitValues.PoiseDamage * ActiveBurstModifiers.PoiseDamageMultiplier;;
-	if (const UTerAttackTraceComponent* Trace = ActiveTrace.Get())
+	if (const UTerPlayerAttackComponent* Trace = ActiveTrace.Get())
 	{
 		Params.AttackPowerMultiplier *= Trace->GetDamageMultiplier();
 		Params.PoiseDamage *= Trace->GetDamageMultiplier();
