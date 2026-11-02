@@ -4,7 +4,6 @@
 
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
-#include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "Abilities/Tasks/AbilityTask_WaitInputRelease.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
@@ -27,8 +26,8 @@
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
-#include "Player/Combat/Combo/TerAnimNotifyState_AttackMovement.h"
-#include "Player/Combat/Combo/TerAnimNotifyState_AttackSpeed.h"
+#include "Player/Combat/Combo/Notify/State/TerAnimNotifyState_AttackMovement.h"
+#include "Player/Combat/Combo/Notify/State/TerAnimNotifyState_AttackSpeed.h"
 #include "Player/Combat/Data/TerAttackMotionData.h"
 #include "Player/Combat/Data/TerBurstSlotUpgradeModuleData.h"
 #include "Player/Combat/Data/TerAttackChargeData.h"
@@ -522,18 +521,13 @@ void UTerGameplayAbility_Attack::OnChargeInputAccepted()
 	{
 		return;
 	}
-	if (ChargeState.DelayTask)
-	{
-		ChargeState.DelayTask->EndTask();
-		ChargeState.DelayTask = nullptr;
-	}
 	ApplyPoiseMultiplier(0.5f);
-	ChargeState.StartTime = GetWorld()->GetTimeSeconds();
+	// Audio time is undilated and stops while the world is paused.
+	ChargeState.StartTime = GetWorld()->GetAudioTimeSeconds();
 	ChargeState.bBurstStarted = true;
 	if (TerPlayerBurstEvents::GetNumber(AttackContext.AttackTag) > 0) bBurstExecutionStarted = true;
 	NotifyBurstCharge(TerPlayerEventTags::Burst_ChargeStarted);
 	if (!IsActive() || !Combo->IsChargeActive()) return;
-	GetWorld()->GetTimerManager().SetTimer(ChargeState.ProgressTimer, this, &ThisClass::BroadcastBurstProgress, 0.02f, true);
 	if (CurrentActorInfo->IsLocallyControlled() && UGameplayMessageSubsystem::HasInstance(this))
 	{
 		UGameplayMessageSubsystem::Get(this).BroadcastMessage(
@@ -556,15 +550,16 @@ void UTerGameplayAbility_Attack::OnChargeInputAccepted()
 		return;
 	}
 	PlayChargeSound(false);
-	ChargeState.DelayTask = UAbilityTask_WaitDelay::WaitDelay(this, FMath::Max(0.01f, ChargeData->ChargeDuration));
-	ChargeState.DelayTask->OnFinish.AddDynamic(this, &ThisClass::OnChargeCompleted);
-	ChargeState.DelayTask->ReadyForActivation();
+	ChargeState.ProgressTicker = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateUObject(this, &ThisClass::TickChargeProgress), 0.02f);
 }
 
 void UTerGameplayAbility_Attack::OnChargeCompleted()
 {
 	if (UTerChargeComboComponent* Combo = Cast<UTerChargeComboComponent>(ActiveCombo.Get()); IsActive() && Combo)
 	{
+		FTSTicker::GetCoreTicker().RemoveTicker(ChargeState.ProgressTicker);
+		ChargeState.ProgressTicker.Reset();
 		if (!Combo->IsChargeComplete())
 		{
 			Combo->CompleteCharge();
@@ -613,6 +608,29 @@ void UTerGameplayAbility_Attack::StopChargeSound()
 	ChargeState.SoundComponent.Reset();
 }
 
+bool UTerGameplayAbility_Attack::TickChargeProgress(float DeltaTime)
+{
+	const UTerChargeComboComponent* Combo = Cast<UTerChargeComboComponent>(ActiveCombo.Get());
+	const UTerAttackMotionData* AttackData = AttackContext.AttackData.Get();
+	const UTerAttackChargeData* ChargeData = AttackData ? AttackData->ChargeData.Get() : nullptr;
+	if (!ChargeState.bBurstStarted || !IsActive() || !Combo || !Combo->IsChargeActive() || !ChargeData)
+	{
+		ChargeState.ProgressTicker.Reset();
+		return false;
+	}
+	if (GetWorld()->IsPaused())
+	{
+		return true;
+	}
+	if (GetWorld()->GetAudioTimeSeconds() - ChargeState.StartTime >= FMath::Max(0.01f, ChargeData->ChargeDuration))
+	{
+		OnChargeCompleted();
+		return false;
+	}
+	BroadcastBurstProgress();
+	return ChargeState.ProgressTicker.IsValid();
+}
+
 void UTerGameplayAbility_Attack::BroadcastBurstProgress()
 {
 	const UTerChargeComboComponent* Combo = Cast<UTerChargeComboComponent>(ActiveCombo.Get());
@@ -624,12 +642,8 @@ void UTerGameplayAbility_Attack::BroadcastBurstProgress()
 	}
 	FTerPlayerUIBurstProgressMessage Message;
 	Message.Progress = Combo->IsChargeComplete() ? 1.0f : FMath::Clamp(
-		static_cast<float>(GetWorld()->GetTimeSeconds() - ChargeState.StartTime) / FMath::Max(0.01f, ChargeData->ChargeDuration),
+		static_cast<float>(GetWorld()->GetAudioTimeSeconds() - ChargeState.StartTime) / FMath::Max(0.01f, ChargeData->ChargeDuration),
 		0.0f, 1.0f);
-	if (Message.Progress >= 1.0f)
-	{
-		GetWorld()->GetTimerManager().ClearTimer(ChargeState.ProgressTimer);
-	}
 	if (CurrentActorInfo->IsLocallyControlled() && UGameplayMessageSubsystem::HasInstance(this))
 	{
 		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::UI_Burst_ProgressChanged, Message);
@@ -638,16 +652,14 @@ void UTerGameplayAbility_Attack::BroadcastBurstProgress()
 
 void UTerGameplayAbility_Attack::EndBurstCharge(bool bBurstExecuted)
 {
+	FTSTicker::GetCoreTicker().RemoveTicker(ChargeState.ProgressTicker);
+	ChargeState.ProgressTicker.Reset();
 	StopChargeSound();
 	if (!ChargeState.bBurstStarted)
 	{
 		return;
 	}
 	ChargeState.bBurstStarted = false;
-	if (UWorld* World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(ChargeState.ProgressTimer);
-	}
 	if (CurrentActorInfo->IsLocallyControlled() && UGameplayMessageSubsystem::HasInstance(this))
 	{
 		FTerPlayerUIBurstEndedMessage Message;
@@ -663,7 +675,7 @@ void UTerGameplayAbility_Attack::OnChargeReleased(float TimeHeld)
 	{
 		return;
 	}
-	const double Now = GetWorld()->GetTimeSeconds();
+	const double Now = GetWorld()->GetAudioTimeSeconds();
 	const UTerAttackMotionData* AttackData = AttackContext.AttackData.Get();
 	const UTerAttackChargeData* ChargeData = AttackData ? AttackData->ChargeData.Get() : nullptr;
 	const bool bCharged = ChargeData && Combo->GetActionState() == TerPlayerTags::State_Action_Charge &&
@@ -687,16 +699,12 @@ void UTerGameplayAbility_Attack::OnChargeReleased(float TimeHeld)
 	{
 		return;
 	}
-	if (ChargeState.DelayTask)
-	{
-		ChargeState.DelayTask->EndTask();
-		ChargeState.DelayTask = nullptr;
-	}
 	ClearPoiseMultiplier();
 	StopChargeSound();
 	Combo->StopChargeMotion();
 	RestoreChargeRootMotion();
-	GetWorld()->GetTimerManager().ClearTimer(ChargeState.ProgressTimer);
+	FTSTicker::GetCoreTicker().RemoveTicker(ChargeState.ProgressTicker);
+	ChargeState.ProgressTicker.Reset();
 	Combo->BeginReleasedAttack(AttackInput, bCharged);
 	if (!IsActive() || ActiveCombo.Get() != Combo)
 	{
@@ -952,11 +960,6 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 		}
 	}
 	RestoreChargeRootMotion();
-	if (ChargeState.DelayTask)
-	{
-		ChargeState.DelayTask->EndTask();
-		ChargeState.DelayTask = nullptr;
-	}
 	AttackContext.AttackData.Reset();
 	ActiveBurstSlotUpgradeModule = nullptr;
 	FollowUpState.Attacks.Reset();

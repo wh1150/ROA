@@ -7,6 +7,7 @@
 #include "Combat/Damage/TerDamageTypes.h"
 #include "Combat/TerBurstModifierProvider.h"
 #include "Engine/TimerHandle.h"
+#include "Containers/Ticker.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerGameplayAbility_Attack.generated.h"
@@ -16,7 +17,6 @@ class UTerComboComponent;
 class UTerAttackTraceComponent;
 class UTerAttackMotionData;
 class UTerBurstSlotUpgradeModuleData;
-class UAbilityTask_WaitDelay;
 class UAbilityTask_PlayMontageAndWait;
 class UAbilityTask_ApplyRootMotionConstantForce;
 class UAnimInstance;
@@ -56,12 +56,10 @@ struct FTerAttackChargeState
 {
 	GENERATED_BODY()
 
-	UPROPERTY(Transient)
-	TObjectPtr<UAbilityTask_WaitDelay> DelayTask;
 	TWeakObjectPtr<UAnimInstance> AnimInstance;
 	TWeakObjectPtr<UAudioComponent> SoundComponent;
 	TEnumAsByte<ERootMotionMode::Type> PreviousRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
-	FTimerHandle ProgressTimer;
+	FTSTicker::FDelegateHandle ProgressTicker;
 	double StartTime = 0.0;
 	bool bBurstStarted = false;
 };
@@ -166,6 +164,7 @@ private:
 	void ApplyPoiseMultiplier(float Multiplier);
 	void ClearPoiseMultiplier();
 	void RestoreChargeRootMotion();
+	bool TickChargeProgress(float DeltaTime);
 	void BroadcastBurstProgress();
 	void EndBurstCharge(bool bBurstExecuted);
 
