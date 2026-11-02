@@ -1,5 +1,16 @@
 # 설계와 책임
 
+## 회복 시 후면 앰비언트 색상 전환
+
+CachePresentation에서 BP AmbientImage의 MID 및 원본 WarningColor를 한 번 캐시한다.
+BeginDismissal은 현재 색상을 전환 시작값으로 저장한다. UpdateDismissal은 공용 EvaluateTimedProgress로
+회복 색상까지 보간한 후 AmbientFadeOutDuration 동안 기존 앰비언트 그룹의 알파를 내린다.
+비앰비언트 그룹은 기존 DismissDelay/블링크를 유지하며, 부모 숨김은 색상 전환과 페이드까지 모두 완료한 뒤 실행한다.
+회복 색상의 RGB만 사용하고 원본 WarningColor 알파는 보존한다. MID는 출력 색상이 바뀔 때만 갱신한다.
+ResetEffect·소멸 취소 시 원본 경고 색상을 복원하고 NativeDestruct에서 MID 참조를 해제한다.
+쉴드 VFX 컴포넌트/머테리얼 경로와 직접 연결하지 않는다. 기존 생성 TintColor `(0.04, 0.35, 1)`을
+독립 BP 속성의 기본값으로 사용한다. UI 배치·MI 원본 에셋은 수정하지 않는다.
+
 ## 점 배경·두 타원·래디얼 HP 확장
 
 - 사용자가 삭제한 기존 Elly 경고 묶음을 복원하지 않고, 현재 BP 구조에 HealthReadoutSize만 추가한다.
@@ -131,3 +142,43 @@ HUDTest에서 실제 GAS Health를 20%/5%/원래 값으로 바꿔 기존 메시�
 코너 선의 WhiteSquareTexture 브러시·경고 문구 색상을 보정했다. 지속적인 디자인 수정은 BP/MI를 기준으로 한다.
 마스터 분리 시 기존 MI를 백업하고 부모·유효 파라미터만 이식한다. 재실행용 초기화 스크립트가 아니므로
 기존 에셋에 무조건 실행하지 않는다. 외형의 지속적인 수정은 BP와 MI에서 한다.
+
+
+회복 종료 순서 보정: BeginDismissal에서 유효한 비앰비언트 그룹의 최대 DismissDelay+DismissBlinkDuration을
+한 번 계산한다. 앰비언트 DismissDelay는 해당 종료 시각과 색상 전환 기간 중 큰 값이다.
+UpdateDismissal에서는 이 지연을 사용해 다른 UI가 완전히 사라진 후 페이드하며, 추가 Tick 수집이나 타이머는 없다.
+
+
+소멸 간격은 등장 지연을 그대로 재사용하지 않는다. BeginDismissal에서 유효한 비앰비언트 그룹을
+등장 지연 역순(동일 지연은 인덱스 역순)으로 정렬하고 DismissStaggerDuration에 고르게 분산한다.
+수집·정렬은 회복 시작 이벤트 한 번에만 실행하며, 앰비언트는 마지막 블링크 완료 시각을 기다린다.
+등장 지연이 모두 0이어도 소멸 시간차는 유지된다.
+
+
+재점등 원인: 생성용 GetTextAppearAlpha의 절대 시간 나머지 연산은 Duration/Period가 정수가 아니면
+끝에 새로운 ON 반주기가 잘려 나타난다(실제 BP 0.2/0.06의 0.18~0.2초). 소멸은 공용 GetToggleBlink를
+정규화 시간과 반올림 정수 주기로 호출하고 완료 시 0을 고정한다. 공용 생성 함수 자체는 변경하지 않는다.
+ResetEffect는 부모 opacity 0/Hidden을 먼저 적용하고 Retainer 우회·자식 기본값 복원은 나중에 수행한다.
+
+
+최종 소멸 설정 정정: 주기→횟수 환산을 제거하고 DismissBlinkCount를 공용 GetToggleBlink로 직접 전달한다.
+Duration 기본 0.25초, Count 기본 3. 완료 분기는 alpha=0을 유지하므로 GetToggleBlink의 Progress=1 재점등을 호출하지 않는다.
+
+
+종료 복원 정정: 실제 프레임 추적에서 블링크 완료 후 각 그룹은 0을 유지했으나 ResetEffect에서
+모든 그룹을 일괄 기본 opacity로 복원했다. 이제 종료는 부모 Hidden/opacity0 및 자식 opacity0을 유지하며
+다음 BeginAppearance/UpdateAppearance가 캐시된 BaseOpacity를 적용한다. 재사용 시 NativeConstruct는
+부모 숨김 상태에서만 RestoreAppearance 후 다시 캐시한다. 재피격의 소멸 취소는 기존 복귀를 유지한다.
+종료 프레임과 Retainer 모드 전환에서 복원될 시각 콘텐츠를 없애는 것이 목적이다.
+
+
+## Low HP 상태·함수 정리
+
+- FPresentationState / PresentationStates: 등장·소멸이 공유하는 그룹 상태임을 명시.
+- AppearDelay는 등장 지연, DismissDelay는 소멸 지연, bAmbient는 블링크 대신 페이드하는 그룹이다.
+- ResetPresentation(bool bRestoreOpacity)에 그룹 완료 상태·opacity 처리를 모은다.
+  false는 종료 숨김 유지, true는 숨긴 상태의 NativeConstruct 캐시 준비 또는 재피격 취소 복귀에 사용한다.
+- NativeTick은 UpdateStrength / UpdateDesaturation / 등장 갱신 / UpdateMaterialTimes / 소멸 순서를 관리한다.
+- ResetPresentation은 같은 값 setter를 생략하되 종료 0과 기본값은 정확히 반영한다.
+- BP UPROPERTY/UFUNCTION 이름·카테고리·기본값과 위젯 트리는 변경하지 않는다.
+- 정렬·수집은 기존 진입/회복 이벤트에서만 수행하고 Tick에 새로운 할당·조회·캐시는 추가하지 않는다.

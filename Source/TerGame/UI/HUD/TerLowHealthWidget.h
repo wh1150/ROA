@@ -77,15 +77,31 @@ public:
 
 	// --- 회복 시 각 인디케이터가 역순으로 점멸하며 사라지는 시간(게임 초). 앰비언트에는 적용하지 않는다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Dismissal", meta=(ClampMin="0", Units="s"))
-	float DismissBlinkDuration = 0.24f;
+	float DismissBlinkDuration = 0.25f;
 
-	// --- 회복 소멸 블링크 주기(게임 초). 재피격으로 저체력이 되면 소멸을 취소한다.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Dismissal", meta=(ClampMin="0.01", Units="s"))
-	float DismissBlinkInterval = 0.06f;
+	// --- 소멸 기간 안에 반복할 블링크 횟수. 공용 UI 블링크를 사용하며 마지막은 꺼진 상태로 유지한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Dismissal", meta=(ClampMin="1"))
+	int32 DismissBlinkCount = 3;
+
+	// --- 첫 요소와 마지막 요소의 소멸 블링크 시작 시각 차이(게임 초). 등장 지연과 독립적이다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Dismissal", meta=(ClampMin="0", Units="s"))
+	float DismissStaggerDuration = 0.35f;
 
 	// --- 회복 시 앰비언트의 페이드 아웃 시간(게임 초). 점멸하지 않는다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Dismissal", meta=(ClampMin="0", Units="s"))
 	float AmbientFadeOutDuration = 0.35f;
+
+	// --- 회복 시 앰비언트가 바뀔 색상. 재생 쉴드 생성 색상을 기본으로 사용하며 알파는 원본을 유지한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Dismissal")
+	FLinearColor AmbientRecoveryColor = FLinearColor(0.04f, 0.35f, 1.0f, 1.0f);
+
+	// --- 앰비언트의 회복 색상 전환 시간(게임 초). 색상 전환과 모든 소멸 블링크 완료 후 페이드한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Dismissal", meta=(ClampMin="0", Units="s"))
+	float AmbientRecoveryColorDuration = 0.25f;
+
+	// --- X=정규화 시간, Y=색상 전환 진행률. 미지정 시 선형이다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Dismissal")
+	TObjectPtr<UCurveFloat> AmbientRecoveryColorCurve;
 
 	// --- 느낌표 아이콘의 점멸 알파 범위. BP Image의 기본 불투명도에 곱한다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Error Blink", meta=(ClampMin="0", ClampMax="1"))
@@ -111,7 +127,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Indicator Dial", meta=(ClampMin="0"))
 	float IndicatorDialMaxTravel = 4.0f;
 
-	// --- 목표 각도를 따라가는 지수 보간 속도(1/초). 작을수록 천천히 움직인다. 정지 후 위치를 유지한다.
+	// --- 목표 눈금 위치를 따라가는 지수 보간 속도(1/초). 작을수록 천천히 움직인다. 정지 후 위치를 유지한다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Indicator Dial", meta=(ClampMin="0.01"))
 	float IndicatorDialSpeed = 1.5f;
 
@@ -166,17 +182,21 @@ private:
 	void RequestHealth();
 	void SetHealthRatio(float Ratio);
 	void ResetEffect();
+	void UpdateStrength(float DeltaTime);
 
 	// --- BP 위젯 캐싱 및 공용 연출 구동. 계층·슬롯은 수정하지 않는다.
 	void CachePresentation();
 	void SetNoiseRendering(bool bEnabled);
 	void BeginAppearance();
 	void UpdateAppearance();
-	void RestoreAppearance();
+	// --- true는 숨긴 상태의 재사용 준비·소멸 취소, false는 종료 후 숨김 유지에만 사용한다.
+	void ResetPresentation(bool bRestoreOpacity);
 	void BeginDismissal();
 	void UpdateDismissal(float DeltaTime);
+	void SetAmbientColor(const FLinearColor& Color);
 	float GetAnimationStartTime(const UWidget* Widget) const;
 	void RevealWarningText();
+	void UpdateMaterialTimes();
 	void UpdateErrorBlink();
 	void UpdateIndicatorDial(float DeltaTime);
 	void AccumulateIndicatorYaw(float CameraYaw);
@@ -193,6 +213,10 @@ private:
 	UPROPERTY(Transient) TObjectPtr<URetainerBox> NoiseRetainer;
 	UPROPERTY(Transient) TObjectPtr<UTerPlayerHealthViewModel> HealthViewModel;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> HealthRadialMaterial;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> AmbientMaterial;
+	FLinearColor AmbientWarningColor = FLinearColor::White;
+	FLinearColor AmbientShownColor = FLinearColor::White;
+	FLinearColor AmbientDismissStartColor = FLinearColor::White;
 	UPROPERTY(Transient) TArray<TObjectPtr<UWidget>> ErrorIcons;
 	TArray<float> ErrorIconOpacities;
 	TArray<float> ErrorBlinkStartTimes;
@@ -200,18 +224,18 @@ private:
 	float EllyAnimationStartTime = 0.0f;
 	float DialAnimationStartTime = 0.0f;
 
-	// --- BP 루트의 자식 묶음마다 하나의 등장 상태만 관리한다. 완료 후에는 setter를 반복하지 않는다.
-	struct FAppearanceState
+	// --- BP 루트의 묶음별 등장·소멸 상태. 완료 시 갱신을 멈추고 기본 opacity는 다음 진입까지 보존한다.
+	struct FPresentationState
 	{
 		TWeakObjectPtr<UWidget> Widget;
 		float BaseOpacity = 1.0f;
-		float Delay = 0.0f;
+		float AppearDelay = 0.0f;
 		bool bComplete = true;
-		bool bFadeIn = false;
+		bool bAmbient = false;
 		float DismissDelay = 0.0f;
 		float DismissOpacity = 1.0f;
 	};
-	TArray<FAppearanceState> AppearanceStates;
+	TArray<FPresentationState> PresentationStates;
 	bool bAppearancePlaying = false;
 
 	FGameplayMessageListenerHandle HealthListener;
