@@ -4,11 +4,21 @@
 #include "Curves/CurveFloat.h"
 #include "Camera/ScreenEffect/TerScreenEffect.h"
 #include "Engine/TimerHandle.h"
-#include "Animation/AnimEnums.h"
 #include "TerPlayerCombatComponent.generated.h"
 
 enum class ETerHUDNoiseEvent : uint8;
 class ATerJustDodgeDetector;
+
+enum class ETerPlayerRootMotionSuppression : uint8
+{
+	Charge,
+	AttackMovement,
+	JumpAttack,
+	LandingSlide,
+	Dash,
+	GuardPushback,
+	ChargePush
+};
 
 /** Player guard entry, dodge invulnerability, defensive slow motion, and regenerative armor recovery. */
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
@@ -46,6 +56,8 @@ public:
 
 	void ApplyChargeHitFeedback(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution);
 	void StopChargePush();
+	/** 억제 상태가 모두 해제되면 몽타주 루트모션을 허용합니다. */
+	void SetRootMotionSuppressed(ETerPlayerRootMotionSuppression Reason, bool bSuppressed);
 	
 #if !UE_BUILD_SHIPPING
 	/** Pawn-local debug mode: 0 normal, 1 Health protection, 2 ignore incoming combat hits. */
@@ -104,6 +116,9 @@ protected:
 	float BrokenArmorRecoveryRatio = 0.5f;
 
 private:
+	void UpdateRootMotionMode();
+	TSet<ETerPlayerRootMotionSuppression> RootMotionSuppressions;
+
 	void StopLightReaction();
 	void HandleLightReactionEnded(UAnimMontage* Montage, bool bInterrupted, uint64 AnimationSerial);
 	TWeakObjectPtr<UAnimInstance> LightReactionAnimInstance;
@@ -133,8 +148,6 @@ private:
 	bool bRegenerativeArmorBroken = false;
 	bool bDodgeSucceeded = false;
 	TWeakObjectPtr<ATerJustDodgeDetector> JustDodgeDetector;
-	TEnumAsByte<ERootMotionMode::Type> PreviousChargePushRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
-	TWeakObjectPtr<UAnimInstance> ChargePushAnimInstance;
 	FGameplayTag LastHitSoundTag;
 	FGuid DodgeInvulnerabilityHandle;
 	FGuid DodgeSlowMotionHandle;

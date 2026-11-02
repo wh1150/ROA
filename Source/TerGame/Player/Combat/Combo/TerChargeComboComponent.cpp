@@ -267,7 +267,7 @@ void UTerChargeComboComponent::PlayChargeMontage(UAnimMontage* Montage, bool bLo
 		return;
 	}
 	UAbilityTask_PlayMontageAndWait* Task = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-		Ability, NAME_None, Montage, 1.0f, NAME_None, true, 0.0f, 0.0f, true);
+		Ability, NAME_None, Montage, 1.0f, NAME_None, true, 1.0f, 0.0f, true);
 	ChargeMontageTask = Task;
 	if (bLoop)
 	{

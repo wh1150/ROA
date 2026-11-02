@@ -68,6 +68,8 @@ void UTerPlayerCombatComponent::UninitializeFromAbilitySystem()
 	ClearArmorRecoveryTimers();
 	bRegenerativeArmorBroken = false;
 	Super::UninitializeFromAbilitySystem();
+	RootMotionSuppressions.Reset();
+	UpdateRootMotionMode();
 }
 
 #if !UE_BUILD_SHIPPING
@@ -440,6 +442,8 @@ void UTerPlayerCombatComponent::EnterDeath(const FVector& AttackDirection)
 	EndDodgeInvulnerability();
 	ClearArmorRecoveryTimers();
 	Super::EnterDeath(AttackDirection);
+	RootMotionSuppressions.Reset();
+	UpdateRootMotionMode();
 }
 
 void UTerPlayerCombatComponent::BroadcastHUDNoise(const ETerHUDNoiseEvent Event)
@@ -652,16 +656,7 @@ void UTerPlayerCombatComponent::ApplyChargeHitFeedback(const FTerGameplayEffectC
 	const FVector Direction = AttackDirection.GetSafeNormal2D();
 	if (!Movement || Direction.IsNearlyZero()) return;
 	
-	// RootMotionMode 저장, 연속 타격 시 넉백을 위해 IgnoreRootMotion 지정
-	if (UAnimInstance* AnimInstance = Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr)
-	{
-		if (!ChargePushAnimInstance.IsValid())
-		{
-			ChargePushAnimInstance = AnimInstance;
-			PreviousChargePushRootMotionMode = AnimInstance->RootMotionMode;
-		}
-		AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
-	}
+	SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::ChargePush, true);
 	
 	Movement->RemoveRootMotionSource(TEXT("ChargePush"));
 
@@ -680,6 +675,30 @@ void UTerPlayerCombatComponent::ApplyChargeHitFeedback(const FTerGameplayEffectC
 	GetWorld()->GetTimerManager().SetTimer(ChargePushEndTimerHandle, this, &ThisClass::StopChargePush, PushDuration, false);
 }
 
+void UTerPlayerCombatComponent::SetRootMotionSuppressed(ETerPlayerRootMotionSuppression Reason, bool bSuppressed)
+{
+	if (bSuppressed)
+	{
+		RootMotionSuppressions.Add(Reason);
+	}
+	else
+	{
+		RootMotionSuppressions.Remove(Reason);
+	}
+	UpdateRootMotionMode();
+}
+
+void UTerPlayerCombatComponent::UpdateRootMotionMode()
+{
+	const ACharacter* Character = Cast<ACharacter>(GetOwner());
+	UAnimInstance* AnimInstance = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+	if (AnimInstance)
+	{
+		AnimInstance->SetRootMotionMode(RootMotionSuppressions.IsEmpty()
+			? ERootMotionMode::RootMotionFromMontagesOnly : ERootMotionMode::IgnoreRootMotion);
+	}
+}
+
 // Spear walker의 연속 타격 처리 종료를 위해 작성함
 void UTerPlayerCombatComponent::StopChargePush()
 {
@@ -693,12 +712,7 @@ void UTerPlayerCombatComponent::StopChargePush()
 		}
 	}
 
-	if (UAnimInstance* AnimInstance = ChargePushAnimInstance.Get())
-	{
-		AnimInstance->SetRootMotionMode(PreviousChargePushRootMotionMode);
-	}
-
-	ChargePushAnimInstance.Reset();
+	SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::ChargePush, false);
 }
 
 void UTerPlayerCombatComponent::ScheduleArmorRecovery()

@@ -643,8 +643,10 @@ void UTerGameplayAbility_Guard::StartGuardPushback(const FVector& AttackDirectio
 		return;
 	}
 	GuardPushbackMovement = Movement;
-	PreviousPushbackRootMotionMode = AnimInstance->RootMotionMode;
-	AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())
+	{
+		Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::GuardPushback, true);
+	}
 	GetWorld()->GetTimerManager().SetTimer(GuardPushbackTimer, this, &ThisClass::EndGuardPushback, Duration, false);
 }
 
@@ -666,9 +668,9 @@ void UTerGameplayAbility_Guard::EndGuardPushback()
 	}
 	GuardPushbackSourceID = static_cast<uint16>(ERootMotionSourceID::Invalid);
 	GuardPushbackMovement.Reset();
-	if (UAnimInstance* AnimInstance = GuardAnimInstance.Get())
+	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())
 	{
-		AnimInstance->SetRootMotionMode(PreviousPushbackRootMotionMode);
+		Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::GuardPushback, false);
 	}
 }
 

@@ -2,7 +2,6 @@
 
 #include "AbilitySystem/TerGameplayAbility.h"
 #include "Engine/HitResult.h"
-#include "Animation/AnimEnums.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/Damage/TerDamageTypes.h"
 #include "Combat/TerBurstModifierProvider.h"
@@ -15,11 +14,11 @@
 class UTerItemInstance;
 class UTerComboComponent;
 class UTerPlayerAttackComponent;
+class UTerPlayerCombatComponent;
 class UTerAttackMotionData;
 class UTerBurstSlotUpgradeModuleData;
 class UAbilityTask_PlayMontageAndWait;
 class UAbilityTask_ApplyRootMotionConstantForce;
-class UAnimInstance;
 class UAnimMontage;
 class UAudioComponent;
 class UTerAnimNotifyState_AttackMovement;
@@ -56,9 +55,8 @@ struct FTerAttackChargeState
 {
 	GENERATED_BODY()
 
-	TWeakObjectPtr<UAnimInstance> AnimInstance;
+	TWeakObjectPtr<UTerPlayerCombatComponent> Combat;
 	TWeakObjectPtr<UAudioComponent> SoundComponent;
-	TEnumAsByte<ERootMotionMode::Type> PreviousRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
 	FTSTicker::FDelegateHandle ProgressTicker;
 	double StartTime = 0.0;
 	bool bBurstStarted = false;
@@ -72,8 +70,7 @@ struct FTerAttackMovementState
 	UPROPERTY(Transient)
 	TObjectPtr<UAbilityTask_ApplyRootMotionConstantForce> Task;
 	TWeakObjectPtr<const UTerAnimNotifyState_AttackMovement> Window;
-	TWeakObjectPtr<UAnimInstance> AnimInstance;
-	TEnumAsByte<ERootMotionMode::Type> PreviousRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
+	TWeakObjectPtr<UTerPlayerCombatComponent> Combat;
 };
 
 /** Combo attacks, including sprint and jump weak attacks. */
@@ -118,8 +115,7 @@ private:
 	void StartJumpAttackEnd();
 	UFUNCTION()
 	void OnJumpAttackLanded(const FHitResult& Hit);
-	TWeakObjectPtr<UAnimInstance> JumpAttackAnimInstance;
-	TEnumAsByte<ERootMotionMode::Type> JumpAttackPreviousRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
+	TWeakObjectPtr<UTerPlayerCombatComponent> JumpAttackCombat;
 	bool bJumpAttackLanded = false;
 	bool bJumpAttackEndStarted = false;
 
