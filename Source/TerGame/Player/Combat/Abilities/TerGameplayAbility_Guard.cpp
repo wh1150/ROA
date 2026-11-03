@@ -94,6 +94,7 @@ void UTerGameplayAbility_Guard::ActivateAbility(const FGameplayAbilitySpecHandle
 	}
 
 	ActiveCombat = Combat;
+	Combat->StopHitRecoveryMontage();
 	GuardAnimInstance = AnimInstance;
 	ActiveGuardMotion = GuardMotion;
 	ActiveEquipmentSlot = EquipmentSlot;

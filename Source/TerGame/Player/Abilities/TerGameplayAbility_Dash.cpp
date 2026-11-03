@@ -136,6 +136,7 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 	ActiveCombat = Character->GetPlayerCombatComponent();
 	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())
 	{
+		Combat->StopHitRecoveryMontage();
 		Combat->StopChargePush();
 		if (Combat->CanCancelReactionWithDash())
 		{
