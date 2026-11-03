@@ -17,6 +17,8 @@ struct FTerArmorVFXAttachment;
 struct FTerArmorVFXEffect;
 struct FTerArmorVFXPart;
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerArmorDeathPresentationFinishedDelegate, AActor*, DeadActor);
+
 USTRUCT()
 struct FTerArmorVFXRuntimePart
 {
@@ -46,6 +48,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Armor VFX|Test")
 	bool bShowDamageWhileIntact = false;
 
+	/** Fires when the corpse has dissolved. A bound listener owns the actor's lifetime; unbound, the actor is destroyed. */
+	UPROPERTY(BlueprintAssignable, Category="Armor VFX|Death")
+	FTerArmorDeathPresentationFinishedDelegate OnDeathPresentationFinished;
+
 	UFUNCTION(BlueprintCallable, Category="Armor VFX|Test")
 	void SetShowDamageWhileIntact(bool bShow);
 
@@ -62,6 +68,12 @@ public:
 	void ResetPresentationForReuse();
 
 	void SetDamageBudgetGranted(bool bGranted);
+	bool IsDamageBudgetGranted() const { return bDamageBudgetGranted; }
+
+	/** True between the explosion and the start of the dissolve. */
+	bool IsCorpseHolding() const { return DeathPhase == EDeathPhase::Exploded; }
+	/** Skips the remaining corpse hold and starts the dissolve now. */
+	void ExpireCorpse();
 
 protected:
 	virtual void BeginPlay() override;
@@ -70,6 +82,8 @@ protected:
 private:
 	UFUNCTION() void HandleArmorChanged(FName EntryId, float CurrentArmor, float MaxArmor);
 	UFUNCTION() void HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection);
+	/** Combat clears reaction overrides on every ability system initialization, so this runs after each one. */
+	void ApplyDeathMontageOverride();
 	void UpdatePart(int32 Index, bool bBroken, bool bAllowBreakBurst);
 	void UpdateVisuals(int32 Index, bool bBroken, bool bSpawnPieces);
 	void RefreshDamageRegistration();
@@ -91,6 +105,8 @@ private:
 	FTimerHandle DeathWatchdog;
 	FTimerHandle DissolveTimer;
 	FTimerHandle CleanupTimer;
+	FDelegateHandle CombatInitializedHandle;
+	/** Every owned primitive, so death can switch off all collision but ragdoll/weapons and reuse can restore it. */
 	struct FInitialPrimitiveState
 	{
 		TWeakObjectPtr<UPrimitiveComponent> Component;
@@ -100,6 +116,7 @@ private:
 		FName CollisionProfile;
 		FCollisionResponseContainer Responses;
 		ECollisionEnabled::Type Collision = ECollisionEnabled::NoCollision;
+		ECollisionChannel ObjectType = ECC_WorldDynamic;
 	};
 	TArray<FInitialPrimitiveState> InitialPrimitives;
 	TArray<TWeakObjectPtr<USkeletalMeshComponent>> DissolveMeshes;

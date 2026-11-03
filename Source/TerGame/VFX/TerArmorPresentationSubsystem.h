@@ -13,6 +13,13 @@ class UTerArmorVFXComponent;
 class UStaticMesh;
 struct FTerArmorDebrisPiece;
 
+/** Higher priority bursts may replace lower or equal priority bursts when the world budget is full. */
+enum class ETerArmorBurstPriority : uint8
+{
+	Break,
+	Death,
+};
+
 /** Bounded cosmetic resources; timers exist only while their tracked resources exist. */
 UCLASS()
 class TERGAME_API UTerArmorPresentationSubsystem : public UWorldSubsystem
@@ -20,11 +27,13 @@ class TERGAME_API UTerArmorPresentationSubsystem : public UWorldSubsystem
 	GENERATED_BODY()
 public:
 	bool IsInDetailRange(const FVector& Position) const;
-	UNiagaraComponent* SpawnBurst(UNiagaraSystem* System, const FTransform& Transform);
+	UNiagaraComponent* SpawnBurst(UNiagaraSystem* System, const FTransform& Transform, ETerArmorBurstPriority Priority);
+	/** Pieces are placed from the source bone pose when they activate, not when they are queued. */
 	void SpawnDebris(TConstArrayView<FTerArmorDebrisPiece> Pieces, USkeletalMeshComponent* Source,
 		const FVector& Origin, const FVector& OwnerVelocity);
 	void UpdateDamageSource(UTerArmorVFXComponent* Source, bool bWanted);
-	bool RegisterCorpse(UTerArmorVFXComponent* Source);
+	/** Tracks a holding corpse. Over budget, the farthest holding corpse (possibly Source) starts dissolving at once. */
+	void RegisterCorpse(UTerArmorVFXComponent* Source);
 	void Unregister(UTerArmorVFXComponent* Source);
 	virtual void Deinitialize() override;
 private:
@@ -33,24 +42,35 @@ private:
 		TWeakObjectPtr<AStaticMeshActor> Actor;
 		double Expires = 0.0;
 	};
+	struct FPendingDebris
+	{
+		TWeakObjectPtr<USkeletalMeshComponent> Source;
+		TWeakObjectPtr<UStaticMesh> Mesh;
+		FName Bone;
+		FTransform BoneLocalTransform;
+		FVector Origin = FVector::ZeroVector;
+		FVector OwnerVelocity = FVector::ZeroVector;
+	};
+	struct FBurstSlot
+	{
+		TWeakObjectPtr<UNiagaraComponent> Component;
+		double Expires = 0.0;
+		FVector Location = FVector::ZeroVector;
+		ETerArmorBurstPriority Priority = ETerArmorBurstPriority::Break;
+	};
+
 	void RefreshDamageBudget();
 	void ReleaseExpiredDebris();
 	void ScheduleDebrisExpiry();
 	void ProcessDebrisQueue();
 	UFUNCTION() void HandleBurstFinished(UNiagaraComponent* Component);
+	bool ReleaseBurst(UNiagaraComponent* Component, bool bImmediate);
 	void ReleaseExpiredBursts();
 	void ScheduleBurstExpiry();
 	FVector ViewLocation() const;
+
 	TArray<FDebrisSlot> Debris;
-	struct FPendingDebris
-	{
-		TWeakObjectPtr<USkeletalMeshComponent> Source;
-		TWeakObjectPtr<UStaticMesh> Mesh;
-		FTransform Transform;
-		FVector Velocity;
-	};
 	TArray<FPendingDebris> PendingDebris;
-	struct FBurstSlot { TWeakObjectPtr<UNiagaraComponent> Component; double Expires=0; };
 	TArray<FBurstSlot> Bursts;
 	TArray<TWeakObjectPtr<UTerArmorVFXComponent>> DamageSources;
 	TArray<TWeakObjectPtr<UTerArmorVFXComponent>> Corpses;

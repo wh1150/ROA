@@ -23,22 +23,67 @@ FVector UTerArmorPresentationSubsystem::ViewLocation() const
 bool UTerArmorPresentationSubsystem::IsInDetailRange(const FVector& Position) const
 {
 	return GetWorld() && GetWorld()->GetNetMode() != NM_DedicatedServer
-		&& FVector::DistSquared(Position, ViewLocation()) <= FMath::Square(GetDefault<UTerArmorPresentationSettings>()->DetailDistance);
+		&& FVector::DistSquared(Position, ViewLocation())
+			<= FMath::Square(GetDefault<UTerArmorPresentationSettings>()->DetailDistance);
 }
 
-UNiagaraComponent* UTerArmorPresentationSubsystem::SpawnBurst(UNiagaraSystem* System, const FTransform& Transform)
+UNiagaraComponent* UTerArmorPresentationSubsystem::SpawnBurst(UNiagaraSystem* System, const FTransform& Transform,
+	const ETerArmorBurstPriority Priority)
 {
-	if (bShuttingDown || !System || !IsInDetailRange(Transform.GetLocation())) return nullptr;
+	const UTerArmorPresentationSettings* Settings = GetDefault<UTerArmorPresentationSettings>();
+	if (bShuttingDown || !System || Settings->MaxBurstSystems <= 0 || !IsInDetailRange(Transform.GetLocation()))
+	{
+		return nullptr;
+	}
+
 	ReleaseExpiredBursts();
-	if (Bursts.Num() >= GetDefault<UTerArmorPresentationSettings>()->MaxBurstSystems) return nullptr;
+	if (Bursts.Num() >= Settings->MaxBurstSystems)
+	{
+		// Replace the lowest priority, farthest burst. Never replace a higher priority or a nearer equal one.
+		const FVector View = ViewLocation();
+		const double NewDistance = FVector::DistSquared(Transform.GetLocation(), View);
+		int32 VictimIndex = INDEX_NONE;
+		double VictimDistance = 0.0;
+		for (int32 Index = 0; Index < Bursts.Num(); ++Index)
+		{
+			const FBurstSlot& Slot = Bursts[Index];
+			const double Distance = FVector::DistSquared(Slot.Location, View);
+			if (Slot.Priority > Priority || (Slot.Priority == Priority && Distance <= NewDistance))
+			{
+				continue;
+			}
+			if (VictimIndex == INDEX_NONE || Slot.Priority < Bursts[VictimIndex].Priority
+				|| (Slot.Priority == Bursts[VictimIndex].Priority && Distance > VictimDistance))
+			{
+				VictimIndex = Index;
+				VictimDistance = Distance;
+			}
+		}
+		if (VictimIndex == INDEX_NONE)
+		{
+			return nullptr;
+		}
+		if (UNiagaraComponent* Victim = Bursts[VictimIndex].Component.Get())
+		{
+			ReleaseBurst(Victim, true);
+		}
+		else
+		{
+			Bursts.RemoveAt(VictimIndex);
+		}
+	}
+
 	UNiagaraComponent* Component = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, System,
-		Transform.GetLocation(), Transform.Rotator(), Transform.GetScale3D(), false, false, ENCPoolMethod::ManualRelease, true);
+		Transform.GetLocation(), Transform.Rotator(), Transform.GetScale3D(), false, false,
+		ENCPoolMethod::ManualRelease, true);
 	if (Component)
 	{
-		FBurstSlot Slot; Slot.Component=Component;
-		Slot.Expires=GetWorld()->GetTimeSeconds()+FMath::Max(0.1f,GetDefault<UTerArmorPresentationSettings>()->MaxBurstLifetime);
-		Bursts.Add(Slot);
-		Component->OnSystemFinished.AddUniqueDynamic(this,&ThisClass::HandleBurstFinished);
+		FBurstSlot& Slot = Bursts.AddDefaulted_GetRef();
+		Slot.Component = Component;
+		Slot.Expires = GetWorld()->GetTimeSeconds() + FMath::Max(0.1f, Settings->MaxBurstLifetime);
+		Slot.Location = Transform.GetLocation();
+		Slot.Priority = Priority;
+		Component->OnSystemFinished.AddUniqueDynamic(this, &ThisClass::HandleBurstFinished);
 		ScheduleBurstExpiry();
 	}
 	return Component;
@@ -46,85 +91,147 @@ UNiagaraComponent* UTerArmorPresentationSubsystem::SpawnBurst(UNiagaraSystem* Sy
 
 void UTerArmorPresentationSubsystem::HandleBurstFinished(UNiagaraComponent* Component)
 {
-	if (!Component || !Bursts.RemoveAll([Component](const FBurstSlot& Slot) { return Slot.Component==Component; })) return;
-	Component->OnSystemFinished.RemoveDynamic(this,&ThisClass::HandleBurstFinished);
+	if (ReleaseBurst(Component, false) && !bShuttingDown)
+	{
+		ScheduleBurstExpiry();
+	}
+}
+
+bool UTerArmorPresentationSubsystem::ReleaseBurst(UNiagaraComponent* Component, const bool bImmediate)
+{
+	if (!Component || !Bursts.RemoveAll([Component](const FBurstSlot& Slot) { return Slot.Component == Component; }))
+	{
+		return false;
+	}
+	// Unbind first so an immediate deactivation does not re-enter HandleBurstFinished.
+	Component->OnSystemFinished.RemoveDynamic(this, &ThisClass::HandleBurstFinished);
+	if (bImmediate)
+	{
+		Component->DeactivateImmediate();
+	}
 	Component->ReleaseToPool();
-	if (!bShuttingDown) ScheduleBurstExpiry();
+	return true;
 }
 
 void UTerArmorPresentationSubsystem::ScheduleBurstExpiry()
 {
 	GetWorld()->GetTimerManager().ClearTimer(BurstTimer);
 	Bursts.RemoveAll([](const FBurstSlot& Slot) { return !Slot.Component.IsValid(); });
-	if (Bursts.IsEmpty() || bShuttingDown) return;
-	double Next=Bursts[0].Expires;
-	for (const auto& Slot : Bursts) Next=FMath::Min(Next,Slot.Expires);
-	GetWorld()->GetTimerManager().SetTimer(BurstTimer,this,&ThisClass::ReleaseExpiredBursts,
-		FMath::Max(0.01,Next-GetWorld()->GetTimeSeconds()),false);
+	if (Bursts.IsEmpty() || bShuttingDown)
+	{
+		return;
+	}
+	double Next = Bursts[0].Expires;
+	for (const FBurstSlot& Slot : Bursts)
+	{
+		Next = FMath::Min(Next, Slot.Expires);
+	}
+	GetWorld()->GetTimerManager().SetTimer(BurstTimer, this, &ThisClass::ReleaseExpiredBursts,
+		FMath::Max(0.01, Next - GetWorld()->GetTimeSeconds()), false);
 }
 
 void UTerArmorPresentationSubsystem::ReleaseExpiredBursts()
 {
-	const double Now=GetWorld()->GetTimeSeconds();
-	TArray<TWeakObjectPtr<UNiagaraComponent>,TInlineAllocator<32>> Expired;
-	for (const auto& Slot : Bursts)
-		if (Slot.Expires<=Now || (Slot.Component.IsValid() && Slot.Component->IsComplete())) Expired.Add(Slot.Component);
-	for (const auto& Weak : Expired)
-		if (UNiagaraComponent* Component=Weak.Get())
+	const double Now = GetWorld()->GetTimeSeconds();
+	TArray<TWeakObjectPtr<UNiagaraComponent>, TInlineAllocator<32>> Expired;
+	for (const FBurstSlot& Slot : Bursts)
+	{
+		if (Slot.Expires <= Now || (Slot.Component.IsValid() && Slot.Component->IsComplete()))
 		{
-			Component->DeactivateImmediate();
-			HandleBurstFinished(Component);
+			Expired.Add(Slot.Component);
 		}
+	}
+	for (const TWeakObjectPtr<UNiagaraComponent>& Weak : Expired)
+	{
+		ReleaseBurst(Weak.Get(), true);
+	}
 	ScheduleBurstExpiry();
 }
 
 void UTerArmorPresentationSubsystem::SpawnDebris(TConstArrayView<FTerArmorDebrisPiece> Pieces,
 	USkeletalMeshComponent* Source, const FVector& Origin, const FVector& OwnerVelocity)
 {
-	if (bShuttingDown || !Source || !IsInDetailRange(Origin)) return;
+	if (bShuttingDown || !Source || !IsInDetailRange(Origin))
+	{
+		return;
+	}
 	const UTerArmorPresentationSettings* Settings = GetDefault<UTerArmorPresentationSettings>();
-	if (Settings->MaxDebrisBodies <= 0) return;
-	int32 Spawned = 0;
+	if (Settings->MaxDebrisBodies <= 0)
+	{
+		return;
+	}
+
+	// Stored in the source's space so a queued piece still bursts from where the armor is when it activates.
+	const FVector LocalOrigin = Source->GetComponentTransform().InverseTransformPosition(Origin);
+	int32 Queued = 0;
 	for (const FTerArmorDebrisPiece& Piece : Pieces)
 	{
-		if (Spawned >= Settings->MaxPiecesPerBreak || PendingDebris.Num() >= Settings->MaxDebrisBodies) break;
-		if (!Piece.Mesh || !Source->DoesSocketExist(Piece.Bone)) continue;
-		FPendingDebris& Request=PendingDebris.AddDefaulted_GetRef();
-		Request.Source=Source; Request.Mesh=Piece.Mesh;
-		Request.Transform=Piece.BoneLocalTransform * Source->GetSocketTransform(Piece.Bone);
-		FVector Outward=(Request.Transform.GetLocation()-Origin).GetSafeNormal2D();
-		if (Outward.IsNearlyZero()) Outward=Source->GetForwardVector().GetSafeNormal2D();
-		Request.Velocity=OwnerVelocity+(Outward+FMath::VRand()*0.5f).GetSafeNormal2D()*FMath::FRandRange(400.0f,950.0f*2.0f/3.0f)
-			+ FVector(0,0,FMath::FRandRange(250.0f*2.0f/3.0f,300.0f));
-		++Spawned;
+		if (Queued >= Settings->MaxPiecesPerBreak || PendingDebris.Num() >= Settings->MaxDebrisBodies)
+		{
+			break;
+		}
+		if (!Piece.Mesh || !Source->DoesSocketExist(Piece.Bone))
+		{
+			continue;
+		}
+		FPendingDebris& Request = PendingDebris.AddDefaulted_GetRef();
+		Request.Source = Source;
+		Request.Mesh = Piece.Mesh;
+		Request.Bone = Piece.Bone;
+		Request.BoneLocalTransform = Piece.BoneLocalTransform;
+		Request.Origin = LocalOrigin;
+		Request.OwnerVelocity = OwnerVelocity;
+		++Queued;
 	}
 	if (!PendingDebris.IsEmpty() && !QueueTimer.IsValid())
-		QueueTimer=GetWorld()->GetTimerManager().SetTimerForNextTick(this,&ThisClass::ProcessDebrisQueue);
+	{
+		QueueTimer = GetWorld()->GetTimerManager().SetTimerForNextTick(this, &ThisClass::ProcessDebrisQueue);
+	}
 }
 
 void UTerArmorPresentationSubsystem::ProcessDebrisQueue()
 {
 	QueueTimer.Invalidate();
-	if (bShuttingDown) return;
-	ReleaseExpiredDebris();
-	const auto* Settings=GetDefault<UTerArmorPresentationSettings>();
-	const double Now=GetWorld()->GetTimeSeconds();
-	const int32 Count=FMath::Min(PendingDebris.Num(),FMath::Max(1,Settings->MaxDebrisActivationsPerFrame));
-	for (int32 QueueIndex=0; QueueIndex<Count; ++QueueIndex)
+	if (bShuttingDown)
 	{
-		const FPendingDebris& Request=PendingDebris[QueueIndex];
-		if (!Request.Source.IsValid() || !Request.Mesh.IsValid() || Settings->MaxDebrisBodies<=0) continue;
-		int32 SlotIndex = Debris.IndexOfByPredicate([Now](const FDebrisSlot& Slot) { return !Slot.Actor.IsValid() || Slot.Expires <= Now; });
+		return;
+	}
+	ReleaseExpiredDebris();
+	const UTerArmorPresentationSettings* Settings = GetDefault<UTerArmorPresentationSettings>();
+	const double Now = GetWorld()->GetTimeSeconds();
+	const int32 Count = FMath::Min(PendingDebris.Num(), FMath::Max(1, Settings->MaxDebrisActivationsPerFrame));
+	for (int32 QueueIndex = 0; QueueIndex < Count; ++QueueIndex)
+	{
+		const FPendingDebris& Request = PendingDebris[QueueIndex];
+		USkeletalMeshComponent* Source = Request.Source.Get();
+		if (!Source || !Request.Mesh.IsValid() || Settings->MaxDebrisBodies <= 0 || !Source->DoesSocketExist(Request.Bone))
+		{
+			continue;
+		}
+
+		int32 SlotIndex = Debris.IndexOfByPredicate([Now](const FDebrisSlot& Slot)
+		{
+			return !Slot.Actor.IsValid() || Slot.Expires <= Now;
+		});
 		if (SlotIndex == INDEX_NONE)
 		{
-			if (Debris.Num() < Settings->MaxDebrisBodies) SlotIndex = Debris.AddDefaulted();
+			if (Debris.Num() < Settings->MaxDebrisBodies)
+			{
+				SlotIndex = Debris.AddDefaulted();
+			}
 			else
 			{
 				SlotIndex = 0;
 				for (int32 Index = 1; Index < Debris.Num(); ++Index)
-					if (Debris[Index].Expires < Debris[SlotIndex].Expires) SlotIndex = Index;
+				{
+					if (Debris[Index].Expires < Debris[SlotIndex].Expires)
+					{
+						SlotIndex = Index;
+					}
+				}
 			}
 		}
+
 		FDebrisSlot& Slot = Debris[SlotIndex];
 		AStaticMeshActor* Actor = Slot.Actor.Get();
 		if (!Actor)
@@ -132,11 +239,27 @@ void UTerArmorPresentationSubsystem::ProcessDebrisQueue()
 			FActorSpawnParameters Params;
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 			Actor = GetWorld()->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), FTransform::Identity, Params);
-			if (!Actor) continue;
+			if (!Actor)
+			{
+				continue;
+			}
 			Actor->SetActorTickEnabled(false);
 			Actor->SetMobility(EComponentMobility::Movable);
 			Slot.Actor = Actor;
 		}
+
+		const FTransform Transform = Request.BoneLocalTransform * Source->GetSocketTransform(Request.Bone);
+		const FVector Origin = Source->GetComponentTransform().TransformPosition(Request.Origin);
+		FVector Outward = (Transform.GetLocation() - Origin).GetSafeNormal2D();
+		if (Outward.IsNearlyZero())
+		{
+			Outward = Source->GetForwardVector().GetSafeNormal2D();
+		}
+		const FVector Direction = (Outward + FMath::VRand() * Settings->DebrisDirectionJitter).GetSafeNormal2D();
+		const FVector Velocity = Request.OwnerVelocity
+			+ Direction * FMath::FRandRange(Settings->DebrisHorizontalSpeedMin, Settings->DebrisHorizontalSpeedMax)
+			+ FVector(0.0, 0.0, FMath::FRandRange(Settings->DebrisVerticalSpeedMin, Settings->DebrisVerticalSpeedMax));
+
 		UStaticMeshComponent* Mesh = Actor->GetStaticMeshComponent();
 		Mesh->SetSimulatePhysics(false);
 		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -148,17 +271,21 @@ void UTerArmorPresentationSubsystem::ProcessDebrisQueue()
 		Mesh->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
 		Mesh->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
 		Mesh->SetCollisionResponseToChannel(TerObjectType::Obstacle, ECR_Block);
-		Actor->SetActorTransform(Request.Transform);
+		Actor->SetActorTransform(Transform);
 		Actor->SetActorHiddenInGame(false);
 		Mesh->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
 		Mesh->SetSimulatePhysics(true);
-		Mesh->SetPhysicsLinearVelocity(Request.Velocity);
-		Mesh->SetPhysicsAngularVelocityInDegrees(FMath::VRand() * FMath::FRandRange(360.0f, 720.0f));
+		Mesh->SetPhysicsLinearVelocity(Velocity);
+		Mesh->SetPhysicsAngularVelocityInDegrees(
+			FMath::VRand() * FMath::FRandRange(Settings->DebrisSpinMin, Settings->DebrisSpinMax));
 		Slot.Expires = Now + FMath::Max(0.1f, Settings->DebrisLifetime);
 	}
-	PendingDebris.RemoveAt(0,Count,EAllowShrinking::No);
+	PendingDebris.RemoveAt(0, Count, EAllowShrinking::No);
 	ScheduleDebrisExpiry();
-	if (!PendingDebris.IsEmpty()) QueueTimer=GetWorld()->GetTimerManager().SetTimerForNextTick(this,&ThisClass::ProcessDebrisQueue);
+	if (!PendingDebris.IsEmpty())
+	{
+		QueueTimer = GetWorld()->GetTimerManager().SetTimerForNextTick(this, &ThisClass::ProcessDebrisQueue);
+	}
 }
 
 void UTerArmorPresentationSubsystem::ScheduleDebrisExpiry()
@@ -166,10 +293,18 @@ void UTerArmorPresentationSubsystem::ScheduleDebrisExpiry()
 	const double Now = GetWorld()->GetTimeSeconds();
 	double Next = TNumericLimits<double>::Max();
 	for (const FDebrisSlot& Slot : Debris)
-		if (Slot.Actor.IsValid() && Slot.Expires > Now) Next = FMath::Min(Next, Slot.Expires);
+	{
+		if (Slot.Actor.IsValid() && Slot.Expires > Now)
+		{
+			Next = FMath::Min(Next, Slot.Expires);
+		}
+	}
 	GetWorld()->GetTimerManager().ClearTimer(DebrisTimer);
 	if (Next != TNumericLimits<double>::Max())
-		GetWorld()->GetTimerManager().SetTimer(DebrisTimer, this, &ThisClass::ReleaseExpiredDebris, FMath::Max(0.01, Next - Now), false);
+	{
+		GetWorld()->GetTimerManager().SetTimer(DebrisTimer, this, &ThisClass::ReleaseExpiredDebris,
+			FMath::Max(0.01, Next - Now), false);
+	}
 }
 
 void UTerArmorPresentationSubsystem::ReleaseExpiredDebris()
@@ -177,7 +312,10 @@ void UTerArmorPresentationSubsystem::ReleaseExpiredDebris()
 	const double Now = GetWorld()->GetTimeSeconds();
 	for (FDebrisSlot& Slot : Debris)
 	{
-		if (Slot.Expires <= 0 || Slot.Expires > Now || !Slot.Actor.IsValid()) continue;
+		if (Slot.Expires <= 0 || Slot.Expires > Now || !Slot.Actor.IsValid())
+		{
+			continue;
+		}
 		UStaticMeshComponent* Mesh = Slot.Actor->GetStaticMeshComponent();
 		Mesh->SetSimulatePhysics(false);
 		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -190,8 +328,14 @@ void UTerArmorPresentationSubsystem::ReleaseExpiredDebris()
 
 void UTerArmorPresentationSubsystem::UpdateDamageSource(UTerArmorVFXComponent* Source, bool bWanted)
 {
-	if (bShuttingDown || !Source || !GetWorld() || GetWorld()->bIsTearingDown) return;
-	if (bWanted) DamageSources.AddUnique(Source);
+	if (bShuttingDown || !Source || !GetWorld() || GetWorld()->bIsTearingDown)
+	{
+		return;
+	}
+	if (bWanted)
+	{
+		DamageSources.AddUnique(Source);
+	}
 	else
 	{
 		DamageSources.Remove(Source);
@@ -199,44 +343,84 @@ void UTerArmorPresentationSubsystem::UpdateDamageSource(UTerArmorVFXComponent* S
 	}
 	RefreshDamageBudget();
 	if (!DamageSources.IsEmpty() && !GetWorld()->GetTimerManager().IsTimerActive(VisibilityTimer))
+	{
 		GetWorld()->GetTimerManager().SetTimer(VisibilityTimer, this, &ThisClass::RefreshDamageBudget,
 			FMath::Max(0.1f, GetDefault<UTerArmorPresentationSettings>()->VisibilityRefreshInterval), true);
+	}
 }
 
 void UTerArmorPresentationSubsystem::RefreshDamageBudget()
 {
-	if (bShuttingDown || !GetWorld() || GetWorld()->bIsTearingDown) return;
-	DamageSources.RemoveAll([](const auto& Weak) { return !Weak.IsValid() || !Weak->GetOwner(); });
-	const FVector View = ViewLocation();
-	DamageSources.Sort([View](const auto& A, const auto& B)
+	if (bShuttingDown || !GetWorld() || GetWorld()->bIsTearingDown)
 	{
-		return FVector::DistSquared(A->GetOwner()->GetActorLocation(), View) < FVector::DistSquared(B->GetOwner()->GetActorLocation(), View);
+		return;
+	}
+	DamageSources.RemoveAll([](const TWeakObjectPtr<UTerArmorVFXComponent>& Weak)
+	{
+		return !Weak.IsValid() || !Weak->GetOwner();
 	});
-	const auto* Settings = GetDefault<UTerArmorPresentationSettings>();
-	for (int32 Index = 0; Index < DamageSources.Num(); ++Index)
-		DamageSources[Index]->SetDamageBudgetGranted(Index < Settings->MaxDamagedCharacters
-			&& IsInDetailRange(DamageSources[Index]->GetOwner()->GetActorLocation()));
-	if (DamageSources.IsEmpty()) GetWorld()->GetTimerManager().ClearTimer(VisibilityTimer);
+	if (DamageSources.IsEmpty())
+	{
+		GetWorld()->GetTimerManager().ClearTimer(VisibilityTimer);
+		return;
+	}
+
+	// Characters already showing damage keep a distance bias so the budget edge does not toggle every refresh.
+	const UTerArmorPresentationSettings* Settings = GetDefault<UTerArmorPresentationSettings>();
+	const FVector View = ViewLocation();
+	const double KeepScale = FMath::Square(1.0 - FMath::Clamp(Settings->DamageBudgetHysteresis, 0.0f, 0.9f));
+	const double DetailDistanceSquared = FMath::Square(Settings->DetailDistance);
+	const bool bCanShow = GetWorld()->GetNetMode() != NM_DedicatedServer;
+	struct FCandidate
+	{
+		UTerArmorVFXComponent* Source;
+		double Score;
+	};
+	TArray<FCandidate, TInlineAllocator<32>> Candidates;
+	for (const TWeakObjectPtr<UTerArmorVFXComponent>& Weak : DamageSources)
+	{
+		UTerArmorVFXComponent* Source = Weak.Get();
+		const double DistanceSquared = FVector::DistSquared(Source->GetOwner()->GetActorLocation(), View);
+		Candidates.Add({ Source, DistanceSquared * (Source->IsDamageBudgetGranted() ? KeepScale : 1.0) });
+	}
+	Candidates.Sort([](const FCandidate& Left, const FCandidate& Right) { return Left.Score < Right.Score; });
+	for (int32 Index = 0; Index < Candidates.Num(); ++Index)
+	{
+		Candidates[Index].Source->SetDamageBudgetGranted(bCanShow && Index < Settings->MaxDamagedCharacters
+			&& Candidates[Index].Score <= DetailDistanceSquared);
+	}
 }
 
-bool UTerArmorPresentationSubsystem::RegisterCorpse(UTerArmorVFXComponent* Source)
+void UTerArmorPresentationSubsystem::RegisterCorpse(UTerArmorVFXComponent* Source)
 {
-	if (bShuttingDown || !Source || !Source->GetOwner()) return false;
-	Corpses.RemoveAll([](const auto& Weak) { return !Weak.IsValid() || !Weak->GetOwner(); });
-	const int32 Limit = FMath::Max(1, GetDefault<UTerArmorPresentationSettings>()->MaxCorpses);
+	if (bShuttingDown || !Source || !Source->GetOwner())
+	{
+		return;
+	}
+	Corpses.RemoveAll([](const TWeakObjectPtr<UTerArmorVFXComponent>& Weak)
+	{
+		return !Weak.IsValid() || !Weak->GetOwner() || !Weak->IsCorpseHolding();
+	});
 	Corpses.AddUnique(Source);
+
+	const int32 Limit = FMath::Max(1, GetDefault<UTerArmorPresentationSettings>()->MaxCorpses);
+	const FVector View = ViewLocation();
 	while (Corpses.Num() > Limit)
 	{
-		const FVector View=ViewLocation();
-		int32 Farthest=0;
-		for (int32 Index=1; Index<Corpses.Num(); ++Index)
-			if (FVector::DistSquared(Corpses[Index]->GetOwner()->GetActorLocation(),View)>
-				FVector::DistSquared(Corpses[Farthest]->GetOwner()->GetActorLocation(),View)) Farthest=Index;
-		const auto Culled=Corpses[Farthest]; Corpses.RemoveAt(Farthest);
-		if (Culled.Get()==Source) return false;
-		if (Culled.IsValid() && Culled->GetOwner()) Culled->GetOwner()->Destroy();
+		int32 Farthest = 0;
+		for (int32 Index = 1; Index < Corpses.Num(); ++Index)
+		{
+			if (FVector::DistSquared(Corpses[Index]->GetOwner()->GetActorLocation(), View)
+				> FVector::DistSquared(Corpses[Farthest]->GetOwner()->GetActorLocation(), View))
+			{
+				Farthest = Index;
+			}
+		}
+		UTerArmorVFXComponent* Expired = Corpses[Farthest].Get();
+		Corpses.RemoveAt(Farthest);
+		// Dissolving keeps the removal readable; the soft overrun lasts at most one dissolve duration.
+		Expired->ExpireCorpse();
 	}
-	return true;
 }
 
 void UTerArmorPresentationSubsystem::Unregister(UTerArmorVFXComponent* Source)
@@ -248,18 +432,32 @@ void UTerArmorPresentationSubsystem::Unregister(UTerArmorVFXComponent* Source)
 
 void UTerArmorPresentationSubsystem::Deinitialize()
 {
-	bShuttingDown=true;
+	bShuttingDown = true;
 	GetWorld()->GetTimerManager().ClearTimer(VisibilityTimer);
 	GetWorld()->GetTimerManager().ClearTimer(DebrisTimer);
 	GetWorld()->GetTimerManager().ClearTimer(QueueTimer);
 	GetWorld()->GetTimerManager().ClearTimer(BurstTimer);
 	while (!Bursts.IsEmpty())
 	{
-		const auto Weak=Bursts.Last().Component;
-		if (UNiagaraComponent* Component=Weak.Get()) { Component->DeactivateImmediate(); HandleBurstFinished(Component); }
-		else Bursts.Pop();
+		if (UNiagaraComponent* Component = Bursts.Last().Component.Get())
+		{
+			ReleaseBurst(Component, true);
+		}
+		else
+		{
+			Bursts.Pop();
+		}
 	}
-	for (const FDebrisSlot& Slot : Debris) if (Slot.Actor.IsValid()) Slot.Actor->Destroy();
-	Debris.Reset(); PendingDebris.Reset(); Bursts.Reset(); DamageSources.Reset(); Corpses.Reset();
+	for (const FDebrisSlot& Slot : Debris)
+	{
+		if (Slot.Actor.IsValid())
+		{
+			Slot.Actor->Destroy();
+		}
+	}
+	Debris.Reset();
+	PendingDebris.Reset();
+	DamageSources.Reset();
+	Corpses.Reset();
 	Super::Deinitialize();
 }

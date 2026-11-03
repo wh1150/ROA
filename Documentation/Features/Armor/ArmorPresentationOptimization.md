@@ -51,15 +51,15 @@ print(unreal.TerArmorVFXEditorLibrary.validate_armored_walkers())
 |---|---:|---|
 | 물리 파편 | 128개/월드 | 가장 오래된 활성 슬롯 재사용 |
 | 부위 파괴당 파편 | 32개 | 나머지 생략 |
-| 파편 활성화 | 8개/프레임 | 다음 프레임으로 분산 |
-| 순간 Niagara | 24개/월드 | 새 폭발 생략 |
-| 손상 연기·스파크 | 가까운 몬스터 16마리 | 나머지 연출 중지, 0.5초마다 거리 재평가 |
-| 시체 | 16구/월드 | 가장 먼 시체 제거 |
+| 파편 활성화 | 8개/프레임 | 다음 프레임으로 분산. 위치는 활성화 시점의 본 자세로 계산 |
+| 순간 Niagara | 24개/월드 | 사망 폭발은 가장 먼 파괴 연출을 교체. 파괴 연출은 더 먼 파괴 연출만 교체하고, 대상이 없으면 생략 |
+| 손상 연기·스파크 | 가까운 몬스터 16마리 | 나머지 연출 중지, 0.5초마다 거리 재평가. 이미 표시 중인 몬스터는 거리 15% 우대(히스테리시스) |
+| 시체 | 유지 중 16구/월드 (소프트 상한) | 가장 먼 유지 중 시체가 즉시 디졸브 시작. 순간 삭제하지 않음 |
 | 상세 표현 거리 | 60m | 파편·순간 폭발·손상 연출 생략 |
 | 파편 수명 | 5초 | 물리·충돌 중지, 풀로 반환 |
 | 순간 Niagara 최대 수명 | 8초 | 완료되지 않은 연출도 강제 반환 |
 
-최대 부하에서는 먼 시체가 4초보다 일찍 제거되거나 파편·VFX가 생략될 수 있다. 장갑 수치와 피격 판정에는 이 예산을 적용하지 않는다. 게임플레이 액터는 현재 풀링하지 않는다. 미래에 재사용한다면 체력·Combat·이동·AI 상태 복구와 별도로 `ResetPresentationForReuse()`를 호출해야 한다.
+최대 부하에서는 먼 시체가 4초보다 일찍 디졸브되거나 파편·VFX가 생략될 수 있다. 파편 속도·회전 범위도 같은 설정의 `Debris` 분류에서 조정한다. 장갑 수치와 피격 판정에는 이 예산을 적용하지 않는다. 게임플레이 액터는 현재 풀링하지 않는다. 미래에 재사용한다면 체력·Combat·이동·AI 상태 복구와 별도로 `ResetPresentationForReuse()`를 호출해야 한다.
 
 장갑 표현 컴포넌트에는 Tick이 없다. 부위 파괴·사망·수명 종료 이벤트와 일회성 타이머를 사용한다. 거리 재평가 반복 타이머는 손상 표현 후보가 있을 때만 존재한다. 타이머는 게임 월드 시간 기준이며 액터별 CustomTimeDilation과 일치하는지는 실기 검증 대상이다.
 
@@ -86,3 +86,12 @@ print(unreal.TerArmorVFXEditorLibrary.validate_armored_walkers())
 - 패키지/Cook, 멀티플레이, Unreal Insights CPU/GPU 측정, 연출 상한을 초과하는 대규모 부하: 미실행. 수치상 프레임 개선이나 Cook 결과를 확정하지 않는다.
 
 첫 실제 빌드에서 발견된 follower pose 보호 멤버 접근은 공개 `SetLeaderPoseComponent`로, Niagara private 헤더 의존은 exported stack utility로 교체했다. 재컴파일 표시는 exported `MarkNodeRequiresSynchronization`을 사용한다. 이관 코드의 `BlueprintGraph` 모듈 의존성도 추가한 뒤 실제 빌드·링크 성공을 확인했다.
+
+## 2차 수정 (리뷰 반영)
+
+- 사망 몽타주 오버라이드: 워커는 컴포넌트 BeginPlay 이후 ASC를 초기화하고, `UTerCombatComponent`는 초기화 때 오버라이드를 비운다. 그래서 실제 데미지로 사망하면 장갑형 사망 몽타주 대신 일반 몽타주가 재생되고, 폭발이 Notify가 아닌 watchdog으로 넘어갔다. Combat이 초기화를 마칠 때마다 `OnAbilitySystemInitialized`를 발행하고, `UTerArmorVFXComponent`가 이를 받아 오버라이드를 다시 등록한다. 플레이어 가드의 초기화 시 정리 동작은 유지한다.
+- 사망 충돌: 폭발 시 래그돌 때문에 액터 충돌을 다시 켜는데, 이전에는 Capsule·HurtBox만 다시 껐다. 이제 BeginPlay에 모든 프리미티브의 충돌 상태를 기록하고, 폭발 때 본체 메시와 `ArmorDeathWeapon` 외에는 모두 끈다. 재사용 리셋도 본체 메시를 포함한 전체를 복원한다.
+- 액터 수명: 디졸브가 끝나면 `OnDeathPresentationFinished`를 발행한다. 바인딩이 있으면 수신자(스폰·풀 시스템)가 파괴나 반환을 결정하고, 없으면 기존처럼 `Destroy`한다.
+- BP 계약 검증: `UTerArmorWalkerValidator`가 Armor VFX 컴포넌트를 가진 BP를 검사한다. 장갑 엔트리↔프로필 파츠의 EntryId 일치, HurtBox 이름 존재, `ArmorVisual`+EntryId 태그 메시, `CorpseDissolve` 메시 재질이 프로필 Intact에서 파생되는지, `ArmorRemnant_Body`가 합쳐진 잔류 메시를 쓰는지 확인한다.
+- 테스트: `Ter.Boss.ArmorResolve` 자동화 테스트가 감쇠 비율, 파괴 후 배율, 고갈 1회, 부위 판정, 구간 중복 소모 방지, 복구를 검사한다.
+- BeginPlay의 잔류 메시·머티리얼 정규화는 이전에 저장된 배치 인스턴스용 임시 코드다. 해당 맵들을 다시 저장하면 제거한다.
