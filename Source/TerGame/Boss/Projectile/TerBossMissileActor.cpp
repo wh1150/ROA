@@ -1,6 +1,7 @@
 #include "Boss/Projectile/TerBossMissileActor.h"
 #include "Boss/Projectile/TerMissileImpactIndicator.h"
 #include "Boss/TerBossGameplayTags.h"
+#include "Camera/ScreenEffect/TerScreenEffect.h"
 
 #include "Components/AudioComponent.h"
 #include "Components/SphereComponent.h"
@@ -210,6 +211,11 @@ void ABossMissileActor::Impact(const FHitResult& Hit)
 	}
 	ClearImpactIndicator();
 	ApplyExplosionDamage(Hit.ImpactPoint);
+	if (ScreenEffectEntryTag.IsValid())
+	{
+		UTerScreenEffectFunctions::PlayScreenEffectInRadius(this, ScreenEffectEntryTag,
+			Hit.ImpactPoint, ScreenEffectInnerRadius, ScreenEffectOuterRadius, GetOwner());
+	}
 	OnImpact(Hit);
 	Destroy();
 }
