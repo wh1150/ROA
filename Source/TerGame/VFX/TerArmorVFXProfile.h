@@ -25,6 +25,8 @@ struct TERGAME_API FTerArmorDebrisPiece
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) TObjectPtr<UStaticMesh> Mesh;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) FName Bone;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) FTransform BoneLocalTransform;
+	/** Bone-space launch direction for split plates (front/back). Zero launches radially from the break. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) FVector LaunchDirection = FVector::ZeroVector;
 };
 
 USTRUCT(BlueprintType)

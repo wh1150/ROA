@@ -141,4 +141,11 @@ print(unreal.TerArmorVFXEditorLibrary.validate_armored_walkers())
   - 시체는 디졸브·제거·시체 상한에서 제외된다. `CorpseHoldTime`(4초) 뒤에는 사망 연기·스파크만 서서히 꺼지고 손상 연출 예산에서 빠진다.
   - 몬스터가 스트리밍 레벨에 배치된다는 전제다. 런타임에 퍼시스턴트 레벨로 스폰되는 몬스터라면 맵이 바뀔 때까지 남는다. 시체와 파편 수에 상한이 없으므로 한 레벨에 많이 배치하는 경우 물리 바디 수를 측정해야 한다.
   - PIE 확인: 몸통 파괴 7.5초 뒤 파편 4개 유지, 사망 폭발 8초 뒤 시체 유지·디졸브 없음·연기와 스파크 12개 → 0개.
-- 손상 연기 `NS_WalkerArmorDamage_Smoke`는 새 `MI_WalkerArmorDamage_Smoke`(부모 `M_WalkerArmorDamage_Smoke`)를 쓴다. 조명을 받는 반투명 머티리얼로, 연기 텍스처 명암을 어두운 갈색 두 톤(`SmokeShadow`/`SmokeHighlight`) 사이에서 보간한다. 불투명도는 파티클 수명 알파 × `SmokeOpacity` 0.18 × 표면 페이드(`SurfaceFadeDistance` 25cm)다. 배경에 맞춰 조정할 때는 MI의 이 값들만 바꾼다. 사망 폭발·작은 폭발 버스트 안의 연기는 팩 원본 머티리얼을 그대로 쓴다.
+- 손상 연기 `NS_WalkerArmorDamage_Smoke`는 새 `MI_WalkerArmorDamage_Smoke`(부모 `M_WalkerArmorDamage_Smoke`)를 쓴다. 조명을 받는 반투명 머티리얼로, 연기 텍스처 명암을 어두운 갈색 두 톤(`SmokeShadow`/`SmokeHighlight`) 사이에서 보간한다. 불투명도는 파티클 수명 알파 × `SmokeOpacity` 0.32 × 표면 페이드(`SurfaceFadeDistance` 25cm)다. 배경에 맞춰 조정할 때는 MI의 이 값들만 바꾼다. 사망 폭발·작은 폭발 버스트 안의 연기는 팩 원본 머티리얼을 그대로 쓴다.
+
+## 흉갑 파편 앞뒤 분할 (2026-11-03)
+
+- 몸통(Body) 파편은 본별 삼각형 묶음을 기준 자세에서 본보다 앞(+Y)인지 뒤인지로 다시 나눠 앞판(`_Front`)·등판(`_Back`)을 따로 만든다. 한쪽이 삼각형 12개 미만이면 나누지 않는다. A는 허리·흉갑 각 2조각(총 4), B는 목·허리·흉갑 각 2조각(총 6)이다.
+- 나눈 조각은 `FTerArmorDebrisPiece::LaunchDirection`(본 공간)에 자기 쪽 방향이 들어 있어 앞판은 앞으로, 등판은 뒤로 튕긴다. 값이 0인 다른 부위 조각은 기존처럼 부위 중심에서 바깥으로 튕긴다.
+- 재제작: 에디터 Python `unreal.TerArmorVFXEditorLibrary.rebake_body_debris(True)`로 대상 확인 후 `False`로 실행한다. 몸통 파편과 네 프로필만 바뀌며 실행 전 `Saved/CodexBackups/ArmorBodyDebris_날짜/`에 백업한다. 전체 제작 도구(`optimize_armored_walkers`)도 같은 분할을 적용한다.
+- PIE 확인(파괴 0.6초 뒤, 몬스터 기준 앞뒤 거리): A 앞판 +149/+158cm·등판 −163/−221cm, B 앞판 +50~+270cm·등판 −142~−233cm. 이전 통짜 조각 5개는 참조가 없어 삭제했다.

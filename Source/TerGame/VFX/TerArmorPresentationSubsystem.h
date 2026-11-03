@@ -51,6 +51,7 @@ private:
 		FVector Origin = FVector::ZeroVector;
 		FVector OwnerVelocity = FVector::ZeroVector;
 		bool bKeepUntilLevelUnload = false;
+		FVector LaunchDirection = FVector::ZeroVector;
 	};
 	struct FBurstSlot
 	{

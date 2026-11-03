@@ -183,6 +183,7 @@ void UTerArmorPresentationSubsystem::SpawnDebris(TConstArrayView<FTerArmorDebris
 		Request.BoneLocalTransform = Piece.BoneLocalTransform;
 		Request.Origin = LocalOrigin;
 		Request.OwnerVelocity = OwnerVelocity;
+		Request.LaunchDirection = Piece.LaunchDirection;
 		Request.bKeepUntilLevelUnload = bKeepUntilLevelUnload;
 		++Queued;
 	}
@@ -266,7 +267,9 @@ void UTerArmorPresentationSubsystem::ProcessDebrisQueue()
 
 		const FTransform Transform = Request.BoneLocalTransform * Source->GetSocketTransform(Request.Bone);
 		const FVector Origin = Source->GetComponentTransform().TransformPosition(Request.Origin);
-		FVector Outward = (Transform.GetLocation() - Origin).GetSafeNormal2D();
+		FVector Outward = Request.LaunchDirection.IsNearlyZero()
+			? (Transform.GetLocation() - Origin).GetSafeNormal2D()
+			: Source->GetSocketTransform(Request.Bone).TransformVectorNoScale(Request.LaunchDirection).GetSafeNormal2D();
 		if (Outward.IsNearlyZero())
 		{
 			Outward = Source->GetForwardVector().GetSafeNormal2D();

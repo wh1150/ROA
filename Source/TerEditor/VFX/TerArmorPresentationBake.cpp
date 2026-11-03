@@ -184,7 +184,8 @@ struct FWork
 		return true;
 	}
 
-	TArray<FTerArmorDebrisPiece> BakePieces(USkeletalMesh* Source);
+	TArray<FTerArmorDebrisPiece> BakePieces(USkeletalMesh* Source, bool bSplitFrontBack);
+	bool SaveChanged();
 	USkeletalMesh* MergeRetained(const FString& Variant);
 	bool ConfigureNiagara();
 	bool ConfigureDissolve();
@@ -192,7 +193,7 @@ struct FWork
 	bool Execute();
 };
 
-TArray<FTerArmorDebrisPiece> FWork::BakePieces(USkeletalMesh* Source)
+TArray<FTerArmorDebrisPiece> FWork::BakePieces(USkeletalMesh* Source, const bool bSplitFrontBack)
 {
 	if (const auto* Existing = BakedPieces.Find(Source)) return *Existing;
 	TArray<FTerArmorDebrisPiece> Result;
@@ -226,10 +227,33 @@ TArray<FTerArmorDebrisPiece> FWork::BakePieces(USkeletalMesh* Source)
 	for (int32 Bone=0; Bone<RefPose.Num(); ++Bone)
 		if (const int32 Parent=Source->GetRefSkeleton().GetParentIndex(Bone); Parent != INDEX_NONE) RefPose[Bone] *= RefPose[Parent];
 	TArray<int32> Bones; Groups.GetKeys(Bones); Bones.Sort();
+	// A torso bone group wraps around the body; split it into front and back plates so each falls away on its own side.
+	struct FCluster { int32 Bone; TArray<int32> Triangles; const TCHAR* Suffix; };
+	TArray<FCluster> Clusters;
+	constexpr int32 MinSplitTriangles = 12;
 	for (int32 Bone : Bones)
 	{
+		if (!bSplitFrontBack)
+		{
+			Clusters.Add({ Bone, Groups[Bone], TEXT("") });
+			continue;
+		}
+		const double BoneForward = RefPose[Bone].GetLocation().Y;   // the skeleton faces +Y
+		TArray<int32> Front, Back;
+		for (int32 Index : Groups[Bone])
+		{
+			double CentroidForward = 0.0;
+			for (int32 C=0; C<3; ++C) CentroidForward += Vertices.VertexPosition(Triangles[Index].Vertices[C]).Y / 3.0;
+			(CentroidForward >= BoneForward ? Front : Back).Add(Index);
+		}
+		if (Front.Num() < MinSplitTriangles || Back.Num() < MinSplitTriangles) Clusters.Add({ Bone, Groups[Bone], TEXT("") });
+		else { Clusters.Add({ Bone, MoveTemp(Front), TEXT("_Front") }); Clusters.Add({ Bone, MoveTemp(Back), TEXT("_Back") }); }
+	}
+	for (const FCluster& Cluster : Clusters)
+	{
+		const int32 Bone = Cluster.Bone;
 		FBox Bounds(ForceInit);
-		for (int32 Index : Groups[Bone]) for (int32 C=0; C<3; ++C)
+		for (int32 Index : Cluster.Triangles) for (int32 C=0; C<3; ++C)
 			Bounds += RefPose[Bone].InverseTransformPosition(FVector(Vertices.VertexPosition(Triangles[Index].Vertices[C])));
 		const FVector Center = Bounds.GetCenter();
 		FMeshDescription Description;
@@ -241,7 +265,7 @@ TArray<FTerArmorDebrisPiece> FWork::BakePieces(USkeletalMesh* Source)
 			const FPolygonGroupID Group = Description.CreatePolygonGroup(); MaterialGroups.Add(Group);
 			Attr.GetPolygonGroupMaterialSlotNames()[Group] = FName(*FString::Printf(TEXT("Slot_%d"), Index));
 		}
-		for (int32 Index : Groups[Bone])
+		for (int32 Index : Cluster.Triangles)
 		{
 			TArray<FVertexInstanceID, TInlineAllocator<3>> Corners;
 			for (int32 Corner=0; Corner<3; ++Corner)
@@ -263,7 +287,7 @@ TArray<FTerArmorDebrisPiece> FWork::BakePieces(USkeletalMesh* Source)
 			}
 			Description.CreatePolygon(MaterialGroups[Triangles[Index].Material], Corners);
 		}
-		const FString Name=TEXT("SM_")+Source->GetName()+TEXT("_")+Source->GetRefSkeleton().GetBoneName(Bone).ToString();
+		const FString Name=TEXT("SM_")+Source->GetName()+TEXT("_")+Source->GetRefSkeleton().GetBoneName(Bone).ToString()+Cluster.Suffix;
 		UPackage* Package=CreatePackage(*(MeshRoot+TEXT("Optimized/Debris/")+Name));
 		UStaticMesh* Fragment=LoadObject<UStaticMesh>(nullptr,*(Package->GetName()+TEXT(".")+Name),nullptr,LOAD_NoWarn);
 		if (Fragment && Package->IsDirty()) { Fail(TEXT("Save generated fragments before rebaking.")); return {}; }
@@ -285,6 +309,8 @@ TArray<FTerArmorDebrisPiece> FWork::BakePieces(USkeletalMesh* Source)
 		Body->InvalidatePhysicsData(); Body->CreatePhysicsMeshes();
 		FTerArmorDebrisPiece& Piece=Result.AddDefaulted_GetRef(); Piece.Mesh=Fragment;
 		Piece.Bone=Source->GetRefSkeleton().GetBoneName(Bone); Piece.BoneLocalTransform=FTransform(Center);
+		if (*Cluster.Suffix)   // split plates fly off on their own side of the body
+			Piece.LaunchDirection=RefPose[Bone].InverseTransformVectorNoScale(FVector(0, FCString::Strcmp(Cluster.Suffix, TEXT("_Front"))==0 ? 1 : -1, 0));
 	}
 	BakedPieces.Add(Source,Result);
 	return Result;
@@ -531,7 +557,7 @@ bool FWork::ConfigureBlueprint(int32 Index)
 		for (UActorComponent* Component : Components)
 			if (auto* Source=Cast<USkeletalMeshComponent>(Component); Source && Source->ComponentHasTag(TEXT("ArmorVisual")) && Source->ComponentHasTag(Part.EntryId))
 			{
-				Part.Debris.Append(BakePieces(Source->GetSkeletalMeshAsset()));
+				Part.Debris.Append(BakePieces(Source->GetSkeletalMeshAsset(), Part.EntryId == TEXT("Body")));
 				if (!Error.IsEmpty()) return false;
 			}
 		if (Part.Debris.IsEmpty()) return Fail(TEXT("No exterior fragments found for ")+Part.EntryId.ToString());
@@ -678,6 +704,11 @@ bool FWork::Execute()
 							if (const int32 Material=MaterialIndex(Mesh->GetMaterial(Slot)); Material!=INDEX_NONE) Mesh->SetMaterial(Slot,Opaque[Material]);
 					}
 				}
+	return SaveChanged();
+}
+
+bool FWork::SaveChanged()
+{
 	for (UPackage* Package : Changed)
 	{
 		const FString Extension=Package->ContainsMap() ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension();
@@ -688,6 +719,45 @@ bool FWork::Execute()
 	}
 	return true;
 }
+}
+
+FString UTerArmorVFXEditorLibrary::RebakeBodyDebris(bool bDryRun)
+{
+	if (!GEditor || GEditor->PlayWorld) return TEXT("PRECHECK FAILED: Stop PIE before rebaking.");
+	TerArmorBake::FWork Work;
+	FString Report;
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(TerArmorBake::BlueprintPaths); ++Index)
+	{
+		UBlueprint* BP = LoadObject<UBlueprint>(nullptr, TerArmorBake::BlueprintPaths[Index]);
+		UTerArmorVFXProfile* Profile = LoadObject<UTerArmorVFXProfile>(nullptr,
+			*(TerArmorBake::VFXRoot + TEXT("DA_WalkerArmorVFX_") + TerArmorBake::ProfileNames[Index]));
+		if (!BP || !Profile) return TEXT("PRECHECK FAILED: Missing armored BP or profile.");
+		if (Profile->GetOutermost()->IsDirty()) return TEXT("PRECHECK FAILED: Save the armor profiles before rebaking.");
+		FTerArmorVFXPart* Body = Profile->Parts.FindByPredicate([](const FTerArmorVFXPart& Part) { return Part.EntryId == TEXT("Body"); });
+		USkeletalMesh* Source = nullptr;
+		for (UActorComponent* Component : TerArmorBake::Templates(BP))
+			if (auto* Skeletal = Cast<USkeletalMeshComponent>(Component); Skeletal && Skeletal->ComponentHasTag(TEXT("ArmorVisual")) && Skeletal->ComponentHasTag(TEXT("Body")))
+				Source = Skeletal->GetSkeletalMeshAsset();
+		const auto* RenderData = Source ? Source->GetResourceForRendering() : nullptr;
+		if (!Body || !RenderData || RenderData->LODRenderData.IsEmpty()
+			|| !RenderData->LODRenderData[0].StaticVertexBuffers.PositionVertexBuffer.GetVertexData())
+			return TEXT("PRECHECK FAILED: Body exterior source geometry is unavailable for ") + BP->GetName();
+		Report += FString::Printf(TEXT("%s: %s, %d pieces now\n"), *Profile->GetName(), *Source->GetName(), Body->Debris.Num());
+		if (bDryRun) continue;
+		if (Work.BackupDir.IsEmpty())
+		{
+			Work.BackupDir = FPaths::ProjectSavedDir() / TEXT("CodexBackups") / (TEXT("ArmorBodyDebris_") + FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S")));
+			IFileManager::Get().MakeDirectory(*Work.BackupDir, true);
+		}
+		Work.Touch(Profile);
+		TArray<FTerArmorDebrisPiece> Pieces = Work.BakePieces(Source, true);
+		if (!Work.Error.IsEmpty()) return TEXT("REBAKE INCOMPLETE: ") + Work.Error + TEXT("\nRestore modified packages from ") + Work.BackupDir;
+		Body->Debris = MoveTemp(Pieces);
+		for (const FTerArmorDebrisPiece& Piece : Body->Debris) Report += TEXT("  ") + Piece.Mesh->GetName() + TEXT("\n");
+	}
+	if (bDryRun) return TEXT("DRY RUN: Body debris of the four profiles will be split into front/back plates.\n") + Report;
+	if (!Work.SaveChanged()) return TEXT("REBAKE INCOMPLETE: ") + Work.Error + TEXT("\nRestore modified packages from ") + Work.BackupDir;
+	return TEXT("REBAKE COMPLETE\n") + Report + TEXT("Backup: ") + Work.BackupDir;
 }
 
 FString UTerArmorVFXEditorLibrary::OptimizeArmoredWalkers(bool bDryRun)
