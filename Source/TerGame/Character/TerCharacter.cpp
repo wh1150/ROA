@@ -198,6 +198,7 @@ void ATerCharacter::Input_Move(const FInputActionValue& Value)
 	{
 		// Moving after a guard reaction's CanMove cuts the rest of that montage.
 		Combat->StopCanMoveReactionMontage();
+		Combat->StopHitRecoveryMontage();
 	}
 	const FVector2D Input = GetTerCharacterMovement()->GetMovementInputScaleValue(Value.Get<FVector2D>());
 	const FRotator YawRotation(0.0, GetTerCharacterMovement()->GetMovementReferenceYaw(), 0.0);
@@ -220,6 +221,7 @@ void ATerCharacter::Input_MoveWorldSpace(const FInputActionValue& Value)
 	if (UTerPlayerCombatComponent* Combat = GetPlayerCombatComponent())
 	{
 		Combat->StopCanMoveReactionMontage();
+		Combat->StopHitRecoveryMontage();
 	}
 	const FVector2D Input = Value.Get<FVector2D>().GetSafeNormal();
 	AddMovementInput(FVector::RightVector, Input.X);
