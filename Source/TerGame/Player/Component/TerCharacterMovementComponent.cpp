@@ -19,6 +19,7 @@
 #include "EnhancedInputComponent.h"
 #include "EnhancedPlayerInput.h"
 #include "Engine/World.h"
+#include "Engine/OverlapResult.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameFramework/PlayerController.h"
@@ -735,8 +736,80 @@ void UTerCharacterMovementComponent::OnMovementUpdated(float DeltaSeconds, const
 	BroadcastHUDMotion();
 }
 
+void UTerCharacterMovementComponent::DeferActorCollisionRestore(const TArray<TWeakObjectPtr<AActor>>& Actors)
+{
+	const UCapsuleComponent* Capsule = CharacterOwner ? CharacterOwner->GetCapsuleComponent() : nullptr;
+	if (!Capsule)
+	{
+		return;
+	}
+	for (const TWeakObjectPtr<AActor>& Actor : Actors)
+	{
+		if (Actor.IsValid() && Capsule->GetMoveIgnoreActors().Contains(Actor.Get()))
+		{
+			PendingActorCollisionRestores.AddUnique(Actor);
+		}
+	}
+}
+
+bool UTerCharacterMovementComponent::ClaimDeferredActorCollisionRestore(AActor* Actor)
+{
+	return PendingActorCollisionRestores.Remove(TWeakObjectPtr<AActor>(Actor)) > 0;
+}
+
+void UTerCharacterMovementComponent::UpdateDeferredActorCollisionRestores()
+{
+	if (PendingActorCollisionRestores.IsEmpty() || !CharacterOwner || !GetWorld() || GetWorld()->bIsTearingDown)
+	{
+		return;
+	}
+	UCapsuleComponent* Capsule = CharacterOwner->GetCapsuleComponent();
+	// Deliberately do not copy MoveIgnoreActors: this query must still see the ignored furniture.
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerDeferredCollisionRestore), false, CharacterOwner);
+	const FCollisionResponseParams Responses(Capsule->GetCollisionResponseToChannels());
+	const FCollisionShape Shape = FCollisionShape::MakeCapsule(
+		Capsule->GetScaledCapsuleRadius() + 1.0f, Capsule->GetScaledCapsuleHalfHeight() + 1.0f);
+	TArray<FOverlapResult> Overlaps;
+	GetWorld()->OverlapMultiByChannel(Overlaps, Capsule->GetComponentLocation(), Capsule->GetComponentQuat(),
+		Capsule->GetCollisionObjectType(), Shape, Params, Responses);
+	for (int32 Index = PendingActorCollisionRestores.Num() - 1; Index >= 0; --Index)
+	{
+		AActor* Actor = PendingActorCollisionRestores[Index].Get();
+		if (!Actor)
+		{
+			PendingActorCollisionRestores.RemoveAtSwap(Index);
+			continue;
+		}
+		const bool bStillOverlapping = Overlaps.ContainsByPredicate([Actor](const FOverlapResult& Overlap)
+		{
+			return Overlap.bBlockingHit && Overlap.GetActor() == Actor;
+		});
+		if (!bStillOverlapping)
+		{
+			Capsule->IgnoreActorWhenMoving(Actor, false);
+			PendingActorCollisionRestores.RemoveAtSwap(Index);
+		}
+	}
+}
+
+void UTerCharacterMovementComponent::ClearDeferredActorCollisionRestores()
+{
+	if (UCapsuleComponent* Capsule = CharacterOwner ? CharacterOwner->GetCapsuleComponent() : nullptr)
+	{
+		for (const TWeakObjectPtr<AActor>& Actor : PendingActorCollisionRestores)
+		{
+			if (Actor.IsValid())
+			{
+				Capsule->IgnoreActorWhenMoving(Actor.Get(), false);
+			}
+		}
+	}
+	PendingActorCollisionRestores.Reset();
+}
+
 void UTerCharacterMovementComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ClearDeferredActorCollisionRestores();
 	SetSprintStateActive(false);
 	HUDMotionRequest.Unregister();
 	Super::EndPlay(EndPlayReason);
@@ -925,6 +998,7 @@ void UTerCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 	UpdateAnimSpeedMatch(DeltaTime);
 
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	UpdateDeferredActorCollisionRestores();
 	if (bIsDashing && DashElapsedTime >= DashDuration)
 	{
 		OnDashFinished.Broadcast();
