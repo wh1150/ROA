@@ -1,5 +1,7 @@
 # 장갑형 워커 사망
 
+> 2026-11-03 최적화 이후 현재 구현은 [ArmorPresentationOptimization.md](ArmorPresentationOptimization.md)를 따른다. 아래 BPC·Delay·CPD 0 설명은 이전 구현 기록이다. 현재는 `ArmorVFX` 컴포넌트와 프로필 DA의 `Death`, 폭발 Notify, CPD 24/25를 사용한다.
+
 소드 A/B와 스피어 A/B 네 장갑형에만 적용한다. 기본형의 사망 설정은 변경하지 않는다.
 
 ## 순서
