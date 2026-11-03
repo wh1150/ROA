@@ -6,13 +6,15 @@
 #include "TerBossArmorComponent.generated.h"
 
 class UAIHurtboxComponent;
+class USkeletalMeshComponent;
 
 USTRUCT(BlueprintType)
 struct TERGAME_API FBossArmorEntryDefinition
 {
 	GENERATED_BODY()
 
-	/** Stable identity used by events, runtime resolution, and later VM binding. Must be unique and non-None. */
+	/** Stable identity used by events, runtime resolution, and later VM binding. Must be unique and non-None.
+	 * Optional armor meshes use ComponentTags "ArmorVisual" and this EntryId. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor")
 	FName EntryId;
 
@@ -154,6 +156,9 @@ private:
 	{
 		float CurrentArmor = 0.0f;
 		TArray<TWeakObjectPtr<UAIHurtboxComponent>> HurtBoxes;
+		TArray<TWeakObjectPtr<USkeletalMeshComponent>> VisualMeshes;
+		TArray<TWeakObjectPtr<AActor>> Debris;
+		bool bVisualsInitialized = false;
 		bool bReferencesResolved = true;
 		bool bValid = false;
 	};
@@ -161,6 +166,8 @@ private:
 	void InitializeArmorEntries();
 	void InitializeEntryAtIndex(int32 EntryIndex);
 	void BroadcastEntryAtIndex(int32 EntryIndex);
+	void UpdateEntryVisuals(int32 EntryIndex);
+	AActor* SpawnArmorDebris(USkeletalMeshComponent* SourceMesh, const FBox& WorldBounds);
 	void RebuildHurtBoxLookup();
 	bool RestoreEntryAtIndex(int32 EntryIndex);
 	int32 FindEntryIndex(FName EntryId) const;
