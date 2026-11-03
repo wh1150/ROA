@@ -14,6 +14,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Damage", meta=(ClampMin="0.0", ClampMax="1.0"))
 	float UnguardedArmorDamageRatio = 0.7f;
 
+	/** Guarded damage goes to remaining regenerative armor, or Health when no armor remains. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Damage", meta=(ClampMin="0.0", ClampMax="1.0"))
 	float GuardedDamageRatio = 0.5f;
 
