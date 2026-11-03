@@ -95,6 +95,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTerDialogueScriptDataAsset> LoadedScript;
 	UPROPERTY(Transient) TSubclassOf<UTerDialogueLetterBoxWidget> LoadedWidgetClass;
 	TWeakObjectPtr<UTerUIManagerSubsystem> UIManager;
+	bool bHUDSuppressionPublished = false;
 	TSharedPtr<FStreamableHandle> LoadHandle;
 	FTimerHandle PreparationTimer;
 	double PreparationDeadline = 0.0;
