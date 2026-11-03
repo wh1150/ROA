@@ -71,11 +71,6 @@ void UTerLowHealthWidget::CachePresentation()
 	if (UImage* Image = Cast<UImage>(GetWidgetFromName(TEXT("AmbientImage"))))
 	{
 		AmbientMaterial = Image->GetDynamicMaterial();
-		if (AmbientMaterial)
-		{
-			AmbientWarningColor = AmbientMaterial->K2_GetVectorParameterValue(TEXT("WarningColor"));
-			AmbientShownColor = AmbientWarningColor;
-		}
 	}
 	if (UPanelWidget* Root = WidgetTree ? Cast<UPanelWidget>(WidgetTree->RootWidget) : nullptr)
 	{
@@ -213,7 +208,7 @@ void UTerLowHealthWidget::SetHealthRatio(float Ratio)
 		bDismissing = false;
 		DismissElapsed = 0.0f;
 		ResetPresentation(true);
-		SetAmbientColor(AmbientWarningColor);
+		SetAmbientRecoveryProgress(0.0f);
 		SetRenderOpacity(CurrentStrength.X);
 	}
 	if (Next.Equals(TargetStrength))
@@ -406,7 +401,10 @@ void UTerLowHealthWidget::BeginDismissal()
 	bDismissing = true;
 	bAppearancePlaying = false;
 	DismissElapsed = 0.0f;
-	AmbientDismissStartColor = AmbientShownColor;
+	if (AmbientMaterial)
+	{
+		AmbientMaterial->SetVectorParameterValue(TEXT("RecoveryColor"), AmbientRecoveryColor);
+	}
 	TArray<int32, TInlineAllocator<16>> Order;
 	for (int32 Index = 0; Index < PresentationStates.Num(); ++Index)
 	{
@@ -453,9 +451,7 @@ void UTerLowHealthWidget::UpdateDismissal(float DeltaTime)
 	const float ColorDuration = FMath::Max(AmbientRecoveryColorDuration, 0.0f);
 	const float ColorProgress = UTerUIEffectLibrary::EvaluateTimedProgress(
 		AmbientRecoveryColorCurve, DismissElapsed, ColorDuration);
-	FLinearColor RecoveryColor = AmbientRecoveryColor;
-	RecoveryColor.A = AmbientWarningColor.A;
-	SetAmbientColor(FMath::Lerp(AmbientDismissStartColor, RecoveryColor, ColorProgress));
+	SetAmbientRecoveryProgress(ColorProgress);
 	bool bFinished = true;
 	for (FPresentationState& State : PresentationStates)
 	{
@@ -498,12 +494,16 @@ void UTerLowHealthWidget::UpdateDismissal(float DeltaTime)
 	}
 }
 
-void UTerLowHealthWidget::SetAmbientColor(const FLinearColor& Color)
+void UTerLowHealthWidget::SetAmbientRecoveryProgress(float Progress)
 {
-	if (AmbientMaterial && !AmbientShownColor.Equals(Color))
+	if (AmbientRecoveryProgress == Progress)
 	{
-		AmbientMaterial->SetVectorParameterValue(TEXT("WarningColor"), Color);
-		AmbientShownColor = Color;
+		return;
+	}
+	AmbientRecoveryProgress = Progress;
+	if (AmbientMaterial)
+	{
+		AmbientMaterial->SetScalarParameterValue(TEXT("RecoveryProgress"), Progress);
 	}
 }
 
@@ -751,7 +751,7 @@ void UTerLowHealthWidget::ResetEffect()
 	// Retainer 우회 전에 부모를 숨기고, 자식은 다음 진입까지 0을 유지한다.
 	SetRenderOpacity(0.0f);
 	SetVisibility(ESlateVisibility::Hidden);
-	SetAmbientColor(AmbientWarningColor);
+	SetAmbientRecoveryProgress(0.0f);
 	if (UTerUITextRevealExtension* Reveal = GetExtension<UTerUITextRevealExtension>())
 	{
 		Reveal->StopAll();

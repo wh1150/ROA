@@ -193,7 +193,7 @@ private:
 	void ResetPresentation(bool bRestoreOpacity);
 	void BeginDismissal();
 	void UpdateDismissal(float DeltaTime);
-	void SetAmbientColor(const FLinearColor& Color);
+	void SetAmbientRecoveryProgress(float Progress);
 	float GetAnimationStartTime(const UWidget* Widget) const;
 	void RevealWarningText();
 	void UpdateMaterialTimes();
@@ -214,9 +214,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTerPlayerHealthViewModel> HealthViewModel;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> HealthRadialMaterial;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> AmbientMaterial;
-	FLinearColor AmbientWarningColor = FLinearColor::White;
-	FLinearColor AmbientShownColor = FLinearColor::White;
-	FLinearColor AmbientDismissStartColor = FLinearColor::White;
+	float AmbientRecoveryProgress = 0.0f;
 	UPROPERTY(Transient) TArray<TObjectPtr<UWidget>> ErrorIcons;
 	TArray<float> ErrorIconOpacities;
 	TArray<float> ErrorBlinkStartTimes;

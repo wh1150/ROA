@@ -2,15 +2,11 @@
 
 ## 회복 시 후면 앰비언트 색상 전환
 
-CachePresentation에서 BP AmbientImage의 MID 및 원본 WarningColor를 한 번 캐시한다.
-BeginDismissal은 현재 색상을 전환 시작값으로 저장한다. UpdateDismissal은 공용 EvaluateTimedProgress로
-회복 색상까지 보간한 후 AmbientFadeOutDuration 동안 기존 앰비언트 그룹의 알파를 내린다.
-비앰비언트 그룹은 기존 DismissDelay/블링크를 유지하며, 부모 숨김은 색상 전환과 페이드까지 모두 완료한 뒤 실행한다.
-회복 색상의 RGB만 사용하고 원본 WarningColor 알파는 보존한다. MID는 출력 색상이 바뀔 때만 갱신한다.
-ResetEffect·소멸 취소 시 원본 경고 색상을 복원하고 NativeDestruct에서 MID 참조를 해제한다.
-쉴드 VFX 컴포넌트/머테리얼 경로와 직접 연결하지 않는다. 기존 생성 TintColor `(0.04, 0.35, 1)`을
-독립 BP 속성의 기본값으로 사용한다. UI 배치·MI 원본 에셋은 수정하지 않는다.
-
+CachePresentation은 BP AmbientImage의 MID를 캐시한다. BeginDismissal에서 RecoveryColor를 설정하고
+UpdateDismissal은 공용 EvaluateTimedProgress의 결과가 변경될 때만 RecoveryProgress를 갱신한다.
+비네팅 머티리얼은 화면 종횡비를 보정한 중앙 기준 거리를 사용해 회복색의 원형 경계를 바깥에서 안쪽으로 이동시킨다.
+회복색 RGB만 사용하고 WarningColor 알파는 보존한다. 취소 및 ResetEffect는 진행도를 0으로 복구한다.
+비앰비언트 그룹의 시간차 블링크와 색상 전환이 모두 끝난 뒤 앰비언트의 페이드 아웃을 시작한다.
 ## 점 배경·두 타원·래디얼 HP 확장
 
 - 사용자가 삭제한 기존 Elly 경고 묶음을 복원하지 않고, 현재 BP 구조에 HealthReadoutSize만 추가한다.

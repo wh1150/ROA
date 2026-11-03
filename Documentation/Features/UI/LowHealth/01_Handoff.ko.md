@@ -2,7 +2,7 @@
 
 ## 회복 앰비언트
 
-HP가 Warning Threshold(기본 30%) 이상으로 회복되면 후면 앰비언트가 회복 색상으로 변한다.
+HP가 Warning Threshold(기본 30%) 이상으로 회복되면 후면 앰비언트가 화면 바깥에서 중앙으로 원형 경계를 따라 회복 색상으로 변한다.
 다른 모든 요소의 시간차 블링크 소멸과 색상 전환이 모두 끝난 후에만 앰비언트 페이드 아웃을 시작한다.
 `WBP_LowHealthWarning → Class Defaults → Low Health → Dismissal`에서 조절한다.
 
@@ -175,3 +175,4 @@ UI 경고는 플레이어의 전투 HUD 자동 숨김과 독립적이다. 일시
 
 코드 정리 후에도 BP 속성 이름·기본값·배치와 동작은 동일하다. 공용 블링크 0.25초/3회와
 시간차 소멸 → 앰비언트 페이드, 종료 후 숨김 유지 규칙을 보존한다.
+`MI_LowHealthAmbient → Recovery Sweep → Recovery Feather`로 색상 경계의 부드러운 폭을 화면 중앙에서 모서리까지의 거리 비율로 조절할 수 있다.
