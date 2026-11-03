@@ -169,6 +169,7 @@ bool UTerPlayerCombatComponent::BeginReaction(const FTerCombatReactionResult& Re
 		}
 	}
 	StopLightReaction();
+	StopHitRecoveryMontage();
 	if (AnimInstance->Montage_Play(Montage, 1.0f, EMontagePlayReturnType::MontageLength, 0.0f, false) <= 0.0f)
 	{
 		return false;

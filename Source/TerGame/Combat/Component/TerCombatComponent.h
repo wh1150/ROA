@@ -99,6 +99,10 @@ public:
 	bool StopCanMoveReactionMontage();
 	/** The montage still playing after EnterGuardReactionCanMove, or null. */
 	UAnimMontage* GetActiveCanMoveReactionMontage() const;
+	/** Ends Medium/Large/Falldown hit stun from the owning montage instance while its recovery keeps playing. */
+	void EndHitReaction(int32 MontageInstanceId);
+	/** Stops only the released hit recovery, including its remaining root motion. */
+	void StopHitRecoveryMontage();
 	/** True only while OnReactionRequested is broadcast for a guarded hit absorbed by an ongoing heavy guard. */
 	bool IsAbsorbingGuardReaction() const { return bAbsorbingGuardReaction; }
 
@@ -216,7 +220,10 @@ private:
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
 	TWeakObjectPtr<UTerPoiseComponent> PoiseComponent;
 	TWeakObjectPtr<UAnimInstance> ReactionAnimInstance;
+	int32 ReactionMontageInstanceId = INDEX_NONE;
 	uint64 ReactionAnimationSerial = 0;
+	TWeakObjectPtr<UAnimInstance> HitRecoveryAnimInstance;
+	int32 HitRecoveryMontageInstanceId = INDEX_NONE;
 	TWeakObjectPtr<UAnimInstance> CanMoveAnimInstance;
 	TWeakObjectPtr<UAnimMontage> CanMoveMontage;
 	bool bAbsorbingGuardReaction = false;
