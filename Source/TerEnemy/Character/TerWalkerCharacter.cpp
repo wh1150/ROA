@@ -561,6 +561,8 @@ void ATerWalkerCharacter::RefillAttackBag(TArray<int32>& AttackBag, int32 Montag
 
 void ATerWalkerCharacter::HandleAttackComboLink()
 {
+	if (!IsValid(TargetPlayer) || CombatComponent->IsDead() || CombatComponent->IsReacting() || bPlayerDead) return;
+	
 	// 플레이어와 거리 체크
 	const float CurrentDistance = (GetActorLocation() - TargetPlayer->GetActorLocation()).Size2D();
 	

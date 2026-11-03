@@ -37,6 +37,12 @@ void UTerGA_EnemyAttack::SetAttackDamage(float InWeakDamage, float InWeakPoiseDa
 	StrongPoiseDamage = InStrongPoiseDamage;
 }
 
+void UTerGA_EnemyAttack::AbortAttackGA()
+{
+	if (!IsActive()) return;
+	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+}
+
 void UTerGA_EnemyAttack::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
