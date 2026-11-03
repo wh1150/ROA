@@ -56,6 +56,8 @@ struct TERGAME_API FTerArmorDeathPresentation
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.0")) float ExplosionVolume = 0.7f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName ExplosionSocket = TEXT("spine_03");
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FTransform ExplosionOffset;
+	/** The break burst forms this far above its origin per unit of scale; Armored Walker Pop spawns that much lower. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.0")) float PopRisePerScale = 440.0f;
 	/** Watchdog for missing/interrupted/offscreen montage notifies, not the explosion cue. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.1")) float MaxMalfunctionDuration = 3.0f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.0")) float CorpseHoldTime = 4.0f;

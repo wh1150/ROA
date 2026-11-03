@@ -480,8 +480,11 @@ void UTerArmorVFXComponent::TriggerDeathPop(FName Socket, float Scale)
 	{
 		return;
 	}
-	FTransform Transform = Mesh->GetSocketTransform(Socket);
-	Transform.SetScale3D(FVector(FMath::Max(0.01f, Scale)));
+	// Break bursts are authored in the spine's frame (bone +X is up the body), offset down by the burst's own rise.
+	const float PopScale = FMath::Max(0.01f, Scale);
+	const FQuat Frame = Mesh->GetSocketQuaternion(Profile->Death.ExplosionSocket);
+	FTransform Transform(Frame, Mesh->GetSocketLocation(Socket), FVector(PopScale));
+	Transform.AddToTranslation(Frame.GetAxisX() * -Profile->Death.PopRisePerScale * PopScale);
 	if (UNiagaraComponent* Component = Presentation->SpawnBurst(Effect.System, Transform, ETerArmorBurstPriority::Break))
 	{
 		ApplyParameters(Component, Effect);
