@@ -71,6 +71,9 @@ void UTerArmorVFXComponent::BeginPlay()
 	Combat = GetOwner()->FindComponentByClass<UTerCombatComponent>();
 	if (Combat && Profile->PresentationVersion == TerArmorPresentation::DataVersion)
 	{
+		const TArray<TObjectPtr<UAnimMontage>>& Alternates = Profile->Death.AlternateMontages;
+		const int32 Pick = FMath::RandRange(0, Alternates.Num());
+		DeathMontage = Pick > 0 && Alternates[Pick - 1] ? Alternates[Pick - 1].Get() : Profile->Death.Montage.Get();
 		// The owner may initialize its ability system after this BeginPlay, which clears overrides.
 		CombatInitializedHandle = Combat->OnAbilitySystemInitialized.AddUObject(this, &ThisClass::ApplyDeathMontageOverride);
 		ApplyDeathMontageOverride();
@@ -106,7 +109,7 @@ void UTerArmorVFXComponent::ApplyDeathMontageOverride()
 {
 	if (Combat && Profile)
 	{
-		Combat->SetReactionMontageOverride(ETerCombatReaction::Death, Profile->Death.Montage);
+		Combat->SetReactionMontageOverride(ETerCombatReaction::Death, DeathMontage);
 	}
 }
 
@@ -461,6 +464,28 @@ void UTerArmorVFXComponent::TriggerDeathExplosion()
 	if (Presentation && IsCorpseHolding())
 	{
 		Presentation->RegisterCorpse(this);
+	}
+}
+
+void UTerArmorVFXComponent::TriggerDeathPop(FName Socket, float Scale)
+{
+	UTerArmorPresentationSubsystem* Presentation = Budget();
+	if (DeathPhase != EDeathPhase::Malfunction || !Presentation || !Mesh || !Profile || !Profile->Effects
+		|| !Mesh->DoesSocketExist(Socket))
+	{
+		return;
+	}
+	const FTerArmorVFXEffect& Effect = Profile->Effects->BreakEffect;
+	if (!Effect.System)
+	{
+		return;
+	}
+	FTransform Transform = Mesh->GetSocketTransform(Socket);
+	Transform.SetScale3D(FVector(FMath::Max(0.01f, Scale)));
+	if (UNiagaraComponent* Component = Presentation->SpawnBurst(Effect.System, Transform, ETerArmorBurstPriority::Break))
+	{
+		ApplyParameters(Component, Effect);
+		Component->Activate(true);
 	}
 }
 

@@ -6,6 +6,7 @@
 #include "Engine/EngineTypes.h"
 #include "TerArmorVFXComponent.generated.h"
 
+class UAnimMontage;
 class UBossArmorComponent;
 class UNiagaraComponent;
 class USkeletalMeshComponent;
@@ -62,6 +63,10 @@ public:
 	/** Called by the montage notify; repeated calls and stale notifies have no effect. */
 	UFUNCTION(BlueprintCallable, Category="Armor VFX|Death")
 	void TriggerDeathExplosion();
+
+	/** Small blast on one bone while malfunctioning; ignored outside the malfunction phase. */
+	UFUNCTION(BlueprintCallable, Category="Armor VFX|Death")
+	void TriggerDeathPop(FName Socket, float Scale);
 
 	/** Presentation reset only. Gameplay health/combat reset remains the spawn system's responsibility. */
 	UFUNCTION(BlueprintCallable, Category="Armor VFX")
@@ -124,5 +129,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UBossArmorComponent> Armor;
 	UPROPERTY(Transient) TObjectPtr<USkeletalMeshComponent> Mesh;
 	UPROPERTY(Transient) TObjectPtr<UTerCombatComponent> Combat;
+	/** Picked once per spawn from the profile's death montages. */
+	UPROPERTY(Transient) TObjectPtr<UAnimMontage> DeathMontage;
 	UPROPERTY(Transient) TArray<FTerArmorVFXRuntimePart> RuntimeParts;
 };

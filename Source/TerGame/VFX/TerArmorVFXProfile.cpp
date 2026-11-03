@@ -10,6 +10,7 @@
 #include "Misc/DataValidation.h"
 #include "NiagaraSystem.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "VFX/TerAnimNotify_ArmorDeathExplosion.h"
 
 EDataValidationResult UTerArmorVFXEffects::IsDataValid(FDataValidationContext& Context) const
 {
@@ -52,6 +53,22 @@ EDataValidationResult UTerArmorVFXProfile::IsDataValid(FDataValidationContext& C
 	if (!RetainedMesh || RetainedMesh->GetSkeleton()!=Skeleton || RetainedMesh->GetLODNum()==0)
 		Error(TEXT("Missing merged retained mesh or incompatible skeleton."));
 	const auto HasBone = [Skeleton](FName Bone) { return Skeleton && (Skeleton->GetReferenceSkeleton().FindBoneIndex(Bone) != INDEX_NONE || Skeleton->FindSocket(Bone)); };
+	TArray<const UAnimMontage*> DeathMontages = { Death.Montage };
+	for (const UAnimMontage* Alternate : Death.AlternateMontages) DeathMontages.Add(Alternate);
+	for (const UAnimMontage* DeathMontage : DeathMontages)
+	{
+		if (!DeathMontage || DeathMontage->GetSkeleton() != Skeleton) { Error(TEXT("Every death montage needs the profile skeleton.")); continue; }
+		// The explosion cue starts physics/VFX; the watchdog only covers interrupted or skipped montages.
+		float CueTime = -1.0f;
+		for (const FSlotAnimationTrack& Track : DeathMontage->SlotAnimTracks)
+			for (const FAnimSegment& Segment : Track.AnimTrack.AnimSegments)
+				if (const UAnimSequenceBase* Anim = Segment.GetAnimReference())
+					for (const FAnimNotifyEvent& Event : Anim->Notifies)
+						if (Event.Notify && Event.Notify->IsA<UTerAnimNotify_ArmorDeathExplosion>())
+							CueTime = Segment.StartPos + (Event.GetTriggerTime() - Segment.AnimStartTime) / FMath::Max(KINDA_SMALL_NUMBER, Segment.AnimPlayRate);
+		if (CueTime < 0.0f) Error(FString::Printf(TEXT("Death montage %s has no Armored Walker Explosion notify."), *DeathMontage->GetName()));
+		else if (CueTime >= Death.MaxMalfunctionDuration) Error(FString::Printf(TEXT("Death montage %s explodes after the malfunction watchdog."), *DeathMontage->GetName()));
+	}
 	TSet<FName> Ids;
 	if (Parts.IsEmpty()) Error(TEXT("Armor profile has no parts."));
 	for (const auto& Part : Parts)

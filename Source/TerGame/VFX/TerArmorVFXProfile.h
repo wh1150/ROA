@@ -49,6 +49,8 @@ struct TERGAME_API FTerArmorDeathPresentation
 {
 	GENERATED_BODY()
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TObjectPtr<UAnimMontage> Montage;
+	/** Each spawned monster picks Montage or one of these with equal chance. Each needs the explosion notify. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<TObjectPtr<UAnimMontage>> AlternateMontages;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TObjectPtr<UNiagaraSystem> Explosion;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TObjectPtr<USoundBase> ExplosionSound;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.0")) float ExplosionVolume = 0.7f;
