@@ -44,7 +44,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Crunch Intro")
 	TSoftObjectPtr<UAnimMontage> IntroMontage;
 
-	// --- Crunch 메시를 제외하고 주변을 탈색하는 포스트 프로세스 머티리얼.
+	// --- 보스와 타이틀을 제외하고 월드 탈색과 십자 그리드를 확산하는 포스트 프로세스.
 	UPROPERTY(EditDefaultsOnly, Category="Crunch Intro")
 	TSoftObjectPtr<UMaterialInterface> DesaturationMaterial;
 
@@ -102,7 +102,6 @@ private:
 	// --- 복구할 이전 상태. AA 값이 존재할 때만 이 컴포넌트가 복구 책임을 가진다.
 	TOptional<int32> PreviousAntiAliasingMethod;
 	int32 PreviousStencil = 0;
-	int32 IntroStencil = 0;
 	bool bPreviousCustomDepth = false;
 	bool bOwnsFade = false;
 	bool bOwnsMontage = false;

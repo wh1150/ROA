@@ -4,6 +4,7 @@
 #include "Animation/AnimMontage.h"
 #include "Boss/TerBossAIController.h"
 #include "Boss/TerBossBaseCharacter.h"
+#include "Boss/Crunch/TerCrunchTitleActor.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DefaultLevelSequenceInstanceData.h"
@@ -21,7 +22,6 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NativeGameplayTags.h"
 #include "UI/TargetInfo/TerTargetInfoMessages.h"
-#include "UObject/UObjectIterator.h"
 
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_PlayCrunchIntro, "Ter.Dialogue.Action.PlayBossIntro");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_RequestCrunchIntro, "Ter.Dialogue.Message.CrunchIntro.Request");
@@ -35,7 +35,7 @@ UTerCrunchIntroComponent::UTerCrunchIntroComponent()
 	IntroMontage = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(TEXT(
 		"/Game/ParagonCrunch/Characters/Heroes/Crunch/Animations/LevelStart_Montage.LevelStart_Montage")));
 	DesaturationMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT(
-		"/Game/Ter/Cinematic/M_CrunchIntroDesaturation.M_CrunchIntroDesaturation")));
+		"/Game/Ter/UI/Style/Materials/Instances/Inventory/MI_PP_InventoryEntry.MI_PP_InventoryEntry")));
 }
 
 bool UTerCrunchIntroComponent::TryStart(AActor* Target)
@@ -298,21 +298,8 @@ void UTerCrunchIntroComponent::ApplyDesaturation()
 	{
 		return;
 	}
-	TBitArray<> Used(false, 256);
-	Used[0] = true;
-	for (TObjectIterator<UPrimitiveComponent> It; It; ++It)
-	{
-		if (It->GetWorld() == GetWorld() && It->bRenderCustomDepth)
-		{
-			Used[FMath::Clamp(It->CustomDepthStencilValue, 0, 255)] = true;
-		}
-	}
-	// Reserve a stencil only for this shot, preserving the mesh's prior settings.
-	IntroStencil = Used.Find(false);
-	if (IntroStencil <= 0)
-	{
-		return;
-	}
+	// 인벤토리 셰이더의 단일 마스크에 보스와 타이틀을 함께 포함한다.
+	constexpr int32 IntroStencil = ATerCrunchTitleActor::CinematicStencil;
 	MaskedMesh = Mesh;
 	PreviousStencil = Mesh->CustomDepthStencilValue;
 	bPreviousCustomDepth = Mesh->bRenderCustomDepth;
@@ -329,8 +316,10 @@ void UTerCrunchIntroComponent::ApplyDesaturation()
 	const bool bHasTrack = !SequenceActor->FindNamedBindings(DesaturationBindingTag).IsEmpty();
 	Desaturation->BlendWeight = bHasTrack ? 0.0f : 1.0f;
 	auto* Material = UMaterialInstanceDynamic::Create(DesaturationMaterial.Get(), Desaturation);
-	Material->SetScalarParameterValue(TEXT("BossStencil"), IntroStencil);
-	Material->SetScalarParameterValue(TEXT("DesaturationStrength"), 1.0f);
+	const FVector Origin = GetOwner()->GetActorLocation();
+	Material->SetVectorParameterValue(TEXT("WaveOriginWorld"), FLinearColor(Origin.X, Origin.Y, Origin.Z));
+	Material->SetScalarParameterValue(TEXT("EntryStartTime"), GetWorld()->GetTimeSeconds());
+	Material->SetScalarParameterValue(TEXT("BodyStencil"), IntroStencil);
 	Desaturation->Settings.AddBlendable(Material, 1.0f);
 	if (bHasTrack)
 	{
@@ -365,7 +354,8 @@ void UTerCrunchIntroComponent::ClearScene()
 		Desaturation->Destroy();
 		Desaturation = nullptr;
 	}
-	if (USkeletalMeshComponent* Mesh = MaskedMesh.Get(); Mesh && Mesh->CustomDepthStencilValue == IntroStencil)
+	if (USkeletalMeshComponent* Mesh = MaskedMesh.Get();
+		Mesh && Mesh->CustomDepthStencilValue == ATerCrunchTitleActor::CinematicStencil)
 	{
 		Mesh->SetRenderCustomDepth(bPreviousCustomDepth);
 		Mesh->SetCustomDepthStencilValue(PreviousStencil);

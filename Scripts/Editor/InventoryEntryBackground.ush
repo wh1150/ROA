@@ -65,6 +65,6 @@ float b = row + footprint * 0.5;
 float integralA = floor(a) * duty + min(frac(a), duty);
 float integralB = floor(b) * duty + min(frac(b), duty);
 float rowCoverage = saturate((integralB - integralA) / footprint);
-// Screen-space scanlines also cover the character; world desaturation/grid exclusions remain independent.
-float rowOpacity = rowCoverage * saturate(ScanlineOpacity) * desat;
+// Reuse the depth-tested stencil exclusion for the screen-space scanlines.
+float rowOpacity = rowCoverage * saturate(ScanlineOpacity) * desat * backgroundMask;
 return lerp(gridColor, ScanlineColor.rgb, rowOpacity);

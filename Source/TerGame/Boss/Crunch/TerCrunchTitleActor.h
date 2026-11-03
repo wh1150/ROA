@@ -14,6 +14,8 @@ class TERGAME_API ATerCrunchTitleActor : public AText3DActor
 	GENERATED_BODY()
 
 public:
+	static constexpr int32 CinematicStencil = 246;
+
 	// --- 시퀀서에서 0부터 1까지 키를 주면 현재 프레임의 복호화 상태를 표시한다.
 	UFUNCTION(BlueprintCallable, Category="Crunch Title")
 	void SetDecodeProgress(float InProgress);
@@ -30,10 +32,6 @@ protected:
 	// --- 미복원 글자에 사용하는 문자 후보.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Crunch Title")
 	FString ShuffleCharacters = TEXT("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
-
-	// --- 탈색에서 제외할 글자 메시의 Custom Depth 스텐실. 인트로 머티리얼의 타이틀 값과 맞춘다.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Crunch Title")
-	int32 TitleStencil = 246;
 
 	// --- 시퀀서 타이틀 복호화 진행도. 0은 미복원, 1은 원문이다.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, BlueprintSetter=SetDecodeProgress,

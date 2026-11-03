@@ -33,11 +33,10 @@ void ATerCrunchTitleActor::InitializeText()
 void ATerCrunchTitleActor::HandleTextGenerated()
 {
 	// Text3D가 글자 컴포넌트를 교체할 수 있으므로 생성 완료 시점에 스텐실을 적용한다.
-	const int32 Stencil = FMath::Clamp(TitleStencil, 1, 255);
 	TInlineComponentArray<UPrimitiveComponent*> Primitives(this);
 	for (UPrimitiveComponent* Primitive : Primitives)
 	{
-		Primitive->SetCustomDepthStencilValue(Stencil);
+		Primitive->SetCustomDepthStencilValue(CinematicStencil);
 		Primitive->SetRenderCustomDepth(true);
 	}
 	RefreshShadow();
@@ -47,12 +46,19 @@ void ATerCrunchTitleActor::HideShadow()
 {
 	for (UStaticMeshComponent* Shadow : ShadowMeshes)
 	{
-		Shadow->SetVisibility(false);
+		if (IsValid(Shadow))
+		{
+			Shadow->SetVisibility(false);
+		}
 	}
 }
 
 void ATerCrunchTitleActor::RefreshShadow()
 {
+	if (IsTemplate() || IsActorBeingDestroyed())
+	{
+		return;
+	}
 	if (!bEnableShadow || !ShadowMaterial)
 	{
 		HideShadow();
@@ -67,7 +73,6 @@ void ATerCrunchTitleActor::RefreshShadow()
 
 	UText3DComponent* Renderer = GetText3DComponent();
 	TInlineComponentArray<UStaticMeshComponent*> Sources(this);
-	const int32 Stencil = FMath::Clamp(TitleStencil, 1, 255);
 	int32 ShadowIndex = 0;
 	for (UStaticMeshComponent* Source : Sources)
 	{
@@ -76,18 +81,24 @@ void ATerCrunchTitleActor::RefreshShadow()
 		{
 			continue;
 		}
+		// BP 재컴파일 후 배열에 남은 빈 슬롯도 새 컴포넌트로 채운다.
 		if (!ShadowMeshes.IsValidIndex(ShadowIndex))
 		{
-			UStaticMeshComponent* Shadow = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
+			ShadowMeshes.Add(nullptr);
+		}
+		UStaticMeshComponent* Shadow = ShadowMeshes[ShadowIndex];
+		if (!IsValid(Shadow))
+		{
+			Shadow = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
+			ShadowMeshes[ShadowIndex] = Shadow;
 			Shadow->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			Shadow->SetGenerateOverlapEvents(false);
 			Shadow->SetCastShadow(false);
 			Shadow->SetVisibility(false);
 			Shadow->SetupAttachment(Renderer);
 			Shadow->RegisterComponent();
-			ShadowMeshes.Add(Shadow);
 		}
-		UStaticMeshComponent* Shadow = ShadowMeshes[ShadowIndex++];
+		++ShadowIndex;
 		Shadow->SetStaticMesh(Source->GetStaticMesh());
 		for (int32 MaterialIndex = 0; MaterialIndex < Source->GetNumMaterials(); ++MaterialIndex)
 		{
@@ -98,13 +109,16 @@ void ATerCrunchTitleActor::RefreshShadow()
 		Transform.AddToTranslation(ShadowOffset);
 		Shadow->SetRelativeTransform(Transform);
 		Shadow->SetTranslucentSortPriority(Source->TranslucencySortPriority - 1);
-		Shadow->SetCustomDepthStencilValue(Stencil);
+		Shadow->SetCustomDepthStencilValue(CinematicStencil);
 		Shadow->SetRenderCustomDepth(true);
 		Shadow->SetVisibility(Source->IsVisible());
 	}
 	for (; ShadowIndex < ShadowMeshes.Num(); ++ShadowIndex)
 	{
-		ShadowMeshes[ShadowIndex]->SetVisibility(false);
+		if (UStaticMeshComponent* Shadow = ShadowMeshes[ShadowIndex]; IsValid(Shadow))
+		{
+			Shadow->SetVisibility(false);
+		}
 	}
 }
 
