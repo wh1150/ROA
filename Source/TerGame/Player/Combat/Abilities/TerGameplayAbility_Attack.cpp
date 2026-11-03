@@ -12,6 +12,7 @@
 #include "Character/TerCharacter.h"
 #include "Combat/Component/TerAttackSoundComponent.h"
 #include "Combat/Component/TerDamageReceiverComponent.h"
+#include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Combat/Data/TerCombatReactionTypes.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
@@ -22,7 +23,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameFramework/RootMotionSource.h"
-#include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
+#include "Player/Combat/PlayerAttack/TerPlayerAttackComponent.h"
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
@@ -246,7 +247,7 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 		ActiveBurstModifiers = TerBurstModifiers::Query(ActorInfo->OwnerActor.Get(), TerPlayerBurstEvents::GetNumber(AttackTag));
 	}
 	AttackContext.EquipmentSlot = EquipmentSlot;
-	if (UTerAttackTraceComponent* Trace = Avatar->FindComponentByClass<UTerAttackTraceComponent>())
+	if (UTerPlayerAttackComponent* Trace = Avatar->FindComponentByClass<UTerPlayerAttackComponent>())
 	{
 		ActiveTrace = Trace;
 		Trace->OnTraceHit.AddUniqueDynamic(this, &ThisClass::HandleAttackTraceHit);
@@ -255,7 +256,7 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 		Trace->OnTraceEnded.AddUObject(this, &ThisClass::ResetAttackTraceHits);
 	}
 #if !UE_BUILD_SHIPPING
-	if (UTerAttackTraceComponent* Trace = Avatar->FindComponentByClass<UTerAttackTraceComponent>())
+	if (UTerPlayerAttackComponent* Trace = Avatar->FindComponentByClass<UTerPlayerAttackComponent>())
 	{
 		Trace->ResetDebugHitCounts();
 	}
@@ -280,11 +281,10 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 			Character->ConsumeMovementInputVector();
 			Character->GetTerCharacterMovement()->StopMovementImmediately();
 		}
-		if (UAnimInstance* AnimInstance = ActorInfo->GetAnimInstance())
+		if (UTerPlayerCombatComponent* Combat = Avatar->FindComponentByClass<UTerPlayerCombatComponent>())
 		{
-			ChargeState.AnimInstance = AnimInstance;
-			ChargeState.PreviousRootMotionMode = AnimInstance->RootMotionMode;
-			AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+			ChargeState.Combat = Combat;
+			Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::Charge, true);
 		}
 		OnChargeInputAccepted();
 		if (!IsActive() || !ChargeCombo->IsChargeActive())
@@ -352,9 +352,11 @@ void UTerGameplayAbility_Attack::PlayAttackMontage()
 			OnMontageCancelled();
 			return;
 		}
-		JumpAttackAnimInstance = AnimInstance;
-		JumpAttackPreviousRootMotionMode = AnimInstance->RootMotionMode;
-		AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+		if (UTerPlayerCombatComponent* Combat = Character->GetPlayerCombatComponent())
+		{
+			JumpAttackCombat = Combat;
+			Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::JumpAttack, true);
+		}
 		Character->LandedDelegate.AddUniqueDynamic(this, &ThisClass::OnJumpAttackLanded);
 		Character->GetTerCharacterMovement()->BeginJumpAttack(AttackData->Montage);
 	}
@@ -431,7 +433,7 @@ void UTerGameplayAbility_Attack::PlayFollowUpAttack(const UTerAttackMotionData* 
 	GetWorld()->GetTimerManager().ClearTimer(MontageEndTimer);
 	ResetAttackSpeed();
 	EndAttackMovement(MovementState.Window.Get());
-	if (UTerAttackTraceComponent* Trace = ActiveTrace.Get())
+	if (UTerPlayerAttackComponent* Trace = ActiveTrace.Get())
 	{
 		Trace->EndTrace();
 	}
@@ -874,9 +876,11 @@ void UTerGameplayAbility_Attack::BeginAttackMovement(const UTerAnimNotifyState_A
 	const FVector MoveOffset = Character->GetActorForwardVector().GetSafeNormal2D() * Source->MoveOffset.X
 		+ Character->GetActorRightVector().GetSafeNormal2D() * Source->MoveOffset.Y;
 	MovementState.Window = Source;
-	MovementState.AnimInstance = AnimInstance;
-	MovementState.PreviousRootMotionMode = AnimInstance->RootMotionMode;
-	AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+	if (UTerPlayerCombatComponent* Combat = Character->GetPlayerCombatComponent())
+	{
+		MovementState.Combat = Combat;
+		Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::AttackMovement, true);
+	}
 	MovementState.Task = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(this,
 		TEXT("AttackMovement"), MoveOffset.GetSafeNormal(), MoveOffset.Size() / Duration,
 		Duration, false, nullptr, ERootMotionFinishVelocityMode::ClampVelocity, FVector::ZeroVector, 0.0f, true);
@@ -902,11 +906,11 @@ void UTerGameplayAbility_Attack::EndAttackMovement(const UTerAnimNotifyState_Att
 			Movement->Velocity.Y = 0.0;
 		}
 	}
-	if (UAnimInstance* AnimInstance = MovementState.AnimInstance.Get())
+	if (UTerPlayerCombatComponent* Combat = MovementState.Combat.Get())
 	{
-		AnimInstance->SetRootMotionMode(MovementState.PreviousRootMotionMode);
+		Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::AttackMovement, false);
 	}
-	MovementState.AnimInstance.Reset();
+	MovementState.Combat.Reset();
 	if (Source->MovementType == ETerAttackMovementType::Airborne && Movement && Movement->MovementMode == MOVE_Flying)
 	{
 		Movement->SetMovementMode(MOVE_Falling);
@@ -915,11 +919,11 @@ void UTerGameplayAbility_Attack::EndAttackMovement(const UTerAnimNotifyState_Att
 
 void UTerGameplayAbility_Attack::RestoreChargeRootMotion()
 {
-	if (UAnimInstance* AnimInstance = ChargeState.AnimInstance.Get())
+	if (UTerPlayerCombatComponent* Combat = ChargeState.Combat.Get())
 	{
-		AnimInstance->SetRootMotionMode(ChargeState.PreviousRootMotionMode);
+		Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::Charge, false);
 	}
-	ChargeState.AnimInstance.Reset();
+	ChargeState.Combat.Reset();
 }
 
 void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Handle,
@@ -947,6 +951,7 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 	ClearPoiseMultiplier();
 	EndBurstCharge(false);
 	EndAttackMovement(MovementState.Window.Get());
+	RestoreChargeRootMotion();
 	if (UTerChargeComboComponent* ChargeCombo = Cast<UTerChargeComboComponent>(ActiveCombo.Get()))
 	{
 		ChargeCombo->StopChargeMotion();
@@ -959,7 +964,6 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 			Character->GetTerCharacterMovement()->StopJumpAttackLandingSlide();
 		}
 	}
-	RestoreChargeRootMotion();
 	AttackContext.AttackData.Reset();
 	ActiveBurstSlotUpgradeModule = nullptr;
 	FollowUpState.Attacks.Reset();
@@ -967,7 +971,7 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 	AttackMontageTask = nullptr;
 	AttackContext.AttackTag = FGameplayTag();
 	AttackContext.EquipmentSlot = FTerEquipmentSlot();
-	if (UTerAttackTraceComponent* Trace = ActiveTrace.Get())
+	if (UTerPlayerAttackComponent* Trace = ActiveTrace.Get())
 	{
 		Trace->OnTraceHit.RemoveDynamic(this, &ThisClass::HandleAttackTraceHit);
 		Trace->OnArmorTraceHit.RemoveDynamic(this, &ThisClass::HandleArmorTraceHit);
@@ -1083,7 +1087,7 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 	Params.bCanBeGuarded = true;
 	Params.AttackPowerMultiplier = AttackContext.HitValues.DamageMultiplier * ActiveBurstModifiers.DamageMultiplier;;
 	Params.PoiseDamage = AttackContext.HitValues.PoiseDamage * ActiveBurstModifiers.PoiseDamageMultiplier;;
-	if (const UTerAttackTraceComponent* Trace = ActiveTrace.Get())
+	if (const UTerPlayerAttackComponent* Trace = ActiveTrace.Get())
 	{
 		Params.AttackPowerMultiplier *= Trace->GetDamageMultiplier();
 		Params.PoiseDamage *= Trace->GetDamageMultiplier();
@@ -1246,11 +1250,11 @@ void UTerGameplayAbility_Attack::CheckMontageEnd()
 
 void UTerGameplayAbility_Attack::StopJumpAttack(bool bLanded)
 {
-	if (UAnimInstance* AnimInstance = JumpAttackAnimInstance.Get())
+	if (UTerPlayerCombatComponent* Combat = JumpAttackCombat.Get())
 	{
-		AnimInstance->SetRootMotionMode(JumpAttackPreviousRootMotionMode);
+		Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::JumpAttack, false);
 	}
-	JumpAttackAnimInstance.Reset();
+	JumpAttackCombat.Reset();
 	if (ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo()))
 	{
 		Character->LandedDelegate.RemoveDynamic(this, &ThisClass::OnJumpAttackLanded);

@@ -19,7 +19,7 @@ class UTerCameraComponent;
 class UTerCameraMode_Focus;
 class UTerLockOnComponent;
 class UTerLookAtComponent;
-class UTerAttackTraceComponent;
+class UTerPlayerAttackComponent;
 class UTerAttackAreaComponent;
 class UTerDamageReceiverComponent;
 class UTerPoiseComponent;
@@ -79,7 +79,7 @@ public:
 	UTerComboComponent* GetComboComponent() const;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
-	UTerAttackTraceComponent* GetAttackTraceComponent() const { return AttackTraceComponent; }
+	UTerPlayerAttackComponent* GetAttackTraceComponent() const { return AttackTraceComponent; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerAttackAreaComponent* GetAttackAreaComponent() const { return AttackAreaComponent; }
@@ -155,7 +155,7 @@ private:
 	TObjectPtr<UTerComboComponent> ComboComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
-	TObjectPtr<UTerAttackTraceComponent> AttackTraceComponent;
+	TObjectPtr<UTerPlayerAttackComponent> AttackTraceComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerAttackAreaComponent> AttackAreaComponent;

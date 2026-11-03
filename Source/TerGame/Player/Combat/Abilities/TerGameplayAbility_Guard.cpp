@@ -458,7 +458,7 @@ void UTerGameplayAbility_Guard::ApplyGuardImpact(const bool bPerfectGuard, const
 		World->GetTimerManager().ClearTimer(HeavyGuardEndTimer);
 	}
 	if (!bPerfectGuard && GuardMotion->HeavyGuardHitMontage
-		&& Combat->GetGuardImpactReactionStage() == TerCombatGameplayTags::Reaction_Heavy_GuardKnockback)
+		&& Combat->GetGuardImpactReactionStage() == TerCombatGameplayTags::Reaction_Falldown_GuardKnockback)
 	{
 		ApplyHeavyGuardImpact(AttackDirection);
 		return;
@@ -643,8 +643,10 @@ void UTerGameplayAbility_Guard::StartGuardPushback(const FVector& AttackDirectio
 		return;
 	}
 	GuardPushbackMovement = Movement;
-	PreviousPushbackRootMotionMode = AnimInstance->RootMotionMode;
-	AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())
+	{
+		Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::GuardPushback, true);
+	}
 	GetWorld()->GetTimerManager().SetTimer(GuardPushbackTimer, this, &ThisClass::EndGuardPushback, Duration, false);
 }
 
@@ -666,9 +668,9 @@ void UTerGameplayAbility_Guard::EndGuardPushback()
 	}
 	GuardPushbackSourceID = static_cast<uint16>(ERootMotionSourceID::Invalid);
 	GuardPushbackMovement.Reset();
-	if (UAnimInstance* AnimInstance = GuardAnimInstance.Get())
+	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())
 	{
-		AnimInstance->SetRootMotionMode(PreviousPushbackRootMotionMode);
+		Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::GuardPushback, false);
 	}
 }
 
@@ -709,7 +711,7 @@ void UTerGameplayAbility_Guard::HandleCombatReaction(const FTerCombatReactionRes
 			? TerSoundTags::Player_PerfectGuard : TerSoundTags::Player_GuardHit;
 		if (Reaction == ETerCombatReaction::GuardHit && ReactionCombat && !ReactionCombat->IsAbsorbingGuardReaction()
 			&& ActiveGuardMotion && ActiveGuardMotion->HeavyGuardHitMontage
-			&& ReactionCombat->GetGuardImpactReactionStage() == TerCombatGameplayTags::Reaction_Heavy_GuardKnockback)
+			&& ReactionCombat->GetGuardImpactReactionStage() == TerCombatGameplayTags::Reaction_Falldown_GuardKnockback)
 		{
 			SoundTag = TerSoundTags::Player_GuardKnockback;
 		}

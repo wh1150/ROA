@@ -12,8 +12,9 @@ namespace TerCombatReactionTypesPrivate
 		{
 			{ Reaction_None, 0, false, false, false },
 			{ Reaction_Light, 1, true, true, false },
-			{ Reaction_Medium, 2, true, false, false },
-			{ Reaction_Heavy, 3, false, false, true },
+			{ Reaction_Medium, 2, false, false, true },
+			{ Reaction_Large, 3, false, false, true },
+			{ Reaction_Falldown, 4, false, false, true },
 		};
 		return Definitions;
 	}
@@ -22,7 +23,7 @@ namespace TerCombatReactionTypesPrivate
 	FGameplayTag FindVariantBase(const FGameplayTag Stage)
 	{
 		using namespace TerCombatGameplayTags;
-		if (Stage == Reaction_Heavy_GuardKnockback) return Reaction_Heavy;
+		if (Stage == Reaction_Falldown_GuardKnockback) return Reaction_Falldown;
 		return FGameplayTag();
 	}
 }

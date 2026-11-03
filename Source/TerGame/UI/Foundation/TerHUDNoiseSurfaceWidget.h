@@ -1,9 +1,9 @@
 #pragma once
 
-#include "UI/TerUIRootLayout.h"
+#include "UI/Foundation/TerHUDSurfaceWidget.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Player/TerPlayerUIMessages.h"
-#include "TerHUDNoiseRootLayout.generated.h"
+#include "TerHUDNoiseSurfaceWidget.generated.h"
 
 class URetainerBox;
 class UMaterialInterface;
@@ -33,22 +33,18 @@ struct FTerHUDNoiseProfile
     TObjectPtr<UCurveFloat> Curve;
 };
 
-// --- HUDGroup의 BP Retainer만 처리한다. 메뉴와 모달 계층은 BP에서 바깥에 유지한다.
+// --- BP HUD Surface의 내용 전체에 노이즈·사망 연출을 적용한다. 등록·배치·레이어는 BP가 소유한다.
 UCLASS()
-class TERGAME_API UTerHUDNoiseRootLayout : public UTerUIRootLayout
+class TERGAME_API UTerHUDNoiseSurfaceWidget : public UTerHUDSurfaceWidget
 {
     GENERATED_BODY()
 
 public:
-    UTerHUDNoiseRootLayout(const FObjectInitializer& ObjectInitializer);
+    UTerHUDNoiseSurfaceWidget(const FObjectInitializer& ObjectInitializer);
 
     // --- BP 연출/미리보기 요청도 소유 Pawn을 포함한 동일 메시지 라우터 경로로 전달한다.
     UFUNCTION(BlueprintCallable, Category="HUD|Noise")
     void RequestNoise(ETerHUDNoiseEvent Event);
-
-    // --- Texture 매개변수로 HUD 전체 캡처를 받는 UI/AlphaComposite MI.
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="HUD|Noise")
-    TObjectPtr<UMaterialInterface> NoiseMaterial;
 
     // --- 쉴드가 남아 있는 피격의 강도와 시간. 기존 Hit Noise 저장값을 유지한다.
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="HUD|Noise", meta=(DisplayName="Shielded Hit Noise"))
@@ -95,9 +91,6 @@ private:
 
     void UpdateDeathBlink(float DeltaTime);
     void ResetDeathPresentation();
-
-    UPROPERTY(meta=(BindWidget))
-    TObjectPtr<URetainerBox> HUDNoiseRetainer;
 
     UPROPERTY(Transient)
     TObjectPtr<UMaterialInstanceDynamic> NoiseMID;

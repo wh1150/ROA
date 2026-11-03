@@ -2,6 +2,8 @@
 #include "Misc/AutomationTest.h"
 #include "UI/HUD/TerLowHealthWidget.h"
 #include "Components/Image.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/Material.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerLowHealthPresentationTest, "Ter.UI.LowHealth.Thresholds",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -76,17 +78,17 @@ bool FTerLowHealthPresentationTest::RunTest(const FString& Parameters)
 	UImage* SecondGroup = NewObject<UImage>(Widget);
 	FirstGroup->SetRenderOpacity(0.8f);
 	SecondGroup->SetRenderOpacity(0.6f);
-	auto& FirstAppearance = Widget->AppearanceStates.AddDefaulted_GetRef();
+	auto& FirstAppearance = Widget->PresentationStates.AddDefaulted_GetRef();
 	FirstAppearance.Widget = FirstGroup;
 	FirstAppearance.BaseOpacity = 0.8f;
-	auto& SecondAppearance = Widget->AppearanceStates.AddDefaulted_GetRef();
+	auto& SecondAppearance = Widget->PresentationStates.AddDefaulted_GetRef();
 	SecondAppearance.Widget = SecondGroup;
 	SecondAppearance.BaseOpacity = 0.6f;
 	Widget->BeginAppearance();
 	TestTrue(TEXT("Appearance starts hidden without changing BP opacity"),
 		FirstGroup->GetRenderOpacity() == 0.0f && SecondGroup->GetRenderOpacity() == 0.0f);
 	TestTrue(TEXT("Shuffled groups have distinct staggered start times"),
-		Widget->AppearanceStates[0].Delay != Widget->AppearanceStates[1].Delay);
+		Widget->PresentationStates[0].AppearDelay != Widget->PresentationStates[1].AppearDelay);
 	Widget->EffectTime = Widget->AppearMaxDelay + Widget->AppearBlinkDuration;
 	Widget->UpdateAppearance();
 	TestFalse(TEXT("Completed appearance stops recurring group updates"), Widget->bAppearancePlaying);
@@ -94,38 +96,119 @@ bool FTerLowHealthPresentationTest::RunTest(const FString& Parameters)
 		FirstGroup->GetRenderOpacity() == 0.8f && SecondGroup->GetRenderOpacity() == 0.6f);
 	Widget->BeginAppearance();
 	Widget->ResetEffect();
-	TestTrue(TEXT("Cancelling appearance also restores authored opacities"),
-		FirstGroup->GetRenderOpacity() == 0.8f && SecondGroup->GetRenderOpacity() == 0.6f);
+	TestTrue(TEXT("Reset keeps groups hidden while retaining authored opacity settings"),
+		FirstGroup->GetRenderOpacity() == 0.0f && SecondGroup->GetRenderOpacity() == 0.0f
+		&& Widget->PresentationStates[0].BaseOpacity == 0.8f
+		&& Widget->PresentationStates[1].BaseOpacity == 0.6f);
 	UImage* Ambient = NewObject<UImage>(Widget);
-	auto& AmbientAppearance = Widget->AppearanceStates.AddDefaulted_GetRef();
+	auto& AmbientAppearance = Widget->PresentationStates.AddDefaulted_GetRef();
 	AmbientAppearance.Widget = Ambient;
 	AmbientAppearance.BaseOpacity = 0.5f;
-	AmbientAppearance.bFadeIn = true;
+	AmbientAppearance.bAmbient = true;
 	Widget->BeginAppearance();
-	TestEqual(TEXT("Ambient has no shuffled start delay"), Widget->AppearanceStates.Last().Delay, 0.0f);
+	TestEqual(TEXT("Ambient has no shuffled start delay"), Widget->PresentationStates.Last().AppearDelay, 0.0f);
 	Widget->EffectTime = Widget->AmbientFadeInDuration * 0.5f;
 	Widget->UpdateAppearance();
 	TestTrue(TEXT("Ambient fades continuously instead of blinking"),
 		FMath::IsNearlyEqual(Ambient->GetRenderOpacity(), 0.25f, UE_KINDA_SMALL_NUMBER));
 	TestTrue(TEXT("Element animation starts after its entry blink"),
 		FMath::IsNearlyEqual(Widget->GetAnimationStartTime(FirstGroup),
-			Widget->AppearanceStates[0].Delay + Widget->AppearBlinkDuration, UE_KINDA_SMALL_NUMBER));
+			Widget->PresentationStates[0].AppearDelay + Widget->AppearBlinkDuration, UE_KINDA_SMALL_NUMBER));
 	Widget->ResetEffect();
+	Widget->ResetPresentation(true);
 	Widget->CurrentStrength = FVector2D(0.5f, 0.0f);
 	Widget->bWarningActive = true;
+	Widget->AmbientMaterial = UMaterialInstanceDynamic::Create(UMaterial::GetDefaultMaterial(MD_UI), Widget);
+	Widget->AmbientWarningColor = FLinearColor(1.0f, 0.0f, 0.0f, 0.4f);
+	Widget->AmbientShownColor = Widget->AmbientWarningColor;
 	Widget->SetHealthRatio(1.0f);
 	TestTrue(TEXT("Dismissal reverses the entry order"),
-		Widget->AppearanceStates[0].Delay < Widget->AppearanceStates[1].Delay
-			? Widget->AppearanceStates[0].DismissDelay > Widget->AppearanceStates[1].DismissDelay
-			: Widget->AppearanceStates[0].DismissDelay < Widget->AppearanceStates[1].DismissDelay);
+		Widget->PresentationStates[0].AppearDelay < Widget->PresentationStates[1].AppearDelay
+			? Widget->PresentationStates[0].DismissDelay > Widget->PresentationStates[1].DismissDelay
+			: Widget->PresentationStates[0].DismissDelay < Widget->PresentationStates[1].DismissDelay);
+	TestTrue(TEXT("Dismissal has its own stagger span"),
+		FMath::IsNearlyEqual(FMath::Abs(Widget->PresentationStates[0].DismissDelay
+			- Widget->PresentationStates[1].DismissDelay), Widget->DismissStaggerDuration));
+	Widget->UpdateDismissal(Widget->AmbientRecoveryColorDuration * 0.5f);
+	FLinearColor RecoveryColor = Widget->AmbientRecoveryColor;
+	RecoveryColor.A = Widget->AmbientWarningColor.A;
+	TestTrue(TEXT("Recovery color blends from red while preserving material alpha"),
+		Widget->AmbientShownColor.Equals(FMath::Lerp(Widget->AmbientWarningColor, RecoveryColor, 0.5f)));
+	Widget->UpdateDismissal(Widget->AmbientRecoveryColorDuration * 0.5f);
+	TestTrue(TEXT("Recovery color reaches the configured shield color"),
+		Widget->AmbientShownColor.Equals(RecoveryColor));
+	TestTrue(TEXT("Ambient remains visible until recovery color is complete"),
+		FMath::IsNearlyEqual(Ambient->GetRenderOpacity(), 0.5f, UE_KINDA_SMALL_NUMBER));
+	const float AmbientFadeStart = Widget->PresentationStates.Last().DismissDelay;
+	TestTrue(TEXT("Ambient fade waits for every staggered indicator blink"),
+		AmbientFadeStart >= FMath::Max(Widget->PresentationStates[0].DismissDelay,
+			Widget->PresentationStates[1].DismissDelay) + Widget->DismissBlinkDuration);
+	Widget->UpdateDismissal(AmbientFadeStart - Widget->DismissElapsed);
+	TestTrue(TEXT("Other elements are gone while ambient remains fully visible"),
+		FirstGroup->GetRenderOpacity() == 0.0f && SecondGroup->GetRenderOpacity() == 0.0f
+		&& FMath::IsNearlyEqual(Ambient->GetRenderOpacity(), 0.5f, UE_KINDA_SMALL_NUMBER)
+		&& Widget->bDismissing);
 	Widget->UpdateDismissal(Widget->AmbientFadeOutDuration * 0.5f);
 	TestTrue(TEXT("Ambient fades out smoothly without sharing the indicator blink"),
 		FMath::IsNearlyEqual(Ambient->GetRenderOpacity(), 0.25f, UE_KINDA_SMALL_NUMBER));
 	Widget->UpdateDismissal(Widget->AppearMaxDelay
+		+ Widget->AmbientRecoveryColorDuration
 		+ FMath::Max(Widget->DismissBlinkDuration, Widget->AmbientFadeOutDuration));
 	TestTrue(TEXT("UI hides only when recovery blink finishes"),
 		!Widget->bDismissing && Widget->GetVisibility() == ESlateVisibility::Hidden
 		&& Widget->CurrentStrength.IsNearlyZero());
+	TestTrue(TEXT("Dismissal reset restores authored red for the next warning"),
+		Widget->AmbientShownColor.Equals(Widget->AmbientWarningColor));
+	Widget->SetHealthRatio(0.1f);
+	Widget->CurrentStrength = Widget->TargetStrength;
+	Widget->SetHealthRatio(1.0f);
+	Widget->UpdateDismissal(Widget->AmbientRecoveryColorDuration * 0.5f);
+	Widget->SetHealthRatio(0.1f);
+	TestTrue(TEXT("Renewed damage cancels recovery color and restores warning"),
+		!Widget->bDismissing && Widget->AmbientShownColor.Equals(Widget->AmbientWarningColor));
+	Widget->PresentationStates[0].AppearDelay = Widget->PresentationStates[1].AppearDelay = 0.0f;
+	Widget->SetHealthRatio(1.0f);
+	TestTrue(TEXT("Zero entry delay does not collapse dismissal staggering"),
+		FMath::IsNearlyEqual(FMath::Abs(Widget->PresentationStates[0].DismissDelay
+			- Widget->PresentationStates[1].DismissDelay), Widget->DismissStaggerDuration));
+	Widget->ResetEffect();
+	Widget->ResetPresentation(true);
+	Widget->DismissStaggerDuration = 0.0f;
+	Widget->DismissBlinkDuration = 0.25f;
+	Widget->DismissBlinkCount = 3;
+	Widget->AmbientRecoveryColorDuration = 0.0f;
+	Widget->AmbientFadeOutDuration = 1.0f;
+	Widget->CurrentStrength = FVector2D(0.5f, 0.0f);
+	Widget->bWarningActive = true;
+	Widget->SetHealthRatio(1.0f);
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		const float Period = Widget->DismissBlinkDuration / Widget->DismissBlinkCount;
+		Widget->UpdateDismissal((Index + 0.2f) * Period - Widget->DismissElapsed);
+		TestTrue(TEXT("Each requested blink has one visible phase"), FirstGroup->GetRenderOpacity() > 0.0f);
+		Widget->UpdateDismissal((Index + 0.75f) * Period - Widget->DismissElapsed);
+		TestEqual(TEXT("Each requested blink has one hidden phase"), FirstGroup->GetRenderOpacity(), 0.0f);
+	}
+	TestEqual(TEXT("Final blink off phase hides the group"), FirstGroup->GetRenderOpacity(), 0.0f);
+	Widget->UpdateDismissal(0.02f);
+	TestEqual(TEXT("Final off phase does not flash on again"),
+		FirstGroup->GetRenderOpacity(), 0.0f);
+	Widget->UpdateDismissal(0.02f);
+	Widget->UpdateDismissal(0.3f);
+	TestTrue(TEXT("Completed groups remain hidden throughout ambient fade"),
+		FirstGroup->GetRenderOpacity() == 0.0f && SecondGroup->GetRenderOpacity() == 0.0f);
+	Widget->UpdateDismissal(1.0f);
+	TestTrue(TEXT("Reset hides the parent before restoring child defaults"),
+		Widget->GetVisibility() == ESlateVisibility::Hidden && Widget->GetRenderOpacity() == 0.0f);
+	TestTrue(TEXT("Completed dismissal never restores child opacity on its final frame"),
+		FirstGroup->GetRenderOpacity() == 0.0f && SecondGroup->GetRenderOpacity() == 0.0f
+		&& Ambient->GetRenderOpacity() == 0.0f);
+	Widget->SetHealthRatio(0.1f);
+	Widget->EffectTime = Widget->AppearMaxDelay + Widget->AppearBlinkDuration + Widget->AmbientFadeInDuration;
+	Widget->UpdateAppearance();
+	TestTrue(TEXT("Next appearance reuses authored opacity after a fully hidden dismissal"),
+		FirstGroup->GetRenderOpacity() == 0.8f && SecondGroup->GetRenderOpacity() == 0.6f
+		&& Ambient->GetRenderOpacity() == 0.5f);
 	return true;
 }
 #endif

@@ -47,14 +47,14 @@ bool FTerAttackDamageSettingsMigrationTest::RunTest(const FString& Parameters)
 	}
 	Damage->SetPropertyValue_InContainer(Source, 2.75f);
 	PoiseDamage->SetPropertyValue_InContainer(Source, 0.65f);
-	*Reaction->ContainerPtrToValuePtr<FGameplayTag>(Source) = TerCombatGameplayTags::Reaction_Heavy;
+	*Reaction->ContainerPtrToValuePtr<FGameplayTag>(Source) = TerCombatGameplayTags::Reaction_Falldown;
 	Source->PoiseMultiplier = 0.3f;
 
 	UTerAttackMotionData* Loaded = NewObject<UTerAttackMotionData>();
 	TerAttackSettingsTests::RoundTrip(*Source, *Loaded, -1);
 	TestEqual(TEXT("Legacy health multiplier migrates"), Loaded->DamageSettings.DamageMultiplier, 2.75f);
 	TestEqual(TEXT("Legacy outgoing Poise multiplier migrates"), Loaded->DamageSettings.PoiseDamageMultiplier, 0.65f);
-	TestTrue(TEXT("Legacy reaction migrates"), Loaded->DamageSettings.ReactionStage == TerCombatGameplayTags::Reaction_Heavy);
+	TestTrue(TEXT("Legacy reaction migrates"), Loaded->DamageSettings.ReactionStage == TerCombatGameplayTags::Reaction_Falldown);
 	TestEqual(TEXT("Incoming Poise multiplier stays separate"), Loaded->PoiseMultiplier, 0.3f);
 
 	Loaded->DamageSettings.DamageMultiplier = 4.0f;

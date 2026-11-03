@@ -4,7 +4,7 @@
 #include "Animation/AnimNotifyQueue.h"
 #include "GameplayTagContainer.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
-#include "TerAttackTraceTypes.generated.h"
+#include "TerPlayerAttackTypes.generated.h"
 
 class UAnimNotifyState;
 class UTerAttackTraceData;
@@ -12,8 +12,20 @@ class USkeletalMeshComponent;
 class UAnimSequenceBase;
 class UMaterialInterface;
 
-struct FTerAttackTraceRequest
+UENUM(BlueprintType)
+enum class ETerPlayerAttackShape : uint8
 {
+	WeaponTrace,
+	Box,
+	Sphere
+};
+
+struct FTerPlayerAttackRequest
+{
+	ETerPlayerAttackShape Shape = ETerPlayerAttackShape::WeaponTrace;
+	FTransform AreaTransform = FTransform::Identity;
+	FVector BoxSize = FVector(200.0f);
+	float SphereRadius = 100.0f;
 	UTerAttackTraceData* TraceData = nullptr;
 	UAnimNotifyState* Source = nullptr;
 	USkeletalMeshComponent* AnimationMesh = nullptr;
@@ -30,7 +42,7 @@ struct FTerAttackTraceRequest
 };
 
 USTRUCT(BlueprintType)
-struct TERGAME_API FTerAttackTraceDebugSettings
+struct TERGAME_API FTerPlayerAttackDebugSettings
 {
 	GENERATED_BODY()
 

@@ -1,4 +1,4 @@
-#include "TerAttackTraceComponent.h"
+#include "TerPlayerAttackComponent.h"
 
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "Animation/ActiveMontageInstanceScope.h"
@@ -13,6 +13,7 @@
 #include "CollisionShape.h"
 #include "Combat/Component/TerAttackSoundComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshSocket.h"
@@ -21,9 +22,9 @@
 #include "Materials/MaterialInterface.h"
 #include "GameFramework/Actor.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
-#include "TerAttackTraceData.h"
+#include "Player/Combat/AttackTrace/TerAttackTraceData.h"
 
-namespace TerAttackTraceComponentPrivate
+namespace TerPlayerAttackComponentPrivate
 {
 	const FName PlayerAttackProfile(TEXT("PlayerAttack"));
 	constexpr float AnimationSampleInterval = 1.0f / 120.0f;
@@ -34,12 +35,12 @@ namespace TerAttackTraceComponentPrivate
 #include "Player/Component/TerPlayerDebugComponent.h"
 #endif
 
-UTerAttackTraceComponent::UTerAttackTraceComponent()
+UTerPlayerAttackComponent::UTerPlayerAttackComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 }
 
-void UTerAttackTraceComponent::SetWeaponMesh(USceneComponent* InWeaponMesh)
+void UTerPlayerAttackComponent::SetWeaponMesh(USceneComponent* InWeaponMesh)
 {
 	if (!WeaponMesh.IsStale() && WeaponMesh.Get() == InWeaponMesh)
 	{
@@ -56,7 +57,7 @@ void UTerAttackTraceComponent::SetWeaponMesh(USceneComponent* InWeaponMesh)
 	WeaponMesh = InWeaponMesh;
 }
 
-void UTerAttackTraceComponent::ResetDebugHitCounts()
+void UTerPlayerAttackComponent::ResetDebugHitCounts()
 {
 #if !UE_BUILD_SHIPPING
 	DebugHitCount = 0;
@@ -65,12 +66,12 @@ void UTerAttackTraceComponent::ResetDebugHitCounts()
 #endif
 }
 
-USceneComponent* UTerAttackTraceComponent::GetWeaponMesh() const
+USceneComponent* UTerPlayerAttackComponent::GetWeaponMesh() const
 {
 	return WeaponMesh.Get();
 }
 
-bool UTerAttackTraceComponent::GetBladePositions(FVector& Base, FVector& Tip) const
+bool UTerPlayerAttackComponent::GetBladePositions(FVector& Base, FVector& Tip) const
 {
 	USceneComponent* Mesh = WeaponMesh.Get();
 	if (!Mesh || !TraceData || !Mesh->DoesSocketExist(TraceData->BaseSocket) ||
@@ -85,7 +86,7 @@ bool UTerAttackTraceComponent::GetBladePositions(FVector& Base, FVector& Tip) co
 	return !Base.ContainsNaN() && !Tip.ContainsNaN();
 }
 
-bool UTerAttackTraceComponent::InitializeAnimationSampling(const FTerAttackTraceRequest& Request)
+bool UTerPlayerAttackComponent::InitializeAnimationSampling(const FTerPlayerAttackRequest& Request)
 {
 	USkeletalMeshComponent* Mesh = Request.AnimationMesh;
 	const FAnimNotifyEvent* Notify = Request.EventReference.GetNotify();
@@ -160,7 +161,7 @@ bool UTerAttackTraceComponent::InitializeAnimationSampling(const FTerAttackTrace
 	return true;
 }
 
-bool UTerAttackTraceComponent::EvaluateBladePositions(float AnimationTime, FVector& Base, FVector& Tip) const
+bool UTerPlayerAttackComponent::EvaluateBladePositions(float AnimationTime, FVector& Base, FVector& Tip) const
 {
 	const USkeletalMeshComponent* Mesh = AnimationMesh.Get();
 	const UAnimSequenceBase* Animation = TraceAnimation.Get();
@@ -207,7 +208,7 @@ bool UTerAttackTraceComponent::EvaluateBladePositions(float AnimationTime, FVect
 	return !Base.ContainsNaN() && !Tip.ContainsNaN();
 }
 
-bool UTerAttackTraceComponent::GetAnimationTime(const FAnimNotifyEventReference& EventReference, float& AnimationTime) const
+bool UTerPlayerAttackComponent::GetAnimationTime(const FAnimNotifyEventReference& EventReference, float& AnimationTime) const
 {
 	AnimationTime = EventReference.GetCurrentAnimationTime();
 	if (MontageInstanceId != INDEX_NONE)
@@ -237,18 +238,25 @@ bool UTerAttackTraceComponent::GetAnimationTime(const FAnimNotifyEventReference&
 	return FMath::IsFinite(AnimationTime);
 }
 
-bool UTerAttackTraceComponent::MatchesNotify(UAnimNotifyState* Source, const FAnimNotifyEventReference& EventReference) const
+bool UTerPlayerAttackComponent::MatchesNotify(UAnimNotifyState* Source, const FAnimNotifyEventReference& EventReference) const
 {
 	const auto* Context = EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
 	return bTracing && ActiveSource.Get() == Source && NotifyInstanceId == EventReference.GetNotifyInstanceID() &&
 		MontageInstanceId == (Context ? Context->MontageInstanceID : INDEX_NONE);
 }
 
-bool UTerAttackTraceComponent::StartTrace(const FTerAttackTraceRequest& Request)
+bool UTerPlayerAttackComponent::StartTrace(const FTerPlayerAttackRequest& Request)
 {
-	if (!Request.TraceData || Request.TraceData->BaseSocket.IsNone() || Request.TraceData->TipSocket.IsNone() ||
+	const bool bWeaponTrace = Request.Shape == ETerPlayerAttackShape::WeaponTrace;
+	if (!bWeaponTrace && (!GetOwner() || Request.AreaTransform.ContainsNaN() ||
+		(Request.Shape == ETerPlayerAttackShape::Box && (Request.BoxSize.ContainsNaN() || Request.BoxSize.GetMin() <= 0.0)) ||
+		(Request.Shape == ETerPlayerAttackShape::Sphere && (!FMath::IsFinite(Request.SphereRadius) || Request.SphereRadius <= 0.0f))))
+	{
+		return false;
+	}
+	if (bWeaponTrace && (!Request.TraceData || Request.TraceData->BaseSocket.IsNone() || Request.TraceData->TipSocket.IsNone() ||
 		Request.TraceData->BaseSocket == Request.TraceData->TipSocket || Request.TraceData->SampleCount < 2 ||
-		!FMath::IsFinite(Request.TraceData->TraceRadius) || Request.TraceData->TraceRadius <= 0.0f)
+		!FMath::IsFinite(Request.TraceData->TraceRadius) || Request.TraceData->TraceRadius <= 0.0f))
 	{
 #if !UE_BUILD_SHIPPING
 		FString Reason;
@@ -277,39 +285,57 @@ bool UTerAttackTraceComponent::StartTrace(const FTerAttackTraceRequest& Request)
 		return false;
 	}
 	EndTrace();
+	AttackShape = Request.Shape;
 	TraceData = Request.TraceData;
 	BaseOffset = Request.BaseOffset;
 	TipOffset = Request.TipOffset;
-	FVector Base, Tip;
-	if (!GetBladePositions(Base, Tip))
+	FVector Base, Tip, PresentationBase, PresentationTip;
+	if (bWeaponTrace)
 	{
+		if (!GetBladePositions(Base, Tip))
+		{
 #if !UE_BUILD_SHIPPING
-		RecordTraceDebug(TEXT("Start rejected: ") + GetDebugBladeFailure());
+			RecordTraceDebug(TEXT("Start rejected: ") + GetDebugBladeFailure());
 #endif
-		ResetTrace();
-		return false;
-	}
-	const FVector PresentationBase = Base;
-	const FVector PresentationTip = Tip;
-	if (!InitializeAnimationSampling(Request) || !EvaluateBladePositions(TraceStartTime, Base, Tip))
-	{
+			ResetTrace();
+			return false;
+		}
+		PresentationBase = Base;
+		PresentationTip = Tip;
+		if (!InitializeAnimationSampling(Request) || !EvaluateBladePositions(TraceStartTime, Base, Tip))
+		{
 #if !UE_BUILD_SHIPPING
-		RecordTraceDebug(TEXT("Start rejected: animation pose or weapon attachment cannot be sampled"));
+			RecordTraceDebug(TEXT("Start rejected: animation pose or weapon attachment cannot be sampled"));
 #endif
-		ResetTrace();
-		return false;
+			ResetTrace();
+			return false;
+		}
+		PreviousPoints.SetNum(TraceData->SampleCount);
+		for (int32 Index = 0; Index < PreviousPoints.Num(); ++Index)
+		{
+			PreviousPoints[Index] = FMath::Lerp(Base, Tip, float(Index) / (PreviousPoints.Num() - 1));
+		}
 	}
-	PreviousPoints.SetNum(TraceData->SampleCount);
-	for (int32 Index = 0; Index < PreviousPoints.Num(); ++Index)
+	else
 	{
-		PreviousPoints[Index] = FMath::Lerp(Base, Tip, float(Index) / (PreviousPoints.Num() - 1));
+		LocalAreaTransform = Request.AreaTransform;
+		AreaBoxSize = Request.BoxSize;
+		AreaSphereRadius = Request.SphereRadius;
+		PreviousAreaTransform = LocalAreaTransform * GetOwner()->GetActorTransform();
+		AnimationMesh = Request.AnimationMesh;
+		NotifyInstanceId = Request.EventReference.GetNotifyInstanceID();
+		if (const auto* Context = Request.EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>())
+		{
+			MontageInstanceId = Context->MontageInstanceID;
+		}
+		Base = Tip = PresentationBase = PresentationTip = PreviousAreaTransform.GetLocation();
 	}
 	HitComponents.Reset();
 	ActiveSource = Request.Source;
 	ActiveReactionStageOverride = Request.ReactionStageOverride;
 	ActiveHitStopOverride = Request.HitStopOverride;
 	ActiveScarMaterial = Request.ScarMaterial;
-	bScarSuppressed = Request.bSuppressScar;
+	bScarSuppressed = !bWeaponTrace || Request.bSuppressScar;
 	DamageMultiplier = FMath::IsFinite(Request.DamageMultiplier) ? FMath::Max(0.0f, Request.DamageMultiplier) : 1.0f;
 	if (UTerPoiseComponent* Poise = GetOwner()->FindComponentByClass<UTerPoiseComponent>())
 	{
@@ -318,7 +344,7 @@ bool UTerAttackTraceComponent::StartTrace(const FTerAttackTraceRequest& Request)
 	}
 	bTracing = true;
 	++TraceRevision;
-	AActor* Weapon = WeaponMesh->GetOwner();
+	AActor* Weapon = WeaponMesh.IsValid() ? WeaponMesh->GetOwner() : nullptr;
 	if (UTerAttackSoundComponent* AttackSound = Weapon ? Weapon->FindComponentByClass<UTerAttackSoundComponent>() : nullptr)
 	{
 		AttackSound->PlaySwingSound(WeaponMesh->GetComponentLocation());
@@ -329,22 +355,28 @@ bool UTerAttackTraceComponent::StartTrace(const FTerAttackTraceRequest& Request)
 	{
 		ResetDebugHitCounts();
 	}
-	RecordTraceDebug(TEXT("Started: ") + TraceData->GetName());
+	RecordTraceDebug(TEXT("Started: ") + (bWeaponTrace ? TraceData->GetName() : UEnum::GetValueAsString(AttackShape)));
 #endif
 	// Presentation listeners use the currently displayed weapon, rather than the sampled past pose.
 	const uint32 Revision = TraceRevision;
 	OnTraceStarted.Broadcast(PresentationBase, PresentationTip);
 	if (TraceRevision == Revision)
 	{
-		OnBladeSampled.Broadcast(Base, Tip);
+		if (bWeaponTrace) OnBladeSampled.Broadcast(Base, Tip);
+		else SweepArea();
 	}
 	return true;
 }
 
-void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source, const FAnimNotifyEventReference& EventReference)
+void UTerPlayerAttackComponent::UpdateTrace(UAnimNotifyState* Source, const FAnimNotifyEventReference& EventReference)
 {
 	if (!MatchesNotify(Source, EventReference))
 	{
+		return;
+	}
+	if (AttackShape != ETerPlayerAttackShape::WeaponTrace)
+	{
+		SweepArea();
 		return;
 	}
 	float AnimationTime;
@@ -356,7 +388,7 @@ void UTerAttackTraceComponent::UpdateTrace(UAnimNotifyState* Source, const FAnim
 	SampleTraceUntil(AnimationTime, AnimationTime >= TraceEndTime);
 }
 
-void UTerAttackTraceComponent::SampleTraceUntil(float AnimationTime, bool bIncludeEnd)
+void UTerPlayerAttackComponent::SampleTraceUntil(float AnimationTime, bool bIncludeEnd)
 {
 	const float TargetTime = FMath::Clamp(AnimationTime, TraceStartTime, TraceEndTime);
 	if (TargetTime < LastSampleTime - UE_KINDA_SMALL_NUMBER)
@@ -366,7 +398,7 @@ void UTerAttackTraceComponent::SampleTraceUntil(float AnimationTime, bool bInclu
 		return;
 	}
 	const uint32 Revision = TraceRevision;
-	float NextTime = TraceStartTime + NextSampleIndex * TerAttackTraceComponentPrivate::AnimationSampleInterval;
+	float NextTime = TraceStartTime + NextSampleIndex * TerPlayerAttackComponentPrivate::AnimationSampleInterval;
 	while (NextTime <= TargetTime)
 	{
 		FVector Base, Tip;
@@ -382,7 +414,7 @@ void UTerAttackTraceComponent::SampleTraceUntil(float AnimationTime, bool bInclu
 		{
 			return;
 		}
-		NextTime = TraceStartTime + NextSampleIndex * TerAttackTraceComponentPrivate::AnimationSampleInterval;
+		NextTime = TraceStartTime + NextSampleIndex * TerPlayerAttackComponentPrivate::AnimationSampleInterval;
 	}
 	if (bIncludeEnd && TargetTime > LastSampleTime)
 	{
@@ -397,7 +429,7 @@ void UTerAttackTraceComponent::SampleTraceUntil(float AnimationTime, bool bInclu
 	}
 }
 
-void UTerAttackTraceComponent::SweepBlade(const FVector& Base, const FVector& Tip)
+void UTerPlayerAttackComponent::SweepBlade(const FVector& Base, const FVector& Tip)
 {
 	UWorld* World = GetWorld();
 	if (!World || !WeaponMesh.IsValid())
@@ -409,64 +441,114 @@ void UTerAttackTraceComponent::SweepBlade(const FVector& Base, const FVector& Ti
 		return;
 	}
 	CurrentPointsBuffer.SetNum(PreviousPoints.Num());
-	TArray<TPair<FHitResult, bool>, TInlineAllocator<8>> NewHits;
-	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerAttackTrace), false, GetOwner());
+	SweepHits.Reset();
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerPlayerAttack), false, GetOwner());
 	QueryParams.AddIgnoredActor(WeaponMesh->GetOwner());
 	const FCollisionShape Shape = FCollisionShape::MakeSphere(TraceData->TraceRadius);
-#if !UE_BUILD_SHIPPING
-	TSet<TWeakObjectPtr<AActor>> DebugDuplicateActors;
-#endif
 	for (int32 Index = 0; Index < CurrentPointsBuffer.Num(); ++Index)
 	{
 		CurrentPointsBuffer[Index] = FMath::Lerp(Base, Tip, float(Index) / (CurrentPointsBuffer.Num() - 1));
-		if (World->WorldType == EWorldType::EditorPreview)
-		{
-			continue;
-		}
-		SweepHits.Reset();
-		World->SweepMultiByProfile(SweepHits, PreviousPoints[Index], CurrentPointsBuffer[Index], FQuat::Identity,
-			TerAttackTraceComponentPrivate::PlayerAttackProfile, Shape, QueryParams);
-		for (const FHitResult& Hit : SweepHits)
-		{
-			AActor* Actor = Hit.GetActor();
-			if (IsValid(Actor) && !HitComponents.Contains(Actor))
-			{
-				HitComponents.Add(Actor).Add(Hit.GetComponent());
-				NewHits.Emplace(Hit, false);
-			}
-			else if (IsValid(Actor) && !HitComponents.FindChecked(Actor).Contains(Hit.GetComponent()))
-			{
-				HitComponents.FindChecked(Actor).Add(Hit.GetComponent());
-				if (Cast<UAIHurtboxComponent>(Hit.GetComponent()))
-				{
-					NewHits.Emplace(Hit, true);
-				}
-			}
-#if !UE_BUILD_SHIPPING
-			else if (IsValid(Actor) && !DebugDuplicateActors.Contains(Actor))
-			{
-				DebugDuplicateActors.Add(Actor);
-				++DebugDuplicateHitCount;
-#if ENABLE_DRAW_DEBUG
-				if (DebugSettings.bShowTrace)
-				{
-					DrawDebugPoint(World, Hit.ImpactPoint, 8.0f, FColor::Orange, false, 0.1f);
-					DrawDebugString(World, Hit.ImpactPoint + FVector(0.0, 0.0, 24.0),
-						TEXT("Duplicate ignored: ") + Actor->GetName(), nullptr, FColor::Orange, 0.1f);
-				}
-#endif
-			}
-#endif
-		}
+		if (World->WorldType == EWorldType::EditorPreview) continue;
+		SampleHits.Reset();
+		World->SweepMultiByProfile(SampleHits, PreviousPoints[Index], CurrentPointsBuffer[Index], FQuat::Identity,
+			TerPlayerAttackComponentPrivate::PlayerAttackProfile, Shape, QueryParams);
+		SweepHits.Append(SampleHits);
 	}
 	DrawTraceDebug(Base, Tip, CurrentPointsBuffer);
 	Swap(PreviousPoints, CurrentPointsBuffer);
-	const uint32 CurrentRevision = TraceRevision;
+	const uint32 Revision = TraceRevision;
 	OnBladeSampled.Broadcast(Base, Tip);
-	if (TraceRevision != CurrentRevision)
+	if (TraceRevision == Revision) ProcessHits(SweepHits);
+}
+
+void UTerPlayerAttackComponent::SweepArea()
+{
+	UWorld* World = GetWorld();
+	if (!World || !GetOwner()) return;
+	const FTransform Transform = LocalAreaTransform * GetOwner()->GetActorTransform();
+	if (Transform.ContainsNaN()) return;
+	const FVector Scale = Transform.GetScale3D().GetAbs();
+	const FVector Center = Transform.GetLocation();
+	const FQuat Rotation = Transform.GetRotation();
+	const FCollisionShape Shape = AttackShape == ETerPlayerAttackShape::Box
+		? FCollisionShape::MakeBox(AreaBoxSize * Scale * 0.5f)
+		: FCollisionShape::MakeSphere(AreaSphereRadius * Scale.GetMax());
+	if (Scale.GetMin() <= UE_SMALL_NUMBER) return;
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerPlayerAttackArea), false, GetOwner());
+	QueryParams.bFindInitialOverlaps = true;
+	if (WeaponMesh.IsValid()) QueryParams.AddIgnoredActor(WeaponMesh->GetOwner());
+	SweepHits.Reset();
+	if (World->WorldType != EWorldType::EditorPreview)
 	{
-		return;
+		World->SweepMultiByProfile(SweepHits, PreviousAreaTransform.GetLocation(), Center, Rotation,
+			TerPlayerAttackComponentPrivate::PlayerAttackProfile, Shape, QueryParams);
+		for (FHitResult& Hit : SweepHits)
+		{
+			const TSet<TWeakObjectPtr<UPrimitiveComponent>>* PreviousContacts = HitComponents.Find(Hit.GetActor());
+			if (Hit.bStartPenetrating && Hit.GetComponent() &&
+				(!PreviousContacts || !PreviousContacts->Contains(Hit.GetComponent())))
+			{
+				FVector ContactPoint;
+				if (Hit.GetComponent()->GetClosestPointOnCollision(Center, ContactPoint, Hit.BoneName) >= 0.0f)
+				{
+					Hit.ImpactPoint = ContactPoint;
+				}
+			}
+		}
 	}
+#if ENABLE_DRAW_DEBUG && !UE_BUILD_SHIPPING
+	if (DebugSettings.bShowTrace)
+	{
+		if (Shape.IsBox()) DrawDebugBox(World, Center, Shape.GetBox(), Rotation, FColor::Cyan, false, 0.05f);
+		else DrawDebugSphere(World, Center, Shape.GetSphereRadius(), 16, FColor::Cyan, false, 0.05f);
+	}
+#endif
+	PreviousAreaTransform = Transform;
+	ProcessHits(SweepHits);
+}
+
+void UTerPlayerAttackComponent::ProcessHits(const TArray<FHitResult>& Hits)
+{
+#if ENABLE_DRAW_DEBUG && !UE_BUILD_SHIPPING
+	UWorld* World = GetWorld();
+#endif
+	TArray<TPair<FHitResult, bool>, TInlineAllocator<8>> NewHits;
+#if !UE_BUILD_SHIPPING
+	TSet<TWeakObjectPtr<AActor>> DebugDuplicateActors;
+#endif
+	for (const FHitResult& Hit : Hits)
+	{
+		AActor* Actor = Hit.GetActor();
+		if (IsValid(Actor) && !HitComponents.Contains(Actor))
+		{
+			HitComponents.Add(Actor).Add(Hit.GetComponent());
+			NewHits.Emplace(Hit, false);
+		}
+		else if (IsValid(Actor) && !HitComponents.FindChecked(Actor).Contains(Hit.GetComponent()))
+		{
+			HitComponents.FindChecked(Actor).Add(Hit.GetComponent());
+			if (Cast<UAIHurtboxComponent>(Hit.GetComponent()))
+			{
+				NewHits.Emplace(Hit, true);
+			}
+		}
+#if !UE_BUILD_SHIPPING
+		else if (IsValid(Actor) && !DebugDuplicateActors.Contains(Actor))
+		{
+			DebugDuplicateActors.Add(Actor);
+			++DebugDuplicateHitCount;
+#if ENABLE_DRAW_DEBUG
+			if (DebugSettings.bShowTrace)
+			{
+				DrawDebugPoint(World, Hit.ImpactPoint, 8.0f, FColor::Orange, false, 0.1f);
+				DrawDebugString(World, Hit.ImpactPoint + FVector(0.0, 0.0, 24.0),
+					TEXT("Duplicate ignored: ") + Actor->GetName(), nullptr, FColor::Orange, 0.1f);
+			}
+#endif
+		}
+#endif
+	}
+	const uint32 CurrentRevision = TraceRevision;
 	const FGameplayTag ReactionStageOverride = ActiveReactionStageOverride;
 	const ETerHitStopOverride HitStopOverride = ActiveHitStopOverride;
 	for (const TPair<FHitResult, bool>& Contact : NewHits)
@@ -514,7 +596,7 @@ void UTerAttackTraceComponent::SweepBlade(const FVector& Base, const FVector& Ti
 	}
 }
 
-void UTerAttackTraceComponent::DrawTraceDebug(const FVector& Base, const FVector& Tip,
+void UTerPlayerAttackComponent::DrawTraceDebug(const FVector& Base, const FVector& Tip,
 	const TArray<FVector>& CurrentPoints) const
 {
 #if ENABLE_DRAW_DEBUG && !UE_BUILD_SHIPPING
@@ -553,7 +635,7 @@ void UTerAttackTraceComponent::DrawTraceDebug(const FVector& Base, const FVector
 #endif
 }
 
-void UTerAttackTraceComponent::EndTrace(UAnimNotifyState* Source, const FAnimNotifyEventReference* EventReference)
+void UTerPlayerAttackComponent::EndTrace(UAnimNotifyState* Source, const FAnimNotifyEventReference* EventReference)
 {
 	if (EventReference && !MatchesNotify(Source, *EventReference))
 	{
@@ -564,7 +646,8 @@ void UTerAttackTraceComponent::EndTrace(UAnimNotifyState* Source, const FAnimNot
 		const uint32 Revision = TraceRevision;
 		if (EventReference && UAnimNotifyLibrary::NotifyStateReachedEnd(*EventReference))
 		{
-			SampleTraceUntil(TraceEndTime, true);
+			if (AttackShape == ETerPlayerAttackShape::WeaponTrace) SampleTraceUntil(TraceEndTime, true);
+			else SweepArea();
 		}
 		if (TraceRevision != Revision)
 		{
@@ -579,7 +662,7 @@ void UTerAttackTraceComponent::EndTrace(UAnimNotifyState* Source, const FAnimNot
 }
 
 #if !UE_BUILD_SHIPPING
-FString UTerAttackTraceComponent::GetDebugBladeFailure() const
+FString UTerPlayerAttackComponent::GetDebugBladeFailure() const
 {
 	const USceneComponent* Mesh = WeaponMesh.Get();
 	if (!Mesh)
@@ -601,7 +684,7 @@ FString UTerAttackTraceComponent::GetDebugBladeFailure() const
 	return TEXT("blade positions are invalid");
 }
 
-void UTerAttackTraceComponent::RecordTraceDebug(const FString& Result)
+void UTerPlayerAttackComponent::RecordTraceDebug(const FString& Result)
 {
 	DebugTraceResult = Result;
 	if (AActor* Owner = GetOwner())
@@ -614,7 +697,7 @@ void UTerAttackTraceComponent::RecordTraceDebug(const FString& Result)
 }
 #endif
 
-void UTerAttackTraceComponent::ResetTrace()
+void UTerPlayerAttackComponent::ResetTrace()
 {
 	const bool bWasTracing = bTracing;
 	if (UTerPoiseComponent* Poise = ActivePoise.Get())
@@ -641,7 +724,9 @@ void UTerAttackTraceComponent::ResetTrace()
 	PreviousPoints.Reset();
 	CurrentPointsBuffer.Reset();
 	SweepHits.Reset();
+	SampleHits.Reset();
 	HitComponents.Reset();
+	AttackShape = ETerPlayerAttackShape::WeaponTrace;
 	++TraceRevision;
 	if (bWasTracing)
 	{
@@ -649,7 +734,7 @@ void UTerAttackTraceComponent::ResetTrace()
 	}
 }
 
-void UTerAttackTraceComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+void UTerPlayerAttackComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	ResetTrace();
 	Super::EndPlay(EndPlayReason);
