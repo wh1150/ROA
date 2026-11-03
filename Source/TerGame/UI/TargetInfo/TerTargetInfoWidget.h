@@ -951,6 +951,10 @@ protected:
             Category = "Target Info|Bindings")
     TObjectPtr<UProgressBar> TargetHealth;
 
+    // --- 일반 몬스터의 합산 아머 표시. BP에서 체력바 바로 아래에 배치한다.
+    UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional), Category = "Target Info|Bindings")
+    TObjectPtr<UUserWidget> NormalArmorLayout;
+
     // --- HP 바와 테두리를 함께 점멸할 컨테이너. 없으면 WBP_TargetHPInfoWidget 또는 TargetHealth를 쓴다.
     UPROPERTY(BlueprintReadOnly, Category = "Target Info|Bindings", meta = (BindWidgetOptional))
     TObjectPtr<UWidget> TargetHealthPanel;

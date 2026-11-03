@@ -1076,3 +1076,5 @@ TerTargetCornerScanWidget::SetMarkerState는 HUD Tick 지오메트리 → 마커
 - 동작과 BP 설정값은 유지한다. 일반 배치 → 완화 배치 → 합류 판정을 bPlacementFound로 정리하고 불필요한 람다·중첩 조건·중복 fallback 대입을 제거했다.
 - 허용량 계산을 min(패널 각 축의25%, 설정px / 화면Scale)로 표현해 의미를 직접 드러낸다. 계산은 기존과 같이 일반 배치 실패 시에만 수행하며, 새 배열·캐시·Tick을 추가하지 않는다.
 - 기존 WBP_ArmorInfoLayout의 Target Info → Armor → Placement 속성과 즉시 합류/선택 복귀 사용법은 동일하다.
+Normal 아머는 부위별 위젯을 만들지 않는다. Target ViewModel이 초기 목록 및 아머 변경 이벤트에서 현재·최대 아머를 각각 합산한다. HUD는 합계 비율을 Normal 게이지에 전달한다. BP의 동일 VerticalBox에서 HP와 Normal 아머 슬롯을 Fill로 배치해 폭을 공유한다.
+

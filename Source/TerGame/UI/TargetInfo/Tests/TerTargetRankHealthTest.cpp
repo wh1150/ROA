@@ -23,8 +23,8 @@ bool FTerTargetRankHealthTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Normal health stays above target"), HUD->GetEffectiveHealthBarPlacement(),
         ETerTargetHealthPlacement::AboveTarget);
     Target->TargetRankTag = TerCombatGameplayTags::Character_Type_Enemy_Elite;
-    TestEqual(TEXT("Elite health moves to screen top"), HUD->GetEffectiveHealthBarPlacement(),
-        ETerTargetHealthPlacement::ScreenTopCenter);
+    TestEqual(TEXT("Elite health stays above target"), HUD->GetEffectiveHealthBarPlacement(),
+        ETerTargetHealthPlacement::AboveTarget);
     HUD->TargetPresentation.DisplayMode = ETerTargetInfoDisplayMode::MarkerBox;
     HUD->MarkerPhase = ETerTargetMarkerPhase::Hold;
     TestFalse(TEXT("Elite waits for scan completion"), HUD->IsHealthInfoFixed());
@@ -97,8 +97,8 @@ bool FTerTargetRankHealthTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Boss death collapses independent panel"), Panel->GetVisibility(),
         ESlateVisibility::Collapsed);
     HUD->TargetViewModel = Target;
-    TestEqual(TEXT("Elite resumes top placement after boss death"),
-        HUD->GetEffectiveHealthBarPlacement(), ETerTargetHealthPlacement::ScreenTopCenter);
+    TestEqual(TEXT("Elite stays above target after boss death"),
+        HUD->GetEffectiveHealthBarPlacement(), ETerTargetHealthPlacement::AboveTarget);
     World->DestroyWorld(false);
     return true;
 }
