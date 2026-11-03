@@ -37,8 +37,6 @@ UpdateDismissal은 공용 EvaluateTimedProgress의 결과가 변경될 때만 Re
   Danger 텍스트는 별도 BP 텍스트여서 선명하게 유지된다. HP 기반 전체 강도 조절은 기존 경로를 유지한다.
 - 좌우 눈금과 디테일 패스를 분리한다. 디테일은 같은 X좌표의 수직선 두 개와 끝을 감싸는 ∩/∪ 꺾쇠,
   중앙 화살표 3개·채운 사각형 2개다. 시간 입력·MID는 없고 BP Image에서 별도 배치한다.
-- 엘리 정적 코너 Image 8개는 제거하고 기존 MakeCornerScan 공용 함수로 애니메이션을 그린다.
-  BP EllyIconFrame의 현재 Geometry를 사용할 뿐 C++에서 계층·슬롯을 생성/변경하지 않는다.
   추가 타겟 추적 객체·월드 bounds 조회·새 전용 재생기는 만들지 않는다.
 - 모든 경고 텍스트는 경고 활성 전환에서 한 번 공용 RevealWidgetText로 전달한다. 중첩 밴드 포함.
   동일 경고 중 피해 갱신은 연출을 재시작하지 않는다. Reset 시 공용 Extension StopAll로 원문을 복원한다.
@@ -67,7 +65,7 @@ GAS Health/MaxHealth 변경 → 기존 UI_Health_Changed 메시지 → UTerLowHe
 - M_UI_LowHealthTelemetry/MI_LowHealthTelemetry: 균일한 눈금, N칸마다 큰 눈금, 굴곡과 중앙 화살표·상하 감쇠.
 - M_UI_LowHealthSideDetail/MI_LowHealthSideDetail: 사용자 그림의 분리된 보조 그래픽.
 - WBP_LowHealthScreen: 공용 UTerHUDSurfaceWidget을 부모로 사용한 BP 조립. 전체 노이즈는 바깥 Retainer가
-  내용 위젯의 NativePaint까지 캡처한다. LowHealthWidget 안쪽에 Retainer를 두면 코너스캔이 빠지므로 피한다.
+  내용 위젯 전체를 캡처한다.
 - M_UI_LowHealthNoise: 기존 상하단 밴드와 동일 계열의 행 찢어짐/드롭아웃을 캡처 RGBA에 적용한다.
   캡처 텍스처는 선곱 색상이므로 이 합성 패스만 AlphaComposite다. 일반 도형의 Translucent 출력과 구분한다.
 - UTerCameraModifier_LowHealth: 최종 월드 ColorSaturation만 적용. HUD에는 적용하지 않는다.
@@ -85,9 +83,8 @@ BeginAppearance에서 앰비언트를 제외한 순서를 섞고 0~MaxDelay 사�
 AmbientImage는 지연 0/독립 FadeInDuration으로 선형 페이드 인하며 점멸하지 않는다.
 월드 EffectTime으로 공용 GetTextAppearAlpha를 평가하며 완료 상태는 다시 갱신하지 않는다.
 텍스트의 부모 체인/중첩 UserWidget 소유자를 경고 진입 때만 추적해 소속 묶음의 블링크 종료 시각을 복호화에 더한다.
-MID·느낌표·엘리 코너스캔의 시작 시각도 이때 캐시한다. 이후에는 EffectTime-StartTime으로 재생한다.
+MID·느낌표의 시작 시각도 이때 캐시한다. 이후에는 EffectTime-StartTime으로 재생한다.
 블링크 전/중 MID 재생 시간은 0이며, 전체 Surface 노이즈만 즉시 진행한다.
-코너는 등장 블링크 중 완성 프레임을 표시하고 종료 직후 공용 코너스캔을 0초부터 재생한다.
 좌우 다이얼은 두 눈금의 등장 완료 전에는 yaw 기준을 잡지 않아 뒤늦게 움직임이 튀지 않는다.
 Reset에서는 모든 묶음의 BP 기본 알파를 복원한다. 느낌표 자체 점멸과 부모 등장 알파는 서로 곱해진다.
 회복으로 경고 강도 목표가 0이 되면 bDismissing으로 진입한다. 현재 묶음별 알파를 보존하고
@@ -106,9 +103,6 @@ Reset에서는 모든 묶음의 BP 기본 알파를 복원한다. 느낌표 자�
 눈금 fade 종료점은 UV 끝이 아니라 TickSpan의 첫/마지막 눈금 중심으로 맞춘다.
 해칭은 abs(X-center) 축에서 시간 위상을 이동시켜 양쪽이 동시에 바깥으로 흐른다.
 BracketGapPixels는 선 두께를 고려한 실제 빈 간격이며 위/아래에 동일하게 적용한다.
-엘리 리드라인은 BP EllyIconFrame 오른쪽 중앙에서 BP EllyWarningIcon 왼쪽 중앙까지 연결한다.
-기존 BuildLeaderLine/MakeStroke를 사용하고 재사용 좌표 버퍼에 최대 3점을 만든다.
-새 컨테이너는 BP 에셋에만 작성하고 C++은 현재 Geometry로 선을 계산한다. 전체 Surface 캡처 안에 포함된다.
 
 ## 카메라 회전 연동
 

@@ -131,45 +131,16 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Indicator Dial", meta=(ClampMin="0.01"))
 	float IndicatorDialSpeed = 1.5f;
 
-	// --- 엘리 아이콘 영역에 재생할 공용 코너스캔 설정. 아이콘 영역의 배치·크기는 BP가 정한다.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Elly Corner Scan")
-	FTerUICornerScanSettings EllyCornerScan;
-
-	// --- 공용 코너스캔 색상·불투명도.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Elly Corner Scan")
-	FLinearColor EllyCornerColor = FLinearColor(1.0f, 0.015f, 0.035f, 1.0f);
-
-	// --- 공용 코너스캔 선 두께(화면 픽셀).
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Elly Corner Scan", meta=(ClampMin="0"))
-	float EllyCornerThickness = 1.0f;
-
-	// --- Warning 아이콘 앞 리드라인의 수평 구간 길이(화면 px). BP 아이콘 위치를 따라간다.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Elly Leader", meta=(ClampMin="0"))
-	float EllyLeaderElbowLength = 16.0f;
-
-	// --- Warning 아이콘 왼쪽 세로 끝선의 길이(화면 px).
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Elly Leader", meta=(ClampMin="0"))
-	float EllyLeaderCapLength = 10.0f;
-
-	// --- 리드라인 두께(화면 px). 0이면 선을 숨긴다. 색상은 Elly Corner Color를 공유한다.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Elly Leader", meta=(ClampMin="0"))
-	float EllyLeaderThickness = 1.0f;
-
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
-	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geometry,
-		const FSlateRect& CullingRect, FSlateWindowElementList& DrawElements, int32 LayerId,
-		const FWidgetStyle& Style, bool bParentEnabled) const override;
 
 	// --- BP에 MI를 지정한다. 움직이는 눈금·해칭의 시간만 갱신하며 비네팅·배치는 BP가 소유한다.
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UUserWidget> TopDangerBand;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UUserWidget> BottomDangerBand;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UImage> LeftTelemetryImage;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UImage> RightTelemetryImage;
-	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UWidget> EllyIconFrame;
-	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UImage> EllyWarningIcon;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UImage> HealthRadialImage;
 
 private:
@@ -219,7 +190,6 @@ private:
 	TArray<float> ErrorIconOpacities;
 	TArray<float> ErrorBlinkStartTimes;
 	TArray<float> MaterialStartTimes;
-	float EllyAnimationStartTime = 0.0f;
 	float DialAnimationStartTime = 0.0f;
 
 	// --- BP 루트의 묶음별 등장·소멸 상태. 완료 시 갱신을 멈추고 기본 opacity는 다음 진입까지 보존한다.
@@ -258,6 +228,4 @@ private:
 	TWeakObjectPtr<APlayerCameraManager> DialCamera;
 
 	// --- 공용 그리기 함수의 작업 버퍼. Paint 사이에 배열 용량을 재사용한다.
-	mutable TArray<FVector2D> CornerPoints;
-	mutable TArray<FVector2D> LeaderPoints;
 };
