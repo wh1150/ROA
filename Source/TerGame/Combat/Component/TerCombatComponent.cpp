@@ -92,6 +92,10 @@ void UTerCombatComponent::InitializeWithAbilitySystem(UAbilitySystemComponent* I
 	{
 		ClearOwnedStateTags();
 	}
+	if (AbilitySystemComponent.Get())
+	{
+		OnAbilitySystemInitialized.Broadcast();
+	}
 }
 
 void UTerCombatComponent::UninitializeFromAbilitySystem()

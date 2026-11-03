@@ -151,6 +151,11 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Ter|Combat")
 	FTerCombatReactionFinishedDelegate OnReactionFinished;
 
+	/** Fires after each ability system (re)initialization. Reaction montage overrides are cleared before it, so providers re-register here. */
+	FSimpleMulticastDelegate OnAbilitySystemInitialized;
+
+	bool IsAbilitySystemInitialized() const { return GetInitializedAbilitySystem() != nullptr; }
+
 protected:
 	UAbilitySystemComponent* GetInitializedAbilitySystem() const { return AbilitySystemComponent.Get(); }
 	bool HasStateWindow(const FGuid& Handle) const { return StateWindows.Contains(Handle); }

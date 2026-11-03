@@ -1,5 +1,7 @@
 # 장갑 VFX 컴포넌트·DA 이관
 
+> 2026-11-03 표현 예산·파편 제작·사망 처리를 추가한 현재 구조는 [ArmorPresentationOptimization.md](ArmorPresentationOptimization.md)를 따른다. 아래 초기 이관 당시의 수명·반복 타이머 설명과 차이가 있다. 기존 배치 DA의 위치·회전·스케일은 보존했다.
+
 ## 현재 상태
 
 2026-11-02 에디터에 새 클래스가 로드된 것을 확인한 뒤 dry run과 시험용 BP 검증을 거쳐 네 몬스터 BP의 이관을 완료했다. 공통 Effects DA와 네 배치 DA가 생성되었고, 기존 배치 72개를 보존했다. 살아 있는 몬스터의 `Show Damage While Intact`는 모두 False다. 이 작업에서 C++ 빌드/UBT/Live Coding은 실행하지 않았다.

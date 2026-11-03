@@ -182,6 +182,8 @@ UAnimMontage* UTerEnemyCombatComponent::ResolveReactionMontage(const FTerCombatR
 {
 	const ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetOwner());
 	if (!IsValid(Enemy)) return nullptr;
+	if (Result.Reaction == ETerCombatReaction::Death)
+		if (const auto* Override = ReactionMontageOverrides.Find(Result.Reaction)) return Override->Get();
 	if (Enemy->bDrawn) return Super::ResolveReactionMontage(Result, AttackDirection);
 	if (Result.Reaction == ETerCombatReaction::PoiseBroken)
 	{
