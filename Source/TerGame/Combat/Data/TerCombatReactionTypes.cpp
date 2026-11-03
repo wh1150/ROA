@@ -32,7 +32,8 @@ const FTerCombatReactionStageDefinition* TerCombatReactionStages::FindDefinition
 {
 	for (const FTerCombatReactionStageDefinition& Definition : TerCombatReactionTypesPrivate::GetStageDefinitions())
 	{
-		if (Definition.Tag == Stage) return &Definition;
+		if (Definition.Tag == Stage) 
+			return &Definition;
 	}
 	const FGameplayTag Base = TerCombatReactionTypesPrivate::FindVariantBase(Stage);
 	return Base.IsValid() ? FindDefinition(Base) : nullptr;

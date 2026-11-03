@@ -1,4 +1,5 @@
 #include "Boss/Crunch/TerCrunchBossCharacter.h"
+#include "Boss/Crunch/TerCrunchIntroComponent.h"
 
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Animation/AnimInstance.h"
@@ -58,6 +59,7 @@ namespace CrunchBossCharacterPrivate
 
 ACrunchBossCharacter::ACrunchBossCharacter()
 {
+	CrunchIntro = CreateDefaultSubobject<UTerCrunchIntroComponent>(TEXT("CrunchIntro"));
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
 	HitPhysicalAnimation = CreateDefaultSubobject<UPhysicalAnimationComponent>(TEXT("HitPhysicalAnimation"));
@@ -159,9 +161,18 @@ void ACrunchBossCharacter::BeginPlay()
 	HitPhysicalAnimation->ApplyPhysicalAnimationSettings(CrunchBossCharacterPrivate::TorsoBody, Drive);
 }
 
+bool ACrunchBossCharacter::TryStartCombatIntro(AActor* Target)
+{
+	return CrunchIntro && CrunchIntro->TryStart(Target);
+}
+
 void ACrunchBossCharacter::OnCombatStateChanged(bool bInCombat)
 {
 	Super::OnCombatStateChanged(bInCombat);
+	if (!bInCombat && CrunchIntro)
+	{
+		CrunchIntro->CancelIntro();
+	}
 	if (!HasAuthority() || bArmGlowActive == bInCombat) { return; }
 	bArmGlowActive = bInCombat;
 	OnRep_ArmGlowActive();

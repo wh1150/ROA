@@ -71,11 +71,6 @@ void UTerLowHealthWidget::CachePresentation()
 	if (UImage* Image = Cast<UImage>(GetWidgetFromName(TEXT("AmbientImage"))))
 	{
 		AmbientMaterial = Image->GetDynamicMaterial();
-		if (AmbientMaterial)
-		{
-			AmbientWarningColor = AmbientMaterial->K2_GetVectorParameterValue(TEXT("WarningColor"));
-			AmbientShownColor = AmbientWarningColor;
-		}
 	}
 	if (UPanelWidget* Root = WidgetTree ? Cast<UPanelWidget>(WidgetTree->RootWidget) : nullptr)
 	{
@@ -213,7 +208,7 @@ void UTerLowHealthWidget::SetHealthRatio(float Ratio)
 		bDismissing = false;
 		DismissElapsed = 0.0f;
 		ResetPresentation(true);
-		SetAmbientColor(AmbientWarningColor);
+		SetAmbientRecoveryProgress(0.0f);
 		SetRenderOpacity(CurrentStrength.X);
 	}
 	if (Next.Equals(TargetStrength))
@@ -329,7 +324,6 @@ void UTerLowHealthWidget::BeginAppearance()
 	{
 		ErrorBlinkStartTimes.Add(GetAnimationStartTime(Icon));
 	}
-	EllyAnimationStartTime = GetAnimationStartTime(EllyIconFrame);
 	DialAnimationStartTime = FMath::Max(GetAnimationStartTime(LeftTelemetryImage),
 		GetAnimationStartTime(RightTelemetryImage));
 	bAppearancePlaying = !PresentationStates.IsEmpty();
@@ -406,7 +400,10 @@ void UTerLowHealthWidget::BeginDismissal()
 	bDismissing = true;
 	bAppearancePlaying = false;
 	DismissElapsed = 0.0f;
-	AmbientDismissStartColor = AmbientShownColor;
+	if (AmbientMaterial)
+	{
+		AmbientMaterial->SetVectorParameterValue(TEXT("RecoveryColor"), AmbientRecoveryColor);
+	}
 	TArray<int32, TInlineAllocator<16>> Order;
 	for (int32 Index = 0; Index < PresentationStates.Num(); ++Index)
 	{
@@ -453,9 +450,7 @@ void UTerLowHealthWidget::UpdateDismissal(float DeltaTime)
 	const float ColorDuration = FMath::Max(AmbientRecoveryColorDuration, 0.0f);
 	const float ColorProgress = UTerUIEffectLibrary::EvaluateTimedProgress(
 		AmbientRecoveryColorCurve, DismissElapsed, ColorDuration);
-	FLinearColor RecoveryColor = AmbientRecoveryColor;
-	RecoveryColor.A = AmbientWarningColor.A;
-	SetAmbientColor(FMath::Lerp(AmbientDismissStartColor, RecoveryColor, ColorProgress));
+	SetAmbientRecoveryProgress(ColorProgress);
 	bool bFinished = true;
 	for (FPresentationState& State : PresentationStates)
 	{
@@ -498,72 +493,17 @@ void UTerLowHealthWidget::UpdateDismissal(float DeltaTime)
 	}
 }
 
-void UTerLowHealthWidget::SetAmbientColor(const FLinearColor& Color)
+void UTerLowHealthWidget::SetAmbientRecoveryProgress(float Progress)
 {
-	if (AmbientMaterial && !AmbientShownColor.Equals(Color))
+	if (AmbientRecoveryProgress == Progress)
 	{
-		AmbientMaterial->SetVectorParameterValue(TEXT("WarningColor"), Color);
-		AmbientShownColor = Color;
+		return;
 	}
-}
-
-int32 UTerLowHealthWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Geometry,
-	const FSlateRect& CullingRect, FSlateWindowElementList& DrawElements, int32 LayerId,
-	const FWidgetStyle& Style, bool bParentEnabled) const
-{
-	const int32 LastLayer = Super::NativePaint(
-		Args, Geometry, CullingRect, DrawElements, LayerId, Style, bParentEnabled);
-	if (!bWarningActive || !EllyIconFrame || CurrentStrength.X <= 0.0f
-		|| (EllyCornerThickness <= 0.0f && EllyLeaderThickness <= 0.0f))
+	AmbientRecoveryProgress = Progress;
+	if (AmbientMaterial)
 	{
-		return LastLayer;
+		AmbientMaterial->SetScalarParameterValue(TEXT("RecoveryProgress"), Progress);
 	}
-	const FGeometry& FrameGeometry = EllyIconFrame->GetCachedGeometry();
-	if (FrameGeometry.GetLocalSize().IsNearlyZero())
-	{
-		return LastLayer;
-	}
-	const FVector2D Min = Geometry.AbsoluteToLocal(FrameGeometry.LocalToAbsolute(FVector2D::ZeroVector));
-	const FVector2D Max = Geometry.AbsoluteToLocal(FrameGeometry.LocalToAbsolute(FrameGeometry.GetLocalSize()));
-	const FBox2D Bounds(Min, Max);
-	FLinearColor Color = EllyCornerColor * Style.GetColorAndOpacityTint();
-	// 부모 BP의 불투명도도 공용 그리기에 반영한다. BP 계층·슬롯은 변경하지 않는다.
-	for (const UWidget* Parent = EllyIconFrame; Parent && Parent != this; Parent = Parent->GetParent())
-	{
-		Color.A *= Parent->GetRenderOpacity();
-	}
-	if (EllyCornerThickness > 0.0f)
-	{
-		UTerUIEffectLibrary::MakeCornerScan(DrawElements, LastLayer + 1, Geometry, Bounds, Bounds,
-			EllyCornerScan, EffectTime < EllyAnimationStartTime
-				? UTerUIEffectLibrary::GetCornerScanAppearDuration(EllyCornerScan)
-				: EffectTime - EllyAnimationStartTime,
-			Color, EllyCornerThickness, CornerPoints);
-	}
-	if (EllyWarningIcon && EllyLeaderThickness > 0.0f)
-	{
-		const FGeometry& IconGeometry = EllyWarningIcon->GetCachedGeometry();
-		if (!IconGeometry.GetLocalSize().IsNearlyZero())
-		{
-			const FVector2D End = Geometry.AbsoluteToLocal(IconGeometry.LocalToAbsolute(
-				FVector2D(0.0f, IconGeometry.GetLocalSize().Y * 0.5f)));
-			const FVector2D LeaderStart(Bounds.Max.X, Bounds.GetCenter().Y);
-			const float Scale = FMath::Max(Geometry.GetAccumulatedLayoutTransform().GetScale(), 0.001f);
-			const FVector2D Bend(End.X - FMath::Min(EllyLeaderElbowLength / Scale,
-				FMath::Max(0.0, End.X - LeaderStart.X)), End.Y);
-			// 박스와 아이콘의 실제 BP Geometry를 연결한다. 선만 계산하고 레이아웃은 바꾸지 않는다.
-			UTerUIEffectLibrary::BuildLeaderLine(LeaderStart, Bend, End, 1.0f, LeaderPoints);
-			UTerUIEffectLibrary::MakeStroke(DrawElements, LastLayer + 1, Geometry,
-				LeaderPoints, Color, EllyLeaderThickness);
-			const float HalfCap = EllyLeaderCapLength * 0.5f / Scale;
-			LeaderPoints.Reset();
-			LeaderPoints.Add(End - FVector2D(0.0f, HalfCap));
-			LeaderPoints.Add(End + FVector2D(0.0f, HalfCap));
-			UTerUIEffectLibrary::MakeStroke(DrawElements, LastLayer + 1, Geometry,
-				LeaderPoints, Color, EllyLeaderThickness);
-		}
-	}
-	return LastLayer + 1;
 }
 
 void UTerLowHealthWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
@@ -751,7 +691,7 @@ void UTerLowHealthWidget::ResetEffect()
 	// Retainer 우회 전에 부모를 숨기고, 자식은 다음 진입까지 0을 유지한다.
 	SetRenderOpacity(0.0f);
 	SetVisibility(ESlateVisibility::Hidden);
-	SetAmbientColor(AmbientWarningColor);
+	SetAmbientRecoveryProgress(0.0f);
 	if (UTerUITextRevealExtension* Reveal = GetExtension<UTerUITextRevealExtension>())
 	{
 		Reveal->StopAll();

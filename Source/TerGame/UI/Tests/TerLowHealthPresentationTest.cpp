@@ -119,8 +119,6 @@ bool FTerLowHealthPresentationTest::RunTest(const FString& Parameters)
 	Widget->CurrentStrength = FVector2D(0.5f, 0.0f);
 	Widget->bWarningActive = true;
 	Widget->AmbientMaterial = UMaterialInstanceDynamic::Create(UMaterial::GetDefaultMaterial(MD_UI), Widget);
-	Widget->AmbientWarningColor = FLinearColor(1.0f, 0.0f, 0.0f, 0.4f);
-	Widget->AmbientShownColor = Widget->AmbientWarningColor;
 	Widget->SetHealthRatio(1.0f);
 	TestTrue(TEXT("Dismissal reverses the entry order"),
 		Widget->PresentationStates[0].AppearDelay < Widget->PresentationStates[1].AppearDelay
@@ -130,13 +128,9 @@ bool FTerLowHealthPresentationTest::RunTest(const FString& Parameters)
 		FMath::IsNearlyEqual(FMath::Abs(Widget->PresentationStates[0].DismissDelay
 			- Widget->PresentationStates[1].DismissDelay), Widget->DismissStaggerDuration));
 	Widget->UpdateDismissal(Widget->AmbientRecoveryColorDuration * 0.5f);
-	FLinearColor RecoveryColor = Widget->AmbientRecoveryColor;
-	RecoveryColor.A = Widget->AmbientWarningColor.A;
-	TestTrue(TEXT("Recovery color blends from red while preserving material alpha"),
-		Widget->AmbientShownColor.Equals(FMath::Lerp(Widget->AmbientWarningColor, RecoveryColor, 0.5f)));
+	TestEqual(TEXT("Recovery sweep reaches halfway"), Widget->AmbientRecoveryProgress, 0.5f);
 	Widget->UpdateDismissal(Widget->AmbientRecoveryColorDuration * 0.5f);
-	TestTrue(TEXT("Recovery color reaches the configured shield color"),
-		Widget->AmbientShownColor.Equals(RecoveryColor));
+	TestEqual(TEXT("Recovery sweep reaches the top"), Widget->AmbientRecoveryProgress, 1.0f);
 	TestTrue(TEXT("Ambient remains visible until recovery color is complete"),
 		FMath::IsNearlyEqual(Ambient->GetRenderOpacity(), 0.5f, UE_KINDA_SMALL_NUMBER));
 	const float AmbientFadeStart = Widget->PresentationStates.Last().DismissDelay;
@@ -158,14 +152,14 @@ bool FTerLowHealthPresentationTest::RunTest(const FString& Parameters)
 		!Widget->bDismissing && Widget->GetVisibility() == ESlateVisibility::Hidden
 		&& Widget->CurrentStrength.IsNearlyZero());
 	TestTrue(TEXT("Dismissal reset restores authored red for the next warning"),
-		Widget->AmbientShownColor.Equals(Widget->AmbientWarningColor));
+		Widget->AmbientRecoveryProgress == 0.0f);
 	Widget->SetHealthRatio(0.1f);
 	Widget->CurrentStrength = Widget->TargetStrength;
 	Widget->SetHealthRatio(1.0f);
 	Widget->UpdateDismissal(Widget->AmbientRecoveryColorDuration * 0.5f);
 	Widget->SetHealthRatio(0.1f);
 	TestTrue(TEXT("Renewed damage cancels recovery color and restores warning"),
-		!Widget->bDismissing && Widget->AmbientShownColor.Equals(Widget->AmbientWarningColor));
+		!Widget->bDismissing && Widget->AmbientRecoveryProgress == 0.0f);
 	Widget->PresentationStates[0].AppearDelay = Widget->PresentationStates[1].AppearDelay = 0.0f;
 	Widget->SetHealthRatio(1.0f);
 	TestTrue(TEXT("Zero entry delay does not collapse dismissal staggering"),

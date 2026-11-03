@@ -3,6 +3,7 @@
 #include "Perception/AIPerceptionComponent.h"
 #include "Components/StateTreeAIComponent.h"
 #include "StateTree.h"
+#include "Ability/TerGA_EnemyAttack.h"
 #include "Character/TerWalkerCharacter.h"
 #include "Common/TerWalkerSquadSubsystem.h"
 #include "Character/TerCharacter.h"
@@ -539,12 +540,16 @@ bool ATerWalkerAIController::ReturnHome()
 	if (!IsValid(ControlledEnemy)) return false;
 	CancelCombatMovement();
 	
-	// Charge GA 취소
+	// GA 취소
 	if (UAbilitySystemComponent* ASC = ControlledEnemy->GetAbilitySystemComponent())
 	{
 		const FGameplayAbilitySpec* Spec = ASC->FindAbilitySpecFromClass(UTerGA_EnemyCharge::StaticClass());
 		UTerGA_EnemyCharge* ChargeGA = Spec ? Cast<UTerGA_EnemyCharge>(Spec->GetPrimaryInstance()) : nullptr;
 		if (ChargeGA) ChargeGA->AbortChargeGA();
+		
+		Spec = ASC->FindAbilitySpecFromClass(UTerGA_EnemyAttack::StaticClass());
+		UTerGA_EnemyAttack* AttackGA = Spec ? Cast<UTerGA_EnemyAttack>(Spec->GetPrimaryInstance()) : nullptr;
+		if (AttackGA) AttackGA->AbortAttackGA();
 	}
 	
 	const EPathFollowingRequestResult::Type Result = MoveToLocation(ControlledEnemy->HomeLocation, 20.f, false, true, true, true);

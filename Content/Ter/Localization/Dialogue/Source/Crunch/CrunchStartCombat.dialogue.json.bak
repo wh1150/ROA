@@ -1,0 +1,34 @@
+{
+	"schemaVersion": 10,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Crunch.CrunchStartCombat",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.G309D6A344635737BEB8084B20854333D"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.G309D6A344635737BEB8084B20854333D",
+			"type": "Action",
+			"actionId": "None",
+			"allowSkip": true,
+			"skipFireAndForget": false,
+			"actionTag": "Ter.TargetInfo.Message.BossEncounter.Started",
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 30,
+			"next": "Node.End"
+		}
+	]
+}
