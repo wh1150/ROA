@@ -5,15 +5,16 @@
 #include "Boss/TerBossAIController.h"
 #include "Boss/TerBossBaseCharacter.h"
 #include "Camera/PlayerCameraManager.h"
-#include "Engine/PostProcessVolume.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DefaultLevelSequenceInstanceData.h"
 #include "Dialogue/TerDialoguePlaybackSubsystem.h"
 #include "Dialogue/TerDialogueRunner.h"
 #include "Dialogue/TerDialogueScriptDataAsset.h"
 #include "Engine/AssetManager.h"
+#include "Engine/PostProcessVolume.h"
 #include "Engine/StreamableManager.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "LevelSequence.h"
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
@@ -222,6 +223,7 @@ void UTerCrunchIntroComponent::PlayLoadedSequence(FGuid RequestId)
 		return;
 	}
 	bOwnsMontage = true;
+	ApplyCinematicAA();
 	ApplyDesaturation();
 	Player->OnFinished.AddDynamic(this, &ThisClass::HandleSequenceFinished);
 	Player->Play();
@@ -338,6 +340,7 @@ void UTerCrunchIntroComponent::ApplyDesaturation()
 
 void UTerCrunchIntroComponent::ClearScene()
 {
+	RestoreAntiAliasing();
 	if (auto* Boss = Cast<ABossBaseCharacter>(GetOwner()); bOwnsMontage && Boss)
 	{
 		UAnimInstance* Anim = Boss->GetMesh() ? Boss->GetMesh()->GetAnimInstance() : nullptr;
@@ -368,4 +371,31 @@ void UTerCrunchIntroComponent::ClearScene()
 		Mesh->SetCustomDepthStencilValue(PreviousStencil);
 	}
 	MaskedMesh.Reset();
+}
+
+void UTerCrunchIntroComponent::ApplyCinematicAA()
+{
+	if (!bEnableCinematicFXAA || PreviousAntiAliasingMethod.IsSet())
+	{
+		return;
+	}
+	IConsoleVariable* Method = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod"));
+	if (Method)
+	{
+		PreviousAntiAliasingMethod = Method->GetInt();
+		Method->SetWithCurrentPriority(1);
+	}
+}
+
+void UTerCrunchIntroComponent::RestoreAntiAliasing()
+{
+	if (!PreviousAntiAliasingMethod.IsSet())
+	{
+		return;
+	}
+	if (IConsoleVariable* Method = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod")))
+	{
+		Method->SetWithCurrentPriority(PreviousAntiAliasingMethod.GetValue());
+	}
+	PreviousAntiAliasingMethod.Reset();
 }

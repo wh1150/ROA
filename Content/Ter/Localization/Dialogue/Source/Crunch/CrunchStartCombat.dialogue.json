@@ -13,17 +13,17 @@
 		{
 			"nodeId": "Node.Entry",
 			"type": "Entry",
-			"next": "Node.G309D6A344635737BEB8084B20854333D"
+			"next": "Node.GC81643724455F923165184934A97F3C1"
 		},
 		{
 			"nodeId": "Node.End",
 			"type": "End"
 		},
 		{
-			"nodeId": "Node.G309D6A344635737BEB8084B20854333D",
+			"nodeId": "Node.GC81643724455F923165184934A97F3C1",
 			"type": "Action",
 			"actionId": "None",
-			"allowSkip": false,
+			"allowSkip": true,
 			"skipFireAndForget": false,
 			"actionTag": "Ter.Dialogue.Action.PlayBossIntro",
 			"waitPolicy": "WaitForCompletion",
