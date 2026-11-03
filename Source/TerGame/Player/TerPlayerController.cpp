@@ -544,7 +544,7 @@ void ATerPlayerController::UpdateSugetLocationWidget()
 	const FVector Offset = ActiveSuget->GetActorLocation() - CameraLocation;
 	const FRotationMatrix CameraBasis(CameraRotation);
 	const bool bInFront = FVector::DotProduct(Offset, CameraBasis.GetUnitAxis(EAxis::X)) > 0.0;
-	FVector2D ProjectedPosition;
+	FVector2D ProjectedPosition = FVector2D::ZeroVector;
 	const bool bProjected = bInFront && UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(
 		this, ActiveSuget->GetActorLocation(), ProjectedPosition, true);
 	const bool bOnScreen = bProjected && ProjectedPosition.X >= 0.0 && ProjectedPosition.X <= Size.X &&

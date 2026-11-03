@@ -4,9 +4,18 @@
 #include "AbilitySystemComponent.h"
 #include "Combat/GAS/TerGE_PoiseDamage.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Debug/DebugDrawService.h"
+#include "DrawDebugHelpers.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/PlayerController.h"
 #include "TimerManager.h"
+
+#if WITH_EDITOR
+#include "UObject/UnrealType.h"
+#endif
 
 UTerPoiseComponent::UTerPoiseComponent()
 {
@@ -22,10 +31,14 @@ void UTerPoiseComponent::InitializeWithAbilitySystem(UAbilitySystemComponent* In
 
 	UninitializeFromAbilitySystem();
 	AbilitySystemComponent = InAbilitySystemComponent;
+	RefreshDebugPoiseDisplay();
 }
 
 void UTerPoiseComponent::UninitializeFromAbilitySystem()
 {
+	OnAbilitySystemUninitializing(AbilitySystemComponent.Get());
+	StopDebugPoiseDisplay();
+
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(RecoveryTimerHandle);
@@ -95,6 +108,7 @@ FTerPoiseDamageResult UTerPoiseComponent::ApplyPoiseDamage(
 	if (Result.bBroken)
 	{
 		Result.BreakOverflow = FMath::Max(0.0f, MitigatedDamage - PoiseBefore);
+		OnPoiseBroken(AbilitySystem);
 		RestorePoiseByRatio(BreakRecoveryRatio);
 		UWorld* World = GetWorld();
 		bReactionImmune = World && ReactionImmunityDuration > 0.0f;
@@ -179,10 +193,109 @@ bool UTerPoiseComponent::IsReactionImmune() const
 	return bReactionImmune;
 }
 
+void UTerPoiseComponent::SetDrawDebugPoise(const bool bEnabled)
+{
+	bDrawDebugPoise = bEnabled;
+	RefreshDebugPoiseDisplay();
+}
+
+#if WITH_EDITOR
+void UTerPoiseComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UTerPoiseComponent, bDrawDebugPoise))
+	{
+		RefreshDebugPoiseDisplay();
+	}
+}
+#endif
+
+void UTerPoiseComponent::RefreshDebugPoiseDisplay()
+{
+	StopDebugPoiseDisplay();
+
+#if ENABLE_DRAW_DEBUG
+	UWorld* World = GetWorld();
+	if (!World || !World->IsGameWorld())
+	{
+		return;
+	}
+
+	if (!bDrawDebugPoise || !GetInitializedAbilitySystem() || World->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	DebugPoiseDrawHandle = UDebugDrawService::Register(
+		TEXT("Game"), FDebugDrawDelegate::CreateUObject(this, &ThisClass::DrawDebugPoise));
+#endif
+}
+
+void UTerPoiseComponent::StopDebugPoiseDisplay()
+{
+	if (DebugPoiseDrawHandle.IsValid())
+	{
+		UDebugDrawService::Unregister(DebugPoiseDrawHandle);
+		DebugPoiseDrawHandle.Reset();
+	}
+}
+
+void UTerPoiseComponent::DrawDebugPoise(UCanvas* Canvas, APlayerController* PlayerController)
+{
+#if ENABLE_DRAW_DEBUG
+	UWorld* World = GetWorld();
+	const AActor* Owner = GetOwner();
+	const UAbilitySystemComponent* AbilitySystem = GetInitializedAbilitySystem();
+	if (!bDrawDebugPoise || !World || !Owner || !AbilitySystem || !Canvas || !GEngine)
+	{
+		return;
+	}
+
+	if (!PlayerController || PlayerController->GetWorld() != World || !PlayerController->IsLocalController())
+	{
+		return;
+	}
+
+	const FVector Center = Owner->GetActorLocation()
+		+ FVector(0.0f, 0.0f, Owner->GetSimpleCollisionHalfHeight() + 25.0f);
+	const FVector ScreenPosition = Canvas->Project(Center);
+	if (ScreenPosition.Z <= 0.0f || ScreenPosition.X < 0.0f || ScreenPosition.X > Canvas->ClipX
+		|| ScreenPosition.Y < 0.0f || ScreenPosition.Y > Canvas->ClipY)
+	{
+		return;
+	}
+
+	const FVector2D Start(ScreenPosition.X - 50.0f, ScreenPosition.Y);
+	const FVector2D End(ScreenPosition.X + 50.0f, ScreenPosition.Y);
+	const float Poise = AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetPoiseAttribute());
+	const float MaxPoise = AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetMaxPoiseAttribute());
+	const float Ratio = MaxPoise > 0.0f ? FMath::Clamp(Poise / MaxPoise, 0.0f, 1.0f) : 0.0f;
+	const FLinearColor GaugeColor = bReactionImmune ? FLinearColor::Yellow : FLinearColor(FColor::Cyan);
+
+	Canvas->K2_DrawLine(Start, End, 8.0f, FLinearColor(FColor(48, 48, 48)));
+	if (Ratio > 0.0f)
+	{
+		Canvas->K2_DrawLine(Start, FMath::Lerp(Start, End, Ratio), 4.0f, GaugeColor);
+	}
+	Canvas->K2_DrawText(GEngine->GetSmallFont(), FString::Printf(TEXT("Poise %.1f / %.1f"), Poise, MaxPoise),
+		FVector2D(ScreenPosition.X, ScreenPosition.Y - 20.0f), FVector2D::UnitVector, GaugeColor,
+		0.0f, FLinearColor::Black, FVector2D::UnitVector, true);
+#endif
+}
+
 void UTerPoiseComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	UninitializeFromAbilitySystem();
 	Super::EndPlay(EndPlayReason);
+}
+
+void UTerPoiseComponent::OnPoiseBroken(UAbilitySystemComponent*)
+{
+}
+
+void UTerPoiseComponent::OnAbilitySystemUninitializing(UAbilitySystemComponent*)
+{
 }
 
 void UTerPoiseComponent::ScheduleFullRecovery()

@@ -170,11 +170,10 @@ void UTerCharacterMovementComponent::EndJumpAttack(bool bLanded)
 		JumpAttackLandingSlideElapsed = 0.0f;
 		JumpAttackLandingSlideDirection = JumpAttackForwardDirection;
 		bJumpAttackLandingSliding = true;
-		if (UAnimInstance* AnimInstance = CharacterOwner->GetMesh()->GetAnimInstance())
+		if (UTerPlayerCombatComponent* Combat = CharacterOwner->FindComponentByClass<UTerPlayerCombatComponent>())
 		{
-			JumpAttackLandingSlideAnimInstance = AnimInstance;
-			JumpAttackLandingSlidePreviousRootMotionMode = AnimInstance->RootMotionMode;
-			AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+			JumpAttackLandingSlideCombat = Combat;
+			Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::LandingSlide, true);
 		}
 	}
 	bJumpAttacking = false;
@@ -193,11 +192,11 @@ void UTerCharacterMovementComponent::StopJumpAttackLandingSlide()
 	bJumpAttackLandingSliding = false;
 	Velocity.X = 0.0;
 	Velocity.Y = 0.0;
-	if (UAnimInstance* AnimInstance = JumpAttackLandingSlideAnimInstance.Get())
+	if (UTerPlayerCombatComponent* Combat = JumpAttackLandingSlideCombat.Get())
 	{
-		AnimInstance->SetRootMotionMode(JumpAttackLandingSlidePreviousRootMotionMode);
+		Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::LandingSlide, false);
 	}
-	JumpAttackLandingSlideAnimInstance.Reset();
+	JumpAttackLandingSlideCombat.Reset();
 }
 
 float UTerCharacterMovementComponent::GetGravityZ() const
@@ -476,6 +475,7 @@ bool UTerCharacterMovementComponent::StartDash(const FVector& Direction, float S
 	DashDuration = Duration;
 	DashTimeRemaining = Duration;
 	DashElapsedTime = 0.0f;
+	ConsumeDashAttack();
 	bIsDashing = true;
 	const float RechargeTime = GetLocomotionData()->DashRechargeTime;
 	if (RechargeTime > 0.0f)
@@ -505,12 +505,21 @@ void UTerCharacterMovementComponent::EndDash(bool bRequestSprint)
 	bIsDashing = false;
 	DashTimeRemaining = 0.0f;
 	DashSpeedCurve = nullptr;
+	const UWorld* World = GetWorld();
+	DashAttackWindowEnd = bRequestSprint && World
+		? World->GetAudioTimeSeconds() + FMath::Max(0.0f, GetLocomotionData()->DashAttackGraceTime) : 0.0;
 	if (!bRequestSprint)
 	{
 		Velocity.X = 0.0;
 		Velocity.Y = 0.0;
 	}
 	SetSprintRequested(bRequestSprint && IsSprintInputHeld());
+}
+
+bool UTerCharacterMovementComponent::CanDashAttack() const
+{
+	const UWorld* World = GetWorld();
+	return !IsDashing() && IsMovingOnGround() && World && World->GetAudioTimeSeconds() < DashAttackWindowEnd;
 }
 
 int32 UTerCharacterMovementComponent::GetDashCharges() const
@@ -621,6 +630,8 @@ float UTerCharacterMovementComponent::GetMaxSpeed() const
 bool UTerCharacterMovementComponent::ShouldBlockMovementInput() const
 {
 	if (bInteractionApproach) return true;
+	const UTerPlayerCombatComponent* Combat = CharacterOwner ? CharacterOwner->FindComponentByClass<UTerPlayerCombatComponent>() : nullptr;
+	if (Combat && Combat->DoesReactionBlockMovement()) return true;
 	if (!MovementModifierSet)
 	{
 		return false;

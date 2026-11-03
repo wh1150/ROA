@@ -1,0 +1,21 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Crunch.CrunchStartCombat",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 784,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": 0,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.G309D6A344635737BEB8084B20854333D",
+			"x": 288,
+			"y": 0
+		}
+	]
+}

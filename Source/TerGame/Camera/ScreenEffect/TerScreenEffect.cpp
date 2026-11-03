@@ -8,6 +8,7 @@
 #include "Camera/TerCameraTags.h"
 #include "Camera/TerPlayerCameraManager.h"
 #include "Camera/CameraShakeBase.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Components/CapsuleComponent.h"
 #include "Curves/CurveFloat.h"
 #include "GameFramework/Character.h"
@@ -357,6 +358,10 @@ void UTerScreenEffectFunctions::StopScreenEffect(FTerScreenEffectHandle Handle)
 
 FGameplayTag UTerScreenEffectLibrary::ResolveHitEntry(FGameplayTag AttackStage) const
 {
+	if (AttackStage == TerCombatGameplayTags::Reaction_Large && !Entries.Contains(TerCameraTags::ScreenEffect_Player_Hit_Large))
+	{
+		AttackStage = TerCombatGameplayTags::Reaction_Medium;
+	}
 	const FString ReactionPrefix(TEXT("Ter.Combat.Reaction."));
 	FString StageName = AttackStage.ToString();
 	if (!StageName.StartsWith(ReactionPrefix) || StageName == ReactionPrefix + TEXT("None"))

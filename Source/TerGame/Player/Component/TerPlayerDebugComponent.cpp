@@ -6,7 +6,7 @@
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
-#include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
+#include "Player/Combat/PlayerAttack/TerPlayerAttackComponent.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
@@ -42,7 +42,7 @@ void UTerPlayerDebugComponent::BeginPlay()
 #if !UE_BUILD_SHIPPING
 	if (const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner()))
 	{
-		if (UTerAttackTraceComponent* Trace = Character->GetAttackTraceComponent())
+		if (UTerPlayerAttackComponent* Trace = Character->GetAttackTraceComponent())
 		{
 			Trace->DebugSettings.bShowTrace = bShowAttackTrace;
 		}
@@ -312,7 +312,7 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	{
 		return;
 	}
-	UTerAttackTraceComponent* Trace = Character->GetAttackTraceComponent();
+	UTerPlayerAttackComponent* Trace = Character->GetAttackTraceComponent();
 	if (Trace && Trace->DebugSettings.bShowTrace != bShowAttackTrace)
 	{
 		Trace->DebugSettings.bShowTrace = bShowAttackTrace;

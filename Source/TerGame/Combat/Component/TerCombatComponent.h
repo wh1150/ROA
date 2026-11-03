@@ -105,7 +105,7 @@ public:
 	float GetGuardImpactPoiseDamage() const { return GuardImpactPoiseDamage; }
 	/** Normalized attack ReactionStage of the latest guarded hit. */
 	FGameplayTag GetGuardImpactReactionStage() const { return GuardImpactReactionStage; }
-	/** Played instead of the GuardHit montage when a normal guard blocks a Heavy attack. */
+	/** Played instead of GuardHit when a normal guard blocks Falldown.GuardKnockback. */
 	void SetHeavyGuardHitMontage(UAnimMontage* Montage) { HeavyGuardHitMontage = Montage; }
 	void SetGuardReactionPlayRate(float PlayRate);
 
@@ -193,7 +193,7 @@ protected:
 		const FTerCombatReactionMontages* OneShotMontages = nullptr);
 	
 	/** Shared reaction entry for specialized combat components. Keeps normal priority and cancellation rules. */
-	bool BeginReaction(
+	virtual bool BeginReaction(
 		const FTerCombatReactionResult& Result,
 		const FVector& AttackDirection,
 		const FTerCombatReactionMontages* OneShotMontages = nullptr, 

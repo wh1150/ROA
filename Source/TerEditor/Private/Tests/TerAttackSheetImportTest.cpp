@@ -45,10 +45,10 @@ bool FTerAttackSheetImportTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Blank mode defaults to Normal"), First->BurstType == ETerBurstType::Normal);
 	TestTrue(TEXT("Light reaction imported"), ChargeAttack->DamageSettings.ReactionStage == TerCombatGameplayTags::Reaction_Light);
 	TestTrue(TEXT("Middle maps to Medium"), FollowAttack->DamageSettings.ReactionStage == TerCombatGameplayTags::Reaction_Medium);
-	TestTrue(TEXT("Heavy reaction imported"), First->DamageSettings.ReactionStage == TerCombatGameplayTags::Reaction_Heavy);
+	TestTrue(TEXT("Legacy Heavy maps to Falldown"), First->DamageSettings.ReactionStage == TerCombatGameplayTags::Reaction_Falldown);
 	TestTrue(TEXT("Explicit None is preserved"), Second->DamageSettings.ReactionStage == TerCombatGameplayTags::Reaction_None);
 	TestFalse(TEXT("Unknown reaction rejects the import"), Root->Parse(RootJson.Replace(TEXT("Heavy"), TEXT("InvalidStage")), Error));
-	TestTrue(TEXT("Invalid reaction preserves previous data"), First->DamageSettings.ReactionStage == TerCombatGameplayTags::Reaction_Heavy);
+	TestTrue(TEXT("Invalid reaction preserves previous data"), First->DamageSettings.ReactionStage == TerCombatGameplayTags::Reaction_Falldown);
 	First->DamageSettings.ReactionStage = TerCombatGameplayTags::Reaction_None;
 
 	UTerAttackFollowUpTable* Follow = NewObject<UTerAttackFollowUpTable>();
@@ -113,13 +113,19 @@ bool FTerAttackSheetImportTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	TestTrue(TEXT("Root reimport preserves same-mode links"), ChargeAttack->ChargeData == ChargeSettings && FollowAttack->FollowUpData == Settings);
-	TestTrue(TEXT("Root reimport updates ReactionStage from the sheet"), First->DamageSettings.ReactionStage == TerCombatGameplayTags::Reaction_Heavy);
+	TestTrue(TEXT("Root reimport updates ReactionStage from the sheet"), First->DamageSettings.ReactionStage == TerCombatGameplayTags::Reaction_Falldown);
 	TestTrue(TEXT("Empty follow-up sheet imports"), Follow->Parse(TEXT(R"({"headers":["RowName","FollowUpList"],"rows":[]})"), Error));
 	TestNull(TEXT("Removed follow-up rows clear links"), FollowAttack->FollowUpData.Get());
 	TestTrue(TEXT("Removed follow-up rows leave the table"), Follow->TargetTable->GetRowNames().IsEmpty());
 	TestTrue(TEXT("Empty charge sheet imports"), Charge->Parse(TEXT(R"({"headers":["RowName","ChargeDuration","ChargeMotion","ChargeAttack"],"rows":[]})"), Error));
 	TestNull(TEXT("Removed charge rows clear links"), ChargeAttack->ChargeData.Get());
 	TestTrue(TEXT("Removed charge rows leave the table"), Charge->TargetTable->GetRowNames().IsEmpty());
+	TestTrue(TEXT("Large reaction imports"), Root->Parse(RootJson.Replace(TEXT("Heavy"), TEXT("Large")), Error));
+	TestTrue(TEXT("Large stays separate from Falldown"), First->DamageSettings.ReactionStage == TerCombatGameplayTags::Reaction_Large);
+	TestTrue(TEXT("Falldown reaction imports"), Root->Parse(RootJson.Replace(TEXT("Heavy"), TEXT("Falldown")), Error));
+	TestTrue(TEXT("Falldown is preserved"), First->DamageSettings.ReactionStage == TerCombatGameplayTags::Reaction_Falldown);
+	TestTrue(TEXT("Guard knockback variant imports"), Root->Parse(RootJson.Replace(TEXT("Heavy"), TEXT("Falldown.GuardKnockback")), Error));
+	TestTrue(TEXT("Guard knockback stays distinct"), First->DamageSettings.ReactionStage == TerCombatGameplayTags::Reaction_Falldown_GuardKnockback);
 	return true;
 }
 

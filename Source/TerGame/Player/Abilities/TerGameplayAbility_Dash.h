@@ -1,10 +1,8 @@
 #pragma once
 
 #include "AbilitySystem/TerGameplayAbility.h"
-#include "Animation/AnimEnums.h"
 #include "TerGameplayAbility_Dash.generated.h"
 
-class UAnimInstance;
 class UTerCharacterMovementComponent;
 class UTerPlayerCombatComponent;
 
@@ -37,6 +35,4 @@ private:
 
 	TWeakObjectPtr<UTerCharacterMovementComponent> ActiveMovement;
 	TWeakObjectPtr<UTerPlayerCombatComponent> ActiveCombat;
-	TWeakObjectPtr<UAnimInstance> DashAnimInstance;
-	TEnumAsByte<ERootMotionMode::Type> PreviousRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
 };

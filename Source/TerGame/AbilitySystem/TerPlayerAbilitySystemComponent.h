@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AbilitySystem/TerAbilitySystemComponent.h"
+#include "GameplayAbilitySpecHandle.h"
 #include "TerPlayerAbilitySystemComponent.generated.h"
 
 /** Player ability input routing and held-guard restoration. */
@@ -19,7 +20,7 @@ public:
 	/** Forwards the release to the first spec carrying InputTag when it is active. */
 	void AbilityInputTagReleased(const FGameplayTag& InputTag);
 
-	/** Rechecks held guard after the current action has finished cleaning up. */
+	/** Rechecks buffered dash attack and held guard after action cleanup. */
 	void RequestActionEvaluation();
 	void ResetActionInput();
 	/** Actual button press time; automatic held-guard restoration does not update it. */
@@ -39,6 +40,7 @@ private:
 	FPredictionKey GetActivationPredictionKey(const FGameplayAbilitySpec& Spec) const;
 
 	FTimerHandle ActionEvaluationTimer;
+	FGameplayAbilitySpecHandle PendingDashAttack;
 	bool bGuardInputHeld = false;
 	double LastGuardInputTime = -1.0;
 	double GuardAttackBlockedUntil = 0.0;

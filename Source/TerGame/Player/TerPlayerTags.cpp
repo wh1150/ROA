@@ -2,6 +2,7 @@
 
 namespace TerPlayerTags
 {
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_Background, "Ter.UI.Extension.HUD.Background");
 	UE_DEFINE_GAMEPLAY_TAG(Input_Respawn, "Ter.Player.Input.Respawn");
 	UE_DEFINE_GAMEPLAY_TAG(Input_Katana, "Ter.Player.Input.Katana");
 	UE_DEFINE_GAMEPLAY_TAG(Input_GreatSword, "Ter.Player.Input.GreatSword");
@@ -62,6 +63,7 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(UI_HUD_Motion, "Ter.Player.UI.HUD.Motion");
 	UE_DEFINE_GAMEPLAY_TAG(UI_HUD_Motion_Request, "Ter.Player.UI.HUD.Motion.Request");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Interaction_PromptChanged, "Ter.Interaction.Message.PromptChanged");
+	UE_DEFINE_GAMEPLAY_TAG(Message_Interaction_PromptRequest, "Ter.Interaction.Message.PromptRequest");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Interaction_Apply, "Ter.Interaction.Event.Apply");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Rest_Presentation, "Ter.Player.Message.Rest.Presentation");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Portal_Presentation, "Ter.Player.Message.Portal.Presentation");

@@ -9,7 +9,6 @@
 #include "Items/TerItemTags.h"
 #include "Character/TerCharacter.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
-#include "Player/Data/TerCharacterMovementProfile.h"
 #include "Player/TerPlayerActionStateMessage.h"
 #include "Player/TerPlayerTags.h"
 #include "TimerManager.h"
@@ -47,10 +46,9 @@ FGameplayTag UTerComboComponent::ResolveAttack(const ETerAttackInput Input) cons
 			return TerItemTags::Equipment_Katana_JumpAttack;
 		}
 		const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
-		if (Movement && Movement->IsMovingOnGround() && AbilitySystem &&
-			AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Locomotion_Sprint) &&
-			Movement->Velocity.SizeSquared2D() >= FMath::Square(
-				FMath::Max(0.0f, Movement->GetLocomotionData()->SprintAttackMinSpeed)))
+		if (Movement && Movement->IsMovingOnGround() &&
+			(Movement->CanDashAttack() || (AbilitySystem &&
+				AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Locomotion_Sprint))))
 		{
 			return TerItemTags::Equipment_Katana_SprintAttack;
 		}
@@ -103,6 +101,10 @@ ETerComboState UTerComboComponent::GetComboState() const
 
 void UTerComboComponent::BeginAttack(const ETerAttackInput AttackInput)
 {
+	if (const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner()))
+	{
+		Character->GetTerCharacterMovement()->ConsumeDashAttack();
+	}
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(ComboGraceTimer);

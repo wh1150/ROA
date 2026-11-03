@@ -4,7 +4,7 @@
 #include "AnimNotify_PlayNiagaraEffect.h"
 #include "Misc/AutomationTest.h"
 #include "NiagaraSystem.h"
-#include "Player/Animation/TerAnimNotify_BurstNiagara.h"
+#include "Player/Combat/Notify/TerAnimNotify_BurstNiagara.h"
 #include "../../Player/Animation/TerBurstNiagaraNotifyEditorLibrary.h"
 #include "UObject/UnrealType.h"
 

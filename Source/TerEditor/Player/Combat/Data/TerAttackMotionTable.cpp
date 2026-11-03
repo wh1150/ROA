@@ -113,10 +113,11 @@ bool UTerAttackMotionTable::OnParseComplete(FString& OutError)
 		{
 			ReactionStageString = TEXT("Ter.Combat.Reaction.") + ReactionStageString;
 		}
+		ReactionStageString = ReactionStageString.Replace(TEXT("Ter.Combat.Reaction.Heavy"), TEXT("Ter.Combat.Reaction.Falldown"));
 		Motion.ReactionStage = FGameplayTag::RequestGameplayTag(FName(*ReactionStageString), false);
 		if (!TerCombatReactionStages::FindDefinition(Motion.ReactionStage))
 		{
-			OutError = FString::Printf(TEXT("Invalid ReactionStage in row %s: %s. Expected None, Light, Middle, Medium or Heavy."),
+			OutError = FString::Printf(TEXT("Invalid ReactionStage in row %s: %s. Expected None, Light, Middle, Medium, Large or Falldown."),
 				*RowNameString, *RowData.FindRef(TEXT("ReactionStage")));
 			return false;
 		}

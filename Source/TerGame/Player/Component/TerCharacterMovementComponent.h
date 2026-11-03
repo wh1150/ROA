@@ -2,7 +2,6 @@
 
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "Engine/EngineTypes.h"
-#include "Animation/AnimEnums.h"
 #include "GameplayTagContainer.h"
 #include "Player/Data/TerAnimSpeedMatch.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
@@ -10,7 +9,7 @@
 
 class UCurveFloat;
 class UAnimMontage;
-class UAnimInstance;
+class UTerPlayerCombatComponent;
 class UEnhancedInputComponent;
 class UInputAction;
 class UTerCharacterMovementProfile;
@@ -134,6 +133,8 @@ public:
 	bool StartDash(const FVector& Direction, float Speed, float Duration, const UCurveFloat* SpeedCurve);
 	void EndDash(bool bRequestSprint);
 	FSimpleMulticastDelegate OnDashFinished;
+	bool CanDashAttack() const;
+	void ConsumeDashAttack() { DashAttackWindowEnd = 0.0; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Dash")
 	bool IsDashing() const { return bIsDashing; }
@@ -237,8 +238,7 @@ private:
 	float JumpAttackLandingSlideDuration = 0.0f;
 	float JumpAttackLandingSlideElapsed = 0.0f;
 	FVector JumpAttackLandingSlideDirection = FVector::ZeroVector;
-	TWeakObjectPtr<UAnimInstance> JumpAttackLandingSlideAnimInstance;
-	TEnumAsByte<ERootMotionMode::Type> JumpAttackLandingSlidePreviousRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
+	TWeakObjectPtr<UTerPlayerCombatComponent> JumpAttackLandingSlideCombat;
 	bool GetJumpAttackGroundHit(const FVector& CapsuleLocation, FHitResult& OutHit) const;
 
 	void UpdateDashCharges(float DeltaTime);
@@ -353,6 +353,7 @@ private:
 	float DashDuration = 0.0f;
 	float DashTimeRemaining = 0.0f;
 	float DashElapsedTime = 0.0f;
+	double DashAttackWindowEnd = 0.0;
 
 	FGameplayTag MovementTag;
 	FGameplayTag LocomotionTag;

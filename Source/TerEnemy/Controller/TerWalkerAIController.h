@@ -75,6 +75,7 @@ protected:
 private:
 	void ClearPlayerDeathSubscription();
 	void CleanupPossession();
+	void BroadcastPlayerLost();
 	
 	FTimerHandle CheckApproachDistanceTimerHandle;
 	FTimerHandle CheckNeedChaseTimerHandle;
