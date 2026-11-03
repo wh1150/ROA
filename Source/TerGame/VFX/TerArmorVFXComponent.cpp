@@ -166,7 +166,8 @@ void UTerArmorVFXComponent::UpdateVisuals(int32 Index, bool bBroken, bool bSpawn
 			}
 		}
 		Presentation->SpawnDebris(Profile->Parts[Index].Debris, Mesh,
-			Bounds.IsValid ? Bounds.GetCenter() : GetOwner()->GetActorLocation(), GetOwner()->GetVelocity());
+			Bounds.IsValid ? Bounds.GetCenter() : GetOwner()->GetActorLocation(), GetOwner()->GetVelocity(),
+			Profile->bKeepRemainsUntilLevelUnload);
 	}
 	for (const auto& Weak : RuntimeParts[Index].Visuals)
 	{
@@ -184,8 +185,8 @@ void UTerArmorVFXComponent::RefreshDamageRegistration()
 	{
 		return;
 	}
-	const bool bWanted = bDeathDamage || bShowDamageWhileIntact
-		|| RuntimeParts.ContainsByPredicate([](const FTerArmorVFXRuntimePart& Part) { return Part.bBroken; });
+	const bool bWanted = !bRemainsSettled && (bDeathDamage || bShowDamageWhileIntact
+		|| RuntimeParts.ContainsByPredicate([](const FTerArmorVFXRuntimePart& Part) { return Part.bBroken; }));
 	Presentation->UpdateDamageSource(this, bWanted);
 }
 
@@ -453,6 +454,19 @@ void UTerArmorVFXComponent::TriggerDeathExplosion()
 		}
 	}
 
+	if (Profile->bKeepRemainsUntilLevelUnload)
+	{
+		// The corpse stays with its level; only its smoke and sparks end after the hold time.
+		if (Profile->Death.CorpseHoldTime > 0)
+		{
+			GetWorld()->GetTimerManager().SetTimer(DissolveTimer, this, &ThisClass::SettleRemains, Profile->Death.CorpseHoldTime, false);
+		}
+		else
+		{
+			SettleRemains();
+		}
+		return;
+	}
 	if (Profile->Death.CorpseHoldTime > 0)
 	{
 		GetWorld()->GetTimerManager().SetTimer(DissolveTimer, this, &ThisClass::BeginDissolve, Profile->Death.CorpseHoldTime, false);
@@ -492,9 +506,21 @@ void UTerArmorVFXComponent::TriggerDeathPop(FName Socket, float Scale)
 	}
 }
 
+void UTerArmorVFXComponent::SettleRemains()
+{
+	// Release while the budget grant still stands so the smoke fades out instead of vanishing.
+	for (int32 Index = 0; Index < RuntimeParts.Num(); ++Index)
+	{
+		SetDamageShown(Index, false);
+	}
+	bDeathDamage = false;
+	bRemainsSettled = true;
+	RefreshDamageRegistration();
+}
+
 void UTerArmorVFXComponent::ExpireCorpse()
 {
-	if (DeathPhase != EDeathPhase::Exploded)
+	if (DeathPhase != EDeathPhase::Exploded || (Profile && Profile->bKeepRemainsUntilLevelUnload))
 	{
 		return;
 	}
@@ -504,7 +530,7 @@ void UTerArmorVFXComponent::ExpireCorpse()
 
 void UTerArmorVFXComponent::BeginDissolve()
 {
-	if (DeathPhase != EDeathPhase::Exploded)
+	if (DeathPhase != EDeathPhase::Exploded || (Profile && Profile->bKeepRemainsUntilLevelUnload))
 	{
 		return;
 	}
@@ -574,6 +600,7 @@ void UTerArmorVFXComponent::ResetPresentationForReuse()
 	}
 	DeathPhase = EDeathPhase::Alive;
 	bDeathDamage = false;
+	bRemainsSettled = false;
 	GetOwner()->SetActorEnableCollision(bInitialActorCollision);
 	if (Mesh)
 	{

@@ -149,14 +149,15 @@ void UTerArmorPresentationSubsystem::ReleaseExpiredBursts()
 }
 
 void UTerArmorPresentationSubsystem::SpawnDebris(TConstArrayView<FTerArmorDebrisPiece> Pieces,
-	USkeletalMeshComponent* Source, const FVector& Origin, const FVector& OwnerVelocity)
+	USkeletalMeshComponent* Source, const FVector& Origin, const FVector& OwnerVelocity, const bool bKeepUntilLevelUnload)
 {
-	if (bShuttingDown || !Source || !IsInDetailRange(Origin))
+	if (bShuttingDown || !Source || GetWorld()->GetNetMode() == NM_DedicatedServer
+		|| (!bKeepUntilLevelUnload && !IsInDetailRange(Origin)))
 	{
 		return;
 	}
 	const UTerArmorPresentationSettings* Settings = GetDefault<UTerArmorPresentationSettings>();
-	if (Settings->MaxDebrisBodies <= 0)
+	if (!bKeepUntilLevelUnload && Settings->MaxDebrisBodies <= 0)
 	{
 		return;
 	}
@@ -166,7 +167,8 @@ void UTerArmorPresentationSubsystem::SpawnDebris(TConstArrayView<FTerArmorDebris
 	int32 Queued = 0;
 	for (const FTerArmorDebrisPiece& Piece : Pieces)
 	{
-		if (Queued >= Settings->MaxPiecesPerBreak || PendingDebris.Num() >= Settings->MaxDebrisBodies)
+		if (!bKeepUntilLevelUnload
+			&& (Queued >= Settings->MaxPiecesPerBreak || PendingDebris.Num() >= Settings->MaxDebrisBodies))
 		{
 			break;
 		}
@@ -181,6 +183,7 @@ void UTerArmorPresentationSubsystem::SpawnDebris(TConstArrayView<FTerArmorDebris
 		Request.BoneLocalTransform = Piece.BoneLocalTransform;
 		Request.Origin = LocalOrigin;
 		Request.OwnerVelocity = OwnerVelocity;
+		Request.bKeepUntilLevelUnload = bKeepUntilLevelUnload;
 		++Queued;
 	}
 	if (!PendingDebris.IsEmpty() && !QueueTimer.IsValid())
@@ -204,39 +207,49 @@ void UTerArmorPresentationSubsystem::ProcessDebrisQueue()
 	{
 		const FPendingDebris& Request = PendingDebris[QueueIndex];
 		USkeletalMeshComponent* Source = Request.Source.Get();
-		if (!Source || !Request.Mesh.IsValid() || Settings->MaxDebrisBodies <= 0 || !Source->DoesSocketExist(Request.Bone))
+		if (!Source || !Request.Mesh.IsValid() || !Source->GetOwner() || !Source->DoesSocketExist(Request.Bone)
+			|| (!Request.bKeepUntilLevelUnload && Settings->MaxDebrisBodies <= 0))
 		{
 			continue;
 		}
 
-		int32 SlotIndex = Debris.IndexOfByPredicate([Now](const FDebrisSlot& Slot)
+		int32 SlotIndex = INDEX_NONE;
+		if (!Request.bKeepUntilLevelUnload)
 		{
-			return !Slot.Actor.IsValid() || Slot.Expires <= Now;
-		});
-		if (SlotIndex == INDEX_NONE)
-		{
-			if (Debris.Num() < Settings->MaxDebrisBodies)
+			SlotIndex = Debris.IndexOfByPredicate([Now](const FDebrisSlot& Slot)
 			{
-				SlotIndex = Debris.AddDefaulted();
-			}
-			else
+				return !Slot.Actor.IsValid() || Slot.Expires <= Now;
+			});
+			if (SlotIndex == INDEX_NONE)
 			{
-				SlotIndex = 0;
-				for (int32 Index = 1; Index < Debris.Num(); ++Index)
+				if (Debris.Num() < Settings->MaxDebrisBodies)
 				{
-					if (Debris[Index].Expires < Debris[SlotIndex].Expires)
+					SlotIndex = Debris.AddDefaulted();
+				}
+				else
+				{
+					SlotIndex = 0;
+					for (int32 Index = 1; Index < Debris.Num(); ++Index)
 					{
-						SlotIndex = Index;
+						if (Debris[Index].Expires < Debris[SlotIndex].Expires)
+						{
+							SlotIndex = Index;
+						}
 					}
 				}
 			}
 		}
 
-		FDebrisSlot& Slot = Debris[SlotIndex];
-		AStaticMeshActor* Actor = Slot.Actor.Get();
+		// Persistent remains are level-owned actors, never slots that can expire or be recycled.
+		FDebrisSlot* Slot = SlotIndex != INDEX_NONE ? &Debris[SlotIndex] : nullptr;
+		AStaticMeshActor* Actor = Slot ? Slot->Actor.Get() : nullptr;
 		if (!Actor)
 		{
 			FActorSpawnParameters Params;
+			if (Request.bKeepUntilLevelUnload)
+			{
+				Params.OverrideLevel = Source->GetOwner()->GetLevel();
+			}
 			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 			Actor = GetWorld()->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), FTransform::Identity, Params);
 			if (!Actor)
@@ -245,7 +258,10 @@ void UTerArmorPresentationSubsystem::ProcessDebrisQueue()
 			}
 			Actor->SetActorTickEnabled(false);
 			Actor->SetMobility(EComponentMobility::Movable);
-			Slot.Actor = Actor;
+			if (Slot)
+			{
+				Slot->Actor = Actor;
+			}
 		}
 
 		const FTransform Transform = Request.BoneLocalTransform * Source->GetSocketTransform(Request.Bone);
@@ -278,7 +294,10 @@ void UTerArmorPresentationSubsystem::ProcessDebrisQueue()
 		Mesh->SetPhysicsLinearVelocity(Velocity);
 		Mesh->SetPhysicsAngularVelocityInDegrees(
 			FMath::VRand() * FMath::FRandRange(Settings->DebrisSpinMin, Settings->DebrisSpinMax));
-		Slot.Expires = Now + FMath::Max(0.1f, Settings->DebrisLifetime);
+		if (Slot)
+		{
+			Slot->Expires = Now + FMath::Max(0.1f, Settings->DebrisLifetime);
+		}
 	}
 	PendingDebris.RemoveAt(0, Count, EAllowShrinking::No);
 	ScheduleDebrisExpiry();

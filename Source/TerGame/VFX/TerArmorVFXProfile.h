@@ -126,6 +126,8 @@ class TERGAME_API UTerArmorVFXProfile : public UDataAsset
 
 public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Armor VFX") int32 PresentationVersion = 0;
+	/** Broken armor and corpses remain in their source level until that level is unloaded. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Remains") bool bKeepRemainsUntilLevelUnload = false;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Armor VFX") TObjectPtr<UTerArmorVFXEffects> Effects;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Armor VFX") TArray<FTerArmorVFXPart> Parts;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Armor VFX") TObjectPtr<USkeletalMesh> RetainedMesh;

@@ -93,6 +93,7 @@ private:
 	void UpdateVisuals(int32 Index, bool bBroken, bool bSpawnPieces);
 	void RefreshDamageRegistration();
 	void BeginDissolve();
+	void SettleRemains();
 	void FinishDeath();
 	void CachePresentationMeshes();
 	void ReleaseDamageComponent(TObjectPtr<UNiagaraComponent>& Component, bool bImmediate);
@@ -104,6 +105,8 @@ private:
 	enum class EDeathPhase : uint8 { Alive, Malfunction, Exploded, Dissolving };
 	EDeathPhase DeathPhase = EDeathPhase::Alive;
 	bool bDeathDamage = false;
+	/** Kept remains stop smoking once the corpse has settled. */
+	bool bRemainsSettled = false;
 	bool bDamageBudgetGranted = false;
 	bool bInitialActorCollision = true;
 	bool bInitialBlendPhysics = false;

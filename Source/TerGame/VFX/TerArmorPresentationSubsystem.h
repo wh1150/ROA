@@ -30,7 +30,7 @@ public:
 	UNiagaraComponent* SpawnBurst(UNiagaraSystem* System, const FTransform& Transform, ETerArmorBurstPriority Priority);
 	/** Pieces are placed from the source bone pose when they activate, not when they are queued. */
 	void SpawnDebris(TConstArrayView<FTerArmorDebrisPiece> Pieces, USkeletalMeshComponent* Source,
-		const FVector& Origin, const FVector& OwnerVelocity);
+		const FVector& Origin, const FVector& OwnerVelocity, bool bKeepUntilLevelUnload);
 	void UpdateDamageSource(UTerArmorVFXComponent* Source, bool bWanted);
 	/** Tracks a holding corpse. Over budget, the farthest holding corpse (possibly Source) starts dissolving at once. */
 	void RegisterCorpse(UTerArmorVFXComponent* Source);
@@ -50,6 +50,7 @@ private:
 		FTransform BoneLocalTransform;
 		FVector Origin = FVector::ZeroVector;
 		FVector OwnerVelocity = FVector::ZeroVector;
+		bool bKeepUntilLevelUnload = false;
 	};
 	struct FBurstSlot
 	{
