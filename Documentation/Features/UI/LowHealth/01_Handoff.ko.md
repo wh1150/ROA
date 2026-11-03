@@ -2,7 +2,7 @@
 
 ## 회복 앰비언트
 
-HP가 Warning Threshold(기본 30%) 이상으로 회복되면 후면 앰비언트가 회복 색상으로 변한다.
+HP가 Warning Threshold(기본 30%) 이상으로 회복되면 후면 앰비언트가 화면 바깥에서 중앙으로 원형 경계를 따라 회복 색상으로 변한다.
 다른 모든 요소의 시간차 블링크 소멸과 색상 전환이 모두 끝난 후에만 앰비언트 페이드 아웃을 시작한다.
 `WBP_LowHealthWarning → Class Defaults → Low Health → Dismissal`에서 조절한다.
 
@@ -62,7 +62,7 @@ HP 30% 아래부터 붉은 경고가 강해지고, 15% 아래부터 월드 채�
 - Appearance → Appear Max Delay / Appear Blink Duration / Appear Blink Interval:
   경고 진입 때 앰비언트를 제외한 루트 자식 묶음의 순서를 섞어 시간차로 블링크 등장한다(기본 0.35/0.18/0.06초).
   Max Delay는 마지막 묶음의 시작 지연이며 전체 등장 완료 시간은 여기에 Blink Duration을 더한 값이다.
-  블링크 종료 후 해칭 이동·느낌표 반복 점멸·코너스캔·텍스트 복호화를 시작한다.
+  블링크 종료 후 해칭 이동·느낌표 반복 점멸·텍스트 복호화를 시작한다.
   좌우 눈금 다이얼은 두 인디케이터의 등장 블링크가 모두 끝난 후 카메라 회전량을 받는다.
   같은 경고 중 추가 피해에는 재시작하지 않는다.
 - Appearance → Ambient Fade In Duration: 비네팅 AmbientImage는 지연·블링크 없이 페이드 인(기본 0.35초).
@@ -101,8 +101,7 @@ AmbientImage는 별도 페이드 인 대상으로 구분한다. 모든 텍스트
   아이콘과 코너 영역의 BP Geometry를 기준으로 대각선→수평선→세로 끝선을 연결한다.
   Class Defaults → Low Health → Elly Leader의 Elbow Length / Cap Length / Thickness로 선을 조절한다.
 - UpperRightErrorSize / LowerLeftErrorSize: 우상단·좌하단 에러 아이콘 크기·위치.
-- 아이콘 MI: MI_LowHealthEllyIcon / MI_LowHealthErrorIcon. 기존 M_Inventory_Icon을 재사용하고
-  Selected=0, HatchSpeed=0으로 설정했다. 각각 T_SchoolGirlIcon / Warning 텍스처를 사용한다.
+- 에러 아이콘은 MI_LowHealthErrorIcon을 사용한다.
 
 ## 머티리얼
 
@@ -150,7 +149,7 @@ Class Defaults → Low Health → Text의 Text Reveal / Text Reveal Interval에�
 Experience의 Activate Ter UI가 사용하는 `DA_HUDTestExtensions`에 등록되어 있다.
 등록 클래스는 `WBP_LowHealthScreen`이며, 공용 Surface 부모의 HUDRetainer → HUDContent 아래에
 `WBP_LowHealthWarning`을 BP로 탑재한다. Screen의 Effect Material은 MI_LowHealthNoise다.
-노이즈는 아이콘·텍스트·공용 코너스캔을 포함한 Low HP 화면에 적용되며 메뉴/일반 HUD에는 적용하지 않는다.
+노이즈는 아이콘·텍스트을 포함한 Low HP 화면에 적용되며 메뉴/일반 HUD에는 적용하지 않는다.
 Root BP의 BackgroundEffectsPoint(`Ter.UI.Extension.HUD.Background`)는 HUDGroup의 첫 자식이며,
 HUDLayer·HUDWidgets보다 아래, Menu·Modal보다 아래에 표시된다.
 다른 Experience에서는 해당 Extension 데이터 또는 동일 매핑을 연결해야 한다.
@@ -175,3 +174,4 @@ UI 경고는 플레이어의 전투 HUD 자동 숨김과 독립적이다. 일시
 
 코드 정리 후에도 BP 속성 이름·기본값·배치와 동작은 동일하다. 공용 블링크 0.25초/3회와
 시간차 소멸 → 앰비언트 페이드, 종료 후 숨김 유지 규칙을 보존한다.
+`MI_LowHealthAmbient → Recovery Sweep → Recovery Feather`로 색상 경계의 부드러운 폭을 화면 중앙에서 모서리까지의 거리 비율로 조절할 수 있다.

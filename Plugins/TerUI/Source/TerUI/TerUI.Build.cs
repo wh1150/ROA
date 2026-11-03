@@ -13,6 +13,7 @@ public class TerUI : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"GameplayTags",
+				"GameplayMessageRuntime",
 				"UMG",
 				"CommonUI",
 				"DeveloperSettings",
