@@ -5,6 +5,8 @@
 #include "TerPoiseComponent.generated.h"
 
 class UAbilitySystemComponent;
+class APlayerController;
+class UCanvas;
 
 /** Opaque ownership token for one temporary attack hyper-armor contribution. */
 USTRUCT(BlueprintType)
@@ -74,8 +76,21 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Combat|Poise")
 	bool IsReactionImmune() const;
 
+	UFUNCTION(BlueprintSetter)
+	void SetDrawDebugPoise(bool bEnabled);
+
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	/** Called after a break is detected, before recovery reads MaxPoise. */
+	virtual void OnPoiseBroken(UAbilitySystemComponent* AbilitySystem);
+
+	/** Called before the initialized ASC reference is released, including ASC replacement. */
+	virtual void OnAbilitySystemUninitializing(UAbilitySystemComponent* AbilitySystem);
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Poise", meta=(ClampMin="0.0"))
 	float RecoveryDelay = 3.0f;
@@ -89,7 +104,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Poise", meta=(ClampMin="0.0", ClampMax="1.0"))
 	float ArmorHyperArmorMultiplier = 0.8f;
 
+	/** Shows a gauge and current/maximum Poise above the owner while debug drawing is available. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter=SetDrawDebugPoise, Category="Ter|Combat|Poise|Debug")
+	bool bDrawDebugPoise = false;
+
 private:
+	void RefreshDebugPoiseDisplay();
+	void StopDebugPoiseDisplay();
+	void DrawDebugPoise(UCanvas* Canvas, APlayerController* PlayerController);
 	void ScheduleFullRecovery();
 	void RestorePoiseToMaximum();
 	void RestorePoiseByRatio(float Ratio);
@@ -102,4 +124,5 @@ private:
 	bool bReactionImmune = false;
 	FTimerHandle RecoveryTimerHandle;
 	FTimerHandle ReactionImmunityTimerHandle;
+	FDelegateHandle DebugPoiseDrawHandle;
 };

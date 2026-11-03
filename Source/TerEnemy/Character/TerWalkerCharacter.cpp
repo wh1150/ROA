@@ -17,7 +17,7 @@
 #include "Data/TerEnemyAttributeSet.h"
 #include "AI/Combat/TerAIAttackTraceComponent.h"
 #include "Combat/Component/TerMonsterDamageReceiverComponent.h"
-#include "Combat/Component/TerPoiseComponent.h"
+#include "Combat/Component/TerAdaptivePoiseComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "AbilitySystem/TerAbilitySet.h"
 #include "Combat/TerEnemyCombatComponent.h"
@@ -57,7 +57,7 @@ ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitial
 	AttackTrace = CreateDefaultSubobject<UAIAttackTraceComponent>(TEXT("AIAttackTrace"));
 	DamageReceiverComponent = CreateDefaultSubobject<UTerMonsterDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerEnemyCombatComponent>(TEXT("CombatComponent"));
-	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
+	PoiseComponent = CreateDefaultSubobject<UTerAdaptivePoiseComponent>(TEXT("PoiseComponent"));
 	WeaponAirTrail = CreateDefaultSubobject<UTerWeaponAirTrailComponent>(TEXT("WeaponAirTrail"));
 	SoundCatalogComponent = CreateDefaultSubobject<UTerSoundCatalogComponent>(TEXT("SoundCatalogComponent"));
 }

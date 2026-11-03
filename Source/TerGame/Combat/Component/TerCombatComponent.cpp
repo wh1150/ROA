@@ -30,23 +30,45 @@ namespace TerCombatComponentPrivate
 	{
 		switch (Result.Reaction)
 		{
-		case ETerCombatReaction::Death: return { 4, 0, false }; // EnterDeath uses a separate path.
-		case ETerCombatReaction::ArmorDepleted: return { 3, 0, true };
-		case ETerCombatReaction::GuardBroken: return { 2, 0, true };
+		case ETerCombatReaction::Death: 
+			return { 4, 0, false }; // EnterDeath uses a separate path.
+		case ETerCombatReaction::ArmorDepleted:
+			return { 3, 0, true };
+		case ETerCombatReaction::GuardBroken: 
+			return { 2, 0, true };
 		case ETerCombatReaction::PoiseBroken:
 		{
 			const FTerCombatReactionStageDefinition* Definition = TerCombatReactionStages::FindDefinition(Result.ReactionStage);
-			return Definition && Definition->Order > 0 ? FReactionRules{ 1, Definition->Order, false } : FReactionRules{ -1, 0, false };
+			if (Definition && Definition->Order > 0)
+			{
+				return
+				{
+					1,
+					Definition->Order,
+					true
+				};
+			}
+
+			return
+			{
+				-1,
+				0,
+				false
+			};
 		}
 		case ETerCombatReaction::GuardHit:
-		case ETerCombatReaction::PerfectGuard: return { 0, 0, false };
-		default: return { -1, 0, false };
+		case ETerCombatReaction::PerfectGuard:
+			return { 0, 0, false };
+		default: 
+			return { -1, 0, false };
 		}
 	}
 
 	static int32 CompareReactionRules(const FReactionRules& A, const FReactionRules& B)
 	{
-		if (A.Priority != B.Priority) return A.Priority > B.Priority ? 1 : -1;
+		if (A.Priority != B.Priority)
+			return A.Priority > B.Priority ? 1 : -1;
+		
 		return A.StageOrder == B.StageOrder ? 0 : (A.StageOrder > B.StageOrder ? 1 : -1);
 	}
 }
@@ -386,13 +408,25 @@ UAnimMontage* UTerCombatComponent::ResolveReactionMontage(const FTerCombatReacti
 bool UTerCombatComponent::BeginReaction(const FTerCombatReactionResult& InResult, const FVector& AttackDirection, const FTerCombatReactionMontages* OneShotMontages, bool bRestartSameReaction)
 {
 	const ETerCombatReaction Reaction = InResult.Reaction;
-	const FTerCombatReactionResult Result(Reaction,
+	FTerCombatReactionResult Result(Reaction,
 		TerCombatReactionStages::GetBaseStage(TerCombatReactionStages::NormalizeAttackStage(InResult.ReactionStage)));
 	UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get();
 	if (!AbilitySystem || bDead || Reaction == ETerCombatReaction::None || Reaction == ETerCombatReaction::Death
 		|| (Reaction == ETerCombatReaction::PoiseBroken && Result.ReactionStage == TerCombatGameplayTags::Reaction_None))
 	{
 		return false;
+	}
+
+	if (Reaction == ETerCombatReaction::PoiseBroken && ActiveReactionResult.Reaction == ETerCombatReaction::PoiseBroken)
+	{
+		const TerCombatComponentPrivate::FReactionRules RequestedRules = TerCombatComponentPrivate::GetReactionRules(Result);
+		const TerCombatComponentPrivate::FReactionRules CurrentRules = TerCombatComponentPrivate::GetReactionRules(ActiveReactionResult);
+		if (TerCombatComponentPrivate::CompareReactionRules(RequestedRules, CurrentRules) < 0)
+		{
+			// Keep the stronger stage, but resolve its montage using this hit's direction.
+			Result = ActiveReactionResult;
+			OneShotMontages = nullptr;
+		}
 	}
 
 	const TerCombatComponentPrivate::FReactionRules IncomingRules = TerCombatComponentPrivate::GetReactionRules(Result);

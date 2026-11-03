@@ -25,6 +25,7 @@ namespace TerCombatGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Data_Damage_Fixed, "Ter.Combat.Data.Damage.Fixed");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Damage_AttackPowerMultiplier, "Ter.Combat.Data.Damage.AttackPowerMultiplier");
 	UE_DEFINE_GAMEPLAY_TAG(Data_PoiseDamage, "Ter.Combat.Data.PoiseDamage");
+	UE_DEFINE_GAMEPLAY_TAG(Data_AdaptivePoiseBonus, "Ter.Combat.Data.AdaptivePoiseBonus");
 	UE_DEFINE_GAMEPLAY_TAG(Data_ArmorDamage, "Ter.Combat.Data.ArmorDamage");
 
 	UE_DEFINE_GAMEPLAY_TAG(State_Guarding, "Ter.Combat.State.Guarding");

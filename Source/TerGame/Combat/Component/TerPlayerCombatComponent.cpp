@@ -146,7 +146,8 @@ bool UTerPlayerCombatComponent::BeginReaction(const FTerCombatReactionResult& Re
 	const FTerCombatReactionMontages* OneShotMontages, bool bRestartSameReaction)
 {
 	if (Result.Reaction != ETerCombatReaction::PoiseBroken ||
-		TerCombatReactionStages::GetBaseStage(Result.ReactionStage) != TerCombatGameplayTags::Reaction_Light)
+		TerCombatReactionStages::GetBaseStage(Result.ReactionStage) != TerCombatGameplayTags::Reaction_Light ||
+		GetActiveReaction() == ETerCombatReaction::PoiseBroken)
 	{
 		StopLightReaction();
 		return Super::BeginReaction(Result, AttackDirection, OneShotMontages, bRestartSameReaction);
