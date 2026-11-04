@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "UI/HUD/TerLowHealthWidget.h"
+#include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Components/Image.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/Material.h"
@@ -11,40 +12,60 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerLowHealthPresentationTest, "Ter.UI.LowHealt
 bool FTerLowHealthPresentationTest::RunTest(const FString& Parameters)
 {
 	auto* Widget = NewObject<UTerLowHealthWidget>();
-	Widget->SetHealthRatio(1.0f);
+	// 임계값은 전투 컴포넌트 판정이 소유한다. 기본값은 이전 위젯 기본값(30/15/15%)과 같다.
+	float WarningThreshold = 0.3f;
+	float DesaturationThreshold = 0.15f;
+	const float CriticalThreshold = 0.15f;
+	auto SetRatio = [&](const float Ratio)
+	{
+		const FTerLowHealthEvaluation Evaluation = UTerPlayerCombatComponent::EvaluateLowHealth(
+			Ratio, WarningThreshold, CriticalThreshold, DesaturationThreshold);
+		Widget->SetLowHealthState(Evaluation.Stage, Evaluation.Desaturation);
+	};
+	const FTerLowHealthEvaluation AtWarning = UTerPlayerCombatComponent::EvaluateLowHealth(0.3f, 0.3f, 0.15f, 0.15f);
+	TestTrue(TEXT("Warning threshold is inclusive with the slowest heartbeat"),
+		AtWarning.Stage == ETerLowHealthStage::Warning && AtWarning.Severity == 0.0f);
+	TestTrue(TEXT("Above warning is not low health"),
+		UTerPlayerCombatComponent::EvaluateLowHealth(0.31f, 0.3f, 0.15f, 0.15f).Stage == ETerLowHealthStage::None);
+	const FTerLowHealthEvaluation AtZero = UTerPlayerCombatComponent::EvaluateLowHealth(0.0f, 0.3f, 0.15f, 0.15f);
+	TestTrue(TEXT("Near zero health is critical with full severity and desaturation"),
+		AtZero.Stage == ETerLowHealthStage::Critical && AtZero.Severity == 1.0f && AtZero.Desaturation == 1.0f);
+	TestTrue(TEXT("Severity grows continuously between warning and zero"),
+		FMath::IsNearlyEqual(UTerPlayerCombatComponent::EvaluateLowHealth(0.15f, 0.3f, 0.15f, 0.15f).Severity, 0.5f));
+	SetRatio(1.0f);
 	TestTrue(TEXT("Healthy state has no warning or desaturation"), Widget->TargetStrength.IsNearlyZero());
-	Widget->SetHealthRatio(0.3f);
+	SetRatio(0.3f);
 	TestEqual(TEXT("30 percent health targets full warning opacity"), Widget->TargetStrength.X, 1.0);
 	TestFalse(TEXT("30 percent health keeps danger hidden"), Widget->bCriticalActive);
-	Widget->SetHealthRatio(0.2f);
+	SetRatio(0.2f);
 	TestTrue(TEXT("20 percent health shows red warning"), Widget->TargetStrength.X > 0.0f);
 	TestTrue(TEXT("Warning entry activates shared presentation"), Widget->bWarningActive);
 	Widget->EffectTime = 0.25f;
-	Widget->SetHealthRatio(0.1f);
+	SetRatio(0.1f);
 	TestEqual(TEXT("Additional damage does not restart the entry effects"), Widget->EffectTime, 0.25f);
-	Widget->SetHealthRatio(0.2f);
+	SetRatio(0.2f);
 	TestEqual(TEXT("20 percent health keeps world color"), Widget->TargetStrength.Y, 0.0);
 	TestFalse(TEXT("Recovery above 15 percent hides danger"), Widget->bCriticalActive);
-	Widget->SetHealthRatio(0.15f);
+	SetRatio(0.15f);
 	TestTrue(TEXT("15 percent health activates danger"), Widget->bCriticalActive);
 	TestEqual(TEXT("Desaturation begins at 15 percent"), Widget->TargetStrength.Y, 0.0);
-	Widget->SetHealthRatio(0.05f);
+	SetRatio(0.05f);
 	TestTrue(TEXT("Critical health increases only world desaturation"),
 		Widget->TargetStrength.X == 1.0 && Widget->TargetStrength.Y > 0.5);
 	Widget->CurrentStrength = Widget->TargetStrength;
 	const FVector2D BeforeHeal = Widget->CurrentStrength;
-	Widget->SetHealthRatio(1.0f);
+	SetRatio(1.0f);
 	TestTrue(TEXT("Healing starts dismissal and targets restored world color"),
 		Widget->bDismissing && Widget->TargetStrength.Y == 0.0f);
 	TestTrue(TEXT("Healing blends from current display"), Widget->StartStrength == BeforeHeal);
 	Widget->DismissElapsed = 0.05f;
-	Widget->SetHealthRatio(1.0f);
+	SetRatio(1.0f);
 	TestEqual(TEXT("Repeated healing does not restart dismissal"), Widget->DismissElapsed, 0.05f);
-	Widget->WarningThreshold = 0.5f;
-	Widget->DesaturationThreshold = 0.25f;
-	Widget->SetHealthRatio(0.2f);
+	WarningThreshold = 0.5f;
+	DesaturationThreshold = 0.25f;
+	SetRatio(0.2f);
 	TestFalse(TEXT("Renewed low health cancels dismissal"), Widget->bDismissing);
-	TestTrue(TEXT("BP thresholds control both effects"), Widget->TargetStrength.X > 0.0f && Widget->TargetStrength.Y > 0.0f);
+	TestTrue(TEXT("Combat thresholds control both effects"), Widget->TargetStrength.X > 0.0f && Widget->TargetStrength.Y > 0.0f);
 	UImage* ErrorIcon = NewObject<UImage>(Widget);
 	Widget->ErrorIcons.Add(ErrorIcon);
 	Widget->ErrorIconOpacities.Add(0.8f);
@@ -122,7 +143,7 @@ bool FTerLowHealthPresentationTest::RunTest(const FString& Parameters)
 	Widget->CurrentStrength = FVector2D(0.5f, 0.0f);
 	Widget->bWarningActive = true;
 	Widget->AmbientMaterial = UMaterialInstanceDynamic::Create(UMaterial::GetDefaultMaterial(MD_UI), Widget);
-	Widget->SetHealthRatio(1.0f);
+	SetRatio(1.0f);
 	TestTrue(TEXT("Dismissal reverses the entry order"),
 		Widget->PresentationStates[0].AppearDelay < Widget->PresentationStates[1].AppearDelay
 			? Widget->PresentationStates[0].DismissDelay > Widget->PresentationStates[1].DismissDelay
@@ -156,17 +177,17 @@ bool FTerLowHealthPresentationTest::RunTest(const FString& Parameters)
 		&& Widget->CurrentStrength.IsNearlyZero());
 	TestTrue(TEXT("Dismissal reset restores authored red for the next warning"),
 		Widget->AmbientRecoveryProgress == 0.0f);
-	Widget->SetHealthRatio(0.1f);
+	SetRatio(0.1f);
 	Widget->CurrentStrength = Widget->TargetStrength;
-	Widget->SetHealthRatio(1.0f);
+	SetRatio(1.0f);
 	Widget->UpdateDismissal(Widget->AmbientRecoveryColorDuration * 0.5f);
-	Widget->SetHealthRatio(0.1f);
+	SetRatio(0.1f);
 	TestTrue(TEXT("Renewed damage cancels recovery color and restores warning"),
 		!Widget->bDismissing && Widget->AmbientRecoveryProgress == 0.0f);
 	Widget->EffectTime = Widget->AppearMaxDelay + Widget->AppearBlinkDuration;
 	Widget->UpdateAppearance();
 	Widget->PresentationStates[0].AppearDelay = Widget->PresentationStates[1].AppearDelay = 0.0f;
-	Widget->SetHealthRatio(1.0f);
+	SetRatio(1.0f);
 	TestTrue(TEXT("Zero entry delay does not collapse dismissal staggering"),
 		FMath::IsNearlyEqual(FMath::Abs(Widget->PresentationStates[0].DismissDelay
 			- Widget->PresentationStates[1].DismissDelay), Widget->DismissStaggerDuration));
@@ -179,7 +200,7 @@ bool FTerLowHealthPresentationTest::RunTest(const FString& Parameters)
 	Widget->AmbientFadeOutDuration = 1.0f;
 	Widget->CurrentStrength = FVector2D(0.5f, 0.0f);
 	Widget->bWarningActive = true;
-	Widget->SetHealthRatio(1.0f);
+	SetRatio(1.0f);
 	for (int32 Index = 0; Index < 3; ++Index)
 	{
 		const float Period = Widget->DismissBlinkDuration / Widget->DismissBlinkCount;
@@ -202,7 +223,7 @@ bool FTerLowHealthPresentationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Completed dismissal never restores child opacity on its final frame"),
 		FirstGroup->GetRenderOpacity() == 0.0f && SecondGroup->GetRenderOpacity() == 0.0f
 		&& Ambient->GetRenderOpacity() == 0.0f);
-	Widget->SetHealthRatio(0.1f);
+	SetRatio(0.1f);
 	Widget->EffectTime = Widget->AppearMaxDelay + Widget->AppearBlinkDuration;
 	Widget->UpdateAppearance();
 	TestTrue(TEXT("Next appearance reuses authored opacity after a fully hidden dismissal"),

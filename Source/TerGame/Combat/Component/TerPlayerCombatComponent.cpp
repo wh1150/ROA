@@ -1,5 +1,6 @@
 #include "Combat/Component/TerPlayerCombatComponent.h"
 
+#include "AbilitySystem/TerCharacterAttributeSet.h"
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "AbilitySystemComponent.h"
 #include "Camera/TerPlayerCameraManager.h"
@@ -43,6 +44,171 @@ UTerPlayerCombatComponent::UTerPlayerCombatComponent()
 	DodgeCurve->AddKey(0.0f, 0.2f);
 	DodgeCurve->AddKey(0.4f, 0.2f);
 	DodgeCurve->AddKey(1.0f, 1.0f);
+	OnAbilitySystemInitialized.AddUObject(this, &ThisClass::HandleAbilitySystemReady);
+}
+
+FTerLowHealthEvaluation UTerPlayerCombatComponent::EvaluateLowHealth(const float HealthRatio,
+	const float WarningThreshold, const float CriticalThreshold, const float DesaturationThreshold)
+{
+	FTerLowHealthEvaluation Result;
+	const float Ratio = FMath::IsFinite(HealthRatio) ? FMath::Clamp(HealthRatio, 0.0f, 1.0f) : 1.0f;
+	if (Ratio <= WarningThreshold)
+	{
+		Result.Stage = Ratio <= CriticalThreshold ? ETerLowHealthStage::Critical : ETerLowHealthStage::Warning;
+		Result.Severity = FMath::Clamp(1.0f - Ratio / FMath::Max(WarningThreshold, 0.001f), 0.0f, 1.0f);
+	}
+	Result.Desaturation = FMath::Clamp(1.0f - Ratio / FMath::Max(DesaturationThreshold, 0.001f), 0.0f, 1.0f);
+	return Result;
+}
+
+void UTerPlayerCombatComponent::HandleAbilitySystemReady()
+{
+	UAbilitySystemComponent* AbilitySystem = GetInitializedAbilitySystem();
+	if (!AbilitySystem)
+	{
+		return;
+	}
+	UnbindLowHealth();
+	LowHealthAbilitySystem = AbilitySystem;
+	HealthChangedHandle = AbilitySystem->GetGameplayAttributeValueChangeDelegate(
+		UTerCharacterAttributeSet::GetHealthAttribute()).AddUObject(this, &ThisClass::HandleHealthAttributeChanged);
+	MaxHealthChangedHandle = AbilitySystem->GetGameplayAttributeValueChangeDelegate(
+		UTerCharacterAttributeSet::GetMaxHealthAttribute()).AddUObject(this, &ThisClass::HandleHealthAttributeChanged);
+	// 늦게 생성된 HUD의 체력 요청에도 현재 빈사 단계를 다시 보낸다.
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		HealthRequestListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			TerPlayerTags::UI_Health_Request, this, &ThisClass::HandleHealthRequest);
+	}
+	UpdateLowHealth(true);
+}
+
+void UTerPlayerCombatComponent::HandleHealthAttributeChanged(const FOnAttributeChangeData& Data)
+{
+	UpdateLowHealth();
+}
+
+void UTerPlayerCombatComponent::HandleHealthRequest(FGameplayTag Channel, const FTerPlayerUIHealthRequest& Request)
+{
+	if (Request.PlayerController && Request.PlayerController->GetPawn() == GetOwner())
+	{
+		BroadcastLowHealth();
+	}
+}
+
+void UTerPlayerCombatComponent::UnbindLowHealth()
+{
+	if (UAbilitySystemComponent* AbilitySystem = LowHealthAbilitySystem.Get())
+	{
+		AbilitySystem->GetGameplayAttributeValueChangeDelegate(
+			UTerCharacterAttributeSet::GetHealthAttribute()).Remove(HealthChangedHandle);
+		AbilitySystem->GetGameplayAttributeValueChangeDelegate(
+			UTerCharacterAttributeSet::GetMaxHealthAttribute()).Remove(MaxHealthChangedHandle);
+	}
+	HealthChangedHandle.Reset();
+	MaxHealthChangedHandle.Reset();
+	HealthRequestListener.Unregister();
+	LowHealthAbilitySystem.Reset();
+	StopLowHealthPresentation();
+	LowHealthStage = ETerLowHealthStage::None;
+	LowHealthSeverity = LowHealthDesaturation = 0.0f;
+	bLowHealthDead = false;
+}
+
+void UTerPlayerCombatComponent::UpdateLowHealth(const bool bForceBroadcast)
+{
+	UAbilitySystemComponent* AbilitySystem = GetInitializedAbilitySystem();
+	if (!AbilitySystem)
+	{
+		return;
+	}
+	const float Health = AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute());
+	const float MaxHealth = AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetMaxHealthAttribute());
+	const bool bHealthDepleted = IsDead() || Health <= 0.0f;
+	FTerLowHealthEvaluation Evaluation;
+	if (!bHealthDepleted && MaxHealth > 0.0f)
+	{
+		Evaluation = EvaluateLowHealth(Health / MaxHealth, LowHealthWarningThreshold,
+			LowHealthCriticalThreshold, LowHealthDesaturationThreshold);
+	}
+	const ETerLowHealthStage PreviousStage = LowHealthStage;
+	const bool bChanged = PreviousStage != Evaluation.Stage || bLowHealthDead != bHealthDepleted
+		|| LowHealthSeverity != Evaluation.Severity || LowHealthDesaturation != Evaluation.Desaturation;
+	LowHealthStage = Evaluation.Stage;
+	LowHealthSeverity = Evaluation.Severity;
+	LowHealthDesaturation = Evaluation.Desaturation;
+	bLowHealthDead = bHealthDepleted;
+	if (PreviousStage == ETerLowHealthStage::None && LowHealthStage != ETerLowHealthStage::None)
+	{
+		if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+		{
+			Sound->Play2D(TerSoundTags::Player_LowHealth_Enter);
+		}
+		PlayHeartbeat();
+	}
+	else if (PreviousStage != ETerLowHealthStage::None && LowHealthStage == ETerLowHealthStage::None)
+	{
+		StopLowHealthPresentation();
+	}
+	if (bChanged || bForceBroadcast)
+	{
+		BroadcastLowHealth();
+	}
+}
+
+void UTerPlayerCombatComponent::PlayHeartbeat()
+{
+	UWorld* World = GetWorld();
+	if (!World || LowHealthStage == ETerLowHealthStage::None || IsDead())
+	{
+		return;
+	}
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+	{
+		Sound->Play2D(TerSoundTags::Player_LowHealth_Heartbeat);
+	}
+	PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_LowHealth_Heartbeat);
+	// 지속 연출은 빙의 전이나 라이브러리 미적재로 거절될 수 있어 박동마다 다시 시도한다.
+	if (LowHealthScreenEffect.Id == 0 || !LowHealthScreenEffect.Camera.IsValid())
+	{
+		FTerScreenEffectRequest Request;
+		Request.Target = Cast<APawn>(GetOwner());
+		Request.Instigator = GetOwner();
+		Request.EntryTag = TerCameraTags::ScreenEffect_Player_LowHealth_Ambient;
+		LowHealthScreenEffect = UTerScreenEffectFunctions::PlayScreenEffect(Request);
+	}
+	// 다음 박동 간격은 매번 현재 Severity로 다시 구해 피해·회복을 바로 반영한다.
+	const float Interval = FMath::Lerp(HeartbeatIntervalAtWarning, HeartbeatIntervalAtZero, LowHealthSeverity);
+	World->GetTimerManager().SetTimer(HeartbeatTimerHandle, this, &ThisClass::PlayHeartbeat,
+		FMath::Max(Interval, 0.05f), false);
+}
+
+void UTerPlayerCombatComponent::StopLowHealthPresentation()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(HeartbeatTimerHandle);
+	}
+	if (LowHealthScreenEffect.Id != 0)
+	{
+		UTerScreenEffectFunctions::StopScreenEffect(LowHealthScreenEffect);
+	}
+	LowHealthScreenEffect = FTerScreenEffectHandle();
+}
+
+void UTerPlayerCombatComponent::BroadcastLowHealth() const
+{
+	if (!UGameplayMessageSubsystem::HasInstance(this))
+	{
+		return;
+	}
+	FTerPlayerUILowHealthMessage Message;
+	Message.Pawn = Cast<APawn>(GetOwner());
+	Message.Stage = LowHealthStage;
+	Message.Severity = LowHealthSeverity;
+	Message.Desaturation = LowHealthDesaturation;
+	Message.bDead = bLowHealthDead;
+	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::UI_LowHealth_Changed, Message);
 }
 
 void UTerPlayerCombatComponent::ResetRegenerativeArmorRecovery()
@@ -67,6 +233,7 @@ void UTerPlayerCombatComponent::UninitializeFromAbilitySystem()
 	DestroyJustDodgeDetector();
 	ClearArmorRecoveryTimers();
 	bRegenerativeArmorBroken = false;
+	UnbindLowHealth();
 	Super::UninitializeFromAbilitySystem();
 	RootMotionSuppressions.Reset();
 	UpdateRootMotionMode();
@@ -445,12 +612,18 @@ void UTerPlayerCombatComponent::EnterDeath(const FVector& AttackDirection)
 	if (!IsDead())
 	{
 		BroadcastHUDNoise(ETerHUDNoiseEvent::Death);
+		if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+		{
+			Sound->Play2D(TerSoundTags::Player_Death);
+		}
 	}
 	StopChargePush();
 	CancelDodgeSlowMotion();
 	EndDodgeInvulnerability();
 	ClearArmorRecoveryTimers();
 	Super::EnterDeath(AttackDirection);
+	// HP 0이 아닌 경로의 사망도 빈사 박동과 지속 연출을 끝내고 HUD에 사망을 알린다.
+	UpdateLowHealth();
 	RootMotionSuppressions.Reset();
 	UpdateRootMotionMode();
 }
