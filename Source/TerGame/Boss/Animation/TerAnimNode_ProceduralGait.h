@@ -1,0 +1,120 @@
+#pragma once
+
+#include "BoneControllers/AnimNode_SkeletalControlBase.h"
+#include "TerAnimNode_ProceduralGait.generated.h"
+
+USTRUCT(BlueprintInternalUseOnly)
+struct TERGAME_API FTerGaitLeg
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Leg")
+	FBoneReference ThighBone;
+
+	UPROPERTY(EditAnywhere, Category="Leg")
+	FBoneReference CalfBone;
+
+	UPROPERTY(EditAnywhere, Category="Leg")
+	FBoneReference FootBone;
+
+	// 몸(컴포넌트) 기준 발 기본 위치. 메시 공간 cm이며 Idle 자세의 foot 뼈 위치를 넣는다.
+	UPROPERTY(EditAnywhere, Category="Leg")
+	FVector HomeLocation = FVector::ZeroVector;
+
+	// 같은 그룹 다리는 함께 걷고, 그룹끼리 번갈아 딛는다(6족은 세 다리씩 0/1).
+	UPROPERTY(EditAnywhere, Category="Leg", meta=(ClampMin="0", ClampMax="1"))
+	int32 Group = 0;
+
+	// 1이면 이 다리는 입력 애니메이션(공격 몽타주 등)을 따른다. 커브가 없으면 0(절차적)이다.
+	UPROPERTY(EditAnywhere, Category="Leg")
+	FName AnimWeightCurveName;
+};
+
+// 절차적 걸음. 디딘 발은 월드에 고정하고, 발이 기본 위치에서 벗어나면 그룹 단위로 들어
+// 몸의 이동/회전을 예측한 착지 위치로 옮긴다. 몸 자세는 입력 애니메이션을 그대로 쓴다.
+USTRUCT(BlueprintInternalUseOnly)
+struct TERGAME_API FTerAnimNode_ProceduralGait : public FAnimNode_SkeletalControlBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Settings")
+	TArray<FTerGaitLeg> Legs;
+
+	// 걸음마다 몸을 살짝 내리는 뼈(보통 pelvis). None이면 내리지 않는다.
+	UPROPERTY(EditAnywhere, Category="Settings")
+	FBoneReference PelvisBone;
+
+	// 걷는 속도에서 한 걸음에 걸리는 시간.
+	UPROPERTY(EditAnywhere, Category="Settings|Step", meta=(ClampMin="0.05", Units="s"))
+	float StepDuration = 0.4f;
+
+	// SprintSpeed 이상에서의 걸음 시간. 속도에 따라 StepDuration과 보간한다.
+	UPROPERTY(EditAnywhere, Category="Settings|Step", meta=(ClampMin="0.05", Units="s"))
+	float SprintStepDuration = 0.25f;
+
+	UPROPERTY(EditAnywhere, Category="Settings|Step", meta=(ClampMin="1", Units="cm/s"))
+	float SprintSpeed = 1100.0f;
+
+	// 이동/회전 중 발이 기본 위치에서 이만큼(메시 공간 cm) 벗어나면 그 그룹이 걸음을 뗀다.
+	UPROPERTY(EditAnywhere, Category="Settings|Step", meta=(ClampMin="1"))
+	float StepTriggerDistance = 110.0f;
+
+	// 멈춰 있을 때는 이보다 멀면 제자리로 한 걸음 정리한다.
+	UPROPERTY(EditAnywhere, Category="Settings|Step", meta=(ClampMin="0"))
+	float SettleDistance = 20.0f;
+
+	// 기본 위치가 이 속도(메시 공간 cm/s)보다 빨리 움직이면 이동 중으로 본다.
+	UPROPERTY(EditAnywhere, Category="Settings|Step", meta=(ClampMin="0"))
+	float MovingSpeedThreshold = 15.0f;
+
+	// 착지 위치를 착지 시점보다 얼마나 더 앞의 몸 위치로 잡을지(걸음 시간 대비). 0.5면 디딤 구간 중간에 발이 기본 위치를 지난다.
+	UPROPERTY(EditAnywhere, Category="Settings|Step", meta=(ClampMin="0", ClampMax="2"))
+	float LeadScale = 0.5f;
+
+	// 몸 속도/회전 속도를 거르는 시간. 짧으면 반응이 빠르고 길면 걸음 목표가 덜 흔들린다.
+	UPROPERTY(EditAnywhere, Category="Settings|Step", meta=(ClampMin="0.01", Units="s"))
+	float VelocitySmoothingTime = 0.15f;
+
+	UPROPERTY(EditAnywhere, Category="Settings|Step", meta=(ClampMin="0"))
+	float StepHeight = 50.0f;
+
+	// 그룹이 착지할 때 몸을 내리는 깊이(메시 공간 cm)와 시간.
+	UPROPERTY(EditAnywhere, Category="Settings|Body", meta=(ClampMin="0"))
+	float LandingDip = 4.0f;
+
+	UPROPERTY(EditAnywhere, Category="Settings|Body", meta=(ClampMin="0.01", Units="s"))
+	float LandingDipTime = 0.3f;
+
+	// 한 프레임에 컴포넌트가 이만큼(cm) 넘게 움직이면 순간이동으로 보고 발을 기본 위치로 되돌린다.
+	UPROPERTY(EditAnywhere, Category="Settings", meta=(ClampMin="0"))
+	float TeleportDistance = 500.0f;
+
+	virtual void EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) override;
+	virtual bool IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones) override;
+
+protected:
+	virtual void UpdateInternal(const FAnimationUpdateContext& Context) override;
+	virtual void InitializeBoneReferences(const FBoneContainer& RequiredBones) override;
+
+private:
+	struct FLegState
+	{
+		FVector PlantedWorld = FVector::ZeroVector;
+		FVector SwingStartWorld = FVector::ZeroVector;
+		FVector SwingTargetWorld = FVector::ZeroVector;   // 발을 뗄 때 정하고 이후 천천히만 보정한다
+		float SwingAlpha = 1.0f;     // 1 = 디딤
+		bool bAnimated = false;      // 입력 애니메이션이 이 다리를 맡는 중
+		bool bInitialized = false;
+	};
+
+	TArray<FLegState> States;
+	FTransform LastComponentTransform;
+	float DeltaTime = 0.0f;
+	float DipElapsed = 1.0e6f;
+	int32 SwingingGroup = INDEX_NONE;
+	int32 LastSteppedGroup = 1;
+	FVector SmoothedVelocity = FVector::ZeroVector;   // 월드 cm/s (평면)
+	float SmoothedYawRate = 0.0f;                     // deg/s
+	bool bMovingLatched = false;
+	bool bHasLastComponent = false;
+};

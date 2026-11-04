@@ -1,0 +1,240 @@
+#include "Boss/Animation/TerAnimNode_ProceduralGait.h"
+
+#include "Animation/AnimInstanceProxy.h"
+#include "TwoBoneIK.h"
+
+void FTerAnimNode_ProceduralGait::UpdateInternal(const FAnimationUpdateContext& Context)
+{
+	Super::UpdateInternal(Context);
+	DeltaTime = Context.GetDeltaTime();
+}
+
+void FTerAnimNode_ProceduralGait::InitializeBoneReferences(const FBoneContainer& RequiredBones)
+{
+	PelvisBone.Initialize(RequiredBones);
+	for (FTerGaitLeg& Leg : Legs)
+	{
+		Leg.ThighBone.Initialize(RequiredBones);
+		Leg.CalfBone.Initialize(RequiredBones);
+		Leg.FootBone.Initialize(RequiredBones);
+	}
+}
+
+bool FTerAnimNode_ProceduralGait::IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones)
+{
+	if (Legs.IsEmpty()) { return false; }
+	for (const FTerGaitLeg& Leg : Legs)
+	{
+		if (!Leg.ThighBone.IsValidToEvaluate(RequiredBones) || !Leg.CalfBone.IsValidToEvaluate(RequiredBones)
+			|| !Leg.FootBone.IsValidToEvaluate(RequiredBones))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void FTerAnimNode_ProceduralGait::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms)
+{
+	const FTransform& ToWorld = Output.AnimInstanceProxy->GetComponentTransform();
+	const FBoneContainer& BoneContainer = Output.Pose.GetPose().GetBoneContainer();
+	States.SetNum(Legs.Num());
+
+	const bool bTeleported = bHasLastComponent
+		&& FVector::DistSquared(ToWorld.GetLocation(), LastComponentTransform.GetLocation()) > FMath::Square(TeleportDistance);
+	if (!bHasLastComponent || bTeleported)
+	{
+		for (FLegState& State : States) { State = FLegState(); }
+		SwingingGroup = INDEX_NONE;
+		SmoothedVelocity = FVector::ZeroVector;
+		SmoothedYawRate = 0.0f;
+		bMovingLatched = false;
+		LastComponentTransform = ToWorld;
+	}
+
+	// 한 번의 업데이트 시간은 한 번만 쓴다. 같은 프레임에 다시 평가되면(Dt 0) 상태를 진행하지 않고 자세만 낸다.
+	const float Dt = DeltaTime;
+	DeltaTime = 0.0f;
+	const bool bAdvance = Dt > UE_KINDA_SMALL_NUMBER;
+	if (bAdvance)
+	{
+		// 몸의 평면 속도와 회전 속도를 걸러서 쓴다. 프레임마다 튀는 값이 착지 목표를 앞뒤로 흔들지 않게 한다.
+		FVector Velocity = (ToWorld.GetLocation() - LastComponentTransform.GetLocation()) / Dt;
+		Velocity.Z = 0.0f;
+		const float YawRate = FMath::FindDeltaAngleDegrees(LastComponentTransform.Rotator().Yaw, ToWorld.Rotator().Yaw) / Dt;
+		const float Blend = 1.0f - FMath::Exp(-Dt / VelocitySmoothingTime);
+		SmoothedVelocity = FMath::Lerp(SmoothedVelocity, Velocity, Blend);
+		SmoothedYawRate = FMath::Lerp(SmoothedYawRate, YawRate, Blend);
+	}
+
+	// 빨리 갈수록 걸음이 짧아진다(걷기 -> 질주).
+	const float Duration = FMath::Lerp(StepDuration, SprintStepDuration, FMath::Clamp(static_cast<float>(SmoothedVelocity.Size2D()) / SprintSpeed, 0.0f, 1.0f));
+	const float Lead = LeadScale * Duration;
+
+	// 지금 몸의 이동/회전이 이어진다고 보고, Time초 뒤 이 다리의 기본 위치를 월드로 예측한다.
+	auto HomeAt = [&](int32 Index, float Time)
+	{
+		const FVector Offset = ToWorld.TransformVector(Legs[Index].HomeLocation);
+		return ToWorld.GetLocation() + SmoothedVelocity * Time + FRotator(0.0f, SmoothedYawRate * Time, 0.0f).RotateVector(Offset);
+	};
+
+	struct FLegFrame
+	{
+		FCompactPoseBoneIndex Thigh = FCompactPoseBoneIndex(INDEX_NONE), Calf = FCompactPoseBoneIndex(INDEX_NONE), Foot = FCompactPoseBoneIndex(INDEX_NONE);
+		float AnimWeight = 0.0f;
+	};
+	TArray<FLegFrame, TInlineAllocator<8>> Frames;
+	Frames.SetNum(Legs.Num());
+	float FastestHomeSpeed = 0.0f;   // 메시 공간 cm/s
+	const float Scale = FMath::Max(static_cast<float>(ToWorld.GetMaximumAxisScale()), UE_KINDA_SMALL_NUMBER);
+	for (int32 Index = 0; Index < Legs.Num(); ++Index)
+	{
+		const FTerGaitLeg& Leg = Legs[Index];
+		FLegFrame& Frame = Frames[Index];
+		FLegState& State = States[Index];
+		Frame.Thigh = Leg.ThighBone.GetCompactPoseIndex(BoneContainer);
+		Frame.Calf = Leg.CalfBone.GetCompactPoseIndex(BoneContainer);
+		Frame.Foot = Leg.FootBone.GetCompactPoseIndex(BoneContainer);
+		Frame.AnimWeight = Leg.AnimWeightCurveName.IsNone() ? 0.0f : FMath::Clamp(Output.Curve.Get(Leg.AnimWeightCurveName), 0.0f, 1.0f);
+		if (!State.bInitialized)
+		{
+			State.PlantedWorld = ToWorld.TransformPosition(Leg.HomeLocation);
+			State.bInitialized = true;
+		}
+		if (Frame.AnimWeight >= 0.5f)
+		{
+			State.bAnimated = true;
+			State.SwingAlpha = 1.0f;
+			continue;
+		}
+		if (State.bAnimated)
+		{
+			// 애니메이션이 놓고 간 자리를 새 디딤 위치로 삼아 순간이동 없이 절차적으로 돌아온다.
+			State.bAnimated = false;
+			State.PlantedWorld = ToWorld.TransformPosition(Output.Pose.GetComponentSpaceTransform(Frame.Foot).GetLocation());
+		}
+		const FVector Offset = ToWorld.TransformVector(Leg.HomeLocation);
+		const FVector HomeVelocity = SmoothedVelocity + FMath::DegreesToRadians(SmoothedYawRate) * FVector(-Offset.Y, Offset.X, 0.0f);
+		FastestHomeSpeed = FMath::Max(FastestHomeSpeed, static_cast<float>(HomeVelocity.Size2D()) / Scale);
+	}
+	// 움직임 판정에 여유를 둬서 걷기/정지 기준이 경계에서 깜빡이지 않게 한다.
+	bMovingLatched = bMovingLatched ? FastestHomeSpeed > MovingSpeedThreshold * 0.5f : FastestHomeSpeed > MovingSpeedThreshold;
+
+	if (bAdvance)
+	{
+		// 진행 중인 걸음을 옮긴다. 착지 목표는 뗄 때 정해 두고, 예측이 바뀌면 천천히만 따라간다.
+		if (SwingingGroup != INDEX_NONE)
+		{
+			bool bLanded = true;
+			const float Follow = 1.0f - FMath::Exp(-Dt / 0.1f);
+			for (int32 Index = 0; Index < Legs.Num(); ++Index)
+			{
+				FLegState& State = States[Index];
+				if (Legs[Index].Group != SwingingGroup || State.bAnimated || State.SwingAlpha >= 1.0f) { continue; }
+				State.SwingAlpha = FMath::Min(1.0f, State.SwingAlpha + Dt / Duration);
+				const FVector Desired = bMovingLatched ? HomeAt(Index, (1.0f - State.SwingAlpha) * Duration + Lead)
+					: ToWorld.TransformPosition(Legs[Index].HomeLocation);
+				State.SwingTargetWorld += (Desired - State.SwingTargetWorld) * Follow;
+				if (State.SwingAlpha >= 1.0f) { State.PlantedWorld = State.SwingTargetWorld; }
+				else { bLanded = false; }
+			}
+			if (bLanded)
+			{
+				LastSteppedGroup = SwingingGroup;
+				SwingingGroup = INDEX_NONE;
+				DipElapsed = 0.0f;
+			}
+		}
+		// 한 그룹이 땅을 딛고 있을 때만 다른 그룹이 발을 뗀다. 그룹은 번갈아 딛고, 같은 그룹이 연달아
+		// 딛는 건 그 그룹이 훨씬 멀리 처졌을 때(또는 멈춰서 자리를 정리할 때)뿐이다.
+		if (SwingingGroup == INDEX_NONE)
+		{
+			const float Threshold = bMovingLatched ? StepTriggerDistance : SettleDistance;
+			float GroupError[2] = { 0.0f, 0.0f };
+			for (int32 Index = 0; Index < Legs.Num(); ++Index)
+			{
+				if (States[Index].bAnimated) { continue; }
+				// 지금 발을 뗀다면 놓을 자리와 지금 디딘 자리의 차이. 막 착지한 발은 0에 가깝고 몸이 갈수록 커진다.
+				const FVector Ideal = bMovingLatched ? HomeAt(Index, Duration + Lead) : ToWorld.TransformPosition(Legs[Index].HomeLocation);
+				const float Error = static_cast<float>(FVector::Dist2D(Ideal, States[Index].PlantedWorld)) / Scale;
+				GroupError[Legs[Index].Group & 1] = FMath::Max(GroupError[Legs[Index].Group & 1], Error);
+			}
+			const int32 Next = 1 - LastSteppedGroup;
+			const float RepeatThreshold = bMovingLatched ? Threshold * 1.6f : Threshold;
+			const int32 Group = GroupError[Next] > Threshold ? Next
+				: (GroupError[LastSteppedGroup] > RepeatThreshold ? LastSteppedGroup : INDEX_NONE);
+			if (Group != INDEX_NONE)
+			{
+				SwingingGroup = Group;
+				for (int32 Index = 0; Index < Legs.Num(); ++Index)
+				{
+					FLegState& State = States[Index];
+					if (Legs[Index].Group != Group || State.bAnimated) { continue; }
+					State.SwingStartWorld = State.PlantedWorld;
+					State.SwingTargetWorld = bMovingLatched ? HomeAt(Index, Duration + Lead) : ToWorld.TransformPosition(Legs[Index].HomeLocation);
+					State.SwingAlpha = 0.0f;
+				}
+			}
+		}
+		DipElapsed += Dt;
+	}
+
+	// 착지할 때 몸이 무게를 받으며 살짝 가라앉는다.
+	const float Dip = LandingDip * FMath::Sin(PI * FMath::Clamp(DipElapsed / LandingDipTime, 0.0f, 1.0f));
+	const FVector DipOffset(0.0f, 0.0f, -Dip);
+	const bool bApplyDip = Dip > UE_KINDA_SMALL_NUMBER && PelvisBone.IsValidToEvaluate(BoneContainer);
+	if (bApplyDip)
+	{
+		const FCompactPoseBoneIndex PelvisIndex = PelvisBone.GetCompactPoseIndex(BoneContainer);
+		FTransform Pelvis = Output.Pose.GetComponentSpaceTransform(PelvisIndex);
+		Pelvis.AddToTranslation(DipOffset);
+		OutBoneTransforms.Add(FBoneTransform(PelvisIndex, Pelvis));
+	}
+
+	for (int32 Index = 0; Index < Legs.Num(); ++Index)
+	{
+		const FLegFrame& Frame = Frames[Index];
+		const FLegState& State = States[Index];
+		if (State.bAnimated) { continue; }
+		FTransform InThigh = Output.Pose.GetComponentSpaceTransform(Frame.Thigh);
+		FTransform InCalf = Output.Pose.GetComponentSpaceTransform(Frame.Calf);
+		FTransform InFoot = Output.Pose.GetComponentSpaceTransform(Frame.Foot);
+		if (bApplyDip)
+		{
+			InThigh.AddToTranslation(DipOffset);
+			InCalf.AddToTranslation(DipOffset);
+			InFoot.AddToTranslation(DipOffset);
+		}
+
+		FVector FootWorld = State.PlantedWorld;
+		if (State.SwingAlpha < 1.0f)
+		{
+			// 빨리 들고 천천히 내려놓아 무게감을 준다.
+			const float Swing = State.SwingAlpha;
+			const float Travel = FMath::SmoothStep(0.0f, 1.0f, Swing);
+			const float Lift = FMath::Sin(PI * FMath::Pow(Swing, 0.8f));
+			FootWorld = FMath::Lerp(State.SwingStartWorld, State.SwingTargetWorld, Travel)
+				+ ToWorld.TransformVector(FVector(0.0f, 0.0f, StepHeight * Lift));
+		}
+		const FVector FootTarget = ToWorld.InverseTransformPosition(FootWorld);
+
+		FTransform Thigh = InThigh, Calf = InCalf, Foot = InFoot;
+		AnimationCore::SolveTwoBoneIK(Thigh, Calf, Foot, InCalf.GetLocation(), FootTarget, false, 1.0, 1.0);
+		Foot.SetRotation(InFoot.GetRotation());
+		if (Frame.AnimWeight > 0.0f)
+		{
+			Thigh.BlendWith(InThigh, Frame.AnimWeight);
+			Calf.BlendWith(InCalf, Frame.AnimWeight);
+			Foot.BlendWith(InFoot, Frame.AnimWeight);
+		}
+		OutBoneTransforms.Add(FBoneTransform(Frame.Thigh, Thigh));
+		OutBoneTransforms.Add(FBoneTransform(Frame.Calf, Calf));
+		OutBoneTransforms.Add(FBoneTransform(Frame.Foot, Foot));
+	}
+	OutBoneTransforms.Sort(FCompareBoneTransformIndex());
+	if (bAdvance)
+	{
+		LastComponentTransform = ToWorld;
+	}
+	bHasLastComponent = true;
+}

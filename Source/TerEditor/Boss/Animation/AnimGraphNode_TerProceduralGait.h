@@ -1,17 +1,17 @@
 #pragma once
 
 #include "AnimGraphNode_SkeletalControlBase.h"
-#include "Animation/TerAnimNode_FootLock.h"
-#include "AnimGraphNode_TerFootLock.generated.h"
+#include "Boss/Animation/TerAnimNode_ProceduralGait.h"
+#include "AnimGraphNode_TerProceduralGait.generated.h"
 
 UCLASS()
-class UAnimGraphNode_TerFootLock : public UAnimGraphNode_SkeletalControlBase
+class UAnimGraphNode_TerProceduralGait : public UAnimGraphNode_SkeletalControlBase
 {
 	GENERATED_BODY()
 
 public:
 	UPROPERTY(EditAnywhere, Category="Settings")
-	FTerAnimNode_FootLock Node;
+	FTerAnimNode_ProceduralGait Node;
 
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual FText GetTooltipText() const override;

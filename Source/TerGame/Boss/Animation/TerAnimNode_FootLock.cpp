@@ -1,4 +1,4 @@
-#include "Animation/TerAnimNode_FootLock.h"
+#include "Boss/Animation/TerAnimNode_FootLock.h"
 
 #include "Animation/AnimInstanceProxy.h"
 #include "TwoBoneIK.h"
