@@ -123,7 +123,36 @@ void ATerDroneCarrierSphere::PowerUp()
 	FlickerStream.Initialize(GetTypeHash(GetFName()));
 	InteractionBounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	RemoveScannable();
+	ApplyDormantBounds(false);
 	SetActorTickEnabled(true);
+}
+
+void ATerDroneCarrierSphere::ApplyDormantBounds(const bool bDormant)
+{
+	if (bDormant)
+	{
+		if (!DormantBoundsMeshes.IsEmpty() || DormantBoundsScale >= 1.0f) return;
+		for (UActorComponent* Component : GetComponents())
+		{
+			if (UMeshComponent* Mesh = Cast<UMeshComponent>(Component))
+			{
+				DormantBoundsMeshes.Add(Mesh);
+				DormantBoundsOriginalScales.Add(Mesh->BoundsScale);
+				Mesh->SetBoundsScale(Mesh->BoundsScale * DormantBoundsScale);
+			}
+		}
+		return;
+	}
+
+	for (int32 Index = 0; Index < DormantBoundsMeshes.Num(); ++Index)
+	{
+		if (UMeshComponent* Mesh = DormantBoundsMeshes[Index].Get())
+		{
+			Mesh->SetBoundsScale(DormantBoundsOriginalScales[Index]);
+		}
+	}
+	DormantBoundsMeshes.Reset();
+	DormantBoundsOriginalScales.Reset();
 }
 
 void ATerDroneCarrierSphere::RemoveScannable()
@@ -548,6 +577,7 @@ void ATerDroneCarrierSphere::BeginPlay()
 
 	PowerState = ETerDroneCarrierPowerState::Dormant;
 	if (ScannableComponent) ScannableComponent->SetScannableInfo(DisplayName, DormantScanDescription);
+	ApplyDormantBounds(true);
 	PowerUpOptionId = FName(*FString::Printf(TEXT("%s:PowerUp"), *GetPathName()));
 	HoverPivot->SetRelativeLocationAndRotation(DormantPivotOffset, DormantPivotRotation);
 	Hurtbox->SetCollisionEnabled(ECollisionEnabled::NoCollision);

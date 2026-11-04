@@ -15,6 +15,7 @@
 class UAIHurtboxComponent;
 class UBoxComponent;
 class ULightComponent;
+class UMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UNiagaraComponent;
@@ -100,6 +101,14 @@ protected:
 	/** 잠든 동안만 스겟 스캔(아웃라인 + HUD 마커)에 잡힌다. 부팅을 시작하면 제거한다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="DroneCarrier|Power")
 	TObjectPtr<UTerScannableComponent> ScannableComponent;
+
+	/**
+	 * 잠든 동안 메시 경계(BoundsScale) 배율. 상호작용 HUD 틀은 메시 경계 상자를 투영하므로,
+	 * 기울어진 큰 구는 실제보다 넓게 잡힌다. 부팅하면 원래 배율로 되돌린다.
+	 * 너무 낮추면 화면 가장자리나 가림 판정에서 구가 잘려 보일 수 있다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Power", meta=(ClampMin="0.3", ClampMax="1.0"))
+	float DormantBoundsScale = 0.7f;
 
 	/** 스캔 HUD에 보일 잠든 상태 설명. 이름은 DisplayName을 쓴다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Power", meta=(MultiLine="true"))
@@ -288,6 +297,11 @@ private:
 	void UpdatePowerUp(float DeltaSeconds);
 	void FinishPowerUp();
 	void RemoveScannable();
+	/** bDormant면 자기 메시들의 BoundsScale에 DormantBoundsScale을 곱하고, 아니면 원래 값으로 되돌린다. */
+	void ApplyDormantBounds(bool bDormant);
+
+	TArray<TWeakObjectPtr<UMeshComponent>> DormantBoundsMeshes;
+	TArray<float> DormantBoundsOriginalScales;
 
 	void InitHologram();
 	void SetHologram(const FLinearColor& Color, float Opacity) const;
