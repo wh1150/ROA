@@ -6,19 +6,38 @@
 #include "GameplayTagContainer.h"
 #include "Combat/Damage/TerDamageable.h"
 #include "Combat/Component/TerCombatComponent.h"
+#include "Interaction/TerInteractable.h"
+#include "Math/RandomStream.h"
 #include "Player/Component/TerLockOnTarget.h"
 #include "UI/TargetInfo/TerTargetInfoProvider.h"
 #include "TerDroneCarrierSphere.generated.h"
 
 class UAIHurtboxComponent;
+class UBoxComponent;
+class ULightComponent;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class UNiagaraComponent;
+class UTextRenderComponent;
+
+UENUM(BlueprintType)
+enum class ETerDroneCarrierPowerState : uint8
+{
+	/** 바닥에 박혀 출력 없음. 상호작용으로만 깨어난다. */
+	Dormant,
+	/** 깜빡이며 불이 들어온 뒤 부유 위치로 떠오르는 중. */
+	PoweringUp,
+	Active
+};
 class UTerAbilitySystemComponent;
 class UTerAdaptivePoiseComponent;
+class UTerScannableComponent;
 class UTerEnemyAttributeSet;
 class UTerMonsterDamageReceiverComponent;
 
 /** 드론을 거느리는 부유 구체 엘리트 몬스터. 시각 컴포넌트는 BP에서 HoverPivot 아래에 붙인다. */
 UCLASS()
-class TERENEMY_API ATerDroneCarrierSphere : public APawn, public IAbilitySystemInterface, public ITerDamageable, public ITerLockOnTarget, public ITerTargetInfoProvider
+class TERENEMY_API ATerDroneCarrierSphere : public APawn, public IAbilitySystemInterface, public ITerDamageable, public ITerLockOnTarget, public ITerTargetInfoProvider, public ITerInteractable
 {
 	GENERATED_BODY()
 
@@ -32,6 +51,21 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void OnConstruction(const FTransform& Transform) override;
 
+	virtual bool CanInteract_Implementation(const ATerCharacter* Interactor) const override;
+	virtual void GetInteractionOptions_Implementation(const ATerCharacter* Interactor, TArray<FTerInteractionOption>& OutOptions) const override;
+	virtual bool ExecuteInteractionOption_Implementation(ATerCharacter* Interactor, const FTerInteractionOption& Option) override;
+
+	/** 잠든 상태에서만 동작한다. 깜빡임 → 부유 위치로 상승 → Active. */
+	UFUNCTION(BlueprintCallable, Category="DroneCarrier|Power")
+	void PowerUp();
+
+	UFUNCTION(BlueprintPure, Category="DroneCarrier|Power")
+	ETerDroneCarrierPowerState GetPowerState() const { return PowerState; }
+
+	/** 플레이어를 인지해 홀로그램이 완전히 붉어진 뒤 true. */
+	UFUNCTION(BlueprintPure, Category="DroneCarrier|Perception")
+	bool IsInCombat() const { return bInCombat; }
+
 protected:
 	virtual void PostInitializeComponents() override;
 	virtual void BeginPlay() override;
@@ -40,6 +74,10 @@ protected:
 	/** 사망 연출용. 호출 후 DeathLifeSpan 뒤 제거된다. */
 	UFUNCTION(BlueprintImplementableEvent, Category="DroneCarrier")
 	void OnDroneCarrierDied(FVector AttackDirection);
+
+	/** 인지 연출(붉어짐)이 끝나 전투에 돌입한 순간. 드론 사출 등은 여기서 시작한다. */
+	UFUNCTION(BlueprintImplementableEvent, Category="DroneCarrier|Perception")
+	void OnDroneCarrierCombatStarted(AActor* Target);
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="DroneCarrier")
 	TObjectPtr<USceneComponent> SceneRoot;
@@ -54,6 +92,18 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
 	TObjectPtr<UAIHurtboxComponent> Hurtbox;
+
+	/** 잠든 동안만 켜지는 상호작용 감지 범위(Interactable 오브젝트 타입). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="DroneCarrier|Power")
+	TObjectPtr<UBoxComponent> InteractionBounds;
+
+	/** 잠든 동안만 스겟 스캔(아웃라인 + HUD 마커)에 잡힌다. 부팅을 시작하면 제거한다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="DroneCarrier|Power")
+	TObjectPtr<UTerScannableComponent> ScannableComponent;
+
+	/** 스캔 HUD에 보일 잠든 상태 설명. 이름은 DisplayName을 쓴다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Power", meta=(MultiLine="true"))
+	FText DormantScanDescription;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="GAS")
 	TObjectPtr<UTerAbilitySystemComponent> AbilitySystemComponent;
@@ -126,6 +176,78 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Hover", meta=(ClampMin="0"))
 	float HoverSwaySpeed = 0.25f;
 
+	// --------- 잠든 상태 / 기동 ---------
+	/** 끄면 배치 즉시 Active(기존 동작). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Power")
+	bool bStartDormant = true;
+
+	/** 잠든 동안 HoverPivot 자세. 바닥·쓰레기 더미에 박히도록 인스턴스마다 조정한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Power", meta=(EditCondition="bStartDormant"))
+	FVector DormantPivotOffset = FVector(0.0, 0.0, -180.0);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Power", meta=(EditCondition="bStartDormant"))
+	FRotator DormantPivotRotation = FRotator(14.0, 0.0, 8.0);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Power")
+	FText PowerUpPromptText;
+
+	/** 불이 깜빡이며 점점 안정되는 시간. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Power", meta=(ClampMin="0", Units="s"))
+	float PowerUpFlickerDuration = 2.5f;
+
+	/** 깜빡임 이후 잠든 자세에서 부유 자세로 떠오르는 시간. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Power", meta=(ClampMin="0", Units="s"))
+	float PowerUpRiseDuration = 3.0f;
+
+	/** 상승 시작부터 표면 연기(셸)가 원래 투명도까지 서서히 켜지는 시간. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Power", meta=(ClampMin="0", Units="s"))
+	float ShellFadeInDuration = 2.0f;
+
+	// --------- 인지 / 홀로그램 라벨 ---------
+	/** 부팅 완료(Active) 후 이 반경 안에 플레이어 폰이 들어오면 인지한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Perception", meta=(ClampMin="0", Units="cm"))
+	float PerceptionRadius = 1500.0f;
+
+	/** 구체 라벨(TextRender)에 적용할 홀로그램 머티리얼. Color/Opacity 파라미터를 상태에 따라 바꾼다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="DroneCarrier|Hologram")
+	TObjectPtr<UMaterialInterface> HologramMaterial;
+
+	/** 플레이어를 인지하지 못한 Idle 상태. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Hologram")
+	FLinearColor HologramIdleColor = FLinearColor(0.2f, 0.75f, 1.0f);
+
+	/** 플레이어를 인지해 전투에 돌입한 상태. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Hologram")
+	FLinearColor HologramCombatColor = FLinearColor(1.0f, 0.08f, 0.04f);
+
+	/** 인지 시 페이드 아웃/인이 바뀌는 간격. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Hologram", meta=(ClampMin="0", Units="s"))
+	float HologramPulseInterval = 0.5f;
+
+	/** 하늘색에서 빨간색으로 완전히 바뀌는 시간. 펄스 한 주기(간격 * 2)의 배수면 완전히 켜진 상태로 끝난다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Hologram", meta=(ClampMin="0", Units="s"))
+	float HologramAlertDuration = 2.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Hologram", meta=(ClampMin="0", ClampMax="1"))
+	float HologramPulseMinOpacity = 0.1f;
+
+	// --------- 전투 이동: 인지한 대상과 수평 거리 유지 ---------
+	/** 전투 중 대상과 유지할 수평 거리(액터 중심 기준). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Combat Move", meta=(ClampMin="0", Units="cm"))
+	float CombatKeepDistance = 500.0f;
+
+	/** 이 범위 안에서는 멈춰 있는다(유지 거리 ± 값). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Combat Move", meta=(ClampMin="0", Units="cm"))
+	float CombatDistanceTolerance = 60.0f;
+
+	/** 최고 이동 속도. Idle 부유(최고 약 30cm/s)보다 조금 빠르게. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Combat Move", meta=(ClampMin="0", Units="cm/s"))
+	float CombatMoveSpeed = 150.0f;
+
+	/** 속도가 목표 속도로 따라가는 빠르기. 낮을수록 무겁게 출발·정지한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Combat Move", meta=(ClampMin="0"))
+	float CombatMoveResponsiveness = 1.5f;
+
 	// --------- FluidNinja 연출 연결 ---------
 	/** 지면 위 GroundAnchor 높이(cm). 원본 바닥 배기 시뮬은 플레이어 캡슐 중심(약 95cm)에 있었다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Fluid")
@@ -155,11 +277,65 @@ private:
 
 	void InitAbilitySystemComponent();
 	void UpdateHover();
+	void GetHoverPose(FVector& OutLocation, FRotator& OutRotation) const;
 	void SnapGroundAnchor();
 	void TryBindFluidShell();
 	void ApplyFluidChildConfigs();
 
+	/** 자식 액터 Niagara/라이트/틱과 셸·라벨 표시를 끄거나 되돌린다. */
+	void SetOutputsPowered(bool bPowered);
+	void SetFlickerLightsOn(bool bOn);
+	void UpdatePowerUp(float DeltaSeconds);
+	void FinishPowerUp();
+	void RemoveScannable();
+
+	void InitHologram();
+	void SetHologram(const FLinearColor& Color, float Opacity) const;
+	/** "Power" 파라미터가 있는 메시 머티리얼(상태 LED, 팬 발광)을 MID로 바꿔 모아둔다. 자식 액터 메시 포함. */
+	void InitStatusMaterials();
+	void SetStatusPower(float Power) const;
+	/** 셸 MID의 AlphaMult를 원래 값 * Alpha로 둔다. 셸이 아직 바인딩 전이면 무시한다. */
+	void SetShellFade(float Alpha) const;
+
+	/** NinjaLive 셸 출력 MID와 원래 AlphaMult. */
+	TWeakObjectPtr<UMaterialInstanceDynamic> ShellMID;
+	float ShellBaseAlpha = 0.0f;
+
+	/** 상태 LED/팬 발광 MID. Power는 전원, StatusColor/StatusOpacity는 홀로그램과 같이 바뀐다. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> StatusMIDs;
+	void CheckPerception();
+	void BeginAlert(AActor* Target);
+	void UpdateAlert(float DeltaSeconds);
+	void UpdateCombatMove(float DeltaSeconds);
+
+	FVector CombatVelocity = FVector::ZeroVector;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> HologramMID;
+
+	bool bAlerting = false;
+	bool bInCombat = false;
+	float AlertElapsed = 0.0f;
+	TWeakObjectPtr<AActor> PerceivedTarget;
+	FTimerHandle PerceptionTimer;
+
 	float HoverTime = 0.0f;
 	int32 FluidShellBindAttempts = 0;
 	FTimerHandle FluidShellBindTimer;
+
+	/** 상호작용 컴포넌트가 실행 직전 옵션을 StableId로 재검증하므로 고정 ID가 필요하다. */
+	FName PowerUpOptionId;
+	ETerDroneCarrierPowerState PowerState = ETerDroneCarrierPowerState::Active;
+	float PowerUpElapsed = 0.0f;
+	float NextFlickerTime = 0.0f;
+	bool bOutputsPowered = true;
+	FRandomStream FlickerStream;
+	TEnumAsByte<ECollisionEnabled::Type> HurtboxCollision = ECollisionEnabled::NoCollision;
+
+	/** 잠들 때 꺼둔 틱만 다시 켠다. */
+	TArray<TWeakObjectPtr<AActor>> DormantTickActors;
+	TArray<TWeakObjectPtr<UActorComponent>> DormantTickComponents;
+	TArray<TWeakObjectPtr<ULightComponent>> FlickerLights;
+	TArray<TWeakObjectPtr<UTextRenderComponent>> FlickerTexts;
 };

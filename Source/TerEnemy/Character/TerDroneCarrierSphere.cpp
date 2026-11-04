@@ -8,13 +8,21 @@
 #include "Data/TerEnemyAttributeSet.h"
 #include "Data/TerEnemyStatusTableRow.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
+#include "Character/TerCharacter.h"
+#include "Physics/TerPhysics.h"
+#include "Suget/Scan/TerScannableComponent.h"
 #include "TerLogChannels.h"
+#include "NiagaraComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/ChildActorComponent.h"
+#include "Components/LightComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Components/MeshComponent.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "GameFramework/PlayerController.h"
 #include "TimerManager.h"
 
 ATerDroneCarrierSphere::ATerDroneCarrierSphere()
@@ -38,6 +46,19 @@ ATerDroneCarrierSphere::ATerDroneCarrierSphere()
 	Hurtbox->SetupAttachment(HoverPivot);
 	Hurtbox->InitBoxExtent(FVector(256.0));
 
+	// 플레이어 상호작용 탐색(OverlapMultiByObjectType, Interactable)에 걸리도록 본체보다 약간 크게
+	InteractionBounds = CreateDefaultSubobject<UBoxComponent>(TEXT("InteractionBounds"));
+	InteractionBounds->SetupAttachment(HoverPivot);
+	InteractionBounds->InitBoxExtent(FVector(320.0));
+	InteractionBounds->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	InteractionBounds->SetCollisionObjectType(TerObjectType::Interactable);
+	InteractionBounds->SetCollisionResponseToAllChannels(ECR_Ignore);
+	InteractionBounds->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+	PowerUpPromptText = NSLOCTEXT("TerEnemy", "DroneCarrierPowerUp", "Power On");
+
+	ScannableComponent = CreateDefaultSubobject<UTerScannableComponent>(TEXT("ScannableComponent"));
+	DormantScanDescription = NSLOCTEXT("TerEnemy", "DroneCarrierDormantScan", "Dormant. Can be powered on.");
+
 	AbilitySystemComponent = CreateDefaultSubobject<UTerAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	AttributeSet = CreateDefaultSubobject<UTerEnemyAttributeSet>(TEXT("Attributes"));
 	DamageReceiverComponent = CreateDefaultSubobject<UTerMonsterDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
@@ -52,12 +73,13 @@ UAbilitySystemComponent* ATerDroneCarrierSphere::GetAbilitySystemComponent() con
 
 bool ATerDroneCarrierSphere::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
-	return DamageReceiverComponent && DamageReceiverComponent->ReceiveCombatHit(Request);
+	return PowerState == ETerDroneCarrierPowerState::Active
+		&& DamageReceiverComponent && DamageReceiverComponent->ReceiveCombatHit(Request);
 }
 
 bool ATerDroneCarrierSphere::TryGetLockOnLocation(FVector& OutLocation) const
 {
-	if (CombatComponent && CombatComponent->IsDead()) return false;
+	if (PowerState != ETerDroneCarrierPowerState::Active || (CombatComponent && CombatComponent->IsDead())) return false;
 	OutLocation = HoverPivot->GetComponentTransform().TransformPosition(LockOnOffset);
 	return true;
 }
@@ -65,6 +87,355 @@ bool ATerDroneCarrierSphere::TryGetLockOnLocation(FVector& OutLocation) const
 UTerTargetInfoViewModel* ATerDroneCarrierSphere::CreateTargetInfoViewModel(UObject* Outer)
 {
 	return UTerTargetInfoViewModel::CreateFromActor(Outer, this, DisplayName, TargetInfoMeshes);
+}
+
+bool ATerDroneCarrierSphere::CanInteract_Implementation(const ATerCharacter* Interactor) const
+{
+	return PowerState == ETerDroneCarrierPowerState::Dormant && IsValid(Interactor);
+}
+
+void ATerDroneCarrierSphere::GetInteractionOptions_Implementation(const ATerCharacter* Interactor, TArray<FTerInteractionOption>& OutOptions) const
+{
+	OutOptions.Reset();
+	if (!ITerInteractable::Execute_CanInteract(const_cast<ThisClass*>(this), Interactor)) return;
+
+	FTerInteractionOption& Option = OutOptions.AddDefaulted_GetRef();
+	Option.Target = const_cast<ThisClass*>(this);
+	Option.Prompt = PowerUpPromptText;
+	Option.StableId = PowerUpOptionId;
+}
+
+bool ATerDroneCarrierSphere::ExecuteInteractionOption_Implementation(ATerCharacter* Interactor, const FTerInteractionOption& Option)
+{
+	if (Option.Target != this || !ITerInteractable::Execute_CanInteract(this, Interactor)) return false;
+	PowerUp();
+	return true;
+}
+
+void ATerDroneCarrierSphere::PowerUp()
+{
+	if (PowerState != ETerDroneCarrierPowerState::Dormant) return;
+
+	PowerState = ETerDroneCarrierPowerState::PoweringUp;
+	PowerUpElapsed = 0.0f;
+	NextFlickerTime = 0.0f;
+	HoverTime = 0.0f;
+	FlickerStream.Initialize(GetTypeHash(GetFName()));
+	InteractionBounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	RemoveScannable();
+	SetActorTickEnabled(true);
+}
+
+void ATerDroneCarrierSphere::RemoveScannable()
+{
+	// 스캔은 컴포넌트 유무로만 대상을 고르므로 부팅 후에는 컴포넌트 자체를 없앤다.
+	if (ScannableComponent)
+	{
+		ScannableComponent->DestroyComponent();
+		ScannableComponent = nullptr;
+	}
+}
+
+void ATerDroneCarrierSphere::UpdatePowerUp(const float DeltaSeconds)
+{
+	PowerUpElapsed += DeltaSeconds;
+
+	if (PowerUpElapsed < PowerUpFlickerDuration)
+	{
+		if (PowerUpElapsed >= NextFlickerTime)
+		{
+			// 처음엔 드물게 켜지고 갈수록 켜져 있는 비율이 높아진다.
+			const float Alpha = PowerUpElapsed / PowerUpFlickerDuration;
+			SetFlickerLightsOn(FlickerStream.FRand() < FMath::Lerp(0.15f, 0.95f, Alpha * Alpha));
+			NextFlickerTime = PowerUpElapsed + FlickerStream.FRandRange(0.04f, 0.16f);
+		}
+		return;
+	}
+
+	if (!bOutputsPowered)
+	{
+		SetOutputsPowered(true);
+	}
+
+	const float RiseElapsed = PowerUpElapsed - PowerUpFlickerDuration;
+	SetShellFade(ShellFadeInDuration > 0.0f ? FMath::Clamp(RiseElapsed / ShellFadeInDuration, 0.0f, 1.0f) : 1.0f);
+
+	HoverTime += DeltaSeconds;
+	const float RiseAlpha = PowerUpRiseDuration > 0.0f
+		? FMath::Clamp((PowerUpElapsed - PowerUpFlickerDuration) / PowerUpRiseDuration, 0.0f, 1.0f) : 1.0f;
+	const float Eased = FMath::SmoothStep(0.0f, 1.0f, RiseAlpha);
+
+	FVector HoverLocation;
+	FRotator HoverRotation;
+	GetHoverPose(HoverLocation, HoverRotation);
+	HoverPivot->SetRelativeLocationAndRotation(
+		FMath::Lerp(DormantPivotOffset, HoverLocation, static_cast<double>(Eased)),
+		FQuat::Slerp(DormantPivotRotation.Quaternion(), HoverRotation.Quaternion(), Eased));
+
+	if (RiseAlpha >= 1.0f)
+	{
+		FinishPowerUp();
+	}
+}
+
+void ATerDroneCarrierSphere::FinishPowerUp()
+{
+	PowerState = ETerDroneCarrierPowerState::Active;
+	if (!bOutputsPowered)
+	{
+		SetOutputsPowered(true);
+	}
+	SetShellFade(1.0f);
+	Hurtbox->SetCollisionEnabled(HurtboxCollision);
+	InteractionBounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	RemoveScannable();
+	SetActorTickEnabled(bHoverEnabled);
+
+	if (!bInCombat && !bAlerting && PerceptionRadius > 0.0f)
+	{
+		GetWorldTimerManager().SetTimer(PerceptionTimer, this, &ThisClass::CheckPerception, 0.25f, true);
+	}
+}
+
+void ATerDroneCarrierSphere::InitHologram()
+{
+	if (!HologramMaterial) return;
+
+	// 라벨 전체가 MID 하나를 공유해 색/투명도를 한 번에 바꾼다. TextRender가 폰트 파라미터를 이 MID에 채운다.
+	HologramMID = UMaterialInstanceDynamic::Create(HologramMaterial, this);
+	for (UActorComponent* Component : GetComponents())
+	{
+		if (UTextRenderComponent* Text = Cast<UTextRenderComponent>(Component))
+		{
+			Text->SetTextMaterial(HologramMID);
+		}
+	}
+	SetHologram(HologramIdleColor, 1.0f);
+}
+
+void ATerDroneCarrierSphere::SetHologram(const FLinearColor& Color, const float Opacity) const
+{
+	static const FName ColorName(TEXT("Color"));
+	static const FName OpacityName(TEXT("Opacity"));
+	static const FName StatusColorName(TEXT("StatusColor"));
+	static const FName StatusOpacityName(TEXT("StatusOpacity"));
+	if (HologramMID)
+	{
+		HologramMID->SetVectorParameterValue(ColorName, Color);
+		HologramMID->SetScalarParameterValue(OpacityName, Opacity);
+	}
+	// 본체 LED도 홀로그램과 같은 상태색·펄스를 따른다.
+	for (UMaterialInstanceDynamic* MID : StatusMIDs)
+	{
+		MID->SetVectorParameterValue(StatusColorName, Color);
+		MID->SetScalarParameterValue(StatusOpacityName, Opacity);
+	}
+}
+
+void ATerDroneCarrierSphere::InitStatusMaterials()
+{
+	static const FName PowerName(TEXT("Power"));
+	auto Collect = [this](const AActor* Source)
+	{
+		for (UActorComponent* Component : Source->GetComponents())
+		{
+			UMeshComponent* Mesh = Cast<UMeshComponent>(Component);
+			if (!Mesh) continue;
+			for (int32 Index = 0; Index < Mesh->GetNumMaterials(); ++Index)
+			{
+				const UMaterialInterface* Material = Mesh->GetMaterial(Index);
+				float Unused = 0.0f;
+				if (Material && Material->GetScalarParameterValue(FHashedMaterialParameterInfo(PowerName), Unused))
+				{
+					StatusMIDs.Add(Mesh->CreateDynamicMaterialInstance(Index));
+				}
+			}
+		}
+	};
+
+	Collect(this);
+	for (UActorComponent* Component : GetComponents())
+	{
+		const UChildActorComponent* ChildComponent = Cast<UChildActorComponent>(Component);
+		if (const AActor* Child = ChildComponent ? ChildComponent->GetChildActor() : nullptr)
+		{
+			Collect(Child);
+		}
+	}
+}
+
+void ATerDroneCarrierSphere::SetShellFade(const float Alpha) const
+{
+	static const FName AlphaMultName(TEXT("AlphaMult"));
+	if (UMaterialInstanceDynamic* MID = ShellMID.Get())
+	{
+		MID->SetScalarParameterValue(AlphaMultName, ShellBaseAlpha * Alpha);
+	}
+}
+
+void ATerDroneCarrierSphere::SetStatusPower(const float Power) const
+{
+	static const FName PowerName(TEXT("Power"));
+	for (UMaterialInstanceDynamic* MID : StatusMIDs)
+	{
+		MID->SetScalarParameterValue(PowerName, Power);
+	}
+}
+
+void ATerDroneCarrierSphere::CheckPerception()
+{
+	const double RadiusSquared = FMath::Square(static_cast<double>(PerceptionRadius));
+	const FVector Origin = HoverPivot->GetComponentLocation();
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		const APlayerController* Player = It->Get();
+		APawn* Pawn = Player ? Player->GetPawn() : nullptr;
+		if (Pawn && FVector::DistSquared(Pawn->GetActorLocation(), Origin) <= RadiusSquared)
+		{
+			BeginAlert(Pawn);
+			return;
+		}
+	}
+}
+
+void ATerDroneCarrierSphere::BeginAlert(AActor* Target)
+{
+	if (bAlerting || bInCombat) return;
+
+	GetWorldTimerManager().ClearTimer(PerceptionTimer);
+	PerceivedTarget = Target;
+	bAlerting = true;
+	AlertElapsed = 0.0f;
+	SetActorTickEnabled(true);
+}
+
+void ATerDroneCarrierSphere::UpdateCombatMove(const float DeltaSeconds)
+{
+	const AActor* Target = PerceivedTarget.Get();
+	FVector DesiredVelocity = FVector::ZeroVector;
+	if (IsValid(Target))
+	{
+		// 수평면에서 대상 주변 유지 거리 원 위의 가장 가까운 점으로 향한다. 높이는 지금 부유 고도를 유지한다.
+		FVector Away = GetActorLocation() - Target->GetActorLocation();
+		Away.Z = 0.0;
+		const double Distance = Away.Size();
+		const double Error = Distance - CombatKeepDistance;
+		if (FMath::Abs(Error) > CombatDistanceTolerance && Distance > UE_KINDA_SMALL_NUMBER)
+		{
+			// 목표 근처에서는 감속해서 무겁게 멈춘다.
+			const double Speed = CombatMoveSpeed * FMath::Clamp(FMath::Abs(Error) / 200.0, 0.2, 1.0);
+			DesiredVelocity = Away / Distance * (Error > 0.0 ? -Speed : Speed);
+		}
+	}
+
+	CombatVelocity = FMath::VInterpTo(CombatVelocity, DesiredVelocity, DeltaSeconds, CombatMoveResponsiveness);
+	if (CombatVelocity.IsNearlyZero(1.0))
+	{
+		return;
+	}
+	AddActorWorldOffset(CombatVelocity * DeltaSeconds);
+	// 바닥 배기 연출은 지면 높이를 따라간다.
+	SnapGroundAnchor();
+}
+
+void ATerDroneCarrierSphere::UpdateAlert(const float DeltaSeconds)
+{
+	AlertElapsed += DeltaSeconds;
+	const float Alpha = HologramAlertDuration > 0.0f ? FMath::Clamp(AlertElapsed / HologramAlertDuration, 0.0f, 1.0f) : 1.0f;
+	if (Alpha >= 1.0f)
+	{
+		bAlerting = false;
+		bInCombat = true;
+		SetHologram(HologramCombatColor, 1.0f);
+		// 전투 중에는 거리 유지 이동을 위해 항상 틱한다.
+		SetActorTickEnabled(true);
+		OnDroneCarrierCombatStarted(PerceivedTarget.Get());
+		return;
+	}
+
+	// 간격마다 페이드 아웃과 페이드 인을 번갈아 하며(한 주기 = 간격 * 2) 색은 전체 시간에 걸쳐 붉어진다.
+	const float Pulse = HologramPulseInterval > 0.0f
+		? 0.5f + 0.5f * FMath::Cos(UE_PI * AlertElapsed / HologramPulseInterval) : 1.0f;
+	SetHologram(FMath::Lerp(HologramIdleColor, HologramCombatColor, Alpha), FMath::Lerp(HologramPulseMinOpacity, 1.0f, Pulse));
+}
+
+void ATerDroneCarrierSphere::SetOutputsPowered(const bool bPowered)
+{
+	bOutputsPowered = bPowered;
+	SetStatusPower(bPowered ? 1.0f : 0.0f);
+
+	for (UActorComponent* Component : GetComponents())
+	{
+		if (!Component) continue;
+
+		if (UTextRenderComponent* Text = Cast<UTextRenderComponent>(Component))
+		{
+			Text->SetHiddenInGame(!bPowered);
+			if (!bPowered) FlickerTexts.AddUnique(Text);
+			continue;
+		}
+		if (Component->GetFName() == FluidShellMeshName)
+		{
+			if (USceneComponent* Shell = Cast<USceneComponent>(Component)) Shell->SetHiddenInGame(!bPowered);
+			continue;
+		}
+
+		const UChildActorComponent* ChildComponent = Cast<UChildActorComponent>(Component);
+		AActor* Child = ChildComponent ? ChildComponent->GetChildActor() : nullptr;
+		if (!Child) continue;
+
+		if (!bPowered && Child->IsActorTickEnabled())
+		{
+			Child->SetActorTickEnabled(false);
+			DormantTickActors.AddUnique(Child);
+		}
+		for (UActorComponent* ChildPart : Child->GetComponents())
+		{
+			if (!ChildPart) continue;
+			if (UNiagaraComponent* Niagara = Cast<UNiagaraComponent>(ChildPart))
+			{
+				Niagara->SetPaused(!bPowered);
+				Niagara->SetHiddenInGame(!bPowered);
+			}
+			else if (ULightComponent* Light = Cast<ULightComponent>(ChildPart))
+			{
+				Light->SetVisibility(bPowered);
+				if (!bPowered) FlickerLights.AddUnique(Light);
+			}
+			if (!bPowered && ChildPart->IsComponentTickEnabled())
+			{
+				ChildPart->SetComponentTickEnabled(false);
+				DormantTickComponents.AddUnique(ChildPart);
+			}
+		}
+	}
+
+	if (bPowered)
+	{
+		for (const TWeakObjectPtr<AActor>& Actor : DormantTickActors)
+		{
+			if (Actor.IsValid()) Actor->SetActorTickEnabled(true);
+		}
+		for (const TWeakObjectPtr<UActorComponent>& Part : DormantTickComponents)
+		{
+			if (Part.IsValid()) Part->SetComponentTickEnabled(true);
+		}
+		DormantTickActors.Reset();
+		DormantTickComponents.Reset();
+	}
+}
+
+void ATerDroneCarrierSphere::SetFlickerLightsOn(const bool bOn)
+{
+	SetStatusPower(bOn ? 1.0f : 0.0f);
+	for (const TWeakObjectPtr<ULightComponent>& Light : FlickerLights)
+	{
+		if (Light.IsValid()) Light->SetVisibility(bOn);
+	}
+	for (const TWeakObjectPtr<UTextRenderComponent>& Text : FlickerTexts)
+	{
+		if (Text.IsValid()) Text->SetHiddenInGame(!bOn);
+	}
 }
 
 namespace TerDroneCarrierPrivate
@@ -166,13 +537,37 @@ void ATerDroneCarrierSphere::BeginPlay()
 	// 자식 NinjaLive 액터의 출력 머티리얼은 그 액터의 BeginPlay 이후 생성되므로 생길 때까지 재시도한다.
 	GetWorldTimerManager().SetTimer(FluidShellBindTimer, this, &ThisClass::TryBindFluidShell, 0.1f, true, 0.0f);
 
-	SetActorTickEnabled(bHoverEnabled);
+	InitStatusMaterials();
+	InitHologram();
+	HurtboxCollision = Hurtbox->GetCollisionEnabled();
+	if (!bStartDormant)
+	{
+		FinishPowerUp();
+		return;
+	}
+
+	PowerState = ETerDroneCarrierPowerState::Dormant;
+	if (ScannableComponent) ScannableComponent->SetScannableInfo(DisplayName, DormantScanDescription);
+	PowerUpOptionId = FName(*FString::Printf(TEXT("%s:PowerUp"), *GetPathName()));
+	HoverPivot->SetRelativeLocationAndRotation(DormantPivotOffset, DormantPivotRotation);
+	Hurtbox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SetActorTickEnabled(false);
+	SetOutputsPowered(false);
+	// 자식 NinjaLive가 이 BeginPlay 이후에 시작하며 출력을 다시 켤 수 있어 다음 틱에 한 번 더 끈다.
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		if (PowerState == ETerDroneCarrierPowerState::Dormant) SetOutputsPowered(false);
+	}));
 }
 
 void ATerDroneCarrierSphere::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
 	SnapGroundAnchor();
+	// 배치 시 잠든 자세를 미리 보여준다.
+	HoverPivot->SetRelativeLocationAndRotation(
+		bStartDormant ? DormantPivotOffset : FVector::ZeroVector,
+		bStartDormant ? DormantPivotRotation : FRotator::ZeroRotator);
 }
 
 void ATerDroneCarrierSphere::SnapGroundAnchor()
@@ -221,6 +616,13 @@ void ATerDroneCarrierSphere::TryBindFluidShell()
 	if (Shell && Material)
 	{
 		Shell->SetMaterial(0, Material);
+		if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Material))
+		{
+			ShellMID = MID;
+			ShellBaseAlpha = MID->K2_GetScalarParameterValue(TEXT("AlphaMult"));
+			// 기동 전이면 상승이 시작될 때까지 투명하게 둔다.
+			if (PowerState != ETerDroneCarrierPowerState::Active) SetShellFade(0.0f);
+		}
 	}
 	else if (++FluidShellBindAttempts < MaxAttempts)
 	{
@@ -237,6 +639,7 @@ void ATerDroneCarrierSphere::TryBindFluidShell()
 void ATerDroneCarrierSphere::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	GetWorldTimerManager().ClearTimer(FluidShellBindTimer);
+	GetWorldTimerManager().ClearTimer(PerceptionTimer);
 	DamageReceiverComponent->UninitializeFromAbilitySystem();
 	CombatComponent->OnReactionRequested.RemoveDynamic(this, &ThisClass::HandleCombatReaction);
 	CombatComponent->UninitializeFromAbilitySystem();
@@ -249,12 +652,44 @@ void ATerDroneCarrierSphere::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	HoverTime += DeltaSeconds;
-	UpdateHover();
+	if (PowerState == ETerDroneCarrierPowerState::PoweringUp)
+	{
+		UpdatePowerUp(DeltaSeconds);
+		return;
+	}
+
+	if (bAlerting)
+	{
+		UpdateAlert(DeltaSeconds);
+	}
+	if (bInCombat)
+	{
+		UpdateCombatMove(DeltaSeconds);
+	}
+	if (bHoverEnabled)
+	{
+		HoverTime += DeltaSeconds;
+		UpdateHover();
+	}
 }
 
 void ATerDroneCarrierSphere::UpdateHover()
 {
+	FVector Location;
+	FRotator Rotation;
+	GetHoverPose(Location, Rotation);
+	HoverPivot->SetRelativeLocationAndRotation(Location, Rotation);
+}
+
+void ATerDroneCarrierSphere::GetHoverPose(FVector& OutLocation, FRotator& OutRotation) const
+{
+	if (!bHoverEnabled)
+	{
+		OutLocation = FVector::ZeroVector;
+		OutRotation = FRotator::ZeroRotator;
+		return;
+	}
+
 	// MovingBall1: 위치 = 시작점 + (sin(t*Fx)*Rx, cos(t*Fy)*Ry, sin(t*Fz)*Rz) * Amplitude, t = 경과시간 * Speed
 	const float PathTime = HoverTime * HoverSpeed;
 	const FVector Offset(
@@ -264,13 +699,16 @@ void ATerDroneCarrierSphere::UpdateHover()
 
 	// 흔들림은 위치 궤적과 별도 배율을 쓴다(원본은 배율 1).
 	const float Sway = FMath::Sin(HoverTime * HoverSwaySpeed);
-	HoverPivot->SetRelativeLocationAndRotation(Offset * HoverAmplitude, FRotator(Sway * HoverSwayPitch, Sway * HoverSwayYaw, 0.0f));
+	OutLocation = Offset * HoverAmplitude;
+	OutRotation = FRotator(Sway * HoverSwayPitch, Sway * HoverSwayYaw, 0.0f);
 }
 
 void ATerDroneCarrierSphere::HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection)
 {
 	if (Result.Reaction != ETerCombatReaction::Death) return;
 
+	GetWorldTimerManager().ClearTimer(PerceptionTimer);
+	bAlerting = false;
 	SetActorTickEnabled(false);
 	OnDroneCarrierDied(AttackDirection);
 	if (DeathLifeSpan > 0.0f) SetLifeSpan(DeathLifeSpan);
