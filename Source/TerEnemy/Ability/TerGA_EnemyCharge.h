@@ -10,7 +10,7 @@ class UTerDamageReceiverComponent;
 struct FTerDamageResolution;
 struct FTerCombatHitData;
 struct FTerGameplayEffectContext;
-class ATerWalkerCharacter;
+class ATeMeleerWalkerCharacter;
 
 UCLASS()
 class TERENEMY_API UTerGA_EnemyCharge : public UTerGameplayAbility {
@@ -43,7 +43,7 @@ private:
 	void HandleChargeMoveFinished(const FPathFollowingResult& Result);
 	void CheckRotationInLoop();
 	
-	TWeakObjectPtr<ATerWalkerCharacter> ActiveEnemy;
+	TWeakObjectPtr<ATeMeleerWalkerCharacter> ActiveEnemy;
 	TWeakObjectPtr<ATerCharacter> RepeatTarget;
 	TWeakObjectPtr<UTerDamageReceiverComponent> BoundDamageReceiver;
 	TWeakObjectPtr<UAnimInstance> ChargeAnimInstance;

@@ -4,8 +4,8 @@
 #include "StateTreeTaskBase.h"
 #include "TerMeleeWalkerStateTreeTasks.generated.h"
 
-class ATerWalkerCharacter;
-class ATerWalkerAIController;
+class ATeMeleerWalkerCharacter;
+class ATerMeleeWalkerAIController;
 
 USTRUCT()
 struct FTaskInstanceData
@@ -13,10 +13,10 @@ struct FTaskInstanceData
 	GENERATED_BODY()
 	
 	UPROPERTY(EditAnywhere, Category="Context")
-	TObjectPtr<ATerWalkerAIController> AIController;
+	TObjectPtr<ATerMeleeWalkerAIController> AIController;
 	
 	UPROPERTY()
-	TObjectPtr<ATerWalkerCharacter> Enemy;
+	TObjectPtr<ATeMeleerWalkerCharacter> Enemy;
 };
 
 USTRUCT(meta=(DisplayName="Walker Idle"))

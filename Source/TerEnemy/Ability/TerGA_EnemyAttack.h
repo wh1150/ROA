@@ -4,7 +4,7 @@
 #include "AbilitySystem/TerGameplayAbility.h"
 #include "TerGA_EnemyAttack.generated.h"
 
-class ATerWalkerCharacter;
+class ATeMeleerWalkerCharacter;
 
 UCLASS()
 class TERENEMY_API UTerGA_EnemyAttack : public UTerGameplayAbility {
@@ -32,7 +32,7 @@ private:
 
 	void FinishAttack(bool bWasCancelled);
 
-	TWeakObjectPtr<ATerWalkerCharacter> ActiveEnemy;
+	TWeakObjectPtr<ATeMeleerWalkerCharacter> ActiveEnemy;
 	
 	float WeakDamage = 0.f;
 	float WeakPoiseDamage = 0.f;

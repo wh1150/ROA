@@ -1,5 +1,5 @@
 ﻿#include "TerAnimNotify_StartChargeLoop.h"
-#include "Character/TerWalkerCharacter.h"
+#include "Character/TeMeleerWalkerCharacter.h"
 #include "Ability/TerGA_EnemyCharge.h"
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -8,7 +8,7 @@ void UTerAnimNotify_StartChargeLoop::Notify(USkeletalMeshComponent* MeshComp, UA
 {
 	Super::Notify(MeshComp, Animation, EventReference);
 
-	const ATerWalkerCharacter* Enemy = MeshComp ? Cast<ATerWalkerCharacter>(MeshComp->GetOwner()) : nullptr;
+	const ATeMeleerWalkerCharacter* Enemy = MeshComp ? Cast<ATeMeleerWalkerCharacter>(MeshComp->GetOwner()) : nullptr;
 	if (!IsValid(Enemy) || !IsValid(Enemy->AbilitySystemComponent)) return;
 
 	const FGameplayAbilitySpec* Spec = Enemy->AbilitySystemComponent->FindAbilitySpecFromClass(UTerGA_EnemyCharge::StaticClass());

@@ -1,11 +1,11 @@
 ﻿#include "TerMeleeWalkerStateTreeTasks.h"
-#include "Controller/TerWalkerAIController.h"
+#include "Controller/TerMeleeWalkerAIController.h"
 #include "Character/TerCharacter.h"
 #include "StateTreeExecutionContext.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Character/TerWalkerCharacter.h"
+#include "Character/TeMeleerWalkerCharacter.h"
 #include "Combat/TerEnemyCombatComponent.h"
 
 FWalkerIdleTask::FWalkerIdleTask()
@@ -17,7 +17,7 @@ FWalkerIdleTask::FWalkerIdleTask()
 EStateTreeRunStatus FWalkerIdleTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
-	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
+	Data.AIController = Cast<ATerMeleeWalkerAIController>(Context.GetOwner());
 	if (!IsValid(Data.AIController)) return EStateTreeRunStatus::Failed;
 
 	return IsValid(Data.AIController->TargetPlayer) ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
@@ -32,10 +32,10 @@ FSwordWalkerDrawTask::FSwordWalkerDrawTask()
 EStateTreeRunStatus FSwordWalkerDrawTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
-	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
+	Data.AIController = Cast<ATerMeleeWalkerAIController>(Context.GetOwner());
 	if (!IsValid(Data.AIController)) return EStateTreeRunStatus::Failed;
 	
-	ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(Data.AIController->ControlledEnemy);
+	ATeMeleerWalkerCharacter* Enemy = Cast<ATeMeleerWalkerCharacter>(Data.AIController->ControlledEnemy);
 	if (!IsValid(Enemy)) return EStateTreeRunStatus::Failed;
 	
 	Data.AIController->StopMovement();
@@ -57,10 +57,10 @@ FWalkerApproachTask::FWalkerApproachTask()
 EStateTreeRunStatus FWalkerApproachTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
-	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
+	Data.AIController = Cast<ATerMeleeWalkerAIController>(Context.GetOwner());
 	if (!IsValid(Data.AIController)) return EStateTreeRunStatus::Failed;
 	
-	ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(Data.AIController->ControlledEnemy);
+	ATeMeleerWalkerCharacter* Enemy = Cast<ATeMeleerWalkerCharacter>(Data.AIController->ControlledEnemy);
 	if (!IsValid(Enemy)) return EStateTreeRunStatus::Failed;
 	
 	if (!Enemy->SelectAttackMontage()) return EStateTreeRunStatus::Failed;
@@ -78,7 +78,7 @@ FWalkerChaseTask::FWalkerChaseTask()
 EStateTreeRunStatus FWalkerChaseTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
-	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
+	Data.AIController = Cast<ATerMeleeWalkerAIController>(Context.GetOwner());
 	if (!IsValid(Data.AIController)) return EStateTreeRunStatus::Failed;
 	if (!Data.AIController->StartChase()) return EStateTreeRunStatus::Failed;
 	
@@ -94,10 +94,10 @@ FWalkerAttackTask::FWalkerAttackTask()
 EStateTreeRunStatus FWalkerAttackTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
-	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
+	Data.AIController = Cast<ATerMeleeWalkerAIController>(Context.GetOwner());
 	if (!IsValid(Data.AIController)) return EStateTreeRunStatus::Failed;
 	
-	ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(Data.AIController->ControlledEnemy);
+	ATeMeleerWalkerCharacter* Enemy = Cast<ATeMeleerWalkerCharacter>(Data.AIController->ControlledEnemy);
 	if (!IsValid(Enemy)) return EStateTreeRunStatus::Failed;
 	
 	if (!Enemy->StartAttack()) return EStateTreeRunStatus::Failed;
@@ -114,10 +114,10 @@ FWalkerDodgeTask::FWalkerDodgeTask()
 EStateTreeRunStatus FWalkerDodgeTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
-	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
+	Data.AIController = Cast<ATerMeleeWalkerAIController>(Context.GetOwner());
 	if (!IsValid(Data.AIController)) return EStateTreeRunStatus::Failed;
 	
-	ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(Data.AIController->ControlledEnemy);
+	ATeMeleerWalkerCharacter* Enemy = Cast<ATeMeleerWalkerCharacter>(Data.AIController->ControlledEnemy);
 	if (!IsValid(Enemy)) return EStateTreeRunStatus::Failed;
 	
 	if (!Enemy->StartDodge()) return EStateTreeRunStatus::Failed;
@@ -134,7 +134,7 @@ FWalkerBackStepTask::FWalkerBackStepTask()
 EStateTreeRunStatus FWalkerBackStepTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
-	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
+	Data.AIController = Cast<ATerMeleeWalkerAIController>(Context.GetOwner());
 	if (!IsValid(Data.AIController)) return EStateTreeRunStatus::Failed;
 	if (!Data.AIController->StartBackStep()) return EStateTreeRunStatus::Failed;
 
@@ -150,7 +150,7 @@ FWalkerStrafeTask::FWalkerStrafeTask()
 EStateTreeRunStatus FWalkerStrafeTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
-	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
+	Data.AIController = Cast<ATerMeleeWalkerAIController>(Context.GetOwner());
 	if (!IsValid(Data.AIController)) return EStateTreeRunStatus::Failed;
 	if (!Data.AIController->StartStrafe()) return EStateTreeRunStatus::Failed;
 
@@ -166,7 +166,7 @@ FWalkerDecideApproachOrStrafeTask::FWalkerDecideApproachOrStrafeTask()
 EStateTreeRunStatus FWalkerDecideApproachOrStrafeTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
-	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
+	Data.AIController = Cast<ATerMeleeWalkerAIController>(Context.GetOwner());
 	if (!IsValid(Data.AIController)) return EStateTreeRunStatus::Failed;
 	if (!Data.AIController->DecideAndRequestApproachOrStrafe()) return EStateTreeRunStatus::Failed;
 
@@ -182,10 +182,10 @@ FWalkerHitReactingTask::FWalkerHitReactingTask()
 EStateTreeRunStatus FWalkerHitReactingTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
-	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
+	Data.AIController = Cast<ATerMeleeWalkerAIController>(Context.GetOwner());
 	if (!IsValid(Data.AIController)) return EStateTreeRunStatus::Failed;
 
-	Data.Enemy = Cast<ATerWalkerCharacter>(Data.AIController->ControlledEnemy);
+	Data.Enemy = Cast<ATeMeleerWalkerCharacter>(Data.AIController->ControlledEnemy);
 	return Tick(Context, 0.0f);
 }
 
@@ -201,10 +201,10 @@ EStateTreeRunStatus FWalkerHitReactingTask::Tick(FStateTreeExecutionContext& Con
 EStateTreeRunStatus FSwordWalkerSheatheTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
-	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
+	Data.AIController = Cast<ATerMeleeWalkerAIController>(Context.GetOwner());
 	if (!IsValid(Data.AIController)) return EStateTreeRunStatus::Failed;
 	
-	Data.Enemy = Cast<ATerWalkerCharacter>(Data.AIController->ControlledEnemy);
+	Data.Enemy = Cast<ATeMeleerWalkerCharacter>(Data.AIController->ControlledEnemy);
 	if (!IsValid(Data.Enemy)) return EStateTreeRunStatus::Failed;
 	
 	if (!Data.Enemy->StartTurn(Data.Enemy->HomeRotation.Yaw)) return EStateTreeRunStatus::Failed;
@@ -237,7 +237,7 @@ FWalkerReturnHomeTask::FWalkerReturnHomeTask()
 EStateTreeRunStatus FWalkerReturnHomeTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
-	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
+	Data.AIController = Cast<ATerMeleeWalkerAIController>(Context.GetOwner());
 	if (!IsValid(Data.AIController)) return EStateTreeRunStatus::Failed;
 	if (!Data.AIController->ReturnHome()) return EStateTreeRunStatus::Failed;
 
@@ -253,10 +253,10 @@ FSpearWalkerChargeAttackTask::FSpearWalkerChargeAttackTask()
 EStateTreeRunStatus FSpearWalkerChargeAttackTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
-	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
+	Data.AIController = Cast<ATerMeleeWalkerAIController>(Context.GetOwner());
 	if (!IsValid(Data.AIController)) return EStateTreeRunStatus::Failed;
 	
-	Data.Enemy = Cast<ATerWalkerCharacter>(Data.AIController->ControlledEnemy);
+	Data.Enemy = Cast<ATeMeleerWalkerCharacter>(Data.AIController->ControlledEnemy);
 	if (!IsValid(Data.Enemy)) return EStateTreeRunStatus::Failed;
 	Data.AIController->CancelCombatMovement();
 	if (!Data.Enemy->StartCharge()) return EStateTreeRunStatus::Failed;
@@ -267,10 +267,10 @@ EStateTreeRunStatus FSpearWalkerChargeAttackTask::EnterState(FStateTreeExecution
 EStateTreeRunStatus FWalkerTurnToInitTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
-	Data.AIController = Cast<ATerWalkerAIController>(Context.GetOwner());
+	Data.AIController = Cast<ATerMeleeWalkerAIController>(Context.GetOwner());
 	if (!IsValid(Data.AIController)) return EStateTreeRunStatus::Failed;
 	
-	Data.Enemy = Cast<ATerWalkerCharacter>(Data.AIController->ControlledEnemy);
+	Data.Enemy = Cast<ATeMeleerWalkerCharacter>(Data.AIController->ControlledEnemy);
 	if (!IsValid(Data.Enemy)) return EStateTreeRunStatus::Failed;
 	
 	if (!Data.Enemy->StartTurn(Data.Enemy->HomeRotation.Yaw)) return EStateTreeRunStatus::Failed;

@@ -1,5 +1,5 @@
 ﻿#include "TerGA_EnemyAttack.h"
-#include "Character/TerWalkerCharacter.h"
+#include "Character/TeMeleerWalkerCharacter.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "AI/Combat/TerAIAttackTraceComponent.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
@@ -47,7 +47,7 @@ void UTerGA_EnemyAttack::ActivateAbility(const FGameplayAbilitySpecHandle Handle
 {
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 	
-	ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetAvatarActorFromActorInfo());
+	ATeMeleerWalkerCharacter* Enemy = Cast<ATeMeleerWalkerCharacter>(GetAvatarActorFromActorInfo());
 	if (!IsValid(Enemy) || !CommitAbility(Handle, ActorInfo, ActivationInfo) || !Enemy->SetAttackWarpTarget())
 	{
 		OnMontageCancelled();
@@ -95,7 +95,7 @@ void UTerGA_EnemyAttack::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 
 void UTerGA_EnemyAttack::HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded, FGameplayTag ReactionStageOverride)
 {
-	ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetAvatarActorFromActorInfo());
+	ATeMeleerWalkerCharacter* Enemy = Cast<ATeMeleerWalkerCharacter>(GetAvatarActorFromActorInfo());
 	if (!IsValid(Enemy) || !IsValid(Hit.GetActor())) return;
 
 	FTerCombatHitDispatchParams Params;
@@ -134,7 +134,7 @@ void UTerGA_EnemyAttack::FinishAttack(bool bWasCancelled)
 {
 	if (!IsActive()) return;
 	
-	const ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetAvatarActorFromActorInfo());
+	const ATeMeleerWalkerCharacter* Enemy = Cast<ATeMeleerWalkerCharacter>(GetAvatarActorFromActorInfo());
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, bWasCancelled);
 	
 	// 피격으로 취소된 공격이 Enemy_AttackFailed를 보내 StateTree를 다른 행동으로 전환하는 것을 막기 위함.

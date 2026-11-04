@@ -1,11 +1,11 @@
 ﻿#include "TerGA_EnemyCharge.h"
-#include "Character/TerWalkerCharacter.h"
+#include "Character/TeMeleerWalkerCharacter.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "AI/Combat/TerAIAttackTraceComponent.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Navigation/PathFollowingComponent.h"
-#include "Controller/TerWalkerAIController.h"
+#include "Controller/TerMeleeWalkerAIController.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -36,10 +36,10 @@ void UTerGA_EnemyCharge::StartChargeLoop()
 {
 	if (!IsActive()) return;
 
-	ATerWalkerCharacter* Enemy = ActiveEnemy.Get();
-	if (!IsValid(Enemy) || !IsValid(Enemy->AIController)) return;
+	ATeMeleerWalkerCharacter* Enemy = ActiveEnemy.Get();
+	if (!IsValid(Enemy) || !IsValid(Enemy->GetMeleeAIController())) return;
 	
-	ATerWalkerAIController* AI = Enemy->AIController;
+	ATerMeleeWalkerAIController* AI = Enemy->GetMeleeAIController();
 	
 	const EPathFollowingRequestResult::Type Result = AI->StartChargeMovement(ChargeAcceptanceRadius);
 	if (Result == EPathFollowingRequestResult::RequestSuccessful)
@@ -70,7 +70,7 @@ void UTerGA_EnemyCharge::ActivateAbility(const FGameplayAbilitySpecHandle Handle
 {
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 	
-	ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetAvatarActorFromActorInfo());
+	ATeMeleerWalkerCharacter* Enemy = Cast<ATeMeleerWalkerCharacter>(GetAvatarActorFromActorInfo());
 	UAnimInstance* AnimInstance = Enemy->GetMesh()->GetAnimInstance();
 	if (!IsValid(Enemy) || !IsValid(AnimInstance) || !IsValid(Enemy->TargetPlayer)|| !CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
@@ -84,7 +84,7 @@ void UTerGA_EnemyCharge::ActivateAbility(const FGameplayAbilitySpecHandle Handle
 	
 	ActiveEnemy = Enemy;
 	Enemy->GetCharacterMovement()->MaxWalkSpeed = ChargeSpeed;
-	Enemy->AIController->OnChargeMoveFinished.BindUObject(this, &ThisClass::HandleChargeMoveFinished);
+	Enemy->GetMeleeAIController()->OnChargeMoveFinished.BindUObject(this, &ThisClass::HandleChargeMoveFinished);
 	Enemy->AttackTrace->OnTraceHit.AddUniqueDynamic(this, &ThisClass::HandleAttackTraceHit);
 	Enemy->AttackTrace->BeginAttack();
 	
@@ -122,10 +122,10 @@ void UTerGA_EnemyCharge::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 		ActiveEnemy->AttackTrace->EndAttack();
 		ActiveEnemy->WeaponAirTrail->StopTrail();
 		// 스포너 리셋 등으로 컨트롤러가 먼저 제거됐을 수 있다.
-		if (IsValid(ActiveEnemy->AIController))
+		if (IsValid(ActiveEnemy->GetMeleeAIController()))
 		{
-			ActiveEnemy->AIController->OnChargeMoveFinished.Unbind();
-			ActiveEnemy->AIController->StopChargeMovement();
+			ActiveEnemy->GetMeleeAIController()->OnChargeMoveFinished.Unbind();
+			ActiveEnemy->GetMeleeAIController()->StopChargeMovement();
 		}
 		ActiveEnemy->MotionWarpingComponent->RemoveWarpTarget(TEXT("ChargeFinishTarget"));
 	}
@@ -153,7 +153,7 @@ void UTerGA_EnemyCharge::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 
 void UTerGA_EnemyCharge::HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded, FGameplayTag ReactionStageOverride)
 {
-	ATerWalkerCharacter* Enemy = ActiveEnemy.Get();
+	ATeMeleerWalkerCharacter* Enemy = ActiveEnemy.Get();
 	if (!IsActive() || !IsValid(Enemy) || !IsValid(Hit.GetActor())) return;
 	
 	const bool bLoopHit = HitId == TEXT("ChargeLoop");
@@ -204,7 +204,7 @@ void UTerGA_EnemyCharge::FinishAttack(bool bWasCancelled)
 {
 	if (!IsActive()) return;
 	
-	const ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetAvatarActorFromActorInfo());
+	const ATeMeleerWalkerCharacter* Enemy = Cast<ATeMeleerWalkerCharacter>(GetAvatarActorFromActorInfo());
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, bWasCancelled);
 	
 	// 피격으로 취소된 공격이 Enemy_ChargeFailed를 보내 StateTree를 다른 행동으로 전환하는 것을 막기 위함.
@@ -212,7 +212,7 @@ void UTerGA_EnemyCharge::FinishAttack(bool bWasCancelled)
 	{
 		if (!Enemy->CombatComponent || Enemy->CombatComponent->IsReacting() || Enemy->CombatComponent->IsDead() || Enemy->bPlayerDead) return;
 		
-		ATerWalkerAIController* AI = Enemy->AIController;
+		ATerMeleeWalkerAIController* AI = Enemy->GetMeleeAIController();
 		if (IsValid(AI))
 		{
 			const FGameplayTag EventTag = bWasCancelled ? TerEnemyNativeGameplayTags::Enemy_ChargeFailed : TerEnemyNativeGameplayTags::Enemy_ChargeFinished;
@@ -229,10 +229,10 @@ void UTerGA_EnemyCharge::BeginChargeFinisher()
 
 	bChargeFinisherStarted = true;
 
-	ATerWalkerCharacter* Enemy = ActiveEnemy.Get();
+	ATeMeleerWalkerCharacter* Enemy = ActiveEnemy.Get();
 	if (!IsValid(Enemy)) return;
 
-	if (IsValid(Enemy->AIController)) Enemy->AIController->StopChargeMovement();
+	if (IsValid(Enemy->GetMeleeAIController())) Enemy->GetMeleeAIController()->StopChargeMovement();
 
 	UAnimInstance* AnimInstance = ChargeAnimInstance.Get();
 	if (!IsValid(AnimInstance))
@@ -284,7 +284,7 @@ void UTerGA_EnemyCharge::HandlePlayerCombatResolved(const FTerGameplayEffectCont
 // 연속 타격 처리
 void UTerGA_EnemyCharge::ApplyRepeatChargeDamage()
 {
-	ATerWalkerCharacter* Enemy = ActiveEnemy.Get();
+	ATeMeleerWalkerCharacter* Enemy = ActiveEnemy.Get();
 	AActor* Target = RepeatTarget.Get();
 	if (!IsActive() || !IsValid(Enemy) || !IsValid(Target))
 	{
@@ -326,7 +326,7 @@ void UTerGA_EnemyCharge::HandleChargeMoveFinished(const FPathFollowingResult& Re
 // Charge 중 과하게 회전하는 경우 루프 중단하고 finish 동작으로 전환
 void UTerGA_EnemyCharge::CheckRotationInLoop()
 {
-	ATerWalkerCharacter* Enemy = ActiveEnemy.Get();
+	ATeMeleerWalkerCharacter* Enemy = ActiveEnemy.Get();
 	if (!IsActive() || !IsValid(Enemy))
 	{
 		GetWorld()->GetTimerManager().ClearTimer(CheckRotationTimerHandle);

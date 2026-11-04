@@ -7,7 +7,6 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
-#include "Ability/TerGA_EnemyAttack.h"
 #include "AbilitySystemComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Combat/Message/TerEnemyDeathMessage.h"
@@ -127,9 +126,7 @@ void UTerEnemyCombatComponent::ApplyKnockback(const FVector& AttackDirection)
 	}
 	
 	// 공격 중인지 확인
-	UAbilitySystemComponent* ASC = Enemy ? Enemy->GetAbilitySystemComponent() : nullptr;
-	const FGameplayAbilitySpec* AttackSpec = ASC ? ASC->FindAbilitySpecFromClass(UTerGA_EnemyAttack::StaticClass()) : nullptr;
-	bWaitForAttackEnd = AttackSpec && AttackSpec->IsActive();
+	bWaitForAttackEnd = Enemy && Enemy->IsAttackActive();
 	
 	bKnockbackActive = true;
 	bRootMotionSuppressedByKnockback = true;

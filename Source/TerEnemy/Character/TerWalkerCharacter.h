@@ -11,13 +11,11 @@
 #include "TerWalkerCharacter.generated.h"
 
 class UTerSoundCatalogComponent;
-class UTerWeaponAirTrailComponent;
 class ATerCharacter;
 class UTerAbilitySet;
 class UTerEnemyCombatComponent;
 class UTerPoiseComponent;
 class UTerDamageReceiverComponent;
-class UAIAttackTraceComponent;
 class UTerEnemyAttributeSet;
 class UTerAbilitySystemComponent;
 class ATerWalkerAIController;
@@ -38,7 +36,6 @@ public:
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 	virtual void BeginPlay() override;
-	virtual void PostInitializeComponents() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	
 	virtual bool TryGetLockOnLocation(FVector& OutLocation) const override;
@@ -46,25 +43,17 @@ public:
 	virtual bool IsTargetWithinSightHeight(const ACharacter* Target) const override;
 	
 	// 스쿼드에서 적 발견 시
-	void OnSquadEngaged(ATerCharacter* Player);
-	
-	bool TryCalculateAttackStartDistance(float& OutDistance);
-	bool SetAttackWarpTarget();
-	
+	virtual void OnSquadEngaged(ATerCharacter* Player);
+
 	bool StartDraw();
-	bool StartAttack();
 	bool StartTurn(const float TargetYaw);
 	bool StartDodge();
 	bool StartSheathe();
-	bool StartCharge();
-	bool IsStrongAttackActive() const;
 	bool UpdateTurnToYaw(float DeltaTime);
 	void DropWeapon();
 	void EnableDeathRagdoll();
-	
-	virtual bool SelectAttackMontage();
-	
-	void HandleAttackComboLink();
+	virtual bool IsAttackActive() const;
+	virtual void CancelCombatAbilities();
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	bool bDrawn = false;
@@ -86,34 +75,19 @@ public:
 	
 	UPROPERTY(BlueprintReadOnly, Category="Combat")
 	bool bCombatPose = false;
-	
-	UPROPERTY(EditAnywhere, Category="Combat")
-	float NeedChaseDistance = 700.f;
-	
-	UPROPERTY(EditAnywhere, Category="Combat")
-	float MaxChaseDistance = 2000.f;
-	
-	UPROPERTY(EditAnywhere, Category = "Combat", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float Aggressiveness = 0.5f;
-	
+
 	UPROPERTY(EditAnywhere, Category = "Combat", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float AvoidanceProbability = 0.2f;
 	
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	float MinAvoidanceDistance = 300.f;
-	
-	UPROPERTY()
-	TObjectPtr<UAnimMontage> ReservedAttackMontage;
-	
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
 	TObjectPtr<UAIHurtboxComponent> Hurtbox;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation")
 	TObjectPtr<UMotionWarpingComponent> MotionWarpingComponent;
-	
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat|VFX")
-	TObjectPtr<UTerWeaponAirTrailComponent> WeaponAirTrail;
-	
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Sound")
 	TObjectPtr<UTerSoundCatalogComponent> SoundCatalogComponent;
 	
@@ -123,10 +97,7 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="GAS")
 	TObjectPtr<UTerEnemyAttributeSet> AttributeSet;
-	
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
-	TObjectPtr<UAIAttackTraceComponent> AttackTrace;
-	
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
 	TObjectPtr<UTerDamageReceiverComponent> DamageReceiverComponent;
 
@@ -161,35 +132,13 @@ public:
 	// -------------------------------
 	
 protected:
-	
+	virtual void InitAbilitySystemComponent();
+
 	UPROPERTY(EditDefaultsOnly, Category="Animation")
 	TObjectPtr<UTerEnemyMontageData> MontageData;
 
-	UPROPERTY(EditDefaultsOnly, Category="Combat", meta=(Units="cm"))
-	float AttackDistanceAdjustment = 80.f;
-	
-	UPROPERTY(EditDefaultsOnly, Category="Combat", meta=(Units="cm"))
-	float WeaponLength = 140.f;
-	
-	int32 WeakAttackMontageCount = 0;
-	int32 StrongAttackMontageCount = 0;
-	
-	int32 WeakAttackRemaining = -1;
-	int32 WeakAttackBagCursor = 0;
-	int32 StrongAttackBagCursor = 0;
-	
-	FRandomStream AttackRandomStream;
-	
-	TArray<int32> WeakAttackShuffleBag;
-	TArray<int32> StrongAttackShuffleBag;
-	
-	void RefillAttackBag(TArray<int32>& AttackBag, int32 MontageCount);
-	
 private:
 
-	UPROPERTY(EditDefaultsOnly, Category="Animation")
-	int32 MaxAttackComboCount = 4;
-	
 	UPROPERTY(EditDefaultsOnly, Category="Animation")
 	float DodgeDistance = 200.f;
 	
@@ -201,9 +150,7 @@ private:
 
 	UFUNCTION()
 	void HandleCombatReactionFinished(FTerCombatReactionResult Result);
-	
-	void InitAbilitySystemComponent();
-	
+
 	void OnDrawMontageBlendedIn(UAnimMontage* Montage);
 	void OnDrawMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	
@@ -215,8 +162,5 @@ private:
 	
 	void EndDodgeInvulnerability();
 	
-	int32 CurrentAttackComboCount = 0;
-	float AttackContactDepth = 20.f;
-	float MaintainDistanceToPlayer = 0.f;
 	FGuid DodgeInvulnerabilityHandle;
 };

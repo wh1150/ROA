@@ -18,8 +18,6 @@ class UAISenseConfig_Sight;
 class UAbilitySystemComponent;
 struct FPathFollowingResult;
 
-DECLARE_DELEGATE_OneParam(FOnChargeMoveFinished, const FPathFollowingResult&);
-
 UCLASS()
 class TERENEMY_API ATerWalkerAIController : public AAIController {
 	GENERATED_BODY()
@@ -38,24 +36,17 @@ public:
 	
 	void SendAIEvent(const FGameplayTag EventTag) const;
 	void SetCombatTarget(ACharacter* Player);
-	bool StartApproach();
-	bool StartChase();
-	void CheckApproachDistance();
-	void CheckNeedChase();
-	bool StartBackStep();
-	bool StartStrafe();
-	bool DecideAndRequestApproachOrStrafe();
-	void CancelCombatMovement();
+	virtual void CancelCombatMovement();
 	bool ReturnHome();
-	EPathFollowingRequestResult::Type StartChargeMovement(float AcceptanceRadius);
-	void StopChargeMovement();
 	void HandleWalkerDeath();
 	
 	virtual void OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result) override;
-	
-	FOnChargeMoveFinished OnChargeMoveFinished;
-	
+
 protected:
+	virtual void HandleCombatMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result);
+	virtual void ClearCombatDelegates();
+	void BroadcastPlayerLost();
+
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UAIPerceptionComponent> AIPerception;
 	
@@ -75,23 +66,12 @@ protected:
 private:
 	void ClearPlayerDeathSubscription();
 	void CleanupPossession();
-	void BroadcastPlayerLost();
 	
-	FTimerHandle CheckApproachDistanceTimerHandle;
-	FTimerHandle CheckNeedChaseTimerHandle;
 	FTimerHandle CheckPlayerInZOffsetTimerHandle;
 	FTimerHandle PlayerDeathReturnHomeTimerHandle;
 	
-	FAIRequestID ApproachRequestID = FAIRequestID::InvalidRequest;
-	FAIRequestID BackStepRequestID = FAIRequestID::InvalidRequest;
-	FAIRequestID StrafeRequestID = FAIRequestID::InvalidRequest;
-	FAIRequestID ChaseRequestID = FAIRequestID::InvalidRequest;
 	FAIRequestID ReturnHomeRequestID = FAIRequestID::InvalidRequest;
-	FAIRequestID ChargeRequestID = FAIRequestID::InvalidRequest;
-	
-	float CurrentMinAttackStartDistance = 0.f;
-	FVector CurrentStrafeGoal = FVector::ZeroVector;
-	
+
 	FGameplayMessageListenerHandle PlayerAttackListener;
 	void HandlePlayerAttackStarted(FGameplayTag Channel, const FTerPlayerAttackStartedMessage& Message);
 	
