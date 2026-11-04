@@ -87,7 +87,7 @@ public:
 	float StopBlendTime = 0.3f;
 
 	UPROPERTY(EditAnywhere, Category="Timing")
-	ETerScreenEffectClock Clock = ETerScreenEffectClock::GameTime;
+	ETerScreenEffectClock Clock = ETerScreenEffectClock::RealTime;
 
 	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0"))
 	float StrengthMultiplier = 1.0f;
@@ -278,7 +278,8 @@ public:
 	UPROPERTY(EditAnywhere, Category="Effects", meta=(Categories="Ter.ScreenEffect"))
 	TMap<FGameplayTag, FTerScreenEffectEntry> Entries;
 
-	FGameplayTag ResolveHitEntry(FGameplayTag AttackStage) const;
+	/** bRegenerativeArmor면 Hit.RegenArmor.*를 먼저 찾고, 없으면 일반 Hit.* 엔트리로 폴백한다. */
+	FGameplayTag ResolveHitEntry(FGameplayTag AttackStage, bool bRegenerativeArmor = false) const;
 
 	UPROPERTY(EditAnywhere, Category="Effects", meta=(ClampMin="1", ClampMax="179"))
 	float MinimumFOV = 5.0f;
@@ -288,6 +289,9 @@ public:
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif
+
+private:
+	FGameplayTag ResolveHitFamilyEntry(FGameplayTag AttackStage, FGameplayTag Family) const;
 };
 
 USTRUCT(BlueprintType)

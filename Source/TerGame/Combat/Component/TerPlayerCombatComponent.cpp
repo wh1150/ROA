@@ -292,10 +292,12 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 		CancelDodgeSlowMotion();
 	}
 
+	// 아래 파괴 회복(지연 0)이 장갑을 다시 채우기 전에 판정한다.
+	const bool bRegenerativeArmorBrokenByHit = Resolution.RegenerativeArmorDamage > 0.0f
+		&& AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()) <= 0.0f;
 	if (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f)
 	{
-		const float Armor = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
-		if (Resolution.RegenerativeArmorDamage > 0.0f && Armor <= 0.0f)
+		if (bRegenerativeArmorBrokenByHit)
 		{
 			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
 			{
@@ -359,7 +361,17 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 		ATerPlayerCameraManager* Camera = PlayerController ? Cast<ATerPlayerCameraManager>(PlayerController->PlayerCameraManager) : nullptr;
 		if (Camera)
 		{
-			Camera->PlayHitScreenEffect(TargetPawn, EffectContext.GetOriginalInstigator(), CombatHitData.GetReactionStage());
+			Camera->PlayHitScreenEffect(TargetPawn, EffectContext.GetOriginalInstigator(),
+				CombatHitData.GetReactionStage(), Resolution.RegenerativeArmorDamage > 0.0f);
+			if (bRegenerativeArmorBrokenByHit)
+			{
+				// 마지막 재생 장갑을 파괴한 피격은 RegenArmor 피격 연출에 Break 연출을 더한다.
+				FTerScreenEffectRequest Request;
+				Request.Target = TargetPawn;
+				Request.Instigator = EffectContext.GetOriginalInstigator();
+				Request.EntryTag = TerCameraTags::ScreenEffect_Player_RegenArmor_Break;
+				Camera->PlayScreenEffect(Request);
+			}
 		}
 	}
 }

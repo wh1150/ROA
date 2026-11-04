@@ -23,7 +23,8 @@ FTerScreenEffectHandle ATerPlayerCameraManager::PlayScreenEffect(const FTerScree
 	return PlayScreenEffectRequest(Request, 1.0f);
 }
 
-FTerScreenEffectHandle ATerPlayerCameraManager::PlayHitScreenEffect(APawn* InTarget, AActor* InInstigator, FGameplayTag AttackStage)
+FTerScreenEffectHandle ATerPlayerCameraManager::PlayHitScreenEffect(APawn* InTarget, AActor* InInstigator, FGameplayTag AttackStage,
+	const bool bRegenerativeArmor)
 {
 	const UTerScreenEffectLibrary* Library = GetDefault<UTerCameraSettings>()->ScreenEffectLibrary.Get();
 	if (!Library)
@@ -33,7 +34,7 @@ FTerScreenEffectHandle ATerPlayerCameraManager::PlayHitScreenEffect(APawn* InTar
 	FTerScreenEffectRequest Request;
 	Request.Target = InTarget;
 	Request.Instigator = InInstigator;
-	Request.EntryTag = Library->ResolveHitEntry(AttackStage);
+	Request.EntryTag = Library->ResolveHitEntry(AttackStage, bRegenerativeArmor);
 	return PlayScreenEffect(Request);
 }
 

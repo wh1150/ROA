@@ -356,22 +356,43 @@ void UTerScreenEffectFunctions::StopScreenEffect(FTerScreenEffectHandle Handle)
 	}
 }
 
-FGameplayTag UTerScreenEffectLibrary::ResolveHitEntry(FGameplayTag AttackStage) const
+FGameplayTag UTerScreenEffectLibrary::ResolveHitEntry(FGameplayTag AttackStage, const bool bRegenerativeArmor) const
 {
-	if (AttackStage == TerCombatGameplayTags::Reaction_Large && !Entries.Contains(TerCameraTags::ScreenEffect_Player_Hit_Large))
+	if (bRegenerativeArmor)
+	{
+		// 재생 장갑이 받은 피격은 Hit.RegenArmor.*를 먼저 찾고, 없으면 일반 Hit.* 엔트리로 폴백한다.
+		const FGameplayTag RegenerativeArmorEntry = ResolveHitFamilyEntry(AttackStage,
+			TerCameraTags::ScreenEffect_Player_Hit_RegenArmor_Light.GetTag().RequestDirectParent());
+		if (RegenerativeArmorEntry.IsValid())
+		{
+			return RegenerativeArmorEntry;
+		}
+	}
+	return ResolveHitFamilyEntry(AttackStage, TerCameraTags::ScreenEffect_Player_Hit_Light.GetTag().RequestDirectParent());
+}
+
+FGameplayTag UTerScreenEffectLibrary::ResolveHitFamilyEntry(FGameplayTag AttackStage, const FGameplayTag Family) const
+{
+	const FString ReactionPrefix(TEXT("Ter.Combat.Reaction."));
+	const FString FamilyPrefix = Family.ToString() + TEXT(".");
+	const auto FamilyTag = [&ReactionPrefix, &FamilyPrefix](const FString& StageName)
+	{
+		return FGameplayTag::RequestGameplayTag(FName(*(FamilyPrefix + StageName.RightChop(ReactionPrefix.Len()))), false);
+	};
+
+	if (AttackStage == TerCombatGameplayTags::Reaction_Large
+		&& !Entries.Contains(FamilyTag(TerCombatGameplayTags::Reaction_Large.GetTag().ToString())))
 	{
 		AttackStage = TerCombatGameplayTags::Reaction_Medium;
 	}
-	const FString ReactionPrefix(TEXT("Ter.Combat.Reaction."));
 	FString StageName = AttackStage.ToString();
 	if (!StageName.StartsWith(ReactionPrefix) || StageName == ReactionPrefix + TEXT("None"))
 	{
-		return Entries.Contains(TerCameraTags::ScreenEffect_Player_Hit_Light)
-			? TerCameraTags::ScreenEffect_Player_Hit_Light.GetTag() : FGameplayTag();
+		const FGameplayTag Light = FamilyTag(TerCombatGameplayTags::Reaction_Light.GetTag().ToString());
+		return Entries.Contains(Light) ? Light : FGameplayTag();
 	}
 
-	FGameplayTag Candidate = FGameplayTag::RequestGameplayTag(
-		FName(*(FString(TEXT("Ter.ScreenEffect.Player.Hit.")) + StageName.RightChop(ReactionPrefix.Len()))), false);
+	FGameplayTag Candidate = FamilyTag(StageName);
 	// An unregistered variant can still fall back to its registered attack parent.
 	while (!Candidate.IsValid() && AttackStage.IsValid())
 	{
@@ -381,8 +402,7 @@ FGameplayTag UTerScreenEffectLibrary::ResolveHitEntry(FGameplayTag AttackStage) 
 		{
 			return FGameplayTag();
 		}
-		Candidate = FGameplayTag::RequestGameplayTag(
-			FName(*(FString(TEXT("Ter.ScreenEffect.Player.Hit.")) + StageName.RightChop(ReactionPrefix.Len()))), false);
+		Candidate = FamilyTag(StageName);
 	}
 	const FGameplayTag HitRoot = TerCameraTags::ScreenEffect_Player_Hit_Light.GetTag().RequestDirectParent();
 	while (Candidate.IsValid() && Candidate != HitRoot)

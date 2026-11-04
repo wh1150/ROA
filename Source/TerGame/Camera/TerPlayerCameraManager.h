@@ -29,7 +29,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|Camera")
 	void SetCinematicEffectBlocked(UObject* Source, bool bBlocked);
 
-	FTerScreenEffectHandle PlayHitScreenEffect(APawn* InTarget, AActor* InInstigator, FGameplayTag AttackStage);
+	FTerScreenEffectHandle PlayHitScreenEffect(APawn* InTarget, AActor* InInstigator, FGameplayTag AttackStage,
+		bool bRegenerativeArmor = false);
 	FTerScreenEffectHandle PlayScreenEffect(const FTerScreenEffectRequest& Request);
 	void PlayScreenEffectInRadius(FGameplayTag EntryTag, const FVector& Location,
 		float InnerRadius, float OuterRadius, AActor* InInstigator);
