@@ -14,7 +14,6 @@
 #include "Combat/Component/TerGuardEffectComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "TransformMotion/TerPresentationActor.h"
-#include "VFX/TerPlayerShieldVFXComponent.h"
 
 bool UTerPlayerDamageReceiverComponent::ResolveHitEffectTransform(const FTerGameplayEffectContext& Context,
 	const FTerCombatHitData& Hit, const FTerDamageResolution& Resolution, FTransform& OutTransform) const
@@ -22,8 +21,7 @@ bool UTerPlayerDamageReceiverComponent::ResolveHitEffectTransform(const FTerGame
 	const AActor* Owner = GetOwner();
 	if (!Owner) return false;
 	const bool bGuard = Resolution.DefenseResult == ETerDamageDefenseResult::Guarded
-		|| Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard
-		|| Resolution.DefenseResult == ETerDamageDefenseResult::GuardBroken;
+		|| Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard;
 	if (bGuard)
 	{
 		const auto* Presentation = Owner->FindComponentByClass<UTerWeaponPresentationComponent>();
@@ -33,14 +31,6 @@ bool UTerPlayerDamageReceiverComponent::ResolveHitEffectTransform(const FTerGame
 		OutTransform = FTransform(Hit.GetAttackDirection().GetSafeNormal(UE_SMALL_NUMBER,
 			-Owner->GetActorForwardVector()).Rotation(), Guard->GetComponentLocation());
 		return true;
-	}
-	if (Resolution.bHadRegenerativeArmor)
-	{
-		if (const auto* Shield = Owner->FindComponentByClass<UTerPlayerShieldVFXComponent>())
-		{
-			OutTransform = Shield->GetImpactTransform(Context, Hit);
-			return true;
-		}
 	}
 	return false;
 }
@@ -83,8 +73,7 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 		&& Request.PoiseDamageSpec.Data->Def->IsA<UTerGE_PoiseDamage>();
 	const bool bHasRegenerativeArmor = AbilitySystem->HasAttributeSetForAttribute(
 		UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
-	const bool bInGuardArc = bHasRegenerativeArmor
-		&& CombatHitData.CanBeGuarded()
+	const bool bInGuardArc = CombatHitData.CanBeGuarded()
 		&& IsSourceInGuardArc(EffectContext);
 	const bool bPerfectGuard = bInGuardArc
 		&& AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_PerfectGuard);
@@ -111,24 +100,20 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 		? FMath::Max(0.0f, IncomingDamage)
 		: 0.0f;
 	bool bSuppressPoiseDamage = false;
-	bool bGuardedWithArmor = false;
 	float HealthDamageToApply = 0.0f;
 	float RegenerativeArmorDamageToApply = 0.0f;
 	if (bGuarding)
 	{
 		bSuppressPoiseDamage = true;
-		const float CurrentArmor = AbilitySystem->GetNumericAttribute(
-			UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
-		if (CurrentArmor > 0.0f)
+		Resolution.DefenseResult = ETerDamageDefenseResult::Guarded;
+		const float GuardedDamage = FinalDamage * FMath::Clamp(GuardedDamageRatio, 0.0f, 1.0f);
+		if (Resolution.bHadRegenerativeArmor)
 		{
-			bGuardedWithArmor = true;
-			RegenerativeArmorDamageToApply = FinalDamage
-				* FMath::Clamp(GuardedDamageRatio, 0.0f, 1.0f);
+			RegenerativeArmorDamageToApply = GuardedDamage;
 		}
 		else
 		{
-			Resolution.DefenseResult = ETerDamageDefenseResult::GuardBroken;
-			HealthDamageToApply = FinalDamage;
+			HealthDamageToApply = GuardedDamage;
 		}
 	}
 	else if (bHasRegenerativeArmor)
@@ -161,15 +146,6 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 		HealthDamageToApply,
 		RegenerativeArmorDamageToApply,
 		Resolution);
-
-	if (bGuardedWithArmor)
-	{
-		const float RemainingArmor = AbilitySystem->GetNumericAttribute(
-			UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
-		Resolution.DefenseResult = RemainingArmor <= 0.0f
-			? ETerDamageDefenseResult::GuardBroken
-			: ETerDamageDefenseResult::Guarded;
-	}
 
 	if (!bSuppressPoiseDamage && bHasPoiseSpec)
 	{
@@ -221,7 +197,7 @@ void UTerPlayerDamageReceiverComponent::ApplyResolvedAttributeDamage(
 		const UTerPlayerCombatComponent* Combat = GetOwner()->FindComponentByClass<UTerPlayerCombatComponent>();
 		if (Combat && Combat->HasInfiniteShield())
 		{
-			// Report absorbed damage for normal hit VFX without draining/refilling or firing break/restore events.
+			// Report absorbed damage without draining/refilling or firing break/restore events.
 			OutResolution.HealthDamage = FMath::Max(0.0f, HealthBefore - AbilitySystem->GetNumericAttribute(
 				UTerCharacterAttributeSet::GetHealthAttribute()));
 			OutResolution.RegenerativeArmorDamage = FMath::Min(RegenerativeArmorBefore, RegenerativeArmorDamage);

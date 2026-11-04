@@ -112,7 +112,7 @@ bool UTerPlayerCombatComponent::CheatRequestReaction(
 {
 	const ETerCombatReaction Reaction = Result.Reaction;
 	if (!GetOwner() || !GetOwner()->HasAuthority() || !GetInitializedAbilitySystem() || IsDead()
-		|| (Reaction != ETerCombatReaction::PoiseBroken && Reaction != ETerCombatReaction::GuardBroken))
+		|| Reaction != ETerCombatReaction::PoiseBroken)
 	{
 		return false;
 	}
@@ -286,43 +286,41 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 		BroadcastHUDNoise(bShieldBroken ? ETerHUDNoiseEvent::ShieldBreak
 			: RemainingShield > 0.0f ? ETerHUDNoiseEvent::Hit : ETerHUDNoiseEvent::UnshieldedHit);
 	}
-	if ((Resolution.DefenseResult == ETerDamageDefenseResult::None
-		|| Resolution.DefenseResult == ETerDamageDefenseResult::GuardBroken)
+	if (Resolution.DefenseResult == ETerDamageDefenseResult::None
 		&& (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f))
 	{
 		CancelDodgeSlowMotion();
 	}
 
-	if (Resolution.RegenerativeArmorDamage > 0.0f)
+	if (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f)
 	{
 		const float Armor = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
-		if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+		if (Resolution.RegenerativeArmorDamage > 0.0f && Armor <= 0.0f)
 		{
-			Sound->PlayAtLocation(Armor <= 0.0f ? TerSoundTags::Player_Shield_Break : TerSoundTags::Player_Shield_Hit,
-				GetOwner()->GetActorLocation(), GetOwner());
-		}
-		if (Armor <= 0.0f)
-		{
-			if (!bRegenerativeArmorBroken)
+			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
 			{
-				bRegenerativeArmorBroken = true;
-				ClearArmorRecoveryTimers();
-				if (BrokenArmorRecoveryDelay <= 0.0f)
-				{
-					RecoverBrokenArmor();
-				}
-				else if (UWorld* World = GetWorld())
-				{
-					World->GetTimerManager().SetTimer(
-						BrokenArmorRecoveryTimerHandle,
-						this,
-						&ThisClass::RecoverBrokenArmor,
-						BrokenArmorRecoveryDelay,
-						false);
-				}
+				Sound->PlayAtLocation(TerSoundTags::Player_Shield_Break, GetOwner()->GetActorLocation(), GetOwner());
+			}
+			bRegenerativeArmorBroken = true;
+		}
+		if (bRegenerativeArmorBroken)
+		{
+			ClearArmorRecoveryTimers();
+			if (BrokenArmorRecoveryDelay <= 0.0f)
+			{
+				RecoverBrokenArmor();
+			}
+			else if (UWorld* World = GetWorld())
+			{
+				World->GetTimerManager().SetTimer(
+					BrokenArmorRecoveryTimerHandle,
+					this,
+					&ThisClass::RecoverBrokenArmor,
+					BrokenArmorRecoveryDelay,
+					false);
 			}
 		}
-		else if (!bRegenerativeArmorBroken)
+		else
 		{
 			ScheduleArmorRecovery();
 		}
@@ -378,9 +376,6 @@ void UTerPlayerCombatComponent::HandleHitReactionSound(const FTerCombatReactionR
 	FGameplayTag SoundTag;
 	switch (Reaction)
 	{
-	case ETerCombatReaction::GuardBroken:
-		SoundTag = TerSoundTags::Player_GuardBreak;
-		break;
 	case ETerCombatReaction::PoiseBroken:
 		for (FGameplayTag Stage = Result.ReactionStage; Stage.IsValid() && Stage != TerCombatGameplayTags::Reaction_None;
 			Stage = TerCombatReactionStages::GetLowerStage(Stage))

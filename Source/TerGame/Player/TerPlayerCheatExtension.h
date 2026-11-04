@@ -52,9 +52,6 @@ public:
 	UFUNCTION(Exec)
 	void TerPlayerHitFalldown(float DirectionDegrees = 0.0f);
 
-	UFUNCTION(Exec)
-	void TerPlayerGuardBreak(float DirectionDegrees = 0.0f);
-
 private:
 	UTerPlayerCombatComponent* GetPlayerCombat() const;
 	void RequestReaction(const FTerCombatReactionResult& Result, float DirectionDegrees);

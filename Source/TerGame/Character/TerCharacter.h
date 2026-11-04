@@ -25,7 +25,6 @@ class UTerDamageReceiverComponent;
 class UTerPoiseComponent;
 class UTerCombatComponent;
 class UTerPlayerCombatComponent;
-class UTerPlayerShieldVFXComponent;
 class UTerInteractionComponent;
 class UTerEquipmentActorComponent;
 class UInputAction;
@@ -147,9 +146,6 @@ private:
 	FGameplayMessageListenerHandle CameraActionStateListener;
 	FDelegateHandle CameraSprintStateListener;
 	bool bCameraPolicyInitialized = false;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Shield VFX", meta=(AllowPrivateAccess="true"))
-	TObjectPtr<UTerPlayerShieldVFXComponent> ShieldVFXComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerComboComponent> ComboComponent;
