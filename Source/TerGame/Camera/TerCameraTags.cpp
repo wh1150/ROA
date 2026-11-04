@@ -18,6 +18,7 @@ namespace TerCameraTags
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_RegenArmor_Restore, "Ter.ScreenEffect.Player.RegenArmor.Restore");
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_LowHealth_Ambient, "Ter.ScreenEffect.Player.LowHealth.Ambient");
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_LowHealth_Heartbeat, "Ter.ScreenEffect.Player.LowHealth.Heartbeat");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Heal, "Ter.ScreenEffect.Player.Heal");
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Guard_Perfect, "Ter.ScreenEffect.Player.Guard.Perfect");
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Guard_Blocked, "Ter.ScreenEffect.Player.Guard.Blocked");
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Guard_HeavyKnockback, "Ter.ScreenEffect.Player.Guard.HeavyKnockback");

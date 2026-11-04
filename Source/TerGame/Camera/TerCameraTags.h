@@ -20,6 +20,7 @@ namespace TerCameraTags
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(ScreenEffect_Player_RegenArmor_Restore);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(ScreenEffect_Player_LowHealth_Ambient);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(ScreenEffect_Player_LowHealth_Heartbeat);
+	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(ScreenEffect_Player_Heal);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(ScreenEffect_Player_Guard_Perfect);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(ScreenEffect_Player_Guard_Blocked);
 	TERGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(ScreenEffect_Player_Guard_HeavyKnockback);

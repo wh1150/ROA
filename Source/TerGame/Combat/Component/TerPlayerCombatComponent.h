@@ -10,6 +10,8 @@
 
 class ATerJustDodgeDetector;
 struct FOnAttributeChangeData;
+struct FGameplayEffectSpec;
+struct FActiveGameplayEffectHandle;
 
 /** 빈사 판정 결과. Severity는 Warning 임계값에서 0, HP 0에서 1이다. */
 struct FTerLowHealthEvaluation
@@ -199,6 +201,9 @@ private:
 	// --- 빈사: Health 변화를 구독해 단계를 판정하고, 박동마다 효과음과 화면 연출을 함께 재생한다.
 	void HandleAbilitySystemReady();
 	void HandleHealthAttributeChanged(const FOnAttributeChangeData& Data);
+	// --- 회복 GE 적용 시점의 효과음·화면 연출. HP 변화와 무관하게 적용될 때마다 재생한다.
+	void HandleEffectAppliedToSelf(UAbilitySystemComponent* Source, const FGameplayEffectSpec& Spec,
+		FActiveGameplayEffectHandle Handle);
 	void HandleHealthRequest(FGameplayTag Channel, const FTerPlayerUIHealthRequest& Request);
 	void UnbindLowHealth();
 	void UpdateLowHealth(bool bForceBroadcast = false);
@@ -213,6 +218,7 @@ private:
 	TWeakObjectPtr<UAbilitySystemComponent> LowHealthAbilitySystem;
 	FDelegateHandle HealthChangedHandle;
 	FDelegateHandle MaxHealthChangedHandle;
+	FDelegateHandle EffectAppliedHandle;
 	FGameplayMessageListenerHandle HealthRequestListener;
 	FTimerHandle HeartbeatTimerHandle;
 	FTerScreenEffectHandle LowHealthScreenEffect;

@@ -31,7 +31,9 @@ namespace TerSoundTags
 	UE_DEFINE_GAMEPLAY_TAG(Player_Shield_Full, "Ter.Sound.Player.Shield.Full");
 	UE_DEFINE_GAMEPLAY_TAG(Player_LowHealth_Enter, "Ter.Sound.Player.LowHealth.Enter");
 	UE_DEFINE_GAMEPLAY_TAG(Player_LowHealth_Heartbeat, "Ter.Sound.Player.LowHealth.Heartbeat");
+	UE_DEFINE_GAMEPLAY_TAG(Player_LowHealth_Recover, "Ter.Sound.Player.LowHealth.Recover");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Death, "Ter.Sound.Player.Death");
+	UE_DEFINE_GAMEPLAY_TAG(Player_Heal, "Ter.Sound.Player.Heal");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Shield_Break, "Ter.Sound.Player.Shield.Break");
 	UE_DEFINE_GAMEPLAY_TAG(Weapon_Swing, "Ter.Sound.Weapon.Swing");
 	UE_DEFINE_GAMEPLAY_TAG(Weapon_Hit, "Ter.Sound.Weapon.Hit");

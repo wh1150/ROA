@@ -74,6 +74,8 @@ void UTerPlayerCombatComponent::HandleAbilitySystemReady()
 		UTerCharacterAttributeSet::GetHealthAttribute()).AddUObject(this, &ThisClass::HandleHealthAttributeChanged);
 	MaxHealthChangedHandle = AbilitySystem->GetGameplayAttributeValueChangeDelegate(
 		UTerCharacterAttributeSet::GetMaxHealthAttribute()).AddUObject(this, &ThisClass::HandleHealthAttributeChanged);
+	EffectAppliedHandle = AbilitySystem->OnGameplayEffectAppliedDelegateToSelf.AddUObject(
+		this, &ThisClass::HandleEffectAppliedToSelf);
 	// 늦게 생성된 HUD의 체력 요청에도 현재 빈사 단계를 다시 보낸다.
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
@@ -86,6 +88,37 @@ void UTerPlayerCombatComponent::HandleAbilitySystemReady()
 void UTerPlayerCombatComponent::HandleHealthAttributeChanged(const FOnAttributeChangeData& Data)
 {
 	UpdateLowHealth();
+}
+
+void UTerPlayerCombatComponent::HandleEffectAppliedToSelf(UAbilitySystemComponent* Source,
+	const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle)
+{
+	// 즉시 실행 GE가 Health에 양수를 더하면 회복 적용 시점이다. 이미 최대 체력이어도 재생한다.
+	// 휴식·부활의 체력 복원은 GE가 아닌 직접 설정이라 여기로 오지 않는다.
+	if (!Spec.Def || Spec.Def->DurationPolicy != EGameplayEffectDurationType::Instant || IsDead())
+	{
+		return;
+	}
+	bool bHeals = false;
+	for (int32 Index = 0; Index < Spec.Def->Modifiers.Num() && Index < Spec.Modifiers.Num(); ++Index)
+	{
+		const FGameplayModifierInfo& Modifier = Spec.Def->Modifiers[Index];
+		if (Modifier.Attribute == UTerCharacterAttributeSet::GetHealthAttribute()
+			&& Modifier.ModifierOp == EGameplayModOp::Additive && Spec.Modifiers[Index].GetEvaluatedMagnitude() > 0.0f)
+		{
+			bHeals = true;
+			break;
+		}
+	}
+	if (!bHeals)
+	{
+		return;
+	}
+	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+	{
+		Sound->Play2D(TerSoundTags::Player_Heal);
+	}
+	PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_Heal);
 }
 
 void UTerPlayerCombatComponent::HandleHealthRequest(FGameplayTag Channel, const FTerPlayerUIHealthRequest& Request)
@@ -104,9 +137,11 @@ void UTerPlayerCombatComponent::UnbindLowHealth()
 			UTerCharacterAttributeSet::GetHealthAttribute()).Remove(HealthChangedHandle);
 		AbilitySystem->GetGameplayAttributeValueChangeDelegate(
 			UTerCharacterAttributeSet::GetMaxHealthAttribute()).Remove(MaxHealthChangedHandle);
+		AbilitySystem->OnGameplayEffectAppliedDelegateToSelf.Remove(EffectAppliedHandle);
 	}
 	HealthChangedHandle.Reset();
 	MaxHealthChangedHandle.Reset();
+	EffectAppliedHandle.Reset();
 	HealthRequestListener.Unregister();
 	LowHealthAbilitySystem.Reset();
 	StopLowHealthPresentation();
@@ -149,6 +184,14 @@ void UTerPlayerCombatComponent::UpdateLowHealth(const bool bForceBroadcast)
 	else if (PreviousStage != ETerLowHealthStage::None && LowHealthStage == ETerLowHealthStage::None)
 	{
 		StopLowHealthPresentation();
+		// 회복으로 벗어난 경우만 재생한다. HUD 소멸 연출도 아래 메시지에서 같은 시점에 시작한다.
+		if (!bHealthDepleted)
+		{
+			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+			{
+				Sound->Play2D(TerSoundTags::Player_LowHealth_Recover);
+			}
+		}
 	}
 	if (bChanged || bForceBroadcast)
 	{

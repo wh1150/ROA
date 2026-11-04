@@ -533,8 +533,9 @@ EDataValidationResult UTerScreenEffectLibrary::IsDataValid(FDataValidationContex
 				{
 					Context.AddWarning(FText::FromString(Prefix + TEXT(": persistent effect has no stop blend.")));
 				}
-				if (Element->StartCurve && (!FMath::IsNearlyZero(TerScreenEffectPrivate::Sample(Element->StartCurve, 0.0f))
-					|| !FMath::IsNearlyEqual(TerScreenEffectPrivate::Sample(Element->StartCurve, 1.0f), 1.0f)))
+				// 커브 에디터에서 키를 끌면 끝값에 미세한 오차가 남으므로 경고는 눈에 띄는 차이만 잡는다.
+				if (Element->StartCurve && (!FMath::IsNearlyZero(TerScreenEffectPrivate::Sample(Element->StartCurve, 0.0f), UE_KINDA_SMALL_NUMBER)
+					|| !FMath::IsNearlyEqual(TerScreenEffectPrivate::Sample(Element->StartCurve, 1.0f), 1.0f, UE_KINDA_SMALL_NUMBER)))
 				{
 					Context.AddWarning(FText::FromString(Prefix + TEXT(": start envelope should begin at 0 and end at 1.")));
 				}
