@@ -29,7 +29,9 @@
 #include "TimerManager.h"
 #include "Sound/TerSoundCatalogComponent.h"
 #include "Sound/TerSoundSubsystem.h"
-#include "Sound/TerSoundTags.h"
+#include "AI/Combat/TerAIHurtboxComponent.h"
+#include "Combat/GAS/TerGameplayEffectContext.h"
+#include "VFX/TerDamageVFXComponent.h"
 
 ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
@@ -48,6 +50,7 @@ ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializ
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
 	SoundCatalogComponent = CreateDefaultSubobject<UTerSoundCatalogComponent>(TEXT("SoundCatalogComponent"));
+	DamageVFX = CreateDefaultSubobject<UTerDamageVFXComponent>(TEXT("DamageVFX"));
 	// 리액션 Montage가 없으면 Stagger Ability가 FinishStagger로 리액션을 끝낸다.
 	CombatComponent->SetFinishReactionWithoutMontage(false);
 	// 이동은 캡슐, 피격은 파생 AI에 배치한 단순 Hurtbox만 사용한다.
@@ -69,7 +72,36 @@ UAbilitySystemComponent* ABossBaseCharacter::GetAbilitySystemComponent() const
 
 bool ABossBaseCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
-	return DamageReceiverComponent && DamageReceiverComponent->ReceiveCombatHit(Request);
+	const float HealthBefore = Attributes->GetHealth();
+	const bool bResolved = DamageReceiverComponent && DamageReceiverComponent->ReceiveCombatHit(Request);
+	if (bResolved && !Request.bArmorOnly)
+	{
+		const FTerGameplayEffectContext* Context = GetCombatHitContext(Request);
+		DamageVFX->ProcessHealthDamage(HealthBefore, Attributes->GetHealth(), Attributes->GetMaxHealth(),
+			Context ? Context->GetHitResult() : nullptr);
+	}
+	return bResolved;
+}
+
+const FTerGameplayEffectContext* ABossBaseCharacter::GetCombatHitContext(const FTerCombatHitRequest& Request)
+{
+	const FGameplayEffectSpecHandle& HitSpec = Request.DamageSpec.IsValid() ? Request.DamageSpec
+		: Request.PoiseDamageSpec;
+	return Request.bArmorOnly
+		? FTerGameplayEffectContext::Extract(Request.ArmorHitContext)
+		: (HitSpec.IsValid() ? FTerGameplayEffectContext::Extract(HitSpec.Data->GetContext()) : nullptr);
+}
+
+UAIHurtboxComponent* ABossBaseCharacter::AddHurtbox(FName Name, EAIHitRegion Region, FName Socket,
+	const FVector& Extent, const FVector& Offset)
+{
+	UAIHurtboxComponent* Box = CreateDefaultSubobject<UAIHurtboxComponent>(Name);
+	Box->Region = Region;
+	Box->SetupAttachment(GetMesh(), Socket);
+	Box->SetBoxExtent(Extent, false);
+	Box->SetRelativeLocation(Offset);
+	Hurtboxes.Add(Box);
+	return Box;
 }
 
 bool ABossBaseCharacter::TryGetLockOnLocation(FVector& OutLocation) const
@@ -178,6 +210,17 @@ void ABossBaseCharacter::BeginPlay()
 			TerTargetInfoTags::Message_BossEncounter_Request, this, &ThisClass::HandleEncounterRequest);
 	}
 	AttackTrace->SetTraceMesh(GetMesh());
+	DamageVFX->Initialize(GetMesh());
+	// 캐릭터와 겹쳐도 보스가 밀려나지 않게 한다. 지형 겹침 보정은 유지한다.
+	GetCharacterMovement()->MaxDepenetrationWithPawn = 0.0f;
+	GetCharacterMovement()->MaxDepenetrationWithPawnAsProxy = 0.0f;
+	if (FindComponentByClass<UAIHurtboxComponent>())
+	{
+		// 이동 캡슐이 Hurtbox보다 먼저 공격 적중을 소비하지 않도록 한다.
+		GetCapsuleComponent()->SetCollisionResponseToChannel(TerObjectType::Attack, ECR_Ignore);
+		// 화면 밖에서도 Hurtbox가 현재 포즈를 따라가게 한다.
+		GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	}
 	if (const FBossBalanceTableRow* Balance = GetBalanceValues())
 	{
 		const FBossBalanceTableRow& Values = *Balance;
@@ -411,12 +454,11 @@ void ABossBaseCharacter::FinishStagger()
 
 void ABossBaseCharacter::OnCombatStateChanged(bool bInCombat)
 {
-	if (!bInCombat) return;
+	if (!bInCombat || !CombatMusicTag.IsValid()) return;
 
-	// TODO : 임시로 사용중 - 보스 전투 시작 시 크런치 BGM을 재생한다.
 	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
 	{
-		Sound->PlayMusic(TerSoundTags::Music_Boss_Crunch, 1.0f);
+		Sound->PlayMusic(CombatMusicTag, 1.0f);
 	}
 }
 

@@ -6,6 +6,7 @@
 #include "Combat/Component/TerCombatComponent.h"
 #include "Combat/Damage/TerDamageable.h"
 #include "Boss/TerBossArmorComponent.h"
+#include "AI/Combat/TerAIHitRegionTypes.h"
 #include "Player/Component/TerLockOnTarget.h"
 #include "UI/TargetInfo/TerTargetInfoProvider.h"
 #include "GameplayAbilitySpec.h"
@@ -25,9 +26,12 @@ class UTerDamageReceiverComponent;
 class UTerPoiseComponent;
 class UMeshComponent;
 class UTerTargetInfoViewModel;
+class UAIHurtboxComponent;
+class UTerDamageVFXComponent;
 struct FBossBalanceTableRow;
 struct FAbilityEndedData;
 struct FTerBossEncounterRequest;
+struct FTerGameplayEffectContext;
 
 // 보스 한 개체의 생명주기와 GAS를 소유한다. 모델/패턴은 파생 BP에서 설정한다.
 UCLASS(Abstract, Blueprintable)
@@ -93,6 +97,18 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
 	TObjectPtr<UTerCombatComponent> CombatComponent;
+
+	// 파생 보스 생성자에서 AddHurtbox로 채운다.
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
+	TArray<TObjectPtr<UAIHurtboxComponent>> Hurtboxes;
+
+	// Profile이 비어 있으면 아무것도 하지 않는다.
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|VFX")
+	TObjectPtr<UTerDamageVFXComponent> DamageVFX;
+
+	// 전투 시작 시 재생할 BGM. 비어 있으면 재생하지 않는다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Sound", meta=(Categories="Ter.Sound"))
+	FGameplayTag CombatMusicTag;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|UI")
 	FText DisplayName;
@@ -171,6 +187,11 @@ public:
 
 	bool ActivatePattern(UBossPatternData* Pattern, FGameplayAbilitySpecHandle& OutHandle);
 	bool WasLastPatternCancelled() const { return bLastPatternCancelled; }
+
+protected:
+	// 애니메이션을 따르는 부착만 사용한다. 적중 부위는 뼈 조회 없이 박스의 Region으로 반환한다.
+	UAIHurtboxComponent* AddHurtbox(FName Name, EAIHitRegion Region, FName Socket, const FVector& Extent, const FVector& Offset);
+	static const FTerGameplayEffectContext* GetCombatHitContext(const FTerCombatHitRequest& Request);
 
 private:
 	// --- 보스 전투 스냅샷: 이탈 후에도 유지하고 EndPlay에서 구독을 해제한다.
