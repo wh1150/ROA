@@ -172,11 +172,6 @@ void UTerPlayerCheatExtension::TerPlayerHitFalldown(const float DirectionDegrees
 	RequestReaction({ ETerCombatReaction::PoiseBroken, TerCombatGameplayTags::Reaction_Falldown }, DirectionDegrees);
 }
 
-void UTerPlayerCheatExtension::TerPlayerGuardBreak(const float DirectionDegrees)
-{
-	RequestReaction(ETerCombatReaction::GuardBroken, DirectionDegrees);
-}
-
 UTerPlayerCombatComponent* UTerPlayerCheatExtension::GetPlayerCombat() const
 {
 	const APlayerController* Controller = GetPlayerController();

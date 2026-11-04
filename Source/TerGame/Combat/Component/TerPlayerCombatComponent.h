@@ -109,6 +109,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.01"))
 	float ArmorRecoveryTickInterval = 1.0f;
 
+	/** 장갑 소진 후 마지막 HP 또는 장갑 피해부터 회복까지의 대기 시간입니다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.0"))
 	float BrokenArmorRecoveryDelay = 5.0f;
 
