@@ -124,6 +124,15 @@ bool FBossBalanceParserTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Common DT row saved"), CommonRow)) { return false; }
 	TestEqual(TEXT("Common health imported"), CommonRow->MaxHealth, 2000.0f);
 	TestEqual(TEXT("Sheet turn speed is stored in DT"), CommonRow->TurnToTargetSpeed, 360.0f);
+	FBossBalanceTableRow TunedRow = *CommonRow;
+	TunedRow.AttackTurnSpeed = 45.0f;
+	Balance->AddRow(TEXT("Crunch"), TunedRow);
+	FString NoOptional = Common;
+	NoOptional.ReplaceInline(TEXT("\"AttackTurnSpeed\",\"TurnToTargetSpeed\",\"AttackFacingTolerance\","), TEXT("\"TurnToTargetSpeed\","));
+	NoOptional.ReplaceInline(TEXT("\"360\",\"180\",\"360\",\"15\","), TEXT("\"360\",\"360\","));
+	TestTrue(TEXT("Import without optional columns"), CommonParser->Parse(NoOptional, Result));
+	TestEqual(TEXT("Missing optional column keeps DT value"),
+		Balance->FindRow<FBossBalanceTableRow>(TEXT("Crunch"), TEXT("Test"))->AttackTurnSpeed, 45.0f);
 	FString InvalidHealth = Common;
 	InvalidHealth.ReplaceInline(TEXT("\"2000\""), TEXT("\"0\""));
 	AddExpectedError(TEXT("값의 타입 또는 허용 범위가 잘못되었습니다."), EAutomationExpectedErrorFlags::Contains, 1);

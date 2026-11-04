@@ -107,6 +107,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Observe", meta=(ClampMin="1"))
 	float ObserveTurnSpeed = 360.0f;
 
+	// 전투 중 타겟을 Gameplay 포커스로 잡는다. 포탑/조준 AnimBP가 포커스를 읽고,
+	// 보스 CMC의 bUseControllerDesiredRotation이 켜져 있으면 몸도 RotationRate로 타겟을 향한다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss")
+	bool bFocusTargetDuringCombat = false;
+
 	void TurnTowardsTarget(float DeltaSeconds);
 
 	// 새 패턴은 완료/실패 후에 고른다. 준비 중에는 같은 예약을 유지한다.
