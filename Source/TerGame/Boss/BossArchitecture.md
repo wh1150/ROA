@@ -19,7 +19,7 @@ UE 5.8 / 단일 플레이 프로토타입의 C++ 기반이다. 현재 보스는 
 | Crunch/CrunchBossCharacter.h | Crunch 전용 파생 클래스. BP에서 에셋 지정 |
 | Stalker/TerStalkerBossCharacter.h/.cpp | Stalker 전용 파생 클래스. 몸통·포탑·다리 6개 Hurtbox. BP_BossEtasphera37에서 에셋 지정 |
 | BossAttributeSet.h/.cpp | `UTerMonsterAttributeSet`의 보스 에셋 호환용 하위 타입과 보스 기본값 |
-| BossAIController.h/.cpp | 명시적 타겟 지정, StateTree 시작/종료, 거리·각도, 공격 준비 중 회전, 전투 중 타겟 포커스(`bFocusTargetDuringCombat`) |
+| BossAIController.h/.cpp | 명시적 타겟 지정, StateTree 시작/종료, 거리·각도, 공격 준비 중 회전, 전투 중 타겟 포커스(`bFocusTargetDuringCombat`), 서 있을 때 회전 시작 각도(`IdleTurnStartAngle`) |
 | BossPatternData.h | Ability 클래스, 이상적/물리적 거리, 점수, 태그 조건 |
 | BossPatternSelectorComponent.h/.cpp | GAS 활성화 가능 여부 필터, 거리 점수, 최근 패턴 감점, 가중치 추첨 |
 | BossAttackAbility.h/.cpp | Montage 실행, GAS Commit, 이벤트 수신, 방향 확정, 취소 시 회전 복구 |
