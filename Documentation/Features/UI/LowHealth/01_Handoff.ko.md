@@ -175,3 +175,4 @@ UI 경고는 플레이어의 전투 HUD 자동 숨김과 독립적이다. 일시
 코드 정리 후에도 BP 속성 이름·기본값·배치와 동작은 동일하다. 공용 블링크 0.25초/3회와
 시간차 소멸 → 앰비언트 페이드, 종료 후 숨김 유지 규칙을 보존한다.
 `MI_LowHealthAmbient → Recovery Sweep → Recovery Feather`로 색상 경계의 부드러운 폭을 화면 중앙에서 모서리까지의 거리 비율로 조절할 수 있다.
+30% 이하에서 앰비언트·스크린 링·체력 표시·좌우 인디케이터가 공통 Blend Duration/Curve로 켜진다. 라디얼 점멸은 Low Health → Health의 Radial Pulse Min Opacity와 Period로 조절한다. Critical Threshold 기본값 15%에서 상하 Danger와 느낌표가 등장하며 점멸한다.
