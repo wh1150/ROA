@@ -21,6 +21,17 @@ UTerAbilityTask_InteractionApproach* UTerAbilityTask_InteractionApproach::Create
 	return Task;
 }
 
+UTerAbilityTask_InteractionApproach* UTerAbilityTask_InteractionApproach::CreateWithGoal(UGameplayAbility* Owner,
+	const FTerInteractionOption& Option, const FTransform& FloorGoal, float AcceptanceRadius, float FacingTolerance)
+{
+	UTerAbilityTask_InteractionApproach* Task = Create(Owner, Option);
+	Task->Goal = FloorGoal;
+	Task->GoalAcceptanceRadius = FMath::Max(1.0f, AcceptanceRadius);
+	Task->GoalFacingTolerance = FMath::Max(0.0f, FacingTolerance);
+	Task->bHasGoalOverride = true;
+	return Task;
+}
+
 void UTerAbilityTask_InteractionApproach::Activate()
 {
 	Character = Cast<ATerCharacter>(GetAvatarActor());
@@ -31,14 +42,14 @@ void UTerAbilityTask_InteractionApproach::Activate()
 		Complete(false);
 		return;
 	}
-	if (!ITerInteractable::Execute_RequiresInteractionApproach(Target, Player, ActiveOption))
+	if (!bHasGoalOverride && !ITerInteractable::Execute_RequiresInteractionApproach(Target, Player, ActiveOption))
 	{
 		Complete(true);
 		return;
 	}
 	UTerCharacterMovementComponent* Movement = Player->GetTerCharacterMovement();
 	if (!Movement || Movement->IsInteractionApproaching() || !Movement->IsMovingOnGround()
-		|| !ITerInteractable::Execute_TryGetInteractionApproachTransform(Target, Player, ActiveOption, Goal)
+		|| (!bHasGoalOverride && !ITerInteractable::Execute_TryGetInteractionApproachTransform(Target, Player, ActiveOption, Goal))
 		|| Goal.ContainsNaN())
 	{
 		Complete(false);
@@ -88,7 +99,7 @@ void UTerAbilityTask_InteractionApproach::TickTask(float DeltaTime)
 		Complete(false);
 		return;
 	}
-	const bool bAtLocation = Distance <= 5.0f;
+	const bool bAtLocation = Distance <= GoalAcceptanceRadius;
 	const float DesiredYaw = bAtLocation ? Goal.Rotator().Yaw : Delta.Rotation().Yaw;
 	const float Yaw = FMath::FixedTurn(Player->GetActorRotation().Yaw, DesiredYaw, 360.0f * DeltaTime);
 	Player->SetActorRotation(FRotator(0.0f, Yaw, 0.0f));
@@ -96,7 +107,10 @@ void UTerAbilityTask_InteractionApproach::TickTask(float DeltaTime)
 	{
 		Movement->SetInteractionApproachInput(FVector::ZeroVector);
 		Movement->StopMovementImmediately();
-		if (FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, Goal.Rotator().Yaw)) <= 2.0f) Complete(true);
+		if (FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, Goal.Rotator().Yaw)) <= GoalFacingTolerance)
+		{
+			Complete(true);
+		}
 		return;
 	}
 	StalledTime = FVector::DistSquared2D(Location, LastLocation) < FMath::Square(5.0f * DeltaTime) ? StalledTime + DeltaTime : 0.0f;

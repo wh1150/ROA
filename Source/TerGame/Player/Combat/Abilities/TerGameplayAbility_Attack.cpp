@@ -226,6 +226,10 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	}
 
 	ActiveCombo = Combo;
+	if (UTerPlayerCombatComponent* Combat = Avatar->FindComponentByClass<UTerPlayerCombatComponent>())
+	{
+		Combat->StopHitRecoveryMontage();
+	}
 	if (ATerCharacter* Character = Cast<ATerCharacter>(Avatar))
 	{
 		Character->GetTerCharacterMovement()->StopJumpAttackLandingSlide();

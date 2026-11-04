@@ -40,6 +40,16 @@ public:
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Target|Armor")
     TArray<TObjectPtr<UTerArmorInfoViewModel>> ArmorViewModels;
 
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Target|Armor")
+    float TotalArmor = 0.0f;
+
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Target|Armor")
+    float MaxTotalArmor = 0.0f;
+
+    // --- 모든 부위의 현재 아머 합계를 최대 아머 합계로 나눈 비율이다.
+    UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Target|Armor")
+    float TotalArmorPercent = 0.0f;
+
     // --- 현재 락온 부위의 아머 ID. 선택 없는 몸체 중심에서는 None이다.
     UPROPERTY(BlueprintReadOnly, FieldNotify, Category = "Target|Armor")
     FName SelectedArmorEntryId;
@@ -105,6 +115,7 @@ private:
     void UnbindHealthSource();
     void HandleHealthAttributeChanged(const FOnAttributeChangeData& Data);
     bool RefreshShieldCounts();
+    bool RefreshTotalArmor();
 
     UPROPERTY(Transient)
     TWeakObjectPtr<AActor> TargetActor;

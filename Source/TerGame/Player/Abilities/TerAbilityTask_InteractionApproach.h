@@ -15,6 +15,8 @@ class TERGAME_API UTerAbilityTask_InteractionApproach : public UAbilityTask
 public:
 	UTerAbilityTask_InteractionApproach();
 	static UTerAbilityTask_InteractionApproach* Create(UGameplayAbility* Owner, const FTerInteractionOption& Option);
+	static UTerAbilityTask_InteractionApproach* CreateWithGoal(UGameplayAbility* Owner,
+		const FTerInteractionOption& Option, const FTransform& FloorGoal, float AcceptanceRadius, float FacingTolerance);
 	virtual void Activate() override;
 	virtual void TickTask(float DeltaTime) override;
 	UPROPERTY(BlueprintAssignable)
@@ -31,6 +33,9 @@ private:
 	FVector LastLocation = FVector::ZeroVector;
 	float Elapsed = 0.0f;
 	float StalledTime = 0.0f;
+	float GoalAcceptanceRadius = 5.0f;
+	float GoalFacingTolerance = 2.0f;
+	bool bHasGoalOverride = false;
 	bool bOwnsMovement = false;
 	bool bPreviousControllerYaw = false;
 	bool bFinishing = false;

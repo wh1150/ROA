@@ -47,6 +47,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode == ETerPlayerDebugMode::Hit", EditConditionHides))
 	FKey DebugHitKey = EKeys::F9;
 
+	/** 플레이어 기준 공격이 들어오는 방향입니다. 0: 정면, 90: 오른쪽, 180: 뒤, -90: 왼쪽. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode == ETerPlayerDebugMode::Hit", EditConditionHides, ClampMin="-180.0", ClampMax="180.0", Units="deg"))
+	float DebugHitDirectionDegrees = 0.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode == ETerPlayerDebugMode::Hit", EditConditionHides, ClampMin="0.0"))
 	float DebugHitDamage = 20.0f;
 

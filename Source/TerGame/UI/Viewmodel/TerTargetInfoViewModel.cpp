@@ -202,6 +202,7 @@ void UTerTargetInfoViewModel::RebuildArmorList()
     }
     UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(ArmorViewModels);
     RefreshShieldCounts();
+    RefreshTotalArmor();
     OnArmorListChanged.Broadcast();
 }
 
@@ -238,10 +239,27 @@ void UTerTargetInfoViewModel::HandleArmorEntryChanged(
     State.CurrentArmor = CurrentArmor;
     State.MaxArmor = MaxArmor;
     MatchingViewModel->SetArmorData(State);
-    if (RefreshShieldCounts())
+    const bool bTotalChanged = RefreshTotalArmor();
+    if (RefreshShieldCounts() || bTotalChanged)
     {
         OnInfoChanged.Broadcast();
     }
+}
+
+bool UTerTargetInfoViewModel::RefreshTotalArmor()
+{
+    float Current = 0.0f;
+    float Maximum = 0.0f;
+    for (const UTerArmorInfoViewModel* Armor : ArmorViewModels)
+    {
+        Current += Armor->CurrentArmor;
+        Maximum += Armor->MaxArmor;
+    }
+    const float Percent = Maximum > 0.0f ? FMath::Clamp(Current / Maximum, 0.0f, 1.0f) : 0.0f;
+    const bool bCurrentChanged = UE_MVVM_SET_PROPERTY_VALUE(TotalArmor, Current);
+    const bool bMaxChanged = UE_MVVM_SET_PROPERTY_VALUE(MaxTotalArmor, Maximum);
+    const bool bPercentChanged = UE_MVVM_SET_PROPERTY_VALUE(TotalArmorPercent, Percent);
+    return bCurrentChanged || bMaxChanged || bPercentChanged;
 }
 
 bool UTerTargetInfoViewModel::GetWorldBounds(FVector& Min, FVector& Max)

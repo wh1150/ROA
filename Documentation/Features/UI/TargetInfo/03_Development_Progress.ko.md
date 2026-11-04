@@ -1318,3 +1318,5 @@ PlayerCombat 1개와 TargetInfo 7개, 총 8개 테스트 모두 Success 및 종�
 - 검증 완료: TEST_ArmorPlacementCleanup-build.log Result Succeeded (8.41초). 별도 UnrealEditor-Cmd NullRHI 자동화 Ter.UI.TargetInfo.ArmorDocking Success, 1 test performed, 프로세스 exit0. 로그는 TEST_ArmorPlacementCleanup-tests-output.log. 엄격/완화 배치, 전체 막힘의 fallback, 선택 복귀·행 순서, 기존 복호화 수치 갱신 회귀를 포함한다. 수정 소스 whitespace 검사 통과.
 - 비용 검토: 완화는 기존 탐색 실패 시에만 수행하고 스크래치 배열을 재사용한다. 새 Tick·검색·정렬·캐시를 추가하지 않았다. CPU/GPU 시간 개선은 측정하지 않았으며 시각 동작은 사용자 확인과 별도 자동화 결과를 구분한다.
 - 별도 사항: 앞선 편집기 자동화도 13:42:35 로그에서 Success였으나 이후 편집기 종료 중 UTerInventoryPlayerWidget 소멸자 access violation 기록이 있다. 이번 정리 범위 밖이므로 수정하지 않았다. 이번 검증은 새 프로세스에서 실행했고 테스트 종료 exit0을 확인했다. 시작 로그의 기존 머티리얼 참조 누락도 별도 문제로 남는다.
+등급별 HP 배치와 Normal 합산 아머 경로를 구현했다. Normal BP의 이전 보스 Hor/Ver 그래프를 제거하고 HUD와 레이아웃을 에디터에서 컴파일·저장했다. PIE에서 등급 전환과 두 바의 화면 폭을 확인하는 검증은 남아 있다.
+

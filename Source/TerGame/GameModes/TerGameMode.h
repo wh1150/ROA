@@ -10,6 +10,7 @@
 #include "TerGameMode.generated.h"
 
 class UTerExperienceDefinition;
+struct FTerRestPlacement;
 class ATerPlayerState;
 class APlayerController;
 class ATerPlayerController;
@@ -125,7 +126,8 @@ private:
 	void HandlePlayerLoadCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message);
 	bool BeginPlayerTransition(ATerPlayerController* Controller, bool bFromLoad);
 	bool TickPlayerTransition(float DeltaTime);
-	bool ResolvePlayerStartLocation(ATerPlayerController* Controller, FTransform& OutTransform, AActor*& OutRestPoint);
+	bool ResolvePlayerStartLocation(ATerPlayerController* Controller, FTransform& OutTransform,
+		AActor*& OutRestPoint, FTerRestPlacement& OutRestPlacement);
 	bool PrepareTransitionPlayer();
 	void FinishPlayerTransition(bool bSuccess);
 	void SetPlayerTransitionState(ETerPlayerTransitionState State);
