@@ -783,6 +783,8 @@ void UTerPlayerCombatComponent::RecoverArmorTick()
 		{
 			Sound->PlayAtLocation(TerSoundTags::Player_Shield_RestoreStart, GetOwner()->GetActorLocation(), GetOwner());
 		}
+		// 비어 있던 재생 장갑이 다시 차오르기 시작하는 시점이다.
+		PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_RegenArmor_Restore);
 	}
 	if (RecoveredArmor >= MaxArmor)
 	{
@@ -821,6 +823,11 @@ void UTerPlayerCombatComponent::RecoverBrokenArmor()
 		{
 			Sound->PlayAtLocation(TerSoundTags::Player_Shield_Full, GetOwner()->GetActorLocation(), GetOwner());
 		}
+	}
+	if (CurrentArmor <= 0.0f && RecoveredArmor > 0.0f)
+	{
+		// 파괴 대기가 끝나 재생 장갑이 다시 차오르기 시작하는 시점이다.
+		PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_RegenArmor_Restore);
 	}
 	bRegenerativeArmorBroken = false;
 	BeginArmorRecovery();
