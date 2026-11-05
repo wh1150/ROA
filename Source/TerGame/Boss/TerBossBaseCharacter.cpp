@@ -104,16 +104,23 @@ UAIHurtboxComponent* ABossBaseCharacter::AddHurtbox(FName Name, EAIHitRegion Reg
 	return Box;
 }
 
-bool ABossBaseCharacter::TryGetLockOnLocation(FVector& OutLocation) const
+FVector ABossBaseCharacter::GetDefaultLockOnPivotLocation() const
 {
-	if (IsDead()) return false;
 	if (!LockOnSocketName.IsNone() && GetMesh()->DoesSocketExist(LockOnSocketName))
 	{
-		OutLocation = GetMesh()->GetSocketLocation(LockOnSocketName);
-		return true;
+		return GetMesh()->GetSocketLocation(LockOnSocketName);
 	}
-	OutLocation = GetCapsuleComponent()->GetComponentLocation()
+	return GetCapsuleComponent()->GetComponentLocation()
 		+ FVector::UpVector * GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * LockOnHeightRatio;
+}
+
+bool ABossBaseCharacter::TryGetLockOnLocation(FVector& OutLocation) const
+{
+	if (IsDead())
+	{
+		return false;
+	}
+	OutLocation = GetDefaultLockOnPivotLocation();
 	return true;
 }
 

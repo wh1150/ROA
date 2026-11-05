@@ -23,6 +23,7 @@
 #include "TimerManager.h"
 #include "Player/TerPlayerTags.h"
 #include "Player/TerPlayerUIMessages.h"
+#include "Player/Component/TerLockOnTarget.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -31,6 +32,44 @@
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/CapsuleComponent.h"
+
+namespace TerPlayerCombatComponentPrivate
+{
+	const FName ScreenEffectFocusSocket(TEXT("ScreenEffectFocus"));
+
+	bool TryGetScreenEffectBodyCenter(const FHitResult& Hit, FVector& OutLocation)
+	{
+		const AActor* HitActor = Hit.GetActor();
+		if (!IsValid(HitActor))
+		{
+			return false;
+		}
+		if (const ITerLockOnTarget* LockOnTarget = Cast<ITerLockOnTarget>(HitActor))
+		{
+			OutLocation = LockOnTarget->GetDefaultLockOnPivotLocation();
+			return !OutLocation.ContainsNaN();
+		}
+
+		const ACharacter* Victim = Cast<ACharacter>(HitActor);
+		if (!IsValid(Victim))
+		{
+			return false;
+		}
+		const USkeletalMeshComponent* Mesh = Victim->GetMesh();
+		if (IsValid(Mesh) && Mesh->DoesSocketExist(ScreenEffectFocusSocket))
+		{
+			OutLocation = Mesh->GetSocketLocation(ScreenEffectFocusSocket);
+			return !OutLocation.ContainsNaN();
+		}
+		const UCapsuleComponent* Capsule = Victim->GetCapsuleComponent();
+		if (!IsValid(Capsule))
+		{
+			return false;
+		}
+		OutLocation = Capsule->GetComponentLocation();
+		return !OutLocation.ContainsNaN();
+	}
+}
 
 UTerPlayerCombatComponent::UTerPlayerCombatComponent()
 {
@@ -472,13 +511,28 @@ void UTerPlayerCombatComponent::HandleAttackResolved(
 	};
 
 	// Request construction: all attack presentation targets the attacking pawn's local camera.
+	const FHitResult* Hit = EffectContext.GetHitResult();
+	const FVector* ImpactPoint = Hit ? &Hit->ImpactPoint : nullptr;
+	FVector BodyCenter = FVector::ZeroVector;
+	const bool bHasBodyCenter = Hit && TerPlayerCombatComponentPrivate::TryGetScreenEffectBodyCenter(*Hit, BodyCenter);
+	const FVector* FocusLocation = bHasBodyCenter ? &BodyCenter : nullptr;
 	if (!Resolution.bArmorOnly)
 	{
-		Camera->PlayAttackScreenEffect(Attacker, AttackStage);
+		Camera->PlayAttackScreenEffect(Attacker, AttackStage, FocusLocation, ImpactPoint);
 	}
 	FTerScreenEffectRequest Request;
 	Request.Target = Attacker;
 	Request.Instigator = Attacker;
+	Request.bHasFocus = FocusLocation != nullptr;
+	if (FocusLocation)
+	{
+		Request.FocusLocation = *FocusLocation;
+	}
+	Request.bHasImpactPoint = ImpactPoint != nullptr;
+	if (ImpactPoint)
+	{
+		Request.ImpactPoint = *ImpactPoint;
+	}
 	for (const FGameplayTag Entry : ResultEntries)
 	{
 		if (Entry.IsValid())

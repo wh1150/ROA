@@ -31,7 +31,8 @@ public:
 
 	FTerScreenEffectHandle PlayHitScreenEffect(APawn* InTarget, AActor* InInstigator, FGameplayTag AttackStage,
 		bool bRegenerativeArmor = false);
-	FTerScreenEffectHandle PlayAttackScreenEffect(APawn* InAttacker, FGameplayTag AttackStage);
+	FTerScreenEffectHandle PlayAttackScreenEffect(APawn* InAttacker, FGameplayTag AttackStage,
+		const FVector* FocusLocation = nullptr, const FVector* ImpactPoint = nullptr);
 	FTerScreenEffectHandle PlayScreenEffect(const FTerScreenEffectRequest& Request);
 	void PlayScreenEffectInRadius(FGameplayTag EntryTag, const FVector& Location,
 		float InnerRadius, float OuterRadius, AActor* InInstigator);

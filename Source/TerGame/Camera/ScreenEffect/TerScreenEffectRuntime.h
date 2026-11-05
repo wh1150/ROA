@@ -133,6 +133,8 @@ struct FTerScreenEffectMaterialState
 
 	TArray<float> ParameterValues;
 
+	FName FocusParameterName = NAME_None;
+
 	// Frame-local pointer, selected after playback arrays have stopped changing.
 	FTerScreenEffectState* SelectedState = nullptr;
 
@@ -165,6 +167,14 @@ struct FTerScreenEffectPlayback
 	float RadiusAttenuation = 1.0f;
 
 	bool bAllowDuringCinematic = false;
+
+	bool bHasFocus = false;
+
+	FVector FocusLocation = FVector::ZeroVector;
+
+	bool bHasImpactPoint = false;
+
+	FVector ImpactPoint = FVector::ZeroVector;
 };
 
 struct FTerScreenEffectContext
@@ -192,6 +202,8 @@ struct FTerScreenEffectContext
 	UWorld* GetEffectWorld() const;
 
 	APawn* GetTargetPawn() const;
+
+	bool GetFocusLocation(ETerScreenEffectFocusSource Source, FVector& OutLocation) const;
 
 	bool GetTargetBounds(APawn* Target, FBox& Bounds) const;
 
@@ -233,6 +245,8 @@ private:
 	UTerScreenEffectChannel* FindOrCreateChannel(TSubclassOf<UTerScreenEffectChannel> Type);
 
 	void SubmitChannels(APlayerController* Controller, FMinimalViewInfo& POV);
+
+	void SubmitPostProcessMaterials(APlayerController* Controller, FMinimalViewInfo& POV);
 
 	bool Expand(const ATerPlayerCameraManager* Camera, FTerScreenEffectPlayback& Playback,
 		FGameplayTag Tag, int32 Parent, TArray<FGameplayTag>& Path);

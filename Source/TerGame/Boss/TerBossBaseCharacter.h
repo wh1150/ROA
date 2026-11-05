@@ -47,6 +47,7 @@ public:
 
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
+	virtual FVector GetDefaultLockOnPivotLocation() const override;
 	virtual bool TryGetLockOnLocation(FVector& OutLocation) const override;
 	virtual TConstArrayView<FTerLockOnPointDefinition> GetLockOnPoints() const override { return LockOnPoints; }
 	virtual bool TryGetLockOnPointLocation(FName PointId, FVector& OutLocation) const override;

@@ -149,13 +149,53 @@ public:
 	virtual void GetCurves(TArray<const UCurveFloat*>& OutCurves) const override;
 };
 
+UENUM(BlueprintType)
+enum class ETerScreenEffectFocusSource : uint8
+{
+	/** Primary request focus. Attacks prefer the victim's default lock-on pivot. */
+	BodyCenter,
+	/** Optional impact location supplied separately by the caller. */
+	ImpactPoint,
+};
+
+UENUM(BlueprintType)
+enum class ETerScreenEffectZoomDistance : uint8
+{
+	Absolute,
+	FocusRatio,
+};
+
+UENUM(BlueprintType)
+enum class ETerScreenEffectZoomRotation : uint8
+{
+	Instigator,
+	Focus,
+};
+
 UCLASS(EditInlineNew)
 class TERGAME_API UTerScreenEffectZoom : public UTerScreenEffectElement
 {
 	GENERATED_BODY()
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Zoom")
+	ETerScreenEffectZoomDistance DistanceMode = ETerScreenEffectZoomDistance::Absolute;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Zoom")
 	float DollyDistance = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Zoom", meta=(EditCondition="DistanceMode == ETerScreenEffectZoomDistance::FocusRatio", EditConditionHides, ClampMin="0.0"))
+	float DollyRatio = 0.0f;
+
+	/** Keep this world-space distance from the focus when advancing in ratio mode. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Zoom", meta=(EditCondition="DistanceMode == ETerScreenEffectZoomDistance::FocusRatio", EditConditionHides, ClampMin="0.0"))
+	float MinimumFocusDistance = 30.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Zoom")
+	ETerScreenEffectZoomRotation RotationTarget = ETerScreenEffectZoomRotation::Instigator;
+
+	/** Shared by ratio distance and Focus rotation; ignored by Absolute/Instigator behavior. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Zoom")
+	ETerScreenEffectFocusSource FocusSource = ETerScreenEffectFocusSource::BodyCenter;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Zoom")
 	TObjectPtr<UCurveFloat> DollyCurve = nullptr;
@@ -351,6 +391,19 @@ struct TERGAME_API FTerScreenEffectRequest
 	/** Zero means omitted, not an instantaneous playback. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Effect", meta=(ClampMin="0"))
 	float PlaybackDuration = 0.0f;
+
+	/** Primary local focus; attacks supply body center. Copied at request time, never follows an actor. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Effect", meta=(InlineEditConditionToggle))
+	bool bHasFocus = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Effect", meta=(EditCondition="bHasFocus"))
+	FVector FocusLocation = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Effect", meta=(InlineEditConditionToggle))
+	bool bHasImpactPoint = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Effect", meta=(EditCondition="bHasImpactPoint"))
+	FVector ImpactPoint = FVector::ZeroVector;
 };
 
 USTRUCT(BlueprintType)

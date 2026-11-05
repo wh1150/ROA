@@ -41,6 +41,7 @@ public:
 	virtual void PostInitializeComponents() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	
+	virtual FVector GetDefaultLockOnPivotLocation() const override;
 	virtual bool TryGetLockOnLocation(FVector& OutLocation) const override;
 	virtual UTerTargetInfoViewModel* CreateTargetInfoViewModel(UObject* Outer) override;
 	virtual bool IsTargetWithinSightHeight(const ACharacter* Target) const override;

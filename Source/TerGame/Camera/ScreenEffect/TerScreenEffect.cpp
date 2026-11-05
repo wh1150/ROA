@@ -125,19 +125,44 @@ void UTerScreenEffectFOV::GetCurves(TArray<const UCurveFloat*>& OutCurves) const
 void UTerScreenEffectZoom::Apply(FTerScreenEffectContext& Context, FTerScreenEffectState& State) const
 {
 	const FRotator BaseRotation = Context.POV->Rotation;
-	const float Dolly = TerScreenEffectPrivate::Sample(DollyCurve, State.Sample) * DollyDistance * GetOutputWeight(Context, State);
-	const FVector Desired = Context.POV->Location + BaseRotation.Vector() * Dolly;
-	if (Dolly < 0.0f)
+	FVector FocusLocation = FVector::ZeroVector;
+	const bool bHasFocus = Context.GetFocusLocation(FocusSource, FocusLocation);
+	float Distance = DollyDistance;
+	float MaximumAdvance = TNumericLimits<float>::Max();
+	const bool bRatioMode = DistanceMode == ETerScreenEffectZoomDistance::FocusRatio;
+	if (bRatioMode)
 	{
+		Distance = 0.0f;
+		if (bHasFocus)
+		{
+			const float FocusDistance = FVector::Distance(Context.POV->Location, FocusLocation);
+			Distance = FocusDistance * DollyRatio;
+			MaximumAdvance = FMath::Max(0.0f, FocusDistance - MinimumFocusDistance);
+		}
+	}
+	const float Dolly = FMath::Min(MaximumAdvance,
+		TerScreenEffectPrivate::Sample(DollyCurve, State.Sample) * Distance * GetOutputWeight(Context, State));
+	if (Dolly != 0.0f)
+	{
+		const FVector Desired = Context.POV->Location + BaseRotation.Vector() * Dolly;
 		TerScreenEffectPrivate::MoveWithCollision(Context, Desired, CollisionSweepRadius);
 	}
-	else
+
+	FVector LookAt = FVector::ZeroVector;
+	bool bHasLookAt = false;
+	if (RotationTarget == ETerScreenEffectZoomRotation::Focus)
 	{
-		Context.POV->Location = Desired;
+		bHasLookAt = bHasFocus;
+		LookAt = FocusLocation;
 	}
-	if (const AActor* Instigator = Context.Playback->Instigator.Get())
+	else if (const AActor* Instigator = Context.Playback->Instigator.Get())
 	{
-		const FVector Direction = Instigator->GetActorLocation() - Context.POV->Location;
+		bHasLookAt = true;
+		LookAt = Instigator->GetActorLocation();
+	}
+	if (bHasLookAt)
+	{
+		const FVector Direction = LookAt - Context.POV->Location;
 		if (!Direction.IsNearlyZero())
 		{
 			const FQuat Base = BaseRotation.Quaternion();
@@ -795,6 +820,12 @@ EDataValidationResult UTerScreenEffectLibrary::IsDataValid(FDataValidationContex
 				{
 					Error(Prefix + TEXT(": Zoom needs a dolly or rotation curve."));
 				}
+				if (Zoom->DistanceMode == ETerScreenEffectZoomDistance::FocusRatio
+					&& (!FMath::IsFinite(Zoom->DollyRatio) || Zoom->DollyRatio < 0.0f
+						|| !FMath::IsFinite(Zoom->MinimumFocusDistance) || Zoom->MinimumFocusDistance < 0.0f))
+				{
+					Error(Prefix + TEXT(": focus Zoom ratio and minimum distance must be finite and nonnegative."));
+				}
 			}
 			if (const UTerScreenEffectAlign* Align = Cast<UTerScreenEffectAlign>(Element))
 			{
@@ -816,6 +847,12 @@ EDataValidationResult UTerScreenEffectLibrary::IsDataValid(FDataValidationContex
 				if (!Material || !Material->IsPostProcessMaterial())
 				{
 					Error(Prefix + TEXT(": PP material is missing or is not a post-process material."));
+				}
+				FLinearColor DefaultFocus;
+				if (Material && !PostProcessMaterial->FocusParameterName.IsNone()
+					&& !Material->GetVectorParameterValue(FMaterialParameterInfo(PostProcessMaterial->FocusParameterName), DefaultFocus))
+				{
+					Error(Prefix + TEXT(": PP focus vector parameter does not exist: ") + PostProcessMaterial->FocusParameterName.ToString());
 				}
 				TSet<FName> Names;
 				for (const FTerScreenEffectScalarParameter& Parameter : PostProcessMaterial->Parameters)

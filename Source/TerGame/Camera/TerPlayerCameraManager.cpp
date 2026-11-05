@@ -39,7 +39,8 @@ FTerScreenEffectHandle ATerPlayerCameraManager::PlayHitScreenEffect(APawn* InTar
 	return PlayScreenEffect(Request);
 }
 
-FTerScreenEffectHandle ATerPlayerCameraManager::PlayAttackScreenEffect(APawn* InAttacker, FGameplayTag AttackStage)
+FTerScreenEffectHandle ATerPlayerCameraManager::PlayAttackScreenEffect(APawn* InAttacker, FGameplayTag AttackStage,
+	const FVector* FocusLocation, const FVector* ImpactPoint)
 {
 	if (!EnsureScreenEffectLibraries())
 	{
@@ -50,6 +51,16 @@ FTerScreenEffectHandle ATerPlayerCameraManager::PlayAttackScreenEffect(APawn* In
 	Request.Target = InAttacker;
 	Request.Instigator = InAttacker;
 	Request.EntryTag = ScreenEffectLibraries.ResolveAttackEntry(AttackStage);
+	Request.bHasFocus = FocusLocation != nullptr;
+	if (FocusLocation)
+	{
+		Request.FocusLocation = *FocusLocation;
+	}
+	Request.bHasImpactPoint = ImpactPoint != nullptr;
+	if (ImpactPoint)
+	{
+		Request.ImpactPoint = *ImpactPoint;
+	}
 	return PlayScreenEffect(Request);
 }
 

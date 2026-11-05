@@ -37,6 +37,9 @@ class TERGAME_API ITerLockOnTarget
 	GENERATED_BODY()
 
 public:
+	/** Current default world pivot, independent of death/lock-on eligibility and selected extra points. */
+	virtual FVector GetDefaultLockOnPivotLocation() const = 0;
+
 	/** Returns false while this object must not be acquired or retained as a lock-on target. */
 	virtual bool TryGetLockOnLocation(FVector& OutLocation) const = 0;
 
