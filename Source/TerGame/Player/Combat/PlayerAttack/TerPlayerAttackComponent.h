@@ -1,11 +1,11 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
-#include "BoneContainer.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Engine/HitResult.h"
 #include "GameplayTagContainer.h"
 #include "TerPlayerAttackTypes.h"
+#include "TransformMotion/TerBladePoseSampler.h"
 #include "TerPlayerAttackComponent.generated.h"
 
 class USceneComponent;
@@ -67,9 +67,6 @@ protected:
 
 private:
 	bool GetBladePositions(FVector& Base, FVector& Tip) const;
-	bool InitializeAnimationSampling(const FTerPlayerAttackRequest& Request);
-	bool EvaluateBladePositions(float AnimationTime, FVector& Base, FVector& Tip) const;
-	bool GetAnimationTime(const FAnimNotifyEventReference& EventReference, float& AnimationTime) const;
 	bool MatchesNotify(UAnimNotifyState* Source, const FAnimNotifyEventReference& EventReference) const;
 	void SampleTraceUntil(float AnimationTime, bool bIncludeEnd);
 	void SweepBlade(const FVector& Base, const FVector& Tip);
@@ -100,18 +97,8 @@ private:
 	float AreaSphereRadius = 100.0f;
 	TMap<TWeakObjectPtr<AActor>, TSet<TWeakObjectPtr<UPrimitiveComponent>>> HitComponents;
 	TWeakObjectPtr<UAnimNotifyState> ActiveSource;
-	TWeakObjectPtr<USkeletalMeshComponent> AnimationMesh;
-	TWeakObjectPtr<UAnimSequenceBase> TraceAnimation;
-	FBoneContainer PoseBones;
-	FCompactPoseBoneIndex AttachBoneIndex;
-	FTransform AttachSocketTransform;
-	FTransform WeaponRelativeTransform;
-	FVector LocalBase = FVector::ZeroVector;
-	FVector LocalTip = FVector::ZeroVector;
-	float TraceStartTime = 0.0f;
-	float TraceEndTime = 0.0f;
-	float LastSampleTime = 0.0f;
-	int32 NextSampleIndex = 1;
+	// Source-animation blade pose for this interval; shared implementation with the weapon trail.
+	FTerBladePoseSampler BladeSampler;
 	int32 NotifyInstanceId = INDEX_NONE;
 	int32 MontageInstanceId = INDEX_NONE;
 	TWeakObjectPtr<UTerPoiseComponent> ActivePoise;
