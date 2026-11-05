@@ -123,6 +123,13 @@ void FTerAnimNode_ProceduralGait::EvaluateSkeletalControl_AnyThread(FComponentSp
 			for (int32 Bone = 0; Bone < 3; ++Bone) { State.ReleaseFrom[Bone] = State.LastOutput[Bone]; }
 			State.ReleaseElapsed = 0.0f;
 		}
+		// 반대로 애니메이션이 다리를 넘겨받기 시작할 때도(걸음 중 공격 시작 등) 직전 출력 자세에서 이어 붙인다.
+		// 디딤 위치가 바로 애니메이션 발로 바뀌므로, 이게 없으면 발이 한 프레임에 애니메이션 위치로 튄다.
+		else if (!State.bAnimated && Frame.AnimWeight > UE_KINDA_SMALL_NUMBER && State.bHasLastOutput)
+		{
+			for (int32 Bone = 0; Bone < 3; ++Bone) { State.ReleaseFrom[Bone] = State.LastOutput[Bone]; }
+			State.ReleaseElapsed = 0.0f;
+		}
 		State.LastAnimWeight = Frame.AnimWeight;
 		if (bAdvance) { State.ReleaseElapsed += Dt; }
 		if (Frame.AnimWeight > UE_KINDA_SMALL_NUMBER)

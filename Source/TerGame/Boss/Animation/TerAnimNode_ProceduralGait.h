@@ -86,7 +86,8 @@ struct TERGAME_API FTerAnimNode_ProceduralGait : public FAnimNode_SkeletalContro
 	UPROPERTY(EditAnywhere, Category="Settings|Body", meta=(ClampMin="0.01", Units="s"))
 	float LandingDipTime = 0.3f;
 
-	// 다리 애니메이션 커브가 한 업데이트에 이만큼 넘게 떨어지면(몽타주 중단 등) 직전 자세에서 이 시간 동안 이어 붙인다.
+	// 다리 애니메이션 커브가 한 업데이트에 이만큼 넘게 떨어지면(몽타주 중단 등) 직전 자세에서 ReleaseBlendTime 동안 이어 붙인다.
+	// 커브가 0에서 올라가기 시작할 때(애니메이션이 다리를 넘겨받을 때)도 같은 시간 동안 이어 붙인다.
 	UPROPERTY(EditAnywhere, Category="Settings|Anim", meta=(ClampMin="0", ClampMax="1"))
 	float ReleaseSnapThreshold = 0.2f;
 
