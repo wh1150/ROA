@@ -165,6 +165,9 @@ protected:
 	// C++ 파생 Ability용 이벤트 연결점. BP의 OnAttackEvent보다 먼저 호출된다.
 	virtual void HandleBossEvent(const FGameplayEventData& EventData) {}
 
+	// 파생 Ability가 판정 접촉을 걸러낼 때 쓴다. false면 이 접촉은 피해/BP 이벤트 없이 무시된다.
+	virtual bool ShouldProcessAttackTraceHit(const FHitResult& Hit, FName HitId) { return true; }
+
 	// 본 공격으로 재생할 Montage. TargetAngle은 보스 정면 기준 타겟 각도(+는 오른쪽).
 	virtual UAnimMontage* SelectAttackMontage(float TargetAngle) const;
 
