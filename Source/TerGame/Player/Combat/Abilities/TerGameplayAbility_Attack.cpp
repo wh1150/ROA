@@ -10,6 +10,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Character/TerCharacter.h"
+#include "Camera/ScreenEffect/TerScreenEffect.h"
 #include "Combat/Component/TerAttackSoundComponent.h"
 #include "Combat/Component/TerDamageReceiverComponent.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
@@ -410,6 +411,15 @@ void UTerGameplayAbility_Attack::PlayAttackMontage()
 	{
 		return;
 	}
+	if (AttackData->StartScreenEffectOverride.IsValid())
+	{
+		FTerScreenEffectRequest Request;
+		Request.Target = Cast<APawn>(Avatar);
+		Request.Instigator = Avatar;
+		Request.EntryTag = AttackData->StartScreenEffectOverride;
+		UTerScreenEffectFunctions::PlayScreenEffect(Request);
+	}
+
 	NotifyAttackStarted();
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{

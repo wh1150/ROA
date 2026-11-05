@@ -79,6 +79,8 @@ flowchart LR
 
 공격 데이터의 `UTerAttackMotionData::HitScreenEffectOverride`는 선택 항목 `FGameplayTag`다(`Ter.ScreenEffect` 범위). `DamageSettings` 밖에 있으며 기본값은 빈 태그다. 적중 시 Dispatch 파라미터 → `FTerCombatHitData`에 복사하고 NetSerialize에도 포함한다. 결과 콜백은 현재 공격 데이터를 다시 조회하지 않으므로 여러 히트 구간·다중 대상에서도 해당 적중의 태그를 사용한다. `CreateRuntimeCopy`의 기존 `DuplicateObject`가 이 필드를 복사하며, 실제 차지 타격 데이터인 `ChargeData->ChargeAttack`에서도 지정할 수 있다. `ChargeMotion`은 준비·유지 몽타주 데이터이므로 지정 대상이 아니다.
 
+`UTerAttackMotionData::StartScreenEffectOverride`는 같은 범위의 선택 태그이며 기본값은 비어 있다. `PlayAttackMontage`가 몽타주 시작 성공과 활성 상태를 확인한 뒤 `NotifyAttackStarted` 직전에 한 번 요청한다. 일반·후속·차지 릴리스에 공통 적용되며 차지는 `ChargeAttack` 값을 사용한다. 준비·유지 차지 시작에는 호출하지 않는다. 적중 전이므로 피격 대상 초점은 없으며 Target·Instigator는 공격자다. 기본 시작 엔트리로의 폴백이나 적중 결과 추가는 없다. 기존 로컬 카메라·preload 규칙을 사용하고 히트 데이터/NetSerialize에는 추가하지 않는다. 기존 `DuplicateObject`와 시트 개별 필드 갱신도 이 필드를 보존한다.
+
 ### 2-2. 요소 공통 Timing
 
 | 필드 | 의미 |
@@ -225,16 +227,19 @@ UTerScreenEffectFunctions::StopScreenEffect(Handle);
 | `Player.Attack.Hit.Light` / `.Medium` / `.Large` / `.Falldown` / 부모 `Player.Attack.Hit` | `TerPlayerCombatComponent::HandleAttackResolved` → `PlayAttackScreenEffect`. 반응 단계와 하위 단계 폴백은 카메라의 통합 인덱스가 결정한다. Target·Instigator는 공격자 Pawn이다. |
 | `Player.Attack.Kill` / `.PoiseBreak` / `.ArmorBreak` | 같은 공격자 콜백에서 결과별로 덧붙인다. 장갑 전용 추가 판정은 결과만 재생한다. |
 | `Player.Attack.Emphasis` | 강조 몽타주 6개의 `Ter Screen Effect` Notify |
-| `Player.Attack.Burst.*` (사용자 생성 예시) | 공격 데이터 `HitScreenEffectOverride` → Dispatch → `FTerCombatHitData` → `HandleAttackResolved` → `PlayScreenEffect`. 강도 엔트리를 대체하며 결과는 유지한다. 네이티브 태그나 에셋 엔트리를 코드에서 자동 생성하지 않는다. |
+| `Player.Burst.<공격>.Start` / `Player.Burst.<공격>.Hit` | `TerCameraTags.h/.cpp`의 네이티브 태그 12개. 공격 이름은 BladeFlurry, ChargedStringSlash, JumpSmash, Sting, SwingSmash, SwingSmashFollow다. Start/Hit override에서 각각 선택하며 실제 라이브러리 엔트리는 사용자 작성이다. |
+| 공격 데이터 `StartScreenEffectOverride`에서 선택한 태그 | `TerGameplayAbility_Attack::PlayAttackMontage` → `PlayScreenEffect`. 몽타주 시작 성공 시 한 번, 피격 대상 초점 없이 요청한다. |
+| 공격 데이터 `HitScreenEffectOverride`에서 선택한 태그 | Dispatch → `FTerCombatHitData` → `HandleAttackResolved` → `PlayScreenEffect`. 강도 엔트리를 대체하며 결과는 유지한다. |
 | `Player.Death.ScreenShown` | `TerDeathScreenWidget.cpp`. 태그는 위젯의 `WorldNoiseEntry`에서 읽는다. 시네마틱 중에도 허용한다. |
 
 ## 5. 작업 절차
 
-### 공격마다 다른 적중 연출 지정
+### 공격마다 다른 시작·적중 연출 지정
 
-1. 에디터 Gameplay Tags에서 `Ter.ScreenEffect.Player.Attack.Burst.<이름>` 태그를 만든다. 같은 연출을 쓰는 여러 공격은 태그를 공유할 수 있다. 네이티브 선언은 필요 없다.
+1. Burst 분류는 `Ter.ScreenEffect.Player.Burst.<공격>.Start`와 `.Hit`을 사용한다. 예: `Ter.ScreenEffect.Player.Burst.BladeFlurry.Start` / `Ter.ScreenEffect.Player.Burst.BladeFlurry.Hit`. 6개 공격 각각의 Start/Hit 총 12개가 네이티브로 등록돼 있다. 같은 연출을 쓰는 여러 공격은 태그를 공유할 수 있다. 새 데이터용 태그는 에디터에서 추가할 수 있다.
+   - 이전 접미사 없는 6개 태그는 `DefaultGameplayTags.ini`에서 해당 `.Hit`으로 redirect한다. 에디터 재시작 후 기존 라이브러리 엔트리·참조·Hit override가 `.Hit`으로 연결되는지 확인하고 저장한다. 이전 태그를 Start override에 지정했다면 그 필드는 원하는 `.Start`로 직접 바꾸고, 라이브러리에도 별도의 `.Start` 엔트리를 작성한다. 바이너리 에셋은 코드 작업에서 직접 변경하지 않는다.
 2. Player 라이브러리에 같은 태그의 엔트리와 연출 요소를 작성한다. 강도 연출도 함께 원하면 이 엔트리 안에 `EntryReference`로 포함한다.
-3. 각 `UTerAttackMotionData`의 `Attack > Screen Effect > Hit Screen Effect Override`에 태그를 지정한다. 완충 차지 타격은 `ChargeData->ChargeAttack` 에셋에 지정한다. 준비·유지용 `ChargeMotion`에는 지정하지 않는다. 비워 두면 기존 강도 규칙을 사용한다.
+3. 각 `UTerAttackMotionData`의 `Attack > Screen Effect`에서 `Start Screen Effect Override`와 `Hit Screen Effect Override`에 필요한 태그를 각각 지정한다. 시작을 비우면 시작 연출은 없고, 적중을 비우면 기존 강도 규칙을 사용한다. 완충 차지 타격은 `ChargeData->ChargeAttack` 에셋에 지정한다. 준비·유지용 `ChargeMotion`에는 지정하지 않는다. 시작은 피격 대상 초점이 없으므로 FocusRatio/Focus 회전이나 초점 필수 PP 대신 초점 없이 동작하는 요소를 사용한다.
 4. AttackMotion 시트 열은 추가하지 않는다. 에셋에서만 지정하며 현재 시트 재임포트는 이 필드를 덮어쓰지 않는다.
 5. 라이브러리와 설정 전체를 Validate하고 저장한 뒤 Experience PIE를 재시작한다. 일반·차지 공격, 여러 히트 구간·다중 대상에서 override만 재생되고 Kill/PoiseBreak/ArmorBreak가 덧붙는지 확인한다. 빈 태그의 강도 폴백, 회피 무음, 장갑 전용 추가 판정의 결과 전용 동작과 BodyCenter/ImpactPoint 초점도 확인한다.
 

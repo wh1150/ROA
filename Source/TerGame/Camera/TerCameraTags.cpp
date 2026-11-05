@@ -32,6 +32,18 @@ namespace TerCameraTags
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Attack_ArmorBreak, "Ter.ScreenEffect.Player.Attack.ArmorBreak");
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Death_ScreenShown, "Ter.ScreenEffect.Player.Death.ScreenShown");
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Attack_Emphasis, "Ter.ScreenEffect.Player.Attack.Emphasis");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Burst_BladeFlurry_Start, "Ter.ScreenEffect.Player.Burst.BladeFlurry.Start");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Burst_BladeFlurry_Hit, "Ter.ScreenEffect.Player.Burst.BladeFlurry.Hit");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Burst_ChargedStringSlash_Start, "Ter.ScreenEffect.Player.Burst.ChargedStringSlash.Start");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Burst_ChargedStringSlash_Hit, "Ter.ScreenEffect.Player.Burst.ChargedStringSlash.Hit");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Burst_JumpSmash_Start, "Ter.ScreenEffect.Player.Burst.JumpSmash.Start");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Burst_JumpSmash_Hit, "Ter.ScreenEffect.Player.Burst.JumpSmash.Hit");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Burst_Sting_Start, "Ter.ScreenEffect.Player.Burst.Sting.Start");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Burst_Sting_Hit, "Ter.ScreenEffect.Player.Burst.Sting.Hit");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Burst_SwingSmash_Start, "Ter.ScreenEffect.Player.Burst.SwingSmash.Start");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Burst_SwingSmash_Hit, "Ter.ScreenEffect.Player.Burst.SwingSmash.Hit");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Burst_SwingSmashFollow_Start, "Ter.ScreenEffect.Player.Burst.SwingSmashFollow.Start");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Burst_SwingSmashFollow_Hit, "Ter.ScreenEffect.Player.Burst.SwingSmashFollow.Hit");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_Death, "Ter.Camera.Profile.Death");
 	UE_DEFINE_GAMEPLAY_TAG(Request_Exploration, "Ter.Camera.Request.Exploration");
 	UE_DEFINE_GAMEPLAY_TAG(Request_Combat, "Ter.Camera.Request.Combat");

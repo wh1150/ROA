@@ -38,6 +38,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack", meta=(Categories="Ter.Item.Equipment"))
 	FGameplayTag AttackTag;
 
+	/** Optional presentation entry played once when this attack montage starts successfully. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Screen Effect", meta=(Categories="Ter.ScreenEffect"))
+	FGameplayTag StartScreenEffectOverride;
+
 	/** Optional hit presentation entry replacing the reaction-stage entry; result entries remain additive. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Screen Effect", meta=(Categories="Ter.ScreenEffect"))
 	FGameplayTag HitScreenEffectOverride;
