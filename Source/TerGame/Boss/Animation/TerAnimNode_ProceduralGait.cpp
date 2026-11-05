@@ -34,6 +34,11 @@ void FTerAnimNode_ProceduralGait::PreUpdate(const UAnimInstance* InAnimInstance)
 	{
 		Component->PublishLegStates(PublishedStates);
 	}
+	if (const UTerGaitStateComponent* Component = StateComponent.Get())
+	{
+		AttackLeg = Component->GetAttackLeg();
+		AttackTargetWorld = Component->GetAttackTarget();
+	}
 }
 
 bool FTerAnimNode_ProceduralGait::IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones)
@@ -98,6 +103,7 @@ void FTerAnimNode_ProceduralGait::EvaluateSkeletalControl_AnyThread(FComponentSp
 	{
 		FCompactPoseBoneIndex Thigh = FCompactPoseBoneIndex(INDEX_NONE), Calf = FCompactPoseBoneIndex(INDEX_NONE), Foot = FCompactPoseBoneIndex(INDEX_NONE);
 		float AnimWeight = 0.0f;
+		float AttackWeight = 0.0f;
 	};
 	TArray<FLegFrame, TInlineAllocator<8>> Frames;
 	Frames.SetNum(Legs.Num());
@@ -132,6 +138,32 @@ void FTerAnimNode_ProceduralGait::EvaluateSkeletalControl_AnyThread(FComponentSp
 		}
 		State.LastAnimWeight = Frame.AnimWeight;
 		if (bAdvance) { State.ReleaseElapsed += Dt; }
+		Frame.AttackWeight = Index == AttackLeg && !AttackWeightCurve.IsNone()
+			? FMath::Clamp(Output.Curve.Get(AttackWeightCurve), 0.0f, 1.0f) : 0.0f;
+		if (Frame.AttackWeight > UE_KINDA_SMALL_NUMBER)
+		{
+			// 다리 찍기는 걸음보다 우선한다. 걸음 중이었다면 지금 발 위치에서 출발하고, 걸음 그룹에서는 빠진다.
+			if (!State.bAttacking)
+			{
+				State.bAttacking = true;
+				State.AttackStartWorld = State.SwingAlpha < 1.0f && State.bHasLastOutput ? State.LastFootWorld : State.PlantedWorld;
+				State.AttackStartWorld.Z = State.PlantedWorld.Z;
+				State.PlantedWorld = State.AttackStartWorld;
+				State.SwingAlpha = 1.0f;
+			}
+			State.bAnimated = false;
+			continue;
+		}
+		if (State.bAttacking)
+		{
+			// 몽타주가 끊겨 찍기가 갑자기 끝나면 직전 자세에서 이어 붙인다.
+			State.bAttacking = false;
+			if (State.bHasLastOutput)
+			{
+				for (int32 Bone = 0; Bone < 3; ++Bone) { State.ReleaseFrom[Bone] = State.LastOutput[Bone]; }
+				State.ReleaseElapsed = 0.0f;
+			}
+		}
 		if (Frame.AnimWeight > UE_KINDA_SMALL_NUMBER)
 		{
 			// 애니메이션이 다리를 맡는 동안 걸음은 멈추고, 디딤 위치는 애니메이션 발을 바닥 높이로 따라간다.
@@ -161,7 +193,7 @@ void FTerAnimNode_ProceduralGait::EvaluateSkeletalControl_AnyThread(FComponentSp
 			for (int32 Index = 0; Index < Legs.Num(); ++Index)
 			{
 				FLegState& State = States[Index];
-				if (Legs[Index].Group != SwingingGroup || State.bAnimated || State.SwingAlpha >= 1.0f) { continue; }
+				if (Legs[Index].Group != SwingingGroup || State.bAnimated || State.bAttacking || State.SwingAlpha >= 1.0f) { continue; }
 				State.SwingAlpha = FMath::Min(1.0f, State.SwingAlpha + Dt / Duration);
 				const FVector Desired = bMovingLatched ? HomeAt(Index, (1.0f - State.SwingAlpha) * Duration + Lead)
 					: ToWorld.TransformPosition(Legs[Index].HomeLocation);
@@ -184,7 +216,7 @@ void FTerAnimNode_ProceduralGait::EvaluateSkeletalControl_AnyThread(FComponentSp
 			float GroupError[2] = { 0.0f, 0.0f };
 			for (int32 Index = 0; Index < Legs.Num(); ++Index)
 			{
-				if (States[Index].bAnimated) { continue; }
+				if (States[Index].bAnimated || States[Index].bAttacking) { continue; }
 				// 지금 발을 뗀다면 놓을 자리와 지금 디딘 자리의 차이. 막 착지한 발은 0에 가깝고 몸이 갈수록 커진다.
 				const FVector Ideal = bMovingLatched ? HomeAt(Index, Duration + Lead) : ToWorld.TransformPosition(Legs[Index].HomeLocation);
 				const float Error = static_cast<float>(FVector::Dist2D(Ideal, States[Index].PlantedWorld)) / Scale;
@@ -200,7 +232,7 @@ void FTerAnimNode_ProceduralGait::EvaluateSkeletalControl_AnyThread(FComponentSp
 				for (int32 Index = 0; Index < Legs.Num(); ++Index)
 				{
 					FLegState& State = States[Index];
-					if (Legs[Index].Group != Group || State.bAnimated) { continue; }
+					if (Legs[Index].Group != Group || State.bAnimated || State.bAttacking) { continue; }
 					State.SwingStartWorld = State.PlantedWorld;
 					State.SwingTargetWorld = bMovingLatched ? HomeAt(Index, Duration + Lead) : ToWorld.TransformPosition(Legs[Index].HomeLocation);
 					State.SwingAlpha = 0.0f;
@@ -212,8 +244,16 @@ void FTerAnimNode_ProceduralGait::EvaluateSkeletalControl_AnyThread(FComponentSp
 
 	// 착지할 때 몸이 무게를 받으며 살짝 가라앉는다.
 	const float Dip = LandingDip * FMath::Sin(PI * FMath::Clamp(DipElapsed / LandingDipTime, 0.0f, 1.0f));
-	const FVector DipOffset(0.0f, 0.0f, -Dip);
-	const bool bApplyDip = Dip > UE_KINDA_SMALL_NUMBER && PelvisBone.IsValidToEvaluate(BoneContainer);
+	FVector DipOffset(0.0f, 0.0f, -Dip);
+	// 다리 찍기 중에는 몸이 목표 쪽으로 쏠리고(Lean > 0이면 내려앉으며) 무게를 싣는다.
+	const float AttackWeight = Frames.IsValidIndex(AttackLeg) ? Frames[AttackLeg].AttackWeight : 0.0f;
+	if (AttackWeight > UE_KINDA_SMALL_NUMBER && !AttackLeanCurve.IsNone())
+	{
+		const float Lean = Output.Curve.Get(AttackLeanCurve) * AttackWeight;
+		const FVector ToTarget = ToWorld.InverseTransformPosition(AttackTargetWorld) * FVector(1.0f, 1.0f, 0.0f);
+		DipOffset += ToTarget.GetSafeNormal() * AttackLeanDistance * Lean + FVector(0.0f, 0.0f, -AttackLeanDrop * FMath::Max(Lean, 0.0f));
+	}
+	const bool bApplyDip = !DipOffset.IsNearlyZero(UE_KINDA_SMALL_NUMBER) && PelvisBone.IsValidToEvaluate(BoneContainer);
 	if (bApplyDip)
 	{
 		const FCompactPoseBoneIndex PelvisIndex = PelvisBone.GetCompactPoseIndex(BoneContainer);
@@ -247,6 +287,19 @@ void FTerAnimNode_ProceduralGait::EvaluateSkeletalControl_AnyThread(FComponentSp
 			FootWorld = FMath::Lerp(State.SwingStartWorld, State.SwingTargetWorld, Travel)
 				+ ToWorld.TransformVector(FVector(0.0f, 0.0f, StepHeight * Lift));
 		}
+		if (Frame.AttackWeight > 0.0f)
+		{
+			// 뗀 자리에서 목표(바닥 높이)까지 Reach만큼 가고 Lift만큼 든다.
+			FVector TargetLocal = ToWorld.InverseTransformPosition(AttackTargetWorld);
+			TargetLocal.Z = Legs[Index].HomeLocation.Z;
+			const FVector Target = ToWorld.TransformPosition(TargetLocal);
+			const float Reach = AttackReachCurve.IsNone() ? 0.0f : Output.Curve.Get(AttackReachCurve);
+			const float Lift = AttackLiftCurve.IsNone() ? 0.0f : Output.Curve.Get(AttackLiftCurve);
+			const FVector Attack = State.AttackStartWorld + (Target - State.AttackStartWorld) * Reach
+				+ ToWorld.TransformVector(FVector(0.0f, 0.0f, Lift));
+			FootWorld = FMath::Lerp(FootWorld, Attack, Frame.AttackWeight);
+		}
+		State.LastFootWorld = FootWorld;
 		const FVector FootTarget = ToWorld.InverseTransformPosition(FootWorld);
 
 		FTransform Thigh = InThigh, Calf = InCalf, Foot = InFoot;
@@ -276,7 +329,7 @@ void FTerAnimNode_ProceduralGait::EvaluateSkeletalControl_AnyThread(FComponentSp
 		Published.AnimWeight = Frame.AnimWeight;
 		Published.SwingAlpha = State.SwingAlpha;
 		// 몽타주가 끊겨 직전 자세에서 이어 붙이는 동안에도 아직 애니메이션이 놓고 간 자세라 Animated로 본다.
-		Published.Phase = State.bAnimated || State.ReleaseElapsed < ReleaseBlendTime ? ETerGaitLegPhase::Animated
+		Published.Phase = State.bAnimated || State.bAttacking || State.ReleaseElapsed < ReleaseBlendTime ? ETerGaitLegPhase::Animated
 			: (State.SwingAlpha < 1.0f ? ETerGaitLegPhase::Swinging : ETerGaitLegPhase::Planted);
 		Published.FootLocation = State.bAnimated ? ToWorld.TransformPosition(InFoot.GetLocation()) : FootWorld;
 		OutBoneTransforms.Add(FBoneTransform(Frame.Thigh, Thigh));

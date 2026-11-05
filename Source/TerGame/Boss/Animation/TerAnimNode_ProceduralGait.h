@@ -94,6 +94,28 @@ struct TERGAME_API FTerAnimNode_ProceduralGait : public FAnimNode_SkeletalContro
 	UPROPERTY(EditAnywhere, Category="Settings|Anim", meta=(ClampMin="0.01", Units="s"))
 	float ReleaseBlendTime = 0.2f;
 
+	// 다리 찍기: UTerGaitStateComponent에 지정된 공격 다리 하나를 아래 커브로 목표 지점까지 움직인다.
+	// Weight 0~1(절차적 위치와의 블렌드), Reach 0 = 뗀 자리 ~ 1 = 목표(음수면 반대로 장전),
+	// Lift = 바닥 기준 들기 높이(메시 공간 cm), Lean = 목표 쪽으로 몸 기울임 비율(음수면 반대로).
+	UPROPERTY(EditAnywhere, Category="Settings|Attack")
+	FName AttackWeightCurve = TEXT("LegAttack");
+
+	UPROPERTY(EditAnywhere, Category="Settings|Attack")
+	FName AttackReachCurve = TEXT("LegAttackReach");
+
+	UPROPERTY(EditAnywhere, Category="Settings|Attack")
+	FName AttackLiftCurve = TEXT("LegAttackLift");
+
+	UPROPERTY(EditAnywhere, Category="Settings|Attack")
+	FName AttackLeanCurve = TEXT("LegAttackLean");
+
+	// Lean 1일 때 몸(골반)이 목표 쪽으로 옮겨 가는 거리와 내려앉는 깊이(메시 공간 cm).
+	UPROPERTY(EditAnywhere, Category="Settings|Attack", meta=(ClampMin="0"))
+	float AttackLeanDistance = 30.0f;
+
+	UPROPERTY(EditAnywhere, Category="Settings|Attack", meta=(ClampMin="0"))
+	float AttackLeanDrop = 12.0f;
+
 	// 한 프레임에 컴포넌트가 이만큼(cm) 넘게 움직이면 순간이동으로 보고 발을 기본 위치로 되돌린다.
 	UPROPERTY(EditAnywhere, Category="Settings", meta=(ClampMin="0"))
 	float TeleportDistance = 500.0f;
@@ -123,6 +145,10 @@ private:
 		FTransform ReleaseFrom[3];
 		float ReleaseElapsed = 1.0e6f;
 		bool bHasLastOutput = false;
+		// 다리 찍기 중. 시작할 때 발 위치에서 출발해 Reach가 0으로 돌아오면 그 자리에 다시 딛는다.
+		bool bAttacking = false;
+		FVector AttackStartWorld = FVector::ZeroVector;
+		FVector LastFootWorld = FVector::ZeroVector;
 	};
 
 	TArray<FLegState> States;
@@ -136,6 +162,9 @@ private:
 	bool bMovingLatched = false;
 	TArray<FTerGaitLegState> PublishedStates;   // 평가 스레드가 쓰고 PreUpdate(게임 스레드)가 읽는다
 	TWeakObjectPtr<UTerGaitStateComponent> StateComponent;
+	// PreUpdate(게임 스레드)에서 상태 컴포넌트의 공격 다리 지정을 복사해 둔다.
+	int32 AttackLeg = INDEX_NONE;
+	FVector AttackTargetWorld = FVector::ZeroVector;
 	bool bLookedUpStateComponent = false;
 	bool bHasLastComponent = false;
 };

@@ -22,6 +22,17 @@ bool UTerGaitStateComponent::IsLegPlanted(int32 LegIndex) const
 	return Legs.IsValidIndex(LegIndex) && Legs[LegIndex].Phase == ETerGaitLegPhase::Planted;
 }
 
+void UTerGaitStateComponent::SetAttackLeg(int32 LegIndex, FVector TargetWorld)
+{
+	AttackLeg = LegIndex;
+	AttackTarget = TargetWorld;
+}
+
+void UTerGaitStateComponent::ClearAttackLeg()
+{
+	AttackLeg = INDEX_NONE;
+}
+
 void UTerGaitStateComponent::PublishLegStates(TConstArrayView<FTerGaitLegState> NewLegs)
 {
 	TArray<int32, TInlineAllocator<8>> Landed;

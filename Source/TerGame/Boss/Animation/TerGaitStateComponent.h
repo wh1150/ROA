@@ -60,6 +60,20 @@ public:
 	UFUNCTION(BlueprintPure, Category="Gait")
 	bool IsLegPlanted(int32 LegIndex) const;
 
+	// 다리 찍기: 이 다리를 몽타주의 LegAttack 커브로 TargetWorld(바닥 높이는 노드가 맞춘다)까지 움직인다.
+	// 목표는 매 프레임 바꿔도 된다(추적). ClearAttackLeg 전까지 유지된다.
+	UFUNCTION(BlueprintCallable, Category="Gait")
+	void SetAttackLeg(int32 LegIndex, FVector TargetWorld);
+
+	UFUNCTION(BlueprintCallable, Category="Gait")
+	void ClearAttackLeg();
+
+	UFUNCTION(BlueprintPure, Category="Gait")
+	int32 GetAttackLeg() const { return AttackLeg; }
+
+	UFUNCTION(BlueprintPure, Category="Gait")
+	FVector GetAttackTarget() const { return AttackTarget; }
+
 	// 절차적 걸음으로 들렸던 다리가 땅에 닿은 순간.
 	UPROPERTY(BlueprintAssignable, Category="Gait")
 	FTerGaitLegPlantedSignature OnLegPlanted;
@@ -69,4 +83,6 @@ public:
 
 private:
 	TArray<FTerGaitLegState> Legs;
+	int32 AttackLeg = INDEX_NONE;
+	FVector AttackTarget = FVector::ZeroVector;
 };
