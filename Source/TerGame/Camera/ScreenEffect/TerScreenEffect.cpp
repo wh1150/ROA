@@ -9,6 +9,7 @@
 #include "Camera/TerPlayerCameraManager.h"
 #include "Camera/CameraShakeBase.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "GameplayTagsManager.h"
 #include "Components/CapsuleComponent.h"
 #include "Curves/CurveFloat.h"
 #include "GameFramework/Character.h"
@@ -356,67 +357,211 @@ void UTerScreenEffectFunctions::StopScreenEffect(FTerScreenEffectHandle Handle)
 	}
 }
 
-FGameplayTag UTerScreenEffectLibrary::ResolveHitEntry(FGameplayTag AttackStage, const bool bRegenerativeArmor) const
+bool FTerScreenEffectLibrarySet::Build(const TArray<UTerScreenEffectLibrary*>& Libraries, TArray<FText>& Errors)
+{
+	Owners.Reset();
+	HitEntries.Reset();
+	RegenerativeArmorEntries.Reset();
+	const int32 InitialErrors = Errors.Num();
+	for (UTerScreenEffectLibrary* Library : Libraries)
+	{
+		if (!IsValid(Library))
+		{
+			Errors.Add(FText::FromString(TEXT("Missing screen-effect library.")));
+			continue;
+		}
+		if (!Library->OwnedTagRoot.MatchesTag(TerCameraTags::ScreenEffect))
+		{
+			Errors.Add(FText::FromString(FString::Printf(TEXT("%s: OwnedTagRoot must be Ter.ScreenEffect or a child."), *Library->GetPathName())));
+		}
+		for (const auto& Pair : Library->Entries)
+		{
+			if (Pair.Key == Library->OwnedTagRoot || !Pair.Key.MatchesTag(Library->OwnedTagRoot))
+			{
+				Errors.Add(FText::FromString(FString::Printf(TEXT("%s: %s is outside OwnedTagRoot %s."),
+					*Library->GetPathName(), *Pair.Key.ToString(), *Library->OwnedTagRoot.ToString())));
+			}
+			if (const TObjectPtr<UTerScreenEffectLibrary>* Existing = Owners.Find(Pair.Key))
+			{
+				Errors.Add(FText::FromString(FString::Printf(TEXT("Duplicate entry %s in %s and %s."),
+					*Pair.Key.ToString(), *(*Existing)->GetPathName(), *Library->GetPathName())));
+			}
+			else
+			{
+				Owners.Add(Pair.Key, Library);
+			}
+		}
+	}
+	if (Errors.Num() != InitialErrors)
+	{
+		// Never choose a winner for ambiguous or incorrectly owned tags.
+		Owners.Reset();
+		return false;
+	}
+
+	// Build custom reaction-variant mappings once, never concatenate tag strings on a hit.
+	const FString HitPrefix(TEXT("Ter.ScreenEffect.Player.Hit."));
+	const FString ArmorPrefix(TEXT("Ter.ScreenEffect.Player.Hit.RegenArmor."));
+	for (const auto& Pair : Owners)
+	{
+		const FString Name = Pair.Key.ToString();
+		const bool bArmor = Name.StartsWith(ArmorPrefix);
+		const FString& Prefix = bArmor ? ArmorPrefix : HitPrefix;
+		if (Name.StartsWith(Prefix))
+		{
+			const FGameplayTag Stage = FGameplayTag::RequestGameplayTag(
+				FName(*(TEXT("Ter.Combat.Reaction.") + Name.RightChop(Prefix.Len()))), false);
+			if (Stage.IsValid())
+			{
+				TMap<FGameplayTag, FGameplayTag>& Mapping = bArmor ? RegenerativeArmorEntries : HitEntries;
+				Mapping.Add(Stage, Pair.Key);
+			}
+		}
+	}
+
+	// Resolve the finite, registered reaction taxonomy once; hits only perform exact map lookups.
+	const FGameplayTagContainer Stages = UGameplayTagsManager::Get().RequestGameplayTagChildren(
+		TerCombatGameplayTags::Reaction_Light.GetTag().RequestDirectParent());
+	TMap<FGameplayTag, FGameplayTag> ResolvedHits;
+	TMap<FGameplayTag, FGameplayTag> ResolvedArmorHits;
+	for (const FGameplayTag Stage : Stages)
+	{
+		ResolvedHits.Add(Stage, ResolveHitFamilyEntry(Stage, false));
+		ResolvedArmorHits.Add(Stage, ResolveHitFamilyEntry(Stage, true));
+	}
+	HitEntries = MoveTemp(ResolvedHits);
+	RegenerativeArmorEntries = MoveTemp(ResolvedArmorHits);
+	return true;
+}
+
+const FTerScreenEffectEntry* FTerScreenEffectLibrarySet::FindEntry(FGameplayTag Tag, UTerScreenEffectLibrary** OutLibrary) const
+{
+	const TObjectPtr<UTerScreenEffectLibrary>* Owner = Owners.Find(Tag);
+	UTerScreenEffectLibrary* Library = Owner ? Owner->Get() : nullptr;
+	if (OutLibrary)
+	{
+		*OutLibrary = Library;
+	}
+	return IsValid(Library) ? Library->Entries.Find(Tag) : nullptr;
+}
+
+FGameplayTag FTerScreenEffectLibrarySet::ResolveHitEntry(FGameplayTag AttackStage, bool bRegenerativeArmor) const
 {
 	if (bRegenerativeArmor)
 	{
-		// 재생 장갑이 받은 피격은 Hit.RegenArmor.*를 먼저 찾고, 없으면 일반 Hit.* 엔트리로 폴백한다.
-		const FGameplayTag RegenerativeArmorEntry = ResolveHitFamilyEntry(AttackStage,
-			TerCameraTags::ScreenEffect_Player_Hit_RegenArmor_Light.GetTag().RequestDirectParent());
-		if (RegenerativeArmorEntry.IsValid())
+		const FGameplayTag* ArmorEntry = RegenerativeArmorEntries.Find(AttackStage);
+		if (!ArmorEntry)
 		{
-			return RegenerativeArmorEntry;
+			ArmorEntry = RegenerativeArmorEntries.Find(TerCombatGameplayTags::Reaction_Light);
+		}
+		if (ArmorEntry && ArmorEntry->IsValid() && FindEntry(*ArmorEntry))
+		{
+			return *ArmorEntry;
 		}
 	}
-	return ResolveHitFamilyEntry(AttackStage, TerCameraTags::ScreenEffect_Player_Hit_Light.GetTag().RequestDirectParent());
+	const FGameplayTag* Entry = HitEntries.Find(AttackStage);
+	if (!Entry)
+	{
+		Entry = HitEntries.Find(TerCombatGameplayTags::Reaction_Light);
+	}
+	return Entry && FindEntry(*Entry) ? *Entry : FGameplayTag();
 }
 
-FGameplayTag UTerScreenEffectLibrary::ResolveHitFamilyEntry(FGameplayTag AttackStage, const FGameplayTag Family) const
+FGameplayTag FTerScreenEffectLibrarySet::ResolveHitFamilyEntry(FGameplayTag AttackStage, bool bRegenerativeArmor) const
 {
-	const FString ReactionPrefix(TEXT("Ter.Combat.Reaction."));
-	const FString FamilyPrefix = Family.ToString() + TEXT(".");
-	const auto FamilyTag = [&ReactionPrefix, &FamilyPrefix](const FString& StageName)
-	{
-		return FGameplayTag::RequestGameplayTag(FName(*(FamilyPrefix + StageName.RightChop(ReactionPrefix.Len()))), false);
-	};
-
-	if (AttackStage == TerCombatGameplayTags::Reaction_Large
-		&& !Entries.Contains(FamilyTag(TerCombatGameplayTags::Reaction_Large.GetTag().ToString())))
+	const TMap<FGameplayTag, FGameplayTag>& Mapping = bRegenerativeArmor ? RegenerativeArmorEntries : HitEntries;
+	if (AttackStage == TerCombatGameplayTags::Reaction_Large && !Mapping.Contains(AttackStage))
 	{
 		AttackStage = TerCombatGameplayTags::Reaction_Medium;
 	}
-	FString StageName = AttackStage.ToString();
-	if (!StageName.StartsWith(ReactionPrefix) || StageName == ReactionPrefix + TEXT("None"))
+	const FGameplayTag ReactionRoot = TerCombatGameplayTags::Reaction_Light.GetTag().RequestDirectParent();
+	if (AttackStage == TerCombatGameplayTags::Reaction_None || AttackStage == ReactionRoot || !AttackStage.MatchesTag(ReactionRoot))
 	{
-		const FGameplayTag Light = FamilyTag(TerCombatGameplayTags::Reaction_Light.GetTag().ToString());
-		return Entries.Contains(Light) ? Light : FGameplayTag();
+		AttackStage = TerCombatGameplayTags::Reaction_Light;
+		const FGameplayTag* Entry = Mapping.Find(AttackStage);
+		return Entry && FindEntry(*Entry) ? *Entry : FGameplayTag();
 	}
-
-	FGameplayTag Candidate = FamilyTag(StageName);
-	// An unregistered variant can still fall back to its registered attack parent.
-	while (!Candidate.IsValid() && AttackStage.IsValid())
+	while (AttackStage.IsValid() && AttackStage != ReactionRoot)
 	{
+		if (const FGameplayTag* Entry = Mapping.Find(AttackStage))
+		{
+			if (FindEntry(*Entry))
+			{
+				return *Entry;
+			}
+		}
 		AttackStage = AttackStage.RequestDirectParent();
-		StageName = AttackStage.ToString();
-		if (!StageName.StartsWith(ReactionPrefix))
-		{
-			return FGameplayTag();
-		}
-		Candidate = FamilyTag(StageName);
 	}
-	const FGameplayTag HitRoot = TerCameraTags::ScreenEffect_Player_Hit_Light.GetTag().RequestDirectParent();
-	while (Candidate.IsValid() && Candidate != HitRoot)
+	if (bRegenerativeArmor)
 	{
-		if (Entries.Contains(Candidate))
+		const FGameplayTag FamilyRoot = TerCameraTags::ScreenEffect_Player_Hit_RegenArmor_Light.GetTag().RequestDirectParent();
+		if (FindEntry(FamilyRoot))
 		{
-			return Candidate;
+			return FamilyRoot;
 		}
-		Candidate = Candidate.RequestDirectParent();
 	}
 	return FGameplayTag();
 }
 
 #if WITH_EDITOR
+void FTerScreenEffectLibrarySet::ValidateReferences(FDataValidationContext& Context) const
+{
+	TSet<FGameplayTag> Visiting;
+	TSet<FGameplayTag> Visited;
+	TFunction<void(FGameplayTag)> Visit = [&](FGameplayTag Tag)
+	{
+		if (Visiting.Contains(Tag))
+		{
+			Context.AddError(FText::FromString(FString::Printf(TEXT("Cross-library entry reference cycle at %s."), *Tag.ToString())));
+			return;
+		}
+		if (Visited.Contains(Tag))
+		{
+			return;
+		}
+		UTerScreenEffectLibrary* Owner = nullptr;
+		const FTerScreenEffectEntry* Entry = FindEntry(Tag, &Owner);
+		if (!Entry)
+		{
+			Context.AddError(FText::FromString(FString::Printf(TEXT("Missing referenced entry %s in configured libraries."), *Tag.ToString())));
+			return;
+		}
+		Visiting.Add(Tag);
+		for (const UTerScreenEffectElement* Element : Entry->Elements)
+		{
+			const UTerScreenEffectEntryReference* Reference = Cast<UTerScreenEffectEntryReference>(Element);
+			if (!Reference)
+			{
+				continue;
+			}
+			Visit(Reference->EntryTag);
+			UTerScreenEffectLibrary* ChildOwner = nullptr;
+			const FTerScreenEffectEntry* ChildEntry = FindEntry(Reference->EntryTag, &ChildOwner);
+			const float Length = Reference->GetLengthMode() == ETerScreenEffectLength::Persistent
+				? Reference->LoopPeriod : Reference->ResolveDuration(0.0f);
+			if (ChildEntry && ChildOwner != Owner && FMath::IsFinite(Length) && Length > 0.0f)
+			{
+				for (const UTerScreenEffectElement* Child : ChildEntry->Elements)
+				{
+					if (Child && (Child->GetLengthMode() == ETerScreenEffectLength::Persistent
+						|| Child->StartDelay + Child->ResolveDuration(Length) > Length + UE_KINDA_SMALL_NUMBER))
+					{
+						Context.AddWarning(FText::FromString(FString::Printf(
+							TEXT("%s -> %s: child %s exceeds reference length %.3fs; it will be cut or restarted."),
+							*Tag.ToString(), *Reference->EntryTag.ToString(), *Child->GetName(), Length)));
+					}
+				}
+			}
+		}
+		Visiting.Remove(Tag);
+		Visited.Add(Tag);
+	};
+	for (const auto& Pair : Owners)
+	{
+		Visit(Pair.Key);
+	}
+}
+
 EDataValidationResult UTerScreenEffectLibrary::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
@@ -449,31 +594,37 @@ EDataValidationResult UTerScreenEffectLibrary::IsDataValid(FDataValidationContex
 		{
 			if (const UTerScreenEffectEntryReference* Reference = Cast<UTerScreenEffectEntryReference>(Element))
 			{
-				if (!Reference->EntryTag.IsValid() || !Entries.Contains(Reference->EntryTag))
+				if (!Reference->EntryTag.IsValid())
 				{
 					Error(FString::Printf(TEXT("%s: missing or empty referenced entry '%s'."),
 						*Tag.ToString(), *Reference->EntryTag.ToString()));
 				}
-				else
+				else if (Entries.Contains(Reference->EntryTag))
 				{
 					Visit(Reference->EntryTag);
 				}
+				else if (Reference->EntryTag == TerCameraTags::ScreenEffect
+					|| !Reference->EntryTag.MatchesTag(TerCameraTags::ScreenEffect))
+				{
+					Error(FString::Printf(TEXT("%s: invalid referenced entry %s."),
+						*Tag.ToString(), *Reference->EntryTag.ToString()));
+				}
+				// External references are checked against the complete configured set in Settings.
 			}
 		}
 		Visiting.Remove(Tag);
 		Visited.Add(Tag);
 	};
-	if (!FMath::IsFinite(MinimumFOV) || !FMath::IsFinite(MaximumFOV)
-		|| MinimumFOV < 1.0f || MaximumFOV > 179.0f || MinimumFOV > MaximumFOV)
+	if (!OwnedTagRoot.MatchesTag(TerCameraTags::ScreenEffect))
 	{
-		Error(TEXT("MinimumFOV must not exceed MaximumFOV."));
+		Error(TEXT("OwnedTagRoot must be Ter.ScreenEffect or a child."));
 	}
 	for (const auto& Pair : Entries)
 	{
 		const FString Prefix = Pair.Key.ToString();
-		if (Pair.Key == TerCameraTags::ScreenEffect || !Pair.Key.MatchesTag(TerCameraTags::ScreenEffect))
+		if (Pair.Key == OwnedTagRoot || !Pair.Key.MatchesTag(OwnedTagRoot))
 		{
-			Error(Prefix + TEXT(": expected a child of Ter.ScreenEffect."));
+			Error(Prefix + TEXT(": expected a strict child of OwnedTagRoot."));
 		}
 		if (Pair.Value.Elements.IsEmpty())
 		{

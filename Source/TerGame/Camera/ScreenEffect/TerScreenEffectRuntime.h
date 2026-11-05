@@ -212,7 +212,7 @@ class TERGAME_API UTerCameraModifier_ScreenEffect : public UCameraModifier
 public:
 	UTerCameraModifier_ScreenEffect();
 
-	int32 Play(UTerScreenEffectLibrary* Library, const FTerScreenEffectRequest& Request, float RadiusAttenuation = 1.0f);
+	int32 Play(const FTerScreenEffectRequest& Request, float RadiusAttenuation = 1.0f);
 
 	void ApplyPostProcessMaterial(const UTerScreenEffectPostProcessMaterial& Definition,
 		const FTerScreenEffectContext& Context, FTerScreenEffectState& State);
@@ -242,7 +242,7 @@ private:
 
 	static void RestartElement(FTerScreenEffectState& State, int32 ParentCycle);
 
-	static bool RefreshDefinition(FTerScreenEffectPlayback& Playback, FTerScreenEffectState& State);
+	bool RefreshDefinition(FTerScreenEffectPlayback& Playback, FTerScreenEffectState& State);
 
 	static void AdvanceSample(FTerScreenEffectState& State, float RequestDuration);
 

@@ -279,23 +279,48 @@ class TERGAME_API UTerScreenEffectLibrary : public UDataAsset
 {
 	GENERATED_BODY()
 public:
+	/** Entries must be strict descendants of this root. References may cross library roots. */
+	UPROPERTY(EditAnywhere, Category="Effects", meta=(Categories="Ter.ScreenEffect"))
+	FGameplayTag OwnedTagRoot;
+
 	UPROPERTY(EditAnywhere, Category="Effects", meta=(Categories="Ter.ScreenEffect"))
 	TMap<FGameplayTag, FTerScreenEffectEntry> Entries;
 
-	/** bRegenerativeArmor면 Hit.RegenArmor.*를 먼저 찾고, 없으면 일반 Hit.* 엔트리로 폴백한다. */
-	FGameplayTag ResolveHitEntry(FGameplayTag AttackStage, bool bRegenerativeArmor = false) const;
-
-	UPROPERTY(EditAnywhere, Category="Effects", meta=(ClampMin="1", ClampMax="179"))
+	/** Legacy serialized values for manual migration only; runtime uses UTerCameraSettings. */
+	UPROPERTY(VisibleAnywhere, Category="Migration", meta=(DisplayName="Legacy Minimum FOV (unused)"))
 	float MinimumFOV = 5.0f;
 
-	UPROPERTY(EditAnywhere, Category="Effects", meta=(ClampMin="1", ClampMax="179"))
+	UPROPERTY(VisibleAnywhere, Category="Migration", meta=(DisplayName="Legacy Maximum FOV (unused)"))
 	float MaximumFOV = 170.0f;
+
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif
+};
+
+/** Camera-owned, GC-visible index. Entry addresses are resolved on demand, never cached. */
+USTRUCT()
+struct TERGAME_API FTerScreenEffectLibrarySet
+{
+	GENERATED_BODY()
+
+public:
+	bool Build(const TArray<UTerScreenEffectLibrary*>& Libraries, TArray<FText>& Errors);
+	const FTerScreenEffectEntry* FindEntry(FGameplayTag Tag, UTerScreenEffectLibrary** OutLibrary = nullptr) const;
+	FGameplayTag ResolveHitEntry(FGameplayTag AttackStage, bool bRegenerativeArmor) const;
+
+#if WITH_EDITOR
+	void ValidateReferences(FDataValidationContext& Context) const;
+#endif
 
 private:
-	FGameplayTag ResolveHitFamilyEntry(FGameplayTag AttackStage, FGameplayTag Family) const;
+	FGameplayTag ResolveHitFamilyEntry(FGameplayTag AttackStage, bool bRegenerativeArmor) const;
+
+	UPROPERTY(Transient)
+	TMap<FGameplayTag, TObjectPtr<UTerScreenEffectLibrary>> Owners;
+
+	TMap<FGameplayTag, FGameplayTag> HitEntries;
+	TMap<FGameplayTag, FGameplayTag> RegenerativeArmorEntries;
 };
 
 USTRUCT(BlueprintType)

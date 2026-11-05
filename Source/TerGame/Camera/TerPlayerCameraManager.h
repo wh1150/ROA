@@ -37,6 +37,11 @@ public:
 	void StopScreenEffect(FTerScreenEffectHandle Handle);
 	void DrawScreenEffectDebug(UCanvas* Canvas) const;
 
+	/** Called after Experience preload. The index remains fixed until reset/World teardown. */
+	void InitializeScreenEffectLibraries();
+	void ResetScreenEffectLibraries();
+	const FTerScreenEffectEntry* FindScreenEffectEntry(FGameplayTag Tag, UTerScreenEffectLibrary** OutLibrary = nullptr) const;
+
 	UFUNCTION(Exec)
 	void ScreenEffectPlay(FString Tag, float Duration = 0.0f);
 	UFUNCTION(Exec)
@@ -50,6 +55,13 @@ protected:
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTerCameraModifier_ScreenEffect> ScreenEffectModifier;
+
+	UPROPERTY(Transient)
+	FTerScreenEffectLibrarySet ScreenEffectLibraries;
+
+	bool bScreenEffectLibrariesInitialized = false;
+	bool bScreenEffectLibrariesValid = false;
+	bool EnsureScreenEffectLibraries();
 
 	FTerScreenEffectHandle PlayScreenEffectRequest(const FTerScreenEffectRequest& Request, float RadiusAttenuation);
 	void PruneCinematicEffectBlockers();

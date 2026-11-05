@@ -4,6 +4,7 @@
 
 #include "Camera/TerPlayerCameraManager.h"
 #include "Camera/TerCameraTags.h"
+#include "Camera/TerCameraSettings.h"
 #include "Camera/CameraShakeBase.h"
 #include "Engine/Canvas.h"
 #include "Engine/World.h"
@@ -64,7 +65,8 @@ UTerCameraModifier_ScreenEffect::UTerCameraModifier_ScreenEffect()
 bool UTerCameraModifier_ScreenEffect::Expand(FTerScreenEffectPlayback& Playback, FGameplayTag Tag,
 	int32 Parent, TArray<FGameplayTag>& Path)
 {
-	const FTerScreenEffectEntry* Entry = Playback.Library->Entries.Find(Tag);
+	const ATerPlayerCameraManager* Camera = Cast<ATerPlayerCameraManager>(CameraOwner);
+	const FTerScreenEffectEntry* Entry = Camera ? Camera->FindScreenEffectEntry(Tag) : nullptr;
 	if (!Entry || Path.Contains(Tag))
 	{
 		return false;
@@ -120,17 +122,19 @@ bool UTerCameraModifier_ScreenEffect::Expand(FTerScreenEffectPlayback& Playback,
 	return true;
 }
 
-int32 UTerCameraModifier_ScreenEffect::Play(UTerScreenEffectLibrary* Library, const FTerScreenEffectRequest& Request,
+int32 UTerCameraModifier_ScreenEffect::Play(const FTerScreenEffectRequest& Request,
 	float RadiusAttenuation)
 {
-	if (bClearRequested || !IsValid(Library) || !FMath::IsFinite(Request.PlaybackDuration) || Request.PlaybackDuration < 0.0f
+	if (bClearRequested || !FMath::IsFinite(Request.PlaybackDuration) || Request.PlaybackDuration < 0.0f
 		|| !FMath::IsFinite(RadiusAttenuation) || RadiusAttenuation <= 0.0f || RadiusAttenuation > 1.0f
 		|| Request.EntryTag == TerCameraTags::ScreenEffect || !Request.EntryTag.MatchesTag(TerCameraTags::ScreenEffect))
 	{
 		return 0;
 	}
 
-	const FTerScreenEffectEntry* Entry = Library->Entries.Find(Request.EntryTag);
+	const ATerPlayerCameraManager* Camera = Cast<ATerPlayerCameraManager>(CameraOwner);
+	UTerScreenEffectLibrary* Library = nullptr;
+	const FTerScreenEffectEntry* Entry = Camera ? Camera->FindScreenEffectEntry(Request.EntryTag, &Library) : nullptr;
 	if (!Entry || (bCinematicBlocked && !Entry->bAllowDuringCinematic))
 	{
 		return 0;
@@ -520,7 +524,8 @@ bool UTerCameraModifier_ScreenEffect::RefreshDefinition(FTerScreenEffectPlayback
 	{
 		return false;
 	}
-	const FTerScreenEffectEntry* Entry = Playback.Library->Entries.Find(State.EntryTag);
+	const ATerPlayerCameraManager* Camera = Cast<ATerPlayerCameraManager>(CameraOwner);
+	const FTerScreenEffectEntry* Entry = Camera ? Camera->FindScreenEffectEntry(State.EntryTag) : nullptr;
 	if (!Entry)
 	{
 		return false;
@@ -904,7 +909,8 @@ void UTerCameraModifier_ScreenEffect::ApplyPlaybacks(APlayerController* Controll
 		}
 		if (bAppliedFOV)
 		{
-			POV.FOV = FMath::Clamp(POV.FOV, Playback.Library->MinimumFOV, Playback.Library->MaximumFOV);
+			const UTerCameraSettings* Settings = GetDefault<UTerCameraSettings>();
+			POV.FOV = FMath::Clamp(POV.FOV, Settings->MinimumFOV, Settings->MaximumFOV);
 		}
 	}
 }
@@ -1009,7 +1015,8 @@ void UTerCameraModifier_ScreenEffect::DrawDebug(UCanvas* Canvas) const
 	Display.DrawString(TEXT("   Screen presentation:"));
 	for (const FTerScreenEffectPlayback& Playback : Active)
 	{
-		Display.DrawString(FString::Printf(TEXT("      #%d %s"), Playback.Id, *Playback.EntryTag.ToString()));
+		Display.DrawString(FString::Printf(TEXT("      #%d %s library=%s"),
+			Playback.Id, *Playback.EntryTag.ToString(), *GetNameSafe(Playback.Library)));
 		for (const FTerScreenEffectState& State : Playback.Elements)
 		{
 			if (!State.bDone)
@@ -1023,8 +1030,8 @@ void UTerCameraModifier_ScreenEffect::DrawDebug(UCanvas* Canvas) const
 				{
 					Phase = TEXT("playing");
 				}
-				Display.DrawString(FString::Printf(TEXT("         %s %s age=%.2f sample=%.2f weight=%.2f"),
-					*GetNameSafe(State.Definition), Phase,
+				Display.DrawString(FString::Printf(TEXT("         %s [%s] %s age=%.2f sample=%.2f weight=%.2f"),
+					*GetNameSafe(State.Definition), *GetNameSafe(State.Definition ? State.Definition->GetTypedOuter<UTerScreenEffectLibrary>() : nullptr), Phase,
 					State.Age, State.Sample, State.Weight));
 			}
 		}
