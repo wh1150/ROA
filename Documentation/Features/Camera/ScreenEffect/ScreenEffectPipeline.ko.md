@@ -77,6 +77,8 @@ flowchart LR
   - `Elements`: 인라인 요소 배열이다. 요소는 동시에 시작하며, 각자의 `StartDelay`로 시작을 늦춘다.
   - `bAllowDuringCinematic`: 기본값은 false다. 시네마틱 중에는 false인 엔트리 요청이 거부되고, 재생 중이던 것도 정리된다. 사망 화면처럼 시네마틱과 겹쳐도 보여야 하는 엔트리만 true로 둔다.
 
+공격 데이터의 `UTerAttackMotionData::HitScreenEffectOverride`는 선택 항목 `FGameplayTag`다(`Ter.ScreenEffect` 범위). `DamageSettings` 밖에 있으며 기본값은 빈 태그다. 적중 시 Dispatch 파라미터 → `FTerCombatHitData`에 복사하고 NetSerialize에도 포함한다. 결과 콜백은 현재 공격 데이터를 다시 조회하지 않으므로 여러 히트 구간·다중 대상에서도 해당 적중의 태그를 사용한다. `CreateRuntimeCopy`의 기존 `DuplicateObject`가 이 필드를 복사하며, 실제 차지 타격 데이터인 `ChargeData->ChargeAttack`에서도 지정할 수 있다. `ChargeMotion`은 준비·유지 몽타주 데이터이므로 지정 대상이 아니다.
+
 ### 2-2. 요소 공통 Timing
 
 | 필드 | 의미 |
@@ -200,7 +202,8 @@ UTerScreenEffectFunctions::StopScreenEffect(Handle);
 
 - `NotifyCombatResolved`는 원래 Instigator ASC Avatar의 `UTerCombatComponent`를 1회 찾아 `HandleAttackResolved(EffectContext, CombatHitData, Resolution)`로 결과를 전달한다. 기본 구현은 비어 있고 `UTerPlayerCombatComponent`가 로컬 공격 연출을 결정한다. 수신부는 카메라를 직접 호출하지 않는다.
 - 검기·협동 공격·장비 효과도 원래 ASC Avatar를 기준으로 전달한다. 다른 Avatar를 쓰면 그 Avatar의 전투 컴포넌트가 받는다. ASC·Avatar·컴포넌트가 없으면 재생하지 않으며 실제 공격 주체를 따로 추적하지 않는다. 기존 피해 authority 가드는 유지하고 RPC는 추가하지 않는다.
-- 회피(`Dodged`)는 강도·결과 모두 재생하지 않는다. 그 외 본 타격은 체력 피해가 0이어도 강도 연출을 재생한다(장갑 흡수·포이즈만 준 경우 포함). 적 가드 전용 분기는 없다.
+- 회피(`Dodged`)는 강도·결과 모두 재생하지 않는다. 그 외 본 타격은 체력 피해가 0이어도 강도 연출 또는 지정한 override를 재생한다(장갑 흡수·포이즈만 준 경우 포함). 적 가드 전용 분기는 없다.
+- `CombatHitData.HitScreenEffectOverride`가 있으면 강도 매핑 대신 해당 엔트리를 직접 요청한다. 몸통 `FocusLocation`과 `ImpactPoint`는 강도·결과 요청과 동일하다. override 엔트리가 없거나 꺼져 있어도 강도 연출로 폴백하지 않으며 결과 연출은 독립적으로 덧붙인다. 빈 태그 또는 공격 데이터가 없는 검기·협동 공격 등은 기존 D1 강도 규칙을 따른다. 장갑 전용 추가 판정은 override도 생략한다.
 - `PlayAttackScreenEffect`는 반응 단계 `Light/Medium/Large/Falldown`을 같은 이름의 `Player.Attack.Hit.*`로 대응시킨다. 변형(`Falldown.GuardKnockback` 등)은 소속 기본 단계로 대응하고, None·빈 태그·알 수 없는 단계는 Light로 취급한다.
 - 엔트리가 없으면 **Falldown → Large → Medium → Light → Attack.Hit** 순서에서 해당 단계부터 낮춰 찾는다. 예: Medium 없음 → Light → 부모. 어떤 단계도 없고 부모만 있으면 부모를 재생하며, 부모도 없으면 무음이다. 이 하위 단계 폴백은 R1 사용자 추가 결정이며 기존 피격 폴백은 바꾸지 않는다.
 - 선택된 엔트리가 꺼져 있으면 명시적 무음이다. 그 아래 단계나 부모로 더 내려가지 않는다. 강도가 무음이어도 결과 연출은 독립적으로 판단한다.
@@ -222,9 +225,18 @@ UTerScreenEffectFunctions::StopScreenEffect(Handle);
 | `Player.Attack.Hit.Light` / `.Medium` / `.Large` / `.Falldown` / 부모 `Player.Attack.Hit` | `TerPlayerCombatComponent::HandleAttackResolved` → `PlayAttackScreenEffect`. 반응 단계와 하위 단계 폴백은 카메라의 통합 인덱스가 결정한다. Target·Instigator는 공격자 Pawn이다. |
 | `Player.Attack.Kill` / `.PoiseBreak` / `.ArmorBreak` | 같은 공격자 콜백에서 결과별로 덧붙인다. 장갑 전용 추가 판정은 결과만 재생한다. |
 | `Player.Attack.Emphasis` | 강조 몽타주 6개의 `Ter Screen Effect` Notify |
+| `Player.Attack.Burst.*` (사용자 생성 예시) | 공격 데이터 `HitScreenEffectOverride` → Dispatch → `FTerCombatHitData` → `HandleAttackResolved` → `PlayScreenEffect`. 강도 엔트리를 대체하며 결과는 유지한다. 네이티브 태그나 에셋 엔트리를 코드에서 자동 생성하지 않는다. |
 | `Player.Death.ScreenShown` | `TerDeathScreenWidget.cpp`. 태그는 위젯의 `WorldNoiseEntry`에서 읽는다. 시네마틱 중에도 허용한다. |
 
 ## 5. 작업 절차
+
+### 공격마다 다른 적중 연출 지정
+
+1. 에디터 Gameplay Tags에서 `Ter.ScreenEffect.Player.Attack.Burst.<이름>` 태그를 만든다. 같은 연출을 쓰는 여러 공격은 태그를 공유할 수 있다. 네이티브 선언은 필요 없다.
+2. Player 라이브러리에 같은 태그의 엔트리와 연출 요소를 작성한다. 강도 연출도 함께 원하면 이 엔트리 안에 `EntryReference`로 포함한다.
+3. 각 `UTerAttackMotionData`의 `Attack > Screen Effect > Hit Screen Effect Override`에 태그를 지정한다. 완충 차지 타격은 `ChargeData->ChargeAttack` 에셋에 지정한다. 준비·유지용 `ChargeMotion`에는 지정하지 않는다. 비워 두면 기존 강도 규칙을 사용한다.
+4. AttackMotion 시트 열은 추가하지 않는다. 에셋에서만 지정하며 현재 시트 재임포트는 이 필드를 덮어쓰지 않는다.
+5. 라이브러리와 설정 전체를 Validate하고 저장한 뒤 Experience PIE를 재시작한다. 일반·차지 공격, 여러 히트 구간·다중 대상에서 override만 재생되고 Kill/PoiseBreak/ArmorBreak가 덧붙는지 확인한다. 빈 태그의 강도 폴백, 회피 무음, 장갑 전용 추가 판정의 결과 전용 동작과 BodyCenter/ImpactPoint 초점도 확인한다.
 
 ### 5-0. 기존 라이브러리 이전 (PIE 시작 전)
 
