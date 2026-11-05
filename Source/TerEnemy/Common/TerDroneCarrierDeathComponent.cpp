@@ -1,0 +1,460 @@
+#include "Common/TerDroneCarrierDeathComponent.h"
+
+#include "Character/TerStrafeDrone.h"
+#include "Components/ChildActorComponent.h"
+#include "Components/LightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/Pawn.h"
+#include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+
+namespace TerDroneCarrierDeathPrivate
+{
+	static const FName PowerName(TEXT("Power"));
+	static const FName FlickerName(TEXT("Flicker"));
+	static const FName HeatName(TEXT("Heat"));
+
+	/**
+	 * 지형하고만 부딪히고 캐릭터·공격 판정·다른 파편과는 부딪히지 않게 한다.
+	 * (껍데기 조각의 충돌 상자는 처음부터 서로 겹쳐 있어, 파편끼리 부딪히면 계속 밀어내며 튄다.)
+	 */
+	void SetupDebrisCollision(UPrimitiveComponent* Component)
+	{
+		Component->SetCollisionObjectType(ECC_PhysicsBody);
+		Component->SetCollisionResponseToAllChannels(ECR_Ignore);
+		Component->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+		Component->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
+		Component->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
+	}
+
+	void Launch(UStaticMeshComponent* Piece, const FVector& LinearVelocity, const FVector& AngularDegrees)
+	{
+		Piece->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+		SetupDebrisCollision(Piece);
+		// 바닥에서 오래 미끄러지거나 돌지 않고 묵직하게 멈추게 한다.
+		Piece->SetLinearDamping(0.2f);
+		Piece->SetAngularDamping(1.5f);
+		// 폭발 속도가 빨라 얇은 바닥을 한 스텝에 뚫지 않게 연속 충돌 검사를 켠다.
+		Piece->SetUseCCD(true);
+		Piece->SetSimulatePhysics(true);
+		Piece->SetPhysicsLinearVelocity(LinearVelocity);
+		Piece->SetPhysicsAngularVelocityInDegrees(AngularDegrees);
+	}
+}
+
+UTerDroneCarrierDeathComponent::UTerDroneCarrierDeathComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
+}
+
+USceneComponent* UTerDroneCarrierDeathComponent::FindOwnerComponent(const FName Name) const
+{
+	TInlineComponentArray<USceneComponent*> Components(GetOwner());
+	for (USceneComponent* Component : Components)
+	{
+		if (Component->GetFName() == Name) return Component;
+	}
+	return nullptr;
+}
+
+FVector UTerDroneCarrierDeathComponent::GetCenter() const
+{
+	if (Core) return Core->GetComponentLocation();
+	const USceneComponent* PivotComponent = Pivot.Get();
+	return PivotComponent ? PivotComponent->GetComponentLocation() : GetOwner()->GetActorLocation();
+}
+
+UStaticMeshComponent* UTerDroneCarrierDeathComponent::AddPiece(UStaticMesh* Mesh, const FTransform& Relative, UMaterialInterface* HullMaterial)
+{
+	UStaticMeshComponent* Piece = NewObject<UStaticMeshComponent>(GetOwner());
+	Piece->SetMobility(EComponentMobility::Movable);
+	Piece->SetStaticMesh(Mesh);
+	Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Piece->SetGenerateOverlapEvents(false);
+	Piece->SetCanEverAffectNavigation(false);
+	Piece->SetupAttachment(Pivot.Get());
+	Piece->SetRelativeTransform(Relative);
+	Piece->RegisterComponent();
+
+	// 바깥면은 본체의 상태 LED MID를 그대로, 내부·절단면은 공용 MID를 쓴다.
+	const TArray<FStaticMaterial>& Slots = Mesh->GetStaticMaterials();
+	for (int32 Index = 0; Index < Slots.Num(); ++Index)
+	{
+		const FName Slot = Slots[Index].MaterialSlotName;
+		if (Slot == InteriorSlotName) Piece->SetMaterial(Index, InteriorMID);
+		else if (Slot == CutSlotName) Piece->SetMaterial(Index, CutMID);
+		else if (HullMaterial) Piece->SetMaterial(Index, HullMaterial);
+	}
+	return Piece;
+}
+
+bool UTerDroneCarrierDeathComponent::BeginDeath(const FVector& AttackDirection)
+{
+	using namespace TerDroneCarrierDeathPrivate;
+	if (IsDying()) return true;
+	UStaticMeshComponent* Body = Cast<UStaticMeshComponent>(FindOwnerComponent(BodyComponentName));
+	if (!Body || !Body->GetStaticMesh() || ShellChunkMeshes.IsEmpty()) return false;
+
+	USceneComponent* PivotComponent = FindOwnerComponent(PivotComponentName);
+	if (!PivotComponent || Body->GetAttachParent() != PivotComponent) PivotComponent = Body->GetAttachParent();
+	if (!PivotComponent) return false;
+	Pivot = PivotComponent;
+	PivotBase = PivotComponent->GetRelativeTransform();
+	BodyRadius = Body->GetStaticMesh()->GetBounds().SphereRadius * Body->GetComponentScale().GetMax();
+
+	// 상태 LED(표면 줄·팬 발광) MID를 모은다. 떨림 중 깜빡이고 폭발하면 꺼진다.
+	TInlineComponentArray<UMeshComponent*> Meshes(GetOwner());
+	for (UMeshComponent* Mesh : Meshes)
+	{
+		for (int32 Index = 0; Index < Mesh->GetNumMaterials(); ++Index)
+		{
+			UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(Index));
+			float Unused = 0.0f;
+			if (MID && MID->GetScalarParameterValue(FHashedMaterialParameterInfo(PowerName), Unused)) HullMIDs.AddUnique(MID);
+		}
+	}
+
+	// 내부·절단면 공용 MID: 첫 조각 메시의 해당 슬롯 머티리얼을 부모로 쓴다.
+	const UStaticMesh* FirstChunk = ShellChunkMeshes[0];
+	UMaterialInterface* InteriorParent = CoreMaterial;
+	UMaterialInterface* CutParent = nullptr;
+	for (const FStaticMaterial& Slot : FirstChunk->GetStaticMaterials())
+	{
+		if (Slot.MaterialSlotName == InteriorSlotName && !InteriorParent) InteriorParent = Slot.MaterialInterface;
+		if (Slot.MaterialSlotName == CutSlotName) CutParent = Slot.MaterialInterface;
+	}
+	if (InteriorParent) InteriorMID = UMaterialInstanceDynamic::Create(InteriorParent, this);
+	if (CutParent) CutMID = UMaterialInstanceDynamic::Create(CutParent, this);
+
+	// 본체를 같은 모양의 조각 묶음으로 바꿔치기한다(무늬는 로컬 좌표라 그대로 이어진다).
+	UMaterialInterface* Hull = Body->GetMaterial(0);
+	const FTransform BodyRelative = Body->GetRelativeTransform();
+	for (UStaticMesh* Mesh : ShellChunkMeshes)
+	{
+		if (Mesh) Chunks.Add(AddPiece(Mesh, BodyRelative, Hull));
+	}
+	for (UStaticMesh* Mesh : ArmorPanelMeshes)
+	{
+		if (Mesh) Panels.Add(AddPiece(Mesh, BodyRelative, Hull));
+	}
+	if (CoreMesh)
+	{
+		FTransform CoreRelative = BodyRelative;
+		CoreRelative.SetScale3D(BodyRelative.GetScale3D() * CoreScale);
+		Core = AddPiece(CoreMesh, CoreRelative, nullptr);
+		for (int32 Index = 0; Index < Core->GetNumMaterials(); ++Index) Core->SetMaterial(Index, InteriorMID);
+	}
+	Body->SetVisibility(false);
+
+	// 사망 처리(전투 컴포넌트)가 액터 충돌을 통째로 끈다. 파편 물리가 지면에 닿도록 액터 충돌은 다시 켜되,
+	// 조각 외 부품은 모두 충돌을 꺼서 캐릭터를 막거나 공격에 맞지 않게 한다.
+	TInlineComponentArray<UPrimitiveComponent*> Primitives(GetOwner());
+	for (UPrimitiveComponent* Primitive : Primitives)
+	{
+		if (!Chunks.Contains(Primitive) && !Panels.Contains(Primitive) && Primitive != Core)
+		{
+			Primitive->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+	}
+	GetOwner()->SetActorEnableCollision(true);
+
+	// 대상(캐릭터) 쪽을 향한 장갑부터 PanelPopCount장을 골라, 떨림 동안 고르게·무작위 순서로 터뜨린다.
+	const FVector Center = PivotComponent->GetComponentTransform().TransformPosition(BodyRelative.GetLocation());
+	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	const FVector Toward = Player ? (Player->GetActorLocation() - Center).GetSafeNormal() : -AttackDirection.GetSafeNormal();
+	TArray<int32> Order;
+	for (int32 Index = 0; Index < Panels.Num(); ++Index) Order.Add(Index);
+	Order.Sort([&](const int32 A, const int32 B)
+	{
+		return FVector::DotProduct((Panels[A]->Bounds.Origin - Center).GetSafeNormal(), Toward)
+			> FVector::DotProduct((Panels[B]->Bounds.Origin - Center).GetSafeNormal(), Toward);
+	});
+	Order.SetNum(FMath::Min(PanelPopCount, Order.Num()));
+	for (int32 Index = Order.Num() - 1; Index > 0; --Index) Order.Swap(Index, FMath::RandRange(0, Index));
+	PanelPopTimes.Init(TNumericLimits<float>::Max(), Panels.Num());
+	PanelPopped.Init(false, Panels.Num());
+	for (int32 Rank = 0; Rank < Order.Num(); ++Rank)
+	{
+		const float Alpha = Order.Num() > 1 ? static_cast<float>(Rank) / (Order.Num() - 1) : 0.0f;
+		PanelPopTimes[Order[Rank]] = ShakeDuration * (0.12f + 0.72f * Alpha);
+	}
+
+	Phase = ETerDroneCarrierDeathPhase::Shaking;
+	Elapsed = 0.0f;
+	NextHoleFXTime = 0.0f;
+	NextFlickerTime = 0.0f;
+	SetComponentTickEnabled(true);
+	return true;
+}
+
+void UTerDroneCarrierDeathComponent::SetHullPower(const float Power) const
+{
+	for (UMaterialInstanceDynamic* MID : HullMIDs)
+	{
+		MID->SetScalarParameterValue(TerDroneCarrierDeathPrivate::PowerName, Power);
+	}
+}
+
+void UTerDroneCarrierDeathComponent::PopPanel(const int32 Index)
+{
+	using namespace TerDroneCarrierDeathPrivate;
+	UStaticMeshComponent* Panel = Panels[Index];
+	PanelPopped[Index] = true;
+	if (!Panel) return;
+
+	const FVector Center = GetCenter();
+	const FVector At = Panel->Bounds.Origin;
+	const FVector Out = (At - Center).GetSafeNormal();
+	if (const USceneComponent* PivotComponent = Pivot.Get())
+	{
+		HoleLocal.Add(PivotComponent->GetComponentTransform().InverseTransformPosition(At));
+	}
+	Launch(Panel, Out * PanelEjectSpeed + FVector(0.0, 0.0, 250.0) + FMath::VRand() * 150.0, FMath::VRand() * 720.0);
+	if (PanelPopFX)
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), PanelPopFX, At, Out.Rotation(), FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+	}
+	// 터지는 순간 드러난 회로에서 바로 불꽃이 튄다.
+	NextHoleFXTime = Elapsed;
+}
+
+void UTerDroneCarrierDeathComponent::SpawnHoleFX()
+{
+	const USceneComponent* PivotComponent = Pivot.Get();
+	if (HoleLocal.IsEmpty() || !PivotComponent) return;
+
+	const FVector Center = GetCenter();
+	const FVector At = PivotComponent->GetComponentTransform().TransformPosition(HoleLocal[FMath::RandRange(0, HoleLocal.Num() - 1)]);
+	// 구멍 안쪽(코어 표면)에서 바깥으로 튄다.
+	const FVector Out = (At - Center).GetSafeNormal();
+	const FVector Origin = At - Out * BodyRadius * 0.05 + FMath::VRand() * BodyRadius * 0.06;
+	const FRotator Facing = (Out + FMath::VRand() * 0.35).Rotation();
+	if (!HoleSparkFX.IsEmpty())
+	{
+		if (UNiagaraSystem* Spark = HoleSparkFX[FMath::RandRange(0, HoleSparkFX.Num() - 1)])
+		{
+			SpawnBurst(Spark, Origin, Facing, FVector::OneVector, SparkBurstTime);
+		}
+	}
+	if (!HoleElectricFX.IsEmpty() && FMath::FRand() < 0.6f)
+	{
+		if (UNiagaraSystem* Arc = HoleElectricFX[FMath::RandRange(0, HoleElectricFX.Num() - 1)])
+		{
+			SpawnBurst(Arc, Origin, Facing, FVector::OneVector, SparkBurstTime);
+		}
+	}
+}
+
+void UTerDroneCarrierDeathComponent::SpawnBurst(UNiagaraSystem* System, const FVector& Location, const FRotator& Rotation, const FVector& Scale, const float EmitTime)
+{
+	UNiagaraComponent* FX = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, Location, Rotation, Scale, true, true, ENCPoolMethod::AutoRelease);
+	if (FX) Bursts.Emplace(FX, GetWorld()->GetTimeSeconds() + EmitTime);
+}
+
+void UTerDroneCarrierDeathComponent::StopFinishedBursts()
+{
+	// 방출만 멈추고 이미 나온 입자는 자연스럽게 사라지게 둔다.
+	const float Now = GetWorld()->GetTimeSeconds();
+	for (int32 Index = Bursts.Num() - 1; Index >= 0; --Index)
+	{
+		if (Now < Bursts[Index].Value) continue;
+		if (UNiagaraComponent* FX = Bursts[Index].Key.Get()) FX->Deactivate();
+		Bursts.RemoveAtSwap(Index);
+	}
+}
+
+void UTerDroneCarrierDeathComponent::SpawnDebrisFX()
+{
+	// 모든 조각을 섞어 한 바퀴씩 돌며 튀긴다(무작위로만 고르면 일부 조각에 몰린다).
+	if (DebrisBag.IsEmpty())
+	{
+		for (UStaticMeshComponent* Piece : Chunks) if (Piece) DebrisBag.Add(Piece);
+		for (UStaticMeshComponent* Piece : Panels) if (Piece) DebrisBag.Add(Piece);
+		for (int32 Index = DebrisBag.Num() - 1; Index > 0; --Index) DebrisBag.Swap(Index, FMath::RandRange(0, Index));
+	}
+	const UStaticMeshComponent* Piece = nullptr;
+	while (!Piece && !DebrisBag.IsEmpty()) Piece = DebrisBag.Pop().Get();
+	if (!Piece) return;
+
+	// 조각의 테두리(절단면) 쪽 한 점에서 위로 튄다.
+	const FBoxSphereBounds& Bounds = Piece->Bounds;
+	const FVector Offset(FMath::FRandRange(-1.0f, 1.0f), FMath::FRandRange(-1.0f, 1.0f), FMath::FRandRange(0.0f, 1.0f));
+	const FVector At = Bounds.Origin + Offset * Bounds.BoxExtent * 0.8;
+	const FRotator Facing = (FVector::UpVector + FMath::VRand() * 0.5).Rotation();
+	const FVector Scale(DebrisFXScale);
+	if (!HoleSparkFX.IsEmpty())
+	{
+		if (UNiagaraSystem* Spark = HoleSparkFX[FMath::RandRange(0, HoleSparkFX.Num() - 1)])
+		{
+			SpawnBurst(Spark, At, Facing, Scale, SparkBurstTime);
+		}
+	}
+	if (!HoleElectricFX.IsEmpty() && FMath::FRand() < 0.4f)
+	{
+		if (UNiagaraSystem* Arc = HoleElectricFX[FMath::RandRange(0, HoleElectricFX.Num() - 1)])
+		{
+			SpawnBurst(Arc, At, Facing, Scale, SparkBurstTime);
+		}
+	}
+}
+
+void UTerDroneCarrierDeathComponent::Explode(const FVector& GroundPoint)
+{
+	using namespace TerDroneCarrierDeathPrivate;
+	Phase = ETerDroneCarrierDeathPhase::Exploded;
+	Elapsed = 0.0f;
+	// 폭발 직후 잠깐은 큰 불꽃만 보이게, 조각 불꽃은 조금 뒤부터 튄다.
+	NextHoleFXTime = FinalExplosionEmitTime;
+	AActor* Owner = GetOwner();
+	UWorld* World = GetWorld();
+	const FVector Center = GetCenter();
+
+	for (UNiagaraSystem* FX : FinalExplosionFX)
+	{
+		if (FX) SpawnBurst(FX, Center, FRotator::ZeroRotator, FVector(FinalExplosionScale), FinalExplosionEmitTime);
+	}
+
+	// 껍데기 조각과 남은 장갑이 LED 줄을 따라 갈라져 바깥으로 흩어진다.
+	auto Blast = [&](UStaticMeshComponent* Piece)
+	{
+		if (!Piece || Piece->IsSimulatingPhysics()) return;
+		const FVector Out = (Piece->Bounds.Origin - Center).GetSafeNormal();
+		const FVector Linear = Out * ChunkEjectSpeed * FMath::FRandRange(0.8f, 1.2f) + FVector(0.0, 0.0, ChunkUpSpeed * FMath::FRandRange(0.6f, 1.2f));
+		Launch(Piece, Linear, FMath::VRand() * ChunkSpin);
+	};
+	for (UStaticMeshComponent* Piece : Chunks) Blast(Piece);
+	for (UStaticMeshComponent* Piece : Panels) Blast(Piece);
+	if (Core) Core->SetVisibility(false);
+
+	SetHullPower(0.0f);
+	if (InteriorMID)
+	{
+		// 내부는 다 켜진 채로 두고, 모니터 일부만 깜빡인다.
+		InteriorMID->SetScalarParameterValue(PowerName, 1.0f);
+		InteriorMID->SetScalarParameterValue(FlickerName, 1.0f);
+	}
+
+	// 조각 외의 본체 부속(추진기·라벨·해치·연기·조명)은 폭발과 함께 사라진다.
+	TInlineComponentArray<USceneComponent*> Components(Owner);
+	for (USceneComponent* Component : Components)
+	{
+		if (Chunks.Contains(Component) || Panels.Contains(Component) || Component == Core) continue;
+		if (UNiagaraComponent* Niagara = Cast<UNiagaraComponent>(Component)) Niagara->Deactivate();
+		if (ULightComponent* Light = Cast<ULightComponent>(Component)) Light->SetVisibility(false);
+		if (UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(Component))
+		{
+			Primitive->SetHiddenInGame(true);
+			Primitive->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+		if (const UChildActorComponent* ChildComponent = Cast<UChildActorComponent>(Component))
+		{
+			if (AActor* Child = ChildComponent->GetChildActor())
+			{
+				Child->SetActorHiddenInGame(true);
+				Child->SetActorEnableCollision(false);
+			}
+		}
+	}
+
+	// 안에 있던 드론 시체들이 조각난 채 튀어나온다.
+	if (CorpseDroneClass)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		for (int32 Index = 0; Index < CorpseCount; ++Index)
+		{
+			const FVector Out = (FMath::VRand() * FVector(1.0, 1.0, 0.4) + FVector(0.0, 0.0, 0.3)).GetSafeNormal();
+			const FVector At = Center + Out * BodyRadius * 0.35;
+			ATerStrafeDrone* Corpse = World->SpawnActor<ATerStrafeDrone>(CorpseDroneClass, At, FRotator(FMath::FRandRange(-60.0f, 60.0f), FMath::FRandRange(0.0f, 360.0f), FMath::FRandRange(-90.0f, 90.0f)), Params);
+			if (!Corpse) continue;
+			Corpse->BlowApart(Out * CorpseEjectSpeed + FVector(0.0, 0.0, ChunkUpSpeed), DebrisLifetime);
+			Corpse->SetLifeSpan(DebrisLifetime + 1.0f);
+		}
+	}
+
+	if (DebrisLifetime > 0.0f) Owner->SetLifeSpan(DebrisLifetime);
+}
+
+void UTerDroneCarrierDeathComponent::TickComponent(const float DeltaTime, const ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	using namespace TerDroneCarrierDeathPrivate;
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	Elapsed += DeltaTime;
+	StopFinishedBursts();
+	USceneComponent* PivotComponent = Pivot.Get();
+
+	if (Phase == ETerDroneCarrierDeathPhase::Exploded)
+	{
+		// 폭발 불꽃은 잠깐만 뿜고, 이후엔 흩어진 조각에서 가끔 작은 불꽃이 튄다.
+		if (Elapsed >= NextHoleFXTime)
+		{
+			SpawnDebrisFX();
+			NextHoleFXTime = Elapsed + FMath::FRandRange(DebrisFXIntervalMin, DebrisFXIntervalMax);
+		}
+
+		// 절단면의 붉은 빛이 서서히 식는다.
+		const float Alpha = CutFaceCoolTime > 0.0f ? FMath::Clamp(Elapsed / CutFaceCoolTime, 0.0f, 1.0f) : 1.0f;
+		if (CutMID) CutMID->SetScalarParameterValue(HeatName, FMath::Lerp(1.0f, CutFaceMinHeat, Alpha));
+		if (Alpha >= 1.0f && Bursts.IsEmpty()) SetComponentTickEnabled(false);
+		return;
+	}
+	if (!PivotComponent) return;
+
+	// 공중에서 점점 거세게 떤다. 표면 LED와 내부 회로가 불규칙하게 깜빡인다.
+	const float ShakeAlpha = ShakeDuration > 0.0f ? FMath::Clamp(Elapsed / ShakeDuration, 0.0f, 1.0f) : 1.0f;
+	const float Amplitude = ShakeAmplitude * (1.0f + ShakeAlpha);
+	const FRotator Jitter(FMath::FRandRange(-1.0f, 1.0f) * ShakeAngle, FMath::FRandRange(-1.0f, 1.0f) * ShakeAngle, FMath::FRandRange(-1.0f, 1.0f) * ShakeAngle);
+	PivotComponent->SetRelativeLocationAndRotation(PivotBase.GetLocation() + FMath::VRand() * Amplitude * FMath::FRand(),
+		PivotBase.Rotator() + Jitter * (0.5f + ShakeAlpha));
+	if (Elapsed >= NextFlickerTime)
+	{
+		NextFlickerTime = Elapsed + FMath::FRandRange(0.04f, 0.12f);
+		SetHullPower(FMath::FRand() < 0.35f ? FMath::FRandRange(0.0f, 0.2f) : FMath::FRandRange(0.6f, 1.0f));
+		if (InteriorMID) InteriorMID->SetScalarParameterValue(FlickerName, ShakeAlpha);
+	}
+
+	for (int32 Index = 0; Index < Panels.Num(); ++Index)
+	{
+		if (!PanelPopped[Index] && Elapsed >= PanelPopTimes[Index]) PopPanel(Index);
+	}
+	if (Elapsed >= NextHoleFXTime && !HoleLocal.IsEmpty())
+	{
+		SpawnHoleFX();
+		NextHoleFXTime = Elapsed + FMath::FRandRange(HoleFXIntervalMin, HoleFXIntervalMax);
+	}
+
+	if (Phase == ETerDroneCarrierDeathPhase::Shaking)
+	{
+		if (Elapsed >= ShakeDuration)
+		{
+			Phase = ETerDroneCarrierDeathPhase::Falling;
+			FallSpeed = 0.0f;
+		}
+		return;
+	}
+
+	// 낙하: 구 아래가 지면에 닿으면 폭발한다. 캐릭터·드론은 무시한다.
+	FallSpeed += FallGravity * DeltaTime;
+	const float Step = FallSpeed * DeltaTime;
+	const FVector Center = GetCenter();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerDroneCarrierFall), false, GetOwner());
+	for (TActorIterator<APawn> It(GetWorld()); It; ++It)
+	{
+		if (*It != GetOwner()) Params.AddIgnoredActor(*It);
+	}
+	FHitResult Ground;
+	const bool bHit = GetWorld()->LineTraceSingleByChannel(Ground, Center, Center - FVector(0.0, 0.0, BodyRadius + Step + 5.0), ECC_Visibility, Params);
+	if (bHit || Elapsed > ShakeDuration + 4.0f)
+	{
+		if (bHit) GetOwner()->AddActorWorldOffset(FVector(0.0, 0.0, Ground.ImpactPoint.Z + BodyRadius - Center.Z));
+		Explode(bHit ? Ground.ImpactPoint : Center - FVector(0.0, 0.0, BodyRadius));
+		return;
+	}
+	GetOwner()->AddActorWorldOffset(FVector(0.0, 0.0, -Step));
+}

@@ -31,6 +31,8 @@ enum class ETerDroneCarrierPowerState : uint8
 	Active
 };
 class UTerAbilitySystemComponent;
+class UTerDroneSquadComponent;
+class UTerDroneCarrierDeathComponent;
 class UTerAdaptivePoiseComponent;
 class UTerScannableComponent;
 class UTerEnemyAttributeSet;
@@ -66,6 +68,10 @@ public:
 	/** 플레이어를 인지해 홀로그램이 완전히 붉어진 뒤 true. */
 	UFUNCTION(BlueprintPure, Category="DroneCarrier|Perception")
 	bool IsInCombat() const { return bInCombat; }
+
+	/** 개발용: 실제 피해 경로로 치명타를 넣어 사망 연출을 확인한다(쉬핑 빌드에서는 아무것도 하지 않는다). */
+	UFUNCTION(BlueprintCallable, Category="DroneCarrier|Debug", meta=(DevelopmentOnly))
+	void DebugKill();
 
 protected:
 	virtual void PostInitializeComponents() override;
@@ -114,6 +120,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Power", meta=(MultiLine="true"))
 	FText DormantScanDescription;
 
+	/** 전투가 시작되면 드론을 내보내고, 모체가 파괴되면 모두 떨군다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="DroneCarrier|Drone")
+	TObjectPtr<UTerDroneSquadComponent> DroneSquad;
+
+	/** 사망 연출: 떨림 → 장갑 파열(스파크·전기) → 낙하 → LED 줄을 따라 조각나는 폭발. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="DroneCarrier|Death")
+	TObjectPtr<UTerDroneCarrierDeathComponent> DeathComponent;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="GAS")
 	TObjectPtr<UTerAbilitySystemComponent> AbilitySystemComponent;
 
@@ -142,7 +156,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat", meta=(RowType="/Script/TerEnemy.TerEnemyStatusTableRow"))
 	FDataTableRowHandle BalanceRow;
 
-	/** 사망 후 액터 제거까지의 시간. 0이면 제거하지 않는다. */
+	/** 사망 후 액터 제거까지의 시간(사망 연출 컴포넌트에 조각 메시가 없을 때만). 0이면 제거하지 않는다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat", meta=(ClampMin="0", Units="s"))
 	float DeathLifeSpan = 3.0f;
 

@@ -5,6 +5,9 @@
 #include "Combat/Component/TerAdaptivePoiseComponent.h"
 #include "Combat/Component/TerMonsterDamageReceiverComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Combat/Damage/TerCombatHitDispatcher.h"
+#include "Common/TerDroneSquadComponent.h"
+#include "Common/TerDroneCarrierDeathComponent.h"
 #include "Data/TerEnemyAttributeSet.h"
 #include "Data/TerEnemyStatusTableRow.h"
 #include "UI/Viewmodel/TerTargetInfoViewModel.h"
@@ -64,6 +67,8 @@ ATerDroneCarrierSphere::ATerDroneCarrierSphere()
 	DamageReceiverComponent = CreateDefaultSubobject<UTerMonsterDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
 	PoiseComponent = CreateDefaultSubobject<UTerAdaptivePoiseComponent>(TEXT("PoiseComponent"));
+	DroneSquad = CreateDefaultSubobject<UTerDroneSquadComponent>(TEXT("DroneSquad"));
+	DeathComponent = CreateDefaultSubobject<UTerDroneCarrierDeathComponent>(TEXT("DeathComponent"));
 }
 
 UAbilitySystemComponent* ATerDroneCarrierSphere::GetAbilitySystemComponent() const
@@ -73,8 +78,11 @@ UAbilitySystemComponent* ATerDroneCarrierSphere::GetAbilitySystemComponent() con
 
 bool ATerDroneCarrierSphere::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
-	return PowerState == ETerDroneCarrierPowerState::Active
+	const bool bHit = PowerState == ETerDroneCarrierPowerState::Active
 		&& DamageReceiverComponent && DamageReceiverComponent->ReceiveCombatHit(Request);
+	// 모체를 때리는 동안 드론이 더 자주 덮친다.
+	if (bHit) DroneSquad->NotifyOwnerAttacked();
+	return bHit;
 }
 
 bool ATerDroneCarrierSphere::TryGetLockOnLocation(FVector& OutLocation) const
@@ -378,6 +386,7 @@ void ATerDroneCarrierSphere::UpdateAlert(const float DeltaSeconds)
 		SetHologram(HologramCombatColor, 1.0f);
 		// 전투 중에는 거리 유지 이동을 위해 항상 틱한다.
 		SetActorTickEnabled(true);
+		DroneSquad->StartSquad(PerceivedTarget.Get());
 		OnDroneCarrierCombatStarted(PerceivedTarget.Get());
 		return;
 	}
@@ -733,6 +742,20 @@ void ATerDroneCarrierSphere::GetHoverPose(FVector& OutLocation, FRotator& OutRot
 	OutRotation = FRotator(Sway * HoverSwayPitch, Sway * HoverSwayYaw, 0.0f);
 }
 
+void ATerDroneCarrierSphere::DebugKill()
+{
+#if !UE_BUILD_SHIPPING
+	FTerCombatHitDispatchParams Params;
+	Params.SourceAbilitySystem = AbilitySystemComponent;
+	Params.Target = this;
+	Params.SourceObject = this;
+	Params.HitId = TEXT("DebugKill");
+	Params.FixedDamage = 1.0e7f;
+	Params.AttackDirection = -GetActorForwardVector();
+	FTerCombatHitDispatcher::Dispatch(Params);
+#endif
+}
+
 void ATerDroneCarrierSphere::HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection)
 {
 	if (Result.Reaction != ETerCombatReaction::Death) return;
@@ -740,8 +763,11 @@ void ATerDroneCarrierSphere::HandleCombatReaction(FTerCombatReactionResult Resul
 	GetWorldTimerManager().ClearTimer(PerceptionTimer);
 	bAlerting = false;
 	SetActorTickEnabled(false);
+	DroneSquad->StopSquad();
+	Hurtbox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	OnDroneCarrierDied(AttackDirection);
-	if (DeathLifeSpan > 0.0f) SetLifeSpan(DeathLifeSpan);
+	// 조각 메시가 준비돼 있으면 사망 연출이 끝난 뒤 스스로 정리한다.
+	if (!DeathComponent->BeginDeath(AttackDirection) && DeathLifeSpan > 0.0f) SetLifeSpan(DeathLifeSpan);
 }
 
 void ATerDroneCarrierSphere::InitAbilitySystemComponent()
