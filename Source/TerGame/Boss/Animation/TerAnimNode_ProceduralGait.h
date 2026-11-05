@@ -109,6 +109,11 @@ struct TERGAME_API FTerAnimNode_ProceduralGait : public FAnimNode_SkeletalContro
 	UPROPERTY(EditAnywhere, Category="Settings|Attack")
 	FName AttackLeanCurve = TEXT("LegAttackLean");
 
+	// 찍는 동안 발(foot)의 종아리 기준 각도를 입력 자세(Idle) 그대로 유지한다. 끄면 발이 컴포넌트 기준 입력 방향을 유지해
+	// 종아리 각도가 바뀔 때 꺾여 보인다. LegAttack 가중치만큼 블렌드.
+	UPROPERTY(EditAnywhere, Category="Settings|Attack")
+	bool bKeepAttackFootAngle = true;
+
 	// Lean 1일 때 몸(골반)이 목표 쪽으로 옮겨 가는 거리와 내려앉는 깊이(메시 공간 cm).
 	UPROPERTY(EditAnywhere, Category="Settings|Attack", meta=(ClampMin="0"))
 	float AttackLeanDistance = 30.0f;

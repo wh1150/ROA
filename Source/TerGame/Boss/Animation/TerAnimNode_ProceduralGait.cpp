@@ -305,6 +305,13 @@ void FTerAnimNode_ProceduralGait::EvaluateSkeletalControl_AnyThread(FComponentSp
 		FTransform Thigh = InThigh, Calf = InCalf, Foot = InFoot;
 		AnimationCore::SolveTwoBoneIK(Thigh, Calf, Foot, InCalf.GetLocation(), FootTarget, false, 1.0, 1.0);
 		Foot.SetRotation(InFoot.GetRotation());
+		if (Frame.AttackWeight > 0.0f && bKeepAttackFootAngle)
+		{
+			// 찍는 다리는 IK로 돌아간 종아리에 평소 발 각도(입력 자세의 종아리 기준 회전)를 그대로 붙인다.
+			const FQuat FootInCalf = InCalf.GetRotation().Inverse() * InFoot.GetRotation();
+			const FQuat Kept = (Calf.GetRotation() * FootInCalf).GetNormalized();
+			Foot.SetRotation(FQuat::Slerp(Foot.GetRotation(), Kept, Frame.AttackWeight).GetNormalized());
+		}
 		if (Frame.AnimWeight > 0.0f)
 		{
 			Thigh.BlendWith(InThigh, Frame.AnimWeight);
