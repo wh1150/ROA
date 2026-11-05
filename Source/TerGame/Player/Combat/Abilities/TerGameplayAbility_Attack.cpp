@@ -1097,6 +1097,7 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 		Params.PoiseDamage *= Trace->GetDamageMultiplier();
 	}
 	Params.AttackType = AttackData->AttackType;
+	Params.HitScreenEffectOverride = AttackData->HitScreenEffectOverride;
 	Params.ReactionStage = TerCombatReactionStages::ResolveOverride(ReactionStageOverride, AttackData->DamageSettings.ReactionStage);
 	const UTerWeaponPresentationComponent* Presentation = Avatar
 		? Avatar->FindComponentByClass<UTerWeaponPresentationComponent>() : nullptr;

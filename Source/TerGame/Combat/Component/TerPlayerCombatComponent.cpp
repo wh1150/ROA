@@ -498,7 +498,7 @@ void UTerPlayerCombatComponent::HandleAttackResolved(
 		return;
 	}
 
-	// Entry selection: the camera index resolves the primary tier; result entries are additive.
+	// Entry selection: an authored override replaces the primary tier; result entries are additive.
 	const FGameplayTag AttackStage = CombatHitData.GetReactionStage();
 	const FGameplayTag ResultEntries[] =
 	{
@@ -516,10 +516,6 @@ void UTerPlayerCombatComponent::HandleAttackResolved(
 	FVector BodyCenter = FVector::ZeroVector;
 	const bool bHasBodyCenter = Hit && TerPlayerCombatComponentPrivate::TryGetScreenEffectBodyCenter(*Hit, BodyCenter);
 	const FVector* FocusLocation = bHasBodyCenter ? &BodyCenter : nullptr;
-	if (!Resolution.bArmorOnly)
-	{
-		Camera->PlayAttackScreenEffect(Attacker, AttackStage, FocusLocation, ImpactPoint);
-	}
 	FTerScreenEffectRequest Request;
 	Request.Target = Attacker;
 	Request.Instigator = Attacker;
@@ -533,6 +529,20 @@ void UTerPlayerCombatComponent::HandleAttackResolved(
 	{
 		Request.ImpactPoint = *ImpactPoint;
 	}
+
+	if (!Resolution.bArmorOnly)
+	{
+		if (CombatHitData.HitScreenEffectOverride.IsValid())
+		{
+			Request.EntryTag = CombatHitData.HitScreenEffectOverride;
+			Camera->PlayScreenEffect(Request);
+		}
+		else
+		{
+			Camera->PlayAttackScreenEffect(Attacker, AttackStage, FocusLocation, ImpactPoint);
+		}
+	}
+
 	for (const FGameplayTag Entry : ResultEntries)
 	{
 		if (Entry.IsValid())

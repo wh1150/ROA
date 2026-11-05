@@ -57,6 +57,7 @@ bool FTerCombatHitDispatcher::Dispatch(const FTerCombatHitDispatchParams& Params
 	CombatHitData.AttackType = Params.AttackType;
 	CombatHitData.SetReactionStage(Params.ReactionStage);
 	CombatHitData.AttackTag = Params.AttackTag;
+	CombatHitData.HitScreenEffectOverride = Params.HitScreenEffectOverride;
 	CombatEffectContext->SetCombatHitData(CombatHitData);
 
 	FTerCombatHitRequest Request;

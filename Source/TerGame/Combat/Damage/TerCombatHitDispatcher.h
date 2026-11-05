@@ -31,6 +31,8 @@ struct TERGAME_API FTerCombatHitDispatchParams
 	ETerAttackType AttackType = ETerAttackType::Weak;
 	/** Optional attack identity (e.g. Ter.Attack.Crunch.Punch) for receiver-side presentation. */
 	FGameplayTag AttackTag;
+	/** Optional hit presentation entry captured from the attack data at contact time. */
+	FGameplayTag HitScreenEffectOverride;
 };
 
 /** Builds the shared combat context and routes its transient specs to a damageable target. */
