@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BoneControllers/AnimNode_SkeletalControlBase.h"
+#include "Boss/Animation/TerGaitStateComponent.h"
 #include "TerAnimNode_ProceduralGait.generated.h"
 
 USTRUCT(BlueprintInternalUseOnly)
@@ -85,12 +86,22 @@ struct TERGAME_API FTerAnimNode_ProceduralGait : public FAnimNode_SkeletalContro
 	UPROPERTY(EditAnywhere, Category="Settings|Body", meta=(ClampMin="0.01", Units="s"))
 	float LandingDipTime = 0.3f;
 
+	// 다리 애니메이션 커브가 한 업데이트에 이만큼 넘게 떨어지면(몽타주 중단 등) 직전 자세에서 이 시간 동안 이어 붙인다.
+	UPROPERTY(EditAnywhere, Category="Settings|Anim", meta=(ClampMin="0", ClampMax="1"))
+	float ReleaseSnapThreshold = 0.2f;
+
+	UPROPERTY(EditAnywhere, Category="Settings|Anim", meta=(ClampMin="0.01", Units="s"))
+	float ReleaseBlendTime = 0.2f;
+
 	// 한 프레임에 컴포넌트가 이만큼(cm) 넘게 움직이면 순간이동으로 보고 발을 기본 위치로 되돌린다.
 	UPROPERTY(EditAnywhere, Category="Settings", meta=(ClampMin="0"))
 	float TeleportDistance = 500.0f;
 
 	virtual void EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) override;
 	virtual bool IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones) override;
+	// 게임 스레드에서 직전 평가의 다리 상태를 소유 액터의 UTerGaitStateComponent에 올린다.
+	virtual bool HasPreUpdate() const override { return true; }
+	virtual void PreUpdate(const UAnimInstance* InAnimInstance) override;
 
 protected:
 	virtual void UpdateInternal(const FAnimationUpdateContext& Context) override;
@@ -103,8 +114,14 @@ private:
 		FVector SwingStartWorld = FVector::ZeroVector;
 		FVector SwingTargetWorld = FVector::ZeroVector;   // 발을 뗄 때 정하고 이후 천천히만 보정한다
 		float SwingAlpha = 1.0f;     // 1 = 디딤
-		bool bAnimated = false;      // 입력 애니메이션이 이 다리를 맡는 중
+		bool bAnimated = false;      // 입력 애니메이션이 이 다리를 (일부라도) 맡는 중
 		bool bInitialized = false;
+		float LastAnimWeight = 0.0f;
+		// 애니메이션이 갑자기 다리를 놓으면(몽타주 중단 등) 마지막 출력 자세에서 이어 붙인다.
+		FTransform LastOutput[3];
+		FTransform ReleaseFrom[3];
+		float ReleaseElapsed = 1.0e6f;
+		bool bHasLastOutput = false;
 	};
 
 	TArray<FLegState> States;
@@ -116,5 +133,8 @@ private:
 	FVector SmoothedVelocity = FVector::ZeroVector;   // 월드 cm/s (평면)
 	float SmoothedYawRate = 0.0f;                     // deg/s
 	bool bMovingLatched = false;
+	TArray<FTerGaitLegState> PublishedStates;   // 평가 스레드가 쓰고 PreUpdate(게임 스레드)가 읽는다
+	TWeakObjectPtr<UTerGaitStateComponent> StateComponent;
+	bool bLookedUpStateComponent = false;
 	bool bHasLastComponent = false;
 };

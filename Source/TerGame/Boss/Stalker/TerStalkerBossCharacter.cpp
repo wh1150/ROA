@@ -1,5 +1,7 @@
 #include "Boss/Stalker/TerStalkerBossCharacter.h"
 
+#include "Boss/Animation/TerGaitStateComponent.h"
+
 namespace StalkerBossCharacterPrivate
 {
 	// 다리 뼈는 왼쪽(_l*)이 +X, 오른쪽(_r*)이 -X 방향으로 뻗는다.
@@ -12,6 +14,7 @@ AStalkerBossCharacter::AStalkerBossCharacter(const FObjectInitializer& ObjectIni
 	: Super(ObjectInitializer)
 {
 	using namespace StalkerBossCharacterPrivate;
+	GaitState = CreateDefaultSubobject<UTerGaitStateComponent>(TEXT("GaitState"));
 	// pelvis/turrete는 로컬 Y가 위, 로컬 Z가 뒤쪽이다.
 	AddHurtbox(TEXT("Hurtbox_Body"), EAIHitRegion::Body, TEXT("pelvis"), FVector(110, 60, 140), FVector(0, 20, 0));
 	AddHurtbox(TEXT("Hurtbox_Turret"), EAIHitRegion::Head, TEXT("turrete"), FVector(60, 50, 110), FVector(0, 40, 0));

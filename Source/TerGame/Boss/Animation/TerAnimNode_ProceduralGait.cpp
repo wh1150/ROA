@@ -1,6 +1,8 @@
 #include "Boss/Animation/TerAnimNode_ProceduralGait.h"
 
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
+#include "GameFramework/Actor.h"
 #include "TwoBoneIK.h"
 
 void FTerAnimNode_ProceduralGait::UpdateInternal(const FAnimationUpdateContext& Context)
@@ -17,6 +19,20 @@ void FTerAnimNode_ProceduralGait::InitializeBoneReferences(const FBoneContainer&
 		Leg.ThighBone.Initialize(RequiredBones);
 		Leg.CalfBone.Initialize(RequiredBones);
 		Leg.FootBone.Initialize(RequiredBones);
+	}
+}
+
+void FTerAnimNode_ProceduralGait::PreUpdate(const UAnimInstance* InAnimInstance)
+{
+	if (!bLookedUpStateComponent)
+	{
+		bLookedUpStateComponent = true;
+		const AActor* Owner = InAnimInstance ? InAnimInstance->GetOwningActor() : nullptr;
+		StateComponent = Owner ? Owner->FindComponentByClass<UTerGaitStateComponent>() : nullptr;
+	}
+	if (UTerGaitStateComponent* Component = StateComponent.Get(); Component && !PublishedStates.IsEmpty())
+	{
+		Component->PublishLegStates(PublishedStates);
 	}
 }
 
@@ -101,18 +117,26 @@ void FTerAnimNode_ProceduralGait::EvaluateSkeletalControl_AnyThread(FComponentSp
 			State.PlantedWorld = ToWorld.TransformPosition(Leg.HomeLocation);
 			State.bInitialized = true;
 		}
-		if (Frame.AnimWeight >= 0.5f)
+		// 커브가 갑자기 크게 떨어지면(몽타주 중단 등) 직전 출력 자세에서 이어 붙인다.
+		if (State.LastAnimWeight - Frame.AnimWeight > ReleaseSnapThreshold && State.bHasLastOutput)
 		{
+			for (int32 Bone = 0; Bone < 3; ++Bone) { State.ReleaseFrom[Bone] = State.LastOutput[Bone]; }
+			State.ReleaseElapsed = 0.0f;
+		}
+		State.LastAnimWeight = Frame.AnimWeight;
+		if (bAdvance) { State.ReleaseElapsed += Dt; }
+		if (Frame.AnimWeight > UE_KINDA_SMALL_NUMBER)
+		{
+			// 애니메이션이 다리를 맡는 동안 걸음은 멈추고, 디딤 위치는 애니메이션 발을 바닥 높이로 따라간다.
+			// 커브가 0으로 내려가면 그 자리에 디딘 채로 절차적 걸음이 이어받는다.
 			State.bAnimated = true;
 			State.SwingAlpha = 1.0f;
+			FVector AnimFoot = Output.Pose.GetComponentSpaceTransform(Frame.Foot).GetLocation();
+			AnimFoot.Z = Leg.HomeLocation.Z;
+			State.PlantedWorld = ToWorld.TransformPosition(AnimFoot);
 			continue;
 		}
-		if (State.bAnimated)
-		{
-			// 애니메이션이 놓고 간 자리를 새 디딤 위치로 삼아 순간이동 없이 절차적으로 돌아온다.
-			State.bAnimated = false;
-			State.PlantedWorld = ToWorld.TransformPosition(Output.Pose.GetComponentSpaceTransform(Frame.Foot).GetLocation());
-		}
+		State.bAnimated = false;
 		const FVector Offset = ToWorld.TransformVector(Leg.HomeLocation);
 		const FVector HomeVelocity = SmoothedVelocity + FMath::DegreesToRadians(SmoothedYawRate) * FVector(-Offset.Y, Offset.X, 0.0f);
 		FastestHomeSpeed = FMath::Max(FastestHomeSpeed, static_cast<float>(HomeVelocity.Size2D()) / Scale);
@@ -191,11 +215,11 @@ void FTerAnimNode_ProceduralGait::EvaluateSkeletalControl_AnyThread(FComponentSp
 		OutBoneTransforms.Add(FBoneTransform(PelvisIndex, Pelvis));
 	}
 
+	PublishedStates.SetNum(Legs.Num());
 	for (int32 Index = 0; Index < Legs.Num(); ++Index)
 	{
 		const FLegFrame& Frame = Frames[Index];
-		const FLegState& State = States[Index];
-		if (State.bAnimated) { continue; }
+		FLegState& State = States[Index];
 		FTransform InThigh = Output.Pose.GetComponentSpaceTransform(Frame.Thigh);
 		FTransform InCalf = Output.Pose.GetComponentSpaceTransform(Frame.Calf);
 		FTransform InFoot = Output.Pose.GetComponentSpaceTransform(Frame.Foot);
@@ -227,6 +251,27 @@ void FTerAnimNode_ProceduralGait::EvaluateSkeletalControl_AnyThread(FComponentSp
 			Calf.BlendWith(InCalf, Frame.AnimWeight);
 			Foot.BlendWith(InFoot, Frame.AnimWeight);
 		}
+		FTransform* const Result[3] = { &Thigh, &Calf, &Foot };
+		if (State.ReleaseElapsed < ReleaseBlendTime)
+		{
+			const float ReleaseAlpha = FMath::SmoothStep(0.0f, 1.0f, State.ReleaseElapsed / ReleaseBlendTime);
+			for (int32 Bone = 0; Bone < 3; ++Bone)
+			{
+				const FTransform Target = *Result[Bone];
+				Result[Bone]->Blend(State.ReleaseFrom[Bone], Target, ReleaseAlpha);
+			}
+		}
+		for (int32 Bone = 0; Bone < 3; ++Bone) { State.LastOutput[Bone] = *Result[Bone]; }
+		State.bHasLastOutput = true;
+
+		FTerGaitLegState& Published = PublishedStates[Index];
+		Published.FootBone = Legs[Index].FootBone.BoneName;
+		Published.AnimWeight = Frame.AnimWeight;
+		Published.SwingAlpha = State.SwingAlpha;
+		// 몽타주가 끊겨 직전 자세에서 이어 붙이는 동안에도 아직 애니메이션이 놓고 간 자세라 Animated로 본다.
+		Published.Phase = State.bAnimated || State.ReleaseElapsed < ReleaseBlendTime ? ETerGaitLegPhase::Animated
+			: (State.SwingAlpha < 1.0f ? ETerGaitLegPhase::Swinging : ETerGaitLegPhase::Planted);
+		Published.FootLocation = State.bAnimated ? ToWorld.TransformPosition(InFoot.GetLocation()) : FootWorld;
 		OutBoneTransforms.Add(FBoneTransform(Frame.Thigh, Thigh));
 		OutBoneTransforms.Add(FBoneTransform(Frame.Calf, Calf));
 		OutBoneTransforms.Add(FBoneTransform(Frame.Foot, Foot));
