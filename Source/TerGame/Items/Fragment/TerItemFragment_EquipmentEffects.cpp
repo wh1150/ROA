@@ -22,10 +22,14 @@ bool UTerItemFragment_EquipmentEffects::GetEffectSource(const UTerItemDefinition
 	for (int32 Index = 0; Index < Effects.Num(); ++Index)
 	{
 		const auto& Entry = Effects[Index];
-		const auto* Row = ResolveEffectRow(Entry, Definition, Error);
-		if (!Row) return false;
-		auto& Resolved = Source.Effects.Add_GetRef(FTerEquipmentEffectDefinition::FromRow(Entry, *Row));
-		Resolved.SourceLabel = TerEquipmentValidation::Path(&Definition, FString::Printf(TEXT("EquipmentEffects.Effects[%d]"), Index), Entry.MagnitudeRow.DataTable, Entry.MagnitudeRow.RowName);
+		const auto* Row = ResolveEffectRow(Entry, Definition, Index, Error);
+		if (!Row)
+		{
+			return false;
+		}
+		Source.Effects.Add(FTerEquipmentEffectDefinition::FromRow(Entry, *Row,
+			TerEquipmentValidation::Path(&Definition, FString::Printf(TEXT("EquipmentEffects.Effects[%d]"), Index),
+				Entry.MagnitudeRow.DataTable, Entry.MagnitudeRow.RowName)));
 	}
 	OutSource = MoveTemp(Source);
 	return true;
@@ -45,12 +49,28 @@ bool UTerItemFragment_EquipmentEffects::ValidateSetMembership(const UTerItemDefi
 const FTerEquipmentEffectRow* UTerItemFragment_EquipmentEffects::ResolveEffectRow(
 	const FTerEquipmentEffectEntry& Entry, const UTerItemDefinition& Definition, FString& Error) const
 {
+	const int32 Index = Effects.IndexOfByPredicate([&Entry](const auto& Candidate)
+	{
+		return &Candidate == &Entry;
+	});
+	return ResolveEffectRow(Entry, Definition, Index, Error);
+}
+
+const FTerEquipmentEffectRow* UTerItemFragment_EquipmentEffects::ResolveEffectRow(
+	const FTerEquipmentEffectEntry& Entry, const UTerItemDefinition& Definition, const int32 Index, FString& Error) const
+{
 	TArray<FString> Errors;
-	const int32 Index = Effects.IndexOfByPredicate([&](const auto& Candidate) { return &Candidate == &Entry; });
-	const FString Location = TerEquipmentValidation::Path(&Definition,
-		FString::Printf(TEXT("EquipmentEffects.Effects[%d].MagnitudeRow"), Index), Entry.MagnitudeRow.DataTable, Entry.MagnitudeRow.RowName);
-	const auto* Row = TerEquipmentValidation::CollectRow<FTerEquipmentEffectRow>(Entry.MagnitudeRow, Location, Errors);
-	if (!Errors.IsEmpty()) { Error = Errors[0]; return nullptr; }
+	const auto* Row = TerEquipmentValidation::CollectRowDeferred<FTerEquipmentEffectRow>(Entry.MagnitudeRow, [&]()
+	{
+		return TerEquipmentValidation::Path(&Definition,
+			FString::Printf(TEXT("EquipmentEffects.Effects[%d].MagnitudeRow"), Index),
+			Entry.MagnitudeRow.DataTable, Entry.MagnitudeRow.RowName);
+	}, Errors);
+	if (!Errors.IsEmpty())
+	{
+		Error = Errors[0];
+		return nullptr;
+	}
 	return Row;
 }
 
@@ -78,8 +98,8 @@ EDataValidationResult UTerItemFragment_EquipmentEffects::ValidateFragment(
 		const auto* Row = CollectRow<FTerEquipmentEffectRow>(Entry.MagnitudeRow, Location + TEXT(".MagnitudeRow"), Errors);
 		if (Row && Row->ItemRowName != Definition.GetRowName()) Errors.Add(Message(Location + TEXT(".ItemRowName"), TEXT("아이템 row 이름과 다름"), Row->ItemRowName.ToString(), Definition.GetRowName().ToString()));
 		// Validate entry-authored fields even when its selected row cannot be resolved.
-		FTerEquipmentEffectDefinition Resolved = FTerEquipmentEffectDefinition::FromRow(Entry, Row ? *Row : FTerEquipmentEffectRow());
-		Resolved.SourceLabel = Location;
+		FTerEquipmentEffectDefinition Resolved = FTerEquipmentEffectDefinition::FromRow(
+			Entry, Row ? *Row : FTerEquipmentEffectRow(), Location);
 		Source.Effects.Reset();
 		Source.Effects.Add(MoveTemp(Resolved));
 		Result = CombineDataValidationResults(Result, Source.ValidateData(Context, Row != nullptr));
@@ -110,10 +130,11 @@ void UTerItemFragment_EquipmentEffects::GetInfoRows(const UTerItemInstance& Inst
 		for (int32 Index = 0; Index < Effects.Num(); ++Index)
 		{
 			const auto& Entry = Effects[Index];
-			if (const auto* Row = ResolveEffectRow(Entry, *Definition, Error))
+			if (const auto* Row = ResolveEffectRow(Entry, *Definition, Index, Error))
 			{
-				auto& Resolved = Source.Effects.Add_GetRef(FTerEquipmentEffectDefinition::FromRow(Entry, *Row));
-				Resolved.SourceLabel = TerEquipmentValidation::Path(Definition, FString::Printf(TEXT("EquipmentEffects.Effects[%d]"), Index), Entry.MagnitudeRow.DataTable, Entry.MagnitudeRow.RowName);
+				Source.Effects.Add(FTerEquipmentEffectDefinition::FromRow(Entry, *Row,
+					TerEquipmentValidation::Path(Definition, FString::Printf(TEXT("EquipmentEffects.Effects[%d]"), Index),
+						Entry.MagnitudeRow.DataTable, Entry.MagnitudeRow.RowName)));
 			}
 		}
 	}

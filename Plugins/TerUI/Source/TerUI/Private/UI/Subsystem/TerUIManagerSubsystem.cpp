@@ -11,6 +11,11 @@
 #include "UI/TerUIManagerSettings.h"
 #include "UObject/UObjectHash.h"
 
+namespace TerUIMessageTags
+{
+	UE_DEFINE_GAMEPLAY_TAG(GameplayHUDSuppression, "Ter.UI.Message.GameplayHUD.Suppression");
+}
+
 bool UTerUIManagerSubsystem::RegisterLayerWidget(
 	ULocalPlayer* LocalPlayer, FGameplayTag LayerTag, UUserWidget* Widget)
 {
@@ -67,6 +72,9 @@ bool UTerUIManagerSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 void UTerUIManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	auto* Messages = Collection.InitializeDependency<UGameplayMessageSubsystem>();
+	HUDSuppressionListener = Messages->RegisterListener<FTerUIGameplayHUDSuppressionMessage>(
+		TerUIMessageTags::GameplayHUDSuppression, this, &ThisClass::HandleGameplayHUDSuppression);
 	if (UGameInstance* GameInstance = GetGameInstance())
 	{
 		LocalPlayerAddedHandle = GameInstance->OnLocalPlayerAddedEvent.AddUObject(
@@ -91,6 +99,8 @@ void UTerUIManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UTerUIManagerSubsystem::Deinitialize()
 {
+	HUDSuppressionListener.Unregister();
+	HUDSuppressions.Reset();
 	RegisteredLayerWidgets.Reset();
 	if (UGameInstance* GameInstance = GetGameInstance())
 	{
@@ -111,6 +121,7 @@ void UTerUIManagerSubsystem::Deinitialize()
 	}
 	RetainedWidgetClassHandles.Reset();
 	CachedExtensionData.Reset();
+	PushedExtensionWidgets.Reset();
 	PendingExtensionData.Reset();
 	PendingExtensionLoads.Reset();
 	PendingExtensionRequests.Reset();
@@ -509,6 +520,11 @@ UTerUIActivatableWidget* UTerUIManagerSubsystem::PushExtensionWidgetForPlayer(
 		return nullptr;
 	}
 
+	if (UTerUIActivatableWidget* Existing = FindActiveExtensionWidgetForPlayer(LocalPlayer, ExtensionTag))
+	{
+		return Existing;
+	}
+
 	UClass* WidgetClass = nullptr;
 	int32 HighestPriority = MIN_int32;
 	for (const UTerUIExtensionData* Data : CachedExtensionData)
@@ -534,7 +550,42 @@ UTerUIActivatableWidget* UTerUIManagerSubsystem::PushExtensionWidgetForPlayer(
 			*ExtensionTag.ToString());
 		return nullptr;
 	}
-	return PushWidgetForPlayer(LocalPlayer, LayerTag, WidgetClass);
+	UTerUIActivatableWidget* Widget = PushWidgetForPlayer(LocalPlayer, LayerTag, WidgetClass);
+	if (Widget)
+	{
+		for (auto It = PushedExtensionWidgets.CreateIterator(); It; ++It)
+		{
+			if (!It.Key().IsValid())
+			{
+				It.RemoveCurrent();
+			}
+		}
+		PushedExtensionWidgets.FindOrAdd(LocalPlayer).Add(ExtensionTag, Widget);
+	}
+	return Widget;
+}
+
+UTerUIActivatableWidget* UTerUIManagerSubsystem::FindActiveExtensionWidgetForPlayer(
+	ULocalPlayer* LocalPlayer, FGameplayTag ExtensionTag, bool bIncludeInactive) const
+{
+	const auto* Widgets = PushedExtensionWidgets.Find(LocalPlayer);
+	const auto* Entry = Widgets ? Widgets->Find(ExtensionTag) : nullptr;
+	UTerUIActivatableWidget* Widget = Entry ? Entry->Get() : nullptr;
+	return Widget && (bIncludeInactive || Widget->IsActivated()) ? Widget : nullptr;
+}
+
+void UTerUIManagerSubsystem::ForgetExtensionWidget(UUserWidget* Widget)
+{
+	for (auto& PlayerEntries : PushedExtensionWidgets)
+	{
+		for (auto It = PlayerEntries.Value.CreateIterator(); It; ++It)
+		{
+			if (!It.Value().IsValid() || It.Value().Get() == Widget)
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
 }
 
 void UTerUIManagerSubsystem::RemoveWidget(
@@ -1191,8 +1242,35 @@ void UTerUIManagerSubsystem::CancelOutstandingRequests(ETerUIAsyncResult Result)
 
 void UTerUIManagerSubsystem::SetGameplayHUDVisible(bool bVisible)
 {
+	const bool bWasVisible = IsGameplayHUDVisible();
 	bGameplayHUDVisible = bVisible;
-	GameplayHUDVisibilityChanged.Broadcast(bGameplayHUDVisible);
+	if (bWasVisible != IsGameplayHUDVisible())
+	{
+		GameplayHUDVisibilityChanged.Broadcast(IsGameplayHUDVisible());
+	}
+}
+
+void UTerUIManagerSubsystem::HandleGameplayHUDSuppression(FGameplayTag Channel,
+	const FTerUIGameplayHUDSuppressionMessage& Message)
+{
+	if (!Message.World || Message.World != GetGameInstance()->GetWorld() || !Message.RequestId.IsValid())
+	{
+		return;
+	}
+
+	const bool bWasVisible = IsGameplayHUDVisible();
+	if (Message.bSuppressed)
+	{
+		HUDSuppressions.Add(Message.RequestId);
+	}
+	else
+	{
+		HUDSuppressions.Remove(Message.RequestId);
+	}
+	if (bWasVisible != IsGameplayHUDVisible())
+	{
+		GameplayHUDVisibilityChanged.Broadcast(IsGameplayHUDVisible());
+	}
 }
 
 void UTerUIManagerSubsystem::HandleLocalPlayerAdded(ULocalPlayer* LocalPlayer)
@@ -1248,6 +1326,12 @@ void UTerUIManagerSubsystem::HandleGameInstanceWorldChanged(
 	if (GameInstance != GetGameInstance() || OldWorld == NewWorld)
 	{
 		return;
+	}
+	const bool bWasVisible = IsGameplayHUDVisible();
+	HUDSuppressions.Reset();
+	if (bWasVisible != IsGameplayHUDVisible())
+	{
+		GameplayHUDVisibilityChanged.Broadcast(IsGameplayHUDVisible());
 	}
 	RegisteredLayerWidgets.RemoveAll([NewWorld](const FTerRegisteredLayerWidget& Entry)
 	{

@@ -4,9 +4,11 @@ namespace TerSoundTags
 {
 	UE_DEFINE_GAMEPLAY_TAG(Player_Dash, "Ter.Sound.Player.Dash");
 	UE_DEFINE_GAMEPLAY_TAG(Player_JustDodge, "Ter.Sound.Player.JustDodge");
+	UE_DEFINE_GAMEPLAY_TAG(Player_Scrap, "Ter.Sound.Player.Scrap");
 	UE_DEFINE_GAMEPLAY_TAG(Player_GuardOn, "Ter.Sound.Player.GuardOn");
 	UE_DEFINE_GAMEPLAY_TAG(Player_GuardOff, "Ter.Sound.Player.GuardOff");
 	UE_DEFINE_GAMEPLAY_TAG(Player_GuardHit, "Ter.Sound.Player.GuardHit");
+	UE_DEFINE_GAMEPLAY_TAG(Player_GuardKnockback, "Ter.Sound.Player.GuardKnockback");
 	UE_DEFINE_GAMEPLAY_TAG(Player_PerfectGuard, "Ter.Sound.Player.PerfectGuard");
 	UE_DEFINE_GAMEPLAY_TAG(Player_GuardBreak, "Ter.Sound.Player.GuardBreak");
 	UE_DEFINE_GAMEPLAY_TAG(Player_HitNormal, "Ter.Sound.Player.HitNormal");
@@ -27,6 +29,11 @@ namespace TerSoundTags
 	UE_DEFINE_GAMEPLAY_TAG(Player_Shield_Hit, "Ter.Sound.Player.Shield.Hit");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Shield_RestoreStart, "Ter.Sound.Player.Shield.RestoreStart");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Shield_Full, "Ter.Sound.Player.Shield.Full");
+	UE_DEFINE_GAMEPLAY_TAG(Player_LowHealth_Enter, "Ter.Sound.Player.LowHealth.Enter");
+	UE_DEFINE_GAMEPLAY_TAG(Player_LowHealth_Heartbeat, "Ter.Sound.Player.LowHealth.Heartbeat");
+	UE_DEFINE_GAMEPLAY_TAG(Player_LowHealth_Recover, "Ter.Sound.Player.LowHealth.Recover");
+	UE_DEFINE_GAMEPLAY_TAG(Player_Death, "Ter.Sound.Player.Death");
+	UE_DEFINE_GAMEPLAY_TAG(Player_Heal, "Ter.Sound.Player.Heal");
 	UE_DEFINE_GAMEPLAY_TAG(Player_Shield_Break, "Ter.Sound.Player.Shield.Break");
 	UE_DEFINE_GAMEPLAY_TAG(Weapon_Swing, "Ter.Sound.Weapon.Swing");
 	UE_DEFINE_GAMEPLAY_TAG(Weapon_Hit, "Ter.Sound.Weapon.Hit");

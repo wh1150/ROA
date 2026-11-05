@@ -3,19 +3,20 @@
 #include "UI/TerUIUserWidget.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Interaction/TerRestTypes.h"
+#include "Interaction/TerPortalTypes.h"
 #include "TerRestFogWidget.generated.h"
 
 class UImage;
 class UWidgetAnimation;
 
-/** Player-filtered HUD.Full presentation; the rest ability retains gameplay ownership. */
+/** Shared player-filtered HUD.Full fog; session abilities retain gameplay ownership. */
 UCLASS(Abstract, Blueprintable)
 class TERGAME_API UTerRestFogWidget : public UTerUIUserWidget
 {
 	GENERATED_BODY()
 public:
 	UTerRestFogWidget(const FObjectInitializer& ObjectInitializer);
-	/** Keep the Rest action's cover/reveal timeouts above these durations. */
+	/** Rest-only playback defaults. Portal sessions supply their own durations. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Rest|Fog", meta=(ClampMin="0.1", ClampMax="5.0", Units="s"))
 	float CoverDuration = 0.5f;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Rest|Fog", meta=(ClampMin="0.1", ClampMax="5.0", Units="s"))
@@ -39,6 +40,8 @@ protected:
 	void ReceiveClear();
 private:
 	void HandlePresentation(FGameplayTag Channel, const FTerRestPresentationMessage& Message);
+	void HandlePortalPresentation(FGameplayTag Channel, const FTerPortalPresentationMessage& Message);
+	void HandleFogPresentation(UObject* Session, ETerRestPresentationEvent Event, float Duration = 0.0f);
 	void StopVisuals();
 	void ClearVisuals();
 	UFUNCTION()
@@ -46,7 +49,8 @@ private:
 	UFUNCTION()
 	void HandleRevealFinished();
 	FGameplayMessageListenerHandle PresentationListener;
-	TWeakObjectPtr<UTerGameplayAbility_Rest> ActiveSession;
+	FGameplayMessageListenerHandle PortalPresentationListener;
+	TWeakObjectPtr<UObject> ActiveSession;
 	enum class EPlayback : uint8 { None, Cover, Covered, Reveal };
 	EPlayback Playback = EPlayback::None;
 };

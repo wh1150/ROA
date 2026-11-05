@@ -181,7 +181,9 @@ UTerItemInstance* UTerItemInstance::Create(UObject* Outer, const UTerItemDefinit
 		return nullptr;
 	}
 
-	const int32 MaxStackCount = Definition->GetMaxStackCount();
+	TArray<TArray<TInstancedStruct<FTerItemRuntimeState>>> InitialStates;
+	Definition->CollectInitialRuntimeStates(InitialStates);
+	const int32 MaxStackCount = Definition->GetMaxStackCount(InitialStates);
 	if (StackCount < 1 || StackCount > MaxStackCount)
 	{
 		UE_LOG(
@@ -204,14 +206,15 @@ UTerItemInstance* UTerItemInstance::Create(UObject* Outer, const UTerItemDefinit
 	Instance->Definition = Definition;
 	Instance->StackCount = StackCount;
 	Instance->InstanceId = FGuid::NewGuid();
-	return Instance->InitializeRuntimeState() ? Instance : nullptr;
+	return Instance->InitializeRuntimeState(InitialStates) ? Instance : nullptr;
 }
 
 UTerItemInstance* UTerItemInstance::CreateForRestore(
 	UObject* Outer,
 	const UTerItemDefinition* Definition,
 	const int32 StackCount,
-	const FGuid& InInstanceId)
+	const FGuid& InInstanceId,
+	const TArray<TArray<TInstancedStruct<FTerItemRuntimeState>>>& InitialStates)
 {
 	if (!InInstanceId.IsValid())
 	{
@@ -219,7 +222,7 @@ UTerItemInstance* UTerItemInstance::CreateForRestore(
 		return nullptr;
 	}
 
-	if (!IsValid(Outer) || !IsValid(Definition) || StackCount < 1 || StackCount > Definition->GetMaxStackCount())
+	if (!IsValid(Outer) || !IsValid(Definition) || StackCount < 1 || StackCount > Definition->GetMaxStackCount(InitialStates))
 	{
 		return nullptr;
 	}
@@ -228,26 +231,27 @@ UTerItemInstance* UTerItemInstance::CreateForRestore(
 	Instance->Definition = Definition;
 	Instance->StackCount = StackCount;
 	Instance->InstanceId = InInstanceId;
-	return Instance->InitializeRuntimeState() ? Instance : nullptr;
+	return Instance->InitializeRuntimeState(InitialStates) ? Instance : nullptr;
 }
 
-bool UTerItemInstance::InitializeRuntimeState()
+bool UTerItemInstance::InitializeRuntimeState(
+	const TArray<TArray<TInstancedStruct<FTerItemRuntimeState>>>& InitialStates)
 {
 	FString Error;
-	if (!Definition->ValidateRuntimeStateDeclarations(Error))
+	if (!Definition->ValidateRuntimeStateDeclarations(InitialStates, Error))
 	{
 		UE_LOG(LogTer, Warning, TEXT("Cannot initialize ItemInstance: %s"), *Error);
 		return false;
 	}
 	bInitializingRuntimeState = true;
 	int32 ExpectedStateCount = 0;
-	for (const UTerItemFragment* Fragment : Definition->Fragments)
+	for (int32 Index = 0; Index < Definition->Fragments.Num(); ++Index)
 	{
-		if (Fragment)
+		if (const UTerItemFragment* Fragment = Definition->Fragments[Index])
 		{
-			TArray<TInstancedStruct<FTerItemRuntimeState>> InitialStates;
-			Fragment->GetInitialRuntimeState(InitialStates);
-			ExpectedStateCount += InitialStates.Num();
+			ExpectedStateCount += InitialStates[Index].Num();
+			TGuardValue<const UTerItemFragment*> FragmentGuard(InitializingFragment, Fragment);
+			TGuardValue<const TArray<TInstancedStruct<FTerItemRuntimeState>>*> StatesGuard(InitializingStates, &InitialStates[Index]);
 			Fragment->OnInstanceCreated(*this);
 		}
 	}
@@ -268,14 +272,15 @@ void UTerItemInstance::AddInitialRuntimeState(const TInstancedStruct<FTerItemRun
 }
 
 bool UTerItemInstance::RestoreRuntimeState(
-	const TArray<TInstancedStruct<FTerItemRuntimeState>>& SavedState, FString& OutError)
+	const TArray<TInstancedStruct<FTerItemRuntimeState>>& SavedState,
+	const TArray<TArray<TInstancedStruct<FTerItemRuntimeState>>>& InitialStates, FString& OutError)
 {
-	TArray<TInstancedStruct<FTerItemRuntimeState>> DeclaredStates;
-	for (const UTerItemFragment* Fragment : Definition->Fragments)
+	TSet<const UScriptStruct*> DeclaredTypes;
+	for (const auto& States : InitialStates)
 	{
-		if (Fragment)
+		for (const auto& State : States)
 		{
-			Fragment->GetInitialRuntimeState(DeclaredStates);
+			DeclaredTypes.Add(State.GetScriptStruct());
 		}
 	}
 	TSet<const UScriptStruct*> SeenTypes;
@@ -283,7 +288,7 @@ bool UTerItemInstance::RestoreRuntimeState(
 	{
 		const UScriptStruct* Type = State.GetScriptStruct();
 		const int32 Index = RuntimeState.IndexOfByPredicate([Type](const auto& Default) { return Default.GetScriptStruct() == Type; });
-		const bool bDeclared = DeclaredStates.ContainsByPredicate([Type](const auto& Default) { return Default.GetScriptStruct() == Type; });
+		const bool bDeclared = DeclaredTypes.Contains(Type);
 		if (!State.IsValid() || !bDeclared || Index == INDEX_NONE || SeenTypes.Contains(Type))
 		{
 			OutError = FString::Printf(TEXT("Item '%s' saved RuntimeState type '%s' is invalid, undeclared or duplicated."),

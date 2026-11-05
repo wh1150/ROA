@@ -3,6 +3,7 @@
 #include "Camera/Mode/TerCameraMode.h"
 #include "Camera/Modifier/TerCameraModifier_InventoryEntry.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Camera/TerCameraTags.h"
 #include "Engine/World.h"
 #include "InputCoreTypes.h"
 #include "GameFramework/PlayerController.h"
@@ -34,7 +35,7 @@ void UTerInventoryScreen::NativeOnActivated()
         if (InventoryCamera.IsValid())
         {
             InventoryCameraRequest = InventoryCamera->PushCameraRequest(
-                InventoryCameraMode, InventoryCameraProfile, ETerCameraRequestPriority::UI);
+                InventoryCameraMode, TerCameraTags::Request_UI, InventoryCameraProfile);
         }
     }
     // BP의 OnActivated 초기화부터 전신/소켓 프로필을 변경할 수 있게 요청을 먼저 만든다.

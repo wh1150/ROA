@@ -38,10 +38,6 @@ public:
  	UPROPERTY(config, EditAnywhere, Category=Configuration, meta=(ForceUnits=s, ConsoleVariable="CommonLoadingScreen.HoldLoadingScreenAdditionalSecs"))
 	float HoldLoadingScreenAdditionalSecs = 2.0f;
 
-	// The interval in seconds beyond which the loading screen is considered permanently hung (if non-zero).
- 	UPROPERTY(config, EditAnywhere, Category=Configuration, meta=(ForceUnits=s))
-	float LoadingScreenHeartbeatHangDuration = 0.0f;
-
 	// The interval in seconds between each log of what is keeping a loading screen up (if non-zero).
  	UPROPERTY(config, EditAnywhere, Category=Configuration, meta=(ForceUnits=s))
 	float LogLoadingScreenHeartbeatInterval = 5.0f;

@@ -266,6 +266,17 @@ void UTerDialoguePlaybackSubsystem::TryStart(FGuid RequestId)
 	if (Session->Widget) { Session->Widget->SetPresentationController(Session->Presentation); }
 	GetWorld()->GetTimerManager().ClearTimer(Session->PreparationTimer);
 	Session->State = ETerDialoguePlaybackState::Running;
+	if (Session->LoadedScript->ExecutionMode == ETerDialogueExecutionMode::CinematicOnly
+		&& (Request.Player ? Request.Player->IsLocalController() : GameInstance->GetFirstGamePlayer() != nullptr))
+	{
+		if (auto* Messages = GameInstance->GetSubsystem<UGameplayMessageSubsystem>())
+		{
+			Session->bHUDSuppressionPublished = true;
+			const FTerUIGameplayHUDSuppressionMessage Message = {GetWorld(), RequestId, true};
+			Messages->BroadcastMessage(TerUIMessageTags::GameplayHUDSuppression, Message);
+		}
+	}
+	if (FindSession(RequestId) != Session) { return; }
 	Session->OnStarted.Broadcast();
 	if (FindSession(RequestId) != Session) { return; }
 	if (UGameplayMessageSubsystem::HasInstance(this))
@@ -321,6 +332,15 @@ void UTerDialoguePlaybackSubsystem::Finish(UTerDialoguePlaybackSession* Session,
 		Session->Widget->SetPresentationController(nullptr); Session->Widget->DeactivateWidget();
 		if (auto* UIManager = Session->UIManager.Get()) { UIManager->RemoveWidget(Session->Request.Policy->LayerTag, Session->Widget); }
 		Session->Widget = nullptr;
+	}
+	if (Session->bHUDSuppressionPublished)
+	{
+		if (auto* Messages = UGameInstance::GetSubsystem<UGameplayMessageSubsystem>(
+			GetWorld()->GetGameInstance()))
+		{
+			const FTerUIGameplayHUDSuppressionMessage Message = {GetWorld(), Session->RequestId, false};
+			Messages->BroadcastMessage(TerUIMessageTags::GameplayHUDSuppression, Message);
+		}
 	}
 	Session->OnFinished.Broadcast(State, Error);
 	if (UGameplayMessageSubsystem::HasInstance(this))

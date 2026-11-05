@@ -7,6 +7,7 @@
 class ATerCharacter;
 class UAbilityTask_PlayMontageAndWait;
 class UTerInteractionAction_Rest;
+class UMotionWarpingComponent;
 
 enum class ETerRestStartMode : uint8
 {
@@ -25,7 +26,8 @@ class TERGAME_API UTerGameplayAbility_Rest : public UTerGameplayAbility
 
 public:
 	UTerGameplayAbility_Rest();
-	static bool Start(ATerCharacter* Character, AActor* RestPoint, UTerInteractionAction_Rest* Action, ETerRestStartMode Mode);
+	static bool Start(ATerCharacter* Character, AActor* RestPoint, UTerInteractionAction_Rest* Action,
+		ETerRestStartMode Mode, const FTerRestPlacement* Placement = nullptr);
 	static bool ConsumeExitInput(ATerCharacter* Character);
 	static void AbortForCharacter(ATerCharacter* Character);
 	static bool IsSeatedReady(ATerCharacter* Character);
@@ -46,9 +48,24 @@ protected:
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 private:
-	enum class EPhase : uint8 { Sitting, Covering, Processing, Holding, Revealing, Waiting, Rising };
+	enum class EPhase : uint8
+	{
+		Approaching,
+		Sitting,
+		Covering, 
+		Processing,
+		Holding,
+		Revealing,
+		Waiting,
+		Rising
+	};
 	static UTerGameplayAbility_Rest* FindActive(ATerCharacter* Character);
 	bool IsSessionCurrent() const;
+	void BeginSeatCollision();
+	void ReleaseSeatCollision();
+	void ConfigureMotionWarping();
+	void ReleaseMotionWarping();
+	bool TryExitSeat(bool bForcedCancellation = false);
 	void Abort();
 	void BeginCover();
 	void TryProcessCoveredRest();
@@ -62,6 +79,9 @@ private:
 	void HandleRevealTimeout();
 	void TryFinishRise();
 	void HandleInvalidState(FGameplayTag Tag, int32 Count);
+	
+	UFUNCTION()
+	void HandleApproachFinished(bool bSucceeded);
 
 	UFUNCTION()
 	void HandleMontageCompleted();
@@ -83,6 +103,13 @@ private:
 	TWeakObjectPtr<AActor> RestPoint;
 	TWeakObjectPtr<UAbilitySystemComponent> RestASC;
 	TWeakObjectPtr<UWorld> RestWorld;
+	TWeakObjectPtr<UMotionWarpingComponent> RestMotionWarping;
+	TArray<TWeakObjectPtr<AActor>> AddedCollisionIgnores;
+	FTerRestPlacement RestPlacement;
+	FTransform LastSafeTransform = FTransform::Identity;
+	FTransform ExitTransform = FTransform::Identity;
+	bool bCreatedMotionWarping = false;
+	bool bSeatCollisionActive = false;
 	FDelegateHandle DeadHandle;
 	FDelegateHandle ReactingHandle;
 	FTimerHandle MontageTimer;

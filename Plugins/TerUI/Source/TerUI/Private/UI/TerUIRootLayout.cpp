@@ -90,7 +90,8 @@ void UTerUIRootLayout::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 
 void UTerUIRootLayout::HandleGameplayHUDVisibilityChanged(bool bVisible)
 {
-	ApplyGameplayHUDVisibility(bVisible, true);
+	const UTerUIManagerSubsystem* Manager = HUDVisibilityManager.Get();
+	ApplyGameplayHUDVisibility(bVisible, !Manager || !Manager->IsGameplayHUDSuppressed());
 }
 
 void UTerUIRootLayout::ApplyGameplayHUDVisibility(bool bVisible, bool bAnimate)

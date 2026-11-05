@@ -6,6 +6,7 @@
 #include "Engine/DataTable.h"
 #include "GameplayTagContainer.h"
 #include "Templates/SubclassOf.h"
+#include "Items/TerItemRuntimeState.h"
 #include "TerItemDefinition.generated.h"
 
 class UTerItemFragment;
@@ -71,4 +72,12 @@ public:
 #if WITH_EDITORONLY_DATA
 	virtual void UpdateAssetBundleData() override;
 #endif
+
+private:
+	friend class UTerItemInstance;
+	friend class UTerInventoryManagerComponent;
+	void CollectInitialRuntimeStates(TArray<TArray<TInstancedStruct<FTerItemRuntimeState>>>& OutStates) const;
+	int32 GetMaxStackCount(const TArray<TArray<TInstancedStruct<FTerItemRuntimeState>>>& InitialStates) const;
+	bool ValidateRuntimeStateDeclarations(const TArray<TArray<TInstancedStruct<FTerItemRuntimeState>>>& InitialStates,
+		FString& OutError) const;
 };

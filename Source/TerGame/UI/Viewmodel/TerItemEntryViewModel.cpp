@@ -1,5 +1,6 @@
 #include "UI/Viewmodel/TerItemEntryViewModel.h"
 
+#include "Algo/Compare.h"
 #include "GameFramework/PlayerController.h"
 #include "Items/Fragment/TerItemFragment_UI.h"
 #include "Items/Fragment/TerItemFragment_EquipmentEffects.h"
@@ -16,12 +17,34 @@
 void UTerItemEntryViewModel::Initialize(APlayerController* PlayerController, UTerItemInstance* Item,
     const UTerItemActionDisplayData* DisplayData, bool bShop)
 {
+    const uint64 Revision = ++PresentationRevision;
     OwnerController = PlayerController;
     SourcePlayerState = PlayerController ? Cast<ATerPlayerState>(PlayerController->PlayerState) : nullptr;
     ActionDisplayData = DisplayData;
     bIsShop = bShop;
     UE_MVVM_SET_PROPERTY_VALUE(ItemInstance, Item);
+    if (Revision != PresentationRevision)
+    {
+        return;
+    }
     Refresh();
+}
+
+void UTerItemEntryViewModel::InitializeForRefresh(APlayerController* PlayerController, UTerItemInstance* Item,
+    const UTerItemActionDisplayData* DisplayData, bool bShop,
+    const TSet<UTerItemInstance*>& OwnedItems, const FTerItemInfoContext& InfoContext)
+{
+    const uint64 Revision = ++PresentationRevision;
+    OwnerController = PlayerController;
+    SourcePlayerState = PlayerController ? Cast<ATerPlayerState>(PlayerController->PlayerState) : nullptr;
+    ActionDisplayData = DisplayData;
+    bIsShop = bShop;
+    UE_MVVM_SET_PROPERTY_VALUE(ItemInstance, Item);
+    if (Revision != PresentationRevision)
+    {
+        return;
+    }
+    RefreshPresentation(IsValid(Item) && OwnedItems.Contains(Item) ? SourcePlayerState.Get() : nullptr, InfoContext);
 }
 
 ATerPlayerState* UTerItemEntryViewModel::GetSourcePlayerState() const
@@ -36,23 +59,70 @@ ATerPlayerState* UTerItemEntryViewModel::GetSourcePlayerState() const
 void UTerItemEntryViewModel::Refresh()
 {
     ATerPlayerState* PlayerState = GetSourcePlayerState();
-    const UTerItemDefinition* Definition = PlayerState ? ItemInstance->GetDefinition() : nullptr;
+    const UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr;
+    RefreshPresentation(PlayerState, Equipment ? Equipment->GetItemInfoContext() : FTerItemInfoContext());
+}
+
+void UTerItemEntryViewModel::RefreshPresentation(ATerPlayerState* PlayerState, const FTerItemInfoContext& InfoContext)
+{
+    const uint64 Revision = ++PresentationRevision;
+    const UTerItemDefinition* Definition = PlayerState && IsValid(ItemInstance) ? ItemInstance->GetDefinition() : nullptr;
     const UTerItemFragment_UI* UI = Definition ? Definition->FindFragment<UTerItemFragment_UI>() : nullptr;
     UE_MVVM_SET_PROPERTY_VALUE(DisplayName, Definition ? Definition->GetDisplayName() : FText::GetEmpty());
+    if (Revision != PresentationRevision)
+    {
+        return;
+    }
     UE_MVVM_SET_PROPERTY_VALUE(Description, Definition ? Definition->GetDescription() : FText::GetEmpty());
+    if (Revision != PresentationRevision)
+    {
+        return;
+    }
     UE_MVVM_SET_PROPERTY_VALUE(Icon, UI ? UI->Icon : TSoftObjectPtr<UTexture2D>());
+    if (Revision != PresentationRevision)
+    {
+        return;
+    }
     UE_MVVM_SET_PROPERTY_VALUE(Quantity, Definition ? ItemInstance->GetStackCount() : 0);
+    if (Revision != PresentationRevision)
+    {
+        return;
+    }
     UE_MVVM_SET_PROPERTY_VALUE(Category, Definition ? Definition->ItemCategory : FGameplayTag());
+    if (Revision != PresentationRevision)
+    {
+        return;
+    }
     UE_MVVM_SET_PROPERTY_VALUE(bEquipped, Definition && ItemInstance->IsEquipped());
+    if (Revision != PresentationRevision)
+    {
+        return;
+    }
     const UTerItemFragment_EquipmentEffects* Effects = Definition
         ? Definition->FindFragment<UTerItemFragment_EquipmentEffects>() : nullptr;
     UE_MVVM_SET_PROPERTY_VALUE(bHasSetBonus, Effects && Effects->SetDefinition != nullptr);
+    if (Revision != PresentationRevision)
+    {
+        return;
+    }
 
-    const UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr;
-    // Context is a snapshot: always ask the manager again when refreshing presentation.
-    InfoRows = Definition ? ItemInstance->GetInfoRowsWithContext(Equipment ? Equipment->GetItemInfoContext() : FTerItemInfoContext())
-        : TArray<FTerItemInfoRow>();
-    UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(InfoRows);
+    TArray<FTerItemInfoRow> NewInfoRows = Definition
+        ? ItemInstance->GetInfoRowsWithContext(InfoContext) : TArray<FTerItemInfoRow>();
+    const bool bSameInfoRows = InfoRows.Num() == NewInfoRows.Num() &&
+        Algo::Compare(InfoRows, NewInfoRows, [](const FTerItemInfoRow& A, const FTerItemInfoRow& B)
+        {
+            return A.KeyTag == B.KeyTag && A.Label.EqualTo(B.Label) && A.Value.EqualTo(B.Value) &&
+                A.Description.EqualTo(B.Description) && A.bUseDescription == B.bUseDescription;
+        });
+    if (!bSameInfoRows)
+    {
+        InfoRows = MoveTemp(NewInfoRows);
+        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(InfoRows);
+        if (Revision != PresentationRevision)
+        {
+            return;
+        }
+    }
     TArray<FText> Lines;
     for (const FTerItemInfoRow& Row : InfoRows)
     {
@@ -60,15 +130,42 @@ void UTerItemEntryViewModel::Refresh()
             ? FText::Format(NSLOCTEXT("TerItemViewModel", "InfoLine", "{0}: {1}"), Row.Label, Row.Value)
             : Row.Description);
     }
-    UE_MVVM_SET_PROPERTY_VALUE(InfoText, FText::Join(FText::FromString(TEXT("\n")), Lines));
-    UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetActions);
+    const FText NewInfoText = FText::Join(FText::FromString(TEXT("\n")), Lines);
+    if (!InfoText.EqualTo(NewInfoText))
+    {
+        UE_MVVM_SET_PROPERTY_VALUE(InfoText, NewInfoText);
+    }
+    if (Revision != PresentationRevision)
+    {
+        return;
+    }
+    TArray<FTerItemActionViewData> NewActions = BuildActions(PlayerState);
+    const bool bSameActions = Algo::Compare(LastNotifiedActions, NewActions,
+        [](const FTerItemActionViewData& A, const FTerItemActionViewData& B)
+        {
+            return A.ActionTag == B.ActionTag && A.DisplayName.EqualTo(B.DisplayName) &&
+                A.SortOrder == B.SortOrder && A.bEnabled == B.bEnabled;
+        });
+    if (!bSameActions)
+    {
+        // Comparison only: GetActions must keep querying live GAS/ownership state.
+        LastNotifiedActions = MoveTemp(NewActions);
+        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetActions);
+    }
 }
 
 TArray<FTerItemActionViewData> UTerItemEntryViewModel::GetActions() const
 {
+    return BuildActions(GetSourcePlayerState());
+}
+
+TArray<FTerItemActionViewData> UTerItemEntryViewModel::BuildActions(ATerPlayerState* PlayerState) const
+{
     TArray<FTerItemActionViewData> Result;
-    ATerPlayerState* PlayerState = GetSourcePlayerState();
-    if (!PlayerState) return Result;
+    if (!PlayerState || !IsValid(ItemInstance))
+    {
+        return Result;
+    }
 
     FTerItemActionContext Context;
     Context.bIsShop = bIsShop;

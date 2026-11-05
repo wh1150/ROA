@@ -207,6 +207,13 @@ void TerEquipmentEffects::CollectEffectShapeErrors(const UGameplayEffect& Effect
 FTerEquipmentEffectDefinition FTerEquipmentEffectDefinition::FromRow(
 	const FTerEquipmentEffectEntry& Entry, const FTerEquipmentEffectRow& Row)
 {
+	return FromRow(Entry, Row, FString::Printf(TEXT("%s row '%s'"),
+		*GetPathNameSafe(Entry.MagnitudeRow.DataTable), *Entry.MagnitudeRow.RowName.ToString()));
+}
+
+FTerEquipmentEffectDefinition FTerEquipmentEffectDefinition::FromRow(
+	const FTerEquipmentEffectEntry& Entry, const FTerEquipmentEffectRow& Row, FString SourceLabel)
+{
 	FTerEquipmentEffectDefinition Result;
 	Result.Timing = Entry.Timing;
 	Result.Target = Entry.Target;
@@ -218,8 +225,7 @@ FTerEquipmentEffectDefinition FTerEquipmentEffectDefinition::FromRow(
 	Result.Duration = Row.Duration;
 	Result.CooldownSeconds = Row.CooldownSeconds;
 	Result.Description = Row.Description;
-	Result.SourceLabel = FString::Printf(TEXT("%s row '%s'"),
-		*GetPathNameSafe(Entry.MagnitudeRow.DataTable), *Entry.MagnitudeRow.RowName.ToString());
+	Result.SourceLabel = MoveTemp(SourceLabel);
 	return Result;
 }
 
@@ -280,12 +286,10 @@ bool FTerEquipmentEffectSource::BuildEffectSpecs(UAbilitySystemComponent& Abilit
 	return true;
 }
 
-bool FTerEquipmentEffectSource::BuildEventEffectSpec(const FTerEquipmentEffectDefinition& Entry,
-	UAbilitySystemComponent& SourceASC, UAbilitySystemComponent& TargetASC, UObject* SourceObject,
-	FGameplayEffectSpecHandle& OutSpec, FString& OutError) const
+bool FTerEquipmentEffectSource::ValidateEventEffectTarget(const FTerEquipmentEffectDefinition& Entry,
+	UAbilitySystemComponent& TargetASC, FString& OutError) const
 {
 	using namespace TerEquipmentValidation;
-	OutSpec = FGameplayEffectSpecHandle();
 	if (!Entry.ResolvedEffectClass)
 	{
 		OutError = Message(Entry.SourceLabel + TEXT(".EffectClass"), TEXT("장착 때 해석된 GE 클래스가 없음"));
@@ -303,6 +307,19 @@ bool FTerEquipmentEffectSource::BuildEventEffectSpec(const FTerEquipmentEffectDe
 				return false;
 			}
 		}
+	}
+	return true;
+}
+
+bool FTerEquipmentEffectSource::BuildEventEffectSpec(const FTerEquipmentEffectDefinition& Entry,
+	UAbilitySystemComponent& SourceASC, UAbilitySystemComponent& TargetASC, UObject* SourceObject,
+	FGameplayEffectSpecHandle& OutSpec, FString& OutError) const
+{
+	using namespace TerEquipmentValidation;
+	OutSpec = FGameplayEffectSpecHandle();
+	if (!ValidateEventEffectTarget(Entry, TargetASC, OutError))
+	{
+		return false;
 	}
 
 	FGameplayEffectContextHandle Context = SourceASC.MakeEffectContext();

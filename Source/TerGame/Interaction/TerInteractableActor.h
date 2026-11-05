@@ -1,6 +1,6 @@
 #pragma once
 
-#include "GameFramework/Actor.h"
+#include "World/Event/TerEventActiveActor.h"
 #include "Interaction/TerInteractable.h"
 #include "TerInteractableActor.generated.h"
 
@@ -8,8 +8,16 @@ class UBoxComponent;
 class UTerInteractionAction;
 class UTerScannableComponent;
 
+UENUM(BlueprintType)
+enum class ETerInteractionApproachMode : uint8
+{
+	None,
+	FixedTransform,
+	RestSeat
+};
+
 UCLASS(Abstract, Blueprintable)
-class TERGAME_API ATerInteractableActor : public AActor, public ITerInteractable
+class TERGAME_API ATerInteractableActor : public ATerEventActiveActor, public ITerInteractable
 {
 	GENERATED_BODY()
 
@@ -20,12 +28,21 @@ public:
 	virtual void BeginPlay() override;
 
 	virtual bool CanInteract_Implementation(const ATerCharacter* Interactor) const override;
+	virtual bool RequiresInteractionApproach_Implementation(const ATerCharacter* Interactor, const FTerInteractionOption& Option) const override;
+	virtual bool TryGetInteractionApproachTransform_Implementation(const ATerCharacter* Interactor, const FTerInteractionOption& Option, FTransform& OutTransform) const override;
 	virtual void GetInteractionOptions_Implementation(const ATerCharacter* Interactor, TArray<FTerInteractionOption>& OutOptions) const override;
 	virtual bool ExecuteInteractionOption_Implementation(ATerCharacter* Interactor, const FTerInteractionOption& Option) override;
 	/** Authored configuration only; callers must still use the interaction admission API before execution. */
 	const TArray<TObjectPtr<UTerInteractionAction>>& GetConfiguredInteractionActions() const { return Actions; }
 
 protected:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction|Approach")
+	ETerInteractionApproachMode ApproachMode = ETerInteractionApproachMode::None;
+
+	/** Actor-local floor point and facing; place the location on the floor. Scale is ignored for the character. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction|Approach", meta=(EditCondition="ApproachMode == ETerInteractionApproachMode::FixedTransform", EditConditionHides))
+	FTransform ApproachTransform;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Interaction")
 	TObjectPtr<UBoxComponent> InteractionBounds;
 

@@ -14,14 +14,15 @@ void UTerGameFeatureAction_PreloadEnemyClasses::OnGameFeatureActivatingAsync(
 	FGameFeatureActivatingContext& Context, FSimpleDelegate OnComplete)
 {
 	Super::OnGameFeatureActivating(Context);
+	const FGameFeatureStateChangeContext ChangeContext(Context);
 	TArray<FSoftObjectPath> Paths;
 	for (const TSoftClassPtr<APawn>& Class : EnemyClasses) Paths.AddUnique(Class.ToSoftObjectPath());
 	if (Paths.IsEmpty() || Paths.Contains(FSoftObjectPath()))
 	{
-		UE_LOG(LogTerExperience, Error, TEXT("Enemy preload requires nonempty, valid classes; Experience readiness is blocked."));
+		UE_LOG(LogTerExperience, Error, TEXT("Enemy preload requires nonempty, valid classes; Experience loading failed."));
+		FailActivation(ChangeContext, FString::Printf(TEXT("Enemy preload requires nonempty, valid classes; Experience loading failed.")));
 		return;
 	}
-	const FGameFeatureStateChangeContext ChangeContext(Context);
 	TSharedPtr<FStreamableHandle>& Handle = ActiveLoads.FindOrAdd(ChangeContext);
 	if (Handle) Handle->CancelHandle();
 	Handle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths,
@@ -34,7 +35,8 @@ void UTerGameFeatureAction_PreloadEnemyClasses::OnGameFeatureActivatingAsync(
 				if (!Class || !Class->IsChildOf(APawn::StaticClass()) ||
 					Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated) || !Class->ImplementsInterface(UAbilitySystemInterface::StaticClass()))
 				{
-					UE_LOG(LogTerExperience, Error, TEXT("Enemy preload failed for %s; expected a concrete Pawn with AbilitySystemInterface. Experience readiness is blocked."), *SoftClass.ToString());
+					UE_LOG(LogTerExperience, Error, TEXT("Enemy preload failed for %s; expected a concrete Pawn with AbilitySystemInterface. Experience loading failed."), *SoftClass.ToString());
+					FailActivation(ChangeContext, FString::Printf(TEXT("Enemy preload failed for %s; expected a concrete Pawn with AbilitySystemInterface. Experience loading failed."), *SoftClass.ToString()));
 					return;
 				}
 			}
@@ -46,7 +48,8 @@ void UTerGameFeatureAction_PreloadEnemyClasses::OnGameFeatureActivatingAsync(
 	}
 	else
 	{
-		UE_LOG(LogTerExperience, Error, TEXT("Could not start enemy preload; Experience readiness is blocked."));
+		UE_LOG(LogTerExperience, Error, TEXT("Could not start enemy preload; Experience loading failed."));
+		FailActivation(ChangeContext, FString::Printf(TEXT("Could not start enemy preload; Experience loading failed.")));
 	}
 }
 

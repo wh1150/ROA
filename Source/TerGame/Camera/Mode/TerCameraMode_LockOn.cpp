@@ -2,6 +2,7 @@
 
 #include "Camera/TerCameraComponent.h"
 #include "Camera/TerCameraFraming.h"
+#include "Camera/TerCameraTags.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "GameFramework/Pawn.h"
@@ -36,6 +37,8 @@ namespace TerCameraMode_LockOnPrivate
 
 UTerCameraMode_LockOn::UTerCameraMode_LockOn()
 {
+	AcceptedEffectTypes.RemoveTag(TerCameraTags::EffectType_Align);
+
 	BlendTime = 0.3f;
 }
 
@@ -84,7 +87,7 @@ FRotator UTerCameraMode_LockOn::ComputeViewRotation(const FVector& PivotLocation
 	}
 	FramingBaseRotation.Pitch = FMath::ClampAngle(FramingBaseRotation.Pitch, ViewPitchMin, ViewPitchMax);
 	FramingBaseRotation = FramingBaseRotation.GetNormalized();
-	FramingPlayerLocation = GetPivotLocation();
+	FramingPlayerLocation = PivotLocation;
 	FramingTargetLocation = bHasTarget ? TargetLocation : FVector::ZeroVector;
 	bFramingValid = bHasTarget && UpdateFramingProjection();
 	FramingRotationLimit = FMath::Clamp(MaxFramingRotation, 0.0f, 90.0f);

@@ -45,20 +45,28 @@ namespace TerItemFragment_BurstSlotUpgradeModulePrivate
 		FDataTableRowHandle Handle;
 		Handle.DataTable = Fragment.BurstModifierTable;
 		Handle.RowName = Definition.GetRowName();
-		const FString Location = Path(&Definition, TEXT("BurstSlotUpgradeModule.BurstModifierTable"), Handle.DataTable, Handle.RowName);
+		const auto MakeLocation = [&]()
+		{
+			return Path(&Definition, TEXT("BurstSlotUpgradeModule.BurstModifierTable"), Handle.DataTable, Handle.RowName);
+		};
 		const FTerBurstModifierRow* Row = nullptr;
 		if (Handle.DataTable)
 		{
 			const bool bCorrectStruct = Handle.DataTable->GetRowStruct() == FTerBurstModifierRow::StaticStruct();
 			if (!bCorrectStruct)
-				Errors.Add(Message(Location + TEXT(".RowStruct"), TEXT("row 형식이 다름"),
+			{
+				Errors.Add(Message(MakeLocation() + TEXT(".RowStruct"), TEXT("row 형식이 다름"),
 					GetNameSafe(Handle.DataTable->GetRowStruct()), FTerBurstModifierRow::StaticStruct()->GetName()));
+			}
 			if (Handle.RowName.IsNone())
 				Errors.Add(Message(Path(&Definition, TEXT("ItemDefinition.CommonDataRow.RowName")), TEXT("버스트 테이블 조회에 사용할 아이템 RowName이 지정되지 않음")));
 			if (bCorrectStruct && !Handle.RowName.IsNone())
 			{
 				Row = Handle.DataTable->FindRow<FTerBurstModifierRow>(Handle.RowName, TEXT("EquipmentResolution"), false);
-				if (!Row) Errors.Add(Message(Location, TEXT("ItemDefinition.CommonDataRow.RowName으로 찾는 row가 버스트 테이블에 없음")));
+				if (!Row)
+				{
+					Errors.Add(Message(MakeLocation(), TEXT("ItemDefinition.CommonDataRow.RowName으로 찾는 row가 버스트 테이블에 없음")));
+				}
 			}
 		}
 		if (!bEditor) return Row;
@@ -72,8 +80,14 @@ namespace TerItemFragment_BurstSlotUpgradeModulePrivate
 		{
 			for (const auto& Pair : {TPair<const TCHAR*, float>(TEXT("DamageMultiplier"), Row->DamageMultiplier), TPair<const TCHAR*, float>(TEXT("PoiseDamageMultiplier"), Row->PoiseDamageMultiplier)})
 			{
-				if (!FMath::IsFinite(Pair.Value)) Errors.Add(Message(Location + TEXT(".") + Pair.Key, TEXT("배율이 유한하지 않음"), LexToString(Pair.Value), TEXT("finite")));
-				if (Pair.Value < 0.0f) Errors.Add(Message(Location + TEXT(".") + Pair.Key, TEXT("배율이 음수임"), LexToString(Pair.Value), TEXT(">= 0")));
+				if (!FMath::IsFinite(Pair.Value))
+				{
+					Errors.Add(Message(MakeLocation() + TEXT(".") + Pair.Key, TEXT("배율이 유한하지 않음"), LexToString(Pair.Value), TEXT("finite")));
+				}
+				if (Pair.Value < 0.0f)
+				{
+					Errors.Add(Message(MakeLocation() + TEXT(".") + Pair.Key, TEXT("배율이 음수임"), LexToString(Pair.Value), TEXT(">= 0")));
+				}
 			}
 		}
 		return Row;

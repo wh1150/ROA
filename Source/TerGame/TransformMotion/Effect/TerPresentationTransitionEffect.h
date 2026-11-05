@@ -17,7 +17,7 @@ enum class ETerPresentationEffectTarget : uint8
 {
 	/** The weapon itself, already attached at its new place. Effects on it make it appear. */
 	Real,
-	/** A temporary copy left at the old place. Effects on it make it disappear; it is destroyed when they finish. */
+	/** A temporary copy left at the old place. Effects on it make it disappear; it is returned when they finish. */
 	Ghost
 };
 
@@ -99,7 +99,9 @@ struct FTerPresentationTransitionContext
 /**
  * One visual unit of a weapon's change of place. A weapon declares a list of units; each unit acts on the real weapon
  * or on its ghost, and all units of a transition run together. The listed objects are templates: each transition
- * runs its own copies, so units may keep state.
+ * checks out independent runtime copies, so overlapping transitions never share execution state.
+ * StartEffect must initialize ALL execution state on every call, including target references, timers and material
+ * outputs. A stopped instance may be reused. Unverified Blueprint-derived effects keep per-transition duplication.
  */
 UCLASS(Abstract, Blueprintable, EditInlineNew, DefaultToInstanced, CollapseCategories)
 class TERGAME_API UTerPresentationTransitionEffect : public UObject
@@ -115,6 +117,7 @@ public:
 	/** Visibility (0..1) the unit currently leaves on its target. */
 	virtual float GetTargetVisibility() const { return 1.0f; }
 
+	/** Initializes all execution state, even when this instance has already run on another target. */
 	UFUNCTION(BlueprintNativeEvent, Category="Ter|Presentation|Transition")
 	void StartEffect(const FTerPresentationTransitionContext& Context);
 
@@ -134,4 +137,9 @@ public:
 protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Target")
 	ETerPresentationEffectTarget Target = ETerPresentationEffectTarget::Real;
+
+private:
+	friend class UTerWeaponPresentationComponent;
+	/** Distinguishes a reused instance from an older reentrant snapshot. */
+	uint64 ExecutionSerial = 0;
 };

@@ -1,7 +1,6 @@
 #include "TerGameplayAbility_Dash.h"
 
-#include "Animation/AnimInstance.h"
-#include "Camera/TerCameraMessages.h"
+#include "Camera/ScreenEffect/TerScreenEffect.h"
 #include "Camera/TerCameraTags.h"
 #include "Character/TerCharacter.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
@@ -25,7 +24,10 @@ UTerGameplayAbility_Dash::UTerGameplayAbility_Dash()
 	ActivationOwnedTags.AddTag(TerPlayerTags::State_Action_Dash);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Dash);
 	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Rest);
+	ActivationBlockedTags.AddTag(TerPlayerTags::State_Action_Portal);
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Dead);
+	// No dash out of a heavy guard until its CanMove notify (jump is already blocked by GuardStun).
+	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_HeavyGuard);
 	CancelAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_Guard);
 	CancelAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_UseItem);
 	CancelAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_Interact);
@@ -134,6 +136,7 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 	ActiveCombat = Character->GetPlayerCombatComponent();
 	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())
 	{
+		Combat->StopHitRecoveryMontage();
 		Combat->StopChargePush();
 		if (Combat->CanCancelReactionWithDash())
 		{
@@ -141,6 +144,7 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 		}
 		Combat->BeginDodgeInvulnerability(DashDuration,
 			Data->DashInvulnerabilityStartRatio, Data->DashInvulnerabilityEndRatio);
+		Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::Dash, true);
 	}
 #if !UE_BUILD_SHIPPING
 	if (Debug)
@@ -148,31 +152,16 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 		Debug->RecordEvent(TEXT("Dash started"));
 	}
 #endif
-	if (UAnimInstance* AnimInstance = ActorInfo->GetAnimInstance())
-	{
-		DashAnimInstance = AnimInstance;
-		// Restore an enabled mode even if a previous action left root motion suppressed.
-		PreviousRootMotionMode = AnimInstance->GetClass()->GetDefaultObject<UAnimInstance>()->RootMotionMode;
-		if (PreviousRootMotionMode == ERootMotionMode::IgnoreRootMotion ||
-			PreviousRootMotionMode == ERootMotionMode::NoRootMotionExtraction)
-		{
-			PreviousRootMotionMode = ERootMotionMode::RootMotionFromMontagesOnly;
-		}
-		// Dash displacement comes from CharacterMovement, including during the attack blend-out.
-		AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
-	}
 	BroadcastDashState(true);
 	if (!IsActive() || ActiveMovement.Get() != Movement)
 	{
 		return;
 	}
-	if (IsActive() && ActiveMovement.Get() == Movement && UGameplayMessageSubsystem::HasInstance(this))
-	{
-		FTerCameraPlayEffectMessage Message;
-		Message.Instigator = Character;
-		Message.EffectTag = TerCameraTags::Effect_FOV_Player_LightAction;
-		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCameraTags::Message_Effect_Play, Message);
-	}
+	FTerScreenEffectRequest Request;
+	Request.Instigator = Character;
+	Request.Target = Character;
+	Request.EntryTag = TerCameraTags::ScreenEffect_Player_Dash_Start;
+	UTerScreenEffectFunctions::PlayScreenEffect(Request);
 }
 
 void UTerGameplayAbility_Dash::EndAbility(const FGameplayAbilitySpecHandle Handle,
@@ -194,7 +183,6 @@ void UTerGameplayAbility_Dash::EndAbility(const FGameplayAbilitySpecHandle Handl
 	{
 		Combat->EndDodgeInvulnerability();
 	}
-	ActiveCombat.Reset();
 #if !UE_BUILD_SHIPPING
 	AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
 	UTerPlayerDebugComponent* Debug = Avatar ? Avatar->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr;
@@ -209,11 +197,11 @@ void UTerGameplayAbility_Dash::EndAbility(const FGameplayAbilitySpecHandle Handl
 		Movement->EndDash(!bWasCancelled);
 	}
 	ActiveMovement.Reset();
-	if (UAnimInstance* AnimInstance = DashAnimInstance.Get())
+	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())
 	{
-		AnimInstance->SetRootMotionMode(PreviousRootMotionMode);
+		Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::Dash, false);
 	}
-	DashAnimInstance.Reset();
+	ActiveCombat.Reset();
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 	if (bStarted)
 	{

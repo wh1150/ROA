@@ -25,7 +25,7 @@ UTerInventoryPlayerWidget::UTerInventoryPlayerWidget(const FObjectInitializer& O
     : Super(ObjectInitializer)
 {
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> Material(
-        TEXT("/Game/Ter/UI/FrontEnd/Inventory/Materials/Elly/M_InventoryBodyLeaders"));
+        TEXT("/Game/Ter/UI/Style/Materials/M_Inventory_BodyLeaders.M_Inventory_BodyLeaders"));
     BodyLeaderMaterial = Material.Object;
     for (int32 Index = 0; Index < MaxBodyLeaders; ++Index)
     {

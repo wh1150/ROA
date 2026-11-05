@@ -1,0 +1,42 @@
+#pragma once
+
+#include "Abilities/Tasks/AbilityTask.h"
+#include "Interaction/TerInteractionTypes.h"
+#include "TerAbilityTask_InteractionApproach.generated.h"
+
+class ATerCharacter;
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerInteractionApproachFinished, bool, bSucceeded);
+
+/** Short grounded approach. The owning ability retains execution and cancellation ownership. */
+UCLASS()
+class TERGAME_API UTerAbilityTask_InteractionApproach : public UAbilityTask
+{
+	GENERATED_BODY()
+public:
+	UTerAbilityTask_InteractionApproach();
+	static UTerAbilityTask_InteractionApproach* Create(UGameplayAbility* Owner, const FTerInteractionOption& Option);
+	static UTerAbilityTask_InteractionApproach* CreateWithGoal(UGameplayAbility* Owner,
+		const FTerInteractionOption& Option, const FTransform& FloorGoal, float AcceptanceRadius, float FacingTolerance);
+	virtual void Activate() override;
+	virtual void TickTask(float DeltaTime) override;
+	UPROPERTY(BlueprintAssignable)
+	FTerInteractionApproachFinished Finished;
+protected:
+	virtual void OnDestroy(bool bInOwnerFinished) override;
+private:
+	void Complete(bool bSucceeded);
+	void ReleaseMovement();
+	UPROPERTY(Transient)
+	FTerInteractionOption ActiveOption;
+	TWeakObjectPtr<ATerCharacter> Character;
+	FTransform Goal;
+	FVector LastLocation = FVector::ZeroVector;
+	float Elapsed = 0.0f;
+	float StalledTime = 0.0f;
+	float GoalAcceptanceRadius = 5.0f;
+	float GoalFacingTolerance = 2.0f;
+	bool bHasGoalOverride = false;
+	bool bOwnsMovement = false;
+	bool bPreviousControllerYaw = false;
+	bool bFinishing = false;
+};

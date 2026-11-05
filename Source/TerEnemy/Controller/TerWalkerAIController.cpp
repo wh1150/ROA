@@ -3,6 +3,7 @@
 #include "Perception/AIPerceptionComponent.h"
 #include "Components/StateTreeAIComponent.h"
 #include "StateTree.h"
+#include "Ability/TerGA_EnemyAttack.h"
 #include "Character/TerWalkerCharacter.h"
 #include "Common/TerWalkerSquadSubsystem.h"
 #include "Character/TerCharacter.h"
@@ -16,6 +17,8 @@
 #include "Combat/TerEnemyCombatComponent.h"
 #include "Ability/TerGA_EnemyCharge.h"
 #include "Navigation/CrowdFollowingComponent.h"
+#include "Combat/Message/TerEnemyPlayerLostMessage.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 
 ATerWalkerAIController::ATerWalkerAIController(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UCrowdFollowingComponent>(TEXT("PathFollowingComponent")))
@@ -158,10 +161,11 @@ void ATerWalkerAIController::CheckApproachDistance()
 	const float Dist = ToPlayer.Size2D();
 	if (Dist > ControlledEnemy->MaxChaseDistance)
 	{
+		ApproachRequestID = FAIRequestID::InvalidRequest;
 		StopMovement();
 		ControlledEnemy->GetCharacterMovement()->bUseControllerDesiredRotation = false;
 		GetWorld()->GetTimerManager().ClearTimer(CheckApproachDistanceTimerHandle);
-		SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeRequested);
+		BroadcastPlayerLost();
 		return;
 	}
 	if (Dist <= CurrentMinAttackStartDistance)
@@ -193,18 +197,14 @@ void ATerWalkerAIController::CheckNeedChase()
 	if (StrafeRequestID.IsValid() && RemainingDistance <= DecisionDistance)
 	{
 		const float ApproachProbability = 0.25 + 0.5 * ControlledEnemy->Aggressiveness;
+		StrafeRequestID = FAIRequestID::InvalidRequest;
 		if (FMath::RandRange(0.0, 1.0) < ApproachProbability)
 		{
-			ChaseRequestID = FAIRequestID::InvalidRequest;
 			GetWorld()->GetTimerManager().ClearTimer(CheckNeedChaseTimerHandle);
 			StopMovement();
 			SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ApproachRequested);
 		}
-		else
-		{
-			StrafeRequestID = FAIRequestID::InvalidRequest;
-			StartStrafe();
-		}
+		else StartStrafe();
 		return;
 	}
 	
@@ -223,7 +223,7 @@ void ATerWalkerAIController::CheckNeedChase()
 		ChaseRequestID = FAIRequestID::InvalidRequest;
 		GetWorld()->GetTimerManager().ClearTimer(CheckNeedChaseTimerHandle);
 		StopMovement();
-		SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeRequested);
+		BroadcastPlayerLost();
 	}
 }
 
@@ -351,13 +351,16 @@ void ATerWalkerAIController::OnMoveCompleted(FAIRequestID RequestID, const FPath
 
 	const bool bApproachCompleted = ApproachRequestID.IsValid() && RequestID == ApproachRequestID;
 	const bool bBackStepCompleted = BackStepRequestID.IsValid() && RequestID == BackStepRequestID;
+	const bool bStrafeCompleted = StrafeRequestID.IsValid() && RequestID == StrafeRequestID;
 	const bool bChaseCompleted = ChaseRequestID.IsValid() && RequestID == ChaseRequestID;
-	if (!bApproachCompleted && !bBackStepCompleted && !bChaseCompleted) return;
+	if (!bApproachCompleted && !bBackStepCompleted && !bStrafeCompleted && !bChaseCompleted) return;
+	
+	GetWorld()->GetTimerManager().ClearTimer(CheckNeedChaseTimerHandle);
 	
 	const float Distance = (ControlledEnemy->GetActorLocation() - TargetPlayer->GetActorLocation()).Size2D();
 	if (Distance > ControlledEnemy->MaxChaseDistance)
 	{
-		SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeRequested);
+		BroadcastPlayerLost();
 		return;
 	}
 	
@@ -371,10 +374,14 @@ void ATerWalkerAIController::OnMoveCompleted(FAIRequestID RequestID, const FPath
 		BackStepRequestID = FAIRequestID::InvalidRequest;
 		SendAIEvent(Result.IsSuccess() ? TerEnemyNativeGameplayTags::Enemy_BackStepFinished : TerEnemyNativeGameplayTags::Enemy_BackStepFailed);
 	}
+	else if (bStrafeCompleted)
+	{
+		StrafeRequestID = FAIRequestID::InvalidRequest;
+		SendAIEvent(Result.IsSuccess() ? TerEnemyNativeGameplayTags::Enemy_StrafeFinished : TerEnemyNativeGameplayTags::Enemy_StrafeFailed);
+	}
 	else if (bChaseCompleted)
 	{
 		ChaseRequestID = FAIRequestID::InvalidRequest;
-		GetWorld()->GetTimerManager().ClearTimer(CheckNeedChaseTimerHandle);
 		SendAIEvent(Result.IsSuccess() ? TerEnemyNativeGameplayTags::Enemy_ChaseFinished : TerEnemyNativeGameplayTags::Enemy_ChaseFailed);
 	}
 }
@@ -441,6 +448,14 @@ void ATerWalkerAIController::CleanupPossession()
 	ControlledEnemy = nullptr;
 }
 
+void ATerWalkerAIController::BroadcastPlayerLost()
+{
+	if (!IsValid(ControlledEnemy)) return;
+	SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeRequested);
+	const FTerEnemyPlayerLostMessage Message = {ControlledEnemy};
+	UGameplayMessageSubsystem::Get(GetWorld()).BroadcastMessage(TerCombatGameplayTags::Event_PlayerLost, Message);
+}
+
 void ATerWalkerAIController::OnTargetPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus)
 {
 	if (!IsValid(Actor) || !IsValid(ControlledEnemy) || !ControlledEnemy->CombatComponent || ControlledEnemy->CombatComponent->IsDead()) return;
@@ -454,7 +469,7 @@ void ATerWalkerAIController::OnTargetPerceptionUpdated(AActor* Actor, FAIStimulu
 	{
 		if (Player == TargetPlayer && IsValid(ControlledEnemy) && !ControlledEnemy->IsTargetWithinSightHeight(Player))
 		{
-			SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeRequested);
+			BroadcastPlayerLost();
 		}
 		return;
 	}
@@ -525,12 +540,16 @@ bool ATerWalkerAIController::ReturnHome()
 	if (!IsValid(ControlledEnemy)) return false;
 	CancelCombatMovement();
 	
-	// Charge GA 취소
+	// GA 취소
 	if (UAbilitySystemComponent* ASC = ControlledEnemy->GetAbilitySystemComponent())
 	{
 		const FGameplayAbilitySpec* Spec = ASC->FindAbilitySpecFromClass(UTerGA_EnemyCharge::StaticClass());
 		UTerGA_EnemyCharge* ChargeGA = Spec ? Cast<UTerGA_EnemyCharge>(Spec->GetPrimaryInstance()) : nullptr;
 		if (ChargeGA) ChargeGA->AbortChargeGA();
+		
+		Spec = ASC->FindAbilitySpecFromClass(UTerGA_EnemyAttack::StaticClass());
+		UTerGA_EnemyAttack* AttackGA = Spec ? Cast<UTerGA_EnemyAttack>(Spec->GetPrimaryInstance()) : nullptr;
+		if (AttackGA) AttackGA->AbortAttackGA();
 	}
 	
 	const EPathFollowingRequestResult::Type Result = MoveToLocation(ControlledEnemy->HomeLocation, 20.f, false, true, true, true);

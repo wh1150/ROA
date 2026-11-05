@@ -8,6 +8,7 @@
 #include "TerItemInstance.generated.h"
 
 class UTerItemDefinition;
+class UTerItemFragment;
 class UTerEquipmentManagerComponent;
 class UTerInventoryManagerComponent;
 class UAbilitySystemComponent;
@@ -78,12 +79,15 @@ public:
 	const TArray<TInstancedStruct<FTerItemRuntimeState>>& GetRuntimeState() const { return RuntimeState; }
 
 private:
-	static UTerItemInstance* CreateForRestore(UObject* Outer, const UTerItemDefinition* Definition, int32 StackCount, const FGuid& InstanceId);
+	static UTerItemInstance* CreateForRestore(UObject* Outer, const UTerItemDefinition* Definition,
+		int32 StackCount, const FGuid& InstanceId,
+		const TArray<TArray<TInstancedStruct<FTerItemRuntimeState>>>& InitialStates);
 	bool SetStackCount(int32 NewStackCount);
 	void SetEquipped(bool bInEquipped) { bEquipped = bInEquipped; }
-	bool InitializeRuntimeState();
+	bool InitializeRuntimeState(const TArray<TArray<TInstancedStruct<FTerItemRuntimeState>>>& InitialStates);
 	void AddInitialRuntimeState(const TInstancedStruct<FTerItemRuntimeState>& State);
-	bool RestoreRuntimeState(const TArray<TInstancedStruct<FTerItemRuntimeState>>& SavedState, FString& OutError);
+	bool RestoreRuntimeState(const TArray<TInstancedStruct<FTerItemRuntimeState>>& SavedState,
+		const TArray<TArray<TInstancedStruct<FTerItemRuntimeState>>>& InitialStates, FString& OutError);
 
 	friend class UTerItemFragment;
 	friend class UTerEquipmentManagerComponent;
@@ -104,5 +108,8 @@ private:
 	UPROPERTY()
 	TArray<TInstancedStruct<FTerItemRuntimeState>> RuntimeState;
 
+	// Non-owning, scoped to one synchronous creation hook; never retained after initialization.
+	const UTerItemFragment* InitializingFragment = nullptr;
+	const TArray<TInstancedStruct<FTerItemRuntimeState>>* InitializingStates = nullptr;
 	bool bInitializingRuntimeState = false;
 };

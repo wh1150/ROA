@@ -10,6 +10,7 @@ class UMaterialInterface;
 class UCurveVector;
 class UNiagaraSystem;
 class UNiagaraComponent;
+class UAudioComponent;
 class ATerMissileImpactIndicator;
 
 // 한 발의 비행, 착탄과 범위 피해를 담당한다. 메시와 착탄 연출은 파생 BP에서 지정한다.
@@ -84,6 +85,16 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Reaction", meta=(Categories="Ter.Combat.Reaction"))
 	FGameplayTag ExplosionReactionStage;
 
+	// Empty disables the impact screen effect. Strength and timing use the shared library entry.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="ScreenEffect", meta=(Categories="Ter.ScreenEffect"))
+	FGameplayTag ScreenEffectEntryTag;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="ScreenEffect", meta=(ClampMin="0", Units="cm"))
+	float ScreenEffectInnerRadius = 0.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="ScreenEffect", meta=(ClampMin="0", Units="cm"))
+	float ScreenEffectOuterRadius = 1000.0f;
+
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Missile|Indicator")
 	TObjectPtr<UStaticMeshComponent> ImpactIndicator;
 
@@ -109,6 +120,8 @@ private:
 	void ApplyExplosionDamage(const FVector& Origin);
 	void ClearImpactIndicator();
 	void StopFlightSmoke();
+	void StopFlightSound();
+	TWeakObjectPtr<UAudioComponent> FlightSoundComponent;
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraComponent> FlightSmokeComponent;
 	FVector StartLocation = FVector::ZeroVector;

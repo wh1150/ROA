@@ -10,12 +10,23 @@
 #include "TerGameMode.generated.h"
 
 class UTerExperienceDefinition;
+struct FTerRestPlacement;
 class ATerPlayerState;
 class APlayerController;
 class ATerPlayerController;
 class ATerCharacter;
+class ACharacter;
 class UTerPlayerAbilitySystemComponent;
 struct FTerSaveOperationCompletedMessage;
+
+/** A level that must be visible before players are placed in a particular map. */
+USTRUCT()
+struct FTerStartupLevelRequirement
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere) TSoftObjectPtr<UWorld> Map;
+	UPROPERTY(EditAnywhere) TSoftObjectPtr<UWorld> Level;
+};
 
 /**
  * Ter GameMode that selects the configured primary Experience asset and
@@ -46,6 +57,8 @@ public:
 	bool IsPlayerTransitionPending() const;
 	bool CanStartPlayerLoad() const;
 	ETerPlayerTransitionState GetPlayerTransitionState() const { return TransitionState; }
+	bool PrepareLoadingWorld(const UTerExperienceDefinition* Experience, FString& Reason, FString& Error);
+	bool ValidateLoadingPlacement(ACharacter* Character, const FTransform& Transform, FString& Error) const;
 
 protected:
 	void HandleMatchAssignmentIfNotExpectingOne();
@@ -63,14 +76,27 @@ protected:
 	/** Compatibility fallback for maps that do not yet select an Experience in World Settings. */
 	UPROPERTY(Config, EditDefaultsOnly, Category="Ter|Experience")
 	FPrimaryAssetId DefaultExperience;
+	UPROPERTY(Config, EditDefaultsOnly, Category="Ter|Loading")
+	TArray<FTerStartupLevelRequirement> StartupLevelRequirements;
 
 	const UTerExperienceDefinition* LoadedExperience = nullptr;
 	bool bGameplayRuntimeStarted = false;
 	bool bSaveRuntimeFailureLatched = false;
-	bool bLoggedSaveRuntimeWait = false;
 	bool bIsTitleWorld = false;
 
 private:
+	friend class FTerLoadingPlacementTest;
+	bool PrepareSaveRuntime(FString& Reason, FString& Error);
+	void HoldStartupPlayer(ACharacter* Character);
+	void ReleaseStartupPlayers();
+	void HandleLoadingScreenVisibilityChanged(bool bVisible);
+	FDelegateHandle LoadingVisibilityHandle;
+	bool bPreparingInitialPlayers = false;
+	bool bInitialWorldPreparation = false;
+	bool bInitialWorldPrepared = false;
+	bool bSaveRuntimeOpened = false;
+	TMap<TWeakObjectPtr<ACharacter>, TPair<uint8, uint8>> StartupMovementModes;
+	TSet<TWeakObjectPtr<class ULevelStreaming>> RequestedStartupLevels;
 	void RegisterRespawnInput(ATerPlayerState* PlayerState);
 	void UnregisterRespawnInput();
 	void HandleRespawnInputDeadChanged(FGameplayTag Tag, int32 Count);
@@ -100,7 +126,8 @@ private:
 	void HandlePlayerLoadCompleted(FGameplayTag Channel, const FTerSaveOperationCompletedMessage& Message);
 	bool BeginPlayerTransition(ATerPlayerController* Controller, bool bFromLoad);
 	bool TickPlayerTransition(float DeltaTime);
-	bool ResolvePlayerStartLocation(ATerPlayerController* Controller, FTransform& OutTransform, AActor*& OutRestPoint);
+	bool ResolvePlayerStartLocation(ATerPlayerController* Controller, FTransform& OutTransform,
+		AActor*& OutRestPoint, FTerRestPlacement& OutRestPlacement);
 	bool PrepareTransitionPlayer();
 	void FinishPlayerTransition(bool bSuccess);
 	void SetPlayerTransitionState(ETerPlayerTransitionState State);
@@ -112,7 +139,6 @@ private:
 	TWeakObjectPtr<APawn> TransitionPawn;
 	TWeakObjectPtr<AActor> TransitionRestPoint;
 	ETerPlayerTransitionState TransitionState = ETerPlayerTransitionState::Idle;
-	double TransitionDeadline = 0.0;
 	uint64 TransitionCoveredFrame = 0;
 	uint32 TransitionSerial = 0;
 	bool bTransitionFromLoad = false;

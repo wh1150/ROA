@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Camera/TerCameraCollision.h"
+#include "GameplayTagContainer.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/Object.h"
 #include "TerCameraMode.generated.h"
@@ -74,8 +75,14 @@ public:
 	void SetBlendWeight(float Weight);
 
 	virtual void DrawDebug(UCanvas* Canvas) const;
+	virtual bool HasProfile(FGameplayTag ProfileTag) const;
+	bool AcceptsEffectType(FGameplayTag EffectType) const;
 
 protected:
+	/** Exact effect kinds accepted by this mode; independent of request ordering. */
+	UPROPERTY(EditDefaultsOnly, Category="Effects", meta=(Categories="Ter.Camera.EffectType"))
+	FGameplayTagContainer AcceptedEffectTypes;
+
 	virtual FVector GetPivotLocation() const;
 	virtual FRotator GetPivotRotation() const;
 	FVector ResolveCameraCollision(

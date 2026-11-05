@@ -4,6 +4,8 @@
 #include "TerInteractionTypes.generated.h"
 
 class AActor;
+class APawn;
+class APlayerController;
 class UAnimMontage;
 class UTerInteractionAction;
 
@@ -45,17 +47,39 @@ struct TERGAME_API FTerInteractionPromptEntry
 	UPROPERTY(BlueprintReadOnly, Category="Ter|Interaction")
 	FText Prompt;
 
+	// --- 위쪽 행동명과 아래쪽 대상 설명. 위젯은 표시 데이터만 바인딩한다.
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Interaction")
+	FText ActionText;
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Interaction")
+	FText Description;
+
 	UPROPERTY(BlueprintReadOnly, Category="Ter|Interaction")
 	float HoldDuration = 0.0f;
 
 	UPROPERTY(BlueprintReadOnly, Category="Ter|Interaction")
 	bool bSelected = false;
+
+	// --- 주변 대상 중 실행 가능한 옵션이 있는 경우에만 리드라인·입력 안내를 표시한다.
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Interaction")
+	bool bCanInteract = false;
 };
 
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerInteractionPromptMessage
 {
 	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Interaction")
+	TObjectPtr<APawn> SourcePawn;
+
+	// --- 락온 또는 인벤토리 중에는 안내만 숨긴다. 실제 상호작용 옵션은 유지한다.
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Interaction")
+	bool bPresentationSuppressed = false;
+
+	// --- 범위 내 대상당 한 항목. 실행 불가 대상도 모서리 표시를 위해 포함한다.
+	UPROPERTY(BlueprintReadOnly, Category="Ter|Interaction")
+	TArray<FTerInteractionPromptEntry> NearbyTargets;
 
 	UPROPERTY(BlueprintReadOnly, Category="Ter|Interaction")
 	TArray<FTerInteractionPromptEntry> Entries;
@@ -68,4 +92,13 @@ struct TERGAME_API FTerInteractionPromptMessage
 
 	UPROPERTY(BlueprintReadOnly, Category="Ter|Interaction")
 	int32 TotalOptionCount = 0;
+};
+
+USTRUCT()
+struct TERGAME_API FTerInteractionPromptRequest
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<APlayerController> PlayerController;
 };

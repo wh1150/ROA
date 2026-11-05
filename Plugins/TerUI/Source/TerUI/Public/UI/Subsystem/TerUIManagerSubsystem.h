@@ -2,7 +2,9 @@
 
 #include "CoreMinimal.h"
 #include "Engine/StreamableManager.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameplayTagContainer.h"
+#include "NativeGameplayTags.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "UIExtensionSystem.h"
 #include "UObject/SoftObjectPtr.h"
@@ -15,6 +17,26 @@ class UTerUIActivatableWidget;
 class UTerUIExtensionData;
 class UTerUIPolicy;
 class UUserWidget;
+
+namespace TerUIMessageTags
+{
+	TERUI_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayHUDSuppression);
+}
+
+USTRUCT()
+struct TERUI_API FTerUIGameplayHUDSuppressionMessage
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UWorld> World;
+
+	UPROPERTY()
+	FGuid RequestId;
+
+	UPROPERTY()
+	bool bSuppressed = false;
+};
 
 USTRUCT()
 struct FTerRegisteredLayerWidget
@@ -115,6 +137,14 @@ public:
 	UTerUIActivatableWidget* PushExtensionWidgetForPlayer(
 		ULocalPlayer* LocalPlayer, FGameplayTag LayerTag, FGameplayTag ExtensionTag);
 
+	// --- 태그로 연 Extension 화면 중 현재 활성화된 인스턴스만 반환한다. 소유권은 레이어가 유지한다.
+	UFUNCTION(BlueprintPure, Category="Ter|UI|Extensions")
+	UTerUIActivatableWidget* FindActiveExtensionWidgetForPlayer(
+		ULocalPlayer* LocalPlayer, FGameplayTag ExtensionTag, bool bIncludeInactive = false) const;
+
+	// --- 명시적으로 닫힌 Extension 화면의 약한 참조를 제거한다. 하위 화면에 의한 일시 비활성화와 구분한다.
+	void ForgetExtensionWidget(UUserWidget* Widget);
+
 	UFUNCTION(BlueprintCallable, Category = "Ter|UI")
 	void RemoveWidget(FGameplayTag LayerTag, UTerUIActivatableWidget* Widget);
 	void RemoveWidgetForPlayer(
@@ -167,7 +197,9 @@ public:
 	void InjectUIExtensionsDynamic(TSoftObjectPtr<UTerUIExtensionData> ExtensionData);
 
 	void SetGameplayHUDVisible(bool bVisible);
-	bool IsGameplayHUDVisible() const { return bGameplayHUDVisible; }
+	bool IsGameplayHUDVisible() const { return bGameplayHUDVisible && !IsGameplayHUDSuppressed(); }
+	bool IsGameplayHUDSuppressed() const { return !HUDSuppressions.IsEmpty(); }
+
 	FTerUIOnRootLayoutAdded& OnRootLayoutAdded() { return RootLayoutAdded; }
 	FTerUIOnGameplayHUDVisibilityChanged& OnGameplayHUDVisibilityChanged()
 	{
@@ -175,6 +207,9 @@ public:
 	}
 
 private:
+	void HandleGameplayHUDSuppression(FGameplayTag Channel,
+		const FTerUIGameplayHUDSuppressionMessage& Message);
+	FGameplayMessageListenerHandle HUDSuppressionListener;
 	void AttachRegisteredLayerWidgets(ULocalPlayer* LocalPlayer);
 
 	UPROPERTY(Transient)
@@ -257,6 +292,10 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UTerUIExtensionData>> CachedExtensionData;
 
+	// --- 플레이어/태그별 마지막 요청 화면. 약한 참조만 보관하며 종료 시 전체 해제한다.
+	TMap<TWeakObjectPtr<ULocalPlayer>, TMap<FGameplayTag, TWeakObjectPtr<UTerUIActivatableWidget>>> PushedExtensionWidgets;
+
+
 	UPROPERTY()
 	TMap<FSoftObjectPath, TObjectPtr<UTerUIExtensionData>> PendingExtensionData;
 
@@ -287,4 +326,5 @@ private:
 	bool bPolicyInitializationInFlight = false;
 	bool bExperiencePolicyManaged = false;
 	bool bGameplayHUDVisible = true;
+	TSet<FGuid> HUDSuppressions;
 };

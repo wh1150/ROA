@@ -10,6 +10,8 @@ class UCommonTextBlock;
 class UCommonTextStyle;
 class UTexture2D;
 class ULocalPlayer;
+class UInputAction;
+struct FStreamableHandle;
 
 /** Logical UI input whose glyph changes with the active input device. */
 UENUM(BlueprintType)
@@ -59,6 +61,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Ter|KeyHint")
 	void RefreshIcon();
 
+	// --- 선택 사항. 지정하면 고정 UI 키 대신 현재 Enhanced Input 매핑·입력 장치를 표시한다.
+	UPROPERTY(EditAnywhere, BlueprintSetter=SetInputAction, Category="Ter|KeyHint")
+	TObjectPtr<UInputAction> InputAction;
+
+	UFUNCTION(BlueprintCallable, Category="Ter|KeyHint")
+	void SetInputAction(UInputAction* Action);
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|KeyHint")
 	ETerUIKeyHint Hint = ETerUIKeyHint::Back;
 
@@ -80,8 +89,17 @@ protected:
 
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UImage> KeyIcon;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UCommonTextBlock> KeyLabel;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UCommonTextBlock> KeyText;
 
 private:
+	// --- BP 위젯 트리가 있으면 디자이너의 크기·스타일을 유지한다.
+	bool bUsesNativeLayout = false;
 	void HandleInputMethodChanged(ECommonInputType NewInputType);
 	void ApplyIcon(ECommonInputType InputType, const FString& GamepadName);
+	void ApplyActionIcon(ECommonInputType InputType, const FString& GamepadName);
+	static FSoftObjectPath ResolveActionIcon(const FKey& Key, const FString& GamepadName);
+	UFUNCTION()
+	void HandleMappingsRebuilt();
+	FSoftObjectPath RequestedIcon;
+	TSharedPtr<FStreamableHandle> IconLoadHandle;
 };

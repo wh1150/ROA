@@ -40,6 +40,12 @@ namespace TerEquipmentSetDefinitionPrivate
 
 FTerEquipmentSetSummary UTerEquipmentSetDefinition::MakeSummary(int32 Count) const
 {
+	return MakeSummary(Count, TConstArrayView<const FTerEquipmentEffectSource*>());
+}
+
+FTerEquipmentSetSummary UTerEquipmentSetDefinition::MakeSummary(const int32 Count,
+	TConstArrayView<const FTerEquipmentEffectSource*> ActiveSources) const
+{
 	FTerEquipmentSetSummary Summary;
 	Summary.SetTag = SetTag;
 	Summary.DisplayName = DisplayName;
@@ -49,14 +55,22 @@ FTerEquipmentSetSummary UTerEquipmentSetDefinition::MakeSummary(int32 Count) con
 		auto& Stage = Summary.Stages.AddDefaulted_GetRef();
 		Stage.RequiredCount = Stages[Index].RequiredCount;
 		Stage.bEligible = Count >= Stage.RequiredCount;
+		const FTerEquipmentEffectSource* ActiveSource = ActiveSources.IsValidIndex(Index) ? ActiveSources[Index] : nullptr;
+		Stage.bActive = ActiveSource != nullptr;
 		TArray<FTerItemInfoRow> Rows;
-		GetEffectSource(Index).GetInfoRows(Rows);
+		if (ActiveSource)
+		{
+			ActiveSource->GetInfoRows(Rows);
+		}
+		else
+		{
+			GetEffectSource(Index).GetInfoRows(Rows);
+		}
 		for (const auto& Row : Rows)
-			Stage.EffectDescriptions.Add(Row.bUseDescription
-				                             ? Row.Description
-				                             : FText::Format(
-					                             NSLOCTEXT("TerEquipmentSet", "Effect", "{0}: {1}"), Row.Label,
-					                             Row.Value));
+		{
+			Stage.EffectDescriptions.Add(Row.bUseDescription ? Row.Description
+				: FText::Format(NSLOCTEXT("TerEquipmentSet", "Effect", "{0}: {1}"), Row.Label, Row.Value));
+		}
 	}
 	return Summary;
 }

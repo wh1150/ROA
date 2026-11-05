@@ -1,0 +1,350 @@
+#pragma once
+
+#include "Engine/DataAsset.h"
+#include "GameplayTagContainer.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
+#include "TerScreenEffect.generated.h"
+
+class UCurveFloat;
+class UMaterialInterface;
+class UTerScreenEffectChannel;
+
+class ATerPlayerCameraManager;
+
+class APawn;
+
+class APlayerController;
+
+class UCanvas;
+
+struct FTerScreenEffectState;
+
+struct FTerScreenEffectContext;
+
+UENUM(BlueprintType)
+enum class ETerCameraOffsetMode : uint8
+{
+	/** Moves the current camera by Offset in view space. */
+	Additive,
+	/** Places the camera from the owner's pivot with its own shoulder values, keeping the current view rotation. */
+	Absolute,
+};
+
+UENUM(BlueprintType)
+enum class ETerCameraAlignYaw : uint8
+{
+	/** The owner's facing direction plus YawOffset. */
+	OwnerForward,
+	/** Keeps the current yaw; only the pitch is aligned. */
+	KeepCurrent,
+};
+
+namespace TerScreenEffect
+{
+	/** Maps elapsed playback time to the curve key range; missing curves contribute zero. */
+	TERGAME_API float EvaluateCurve(const UCurveFloat* Curve, float ElapsedTime, float Duration);
+}
+
+UENUM(BlueprintType)
+enum class ETerScreenEffectLength : uint8
+{
+	Fixed,
+	Request,
+	Persistent
+};
+
+UENUM(BlueprintType)
+enum class ETerScreenEffectClock : uint8
+{
+	GameTime,
+	RealTime
+};
+
+/** Definitions live on the library asset; never duplicate them into playback state. */
+UCLASS(Abstract, BlueprintType, EditInlineNew, DefaultToInstanced)
+class TERGAME_API UTerScreenEffectElement : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0"))
+	float StartDelay = 0.0f;
+
+	/** 같은 엔트리가 같은 대상에 다시 요청될 때 이 요소를 처음부터 재생한다. 끄면 재생 중인 이 요소는 기존 진행을 이어간다(정지 중이거나 끝났으면 다시 재생). 참조 하위 요소는 부모 요소가 이어갈 때만 이어간다. */
+	UPROPERTY(EditAnywhere, Category="Timing")
+	bool bRestartOnReplay = true;
+
+	UPROPERTY(EditAnywhere, Category="Timing", meta=(EditCondition="!bChannelDefinesDuration", EditConditionHides, HideEditConditionToggle))
+	ETerScreenEffectLength LengthMode = ETerScreenEffectLength::Fixed;
+
+	/** Explicit seconds. Request mode falls back here; curves never determine duration. */
+	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0", EditCondition="!bChannelDefinesDuration && LengthMode!=ETerScreenEffectLength::Persistent", EditConditionHides))
+	float FixedDuration = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0", EditCondition="!bChannelDefinesDuration && LengthMode==ETerScreenEffectLength::Persistent", EditConditionHides))
+	float StartDuration = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0.001", EditCondition="!bChannelDefinesDuration && LengthMode==ETerScreenEffectLength::Persistent", EditConditionHides))
+	float LoopPeriod = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0"))
+	float StopBlendTime = 0.3f;
+
+	UPROPERTY(EditAnywhere, Category="Timing")
+	ETerScreenEffectClock Clock = ETerScreenEffectClock::RealTime;
+
+	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0"))
+	float StrengthMultiplier = 1.0f;
+
+	/** Scales output, never timing or material parameters. References do not apply it again. */
+	UPROPERTY(EditAnywhere, Category="Effect")
+	bool bApplyRadiusAttenuation = true;
+
+	/** Optional persistent attack envelope; body uses the effect's own normalized curves. */
+	UPROPERTY(EditAnywhere, Category="Timing", meta=(EditCondition="!bChannelDefinesDuration && LengthMode==ETerScreenEffectLength::Persistent", EditConditionHides))
+	TObjectPtr<UCurveFloat> StartCurve;
+
+	bool HasChannelDefinedDuration() const;
+
+	virtual ETerScreenEffectLength GetLengthMode() const;
+
+	virtual float ResolveDuration(float RequestDuration) const;
+
+	virtual TSubclassOf<UTerScreenEffectChannel> GetChannelClass() const;
+
+protected:
+	/** Internal authoring gate; channel-defined durations ignore serialized generic timing. */
+	UPROPERTY(Transient)
+	bool bChannelDefinesDuration = false;
+
+public:
+
+	float GetOutputWeight(const FTerScreenEffectContext& Context, const FTerScreenEffectState& State) const;
+
+	virtual void Apply(FTerScreenEffectContext& Context, FTerScreenEffectState& State) const;
+
+	virtual void GetCurves(TArray<const UCurveFloat*>& OutCurves) const;
+
+	/** Authored PP resources collected once for Experience render warmup. */
+	virtual void GetMaterials(TArray<UMaterialInterface*>& OutMaterials) const;
+};
+
+UCLASS(EditInlineNew)
+class TERGAME_API UTerScreenEffectFOV : public UTerScreenEffectElement
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="FieldOfView")
+	TObjectPtr<UCurveFloat> Curve = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="FieldOfView")
+	float Strength = 1.0f;
+
+	virtual void Apply(FTerScreenEffectContext& Context, FTerScreenEffectState& State) const override;
+
+	virtual void GetCurves(TArray<const UCurveFloat*>& OutCurves) const override;
+};
+
+UCLASS(EditInlineNew)
+class TERGAME_API UTerScreenEffectZoom : public UTerScreenEffectElement
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Zoom")
+	float DollyDistance = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Zoom")
+	TObjectPtr<UCurveFloat> DollyCurve = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Zoom")
+	TObjectPtr<UCurveFloat> RotationWeightCurve = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Zoom", meta=(ClampMin="0.0", ClampMax="180.0"))
+	float MaxRotationAngle = 15.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Zoom", meta=(ClampMin="0.0"))
+	float CollisionSweepRadius = 12.0f;
+
+	virtual void Apply(FTerScreenEffectContext& Context, FTerScreenEffectState& State) const override;
+
+	virtual void GetCurves(TArray<const UCurveFloat*>& OutCurves) const override;
+};
+
+UCLASS(EditInlineNew)
+class TERGAME_API UTerScreenEffectShake : public UTerScreenEffectElement
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shake")
+	TSubclassOf<UCameraShakeBase> ShakeClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shake", meta=(ClampMin="0.0"))
+	float Scale = 1.0f;
+
+	virtual void Apply(FTerScreenEffectContext& Context, FTerScreenEffectState& State) const override;
+};
+
+UCLASS(EditInlineNew)
+class TERGAME_API UTerScreenEffectOffset : public UTerScreenEffectElement
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset")
+	ETerCameraOffsetMode Mode = ETerCameraOffsetMode::Additive;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset", meta=(EditCondition="Mode==ETerCameraOffsetMode::Additive", EditConditionHides, Units="cm"))
+	FVector Offset = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset", meta=(EditCondition="Mode==ETerCameraOffsetMode::Absolute", EditConditionHides, ClampMin="0.0", Units="cm"))
+	float ArmLength = 300.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset", meta=(EditCondition="Mode==ETerCameraOffsetMode::Absolute", EditConditionHides, Units="cm"))
+	float PivotHeightOffset = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset", meta=(EditCondition="Mode==ETerCameraOffsetMode::Absolute", EditConditionHides, Units="cm"))
+	float CameraRightOffset = 50.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset", meta=(EditCondition="Mode==ETerCameraOffsetMode::Absolute", EditConditionHides, Units="cm"))
+	float CameraUpOffset = 10.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset", meta=(EditCondition="Mode==ETerCameraOffsetMode::Absolute", EditConditionHides))
+	bool bApplyUserZoom = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset")
+	TObjectPtr<UCurveFloat> Curve = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset", meta=(ClampMin="0.0", Units="s"))
+	float BlendTime = 0.2f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Offset", meta=(ClampMin="0.0"))
+	float CollisionSweepRadius = 12.0f;
+
+	virtual void Apply(FTerScreenEffectContext& Context, FTerScreenEffectState& State) const override;
+
+	virtual void GetCurves(TArray<const UCurveFloat*>& OutCurves) const override;
+};
+
+UCLASS(EditInlineNew)
+class TERGAME_API UTerScreenEffectAlign : public UTerScreenEffectElement
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Align")
+	ETerCameraAlignYaw YawSource = ETerCameraAlignYaw::OwnerForward;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Align", meta=(EditCondition="YawSource==ETerCameraAlignYaw::OwnerForward", EditConditionHides, Units="deg"))
+	float YawOffset = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Align")
+	bool bAlignPitch = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Align", meta=(EditCondition="bAlignPitch", Units="deg", ClampMin="-89.0", ClampMax="89.0"))
+	float Pitch = -10.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Align")
+	TObjectPtr<UCurveFloat> Curve = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Align")
+	bool bBlockLookInput = true;
+
+	virtual void Apply(FTerScreenEffectContext& Context, FTerScreenEffectState& State) const override;
+
+	virtual void GetCurves(TArray<const UCurveFloat*>& OutCurves) const override;
+};
+
+UCLASS(EditInlineNew)
+class TERGAME_API UTerScreenEffectEntryReference : public UTerScreenEffectElement
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, Category="Effect", meta=(Categories="Ter.ScreenEffect"))
+	FGameplayTag EntryTag;
+};
+
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerScreenEffectEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Instanced, Category="Effect")
+	TArray<TObjectPtr<UTerScreenEffectElement>> Elements;
+
+	/** Root entry policy; referenced entries inherit their caller's permission. */
+	UPROPERTY(EditAnywhere, Category="Effect")
+	bool bAllowDuringCinematic = false;
+};
+
+UCLASS(BlueprintType)
+class TERGAME_API UTerScreenEffectLibrary : public UDataAsset
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, Category="Effects", meta=(Categories="Ter.ScreenEffect"))
+	TMap<FGameplayTag, FTerScreenEffectEntry> Entries;
+
+	/** bRegenerativeArmor면 Hit.RegenArmor.*를 먼저 찾고, 없으면 일반 Hit.* 엔트리로 폴백한다. */
+	FGameplayTag ResolveHitEntry(FGameplayTag AttackStage, bool bRegenerativeArmor = false) const;
+
+	UPROPERTY(EditAnywhere, Category="Effects", meta=(ClampMin="1", ClampMax="179"))
+	float MinimumFOV = 5.0f;
+
+	UPROPERTY(EditAnywhere, Category="Effects", meta=(ClampMin="1", ClampMax="179"))
+	float MaximumFOV = 170.0f;
+#if WITH_EDITOR
+	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+#endif
+
+private:
+	FGameplayTag ResolveHitFamilyEntry(FGameplayTag AttackStage, FGameplayTag Family) const;
+};
+
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerScreenEffectRequest
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Effect", meta=(Categories="Ter.ScreenEffect"))
+	FGameplayTag EntryTag;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Effect")
+	TObjectPtr<AActor> Instigator = nullptr;
+
+	/** Required target Pawn. Notify owner routing passes its owner here. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Effect")
+	TObjectPtr<APawn> Target = nullptr;
+
+	/** Zero means omitted, not an instantaneous playback. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Effect", meta=(ClampMin="0"))
+	float PlaybackDuration = 0.0f;
+};
+
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerScreenEffectHandle
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TWeakObjectPtr<ATerPlayerCameraManager> Camera;
+
+	UPROPERTY()
+	int32 Id = 0;
+};
+
+UCLASS()
+class TERGAME_API UTerScreenEffectFunctions : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+public:
+	UFUNCTION(BlueprintCallable, Category="Ter|Screen Effect")
+	static FTerScreenEffectHandle PlayScreenEffect(const FTerScreenEffectRequest& Request);
+
+	UFUNCTION(BlueprintCallable, Category="Ter|Screen Effect", meta=(WorldContext="WorldContextObject"))
+	static void PlayScreenEffectInRadius(const UObject* WorldContextObject, FGameplayTag EntryTag,
+		FVector Location, float InnerRadius, float OuterRadius, AActor* Instigator);
+
+	/** Returns zero for invalid radii/distances. Inner==outer is a hard cutoff. */
+	static float CalculateRadiusAttenuation(float Distance, float InnerRadius, float OuterRadius);
+
+	UFUNCTION(BlueprintCallable, Category="Ter|Screen Effect")
+	static void StopScreenEffect(FTerScreenEffectHandle Handle);
+};

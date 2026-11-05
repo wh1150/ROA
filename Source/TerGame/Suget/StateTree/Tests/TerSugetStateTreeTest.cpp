@@ -13,6 +13,8 @@
 #include "GameFramework/Character.h"
 #include "Suget/Prototype/TerPrototypeTreasure.h"
 #include "Player/TerPlayerController.h"
+#include "Camera/PlayerCameraManager.h"
+#include "UI/TargetInfo/TerTargetInfoMessages.h"
 
 struct FTerSugetStateTreeTestAccess
 {
@@ -99,7 +101,18 @@ struct FTerSugetStateTreeTestAccess
 	}
 	static void Recover(ATerSuget& Suget) { Suget.UpdateFollowStuckRecovery(); }
 	static void RecoveryController(ATerSuget& Suget, ATerPlayerController* Controller) { Suget.RegisteredLeaderController = Controller; }
-	static bool RecoverAtCamera(ATerSuget& Suget, FVector Location) { return Suget.TeleportBehindCamera(Location, FRotator::ZeroRotator); }
+	static bool RecoverNearLeader(ATerSuget& Suget) { return Suget.TeleportNearLeaderOffscreen(); }
+	static bool OnScreen(const ATerSuget& Suget, FVector Location) { return Suget.IsVisibleToLeaderCamera(Location, 0.0f); }
+	static void BossEncounter(ATerSuget& Suget, APlayerController* Controller)
+	{
+		FTerBossEncounterMessage Message;
+		Message.PlayerController = Controller;
+		Suget.HandleBossEncounterStarted(FGameplayTag(), Message);
+	}
+	static void RecoverDistance(ATerSuget& Suget) { Suget.UpdateFollowDistanceRecovery(); }
+	// The test world starts at time zero, so expire the delay instead of backdating the start time.
+	static void AgeFarFromLeader(ATerSuget& Suget) { Suget.FollowTeleportDelay = 0.0f; }
+	static float TeleportDistance(const ATerSuget& Suget) { return Suget.FollowTeleportDistance; }
 	static void AgeActive(ATerSuget& Suget) { Suget.ActiveBehaviorStartedAt = Suget.GetWorld()->GetTimeSeconds() - 2.0; }
 	static void SetPolicy(ATerSuget& Suget, FGameplayTag Tag, float Score, float Threshold, bool bInterruptible)
 	{
@@ -592,26 +605,86 @@ bool FTerSugetTreeStuckRecoveryTest::RunTest(const FString& Parameters)
 	F.Select();
 	ATerPlayerController* Controller = F.World->SpawnActor<ATerPlayerController>();
 	FTerSugetStateTreeTestAccess::RecoveryController(*F.Suget, Controller);
-	FVector CameraLocation;
-	FRotator CameraRotation;
-	Controller->GetPlayerViewPoint(CameraLocation, CameraRotation);
+	// The bare test world spawns no camera manager for controllers.
+	if (!Controller->PlayerCameraManager) Controller->SpawnPlayerCameraManager();
+	if (!TestNotNull(TEXT("Leader controller has a camera"), Controller->PlayerCameraManager.Get())) return false;
+	const FVector CameraLocation = Controller->PlayerCameraManager->GetCameraLocation();
+	const FVector CameraForward = Controller->PlayerCameraManager->GetCameraRotation().Vector();
+	TestTrue(TEXT("A clear spot ahead of the camera is on screen"), FTerSugetStateTreeTestAccess::OnScreen(*F.Suget, CameraLocation + CameraForward * 300.0f));
+	TestFalse(TEXT("A spot behind the camera is off screen"), FTerSugetStateTreeTestAccess::OnScreen(*F.Suget, CameraLocation - CameraForward * 300.0f));
 	for (int32 Tick = 0; Tick < 21; ++Tick) Movement->TickComponent(0.1f, LEVELTICK_All, nullptr);
 	FTerSugetStateTreeTestAccess::Recover(*F.Suget);
 	TestFalse(TEXT("Two seconds of blocked follow triggers recovery"), F.Suget->GetActorLocation().Equals(StuckLocation));
-	TestTrue(TEXT("Recovery lands behind the player camera"), FVector::DotProduct(F.Suget->GetActorLocation() - CameraLocation, CameraRotation.Vector()) < 0.0f);
+	TestFalse(TEXT("Recovery lands off the player's screen"), FTerSugetStateTreeTestAccess::OnScreen(*F.Suget, F.Suget->GetActorLocation()));
+	TestTrue(TEXT("Recovery lands near the player"), F.Suget->GetDistanceTo(F.Leader) <= 900.0f);
 	TestTrue(TEXT("Recovery clears velocity"), Movement->Velocity.IsNearlyZero());
 	TestFalse(TEXT("Recovery clears the stale movement goal"), Movement->HasMoveGoal());
 	TestTrue(TEXT("Recovery resets blockage time"), Movement->GetBlockedMoveSeconds() == 0.0f);
 	const FVector RecoveredLocation = F.Suget->GetActorLocation();
 	Box->SetBoxExtent(FVector(1000,1000,1000));
-	Wall->SetActorLocation(CameraLocation);
-	TestFalse(TEXT("Obstructed camera space refuses teleport"), FTerSugetStateTreeTestAccess::RecoverAtCamera(*F.Suget, CameraLocation));
+	Wall->SetActorLocation(F.Leader->GetActorLocation());
+	TestFalse(TEXT("Obstructed space around the player refuses teleport"), FTerSugetStateTreeTestAccess::RecoverNearLeader(*F.Suget));
 	TestTrue(TEXT("Unsafe candidates preserve current position"), F.Suget->GetActorLocation().Equals(RecoveredLocation));
 	Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Movement->SetSoftMoveGoal(RecoveredLocation + FVector(10,0,0), 250.0f);
 	Movement->Velocity = FVector(20,0,0);
 	for (int32 Tick = 0; Tick < 25; ++Tick) Movement->TickComponent(0.1f, LEVELTICK_All, nullptr);
 	TestTrue(TEXT("Normal near-arrival slowdown is not blockage"), Movement->GetBlockedMoveSeconds() == 0.0f);
+	Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Box->SetBoxExtent(FVector(20,500,500));
+	Wall->SetActorLocation(FVector(-500,0,100));
+	F.Suget->SetActorLocation(FVector(-555,0,100));
+	// A tiny lateral component yields a near-zero slide, as when pushing straight into an invisible wall.
+	Movement->SetBurstMoveGoal(FVector(1000,0.001f,100));
+	for (int32 Tick = 0; Tick < 18; ++Tick) Movement->TickComponent(0.1f, LEVELTICK_All, nullptr);
+	TestTrue(TEXT("A head-on slide does not hide the blocking sweep"), Movement->GetBlockedMoveSeconds() >= 1.7f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerSugetTreeDistanceRecoveryTest, "Ter.Suget.StateTree.DistanceRecovery", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FTerSugetTreeDistanceRecoveryTest::RunTest(const FString& Parameters)
+{
+	FSugetTreeFixture F;
+	const float Far = FTerSugetStateTreeTestAccess::TeleportDistance(*F.Suget) + 500.0f;
+	const FVector FarLocation = F.Leader->GetActorLocation() + FVector(Far, 0, 0);
+	auto IsNearLeader = [&F]() { return F.Suget->GetDistanceTo(F.Leader) < 400.0f; };
+	F.Select();
+	F.Suget->SetActorLocation(FarLocation);
+	FTerSugetStateTreeTestAccess::RecoverDistance(*F.Suget);
+	TestTrue(TEXT("Following far away waits for the delay"), F.Suget->GetActorLocation().Equals(FarLocation));
+	FTerSugetStateTreeTestAccess::AgeFarFromLeader(*F.Suget);
+	FTerSugetStateTreeTestAccess::RecoverDistance(*F.Suget);
+	TestTrue(TEXT("Delayed distance recovery lands near the player"), IsNearLeader());
+	TestTrue(TEXT("Distance recovery lands behind the player"),
+		FVector::DotProduct(F.Suget->GetActorLocation() - F.Leader->GetActorLocation(), F.Leader->GetActorForwardVector()) < 0.0f);
+	TestFalse(TEXT("Distance recovery clears the stale movement goal"), F.Suget->GetCompanionMovement()->HasMoveGoal());
+
+	F.Suget->SetActorLocation(FarLocation);
+	F.Request(TEXT("Suget.Investigate"), TerCompanionTags::Behavior_Investigate);
+	F.Select();
+	FTerSugetStateTreeTestAccess::AgeFarFromLeader(*F.Suget);
+	FTerSugetStateTreeTestAccess::RecoverDistance(*F.Suget);
+	TestTrue(TEXT("Interest never teleports"), F.Suget->GetActorLocation().Equals(FarLocation));
+	F.Suget->RemoveBehaviorRequest(TEXT("Suget.Investigate"));
+	F.Select();
+	FTerSugetStateTreeTestAccess::RecoverDistance(*F.Suget);
+	TestTrue(TEXT("Following after interest teleports without the delay"), IsNearLeader());
+
+	F.Suget->SetActorLocation(FarLocation);
+	F.Suget->NotifyEncounterStarted(F.World->SpawnActor<AActor>(), FarLocation, true);
+	FTerSugetStateTreeTestAccess::AgeFarFromLeader(*F.Suget);
+	FTerSugetStateTreeTestAccess::RecoverDistance(*F.Suget);
+	TestTrue(TEXT("Combat never teleports"), F.Suget->GetActorLocation().Equals(FarLocation));
+	ATerPlayerController* Controller = F.World->SpawnActor<ATerPlayerController>();
+	FTerSugetStateTreeTestAccess::RecoveryController(*F.Suget, Controller);
+	FTerSugetStateTreeTestAccess::BossEncounter(*F.Suget, F.World->SpawnActor<ATerPlayerController>());
+	TestTrue(TEXT("Another player's boss fight is ignored"), F.Suget->GetActorLocation().Equals(FarLocation));
+	FTerSugetStateTreeTestAccess::BossEncounter(*F.Suget, Controller);
+	TestTrue(TEXT("Entering a boss fight from far away teleports even in combat"), F.Suget->GetDistanceTo(F.Leader) <= 900.0f);
+	TestFalse(TEXT("Boss fight teleport lands off the player's screen"), FTerSugetStateTreeTestAccess::OnScreen(*F.Suget, F.Suget->GetActorLocation()));
+	const FVector NearLocation = F.Suget->GetActorLocation();
+	FTerSugetStateTreeTestAccess::BossEncounter(*F.Suget, Controller);
+	TestTrue(TEXT("Entering a boss fight nearby keeps the position"), F.Suget->GetActorLocation().Equals(NearLocation));
 	return true;
 }
 

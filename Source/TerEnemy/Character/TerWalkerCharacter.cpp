@@ -17,7 +17,7 @@
 #include "Data/TerEnemyAttributeSet.h"
 #include "AI/Combat/TerAIAttackTraceComponent.h"
 #include "Combat/Component/TerMonsterDamageReceiverComponent.h"
-#include "Combat/Component/TerPoiseComponent.h"
+#include "Combat/Component/TerAdaptivePoiseComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "AbilitySystem/TerAbilitySet.h"
 #include "Combat/TerEnemyCombatComponent.h"
@@ -28,6 +28,7 @@
 #include "Common/TerWeaponAirTrailComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Physics/TerPhysics.h"
+#include "Sound/TerSoundCatalogComponent.h"
 
 ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
@@ -56,8 +57,9 @@ ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitial
 	AttackTrace = CreateDefaultSubobject<UAIAttackTraceComponent>(TEXT("AIAttackTrace"));
 	DamageReceiverComponent = CreateDefaultSubobject<UTerMonsterDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerEnemyCombatComponent>(TEXT("CombatComponent"));
-	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
+	PoiseComponent = CreateDefaultSubobject<UTerAdaptivePoiseComponent>(TEXT("PoiseComponent"));
 	WeaponAirTrail = CreateDefaultSubobject<UTerWeaponAirTrailComponent>(TEXT("WeaponAirTrail"));
+	SoundCatalogComponent = CreateDefaultSubobject<UTerSoundCatalogComponent>(TEXT("SoundCatalogComponent"));
 }
 
 UAbilitySystemComponent* ATerWalkerCharacter::GetAbilitySystemComponent() const
@@ -559,6 +561,8 @@ void ATerWalkerCharacter::RefillAttackBag(TArray<int32>& AttackBag, int32 Montag
 
 void ATerWalkerCharacter::HandleAttackComboLink()
 {
+	if (!IsValid(TargetPlayer) || CombatComponent->IsDead() || CombatComponent->IsReacting() || bPlayerDead) return;
+	
 	// 플레이어와 거리 체크
 	const float CurrentDistance = (GetActorLocation() - TargetPlayer->GetActorLocation()).Size2D();
 	

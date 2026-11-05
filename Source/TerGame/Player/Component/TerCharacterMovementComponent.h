@@ -2,7 +2,6 @@
 
 #include "Character/Movement/TerGroundingCharacterMovementComponent.h"
 #include "Engine/EngineTypes.h"
-#include "Animation/AnimEnums.h"
 #include "GameplayTagContainer.h"
 #include "Player/Data/TerAnimSpeedMatch.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
@@ -10,7 +9,7 @@
 
 class UCurveFloat;
 class UAnimMontage;
-class UAnimInstance;
+class UTerPlayerCombatComponent;
 class UEnhancedInputComponent;
 class UInputAction;
 class UTerCharacterMovementProfile;
@@ -56,6 +55,8 @@ struct TERGAME_API FTerLocomotionInputState
 	bool bWantsToCrouch = false;
 };
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FTerSprintStateChanged, bool);
+
 /** Applies the GASP locomotion policy before CharacterMovement consumes input. */
 UCLASS()
 class TERGAME_API UTerCharacterMovementComponent : public UTerGroundingCharacterMovementComponent
@@ -63,6 +64,23 @@ class TERGAME_API UTerCharacterMovementComponent : public UTerGroundingCharacter
 	GENERATED_BODY()
 
 public:
+	/** Sprint gait or dash with Sprint input held. Broadcast only when the value changes. */
+	FTerSprintStateChanged OnSprintStateChanged;
+
+	bool IsSprintStateActive() const;
+	virtual void SetComponentTickEnabled(bool bEnabled) override;
+
+	void SetInteractionApproach(bool bEnabled)
+	{
+		bInteractionApproach = bEnabled;
+		InteractionApproachSpeed = 150.0f;
+		InteractionApproachInput = FVector::ZeroVector;
+	}
+
+	void SetInteractionApproachSpeed(float Speed) { InteractionApproachSpeed = Speed; }
+	void SetInteractionApproachInput(const FVector& Direction) { InteractionApproachInput = Direction; }
+	bool IsInteractionApproaching() const { return bInteractionApproach; }
+	/** Replaces the input binding and clears the previous Sprint notification; null unbinds input. */
 	void InitializeLocomotion(UEnhancedInputComponent* InputComponent, const UInputAction* MoveAction,
 		const UInputAction* WorldSpaceMoveAction, const UInputAction* SprintAction);
 
@@ -115,6 +133,8 @@ public:
 	bool StartDash(const FVector& Direction, float Speed, float Duration, const UCurveFloat* SpeedCurve);
 	void EndDash(bool bRequestSprint);
 	FSimpleMulticastDelegate OnDashFinished;
+	bool CanDashAttack() const;
+	void ConsumeDashAttack() { DashAttackWindowEnd = 0.0; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Dash")
 	bool IsDashing() const { return bIsDashing; }
@@ -180,6 +200,11 @@ public:
 	/** Removes the movement, locomotion and rotation state tags this component added to the ASC. */
 	void ClearStateTags();
 
+	/** Takes ownership of existing move ignores and restores each only after the capsule separates. */
+	void DeferActorCollisionRestore(const TArray<TWeakObjectPtr<AActor>>& Actors);
+	/** Transfers a pending ignore back to its caller without changing the capsule's ignore flag. */
+	bool ClaimDeferredActorCollisionRestore(AActor* Actor);
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -193,6 +218,16 @@ protected:
 	virtual void OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation, const FVector& OldVelocity) override;
 
 private:
+	void UpdateDeferredActorCollisionRestores();
+	void ClearDeferredActorCollisionRestores();
+	TArray<TWeakObjectPtr<AActor>> PendingActorCollisionRestores;
+
+	void SetSprintStateActive(bool bActive);
+	bool bSprintStateActive = false;
+
+	bool bInteractionApproach = false;
+	float InteractionApproachSpeed = 150.0f;
+	FVector InteractionApproachInput = FVector::ZeroVector;
 	bool bJumpAttacking = false;
 	bool bJumpAttackDescending = false;
 	FVector JumpAttackForwardDirection = FVector::ZeroVector;
@@ -212,8 +247,7 @@ private:
 	float JumpAttackLandingSlideDuration = 0.0f;
 	float JumpAttackLandingSlideElapsed = 0.0f;
 	FVector JumpAttackLandingSlideDirection = FVector::ZeroVector;
-	TWeakObjectPtr<UAnimInstance> JumpAttackLandingSlideAnimInstance;
-	TEnumAsByte<ERootMotionMode::Type> JumpAttackLandingSlidePreviousRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
+	TWeakObjectPtr<UTerPlayerCombatComponent> JumpAttackLandingSlideCombat;
 	bool GetJumpAttackGroundHit(const FVector& CapsuleLocation, FHitResult& OutHit) const;
 
 	void UpdateDashCharges(float DeltaTime);
@@ -328,6 +362,7 @@ private:
 	float DashDuration = 0.0f;
 	float DashTimeRemaining = 0.0f;
 	float DashElapsedTime = 0.0f;
+	double DashAttackWindowEnd = 0.0;
 
 	FGameplayTag MovementTag;
 	FGameplayTag LocomotionTag;

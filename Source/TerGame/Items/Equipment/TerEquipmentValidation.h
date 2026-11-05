@@ -44,18 +44,48 @@ namespace TerEquipmentValidation
 		return SourcePath.IsEmpty() ? Detail : Message(SourcePath, TEXT("레지스트리 결함 — ") + Detail);
 	}
 
+	template<typename RowType, typename PathFactory>
+	const RowType* CollectRowDeferred(const FDataTableRowHandle& Handle, PathFactory&& MakePath, TArray<FString>& Errors)
+	{
+		const bool bCorrectStruct = Handle.DataTable && Handle.DataTable->GetRowStruct() == RowType::StaticStruct();
+		const RowType* Row = nullptr;
+		if (bCorrectStruct && !Handle.RowName.IsNone())
+		{
+			Row = Handle.DataTable->FindRow<RowType>(Handle.RowName, TEXT("EquipmentResolution"), false);
+			if (Row)
+			{
+				return Row;
+			}
+		}
+
+		const FString Location = MakePath();
+		if (!Handle.DataTable)
+		{
+			Errors.Add(Message(Location + TEXT(".DataTable"), TEXT("테이블이 지정되지 않음")));
+		}
+		if (Handle.DataTable && !bCorrectStruct)
+		{
+			Errors.Add(Message(Location + TEXT(".DataTable.RowStruct"), TEXT("row 형식이 다름"),
+				GetNameSafe(Handle.DataTable->GetRowStruct()), RowType::StaticStruct()->GetName()));
+		}
+		if (Handle.RowName.IsNone())
+		{
+			Errors.Add(Message(Location + TEXT(".RowName"), TEXT("RowName이 지정되지 않음")));
+		}
+		if (bCorrectStruct && !Handle.RowName.IsNone())
+		{
+			Errors.Add(Message(Location, TEXT("선택한 row가 테이블에 없음")));
+		}
+		return nullptr;
+	}
+
 	template<typename RowType>
 	const RowType* CollectRow(const FDataTableRowHandle& Handle, const FString& Path, TArray<FString>& Errors)
 	{
-		if (!Handle.DataTable) Errors.Add(Message(Path + TEXT(".DataTable"), TEXT("테이블이 지정되지 않음")));
-		if (Handle.DataTable && Handle.DataTable->GetRowStruct() != RowType::StaticStruct())
-			Errors.Add(Message(Path + TEXT(".DataTable.RowStruct"), TEXT("row 형식이 다름"),
-				GetNameSafe(Handle.DataTable->GetRowStruct()), RowType::StaticStruct()->GetName()));
-		if (Handle.RowName.IsNone()) Errors.Add(Message(Path + TEXT(".RowName"), TEXT("RowName이 지정되지 않음")));
-		if (!Handle.DataTable || Handle.DataTable->GetRowStruct() != RowType::StaticStruct() || Handle.RowName.IsNone()) return nullptr;
-		const RowType* Row = Handle.DataTable->FindRow<RowType>(Handle.RowName, TEXT("EquipmentResolution"), false);
-		if (!Row) Errors.Add(Message(Path, TEXT("선택한 row가 테이블에 없음")));
-		return Row;
+		return CollectRowDeferred<RowType>(Handle, [&Path]()
+		{
+			return Path;
+		}, Errors);
 	}
 
 #if WITH_EDITOR

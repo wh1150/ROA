@@ -2,20 +2,48 @@
 
 namespace TerCameraTags
 {
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect, "Ter.ScreenEffect");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Dash_Start, "Ter.ScreenEffect.Player.Dash.Start");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Dodge_Just, "Ter.ScreenEffect.Player.Dodge.Just");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Hit_Light, "Ter.ScreenEffect.Player.Hit.Light");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Hit_Medium, "Ter.ScreenEffect.Player.Hit.Medium");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Hit_Large, "Ter.ScreenEffect.Player.Hit.Large");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Hit_Falldown, "Ter.ScreenEffect.Player.Hit.Falldown");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Hit_Falldown_GuardKnockback, "Ter.ScreenEffect.Player.Hit.Falldown.GuardKnockback");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Hit_RegenArmor_Light, "Ter.ScreenEffect.Player.Hit.RegenArmor.Light");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Hit_RegenArmor_Medium, "Ter.ScreenEffect.Player.Hit.RegenArmor.Medium");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Hit_RegenArmor_Large, "Ter.ScreenEffect.Player.Hit.RegenArmor.Large");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Hit_RegenArmor_Falldown, "Ter.ScreenEffect.Player.Hit.RegenArmor.Falldown");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_RegenArmor_Break, "Ter.ScreenEffect.Player.RegenArmor.Break");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_RegenArmor_Restore, "Ter.ScreenEffect.Player.RegenArmor.Restore");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_LowHealth_Ambient, "Ter.ScreenEffect.Player.LowHealth.Ambient");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_LowHealth_Heartbeat, "Ter.ScreenEffect.Player.LowHealth.Heartbeat");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Heal, "Ter.ScreenEffect.Player.Heal");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Guard_Perfect, "Ter.ScreenEffect.Player.Guard.Perfect");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Guard_Blocked, "Ter.ScreenEffect.Player.Guard.Blocked");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Guard_HeavyKnockback, "Ter.ScreenEffect.Player.Guard.HeavyKnockback");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Attack_Hit, "Ter.ScreenEffect.Player.Attack.Hit");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Death_ScreenShown, "Ter.ScreenEffect.Player.Death.ScreenShown");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Attack_Emphasis, "Ter.ScreenEffect.Player.Attack.Emphasis");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_Death, "Ter.Camera.Profile.Death");
+	UE_DEFINE_GAMEPLAY_TAG(Request_Exploration, "Ter.Camera.Request.Exploration");
+	UE_DEFINE_GAMEPLAY_TAG(Request_Combat, "Ter.Camera.Request.Combat");
+	UE_DEFINE_GAMEPLAY_TAG(Request_LockOn, "Ter.Camera.Request.LockOn");
+	UE_DEFINE_GAMEPLAY_TAG(Request_BossPattern, "Ter.Camera.Request.BossPattern");
+	UE_DEFINE_GAMEPLAY_TAG(Request_Rest, "Ter.Camera.Request.Rest");
+	UE_DEFINE_GAMEPLAY_TAG(Request_Fixed, "Ter.Camera.Request.Fixed");
+	UE_DEFINE_GAMEPLAY_TAG(Request_Death, "Ter.Camera.Request.Death");
+	UE_DEFINE_GAMEPLAY_TAG(Request_UI, "Ter.Camera.Request.UI");
+	UE_DEFINE_GAMEPLAY_TAG(Request_QTE, "Ter.Camera.Request.QTE");
+	UE_DEFINE_GAMEPLAY_TAG(Request_Execution, "Ter.Camera.Request.Execution");
+	UE_DEFINE_GAMEPLAY_TAG(Request_CompanionAim, "Ter.Camera.Request.CompanionAim");
+	UE_DEFINE_GAMEPLAY_TAG(EffectType_Offset, "Ter.Camera.EffectType.Offset");
+	UE_DEFINE_GAMEPLAY_TAG(EffectType_Align, "Ter.Camera.EffectType.Align");
+
 	UE_DEFINE_GAMEPLAY_TAG(Message_Request_Push, "Ter.Camera.Message.Request.Push");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Request_Remove, "Ter.Camera.Message.Request.Remove");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Request_SetProfile, "Ter.Camera.Message.Request.SetProfile");
-	UE_DEFINE_GAMEPLAY_TAG(Message_Effect_Play, "Ter.Camera.Message.Effect.Play");
 
-	UE_DEFINE_GAMEPLAY_TAG(Effect_FOV, "Ter.Camera.Effect.FOV");
-	UE_DEFINE_GAMEPLAY_TAG(Effect_FOV_Player_LightAction, "Ter.Camera.Effect.FOV.Player.LightAction");
-	UE_DEFINE_GAMEPLAY_TAG(Effect_FOV_Player_PerfectGuard, "Ter.Camera.Effect.FOV.Player.PerfectGuard");
-	UE_DEFINE_GAMEPLAY_TAG(Effect_FOV_Player_Slow, "Ter.Camera.Effect.FOV.Player.Slow");
-	UE_DEFINE_GAMEPLAY_TAG(Effect_Zoom, "Ter.Camera.Effect.Zoom");
-	UE_DEFINE_GAMEPLAY_TAG(Effect_Shake, "Ter.Camera.Effect.Shake");
-	UE_DEFINE_GAMEPLAY_TAG(Effect_Shake_Player_Attack, "Ter.Camera.Effect.Shake.Player.Attack");
-	UE_DEFINE_GAMEPLAY_TAG(Effect_Shake_Player_Hit, "Ter.Camera.Effect.Shake.Player.Hit");
-	UE_DEFINE_GAMEPLAY_TAG(Effect_Shake_Player_Hit_Guard, "Ter.Camera.Effect.Shake.Player.Hit.Guard");
 
 	UE_DEFINE_GAMEPLAY_TAG(Profile_NonCombat, "Ter.Camera.Profile.NonCombat");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_NonCombat_Player_Sprint, "Ter.Camera.Profile.NonCombat.Player.Sprint");

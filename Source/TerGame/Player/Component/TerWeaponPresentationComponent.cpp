@@ -12,7 +12,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"
-#include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
+#include "Player/Combat/PlayerAttack/TerPlayerAttackComponent.h"
 #include "TransformMotion/TerFloatingMotionComponent.h"
 #include "TransformMotion/TerTransformFollowComponent.h"
 #include "TransformMotion/TerPresentationActor.h"
@@ -22,11 +22,28 @@
 #include "TransformMotion/TerTransformTransitionComponent.h"
 #include "TransformMotion/Strategy/TerTransformTransitionStrategy.h"
 #include "TransformMotion/TerWeaponScarComponent.h"
+#include "TransformMotion/Effect/TerPresentationTransitionEffect_Dissolve.h"
+#include "TransformMotion/Effect/TerPresentationTransitionEffect_Move.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerWeaponPresentationComponent)
 
 namespace TerWeaponPresentationComponentPrivate
 {
+	struct FEffectSnapshot
+	{
+		FEffectSnapshot(UTerPresentationTransitionEffect* InEffect, const uint64 InSerial)
+			: Effect(InEffect)
+			, Serial(InSerial)
+			, KeepAlive(InEffect)
+		{
+		}
+
+		TObjectPtr<UTerPresentationTransitionEffect> Effect;
+		uint64 Serial = 0;
+		TStrongObjectPtr<UTerPresentationTransitionEffect> KeepAlive;
+	};
+
 	void GatherTargetMeshes(const AActor* PresentationActor, UMeshComponent* FallbackMesh, TArray<TObjectPtr<UMeshComponent>>& OutMeshes)
 	{
 		OutMeshes.Reset();
@@ -62,7 +79,7 @@ bool UTerWeaponPresentationComponent::SetEquipmentVisual(
 	const FTransform& ActionRelativeTransform,
 	const TArray<UTerPresentationTransitionEffect*>& TransitionEffects)
 {
-	if (!EquipmentSlot.IsValid() || !PresentationActorClass || !GetOwner() || !GetWorld())
+	if (bClearingPresentedMeshes || !EquipmentSlot.IsValid() || !PresentationActorClass || !GetOwner() || !GetWorld())
 	{
 		return false;
 	}
@@ -104,7 +121,7 @@ bool UTerWeaponPresentationComponent::SetEquipmentSkeletalVisual(
 	const FTransform& ActionRelativeTransform,
 	const TArray<UTerPresentationTransitionEffect*>& TransitionEffects)
 {
-	if (!EquipmentSlot.IsValid() || !PresentationMesh || !GetOwner())
+	if (bClearingPresentedMeshes || !EquipmentSlot.IsValid() || !PresentationMesh || !GetOwner())
 	{
 		return false;
 	}
@@ -165,7 +182,7 @@ bool UTerWeaponPresentationComponent::SetWeaponPresentationStateWithAction(
 	}
 
 	FTerPresentedMeshEntry* Entry = PresentedMeshes.Find(EquipmentSlot);
-	if (!Entry || !Entry->MeshComponent)
+	if (!Entry || Entry->bRemoving || !Entry->MeshComponent)
 	{
 		return false;
 	}
@@ -183,14 +200,16 @@ bool UTerWeaponPresentationComponent::SetWeaponPresentationStateWithAction(
 		return true;
 	}
 
+	const uint64 EntrySerial = Entry->EntrySerial;
+	uint64 AttachOperationSerial = 0;
 	const FName PreviousActionSocketName = Entry->ActionSocketName;
 	const FTransform PreviousActionRelativeTransform = Entry->ActiveActionRelativeTransform;
 	Entry->ActionSocketName = ActionSocketName;
 	Entry->ActiveActionRelativeTransform = ActionRelativeTransform;
-	if (!AttachPresentedMesh(*Entry, PresentationState, false, ActionTag))
+	if (!AttachPresentedMesh(*Entry, PresentationState, false, ActionTag, &AttachOperationSerial))
 	{
-		Entry = PresentedMeshes.Find(EquipmentSlot);
-		if (Entry)
+		Entry = FindEntry(EntrySerial);
+		if (Entry && Entry->OperationSerial == AttachOperationSerial)
 		{
 			Entry->ActionSocketName = PreviousActionSocketName;
 			Entry->ActiveActionRelativeTransform = PreviousActionRelativeTransform;
@@ -198,8 +217,8 @@ bool UTerWeaponPresentationComponent::SetWeaponPresentationStateWithAction(
 		return false;
 	}
 	// Effect units may run Blueprint code, so the entry is looked up again.
-	Entry = PresentedMeshes.Find(EquipmentSlot);
-	if (!Entry)
+	Entry = FindEntry(EntrySerial);
+	if (!Entry || Entry->OperationSerial != AttachOperationSerial)
 	{
 		return false;
 	}
@@ -298,6 +317,7 @@ bool UTerWeaponPresentationComponent::EndNotifySmear(USkeletalMeshComponent* Mes
 
 void UTerWeaponPresentationComponent::BeginPlay()
 {
+	bClearingPresentedMeshes = false;
 	Super::BeginPlay();
 	if (UGameplayMessageSubsystem::HasInstance(this))
 	{
@@ -318,13 +338,26 @@ void UTerWeaponPresentationComponent::HandleWeaponStowMessage(FGameplayTag Chann
 void UTerWeaponPresentationComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	WeaponStowListener.Unregister();
+	ClearPresentedMeshes();
+	Super::EndPlay(EndPlayReason);
+}
+
+void UTerWeaponPresentationComponent::OnComponentDestroyed(const bool bDestroyingHierarchy)
+{
+	WeaponStowListener.Unregister();
+	ClearPresentedMeshes();
+	Super::OnComponentDestroyed(bDestroyingHierarchy);
+}
+
+void UTerWeaponPresentationComponent::ClearPresentedMeshes()
+{
+	bClearingPresentedMeshes = true;
 	TArray<FTerEquipmentSlot> EquipmentSlots;
 	PresentedMeshes.GetKeys(EquipmentSlots);
 	for (const FTerEquipmentSlot EquipmentSlot : EquipmentSlots)
 	{
 		RemovePresentedMesh(EquipmentSlot);
 	}
-	Super::EndPlay(EndPlayReason);
 }
 
 void UTerWeaponPresentationComponent::ReceiveWeaponPresentationStateChanged_Implementation(
@@ -353,6 +386,11 @@ bool UTerWeaponPresentationComponent::InitializePresentedMesh(
 {
 	AActor* Owner = GetOwner();
 	USceneComponent* RootComponent = Owner ? Owner->GetRootComponent() : nullptr;
+	const FTerPresentedMeshEntry* ExistingEntry = PresentedMeshes.Find(EquipmentSlot);
+	if (bClearingPresentedMeshes || (ExistingEntry && ExistingEntry->bRemoving))
+	{
+		return false;
+	}
 	if (!MeshComponent || !Owner || !RootComponent)
 	{
 		UE_LOG(LogTer, Warning, TEXT("Equipment presentation on '%s' requires an owner root component."), *GetNameSafe(Owner));
@@ -360,6 +398,10 @@ bool UTerWeaponPresentationComponent::InitializePresentedMesh(
 	}
 
 	RemovePresentedMesh(EquipmentSlot);
+	if (bClearingPresentedMeshes)
+	{
+		return false;
+	}
 	UTerTransformFollowComponent* FollowComponent = NewObject<UTerTransformFollowComponent>(Owner);
 	UTerFloatingMotionComponent* FloatingMotionComponent = NewObject<UTerFloatingMotionComponent>(Owner);
 	UTerTransformTransitionComponent* TransitionComponent = NewObject<UTerTransformTransitionComponent>(Owner);
@@ -394,6 +436,7 @@ bool UTerWeaponPresentationComponent::InitializePresentedMesh(
 	}
 
 	FTerPresentedMeshEntry& Entry = PresentedMeshes.Add(EquipmentSlot);
+	Entry.EntrySerial = ++NextRunSerial;
 	Entry.PresentationActor = PresentationActor;
 	Entry.MeshComponent = MeshComponent;
 	Entry.FollowComponent = FollowComponent;
@@ -420,51 +463,72 @@ bool UTerWeaponPresentationComponent::InitializePresentedMesh(
 }
 
 bool UTerWeaponPresentationComponent::AttachPresentedMesh(
-	FTerPresentedMeshEntry& Entry,
+	FTerPresentedMeshEntry& InitialEntry,
 	const ETerWeaponPresentationState PresentationState,
 	const bool bSnapToTarget,
-	const FGameplayTag& ActionTag)
+	const FGameplayTag& ActionTag,
+	uint64* OutOperationSerial)
 {
-	UMeshComponent* MeshComponent = Entry.MeshComponent;
-	UTerTransformTransitionComponent* TransitionComponent = Entry.TransitionComponent;
+	FTerPresentedMeshEntry* Entry = &InitialEntry;
+	const uint64 EntrySerial = Entry->EntrySerial;
+	const uint64 OperationSerial = ++NextRunSerial;
+	Entry->OperationSerial = OperationSerial;
+	if (OutOperationSerial)
+	{
+		*OutOperationSerial = OperationSerial;
+	}
+
+	UMeshComponent* MeshComponent = Entry->MeshComponent;
+	UTerTransformTransitionComponent* TransitionComponent = Entry->TransitionComponent;
 	AActor* Owner = GetOwner();
 	if (!MeshComponent || !TransitionComponent || !Owner)
 	{
 		return false;
 	}
-	if (!Entry.FollowComponent || !Entry.FloatingMotionComponent)
+	if (!Entry->FollowComponent || !Entry->FloatingMotionComponent)
 	{
 		UE_LOG(LogTer, Warning, TEXT("Equipment presentation on '%s' is missing stowed presentation components."), *GetNameSafe(Owner));
 		return false;
 	}
 
-	ETerWeaponPresentationState PreviousState = Entry.PresentationState;
+	ETerWeaponPresentationState PreviousState = Entry->PresentationState;
 	if (!bSnapToTarget && PreviousState == ETerWeaponPresentationState::Stowed &&
-		PresentationState == ETerWeaponPresentationState::Action && TakeBackRecentStow(Entry))
+		PresentationState == ETerWeaponPresentationState::Action && TakeBackRecentStow(*Entry))
 	{
 		PreviousState = ETerWeaponPresentationState::Action;
 	}
+
+	Entry = FindEntry(EntrySerial);
+	if (!Entry || Entry->OperationSerial != OperationSerial)
+	{
+		return false;
+	}
 	const bool bStowing = !bSnapToTarget && PreviousState == ETerWeaponPresentationState::Action &&
 		PresentationState == ETerWeaponPresentationState::Stowed;
-	Entry.StowedFromTime = -1.0;
-	Entry.StowedFromGhost.Reset();
+	Entry->StowedFromTime = -1.0;
+	Entry->StowedFromGhost.Reset();
 	if (const UWorld* World = GetWorld(); bStowing && World)
 	{
-		Entry.StowedFromTime = World->GetTimeSeconds();
-		Entry.StowedFromTransform = TransitionComponent->GetComponentTransform();
+		Entry->StowedFromTime = World->GetTimeSeconds();
+		Entry->StowedFromTransform = TransitionComponent->GetComponentTransform();
 	}
 
 	// Drawing keeps the ghost on its previous anchor; stowing leaves it in world space.
 	USceneComponent* PreviousParent = TransitionComponent->GetAttachParent();
 	const FName PreviousSocketName = TransitionComponent->GetAttachSocketName();
-	const FTransform PreviousTransform = Entry.PresentationActor
-		? Entry.PresentationActor->GetActorTransform()
+	const FTransform PreviousTransform = Entry->PresentationActor
+		? Entry->PresentationActor->GetActorTransform()
 		: TransitionComponent->GetComponentTransform();
-	const float RealVisibility = GetRealVisibility(Entry);
+	const float RealVisibility = GetRealVisibility(*Entry);
 	// A new hand socket in Action only moves the weapon; units that change its look keep running.
 	const bool bHandSocketChange = !bSnapToTarget && PreviousState == ETerWeaponPresentationState::Action &&
 		PresentationState == ETerWeaponPresentationState::Action;
-	StopRealEffects(Entry, ETerPresentationEffectStopReason::Superseded, bHandSocketChange);
+	StopRealEffects(*Entry, ETerPresentationEffectStopReason::Superseded, bHandSocketChange);
+	Entry = FindEntry(EntrySerial);
+	if (!Entry || Entry->OperationSerial != OperationSerial)
+	{
+		return false;
+	}
 
 	TransitionComponent->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 	USceneComponent* TransitionTargetComponent = nullptr;
@@ -473,40 +537,40 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 
 	if (PresentationState == ETerWeaponPresentationState::Stowed)
 	{
-		USkeletalMeshComponent* AttachMesh = TerPresentationMesh::FindWithSocket(Owner, Entry.StowedTargetSocketName);
+		USkeletalMeshComponent* AttachMesh = TerPresentationMesh::FindWithSocket(Owner, Entry->StowedTargetSocketName);
 		USceneComponent* StowedTargetComponent = AttachMesh ? AttachMesh : Owner->GetRootComponent();
-		if (!Entry.FollowComponent->ConfigureFollow(
+		if (!Entry->FollowComponent->ConfigureFollow(
 			StowedTargetComponent,
-			Entry.StowedTargetSocketName,
-			Entry.StowedTargetTransform,
-			Entry.FollowSettings) ||
-			!Entry.FollowComponent->SnapToTarget())
+			Entry->StowedTargetSocketName,
+			Entry->StowedTargetTransform,
+			Entry->FollowSettings) ||
+			!Entry->FollowComponent->SnapToTarget())
 		{
 			return false;
 		}
 
-		Entry.FloatingMotionComponent->AttachToComponent(Entry.FollowComponent, FAttachmentTransformRules::KeepRelativeTransform);
-		Entry.FloatingMotionComponent->SetRelativeTransform(FTransform::Identity);
-		Entry.FloatingMotionComponent->ConfigureFloatingMotion(Entry.FloatingMotionSettings);
-		Entry.FollowComponent->SetFollowEnabled(true);
-		Entry.FloatingMotionComponent->SetFloatingMotionEnabled(true);
-		TransitionTargetComponent = Entry.FloatingMotionComponent;
+		Entry->FloatingMotionComponent->AttachToComponent(Entry->FollowComponent, FAttachmentTransformRules::KeepRelativeTransform);
+		Entry->FloatingMotionComponent->SetRelativeTransform(FTransform::Identity);
+		Entry->FloatingMotionComponent->ConfigureFloatingMotion(Entry->FloatingMotionSettings);
+		Entry->FollowComponent->SetFollowEnabled(true);
+		Entry->FloatingMotionComponent->SetFloatingMotionEnabled(true);
+		TransitionTargetComponent = Entry->FloatingMotionComponent;
 	}
 	else
 	{
 		USceneComponent* AttachParent = Owner->GetRootComponent();
 		FName AttachSocketName = NAME_None;
-		if (!Entry.ActionSocketName.IsNone())
+		if (!Entry->ActionSocketName.IsNone())
 		{
-			if (USkeletalMeshComponent* CharacterMesh = TerPresentationMesh::FindWithSocket(Owner, Entry.ActionSocketName);
-				CharacterMesh && CharacterMesh->DoesSocketExist(Entry.ActionSocketName))
+			if (USkeletalMeshComponent* CharacterMesh = TerPresentationMesh::FindWithSocket(Owner, Entry->ActionSocketName);
+				CharacterMesh && CharacterMesh->DoesSocketExist(Entry->ActionSocketName))
 			{
 				AttachParent = CharacterMesh;
-				AttachSocketName = Entry.ActionSocketName;
+				AttachSocketName = Entry->ActionSocketName;
 			}
 			else
 			{
-				UE_LOG(LogTer, Warning, TEXT("Equipment presentation on '%s' could not find action socket '%s'; attaching to the character root."), *GetNameSafe(Owner), *Entry.ActionSocketName.ToString());
+				UE_LOG(LogTer, Warning, TEXT("Equipment presentation on '%s' could not find action socket '%s'; attaching to the character root."), *GetNameSafe(Owner), *Entry->ActionSocketName.ToString());
 			}
 		}
 
@@ -518,7 +582,7 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 
 		TransitionTargetComponent = AttachParent;
 		TransitionTargetSocketName = AttachSocketName;
-		TransitionTargetRelativeTransform = Entry.ActiveActionRelativeTransform;
+		TransitionTargetRelativeTransform = Entry->ActiveActionRelativeTransform;
 	}
 
 	if (!TransitionComponent->AttachToComponent(
@@ -531,6 +595,11 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 	}
 
 	TransitionComponent->CancelTransition();
+	Entry = FindEntry(EntrySerial);
+	if (!Entry || Entry->OperationSerial != OperationSerial)
+	{
+		return false;
+	}
 	bool bTransformDriven = false;
 	if (bHandSocketChange)
 	{
@@ -564,29 +633,40 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 		if (PresentationState == ETerWeaponPresentationState::Action)
 		{
 			Context.ActionTag = ActionTag;
-			Context.ActionSocketName = Entry.ActionSocketName;
+			Context.ActionSocketName = Entry->ActionSocketName;
 		}
-		const int32 GhostRunsBefore = Entry.GhostRuns.Num();
-		bTransformDriven = StartTransitionEffects(Entry, Context, PreviousTransform,
+		const int32 GhostRunsBefore = Entry->GhostRuns.Num();
+		bTransformDriven = StartTransitionEffects(*Entry, Context, PreviousTransform,
 			bStowing ? nullptr : PreviousParent,
 			bStowing ? NAME_None : PreviousSocketName, RealVisibility);
-		if (bStowing && Entry.GhostRuns.Num() > GhostRunsBefore)
+
+		Entry = FindEntry(EntrySerial);
+		if (!Entry || Entry->OperationSerial != OperationSerial)
 		{
-			Entry.StowedFromGhost = Entry.GhostRuns.Last().Ghost;
+			return false;
 		}
+		if (bStowing && Entry->GhostRuns.Num() > GhostRunsBefore)
+		{
+			Entry->StowedFromGhost = Entry->GhostRuns.Last().Ghost;
+		}
+	}
+	Entry = FindEntry(EntrySerial);
+	if (!Entry || Entry->OperationSerial != OperationSerial)
+	{
+		return false;
 	}
 	if (!bTransformDriven)
 	{
 		TransitionComponent->SetRelativeTransform(TransitionTargetRelativeTransform);
 	}
 
-	Entry.PresentationState = PresentationState;
-	RefreshStowedAnchorMotion(Entry);
+	Entry->PresentationState = PresentationState;
+	RefreshStowedAnchorMotion(*Entry);
 	return true;
 }
 
 bool UTerWeaponPresentationComponent::StartTransitionEffects(
-	FTerPresentedMeshEntry& Entry,
+	FTerPresentedMeshEntry& InitialEntry,
 	const FTerPresentationTransitionContext& BaseContext,
 	const FTransform& GhostTransform,
 	USceneComponent* GhostAnchor,
@@ -595,65 +675,123 @@ bool UTerWeaponPresentationComponent::StartTransitionEffects(
 {
 	using namespace TerWeaponPresentationComponentPrivate;
 
-	const TArray<TObjectPtr<UTerPresentationTransitionEffect>> Templates = Entry.TransitionEffects;
+	const uint64 EntrySerial = InitialEntry.EntrySerial;
+	const uint64 OperationSerial = InitialEntry.OperationSerial;
+	auto CurrentEntry = [this, EntrySerial, OperationSerial]() -> FTerPresentedMeshEntry*
+	{
+		FTerPresentedMeshEntry* Entry = FindEntry(EntrySerial);
+		return Entry && Entry->OperationSerial == OperationSerial ? Entry : nullptr;
+	};
+	auto ReturnUnstartedEffects = [this](
+		const TArray<FEffectSnapshot, TInlineAllocator<4>>& Effects,
+		const int32 FirstIndex)
+	{
+		for (int32 EffectIndex = FirstIndex; EffectIndex < Effects.Num(); ++EffectIndex)
+		{
+			const FEffectSnapshot& Snapshot = Effects[EffectIndex];
+			if (IsValid(Snapshot.Effect) && Snapshot.Effect->ExecutionSerial == Snapshot.Serial)
+			{
+				ReturnEffect(Snapshot.Effect);
+			}
+		}
+	};
+
+	const TArray<TObjectPtr<UTerPresentationTransitionEffect>> Templates = InitialEntry.TransitionEffects;
 	const bool bHasGhostUnit = Templates.ContainsByPredicate([](const UTerPresentationTransitionEffect* Template)
 	{
 		return Template && Template->GetEffectTarget() == ETerPresentationEffectTarget::Ghost;
 	});
 
-	// A ghost of a weapon that is not visible would show nothing.
 	if (bHasGhostUnit && RealVisibility > UE_KINDA_SMALL_NUMBER)
 	{
-		if (ATerPresentationActor* Ghost = SpawnGhost(Entry, GhostTransform, GhostAnchor, GhostAnchorSocketName))
+		ATerPresentationActor* Ghost = SpawnGhost(InitialEntry, GhostTransform, GhostAnchor, GhostAnchorSocketName);
+		FTerPresentedMeshEntry* Entry = CurrentEntry();
+		if (!Entry)
+		{
+			ReturnGhost(nullptr, Ghost);
+			return false;
+		}
+		if (IsValid(Ghost))
 		{
 			FTerPresentationGhostRun Run;
 			Run.Ghost = Ghost;
-			Run.bOnStowedAnchor = GhostAnchor && GhostAnchor == Entry.FloatingMotionComponent;
+			Run.RunSerial = ++NextRunSerial;
+			Run.bOnStowedAnchor = GhostAnchor && GhostAnchor == Entry->FloatingMotionComponent;
+			TArray<FEffectSnapshot, TInlineAllocator<4>> Effects;
 			for (const UTerPresentationTransitionEffect* Template : Templates)
 			{
 				if (Template && Template->GetEffectTarget() == ETerPresentationEffectTarget::Ghost)
 				{
-					if (UTerPresentationTransitionEffect* Effect = DuplicateObject<UTerPresentationTransitionEffect>(Template, this))
+					if (UTerPresentationTransitionEffect* Effect = AcquireEffect(*Entry, Template))
 					{
-						Run.Effects.Add(Effect);
+						Effects.Emplace(Effect, Effect->ExecutionSerial);
 					}
 				}
 			}
-			Entry.GhostRuns.Add(Run);
+			Entry->GhostRuns.Add(Run);
 
 			FTerPresentationTransitionContext GhostContext = BaseContext;
 			GhostContext.PresentationActor = Ghost;
 			GatherTargetMeshes(Ghost, nullptr, GhostContext.Meshes);
 			GhostContext.InitialVisibility = RealVisibility;
-			for (UTerPresentationTransitionEffect* Effect : Run.Effects)
+			for (int32 EffectIndex = 0; EffectIndex < Effects.Num(); ++EffectIndex)
 			{
-				Effect->StartEffect(GhostContext);
+				const FEffectSnapshot& Snapshot = Effects[EffectIndex];
+				Entry = CurrentEntry();
+				FTerPresentationGhostRun* CurrentRun = Entry
+					? Entry->GhostRuns.FindByPredicate([&Run](const FTerPresentationGhostRun& Candidate)
+					{
+						return Candidate.RunSerial == Run.RunSerial;
+					}) : nullptr;
+				if (!CurrentRun || !IsValid(Ghost) || !IsValid(Snapshot.Effect) ||
+					Snapshot.Effect->ExecutionSerial != Snapshot.Serial)
+				{
+					ReturnUnstartedEffects(Effects, EffectIndex);
+					return false;
+				}
+				// Only started effects participate in reentrant stop/tick paths.
+				CurrentRun->Effects.Add(Snapshot.Effect);
+				const TGuardValue<int32> CallbackGuard(EffectCallbackDepth, EffectCallbackDepth + 1);
+				Snapshot.Effect->StartEffect(GhostContext);
 			}
 		}
 	}
 
-	TArray<UTerPresentationTransitionEffect*> RealEffects;
+	FTerPresentedMeshEntry* Entry = CurrentEntry();
+	if (!Entry)
+	{
+		return false;
+	}
+	TArray<FEffectSnapshot, TInlineAllocator<4>> RealEffects;
 	for (const UTerPresentationTransitionEffect* Template : Templates)
 	{
 		if (Template && Template->GetEffectTarget() == ETerPresentationEffectTarget::Real)
 		{
-			if (UTerPresentationTransitionEffect* Effect = DuplicateObject<UTerPresentationTransitionEffect>(Template, this))
+			if (UTerPresentationTransitionEffect* Effect = AcquireEffect(*Entry, Template))
 			{
-				RealEffects.Add(Effect);
-				Entry.ActiveRealEffects.Add(Effect);
+				RealEffects.Emplace(Effect, Effect->ExecutionSerial);
 			}
 		}
 	}
 
 	FTerPresentationTransitionContext RealContext = BaseContext;
-	RealContext.PresentationActor = Entry.PresentationActor;
-	GatherTargetMeshes(Entry.PresentationActor, Entry.MeshComponent, RealContext.Meshes);
+	RealContext.PresentationActor = Entry->PresentationActor;
+	GatherTargetMeshes(Entry->PresentationActor, Entry->MeshComponent, RealContext.Meshes);
 	RealContext.InitialVisibility = 0.0f;
 	bool bTransformDriven = false;
-	for (UTerPresentationTransitionEffect* Effect : RealEffects)
+	for (int32 EffectIndex = 0; EffectIndex < RealEffects.Num(); ++EffectIndex)
 	{
-		Effect->StartEffect(RealContext);
-		bTransformDriven |= Effect->DrivesRealTransform();
+		const FEffectSnapshot& Snapshot = RealEffects[EffectIndex];
+		Entry = CurrentEntry();
+		if (!Entry || !IsValid(Snapshot.Effect) || Snapshot.Effect->ExecutionSerial != Snapshot.Serial)
+		{
+			ReturnUnstartedEffects(RealEffects, EffectIndex);
+			return false;
+		}
+		Entry->ActiveRealEffects.Add(Snapshot.Effect);
+		const TGuardValue<int32> CallbackGuard(EffectCallbackDepth, EffectCallbackDepth + 1);
+		Snapshot.Effect->StartEffect(RealContext);
+		bTransformDriven |= Snapshot.Effect->DrivesRealTransform();
 	}
 
 	UpdateTransitionEffectTick();
@@ -661,7 +799,7 @@ bool UTerWeaponPresentationComponent::StartTransitionEffects(
 }
 
 ATerPresentationActor* UTerWeaponPresentationComponent::SpawnGhost(
-	const FTerPresentedMeshEntry& Entry,
+	FTerPresentedMeshEntry& Entry,
 	const FTransform& GhostTransform,
 	USceneComponent* AnchorComponent,
 	const FName AnchorSocketName) const
@@ -678,16 +816,48 @@ ATerPresentationActor* UTerWeaponPresentationComponent::SpawnGhost(
 	SpawnParameters.Instigator = GetOwner() ? GetOwner()->GetInstigator() : nullptr;
 	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	SpawnParameters.ObjectFlags |= RF_Transient;
-	ATerPresentationActor* Ghost = World->SpawnActor<ATerPresentationActor>(Source->GetClass(), GhostTransform, SpawnParameters);
+	ATerPresentationActor* Ghost = nullptr;
+	FTerPresentationIdleGhost Idle;
+	while (EffectCallbackDepth == 0 && !Entry.IdleGhosts.IsEmpty() && !IsValid(Ghost))
+	{
+		Idle = Entry.IdleGhosts.Pop(EAllowShrinking::No);
+		Ghost = Idle.Ghost;
+	}
+	if (!IsValid(Ghost))
+	{
+		Ghost = World->SpawnActor<ATerPresentationActor>(Source->GetClass(), GhostTransform, SpawnParameters);
+	}
 	if (!IsValid(Ghost))
 	{
 		return nullptr;
 	}
 
 	// The ghost is only a picture of the weapon: no collision, smear, or attack trace ever uses it.
+	Ghost->SetOwner(GetOwner());
+	Ghost->SetInstigator(SpawnParameters.Instigator);
+	Ghost->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+	Ghost->SetActorTransform(GhostTransform);
+	Ghost->SetActorHiddenInGame(false);
+	if (Idle.Ghost == Ghost)
+	{
+		Ghost->SetActorTickEnabled(Idle.bActorTickEnabled);
+		for (const TWeakObjectPtr<UActorComponent>& WeakComponent : Idle.TickingComponents)
+		{
+			if (UActorComponent* Component = WeakComponent.Get())
+			{
+				Component->SetComponentTickEnabled(true);
+			}
+		}
+	}
 	Ghost->SetActorEnableCollision(false);
 	UStaticMeshComponent* SourceMesh = Source->GetMeshComponent();
 	UStaticMeshComponent* GhostMesh = Ghost->GetMeshComponent();
+	if (GhostMesh)
+	{
+		GhostMesh->SetVisibility(true);
+		GhostMesh->SetHiddenInGame(false);
+		GhostMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
 	if (SourceMesh && GhostMesh && GhostMesh->GetStaticMesh() != SourceMesh->GetStaticMesh())
 	{
 		GhostMesh->SetStaticMesh(SourceMesh->GetStaticMesh());
@@ -697,6 +867,172 @@ ATerPresentationActor* UTerWeaponPresentationComponent::SpawnGhost(
 		Ghost->AttachToComponent(AnchorComponent, FAttachmentTransformRules::KeepWorldTransform, AnchorSocketName);
 	}
 	return Ghost;
+}
+
+void UTerWeaponPresentationComponent::ReturnGhost(UMeshComponent* EntryMesh, ATerPresentationActor* Ghost)
+{
+	if (!IsValid(Ghost))
+	{
+		return;
+	}
+	for (const auto& Pair : PresentedMeshes)
+	{
+		if (Pair.Value.IdleGhosts.ContainsByPredicate([Ghost](const FTerPresentationIdleGhost& Candidate)
+			{
+				return Candidate.Ghost == Ghost;
+			}))
+		{
+			return;
+		}
+	}
+
+	FTerPresentationIdleGhost Idle;
+	Idle.Ghost = Ghost;
+	Idle.bActorTickEnabled = Ghost->IsActorTickEnabled();
+	Ghost->SetActorHiddenInGame(true);
+	Ghost->SetActorTickEnabled(false);
+	const TInlineComponentArray<UActorComponent*> Components(Ghost);
+	for (UActorComponent* Component : Components)
+	{
+		if (Component->IsComponentTickEnabled())
+		{
+			Idle.TickingComponents.Add(Component);
+		}
+		Component->SetComponentTickEnabled(false);
+	}
+	Ghost->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+	for (auto& Pair : PresentedMeshes)
+	{
+		FTerPresentedMeshEntry& Entry = Pair.Value;
+		if (Entry.MeshComponent == EntryMesh && !Entry.bRemoving)
+		{
+			Entry.IdleGhosts.RemoveAll([](const FTerPresentationIdleGhost& Candidate)
+			{
+				return !IsValid(Candidate.Ghost);
+			});
+			if (Entry.StowedFromGhost == Ghost)
+			{
+				Entry.StowedFromGhost.Reset();
+			}
+			if (Entry.IdleGhosts.Num() < MaxIdleGhosts)
+			{
+				Entry.IdleGhosts.Add(MoveTemp(Idle));
+				return;
+			}
+			break;
+		}
+	}
+	Ghost->Destroy();
+}
+
+UTerPresentationTransitionEffect* UTerWeaponPresentationComponent::AcquireEffect(
+	FTerPresentedMeshEntry& Entry, const UTerPresentationTransitionEffect* Template)
+{
+	// Only the exact native implementations have a verified restart contract. BP subclasses keep duplication.
+	const bool bReusable = Template->GetClass() == UTerPresentationTransitionEffect_Dissolve::StaticClass() ||
+		Template->GetClass() == UTerPresentationTransitionEffect_Move::StaticClass();
+	FTerPresentationEffectPool* Pool = nullptr;
+	if (bReusable)
+	{
+		Pool = Entry.EffectPools.FindByPredicate([Template](const FTerPresentationEffectPool& Candidate)
+		{
+			return Candidate.Template == Template;
+		});
+		if (!Pool)
+		{
+			Pool = &Entry.EffectPools.AddDefaulted_GetRef();
+			Pool->Template = const_cast<UTerPresentationTransitionEffect*>(Template);
+		}
+	}
+	UTerPresentationTransitionEffect* Effect = nullptr;
+	if (Pool && EffectCallbackDepth == 0)
+	{
+		while (!Pool->IdleEffects.IsEmpty() && !IsValid(Effect))
+		{
+			Effect = Pool->IdleEffects.Pop(EAllowShrinking::No);
+		}
+	}
+	if (!Effect)
+	{
+		Effect = DuplicateObject<UTerPresentationTransitionEffect>(Template, this);
+		if (Effect && Pool)
+		{
+			Pool->Instances.Add(Effect);
+		}
+	}
+	if (Effect)
+	{
+		Effect->ExecutionSerial = ++NextRunSerial;
+	}
+	return Effect;
+}
+
+void UTerWeaponPresentationComponent::StopAndReturnEffect(
+	UTerPresentationTransitionEffect* Effect, const ETerPresentationEffectStopReason Reason)
+{
+	if (!IsValid(Effect))
+	{
+		return;
+	}
+	const TStrongObjectPtr<UTerPresentationTransitionEffect> KeepAlive(Effect);
+	const uint64 Serial = Effect->ExecutionSerial;
+	const TGuardValue<int32> CallbackGuard(EffectCallbackDepth, EffectCallbackDepth + 1);
+	Effect->StopEffect(Reason);
+	if (Effect->ExecutionSerial != Serial)
+	{
+		return;
+	}
+	ReturnEffect(Effect);
+}
+
+void UTerWeaponPresentationComponent::ReturnEffect(UTerPresentationTransitionEffect* Effect)
+{
+	// An earlier effect callback may remove/replace an entry, so find ownership again.
+	for (auto& Pair : PresentedMeshes)
+	{
+		for (FTerPresentationEffectPool& Pool : Pair.Value.EffectPools)
+		{
+			if (Pool.Instances.Contains(Effect))
+			{
+				if (!Pair.Value.bRemoving && Pool.IdleEffects.Num() < MaxIdleEffectsPerTemplate)
+				{
+					Pool.IdleEffects.AddUnique(Effect);
+				}
+				else
+				{
+					Pool.Instances.RemoveSingle(Effect);
+				}
+				return;
+			}
+		}
+	}
+}
+
+void UTerWeaponPresentationComponent::ClearPools(FTerPresentedMeshEntry& Entry)
+{
+	TArray<FTerPresentationIdleGhost> Ghosts = MoveTemp(Entry.IdleGhosts);
+	Entry.IdleGhosts.Reset();
+	Entry.EffectPools.Reset();
+	for (const FTerPresentationIdleGhost& Idle : Ghosts)
+	{
+		ATerPresentationActor* Ghost = Idle.Ghost;
+		if (IsValid(Ghost))
+		{
+			Ghost->Destroy();
+		}
+	}
+}
+
+FTerPresentedMeshEntry* UTerWeaponPresentationComponent::FindEntry(const uint64 EntrySerial)
+{
+	for (auto& Pair : PresentedMeshes)
+	{
+		if (Pair.Value.EntrySerial == EntrySerial && !Pair.Value.bRemoving)
+		{
+			return &Pair.Value;
+		}
+	}
+	return nullptr;
 }
 
 float UTerWeaponPresentationComponent::GetRealVisibility(const FTerPresentedMeshEntry& Entry) const
@@ -719,7 +1055,7 @@ void UTerWeaponPresentationComponent::HandleFollowTeleported(
 {
 	FTerPresentedMeshEntry* Entry = PresentedMeshes.Find(EquipmentSlot);
 	UTerTransformTransitionComponent* TransitionComponent = Entry ? Entry->TransitionComponent.Get() : nullptr;
-	if (!Entry || !TransitionComponent || Entry->PresentationState != ETerWeaponPresentationState::Stowed ||
+	if (!Entry || Entry->bRemoving || !TransitionComponent || Entry->PresentationState != ETerWeaponPresentationState::Stowed ||
 		TransitionComponent->GetAttachParent() != Entry->FloatingMotionComponent)
 	{
 		return;
@@ -733,8 +1069,21 @@ void UTerWeaponPresentationComponent::HandleFollowTeleported(
 		? Entry->PresentationActor->GetActorTransform().GetRelativeTransform(ToTransform) * FromTransform
 		: PreviousTransitionTransform;
 	const float RealVisibility = GetRealVisibility(*Entry);
+	const uint64 EntrySerial = Entry->EntrySerial;
+	const uint64 OperationSerial = ++NextRunSerial;
+	Entry->OperationSerial = OperationSerial;
 	StopRealEffects(*Entry, ETerPresentationEffectStopReason::Superseded);
+	Entry = FindEntry(EntrySerial);
+	if (!Entry || Entry->OperationSerial != OperationSerial)
+	{
+		return;
+	}
 	TransitionComponent->CancelTransition();
+	Entry = FindEntry(EntrySerial);
+	if (!Entry || Entry->OperationSerial != OperationSerial)
+	{
+		return;
+	}
 
 	FTerPresentationTransitionContext Context;
 	Context.Owner = GetOwner();
@@ -755,8 +1104,8 @@ void UTerWeaponPresentationComponent::HandleFollowTeleported(
 		TransitionComponent->SetWorldTransform(PreviousTransitionTransform);
 	}
 	const bool bTransformDriven = StartTransitionEffects(*Entry, Context, PreviousTransform, nullptr, NAME_None, RealVisibility);
-	Entry = PresentedMeshes.Find(EquipmentSlot);
-	if (!Entry)
+	Entry = FindEntry(EntrySerial);
+	if (!Entry || Entry->OperationSerial != OperationSerial)
 	{
 		return;
 	}
@@ -776,15 +1125,23 @@ void UTerWeaponPresentationComponent::StopRealEffects(
 	Entry.ActiveRealEffects.Reset();
 	if (bCarryingOnly)
 	{
-		auto KeepsRunning = [](const UTerPresentationTransitionEffect* Effect) { return IsValid(Effect) && !Effect->DrivesRealTransform(); };
+		auto KeepsRunning = [](const UTerPresentationTransitionEffect* Effect)
+		{
+			return IsValid(Effect) && !Effect->DrivesRealTransform();
+		};
 		Entry.ActiveRealEffects = Effects.FilterByPredicate(KeepsRunning);
 		Effects.RemoveAll(KeepsRunning);
+	}
+	TArray<TStrongObjectPtr<UTerPresentationTransitionEffect>> KeepAlive;
+	for (UTerPresentationTransitionEffect* Effect : Effects)
+	{
+		KeepAlive.Emplace(Effect);
 	}
 	for (UTerPresentationTransitionEffect* Effect : Effects)
 	{
 		if (IsValid(Effect))
 		{
-			Effect->StopEffect(Reason);
+			StopAndReturnEffect(Effect, Reason);
 		}
 	}
 }
@@ -793,21 +1150,29 @@ void UTerWeaponPresentationComponent::StopGhostRuns(
 	FTerPresentedMeshEntry& Entry,
 	const ETerPresentationEffectStopReason Reason)
 {
+	UMeshComponent* EntryMesh = Entry.MeshComponent;
 	TArray<FTerPresentationGhostRun> Runs = MoveTemp(Entry.GhostRuns);
 	Entry.GhostRuns.Reset();
+	TArray<TStrongObjectPtr<UTerPresentationTransitionEffect>> KeepEffectsAlive;
+	TArray<TStrongObjectPtr<ATerPresentationActor>> KeepGhostsAlive;
+	for (const FTerPresentationGhostRun& Run : Runs)
+	{
+		KeepGhostsAlive.Emplace(Run.Ghost.Get());
+		for (UTerPresentationTransitionEffect* Effect : Run.Effects)
+		{
+			KeepEffectsAlive.Emplace(Effect);
+		}
+	}
 	for (FTerPresentationGhostRun& Run : Runs)
 	{
 		for (UTerPresentationTransitionEffect* Effect : Run.Effects)
 		{
 			if (IsValid(Effect))
 			{
-				Effect->StopEffect(Reason);
+				StopAndReturnEffect(Effect, Reason);
 			}
 		}
-		if (IsValid(Run.Ghost))
-		{
-			Run.Ghost->Destroy();
-		}
+		ReturnGhost(EntryMesh, Run.Ghost);
 	}
 }
 
@@ -822,13 +1187,19 @@ bool UTerWeaponPresentationComponent::TakeBackRecentStow(FTerPresentedMeshEntry&
 	}
 
 	// Everything is taken off the entry before any unit runs, since units may run Blueprint code.
+	const uint64 EntrySerial = Entry.EntrySerial;
+	const uint64 OperationSerial = Entry.OperationSerial;
+	UMeshComponent* EntryMesh = Entry.MeshComponent;
 	const FTransform HandTransform = Entry.StowedFromTransform;
 	ATerPresentationActor* Ghost = Entry.StowedFromGhost.Get();
 	Entry.StowedFromTime = -1.0;
 	Entry.StowedFromGhost.Reset();
 	FTerPresentationGhostRun GhostRun;
 	const int32 RunIndex = Ghost
-		? Entry.GhostRuns.IndexOfByPredicate([Ghost](const FTerPresentationGhostRun& Run) { return Run.Ghost == Ghost; })
+		? Entry.GhostRuns.IndexOfByPredicate([Ghost](const FTerPresentationGhostRun& Run)
+		{
+			return Run.Ghost == Ghost;
+		})
 		: INDEX_NONE;
 	if (RunIndex != INDEX_NONE)
 	{
@@ -836,17 +1207,25 @@ bool UTerWeaponPresentationComponent::TakeBackRecentStow(FTerPresentedMeshEntry&
 		Entry.GhostRuns.RemoveAt(RunIndex);
 	}
 
+	const TStrongObjectPtr<ATerPresentationActor> KeepGhostAlive(GhostRun.Ghost.Get());
+	TArray<TStrongObjectPtr<UTerPresentationTransitionEffect>> KeepEffectsAlive;
+	for (UTerPresentationTransitionEffect* Effect : GhostRun.Effects)
+	{
+		KeepEffectsAlive.Emplace(Effect);
+	}
 	StopRealEffects(Entry, ETerPresentationEffectStopReason::Superseded);
 	for (UTerPresentationTransitionEffect* Effect : GhostRun.Effects)
 	{
 		if (IsValid(Effect))
 		{
-			Effect->StopEffect(ETerPresentationEffectStopReason::Removed);
+			StopAndReturnEffect(Effect, ETerPresentationEffectStopReason::Removed);
 		}
 	}
-	if (IsValid(GhostRun.Ghost))
+	ReturnGhost(EntryMesh, GhostRun.Ghost);
+	const FTerPresentedMeshEntry* CurrentEntry = FindEntry(EntrySerial);
+	if (!CurrentEntry || CurrentEntry->OperationSerial != OperationSerial || !IsValid(TransitionComponent))
 	{
-		GhostRun.Ghost->Destroy();
+		return false;
 	}
 	TransitionComponent->CancelTransition();
 	TransitionComponent->SetWorldTransform(HandTransform);
@@ -860,7 +1239,7 @@ void UTerWeaponPresentationComponent::TickComponent(
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-	TArray<FTerEquipmentSlot> EquipmentSlots;
+	TArray<FTerEquipmentSlot, TInlineAllocator<4>> EquipmentSlots;
 	PresentedMeshes.GetKeys(EquipmentSlots);
 	for (const FTerEquipmentSlot EquipmentSlot : EquipmentSlots)
 	{
@@ -871,98 +1250,115 @@ void UTerWeaponPresentationComponent::TickComponent(
 
 void UTerWeaponPresentationComponent::TickTransitionEffects(const FTerEquipmentSlot EquipmentSlot, const float DeltaTime)
 {
-	// Effect units may run Blueprint code, so every step looks the entry up again instead of holding references.
+	using namespace TerWeaponPresentationComponentPrivate;
+
 	FTerPresentedMeshEntry* Entry = PresentedMeshes.Find(EquipmentSlot);
-	if (!Entry)
+	if (!Entry || Entry->bRemoving)
 	{
 		return;
 	}
-
+	const uint64 EntrySerial = Entry->EntrySerial;
 	bool bAnchorUseChanged = false;
-	const TArray<TObjectPtr<UTerPresentationTransitionEffect>> RealEffects = Entry->ActiveRealEffects;
-	for (UTerPresentationTransitionEffect* Effect : RealEffects)
+	TArray<FEffectSnapshot, TInlineAllocator<4>> RealEffects;
+	for (UTerPresentationTransitionEffect* Effect : Entry->ActiveRealEffects)
 	{
-		Entry = PresentedMeshes.Find(EquipmentSlot);
-		if (!Entry || !IsValid(Effect) || !Entry->ActiveRealEffects.Contains(Effect))
+		if (IsValid(Effect))
+		{
+			RealEffects.Emplace(Effect, Effect->ExecutionSerial);
+		}
+	}
+	for (const FEffectSnapshot& Snapshot : RealEffects)
+	{
+		UTerPresentationTransitionEffect* Effect = Snapshot.Effect;
+		Entry = FindEntry(EntrySerial);
+		if (!Entry || !IsValid(Effect) || Effect->ExecutionSerial != Snapshot.Serial ||
+			!Entry->ActiveRealEffects.Contains(Effect))
 		{
 			continue;
 		}
+		const TGuardValue<int32> CallbackGuard(EffectCallbackDepth, EffectCallbackDepth + 1);
 		if (Effect->TickEffect(DeltaTime))
 		{
-			Entry = PresentedMeshes.Find(EquipmentSlot);
-			if (Entry && Entry->ActiveRealEffects.RemoveSingle(Effect) > 0)
+			Entry = FindEntry(EntrySerial);
+			if (Entry && Effect->ExecutionSerial == Snapshot.Serial && Entry->ActiveRealEffects.RemoveSingle(Effect) > 0)
 			{
-				Effect->StopEffect(ETerPresentationEffectStopReason::Completed);
-				// A finished carrying unit hands the Stowed weapon back to avoidance.
 				bAnchorUseChanged |= Effect->DrivesRealTransform();
+				StopAndReturnEffect(Effect, ETerPresentationEffectStopReason::Completed);
 			}
 		}
 	}
 
-	Entry = PresentedMeshes.Find(EquipmentSlot);
+	Entry = FindEntry(EntrySerial);
 	if (!Entry)
 	{
 		return;
 	}
-	TArray<ATerPresentationActor*> Ghosts;
+	TArray<TPair<ATerPresentationActor*, uint64>, TInlineAllocator<4>> Ghosts;
 	for (const FTerPresentationGhostRun& Run : Entry->GhostRuns)
 	{
-		Ghosts.Add(Run.Ghost);
+		Ghosts.Emplace(Run.Ghost, Run.RunSerial);
 	}
-
-	for (ATerPresentationActor* Ghost : Ghosts)
+	for (const auto& GhostSnapshot : Ghosts)
 	{
-		auto FindRun = [this, EquipmentSlot, Ghost]() -> FTerPresentationGhostRun*
+		ATerPresentationActor* Ghost = GhostSnapshot.Key;
+		auto FindRun = [this, EntrySerial, &GhostSnapshot]() -> FTerPresentationGhostRun*
 		{
-			FTerPresentedMeshEntry* CurrentEntry = PresentedMeshes.Find(EquipmentSlot);
+			FTerPresentedMeshEntry* CurrentEntry = FindEntry(EntrySerial);
 			return CurrentEntry
-				? CurrentEntry->GhostRuns.FindByPredicate([Ghost](const FTerPresentationGhostRun& Run) { return Run.Ghost == Ghost; })
-				: nullptr;
+				? CurrentEntry->GhostRuns.FindByPredicate([&GhostSnapshot](const FTerPresentationGhostRun& Candidate)
+				{
+					return Candidate.Ghost == GhostSnapshot.Key && Candidate.RunSerial == GhostSnapshot.Value;
+				}) : nullptr;
 		};
-
 		FTerPresentationGhostRun* Run = FindRun();
 		if (!Run)
 		{
 			continue;
 		}
-		const bool bGhostAlive = IsValid(Ghost);
-		const TArray<TObjectPtr<UTerPresentationTransitionEffect>> GhostEffects = Run->Effects;
-		for (UTerPresentationTransitionEffect* Effect : GhostEffects)
+		TArray<FEffectSnapshot, TInlineAllocator<4>> GhostEffects;
+		for (UTerPresentationTransitionEffect* Effect : Run->Effects)
 		{
+			if (IsValid(Effect))
+			{
+				GhostEffects.Emplace(Effect, Effect->ExecutionSerial);
+			}
+		}
+		for (const FEffectSnapshot& Snapshot : GhostEffects)
+		{
+			UTerPresentationTransitionEffect* Effect = Snapshot.Effect;
 			Run = FindRun();
-			if (!Run || !IsValid(Effect) || !Run->Effects.Contains(Effect))
+			if (!Run || !IsValid(Effect) || Effect->ExecutionSerial != Snapshot.Serial || !Run->Effects.Contains(Effect))
 			{
 				continue;
 			}
-			// A ghost destroyed from outside ends its units at once.
+			const TGuardValue<int32> CallbackGuard(EffectCallbackDepth, EffectCallbackDepth + 1);
+			const bool bGhostAlive = IsValid(Ghost);
 			if (!bGhostAlive || Effect->TickEffect(DeltaTime))
 			{
 				Run = FindRun();
-				if (Run && Run->Effects.RemoveSingle(Effect) > 0)
+				if (Run && Effect->ExecutionSerial == Snapshot.Serial && Run->Effects.RemoveSingle(Effect) > 0)
 				{
-					Effect->StopEffect(bGhostAlive ? ETerPresentationEffectStopReason::Completed : ETerPresentationEffectStopReason::Removed);
+					StopAndReturnEffect(Effect, bGhostAlive
+						? ETerPresentationEffectStopReason::Completed : ETerPresentationEffectStopReason::Removed);
 				}
 			}
 		}
-
 		Run = FindRun();
 		if (Run && Run->Effects.IsEmpty())
 		{
-			if (FTerPresentedMeshEntry* CurrentEntry = PresentedMeshes.Find(EquipmentSlot))
+			Entry = FindEntry(EntrySerial);
+			UMeshComponent* EntryMesh = Entry->MeshComponent;
+			Entry->GhostRuns.RemoveAll([&GhostSnapshot](const FTerPresentationGhostRun& Candidate)
 			{
-				CurrentEntry->GhostRuns.RemoveAll([Ghost](const FTerPresentationGhostRun& GhostRun) { return GhostRun.Ghost == Ghost; });
-			}
-			if (IsValid(Ghost))
-			{
-				Ghost->Destroy();
-			}
+				return Candidate.RunSerial == GhostSnapshot.Value;
+			});
+			ReturnGhost(EntryMesh, Ghost);
 			bAnchorUseChanged = true;
 		}
 	}
-
 	if (bAnchorUseChanged)
 	{
-		if (FTerPresentedMeshEntry* CurrentEntry = PresentedMeshes.Find(EquipmentSlot))
+		if (FTerPresentedMeshEntry* CurrentEntry = FindEntry(EntrySerial))
 		{
 			RefreshStowedAnchorMotion(*CurrentEntry);
 		}
@@ -1022,7 +1418,7 @@ void UTerWeaponPresentationComponent::SyncAttackTraceWeaponMesh() const
 		return;
 	}
 
-	if (UTerAttackTraceComponent* AttackTraceComponent = Owner->FindComponentByClass<UTerAttackTraceComponent>())
+	if (UTerPlayerAttackComponent* AttackTraceComponent = Owner->FindComponentByClass<UTerPlayerAttackComponent>())
 	{
 		UMeshComponent* ActionMesh = ActionEquipmentSlot.IsValid()
 			? GetPresentedMesh(ActionEquipmentSlot)
@@ -1041,6 +1437,15 @@ void UTerWeaponPresentationComponent::SyncAttackTraceWeaponMesh() const
 
 void UTerWeaponPresentationComponent::RemovePresentedMesh(const FTerEquipmentSlot EquipmentSlot)
 {
+	FTerPresentedMeshEntry* RemovingEntry = PresentedMeshes.Find(EquipmentSlot);
+	if (RemovingEntry && RemovingEntry->bRemoving)
+	{
+		return;
+	}
+	if (RemovingEntry)
+	{
+		RemovingEntry->bRemoving = true;
+	}
 	if (FTerPresentedMeshEntry* EffectEntry = PresentedMeshes.Find(EquipmentSlot))
 	{
 		StopRealEffects(*EffectEntry, ETerPresentationEffectStopReason::Removed);
@@ -1057,9 +1462,11 @@ void UTerWeaponPresentationComponent::RemovePresentedMesh(const FTerEquipmentSlo
 		UTerTransformFollowComponent* FollowComponent = Entry->FollowComponent;
 		UTerFloatingMotionComponent* FloatingMotionComponent = Entry->FloatingMotionComponent;
 		UTerTransformTransitionComponent* TransitionComponent = Entry->TransitionComponent;
-		if (Entry->PresentationState == ETerWeaponPresentationState::Action)
+		const bool bWasAction = Entry->PresentationState == ETerWeaponPresentationState::Action;
+		Entry->PresentationState = ETerWeaponPresentationState::Stowed;
+		ClearPools(*Entry);
+		if (bWasAction)
 		{
-			Entry->PresentationState = ETerWeaponPresentationState::Stowed;
 			if (ActionEquipmentSlot == EquipmentSlot)
 			{
 				ActionEquipmentSlot = FTerEquipmentSlot();

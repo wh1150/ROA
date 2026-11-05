@@ -56,6 +56,35 @@ struct FTerPresentationGhostRun
 
 	/** The ghost hangs on the Stowed anchor, so Follow and Floating must keep running until it is gone. */
 	bool bOnStowedAnchor = false;
+	uint64 RunSerial = 0;
+};
+
+/** One template's runtime copies, including checked-out instances and its bounded idle list. */
+USTRUCT()
+struct FTerPresentationEffectPool
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerPresentationTransitionEffect> Template;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTerPresentationTransitionEffect>> Instances;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTerPresentationTransitionEffect>> IdleEffects;
+};
+
+USTRUCT()
+struct FTerPresentationIdleGhost
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	TObjectPtr<ATerPresentationActor> Ghost;
+
+	bool bActorTickEnabled = false;
+	TArray<TWeakObjectPtr<UActorComponent>> TickingComponents;
 };
 
 USTRUCT()
@@ -98,6 +127,16 @@ struct FTerPresentedMeshEntry
 	/** Ghosts still disappearing. They outlive newer transitions and end on their own. */
 	UPROPERTY(Transient)
 	TArray<FTerPresentationGhostRun> GhostRuns;
+
+	UPROPERTY(Transient)
+	TArray<FTerPresentationIdleGhost> IdleGhosts;
+
+	UPROPERTY(Transient)
+	TArray<FTerPresentationEffectPool> EffectPools;
+
+	bool bRemoving = false;
+	uint64 EntrySerial = 0;
+	uint64 OperationSerial = 0;
 
 	/** World time of the last Action→Stowed that a quick draw may still take back; negative when there is none. */
 	double StowedFromTime = -1.0;
@@ -198,6 +237,8 @@ public:
 private:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
+	void ClearPresentedMeshes();
 	/** An animation notify asked to stow early: the Action weapon starts leaving now instead of when the action ends. */
 	void HandleWeaponStowMessage(FGameplayTag Channel, const FTerPlayerWeaponStowMessage& Message);
 
@@ -215,7 +256,8 @@ private:
 		FTerPresentedMeshEntry& Entry,
 		ETerWeaponPresentationState PresentationState,
 		bool bSnapToTarget = false,
-		const FGameplayTag& ActionTag = FGameplayTag());
+		const FGameplayTag& ActionTag = FGameplayTag(),
+		uint64* OutOperationSerial = nullptr);
 	void SyncAttackTraceWeaponMesh() const;
 	void RemovePresentedMesh(FTerEquipmentSlot EquipmentSlot);
 
@@ -231,10 +273,17 @@ private:
 		FName GhostAnchorSocketName,
 		float RealVisibility);
 	ATerPresentationActor* SpawnGhost(
-		const FTerPresentedMeshEntry& Entry,
+		FTerPresentedMeshEntry& Entry,
 		const FTransform& GhostTransform,
 		USceneComponent* AnchorComponent,
 		FName AnchorSocketName) const;
+	void ReturnGhost(UMeshComponent* EntryMesh, ATerPresentationActor* Ghost);
+	UTerPresentationTransitionEffect* AcquireEffect(FTerPresentedMeshEntry& Entry,
+		const UTerPresentationTransitionEffect* Template);
+	void StopAndReturnEffect(UTerPresentationTransitionEffect* Effect, ETerPresentationEffectStopReason Reason);
+	void ReturnEffect(UTerPresentationTransitionEffect* Effect);
+	void ClearPools(FTerPresentedMeshEntry& Entry);
+	FTerPresentedMeshEntry* FindEntry(uint64 EntrySerial);
 	float GetRealVisibility(const FTerPresentedMeshEntry& Entry) const;
 	/** bCarryingOnly stops only the units that place the weapon; the others keep running. */
 	void StopRealEffects(FTerPresentedMeshEntry& Entry, ETerPresentationEffectStopReason Reason, bool bCarryingOnly = false);
@@ -262,6 +311,12 @@ private:
 
 	FTerEquipmentSlot ActionEquipmentSlot = FTerEquipmentSlot();
 	FGameplayMessageListenerHandle WeaponStowListener;
+	uint64 NextRunSerial = 0;
+	int32 EffectCallbackDepth = 0;
+	bool bClearingPresentedMeshes = false;
+
+	static constexpr int32 MaxIdleGhosts = 2;
+	static constexpr int32 MaxIdleEffectsPerTemplate = 2;
 
 	/** A draw this soon after a stow keeps the weapon in the hand. */
 	static constexpr double StowTakeBackSeconds = 0.1;

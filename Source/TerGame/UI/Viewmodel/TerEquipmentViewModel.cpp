@@ -1,6 +1,7 @@
 #include "UI/Viewmodel/TerEquipmentViewModel.h"
 
 #include "AbilitySystemComponent.h"
+#include "Algo/Compare.h"
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "GameFramework/PlayerController.h"
 #include "Items/Fragment/TerItemFragment_Equippable.h"
@@ -15,6 +16,28 @@
 #include "UI/FrontEnd/TerInventoryBlueprintLibrary.h"
 #include "UI/Viewmodel/TerEquipmentSlotViewModel.h"
 #include "UI/Viewmodel/TerItemEntryViewModel.h"
+
+namespace TerEquipmentViewModelPrivate
+{
+    bool AreEquipmentSetsEqual(const TArray<FTerEquipmentSetSummary>& A, const TArray<FTerEquipmentSetSummary>& B)
+    {
+        return Algo::Compare(A, B, [](const FTerEquipmentSetSummary& Left, const FTerEquipmentSetSummary& Right)
+        {
+            return Left.SetTag == Right.SetTag && Left.DisplayName.EqualTo(Right.DisplayName) &&
+                Left.EquippedCount == Right.EquippedCount &&
+                Algo::Compare(Left.Stages, Right.Stages,
+                    [](const FTerEquipmentSetStageSummary& L, const FTerEquipmentSetStageSummary& R)
+                    {
+                        return L.RequiredCount == R.RequiredCount && L.bEligible == R.bEligible &&
+                            L.bActive == R.bActive && Algo::Compare(L.EffectDescriptions, R.EffectDescriptions,
+                                [](const FText& X, const FText& Y)
+                                {
+                                    return X.EqualTo(Y);
+                                });
+                    });
+        });
+    }
+}
 
 ATerPlayerState* UTerEquipmentViewModel::GetSourcePlayerState() const
 {
@@ -56,6 +79,10 @@ bool UTerEquipmentViewModel::StartListening(APlayerController* PlayerController)
 
 void UTerEquipmentViewModel::StopListening()
 {
+    if (bRefreshing)
+    {
+        bRefreshPending = true;
+    }
     EquipmentListener.Unregister();
     InventoryListener.Unregister();
     ChargeListener.Unregister();
@@ -67,80 +94,184 @@ void UTerEquipmentViewModel::StopListening()
     BoundAbilitySystem.Reset();
     OwnerController.Reset();
     SourcePlayerState.Reset();
-    for (const auto& Pair : EntryCache) Pair.Value->Initialize(nullptr, nullptr, nullptr, false);
-    for (UTerEquipmentSlotViewModel* Slot : Slots) Slot->Update(Slot->Slot, Slot->DisplayName, nullptr);
+    TArray<TObjectPtr<UTerItemEntryViewModel>> OldEntries;
+    EntryCache.GenerateValueArray(OldEntries);
     EntryCache.Reset();
+    for (UTerItemEntryViewModel* Entry : OldEntries)
+    {
+        Entry->Initialize(nullptr, nullptr, nullptr, false);
+    }
+    const TArray<TObjectPtr<UTerEquipmentSlotViewModel>> OldSlots = Slots;
+    for (UTerEquipmentSlotViewModel* Slot : OldSlots)
+    {
+        Slot->Update(Slot->Slot, Slot->DisplayName, nullptr);
+    }
     EquipmentEntries.Reset();
-    Slots.Reset();
-    EquipmentSets.Reset();
-    UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(EquipmentSets);
-    UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Slots);
-    UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetSlotListItems);
+    if (!Slots.IsEmpty())
+    {
+        Slots.Reset();
+        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Slots);
+        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetSlotListItems);
+    }
+    if (!EquipmentSets.IsEmpty())
+    {
+        EquipmentSets.Reset();
+        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(EquipmentSets);
+    }
     ClearSelection();
     RefreshPower();
 }
 
 void UTerEquipmentViewModel::Refresh()
 {
+    bRefreshPending = true;
+    if (bRefreshing)
+    {
+        return;
+    }
+
+    TGuardValue<bool> RefreshGuard(bRefreshing, true);
+    do
+    {
+        bRefreshPending = false;
+        RefreshOnce();
+    }
+    while (bRefreshPending);
+}
+
+void UTerEquipmentViewModel::RefreshOnce()
+{
     ATerPlayerState* PlayerState = GetSourcePlayerState();
     UTerEquipmentManagerComponent* Equipment = PlayerState ? PlayerState->GetEquipmentManagerComponent() : nullptr;
     UTerInventoryManagerComponent* Inventory = PlayerState ? PlayerState->GetInventoryManagerComponent() : nullptr;
-    EquipmentSets = Equipment ? Equipment->GetEquipmentSets() : TArray<FTerEquipmentSetSummary>();
-    UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(EquipmentSets);
     TArray<FTerInventoryEntry> InventoryEntries = Inventory ? Inventory->GetInventoryEntries() : TArray<FTerInventoryEntry>();
     InventoryEntries.Sort([](const FTerInventoryEntry& A, const FTerInventoryEntry& B)
     {
         return A.GetInventoryIndex() < B.GetInventoryIndex();
     });
+    TSet<UTerItemInstance*> OwnedItems;
+    OwnedItems.Reserve(InventoryEntries.Num());
+    for (const FTerInventoryEntry& Entry : InventoryEntries)
+    {
+        OwnedItems.Add(Entry.GetItemInstance());
+    }
+    // Display-only snapshot for this pass. Reentrant mutations request a fresh pass.
+    const FTerItemInfoContext InfoContext = Equipment ? Equipment->GetItemInfoContext() : FTerItemInfoContext();
+    if (!TerEquipmentViewModelPrivate::AreEquipmentSetsEqual(EquipmentSets, InfoContext.EquipmentSets))
+    {
+        EquipmentSets = InfoContext.EquipmentSets;
+        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(EquipmentSets);
+        if (bRefreshPending)
+        {
+            return;
+        }
+    }
+
     TSet<UTerItemInstance*> Present;
     EquipmentEntries.Reset();
     for (const FTerInventoryEntry& Entry : InventoryEntries)
     {
         UTerItemInstance* Item = Entry.GetItemInstance();
         const UTerItemDefinition* Definition = IsValid(Item) ? Item->GetDefinition() : nullptr;
-        if (!Definition) continue;
-        Present.Add(Item);
-        TObjectPtr<UTerItemEntryViewModel>& View = EntryCache.FindOrAdd(Item);
-        if (!View) View = NewObject<UTerItemEntryViewModel>(this);
-        View->Initialize(OwnerController.Get(), Item, ActionDisplayData, false);
-        if (Definition->FindFragment<UTerItemFragment_Equippable>()) EquipmentEntries.Add(View);
-    }
-    for (auto It = EntryCache.CreateIterator(); It; ++It)
-    {
-        if (!Present.Contains(It.Key().Get()))
+        if (!Definition)
         {
-            It.Value()->Initialize(nullptr, nullptr, nullptr, false);
-            It.RemoveCurrent();
+            continue;
+        }
+        Present.Add(Item);
+        TObjectPtr<UTerItemEntryViewModel> View = EntryCache.FindRef(Item);
+        if (!View)
+        {
+            View = NewObject<UTerItemEntryViewModel>(this);
+            EntryCache.Add(Item, View);
+        }
+        View->InitializeForRefresh(OwnerController.Get(), Item, ActionDisplayData, false, OwnedItems, InfoContext);
+        if (bRefreshPending)
+        {
+            return;
+        }
+        if (Definition->FindFragment<UTerItemFragment_Equippable>())
+        {
+            EquipmentEntries.Add(View);
+        }
+    }
+    TArray<TObjectPtr<UTerItemInstance>> RemovedItems;
+    for (const auto& Pair : EntryCache)
+    {
+        if (!Present.Contains(Pair.Key.Get()))
+        {
+            RemovedItems.Add(Pair.Key);
+        }
+    }
+    for (UTerItemInstance* Item : RemovedItems)
+    {
+        const TObjectPtr<UTerItemEntryViewModel> View = EntryCache.FindRef(Item);
+        EntryCache.Remove(Item);
+        View->Initialize(nullptr, nullptr, nullptr, false);
+        if (bRefreshPending)
+        {
+            return;
         }
     }
 
     TArray<TObjectPtr<UTerEquipmentSlotViewModel>> NewSlots;
     if (Equipment)
     {
-        for (const FTerEquipmentSlotLayout& Layout : Equipment->SlotLayout)
+        const TArray<FTerEquipmentSlotLayout> LayoutSnapshot = Equipment->SlotLayout;
+        for (const FTerEquipmentSlotLayout& Layout : LayoutSnapshot)
         {
             for (int32 Index = 0; Index < Layout.SlotCount; ++Index)
             {
                 const FTerEquipmentSlot Key(Layout.SlotType, Index);
-                if (!Equipment->IsValidSlot(Key)) continue;
+                if (!Equipment->IsValidSlot(Key))
+                {
+                    continue;
+                }
                 UTerEquipmentSlotViewModel* View = FindSlot(Key);
-                if (!View) View = NewObject<UTerEquipmentSlotViewModel>(this);
+                if (!View)
+                {
+                    View = NewObject<UTerEquipmentSlotViewModel>(this);
+                }
                 const UTerItemInstance* Item = Equipment->GetEquippedItem(Key);
                 const TObjectPtr<UTerItemEntryViewModel>* Entry = EntryCache.Find(const_cast<UTerItemInstance*>(Item));
                 View->Update(Key, Equipment->GetSlotDisplayName(Layout.SlotType), Entry ? Entry->Get() : nullptr);
+                if (bRefreshPending)
+                {
+                    return;
+                }
                 NewSlots.Add(View);
             }
         }
     }
-    for (UTerEquipmentSlotViewModel* Old : Slots)
+    const TArray<TObjectPtr<UTerEquipmentSlotViewModel>> OldSlots = Slots;
+    for (UTerEquipmentSlotViewModel* Old : OldSlots)
     {
-        if (!NewSlots.Contains(Old)) Old->Update(Old->Slot, Old->DisplayName, nullptr);
+        if (!NewSlots.Contains(Old))
+        {
+            Old->Update(Old->Slot, Old->DisplayName, nullptr);
+            if (bRefreshPending)
+            {
+                return;
+            }
+        }
     }
-    Slots = MoveTemp(NewSlots);
-    UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Slots);
-    UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetSlotListItems);
-    if (bHasSelectedSlot && !FindSlot(SelectedSlot)) ClearSelection();
-    else RefreshSelection();
+    if (Slots != NewSlots)
+    {
+        Slots = MoveTemp(NewSlots);
+        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Slots);
+        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetSlotListItems);
+    }
+    if (bRefreshPending)
+    {
+        return;
+    }
+    if (bHasSelectedSlot && !FindSlot(SelectedSlot))
+    {
+        ClearSelection();
+    }
+    else
+    {
+        RefreshSelection();
+    }
     RefreshPower();
 }
 
@@ -155,14 +286,17 @@ UTerEquipmentSlotViewModel* UTerEquipmentViewModel::FindSlot(FTerEquipmentSlot K
 
 bool UTerEquipmentViewModel::SelectSlot(FTerEquipmentSlot Key)
 {
-    if (!GetSourcePlayerState() || !FindSlot(Key)) return false;
+    if (!GetSourcePlayerState() || !FindSlot(Key))
+    {
+        return false;
+    }
     if (!bHasSelectedSlot || SelectedSlot != Key)
     {
         UE_MVVM_SET_PROPERTY_VALUE(SelectedInventoryItem, nullptr);
     }
     UE_MVVM_SET_PROPERTY_VALUE(SelectedSlot, Key);
     UE_MVVM_SET_PROPERTY_VALUE(bHasSelectedSlot, true);
-    Refresh();
+    RefreshSelection();
     return true;
 }
 
@@ -194,22 +328,30 @@ void UTerEquipmentViewModel::RefreshSelection()
 {
     UTerEquipmentSlotViewModel* View = bHasSelectedSlot ? FindSlot(SelectedSlot) : nullptr;
     UE_MVVM_SET_PROPERTY_VALUE(SelectedEquippedItem, View ? View->EquippedItem.Get() : nullptr);
-    Candidates.Reset();
+    TArray<TObjectPtr<UTerItemEntryViewModel>> NewCandidates;
     if (View)
     {
         for (UTerItemEntryViewModel* Entry : EquipmentEntries)
         {
             const UTerItemDefinition* Definition = Entry->ItemInstance ? Entry->ItemInstance->GetDefinition() : nullptr;
             const UTerItemFragment_Equippable* Fragment = Definition ? Definition->FindFragment<UTerItemFragment_Equippable>() : nullptr;
-            if (Fragment && TerEquipmentSlotCompatibility::CanEquip(Fragment->SlotType, SelectedSlot.SlotType)) Candidates.Add(Entry);
+            if (Fragment && TerEquipmentSlotCompatibility::CanEquip(Fragment->SlotType, SelectedSlot.SlotType))
+            {
+                NewCandidates.Add(Entry);
+            }
         }
     }
+    const bool bCandidatesChanged = Candidates != NewCandidates;
+    Candidates = MoveTemp(NewCandidates);
     if (!Candidates.Contains(SelectedInventoryItem))
     {
         UE_MVVM_SET_PROPERTY_VALUE(SelectedInventoryItem, nullptr);
     }
-    UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Candidates);
-    UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetCandidateListItems);
+    if (bCandidatesChanged)
+    {
+        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(Candidates);
+        UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(GetCandidateListItems);
+    }
     RefreshInventoryListItems();
     NotifyModulePresentation();
 }
@@ -298,15 +440,56 @@ void UTerEquipmentViewModel::HandleEquipmentChanged(FGameplayTag Channel, const 
     if (GetSourcePlayerState() && Message.PlayerState == GetSourcePlayerState()) Refresh();
 }
 
+void UTerEquipmentViewModel::RefreshItem(UTerItemInstance* Item)
+{
+    if (bRefreshing)
+    {
+        bRefreshPending = true;
+        return;
+    }
+
+    const TObjectPtr<UTerItemEntryViewModel> View = EntryCache.FindRef(Item);
+    if (!View)
+    {
+        return;
+    }
+    {
+        TGuardValue<bool> RefreshGuard(bRefreshing, true);
+        View->Refresh();
+        if (View == SelectedInventoryItem || View == SelectedEquippedItem)
+        {
+            NotifyModulePresentation();
+        }
+    }
+    if (bRefreshPending)
+    {
+        Refresh();
+    }
+}
+
 void UTerEquipmentViewModel::HandleInventoryChanged(FGameplayTag Channel, const FTerInventoryChangedMessage& Message)
 {
-    if (GetSourcePlayerState() && Message.PlayerState == GetSourcePlayerState()) Refresh();
+    const ATerPlayerState* PlayerState = GetSourcePlayerState();
+    if (PlayerState && Message.PlayerState == PlayerState)
+    {
+        if (Message.ChangeType == ETerInventoryChangeType::StackChanged)
+        {
+            RefreshItem(Message.ItemInstance);
+        }
+        else
+        {
+            Refresh();
+        }
+    }
 }
 
 void UTerEquipmentViewModel::HandleChargeChanged(FGameplayTag Channel, const FTerItemChargeChangedMessage& Message)
 {
     ATerPlayerState* PlayerState = GetSourcePlayerState();
-    if (PlayerState && Message.Inventory == PlayerState->GetInventoryManagerComponent()) Refresh();
+    if (PlayerState && Message.Inventory == PlayerState->GetInventoryManagerComponent())
+    {
+        RefreshItem(Message.ItemInstance);
+    }
 }
 
 void UTerEquipmentViewModel::HandleMaxPowerChanged(const FOnAttributeChangeData& Data)

@@ -1,4 +1,5 @@
 #include "Boss/Projectile/TerMissileImpactIndicator.h"
+#include "Boss/TerBossGameplayTags.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
@@ -6,6 +7,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraComponent.h"
 #include "Engine/World.h"
+#include "Sound/TerSoundSubsystem.h"
 #include "UI/Foundation/TerUIEffectLibrary.h"
 
 ATerMissileImpactIndicator::ATerMissileImpactIndicator()
@@ -39,6 +41,10 @@ void ATerMissileImpactIndicator::Initialize(const float Radius, const FVector& G
         Effect->SetVariableVec3(TEXT("User.GroundRotation"), GroundRotation.Euler());
         NiagaraStartTime = GetWorld()->GetTimeSeconds();
         Effect->Activate(true);
+        if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
+        {
+            Sound->PlayAtLocation(BossGameplayTags::Sound_Crunch_Missile_Warning, GetActorLocation());
+        }
         return;
     }
     NiagaraVisual.Reset();

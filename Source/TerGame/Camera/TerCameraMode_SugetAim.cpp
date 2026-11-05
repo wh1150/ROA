@@ -5,6 +5,8 @@
 
 UTerCameraMode_SugetAim::UTerCameraMode_SugetAim()
 {
+	AcceptedEffectTypes.Reset();
+
 	DefaultProfile.ArmLength = 180.0f;
 	DefaultProfile.CameraRightOffset = 45.0f;
 	DefaultProfile.CameraUpOffset = 10.0f;

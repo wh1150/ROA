@@ -15,10 +15,14 @@
 #include "Rendering/DrawElementTypes.h"
 #include "UI/Foundation/TerUIEffectLibrary.h"
 
-UTerScanMarkerWidget::UTerScanMarkerWidget(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
+struct UTerScanMarkerWidget::FMaterialParameters
 {
-}
+	inline static const FName OutlineStencil{TEXT("OutlineStencil")};
+	inline static const FName OutlineThickness{TEXT("OutlineThickness")};
+	inline static const FName OutlineColor{TEXT("OutlineColor")};
+	inline static const FName OutlineAlpha{TEXT("OutlineAlpha")};
+	inline static const FName ScanOpacity{TEXT("ScanOpacity")};
+};
 
 void UTerScanMarkerWidget::NativeOnInitialized()
 {
@@ -46,7 +50,8 @@ void UTerScanMarkerWidget::NativeConstruct()
 	}
 }
 
-void UTerScanMarkerWidget::RevealTarget(UTerScannableComponent* Target, float Duration)
+void UTerScanMarkerWidget::RevealTarget(UTerScannableComponent* Target, float Duration,
+	float ExitBlinkDuration, int32 ExitBlinkCount)
 {
 	APlayerController* Player = GetOwningPlayer();
 	if (!IsValid(Target) || !Player || !Player->IsLocalController())
@@ -56,13 +61,15 @@ void UTerScanMarkerWidget::RevealTarget(UTerScannableComponent* Target, float Du
 	FTerScanMarkerEntry& Entry = Markers.AddDefaulted_GetRef();
 	Entry.Target = Target;
 	Entry.Remaining = FMath::Max(Duration, 0.1f);
-	APawn* Pawn = Player->GetPawn();
+	Entry.ExitBlinkDuration = FMath::Min(Entry.Remaining, FMath::Max(ExitBlinkDuration, 0.01f));
+	Entry.ExitBlinkCount = FMath::Max(1, ExitBlinkCount);
 	Entry.OutlineColor = Target->GetOutlineColor();
 	Entry.OutlineThickness = FMath::Max(Target->GetOutlineThickness(), 0.0f);
-	if (!Pawn || !OutlineMaterial || !IsValid(OutlineCamera) || Entry.OutlineThickness <= 0.0f)
-	{
-		return;
-	}
+	CreateOutline(Entry);
+}
+
+bool UTerScanMarkerWidget::AcquireOutlineStyle(FTerScanMarkerEntry& Entry)
+{
 	// Identical styles share one stencil and post-process pass, not one pass per target.
 	TSet<int32> UsedStencils;
 	for (const FTerScanMarkerEntry& Existing : Markers)
@@ -91,54 +98,75 @@ void UTerScanMarkerWidget::RevealTarget(UTerScannableComponent* Target, float Du
 		}
 		if (Entry.OutlineStencil == 0)
 		{
-			return; // Stencil capacity exhausted: keep the location marker.
+			return false; // Stencil capacity exhausted: keep the location marker.
 		}
 		Entry.OutlineMaterial = UMaterialInstanceDynamic::Create(OutlineMaterial, this);
-		Entry.OutlineMaterial->SetScalarParameterValue(TEXT("OutlineStencil"), Entry.OutlineStencil);
-		Entry.OutlineMaterial->SetScalarParameterValue(TEXT("OutlineThickness"), Entry.OutlineThickness);
-		Entry.OutlineMaterial->SetVectorParameterValue(TEXT("OutlineColor"), Entry.OutlineColor);
-		Entry.OutlineMaterial->SetScalarParameterValue(TEXT("OutlineAlpha"), Entry.OutlineColor.A);
+		Entry.OutlineMaterial->SetScalarParameterValue(FMaterialParameters::OutlineStencil, Entry.OutlineStencil);
+		Entry.OutlineMaterial->SetScalarParameterValue(FMaterialParameters::OutlineThickness, Entry.OutlineThickness);
+		Entry.OutlineMaterial->SetVectorParameterValue(FMaterialParameters::OutlineColor, Entry.OutlineColor);
+		Entry.OutlineMaterial->SetScalarParameterValue(FMaterialParameters::OutlineAlpha, Entry.OutlineColor.A);
+		Entry.OutlineMaterial->SetScalarParameterValue(FMaterialParameters::ScanOpacity, 1.0f);
 		OutlineCamera->AddOrUpdateBlendable(Entry.OutlineMaterial, 1.0f);
+	}
+	return true;
+}
+
+void UTerScanMarkerWidget::CreateOutline(FTerScanMarkerEntry& Entry)
+{
+	APawn* Pawn = GetOwningPlayer()->GetPawn();
+	if (!Pawn || !OutlineMaterial || !IsValid(OutlineCamera) || Entry.OutlineThickness <= 0.0f
+		|| !AcquireOutlineStyle(Entry))
+	{
+		return;
 	}
 	OutlineCamera->SetPostProcessBlendWeight(1.0f);
 	bOutlineAttached = true;
-	TInlineComponentArray<UMeshComponent*> Meshes(Target->GetOwner());
+	TInlineComponentArray<UMeshComponent*> Meshes(Entry.Target->GetOwner());
 	for (UMeshComponent* Source : Meshes)
 	{
 		if (!Source->IsVisible())
 		{
 			continue;
 		}
-		UMeshComponent* Outline = nullptr;
-		if (UStaticMeshComponent* Static = Cast<UStaticMeshComponent>(Source); Static && Static->GetStaticMesh())
+		if (UMeshComponent* Outline = CreateOutlineMesh(Pawn, Source, Entry.OutlineStencil))
 		{
-			UStaticMeshComponent* Copy = NewObject<UStaticMeshComponent>(Pawn);
-			Copy->SetStaticMesh(Static->GetStaticMesh());
-			Outline = Copy;
+			Entry.OutlineMeshes.Add(Outline);
 		}
-		else if (USkeletalMeshComponent* Skeletal = Cast<USkeletalMeshComponent>(Source); Skeletal && Skeletal->GetSkeletalMeshAsset())
-		{
-			USkeletalMeshComponent* Copy = NewObject<USkeletalMeshComponent>(Pawn);
-			Copy->SetSkeletalMesh(Skeletal->GetSkeletalMeshAsset());
-			Copy->SetLeaderPoseComponent(Skeletal);
-			Outline = Copy;
-		}
-		if (!Outline)
-		{
-			continue;
-		}
-		Outline->SetupAttachment(Source);
-		Outline->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Outline->SetGenerateOverlapEvents(false);
-		Outline->SetCastShadow(false);
-		Outline->SetOnlyOwnerSee(true);
-		Outline->SetRenderInMainPass(false);
-		Outline->SetRenderInDepthPass(false);
-		Outline->SetRenderCustomDepth(true);
-		Outline->SetCustomDepthStencilValue(Entry.OutlineStencil);
-		Outline->RegisterComponent();
-		Entry.OutlineMeshes.Add(Outline);
 	}
+}
+
+UMeshComponent* UTerScanMarkerWidget::CreateOutlineMesh(
+	APawn* OwnerPawn, UMeshComponent* Source, int32 Stencil)
+{
+	UMeshComponent* Outline = nullptr;
+	if (UStaticMeshComponent* Static = Cast<UStaticMeshComponent>(Source); Static && Static->GetStaticMesh())
+	{
+		UStaticMeshComponent* Copy = NewObject<UStaticMeshComponent>(OwnerPawn);
+		Copy->SetStaticMesh(Static->GetStaticMesh());
+		Outline = Copy;
+	}
+	else if (USkeletalMeshComponent* Skeletal = Cast<USkeletalMeshComponent>(Source); Skeletal && Skeletal->GetSkeletalMeshAsset())
+	{
+		USkeletalMeshComponent* Copy = NewObject<USkeletalMeshComponent>(OwnerPawn);
+		Copy->SetSkeletalMesh(Skeletal->GetSkeletalMeshAsset());
+		Copy->SetLeaderPoseComponent(Skeletal);
+		Outline = Copy;
+	}
+	if (!Outline)
+	{
+		return nullptr;
+	}
+	Outline->SetupAttachment(Source);
+	Outline->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Outline->SetGenerateOverlapEvents(false);
+	Outline->SetCastShadow(false);
+	Outline->SetOnlyOwnerSee(true);
+	Outline->SetRenderInMainPass(false);
+	Outline->SetRenderInDepthPass(false);
+	Outline->SetRenderCustomDepth(true);
+	Outline->SetCustomDepthStencilValue(Stencil);
+	Outline->RegisterComponent();
+	return Outline;
 }
 
 void UTerScanMarkerWidget::DestroyOutline(FTerScanMarkerEntry& Entry)
@@ -159,8 +187,10 @@ void UTerScanMarkerWidget::DestroyOutline(FTerScanMarkerEntry& Entry)
 		});
 		if (!bStillUsed)
 		{
-			OutlineStyles.Remove(Entry.OutlineMaterial.Get());
-			if (IsValid(OutlineCamera)) OutlineCamera->RemoveBlendable(Entry.OutlineMaterial);
+			if (IsValid(OutlineCamera))
+			{
+				OutlineCamera->RemoveBlendable(Entry.OutlineMaterial);
+			}
 		}
 	}
 	Entry.OutlineMaterial = nullptr;
@@ -173,7 +203,6 @@ void UTerScanMarkerWidget::ClearMarkers()
 		DestroyOutline(Entry);
 	}
 	Markers.Reset();
-	OutlineStyles.Reset();
 	if (bOutlineAttached && IsValid(OutlineCamera))
 	{
 		OutlineCamera->SetPostProcessBlendWeight(PreviousBlendWeight);
@@ -184,7 +213,6 @@ void UTerScanMarkerWidget::ClearMarkers()
 void UTerScanMarkerWidget::NativeDestruct()
 {
 	ClearMarkers();
-	OutlineStyles.Empty();
 	Super::NativeDestruct();
 }
 
@@ -196,10 +224,6 @@ void UTerScanMarkerWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 		ClearMarkers();
 		return;
 	}
-	for (TPair<UMaterialInstanceDynamic*, FOutlineStyleState>& Style : OutlineStyles)
-	{
-		Style.Value.Remaining = 0.0f;
-	}
 	for (int32 Index = Markers.Num() - 1; Index >= 0; --Index)
 	{
 		FTerScanMarkerEntry& Entry = Markers[Index];
@@ -209,10 +233,9 @@ void UTerScanMarkerWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 			DestroyOutline(Entry);
 			Markers.RemoveAt(Index);
 		}
-		else if (Entry.OutlineMaterial)
+		else
 		{
-			FOutlineStyleState& Style = OutlineStyles.FindOrAdd(Entry.OutlineMaterial.Get());
-			Style.Remaining = FMath::Max(Style.Remaining, Entry.Remaining);
+			UpdateMarkerOpacity(Entry);
 		}
 	}
 	if (Markers.IsEmpty())
@@ -223,14 +246,23 @@ void UTerScanMarkerWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 	{
 		// The surface wave can end before the independently-lived target markers.
 		OutlineCamera->SetPostProcessBlendWeight(1.0f);
-		static const FName ScanOpacityName(TEXT("ScanOpacity"));
-		for (TPair<UMaterialInstanceDynamic*, FOutlineStyleState>& Style : OutlineStyles)
+	}
+}
+
+void UTerScanMarkerWidget::UpdateMarkerOpacity(FTerScanMarkerEntry& Entry)
+{
+	const float Progress = 1.0f - Entry.Remaining / Entry.ExitBlinkDuration;
+	const float Opacity = Progress < 0.0f ? 1.0f
+		: UTerUIEffectLibrary::GetToggleBlink(Progress, Entry.ExitBlinkCount);
+	if (Entry.Opacity != Opacity)
+	{
+		Entry.Opacity = Opacity;
+		// Styles share a MID, but each target keeps its own exit clock and stencil visibility.
+		for (UMeshComponent* Mesh : Entry.OutlineMeshes)
 		{
-			const float Opacity = FMath::Clamp(Style.Value.Remaining, 0.0f, 1.0f);
-			if (Style.Value.LastOpacity != Opacity)
+			if (IsValid(Mesh))
 			{
-				Style.Key->SetScalarParameterValue(ScanOpacityName, Opacity);
-				Style.Value.LastOpacity = Opacity;
+				Mesh->SetVisibility(Opacity > 0.0f);
 			}
 		}
 	}
@@ -242,7 +274,8 @@ int32 UTerScanMarkerWidget::NativePaint(const FPaintArgs& Args, const FGeometry&
 {
 	const int32 Layer = Super::NativePaint(Args, Geometry, CullingRect, DrawElements, LayerId, Style, bParentEnabled) + 1;
 	APlayerController* Player = GetOwningPlayer();
-	if (!Player || !Player->IsLocalController() || !Player->GetPawn())
+	const APawn* Pawn = Player ? Player->GetPawn() : nullptr;
+	if (!Player || !Player->IsLocalController() || !Pawn)
 	{
 		return Layer;
 	}
@@ -269,10 +302,12 @@ int32 UTerScanMarkerWidget::NativePaint(const FPaintArgs& Args, const FGeometry&
 		FontObject,
 		18,
 		MarkerFont ? FName(TEXT("SystemLog")) : NAME_None);
+	TArray<FVector2D> Points;
+	Points.Reserve(5);
 	for (const FTerScanMarkerEntry& Entry : Markers)
 	{
 		UTerScannableComponent* Target = Entry.Target.Get();
-		if (!Target || !IsValid(Target->GetOwner()))
+		if (Entry.Opacity <= 0.0f || !Target || !IsValid(Target->GetOwner()))
 		{
 			continue;
 		}
@@ -297,9 +332,8 @@ int32 UTerScanMarkerWidget::NativePaint(const FPaintArgs& Args, const FGeometry&
 			Position = Center + Direction * EdgeScale;
 		}
 		FLinearColor Color = Target->GetMarkerColor();
-		Color.A *= FMath::Clamp(Entry.Remaining, 0.0f, 1.0f);
+		Color.A *= Entry.Opacity;
 		Color *= Style.GetColorAndOpacityTint();
-		TArray<FVector2D> Points;
 		if (bInside)
 		{
 			Points = {Position + FVector2D(0, -5), Position + FVector2D(5, 0), Position + FVector2D(0, 5),
@@ -312,7 +346,7 @@ int32 UTerScanMarkerWidget::NativePaint(const FPaintArgs& Args, const FGeometry&
 				Position - Direction * 7.0 - Side * 5.0};
 		}
 		FSlateDrawElement::MakeLines(DrawElements, Layer, Geometry.ToPaintGeometry(), Points, ESlateDrawEffect::None, Color, true, 2.0f);
-		const int32 Meters = FMath::RoundToInt(FVector::Distance(Player->GetPawn()->GetActorLocation(), Target->GetScanWorldLocation()) / 100.0f);
+		const int32 Meters = FMath::RoundToInt(FVector::Distance(Pawn->GetActorLocation(), Target->GetScanWorldLocation()) / 100.0f);
 		const FString Label = FString::Printf(TEXT("%d m"), Meters);
 		// Keep text inward from edge arrows so it never leaves the player viewport.
 		const FVector2D TextPosition = bInside ? Position + FVector2D(-18, 9) :

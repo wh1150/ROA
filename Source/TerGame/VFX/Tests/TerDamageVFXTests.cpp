@@ -58,12 +58,24 @@ bool FTerDamageVFXTest::RunTest(const FString& Parameters)
 	Hurtbox->Region = EAIHitRegion::Body;
 	VFX->ProcessHealthDamage(20, 15, 100, &Hit);
 	TestEqual(TEXT("New damaged site preserves the previous site"), VFX->GetDamageVFXStates().Num(), 2);
+	const auto StatesBeforeDeath = VFX->GetDamageVFXStates();
 	VFX->ProcessHealthDamage(15, 0, 100, &Hit);
-	TestEqual(TEXT("Death clears persistent effects"), VFX->GetDamageVFXStates().Num(), 0);
+	States = VFX->GetDamageVFXStates();
+	if (TestEqual(TEXT("Death preserves persistent effects"), States.Num(), StatesBeforeDeath.Num()))
+	{
+		for (int32 Index = 0; Index < States.Num(); ++Index)
+		{
+			TestEqual(TEXT("Death preserves the damaged socket"), States[Index].SiteIndex, StatesBeforeDeath[Index].SiteIndex);
+			TestEqual(TEXT("Death preserves the active stage"), States[Index].StageIndex, StatesBeforeDeath[Index].StageIndex);
+			TestTrue(TEXT("Death marks every existing site for corpse presentation"), States[Index].bOwnerDead);
+		}
+	}
 	VFX->ResetDamageVFX();
+	TestEqual(TEXT("Explicit reset still clears corpse effects"), VFX->GetDamageVFXStates().Num(), 0);
 	VFX->ProcessHealthDamage(100, 10, 100, nullptr);
 	States = VFX->GetDamageVFXStates();
 	TestEqual(TEXT("Reset rearms thresholds and missing hit uses nearest valid site"), States.Num(), 1);
+	if (States.Num() == 1) TestFalse(TEXT("Reset starts living presentation again"), States[0].bOwnerDead);
 	if (States.Num() == 1) TestEqual(TEXT("All thresholds crossed picks 15% only"), States[0].StageIndex, 2);
 	TestFalse(TEXT("No component tick"), VFX->PrimaryComponentTick.bCanEverTick);
 	VFX->ResetDamageVFX();

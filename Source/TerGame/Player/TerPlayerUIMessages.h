@@ -99,6 +99,39 @@ struct TERGAME_API FTerPlayerUIHealthMessage
     float MaxRegenerativeArmor = 0.0f;
 };
 
+UENUM(BlueprintType)
+enum class ETerLowHealthStage : uint8
+{
+    None,
+    Warning,
+    Critical
+};
+
+// --- 플레이어 전투 컴포넌트가 판정한 빈사 단계. Pawn으로 수신 HUD의 소유자를 구분한다.
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerPlayerUILowHealthMessage
+{
+    GENERATED_BODY()
+
+    UPROPERTY(BlueprintReadOnly, Category="Ter|Player|UI")
+    TObjectPtr<APawn> Pawn = nullptr;
+
+    UPROPERTY(BlueprintReadOnly, Category="Ter|Player|UI")
+    ETerLowHealthStage Stage = ETerLowHealthStage::None;
+
+    // --- Warning 임계값에서 0, HP 0에서 1. 박동 간격도 이 값을 따른다.
+    UPROPERTY(BlueprintReadOnly, Category="Ter|Player|UI")
+    float Severity = 0.0f;
+
+    // --- 탈색 임계값에서 0, HP 0에서 1. 최대 탈색량은 수신 연출이 곱한다.
+    UPROPERTY(BlueprintReadOnly, Category="Ter|Player|UI")
+    float Desaturation = 0.0f;
+
+    // --- HP 0 또는 사망. 저체력 연출은 사망 연출에 넘기고 즉시 정리한다.
+    UPROPERTY(BlueprintReadOnly, Category="Ter|Player|UI")
+    bool bDead = false;
+};
+
 // --- 늦게 생성된 HUD가 변경 이벤트를 기다리지 않고 현재 체력을 요청한다.
 USTRUCT()
 struct FTerPlayerUIHealthRequest

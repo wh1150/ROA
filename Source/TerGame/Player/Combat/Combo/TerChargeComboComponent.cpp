@@ -10,11 +10,11 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameFramework/Pawn.h"
-#include "NiagaraFunctionLibrary.h"
 #include "Player/TerPlayerTags.h"
 #include "Player/Combat/Data/TerChargeMotionData.h"
 #include "Player/TerPlayerUIMessages.h"
 #include "TimerManager.h"
+#include "VFX/BulletTime/TerBulletTimeNiagaraComponent.h"
 
 void UTerChargeComboComponent::OpenTransition()
 {
@@ -188,8 +188,8 @@ void UTerChargeComboComponent::CompleteCharge()
 		bChargeComplete = true;
 		if (ChargeCompleteEffect && GetOwner() && GetWorld())
 		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), ChargeCompleteEffect,
-				GetOwner()->GetActorLocation(), GetOwner()->GetActorRotation());
+			UTerBulletTimeNiagaraComponent::Spawn(ChargeCompleteEffect, GetOwner(),
+				FTransform(GetOwner()->GetActorRotation(), GetOwner()->GetActorLocation()));
 		}
 	}
 }
@@ -267,7 +267,7 @@ void UTerChargeComboComponent::PlayChargeMontage(UAnimMontage* Montage, bool bLo
 		return;
 	}
 	UAbilityTask_PlayMontageAndWait* Task = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-		Ability, NAME_None, Montage, 1.0f, NAME_None, true, 0.0f, 0.0f, true);
+		Ability, NAME_None, Montage, 1.0f, NAME_None, true, 1.0f, 0.0f, true);
 	ChargeMontageTask = Task;
 	if (bLoop)
 	{

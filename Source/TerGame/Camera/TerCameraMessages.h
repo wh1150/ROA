@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Camera/TerCameraPriority.h"
 #include "GameplayTagContainer.h"
 #include "TerCameraMessages.generated.h"
 
@@ -27,8 +26,8 @@ struct TERGAME_API FTerCameraPushRequestMessage
 	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera", meta=(Categories="Ter.Camera.Profile"))
 	FGameplayTag ProfileTag;
 
-	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera")
-	ETerCameraRequestPriority Priority = ETerCameraRequestPriority::Exploration;
+	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera", meta=(Categories="Ter.Camera.Request"))
+	FGameplayTag RequestKind;
 
 	/** Reserved for target-aware modes such as Focus. */
 	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera")
@@ -72,21 +71,4 @@ struct TERGAME_API FTerCameraSetRequestProfileMessage
 
 	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera", meta=(Categories="Ter.Camera.Profile"))
 	FGameplayTag ProfileTag;
-};
-
-/** Plays one named, data-driven camera effect from the actor that triggered it. */
-USTRUCT(BlueprintType)
-struct TERGAME_API FTerCameraPlayEffectMessage
-{
-	GENERATED_BODY()
-
-	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera")
-	TObjectPtr<AActor> Instigator = nullptr;
-
-	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera", meta=(Categories="Ter.Camera.Effect"))
-	FGameplayTag EffectTag;
-
-	/** Real-time duration of the successful dodge overlay, including its curve-driven fade-out. */
-	UPROPERTY(BlueprintReadWrite, Category="Ter|Camera", meta=(ClampMin="0.0", Units="s"))
-	float PostProcessDuration = 0.0f;
 };

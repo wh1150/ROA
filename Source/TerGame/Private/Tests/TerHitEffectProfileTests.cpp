@@ -16,6 +16,14 @@ bool FTerHitEffectProfileTest::RunTest(const FString& Parameters)
 	Metal->BurstEffect = NewObject<UNiagaraSystem>();
 	OtherTarget->WeakEffect = NewObject<UNiagaraSystem>();
 
+	TestEqual(TEXT("Existing profiles retain unit scale"), Metal->GetEffectScale(ETerAttackType::Weak), 1.0f);
+	Metal->WeakEffectScale = 0.8f;
+	Metal->BurstEffectScale = 0.6f;
+	TestEqual(TEXT("Weak scale is independently configurable"), Metal->GetEffectScale(ETerAttackType::Weak), 0.8f);
+	TestEqual(TEXT("Burst scale is independently configurable"), Metal->GetEffectScale(ETerAttackType::Burst), 0.6f);
+	TestEqual(TEXT("Legacy strong effects keep unit scale"), Metal->GetEffectScale(ETerAttackType::Strong), 1.0f);
+	TestEqual(TEXT("Other targets retain their scale"), OtherTarget->GetEffectScale(ETerAttackType::Weak), 1.0f);
+
 	TestTrue(TEXT("Weak selects the target's weak effect"), Metal->GetEffect(ETerAttackType::Weak) == Metal->WeakEffect);
 	TestTrue(TEXT("Strong selects the target's strong effect"), Metal->GetEffect(ETerAttackType::Strong) == Metal->StrongEffect);
 	TestTrue(TEXT("Burst selects the target's burst effect"), Metal->GetEffect(ETerAttackType::Burst) == Metal->BurstEffect);

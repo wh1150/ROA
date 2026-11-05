@@ -2,7 +2,7 @@
 
 #include "Animation/AnimSequenceBase.h"
 #include "AnimNotify_PlayNiagaraEffect.h"
-#include "Player/Animation/TerAnimNotify_BurstNiagara.h"
+#include "Player/Combat/Notify/TerAnimNotify_BurstNiagara.h"
 #include "ScopedTransaction.h"
 #include "UObject/UnrealType.h"
 

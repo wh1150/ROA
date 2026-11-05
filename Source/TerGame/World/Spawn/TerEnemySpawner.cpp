@@ -3,15 +3,15 @@
 #include "AIController.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "AbilitySystemInterface.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Components/SceneComponent.h"
 #include "Engine/World.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
-#include "GameModes/TerExperienceActionSet.h"
-#include "GameModes/TerExperienceDefinition.h"
 #include "GameModes/TerExperienceManagerComponent.h"
-#include "GameModes/TerGameFeatureAction_PreloadEnemyClasses.h"
 #include "TerLogChannels.h"
 #include "World/Progress/TerWorldProgressComponent.h"
 #include "World/Progress/TerWorldProgressTags.h"
@@ -19,29 +19,6 @@
 #include "World/Reset/TerWorldResetTypes.h"
 #include "World/Reset/TerWorldResetSubsystem.h"
 #include "World/Spawn/TerEnemySpawnPreviewComponent.h"
-
-namespace TerEnemySpawnerPrivate
-{
-	bool HasEnemyPreload(const UTerExperienceDefinition* Experience, const TSoftClassPtr<APawn>& Class)
-	{
-		if (!Experience) return false;
-		auto IncludesClass = [&Class](const TArray<TObjectPtr<UGameFeatureAction>>& Actions)
-		{
-			for (const UGameFeatureAction* Action : Actions)
-			{
-				const UTerGameFeatureAction_PreloadEnemyClasses* Preload = Cast<UTerGameFeatureAction_PreloadEnemyClasses>(Action);
-				if (Preload && Preload->IncludesEnemyClass(Class)) return true;
-			}
-			return false;
-		};
-		if (IncludesClass(Experience->Actions)) return true;
-		for (const UTerExperienceActionSet* Set : Experience->ActionSets)
-		{
-			if (Set && IncludesClass(Set->Actions)) return true;
-		}
-		return false;
-	}
-}
 
 ATerEnemySpawner::ATerEnemySpawner()
 {
@@ -55,8 +32,20 @@ ATerEnemySpawner::ATerEnemySpawner()
 
 void ATerEnemySpawner::BeginPlay()
 {
+	++PlayGeneration;
+	bEndingPlay = false;
+	bInitialized = false;
+	bResetRequested = false;
+	bProcessingSpawn = false;
+	bDeathNotified = false;
+	bExperienceReady = false;
+	bProgressResolved = false;
+	bEnemyClassReady = false;
+	bEnemyClassLoadFailed = false;
+	ProgressComponent = nullptr;
+	RuntimeSpawnerKey = FName(*GetPathName());
 	Super::BeginPlay();
-	if (!HasAuthority()) return;
+	if (!HasAuthority() || bEndingPlay || IsActorBeingDestroyed()) return;
 	if (UTerWorldResetSubsystem* Reset = GetWorld()->GetSubsystem<UTerWorldResetSubsystem>())
 	{
 		Reset->OnEnemySpawnHoldReleased.AddUObject(this, &ThisClass::HandleSpawnHoldReleased);
@@ -89,23 +78,60 @@ void ATerEnemySpawner::BeginPlay()
 	UTerExperienceManagerComponent* ExperienceManager = GameState ? GameState->FindComponentByClass<UTerExperienceManagerComponent>() : nullptr;
 	if (!ExperienceManager)
 	{
-		UE_LOG(LogTer, Error, TEXT("Enemy spawner %s requires an Experience manager for preloaded enemy classes."), *GetPathName());
+		UE_LOG(LogTer, Error, TEXT("Enemy spawner %s requires an Experience manager before loading its enemy class."), *GetPathName());
 		return;
 	}
+	const uint64 Generation = PlayGeneration;
 	ExperienceManager->CallOrRegister_OnExperienceLoaded_LowPriority(
-		FOnTerExperienceLoaded::FDelegate::CreateUObject(this, &ThisClass::HandleExperienceReady));
+		FOnTerExperienceLoaded::FDelegate::CreateWeakLambda(this, [this, Generation](const UTerExperienceDefinition* Experience)
+		{
+			HandleExperienceReady(Experience, Generation);
+		}));
 }
 
-void ATerEnemySpawner::HandleExperienceReady(const UTerExperienceDefinition* Experience)
+void ATerEnemySpawner::HandleExperienceReady(const UTerExperienceDefinition* Experience, uint64 Generation)
 {
-	if (bEndingPlay || IsActorBeingDestroyed()) return;
-	if (!TerEnemySpawnerPrivate::HasEnemyPreload(Experience, EnemyClass))
-	{
-		UE_LOG(LogTer, Error, TEXT("Enemy spawner %s: %s is missing from this Experience's Preload Enemy Classes actions."), *GetPathName(), *EnemyClass.ToString());
-		return;
-	}
+	if (Generation != PlayGeneration || bEndingPlay || IsActorBeingDestroyed()) return;
 	bExperienceReady = true;
 	ProcessSpawnRequest();
+}
+
+void ATerEnemySpawner::BeginEnemyClassLoad()
+{
+	if (EnemyClassLoad || bEnemyClassLoadFailed) return;
+	if (EnemyClass.IsNull())
+	{
+		bEnemyClassLoadFailed = true;
+		UE_LOG(LogTer, Error, TEXT("Enemy spawner %s has no EnemyClass."), *GetPathName());
+		return;
+	}
+	const uint64 Generation = PlayGeneration;
+	EnemyClassLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(EnemyClass.ToSoftObjectPath(),
+		FStreamableDelegate::CreateWeakLambda(this, [this, Generation]()
+		{
+			if (Generation != PlayGeneration || bEndingPlay || IsActorBeingDestroyed()) return;
+			const UClass* Class = EnemyClass.Get();
+			if (!Class || !Class->IsChildOf(APawn::StaticClass()) ||
+				Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated) ||
+				!Class->ImplementsInterface(UAbilitySystemInterface::StaticClass()))
+			{
+				bEnemyClassLoadFailed = true;
+				UE_LOG(LogTer, Error, TEXT("Enemy spawner %s failed to load %s: expected a concrete Pawn with AbilitySystemInterface."),
+					*GetPathName(), *EnemyClass.ToString());
+				return;
+			}
+			bEnemyClassReady = true;
+			ProcessSpawnRequest();
+		}), FStreamableManager::DefaultAsyncLoadPriority, false, true, TEXT("Enemy Spawner Load"));
+	if (EnemyClassLoad)
+	{
+		EnemyClassLoad->StartStalledHandle();
+	}
+	else
+	{
+		bEnemyClassLoadFailed = true;
+		UE_LOG(LogTer, Error, TEXT("Enemy spawner %s could not request %s."), *GetPathName(), *EnemyClass.ToString());
+	}
 }
 
 void ATerEnemySpawner::HandleProgressResolved(bool bCompleted)
@@ -149,13 +175,21 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 	if (bEndingPlay || IsActorBeingDestroyed() || (Reset && Reset->IsEnemySpawnHeld()) ||
 		!bExperienceReady || !bProgressResolved || (bInitialized && !bResetRequested)) return;
 	if (bNeverRespawnAfterDefeat && (!ProgressComponent || !ProgressComponent->IsProgressReady())) return;
-	UClass* Class = EnemyClass.Get();
-	if (!IsCompleted() && (!Class || Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated)))
+	const bool bDefeated = IsCompleted() ||
+		(!bNeverRespawnAfterDefeat && Reset && Reset->IsEnemyDefeated(RuntimeSpawnerKey));
+	if (bDefeated)
 	{
-		UE_LOG(LogTer, Error, TEXT("Enemy spawner %s: %s is not preloaded/usable. Add it to Preload Enemy Classes in the Experience. No synchronous load attempted."),
-			*GetPathName(), *EnemyClass.ToString());
+		bResetRequested = false;
+		bInitialized = true;
 		return;
 	}
+	if (!bEnemyClassReady)
+	{
+		BeginEnemyClassLoad();
+		return;
+	}
+	UClass* Class = EnemyClass.Get();
+	if (!Class) return;
 	TGuardValue<bool> SpawnGuard(bProcessingSpawn, true);
 	bResetRequested = false;
 	bInitialized = true;
@@ -215,7 +249,14 @@ void ATerEnemySpawner::HandleEnemyDeath(FGameplayTag Tag, int32 NewCount)
 	TGuardValue<bool> DeathGuard(bProcessingSpawn, true);
 	bDeathNotified = true;
 	TWeakObjectPtr<APawn> Enemy = SpawnedEnemy;
-	if (bNeverRespawnAfterDefeat && ProgressComponent) ProgressComponent->RecordCompleted();
+	if (bNeverRespawnAfterDefeat && ProgressComponent)
+	{
+		ProgressComponent->RecordCompleted();
+	}
+	else if (UTerWorldResetSubsystem* Reset = GetWorld()->GetSubsystem<UTerWorldResetSubsystem>())
+	{
+		Reset->RecordEnemyDefeated(RuntimeSpawnerKey);
+	}
 	// Leave the death call stack before BP AutoSave; the completed record is already visible.
 	if (!bEndingPlay && !IsActorBeingDestroyed() && !bResetRequested && Enemy.IsValid())
 	{
@@ -276,11 +317,18 @@ void ATerEnemySpawner::HandleEnemyControllerChanged(APawn* Pawn, AController* Ol
 
 void ATerEnemySpawner::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	bEndingPlay = true;
+	++PlayGeneration;
+	if (EnemyClassLoad)
+	{
+		EnemyClassLoad->CancelHandle();
+		EnemyClassLoad->ReleaseHandle();
+		EnemyClassLoad.Reset();
+	}
 	if (UTerWorldResetSubsystem* Reset = GetWorld()->GetSubsystem<UTerWorldResetSubsystem>())
 	{
 		Reset->OnEnemySpawnHoldReleased.RemoveAll(this);
 	}
-	bEndingPlay = true;
 	GetWorldTimerManager().ClearTimer(DeferredResetTimer);
 	GetWorldTimerManager().ClearTimer(DeferredDefeatTimer);
 	ResetListener.Unregister();
@@ -313,7 +361,7 @@ void ATerEnemySpawner::UpdateEditorPreview()
 		if (!SpawnPreview) return;
 
 		SpawnPreview->SetRelativeTransform(SpawnTransform);
-		// Authoring-only load. Gameplay uses only the Experience-resident class.
+		// Authoring-only load. Gameplay uses only the spawner-owned async load.
 		SpawnPreview->SetChildActorClass(EnemyClass.LoadSynchronous());
 	}
 #endif

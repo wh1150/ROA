@@ -98,5 +98,5 @@
 - `Source/TerGame/Items/Fragment/TerItemFragment_BurstSlotUpgradeModule.h`, `.cpp`
 - `Source/TerGame/Player/Component/TerEquipmentManagerComponent.h`, `.cpp`
 - `Source/TerGame/Player/Combat/Abilities/TerGameplayAbility_Attack.h`, `.cpp`
-- `Source/TerGame/Player/Animation/TerAnimNotify_BurstNiagara.h`, `.cpp`
+- `Source/TerGame/Player/Combat/Notify/TerAnimNotify_BurstNiagara.h`, `.cpp`
 - `Source/TerEditor/Player/Animation/TerBurstNiagaraNotifyEditorLibrary.h`, `.cpp`

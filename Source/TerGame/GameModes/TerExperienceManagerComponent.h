@@ -32,7 +32,9 @@ enum class ETerExperienceLoadState : uint8
 	ExecutingActions,
 	WarmingUp,
 	Loaded,
-	Deactivating
+	Deactivating,
+	PreparingWorld,
+	Failed
 };
 
 UENUM(BlueprintType)
@@ -132,6 +134,9 @@ public:
 
 	TERGAME_API const UTerExperienceDefinition* GetCurrentExperienceChecked() const;
 	TERGAME_API bool IsExperienceLoaded() const;
+	TERGAME_API void FailExperienceLoad(const FString& Error);
+	/** Recheck pipelines/textures after a save/respawn changes the avatar or camera. */
+	TERGAME_API void PreparePresentationResources();
 
 	UFUNCTION(BlueprintCallable, Category="Ter|Experience")
 	TERGAME_API bool RequestPreloadExperience(FPrimaryAssetId ExperienceId);
@@ -142,6 +147,9 @@ public:
 	FOnTerExperienceDebugStateChanged& OnDebugStateChanged() { return OnDebugStateChangedEvent; }
 
 private:
+	friend class FTerLoadingReadinessTest;
+	friend class FTerNiagaraWarmupReadinessTest;
+	static bool CanFinishTextureStreaming(double Elapsed, int32 PendingCount, uint64 QuietFrames);
 	UFUNCTION()
 	void OnRep_CurrentExperience();
 
@@ -154,6 +162,7 @@ private:
 	void OnExperienceLoadComplete();
 	void OnGameFeaturePluginLoadComplete(const UE::GameFeatures::FResult& Result);
 	void OnExperienceFullLoadCompleted();
+	void PollWorldPreparation();
 	void BeginNiagaraWarmup();
 	void PollNiagaraWarmup();
 	void FinishNiagaraWarmup();
@@ -202,15 +211,18 @@ private:
 	double PSOPrecacheWaitStartTime = 0.0;
 	bool bWaitingForTextureStreaming = false;
 	int32 RemainingTextureStreamingCount = 0;
-	int32 LastTextureInFlightCount = -1;
 	double TextureStreamingWaitStartTime = 0.0;
-	double TextureStreamingLastProgressTime = 0.0;
+	uint64 TextureStreamingLastPendingFrame = 0;
+	bool bPresentationResourcesOnly = false;
+	FString WorldPreparationReason;
 
 	TObjectPtr<const UTerExperienceDefinition> PendingExperience;
 
 	TSharedPtr<FStreamableHandle> ActiveLoadHandle;
 	TSharedPtr<FStreamableHandle> PendingPreloadHandle;
 	TSharedPtr<FTerExperienceActionActivationBarrier> ActionActivationBarrier;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class UGameFeatureAction>> ActivatedActions;
 	FPrimaryAssetId LoadingExperienceId;
 
 	int32 CurrentTotalAssetCount = 0;

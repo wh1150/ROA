@@ -2,7 +2,6 @@
 
 #include "System/TerAssetManager.h"
 
-#include "Camera/Effect/TerCameraEffect.h"
 #include "Engine/StreamableManager.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/CommandLine.h"
@@ -100,7 +99,6 @@ void UTerAssetManager::StartInitialLoading()
 	const UTerGameUserSettings* AudioSettings = GetDefault<UTerGameUserSettings>();
 	TArray<FSoftObjectPath> Paths;
 	for (const FSoftObjectPath& Path : {
-		GetDefault<UTerCameraSettings>()->EffectSet.ToSoftObjectPath(),
 		AudioSettings->UserSoundMix.ToSoftObjectPath(),
 		AudioSettings->MusicSoundClass.ToSoftObjectPath(),
 		AudioSettings->EffectsSoundClass.ToSoftObjectPath(),

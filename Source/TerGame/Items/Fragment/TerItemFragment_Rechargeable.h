@@ -48,6 +48,8 @@ public:
 #endif
 
 private:
+	bool CanUse(const UTerItemInstance& Instance, FTerItemChargeStageRow& OutStage, FString& OutError) const;
+	bool ConsumeValidatedCharge(UTerInventoryManagerComponent& Inventory, UTerItemInstance& Instance) const;
 	bool ValidateStages(FString& OutError) const;
 	bool CanMutate(const UTerInventoryManagerComponent& Inventory, const UTerItemInstance& Instance) const;
 	void BroadcastChange(UTerInventoryManagerComponent& Inventory, UTerItemInstance& Instance, const FTerItemChargeState& PreviousState) const;

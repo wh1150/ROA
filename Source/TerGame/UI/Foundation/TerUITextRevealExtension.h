@@ -56,6 +56,8 @@ class TERGAME_API UTerUITextRevealExtension : public UUserWidgetExtension
 
 public:
     void Play(UTextBlock* Text, const FTerUITextRevealSettings& Settings, float Delay);
+    // --- 재사용/숨김 전에 원문과 기본 불투명도를 복원하고 모든 재생을 종료한다.
+    void StopAll();
     virtual bool RequiresTick() const override { return !Playbacks.IsEmpty(); }
     virtual void Tick(const FGeometry& Geometry, float DeltaTime) override;
     virtual void Destruct() override;

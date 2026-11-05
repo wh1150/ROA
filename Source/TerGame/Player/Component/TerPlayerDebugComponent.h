@@ -3,6 +3,7 @@
 #include "Components/ActorComponent.h"
 #include "Animation/AnimEnums.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
+#include "GameplayTagContainer.h"
 #include "InputCoreTypes.h"
 #include "TimerManager.h"
 #include "TerPlayerDebugComponent.generated.h"
@@ -46,11 +47,19 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode == ETerPlayerDebugMode::Hit", EditConditionHides))
 	FKey DebugHitKey = EKeys::F9;
 
+	/** 플레이어 기준 공격이 들어오는 방향입니다. 0: 정면, 90: 오른쪽, 180: 뒤, -90: 왼쪽. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode == ETerPlayerDebugMode::Hit", EditConditionHides, ClampMin="-180.0", ClampMax="180.0", Units="deg"))
+	float DebugHitDirectionDegrees = 0.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode == ETerPlayerDebugMode::Hit", EditConditionHides, ClampMin="0.0"))
 	float DebugHitDamage = 20.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode == ETerPlayerDebugMode::Hit", EditConditionHides, ClampMin="0.0"))
 	float DebugHitPoiseDamage = 0.0f;
+
+	/** 디버그 피격의 공격 리액션 단계입니다. Heavy로 두면 일반 가드 시 Heavy 가드(칼 꽂고 밀림)를 시험할 수 있습니다. 비우면 Light로 처리합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode == ETerPlayerDebugMode::Hit", EditConditionHides, Categories="Ter.Combat.Reaction"))
+	FGameplayTag DebugHitReactionStage;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ter|Debug", meta=(EditCondition="DebugMode == ETerPlayerDebugMode::Hit", EditConditionHides, ClampMin="1"))
 	int32 DebugHitCount = 3;

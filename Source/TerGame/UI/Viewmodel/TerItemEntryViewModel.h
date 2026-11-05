@@ -116,6 +116,15 @@ public:
     FText InfoText;
 
 private:
+    friend class UTerInventoryViewModel;
+    friend class UTerEquipmentViewModel;
+
+    void InitializeForRefresh(APlayerController* PlayerController, UTerItemInstance* Item,
+        const UTerItemActionDisplayData* DisplayData, bool bShop,
+        const TSet<UTerItemInstance*>& OwnedItems, const FTerItemInfoContext& InfoContext);
+    void RefreshPresentation(ATerPlayerState* PlayerState, const FTerItemInfoContext& InfoContext);
+    TArray<FTerItemActionViewData> BuildActions(ATerPlayerState* PlayerState) const;
+    TArray<FTerItemActionViewData> LastNotifiedActions;
     ATerPlayerState* GetSourcePlayerState() const;
     bool CanRequestUIAction(FGameplayTag ActionTag) const;
 
@@ -125,5 +134,7 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<const UTerItemActionDisplayData> ActionDisplayData;
 
+    // Nested entry refreshes invalidate an older FieldNotify publication.
+    uint64 PresentationRevision = 0;
     bool bIsShop = false;
 };

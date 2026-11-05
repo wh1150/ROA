@@ -13,6 +13,7 @@ namespace UITags
 
 	// UI Extension point
 	TERUI_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(UI_Extension_Menu_Inventory);
+	TERUI_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(UI_Extension_Menu_Pause);
 	// HUD
 	TERUI_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(UI_Extension_HUD_Full);
 	TERUI_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(UI_Extension_HUD_BottomLeft);

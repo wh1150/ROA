@@ -31,6 +31,9 @@
 #include "Engine/Engine.h"
 #include "Player/TerPlayerController.h"
 #include "Physics/TerPhysics.h"
+#include "Camera/PlayerCameraManager.h"
+#include "UI/TargetInfo/TerTargetInfoMessages.h"
+#include "UI/TargetInfo/TerTargetInfoTags.h"
 #include "HAL/PlatformTime.h"
 
 namespace TerSugetRequestIds
@@ -201,10 +204,16 @@ void ATerSuget::BeginPlay()
 	NextIdleDialogueAt = GetWorld()->GetTimeSeconds() + DialogueDelay;
 	SetPresentationState(ETerSugetPresentationState::Idle);
 	BehaviorStateTree->StartBehavior();
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		BossEncounterListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			TerTargetInfoTags::Message_BossEncounter_Started, this, &ThisClass::HandleBossEncounterStarted);
+	}
 }
 
 void ATerSuget::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	BossEncounterListener.Unregister();
 	if (PeekCoverFinder) PeekCoverFinder->CancelSearch();
 	CancelPingRouteSearch();
 	PingRouteSearch = FPingRouteSearch();
@@ -270,6 +279,7 @@ void ATerSuget::Tick(float DeltaSeconds)
 	}
 	BehaviorStateTree->TickBehavior(DeltaSeconds);
 	UpdateFollowStuckRecovery();
+	UpdateFollowDistanceRecovery();
 	UpdatePlayerCollision();
 	UpdateFollowHover(DeltaSeconds);
 	UpdateStatePresentation();
@@ -481,49 +491,121 @@ void ATerSuget::UpdateFollowStuckRecovery()
 		return;
 	}
 	if (Movement->GetBlockedMoveSeconds() < 2.0f) return;
-	// Retry at most once per two seconds if every camera-side candidate is obstructed.
+	// Retry at most once per two seconds if every candidate is obstructed or on screen.
 	Movement->ResetBlockedMoveTime();
-	if (ATerPlayerController* LeaderController = RegisteredLeaderController.Get())
+	TeleportNearLeaderOffscreen();
+}
+
+void ATerSuget::UpdateFollowDistanceRecovery()
+{
+	const FGameplayTag Behavior = GetActiveBehaviorTag();
+	if (Behavior == TerCompanionTags::Behavior_Investigate || Behavior == TerCompanionTags::Behavior_IdlePlay ||
+		(ScanComponent && ScanComponent->IsScanActive()))
 	{
-		FVector CameraLocation;
-		FRotator CameraRotation;
-		LeaderController->GetPlayerViewPoint(CameraLocation, CameraRotation);
-		TeleportBehindCamera(CameraLocation, CameraRotation);
+		bTeleportOnFollowResume = true;
+		FarFromLeaderSince = -1.0;
+		return;
+	}
+	if (bEncounterActive) bTeleportOnFollowResume = false;
+	const AActor* Leader = GetCompanionLeader();
+	const bool bFollowing = Behavior == TerCompanionTags::Behavior_Follow || Behavior == TerCompanionTags::Behavior_CatchUp ||
+		Behavior == TerCompanionTags::Behavior_ReturnToOwner;
+	if (!bFollowing || bEncounterActive || !IsValid(Leader))
+	{
+		FarFromLeaderSince = -1.0;
+		return;
+	}
+	const bool bSkipDelay = bTeleportOnFollowResume;
+	bTeleportOnFollowResume = false;
+	if (FVector::DistSquared(GetActorLocation(), Leader->GetActorLocation()) <= FMath::Square(FollowTeleportDistance))
+	{
+		FarFromLeaderSince = -1.0;
+		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (FarFromLeaderSince < 0.0) FarFromLeaderSince = Now;
+	if (!bSkipDelay && Now - FarFromLeaderSince < FollowTeleportDelay) return;
+	// Retry after another delay if every candidate near the player is obstructed or on screen.
+	FarFromLeaderSince = -1.0;
+	TeleportNearLeaderOffscreen();
+}
+
+void ATerSuget::HandleBossEncounterStarted(FGameplayTag Channel, const FTerBossEncounterMessage& Message)
+{
+	const AActor* Leader = GetCompanionLeader();
+	if (!IsValid(Leader) || !Message.PlayerController || Message.PlayerController != RegisteredLeaderController.Get() ||
+		FVector::DistSquared(GetActorLocation(), Leader->GetActorLocation()) <= FMath::Square(FollowTeleportDistance))
+	{
+		return;
+	}
+	if (bHasPingDestination) RecallToLeader();
+	if (TeleportNearLeaderOffscreen())
+	{
+		// Hide from the new position instead of the cover chosen far away.
+		if (PeekCoverFinder) PeekCoverFinder->CancelSearch();
+		NextCoverReevaluationAt = 0.0;
 	}
 }
 
-bool ATerSuget::TeleportBehindCamera(const FVector& CameraLocation, const FRotator& CameraRotation)
+bool ATerSuget::IsVisibleToLeaderCamera(const FVector& Location, float Radius) const
 {
+	const ATerPlayerController* LeaderController = RegisteredLeaderController.Get();
+	const APlayerCameraManager* Camera = LeaderController ? LeaderController->PlayerCameraManager.Get() : nullptr;
+	if (!Camera) return false;
+	const FVector CameraLocation = Camera->GetCameraLocation();
+	const FVector Local = Camera->GetCameraRotation().UnrotateVector(Location - CameraLocation);
+	if (Local.X <= -Radius) return false;
+	int32 SizeX = 0, SizeY = 0;
+	LeaderController->GetViewportSize(SizeX, SizeY);
+	const float Aspect = SizeX > 0 && SizeY > 0 ? static_cast<float>(SizeX) / SizeY : 16.0f / 9.0f;
+	const float TanX = FMath::Tan(FMath::DegreesToRadians(Camera->GetFOVAngle() * 0.5f));
+	const float Depth = FMath::Max(Local.X, 0.0f);
+	if (FMath::Abs(Local.Y) - Radius > Depth * TanX || FMath::Abs(Local.Z) - Radius > Depth * TanX / Aspect)
+		return false;
+	// Inside the view frustum, a spot is hidden only behind geometry.
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(SugetTeleportSight), false, this);
+	Params.AddIgnoredActor(GetCompanionLeader());
+	return !GetWorld()->LineTraceTestByChannel(CameraLocation, Location, ECC_Visibility, Params);
+}
+
+bool ATerSuget::TeleportNearLeaderOffscreen()
+{
+	const AActor* Leader = GetCompanionLeader();
+	if (!IsValid(Leader)) return false;
+	const FVector Origin = Leader->GetActorLocation();
+	const FRotator Facing = GetLeaderFacingRotation();
 	const float Radius = GetCollisionComponent()->GetScaledSphereRadius() + 5.0f;
 	const FCollisionShape Shape = FCollisionShape::MakeSphere(Radius);
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(SugetStuckRecovery), false, this);
+	QueryParams.AddIgnoredActor(Leader);
 	FCollisionResponseContainer Responses = GetCollisionComponent()->GetCollisionResponseToChannels();
 	Responses.SetResponse(ECC_Pawn, ECR_Block);
 	Responses.SetResponse(TerObjectType::Player, ECR_Block);
 	const FCollisionResponseParams ResponseParams(Responses);
 	const ECollisionChannel Channel = GetCollisionComponent()->GetCollisionObjectType();
-	const FVector Back = -CameraRotation.Vector();
-	const FVector Right = FRotationMatrix(CameraRotation).GetUnitAxis(EAxis::Y);
-	for (float Distance : {Radius + 100.0f, Radius + 200.0f, Radius + 300.0f})
+	// Nearest rings first; each ring starts behind the player and alternates sides toward the front.
+	for (float Distance : {150.0f, 300.0f, 500.0f, 800.0f})
+	for (int32 Step = 0; Step < 12; ++Step)
 	{
-		for (float Side : {0.0f, -2.0f * Radius, 2.0f * Radius})
-		{
-			const FVector Candidate = CameraLocation + Back * Distance + Right * Side;
-			FHitResult Hit;
-			if (GetWorld()->SweepSingleByChannel(Hit, CameraLocation, Candidate, FQuat::Identity,
-				Channel, Shape, QueryParams, ResponseParams) ||
-				GetWorld()->OverlapBlockingTestByChannel(Candidate, FQuat::Identity, Channel, Shape, QueryParams, ResponseParams))
-				continue;
-			if (!TeleportTo(Candidate, GetActorRotation(), false, true)) continue;
-			GetCompanionMovement()->ClearMoveGoal();
-			GetCompanionMovement()->StopMovementImmediately();
-			FollowArrivalPhase = EFollowArrivalPhase::None;
-			bHasLastSeenLeaderLocation = false;
-			BeginLastSeenReturn();
-			if (BehaviorStateTree->IsRunning()) BehaviorStateTree->SendStateTreeEvent(TerCompanionTags::Event_FollowInterrupted);
-			bPresentationInitialized = false;
-			return true;
-		}
+		const float Yaw = 180.0f + (Step % 2 ? 30.0f : -30.0f) * ((Step + 1) / 2);
+		const FVector Candidate = Origin +
+			Facing.RotateVector(FVector(Distance, 0.0f, FollowOffset.Z).RotateAngleAxis(Yaw, FVector::UpVector));
+		// The visuals extend past the collision sphere, so keep a wider margin off screen.
+		if (IsVisibleToLeaderCamera(Candidate, Radius * 2.0f)) continue;
+		FHitResult Hit;
+		if (GetWorld()->SweepSingleByChannel(Hit, Origin, Candidate, FQuat::Identity,
+			Channel, Shape, QueryParams, ResponseParams) ||
+			GetWorld()->OverlapBlockingTestByChannel(Candidate, FQuat::Identity, Channel, Shape, QueryParams, ResponseParams))
+			continue;
+		if (!TeleportTo(Candidate, GetActorRotation(), false, true)) continue;
+		GetCompanionMovement()->ClearMoveGoal();
+		GetCompanionMovement()->StopMovementImmediately();
+		FollowArrivalPhase = EFollowArrivalPhase::None;
+		bHasLastSeenLeaderLocation = false;
+		BeginLastSeenReturn();
+		if (BehaviorStateTree->IsRunning()) BehaviorStateTree->SendStateTreeEvent(TerCompanionTags::Event_FollowInterrupted);
+		bPresentationInitialized = false;
+		return true;
 	}
 	return false;
 }

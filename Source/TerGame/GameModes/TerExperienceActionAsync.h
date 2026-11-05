@@ -52,4 +52,9 @@ public:
 	virtual void OnGameFeatureActivatingAsync(
 		FGameFeatureActivatingContext& Context,
 		FSimpleDelegate OnComplete);
+
+protected:
+	/** Terminal failure for the matching Experience, rather than an uncompleted success token. */
+	static void FailActivation(const struct FGameFeatureStateChangeContext& Context, const FString& Error);
+	static void FailActivation(UWorld* World, const FString& Error);
 };

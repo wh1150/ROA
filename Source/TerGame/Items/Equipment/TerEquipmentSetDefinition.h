@@ -48,4 +48,8 @@ public:
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif
+
+private:
+	friend class UTerEquipmentManagerComponent;
+	FTerEquipmentSetSummary MakeSummary(int32 Count, TConstArrayView<const FTerEquipmentEffectSource*> ActiveSources) const;
 };
