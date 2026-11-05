@@ -441,6 +441,54 @@ bool UTerPlayerCombatComponent::PlayReactionAnimation(
 	return Super::PlayReactionAnimation(Result, AttackDirection, OneShotMontages);
 }
 
+void UTerPlayerCombatComponent::HandleAttackResolved(
+	const FTerGameplayEffectContext& EffectContext,
+	const FTerCombatHitData& CombatHitData,
+	const FTerDamageResolution& Resolution)
+{
+	if (Resolution.DefenseResult == ETerDamageDefenseResult::Dodged)
+	{
+		return;
+	}
+
+	APawn* Attacker = Cast<APawn>(GetOwner());
+	const APlayerController* Controller = Attacker ? Cast<APlayerController>(Attacker->GetController()) : nullptr;
+	ATerPlayerCameraManager* Camera = Controller ? Cast<ATerPlayerCameraManager>(Controller->PlayerCameraManager) : nullptr;
+	if (!Controller || !Controller->IsLocalController() || !Camera)
+	{
+		return;
+	}
+
+	// Entry selection: the camera index resolves the primary tier; result entries are additive.
+	const FGameplayTag AttackStage = CombatHitData.GetReactionStage();
+	const FGameplayTag ResultEntries[] =
+	{
+		Resolution.bKilled && Resolution.HealthDamage > 0.0f
+			? TerCameraTags::ScreenEffect_Player_Attack_Kill.GetTag() : FGameplayTag(),
+		Resolution.bPoiseBroken
+			? TerCameraTags::ScreenEffect_Player_Attack_PoiseBreak.GetTag() : FGameplayTag(),
+		Resolution.bArmorDepleted
+			? TerCameraTags::ScreenEffect_Player_Attack_ArmorBreak.GetTag() : FGameplayTag()
+	};
+
+	// Request construction: all attack presentation targets the attacking pawn's local camera.
+	if (!Resolution.bArmorOnly)
+	{
+		Camera->PlayAttackScreenEffect(Attacker, AttackStage);
+	}
+	FTerScreenEffectRequest Request;
+	Request.Target = Attacker;
+	Request.Instigator = Attacker;
+	for (const FGameplayTag Entry : ResultEntries)
+	{
+		if (Entry.IsValid())
+		{
+			Request.EntryTag = Entry;
+			Camera->PlayScreenEffect(Request);
+		}
+	}
+}
+
 void UTerPlayerCombatComponent::HandleDamageResolved(
 	const FTerGameplayEffectContext& EffectContext,
 	const FTerCombatHitData& CombatHitData,

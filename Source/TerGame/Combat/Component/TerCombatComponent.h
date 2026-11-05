@@ -72,6 +72,11 @@ public:
 
 	void InitializeWithAbilitySystem(UAbilitySystemComponent* InAbilitySystemComponent);
 	virtual void UninitializeFromAbilitySystem();
+	/** Receives the result of this avatar's outgoing attack. Base combat has no presentation. */
+	virtual void HandleAttackResolved(
+		const FTerGameplayEffectContext& EffectContext,
+		const FTerCombatHitData& CombatHitData,
+		const FTerDamageResolution& Resolution);
 	virtual void HandleDamageResolved(
 		const FTerGameplayEffectContext& EffectContext,
 		const FTerCombatHitData& CombatHitData,

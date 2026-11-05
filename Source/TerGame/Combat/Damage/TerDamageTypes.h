@@ -54,6 +54,10 @@ struct TERGAME_API FTerDamageResolution
 {
 	GENERATED_BODY()
 
+	/** Additional hurtbox contact from the same swing; does not repeat the primary hit presentation. */
+	UPROPERTY(Transient)
+	bool bArmorOnly = false;
+
 	UPROPERTY(Transient)
 	ETerDamageDefenseResult DefenseResult = ETerDamageDefenseResult::None;
 

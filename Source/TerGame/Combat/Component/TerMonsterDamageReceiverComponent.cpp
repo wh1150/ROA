@@ -144,15 +144,25 @@ bool UTerMonsterDamageReceiverComponent::ResolveArmorOnlyHit(
 		? FMath::Max(0.0f, IncomingArmorDamage) : 0.0f;
 	const FBossArmorHitResult ArmorResult = Armor->ResolveArmorHit(Hit->GetComponent(),
 		ArmorDamage, &Request.SwingTargetState->AppliedArmorEntries, false);
-	if (!ArmorResult.bShouldReactToDepletion)
+	if (!ArmorResult.bAnyEntryDepleted && !ArmorResult.bShouldReactToDepletion)
 	{
 		return true;
 	}
+
 	FTerDamageResolution Resolution;
+	Resolution.bArmorOnly = true;
 	Resolution.bArmorDepleted = ArmorResult.bAnyEntryDepleted;
 	Resolution.bShouldReactToArmorDepletion = ArmorResult.bShouldReactToDepletion;
 	Resolution.bHasArmorDepletedReactionMontages = ArmorResult.bHasDepletionReactionMontages;
 	Resolution.ArmorDepletedReactionMontages = ArmorResult.DepletionReactionMontages;
-	NotifyCombatResolved(EffectContext, CombatHitData, Resolution, false);
+	if (Resolution.bShouldReactToArmorDepletion)
+	{
+		NotifyCombatResolved(EffectContext, CombatHitData, Resolution, false);
+	}
+	else if (Resolution.bArmorDepleted)
+	{
+		// Preserve the old receiver/VFX/event path: this depletion has no target reaction.
+		NotifyAttackResolved(EffectContext, CombatHitData, Resolution);
+	}
 	return true;
 }

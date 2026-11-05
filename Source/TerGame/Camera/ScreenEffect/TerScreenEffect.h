@@ -316,6 +316,7 @@ public:
 	bool Build(const TArray<UTerScreenEffectLibrary*>& Libraries, TArray<FText>& Errors);
 	const FTerScreenEffectEntry* FindEntry(FGameplayTag Tag, UTerScreenEffectLibrary** OutLibrary = nullptr) const;
 	FGameplayTag ResolveHitEntry(FGameplayTag AttackStage, bool bRegenerativeArmor) const;
+	FGameplayTag ResolveAttackEntry(FGameplayTag AttackStage) const;
 
 #if WITH_EDITOR
 	void ValidateReferences(FDataValidationContext& Context) const;
@@ -329,6 +330,7 @@ private:
 
 	TMap<FGameplayTag, FGameplayTag> HitEntries;
 	TMap<FGameplayTag, FGameplayTag> RegenerativeArmorEntries;
+	TMap<FGameplayTag, FGameplayTag> AttackEntries;
 };
 
 USTRUCT(BlueprintType)

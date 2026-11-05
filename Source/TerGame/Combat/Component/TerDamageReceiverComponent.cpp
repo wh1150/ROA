@@ -2,8 +2,6 @@
 
 #include "AbilitySystem/TerCharacterAttributeSet.h"
 #include "AbilitySystemComponent.h"
-#include "Camera/ScreenEffect/TerScreenEffect.h"
-#include "Camera/TerCameraTags.h"
 #include "Combat/Component/TerCombatComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/Data/TerHitEffectProfile.h"
@@ -13,7 +11,6 @@
 #include "Components/PrimitiveComponent.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
-#include "GameFramework/Pawn.h"
 #include "NiagaraFunctionLibrary.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "Abilities/GameplayAbilityTargetTypes.h"
@@ -310,16 +307,24 @@ void UTerDamageReceiverComponent::NotifyCombatResolved(
 				Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard ? TerPlayerEventTags::Guard_Perfect.GetTag() : TerPlayerEventTags::Guard_Blocked.GetTag(), GuardEvent);
 		}
 	}
-	if (Resolution.HealthDamage > 0.0f)
+	NotifyAttackResolved(EffectContext, CombatHitData, Resolution);
+}
+
+void UTerDamageReceiverComponent::NotifyAttackResolved(
+	const FTerGameplayEffectContext& EffectContext,
+	const FTerCombatHitData& CombatHitData,
+	const FTerDamageResolution& Resolution) const
+{
+	const UAbilitySystemComponent* SourceASC = EffectContext.GetOriginalInstigatorAbilitySystemComponent();
+	AActor* SourceAvatar = SourceASC ? SourceASC->GetAvatarActor() : nullptr;
+	if (!IsValid(SourceAvatar) || SourceAvatar->IsActorBeingDestroyed())
 	{
-		const UAbilitySystemComponent* SourceAbilitySystem = EffectContext.GetOriginalInstigatorAbilitySystemComponent();
-		APawn* Attacker = Cast<APawn>(SourceAbilitySystem
-			? SourceAbilitySystem->GetAvatarActor() : EffectContext.GetOriginalInstigator());
-		FTerScreenEffectRequest Request;
-		Request.Instigator = Attacker;
-		Request.Target = Attacker;
-		Request.EntryTag = TerCameraTags::ScreenEffect_Player_Attack_Hit;
-		UTerScreenEffectFunctions::PlayScreenEffect(Request);
+		return;
+	}
+
+	if (UTerCombatComponent* SourceCombat = SourceAvatar->FindComponentByClass<UTerCombatComponent>())
+	{
+		SourceCombat->HandleAttackResolved(EffectContext, CombatHitData, Resolution);
 	}
 }
 

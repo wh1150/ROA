@@ -55,6 +55,11 @@ protected:
 	virtual bool ResolveHitEffectTransform(const FTerGameplayEffectContext& Context,
 		const FTerCombatHitData& Hit, const FTerDamageResolution& Resolution, FTransform& OutTransform) const { return false; }
 	void ApplyHealthDamage(float HealthDamage, FTerDamageResolution& OutResolution) const;
+	/** Also used for armor depletion without a target reaction or gameplay events. */
+	void NotifyAttackResolved(
+		const FTerGameplayEffectContext& EffectContext,
+		const FTerCombatHitData& CombatHitData,
+		const FTerDamageResolution& Resolution) const;
 	void NotifyCombatResolved(
 		const FTerGameplayEffectContext& EffectContext,
 		const FTerCombatHitData& CombatHitData,

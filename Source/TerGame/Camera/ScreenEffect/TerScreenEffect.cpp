@@ -362,6 +362,7 @@ bool FTerScreenEffectLibrarySet::Build(const TArray<UTerScreenEffectLibrary*>& L
 	Owners.Reset();
 	HitEntries.Reset();
 	RegenerativeArmorEntries.Reset();
+	AttackEntries.Reset();
 	const int32 InitialErrors = Errors.Num();
 	for (UTerScreenEffectLibrary* Library : Libraries)
 	{
@@ -431,6 +432,49 @@ bool FTerScreenEffectLibrarySet::Build(const TArray<UTerScreenEffectLibrary*>& L
 	}
 	HitEntries = MoveTemp(ResolvedHits);
 	RegenerativeArmorEntries = MoveTemp(ResolvedArmorHits);
+
+	// Attack has its own fixed table: missing tiers descend before the legacy parent fallback.
+	const FGameplayTag AttackStages[] =
+	{
+		TerCombatGameplayTags::Reaction_Light,
+		TerCombatGameplayTags::Reaction_Medium,
+		TerCombatGameplayTags::Reaction_Large,
+		TerCombatGameplayTags::Reaction_Falldown
+	};
+	FGameplayTag AttackTierEntries[] =
+	{
+		TerCameraTags::ScreenEffect_Player_Attack_Hit_Light,
+		TerCameraTags::ScreenEffect_Player_Attack_Hit_Medium,
+		TerCameraTags::ScreenEffect_Player_Attack_Hit_Large,
+		TerCameraTags::ScreenEffect_Player_Attack_Hit_Falldown
+	};
+	FGameplayTag FallbackEntry;
+	if (FindEntry(TerCameraTags::ScreenEffect_Player_Attack_Hit))
+	{
+		FallbackEntry = TerCameraTags::ScreenEffect_Player_Attack_Hit;
+	}
+	for (FGameplayTag& TierEntry : AttackTierEntries)
+	{
+		// Disabled entries remain selected; Play rejects them without falling back.
+		if (FindEntry(TierEntry))
+		{
+			FallbackEntry = TierEntry;
+		}
+		TierEntry = FallbackEntry;
+	}
+	for (const FGameplayTag Stage : Stages)
+	{
+		FGameplayTag Entry = AttackTierEntries[0];
+		for (int32 Tier = 0; Tier < UE_ARRAY_COUNT(AttackStages); ++Tier)
+		{
+			if (Stage.MatchesTag(AttackStages[Tier]))
+			{
+				Entry = AttackTierEntries[Tier];
+				break;
+			}
+		}
+		AttackEntries.Add(Stage, Entry);
+	}
 	return true;
 }
 
@@ -465,6 +509,16 @@ FGameplayTag FTerScreenEffectLibrarySet::ResolveHitEntry(FGameplayTag AttackStag
 		Entry = HitEntries.Find(TerCombatGameplayTags::Reaction_Light);
 	}
 	return Entry && FindEntry(*Entry) ? *Entry : FGameplayTag();
+}
+
+FGameplayTag FTerScreenEffectLibrarySet::ResolveAttackEntry(FGameplayTag AttackStage) const
+{
+	const FGameplayTag* Entry = AttackEntries.Find(AttackStage);
+	if (!Entry)
+	{
+		Entry = AttackEntries.Find(TerCombatGameplayTags::Reaction_Light);
+	}
+	return Entry ? *Entry : FGameplayTag();
 }
 
 FGameplayTag FTerScreenEffectLibrarySet::ResolveHitFamilyEntry(FGameplayTag AttackStage, bool bRegenerativeArmor) const
