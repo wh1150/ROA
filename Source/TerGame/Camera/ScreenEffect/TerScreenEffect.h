@@ -70,6 +70,10 @@ public:
 	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0"))
 	float StartDelay = 0.0f;
 
+	/** 같은 엔트리가 같은 대상에 다시 요청될 때 이 요소를 처음부터 재생한다. 끄면 재생 중인 이 요소는 기존 진행을 이어간다(정지 중이거나 끝났으면 다시 재생). 참조 하위 요소는 부모 요소가 이어갈 때만 이어간다. */
+	UPROPERTY(EditAnywhere, Category="Timing")
+	bool bRestartOnReplay = true;
+
 	UPROPERTY(EditAnywhere, Category="Timing", meta=(EditCondition="!bChannelDefinesDuration", EditConditionHides, HideEditConditionToggle))
 	ETerScreenEffectLength LengthMode = ETerScreenEffectLength::Fixed;
 

@@ -392,12 +392,27 @@ void UTerCameraModifier_ScreenEffect::Clear()
 
 void UTerCameraModifier_ScreenEffect::ReplacePlayback(FTerScreenEffectPlayback& Previous, FTerScreenEffectPlayback&& Next)
 {
+	// 부모는 자식보다 앞에 펼쳐지므로 자식 판단 시점에 부모의 유지 여부가 정해져 있다.
+	TArray<bool, TInlineAllocator<16>> Kept;
+	Kept.SetNumZeroed(Next.Elements.Num());
 	for (int32 Index = 0; Index < Previous.Elements.Num(); ++Index)
 	{
 		FTerScreenEffectState& Old = Previous.Elements[Index];
 		if (Next.Elements.IsValidIndex(Index))
 		{
 			FTerScreenEffectState& Fresh = Next.Elements[Index];
+			// 되감기를 끈 요소는 재생 중이면 진행 시간·채널 소유·셰이크 인스턴스를 그대로 이어간다.
+			if (Fresh.Definition == Old.Definition && !Fresh.Definition->bRestartOnReplay
+				&& Fresh.Parent == Old.Parent && (Fresh.Parent == INDEX_NONE || Kept[Fresh.Parent])
+				&& !Old.bDone && !Old.IsStopping())
+			{
+				Fresh = MoveTemp(Old);
+				Old.Claim = FTerScreenEffectClaim();
+				Old.Shake = nullptr;
+				Old.bShakeStarted = false;
+				Kept[Index] = true;
+				continue;
+			}
 			if (Fresh.Definition == Old.Definition && Fresh.Definition->StartDelay <= 0.0f
 				&& Fresh.Parent == INDEX_NONE && Old.Parent == INDEX_NONE
 				&& !Old.bDone)
