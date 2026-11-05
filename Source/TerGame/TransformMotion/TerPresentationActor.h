@@ -11,6 +11,7 @@ class UTerAttackSoundComponent;
 class UTerSmearEffectPreset;
 class UTerWeaponSmearComponent;
 class UTerWeaponScarComponent;
+class UTerWeaponTrailComponent;
 
 UENUM(BlueprintType)
 enum class ETerWeaponPresentationState : uint8
@@ -37,6 +38,9 @@ class TERGAME_API ATerPresentationActor : public AActor
 
 public:
 	ATerPresentationActor();
+
+	UFUNCTION(BlueprintPure, Category="Ter|Presentation|Trail")
+	UTerWeaponTrailComponent* GetTrailComponent() const { return TrailComponent; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Presentation")
 	UStaticMeshComponent* GetMeshComponent() const { return MeshComponent; }
@@ -94,4 +98,7 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Presentation|Scar", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerWeaponScarComponent> ScarComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Presentation|Trail", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerWeaponTrailComponent> TrailComponent;
 };

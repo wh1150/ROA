@@ -13,7 +13,9 @@
 #include "TransformMotion/TerTransformTransitionTypes.h"
 #include "TerWeaponPresentationComponent.generated.h"
 
+class UAnimNotifyState;
 class UMeshComponent;
+class UNiagaraSystem;
 class USceneComponent;
 class USkeletalMesh;
 class USkeletalMeshComponent;
@@ -211,6 +213,12 @@ public:
 		UTerSmearEffectPreset* EffectPreset = nullptr);
 	/** Returns true when a weapon smear started by StartNotifySmear was ended. */
 	bool EndNotifySmear(USkeletalMeshComponent* MeshComponent, const FAnimNotifyEventReference& EventReference);
+
+	void StartNotifyTrail(USkeletalMeshComponent* MeshComponent, const FAnimNotifyEventReference& EventReference,
+		UNiagaraSystem* OverrideSystem);
+	void UpdateNotifyTrail(USkeletalMeshComponent* MeshComponent, const UAnimNotifyState* NotifyState,
+		const FAnimNotifyEventReference& EventReference, float DeltaSeconds);
+	void EndNotifyTrail(USkeletalMeshComponent* MeshComponent, const FAnimNotifyEventReference& EventReference);
 
 	UPROPERTY(BlueprintAssignable, Category="Ter|WeaponPresentation")
 	FTerWeaponPresentationStateChanged OnWeaponPresentationStateChanged;

@@ -9,6 +9,7 @@
 #include "Player/Data/TerSmearEffectPreset.h"
 #include "TransformMotion/TerWeaponSmearComponent.h"
 #include "TransformMotion/TerWeaponScarComponent.h"
+#include "TransformMotion/TerWeaponTrailComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerPresentationActor)
 
@@ -33,6 +34,8 @@ ATerPresentationActor::ATerPresentationActor()
 	SmearComponent = CreateDefaultSubobject<UTerWeaponSmearComponent>(TEXT("SmearComponent"));
 	AttackSoundComponent = CreateDefaultSubobject<UTerAttackSoundComponent>(TEXT("AttackSoundComponent"));
 	ScarComponent = CreateDefaultSubobject<UTerWeaponScarComponent>(TEXT("ScarComponent"));
+	TrailComponent = CreateDefaultSubobject<UTerWeaponTrailComponent>(TEXT("TrailComponent"));
+	TrailComponent->SetupAttachment(MeshComponent, TEXT("Blade_Tip"));
 }
 
 void ATerPresentationActor::BeginPlay()
@@ -102,6 +105,7 @@ void ATerPresentationActor::ApplySmearChange(const bool bActive, UTerSmearEffect
 
 void ATerPresentationActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	TrailComponent->StopTrails();
 	ResetSmearRequests();
 	Super::EndPlay(EndPlayReason);
 }
