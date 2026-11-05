@@ -61,6 +61,9 @@ private:
 
 	bool bScreenEffectLibrariesInitialized = false;
 	bool bScreenEffectLibrariesValid = false;
+	FString ScreenEffectLibraryErrorSummary;
+	TArray<FString> ScreenEffectLibraryErrorLines;
+	void StoreScreenEffectLibraryErrors(const TArray<FText>& Errors);
 	bool EnsureScreenEffectLibraries();
 
 	FTerScreenEffectHandle PlayScreenEffectRequest(const FTerScreenEffectRequest& Request, float RadiusAttenuation);

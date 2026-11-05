@@ -70,6 +70,10 @@ public:
 	UPROPERTY(EditAnywhere, Category="Timing", meta=(ClampMin="0"))
 	float StartDelay = 0.0f;
 
+	/** 끄면 다음 요청부터 이 요소를 제외한다. 재생 중인 요소는 유지하며, 참조 요소를 끄면 자식 엔트리도 펼치지 않는다. */
+	UPROPERTY(EditAnywhere, Category="Timing")
+	bool bEnabled = true;
+
 	/** 같은 엔트리가 같은 대상에 다시 요청될 때 이 요소를 처음부터 재생한다. 끄면 재생 중인 이 요소는 기존 진행을 이어간다(정지 중이거나 끝났으면 다시 재생). 참조 하위 요소는 부모 요소가 이어갈 때만 이어간다. */
 	UPROPERTY(EditAnywhere, Category="Timing")
 	bool bRestartOnReplay = true;
@@ -265,6 +269,10 @@ USTRUCT(BlueprintType)
 struct TERGAME_API FTerScreenEffectEntry
 {
 	GENERATED_BODY()
+
+	/** 끄면 다음 요청부터 이 엔트리를 재생하지 않는다. 다른 단계로 폴백하지 않으며, 재생 중인 연출은 유지한다. */
+	UPROPERTY(EditAnywhere, Category="Effect")
+	bool bEnabled = true;
 
 	UPROPERTY(EditAnywhere, Instanced, Category="Effect")
 	TArray<TObjectPtr<UTerScreenEffectElement>> Elements;

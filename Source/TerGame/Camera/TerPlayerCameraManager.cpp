@@ -81,7 +81,7 @@ FTerScreenEffectHandle ATerPlayerCameraManager::PlayScreenEffectRequest(const FT
 		return Handle;
 	}
 	const FTerScreenEffectEntry* Entry = FindScreenEffectEntry(Request.EntryTag);
-	if (!Entry || (bCinematicEffectsBlocked && !Entry->bAllowDuringCinematic))
+	if (!Entry || !Entry->bEnabled || (bCinematicEffectsBlocked && !Entry->bAllowDuringCinematic))
 	{
 		return Handle;
 	}
@@ -108,19 +108,51 @@ void ATerPlayerCameraManager::InitializeScreenEffectLibraries()
 		return;
 	}
 	TArray<UTerScreenEffectLibrary*> Libraries;
-	if (!GetDefault<UTerCameraSettings>()->GetLoadedScreenEffectLibraries(Libraries))
+	const UTerCameraSettings* Settings = GetDefault<UTerCameraSettings>();
+	TArray<FText> Errors;
+	if (!Settings->GetLoadedScreenEffectLibraries(Libraries))
 	{
 		// Both callers wait for Experience preload; missing assets now require fixing settings/restarting PIE.
 		bScreenEffectLibrariesInitialized = true;
-		UE_LOG(LogTemp, Error, TEXT("Ter Camera: a configured library is empty or not resident after Experience preload. Fix settings and restart PIE."));
+		for (int32 Index = 0; Index < Settings->ScreenEffectLibraries.Num(); ++Index)
+		{
+			const TSoftObjectPtr<UTerScreenEffectLibrary>& Library = Settings->ScreenEffectLibraries[Index];
+			if (Library.IsNull())
+			{
+				Errors.Add(FText::FromString(FString::Printf(TEXT("ScreenEffectLibraries[%d] is empty. Fix settings and restart PIE."), Index)));
+			}
+			else if (!IsValid(Library.Get()))
+			{
+				Errors.Add(FText::FromString(FString::Printf(TEXT("ScreenEffectLibraries[%d] is not resident after preload: %s. Restart PIE after fixing settings."),
+					Index, *Library.ToSoftObjectPath().ToString())));
+			}
+		}
+		StoreScreenEffectLibraryErrors(Errors);
 		return;
 	}
-	TArray<FText> Errors;
 	bScreenEffectLibrariesValid = ScreenEffectLibraries.Build(Libraries, Errors);
 	bScreenEffectLibrariesInitialized = true;
+	StoreScreenEffectLibraryErrors(Errors);
+}
+
+void ATerPlayerCameraManager::StoreScreenEffectLibraryErrors(const TArray<FText>& Errors)
+{
+	ScreenEffectLibraryErrorSummary.Reset();
+	ScreenEffectLibraryErrorLines.Reset();
+	if (!Errors.IsEmpty())
+	{
+		ScreenEffectLibraryErrorSummary = FString::Printf(TEXT("      %d error(s); first %d shown:"), Errors.Num(), FMath::Min(Errors.Num(), 3));
+	}
 	for (const FText& Error : Errors)
 	{
-		UE_LOG(LogTemp, Error, TEXT("Ter Camera library index: %s"), *Error.ToString());
+		FString Line = Error.ToString();
+		UE_LOG(LogTemp, Error, TEXT("Ter Camera library index: %s"), *Line);
+		if (ScreenEffectLibraryErrorLines.Num() < 3)
+		{
+			Line.ReplaceInline(TEXT("\r"), TEXT(" "));
+			Line.ReplaceInline(TEXT("\n"), TEXT(" "));
+			ScreenEffectLibraryErrorLines.Add(TEXT("      ") + Line);
+		}
 	}
 }
 
@@ -153,12 +185,23 @@ void ATerPlayerCameraManager::ResetScreenEffectLibraries()
 	ScreenEffectLibraries = FTerScreenEffectLibrarySet();
 	bScreenEffectLibrariesInitialized = false;
 	bScreenEffectLibrariesValid = false;
+	ScreenEffectLibraryErrorSummary.Reset();
+	ScreenEffectLibraryErrorLines.Reset();
 }
 
 void ATerPlayerCameraManager::DrawScreenEffectDebug(UCanvas* Canvas) const
 {
-	Canvas->DisplayDebugManager.DrawString(FString::Printf(TEXT("   Screen-effect libraries: %s"),
-		bScreenEffectLibrariesValid ? TEXT("ready (structural edits require PIE restart)") : TEXT("not ready / invalid")));
+	Canvas->DisplayDebugManager.DrawString(bScreenEffectLibrariesValid
+		? TEXT("   Screen-effect libraries: ready (structural edits require PIE restart)")
+		: TEXT("   Screen-effect libraries: not ready / invalid"));
+	if (!ScreenEffectLibraryErrorSummary.IsEmpty())
+	{
+		Canvas->DisplayDebugManager.DrawString(ScreenEffectLibraryErrorSummary);
+		for (const FString& Line : ScreenEffectLibraryErrorLines)
+		{
+			Canvas->DisplayDebugManager.DrawString(Line);
+		}
+	}
 	if (ScreenEffectModifier)
 	{
 		ScreenEffectModifier->DrawDebug(Canvas);
@@ -178,6 +221,12 @@ void ATerPlayerCameraManager::ScreenEffectPlay(FString Tag, float Duration)
 	Request.Instigator = Request.Target;
 	Request.PlaybackDuration = Duration;
 	const FTerScreenEffectHandle Handle = PlayScreenEffect(Request);
+	const FTerScreenEffectEntry* Entry = FindScreenEffectEntry(Request.EntryTag);
+	if (Entry && !Entry->bEnabled)
+	{
+		UE_LOG(LogTemp, Display, TEXT("ScreenEffectPlay %s -> handle 0 (disabled)."), *Tag);
+		return;
+	}
 	UE_LOG(LogTemp, Display, TEXT("ScreenEffectPlay %s -> handle %d (0 = rejected; check library preload, target and tag)."), *Tag, Handle.Id);
 #endif
 }

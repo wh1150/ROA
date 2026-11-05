@@ -62,12 +62,19 @@ UTerCameraModifier_ScreenEffect::UTerCameraModifier_ScreenEffect()
 	DisableModifier(true);
 }
 
-bool UTerCameraModifier_ScreenEffect::Expand(FTerScreenEffectPlayback& Playback, FGameplayTag Tag,
-	int32 Parent, TArray<FGameplayTag>& Path)
+bool UTerCameraModifier_ScreenEffect::Expand(const ATerPlayerCameraManager* Camera,
+	FTerScreenEffectPlayback& Playback, FGameplayTag Tag, int32 Parent, TArray<FGameplayTag>& Path)
 {
-	const ATerPlayerCameraManager* Camera = Cast<ATerPlayerCameraManager>(CameraOwner);
 	const FTerScreenEffectEntry* Entry = Camera ? Camera->FindScreenEffectEntry(Tag) : nullptr;
-	if (!Entry || Path.Contains(Tag))
+	if (!Entry)
+	{
+		return false;
+	}
+	if (!Entry->bEnabled)
+	{
+		return true;
+	}
+	if (Path.Contains(Tag))
 	{
 		return false;
 	}
@@ -76,7 +83,7 @@ bool UTerCameraModifier_ScreenEffect::Expand(FTerScreenEffectPlayback& Playback,
 	for (int32 SourceIndex = 0; SourceIndex < Entry->Elements.Num(); ++SourceIndex)
 	{
 		UTerScreenEffectElement* Element = Entry->Elements[SourceIndex];
-		if (!IsValid(Element))
+		if (!IsValid(Element) || !Element->bEnabled)
 		{
 			continue;
 		}
@@ -111,10 +118,15 @@ bool UTerCameraModifier_ScreenEffect::Expand(FTerScreenEffectPlayback& Playback,
 		else if (const UTerScreenEffectEntryReference* Reference = Cast<UTerScreenEffectEntryReference>(Element))
 		{
 			State.Kind = ETerScreenEffectKind::Reference;
-			if (!Expand(Playback, Reference->EntryTag, Index, Path))
+			if (!Expand(Camera, Playback, Reference->EntryTag, Index, Path))
 			{
 				Path.Pop();
 				return false;
+			}
+			if (Playback.Elements.Num() == Index + 1)
+			{
+				// An empty/disabled subtree must not make an otherwise silent request playable.
+				Playback.Elements.RemoveAt(Index);
 			}
 		}
 	}
@@ -135,7 +147,7 @@ int32 UTerCameraModifier_ScreenEffect::Play(const FTerScreenEffectRequest& Reque
 	const ATerPlayerCameraManager* Camera = Cast<ATerPlayerCameraManager>(CameraOwner);
 	UTerScreenEffectLibrary* Library = nullptr;
 	const FTerScreenEffectEntry* Entry = Camera ? Camera->FindScreenEffectEntry(Request.EntryTag, &Library) : nullptr;
-	if (!Entry || (bCinematicBlocked && !Entry->bAllowDuringCinematic))
+	if (!Entry || !Entry->bEnabled || (bCinematicBlocked && !Entry->bAllowDuringCinematic))
 	{
 		return 0;
 	}
@@ -158,16 +170,15 @@ int32 UTerCameraModifier_ScreenEffect::Play(const FTerScreenEffectRequest& Reque
 	{
 		Existing = Active.FindByPredicate(Matches);
 	}
+	TArray<FGameplayTag> Path;
+	if (!Expand(Camera, Next, Request.EntryTag, INDEX_NONE, Path) || Next.Elements.IsEmpty())
+	{
+		return 0;
+	}
 	if (Existing && TerScreenEffectRuntimePrivate::ShouldIgnoreWeakerRequest(
 		*Existing, RadiusAttenuation, DeferredStops.Contains(Existing->Id)))
 	{
 		return Existing->Id;
-	}
-
-	TArray<FGameplayTag> Path;
-	if (!Expand(Next, Request.EntryTag, INDEX_NONE, Path) || Next.Elements.IsEmpty())
-	{
-		return 0;
 	}
 
 	if (Existing)
@@ -518,13 +529,12 @@ void UTerCameraModifier_ScreenEffect::RestartElement(FTerScreenEffectState& Stat
 	State = MoveTemp(Fresh);
 }
 
-bool UTerCameraModifier_ScreenEffect::RefreshDefinition(FTerScreenEffectPlayback& Playback, FTerScreenEffectState& State)
+bool UTerCameraModifier_ScreenEffect::RefreshDefinition(const ATerPlayerCameraManager* Camera, FTerScreenEffectState& State)
 {
 	if (!IsValid(State.Definition))
 	{
 		return false;
 	}
-	const ATerPlayerCameraManager* Camera = Cast<ATerPlayerCameraManager>(CameraOwner);
 	const FTerScreenEffectEntry* Entry = Camera ? Camera->FindScreenEffectEntry(State.EntryTag) : nullptr;
 	if (!Entry)
 	{
@@ -648,7 +658,8 @@ void UTerCameraModifier_ScreenEffect::AdvanceElement(FTerScreenEffectPlayback& P
 	State.Weight = State.Envelope * Definition->StrengthMultiplier * ParentWeight;
 }
 
-void UTerCameraModifier_ScreenEffect::AdvancePlaybacks(APlayerController* Controller, float GameDelta, float RealDelta)
+void UTerCameraModifier_ScreenEffect::AdvancePlaybacks(const ATerPlayerCameraManager* Camera,
+	APlayerController* Controller, float GameDelta, float RealDelta)
 {
 	for (FTerScreenEffectPlayback& Playback : Active)
 	{
@@ -670,7 +681,7 @@ void UTerCameraModifier_ScreenEffect::AdvancePlaybacks(APlayerController* Contro
 				State.ResetRuntimeEffects();
 				continue;
 			}
-			if (!bTargetValid || !RefreshDefinition(Playback, State))
+			if (!bTargetValid || !RefreshDefinition(Camera, State))
 			{
 				State.bDone = true;
 			}
@@ -981,7 +992,8 @@ bool UTerCameraModifier_ScreenEffect::ModifyCamera(float DeltaTime, FMinimalView
 	const double Now = GetWorld()->GetRealTimeSeconds();
 	const float RealDelta = FMath::Max(0.0, Now - LastRealTime);
 	LastRealTime = Now;
-	AdvancePlaybacks(Controller, FMath::Max(0.0f, DeltaTime), RealDelta);
+	const ATerPlayerCameraManager* Camera = Cast<ATerPlayerCameraManager>(CameraOwner);
+	AdvancePlaybacks(Camera, Controller, FMath::Max(0.0f, DeltaTime), RealDelta);
 	FTerScreenEffectState* Offset = nullptr;
 	FTerScreenEffectState* Align = nullptr;
 	SelectElements(Offset, Align);

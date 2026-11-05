@@ -68,8 +68,10 @@ flowchart LR
 - `EntryReference`: 목록에 등록한 다른 라이브러리의 엔트리도 태그로 참조할 수 있다. 누락 참조와 라이브러리를 넘는 순환은 통합 검증 오류다.
 - `UTerCameraSettings::MinimumFOV`·`MaximumFOV`: 모든 라이브러리에 공통인 FOV 클램프 범위다. 기존 라이브러리의 `Migration > Legacy Minimum/Maximum FOV (unused)`는 이전값 확인용 읽기 전용 필드이며 런타임에는 사용하지 않는다. 기존 수치를 Project Settings로 옮긴다.
 - 로컬 카메라 매니저가 preload 완료 후 `FTerScreenEffectLibrarySet` 인덱스를 소유한다. 재생 요청·피격 폴백·참조 확장·재생 중 엔트리 재조회는 같은 인덱스를 사용한다. 엔트리 주소는 캐시하지 않는다.
+- Experience를 쓰는 맵에서만 재생된다. Experience가 없는 월드에서 상주한 라이브러리로 대신 준비하는 경로는 없다.
 - PIE 중 목록·루트·태그·참조 연결 등 구조를 바꾸면 **PIE를 재시작**한다. 인덱스는 자동 재구축하지 않는다. 기존 요소 수치 편집은 재조회 경로를 유지하지만 새로운 머티리얼·커브의 preload·워밍업 보장을 위해 재시작하는 것이 안전하다. Experience 로드 시작·종료와 카메라 EndPlay는 이전 재생·인덱스를 정리한다.
 - 엔트리
+  - `bEnabled`: 기본값 true. 끄면 이 태그의 다음 요청을 거절하고 핸들 Id 0을 돌려준다. 피격 매핑에서 꺼진 엔트리는 명시적 무음이며 다른 단계로 폴백하지 않는다. 참조된 엔트리가 꺼져 있으면 해당 참조만 빠지고 부모의 다른 요소는 재생된다.
   - `Elements`: 인라인 요소 배열이다. 요소는 동시에 시작하며, 각자의 `StartDelay`로 시작을 늦춘다.
   - `bAllowDuringCinematic`: 기본값은 false다. 시네마틱 중에는 false인 엔트리 요청이 거부되고, 재생 중이던 것도 정리된다. 사망 화면처럼 시네마틱과 겹쳐도 보여야 하는 엔트리만 true로 둔다.
 
@@ -77,6 +79,7 @@ flowchart LR
 
 | 필드 | 의미 |
 |---|---|
+| `bEnabled` | 기본값 true. 끄면 다음 요청에서 이 요소를 제외한다. EntryReference 요소를 끄면 자식도 펼치지 않는다. 재생 중인 요소는 유지한다. |
 | `StartDelay` | 재생 요청 후 시작까지 대기하는 시간 |
 | `LengthMode` | `Fixed`: `FixedDuration` 동안 재생한다.<br>`Request`: 요청에 담긴 길이(`PlaybackDuration`)를 쓰고, 요청 길이가 없으면 `FixedDuration`으로 대신한다.<br>`Persistent`: `StopScreenEffect`가 올 때까지 계속한다. |
 | `FixedDuration` | 고정 길이, 또는 Request 모드에서 요청 길이가 없을 때 쓰는 길이(양수) |
@@ -85,6 +88,8 @@ flowchart LR
 | `Clock` | `GameTime`: 슬로 모션의 영향을 받는다.<br>`RealTime`: 슬로 모션 중에도 실제 시간으로 진행한다. |
 | `StrengthMultiplier` | 출력 세기 배율 |
 | `bApplyRadiusAttenuation` | 반경 재생일 때 거리에 따라 세기를 줄일지 여부 |
+
+엔트리·요소 실행 여부는 요청을 펼칠 때만 판정한다. 실제 출력 요소가 하나도 남지 않으면 요청을 거절한다. PIE 중 플래그를 바꾸면 다음 요청부터 반영하며 이미 재생 중인 연출은 정지시키지 않는다. 꺼진 엔트리·요소도 Data Validation은 그대로 수행한다. 실행 여부는 에셋에서만 바꾸며 코드 토글 API는 없다.
 
 **커브와 길이**
 - 길이는 항상 위 필드로 정한다. 커브 길이에서 재생 길이를 유도하지 않는다.
@@ -185,6 +190,16 @@ UTerScreenEffectFunctions::StopScreenEffect(Handle);
 
 ## 5. 작업 절차
 
+### 5-0. 기존 라이브러리 이전 (PIE 시작 전)
+
+**각 라이브러리의 `OwnedTagRoot` 지정이 먼저다.** 빈·잘못된 루트, 루트 밖 엔트리, 중복 엔트리 태그가 있으면 전체 인덱스가 무효화되어 모든 화면 연출이 꺼진다. 루트 범위 중첩 자체를 오류로 보지는 않는다.
+
+1. 보스 라이브러리를 만들고 `OwnedTagRoot = Ter.ScreenEffect.Boss`로 지정한다. 기존 `Boss.*` 엔트리를 복사한 뒤 원본에서 제거한다.
+2. 기존 플레이어 라이브러리는 `OwnedTagRoot = Ter.ScreenEffect.Player`로 지정한다. 분리 중 오류는 모든 이전을 마친 뒤 검사한다.
+3. Project Settings의 `Screen Effect Libraries`에 두 에셋을 지정하고 기존 Legacy FOV 값을 공통 FOV 설정으로 옮긴다.
+4. 각 라이브러리를 Validate한다. 모두 연 상태에서 에디터 콘솔 `Ter.Camera.ValidateScreenEffectLibraries`를 실행해 `Valid`를 확인하고 저장한다.
+5. Experience를 쓰는 맵에서 PIE를 새로 시작하고 플레이어·보스 연출을 확인한다. 실패하면 `showdebug Camera`의 `Screen-effect libraries` 아래 오류 수와 첫 오류 최대 3줄을 확인한다.
+
 ### 5-1. 새 상황에 연출 붙이기 (가장 흔한 작업)
 
 1. 태그를 정한다.
@@ -204,8 +219,9 @@ UTerScreenEffectFunctions::StopScreenEffect(Handle);
 ### 5-2. 수치만 바꾸기
 
 - 라이브러리 에셋만 수정한다. 코드는 건드리지 않는다.
+- 연출 전체를 끄려면 엔트리의 `Effect > Enabled`를 끈다. 일부만 끄려면 해당 요소의 `Timing > Enabled`를 끈다(`bRestartOnReplay` 옆). 다시 켜면 다음 요청부터 포함된다. 플래그 변경만으로 재생 중인 연출이 멈추지는 않는다.
 - 재생 중인 요소의 수치·커브 변경은 PIE 중에도 바로 반영된다.
-- 요소 추가·삭제나 참조 변경은 다음 재생부터 반영된다.
+- 요소 추가·삭제나 참조 연결 등 구조를 바꾸면 PIE를 재시작해서 확인한다.
 
 ### 5-3. 새 범용 요소 만들기 (C++)
 
@@ -254,8 +270,8 @@ UTerScreenEffectFunctions::StopScreenEffect(Handle);
 | 방법 | 내용 |
 |---|---|
 | Data Validation | 라이브러리 에셋 우클릭 → Validate로 루트·요소·내부 순환을 검사한다. 전체 연결은 모든 라이브러리를 연 뒤 에디터 콘솔 `Ter.Camera.ValidateScreenEffectLibraries`로 검사한다. 기존 길이·Persistent·PP 검사도 유지한다. 미상주 에셋이 있으면 통합 검증은 완료되지 않는다. |
-| PIE 콘솔 | `ScreenEffectPlay <Tag> [Duration]`로 재생한다(결과 핸들은 로그에 표시). `ScreenEffectStop <Tag>`는 그 태그의 재생을 모두 정지한다. |
-| 디버그 표시 | `showdebug Camera` → 인덱스 준비 상태와 Screen presentation 항목. 핸들, 엔트리, 소유 라이브러리, 요소, 상태, 시간, sample, weight가 나온다. |
+| PIE 콘솔 | `ScreenEffectPlay <Tag> [Duration]`로 재생한다(결과 핸들은 로그에 표시). 꺼진 엔트리면 `disabled`와 handle 0을 한 줄로 표시한다. `ScreenEffectStop <Tag>`는 그 태그의 재생을 모두 정지한다. |
+| 디버그 표시 | `showdebug Camera` → 인덱스 준비 상태와 Screen presentation 항목. 실패 시 오류 수와 첫 오류 최대 3줄을 표시한다(실패 시 저장한 문자열 재사용). 핸들, 엔트리, 소유 라이브러리, 요소, 상태, 시간, sample, weight가 나온다. |
 | 자동화 테스트 | `Ter.Camera` 테스트(`Source/TerGame/Camera/Tests/`). 런타임 시간·합성, 채널 claim, DashScreen·WorldScan 동작을 검사한다. 실행: `UnrealEditor-Cmd.exe <uproject> "-ExecCmds=Automation RunTests Ter.Camera; Quit" -unattended -nullrhi -nosound -nopause` |
 
 화면에 실제로 어떻게 보이는지(색, 블렌드, 타원 모양)는 자동화 테스트로 확인할 수 없다. PIE에서 직접 본다.

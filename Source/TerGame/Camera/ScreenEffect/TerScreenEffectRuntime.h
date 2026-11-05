@@ -234,7 +234,8 @@ private:
 
 	void SubmitChannels(APlayerController* Controller, FMinimalViewInfo& POV);
 
-	bool Expand(FTerScreenEffectPlayback& Playback, FGameplayTag Tag, int32 Parent, TArray<FGameplayTag>& Path);
+	bool Expand(const ATerPlayerCameraManager* Camera, FTerScreenEffectPlayback& Playback,
+		FGameplayTag Tag, int32 Parent, TArray<FGameplayTag>& Path);
 
 	static void BeginStop(FTerScreenEffectState& State, bool bFromParent = false);
 
@@ -242,13 +243,13 @@ private:
 
 	static void RestartElement(FTerScreenEffectState& State, int32 ParentCycle);
 
-	bool RefreshDefinition(FTerScreenEffectPlayback& Playback, FTerScreenEffectState& State);
+	static bool RefreshDefinition(const ATerPlayerCameraManager* Camera, FTerScreenEffectState& State);
 
 	static void AdvanceSample(FTerScreenEffectState& State, float RequestDuration);
 
 	static void AdvanceElement(FTerScreenEffectPlayback& Playback, FTerScreenEffectState& State, float GameDelta, float RealDelta);
 
-	void AdvancePlaybacks(APlayerController* Controller, float GameDelta, float RealDelta);
+	void AdvancePlaybacks(const ATerPlayerCameraManager* Camera, APlayerController* Controller, float GameDelta, float RealDelta);
 
 	void SelectElements(FTerScreenEffectState*& Offset, FTerScreenEffectState*& Align);
 
