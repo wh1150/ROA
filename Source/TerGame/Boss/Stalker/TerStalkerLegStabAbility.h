@@ -30,6 +30,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegStab", meta=(ClampMin="0", Units="cm"))
 	float TrackHalfWidth = 250.0f;
 
+	// Commit 전까지 몸을 돌리지 않고 타겟 쪽으로 걸어간다(옆/뒤걸음 포함, 기본 이동 속도).
+	// 타겟이 고른 다리의 추적 사각형 안에 들어오면 멈추고 제자리에서 찍는다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegStab")
+	bool bFollowTarget = true;
+
 	// Commit 전 목표가 타겟을 따라가는 최대 속도.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|LegStab", meta=(ClampMin="0", Units="cm/s"))
 	float TargetTrackSpeed = 900.0f;
@@ -66,6 +71,7 @@ private:
 	FName BallSocket;
 	FVector Target = FVector::ZeroVector;
 	FTimerHandle TrackTimer;
+	bool bTracking = false;
 	double LastTrackTime = 0.0;
 	bool bHit = false;
 };

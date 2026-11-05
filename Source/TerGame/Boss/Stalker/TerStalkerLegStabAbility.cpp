@@ -65,7 +65,10 @@ void UStalkerLegStabAbility::ActivateAbility(const FGameplayAbilitySpecHandle Ha
 	Target = ClampToTrackArea(GetHip(), LegAxis, Goal);
 	Gait->SetAttackLeg(LegIndex, Target);
 	LastTrackTime = Boss->GetWorld()->GetTimeSeconds();
-	Boss->GetWorldTimerManager().SetTimer(TrackTimer, this, &ThisClass::UpdateTarget, 1.0f / 60.0f, true);
+	// 이동 입력은 매 프레임 소비되므로 고정 주기 타이머가 아니라 매 틱 한 번씩 갱신한다
+	// (고정 주기면 프레임이 짧을 때 입력이 빠진 프레임에 제동이 걸려 걷지 못한다).
+	bTracking = true;
+	TrackTimer = Boss->GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::UpdateTarget);
 }
 
 void UStalkerLegStabAbility::EndAbility(const FGameplayAbilitySpecHandle Handle,
@@ -110,7 +113,14 @@ void UStalkerLegStabAbility::UpdateTarget()
 	const float Dt = static_cast<float>(Now - LastTrackTime);
 	LastTrackTime = Now;
 	const FVector Hip = GetHip();
-	const FVector Desired = ClampToTrackArea(Hip, LegAxis, AI->TargetActor->GetActorLocation());
+	const FVector Goal = AI->TargetActor->GetActorLocation();
+	bool bInside = false;
+	const FVector Desired = ClampToTrackArea(Hip, LegAxis, Goal, &bInside);
+	if (bFollowTarget && !bInside)
+	{
+		// 패턴 중에는 몸 회전이 꺼져 있으므로 이동 입력만 주면 방향 그대로 옆/뒤로도 걷는다.
+		Boss->AddMovementInput((Goal - Boss->GetActorLocation()).GetSafeNormal2D(), 1.0f);
+	}
 	Target = FMath::VInterpConstantTo(Target, Desired, Dt, TargetTrackSpeed);
 	Gait->SetAttackLeg(LegIndex, Target);
 #if ENABLE_DRAW_DEBUG
@@ -120,10 +130,15 @@ void UStalkerLegStabAbility::UpdateTarget()
 		DrawTrackArea(Hip, LegAxis, GroundZ);
 	}
 #endif
+	if (bTracking)
+	{
+		TrackTimer = Boss->GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::UpdateTarget);
+	}
 }
 
 void UStalkerLegStabAbility::StopTracking()
 {
+	bTracking = false;
 	if (const UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(TrackTimer);
