@@ -23,11 +23,17 @@
 #include "GameFramework/Actor.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Player/Combat/AttackTrace/TerAttackTraceData.h"
+#include "Math/RotationMatrix.h"
+#include "TimerManager.h"
+#include "VFX/BulletTime/TerBulletTimeNiagaraComponent.h"
+#include "VFX/Hit/TerHitVFXComponent.h"
 
 namespace TerPlayerAttackComponentPrivate
 {
 	const FName PlayerAttackProfile(TEXT("PlayerAttack"));
 	constexpr float AnimationSampleInterval = 1.0f / 120.0f;
+	const FName ScratchLengthParameter(TEXT("User.ScratchLength"));
+	const FName ScratchContactParameter(TEXT("User.ContactActive"));
 }
 
 #if !UE_BUILD_SHIPPING
@@ -183,6 +189,15 @@ bool UTerPlayerAttackComponent::StartTrace(const FTerPlayerAttackRequest& Reques
 	ActiveSource = Request.Source;
 	ActiveReactionStageOverride = Request.ReactionStageOverride;
 	ActiveHitStopOverride = Request.HitStopOverride;
+	ActiveHitVFX = Request.HitVFX;
+	AActor* Weapon = WeaponMesh.IsValid() ? WeaponMesh->GetOwner() : nullptr;
+	const UTerHitVFXComponent* WeaponVFX = UTerHitVFXComponent::Find(Weapon, ETerHitVFXRole::Attack);
+	ActiveHitVFX.DefaultProfile = WeaponVFX && WeaponVFX->Profile
+		? WeaponVFX->Profile.Get() : DefaultAttackVFXProfile.Get();
+	if (const FTerHitVFXEntry* Effect = ActiveHitVFX.ResolveEffect())
+	{
+		ActiveHitVFXSettings = *Effect;
+	}
 	ActiveScarMaterial = Request.ScarMaterial;
 	bScarSuppressed = !bWeaponTrace || Request.bSuppressScar;
 	DamageMultiplier = FMath::IsFinite(Request.DamageMultiplier) ? FMath::Max(0.0f, Request.DamageMultiplier) : 1.0f;
@@ -193,7 +208,6 @@ bool UTerPlayerAttackComponent::StartTrace(const FTerPlayerAttackRequest& Reques
 	}
 	bTracing = true;
 	++TraceRevision;
-	AActor* Weapon = WeaponMesh.IsValid() ? WeaponMesh->GetOwner() : nullptr;
 	if (UTerAttackSoundComponent* AttackSound = Weapon ? Weapon->FindComponentByClass<UTerAttackSoundComponent>() : nullptr)
 	{
 		AttackSound->PlaySwingSound(WeaponMesh->GetComponentLocation());
@@ -247,6 +261,10 @@ void UTerPlayerAttackComponent::SampleTraceUntil(float AnimationTime, bool bIncl
 			SweepBlade(Base, Tip);
 			return TraceRevision == Revision;
 		});
+	if (TraceRevision == Revision)
+	{
+		FlushScratchContacts();
+	}
 	if (Result == ETerBladeSampleResult::Discontinuous || Result == ETerBladeSampleResult::Failed)
 	{
 		EndTrace();
@@ -266,6 +284,7 @@ void UTerPlayerAttackComponent::SweepBlade(const FVector& Base, const FVector& T
 	}
 	CurrentPointsBuffer.SetNum(PreviousPoints.Num());
 	SweepHits.Reset();
+	ScratchHitSampleIndices.Reset();
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TerPlayerAttack), false, GetOwner());
 	QueryParams.AddIgnoredActor(WeaponMesh->GetOwner());
 	const FCollisionShape Shape = FCollisionShape::MakeSphere(TraceData->TraceRadius);
@@ -277,12 +296,120 @@ void UTerPlayerAttackComponent::SweepBlade(const FVector& Base, const FVector& T
 		World->SweepMultiByProfile(SampleHits, PreviousPoints[Index], CurrentPointsBuffer[Index], FQuat::Identity,
 			TerPlayerAttackComponentPrivate::PlayerAttackProfile, Shape, QueryParams);
 		SweepHits.Append(SampleHits);
+		if (ActiveHitVFXSettings.ScratchSystem)
+		{
+			for (int32 HitIndex = 0; HitIndex < SampleHits.Num(); ++HitIndex)
+			{
+				ScratchHitSampleIndices.Add(Index);
+			}
+		}
 	}
 	DrawTraceDebug(Base, Tip, CurrentPointsBuffer);
 	Swap(PreviousPoints, CurrentPointsBuffer);
 	const uint32 Revision = TraceRevision;
 	OnBladeSampled.Broadcast(Base, Tip);
 	if (TraceRevision == Revision) ProcessHits(SweepHits);
+	if (TraceRevision == Revision) UpdateScratchContacts();
+}
+
+void UTerPlayerAttackComponent::ConfirmScratchHit(AActor* Target)
+{
+	if (bTracing && ActiveHitVFXSettings.ScratchSystem && AttackShape == ETerPlayerAttackShape::WeaponTrace &&
+		IsValid(Target) && HitComponents.Contains(Target))
+	{
+		ScratchTargets.Add(Target);
+	}
+}
+
+void UTerPlayerAttackComponent::UpdateScratchContacts()
+{
+	if (!ActiveHitVFXSettings.ScratchSystem) return;
+	for (auto& Pair : ScratchContacts) Pair.Value.bSeen = false;
+	for (int32 HitIndex = 0; HitIndex < SweepHits.Num(); ++HitIndex)
+	{
+		const FHitResult& Hit = SweepHits[HitIndex];
+		UPrimitiveComponent* Component = Hit.GetComponent();
+		if (!IsValid(Component) || !ScratchTargets.Contains(Hit.GetActor())) continue;
+		const int32 SampleIndex = ScratchHitSampleIndices[HitIndex];
+		FScratchContact* Contact = ScratchContacts.Find(Component);
+		if (Contact && (Contact->SampleIndex != SampleIndex || Contact->bSeen)) continue;
+		if (!Contact)
+		{
+			const FTransform SurfaceTransform = Component->GetSocketTransform(Hit.BoneName);
+			const FVector Normal = Hit.ImpactNormal.GetSafeNormal();
+			FVector Direction = ActiveHitVFXSettings.ScratchDirection.IsNearlyZero()
+				? Hit.TraceEnd - Hit.TraceStart
+				: GetOwner()->GetActorTransform().TransformVectorNoScale(ActiveHitVFXSettings.ScratchDirection);
+			Direction = Direction.GetSafeNormal();
+			if (Normal.IsNearlyZero() || Direction.IsNearlyZero()) continue;
+			Contact = &ScratchContacts.Add(Component);
+			Contact->HitComponent = Component;
+			Contact->BoneName = Hit.BoneName;
+			Contact->SampleIndex = SampleIndex;
+			Contact->LocalTransform = FTransform(FRotationMatrix::MakeFromXZ(Direction, Normal).ToQuat(),
+				Hit.ImpactPoint + Normal * 0.5f).GetRelativeTransform(SurfaceTransform);
+			Contact->LocalTransform.SetScale3D(FVector::OneVector);
+			Contact->PreviousLocalPosition = SurfaceTransform.InverseTransformPosition(Hit.Location);
+		}
+		const FTransform SurfaceTransform = Component->GetSocketTransform(Contact->BoneName);
+		const FVector LocalPosition = SurfaceTransform.InverseTransformPosition(Hit.Location);
+		const FVector Delta = LocalPosition - Contact->PreviousLocalPosition;
+		Contact->Length += SurfaceTransform.TransformVector(Delta).Size();
+		Contact->PreviousLocalPosition = LocalPosition;
+		Contact->bSeen = true;
+	}
+	for (auto It = ScratchContacts.CreateIterator(); It; ++It)
+	{
+		if (!It.Value().bSeen)
+		{
+			FinishedScratchContacts.Add(MoveTemp(It.Value()));
+			It.RemoveCurrent();
+		}
+	}
+}
+
+void UTerPlayerAttackComponent::FlushScratchContacts(bool bFinishAll)
+{
+	if (bFinishAll)
+	{
+		for (auto& Pair : ScratchContacts) FinishedScratchContacts.Add(MoveTemp(Pair.Value));
+		ScratchContacts.Reset();
+	}
+	const auto UpdateEffect = [this](FScratchContact& Contact, bool bFinished)
+	{
+		UPrimitiveComponent* HitComponent = Contact.HitComponent.Get();
+		if (!Contact.bSpawnAttempted && HitComponent && Contact.Length > UE_SMALL_NUMBER)
+		{
+			Contact.bSpawnAttempted = true;
+			Contact.Effect = UTerBulletTimeNiagaraComponent::Spawn(ActiveHitVFXSettings.ScratchSystem, GetOwner(),
+				Contact.LocalTransform, HitComponent, Contact.BoneName, true, false);
+			if (UTerBulletTimeNiagaraComponent* Effect = Contact.Effect.Get())
+			{
+				Effect->SetVariableFloat(TerPlayerAttackComponentPrivate::ScratchLengthParameter, Contact.Length);
+				Effect->SetVariableBool(TerPlayerAttackComponentPrivate::ScratchContactParameter, !bFinished);
+				Effect->Activate(true);
+				Contact.SentLength = Contact.Length;
+			}
+		}
+		if (UTerBulletTimeNiagaraComponent* Effect = Contact.Effect.Get())
+		{
+			if (Contact.SentLength != Contact.Length)
+			{
+				Effect->SetVariableFloat(TerPlayerAttackComponentPrivate::ScratchLengthParameter, Contact.Length);
+				Contact.SentLength = Contact.Length;
+			}
+			if (bFinished)
+			{
+				Effect->SetVariableBool(TerPlayerAttackComponentPrivate::ScratchContactParameter, false);
+				// Allow a contact completed in one update to spawn its initial particle before stopping emission.
+				GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(Effect,
+					[Effect]() { Effect->Deactivate(); }));
+			}
+		}
+	};
+	for (auto& Pair : ScratchContacts) UpdateEffect(Pair.Value, false);
+	for (FScratchContact& Contact : FinishedScratchContacts) UpdateEffect(Contact, true);
+	FinishedScratchContacts.Reset();
 }
 
 void UTerPlayerAttackComponent::SweepArea()
@@ -524,6 +651,9 @@ void UTerPlayerAttackComponent::RecordTraceDebug(const FString& Result)
 void UTerPlayerAttackComponent::ResetTrace()
 {
 	const bool bWasTracing = bTracing;
+	FlushScratchContacts(true);
+	ScratchTargets.Reset();
+	ScratchHitSampleIndices.Reset();
 	if (UTerPoiseComponent* Poise = ActivePoise.Get())
 	{
 		Poise->RemoveAttackHyperArmor(PoiseHandle);
@@ -533,6 +663,8 @@ void UTerPlayerAttackComponent::ResetTrace()
 	DamageMultiplier = 1.0f;
 	ActiveReactionStageOverride = FGameplayTag();
 	ActiveHitStopOverride = ETerHitStopOverride::UseAttack;
+	ActiveHitVFX = FTerHitVFXRequest();
+	ActiveHitVFXSettings = FTerHitVFXEntry();
 	bTracing = false;
 	ActiveSource = nullptr;
 	ActiveScarMaterial = nullptr;

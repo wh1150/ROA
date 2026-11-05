@@ -5,6 +5,7 @@
 #include "AI/Combat/TerAIAttackTraceData.h"
 #include "CollisionShape.h"
 #include "GameplayTagContainer.h"
+#include "VFX/Hit/TerHitVFXTypes.h"
 #include "TerAIAttackTraceComponent.generated.h"
 
 class UAIAttackTraceData;
@@ -53,6 +54,7 @@ public:
 	// Attack tag of the active trace notify. Read it synchronously inside OnTraceHit.
 	UFUNCTION(BlueprintPure, Category="AI|Attack Trace")
 	FGameplayTag GetActiveAttackTag() const { return ActiveAttackTag; }
+	const FTerHitVFXRequest& GetHitVFX() const { return ActiveHitVFX; }
 
 	UFUNCTION(BlueprintPure, Category="AI|Attack Trace")
 	bool IsCurrentTraceGuardable() const { return bTracing && TraceData && TraceData->bCanBeGuarded; }
@@ -108,6 +110,8 @@ private:
 	FName ActiveHitId;
 	FGameplayTag ActiveReactionStageOverride;
 	FGameplayTag ActiveAttackTag;
+	UPROPERTY(Transient)
+	FTerHitVFXRequest ActiveHitVFX;
 	FVector BaseOffset = FVector::ZeroVector;
 	FVector TipOffset = FVector::ZeroVector;
 	uint32 TraceRevision = 0;

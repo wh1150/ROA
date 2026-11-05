@@ -8,6 +8,7 @@
 class UCapsuleComponent;
 class UStaticMeshComponent;
 class UTerAttackSoundComponent;
+class UTerHitVFXComponent;
 class UTerSmearEffectPreset;
 class UTerWeaponSmearComponent;
 class UTerWeaponScarComponent;
@@ -95,6 +96,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Presentation|Sound", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerAttackSoundComponent> AttackSoundComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Presentation|VFX", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerHitVFXComponent> AttackHitVFX;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Presentation|Scar", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerWeaponScarComponent> ScarComponent;

@@ -42,6 +42,27 @@ bool FTerHitEffectProfileTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Tag mapping preserves existing weak effects"), Metal->GetEffect(ETerAttackType::Weak) == Metal->WeakEffect);
 	TestTrue(TEXT("Targets can reuse the same effect asset"),
 		Metal->GetEffect(ETerAttackType::Weak) == OtherTarget->GetEffect(ETerAttackType::Weak));
+
+	const FGameplayTag EffectTag = TerCombatGameplayTags::VFX_Hit_Default;
+	TestNull(TEXT("Legacy-only profile does not claim a new effect tag"), Metal->FindEffect(EffectTag));
+	Metal->DefaultEffect.System = Metal->WeakEffect;
+	TestTrue(TEXT("An unmapped effect tag selects the target default"),
+		Metal->FindEffect(EffectTag) == &Metal->DefaultEffect);
+	FTerHitVFXSettings ReceivedEffect;
+	ReceivedEffect.System = Metal->StrongEffect;
+	Metal->Effects.Add(EffectTag, ReceivedEffect);
+	TestTrue(TEXT("Exact effect tag takes priority over target default"),
+		Metal->FindEffect(EffectTag) == Metal->Effects.Find(EffectTag));
+	TestTrue(TEXT("Parent tags are not matched to child entries"),
+		Metal->FindEffect(EffectTag.RequestDirectParent()) == &Metal->DefaultEffect);
+	Metal->Effects[EffectTag] = FTerHitVFXSettings();
+	TestTrue(TEXT("An empty exact entry suppresses default and legacy fallback"),
+		Metal->FindEffect(EffectTag) && !Metal->FindEffect(EffectTag)->System);
+	TestNull(TEXT("Another target retains its independent tag settings"), OtherTarget->FindEffect(EffectTag));
+	Metal->Effects.Add(TerCombatGameplayTags::VFX_Hit_None, ReceivedEffect);
+	const FTerHitVFXSettings* Suppressed = Metal->FindEffect(TerCombatGameplayTags::VFX_Hit_None);
+	TestTrue(TEXT("None suppresses explicit entries and the target default without legacy fallback"),
+		Suppressed && !Suppressed->System);
 	return true;
 }
 

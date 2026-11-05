@@ -5,6 +5,7 @@
 #include "Combat/Component/TerCombatComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/Data/TerHitEffectProfile.h"
+#include "VFX/Hit/TerHitVFXComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/GAS/TerGE_Damage.h"
 #include "Combat/GAS/TerGE_PoiseDamage.h"
@@ -174,7 +175,7 @@ void UTerDamageReceiverComponent::NotifyCombatResolved(
 	const FTerGameplayEffectContext& EffectContext,
 	const FTerCombatHitData& CombatHitData,
 	const FTerDamageResolution& Resolution,
-	const bool bSendPlayerGameplayEvents) const
+	const bool bSendPlayerGameplayEvents, const FTerCombatHitRequest* VFXRequest) const
 {
 	const FGameplayTag AttackTag = CombatHitData.AttackTag.IsValid()
 		? CombatHitData.AttackTag : FGameplayTag::RequestGameplayTag(CombatHitData.GetHitId(), false);
@@ -230,15 +231,51 @@ void UTerDamageReceiverComponent::NotifyCombatResolved(
 		}
 	}
 
-	if (HitEffectProfile && Resolution.DefenseResult != ETerDamageDefenseResult::Dodged)
+	UTerHitVFXComponent* ReceiveVFX = UTerHitVFXComponent::Find(GetOwner(), ETerHitVFXRole::Receive);
+	const UTerHitEffectProfile* ReceivedProfile = Resolution.ArmorHitVFXProfile
+		? Resolution.ArmorHitVFXProfile.Get() : HitVFXProfile.Get();
+	bool bReceivedVFXHandled = !Resolution.ArmorHitVFXProfile &&
+		((VFXRequest && VFXRequest->HitVFX.Mode == ETerHitVFXMode::InlineOverride) ||
+		(ReceiveVFX && ReceiveVFX->IsConfigured(VFXRequest ? VFXRequest->HitVFX : FTerHitVFXRequest())));
+	// Supplemental armor contacts only resolve depletion; the original hit already requested contact VFX.
+	if (VFXRequest && !VFXRequest->bArmorOnly && Resolution.DefenseResult != ETerDamageDefenseResult::Dodged)
+	{
+		if (const FHitResult* Hit = EffectContext.GetHitResult())
+		{
+			AActor* Source = SourceASC ? SourceASC->GetAvatarActor() : EffectContext.GetOriginalInstigator();
+			const FVector Direction = CombatHitData.GetAttackDirection().GetSafeNormal(UE_SMALL_NUMBER, -Hit->ImpactNormal);
+			const FTransform ImpactTransform(Direction.Rotation(), Hit->ImpactPoint);
+			if (UTerHitVFXComponent* AttackVFX = UTerHitVFXComponent::Find(VFXRequest->AttackVFXActor, ETerHitVFXRole::Attack))
+			{
+				AttackVFX->PlayHitVFX(VFXRequest->HitVFX, Source, *Hit, ImpactTransform);
+			}
+			const FTerHitVFXSettings* ReceivedEffect = ReceivedProfile
+				? ReceivedProfile->FindEffect(VFXRequest->HitVFX.EffectTag) : nullptr;
+			if (ReceivedEffect || (ReceiveVFX && !Resolution.ArmorHitVFXProfile))
+			{
+				FTransform ReceiveTransform = ImpactTransform;
+				ResolveHitEffectTransform(EffectContext, CombatHitData, Resolution, ReceiveTransform);
+				if (ReceivedEffect)
+				{
+					UTerHitVFXComponent::PlayEffect(*ReceivedEffect, Source, *Hit, ReceiveTransform);
+					bReceivedVFXHandled = true;
+				}
+				else
+				{
+					bReceivedVFXHandled = ReceiveVFX->PlayHitVFX(VFXRequest->HitVFX, Source, *Hit, ReceiveTransform);
+				}
+			}
+		}
+	}
+	if (!bReceivedVFXHandled && ReceivedProfile && Resolution.DefenseResult != ETerDamageDefenseResult::Dodged)
 	{
 		const FHitResult* HitResult = EffectContext.GetHitResult();
-		UNiagaraSystem* TaggedEffect = HitEffectProfile->GetTaggedEffect(AttackTag);
-		UNiagaraSystem* Effect = TaggedEffect ? TaggedEffect : HitEffectProfile->GetEffect(CombatHitData.AttackType);
+		UNiagaraSystem* TaggedEffect = ReceivedProfile->GetTaggedEffect(AttackTag);
+		UNiagaraSystem* Effect = TaggedEffect ? TaggedEffect : ReceivedProfile->GetEffect(CombatHitData.AttackType);
 		if (HitResult && Effect)
 		{
 			// Tagged impacts retain their authored size; tier scales apply to the fallback effects.
-			const FVector EffectScale(TaggedEffect ? 1.0f : HitEffectProfile->GetEffectScale(CombatHitData.AttackType));
+			const FVector EffectScale(TaggedEffect ? 1.0f : ReceivedProfile->GetEffectScale(CombatHitData.AttackType));
 			const FVector ImpactNormal = HitResult->ImpactNormal.GetSafeNormal(UE_SMALL_NUMBER,
 				-CombatHitData.GetAttackDirection().GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector));
 			const FVector EffectLocation = HitResult->ImpactPoint + ImpactNormal * 2.0f;

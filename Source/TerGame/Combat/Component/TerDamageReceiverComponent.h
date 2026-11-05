@@ -25,9 +25,9 @@ class TERGAME_API UTerDamageReceiverComponent : public UActorComponent
 public:
 	UTerDamageReceiverComponent();
 
-	/** Target-owned profile; multiple monsters can reference the same asset. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Hit Effects")
-	TObjectPtr<UTerHitEffectProfile> HitEffectProfile = nullptr;
+	/** 대상의 피격 VFX DA입니다. 공격의 EffectTag로 Effects를 선택하며 여러 몬스터가 공유할 수 있습니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Hit Effects", meta=(DisplayName="Hit VFX Profile"))
+	TObjectPtr<UTerHitEffectProfile> HitVFXProfile = nullptr;
 
 	virtual void InitializeWithAbilitySystem(UAbilitySystemComponent* InAbilitySystemComponent);
 	virtual void UninitializeFromAbilitySystem();
@@ -64,7 +64,7 @@ protected:
 		const FTerGameplayEffectContext& EffectContext,
 		const FTerCombatHitData& CombatHitData,
 		const FTerDamageResolution& Resolution,
-		bool bSendPlayerGameplayEvents = true) const;
+		bool bSendPlayerGameplayEvents = true, const FTerCombatHitRequest* VFXRequest = nullptr) const;
 
 private:
 	struct FPendingDamageExecution

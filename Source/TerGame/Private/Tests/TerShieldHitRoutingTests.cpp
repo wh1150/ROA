@@ -35,9 +35,9 @@ bool FTerShieldHitRoutingTest::RunTest(const FString& Parameters)
 	auto* Receiver = Player->FindComponentByClass<UTerDamageReceiverComponent>();
 	auto* Presentation = Player->FindComponentByClass<UTerWeaponPresentationComponent>();
 	if (!ASC || !Receiver || !Presentation) return false;
-	if (!Receiver->HitEffectProfile) return false;
+	if (!Receiver->HitVFXProfile) return false;
 	const FGameplayTag AttackTag = FGameplayTag::RequestGameplayTag(TEXT("Ter.Attack.Crunch.Punch"));
-	auto* HitSystem = Receiver->HitEffectProfile->GetTaggedEffect(AttackTag);
+	auto* HitSystem = Receiver->HitVFXProfile->GetTaggedEffect(AttackTag);
 	if (!TestNotNull(TEXT("Tagged punch effect"), HitSystem)) return false;
 	const FTerEquipmentSlot Slot(TerEquipmentSlotTags::Weapon_Katana);
 	if (!TestTrue(TEXT("Equip sword for guard fixture"), Presentation->SetWeaponPresentationState(Slot, ETerWeaponPresentationState::Action))) return false;

@@ -1105,6 +1105,7 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 	{
 		Params.AttackPowerMultiplier *= Trace->GetDamageMultiplier();
 		Params.PoiseDamage *= Trace->GetDamageMultiplier();
+		Params.HitVFX = Trace->GetHitVFX();
 	}
 	Params.AttackType = AttackData->AttackType;
 	Params.HitScreenEffectOverride = AttackData->HitScreenEffectOverride;
@@ -1112,6 +1113,7 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 	const UTerWeaponPresentationComponent* Presentation = Avatar
 		? Avatar->FindComponentByClass<UTerWeaponPresentationComponent>() : nullptr;
 	const ATerPresentationActor* Weapon = Presentation ? Presentation->GetPresentedActor(AttackContext.EquipmentSlot) : nullptr;
+	Params.AttackVFXActor = Presentation ? Presentation->GetPresentedActor(AttackContext.EquipmentSlot) : nullptr;
 	TWeakObjectPtr<UTerAttackSoundComponent> AttackSound = Weapon
 		? Weapon->FindComponentByClass<UTerAttackSoundComponent>() : nullptr;
 	TWeakObjectPtr<UTerDamageReceiverComponent> Receiver = Params.Target->FindComponentByClass<UTerDamageReceiverComponent>();
@@ -1134,6 +1136,13 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 	if (Receiver.IsValid())
 	{
 		Receiver->OnCombatResolved.Remove(ResolutionHandle);
+	}
+	if (bResolved && bContactHit)
+	{
+		if (UTerPlayerAttackComponent* Trace = ActiveTrace.Get())
+		{
+			Trace->ConfirmScratchHit(Params.Target);
+		}
 	}
 	if (bResolved && bContactHit && AttackSound.IsValid())
 	{
