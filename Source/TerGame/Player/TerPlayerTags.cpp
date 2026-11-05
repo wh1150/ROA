@@ -70,4 +70,6 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(State_Action_Portal, "Ter.Player.State.Action.Portal");
 	UE_DEFINE_GAMEPLAY_TAG(Message_LeaveGame_StateChanged, "Ter.Player.Message.LeaveGame.StateChanged");
 	UE_DEFINE_GAMEPLAY_TAG(State_Action_Rest, "Ter.Player.State.Action.Rest");
+	UE_DEFINE_GAMEPLAY_TAG(State_Action_Ride, "Ter.Player.State.Action.Ride");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Ride_ThrowRelease, "Ter.Player.Event.Ride.ThrowRelease");
 }

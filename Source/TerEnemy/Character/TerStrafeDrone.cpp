@@ -1,19 +1,28 @@
 #include "Character/TerStrafeDrone.h"
 
 #include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Common/TerRandomMuzzleFlashComponent.h"
+#include "Character/TerCharacter.h"
+#include "Components/BoxComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Physics/TerPhysics.h"
+#include "Player/Abilities/TerGameplayAbility_RideDrone.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace TerStrafeDronePrivate
@@ -25,6 +34,41 @@ namespace TerStrafeDronePrivate
 	constexpr int32 PathExitSamples = 6;
 	/** 탄과 조준 레이저가 닿는 최대 거리. */
 	constexpr double ShotRange = 6000.0;
+
+	/**
+	 * 피격 상자에 내접하는 타원체와 선분(Start→End)의 첫 교점. 구체처럼 정육면체 상자는 정확히 그 구가 되고,
+	 * 드론처럼 납작한 상자는 몸통에 가까운 타원체가 된다. 시작점이 안쪽이거나 닿지 않으면 false.
+	 */
+	bool SegmentVsInscribedEllipsoid(const UBoxComponent* Box, const FVector& Start, const FVector& End, FVector& OutPoint, FVector& OutNormal)
+	{
+		const FTransform Transform = Box->GetComponentTransform();
+		const FVector Extent = Box->GetUnscaledBoxExtent();
+		if (Extent.GetMin() <= KINDA_SMALL_NUMBER) return false;
+		const FVector LocalStart = Transform.InverseTransformPosition(Start);
+		const FVector LocalEnd = Transform.InverseTransformPosition(End);
+		const FVector Origin = LocalStart / Extent;
+		const FVector Direction = (LocalEnd - LocalStart) / Extent;
+		const double A = Direction.SizeSquared();
+		if (A < KINDA_SMALL_NUMBER) return false;
+		const double B = 2.0 * FVector::DotProduct(Origin, Direction);
+		const double C = Origin.SizeSquared() - 1.0;
+		const double Discriminant = B * B - 4.0 * A * C;
+		if (Discriminant < 0.0) return false;
+		// 시작점이 이미 타원체 안쪽이면(대상에 바짝 붙어 쏠 때) 그 자리에서 맞은 것으로 본다.
+		if (C < 0.0)
+		{
+			OutPoint = Start;
+			OutNormal = (Start - Transform.GetLocation()).GetSafeNormal();
+			return true;
+		}
+		const double Alpha = (-B - FMath::Sqrt(Discriminant)) / (2.0 * A);
+		if (Alpha < 0.0 || Alpha > 1.0) return false;
+		const FVector LocalPoint = LocalStart + (LocalEnd - LocalStart) * Alpha;
+		OutPoint = Transform.TransformPosition(LocalPoint);
+		// 타원체 표면의 법선(기울기)을 월드로 돌린다.
+		OutNormal = Transform.GetRotation().RotateVector(LocalPoint / (Extent * Extent)).GetSafeNormal();
+		return true;
+	}
 
 	double Cross2D(const FVector2D& A, const FVector2D& B) { return A.X * B.Y - A.Y * B.X; }
 	FVector2D Rotate2D(const FVector2D& V, const double Radians)
@@ -48,6 +92,21 @@ ATerStrafeDrone::ATerStrafeDrone()
 	Hurtbox->InitBoxExtent(FVector(80.0, 80.0, 45.0));
 
 	AbilitySystem = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystem"));
+
+	RideAnchor = CreateDefaultSubobject<USceneComponent>(TEXT("RideAnchor"));
+	RideAnchor->SetupAttachment(SceneRoot);
+	RideAnchor->SetRelativeLocation(FVector(0.0, 0.0, 180.0));
+
+	// 플레이어 상호작용 탐색(OverlapMultiByObjectType, Interactable)에 걸리도록 기체보다 넉넉하게. 구체와 같은 설정.
+	InteractionBounds = CreateDefaultSubobject<UBoxComponent>(TEXT("InteractionBounds"));
+	InteractionBounds->SetupAttachment(SceneRoot);
+	InteractionBounds->SetRelativeLocation(FVector(0.0, 0.0, 100.0));
+	InteractionBounds->InitBoxExtent(FVector(350.0, 350.0, 300.0));
+	InteractionBounds->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	InteractionBounds->SetCollisionObjectType(TerObjectType::Interactable);
+	InteractionBounds->SetCollisionResponseToAllChannels(ECR_Ignore);
+	InteractionBounds->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+	InteractionBounds->SetCanEverAffectNavigation(false);
 
 	LedMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LedMesh"));
 	LedMesh->SetupAttachment(SceneRoot);
@@ -80,6 +139,11 @@ ATerStrafeDrone::ATerStrafeDrone()
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> DotMesh(TEXT("/Engine/BasicShapes/Sphere"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> ConeMaterial(TEXT("/Game/Ter/Enemy/Drone/FX/M_DroneAimCone"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> DotMaterial(TEXT("/Game/Ter/Enemy/Drone/FX/MI_DroneAimDot"));
+	// 탑승 중 명중 연출의 기본값: 금속 탄착과 스파크(프로젝트 에셋). BP에서 바꿀 수 있다.
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> HitImpact(TEXT("/Game/GunFX/NiagaraSystem/ImpactFX/Metal/NS_Impact_Metal_Low"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> HitSpark(TEXT("/Game/Realistic_Starter_VFX_Pack_Niagara/Niagara/Sparks/NS_Sparks_02"));
+	RideHitImpactFX = HitImpact.Object;
+	RideHitSparkFX = HitSpark.Object;
 	AimCone->SetStaticMesh(ConeMesh.Object);
 	AimCone->SetMaterial(0, ConeMaterial.Object);
 	AimDot->SetStaticMesh(DotMesh.Object);
@@ -166,12 +230,13 @@ void ATerStrafeDrone::SetState(const ETerStrafeDroneState NewState)
 
 void ATerStrafeDrone::UpdateLed()
 {
-	const bool bAttack = State == ETerStrafeDroneState::Strafing || IsAimedAttacking();
+	const bool bAttack = State == ETerStrafeDroneState::Strafing || IsAimedAttacking()
+		|| State == ETerStrafeDroneState::Ridden || State == ETerStrafeDroneState::Thrown;
 	// 빨강으로 바뀌는 순간 한 번 강하게 번쩍인다.
 	LedFlashRemaining = bAttack ? LedFlashDuration : 0.0f;
 	ApplyLedFlash();
 	const bool bAlert = State == ETerStrafeDroneState::Launching || State == ETerStrafeDroneState::Holding
-		|| State == ETerStrafeDroneState::Recovering;
+		|| State == ETerStrafeDroneState::Recovering || State == ETerStrafeDroneState::Startled;
 	const bool bOn = bAttack || bAlert;
 	LedMesh->SetVisibility(bOn, true);
 	if (!bOn) return;
@@ -206,6 +271,9 @@ void ATerStrafeDrone::Launch(const FVector& Start, const FVector& Side)
 	BarrelSpin = BarrelTarget = 0.0f;
 	bFiring = false;
 	bPoweredDown = false;
+	bDownedBroadcast = false;
+	bRideActive = false;
+	bEndingRide = false;
 	CurrentWreckLifetime = WreckLifetime;
 	SetFansRunning(true);
 	if (CachedMinigunMesh) CachedMinigunMesh->SetPlayRate(0.0f);
@@ -215,6 +283,8 @@ void ATerStrafeDrone::Launch(const FVector& Start, const FVector& Side)
 
 void ATerStrafeDrone::Deactivate()
 {
+	// 탑승자가 붙은 채 풀로 돌아가지 않게 먼저 해제한다.
+	if (bRideActive) EndRide(ETerRideEndReason::Destroyed);
 	RestoreFromBreak();
 	SetState(ETerStrafeDroneState::Inactive);
 	SetActorHiddenInGame(true);
@@ -222,6 +292,7 @@ void ATerStrafeDrone::Deactivate()
 	SetActorTickEnabled(false);
 	Velocity = FVector::ZeroVector;
 	StrafeTarget.Reset();
+	bDownedBroadcast = false;
 }
 
 void ATerStrafeDrone::ApplyLedFlash()
@@ -252,6 +323,8 @@ void ATerStrafeDrone::PowerDown()
 
 void ATerStrafeDrone::BlowApart(const FVector& InVelocity, const float Lifetime)
 {
+	// 탑승 중인 드론이 분해되면 탑승자를 먼저 해제한다.
+	if (bRideActive) EndRide(ETerRideEndReason::Destroyed);
 	SetActorHiddenInGame(false);
 	SetActorEnableCollision(true);
 	Hurtbox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -311,6 +384,9 @@ void ATerStrafeDrone::Tick(const float DeltaSeconds)
 	case ETerStrafeDroneState::AimCharging:
 	case ETerStrafeDroneState::AimBurst: TickAimedAttack(DeltaSeconds); break;
 	case ETerStrafeDroneState::Recovering: TickRecover(DeltaSeconds); break;
+	case ETerStrafeDroneState::Startled: TickStartled(DeltaSeconds); break;
+	case ETerStrafeDroneState::Ridden: TickRidden(DeltaSeconds); break;
+	case ETerStrafeDroneState::Thrown: TickThrown(DeltaSeconds); break;
 	case ETerStrafeDroneState::Crashing: TickCrash(DeltaSeconds); break;
 	case ETerStrafeDroneState::Wrecked:
 		if (StateTime >= CurrentWreckLifetime) Deactivate();
@@ -847,6 +923,552 @@ void ATerStrafeDrone::ForceCrash()
 	else if (State == ETerStrafeDroneState::Inactive) Deactivate();
 }
 
+void ATerStrafeDrone::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// 탑승자가 붙은 채로 사라지면 탑승자가 허공에 매달리지 않게 끝을 알린다.
+	if (bRideActive) EndRide(ETerRideEndReason::Destroyed);
+	Super::EndPlay(EndPlayReason);
+}
+
+bool ATerStrafeDrone::CanBeRidden(const AActor* Rider) const
+{
+	if (State != ETerStrafeDroneState::Strafing || bRideActive || bPoweredDown || !IsValid(Rider)) return false;
+	// 지면에서 충분히 내려왔을 때만(기총소사 최저점 부근).
+	FHitResult Ground;
+	return TraceGround(GetActorLocation() + FVector(0.0, 0.0, 10.0), RideableHeight + 10.0f, Ground, Rider);
+}
+
+bool ATerStrafeDrone::BeginRide(AActor* Rider)
+{
+	if (!CanBeRidden(Rider)) return false;
+	RideRider = Rider;
+	bRideActive = true;
+	bEndingRide = false;
+	RideStartZ = GetActorLocation().Z;
+	RideBaseYaw = GetActorRotation().Yaw;
+	// 기총소사의 이동량을 그대로 이어받는다(진행 방향과 속도).
+	RideHeading = Velocity.GetSafeNormal2D();
+	if (RideHeading.IsNearlyZero()) RideHeading = GetActorForwardVector().GetSafeNormal2D();
+	RideHorizontalSpeed = Velocity.Size2D();
+	bRideAimValid = false;
+	bFiring = false;
+	BarrelTarget = 0.0f;
+	StrafeTarget.Reset();
+	SetState(ETerStrafeDroneState::Startled);
+	// 분대 입장에서는 이 드론이 더는 공격에 참여하지 않는다(한 번만 방송).
+	BroadcastDownedOnce();
+	return true;
+}
+
+void ATerStrafeDrone::NotifySwordPlanted()
+{
+	if (bRideActive && State == ETerStrafeDroneState::Startled) EnterRidden();
+}
+
+void ATerStrafeDrone::EnterRidden()
+{
+	SetState(ETerStrafeDroneState::Ridden);
+	// 동력을 잃는다: 팬이 멈추고 총열만 제멋대로 돌며 쏜다.
+	SetFansRunning(false);
+	RideBaseYaw = GetActorRotation().Yaw;
+	// 중심을 잃는다: 지금의 진행 방향과 속도(일부)를 유지한 채 한쪽으로 휘어 떨어진다.
+	RideHorizontalSpeed = FMath::Max(RideHorizontalSpeed * RideMomentumKeep, (double)RideDriftMinSpeed);
+	RideDriftSign = FMath::RandBool() ? 1.0f : -1.0f;
+	// 흔들림은 처음엔 목표 조준에서 시작한다.
+	RideSwayOffset = FVector2D::ZeroVector;
+	RideSwayVelocity = FVector2D::ZeroVector;
+	RideNextKickTime = GetWorld()->GetTimeSeconds() + FMath::FRandRange(RideKickIntervalMin, RideKickIntervalMax);
+	RideNoiseSeed = FMath::FRandRange(0.0f, 1000.0f);
+	BarrelTarget = 1.0f;
+	NextFireTime = SpinUpTime;
+	bFiring = false;
+}
+
+void ATerStrafeDrone::EndRide(const ETerRideEndReason Reason)
+{
+	if (!bRideActive || bEndingRide) return;
+	bEndingRide = true;
+	bRideActive = false;
+	const TWeakObjectPtr<AActor> Rider = RideRider;
+	RideRider.Reset();
+	bFiring = false;
+	BarrelTarget = 0.0f;
+	const bool bThrown = Reason == ETerRideEndReason::Thrown && IsRidden();
+	if (bThrown)
+	{
+		// 던져졌다: 비행은 탑승자가 분리된 뒤에 시작한다(아래). 기체가 먼저 회전하면 붙어 있던 탑승자가 휘둘린다.
+		ThrowRider = Rider;
+	}
+	else if (Reason != ETerRideEndReason::Destroyed && IsRidden())
+	{
+		// 그 밖의 종료는 떨어져 폭발하는 기존 추락 흐름으로 합류한다(사라지는 중이면 제외).
+		StartCrash(FVector::ZeroVector, 120.0);
+	}
+	OnRideEnded.Broadcast(Reason);
+	// 방송 중 다른 곳에서 상태를 바꿨다면(분해·회수 등) 던지지 않는다.
+	if (bThrown && State == ETerStrafeDroneState::Ridden)
+	{
+		EnterThrown();
+	}
+	bEndingRide = false;
+}
+
+bool ATerStrafeDrone::CanInteract_Implementation(const ATerCharacter* Interactor) const
+{
+	return IsValid(Interactor) && CanBeRidden(Interactor);
+}
+
+void ATerStrafeDrone::GetInteractionOptions_Implementation(const ATerCharacter* Interactor, TArray<FTerInteractionOption>& OutOptions) const
+{
+	OutOptions.Reset();
+	if (!CanInteract_Implementation(Interactor)) return;
+
+	FTerInteractionOption& Option = OutOptions.AddDefaulted_GetRef();
+	Option.Target = const_cast<ATerStrafeDrone*>(this);
+	Option.Prompt = RidePromptText;
+	Option.StableId = TEXT("StrafeDroneRide");
+}
+
+bool ATerStrafeDrone::ExecuteInteractionOption_Implementation(ATerCharacter* Interactor, const FTerInteractionOption& Option)
+{
+	if (Option.Target != this || !CanInteract_Implementation(Interactor)) return false;
+	// 탑승 세션 어빌리티가 붙기·검 꽂기·조종까지 맡는다.
+	return UTerGameplayAbility_RideDrone::Start(Interactor, this);
+}
+
+USceneComponent* ATerStrafeDrone::GetRideAnchor(FName& OutSocket, FTransform& OutRelative) const
+{
+	OutSocket = NAME_None;
+	OutRelative = RideRiderRelative;
+	return RideAnchor;
+}
+
+void ATerStrafeDrone::TickStartled(const float DeltaSeconds)
+{
+	// 기총소사 뒤 복귀(TickRecover)와 같이 관성을 이어받아 대형 쪽으로 선회하며 감속한다.
+	// 다만 상승이 훨씬 빨라서 대형에 닿기 전에 구체의 천장 높이까지 솟는다(대형으로 돌아가지는 않는다).
+	const float SpeedScale = GetSpeedScale();
+	const FVector Location = GetActorLocation();
+	FVector Heading = RideHeading;
+	const double HorizontalSpeed = FMath::FInterpTo(RideHorizontalSpeed, (double)HoldMaxSpeed, DeltaSeconds, 0.8f * SpeedScale);
+
+	const FVector ToHold = HoldPoint - Location;
+	const FVector DesiredHeading = AvoidSphere(Location, FVector(ToHold.X, ToHold.Y, 0.0), ToHold.Size2D()).GetSafeNormal2D();
+	double TurnRate = 0.0;
+	if (!DesiredHeading.IsNearlyZero())
+	{
+		const double Cross = FVector::CrossProduct(Heading, DesiredHeading).Z;
+		const double Angle = FMath::Atan2(Cross, FVector::DotProduct(Heading, DesiredHeading));
+		const double MaxStep = HorizontalSpeed / FMath::Max(50.0f, RecoverTurnRadius) * DeltaSeconds;
+		const double Step = FMath::Clamp(Angle, -MaxStep, MaxStep);
+		Heading = Heading.RotateAngleAxisRad(Step, FVector::UpVector);
+		TurnRate = DeltaSeconds > 0.0f ? Step / DeltaSeconds : 0.0;
+	}
+	RideHeading = Heading;
+	RideHorizontalSpeed = HorizontalSpeed;
+
+	// 목표 고도: 모체의 천장(회피 구 꼭대기). 모체 정보가 없으면 탑승 시작 고도 + StartledRiseHeight.
+	const double CeilingZ = AvoidRadius > 0.0f ? AvoidCenter.Z + AvoidRadius : RideStartZ + StartledRiseHeight;
+	const double DesiredClimb = FMath::Clamp((CeilingZ - Location.Z) * 2.0, 0.0, (double)StartledClimbSpeed);
+	const double Climb = FMath::FInterpTo(Velocity.Z, DesiredClimb, DeltaSeconds, 4.0f);
+	Velocity = Heading * HorizontalSpeed + FVector(0.0, 0.0, Climb);
+	SetActorLocation(Location + Velocity * DeltaSeconds);
+
+	// 상승각만큼 기수를 들고, 선회만큼 기울이며, 당황해서 조금 흔들린다.
+	const double Time = StateTime;
+	const double Pitch = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(Climb, FMath::Max(HorizontalSpeed, 1.0))), -40.0, 40.0);
+	const double Bank = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan(HorizontalSpeed * TurnRate / 980.0)), -40.0, 40.0);
+	const FRotator Desired(Pitch + FMath::Sin(Time * 9.0) * 6.0, Heading.Rotation().Yaw, Bank + FMath::Sin(Time * 7.3) * 8.0);
+	SetActorRotation(FMath::RInterpTo(GetActorRotation(), Desired, DeltaSeconds, 6.0f));
+
+	// 검이 꽂히지 않아도(어빌리티가 알리지 않아도) 일정 시간 뒤엔 동력을 잃는다.
+	if (StateTime >= StartledMaxTime) EnterRidden();
+}
+
+void ATerStrafeDrone::TickRidden(const float DeltaSeconds)
+{
+	// 중심을 잃고 한쪽으로 꾸준히 휘어 떨어진다: 올라가던 관성이 풀리며 하강으로 넘어가고,
+	// 수평 속도는 서서히 줄면서 진행 방향이 일정한 비율로 돌아간다.
+	const FVector Location = GetActorLocation();
+	const double Descent = FMath::FInterpTo(Velocity.Z, -(double)RideDescentSpeed, DeltaSeconds, 1.5f);
+	RideHeading = RideHeading.RotateAngleAxis(RideDriftTurnRate * RideDriftSign * DeltaSeconds, FVector::UpVector);
+	RideHorizontalSpeed = FMath::FInterpTo(RideHorizontalSpeed, (double)RideDriftMinSpeed, DeltaSeconds, RideDriftSlowdown);
+	Velocity = RideHeading * RideHorizontalSpeed + FVector(0.0, 0.0, Descent);
+	SetActorLocation(Location + Velocity * DeltaSeconds);
+
+	// 기수는 탑승자가 마우스로 조준한 방향을 따라 돈다(조준이 아직 안 왔으면 사선으로 내린 채 흔들린다).
+	// 휘어 떨어지는 쪽으로 기울어져 중심을 잃은 느낌은 유지한다.
+	const double Time = StateTime;
+	const double Roll = RideDriftSign * 20.0 + FMath::Sin(Time * 3.1) * 6.0;
+	FRotator Desired;
+	if (bRideAimValid)
+	{
+		// 불안정한 기체: 마우스로 움직이는 목표 조준에서 무작위로 벗어났다가 복원력에 끌려오며, 이따금 확 쏠린다.
+		// 카메라가 이 기체의 실제 방향을 따라 보므로 화면이 마음대로 휘청거린다.
+		const double Now = GetWorld()->GetTimeSeconds();
+		// 프레임이 크게 튀어도 적분이 발산하지 않게 시간 간격에 상한을 둔다.
+		const float SwayDelta = FMath::Min(DeltaSeconds, 0.05f);
+		const float RandomScale = FMath::Sqrt(SwayDelta) * RideSwayStrength * 1.732f;
+		RideSwayVelocity.X += FMath::FRandRange(-1.0f, 1.0f) * RandomScale;
+		RideSwayVelocity.Y += FMath::FRandRange(-1.0f, 1.0f) * RandomScale * 0.7f;
+		if (RideKickStrength > 0.0f && Now >= RideNextKickTime)
+		{
+			const float Angle = FMath::FRandRange(0.0f, UE_TWO_PI);
+			const float Strength = RideKickStrength * FMath::FRandRange(0.6f, 1.2f);
+			RideSwayVelocity += FVector2D(FMath::Cos(Angle), FMath::Sin(Angle) * 0.7f) * Strength;
+			RideNextKickTime = Now + FMath::FRandRange(RideKickIntervalMin, RideKickIntervalMax);
+		}
+		RideSwayVelocity -= RideSwayOffset * RideSwayStiffness * SwayDelta;
+		RideSwayVelocity *= FMath::Exp(-RideSwayDamping * SwayDelta);
+		RideSwayOffset += RideSwayVelocity * SwayDelta;
+		const float JitterTime = static_cast<float>(Now) * 9.0f + RideNoiseSeed;
+		const double JitterYaw = FMath::PerlinNoise1D(JitterTime) * RideJitterDegrees;
+		const double JitterPitch = FMath::PerlinNoise1D(JitterTime + 71.3f) * RideJitterDegrees;
+		// 마우스를 가만히 둬도 계속 크게 휘청이는 느린 흔들림(Perlin은 보통 ±0.5 안팎이라 폭에 맞게 키운다).
+		const float WanderTime = static_cast<float>(Now) * RideWanderSpeed + RideNoiseSeed * 0.5f;
+		const double WanderYaw = FMath::PerlinNoise1D(WanderTime) * RideWanderDegrees * 2.0;
+		const double WanderPitch = FMath::PerlinNoise1D(WanderTime + 37.9f) * RideWanderDegrees * 1.4;
+
+		Desired = FRotator(
+			FMath::Clamp(FRotator::NormalizeAxis(RideAim.Pitch) + RideSwayOffset.Y + JitterPitch + WanderPitch,
+				(double)RideAimMinPitch, (double)RideAimMaxPitch),
+			RideAim.Yaw + RideSwayOffset.X + JitterYaw + WanderYaw, Roll);
+	}
+	else
+	{
+		Desired = FRotator(-RideNoseDownPitch, RideHeading.Rotation().Yaw + FMath::Sin(Time * 1.7) * 35.0, Roll);
+	}
+	SetActorRotation(FMath::RInterpTo(GetActorRotation(), Desired, DeltaSeconds, RideAimTurnSpeed));
+	UpdateRideLaser();
+
+	// 바닥에 닿았거나 너무 오래 걸리면 끝난다.
+	FHitResult Ground;
+	if (TraceGround(GetActorLocation() + FVector(0.0, 0.0, 10.0), RideGroundClearance + 10.0f, Ground, RideRider.Get())
+		|| StateTime >= RideMaxTime)
+	{
+		EndRide(StateTime >= RideMaxTime ? ETerRideEndReason::Interrupted : ETerRideEndReason::Grounded);
+		return;
+	}
+
+	// 총열이 돌기 시작한 뒤부터 쉬지 않고 쏜다.
+	if (StateTime >= SpinUpTime)
+	{
+		bFiring = true;
+		while (StateTime >= NextFireTime)
+		{
+			FireRideShot();
+			NextFireTime += FireInterval;
+		}
+	}
+}
+
+bool ATerStrafeDrone::ThrowFromRide(const FVector& Direction)
+{
+	if (!CanBeThrown()) return false;
+	PendingThrowDir = Direction.IsNearlyZero() ? GetActorForwardVector() : Direction.GetSafeNormal();
+	EndRide(ETerRideEndReason::Thrown);
+	return true;
+}
+
+void ATerStrafeDrone::EnterThrown()
+{
+	ThrowDirection = PendingThrowDir;
+	ThrowTravelled = 0.0;
+	Velocity = ThrowDirection * ThrowSpeed;
+	Hurtbox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SetFansRunning(false);
+	SetState(ETerStrafeDroneState::Thrown);
+	SetActorRotation(FRotator(ThrowDirection.Rotation().Pitch, ThrowDirection.Rotation().Yaw, 0.0));
+}
+
+void ATerStrafeDrone::TickThrown(const float DeltaSeconds)
+{
+	UWorld* World = GetWorld();
+	const FVector Old = GetActorLocation();
+	const FVector Step = ThrowDirection * ThrowSpeed * DeltaSeconds;
+	const FVector New = Old + Step;
+	AActor* Rider = ThrowRider.Get();
+
+	// 던진 드론은 출발한 모체에도 부딪힌다(모체 쪽으로 던지면 모체가 맞는다). 던진 탑승자만 제외한다.
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerDroneThrow), false, this);
+	Params.AddIgnoredActor(Rider);
+	const FCollisionShape Shape = FCollisionShape::MakeSphere(ThrowHitRadius);
+
+	// 지형은 Visibility 채널로, 적은 플레이어 공격 프로필(Enemy 오브젝트와 겹침)로 찾아 더 먼저 닿는 쪽에서 폭발한다.
+	FHitResult Geometry;
+	const bool bGeometry = World->SweepSingleByChannel(Geometry, Old, New, FQuat::Identity, ECC_Visibility, Shape, Params);
+	TArray<FHitResult> Overlaps;
+	World->SweepMultiByProfile(Overlaps, Old, New, FQuat::Identity, TEXT("PlayerAttack"), Shape, Params);
+	double ImpactTime = bGeometry ? Geometry.Time : 2.0;
+	for (const FHitResult& Hit : Overlaps)
+	{
+		AActor* Victim = Hit.GetActor();
+		const APawn* VictimPawn = Cast<APawn>(Victim);
+		if (!Victim || Victim == this || Victim == Rider || (VictimPawn && VictimPawn->IsPlayerControlled())
+			|| !Victim->Implements<UTerDamageable>()) continue;
+		ImpactTime = FMath::Min(ImpactTime, (double)Hit.Time);
+	}
+	if (ImpactTime <= 1.0)
+	{
+		Explode(Old + Step * FMath::Clamp(ImpactTime, 0.0, 1.0));
+		return;
+	}
+
+	SetActorLocation(New);
+	// 날아가는 방향을 보며 앞축으로 돈다.
+	const FRotator Facing = ThrowDirection.Rotation();
+	SetActorRotation(FRotator(Facing.Pitch, Facing.Yaw, FMath::Fmod(StateTime * ThrowSpinRate, 360.0)));
+	ThrowTravelled += Step.Size();
+	if (ThrowTravelled >= ThrowRange) Explode(New);
+}
+
+void ATerStrafeDrone::Explode(const FVector& Location)
+{
+	if (State != ETerStrafeDroneState::Thrown) return;
+	UWorld* World = GetWorld();
+	SetActorLocation(Location);
+	// 피해를 주는 동안 폭발이 다시 불리지 않게 먼저 Thrown을 벗어난다. 이 사이 폭발로 모체가 죽어
+	// 분대가 이 드론을 분해·회수하면 아래 마무리는 건너뛴다.
+	SetState(ETerStrafeDroneState::Wrecked);
+	UNiagaraSystem* FX = ThrowExplosionFX ? ThrowExplosionFX.Get() : CrashExplosionFX.Get();
+	if (FX)
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FX, Location, ThrowDirection.Rotation(),
+			FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+	}
+	OnDroneCrashed(Location);
+
+	// 반경 안의 구체·다른 드론·적에게 피해. 탑승자와 플레이어, 자기 자신은 제외한다.
+	AActor* Rider = ThrowRider.Get();
+	UAbilitySystemComponent* SourceASC = Rider ? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Rider) : nullptr;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerDroneExplosion), false, this);
+	Params.AddIgnoredActor(Rider);
+	TArray<FOverlapResult> Overlaps;
+	World->OverlapMultiByProfile(Overlaps, Location, FQuat::Identity, TEXT("PlayerAttack"),
+		FCollisionShape::MakeSphere(ThrowExplosionRadius), Params);
+	TSet<const AActor*> Damaged;
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		AActor* Victim = Overlap.GetActor();
+		const APawn* VictimPawn = Cast<APawn>(Victim);
+		if (!Victim || Victim == this || Victim == Rider || (VictimPawn && VictimPawn->IsPlayerControlled())
+			|| !Victim->Implements<UTerDamageable>() || Damaged.Contains(Victim)) continue;
+		Damaged.Add(Victim);
+
+		FHitResult Hit;
+		FVector Closest = Victim->GetActorLocation();
+		if (const UPrimitiveComponent* Component = Overlap.GetComponent()) Component->GetClosestPointOnCollision(Location, Closest);
+		Hit.HitObjectHandle = FActorInstanceHandle(Victim);
+		Hit.Component = Overlap.Component;
+		Hit.Location = Hit.ImpactPoint = Closest;
+		Hit.ImpactNormal = (Location - Closest).GetSafeNormal();
+		Hit.TraceStart = Location;
+		Hit.TraceEnd = Closest;
+
+		FTerCombatHitDispatchParams HitParams;
+		HitParams.SourceAbilitySystem = SourceASC ? SourceASC : AbilitySystem.Get();
+		HitParams.Target = Victim;
+		HitParams.SourceObject = this;
+		HitParams.HitResult = Hit;
+		HitParams.HitId = TEXT("DroneThrowExplosion");
+		HitParams.AttackSource = TerCombatGameplayTags::AttackSource_Player;
+		HitParams.AttackDirection = (Victim->GetActorLocation() - Location).GetSafeNormal();
+		HitParams.bCanBeGuarded = false;
+		HitParams.FixedDamage = ThrowExplosionDamage;
+		HitParams.PoiseDamage = ThrowExplosionPoiseDamage;
+		HitParams.ReactionStage = TerCombatGameplayTags::Reaction_Medium;
+		FTerCombatHitDispatcher::Dispatch(HitParams);
+	}
+
+	// 피해 처리 중 바깥에서 이미 분해되었거나 풀로 돌아갔다면(Wrecked가 아니거나 분해됨) 더 하지 않는다.
+	if (State != ETerStrafeDroneState::Wrecked || bBrokenApart) return;
+
+	// 폭발한 드론은 분해되어 흩어지고 잠시 뒤 풀로 돌아간다. 파편은 던진 방향으로 조금 밀린다.
+	bCrashGrounded = true;
+	Velocity = ThrowDirection * ThrowSpeed * 0.15;
+	if (CachedDroneMesh && CachedDroneMesh->GetPhysicsAsset())
+	{
+		BreakApart(Location);
+	}
+	else
+	{
+		Velocity = FVector::ZeroVector;
+	}
+}
+
+void ATerStrafeDrone::UpdateRideLaser()
+{
+	using namespace TerStrafeDronePrivate;
+	if (!CachedDroneMesh || !CachedMinigunMesh || !CachedMinigunMesh->DoesSocketExist(MuzzleSocket)) return;
+	static const FName FocusName(TEXT("Focus"));
+	if (AimConeMID) AimConeMID->SetScalarParameterValue(FocusName, 1.0f);
+
+	// 조준 연출의 렌즈에서 미니건이 향한 방향으로 가는 선(빨간 레이저). 가는 선이라 끝까지 선명하다.
+	const FVector Origin = CachedDroneMesh->GetSocketTransform(BodyBone).TransformPosition(AimLensOffset);
+	const FVector Direction = CachedMinigunMesh->GetSocketTransform(MuzzleSocket).GetUnitAxis(EAxis::X);
+	FVector End = Origin + Direction * ShotRange;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerDroneRideLaser), false, this);
+	Params.AddIgnoredActor(RideRider.Get());
+	FHitResult Hit;
+	bool bHit = GetWorld()->LineTraceSingleByChannel(Hit, Origin, End, ECC_Visibility, Params);
+	if (bHit) End = Hit.ImpactPoint;
+	// 구체·드론은 Visibility를 막지 않으므로, 탄이 맞을 표면에서 레이저를 끊는다.
+	AActor* Victim = nullptr;
+	FHitResult VictimHit;
+	FVector VictimPoint, VictimNormal;
+	if (FindRideShotVictim(Origin, End, Direction, Victim, VictimHit, VictimPoint, VictimNormal))
+	{
+		End = VictimPoint;
+		bHit = true;
+	}
+	const FVector ToEnd = End - Origin;
+	AimCone->SetWorldLocationAndRotation(Origin, ToEnd.Rotation());
+	AimCone->SetWorldScale3D(FVector(ToEnd.Size() / 100.0, 2.0 / 50.0, 2.0 / 50.0));
+	AimCone->SetVisibility(true);
+	AimDot->SetWorldLocation(End);
+	AimDot->SetWorldScale3D(FVector(0.04));
+	AimDot->SetVisibility(bHit);
+}
+
+bool ATerStrafeDrone::FindRideShotVictim(const FVector& Start, const FVector& End, const FVector& Dir, AActor*& OutVictim,
+	FHitResult& OutHit, FVector& OutPoint, FVector& OutNormal) const
+{
+	using namespace TerStrafeDronePrivate;
+	OutVictim = nullptr;
+	UWorld* World = GetWorld();
+	if (!World) return false;
+
+	// 탑승자의 공격으로 취급한다: 플레이어 공격 프로필은 Enemy 오브젝트와 겹친다. 탑승자와 자기 자신은 제외한다.
+	// 이 드론을 소환한 모체(Owner)는 일부러 무시하지 않는다.
+	AActor* Rider = RideRider.Get();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerDroneRideVictim), false, this);
+	Params.AddIgnoredActor(Rider);
+	TArray<FHitResult> Hits;
+	World->SweepMultiByProfile(Hits, Start, End, FQuat::Identity, TEXT("PlayerAttack"), FCollisionShape::MakeSphere(BulletRadius), Params);
+	double NearestDistance = TNumericLimits<double>::Max();
+	for (const FHitResult& Hit : Hits)
+	{
+		AActor* Victim = Hit.GetActor();
+		const APawn* VictimPawn = Cast<APawn>(Victim);
+		if (!Victim || Victim == this || Victim == Rider || (VictimPawn && VictimPawn->IsPlayerControlled())
+			|| !Victim->Implements<UTerDamageable>()) continue;
+
+		FVector Point = Hit.ImpactPoint;
+		FVector Normal = -Dir;
+		if (const UBoxComponent* Box = Cast<UBoxComponent>(Hit.GetComponent()))
+		{
+			// 피격 상자의 내접 타원체 표면에서 맞는다. 상자 모서리 쪽(몸 밖)을 지나는 탄은 빗나간 것이다.
+			if (!SegmentVsInscribedEllipsoid(Box, Start, End, Point, Normal)) continue;
+		}
+		else
+		{
+			Point = FMath::ClosestPointOnSegment(Hit.GetComponent() ? Hit.GetComponent()->Bounds.Origin : Victim->GetActorLocation(), Start, End);
+		}
+		const double Distance = FVector::DistSquared(Start, Point);
+		if (Distance < NearestDistance)
+		{
+			NearestDistance = Distance;
+			OutVictim = Victim;
+			OutHit = Hit;
+			OutPoint = Point;
+			OutNormal = Normal;
+		}
+	}
+	return OutVictim != nullptr;
+}
+
+void ATerStrafeDrone::SpawnTimedFX(UNiagaraSystem* System, const FVector& Location, const FRotator& Rotation, const float Duration) const
+{
+	UWorld* World = GetWorld();
+	if (!System || !World) return;
+	// 풀 재사용과 섞이지 않게 풀링하지 않고 만들고, 끝나면 스스로 사라지게 한다.
+	UNiagaraComponent* Component = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, Location, Rotation,
+		FVector::OneVector, true, true, ENCPoolMethod::None);
+	if (!Component || Duration <= 0.0f) return;
+	FTimerHandle Handle;
+	World->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(Component, [Component]()
+	{
+		// 방출만 멈추고 남은 입자는 자연스럽게 사라진다.
+		Component->Deactivate();
+	}), Duration, false);
+}
+
+FRotator ATerStrafeDrone::GetRideLookRotation() const
+{
+	using namespace TerStrafeDronePrivate;
+	if (CachedMinigunMesh && CachedMinigunMesh->DoesSocketExist(MuzzleSocket))
+	{
+		return CachedMinigunMesh->GetSocketTransform(MuzzleSocket).GetUnitAxis(EAxis::X).Rotation();
+	}
+	return GetActorRotation();
+}
+
+void ATerStrafeDrone::FireRideShot()
+{
+	using namespace TerStrafeDronePrivate;
+	if (!CachedMinigunMesh || !CachedMinigunMesh->DoesSocketExist(MuzzleSocket)) return;
+	UWorld* World = GetWorld();
+	if (!World) return;
+
+	const FTransform Muzzle = CachedMinigunMesh->GetSocketTransform(MuzzleSocket);
+	const FVector Start = Muzzle.GetLocation();
+	const FVector Dir = FMath::VRandCone(Muzzle.GetUnitAxis(EAxis::X), FMath::DegreesToRadians(RideFireSpread));
+	FVector End = Start + Dir * ShotRange;
+
+	AActor* Rider = RideRider.Get();
+	// 모체(이 드론의 Owner)도 맞는다: 탑승자만 제외하고 Owner는 무시하지 않는다.
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerDroneRideBullet), false, this);
+	Params.AddIgnoredActor(Rider);
+	FHitResult GroundHit;
+	if (World->LineTraceSingleByChannel(GroundHit, Start, End, ECC_Visibility, Params)) End = GroundHit.ImpactPoint;
+
+	// 지형 트레이스는 구체·드론(Visibility를 막지 않음)을 통과하므로, 피격 대상은 따로 찾아 가장 가까운 표면을 맞힌 것으로 본다.
+	AActor* HitVictim = nullptr;
+	FHitResult VictimHit;
+	FVector SurfacePoint = FVector::ZeroVector;
+	FVector SurfaceNormal = FVector::UpVector;
+	FindRideShotVictim(Start, End, Dir, HitVictim, VictimHit, SurfacePoint, SurfaceNormal);
+
+	if (HitVictim)
+	{
+		// 탄은 맞힌 대상의 표면에서 멈춘다. 탄착과 스파크가 거기서 터진다(뒤편 바닥이 아니라).
+		VictimHit.ImpactPoint = SurfacePoint;
+		VictimHit.Location = SurfacePoint;
+		VictimHit.ImpactNormal = SurfaceNormal;
+		VictimHit.Normal = SurfaceNormal;
+
+		UAbilitySystemComponent* SourceASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Rider);
+		FTerCombatHitDispatchParams HitParams;
+		HitParams.SourceAbilitySystem = SourceASC ? SourceASC : AbilitySystem.Get();
+		HitParams.Target = HitVictim;
+		HitParams.SourceObject = this;
+		HitParams.HitResult = VictimHit;
+		HitParams.HitId = TEXT("DroneRideMinigun");
+		HitParams.AttackSource = TerCombatGameplayTags::AttackSource_Player;
+		HitParams.AttackDirection = Dir;
+		HitParams.bCanBeGuarded = true;
+		HitParams.FixedDamage = RideBulletDamage;
+		HitParams.PoiseDamage = RideBulletPoiseDamage;
+		HitParams.ReactionStage = TerCombatGameplayTags::Reaction_Light;
+		FTerCombatHitDispatcher::Dispatch(HitParams);
+
+		if (CachedMuzzleFlash) CachedMuzzleFlash->PlayFlash();
+		const FRotator ImpactRotation = SurfaceNormal.Rotation();
+		UNiagaraSystem* ImpactFX = RideHitImpactFX ? RideHitImpactFX.Get() : BulletImpactFX.Get();
+		// 반복(루프)하는 FX 에셋이어도 공중에 남지 않도록 짧게 방출한 뒤 멈춘다.
+		SpawnTimedFX(ImpactFX, SurfacePoint, ImpactRotation, 1.0f);
+		SpawnTimedFX(RideHitSparkFX, SurfacePoint, ImpactRotation, 0.35f);
+		return;
+	}
+
+	if (CachedMuzzleFlash) CachedMuzzleFlash->PlayFlash();
+	if (BulletImpactFX && GroundHit.bBlockingHit)
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, BulletImpactFX, GroundHit.ImpactPoint,
+			GroundHit.ImpactNormal.Rotation(), FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+	}
+}
+
 void ATerStrafeDrone::StartCrash(const FVector& Push, const double MinHorizontalSpeed)
 {
 	SetState(ETerStrafeDroneState::Crashing);
@@ -867,6 +1489,13 @@ void ATerStrafeDrone::StartCrash(const FVector& Push, const double MinHorizontal
 	// 진행 방향으로 앞구르기하듯 회전하고, 약간 비튼다.
 	CrashSpinAxis = (FVector::CrossProduct(FVector::UpVector, Horizontal.GetSafeNormal()) + FMath::VRand() * 0.3).GetSafeNormal();
 	CrashSpinRate = FMath::FRandRange(260.0f, 420.0f);
+	BroadcastDownedOnce();
+}
+
+void ATerStrafeDrone::BroadcastDownedOnce()
+{
+	if (bDownedBroadcast) return;
+	bDownedBroadcast = true;
 	OnDowned.Broadcast(this);
 }
 

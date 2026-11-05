@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Player/Abilities/TerGameplayAbility_Dash.h"
+#include "Player/Abilities/TerGameplayAbility_RideDrone.h"
 #include "Player/Combat/Abilities/TerGameplayAbility_Attack.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
@@ -46,6 +47,13 @@ void UTerPlayerAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag
 	if (HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)
 		|| HasMatchingGameplayTag(TerPlayerTags::State_Action_Portal))
 	{
+		return;
+	}
+
+	// 드론에 올라탄 동안 공격 입력(좌클릭)은 일반 공격이 아니라 드론 던지기다.
+	if (InputTag == TerPlayerTags::Input_Katana && HasMatchingGameplayTag(TerPlayerTags::State_Action_Ride))
+	{
+		UTerGameplayAbility_RideDrone::RequestThrow(this);
 		return;
 	}
 
