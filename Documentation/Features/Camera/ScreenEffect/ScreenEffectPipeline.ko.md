@@ -102,7 +102,7 @@ flowchart LR
 | 요소 | 용도 | 주요 필드 | 합성 규칙 |
 |---|---|---|---|
 | FOV | 시야각 변화 | `Curve`, `Strength` | FOV 요소 적용 결과를 Project Settings의 공통 범위로 클램프 |
-| Zoom | 돌리 줌·회전 | `DistanceMode`, `DollyDistance` / `DollyRatio`·`MinimumFocusDistance`, `RotationTarget`, `FocusSource`, 두 커브, `MaxRotationAngle` | 순서대로 합성. 전진·후진 모두 기존 Camera 채널 sweep 적용 |
+| Zoom | 돌리 줌·회전 | `DistanceMode`, `DollyDistance` / `DollyRatio`·`MinimumFocusDistance`, `RotationTarget`, `FocusSource`, `bSkipRotationWhileLockedOn`, 두 커브, `MaxRotationAngle` | 순서대로 합성. 전진·후진 모두 기존 Camera 채널 sweep 적용 |
 | Shake | 엔진 카메라 셰이크 | `ShakeClass`, `Scale` | 핸들마다 독립 인스턴스. 흔들림 파형과 길이는 Shake 클래스 설정을 따른다. |
 | Offset | 카메라 위치 보정 | Additive: `Offset`<br>Absolute: `ArmLength`·피벗·좌우·상하 오프셋<br>공통: `Curve`, `BlendTime`, `CollisionSweepRadius` | 가장 최근에 시작한 하나만 적용. 새 Offset은 이전 값을 이어받아 `BlendTime`으로 섞는다. |
 | Align | 카메라 방향 정렬 | `YawSource`, `YawOffset`, `Pitch`, `Curve`, `bBlockLookInput` | 가장 최근 하나만 적용. 정렬 중에는 시점 입력을 막을 수 있다. |
@@ -125,6 +125,7 @@ flowchart LR
 - `DistanceMode=Absolute`와 `RotationTarget=Instigator`가 기존 기본값이다. `FocusRatio`는 현재 카메라–초점 거리 × `DollyRatio` × 돌리 커브 × 요소 가중치만큼 현재 시선 방향으로 이동한다. 초점이 없으면 비율 이동만 생략한다.
 - 비율 모드의 전진량은 `현재 거리 - MinimumFocusDistance` 이하로 제한한다(최소 0). 최소 잔여 거리 기본값은 30cm이고 엔트리에서 조절한다. 커브가 1이고 충돌·거리 제한이 없으면 거리 300/600cm, 비율 0.2에서 각각 60/120cm 이동한다.
 - `RotationTarget=Focus`는 이동 후 카메라에서 초점을 향한다. 초점이 없으면 회전만 생략한다. 두 회전 방식 모두 기존 `MaxRotationAngle` 제한을 유지한다.
+- `Skip Rotation While Locked On`(`bSkipRotationWhileLockedOn`) 기본값은 켜짐이다. 요청 Target인 플레이어 Character가 락온 중이면 Instigator/Focus 회전만 생략한다. 돌리 이동·충돌·다른 요소와 PP는 유지하며 락온 시작/해제는 매 프레임 즉시 반영한다. 끄면 락온 중에도 기존 회전을 적용한다. 전체 상황에서 회전을 끄려면 `RotationWeightCurve`를 비우거나 `MaxRotationAngle=0`으로 설정한다. 판정은 카메라 모드 블렌드 가중치가 아닌 `UTerLockOnComponent::IsLockedOn()` 상태를 사용한다.
 - 전진도 기존 `ECC_Camera` sphere sweep을 사용한다. Target·Instigator는 제외하고 다른 액터의 Camera 충돌 응답을 따른다. `CollisionSweepRadius=0`이면 기존 helper 규칙대로 sweep을 생략한다.
 - `FocusParameterName=None`이면 초점과 무관한 기존 PP다. 이름이 있으면 초점 UV를 매 프레임 전달한다. 초점 없음·투영 실패·카메라 뒤·화면 밖이면 그 PP 요소는 해당 프레임에 제출하지 않는다(가중치 0). 같은 머티리얼의 이전 요소로 대체하지 않는다.
 - UV는 현재 카메라의 constrained view rect 기준 0~1이다. aspect를 별도 파라미터로 넘기지 않으며 모양의 aspect 보정은 머티리얼이 담당한다. 선택 요소나 파라미터 이름이 바뀌면 이전 vector override도 기본값으로 복원한다.
@@ -264,6 +265,7 @@ UTerScreenEffectFunctions::StopScreenEffect(Handle);
 2. 버스트용 엔트리에 Zoom을 넣고 `DistanceMode=FocusRatio`, `DollyRatio`, `MinimumFocusDistance`, `RotationTarget=Focus`, 두 커브와 회전 제한을 설정한다. 초점 PP 요소의 `FocusParameterName`에는 실제 vector 파라미터 이름을 지정한다. Zoom·PP 각각의 `FocusSource` 기본값은 BodyCenter이며, 실제 타격 부위를 강조할 요소만 ImpactPoint로 바꾼다. 수치·색·커브는 모두 엔트리에 둔다.
 3. 각 에셋 Validate → 모든 설정 라이브러리를 연 상태에서 `Ter.Camera.ValidateScreenEffectLibraries` → 저장 → Experience 맵 PIE 재시작 순으로 확인한다. 라이브러리·머티리얼·공격 데이터 에셋은 사용자 작업이며 코드 변경에서 수정하지 않는다.
 4. 숄더·전투·락온에서 근거리/원거리 비율 줌, 전진 충돌, 초점 회전 제한, 화면 밖·뒤쪽 PP 무음, 재요청 초점 갱신과 종료 후 시점 복귀를 확인한다. `showdebug Camera`의 초점 유무·월드 좌표를 함께 본다.
+   - 기본 `Skip Rotation While Locked On`이 켜져 있으면 락온 중에는 줌 이동·PP만 적용되고 Zoom 회전은 없어야 한다. 옵션을 끈 경우와 락온하지 않은 경우에는 기존 회전이 적용되는지 확인한다.
 5. Walker·Boss는 기존 락온 설정(`LockOnSocketName` / `LockOnHeightRatio`)을 그대로 사용하므로 별도 `ScreenEffectFocus` 소켓이 필요 없다. 인터페이스 미구현 Character에만 이 소켓을 가슴 아래~명치에 두며, 없으면 캡슐 중심을 쓴다. 팔다리와 몸통을 번갈아 맞혀 기본 락온 pivot과 BodyCenter가 같은 기준점인지, ImpactPoint PP는 타격 부위를 따르는지 확인한다. 처치 순간에도 기본 pivot을 쓰되 시체는 락온되지 않아야 한다. 디버그 `focus`는 기본/몸통 위치, `impact`는 실제 타격 위치다. 애니메이션에 의한 소켓 이동은 다음 요청에만 반영된다.
 
 ### 5-2. 수치만 바꾸기

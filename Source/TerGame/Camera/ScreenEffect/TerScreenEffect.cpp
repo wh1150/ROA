@@ -8,6 +8,7 @@
 #include "Camera/TerCameraTags.h"
 #include "Camera/TerPlayerCameraManager.h"
 #include "Camera/CameraShakeBase.h"
+#include "Character/TerCharacter.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "GameplayTagsManager.h"
 #include "Components/CapsuleComponent.h"
@@ -17,6 +18,7 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
+#include "Player/Component/TerLockOnComponent.h"
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
 #endif
@@ -146,6 +148,16 @@ void UTerScreenEffectZoom::Apply(FTerScreenEffectContext& Context, FTerScreenEff
 	{
 		const FVector Desired = Context.POV->Location + BaseRotation.Vector() * Dolly;
 		TerScreenEffectPrivate::MoveWithCollision(Context, Desired, CollisionSweepRadius);
+	}
+
+	if (bSkipRotationWhileLockedOn)
+	{
+		const ATerCharacter* Character = Cast<ATerCharacter>(Context.GetTargetPawn());
+		const UTerLockOnComponent* LockOn = Character ? Character->GetLockOnComponent() : nullptr;
+		if (LockOn && LockOn->IsLockedOn())
+		{
+			return;
+		}
 	}
 
 	FVector LookAt = FVector::ZeroVector;

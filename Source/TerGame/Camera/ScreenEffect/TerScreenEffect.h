@@ -193,6 +193,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Zoom")
 	ETerScreenEffectZoomRotation RotationTarget = ETerScreenEffectZoomRotation::Instigator;
 
+	/** Keep dolly motion, but leave view rotation to lock-on while the target pawn is locked on. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Zoom")
+	bool bSkipRotationWhileLockedOn = true;
+
 	/** Shared by ratio distance and Focus rotation; ignored by Absolute/Instigator behavior. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Zoom")
 	ETerScreenEffectFocusSource FocusSource = ETerScreenEffectFocusSource::BodyCenter;
