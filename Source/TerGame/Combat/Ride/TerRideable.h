@@ -45,6 +45,9 @@ public:
 	/** 탑승을 시작한다. 실패하면 false. 성공하면 탑승물은 피격·락온 대상에서 빠지고 당황 상태가 된다. */
 	virtual bool BeginRide(AActor* Rider) = 0;
 
+	/** 탑승자가 올라타기 연출을 마치고 탑승물에 붙었다(검이 꽂히기 전). */
+	virtual void NotifyRiderMounted() {}
+
 	/** 머리에 검이 꽂혔다. 탑승물이 동력을 잃고 탑승자 조종 상태로 넘어간다. */
 	virtual void NotifySwordPlanted() = 0;
 

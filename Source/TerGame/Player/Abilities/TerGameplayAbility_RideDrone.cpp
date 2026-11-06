@@ -16,6 +16,8 @@
 #include "Player/Abilities/TerAbilityTask_RideAimTick.h"
 #include "Player/Component/TerLockOnComponent.h"
 #include "Player/Component/TerRideAimComponent.h"
+#include "Player/Component/TerWeaponPresentationComponent.h"
+#include "Items/Equipment/TerEquipmentTypes.h"
 #include "Player/TerPlayerTags.h"
 #include "TerLogChannels.h"
 #include "TimerManager.h"
@@ -165,21 +167,75 @@ void UTerGameplayAbility_RideDrone::BeginMount()
 	MountStartTime = RideWorld->GetTimeSeconds();
 
 	// 올라타는 몽타주가 있으면 같이 재생한다(없으면 포물선 이동만).
+	// 타이밍은 기본값으로 시작하고, 몽타주에 타이밍 섹션이 있을 때만 그 시각을 따른다.
+	ActiveTakeoffDelay = 0.0f;
+	ActiveMountDuration = MountDuration;
+	ActiveGrabTime = 0.0f;
+	ActiveSwordPlantDelay = SwordPlantDelay;
+	ActiveSwordDrawDelay = -1.0f;
+	bMountTimedByMontage = false;
+	bSwordDrawn = false;
 	MountMontage = Rideable->GetRideMountMontage();
-	if (const UAnimMontage* Montage = MountMontage.Get())
+	if (UAnimMontage* Montage = MountMontage.Get())
 	{
-		if (UAnimInstance* Anim = Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr)
+		UAnimInstance* Anim = Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+		constexpr float PlayRate = 1.0f;
+		if (Anim && Anim->Montage_Play(Montage, PlayRate) > 0.0f)
 		{
-			Anim->Montage_Play(const_cast<UAnimMontage*>(Montage));
+			ApplyMountMontageTiming(*Montage, PlayRate * Montage->RateScale);
 		}
 	}
+	if (ActiveSwordDrawDelay >= 0.0f)
+	{
+		RideWorld->GetTimerManager().SetTimer(SwordDrawTimer, this, &ThisClass::HandleSwordDraw, FMath::Max(ActiveSwordDrawDelay, UE_KINDA_SMALL_NUMBER));
+	}
 
-	if (MountDuration <= 0.0f)
+	if (ActiveTakeoffDelay + ActiveMountDuration <= 0.0f)
 	{
 		FinishMount();
 		return;
 	}
 	RideWorld->GetTimerManager().SetTimer(MountTimer, this, &ThisClass::TickMount, 1.0f / 60.0f, true);
+}
+
+void UTerGameplayAbility_RideDrone::ApplyMountMontageTiming(const UAnimMontage& Montage, float Rate)
+{
+	// 섹션 시작 시각이 연출 타이밍이다: Air(땅을 박참) → Grab(드론을 짚음) → Land(드론에 착지)
+	// → Draw(선택, 검을 꺼냄) → Plant(검이 꽂힘).
+	static const FName AirSection(TEXT("Air"));
+	static const FName GrabSection(TEXT("Grab"));
+	static const FName LandSection(TEXT("Land"));
+	static const FName DrawSection(TEXT("Draw"));
+	static const FName PlantSection(TEXT("Plant"));
+	const int32 Air = Montage.GetSectionIndex(AirSection);
+	const int32 Grab = Montage.GetSectionIndex(GrabSection);
+	const int32 Land = Montage.GetSectionIndex(LandSection);
+	const int32 Plant = Montage.GetSectionIndex(PlantSection);
+	if (Air == INDEX_NONE || Grab == INDEX_NONE || Land == INDEX_NONE || Plant == INDEX_NONE || Rate <= UE_KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+	float AirStart, GrabStart, LandStart, PlantStart, SectionEnd;
+	Montage.GetSectionStartAndEndTime(Air, AirStart, SectionEnd);
+	Montage.GetSectionStartAndEndTime(Grab, GrabStart, SectionEnd);
+	Montage.GetSectionStartAndEndTime(Land, LandStart, SectionEnd);
+	Montage.GetSectionStartAndEndTime(Plant, PlantStart, SectionEnd);
+	if (GrabStart <= AirStart || LandStart < GrabStart || PlantStart < LandStart)
+	{
+		return;
+	}
+	ActiveTakeoffDelay = AirStart / Rate;
+	ActiveMountDuration = (LandStart - AirStart) / Rate;
+	ActiveGrabTime = (GrabStart - AirStart) / Rate;
+	ActiveSwordPlantDelay = (PlantStart - LandStart) / Rate;
+	const int32 Draw = Montage.GetSectionIndex(DrawSection);
+	if (Draw != INDEX_NONE)
+	{
+		float DrawStart;
+		Montage.GetSectionStartAndEndTime(Draw, DrawStart, SectionEnd);
+		ActiveSwordDrawDelay = DrawStart / Rate;
+	}
+	bMountTimedByMontage = true;
 }
 
 void UTerGameplayAbility_RideDrone::TickMount()
@@ -192,15 +248,42 @@ void UTerGameplayAbility_RideDrone::TickMount()
 		return;
 	}
 	// 타이머는 프레임이 길면 한 프레임에 여러 번 불리므로 누적 델타가 아니라 시작 시각 기준으로 계산한다.
-	const double Elapsed = RideWorld->GetTimeSeconds() - MountStartTime;
-	const float Alpha = FMath::Clamp(static_cast<float>(Elapsed / MountDuration), 0.0f, 1.0f);
+	const double Elapsed = RideWorld->GetTimeSeconds() - MountStartTime - ActiveTakeoffDelay;
+	// 드론은 그 사이에도 움직이므로 매 틱 앵커의 현재 위치를 목표로 삼는다.
+	const FTransform Target = MountRelative * Anchor->GetComponentTransform();
+	if (Elapsed < 0.0)
+	{
+		// 도약 준비(몽타주 타이밍일 때만): 제자리에서 다가오는 드론을 마주 보도록 돈다.
+		// 몽타주는 드론 진행 방향 기준으로 몸이 뒤(180도)를 보는 자세로 시작하므로 액터는 그만큼 돌려 둔 회전에서 출발한다.
+		const float TurnAlpha = FMath::Clamp(1.0f + static_cast<float>(Elapsed / ActiveTakeoffDelay), 0.0f, 1.0f);
+		const FQuat Facing = MountStartRotation * FQuat(FVector::UpVector, UE_PI);
+		Character->SetActorLocationAndRotation(MountStartLocation, FQuat::Slerp(Facing, Target.GetRotation(), TurnAlpha));
+		return;
+	}
+	const float Alpha = ActiveMountDuration > 0.0f ? FMath::Clamp(static_cast<float>(Elapsed / ActiveMountDuration), 0.0f, 1.0f) : 1.0f;
 	if (Alpha >= 1.0f)
 	{
 		FinishMount();
 		return;
 	}
-	// 드론은 그 사이에도 움직이므로 매 틱 앵커의 현재 위치를 목표로 삼는다.
-	const FTransform Target = MountRelative * Anchor->GetComponentTransform();
+	if (bMountTimedByMontage)
+	{
+		// 몸이 도는 것은 애니메이션이 맡으므로 액터는 드론 방향을 그대로 따른다.
+		// 박차고 오르는 동안 높이를 먼저 따라잡아(빠르게 오르고 감속) 손을 짚을 때는 이미 드론 위에 있고,
+		// 그 뒤로는 짚은 손을 축으로 넘어가는 동안 앵커에 붙어 간다.
+		FVector Location = Target.GetLocation();
+		if (Elapsed < ActiveGrabTime)
+		{
+			const float GrabAlpha = FMath::Clamp(static_cast<float>(Elapsed / ActiveGrabTime), 0.0f, 1.0f);
+			const float HorizontalAlpha = 1.0f - FMath::Square(1.0f - GrabAlpha);
+			const float VerticalAlpha = 1.0f - FMath::Pow(1.0f - GrabAlpha, 3.0f);
+			Location.X = FMath::Lerp(MountStartLocation.X, Location.X, HorizontalAlpha);
+			Location.Y = FMath::Lerp(MountStartLocation.Y, Location.Y, HorizontalAlpha);
+			Location.Z = FMath::Lerp(MountStartLocation.Z, Location.Z, VerticalAlpha);
+		}
+		Character->SetActorLocationAndRotation(Location, Target.GetRotation());
+		return;
+	}
 	const float Eased = FMath::InterpEaseInOut(0.0f, 1.0f, Alpha, 2.0f);
 	FVector Location = FMath::Lerp(MountStartLocation, Target.GetLocation(), Eased);
 	Location.Z += FMath::Sin(UE_PI * Alpha) * MountArcHeight;
@@ -223,6 +306,10 @@ void UTerGameplayAbility_RideDrone::FinishMount()
 	Character->AttachToComponent(Anchor, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 	Character->SetActorRelativeTransform(MountRelative);
 	bAttached = true;
+	if (ITerRideable* Rideable = Cast<ITerRideable>(RideTarget.Get()))
+	{
+		Rideable->NotifyRiderMounted();
+	}
 
 	// 붙은 순간부터 마우스 조준을 드론에 전달한다(드론은 동력을 잃은 뒤에 따라 돈다).
 	// 카메라를 드론 방향에 프레임마다 맞춰야 하므로 고정 주기 타이머가 아니라 매 프레임 도는 태스크를 쓴다.
@@ -231,13 +318,27 @@ void UTerGameplayAbility_RideDrone::FinishMount()
 	AimTask->ReadyForActivation();
 
 	// 붙은 뒤 검이 꽂히기까지의 시간.
-	if (SwordPlantDelay > 0.0f)
+	if (ActiveSwordPlantDelay > 0.0f)
 	{
-		RideWorld->GetTimerManager().SetTimer(SwordPlantTimer, this, &ThisClass::HandleSwordPlanted, SwordPlantDelay);
+		RideWorld->GetTimerManager().SetTimer(SwordPlantTimer, this, &ThisClass::HandleSwordPlanted, ActiveSwordPlantDelay);
 	}
 	else
 	{
 		HandleSwordPlanted();
+	}
+}
+
+void UTerGameplayAbility_RideDrone::HandleSwordDraw()
+{
+	ATerCharacter* Character = RideCharacter.Get();
+	if (!IsSessionCurrent() || !Character)
+	{
+		return;
+	}
+	if (UTerWeaponPresentationComponent* Presentation = Character->FindComponentByClass<UTerWeaponPresentationComponent>())
+	{
+		bSwordDrawn = Presentation->SetWeaponPresentationStateWithAction(TerEquipmentSlots::Katana, ETerWeaponPresentationState::Action,
+			SwordGripSocketName, FTransform(SwordGripRotation), FGameplayTag());
 	}
 }
 
@@ -495,6 +596,7 @@ void UTerGameplayAbility_RideDrone::EndAbility(const FGameplayAbilitySpecHandle 
 	if (UWorld* World = RideWorld.Get())
 	{
 		World->GetTimerManager().ClearTimer(SwordPlantTimer);
+		World->GetTimerManager().ClearTimer(SwordDrawTimer);
 		World->GetTimerManager().ClearTimer(MountTimer);
 		World->GetTimerManager().ClearTimer(ThrowTimer);
 	}
@@ -531,6 +633,15 @@ void UTerGameplayAbility_RideDrone::EndAbility(const FGameplayAbilitySpecHandle 
 	if (ATerCharacter* Character = RideCharacter.Get())
 	{
 		Character->OnEndPlay.RemoveDynamic(this, &ThisClass::HandleActorEndPlay);
+		// 탑승 중 꺼낸 검은 평소처럼 다시 띄워 둔다.
+		if (bSwordDrawn)
+		{
+			bSwordDrawn = false;
+			if (UTerWeaponPresentationComponent* Presentation = Character->FindComponentByClass<UTerWeaponPresentationComponent>())
+			{
+				Presentation->SetWeaponPresentationState(TerEquipmentSlots::Katana, ETerWeaponPresentationState::Stowed);
+			}
+		}
 		// 올라타기 몽타주는 정리하지만, 던지고 뛰어내리는 몽타주는 끝까지 재생되게 둔다.
 		if (UAnimMontage* Montage = MountMontage.Get())
 		{

@@ -74,6 +74,7 @@ public:
 	/** 기총소사 중이고 지면에서 RideableHeight 이내일 때만 올라탈 수 있다. */
 	virtual bool CanBeRidden(const AActor* Rider) const override;
 	virtual bool BeginRide(AActor* Rider) override;
+	virtual void NotifyRiderMounted() override;
 	virtual void NotifySwordPlanted() override;
 	virtual void EndRide(ETerRideEndReason Reason) override;
 	virtual FTerRideEndedDelegate& GetOnRideEnded() override { return OnRideEnded; }
@@ -373,9 +374,17 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride", meta=(Units="cm", ClampMin="0"))
 	float StartledRiseHeight = 600.0f;
 
-	/** 당황한 상승 속도. 기존 복귀 상승(최대 상승각 제한)보다 빠르게 솟는다. */
+	/** 당황한 상승의 최대 속도. 탑승자가 이 상승을 따라 뛰어오르므로 너무 빠르면 점프가 비정상적으로 높아진다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride", meta=(Units="cm/s", ClampMin="1"))
-	float StartledClimbSpeed = 900.0f;
+	float StartledClimbSpeed = 350.0f;
+
+	/** 탑승자가 올라탄 뒤(검이 꽂히기 전) 당황한 상승의 최대 속도. 올라타는 동안보다 조금 더 높인다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride", meta=(Units="cm/s", ClampMin="1"))
+	float StartledMountedClimbSpeed = 450.0f;
+
+	/** 당황한 상승이 최대 속도에 다가가는 정도(작을수록 처음에 완만하게 오른다). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride", meta=(ClampMin="0"))
+	float StartledClimbInterpSpeed = 1.5f;
 
 	/** 검이 꽂혀 동력을 잃을 때 수평 속도를 얼마나 유지하는지(1이면 그대로 미끄러진다). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride", meta=(ClampMin="0", ClampMax="1"))
@@ -650,6 +659,8 @@ private:
 	FTerRideEndedDelegate OnRideEnded;
 	TWeakObjectPtr<AActor> RideRider;
 	bool bRideActive = false;
+	/** 이번 탑승에서 탑승자가 올라타기를 마치고 붙었는지(당황한 상승 속도를 고른다). */
+	bool bRiderMounted = false;
 	bool bEndingRide = false;
 	/** 추락·탑승으로 OnDowned를 이미 방송했는지(분대 활성 수가 두 번 줄지 않게). Launch/Deactivate에서 초기화. */
 	bool bDownedBroadcast = false;

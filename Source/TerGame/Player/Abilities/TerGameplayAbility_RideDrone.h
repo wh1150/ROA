@@ -73,6 +73,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Ride|Aim", meta=(Units="deg"))
 	float AimMaxPitch = 30.0f;
 
+	/** 탑승 몽타주의 Draw 섹션에서 검이 나타나는 손 소켓(카타나 평소 공격과 같은 소켓). */
+	UPROPERTY(EditDefaultsOnly, Category="Ride|Sword")
+	FName SwordGripSocketName = TEXT("GhostSamurai_Bundle");
+
+	/** 평소 쥐는 방향에 덧붙이는 소켓 기준 회전. 기본값은 칼날을 반대로 돌린 역수 쥐기. */
+	UPROPERTY(EditDefaultsOnly, Category="Ride|Sword")
+	FRotator SwordGripRotation = FRotator(0.0, 180.0, 0.0);
+
 	/** 조준점을 찾는 카메라 시선 트레이스 거리. */
 	UPROPERTY(EditDefaultsOnly, Category="Ride", meta=(ClampMin="100", Units="cm"))
 	float ThrowAimRange = 8000.0f;
@@ -92,8 +100,12 @@ private:
 	void Abort();
 	/** 앵커까지 뛰어오르는 연출을 시작한다. 끝나면 FinishMount에서 붙는다. */
 	void BeginMount();
+	/** 몽타주에 Air/Grab/Land/Plant(선택: Draw) 섹션이 있으면 그 시작 시각으로 이번 탑승의 타이밍을 정한다. */
+	void ApplyMountMontageTiming(const UAnimMontage& Montage, float Rate);
 	void TickMount();
 	void FinishMount();
+	/** 내리찍으려고 두 손을 들 때 검을 손에 역수로 꺼낸다. */
+	void HandleSwordDraw();
 	void HandleSwordPlanted();
 	void HandleRideEnded(ETerRideEndReason Reason);
 	void HandleInvalidState(FGameplayTag Tag, int32 Count);
@@ -111,6 +123,7 @@ private:
 	FDelegateHandle GuardStunHandle;
 	FDelegateHandle RideEndedHandle;
 	FTimerHandle SwordPlantTimer;
+	FTimerHandle SwordDrawTimer;
 	FTimerHandle MountTimer;
 	FTimerHandle ThrowTimer;
 	// 조종: 마우스 입력은 드론의 목표 조준(DroneAim)을 움직이고, 카메라는 드론이 실제로 보는 방향을 강제로 따라 본다.
@@ -132,6 +145,18 @@ private:
 	FQuat MountStartRotation = FQuat::Identity;
 	double MountStartTime = 0.0;
 	TWeakObjectPtr<UAnimMontage> MountMontage;
+	/** 이번 탑승에 쓰는 타이밍. BeginMount마다 기본값(UPROPERTY)이나 몽타주 섹션에서 다시 정한다. */
+	float ActiveTakeoffDelay = 0.0f;
+	float ActiveMountDuration = 0.0f;
+	/** 도약부터 손을 짚기까지(몽타주 타이밍일 때). 이때까지 드론 높이를 따라잡는다. */
+	float ActiveGrabTime = 0.0f;
+	float ActiveSwordPlantDelay = 0.0f;
+	/** 몽타주 시작부터 검을 꺼내기까지. 음수면 꺼내지 않는다. */
+	float ActiveSwordDrawDelay = -1.0f;
+	/** 이 탑승이 검을 손에 꺼냈는지(끝날 때 다시 넣는다). */
+	bool bSwordDrawn = false;
+	/** 몽타주 섹션이 타이밍을 정했는지. 이때는 몸의 회전을 애니메이션이 맡는다. */
+	bool bMountTimedByMontage = false;
 	uint8 PreviousMovementMode = 0;
 	uint8 PreviousCustomMode = 0;
 	TEnumAsByte<ECollisionEnabled::Type> PreviousCapsuleCollision = ECollisionEnabled::QueryAndPhysics;

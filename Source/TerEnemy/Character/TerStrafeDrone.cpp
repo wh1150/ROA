@@ -943,6 +943,7 @@ bool ATerStrafeDrone::BeginRide(AActor* Rider)
 	if (!CanBeRidden(Rider)) return false;
 	RideRider = Rider;
 	bRideActive = true;
+	bRiderMounted = false;
 	bEndingRide = false;
 	RideStartZ = GetActorLocation().Z;
 	RideBaseYaw = GetActorRotation().Yaw;
@@ -958,6 +959,11 @@ bool ATerStrafeDrone::BeginRide(AActor* Rider)
 	// 분대 입장에서는 이 드론이 더는 공격에 참여하지 않는다(한 번만 방송).
 	BroadcastDownedOnce();
 	return true;
+}
+
+void ATerStrafeDrone::NotifyRiderMounted()
+{
+	if (bRideActive) bRiderMounted = true;
 }
 
 void ATerStrafeDrone::NotifySwordPlanted()
@@ -1046,7 +1052,7 @@ USceneComponent* ATerStrafeDrone::GetRideAnchor(FName& OutSocket, FTransform& Ou
 void ATerStrafeDrone::TickStartled(const float DeltaSeconds)
 {
 	// 기총소사 뒤 복귀(TickRecover)와 같이 관성을 이어받아 대형 쪽으로 선회하며 감속한다.
-	// 다만 상승이 훨씬 빨라서 대형에 닿기 전에 구체의 천장 높이까지 솟는다(대형으로 돌아가지는 않는다).
+	// 다만 대형으로 돌아가지 않고 구체의 천장 높이까지 오른다. 탑승자가 따라 뛰어오르므로 상승은 완만하게 시작한다.
 	const float SpeedScale = GetSpeedScale();
 	const FVector Location = GetActorLocation();
 	FVector Heading = RideHeading;
@@ -1069,8 +1075,10 @@ void ATerStrafeDrone::TickStartled(const float DeltaSeconds)
 
 	// 목표 고도: 모체의 천장(회피 구 꼭대기). 모체 정보가 없으면 탑승 시작 고도 + StartledRiseHeight.
 	const double CeilingZ = AvoidRadius > 0.0f ? AvoidCenter.Z + AvoidRadius : RideStartZ + StartledRiseHeight;
-	const double DesiredClimb = FMath::Clamp((CeilingZ - Location.Z) * 2.0, 0.0, (double)StartledClimbSpeed);
-	const double Climb = FMath::FInterpTo(Velocity.Z, DesiredClimb, DeltaSeconds, 4.0f);
+	// 올라탄 뒤 검이 꽂히기 전까지는 조금 더 빠르게 오른다(올라타는 동안은 탑승자가 따라 뛰므로 완만하게).
+	const double MaxClimb = bRiderMounted ? StartledMountedClimbSpeed : StartledClimbSpeed;
+	const double DesiredClimb = FMath::Clamp((CeilingZ - Location.Z) * 2.0, 0.0, MaxClimb);
+	const double Climb = FMath::FInterpTo(Velocity.Z, DesiredClimb, DeltaSeconds, StartledClimbInterpSpeed);
 	Velocity = Heading * HorizontalSpeed + FVector(0.0, 0.0, Climb);
 	SetActorLocation(Location + Velocity * DeltaSeconds);
 
