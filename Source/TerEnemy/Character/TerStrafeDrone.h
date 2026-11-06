@@ -12,6 +12,8 @@
 class UAIHurtboxComponent;
 class UAnimMontage;
 class UBoxComponent;
+class UCurveFloat;
+class UTerCameraMode;
 class UMaterialInstanceDynamic;
 class UNiagaraSystem;
 class UPointLightComponent;
@@ -75,12 +77,16 @@ public:
 	virtual bool CanBeRidden(const AActor* Rider) const override;
 	virtual bool BeginRide(AActor* Rider) override;
 	virtual void NotifyRiderMounted() override;
+	virtual void BeginThrowWindup() override;
 	virtual void NotifySwordPlanted() override;
 	virtual void EndRide(ETerRideEndReason Reason) override;
 	virtual FTerRideEndedDelegate& GetOnRideEnded() override { return OnRideEnded; }
 	virtual USceneComponent* GetRideAnchor(FName& OutSocket, FTransform& OutRelative) const override;
 	virtual UAnimMontage* GetRideMountMontage() const override { return RideMountMontage; }
 	virtual UAnimMontage* GetRideThrowMontage() const override { return RideThrowMontage; }
+	virtual TSubclassOf<UTerCameraMode> GetRideCameraMode() const override { return RideCameraMode; }
+	virtual const UCurveFloat* GetRideMountTimeDilationCurve() const override { return RideMountTimeDilation; }
+	virtual const UCurveFloat* GetRideThrowTimeDilationCurve() const override { return RideThrowTimeDilation; }
 	virtual void SetRideAim(const FRotator& AimRotation) override { RideAim = AimRotation; bRideAimValid = true; }
 	/** 미니건이 지금 실제로 향한 방향. 탑승자의 카메라가 이 방향을 따라 본다. */
 	virtual FRotator GetRideLookRotation() const override;
@@ -363,6 +369,18 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride")
 	TObjectPtr<UAnimMontage> RideThrowMontage;
 
+	/** 올라타기·차기 연출 카메라 모드(UTerCameraMode_RideShot 블루프린트). 비워 두면 연출 카메라를 쓰지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride")
+	TSubclassOf<UTerCameraMode> RideCameraMode;
+
+	/** 올라타는 동안 전역 시간 배율. 가로축 = 올라타기 몽타주 시간(초), 세로축 = 배율(1 = 보통). 착지할 때까지 적용한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride")
+	TObjectPtr<UCurveFloat> RideMountTimeDilation;
+
+	/** 차기 전역 시간 배율. 가로축 = 차기 시작 후 게임 시간(초), 세로축 = 배율. 타격 후 2초까지 적용한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride")
+	TObjectPtr<UCurveFloat> RideThrowTimeDilation;
+
 	/** 탑승자 위치(RideAnchor 기준) 추가 보정. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride")
 	FTransform RideRiderRelative = FTransform::Identity;
@@ -431,7 +449,7 @@ protected:
 	 * 카메라가 드론의 실제 방향을 따라 보므로 클수록 화면이 크게 휘청거린다.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride|Sway", meta=(Units="deg/s", ClampMin="0"))
-	float RideSwayStrength = 160.0f;
+	float RideSwayStrength = 80.0f;
 
 	/** 흔들림 속도가 줄어드는 정도. 작을수록 한 방향으로 오래 휩쓸린다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride|Sway", meta=(ClampMin="0.1"))
@@ -443,7 +461,7 @@ protected:
 
 	/** 이따금 기체가 확 쏠리는 충격의 세기(도/초). 0이면 없다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride|Sway", meta=(Units="deg/s", ClampMin="0"))
-	float RideKickStrength = 140.0f;
+	float RideKickStrength = 70.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride|Sway", meta=(Units="s", ClampMin="0.1"))
 	float RideKickIntervalMin = 0.35f;
@@ -453,14 +471,14 @@ protected:
 
 	/** 잔떨림 폭(도). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride|Sway", meta=(Units="deg", ClampMin="0"))
-	float RideJitterDegrees = 1.8f;
+	float RideJitterDegrees = 0.9f;
 
 	/**
 	 * 마우스를 가만히 둬도 기체가 계속 크게 휘청이는 느리고 큰 흔들림의 폭(도).
 	 * 무작위 흔들림과 별개로 항상 더해져 화면이 한 곳에 머물지 못한다.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride|Sway", meta=(Units="deg", ClampMin="0"))
-	float RideWanderDegrees = 8.0f;
+	float RideWanderDegrees = 4.0f;
 
 	/** 큰 흔들림이 바뀌는 속도(클수록 빠르게 휘청인다). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride|Sway", meta=(ClampMin="0.05"))
@@ -498,7 +516,7 @@ protected:
 	float ThrowExplosionRadius = 500.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Throw")
-	float ThrowExplosionDamage = 80.0f;
+	float ThrowExplosionDamage = 3000.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Throw")
 	float ThrowExplosionPoiseDamage = 40.0f;
@@ -509,7 +527,7 @@ protected:
 
 	/** 탑승 중 총알이 적에게 주는 피해. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride")
-	float RideBulletDamage = 6.0f;
+	float RideBulletDamage = 18.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride")
 	float RideBulletPoiseDamage = 4.0f;
@@ -517,6 +535,17 @@ protected:
 	// --------- 연출 ---------
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|FX")
 	TObjectPtr<UNiagaraSystem> BulletImpactFX;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|FX")
+	TObjectPtr<UNiagaraSystem> BulletTrailFX;
+
+	/** SM_GunShells_SMG를 사용하는 단발 탄피 배출 시스템. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|FX")
+	TObjectPtr<UNiagaraSystem> ShellEjectionFX;
+
+	/** 미니건 메시 로컬 좌표의 약실 옆 배출 위치. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|FX", meta=(Units="cm"))
+	FVector ShellEjectionOffset = FVector(18.0, 35.0, -20.0);
 
 	/** 탑승 중 총알이 구체·드론·적의 표면에 맞았을 때의 탄착 FX. 비워 두면 BulletImpactFX를 쓴다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|FX")
@@ -593,6 +622,8 @@ private:
 	void TickCrash(float DeltaSeconds);
 	void TickBarrel(float DeltaSeconds);
 	void FireShot();
+	/** 일반 사격·탑승 사격에서 공통으로 쓰는 총구 섬광, 탄 궤적, 탄피 배출. */
+	void PlayShotFX(const FVector& Start, const FVector& End);
 	void TickStartled(float DeltaSeconds);
 	void TickRidden(float DeltaSeconds);
 	void EnterRidden();
@@ -661,6 +692,8 @@ private:
 	bool bRideActive = false;
 	/** 이번 탑승에서 탑승자가 올라타기를 마치고 붙었는지(당황한 상승 속도를 고른다). */
 	bool bRiderMounted = false;
+	/** 탑승자가 차기를 시작해 날아가기를 기다리는 중(제자리에서 흔들리기만 한다). */
+	bool bThrowWindup = false;
 	bool bEndingRide = false;
 	/** 추락·탑승으로 OnDowned를 이미 방송했는지(분대 활성 수가 두 번 줄지 않게). Launch/Deactivate에서 초기화. */
 	bool bDownedBroadcast = false;
@@ -698,7 +731,17 @@ private:
 	TWeakObjectPtr<AActor> AimedTarget;
 	FVector AimedTargetPoint = FVector::ZeroVector;
 	FVector LockedFireDirection = FVector::ForwardVector;
-	bool bAimedBurstHit = false;
+	/** 기총소사/조준 사격 한 번의 플레이어 판정 예산. 다음 사격을 시작할 때 초기화한다. */
+	struct FPlayerBulletHitState
+	{
+		int32 ContactCount = 0;
+		int32 PerfectGuardCount = 0;
+		bool bHit = false;
+		bool CanHit() const { return ContactCount < 5 && PerfectGuardCount < 3 && !bHit; }
+		void RecordResolution(const FTerDamageResolution& Resolution);
+	};
+	FPlayerBulletHitState PlayerBulletHits;
+	friend class FTerDroneBulletHitBudgetTest;
 
 	UPROPERTY(VisibleInstanceOnly, Category="Drone")
 	ETerStrafeDroneState State = ETerStrafeDroneState::Inactive;

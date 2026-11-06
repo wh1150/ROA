@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AbilitySystem/TerGameplayAbility.h"
+#include "Camera/TerCameraComponent.h"
 #include "Combat/Ride/TerRideable.h"
 #include "TerGameplayAbility_RideDrone.generated.h"
 
@@ -55,16 +56,28 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Ride", meta=(ClampMin="0", Units="s"))
 	float ThrowReleaseDelay = 0.3f;
 
-	/** 드론을 놓고 뛰어내릴 때 던지는 반대 방향으로 튕겨 나가는 속도. */
+	/** 드론을 놓고(차고) 떨어질 때 날린 반대 방향으로 튕겨 나가는 속도. */
 	UPROPERTY(EditDefaultsOnly, Category="Ride", meta=(ClampMin="0", Units="cm/s"))
-	float LeapBackSpeed = 250.0f;
+	float LeapBackSpeed = 150.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Ride", meta=(ClampMin="0", Units="cm/s"))
-	float LeapUpSpeed = 350.0f;
+	float LeapUpSpeed = 100.0f;
+
+	/** 드론 위 출발 지점에서 찰 방향의 반대쪽(드론 뒤)으로 뛰어가는 수평 거리(Kick 순간까지). */
+	UPROPERTY(EditDefaultsOnly, Category="Ride|Kick", meta=(ClampMin="0", Units="cm"))
+	float KickBackDistance = 100.0f;
+
+	/** 드론 뒤로 뛰어오르는 포물선의 높이(출발과 Kick 지점을 잇는 직선 위로 더한다). */
+	UPROPERTY(EditDefaultsOnly, Category="Ride|Kick", meta=(Units="cm"))
+	float KickJumpHeight = 110.0f;
+
+	/** Kick 순간 출발 지점보다 얼마나 내려와 있는지. 발이 드론에 닿는 높이는 이 값과 KickJumpHeight로 맞춘다. */
+	UPROPERTY(EditDefaultsOnly, Category="Ride|Kick", meta=(Units="cm"))
+	float KickDropHeight = 185.0f;
 
 	/** 마우스 입력이 드론 조준에 반영되는 배율. */
 	UPROPERTY(EditDefaultsOnly, Category="Ride|Aim", meta=(ClampMin="0"))
-	float AimInputScale = 1.0f;
+	float AimInputScale = 0.5f;
 
 	/** 조준 상하 한계(도). 드론의 RideAimMinPitch/MaxPitch와 맞춘다. */
 	UPROPERTY(EditDefaultsOnly, Category="Ride|Aim", meta=(Units="deg"))
@@ -81,6 +94,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Ride|Sword")
 	FRotator SwordGripRotation = FRotator(0.0, 180.0, 0.0);
 
+	/** 연출 카메라가 풀린 뒤 평소 카메라로 넘어가는 동안 마우스 입력(드론 조준)을 무시하는 시간. */
+	UPROPERTY(EditDefaultsOnly, Category="Ride|Camera", meta=(ClampMin="0", Units="s"))
+	float RideCameraReleaseInputBlock = 0.6f;
+
 	/** 조준점을 찾는 카메라 시선 트레이스 거리. */
 	UPROPERTY(EditDefaultsOnly, Category="Ride", meta=(ClampMin="100", Units="cm"))
 	float ThrowAimRange = 8000.0f;
@@ -88,8 +105,23 @@ protected:
 private:
 	void BeginThrow();
 	void ReleaseThrow();
-	/** 카메라 중앙이 가리키는 지점을 향한 드론에서의 방향. */
-	FVector ComputeThrowDirection() const;
+	/** 카메라 중앙이 가리키는 지점(드론·탑승자 제외 트레이스). */
+	FVector ComputeAimPoint() const;
+	/** 드론에서 AimPoint로 향하는 방향(너무 가까우면 카메라 시선 방향). */
+	FVector DirectionToAimPoint(const FVector& AimPoint) const;
+	/** 몽타주에 Air/Kick 섹션이 있으면 드론에서 떨어져 뒤로 뛰어올랐다가 Kick 지점으로 내려오는 경로를 시작한다. */
+	bool BeginKickJump(const UAnimMontage& Montage, float Rate);
+	UFUNCTION()
+	void TickKick();
+	/** 탑승물이 정한 연출 카메라를 이 프로필 샷으로 요청한다. 모드가 없으면 아무것도 하지 않는다. */
+	FTerCameraRequestHandle PushRideCamera(FGameplayTag ProfileTag);
+	/** 연출 카메라가 시점을 잡고 있거나 막 풀려 평소 카메라로 넘어가는 중인지(이때 마우스 입력은 드론 조준에 쓰지 않는다). */
+	bool IsRideCameraDirected() const;
+	/** Curve를 Time에서 읽어 전역 시간 배율로 둔다. */
+	void ApplyRideTimeDilation(const UCurveFloat* Curve, float Time);
+	void ResetRideTimeDilation();
+	/** 탑승 중 꺼낸 검을 다시 띄운다. */
+	void StowRideSword();
 	UFUNCTION()
 	void TickAim();
 
@@ -102,6 +134,7 @@ private:
 	void BeginMount();
 	/** 몽타주에 Air/Grab/Land/Plant(선택: Draw) 섹션이 있으면 그 시작 시각으로 이번 탑승의 타이밍을 정한다. */
 	void ApplyMountMontageTiming(const UAnimMontage& Montage, float Rate);
+	UFUNCTION()
 	void TickMount();
 	void FinishMount();
 	/** 내리찍으려고 두 손을 들 때 검을 손에 역수로 꺼낸다. */
@@ -126,6 +159,30 @@ private:
 	FTimerHandle SwordDrawTimer;
 	FTimerHandle MountTimer;
 	FTimerHandle ThrowTimer;
+	FTimerHandle KickTimer;
+	/** 좌클릭한 순간 카메라가 가리킨 지점. 차기가 끝날 때까지 카메라가 여기를 보고, 드론도 여기로 날린다. */
+	FVector ThrowAimPoint = FVector::ZeroVector;
+	FVector KickStartLocation = FVector::ZeroVector;
+	FVector KickLocation = FVector::ZeroVector;
+	double KickStartTime = 0.0;
+	float ActiveKickAirTime = 0.0f;
+	float ActiveKickTime = 0.0f;
+	/** 차기 경로를 어빌리티가 직접 움직이는 중인지(몽타주에 Air/Kick 섹션이 있을 때). */
+	bool bKickJump = false;
+	/** 올라타기·차기 위치를 매 프레임 움직이는 태스크(슬로우모션에서도 끊기지 않게 타이머 대신 쓴다). */
+	TWeakObjectPtr<class UTerAbilityTask_RideAimTick> MountTickTask;
+	TWeakObjectPtr<class UTerAbilityTask_RideAimTick> KickTickTask;
+	TWeakObjectPtr<const UCurveFloat> MountTimeDilationCurve;
+	TWeakObjectPtr<const UCurveFloat> ThrowTimeDilationCurve;
+	/** 이 탑승이 전역 시간 배율을 바꿨는지(끝날 때 1로 되돌린다). */
+	bool bTimeDilated = false;
+	TWeakObjectPtr<UTerCameraComponent> RideCamera;
+	FTerCameraRequestHandle MountCameraRequest;
+	/** 조종 중 어깨 너머 카메라. 이 카메라가 있으면 마우스 입력은 카메라가 잡아 둔 외부 회전 변화량에서 읽는다. */
+	FTerCameraRequestHandle SteerCameraRequest;
+	/** 차기 연출 카메라. 어빌리티가 끝난 뒤에도 샷이 끝날 때까지 남으므로 타이머가 지운다. */
+	FTerCameraRequestHandle KickCameraRequest;
+	double CameraInputBlockUntil = 0.0;
 	// 조종: 마우스 입력은 드론의 목표 조준(DroneAim)을 움직이고, 카메라는 드론이 실제로 보는 방향을 강제로 따라 본다.
 	FRotator DroneAim = FRotator::ZeroRotator;
 	FRotator LastControlRotation = FRotator::ZeroRotator;

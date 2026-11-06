@@ -17,6 +17,11 @@
 #include "Player/Component/TerLockOnComponent.h"
 #include "Player/Component/TerRideAimComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
+#include "Camera/Mode/TerCameraMode_RideShot.h"
+#include "Camera/TerCameraTags.h"
+#include "Curves/CurveFloat.h"
+#include "Containers/Ticker.h"
+#include "Kismet/GameplayStatics.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "Player/TerPlayerTags.h"
 #include "TerLogChannels.h"
@@ -190,12 +195,65 @@ void UTerGameplayAbility_RideDrone::BeginMount()
 		RideWorld->GetTimerManager().SetTimer(SwordDrawTimer, this, &ThisClass::HandleSwordDraw, FMath::Max(ActiveSwordDrawDelay, UE_KINDA_SMALL_NUMBER));
 	}
 
+	// 연출(카메라·슬로우모션)은 탑승물이 정한 것을 쓴다. 슬로우는 착지까지, 카메라는 검이 꽂힐 때까지.
+	MountTimeDilationCurve = Rideable->GetRideMountTimeDilationCurve();
+	MountCameraRequest = PushRideCamera(TerCameraTags::Profile_Ride_Mount);
+
 	if (ActiveTakeoffDelay + ActiveMountDuration <= 0.0f)
 	{
 		FinishMount();
 		return;
 	}
-	RideWorld->GetTimerManager().SetTimer(MountTimer, this, &ThisClass::TickMount, 1.0f / 60.0f, true);
+	// 슬로우모션에서도 끊기지 않게 고정 주기 타이머가 아니라 매 프레임 움직인다.
+	UTerAbilityTask_RideAimTick* Task = UTerAbilityTask_RideAimTick::Create(this);
+	Task->Ticked.AddDynamic(this, &ThisClass::TickMount);
+	Task->ReadyForActivation();
+	MountTickTask = Task;
+	TickMount();
+}
+
+FTerCameraRequestHandle UTerGameplayAbility_RideDrone::PushRideCamera(const FGameplayTag ProfileTag)
+{
+	const ITerRideable* Rideable = Cast<ITerRideable>(RideTarget.Get());
+	const TSubclassOf<UTerCameraMode> ModeClass = Rideable ? Rideable->GetRideCameraMode() : nullptr;
+	UTerCameraComponent* Camera = UTerCameraComponent::FindCameraComponent(RideCharacter.Get());
+	if (!ModeClass || !Camera)
+	{
+		return FTerCameraRequestHandle();
+	}
+	RideCamera = Camera;
+	return Camera->PushCameraRequest(ModeClass, TerCameraTags::Request_Ride, ProfileTag, RideTarget.Get());
+}
+
+bool UTerGameplayAbility_RideDrone::IsRideCameraDirected() const
+{
+	const UWorld* World = RideWorld.Get();
+	return MountCameraRequest.IsValid() || KickCameraRequest.IsValid()
+		|| (World && World->GetTimeSeconds() < CameraInputBlockUntil);
+}
+
+void UTerGameplayAbility_RideDrone::ApplyRideTimeDilation(const UCurveFloat* Curve, const float Time)
+{
+	UWorld* World = RideWorld.Get();
+	if (!Curve || !World)
+	{
+		return;
+	}
+	UGameplayStatics::SetGlobalTimeDilation(World, FMath::Clamp(Curve->GetFloatValue(Time), 0.01f, 20.0f));
+	bTimeDilated = true;
+}
+
+void UTerGameplayAbility_RideDrone::ResetRideTimeDilation()
+{
+	if (!bTimeDilated)
+	{
+		return;
+	}
+	bTimeDilated = false;
+	if (UWorld* World = RideWorld.Get())
+	{
+		UGameplayStatics::SetGlobalTimeDilation(World, 1.0f);
+	}
 }
 
 void UTerGameplayAbility_RideDrone::ApplyMountMontageTiming(const UAnimMontage& Montage, float Rate)
@@ -247,8 +305,10 @@ void UTerGameplayAbility_RideDrone::TickMount()
 		Abort();
 		return;
 	}
-	// 타이머는 프레임이 길면 한 프레임에 여러 번 불리므로 누적 델타가 아니라 시작 시각 기준으로 계산한다.
-	const double Elapsed = RideWorld->GetTimeSeconds() - MountStartTime - ActiveTakeoffDelay;
+	// 누적 델타가 아니라 시작 시각 기준으로 계산한다(게임 시간이라 몽타주 시간과 같다).
+	const double MontageTime = RideWorld->GetTimeSeconds() - MountStartTime;
+	ApplyRideTimeDilation(MountTimeDilationCurve.Get(), static_cast<float>(MontageTime));
+	const double Elapsed = MontageTime - ActiveTakeoffDelay;
 	// 드론은 그 사이에도 움직이므로 매 틱 앵커의 현재 위치를 목표로 삼는다.
 	const FTransform Target = MountRelative * Anchor->GetComponentTransform();
 	if (Elapsed < 0.0)
@@ -298,6 +358,12 @@ void UTerGameplayAbility_RideDrone::FinishMount()
 	{
 		World->GetTimerManager().ClearTimer(MountTimer);
 	}
+	if (UTerAbilityTask_RideAimTick* Task = MountTickTask.Get())
+	{
+		Task->EndTask();
+	}
+	// 슬로우모션은 착지까지다.
+	ResetRideTimeDilation();
 	if (!IsSessionCurrent() || !Character || !Anchor)
 	{
 		Abort();
@@ -348,6 +414,60 @@ void UTerGameplayAbility_RideDrone::TickAim()
 	ITerRideable* Rideable = Cast<ITerRideable>(RideTarget.Get());
 	if (!IsSessionCurrent() || !Rideable || !Target || !RideController.IsValid())
 	{
+		return;
+	}
+	if (SteerCameraRequest.IsValid() && !bThrowing)
+	{
+		// 조종 카메라가 드론이 바라보는 방향을 따라 시점을 잡는다. 마우스가 움직인 만큼(카메라가 덮어쓰기 전의 변화량)을
+		// 드론의 목표 조준에 더한다.
+		const UTerCameraComponent* Camera = RideCamera.Get();
+		const FRotator Input = Camera ? Camera->GetExternalControlRotationDelta() : FRotator::ZeroRotator;
+		DroneAim.Yaw = FRotator::NormalizeAxis(DroneAim.Yaw + Input.Yaw * AimInputScale);
+		DroneAim.Pitch = FMath::Clamp(FRotator::NormalizeAxis(DroneAim.Pitch + Input.Pitch * AimInputScale),
+			static_cast<double>(AimMinPitch), static_cast<double>(AimMaxPitch));
+		DroneAim.Roll = 0.0;
+		Rideable->SetRideAim(DroneAim);
+		if (UTerRideAimComponent* Comp = AimComponent.Get())
+		{
+			Comp->AimRotation = DroneAim;
+			const FRotator Delta = (DroneAim - Target->GetActorRotation()).GetNormalized();
+			Comp->AimYawDelta = Delta.Yaw;
+			Comp->AimPitchDelta = Delta.Pitch;
+		}
+		return;
+	}
+	if (IsRideCameraDirected())
+	{
+		// 연출 카메라가 시점을 잡고 있다(컨트롤 회전은 카메라가 매 프레임 쓴다). 그 변화를 마우스 입력으로 읽지 않고,
+		// 드론의 목표 조준도 그대로 둔다(조종 전이라면 카메라를 따라 둔다).
+		const FRotator Control = RideController->GetControlRotation();
+		if (!bSteering)
+		{
+			DroneAim = Control;
+		}
+		LastControlRotation = Control;
+		Rideable->SetRideAim(DroneAim);
+		return;
+	}
+	if (bThrowing)
+	{
+		// 좌클릭 뒤에는 마우스를 무시하고 카메라가 클릭한 지점을 계속 본다(뛰어내리며 시점이 움직여도 같은 곳).
+		FVector ViewLocation;
+		FRotator ViewRotation;
+		RideController->GetPlayerViewPoint(ViewLocation, ViewRotation);
+		FRotator Look = (ThrowAimPoint - ViewLocation).Rotation();
+		Look.Roll = 0.0;
+		if (const APlayerController* PlayerController = Cast<APlayerController>(RideController.Get()))
+		{
+			if (const APlayerCameraManager* CameraManager = PlayerController->PlayerCameraManager)
+			{
+				Look.Pitch = FMath::Clamp(FRotator::NormalizeAxis(Look.Pitch),
+					static_cast<double>(CameraManager->ViewPitchMin), static_cast<double>(CameraManager->ViewPitchMax));
+			}
+		}
+		RideController->SetControlRotation(Look);
+		LastControlRotation = Look;
+		Rideable->SetRideAim(DroneAim);
 		return;
 	}
 	const FRotator Control = RideController->GetControlRotation();
@@ -414,7 +534,7 @@ void UTerGameplayAbility_RideDrone::RequestThrow(UAbilitySystemComponent* Abilit
 	}
 }
 
-FVector UTerGameplayAbility_RideDrone::ComputeThrowDirection() const
+FVector UTerGameplayAbility_RideDrone::ComputeAimPoint() const
 {
 	const ATerCharacter* Character = RideCharacter.Get();
 	const AActor* Target = RideTarget.Get();
@@ -422,25 +542,125 @@ FVector UTerGameplayAbility_RideDrone::ComputeThrowDirection() const
 	UWorld* World = RideWorld.Get();
 	if (!Character || !Target || !Controller || !World)
 	{
-		return Character ? Character->GetActorForwardVector() : FVector::ForwardVector;
+		const AActor* Origin = Target ? Target : Character;
+		return Origin ? Origin->GetActorLocation() + Origin->GetActorForwardVector() * ThrowAimRange : FVector::ZeroVector;
 	}
-	// 카메라 중앙이 가리키는 지점을 찾고, 드론에서 그 지점으로 날린다(시차 때문에 시선 방향 그대로는 빗나간다).
+	// 카메라 중앙이 가리키는 지점을 찾는다(드론에서 그 지점으로 날려야 시차 없이 조준점에 맞는다).
 	FVector ViewLocation;
 	FRotator ViewRotation;
 	Controller->GetPlayerViewPoint(ViewLocation, ViewRotation);
-	const FVector ViewDirection = ViewRotation.Vector();
-	const FVector End = ViewLocation + ViewDirection * ThrowAimRange;
+	const FVector End = ViewLocation + ViewRotation.Vector() * ThrowAimRange;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerRideThrowAim), false, Character);
 	Params.AddIgnoredActor(Target);
 	FHitResult Hit;
-	const FVector AimPoint = World->LineTraceSingleByChannel(Hit, ViewLocation, End, ECC_Visibility, Params) ? Hit.ImpactPoint : End;
-	const FVector ToAim = AimPoint - Target->GetActorLocation();
-	return ToAim.SizeSquared() > FMath::Square(300.0) ? ToAim.GetSafeNormal() : ViewDirection;
+	return World->LineTraceSingleByChannel(Hit, ViewLocation, End, ECC_Visibility, Params) ? Hit.ImpactPoint : End;
+}
+
+FVector UTerGameplayAbility_RideDrone::DirectionToAimPoint(const FVector& AimPoint) const
+{
+	const AActor* Target = RideTarget.Get();
+	const FVector ToAim = Target ? AimPoint - Target->GetActorLocation() : FVector::ZeroVector;
+	if (ToAim.SizeSquared() > FMath::Square(300.0))
+	{
+		return ToAim.GetSafeNormal();
+	}
+	FVector ViewLocation;
+	FRotator ViewRotation;
+	if (const AController* Controller = RideController.Get())
+	{
+		Controller->GetPlayerViewPoint(ViewLocation, ViewRotation);
+		return ViewRotation.Vector();
+	}
+	return Target ? Target->GetActorForwardVector() : FVector::ForwardVector;
+}
+
+void UTerGameplayAbility_RideDrone::StowRideSword()
+{
+	if (!bSwordDrawn)
+	{
+		return;
+	}
+	bSwordDrawn = false;
+	ATerCharacter* Character = RideCharacter.Get();
+	if (UTerWeaponPresentationComponent* Presentation = Character ? Character->FindComponentByClass<UTerWeaponPresentationComponent>() : nullptr)
+	{
+		Presentation->SetWeaponPresentationState(TerEquipmentSlots::Katana, ETerWeaponPresentationState::Stowed);
+	}
+}
+
+bool UTerGameplayAbility_RideDrone::BeginKickJump(const UAnimMontage& Montage, const float Rate)
+{
+	static const FName AirSection(TEXT("Air"));
+	static const FName KickSection(TEXT("Kick"));
+	const int32 Air = Montage.GetSectionIndex(AirSection);
+	const int32 Kick = Montage.GetSectionIndex(KickSection);
+	ATerCharacter* Character = RideCharacter.Get();
+	const AActor* Target = RideTarget.Get();
+	if (Air == INDEX_NONE || Kick == INDEX_NONE || Rate <= UE_KINDA_SMALL_NUMBER || !Character || !Target)
+	{
+		return false;
+	}
+	float AirStart, KickStart, SectionEnd;
+	Montage.GetSectionStartAndEndTime(Air, AirStart, SectionEnd);
+	Montage.GetSectionStartAndEndTime(Kick, KickStart, SectionEnd);
+	if (KickStart <= AirStart)
+	{
+		return false;
+	}
+	ActiveKickAirTime = AirStart / Rate;
+	ActiveKickTime = KickStart / Rate;
+
+	// Kick 지점: 드론 위 출발 지점에서 찰 방향(조준점 쪽)의 반대편으로 KickBackDistance, 아래로 KickDropHeight.
+	FVector KickDirection = (ThrowAimPoint - Target->GetActorLocation()).GetSafeNormal2D();
+	if (KickDirection.IsNearlyZero())
+	{
+		KickDirection = Character->GetActorForwardVector().GetSafeNormal2D();
+	}
+
+	// 드론에서 떨어져 경로를 직접 움직인다. 액터는 찰 방향을 계속 보고, 몸이 도는 것은 애니메이션이 맡는다.
+	Character->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+	bAttached = false;
+	Character->SetActorRotation(KickDirection.ToOrientationQuat());
+	KickStartLocation = Character->GetActorLocation();
+	KickLocation = KickStartLocation - KickDirection * KickBackDistance - FVector(0.0, 0.0, KickDropHeight);
+	KickStartTime = RideWorld->GetTimeSeconds();
+	bKickJump = true;
+	// 슬로우모션에서도 끊기지 않게 매 프레임 움직인다. 타격 순간은 게임 시간 타이머라 몽타주 시간과 맞는다.
+	UTerAbilityTask_RideAimTick* Task = UTerAbilityTask_RideAimTick::Create(this);
+	Task->Ticked.AddDynamic(this, &ThisClass::TickKick);
+	Task->ReadyForActivation();
+	KickTickTask = Task;
+	RideWorld->GetTimerManager().SetTimer(ThrowTimer, this, &ThisClass::ReleaseThrow, FMath::Max(ActiveKickTime, UE_KINDA_SMALL_NUMBER));
+	TickKick();
+	return true;
+}
+
+void UTerGameplayAbility_RideDrone::TickKick()
+{
+	ATerCharacter* Character = RideCharacter.Get();
+	if (!IsSessionCurrent() || !Character)
+	{
+		Abort();
+		return;
+	}
+	// 박차기 전까지는 드론 위에 있고, 그 뒤로는 뒤로 뛰어올랐다가 타격 지점으로 내려온다(시작 시각 기준으로 계산).
+	const double Elapsed = RideWorld->GetTimeSeconds() - KickStartTime;
+	ApplyRideTimeDilation(ThrowTimeDilationCurve.Get(), static_cast<float>(Elapsed));
+	if (Elapsed <= ActiveKickAirTime)
+	{
+		Character->SetActorLocation(KickStartLocation);
+		return;
+	}
+	const float Alpha = FMath::Clamp(static_cast<float>((Elapsed - ActiveKickAirTime) / (ActiveKickTime - ActiveKickAirTime)), 0.0f, 1.0f);
+	const float Eased = FMath::InterpEaseInOut(0.0f, 1.0f, Alpha, 1.6f);
+	FVector Location = FMath::Lerp(KickStartLocation, KickLocation, Eased);
+	Location.Z = FMath::Lerp(KickStartLocation.Z, KickLocation.Z, Alpha) + 4.0f * KickJumpHeight * Alpha * (1.0f - Alpha);
+	Character->SetActorLocation(Location);
 }
 
 void UTerGameplayAbility_RideDrone::BeginThrow()
 {
-	const ITerRideable* Rideable = Cast<ITerRideable>(RideTarget.Get());
+	ITerRideable* Rideable = Cast<ITerRideable>(RideTarget.Get());
 	ATerCharacter* Character = RideCharacter.Get();
 	if (bThrowing || !IsSessionCurrent() || !bAttached || !bRideBegun || !Rideable || !Character || !Rideable->CanBeThrown())
 	{
@@ -452,14 +672,50 @@ void UTerGameplayAbility_RideDrone::BeginThrow()
 	{
 		Comp->bThrowing = true;
 	}
+	// 클릭한 지점을 고정한다: 카메라는 여기를 보고, 드론은 여기로 날아간다.
+	ThrowAimPoint = ComputeAimPoint();
+	// 드론은 날아가기 전까지 제자리에서 흔들리며 기다린다.
+	Rideable->BeginThrowWindup();
+	// 꽂아 두었던 검은 뛰어내리며 다시 띄운다.
+	StowRideSword();
+	// 슬로우모션 커브와 카메라는 드론을 찬 뒤에도 이어진다.
+	ThrowTimeDilationCurve = Rideable->GetRideThrowTimeDilationCurve();
+	// 조종 카메라는 놓고(차기 카메라가 끝나면 평소 카메라로 돌아가야 한다), 차기 카메라가 지금 시점에서 이어받는다.
+	if (SteerCameraRequest.IsValid())
+	{
+		if (UTerCameraComponent* Camera = RideCamera.Get())
+		{
+			Camera->RemoveCameraRequest(SteerCameraRequest);
+		}
+		SteerCameraRequest.Reset();
+	}
+	KickCameraRequest = PushRideCamera(TerCameraTags::Profile_Ride_Kick);
+	if (KickCameraRequest.IsValid())
+	{
+		const TSubclassOf<UTerCameraMode> ModeClass = Rideable->GetRideCameraMode();
+		const UTerCameraMode_RideShot* Shot = ModeClass ? Cast<UTerCameraMode_RideShot>(ModeClass->GetDefaultObject()) : nullptr;
+		const float Duration = Shot ? Shot->GetShotDuration(TerCameraTags::Profile_Ride_Kick) : 0.0f;
+		TWeakObjectPtr<UTerCameraComponent> WeakCamera = RideCamera;
+		FTerCameraRequestHandle Handle = KickCameraRequest;
+		FTimerHandle RemoveTimer;
+		RideWorld->GetTimerManager().SetTimer(RemoveTimer, FTimerDelegate::CreateWeakLambda(RideCamera.Get(), [WeakCamera, Handle]() mutable
+		{
+			if (UTerCameraComponent* Camera = WeakCamera.Get())
+			{
+				Camera->RemoveCameraRequest(Handle);
+			}
+		}), FMath::Max(Duration, 0.1f), false);
+	}
 
-	// 던지는 몽타주(뛰어내리며 검을 휘두름). 없으면 타이머만으로 진행한다.
+	// 날리는 몽타주(뒤로 뛰어 한 바퀴 돌며 돌려차기). Air/Kick 섹션이 있으면 그 시각으로 점프 경로와 타격 순간을 정한다.
 	ThrowMontage = Rideable->GetRideThrowMontage();
 	if (UAnimMontage* Montage = ThrowMontage.Get())
 	{
-		if (UAnimInstance* Anim = Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr)
+		UAnimInstance* Anim = Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+		constexpr float PlayRate = 1.0f;
+		if (Anim && Anim->Montage_Play(Montage, PlayRate) > 0.0f && BeginKickJump(*Montage, PlayRate * Montage->RateScale))
 		{
-			Anim->Montage_Play(Montage);
+			return;
 		}
 	}
 
@@ -492,12 +748,53 @@ void UTerGameplayAbility_RideDrone::ReleaseThrow()
 		return;
 	}
 	bThrowReleased = true;
-	// 놓는 순간의 조준 방향으로 던진다. 성공하면 드론이 EndRide(Thrown)를 방송해 이 어빌리티가 끝난다.
-	const FVector Direction = ComputeThrowDirection();
+	if (UWorld* World = RideWorld.Get())
+	{
+		World->GetTimerManager().ClearTimer(KickTimer);
+	}
+	if (UTerAbilityTask_RideAimTick* Task = KickTickTask.Get())
+	{
+		Task->EndTask();
+	}
+	// ThrowFromRide가 동기적으로 어빌리티를 끝내므로, 이어 재생할 커브와 시각을 먼저 보관한다.
+	const TWeakObjectPtr<UWorld> TailWorld = RideWorld;
+	const TWeakObjectPtr<const UCurveFloat> TailCurve = ThrowTimeDilationCurve;
+	const double ReleaseTime = RideWorld->GetTimeSeconds();
+	const float CurveOffset = bKickJump ? static_cast<float>(ReleaseTime - KickStartTime) : 0.0f;
+	// 클릭한 지점으로 날린다. 성공하면 드론이 EndRide(Thrown)를 방송해 이 어빌리티가 끝난다.
+	const FVector Direction = DirectionToAimPoint(ThrowAimPoint);
 	LeapDirection = Direction.GetSafeNormal2D();
 	bLeapOff = true;
-	if (!Rideable->ThrowFromRide(Direction))
+	if (Rideable->ThrowFromRide(Direction))
 	{
+		if (TailCurve.IsValid() && TailWorld.IsValid())
+		{
+			// 탑승 어빌리티 수명과 분리해, 같은 게임 시간 축으로 타격 후 2초까지 읽는다.
+			UGameplayStatics::SetGlobalTimeDilation(TailWorld.Get(), FMath::Clamp(TailCurve->GetFloatValue(CurveOffset), 0.01f, 20.0f));
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([TailWorld, TailCurve, ReleaseTime, CurveOffset](float)
+			{
+				UWorld* World = TailWorld.Get();
+				if (!World || World->bIsTearingDown)
+				{
+					return false;
+				}
+				const float Elapsed = static_cast<float>(World->GetTimeSeconds() - ReleaseTime);
+				const bool bFinished = Elapsed >= 2.0f || !TailCurve.IsValid();
+				UGameplayStatics::SetGlobalTimeDilation(World, bFinished ? 1.0f
+					: FMath::Clamp(TailCurve->GetFloatValue(CurveOffset + Elapsed), 0.01f, 20.0f));
+				return !bFinished;
+			}));
+		}
+	}
+	else
+	{
+		ResetRideTimeDilation();
+		if (bKickJump)
+		{
+			// 이미 드론에서 떨어져 뛰어내린 뒤라 조종으로 되돌릴 수 없다. 탑승을 끝내고 떨어진다.
+			Abort();
+			return;
+		}
 		// 던지지 못했다(그 사이 상태가 바뀜): 던지기 준비를 모두 되돌리고 계속 조종한다.
 		bLeapOff = false;
 		bThrowing = false;
@@ -530,6 +827,34 @@ void UTerGameplayAbility_RideDrone::HandleSwordPlanted()
 	if (!IsSessionCurrent() || !bRideBegun)
 	{
 		return;
+	}
+	// 연출 카메라가 바라보던 방향 대신 드론의 현재 진행 방향에서 조종을 시작한다.
+	if (const AActor* Target = RideTarget.Get())
+	{
+		const FVector Velocity = Target->GetVelocity();
+		DroneAim = Velocity.IsNearlyZero(1.0f) ? Target->GetActorRotation() : Velocity.Rotation();
+		DroneAim.Pitch = FMath::Clamp(FRotator::NormalizeAxis(DroneAim.Pitch),
+			static_cast<double>(AimMinPitch), static_cast<double>(AimMaxPitch));
+		DroneAim.Roll = 0.0;
+		if (ITerRideable* Rideable = Cast<ITerRideable>(RideTarget.Get()))
+		{
+			Rideable->SetRideAim(DroneAim);
+		}
+	}
+	// 올라타기 연출 카메라에서 조종 카메라(어깨 너머)로 넘어간다. 조종 카메라가 없으면 평소 카메라로 돌아가며,
+	// 그동안의 시점 변화는 마우스 입력으로 읽지 않는다.
+	SteerCameraRequest = PushRideCamera(TerCameraTags::Profile_Ride_Steer);
+	if (MountCameraRequest.IsValid())
+	{
+		if (UTerCameraComponent* Camera = RideCamera.Get())
+		{
+			Camera->RemoveCameraRequest(MountCameraRequest);
+		}
+		MountCameraRequest.Reset();
+		if (!SteerCameraRequest.IsValid())
+		{
+			CameraInputBlockUntil = RideWorld->GetTimeSeconds() + RideCameraReleaseInputBlock;
+		}
 	}
 	// 이 순간부터 마우스는 카메라가 아니라 드론을 움직인다.
 	bSteering = true;
@@ -593,10 +918,26 @@ void UTerGameplayAbility_RideDrone::EndAbility(const FGameplayAbilitySpecHandle 
 		return;
 	}
 	bEnding = true;
+	ResetRideTimeDilation();
+	// 올라타기·조종 카메라는 탑승과 함께 놓는다(차기 카메라는 샷이 끝날 때 타이머가 놓는다).
+	if (UTerCameraComponent* Camera = RideCamera.Get())
+	{
+		if (MountCameraRequest.IsValid())
+		{
+			Camera->RemoveCameraRequest(MountCameraRequest);
+		}
+		if (SteerCameraRequest.IsValid())
+		{
+			Camera->RemoveCameraRequest(SteerCameraRequest);
+		}
+	}
+	MountCameraRequest.Reset();
+	SteerCameraRequest.Reset();
 	if (UWorld* World = RideWorld.Get())
 	{
 		World->GetTimerManager().ClearTimer(SwordPlantTimer);
 		World->GetTimerManager().ClearTimer(SwordDrawTimer);
+		World->GetTimerManager().ClearTimer(KickTimer);
 		World->GetTimerManager().ClearTimer(MountTimer);
 		World->GetTimerManager().ClearTimer(ThrowTimer);
 	}
@@ -634,14 +975,7 @@ void UTerGameplayAbility_RideDrone::EndAbility(const FGameplayAbilitySpecHandle 
 	{
 		Character->OnEndPlay.RemoveDynamic(this, &ThisClass::HandleActorEndPlay);
 		// 탑승 중 꺼낸 검은 평소처럼 다시 띄워 둔다.
-		if (bSwordDrawn)
-		{
-			bSwordDrawn = false;
-			if (UTerWeaponPresentationComponent* Presentation = Character->FindComponentByClass<UTerWeaponPresentationComponent>())
-			{
-				Presentation->SetWeaponPresentationState(TerEquipmentSlots::Katana, ETerWeaponPresentationState::Stowed);
-			}
-		}
+		StowRideSword();
 		// 올라타기 몽타주는 정리하지만, 던지고 뛰어내리는 몽타주는 끝까지 재생되게 둔다.
 		if (UAnimMontage* Montage = MountMontage.Get())
 		{

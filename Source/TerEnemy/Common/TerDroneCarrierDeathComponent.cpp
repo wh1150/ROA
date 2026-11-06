@@ -12,6 +12,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
+#include "VFX/TerArmorVFXProfile.h"
 
 namespace TerDroneCarrierDeathPrivate
 {
@@ -51,6 +52,20 @@ UTerDroneCarrierDeathComponent::UTerDroneCarrierDeathComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
+}
+
+void UTerDroneCarrierDeathComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	for (const auto& Entry : DebrisSmoke)
+	{
+		if (UNiagaraComponent* Smoke = Entry.Value.Get())
+		{
+			Smoke->DeactivateImmediate();
+			Smoke->ReleaseToPool();
+		}
+	}
+	DebrisSmoke.Reset();
+	Super::EndPlay(EndPlayReason);
 }
 
 USceneComponent* UTerDroneCarrierDeathComponent::FindOwnerComponent(const FName Name) const
@@ -278,30 +293,53 @@ void UTerDroneCarrierDeathComponent::SpawnDebrisFX()
 		for (UStaticMeshComponent* Piece : Panels) if (Piece) DebrisBag.Add(Piece);
 		for (int32 Index = DebrisBag.Num() - 1; Index > 0; --Index) DebrisBag.Swap(Index, FMath::RandRange(0, Index));
 	}
-	const UStaticMeshComponent* Piece = nullptr;
+	UStaticMeshComponent* Piece = nullptr;
 	while (!Piece && !DebrisBag.IsEmpty()) Piece = DebrisBag.Pop().Get();
 	if (!Piece) return;
 
-	// 조각의 테두리(절단면) 쪽 한 점에서 위로 튄다.
+	// 월드 바운딩 박스 안의 빈 공간이 아니라 조각 메시의 실제 표면을 찾는다.
 	const FBoxSphereBounds& Bounds = Piece->Bounds;
-	const FVector Offset(FMath::FRandRange(-1.0f, 1.0f), FMath::FRandRange(-1.0f, 1.0f), FMath::FRandRange(0.0f, 1.0f));
-	const FVector At = Bounds.Origin + Offset * Bounds.BoxExtent * 0.8;
-	const FRotator Facing = (FVector::UpVector + FMath::VRand() * 0.5).Rotation();
-	const FVector Scale(DebrisFXScale);
-	if (!HoleSparkFX.IsEmpty())
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerDroneDebrisFXSurface), true);
+	FHitResult SurfaceHit;
+	bool bFoundSurface = false;
+	for (int32 Attempt = 0; Attempt < 3 && !bFoundSurface; ++Attempt)
 	{
-		if (UNiagaraSystem* Spark = HoleSparkFX[FMath::RandRange(0, HoleSparkFX.Num() - 1)])
+		const FVector Direction = (FVector::UpVector + FMath::VRand() * 0.75).GetSafeNormal();
+		const FVector Probe = Direction * (Bounds.SphereRadius + 10.0);
+		bFoundSurface = Piece->LineTraceComponent(SurfaceHit, Bounds.Origin + Probe, Bounds.Origin - Probe, Params);
+	}
+	if (!bFoundSurface) return;
+	const FVector At = SurfaceHit.ImpactPoint;
+	const FRotator Facing = SurfaceHit.ImpactNormal.Rotation();
+	const FVector Scale(DebrisFXScale);
+	if (!DebrisSparkFX.IsEmpty())
+	{
+		if (UNiagaraSystem* Spark = DebrisSparkFX[FMath::RandRange(0, DebrisSparkFX.Num() - 1)])
 		{
 			SpawnBurst(Spark, At, Facing, Scale, SparkBurstTime);
+			StartDebrisSmoke(Piece, At);
 		}
 	}
-	if (!HoleElectricFX.IsEmpty() && FMath::FRand() < 0.4f)
+}
+
+void UTerDroneCarrierDeathComponent::StartDebrisSmoke(UStaticMeshComponent* Piece, const FVector& Location)
+{
+	if (!DebrisSmokeEffects || !DebrisSmokeEffects->SmokeEffect.System || DebrisSmoke.Contains(Piece)) return;
+	const FTerArmorVFXEffect& Effect = DebrisSmokeEffects->SmokeEffect;
+	UNiagaraComponent* Smoke = UNiagaraFunctionLibrary::SpawnSystemAttached(Effect.System, Piece, NAME_None,
+		Location, FRotator::ZeroRotator, EAttachLocation::KeepWorldPosition, false, false, ENCPoolMethod::ManualRelease);
+	if (!Smoke) return;
+	Smoke->SetWorldScale3D(FVector(DebrisFXScale * 2.0f));
+	for (const auto& Parameter : Effect.FloatParameters)
 	{
-		if (UNiagaraSystem* Arc = HoleElectricFX[FMath::RandRange(0, HoleElectricFX.Num() - 1)])
-		{
-			SpawnBurst(Arc, At, Facing, Scale, SparkBurstTime);
-		}
+		Smoke->SetVariableFloat(Parameter.Key, Parameter.Value);
 	}
+	for (const auto& Parameter : Effect.ColorParameters)
+	{
+		Smoke->SetVariableLinearColor(Parameter.Key, Parameter.Value);
+	}
+	Smoke->Activate(true);
+	DebrisSmoke.Add(Piece, Smoke);
 }
 
 void UTerDroneCarrierDeathComponent::Explode(const FVector& GroundPoint)

@@ -1,11 +1,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Templates/SubclassOf.h"
 #include "UObject/Interface.h"
 #include "TerRideable.generated.h"
 
 class UAnimMontage;
+class UCurveFloat;
 class USceneComponent;
+class UTerCameraMode;
 
 /** 탑승이 끝난 이유. */
 UENUM()
@@ -63,6 +66,15 @@ public:
 	/** 올라탈 때 탑승자가 재생할 몽타주(없으면 포물선 이동만). */
 	virtual UAnimMontage* GetRideMountMontage() const { return nullptr; }
 
+	/** 올라타기·차기 연출 카메라 모드(Ter.Camera.Profile.Ride.Mount/Kick 샷). 없으면 연출 카메라를 쓰지 않는다. */
+	virtual TSubclassOf<UTerCameraMode> GetRideCameraMode() const { return nullptr; }
+
+	/** 올라타는 동안의 전역 시간 배율(가로축: 올라타기 몽타주 시간 초, 세로축: 배율). 착지할 때까지 적용한다. */
+	virtual const UCurveFloat* GetRideMountTimeDilationCurve() const { return nullptr; }
+
+	/** 차기(던지기) 동안의 전역 시간 배율(가로축: 차기 몽타주 시간 초, 세로축: 배율). 드론을 차는 순간까지 적용한다. */
+	virtual const UCurveFloat* GetRideThrowTimeDilationCurve() const { return nullptr; }
+
 	/** 탑승자가 조준하는 방향(월드 회전). 조종 가능한 동안 매 틱 전달된다. */
 	virtual void SetRideAim(const FRotator& AimRotation) = 0;
 
@@ -71,6 +83,9 @@ public:
 
 	/** 지금 던질 수 있는 상태인가(검이 꽂혀 조종 가능한 상태). */
 	virtual bool CanBeThrown() const = 0;
+
+	/** 탑승자가 던지기(차기)를 시작했다. 날아가기 전까지 제자리에서 기다린다(흔들림만). */
+	virtual void BeginThrowWindup() {}
 
 	/** Direction 방향으로 던진다. 성공하면 탑승이 EndRide(Thrown)로 끝난다. */
 	virtual bool ThrowFromRide(const FVector& Direction) = 0;

@@ -4,6 +4,7 @@
 #include "AbilitySystemGlobals.h"
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
+#include "Combat/Component/TerDamageReceiverComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Common/TerRandomMuzzleFlashComponent.h"
@@ -30,6 +31,9 @@ namespace TerStrafeDronePrivate
 	static const FName MuzzleSocket(TEXT("Muzzle"));
 	static const FName BodyBone(TEXT("body"));
 	static const FName EnemyAttackProfile(TEXT("EnemyAttack"));
+	static const FName TrailVelocityParameter(TEXT("User.X_Velocity"));
+	static const FName TrailScaleParameter(TEXT("User.BulletScaleFactor"));
+	static const FName ShellScaleParameter(TEXT("User.Bullet Scale"));
 	constexpr int32 PathCurveSamples = 24;
 	constexpr int32 PathExitSamples = 6;
 	/** 탄과 조준 레이저가 닿는 최대 거리. */
@@ -144,6 +148,10 @@ ATerStrafeDrone::ATerStrafeDrone()
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> HitSpark(TEXT("/Game/Realistic_Starter_VFX_Pack_Niagara/Niagara/Sparks/NS_Sparks_02"));
 	RideHitImpactFX = HitImpact.Object;
 	RideHitSparkFX = HitSpark.Object;
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> BulletTrail(TEXT("/Game/GunFX/NiagaraSystem/BulletTrails/NS_BulletTrail"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> ShellEjection(TEXT("/Game/GunFX/NiagaraSystem/Ejections/SingleBurst/NS_Ejection_SMG_SingleBurst"));
+	BulletTrailFX = BulletTrail.Object;
+	ShellEjectionFX = ShellEjection.Object;
 	AimCone->SetStaticMesh(ConeMesh.Object);
 	AimCone->SetMaterial(0, ConeMaterial.Object);
 	AimDot->SetStaticMesh(DotMesh.Object);
@@ -498,6 +506,7 @@ bool ATerStrafeDrone::BeginStrafe(AActor* Target, const FVector* FixedTargetLoca
 
 	// 단독 공격은 예고가 끝날 때 조준한다. 교차 공격은 공유받은 목표 지점을 유지한다.
 	StrafeTarget = Target;
+	PlayerBulletHits = {};
 	bStrafeTargetLocked = FixedTargetLocation != nullptr;
 	StrafeTargetLocation = FixedTargetLocation ? *FixedTargetLocation : Target->GetActorLocation();
 	bPathBuilt = false;
@@ -516,7 +525,7 @@ bool ATerStrafeDrone::BeginAimedAttack(AActor* Target)
 
 	AimedTarget = Target;
 	AimedTargetPoint = Target->GetActorLocation();
-	bAimedBurstHit = false;
+	PlayerBulletHits = {};
 	bFiring = false;
 	BarrelTarget = 1.0f;
 	SetState(ETerStrafeDroneState::AimCharging);
@@ -829,6 +838,21 @@ void ATerStrafeDrone::TickBarrel(const float DeltaSeconds)
 	if (CachedMinigunMesh) CachedMinigunMesh->SetPlayRate(BarrelSpin);
 }
 
+void ATerStrafeDrone::FPlayerBulletHitState::RecordResolution(const FTerDamageResolution& Resolution)
+{
+	if (Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard)
+	{
+		++PerfectGuardCount;
+	}
+	else if ((Resolution.DefenseResult == ETerDamageDefenseResult::None
+		|| Resolution.DefenseResult == ETerDamageDefenseResult::GuardBroken)
+		&& (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f
+			|| Resolution.PoiseDamage > 0.0f || Resolution.bKilled))
+	{
+		bHit = true;
+	}
+}
+
 void ATerStrafeDrone::FireShot()
 {
 	using namespace TerStrafeDronePrivate;
@@ -853,7 +877,7 @@ void ATerStrafeDrone::FireShot()
 
 	// 플레이어 판정: 적 공격 프로필은 Player 오브젝트만 겹친다.
 	TArray<FHitResult> PlayerHits;
-	if (!bAimedBurst || !bAimedBurstHit)
+	if (PlayerBulletHits.CanHit())
 	{
 		World->SweepMultiByProfile(PlayerHits, Start, End, FQuat::Identity, EnemyAttackProfile, FCollisionShape::MakeSphere(BulletRadius), Params);
 	}
@@ -874,17 +898,73 @@ void ATerStrafeDrone::FireShot()
 		HitParams.FixedDamage = BulletDamage;
 		HitParams.PoiseDamage = BulletPoiseDamage;
 		HitParams.ReactionStage = TerCombatGameplayTags::Reaction_Light;
-		// 가드·무적을 포함해 최초 접촉 한 번만 판정하고 나머지 탄은 연출만 재생한다.
-		if (bAimedBurst) bAimedBurstHit = true;
+		++PlayerBulletHits.ContactCount;
+		// 방어 결과는 대상이 동기적으로 확정한다. 가드의 경감 피해를 일반 피격으로 세지 않는다.
+		UTerDamageReceiverComponent* Receiver = Victim->FindComponentByClass<UTerDamageReceiverComponent>();
+		FDelegateHandle ResolvedHandle;
+		if (Receiver)
+		{
+			ResolvedHandle = Receiver->OnCombatResolved.AddLambda([this, HitId = HitParams.HitId](
+				const FTerGameplayEffectContext& Context, const FTerCombatHitData& Data, const FTerDamageResolution& Resolution)
+			{
+				if (Context.GetSourceObject() == this && Data.GetHitId() == HitId)
+				{
+					PlayerBulletHits.RecordResolution(Resolution);
+				}
+			});
+		}
 		FTerCombatHitDispatcher::Dispatch(HitParams);
+		if (Receiver) Receiver->OnCombatResolved.Remove(ResolvedHandle);
 		break;
 	}
 
-	if (CachedMuzzleFlash) CachedMuzzleFlash->PlayFlash();
+	PlayShotFX(Start, End);
 	if (BulletImpactFX && GroundHit.bBlockingHit)
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, BulletImpactFX, GroundHit.ImpactPoint,
 			GroundHit.ImpactNormal.Rotation(), FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+	}
+}
+
+void ATerStrafeDrone::PlayShotFX(const FVector& Start, const FVector& End)
+{
+	using namespace TerStrafeDronePrivate;
+	if (CachedMuzzleFlash) CachedMuzzleFlash->PlayFlash();
+	UWorld* World = GetWorld();
+	if (!World || !CachedMinigunMesh) return;
+
+	const FVector Path = End - Start;
+	if (BulletTrailFX && !Path.IsNearlyZero())
+	{
+		// 타격 판정은 기존 트레이스를 사용한다. 시각적인 탄은 같은 지점까지만 이동한다.
+		const float TravelTime = FMath::Clamp(static_cast<float>(Path.Size() / 12000.0), 0.03f, 0.5f);
+		UNiagaraComponent* Trail = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, BulletTrailFX, Start,
+			Path.Rotation(), FVector::OneVector, true, false, ENCPoolMethod::None);
+		if (Trail)
+		{
+			Trail->SetVariableFloat(TrailVelocityParameter, Path.Size() / TravelTime);
+			Trail->SetVariableFloat(TrailScaleParameter, 1.0f);
+			Trail->Activate(true);
+			// 구체의 피격 상자는 Niagara 충돌 채널을 막지 않으므로 명중 지점에서 직접 정리한다.
+			// 타이머가 풀에서 재사용된 컴포넌트를 건드리지 않도록 이 짧은 궤적은 풀링하지 않는다.
+			FTimerHandle Handle;
+			World->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(Trail, [Trail]()
+			{
+				Trail->DestroyComponent();
+			}), TravelTime, false);
+		}
+	}
+	if (ShellEjectionFX)
+	{
+		const FVector Location = CachedMinigunMesh->GetComponentTransform().TransformPosition(ShellEjectionOffset);
+		const FRotator Rotation = CachedMinigunMesh->GetSocketRotation(MuzzleSocket);
+		UNiagaraComponent* Shells = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, ShellEjectionFX, Location, Rotation,
+			FVector::OneVector, true, false, ENCPoolMethod::AutoRelease);
+		if (Shells)
+		{
+			Shells->SetVariableFloat(ShellScaleParameter, 2.0f);
+			Shells->Activate(true);
+		}
 	}
 }
 
@@ -944,6 +1024,7 @@ bool ATerStrafeDrone::BeginRide(AActor* Rider)
 	RideRider = Rider;
 	bRideActive = true;
 	bRiderMounted = false;
+	bThrowWindup = false;
 	bEndingRide = false;
 	RideStartZ = GetActorLocation().Z;
 	RideBaseYaw = GetActorRotation().Yaw;
@@ -964,6 +1045,11 @@ bool ATerStrafeDrone::BeginRide(AActor* Rider)
 void ATerStrafeDrone::NotifyRiderMounted()
 {
 	if (bRideActive) bRiderMounted = true;
+}
+
+void ATerStrafeDrone::BeginThrowWindup()
+{
+	if (bRideActive && IsRidden()) bThrowWindup = true;
 }
 
 void ATerStrafeDrone::NotifySwordPlanted()
@@ -1097,17 +1183,25 @@ void ATerStrafeDrone::TickRidden(const float DeltaSeconds)
 {
 	// 중심을 잃고 한쪽으로 꾸준히 휘어 떨어진다: 올라가던 관성이 풀리며 하강으로 넘어가고,
 	// 수평 속도는 서서히 줄면서 진행 방향이 일정한 비율로 돌아간다.
-	const FVector Location = GetActorLocation();
-	const double Descent = FMath::FInterpTo(Velocity.Z, -(double)RideDescentSpeed, DeltaSeconds, 1.5f);
-	RideHeading = RideHeading.RotateAngleAxis(RideDriftTurnRate * RideDriftSign * DeltaSeconds, FVector::UpVector);
-	RideHorizontalSpeed = FMath::FInterpTo(RideHorizontalSpeed, (double)RideDriftMinSpeed, DeltaSeconds, RideDriftSlowdown);
-	Velocity = RideHeading * RideHorizontalSpeed + FVector(0.0, 0.0, Descent);
-	SetActorLocation(Location + Velocity * DeltaSeconds);
+	// 탑승자가 차기를 시작했으면 날아갈 때까지 고도와 위치를 멈추고 흔들리기만 한다(차는 발이 정확히 닿도록).
+	if (bThrowWindup)
+	{
+		Velocity = FVector::ZeroVector;
+	}
+	else
+	{
+		const FVector Location = GetActorLocation();
+		const double Descent = FMath::FInterpTo(Velocity.Z, -(double)RideDescentSpeed, DeltaSeconds, 1.5f);
+		RideHeading = RideHeading.RotateAngleAxis(RideDriftTurnRate * RideDriftSign * DeltaSeconds, FVector::UpVector);
+		RideHorizontalSpeed = FMath::FInterpTo(RideHorizontalSpeed, (double)RideDriftMinSpeed, DeltaSeconds, RideDriftSlowdown);
+		Velocity = RideHeading * RideHorizontalSpeed + FVector(0.0, 0.0, Descent);
+		SetActorLocation(Location + Velocity * DeltaSeconds);
+	}
 
 	// 기수는 탑승자가 마우스로 조준한 방향을 따라 돈다(조준이 아직 안 왔으면 사선으로 내린 채 흔들린다).
 	// 휘어 떨어지는 쪽으로 기울어져 중심을 잃은 느낌은 유지한다.
 	const double Time = StateTime;
-	const double Roll = RideDriftSign * 20.0 + FMath::Sin(Time * 3.1) * 6.0;
+	const double Roll = RideDriftSign * 20.0 + FMath::Sin(Time * 3.1) * 3.0;
 	FRotator Desired;
 	if (bRideAimValid)
 	{
@@ -1144,15 +1238,15 @@ void ATerStrafeDrone::TickRidden(const float DeltaSeconds)
 	}
 	else
 	{
-		Desired = FRotator(-RideNoseDownPitch, RideHeading.Rotation().Yaw + FMath::Sin(Time * 1.7) * 35.0, Roll);
+		Desired = FRotator(-RideNoseDownPitch, RideHeading.Rotation().Yaw + FMath::Sin(Time * 1.7) * 17.5, Roll);
 	}
 	SetActorRotation(FMath::RInterpTo(GetActorRotation(), Desired, DeltaSeconds, RideAimTurnSpeed));
 	UpdateRideLaser();
 
 	// 바닥에 닿았거나 너무 오래 걸리면 끝난다.
 	FHitResult Ground;
-	if (TraceGround(GetActorLocation() + FVector(0.0, 0.0, 10.0), RideGroundClearance + 10.0f, Ground, RideRider.Get())
-		|| StateTime >= RideMaxTime)
+	if (!bThrowWindup && (TraceGround(GetActorLocation() + FVector(0.0, 0.0, 10.0), RideGroundClearance + 10.0f, Ground, RideRider.Get())
+		|| StateTime >= RideMaxTime))
 	{
 		EndRide(StateTime >= RideMaxTime ? ETerRideEndReason::Interrupted : ETerRideEndReason::Grounded);
 		return;
@@ -1460,7 +1554,7 @@ void ATerStrafeDrone::FireRideShot()
 		HitParams.ReactionStage = TerCombatGameplayTags::Reaction_Light;
 		FTerCombatHitDispatcher::Dispatch(HitParams);
 
-		if (CachedMuzzleFlash) CachedMuzzleFlash->PlayFlash();
+		PlayShotFX(Start, SurfacePoint);
 		const FRotator ImpactRotation = SurfaceNormal.Rotation();
 		UNiagaraSystem* ImpactFX = RideHitImpactFX ? RideHitImpactFX.Get() : BulletImpactFX.Get();
 		// 반복(루프)하는 FX 에셋이어도 공중에 남지 않도록 짧게 방출한 뒤 멈춘다.
@@ -1469,7 +1563,7 @@ void ATerStrafeDrone::FireRideShot()
 		return;
 	}
 
-	if (CachedMuzzleFlash) CachedMuzzleFlash->PlayFlash();
+	PlayShotFX(Start, End);
 	if (BulletImpactFX && GroundHit.bBlockingHit)
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, BulletImpactFX, GroundHit.ImpactPoint,

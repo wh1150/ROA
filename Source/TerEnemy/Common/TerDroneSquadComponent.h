@@ -57,7 +57,7 @@ protected:
 
 	/** 전투 시작 직후 드론을 한 대씩 내보내는 간격. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneSquad", meta=(Units="s"))
-	float LaunchInterval = 0.5f;
+	float LaunchInterval = 0.25f;
 
 	/** 드론이 추락한 뒤 다음 드론이 나오기까지. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneSquad", meta=(Units="s"))

@@ -13,6 +13,7 @@
 #include "TerDroneCarrierSphere.generated.h"
 
 class UAIHurtboxComponent;
+class UAnimMontage;
 class UBoxComponent;
 class ULightComponent;
 class UMeshComponent;
@@ -57,6 +58,8 @@ public:
 	virtual bool CanInteract_Implementation(const ATerCharacter* Interactor) const override;
 	virtual void GetInteractionOptions_Implementation(const ATerCharacter* Interactor, TArray<FTerInteractionOption>& OutOptions) const override;
 	virtual bool ExecuteInteractionOption_Implementation(ATerCharacter* Interactor, const FTerInteractionOption& Option) override;
+	virtual bool RequiresInteractionApproach_Implementation(const ATerCharacter* Interactor, const FTerInteractionOption& Option) const override;
+	virtual bool TryGetInteractionApproachTransform_Implementation(const ATerCharacter* Interactor, const FTerInteractionOption& Option, FTransform& OutTransform) const override;
 
 	/** 잠든 상태에서만 동작한다. 깜빡임 → 부유 위치로 상승 → Active. */
 	UFUNCTION(BlueprintCallable, Category="DroneCarrier|Power")
@@ -147,7 +150,7 @@ protected:
 	FGameplayTag TargetRankTag;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat", meta=(ClampMin="1"))
-	float InitialHealth = 3000.0f;
+	float InitialHealth = 10000.0f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat", meta=(ClampMin="1"))
 	float InitialPoise = 1.0f;
@@ -203,6 +206,10 @@ protected:
 	/** 끄면 배치 즉시 Active(기존 동작). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Power")
 	bool bStartDormant = true;
+
+	/** 손으로 두드린 뒤 발차기 접촉 시점의 Interaction.Apply 이벤트로 전원을 켠다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Power")
+	TObjectPtr<UAnimMontage> PowerUpInteractionMontage;
 
 	/** 잠든 동안 HoverPivot 자세. 바닥·쓰레기 더미에 박히도록 인스턴스마다 조정한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneCarrier|Power", meta=(EditCondition="bStartDormant"))

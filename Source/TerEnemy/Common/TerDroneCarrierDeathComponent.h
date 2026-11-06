@@ -9,6 +9,7 @@ class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UNiagaraComponent;
 class UNiagaraSystem;
+class UTerArmorVFXEffects;
 class UStaticMesh;
 class UStaticMeshComponent;
 
@@ -44,6 +45,7 @@ public:
 	bool IsDying() const { return Phase != ETerDroneCarrierDeathPhase::None; }
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 protected:
 	// --------- 메시 ---------
@@ -130,6 +132,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|FX", meta=(Units="s"))
 	float FinalExplosionEmitTime = 1.0f;
 
+	/** 폭발 뒤 시체 조각에서 무작위로 하나씩 재생할 불꽃. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|FX")
+	TArray<TObjectPtr<UNiagaraSystem>> DebrisSparkFX;
+
+	/** 장갑 파괴의 공용 연기 설정. 조각에서 첫 스파크가 난 지점부터 지속 재생한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|FX")
+	TObjectPtr<UTerArmorVFXEffects> DebrisSmokeEffects;
+
 	/** 폭발 뒤 흩어진 조각에서 간헐적으로 튀는 스파크·전기 불꽃 간격(절단면이 식는 동안만). 모든 조각을 섞어 돌아가며 튄다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|FX", meta=(Units="s"))
 	float DebrisFXIntervalMin = 0.12f;
@@ -183,6 +193,7 @@ private:
 	void SpawnHoleFX();
 	/** 흩어진 조각 하나의 절단면 근처에서 작은 불꽃을 튀긴다. */
 	void SpawnDebrisFX();
+	void StartDebrisSmoke(UStaticMeshComponent* Piece, const FVector& Location);
 	/** 이펙트를 띄우고 EmitTime 뒤 방출을 멈추도록 등록한다(반복 재생 이펙트가 계속 남지 않게). */
 	void SpawnBurst(UNiagaraSystem* System, const FVector& Location, const FRotator& Rotation, const FVector& Scale, float EmitTime);
 	void StopFinishedBursts();
@@ -227,6 +238,9 @@ private:
 
 	/** 아직 이번 바퀴에 불꽃이 안 튄 조각 순서(섞어 둔 것). 비면 다시 섞는다. */
 	TArray<TWeakObjectPtr<UStaticMeshComponent>> DebrisBag;
+
+	/** 조각마다 첫 발화 지점 하나만 유지한다. 액터 종료 시 풀로 반환한다. */
+	TMap<TWeakObjectPtr<UStaticMeshComponent>, TWeakObjectPtr<UNiagaraComponent>> DebrisSmoke;
 
 	/** 띄운 이펙트와 방출을 멈출 시각(Elapsed가 아니라 월드 시간). */
 	TArray<TPair<TWeakObjectPtr<UNiagaraComponent>, float>> Bursts;

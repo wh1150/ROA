@@ -15,6 +15,7 @@ UTerCameraSettings::UTerCameraSettings()
 	{
 		TerCameraTags::Request_CompanionAim,
 		TerCameraTags::Request_Execution,
+		TerCameraTags::Request_Ride,
 		TerCameraTags::Request_QTE,
 		TerCameraTags::Request_UI,
 		TerCameraTags::Request_Death,
