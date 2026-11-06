@@ -9,6 +9,8 @@
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Camera/ScreenEffect/TerScreenEffect.h"
+#include "Camera/TerCameraTags.h"
 #include "Character/TerCharacter.h"
 #include "Combat/Component/TerAttackSoundComponent.h"
 #include "Combat/Component/TerDamageReceiverComponent.h"
@@ -570,6 +572,14 @@ void UTerGameplayAbility_Attack::OnChargeCompleted()
 		{
 			Combo->CompleteCharge();
 			PlayChargeSound(true);
+			if (APawn* Pawn = Cast<APawn>(GetAvatarActorFromActorInfo()))
+			{
+				FTerScreenEffectRequest Request;
+				Request.Instigator = Pawn;
+				Request.Target = Pawn;
+				Request.EntryTag = TerCameraTags::ScreenEffect_Player_Charge_Charged;
+				UTerScreenEffectFunctions::PlayScreenEffect(Request);
+			}
 			NotifyBurstCharge(TerPlayerEventTags::Burst_ChargeCompleted);
 		}
 		BroadcastBurstProgress();

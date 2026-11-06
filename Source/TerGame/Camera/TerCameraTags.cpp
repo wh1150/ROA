@@ -44,6 +44,8 @@ namespace TerCameraTags
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Burst_SwingSmash_Hit, "Ter.ScreenEffect.Player.Burst.SwingSmash.Hit");
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Burst_SwingSmashFollow_Start, "Ter.ScreenEffect.Player.Burst.SwingSmashFollow.Start");
 	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Burst_SwingSmashFollow_Hit, "Ter.ScreenEffect.Player.Burst.SwingSmashFollow.Hit");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Charge_Start, "Ter.ScreenEffect.Player.Charge.Start");
+	UE_DEFINE_GAMEPLAY_TAG(ScreenEffect_Player_Charge_Charged, "Ter.ScreenEffect.Player.Charge.Charged");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_Death, "Ter.Camera.Profile.Death");
 	UE_DEFINE_GAMEPLAY_TAG(Request_Exploration, "Ter.Camera.Request.Exploration");
 	UE_DEFINE_GAMEPLAY_TAG(Request_Combat, "Ter.Camera.Request.Combat");
