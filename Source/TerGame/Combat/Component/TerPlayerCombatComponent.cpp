@@ -594,7 +594,9 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 						*DodgeSlowMotionCurve.GetRichCurveConst(), DodgeSlowMotionDuration);
 				}
 			}
-			PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_Dodge_Just, DodgeSlowMotionRewardDuration);
+			// Request-length effects follow the whole slow motion (initial + reward).
+			PlayDefenseCameraEffect(TerCameraTags::ScreenEffect_Player_Dodge_Just,
+				DodgeSlowMotionDuration + DodgeSlowMotionRewardDuration);
 		}
 		return;
 	}
