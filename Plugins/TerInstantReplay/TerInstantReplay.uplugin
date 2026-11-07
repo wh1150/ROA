@@ -1,0 +1,19 @@
+{
+    "FileVersion": 3,
+    "Version": 1,
+    "VersionName": "0.1.0",
+    "FriendlyName": "Ter Instant Replay",
+    "Description": "PIE instant replay and capture tools for the Unreal Editor.",
+    "Category": "Editor",
+    "EnabledByDefault": true,
+    "CanContainContent": false,
+    "SupportedTargetPlatforms": [ "Win64" ],
+    "Modules": [
+        {
+            "Name": "TerInstantReplayEditor",
+            "Type": "EditorNoCommandlet",
+            "LoadingPhase": "PostEngineInit",
+            "PlatformAllowList": [ "Win64" ]
+        }
+    ]
+}
