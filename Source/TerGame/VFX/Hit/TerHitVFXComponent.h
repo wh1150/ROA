@@ -18,8 +18,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX")
 	ETerHitVFXRole Role = ETerHitVFXRole::Receive;
 
-	/** 무기의 Attack 역할에서는 공격의 기본 DA입니다. 그 외에는 공격 요청에 기본 DA가 없을 때 사용할 이 컴포넌트의 기본 DA입니다. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX")
+	/** 공격 요청에 기본 프로필이 지정되지 않았을 때 이 컴포넌트가 사용하는 VFX 프로필입니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX", meta=(DisplayName="Attack VFX Profile"))
 	TObjectPtr<UTerAttackVFXProfile> Profile;
 
 	FTerHitVFXSettings ResolveEffect(const FTerHitVFXRequest& Request) const;

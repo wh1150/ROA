@@ -17,6 +17,7 @@ class UTerAbilitySet;
 class UTerEnemyCombatComponent;
 class UTerPoiseComponent;
 class UTerDamageReceiverComponent;
+class UTerHitVFXComponent;
 class UAIAttackTraceComponent;
 class UTerEnemyAttributeSet;
 class UTerAbilitySystemComponent;
@@ -114,6 +115,10 @@ public:
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat|VFX")
 	TObjectPtr<UTerWeaponAirTrailComponent> WeaponAirTrail;
+
+	/** Walker의 공격 명중 VFX 프로필을 설정하는 컴포넌트입니다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat|VFX")
+	TObjectPtr<UTerHitVFXComponent> AttackHitVFX;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Sound")
 	TObjectPtr<UTerSoundCatalogComponent> SoundCatalogComponent;
