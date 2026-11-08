@@ -12,6 +12,7 @@ class UTerDialoguePlaybackPolicy;
 class UTerDialoguePlaybackSession;
 class UTerDialogueScriptDataAsset;
 class UTerEventReceiverComponent;
+class UTerEventCinematicReceiverComponent;
 class UTerWorldProgressComponent;
 enum class ETerDialoguePlaybackState : uint8;
 struct FStreamableHandle;
@@ -50,6 +51,9 @@ public:
 	bool ResolveRole(const FTerEventRole& RoleReference, TArray<AActor*>& OutActors, FText& OutError) const;
 	bool OwnsRunningSession(FGuid SessionId) const;
 	APawn* GetSessionPlayerPawn(FGuid SessionId) const;
+	APlayerController* GetSessionPlayerController(FGuid SessionId) const;
+	const TMap<FName, FTerEventRoleBinding>& GetRoleBindings() const;
+	void EnsureCinematicSkipTimeout(float ReturnFadeDuration);
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
@@ -77,6 +81,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Event Host")
 	TObjectPtr<UTerEventReceiverComponent> EventReceiver;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Event Host")
+	TObjectPtr<UTerEventCinematicReceiverComponent> CinematicReceiver;
 
 private:
 	APlayerController* ResolvePlayer(AActor* StartingPlayer) const;

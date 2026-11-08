@@ -4,6 +4,9 @@ namespace TerPlayerTags
 {
 	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_Background, "Ter.UI.Extension.HUD.Background");
 	UE_DEFINE_GAMEPLAY_TAG(Input_Respawn, "Ter.Player.Input.Respawn");
+	UE_DEFINE_GAMEPLAY_TAG(Input_CinematicSkip, "Ter.Player.Input.CinematicSkip");
+	UE_DEFINE_GAMEPLAY_TAG(Message_CinematicSkip_Changed, "Ter.Player.Message.CinematicSkip.Changed");
+	UE_DEFINE_GAMEPLAY_TAG(Message_CinematicSkip_Request, "Ter.Player.Message.CinematicSkip.Request");
 	UE_DEFINE_GAMEPLAY_TAG(Input_Katana, "Ter.Player.Input.Katana");
 	UE_DEFINE_GAMEPLAY_TAG(Input_GreatSword, "Ter.Player.Input.GreatSword");
 	UE_DEFINE_GAMEPLAY_TAG(Input_LockOn, "Ter.Player.Input.LockOn");

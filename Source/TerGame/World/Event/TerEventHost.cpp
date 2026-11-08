@@ -2,6 +2,7 @@
 
 #include "Components/SceneComponent.h"
 #include "Dialogue/TerDialoguePlaybackSubsystem.h"
+#include "Dialogue/TerDialoguePlaybackPolicy.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -9,6 +10,7 @@
 #include "TerLogChannels.h"
 #include "TimerManager.h"
 #include "World/Event/TerEventReceiverComponent.h"
+#include "World/Event/TerEventCinematicReceiverComponent.h"
 #include "World/Progress/TerWorldProgressComponent.h"
 #include "World/Reset/TerWorldResetTags.h"
 #include "World/Reset/TerWorldResetTypes.h"
@@ -19,6 +21,7 @@ ATerEventHost::ATerEventHost()
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	WorldProgress = CreateDefaultSubobject<UTerWorldProgressComponent>(TEXT("WorldProgress"));
 	EventReceiver = CreateDefaultSubobject<UTerEventReceiverComponent>(TEXT("EventReceiver"));
+	CinematicReceiver = CreateDefaultSubobject<UTerEventCinematicReceiverComponent>(TEXT("CinematicReceiver"));
 }
 
 void ATerEventHost::BeginPlay()
@@ -69,6 +72,7 @@ void ATerEventHost::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		StopOwnedSession();
 	}
 	EventReceiver->ShutdownReceiver();
+	CinematicReceiver->ShutdownReceiver();
 	ResetListener.Unregister();
 	WorldProgress->OnProgressResolved.RemoveDynamic(this, &ThisClass::HandleProgressResolved);
 	RuntimePolicy = nullptr;
@@ -79,7 +83,7 @@ bool ATerEventHost::CanStartEvent() const
 {
 	if (!HasAuthority() || !bInitialized || bEndingPlay || bStoppingSession || IsActorBeingDestroyed()
 		|| EventState == ETerEventHostState::Running || Script.IsNull()
-		|| !EventReceiver->IsReceiverReady())
+		|| !EventReceiver->IsReceiverReady() || !CinematicReceiver->IsReceiverReady())
 	{
 		return false;
 	}
@@ -162,6 +166,26 @@ APawn* ATerEventHost::GetSessionPlayerPawn(FGuid SessionId) const
 {
 	const APlayerController* Player = SessionPlayer.Get();
 	return OwnsRunningSession(SessionId) && IsValid(Player) ? Player->GetPawn() : nullptr;
+}
+
+APlayerController* ATerEventHost::GetSessionPlayerController(FGuid SessionId) const
+{
+	return OwnsRunningSession(SessionId) ? SessionPlayer.Get() : nullptr;
+}
+
+const TMap<FName, FTerEventRoleBinding>& ATerEventHost::GetRoleBindings() const
+{
+	return RoleBindings;
+}
+
+void ATerEventHost::EnsureCinematicSkipTimeout(float ReturnFadeDuration)
+{
+	if (RuntimePolicy)
+	{
+		// A skipped cinematic acknowledges only after the authored return fade and next-frame restoration.
+		RuntimePolicy->SkipAcknowledgementTimeoutSeconds = FMath::Max(
+			RuntimePolicy->SkipAcknowledgementTimeoutSeconds, ReturnFadeDuration + 2.0f);
+	}
 }
 
 bool ATerEventHost::ResolveRole(const FTerEventRole& RoleReference, TArray<AActor*>& OutActors, FText& OutError) const
@@ -282,7 +306,8 @@ void ATerEventHost::TryAutoStart()
 		UE_LOG(LogTer, Warning, TEXT("Event host %s: automatic start stopped because Script is empty."), *GetPathName());
 		return;
 	}
-	if (EventReceiver->HasBegunPlay() && !EventReceiver->IsReceiverReady())
+	if ((EventReceiver->HasBegunPlay() && !EventReceiver->IsReceiverReady())
+		|| (CinematicReceiver->HasBegunPlay() && !CinematicReceiver->IsReceiverReady()))
 	{
 		bAutoStartStopped = true;
 		GetWorldTimerManager().ClearTimer(AutoStartTimer);

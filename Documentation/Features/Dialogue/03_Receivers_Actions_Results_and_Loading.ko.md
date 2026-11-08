@@ -4,6 +4,8 @@
 
 ## 1. 프로젝트 태그와 타입 등록
 
+Dialogue Editor의 ActionTag, Action schema와 결과 조건의 ActionTag 선택 필터는 `Ter.Dialogue`다. 이 설정은 에디터 선택 목록만 제한하며 런타임 태그 판정은 바꾸지 않는다.
+
 새 메시지 Action은 프로젝트 GameplayTag에 태그를 등록한다. 권장 기존 규칙은 `Ter.<도메인>...`; Dialogue 전용 예는 `Ter.Dialogue.Action.<기능>`. 테스트 태그 `Ter.Dialogue.Test.Action.*`를 제품 기능에 그대로 확산하지 않는다.
 
 `Project Settings → Game → Ter Dialogue → Actions → Action Schemas`의 계약:
@@ -167,6 +169,8 @@ Action에 ResultKey를 붙이고 Branch 조건 source=`ActionResult`로 지정�
 Join 결과는 lane prefix로 격리하고 Merge는 승자만 남긴다. SubDialogue는 `resultExports`로 명시 출력한다. 하나의 global LastResult로 대체하지 않는다.
 
 ## 6. Skip 전체 계약
+
+World Event의 `Ter.Dialogue.Action.Event.PlayCinematic`은 전용 Component가 담당하며 Wait 전용이다. 노드 `Allow Action Skip`을 켜고 기존 player InputConfig에 `Ter.Player.Input.CinematicSkip`을 매핑한다. 기본 3초 홀드로 요청하며, 스킵도 최종 상태 복구·카메라 복귀·payload 복귀 페이드 후 ACK한다. 호스트 Policy는 페이드 + 여유 2초 이상으로 ACK 제한을 맞춘다. 동일 세션의 다른 스킵 가능 Action과 병렬로 저작하지 않는다. UI 상태 메시지와 에디터 설정은 `Documentation/Features/WorldEvent/README.md`의 R3 절을 따른다. 일반 Receiver의 Forget 수명 계약은 그대로다.
 
 ```text
 명시 Skip / 허용된 일반 Advance

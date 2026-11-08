@@ -1,4 +1,4 @@
-# Dialogue 이벤트 호스트 저작 (R1·R2)
+# Dialogue 이벤트 호스트 저작 (R1·R2·R3)
 
 `ATerEventHost`는 레벨에 배치하는 이벤트의 Script·역할 연결·세션·완료 기록을 소유한다. 기본 `UTerEventReceiverComponent`가 `SetActive`, `Spawn`, `WaitDefeated`, `StartBossCombat`을 처리한다. 시네마틱·튜토리얼 Action은 후속 R이다.
 
@@ -62,11 +62,29 @@
 
 R2는 등장 연출을 구현하거나 기존 트리거 StartBossCombat 및 크런치 인트로 경로를 제거하지 않는다. 새 보스 경로도 현재 `StartCombat`의 인트로 처리를 거치며 이전은 R4에서 진행한다.
 
+## 시네마틱 저작 (R3)
+
+임시 디버그 표시(Shipping 제외): 에디터 Output Log의 콘솔 입력이나 게임 콘솔에서 `Ter.Cinematic.Debug 1`로 켜고 `Ter.Cinematic.Debug 0`으로 끈다. 화면에 Lease(로드~복귀 소유권), Active(재생 중 입력 차단), CanSkip, Prompt, SkipRequested, 홀드 경과/기준 시간·진행률, 누른 키, 현재 매핑된 스킵 키와 Session/Request ID를 표시한다. `Mapped skip keys: NONE`이면 InputConfig의 native tag와 현재 적용된 IMC를 확인한다. 표시가 전역으로 꺼져 있으면 `EnableAllScreenMessages`를 실행한다. 기본 off이며 꺼져 있을 때 갱신 타이머는 돌지 않는다. 실제 안내 위젯과 별개로 gameplay HUD suppression 중에도 표시한다.
+
+호스트 기본 `UTerEventCinematicReceiverComponent`가 `Ter.Dialogue.Action.Event.PlayCinematic` v1을 담당한다. payload `FTerEventCinematicPayload`의 `Sequence`는 LevelSequence soft 참조, `OriginRole.Key`는 선택적 기준 역할, `ReturnFadeDuration`은 복귀 페이드 시간(기본 0.2초, 0이면 생략)이다. 기준 역할이 있으면 정확히 한 액터를 연결하며 위치·Yaw만 원점에 적용한다. 역할 이름과 같은 시퀀스 binding tag가 있으면 그 역할의 모든 액터를 전달한다. 태그가 없는 역할은 시퀀스 바인딩에 사용하지 않는다. Sequence의 플레이어 카메라는 싱글 로컬 플레이어 기준이다.
+
+1. Dialogue Editor에서 **WaitForCompletion**과 **Allow Action Skip**을 켠다. Forget는 재생 전에 Failed다. Action timeout은 로드·시퀀스·복귀 페이드를 모두 포함하도록 설정한다.
+2. 시퀀스 에셋에 역할 이름과 같은 binding tag를 저작한다. PP·마스크·애니메이션·마지막 프레임의 가리기는 시퀀스가 소유한다. 자연 종료는 끝에서 일시정지하고 다음 틱에 Stop/RestoreState·플레이어 Pawn 카메라 복귀·검정에서 걷히는 페이드 후 완료한다.
+3. 기존 player InputConfig의 NativeInputActions에 `Ter.Player.Input.CinematicSkip`과 새 Boolean Input Action을 추가하고 기존 IMC에 키보드·마우스·게임패드용 디지털 스킵 키를 매핑한다. 별도 IMC를 추가하지 않는다. raw 키 이벤트와 현재 적용된 Enhanced Input 매핑을 사용하므로 Hold trigger를 중복 저작할 필요가 없다.
+4. 재생 중 아무 디지털 버튼을 누르면 안내 상태가 켜지고 스킵 키를 기본 **3초** 홀드하면 스킵을 요청한다. PC 기본값 `CinematicSkipHoldDuration`으로 조정한다. 키 해제·Flush·포커스 상실·로딩/전환 차단 진입 시 진행도를 초기화한다. 차단 중 입력은 게임 동작으로 전달하지 않는다. 스킵도 마지막 상태 평가/복구·카메라 복귀·복귀 페이드 후 Skipped ACK를 보낸다.
+5. UI는 `Ter.Player.Message.CinematicSkip.Changed`의 `FTerCinematicSkipState`를 구독하고 Player로 필터링한다. SessionId/RequestId, bActive, bShowPrompt, bCanSkip, HoldProgress(0~1), HoldDuration을 사용한다. 구독 후 `Ter.Player.Message.CinematicSkip.Request`에 Player를 넣은 `FTerCinematicSkipStateRequest`를 보내 스냅샷을 요청하거나 PC의 `GetCinematicSkipState`를 호출한다. 안내 UI는 gameplay HUD suppression과 별도로 표시해야 한다. 위젯은 이번 코드에서 생성하지 않는다.
+
+HUD suppression은 Action RequestId로 시퀀스 재생 구간에만 켜며 입력 차단도 재생 종료/스킵/취소 때 해제한다. PC의 단일 cinematic 소유권은 비동기 로드부터 복귀 페이드 완료까지 유지한다. 같은 PC에 중복 시네마틱을 요청하면 후발 요청이 Failed다. **같은 세션에서 다른 스킵 가능 Action을 시네마틱과 병렬로 저작하지 않는다.** 현재 managed Skip API는 세션의 스킵 허용 Action 집합을 대상으로 한다.
+
+Cancel·취소/정상 Release·EndPlay는 로드·시퀀스·소유 페이드·HUD·입력을 정리하고 완료를 보내지 않는다. Wait 전용이므로 정상 Release에 남길 Forget 작업은 없다. 정상 완료/스킵은 정리를 마친 뒤 typed completion을 보낸다. 스킵 시 ACK 제한은 호스트 runtime Policy에서 복귀 페이드 + 여유 2초 이상으로 맞춘다. 게임 일시정지/시간 배율 변경 중에도 watchdog은 실시간이므로 실제 연출 검수가 필요하다.
+
+기존 resident 검증은 스킵 허용이 꺼진 PlayCinematic과 Wait가 아닌 노드를 경고한다. 미로드 Script/SubDialogue는 기존 불완전 검증 경고를 따른다. R5의 로딩 조건은 `IsSkipLoadingReady`와 `TryFinishAfterSequence`에 추가할 수 있으며 R3에서는 항상 허용·즉시 복귀한다. R3은 로딩 게이트와 크런치 이전(R4)을 구현하지 않는다.
+
 ## 검증과 확장 경계
 
 호스트 데이터 검증은 Script payload에서 공통 `FTerEventRole` 값을 찾아 연결 누락을 Warning, 미사용 연결을 Info로 보고한다. 연결의 null/다른 월드 액터도 경고한다. 검증 자체는 동기 로드하지 않는다. Script/SubDialogue가 미로드 상태면 불완전 검증 경고를 남기므로 **Add Missing Script Roles** 완료 후 다시 검증한다. Script를 바꾼 뒤에도 버튼을 다시 사용한다. 역할 자동 채움은 대상 액터까지 선택하지 않는다.
 
-호스트의 런타임 Policy는 UI와 세션 전체 HUD 숨김을 끈다. 기존 Policy의 `bHideHUDDuringSession`은 true가 기본이다. 시네마틱 동안의 HUD 숨김·입력 차단은 후속 시네마틱 Receiver가 담당한다.
+호스트의 런타임 Policy는 UI와 세션 전체 HUD 숨김을 끈다. 기존 Policy의 `bHideHUDDuringSession`은 true가 기본이다. 시네마틱 동안의 HUD 숨김·입력 차단은 전용 시네마틱 Receiver가 담당한다.
 
 역할 해석은 호스트 map 조회만 사용한다. 수신자는 `CompletionOwner`, TargetActor, World, SessionId와 RequestId를 검사한다. 기본 Receiver는 요청 복사본을 GC 추적 map에 보관하고 완료 전에 제거한다. 즉시 SetActive는 스킵 비지원이며 Cancel은 실행 중 요청을 폐기하고 ACK나 자동 롤백을 하지 않는다. 정상 Release는 독립 FireAndForget를 취소하지 않는다. 이후 Action은 기본 Receiver에 명시적 처리 함수를 추가하거나, 시네마틱·튜토리얼 등 도메인 Component를 붙인다. 같은 호스트에서 동일 exact ActionTag의 완료 책임자는 하나여야 한다.
 

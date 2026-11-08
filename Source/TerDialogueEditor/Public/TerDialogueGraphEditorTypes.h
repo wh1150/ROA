@@ -192,7 +192,7 @@ public:
 
 	UPROPERTY(EditAnywhere, Category="Action", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides))
 	FName ActionId;
-	UPROPERTY(EditAnywhere, Category="Action", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides, Categories="Ter"))
+	UPROPERTY(EditAnywhere, Category="Action", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides, Categories="Ter.Dialogue"))
 	FGameplayTag ActionTag;
 	UPROPERTY(EditAnywhere, Category="Action", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides))
 	ETerDialogueActionWaitPolicy ActionWaitPolicy = ETerDialogueActionWaitPolicy::FireAndForget;

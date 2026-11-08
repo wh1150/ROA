@@ -166,7 +166,7 @@ ETerEnemySpawnResult ATerEnemySpawner::GetSpawnResult() const
 	{
 		return ETerEnemySpawnResult::AlreadyDefeated;
 	}
-	if (bSpawnFailed || bEnemyClassLoadFailed)
+	if ((!HasActorBegunPlay() && !IsActorBeginningPlay()) || bSpawnFailed || bEnemyClassLoadFailed)
 	{
 		return ETerEnemySpawnResult::Failed;
 	}
@@ -180,9 +180,9 @@ ETerEnemySpawnResult ATerEnemySpawner::GetSpawnResult() const
 ETerEnemySpawnResult ATerEnemySpawner::RequestSpawn()
 {
 	const ETerEnemySpawnResult Result = GetSpawnResult();
-	if (Result != ETerEnemySpawnResult::Pending || !HasActorBegunPlay())
+	if (Result != ETerEnemySpawnResult::Pending)
 	{
-		return HasActorBegunPlay() ? Result : ETerEnemySpawnResult::Failed;
+		return Result;
 	}
 	if (bWaitForEventSpawn && !bEventSpawnRequested)
 	{
@@ -423,7 +423,11 @@ void ATerEnemySpawner::HandleEnemyControllerChanged(APawn* Pawn, AController* Ol
 void ATerEnemySpawner::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	bEndingPlay = true;
-	NotifySpawnStateChanged();
+	if (EndPlayReason == EEndPlayReason::Destroyed || EndPlayReason == EEndPlayReason::RemovedFromWorld)
+	{
+		NotifySpawnStateChanged();
+	}
+
 	++PlayGeneration;
 	if (EnemyClassLoad)
 	{

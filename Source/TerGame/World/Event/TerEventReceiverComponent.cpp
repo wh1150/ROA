@@ -185,7 +185,8 @@ void UTerEventReceiverComponent::HandleSpawnerAction(FTerDialogueActionRequest R
 		return;
 	}
 
-	// Validate every target before requesting any spawn. A recorded defeat is already satisfied.
+	// GetSpawnResult rejects targets that have not started BeginPlay before any spawn is requested.
+	// A recorded defeat is already satisfied; a spawner currently executing BeginPlay remains eligible.
 	for (ATerEnemySpawner* Spawner : Spawners)
 	{
 		if (Spawner->GetSpawnResult() == ETerEnemySpawnResult::Failed

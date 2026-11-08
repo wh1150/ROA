@@ -7,6 +7,8 @@
 #include "Engine/World.h"
 #include "Misc/DataValidation.h"
 #include "TerLogChannels.h"
+#include "World/Event/TerEventCinematicPayload.h"
+#include "World/Event/TerEventTags.h"
 #include "UObject/UnrealType.h"
 
 namespace TerEventHost_EditorPrivate
@@ -31,7 +33,8 @@ namespace TerEventHost_EditorPrivate
 
 	/** Resident compiled data only; validation must never introduce a blocking asset load. */
 	void GatherScriptRoles(
-		const FSoftObjectPath& Root, TSet<FName>& OutKeys, TSet<FSoftObjectPath>& OutMissingScripts)
+		const FSoftObjectPath& Root, TSet<FName>& OutKeys, TSet<FSoftObjectPath>& OutMissingScripts,
+		FDataValidationContext* Validation = nullptr)
 	{
 		TArray<FSoftObjectPath> Pending;
 		TSet<FSoftObjectPath> Visited;
@@ -53,9 +56,37 @@ namespace TerEventHost_EditorPrivate
 
 			for (const FTerDialogueNodeData& Node : LoadedScript->Nodes)
 			{
+				if (Validation && Node.Type == ETerDialogueNodeType::Action
+					&& Node.ActionTag == TerEventTags::Action_PlayCinematic)
+				{
+					if (!Node.bAllowActionSkip)
+					{
+						Validation->AddWarning(FText::FromString(FString::Printf(
+							TEXT("Script '%s' node '%s': PlayCinematic must enable Allow Action Skip."),
+							*Path.ToString(), *Node.NodeId.ToString())));
+					}
+					if (Node.ActionWaitPolicy != ETerDialogueActionWaitPolicy::WaitForCompletion)
+					{
+						Validation->AddWarning(FText::FromString(FString::Printf(
+							TEXT("Script '%s' node '%s': PlayCinematic supports WaitForCompletion only."),
+							*Path.ToString(), *Node.NodeId.ToString())));
+					}
+				}
 				if (Node.Type == ETerDialogueNodeType::Action && Node.ActionPayload.IsValid())
 				{
-					CollectRoleKeys(Node.ActionPayload.GetScriptStruct(), Node.ActionPayload.GetMemory(), OutKeys);
+					const FTerEventCinematicPayload* Cinematic = Node.ActionPayload.GetPtr<FTerEventCinematicPayload>();
+					if (Cinematic)
+					{
+						// OriginRole is optional; other Action role references still warn about None.
+						if (!Cinematic->OriginRole.Key.IsNone())
+						{
+							OutKeys.Add(Cinematic->OriginRole.Key);
+						}
+					}
+					else
+					{
+						CollectRoleKeys(Node.ActionPayload.GetScriptStruct(), Node.ActionPayload.GetMemory(), OutKeys);
+					}
 				}
 				if (Node.Type == ETerDialogueNodeType::SubDialogue && !Node.SubDialogueAsset.IsNull())
 				{
@@ -98,7 +129,7 @@ EDataValidationResult ATerEventHost::IsDataValid(FDataValidationContext& Context
 
 	TSet<FName> UsedRoles;
 	TSet<FSoftObjectPath> MissingScripts;
-	TerEventHost_EditorPrivate::GatherScriptRoles(Script.ToSoftObjectPath(), UsedRoles, MissingScripts);
+	TerEventHost_EditorPrivate::GatherScriptRoles(Script.ToSoftObjectPath(), UsedRoles, MissingScripts, &Context);
 	for (const FSoftObjectPath& Missing : MissingScripts)
 	{
 		Context.AddWarning(FText::FromString(FString::Printf(

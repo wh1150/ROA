@@ -274,7 +274,7 @@ struct TERGAME_API FTerDialogueNodeData
 	FName ActionId;
 
 	/** When set, dispatch through GameplayMessageRouter instead of the legacy handler. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Action")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Action", meta=(Categories="Ter.Dialogue"))
 	FGameplayTag ActionTag;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|Action")
