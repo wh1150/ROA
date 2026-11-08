@@ -56,6 +56,8 @@ payload의 JSON top-level 키는 UPROPERTY의 **정확한 이름/대소문자**�
 
 ## 3. Receiver 등록과 구독
 
+World Event `PlayCinematic` Receiver만 태그 바인딩·`OriginRole`의 스포너를 유효하고 아직 처치되지 않은 스폰 적으로 변환한다(D63). 적이 없으면 실패하며, 중복 제거 뒤 `OriginRole`은 정확히 한 액터여야 한다. 이벤트 대기 스포너는 `Spawn(WaitForCompletion)` → `PlayCinematic` 순서로 저작한다. 호스트 공통·다른 Action의 역할 해석은 유지한다.
+
 Actor 또는 Component/UObject가 `ITerDialogueActionReceiver`를 구현한다. 실제 월드가 맞아야 한다. Component의 매칭 대상은 일반적으로 Owner Actor다.
 
 ```cpp

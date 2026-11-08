@@ -8,6 +8,7 @@
 #include "GameFramework/Character.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
+#include "TerLogChannels.h"
 
 UTerCinematicEffectsComponent::UTerCinematicEffectsComponent()
 {
@@ -39,6 +40,7 @@ void UTerCinematicEffectsComponent::EndPlay(const EEndPlayReason::Type EndPlayRe
 
 void UTerCinematicEffectsComponent::SetCinematicMaskEnabled(bool bEnabled)
 {
+	const bool bEnablingMask = bEnabled && !bCinematicMaskEnabled;
 	bCinematicMaskEnabled = bEnabled;
 	if (!bEnabled)
 	{
@@ -65,6 +67,11 @@ void UTerCinematicEffectsComponent::SetCinematicMaskEnabled(bool bEnabled)
 		}
 		if (!IsValid(Mesh))
 		{
+			if (bEnablingMask)
+			{
+				UE_LOG(LogTer, Warning, TEXT("Cinematic Effects %s: no mesh found to enable the mask on owner '%s'."),
+					*GetPathName(), *Owner->GetPathName());
+			}
 			return;
 		}
 

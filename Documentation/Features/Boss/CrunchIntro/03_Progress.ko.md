@@ -1,5 +1,7 @@
 # Crunch 인트로 진행도
 
+> R4(2026-11-09)에서 `UTerCinematicEffectsComponent`와 이벤트 호스트·시퀀스 저작으로 대체됨. 현재 안내는 `Documentation/Features/WorldEvent/README.md`의 "크런치 연출 이전" 절을 따른다. 아래 본문은 이전 구조의 기록이다.
+
 - 시퀀서 미리보기 재질을 인벤토리 MI로 교체하고, 참조 확인 후 구형 SM_CrunchTitle과 전용 탈색 부모·미리보기 인스턴스를 삭제했다. 에셋 백업은 Saved/CrunchCleanupBackup에 보관한다.
 - 보스와 타이틀의 스텐실을 공통 상수로 정리했다. 코드 빌드 및 시네마틱 재생 검증은 남아 있다.
 

@@ -60,7 +60,7 @@
 
 대기 Receiver는 요청 사본과 요청별 스포너 관찰 핸들을 보관한다. 완료/Cancel/취소 Release에서 해당 대기만 정리하며 생성된 적을 롤백하지 않는다. 정상 Release의 독립 Forget 대기는 유지하고 완료나 대상 종료 때 정리한다. 세 Action은 스킵을 지원하지 않는다. 리셋 시 호스트가 세션을 취소하고, 스포너는 적을 지운 뒤 요청 대기로 돌아간다. 영구 처치와 리셋 사이클 처치 기록은 기존 WorldProgress/WorldReset 규칙을 따른다.
 
-R4부터 `BossAIController::StartCombat`은 인트로 분기 없이 바로 전투를 시작한다. 인트로가 필요하면 호스트 Dialogue에서 `PlayCinematic(WaitForCompletion)` → `StartBossCombat` 순서로 저작한다. 시네마틱의 `Boss` 역할에는 실제 보스 액터, `StartBossCombat`의 별도 역할(예: `BossSpawner`)에는 스포너를 연결한다. 역할 해석은 스포너를 보스 Pawn으로 자동 변환하지 않는다.
+R4부터 `BossAIController::StartCombat`은 인트로 분기 없이 바로 전투를 시작한다. 인트로가 필요하면 호스트 Dialogue에서 `PlayCinematic(WaitForCompletion)` → `StartBossCombat` 순서로 저작한다. R4b(D63)부터 시네마틱 Receiver만 역할의 스포너를 그 스포너가 만든 유효하고 아직 처치되지 않은 적 Pawn으로 변환한다. 배치 액터는 그대로 사용하고, 스폰된 적이 없거나 처치된 스포너는 역할 키·스포너 이름을 로그에 남기고 Action을 실패시킨다. 호스트와 다른 Action의 역할 해석은 유지한다.
 
 ## 시네마틱 저작 (R3)
 
@@ -85,6 +85,10 @@ Cancel·취소/정상 Release·EndPlay는 로드·시퀀스·소유 페이드·H
 ## 크런치 연출 이전 (R4)
 
 보스의 기존 `CrunchIntro` 기본 서브오브젝트는 `UTerCinematicEffectsComponent`로 변경됐다. C++ 멤버는 `CinematicEffects`이며 클래스·프로퍼티 CoreRedirect를 제공한다. 시퀀스 재생·Dialogue·몽타주·페이드·FXAA·PP/MID 생성은 이 컴포넌트가 담당하지 않는다. 기존 IntroDialogue/IntroSequence/IntroMontage/DesaturationMaterial/ReturnFadeDuration/bEnableCinematicFXAA 설정은 제거됐으므로 호스트·시퀀스의 새 저작 설정으로 이전한다.
+
+크런치처럼 스폰된 보스는 호스트의 `Boss` 역할에 보스 스포너를 연결한다. `LS_Crunch_CombatStart`의 `Boss` 바인딩 태그를 확인한다. 같은 역할을 시네마틱과 `StartBossCombat`에 공용으로 사용할 수 있다. `PlayCinematic`의 태그 바인딩·`OriginRole`에는 스폰된 보스가, `StartBossCombat`에는 스포너 자체가 쓰인다. 변환 결과는 중복을 제거하며 `OriginRole`은 변환 후 정확히 한 액터여야 한다.
+
+이벤트 대기 스포너는 `Spawn(Boss, WaitForCompletion)` → `PlayCinematic(WaitForCompletion)` → `StartBossCombat(Boss)` 순서로 저작한다. 앞선 Spawn이 "전투 가능" 알림 뒤 완료되어야 적이 이미 존재한다(D11). FireAndForget Spawn 직후 PlayCinematic은 Pending 스포너의 적이 아직 없어 실패할 수 있으며, 시네마틱 Receiver는 스폰을 기다리지 않는다. 재생 중 바인딩된 적이 처치·파괴되는 경우 별도 감시나 재바인딩은 하지 않는다. 시퀀스의 무효 바인딩 처리·계속 재생 여부는 PIE 확인 대상이다.
 
 1. 에디터 재시작 후 `BP_BossCrunch`와 자식 BP를 열어 `CrunchIntro` 서브오브젝트가 한 개이고 새 클래스인지 확인한다. 유지 대상 컴포넌트 공통 설정·상속 override가 남는지 확인한 뒤 컴파일·저장하고 재시작 후 다시 확인한다. 제거된 인트로 전용 설정은 보존 대상이 아니다.
 2. 컴포넌트의 `MaskStencil` 기본 246을 PP 머티리얼과 타이틀의 `CinematicStencil`에 맞춘다. Character는 주 SkeletalMesh, 그 외 액터는 첫 MeshComponent에 적용한다. 필요하면 파생 컴포넌트에서 setter를 확장한다.

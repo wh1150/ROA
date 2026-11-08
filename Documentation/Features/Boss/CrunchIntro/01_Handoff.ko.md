@@ -1,5 +1,7 @@
 # Crunch 인트로 인수인계
 
+> R4(2026-11-09)에서 `UTerCinematicEffectsComponent`와 이벤트 호스트·시퀀스 저작으로 대체됨. 현재 안내는 `Documentation/Features/WorldEvent/README.md`의 "크런치 연출 이전" 절을 따른다. 아래 본문은 이전 구조의 기록이다.
+
 1. `BP_BossCrunch → Components → CrunchIntro`에서 `Intro Dialogue`, `Intro Sequence`, `Intro Montage`, `Desaturation Material`, `Return Fade Duration`을 조정한다. Return Fade Duration은 복귀 후 페이드 인 시간(초)이다.
 2. Ter Dialogue Editor에서 `CrunchStartCombat`을 열면 `CinematicOnly` 그래프의 Action이 `Ter.Dialogue.Action.PlayBossIntro`를 요청한다. 수정 후 Save + Compile을 실행한다.
 3. `LS_Crunch_CombatStart`의 Camera Cuts와 카메라 Transform 키를 편집한다. 런타임 원점은 Crunch 위치와 Yaw다. `CRUNCH Title → Transform`에서 타이틀의 위치와 가로 스케일 키를 조절한다. 보스 모션은 컴포넌트에서 몽타주로 재생한다.

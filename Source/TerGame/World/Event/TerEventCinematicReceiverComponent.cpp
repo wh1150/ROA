@@ -9,6 +9,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
 #include "LevelSequence.h"
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
@@ -18,6 +19,42 @@
 #include "World/Event/TerEventCinematicPayload.h"
 #include "World/Event/TerEventHost.h"
 #include "World/Event/TerEventTags.h"
+#include "World/Spawn/TerEnemySpawner.h"
+
+namespace TerEventCinematicReceiverComponentPrivate
+{
+	bool ResolveCinematicRole(const ATerEventHost* Host, const FTerEventRole& RoleReference,
+		TArray<AActor*>& OutActors, FText& OutError)
+	{
+		TArray<AActor*> RoleActors;
+		OutActors.Reset();
+		if (!Host->ResolveRole(RoleReference, RoleActors, OutError))
+		{
+			return false;
+		}
+
+		for (AActor* Actor : RoleActors)
+		{
+			if (const ATerEnemySpawner* Spawner = Cast<ATerEnemySpawner>(Actor))
+			{
+				APawn* Enemy = Spawner->GetSpawnedEnemy();
+				const ETerEnemySpawnResult Result = Spawner->GetSpawnResult();
+				if (!IsValid(Enemy) || Enemy->IsActorBeingDestroyed()
+					|| Result == ETerEnemySpawnResult::AlreadyDefeated || Result == ETerEnemySpawnResult::Failed)
+				{
+					OutActors.Reset();
+					OutError = FText::FromString(FString::Printf(
+						TEXT("Cinematic role '%s': spawner '%s' has no available undefeated enemy."),
+						*RoleReference.Key.ToString(), *Spawner->GetPathName()));
+					return false;
+				}
+				Actor = Enemy;
+			}
+			OutActors.AddUnique(Actor);
+		}
+		return true;
+	}
+}
 
 UTerEventCinematicReceiverComponent::UTerEventCinematicReceiverComponent()
 {
@@ -120,7 +157,12 @@ void UTerEventCinematicReceiverComponent::HandleAction(FGameplayTag Channel, con
 	{
 		TArray<AActor*> OriginActors;
 		FText Error;
-		if (!Host->ResolveRole(Payload->OriginRole, OriginActors, Error) || OriginActors.Num() != 1)
+		if (!TerEventCinematicReceiverComponentPrivate::ResolveCinematicRole(Host, Payload->OriginRole, OriginActors, Error))
+		{
+			RejectAction(RequestCopy, Error);
+			return;
+		}
+		if (OriginActors.Num() != 1)
 		{
 			RejectAction(RequestCopy, FText::FromString(TEXT("Cinematic OriginRole must resolve to exactly one valid actor.")));
 			return;
@@ -175,7 +217,12 @@ void UTerEventCinematicReceiverComponent::PlayLoadedSequence(FGuid RequestId)
 	{
 		TArray<AActor*> Actors;
 		FText Error;
-		if (!Host->ResolveRole(Payload.OriginRole, Actors, Error) || Actors.Num() != 1)
+		if (!TerEventCinematicReceiverComponentPrivate::ResolveCinematicRole(Host, Payload.OriginRole, Actors, Error))
+		{
+			FailActive(Error);
+			return;
+		}
+		if (Actors.Num() != 1)
 		{
 			FailActive(FText::FromString(TEXT("Cinematic OriginRole became unavailable while loading.")));
 			return;
@@ -221,7 +268,7 @@ void UTerEventCinematicReceiverComponent::PlayLoadedSequence(FGuid RequestId)
 		FText Error;
 		FTerEventRole Reference;
 		Reference.Key = Pair.Key;
-		if (!Host->ResolveRole(Reference, Actors, Error))
+		if (!TerEventCinematicReceiverComponentPrivate::ResolveCinematicRole(Host, Reference, Actors, Error))
 		{
 			FailActive(Error);
 			return;
