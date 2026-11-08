@@ -144,19 +144,22 @@ bool UTerMonsterDamageReceiverComponent::ResolveArmorOnlyHit(
 	const float IncomingArmorDamage = Request.SwingTargetState->ArmorDamage;
 	const float ArmorDamage = FMath::IsFinite(IncomingArmorDamage)
 		? FMath::Max(0.0f, IncomingArmorDamage) : 0.0f;
+	const int32 PreviousAppliedEntryCount = Request.SwingTargetState->AppliedArmorEntries.Num();
 	const FBossArmorHitResult ArmorResult = Armor->ResolveArmorHit(Hit->GetComponent(),
 		ArmorDamage, &Request.SwingTargetState->AppliedArmorEntries, false);
-	if (!ArmorResult.bAnyEntryDepleted && !ArmorResult.bShouldReactToDepletion)
-	{
-		return true;
-	}
 
 	FTerDamageResolution Resolution;
 	Resolution.bArmorOnly = true;
+	Resolution.ArmorHitVFXProfile = ArmorResult.HitVFXOverrideProfile;
 	Resolution.bArmorDepleted = ArmorResult.bAnyEntryDepleted;
 	Resolution.bShouldReactToArmorDepletion = ArmorResult.bShouldReactToDepletion;
 	Resolution.bHasArmorDepletedReactionMontages = ArmorResult.bHasDepletionReactionMontages;
 	Resolution.ArmorDepletedReactionMontages = ArmorResult.DepletionReactionMontages;
+	if (ArmorResult.bHadApplicableArmor &&
+		Request.SwingTargetState->AppliedArmorEntries.Num() > PreviousAppliedEntryCount)
+	{
+		PlayHitVFX(EffectContext, CombatHitData, Resolution, &Request);
+	}
 	if (Resolution.bShouldReactToArmorDepletion)
 	{
 		NotifyCombatResolved(
@@ -164,7 +167,7 @@ bool UTerMonsterDamageReceiverComponent::ResolveArmorOnlyHit(
 	}
 	else if (Resolution.bArmorDepleted)
 	{
-		// 피격자 처리와 접촉 VFX를 반복하지 않고 공격자에게 장갑 파괴 결과만 전달한다.
+		// 피격자 처리를 반복하지 않고 공격자에게 장갑 파괴 결과만 전달한다.
 		NotifyAttackResolved(EffectContext, CombatHitData, Resolution);
 	}
 	return true;

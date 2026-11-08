@@ -231,23 +231,82 @@ void UTerDamageReceiverComponent::NotifyCombatResolved(
 		}
 	}
 
+	if (!Resolution.bArmorOnly)
+	{
+		PlayHitVFX(EffectContext, CombatHitData, Resolution, VFXRequest);
+	}
+	OnCombatResolved.Broadcast(EffectContext, CombatHitData, Resolution);
+	if (UTerCombatComponent* Combat = CombatComponent.Get())
+	{
+		Combat->HandleDamageResolved(EffectContext, CombatHitData, Resolution);
+	}
+	if (bSendPlayerGameplayEvents)
+	{
+		if (Resolution.DefenseResult != ETerDamageDefenseResult::Dodged)
+		{
+			AActor* SourceOwner = SourceASC ? SourceASC->GetOwnerActor() : nullptr;
+			UTerPlayerEventLibrary::SendPlayerGameplayEvent(SourceOwner, TerPlayerEventTags::Attack_Hit, Event);
+			if (Resolution.bKilled && Resolution.HealthDamage > 0.0f)
+				UTerPlayerEventLibrary::SendPlayerGameplayEvent(SourceOwner, TerPlayerEventTags::Kill, Event);
+			if (BurstNumber > 0)
+			{
+				UTerPlayerEventLibrary::SendPlayerGameplayEvent(SourceOwner,
+					TerPlayerBurstEvents::GetNumberedTag(TerPlayerEventTags::Burst_Hit, BurstNumber), BurstEvent);
+				if (Resolution.bKilled && Resolution.HealthDamage > 0.0f)
+					UTerPlayerEventLibrary::SendPlayerGameplayEvent(SourceOwner,
+						TerPlayerBurstEvents::GetNumberedTag(TerPlayerEventTags::Burst_Kill, BurstNumber), BurstEvent);
+			}
+		}
+		AActor* TargetOwner = TargetASC ? TargetASC->GetOwnerActor() : nullptr;
+		if (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f)
+			UTerPlayerEventLibrary::SendPlayerGameplayEvent(TargetOwner, TerPlayerEventTags::Damaged, Event);
+		if (Resolution.bPoiseBroken)
+		{
+			FGameplayEventData PoiseEvent = Event;
+			PoiseEvent.EventMagnitude = Resolution.PoiseDamage;
+			UTerPlayerEventLibrary::SendPlayerGameplayEvent(TargetOwner, TerPlayerEventTags::PoiseBroken, PoiseEvent);
+		}
+		if (Resolution.DefenseResult == ETerDamageDefenseResult::Guarded || Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard)
+		{
+			FGameplayEventData GuardEvent = Event;
+			GuardEvent.Instigator = Event.Target;
+			GuardEvent.Target = Event.Instigator;
+			Swap(GuardEvent.InstigatorTags, GuardEvent.TargetTags);
+			UTerPlayerEventLibrary::SendPlayerGameplayEvent(TargetOwner,
+				Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard ? TerPlayerEventTags::Guard_Perfect.GetTag() : TerPlayerEventTags::Guard_Blocked.GetTag(), GuardEvent);
+		}
+	}
+	NotifyAttackResolved(EffectContext, CombatHitData, Resolution);
+}
+
+void UTerDamageReceiverComponent::PlayHitVFX(
+	const FTerGameplayEffectContext& EffectContext,
+	const FTerCombatHitData& CombatHitData,
+	const FTerDamageResolution& Resolution,
+	const FTerCombatHitRequest* VFXRequest) const
+{
+	UAbilitySystemComponent* SourceASC = EffectContext.GetOriginalInstigatorAbilitySystemComponent();
+	const FGameplayTag AttackTag = CombatHitData.AttackTag.IsValid()
+		? CombatHitData.AttackTag : FGameplayTag::RequestGameplayTag(CombatHitData.GetHitId(), false);
 	UTerHitVFXComponent* ReceiveVFX = UTerHitVFXComponent::Find(GetOwner(), ETerHitVFXRole::Receive);
 	const UTerHitEffectProfile* ReceivedProfile = Resolution.ArmorHitVFXProfile
 		? Resolution.ArmorHitVFXProfile.Get() : HitVFXProfile.Get();
 	bool bReceivedVFXHandled = !Resolution.ArmorHitVFXProfile &&
 		((VFXRequest && VFXRequest->HitVFX.Mode == ETerHitVFXMode::InlineOverride) ||
 		(ReceiveVFX && ReceiveVFX->IsConfigured(VFXRequest ? VFXRequest->HitVFX : FTerHitVFXRequest())));
-	// Supplemental armor contacts only resolve depletion; the original hit already requested contact VFX.
-	if (VFXRequest && !VFXRequest->bArmorOnly && Resolution.DefenseResult != ETerDamageDefenseResult::Dodged)
+	if (VFXRequest && Resolution.DefenseResult != ETerDamageDefenseResult::Dodged)
 	{
 		if (const FHitResult* Hit = EffectContext.GetHitResult())
 		{
 			AActor* Source = SourceASC ? SourceASC->GetAvatarActor() : EffectContext.GetOriginalInstigator();
 			const FVector Direction = CombatHitData.GetAttackDirection().GetSafeNormal(UE_SMALL_NUMBER, -Hit->ImpactNormal);
 			const FTransform ImpactTransform(Direction.Rotation(), Hit->ImpactPoint);
-			if (UTerHitVFXComponent* AttackVFX = UTerHitVFXComponent::Find(VFXRequest->AttackVFXActor, ETerHitVFXRole::Attack))
+			if (!VFXRequest->bArmorOnly)
 			{
-				AttackVFX->PlayHitVFX(VFXRequest->HitVFX, Source, *Hit, ImpactTransform);
+				if (UTerHitVFXComponent* AttackVFX = UTerHitVFXComponent::Find(VFXRequest->AttackVFXActor, ETerHitVFXRole::Attack))
+				{
+					AttackVFX->PlayHitVFX(VFXRequest->HitVFX, Source, *Hit, ImpactTransform);
+				}
 			}
 			const FTerHitVFXSettings* ReceivedEffect = ReceivedProfile
 				? ReceivedProfile->FindEffect(VFXRequest->HitVFX.EffectTag) : nullptr;
@@ -303,48 +362,6 @@ void UTerDamageReceiverComponent::NotifyCombatResolved(
 			}
 		}
 	}
-	OnCombatResolved.Broadcast(EffectContext, CombatHitData, Resolution);
-	if (UTerCombatComponent* Combat = CombatComponent.Get())
-	{
-		Combat->HandleDamageResolved(EffectContext, CombatHitData, Resolution);
-	}
-	if (bSendPlayerGameplayEvents)
-	{
-		if (Resolution.DefenseResult != ETerDamageDefenseResult::Dodged)
-		{
-			AActor* SourceOwner = SourceASC ? SourceASC->GetOwnerActor() : nullptr;
-			UTerPlayerEventLibrary::SendPlayerGameplayEvent(SourceOwner, TerPlayerEventTags::Attack_Hit, Event);
-			if (Resolution.bKilled && Resolution.HealthDamage > 0.0f)
-				UTerPlayerEventLibrary::SendPlayerGameplayEvent(SourceOwner, TerPlayerEventTags::Kill, Event);
-			if (BurstNumber > 0)
-			{
-				UTerPlayerEventLibrary::SendPlayerGameplayEvent(SourceOwner,
-					TerPlayerBurstEvents::GetNumberedTag(TerPlayerEventTags::Burst_Hit, BurstNumber), BurstEvent);
-				if (Resolution.bKilled && Resolution.HealthDamage > 0.0f)
-					UTerPlayerEventLibrary::SendPlayerGameplayEvent(SourceOwner,
-						TerPlayerBurstEvents::GetNumberedTag(TerPlayerEventTags::Burst_Kill, BurstNumber), BurstEvent);
-			}
-		}
-		AActor* TargetOwner = TargetASC ? TargetASC->GetOwnerActor() : nullptr;
-		if (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f)
-			UTerPlayerEventLibrary::SendPlayerGameplayEvent(TargetOwner, TerPlayerEventTags::Damaged, Event);
-		if (Resolution.bPoiseBroken)
-		{
-			FGameplayEventData PoiseEvent = Event;
-			PoiseEvent.EventMagnitude = Resolution.PoiseDamage;
-			UTerPlayerEventLibrary::SendPlayerGameplayEvent(TargetOwner, TerPlayerEventTags::PoiseBroken, PoiseEvent);
-		}
-		if (Resolution.DefenseResult == ETerDamageDefenseResult::Guarded || Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard)
-		{
-			FGameplayEventData GuardEvent = Event;
-			GuardEvent.Instigator = Event.Target;
-			GuardEvent.Target = Event.Instigator;
-			Swap(GuardEvent.InstigatorTags, GuardEvent.TargetTags);
-			UTerPlayerEventLibrary::SendPlayerGameplayEvent(TargetOwner,
-				Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard ? TerPlayerEventTags::Guard_Perfect.GetTag() : TerPlayerEventTags::Guard_Blocked.GetTag(), GuardEvent);
-		}
-	}
-	NotifyAttackResolved(EffectContext, CombatHitData, Resolution);
 }
 
 void UTerDamageReceiverComponent::NotifyAttackResolved(

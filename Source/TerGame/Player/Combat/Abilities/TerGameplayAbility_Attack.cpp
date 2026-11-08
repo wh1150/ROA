@@ -1181,8 +1181,13 @@ void UTerGameplayAbility_Attack::HandleArmorTraceHit(const FHitResult& HitResult
 	Params.AttackDirection = Avatar ? Params.Target->GetActorLocation() - Avatar->GetActorLocation() : FVector::ZeroVector;
 	Params.bArmorOnly = true;
 	Params.AttackSource = TerCombatGameplayTags::AttackSource_Player;
+	if (const UTerPlayerAttackComponent* Trace = ActiveTrace.Get())
+	{
+		Params.HitVFX = Trace->GetHitVFX();
+	}
 	if (const UTerAttackMotionData* AttackData = AttackContext.AttackData.Get())
 	{
+		Params.AttackType = AttackData->AttackType;
 		Params.bHitStop = TerHitStop::Resolve(HitStopOverride, AttackData->DamageSettings.bHitStop);
 		Params.ReactionStage = TerCombatReactionStages::ResolveOverride(ReactionStageOverride, AttackData->DamageSettings.ReactionStage);
 	}
