@@ -44,6 +44,10 @@ struct TERGAME_API FTerHitVFXEntry
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="VFX|Scratch")
 	TObjectPtr<UNiagaraSystem> ScratchSystem;
 
+	/** 켜면 피격 컴포넌트나 본을 따라갑니다. 끄면 최초 접촉 지점의 월드 위치와 회전에 생성합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="VFX|Scratch", meta=(DisplayName="Attach Scratch to Target"))
+	bool bAttachScratchToTarget = true;
+
 	/** 공격자 로컬 좌표계 기준의 스크래치 방향입니다. (0, 0, 0)이면 최초 접촉 시 무기의 이동 방향을 사용합니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="VFX|Scratch")
 	FVector ScratchDirection = FVector::ZeroVector;

@@ -346,9 +346,12 @@ void UTerPlayerAttackComponent::UpdateScratchContacts()
 			Contact->HitComponent = Component;
 			Contact->BoneName = Hit.BoneName;
 			Contact->SampleIndex = SampleIndex;
-			Contact->LocalTransform = FTransform(FRotationMatrix::MakeFromXZ(Direction, Normal).ToQuat(),
-				Hit.ImpactPoint + Normal * 0.5f).GetRelativeTransform(SurfaceTransform);
-			Contact->LocalTransform.SetScale3D(FVector::OneVector);
+			const FTransform WorldTransform(FRotationMatrix::MakeFromXZ(Direction, Normal).ToQuat(),
+				Hit.ImpactPoint + Normal * 0.5f);
+			Contact->SpawnTransform = ActiveHitVFXSettings.bAttachScratchToTarget
+				? WorldTransform.GetRelativeTransform(SurfaceTransform)
+				: WorldTransform;
+			Contact->SpawnTransform.SetScale3D(FVector::OneVector);
 			Contact->PreviousLocalPosition = SurfaceTransform.InverseTransformPosition(Hit.Location);
 		}
 		const FTransform SurfaceTransform = Component->GetSocketTransform(Contact->BoneName);
@@ -377,12 +380,13 @@ void UTerPlayerAttackComponent::FlushScratchContacts(bool bFinishAll)
 	}
 	const auto UpdateEffect = [this](FScratchContact& Contact, bool bFinished)
 	{
-		UPrimitiveComponent* HitComponent = Contact.HitComponent.Get();
-		if (!Contact.bSpawnAttempted && HitComponent && Contact.Length > UE_SMALL_NUMBER)
+		const bool bAttachToTarget = ActiveHitVFXSettings.bAttachScratchToTarget;
+		UPrimitiveComponent* AttachParent = bAttachToTarget ? Contact.HitComponent.Get() : nullptr;
+		if (!Contact.bSpawnAttempted && (!bAttachToTarget || AttachParent) && Contact.Length > UE_SMALL_NUMBER)
 		{
 			Contact.bSpawnAttempted = true;
 			Contact.Effect = UTerBulletTimeNiagaraComponent::Spawn(ActiveHitVFXSettings.ScratchSystem, GetOwner(),
-				Contact.LocalTransform, HitComponent, Contact.BoneName, true, false);
+				Contact.SpawnTransform, AttachParent, Contact.BoneName, true, false);
 			if (UTerBulletTimeNiagaraComponent* Effect = Contact.Effect.Get())
 			{
 				Effect->SetVariableFloat(TerPlayerAttackComponentPrivate::ScratchLengthParameter, Contact.Length);

@@ -106,7 +106,7 @@ private:
 		TWeakObjectPtr<UPrimitiveComponent> HitComponent;
 		TWeakObjectPtr<UTerBulletTimeNiagaraComponent> Effect;
 		FName BoneName;
-		FTransform LocalTransform = FTransform::Identity;
+		FTransform SpawnTransform = FTransform::Identity;
 		FVector PreviousLocalPosition = FVector::ZeroVector;
 		float Length = 0.0f;
 		float SentLength = -1.0f;
