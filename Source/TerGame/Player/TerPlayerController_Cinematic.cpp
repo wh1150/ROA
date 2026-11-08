@@ -58,7 +58,7 @@ void ATerPlayerController::ShutdownCinematicInput()
 }
 
 bool ATerPlayerController::TryAcquireCinematic(
-	UObject* CinematicRequester, FGuid SessionId, FGuid RequestId, FTerCanSkipCinematic CanSkip, FSimpleDelegate RequestSkip)
+	UObject* CinematicRequester, FGuid SessionId, FGuid RequestId, FTerCanSkipCinematic CanSkip, FTerRequestCinematicSkip RequestSkip)
 {
 	if (!IsLocalController() || bCinematicShuttingDown || CinematicRequestId.IsValid()
 		|| !IsValid(CinematicRequester) || !SessionId.IsValid() || !RequestId.IsValid()
@@ -95,6 +95,10 @@ void ATerPlayerController::SetCinematicInputActive(const UObject* CinematicReque
 		ResetCinematicHold();
 	}
 	UpdateTransitionInputBlocker();
+	if (!bActive && !bCinematicShuttingDown)
+	{
+		RefreshDeathPresentation();
+	}
 	PublishCinematicSkipState();
 }
 
@@ -121,6 +125,10 @@ void ATerPlayerController::ReleaseCinematic(const UObject* CinematicRequester, F
 	bCinematicPromptVisible = false;
 	bCinematicSkipRequested = false;
 	UpdateTransitionInputBlocker();
+	if (!bCinematicShuttingDown)
+	{
+		RefreshDeathPresentation();
+	}
 
 	if (UGameplayMessageSubsystem* Messages = UGameInstance::GetSubsystem<UGameplayMessageSubsystem>(GetGameInstance()))
 	{
@@ -204,11 +212,18 @@ void ATerPlayerController::UpdateCinematicHold()
 	if (FPlatformTime::Seconds() - CinematicHoldStartedAt >= Duration)
 	{
 		// Copy before dispatch; a synchronous skip can release this lease and start the next Action.
-		const FSimpleDelegate Skip = RequestCinematicSkip;
+		const FTerRequestCinematicSkip Skip = RequestCinematicSkip;
+		const TWeakObjectPtr<UObject> RequestedOwner = CinematicOwner;
+		const FGuid RequestedId = CinematicRequestId;
 		bCinematicSkipRequested = true;
 		CinematicHeldKey = FKey();
 		GetWorldTimerManager().ClearTimer(CinematicHoldTimer);
-		Skip.ExecuteIfBound();
+		const bool bAccepted = Skip.IsBound() && Skip.Execute();
+		if (!bAccepted && OwnsCinematic(RequestedOwner.Get(), RequestedId))
+		{
+			bCinematicSkipRequested = false;
+			PublishCinematicSkipState();
+		}
 		return;
 	}
 	PublishCinematicSkipState();

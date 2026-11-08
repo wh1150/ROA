@@ -175,7 +175,7 @@ public:
 
 	/** One local cinematic owns camera/input at a time, including its asynchronous load and return. */
 	bool TryAcquireCinematic(UObject* CinematicRequester, FGuid SessionId, FGuid RequestId,
-		FTerCanSkipCinematic CanSkip, FSimpleDelegate RequestSkip);
+		FTerCanSkipCinematic CanSkip, FTerRequestCinematicSkip RequestSkip);
 	bool OwnsCinematic(const UObject* CinematicRequester, FGuid RequestId) const;
 	void SetCinematicInputActive(const UObject* CinematicRequester, FGuid RequestId, bool bActive);
 	void ReleaseCinematic(const UObject* CinematicRequester, FGuid RequestId);
@@ -216,7 +216,7 @@ private:
 	FGuid CinematicSessionId;
 	FGuid CinematicRequestId;
 	FTerCanSkipCinematic CanSkipCinematic;
-	FSimpleDelegate RequestCinematicSkip;
+	FTerRequestCinematicSkip RequestCinematicSkip;
 	FGameplayMessageListenerHandle CinematicStateListener;
 	FTimerHandle CinematicHoldTimer;
 	FKey CinematicHeldKey;

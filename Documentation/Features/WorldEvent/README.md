@@ -74,6 +74,8 @@ R2는 등장 연출을 구현하거나 기존 트리거 StartBossCombat 및 크�
 4. 재생 중 아무 디지털 버튼을 누르면 안내 상태가 켜지고 스킵 키를 기본 **3초** 홀드하면 스킵을 요청한다. PC 기본값 `CinematicSkipHoldDuration`으로 조정한다. 키 해제·Flush·포커스 상실·로딩/전환 차단 진입 시 진행도를 초기화한다. 차단 중 입력은 게임 동작으로 전달하지 않는다. 스킵도 마지막 상태 평가/복구·카메라 복귀·복귀 페이드 후 Skipped ACK를 보낸다.
 5. UI는 `Ter.Player.Message.CinematicSkip.Changed`의 `FTerCinematicSkipState`를 구독하고 Player로 필터링한다. SessionId/RequestId, bActive, bShowPrompt, bCanSkip, HoldProgress(0~1), HoldDuration을 사용한다. 구독 후 `Ter.Player.Message.CinematicSkip.Request`에 Player를 넣은 `FTerCinematicSkipStateRequest`를 보내 스냅샷을 요청하거나 PC의 `GetCinematicSkipState`를 호출한다. 안내 UI는 gameplay HUD suppression과 별도로 표시해야 한다. 위젯은 이번 코드에서 생성하지 않는다.
 
+스킵 직후에는 자연 종료와 같은 마지막 유효 프레임을 Pause로 유지한다. 다음 틱 카메라 복귀 때 시퀀스를 Stop·복구하고 복귀 페이드가 끝나야 Skipped ACK를 보낸다. 거부된 스킵은 다시 홀드할 수 있으며 시네마틱 도중 사망했다면 입력 차단 해제 뒤 사망 화면 조건을 다시 평가한다(PC 종료 중 제외).
+
 HUD suppression은 Action RequestId로 시퀀스 재생 구간에만 켜며 입력 차단도 재생 종료/스킵/취소 때 해제한다. PC의 단일 cinematic 소유권은 비동기 로드부터 복귀 페이드 완료까지 유지한다. 같은 PC에 중복 시네마틱을 요청하면 후발 요청이 Failed다. **같은 세션에서 다른 스킵 가능 Action을 시네마틱과 병렬로 저작하지 않는다.** 현재 managed Skip API는 세션의 스킵 허용 Action 집합을 대상으로 한다.
 
 Cancel·취소/정상 Release·EndPlay는 로드·시퀀스·소유 페이드·HUD·입력을 정리하고 완료를 보내지 않는다. Wait 전용이므로 정상 Release에 남길 Forget 작업은 없다. 정상 완료/스킵은 정리를 마친 뒤 typed completion을 보낸다. 스킵 시 ACK 제한은 호스트 runtime Policy에서 복귀 페이드 + 여유 2초 이상으로 맞춘다. 게임 일시정지/시간 배율 변경 중에도 watchdog은 실시간이므로 실제 연출 검수가 필요하다.

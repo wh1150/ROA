@@ -172,6 +172,8 @@ Join 결과는 lane prefix로 격리하고 Merge는 승자만 남긴다. SubDial
 
 World Event의 `Ter.Dialogue.Action.Event.PlayCinematic`은 전용 Component가 담당하며 Wait 전용이다. 노드 `Allow Action Skip`을 켜고 기존 player InputConfig에 `Ter.Player.Input.CinematicSkip`을 매핑한다. 기본 3초 홀드로 요청하며, 스킵도 최종 상태 복구·카메라 복귀·payload 복귀 페이드 후 ACK한다. 호스트 Policy는 페이드 + 여유 2초 이상으로 ACK 제한을 맞춘다. 동일 세션의 다른 스킵 가능 Action과 병렬로 저작하지 않는다. UI 상태 메시지와 에디터 설정은 `Documentation/Features/WorldEvent/README.md`의 R3 절을 따른다. 일반 Receiver의 Forget 수명 계약은 그대로다.
 
+스킵은 자연 종료와 같은 마지막 유효 프레임으로 Jump한 뒤 Pause한다. exclusive 끝 경계로 이동하거나 즉시 Stop하지 않으며, 다음 틱 카메라 복귀의 `ClearSequence`까지 시퀀스와 뷰 타깃을 유지한다. `RequestSkip`이 거부되면 PC의 요청 상태를 되돌려 다시 홀드할 수 있다. 시네마틱 입력 차단 해제 뒤에는 사망 화면 조건을 다시 평가하되 PC 종료 중에는 생략한다.
+
 ```text
 명시 Skip / 허용된 일반 Advance
  → Session.RequestSkip / Subsystem.RequestSkip

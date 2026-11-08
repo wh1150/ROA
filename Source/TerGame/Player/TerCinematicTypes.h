@@ -46,3 +46,4 @@ struct TERGAME_API FTerCinematicSkipStateRequest
 };
 
 DECLARE_DELEGATE_RetVal(bool, FTerCanSkipCinematic);
+DECLARE_DELEGATE_RetVal(bool, FTerRequestCinematicSkip);

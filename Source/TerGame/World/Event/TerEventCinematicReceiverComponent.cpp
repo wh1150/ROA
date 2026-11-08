@@ -131,7 +131,7 @@ void UTerEventCinematicReceiverComponent::HandleAction(FGameplayTag Channel, con
 	if (!IsValid(Player) || !IsValid(Player->PlayerCameraManager)
 		|| !Player->TryAcquireCinematic(this, RequestCopy.SessionId, RequestCopy.RequestId,
 			FTerCanSkipCinematic::CreateUObject(this, &ThisClass::CanSkipActiveCinematic),
-			FSimpleDelegate::CreateUObject(this, &ThisClass::RequestActiveCinematicSkip)))
+			FTerRequestCinematicSkip::CreateUObject(this, &ThisClass::RequestActiveCinematicSkip)))
 	{
 		RejectAction(RequestCopy, FText::FromString(TEXT("PlayCinematic requires a local TerPlayerController with no other active cinematic.")));
 		return;
@@ -265,13 +265,14 @@ bool UTerEventCinematicReceiverComponent::SupportsDialogueActionSkip_Implementat
 		&& Request.RequestId == ActiveRequest.RequestId && CanSkipActiveCinematic();
 }
 
-void UTerEventCinematicReceiverComponent::RequestActiveCinematicSkip()
+bool UTerEventCinematicReceiverComponent::RequestActiveCinematicSkip()
 {
 	if (CanSkipActiveCinematic())
 	{
 		// The managed API fixes the current request set and owns the Skip ACK watchdog.
-		GetWorld()->GetSubsystem<UTerDialoguePlaybackSubsystem>()->RequestSkip(ActiveRequest.SessionId, true);
+		return GetWorld()->GetSubsystem<UTerDialoguePlaybackSubsystem>()->RequestSkip(ActiveRequest.SessionId, true);
 	}
+	return false;
 }
 
 void UTerEventCinematicReceiverComponent::HandleSkip(FGameplayTag Channel, const FTerDialogueActionSkipRequest& Request)
@@ -289,7 +290,26 @@ void UTerEventCinematicReceiverComponent::HandleSkip(FGameplayTag Channel, const
 		if (ULevelSequencePlayer* SequencePlayer = SequenceActor->GetSequencePlayer())
 		{
 			SequencePlayer->OnFinished.RemoveDynamic(this, &ThisClass::HandleSequenceFinished);
-			SequencePlayer->GoToEndAndStop();
+			// Match UMovieSceneSequencePlayer::GetLastValidTime (protected), in the player's input rate.
+			// GetEndTime is exclusive and would release the final camera cut before the return fade.
+			const FFrameTime Duration = SequencePlayer->GetDuration().Time;
+			FFrameTime LastValidTime = SequencePlayer->GetStartTime().Time;
+			if (Duration.GetFrame().Value > 0)
+			{
+				if (Duration.GetSubFrame() > 0.0f)
+				{
+					LastValidTime += Duration;
+				}
+				else
+				{
+					LastValidTime += FFrameTime(Duration.GetFrame() - 1, 0.99999994f);
+				}
+			}
+			SequencePlayer->SetPlaybackPosition(FMovieSceneSequencePlaybackParams(LastValidTime, EUpdatePositionMethod::Jump));
+			if (bHasRequest && ActiveRequest.RequestId == RequestId && IsValid(SequencePlayer))
+			{
+				SequencePlayer->Pause();
+			}
 		}
 	}
 	if (bHasRequest && ActiveRequest.RequestId == RequestId)

@@ -35,7 +35,7 @@ private:
 	void HandleSkip(FGameplayTag Channel, const FTerDialogueActionSkipRequest& Request);
 	void PlayLoadedSequence(FGuid RequestId);
 	bool CanSkipActiveCinematic() const;
-	void RequestActiveCinematicSkip();
+	bool RequestActiveCinematicSkip();
 	/** R5 inserts loading readiness here. R3 has no loading gate. */
 	bool IsSkipLoadingReady() const;
 	/** R5 may retain the last frame here before calling BeginCameraReturn. */
