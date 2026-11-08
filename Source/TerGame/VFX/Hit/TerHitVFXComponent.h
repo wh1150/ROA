@@ -25,7 +25,7 @@ public:
 	FTerHitVFXSettings ResolveEffect(const FTerHitVFXRequest& Request) const;
 	bool IsConfigured(const FTerHitVFXRequest& Request = FTerHitVFXRequest()) const;
 
-	/** False preserves legacy routing. A deliberately empty tag entry still counts as configured. */
+	/** A deliberately empty tag entry still counts as configured. */
 	bool PlayHitVFX(const FTerHitVFXRequest& Request, AActor* SourceActor,
 		const FHitResult& Hit, const FTransform& ImpactTransform);
 

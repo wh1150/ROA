@@ -37,8 +37,9 @@ bool FTerShieldHitRoutingTest::RunTest(const FString& Parameters)
 	if (!ASC || !Receiver || !Presentation) return false;
 	if (!Receiver->HitVFXProfile) return false;
 	const FGameplayTag AttackTag = FGameplayTag::RequestGameplayTag(TEXT("Ter.Attack.Crunch.Punch"));
-	auto* HitSystem = Receiver->HitVFXProfile->GetTaggedEffect(AttackTag);
-	if (!TestNotNull(TEXT("Tagged punch effect"), HitSystem)) return false;
+	const FTerHitVFXSettings* HitEffect = Receiver->HitVFXProfile->FindEffect(TerCombatGameplayTags::VFX_Hit_Default);
+	auto* HitSystem = HitEffect ? HitEffect->System.Get() : nullptr;
+	if (!TestNotNull(TEXT("Default received-hit effect"), HitSystem)) return false;
 	const FTerEquipmentSlot Slot(TerEquipmentSlotTags::Weapon_Katana);
 	if (!TestTrue(TEXT("Equip sword for guard fixture"), Presentation->SetWeaponPresentationState(Slot, ETerWeaponPresentationState::Action))) return false;
 	ON_SCOPE_EXIT { Presentation->SetWeaponPresentationState(Slot, ETerWeaponPresentationState::Stowed); };
@@ -84,12 +85,13 @@ bool FTerShieldHitRoutingTest::RunTest(const FString& Parameters)
 			if (It->GetAsset() == HitSystem)
 			{
 				++Hits;
-				const FVector Expected = Defense ? Guard->GetComponentLocation()
-					: Request.HitResult.ImpactPoint + Player->GetActorForwardVector() * 2;
+				const FTransform ImpactTransform(Request.AttackDirection.Rotation(),
+					Defense ? Guard->GetComponentLocation() : Request.HitResult.ImpactPoint);
+				const FVector Expected = (HitEffect->Offset * ImpactTransform).GetLocation();
 				TestTrue(TEXT("Hit located at sword or body regardless of armor"), It->GetComponentLocation().Equals(Expected, 1));
 			}
 		}
-		TestEqual(TEXT("Exactly one tagged impact"), Hits, 1);
+		TestEqual(TEXT("Exactly one received impact"), Hits, 1);
 	}
 	return true;
 }

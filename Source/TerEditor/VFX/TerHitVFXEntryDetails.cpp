@@ -23,7 +23,6 @@ void FTerHitVFXEntryDetails::CustomizeChildren(TSharedRef<IPropertyHandle> Prope
 	IDetailChildrenBuilder& Children, IPropertyTypeCustomizationUtils& Utils)
 {
 	Children.AddProperty(PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTerHitVFXEntry, AttackEffect)).ToSharedRef());
-	Children.AddProperty(PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTerHitVFXEntry, ReceiveEffect)).ToSharedRef());
 
 	IDetailGroup& Scratch = Children.AddGroup(TEXT("ScratchEffect"),
 		NSLOCTEXT("TerHitVFX", "ScratchEffect", "Scratch Effect"));

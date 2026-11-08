@@ -36,10 +36,6 @@ struct TERGAME_API FTerHitVFXEntry
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="VFX")
 	FTerHitVFXSettings AttackEffect;
 
-	/** 기존 공격 DA의 피격 효과 호환용입니다. 대상 HitEffectProfile의 태그별 피격 설정을 우선 사용합니다. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="VFX|Legacy")
-	FTerHitVFXSettings ReceiveEffect;
-
 	/** 플레이어 무기 궤적 판정으로 접촉한 표면에 연속 스크래치를 표시할 나이아가라 시스템입니다. 시스템의 로컬 +X축이 스크래치 방향이며, 비워 두면 스크래치를 생성하지 않습니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="VFX|Scratch")
 	TObjectPtr<UNiagaraSystem> ScratchSystem;
@@ -52,7 +48,7 @@ struct TERGAME_API FTerHitVFXEntry
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="VFX|Scratch")
 	FVector ScratchDirection = FVector::ZeroVector;
 
-	bool HasEffects() const { return AttackEffect.System || ReceiveEffect.System || ScratchSystem; }
+	bool HasEffects() const { return AttackEffect.System || ScratchSystem; }
 };
 
 UENUM(BlueprintType)

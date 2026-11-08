@@ -16,16 +16,16 @@ UTerHitVFXComponent::UTerHitVFXComponent()
 FTerHitVFXSettings UTerHitVFXComponent::ResolveEffect(const FTerHitVFXRequest& Request) const
 {
 	const FTerHitVFXEntry* Effect = Request.ResolveEffect(Profile.Get());
-	if (Effect)
+	if (Effect && Role == ETerHitVFXRole::Attack)
 	{
-		return Role == ETerHitVFXRole::Attack ? Effect->AttackEffect : Effect->ReceiveEffect;
+		return Effect->AttackEffect;
 	}
 	return FTerHitVFXSettings();
 }
 
 bool UTerHitVFXComponent::IsConfigured(const FTerHitVFXRequest& Request) const
 {
-	return Request.ResolveEffect(Profile.Get()) != nullptr;
+	return Role == ETerHitVFXRole::Attack && Request.ResolveEffect(Profile.Get()) != nullptr;
 }
 
 bool UTerHitVFXComponent::PlayHitVFX(const FTerHitVFXRequest& Request,
