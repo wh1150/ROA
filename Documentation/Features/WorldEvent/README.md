@@ -1,6 +1,6 @@
-# Dialogue 이벤트 호스트 저작 (R1)
+# Dialogue 이벤트 호스트 저작 (R1·R2)
 
-`ATerEventHost`는 레벨에 배치하는 이벤트의 Script·역할 연결·세션·완료 기록을 소유한다. 기본 `UTerEventReceiverComponent`가 `SetActive`를 처리한다. 스포너·시네마틱·튜토리얼 Action은 후속 R이며 현재 지원하지 않는다.
+`ATerEventHost`는 레벨에 배치하는 이벤트의 Script·역할 연결·세션·완료 기록을 소유한다. 기본 `UTerEventReceiverComponent`가 `SetActive`, `Spawn`, `WaitDefeated`, `StartBossCombat`을 처리한다. 시네마틱·튜토리얼 Action은 후속 R이다.
 
 호스트와 Receiver의 런타임 초기화는 `Game`/`PIE` 월드와 유효한 메시지·Dialogue Subsystem이 있을 때만 수행한다. Blueprint Editor 미리보기/컴포넌트 시뮬레이션에서 BeginPlay가 호출되어도 메시지 등록과 자동 시작을 하지 않으며, 초기화하지 않은 객체의 EndPlay는 게임 타이머·세션 정리를 시도하지 않는다.
 
@@ -32,13 +32,35 @@
 - 트리거: 기존 `TerEventTrigger` 인라인 Actions에 **Start Event Host**(`UTerEventAction_StartEvent`)를 추가하고 레벨 인스턴스의 `EventHost`를 지정한다. 기존 트리거 `SetActive`, `StartBossCombat` 동작은 유지된다.
 - 상호작용: 상호작용 액터 Actions에 **Start Event Host**(`UTerInteractionAction_StartEvent`)를 추가하고 `EventHost`를 지정한다. 기존 `UTerInteractionAction_Dialogue`는 대화 전용이다.
 - BP·C++: 호스트의 `StartEvent(StartingPlayer)`에 같은 월드의 로컬 Pawn 또는 PlayerController를 넘긴다. 반환값은 세션 요청 수락 여부다. 최종 완료 여부를 뜻하지 않는다. `GetEventState`는 `NotStarted`, `Running`, `Completed`를 제공한다.
-- 자동 시작: `bAutoStart` 기본 false. 진행도 확정과 로컬 PC 준비 후 레벨 수명 동안 한 번 시도한다. PC 대기 중에만 0.1초 타이머를 쓰며 시작·종료 시 제거한다. 실패나 월드 리셋으로 자동 시작을 반복하지 않는다.
+- 자동 시작: `bAutoStart` 기본 false. `bRecordCompletion`이 켜진 경우만 진행도 준비를 기다린다. 로컬 PC·준비 중 Receiver 등 일시적인 대기는 0.1초 타이머로 재시도한다. 시작 성공·기존 실행·영구 완료는 레벨 수명의 자동 시작 기회를 소모한다. 빈 Script·Receiver 등록 실패·Playback의 요청 거절은 한 번 경고하고 재시도를 멈춘다. 월드 리셋이 자동 시작 기회를 재무장하지 않는다.
 
 `Running`에는 Script 비동기 준비 단계도 포함한다. 실행 중 재요청은 무시한다. 정상 완료 후 비1회성 호스트는 다음 명시적 시작을 허용한다. 실패·취소는 `NotStarted`로 돌아간다.
 
 `bRecordCompletion` 기본 false. 켜면 진행도 준비 전에는 시작하지 않으며, 이미 저장된 완료는 실행하지 않는다. 정상 세션 완료 때만 `RecordCompleted()`를 호출한다. 기록 불가 시 경고를 남기고 현재 실행 수명에서는 완료 상태를 유지한다. 실패·취소에는 기록하지 않는다. 저장 슬롯 지원과 실제 저장 시점은 기존 WorldProgress/Save 흐름에 따른다.
 
 월드 리셋은 소유 세션을 중지하고 `NotStarted`로 되돌린다. 영구 완료 기록은 지우지 않으므로 1회성 완료는 계속 실행이 차단된다. 문·스포너 등 대상 액터의 원상 복구는 각 액터의 리셋 책임이다. EndPlay는 세션 중지 → Receiver 등록 해제 → 리스너 해제 → 자체 자원 정리 순서를 따른다.
+
+## 스폰·웨이브 저작 (R2)
+
+1. 요청으로 등장시킬 `ATerEnemySpawner`의 **Wait For Event Spawn**(`bWaitForEventSpawn`)을 켠다. 기본 false인 스포너는 기존 자동 스폰을 유지한다. Experience·진행도 준비 후 적 클래스를 비동기로 미리 로드하므로, 대기 옵션을 켜도 로드를 요청 시점까지 미루지 않는다.
+2. 호스트 역할 `Wave1`, `Wave2`, `BossSpawner` 등에 스포너 액터들을 연결한다. 적 Pawn을 직접 연결하지 않는다. 역할 종류는 분류용이며 모든 연결 액터가 `ATerEnemySpawner`여야 한다.
+3. 세 Action의 payload는 `FTerEventSpawnerPayload` v1이고 `Role.Key`를 입력한다. 태그는 아래와 같다.
+
+| 태그 | 완료 조건 |
+|---|---|
+| `Ter.Dialogue.Action.Event.Spawn` | 역할의 모든 스포너가 전투 가능. 처치 기록이 있으면 이미 충족한 것으로 즉시 완료 |
+| `Ter.Dialogue.Action.Event.WaitDefeated` | 역할 스포너의 적 전멸. 이미 처치 상태면 즉시 완료. 아직 생성된 적도 처치 기록도 없는 스포너는 즉시 Failed |
+| `Ter.Dialogue.Action.Event.StartBossCombat` | 모든 스포너의 보스 Controller에 세션 Player의 현재 Pawn으로 `StartCombat` 호출 |
+
+웨이브 예: `Spawn(Wave1, WaitForCompletion)` → `WaitDefeated(Wave1, WaitForCompletion)` → `Spawn(Wave2, WaitForCompletion)` → `WaitDefeated(Wave2, WaitForCompletion)` → End. 두 역할을 동시에 기다리려면 먼저 각각 Spawn을 완료하고 Parallel의 각 lane에 WaitDefeated를 둔 뒤 Join한다. 비동기 Spawn을 Forget로 보내고 곧바로 WaitDefeated를 실행하면 아직 생성되지 않아 실패할 수 있다. 로드 시간을 포함하도록 Action timeout도 설정한다.
+
+트리거에서 단순 등장만 요청하려면 인라인 **Spawn Enemies**(`UTerEventAction_Spawn`)의 `Spawners` 목록을 지정한다. 반환 성공은 요청 수락/이미 충족을 뜻하며 비동기 생성 완료를 뜻하지 않는다. 처치 대기는 호스트로 작성한다.
+
+스포너의 `RequestSpawn()`은 `Pending`, `CombatReady`, `AlreadyDefeated`, `Failed`를 구분한다. 실제 전투 가능 알림은 `OnSpawnedEnemyCombatReady`이며 처치 기록만으로 이 알림을 발생시키지 않는다. 현재 생성·Controller·ASC 설정 직후 `NotifyCombatReady(Enemy)`를 호출한다. 후속 디졸브 구현에서는 그 호출을 연출 종료 지점으로 옮기고 같은 API를 사용한다. 이전 Pawn의 late 호출은 무시한다.
+
+대기 Receiver는 요청 사본과 요청별 스포너 관찰 핸들을 보관한다. 완료/Cancel/취소 Release에서 해당 대기만 정리하며 생성된 적을 롤백하지 않는다. 정상 Release의 독립 Forget 대기는 유지하고 완료나 대상 종료 때 정리한다. 세 Action은 스킵을 지원하지 않는다. 리셋 시 호스트가 세션을 취소하고, 스포너는 적을 지운 뒤 요청 대기로 돌아간다. 영구 처치와 리셋 사이클 처치 기록은 기존 WorldProgress/WorldReset 규칙을 따른다.
+
+R2는 등장 연출을 구현하거나 기존 트리거 StartBossCombat 및 크런치 인트로 경로를 제거하지 않는다. 새 보스 경로도 현재 `StartCombat`의 인트로 처리를 거치며 이전은 R4에서 진행한다.
 
 ## 검증과 확장 경계
 

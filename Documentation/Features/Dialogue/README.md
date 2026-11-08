@@ -27,6 +27,7 @@
 - 공식 게임 재생 진입점은 월드의 `UTerDialoguePlaybackSubsystem::PlayDialogue`다. Runner는 UObject이고 Subsystem이 아니다.
 - Subsystem은 **Game/PIE 월드에 자동 생성**된다. Experience는 UI/Receiver/콘텐츠의 준비를 담당하며 Subsystem 자체를 로드하지 않는다.
 - Action은 GameplayTag 채널에 `FTerDialogueActionRequest`를 보내고 Receiver가 연출을 실행한다. 메시지 구독과 `RegisterReadyReceiver`는 별개다.
+- 게임 이벤트 Receiver는 R2의 `Event.Spawn` / `Event.WaitDefeated` / `Event.StartBossCombat`을 지원한다. 스포너 옵션과 웨이브 순서는 [호스트 저작 안내](../WorldEvent/README.md), 요청 수명은 [03 §9](03_Receivers_Actions_Results_and_Loading.ko.md#9-실제-구현-예제)를 따른다. 런타임 검증 여부는 shared handoff에 별도로 기록한다.
 - 완료는 `CompleteReceiverActionWithResult` 또는 bool 래퍼 API로 반환한다. **Action 완료용 공통 메시지 채널은 없다.**
 - UI에는 이미 해결·포맷된 FText가 전달된다. UI 제작자가 Provider 타입을 읽어 문자열 치환을 다시 하지 않는다.
 - 병렬 레인은 별도 Runner를 갖는다. Receiver는 루트 Runner 하나만 비교하지 말고 SessionId/RequestId/CompletionOwner/TargetActor로 식별한다.

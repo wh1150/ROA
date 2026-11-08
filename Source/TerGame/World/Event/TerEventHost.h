@@ -7,6 +7,7 @@
 #include "TerEventHost.generated.h"
 
 class APlayerController;
+class APawn;
 class UTerDialoguePlaybackPolicy;
 class UTerDialoguePlaybackSession;
 class UTerDialogueScriptDataAsset;
@@ -48,6 +49,7 @@ public:
 	/** Direct lookup; validates every bound actor before returning any targets. */
 	bool ResolveRole(const FTerEventRole& RoleReference, TArray<AActor*>& OutActors, FText& OutError) const;
 	bool OwnsRunningSession(FGuid SessionId) const;
+	APawn* GetSessionPlayerPawn(FGuid SessionId) const;
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
@@ -97,12 +99,15 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTerDialoguePlaybackPolicy> RuntimePolicy;
 
+	TWeakObjectPtr<APlayerController> SessionPlayer;
+
 	FTimerHandle AutoStartTimer;
 	FGameplayMessageListenerHandle ResetListener;
 	bool bInitialized = false;
 	bool bEndingPlay = false;
 	bool bStoppingSession = false;
 	bool bAutoStartAttempted = false;
+	bool bAutoStartStopped = false;
 
 #if WITH_EDITOR
 	void LoadRoleScanBatch(TArray<FSoftObjectPath> Paths, uint32 Generation);

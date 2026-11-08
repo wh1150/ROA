@@ -15,7 +15,18 @@ class UTerWorldProgressComponent;
 struct FTerWorldResetMessage;
 struct FStreamableHandle;
 
+UENUM(BlueprintType)
+enum class ETerEnemySpawnResult : uint8
+{
+	Pending,
+	CombatReady,
+	AlreadyDefeated,
+	Failed
+};
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FTerEnemySpawnStateChanged, class ATerEnemySpawner*);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerSpawnedEnemyDefeated, APawn*, Enemy);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTerSpawnedEnemyCombatReady, APawn*, Enemy);
 
 /** One placed spawner owns one enemy, including its corpse and AI controller. */
 UCLASS(Blueprintable)
@@ -32,6 +43,23 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|Enemy Spawner")
 	bool IsCompleted() const;
+
+	/** Accepted requests survive caller cancellation; cancelling a Dialogue does not undo world changes. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Enemy Spawner")
+	ETerEnemySpawnResult RequestSpawn();
+
+	UFUNCTION(BlueprintPure, Category="Ter|Enemy Spawner")
+	ETerEnemySpawnResult GetSpawnResult() const;
+
+	/** Future appearance effects may defer this call until their final frame. Rejects stale pawns. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Enemy Spawner")
+	void NotifyCombatReady(APawn* Enemy);
+
+	UPROPERTY(BlueprintAssignable, Category="Ter|Enemy Spawner")
+	FTerSpawnedEnemyCombatReady OnSpawnedEnemyCombatReady;
+
+	/** Native request observers: readiness, recorded defeat, failure, reset or teardown. */
+	FTerEnemySpawnStateChanged OnSpawnStateChanged;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Enemy Spawner")
 	APawn* GetSpawnedEnemy() const { return SpawnedEnemy; }
@@ -54,6 +82,9 @@ private:
 
 	UPROPERTY(EditAnywhere, Category="Ter|Enemy Spawner")
 	bool bNeverRespawnAfterDefeat = false;
+
+	UPROPERTY(EditAnywhere, Category="Ter|Enemy Spawner")
+	bool bWaitForEventSpawn = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<APawn> SpawnedEnemy;
@@ -78,6 +109,8 @@ private:
 	void DestroySpawnedEnemy();
 	void UnbindEnemyDeath();
 	void HandleEnemyDeath(FGameplayTag Tag, int32 NewCount);
+	void FailSpawn();
+	void NotifySpawnStateChanged();
 
 	UFUNCTION()
 	void HandleProgressResolved(bool bCompleted);
@@ -105,4 +138,8 @@ private:
 	bool bProcessingSpawn = false;
 	bool bDeathNotified = false;
 	bool bEndingPlay = false;
+	bool bEventSpawnRequested = false;
+	bool bCombatReady = false;
+	bool bSpawnFailed = false;
+	bool bDispatchingReset = false;
 };

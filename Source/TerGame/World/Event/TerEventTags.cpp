@@ -3,4 +3,7 @@
 namespace TerEventTags
 {
 	UE_DEFINE_GAMEPLAY_TAG(Action_SetActive, "Ter.Dialogue.Action.Event.SetActive");
+	UE_DEFINE_GAMEPLAY_TAG(Action_Spawn, "Ter.Dialogue.Action.Event.Spawn");
+	UE_DEFINE_GAMEPLAY_TAG(Action_WaitDefeated, "Ter.Dialogue.Action.Event.WaitDefeated");
+	UE_DEFINE_GAMEPLAY_TAG(Action_StartBossCombat, "Ter.Dialogue.Action.Event.StartBossCombat");
 }

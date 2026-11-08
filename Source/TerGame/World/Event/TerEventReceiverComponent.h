@@ -6,6 +6,8 @@
 #include "TerEventReceiverComponent.generated.h"
 
 class ATerEventHost;
+class ATerEnemySpawner;
+struct FTerWorldResetMessage;
 enum class ETerDialogueActionStatus : uint8;
 
 /** Owns basic event Action dispatch. Other domains register disjoint tags on the same host. */
@@ -27,7 +29,28 @@ public:
 private:
 	void HandleAction(FGameplayTag Channel, const FTerDialogueActionRequest& Request);
 	void HandleSetActive(FTerDialogueActionRequest Request);
+	void HandleSpawnerAction(FTerDialogueActionRequest Request);
+	void HandleStartBossCombat(FTerDialogueActionRequest Request, const TArray<ATerEnemySpawner*>& Spawners);
+	void HandleSpawnStateChanged(ATerEnemySpawner* Spawner, FGuid RequestId);
+	void EvaluateSpawnerRequest(FGuid RequestId);
+	void ClearSpawnerRequest(FGuid RequestId);
+	void HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message);
+	void ClearAllRequests();
 	void FinishRequest(const FTerDialogueActionRequest& Request, ETerDialogueActionStatus Status, FText Error);
+
+	struct FSpawnerObservation
+	{
+		TWeakObjectPtr<ATerEnemySpawner> Spawner;
+		FDelegateHandle StateHandle;
+	};
+
+	struct FSpawnerWait
+	{
+		TArray<FSpawnerObservation> Observations;
+		bool bStarting = true;
+	};
+
+	TMap<FGuid, FSpawnerWait> SpawnerWaits;
 
 	UPROPERTY(Transient)
 	TObjectPtr<ATerEventHost> Host;
@@ -37,6 +60,10 @@ private:
 	TMap<FGuid, FTerDialogueActionRequest> ActiveRequests;
 
 	FGameplayMessageListenerHandle SetActiveListener;
+	FGameplayMessageListenerHandle SpawnListener;
+	FGameplayMessageListenerHandle WaitDefeatedListener;
+	FGameplayMessageListenerHandle StartBossCombatListener;
+	FGameplayMessageListenerHandle ResetListener;
 	bool bRegistered = false;
 	bool bShuttingDown = false;
 };

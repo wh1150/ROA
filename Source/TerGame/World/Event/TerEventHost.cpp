@@ -135,10 +135,12 @@ bool ATerEventHost::StartEvent(AActor* StartingPlayer)
 	Request.TargetActor = this;
 	Request.Owner = this;
 	Request.Player = Player;
+	SessionPlayer = Player;
 	ActiveSession = Playback->PlayDialogue(Request);
 	if (!ActiveSession)
 	{
 		EventState = ETerEventHostState::NotStarted;
+		SessionPlayer.Reset();
 		UE_LOG(LogTer, Warning, TEXT("Event host %s: Dialogue request rejected."), *GetPathName());
 		return false;
 	}
@@ -154,6 +156,12 @@ bool ATerEventHost::OwnsRunningSession(FGuid SessionId) const
 	return !bEndingPlay && !bStoppingSession && EventState == ETerEventHostState::Running
 		&& ActiveSession && ActiveSession->RequestId == SessionId
 		&& ActiveSession->State == ETerDialoguePlaybackState::Running;
+}
+
+APawn* ATerEventHost::GetSessionPlayerPawn(FGuid SessionId) const
+{
+	const APlayerController* Player = SessionPlayer.Get();
+	return OwnsRunningSession(SessionId) && IsValid(Player) ? Player->GetPawn() : nullptr;
 }
 
 bool ATerEventHost::ResolveRole(const FTerEventRole& RoleReference, TArray<AActor*>& OutActors, FText& OutError) const
@@ -192,6 +200,7 @@ void ATerEventHost::StopOwnedSession()
 		ActiveSession->OnFinished.RemoveDynamic(this, &ThisClass::HandleSessionFinished);
 		ActiveSession = nullptr;
 	}
+	SessionPlayer.Reset();
 	bStoppingSession = false;
 }
 
@@ -204,6 +213,7 @@ void ATerEventHost::HandleSessionFinished(ETerDialoguePlaybackState State, FText
 
 	ActiveSession->OnFinished.RemoveDynamic(this, &ThisClass::HandleSessionFinished);
 	ActiveSession = nullptr;
+	SessionPlayer.Reset();
 	if (State != ETerDialoguePlaybackState::Completed)
 	{
 		EventState = ETerEventHostState::NotStarted;
@@ -254,15 +264,37 @@ void ATerEventHost::HandleProgressResolved(bool bCompleted)
 
 void ATerEventHost::TryAutoStart()
 {
-	if (!bAutoStart || bAutoStartAttempted || !bInitialized || bEndingPlay || bStoppingSession
-		|| !WorldProgress->IsProgressReady())
+	if (!bAutoStart || bAutoStartAttempted || bAutoStartStopped || !bInitialized || bEndingPlay || bStoppingSession)
 	{
 		return;
 	}
-	if (bRecordCompletion && WorldProgress->IsCompleted())
+	if (EventState == ETerEventHostState::Running
+		|| (bRecordCompletion && WorldProgress->IsProgressReady() && WorldProgress->IsCompleted()))
 	{
 		bAutoStartAttempted = true;
 		GetWorldTimerManager().ClearTimer(AutoStartTimer);
+		return;
+	}
+	if (Script.IsNull())
+	{
+		bAutoStartStopped = true;
+		GetWorldTimerManager().ClearTimer(AutoStartTimer);
+		UE_LOG(LogTer, Warning, TEXT("Event host %s: automatic start stopped because Script is empty."), *GetPathName());
+		return;
+	}
+	if (EventReceiver->HasBegunPlay() && !EventReceiver->IsReceiverReady())
+	{
+		bAutoStartStopped = true;
+		GetWorldTimerManager().ClearTimer(AutoStartTimer);
+		UE_LOG(LogTer, Warning, TEXT("Event host %s: automatic start stopped because Receiver registration failed."), *GetPathName());
+		return;
+	}
+	if (!GetWorldTimerManager().IsTimerActive(AutoStartTimer))
+	{
+		GetWorldTimerManager().SetTimer(AutoStartTimer, this, &ThisClass::TryAutoStart, 0.1f, true);
+	}
+	if (bRecordCompletion && !WorldProgress->IsProgressReady())
+	{
 		return;
 	}
 
@@ -270,17 +302,14 @@ void ATerEventHost::TryAutoStart()
 	APlayerController* Player = Instance ? Instance->GetFirstLocalPlayerController(GetWorld()) : nullptr;
 	if (!ResolvePlayer(Player))
 	{
-		if (!GetWorldTimerManager().IsTimerActive(AutoStartTimer))
-		{
-			GetWorldTimerManager().SetTimer(AutoStartTimer, this, &ThisClass::TryAutoStart, 0.1f, true);
-		}
 		return;
 	}
 
-	bAutoStartAttempted = true;
-	GetWorldTimerManager().ClearTimer(AutoStartTimer);
-	if (!StartEvent(Player))
+	if (CanStartEvent() && !StartEvent(Player))
 	{
-		UE_LOG(LogTer, Warning, TEXT("Event host %s: automatic start was rejected; check Script and Receiver readiness."), *GetPathName());
+		// A valid player and ready receiver reached Playback, which permanently rejected this request.
+		bAutoStartStopped = true;
+		GetWorldTimerManager().ClearTimer(AutoStartTimer);
+		UE_LOG(LogTer, Warning, TEXT("Event host %s: automatic start stopped after Dialogue request rejection."), *GetPathName());
 	}
 }

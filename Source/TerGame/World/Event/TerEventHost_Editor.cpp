@@ -169,6 +169,7 @@ void ATerEventHost::LoadRoleScanBatch(TArray<FSoftObjectPath> Paths, uint32 Gene
 					UE_LOG(LogTer, Warning, TEXT("Event host %s: could not load role-scan Script '%s'."), *GetPathName(), *Path.ToString());
 					continue;
 				}
+				// Retain successful scans too: IsDataValid inspects resident Scripts only.
 				RoleScanScripts.AddUnique(LoadedScript);
 				for (const FTerDialogueNodeData& Node : LoadedScript->Nodes)
 				{

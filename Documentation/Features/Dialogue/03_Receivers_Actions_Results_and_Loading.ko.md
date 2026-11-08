@@ -238,6 +238,7 @@ Policy.RequiredActions로 찾은 Receiver의 interface `PrepareDialogue(SessionI
 
 ## 9. 실제 구현 예제
 
+- R2 `TerEventReceiverComponent`는 `Ter.Dialogue.Action.Event.Spawn` / `WaitDefeated` / `StartBossCombat`도 같은 호스트의 유일한 완료 책임자로 등록한다. 공통 `FTerEventSpawnerPayload` v1의 `Role.Key`를 스포너 목록으로 해석한다. Spawn은 모든 전투 가능 알림을 기다리고 처치 기록은 이미 충족으로 완료한다. WaitDefeated는 전멸을 기다리며 미스폰 대상은 즉시 Failed다. StartBossCombat은 세션 Player의 현재 Pawn을 사용한다. 요청별 사본·약한 스포너 참조·관찰 핸들을 보관하고 완료/Cancel/취소 Release에서 해제한다. 정상 Release의 Forget는 자체 완료까지 유지한다. 세 Action은 Skip 비지원(`bAllowSkip=false`)이며 스킵 ACK를 선언하지 않는다. 리셋은 호스트 세션 취소로 정리하고, 생성/전투 부작용을 Cancel로 롤백하지 않는다. [웨이브 저작 안내](../WorldEvent/README.md#스폰웨이브-저작-r2)를 참고한다. 런타임·저장/로드·패키징 검증 상태는 shared handoff를 따른다.
 - `World/Event/TerEventHost.*`, `TerEventReceiverComponent.*`: 게임용 이벤트 진입과 기본 Receiver. TargetActor/Owner는 호스트, CompletionOwner는 호스트의 Component다. `Ter.Dialogue.Action.Event.SetActive`는 `FTerEventSetActivePayload` v1(`Role.Key`, `bActive`, `bImmediate`)를 받고 키에 연결된 모든 액터의 `SetEventActive`를 호출한 뒤 typed completion을 보낸다. 대상 전체를 먼저 검증하고, 잘못된 역할·대상은 Failed와 로그로 보고한다. 즉시 Action이므로 스킵 지원은 false이며 비동기 Skip ACK를 선언하지 않는다. 자세한 배치·역할 검증은 [호스트 안내](../WorldEvent/README.md)를 따른다.
 - `TerDialogueUITestActor.cpp`: BeginPlay 등록, Action 리스너, 재생, EndPlay.
 - `TerDialogueUIExpandedTest.cpp`: 다중 job, Parallel lane 완료/취소/Release.

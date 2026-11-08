@@ -52,3 +52,13 @@ struct TERGAME_API FTerEventSetActivePayload
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Event Action")
 	bool bImmediate = false;
 };
+
+/** Shared key-only payload for the three spawner Actions (schema version 1). */
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerEventSpawnerPayload
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Event Action")
+	FTerEventRole Role;
+};
