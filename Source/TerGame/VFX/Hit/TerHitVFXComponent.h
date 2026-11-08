@@ -32,6 +32,7 @@ public:
 	static UTerHitVFXComponent* Find(AActor* Actor, ETerHitVFXRole Role);
 
 	static void PlayEffect(const FTerHitVFXSettings& Effect, AActor* SourceActor,
-		const FHitResult& Hit, const FTransform& ImpactTransform);
+		const FHitResult& Hit, const FTransform& ImpactTransform,
+		const FVector& WeaponTraceDirection = FVector::ZeroVector);
 
 };

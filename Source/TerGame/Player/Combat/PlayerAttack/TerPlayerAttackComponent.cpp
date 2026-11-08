@@ -190,6 +190,7 @@ bool UTerPlayerAttackComponent::StartTrace(const FTerPlayerAttackRequest& Reques
 	ActiveReactionStageOverride = Request.ReactionStageOverride;
 	ActiveHitStopOverride = Request.HitStopOverride;
 	ActiveHitVFX = Request.HitVFX;
+	ActiveHitVFX.bAlignAttackEffectToWeaponTrace = bWeaponTrace;
 	AActor* Weapon = WeaponMesh.IsValid() ? WeaponMesh->GetOwner() : nullptr;
 	const UTerHitVFXComponent* WeaponVFX = UTerHitVFXComponent::Find(Weapon, ETerHitVFXRole::Attack);
 	ActiveHitVFX.DefaultProfile = WeaponVFX && WeaponVFX->Profile
@@ -305,6 +306,8 @@ void UTerPlayerAttackComponent::SweepBlade(const FVector& Base, const FVector& T
 		}
 	}
 	DrawTraceDebug(Base, Tip, CurrentPointsBuffer);
+	const FVector PreviousCenter = (PreviousPoints[0] + PreviousPoints.Last()) * 0.5f;
+	ActiveHitVFX.WeaponTraceDirection = (Base + Tip) * 0.5f - PreviousCenter;
 	Swap(PreviousPoints, CurrentPointsBuffer);
 	const uint32 Revision = TraceRevision;
 	OnBladeSampled.Broadcast(Base, Tip);

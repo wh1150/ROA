@@ -88,6 +88,12 @@ struct TERGAME_API FTerHitVFXRequest
 	UPROPERTY(Transient)
 	TObjectPtr<UTerAttackVFXProfile> DefaultProfile;
 
+	UPROPERTY(Transient)
+	bool bAlignAttackEffectToWeaponTrace = false;
+
+	UPROPERTY(Transient)
+	FVector WeaponTraceDirection = FVector::ZeroVector;
+
 	const FTerHitVFXEntry* ResolveEffect(const UTerAttackVFXProfile* FallbackProfile = nullptr) const;
 };
 
