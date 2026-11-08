@@ -1,6 +1,6 @@
 # Dialogue 이벤트 호스트 저작 (R1·R2·R3)
 
-`ATerEventHost`는 레벨에 배치하는 이벤트의 Script·역할 연결·세션·완료 기록을 소유한다. 기본 `UTerEventReceiverComponent`가 `SetActive`, `Spawn`, `WaitDefeated`, `StartBossCombat`을 처리한다. 시네마틱·튜토리얼 Action은 후속 R이다.
+`ATerEventHost`는 레벨에 배치하는 이벤트의 Script·역할 연결·세션·완료 기록을 소유한다. 기본 `UTerEventReceiverComponent`가 `SetActive`, `Spawn`, `WaitDefeated`, `StartBossCombat`을 처리하고 전용 CinematicReceiver가 `PlayCinematic`을 처리한다. 튜토리얼 Action은 후속 R이다.
 
 호스트와 Receiver의 런타임 초기화는 `Game`/`PIE` 월드와 유효한 메시지·Dialogue Subsystem이 있을 때만 수행한다. Blueprint Editor 미리보기/컴포넌트 시뮬레이션에서 BeginPlay가 호출되어도 메시지 등록과 자동 시작을 하지 않으며, 초기화하지 않은 객체의 EndPlay는 게임 타이머·세션 정리를 시도하지 않는다.
 
@@ -29,7 +29,7 @@
 
 ## 진입점과 상태
 
-- 트리거: 기존 `TerEventTrigger` 인라인 Actions에 **Start Event Host**(`UTerEventAction_StartEvent`)를 추가하고 레벨 인스턴스의 `EventHost`를 지정한다. 기존 트리거 `SetActive`, `StartBossCombat` 동작은 유지된다.
+- 트리거: 기존 `TerEventTrigger` 인라인 Actions에 **Start Event Host**(`UTerEventAction_StartEvent`)를 추가하고 레벨 인스턴스의 `EventHost`를 지정한다. `SetActive`는 유지한다. 기존 **Start Spawner Boss Combat**은 R4에서 제거됐으므로 호스트 Dialogue의 `Event.StartBossCombat`을 사용한다.
 - 상호작용: 상호작용 액터 Actions에 **Start Event Host**(`UTerInteractionAction_StartEvent`)를 추가하고 `EventHost`를 지정한다. 기존 `UTerInteractionAction_Dialogue`는 대화 전용이다.
 - BP·C++: 호스트의 `StartEvent(StartingPlayer)`에 같은 월드의 로컬 Pawn 또는 PlayerController를 넘긴다. 반환값은 세션 요청 수락 여부다. 최종 완료 여부를 뜻하지 않는다. `GetEventState`는 `NotStarted`, `Running`, `Completed`를 제공한다.
 - 자동 시작: `bAutoStart` 기본 false. `bRecordCompletion`이 켜진 경우만 진행도 준비를 기다린다. 로컬 PC·준비 중 Receiver 등 일시적인 대기는 0.1초 타이머로 재시도한다. 시작 성공·기존 실행·영구 완료는 레벨 수명의 자동 시작 기회를 소모한다. 빈 Script·Receiver 등록 실패·Playback의 요청 거절은 한 번 경고하고 재시도를 멈춘다. 월드 리셋이 자동 시작 기회를 재무장하지 않는다.
@@ -60,7 +60,7 @@
 
 대기 Receiver는 요청 사본과 요청별 스포너 관찰 핸들을 보관한다. 완료/Cancel/취소 Release에서 해당 대기만 정리하며 생성된 적을 롤백하지 않는다. 정상 Release의 독립 Forget 대기는 유지하고 완료나 대상 종료 때 정리한다. 세 Action은 스킵을 지원하지 않는다. 리셋 시 호스트가 세션을 취소하고, 스포너는 적을 지운 뒤 요청 대기로 돌아간다. 영구 처치와 리셋 사이클 처치 기록은 기존 WorldProgress/WorldReset 규칙을 따른다.
 
-R2는 등장 연출을 구현하거나 기존 트리거 StartBossCombat 및 크런치 인트로 경로를 제거하지 않는다. 새 보스 경로도 현재 `StartCombat`의 인트로 처리를 거치며 이전은 R4에서 진행한다.
+R4부터 `BossAIController::StartCombat`은 인트로 분기 없이 바로 전투를 시작한다. 인트로가 필요하면 호스트 Dialogue에서 `PlayCinematic(WaitForCompletion)` → `StartBossCombat` 순서로 저작한다. 시네마틱의 `Boss` 역할에는 실제 보스 액터, `StartBossCombat`의 별도 역할(예: `BossSpawner`)에는 스포너를 연결한다. 역할 해석은 스포너를 보스 Pawn으로 자동 변환하지 않는다.
 
 ## 시네마틱 저작 (R3)
 
@@ -80,7 +80,19 @@ HUD suppression은 Action RequestId로 시퀀스 재생 구간에만 켜며 입�
 
 Cancel·취소/정상 Release·EndPlay는 로드·시퀀스·소유 페이드·HUD·입력을 정리하고 완료를 보내지 않는다. Wait 전용이므로 정상 Release에 남길 Forget 작업은 없다. 정상 완료/스킵은 정리를 마친 뒤 typed completion을 보낸다. 스킵 시 ACK 제한은 호스트 runtime Policy에서 복귀 페이드 + 여유 2초 이상으로 맞춘다. 게임 일시정지/시간 배율 변경 중에도 watchdog은 실시간이므로 실제 연출 검수가 필요하다.
 
-기존 resident 검증은 스킵 허용이 꺼진 PlayCinematic과 Wait가 아닌 노드를 경고한다. 미로드 Script/SubDialogue는 기존 불완전 검증 경고를 따른다. R5의 로딩 조건은 `IsSkipLoadingReady`와 `TryFinishAfterSequence`에 추가할 수 있으며 R3에서는 항상 허용·즉시 복귀한다. R3은 로딩 게이트와 크런치 이전(R4)을 구현하지 않는다.
+기존 resident 검증은 스킵 허용이 꺼진 PlayCinematic과 Wait가 아닌 노드를 경고한다. 미로드 Script/SubDialogue는 기존 불완전 검증 경고를 따른다. R5의 로딩 조건은 `IsSkipLoadingReady`와 `TryFinishAfterSequence`에 추가할 수 있으며 R3에서는 항상 허용·즉시 복귀한다. 로딩 게이트는 후속 R5다.
+
+## 크런치 연출 이전 (R4)
+
+보스의 기존 `CrunchIntro` 기본 서브오브젝트는 `UTerCinematicEffectsComponent`로 변경됐다. C++ 멤버는 `CinematicEffects`이며 클래스·프로퍼티 CoreRedirect를 제공한다. 시퀀스 재생·Dialogue·몽타주·페이드·FXAA·PP/MID 생성은 이 컴포넌트가 담당하지 않는다. 기존 IntroDialogue/IntroSequence/IntroMontage/DesaturationMaterial/ReturnFadeDuration/bEnableCinematicFXAA 설정은 제거됐으므로 호스트·시퀀스의 새 저작 설정으로 이전한다.
+
+1. 에디터 재시작 후 `BP_BossCrunch`와 자식 BP를 열어 `CrunchIntro` 서브오브젝트가 한 개이고 새 클래스인지 확인한다. 유지 대상 컴포넌트 공통 설정·상속 override가 남는지 확인한 뒤 컴파일·저장하고 재시작 후 다시 확인한다. 제거된 인트로 전용 설정은 보존 대상이 아니다.
+2. 컴포넌트의 `MaskStencil` 기본 246을 PP 머티리얼과 타이틀의 `CinematicStencil`에 맞춘다. Character는 주 SkeletalMesh, 그 외 액터는 첫 MeshComponent에 적용한다. 필요하면 파생 컴포넌트에서 setter를 확장한다.
+3. 원점용 MPC에 Vector `WaveOriginWorld`를 만들고 컴포넌트 `WaveOriginCollection`에 지정한다. 다른 이름이면 `WaveOriginParameter`도 맞춘다. 등록 시 비동기로 미리 로드하며 마스크를 켤 때의 소유 액터 위치를 기록한다. 로드가 늦으면 켠 시점의 위치를 로드 완료 때 기록하며 동기 대기하지 않는다. 마스크가 이미 꺼졌다면 늦은 콜백은 기록하지 않는다. MPC가 없으면 마스크만 적용한다.
+4. `LS_Crunch_CombatStart`의 `Boss` 바인딩 아래 컴포넌트 트랙에 bool **Cinematic Mask Enabled**를 추가한다. 기본 false에서 필요한 구간만 true로 키를 잡고 섹션은 **Restore State**로 설정한다. setter는 처음 켤 때 custom depth/stencil을 저장하고 끄면 이전 값을 복구한다. 반복 true 평가로 원래 값을 덮어쓰지 않으며 EndPlay/등록 해제 때도 정리한다.
+5. 시퀀스에서 PP Spawnable+탈색 머티리얼, MPC 진행도 트랙, `Boss` 애니메이션 트랙, FXAA CVar 트랙을 저작한다. `WaveOriginWorld`를 MPC 트랙으로 동시에 덮어쓰지 않는다. CVar도 종료·스킵·취소 시 이전 값이 복구되는지 확인한다.
+
+마스크 중간 스킵·취소·레벨 종료와 에디터 스크럽에서 stencil/custom depth 원복을 확인한다. 여러 컴포넌트가 같은 MPC의 원점을 동시에 쓰는 연출은 피한다. 컴포넌트는 MPC 원점을 복구하지 않으므로 다음 연출은 자신의 원점을 기록해야 한다. BP 리다이렉트·시퀀서 복구·화면 결과는 빌드만으로 검증되지 않는다. 팀원에게 기존 AI 인트로 경로가 제거됐고 호스트/시퀀스로 이전됐음을 공유한다.
 
 ## 검증과 확장 경계
 

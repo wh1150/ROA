@@ -34,7 +34,7 @@
 				"Sequence": "/Game/Ter/Cinematic/LS_Crunch_CombatStart.LS_Crunch_CombatStart",
 				"OriginRole":
 				{
-					"key": "None"
+					"key": "Boss"
 				},
 				"ReturnFadeDuration": 0.20000000298023224
 			},

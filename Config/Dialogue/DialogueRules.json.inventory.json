@@ -9,6 +9,7 @@
 		"Test/NewDialogue2.dialogue.layout.json",
 		"Test/NodeExample.dialogue.json",
 		"Test/SimpleBossTrigger.dialogue.json",
+		"Test/SimpleBossTrigger.dialogue.layout.json",
 		"Test/UITestAllNodes.dialogue.json",
 		"Test/UITestAllNodes.dialogue.layout.json",
 		"Test/UITestChild.dialogue.json",
