@@ -1,0 +1,53 @@
+# Dialogue 이벤트 호스트 저작 (R1)
+
+`ATerEventHost`는 레벨에 배치하는 이벤트의 Script·역할 연결·세션·완료 기록을 소유한다. 기본 `UTerEventReceiverComponent`가 `SetActive`를 처리한다. 스포너·시네마틱·튜토리얼 Action은 후속 R이며 현재 지원하지 않는다.
+
+호스트와 Receiver의 런타임 초기화는 `Game`/`PIE` 월드와 유효한 메시지·Dialogue Subsystem이 있을 때만 수행한다. Blueprint Editor 미리보기/컴포넌트 시뮬레이션에서 BeginPlay가 호출되어도 메시지 등록과 자동 시작을 하지 않으며, 초기화하지 않은 객체의 EndPlay는 게임 타이머·세션 정리를 시도하지 않는다.
+
+## 에디터 설정
+
+공통 Base Blueprint는 `Script`를 비워 두고 만들 수 있다. 클래스 기본값·템플릿·미리보기의 Script 누락은 Warning이며 이 사유로 컴파일을 실패시키지 않는다. `BossEventHost`, `WaveEventHost` 같은 자식 Blueprint 또는 배치 인스턴스에서 Script를 지정한다. 레벨에 배치된 호스트의 Script 누락은 여전히 Error다.
+
+호스트 설정과 **Add Missing Script Roles** 버튼은 단일 `Event Host` 카테고리에 표시한다. `CallInEditor` 버튼과 프로퍼티의 카테고리 해석이 달라지는 것을 피하기 위해 이 카테고리에 `|` 계층 구분자를 사용하지 않는다.
+
+1. Dialogue Editor에서 테스트 이벤트를 만들고 컴파일한다. 실행 모드는 `CinematicOnly`로 설정한다. Dialogue 원본 JSON을 직접 수정할 필요는 없다.
+2. Action 태그 `Ter.Dialogue.Action.Event.SetActive`를 선택한다. payload v1의 `Role.Key`에 예를 들어 `EntranceDoors`를 넣고 `bActive`, `bImmediate`를 설정한다. 완료·실패 흐름을 확인하려면 노드를 `WaitForCompletion`으로 저작한다. `FireAndForget`도 호출은 하지만 실패가 그래프의 대기 실패 분기로 전달되지는 않는다.
+3. 레벨에 `TerEventHost`를 배치하거나 그 BP 자식을 배치한다. `Script`에 컴파일된 Script 에셋을 지정한다.
+4. Details의 **Add Missing Script Roles**를 누른다. Script와 재귀 SubDialogue가 비동기로 로드된 뒤 빠진 키만 추가된다. 완료 여부와 로드 실패는 Output Log의 `LogTer`에서 확인한다. 기존 연결은 덮어쓰지 않는다.
+5. `RoleBindings`에서 역할 종류를 선택하고 `Actors`에 레벨 액터를 스포이드로 연결한다. 새 키의 기본 종류는 `EventObject`다. `SetActive` 대상은 `TerEventActivatable`을 구현해야 한다. 문·투명벽 BP는 기존 `TerEventActiveActor`를 사용할 수 있다.
+6. 호스트와 레벨을 저장한다. 내장 `WorldProgress` Component는 배치 액터 GUID와 기본 `Completed` 종류를 사용한다. 별도의 중복 WorldProgress Component를 추가하지 않는다.
+7. 아래 진입점 중 필요한 것을 연결한다. R1에는 별도 Policy 에셋이 필요 없다.
+
+| 바인딩 Key | 종류 | Actors 예시 |
+|---|---|---|
+| `MainPlayer` | Player | 배치된 플레이어 액터 |
+| `GuardA` | Enemy | 경비병 A |
+| `GuardB` | Enemy | 경비병 B |
+| `EntranceDoors` | EventObject | 왼쪽 문, 오른쪽 문 |
+
+키는 호스트 안에서 유일하고 종류는 반복할 수 있다. 종류는 저작 분류이며 자동 액터 검색이나 클래스 제한을 수행하지 않는다. 모든 참조는 직접 연결한다. 런타임 스폰 플레이어·적을 종류만으로 자동 연결하는 기능은 제공하지 않는다. payload의 `FTerEventRole`에는 Key만 있고, 액터 배열은 호스트의 `FTerEventRoleBinding`에만 있다.
+
+## 진입점과 상태
+
+- 트리거: 기존 `TerEventTrigger` 인라인 Actions에 **Start Event Host**(`UTerEventAction_StartEvent`)를 추가하고 레벨 인스턴스의 `EventHost`를 지정한다. 기존 트리거 `SetActive`, `StartBossCombat` 동작은 유지된다.
+- 상호작용: 상호작용 액터 Actions에 **Start Event Host**(`UTerInteractionAction_StartEvent`)를 추가하고 `EventHost`를 지정한다. 기존 `UTerInteractionAction_Dialogue`는 대화 전용이다.
+- BP·C++: 호스트의 `StartEvent(StartingPlayer)`에 같은 월드의 로컬 Pawn 또는 PlayerController를 넘긴다. 반환값은 세션 요청 수락 여부다. 최종 완료 여부를 뜻하지 않는다. `GetEventState`는 `NotStarted`, `Running`, `Completed`를 제공한다.
+- 자동 시작: `bAutoStart` 기본 false. 진행도 확정과 로컬 PC 준비 후 레벨 수명 동안 한 번 시도한다. PC 대기 중에만 0.1초 타이머를 쓰며 시작·종료 시 제거한다. 실패나 월드 리셋으로 자동 시작을 반복하지 않는다.
+
+`Running`에는 Script 비동기 준비 단계도 포함한다. 실행 중 재요청은 무시한다. 정상 완료 후 비1회성 호스트는 다음 명시적 시작을 허용한다. 실패·취소는 `NotStarted`로 돌아간다.
+
+`bRecordCompletion` 기본 false. 켜면 진행도 준비 전에는 시작하지 않으며, 이미 저장된 완료는 실행하지 않는다. 정상 세션 완료 때만 `RecordCompleted()`를 호출한다. 기록 불가 시 경고를 남기고 현재 실행 수명에서는 완료 상태를 유지한다. 실패·취소에는 기록하지 않는다. 저장 슬롯 지원과 실제 저장 시점은 기존 WorldProgress/Save 흐름에 따른다.
+
+월드 리셋은 소유 세션을 중지하고 `NotStarted`로 되돌린다. 영구 완료 기록은 지우지 않으므로 1회성 완료는 계속 실행이 차단된다. 문·스포너 등 대상 액터의 원상 복구는 각 액터의 리셋 책임이다. EndPlay는 세션 중지 → Receiver 등록 해제 → 리스너 해제 → 자체 자원 정리 순서를 따른다.
+
+## 검증과 확장 경계
+
+호스트 데이터 검증은 Script payload에서 공통 `FTerEventRole` 값을 찾아 연결 누락을 Warning, 미사용 연결을 Info로 보고한다. 연결의 null/다른 월드 액터도 경고한다. 검증 자체는 동기 로드하지 않는다. Script/SubDialogue가 미로드 상태면 불완전 검증 경고를 남기므로 **Add Missing Script Roles** 완료 후 다시 검증한다. Script를 바꾼 뒤에도 버튼을 다시 사용한다. 역할 자동 채움은 대상 액터까지 선택하지 않는다.
+
+호스트의 런타임 Policy는 UI와 세션 전체 HUD 숨김을 끈다. 기존 Policy의 `bHideHUDDuringSession`은 true가 기본이다. 시네마틱 동안의 HUD 숨김·입력 차단은 후속 시네마틱 Receiver가 담당한다.
+
+역할 해석은 호스트 map 조회만 사용한다. 수신자는 `CompletionOwner`, TargetActor, World, SessionId와 RequestId를 검사한다. 기본 Receiver는 요청 복사본을 GC 추적 map에 보관하고 완료 전에 제거한다. 즉시 SetActive는 스킵 비지원이며 Cancel은 실행 중 요청을 폐기하고 ACK나 자동 롤백을 하지 않는다. 정상 Release는 독립 FireAndForget를 취소하지 않는다. 이후 Action은 기본 Receiver에 명시적 처리 함수를 추가하거나, 시네마틱·튜토리얼 등 도메인 Component를 붙인다. 같은 호스트에서 동일 exact ActionTag의 완료 책임자는 하나여야 한다.
+
+스트리밍 전환 중 유지되는 레벨에 호스트를 둔다. 연결 액터가 제거되거나 다른 월드에 있으면 Action이 실패한다. 모든 대상을 사전 검증하되, 활성화 BP가 중간에 액터를 파괴한 경우 이미 적용한 다른 액터 상태를 자동 롤백하지 않는다.
+
+사용자·Claude의 후속 확인: 복수 문 활성화, 미연결 실패, 준비 중 중복 요청, 실행 중 리셋·재진입, 1회성 저장/로드, 자동 시작, 두 진입점, HUD 유지, 버튼/검증 표시. 빌드 결과와 미실행 범위는 shared design handoff의 최신 `Codex → Claude` 항목을 따른다.

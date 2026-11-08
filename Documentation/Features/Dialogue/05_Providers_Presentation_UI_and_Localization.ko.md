@@ -215,4 +215,6 @@ UPrimaryDataAsset의 기본 PrimaryAssetId 이름은 에셋 이름이다. 별도
 
 ### 시네마틱 HUD 숨김
 
-관리형 `CinematicOnly` 세션은 실행 시작과 종료에 `Ter.UI.Message.GameplayHUD.Suppression`을 발행한다. TerUI가 월드와 요청 ID를 확인해 기존 HUD 레이어를 즉시 숨기고, 마지막 요청 해제 시 기존 HUD 표시 상태와 복귀 페이드를 적용한다. HUD Full에 등록된 상호작용 힌트도 함께 숨겨진다. Menu와 Modal 레이어는 별도로 관리된다.
+관리형 `CinematicOnly` 세션은 PlaybackPolicy의 `bHideHUDDuringSession`이 true일 때 실행 시작과 종료에 `Ter.UI.Message.GameplayHUD.Suppression`을 발행한다. 기본값은 true이며 Policy를 생략한 요청도 기존 숨김 동작을 유지한다. 이벤트 호스트는 자체 런타임 Policy에서 이 값을 false로 두어 이벤트 그래프 전체가 HUD를 숨기지 않게 한다. 시네마틱 구간만 숨기는 Receiver는 후속 R3 범위다.
+
+TerUI가 월드와 요청 ID를 확인해 기존 HUD 레이어를 즉시 숨기고, 마지막 요청 해제 시 기존 HUD 표시 상태와 복귀 페이드를 적용한다. HUD Full에 등록된 상호작용 힌트도 함께 숨겨진다. Menu와 Modal 레이어는 별도로 관리된다.

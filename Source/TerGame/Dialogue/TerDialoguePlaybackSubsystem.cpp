@@ -267,6 +267,7 @@ void UTerDialoguePlaybackSubsystem::TryStart(FGuid RequestId)
 	GetWorld()->GetTimerManager().ClearTimer(Session->PreparationTimer);
 	Session->State = ETerDialoguePlaybackState::Running;
 	if (Session->LoadedScript->ExecutionMode == ETerDialogueExecutionMode::CinematicOnly
+		&& Policy->bHideHUDDuringSession
 		&& (Request.Player ? Request.Player->IsLocalController() : GameInstance->GetFirstGamePlayer() != nullptr))
 	{
 		if (auto* Messages = GameInstance->GetSubsystem<UGameplayMessageSubsystem>())

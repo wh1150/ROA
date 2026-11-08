@@ -238,6 +238,7 @@ Policy.RequiredActions로 찾은 Receiver의 interface `PrepareDialogue(SessionI
 
 ## 9. 실제 구현 예제
 
+- `World/Event/TerEventHost.*`, `TerEventReceiverComponent.*`: 게임용 이벤트 진입과 기본 Receiver. TargetActor/Owner는 호스트, CompletionOwner는 호스트의 Component다. `Ter.Dialogue.Action.Event.SetActive`는 `FTerEventSetActivePayload` v1(`Role.Key`, `bActive`, `bImmediate`)를 받고 키에 연결된 모든 액터의 `SetEventActive`를 호출한 뒤 typed completion을 보낸다. 대상 전체를 먼저 검증하고, 잘못된 역할·대상은 Failed와 로그로 보고한다. 즉시 Action이므로 스킵 지원은 false이며 비동기 Skip ACK를 선언하지 않는다. 자세한 배치·역할 검증은 [호스트 안내](../WorldEvent/README.md)를 따른다.
 - `TerDialogueUITestActor.cpp`: BeginPlay 등록, Action 리스너, 재생, EndPlay.
 - `TerDialogueUIExpandedTest.cpp`: 다중 job, Parallel lane 완료/취소/Release.
 - `TerDialogueUIResultTest.cpp`: QTE 입력→Outcome/typed result, Skip 최종 상태→ACK.

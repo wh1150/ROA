@@ -1,0 +1,286 @@
+#include "World/Event/TerEventHost.h"
+
+#include "Components/SceneComponent.h"
+#include "Dialogue/TerDialoguePlaybackSubsystem.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "TerLogChannels.h"
+#include "TimerManager.h"
+#include "World/Event/TerEventReceiverComponent.h"
+#include "World/Progress/TerWorldProgressComponent.h"
+#include "World/Reset/TerWorldResetTags.h"
+#include "World/Reset/TerWorldResetTypes.h"
+
+ATerEventHost::ATerEventHost()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	WorldProgress = CreateDefaultSubobject<UTerWorldProgressComponent>(TEXT("WorldProgress"));
+	EventReceiver = CreateDefaultSubobject<UTerEventReceiverComponent>(TEXT("EventReceiver"));
+}
+
+void ATerEventHost::BeginPlay()
+{
+	UWorld* World = GetWorld();
+	// Blueprint preview simulation can call BeginPlay with authority, without a game instance.
+	if (HasAuthority() && World
+		&& (World->WorldType == EWorldType::Game || World->WorldType == EWorldType::PIE))
+	{
+		UGameplayMessageSubsystem* Messages = UGameInstance::GetSubsystem<UGameplayMessageSubsystem>(World->GetGameInstance());
+		UTerDialoguePlaybackSubsystem* Playback = World->GetSubsystem<UTerDialoguePlaybackSubsystem>();
+		if (IsValid(Messages) && IsValid(Playback))
+		{
+			RuntimePolicy = NewObject<UTerDialoguePlaybackPolicy>(this);
+			RuntimePolicy->bShowUI = false;
+			RuntimePolicy->bHideHUDDuringSession = false;
+			WorldProgress->OnProgressResolved.AddUniqueDynamic(this, &ThisClass::HandleProgressResolved);
+			ResetListener = Messages->RegisterListener<FTerWorldResetMessage>(
+				TerWorldResetTags::Message_Reset, this, &ThisClass::HandleWorldReset);
+			bInitialized = true;
+		}
+		else
+		{
+			UE_LOG(LogTer, Warning, TEXT("Event host %s: message or Dialogue subsystem unavailable; runtime initialization skipped."), *GetPathName());
+		}
+	}
+
+	Super::BeginPlay();
+	if (!bInitialized || !HasAuthority() || bEndingPlay || IsActorBeingDestroyed())
+	{
+		return;
+	}
+
+	if (WorldProgress->IsProgressReady())
+	{
+		HandleProgressResolved(WorldProgress->IsCompleted());
+	}
+	TryAutoStart();
+}
+
+void ATerEventHost::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	bEndingPlay = true;
+	if (bInitialized)
+	{
+		bInitialized = false;
+		GetWorldTimerManager().ClearTimer(AutoStartTimer);
+		StopOwnedSession();
+	}
+	EventReceiver->ShutdownReceiver();
+	ResetListener.Unregister();
+	WorldProgress->OnProgressResolved.RemoveDynamic(this, &ThisClass::HandleProgressResolved);
+	RuntimePolicy = nullptr;
+	Super::EndPlay(EndPlayReason);
+}
+
+bool ATerEventHost::CanStartEvent() const
+{
+	if (!HasAuthority() || !bInitialized || bEndingPlay || bStoppingSession || IsActorBeingDestroyed()
+		|| EventState == ETerEventHostState::Running || Script.IsNull()
+		|| !EventReceiver->IsReceiverReady())
+	{
+		return false;
+	}
+
+	return !bRecordCompletion || (WorldProgress->IsProgressReady()
+		&& EventState != ETerEventHostState::Completed && !WorldProgress->IsCompleted());
+}
+
+ETerEventHostState ATerEventHost::GetEventState() const
+{
+	return EventState;
+}
+
+APlayerController* ATerEventHost::ResolvePlayer(AActor* StartingPlayer) const
+{
+	if (!IsValid(StartingPlayer) || StartingPlayer->IsActorBeingDestroyed() || StartingPlayer->GetWorld() != GetWorld())
+	{
+		return nullptr;
+	}
+
+	APlayerController* Player = Cast<APlayerController>(StartingPlayer);
+	if (const APawn* Pawn = Cast<APawn>(StartingPlayer))
+	{
+		Player = Cast<APlayerController>(Pawn->GetController());
+	}
+	if (!IsValid(Player) || Player->GetWorld() != GetWorld() || !Player->IsLocalController())
+	{
+		return nullptr;
+	}
+	return Player;
+}
+
+bool ATerEventHost::StartEvent(AActor* StartingPlayer)
+{
+	if (!CanStartEvent())
+	{
+		return false;
+	}
+
+	APlayerController* Player = ResolvePlayer(StartingPlayer);
+	UTerDialoguePlaybackSubsystem* Playback = GetWorld()->GetSubsystem<UTerDialoguePlaybackSubsystem>();
+	if (!Player || !Playback)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Event host %s requires a local player and Dialogue playback subsystem."), *GetPathName());
+		return false;
+	}
+
+	// Preparing belongs to Running too: no second request may enter during asynchronous loading.
+	EventState = ETerEventHostState::Running;
+	FTerDialoguePlayRequest Request;
+	Request.Script = Script;
+	Request.Policy = RuntimePolicy;
+	Request.TargetActor = this;
+	Request.Owner = this;
+	Request.Player = Player;
+	ActiveSession = Playback->PlayDialogue(Request);
+	if (!ActiveSession)
+	{
+		EventState = ETerEventHostState::NotStarted;
+		UE_LOG(LogTer, Warning, TEXT("Event host %s: Dialogue request rejected."), *GetPathName());
+		return false;
+	}
+
+	ActiveSession->OnFinished.AddUniqueDynamic(this, &ThisClass::HandleSessionFinished);
+	bAutoStartAttempted = true;
+	GetWorldTimerManager().ClearTimer(AutoStartTimer);
+	return true;
+}
+
+bool ATerEventHost::OwnsRunningSession(FGuid SessionId) const
+{
+	return !bEndingPlay && !bStoppingSession && EventState == ETerEventHostState::Running
+		&& ActiveSession && ActiveSession->RequestId == SessionId
+		&& ActiveSession->State == ETerDialoguePlaybackState::Running;
+}
+
+bool ATerEventHost::ResolveRole(const FTerEventRole& RoleReference, TArray<AActor*>& OutActors, FText& OutError) const
+{
+	OutActors.Reset();
+	OutError = FText();
+	const FTerEventRoleBinding* Binding = RoleBindings.Find(RoleReference.Key);
+	if (RoleReference.Key.IsNone() || !Binding || Binding->Actors.IsEmpty())
+	{
+		OutError = FText::FromString(FString::Printf(TEXT("Role '%s' has no bound actors."), *RoleReference.Key.ToString()));
+		return false;
+	}
+
+	for (AActor* Actor : Binding->Actors)
+	{
+		if (!IsValid(Actor) || Actor->IsActorBeingDestroyed() || Actor->GetWorld() != GetWorld())
+		{
+			OutActors.Reset();
+			OutError = FText::FromString(FString::Printf(TEXT("Role '%s' has an invalid or foreign-world actor."), *RoleReference.Key.ToString()));
+			return false;
+		}
+		OutActors.AddUnique(Actor);
+	}
+	return true;
+}
+
+void ATerEventHost::StopOwnedSession()
+{
+	bStoppingSession = true;
+	if (UTerDialoguePlaybackSubsystem* Playback = GetWorld()->GetSubsystem<UTerDialoguePlaybackSubsystem>())
+	{
+		Playback->StopDialoguesForOwner(this);
+	}
+	if (ActiveSession)
+	{
+		ActiveSession->OnFinished.RemoveDynamic(this, &ThisClass::HandleSessionFinished);
+		ActiveSession = nullptr;
+	}
+	bStoppingSession = false;
+}
+
+void ATerEventHost::HandleSessionFinished(ETerDialoguePlaybackState State, FText Error)
+{
+	if (bEndingPlay || bStoppingSession || !ActiveSession)
+	{
+		return;
+	}
+
+	ActiveSession->OnFinished.RemoveDynamic(this, &ThisClass::HandleSessionFinished);
+	ActiveSession = nullptr;
+	if (State != ETerDialoguePlaybackState::Completed)
+	{
+		EventState = ETerEventHostState::NotStarted;
+		if (State == ETerDialoguePlaybackState::Failed)
+		{
+			UE_LOG(LogTer, Warning, TEXT("Event host %s failed: %s"), *GetPathName(), *Error.ToString());
+		}
+		return;
+	}
+
+	EventState = ETerEventHostState::Completed;
+	if (bRecordCompletion && !WorldProgress->RecordCompleted())
+	{
+		UE_LOG(LogTer, Warning, TEXT("Event host %s completed but could not record persistent completion."), *GetPathName());
+	}
+}
+
+void ATerEventHost::HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message)
+{
+	if (Message.World != GetWorld() || !HasAuthority() || bEndingPlay || bStoppingSession)
+	{
+		return;
+	}
+
+	StopOwnedSession();
+	EventState = ETerEventHostState::NotStarted;
+	// Auto start is once per level lifetime. Explicit starts still honor saved completion.
+}
+
+void ATerEventHost::HandleProgressResolved(bool bCompleted)
+{
+	if (!bInitialized || bEndingPlay || bStoppingSession)
+	{
+		return;
+	}
+
+	if (bRecordCompletion && bCompleted)
+	{
+		StopOwnedSession();
+		EventState = ETerEventHostState::Completed;
+	}
+	else if (EventState == ETerEventHostState::Completed && bRecordCompletion)
+	{
+		EventState = ETerEventHostState::NotStarted;
+	}
+	TryAutoStart();
+}
+
+void ATerEventHost::TryAutoStart()
+{
+	if (!bAutoStart || bAutoStartAttempted || !bInitialized || bEndingPlay || bStoppingSession
+		|| !WorldProgress->IsProgressReady())
+	{
+		return;
+	}
+	if (bRecordCompletion && WorldProgress->IsCompleted())
+	{
+		bAutoStartAttempted = true;
+		GetWorldTimerManager().ClearTimer(AutoStartTimer);
+		return;
+	}
+
+	UGameInstance* Instance = GetGameInstance();
+	APlayerController* Player = Instance ? Instance->GetFirstLocalPlayerController(GetWorld()) : nullptr;
+	if (!ResolvePlayer(Player))
+	{
+		if (!GetWorldTimerManager().IsTimerActive(AutoStartTimer))
+		{
+			GetWorldTimerManager().SetTimer(AutoStartTimer, this, &ThisClass::TryAutoStart, 0.1f, true);
+		}
+		return;
+	}
+
+	bAutoStartAttempted = true;
+	GetWorldTimerManager().ClearTimer(AutoStartTimer);
+	if (!StartEvent(Player))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Event host %s: automatic start was rejected; check Script and Receiver readiness."), *GetPathName());
+	}
+}
