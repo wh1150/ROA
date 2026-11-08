@@ -3,6 +3,8 @@
 		"@localization",
 		"Crunch/CrunchStartCombat.dialogue.json",
 		"Crunch/CrunchStartCombat.dialogue.layout.json",
+		"Test/EventSystemTest.dialogue.json",
+		"Test/EventSystemTest.dialogue.layout.json",
 		"Test/NewDialogue.dialogue.layout.json",
 		"Test/NewDialogue2.dialogue.layout.json",
 		"Test/NodeExample.dialogue.json",

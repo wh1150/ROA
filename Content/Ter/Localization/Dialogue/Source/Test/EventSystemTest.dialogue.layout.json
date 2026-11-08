@@ -1,0 +1,21 @@
+{
+	"layoutVersion": 1,
+	"dialogueId": "Test.EventSystemTest",
+	"nodes": [
+		{
+			"nodeId": "Node.End",
+			"x": 656,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.Entry",
+			"x": 0,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.GBF9164C847D374488CB2D5873B919032",
+			"x": 256,
+			"y": 0
+		}
+	]
+}

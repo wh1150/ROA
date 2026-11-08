@@ -4,12 +4,17 @@
 	"nodes": [
 		{
 			"nodeId": "Node.End",
-			"x": 784,
+			"x": 1152,
 			"y": 0
 		},
 		{
 			"nodeId": "Node.Entry",
 			"x": 0,
+			"y": 0
+		},
+		{
+			"nodeId": "Node.G1F30D72D4D9430174B860382F1F05E20",
+			"x": 752,
 			"y": 0
 		},
 		{
