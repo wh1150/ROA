@@ -61,7 +61,7 @@
 			"allowSkip": true,
 			"skipFireAndForget": false,
 			"actionTag": "Ter.Dialogue.Action.Event.Spawn",
-			"waitPolicy": "FireAndForget",
+			"waitPolicy": "WaitForCompletion",
 			"timeoutSeconds": 30,
 			"payloadVersion": 1,
 			"payload":
@@ -80,8 +80,8 @@
 			"allowSkip": true,
 			"skipFireAndForget": false,
 			"actionTag": "Ter.Dialogue.Action.Event.WaitDefeated",
-			"waitPolicy": "FireAndForget",
-			"timeoutSeconds": 30,
+			"waitPolicy": "WaitForCompletion",
+			"timeoutSeconds": 3000,
 			"payloadVersion": 1,
 			"payload":
 			{
