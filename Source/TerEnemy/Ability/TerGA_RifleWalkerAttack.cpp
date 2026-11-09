@@ -6,6 +6,7 @@
 #include "Combat/TerCombatGameplayTags.h"
 #include "Controller/TerRifleWalkerAIController.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Combat/TerEnemyCombatComponent.h"
@@ -137,6 +138,8 @@ void UTerGA_RifleWalkerAttack::StartWarning()
 	AttackPhase = EAttackPhase::Warning;
 	bWarningFinished = false;
 	FireCount = 0;
+	AimRepositionAttempts = 0;
+	NextAimBlockCheckTime = 0.0;
 	CurrentAimDirection = FVector::ZeroVector;
 	WarningStartTime = GetWorld()->GetTimeSeconds();
 	LastAimUpdateTime = WarningStartTime;
@@ -174,11 +177,112 @@ void UTerGA_RifleWalkerAttack::OnAimRepositionFinished(bool bMoveSucceeded)
 
 	if (!bMoveSucceeded)
 	{
-		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+		// 실패로 끝내면 Fire 상태가 공격을 바로 다시 시작해 경고 조준이 가려진 플레이어에게 즉시 붙는다.
+		// 사선 확보는 공격 위치 이동 상태(MoveToAttackPosition)에 맡기도록 완료로 끝낸다.
+		FinishAttack();
 		return;
 	}
 	
-	BeginBurst();
+	ResumeAfterAimReposition();
+}
+
+// 사선이 막혔을 때 플레이어 쪽으로 이동. 경고·Strafe 대기 중이면 남은 대기 시간을 멈춰 두었다가 이동이 끝나면 이어간다.
+void UTerGA_RifleWalkerAttack::BeginAimReposition()
+{
+	// 재시도 횟수 체크
+	constexpr int32 MaxAimRepositionAttempts = 2;
+	if (AimRepositionAttempts >= MaxAimRepositionAttempts)
+	{
+		FinishAttack();
+		return;
+	}
+	++AimRepositionAttempts;
+
+	ATerRifleWalkerAIController* Controller = CastChecked<ATerRifleWalkerAIController>(ActiveEnemy->AIController);
+	Controller->CancelCombatMovement();
+	// 대기 타이머에서 남은 시간. BeginBurst 안에서 막힌 경우(실행 중 0, 이미 지워짐 -1)는 0 이하가 된다.
+	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
+	RepositionRemainingTime = TimerManager.GetTimerRemaining(AttackPhaseTimerHandle);
+	RepositionReturnPhase = AttackPhase;
+	TimerManager.ClearTimer(AttackPhaseTimerHandle);
+	AttackPhase = EAttackPhase::Repositioning;
+
+	// Reposition 시작
+	if (!Controller->StartAimReposition())
+	{
+		FinishAttack();
+	}
+}
+
+// Reposition 이 끝나면 하던 단계로 돌아간다.
+void UTerGA_RifleWalkerAttack::ResumeAfterAimReposition()
+{
+	if (RepositionRemainingTime <= 0.f)
+	{
+		BeginBurst();
+		return;
+	}
+
+	// 경고·Strafe 대기 중이었으면 멈춘 지점부터 남은 대기를 이어간다. 바로 사격하면 버스트 간격이 짧아진다.
+	ATerRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
+	AttackPhase = RepositionReturnPhase;
+	if (AttackPhase == EAttackPhase::Warning)
+	{
+		WarningStartTime = GetWorld()->GetTimeSeconds() - (Enemy->LaserWarningDuration - RepositionRemainingTime);
+	}
+	CastChecked<ATerRifleWalkerAIController>(Enemy->AIController)->StartAttackStrafe();
+	GetWorld()->GetTimerManager().SetTimer(AttackPhaseTimerHandle, this, &ThisClass::BeginBurst, RepositionRemainingTime, false);
+}
+
+// 실제 총열 선이 플레이어에 닿지만 그 앞을 장애물이 막고 있는지.
+// 느린 추적으로 총열이 플레이어를 벗어난 동안 플레이어가 장애물 뒤로 간 경우는 Reposition 하지 않는다.
+bool UTerGA_RifleWalkerAttack::IsAimLineBlockedBeforePlayer(const ATerRifleWalkerCharacter& Enemy, const ATerCharacter& Player) const
+{
+	FVector MuzzleStart;
+	FVector MuzzleDirection;
+	if (!Enemy.GetMuzzleRay(MuzzleStart, MuzzleDirection)) return false;
+
+	FHitResult PlayerHit;
+	const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RifleAimLinePlayer), false);
+	if (!Player.GetCapsuleComponent()->LineTraceComponent(PlayerHit, MuzzleStart, MuzzleStart + MuzzleDirection * Enemy.FireRange, QueryParams)) return false;
+
+	return CastChecked<ATerRifleWalkerAIController>(Enemy.AIController)->IsAimBlockedByWorld(MuzzleStart, PlayerHit.ImpactPoint, Enemy, Player);
+}
+
+// 경고·Strafe 중 총열 선 위의 플레이어가 장애물에 가려지면 Reposition 하고, Reposition 중 사선이 열리면 바로 멈추고 하던 단계로 돌아간다.
+// 사격(WaitingForBurst, Firing) 중에는 버스트를 끊지 않는다.
+void UTerGA_RifleWalkerAttack::CheckAimLineOfSight()
+{
+	if (!IsActive() || bPausedByLightReaction) return;
+	if (AttackPhase != EAttackPhase::Warning && AttackPhase != EAttackPhase::Strafing && AttackPhase != EAttackPhase::Repositioning) return;
+
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now < NextAimBlockCheckTime) return;
+	constexpr double AimBlockCheckInterval = 0.1;
+	NextAimBlockCheckTime = Now + AimBlockCheckInterval;
+
+	ATerRifleWalkerCharacter* Enemy = ActiveEnemy.Get();
+	ATerCharacter* Player = TargetPlayer.Get();
+	if (!IsValid(Enemy) || !IsValid(Player) || !IsValid(Enemy->AIController)) return;
+
+	if (AttackPhase != EAttackPhase::Repositioning)
+	{
+		if (IsAimLineBlockedBeforePlayer(*Enemy, *Player)) BeginAimReposition();
+		return;
+	}
+
+	// Reposition 은 플레이어가 보이는 곳까지만 이동한다.
+	FVector AimLocation;
+	const FVector MuzzleLocation = Enemy->GetMuzzleLocation();
+	if (MuzzleLocation.IsZero() || !Enemy->GetPlayerAimLocation(AimLocation)) return;
+
+	ATerRifleWalkerAIController* Controller = CastChecked<ATerRifleWalkerAIController>(Enemy->AIController);
+	if (!Controller->IsAimBlockedByWorld(MuzzleLocation, AimLocation, *Enemy, *Player))
+	{
+		AimRepositionAttempts = 0;
+		Controller->CancelCombatMovement();
+		ResumeAfterAimReposition();
+	}
 }
 
 // 1회 격발
@@ -290,7 +394,8 @@ void UTerGA_RifleWalkerAttack::UpdateLaserNiagaraVariable()
 	
 	// 나이아가라 파라미터 User.WarningProgress 업데이트
 	static const FName WarningProgressName(TEXT("User.WarningProgress"));
-	const double Elapsed = GetWorld()->GetTimeSeconds() - WarningStartTime;
+	// Reposition 동안에는 경고 진행을 멈춘다.
+	const double Elapsed = AttackPhase == EAttackPhase::Repositioning ? Enemy->LaserWarningDuration - RepositionRemainingTime : GetWorld()->GetTimeSeconds() - WarningStartTime;
 	const float Progress = bWarningFinished ? 1.f : static_cast<float>(FMath::Clamp(Elapsed / FMath::Max(Enemy->LaserWarningDuration, SMALL_NUMBER), 0.0, 1.0));
 	ActiveLaserComponent->SetVariableFloat(WarningProgressName, Progress);
 }
@@ -374,14 +479,16 @@ void UTerGA_RifleWalkerAttack::StartStrafePhase()
 
 	AttackPhase = EAttackPhase::Strafing;
 
-	if (CastChecked<ATerRifleWalkerAIController>(Enemy->AIController)->StartAttackStrafe())
+	if (Enemy->bPlayerDead)
 	{
-		GetWorld()->GetTimerManager().SetTimer(AttackPhaseTimerHandle, this, &ThisClass::BeginBurst, 1.0f, false);
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 		return;
 	}
-	
-	// Strafe 실패 시 GA 종료
-	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+
+	// 플레이어가 장애물 뒤에 있으면 사선이 열린 Strafe 위치가 없어 실패한다. 이때 GA 를 끝내면 Fire 상태가 공격을 다시 시작해
+	// 경고 조준이 가려진 플레이어에게 즉시 붙으므로, 공격은 유지하고 막힌 사선은 CheckAimLineOfSight 의 Reposition 에 맡긴다.
+	CastChecked<ATerRifleWalkerAIController>(Enemy->AIController)->StartAttackStrafe();
+	GetWorld()->GetTimerManager().SetTimer(AttackPhaseTimerHandle, this, &ThisClass::BeginBurst, 1.0f, false);
 }
 
 bool UTerGA_RifleWalkerAttack::TraceCombatLine(const ATerRifleWalkerCharacter& Enemy, const FVector& TraceEnd, FHitResult& OutHit) const
@@ -497,6 +604,7 @@ void UTerGA_RifleWalkerAttack::UpdateAimAndLaser()
 void UTerGA_RifleWalkerAttack::TickLaserUpdate()
 {
 	UpdateAimAndLaser();
+	CheckAimLineOfSight();
 	if (IsActive())
 	{
 		LaserUpdateTimerHandle = GetWorld()->GetTimerManager().SetTimerForNextTick(this, &ThisClass::TickLaserUpdate);
@@ -534,26 +642,9 @@ void UTerGA_RifleWalkerAttack::BeginBurst()
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 		return;
 	}
-	ATerRifleWalkerAIController* Controller = CastChecked<ATerRifleWalkerAIController>(Enemy->AIController);
-	if (Controller->IsAimBlockedByWorld(MuzzleLocation, AimLocation, *Enemy, *TargetPlayer))
+	if (IsAimLineBlockedBeforePlayer(*Enemy, *TargetPlayer))
 	{
-		// 재시도 횟수 체크
-		constexpr int32 MaxAimRepositionAttempts = 2;
-		if (AimRepositionAttempts >= MaxAimRepositionAttempts)
-		{
-			EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
-			return;
-		}
-
-		++AimRepositionAttempts;
-		Controller->CancelCombatMovement();
-		AttackPhase = EAttackPhase::Repositioning;
-
-		// Reposition 시작
-		if (!Controller->StartAimReposition())
-		{
-			EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
-		}
+		BeginAimReposition();
 		return;
 	}
 

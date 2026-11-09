@@ -38,6 +38,10 @@ private:
 	void UpdateAimAndLaser();
 	void TickLaserUpdate();
 	void BeginBurst();
+	void BeginAimReposition();
+	void ResumeAfterAimReposition();
+	void CheckAimLineOfSight();
+	bool IsAimLineBlockedBeforePlayer(const ATerRifleWalkerCharacter& Enemy, const ATerCharacter& Player) const;
 	
 	UFUNCTION()
 	void HandleReactionFinished(FTerCombatReactionResult Result);
@@ -76,6 +80,9 @@ private:
 	double LastAimUpdateTime = 0.0;
 	double AimPoseReadyTime = 0.0; // AO 블렌드가 끝나 총열 오차를 보정값에 반영해도 되는 시각
 	double AimPoseBlendInTime = 0.2;
+	double NextAimBlockCheckTime = 0.0;
+	float RepositionRemainingTime = 0.f; // Reposition 시작 시 경고·Strafe 대기에 남아 있던 시간
+	EAttackPhase RepositionReturnPhase = EAttackPhase::Strafing; // Reposition 후 돌아갈 단계
 	int32 FireCount = 0;
 	int32 AimRepositionAttempts = 0;
 	FVector CurrentTraceStart = FVector::ZeroVector;
