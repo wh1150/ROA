@@ -74,6 +74,17 @@ public:
 	UFUNCTION(BlueprintPure, Category="Gait")
 	FVector GetAttackTarget() const { return AttackTarget; }
 
+	// ClearAttackLeg 횟수. 노드가 업데이트 사이에 해제-재지정된 찍기(같은 다리의 연속 패턴)를 새 찍기로 알아보는 데 쓴다.
+	int32 GetAttackSerial() const { return AttackSerial; }
+
+	// 이 다리를 지금 몸 기준 기본 위치로 돌려보낸다. 기본 위치에서 노드의 ReturnHomeMinDistance보다 멀면 발을 바닥에 댄 채
+	// ReturnHomeTime 동안 끌어서 보내고, 그 안이면 그대로 두고 평소 걸음(멈춘 뒤 자리 정리)에 맡긴다.
+	UFUNCTION(BlueprintCallable, Category="Gait")
+	void ReturnLegHome(int32 LegIndex) { ReturnRequests.AddUnique(LegIndex); }
+
+	// 노드가 PreUpdate(게임 스레드)에서 가져가며 비운다.
+	TArray<int32> TakeReturnRequests() { return MoveTemp(ReturnRequests); }
+
 	// 절차적 걸음으로 들렸던 다리가 땅에 닿은 순간.
 	UPROPERTY(BlueprintAssignable, Category="Gait")
 	FTerGaitLegPlantedSignature OnLegPlanted;
@@ -85,4 +96,6 @@ private:
 	TArray<FTerGaitLegState> Legs;
 	int32 AttackLeg = INDEX_NONE;
 	FVector AttackTarget = FVector::ZeroVector;
+	TArray<int32> ReturnRequests;
+	int32 AttackSerial = 0;
 };

@@ -31,6 +31,7 @@ void UTerGaitStateComponent::SetAttackLeg(int32 LegIndex, FVector TargetWorld)
 void UTerGaitStateComponent::ClearAttackLeg()
 {
 	AttackLeg = INDEX_NONE;
+	++AttackSerial;
 }
 
 void UTerGaitStateComponent::PublishLegStates(TConstArrayView<FTerGaitLegState> NewLegs)

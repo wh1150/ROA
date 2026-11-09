@@ -54,6 +54,18 @@ public:
 
 protected:
 	virtual void HandleBossEvent(const FGameplayEventData& EventData) override;
+	// 찍을 다리(걸음 컴포넌트 다리 번호). 기본: 타겟이 추적 사각형 안에 드는 다리 중 타겟 방향에 가장 가까운 다리.
+	virtual int32 ChooseLeg(const FVector& Goal) const;
+	// 추적 중 타겟이 사각형 밖이면 따라 걸을지.
+	virtual bool ShouldFollowTarget() const { return bFollowTarget; }
+
+	void StartTracking();
+	// 고른 다리의 소켓/축/바닥 높이를 기록한다.
+	bool UseLeg(int32 Index);
+	int32 FindLeg(FName FootBone) const;
+
+	int32 LegIndex = INDEX_NONE;
+	bool bHit = false;   // 이번 찍기 판정을 했나(AttackWindow.Begin)
 
 private:
 	void UpdateTarget();
@@ -63,9 +75,10 @@ private:
 	FVector ClampToTrackArea(const FVector& Hip, const FVector& Axis, const FVector& Goal, bool* bOutInside = nullptr) const;
 	void DrawTrackArea(const FVector& Hip, const FVector& Axis, float Z) const;
 	FVector GetHip() const;
+	// 추적 사각형 방향(월드). 몸이 돌면 함께 돈다.
+	FVector GetLegAxis() const;
 
-	int32 LegIndex = INDEX_NONE;
-	FVector LegAxis = FVector::ForwardVector;   // 보스 중심 -> 고른 다리 발(수평), 시작할 때 정한다
+	FVector LegAxis = FVector::ForwardVector;   // 보스 중심 -> 고른 다리 발(수평, 액터 기준), 다리를 고를 때 정한다
 	float GroundZ = 0.0f;
 	FName ThighSocket;
 	FName BallSocket;
@@ -73,5 +86,4 @@ private:
 	FTimerHandle TrackTimer;
 	bool bTracking = false;
 	double LastTrackTime = 0.0;
-	bool bHit = false;
 };

@@ -23,46 +23,77 @@ void UStalkerLegStabAbility::ActivateAbility(const FGameplayAbilitySpecHandle Ha
 	AStalkerBossCharacter* Boss = Cast<AStalkerBossCharacter>(GetAvatarActorFromActorInfo());
 	const ABossAIController* AI = Boss ? Cast<ABossAIController>(Boss->GetController()) : nullptr;
 	UTerGaitStateComponent* Gait = Boss ? Boss->GetGaitState() : nullptr;
-	if (!Boss || !Gait || !AI || !IsValid(AI->TargetActor))
+	if (!Boss || !Gait || !AI || !IsValid(AI->TargetActor) || !UseLeg(ChooseLeg(AI->TargetActor->GetActorLocation())))
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
+	StartTracking();
+}
 
+int32 UStalkerLegStabAbility::ChooseLeg(const FVector& Goal) const
+{
 	// 타겟이 추적 사각형 안에 들어 있는 다리를 먼저 보고, 그중(없으면 전체에서) 타겟 방향에 가장 가까운 다리를 고른다.
+	const AStalkerBossCharacter* Boss = Cast<AStalkerBossCharacter>(GetAvatarActorFromActorInfo());
+	const UTerGaitStateComponent* Gait = Boss ? Boss->GetGaitState() : nullptr;
+	if (!Gait) { return INDEX_NONE; }
 	const FVector Center = Boss->GetActorLocation();
-	const FVector Goal = AI->TargetActor->GetActorLocation();
 	const FVector ToGoal = (Goal - Center).GetSafeNormal2D();
 	float BestScore = -BIG_NUMBER;
+	int32 Chosen = INDEX_NONE;
 	for (int32 Index = 0; Index < Gait->GetLegCount(); ++Index)
 	{
 		FTerGaitLegState Leg;
 		const FString Foot = Gait->GetLegState(Index, Leg) ? Leg.FootBone.ToString() : FString();
 		if (!Foot.StartsWith(TEXT("foot"))) { continue; }
 		const FName Thigh(TEXT("thigh") + Foot.Mid(4));
-		const FName Ball(TEXT("ball") + Foot.Mid(4));
-		if (!Boss->GetMesh()->DoesSocketExist(Thigh) || !Boss->GetMesh()->DoesSocketExist(Ball)) { continue; }
-		const FVector Hip = Boss->GetMesh()->GetSocketLocation(Thigh);
+		if (!Boss->GetMesh()->DoesSocketExist(Thigh)) { continue; }
 		const FVector Axis = (Leg.FootLocation - Center).GetSafeNormal2D();
 		bool bInside = false;
-		ClampToTrackArea(Hip, Axis, Goal, &bInside);
+		ClampToTrackArea(Boss->GetMesh()->GetSocketLocation(Thigh), Axis, Goal, &bInside);
 		const float Score = FVector::DotProduct(Axis, ToGoal) + (bInside ? 2.0f : 0.0f);
 		if (Score > BestScore)
 		{
 			BestScore = Score;
-			LegIndex = Index;
-			ThighSocket = Thigh;
-			BallSocket = Ball;
-			LegAxis = Axis;
-			GroundZ = static_cast<float>(Leg.FootLocation.Z);
+			Chosen = Index;
 		}
 	}
-	if (LegIndex == INDEX_NONE)
-	{
-		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
-		return;
-	}
-	Target = ClampToTrackArea(GetHip(), LegAxis, Goal);
+	return Chosen;
+}
+
+bool UStalkerLegStabAbility::UseLeg(int32 Index)
+{
+	AStalkerBossCharacter* Boss = Cast<AStalkerBossCharacter>(GetAvatarActorFromActorInfo());
+	UTerGaitStateComponent* Gait = Boss ? Boss->GetGaitState() : nullptr;
+	FTerGaitLegState Leg;
+	if (!Gait || !Gait->GetLegState(Index, Leg)) { return false; }
+	const FString Foot = Leg.FootBone.ToString();
+	if (!Foot.StartsWith(TEXT("foot"))) { return false; }
+	const FName Thigh(TEXT("thigh") + Foot.Mid(4));
+	const FName Ball(TEXT("ball") + Foot.Mid(4));
+	if (!Boss->GetMesh()->DoesSocketExist(Thigh) || !Boss->GetMesh()->DoesSocketExist(Ball)) { return false; }
+	LegIndex = Index;
+	ThighSocket = Thigh;
+	BallSocket = Ball;
+	LegAxis = Boss->GetActorQuat().UnrotateVector((Leg.FootLocation - Boss->GetActorLocation()).GetSafeNormal2D());
+	GroundZ = static_cast<float>(Leg.FootLocation.Z);
+	return true;
+}
+
+int32 UStalkerLegStabAbility::FindLeg(FName FootBone) const
+{
+	const AStalkerBossCharacter* Boss = Cast<AStalkerBossCharacter>(GetAvatarActorFromActorInfo());
+	const UTerGaitStateComponent* Gait = Boss ? Boss->GetGaitState() : nullptr;
+	return Gait ? Gait->FindLegIndex(FootBone) : INDEX_NONE;
+}
+
+void UStalkerLegStabAbility::StartTracking()
+{
+	AStalkerBossCharacter* Boss = Cast<AStalkerBossCharacter>(GetAvatarActorFromActorInfo());
+	const ABossAIController* AI = Boss ? Cast<ABossAIController>(Boss->GetController()) : nullptr;
+	UTerGaitStateComponent* Gait = Boss ? Boss->GetGaitState() : nullptr;
+	if (!Gait || !AI || !IsValid(AI->TargetActor) || LegIndex == INDEX_NONE) { return; }
+	Target = ClampToTrackArea(GetHip(), GetLegAxis(), AI->TargetActor->GetActorLocation());
 	Gait->SetAttackLeg(LegIndex, Target);
 	LastTrackTime = Boss->GetWorld()->GetTimeSeconds();
 	// 이동 입력은 매 프레임 소비되므로 고정 주기 타이머가 아니라 매 틱 한 번씩 갱신한다
@@ -115,8 +146,8 @@ void UStalkerLegStabAbility::UpdateTarget()
 	const FVector Hip = GetHip();
 	const FVector Goal = AI->TargetActor->GetActorLocation();
 	bool bInside = false;
-	const FVector Desired = ClampToTrackArea(Hip, LegAxis, Goal, &bInside);
-	if (bFollowTarget && !bInside)
+	const FVector Desired = ClampToTrackArea(Hip, GetLegAxis(), Goal, &bInside);
+	if (ShouldFollowTarget() && !bInside)
 	{
 		// 패턴 중에는 몸 회전이 꺼져 있으므로 이동 입력만 주면 방향 그대로 옆/뒤로도 걷는다.
 		Boss->AddMovementInput((Goal - Boss->GetActorLocation()).GetSafeNormal2D(), 1.0f);
@@ -127,7 +158,7 @@ void UStalkerLegStabAbility::UpdateTarget()
 	if (bShowDebug)
 	{
 		DrawDebugSphere(Boss->GetWorld(), Target, 40.0f, 8, FColor::Yellow, false, 0.05f);
-		DrawTrackArea(Hip, LegAxis, GroundZ);
+		DrawTrackArea(Hip, GetLegAxis(), GroundZ);
 	}
 #endif
 	if (bTracking)
@@ -218,4 +249,10 @@ FVector UStalkerLegStabAbility::GetHip() const
 {
 	const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
 	return Boss && !ThighSocket.IsNone() ? Boss->GetMesh()->GetSocketLocation(ThighSocket) : FVector::ZeroVector;
+}
+
+FVector UStalkerLegStabAbility::GetLegAxis() const
+{
+	const AActor* Avatar = GetAvatarActorFromActorInfo();
+	return Avatar ? Avatar->GetActorQuat().RotateVector(LegAxis).GetSafeNormal2D() : LegAxis;
 }

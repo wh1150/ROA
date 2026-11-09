@@ -121,6 +121,23 @@ struct TERGAME_API FTerAnimNode_ProceduralGait : public FAnimNode_SkeletalContro
 	UPROPERTY(EditAnywhere, Category="Settings|Attack", meta=(ClampMin="0"))
 	float AttackLeanDrop = 12.0f;
 
+	// 찍는 다리의 무릎 방향 기준점: 엉덩이(thigh)에서 위로 AttackKneeHeight, 발 쪽(수평)으로 AttackKneeForward(메시 공간 cm).
+	// 무릎이 위로 솟아 넓적다리가 서고 종아리가 아래로 향한다. 0이면 입력 자세의 무릎 위치를 쓴다(다리가 옆으로 벌어짐).
+	UPROPERTY(EditAnywhere, Category="Settings|Attack", meta=(ClampMin="0"))
+	float AttackKneeHeight = 300.0f;
+
+	UPROPERTY(EditAnywhere, Category="Settings|Attack")
+	float AttackKneeForward = 60.0f;
+
+	// 상태 컴포넌트의 ReturnLegHome 요청: 발이 기본 위치에서 이보다 멀면(메시 공간 cm) 바닥에 댄 채 끌어서 보낸다.
+	// 이 안이면 그대로 두고 평소 걸음(멈춘 뒤 자리 정리)에 맡긴다.
+	UPROPERTY(EditAnywhere, Category="Settings|Attack", meta=(ClampMin="0"))
+	float ReturnHomeMinDistance = 150.0f;
+
+	// 끌어서 기본 위치까지 가는 시간.
+	UPROPERTY(EditAnywhere, Category="Settings|Attack", meta=(ClampMin="0.01", Units="s"))
+	float ReturnHomeTime = 0.15f;
+
 	// 한 프레임에 컴포넌트가 이만큼(cm) 넘게 움직이면 순간이동으로 보고 발을 기본 위치로 되돌린다.
 	UPROPERTY(EditAnywhere, Category="Settings", meta=(ClampMin="0"))
 	float TeleportDistance = 500.0f;
@@ -152,6 +169,15 @@ private:
 		bool bHasLastOutput = false;
 		// 다리 찍기 중. 시작할 때 발 위치에서 출발해 Reach가 0으로 돌아오면 그 자리에 다시 딛는다.
 		bool bAttacking = false;
+		// 찍기 가중치가 내려가기 시작하면 그때 발 자리(바닥 높이)에 고정하고, 커브가 다리를 거두는 동안에도 그 자리에 둔다.
+		bool bAttackHolding = false;
+		bool bAttackLanded = false;
+		// ReturnLegHome으로 바닥을 끌며 기본 위치로 가는 중. 이 동안은 걸음에서 빠진다.
+		bool bReturning = false;
+		float ReturnAlpha = 0.0f;
+		FVector ReturnStartWorld = FVector::ZeroVector;   // Reach가 1에 닿았나(꽂혔나). 이후 거둘 때는 몸 기준 기본 위치로 돌아온다.
+		float LastAttackWeight = 0.0f;
+		FVector AttackHoldWorld = FVector::ZeroVector;
 		FVector AttackStartWorld = FVector::ZeroVector;
 		FVector LastFootWorld = FVector::ZeroVector;
 	};
@@ -170,6 +196,9 @@ private:
 	// PreUpdate(게임 스레드)에서 상태 컴포넌트의 공격 다리 지정을 복사해 둔다.
 	int32 AttackLeg = INDEX_NONE;
 	FVector AttackTargetWorld = FVector::ZeroVector;
+	TArray<int32> ReturnLegs;   // 상태 컴포넌트의 ReturnLegHome 요청(PreUpdate에서 복사, 평가에서 비운다)
+	int32 AttackSerial = 0;       // 상태 컴포넌트의 공격 다리 해제 횟수(PreUpdate에서 복사)
+	int32 SeenAttackSerial = 0;   // 평가에서 마지막으로 본 값
 	bool bLookedUpStateComponent = false;
 	bool bHasLastComponent = false;
 };
