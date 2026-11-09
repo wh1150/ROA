@@ -5,13 +5,13 @@
 #include "Dialogue/TerDialogueRunner.h"
 #include "TerEventReceiverComponent.generated.h"
 
-class ATerEventHost;
+class UTerEventHostComponent;
 class ATerEnemySpawner;
 struct FTerWorldResetMessage;
 enum class ETerDialogueActionStatus : uint8;
 
 /** Owns basic event Action dispatch. Other domains register disjoint tags on the same host. */
-UCLASS()
+UCLASS(ClassGroup=(Ter), meta=(BlueprintSpawnableComponent))
 class TERGAME_API UTerEventReceiverComponent : public UActorComponent, public ITerDialogueActionReceiver
 {
 	GENERATED_BODY()
@@ -52,8 +52,9 @@ private:
 
 	TMap<FGuid, FSpawnerWait> SpawnerWaits;
 
+	/** Event host component on the same actor; the owning actor is the registered TargetActor. */
 	UPROPERTY(Transient)
-	TObjectPtr<ATerEventHost> Host;
+	TObjectPtr<UTerEventHostComponent> Host;
 
 	/** RequestId is unique; every operation also checks SessionId. No borrowed payload pointers survive dispatch. */
 	UPROPERTY(Transient)

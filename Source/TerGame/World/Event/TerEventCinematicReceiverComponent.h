@@ -7,14 +7,14 @@
 #include "TimerManager.h"
 #include "TerEventCinematicReceiverComponent.generated.h"
 
-class ATerEventHost;
+class UTerEventHostComponent;
 class ATerPlayerController;
 class ALevelSequenceActor;
 class APlayerCameraManager;
 struct FStreamableHandle;
 
 /** Exact PlayCinematic completion owner; the host still owns the Dialogue session and roles. */
-UCLASS()
+UCLASS(ClassGroup=(Ter), meta=(BlueprintSpawnableComponent))
 class TERGAME_API UTerEventCinematicReceiverComponent : public UActorComponent, public ITerDialogueActionReceiver
 {
 	GENERATED_BODY()
@@ -57,8 +57,9 @@ private:
 	UFUNCTION()
 	void HandlePlayerEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason);
 
+	/** Event host component on the same actor; the owning actor is the registered TargetActor. */
 	UPROPERTY(Transient)
-	TObjectPtr<ATerEventHost> Host;
+	TObjectPtr<UTerEventHostComponent> Host;
 
 	UPROPERTY(Transient)
 	FTerDialogueActionRequest ActiveRequest;

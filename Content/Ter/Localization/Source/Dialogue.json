@@ -399,7 +399,7 @@
 				},
 				{
 					"key": "Text.G3AF4F49544A88B06F7A8F7B251514E9F",
-					"source": "어쩌라고",
+					"source": "어쩌라고 이건 에러 메시지야",
 					"metadata":
 					{
 						"DialogueId": "Test.EventSystemTest",

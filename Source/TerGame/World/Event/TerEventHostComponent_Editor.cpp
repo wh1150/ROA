@@ -1,17 +1,21 @@
-#include "World/Event/TerEventHost.h"
+#include "World/Event/TerEventHostComponent.h"
 
 #if WITH_EDITOR
 #include "Dialogue/TerDialogueScriptDataAsset.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "Misc/DataValidation.h"
 #include "TerLogChannels.h"
 #include "World/Event/TerEventCinematicPayload.h"
+#include "World/Event/TerEventCinematicReceiverComponent.h"
+#include "World/Event/TerEventReceiverComponent.h"
 #include "World/Event/TerEventTags.h"
+#include "World/Progress/TerWorldProgressComponent.h"
 #include "UObject/UnrealType.h"
 
-namespace TerEventHost_EditorPrivate
+namespace TerEventHostComponent_EditorPrivate
 {
 	void CollectRoleKeys(const UScriptStruct* Type, const void* Data, TSet<FName>& OutKeys)
 	{
@@ -95,24 +99,72 @@ namespace TerEventHost_EditorPrivate
 			}
 		}
 	}
+
+	/** Placed actors only: Blueprint templates are checked when an instance is validated. */
+	void ValidateOwnerSetup(const AActor* Owner, bool bRecordCompletion, FDataValidationContext& Context)
+	{
+		const TInlineComponentArray<UTerEventHostComponent*> Hosts(Owner);
+		if (Hosts.Num() > 1)
+		{
+			Context.AddError(FText::FromString(FString::Printf(
+				TEXT("Actor '%s' has %d event host components; only one is allowed."), *Owner->GetName(), Hosts.Num())));
+		}
+
+		const TInlineComponentArray<UTerEventReceiverComponent*> EventReceivers(Owner);
+		if (EventReceivers.Num() != 1)
+		{
+			Context.AddError(FText::FromString(FString::Printf(
+				TEXT("Actor '%s' needs exactly one Event Receiver component for its event host (found %d)."),
+				*Owner->GetName(), EventReceivers.Num())));
+		}
+
+		const TInlineComponentArray<UTerEventCinematicReceiverComponent*> CinematicReceivers(Owner);
+		if (CinematicReceivers.Num() != 1)
+		{
+			Context.AddError(FText::FromString(FString::Printf(
+				TEXT("Actor '%s' needs exactly one Cinematic Receiver component for its event host (found %d)."),
+				*Owner->GetName(), CinematicReceivers.Num())));
+		}
+
+		if (bRecordCompletion)
+		{
+			const TInlineComponentArray<UTerWorldProgressComponent*> ProgressComponents(Owner);
+			if (ProgressComponents.Num() != 1)
+			{
+				Context.AddError(FText::FromString(FString::Printf(
+					TEXT("Actor '%s': Record Completion needs exactly one World Progress component (found %d)."),
+					*Owner->GetName(), ProgressComponents.Num())));
+			}
+		}
+	}
 }
 
-EDataValidationResult ATerEventHost::IsDataValid(FDataValidationContext& Context) const
+EDataValidationResult UTerEventHostComponent::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
+
+	const AActor* Owner = GetOwner();
+	if (!IsTemplate() && IsValid(Owner) && !Owner->IsTemplate())
+	{
+		const uint32 ErrorsBefore = Context.GetNumErrors();
+		TerEventHostComponent_EditorPrivate::ValidateOwnerSetup(Owner, bRecordCompletion, Context);
+		if (Context.GetNumErrors() > ErrorsBefore)
+		{
+			Result = EDataValidationResult::Invalid;
+		}
+	}
+
+	const UWorld* ValidationWorld = GetWorld();
+	const bool bPlacedInstance = !IsTemplate() && ValidationWorld
+		&& ValidationWorld->WorldType != EWorldType::EditorPreview
+		&& ValidationWorld->WorldType != EWorldType::GamePreview;
+
 	if (Script.IsNull())
 	{
-		const UWorld* ValidationWorld = GetWorld();
-		if (IsTemplate() || !ValidationWorld
-			|| ValidationWorld->WorldType == EWorldType::EditorPreview
-			|| ValidationWorld->WorldType == EWorldType::GamePreview)
+		if (!bPlacedInstance)
 		{
-			Context.AddWarning(FText::FromString(TEXT("Event host has no Dialogue Script. Assign it in a child Blueprint or placed level instance.")));
-			if (Result == EDataValidationResult::Invalid)
-			{
-				return Result;
-			}
-			return EDataValidationResult::Valid;
+			// Blueprints usually leave Script to the placed level instance; only placed instances require it.
+			return Result == EDataValidationResult::Invalid ? Result : EDataValidationResult::Valid;
 		}
 
 		Context.AddError(FText::FromString(TEXT("Event host requires a compiled Dialogue Script.")));
@@ -129,7 +181,12 @@ EDataValidationResult ATerEventHost::IsDataValid(FDataValidationContext& Context
 
 	TSet<FName> UsedRoles;
 	TSet<FSoftObjectPath> MissingScripts;
-	TerEventHost_EditorPrivate::GatherScriptRoles(Script.ToSoftObjectPath(), UsedRoles, MissingScripts, &Context);
+	TerEventHostComponent_EditorPrivate::GatherScriptRoles(Script.ToSoftObjectPath(), UsedRoles, MissingScripts, &Context);
+	if (!bPlacedInstance)
+	{
+		// RoleBindings is EditInstanceOnly, so role checks only make sense on placed level instances.
+		return Result == EDataValidationResult::Invalid ? Result : EDataValidationResult::Valid;
+	}
 	for (const FSoftObjectPath& Missing : MissingScripts)
 	{
 		Context.AddWarning(FText::FromString(FString::Printf(
@@ -175,7 +232,7 @@ EDataValidationResult ATerEventHost::IsDataValid(FDataValidationContext& Context
 	return Result;
 }
 
-void ATerEventHost::LoadRoleScanBatch(TArray<FSoftObjectPath> Paths, uint32 Generation)
+void UTerEventHostComponent::LoadRoleScanBatch(TArray<FSoftObjectPath> Paths, uint32 Generation)
 {
 	RoleScanHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths,
 		FStreamableDelegate::CreateWeakLambda(this, [this, Paths, Generation]()
@@ -229,7 +286,7 @@ void ATerEventHost::LoadRoleScanBatch(TArray<FSoftObjectPath> Paths, uint32 Gene
 	}
 }
 
-void ATerEventHost::FinishRoleScan()
+void UTerEventHostComponent::FinishRoleScan()
 {
 	if (bRoleScanFailed)
 	{
@@ -238,7 +295,7 @@ void ATerEventHost::FinishRoleScan()
 	}
 	TSet<FName> UsedRoles;
 	TSet<FSoftObjectPath> MissingScripts;
-	TerEventHost_EditorPrivate::GatherScriptRoles(RoleScanRoot, UsedRoles, MissingScripts);
+	TerEventHostComponent_EditorPrivate::GatherScriptRoles(RoleScanRoot, UsedRoles, MissingScripts);
 	if (!MissingScripts.IsEmpty())
 	{
 		UE_LOG(LogTer, Warning, TEXT("Event host %s: role scan lost a Script; retry Add Missing Script Roles."), *GetPathName());
@@ -256,6 +313,7 @@ void ATerEventHost::FinishRoleScan()
 	MissingKeys.Sort(FNameLexicalLess());
 	if (!MissingKeys.IsEmpty())
 	{
+		// The component instance value is saved with the level and kept across construction-script reruns.
 		Modify();
 		for (FName Key : MissingKeys)
 		{
@@ -268,7 +326,7 @@ void ATerEventHost::FinishRoleScan()
 }
 #endif
 
-void ATerEventHost::AddMissingScriptRoles()
+void UTerEventHostComponent::AddMissingScriptRoles()
 {
 #if WITH_EDITOR
 	if (IsTemplate() || !GetWorld() || GetWorld()->IsGameWorld() || Script.IsNull())

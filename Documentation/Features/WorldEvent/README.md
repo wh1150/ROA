@@ -1,21 +1,28 @@
 # Dialogue 이벤트 호스트 저작 (R1·R2·R3)
 
-`ATerEventHost`는 레벨에 배치하는 이벤트의 Script·역할 연결·세션·완료 기록을 소유한다. 기본 `UTerEventReceiverComponent`가 `SetActive`, `Spawn`, `WaitDefeated`, `StartBossCombat`을 처리하고 전용 CinematicReceiver가 `PlayCinematic`을 처리한다. 튜토리얼 Action은 후속 R이다.
+이벤트의 Script·역할 연결·세션·완료 기록은 **Event Host 컴포넌트**(`UTerEventHostComponent`)가 소유한다(R9, D70). 어떤 액터든 이 컴포넌트를 붙이면 호스트가 된다. 같은 액터의 `UTerEventReceiverComponent`가 `SetActive`, `Spawn`, `WaitDefeated`, `StartBossCombat`을 처리하고 `UTerEventCinematicReceiverComponent`가 `PlayCinematic`을 처리한다. Dialogue 세션의 TargetActor는 호스트 컴포넌트를 가진 액터이고, 세션 Owner는 호스트 컴포넌트다. `ATerEventHostActor`는 이 묶음을 기본으로 가진 단독 배치용 액터다. 튜토리얼 Action은 후속 R이다.
+
+### 트리거·상호작용 BP에 호스트 붙이기 (R9)
+
+1. 트리거(`TerEventTrigger` 파생) 또는 상호작용(`TerInteractableActor` 파생) 기반 BP의 Components에 **Event Host**, **Event Receiver**, **Event Cinematic Receiver**를 하나씩 추가한다. 1회성 기록(`bRecordCompletion`)을 쓸 BP에는 **World Progress**도 하나 추가한다. 기반 BP 하나에서 한 번 하면 그 BP를 배치할 때마다 같이 따라온다.
+2. 레벨에 BP를 배치하고 Details의 컴포넌트 목록에서 **Event Host**를 선택한다. Script, Role Bindings, Record Completion, Auto Start와 **Add Missing Script Roles** 버튼이 여기에 있다. 값은 배치 인스턴스마다 따로 저장되고 액터를 옮겨 Construction Script가 다시 돌아도 유지된다.
+3. 같은 BP의 Actions에 **Start Event Host**를 추가하고 `EventHost`를 비워 둔다. 비어 있으면 트리거는 자기 자신, 상호작용은 상호작용 대상 액터의 호스트를 시작한다. Construction Script에서 연결할 필요가 없다. `EventHost`는 다른 액터의 호스트를 시작할 때만 그 액터를 지정한다.
+4. 호스트 컴포넌트는 액터당 하나다. 두 개 이상이거나 Receiver가 빠졌거나, 1회성인데 World Progress가 하나가 아니면 데이터 검증이 오류를 내고 런타임은 시작하지 않는다(경고 로그). Child Actor로 호스트를 넣는 구성은 레벨 인스턴스에서 설정을 편집할 수 없으므로 쓰지 않는다.
 
 호스트와 Receiver의 런타임 초기화는 `Game`/`PIE` 월드와 유효한 메시지·Dialogue Subsystem이 있을 때만 수행한다. Blueprint Editor 미리보기/컴포넌트 시뮬레이션에서 BeginPlay가 호출되어도 메시지 등록과 자동 시작을 하지 않으며, 초기화하지 않은 객체의 EndPlay는 게임 타이머·세션 정리를 시도하지 않는다.
 
 ## 에디터 설정
 
-공통 Base Blueprint는 `Script`를 비워 두고 만들 수 있다. 클래스 기본값·템플릿·미리보기의 Script 누락은 Warning이며 이 사유로 컴파일을 실패시키지 않는다. `BossEventHost`, `WaveEventHost` 같은 자식 Blueprint 또는 배치 인스턴스에서 Script를 지정한다. 레벨에 배치된 호스트의 Script 누락은 여전히 Error다.
+공통 Base Blueprint는 `Script`를 비워 두고 만들 수 있다. 클래스 기본값·템플릿·미리보기에서는 Script 누락과 역할 연결(`RoleBindings`는 배치 인스턴스에서만 편집 가능)을 검사하지 않는다. `BossEventHost`, `WaveEventHost` 같은 자식 Blueprint 또는 배치 인스턴스에서 Script를 지정한다. 레벨에 배치된 호스트의 Script 누락은 여전히 Error다.
 
 호스트 설정과 **Add Missing Script Roles** 버튼은 단일 `Event Host` 카테고리에 표시한다. `CallInEditor` 버튼과 프로퍼티의 카테고리 해석이 달라지는 것을 피하기 위해 이 카테고리에 `|` 계층 구분자를 사용하지 않는다.
 
 1. Dialogue Editor에서 테스트 이벤트를 만들고 컴파일한다. 실행 모드는 `CinematicOnly`로 설정한다. Dialogue 원본 JSON을 직접 수정할 필요는 없다.
 2. Action 태그 `Ter.Dialogue.Action.Event.SetActive`를 선택한다. payload v1의 `Role.Key`에 예를 들어 `EntranceDoors`를 넣고 `bActive`, `bImmediate`를 설정한다. 완료·실패 흐름을 확인하려면 노드를 `WaitForCompletion`으로 저작한다. `FireAndForget`도 호출은 하지만 실패가 그래프의 대기 실패 분기로 전달되지는 않는다.
-3. 레벨에 `TerEventHost`를 배치하거나 그 BP 자식을 배치한다. `Script`에 컴파일된 Script 에셋을 지정한다.
+3. 레벨에 `TerEventHostActor`(또는 그 BP 자식)를 배치하거나, 위 절차로 호스트를 붙인 트리거·상호작용 BP를 배치한다. Details에서 Event Host 컴포넌트를 선택하고 `Script`에 컴파일된 Script 에셋을 지정한다.
 4. Details의 **Add Missing Script Roles**를 누른다. Script와 재귀 SubDialogue가 비동기로 로드된 뒤 빠진 키만 추가된다. 완료 여부와 로드 실패는 Output Log의 `LogTer`에서 확인한다. 기존 연결은 덮어쓰지 않는다.
 5. `RoleBindings`에서 역할 종류를 선택하고 `Actors`에 레벨 액터를 스포이드로 연결한다. 새 키의 기본 종류는 `EventObject`다. `SetActive` 대상은 `TerEventActivatable`을 구현해야 한다. 문·투명벽 BP는 기존 `TerEventActiveActor`를 사용할 수 있다.
-6. 호스트와 레벨을 저장한다. 내장 `WorldProgress` Component는 배치 액터 GUID와 기본 `Completed` 종류를 사용한다. 별도의 중복 WorldProgress Component를 추가하지 않는다.
+6. 호스트와 레벨을 저장한다. 1회성 기록은 같은 액터의 `WorldProgress` Component 하나를 쓰며 배치 액터 GUID와 기본 `Completed` 종류를 사용한다. `TerEventHostActor`에는 이미 하나 들어 있으므로 더 추가하지 않는다.
 7. 아래 진입점 중 필요한 것을 연결한다. R1에는 별도 Policy 에셋이 필요 없다.
 
 | 바인딩 Key | 종류 | Actors 예시 |
@@ -29,16 +36,16 @@
 
 ## 진입점과 상태
 
-- 트리거: 기존 `TerEventTrigger` 인라인 Actions에 **Start Event Host**(`UTerEventAction_StartEvent`)를 추가하고 레벨 인스턴스의 `EventHost`를 지정한다. `SetActive`는 유지한다. 기존 **Start Spawner Boss Combat**은 R4에서 제거됐으므로 호스트 Dialogue의 `Event.StartBossCombat`을 사용한다.
-- 상호작용: 상호작용 액터 Actions에 **Start Event Host**(`UTerInteractionAction_StartEvent`)를 추가하고 `EventHost`를 지정한다. 기존 `UTerInteractionAction_Dialogue`는 대화 전용이다.
-- BP·C++: 호스트의 `StartEvent(StartingPlayer)`에 같은 월드의 로컬 Pawn 또는 PlayerController를 넘긴다. 반환값은 세션 요청 수락 여부다. 최종 완료 여부를 뜻하지 않는다. `GetEventState`는 `NotStarted`, `Running`, `Completed`를 제공한다.
+- 트리거: 기존 `TerEventTrigger` 인라인 Actions에 **Start Event Host**(`UTerEventAction_StartEvent`)를 추가한다. `EventHost`가 비어 있으면 트리거 자신의 호스트를, 지정하면 그 액터의 호스트를 시작한다. 호스트가 없으면 시작하지 않고 경고를 남긴다. `SetActive`는 유지한다. 기존 **Start Spawner Boss Combat**은 R4에서 제거됐으므로 호스트 Dialogue의 `Event.StartBossCombat`을 사용한다.
+- 상호작용: 상호작용 액터 Actions에 **Start Event Host**(`UTerInteractionAction_StartEvent`)를 추가한다. `EventHost`가 비어 있으면 상호작용 대상 액터의 호스트를 쓴다. 호스트가 없거나 시작할 수 없으면 상호작용 옵션이 비활성이다. 기존 `UTerInteractionAction_Dialogue`는 대화 전용이다.
+- BP·C++: `Find Host Component`(`UTerEventHostComponent::FindHostComponent`) 또는 `TerEventHostActor`의 `Get Event Host`로 호스트 컴포넌트를 얻고 `StartEvent(StartingPlayer)`에 같은 월드의 로컬 Pawn 또는 PlayerController를 넘긴다. 반환값은 세션 요청 수락 여부다. 최종 완료 여부를 뜻하지 않는다. `GetEventState`는 `NotStarted`, `Running`, `Completed`를 제공한다.
 - 자동 시작: `bAutoStart` 기본 false. `bRecordCompletion`이 켜진 경우만 진행도 준비를 기다린다. 로컬 PC·준비 중 Receiver 등 일시적인 대기는 0.1초 타이머로 재시도한다. 시작 성공·기존 실행·영구 완료는 레벨 수명의 자동 시작 기회를 소모한다. 빈 Script·Receiver 등록 실패·Playback의 요청 거절은 한 번 경고하고 재시도를 멈춘다. 월드 리셋이 자동 시작 기회를 재무장하지 않는다.
 
 `Running`에는 Script 비동기 준비 단계도 포함한다. 실행 중 재요청은 무시한다. 정상 완료 후 비1회성 호스트는 다음 명시적 시작을 허용한다. 실패·취소는 `NotStarted`로 돌아간다.
 
 `bRecordCompletion` 기본 false. 켜면 진행도 준비 전에는 시작하지 않으며, 이미 저장된 완료는 실행하지 않는다. 정상 세션 완료 때만 `RecordCompleted()`를 호출한다. 기록 불가 시 경고를 남기고 현재 실행 수명에서는 완료 상태를 유지한다. 실패·취소에는 기록하지 않는다. 저장 슬롯 지원과 실제 저장 시점은 기존 WorldProgress/Save 흐름에 따른다.
 
-월드 리셋은 소유 세션을 중지하고 `NotStarted`로 되돌린다. 영구 완료 기록은 지우지 않으므로 1회성 완료는 계속 실행이 차단된다. 문·스포너 등 대상 액터의 원상 복구는 각 액터의 리셋 책임이다. EndPlay는 세션 중지 → Receiver 등록 해제 → 리스너 해제 → 자체 자원 정리 순서를 따른다.
+월드 리셋은 소유 세션을 중지하고 `NotStarted`로 되돌린다. 영구 완료 기록은 지우지 않으므로 1회성 완료는 계속 실행이 차단된다. 문·스포너 등 대상 액터의 원상 복구는 각 액터의 리셋 책임이다. 종료는 세션 중지 → Receiver 등록 해제 → 리스너 해제 → 자체 자원 정리 순서를 따른다. 같은 액터의 컴포넌트끼리는 EndPlay 순서가 정해져 있지 않으므로, 호스트 컴포넌트는 소유 액터의 `OnEndPlay`(엔진이 컴포넌트 EndPlay보다 먼저 보냄)에서 이 순서로 정리한다. 액터 Destroy, 스트리밍 언로드, PIE 종료가 모두 같은 경로를 탄다. 호스트 컴포넌트만 따로 제거돼도 같은 정리를 한다. Receiver만 따로 제거되면 그 Receiver가 먼저 호스트 세션을 멈추고, 호스트는 다시 시작하지 않는다.
 
 ## 스폰·웨이브 저작 (R2)
 

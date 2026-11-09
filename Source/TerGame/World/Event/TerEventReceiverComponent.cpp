@@ -8,7 +8,7 @@
 #include "GameFramework/Pawn.h"
 #include "TerLogChannels.h"
 #include "World/Event/TerEventActivatable.h"
-#include "World/Event/TerEventHost.h"
+#include "World/Event/TerEventHostComponent.h"
 #include "World/Event/TerEventTags.h"
 #include "World/Spawn/TerEnemySpawner.h"
 #include "World/Reset/TerWorldResetTags.h"
@@ -22,11 +22,18 @@ UTerEventReceiverComponent::UTerEventReceiverComponent()
 void UTerEventReceiverComponent::BeginPlay()
 {
 	Super::BeginPlay();
-	Host = Cast<ATerEventHost>(GetOwner());
+	AActor* Owner = GetOwner();
 	UWorld* World = GetWorld();
-	if (!IsValid(Host) || !Host->HasAuthority() || !World
+	if (!IsValid(Owner) || !Owner->HasAuthority() || !World
 		|| (World->WorldType != EWorldType::Game && World->WorldType != EWorldType::PIE))
 	{
+		return;
+	}
+
+	Host = UTerEventHostComponent::FindHostComponent(Owner);
+	if (!IsValid(Host))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Event Receiver %s: the actor has no event host component."), *GetPathName());
 		return;
 	}
 
@@ -53,7 +60,7 @@ void UTerEventReceiverComponent::BeginPlay()
 	Actions.AddTag(TerEventTags::Action_Spawn);
 	Actions.AddTag(TerEventTags::Action_WaitDefeated);
 	Actions.AddTag(TerEventTags::Action_StartBossCombat);
-	bRegistered = Playback->RegisterReadyReceiver(this, Host, Actions);
+	bRegistered = Playback->RegisterReadyReceiver(this, Owner, Actions);
 	if (!bRegistered)
 	{
 		SetActiveListener.Unregister();
@@ -62,7 +69,10 @@ void UTerEventReceiverComponent::BeginPlay()
 		StartBossCombatListener.Unregister();
 		ResetListener.Unregister();
 		UE_LOG(LogTer, Warning, TEXT("Event Receiver %s: ready registration failed."), *GetPathName());
+		return;
 	}
+
+	Host->NotifyReceiverReady();
 }
 
 void UTerEventReceiverComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -85,7 +95,7 @@ void UTerEventReceiverComponent::ShutdownReceiver()
 			if (UTerDialoguePlaybackSubsystem* Playback = World->GetSubsystem<UTerDialoguePlaybackSubsystem>())
 			{
 				// The host normally stops first. This also handles independent component removal.
-				Playback->StopDialoguesForOwner(Host);
+				Playback->StopDialoguesForOwner(Host.Get());
 				Playback->UnregisterReceiver(this);
 			}
 		}
@@ -127,8 +137,9 @@ bool UTerEventReceiverComponent::IsReceiverReady() const
 
 void UTerEventReceiverComponent::HandleAction(FGameplayTag Channel, const FTerDialogueActionRequest& Request)
 {
-	if (!IsReceiverReady() || !IsValid(Host) || !Host->HasAuthority()
-		|| Request.CompletionOwner != this || Request.TargetActor != Host
+	const AActor* Owner = GetOwner();
+	if (!IsReceiverReady() || !IsValid(Host) || !IsValid(Owner) || !Owner->HasAuthority()
+		|| Request.CompletionOwner != this || Request.TargetActor != Owner
 		|| !IsValid(Request.Runner) || Request.Runner->GetWorld() != GetWorld()
 		|| !Host->OwnsRunningSession(Request.SessionId)
 		|| Channel != Request.ActionTag || ActiveRequests.Contains(Request.RequestId))

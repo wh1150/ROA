@@ -17,13 +17,13 @@
 #include "TerLogChannels.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "World/Event/TerEventCinematicPayload.h"
-#include "World/Event/TerEventHost.h"
+#include "World/Event/TerEventHostComponent.h"
 #include "World/Event/TerEventTags.h"
 #include "World/Spawn/TerEnemySpawner.h"
 
 namespace TerEventCinematicReceiverComponentPrivate
 {
-	bool ResolveCinematicRole(const ATerEventHost* Host, const FTerEventRole& RoleReference,
+	bool ResolveCinematicRole(const UTerEventHostComponent* Host, const FTerEventRole& RoleReference,
 		TArray<AActor*>& OutActors, FText& OutError)
 	{
 		TArray<AActor*> RoleActors;
@@ -64,11 +64,18 @@ UTerEventCinematicReceiverComponent::UTerEventCinematicReceiverComponent()
 void UTerEventCinematicReceiverComponent::BeginPlay()
 {
 	Super::BeginPlay();
-	Host = Cast<ATerEventHost>(GetOwner());
+	AActor* Owner = GetOwner();
 	UWorld* World = GetWorld();
-	if (!IsValid(Host) || !Host->HasAuthority() || !World
+	if (!IsValid(Owner) || !Owner->HasAuthority() || !World
 		|| (World->WorldType != EWorldType::Game && World->WorldType != EWorldType::PIE))
 	{
+		return;
+	}
+
+	Host = UTerEventHostComponent::FindHostComponent(Owner);
+	if (!IsValid(Host))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Cinematic Receiver %s: the actor has no event host component."), *GetPathName());
 		return;
 	}
 
@@ -84,13 +91,16 @@ void UTerEventCinematicReceiverComponent::BeginPlay()
 		TerDialogueTags::Action_Skip_Request, this, &ThisClass::HandleSkip);
 	FGameplayTagContainer Actions;
 	Actions.AddTag(TerEventTags::Action_PlayCinematic);
-	bRegistered = Playback->RegisterReadyReceiver(this, Host, Actions);
+	bRegistered = Playback->RegisterReadyReceiver(this, Owner, Actions);
 	if (!bRegistered)
 	{
 		ActionListener.Unregister();
 		SkipListener.Unregister();
 		UE_LOG(LogTer, Warning, TEXT("Cinematic Receiver %s: ready registration failed."), *GetPathName());
+		return;
 	}
+
+	Host->NotifyReceiverReady();
 }
 
 void UTerEventCinematicReceiverComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -110,7 +120,7 @@ void UTerEventCinematicReceiverComponent::ShutdownReceiver()
 	{
 		if (UTerDialoguePlaybackSubsystem* Playback = GetWorld()->GetSubsystem<UTerDialoguePlaybackSubsystem>())
 		{
-			Playback->StopDialoguesForOwner(Host);
+			Playback->StopDialoguesForOwner(Host.Get());
 			Playback->UnregisterReceiver(this);
 		}
 	}
@@ -128,8 +138,9 @@ bool UTerEventCinematicReceiverComponent::IsReceiverReady() const
 
 void UTerEventCinematicReceiverComponent::HandleAction(FGameplayTag Channel, const FTerDialogueActionRequest& Request)
 {
-	if (!IsReceiverReady() || !IsValid(Host) || !Host->HasAuthority()
-		|| Request.CompletionOwner != this || Request.TargetActor != Host
+	const AActor* Owner = GetOwner();
+	if (!IsReceiverReady() || !IsValid(Host) || !IsValid(Owner) || !Owner->HasAuthority()
+		|| Request.CompletionOwner != this || Request.TargetActor != Owner
 		|| !IsValid(Request.Runner) || Request.Runner->GetWorld() != GetWorld()
 		|| !Host->OwnsRunningSession(Request.SessionId) || Channel != Request.ActionTag
 		|| (bHasRequest && ActiveRequest.RequestId == Request.RequestId))

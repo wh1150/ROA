@@ -3,7 +3,7 @@
 #include "Interaction/Action/TerInteractionAction.h"
 #include "TerInteractionAction_StartEvent.generated.h"
 
-class ATerEventHost;
+class UTerEventHostComponent;
 
 UCLASS(meta=(DisplayName="Start Event Host"))
 class TERGAME_API UTerInteractionAction_StartEvent : public UTerInteractionAction
@@ -16,6 +16,10 @@ public:
 	virtual void Execute_Implementation(ATerCharacter* Interactor, AActor* Target) override;
 
 protected:
+	/** Leave empty to start the Event Host component on the interaction target. Set only to start another actor's Event Host. */
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category="StartEventAction")
-	TObjectPtr<ATerEventHost> EventHost;
+	TObjectPtr<AActor> EventHost;
+
+private:
+	UTerEventHostComponent* ResolveHost(const AActor* Target) const;
 };

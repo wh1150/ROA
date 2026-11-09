@@ -43,53 +43,14 @@
 			"text":
 			{
 				"textId": "Text.G3AF4F49544A88B06F7A8F7B251514E9F",
-				"source": "어쩌라고"
+				"source": "어쩌라고 이건 에러 메시지야"
 			},
 			"presentation":
 			{
 				"textFormat": "Plain"
 			},
 			"advancePolicy": "Timed",
-			"continueImmediately": true,
-			"minimumDisplaySeconds": 1,
-			"next": "Node.G288416D040290C193211659A1B8D8E80"
-		},
-		{
-			"nodeId": "Node.G288416D040290C193211659A1B8D8E80",
-			"type": "Action",
-			"actionId": "None",
-			"allowSkip": true,
-			"skipFireAndForget": false,
-			"actionTag": "Ter.Dialogue.Action.Event.Spawn",
-			"waitPolicy": "WaitForCompletion",
-			"timeoutSeconds": 30,
-			"payloadVersion": 1,
-			"payload":
-			{
-				"Role":
-				{
-					"key": "Enemy"
-				}
-			},
-			"next": "Node.GA07940CC4D4810B41EB25DAC314D238C"
-		},
-		{
-			"nodeId": "Node.GA07940CC4D4810B41EB25DAC314D238C",
-			"type": "Action",
-			"actionId": "None",
-			"allowSkip": true,
-			"skipFireAndForget": false,
-			"actionTag": "Ter.Dialogue.Action.Event.WaitDefeated",
-			"waitPolicy": "WaitForCompletion",
-			"timeoutSeconds": 3000,
-			"payloadVersion": 1,
-			"payload":
-			{
-				"Role":
-				{
-					"key": "Enemy"
-				}
-			},
+			"minimumDisplaySeconds": 5,
 			"next": "Node.G3AF71B5943D8A6B5CBD02EBB7394AC22"
 		},
 		{

@@ -1,10 +1,10 @@
 #pragma once
 
-#include "GameFramework/Actor.h"
+#include "Components/ActorComponent.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "TimerManager.h"
 #include "World/Event/TerEventRole.h"
-#include "TerEventHost.generated.h"
+#include "TerEventHostComponent.generated.h"
 
 class APlayerController;
 class APawn;
@@ -27,16 +27,24 @@ enum class ETerEventHostState : uint8
 	Completed
 };
 
-/** Placed event lifetime and role bindings. Action resources belong to its receivers. */
-UCLASS(Blueprintable)
-class TERGAME_API ATerEventHost : public AActor
+/**
+ * Event lifetime, Script and role bindings on any actor.
+ * The same actor carries one Event Receiver and one Cinematic Receiver; add one World Progress component for one-shot events.
+ * The owning actor is the session TargetActor. This component is the session Owner.
+ */
+UCLASS(ClassGroup=(Ter), meta=(BlueprintSpawnableComponent))
+class TERGAME_API UTerEventHostComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
 public:
-	ATerEventHost();
+	UTerEventHostComponent();
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	/** First event host component on Actor. Only that component initializes; more than one per actor is invalid. */
+	UFUNCTION(BlueprintPure, Category="Ter|Event Host", meta=(DefaultToSelf="Actor"))
+	static UTerEventHostComponent* FindHostComponent(const AActor* Actor);
 
 	/** StartingPlayer must be a local Pawn or PlayerController in this World. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Ter|Event Host")
@@ -56,6 +64,9 @@ public:
 	const TMap<FName, FTerEventRoleBinding>& GetRoleBindings() const;
 	void EnsureCinematicSkipTimeout(float ReturnFadeDuration);
 
+	/** Sibling receivers call this after ready registration, so auto start does not wait for the retry timer. */
+	void NotifyReceiverReady();
+
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
@@ -71,34 +82,42 @@ protected:
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category="Event Host")
 	TMap<FName, FTerEventRoleBinding> RoleBindings;
 
+	/** Requires exactly one World Progress component on the owning actor. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Event Host")
 	bool bRecordCompletion = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Event Host")
 	bool bAutoStart = false;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Event Host")
-	TObjectPtr<UTerWorldProgressComponent> WorldProgress;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Event Host")
-	TObjectPtr<UTerEventReceiverComponent> EventReceiver;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Event Host")
-	TObjectPtr<UTerEventCinematicReceiverComponent> CinematicReceiver;
-
 private:
+	bool HasHostAuthority() const;
 	APlayerController* ResolvePlayer(AActor* StartingPlayer) const;
 	void TryAutoStart();
 	void StopOwnedSession();
 	void UnbindSessionPlayer();
+	void ShutdownHost();
 	void HandleSessionPlayerDeath(FGameplayTag Tag, int32 Count);
 	void HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message);
+
+	/** The engine broadcasts this before any component EndPlay, so the session stops while receivers are registered. */
+	UFUNCTION()
+	void HandleOwnerEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason);
 
 	UFUNCTION()
 	void HandleProgressResolved(bool bCompleted);
 
 	UFUNCTION()
 	void HandleSessionFinished(ETerDialoguePlaybackState State, FText Error);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerEventReceiverComponent> EventReceiver;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTerEventCinematicReceiverComponent> CinematicReceiver;
+
+	/** Set only when bRecordCompletion is enabled. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTerWorldProgressComponent> WorldProgress;
 
 	UPROPERTY(Transient)
 	ETerEventHostState EventState = ETerEventHostState::NotStarted;
