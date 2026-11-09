@@ -293,7 +293,7 @@ void UTerDamageReceiverComponent::PlayHitVFX(
 	const FTransform ImpactTransform(Direction.Rotation(), Hit->ImpactPoint);
 	if (VFXRequest && !VFXRequest->bArmorOnly)
 	{
-		if (UTerHitVFXComponent* AttackVFX = UTerHitVFXComponent::Find(VFXRequest->AttackVFXActor, ETerHitVFXRole::Attack))
+		if (UTerHitVFXComponent* AttackVFX = UTerHitVFXComponent::Find(VFXRequest->AttackVFXActor))
 		{
 			AttackVFX->PlayHitVFX(VFXRequest->HitVFX, Source, *Hit, ImpactTransform);
 		}

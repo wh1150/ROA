@@ -16,7 +16,7 @@ UTerHitVFXComponent::UTerHitVFXComponent()
 FTerHitVFXSettings UTerHitVFXComponent::ResolveEffect(const FTerHitVFXRequest& Request) const
 {
 	const FTerHitVFXEntry* Effect = Request.ResolveEffect(Profile.Get());
-	if (Effect && Role == ETerHitVFXRole::Attack)
+	if (Effect)
 	{
 		return Effect->AttackEffect;
 	}
@@ -25,7 +25,7 @@ FTerHitVFXSettings UTerHitVFXComponent::ResolveEffect(const FTerHitVFXRequest& R
 
 bool UTerHitVFXComponent::IsConfigured(const FTerHitVFXRequest& Request) const
 {
-	return Role == ETerHitVFXRole::Attack && Request.ResolveEffect(Profile.Get()) != nullptr;
+	return Request.ResolveEffect(Profile.Get()) != nullptr;
 }
 
 bool UTerHitVFXComponent::PlayHitVFX(const FTerHitVFXRequest& Request,
@@ -37,7 +37,7 @@ bool UTerHitVFXComponent::PlayHitVFX(const FTerHitVFXRequest& Request,
 	}
 	const FTerHitVFXSettings Effect = ResolveEffect(Request);
 	PlayEffect(Effect, SourceActor, Hit, ImpactTransform,
-		Role == ETerHitVFXRole::Attack && Request.bAlignAttackEffectToWeaponTrace
+		Request.bAlignAttackEffectToWeaponTrace
 			? Request.WeaponTraceDirection : FVector::ZeroVector);
 	return true;
 }
@@ -93,18 +93,7 @@ void UTerHitVFXComponent::PlayEffect(const FTerHitVFXSettings& Effect,
 	}
 }
 
-UTerHitVFXComponent* UTerHitVFXComponent::Find(AActor* Actor, ETerHitVFXRole InRole)
+UTerHitVFXComponent* UTerHitVFXComponent::Find(AActor* Actor)
 {
-	if (IsValid(Actor))
-	{
-		const TInlineComponentArray<UTerHitVFXComponent*> Components(Actor);
-		for (UTerHitVFXComponent* Component : Components)
-		{
-			if (Component->Role == InRole)
-			{
-				return Component;
-			}
-		}
-	}
-	return nullptr;
+	return IsValid(Actor) ? Actor->FindComponentByClass<UTerHitVFXComponent>() : nullptr;
 }

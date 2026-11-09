@@ -92,10 +92,3 @@ struct TERGAME_API FTerHitVFXRequest
 
 	const FTerHitVFXEntry* ResolveEffect(const UTerAttackVFXProfile* FallbackProfile = nullptr) const;
 };
-
-UENUM(BlueprintType)
-enum class ETerHitVFXRole : uint8
-{
-	Receive,
-	Attack
-};

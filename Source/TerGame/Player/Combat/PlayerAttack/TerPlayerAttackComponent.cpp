@@ -192,7 +192,7 @@ bool UTerPlayerAttackComponent::StartTrace(const FTerPlayerAttackRequest& Reques
 	ActiveHitVFX = Request.HitVFX;
 	ActiveHitVFX.bAlignAttackEffectToWeaponTrace = bWeaponTrace;
 	AActor* Weapon = WeaponMesh.IsValid() ? WeaponMesh->GetOwner() : nullptr;
-	const UTerHitVFXComponent* WeaponVFX = UTerHitVFXComponent::Find(Weapon, ETerHitVFXRole::Attack);
+	const UTerHitVFXComponent* WeaponVFX = UTerHitVFXComponent::Find(Weapon);
 	ActiveHitVFX.DefaultProfile = WeaponVFX && WeaponVFX->Profile
 		? WeaponVFX->Profile.Get() : DefaultAttackVFXProfile.Get();
 	if (const FTerHitVFXEntry* Effect = ActiveHitVFX.ResolveEffect())

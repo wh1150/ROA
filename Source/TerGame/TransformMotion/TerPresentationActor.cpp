@@ -18,7 +18,6 @@ ATerPresentationActor::ATerPresentationActor()
 {
 	PrimaryActorTick.bCanEverTick = false;
 	AttackHitVFX = CreateDefaultSubobject<UTerHitVFXComponent>(TEXT("AttackHitVFX"));
-	AttackHitVFX->Role = ETerHitVFXRole::Attack;
 	USceneComponent* SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("DefaultSceneRoot"));
 	SetRootComponent(SceneRoot);
 	SceneRoot->SetMobility(EComponentMobility::Movable);

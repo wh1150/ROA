@@ -15,9 +15,6 @@ class TERGAME_API UTerHitVFXComponent : public UActorComponent
 public:
 	UTerHitVFXComponent();
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX")
-	ETerHitVFXRole Role = ETerHitVFXRole::Receive;
-
 	/** 공격 요청에 기본 프로필이 지정되지 않았을 때 이 컴포넌트가 사용하는 VFX 프로필입니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="VFX", meta=(DisplayName="Attack VFX Profile"))
 	TObjectPtr<UTerAttackVFXProfile> Profile;
@@ -29,7 +26,7 @@ public:
 	bool PlayHitVFX(const FTerHitVFXRequest& Request, AActor* SourceActor,
 		const FHitResult& Hit, const FTransform& ImpactTransform);
 
-	static UTerHitVFXComponent* Find(AActor* Actor, ETerHitVFXRole Role);
+	static UTerHitVFXComponent* Find(AActor* Actor);
 
 	static void PlayEffect(const FTerHitVFXSettings& Effect, AActor* SourceActor,
 		const FHitResult& Hit, const FTransform& ImpactTransform,

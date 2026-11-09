@@ -11,7 +11,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerHitVFXSelectionTest,
 bool FTerHitVFXSelectionTest::RunTest(const FString& Parameters)
 {
 	UTerHitVFXComponent* Component = NewObject<UTerHitVFXComponent>();
-	Component->Role = ETerHitVFXRole::Attack;
 	TestFalse(TEXT("Unconfigured component has no attack effect"), Component->IsConfigured());
 	FTerHitVFXRequest Request;
 	UTerAttackVFXProfile* Default = NewObject<UTerAttackVFXProfile>();
