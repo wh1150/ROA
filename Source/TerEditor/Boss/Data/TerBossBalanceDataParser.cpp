@@ -18,9 +18,11 @@
 namespace TerBossBalanceDataParserPrivate
 {
 	// 숫자/정수/bool/Gameplay Tag를 검증한다. SheetOptional로 지정한 신규 열만 생략 가능하다.
+	// ExistingTable을 주면 생략한 열은 같은 행의 기존 DT 값을 유지한다.
 	template<typename TRow>
 	bool ParseRows(const TArray<FString>& Headers, const TArray<TMap<FString, FString>>& Rows,
-		TMap<FName, TRow>& OutRows, FString& OutError, const TCHAR* ParserName = TEXT("BossBalance"))
+		TMap<FName, TRow>& OutRows, FString& OutError, const TCHAR* ParserName = TEXT("BossBalance"),
+		const UDataTable* ExistingTable = nullptr)
 	{
 		using namespace SheetValidation;
 		FParseReport Report;
@@ -50,7 +52,8 @@ namespace TerBossBalanceDataParserPrivate
 			{
 				Report.AddIssue(EParseIssueSeverity::Error, TEXT("RowName이 중복되었습니다."), Index, Name);
 			}
-			TRow& Row = OutRows.Add(Name);
+			const TRow* ExistingRow = ExistingTable ? ExistingTable->FindRow<TRow>(Name, ParserName, false) : nullptr;
+			TRow& Row = OutRows.Add(Name, ExistingRow ? *ExistingRow : TRow());
 			for (TFieldIterator<FProperty> It(TRow::StaticStruct(), EFieldIteratorFlags::ExcludeSuper); It; ++It)
 			{
 				FProperty* Property = *It;
@@ -137,7 +140,10 @@ bool UBossBalanceDataParser::OnParseComplete(FString& OutError)
 	using namespace SheetDataTableUtils;
 	if (!ValidateTargetTable(TEXT("BossBalance"), TargetTable, FBossBalanceTableRow::StaticStruct(), OutError)) { return false; }
 	TMap<FName, FBossBalanceTableRow> Rows;
-	if (!TerBossBalanceDataParserPrivate::ParseRows(GetHeaders(), ParsedRows, Rows, OutError)) { return false; }
+	if (!TerBossBalanceDataParserPrivate::ParseRows(GetHeaders(), ParsedRows, Rows, OutError, TEXT("BossBalance"), TargetTable))
+	{
+		return false;
+	}
 	// 모든 행 검증이 성공한 뒤에만 수정한다. 에디터 Undo로 되돌릴 수 있다.
 	const FScopedTransaction Transaction(NSLOCTEXT("Ter", "ImportBossBalance", "Import Boss Balance"));
 	FScopedDataTableEditNotification TableEdit(TargetTable);

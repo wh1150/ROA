@@ -49,6 +49,13 @@ public:
 	UPROPERTY(EditAnywhere, Category="Post Process")
 	TArray<FTerScreenEffectScalarParameter> Parameters;
 
+	/** Optional vector parameter: focus UV in R/G, normalized within the camera view. */
+	UPROPERTY(EditAnywhere, Category="Post Process")
+	FName FocusParameterName = NAME_None;
+
+	UPROPERTY(EditAnywhere, Category="Post Process")
+	ETerScreenEffectFocusSource FocusSource = ETerScreenEffectFocusSource::BodyCenter;
+
 	UPROPERTY(EditAnywhere, Category="Post Process")
 	TObjectPtr<UCurveFloat> WeightCurve;
 

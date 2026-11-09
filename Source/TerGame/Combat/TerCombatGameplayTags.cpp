@@ -2,6 +2,8 @@
 
 namespace TerCombatGameplayTags
 {
+	UE_DEFINE_GAMEPLAY_TAG(VFX_Hit_Default, "Ter.VFX.Hit.Default");
+	UE_DEFINE_GAMEPLAY_TAG(VFX_Hit_None, "Ter.VFX.Hit.None");
 
 	UE_DEFINE_GAMEPLAY_TAG(Event_PlayerDetected, "Ter.Event.PlayerDetected");
 	UE_DEFINE_GAMEPLAY_TAG(Event_EnemyDeath, "Ter.Event.EnemyDeath");

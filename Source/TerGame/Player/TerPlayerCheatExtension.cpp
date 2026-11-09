@@ -6,6 +6,7 @@
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
+#include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "GameFramework/Pawn.h"
@@ -154,27 +155,22 @@ void UTerPlayerCheatExtension::TerRespawnStatus()
 
 void UTerPlayerCheatExtension::TerPlayerHitSmall(const float DirectionDegrees)
 {
-	RequestReaction({ ETerCombatReaction::PoiseBroken, TerCombatGameplayTags::Reaction_Light }, DirectionDegrees);
+	RequestCombatHit(TerCombatGameplayTags::Reaction_Light, DirectionDegrees);
 }
 
 void UTerPlayerCheatExtension::TerPlayerHitMiddle(const float DirectionDegrees)
 {
-	RequestReaction({ ETerCombatReaction::PoiseBroken, TerCombatGameplayTags::Reaction_Medium }, DirectionDegrees);
+	RequestCombatHit(TerCombatGameplayTags::Reaction_Medium, DirectionDegrees);
 }
 
 void UTerPlayerCheatExtension::TerPlayerHitLarge(const float DirectionDegrees)
 {
-	RequestReaction({ ETerCombatReaction::PoiseBroken, TerCombatGameplayTags::Reaction_Large }, DirectionDegrees);
+	RequestCombatHit(TerCombatGameplayTags::Reaction_Large, DirectionDegrees);
 }
 
 void UTerPlayerCheatExtension::TerPlayerHitFalldown(const float DirectionDegrees)
 {
-	RequestReaction({ ETerCombatReaction::PoiseBroken, TerCombatGameplayTags::Reaction_Falldown }, DirectionDegrees);
-}
-
-void UTerPlayerCheatExtension::TerPlayerGuardBreak(const float DirectionDegrees)
-{
-	RequestReaction(ETerCombatReaction::GuardBroken, DirectionDegrees);
+	RequestCombatHit(TerCombatGameplayTags::Reaction_Falldown, DirectionDegrees);
 }
 
 UTerPlayerCombatComponent* UTerPlayerCheatExtension::GetPlayerCombat() const
@@ -190,7 +186,7 @@ UTerPlayerCombatComponent* UTerPlayerCheatExtension::GetPlayerCombat() const
 	return Combat;
 }
 
-void UTerPlayerCheatExtension::RequestReaction(const FTerCombatReactionResult& Result, const float DirectionDegrees)
+void UTerPlayerCheatExtension::RequestCombatHit(const FGameplayTag ReactionStage, const float DirectionDegrees)
 {
 #if !UE_BUILD_SHIPPING
 	UTerPlayerCombatComponent* Combat = GetPlayerCombat();
@@ -198,11 +194,31 @@ void UTerPlayerCheatExtension::RequestReaction(const FTerCombatReactionResult& R
 	{
 		return;
 	}
+	AActor* Target = Combat->GetOwner();
+	UAbilitySystemComponent* AbilitySystem = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Target);
+	if (!AbilitySystem || Combat->IsDead())
+	{
+		return;
+	}
+
 	// Combat montage selection uses the attack's travel direction, opposite the attacker's side.
-	const FVector Direction = -Combat->GetOwner()->GetActorForwardVector().RotateAngleAxis(
+	const FVector Direction = -Target->GetActorForwardVector().RotateAngleAxis(
 		FMath::Fmod(DirectionDegrees, 360.0f), FVector::UpVector);
-	const bool bRequested = Combat->CheatRequestReaction(Result, Direction);
-	UE_LOG(LogTer, Log, TEXT("PLAYER CHEAT: %s [%s] %s (normal priority applies; a missing montage may finish immediately)."),
-		*UEnum::GetValueAsString(Result.Reaction), *Result.ReactionStage.ToString(), bRequested ? TEXT("requested") : TEXT("rejected: priority, death, initialization or a synchronous callback"));
+	FTerCombatHitDispatchParams Hit;
+	Hit.SourceAbilitySystem = AbilitySystem;
+	Hit.Target = Target;
+	Hit.SourceObject = this;
+	Hit.HitId = TEXT("TerPlayerHit");
+	Hit.AttackDirection = Direction;
+	Hit.ReactionStage = ReactionStage;
+	Hit.FixedDamage = 1.0f;
+	Hit.PoiseDamage = 100.0f;
+	Hit.HitResult = FHitResult(Target, nullptr,
+		Target->GetActorLocation() - Direction * Target->GetSimpleCollisionRadius(), -Direction);
+	Hit.HitResult.bBlockingHit = true;
+
+	const bool bResolved = FTerCombatHitDispatcher::Dispatch(Hit);
+	UE_LOG(LogTer, Log, TEXT("PLAYER CHEAT: hit [%s] damage=1, Poise damage=100 %s (normal defense and Poise rules apply)."),
+		*ReactionStage.ToString(), bResolved ? TEXT("resolved") : TEXT("rejected"));
 #endif
 }

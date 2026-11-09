@@ -78,12 +78,26 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Missile|Combat", meta=(Categories="Ter.Attack"))
 	FGameplayTag ExplosionAttackTag;
 
+	/** 폭발 피해 대상의 피격 VFX를 선택합니다. Ter.VFX.Hit.None이면 접촉·피격 VFX를 끕니다. 착탄 폭발 연출은 유지합니다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Missile|VFX", meta=(Categories="Ter.VFX.Hit"))
+	FGameplayTag ExplosionEffectTag;
+
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Missile|Combat")
 	float ExplosionPoiseDamage = 0.0f;
 
 	/** Explosion reaction stage. Unspecified = Light. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Reaction", meta=(Categories="Ter.Combat.Reaction"))
 	FGameplayTag ExplosionReactionStage;
+
+	// Empty disables the impact screen effect. Strength and timing use the shared library entry.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="ScreenEffect", meta=(Categories="Ter.ScreenEffect"))
+	FGameplayTag ScreenEffectEntryTag;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="ScreenEffect", meta=(ClampMin="0", Units="cm"))
+	float ScreenEffectInnerRadius = 0.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="ScreenEffect", meta=(ClampMin="0", Units="cm"))
+	float ScreenEffectOuterRadius = 1000.0f;
 
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Missile|Indicator")
 	TObjectPtr<UStaticMeshComponent> ImpactIndicator;

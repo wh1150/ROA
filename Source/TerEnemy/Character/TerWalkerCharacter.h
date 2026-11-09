@@ -16,6 +16,7 @@ class UTerAbilitySet;
 class UTerEnemyCombatComponent;
 class UTerPoiseComponent;
 class UTerDamageReceiverComponent;
+class UTerHitVFXComponent;
 class UTerEnemyAttributeSet;
 class UTerAbilitySystemComponent;
 class ATerWalkerAIController;
@@ -38,6 +39,7 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	
+	virtual FVector GetDefaultLockOnPivotLocation() const override;
 	virtual bool TryGetLockOnLocation(FVector& OutLocation) const override;
 	virtual UTerTargetInfoViewModel* CreateTargetInfoViewModel(UObject* Outer) override;
 	virtual bool IsTargetWithinSightHeight(const ACharacter* Target) const override;
@@ -93,6 +95,10 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation")
 	TObjectPtr<UMotionWarpingComponent> MotionWarpingComponent;
 
+	/** Walker의 공격 명중 VFX 프로필을 설정하는 컴포넌트입니다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat|VFX")
+	TObjectPtr<UTerHitVFXComponent> AttackHitVFX;
+	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Sound")
 	TObjectPtr<UTerSoundCatalogComponent> SoundCatalogComponent;
 	

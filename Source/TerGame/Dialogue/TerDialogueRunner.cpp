@@ -156,17 +156,57 @@ void UTerDialogueRunner::StopDialogue()
 
 FGuid UTerDialogueRunner::GetCurrentPresentationId() const
 {
-	if (State == ETerDialogueRunnerState::WaitingForContinue) { return CurrentLine.PresentationId; }
+	if (!bLinePresentationSuppressed && CurrentLine.PresentationId.IsValid())
+	{
+		return CurrentLine.PresentationId;
+	}
 	if (State == ETerDialogueRunnerState::WaitingForChoice) { return CurrentChoices.PresentationId; }
 	return FGuid();
+}
+
+bool UTerDialogueRunner::ClearTimedLine()
+{
+	if (!IsInGameThread() || !CurrentLine.PresentationId.IsValid()
+		|| CurrentLine.AdvancePolicy != ETerDialogueAdvancePolicy::Timed || bLinePresentationSuppressed)
+	{
+		return false;
+	}
+	TStrongObjectPtr<UTerDialogueRunner> KeepAlive(this);
+
+	// A waiting Line keeps its original graph deadline, but its text/audio retire immediately.
+	if (!CurrentLine.bContinueImmediately)
+	{
+		bLinePresentationSuppressed = true;
+		OnPresentationInvalidated.Broadcast(CurrentLine.PresentationId);
+		return true;
+	}
+
+	const bool bFinishAfterClear = State == ETerDialogueRunnerState::WaitingForLineEnd;
+	const uint64 ExpectedSession = SessionGeneration;
+	InvalidatePresentation();
+	if (bFinishAfterClear && ExpectedSession == SessionGeneration
+		&& State == ETerDialogueRunnerState::WaitingForLineEnd)
+	{
+		CompleteDialogue();
+	}
+	return true;
 }
 
 void UTerDialogueRunner::InvalidatePresentation()
 {
 	const FGuid OldId = CurrentLine.PresentationId.IsValid() ? CurrentLine.PresentationId : CurrentChoices.PresentationId;
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(LineTimer);
+	}
+	const bool bWasSuppressed = bLinePresentationSuppressed;
+	bLinePresentationSuppressed = false;
 	CurrentLine = FTerDialogueLineViewData();
 	CurrentChoices = FTerDialogueChoiceSetViewData();
-	if (OldId.IsValid()) { OnPresentationInvalidated.Broadcast(OldId); }
+	if (OldId.IsValid() && !bWasSuppressed)
+	{
+		OnPresentationInvalidated.Broadcast(OldId);
+	}
 }
 
 const FTerDialogueNodeData* UTerDialogueRunner::FindCurrentNode() const
@@ -193,6 +233,10 @@ bool UTerDialogueRunner::AdvanceUntilPresentation()
 	{
 		bAdvanceRequested = false;
 		if (State == ETerDialogueRunnerState::Completed) { return true; }
+		if (State == ETerDialogueRunnerState::WaitingForLineEnd)
+		{
+			return true;
+		}
 		if (State == ETerDialogueRunnerState::Stopped || State == ETerDialogueRunnerState::Failed) { return false; }
 		const FTerDialogueNodeData* Node = FindCurrentNode();
 		if (!Node)
@@ -338,7 +382,7 @@ bool UTerDialogueRunner::AdvanceUntilPresentation()
 				break;
 			}
 			if (Frames.IsEmpty()) { return false; }
-			ClearPendingTimers();
+			ClearPendingTimers(false);
 			PendingNextNodeId = NAME_None;
 			State = ETerDialogueRunnerState::Idle;
 			Frames.Last().CurrentNodeId = Node->NextNodeId;
@@ -351,7 +395,7 @@ bool UTerDialogueRunner::AdvanceUntilPresentation()
 		case ETerDialogueNodeType::Return:
 		case ETerDialogueNodeType::End:
 			CompleteCurrentFrame();
-			if (State == ETerDialogueRunnerState::Completed)
+			if (State == ETerDialogueRunnerState::Completed || State == ETerDialogueRunnerState::WaitingForLineEnd)
 			{
 				return true;
 			}
@@ -404,16 +448,33 @@ bool UTerDialogueRunner::BuildLineView(const FTerDialogueNodeData& Node, const U
 	View.VoiceAsset = Node.VoiceAsset;
 	View.MinimumDisplaySeconds = Node.MinimumDisplaySeconds;
 	View.AdvancePolicy = Node.AdvancePolicy;
+	View.bContinueImmediately = Node.bContinueImmediately;
 	return true;
 }
 
 bool UTerDialogueRunner::PublishLine(const FTerDialogueLineViewData& View, const FName NextNodeId)
 {
+	const uint64 ExpectedSession = SessionGeneration;
+	InvalidatePresentation();
+	if (ExpectedSession != SessionGeneration || Frames.IsEmpty())
+	{
+		return false;
+	}
+
 	CurrentLine = View;
 	CurrentLine.PresentationId = FGuid::NewGuid();
 	CurrentChoices = FTerDialogueChoiceSetViewData();
-	PendingNextNodeId = NextNodeId;
-	State = ETerDialogueRunnerState::WaitingForContinue;
+	if (View.bContinueImmediately)
+	{
+		Frames.Last().CurrentNodeId = NextNodeId;
+		State = ETerDialogueRunnerState::Idle;
+		bAdvanceRequested = true;
+	}
+	else
+	{
+		PendingNextNodeId = NextNodeId;
+		State = ETerDialogueRunnerState::WaitingForContinue;
+	}
 	if (View.AdvancePolicy == ETerDialogueAdvancePolicy::Timed)
 	{
 		UWorld* World = GetWorld();
@@ -421,7 +482,8 @@ bool UTerDialogueRunner::PublishLine(const FTerDialogueLineViewData& View, const
 		{
 			return FailDialogue(LOCTEXT("TimerWorldMissing", "Timed Dialogue requires a World."));
 		}
-		const FTimerDelegate Timer = FTimerDelegate::CreateUObject(this, &ThisClass::HandleLineTimeout, SessionGeneration, View.NodeId);
+		const FTimerDelegate Timer = FTimerDelegate::CreateUObject(
+			this, &ThisClass::HandleLineTimeout, SessionGeneration, CurrentLine.PresentationId);
 		if (CurrentLine.MinimumDisplaySeconds > 0.0f)
 		{ World->GetTimerManager().SetTimer(LineTimer, Timer, CurrentLine.MinimumDisplaySeconds, false); }
 		else { LineTimer = World->GetTimerManager().SetTimerForNextTick(Timer); }
@@ -467,6 +529,16 @@ bool UTerDialogueRunner::BuildChoiceView(const FTerDialogueNodeData& Node, const
 
 void UTerDialogueRunner::PublishChoices(const FTerDialogueChoiceSetViewData& View)
 {
+	if (CurrentLine.bContinueImmediately)
+	{
+		const uint64 ExpectedSession = SessionGeneration;
+		InvalidatePresentation();
+		if (ExpectedSession != SessionGeneration || Frames.IsEmpty())
+		{
+			return;
+		}
+	}
+
 	CurrentChoices = View;
 	CurrentChoices.PresentationId = FGuid::NewGuid();
 	CurrentLine = FTerDialogueLineViewData();
@@ -608,6 +680,12 @@ void UTerDialogueRunner::CompleteCurrentFrame()
 
 void UTerDialogueRunner::CompleteDialogue()
 {
+	if (CurrentLine.bContinueImmediately && CurrentLine.PresentationId.IsValid())
+	{
+		State = ETerDialogueRunnerState::WaitingForLineEnd;
+		return;
+	}
+
 	CompletedLaneResults.Reset();
 	if (!Frames.IsEmpty()) { for (const FName Key : Frames.Last().ProducedResultKeys) { if (const auto* Result = Frames.Last().Results.Find(Key)) { CompletedLaneResults.Add(Key, *Result); } } }
 	const uint64 CompletingSession = SessionGeneration;
@@ -645,11 +723,14 @@ bool UTerDialogueRunner::CanContinue() const
 		&& CurrentLine.AdvancePolicy == ETerDialogueAdvancePolicy::Manual;
 }
 
-void UTerDialogueRunner::ClearPendingTimers()
+void UTerDialogueRunner::ClearPendingTimers(bool bIncludeLine)
 {
 	if (UWorld* World = GetWorld())
 	{
-		World->GetTimerManager().ClearTimer(LineTimer);
+		if (bIncludeLine)
+		{
+			World->GetTimerManager().ClearTimer(LineTimer);
+		}
 		World->GetTimerManager().ClearTimer(ActionTimer);
 		World->GetTimerManager().ClearTimer(DelayTimer);
 	}
@@ -690,10 +771,18 @@ void UTerDialogueRunner::HandleDelayTimeout(const uint64 ExpectedSession, const 
 	AdvanceUntilPresentation();
 }
 
-void UTerDialogueRunner::HandleLineTimeout(const uint64 ExpectedSession, const FName ExpectedNode)
+void UTerDialogueRunner::HandleLineTimeout(const uint64 ExpectedSession, const FGuid ExpectedPresentation)
 {
-	if (ExpectedSession != SessionGeneration || State != ETerDialogueRunnerState::WaitingForContinue
-		|| CurrentLine.NodeId != ExpectedNode || Frames.IsEmpty())
+	if (ExpectedSession != SessionGeneration || CurrentLine.PresentationId != ExpectedPresentation || Frames.IsEmpty())
+	{
+		return;
+	}
+	if (CurrentLine.bContinueImmediately)
+	{
+		ClearTimedLine();
+		return;
+	}
+	if (State != ETerDialogueRunnerState::WaitingForContinue)
 	{
 		return;
 	}
@@ -898,7 +987,7 @@ bool UTerDialogueRunner::CompleteActionWithResult(const FTerDialogueActionComple
 	if (bFailed && Node->ExecutionFailureTarget.IsNone()) { return FailDialogue(Completion.Error.IsEmpty() ? FText::FromString(TEXT("Action execution failed.")) : Completion.Error); }
 	const FName Next = bFailed ? Node->ExecutionFailureTarget : PendingNextNodeId;
 	const FName Key = Node->ResultKey;
-	ClearPendingTimers();
+	ClearPendingTimers(false);
 	if (!Key.IsNone()) { Frames.Last().Results.Add(Key, MoveTemp(Result)); Frames.Last().ProducedResultKeys.Add(Key); }
 	DispatchedActionIds.Remove(Completion.RequestId);
 	const uint64 ExpectedSession = SessionGeneration;

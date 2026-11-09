@@ -22,6 +22,29 @@ APawn* FTerScreenEffectContext::GetTargetPawn() const
 	return Playback ? Playback->Target.Get() : nullptr;
 }
 
+bool FTerScreenEffectContext::GetFocusLocation(ETerScreenEffectFocusSource Source, FVector& OutLocation) const
+{
+	if (!Playback)
+	{
+		return false;
+	}
+	if (Source == ETerScreenEffectFocusSource::ImpactPoint)
+	{
+		if (!Playback->bHasImpactPoint)
+		{
+			return false;
+		}
+		OutLocation = Playback->ImpactPoint;
+		return true;
+	}
+	if (!Playback->bHasFocus)
+	{
+		return false;
+	}
+	OutLocation = Playback->FocusLocation;
+	return true;
+}
+
 bool FTerScreenEffectContext::GetTargetBounds(APawn* Target, FBox& Bounds) const
 {
 	const ACharacter* Character = Cast<ACharacter>(Target);

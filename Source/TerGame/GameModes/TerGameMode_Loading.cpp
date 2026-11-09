@@ -7,6 +7,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Character/TerCharacter.h"
+#include "Interaction/Action/TerInteractionAction_Rest.h"
 #include "Player/Abilities/TerGameplayAbility_Rest.h"
 #include "GameModes/TerExperienceDefinition.h"
 #include "GameModes/TerExperienceManagerComponent.h"
@@ -189,6 +190,16 @@ bool ATerGameMode::ValidateLoadingPlacement(ACharacter* Character, const FTransf
 	TArray<AActor*> Attached;
 	Character->GetAttachedActors(Attached, false, true);
 	Params.AddIgnoredActors(Attached);
+	// A restored seated session may overlap furniture, including attached/child actors.
+	if (IsPlayerTransitionPending() && TransitionPawn.Get() == Character && bTransitionWantsSeat
+		&& TransitionRestPoint.IsValid()
+		&& UTerGameplayAbility_Rest::IsSeatedReady(Cast<ATerCharacter>(Character)))
+	{
+		TArray<AActor*> Furniture;
+		UTerInteractionAction_Rest::GetRestCollisionActors(TransitionRestPoint.Get(), Furniture);
+		Params.AddIgnoredActors(Furniture);
+	}
+
 	const FCollisionResponseParams Responses(Capsule->GetCollisionResponseToChannels());
 	const FCollisionShape Shape = FCollisionShape::MakeCapsule(FMath::Max(1.f, Capsule->GetScaledCapsuleRadius() - 2.f), FMath::Max(1.f, Capsule->GetScaledCapsuleHalfHeight() - 2.f));
 	const FVector Location = Transform.GetLocation();

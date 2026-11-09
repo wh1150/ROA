@@ -108,6 +108,7 @@ void UTerGA_SpearWalkerCharge::EndAbility(const FGameplayAbilitySpecHandle Handl
 	if (!IsActive()) return;
 	
 	GetWorld()->GetTimerManager().ClearTimer(RepeatDamageTimerHandle);
+	RepeatHitVFX = FTerHitVFXRequest();
 	GetWorld()->GetTimerManager().ClearTimer(CheckRotationTimerHandle);
 	
 	if (UTerDamageReceiverComponent* Receiver = BoundDamageReceiver.Get())
@@ -169,6 +170,8 @@ void UTerGA_SpearWalkerCharge::HandleAttackTraceHit(const FHitResult& Hit, FName
 	Params.ReactionStage = ReactionStageOverride;
 	Params.FixedDamage = Damage / 5.f;
 	Params.PoiseDamage = PoiseDamage / 5.f;
+	Params.HitVFX = Enemy->AttackTrace ? Enemy->AttackTrace->GetHitVFX() : FTerHitVFXRequest();
+	Params.AttackVFXActor = Enemy;
 	
 	// 마지막 찌르기 데미지 설정
 	if (!bLoopHit)
@@ -185,6 +188,7 @@ void UTerGA_SpearWalkerCharge::HandleAttackTraceHit(const FHitResult& Hit, FName
 	bRepeatDamageStarted = true;
 	RepeatTarget = Cast<ATerCharacter>(Hit.GetActor());
 	InitialChargeHit = Hit;
+	RepeatHitVFX = Params.HitVFX;
 	RemainingRepeatHits = 4;
 
 	GetWorld()->GetTimerManager().SetTimer(RepeatDamageTimerHandle, this, &ThisClass::ApplyRepeatChargeDamage, 0.1f, true);
@@ -305,6 +309,8 @@ void UTerGA_SpearWalkerCharge::ApplyRepeatChargeDamage()
 	Params.FixedDamage = Damage / 5.f;
 	Params.PoiseDamage = PoiseDamage / 5.f;
 	Params.ReactionStage = RepeatReactionStage;
+	Params.HitVFX = RepeatHitVFX;
+	Params.AttackVFXActor = Enemy;
 	
 	FTerCombatHitDispatcher::Dispatch(Params);
 

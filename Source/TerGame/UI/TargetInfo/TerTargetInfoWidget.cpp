@@ -44,7 +44,7 @@ UTerTargetInfoWidget::UTerTargetInfoWidget(const FObjectInitializer& ObjectIniti
     HealthPlacementByRank.Add(TerCombatGameplayTags::Character_Type_Enemy_Boss,
         ETerTargetHealthPlacement::ScreenTopCenter);
     HealthPlacementByRank.Add(TerCombatGameplayTags::Character_Type_Enemy_Elite,
-        ETerTargetHealthPlacement::ScreenTopCenter);
+        ETerTargetHealthPlacement::AboveTarget);
     HealthPlacementByRank.Add(TerCombatGameplayTags::Character_Type_Enemy_Normal,
         ETerTargetHealthPlacement::AboveTarget);
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> DefaultLeaderMaterial(
@@ -340,6 +340,11 @@ void UTerTargetInfoWidget::SetHealthBarPlacement(ETerTargetHealthPlacement Place
 ETerTargetHealthPlacement UTerTargetInfoWidget::GetEffectiveHealthBarPlacement() const
 {
     const UTerTargetInfoViewModel* Target = GetLockOnTarget();
+    if (Target && (Target->TargetRankTag == TerCombatGameplayTags::Character_Type_Enemy_Elite
+        || Target->TargetRankTag == TerCombatGameplayTags::Character_Type_Enemy_Normal))
+    {
+        return ETerTargetHealthPlacement::AboveTarget;
+    }
     if (BossViewModel && Target && Target->GetTargetActor() != BossViewModel->GetTargetActor())
     {
         return OtherTargetPlacementDuringBoss;
@@ -555,6 +560,23 @@ bool UTerTargetInfoWidget::GetTargetScreenBounds(FVector2D& Min, FVector2D& Max)
 void UTerTargetInfoWidget::HandleInfoChanged()
 {
     UTerTargetInfoViewModel* Target = GetLockOnTarget();
+    if (NormalArmorLayout)
+    {
+        const bool bShowArmor = Target && Target->MaxTotalArmor > 0.0f
+            && Target->TargetRankTag == TerCombatGameplayTags::Character_Type_Enemy_Normal;
+        NormalArmorLayout->SetVisibility(bShowArmor
+            ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+        if (bShowArmor)
+        {
+            const auto* Gauge = Cast<UUserWidget>(
+                NormalArmorLayout->GetWidgetFromName(TEXT("NormalArmorGauge")));
+            if (auto* Bar = Gauge ? Cast<UProgressBar>(
+                Gauge->GetWidgetFromName(TEXT("ProgressBar_367"))) : nullptr)
+            {
+                Bar->SetPercent(Target->TotalArmorPercent);
+            }
+        }
+    }
     RefreshTargetDistanceText();
     if (InfoPanel)
     {
@@ -697,6 +719,11 @@ void UTerTargetInfoWidget::UpdateDisplay(const FGeometry& Geometry, float DeltaT
 
 void UTerTargetInfoWidget::CreateArmorWidgets(UTerTargetInfoViewModel* Target)
 {
+    if (Target->TargetRankTag == TerCombatGameplayTags::Character_Type_Enemy_Normal)
+    {
+        bArmorWidgetsCreated = true;
+        return;
+    }
     TArray<int32> ArmorIndices;
     ArmorIndices.Reserve(Target->ArmorViewModels.Num());
     for (int32 Index = 0; Index < Target->ArmorViewModels.Num(); ++Index)
@@ -1445,6 +1472,13 @@ void UTerTargetInfoWidget::UpdateHealthAutoPlacement(const FGeometry& Geometry, 
 {
     if (ParentHUD.IsValid() || InfoKind != ETerTargetInfoKind::WholeTarget) return;
     const ETerTargetHealthPlacement Placement = GetEffectiveHealthBarPlacement();
+    const UTerTargetInfoViewModel* Target = GetLockOnTarget();
+    if (Target && (Target->TargetRankTag == TerCombatGameplayTags::Character_Type_Enemy_Elite
+        || Target->TargetRankTag == TerCombatGameplayTags::Character_Type_Enemy_Normal))
+    {
+        bHealthAtScreenTop = false;
+        return;
+    }
     const FVector2D ViewportSize = Geometry.GetLocalSize();
     const bool bWasAtScreenTop = bHealthAtScreenTop;
     if (bWasAtScreenTop && HealthTopHoldElapsed >= 0.0f)

@@ -25,9 +25,9 @@ class TERGAME_API UTerDamageReceiverComponent : public UActorComponent
 public:
 	UTerDamageReceiverComponent();
 
-	/** Target-owned profile; multiple monsters can reference the same asset. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Hit Effects")
-	TObjectPtr<UTerHitEffectProfile> HitEffectProfile = nullptr;
+	/** 대상의 피격 VFX DA입니다. 공격의 EffectTag로 Effects를 선택하며 여러 몬스터가 공유할 수 있습니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Hit Effects", meta=(DisplayName="Hit VFX Profile"))
+	TObjectPtr<UTerHitEffectProfile> HitVFXProfile = nullptr;
 
 	virtual void InitializeWithAbilitySystem(UAbilitySystemComponent* InAbilitySystemComponent);
 	virtual void UninitializeFromAbilitySystem();
@@ -55,11 +55,21 @@ protected:
 	virtual bool ResolveHitEffectTransform(const FTerGameplayEffectContext& Context,
 		const FTerCombatHitData& Hit, const FTerDamageResolution& Resolution, FTransform& OutTransform) const { return false; }
 	void ApplyHealthDamage(float HealthDamage, FTerDamageResolution& OutResolution) const;
+	void PlayHitVFX(
+		const FTerGameplayEffectContext& EffectContext,
+		const FTerCombatHitData& CombatHitData,
+		const FTerDamageResolution& Resolution,
+		const FTerCombatHitRequest* VFXRequest) const;
+	/** Also used for armor depletion without a target reaction or gameplay events. */
+	void NotifyAttackResolved(
+		const FTerGameplayEffectContext& EffectContext,
+		const FTerCombatHitData& CombatHitData,
+		const FTerDamageResolution& Resolution) const;
 	void NotifyCombatResolved(
 		const FTerGameplayEffectContext& EffectContext,
 		const FTerCombatHitData& CombatHitData,
 		const FTerDamageResolution& Resolution,
-		bool bSendPlayerGameplayEvents = true) const;
+		bool bSendPlayerGameplayEvents = true, const FTerCombatHitRequest* VFXRequest = nullptr) const;
 
 private:
 	struct FPendingDamageExecution

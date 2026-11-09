@@ -200,6 +200,11 @@ public:
 	/** Removes the movement, locomotion and rotation state tags this component added to the ASC. */
 	void ClearStateTags();
 
+	/** Takes ownership of existing move ignores and restores each only after the capsule separates. */
+	void DeferActorCollisionRestore(const TArray<TWeakObjectPtr<AActor>>& Actors);
+	/** Transfers a pending ignore back to its caller without changing the capsule's ignore flag. */
+	bool ClaimDeferredActorCollisionRestore(AActor* Actor);
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -213,6 +218,10 @@ protected:
 	virtual void OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation, const FVector& OldVelocity) override;
 
 private:
+	void UpdateDeferredActorCollisionRestores();
+	void ClearDeferredActorCollisionRestores();
+	TArray<TWeakObjectPtr<AActor>> PendingActorCollisionRestores;
+
 	void SetSprintStateActive(bool bActive);
 	bool bSprintStateActive = false;
 

@@ -92,6 +92,10 @@ void UTerCombatComponent::InitializeWithAbilitySystem(UAbilitySystemComponent* I
 	{
 		ClearOwnedStateTags();
 	}
+	if (AbilitySystemComponent.Get())
+	{
+		OnAbilitySystemInitialized.Broadcast();
+	}
 }
 
 void UTerCombatComponent::UninitializeFromAbilitySystem()
@@ -105,6 +109,7 @@ void UTerCombatComponent::UninitializeFromAbilitySystem()
 		}
 	}
 	StopReactionAnimation();
+	StopHitRecoveryMontage();
 	if (UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get())
 	{
 		if (GetOwner() && GetOwner()->HasAuthority() && AbilitySystem->GetAvatarActor() == GetOwner())
@@ -120,6 +125,13 @@ void UTerCombatComponent::UninitializeFromAbilitySystem()
 	ActiveReactionResult = FTerCombatReactionResult();
 	ActiveGuardReaction = ETerCombatReaction::None;
 	bDead = false;
+}
+
+void UTerCombatComponent::HandleAttackResolved(
+	const FTerGameplayEffectContext& EffectContext,
+	const FTerCombatHitData& CombatHitData,
+	const FTerDamageResolution& Resolution)
+{
 }
 
 void UTerCombatComponent::HandleDamageResolved(
@@ -283,6 +295,7 @@ void UTerCombatComponent::EnterGuardReactionCanMove()
 	++ReactionAnimationSerial;
 	ReactionAnimInstance.Reset();
 	ActiveReactionMontage = nullptr;
+	ReactionMontageInstanceId = INDEX_NONE;
 	FinishGuardReaction();
 }
 
@@ -309,6 +322,51 @@ UAnimMontage* UTerCombatComponent::GetActiveCanMoveReactionMontage() const
 	const UAnimInstance* AnimInstance = CanMoveAnimInstance.Get();
 	UAnimMontage* Montage = CanMoveMontage.Get();
 	return AnimInstance && Montage && AnimInstance->Montage_IsActive(Montage) ? Montage : nullptr;
+}
+
+void UTerCombatComponent::EndHitReaction(int32 MontageInstanceId)
+{
+	if (bDead || ActiveReactionResult.Reaction != ETerCombatReaction::PoiseBroken ||
+		(ActiveReactionResult.ReactionStage != TerCombatGameplayTags::Reaction_Medium &&
+			ActiveReactionResult.ReactionStage != TerCombatGameplayTags::Reaction_Large &&
+			ActiveReactionResult.ReactionStage != TerCombatGameplayTags::Reaction_Falldown) ||
+		MontageInstanceId == INDEX_NONE || MontageInstanceId != ReactionMontageInstanceId)
+	{
+		return;
+	}
+	UAnimInstance* AnimInstance = ReactionAnimInstance.Get();
+	FAnimMontageInstance* Instance = AnimInstance ? AnimInstance->GetMontageInstanceForID(MontageInstanceId) : nullptr;
+	if (!Instance || !Instance->IsActive() || Instance->Montage != ActiveReactionMontage)
+	{
+		return;
+	}
+	HitRecoveryAnimInstance = AnimInstance;
+	HitRecoveryMontageInstanceId = MontageInstanceId;
+	// Old notify/end callbacks must no longer own the reaction state.
+	++ReactionAnimationSerial;
+	ReactionAnimInstance.Reset();
+	ActiveReactionMontage = nullptr;
+	ReactionMontageInstanceId = INDEX_NONE;
+	FinishReaction();
+}
+
+void UTerCombatComponent::StopHitRecoveryMontage()
+{
+	UAnimInstance* AnimInstance = HitRecoveryAnimInstance.Get();
+	const int32 InstanceId = HitRecoveryMontageInstanceId;
+	HitRecoveryAnimInstance.Reset();
+	HitRecoveryMontageInstanceId = INDEX_NONE;
+	FAnimMontageInstance* Instance = AnimInstance ? AnimInstance->GetMontageInstanceForID(InstanceId) : nullptr;
+	if (Instance && Instance->Montage)
+	{
+		// Keep the visual blend, but do not carry the old knockback into the next action.
+		Instance->PushDisableRootMotion();
+		FMontageBlendSettings BlendOutSettings;
+		BlendOutSettings.Blend = Instance->Montage->GetBlendOutArgs();
+		BlendOutSettings.BlendMode = Instance->Montage->BlendModeOut;
+		BlendOutSettings.BlendProfile = Instance->Montage->BlendProfileOut;
+		Instance->Stop(BlendOutSettings);
+	}
 }
 
 bool UTerCombatComponent::CanCancelReactionWithDash() const
@@ -450,6 +508,7 @@ bool UTerCombatComponent::BeginReaction(const FTerCombatReactionResult& InResult
 
 	ClearGuardReaction();
 	ClearStateWindows();
+	StopHitRecoveryMontage();
 	ActiveReactionResult = Result;
 	AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Reacting, 1);
 	AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Staggered, IsStaggered() ? 1 : 0);
@@ -497,6 +556,7 @@ void UTerCombatComponent::EnterDeath(const FVector& AttackDirection)
 
 	ClearGuardReaction();
 	ClearStateWindows();
+	StopHitRecoveryMontage();
 	bDead = true;
 	ActiveReactionResult = FTerCombatReactionResult(ETerCombatReaction::Death);
 	StopReactionAnimation();
@@ -520,6 +580,7 @@ void UTerCombatComponent::EnterDeath(const FVector& AttackDirection)
 
 bool UTerCombatComponent::PlayReactionAnimation(const FTerCombatReactionResult& Result, const FVector& AttackDirection, const FTerCombatReactionMontages* OneShotMontages)
 {
+	StopHitRecoveryMontage();
 	const ETerCombatReaction Reaction = Result.Reaction;
 	ACharacter* Character = Cast<ACharacter>(GetOwner());
 	UAnimInstance* AnimInstance = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
@@ -552,6 +613,8 @@ bool UTerCombatComponent::PlayReactionAnimation(const FTerCombatReactionResult& 
 
 	ReactionAnimInstance = AnimInstance;
 	ActiveReactionMontage = Montage;
+	const FAnimMontageInstance* Instance = AnimInstance->GetActiveInstanceForMontage(Montage);
+	ReactionMontageInstanceId = Instance ? Instance->GetInstanceID() : INDEX_NONE;
 	FOnMontageEnded EndDelegate;
 	EndDelegate.BindUObject(this, &ThisClass::HandleReactionMontageEnded, ReactionAnimationSerial);
 	AnimInstance->Montage_SetEndDelegate(EndDelegate, Montage);
@@ -565,6 +628,7 @@ void UTerCombatComponent::StopReactionAnimation()
 	UAnimMontage* Montage = ActiveReactionMontage;
 	ReactionAnimInstance.Reset();
 	ActiveReactionMontage = nullptr;
+	ReactionMontageInstanceId = INDEX_NONE;
 	if (AnimInstance && Montage && AnimInstance->Montage_IsActive(Montage))
 	{
 		AnimInstance->Montage_Stop(0.1f, Montage);
@@ -579,6 +643,7 @@ void UTerCombatComponent::HandleReactionMontageEnded(UAnimMontage* Montage, cons
 	}
 	ReactionAnimInstance.Reset();
 	ActiveReactionMontage = nullptr;
+	ReactionMontageInstanceId = INDEX_NONE;
 	if (ActiveGuardReaction != ETerCombatReaction::None)
 	{
 		FinishGuardReaction();

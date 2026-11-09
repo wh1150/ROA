@@ -5,6 +5,7 @@
 #include "Suget/TerCompanion.h"
 #include "Suget/TerCompanionPeekCoverComponent.h"
 #include "Combat/Damage/TerDamageable.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 
 #include "TerSuget.generated.h"
 
@@ -19,6 +20,7 @@ class UTerScanComponent;
 class ATerPlayerController;
 class UTerSugetStateTreeComponent;
 class UTerSugetPaintComponent;
+struct FTerBossEncounterMessage;
 
 UENUM(BlueprintType)
 enum class ETerSugetPingRouteStatus : uint8
@@ -333,7 +335,11 @@ private:
 	void PlayPlayerHitReaction(const FVector& HitLocation, bool bAttackHit = false);
 	void UpdateHitDodge(float DeltaSeconds);
 	void UpdateFollowStuckRecovery();
-	bool TeleportBehindCamera(const FVector& CameraLocation, const FRotator& CameraRotation);
+	void UpdateFollowDistanceRecovery();
+	/** Nearest reachable spot around the player that the player's camera cannot see. */
+	bool TeleportNearLeaderOffscreen();
+	bool IsVisibleToLeaderCamera(const FVector& Location, float Radius) const;
+	void HandleBossEncounterStarted(FGameplayTag Channel, const FTerBossEncounterMessage& Message);
 	void UpdatePlayerCollision();
 	void UpdateIdlePlayRequest();
 	bool UpdateIdlePlay(float DeltaSeconds);
@@ -411,6 +417,13 @@ private:
 	float CatchUpSpeed = 1000.0f;
 
 	float CatchUpDistance = 400.0f;
+
+	/** Outside combat, following farther than this from the player teleports near them after FollowTeleportDelay.
+	 *  Entering a boss fight from farther than this teleports at once. */
+	UPROPERTY(EditAnywhere, Category="Ter|Suget|Follow", meta=(ClampMin="0.0", Units="cm"))
+	float FollowTeleportDistance = 1500.0f;
+
+	float FollowTeleportDelay = 1.5f;
 
 	float ResumeFollowDistance = 60.0f;
 
@@ -514,6 +527,9 @@ private:
 	double NextIdleDialogueAt = 0.0;
 	double NextCoverReevaluationAt = 0.0;
 	bool bEncounterActive = false;
+	/** Interest, idle play and scan may leave the player on purpose; the first follow frame afterwards skips the delay. */
+	bool bTeleportOnFollowResume = false;
+	double FarFromLeaderSince = -1.0;
 	bool bDistractionTimerActive = false;
 	bool bUsingPeekCover = false;
 	bool bOrbitingInterest = false;
@@ -548,6 +564,7 @@ private:
 	double EncounterRecoveryReadyAt = -1.0;
 
 	TWeakObjectPtr<ATerPlayerController> RegisteredLeaderController;
+	FGameplayMessageListenerHandle BossEncounterListener;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialBillboardComponent>> ExcitedNotes;

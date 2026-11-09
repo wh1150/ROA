@@ -5,6 +5,7 @@
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Boss/TerBossArmorComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
+#include "Combat/Data/TerHitEffectProfile.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/GAS/TerGE_PoiseDamage.h"
 #include "Combat/TerCombatGameplayTags.h"
@@ -43,7 +44,7 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 	{
 		FTerDamageResolution Resolution;
 		Resolution.DefenseResult = ETerDamageDefenseResult::Dodged;
-		NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
+		NotifyCombatResolved(EffectContext, CombatHitData, Resolution, true, &Request);
 		return true;
 	}
 
@@ -86,6 +87,7 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 			Request.SwingTargetState.IsValid() ? &Request.SwingTargetState->AppliedArmorEntries : nullptr);
 		FinalDamage = ArmorResult.Damage;
 		bHadApplicableArmor = ArmorResult.bHadApplicableArmor;
+		Resolution.ArmorHitVFXProfile = ArmorResult.HitVFXOverrideProfile;
 		Resolution.bArmorDepleted = ArmorResult.bAnyEntryDepleted;
 		Resolution.bShouldReactToArmorDepletion = ArmorResult.bShouldReactToDepletion;
 		Resolution.bHasArmorDepletedReactionMontages = ArmorResult.bHasDepletionReactionMontages;
@@ -116,7 +118,7 @@ bool UTerMonsterDamageReceiverComponent::ResolveCombatHit(
 
 	Resolution.bKilled = AbilitySystem->GetNumericAttribute(
 		UTerCharacterAttributeSet::GetHealthAttribute()) <= 0.0f;
-	NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
+	NotifyCombatResolved(EffectContext, CombatHitData, Resolution, true, &Request);
 	return true;
 }
 
@@ -142,17 +144,31 @@ bool UTerMonsterDamageReceiverComponent::ResolveArmorOnlyHit(
 	const float IncomingArmorDamage = Request.SwingTargetState->ArmorDamage;
 	const float ArmorDamage = FMath::IsFinite(IncomingArmorDamage)
 		? FMath::Max(0.0f, IncomingArmorDamage) : 0.0f;
+	const int32 PreviousAppliedEntryCount = Request.SwingTargetState->AppliedArmorEntries.Num();
 	const FBossArmorHitResult ArmorResult = Armor->ResolveArmorHit(Hit->GetComponent(),
 		ArmorDamage, &Request.SwingTargetState->AppliedArmorEntries, false);
-	if (!ArmorResult.bShouldReactToDepletion)
-	{
-		return true;
-	}
+
 	FTerDamageResolution Resolution;
+	Resolution.bArmorOnly = true;
+	Resolution.ArmorHitVFXProfile = ArmorResult.HitVFXOverrideProfile;
 	Resolution.bArmorDepleted = ArmorResult.bAnyEntryDepleted;
 	Resolution.bShouldReactToArmorDepletion = ArmorResult.bShouldReactToDepletion;
 	Resolution.bHasArmorDepletedReactionMontages = ArmorResult.bHasDepletionReactionMontages;
 	Resolution.ArmorDepletedReactionMontages = ArmorResult.DepletionReactionMontages;
-	NotifyCombatResolved(EffectContext, CombatHitData, Resolution, false);
+	if (ArmorResult.bHadApplicableArmor &&
+		Request.SwingTargetState->AppliedArmorEntries.Num() > PreviousAppliedEntryCount)
+	{
+		PlayHitVFX(EffectContext, CombatHitData, Resolution, &Request);
+	}
+	if (Resolution.bShouldReactToArmorDepletion)
+	{
+		NotifyCombatResolved(
+			EffectContext, CombatHitData, Resolution, false, &Request);
+	}
+	else if (Resolution.bArmorDepleted)
+	{
+		// 피격자 처리를 반복하지 않고 공격자에게 장갑 파괴 결과만 전달한다.
+		NotifyAttackResolved(EffectContext, CombatHitData, Resolution);
+	}
 	return true;
 }

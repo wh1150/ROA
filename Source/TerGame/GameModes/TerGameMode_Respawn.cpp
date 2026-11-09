@@ -184,7 +184,7 @@ void ATerGameMode::HandlePlayerLoadCompleted(FGameplayTag Channel, const FTerSav
 }
 
 bool ATerGameMode::ResolvePlayerStartLocation(ATerPlayerController* Controller, FTransform& OutTransform,
-                                              AActor*& OutRestPoint)
+                                              AActor*& OutRestPoint, FTerRestPlacement& OutRestPlacement)
 {
 	// Single policy extension point. Event/boss providers belong to the later event-system stage.
 	OutRestPoint = nullptr;
@@ -195,10 +195,12 @@ bool ATerGameMode::ResolvePlayerStartLocation(ATerPlayerController* Controller, 
 		AActor* RestPoint = Progress->FindProgressActor(LastRest.Id);
 		ATerCharacter* Character = Cast<ATerCharacter>(Controller->GetPawn());
 		UTerInteractionAction_Rest* Action = UTerInteractionAction_Rest::FindRestAction(Character, RestPoint, false);
-		if (IsValid(RestPoint) && RestPoint->HasActorBegunPlay() && IsValid(Action) && IsValid(Character))
+		if (IsValid(RestPoint) && RestPoint->HasActorBegunPlay() && IsValid(Action) && IsValid(Character)
+			&& Action->ResolvePlacement(Character, RestPoint, true, OutRestPlacement))
 		{
 			OutRestPoint = RestPoint;
-			OutTransform = Action->GetSeatTransform(Character, RestPoint);
+			// Spawn outside the furniture first; the covered rest session places the seated capsule.
+			OutTransform = OutRestPlacement.Approach;
 			return true;
 		}
 	}
@@ -236,7 +238,8 @@ bool ATerGameMode::PrepareTransitionPlayer()
 	}
 	FTransform Transform;
 	AActor* RestPoint = nullptr;
-	if (!ResolvePlayerStartLocation(Controller, Transform, RestPoint))
+	FTerRestPlacement RestPlacement;
+	if (!ResolvePlayerStartLocation(Controller, Transform, RestPoint, RestPlacement))
 	{
 		return false;
 	}
@@ -293,6 +296,12 @@ bool ATerGameMode::PrepareTransitionPlayer()
 		return false;
 	}
 	FString PlacementError;
+	if (RestPoint)
+	{
+		// Keep a newly spawned pawn's collision-adjusted position until the rest session owns furniture ignores.
+		// A living loaded pawn likewise stays at its current position until the covered seated restore.
+		Transform = Character->GetActorTransform();
+	}
 	if (!ValidateLoadingPlacement(Character, Transform, PlacementError))
 	{
 		if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>()) Loading->SetLoadingFailure(PlacementError);
@@ -333,7 +342,9 @@ bool ATerGameMode::PrepareTransitionPlayer()
 	}
 	if (RestPoint)
 	{
-		return UTerInteractionAction_Rest::StartSeatedAtRestPoint(Character, RestPoint, false, true)
+		UTerInteractionAction_Rest* Action = UTerInteractionAction_Rest::FindRestAction(Character, RestPoint);
+		return Action && UTerGameplayAbility_Rest::Start(Character, RestPoint, Action,
+			ETerRestStartMode::SeatedPresentationHeld, &RestPlacement)
 			&& UTerGameplayAbility_Rest::IsSeatedReady(Character);
 	}
 	return true;

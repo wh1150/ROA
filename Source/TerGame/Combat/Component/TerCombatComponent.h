@@ -72,6 +72,11 @@ public:
 
 	void InitializeWithAbilitySystem(UAbilitySystemComponent* InAbilitySystemComponent);
 	virtual void UninitializeFromAbilitySystem();
+	/** Receives the result of this avatar's outgoing attack. Base combat has no presentation. */
+	virtual void HandleAttackResolved(
+		const FTerGameplayEffectContext& EffectContext,
+		const FTerCombatHitData& CombatHitData,
+		const FTerDamageResolution& Resolution);
 	virtual void HandleDamageResolved(
 		const FTerGameplayEffectContext& EffectContext,
 		const FTerCombatHitData& CombatHitData,
@@ -99,6 +104,10 @@ public:
 	bool StopCanMoveReactionMontage();
 	/** The montage still playing after EnterGuardReactionCanMove, or null. */
 	UAnimMontage* GetActiveCanMoveReactionMontage() const;
+	/** Ends Medium/Large/Falldown hit stun from the owning montage instance while its recovery keeps playing. */
+	void EndHitReaction(int32 MontageInstanceId);
+	/** Stops only the released hit recovery, including its remaining root motion. */
+	void StopHitRecoveryMontage();
 	/** True only while OnReactionRequested is broadcast for a guarded hit absorbed by an ongoing heavy guard. */
 	bool IsAbsorbingGuardReaction() const { return bAbsorbingGuardReaction; }
 
@@ -150,6 +159,11 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category="Ter|Combat")
 	FTerCombatReactionFinishedDelegate OnReactionFinished;
+
+	/** Fires after each ability system (re)initialization. Reaction montage overrides are cleared before it, so providers re-register here. */
+	FSimpleMulticastDelegate OnAbilitySystemInitialized;
+
+	bool IsAbilitySystemInitialized() const { return GetInitializedAbilitySystem() != nullptr; }
 
 protected:
 	UAbilitySystemComponent* GetInitializedAbilitySystem() const { return AbilitySystemComponent.Get(); }
@@ -218,7 +232,10 @@ private:
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
 	TWeakObjectPtr<UTerPoiseComponent> PoiseComponent;
 	TWeakObjectPtr<UAnimInstance> ReactionAnimInstance;
+	int32 ReactionMontageInstanceId = INDEX_NONE;
 	uint64 ReactionAnimationSerial = 0;
+	TWeakObjectPtr<UAnimInstance> HitRecoveryAnimInstance;
+	int32 HitRecoveryMontageInstanceId = INDEX_NONE;
 	TWeakObjectPtr<UAnimInstance> CanMoveAnimInstance;
 	TWeakObjectPtr<UAnimMontage> CanMoveMontage;
 	bool bAbsorbingGuardReaction = false;

@@ -180,6 +180,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(ClampMin="0.01", Units="s"))
 	float DashDuration = 0.3f;
 
+	/** Real seconds to emit afterimages after a successful just dodge. Zero disables emission. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage", meta=(ClampMin="0.0", Units="s"))
+	float JustDodgeAfterimageDuration = 1.0f;
+
+	/** Time between snapshots in real seconds. Zero disables emission. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage", meta=(ClampMin="0.0", Units="s", DisplayName="Spawn Interval"))
+	float DashAfterimageSpawnInterval = 0.05f;
+
+	/** Lifetime of each snapshot in real seconds. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage", meta=(ClampMin="0.01", Units="s", DisplayName="Snapshot Lifetime"))
+	float DashAfterimageLifetime = 0.3f;
+
 	/** Normalized dash progress at which invulnerability begins. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(ClampMin="0.0", ClampMax="1.0"))
 	float DashInvulnerabilityStartRatio = 0.2f;

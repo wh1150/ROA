@@ -242,13 +242,15 @@ void UTerPlayerDebugComponent::SimulateGuardHit()
 		DebugHitStatus = TEXT("Debug hit source could not be created");
 		return;
 	}
-	Source->SetActorLocation(Character->GetActorLocation() + Character->GetActorForwardVector() * 100.0f);
+	const FVector SourceDirection = Character->GetActorForwardVector().RotateAngleAxis(
+		DebugHitDirectionDegrees, FVector::UpVector);
+	Source->SetActorLocation(Character->GetActorLocation() + SourceDirection * 100.0f);
 
 	FTerCombatHitDispatchParams Hit;
 	Hit.SourceAbilitySystem = Source->FindComponentByClass<UAbilitySystemComponent>();
 	Hit.Target = Character;
 	Hit.HitId = TEXT("DebugGuardHit");
-	Hit.AttackDirection = -Character->GetActorForwardVector();
+	Hit.AttackDirection = -SourceDirection;
 	Hit.bCanBeGuarded = true;
 	Hit.FixedDamage = DebugHitDamage;
 	Hit.PoiseDamage = DebugHitPoiseDamage;
@@ -380,8 +382,8 @@ void UTerPlayerDebugComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			GetWorld()->GetTimerManager().SetTimer(DebugHitTimer, this, &ThisClass::ExecuteDebugHit,
 				FMath::Max(0.01f, DebugHitInterval), true, FMath::Max(0.0f, DebugHitStartDelay));
 		}
-		Text = FString::Printf(TEXT("Hit Debug\n%s: front guardable hits (%.1f damage, %.1f poise damage each)\nCount: %d  Delay: %.2fs  Interval: %.2fs  Remaining: %d\n"),
-			*DebugHitKey.GetDisplayName().ToString(), DebugHitDamage, DebugHitPoiseDamage, DebugHitCount, DebugHitStartDelay,
+		Text = FString::Printf(TEXT("Hit Debug\n%s: guardable hits at %.0f deg (%.1f damage, %.1f poise damage each)\nCount: %d  Delay: %.2fs  Interval: %.2fs  Remaining: %d\n"),
+			*DebugHitKey.GetDisplayName().ToString(), DebugHitDirectionDegrees, DebugHitDamage, DebugHitPoiseDamage, DebugHitCount, DebugHitStartDelay,
 			DebugHitInterval, RemainingDebugHits);
 		if (AbilitySystem)
 		{

@@ -4,6 +4,7 @@
 #include "Animation/AnimNotifyQueue.h"
 #include "GameplayTagContainer.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
+#include "VFX/Hit/TerHitVFXTypes.h"
 #include "TerPlayerAttackTypes.generated.h"
 
 class UAnimNotifyState;
@@ -37,6 +38,7 @@ struct FTerPlayerAttackRequest
 	float PoiseMultiplier = 1.0f;
 	FGameplayTag ReactionStageOverride;
 	ETerHitStopOverride HitStopOverride = ETerHitStopOverride::UseAttack;
+	FTerHitVFXRequest HitVFX;
 	UMaterialInterface* ScarMaterial = nullptr;
 	bool bSuppressScar = false;
 };
