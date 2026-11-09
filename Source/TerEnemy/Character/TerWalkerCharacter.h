@@ -52,7 +52,9 @@ public:
 	
 	bool StartDraw();
 	bool StartTurn(const float TargetYaw);
-	virtual bool CanDodge() const { return true; }
+	virtual bool CanDodge() const;
+	/** Draw 를 쓰는 Walker 가 아직 칼을 뽑지 않은 상태인지. Draw 몽타주가 없는 Walker 는 항상 false. */
+	bool IsWeaponSheathed() const;
 	bool StartDodge();
 	bool StartSheathe();
 	bool UpdateTurnToYaw(float DeltaTime);

@@ -182,7 +182,8 @@ UAnimMontage* UTerEnemyCombatComponent::ResolveReactionMontage(const FTerCombatR
 {
 	const ATerWalkerCharacter* Enemy = Cast<ATerWalkerCharacter>(GetOwner());
 	if (!IsValid(Enemy)) return nullptr;
-	if (Result.Reaction == ETerCombatReaction::Death)
+	// 사망 몽타주 덮어쓰기(장갑 VFX 프로필 등)는 칼을 뽑은 자세용이므로, 칼을 뽑지 않은 상태에서는 칼집 자세 목록을 쓴다.
+	if (Result.Reaction == ETerCombatReaction::Death && !Enemy->IsWeaponSheathed())
 		if (const auto* Override = ReactionMontageOverrides.Find(Result.Reaction)) return Override->Get();
 	if (Enemy->bDrawn) return Super::ResolveReactionMontage(Result, AttackDirection);
 	if (Result.Reaction == ETerCombatReaction::PoiseBroken)
@@ -210,6 +211,14 @@ bool UTerEnemyCombatComponent::PlayReactionAnimation(const FTerCombatReactionRes
 	if (IsValid(Enemy) && Enemy->ShouldPreserveAttackForReaction(Result))
 	{
 		Enemy->GetActiveRifleAttackGA()->PauseForLightReaction();
+	}
+
+	// 장갑 파괴 반응처럼 피격 데이터가 지정한 1회용 몽타주는 칼을 뽑은 자세용이므로,
+	// 칼을 뽑지 않은 상태에서는 무시하고 ResolveReactionMontage 의 칼집 자세 목록을 쓴다.
+	const ATerWalkerCharacter* Walker = Cast<ATerWalkerCharacter>(GetOwner());
+	if (OneShotMontages && IsValid(Walker) && Walker->IsWeaponSheathed())
+	{
+		OneShotMontages = nullptr;
 	}
 
 	return Super::PlayReactionAnimation(Result, AttackDirection, OneShotMontages);
