@@ -22,6 +22,7 @@
 #include "TransformMotion/TerTransformTransitionComponent.h"
 #include "TransformMotion/Strategy/TerTransformTransitionStrategy.h"
 #include "TransformMotion/TerWeaponScarComponent.h"
+#include "TransformMotion/TerWeaponTrailComponent.h"
 #include "TransformMotion/Effect/TerPresentationTransitionEffect_Dissolve.h"
 #include "TransformMotion/Effect/TerPresentationTransitionEffect_Move.h"
 #include "UObject/StrongObjectPtr.h"
@@ -232,6 +233,7 @@ bool UTerWeaponPresentationComponent::SetWeaponPresentationStateWithAction(
 		if (PresentationState != ETerWeaponPresentationState::Action && Entry->PresentationActor)
 		{
 			Entry->PresentationActor->ResetSmearRequests();
+			Entry->PresentationActor->GetTrailComponent()->StopTrails();
 		}
 		OnWeaponPresentationStateChanged.Broadcast(EquipmentSlot, PresentationState);
 		ReceiveWeaponPresentationStateChanged(EquipmentSlot, PresentationState);
@@ -313,6 +315,41 @@ bool UTerWeaponPresentationComponent::EndNotifySmear(USkeletalMeshComponent* Mes
 		PresentationActor->EndSmearRequest(Request.RequestId);
 	}
 	return true;
+}
+
+void UTerWeaponPresentationComponent::StartNotifyTrail(USkeletalMeshComponent* MeshComponent,
+	const FAnimNotifyEventReference& EventReference, UNiagaraSystem* OverrideSystem)
+{
+	if (ATerPresentationActor* Weapon = GetActionPresentedActor())
+	{
+		Weapon->GetTrailComponent()->BeginNotifyTrail(MeshComponent, EventReference, OverrideSystem);
+	}
+}
+
+void UTerWeaponPresentationComponent::UpdateNotifyTrail(USkeletalMeshComponent* MeshComponent,
+	const UAnimNotifyState* NotifyState, const FAnimNotifyEventReference& EventReference, const float DeltaSeconds)
+{
+	// Requests stay on the weapon that started them, even if the Action slot changed during the notify.
+	for (const auto& Pair : PresentedMeshes)
+	{
+		if (ATerPresentationActor* Weapon = Pair.Value.PresentationActor)
+		{
+			Weapon->GetTrailComponent()->UpdateNotifyTrail(MeshComponent, NotifyState, EventReference, DeltaSeconds);
+		}
+	}
+}
+
+void UTerWeaponPresentationComponent::EndNotifyTrail(USkeletalMeshComponent* MeshComponent,
+	const FAnimNotifyEventReference& EventReference)
+{
+	// End the original weapon's request even if the Action slot changed during the notify.
+	for (const auto& Pair : PresentedMeshes)
+	{
+		if (ATerPresentationActor* Weapon = Pair.Value.PresentationActor)
+		{
+			Weapon->GetTrailComponent()->EndNotifyTrail(MeshComponent, EventReference);
+		}
+	}
 }
 
 void UTerWeaponPresentationComponent::BeginPlay()
@@ -658,6 +695,10 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 	if (!bTransformDriven)
 	{
 		TransitionComponent->SetRelativeTransform(TransitionTargetRelativeTransform);
+		if (Entry->PresentationActor)
+		{
+			Entry->PresentationActor->GetTrailComponent()->RestartTrails();
+		}
 	}
 
 	Entry->PresentationState = PresentationState;
@@ -1055,6 +1096,10 @@ void UTerWeaponPresentationComponent::HandleFollowTeleported(
 {
 	FTerPresentedMeshEntry* Entry = PresentedMeshes.Find(EquipmentSlot);
 	UTerTransformTransitionComponent* TransitionComponent = Entry ? Entry->TransitionComponent.Get() : nullptr;
+	if (Entry && Entry->PresentationActor)
+	{
+		Entry->PresentationActor->GetTrailComponent()->RestartTrails();
+	}
 	if (!Entry || Entry->bRemoving || !TransitionComponent || Entry->PresentationState != ETerWeaponPresentationState::Stowed ||
 		TransitionComponent->GetAttachParent() != Entry->FloatingMotionComponent)
 	{

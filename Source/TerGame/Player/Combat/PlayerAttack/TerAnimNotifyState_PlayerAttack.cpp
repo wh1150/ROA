@@ -76,6 +76,7 @@ void UTerAnimNotifyState_PlayerAttack::NotifyBegin(USkeletalMeshComponent* MeshC
 	Request.PoiseMultiplier = PoiseMultiplier;
 	Request.ReactionStageOverride = ReactionStageOverride;
 	Request.HitStopOverride = HitStopOverride;
+	Request.HitVFX = HitVFX;
 	Request.ScarMaterial = ScarMaterial;
 	// A dedicated scar state owns the entire animation, including gaps outside its window.
 	const auto HasScarState = [](const UAnimSequenceBase* Asset)
