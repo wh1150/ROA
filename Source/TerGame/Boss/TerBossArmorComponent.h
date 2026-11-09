@@ -6,6 +6,7 @@
 #include "TerBossArmorComponent.generated.h"
 
 class UAIHurtboxComponent;
+class UTerHitEffectProfile;
 
 USTRUCT(BlueprintType)
 struct TERGAME_API FBossArmorEntryDefinition
@@ -43,6 +44,10 @@ struct TERGAME_API FBossArmorEntryDefinition
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor",
 		meta=(ToolTip="Fallback이 있어야 엔트리 몽타주가 쓰인다. 방향 슬롯은 Fallback을 덮어쓰는 용도"))
 	FTerCombatReactionMontages DepletionReactionMontages;
+
+	/** 이 장갑의 피격 VFX DA입니다. 비워 두면 Armor 컴포넌트의 공통 프로필을 사용합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat|Armor", meta=(DisplayName="Armor Hit VFX Override Profile"))
+	TObjectPtr<UTerHitEffectProfile> HitVFXOverrideProfile;
 };
 
 USTRUCT(BlueprintType)
@@ -61,6 +66,8 @@ struct TERGAME_API FBossArmorEntryState
 struct TERGAME_API FBossArmorHitResult
 {
 	float Damage = 0.0f;
+	/** Selected from intact armor before this hit consumes it. */
+	UTerHitEffectProfile* HitVFXOverrideProfile = nullptr;
 	bool bHadApplicableArmor = false;
 	bool bAnyEntryDepleted = false;
 	bool bShouldReactToDepletion = false;
@@ -130,6 +137,10 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Armor")
 	TArray<FBossArmorEntryDefinition> ArmorEntries;
+
+	/** 장갑 공통 피격 VFX DA입니다. 부위별 오버라이드가 우선하며, 미지정 시 기존 몬스터 피격 처리를 사용합니다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat|Armor", meta=(DisplayName="Armor Hit VFX Profile"))
+	TObjectPtr<UTerHitEffectProfile> ArmorHitVFXProfile;
 
 #if WITH_EDITORONLY_DATA
 	/** Editor/PIE diagnostic only; stripped from cooked content. */

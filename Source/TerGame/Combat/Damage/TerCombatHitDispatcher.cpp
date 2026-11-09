@@ -61,6 +61,8 @@ bool FTerCombatHitDispatcher::Dispatch(const FTerCombatHitDispatchParams& Params
 	CombatEffectContext->SetCombatHitData(CombatHitData);
 
 	FTerCombatHitRequest Request;
+	Request.HitVFX = Params.HitVFX;
+	Request.AttackVFXActor = Params.AttackVFXActor;
 	Request.SwingTargetState = Params.SwingTargetState;
 	if (Params.bArmorOnly)
 	{

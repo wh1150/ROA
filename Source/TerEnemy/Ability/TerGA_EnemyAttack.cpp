@@ -106,6 +106,8 @@ void UTerGA_EnemyAttack::HandleAttackTraceHit(const FHitResult& Hit, FName HitId
 	Params.AttackDirection = Enemy ? Hit.GetActor()->GetActorLocation() - Enemy->GetActorLocation() : FVector::ZeroVector;
 	Params.bCanBeGuarded = bCanBeGuarded;
 	Params.AttackTag = Enemy && Enemy->AttackTrace ? Enemy->AttackTrace->GetActiveAttackTag() : FGameplayTag();
+	Params.HitVFX = Enemy->AttackTrace ? Enemy->AttackTrace->GetHitVFX() : FTerHitVFXRequest();
+	Params.AttackVFXActor = Enemy;
 	Params.ReactionStage = ReactionStageOverride;
 	if (Enemy->IsStrongAttackActive())
 	{

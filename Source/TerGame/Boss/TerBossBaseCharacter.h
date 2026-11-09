@@ -28,6 +28,7 @@ class UMeshComponent;
 class UTerTargetInfoViewModel;
 class UAIHurtboxComponent;
 class UTerDamageVFXComponent;
+class UTerHitVFXComponent;
 struct FBossBalanceTableRow;
 struct FAbilityEndedData;
 struct FTerBossEncounterRequest;
@@ -105,6 +106,10 @@ public:
 	// Profile이 비어 있으면 아무것도 하지 않는다.
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|VFX")
 	TObjectPtr<UTerDamageVFXComponent> DamageVFX;
+
+	/** 보스의 공격 명중 VFX 프로필을 설정하는 컴포넌트입니다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|VFX")
+	TObjectPtr<UTerHitVFXComponent> AttackHitVFX;
 
 	// 전투 시작 시 재생할 BGM. 비어 있으면 재생하지 않는다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Sound", meta=(Categories="Ter.Sound"))

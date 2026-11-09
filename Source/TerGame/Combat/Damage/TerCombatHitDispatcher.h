@@ -4,6 +4,7 @@
 #include "Engine/HitResult.h"
 #include "GameplayTagContainer.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
+#include "VFX/Hit/TerHitVFXTypes.h"
 
 class UAbilitySystemComponent;
 struct FTerCombatSwingTargetState;
@@ -31,6 +32,8 @@ struct TERGAME_API FTerCombatHitDispatchParams
 	ETerAttackType AttackType = ETerAttackType::Weak;
 	/** Optional attack identity (e.g. Ter.Attack.Crunch.Punch) for receiver-side presentation. */
 	FGameplayTag AttackTag;
+	FTerHitVFXRequest HitVFX;
+	AActor* AttackVFXActor = nullptr;
 	/** Optional hit presentation entry captured from the attack data at contact time. */
 	FGameplayTag HitScreenEffectOverride;
 };

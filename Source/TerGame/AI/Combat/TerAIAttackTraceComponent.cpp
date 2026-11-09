@@ -169,6 +169,7 @@ bool UAIAttackTraceComponent::StartTrace(UAIAttackTraceData* InTraceData, UAnimN
 	ActiveReactionStageOverride = InReactionStageOverride;
 	const UAIAnimNotifyState_AttackTrace* TraceNotify = Cast<UAIAnimNotifyState_AttackTrace>(Source);
 	ActiveAttackTag = TraceNotify ? TraceNotify->AttackTag : FGameplayTag();
+	ActiveHitVFX = TraceNotify ? TraceNotify->HitVFX : FTerHitVFXRequest();
 	bTracing = true;
 	const uint32 CurrentRevision = ++TraceRevision;
 	OnTraceWindowChanged.Broadcast(true);
@@ -306,6 +307,7 @@ void UAIAttackTraceComponent::ResetTrace()
 	ActiveHitId = NAME_None;
 	ActiveReactionStageOverride = FGameplayTag();
 	ActiveAttackTag = FGameplayTag();
+	ActiveHitVFX = FTerHitVFXRequest();
 	BaseOffset = FVector::ZeroVector;
 	TipOffset = FVector::ZeroVector;
 	ActiveParts.Reset();
