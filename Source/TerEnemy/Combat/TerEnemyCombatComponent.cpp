@@ -11,6 +11,9 @@
 #include "Combat/TerCombatGameplayTags.h"
 #include "Combat/Message/TerEnemyDeathMessage.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
+#include "Ability/TerGA_RifleWalkerAttack.h"
+#include "Character/TerRifleWalkerCharacter.h"
+#include "Common/TerEnemyNativeGameplayTags.h"
 
 UTerEnemyCombatComponent::UTerEnemyCombatComponent()
 {
@@ -186,4 +189,26 @@ UAnimMontage* UTerEnemyCombatComponent::ResolveReactionMontage(const FTerCombatR
 	}
 	const FTerCombatReactionMontages* Montages = DrawnFalseReactionMontageMap.Find(Result.Reaction);
 	return Montages ? Montages->Resolve(Enemy, AttackDirection) : nullptr;
+}
+
+void UTerEnemyCombatComponent::AppendReactionPreservedAbilityTags(const FTerCombatReactionResult& Result, FGameplayTagContainer& PreservedAbilities) const
+{
+	Super::AppendReactionPreservedAbilityTags(Result, PreservedAbilities);
+
+	const ATerRifleWalkerCharacter* Enemy = Cast<ATerRifleWalkerCharacter>(GetOwner());
+	if (IsValid(Enemy) && Enemy->ShouldPreserveAttackForReaction(Result))
+	{
+		PreservedAbilities.AddTag(TerEnemyNativeGameplayTags::Ability_RifleWalkerAttack);
+	}
+}
+
+bool UTerEnemyCombatComponent::PlayReactionAnimation(const FTerCombatReactionResult& Result, const FVector& AttackDirection, const FTerCombatReactionMontages* OneShotMontages)
+{
+	ATerRifleWalkerCharacter* Enemy = Cast<ATerRifleWalkerCharacter>(GetOwner());
+	if (IsValid(Enemy) && Enemy->ShouldPreserveAttackForReaction(Result))
+	{
+		Enemy->GetActiveRifleAttackGA()->PauseForLightReaction();
+	}
+
+	return Super::PlayReactionAnimation(Result, AttackDirection, OneShotMontages);
 }
