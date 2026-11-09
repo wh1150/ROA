@@ -6,6 +6,8 @@
 
 ## 1. 새 Codex가 먼저 읽을 것
 
+2026-11-09 R8 계약 추가: CinematicOnly Timed Line의 선택적 자막 메시지와 `Continue Immediately`(schema 11, CompilerVersion 10)를 지원한다. 대기/즉시 진행·종료·저장은 [02](02_Runtime_Nodes_and_Save.ko.md), 메시지·위젯 계약은 [05](05_Providers_Presentation_UI_and_Localization.ko.md), 저작은 [WorldEvent](../WorldEvent/README.md)를 따른다. 자동화/PIE 검증 상태는 shared design handoff의 최신 R8 인계와 별도 Claude review로 확인한다.
+
 1. 프로젝트 루트 [AGENTS.md](../../../AGENTS.md)와 이 폴더의 [작업 지침](AGENTS.md).
 2. [01 — 구조와 소스 지도](01_Architecture_and_Source_Map.ko.md).
 3. [02 — 런타임·노드·저장 계약](02_Runtime_Nodes_and_Save.ko.md).

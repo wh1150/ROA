@@ -98,7 +98,25 @@ Cancel·취소/정상 Release·EndPlay는 로드·시퀀스·소유 페이드·H
 
 마스크 중간 스킵·취소·레벨 종료와 에디터 스크럽에서 stencil/custom depth 원복을 확인한다. 여러 컴포넌트가 같은 MPC의 원점을 동시에 쓰는 연출은 피한다. 컴포넌트는 MPC 원점을 복구하지 않으므로 다음 연출은 자신의 원점을 기록해야 한다. BP 리다이렉트·시퀀서 복구·화면 결과는 빌드만으로 검증되지 않는다. 팀원에게 기존 AI 인트로 경로가 제거됐고 호스트/시퀀스로 이전됐음을 공유한다.
 
-## 검증과 확장 경계
+## 이벤트 대사·자막 저작 (R8)
+
+이벤트 호스트는 별도 Policy 에셋 없이 `bPublishSubtitles=true`인 transient Policy로 재생한다. Dialogue Editor에서 `CinematicOnly` Script의 Line을 `Timed`로 설정하고 화자·텍스트·선택적 Voice Asset·양수 Minimum Display Seconds를 지정한다. 시간은 음성 길이와 비슷하게 맞춘다. 음성은 비동기 2D 재생이며 음성 길이로 그래프 시간을 늘리지 않는다.
+
+- 대사를 기다림: `Spawn(Wave1, WaitForCompletion)` → 보스 Timed Line들(`Continue Immediately=false`) → `WaitDefeated(Wave1, WaitForCompletion)`.
+- 대사와 이벤트 동시 진행: Timed Line(`Continue Immediately=true`) → `Spawn(Wave1, WaitForCompletion)` → `WaitDefeated(Wave1, WaitForCompletion)`. 자막·음성의 표시 시간 동안 그래프는 스폰/처치 대기를 수행한다.
+- 대사 뒤에 Parallel로 복수 Action을 시작할 수 있다. **Line은 Parallel 갈래 안에 넣지 않는다.** 연속 즉시 진행 Line은 앞 대사를 교체하므로, 여러 대사를 순서대로 들려주려면 대기 Line 또는 명시적 Delay/Wait 간격을 둔다. 자동 큐·별도 세션 시작 Action은 없다.
+
+같은 세션의 다음 Line은 이전 자막·음성을 교체한다. 최상위 End는 마지막 대사 시간까지 세션을 유지한 뒤 완료/진행 기록을 처리한다. 취소·실패·월드 리셋·EndPlay는 즉시 정리하며, 시작 플레이어의 ASC가 제공하는 `Ter.Combat.State.Dead` 활성화도 호스트 세션을 취소한다. 이미 사망한 플레이어의 시작은 거부한다. 시작 시 ASC가 없는 커스텀 PlayerController/Pawn에는 사망 자동 취소 연결이 없으므로 별도 연결이 필요하다.
+
+TerPlayerController의 시네마틱 재생 입력 활성화 시, 같은 플레이어의 현재 이벤트 자막·음성/비동기 음성 로드를 지운다. 그래프의 현재 Action은 유지하고, 대기 Line의 원래 deadline도 유지한다. 시네마틱 중 이후에 시작되는 대사를 전역 차단하지는 않는다. 기존 Action Skip 계약과 입력은 바꾸지 않으며 대사만 지울 때는 Runner의 `ClearTimedLine()`을 사용할 수 있다. 즉시 진행/Action/Delay/Parallel/마지막 대사 종료 대기는 snapshot 지원 대상이 아니다.
+
+사용자 에디터 작업:
+
+1. 성공 빌드 후 에디터를 재시작하고 Script를 새 schema로 컴파일·저장한다. 기존 compiled Script 재컴파일은 과거 snapshot fingerprint를 바꿀 수 있다.
+2. HUD 레이어의 입력을 차단하지 않는 테스트 자막 위젯을 만든다. 이벤트 시작 전에 `Ter.Dialogue.Message.Subtitle.Show` / `.Clear`를 `FTerDialogueSubtitleMessage`로 구독한다. World/Player를 필터링하고 최신 Show를 표시하며, Clear는 표시 중인 SessionId·PresentationId가 모두 같을 때만 적용한다. 파괴 시 구독을 해제한다. 위젯 구현은 C++ 작업에 포함하지 않는다.
+3. 위 두 그래프 예제와 대사 → PlayCinematic(Wait) 예제를 저작한다. 음성 교체, 사망·실패·리셋, 마지막 Line → End, 병렬 Action 실행 중 자막 만료를 PIE에서 확인한다. 여러 세션 음성은 별도 중재하지 않는다.
+
+## 검증과 확장 경계 (공통)
 
 호스트 데이터 검증은 Script payload에서 공통 `FTerEventRole` 값을 찾아 연결 누락을 Warning, 미사용 연결을 Info로 보고한다. 연결의 null/다른 월드 액터도 경고한다. 검증 자체는 동기 로드하지 않는다. Script/SubDialogue가 미로드 상태면 불완전 검증 경고를 남기므로 **Add Missing Script Roles** 완료 후 다시 검증한다. Script를 바꾼 뒤에도 버튼을 다시 사용한다. 역할 자동 채움은 대상 액터까지 선택하지 않는다.
 

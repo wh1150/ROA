@@ -35,6 +35,10 @@ public:
 	/** CinematicOnly sessions suppress gameplay HUD by default; event hosts opt out. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|UI")
 	bool bHideHUDDuringSession = true;
+
+	/** Publish local subtitle messages for CinematicOnly Timed Lines; does not create a widget. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|UI")
+	bool bPublishSubtitles = false;
 	
 	/** Reject by default. Explicit replacement cancels the previous UI session for this player. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue|UI")

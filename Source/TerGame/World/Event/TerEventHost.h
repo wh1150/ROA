@@ -8,6 +8,7 @@
 
 class APlayerController;
 class APawn;
+class UAbilitySystemComponent;
 class UTerDialoguePlaybackPolicy;
 class UTerDialoguePlaybackSession;
 class UTerDialogueScriptDataAsset;
@@ -89,6 +90,8 @@ private:
 	APlayerController* ResolvePlayer(AActor* StartingPlayer) const;
 	void TryAutoStart();
 	void StopOwnedSession();
+	void UnbindSessionPlayer();
+	void HandleSessionPlayerDeath(FGameplayTag Tag, int32 Count);
 	void HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message);
 
 	UFUNCTION()
@@ -107,6 +110,8 @@ private:
 	TObjectPtr<UTerDialoguePlaybackPolicy> RuntimePolicy;
 
 	TWeakObjectPtr<APlayerController> SessionPlayer;
+	TWeakObjectPtr<UAbilitySystemComponent> SessionPlayerASC;
+	FDelegateHandle SessionPlayerDeathHandle;
 
 	FTimerHandle AutoStartTimer;
 	FGameplayMessageListenerHandle ResetListener;

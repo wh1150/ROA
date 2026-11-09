@@ -793,6 +793,7 @@ bool STerDialogueGraphEditor::LoadGraphFromSource(const FTerDialogueSourceItem& 
 		Node->VoiceAsset = Data.VoiceAsset;
 		Node->MinimumDisplaySeconds = Data.MinimumDisplaySeconds;
 		Node->AdvancePolicy = Data.AdvancePolicy;
+		Node->bContinueImmediately = Data.bContinueImmediately;
 		Node->ActionId = Data.ActionId;
 		Node->ActionTag = Data.ActionTag;
 		Node->ActionWaitPolicy = Data.ActionWaitPolicy;
@@ -1428,6 +1429,10 @@ bool STerDialogueGraphEditor::BuildJson(FString& OutJson, FString& OutError) con
 			JsonNode->SetObjectField(TEXT("presentation"), Presentation);
 			JsonNode->SetStringField(TEXT("advancePolicy"),
 				Node->AdvancePolicy == ETerDialogueAdvancePolicy::Timed ? TEXT("Timed") : TEXT("Manual"));
+			if (Node->bContinueImmediately)
+			{
+				JsonNode->SetBoolField(TEXT("continueImmediately"), true);
+			}
 			if (Node->VoiceAsset.IsValid())
 			{
 				JsonNode->SetStringField(TEXT("voiceAsset"), Node->VoiceAsset.ToString());

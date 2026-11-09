@@ -59,7 +59,8 @@ enum class ETerDialogueRunnerState : uint8
 	Stopped,
 	Failed,
 	WaitingForDelay,
-	WaitingForJoin
+	WaitingForJoin,
+	WaitingForLineEnd
 };
 
 USTRUCT(BlueprintType)
@@ -102,6 +103,8 @@ struct TERGAME_API FTerDialogueLineViewData
 	float MinimumDisplaySeconds = 0.0f;
 	UPROPERTY(BlueprintReadOnly, Category="Dialogue")
 	ETerDialogueAdvancePolicy AdvancePolicy = ETerDialogueAdvancePolicy::Manual;
+	UPROPERTY(BlueprintReadOnly, Category="Dialogue")
+	bool bContinueImmediately = false;
 };
 
 USTRUCT(BlueprintType)
@@ -241,7 +244,11 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Dialogue")
 	FGuid GetCurrentPresentationId() const;
 
-	/** Fired after a display is retired, including Stop, loading and Action transitions. */
+	/** Retire a Timed Line without skipping the current Action or advancing its graph cursor. */
+	UFUNCTION(BlueprintCallable, Category="Ter|Dialogue|Presentation")
+	bool ClearTimedLine();
+
+	/** Fired when a display expires, is replaced/cleared, or its session terminates. */
 	UPROPERTY(BlueprintAssignable, Category="Ter|Dialogue")
 	FTerDialoguePresentationInvalidated OnPresentationInvalidated;
 
@@ -279,8 +286,8 @@ private:
 	bool ValidateSnapshotContext(const FTerDialogueSnapshot& Snapshot, UTerDialogueContext* Context, FText& OutError) const;
 	bool PushSubDialogue(UTerDialogueScriptDataAsset* Script, FName ReturnNodeId);
 	bool DispatchMessageAction(const FTerDialogueNodeData& Node);
-	void ClearPendingTimers();
-	void HandleLineTimeout(uint64 ExpectedSession, FName ExpectedNode);
+	void ClearPendingTimers(bool bIncludeLine = true);
+	void HandleLineTimeout(uint64 ExpectedSession, FGuid ExpectedPresentation);
 	void HandleDelayTimeout(uint64 ExpectedSession, FName ExpectedNode);
 	bool IsCinematicOnly() const;
 	bool PublishUIVisibility();
@@ -338,6 +345,7 @@ private:
 	uint64 SessionGeneration = 0;
 	bool bAdvancing = false;
 	bool bAdvanceRequested = false;
+	bool bLinePresentationSuppressed = false;
 	bool bDispatchingLegacyAction = false;
 	bool bPendingMessageAction = false;
 	bool bRestoringSnapshot = false;

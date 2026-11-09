@@ -4,6 +4,12 @@
 
 ## 1. 공식 재생 API
 
+R8 추가(2026-11-09): `CinematicOnly`의 Timed Line도 PlaybackPolicy의 `bPublishSubtitles`(기본 false)를 켜면 자막 메시지를 발행한다. 이벤트 호스트의 transient Policy는 이를 켜고 HUD 숨김은 끈다. 위젯 생성·입력 모드·카메라는 바꾸지 않는다. 음성은 기존 Controller의 비동기 2D 재생이며 표시 시간은 음성 길이로 연장하지 않는다.
+
+Line의 `bContinueImmediately` / JSON `continueImmediately`(기본 false, schema 11)는 `CinematicOnly` Timed Line에만 허용한다. false는 기존 표시 시간 대기, true는 표시·음성을 유지하면서 즉시 다음 노드로 진행한다. Runner가 그래프 cursor와 단일 활성 대사의 ID·타이머를 각각 소유한다. 다음 Line은 이전 대사를 교체하며, SubDialogue Return은 남은 대사를 유지한다. 최상위 End에서는 `WaitingForLineEnd`로 남은 표시 시간을 기다린 뒤 정상 완료하므로 호스트 완료 기록도 그때 수행한다. Stop·실패·취소는 기다리지 않고 정리한다.
+
+기다리지 않는 Line 다음에 Delay/Wait Action/Parallel을 사용할 수 있다. **Parallel 갈래 안의 Line 금지는 유지**한다. 연속 즉시 진행 Line은 곧바로 교체되므로 순차 대사는 대기 Line이나 명시적인 간격으로 저작한다. 자동 대사 큐·별도 Script 시작 Action은 추가하지 않는다. `ClearTimedLine()`은 자막·음성을 지우며, 대기 Line의 그래프 deadline은 유지하고 즉시 진행 Line의 현재 Action은 건드리지 않는다. Action Skip은 기존 계약대로이며 새 대사 스킵 입력은 만들지 않는다.
+
 ```cpp
 // Actor 메서드의 예. Script/Policy/Player는 호출자가 준비한 값이다.
 auto* Playback = GetWorld()->GetSubsystem<UTerDialoguePlaybackSubsystem>();
@@ -146,6 +152,7 @@ Parallel ─ LANE 0 → Action A (Wait) ─┐
 ### 캡처하지 않는 범위
 
 - Loading/Action/QTE/Delay/parallel 실행 중, stopped/completed/failed 상태, transient/unsaved Script.
+- 즉시 진행 Line, 마지막 대사 종료 대기(`WaitingForLineEnd`), 명시적으로 표시를 지운 대기 Line도 checkpoint가 아니다. 대기 Line의 복원은 Controller 이벤트를 통해 자막을 다시 발행한다. 음성 위치는 복원하지 않으며 기존 재생 경로로 다시 시작한다.
 - Actor/ASC/world 상태, 일반 게임 Provider 내부 상태, ActionHandler, 입력/타이핑 진행률/음성 위치, live request/타이머.
 - SaveGame 슬롯/메뉴/UI 정책·리시버 재등록 자체.
 
@@ -160,6 +167,8 @@ Parallel ─ LANE 0 → Action A (Wait) ─┐
 동기 preflight 실패는 기존 실행과 local values/tags를 보존/롤백한다. 수락된 비동기 복원은 이미 세션을 대체했으므로 나중 실패할 수 있다. loaded Script는 이벤트를 호출 반환 전에 공개할 수 있다.
 
 fingerprint가 바뀐 그래프/바인딩/타이밍/참조는 거부한다. 번역만 변경하면 resolved FText를 다시 얻으므로 fingerprint를 바꾸지 않는다. 에셋 이동/제거는 save migration 대상이다. soft path가 저장됐다는 이유만으로 cook되지는 않는다.
+
+schema 10 이하의 변경하지 않은 compiled Script는 fingerprint 계산에서 신규 `bContinueImmediately` 프로퍼티를 제외해 기존 해시 계약을 유지한다. schema 11로 재컴파일한 그래프는 schema와 데이터가 바뀌므로 과거 snapshot을 자동 이식하지 않는다. 기존 snapshot/새 schema 경계는 런타임 리뷰 대상이며 이번 작업에서 자동화 테스트를 실행하지 않았다.
 
 **현재 Subsystem에는 PlayFromSnapshot 관리 API가 없다.** Runner Restore를 직접 써서 UI/수명을 연결하는 하위 API 수준이다. Session 관리 재생과 통합하려면 별도 설계·검증해야 한다.
 

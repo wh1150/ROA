@@ -963,6 +963,17 @@ bool FTerDialogueCompiler::ParseSource(
 
 		FTerDialogueNodeData& Node = OutAsset.Nodes.AddDefaulted_GetRef();
 		Node.NodeId = FName(*NodeId);
+		if (NodeObject->HasField(TEXT("continueImmediately")))
+		{
+			const TSharedPtr<FJsonValue> ImmediateValue = NodeObject->TryGetField(TEXT("continueImmediately"));
+			if (SourceSchemaVersion < 11 || Type != TEXT("Line")
+				|| !ImmediateValue.IsValid() || ImmediateValue->Type != EJson::Boolean
+				|| !ImmediateValue->TryGetBool(Node.bContinueImmediately))
+			{
+				OutError = TEXT("continueImmediately requires a boolean on a Line in schemaVersion 11.");
+				return false;
+			}
+		}
 		if (!Schema.NodeTypes.Contains(Type))
 		{
 			OutError = FString::Printf(

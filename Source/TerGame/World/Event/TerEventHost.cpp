@@ -1,5 +1,8 @@
 #include "World/Event/TerEventHost.h"
 
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Components/SceneComponent.h"
 #include "Dialogue/TerDialoguePlaybackSubsystem.h"
 #include "Dialogue/TerDialoguePlaybackPolicy.h"
@@ -38,6 +41,7 @@ void ATerEventHost::BeginPlay()
 			RuntimePolicy = NewObject<UTerDialoguePlaybackPolicy>(this);
 			RuntimePolicy->bShowUI = false;
 			RuntimePolicy->bHideHUDDuringSession = false;
+			RuntimePolicy->bPublishSubtitles = true;
 			WorldProgress->OnProgressResolved.AddUniqueDynamic(this, &ThisClass::HandleProgressResolved);
 			ResetListener = Messages->RegisterListener<FTerWorldResetMessage>(
 				TerWorldResetTags::Message_Reset, this, &ThisClass::HandleWorldReset);
@@ -131,6 +135,21 @@ bool ATerEventHost::StartEvent(AActor* StartingPlayer)
 		return false;
 	}
 
+	UAbilitySystemComponent* PlayerASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
+	if (!PlayerASC)
+	{
+		PlayerASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player->GetPawn());
+	}
+	if (PlayerASC && PlayerASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead))
+	{
+		return false;
+	}
+	if (!PlayerASC)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Event host %s: player has no ASC; automatic death cancellation is unavailable."),
+			*GetPathName());
+	}
+
 	// Preparing belongs to Running too: no second request may enter during asynchronous loading.
 	EventState = ETerEventHostState::Running;
 	FTerDialoguePlayRequest Request;
@@ -140,11 +159,18 @@ bool ATerEventHost::StartEvent(AActor* StartingPlayer)
 	Request.Owner = this;
 	Request.Player = Player;
 	SessionPlayer = Player;
+	SessionPlayerASC = PlayerASC;
+	if (PlayerASC)
+	{
+		SessionPlayerDeathHandle = PlayerASC->RegisterGameplayTagEvent(
+			TerCombatGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved)
+			.AddUObject(this, &ThisClass::HandleSessionPlayerDeath);
+	}
 	ActiveSession = Playback->PlayDialogue(Request);
 	if (!ActiveSession)
 	{
 		EventState = ETerEventHostState::NotStarted;
-		SessionPlayer.Reset();
+		UnbindSessionPlayer();
 		UE_LOG(LogTer, Warning, TEXT("Event host %s: Dialogue request rejected."), *GetPathName());
 		return false;
 	}
@@ -224,8 +250,31 @@ void ATerEventHost::StopOwnedSession()
 		ActiveSession->OnFinished.RemoveDynamic(this, &ThisClass::HandleSessionFinished);
 		ActiveSession = nullptr;
 	}
-	SessionPlayer.Reset();
+	UnbindSessionPlayer();
 	bStoppingSession = false;
+}
+
+void ATerEventHost::UnbindSessionPlayer()
+{
+	if (UAbilitySystemComponent* ASC = SessionPlayerASC.Get())
+	{
+		ASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved)
+			.Remove(SessionPlayerDeathHandle);
+	}
+	SessionPlayerDeathHandle.Reset();
+	SessionPlayerASC.Reset();
+	SessionPlayer.Reset();
+}
+
+void ATerEventHost::HandleSessionPlayerDeath(FGameplayTag Tag, int32 Count)
+{
+	if (Count <= 0 || bEndingPlay || bStoppingSession || EventState != ETerEventHostState::Running)
+	{
+		return;
+	}
+
+	StopOwnedSession();
+	EventState = ETerEventHostState::NotStarted;
 }
 
 void ATerEventHost::HandleSessionFinished(ETerDialoguePlaybackState State, FText Error)
@@ -237,7 +286,7 @@ void ATerEventHost::HandleSessionFinished(ETerDialoguePlaybackState State, FText
 
 	ActiveSession->OnFinished.RemoveDynamic(this, &ThisClass::HandleSessionFinished);
 	ActiveSession = nullptr;
-	SessionPlayer.Reset();
+	UnbindSessionPlayer();
 	if (State != ETerDialoguePlaybackState::Completed)
 	{
 		EventState = ETerEventHostState::NotStarted;

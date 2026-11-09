@@ -1,4 +1,5 @@
 #include "Player/TerPlayerController.h"
+#include "Dialogue/TerDialoguePlaybackSubsystem.h"
 
 #include "Engine/GameInstance.h"
 #include "Engine/Engine.h"
@@ -86,6 +87,18 @@ void ATerPlayerController::SetCinematicInputActive(const UObject* CinematicReque
 	if (!OwnsCinematic(CinematicRequester, RequestId))
 	{
 		return;
+	}
+
+	if (bActive && !bCinematicInputBlocked)
+	{
+		if (UTerDialoguePlaybackSubsystem* Playback = GetWorld()->GetSubsystem<UTerDialoguePlaybackSubsystem>())
+		{
+			Playback->ClearEventLinesForPlayer(this);
+		}
+		if (!OwnsCinematic(CinematicRequester, RequestId))
+		{
+			return;
+		}
 	}
 
 	bCinematicInputBlocked = bActive;
