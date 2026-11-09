@@ -86,11 +86,15 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	const bool bInGuardArc = bHasRegenerativeArmor
 		&& CombatHitData.CanBeGuarded()
 		&& IsSourceInGuardArc(EffectContext);
+	
+	// Rifle Walker의 총격에는 항상 퍼펙트 가드 처리
+	static const FName RifleShotHitId(TEXT("RifleShot"));
+	const bool bHasGuardState = AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Guarding);
+	const bool bRifleShot = CombatHitData.GetHitId() == RifleShotHitId;
 	const bool bPerfectGuard = bInGuardArc
-		&& AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_PerfectGuard);
-	const bool bGuarding = bInGuardArc
-		&& (bPerfectGuard || AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Guarding));
-
+		&& (AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_PerfectGuard) || (bHasGuardState && bRifleShot));
+	const bool bGuarding = bInGuardArc && (bPerfectGuard || bHasGuardState);
+	
 	FTerDamageResolution Resolution;
 	Resolution.bHadRegenerativeArmor = bHasRegenerativeArmor && AbilitySystem->GetNumericAttribute(
 		UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()) > 0.0f;

@@ -198,6 +198,8 @@ protected:
 		const FVector& AttackDirection,
 		const FTerCombatReactionMontages* OneShotMontages = nullptr, 
 		bool bRestartSameReaction = false);
+	
+	virtual void AppendReactionPreservedAbilityTags(const FTerCombatReactionResult& Result, FGameplayTagContainer& PreservedAbilities) const;
 
 	/** Shared by state-specific receivers, including Walker armed/unarmed maps in R4b. */
 	UAnimMontage* ResolveStageReactionMontage(
