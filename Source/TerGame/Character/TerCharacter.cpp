@@ -1,5 +1,4 @@
 #include "Character/TerCharacter.h"
-#include "VFX/Hit/TerHitVFXComponent.h"
 
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "EnhancedInputComponent.h"
@@ -69,7 +68,6 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 	LockOnComponent = CreateDefaultSubobject<UTerLockOnComponent>(TEXT("LockOnComponent"));
 	LookAtComponent = CreateDefaultSubobject<UTerLookAtComponent>(TEXT("LookAtComponent"));
 	DamageReceiverComponent = CreateDefaultSubobject<UTerPlayerDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
-	CreateDefaultSubobject<UTerHitVFXComponent>(TEXT("ReceivedHitVFX"));
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerPlayerCombatComponent>(TEXT("CombatComponent"));
 	InteractionComponent = CreateDefaultSubobject<UTerInteractionComponent>(TEXT("InteractionComponent"));
