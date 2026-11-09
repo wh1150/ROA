@@ -163,6 +163,7 @@ private:
 	void HandleCombatReactionFinished(FTerCombatReactionResult Result);
 
 	void OnDrawMontageBlendedIn(UAnimMontage* Montage);
+	void OnDrawMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted);
 	void OnDrawMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	
 	void OnDodgeMontageEnded(UAnimMontage* Montage, bool bInterrupted);
