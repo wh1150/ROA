@@ -24,6 +24,9 @@
 #include "Player/TerPlayerTags.h"
 #include "Player/TerPlayerUIMessages.h"
 #include "Player/Component/TerLockOnTarget.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/Data/TerCharacterMovementProfile.h"
+#include "VFX/TerPlayerAfterimageComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -571,6 +574,17 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 			bDodgeSucceeded = true;
 			DisableJustDodgeDetector();
 			const ATerCharacter* Character = Cast<ATerCharacter>(GetOwner());
+			if (Character)
+			{
+				UTerPlayerAfterimageComponent* Afterimages = Character->GetAfterimageComponent();
+				const UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement();
+				if (Afterimages && Movement)
+				{
+					const UTerCharacterMovementProfile* Profile = Movement->GetLocomotionData();
+					Afterimages->PlayAfterimages(Profile->JustDodgeAfterimageDuration,
+						Profile->DashAfterimageSpawnInterval, Profile->DashAfterimageLifetime, true);
+				}
+			}
 			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character)
 			{
 				Sound->PlayAtLocation(TerSoundTags::Player_JustDodge, Character->GetActorLocation(), GetOwner());
