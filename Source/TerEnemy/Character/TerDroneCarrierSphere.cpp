@@ -6,6 +6,7 @@
 #include "Combat/Component/TerMonsterDamageReceiverComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
+#include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Common/TerDroneSquadComponent.h"
 #include "Common/TerDroneCarrierDeathComponent.h"
 #include "Data/TerEnemyAttributeSet.h"
@@ -79,11 +80,31 @@ UAbilitySystemComponent* ATerDroneCarrierSphere::GetAbilitySystemComponent() con
 
 bool ATerDroneCarrierSphere::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 {
-	const bool bHit = PowerState == ETerDroneCarrierPowerState::Active
-		&& DamageReceiverComponent && DamageReceiverComponent->ReceiveCombatHit(Request);
-	// 모체를 때리는 동안 드론이 더 자주 덮친다.
+	if (PowerState != ETerDroneCarrierPowerState::Active || !DamageReceiverComponent
+		|| (DeathComponent && DeathComponent->IsDying())) return false;
+	if (Request.DamageSpec.IsValid())
+	{
+		const FGameplayEffectContextHandle& Handle = Request.DamageSpec.Data->GetContext();
+		const FTerGameplayEffectContext* Context = FTerGameplayEffectContext::Extract(Handle);
+		const FTerCombatHitData* Data = Context ? Context->GetCombatHitData() : nullptr;
+		const FHitResult* Hit = Handle.GetHitResult();
+		if (Data && Data->GetHitId() == TEXT("DroneRideMinigun"))
+		{
+			if (DeathComponent && Hit) DeathComponent->ReceiveRideMinigunHit(Hit->ImpactPoint, Data->GetAttackDirection());
+			DroneSquad->NotifyOwnerAttacked();
+			return true; // 미니건은 장갑만 깎는다. HP·포이즈 피해 경로에는 전달하지 않는다.
+		}
+		if (Data && Data->GetHitId() == TEXT("DroneThrowExplosion")) return true;
+	}
+	const bool bHit = DamageReceiverComponent->ReceiveCombatHit(Request);
 	if (bHit) DroneSquad->NotifyOwnerAttacked();
 	return bHit;
+}
+
+bool ATerDroneCarrierSphere::TraceThrownDroneImpact(const FVector& Start, const FVector& End,
+	FHitResult& OutHit, bool& bOutCoreHit) const
+{
+	return DeathComponent && DeathComponent->TraceThrownDroneImpact(Start, End, OutHit, bOutCoreHit);
 }
 
 bool ATerDroneCarrierSphere::TryGetLockOnLocation(FVector& OutLocation) const
@@ -223,7 +244,7 @@ void ATerDroneCarrierSphere::UpdatePowerUp(const float DeltaSeconds)
 	{
 		// 발차기 직후 작게 흔들리고 원래 잠든 자세로 돌아온 뒤 떠오른다.
 		const float ImpactAlpha = FMath::Clamp(PowerUpElapsed / 0.65f, 0.0f, 1.0f);
-		const float ImpactShake = 1.2f * FMath::Sin(ImpactAlpha * PI) * FMath::Sin(ImpactAlpha * 6.0f * PI);
+		const float ImpactShake = 1.2f * FMath::Sin(ImpactAlpha * PI) * FMath::Sin(ImpactAlpha * 2.0f * PI);
 		HoverPivot->SetRelativeRotation(DormantPivotRotation + FRotator(ImpactShake, 0.0f, ImpactShake * 0.35f));
 		if (PowerUpElapsed >= NextFlickerTime)
 		{

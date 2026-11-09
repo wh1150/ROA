@@ -116,6 +116,8 @@ public:
 
 	/** 프로필 샷의 길이(마지막 키 시각). 없으면 0. */
 	float GetShotDuration(FGameplayTag ProfileTag) const;
+	/** 차기 샷이 중간에 끝나도, 마지막 키의 시선을 평소 카메라의 복귀 방향으로 넘긴다. */
+	void PrepareKickReturn();
 
 	/** 탑승(Ride.Mount)·조종(Ride.Steer)·차기(Ride.Kick) 기본 샷(Ter.Camera.Profile.*). Shots에 같은 프로필이 없으면 이것을 쓴다.
 	 * 블루프린트의 Shots를 채울 때 출발점으로 쓴다. */
@@ -130,6 +132,7 @@ protected:
 	TMap<FGameplayTag, FTerRideShot> Shots;
 
 private:
+	friend class FTerDroneKickCameraReturnTest;
 	/** Shots에 있으면 그것을, 없으면 기본 샷을 OutShot에 담는다. 둘 다 없으면 false. */
 	bool ResolveShot(FGameplayTag ProfileTag, FTerRideShot& OutShot) const;
 	void StartShot(const FTerRideShot& Shot, int32 RequestId, AActor* Target);

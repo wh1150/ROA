@@ -43,8 +43,9 @@ void UTerPlayerAbilitySystemComponent::HandlePlayerAbilityEnded(const FAbilityEn
 void UTerPlayerAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag& InputTag)
 {
 	ABILITYLIST_SCOPE_LOCK();
-	// Session interactions consume action input without buffering attacks or held guard.
-	if (HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)
+	// Interactions consume action input without buffering attacks or held guard.
+	if (HasMatchingGameplayTag(TerPlayerTags::State_Action_Interact)
+		|| HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)
 		|| HasMatchingGameplayTag(TerPlayerTags::State_Action_Portal))
 	{
 		return;

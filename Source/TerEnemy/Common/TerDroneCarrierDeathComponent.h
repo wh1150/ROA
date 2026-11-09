@@ -43,11 +43,16 @@ public:
 	bool BeginDeath(const FVector& AttackDirection);
 
 	bool IsDying() const { return Phase != ETerDroneCarrierDeathPhase::None; }
+	/** 탑승 미니건의 유효 명중. 같은 표면 조각의 다섯 번째 명중에서 장갑을 떼어낸다. */
+	void ReceiveRideMinigunHit(const FVector& ImpactPoint, const FVector& ShotDirection);
+	/** 남아 있는 장갑과 코어 중 진행선에 먼저 닿는 표면. 열린 장갑 안쪽에서만 코어 명중을 허용한다. */
+	bool TraceThrownDroneImpact(const FVector& Start, const FVector& End, FHitResult& OutHit, bool& bOutCoreHit) const;
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 protected:
+	virtual void BeginPlay() override;
 	// --------- 메시 ---------
 	/** 본체 컴포넌트 이름(BP). 조각은 이 컴포넌트의 변환을 그대로 쓴다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Mesh")
@@ -170,7 +175,7 @@ protected:
 	TSubclassOf<ATerStrafeDrone> CorpseDroneClass;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Explode", meta=(ClampMin="0"))
-	int32 CorpseCount = 3;
+	int32 CorpseCount = 8;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Explode", meta=(Units="cm/s"))
 	float CorpseEjectSpeed = 900.0f;
@@ -188,6 +193,17 @@ protected:
 	float CutFaceMinHeat = 0.12f;
 
 private:
+	friend class FTerDroneCarrierArmorTest;
+	friend class FTerDroneCarrierWeakPointTest;
+	static constexpr uint8 ArmorHitsToBreak = 5;
+	bool PrepareArmorPieces();
+	void ShowArmorPieces();
+	void SpawnArmorSpark();
+	void PopArmorPiece(UStaticMeshComponent* Piece, const FVector& HolePoint);
+	TMap<TWeakObjectPtr<UStaticMeshComponent>, uint8> ArmorHitCounts;
+	FTimerHandle ArmorPrepareTimer;
+	FTimerHandle ArmorSparkTimer;
+	bool bArmorVisible = false;
 	UStaticMeshComponent* AddPiece(UStaticMesh* Mesh, const FTransform& Relative, UMaterialInterface* HullMaterial);
 	void PopPanel(int32 Index);
 	void SpawnHoleFX();

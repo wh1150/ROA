@@ -4,6 +4,8 @@
 #include "Components/ActorComponent.h"
 #include "TerRideAimComponent.generated.h"
 
+class UAnimInstance;
+
 /**
  * 탑승 중 조준 상태를 애님 BP에 알린다(검을 상하좌우로 꺾는 포즈용).
  * 탑승 어빌리티가 값을 채운다. 캐릭터에 미리 붙여 두면 그대로 쓰고, 없으면 탑승 중에만 생긴다.
@@ -40,5 +42,13 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category="Ride")
 	float AimPitchDelta = 0.0f;
 
+	/** 게임 스레드의 애님 BP Update에서 읽고, AnimGraph에는 복사된 값만 전달한다. */
+	UFUNCTION(BlueprintCallable, Category="Ride", meta=(DefaultToSelf="Animation"))
+	static void GetSteeringPose(UAnimInstance* Animation, bool& bActive, float& Yaw, float& Pitch);
+
+	void UpdateSteeringPose(const FRotator& AimDelta, float DeltaSeconds);
 	void Reset();
+
+private:
+	FVector2D SteeringPose = FVector2D::ZeroVector;
 };

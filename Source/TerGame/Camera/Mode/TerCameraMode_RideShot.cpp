@@ -4,6 +4,8 @@
 #include "Camera/TerCameraTags.h"
 #include "Combat/Ride/TerRideable.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Controller.h"
+#include "GameFramework/Pawn.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerCameraMode_RideShot)
 
@@ -127,6 +129,32 @@ float UTerCameraMode_RideShot::GetShotDuration(const FGameplayTag ProfileTag) co
 {
 	FTerRideShot Shot;
 	return ResolveShot(ProfileTag, Shot) ? Shot.GetDuration() : 0.0f;
+}
+
+void UTerCameraMode_RideShot::PrepareKickReturn()
+{
+	const APawn* Pawn = Cast<APawn>(GetTargetActor());
+	AController* Controller = Pawn ? Pawn->GetController() : nullptr;
+	if (!Controller || ActiveRequestId == INDEX_NONE || ActiveShot.Keys.IsEmpty()) return;
+
+	// 클릭 당시의 월드 지점이나 현재 재생 중인 중간 키를 복귀 기준으로 고정하지 않는다.
+	const FTerRideShotKey& Key = ActiveShot.Keys.Last();
+	const FVector Pivot = ResolvePivot(ActiveShot);
+	const AActor* Target = ShotTarget.Get();
+	const FVector TargetLocation = Target ? Target->GetActorLocation() : (bHasLastTargetLocation ? LastTargetLocation : Pivot);
+	const FVector ToTarget = TargetLocation - Pivot;
+	float OrbitReferenceYaw = ReferenceYaw;
+	if (Key.TrackTargetWeight > 0.0f && ToTarget.SizeSquared2D() > 1.0)
+	{
+		OrbitReferenceYaw += FMath::FindDeltaAngleDegrees(ReferenceYaw, static_cast<float>(ToTarget.Rotation().Yaw)) * Key.TrackTargetWeight;
+	}
+	const FVector EndLocation = Pivot + FRotator(Key.OrbitPitch, OrbitReferenceYaw + Key.OrbitYaw, 0.0f).Vector() * Key.Distance;
+	const FVector LookTarget = FMath::Lerp(Pivot, TargetLocation, Key.TargetFocusWeight);
+	FRotator EndRotation = (LookTarget - EndLocation).Rotation();
+	EndRotation.Pitch = FMath::ClampAngle(EndRotation.Pitch, ViewPitchMin, ViewPitchMax);
+	EndRotation.Roll = 0.0;
+	// 위치는 기존 스택 블렌드로 따라가고, 해제 후에는 이 방향에서 플레이어 입력을 이어받는다.
+	Controller->SetControlRotation(EndRotation);
 }
 
 void UTerCameraMode_RideShot::OnActivation()
@@ -317,6 +345,7 @@ void UTerCameraMode_RideShot::UpdateView(const float DeltaTime)
 		View.FieldOfView = FMath::Lerp(ShotBlendFromFov, View.FieldOfView, Alpha);
 		bShotBlending = Alpha < 1.0f;
 	}
-	View.ControlRotation = View.Rotation;
+	// 요청이 끝나 블렌드아웃하는 동안에는 플레이어의 시점 입력을 더 이상 덮어쓰지 않는다.
+	View.ControlRotation = Request ? View.Rotation : GetPivotRotation();
 	View.bPreserveMovementReferenceYaw = false;
 }

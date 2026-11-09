@@ -1,4 +1,6 @@
 #include "Character/TerStrafeDrone.h"
+#include "Character/TerDroneCarrierSphere.h"
+#include "Data/TerEnemyAttributeSet.h"
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -10,8 +12,12 @@
 #include "Common/TerRandomMuzzleFlashComponent.h"
 #include "Character/TerCharacter.h"
 #include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/ChildActorComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Physics/TerPhysics.h"
+#include "PhysicsEngine/BodyInstance.h"
 #include "Player/Abilities/TerGameplayAbility_RideDrone.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -152,10 +158,26 @@ ATerStrafeDrone::ATerStrafeDrone()
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> ShellEjection(TEXT("/Game/GunFX/NiagaraSystem/Ejections/SingleBurst/NS_Ejection_SMG_SingleBurst"));
 	BulletTrailFX = BulletTrail.Object;
 	ShellEjectionFX = ShellEjection.Object;
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> SwordPlant(TEXT("/Game/GunFX/NiagaraSystem/ImpactFX/Metal/NS_Impact_Metal_High"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> SwordSpark(TEXT("/Game/GunFX/NiagaraSystem/ImpactFX/Metal/NS_Impact_Metal_Med"));
+	SwordPlantFX = SwordPlant.Object;
+	SwordSparkFX = SwordSpark.Object;
 	AimCone->SetStaticMesh(ConeMesh.Object);
 	AimCone->SetMaterial(0, ConeMaterial.Object);
 	AimDot->SetStaticMesh(DotMesh.Object);
 	AimDot->SetMaterial(0, DotMaterial.Object);
+
+	AimScan = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("AimScan"));
+	AimScan->SetupAttachment(SceneRoot);
+	// 발사된 광선은 월드에 남고, 다음 광선만 현재 렌즈/원뿔에서 새로 발사된다.
+	AimScan->SetAbsolute(true, true, true);
+	AimScan->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	AimScan->SetGenerateOverlapEvents(false);
+	AimScan->SetCanEverAffectNavigation(false);
+	AimScan->SetCastShadow(false);
+	AimScan->SetVisibility(false);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> ScanRayMesh(TEXT("/Game/Ter/Enemy/Drone/FX/SM_DroneAimScanRay"));
+	AimScan->SetStaticMesh(ScanRayMesh.Object);
 }
 
 UAbilitySystemComponent* ATerStrafeDrone::GetAbilitySystemComponent() const
@@ -166,6 +188,7 @@ UAbilitySystemComponent* ATerStrafeDrone::GetAbilitySystemComponent() const
 void ATerStrafeDrone::BeginPlay()
 {
 	Super::BeginPlay();
+	InitializeAimScan();
 
 	TInlineComponentArray<USkeletalMeshComponent*> Meshes(this);
 	for (USkeletalMeshComponent* Mesh : Meshes)
@@ -227,6 +250,12 @@ void ATerStrafeDrone::SetState(const ETerStrafeDroneState NewState)
 {
 	State = NewState;
 	StateTime = 0.0f;
+	AimScan->SetVisibility(false);
+	if (State == ETerStrafeDroneState::AimCharging)
+	{
+		for (FAimScanRay& Ray : AimScanRays) Ray = {};
+		NextAimScanRay = 0;
+	}
 	if (!IsAimedAttacking())
 	{
 		AimCone->SetVisibility(false);
@@ -321,6 +350,7 @@ void ATerStrafeDrone::PowerDown()
 	BarrelTarget = 0.0f;
 	AimCone->SetVisibility(false);
 	AimDot->SetVisibility(false);
+	AimScan->SetVisibility(false);
 	// 공격 중이던 드론은 맞은 것처럼 그대로 날아가 떨어진다. 떠 있던 드론은 점멸이 끝나면 떨어진다.
 	if (State == ETerStrafeDroneState::Strafing || State == ETerStrafeDroneState::Recovering)
 	{
@@ -346,12 +376,20 @@ void ATerStrafeDrone::BlowApart(const FVector& InVelocity, const float Lifetime)
 	if (CachedDroneMesh && CachedDroneMesh->GetPhysicsAsset())
 	{
 		BreakApart(GetActorLocation());
-		// 폭발 속도를 모든 파편에 더한다.
-		CachedDroneMesh->SetAllPhysicsLinearVelocity(InVelocity, true);
-		if (CachedMinigunMesh && CachedMinigunMesh->IsSimulatingPhysics()) CachedMinigunMesh->SetAllPhysicsLinearVelocity(InVelocity, true);
+		// 구체에서 나온 시체는 분해 충격과 폭발 속도를 합친 뒤 원래의 1/6에서 80%로 줄인다.
+		for (USkeletalMeshComponent* Mesh : { CachedDroneMesh.Get(), CachedMinigunMesh.Get() })
+		{
+			if (!Mesh || !Mesh->IsSimulatingPhysics()) continue;
+			for (FBodyInstance* Body : Mesh->Bodies)
+			{
+				if (Body)
+					Body->SetLinearVelocity((Body->GetUnrealWorldVelocity() + InVelocity) * (0.8 / 6.0), false);
+			}
+		}
 	}
 	else
 	{
+		Velocity *= 0.8 / 6.0;
 		StartCrash(FVector::ZeroVector);
 	}
 }
@@ -542,10 +580,23 @@ void ATerStrafeDrone::FinishAimedAttack()
 
 void ATerStrafeDrone::UpdateAimVisual(const float Alpha)
 {
+	const FVector Origin = CachedDroneMesh->GetSocketTransform(TerStrafeDronePrivate::BodyBone).TransformPosition(AimLensOffset);
+	if (State == ETerStrafeDroneState::AimCharging)
+	{
+		AimCone->SetVisibility(false);
+		AimDot->SetVisibility(false);
+		const FVector ToTarget = AimedTargetPoint - Origin;
+		const double Distance = FMath::Max(ToTarget.Size(), 1.0);
+		// 기존 원뿔의 반경을 그대로 사용한다. 각 광선은 새로 뽑은 방향에서 수명 동안 회전하지 않는다.
+		const double Radius = FMath::Lerp(Distance * FMath::Tan(FMath::DegreesToRadians(AimConeHalfAngle)), 2.0, (double)Alpha);
+		// 마지막 1/3에서 스캔 색을 집속 레이저의 빨간색으로 전환한다.
+		AimScan->SetCustomPrimitiveDataFloat(0, FMath::Clamp(Alpha * 3.0f - 2.0f, 0.0f, 1.0f));
+		UpdateAimScan(Origin, ToTarget.GetSafeNormal(), FMath::Atan(Radius / Distance));
+		return;
+	}
 	static const FName FocusName(TEXT("Focus"));
 	// 넓은 원뿔은 끝으로 갈수록 옅고, 집속할수록 끝까지 선명해진다.
 	if (AimConeMID) AimConeMID->SetScalarParameterValue(FocusName, Alpha);
-	const FVector Origin = CachedDroneMesh->GetSocketTransform(TerStrafeDronePrivate::BodyBone).TransformPosition(AimLensOffset);
 	// 조준이 고정된 뒤에는 탄이 나갈 방향으로 끝까지 뻗는다. 캐릭터가 피하면 그 너머 바닥에 닿는다.
 	FVector End = State == ETerStrafeDroneState::AimBurst
 		? Origin + LockedFireDirection * TerStrafeDronePrivate::ShotRange : AimedTargetPoint;
@@ -577,6 +628,58 @@ void ATerStrafeDrone::UpdateAimVisual(const float Alpha)
 	AimDot->SetWorldLocation(End);
 	AimDot->SetWorldScale3D(FVector(0.04));
 	AimDot->SetVisibility(bHit);
+}
+
+void ATerStrafeDrone::InitializeAimScan()
+{
+	AimScan->SetNumCustomDataFloats(1);
+	AimScan->PreAllocateInstancesMemory(AimScanRayCount);
+	for (int32 Index = AimScan->GetInstanceCount(); Index < AimScanRayCount; ++Index)
+	{
+		AimScan->AddInstance(FTransform(FQuat::Identity, FVector::ZeroVector, FVector::ZeroVector));
+	}
+}
+
+void ATerStrafeDrone::UpdateAimScan(const FVector& Origin, const FVector& Direction, const float HalfAngleRadians)
+{
+	using namespace TerStrafeDronePrivate;
+	if (!AimScan->GetStaticMesh() || Direction.IsNearlyZero()) return;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerDroneAimScan), false, this);
+	Params.AddIgnoredActor(GetOwner());
+	const ACharacter* Target = Cast<ACharacter>(AimedTarget.Get());
+	UCapsuleComponent* Capsule = Target ? Target->GetCapsuleComponent() : nullptr;
+	const double MinDot = FMath::Cos(HalfAngleRadians);
+	// 프레임 지연이 있어도 무제한으로 따라잡지 않는다. 풀은 재사용하고 새 광선만 충돌을 확인한다.
+	constexpr int32 MaxNewRaysPerUpdate = 6;
+	int32 Spawned = 0;
+	const int32 StartIndex = NextAimScanRay;
+	for (int32 Offset = 0; Offset < AimScanRayCount; ++Offset)
+	{
+		const int32 Index = (StartIndex + Offset) % AimScanRayCount;
+		FAimScanRay& Ray = AimScanRays[Index];
+		// 원뿔이 좁아지거나 축이 바뀌면 범위를 벗어난 이전 광선은 즉시 지운다.
+		if (FVector::DotProduct(Ray.Direction, Direction) < MinDot - UE_SMALL_NUMBER) Ray.ExpiresAt = -1.0f;
+		if (Ray.ExpiresAt <= StateTime && Spawned < MaxNewRaysPerUpdate)
+		{
+			Ray.Direction = FMath::VRandCone(Direction, HalfAngleRadians);
+			FVector End = Origin + Ray.Direction * ShotRange;
+			FHitResult Hit;
+			if (GetWorld()->LineTraceSingleByChannel(Hit, Origin, End, ECC_Visibility, Params)) End = Hit.ImpactPoint;
+			// 캐릭터는 Visibility를 막지 않으므로 몸에서도 레이저가 끝나게 한다.
+			if (Capsule && Capsule->LineTraceComponent(Hit, Origin, End, Params)) End = Hit.ImpactPoint;
+			const double Width = FMath::FRandRange(0.35f, 1.1f);
+			AimScan->UpdateInstanceTransform(Index,
+				FTransform(Ray.Direction.Rotation(), Origin, FVector((End - Origin).Size() / 100.0, Width, Width)), true, false, true);
+			Ray.ExpiresAt = StateTime + FMath::FRandRange(0.035f, 0.075f);
+			Ray.Brightness = FMath::FRandRange(0.5f, 1.3f);
+			NextAimScanRay = (Index + 1) % AimScanRayCount;
+			++Spawned;
+		}
+		const float Fade = FMath::Clamp((Ray.ExpiresAt - StateTime) / 0.012f, 0.0f, 1.0f);
+		AimScan->SetCustomDataValue(Index, 0, Ray.Brightness * Fade, false);
+	}
+	AimScan->SetVisibility(true);
+	AimScan->MarkRenderInstancesDirty();
 }
 
 void ATerStrafeDrone::TickAimedAttack(const float DeltaSeconds)
@@ -1005,6 +1108,7 @@ void ATerStrafeDrone::ForceCrash()
 
 void ATerStrafeDrone::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	GetWorldTimerManager().ClearTimer(SwordSparkTimer);
 	// 탑승자가 붙은 채로 사라지면 탑승자가 허공에 매달리지 않게 끝을 알린다.
 	if (bRideActive) EndRide(ETerRideEndReason::Destroyed);
 	Super::EndPlay(EndPlayReason);
@@ -1049,12 +1153,43 @@ void ATerStrafeDrone::NotifyRiderMounted()
 
 void ATerStrafeDrone::BeginThrowWindup()
 {
-	if (bRideActive && IsRidden()) bThrowWindup = true;
+	if (bRideActive && IsRidden())
+	{
+		bThrowWindup = true;
+		GetWorldTimerManager().ClearTimer(SwordSparkTimer);
+	}
 }
 
-void ATerStrafeDrone::NotifySwordPlanted()
+void ATerStrafeDrone::NotifySwordPlanted(const FVector& SwordGripLocation)
 {
-	if (bRideActive && State == ETerStrafeDroneState::Startled) EnterRidden();
+	if (!bRideActive || State != ETerStrafeDroneState::Startled) return;
+	EnterRidden();
+	if (!CachedDroneMesh) return;
+
+	// 기체 메시는 NoCollision이므로 물리 바디 트레이스 대신 PhysicsAsset의 표면을 직접 찾는다.
+	// 검을 쥔 손에서 가장 가까운 지점을 한 번만 구하고, 이후에는 해당 본을 따라간다.
+	FClosestPointOnPhysicsAsset Hit;
+	if (!CachedDroneMesh->GetClosestPointOnPhysicsAsset(SwordGripLocation, Hit, false)) return;
+	SwordImpactBone = Hit.BoneName;
+	const FTransform Body = CachedDroneMesh->GetSocketTransform(SwordImpactBone);
+	SwordImpactLocation = Body.InverseTransformPosition(Hit.ClosestWorldPosition);
+	SwordImpactRotation = Body.InverseTransformVectorNoScale(Hit.Normal).Rotation();
+	PlaySwordImpact(SwordPlantFX);
+	GetWorldTimerManager().SetTimer(SwordSparkTimer, this, &ThisClass::PlaySwordSpark, FMath::FRandRange(0.8f, 1.6f));
+}
+
+void ATerStrafeDrone::PlaySwordImpact(UNiagaraSystem* System)
+{
+	if (!System || !CachedDroneMesh) return;
+	UNiagaraFunctionLibrary::SpawnSystemAttached(System, CachedDroneMesh, SwordImpactBone,
+		SwordImpactLocation, SwordImpactRotation, EAttachLocation::KeepRelativeOffset, true, true, ENCPoolMethod::AutoRelease);
+}
+
+void ATerStrafeDrone::PlaySwordSpark()
+{
+	if (!bRideActive || !IsRidden() || bThrowWindup) return;
+	PlaySwordImpact(SwordSparkFX);
+	GetWorldTimerManager().SetTimer(SwordSparkTimer, this, &ThisClass::PlaySwordSpark, FMath::FRandRange(0.8f, 1.6f));
 }
 
 void ATerStrafeDrone::EnterRidden()
@@ -1079,6 +1214,7 @@ void ATerStrafeDrone::EnterRidden()
 void ATerStrafeDrone::EndRide(const ETerRideEndReason Reason)
 {
 	if (!bRideActive || bEndingRide) return;
+	GetWorldTimerManager().ClearTimer(SwordSparkTimer);
 	bEndingRide = true;
 	bRideActive = false;
 	const TWeakObjectPtr<AActor> Rider = RideRider;
@@ -1297,22 +1433,51 @@ void ATerStrafeDrone::TickThrown(const float DeltaSeconds)
 	const FCollisionShape Shape = FCollisionShape::MakeSphere(ThrowHitRadius);
 
 	// 지형은 Visibility 채널로, 적은 플레이어 공격 프로필(Enemy 오브젝트와 겹침)로 찾아 더 먼저 닿는 쪽에서 폭발한다.
-	FHitResult Geometry;
-	const bool bGeometry = World->SweepSingleByChannel(Geometry, Old, New, FQuat::Identity, ECC_Visibility, Shape, Params);
 	TArray<FHitResult> Overlaps;
 	World->SweepMultiByProfile(Overlaps, Old, New, FQuat::Identity, TEXT("PlayerAttack"), Shape, Params);
-	double ImpactTime = bGeometry ? Geometry.Time : 2.0;
+	double ImpactTime = 2.0;
+	FHitResult CoreImpact;
+	bool bCoreImpact = false;
+	TArray<ATerDroneCarrierSphere*, TInlineAllocator<2>> CheckedCarriers;
 	for (const FHitResult& Hit : Overlaps)
 	{
 		AActor* Victim = Hit.GetActor();
 		const APawn* VictimPawn = Cast<APawn>(Victim);
 		if (!Victim || Victim == this || Victim == Rider || (VictimPawn && VictimPawn->IsPlayerControlled())
 			|| !Victim->Implements<UTerDamageable>()) continue;
-		ImpactTime = FMath::Min(ImpactTime, (double)Hit.Time);
+		if (ATerDroneCarrierSphere* Carrier = Cast<ATerDroneCarrierSphere>(Victim))
+		{
+			Params.AddIgnoredActor(Carrier); // 큰 피격 상자는 후보 검색에만 쓰고 실제 표면으로 충돌을 정한다.
+			if (CheckedCarriers.Contains(Carrier)) continue;
+			CheckedCarriers.Add(Carrier);
+			TInlineComponentArray<UChildActorComponent*> CarrierChildren;
+			Carrier->GetComponents(CarrierChildren, true);
+			for (const UChildActorComponent* Child : CarrierChildren) Params.AddIgnoredActor(Child->GetChildActor());
+			FHitResult Surface;
+			bool bCore = false;
+			if (Carrier->TraceThrownDroneImpact(Old, New, Surface, bCore) && Surface.Time < ImpactTime)
+			{
+				ImpactTime = Surface.Time;
+				CoreImpact = Surface;
+				bCoreImpact = bCore;
+			}
+		}
+		else if (Hit.Time < ImpactTime)
+		{
+			ImpactTime = Hit.Time;
+			bCoreImpact = false;
+		}
+	}
+	FHitResult Geometry;
+	if (World->SweepSingleByChannel(Geometry, Old, New, FQuat::Identity, ECC_Visibility, Shape, Params)
+		&& Geometry.Time < ImpactTime)
+	{
+		ImpactTime = Geometry.Time;
+		bCoreImpact = false;
 	}
 	if (ImpactTime <= 1.0)
 	{
-		Explode(Old + Step * FMath::Clamp(ImpactTime, 0.0, 1.0));
+		Explode(Old + Step * FMath::Clamp(ImpactTime, 0.0, 1.0), bCoreImpact ? &CoreImpact : nullptr);
 		return;
 	}
 
@@ -1324,7 +1489,7 @@ void ATerStrafeDrone::TickThrown(const float DeltaSeconds)
 	if (ThrowTravelled >= ThrowRange) Explode(New);
 }
 
-void ATerStrafeDrone::Explode(const FVector& Location)
+void ATerStrafeDrone::Explode(const FVector& Location, const FHitResult* CoreImpact)
 {
 	if (State != ETerStrafeDroneState::Thrown) return;
 	UWorld* World = GetWorld();
@@ -1379,6 +1544,14 @@ void ATerStrafeDrone::Explode(const FVector& Location)
 		HitParams.FixedDamage = ThrowExplosionDamage;
 		HitParams.PoiseDamage = ThrowExplosionPoiseDamage;
 		HitParams.ReactionStage = TerCombatGameplayTags::Reaction_Medium;
+		if (CoreImpact && CoreImpact->GetActor() == Victim)
+		{
+			UAbilitySystemComponent* VictimASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Victim);
+			HitParams.HitResult = *CoreImpact;
+			HitParams.HitId = TEXT("DroneCoreExplosion");
+			HitParams.FixedDamage = VictimASC
+				? FMath::Max(1.0f, VictimASC->GetNumericAttribute(UTerEnemyAttributeSet::GetHealthAttribute())) * 2.0f : 1.0f;
+		}
 		FTerCombatHitDispatcher::Dispatch(HitParams);
 	}
 

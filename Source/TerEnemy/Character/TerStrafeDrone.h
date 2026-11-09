@@ -13,6 +13,7 @@ class UAIHurtboxComponent;
 class UAnimMontage;
 class UBoxComponent;
 class UCurveFloat;
+class UInstancedStaticMeshComponent;
 class UTerCameraMode;
 class UMaterialInstanceDynamic;
 class UNiagaraSystem;
@@ -78,7 +79,7 @@ public:
 	virtual bool BeginRide(AActor* Rider) override;
 	virtual void NotifyRiderMounted() override;
 	virtual void BeginThrowWindup() override;
-	virtual void NotifySwordPlanted() override;
+	virtual void NotifySwordPlanted(const FVector& SwordGripLocation) override;
 	virtual void EndRide(ETerRideEndReason Reason) override;
 	virtual FTerRideEndedDelegate& GetOnRideEnded() override { return OnRideEnded; }
 	virtual USceneComponent* GetRideAnchor(FName& OutSocket, FTransform& OutRelative) const override;
@@ -178,6 +179,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Drone|Aimed Attack")
 	TObjectPtr<UStaticMeshComponent> AimDot;
+
+	/** 조준 중 렌즈에서 무작위 방향으로 짧게 발사되는 레이저 풀. 피해 판정은 없다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Drone|Aimed Attack")
+	TObjectPtr<UInstancedStaticMeshComponent> AimScan;
 
 	/** DroneMesh의 body 본 기준, 정면 상단 큰 렌즈 중심. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Aimed Attack")
@@ -426,7 +431,7 @@ protected:
 
 	/** 동력을 잃은 뒤 하강 속도. 낮을수록 오래 조종할 수 있다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride", meta=(Units="cm/s", ClampMin="1"))
-	float RideDescentSpeed = 90.0f;
+	float RideDescentSpeed = 117.0f;
 
 	/** 액터 원점이 지면에서 이 높이 이내로 내려오면 바닥에 닿은 것으로 본다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Ride", meta=(Units="cm", ClampMin="0"))
@@ -615,6 +620,8 @@ private:
 	void TickStrafe(float DeltaSeconds);
 	void TickAimedAttack(float DeltaSeconds);
 	void UpdateAimVisual(float Alpha);
+	void InitializeAimScan();
+	void UpdateAimScan(const FVector& Origin, const FVector& Direction, float HalfAngleRadians);
 	void FinishAimedAttack();
 	/** 현재 위치에서 대상까지의 기총소사 경로를 만든다. */
 	void BuildStrafePath();
@@ -627,10 +634,12 @@ private:
 	void TickStartled(float DeltaSeconds);
 	void TickRidden(float DeltaSeconds);
 	void EnterRidden();
+	void PlaySwordImpact(UNiagaraSystem* System);
+	void PlaySwordSpark();
 	void TickThrown(float DeltaSeconds);
 	void EnterThrown();
 	/** 던진 드론의 폭발: 반경 안의 구체·다른 드론·적에게 피해를 주고 분해된다. */
-	void Explode(const FVector& Location);
+	void Explode(const FVector& Location, const FHitResult* CoreImpact = nullptr);
 	/** 조종 중 미니건이 향한 방향으로 빨간 레이저를 보인다. */
 	void UpdateRideLaser();
 	/**
@@ -684,11 +693,31 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> AimConeMID;
 
+	static constexpr int32 AimScanRayCount = 16;
+	struct FAimScanRay
+	{
+		FVector Direction = FVector::ZeroVector;
+		float ExpiresAt = -1.0f;
+		float Brightness = 0.0f;
+	};
+	FAimScanRay AimScanRays[AimScanRayCount];
+	int32 NextAimScanRay = 0;
+	friend class FTerDroneAimScanTest;
+
 	float LedFlashRemaining = 0.0f;
 
 	// 탑승
 	FTerRideEndedDelegate OnRideEnded;
 	TWeakObjectPtr<AActor> RideRider;
+	UPROPERTY()
+	TObjectPtr<UNiagaraSystem> SwordPlantFX;
+	UPROPERTY()
+	TObjectPtr<UNiagaraSystem> SwordSparkFX;
+	FTimerHandle SwordSparkTimer;
+	FName SwordImpactBone;
+	/** 검이 닿은 표면 위치와 법선. 드론 몸통 본 기준으로 보관한다. */
+	FVector SwordImpactLocation = FVector::ZeroVector;
+	FRotator SwordImpactRotation = FRotator::ZeroRotator;
 	bool bRideActive = false;
 	/** 이번 탑승에서 탑승자가 올라타기를 마치고 붙었는지(당황한 상승 속도를 고른다). */
 	bool bRiderMounted = false;
@@ -742,6 +771,7 @@ private:
 	};
 	FPlayerBulletHitState PlayerBulletHits;
 	friend class FTerDroneBulletHitBudgetTest;
+	friend class FTerDroneCarrierWeakPointTest;
 
 	UPROPERTY(VisibleInstanceOnly, Category="Drone")
 	ETerStrafeDroneState State = ETerStrafeDroneState::Inactive;

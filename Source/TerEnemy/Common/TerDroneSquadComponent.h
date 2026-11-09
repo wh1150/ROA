@@ -47,8 +47,8 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneSquad")
 	TSubclassOf<ATerStrafeDrone> DroneClass;
 
-	/** 한 전투에서 내보낼 수 있는 총 드론 수. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneSquad", meta=(ClampMin="0"))
+	/** 한 전투에서 내보낼 수 있는 총 드론 수. -1이면 무제한이며 남은 수도 -1을 반환한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="DroneSquad", meta=(ClampMin="-1"))
 	int32 TotalDrones = 15;
 
 	/** 동시에 떠 있는 최대 수. */

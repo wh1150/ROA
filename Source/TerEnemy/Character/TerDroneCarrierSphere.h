@@ -44,12 +44,14 @@ UCLASS()
 class TERENEMY_API ATerDroneCarrierSphere : public APawn, public IAbilitySystemInterface, public ITerDamageable, public ITerLockOnTarget, public ITerTargetInfoProvider, public ITerInteractable
 {
 	GENERATED_BODY()
+	friend class FTerDroneCarrierWeakPointTest;
 
 public:
 	ATerDroneCarrierSphere();
 
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
+	bool TraceThrownDroneImpact(const FVector& Start, const FVector& End, FHitResult& OutHit, bool& bOutCoreHit) const;
 	virtual bool TryGetLockOnLocation(FVector& OutLocation) const override;
 	virtual UTerTargetInfoViewModel* CreateTargetInfoViewModel(UObject* Outer) override;
 	virtual void Tick(float DeltaSeconds) override;

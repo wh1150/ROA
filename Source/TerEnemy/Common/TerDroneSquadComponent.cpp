@@ -72,7 +72,7 @@ void UTerDroneSquadComponent::TickComponent(const float DeltaTime, const ELevelT
 	{
 		if (IsValid(Drone) && Drone->IsAlive()) ++Alive;
 	}
-	if (Alive < MaxActive && RemainingDrones > 0 && GetWorld()->GetTimeSeconds() >= NextLaunchTime)
+	if (Alive < MaxActive && RemainingDrones != 0 && GetWorld()->GetTimeSeconds() >= NextLaunchTime)
 	{
 		LaunchDrone();
 	}
@@ -172,7 +172,7 @@ void UTerDroneSquadComponent::LaunchDrone()
 	const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
 	const FVector SideDir = (Right * (Side == 0 ? 1.0 : -1.0) + Forward * 0.35).GetSafeNormal();
 
-	--RemainingDrones;
+	if (RemainingDrones > 0) --RemainingDrones;
 	NextLaunchTime = GetWorld()->GetTimeSeconds() + LaunchInterval;
 	Drone->SetFocusTarget(Target.Get());
 	Drone->Launch(GetBodyCenter(), SideDir);

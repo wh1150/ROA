@@ -16,6 +16,7 @@
 #include "Player/Abilities/TerAbilityTask_RideAimTick.h"
 #include "Player/Component/TerLockOnComponent.h"
 #include "Player/Component/TerRideAimComponent.h"
+#include "Player/Component/TerDroneKickRecoveryComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "Camera/Mode/TerCameraMode_RideShot.h"
 #include "Camera/TerCameraTags.h"
@@ -433,6 +434,7 @@ void UTerGameplayAbility_RideDrone::TickAim()
 			const FRotator Delta = (DroneAim - Target->GetActorRotation()).GetNormalized();
 			Comp->AimYawDelta = Delta.Yaw;
 			Comp->AimPitchDelta = Delta.Pitch;
+			Comp->UpdateSteeringPose(Delta, RideWorld->GetDeltaSeconds());
 		}
 		return;
 	}
@@ -513,6 +515,7 @@ void UTerGameplayAbility_RideDrone::TickAim()
 		const FRotator Delta = (Aim - Target->GetActorRotation()).GetNormalized();
 		Comp->AimYawDelta = Delta.Yaw;
 		Comp->AimPitchDelta = Delta.Pitch;
+		Comp->UpdateSteeringPose(Delta, RideWorld->GetDeltaSeconds());
 	}
 }
 
@@ -623,7 +626,6 @@ bool UTerGameplayAbility_RideDrone::BeginKickJump(const UAnimMontage& Montage, c
 	Character->SetActorRotation(KickDirection.ToOrientationQuat());
 	KickStartLocation = Character->GetActorLocation();
 	KickLocation = KickStartLocation - KickDirection * KickBackDistance - FVector(0.0, 0.0, KickDropHeight);
-	KickStartTime = RideWorld->GetTimeSeconds();
 	bKickJump = true;
 	// 슬로우모션에서도 끊기지 않게 매 프레임 움직인다. 타격 순간은 게임 시간 타이머라 몽타주 시간과 맞는다.
 	UTerAbilityTask_RideAimTick* Task = UTerAbilityTask_RideAimTick::Create(this);
@@ -667,6 +669,10 @@ void UTerGameplayAbility_RideDrone::BeginThrow()
 		return;
 	}
 	bThrowing = true;
+	// 좌클릭을 받아 차기를 시작한 순간이 커브의 0초다. 첫 프레임에도 시작값을 바로 적용한다.
+	KickStartTime = RideWorld->GetTimeSeconds();
+	ThrowTimeDilationCurve = Rideable->GetRideThrowTimeDilationCurve();
+	ApplyRideTimeDilation(ThrowTimeDilationCurve.Get(), 0.0f);
 	bThrowReleased = false;
 	if (UTerRideAimComponent* Comp = AimComponent.Get())
 	{
@@ -679,7 +685,6 @@ void UTerGameplayAbility_RideDrone::BeginThrow()
 	// 꽂아 두었던 검은 뛰어내리며 다시 띄운다.
 	StowRideSword();
 	// 슬로우모션 커브와 카메라는 드론을 찬 뒤에도 이어진다.
-	ThrowTimeDilationCurve = Rideable->GetRideThrowTimeDilationCurve();
 	// 조종 카메라는 놓고(차기 카메라가 끝나면 평소 카메라로 돌아가야 한다), 차기 카메라가 지금 시점에서 이어받는다.
 	if (SteerCameraRequest.IsValid())
 	{
@@ -694,17 +699,41 @@ void UTerGameplayAbility_RideDrone::BeginThrow()
 	{
 		const TSubclassOf<UTerCameraMode> ModeClass = Rideable->GetRideCameraMode();
 		const UTerCameraMode_RideShot* Shot = ModeClass ? Cast<UTerCameraMode_RideShot>(ModeClass->GetDefaultObject()) : nullptr;
-		const float Duration = Shot ? Shot->GetShotDuration(TerCameraTags::Profile_Ride_Kick) : 0.0f;
-		TWeakObjectPtr<UTerCameraComponent> WeakCamera = RideCamera;
-		FTerCameraRequestHandle Handle = KickCameraRequest;
-		FTimerHandle RemoveTimer;
-		RideWorld->GetTimerManager().SetTimer(RemoveTimer, FTimerDelegate::CreateWeakLambda(RideCamera.Get(), [WeakCamera, Handle]() mutable
+		float Duration = Shot ? Shot->GetShotDuration(TerCameraTags::Profile_Ride_Kick) : 0.0f;
+		if (const UCurveFloat* Curve = ThrowTimeDilationCurve.Get())
 		{
-			if (UTerCameraComponent* Camera = WeakCamera.Get())
+			const TArray<FRichCurveKey>& Keys = Curve->FloatCurve.GetConstRefOfKeys();
+			int32 NormalStart = Keys.Num();
+			while (NormalStart > 0 && FMath::IsNearlyEqual(Keys[NormalStart - 1].Value, 1.0f)) --NormalStart;
+			if (Keys.IsValidIndex(NormalStart)) Duration = FMath::Min(Duration, Keys[NormalStart].Time);
+		}
+		TWeakObjectPtr<UTerCameraComponent> WeakCamera = RideCamera;
+		TWeakObjectPtr<ATerCharacter> WeakCharacter = RideCharacter;
+		TWeakObjectPtr<UWorld> WeakWorld = RideWorld;
+		const double CameraStartTime = RideWorld->GetTimeSeconds();
+		FTerCameraRequestHandle Handle = KickCameraRequest;
+		// 발차기 타격 순간 어빌리티가 끝난 뒤에도, 커브 종료 또는 착지까지만 카메라 요청을 유지한다.
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakCamera, WeakCharacter, WeakWorld, CameraStartTime, Duration, Handle, ModeClass](float) mutable
+		{
+			UTerCameraComponent* Camera = WeakCamera.Get();
+			UWorld* World = WeakWorld.Get();
+			if (!Camera || !World || World->bIsTearingDown) return false;
+			const ATerCharacter* Rider = WeakCharacter.Get();
+			if (!Rider || Rider->GetCharacterMovement()->IsMovingOnGround() || World->GetTimeSeconds() - CameraStartTime >= Duration)
 			{
+				if (Rider && Camera->IsCameraRequestWinning(Handle))
+				{
+					const UTerCameraModeStack* Stack = Camera->GetCameraModeStack();
+					if (UTerCameraMode_RideShot* Mode = Stack ? Cast<UTerCameraMode_RideShot>(Stack->FindCameraModeInstance(ModeClass)) : nullptr)
+					{
+						Mode->PrepareKickReturn();
+					}
+				}
 				Camera->RemoveCameraRequest(Handle);
+				return false;
 			}
-		}), FMath::Max(Duration, 0.1f), false);
+			return true;
+		}));
 	}
 
 	// 날리는 몽타주(뒤로 뛰어 한 바퀴 돌며 돌려차기). Air/Kick 섹션이 있으면 그 시각으로 점프 경로와 타격 순간을 정한다.
@@ -759,14 +788,17 @@ void UTerGameplayAbility_RideDrone::ReleaseThrow()
 	// ThrowFromRide가 동기적으로 어빌리티를 끝내므로, 이어 재생할 커브와 시각을 먼저 보관한다.
 	const TWeakObjectPtr<UWorld> TailWorld = RideWorld;
 	const TWeakObjectPtr<const UCurveFloat> TailCurve = ThrowTimeDilationCurve;
+	const TWeakObjectPtr<ATerCharacter> RecoveryCharacter = RideCharacter;
+	const TWeakObjectPtr<UAnimMontage> RecoveryMontage = ThrowMontage;
 	const double ReleaseTime = RideWorld->GetTimeSeconds();
-	const float CurveOffset = bKickJump ? static_cast<float>(ReleaseTime - KickStartTime) : 0.0f;
+	const float CurveOffset = static_cast<float>(ReleaseTime - KickStartTime);
 	// 클릭한 지점으로 날린다. 성공하면 드론이 EndRide(Thrown)를 방송해 이 어빌리티가 끝난다.
 	const FVector Direction = DirectionToAimPoint(ThrowAimPoint);
 	LeapDirection = Direction.GetSafeNormal2D();
 	bLeapOff = true;
 	if (Rideable->ThrowFromRide(Direction))
 	{
+		UTerDroneKickRecoveryComponent::Start(RecoveryCharacter.Get(), RecoveryMontage.Get());
 		if (TailCurve.IsValid() && TailWorld.IsValid())
 		{
 			// 탑승 어빌리티 수명과 분리해, 같은 게임 시간 축으로 타격 후 2초까지 읽는다.
@@ -864,7 +896,10 @@ void UTerGameplayAbility_RideDrone::HandleSwordPlanted()
 	}
 	if (ITerRideable* Rideable = Cast<ITerRideable>(RideTarget.Get()))
 	{
-		Rideable->NotifySwordPlanted();
+		if (const ATerCharacter* Character = RideCharacter.Get())
+		{
+			Rideable->NotifySwordPlanted(Character->GetMesh()->GetSocketLocation(SwordGripSocketName));
+		}
 	}
 }
 
@@ -919,7 +954,7 @@ void UTerGameplayAbility_RideDrone::EndAbility(const FGameplayAbilitySpecHandle 
 	}
 	bEnding = true;
 	ResetRideTimeDilation();
-	// 올라타기·조종 카메라는 탑승과 함께 놓는다(차기 카메라는 샷이 끝날 때 타이머가 놓는다).
+	// 올라타기·조종 카메라는 탑승과 함께 놓는다. 성공한 차기 카메라는 커브 종료/착지 때 별도로 놓는다.
 	if (UTerCameraComponent* Camera = RideCamera.Get())
 	{
 		if (MountCameraRequest.IsValid())
@@ -930,9 +965,14 @@ void UTerGameplayAbility_RideDrone::EndAbility(const FGameplayAbilitySpecHandle 
 		{
 			Camera->RemoveCameraRequest(SteerCameraRequest);
 		}
+		if (!bLeapOff && KickCameraRequest.IsValid())
+		{
+			Camera->RemoveCameraRequest(KickCameraRequest);
+		}
 	}
 	MountCameraRequest.Reset();
 	SteerCameraRequest.Reset();
+	KickCameraRequest.Reset();
 	if (UWorld* World = RideWorld.Get())
 	{
 		World->GetTimerManager().ClearTimer(SwordPlantTimer);

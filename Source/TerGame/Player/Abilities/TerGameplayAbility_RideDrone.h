@@ -73,7 +73,7 @@ protected:
 
 	/** Kick 순간 출발 지점보다 얼마나 내려와 있는지. 발이 드론에 닿는 높이는 이 값과 KickJumpHeight로 맞춘다. */
 	UPROPERTY(EditDefaultsOnly, Category="Ride|Kick", meta=(Units="cm"))
-	float KickDropHeight = 185.0f;
+	float KickDropHeight = 110.0f;
 
 	/** 마우스 입력이 드론 조준에 반영되는 배율. */
 	UPROPERTY(EditDefaultsOnly, Category="Ride|Aim", meta=(ClampMin="0"))

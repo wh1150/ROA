@@ -52,7 +52,7 @@ public:
 	virtual void NotifyRiderMounted() {}
 
 	/** 머리에 검이 꽂혔다. 탑승물이 동력을 잃고 탑승자 조종 상태로 넘어간다. */
-	virtual void NotifySwordPlanted() = 0;
+	virtual void NotifySwordPlanted(const FVector& SwordGripLocation) = 0;
 
 	/** 탑승자 쪽에서 탑승을 끊는다. 이미 끝났거나 끝나는 중이면 무시한다. OnRideEnded가 방송된다. */
 	virtual void EndRide(ETerRideEndReason Reason) = 0;

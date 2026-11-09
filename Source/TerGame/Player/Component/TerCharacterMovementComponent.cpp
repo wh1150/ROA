@@ -707,6 +707,7 @@ void UTerCharacterMovementComponent::PhysWalking(float DeltaTime, int32 Iteratio
 
 void UTerCharacterMovementComponent::PhysicsRotation(float DeltaTime)
 {
+	if (bDroneKickRecoveryActive) return;
 	const ATerCharacter* Character = Cast<ATerCharacter>(CharacterOwner);
 	const UTerPlayerCombatComponent* Combat = Character ? Character->GetPlayerCombatComponent() : nullptr;
 	if (Combat && Combat->IsHeavyReacting())
@@ -1017,7 +1018,7 @@ void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInpu
 		(LocomotionInputState.bWantsToStrafe || LocomotionInputState.bWantsToAim || bGuardMovement)));
 	bOrientRotationToMovement = !bUseControllerDesiredRotation;
 	const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
-	if (bInteractionApproach || bIsDashing || (AbilitySystem &&
+	if (bInteractionApproach || bIsDashing || bDroneKickRecoveryActive || (AbilitySystem &&
 		(AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Attack) ||
 		 AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_ChargeInput) ||
 		 AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Charge) ||
