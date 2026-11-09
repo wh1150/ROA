@@ -1,5 +1,5 @@
 ﻿#include "TerMeleeWalkerAIController.h"
-#include "Character/TeMeleerWalkerCharacter.h"
+#include "Character/TerMeleeWalkerCharacter.h"
 #include "Character/TerCharacter.h"
 #include "Common/TerEnemyNativeGameplayTags.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -10,14 +10,14 @@ ATerMeleeWalkerAIController::ATerMeleeWalkerAIController(const FObjectInitialize
 {
 }
 
-ATeMeleerWalkerCharacter* ATerMeleeWalkerAIController::GetMeleeEnemy() const
+ATerMeleeWalkerCharacter* ATerMeleeWalkerAIController::GetMeleeEnemy() const
 {
-	return Cast<ATeMeleerWalkerCharacter>(ControlledEnemy);
+	return Cast<ATerMeleeWalkerCharacter>(ControlledEnemy);
 }
 
 bool ATerMeleeWalkerAIController::StartApproach()
 {
-	ATeMeleerWalkerCharacter* Enemy = GetMeleeEnemy();
+	ATerMeleeWalkerCharacter* Enemy = GetMeleeEnemy();
 	if (!IsValid(TargetPlayer)) return false;
 
 	Enemy->GetCharacterMovement()->bUseControllerDesiredRotation = true;
@@ -46,7 +46,7 @@ bool ATerMeleeWalkerAIController::StartApproach()
 
 bool ATerMeleeWalkerAIController::StartChase()
 {
-	ATeMeleerWalkerCharacter* Enemy = GetMeleeEnemy();
+	ATerMeleeWalkerCharacter* Enemy = GetMeleeEnemy();
 	if (!IsValid(TargetPlayer)) return false;
 
 	Enemy->GetCharacterMovement()->bUseControllerDesiredRotation = true;
@@ -75,7 +75,7 @@ bool ATerMeleeWalkerAIController::StartChase()
 
 void ATerMeleeWalkerAIController::CheckApproachDistance()
 {
-	ATeMeleerWalkerCharacter* Enemy = GetMeleeEnemy();
+	ATerMeleeWalkerCharacter* Enemy = GetMeleeEnemy();
 	if (!IsValid(TargetPlayer))
 	{
 		StopMovement();
@@ -112,7 +112,7 @@ void ATerMeleeWalkerAIController::CheckApproachDistance()
 
 void ATerMeleeWalkerAIController::CheckNeedChase()
 {
-	ATeMeleerWalkerCharacter* Enemy = GetMeleeEnemy();
+	ATerMeleeWalkerCharacter* Enemy = GetMeleeEnemy();
 	if (!IsValid(TargetPlayer))
 	{
 		StopMovement();
@@ -160,7 +160,7 @@ void ATerMeleeWalkerAIController::CheckNeedChase()
 
 bool ATerMeleeWalkerAIController::StartBackStep()
 {
-	ATeMeleerWalkerCharacter* Enemy = GetMeleeEnemy();
+	ATerMeleeWalkerCharacter* Enemy = GetMeleeEnemy();
 	Enemy->GetCharacterMovement()->bUseControllerDesiredRotation = true;
 	Enemy->GetCharacterMovement()->MaxWalkSpeed = Enemy->StrafeWalkSpeed;
 
@@ -194,7 +194,7 @@ bool ATerMeleeWalkerAIController::StartBackStep()
 
 bool ATerMeleeWalkerAIController::StartStrafe()
 {
-	ATeMeleerWalkerCharacter* Enemy = GetMeleeEnemy();
+	ATerMeleeWalkerCharacter* Enemy = GetMeleeEnemy();
 	if (!IsValid(TargetPlayer)) return false;
 
 	Enemy->GetCharacterMovement()->bUseControllerDesiredRotation = true;
@@ -238,7 +238,7 @@ bool ATerMeleeWalkerAIController::StartStrafe()
 
 bool ATerMeleeWalkerAIController::DecideAndRequestApproachOrStrafe()
 {
-	ATeMeleerWalkerCharacter* Enemy = GetMeleeEnemy();
+	ATerMeleeWalkerCharacter* Enemy = GetMeleeEnemy();
 	if (!IsValid(TargetPlayer)) return false;
 
 	Enemy->GetCharacterMovement()->bUseControllerDesiredRotation = false;
@@ -262,7 +262,7 @@ bool ATerMeleeWalkerAIController::DecideAndRequestApproachOrStrafe()
 
 EPathFollowingRequestResult::Type ATerMeleeWalkerAIController::StartChargeMovement(float AcceptanceRadius)
 {
-	ATeMeleerWalkerCharacter* Enemy = GetMeleeEnemy();
+	ATerMeleeWalkerCharacter* Enemy = GetMeleeEnemy();
 	if (!IsValid(TargetPlayer)) return EPathFollowingRequestResult::Failed;
 
 	Enemy->GetCharacterMovement()->bUseControllerDesiredRotation = true;
@@ -275,7 +275,7 @@ EPathFollowingRequestResult::Type ATerMeleeWalkerAIController::StartChargeMoveme
 
 void ATerMeleeWalkerAIController::StopChargeMovement()
 {
-	ATeMeleerWalkerCharacter* Enemy = GetMeleeEnemy();
+	ATerMeleeWalkerCharacter* Enemy = GetMeleeEnemy();
 	ChargeRequestID = FAIRequestID::InvalidRequest;
 	StopMovement();
 
@@ -288,7 +288,7 @@ void ATerMeleeWalkerAIController::StopChargeMovement()
 
 void ATerMeleeWalkerAIController::HandleCombatMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result)
 {
-	ATeMeleerWalkerCharacter* Enemy = GetMeleeEnemy();
+	ATerMeleeWalkerCharacter* Enemy = GetMeleeEnemy();
 	// Charge 이동 종료 시 Delegate 활성
 	if (ChargeRequestID.IsValid() && RequestID == ChargeRequestID)
 	{

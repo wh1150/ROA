@@ -2,16 +2,16 @@
 
 #include "CoreMinimal.h"
 #include "AbilitySystem/TerGameplayAbility.h"
-#include "TerGA_EnemyAttack.generated.h"
+#include "TerGA_MeleeWalkerAttack.generated.h"
 
-class ATeMeleerWalkerCharacter;
+class ATerMeleeWalkerCharacter;
 
 UCLASS()
-class TERENEMY_API UTerGA_EnemyAttack : public UTerGameplayAbility {
+class TERENEMY_API UTerGA_MeleeWalkerAttack : public UTerGameplayAbility {
 	GENERATED_BODY()
 	
 public:
-	UTerGA_EnemyAttack();
+	UTerGA_MeleeWalkerAttack();
 	bool EndComboAttack();
 	void SetAttackDamage(float InWeakDamage, float InWeakPoiseDamage, float InStrongDamage, float InStrongPoiseDamage);
 	void AbortAttackGA();
@@ -32,7 +32,7 @@ private:
 
 	void FinishAttack(bool bWasCancelled);
 
-	TWeakObjectPtr<ATeMeleerWalkerCharacter> ActiveEnemy;
+	TWeakObjectPtr<ATerMeleeWalkerCharacter> ActiveEnemy;
 	
 	float WeakDamage = 0.f;
 	float WeakPoiseDamage = 0.f;

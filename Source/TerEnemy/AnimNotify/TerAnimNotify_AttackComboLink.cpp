@@ -1,5 +1,5 @@
 ﻿#include "TerAnimNotify_AttackComboLink.h"
-#include "Character/TeMeleerWalkerCharacter.h"
+#include "Character/TerMeleeWalkerCharacter.h"
 
 void UTerAnimNotify_AttackComboLink::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
@@ -7,6 +7,6 @@ void UTerAnimNotify_AttackComboLink::Notify(USkeletalMeshComponent* MeshComp, UA
 	
 	if (!IsValid(MeshComp)) return;
 	
-	ATeMeleerWalkerCharacter* Owner = Cast<ATeMeleerWalkerCharacter>(MeshComp->GetOwner());
+	ATerMeleeWalkerCharacter* Owner = Cast<ATerMeleeWalkerCharacter>(MeshComp->GetOwner());
 	if (IsValid(Owner) && !Owner->bPlayerDead) Owner->HandleAttackComboLink();
 }

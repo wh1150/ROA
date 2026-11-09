@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "AbilitySystem/TerGameplayAbility.h"
-#include "TerGA_EnemyCharge.generated.h"
+#include "TerGA_SpearWalkerCharge.generated.h"
 
 struct FPathFollowingResult;
 class ATerCharacter;
@@ -10,14 +10,14 @@ class UTerDamageReceiverComponent;
 struct FTerDamageResolution;
 struct FTerCombatHitData;
 struct FTerGameplayEffectContext;
-class ATeMeleerWalkerCharacter;
+class ATerMeleeWalkerCharacter;
 
 UCLASS()
-class TERENEMY_API UTerGA_EnemyCharge : public UTerGameplayAbility {
+class TERENEMY_API UTerGA_SpearWalkerCharge : public UTerGameplayAbility {
 	GENERATED_BODY()
 
 public:
-	UTerGA_EnemyCharge();
+	UTerGA_SpearWalkerCharge();
 	void SetAttackDamage(float InDamage, float InPoiseDamage);
 	void StartChargeLoop();
 	void AbortChargeGA();
@@ -43,7 +43,7 @@ private:
 	void HandleChargeMoveFinished(const FPathFollowingResult& Result);
 	void CheckRotationInLoop();
 	
-	TWeakObjectPtr<ATeMeleerWalkerCharacter> ActiveEnemy;
+	TWeakObjectPtr<ATerMeleeWalkerCharacter> ActiveEnemy;
 	TWeakObjectPtr<ATerCharacter> RepeatTarget;
 	TWeakObjectPtr<UTerDamageReceiverComponent> BoundDamageReceiver;
 	TWeakObjectPtr<UAnimInstance> ChargeAnimInstance;

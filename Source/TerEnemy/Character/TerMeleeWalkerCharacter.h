@@ -2,30 +2,30 @@
 
 #include "CoreMinimal.h"
 #include "TerWalkerCharacter.h"
-#include "TeMeleerWalkerCharacter.generated.h"
+#include "TerMeleeWalkerCharacter.generated.h"
 
 class ATerMeleeWalkerAIController;
 class UAIAttackTraceComponent;
 class UTerWeaponAirTrailComponent;
 
 UCLASS()
-class TERENEMY_API ATeMeleerWalkerCharacter : public ATerWalkerCharacter
+class TERENEMY_API ATerMeleeWalkerCharacter : public ATerWalkerCharacter
 {
 	GENERATED_BODY()
 
 public:
-	ATeMeleerWalkerCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	ATerMeleeWalkerCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	virtual void PostInitializeComponents() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnSquadEngaged(ATerCharacter* Player) override;
 	virtual bool IsAttackActive() const override;
 	virtual void CancelCombatAbilities() override;
+	virtual bool StartAttack() override;
 
 	ATerMeleeWalkerAIController* GetMeleeAIController() const;
 	bool TryCalculateAttackStartDistance(float& OutDistance);
 	bool SetAttackWarpTarget();
-	bool StartAttack();
 	bool StartCharge();
 	bool IsStrongAttackActive() const;
 	virtual bool SelectAttackMontage();
@@ -59,19 +59,13 @@ protected:
 	float WeaponLength = 140.f;
 
 	int32 WeakAttackMontageCount = 0;
-
 	int32 StrongAttackMontageCount = 0;
-
 	int32 WeakAttackRemaining = -1;
-
 	int32 WeakAttackBagCursor = 0;
-
 	int32 StrongAttackBagCursor = 0;
 
 	FRandomStream AttackRandomStream;
-
 	TArray<int32> WeakAttackShuffleBag;
-
 	TArray<int32> StrongAttackShuffleBag;
 
 	void RefillAttackBag(TArray<int32>& AttackBag, int32 MontageCount);
@@ -79,10 +73,7 @@ protected:
 private:
 	UPROPERTY(EditDefaultsOnly, Category="Animation")
 	int32 MaxAttackComboCount = 4;
-
 	int32 CurrentAttackComboCount = 0;
-
 	float AttackContactDepth = 20.f;
-
 	float MaintainDistanceToPlayer = 0.f;
 };

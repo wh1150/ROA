@@ -229,11 +229,12 @@ void ATerWalkerAIController::OnTargetPerceptionUpdated(AActor* Actor, FAIStimulu
 void ATerWalkerAIController::HandlePlayerAttackStarted(FGameplayTag Channel, const FTerPlayerAttackStartedMessage& Message)
 {
 	if (!IsValid(TargetPlayer) || !IsValid(ControlledEnemy)) return;
+	if (!ControlledEnemy->CanDodge()) return;
 	if ((TargetPlayer->GetActorLocation() - ControlledEnemy->GetActorLocation()).Size2D() <= ControlledEnemy->MinAvoidanceDistance)
 	{
 		if (FMath::RandRange(0.f, 1.f) <= ControlledEnemy->AvoidanceProbability)
 		{
-			SendAIEvent(TerEnemyNativeGameplayTags::Enemy_DodgeRequested);
+			ControlledEnemy->RequestDodge();
 		}
 	}
 }

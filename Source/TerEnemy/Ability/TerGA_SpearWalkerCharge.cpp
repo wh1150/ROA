@@ -1,5 +1,5 @@
-﻿#include "TerGA_EnemyCharge.h"
-#include "Character/TeMeleerWalkerCharacter.h"
+﻿#include "TerGA_SpearWalkerCharge.h"
+#include "Character/TerMeleeWalkerCharacter.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "AI/Combat/TerAIAttackTraceComponent.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
@@ -18,7 +18,7 @@
 #include "MotionWarpingComponent.h"
 #include "Common/TerWeaponAirTrailComponent.h"
 
-UTerGA_EnemyCharge::UTerGA_EnemyCharge()
+UTerGA_SpearWalkerCharge::UTerGA_SpearWalkerCharge()
 {
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::ServerOnly;
 	
@@ -26,17 +26,17 @@ UTerGA_EnemyCharge::UTerGA_EnemyCharge()
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Dead);
 }
 
-void UTerGA_EnemyCharge::SetAttackDamage(float InDamage, float InPoiseDamage)
+void UTerGA_SpearWalkerCharge::SetAttackDamage(float InDamage, float InPoiseDamage)
 {
 	Damage = InDamage;
 	PoiseDamage = InPoiseDamage;
 }
 
-void UTerGA_EnemyCharge::StartChargeLoop()
+void UTerGA_SpearWalkerCharge::StartChargeLoop()
 {
 	if (!IsActive()) return;
 
-	ATeMeleerWalkerCharacter* Enemy = ActiveEnemy.Get();
+	ATerMeleeWalkerCharacter* Enemy = ActiveEnemy.Get();
 	if (!IsValid(Enemy) || !IsValid(Enemy->GetMeleeAIController())) return;
 	
 	ATerMeleeWalkerAIController* AI = Enemy->GetMeleeAIController();
@@ -59,18 +59,18 @@ void UTerGA_EnemyCharge::StartChargeLoop()
 }
 
 // Return home 시 GA 취소 용도.
-void UTerGA_EnemyCharge::AbortChargeGA()
+void UTerGA_SpearWalkerCharge::AbortChargeGA()
 {
 	if (!IsActive()) return;
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 }
 
 
-void UTerGA_EnemyCharge::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
+void UTerGA_SpearWalkerCharge::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 	
-	ATeMeleerWalkerCharacter* Enemy = Cast<ATeMeleerWalkerCharacter>(GetAvatarActorFromActorInfo());
+	ATerMeleeWalkerCharacter* Enemy = Cast<ATerMeleeWalkerCharacter>(GetAvatarActorFromActorInfo());
 	UAnimInstance* AnimInstance = Enemy->GetMesh()->GetAnimInstance();
 	if (!IsValid(Enemy) || !IsValid(AnimInstance) || !IsValid(Enemy->TargetPlayer)|| !CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
@@ -103,7 +103,7 @@ void UTerGA_EnemyCharge::ActivateAbility(const FGameplayAbilitySpecHandle Handle
 	Task->ReadyForActivation();
 }
 
-void UTerGA_EnemyCharge::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
+void UTerGA_SpearWalkerCharge::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
 	if (!IsActive()) return;
 	
@@ -151,9 +151,9 @@ void UTerGA_EnemyCharge::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
-void UTerGA_EnemyCharge::HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded, FGameplayTag ReactionStageOverride)
+void UTerGA_SpearWalkerCharge::HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded, FGameplayTag ReactionStageOverride)
 {
-	ATeMeleerWalkerCharacter* Enemy = ActiveEnemy.Get();
+	ATerMeleeWalkerCharacter* Enemy = ActiveEnemy.Get();
 	if (!IsActive() || !IsValid(Enemy) || !IsValid(Hit.GetActor())) return;
 	
 	const bool bLoopHit = HitId == TEXT("ChargeLoop");
@@ -190,21 +190,21 @@ void UTerGA_EnemyCharge::HandleAttackTraceHit(const FHitResult& Hit, FName HitId
 	GetWorld()->GetTimerManager().SetTimer(RepeatDamageTimerHandle, this, &ThisClass::ApplyRepeatChargeDamage, 0.1f, true);
 }
 
-void UTerGA_EnemyCharge::OnMontageCompleted()
+void UTerGA_SpearWalkerCharge::OnMontageCompleted()
 {
 	FinishAttack(false);
 }
 
-void UTerGA_EnemyCharge::OnMontageCancelled()
+void UTerGA_SpearWalkerCharge::OnMontageCancelled()
 {
 	FinishAttack(true);
 }
 
-void UTerGA_EnemyCharge::FinishAttack(bool bWasCancelled)
+void UTerGA_SpearWalkerCharge::FinishAttack(bool bWasCancelled)
 {
 	if (!IsActive()) return;
 	
-	const ATeMeleerWalkerCharacter* Enemy = Cast<ATeMeleerWalkerCharacter>(GetAvatarActorFromActorInfo());
+	const ATerMeleeWalkerCharacter* Enemy = Cast<ATerMeleeWalkerCharacter>(GetAvatarActorFromActorInfo());
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, bWasCancelled);
 	
 	// 피격으로 취소된 공격이 Enemy_ChargeFailed를 보내 StateTree를 다른 행동으로 전환하는 것을 막기 위함.
@@ -221,7 +221,7 @@ void UTerGA_EnemyCharge::FinishAttack(bool bWasCancelled)
 	}
 }
 
-void UTerGA_EnemyCharge::BeginChargeFinisher()
+void UTerGA_SpearWalkerCharge::BeginChargeFinisher()
 {
 	// Charge loop 중 이동 완료로 호출 시 1회 실행되도록 제한
 	if (!IsActive() || bChargeFinisherStarted) return;
@@ -229,7 +229,7 @@ void UTerGA_EnemyCharge::BeginChargeFinisher()
 
 	bChargeFinisherStarted = true;
 
-	ATeMeleerWalkerCharacter* Enemy = ActiveEnemy.Get();
+	ATerMeleeWalkerCharacter* Enemy = ActiveEnemy.Get();
 	if (!IsValid(Enemy)) return;
 
 	if (IsValid(Enemy->GetMeleeAIController())) Enemy->GetMeleeAIController()->StopChargeMovement();
@@ -258,7 +258,7 @@ void UTerGA_EnemyCharge::BeginChargeFinisher()
 	AnimInstance->Montage_JumpToSection(TEXT("ChargeFinish"), Enemy->ReservedAttackMontage);
 }
 
-void UTerGA_EnemyCharge::HandlePlayerCombatResolved(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& HitData, const FTerDamageResolution& Resolution)
+void UTerGA_SpearWalkerCharge::HandlePlayerCombatResolved(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& HitData, const FTerDamageResolution& Resolution)
 {
 	if (!IsActive()) return;
 	if (EffectContext.GetOriginalInstigatorAbilitySystemComponent() != GetAbilitySystemComponentFromActorInfo()) return;
@@ -282,9 +282,9 @@ void UTerGA_EnemyCharge::HandlePlayerCombatResolved(const FTerGameplayEffectCont
 }
 
 // 연속 타격 처리
-void UTerGA_EnemyCharge::ApplyRepeatChargeDamage()
+void UTerGA_SpearWalkerCharge::ApplyRepeatChargeDamage()
 {
-	ATeMeleerWalkerCharacter* Enemy = ActiveEnemy.Get();
+	ATerMeleeWalkerCharacter* Enemy = ActiveEnemy.Get();
 	AActor* Target = RepeatTarget.Get();
 	if (!IsActive() || !IsValid(Enemy) || !IsValid(Target))
 	{
@@ -317,16 +317,16 @@ void UTerGA_EnemyCharge::ApplyRepeatChargeDamage()
 	}
 }
 
-void UTerGA_EnemyCharge::HandleChargeMoveFinished(const FPathFollowingResult& Result)
+void UTerGA_SpearWalkerCharge::HandleChargeMoveFinished(const FPathFollowingResult& Result)
 {
 	if (!IsActive()) return;
 	Result.IsSuccess() ? BeginChargeFinisher() : FinishAttack(true);
 }
 
 // Charge 중 과하게 회전하는 경우 루프 중단하고 finish 동작으로 전환
-void UTerGA_EnemyCharge::CheckRotationInLoop()
+void UTerGA_SpearWalkerCharge::CheckRotationInLoop()
 {
-	ATeMeleerWalkerCharacter* Enemy = ActiveEnemy.Get();
+	ATerMeleeWalkerCharacter* Enemy = ActiveEnemy.Get();
 	if (!IsActive() || !IsValid(Enemy))
 	{
 		GetWorld()->GetTimerManager().ClearTimer(CheckRotationTimerHandle);

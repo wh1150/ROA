@@ -41,17 +41,22 @@ public:
 	virtual bool TryGetLockOnLocation(FVector& OutLocation) const override;
 	virtual UTerTargetInfoViewModel* CreateTargetInfoViewModel(UObject* Outer) override;
 	virtual bool IsTargetWithinSightHeight(const ACharacter* Target) const override;
+	virtual void OnTurnMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	
 	// 스쿼드에서 적 발견 시
 	virtual void OnSquadEngaged(ATerCharacter* Player);
 
+	virtual bool StartAttack() { return true; }
+	
 	bool StartDraw();
 	bool StartTurn(const float TargetYaw);
+	virtual bool CanDodge() const { return true; }
 	bool StartDodge();
 	bool StartSheathe();
 	bool UpdateTurnToYaw(float DeltaTime);
 	void DropWeapon();
-	void EnableDeathRagdoll();
+	bool RequestDodge();
+	
 	virtual bool IsAttackActive() const;
 	virtual void CancelCombatAbilities();
 
@@ -128,12 +133,12 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|UI", meta=(UseComponentPicker, AllowedClasses="/Script/Engine.MeshComponent"))
 	TArray<FComponentReference> TargetInfoMeshes;
-	
 	// -------------------------------
 	
 protected:
 	virtual void InitAbilitySystemComponent();
-
+	virtual bool ShouldEnterHitReactState(const FTerCombatReactionResult& Result) const { return true; }
+	
 	UPROPERTY(EditDefaultsOnly, Category="Animation")
 	TObjectPtr<UTerEnemyMontageData> MontageData;
 
@@ -154,7 +159,6 @@ private:
 	void OnDrawMontageBlendedIn(UAnimMontage* Montage);
 	void OnDrawMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	
-	void OnTurnMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	void OnDodgeMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	
 	void OnSheatheMontageBlendedIn(UAnimMontage* Montage);

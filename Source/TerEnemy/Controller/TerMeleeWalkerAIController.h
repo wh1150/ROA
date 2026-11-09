@@ -4,7 +4,7 @@
 #include "TerWalkerAIController.h"
 #include "TerMeleeWalkerAIController.generated.h"
 
-class ATeMeleerWalkerCharacter;
+class ATerMeleeWalkerCharacter;
 
 DECLARE_DELEGATE_OneParam(FOnChargeMoveFinished, const FPathFollowingResult&);
 
@@ -16,7 +16,7 @@ class TERENEMY_API ATerMeleeWalkerAIController : public ATerWalkerAIController
 public:
 	ATerMeleeWalkerAIController(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	ATeMeleerWalkerCharacter* GetMeleeEnemy() const;
+	ATerMeleeWalkerCharacter* GetMeleeEnemy() const;
 	bool StartApproach();
 	bool StartChase();
 	void CheckApproachDistance();

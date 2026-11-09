@@ -1,7 +1,7 @@
-﻿#include "TeMeleerWalkerCharacter.h"
+﻿#include "TerMeleeWalkerCharacter.h"
 #include "Controller/TerMeleeWalkerAIController.h"
-#include "Ability/TerGA_EnemyAttack.h"
-#include "Ability/TerGA_EnemyCharge.h"
+#include "Ability/TerGA_MeleeWalkerAttack.h"
+#include "Ability/TerGA_SpearWalkerCharge.h"
 #include "AbilitySystem/TerAbilitySystemComponent.h"
 #include "AI/Combat/TerAIAttackTraceComponent.h"
 #include "AI/Combat/TerAIAnimNotifyState_AttackTrace.h"
@@ -19,20 +19,20 @@
 #include "MotionWarpingComponent.h"
 #include "RootMotionModifier.h"
 
-ATeMeleerWalkerCharacter::ATeMeleerWalkerCharacter(const FObjectInitializer& ObjectInitializer)
+ATerMeleeWalkerCharacter::ATerMeleeWalkerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	AttackTrace = CreateDefaultSubobject<UAIAttackTraceComponent>(TEXT("AIAttackTrace"));
 	WeaponAirTrail = CreateDefaultSubobject<UTerWeaponAirTrailComponent>(TEXT("WeaponAirTrail"));
 }
 
-void ATeMeleerWalkerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+void ATerMeleeWalkerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	AttackTrace->EndAttack();
 	Super::EndPlay(EndPlayReason);
 }
 
-void ATeMeleerWalkerCharacter::OnSquadEngaged(ATerCharacter* Player)
+void ATerMeleeWalkerCharacter::OnSquadEngaged(ATerCharacter* Player)
 {
 	if (!IsValid(Player) || !IsValid(AIController)) return;
 
@@ -40,40 +40,40 @@ void ATeMeleerWalkerCharacter::OnSquadEngaged(ATerCharacter* Player)
 	Super::OnSquadEngaged(Player);
 }
 
-ATerMeleeWalkerAIController* ATeMeleerWalkerCharacter::GetMeleeAIController() const
+ATerMeleeWalkerAIController* ATerMeleeWalkerCharacter::GetMeleeAIController() const
 {
 	return Cast<ATerMeleeWalkerAIController>(AIController);
 }
 
-bool ATeMeleerWalkerCharacter::IsAttackActive() const
+bool ATerMeleeWalkerCharacter::IsAttackActive() const
 {
-	const FGameplayAbilitySpec* AttackSpec = AbilitySystemComponent ? AbilitySystemComponent->FindAbilitySpecFromClass(UTerGA_EnemyAttack::StaticClass()) : nullptr;
+	const FGameplayAbilitySpec* AttackSpec = AbilitySystemComponent ? AbilitySystemComponent->FindAbilitySpecFromClass(UTerGA_MeleeWalkerAttack::StaticClass()) : nullptr;
 	return AttackSpec && AttackSpec->IsActive();
 }
 
-void ATeMeleerWalkerCharacter::CancelCombatAbilities()
+void ATerMeleeWalkerCharacter::CancelCombatAbilities()
 {
 	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponent())
 	{
-		const FGameplayAbilitySpec* Spec = ASC->FindAbilitySpecFromClass(UTerGA_EnemyCharge::StaticClass());
-		UTerGA_EnemyCharge* ChargeGA = Spec ? Cast<UTerGA_EnemyCharge>(Spec->GetPrimaryInstance()) : nullptr;
+		const FGameplayAbilitySpec* Spec = ASC->FindAbilitySpecFromClass(UTerGA_SpearWalkerCharge::StaticClass());
+		UTerGA_SpearWalkerCharge* ChargeGA = Spec ? Cast<UTerGA_SpearWalkerCharge>(Spec->GetPrimaryInstance()) : nullptr;
 		if (ChargeGA) ChargeGA->AbortChargeGA();
 
-		Spec = ASC->FindAbilitySpecFromClass(UTerGA_EnemyAttack::StaticClass());
-		UTerGA_EnemyAttack* AttackGA = Spec ? Cast<UTerGA_EnemyAttack>(Spec->GetPrimaryInstance()) : nullptr;
+		Spec = ASC->FindAbilitySpecFromClass(UTerGA_MeleeWalkerAttack::StaticClass());
+		UTerGA_MeleeWalkerAttack* AttackGA = Spec ? Cast<UTerGA_MeleeWalkerAttack>(Spec->GetPrimaryInstance()) : nullptr;
 		if (AttackGA) AttackGA->AbortAttackGA();
 	}
 }
 
-void ATeMeleerWalkerCharacter::InitAbilitySystemComponent()
+void ATerMeleeWalkerCharacter::InitAbilitySystemComponent()
 {
 	AttackTrace->SetTraceMesh(GetMesh());
 	Super::InitAbilitySystemComponent();
 
-	// UTerGA_EnemyAttack 에 구글시트에서 가져온 공격력 값 세팅
-	FGameplayAbilitySpecHandle AttackHandle = AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(UTerGA_EnemyAttack::StaticClass(), 1, INDEX_NONE, this));
+	// TerGA_MeleeWalkerAttack 에 구글시트에서 가져온 공격력 값 세팅
+	FGameplayAbilitySpecHandle AttackHandle = AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(UTerGA_MeleeWalkerAttack::StaticClass(), 1, INDEX_NONE, this));
 	FGameplayAbilitySpec* AttackSpec = AbilitySystemComponent->FindAbilitySpecFromHandle(AttackHandle);
-	UTerGA_EnemyAttack* EnemyAttackGA = AttackSpec ? Cast<UTerGA_EnemyAttack>(AttackSpec->GetPrimaryInstance()) : nullptr;
+	UTerGA_MeleeWalkerAttack* EnemyAttackGA = AttackSpec ? Cast<UTerGA_MeleeWalkerAttack>(AttackSpec->GetPrimaryInstance()) : nullptr;
 	if (EnemyAttackGA && !BalanceRow.IsNull())
 	{
 		if (const FTerEnemyStatusTableRow* Values = BalanceRow.GetRow<FTerEnemyStatusTableRow>(TEXT("EnemyStatus")))
@@ -82,10 +82,10 @@ void ATeMeleerWalkerCharacter::InitAbilitySystemComponent()
 		}
 	}
 
-	// UTerGA_EnemyCharge 에 공격력 세팅
-	AttackHandle = AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(UTerGA_EnemyCharge::StaticClass(), 1, INDEX_NONE, this));
+	// TerGA_SpearWalkerCharge 에 공격력 세팅
+	AttackHandle = AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(UTerGA_SpearWalkerCharge::StaticClass(), 1, INDEX_NONE, this));
 	AttackSpec = AbilitySystemComponent->FindAbilitySpecFromHandle(AttackHandle);
-	UTerGA_EnemyCharge* EnemyChargeGA = AttackSpec ? Cast<UTerGA_EnemyCharge>(AttackSpec->GetPrimaryInstance()) : nullptr;
+	UTerGA_SpearWalkerCharge* EnemyChargeGA = AttackSpec ? Cast<UTerGA_SpearWalkerCharge>(AttackSpec->GetPrimaryInstance()) : nullptr;
 	if (EnemyChargeGA && !BalanceRow.IsNull())
 	{
 		if (const FTerEnemyStatusTableRow* Values = BalanceRow.GetRow<FTerEnemyStatusTableRow>(TEXT("EnemyStatus")))
@@ -95,7 +95,7 @@ void ATeMeleerWalkerCharacter::InitAbilitySystemComponent()
 	}
 }
 
-void ATeMeleerWalkerCharacter::PostInitializeComponents()
+void ATerMeleeWalkerCharacter::PostInitializeComponents()
 {
 	Super::PostInitializeComponents();
 
@@ -116,7 +116,7 @@ void ATeMeleerWalkerCharacter::PostInitializeComponents()
 	RefillAttackBag(StrongAttackShuffleBag, StrongAttackMontageCount);
 }
 
-bool ATeMeleerWalkerCharacter::TryCalculateAttackStartDistance(float& OutDistance)
+bool ATerMeleeWalkerCharacter::TryCalculateAttackStartDistance(float& OutDistance)
 {
 	OutDistance = 0.f;
 
@@ -171,7 +171,7 @@ bool ATeMeleerWalkerCharacter::TryCalculateAttackStartDistance(float& OutDistanc
 	return true;
 }
 
-bool ATeMeleerWalkerCharacter::SetAttackWarpTarget()
+bool ATerMeleeWalkerCharacter::SetAttackWarpTarget()
 {
 	if (!IsValid(ReservedAttackMontage) || !IsValid(TargetPlayer)) return false;
 
@@ -224,24 +224,24 @@ bool ATeMeleerWalkerCharacter::SetAttackWarpTarget()
 	return true;
 }
 
-bool ATeMeleerWalkerCharacter::StartAttack()
+bool ATerMeleeWalkerCharacter::StartAttack()
 {
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	if (!IsValid(AnimInstance) || !IsValid(ReservedAttackMontage)) return false;
 
-	return AbilitySystemComponent->TryActivateAbilityByClass(UTerGA_EnemyAttack::StaticClass(), false);
+	return AbilitySystemComponent->TryActivateAbilityByClass(UTerGA_MeleeWalkerAttack::StaticClass(), false);
 }
 
-bool ATeMeleerWalkerCharacter::StartCharge()
+bool ATerMeleeWalkerCharacter::StartCharge()
 {
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	if (!IsValid(AnimInstance) || !IsValid(MontageData) || !IsValid(MontageData->ChargeMontage)) return false;
 	ReservedAttackMontage = MontageData->ChargeMontage;
 
-	return AbilitySystemComponent->TryActivateAbilityByClass(UTerGA_EnemyCharge::StaticClass(), false);
+	return AbilitySystemComponent->TryActivateAbilityByClass(UTerGA_SpearWalkerCharge::StaticClass(), false);
 }
 
-bool ATeMeleerWalkerCharacter::IsStrongAttackActive() const
+bool ATerMeleeWalkerCharacter::IsStrongAttackActive() const
 {
 	const UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
 	if (!IsValid(MontageData) || !IsValid(ReservedAttackMontage) || !IsValid(AnimInstance)) return false;
@@ -249,7 +249,7 @@ bool ATeMeleerWalkerCharacter::IsStrongAttackActive() const
 	return MontageData->StrongAttackMontageArr.Contains(ReservedAttackMontage) && AnimInstance->Montage_IsPlaying(ReservedAttackMontage);
 }
 
-bool ATeMeleerWalkerCharacter::SelectAttackMontage()
+bool ATerMeleeWalkerCharacter::SelectAttackMontage()
 {
 	if (!IsValid(MontageData) || MontageData->WeakAttackMontageArr.Num() == 0 || MontageData->StrongAttackMontageArr.Num() == 0) return false;
 
@@ -279,7 +279,7 @@ bool ATeMeleerWalkerCharacter::SelectAttackMontage()
 	return true;
 }
 
-void ATeMeleerWalkerCharacter::RefillAttackBag(TArray<int32>& AttackBag, int32 MontageCount)
+void ATerMeleeWalkerCharacter::RefillAttackBag(TArray<int32>& AttackBag, int32 MontageCount)
 {
 	int32 LastAttackIndex = -1;
 	if (AttackBag.Num() != 0) LastAttackIndex = AttackBag[MontageCount - 1];
@@ -299,7 +299,7 @@ void ATeMeleerWalkerCharacter::RefillAttackBag(TArray<int32>& AttackBag, int32 M
 	}
 }
 
-void ATeMeleerWalkerCharacter::HandleAttackComboLink()
+void ATerMeleeWalkerCharacter::HandleAttackComboLink()
 {
 	if (!IsValid(TargetPlayer) || CombatComponent->IsDead() || CombatComponent->IsReacting()
 		|| bPlayerDead) return;
@@ -319,8 +319,8 @@ void ATeMeleerWalkerCharacter::HandleAttackComboLink()
 	if (FMath::FRand() >= AttackComboProbability) return;
 
 	// GA 종료 처리
-	FGameplayAbilitySpec* Spec = AbilitySystemComponent->FindAbilitySpecFromClass(UTerGA_EnemyAttack::StaticClass());
-	UTerGA_EnemyAttack* AttackGA = Spec ? Cast<UTerGA_EnemyAttack>(Spec->GetPrimaryInstance()) : nullptr;
+	FGameplayAbilitySpec* Spec = AbilitySystemComponent->FindAbilitySpecFromClass(UTerGA_MeleeWalkerAttack::StaticClass());
+	UTerGA_MeleeWalkerAttack* AttackGA = Spec ? Cast<UTerGA_MeleeWalkerAttack>(Spec->GetPrimaryInstance()) : nullptr;
 	if (!AttackGA || !AttackGA->EndComboAttack()) return;
 
 	++CurrentAttackComboCount;

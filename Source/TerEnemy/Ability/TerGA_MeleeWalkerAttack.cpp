@@ -1,5 +1,5 @@
-﻿#include "TerGA_EnemyAttack.h"
-#include "Character/TeMeleerWalkerCharacter.h"
+﻿#include "TerGA_MeleeWalkerAttack.h"
+#include "Character/TerMeleeWalkerCharacter.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "AI/Combat/TerAIAttackTraceComponent.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
@@ -13,7 +13,7 @@
 #include "Character/TerCharacter.h"
 #include "Common/TerWeaponAirTrailComponent.h"
 
-UTerGA_EnemyAttack::UTerGA_EnemyAttack()
+UTerGA_MeleeWalkerAttack::UTerGA_MeleeWalkerAttack()
 {
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::ServerOnly;
 	
@@ -21,7 +21,7 @@ UTerGA_EnemyAttack::UTerGA_EnemyAttack()
 	ActivationBlockedTags.AddTag(TerCombatGameplayTags::State_Dead);
 }
 
-bool UTerGA_EnemyAttack::EndComboAttack()
+bool UTerGA_MeleeWalkerAttack::EndComboAttack()
 {
 	if (!IsActive()) return false;
 
@@ -29,7 +29,7 @@ bool UTerGA_EnemyAttack::EndComboAttack()
 	return true;
 }
 
-void UTerGA_EnemyAttack::SetAttackDamage(float InWeakDamage, float InWeakPoiseDamage, float InStrongDamage, float InStrongPoiseDamage)
+void UTerGA_MeleeWalkerAttack::SetAttackDamage(float InWeakDamage, float InWeakPoiseDamage, float InStrongDamage, float InStrongPoiseDamage)
 {
 	WeakDamage = InWeakDamage;
 	WeakPoiseDamage = InWeakPoiseDamage;
@@ -37,17 +37,17 @@ void UTerGA_EnemyAttack::SetAttackDamage(float InWeakDamage, float InWeakPoiseDa
 	StrongPoiseDamage = InStrongPoiseDamage;
 }
 
-void UTerGA_EnemyAttack::AbortAttackGA()
+void UTerGA_MeleeWalkerAttack::AbortAttackGA()
 {
 	if (!IsActive()) return;
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 }
 
-void UTerGA_EnemyAttack::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
+void UTerGA_MeleeWalkerAttack::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 	
-	ATeMeleerWalkerCharacter* Enemy = Cast<ATeMeleerWalkerCharacter>(GetAvatarActorFromActorInfo());
+	ATerMeleeWalkerCharacter* Enemy = Cast<ATerMeleeWalkerCharacter>(GetAvatarActorFromActorInfo());
 	if (!IsValid(Enemy) || !CommitAbility(Handle, ActorInfo, ActivationInfo) || !Enemy->SetAttackWarpTarget())
 	{
 		OnMontageCancelled();
@@ -76,7 +76,7 @@ void UTerGA_EnemyAttack::ActivateAbility(const FGameplayAbilitySpecHandle Handle
 	Task->ReadyForActivation();
 }
 
-void UTerGA_EnemyAttack::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
+void UTerGA_MeleeWalkerAttack::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
 	if (!IsActive()) return;
 	
@@ -93,9 +93,9 @@ void UTerGA_EnemyAttack::EndAbility(const FGameplayAbilitySpecHandle Handle, con
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
-void UTerGA_EnemyAttack::HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded, FGameplayTag ReactionStageOverride)
+void UTerGA_MeleeWalkerAttack::HandleAttackTraceHit(const FHitResult& Hit, FName HitId, bool bCanBeGuarded, FGameplayTag ReactionStageOverride)
 {
-	ATeMeleerWalkerCharacter* Enemy = Cast<ATeMeleerWalkerCharacter>(GetAvatarActorFromActorInfo());
+	ATerMeleeWalkerCharacter* Enemy = Cast<ATerMeleeWalkerCharacter>(GetAvatarActorFromActorInfo());
 	if (!IsValid(Enemy) || !IsValid(Hit.GetActor())) return;
 
 	FTerCombatHitDispatchParams Params;
@@ -120,21 +120,21 @@ void UTerGA_EnemyAttack::HandleAttackTraceHit(const FHitResult& Hit, FName HitId
 	FTerCombatHitDispatcher::Dispatch(Params);
 }
 
-void UTerGA_EnemyAttack::OnMontageCompleted()
+void UTerGA_MeleeWalkerAttack::OnMontageCompleted()
 {
 	FinishAttack(false);
 }
 
-void UTerGA_EnemyAttack::OnMontageCancelled()
+void UTerGA_MeleeWalkerAttack::OnMontageCancelled()
 {
 	FinishAttack(true);
 }
 
-void UTerGA_EnemyAttack::FinishAttack(bool bWasCancelled)
+void UTerGA_MeleeWalkerAttack::FinishAttack(bool bWasCancelled)
 {
 	if (!IsActive()) return;
 	
-	const ATeMeleerWalkerCharacter* Enemy = Cast<ATeMeleerWalkerCharacter>(GetAvatarActorFromActorInfo());
+	const ATerMeleeWalkerCharacter* Enemy = Cast<ATerMeleeWalkerCharacter>(GetAvatarActorFromActorInfo());
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, bWasCancelled);
 	
 	// 피격으로 취소된 공격이 Enemy_AttackFailed를 보내 StateTree를 다른 행동으로 전환하는 것을 막기 위함.

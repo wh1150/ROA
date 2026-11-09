@@ -21,6 +21,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Physics/TerPhysics.h"
 #include "Sound/TerSoundCatalogComponent.h"
+#include "Components/StateTreeAIComponent.h"
 
 ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTerGroundingCharacterMovementComponent>(
@@ -182,7 +183,7 @@ bool ATerWalkerCharacter::StartTurn(const float TargetYaw)
 		|| !IsValid(MontageData->TurnLeft90Montage) || !IsValid(MontageData->TurnRight90Montage)
 		|| !IsValid(MontageData->TurnLeft180Montage) || !IsValid(MontageData->TurnRight180Montage)) return false;
 	
-	const double DeltaYaw = FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, TargetYaw);
+	const float DeltaYaw = FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, TargetYaw);
 	
 	UAnimMontage* TurnMontage = nullptr;
 	if (DeltaYaw < -90.f)
@@ -219,6 +220,7 @@ bool ATerWalkerCharacter::StartTurn(const float TargetYaw)
 
 bool ATerWalkerCharacter::StartDodge()
 {
+	if (!CanDodge()) return false;
 	if (DodgeInvulnerabilityHandle.IsValid() || !CombatComponent || CombatComponent->IsDead()
 	|| !IsValid(TargetPlayer) || !IsValid(MotionWarpingComponent) || !IsValid(AIController)) return false;
 	
@@ -325,19 +327,16 @@ void ATerWalkerCharacter::DropWeapon()
 	}
 }
 
-void ATerWalkerCharacter::EnableDeathRagdoll()
+bool ATerWalkerCharacter::RequestDodge()
 {
-	if (!CombatComponent->IsDead()) return;
-	
-	USkeletalMeshComponent* CharacterMesh = GetMesh();
-	CharacterMesh->SetCollisionProfileName(TEXT("Ragdoll"));
-	CharacterMesh->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
-	CharacterMesh->SetCollisionResponseToChannel(TerObjectType::Player, ECR_Ignore);
-	CharacterMesh->SetCollisionResponseToChannel(TerObjectType::Enemy, ECR_Ignore);
-	CharacterMesh->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
-	
-	CharacterMesh->SetSimulatePhysics(true);
-	CharacterMesh->WakeAllRigidBodies();
+	if (!CanDodge() || DodgeInvulnerabilityHandle.IsValid() || !IsValid(AIController) 
+		|| !IsValid(AIController->StateTreeAIComponent)) 
+	{
+		return false;
+	}
+
+	AIController->SendAIEvent(TerEnemyNativeGameplayTags::Enemy_DodgeRequested);
+	return true;
 }
 
 void ATerWalkerCharacter::HandleCombatReaction(FTerCombatReactionResult Result, FVector AttackDirection)
@@ -353,7 +352,7 @@ void ATerWalkerCharacter::HandleCombatReaction(FTerCombatReactionResult Result, 
 	}
 
 	AIController->CancelCombatMovement();
-	AIController->SendAIEvent(TerEnemyNativeGameplayTags::Enemy_HitReactStarted);
+	if (ShouldEnterHitReactState(Result)) AIController->SendAIEvent(TerEnemyNativeGameplayTags::Enemy_HitReactStarted);
 }
 
 void ATerWalkerCharacter::HandleCombatReactionFinished(FTerCombatReactionResult Result)
