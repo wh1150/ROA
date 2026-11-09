@@ -66,7 +66,9 @@ void ATerWalkerAIController::SetCombatTarget(ACharacter* Player)
 	if (TargetPlayer == Player) return;
 	
 	ClearPlayerDeathSubscription();
+	GetWorld()->GetTimerManager().ClearTimer(PlayerDeathReturnHomeTimerHandle);
 	TargetPlayer = NewTarget;
+	if (IsValid(ControlledEnemy)) ControlledEnemy->bPlayerDead = false;
 	SetActorTickEnabled(true);
 	SetFocus(Player, EAIFocusPriority::Gameplay);
 	
@@ -95,11 +97,38 @@ void ATerWalkerAIController::OnMoveCompleted(FAIRequestID RequestID, const FPath
 	if (ReturnHomeRequestID.IsValid() && RequestID == ReturnHomeRequestID)
 	{
 		ReturnHomeRequestID = FAIRequestID::InvalidRequest;
+		if (Result.IsSuccess() && TryReacquirePerceivedPlayer()) return;
 		SendAIEvent(Result.IsSuccess() ? TerEnemyNativeGameplayTags::Enemy_ReturnHomeFinished : TerEnemyNativeGameplayTags::Enemy_ReturnHomeFailed);
 		return;
 	}
 	
 	HandleCombatMoveCompleted(RequestID, Result);
+}
+
+// 플레이어 감지 확인
+bool ATerWalkerAIController::TryReacquirePerceivedPlayer()
+{
+	if (!HasAuthority() || !IsValid(ControlledEnemy) || !IsValid(AIPerception)
+		|| !ControlledEnemy->CombatComponent || ControlledEnemy->CombatComponent->IsDead()) return false;
+	if (IsValid(TargetPlayer)) return true;
+
+	UTerWalkerSquadSubsystem* SquadSubsystem = GetWorld()->GetSubsystem<UTerWalkerSquadSubsystem>();
+	if (!SquadSubsystem) return false;
+
+	TArray<AActor*> PerceivedActors;
+	AIPerception->GetCurrentlyPerceivedActors(UAISense_Sight::StaticClass(), PerceivedActors);
+	for (AActor* Actor : PerceivedActors)
+	{
+		ATerCharacter* Player = Cast<ATerCharacter>(Actor);
+		if (!IsValid(Player) || !ControlledEnemy->IsTargetWithinSightHeight(Player)) continue;
+		const UAbilitySystemComponent* PlayerASC = Player->GetAbilitySystemComponent();
+		if (!PlayerASC || PlayerASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)) continue;
+
+		SquadSubsystem->ReportPlayerDetected(ControlledEnemy, Player);
+		if (TargetPlayer == Player) return true;
+	}
+
+	return false;
 }
 
 void ATerWalkerAIController::OnPossess(APawn* InPawn)
@@ -249,14 +278,6 @@ bool ATerWalkerAIController::ReturnHome()
 	
 	const EPathFollowingRequestResult::Type Result = MoveToLocation(ControlledEnemy->HomeLocation, 20.f, false, true, true, true);
 	
-	if (Result == EPathFollowingRequestResult::Failed)
-	{
-		SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeFailed);
-	}
-	if (Result == EPathFollowingRequestResult::AlreadyAtGoal)
-	{
-		SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeFinished);
-	}
 	if (Result == EPathFollowingRequestResult::RequestSuccessful)
 	{
 		ReturnHomeRequestID = GetCurrentMoveRequestID();
@@ -280,8 +301,22 @@ bool ATerWalkerAIController::ReturnHome()
 		const int32* SquadIndex = SquadSubsystem->EnemyToSquadIndex.Find(ControlledEnemy);
 		if (SquadIndex && SquadSubsystem->Squads.IsValidIndex(*SquadIndex))
 		{
-			SquadSubsystem->Squads[*SquadIndex].bPlayerDiscovered = false;
+			FEnemySqaud& Squad = SquadSubsystem->Squads[*SquadIndex];
+			Squad.bPlayerDiscovered = Squad.Members.ContainsByPredicate([](const ATerWalkerCharacter* Enemy)
+			{
+				return IsValid(Enemy) && Enemy->CombatComponent && !Enemy->CombatComponent->IsDead()
+					&& IsValid(Enemy->TargetPlayer);
+			});
 		}
+	}
+
+	if (Result == EPathFollowingRequestResult::Failed)
+	{
+		SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeFailed);
+	}
+	if (Result == EPathFollowingRequestResult::AlreadyAtGoal && !TryReacquirePerceivedPlayer())
+	{
+		SendAIEvent(TerEnemyNativeGameplayTags::Enemy_ReturnHomeFinished);
 	}
 
 	return true;

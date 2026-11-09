@@ -36,6 +36,7 @@ public:
 	
 	void SendAIEvent(const FGameplayTag EventTag) const;
 	void SetCombatTarget(ACharacter* Player);
+	bool TryReacquirePerceivedPlayer();
 	virtual void CancelCombatMovement();
 	bool ReturnHome();
 	void HandleWalkerDeath();
@@ -62,6 +63,8 @@ protected:
 	
 	UFUNCTION()
 	void OnTargetPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus);
+	
+	
 	
 private:
 	void ClearPlayerDeathSubscription();
