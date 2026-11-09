@@ -64,7 +64,7 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	{
 		FTerDamageResolution Resolution;
 		Resolution.DefenseResult = ETerDamageDefenseResult::Dodged;
-		NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
+		NotifyCombatResolved(EffectContext, CombatHitData, Resolution, true, &Request);
 		return true;
 	}
 
@@ -92,7 +92,7 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	{
 		Resolution.DefenseResult = ETerDamageDefenseResult::PerfectGuard;
 		ApplyPerfectGuardCounter(EffectContext, CombatHitData);
-		NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
+		NotifyCombatResolved(EffectContext, CombatHitData, Resolution, true, &Request);
 		return true;
 	}
 
@@ -161,7 +161,7 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 
 	Resolution.bKilled = AbilitySystem->GetNumericAttribute(
 		UTerCharacterAttributeSet::GetHealthAttribute()) <= 0.0f;
-	NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
+	NotifyCombatResolved(EffectContext, CombatHitData, Resolution, true, &Request);
 	return true;
 }
 

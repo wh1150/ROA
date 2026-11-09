@@ -22,7 +22,8 @@ USTRUCT(BlueprintType)
 struct TERGAME_API FTerDialogueActionSchema
 {
 	GENERATED_BODY()
-	UPROPERTY(EditAnywhere, Category="Action") FGameplayTag ActionTag;
+	UPROPERTY(EditAnywhere, Category="Action", meta=(Categories="Ter.Dialogue"))
+	FGameplayTag ActionTag;
 	UPROPERTY(EditAnywhere, Category="Action", meta=(ClampMin="1")) int32 Version = 1;
 	/** Choose a USTRUCT in the picker; its editable fields become the action's named parameters. */
 	UPROPERTY(EditAnywhere, Category="Action") FInstancedStruct DefaultPayload;

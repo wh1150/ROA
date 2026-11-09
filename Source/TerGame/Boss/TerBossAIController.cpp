@@ -29,10 +29,6 @@ void ABossAIController::StartCombat(AActor* InTarget)
 	{
 		return;
 	}
-	if (Boss->TryStartCombatIntro(InTarget))
-	{
-		return;
-	}
 	// 전투 시작 전에는 StateTree를 실행하지 않는다. 타겟은 아레나에서 명시적으로 전달한다.
 	if (const FBossBalanceTableRow* Balance = Boss->GetBalanceValues())
 	{

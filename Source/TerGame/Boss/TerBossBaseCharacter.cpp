@@ -1,6 +1,7 @@
 #include "Boss/TerBossBaseCharacter.h"
 
 #include "AbilitySystem/TerAbilitySystemComponent.h"
+#include "VFX/Hit/TerHitVFXComponent.h"
 #include "AbilitySystem/TerAbilitySet.h"
 #include "Boss/TerBossArmorComponent.h"
 #include "Boss/TerBossAttributeSet.h"
@@ -47,6 +48,7 @@ ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializ
 	AttackTrace->bUseNotifyDebug = false;
 	Armor = CreateDefaultSubobject<UBossArmorComponent>(TEXT("Armor"));
 	DamageReceiverComponent = CreateDefaultSubobject<UTerMonsterDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
+	AttackHitVFX = CreateDefaultSubobject<UTerHitVFXComponent>(TEXT("AttackHitVFX"));
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
 	SoundCatalogComponent = CreateDefaultSubobject<UTerSoundCatalogComponent>(TEXT("SoundCatalogComponent"));

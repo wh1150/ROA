@@ -1,0 +1,437 @@
+#include "World/Event/TerEventReceiverComponent.h"
+
+#include "Boss/TerBossAIController.h"
+#include "Dialogue/TerDialogueActionResult.h"
+#include "Dialogue/TerDialoguePlaybackSubsystem.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "TerLogChannels.h"
+#include "World/Event/TerEventActivatable.h"
+#include "World/Event/TerEventHost.h"
+#include "World/Event/TerEventTags.h"
+#include "World/Spawn/TerEnemySpawner.h"
+#include "World/Reset/TerWorldResetTags.h"
+#include "World/Reset/TerWorldResetTypes.h"
+
+UTerEventReceiverComponent::UTerEventReceiverComponent()
+{
+	PrimaryComponentTick.bCanEverTick = false;
+}
+
+void UTerEventReceiverComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	Host = Cast<ATerEventHost>(GetOwner());
+	UWorld* World = GetWorld();
+	if (!IsValid(Host) || !Host->HasAuthority() || !World
+		|| (World->WorldType != EWorldType::Game && World->WorldType != EWorldType::PIE))
+	{
+		return;
+	}
+
+	UGameplayMessageSubsystem* Messages = UGameInstance::GetSubsystem<UGameplayMessageSubsystem>(World->GetGameInstance());
+	UTerDialoguePlaybackSubsystem* Playback = World->GetSubsystem<UTerDialoguePlaybackSubsystem>();
+	if (!IsValid(Messages) || !IsValid(Playback))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Event Receiver %s: message or Dialogue subsystem unavailable."), *GetPathName());
+		return;
+	}
+
+	SetActiveListener = Messages->RegisterListener<FTerDialogueActionRequest>(
+		TerEventTags::Action_SetActive, this, &ThisClass::HandleAction);
+	SpawnListener = Messages->RegisterListener<FTerDialogueActionRequest>(
+		TerEventTags::Action_Spawn, this, &ThisClass::HandleAction);
+	WaitDefeatedListener = Messages->RegisterListener<FTerDialogueActionRequest>(
+		TerEventTags::Action_WaitDefeated, this, &ThisClass::HandleAction);
+	StartBossCombatListener = Messages->RegisterListener<FTerDialogueActionRequest>(
+		TerEventTags::Action_StartBossCombat, this, &ThisClass::HandleAction);
+	ResetListener = Messages->RegisterListener<FTerWorldResetMessage>(
+		TerWorldResetTags::Message_Reset, this, &ThisClass::HandleWorldReset);
+	FGameplayTagContainer Actions;
+	Actions.AddTag(TerEventTags::Action_SetActive);
+	Actions.AddTag(TerEventTags::Action_Spawn);
+	Actions.AddTag(TerEventTags::Action_WaitDefeated);
+	Actions.AddTag(TerEventTags::Action_StartBossCombat);
+	bRegistered = Playback->RegisterReadyReceiver(this, Host, Actions);
+	if (!bRegistered)
+	{
+		SetActiveListener.Unregister();
+		SpawnListener.Unregister();
+		WaitDefeatedListener.Unregister();
+		StartBossCombatListener.Unregister();
+		ResetListener.Unregister();
+		UE_LOG(LogTer, Warning, TEXT("Event Receiver %s: ready registration failed."), *GetPathName());
+	}
+}
+
+void UTerEventReceiverComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	ShutdownReceiver();
+	Super::EndPlay(EndPlayReason);
+}
+
+void UTerEventReceiverComponent::ShutdownReceiver()
+{
+	if (bShuttingDown)
+	{
+		return;
+	}
+	bShuttingDown = true;
+	if (bRegistered)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (UTerDialoguePlaybackSubsystem* Playback = World->GetSubsystem<UTerDialoguePlaybackSubsystem>())
+			{
+				// The host normally stops first. This also handles independent component removal.
+				Playback->StopDialoguesForOwner(Host);
+				Playback->UnregisterReceiver(this);
+			}
+		}
+	}
+	bRegistered = false;
+	SetActiveListener.Unregister();
+	SpawnListener.Unregister();
+	WaitDefeatedListener.Unregister();
+	StartBossCombatListener.Unregister();
+	ResetListener.Unregister();
+	ClearAllRequests();
+	Host = nullptr;
+}
+
+void UTerEventReceiverComponent::HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message)
+{
+	if (Message.World == GetWorld())
+	{
+		// The host stops its managed session. Also clear Forget waits from already-finished sessions.
+		ClearAllRequests();
+	}
+}
+
+void UTerEventReceiverComponent::ClearAllRequests()
+{
+	TArray<FGuid> PendingIds;
+	SpawnerWaits.GetKeys(PendingIds);
+	for (const FGuid& RequestId : PendingIds)
+	{
+		ClearSpawnerRequest(RequestId);
+	}
+	ActiveRequests.Reset();
+}
+
+bool UTerEventReceiverComponent::IsReceiverReady() const
+{
+	return bRegistered && !bShuttingDown;
+}
+
+void UTerEventReceiverComponent::HandleAction(FGameplayTag Channel, const FTerDialogueActionRequest& Request)
+{
+	if (!IsReceiverReady() || !IsValid(Host) || !Host->HasAuthority()
+		|| Request.CompletionOwner != this || Request.TargetActor != Host
+		|| !IsValid(Request.Runner) || Request.Runner->GetWorld() != GetWorld()
+		|| !Host->OwnsRunningSession(Request.SessionId)
+		|| Channel != Request.ActionTag || ActiveRequests.Contains(Request.RequestId))
+	{
+		UE_LOG(LogTer, Verbose, TEXT("Event Receiver %s: dropped action %s, session %s, request %s (ownership, readiness or duplicate mismatch)."),
+			*GetPathName(), *Request.ActionTag.ToString(), *Request.SessionId.ToString(), *Request.RequestId.ToString());
+		return;
+	}
+
+	ActiveRequests.Add(Request.RequestId, Request);
+	if (Request.ActionTag == TerEventTags::Action_SetActive)
+	{
+		HandleSetActive(Request);
+	}
+	else
+	{
+		HandleSpawnerAction(Request);
+	}
+}
+
+void UTerEventReceiverComponent::HandleSpawnerAction(FTerDialogueActionRequest Request)
+{
+	const FTerEventSpawnerPayload* Payload = Request.Payload.GetPtr<FTerEventSpawnerPayload>();
+	if (!Payload || Request.PayloadVersion != 1)
+	{
+		FinishRequest(Request, ETerDialogueActionStatus::Failed,
+			FText::FromString(TEXT("Spawner Actions require FTerEventSpawnerPayload version 1.")));
+		return;
+	}
+
+	TArray<AActor*> Actors;
+	FText Error;
+	if (!Host->ResolveRole(Payload->Role, Actors, Error))
+	{
+		FinishRequest(Request, ETerDialogueActionStatus::Failed, Error);
+		return;
+	}
+	TArray<ATerEnemySpawner*> Spawners;
+	for (AActor* Actor : Actors)
+	{
+		ATerEnemySpawner* Spawner = Cast<ATerEnemySpawner>(Actor);
+		if (!Spawner)
+		{
+			FinishRequest(Request, ETerDialogueActionStatus::Failed,
+				FText::FromString(FString::Printf(TEXT("Role '%s': actor '%s' is not a TerEnemySpawner."),
+					*Payload->Role.Key.ToString(), *Actor->GetPathName())));
+			return;
+		}
+		Spawners.Add(Spawner);
+	}
+	if (Request.ActionTag == TerEventTags::Action_StartBossCombat)
+	{
+		HandleStartBossCombat(Request, Spawners);
+		return;
+	}
+
+	// GetSpawnResult rejects targets that have not started BeginPlay before any spawn is requested.
+	// A recorded defeat is already satisfied; a spawner currently executing BeginPlay remains eligible.
+	for (ATerEnemySpawner* Spawner : Spawners)
+	{
+		if (Spawner->GetSpawnResult() == ETerEnemySpawnResult::Failed
+			|| (Request.ActionTag == TerEventTags::Action_WaitDefeated
+				&& Spawner->GetSpawnResult() != ETerEnemySpawnResult::AlreadyDefeated
+				&& !IsValid(Spawner->GetSpawnedEnemy())))
+		{
+			FinishRequest(Request, ETerDialogueActionStatus::Failed,
+				FText::FromString(FString::Printf(TEXT("Spawner '%s' is unavailable, or WaitDefeated was requested before spawning."),
+					*Spawner->GetPathName())));
+			return;
+		}
+	}
+
+	FSpawnerWait& Wait = SpawnerWaits.Add(Request.RequestId);
+	for (ATerEnemySpawner* Spawner : Spawners)
+	{
+		FSpawnerObservation Observation;
+		Observation.Spawner = Spawner;
+		Observation.StateHandle = Spawner->OnSpawnStateChanged.AddUObject(
+			this, &ThisClass::HandleSpawnStateChanged, Request.RequestId);
+		Wait.Observations.Add(Observation);
+	}
+	if (Request.ActionTag == TerEventTags::Action_Spawn)
+	{
+		for (ATerEnemySpawner* Spawner : Spawners)
+		{
+			// Spawn/BeginPlay callbacks may cancel this request or tear down another target.
+			if (!ActiveRequests.Contains(Request.RequestId))
+			{
+				return;
+			}
+			if (!IsValid(Spawner) || Spawner->IsActorBeingDestroyed()
+				|| Spawner->RequestSpawn() == ETerEnemySpawnResult::Failed)
+			{
+				FinishRequest(Request, ETerDialogueActionStatus::Failed,
+					FText::FromString(TEXT("Spawn request was rejected or its target was destroyed.")));
+				return;
+			}
+		}
+	}
+	if (FSpawnerWait* Pending = SpawnerWaits.Find(Request.RequestId))
+	{
+		Pending->bStarting = false;
+		EvaluateSpawnerRequest(Request.RequestId);
+	}
+}
+
+void UTerEventReceiverComponent::HandleStartBossCombat(
+	FTerDialogueActionRequest Request, const TArray<ATerEnemySpawner*>& Spawners)
+{
+	APawn* PlayerPawn = Host->GetSessionPlayerPawn(Request.SessionId);
+	if (!IsValid(PlayerPawn) || PlayerPawn->IsActorBeingDestroyed() || PlayerPawn->GetWorld() != GetWorld())
+	{
+		FinishRequest(Request, ETerDialogueActionStatus::Failed,
+			FText::FromString(TEXT("StartBossCombat requires the session Player's current Pawn.")));
+		return;
+	}
+	TArray<TWeakObjectPtr<ABossAIController>> Controllers;
+	for (ATerEnemySpawner* Spawner : Spawners)
+	{
+		APawn* Enemy = Spawner->GetSpawnedEnemy();
+		ABossAIController* Controller = IsValid(Enemy) && !Enemy->IsActorBeingDestroyed()
+			? Cast<ABossAIController>(Enemy->GetController()) : nullptr;
+		if (!IsValid(Controller) || Controller->IsActorBeingDestroyed())
+		{
+			FinishRequest(Request, ETerDialogueActionStatus::Failed,
+				FText::FromString(FString::Printf(TEXT("Spawner '%s' has no spawned boss with BossAIController."), *Spawner->GetPathName())));
+			return;
+		}
+		Controllers.Add(Controller);
+	}
+	for (const TWeakObjectPtr<ABossAIController>& WeakController : Controllers)
+	{
+		if (!ActiveRequests.Contains(Request.RequestId))
+		{
+			return;
+		}
+		ABossAIController* Controller = WeakController.Get();
+		if (!IsValid(Controller) || Controller->IsActorBeingDestroyed()
+			|| !IsValid(PlayerPawn) || PlayerPawn->IsActorBeingDestroyed())
+		{
+			FinishRequest(Request, ETerDialogueActionStatus::Failed,
+				FText::FromString(TEXT("StartBossCombat target became unavailable during execution.")));
+			return;
+		}
+		Controller->StartCombat(PlayerPawn);
+	}
+	FinishRequest(Request, ETerDialogueActionStatus::Completed, FText());
+}
+
+void UTerEventReceiverComponent::HandleSpawnStateChanged(ATerEnemySpawner* Spawner, FGuid RequestId)
+{
+	EvaluateSpawnerRequest(RequestId);
+}
+
+void UTerEventReceiverComponent::EvaluateSpawnerRequest(FGuid RequestId)
+{
+	const FSpawnerWait* Wait = SpawnerWaits.Find(RequestId);
+	const FTerDialogueActionRequest* Stored = ActiveRequests.Find(RequestId);
+	if (!Wait || Wait->bStarting || !Stored)
+	{
+		return;
+	}
+	const FTerDialogueActionRequest Request = *Stored;
+	bool bAllSatisfied = true;
+	for (const FSpawnerObservation& Observation : Wait->Observations)
+	{
+		const ATerEnemySpawner* Spawner = Observation.Spawner.Get();
+		const ETerEnemySpawnResult Result = IsValid(Spawner) ? Spawner->GetSpawnResult() : ETerEnemySpawnResult::Failed;
+		if (Result == ETerEnemySpawnResult::Failed
+			|| (Request.ActionTag == TerEventTags::Action_WaitDefeated
+				&& Result != ETerEnemySpawnResult::AlreadyDefeated && !IsValid(Spawner->GetSpawnedEnemy())))
+		{
+			FinishRequest(Request, ETerDialogueActionStatus::Failed,
+				FText::FromString(TEXT("Observed spawner failed, reset, ended play or lost its undefeated enemy.")));
+			return;
+		}
+		const bool bSatisfied = Result == ETerEnemySpawnResult::AlreadyDefeated
+			|| (Request.ActionTag == TerEventTags::Action_Spawn && Result == ETerEnemySpawnResult::CombatReady);
+		bAllSatisfied &= bSatisfied;
+	}
+	if (bAllSatisfied)
+	{
+		FinishRequest(Request, ETerDialogueActionStatus::Completed, FText());
+	}
+}
+
+void UTerEventReceiverComponent::ClearSpawnerRequest(FGuid RequestId)
+{
+	FSpawnerWait Wait;
+	if (!SpawnerWaits.RemoveAndCopyValue(RequestId, Wait))
+	{
+		return;
+	}
+	for (const FSpawnerObservation& Observation : Wait.Observations)
+	{
+		if (ATerEnemySpawner* Spawner = Observation.Spawner.Get())
+		{
+			Spawner->OnSpawnStateChanged.Remove(Observation.StateHandle);
+		}
+	}
+}
+
+void UTerEventReceiverComponent::HandleSetActive(FTerDialogueActionRequest Request)
+{
+	const FTerEventSetActivePayload* Payload = Request.Payload.GetPtr<FTerEventSetActivePayload>();
+	if (!Payload || Request.PayloadVersion != 1)
+	{
+		FinishRequest(Request, ETerDialogueActionStatus::Failed,
+			FText::FromString(TEXT("SetActive requires FTerEventSetActivePayload version 1.")));
+		return;
+	}
+
+	TArray<AActor*> Actors;
+	FText Error;
+	if (!Host->ResolveRole(Payload->Role, Actors, Error))
+	{
+		FinishRequest(Request, ETerDialogueActionStatus::Failed, Error);
+		return;
+	}
+	for (const AActor* Actor : Actors)
+	{
+		if (!Actor->Implements<UTerEventActivatable>())
+		{
+			FinishRequest(Request, ETerDialogueActionStatus::Failed,
+				FText::FromString(FString::Printf(TEXT("Role '%s': actor '%s' does not implement TerEventActivatable."),
+					*Payload->Role.Key.ToString(), *Actor->GetPathName())));
+			return;
+		}
+	}
+
+	for (AActor* Actor : Actors)
+	{
+		// Blueprint activation may reset the world, destroy the host or cancel this session.
+		if (bShuttingDown || !IsValid(Host) || !ActiveRequests.Contains(Request.RequestId)
+			|| !Host->OwnsRunningSession(Request.SessionId))
+		{
+			return;
+		}
+		if (!IsValid(Actor) || Actor->IsActorBeingDestroyed())
+		{
+			FinishRequest(Request, ETerDialogueActionStatus::Failed,
+				FText::FromString(TEXT("SetActive target was destroyed during activation.")));
+			return;
+		}
+		ITerEventActivatable::Execute_SetEventActive(Actor, Payload->bActive, Payload->bImmediate);
+	}
+	FinishRequest(Request, ETerDialogueActionStatus::Completed, FText());
+}
+
+void UTerEventReceiverComponent::FinishRequest(
+	const FTerDialogueActionRequest& Request, ETerDialogueActionStatus Status, FText Error)
+{
+	const FTerDialogueActionRequest* Stored = ActiveRequests.Find(Request.RequestId);
+	if (!Stored || Stored->SessionId != Request.SessionId)
+	{
+		return;
+	}
+	ClearSpawnerRequest(Request.RequestId);
+	ActiveRequests.Remove(Request.RequestId);
+	if (Status == ETerDialogueActionStatus::Failed)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Event Receiver %s, session %s, action %s: %s"),
+			*GetPathName(), *Request.SessionId.ToString(), *Request.ActionTag.ToString(), *Error.ToString());
+	}
+
+	FTerDialogueActionCompletion Completion;
+	Completion.SessionId = Request.SessionId;
+	Completion.RequestId = Request.RequestId;
+	Completion.Status = Status;
+	Completion.Error = Error;
+	if (UTerDialoguePlaybackSubsystem* Playback = GetWorld()->GetSubsystem<UTerDialoguePlaybackSubsystem>())
+	{
+		if (!Playback->CompleteReceiverActionWithResult(this, Completion))
+		{
+			UE_LOG(LogTer, Verbose, TEXT("Event Receiver %s: completion rejected for inactive request %s."),
+				*GetPathName(), *Request.RequestId.ToString());
+		}
+	}
+}
+
+void UTerEventReceiverComponent::CancelDialogueAction_Implementation(const FTerDialogueActionRequest& Request)
+{
+	const FTerDialogueActionRequest* Stored = ActiveRequests.Find(Request.RequestId);
+	if (Stored && Stored->SessionId == Request.SessionId)
+	{
+		ClearSpawnerRequest(Request.RequestId);
+		ActiveRequests.Remove(Request.RequestId);
+	}
+}
+
+void UTerEventReceiverComponent::ReleaseDialogue_Implementation(FGuid SessionId, UTerDialogueRunner* Runner, bool bCancelled)
+{
+	if (!bCancelled)
+	{
+		// Independent Forget waits survive normal Release and retain their own observations.
+		return;
+	}
+	for (auto It = ActiveRequests.CreateIterator(); It; ++It)
+	{
+		if (It.Value().SessionId == SessionId)
+		{
+			ClearSpawnerRequest(It.Key());
+			It.RemoveCurrent();
+		}
+	}
+}

@@ -4,6 +4,8 @@
 
 ## 1. 프로젝트 태그와 타입 등록
 
+Dialogue Editor의 ActionTag, Action schema와 결과 조건의 ActionTag 선택 필터는 `Ter.Dialogue`다. 이 설정은 에디터 선택 목록만 제한하며 런타임 태그 판정은 바꾸지 않는다.
+
 새 메시지 Action은 프로젝트 GameplayTag에 태그를 등록한다. 권장 기존 규칙은 `Ter.<도메인>...`; Dialogue 전용 예는 `Ter.Dialogue.Action.<기능>`. 테스트 태그 `Ter.Dialogue.Test.Action.*`를 제품 기능에 그대로 확산하지 않는다.
 
 `Project Settings → Game → Ter Dialogue → Actions → Action Schemas`의 계약:
@@ -53,6 +55,8 @@ payload의 JSON top-level 키는 UPROPERTY의 **정확한 이름/대소문자**�
 `Ter.Dialogue.Action.Request`는 정의된 하나의 태그일 뿐, 모든 Action을 받는 wildcard/공통 완료 채널이 아니다. `Play.Completed`는 세션 종결 알림이고 Action ACK가 아니다. GameplayMessageRouter를 네트워크 RPC로 간주하지 않는다.
 
 ## 3. Receiver 등록과 구독
+
+World Event `PlayCinematic` Receiver만 태그 바인딩·`OriginRole`의 스포너를 유효하고 아직 처치되지 않은 스폰 적으로 변환한다(D63). 적이 없으면 실패하며, 중복 제거 뒤 `OriginRole`은 정확히 한 액터여야 한다. 이벤트 대기 스포너는 `Spawn(WaitForCompletion)` → `PlayCinematic` 순서로 저작한다. 호스트 공통·다른 Action의 역할 해석은 유지한다.
 
 Actor 또는 Component/UObject가 `ITerDialogueActionReceiver`를 구현한다. 실제 월드가 맞아야 한다. Component의 매칭 대상은 일반적으로 Owner Actor다.
 
@@ -168,6 +172,10 @@ Join 결과는 lane prefix로 격리하고 Merge는 승자만 남긴다. SubDial
 
 ## 6. Skip 전체 계약
 
+World Event의 `Ter.Dialogue.Action.Event.PlayCinematic`은 전용 Component가 담당하며 Wait 전용이다. 노드 `Allow Action Skip`을 켜고 기존 player InputConfig에 `Ter.Player.Input.CinematicSkip`을 매핑한다. 기본 3초 홀드로 요청하며, 스킵도 최종 상태 복구·카메라 복귀·payload 복귀 페이드 후 ACK한다. 호스트 Policy는 페이드 + 여유 2초 이상으로 ACK 제한을 맞춘다. 동일 세션의 다른 스킵 가능 Action과 병렬로 저작하지 않는다. UI 상태 메시지와 에디터 설정은 `Documentation/Features/WorldEvent/README.md`의 R3 절을 따른다. 일반 Receiver의 Forget 수명 계약은 그대로다.
+
+스킵은 자연 종료와 같은 마지막 유효 프레임으로 Jump한 뒤 Pause한다. exclusive 끝 경계로 이동하거나 즉시 Stop하지 않으며, 다음 틱 카메라 복귀의 `ClearSequence`까지 시퀀스와 뷰 타깃을 유지한다. `RequestSkip`이 거부되면 PC의 요청 상태를 되돌려 다시 홀드할 수 있다. 시네마틱 입력 차단 해제 뒤에는 사망 화면 조건을 다시 평가하되 PC 종료 중에는 생략한다.
+
 ```text
 명시 Skip / 허용된 일반 Advance
  → Session.RequestSkip / Subsystem.RequestSkip
@@ -238,6 +246,8 @@ Policy.RequiredActions로 찾은 Receiver의 interface `PrepareDialogue(SessionI
 
 ## 9. 실제 구현 예제
 
+- R2 `TerEventReceiverComponent`는 `Ter.Dialogue.Action.Event.Spawn` / `WaitDefeated` / `StartBossCombat`도 같은 호스트의 유일한 완료 책임자로 등록한다. 공통 `FTerEventSpawnerPayload` v1의 `Role.Key`를 스포너 목록으로 해석한다. Spawn은 모든 전투 가능 알림을 기다리고 처치 기록은 이미 충족으로 완료한다. WaitDefeated는 전멸을 기다리며 미스폰 대상은 즉시 Failed다. StartBossCombat은 세션 Player의 현재 Pawn을 사용한다. 요청별 사본·약한 스포너 참조·관찰 핸들을 보관하고 완료/Cancel/취소 Release에서 해제한다. 정상 Release의 Forget는 자체 완료까지 유지한다. 세 Action은 Skip 비지원(`bAllowSkip=false`)이며 스킵 ACK를 선언하지 않는다. 리셋은 호스트 세션 취소로 정리하고, 생성/전투 부작용을 Cancel로 롤백하지 않는다. [웨이브 저작 안내](../WorldEvent/README.md#스폰웨이브-저작-r2)를 참고한다. 런타임·저장/로드·패키징 검증 상태는 shared handoff를 따른다.
+- `World/Event/TerEventHost.*`, `TerEventReceiverComponent.*`: 게임용 이벤트 진입과 기본 Receiver. TargetActor/Owner는 호스트, CompletionOwner는 호스트의 Component다. `Ter.Dialogue.Action.Event.SetActive`는 `FTerEventSetActivePayload` v1(`Role.Key`, `bActive`, `bImmediate`)를 받고 키에 연결된 모든 액터의 `SetEventActive`를 호출한 뒤 typed completion을 보낸다. 대상 전체를 먼저 검증하고, 잘못된 역할·대상은 Failed와 로그로 보고한다. 즉시 Action이므로 스킵 지원은 false이며 비동기 Skip ACK를 선언하지 않는다. 자세한 배치·역할 검증은 [호스트 안내](../WorldEvent/README.md)를 따른다.
 - `TerDialogueUITestActor.cpp`: BeginPlay 등록, Action 리스너, 재생, EndPlay.
 - `TerDialogueUIExpandedTest.cpp`: 다중 job, Parallel lane 완료/취소/Release.
 - `TerDialogueUIResultTest.cpp`: QTE 입력→Outcome/typed result, Skip 최종 상태→ACK.

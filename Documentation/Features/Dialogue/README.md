@@ -6,6 +6,8 @@
 
 ## 1. 새 Codex가 먼저 읽을 것
 
+2026-11-09 R8 계약 추가: CinematicOnly Timed Line의 선택적 자막 메시지와 `Continue Immediately`(schema 11, CompilerVersion 10)를 지원한다. 대기/즉시 진행·종료·저장은 [02](02_Runtime_Nodes_and_Save.ko.md), 메시지·위젯 계약은 [05](05_Providers_Presentation_UI_and_Localization.ko.md), 저작은 [WorldEvent](../WorldEvent/README.md)를 따른다. 자동화/PIE 검증 상태는 shared design handoff의 최신 R8 인계와 별도 Claude review로 확인한다.
+
 1. 프로젝트 루트 [AGENTS.md](../../../AGENTS.md)와 이 폴더의 [작업 지침](AGENTS.md).
 2. [01 — 구조와 소스 지도](01_Architecture_and_Source_Map.ko.md).
 3. [02 — 런타임·노드·저장 계약](02_Runtime_Nodes_and_Save.ko.md).
@@ -27,6 +29,7 @@
 - 공식 게임 재생 진입점은 월드의 `UTerDialoguePlaybackSubsystem::PlayDialogue`다. Runner는 UObject이고 Subsystem이 아니다.
 - Subsystem은 **Game/PIE 월드에 자동 생성**된다. Experience는 UI/Receiver/콘텐츠의 준비를 담당하며 Subsystem 자체를 로드하지 않는다.
 - Action은 GameplayTag 채널에 `FTerDialogueActionRequest`를 보내고 Receiver가 연출을 실행한다. 메시지 구독과 `RegisterReadyReceiver`는 별개다.
+- 게임 이벤트 Receiver는 R2의 `Event.Spawn` / `Event.WaitDefeated` / `Event.StartBossCombat`을 지원한다. 스포너 옵션과 웨이브 순서는 [호스트 저작 안내](../WorldEvent/README.md), 요청 수명은 [03 §9](03_Receivers_Actions_Results_and_Loading.ko.md#9-실제-구현-예제)를 따른다. 런타임 검증 여부는 shared handoff에 별도로 기록한다.
 - 완료는 `CompleteReceiverActionWithResult` 또는 bool 래퍼 API로 반환한다. **Action 완료용 공통 메시지 채널은 없다.**
 - UI에는 이미 해결·포맷된 FText가 전달된다. UI 제작자가 Provider 타입을 읽어 문자열 치환을 다시 하지 않는다.
 - 병렬 레인은 별도 Runner를 갖는다. Receiver는 루트 Runner 하나만 비교하지 말고 SessionId/RequestId/CompletionOwner/TargetActor로 식별한다.
@@ -34,6 +37,7 @@
 - 새 병렬 노드는 **Parallel**이다. `Fork`는 기존 JSON/enum 호환용이며 팔레트에서 제거됐다. `Folk`라는 타입은 없다.
 - 현재 JSON 스키마 **10**, 지원 하한 **4**, 컴파일러 캐시 버전 **9**, Snapshot **3**. 각각 다른 버전이다.
 - 일반 재생 API는 **Script 소프트 에셋 참조**를 받는다. DialogueId/GameplayTag를 에셋으로 해석하는 일반 카탈로그 API는 없다. 이름 기반 치트는 테스트 편의 기능이다.
+- 레벨 이벤트 진입과 역할 바인딩은 [이벤트 호스트 저작 안내](../WorldEvent/README.md)를 따른다. Dialogue 코어가 역할 액터를 검색하지 않는다.
 
 ## 3. 기본 데이터 흐름
 

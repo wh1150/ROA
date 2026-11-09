@@ -116,6 +116,21 @@ UI 제작자는 `{PlayerName}`를 다시 치환하거나 타입 meta를 보고 P
 
 대체 UI용 `UTerDialoguePresentationWidget`은 `SetPresentationController`, `ReceivePresentationChanged`, `RequestAdvance(DisplayedPresentationId)`, `ChooseChoice(DisplayedPresentationId, ChoiceId)`를 제공한다. layout은 BP가 만들고 생성/파괴는 자신의 구독만 관리한다. 현재 managed PlayPolicy의 WidgetClass는 LetterBox 파생 타입을 요구하므로 다른 native UI를 넣으려면 API 타입·소유권 변경 범위를 확인한다.
 
+### 이벤트 자막 메시지 (R8)
+
+Session이 자기 Controller의 `OnPresentationChanged`를 구독한다. `bPublishSubtitles=true`인 `CinematicOnly`의 Timed Line만 로컬 플레이어에게 발행하며 일반 `Dialogue`에서는 옵션을 무시하고 준비 시 Warning을 남긴다. 위젯과 입력 전환은 만들지 않는다.
+
+| 태그 | payload / 의미 |
+|---|---|
+| `Ter.Dialogue.Message.Subtitle.Show` | `FTerDialogueSubtitleMessage`: World, Player, SessionId, PresentationId, SpeakerDisplayName, Text, MinimumDisplaySeconds |
+| `Ter.Dialogue.Message.Subtitle.Clear` | 같은 타입의 World, Player, SessionId, PresentationId. 나머지 값은 비어 있다. |
+
+위젯은 World/Player를 필터링하고 최신 Show로 표시를 교체한다. Clear는 **현재 표시와 SessionId 및 PresentationId가 모두 같을 때만** 적용한다. 이전 세션 자막을 되살리지 않는다. 위젯 자체의 만료 타이머를 쓴다면 표시 ID가 일치하는지 검사하고 구독을 파괴 시 해제한다. 메시지는 상태 저장/재전송 서비스가 아니므로 테스트 위젯은 이벤트 시작 전에 구독한다.
+
+Timed Line은 즉시 전체 텍스트를 표시한다. `MinimumDisplaySeconds`를 음성 길이와 비슷하게 저작하며, 음성 비동기 로드 지연이나 자연 종료를 기다려 deadline을 늘리지 않는다. 같은 세션의 새 Line은 자막·이전 음성을 교체한다. 서로 다른 세션의 음성 중재는 추가하지 않는다.
+
+Phase None·정상 완료·Stop·실패·취소·월드 종료는 Clear와 음성/로드 정리로 연결된다. 호스트는 시작 플레이어 ASC의 `State_Dead`를 관찰해 실행·준비 중 세션을 즉시 취소한다. 기본 TerPlayerController의 시네마틱 입력 활성화 시작 시 동일 플레이어의 자막 발행 세션에 `ClearTimedLine()`을 호출해 현재 자막·음성을 지운다. 이는 시작 시점의 정리이며 시네마틱 중 새 대사 요청을 전역 차단하는 기능은 아니다. 일반 대화 위젯 세션은 이 정리 대상이 아니다.
+
 ## 4. WBP_LetterBox 계약
 
 native parent는 `UTerDialogueLetterBoxWidget : UTerUIActivatableWidget`다. Blueprint는 `/Game/Ter/UI/WBP_LetterBox`.
@@ -215,4 +230,6 @@ UPrimaryDataAsset의 기본 PrimaryAssetId 이름은 에셋 이름이다. 별도
 
 ### 시네마틱 HUD 숨김
 
-관리형 `CinematicOnly` 세션은 실행 시작과 종료에 `Ter.UI.Message.GameplayHUD.Suppression`을 발행한다. TerUI가 월드와 요청 ID를 확인해 기존 HUD 레이어를 즉시 숨기고, 마지막 요청 해제 시 기존 HUD 표시 상태와 복귀 페이드를 적용한다. HUD Full에 등록된 상호작용 힌트도 함께 숨겨진다. Menu와 Modal 레이어는 별도로 관리된다.
+관리형 `CinematicOnly` 세션은 PlaybackPolicy의 `bHideHUDDuringSession`이 true일 때 실행 시작과 종료에 `Ter.UI.Message.GameplayHUD.Suppression`을 발행한다. 기본값은 true이며 Policy를 생략한 요청도 기존 숨김 동작을 유지한다. 이벤트 호스트는 자체 런타임 Policy에서 이 값을 false로 두어 이벤트 그래프 전체가 HUD를 숨기지 않게 한다. 시네마틱 구간만 숨기는 Receiver는 후속 R3 범위다.
+
+TerUI가 월드와 요청 ID를 확인해 기존 HUD 레이어를 즉시 숨기고, 마지막 요청 해제 시 기존 HUD 표시 상태와 복귀 페이드를 적용한다. HUD Full에 등록된 상호작용 힌트도 함께 숨겨진다. Menu와 Modal 레이어는 별도로 관리된다.
