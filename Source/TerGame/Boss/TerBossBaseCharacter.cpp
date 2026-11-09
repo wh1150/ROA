@@ -1,6 +1,7 @@
 #include "Boss/TerBossBaseCharacter.h"
 
 #include "AbilitySystem/TerAbilitySystemComponent.h"
+#include "VFX/Hit/TerHitVFXComponent.h"
 #include "AbilitySystem/TerAbilitySet.h"
 #include "Boss/TerBossArmorComponent.h"
 #include "Boss/TerBossAttributeSet.h"
@@ -47,6 +48,7 @@ ABossBaseCharacter::ABossBaseCharacter(const FObjectInitializer& ObjectInitializ
 	AttackTrace->bUseNotifyDebug = false;
 	Armor = CreateDefaultSubobject<UBossArmorComponent>(TEXT("Armor"));
 	DamageReceiverComponent = CreateDefaultSubobject<UTerMonsterDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
+	AttackHitVFX = CreateDefaultSubobject<UTerHitVFXComponent>(TEXT("AttackHitVFX"));
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerCombatComponent>(TEXT("CombatComponent"));
 	SoundCatalogComponent = CreateDefaultSubobject<UTerSoundCatalogComponent>(TEXT("SoundCatalogComponent"));
@@ -104,16 +106,23 @@ UAIHurtboxComponent* ABossBaseCharacter::AddHurtbox(FName Name, EAIHitRegion Reg
 	return Box;
 }
 
-bool ABossBaseCharacter::TryGetLockOnLocation(FVector& OutLocation) const
+FVector ABossBaseCharacter::GetDefaultLockOnPivotLocation() const
 {
-	if (IsDead()) return false;
 	if (!LockOnSocketName.IsNone() && GetMesh()->DoesSocketExist(LockOnSocketName))
 	{
-		OutLocation = GetMesh()->GetSocketLocation(LockOnSocketName);
-		return true;
+		return GetMesh()->GetSocketLocation(LockOnSocketName);
 	}
-	OutLocation = GetCapsuleComponent()->GetComponentLocation()
+	return GetCapsuleComponent()->GetComponentLocation()
 		+ FVector::UpVector * GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * LockOnHeightRatio;
+}
+
+bool ABossBaseCharacter::TryGetLockOnLocation(FVector& OutLocation) const
+{
+	if (IsDead())
+	{
+		return false;
+	}
+	OutLocation = GetDefaultLockOnPivotLocation();
 	return true;
 }
 

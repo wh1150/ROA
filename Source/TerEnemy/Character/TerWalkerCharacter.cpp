@@ -1,5 +1,6 @@
 ﻿#include "TerWalkerCharacter.h"
 #include "Controller/TerWalkerAIController.h"
+#include "VFX/Hit/TerHitVFXComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "MotionWarpingComponent.h"
 #include "Algo/RandomShuffle.h"
@@ -56,6 +57,7 @@ ATerWalkerCharacter::ATerWalkerCharacter(const FObjectInitializer& ObjectInitial
 	AttributeSet = CreateDefaultSubobject<UTerEnemyAttributeSet>(TEXT("Attributes"));
 	AttackTrace = CreateDefaultSubobject<UAIAttackTraceComponent>(TEXT("AIAttackTrace"));
 	DamageReceiverComponent = CreateDefaultSubobject<UTerMonsterDamageReceiverComponent>(TEXT("DamageReceiverComponent"));
+	AttackHitVFX = CreateDefaultSubobject<UTerHitVFXComponent>(TEXT("AttackHitVFX"));
 	CombatComponent = CreateDefaultSubobject<UTerEnemyCombatComponent>(TEXT("CombatComponent"));
 	PoiseComponent = CreateDefaultSubobject<UTerAdaptivePoiseComponent>(TEXT("PoiseComponent"));
 	WeaponAirTrail = CreateDefaultSubobject<UTerWeaponAirTrailComponent>(TEXT("WeaponAirTrail"));
@@ -149,16 +151,23 @@ void ATerWalkerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-bool ATerWalkerCharacter::TryGetLockOnLocation(FVector& OutLocation) const
+FVector ATerWalkerCharacter::GetDefaultLockOnPivotLocation() const
 {
-	if (CombatComponent && CombatComponent->IsDead()) return false;
 	if (!LockOnSocketName.IsNone() && GetMesh()->DoesSocketExist(LockOnSocketName))
 	{
-		OutLocation = GetMesh()->GetSocketLocation(LockOnSocketName);
-		return true;
+		return GetMesh()->GetSocketLocation(LockOnSocketName);
 	}
-	OutLocation = GetCapsuleComponent()->GetComponentLocation() + FVector::UpVector * GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * LockOnHeightRatio;
-	
+	return GetCapsuleComponent()->GetComponentLocation()
+		+ FVector::UpVector * GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * LockOnHeightRatio;
+}
+
+bool ATerWalkerCharacter::TryGetLockOnLocation(FVector& OutLocation) const
+{
+	if (CombatComponent && CombatComponent->IsDead())
+	{
+		return false;
+	}
+	OutLocation = GetDefaultLockOnPivotLocation();
 	return true;
 }
 

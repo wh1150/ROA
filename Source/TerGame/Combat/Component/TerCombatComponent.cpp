@@ -127,6 +127,13 @@ void UTerCombatComponent::UninitializeFromAbilitySystem()
 	bDead = false;
 }
 
+void UTerCombatComponent::HandleAttackResolved(
+	const FTerGameplayEffectContext& EffectContext,
+	const FTerCombatHitData& CombatHitData,
+	const FTerDamageResolution& Resolution)
+{
+}
+
 void UTerCombatComponent::HandleDamageResolved(
 	const FTerGameplayEffectContext& EffectContext,
 	const FTerCombatHitData& CombatHitData,

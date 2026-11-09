@@ -46,7 +46,7 @@ void UTerLowHealthWidget::NativeConstruct()
 	if (Player && UGameplayMessageSubsystem::HasInstance(Player))
 	{
 		HealthListener = UGameplayMessageSubsystem::Get(Player).RegisterListener(
-			TerPlayerTags::UI_Health_Changed, this, &ThisClass::HandleHealth);
+			TerPlayerTags::UI_LowHealth_Changed, this, &ThisClass::HandleLowHealth);
 		Player->OnPossessedPawnChanged.AddUniqueDynamic(this, &ThisClass::HandlePawnChanged);
 		RequestHealth();
 	}
@@ -171,31 +171,29 @@ void UTerLowHealthWidget::HandlePawnChanged(APawn* OldPawn, APawn* NewPawn)
 	RequestHealth();
 }
 
-void UTerLowHealthWidget::HandleHealth(FGameplayTag Channel, const FTerPlayerUIHealthMessage& Message)
+void UTerLowHealthWidget::HandleLowHealth(FGameplayTag Channel, const FTerPlayerUILowHealthMessage& Message)
 {
 	const APlayerController* Player = GetOwningPlayer();
-	if (!Player || !Message.PlayerState || Player->PlayerState != Message.PlayerState
-		|| !FMath::IsFinite(Message.HP) || !FMath::IsFinite(Message.MaxHP) || Message.MaxHP <= 0.0f)
+	if (!Player || !Message.Pawn || Player->GetPawn() != Message.Pawn || !FMath::IsFinite(Message.Desaturation))
 	{
 		return;
 	}
 	// 0 HP는 사망 연출에 넘긴다. 스냅샷이 오기 전에는 경고를 시작하지 않는다.
-	if (Message.HP <= 0.0f)
+	if (Message.bDead)
 	{
 		ResetEffect();
 	}
 	else
 	{
-		SetHealthRatio(FMath::Clamp(Message.HP / Message.MaxHP, 0.0f, 1.0f));
+		SetLowHealthState(Message.Stage, Message.Desaturation);
 	}
 }
 
-void UTerLowHealthWidget::SetHealthRatio(float Ratio)
+void UTerLowHealthWidget::SetLowHealthState(const ETerLowHealthStage Stage, const float Desaturation)
 {
 	const FVector2D Next(
-		Ratio <= WarningThreshold ? 1.0f : 0.0f,
-		FMath::Clamp(1.0f - Ratio / FMath::Max(DesaturationThreshold, 0.001f), 0.0f, 1.0f)
-			* FMath::Clamp(MaximumDesaturation, 0.0f, 1.0f));
+		Stage != ETerLowHealthStage::None ? 1.0f : 0.0f,
+		FMath::Clamp(Desaturation, 0.0f, 1.0f) * FMath::Clamp(MaximumDesaturation, 0.0f, 1.0f));
 	if (Next.X <= 0.0f && bWarningActive)
 	{
 		if (CurrentStrength.X <= 0.0f)
@@ -232,7 +230,7 @@ void UTerLowHealthWidget::SetHealthRatio(float Ratio)
 	}
 	if (Next.X > 0.0f)
 	{
-		SetCriticalActive(Ratio <= CriticalThreshold);
+		SetCriticalActive(Stage == ETerLowHealthStage::Critical);
 	}
 	if (Next.Equals(TargetStrength))
 	{

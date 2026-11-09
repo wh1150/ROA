@@ -16,10 +16,16 @@ class TERGAME_API UTerCameraSettings : public UDeveloperSettings
 
 public:
 	UTerCameraSettings();
+	virtual void PostInitProperties() override;
 
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif
+
+	/** Open all configured libraries first; results are written to the Output Log. Never loads assets. */
+	UFUNCTION(CallInEditor, Category="Screen Effects")
+	void ValidateScreenEffectLibraries();
 
 	/** Highest to lowest. Only exact kinds in this list can request a mode. */
 	UPROPERTY(Config, EditAnywhere, Category="Requests", meta=(Categories="Ter.Camera.Request"))
@@ -35,7 +41,20 @@ public:
 	}
 
 	UPROPERTY(Config, EditAnywhere, Category="Screen Effects")
+	TArray<TSoftObjectPtr<UTerScreenEffectLibrary>> ScreenEffectLibraries;
+
+	/** Legacy config input, promoted to ScreenEffectLibraries during settings initialization. */
+	UPROPERTY(Config, meta=(DeprecatedProperty, DeprecationMessage="Use ScreenEffectLibraries."))
 	TSoftObjectPtr<UTerScreenEffectLibrary> ScreenEffectLibrary;
+
+	UPROPERTY(Config, EditAnywhere, Category="Screen Effects", meta=(ClampMin="1", ClampMax="179"))
+	float MinimumFOV = 5.0f;
+
+	UPROPERTY(Config, EditAnywhere, Category="Screen Effects", meta=(ClampMin="1", ClampMax="179"))
+	float MaximumFOV = 170.0f;
+
+	/** Returns false when any configured library is empty or not resident. No partial success. */
+	bool GetLoadedScreenEffectLibraries(TArray<UTerScreenEffectLibrary*>& OutLibraries) const;
 
 	/** Profile to preload with the Experience. Runtime effects use the instigator's own movement profile. */
 	UPROPERTY(Config, EditAnywhere, Category="Preloading")

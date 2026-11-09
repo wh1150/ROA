@@ -553,6 +553,8 @@ void UBossAttackAbility::HandleAttackTraceHit(const FHitResult& Hit, FName HitId
 		const ABossBaseCharacter* TraceOwner = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo());
 		const FGameplayTag AttackTag = TraceOwner && TraceOwner->AttackTrace
 			? TraceOwner->AttackTrace->GetActiveAttackTag() : FGameplayTag();
+		const FTerHitVFXRequest HitVFX = TraceOwner && TraceOwner->AttackTrace
+			? TraceOwner->AttackTrace->GetHitVFX() : FTerHitVFXRequest();
 		OnAttackTraceHit(Hit, HitId, bCanBeGuarded, ReactionStageOverride);
 		// BP may cancel the attack while resolving contact.
 		if (!IsActive() || bEndingAttack) { return; }
@@ -572,6 +574,8 @@ void UBossAttackAbility::HandleAttackTraceHit(const FHitResult& Hit, FName HitId
 			Params.PoiseDamage = Pattern->PoiseDamage;
 			Params.ReactionStage = TerCombatReactionStages::ResolveOverride(ReactionStageOverride, Pattern->ReactionStage);
 			Params.AttackTag = AttackTag;
+			Params.HitVFX = HitVFX;
+			Params.AttackVFXActor = Boss;
 			FTerCombatHitDispatcher::Dispatch(Params);
 		}
 	}

@@ -2,6 +2,7 @@
 
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "GameplayTagContainer.h"
+#include "VFX/Hit/TerHitVFXTypes.h"
 #include "TerAIAnimNotifyState_AttackTrace.generated.h"
 
 class UAIAttackTraceComponent;
@@ -14,6 +15,9 @@ class TERGAME_API UAIAnimNotifyState_AttackTrace : public UAnimNotifyState
 
 public:
 	UAIAnimNotifyState_AttackTrace();
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace|VFX")
+	FTerHitVFXRequest HitVFX;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Attack Trace")
 	TObjectPtr<UAIAttackTraceData> TraceData;

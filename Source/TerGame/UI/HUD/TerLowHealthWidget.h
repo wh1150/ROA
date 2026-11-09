@@ -12,7 +12,8 @@ class URetainerBox;
 class UTerCameraModifier_LowHealth;
 class APlayerCameraManager;
 class UTerPlayerHealthViewModel;
-struct FTerPlayerUIHealthMessage;
+struct FTerPlayerUILowHealthMessage;
+enum class ETerLowHealthStage : uint8;
 
 // --- Experience Extension이 수명을 소유하는 저체력 연출. 위젯 계층·외형은 BP에만 둔다.
 UCLASS(Blueprintable)
@@ -27,19 +28,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Low Health|Health")
 	void SetHealthGaugePercent(float Percent);
 
-	// --- 이 HP 비율 이하에서 기본 경고를 목표 알파 1로 켠다(0~1).
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Health", meta=(ClampMin="0.01", ClampMax="1"))
-	float WarningThreshold = 0.3f;
-
-	// --- 이 HP 비율 이하에서 상하 Danger와 느낌표를 표시한다(0~1).
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Health", meta=(ClampMin="0.01", ClampMax="1"))
-	float CriticalThreshold = 0.15f;
-
-	// --- 이 HP 비율 이하에서 월드만 탈색한다(0~1). HUD·메뉴의 색은 바꾸지 않는다.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Health", meta=(ClampMin="0.01", ClampMax="1"))
-	float DesaturationThreshold = 0.15f;
-
-	// --- 가장 심한 저체력에서 월드 채도를 낮추는 양. 0=원색, 1=완전 흑백.
+	// --- 임계값은 UTerPlayerCombatComponent의 Low Health 설정이 소유한다. 위젯은 전달받은 단계만 표시한다.
+	// --- 가장 심한 저체력에서 월드 채도를 낮추는 양. 0=원색, 1=완전 흑백. HUD·메뉴의 색은 바꾸지 않는다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Intensity", meta=(ClampMin="0", ClampMax="1"))
 	float MaximumDesaturation = 0.8f;
 
@@ -150,12 +140,13 @@ protected:
 private:
 	friend class FTerLowHealthPresentationTest;
 
-	// --- 체력 메시지/소유 Pawn 수명과 초기 스냅샷.
-	void HandleHealth(FGameplayTag Channel, const FTerPlayerUIHealthMessage& Message);
+	// --- 빈사 단계 메시지/소유 Pawn 수명과 초기 스냅샷.
+	void HandleLowHealth(FGameplayTag Channel, const FTerPlayerUILowHealthMessage& Message);
 	UFUNCTION()
 	void HandlePawnChanged(APawn* OldPawn, APawn* NewPawn);
 	void RequestHealth();
-	void SetHealthRatio(float Ratio);
+	// --- Desaturation은 전투 컴포넌트의 탈색 비율(0~1)이며 MaximumDesaturation을 곱해 적용한다.
+	void SetLowHealthState(ETerLowHealthStage Stage, float Desaturation);
 	void ResetEffect();
 	void UpdateStrength(float DeltaTime);
 

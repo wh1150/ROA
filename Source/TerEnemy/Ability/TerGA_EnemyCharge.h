@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "AbilitySystem/TerGameplayAbility.h"
+#include "VFX/Hit/TerHitVFXTypes.h"
 #include "TerGA_EnemyCharge.generated.h"
 
 struct FPathFollowingResult;
@@ -53,6 +54,8 @@ private:
 	FTimerHandle CheckRotationTimerHandle;
 	FHitResult InitialChargeHit;
 	FGameplayTag RepeatReactionStage;
+	UPROPERTY(Transient)
+	FTerHitVFXRequest RepeatHitVFX;
 	
 	bool bChargeHitConfirmed = false;
 	bool bRepeatDamageStarted = false;
