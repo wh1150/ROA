@@ -86,7 +86,7 @@ public:
 	bool bCombatPose = false;
 
 	UPROPERTY(EditAnywhere, Category = "Combat", meta = (ClampMin = "0.0", ClampMax = "1.0"))
-	float AvoidanceProbability = 0.2f;
+	float AvoidanceProbability = 0.1f;
 	
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	float MinAvoidanceDistance = 300.f;
