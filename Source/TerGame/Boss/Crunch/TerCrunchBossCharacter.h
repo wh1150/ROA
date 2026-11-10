@@ -3,15 +3,13 @@
 #include "Boss/TerBossBaseCharacter.h"
 #include "TerCrunchBossCharacter.generated.h"
 
-class UAIHurtboxComponent;
 class UPhysicalAnimationComponent;
 class UTerFluidInteractionComponent;
 class UMaterialInstanceDynamic;
 class UAnimMontage;
 class UNiagaraComponent;
-class UTerDamageVFXComponent;
 class UAudioComponent;
-class UTerCrunchIntroComponent;
+class UTerCinematicEffectsComponent;
 
 // BP_Boss_Crunch에서 Crunch 메시, AnimBP, 패턴 데이터와 초기 수치를 설정한다.
 // 피격 박스의 시작 위치/크기는 Crunch에 맞추고, BP에서 모션에 맞게 조절한다.
@@ -26,21 +24,14 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual bool ReceiveCombatHit(const FTerCombatHitRequest& Request) override;
 	virtual void OnCombatStateChanged(bool bInCombat) override;
-	bool TryStartCombatIntro(AActor* Target) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="AI|Combat")
-	TArray<TObjectPtr<UAIHurtboxComponent>> Hurtboxes;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|Hit Feedback")
 	TObjectPtr<UPhysicalAnimationComponent> HitPhysicalAnimation;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|VFX")
 	TObjectPtr<UTerFluidInteractionComponent> FluidInteraction;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|VFX")
-	TObjectPtr<UTerDamageVFXComponent> DamageVFX;
 
 	// Checked when an attack's flame notify starts; Niagara owns the visual envelope.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Boss|VFX|Flame Punch")
@@ -91,8 +82,8 @@ public:
 	float TorsoHitVelocityScale = 0.35f;
 
 private:
-	UPROPERTY()
-	TObjectPtr<UTerCrunchIntroComponent> CrunchIntro;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boss|Cinematic", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerCinematicEffectsComponent> CinematicEffects;
 
 	UFUNCTION()
 	void OnRep_ArmGlowActive();

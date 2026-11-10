@@ -64,7 +64,7 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	{
 		FTerDamageResolution Resolution;
 		Resolution.DefenseResult = ETerDamageDefenseResult::Dodged;
-		NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
+		NotifyCombatResolved(EffectContext, CombatHitData, Resolution, true, &Request);
 		return true;
 	}
 
@@ -75,11 +75,15 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 		UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
 	const bool bInGuardArc = CombatHitData.CanBeGuarded()
 		&& IsSourceInGuardArc(EffectContext);
+	
+	// Rifle Walker의 총격에는 항상 퍼펙트 가드 처리
+	static const FName RifleShotHitId(TEXT("RifleShot"));
+	const bool bHasGuardState = AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Guarding);
+	const bool bRifleShot = CombatHitData.GetHitId() == RifleShotHitId;
 	const bool bPerfectGuard = bInGuardArc
-		&& AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_PerfectGuard);
-	const bool bGuarding = bInGuardArc
-		&& (bPerfectGuard || AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Guarding));
-
+		&& (AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_PerfectGuard) || (bHasGuardState && bRifleShot));
+	const bool bGuarding = bInGuardArc && (bPerfectGuard || bHasGuardState);
+	
 	FTerDamageResolution Resolution;
 	Resolution.bHadRegenerativeArmor = bHasRegenerativeArmor && AbilitySystem->GetNumericAttribute(
 		UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()) > 0.0f;
@@ -92,7 +96,7 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	{
 		Resolution.DefenseResult = ETerDamageDefenseResult::PerfectGuard;
 		ApplyPerfectGuardCounter(EffectContext, CombatHitData);
-		NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
+		NotifyCombatResolved(EffectContext, CombatHitData, Resolution, true, &Request);
 		return true;
 	}
 
@@ -161,7 +165,7 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 
 	Resolution.bKilled = AbilitySystem->GetNumericAttribute(
 		UTerCharacterAttributeSet::GetHealthAttribute()) <= 0.0f;
-	NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
+	NotifyCombatResolved(EffectContext, CombatHitData, Resolution, true, &Request);
 	return true;
 }
 

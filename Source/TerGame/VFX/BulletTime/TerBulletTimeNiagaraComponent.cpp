@@ -13,7 +13,7 @@
 
 UTerBulletTimeNiagaraComponent* UTerBulletTimeNiagaraComponent::Spawn(UNiagaraSystem* System,
 	AActor* SourceActor, const FTransform& Transform, USceneComponent* AttachParent,
-	FName SocketName, bool bAbsoluteScale)
+	FName SocketName, bool bAbsoluteScale, bool bAutoActivate)
 {
 	UWorld* World = IsValid(SourceActor) ? SourceActor->GetWorld() : nullptr;
 	if (!System || !World || !FApp::CanEverRender() || World->IsNetMode(NM_DedicatedServer))
@@ -44,6 +44,9 @@ UTerBulletTimeNiagaraComponent* UTerBulletTimeNiagaraComponent::Spawn(UNiagaraSy
 		EffectOwner ? static_cast<UObject*>(EffectOwner) : World, NAME_None, RF_Transient);
 	Component->SetAutoActivate(false);
 	Component->SetAsset(System);
+	// Set before time-control registration so its original Solo state is preserved.
+	const FNiagaraVariable ForceSoloParameter(FNiagaraTypeDefinition::GetBoolDef(), TEXT("User.ForceSolo"));
+	Component->SetForceSolo(System->GetExposedParameters().GetParameterValue<FNiagaraBool>(ForceSoloParameter).GetValue());
 	Component->SetAutoDestroy(true);
 	Component->bAllowAnyoneToDestroyMe = true;
 	Component->SetVisibleInRayTracing(false);
@@ -57,7 +60,10 @@ UTerBulletTimeNiagaraComponent* UTerBulletTimeNiagaraComponent::Spawn(UNiagaraSy
 	Component->SetAbsolute(!AttachParent, !AttachParent, bAbsoluteScale);
 	Component->SetRelativeTransform(Transform);
 	Component->RegisterComponentWithWorld(World);
-	Component->Activate(true);
+	if (bAutoActivate)
+	{
+		Component->Activate(true);
+	}
 	if (UTerTimeControlSubsystem* TimeControl = UTerUtilLibrary::GetWorldSubsystem<UTerTimeControlSubsystem>(SourceActor))
 	{
 		TimeControl->RegisterActorEffect(Component, SourceActor);

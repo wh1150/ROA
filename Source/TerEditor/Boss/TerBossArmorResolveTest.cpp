@@ -2,6 +2,7 @@
 
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Boss/TerBossArmorComponent.h"
+#include "Combat/Data/TerHitEffectProfile.h"
 #include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/StrongObjectPtr.h"
@@ -63,6 +64,31 @@ bool FBossArmorResolveTest::RunTest(const FString& Parameters)
 	Armor->RestoreArmor();
 	Armor->GetArmorEntryState(TEXT("Arm"), State);
 	TestEqual(TEXT("Restore refills parts"), State.CurrentArmor, 30.0f);
+
+	UTerHitEffectProfile* CommonVFX = NewObject<UTerHitEffectProfile>(Armor);
+	UTerHitEffectProfile* PartVFX = NewObject<UTerHitEffectProfile>(Armor);
+	UTerHitEffectProfile* GlobalVFX = NewObject<UTerHitEffectProfile>(Armor);
+	TestNull(TEXT("Unconfigured armor preserves target VFX"),
+		Armor->ResolveArmorHit(ArmHurtBox, 0.0f).HitVFXOverrideProfile);
+	Armor->ArmorHitVFXProfile = CommonVFX;
+	TestTrue(TEXT("Part without override uses common armor VFX"),
+		Armor->ResolveArmorHit(ArmHurtBox, 0.0f).HitVFXOverrideProfile == CommonVFX);
+	Armor->ArmorEntries[0].HitVFXOverrideProfile = GlobalVFX;
+	Armor->ArmorEntries[1].HitVFXOverrideProfile = PartVFX;
+	TestTrue(TEXT("Hit part takes priority over global entry and common armor VFX"),
+		Armor->ResolveArmorHit(ArmHurtBox, 0.0f).HitVFXOverrideProfile == PartVFX);
+	TestTrue(TEXT("Global-only hit uses its entry override"),
+		Armor->ResolveArmorHit(nullptr, 0.0f).HitVFXOverrideProfile == GlobalVFX);
+	TestNull(TEXT("Common profile is not used without applicable armor"),
+		Armor->ResolveArmorHit(nullptr, 0.0f, nullptr, false).HitVFXOverrideProfile);
+	Result = Armor->ResolveArmorHit(ArmHurtBox, 30.0f, nullptr, false);
+	TestTrue(TEXT("Breaking hit retains the intact part's profile"), Result.HitVFXOverrideProfile == PartVFX);
+	TestNull(TEXT("Already broken part no longer selects armor VFX"),
+		Armor->ResolveArmorHit(ArmHurtBox, 0.0f, nullptr, false).HitVFXOverrideProfile);
+	Armor->RestoreArmorEntry(TEXT("Arm"));
+	Armor->ArmorEntries[1].HitVFXOverrideProfile = nullptr;
+	TestTrue(TEXT("Removing the part override restores common fallback"),
+		Armor->ResolveArmorHit(ArmHurtBox, 0.0f, nullptr, false).HitVFXOverrideProfile == CommonVFX);
 	return true;
 }
 

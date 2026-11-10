@@ -53,6 +53,9 @@ public:
 	UPROPERTY(EditAnywhere, Category="World Scan", meta=(ScreenEffectTotalDuration))
 	FTerDodgeWorldScanSettings Settings;
 
+	/** Request mode: the request covers expand + hold, and FadeOutDuration plays after it. */
+	virtual float ResolveDuration(float RequestDuration) const override;
+
 	virtual TSubclassOf<UTerScreenEffectChannel> GetChannelClass() const override;
 
 	virtual void GetCurves(TArray<const UCurveFloat*>& OutCurves) const override;

@@ -68,6 +68,29 @@ struct TERGAME_API FTerDialoguePlaybackEvent
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTerDialoguePlaybackStarted);
+
+/** Local subtitle contract. Show replaces the display; Clear applies only to its session/display. */
+USTRUCT(BlueprintType)
+struct TERGAME_API FTerDialogueSubtitleMessage
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category="Dialogue|Subtitle")
+	TObjectPtr<UWorld> World;
+	UPROPERTY(BlueprintReadOnly, Category="Dialogue|Subtitle")
+	TObjectPtr<APlayerController> Player;
+	UPROPERTY(BlueprintReadOnly, Category="Dialogue|Subtitle")
+	FGuid SessionId;
+	UPROPERTY(BlueprintReadOnly, Category="Dialogue|Subtitle")
+	FGuid PresentationId;
+	UPROPERTY(BlueprintReadOnly, Category="Dialogue|Subtitle")
+	FText SpeakerDisplayName;
+	UPROPERTY(BlueprintReadOnly, Category="Dialogue|Subtitle")
+	FText Text;
+	UPROPERTY(BlueprintReadOnly, Category="Dialogue|Subtitle")
+	float MinimumDisplaySeconds = 0.0f;
+};
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTerDialoguePlaybackFinished, ETerDialoguePlaybackState, State, FText, Error);
 
 /** Retain this handle to inspect terminal results. The manager retains active sessions only. */
@@ -91,6 +114,11 @@ private:
 	friend class UTerDialoguePlaybackSubsystem;
 	UFUNCTION() void HandleCompleted();
 	UFUNCTION() void HandleFailed(FText InError);
+	UFUNCTION()
+	void HandlePresentationChanged(const FTerDialoguePresentationState& InPresentation);
+	void ClearPublishedSubtitle();
+	bool bSubtitlesEnabled = false;
+	FGuid PublishedSubtitleId;
 	UPROPERTY(Transient) FTerDialoguePlayRequest Request;
 	UPROPERTY(Transient) TObjectPtr<UTerDialogueScriptDataAsset> LoadedScript;
 	UPROPERTY(Transient) TSubclassOf<UTerDialogueLetterBoxWidget> LoadedWidgetClass;
@@ -131,6 +159,9 @@ public:
 	/** Always deferred until at least the next tick, allowing callers to bind OnStarted/OnFinished. */
 	UFUNCTION(BlueprintCallable, Category="Ter|Dialogue")
 	UTerDialoguePlaybackSession* PlayDialogue(const FTerDialoguePlayRequest& Request);
+	/** Clears current event Timed Line text/audio for this player; does not skip graph Actions. */
+	UFUNCTION(BlueprintCallable, Category="Ter|Dialogue|Presentation")
+	void ClearEventLinesForPlayer(APlayerController* Player);
 	UFUNCTION(BlueprintCallable, Category="Ter|Dialogue") bool StopDialogue(FGuid RequestId);
 	UFUNCTION(BlueprintCallable, Category="Ter|Dialogue") void StopDialoguesForOwner(UObject* Owner);
 	UFUNCTION(BlueprintPure, Category="Ter|Dialogue") UTerDialoguePlaybackSession* FindSession(FGuid RequestId) const;

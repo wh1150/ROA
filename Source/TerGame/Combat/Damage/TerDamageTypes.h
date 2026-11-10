@@ -3,7 +3,10 @@
 #include "Combat/Data/TerCombatReactionTypes.h"
 #include "CoreMinimal.h"
 #include "GameplayEffectTypes.h"
+#include "VFX/Hit/TerHitVFXTypes.h"
 #include "TerDamageTypes.generated.h"
+
+class UTerHitEffectProfile;
 
 /** Defensive branch selected while resolving one damage request. */
 UENUM(BlueprintType)
@@ -39,6 +42,12 @@ struct TERGAME_API FTerCombatHitRequest
 	TSharedPtr<FTerCombatSwingTargetState> SwingTargetState;
 
 	UPROPERTY(Transient)
+	FTerHitVFXRequest HitVFX;
+
+	UPROPERTY(Transient)
+	TObjectPtr<AActor> AttackVFXActor;
+
+	UPROPERTY(Transient)
 	FGameplayEffectSpecHandle DamageSpec;
 
 	UPROPERTY(Transient)
@@ -53,6 +62,10 @@ USTRUCT()
 struct TERGAME_API FTerDamageResolution
 {
 	GENERATED_BODY()
+
+	/** Additional hurtbox contact from the same swing; does not repeat the primary hit presentation. */
+	UPROPERTY(Transient)
+	bool bArmorOnly = false;
 
 	UPROPERTY(Transient)
 	ETerDamageDefenseResult DefenseResult = ETerDamageDefenseResult::None;
@@ -87,6 +100,10 @@ struct TERGAME_API FTerDamageResolution
 	/** True when at least one applicable armor entry changed from remaining armor to fully depleted. */
 	UPROPERTY(Transient)
 	bool bArmorDepleted = false;
+
+	/** 피격 당시 유효한 장갑에서 선택한 피격 VFX DA입니다. 비어 있으면 대상의 기본 설정을 사용합니다. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTerHitEffectProfile> ArmorHitVFXProfile;
 
 	/** D14 reaction policy may suppress a global depletion that has no entry montage. */
 	UPROPERTY(Transient)

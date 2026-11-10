@@ -38,6 +38,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack", meta=(Categories="Ter.Item.Equipment"))
 	FGameplayTag AttackTag;
 
+	/** Optional hit presentation entry replacing the reaction-stage entry; result entries remain additive. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack|Screen Effect", meta=(Categories="Ter.ScreenEffect"))
+	FGameplayTag HitScreenEffectOverride;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Attack")
 	FText Name;
 

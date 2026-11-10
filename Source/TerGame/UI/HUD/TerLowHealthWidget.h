@@ -12,7 +12,8 @@ class URetainerBox;
 class UTerCameraModifier_LowHealth;
 class APlayerCameraManager;
 class UTerPlayerHealthViewModel;
-struct FTerPlayerUIHealthMessage;
+struct FTerPlayerUILowHealthMessage;
+enum class ETerLowHealthStage : uint8;
 
 // --- Experience Extension이 수명을 소유하는 저체력 연출. 위젯 계층·외형은 BP에만 둔다.
 UCLASS(Blueprintable)
@@ -27,19 +28,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Low Health|Health")
 	void SetHealthGaugePercent(float Percent);
 
-	// --- 이 HP 비율 이하에서 경고가 시작된다(0~1). 체력이 낮을수록 최대 강도에 가까워진다.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Health", meta=(ClampMin="0.01", ClampMax="1"))
-	float WarningThreshold = 0.3f;
-
-	// --- 이 HP 비율 이하에서 월드만 탈색한다(0~1). HUD·메뉴의 색은 바꾸지 않는다.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Health", meta=(ClampMin="0.01", ClampMax="1"))
-	float DesaturationThreshold = 0.15f;
-
-	// --- 가장 심한 저체력에서 경고 위젯의 최대 불투명도(0~1).
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Intensity", meta=(ClampMin="0", ClampMax="1"))
-	float MaximumWarningOpacity = 0.85f;
-
-	// --- 가장 심한 저체력에서 월드 채도를 낮추는 양. 0=원색, 1=완전 흑백.
+	// --- 임계값은 UTerPlayerCombatComponent의 Low Health 설정이 소유한다. 위젯은 전달받은 단계만 표시한다.
+	// --- 가장 심한 저체력에서 월드 채도를 낮추는 양. 0=원색, 1=완전 흑백. HUD·메뉴의 색은 바꾸지 않는다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Intensity", meta=(ClampMin="0", ClampMax="1"))
 	float MaximumDesaturation = 0.8f;
 
@@ -71,9 +61,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Appearance", meta=(ClampMin="0.01", Units="s"))
 	float AppearBlinkInterval = 0.06f;
 
-	// --- 전체 비네팅 앰비언트의 페이드 인 시간(게임 초). 등장 점멸과 무작위 지연은 적용하지 않는다.
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Appearance", meta=(ClampMin="0", Units="s"))
-	float AmbientFadeInDuration = 0.35f;
+	// --- 라디얼 게이지의 펄스 최소 알파 배율. 최대는 BP의 기본 알파다.
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Health", meta=(ClampMin="0", ClampMax="1"))
+	float RadialPulseMinOpacity = 0.35f;
+
+	// --- 라디얼 게이지가 어두워졌다 밝아지는 한 주기(게임 초).
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Health", meta=(ClampMin="0.01", Units="s"))
+	float RadialPulsePeriod = 1.0f;
 
 	// --- 회복 시 각 인디케이터가 역순으로 점멸하며 사라지는 시간(게임 초). 앰비언트에는 적용하지 않는다.
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Low Health|Dismissal", meta=(ClampMin="0", Units="s"))
@@ -146,29 +140,34 @@ protected:
 private:
 	friend class FTerLowHealthPresentationTest;
 
-	// --- 체력 메시지/소유 Pawn 수명과 초기 스냅샷.
-	void HandleHealth(FGameplayTag Channel, const FTerPlayerUIHealthMessage& Message);
+	// --- 빈사 단계 메시지/소유 Pawn 수명과 초기 스냅샷.
+	void HandleLowHealth(FGameplayTag Channel, const FTerPlayerUILowHealthMessage& Message);
 	UFUNCTION()
 	void HandlePawnChanged(APawn* OldPawn, APawn* NewPawn);
 	void RequestHealth();
-	void SetHealthRatio(float Ratio);
+	// --- Desaturation은 전투 컴포넌트의 탈색 비율(0~1)이며 MaximumDesaturation을 곱해 적용한다.
+	void SetLowHealthState(ETerLowHealthStage Stage, float Desaturation);
 	void ResetEffect();
 	void UpdateStrength(float DeltaTime);
 
 	// --- BP 위젯 캐싱 및 공용 연출 구동. 계층·슬롯은 수정하지 않는다.
 	void CachePresentation();
 	void SetNoiseRendering(bool bEnabled);
-	void BeginAppearance();
+	void BeginAppearance(bool bCriticalOnly = false);
+	void SetCriticalActive(bool bActive);
 	void UpdateAppearance();
 	// --- true는 숨긴 상태의 재사용 준비·소멸 취소, false는 종료 후 숨김 유지에만 사용한다.
 	void ResetPresentation(bool bRestoreOpacity);
 	void BeginDismissal();
 	void UpdateDismissal(float DeltaTime);
 	void SetAmbientRecoveryProgress(float Progress);
+	struct FPresentationState;
+	const FPresentationState* FindPresentationGroup(const UWidget* Widget) const;
 	float GetAnimationStartTime(const UWidget* Widget) const;
-	void RevealWarningText();
+	void RevealWarningText(bool bCriticalOnly);
 	void UpdateMaterialTimes();
 	void UpdateErrorBlink();
+	void UpdateRadialPulse();
 	void UpdateIndicatorDial(float DeltaTime);
 	void AccumulateIndicatorYaw(float CameraYaw);
 
@@ -191,6 +190,7 @@ private:
 	TArray<float> ErrorBlinkStartTimes;
 	TArray<float> MaterialStartTimes;
 	float DialAnimationStartTime = 0.0f;
+	float RadialBaseOpacity = 1.0f;
 
 	// --- BP 루트의 묶음별 등장·소멸 상태. 완료 시 갱신을 멈추고 기본 opacity는 다음 진입까지 보존한다.
 	struct FPresentationState
@@ -200,6 +200,7 @@ private:
 		float AppearDelay = 0.0f;
 		bool bComplete = true;
 		bool bAmbient = false;
+		bool bCritical = false;
 		float DismissDelay = 0.0f;
 		float DismissOpacity = 1.0f;
 	};
@@ -217,6 +218,7 @@ private:
 	float BlendElapsed = 0.0f;
 	float EffectTime = 0.0f;
 	bool bWarningActive = false;
+	bool bCriticalActive = false;
 	bool bDismissing = false;
 	float DismissElapsed = 0.0f;
 

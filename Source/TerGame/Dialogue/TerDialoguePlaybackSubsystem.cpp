@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "NKMLocalizationSubsystem.h"
+#include "TerLogChannels.h"
 #include "UI/Dialogue/TerDialogueLetterBoxWidget.h"
 #include "UI/Subsystem/TerUIManagerSubsystem.h"
 #include "UObject/StrongObjectPtr.h"
@@ -26,6 +27,76 @@ void UTerDialoguePlaybackSession::HandleCompleted()
 void UTerDialoguePlaybackSession::HandleFailed(FText InError)
 {
 	if (auto* Manager = Cast<UTerDialoguePlaybackSubsystem>(GetOuter())) { Manager->Finish(this, ETerDialoguePlaybackState::Failed, InError); }
+}
+
+void UTerDialoguePlaybackSession::ClearPublishedSubtitle()
+{
+	if (!PublishedSubtitleId.IsValid())
+	{
+		return;
+	}
+
+	FTerDialogueSubtitleMessage Message;
+	Message.World = GetWorld();
+	Message.Player = Request.Player;
+	if (!Message.Player && GetWorld() && GetWorld()->GetGameInstance())
+	{
+		Message.Player = GetWorld()->GetGameInstance()->GetFirstLocalPlayerController(GetWorld());
+	}
+	Message.SessionId = RequestId;
+	Message.PresentationId = PublishedSubtitleId;
+	PublishedSubtitleId.Invalidate();
+	if (UGameplayMessageSubsystem::HasInstance(this))
+	{
+		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerDialogueTags::Subtitle_Clear, Message);
+	}
+}
+
+void UTerDialoguePlaybackSession::HandlePresentationChanged(const FTerDialoguePresentationState& InPresentation)
+{
+	TStrongObjectPtr<UTerDialoguePlaybackSession> KeepAlive(this);
+	const FTerDialoguePresentationState Copy = InPresentation;
+	if (Copy.Phase != ETerDialoguePresentationPhase::Line)
+	{
+		ClearPublishedSubtitle();
+		return;
+	}
+	if (!bSubtitlesEnabled || State != ETerDialoguePlaybackState::Running
+		|| Copy.Line.AdvancePolicy != ETerDialogueAdvancePolicy::Timed
+		|| PublishedSubtitleId == Copy.PresentationId)
+	{
+		return;
+	}
+
+	UGameInstance* Instance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
+	APlayerController* Player = Request.Player;
+	if (!Player && Instance)
+	{
+		Player = Instance->GetFirstLocalPlayerController(GetWorld());
+	}
+	if (!IsValid(Player) || !Player->IsLocalController() || Player->GetWorld() != GetWorld()
+		|| !UGameplayMessageSubsystem::HasInstance(this))
+	{
+		return;
+	}
+
+	ClearPublishedSubtitle();
+	if (State != ETerDialoguePlaybackState::Running || !bSubtitlesEnabled || !Presentation
+		|| Presentation->GetPresentation().PresentationId != Copy.PresentationId)
+	{
+		return;
+	}
+
+	FTerDialogueSubtitleMessage Message;
+	Message.World = GetWorld();
+	Message.Player = Player;
+	Message.SessionId = RequestId;
+	Message.PresentationId = Copy.PresentationId;
+	Message.SpeakerDisplayName = Copy.Line.SpeakerDisplayName;
+	Message.Text = Copy.Line.Content;
+	Message.MinimumDisplaySeconds = Copy.Line.MinimumDisplaySeconds;
+	PublishedSubtitleId = Copy.PresentationId;
+	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerDialogueTags::Subtitle_Show, Message);
 }
 
 bool UTerDialoguePlaybackSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
@@ -261,12 +332,25 @@ void UTerDialoguePlaybackSubsystem::TryStart(FGuid RequestId)
 	Session->Runner->OnDialogueCompleted.AddDynamic(Session, &UTerDialoguePlaybackSession::HandleCompleted);
 	Session->Runner->OnDialogueFailed.AddDynamic(Session, &UTerDialoguePlaybackSession::HandleFailed);
 	Session->Presentation = NewObject<UTerDialoguePresentationController>(Session);
+	Session->bSubtitlesEnabled = Policy->bPublishSubtitles
+		&& Session->LoadedScript->ExecutionMode == ETerDialogueExecutionMode::CinematicOnly;
+	if (Policy->bPublishSubtitles && !Session->bSubtitlesEnabled)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Dialogue subtitle publishing is ignored for Dialogue mode: %s"),
+			*Session->LoadedScript->GetPathName());
+	}
+	if (Session->bSubtitlesEnabled)
+	{
+		Session->Presentation->OnPresentationChanged.AddUniqueDynamic(
+			Session, &UTerDialoguePlaybackSession::HandlePresentationChanged);
+	}
 	if (!Session->Presentation->BindRunner(Session->Runner, Policy->PresentationOptions, Error))
 	{ Finish(Session, ETerDialoguePlaybackState::Failed, Error); return; }
 	if (Session->Widget) { Session->Widget->SetPresentationController(Session->Presentation); }
 	GetWorld()->GetTimerManager().ClearTimer(Session->PreparationTimer);
 	Session->State = ETerDialoguePlaybackState::Running;
 	if (Session->LoadedScript->ExecutionMode == ETerDialogueExecutionMode::CinematicOnly
+		&& Policy->bHideHUDDuringSession
 		&& (Request.Player ? Request.Player->IsLocalController() : GameInstance->GetFirstGamePlayer() != nullptr))
 	{
 		if (auto* Messages = GameInstance->GetSubsystem<UGameplayMessageSubsystem>())
@@ -326,7 +410,14 @@ void UTerDialoguePlaybackSubsystem::Finish(UTerDialoguePlaybackSession* Session,
 		{ ITerDialogueActionReceiver::Execute_ReleaseDialogue(Receiver, Session->RequestId, Session->Runner, State != ETerDialoguePlaybackState::Completed); }
 	}
 	Session->PreparedReceivers.Reset(); Session->DispatchedRequests.Reset();
-	if (Session->Presentation) { Session->Presentation->Detach(); }
+	Session->bSubtitlesEnabled = false;
+	Session->ClearPublishedSubtitle();
+	if (Session->Presentation)
+	{
+		Session->Presentation->OnPresentationChanged.RemoveDynamic(
+			Session, &UTerDialoguePlaybackSession::HandlePresentationChanged);
+		Session->Presentation->Detach();
+	}
 	if (Session->Widget)
 	{
 		Session->Widget->SetPresentationController(nullptr); Session->Widget->DeactivateWidget();
@@ -351,6 +442,35 @@ void UTerDialoguePlaybackSubsystem::Finish(UTerDialoguePlaybackSession* Session,
 		UGameplayMessageSubsystem::Get(this).BroadcastMessage(Tag, Event);
 	}
 }
+void UTerDialoguePlaybackSubsystem::ClearEventLinesForPlayer(APlayerController* Player)
+{
+	if (!IsInGameThread() || !IsValid(Player) || !Player->IsLocalController())
+	{
+		return;
+	}
+
+	TArray<FGuid> Ids;
+	Sessions.GetKeys(Ids);
+	for (const FGuid Id : Ids)
+	{
+		UTerDialoguePlaybackSession* Session = FindSession(Id);
+		if (!Session || !Session->bSubtitlesEnabled || !Session->Runner)
+		{
+			continue;
+		}
+		TStrongObjectPtr<UTerDialoguePlaybackSession> KeepAlive(Session);
+		APlayerController* SessionPlayer = Session->Request.Player;
+		if (!SessionPlayer && GetWorld()->GetGameInstance())
+		{
+			SessionPlayer = GetWorld()->GetGameInstance()->GetFirstLocalPlayerController(GetWorld());
+		}
+		if (SessionPlayer == Player)
+		{
+			Session->Runner->ClearTimedLine();
+		}
+	}
+}
+
 bool UTerDialoguePlaybackSubsystem::StopDialogue(FGuid RequestId)
 {
 	auto* Session = FindSession(RequestId);

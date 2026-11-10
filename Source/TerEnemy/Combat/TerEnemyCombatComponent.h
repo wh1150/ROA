@@ -21,8 +21,9 @@ public:
 	
 protected:
 	virtual void EnterDeath(const FVector& AttackDirection) override;
-
 	virtual UAnimMontage* ResolveReactionMontage(const FTerCombatReactionResult& Result, const FVector& AttackDirection) const override;
+	virtual void AppendReactionPreservedAbilityTags(const FTerCombatReactionResult& Result, FGameplayTagContainer& PreservedAbilities) const override;
+	virtual bool PlayReactionAnimation(const FTerCombatReactionResult& Result, const FVector& AttackDirection, const FTerCombatReactionMontages* OneShotMontages = nullptr) override;
 	
 private:
 	void ApplyKnockback(const FVector& AttackDirection);
