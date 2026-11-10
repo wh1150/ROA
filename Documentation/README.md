@@ -34,6 +34,7 @@
 - [공격 VFX DA·스크래치 설정](Features/Combat/Attack/HitVFXProfiles.ko.md)
 - [Ribbon 무기 트레일 제작·점검 가이드](Features/VFX/WeaponTrail/RibbonVFXGuide.ko.md)
 - [검흔 시스템](Features/VFX/WeaponScar/WeaponScar.md)
+- [플레이어 잔상 시스템 사용 안내](Features/VFX/Afterimage/Afterimage.ko.md)
 - [몬스터 검흔 머티리얼 테스트](Features/VFX/WeaponScar/MonsterScarDecal.md)
 - [화면 연출 파이프라인 (ScreenEffect)](Features/Camera/ScreenEffect/ScreenEffectPipeline.ko.md)
 - [화면 디스토션 Notify](Features/Camera/CameraDistortionNotify.ko.md) (R7 이후 사용 중지, 화면 연출 파이프라인의 `Player.Attack.Emphasis` 엔트리로 대체)

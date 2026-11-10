@@ -253,6 +253,48 @@ ATerPresentationActor* UTerWeaponPresentationComponent::GetPresentedActor(const 
 	return Entry ? Entry->PresentationActor : nullptr;
 }
 
+void UTerWeaponPresentationComponent::GetHandPresentedMeshes(TArray<TObjectPtr<UMeshComponent>>& OutMeshes) const
+{
+	OutMeshes.Reset();
+	const FTerPresentedMeshEntry* Entry = PresentedMeshes.Find(ActionEquipmentSlot);
+	const UTerTransformTransitionComponent* Transition = Entry ? Entry->TransitionComponent.Get() : nullptr;
+	if (!Entry || Entry->bRemoving || Entry->PresentationState != ETerWeaponPresentationState::Action
+		|| !IsValid(Transition) || Entry->ActionSocketName.IsNone()
+		|| Transition->GetTransitionState() != ETerTransformTransitionState::Idle
+		|| Transition->GetAttachSocketName() != Entry->ActionSocketName
+		|| Transition->GetAttachParent() != TerPresentationMesh::FindWithSocket(GetOwner(), Entry->ActionSocketName)
+		|| !Transition->GetRelativeTransform().Equals(Entry->ActiveActionRelativeTransform)
+		|| GetRealVisibility(*Entry) <= UE_SMALL_NUMBER)
+	{
+		return;
+	}
+	for (const UTerPresentationTransitionEffect* Effect : Entry->ActiveRealEffects)
+	{
+		if (IsValid(Effect) && Effect->DrivesRealTransform())
+		{
+			return;
+		}
+	}
+	TerWeaponPresentationComponentPrivate::GatherTargetMeshes(Entry->PresentationActor, Entry->MeshComponent, OutMeshes);
+}
+
+bool UTerWeaponPresentationComponent::IsPresentedMesh(const UMeshComponent* Mesh) const
+{
+	if (!IsValid(Mesh))
+	{
+		return false;
+	}
+	for (const auto& Pair : PresentedMeshes)
+	{
+		const FTerPresentedMeshEntry& Entry = Pair.Value;
+		if (Entry.MeshComponent == Mesh || (Entry.PresentationActor && Mesh->GetOwner() == Entry.PresentationActor))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool UTerWeaponPresentationComponent::StartNotifySmear(USkeletalMeshComponent* MeshComponent,
 	const FAnimNotifyEventReference& EventReference, UTerSmearEffectPreset* EffectPreset)
 {
