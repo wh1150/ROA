@@ -12,6 +12,7 @@ class ATerPlayerController;
 class ALevelSequenceActor;
 class APlayerCameraManager;
 struct FStreamableHandle;
+enum class ETerWorldStreamingStatus : uint8;
 
 /** Exact PlayCinematic completion owner; the host still owns the Dialogue session and roles. */
 UCLASS(ClassGroup=(Ter), meta=(BlueprintSpawnableComponent))
@@ -36,15 +37,17 @@ private:
 	void PlayLoadedSequence(FGuid RequestId);
 	bool CanSkipActiveCinematic() const;
 	bool RequestActiveCinematicSkip();
-	/** R5 inserts loading readiness here. R3 has no loading gate. */
+	void StartLoadingGate(FGuid RequestId);
+	void LoadingDefinitionLoaded(FGuid RequestId);
+	void HandleLoadingFinished(FGuid RequestId, ETerWorldStreamingStatus Status);
+	void FailLoadingGate(FText Error);
 	bool IsSkipLoadingReady() const;
-	/** R5 may retain the last frame here before calling BeginCameraReturn. */
 	void TryFinishAfterSequence();
 	void BeginCameraReturn();
 	void FinishReturn();
 	void RejectAction(FTerDialogueActionRequest Request, FText Error);
 	void FailActive(FText Error);
-	void Cleanup();
+	void Cleanup(bool bKeepPreload = false);
 	void ClearSequence();
 	void SetHUDSuppressed(bool bSuppress);
 
@@ -70,6 +73,12 @@ private:
 	TWeakObjectPtr<ATerPlayerController> PlayerController;
 	TWeakObjectPtr<APlayerCameraManager> CameraManager;
 	TSharedPtr<FStreamableHandle> SequenceLoad;
+	TSharedPtr<FStreamableHandle> LoadingDefinitionLoad;
+	FDelegateHandle LoadingHandle;
+	FGuid PreloadId;
+	TSet<FGuid> PreloadFlows;
+	FTimerHandle LoadingTimer;
+	FText LoadingError;
 	FTimerHandle ReturnTimer;
 	FGuid SkipRequestId;
 	FGameplayMessageListenerHandle ActionListener;
@@ -81,4 +90,7 @@ private:
 	bool bReturning = false;
 	bool bHUDSuppressed = false;
 	bool bOwnsFade = false;
+	bool bLoadingReady = true;
+	bool bLoadingFailed = false;
+	bool bSequenceFinished = false;
 };

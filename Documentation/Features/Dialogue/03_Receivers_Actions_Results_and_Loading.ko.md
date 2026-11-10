@@ -225,6 +225,8 @@ Playback->CompleteReceiverActionWithResult(this, C);
 
 ## 8. 로드 정책: 구현된 것과 없는 것
 
+World Event R5의 `PlayCinematic.LoadingTargets`는 WorldStreaming 정의를 비동기 preload한다. 준비 전에는 스킵 안내/요청을 막고, 시퀀스가 먼저 끝나면 마지막 화면을 유지한다. 로드 실패면 스킵을 열고 종료 시 Failed로 완료한다. `TransitionArea`/`MovePlayer`는 별도 Receiver가 담당한다. Session별 preload 수명·전환 보고 ID·취소/복구와 저작 제약은 [World Event R5](../WorldEvent/R5_SpatialTransition.ko.md)를 따른다. Dialogue 코어의 로드/Skip/완료 계약은 바꾸지 않는다.
+
 ### OnDemand (현재 기본값)
 
 재생 전 Policy.RequiredActions의 완료 책임자 등록을 기다린다. Action 수신 후 소재 선택→로드→실행→완료는 Receiver 책임이다. RequiredActions에 없는 태그도 dispatch 시 ready owner가 있어야 하며 없으면 실패한다.

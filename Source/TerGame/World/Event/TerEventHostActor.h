@@ -6,6 +6,7 @@
 
 class UTerEventReceiverComponent;
 class UTerEventCinematicReceiverComponent;
+class UTerEventTransitionReceiverComponent;
 class UTerWorldProgressComponent;
 
 /**
@@ -35,4 +36,7 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Event Host")
 	TObjectPtr<UTerEventCinematicReceiverComponent> CinematicReceiver;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Event Host")
+	TObjectPtr<UTerEventTransitionReceiverComponent> TransitionReceiver;
 };

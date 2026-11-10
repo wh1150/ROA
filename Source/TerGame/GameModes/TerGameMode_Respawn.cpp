@@ -26,6 +26,7 @@
 #include "World/Progress/TerWorldProgressComponent.h"
 #include "World/Progress/TerWorldProgressSubsystem.h"
 #include "World/Reset/TerWorldResetSubsystem.h"
+#include "World/Streaming/TerWorldStreamingSubsystem.h"
 
 namespace TerGameMode_RespawnPrivate
 {
@@ -99,6 +100,7 @@ bool ATerGameMode::BeginPlayerTransition(ATerPlayerController* Controller, bool 
 	bTransitionOwnsFade = false;
 	bTransitionFromLoad = bFromLoad;
 	bTransitionLoadApplied = false;
+	bTransitionWorldRestoreFailed = false;
 	TransitionState = bFromLoad ? ETerPlayerTransitionState::Loading : ETerPlayerTransitionState::FadingOut;
 	TransitionCoveredFrame = 0;
 	Controller->SetTransitionInputBlocked(true);
@@ -217,6 +219,83 @@ bool ATerGameMode::ResolvePlayerStartLocation(ATerPlayerController* Controller, 
 	return false;
 }
 
+void ATerGameMode::BeginTransitionWorldRestore()
+{
+	UTerWorldResetSubsystem* Reset = GetWorld()->GetSubsystem<UTerWorldResetSubsystem>();
+	UTerWorldStreamingSubsystem* Streaming = GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>();
+	WorldRestoreSerial = TransitionSerial;
+	ExpectedWorldRestore.Invalidate();
+	ATerPlayerController* Controller = TransitionController.Get();
+	if (!Reset || !Streaming || !IsValid(Controller))
+	{
+		HandleTransitionWorldRestored(ExpectedWorldRestore, false, FText::FromString(TEXT("World restoration services are unavailable.")));
+		return;
+	}
+	// Space polling uses world timers: release runtime-load/menu pause while still covered, before waiting.
+	const uint32 Serial = TransitionSerial;
+	Controller->PrepareForPlayerTransition();
+	if (Serial != TransitionSerial || !IsPlayerTransitionPending())
+	{
+		return;
+	}
+	WorldRestoreHandle = Streaming->OnRestorationFinished.AddUObject(this, &ThisClass::HandleTransitionWorldRestored);
+	if (!bTransitionSpawnHeld)
+	{
+		bTransitionSpawnHeld = Reset->BeginEnemySpawnHold(this);
+	}
+	if (!bTransitionSpawnHeld || !Reset->RequestWorldReset(
+		bTransitionFromLoad ? ETerWorldResetReason::Load : ETerWorldResetReason::Respawn))
+	{
+		HandleTransitionWorldRestored(ExpectedWorldRestore, false, FText::FromString(TEXT("Could not begin covered world restoration.")));
+	}
+	else
+	{
+		ExpectedWorldRestore = Streaming->GetRestorationId();
+	}
+}
+
+void ATerGameMode::HandleTransitionWorldRestored(FGuid RestorationId, bool bSuccess, FText Error)
+{
+	if (RestorationId != ExpectedWorldRestore || WorldRestoreSerial != TransitionSerial
+		|| TransitionState != ETerPlayerTransitionState::WaitingForWorldRestore)
+	{
+		return;
+	}
+	if (UTerWorldStreamingSubsystem* Streaming = GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>())
+	{
+		Streaming->OnRestorationFinished.Remove(WorldRestoreHandle);
+	}
+	WorldRestoreHandle.Reset();
+	if (!bSuccess)
+	{
+		bTransitionWorldRestoreFailed = true;
+		if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
+		{
+			Loading->SetLoadingFailure(Error.ToString());
+		}
+		FinishPlayerTransition(false);
+		return;
+	}
+	const uint32 Serial = TransitionSerial;
+	SetPlayerTransitionState(ETerPlayerTransitionState::Preparing);
+	if (Serial != TransitionSerial || !IsPlayerTransitionPending())
+	{
+		return;
+	}
+	if (!PrepareTransitionPlayer())
+	{
+		if (Serial == TransitionSerial && IsPlayerTransitionPending())
+		{
+			FinishPlayerTransition(false);
+		}
+		return;
+	}
+	if (Serial == TransitionSerial && IsPlayerTransitionPending())
+	{
+		SetPlayerTransitionState(ETerPlayerTransitionState::WaitingForSeat);
+	}
+}
+
 bool ATerGameMode::PrepareTransitionPlayer()
 {
 	const uint32 Serial = TransitionSerial;
@@ -226,13 +305,7 @@ bool ATerGameMode::PrepareTransitionPlayer()
 	{
 		return false;
 	}
-	if (!bTransitionSpawnHeld)
-	{
-		bTransitionSpawnHeld = Reset->BeginEnemySpawnHold(this);
-	}
-	if (!bTransitionSpawnHeld || !Reset->RequestWorldReset(
-			bTransitionFromLoad ? ETerWorldResetReason::Load : ETerWorldResetReason::Respawn)
-		|| !TransitionController.IsValid() || GetWorld()->bIsTearingDown || Serial != TransitionSerial)
+	if (!bTransitionSpawnHeld || !TransitionController.IsValid() || GetWorld()->bIsTearingDown || Serial != TransitionSerial)
 	{
 		return false;
 	}
@@ -367,7 +440,7 @@ bool ATerGameMode::TickPlayerTransition(float DeltaTime)
 		return false;
 	}
 	if (TransitionState != ETerPlayerTransitionState::Loading && TransitionState !=
-		ETerPlayerTransitionState::FadingOut)
+		ETerPlayerTransitionState::FadingOut && TransitionState != ETerPlayerTransitionState::WaitingForWorldRestore)
 	{
 		const UTerPlayerAbilitySystemComponent* ASC = Controller->GetTerAbilitySystemComponent();
 		if (!ASC || ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)
@@ -412,14 +485,11 @@ bool ATerGameMode::TickPlayerTransition(float DeltaTime)
 		{
 			return true;
 		}
-		SetPlayerTransitionState(ETerPlayerTransitionState::Preparing);
-		if (!IsPlayerTransitionPending() || Serial != TransitionSerial || !PrepareTransitionPlayer()
-			|| Serial != TransitionSerial || !IsPlayerTransitionPending())
+		SetPlayerTransitionState(ETerPlayerTransitionState::WaitingForWorldRestore);
+		if (Serial == TransitionSerial && IsPlayerTransitionPending())
 		{
-			FinishPlayerTransition(false);
-			return false;
+			BeginTransitionWorldRestore();
 		}
-		SetPlayerTransitionState(ETerPlayerTransitionState::WaitingForSeat);
 		return true;
 	}
 	if (TransitionState == ETerPlayerTransitionState::WaitingForSeat)
@@ -521,6 +591,11 @@ void ATerGameMode::FinishPlayerTransition(bool bSuccess)
 	ON_SCOPE_EXIT { UpdateRespawnInput(); };
 	TGuardValue<bool> FinishingGuard(bTransitionFinishing, true);
 	++TransitionSerial;
+	if (UTerWorldStreamingSubsystem* Streaming = GetWorld() ? GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>() : nullptr)
+	{
+		Streaming->OnRestorationFinished.Remove(WorldRestoreHandle);
+	}
+	WorldRestoreHandle.Reset();
 	FTSTicker::GetCoreTicker().RemoveTicker(PlayerTransitionTicker);
 	PlayerTransitionTicker.Reset();
 	ATerPlayerController* Controller = TransitionController.Get();
@@ -563,7 +638,7 @@ void ATerGameMode::FinishPlayerTransition(bool bSuccess)
 		{
 			Controller->CancelScreenFadeInternal();
 		}
-		Controller->SetTransitionInputBlocked(false);
+		Controller->SetTransitionInputBlocked(bTransitionWorldRestoreFailed);
 	}
 	bTransitionOwnsFade = false;
 	SetPlayerTransitionState(bSuccess ? ETerPlayerTransitionState::Idle : ETerPlayerTransitionState::Failed);

@@ -21,6 +21,20 @@
 #include "World/Progress/TerWorldProgressSubsystem.h"
 #include "World/Reset/TerWorldResetSubsystem.h"
 
+bool ATerGameMode::IsRequiredStartupLevel(FName Package) const
+{
+	const FString Map = UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName());
+	for (const FTerStartupLevelRequirement& Requirement : StartupLevelRequirements)
+	{
+		if (Requirement.Map.ToSoftObjectPath().GetLongPackageName() == Map
+			&& FName(*Requirement.Level.ToSoftObjectPath().GetLongPackageName()) == Package)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool ATerGameMode::PrepareLoadingWorld(const UTerExperienceDefinition* Experience, FString& Reason, FString& Error)
 {
 	LoadedExperience = Experience;

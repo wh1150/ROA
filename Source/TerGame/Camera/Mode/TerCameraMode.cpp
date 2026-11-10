@@ -86,6 +86,12 @@ void UTerCameraMode::OnActivation()
 	bResetInterpolation = true;
 }
 
+void UTerCameraMode::ResetAfterTeleport()
+{
+	bResetInterpolation = true;
+	CollisionState = FTerCameraCollisionState();
+}
+
 FVector UTerCameraMode::GetPivotLocation() const
 {
 	const AActor* TargetActor = GetTargetActor();
@@ -325,6 +331,18 @@ bool UTerCameraModeStack::EvaluateStack(float DeltaTime, FTerCameraModeView& Out
 	UpdateStack(DeltaTime);
 	BlendStack(OutCameraModeView);
 	return true;
+}
+
+void UTerCameraModeStack::ResetAfterTeleport()
+{
+	for (UTerCameraMode* Mode : CameraModeInstances)
+	{
+		Mode->ResetAfterTeleport();
+	}
+	if (!CameraModeStack.IsEmpty())
+	{
+		CameraModeStack[0]->SetBlendWeight(1.0f);
+	}
 }
 
 void UTerCameraModeStack::DeactivateAll()

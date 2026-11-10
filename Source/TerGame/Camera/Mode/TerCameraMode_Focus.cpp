@@ -38,6 +38,16 @@ void UTerCameraMode_Focus::OnActivation()
 	bSocketLagInitialized = false;
 }
 
+void UTerCameraMode_Focus::ResetAfterTeleport()
+{
+	Super::ResetAfterTeleport();
+	CaptureControlRotation();
+	bRequestContextInitialized = false;
+	bProfileInitialized = false;
+	bFocusPointInitialized = false;
+	bSocketLagInitialized = false;
+}
+
 void UTerCameraMode_Focus::UpdateView(float DeltaTime)
 {
 	const float PreviousCapturedTargetYaw = CapturedTargetYaw;

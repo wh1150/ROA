@@ -1,0 +1,598 @@
+#include "World/Event/TerEventTransitionReceiverComponent.h"
+
+#include "Camera/TerCameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Dialogue/TerDialogueActionResult.h"
+#include "Dialogue/TerDialoguePlaybackSubsystem.h"
+#include "Engine/AssetManager.h"
+#include "Engine/GameInstance.h"
+#include "Engine/StreamableManager.h"
+#include "Engine/World.h"
+#include "GameFramework/MovementComponent.h"
+#include "HAL/PlatformTime.h"
+#include "LoadingScreenManager.h"
+#include "Player/TerPlayerController.h"
+#include "TerLogChannels.h"
+#include "World/Event/TerAreaTransitionPresenter.h"
+#include "World/Event/TerEventHostComponent.h"
+#include "World/Event/TerEventTags.h"
+#include "World/Event/TerEventTransitionDefinition.h"
+#include "World/Streaming/TerWorldStreamingSubsystem.h"
+
+UTerEventTransitionReceiverComponent::UTerEventTransitionReceiverComponent()
+{
+	PrimaryComponentTick.bCanEverTick = false;
+}
+
+void UTerEventTransitionReceiverComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	bShuttingDown = false;
+	UWorld* World = GetWorld();
+	if (!World || !World->IsGameWorld() || !GetOwner()->HasAuthority())
+	{
+		return;
+	}
+	Host = UTerEventHostComponent::FindHostComponent(GetOwner());
+	UGameplayMessageSubsystem* Messages = UGameInstance::GetSubsystem<UGameplayMessageSubsystem>(World->GetGameInstance());
+	UTerDialoguePlaybackSubsystem* Playback = World->GetSubsystem<UTerDialoguePlaybackSubsystem>();
+	if (!Host || !Messages || !Playback)
+	{
+		return;
+	}
+	TransitionListener = Messages->RegisterListener<FTerDialogueActionRequest>(TerEventTags::Action_TransitionArea, this, &ThisClass::HandleAction);
+	MoveListener = Messages->RegisterListener<FTerDialogueActionRequest>(TerEventTags::Action_MovePlayer, this, &ThisClass::HandleAction);
+	FGameplayTagContainer Tags;
+	Tags.AddTag(TerEventTags::Action_TransitionArea);
+	Tags.AddTag(TerEventTags::Action_MovePlayer);
+	bRegistered = Playback->RegisterReadyReceiver(this, GetOwner(), Tags);
+	if (!bRegistered)
+	{
+		TransitionListener.Unregister();
+		MoveListener.Unregister();
+		UE_LOG(LogTer, Warning, TEXT("Area transition Receiver registration failed: %s"), *GetPathName());
+		return;
+	}
+	Host->NotifyReceiverReady();
+}
+
+void UTerEventTransitionReceiverComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	ShutdownReceiver();
+	Super::EndPlay(EndPlayReason);
+}
+
+void UTerEventTransitionReceiverComponent::ShutdownReceiver()
+{
+	if (bShuttingDown)
+	{
+		return;
+	}
+	bShuttingDown = true;
+	UWorld* World = GetWorld();
+	if (bRegistered && World)
+	{
+		if (UTerDialoguePlaybackSubsystem* Playback = World->GetSubsystem<UTerDialoguePlaybackSubsystem>())
+		{
+			Playback->StopDialoguesForOwner(Host);
+			Playback->UnregisterReceiver(this);
+		}
+	}
+	bRegistered = false;
+	TransitionListener.Unregister();
+	MoveListener.Unregister();
+	Cleanup(true);
+	Host = nullptr;
+}
+
+bool UTerEventTransitionReceiverComponent::IsReceiverReady() const
+{
+	return bRegistered && !bShuttingDown;
+}
+
+bool UTerEventTransitionReceiverComponent::IsCurrent(FGuid RequestId) const
+{
+	return bHasRequest && !bShuttingDown && ActiveRequest.RequestId == RequestId;
+}
+
+void UTerEventTransitionReceiverComponent::HandleAction(FGameplayTag Channel, const FTerDialogueActionRequest& Request)
+{
+	if (!IsReceiverReady() || !Host || Request.CompletionOwner != this || Request.TargetActor != GetOwner()
+		|| !IsValid(Request.Runner) || Request.Runner->GetWorld() != GetWorld()
+		|| !Host->OwnsRunningSession(Request.SessionId) || Channel != Request.ActionTag)
+	{
+		return;
+	}
+	const FTerDialogueActionRequest Copy = Request;
+	if (Copy.ActionTag == TerEventTags::Action_TransitionArea && GetWorld()->IsPartitionedWorld()
+		&& GetOwner()->GetLevel() != GetWorld()->PersistentLevel)
+	{
+		Complete(Copy, false, FText::FromString(TEXT("World Partition transition hosts must live outside streamed cells/Data Layers.")));
+		return;
+	}
+	UTerWorldStreamingSubsystem* Streaming = GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>();
+	ATerPlayerController* Controller = Cast<ATerPlayerController>(Host->GetSessionPlayerController(Copy.SessionId));
+	if (bHasRequest || !Streaming || !Controller || !IsValid(Controller->GetPawn()) || Controller->HasCinematicOwner()
+		|| Controller->IsTransitionInputBlocked() || Copy.PayloadVersion != 1
+		|| !Streaming->TryAcquireTransition(this, Copy.RequestId))
+	{
+		Complete(Copy, false, FText::FromString(TEXT("Player movement/area transition is unavailable or another transition is active.")));
+		return;
+	}
+	ActiveRequest = Copy;
+	bHasRequest = true;
+	bMoved = false;
+	bCommitted = false;
+	Player = Controller;
+	Pawn = Controller->GetPawn();
+	OriginalTransform = Pawn->GetActorTransform();
+	OriginalControlRotation = Controller->GetControlRotation();
+	Controller->OnEndPlay.AddUniqueDynamic(this, &ThisClass::HandlePlayerEndPlay);
+	Pawn->OnEndPlay.AddUniqueDynamic(this, &ThisClass::HandlePlayerEndPlay);
+	if (Copy.ActionTag == TerEventTags::Action_MovePlayer)
+	{
+		const FTerEventMovePlayerPayload* Payload = Copy.Payload.GetPtr<FTerEventMovePlayerPayload>();
+		FText Error;
+		const bool bSuccess = Payload && MovePlayer(Payload->TargetRole, Error);
+		if (IsCurrent(Copy.RequestId))
+		{
+			Finish(bSuccess, Error.IsEmpty() && !bSuccess ? FText::FromString(TEXT("Invalid MovePlayer payload.")) : Error);
+		}
+		return;
+	}
+	const FTerEventTransitionPayload* Payload = Copy.Payload.GetPtr<FTerEventTransitionPayload>();
+	if (!Payload || Payload->Definition.IsNull())
+	{
+		Finish(false, FText::FromString(TEXT("TransitionArea requires a transition definition.")));
+		return;
+	}
+	Phase = EPhase::Preparing;
+	PendingError = FText();
+	StreamingHandle = Streaming->OnRequestFinished.AddUObject(this, &ThisClass::HandleStreamingFinished);
+	const FGuid Id = Copy.RequestId;
+	GetWorld()->GetTimerManager().SetTimer(PrepareTimer, FTimerDelegate::CreateWeakLambda(this, [this, Id]()
+	{
+		if (IsCurrent(Id))
+		{
+			Finish(false, FText::FromString(TEXT("Transition definition/presenter loading timed out.")));
+		}
+	}), 60.0f, false);
+	AssetLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(Payload->Definition.ToSoftObjectPath(),
+		FStreamableDelegate::CreateUObject(this, &ThisClass::DefinitionLoaded, Id));
+	if (!AssetLoad)
+	{
+		Finish(false, FText::FromString(TEXT("Could not request transition definition loading.")));
+	}
+}
+
+void UTerEventTransitionReceiverComponent::DefinitionLoaded(FGuid RequestId)
+{
+	if (!IsCurrent(RequestId))
+	{
+		return;
+	}
+	Definition = ActiveRequest.Payload.Get<FTerEventTransitionPayload>().Definition.Get();
+	if (!Definition || !FMath::IsFinite(Definition->PhaseTimeout) || Definition->PhaseTimeout <= 0.0f)
+	{
+		Finish(false, FText::FromString(TEXT("Transition definition is missing or has invalid phase timeout.")));
+		return;
+	}
+	if (Definition->PresenterClass.IsNull())
+	{
+		UE_LOG(LogTer, Warning, TEXT("TransitionArea %s has no presenter; proceeding without cover."), *GetPathName());
+		PresenterLoaded(RequestId);
+		return;
+	}
+	AssetLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(Definition->PresenterClass.ToSoftObjectPath(),
+		FStreamableDelegate::CreateUObject(this, &ThisClass::PresenterLoaded, RequestId));
+	if (!AssetLoad)
+	{
+		Finish(false, FText::FromString(TEXT("Could not request presenter class loading.")));
+	}
+}
+
+void UTerEventTransitionReceiverComponent::PresenterLoaded(FGuid RequestId)
+{
+	if (!IsCurrent(RequestId))
+	{
+		return;
+	}
+	GetWorld()->GetTimerManager().ClearTimer(PrepareTimer);
+	if (!Player.IsValid() || !Pawn.IsValid())
+	{
+		Finish(false, FText::FromString(TEXT("Transition player left the world.")));
+		return;
+	}
+	if (GetWorld()->IsPaused())
+	{
+		Finish(false, FText::FromString(TEXT("Area transition cannot begin cover while the world is paused.")));
+		return;
+	}
+	OriginalTransform = Pawn->GetActorTransform();
+	OriginalControlRotation = Player->GetControlRotation();
+	if (!Definition->PresenterClass.IsNull())
+	{
+		UClass* Class = Definition->PresenterClass.Get();
+		if (!Class)
+		{
+			Finish(false, FText::FromString(TEXT("Presenter class failed to load.")));
+			return;
+		}
+		FActorSpawnParameters Parameters;
+		Parameters.OverrideLevel = GetWorld()->PersistentLevel;
+		Parameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Parameters.ObjectFlags |= RF_Transient;
+		ATerAreaTransitionPresenter* Spawned = GetWorld()->SpawnActor<ATerAreaTransitionPresenter>(Class, OriginalTransform, Parameters);
+		if (!IsCurrent(RequestId))
+		{
+			if (IsValid(Spawned))
+			{
+				Spawned->Abort(RequestId);
+				Spawned->Destroy();
+			}
+			return;
+		}
+		if (!IsValid(Spawned))
+		{
+			Finish(false, FText::FromString(TEXT("Presenter spawning failed.")));
+			return;
+		}
+		Presenter = Spawned;
+		Presenter->OnPhaseReported.AddUObject(this, &ThisClass::HandlePhaseReported);
+		Presenter->OnDestroyed.AddUniqueDynamic(this, &ThisClass::HandlePresenterDestroyed);
+	}
+	Player->SetAreaTransitionInputBlocked(this, true);
+	if (IsCurrent(RequestId))
+	{
+		BeginPhase(false);
+	}
+}
+
+void UTerEventTransitionReceiverComponent::BeginPhase(bool bReveal)
+{
+	const FGuid Id = ActiveRequest.RequestId;
+	Phase = bReveal ? EPhase::Reveal : EPhase::Cover;
+	PhaseId = FGuid::NewGuid();
+	if (bReveal && Player.IsValid())
+	{
+		Player->SetAreaTransitionInputBlocked(this, false);
+		if (!IsCurrent(Id))
+		{
+			return;
+		}
+	}
+	GetWorld()->GetTimerManager().SetTimer(PhaseTimer, this, &ThisClass::HandlePhaseTimeout, Definition->PhaseTimeout);
+	if (!IsValid(Presenter))
+	{
+		HandlePhaseReported(Id, PhaseId);
+		return;
+	}
+	if (bReveal)
+	{
+		Presenter->StartReveal(Id, PhaseId);
+	}
+	else
+	{
+		Presenter->StartCover(Id, PhaseId);
+	}
+}
+
+void UTerEventTransitionReceiverComponent::HandlePhaseReported(FGuid RequestId, FGuid ReportedPhaseId)
+{
+	if (!IsCurrent(RequestId) || ReportedPhaseId != PhaseId || (Phase != EPhase::Cover && Phase != EPhase::Reveal))
+	{
+		UE_LOG(LogTer, Verbose, TEXT("Ignored stale or out-of-phase area transition report %s/%s."), *RequestId.ToString(), *ReportedPhaseId.ToString());
+		return;
+	}
+	GetWorld()->GetTimerManager().ClearTimer(PhaseTimer);
+	PhaseId.Invalidate();
+	if (Phase == EPhase::Cover)
+	{
+		BeginActivation();
+	}
+	else
+	{
+		Finish(PendingError.IsEmpty(), PendingError);
+	}
+}
+
+void UTerEventTransitionReceiverComponent::HandlePhaseTimeout()
+{
+	if (bHasRequest && (Phase == EPhase::Cover || Phase == EPhase::Reveal))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Area transition presenter did not report before timeout; advancing."));
+		HandlePhaseReported(ActiveRequest.RequestId, PhaseId);
+	}
+}
+
+void UTerEventTransitionReceiverComponent::BeginActivation()
+{
+	Phase = EPhase::Loading;
+	PreloadRequestId = GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>()->RequestPreload(this, ActiveRequest.SessionId, Definition);
+	StreamingRequestId = PreloadRequestId;
+}
+
+void UTerEventTransitionReceiverComponent::HandleStreamingFinished(FGuid RequestId, ETerWorldStreamingStatus Status)
+{
+	if (!bHasRequest || RequestId != StreamingRequestId)
+	{
+		return;
+	}
+	UTerWorldStreamingSubsystem* Streaming = GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>();
+	if (Status == ETerWorldStreamingStatus::Failed)
+	{
+		FText Error;
+		Streaming->GetRequestStatus(RequestId, Error);
+		BeginRollback(Error);
+		return;
+	}
+	if (Status == ETerWorldStreamingStatus::Ready && Phase == EPhase::Loading)
+	{
+		Phase = EPhase::Activating;
+		StreamingRequestId = Streaming->RequestActivation(this, ActiveRequest.SessionId, Definition);
+		return;
+	}
+	if (Status == ETerWorldStreamingStatus::Ready && Phase == EPhase::Activating)
+	{
+		const FGuid Id = ActiveRequest.RequestId;
+		const FTerEventRole Role = ActiveRequest.Payload.Get<FTerEventTransitionPayload>().MoveTargetRole;
+		FText Error;
+		if (!Role.Key.IsNone() && !MovePlayer(Role, Error))
+		{
+			if (IsCurrent(Id))
+			{
+				BeginRollback(Error);
+			}
+			return;
+		}
+		if (!IsCurrent(Id))
+		{
+			return;
+		}
+		Phase = EPhase::Swapping;
+		if (!Streaming->CommitTransition(RequestId))
+		{
+			BeginRollback(FText::FromString(TEXT("Could not commit area transition.")));
+		}
+	}
+	else if (Status == ETerWorldStreamingStatus::Completed && Phase == EPhase::Swapping)
+	{
+		bCommitted = true;
+		BeginPhase(true);
+	}
+}
+
+bool UTerEventTransitionReceiverComponent::MovePlayer(const FTerEventRole& Role, FText& Error)
+{
+	TArray<AActor*> Targets;
+	if (!Host || !Player.IsValid() || !Pawn.IsValid() || Player->GetPawn() != Pawn.Get()
+		|| !Host->ResolveRole(Role, Targets, Error) || Targets.Num() != 1 || !Targets[0]->HasActorBegunPlay())
+	{
+		Error = FText::FromString(TEXT("MovePlayer requires one available destination role and the original player pawn."));
+		return false;
+	}
+	const FGuid Id = ActiveRequest.RequestId;
+	const FTransform Target(Targets[0]->GetActorRotation(), Targets[0]->GetActorLocation(), Pawn->GetActorScale3D());
+	if (Target.ContainsNaN())
+	{
+		Error = FText::FromString(TEXT("MovePlayer destination transform is invalid."));
+		return false;
+	}
+	const FVector Delta = Target.GetLocation() - Pawn->GetActorLocation();
+	if (UMovementComponent* Movement = Pawn->FindComponentByClass<UMovementComponent>())
+	{
+		Movement->StopMovementImmediately();
+	}
+	bMoved = true;
+	if (!Pawn->SetActorTransform(Target, false, nullptr, ETeleportType::TeleportPhysics))
+	{
+		Error = FText::FromString(TEXT("MovePlayer teleport failed."));
+		return false;
+	}
+	if (!IsCurrent(Id) || !Player.IsValid() || !Pawn.IsValid())
+	{
+		return false;
+	}
+	Player->SetControlRotation(FRotator(Player->GetControlRotation().Pitch, Target.Rotator().Yaw, 0.0));
+	if (UTerCameraComponent* Camera = UTerCameraComponent::FindCameraComponent(Pawn.Get()))
+	{
+		Camera->ResetAfterTeleport();
+	}
+	if (Player->PlayerCameraManager)
+	{
+		Player->PlayerCameraManager->SetGameCameraCutThisFrame();
+	}
+	if (IsValid(Presenter))
+	{
+		Presenter->AddActorWorldOffset(Delta, false, nullptr, ETeleportType::TeleportPhysics);
+	}
+	return true;
+}
+
+void UTerEventTransitionReceiverComponent::BeginRollback(const FText& Error)
+{
+	PendingError = Error;
+	Phase = EPhase::RollingBack;
+	const FGuid Id = ActiveRequest.RequestId;
+	GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>()->CancelRequest(StreamingRequestId);
+	GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>()->CancelRequest(PreloadRequestId);
+	PreloadRequestId.Invalidate();
+	StreamingRequestId.Invalidate();
+	if (bMoved && !bCommitted && Pawn.IsValid() && Player.IsValid())
+	{
+		const FVector Delta = OriginalTransform.GetLocation() - Pawn->GetActorLocation();
+		Pawn->SetActorTransform(OriginalTransform, false, nullptr, ETeleportType::TeleportPhysics);
+		if (!IsCurrent(Id) || !Pawn.IsValid() || !Player.IsValid())
+		{
+			return;
+		}
+		Player->SetControlRotation(OriginalControlRotation);
+		if (UTerCameraComponent* Camera = UTerCameraComponent::FindCameraComponent(Pawn.Get()))
+		{
+			Camera->ResetAfterTeleport();
+		}
+		if (IsValid(Presenter))
+		{
+			Presenter->AddActorWorldOffset(Delta, false, nullptr, ETeleportType::TeleportPhysics);
+		}
+	}
+	RollbackDeadline = FPlatformTime::Seconds() + 60.0;
+	GetWorld()->GetTimerManager().SetTimer(PhaseTimer, this, &ThisClass::PollRollback, 0.05f, true);
+}
+
+void UTerEventTransitionReceiverComponent::PollRollback()
+{
+	UTerWorldStreamingSubsystem* Streaming = GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>();
+	if (Streaming->IsSettled())
+	{
+		GetWorld()->GetTimerManager().ClearTimer(PhaseTimer);
+		BeginPhase(true);
+	}
+	else if (FPlatformTime::Seconds() >= RollbackDeadline)
+	{
+		if (ULoadingScreenManager* Loading = GetWorld()->GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
+		{
+			Loading->SetLoadingFailure(TEXT("Could not restore the previous space after area transition failure."));
+		}
+		if (Player.IsValid())
+		{
+			Player->SetTransitionInputBlocked(true);
+		}
+		Finish(false, PendingError);
+	}
+}
+
+void UTerEventTransitionReceiverComponent::HandlePresenterDestroyed(AActor* Actor)
+{
+	if (bHasRequest && Actor == Presenter)
+	{
+		Presenter = nullptr;
+		UE_LOG(LogTer, Warning, TEXT("Area transition presenter was destroyed; continuing without recreating it."));
+		if (Phase == EPhase::Cover || Phase == EPhase::Reveal)
+		{
+			HandlePhaseReported(ActiveRequest.RequestId, PhaseId);
+		}
+	}
+}
+
+void UTerEventTransitionReceiverComponent::HandlePlayerEndPlay(AActor* Actor, EEndPlayReason::Type Reason)
+{
+	if (!bHasRequest || (Actor != Pawn.Get() && Actor != Player.Get()))
+	{
+		return;
+	}
+	if (Reason == EEndPlayReason::Destroyed || Reason == EEndPlayReason::RemovedFromWorld)
+	{
+		Finish(false, FText::FromString(TEXT("The area transition player left the world before completion.")), true);
+	}
+	else
+	{
+		Cleanup(true);
+	}
+}
+
+void UTerEventTransitionReceiverComponent::Complete(const FTerDialogueActionRequest& Request, bool bSuccess, const FText& Error)
+{
+	FTerDialogueActionCompletion Completion;
+	Completion.SessionId = Request.SessionId;
+	Completion.RequestId = Request.RequestId;
+	Completion.Status = bSuccess ? ETerDialogueActionStatus::Completed : ETerDialogueActionStatus::Failed;
+	Completion.Error = Error;
+	if (!bSuccess)
+	{
+		UE_LOG(LogTer, Warning, TEXT("Area transition Receiver: %s"), *Error.ToString());
+	}
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	if (UTerDialoguePlaybackSubsystem* Playback = World->GetSubsystem<UTerDialoguePlaybackSubsystem>())
+	{
+		if (!Playback->CompleteReceiverActionWithResult(this, Completion))
+		{
+			UE_LOG(LogTer, Verbose, TEXT("Area transition completion no longer tracked: %s"), *Request.RequestId.ToString());
+		}
+	}
+}
+
+void UTerEventTransitionReceiverComponent::Finish(bool bSuccess, FText Error, bool bAbortPresenter)
+{
+	if (!bHasRequest)
+	{
+		return;
+	}
+	const FTerDialogueActionRequest Copy = ActiveRequest;
+	Cleanup(bAbortPresenter);
+	Complete(Copy, bSuccess, Error);
+}
+
+void UTerEventTransitionReceiverComponent::Cleanup(bool bAbort)
+{
+	const FGuid Id = ActiveRequest.RequestId;
+	ATerPlayerController* Controller = Player.Get();
+	ATerAreaTransitionPresenter* Actor = Presenter;
+	bHasRequest = false;
+	PhaseId.Invalidate();
+	Presenter = nullptr;
+	UWorld* World = GetWorld();
+	if (World)
+	{
+		World->GetTimerManager().ClearTimer(PhaseTimer);
+		World->GetTimerManager().ClearTimer(PrepareTimer);
+	}
+	if (AssetLoad)
+	{
+		AssetLoad->CancelHandle();
+		AssetLoad.Reset();
+	}
+	if (UTerWorldStreamingSubsystem* Streaming = World ? World->GetSubsystem<UTerWorldStreamingSubsystem>() : nullptr)
+	{
+		Streaming->OnRequestFinished.Remove(StreamingHandle);
+		Streaming->CancelRequest(StreamingRequestId);
+		Streaming->CancelRequest(PreloadRequestId);
+		Streaming->ReleaseTransition(this, Id);
+	}
+	StreamingHandle.Reset();
+	StreamingRequestId.Invalidate();
+	PreloadRequestId.Invalidate();
+	if (IsValid(Actor))
+	{
+		Actor->OnPhaseReported.RemoveAll(this);
+		Actor->OnDestroyed.RemoveDynamic(this, &ThisClass::HandlePresenterDestroyed);
+		if (bAbort)
+		{
+			Actor->Abort(Id);
+		}
+		Actor->Destroy();
+	}
+	if (Pawn.IsValid())
+	{
+		Pawn->OnEndPlay.RemoveDynamic(this, &ThisClass::HandlePlayerEndPlay);
+	}
+	Pawn.Reset();
+	Player.Reset();
+	Definition = nullptr;
+	ActiveRequest = FTerDialogueActionRequest();
+	if (IsValid(Controller))
+	{
+		Controller->OnEndPlay.RemoveDynamic(this, &ThisClass::HandlePlayerEndPlay);
+		Controller->SetAreaTransitionInputBlocked(this, false);
+	}
+}
+
+void UTerEventTransitionReceiverComponent::CancelDialogueAction_Implementation(const FTerDialogueActionRequest& Request)
+{
+	if (bHasRequest && Request.RequestId == ActiveRequest.RequestId && Request.SessionId == ActiveRequest.SessionId)
+	{
+		Cleanup(true);
+	}
+}
+
+void UTerEventTransitionReceiverComponent::ReleaseDialogue_Implementation(FGuid SessionId, UTerDialogueRunner* Runner, bool bCancelled)
+{
+	if (bHasRequest && SessionId == ActiveRequest.SessionId && (bCancelled || ActiveRequest.bWaitForCompletion))
+	{
+		Cleanup(true);
+	}
+}

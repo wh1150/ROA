@@ -467,6 +467,18 @@ void UTerCameraComponent::UpdateZoom(float DeltaTime)
 		: TargetMultiplier;
 }
 
+void UTerCameraComponent::ResetAfterTeleport()
+{
+	LastRotationController.Reset();
+	ExternalControlRotationDelta = FRotator::ZeroRotator;
+	// Teleport overlaps may have selected a different mode; reset the destination stack, not the previous one.
+	UpdateCameraModes();
+	if (CameraModeStack)
+	{
+		CameraModeStack->ResetAfterTeleport();
+	}
+}
+
 void UTerCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& DesiredView)
 {
 	check(CameraModeStack);

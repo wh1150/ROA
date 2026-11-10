@@ -47,6 +47,13 @@ void UTerCameraMode_Sequence::OnDeactivation()
 	bInternalBlendActive = false;
 }
 
+void UTerCameraMode_Sequence::ResetAfterTeleport()
+{
+	Super::ResetAfterTeleport();
+	CapturedControlRotation = GetPivotRotation();
+	bInternalBlendActive = false;
+}
+
 void UTerCameraMode_Sequence::UpdateView(float DeltaTime)
 {
 	const FTerCameraRequest* WinningRequest = GetTerCameraComponent()->GetWinningRequestForMode(GetClass());
@@ -406,6 +413,10 @@ void UTerCameraMode_Sequence::ReadSequenceCameraView(float DeltaTime)
 	SequenceView.ControlRotation = CapturedControlRotation;
 	SequenceView.FieldOfView = CineCamera->FieldOfView;
 
+	if (bResetInterpolation)
+	{
+		bInternalBlendActive = false;
+	}
 	if (bInternalBlendActive)
 	{
 		InternalBlendElapsed += DeltaTime;
