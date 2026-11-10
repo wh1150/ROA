@@ -581,8 +581,8 @@ void UTerPlayerCombatComponent::HandleDamageResolved(
 				if (Afterimages && Movement)
 				{
 					const UTerCharacterMovementProfile* Profile = Movement->GetLocomotionData();
-					Afterimages->PlayAfterimages(Profile->JustDodgeAfterimageDuration,
-						Profile->DashAfterimageSpawnInterval, Profile->DashAfterimageLifetime, true);
+					Afterimages->PlayAfterimagesWithSettings(Profile->JustDodgeAfterimageDuration, true,
+						Profile->GetDashAfterimageSettings());
 				}
 			}
 			if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this); Sound && Character)

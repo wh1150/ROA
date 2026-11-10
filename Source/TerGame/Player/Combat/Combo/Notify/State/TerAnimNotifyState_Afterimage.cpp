@@ -3,6 +3,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "NiagaraSystem.h"
+#include "VFX/TerAfterimagePreset.h"
 #include "VFX/TerPlayerAfterimageComponent.h"
 
 UTerAnimNotifyState_Afterimage::UTerAnimNotifyState_Afterimage()
@@ -11,6 +13,23 @@ UTerAnimNotifyState_Afterimage::UTerAnimNotifyState_Afterimage()
 	bShouldFireInEditor = true;
 #endif
 	bIsNativeBranchingPoint = true;
+}
+
+FTerAfterimageSettings UTerAnimNotifyState_Afterimage::GetSettings() const
+{
+	if (Preset)
+	{
+		return Preset->Settings;
+	}
+	FTerAfterimageSettings Settings;
+	Settings.Type = Type;
+	Settings.SpawnInterval = SpawnInterval;
+	Settings.Lifetime = Lifetime;
+	Settings.MaterialOverride = MaterialOverride;
+	Settings.NiagaraOverride = NiagaraOverride;
+	Settings.DissolveNiagara = DissolveNiagara;
+	Settings.DissolveStartTime = DissolveStartTime;
+	return Settings;
 }
 
 void UTerAnimNotifyState_Afterimage::NotifyBegin(USkeletalMeshComponent* MeshComp,
@@ -26,7 +45,7 @@ void UTerAnimNotifyState_Afterimage::NotifyBegin(USkeletalMeshComponent* MeshCom
 	AActor* Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
 	if (UTerPlayerAfterimageComponent* Afterimages = Owner ? Owner->FindComponentByClass<UTerPlayerAfterimageComponent>() : nullptr)
 	{
-		Afterimages->BeginAfterimageWindow(this, SpawnInterval, Lifetime, MaterialOverride.Get());
+		Afterimages->BeginSettingsWindow(this, GetSettings());
 	}
 }
 
@@ -50,7 +69,7 @@ void UTerAnimNotifyState_Afterimage::UpdatePreview(USkeletalMeshComponent* MeshC
 		Afterimages = NewObject<UTerPlayerAfterimageComponent>(Owner, NAME_None, RF_Transient);
 		Afterimages->RegisterComponent();
 	}
-	Afterimages->UpdatePreviewWindow(MeshComp, this, SpawnInterval, Lifetime, MaterialOverride.Get());
+	Afterimages->UpdatePreviewWindow(MeshComp, this, GetSettings());
 }
 #endif
 

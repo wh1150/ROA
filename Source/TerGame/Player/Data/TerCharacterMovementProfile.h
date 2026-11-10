@@ -4,9 +4,12 @@
 #include "Curves/CurveFloat.h"
 #include "Player/Data/TerAnimSpeedMatch.h"
 #include "Camera/Effect/TerDodgeRadarSettings.h"
+#include "VFX/TerAfterimageTypes.h"
 #include "TerCharacterMovementProfile.generated.h"
 
 class UCurveFloat;
+class UNiagaraSystem;
+class UTerAfterimagePreset;
 
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerDirectionalSpeeds
@@ -180,17 +183,46 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(ClampMin="0.01", Units="s"))
 	float DashDuration = 0.3f;
 
+	/** 대쉬 시작 시 메시의 root 위치에 한 번 생성합니다. 캐릭터를 따라가지 않으며, 비우면 생성하지 않습니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(DisplayName="Smoke Effect"))
+	TObjectPtr<UNiagaraSystem> DashSmokeEffect;
+
 	/** Real seconds to emit afterimages after a successful just dodge. Zero disables emission. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage", meta=(ClampMin="0.0", Units="s"))
 	float JustDodgeAfterimageDuration = 1.0f;
 
+	/** 지정하면 프리셋 값을 씁니다(시간은 실제 시간). 비우면 아래에 직접 넣은 값을 씁니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage", meta=(DisplayName="Preset"))
+	TObjectPtr<UTerAfterimagePreset> DashAfterimagePreset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage",
+		meta=(DisplayName="Type", EditCondition="DashAfterimagePreset == nullptr"))
+	ETerAfterimageType DashAfterimageType = ETerAfterimageType::Mesh;
+
 	/** Time between snapshots in real seconds. Zero disables emission. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage", meta=(ClampMin="0.0", Units="s", DisplayName="Spawn Interval"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage",
+		meta=(ClampMin="0.0", Units="s", DisplayName="Spawn Interval", EditCondition="DashAfterimagePreset == nullptr"))
 	float DashAfterimageSpawnInterval = 0.05f;
 
 	/** Lifetime of each snapshot in real seconds. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage", meta=(ClampMin="0.01", Units="s", DisplayName="Snapshot Lifetime"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage",
+		meta=(ClampMin="0.01", Units="s", DisplayName="Snapshot Lifetime", EditCondition="DashAfterimagePreset == nullptr"))
 	float DashAfterimageLifetime = 0.3f;
+
+	/** Mesh 잔상 전용. 각 잔상의 본체가 이 Niagara로 흩어지며 사라집니다. 비우면 Niagara 없이 머티리얼로만 사라집니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage",
+		meta=(DisplayName="Dissolve Niagara",
+			EditCondition="DashAfterimagePreset == nullptr && DashAfterimageType == ETerAfterimageType::Mesh"))
+	TObjectPtr<UNiagaraSystem> DashAfterimageDissolveNiagara;
+
+	/** 잔상 생성 후 Dissolve Niagara가 시작되는 시간(실제 시간). Snapshot Lifetime보다 크면 Lifetime에 맞춰 시작합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage",
+		meta=(ClampMin="0.0", Units="s", DisplayName="Dissolve Start Time",
+			EditCondition="DashAfterimagePreset == nullptr && DashAfterimageType == ETerAfterimageType::Mesh && DashAfterimageDissolveNiagara != nullptr"))
+	float DashAfterimageDissolveStartTime = 0.3f;
+
+	/** The preset's settings, or the dash values above when no preset is assigned. */
+	FTerAfterimageSettings GetDashAfterimageSettings() const;
 
 	/** Normalized dash progress at which invulnerability begins. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(ClampMin="0.0", ClampMax="1.0"))
