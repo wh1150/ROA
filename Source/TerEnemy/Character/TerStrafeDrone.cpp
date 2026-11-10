@@ -178,6 +178,9 @@ ATerStrafeDrone::ATerStrafeDrone()
 	AimScan->SetVisibility(false);
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> ScanRayMesh(TEXT("/Game/Ter/Enemy/Drone/FX/SM_DroneAimScanRay"));
 	AimScan->SetStaticMesh(ScanRayMesh.Object);
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> CorpseMaterial(TEXT("/Game/Ter/Material/MI_DigitalDissolve_Glitch"));
+	CorpseDissolveMaterial = CorpseMaterial.Object;
+	CorpseDissolve.InitializeMaterials();
 }
 
 UAbilitySystemComponent* ATerStrafeDrone::GetAbilitySystemComponent() const
@@ -250,6 +253,7 @@ void ATerStrafeDrone::SetState(const ETerStrafeDroneState NewState)
 {
 	State = NewState;
 	StateTime = 0.0f;
+	if (State == ETerStrafeDroneState::Wrecked) WreckStartTime = GetWorld()->GetTimeSeconds();
 	AimScan->SetVisibility(false);
 	if (State == ETerStrafeDroneState::AimCharging)
 	{
@@ -318,8 +322,16 @@ void ATerStrafeDrone::Launch(const FVector& Start, const FVector& Side)
 	SetState(ETerStrafeDroneState::Launching);
 }
 
+float ATerStrafeDrone::GetCorpseDissolveEndDelay() const
+{
+	if (!CorpseDissolveMaterial) return 0.0f;
+	const float Duration = FMath::Clamp(CorpseDissolveDuration, 0.0f, FMath::Max(CurrentWreckLifetime, 0.0f));
+	return FTerDroneCorpseDissolve::GetEndDelay(Duration);
+}
+
 void ATerStrafeDrone::Deactivate()
 {
+	CorpseDissolve.Reset();
 	// 탑승자가 붙은 채 풀로 돌아가지 않게 먼저 해제한다.
 	if (bRideActive) EndRide(ETerRideEndReason::Destroyed);
 	RestoreFromBreak();
@@ -435,8 +447,20 @@ void ATerStrafeDrone::Tick(const float DeltaSeconds)
 	case ETerStrafeDroneState::Thrown: TickThrown(DeltaSeconds); break;
 	case ETerStrafeDroneState::Crashing: TickCrash(DeltaSeconds); break;
 	case ETerStrafeDroneState::Wrecked:
-		if (StateTime >= CurrentWreckLifetime) Deactivate();
+	{
+		const float Duration = FMath::Clamp(CorpseDissolveDuration, 0.0f, FMath::Max(CurrentWreckLifetime, 0.0f));
+		const float Jitter = Duration > 0.0f && CorpseDissolveMaterial ? FTerDroneCorpseDissolve::StartTimeJitter : 0.0f;
+		// Use the same world-game-time clock as the carrier's lifespan, independent of actor dilation.
+		const float Remaining = CurrentWreckLifetime - (GetWorld()->GetTimeSeconds() - WreckStartTime);
+		if (Duration > 0.0f && Remaining <= Duration + Jitter)
+		{
+			UMeshComponent* Meshes[] = { CachedDroneMesh.Get(), CachedMinigunMesh.Get() };
+			CorpseDissolve.Begin(this, CorpseDissolveMaterial, Meshes, Duration);
+			CorpseDissolve.Update(1.0f - Remaining / Duration);
+		}
+		if (Remaining <= -GetCorpseDissolveEndDelay()) Deactivate();
 		return;
+	}
 	default:
 		return;
 	}

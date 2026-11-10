@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Common/TerDroneCorpseDissolve.h"
 #include "TerDroneCarrierDeathComponent.generated.h"
 
 class ATerStrafeDrone;
@@ -182,7 +183,14 @@ protected:
 
 	/** 폭발 뒤 잔해가 남아 있는 시간. 끝나면 액터가 사라진다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Explode", meta=(Units="s"))
-	float DebrisLifetime = 12.0f;
+	float DebrisLifetime = 6.5f;
+
+	/** 잔해 수명의 마지막에 디졸브할 시간. 0이면 즉시 제거한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Death|Dissolve", meta=(Units="s", ClampMin="0"))
+	float CorpseDissolveDuration = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Death|Dissolve")
+	TObjectPtr<UMaterialInterface> CorpseDissolveMaterial;
 
 	/** 절단면의 붉은 빛이 식는 시간. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Death|Explode", meta=(Units="s"))
@@ -193,6 +201,10 @@ protected:
 	float CutFaceMinHeat = 0.12f;
 
 private:
+	void BeginCorpseDissolve();
+	FTimerHandle CorpseDissolveTimer;
+	UPROPERTY(Transient)
+	FTerDroneCorpseDissolve CorpseDissolve;
 	friend class FTerDroneCarrierArmorTest;
 	friend class FTerDroneCarrierWeakPointTest;
 	static constexpr uint8 ArmorHitsToBreak = 5;

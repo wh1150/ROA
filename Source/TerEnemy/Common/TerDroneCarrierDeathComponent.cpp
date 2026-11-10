@@ -13,6 +13,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
 #include "VFX/TerArmorVFXProfile.h"
 
 namespace TerDroneCarrierDeathPrivate
@@ -53,6 +54,9 @@ UTerDroneCarrierDeathComponent::UTerDroneCarrierDeathComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> CorpseMaterial(TEXT("/Game/Ter/Material/MI_DigitalDissolve_Glitch"));
+	CorpseDissolveMaterial = CorpseMaterial.Object;
+	CorpseDissolve.InitializeMaterials();
 }
 
 void UTerDroneCarrierDeathComponent::BeginPlay()
@@ -67,6 +71,7 @@ void UTerDroneCarrierDeathComponent::BeginPlay()
 
 void UTerDroneCarrierDeathComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	GetWorld()->GetTimerManager().ClearTimer(CorpseDissolveTimer);
 	GetWorld()->GetTimerManager().ClearTimer(ArmorPrepareTimer);
 	GetWorld()->GetTimerManager().ClearTimer(ArmorSparkTimer);
 	for (const auto& Entry : DebrisSmoke)
@@ -551,11 +556,35 @@ void UTerDroneCarrierDeathComponent::Explode(const FVector& GroundPoint)
 			ATerStrafeDrone* Corpse = World->SpawnActor<ATerStrafeDrone>(CorpseDroneClass, At, FRotator(FMath::FRandRange(-60.0f, 60.0f), FMath::FRandRange(0.0f, 360.0f), FMath::FRandRange(-90.0f, 90.0f)), Params);
 			if (!Corpse) continue;
 			Corpse->BlowApart(Out * CorpseEjectSpeed + FVector(0.0, 0.0, ChunkUpSpeed), DebrisLifetime);
-			Corpse->SetLifeSpan(DebrisLifetime + 1.0f);
+			Corpse->SetLifeSpan(DebrisLifetime + FMath::Max(1.0f, Corpse->GetCorpseDissolveEndDelay()));
 		}
 	}
 
-	if (DebrisLifetime > 0.0f) Owner->SetLifeSpan(DebrisLifetime);
+	if (DebrisLifetime > 0.0f)
+	{
+		const float Jitter = CorpseDissolveMaterial && CorpseDissolveDuration > 0.0f ? FTerDroneCorpseDissolve::StartTimeJitter : 0.0f;
+		const float EndDelay = Jitter > 0.0f ? FTerDroneCorpseDissolve::GetEndDelay(FMath::Min(CorpseDissolveDuration, DebrisLifetime)) : 0.0f;
+		Owner->SetLifeSpan(DebrisLifetime + EndDelay);
+		if (CorpseDissolveMaterial && CorpseDissolveDuration > 0.0f)
+		{
+			const float Delay = DebrisLifetime - FMath::Min(CorpseDissolveDuration, DebrisLifetime) - Jitter;
+			if (Delay <= 0.0f) BeginCorpseDissolve();
+			else World->GetTimerManager().SetTimer(CorpseDissolveTimer, this, &ThisClass::BeginCorpseDissolve, Delay, false);
+		}
+	}
+}
+
+void UTerDroneCarrierDeathComponent::BeginCorpseDissolve()
+{
+	TArray<UMeshComponent*, TInlineAllocator<96>> Meshes;
+	for (UStaticMeshComponent* Piece : Chunks) Meshes.Add(Piece);
+	for (UStaticMeshComponent* Piece : Panels) Meshes.Add(Piece);
+	CorpseDissolve.Begin(this, CorpseDissolveMaterial, Meshes, FMath::Min(CorpseDissolveDuration, DebrisLifetime));
+	for (const auto& Entry : DebrisSmoke)
+	{
+		if (UNiagaraComponent* Smoke = Entry.Value.Get()) Smoke->Deactivate();
+	}
+	SetComponentTickEnabled(true);
 }
 
 void UTerDroneCarrierDeathComponent::TickComponent(const float DeltaTime, const ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -573,6 +602,13 @@ void UTerDroneCarrierDeathComponent::TickComponent(const float DeltaTime, const 
 
 	if (Phase == ETerDroneCarrierDeathPhase::Exploded)
 	{
+		if (CorpseDissolve.IsActive())
+		{
+			const float Duration = FMath::Min(CorpseDissolveDuration, DebrisLifetime);
+			const float Remaining = GetOwner()->GetLifeSpan() - FTerDroneCorpseDissolve::GetEndDelay(Duration);
+			CorpseDissolve.Update(1.0f - Remaining / FMath::Max(Duration, UE_SMALL_NUMBER));
+			return;
+		}
 		// 폭발 불꽃은 잠깐만 뿜고, 이후엔 흩어진 조각에서 가끔 작은 불꽃이 튄다.
 		if (Elapsed >= NextHoleFXTime)
 		{

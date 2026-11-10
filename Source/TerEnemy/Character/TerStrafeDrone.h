@@ -7,6 +7,7 @@
 #include "Combat/Ride/TerRideable.h"
 #include "Interaction/TerInteractable.h"
 #include "Player/Component/TerLockOnTarget.h"
+#include "Common/TerDroneCorpseDissolve.h"
 #include "TerStrafeDrone.generated.h"
 
 class UAIHurtboxComponent;
@@ -16,6 +17,7 @@ class UCurveFloat;
 class UInstancedStaticMeshComponent;
 class UTerCameraMode;
 class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class UNiagaraSystem;
 class UPointLightComponent;
 class USkeletalMeshComponent;
@@ -136,6 +138,7 @@ public:
 
 	/** 모체 폭발 속 드론 시체: 즉시 분해되어 InVelocity로 흩어지고 Lifetime 뒤 사라진다. */
 	void BlowApart(const FVector& InVelocity, float Lifetime);
+	float GetCorpseDissolveEndDelay() const;
 
 	ETerStrafeDroneState GetState() const { return State; }
 	bool IsAvailableForStrafe() const { return State == ETerStrafeDroneState::Holding; }
@@ -605,7 +608,14 @@ protected:
 
 	/** 잔해가 멈춘(분해된) 뒤 사라질 때까지. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Crash", meta=(Units="s"))
-	float WreckLifetime = 4.0f;
+	float WreckLifetime = 2.5f;
+
+	/** 시체 수명의 마지막에 디졸브할 시간. 0이면 즉시 숨긴다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Drone|Death", meta=(Units="s", ClampMin="0"))
+	float CorpseDissolveDuration = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Drone|Death")
+	TObjectPtr<UMaterialInterface> CorpseDissolveMaterial;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Mesh")
 	FName DroneMeshName = TEXT("DroneMesh");
@@ -614,6 +624,10 @@ protected:
 	FName MinigunMeshName = TEXT("MinigunMesh");
 
 private:
+	friend class FTerDroneCorpseDissolveTest;
+	double WreckStartTime = 0.0;
+	UPROPERTY(Transient)
+	FTerDroneCorpseDissolve CorpseDissolve;
 	void SetState(ETerStrafeDroneState NewState);
 	void TickLaunch(float DeltaSeconds);
 	void TickHold(float DeltaSeconds);
