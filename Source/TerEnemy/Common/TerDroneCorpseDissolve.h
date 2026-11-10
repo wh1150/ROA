@@ -30,7 +30,7 @@ struct TERENEMY_API FTerDroneCorpseDissolve
 	GENERATED_BODY()
 	/** Called by the owning UObject constructor to preload the corpse-only material variants. */
 	void InitializeMaterials();
-	static constexpr float StartTimeJitter = 0.3f;
+	static constexpr float StartTimeJitter = 1.0f;
 	static constexpr float MinDurationScale = 0.7f;
 	static constexpr float MaxDurationScale = 1.3f;
 	/** Reserved corpse CPD slots; all material slots on a piece share the same timing. */

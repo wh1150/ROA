@@ -43,6 +43,12 @@ bool FTerDroneBulletHitBudgetTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Third parry resolves"), Contact(State, Parry));
 	TestFalse(TEXT("Three cumulative parries suppress later hits"), Contact(State, Hit));
 	State = {};
+	for (int32 Index = 0; Index < 4; ++Index) Contact(State, Guard);
+	TestTrue(TEXT("The fifth contact can start a perfect guard sequence"), Contact(State, Parry));
+	TestTrue(TEXT("A late first parry still reserves a second parry"), Contact(State, Parry));
+	TestTrue(TEXT("A late first parry still reserves a third parry"), Contact(State, Parry));
+	TestFalse(TEXT("Three parries still close the extended budget"), Contact(State, Hit));
+	State = {};
 	Contact(State, Guard);
 	Contact(State, Parry);
 	TestTrue(TEXT("Unguarded shield hit during a defense sequence resolves"), Contact(State, Hit));

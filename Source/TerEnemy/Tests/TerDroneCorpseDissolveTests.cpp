@@ -44,7 +44,7 @@ bool FTerDroneCorpseDissolveTest::RunTest(const FString& Parameters)
 	for (UStaticMeshComponent* Piece : { Body, Gun, Wing })
 	{
 		const float Offset = Piece->GetCustomPrimitiveData().Data[FTerDroneCorpseDissolve::StartOffsetDataIndex];
-		TestTrue(TEXT("Each piece receives a bounded start offset"), Offset >= -0.3f && Offset <= 0.3f);
+		TestTrue(TEXT("Each piece receives a bounded start offset"), Offset >= -1.0f && Offset <= 1.0f);
 		const float Rate = Piece->GetCustomPrimitiveData().Data[FTerDroneCorpseDissolve::DurationRateDataIndex];
 		TestTrue(TEXT("Each piece receives a duration between 70 and 130 percent"), Rate >= 1.0f / 1.3f && Rate <= 1.0f / 0.7f);
 	}
@@ -63,8 +63,8 @@ bool FTerDroneCorpseDissolveTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Progress reaches the shader"), MID->K2_GetScalarParameterValue(TEXT("DissolveAmount")), 0.5f);
 	Dissolve.Update(1.0f);
 	TestEqual(TEXT("Finishes fully dissolved"), MID->K2_GetScalarParameterValue(TEXT("DissolveAmount")), 1.0f);
-	Dissolve.Update(-0.3f);
-	TestEqual(TEXT("Early pieces receive the full lead-in"), MID->K2_GetScalarParameterValue(TEXT("DissolveAmount")), -0.3f);
+	Dissolve.Update(-1.0f);
+	TestEqual(TEXT("Early pieces receive the full lead-in"), MID->K2_GetScalarParameterValue(TEXT("DissolveAmount")), -1.0f);
 	Dissolve.Update(1.3f);
 	TestEqual(TEXT("Late pieces can finish without global progress clamping"), MID->K2_GetScalarParameterValue(TEXT("DissolveAmount")), 1.3f);
 	Dissolve.Reset();
@@ -91,7 +91,7 @@ bool FTerDroneCorpseDissolveTest::RunTest(const FString& Parameters)
 	Drone->CurrentWreckLifetime = 2.5f;
 	Drone->CustomTimeDilation = 10.0f;
 	Drone->SetState(ETerStrafeDroneState::Wrecked);
-	Drone->WreckStartTime = World->GetTimeSeconds() - 1.1;
+	Drone->WreckStartTime = World->GetTimeSeconds() - 0.4;
 	Drone->Tick(100.0f);
 	TestFalse(TEXT("Large actor delta does not start the dissolve early"), Drone->CorpseDissolve.IsActive());
 	Drone->WreckStartTime = World->GetTimeSeconds() - 1.75;
@@ -106,6 +106,9 @@ bool FTerDroneCorpseDissolveTest::RunTest(const FString& Parameters)
 	Drone->Tick(0.01f);
 	TestTrue(TEXT("Long random durations retain the corpse until completion"), Drone->State == ETerStrafeDroneState::Wrecked);
 	Drone->WreckStartTime = World->GetTimeSeconds() - 3.2;
+	Drone->Tick(0.01f);
+	TestTrue(TEXT("One-second late starts keep the corpse until their dissolve finishes"), Drone->State == ETerStrafeDroneState::Wrecked);
+	Drone->WreckStartTime = World->GetTimeSeconds() - 3.9;
 	Drone->Tick(0.01f);
 	TestTrue(TEXT("Pooled drone restores its surface at completion"), Drone->State == ETerStrafeDroneState::Inactive && Drone->CachedDroneMesh->GetMaterial(0) == BodyOriginal);
 	return true;

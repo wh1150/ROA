@@ -125,6 +125,14 @@ ATerStrafeDrone::ATerStrafeDrone()
 	LedMesh->SetCastShadow(false);
 	LedMesh->SetCanEverAffectNavigation(false);
 
+	StrafeWarning = CreateDefaultSubobject<UNiagaraComponent>(TEXT("StrafeWarning"));
+	StrafeWarning->SetupAttachment(LedMesh);
+	StrafeWarning->SetAutoActivate(false);
+	StrafeWarning->SetAbsolute(false, false, true);
+	StrafeWarning->SetRelativeScale3D(FVector(5.0));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> WarningFX(TEXT("/Game/Ter/Enemy/Drone/FX/NS_DroneStrafeWarning"));
+	StrafeWarningFX = WarningFX.Object;
+
 	LedLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("LedLight"));
 	LedLight->SetupAttachment(LedMesh);
 	LedLight->SetCastShadows(false);
@@ -235,6 +243,7 @@ void ATerStrafeDrone::BeginPlay()
 	if (LedMID) LedBaseIntensity = LedMID->K2_GetScalarParameterValue(LedIntensityParameter);
 	LedBaseLight = LedLight->Intensity;
 	FloatPhase = FVector(FMath::FRandRange(0.0f, UE_TWO_PI), FMath::FRandRange(0.0f, UE_TWO_PI), FMath::FRandRange(0.0f, UE_TWO_PI));
+	HoldResponseScale = FMath::FRandRange(0.45f, 0.85f);
 	CurrentWreckLifetime = WreckLifetime;
 
 	// 분대가 소환한 드론은 Launch 전까지 숨겨 둔다. 레벨에 직접 둔 드론은 그 자리에서 대기한다(테스트용).
@@ -251,8 +260,17 @@ void ATerStrafeDrone::BeginPlay()
 
 void ATerStrafeDrone::SetState(const ETerStrafeDroneState NewState)
 {
+	StrafeWarning->DeactivateImmediate();
 	State = NewState;
 	StateTime = 0.0f;
+	const float WarningDuration = FMath::Min(StrafeWarningDuration, StrafeTelegraphTime);
+	if (State == ETerStrafeDroneState::Strafing && StrafeWarningFX && WarningDuration > 0.0f)
+	{
+		StrafeWarning->SetAsset(StrafeWarningFX);
+		// 원본 1초짜리 단발 섬광을 예고 길이에 맞추고, 기체 스케일과 무관하게 표시한다.
+		StrafeWarning->SetCustomTimeDilation(1.0f / WarningDuration);
+		StrafeWarning->Activate(true);
+	}
 	if (State == ETerStrafeDroneState::Wrecked) WreckStartTime = GetWorld()->GetTimeSeconds();
 	AimScan->SetVisibility(false);
 	if (State == ETerStrafeDroneState::AimCharging)
@@ -319,6 +337,8 @@ void ATerStrafeDrone::Launch(const FVector& Start, const FVector& Side)
 	SetFansRunning(true);
 	if (CachedMinigunMesh) CachedMinigunMesh->SetPlayRate(0.0f);
 	HoldPoint = Start;
+	HoldVelocity = FVector::ZeroVector;
+	SmoothedHoldVelocity = FVector::ZeroVector;
 	SetState(ETerStrafeDroneState::Launching);
 }
 
@@ -341,6 +361,8 @@ void ATerStrafeDrone::Deactivate()
 	SetActorTickEnabled(false);
 	Velocity = FVector::ZeroVector;
 	StrafeTarget.Reset();
+	HoldVelocity = FVector::ZeroVector;
+	SmoothedHoldVelocity = FVector::ZeroVector;
 	bDownedBroadcast = false;
 }
 
@@ -416,6 +438,10 @@ void ATerStrafeDrone::Tick(const float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	StateTime += DeltaSeconds;
+	if (StrafeWarning->IsActive() && StateTime >= FMath::Min(StrafeWarningDuration, StrafeTelegraphTime))
+	{
+		StrafeWarning->DeactivateImmediate();
+	}
 	if (bPoweredDown)
 	{
 		// 전원이 끊기면 LED가 점멸하다 꺼진다. 떠 있던 드론은 그때 팬이 멈추며 제자리에서 떨어진다.
@@ -498,10 +524,7 @@ FVector ATerStrafeDrone::AvoidSphere(const FVector& Location, const FVector& Des
 	const FVector2D ToCenter(AvoidCenter.X - Location.X, AvoidCenter.Y - Location.Y);
 	const double Distance = ToCenter.Size();
 	FVector2D Move(Desired.X, Desired.Y);
-	// 모체보다 뒤(대상 반대쪽)에 있으면 앞쪽으로 당겨 모체 뒤를 지나지 않게 한다.
 	const FVector2D Front(AvoidFront.X, AvoidFront.Y);
-	const double Behind = FVector2D::DotProduct(-ToCenter, Front);
-	if (Behind < 0.0) Move += Front * FMath::Min(-Behind * 2.0, (double)HoldMaxSpeed);
 	const FVector Adjusted(Move.X, Move.Y, Desired.Z);
 	const double Speed = Move.Size();
 	if (Distance < KINDA_SMALL_NUMBER || Speed < 1.0) return Adjusted;
@@ -555,9 +578,12 @@ void ATerStrafeDrone::TickHold(const float DeltaSeconds)
 		FMath::Sin(Time * 0.97 + FloatPhase.Z) * FloatAmplitude.Z);
 	const FVector Location = GetActorLocation();
 	const FVector ToGoal = HoldPoint + Float - Location;
-	FVector Desired = (ToGoal * HoldResponsiveness).GetClampedToMaxSize(HoldMaxSpeed);
+	// Do not copy the player's velocity immediately: each drone builds up tracking at its own rate.
+	const float Step = FMath::Max(DeltaSeconds, 0.0f);
+	SmoothedHoldVelocity = FMath::Lerp(SmoothedHoldVelocity, HoldVelocity, 1.0f - FMath::Exp(-2.0f * HoldResponseScale * Step));
+	FVector Desired = (SmoothedHoldVelocity + ToGoal * HoldResponsiveness * HoldResponseScale).GetClampedToMaxSize(HoldMaxSpeed);
 	Desired = AvoidSphere(Location, Desired, ToGoal.Size2D());
-	Velocity = FMath::VInterpTo(Velocity, Desired, DeltaSeconds, 3.0f);
+	Velocity = FMath::Lerp(Velocity, Desired, 1.0f - FMath::Exp(-2.5f * HoldResponseScale * Step));
 	SetActorLocation(Location + Velocity * DeltaSeconds);
 	FaceFocus(DeltaSeconds, 3.0f);
 }
@@ -671,10 +697,12 @@ void ATerStrafeDrone::UpdateAimScan(const FVector& Origin, const FVector& Direct
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerDroneAimScan), false, this);
 	Params.AddIgnoredActor(GetOwner());
 	const ACharacter* Target = Cast<ACharacter>(AimedTarget.Get());
-	UCapsuleComponent* Capsule = Target ? Target->GetCapsuleComponent() : nullptr;
+	USkeletalMeshComponent* TargetMesh = Target ? Target->GetMesh() : nullptr;
+	// Scene traces must not stop on the character capsule before testing the posed body mesh.
+	Params.AddIgnoredActor(Target);
 	const double MinDot = FMath::Cos(HalfAngleRadians);
 	// 프레임 지연이 있어도 무제한으로 따라잡지 않는다. 풀은 재사용하고 새 광선만 충돌을 확인한다.
-	constexpr int32 MaxNewRaysPerUpdate = 6;
+	constexpr int32 MaxNewRaysPerUpdate = 3;
 	int32 Spawned = 0;
 	const int32 StartIndex = NextAimScanRay;
 	for (int32 Offset = 0; Offset < AimScanRayCount; ++Offset)
@@ -689,9 +717,9 @@ void ATerStrafeDrone::UpdateAimScan(const FVector& Origin, const FVector& Direct
 			FVector End = Origin + Ray.Direction * ShotRange;
 			FHitResult Hit;
 			if (GetWorld()->LineTraceSingleByChannel(Hit, Origin, End, ECC_Visibility, Params)) End = Hit.ImpactPoint;
-			// 캐릭터는 Visibility를 막지 않으므로 몸에서도 레이저가 끝나게 한다.
-			if (Capsule && Capsule->LineTraceComponent(Hit, Origin, End, Params)) End = Hit.ImpactPoint;
-			const double Width = FMath::FRandRange(0.35f, 1.1f);
+			// Direct mesh queries follow the animated physics bodies, independent of Visibility responses.
+			if (TargetMesh && TargetMesh->LineTraceComponent(Hit, Origin, End, Params)) End = Hit.ImpactPoint;
+			const double Width = FMath::FRandRange(0.084f, 0.264f);
 			AimScan->UpdateInstanceTransform(Index,
 				FTransform(Ray.Direction.Rotation(), Origin, FVector((End - Origin).Size() / 100.0, Width, Width)), true, false, true);
 			Ray.ExpiresAt = StateTime + FMath::FRandRange(0.035f, 0.075f);
@@ -969,6 +997,8 @@ void ATerStrafeDrone::FPlayerBulletHitState::RecordResolution(const FTerDamageRe
 {
 	if (Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard)
 	{
+		// Reserve all three parries even if the first one follows several normal guards.
+		if (PerfectGuardCount == 0) ContactLimit = FMath::Max(ContactLimit, ContactCount + 2);
 		++PerfectGuardCount;
 	}
 	else if ((Resolution.DefenseResult == ETerDamageDefenseResult::None
@@ -1020,6 +1050,9 @@ void ATerStrafeDrone::FireShot()
 		HitParams.SourceObject = this;
 		HitParams.HitResult = Hit;
 		HitParams.HitId = bAimedBurst ? TEXT("DroneAimedBurst") : TEXT("DroneMinigun");
+		HitParams.DroneParryAttack = &PlayerBulletHits.ParryAttack;
+		// Actor DeltaSeconds includes CustomTimeDilation; receiver continuity uses world time.
+		HitParams.DroneBulletInterval = FMath::Max(FireInterval, 0.01f) / FMath::Max(CustomTimeDilation, UE_SMALL_NUMBER);
 		HitParams.AttackDirection = Dir;
 		HitParams.bCanBeGuarded = true;
 		HitParams.FixedDamage = BulletDamage;

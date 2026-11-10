@@ -8,6 +8,7 @@
 #include "Interaction/TerInteractable.h"
 #include "Player/Component/TerLockOnTarget.h"
 #include "Common/TerDroneCorpseDissolve.h"
+#include "Combat/Damage/TerDroneParryChain.h"
 #include "TerStrafeDrone.generated.h"
 
 class UAIHurtboxComponent;
@@ -18,6 +19,7 @@ class UInstancedStaticMeshComponent;
 class UTerCameraMode;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UNiagaraComponent;
 class UNiagaraSystem;
 class UPointLightComponent;
 class USkeletalMeshComponent;
@@ -115,7 +117,7 @@ public:
 	void SetFocusTarget(AActor* Target) { FocusTarget = Target; }
 
 	/** 대형 위치. 모체(분대)가 매 틱 갱신한다. 드론은 이 주변에서 부유한다. */
-	void SetHoldPoint(const FVector& Point) { HoldPoint = Point; }
+	void SetHoldPoint(const FVector& Point, const FVector& TargetVelocity = FVector::ZeroVector) { HoldPoint = Point; HoldVelocity = TargetVelocity; }
 
 	/** 피해서 돌아가야 할 구(모체). 반지름 0이면 회피하지 않는다. Front 쪽(대상 쪽)으로 비껴간다. */
 	void SetAvoidSphere(const FVector& Center, float Radius, const FVector& Front) { AvoidCenter = Center; AvoidRadius = Radius; AvoidFront = Front; }
@@ -256,7 +258,7 @@ protected:
 
 	// --------- 경계 비행 ---------
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Hold", meta=(Units="cm/s"))
-	float HoldMaxSpeed = 450.0f;
+	float HoldMaxSpeed = 1200.0f;
 
 	/** 대형 위치를 따라가는 반응 속도. 낮을수록 미끄러지듯 따라간다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Hold")
@@ -285,6 +287,17 @@ protected:
 	/** 공격권을 받으면 LED를 빨갛게 켜고 이 시간 동안 제자리에서 대상을 노려본 뒤 움직이기 시작한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Drone|Strafe", meta=(Units="s"))
 	float StrafeTelegraphTime = 0.5f;
+
+	/** 기총소사 예고가 시작될 때 렌즈에서 한 번 번쩍이는 섬광. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Drone|Strafe")
+	TObjectPtr<UNiagaraComponent> StrafeWarning;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Strafe")
+	TObjectPtr<UNiagaraSystem> StrafeWarningFX;
+
+	/** 예고 대기보다 길게 재생하지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Drone|Strafe", meta=(Units="s", ClampMin="0"))
+	float StrafeWarningDuration = 0.4f;
 
 	/** 예비 동작: 제자리 대기가 끝난 뒤 앞으로 고꾸라지듯 기수를 숙이는 시간. 이 동작이 끝나야 사격한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Drone|Strafe", meta=(Units="s"))
@@ -625,6 +638,7 @@ protected:
 
 private:
 	friend class FTerDroneCorpseDissolveTest;
+	friend class FTerDroneSquadTest;
 	double WreckStartTime = 0.0;
 	UPROPERTY(Transient)
 	FTerDroneCorpseDissolve CorpseDissolve;
@@ -707,7 +721,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> AimConeMID;
 
-	static constexpr int32 AimScanRayCount = 16;
+	static constexpr int32 AimScanRayCount = 8;
 	struct FAimScanRay
 	{
 		FVector Direction = FVector::ZeroVector;
@@ -777,10 +791,12 @@ private:
 	/** 기총소사/조준 사격 한 번의 플레이어 판정 예산. 다음 사격을 시작할 때 초기화한다. */
 	struct FPlayerBulletHitState
 	{
+		FTerDroneParryAttackState ParryAttack;
 		int32 ContactCount = 0;
+		int32 ContactLimit = 5;
 		int32 PerfectGuardCount = 0;
 		bool bHit = false;
-		bool CanHit() const { return ContactCount < 5 && PerfectGuardCount < 3 && !bHit; }
+		bool CanHit() const { return ContactCount < ContactLimit && PerfectGuardCount < 3 && !bHit; }
 		void RecordResolution(const FTerDamageResolution& Resolution);
 	};
 	FPlayerBulletHitState PlayerBulletHits;
@@ -791,6 +807,10 @@ private:
 	ETerStrafeDroneState State = ETerStrafeDroneState::Inactive;
 	FVector Velocity = FVector::ZeroVector;
 	FVector HoldPoint = FVector::ZeroVector;
+	FVector HoldVelocity = FVector::ZeroVector;
+	FVector SmoothedHoldVelocity = FVector::ZeroVector;
+	/** Individual response stays stable across formation changes and pool reuse. */
+	float HoldResponseScale = 1.0f;
 	FVector AvoidCenter = FVector::ZeroVector;
 	float AvoidRadius = 0.0f;
 	FVector AvoidFront = FVector::ZeroVector;

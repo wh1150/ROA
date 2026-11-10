@@ -7,6 +7,7 @@
 
 class UAbilitySystemComponent;
 struct FTerCombatSwingTargetState;
+struct FTerDroneParryAttackState;
 
 /** Inputs authored by one attack contact before target-side combat resolution. */
 struct TERGAME_API FTerCombatHitDispatchParams
@@ -25,6 +26,9 @@ struct TERGAME_API FTerCombatHitDispatchParams
 	FGameplayTag ReactionStage;
 	bool bArmorOnly = false;
 	TSharedPtr<FTerCombatSwingTargetState> SwingTargetState;
+	/** Drone-only continuation state, borrowed for this synchronous dispatch. */
+	FTerDroneParryAttackState* DroneParryAttack = nullptr;
+	double DroneBulletInterval = 0.0;
 	float FixedDamage = 0.0f;
 	float AttackPowerMultiplier = 0.0f;
 	float PoiseDamage = 0.0f;

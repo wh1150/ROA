@@ -24,6 +24,8 @@ struct TERGAME_API FTerCombatSwingTargetState
 	TSet<FName> AppliedArmorEntries;
 };
 
+struct FTerDroneParryAttackState;
+
 /**
  * Synchronous, non-persistent specs that make up one confirmed combat hit.
  * Each spec carries the shared FTerGameplayEffectContext and its combat-hit payload.
@@ -37,6 +39,8 @@ struct TERGAME_API FTerCombatHitRequest
 	bool bArmorOnly = false;
 	FGameplayEffectContextHandle ArmorHitContext;
 	TSharedPtr<FTerCombatSwingTargetState> SwingTargetState;
+	FTerDroneParryAttackState* DroneParryAttack = nullptr;
+	double DroneBulletInterval = 0.0;
 
 	UPROPERTY(Transient)
 	FGameplayEffectSpecHandle DamageSpec;

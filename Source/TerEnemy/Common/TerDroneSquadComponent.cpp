@@ -16,16 +16,19 @@ void UTerDroneSquadComponent::StartSquad(AActor* NewTarget)
 	if (bActive || !DroneClass) return;
 	Target = NewTarget;
 	PendingStrafeDrone.Reset();
+	AimedAttacker.Reset();
 	bActive = true;
 	RemainingDrones = TotalDrones;
-	if (const UPrimitiveComponent* Body = Cast<UPrimitiveComponent>(FindOwnerComponent(BodyComponentName)))
+	BodyComponent = FindOwnerComponent(BodyComponentName);
+	if (const UPrimitiveComponent* Body = Cast<UPrimitiveComponent>(BodyComponent.Get()))
 	{
 		BodyHalfHeight = Body->CalcBounds(FTransform(FQuat::Identity, FVector::ZeroVector, Body->GetComponentScale())).BoxExtent.Z;
 	}
 	const float Now = GetWorld()->GetTimeSeconds();
 	NextLaunchTime = Now;
-	NextStrafeTime = Now + StrafeCooldownMax;
-	NextAimedAttackTime = Now + AimedAttackCooldown;
+	FormationForward = GetFacingDirection();
+	AttackPhase = ETerDroneSquadAttackPhase::WaitingForStrafe;
+	NextAttackTime = Now + FMath::Max(InitialAttackDelay, 0.0f);
 	SetComponentTickEnabled(true);
 }
 
@@ -33,20 +36,12 @@ void UTerDroneSquadComponent::StopSquad()
 {
 	bActive = false;
 	PendingStrafeDrone.Reset();
+	AimedAttacker.Reset();
 	SetComponentTickEnabled(false);
 	for (ATerStrafeDrone* Drone : Drones)
 	{
 		if (IsValid(Drone) && Drone->IsAlive()) Drone->PowerDown();
 	}
-}
-
-void UTerDroneSquadComponent::NotifyOwnerAttacked()
-{
-	if (!bActive) return;
-	const float Now = GetWorld()->GetTimeSeconds();
-	LastOwnerHitTime = Now;
-	// 이미 길게 잡힌 대기도 압박 배율만큼 당긴다.
-	NextStrafeTime = FMath::Min(NextStrafeTime, Now + StrafeCooldownMin * PressuredCooldownScale);
 }
 
 void UTerDroneSquadComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -58,7 +53,6 @@ void UTerDroneSquadComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 	Drones.Reset();
 	DroneSlots.Reset();
-	DroneSlotTimes.Reset();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -77,9 +71,8 @@ void UTerDroneSquadComponent::TickComponent(const float DeltaTime, const ELevelT
 		LaunchDrone();
 	}
 
+	UpdateAttackPattern();
 	UpdateFormation(DeltaTime);
-	UpdateAttackToken();
-	UpdateAimedAttack();
 }
 
 ATerStrafeDrone* UTerDroneSquadComponent::AcquireDrone()
@@ -98,9 +91,9 @@ ATerStrafeDrone* UTerDroneSquadComponent::AcquireDrone()
 	if (!Drone) return nullptr;
 	Drone->OnStrafeFinished.AddUObject(this, &ThisClass::HandleStrafeFinished);
 	Drone->OnDowned.AddUObject(this, &ThisClass::HandleDroneDowned);
+	Drone->AddTickPrerequisiteComponent(this);
 	Drones.Add(Drone);
 	DroneSlots.Add(INDEX_NONE);
-	DroneSlotTimes.Add(0.0f);
 	return Drone;
 }
 
@@ -116,7 +109,7 @@ USceneComponent* UTerDroneSquadComponent::FindOwnerComponent(const FName Name) c
 
 FVector UTerDroneSquadComponent::GetBodyCenter() const
 {
-	const USceneComponent* Body = FindOwnerComponent(BodyComponentName);
+	const USceneComponent* Body = BodyComponent.Get();
 	return Body ? Body->GetComponentLocation() : GetOwner()->GetActorLocation();
 }
 
@@ -165,7 +158,6 @@ void UTerDroneSquadComponent::LaunchDrone()
 	const int32 Slot = FindFreeSlot(Side, Drone);
 	const int32 DroneIndex = Drones.Find(Drone);
 	DroneSlots[DroneIndex] = Slot;
-	DroneSlotTimes[DroneIndex] = GetWorld()->GetTimeSeconds();
 
 	// 본체 안에서 하늘을 보며 사출된다. 자기 슬롯 쪽으로 벌어지며 대상 쪽으로 조금 기운다.
 	const FVector Forward = GetFacingDirection();
@@ -176,85 +168,117 @@ void UTerDroneSquadComponent::LaunchDrone()
 	NextLaunchTime = GetWorld()->GetTimeSeconds() + LaunchInterval;
 	Drone->SetFocusTarget(Target.Get());
 	Drone->Launch(GetBodyCenter(), SideDir);
+	CompactFormationSlots();
 	OnDroneLaunched.Broadcast(Drone);
+}
+
+void UTerDroneSquadComponent::CompactFormationSlots()
+{
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		TArray<int32, TInlineAllocator<8>> Members;
+		for (int32 Index = 0; Index < Drones.Num(); ++Index)
+		{
+			if (IsValid(Drones[Index]) && Drones[Index]->IsAlive() && DroneSlots[Index] != INDEX_NONE && DroneSlots[Index] % 2 == Side) Members.Add(Index);
+		}
+		Members.Sort([this](const int32 A, const int32 B)
+		{
+			const auto IsReturning = [](const ATerStrafeDrone* Drone)
+			{
+				return Drone->GetState() == ETerStrafeDroneState::Strafing || Drone->GetState() == ETerStrafeDroneState::Recovering;
+			};
+			const bool ReturningA = IsReturning(Drones[A]), ReturningB = IsReturning(Drones[B]);
+			if (ReturningA != ReturningB) return !ReturningA;
+			return DroneSlots[A] < DroneSlots[B];
+		});
+		for (int32 Rank = 0; Rank < Members.Num(); ++Rank) DroneSlots[Members[Rank]] = Side + Rank * 2;
+	}
+}
+
+FVector UTerDroneSquadComponent::GetFormationPoint(const int32 Slot, const FVector& TargetLocation) const
+{
+	const int32 Side = Slot % 2, Rank = Slot / 2;
+	const double Yaw = FMath::DegreesToRadians(FMath::Clamp(FormationInnerAngle + Rank * FormationSlotAngle, 0.0f, 75.0f)) * (Side == 0 ? 1.0 : -1.0);
+	const double Elevation = FMath::DegreesToRadians((Rank + Side) % 2 == 0 ? FormationUpperElevation : FormationLowerElevation);
+	const FVector Away = -FormationForward;
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, FormationForward);
+	const FVector Direction = (Away * FMath::Cos(Yaw) + Right * FMath::Sin(Yaw)) * FMath::Cos(Elevation) + FVector::UpVector * FMath::Sin(Elevation);
+	return TargetLocation + Direction * FormationRadius;
 }
 
 void UTerDroneSquadComponent::UpdateFormation(const float DeltaTime)
 {
-	const FVector Center = GetBodyCenter();
-	const float AvoidRadius = BodyHalfHeight + AvoidMargin;
-
-	// 슬롯: 대상에서 볼 때 오른쪽·왼쪽을 번갈아, 바깥으로 갈수록 한 칸씩 벌어진다. 높이는 띠 안에서 엇갈린다.
-	static constexpr float HeightPattern[] = { 0.55f, 0.25f, 0.85f, 0.4f, 0.7f, 0.15f };
+	const AActor* TargetActor = Target.Get();
+	if (!TargetActor) return;
 	const FVector Forward = GetFacingDirection();
-	const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
-	const float BandBottom = Center.Z + BodyHalfHeight * (2.0f * BandBottomRatio - 1.0f);
-	const float BandTop = Center.Z + BodyHalfHeight * (2.0f * BandTopRatio - 1.0f);
+	FormationForward = FMath::RInterpConstantTo(FormationForward.Rotation(), Forward.Rotation(), DeltaTime, 45.0f).Vector().GetSafeNormal2D();
+	const FVector Center = GetBodyCenter();
+	const FVector TargetLocation = TargetActor->GetActorLocation();
+	const FVector TargetVelocity = TargetActor->GetVelocity();
 	for (int32 Index = 0; Index < Drones.Num(); ++Index)
 	{
 		ATerStrafeDrone* Drone = Drones[Index];
 		if (!IsValid(Drone) || !Drone->IsAlive() || DroneSlots[Index] == INDEX_NONE) continue;
-
-		// 같은 쪽 안쪽 슬롯이 비면 대기 중인 드론이 안쪽으로 당겨 선다.
-		if (Drone->GetState() == ETerStrafeDroneState::Holding)
-		{
-			const int32 Inner = FindFreeSlot(DroneSlots[Index] % 2, Drone);
-			if (Inner < DroneSlots[Index]) DroneSlots[Index] = Inner;
-		}
-		const int32 Slot = DroneSlots[Index];
-		Drone->SetAvoidSphere(Center, AvoidRadius, Forward);
-		const double SideSign = Slot % 2 == 0 ? 1.0 : -1.0;
-		const double Lateral = BodyHalfHeight + SlotClearance + (Slot / 2) * SlotSpacing;
-		const float Height = FMath::Lerp(BandBottom, BandTop, HeightPattern[Slot % UE_ARRAY_COUNT(HeightPattern)]);
-		const FVector Point = Center + Right * (SideSign * Lateral) + Forward * SlotForward;
-		Drone->SetHoldPoint(FVector(Point.X, Point.Y, Height));
+		// The carrier is an obstacle, not the formation anchor. Every goal follows the player directly.
+		Drone->SetAvoidSphere(Center, BodyHalfHeight + AvoidMargin, Forward);
+		Drone->SetHoldPoint(GetFormationPoint(DroneSlots[Index], TargetLocation), TargetVelocity);
 	}
+}
+
+void UTerDroneSquadComponent::UpdateAttackPattern()
+{
+	if (!Target.IsValid()) return;
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (AttackPhase == ETerDroneSquadAttackPhase::Strafing)
+	{
+		if (ATerStrafeDrone* Pending = PendingStrafeDrone.Get(); Pending && Now >= PendingStrafeTime)
+		{
+			const int32 Index = Drones.Find(Pending);
+			PendingStrafeDrone.Reset();
+			if (Index != INDEX_NONE) StartStrafe(Index, Target.Get(), &PendingStrafeTargetLocation);
+		}
+		if (PendingStrafeDrone.IsValid()) return;
+		for (const ATerStrafeDrone* Drone : Drones)
+		{
+			if (IsValid(Drone) && Drone->GetState() == ETerStrafeDroneState::Strafing) return;
+		}
+		// Recovery is flight back to the formation; the firing wave has already ended.
+		AttackPhase = ETerDroneSquadAttackPhase::WaitingForAimedAttack;
+		NextAttackTime = Now + FMath::Max(StrafeToAimedDelay, 0.0f);
+		return;
+	}
+	if (AttackPhase == ETerDroneSquadAttackPhase::AimedAttack)
+	{
+		if (AimedAttacker.IsValid() && AimedAttacker->IsAimedAttacking()) return;
+		AimedAttacker.Reset();
+		AttackPhase = ETerDroneSquadAttackPhase::WaitingForStrafe;
+		NextAttackTime = Now + FMath::Max(AimedToStrafeDelay, 0.0f);
+		return;
+	}
+	if (Now < NextAttackTime) return;
+	if (AttackPhase == ETerDroneSquadAttackPhase::WaitingForStrafe) UpdateAttackToken();
+	else UpdateAimedAttack();
 }
 
 void UTerDroneSquadComponent::UpdateAttackToken()
 {
 	AActor* TargetActor = Target.Get();
-	const float Now = GetWorld()->GetTimeSeconds();
-	// 후속 출격은 선행 드론의 공격·복귀 상태나 새 공격 쿨다운과 별도로 실행한다.
-	if (ATerStrafeDrone* Pending = PendingStrafeDrone.Get())
-	{
-		if (Now < PendingStrafeTime) return;
-		const int32 Index = Drones.Find(Pending);
-		PendingStrafeDrone.Reset();
-		if (TargetActor && Index != INDEX_NONE)
-		{
-			StartStrafe(Index, TargetActor, &PendingStrafeTargetLocation);
-		}
-		return;
-	}
-	if (!TargetActor || Now < NextStrafeTime) return;
-
-	int32 Alive = 0;
-	for (const ATerStrafeDrone* Drone : Drones)
-	{
-		if (!IsValid(Drone) || !Drone->IsAlive()) continue;
-		++Alive;
-		// 누군가 공격 중이면 새 공격권은 없다. 끝나면 대기 시간이 다시 잡힌다.
-		const ETerStrafeDroneState State = Drone->GetState();
-		if (State == ETerStrafeDroneState::Strafing || State == ETerStrafeDroneState::Recovering) return;
-	}
-
-	// 드론이 많은 쪽에서, 그쪽에 가장 오래 있던 드론이 덮친다. 양쪽이 같으면 어느 쪽이든 가장 오래 있던 드론.
+	if (!TargetActor) return;
 	const int32 RightCount = CountSide(0, nullptr), LeftCount = CountSide(1, nullptr);
 	const int32 AttackSide = RightCount == LeftCount ? INDEX_NONE : (RightCount > LeftCount ? 0 : 1);
 	const int32 First = FindStrafeCandidate(AttackSide);
 	if (First == INDEX_NONE) return;
 
-	// 양쪽에서 한 대씩, 많은 쪽을 먼저 보낸다. 슬롯이 바뀌기 전에 반대편 후보를 고른다.
-	const bool bCrossStrafe = Alive >= 4 && FMath::FRand() < SecondStraferChance;
-	const int32 Second = bCrossStrafe ? FindStrafeCandidate(1 - DroneSlots[First] % 2) : INDEX_NONE;
+	// Select both candidates before moving the first drone to the opposite side's tail.
+	const int32 Second = FMath::FRand() < SecondStraferChance ? FindStrafeCandidate(1 - DroneSlots[First] % 2) : INDEX_NONE;
 	const FVector SharedTargetLocation = TargetActor->GetActorLocation();
 	if (!StartStrafe(First, TargetActor, Second != INDEX_NONE ? &SharedTargetLocation : nullptr)) return;
+	AttackPhase = ETerDroneSquadAttackPhase::Strafing;
 	if (Second != INDEX_NONE)
 	{
 		PendingStrafeDrone = Drones[Second];
 		PendingStrafeTargetLocation = SharedTargetLocation;
-		PendingStrafeTime = Now + 0.3f;
+		PendingStrafeTime = GetWorld()->GetTimeSeconds() + 0.3f;
 	}
 }
 
@@ -262,79 +286,64 @@ int32 UTerDroneSquadComponent::FindStrafeCandidate(const int32 Side) const
 {
 	const AActor* TargetActor = Target.Get();
 	if (!TargetActor) return INDEX_NONE;
-	int32 Candidate = INDEX_NONE;
-	bool bCandidateFarEnough = false;
+	int32 Candidate = INDEX_NONE, Count = 0;
+	bool bHasFarCandidate = false;
 	for (int32 Index = 0; Index < Drones.Num(); ++Index)
 	{
 		const ATerStrafeDrone* Drone = Drones[Index];
 		if (!IsValid(Drone) || !Drone->IsAvailableForStrafe() || DroneSlots[Index] == INDEX_NONE) continue;
 		if (Side != INDEX_NONE && DroneSlots[Index] % 2 != Side) continue;
-		const double Distance = FVector::Dist2D(Drone->GetActorLocation(), TargetActor->GetActorLocation());
-		const bool bFarEnough = Distance >= MinStrafeStartDistance;
-		// 거리 조건을 만족하는 후보를 우선하고, 같은 조건이면 오래 대기한 드론부터 고른다.
-		if (Candidate == INDEX_NONE || (bFarEnough && !bCandidateFarEnough)
-			|| (bFarEnough == bCandidateFarEnough && DroneSlotTimes[Index] < DroneSlotTimes[Candidate]))
+		const bool bFarEnough = FVector::DistSquared2D(Drone->GetActorLocation(), TargetActor->GetActorLocation()) >= FMath::Square(MinStrafeStartDistance);
+		if (bHasFarCandidate && !bFarEnough) continue;
+		if (bFarEnough && !bHasFarCandidate)
 		{
-			Candidate = Index;
-			bCandidateFarEnough = bFarEnough;
+			bHasFarCandidate = true;
+			Count = 0;
 		}
+		// Reservoir sampling is uniform without allocating a candidate array.
+		if (FMath::RandHelper(++Count) == 0) Candidate = Index;
 	}
 	return Candidate;
 }
 
 bool UTerDroneSquadComponent::StartStrafe(const int32 Index, AActor* TargetActor, const FVector* FixedTargetLocation)
 {
+	if (!Drones.IsValidIndex(Index) || DroneSlots[Index] == INDEX_NONE) return false;
 	ATerStrafeDrone* Drone = Drones[Index];
 	if (!IsValid(Drone) || !Drone->BeginStrafe(TargetActor, FixedTargetLocation)) return false;
-	// 공격한 드론은 대상을 지나 반대편 대형으로 건너간다.
 	const int32 OtherSide = 1 - DroneSlots[Index] % 2;
 	DroneSlots[Index] = FindFreeSlot(OtherSide, Drone);
-	DroneSlotTimes[Index] = GetWorld()->GetTimeSeconds();
+	CompactFormationSlots();
 	return true;
 }
 
 void UTerDroneSquadComponent::UpdateAimedAttack()
 {
 	AActor* TargetActor = Target.Get();
-	const float Now = GetWorld()->GetTimeSeconds();
-	if (!TargetActor || Now < NextAimedAttackTime) return;
-
+	if (!TargetActor) return;
 	ATerStrafeDrone* Candidate = nullptr;
-	float OldestTime = TNumericLimits<float>::Max();
-	for (int32 Index = 0; Index < Drones.Num(); ++Index)
+	int32 Count = 0;
+	for (ATerStrafeDrone* Drone : Drones)
 	{
-		ATerStrafeDrone* Drone = Drones[Index];
-		if (!IsValid(Drone)) continue;
-		if (Drone->IsAimedAttacking()) return;
-		if (Drone != PendingStrafeDrone.Get() && Drone->IsAvailableForStrafe() && DroneSlotTimes[Index] < OldestTime)
-		{
-			Candidate = Drone;
-			OldestTime = DroneSlotTimes[Index];
-		}
+		if (IsValid(Drone) && Drone->IsAvailableForStrafe() && FMath::RandHelper(++Count) == 0) Candidate = Drone;
 	}
 	if (Candidate && Candidate->BeginAimedAttack(TargetActor))
 	{
-		NextAimedAttackTime = Now + AimedAttackCooldown;
+		AimedAttacker = Candidate;
+		AttackPhase = ETerDroneSquadAttackPhase::AimedAttack;
 	}
-}
-
-float UTerDroneSquadComponent::RollCooldown() const
-{
-	const float Cooldown = FMath::FRandRange(StrafeCooldownMin, StrafeCooldownMax);
-	const bool bPressured = GetWorld()->GetTimeSeconds() - LastOwnerHitTime <= PressureWindow;
-	return bPressured ? Cooldown * PressuredCooldownScale : Cooldown;
 }
 
 void UTerDroneSquadComponent::HandleStrafeFinished(ATerStrafeDrone* Drone)
 {
-	NextStrafeTime = GetWorld()->GetTimeSeconds() + RollCooldown();
+	CompactFormationSlots();
 }
 
 void UTerDroneSquadComponent::HandleDroneDowned(ATerStrafeDrone* Drone)
 {
 	if (PendingStrafeDrone.Get() == Drone) PendingStrafeDrone.Reset();
-	const float Now = GetWorld()->GetTimeSeconds();
-	NextLaunchTime = FMath::Max(NextLaunchTime, Now + RespawnDelay);
-	// 공격 중 격추되면 공격권을 돌려준다.
-	NextStrafeTime = FMath::Max(NextStrafeTime, Now + RollCooldown());
+	const int32 Index = Drones.Find(Drone);
+	if (Index != INDEX_NONE) DroneSlots[Index] = INDEX_NONE;
+	CompactFormationSlots();
+	NextLaunchTime = FMath::Max(NextLaunchTime, GetWorld()->GetTimeSeconds() + RespawnDelay);
 }

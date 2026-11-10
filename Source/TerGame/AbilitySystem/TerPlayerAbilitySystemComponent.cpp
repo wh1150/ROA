@@ -61,6 +61,7 @@ void UTerPlayerAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag
 	if (InputTag == TerPlayerTags::Input_Guard)
 	{
 		bGuardInputHeld = true;
+		++GuardInputSerial;
 		if (const UWorld* World = GetWorld())
 		{
 			LastGuardInputTime = World->GetTimeSeconds();

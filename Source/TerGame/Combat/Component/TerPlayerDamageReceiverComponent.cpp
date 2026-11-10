@@ -2,6 +2,8 @@
 
 #include "AbilitySystem/TerCharacterAttributeSet.h"
 #include "AbilitySystem/TerPlayerAttributeSet.h"
+#include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
+#include "Engine/World.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
@@ -14,6 +16,12 @@
 #include "Combat/Component/TerGuardEffectComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "TransformMotion/TerPresentationActor.h"
+
+void UTerPlayerDamageReceiverComponent::UninitializeFromAbilitySystem()
+{
+	DroneParryChain.Reset();
+	Super::UninitializeFromAbilitySystem();
+}
 
 bool UTerPlayerDamageReceiverComponent::ResolveHitEffectTransform(const FTerGameplayEffectContext& Context,
 	const FTerCombatHitData& Hit, const FTerDamageResolution& Resolution, FTransform& OutTransform) const
@@ -75,8 +83,13 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 		UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
 	const bool bInGuardArc = CombatHitData.CanBeGuarded()
 		&& IsSourceInGuardArc(EffectContext);
+	const auto* PlayerASC = Cast<UTerPlayerAbilitySystemComponent>(AbilitySystem);
+	const bool bGuardHeld = PlayerASC && PlayerASC->IsGuardInputHeld();
+	const double Now = GetWorld()->GetTimeSeconds();
+	const bool bDroneParry = Request.DroneParryAttack && DroneParryChain.CanContinue(
+		*Request.DroneParryAttack, Owner, Now, bGuardHeld, PlayerASC ? PlayerASC->GetGuardInputSerial() : 0);
 	const bool bPerfectGuard = bInGuardArc
-		&& AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_PerfectGuard);
+		&& (AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_PerfectGuard) || bDroneParry);
 	const bool bGuarding = bInGuardArc
 		&& (bPerfectGuard || AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Guarding));
 
@@ -91,6 +104,10 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	if (bPerfectGuard)
 	{
 		Resolution.DefenseResult = ETerDamageDefenseResult::PerfectGuard;
+		if (Request.DroneParryAttack && bGuardHeld)
+		{
+			DroneParryChain.Record(*Request.DroneParryAttack, Owner, Now, Request.DroneBulletInterval);
+		}
 		ApplyPerfectGuardCounter(EffectContext, CombatHitData);
 		NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
 		return true;
@@ -158,6 +175,9 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 			Resolution.PoiseBreakOverflow = PoiseResult.BreakOverflow;
 		}
 	}
+
+	if (!bGuarding && (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f
+		|| Resolution.PoiseDamage > 0.0f)) DroneParryChain.Reset();
 
 	Resolution.bKilled = AbilitySystem->GetNumericAttribute(
 		UTerCharacterAttributeSet::GetHealthAttribute()) <= 0.0f;

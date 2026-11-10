@@ -91,14 +91,11 @@ bool ATerDroneCarrierSphere::ReceiveCombatHit(const FTerCombatHitRequest& Reques
 		if (Data && Data->GetHitId() == TEXT("DroneRideMinigun"))
 		{
 			if (DeathComponent && Hit) DeathComponent->ReceiveRideMinigunHit(Hit->ImpactPoint, Data->GetAttackDirection());
-			DroneSquad->NotifyOwnerAttacked();
 			return true; // 미니건은 장갑만 깎는다. HP·포이즈 피해 경로에는 전달하지 않는다.
 		}
 		if (Data && Data->GetHitId() == TEXT("DroneThrowExplosion")) return true;
 	}
-	const bool bHit = DamageReceiverComponent->ReceiveCombatHit(Request);
-	if (bHit) DroneSquad->NotifyOwnerAttacked();
-	return bHit;
+	return DamageReceiverComponent->ReceiveCombatHit(Request);
 }
 
 bool ATerDroneCarrierSphere::TraceThrownDroneImpact(const FVector& Start, const FVector& End,
