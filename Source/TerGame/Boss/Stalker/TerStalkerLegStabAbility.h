@@ -58,8 +58,11 @@ protected:
 	virtual int32 ChooseLeg(const FVector& Goal) const;
 	// 추적 중 타겟이 사각형 밖이면 따라 걸을지.
 	virtual bool ShouldFollowTarget() const { return bFollowTarget; }
+	// 이번 판정의 피해/경직 배율(시트 값에 곱한다).
+	virtual float GetHitScale() const { return 1.0f; }
 
 	void StartTracking();
+	void StopTracking();
 	// 고른 다리의 소켓/축/바닥 높이를 기록한다.
 	bool UseLeg(int32 Index);
 	int32 FindLeg(FName FootBone) const;
@@ -69,7 +72,6 @@ protected:
 
 private:
 	void UpdateTarget();
-	void StopTracking();
 	void ApplyHit();
 	// 목표를 다리 추적 사각형(Hip 기준, Axis 방향) 안으로 맞춘다. bOutInside: 원래 목표가 안에 있었나.
 	FVector ClampToTrackArea(const FVector& Hip, const FVector& Axis, const FVector& Goal, bool* bOutInside = nullptr) const;

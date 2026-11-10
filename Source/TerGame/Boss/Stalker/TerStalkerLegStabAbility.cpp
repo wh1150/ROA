@@ -206,8 +206,8 @@ void UStalkerLegStabAbility::ApplyHit()
 		Params.HitId = TEXT("LegStab");
 		Params.AttackDirection = HitActor->GetActorLocation() - Origin;
 		Params.bCanBeGuarded = bHitCanBeGuarded;
-		Params.FixedDamage = Pattern->Damage;
-		Params.PoiseDamage = Pattern->PoiseDamage;
+		Params.FixedDamage = Pattern->Damage * GetHitScale();
+		Params.PoiseDamage = Pattern->PoiseDamage * GetHitScale();
 		Params.ReactionStage = Pattern->ReactionStage;
 		Params.AttackTag = HitAttackTag;
 		FTerCombatHitDispatcher::Dispatch(Params);

@@ -364,6 +364,16 @@ void UBossAttackAbility::UpdateChaseWarp(float DeltaSeconds)
 	Boss->MotionWarping->AddOrUpdateWarpTargetFromLocation(ChaseWarpTargetName, FVector(Goal.X, Goal.Y, BossLocation.Z));
 }
 
+void UBossAttackAbility::ResetWindupApproach()
+{
+	bWindupApproachFinished = false;
+	WindupApproachTravelled = 0.0f;
+	if (const ABossBaseCharacter* Boss = Cast<ABossBaseCharacter>(GetAvatarActorFromActorInfo()))
+	{
+		LastWindupApproachLocation = Boss->GetActorLocation();
+	}
+}
+
 void UBossAttackAbility::StopWindupApproach()
 {
 	bWindupApproachFinished = true;

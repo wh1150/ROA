@@ -29,7 +29,8 @@ protected:
 	// 따라 걷기는 첫 찍기에서만 한다.
 	virtual bool ShouldFollowTarget() const override { return Super::ShouldFollowTarget() && StrikeIndex == 0; }
 
-private:
 	int32 StrikeIndex = 0;   // 지금 찍기 번호(0부터)
+
+private:
 	int32 PreviousLeg = INDEX_NONE;   // 직전에 찍은 다리. 다음 찍기가 꽂힐 때 제자리로 돌려보낸다.
 };
