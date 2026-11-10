@@ -17,6 +17,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "GameplayMessageRouter",
+			"Enabled": true
+		},
+		{
 			"Name": "CommonUI",
 			"Enabled": true
 		},

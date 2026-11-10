@@ -13,6 +13,7 @@
 #include "PropertyEditorModule.h"
 #include "TargetInfo/TerTargetInfoDetails.h"
 #include "ScreenEffect/TerWorldScanDetails.h"
+#include "VFX/TerHitVFXEntryDetails.h"
 #include "VFX/TerFluidTrailAuthor.h"
 #include "VFX/TerFluidTrailPath.h"
 #include "Engine/Selection.h"
@@ -47,6 +48,8 @@ public:
 			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FTerTargetInfoDetails::MakeInstance));
 		Properties.RegisterCustomPropertyTypeLayout(TEXT("TerDodgeWorldScanSettings"),
 			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FTerWorldScanSettingsDetails::MakeInstance));
+		Properties.RegisterCustomPropertyTypeLayout(TEXT("TerHitVFXEntry"),
+			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FTerHitVFXEntryDetails::MakeInstance));
 		FEditorDelegates::BeginPIE.AddRaw(this, &FTerEditorModule::OnBeginPIE);
 		// 얼굴 편집 도구는 에디터에서만 등록한다. 런타임 모듈에는 UI 의존성을 추가하지 않는다.
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(FName("TerSugetFaceEditor"),
@@ -62,6 +65,7 @@ public:
 		if (FPropertyEditorModule* Properties =
 			FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 		{
+			Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerHitVFXEntry"));
 			Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerDodgeWorldScanSettings"));
 			Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerTargetCornerScanSettings"));
 			Properties->UnregisterCustomPropertyTypeLayout(TEXT("TerTargetInfoPresentation"));

@@ -1,0 +1,793 @@
+#include "UI/HUD/TerLowHealthWidget.h"
+
+#include "Blueprint/WidgetTree.h"
+#include "Camera/Modifier/TerCameraModifier_LowHealth.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Components/Image.h"
+#include "Components/PanelWidget.h"
+#include "Components/RetainerBox.h"
+#include "Components/TextBlock.h"
+#include "GameFramework/PlayerController.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "MVVMSubsystem.h"
+#include "View/MVVMView.h"
+#include "Player/TerPlayerState.h"
+#include "Player/TerPlayerTags.h"
+#include "Player/TerPlayerUIMessages.h"
+#include "UI/Foundation/TerHUDAnimationLibrary.h"
+#include "UI/Foundation/TerHUDSurfaceWidget.h"
+#include "UI/Foundation/TerUIEffectLibrary.h"
+#include "UI/ViewModel/TerPlayerHealthViewModel.h"
+
+UTerLowHealthWidget::UTerLowHealthWidget(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	bUseWorldTime = true;
+}
+
+void UTerLowHealthWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+	ResetEffect();
+	// 재사용 인스턴스는 숨긴 상태에서만 BP 기본값을 복원해 캐싱한다.
+	ResetPresentation(true);
+	CachePresentation();
+	APlayerController* Player = GetOwningPlayer();
+	// BP의 Create Instance ViewModel을 재사용한다. 표시 바인딩이 먼저 초기 스냅샷을 받는다.
+	if (UMVVMView* View = UMVVMSubsystem::GetViewFromUserWidget(this))
+	{
+		HealthViewModel = Cast<UTerPlayerHealthViewModel>(
+			View->GetViewModel(TEXT("TerPlayerHealthViewModel")).GetObject());
+		if (HealthViewModel)
+		{
+			HealthViewModel->StartListening(Player);
+		}
+	}
+	if (Player && UGameplayMessageSubsystem::HasInstance(Player))
+	{
+		HealthListener = UGameplayMessageSubsystem::Get(Player).RegisterListener(
+			TerPlayerTags::UI_LowHealth_Changed, this, &ThisClass::HandleLowHealth);
+		Player->OnPossessedPawnChanged.AddUniqueDynamic(this, &ThisClass::HandlePawnChanged);
+		RequestHealth();
+	}
+}
+
+void UTerLowHealthWidget::SetHealthGaugePercent(float Percent)
+{
+	if (!HealthRadialMaterial && HealthRadialImage)
+	{
+		HealthRadialMaterial = HealthRadialImage->GetDynamicMaterial();
+	}
+	if (HealthRadialMaterial)
+	{
+		HealthRadialMaterial->SetScalarParameterValue(TEXT("Percent"), FMath::Clamp(Percent, 0.0f, 1.0f));
+	}
+}
+
+void UTerLowHealthWidget::CachePresentation()
+{
+	AnimatedMaterials.Reset();
+	PresentationStates.Reset();
+	if (UImage* Image = Cast<UImage>(GetWidgetFromName(TEXT("AmbientImage"))))
+	{
+		AmbientMaterial = Image->GetDynamicMaterial();
+	}
+	if (UPanelWidget* Root = WidgetTree ? Cast<UPanelWidget>(WidgetTree->RootWidget) : nullptr)
+	{
+		for (int32 Index = 0; Index < Root->GetChildrenCount(); ++Index)
+		{
+			UWidget* Widget = Root->GetChildAt(Index);
+			FPresentationState& State = PresentationStates.AddDefaulted_GetRef();
+			State.Widget = Widget;
+			State.BaseOpacity = Widget->GetRenderOpacity();
+			State.bAmbient = Widget->GetFName() == TEXT("AmbientImage");
+			const FName Name = Widget->GetFName();
+			State.bCritical = Name == TEXT("TopDangerGroup") || Name == TEXT("BottomDangerGroup")
+				|| Name == TEXT("UpperRightErrorSize") || Name == TEXT("LowerLeftErrorSize")
+				|| Name == TEXT("LowerRightErrorSize");
+		}
+	}
+	// BP가 공용 Surface에 내용을 탑재한다. C++은 이미 배치된 Retainer의 시간만 구동한다.
+	if (UTerHUDSurfaceWidget* Surface = GetTypedOuter<UTerHUDSurfaceWidget>())
+	{
+		Surface->ApplyEffectSettings();
+		NoiseRetainer = Cast<URetainerBox>(Surface->GetWidgetFromName(TEXT("HUDRetainer")));
+		SetNoiseRendering(false);
+	}
+	ErrorIcons.Reset();
+	ErrorIconOpacities.Reset();
+	for (const FName Name : {FName(TEXT("UpperRightErrorImage")), FName(TEXT("LowerLeftErrorImage")),
+		FName(TEXT("LowerRightErrorImage"))})
+	{
+		if (UWidget* Icon = GetWidgetFromName(Name))
+		{
+			ErrorIcons.Add(Icon);
+			ErrorIconOpacities.Add(Icon->GetRenderOpacity());
+		}
+	}
+	RadialBaseOpacity = HealthRadialImage ? HealthRadialImage->GetRenderOpacity() : 1.0f;
+	LeftDialMaterial = LeftTelemetryImage ? LeftTelemetryImage->GetDynamicMaterial() : nullptr;
+	RightDialMaterial = RightTelemetryImage ? RightTelemetryImage->GetDynamicMaterial() : nullptr;
+	for (UMaterialInstanceDynamic* Material : {LeftDialMaterial.Get(), RightDialMaterial.Get()})
+	{
+		if (Material)
+		{
+			AnimatedMaterials.AddUnique(Material);
+		}
+	}
+	for (UUserWidget* Band : {TopDangerBand.Get(), BottomDangerBand.Get()})
+	{
+		if (UImage* Image = Band ? Cast<UImage>(Band->GetWidgetFromName(TEXT("BandImage"))) : nullptr)
+		{
+			if (UMaterialInstanceDynamic* Material = Image->GetDynamicMaterial())
+			{
+				AnimatedMaterials.AddUnique(Material);
+			}
+		}
+	}
+}
+
+void UTerLowHealthWidget::NativeDestruct()
+{
+	HealthListener.Unregister();
+	if (HealthViewModel)
+	{
+		HealthViewModel->StopListening();
+		HealthViewModel = nullptr;
+	}
+	HealthRadialMaterial = nullptr;
+	if (APlayerController* Player = GetOwningPlayer())
+	{
+		Player->OnPossessedPawnChanged.RemoveDynamic(this, &ThisClass::HandlePawnChanged);
+	}
+	ResetEffect();
+	AmbientMaterial = nullptr;
+	AnimatedMaterials.Reset();
+	NoiseMaterial = nullptr;
+	LeftDialMaterial = nullptr;
+	RightDialMaterial = nullptr;
+	NoiseRetainer = nullptr;
+	ErrorIcons.Reset();
+	ErrorIconOpacities.Reset();
+	ErrorBlinkStartTimes.Reset();
+	MaterialStartTimes.Reset();
+	PresentationStates.Reset();
+	Super::NativeDestruct();
+}
+
+void UTerLowHealthWidget::RequestHealth()
+{
+	if (APlayerController* Player = GetOwningPlayer(); Player && UGameplayMessageSubsystem::HasInstance(Player))
+	{
+		FTerPlayerUIHealthRequest Request;
+		Request.PlayerController = Player;
+		UGameplayMessageSubsystem::Get(Player).BroadcastMessage(TerPlayerTags::UI_Health_Request, Request);
+	}
+}
+
+void UTerLowHealthWidget::HandlePawnChanged(APawn* OldPawn, APawn* NewPawn)
+{
+	ResetEffect();
+	RequestHealth();
+}
+
+void UTerLowHealthWidget::HandleLowHealth(FGameplayTag Channel, const FTerPlayerUILowHealthMessage& Message)
+{
+	const APlayerController* Player = GetOwningPlayer();
+	if (!Player || !Message.Pawn || Player->GetPawn() != Message.Pawn || !FMath::IsFinite(Message.Desaturation))
+	{
+		return;
+	}
+	// 0 HP는 사망 연출에 넘긴다. 스냅샷이 오기 전에는 경고를 시작하지 않는다.
+	if (Message.bDead)
+	{
+		ResetEffect();
+	}
+	else
+	{
+		SetLowHealthState(Message.Stage, Message.Desaturation);
+	}
+}
+
+void UTerLowHealthWidget::SetLowHealthState(const ETerLowHealthStage Stage, const float Desaturation)
+{
+	const FVector2D Next(
+		Stage != ETerLowHealthStage::None ? 1.0f : 0.0f,
+		FMath::Clamp(Desaturation, 0.0f, 1.0f) * FMath::Clamp(MaximumDesaturation, 0.0f, 1.0f));
+	if (Next.X <= 0.0f && bWarningActive)
+	{
+		if (CurrentStrength.X <= 0.0f)
+		{
+			ResetEffect();
+			return;
+		}
+		if (!bDismissing)
+		{
+			// 앰비언트는 페이드 아웃, 나머지 묶음은 등장 역순으로 점멸 소멸한다.
+			StartStrength = CurrentStrength;
+			TargetStrength = FVector2D(CurrentStrength.X, Next.Y);
+			BlendElapsed = 0.0f;
+			BeginDismissal();
+		}
+		return;
+	}
+	if (bDismissing)
+	{
+		bDismissing = false;
+		DismissElapsed = 0.0f;
+		bWarningActive = false;
+		bCriticalActive = false;
+		SetAmbientRecoveryProgress(0.0f);
+		SetRenderOpacity(CurrentStrength.X);
+	}
+	if (Next.X > 0.0f && !bWarningActive)
+	{
+		bWarningActive = true;
+		EffectTime = 0.0f;
+		SetNoiseRendering(true);
+		BeginAppearance();
+		RevealWarningText(false);
+	}
+	if (Next.X > 0.0f)
+	{
+		SetCriticalActive(Stage == ETerLowHealthStage::Critical);
+	}
+	if (Next.Equals(TargetStrength))
+	{
+		return;
+	}
+	StartStrength = CurrentStrength;
+	TargetStrength = Next;
+	BlendElapsed = 0.0f;
+	if (!CurrentStrength.IsNearlyZero() || !TargetStrength.IsNearlyZero())
+	{
+		SetVisibility(ESlateVisibility::HitTestInvisible);
+	}
+}
+
+void UTerLowHealthWidget::SetNoiseRendering(bool bEnabled)
+{
+	if (!NoiseRetainer)
+	{
+		return;
+	}
+	UMaterialInstanceDynamic* CurrentMaterial = NoiseRetainer->GetEffectMaterial();
+	if (NoiseMaterial != CurrentMaterial)
+	{
+		// Surface 재설정으로 교체된 MID는 시간 갱신 목록에서도 교체한다.
+		AnimatedMaterials.Remove(NoiseMaterial);
+		NoiseMaterial = CurrentMaterial;
+	}
+	if (NoiseMaterial)
+	{
+		AnimatedMaterials.AddUnique(NoiseMaterial);
+	}
+	NoiseRetainer->SetRetainRendering(bEnabled && NoiseMaterial != nullptr);
+	if (bEnabled)
+	{
+		NoiseRetainer->RequestRender();
+	}
+}
+
+void UTerLowHealthWidget::RevealWarningText(bool bCriticalOnly)
+{
+	if (!WidgetTree)
+	{
+		return;
+	}
+	int32 Index = 0;
+	// 경고 진입 때만 중첩 밴드를 포함한 BP 텍스트를 수집한다. 완료 후 공용 재생기가 갱신을 멈춘다.
+	WidgetTree->ForEachWidgetAndDescendants([this, &Index, bCriticalOnly](UWidget* Widget)
+	{
+		// 실시간 HP 숫자는 MVVM이 소유한다. 복호화의 이전 최종값으로 덮어쓰지 않는다.
+		if (Widget->GetFName() == TEXT("HealthValueText"))
+		{
+			return;
+		}
+		if (UTextBlock* Text = Cast<UTextBlock>(Widget); Text && !Text->GetText().IsEmpty())
+		{
+			const FPresentationState* Group = FindPresentationGroup(Text);
+			if ((Group && Group->bCritical) != bCriticalOnly) return;
+			UTerUIEffectLibrary::RevealWidgetText(this, Text, TextReveal,
+				FMath::Max(0.0f, GetAnimationStartTime(Text) - EffectTime)
+				+ Index++ * TextRevealInterval);
+		}
+	});
+}
+
+void UTerLowHealthWidget::SetCriticalActive(bool bActive)
+{
+	if (bCriticalActive == bActive) return;
+	bCriticalActive = bActive;
+	if (bActive)
+	{
+		for (int32 Index = 0; Index < ErrorIcons.Num(); ++Index)
+		{
+			ErrorIcons[Index]->SetRenderOpacity(ErrorIconOpacities[Index]);
+		}
+		BeginAppearance(true);
+		RevealWarningText(true);
+		return;
+	}
+	for (FPresentationState& State : PresentationStates)
+	{
+		if (!State.bCritical) continue;
+		State.bComplete = true;
+		if (UWidget* Widget = State.Widget.Get())
+		{
+			Widget->SetRenderOpacity(0.0f);
+		}
+	}
+}
+
+void UTerLowHealthWidget::BeginAppearance(bool bCriticalOnly)
+{
+	TArray<int32, TInlineAllocator<16>> Order;
+	for (int32 Index = 0; Index < PresentationStates.Num(); ++Index)
+	{
+		if (bCriticalOnly && PresentationStates[Index].bCritical)
+		{
+			Order.Add(Index);
+		}
+	}
+	for (int32 Index = Order.Num() - 1; Index > 0; --Index)
+	{
+		Order.Swap(Index, FMath::RandRange(0, Index));
+	}
+	// 순서만 섞고 시작점은 고르게 분산해, 무작위 지연이 우연히 한꺼번에 몰리지 않게 한다.
+	for (int32 Rank = 0; Rank < Order.Num(); ++Rank)
+	{
+		FPresentationState& State = PresentationStates[Order[Rank]];
+		State.AppearDelay = EffectTime + FMath::Max(AppearMaxDelay, 0.0f)
+			* Rank / FMath::Max(1, Order.Num() - 1);
+	}
+	for (FPresentationState& State : PresentationStates)
+	{
+		if (bCriticalOnly && !State.bCritical) continue;
+		if (!bCriticalOnly) State.AppearDelay = 0.0f;
+		State.bComplete = !bCriticalOnly;
+		if (UWidget* Widget = State.Widget.Get())
+		{
+			Widget->SetRenderOpacity(!bCriticalOnly && !State.bCritical ? State.BaseOpacity : 0.0f);
+		}
+	}
+	// 종속 연출의 시작 시각은 진입 때 한 번만 구한다. Tick/Paint에서 부모를 반복 탐색하지 않는다.
+	MaterialStartTimes.Reset();
+	for (UMaterialInstanceDynamic* Material : AnimatedMaterials)
+	{
+		if (!bCriticalOnly) Material->SetScalarParameterValue(TEXT("EffectTime"), 0.0f);
+		MaterialStartTimes.Add(Material == NoiseMaterial ? 0.0f
+			: GetAnimationStartTime(Material->GetTypedOuter<UWidget>()));
+	}
+	ErrorBlinkStartTimes.Reset();
+	for (UWidget* Icon : ErrorIcons)
+	{
+		ErrorBlinkStartTimes.Add(GetAnimationStartTime(Icon));
+	}
+	DialAnimationStartTime = FMath::Max(GetAnimationStartTime(LeftTelemetryImage),
+		GetAnimationStartTime(RightTelemetryImage));
+	bAppearancePlaying = !Order.IsEmpty();
+}
+
+const UTerLowHealthWidget::FPresentationState* UTerLowHealthWidget::FindPresentationGroup(
+	const UWidget* Widget) const
+{
+	for (const UWidget* CurrentWidget = Widget; CurrentWidget && CurrentWidget != this;)
+	{
+		for (const FPresentationState& State : PresentationStates)
+		{
+			if (State.Widget.Get() == CurrentWidget)
+			{
+				return &State;
+			}
+		}
+		const UPanelWidget* Parent = CurrentWidget->GetParent();
+		CurrentWidget = Parent ? static_cast<const UWidget*>(Parent)
+			: CurrentWidget->GetTypedOuter<UUserWidget>();
+	}
+	return nullptr;
+}
+
+float UTerLowHealthWidget::GetAnimationStartTime(const UWidget* Widget) const
+{
+	const FPresentationState* State = FindPresentationGroup(Widget);
+	return State && State->bCritical
+		? State->AppearDelay + FMath::Max(AppearBlinkDuration, 0.0f) : 0.0f;
+}
+
+void UTerLowHealthWidget::UpdateAppearance()
+{
+	if (!bAppearancePlaying)
+	{
+		return;
+	}
+	bAppearancePlaying = false;
+	for (FPresentationState& State : PresentationStates)
+	{
+		UWidget* Widget = State.Widget.Get();
+		if (State.bComplete || !Widget)
+		{
+			continue;
+		}
+		const float Age = EffectTime - State.AppearDelay;
+		const float Duration = FMath::Max(AppearBlinkDuration, 0.0f);
+		State.bComplete = Age >= Duration
+			|| FMath::IsNearlyEqual(Age, Duration, UE_KINDA_SMALL_NUMBER);
+		const float Alpha = State.bComplete ? 1.0f
+			: UTerUIEffectLibrary::GetTextAppearAlpha(Age, Duration, AppearBlinkInterval);
+		const float Opacity = State.BaseOpacity * Alpha;
+		if (!FMath::IsNearlyEqual(Widget->GetRenderOpacity(), Opacity))
+		{
+			Widget->SetRenderOpacity(Opacity);
+		}
+		bAppearancePlaying |= !State.bComplete;
+	}
+}
+
+void UTerLowHealthWidget::ResetPresentation(bool bRestoreOpacity)
+{
+	bAppearancePlaying = false;
+	for (FPresentationState& State : PresentationStates)
+	{
+		State.bComplete = true;
+		if (UWidget* Widget = State.Widget.Get())
+		{
+			const float Opacity = bRestoreOpacity ? State.BaseOpacity : 0.0f;
+			if (Widget->GetRenderOpacity() != Opacity)
+			{
+				Widget->SetRenderOpacity(Opacity);
+			}
+		}
+	}
+}
+
+void UTerLowHealthWidget::BeginDismissal()
+{
+	bDismissing = true;
+	bAppearancePlaying = false;
+	DismissElapsed = 0.0f;
+	if (AmbientMaterial)
+	{
+		AmbientMaterial->SetVectorParameterValue(TEXT("RecoveryColor"), AmbientRecoveryColor);
+	}
+	TArray<int32, TInlineAllocator<16>> Order;
+	for (int32 Index = 0; Index < PresentationStates.Num(); ++Index)
+	{
+		const FPresentationState& State = PresentationStates[Index];
+		if (!State.bAmbient && State.Widget.IsValid() && State.Widget->GetRenderOpacity() > 0.0f)
+		{
+			Order.Add(Index);
+		}
+	}
+	// 등장 역순은 유지하되 소멸 간격은 별도 설정으로 고르게 분산한다.
+	Order.Sort([this](int32 A, int32 B)
+	{
+		return PresentationStates[A].AppearDelay == PresentationStates[B].AppearDelay
+			? A > B : PresentationStates[A].AppearDelay > PresentationStates[B].AppearDelay;
+	});
+	for (int32 Rank = 0; Rank < Order.Num(); ++Rank)
+	{
+		PresentationStates[Order[Rank]].DismissDelay = FMath::Max(DismissStaggerDuration, 0.0f)
+			* Rank / FMath::Max(Order.Num() - 1, 1);
+	}
+	float LastBlinkEnd = 0.0f;
+	for (FPresentationState& State : PresentationStates)
+	{
+		State.DismissOpacity = State.Widget.IsValid() ? State.Widget->GetRenderOpacity() : 0.0f;
+		State.bComplete = State.DismissOpacity <= 0.0f;
+		if (!State.bAmbient && !State.bComplete)
+		{
+			LastBlinkEnd = FMath::Max(LastBlinkEnd,
+				State.DismissDelay + FMath::Max(DismissBlinkDuration, 0.0f));
+		}
+	}
+	// 모든 요소의 소멸과 색상 전환이 끝난 뒤 앰비언트 페이드를 시작한다.
+	for (FPresentationState& State : PresentationStates)
+	{
+		if (State.bAmbient)
+		{
+			State.DismissDelay = FMath::Max(LastBlinkEnd, FMath::Max(AmbientRecoveryColorDuration, 0.0f));
+		}
+	}
+}
+
+void UTerLowHealthWidget::UpdateDismissal(float DeltaTime)
+{
+	DismissElapsed += DeltaTime;
+	const float ColorDuration = FMath::Max(AmbientRecoveryColorDuration, 0.0f);
+	const float ColorProgress = UTerUIEffectLibrary::EvaluateTimedProgress(
+		AmbientRecoveryColorCurve, DismissElapsed, ColorDuration);
+	SetAmbientRecoveryProgress(ColorProgress);
+	bool bFinished = true;
+	for (FPresentationState& State : PresentationStates)
+	{
+		UWidget* Widget = State.Widget.Get();
+		if (State.bComplete || !Widget)
+		{
+			continue;
+		}
+		const float Age = DismissElapsed - State.DismissDelay;
+		const float Duration = FMath::Max(State.bAmbient ? AmbientFadeOutDuration : DismissBlinkDuration, 0.0f);
+		State.bComplete = Age >= Duration
+			|| FMath::IsNearlyEqual(Age, Duration, UE_KINDA_SMALL_NUMBER);
+		float Alpha = 1.0f;
+		if (State.bComplete)
+		{
+			Alpha = 0.0f;
+		}
+		else if (Age >= 0.0f)
+		{
+			if (State.bAmbient)
+			{
+				Alpha = 1.0f - UTerUIEffectLibrary::EvaluateTimedProgress(nullptr, Age, Duration);
+			}
+			else
+			{
+				Alpha = UTerUIEffectLibrary::GetToggleBlink(Age / Duration, DismissBlinkCount);
+			}
+		}
+		const float Opacity = State.DismissOpacity * Alpha;
+		if (!FMath::IsNearlyEqual(Widget->GetRenderOpacity(), Opacity))
+		{
+			Widget->SetRenderOpacity(Opacity);
+		}
+		bFinished &= State.bComplete;
+	}
+	if (bFinished && DismissElapsed >= FMath::Max(DismissBlinkDuration,
+		ColorDuration + FMath::Max(AmbientFadeOutDuration, 0.0f)))
+	{
+		ResetEffect();
+	}
+}
+
+void UTerLowHealthWidget::SetAmbientRecoveryProgress(float Progress)
+{
+	if (AmbientRecoveryProgress == Progress)
+	{
+		return;
+	}
+	AmbientRecoveryProgress = Progress;
+	if (AmbientMaterial)
+	{
+		AmbientMaterial->SetScalarParameterValue(TEXT("RecoveryProgress"), Progress);
+	}
+}
+
+void UTerLowHealthWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
+{
+	DeltaTime = UTerHUDAnimationLibrary::GetHUDDeltaSeconds(this);
+	Super::NativeTick(Geometry, DeltaTime);
+	if (DeltaTime <= 0.0f)
+	{
+		return;
+	}
+	UpdateStrength(DeltaTime);
+	UpdateDesaturation();
+	if (CurrentStrength.X > 0.0f && !bDismissing)
+	{
+		EffectTime += DeltaTime;
+		UpdateAppearance();
+		if (bCriticalActive) UpdateErrorBlink();
+		UpdateRadialPulse();
+		UpdateIndicatorDial(DeltaTime);
+		UpdateMaterialTimes();
+	}
+	if (bDismissing)
+	{
+		UpdateDismissal(DeltaTime);
+	}
+	else if (CurrentStrength.IsNearlyZero() && TargetStrength.IsNearlyZero())
+	{
+		ResetEffect();
+	}
+}
+
+void UTerLowHealthWidget::UpdateRadialPulse()
+{
+	if (!HealthRadialImage) return;
+	const float Progress = FMath::Frac(EffectTime / FMath::Max(RadialPulsePeriod, 0.01f));
+	const float Alpha = FMath::Lerp(FMath::Clamp(RadialPulseMinOpacity, 0.0f, 1.0f), 1.0f,
+		UTerUIEffectLibrary::GetBlinkPulse(Progress, 1));
+	const float Opacity = RadialBaseOpacity * Alpha;
+	if (!FMath::IsNearlyEqual(HealthRadialImage->GetRenderOpacity(), Opacity))
+	{
+		HealthRadialImage->SetRenderOpacity(Opacity);
+	}
+}
+
+void UTerLowHealthWidget::UpdateStrength(float DeltaTime)
+{
+	if (CurrentStrength == TargetStrength)
+	{
+		return;
+	}
+	BlendElapsed += DeltaTime;
+	const float Progress = UTerUIEffectLibrary::EvaluateTimedProgress(BlendCurve, BlendElapsed, BlendDuration);
+	const FVector2D Previous = CurrentStrength;
+	CurrentStrength = FMath::Lerp(StartStrength, TargetStrength, Progress);
+	if (BlendDuration <= 0.0f || BlendElapsed >= BlendDuration)
+	{
+		CurrentStrength = TargetStrength;
+	}
+	if (Previous.X != CurrentStrength.X && !bDismissing)
+	{
+		SetRenderOpacity(CurrentStrength.X);
+	}
+}
+
+void UTerLowHealthWidget::UpdateMaterialTimes()
+{
+	static const FName EffectTimeName(TEXT("EffectTime"));
+	// 노이즈는 월드 시간으로만 진행한다. 정지 상태에서는 MID를 다시 전송하지 않는다.
+	for (int32 Index = 0; Index < AnimatedMaterials.Num(); ++Index)
+	{
+		const float StartTime = MaterialStartTimes.IsValidIndex(Index) ? MaterialStartTimes[Index] : 0.0f;
+		if (EffectTime >= StartTime)
+		{
+			AnimatedMaterials[Index]->SetScalarParameterValue(EffectTimeName, EffectTime - StartTime);
+		}
+	}
+}
+
+void UTerLowHealthWidget::UpdateErrorBlink()
+{
+	const float MinOpacity = FMath::Min(ErrorBlinkMinOpacity, ErrorBlinkMaxOpacity);
+	const float MaxOpacity = FMath::Max(ErrorBlinkMinOpacity, ErrorBlinkMaxOpacity);
+	for (int32 Index = 0; Index < ErrorIcons.Num(); ++Index)
+	{
+		const float Age = EffectTime
+			- (ErrorBlinkStartTimes.IsValidIndex(Index) ? ErrorBlinkStartTimes[Index] : 0.0f);
+		if (Age < 0.0f)
+		{
+			continue;
+		}
+		const float Progress = FMath::Frac(Age / FMath::Max(ErrorBlinkPeriod, 0.01f));
+		const float Opacity = FMath::Lerp(MinOpacity, MaxOpacity,
+			UTerUIEffectLibrary::GetBlinkPulse(Progress, 1));
+		UWidget* Icon = ErrorIcons[Index];
+		const float Value = ErrorIconOpacities[Index] * Opacity;
+		if (Icon && !FMath::IsNearlyEqual(Icon->GetRenderOpacity(), Value))
+		{
+			Icon->SetRenderOpacity(Value);
+		}
+	}
+}
+
+void UTerLowHealthWidget::AccumulateIndicatorYaw(float CameraYaw)
+{
+	if (bHasCameraYaw)
+	{
+		const float DeltaYaw = FMath::FindDeltaAngleDegrees(LastCameraYaw, CameraYaw);
+		const float Limit = FMath::Max(IndicatorDialMaxTravel, 0.0f);
+		DialTargetOffset = FMath::Clamp(DialTargetOffset
+			+ DeltaYaw * FMath::Max(IndicatorDialSensitivity, 0.0f), -Limit, Limit);
+	}
+	LastCameraYaw = CameraYaw;
+	bHasCameraYaw = true;
+}
+
+void UTerLowHealthWidget::UpdateIndicatorDial(float DeltaTime)
+{
+	if (!LeftDialMaterial && !RightDialMaterial)
+	{
+		return;
+	}
+	if (EffectTime < DialAnimationStartTime)
+	{
+		bHasCameraYaw = false;
+		return;
+	}
+	APlayerController* Player = GetOwningPlayer();
+	APlayerCameraManager* Camera = Player ? Player->PlayerCameraManager : nullptr;
+	if (!bIndicatorDialEnabled || !Camera)
+	{
+		bHasCameraYaw = false;
+		return;
+	}
+	if (DialCamera.Get() != Camera)
+	{
+		DialCamera = Camera;
+		bHasCameraYaw = false;
+	}
+	AccumulateIndicatorYaw(Camera->GetCameraRotation().Yaw);
+	if (FMath::IsNearlyEqual(DialOffset, DialTargetOffset, 0.001f))
+	{
+		return;
+	}
+	const float Weight = 1.0f - FMath::Exp(-FMath::Max(IndicatorDialSpeed, 0.01f) * DeltaTime);
+	DialOffset = FMath::Lerp(DialOffset, DialTargetOffset, Weight);
+	if (FMath::IsNearlyEqual(DialOffset, DialTargetOffset, 0.001f))
+	{
+		DialOffset = DialTargetOffset;
+	}
+	// 눈금 좌표만 옮긴다. BP 위젯의 렌더 회전·배치와 고정 화살표에는 관여하지 않는다.
+	static const FName DialOffsetName(TEXT("DialOffset"));
+	if (LeftDialMaterial)
+	{
+		LeftDialMaterial->SetScalarParameterValue(DialOffsetName, -DialOffset);
+	}
+	if (RightDialMaterial)
+	{
+		RightDialMaterial->SetScalarParameterValue(DialOffsetName, DialOffset);
+	}
+}
+
+void UTerLowHealthWidget::UpdateDesaturation()
+{
+	APlayerController* Player = GetOwningPlayer();
+	APlayerCameraManager* Camera = Player ? Player->PlayerCameraManager : nullptr;
+	if (EffectCamera.Get() != Camera)
+	{
+		ReleaseCameraEffect();
+	}
+	if (CurrentStrength.Y <= 0.0f || !Camera)
+	{
+		ReleaseCameraEffect();
+		return;
+	}
+	if (!CameraEffect.IsValid())
+	{
+		CameraEffect = Cast<UTerCameraModifier_LowHealth>(
+			Camera->AddNewCameraModifier(UTerCameraModifier_LowHealth::StaticClass()));
+		EffectCamera = Camera;
+	}
+	if (CameraEffect.IsValid())
+	{
+		CameraEffect->SetDesaturation(CurrentStrength.Y);
+	}
+}
+
+void UTerLowHealthWidget::ReleaseCameraEffect()
+{
+	if (EffectCamera.IsValid() && CameraEffect.IsValid())
+	{
+		EffectCamera->RemoveCameraModifier(CameraEffect.Get());
+	}
+	CameraEffect.Reset();
+	EffectCamera.Reset();
+}
+
+void UTerLowHealthWidget::ResetEffect()
+{
+	// Retainer 우회 전에 부모를 숨기고, 자식은 다음 진입까지 0을 유지한다.
+	SetRenderOpacity(0.0f);
+	SetVisibility(ESlateVisibility::Hidden);
+	if (bWarningActive && HealthRadialImage)
+	{
+		HealthRadialImage->SetRenderOpacity(RadialBaseOpacity);
+	}
+	SetAmbientRecoveryProgress(0.0f);
+	if (UTerUITextRevealExtension* Reveal = GetExtension<UTerUITextRevealExtension>())
+	{
+		Reveal->StopAll();
+	}
+	bWarningActive = false;
+	bCriticalActive = false;
+	bDismissing = false;
+	DismissElapsed = 0.0f;
+	// 소멸 완료 상태는 다음 등장까지 0으로 유지한다. Retainer 전환 중 기본값 재노출을 막는다.
+	ResetPresentation(false);
+	bHasCameraYaw = false;
+	DialCamera.Reset();
+	DialOffset = DialTargetOffset = 0.0f;
+	static const FName DialOffsetName(TEXT("DialOffset"));
+	if (LeftDialMaterial)
+	{
+		LeftDialMaterial->SetScalarParameterValue(DialOffsetName, 0.0f);
+	}
+	if (RightDialMaterial)
+	{
+		RightDialMaterial->SetScalarParameterValue(DialOffsetName, 0.0f);
+	}
+	SetNoiseRendering(false);
+	for (int32 Index = 0; Index < ErrorIcons.Num(); ++Index)
+	{
+		if (ErrorIcons[Index])
+		{
+			ErrorIcons[Index]->SetRenderOpacity(ErrorIconOpacities[Index]);
+		}
+	}
+	ReleaseCameraEffect();
+	CurrentStrength = StartStrength = TargetStrength = FVector2D::ZeroVector;
+	BlendElapsed = EffectTime = 0.0f;
+}

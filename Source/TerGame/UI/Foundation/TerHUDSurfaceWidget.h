@@ -102,11 +102,12 @@ public:
 protected:
     virtual void NativePreConstruct() override;
 
-private:
-    friend class FTerHUDSurfaceTest;
-
+    // --- Surface 파생 연출은 BP가 배치한 동일 Retainer를 재사용한다.
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<URetainerBox> HUDRetainer;
+
+private:
+    friend class FTerHUDSurfaceTest;
 
     UPROPERTY(meta = (BindWidget))
     TObjectPtr<UNamedSlot> HUDContent;

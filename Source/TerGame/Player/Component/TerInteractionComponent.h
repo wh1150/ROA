@@ -3,6 +3,7 @@
 #include "Components/ActorComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Interaction/TerInteractionTypes.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
 #include "TerInteractionComponent.generated.h"
 
 UCLASS(ClassGroup=(Ter), meta=(BlueprintSpawnableComponent))
@@ -25,7 +26,9 @@ private:
 	friend class FTerInteractionSortCacheTest;
 	void RefreshOptions();
 	void UpdateSortedOptions(const FVector& Location);
-	void BroadcastPrompt(bool bForceClear = false);
+	int32 FindScreenCenteredOption() const;
+	void BroadcastPrompt(bool bForceClear = false, bool bForceBroadcast = false);
+	void HandlePromptRequest(FGameplayTag Channel, const FTerInteractionPromptRequest& Request);
 	bool IsLocallyControlledCharacter() const;
 	bool IsPromptUnchanged(const FTerInteractionPromptMessage& Message) const;
 
@@ -47,6 +50,9 @@ private:
 	TArray<FTerInteractionOption> PendingOptions;
 	UPROPERTY(Transient)
 	TArray<FTerInteractionOption> TargetOptions;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AActor>> NearbyTargets;
+	FGameplayMessageListenerHandle PromptRequestListener;
 	TArray<FOverlapResult> OverlapScratch;
 	TSet<TWeakObjectPtr<AActor>> ProcessedTargets;
 	struct FSortKey

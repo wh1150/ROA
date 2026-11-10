@@ -12,7 +12,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"
-#include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
+#include "Player/Combat/PlayerAttack/TerPlayerAttackComponent.h"
 #include "TransformMotion/TerFloatingMotionComponent.h"
 #include "TransformMotion/TerTransformFollowComponent.h"
 #include "TransformMotion/TerPresentationActor.h"
@@ -22,6 +22,7 @@
 #include "TransformMotion/TerTransformTransitionComponent.h"
 #include "TransformMotion/Strategy/TerTransformTransitionStrategy.h"
 #include "TransformMotion/TerWeaponScarComponent.h"
+#include "TransformMotion/TerWeaponTrailComponent.h"
 #include "TransformMotion/Effect/TerPresentationTransitionEffect_Dissolve.h"
 #include "TransformMotion/Effect/TerPresentationTransitionEffect_Move.h"
 #include "UObject/StrongObjectPtr.h"
@@ -232,6 +233,7 @@ bool UTerWeaponPresentationComponent::SetWeaponPresentationStateWithAction(
 		if (PresentationState != ETerWeaponPresentationState::Action && Entry->PresentationActor)
 		{
 			Entry->PresentationActor->ResetSmearRequests();
+			Entry->PresentationActor->GetTrailComponent()->StopTrails();
 		}
 		OnWeaponPresentationStateChanged.Broadcast(EquipmentSlot, PresentationState);
 		ReceiveWeaponPresentationStateChanged(EquipmentSlot, PresentationState);
@@ -249,6 +251,48 @@ ATerPresentationActor* UTerWeaponPresentationComponent::GetPresentedActor(const 
 {
 	const FTerPresentedMeshEntry* Entry = PresentedMeshes.Find(EquipmentSlot);
 	return Entry ? Entry->PresentationActor : nullptr;
+}
+
+void UTerWeaponPresentationComponent::GetHandPresentedMeshes(TArray<TObjectPtr<UMeshComponent>>& OutMeshes) const
+{
+	OutMeshes.Reset();
+	const FTerPresentedMeshEntry* Entry = PresentedMeshes.Find(ActionEquipmentSlot);
+	const UTerTransformTransitionComponent* Transition = Entry ? Entry->TransitionComponent.Get() : nullptr;
+	if (!Entry || Entry->bRemoving || Entry->PresentationState != ETerWeaponPresentationState::Action
+		|| !IsValid(Transition) || Entry->ActionSocketName.IsNone()
+		|| Transition->GetTransitionState() != ETerTransformTransitionState::Idle
+		|| Transition->GetAttachSocketName() != Entry->ActionSocketName
+		|| Transition->GetAttachParent() != TerPresentationMesh::FindWithSocket(GetOwner(), Entry->ActionSocketName)
+		|| !Transition->GetRelativeTransform().Equals(Entry->ActiveActionRelativeTransform)
+		|| GetRealVisibility(*Entry) <= UE_SMALL_NUMBER)
+	{
+		return;
+	}
+	for (const UTerPresentationTransitionEffect* Effect : Entry->ActiveRealEffects)
+	{
+		if (IsValid(Effect) && Effect->DrivesRealTransform())
+		{
+			return;
+		}
+	}
+	TerWeaponPresentationComponentPrivate::GatherTargetMeshes(Entry->PresentationActor, Entry->MeshComponent, OutMeshes);
+}
+
+bool UTerWeaponPresentationComponent::IsPresentedMesh(const UMeshComponent* Mesh) const
+{
+	if (!IsValid(Mesh))
+	{
+		return false;
+	}
+	for (const auto& Pair : PresentedMeshes)
+	{
+		const FTerPresentedMeshEntry& Entry = Pair.Value;
+		if (Entry.MeshComponent == Mesh || (Entry.PresentationActor && Mesh->GetOwner() == Entry.PresentationActor))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool UTerWeaponPresentationComponent::StartNotifySmear(USkeletalMeshComponent* MeshComponent,
@@ -313,6 +357,41 @@ bool UTerWeaponPresentationComponent::EndNotifySmear(USkeletalMeshComponent* Mes
 		PresentationActor->EndSmearRequest(Request.RequestId);
 	}
 	return true;
+}
+
+void UTerWeaponPresentationComponent::StartNotifyTrail(USkeletalMeshComponent* MeshComponent,
+	const FAnimNotifyEventReference& EventReference, UNiagaraSystem* OverrideSystem)
+{
+	if (ATerPresentationActor* Weapon = GetActionPresentedActor())
+	{
+		Weapon->GetTrailComponent()->BeginNotifyTrail(MeshComponent, EventReference, OverrideSystem);
+	}
+}
+
+void UTerWeaponPresentationComponent::UpdateNotifyTrail(USkeletalMeshComponent* MeshComponent,
+	const UAnimNotifyState* NotifyState, const FAnimNotifyEventReference& EventReference, const float DeltaSeconds)
+{
+	// Requests stay on the weapon that started them, even if the Action slot changed during the notify.
+	for (const auto& Pair : PresentedMeshes)
+	{
+		if (ATerPresentationActor* Weapon = Pair.Value.PresentationActor)
+		{
+			Weapon->GetTrailComponent()->UpdateNotifyTrail(MeshComponent, NotifyState, EventReference, DeltaSeconds);
+		}
+	}
+}
+
+void UTerWeaponPresentationComponent::EndNotifyTrail(USkeletalMeshComponent* MeshComponent,
+	const FAnimNotifyEventReference& EventReference)
+{
+	// End the original weapon's request even if the Action slot changed during the notify.
+	for (const auto& Pair : PresentedMeshes)
+	{
+		if (ATerPresentationActor* Weapon = Pair.Value.PresentationActor)
+		{
+			Weapon->GetTrailComponent()->EndNotifyTrail(MeshComponent, EventReference);
+		}
+	}
 }
 
 void UTerWeaponPresentationComponent::BeginPlay()
@@ -658,6 +737,10 @@ bool UTerWeaponPresentationComponent::AttachPresentedMesh(
 	if (!bTransformDriven)
 	{
 		TransitionComponent->SetRelativeTransform(TransitionTargetRelativeTransform);
+		if (Entry->PresentationActor)
+		{
+			Entry->PresentationActor->GetTrailComponent()->RestartTrails();
+		}
 	}
 
 	Entry->PresentationState = PresentationState;
@@ -1055,6 +1138,10 @@ void UTerWeaponPresentationComponent::HandleFollowTeleported(
 {
 	FTerPresentedMeshEntry* Entry = PresentedMeshes.Find(EquipmentSlot);
 	UTerTransformTransitionComponent* TransitionComponent = Entry ? Entry->TransitionComponent.Get() : nullptr;
+	if (Entry && Entry->PresentationActor)
+	{
+		Entry->PresentationActor->GetTrailComponent()->RestartTrails();
+	}
 	if (!Entry || Entry->bRemoving || !TransitionComponent || Entry->PresentationState != ETerWeaponPresentationState::Stowed ||
 		TransitionComponent->GetAttachParent() != Entry->FloatingMotionComponent)
 	{
@@ -1418,7 +1505,7 @@ void UTerWeaponPresentationComponent::SyncAttackTraceWeaponMesh() const
 		return;
 	}
 
-	if (UTerAttackTraceComponent* AttackTraceComponent = Owner->FindComponentByClass<UTerAttackTraceComponent>())
+	if (UTerPlayerAttackComponent* AttackTraceComponent = Owner->FindComponentByClass<UTerPlayerAttackComponent>())
 	{
 		UMeshComponent* ActionMesh = ActionEquipmentSlot.IsValid()
 			? GetPresentedMesh(ActionEquipmentSlot)

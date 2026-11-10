@@ -31,13 +31,15 @@ bool FTerShieldHitRoutingTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Player"), Player)) return false;
 	auto* ASC = Player->GetTerAbilitySystemComponent();
 	auto* Shield = Player->FindComponentByClass<UTerPlayerShieldVFXComponent>();
+	if (!TestNotNull(TEXT("Player shield VFX component exists"), Shield)) return false;
 	auto* Receiver = Player->FindComponentByClass<UTerDamageReceiverComponent>();
 	auto* Presentation = Player->FindComponentByClass<UTerWeaponPresentationComponent>();
-	if (!ASC || !Shield || !Receiver || !Presentation) return false;
-	if (!Receiver->HitEffectProfile) return false;
+	if (!ASC || !Receiver || !Presentation) return false;
+	if (!Receiver->HitVFXProfile) return false;
 	const FGameplayTag AttackTag = FGameplayTag::RequestGameplayTag(TEXT("Ter.Attack.Crunch.Punch"));
-	auto* HitSystem = Receiver->HitEffectProfile->GetTaggedEffect(AttackTag);
-	if (!TestNotNull(TEXT("Tagged punch effect"), HitSystem)) return false;
+	const FTerHitVFXSettings* HitEffect = Receiver->HitVFXProfile->FindEffect(TerCombatGameplayTags::VFX_Hit_Default);
+	auto* HitSystem = HitEffect ? HitEffect->System.Get() : nullptr;
+	if (!TestNotNull(TEXT("Default received-hit effect"), HitSystem)) return false;
 	const FTerEquipmentSlot Slot(TerEquipmentSlotTags::Weapon_Katana);
 	if (!TestTrue(TEXT("Equip sword for guard fixture"), Presentation->SetWeaponPresentationState(Slot, ETerWeaponPresentationState::Action))) return false;
 	ON_SCOPE_EXIT { Presentation->SetWeaponPresentationState(Slot, ETerWeaponPresentationState::Stowed); };
@@ -76,23 +78,20 @@ bool FTerShieldHitRoutingTest::RunTest(const FString& Parameters)
 		Request.HitResult.ImpactPoint = Player->GetActorLocation() + Player->GetActorForwardVector() * 40;
 		TestTrue(TEXT("Actual hit dispatched"), FTerCombatHitDispatcher::Dispatch(Request));
 		if (Defense) ASC->RemoveLooseGameplayTag(DefenseTag);
-		int32 Hits = 0, Waves = 0;
+		int32 Hits = 0;
 		for (TObjectIterator<UNiagaraComponent> It; It; ++It)
 		{
 			if (It->GetWorld() != World || !It->IsActive() || Before.Contains(*It)) continue;
 			if (It->GetAsset() == HitSystem)
 			{
 				++Hits;
-				const FVector Center = Player->GetActorTransform().TransformPositionNoScale(Shield->CenterOffset);
-				const FVector Expected = Defense ? Guard->GetComponentLocation() : HasShield
-					? Center + (Request.HitResult.ImpactPoint - Center).GetSafeNormal() * 132
-					: Request.HitResult.ImpactPoint + Player->GetActorForwardVector() * 2;
-				TestTrue(TEXT("Hit located at sword, shield, or body as resolved"), It->GetComponentLocation().Equals(Expected, 1));
+				const FTransform ImpactTransform(Request.AttackDirection.Rotation(),
+					Defense ? Guard->GetComponentLocation() : Request.HitResult.ImpactPoint);
+				const FVector Expected = (HitEffect->Offset * ImpactTransform).GetLocation();
+				TestTrue(TEXT("Hit located at sword or body regardless of armor"), It->GetComponentLocation().Equals(Expected, 1));
 			}
-			if (It->GetAsset() == Shield->ShockwaveSystem) ++Waves;
 		}
-		TestEqual(TEXT("Exactly one tagged impact"), Hits, 1);
-		TestEqual(TEXT("Only an assigned shield wave may spawn"), Waves, Shield->ShockwaveSystem ? HasShield : 0);
+		TestEqual(TEXT("Exactly one received impact"), Hits, 1);
 	}
 	return true;
 }

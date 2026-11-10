@@ -8,6 +8,9 @@
 #include "CommonTextBlock.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/Texture2D.h"
+#include "EnhancedInputSubsystems.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerKeyHintWidget)
 
@@ -91,6 +94,24 @@ namespace TerUIKeyIcons
 
 	void GetPreloadPaths(TArray<FSoftObjectPath>& OutPaths)
 	{
+		// Rebound letter/number keys must also be cooked and ready in the UI client bundle.
+		const FString Keys = TEXT("abcdefghijklmnopqrstuvwxyz0123456789");
+		for (TCHAR Key : Keys)
+		{
+			const FString Name = FString::Printf(TEXT("keyboard_%c"), Key);
+			OutPaths.AddUnique(MakePath(TEXT("Keyboard___Mouse"), *Name));
+		}
+		const TCHAR* TriggerFolders[] = {TEXT("Xbox_Series"), TEXT("PlayStation_Series"), TEXT("Nintendo_Switch")};
+		const TCHAR* Triggers[][2] = {{TEXT("xbox_lt"), TEXT("xbox_rt")},
+			{TEXT("playstation_trigger_l2"), TEXT("playstation_trigger_r2")},
+			{TEXT("switch_button_zl"), TEXT("switch_button_zr")}};
+		for (int32 Platform = 0; Platform < 3; ++Platform)
+		{
+			for (const TCHAR* Trigger : Triggers[Platform])
+			{
+				OutPaths.AddUnique(MakePath(TriggerFolders[Platform], Trigger));
+			}
+		}
 		static constexpr ETerUIKeyHint Hints[] =
 		{
 			ETerUIKeyHint::Back,
@@ -134,6 +155,7 @@ TSharedRef<SWidget> UTerKeyHintWidget::RebuildWidget()
 {
 	if (WidgetTree && !WidgetTree->RootWidget)
 	{
+		bUsesNativeLayout = true;
 		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("KeyHintRow"));
 		KeyIcon = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("KeyIcon"));
 		KeyLabel = WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("KeyLabel"));
@@ -151,7 +173,7 @@ void UTerKeyHintWidget::NativePreConstruct()
 	Super::NativePreConstruct();
 	if (KeyLabel)
 	{
-		if (LabelTextStyle) KeyLabel->SetStyle(LabelTextStyle);
+		if (bUsesNativeLayout && LabelTextStyle) KeyLabel->SetStyle(LabelTextStyle);
 		KeyLabel->SetText(Label);
 		KeyLabel->SetVisibility(Label.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
@@ -161,6 +183,13 @@ void UTerKeyHintWidget::NativePreConstruct()
 void UTerKeyHintWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	if (ULocalPlayer* Player = GetOwningLocalPlayer())
+	{
+		if (auto* Input = Player->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+		{
+			Input->ControlMappingsRebuiltDelegate.AddUniqueDynamic(this, &ThisClass::HandleMappingsRebuilt);
+		}
+	}
 	if (UCommonInputSubsystem* CommonInput = GetOwningLocalPlayer() ? UCommonInputSubsystem::Get(GetOwningLocalPlayer()) : nullptr)
 	{
 		CommonInput->OnInputMethodChangedNative.AddUObject(this, &ThisClass::HandleInputMethodChanged);
@@ -170,6 +199,15 @@ void UTerKeyHintWidget::NativeConstruct()
 
 void UTerKeyHintWidget::NativeDestruct()
 {
+	if (ULocalPlayer* Player = GetOwningLocalPlayer())
+	{
+		if (auto* Input = Player->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+		{
+			Input->ControlMappingsRebuiltDelegate.RemoveDynamic(this, &ThisClass::HandleMappingsRebuilt);
+		}
+	}
+	IconLoadHandle.Reset();
+	RequestedIcon.Reset();
 	if (UCommonInputSubsystem* CommonInput = GetOwningLocalPlayer() ? UCommonInputSubsystem::Get(GetOwningLocalPlayer()) : nullptr)
 	{
 		CommonInput->OnInputMethodChangedNative.RemoveAll(this);
@@ -207,7 +245,99 @@ void UTerKeyHintWidget::HandleInputMethodChanged(ECommonInputType)
 
 void UTerKeyHintWidget::ApplyIcon(const ECommonInputType InputType, const FString& GamepadName)
 {
+	if (InputAction)
+	{
+		ApplyActionIcon(InputType, GamepadName);
+		return;
+	}
 	if (!KeyIcon) { return; }
 	KeyIcon->SetBrushFromTexture(TerUIKeyIcons::FindLoadedIcon(Hint, InputType, GamepadName), false);
-	KeyIcon->SetDesiredSizeOverride(IconSize);
+	if (bUsesNativeLayout) KeyIcon->SetDesiredSizeOverride(IconSize);
+}
+
+void UTerKeyHintWidget::SetInputAction(UInputAction* Action)
+{
+	InputAction = Action;
+	RefreshIcon();
+}
+
+void UTerKeyHintWidget::HandleMappingsRebuilt()
+{
+	if (InputAction) RefreshIcon();
+}
+
+FSoftObjectPath UTerKeyHintWidget::ResolveActionIcon(const FKey& Key, const FString& GamepadName)
+{
+	FString Folder = TEXT("Keyboard___Mouse");
+	FString Name;
+	if (!Key.IsGamepadKey())
+	{
+		const FString KeyName = Key.GetFName().ToString().ToLower();
+		if (KeyName.Len() == 1) Name = TEXT("keyboard_") + KeyName;
+		else if (Key == EKeys::SpaceBar) Name = TEXT("keyboard_space");
+		else if (Key == EKeys::Enter) Name = TEXT("keyboard_enter");
+		else if (Key == EKeys::Escape) Name = TEXT("keyboard_escape");
+	}
+	else
+	{
+		const bool bPS = TerUIKeyIcons::IsPlayStationGamepad(GamepadName);
+		const bool bSwitch = TerUIKeyIcons::IsNintendoGamepad(GamepadName);
+		Folder = bPS ? TEXT("PlayStation_Series") : bSwitch ? TEXT("Nintendo_Switch") : TEXT("Xbox_Series");
+		if (Key == EKeys::Gamepad_FaceButton_Bottom)
+			Name = bPS ? TEXT("playstation_button_cross") : bSwitch ? TEXT("switch_button_b") : TEXT("xbox_button_a");
+		else if (Key == EKeys::Gamepad_FaceButton_Right)
+			Name = bPS ? TEXT("playstation_button_circle") : bSwitch ? TEXT("switch_button_a") : TEXT("xbox_button_b");
+		else if (Key == EKeys::Gamepad_FaceButton_Left)
+			Name = bPS ? TEXT("playstation_button_square") : bSwitch ? TEXT("switch_button_y") : TEXT("xbox_button_x");
+		else if (Key == EKeys::Gamepad_FaceButton_Top)
+			Name = bPS ? TEXT("playstation_button_triangle") : bSwitch ? TEXT("switch_button_x") : TEXT("xbox_button_y");
+		else if (Key == EKeys::Gamepad_LeftShoulder)
+			Name = bPS ? TEXT("playstation_trigger_l1") : bSwitch ? TEXT("switch_button_l") : TEXT("xbox_lb");
+		else if (Key == EKeys::Gamepad_RightShoulder)
+			Name = bPS ? TEXT("playstation_trigger_r1") : bSwitch ? TEXT("switch_button_r") : TEXT("xbox_rb");
+		else if (Key == EKeys::Gamepad_LeftTrigger || Key == EKeys::Gamepad_LeftTriggerAxis)
+			Name = bPS ? TEXT("playstation_trigger_l2") : bSwitch ? TEXT("switch_button_zl") : TEXT("xbox_lt");
+		else if (Key == EKeys::Gamepad_RightTrigger || Key == EKeys::Gamepad_RightTriggerAxis)
+			Name = bPS ? TEXT("playstation_trigger_r2") : bSwitch ? TEXT("switch_button_zr") : TEXT("xbox_rt");
+	}
+	return Name.IsEmpty() ? FSoftObjectPath() : FSoftObjectPath(FString::Printf(
+		TEXT("/Game/Ter/UI/Foundation/Texture/Controller_Icon/%s/Default/%s.%s"), *Folder, *Name, *Name));
+}
+
+void UTerKeyHintWidget::ApplyActionIcon(ECommonInputType InputType, const FString& GamepadName)
+{
+	const ULocalPlayer* Player = GetOwningLocalPlayer();
+	const auto* Input = Player ? Player->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
+	FKey Key;
+	if (Input)
+	{
+		for (const FKey& Bound : Input->QueryKeysMappedToAction(InputAction))
+		{
+			if (Bound.IsGamepadKey() == (InputType == ECommonInputType::Gamepad) && !Bound.IsTouch())
+			{
+				Key = Bound;
+				break;
+			}
+		}
+	}
+	const FSoftObjectPath Path = ResolveActionIcon(Key, GamepadName);
+	UTexture2D* Texture = Cast<UTexture2D>(Path.ResolveObject());
+	if (KeyIcon)
+	{
+		KeyIcon->SetBrushFromTexture(Texture, false);
+		if (bUsesNativeLayout) KeyIcon->SetDesiredSizeOverride(IconSize);
+		KeyIcon->SetVisibility(Texture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+	if (KeyText)
+	{
+		KeyText->SetText(Key.IsValid() ? FText::FromString(FString::Printf(TEXT("[%s]"), *Key.GetDisplayName().ToString()))
+			: NSLOCTEXT("TerKeyHint", "Unassigned", "[—]"));
+		KeyText->SetVisibility(Texture ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
+	if (!Texture && Path.IsValid() && RequestedIcon != Path)
+	{
+		RequestedIcon = Path;
+		IconLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Path,
+			FStreamableDelegate::CreateWeakLambda(this, [this]() { RefreshIcon(); }));
+	}
 }

@@ -1,12 +1,14 @@
 #include "TerGameplayAbility_Dash.h"
 
-#include "Animation/AnimInstance.h"
 #include "Camera/ScreenEffect/TerScreenEffect.h"
 #include "Camera/TerCameraTags.h"
 #include "Character/TerCharacter.h"
+#include "Character/TerPresentationMesh.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Combat/TerCombatGameplayTags.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
+#include "NiagaraFunctionLibrary.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
 #if !UE_BUILD_SHIPPING
@@ -130,6 +132,17 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 	}
 	ActiveMovement = Movement;
 	Movement->OnDashFinished.AddUObject(this, &ThisClass::OnDashFinished);
+	if (Data->DashSmokeEffect)
+	{
+		static const FName RootBone(TEXT("root"));
+		USkeletalMeshComponent* Mesh = TerPresentationMesh::FindWithSocket(Character, RootBone);
+		if (Mesh && Mesh->DoesSocketExist(RootBone))
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Data->DashSmokeEffect,
+				Mesh->GetSocketLocation(RootBone), Character->GetActorRotation(), FVector::OneVector,
+				true, true, ENCPoolMethod::AutoRelease);
+		}
+	}
 	if (UTerSoundSubsystem* Sound = UTerSoundSubsystem::Get(this))
 	{
 		Sound->PlayAtLocation(TerSoundTags::Player_Dash, Character->GetActorLocation(), Character);
@@ -137,6 +150,7 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 	ActiveCombat = Character->GetPlayerCombatComponent();
 	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())
 	{
+		Combat->StopHitRecoveryMontage();
 		Combat->StopChargePush();
 		if (Combat->CanCancelReactionWithDash())
 		{
@@ -144,6 +158,7 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 		}
 		Combat->BeginDodgeInvulnerability(DashDuration,
 			Data->DashInvulnerabilityStartRatio, Data->DashInvulnerabilityEndRatio);
+		Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::Dash, true);
 	}
 #if !UE_BUILD_SHIPPING
 	if (Debug)
@@ -151,19 +166,6 @@ void UTerGameplayAbility_Dash::ActivateAbility(const FGameplayAbilitySpecHandle 
 		Debug->RecordEvent(TEXT("Dash started"));
 	}
 #endif
-	if (UAnimInstance* AnimInstance = ActorInfo->GetAnimInstance())
-	{
-		DashAnimInstance = AnimInstance;
-		// Restore an enabled mode even if a previous action left root motion suppressed.
-		PreviousRootMotionMode = AnimInstance->GetClass()->GetDefaultObject<UAnimInstance>()->RootMotionMode;
-		if (PreviousRootMotionMode == ERootMotionMode::IgnoreRootMotion ||
-			PreviousRootMotionMode == ERootMotionMode::NoRootMotionExtraction)
-		{
-			PreviousRootMotionMode = ERootMotionMode::RootMotionFromMontagesOnly;
-		}
-		// Dash displacement comes from CharacterMovement, including during the attack blend-out.
-		AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
-	}
 	BroadcastDashState(true);
 	if (!IsActive() || ActiveMovement.Get() != Movement)
 	{
@@ -195,7 +197,6 @@ void UTerGameplayAbility_Dash::EndAbility(const FGameplayAbilitySpecHandle Handl
 	{
 		Combat->EndDodgeInvulnerability();
 	}
-	ActiveCombat.Reset();
 #if !UE_BUILD_SHIPPING
 	AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
 	UTerPlayerDebugComponent* Debug = Avatar ? Avatar->FindComponentByClass<UTerPlayerDebugComponent>() : nullptr;
@@ -210,11 +211,11 @@ void UTerGameplayAbility_Dash::EndAbility(const FGameplayAbilitySpecHandle Handl
 		Movement->EndDash(!bWasCancelled);
 	}
 	ActiveMovement.Reset();
-	if (UAnimInstance* AnimInstance = DashAnimInstance.Get())
+	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())
 	{
-		AnimInstance->SetRootMotionMode(PreviousRootMotionMode);
+		Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::Dash, false);
 	}
-	DashAnimInstance.Reset();
+	ActiveCombat.Reset();
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 	if (bStarted)
 	{

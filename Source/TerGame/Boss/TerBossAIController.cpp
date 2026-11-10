@@ -43,6 +43,7 @@ void ABossAIController::StartCombat(AActor* InTarget)
 	EndCombat();
 	TargetActor = InTarget;
 	bCombatActive = true;
+	if (bFocusTargetDuringCombat) { SetFocus(InTarget, EAIFocusPriority::Gameplay); }
 	Boss->OnCombatStateChanged(true);
 	Boss->NotifyEncounterStarted(InTarget);
 	DecideNextAction(true);

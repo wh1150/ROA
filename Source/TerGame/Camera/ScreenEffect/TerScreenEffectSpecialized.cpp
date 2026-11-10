@@ -37,6 +37,16 @@ UTerScreenEffectDodgeWorldScan::UTerScreenEffectDodgeWorldScan()
 	StopBlendTime = 0.0f;
 }
 
+float UTerScreenEffectDodgeWorldScan::ResolveDuration(float RequestDuration) const
+{
+	if (GetLengthMode() == ETerScreenEffectLength::Request && RequestDuration > 0.0f)
+	{
+		const float Fade = FMath::IsFinite(Settings.FadeOutDuration) ? FMath::Max(0.0f, Settings.FadeOutDuration) : 0.0f;
+		return RequestDuration + Fade;
+	}
+	return Super::ResolveDuration(RequestDuration);
+}
+
 TSubclassOf<UTerScreenEffectChannel> UTerScreenEffectDodgeWorldScan::GetChannelClass() const
 {
 	return UTerScreenEffectChannel_DodgeWorldScan::StaticClass();

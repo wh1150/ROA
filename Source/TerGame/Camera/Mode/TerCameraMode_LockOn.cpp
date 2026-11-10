@@ -87,7 +87,7 @@ FRotator UTerCameraMode_LockOn::ComputeViewRotation(const FVector& PivotLocation
 	}
 	FramingBaseRotation.Pitch = FMath::ClampAngle(FramingBaseRotation.Pitch, ViewPitchMin, ViewPitchMax);
 	FramingBaseRotation = FramingBaseRotation.GetNormalized();
-	FramingPlayerLocation = GetPivotLocation();
+	FramingPlayerLocation = PivotLocation;
 	FramingTargetLocation = bHasTarget ? TargetLocation : FVector::ZeroVector;
 	bFramingValid = bHasTarget && UpdateFramingProjection();
 	FramingRotationLimit = FMath::Clamp(MaxFramingRotation, 0.0f, 90.0f);

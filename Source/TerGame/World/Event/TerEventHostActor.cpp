@@ -1,0 +1,22 @@
+#include "World/Event/TerEventHostActor.h"
+
+#include "Components/SceneComponent.h"
+#include "World/Event/TerEventCinematicReceiverComponent.h"
+#include "World/Event/TerEventReceiverComponent.h"
+#include "World/Progress/TerWorldProgressComponent.h"
+
+ATerEventHostActor::ATerEventHostActor()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	EventHost = CreateDefaultSubobject<UTerEventHostComponent>(TEXT("EventHost"));
+	// Subobject names are kept from the actor-host version so placed World Progress IDs still load.
+	WorldProgress = CreateDefaultSubobject<UTerWorldProgressComponent>(TEXT("WorldProgress"));
+	EventReceiver = CreateDefaultSubobject<UTerEventReceiverComponent>(TEXT("EventReceiver"));
+	CinematicReceiver = CreateDefaultSubobject<UTerEventCinematicReceiverComponent>(TEXT("CinematicReceiver"));
+}
+
+UTerEventHostComponent* ATerEventHostActor::GetEventHost() const
+{
+	return EventHost;
+}

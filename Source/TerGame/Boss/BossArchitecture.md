@@ -4,7 +4,7 @@
 
 ## 범위
 
-UE 5.8 / 단일 플레이 프로토타입의 C++ 기반이다. 현재 보스는 Crunch이며, 다음 보스도 `ABossBaseCharacter`를 상속할 수 있다.
+UE 5.8 / 단일 플레이 프로토타입의 C++ 기반이다. 현재 보스는 Crunch와 Stalker(Etasphera37)이며, 다음 보스도 `ABossBaseCharacter`를 상속할 수 있다.
 기존 `UTerAbilitySystemComponent`, `UTerGameplayAbility`, `UTerAttributeSet`, `UTerAbilitySet`을 활용한다.
 
 메시/AnimBP, Montage, Pattern Data, StateTree 에셋은 BP에서 연결한다. 아래 내용은 코드의 역할과 연결 기준이며, 모든 에셋의 현재 설정을 검증했다는 뜻은 아니다.
@@ -15,10 +15,11 @@ UE 5.8 / 단일 플레이 프로토타입의 C++ 기반이다. 현재 보스는 
 
 | 파일 | 역할 |
 |---|---|
-| BossBaseCharacter.h/.cpp | ASC 소유·초기화, Ability 부여, HP/Poise 상태 전환, 경직·사망 |
+| BossBaseCharacter.h/.cpp | ASC 소유·초기화, Ability 부여, HP/Poise 상태 전환, 경직·사망, Hurtbox 등록(`AddHurtbox`), 피해 단계 VFX, 전투 BGM(`CombatMusicTag`) |
 | Crunch/CrunchBossCharacter.h | Crunch 전용 파생 클래스. BP에서 에셋 지정 |
+| Stalker/TerStalkerBossCharacter.h/.cpp | Stalker 전용 파생 클래스. 몸통·포탑·다리 6개 Hurtbox. BP_BossEtasphera37에서 에셋 지정 |
 | BossAttributeSet.h/.cpp | `UTerMonsterAttributeSet`의 보스 에셋 호환용 하위 타입과 보스 기본값 |
-| BossAIController.h/.cpp | 명시적 타겟 지정, StateTree 시작/종료, 거리·각도, 공격 준비 중 회전 |
+| BossAIController.h/.cpp | 명시적 타겟 지정, StateTree 시작/종료, 거리·각도, 공격 준비 중 회전, 전투 중 타겟 포커스(`bFocusTargetDuringCombat`) |
 | BossPatternData.h | Ability 클래스, 이상적/물리적 거리, 점수, 태그 조건 |
 | BossPatternSelectorComponent.h/.cpp | GAS 활성화 가능 여부 필터, 거리 점수, 최근 패턴 감점, 가중치 추첨 |
 | BossAttackAbility.h/.cpp | Montage 실행, GAS Commit, 이벤트 수신, 방향 확정, 취소 시 회전 복구 |
@@ -60,6 +61,7 @@ classDiagram
         +OnStaggerStarted()
     }
     class ACrunchBossCharacter
+    class AStalkerBossCharacter
     class BP_BossCrunch {
         <<Blueprint>>
         Crunch Mesh
@@ -138,6 +140,7 @@ classDiagram
     IAbilitySystemInterface <|.. ABossBaseCharacter
     ABossBaseCharacter <|-- ACrunchBossCharacter
     ACrunchBossCharacter <|-- BP_BossCrunch
+    ABossBaseCharacter <|-- AStalkerBossCharacter
     ABossBaseCharacter *-- UTerAbilitySystemComponent
     ABossBaseCharacter *-- UBossAttributeSet
     ABossBaseCharacter *-- UBossPatternSelectorComponent
@@ -338,7 +341,7 @@ Combat
 
 ## 시트와 DT/DA
 
-보스 공통 값은 `Boss Balance Data Parser.TargetTable`에 지정한 DT에 저장한다. BP_BossCrunch의 BalanceRow로 자신의 행을 선택한다.
+보스 공통 값은 `Boss Balance Data Parser.TargetTable`에 지정한 DT에 저장한다. 각 보스 BP(BP_BossCrunch, BP_BossEtasphera37 등)의 BalanceRow로 자신의 행을 선택한다. 선택 열(AttackTurnSpeed/AttackFacingTolerance)을 시트에서 생략하면 같은 행의 기존 DT 값을 유지하고, 새 행은 C++ 기본값(180/15)을 쓴다.
 Controller의 공통 수치는 StartCombat 때 생성된 인스턴스에 적용한다. BP Class Defaults의 값은 DT가 없을 때 사용할 기본값이므로 시트 로드로 바뀌지 않는다. TurnToTargetSpeed는 회전 몽타주가 없는 경우에 적용한다. 몽타주가 있으면 재생 시간에 맞춰 회전한다.
 패턴은 `Boss Pattern Balance Data Parser.TargetTable`에 패턴 DT를, TargetPatterns에 갱신할 DA들을 연결한다. 시트 RowName과 DA PatternID를 맞춘다. 로드 범위는 마지막 열까지 포함한다.
 

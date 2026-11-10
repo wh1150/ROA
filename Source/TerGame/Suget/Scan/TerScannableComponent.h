@@ -5,7 +5,7 @@
 
 #include "TerScannableComponent.generated.h"
 
-/** Marks an actor as a local scan target and provides the information shown to the scanning player. */
+// --- Marks an actor as a local scan target and provides the information shown to the scanning player.
 UCLASS(ClassGroup=(Ter), meta=(BlueprintSpawnableComponent))
 class TERGAME_API UTerScannableComponent : public UActorComponent
 {
@@ -31,18 +31,18 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan")
 	FTerScannableInfo ScannableInfo;
 
-	/** Local offset from the owning actor used for the scan marker. */
+	// --- Local offset from the owning actor used for the scan marker.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan")
 	FVector MarkerOffset = FVector::ZeroVector;
 
-	/** HUD point color, independent of the outline. */
+	// --- HUD point color, independent of the outline.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan")
 	FLinearColor MarkerColor = FLinearColor(1.0f, 0.75f, 0.05f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Outline")
 	FLinearColor OutlineColor = FLinearColor(0.25f, 0.8f, 1.0f);
 
-	/** Screen-space sampling width in pixels, independent of target distance. Zero hides the outline. */
+	// --- Screen-space sampling width in pixels, independent of target distance. Zero hides the outline.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Scan|Outline", meta=(ClampMin="0.0", UIMax="8.0"))
 	float OutlineThickness = 1.5f;
 };

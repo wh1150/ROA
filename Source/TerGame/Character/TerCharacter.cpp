@@ -18,16 +18,17 @@
 #include "Player/Component/TerLookAtComponent.h"
 #include "Player/Component/TerInteractionComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
-#include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
+#include "Player/Combat/PlayerAttack/TerPlayerAttackComponent.h"
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
 #include "Player/Component/TerEquipmentActorComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
+#include "VFX/TerPlayerAfterimageComponent.h"
+#include "VFX/TerPlayerShieldVFXComponent.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "Player/Abilities/TerGameplayAbility_Rest.h"
-#include "VFX/TerPlayerShieldVFXComponent.h"
 #include "AI/Perception/TerSightHeightPolicy.h"
 #include "AISystem.h"
 #include "CollisionQueryParams.h"
@@ -58,11 +59,12 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 {
 	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Player"));
 	WeaponPresentationComponent = CreateDefaultSubobject<UTerWeaponPresentationComponent>(TEXT("PresentationComponent"));
+	AfterimageComponent = CreateDefaultSubobject<UTerPlayerAfterimageComponent>(TEXT("AfterimageComponent"));
 	EquipmentActorComponent = CreateDefaultSubobject<UTerEquipmentActorComponent>(TEXT("EquipmentActorComponent"));
 	ComboComponent = CreateDefaultSubobject<UTerChargeComboComponent>(TEXT("ComboComponent"));
 	SoundCatalogComponent = CreateDefaultSubobject<UTerSoundCatalogComponent>(TEXT("SoundCatalogComponent"));
 
-	AttackTraceComponent = CreateDefaultSubobject<UTerAttackTraceComponent>(TEXT("AttackTraceComponent"));
+	AttackTraceComponent = CreateDefaultSubobject<UTerPlayerAttackComponent>(TEXT("AttackTraceComponent"));
 	AttackAreaComponent = CreateDefaultSubobject<UTerAttackAreaComponent>(TEXT("AttackAreaComponent"));
 
 	// Keep the legacy subobject FName so existing Blueprint component templates retain identity.
@@ -198,6 +200,7 @@ void ATerCharacter::Input_Move(const FInputActionValue& Value)
 	{
 		// Moving after a guard reaction's CanMove cuts the rest of that montage.
 		Combat->StopCanMoveReactionMontage();
+		Combat->StopHitRecoveryMontage();
 	}
 	const FVector2D Input = GetTerCharacterMovement()->GetMovementInputScaleValue(Value.Get<FVector2D>());
 	const FRotator YawRotation(0.0, GetTerCharacterMovement()->GetMovementReferenceYaw(), 0.0);
@@ -220,6 +223,7 @@ void ATerCharacter::Input_MoveWorldSpace(const FInputActionValue& Value)
 	if (UTerPlayerCombatComponent* Combat = GetPlayerCombatComponent())
 	{
 		Combat->StopCanMoveReactionMontage();
+		Combat->StopHitRecoveryMontage();
 	}
 	const FVector2D Input = Value.Get<FVector2D>().GetSafeNormal();
 	AddMovementInput(FVector::RightVector, Input.X);
@@ -354,7 +358,10 @@ void ATerCharacter::InitializeAbilitySystem()
 		PoiseComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 		CombatComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 		DamageReceiverComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
-		ShieldVFXComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
+		if (ShieldVFXComponent->SurfaceOverlayMaterial)
+		{
+			ShieldVFXComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
+		}
 		TerPlayerState->GrantAbilitySets();
 	}
 

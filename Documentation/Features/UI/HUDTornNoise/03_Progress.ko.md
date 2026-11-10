@@ -55,3 +55,16 @@
 - 빌드 Succeeded: Saved/Logs/HUDEffectsCleanup_Build.log. 자동 테스트 Ter.UI.HUDNoise.DeathPresentation Success: 블링크 on/off, 조기 Collapse 방지, 완료 1회 처리, Reset, 0초, MI 없는 종료, 4개 프로필 분리 확인.
 - 화면 캡처/실제 사망 전투/패키징은 이번 정리에서 미검증. CPU/GPU 시간은 미측정.
 - 이전 테스트에도 있던 M_InventoryBodyLeaders/M_TargetInfoLeader 기본 참조 누락 로그는 이번 변경과 별개이며 수정하지 않음.
+
+
+## 전체 HUD Noise Surface 이관
+
+- 구현: TerHUDNoiseSurfaceWidget, WBP_HUDNoiseSurface에 기존 노이즈·사망 처리 이동.
+- 구현: 기존 루트 부모 복귀 및 불필요한 TerHUDNoiseRootLayout 제거. BP NamedSlot으로 HUDGroup 탑재.
+- 보존: 네 이벤트 프로필·커브·사망 대기/기간/횟수, 메뉴/모달 제외, 기존 Experience 등록.
+- 검증 완료: 기존 클래스 제거 후 TerGameEditor 빌드 성공. Ter.UI.HUDNoise.DeathPresentation 성공.
+- PIE 검증: 단일 Noise Surface/HUDContent 연결, 실제 Pawn 라우터 요청 후 Hit=0.15 / ShieldBreak=0.7 / Death=0.7 반영.
+- PIE 검증: 일시정지 시 NoiseAge 유지, 해제 후 사망 HUD Collapsed/Opacity 0, MenuLayer는 별도 표시 유지.
+- BP 검증: Root/NoiseSurface BS_UP_TO_DATE. 기존 프로필·커브·사망 1.3초 대기/0.2초 점멸/3회 보존.
+- 자동 테스트는 Pawn 표시 초기화와 프로필·커브·완료 동작을 검증한다. 실제 리스폰 입력 전체 흐름은 이번에 별도 재현하지 않음.
+- 정적 비용 확인: 기존 전체 HUD Retainer 하나를 교체, 추가 전체 화면 캡처 없음. 실제 CPU/GPU 성능 측정은 미실행.

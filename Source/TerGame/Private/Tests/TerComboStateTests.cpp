@@ -4,7 +4,7 @@
 #include "Abilities/GameplayAbility.h"
 #include "GameplayAbilitySpec.h"
 #include "Items/TerItemTags.h"
-#include "Player/Combat/Combo/TerAnimNotifyState_CanDash.h"
+#include "Player/Combat/Combo/Notify/State/TerAnimNotifyState_CanDash.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/TerPlayerTags.h"
 

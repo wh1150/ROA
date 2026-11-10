@@ -1,6 +1,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Character/TerCharacter.h"
@@ -29,11 +30,25 @@ bool FTerShieldProjectilePoolTest::RunTest(const FString& Parameters)
 	ATerCharacter* Player = Cast<ATerCharacter>(UGameplayStatics::GetPlayerPawn(World, 0));
 	if (!TestNotNull(TEXT("Player exists"), Player)) { return false; }
 	UTerPlayerCombatComponent* Combat = Player->FindComponentByClass<UTerPlayerCombatComponent>();
-	UTerPlayerShieldVFXComponent* VFX = Player->FindComponentByClass<UTerPlayerShieldVFXComponent>();
 	UTerPlayerAbilitySystemComponent* ASC = Player->GetTerAbilitySystemComponent();
 	UTerPlayerDamageReceiverComponent* Receiver = Player->FindComponentByClass<UTerPlayerDamageReceiverComponent>();
-	if (!TestNotNull(TEXT("Player combat"), Combat) || !TestNotNull(TEXT("Shield VFX"), VFX)
-		|| !TestNotNull(TEXT("Player ASC"), ASC) || !TestNotNull(TEXT("Player damage receiver"), Receiver)) { return false; }
+	if (!TestNotNull(TEXT("Player combat"), Combat)
+		|| !TestNotNull(TEXT("Player ASC"), ASC)
+		|| !TestNotNull(TEXT("Player damage receiver"), Receiver)) { return false; }
+	UTerPlayerShieldVFXComponent* VFX = Player->FindComponentByClass<UTerPlayerShieldVFXComponent>();
+	const bool bCreatedVFX = VFX == nullptr;
+	if (bCreatedVFX)
+	{
+		VFX = NewObject<UTerPlayerShieldVFXComponent>(Player);
+		Player->AddInstanceComponent(VFX);
+		VFX->RegisterComponent();
+	}
+	VFX->InitializeWithAbilitySystem(ASC);
+	ON_SCOPE_EXIT
+	{
+		if (bCreatedVFX) { VFX->DestroyComponent(); }
+		else if (!VFX->SurfaceOverlayMaterial) { VFX->UninitializeFromAbilitySystem(); }
+	};
 	UClass* Class = LoadClass<ATerShieldProjectileTestActor>(nullptr,
 		TEXT("/Game/Ter/VFX/Test/ShieldProjectiles/BP_TerShieldProjectileEmitter.BP_TerShieldProjectileEmitter_C"));
 	if (!TestNotNull(TEXT("Placeable Blueprint exists"), Class)) { return false; }

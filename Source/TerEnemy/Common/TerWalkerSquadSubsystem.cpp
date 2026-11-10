@@ -62,17 +62,23 @@ void UTerWalkerSquadSubsystem::ReportPlayerDetected(ATerWalkerCharacter* Reporte
 	if (!IsValid(Reporter) || !Reporter->HasAuthority() || !IsValid(Player) || !Reporter->CombatComponent || Reporter->CombatComponent->IsDead()) return;
 	const auto* PlayerASC = Player->GetAbilitySystemComponent();
 	if (PlayerASC && PlayerASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead)) return;
+	
 	const int32* SquadIndex = EnemyToSquadIndex.Find(Reporter);
 	if (!SquadIndex || !Squads.IsValidIndex(*SquadIndex))
 	{
-		// Runtime spawns remain unassigned; they can still engage independently.
 		if (Reporter->TargetPlayer == Player) return;
 		Reporter->OnSquadEngaged(Player);
 	}
 	else
 	{
 		FEnemySqaud& Squad = Squads[*SquadIndex];
-		if (Squad.bPlayerDiscovered) return;
+		if (Squad.bPlayerDiscovered)
+		{
+			// 스쿼드 발견 알림과 개별 Walker의 재교전을 분리한다.
+			// 이미 플레이어를 발견한 스쿼드에서도 타깃을 잃은 개체는 복구하기 위함.
+			if (Reporter->TargetPlayer != Player) Reporter->OnSquadEngaged(Player);
+			return;
+		}
 		Squad.bPlayerDiscovered = true;
 		for (ATerWalkerCharacter* Enemy : Squad.Members)
 		{

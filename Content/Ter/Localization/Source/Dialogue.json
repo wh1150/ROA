@@ -398,6 +398,28 @@
 					}
 				},
 				{
+					"key": "Text.G3AF4F49544A88B06F7A8F7B251514E9F",
+					"source": "어쩌라고 이건 에러 메시지야",
+					"metadata":
+					{
+						"DialogueId": "Test.EventSystemTest",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/EventSystemTest.dialogue.json",
+						"NodeId": "Node.G3AF4F49544A88B06F7A8F7B251514E9F",
+						"SpeakerId": "Suget"
+					}
+				},
+				{
+					"key": "Text.G3AF71B5943D8A6B5CBD02EBB7394AC22",
+					"source": "좀 치네",
+					"metadata":
+					{
+						"DialogueId": "Test.EventSystemTest",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/EventSystemTest.dialogue.json",
+						"NodeId": "Node.G3AF71B5943D8A6B5CBD02EBB7394AC22",
+						"SpeakerId": "Suget"
+					}
+				},
+				{
 					"key": "Text.G4FABF37341F52929AD678A9766015A6B",
 					"source": "텍스트2",
 					"metadata":
@@ -405,6 +427,17 @@
 						"DialogueId": "NewDialogue",
 						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/NewDialogue.dialogue.json",
 						"NodeId": "Node.G4FABF37341F52929AD678A9766015A6B",
+						"SpeakerId": "Player"
+					}
+				},
+				{
+					"key": "Text.G853496CC44153550F3D68C82D056F53A",
+					"source": "뭐라고 말 좀 해봐 스겟",
+					"metadata":
+					{
+						"DialogueId": "Test.EventSystemTest",
+						"DialogueSource": "Content/Ter/Localization/Dialogue/Source/Test/EventSystemTest.dialogue.json",
+						"NodeId": "Node.G853496CC44153550F3D68C82D056F53A",
 						"SpeakerId": "Player"
 					}
 				},

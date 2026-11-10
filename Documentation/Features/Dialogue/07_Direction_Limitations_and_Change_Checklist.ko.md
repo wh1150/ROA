@@ -29,6 +29,7 @@
 | 저장 | stable persistent Line/Choice Snapshot v3, 완료 결과/로컬 값 | live Action/QTE/parallel 체크포인트, managed Session restore entry point |
 | Provider | class descriptor dropdown + runtime instance | 클래스의 모든 property를 자동 노출/인스턴스 자동 생성하는 게임 DI |
 | 음성 | optional async SoundBase 재생/오류 통지 | voice 길이 자동 Timed 동기화, lip sync/VO 자산 제작 서비스 |
+| 이벤트 대사 | CinematicOnly Timed Line 자막 메시지, continueImmediately, 단일 표시·최상위 End 대기 | 자막 위젯, 자동 대사 큐, Parallel 갈래 Line, 별도 Script 시작 Action, 즉시 진행 중 snapshot |
 | UI metadata | style/cue/emotion/motion 전달, Plain/RichText 타이핑 모드 | LetterBox의 모든 태그 애니메이션 자동 실행/RichTextBlock decorator 렌더링 |
 | 네트워크 | 로컬 GameplayMessageSubsystem + world 필터 | RPC/replicated session authority/multiplayer choice 합의 |
 | 게임 UI | primary local player 세션 Dialogue, TerUI policy/layer | 두 번째 local player managed UI(현재 거부)/여러 플레이어 presentation 공유 |
@@ -75,12 +76,12 @@ ActionTag/type 변경, source reload/delete, graph rebuild가 기존 Details의 
 | 버전 | 현재 | 바뀔 때 필요한 작업 |
 |---|---|---|
 | RuleSet version | 1 | 경로/Rule parser·migration 계약 |
-| source schema | 10 (지원 4–10) | source parser/writer/schema/migration/generated validator |
-| CompilerVersion | 9 | 출력 의미 변경 시 증분 캐시 무효화 |
+| source schema | 11 (지원 4–11) | source parser/writer/schema/migration/generated validator |
+| CompilerVersion | 10 | 출력 의미 변경 시 증분 캐시 무효화 |
 | Snapshot | 3 | serializer/fingerprint/game save 호환·명시 restart/migration |
 | Action request/result | schema별 독립 version | Settings/Receiver/parser/result serializer/기존 콘텐츠 |
 
-일반 schema 확장을 compiler version 숫자만 올려 처리하지 않는다. 반대로 모든 필드 추가마다 원문 번역 키를 재발급하지 않는다. v5=format bindings, v6=typed action, v7=Delay/Cinematic, v8=UI visibility, v9=structured parallel, v10=results/skip 확장의 구분을 고려한다.
+일반 schema 확장을 compiler version 숫자만 올려 처리하지 않는다. 반대로 모든 필드 추가마다 원문 번역 키를 재발급하지 않는다. v5=format bindings, v6=typed action, v7=Delay/Cinematic, v8=UI visibility, v9=structured parallel, v10=results/skip, v11=Timed Line 즉시 진행 확장의 구분을 고려한다.
 
 Fork는 legacy JSON/enum 호환을 위해 남아 있다. 팔레트에서는 제거됐다. 기존 UITestExpandedNodes에 Fork JSON이 있다고 신규 팔레트에 다시 추가하지 않는다. enum을 삭제/순서 변경하여 기존 uasset serialization을 깨뜨리지 않는다. 레거시 Fork 원본 정리는 별도 source migration 요청에서 수행한다.
 

@@ -47,6 +47,7 @@ public class TerGame : ModuleRules
 				"LevelSequence",
 				"MovieScene",
 				"CinematicCamera",
+				"Text3D",
 			}
 		);
 
@@ -72,13 +73,14 @@ public class TerGame : ModuleRules
 				"RHI",
 				"GeometryCore",
 				"GeometryFramework",
+				"CableComponent",
 			}
 		);
 
 		// Uncomment if you are using Slate UI
 		if (Target.bBuildEditor)
 		{
-			PrivateDependencyModuleNames.AddRange(new string[] { "StateTreeEditorModule", "StateTreeDeveloper", "PropertyBindingUtils" });
+			PrivateDependencyModuleNames.AddRange(new string[] { "StateTreeEditorModule", "StateTreeDeveloper", "PropertyBindingUtils", "UnrealEd" });
 		}
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 		

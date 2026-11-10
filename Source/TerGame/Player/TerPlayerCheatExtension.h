@@ -6,7 +6,7 @@
 #include "TerPlayerCheatExtension.generated.h"
 
 class UTerPlayerCombatComponent;
-struct FTerCombatReactionResult;
+struct FGameplayTag;
 
 /** Development-only commands for the owning controller's current player pawn. */
 UCLASS()
@@ -39,7 +39,7 @@ public:
 	UFUNCTION(Exec)
 	void TerPlayerInfiniteShield(int32 Enabled = 1);
 
-	/** Direction in degrees relative to the player: 0 front, 90 right, 180 back. */
+	/** Applies damage 1 and Poise damage 100. Direction: 0 front, 90 right, 180 back. */
 	UFUNCTION(Exec)
 	void TerPlayerHitSmall(float DirectionDegrees = 0.0f);
 
@@ -50,9 +50,9 @@ public:
 	void TerPlayerHitLarge(float DirectionDegrees = 0.0f);
 
 	UFUNCTION(Exec)
-	void TerPlayerGuardBreak(float DirectionDegrees = 0.0f);
+	void TerPlayerHitFalldown(float DirectionDegrees = 0.0f);
 
 private:
 	UTerPlayerCombatComponent* GetPlayerCombat() const;
-	void RequestReaction(const FTerCombatReactionResult& Result, float DirectionDegrees);
+	void RequestCombatHit(FGameplayTag ReactionStage, float DirectionDegrees);
 };

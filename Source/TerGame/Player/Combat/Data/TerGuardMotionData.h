@@ -73,7 +73,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Impact", meta=(ClampMin="0.0", ClampMax="1.0"))
 	float PerfectGuardPushbackMultiplier = 0.5f;
 
-	/** 일반 가드 중 Heavy.GuardKnockback(Ter.Combat.Reaction.Heavy.GuardKnockback) 공격을 막았을 때 가드 피격 몽타주 대신 재생합니다. 일반 Heavy는 일반 가드 피격입니다. 비우면 Heavy.GuardKnockback도 일반 가드 피격으로 처리합니다. 퍼펙트 가드에는 적용하지 않습니다. */
+	/** 일반 가드 중 Falldown.GuardKnockback 공격을 막았을 때 재생합니다. 일반 Falldown이나 퍼펙트 가드에는 적용하지 않으며, 비우면 일반 가드 피격을 사용합니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy")
 	TObjectPtr<UAnimMontage> HeavyGuardHitMontage = nullptr;
 

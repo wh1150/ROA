@@ -42,6 +42,9 @@ void ATerEnemySpawner::BeginPlay()
 	bProgressResolved = false;
 	bEnemyClassReady = false;
 	bEnemyClassLoadFailed = false;
+	bEventSpawnRequested = false;
+	bCombatReady = false;
+	bSpawnFailed = false;
 	ProgressComponent = nullptr;
 	RuntimeSpawnerKey = FName(*GetPathName());
 	Super::BeginPlay();
@@ -66,6 +69,7 @@ void ATerEnemySpawner::BeginPlay()
 		if (!ProgressComponent)
 		{
 			UE_LOG(LogTer, Error, TEXT("Enemy spawner %s requires a Defeated world-progress component."), *GetPathName());
+			FailSpawn();
 			return;
 		}
 		ProgressComponent->OnProgressResolved.AddUniqueDynamic(this, &ThisClass::HandleProgressResolved);
@@ -79,6 +83,7 @@ void ATerEnemySpawner::BeginPlay()
 	if (!ExperienceManager)
 	{
 		UE_LOG(LogTer, Error, TEXT("Enemy spawner %s requires an Experience manager before loading its enemy class."), *GetPathName());
+		FailSpawn();
 		return;
 	}
 	const uint64 Generation = PlayGeneration;
@@ -103,6 +108,7 @@ void ATerEnemySpawner::BeginEnemyClassLoad()
 	{
 		bEnemyClassLoadFailed = true;
 		UE_LOG(LogTer, Error, TEXT("Enemy spawner %s has no EnemyClass."), *GetPathName());
+		FailSpawn();
 		return;
 	}
 	const uint64 Generation = PlayGeneration;
@@ -118,6 +124,7 @@ void ATerEnemySpawner::BeginEnemyClassLoad()
 				bEnemyClassLoadFailed = true;
 				UE_LOG(LogTer, Error, TEXT("Enemy spawner %s failed to load %s: expected a concrete Pawn with AbilitySystemInterface."),
 					*GetPathName(), *EnemyClass.ToString());
+				FailSpawn();
 				return;
 			}
 			bEnemyClassReady = true;
@@ -131,6 +138,7 @@ void ATerEnemySpawner::BeginEnemyClassLoad()
 	{
 		bEnemyClassLoadFailed = true;
 		UE_LOG(LogTer, Error, TEXT("Enemy spawner %s could not request %s."), *GetPathName(), *EnemyClass.ToString());
+		FailSpawn();
 	}
 }
 
@@ -146,10 +154,83 @@ bool ATerEnemySpawner::IsCompleted() const
 	return bNeverRespawnAfterDefeat && ProgressComponent && ProgressComponent->IsCompleted();
 }
 
+ETerEnemySpawnResult ATerEnemySpawner::GetSpawnResult() const
+{
+	if (!HasAuthority() || bEndingPlay || IsActorBeingDestroyed() || bResetRequested)
+	{
+		return ETerEnemySpawnResult::Failed;
+	}
+	const UTerWorldResetSubsystem* Reset = GetWorld() ? GetWorld()->GetSubsystem<UTerWorldResetSubsystem>() : nullptr;
+	if (bDeathNotified || IsCompleted()
+		|| (!bNeverRespawnAfterDefeat && Reset && Reset->IsEnemyDefeated(RuntimeSpawnerKey)))
+	{
+		return ETerEnemySpawnResult::AlreadyDefeated;
+	}
+	if ((!HasActorBegunPlay() && !IsActorBeginningPlay()) || bSpawnFailed || bEnemyClassLoadFailed)
+	{
+		return ETerEnemySpawnResult::Failed;
+	}
+	if (bCombatReady && IsValid(SpawnedEnemy))
+	{
+		return ETerEnemySpawnResult::CombatReady;
+	}
+	return ETerEnemySpawnResult::Pending;
+}
+
+ETerEnemySpawnResult ATerEnemySpawner::RequestSpawn()
+{
+	const ETerEnemySpawnResult Result = GetSpawnResult();
+	if (Result != ETerEnemySpawnResult::Pending)
+	{
+		return Result;
+	}
+	if (bWaitForEventSpawn && !bEventSpawnRequested)
+	{
+		bEventSpawnRequested = true;
+		bInitialized = false;
+	}
+	ProcessSpawnRequest();
+	return GetSpawnResult();
+}
+
+void ATerEnemySpawner::NotifyCombatReady(APawn* Enemy)
+{
+	if (!HasAuthority() || bEndingPlay || bResetRequested || bDeathNotified || bCombatReady
+		|| !IsValid(Enemy) || Enemy != SpawnedEnemy || Enemy->IsActorBeingDestroyed())
+	{
+		return;
+	}
+	bCombatReady = true;
+	OnSpawnedEnemyCombatReady.Broadcast(Enemy);
+	NotifySpawnStateChanged();
+}
+
+void ATerEnemySpawner::FailSpawn()
+{
+	bSpawnFailed = true;
+	NotifySpawnStateChanged();
+}
+
+void ATerEnemySpawner::NotifySpawnStateChanged()
+{
+	// The host cancels on the same reset message. Do not run an Action failure branch first.
+	if (!bDispatchingReset)
+	{
+		OnSpawnStateChanged.Broadcast(this);
+	}
+}
+
 void ATerEnemySpawner::HandleWorldReset(FGameplayTag Channel, const FTerWorldResetMessage& Message)
 {
-	if (Message.World != GetWorld() || !HasAuthority() || bEndingPlay) return;
+	if (Message.World != GetWorld() || !HasAuthority() || bEndingPlay)
+	{
+		return;
+	}
+	TGuardValue<bool> ResetNotificationGuard(bDispatchingReset, true);
 	GetWorldTimerManager().ClearTimer(DeferredDefeatTimer);
+	bEventSpawnRequested = false;
+	bCombatReady = false;
+	bSpawnFailed = false;
 	bResetRequested = true;
 	if (bProcessingSpawn)
 	{
@@ -171,6 +252,10 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 		TGuardValue<bool> CleanupGuard(bProcessingSpawn, true);
 		DestroySpawnedEnemy();
 	}
+	if (bResetRequested)
+	{
+		bDeathNotified = false;
+	}
 	const UTerWorldResetSubsystem* Reset = GetWorld()->GetSubsystem<UTerWorldResetSubsystem>();
 	if (bEndingPlay || IsActorBeingDestroyed() || (Reset && Reset->IsEnemySpawnHeld()) ||
 		!bExperienceReady || !bProgressResolved || (bInitialized && !bResetRequested)) return;
@@ -181,11 +266,18 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 	{
 		bResetRequested = false;
 		bInitialized = true;
+		NotifySpawnStateChanged();
 		return;
 	}
 	if (!bEnemyClassReady)
 	{
 		BeginEnemyClassLoad();
+		return;
+	}
+	if (bWaitForEventSpawn && !bEventSpawnRequested)
+	{
+		bResetRequested = false;
+		bInitialized = true;
 		return;
 	}
 	UClass* Class = EnemyClass.Get();
@@ -202,6 +294,7 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 	if (!Enemy)
 	{
 		UE_LOG(LogTer, Error, TEXT("Enemy spawner %s failed to spawn %s."), *GetPathName(), *EnemyClass.ToString());
+		FailSpawn();
 		return;
 	}
 	SpawnedEnemy = Enemy;
@@ -214,6 +307,7 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 	{
 		UE_LOG(LogTer, Error, TEXT("Enemy spawner %s: spawned enemy has no AI controller. Check AutoPossessAI and AIControllerClass in its Blueprint."), *GetPathName());
 		DestroySpawnedEnemy();
+		FailSpawn();
 		return;
 	}
 	UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Enemy);
@@ -221,12 +315,14 @@ void ATerEnemySpawner::ProcessSpawnRequest()
 	{
 		UE_LOG(LogTer, Error, TEXT("Enemy spawner %s: spawned enemy has no ASC for death notifications."), *GetPathName());
 		DestroySpawnedEnemy();
+		FailSpawn();
 		return;
 	}
 	EnemyAbilitySystem = ASC;
 	EnemyDeathHandle = ASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &ThisClass::HandleEnemyDeath);
 	HandleEnemyDeath(TerCombatGameplayTags::State_Dead, ASC->GetTagCount(TerCombatGameplayTags::State_Dead));
+	NotifyCombatReady(Enemy);
 }
 
 void ATerEnemySpawner::HandleSpawnHoldReleased(bool bResumeSpawning)
@@ -240,6 +336,7 @@ void ATerEnemySpawner::HandleSpawnHoldReleased(bool bResumeSpawning)
 		// Failed player replacement must not activate pending enemies against an absent avatar.
 		bResetRequested = false;
 		bInitialized = true;
+		FailSpawn();
 	}
 }
 
@@ -265,6 +362,7 @@ void ATerEnemySpawner::HandleEnemyDeath(FGameplayTag Tag, int32 NewCount)
 			if (bEndingPlay || IsActorBeingDestroyed() || !Enemy.IsValid() || SpawnedEnemy != Enemy.Get()) return;
 			TGuardValue<bool> NotificationGuard(bProcessingSpawn, true);
 			OnSpawnedEnemyDefeated.Broadcast(Enemy.Get());
+			NotifySpawnStateChanged();
 		}));
 	}
 }
@@ -281,6 +379,7 @@ void ATerEnemySpawner::UnbindEnemyDeath()
 
 void ATerEnemySpawner::DestroySpawnedEnemy()
 {
+	bCombatReady = false;
 	GetWorldTimerManager().ClearTimer(DeferredDefeatTimer);
 	UnbindEnemyDeath();
 	APawn* Enemy = SpawnedEnemy;
@@ -300,12 +399,18 @@ void ATerEnemySpawner::DestroySpawnedEnemy()
 void ATerEnemySpawner::HandleSpawnedEnemyDestroyed(AActor* Actor)
 {
 	if (Actor != SpawnedEnemy) return;
+	if (!bDeathNotified)
+	{
+		bSpawnFailed = true;
+	}
 	GetWorldTimerManager().ClearTimer(DeferredDefeatTimer);
 	UnbindEnemyDeath();
 	SpawnedEnemy = nullptr;
 	AAIController* Controller = SpawnedController;
 	SpawnedController = nullptr;
+	bCombatReady = false;
 	if (IsValid(Controller)) Controller->Destroy();
+	NotifySpawnStateChanged();
 }
 
 void ATerEnemySpawner::HandleEnemyControllerChanged(APawn* Pawn, AController* OldController, AController* NewController)
@@ -318,6 +423,11 @@ void ATerEnemySpawner::HandleEnemyControllerChanged(APawn* Pawn, AController* Ol
 void ATerEnemySpawner::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	bEndingPlay = true;
+	if (EndPlayReason == EEndPlayReason::Destroyed || EndPlayReason == EEndPlayReason::RemovedFromWorld)
+	{
+		NotifySpawnStateChanged();
+	}
+
 	++PlayGeneration;
 	if (EnemyClassLoad)
 	{

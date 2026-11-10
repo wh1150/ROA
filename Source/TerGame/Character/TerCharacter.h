@@ -19,7 +19,7 @@ class UTerCameraComponent;
 class UTerCameraMode_Focus;
 class UTerLockOnComponent;
 class UTerLookAtComponent;
-class UTerAttackTraceComponent;
+class UTerPlayerAttackComponent;
 class UTerAttackAreaComponent;
 class UTerDamageReceiverComponent;
 class UTerPoiseComponent;
@@ -28,6 +28,7 @@ class UTerPlayerCombatComponent;
 class UTerPlayerShieldVFXComponent;
 class UTerInteractionComponent;
 class UTerEquipmentActorComponent;
+class UTerPlayerAfterimageComponent;
 class UInputAction;
 struct FInputActionValue;
 struct FTerCombatStateMessage;
@@ -74,12 +75,15 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Character")
 	UTerWeaponPresentationComponent* GetWeaponPresentationComponent() const { return WeaponPresentationComponent; }
 	UTerEquipmentActorComponent* GetEquipmentActorComponent() const { return EquipmentActorComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Afterimage")
+	UTerPlayerAfterimageComponent* GetAfterimageComponent() const { return AfterimageComponent; }
 	
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerComboComponent* GetComboComponent() const;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
-	UTerAttackTraceComponent* GetAttackTraceComponent() const { return AttackTraceComponent; }
+	UTerPlayerAttackComponent* GetAttackTraceComponent() const { return AttackTraceComponent; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerAttackAreaComponent* GetAttackAreaComponent() const { return AttackAreaComponent; }
@@ -148,14 +152,11 @@ private:
 	FDelegateHandle CameraSprintStateListener;
 	bool bCameraPolicyInitialized = false;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Shield VFX", meta=(AllowPrivateAccess="true"))
-	TObjectPtr<UTerPlayerShieldVFXComponent> ShieldVFXComponent;
-
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerComboComponent> ComboComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
-	TObjectPtr<UTerAttackTraceComponent> AttackTraceComponent;
+	TObjectPtr<UTerPlayerAttackComponent> AttackTraceComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerAttackAreaComponent> AttackAreaComponent;
@@ -174,6 +175,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerCombatComponent> CombatComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Shield VFX", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerPlayerShieldVFXComponent> ShieldVFXComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Camera", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerCameraComponent> CameraComponent;
@@ -217,6 +221,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category="Ter|Presentation")
 	TObjectPtr<UTerWeaponPresentationComponent> WeaponPresentationComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Afterimage", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerPlayerAfterimageComponent> AfterimageComponent;
 
 	/** Spawns the actors the player's equipment requires, such as the cooperative attack device. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Equipment", meta=(AllowPrivateAccess="true"))

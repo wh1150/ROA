@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Interaction/Action/TerInteractionAction.h"
+#include "Interaction/TerRestTypes.h"
 #include "TerInteractionAction_Rest.generated.h"
 
 UENUM(BlueprintType)
@@ -31,7 +32,17 @@ public:
 	static bool StartSeatedAtRestPoint(ATerCharacter* Interactor, AActor* Target, bool bPerformRestProcessing = false, bool bDeferExitInput = false);
 	static UTerInteractionAction_Rest* FindRestAction(ATerCharacter* Interactor, AActor* Target, bool bRequireExecutable = true);
 
-	FTransform GetSeatTransform(const ATerCharacter* Interactor, const AActor* Target) const;
+	bool ResolvePlacement(const ATerCharacter* Interactor, AActor* Target, bool bDefaultSide, FTerRestPlacement& OutPlacement) const;
+	bool CanStartSeatTransition(const ATerCharacter* Interactor, AActor* Target, const FTerRestPlacement& Placement) const;
+	static void GetRestCollisionActors(AActor* Target, TArray<AActor*>& OutActors);
+	static bool IsStandingPlacementClear(const ATerCharacter* Interactor, const FTransform& Transform,
+		FString* OutFailureReason = nullptr, AActor* IgnoredRestPoint = nullptr);
+	static bool IsTransitionPathClear(const ATerCharacter* Interactor, AActor* Target,
+		const FTransform& Start, const FTransform& End, FString* OutFailureReason = nullptr);
+	float GetApproachAcceptanceRadius() const
+	{
+		return ApproachAcceptanceRadius;
+	}
 	UAnimMontage* GetSeatedLoopMontage() const { return SeatedLoopMontage; }
 	UAnimMontage* GetStandMontage() const { return StandMontage; }
 	float GetCoverTimeout() const { return CoverTimeout; }
@@ -53,9 +64,16 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="RestAction|Seat", meta=(EditCondition="SeatMode == ETerRestSeatMode::FaceCenter"))
 	float CenterSeatHeightOffset = 0.0f;
 
-	/** Local capsule-origin transform, not the mesh's seated pelvis position. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="RestAction|Seat", meta=(MakeEditWidget, EditCondition="SeatMode == ETerRestSeatMode::Chair"))
-	FTransform ChairTransform = FTransform(FRotator::ZeroRotator, FVector(120.0, 0.0, 88.0));
+	/** One entry for a backed chair, two for opposite sides of a bench. Required in Chair mode. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="RestAction|Seat", meta=(EditCondition="SeatMode == ETerRestSeatMode::Chair"))
+	TArray<FTerRestSeatDefinition> ChairSeats;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="RestAction|Seat", meta=(ClampMin="1.0"))
+	float ApproachAcceptanceRadius = 25.0f;
+
+	/** Maximum capsule travel permitted during the authored sit animation. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="RestAction|Seat", meta=(ClampMin="1.0"))
+	float MaxSeatTransitionDistance = 150.0f;
 
 	/** Existing Action.Montage is the sit-down montage. All rest montages are resident hard references. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="RestAction|Animation")
@@ -73,4 +91,7 @@ protected:
 	/** Minimum covered hold after seating and rest processing, before revealing the seated player. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="RestAction|Fog", meta=(ClampMin="0.0", Units="s"))
 	float CoveredHoldDuration = 0.5f;
+
+private:
+	FTransform GetGroundSeatTransform(const ATerCharacter* Interactor, const AActor* Target) const;
 };

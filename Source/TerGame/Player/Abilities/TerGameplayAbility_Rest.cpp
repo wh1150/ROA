@@ -2,6 +2,7 @@
 
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
+#include "Abilities/GameplayAbilityTargetTypes.h"
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -9,6 +10,7 @@
 #include "Combat/TerCombatGameplayTags.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -18,8 +20,10 @@
 #include "GameModes/TerExperienceManagerComponent.h"
 #include "Interaction/Action/TerInteractionAction_Rest.h"
 #include "Interaction/TerInteractable.h"
+#include "MotionWarpingComponent.h"
 #include "Player/Abilities/TerAbilityTask_InteractionApproach.h"
 #include "Player/Component/TerLockOnComponent.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
 #include "Player/Event/TerPlayerEventTags.h"
 #include "Player/TerPlayerController.h"
 #include "Player/TerPlayerState.h"
@@ -32,6 +36,12 @@
 #include "World/Reset/TerWorldResetSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerGameplayAbility_Rest)
+
+namespace TerGameplayAbility_RestPrivate
+{
+	const FName SeatWarpTarget(TEXT("Ter.Rest.Seat"));
+	const FName ExitWarpTarget(TEXT("Ter.Rest.Exit"));
+}
 
 UTerGameplayAbility_Rest::UTerGameplayAbility_Rest()
 {
@@ -58,7 +68,8 @@ UTerGameplayAbility_Rest::UTerGameplayAbility_Rest()
 	BlockAbilitiesWithTag.AddTag(TerPlayerTags::State_Action_Interact);
 }
 
-bool UTerGameplayAbility_Rest::Start(ATerCharacter* Character, AActor* Target, UTerInteractionAction_Rest* Action, ETerRestStartMode Mode)
+bool UTerGameplayAbility_Rest::Start(ATerCharacter* Character, AActor* Target, UTerInteractionAction_Rest* Action,
+	ETerRestStartMode Mode, const FTerRestPlacement* Placement)
 {
 	UTerPlayerAbilitySystemComponent* ASC = IsValid(Character) ? Character->GetTerAbilitySystemComponent() : nullptr;
 	const ATerPlayerController* Controller = IsValid(Character) ? Cast<ATerPlayerController>(Character->GetController()) : nullptr;
@@ -77,8 +88,119 @@ bool UTerGameplayAbility_Rest::Start(ATerCharacter* Character, AActor* Target, U
 	Request.Target = Target;
 	Request.OptionalObject = Action;
 	Request.EventMagnitude = static_cast<uint8>(Mode);
+	if (Placement)
+	{
+		FGameplayAbilityTargetData_LocationInfo* Locations = new FGameplayAbilityTargetData_LocationInfo();
+		Locations->SourceLocation.LiteralTransform = Placement->Approach;
+		Locations->TargetLocation.LiteralTransform = Placement->Seat;
+		Request.TargetData.Add(Locations);
+	}
 	FGameplayAbilitySpec Spec(StaticClass(), 1, INDEX_NONE, Action);
 	return ASC->GiveAbilityAndActivateOnce(Spec, &Request).IsValid();
+}
+
+void UTerGameplayAbility_Rest::BeginSeatCollision()
+{
+	ATerCharacter* Character = RestCharacter.Get();
+	UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
+	TArray<AActor*> Furniture;
+	UTerInteractionAction_Rest::GetRestCollisionActors(RestPoint.Get(), Furniture);
+	UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement();
+	for (AActor* Actor : Furniture)
+	{
+		const bool bReclaimed = Movement && Movement->ClaimDeferredActorCollisionRestore(Actor);
+		if (bReclaimed || !Capsule->GetMoveIgnoreActors().Contains(Actor))
+		{
+			Capsule->IgnoreActorWhenMoving(Actor, true);
+			AddedCollisionIgnores.Add(Actor);
+		}
+	}
+	bSeatCollisionActive = true;
+}
+
+void UTerGameplayAbility_Rest::ReleaseSeatCollision()
+{
+	if (ATerCharacter* Character = RestCharacter.Get())
+	{
+		for (const TWeakObjectPtr<AActor>& Actor : AddedCollisionIgnores)
+		{
+			if (Actor.IsValid())
+			{
+				Character->GetCapsuleComponent()->IgnoreActorWhenMoving(Actor.Get(), false);
+			}
+		}
+	}
+	AddedCollisionIgnores.Reset();
+	bSeatCollisionActive = false;
+}
+
+void UTerGameplayAbility_Rest::ConfigureMotionWarping()
+{
+	ATerCharacter* Character = RestCharacter.Get();
+	UMotionWarpingComponent* Warping = Character->FindComponentByClass<UMotionWarpingComponent>();
+	if (!Warping)
+	{
+		Warping = NewObject<UMotionWarpingComponent>(Character);
+		Warping->RegisterComponent();
+		bCreatedMotionWarping = true;
+	}
+	RestMotionWarping = Warping;
+	// Rest modifiers use the standard WarpToFeetLocation setting, rather than capsule-center targets.
+	const FVector FeetOffset(0.0f, 0.0f, -Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	FTransform SeatTarget = RestPlacement.Seat;
+	FTransform ExitTarget = RestPlacement.Approach;
+	SeatTarget.AddToTranslation(FeetOffset);
+	ExitTarget.AddToTranslation(FeetOffset);
+	Warping->AddOrUpdateWarpTargetFromTransform(TerGameplayAbility_RestPrivate::SeatWarpTarget, SeatTarget);
+	Warping->AddOrUpdateWarpTargetFromTransform(TerGameplayAbility_RestPrivate::ExitWarpTarget, ExitTarget);
+}
+
+void UTerGameplayAbility_Rest::ReleaseMotionWarping()
+{
+	if (UMotionWarpingComponent* Warping = RestMotionWarping.Get())
+	{
+		Warping->RemoveWarpTarget(TerGameplayAbility_RestPrivate::SeatWarpTarget);
+		Warping->RemoveWarpTarget(TerGameplayAbility_RestPrivate::ExitWarpTarget);
+		if (bCreatedMotionWarping)
+		{
+			Warping->DestroyComponent();
+		}
+	}
+	RestMotionWarping.Reset();
+	bCreatedMotionWarping = false;
+}
+
+bool UTerGameplayAbility_Rest::TryExitSeat(bool bForcedCancellation)
+{
+	ATerCharacter* Character = RestCharacter.Get();
+	if (!IsValid(Character) || !bSeatCollisionActive)
+	{
+		return true;
+	}
+	if (bForcedCancellation && UTerInteractionAction_Rest::IsStandingPlacementClear(Character, Character->GetActorTransform()))
+	{
+		return true;
+	}
+
+	const FTransform Candidates[] =
+	{
+		ExitTransform,
+		LastSafeTransform
+	};
+	// Normal stand follows the authored exit; cancellation needs a position that permits immediate collision restoration.
+	const int32 CandidateCount = bForcedCancellation ? UE_ARRAY_COUNT(Candidates) : 1;
+	AActor* IgnoredFurniture = bForcedCancellation ? nullptr : RestPoint.Get();
+	for (int32 Index = 0; Index < CandidateCount; ++Index)
+	{
+		if (UTerInteractionAction_Rest::IsStandingPlacementClear(Character, Candidates[Index], nullptr, IgnoredFurniture)
+			&& UTerInteractionAction_Rest::IsTransitionPathClear(Character, RestPoint.Get(),
+				Character->GetActorTransform(), Candidates[Index]))
+		{
+			Character->SetActorTransform(Candidates[Index], false, nullptr, ETeleportType::TeleportPhysics);
+			return true;
+		}
+	}
+	return false;
 }
 
 UTerGameplayAbility_Rest* UTerGameplayAbility_Rest::FindActive(ATerCharacter* Character)
@@ -225,6 +347,31 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 		return;
 	}
 
+	// Capture the actual pre-rest position before ignoring furniture or beginning approach movement.
+	LastSafeTransform = Character->GetActorTransform();
+	ExitTransform = LastSafeTransform;
+	BeginSeatCollision();
+
+	const FGameplayAbilityTargetData* PlacementData = TriggerEventData ? TriggerEventData->TargetData.Get(0) : nullptr;
+	if (PlacementData && PlacementData->GetScriptStruct() == FGameplayAbilityTargetData_LocationInfo::StaticStruct())
+	{
+		const FGameplayAbilityTargetData_LocationInfo* Locations = static_cast<const FGameplayAbilityTargetData_LocationInfo*>(PlacementData);
+		RestPlacement.Approach = Locations->SourceLocation.GetTargetingTransform();
+		RestPlacement.Seat = Locations->TargetLocation.GetTargetingTransform();
+		if (RestPlacement.Approach.ContainsNaN() || RestPlacement.Seat.ContainsNaN())
+		{
+			Abort();
+			return;
+		}
+	}
+	else if (!RestAction->ResolvePlacement(Character, RestPoint.Get(), bSeatedStart, RestPlacement))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Rest '%s': no clear standing approach and seat pair."), *GetNameSafe(RestPoint.Get()));
+		Abort();
+		return;
+	}
+	ExitTransform = RestPlacement.Approach;
+
 	Character->OnEndPlay.AddUniqueDynamic(this, &ThisClass::HandleActorEndPlay);
 	RestPoint->OnEndPlay.AddUniqueDynamic(this, &ThisClass::HandleActorEndPlay);
 	UAbilitySystemComponent* ASC = RestASC.Get();
@@ -253,7 +400,10 @@ void UTerGameplayAbility_Rest::ActivateAbility(const FGameplayAbilitySpecHandle 
 	FTerInteractionOption Option;
 	Option.Target = RestPoint.Get();
 	Option.Action = RestAction;
-	UTerAbilityTask_InteractionApproach* Task = UTerAbilityTask_InteractionApproach::Create(this, Option);
+	FTransform FloorGoal = RestPlacement.Approach;
+	FloorGoal.AddToTranslation(FVector(0.0f, 0.0f, -Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
+	UTerAbilityTask_InteractionApproach* Task = UTerAbilityTask_InteractionApproach::CreateWithGoal(this, Option,
+		FloorGoal, RestAction->GetApproachAcceptanceRadius(), 10.0f);
 	Task->Finished.AddDynamic(this, &ThisClass::HandleApproachFinished);
 	Task->ReadyForActivation();
 }
@@ -264,6 +414,29 @@ void UTerGameplayAbility_Rest::HandleApproachFinished(bool bSucceeded)
 	ATerCharacter* Character = RestCharacter.Get();
 	if (!bSucceeded || !IsSessionCurrent()
 		|| (!bSeatedStart && !ITerInteractable::Execute_CanInteract(RestPoint.Get(), Character)))
+	{
+		Abort();
+		return;
+	}
+	if (!bSeatedStart && !RestAction->CanStartSeatTransition(Character, RestPoint.Get(), RestPlacement))
+	{
+		Abort();
+		return;
+	}
+	if (bSeatedStart && (!UTerInteractionAction_Rest::IsStandingPlacementClear(Character, RestPlacement.Approach,
+		nullptr, RestPoint.Get())
+		|| !UTerInteractionAction_Rest::IsTransitionPathClear(Character, RestPoint.Get(),
+			RestPlacement.Approach, RestPlacement.Seat)))
+	{
+		Abort();
+		return;
+	}
+	if (UTerInteractionAction_Rest::IsStandingPlacementClear(Character, Character->GetActorTransform()))
+	{
+		LastSafeTransform = Character->GetActorTransform();
+	}
+	ConfigureMotionWarping();
+	if (!IsSessionCurrent())
 	{
 		Abort();
 		return;
@@ -293,8 +466,7 @@ void UTerGameplayAbility_Rest::HandleApproachFinished(bool bSucceeded)
 	}
 	if (bSeatedStart)
 	{
-		const FTransform Seat = RestAction->GetSeatTransform(Character, RestPoint.Get());
-		Character->SetActorLocationAndRotation(Seat.GetLocation(), Seat.Rotator(), false, nullptr, ETeleportType::TeleportPhysics);
+		Character->SetActorTransform(RestPlacement.Seat, false, nullptr, ETeleportType::TeleportPhysics);
 	}
 	if (!IsSessionCurrent())
 	{
@@ -311,6 +483,7 @@ void UTerGameplayAbility_Rest::HandleApproachFinished(bool bSucceeded)
 	else
 	{
 		Phase = EPhase::Sitting;
+		Movement->SetMovementMode(MOVE_Flying);
 		BeginCover();
 		if (IsSessionCurrent()) PlayMontage(RestAction->GetMontage());
 	}
@@ -390,6 +563,20 @@ void UTerGameplayAbility_Rest::HandleMontageCompleted()
 	}
 	if (Phase == EPhase::Sitting)
 	{
+		ATerCharacter* Character = RestCharacter.Get();
+		if (!UTerInteractionAction_Rest::IsTransitionPathClear(Character, RestPoint.Get(),
+			Character->GetActorTransform(), RestPlacement.Seat))
+		{
+			Abort();
+			return;
+		}
+		Character->GetCharacterMovement()->StopMovementImmediately();
+		Character->GetCharacterMovement()->DisableMovement();
+		Character->SetActorTransform(RestPlacement.Seat, false, nullptr, ETeleportType::TeleportPhysics);
+		if (!IsSessionCurrent())
+		{
+			return;
+		}
 		Phase = EPhase::Covering;
 		PlayMontage(RestAction->GetSeatedLoopMontage());
 		TryProcessCoveredRest();
@@ -551,15 +738,39 @@ void UTerGameplayAbility_Rest::BeginReveal()
 
 void UTerGameplayAbility_Rest::BeginRise()
 {
-	if (!IsActive() || bEnding || Phase != EPhase::Waiting) return;
+	if (!IsActive() || bEnding || Phase != EPhase::Waiting)
+	{
+		return;
+	}
 	if (!IsSessionCurrent())
 	{
 		Abort();
 		return;
 	}
+	ATerCharacter* Character = RestCharacter.Get();
+	if (!UTerInteractionAction_Rest::IsStandingPlacementClear(Character, RestPlacement.Approach, nullptr, RestPoint.Get())
+		|| !UTerInteractionAction_Rest::IsTransitionPathClear(Character, RestPoint.Get(),
+			Character->GetActorTransform(), RestPlacement.Approach))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Rest '%s': exit blocked; remaining seated until the next exit request."),
+			*GetNameSafe(RestPoint.Get()));
+		return;
+	}
+	ExitTransform = RestPlacement.Approach;
+	if (UMotionWarpingComponent* Warping = RestMotionWarping.Get())
+	{
+		FTransform ExitTarget = ExitTransform;
+		ExitTarget.AddToTranslation(FVector(0.0f, 0.0f, -Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
+		Warping->AddOrUpdateWarpTargetFromTransform(TerGameplayAbility_RestPrivate::ExitWarpTarget, ExitTarget);
+	}
 	Phase = EPhase::Rising;
+	bStandFinished = false;
+	Character->GetCharacterMovement()->SetMovementMode(MOVE_Flying);
 	BroadcastPresentation(ETerRestPresentationEvent::RiseStarted);
-	if (!IsSessionCurrent()) return;
+	if (!IsSessionCurrent())
+	{
+		return;
+	}
 	PlayMontage(RestAction->GetStandMontage());
 }
 
@@ -585,6 +796,21 @@ void UTerGameplayAbility_Rest::TryFinishRise()
 {
 	if (IsActive() && !bEnding && Phase == EPhase::Rising && bStandFinished)
 	{
+		if (!TryExitSeat())
+		{
+			RestCharacter->GetCharacterMovement()->StopMovementImmediately();
+			RestCharacter->GetCharacterMovement()->DisableMovement();
+			if (!IsSessionCurrent())
+			{
+				return;
+			}
+			Phase = EPhase::Waiting;
+			bStandFinished = false;
+			PlayMontage(RestAction->GetSeatedLoopMontage());
+			UE_LOG(LogTer, Warning, TEXT("Rest '%s': exit became blocked; retry after clearing the approach."),
+				*GetNameSafe(RestPoint.Get()));
+			return;
+		}
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 	}
 }
@@ -675,6 +901,7 @@ void UTerGameplayAbility_Rest::EndAbility(const FGameplayAbilitySpecHandle Handl
 		ASC->RegisterGameplayTagEvent(TerCombatGameplayTags::State_Reacting).Remove(ReactingHandle);
 	}
 	StopRestMontage();
+	ReleaseMotionWarping();
 	if (AActor* Target = RestPoint.Get())
 	{
 		Target->OnEndPlay.RemoveDynamic(this, &ThisClass::HandleActorEndPlay);
@@ -682,17 +909,39 @@ void UTerGameplayAbility_Rest::EndAbility(const FGameplayAbilitySpecHandle Handl
 	if (ATerCharacter* Character = RestCharacter.Get())
 	{
 		Character->OnEndPlay.RemoveDynamic(this, &ThisClass::HandleActorEndPlay);
+		const UAbilitySystemComponent* ASC = RestASC.Get();
+		const UWorld* World = Character->GetWorld();
+		const bool bCanRelocate = bSeatCollisionActive && IsValid(Character) && !Character->IsActorBeingDestroyed()
+			&& World && !World->bIsTearingDown && ASC && ASC->GetAvatarActor() == Character
+			&& Character->GetController() && !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead);
+		const bool bCompletedStand = !bWasCancelled && Phase == EPhase::Rising && bStandFinished;
+		if (bCanRelocate && bCompletedStand)
+		{
+			if (UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement())
+			{
+				Movement->DeferActorCollisionRestore(AddedCollisionIgnores);
+				AddedCollisionIgnores.Reset();
+				bSeatCollisionActive = false;
+			}
+		}
+		else if (bCanRelocate && !TryExitSeat(true))
+		{
+			UE_LOG(LogTer, Warning, TEXT("Rest '%s': forced cancellation has no clear exit; restoring collision for depenetration."),
+				*GetNameSafe(RestPoint.Get()));
+		}
 		if (bMovementLocked)
 		{
 			Character->bUseControllerRotationYaw = bPreviousControllerYaw;
 			UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
-			const UAbilitySystemComponent* ASC = RestASC.Get();
-			if (Movement->MovementMode == MOVE_None && ASC && !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead))
+			if ((Movement->MovementMode == MOVE_None || Movement->MovementMode == MOVE_Flying)
+				&& ASC && !ASC->HasMatchingGameplayTag(TerCombatGameplayTags::State_Dead))
 			{
+				Movement->StopMovementImmediately();
 				Movement->SetMovementMode(static_cast<EMovementMode>(PreviousMovementMode), PreviousCustomMode);
 			}
 		}
 	}
+	ReleaseSeatCollision();
 	if (bFogActive && bWasCancelled)
 	{
 		BroadcastPresentation(ETerRestPresentationEvent::Aborted);

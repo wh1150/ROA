@@ -4,15 +4,17 @@
 
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
-#include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "Abilities/Tasks/AbilityTask_WaitInputRelease.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Camera/ScreenEffect/TerScreenEffect.h"
+#include "Camera/TerCameraTags.h"
 #include "Character/TerCharacter.h"
 #include "Combat/Component/TerAttackSoundComponent.h"
 #include "Combat/Component/TerDamageReceiverComponent.h"
+#include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Combat/Data/TerCombatReactionTypes.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
@@ -23,12 +25,12 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameFramework/RootMotionSource.h"
-#include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
+#include "Player/Combat/PlayerAttack/TerPlayerAttackComponent.h"
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
-#include "Player/Combat/Combo/TerAnimNotifyState_AttackMovement.h"
-#include "Player/Combat/Combo/TerAnimNotifyState_AttackSpeed.h"
+#include "Player/Combat/Combo/Notify/State/TerAnimNotifyState_AttackMovement.h"
+#include "Player/Combat/Combo/Notify/State/TerAnimNotifyState_AttackSpeed.h"
 #include "Player/Combat/Data/TerAttackMotionData.h"
 #include "Player/Combat/Data/TerBurstSlotUpgradeModuleData.h"
 #include "Player/Combat/Data/TerAttackChargeData.h"
@@ -226,6 +228,10 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 	}
 
 	ActiveCombo = Combo;
+	if (UTerPlayerCombatComponent* Combat = Avatar->FindComponentByClass<UTerPlayerCombatComponent>())
+	{
+		Combat->StopHitRecoveryMontage();
+	}
 	if (ATerCharacter* Character = Cast<ATerCharacter>(Avatar))
 	{
 		Character->GetTerCharacterMovement()->StopJumpAttackLandingSlide();
@@ -247,7 +253,7 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 		ActiveBurstModifiers = TerBurstModifiers::Query(ActorInfo->OwnerActor.Get(), TerPlayerBurstEvents::GetNumber(AttackTag));
 	}
 	AttackContext.EquipmentSlot = EquipmentSlot;
-	if (UTerAttackTraceComponent* Trace = Avatar->FindComponentByClass<UTerAttackTraceComponent>())
+	if (UTerPlayerAttackComponent* Trace = Avatar->FindComponentByClass<UTerPlayerAttackComponent>())
 	{
 		ActiveTrace = Trace;
 		Trace->OnTraceHit.AddUniqueDynamic(this, &ThisClass::HandleAttackTraceHit);
@@ -256,7 +262,7 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 		Trace->OnTraceEnded.AddUObject(this, &ThisClass::ResetAttackTraceHits);
 	}
 #if !UE_BUILD_SHIPPING
-	if (UTerAttackTraceComponent* Trace = Avatar->FindComponentByClass<UTerAttackTraceComponent>())
+	if (UTerPlayerAttackComponent* Trace = Avatar->FindComponentByClass<UTerPlayerAttackComponent>())
 	{
 		Trace->ResetDebugHitCounts();
 	}
@@ -281,11 +287,10 @@ void UTerGameplayAbility_Attack::ActivateAbility(const FGameplayAbilitySpecHandl
 			Character->ConsumeMovementInputVector();
 			Character->GetTerCharacterMovement()->StopMovementImmediately();
 		}
-		if (UAnimInstance* AnimInstance = ActorInfo->GetAnimInstance())
+		if (UTerPlayerCombatComponent* Combat = Avatar->FindComponentByClass<UTerPlayerCombatComponent>())
 		{
-			ChargeState.AnimInstance = AnimInstance;
-			ChargeState.PreviousRootMotionMode = AnimInstance->RootMotionMode;
-			AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+			ChargeState.Combat = Combat;
+			Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::Charge, true);
 		}
 		OnChargeInputAccepted();
 		if (!IsActive() || !ChargeCombo->IsChargeActive())
@@ -353,9 +358,11 @@ void UTerGameplayAbility_Attack::PlayAttackMontage()
 			OnMontageCancelled();
 			return;
 		}
-		JumpAttackAnimInstance = AnimInstance;
-		JumpAttackPreviousRootMotionMode = AnimInstance->RootMotionMode;
-		AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+		if (UTerPlayerCombatComponent* Combat = Character->GetPlayerCombatComponent())
+		{
+			JumpAttackCombat = Combat;
+			Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::JumpAttack, true);
+		}
 		Character->LandedDelegate.AddUniqueDynamic(this, &ThisClass::OnJumpAttackLanded);
 		Character->GetTerCharacterMovement()->BeginJumpAttack(AttackData->Montage);
 	}
@@ -432,7 +439,7 @@ void UTerGameplayAbility_Attack::PlayFollowUpAttack(const UTerAttackMotionData* 
 	GetWorld()->GetTimerManager().ClearTimer(MontageEndTimer);
 	ResetAttackSpeed();
 	EndAttackMovement(MovementState.Window.Get());
-	if (UTerAttackTraceComponent* Trace = ActiveTrace.Get())
+	if (UTerPlayerAttackComponent* Trace = ActiveTrace.Get())
 	{
 		Trace->EndTrace();
 	}
@@ -522,18 +529,13 @@ void UTerGameplayAbility_Attack::OnChargeInputAccepted()
 	{
 		return;
 	}
-	if (ChargeState.DelayTask)
-	{
-		ChargeState.DelayTask->EndTask();
-		ChargeState.DelayTask = nullptr;
-	}
 	ApplyPoiseMultiplier(0.5f);
-	ChargeState.StartTime = GetWorld()->GetTimeSeconds();
+	// Audio time is undilated and stops while the world is paused.
+	ChargeState.StartTime = GetWorld()->GetAudioTimeSeconds();
 	ChargeState.bBurstStarted = true;
 	if (TerPlayerBurstEvents::GetNumber(AttackContext.AttackTag) > 0) bBurstExecutionStarted = true;
 	NotifyBurstCharge(TerPlayerEventTags::Burst_ChargeStarted);
 	if (!IsActive() || !Combo->IsChargeActive()) return;
-	GetWorld()->GetTimerManager().SetTimer(ChargeState.ProgressTimer, this, &ThisClass::BroadcastBurstProgress, 0.02f, true);
 	if (CurrentActorInfo->IsLocallyControlled() && UGameplayMessageSubsystem::HasInstance(this))
 	{
 		UGameplayMessageSubsystem::Get(this).BroadcastMessage(
@@ -556,19 +558,28 @@ void UTerGameplayAbility_Attack::OnChargeInputAccepted()
 		return;
 	}
 	PlayChargeSound(false);
-	ChargeState.DelayTask = UAbilityTask_WaitDelay::WaitDelay(this, FMath::Max(0.01f, ChargeData->ChargeDuration));
-	ChargeState.DelayTask->OnFinish.AddDynamic(this, &ThisClass::OnChargeCompleted);
-	ChargeState.DelayTask->ReadyForActivation();
+	ChargeState.ProgressTicker = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateUObject(this, &ThisClass::TickChargeProgress), 0.02f);
 }
 
 void UTerGameplayAbility_Attack::OnChargeCompleted()
 {
 	if (UTerChargeComboComponent* Combo = Cast<UTerChargeComboComponent>(ActiveCombo.Get()); IsActive() && Combo)
 	{
+		FTSTicker::GetCoreTicker().RemoveTicker(ChargeState.ProgressTicker);
+		ChargeState.ProgressTicker.Reset();
 		if (!Combo->IsChargeComplete())
 		{
 			Combo->CompleteCharge();
 			PlayChargeSound(true);
+			if (APawn* Pawn = Cast<APawn>(GetAvatarActorFromActorInfo()))
+			{
+				FTerScreenEffectRequest Request;
+				Request.Instigator = Pawn;
+				Request.Target = Pawn;
+				Request.EntryTag = TerCameraTags::ScreenEffect_Player_Charge_Charged;
+				UTerScreenEffectFunctions::PlayScreenEffect(Request);
+			}
 			NotifyBurstCharge(TerPlayerEventTags::Burst_ChargeCompleted);
 		}
 		BroadcastBurstProgress();
@@ -613,6 +624,29 @@ void UTerGameplayAbility_Attack::StopChargeSound()
 	ChargeState.SoundComponent.Reset();
 }
 
+bool UTerGameplayAbility_Attack::TickChargeProgress(float DeltaTime)
+{
+	const UTerChargeComboComponent* Combo = Cast<UTerChargeComboComponent>(ActiveCombo.Get());
+	const UTerAttackMotionData* AttackData = AttackContext.AttackData.Get();
+	const UTerAttackChargeData* ChargeData = AttackData ? AttackData->ChargeData.Get() : nullptr;
+	if (!ChargeState.bBurstStarted || !IsActive() || !Combo || !Combo->IsChargeActive() || !ChargeData)
+	{
+		ChargeState.ProgressTicker.Reset();
+		return false;
+	}
+	if (GetWorld()->IsPaused())
+	{
+		return true;
+	}
+	if (GetWorld()->GetAudioTimeSeconds() - ChargeState.StartTime >= FMath::Max(0.01f, ChargeData->ChargeDuration))
+	{
+		OnChargeCompleted();
+		return false;
+	}
+	BroadcastBurstProgress();
+	return ChargeState.ProgressTicker.IsValid();
+}
+
 void UTerGameplayAbility_Attack::BroadcastBurstProgress()
 {
 	const UTerChargeComboComponent* Combo = Cast<UTerChargeComboComponent>(ActiveCombo.Get());
@@ -624,12 +658,8 @@ void UTerGameplayAbility_Attack::BroadcastBurstProgress()
 	}
 	FTerPlayerUIBurstProgressMessage Message;
 	Message.Progress = Combo->IsChargeComplete() ? 1.0f : FMath::Clamp(
-		static_cast<float>(GetWorld()->GetTimeSeconds() - ChargeState.StartTime) / FMath::Max(0.01f, ChargeData->ChargeDuration),
+		static_cast<float>(GetWorld()->GetAudioTimeSeconds() - ChargeState.StartTime) / FMath::Max(0.01f, ChargeData->ChargeDuration),
 		0.0f, 1.0f);
-	if (Message.Progress >= 1.0f)
-	{
-		GetWorld()->GetTimerManager().ClearTimer(ChargeState.ProgressTimer);
-	}
 	if (CurrentActorInfo->IsLocallyControlled() && UGameplayMessageSubsystem::HasInstance(this))
 	{
 		UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::UI_Burst_ProgressChanged, Message);
@@ -638,16 +668,14 @@ void UTerGameplayAbility_Attack::BroadcastBurstProgress()
 
 void UTerGameplayAbility_Attack::EndBurstCharge(bool bBurstExecuted)
 {
+	FTSTicker::GetCoreTicker().RemoveTicker(ChargeState.ProgressTicker);
+	ChargeState.ProgressTicker.Reset();
 	StopChargeSound();
 	if (!ChargeState.bBurstStarted)
 	{
 		return;
 	}
 	ChargeState.bBurstStarted = false;
-	if (UWorld* World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(ChargeState.ProgressTimer);
-	}
 	if (CurrentActorInfo->IsLocallyControlled() && UGameplayMessageSubsystem::HasInstance(this))
 	{
 		FTerPlayerUIBurstEndedMessage Message;
@@ -663,7 +691,7 @@ void UTerGameplayAbility_Attack::OnChargeReleased(float TimeHeld)
 	{
 		return;
 	}
-	const double Now = GetWorld()->GetTimeSeconds();
+	const double Now = GetWorld()->GetAudioTimeSeconds();
 	const UTerAttackMotionData* AttackData = AttackContext.AttackData.Get();
 	const UTerAttackChargeData* ChargeData = AttackData ? AttackData->ChargeData.Get() : nullptr;
 	const bool bCharged = ChargeData && Combo->GetActionState() == TerPlayerTags::State_Action_Charge &&
@@ -687,16 +715,12 @@ void UTerGameplayAbility_Attack::OnChargeReleased(float TimeHeld)
 	{
 		return;
 	}
-	if (ChargeState.DelayTask)
-	{
-		ChargeState.DelayTask->EndTask();
-		ChargeState.DelayTask = nullptr;
-	}
 	ClearPoiseMultiplier();
 	StopChargeSound();
 	Combo->StopChargeMotion();
 	RestoreChargeRootMotion();
-	GetWorld()->GetTimerManager().ClearTimer(ChargeState.ProgressTimer);
+	FTSTicker::GetCoreTicker().RemoveTicker(ChargeState.ProgressTicker);
+	ChargeState.ProgressTicker.Reset();
 	Combo->BeginReleasedAttack(AttackInput, bCharged);
 	if (!IsActive() || ActiveCombo.Get() != Combo)
 	{
@@ -866,9 +890,11 @@ void UTerGameplayAbility_Attack::BeginAttackMovement(const UTerAnimNotifyState_A
 	const FVector MoveOffset = Character->GetActorForwardVector().GetSafeNormal2D() * Source->MoveOffset.X
 		+ Character->GetActorRightVector().GetSafeNormal2D() * Source->MoveOffset.Y;
 	MovementState.Window = Source;
-	MovementState.AnimInstance = AnimInstance;
-	MovementState.PreviousRootMotionMode = AnimInstance->RootMotionMode;
-	AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+	if (UTerPlayerCombatComponent* Combat = Character->GetPlayerCombatComponent())
+	{
+		MovementState.Combat = Combat;
+		Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::AttackMovement, true);
+	}
 	MovementState.Task = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(this,
 		TEXT("AttackMovement"), MoveOffset.GetSafeNormal(), MoveOffset.Size() / Duration,
 		Duration, false, nullptr, ERootMotionFinishVelocityMode::ClampVelocity, FVector::ZeroVector, 0.0f, true);
@@ -894,11 +920,11 @@ void UTerGameplayAbility_Attack::EndAttackMovement(const UTerAnimNotifyState_Att
 			Movement->Velocity.Y = 0.0;
 		}
 	}
-	if (UAnimInstance* AnimInstance = MovementState.AnimInstance.Get())
+	if (UTerPlayerCombatComponent* Combat = MovementState.Combat.Get())
 	{
-		AnimInstance->SetRootMotionMode(MovementState.PreviousRootMotionMode);
+		Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::AttackMovement, false);
 	}
-	MovementState.AnimInstance.Reset();
+	MovementState.Combat.Reset();
 	if (Source->MovementType == ETerAttackMovementType::Airborne && Movement && Movement->MovementMode == MOVE_Flying)
 	{
 		Movement->SetMovementMode(MOVE_Falling);
@@ -907,11 +933,11 @@ void UTerGameplayAbility_Attack::EndAttackMovement(const UTerAnimNotifyState_Att
 
 void UTerGameplayAbility_Attack::RestoreChargeRootMotion()
 {
-	if (UAnimInstance* AnimInstance = ChargeState.AnimInstance.Get())
+	if (UTerPlayerCombatComponent* Combat = ChargeState.Combat.Get())
 	{
-		AnimInstance->SetRootMotionMode(ChargeState.PreviousRootMotionMode);
+		Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::Charge, false);
 	}
-	ChargeState.AnimInstance.Reset();
+	ChargeState.Combat.Reset();
 }
 
 void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Handle,
@@ -939,6 +965,7 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 	ClearPoiseMultiplier();
 	EndBurstCharge(false);
 	EndAttackMovement(MovementState.Window.Get());
+	RestoreChargeRootMotion();
 	if (UTerChargeComboComponent* ChargeCombo = Cast<UTerChargeComboComponent>(ActiveCombo.Get()))
 	{
 		ChargeCombo->StopChargeMotion();
@@ -951,12 +978,6 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 			Character->GetTerCharacterMovement()->StopJumpAttackLandingSlide();
 		}
 	}
-	RestoreChargeRootMotion();
-	if (ChargeState.DelayTask)
-	{
-		ChargeState.DelayTask->EndTask();
-		ChargeState.DelayTask = nullptr;
-	}
 	AttackContext.AttackData.Reset();
 	ActiveBurstSlotUpgradeModule = nullptr;
 	FollowUpState.Attacks.Reset();
@@ -964,7 +985,7 @@ void UTerGameplayAbility_Attack::EndAbility(const FGameplayAbilitySpecHandle Han
 	AttackMontageTask = nullptr;
 	AttackContext.AttackTag = FGameplayTag();
 	AttackContext.EquipmentSlot = FTerEquipmentSlot();
-	if (UTerAttackTraceComponent* Trace = ActiveTrace.Get())
+	if (UTerPlayerAttackComponent* Trace = ActiveTrace.Get())
 	{
 		Trace->OnTraceHit.RemoveDynamic(this, &ThisClass::HandleAttackTraceHit);
 		Trace->OnArmorTraceHit.RemoveDynamic(this, &ThisClass::HandleArmorTraceHit);
@@ -1080,16 +1101,19 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 	Params.bCanBeGuarded = true;
 	Params.AttackPowerMultiplier = AttackContext.HitValues.DamageMultiplier * ActiveBurstModifiers.DamageMultiplier;;
 	Params.PoiseDamage = AttackContext.HitValues.PoiseDamage * ActiveBurstModifiers.PoiseDamageMultiplier;;
-	if (const UTerAttackTraceComponent* Trace = ActiveTrace.Get())
+	if (const UTerPlayerAttackComponent* Trace = ActiveTrace.Get())
 	{
 		Params.AttackPowerMultiplier *= Trace->GetDamageMultiplier();
 		Params.PoiseDamage *= Trace->GetDamageMultiplier();
+		Params.HitVFX = Trace->GetHitVFX();
 	}
 	Params.AttackType = AttackData->AttackType;
+	Params.HitScreenEffectOverride = AttackData->HitScreenEffectOverride;
 	Params.ReactionStage = TerCombatReactionStages::ResolveOverride(ReactionStageOverride, AttackData->DamageSettings.ReactionStage);
 	const UTerWeaponPresentationComponent* Presentation = Avatar
 		? Avatar->FindComponentByClass<UTerWeaponPresentationComponent>() : nullptr;
 	const ATerPresentationActor* Weapon = Presentation ? Presentation->GetPresentedActor(AttackContext.EquipmentSlot) : nullptr;
+	Params.AttackVFXActor = Presentation ? Presentation->GetPresentedActor(AttackContext.EquipmentSlot) : nullptr;
 	TWeakObjectPtr<UTerAttackSoundComponent> AttackSound = Weapon
 		? Weapon->FindComponentByClass<UTerAttackSoundComponent>() : nullptr;
 	TWeakObjectPtr<UTerDamageReceiverComponent> Receiver = Params.Target->FindComponentByClass<UTerDamageReceiverComponent>();
@@ -1112,6 +1136,13 @@ void UTerGameplayAbility_Attack::HandleAttackTraceHit(const FHitResult& HitResul
 	if (Receiver.IsValid())
 	{
 		Receiver->OnCombatResolved.Remove(ResolutionHandle);
+	}
+	if (bResolved && bContactHit)
+	{
+		if (UTerPlayerAttackComponent* Trace = ActiveTrace.Get())
+		{
+			Trace->ConfirmScratchHit(Params.Target);
+		}
 	}
 	if (bResolved && bContactHit && AttackSound.IsValid())
 	{
@@ -1150,8 +1181,13 @@ void UTerGameplayAbility_Attack::HandleArmorTraceHit(const FHitResult& HitResult
 	Params.AttackDirection = Avatar ? Params.Target->GetActorLocation() - Avatar->GetActorLocation() : FVector::ZeroVector;
 	Params.bArmorOnly = true;
 	Params.AttackSource = TerCombatGameplayTags::AttackSource_Player;
+	if (const UTerPlayerAttackComponent* Trace = ActiveTrace.Get())
+	{
+		Params.HitVFX = Trace->GetHitVFX();
+	}
 	if (const UTerAttackMotionData* AttackData = AttackContext.AttackData.Get())
 	{
+		Params.AttackType = AttackData->AttackType;
 		Params.bHitStop = TerHitStop::Resolve(HitStopOverride, AttackData->DamageSettings.bHitStop);
 		Params.ReactionStage = TerCombatReactionStages::ResolveOverride(ReactionStageOverride, AttackData->DamageSettings.ReactionStage);
 	}
@@ -1243,11 +1279,11 @@ void UTerGameplayAbility_Attack::CheckMontageEnd()
 
 void UTerGameplayAbility_Attack::StopJumpAttack(bool bLanded)
 {
-	if (UAnimInstance* AnimInstance = JumpAttackAnimInstance.Get())
+	if (UTerPlayerCombatComponent* Combat = JumpAttackCombat.Get())
 	{
-		AnimInstance->SetRootMotionMode(JumpAttackPreviousRootMotionMode);
+		Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::JumpAttack, false);
 	}
-	JumpAttackAnimInstance.Reset();
+	JumpAttackCombat.Reset();
 	if (ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActorFromActorInfo()))
 	{
 		Character->LandedDelegate.RemoveDynamic(this, &ThisClass::OnJumpAttackLanded);

@@ -39,13 +39,15 @@
 
 ## 3. 원본 JSON 계약
 
-현재 작성 버전은 `schemaVersion: 10`, 런타임/컴파일러 지원 범위는 4–10이다. `Config/Dialogue/TerDialogue.schema.json`은 프로젝트 메타데이터·노드 타입·태그 루트·enum 계약을 제공한다. **임의 JSON Schema 기능 전체를 실행하는 엔진이 아니다.** 실제 검증 권위는 `ParseSource` + `ValidateDialogue` + 프로젝트 schema 검사다.
+현재 작성 버전은 `schemaVersion: 11`, 런타임/컴파일러 지원 범위는 4–11이다. `Config/Dialogue/TerDialogue.schema.json`은 프로젝트 메타데이터·노드 타입·태그 루트·enum 계약을 제공한다. **임의 JSON Schema 기능 전체를 실행하는 엔진이 아니다.** 실제 검증 권위는 `ParseSource` + `ValidateDialogue` + 프로젝트 schema 검사다.
+
+R8: Line의 `Continue Immediately`는 JSON `continueImmediately` boolean으로 입출력한다(기본 false). schema 11의 `CinematicOnly` + `Timed`에만 true를 허용한다. Writer는 새 schema를 사용하며 CompilerVersion은 10이다. 기존 4–10 원문도 읽지만 컴파일 결과는 최신 schema가 되므로 기존 snapshot은 graph fingerprint 변경으로 거부될 수 있다. 원본 JSON·generated asset의 실제 재컴파일/저장은 사용자가 수행한다.
 
 최소 대사 예:
 
 ```json
 {
-  "schemaVersion": 10,
+  "schemaVersion": 11,
   "dialogueId": "Example.Greeting",
   "entryNodeId": "Entry",
   "nodes": [

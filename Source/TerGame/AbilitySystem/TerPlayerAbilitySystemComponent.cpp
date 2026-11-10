@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Player/Abilities/TerGameplayAbility_Dash.h"
+#include "Player/Abilities/TerGameplayAbility_RideDrone.h"
 #include "Player/Combat/Abilities/TerGameplayAbility_Attack.h"
 #include "Player/Combat/Combo/TerComboComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
@@ -27,6 +28,10 @@ UTerPlayerAbilitySystemComponent::UTerPlayerAbilitySystemComponent()
 
 void UTerPlayerAbilitySystemComponent::HandlePlayerAbilityActivated(UGameplayAbility* Ability)
 {
+	if (Ability && Ability->IsA<UTerGameplayAbility_Dash>())
+	{
+		PendingDashAttack = FGameplayAbilitySpecHandle();
+	}
 	if (UTerGameplayAbility* TerAbility = Cast<UTerGameplayAbility>(Ability)) TerAbility->NotifyPlayerAbilityActivated(this);
 }
 
@@ -38,16 +43,25 @@ void UTerPlayerAbilitySystemComponent::HandlePlayerAbilityEnded(const FAbilityEn
 void UTerPlayerAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag& InputTag)
 {
 	ABILITYLIST_SCOPE_LOCK();
-	// Session interactions consume action input without buffering attacks or held guard.
-	if (HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)
+	// Interactions consume action input without buffering attacks or held guard.
+	if (HasMatchingGameplayTag(TerPlayerTags::State_Action_Interact)
+		|| HasMatchingGameplayTag(TerPlayerTags::State_Action_Rest)
 		|| HasMatchingGameplayTag(TerPlayerTags::State_Action_Portal))
 	{
+		return;
+	}
+
+	// 드론에 올라탄 동안 공격 입력(좌클릭)은 일반 공격이 아니라 드론 던지기다.
+	if (InputTag == TerPlayerTags::Input_Katana && HasMatchingGameplayTag(TerPlayerTags::State_Action_Ride))
+	{
+		UTerGameplayAbility_RideDrone::RequestThrow(this);
 		return;
 	}
 
 	if (InputTag == TerPlayerTags::Input_Guard)
 	{
 		bGuardInputHeld = true;
+		++GuardInputSerial;
 		if (const UWorld* World = GetWorld())
 		{
 			LastGuardInputTime = World->GetTimeSeconds();
@@ -79,6 +93,18 @@ void UTerPlayerAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag
 	{
 		AActor* Avatar = GetAvatarActor();
 		UTerComboComponent* Combo = UTerComboComponent::FindActiveCombo(Avatar);
+		if (InputTag == TerPlayerTags::Input_Katana && HasMatchingGameplayTag(TerPlayerTags::State_Action_Dash))
+		{
+			constexpr float DashAttackBufferTime = 0.2f;
+			const ATerCharacter* Character = Cast<ATerCharacter>(Avatar);
+			const UTerCharacterMovementComponent* Movement = Character ? Character->GetTerCharacterMovement() : nullptr;
+			if (Movement && Movement->IsDashing() &&
+				Movement->GetDashDuration() * (1.0f - Movement->GetDashProgress()) <= DashAttackBufferTime)
+			{
+				PendingDashAttack = Spec->Handle;
+			}
+			return;
+		}
 		if (const UTerChargeComboComponent* ChargeCombo = Cast<UTerChargeComboComponent>(Combo);
 			ChargeCombo && ChargeCombo->IsChargeActive())
 		{
@@ -189,6 +215,10 @@ void UTerPlayerAbilitySystemComponent::AbilityInputTagReleased(const FGameplayTa
 void UTerPlayerAbilitySystemComponent::NotifyAbilityEnded(FGameplayAbilitySpecHandle Handle, UGameplayAbility* Ability,
 	bool bWasCancelled)
 {
+	if (Ability && Ability->IsA<UTerGameplayAbility_Dash>() && bWasCancelled)
+	{
+		PendingDashAttack = FGameplayAbilitySpecHandle();
+	}
 	const bool bEvaluate = Ability &&
 		(Ability->IsA<UTerGameplayAbility_Attack>() || Ability->IsA<UTerGameplayAbility_Dash>());
 	Super::NotifyAbilityEnded(Handle, Ability, bWasCancelled);
@@ -200,7 +230,7 @@ void UTerPlayerAbilitySystemComponent::NotifyAbilityEnded(FGameplayAbilitySpecHa
 
 void UTerPlayerAbilitySystemComponent::RequestActionEvaluation()
 {
-	if (UWorld* World = GetWorld(); World && bGuardInputHeld && !ActionEvaluationTimer.IsValid())
+	if (UWorld* World = GetWorld(); World && (bGuardInputHeld || PendingDashAttack.IsValid()) && !ActionEvaluationTimer.IsValid())
 	{
 		// Attack cleanup may hand off to another combo ability before this callback runs.
 		ActionEvaluationTimer = World->GetTimerManager().SetTimerForNextTick(this, &ThisClass::EvaluateNextAction);
@@ -211,20 +241,39 @@ void UTerPlayerAbilitySystemComponent::EvaluateNextAction()
 {
 	ActionEvaluationTimer.Invalidate();
 	const ATerCharacter* Character = Cast<ATerCharacter>(GetAvatarActor());
-	if (!bGuardInputHeld || !Character || !Character->IsLocallyControlled())
+	if (!Character || !Character->IsLocallyControlled())
 	{
+		PendingDashAttack = FGameplayAbilitySpecHandle();
 		return;
 	}
 	const UTerCharacterMovementComponent* Movement = Character->GetTerCharacterMovement();
+	if (Movement && Movement->IsDashing())
+	{
+		return;
+	}
+	const FGameplayAbilitySpecHandle DashAttack = PendingDashAttack;
+	PendingDashAttack = FGameplayAbilitySpecHandle();
 	const UTerComboComponent* Combo = Character->GetComboComponent();
 	const UTerCombatComponent* Combat = Character->GetCombatComponent();
-	if (!Movement || !Movement->IsMovingOnGround() || Movement->IsDashing() ||
+	if (!Movement || !Movement->IsMovingOnGround() ||
 		!Combo || Combo->GetActionState().IsValid() || (Combat && Combat->IsReacting()))
 	{
 		return;
 	}
 
 	ABILITYLIST_SCOPE_LOCK();
+	if (DashAttack.IsValid() && Movement->CanDashAttack())
+	{
+		if (FGameplayAbilitySpec* Spec = FindAbilitySpecFromHandle(DashAttack);
+			Spec && !Spec->IsActive() && TryActivateAbility(DashAttack))
+		{
+			return;
+		}
+	}
+	if (!bGuardInputHeld)
+	{
+		return;
+	}
 	if (FGameplayAbilitySpec* Spec = FindAbilitySpecForInputTag(TerPlayerTags::Input_Guard);
 		Spec && !Spec->IsActive())
 	{
@@ -235,6 +284,7 @@ void UTerPlayerAbilitySystemComponent::EvaluateNextAction()
 
 void UTerPlayerAbilitySystemComponent::ResetActionInput()
 {
+	PendingDashAttack = FGameplayAbilitySpecHandle();
 	bGuardInputHeld = false;
 	LastGuardInputTime = -1.0;
 	GuardAttackBlockedUntil = 0.0;

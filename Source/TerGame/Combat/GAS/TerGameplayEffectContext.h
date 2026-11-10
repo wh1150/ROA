@@ -40,6 +40,10 @@ struct TERGAME_API FTerCombatHitData
 	UPROPERTY()
 	FGameplayTag AttackTag;
 
+	/** Optional hit presentation entry captured for this hit, independent of the current attack. */
+	UPROPERTY()
+	FGameplayTag HitScreenEffectOverride;
+
 private:
 	UPROPERTY()
 	FGameplayTag AttackSource;

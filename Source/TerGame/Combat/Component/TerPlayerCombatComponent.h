@@ -4,11 +4,33 @@
 #include "Curves/CurveFloat.h"
 #include "Camera/ScreenEffect/TerScreenEffect.h"
 #include "Engine/TimerHandle.h"
-#include "Animation/AnimEnums.h"
+#include "GameFramework/GameplayMessageSubsystem.h"
+#include "Player/TerPlayerUIMessages.h"
 #include "TerPlayerCombatComponent.generated.h"
 
-enum class ETerHUDNoiseEvent : uint8;
 class ATerJustDodgeDetector;
+struct FOnAttributeChangeData;
+struct FGameplayEffectSpec;
+struct FActiveGameplayEffectHandle;
+
+/** 빈사 판정 결과. Severity는 Warning 임계값에서 0, HP 0에서 1이다. */
+struct FTerLowHealthEvaluation
+{
+	ETerLowHealthStage Stage = ETerLowHealthStage::None;
+	float Severity = 0.0f;
+	float Desaturation = 0.0f;
+};
+
+enum class ETerPlayerRootMotionSuppression : uint8
+{
+	Charge,
+	AttackMovement,
+	JumpAttack,
+	LandingSlide,
+	Dash,
+	GuardPushback,
+	ChargePush
+};
 
 /** Player guard entry, dodge invulnerability, defensive slow motion, and regenerative armor recovery. */
 UCLASS(ClassGroup=(Combat), meta=(BlueprintSpawnableComponent))
@@ -20,6 +42,10 @@ public:
 	UTerPlayerCombatComponent();
 
 	virtual void UninitializeFromAbilitySystem() override;
+	virtual void HandleAttackResolved(
+		const FTerGameplayEffectContext& EffectContext,
+		const FTerCombatHitData& CombatHitData,
+		const FTerDamageResolution& Resolution) override;
 	virtual void HandleDamageResolved(
 		const FTerGameplayEffectContext& EffectContext,
 		const FTerCombatHitData& CombatHitData,
@@ -29,10 +55,17 @@ public:
 	void EndDodgeInvulnerability();
 	bool IsDodgeInvulnerable() const;
 	bool TryConfirmJustDodge(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& CombatHitData);
+	/** 기존 Heavy 피격에 해당하는 넘어짐 상태입니다. */
 	bool IsHeavyReacting() const;
+	bool DoesReactionBlockMovement() const;
 
 	/** Clears only regenerative armor recovery state; death and other combat states are unchanged. */
 	void ResetRegenerativeArmorRecovery();
+
+	/** HP 비율(0~1)을 빈사 단계로 판정한다. 사망은 호출자가 따로 처리한다. */
+	static FTerLowHealthEvaluation EvaluateLowHealth(float HealthRatio, float WarningThreshold,
+		float CriticalThreshold, float DesaturationThreshold);
+	ETerLowHealthStage GetLowHealthStage() const { return LowHealthStage; }
 	bool IsInitializedWithAbilitySystem(const UAbilitySystemComponent* AbilitySystem) const
 	{
 		return GetInitializedAbilitySystem() == AbilitySystem;
@@ -44,6 +77,8 @@ public:
 
 	void ApplyChargeHitFeedback(const FTerGameplayEffectContext& EffectContext, const FTerCombatHitData& CombatHitData, const FTerDamageResolution& Resolution);
 	void StopChargePush();
+	/** 억제 상태가 모두 해제되면 몽타주 루트모션을 허용합니다. */
+	void SetRootMotionSuppressed(ETerPlayerRootMotionSuppression Reason, bool bSuppressed);
 	
 #if !UE_BUILD_SHIPPING
 	/** Pawn-local debug mode: 0 normal, 1 Health protection, 2 ignore incoming combat hits. */
@@ -59,6 +94,8 @@ protected:
 		FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void EnterDeath(const FVector& AttackDirection) override;
 	virtual void ClearOwnedStateTags() override;
+	virtual bool BeginReaction(const FTerCombatReactionResult& Result, const FVector& AttackDirection,
+		const FTerCombatReactionMontages* OneShotMontages = nullptr, bool bRestartSameReaction = false) override;
 	virtual bool PlayReactionAnimation(
 		const FTerCombatReactionResult& Result,
 		const FVector& AttackDirection,
@@ -93,13 +130,43 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.01"))
 	float ArmorRecoveryTickInterval = 1.0f;
 
+	/** 장갑 소진 후 마지막 HP 또는 장갑 피해부터 회복까지의 대기 시간입니다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.0"))
 	float BrokenArmorRecoveryDelay = 5.0f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Regenerative Armor", meta=(ClampMin="0.0", ClampMax="1.0"))
 	float BrokenArmorRecoveryRatio = 0.5f;
 
+	/** 이 HP 비율 이하에서 빈사(Warning)에 들어간다. 진입 효과음, 지속 화면 연출, 심장 박동을 시작한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Low Health", meta=(ClampMin="0.01", ClampMax="1"))
+	float LowHealthWarningThreshold = 0.3f;
+
+	/** 이 HP 비율 이하에서 Critical 단계다. HUD의 Danger 표시가 이 단계를 따른다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Low Health", meta=(ClampMin="0.01", ClampMax="1"))
+	float LowHealthCriticalThreshold = 0.15f;
+
+	/** 이 HP 비율 이하에서 월드 탈색이 시작된다. 최대 탈색량은 HUD 위젯 설정을 따른다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Low Health", meta=(ClampMin="0.01", ClampMax="1"))
+	float LowHealthDesaturationThreshold = 0.15f;
+
+	/** Warning 임계값에서의 심장 박동 간격(게임 초). 가장 느린 박동이다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Low Health", meta=(ClampMin="0.05", Units="s"))
+	float HeartbeatIntervalAtWarning = 1.2f;
+
+	/** HP 0에 가까울 때의 심장 박동 간격(게임 초). 사이 구간은 Severity로 선형 보간한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Low Health", meta=(ClampMin="0.05", Units="s"))
+	float HeartbeatIntervalAtZero = 0.45f;
+
 private:
+	void UpdateRootMotionMode();
+	TSet<ETerPlayerRootMotionSuppression> RootMotionSuppressions;
+
+	void StopLightReaction();
+	void HandleLightReactionEnded(UAnimMontage* Montage, bool bInterrupted, uint64 AnimationSerial);
+	TWeakObjectPtr<UAnimInstance> LightReactionAnimInstance;
+	TWeakObjectPtr<UAnimMontage> LightReactionMontage;
+	uint64 LightReactionSerial = 0;
+
 	void BroadcastHUDNoise(ETerHUDNoiseEvent Event);
 #if !UE_BUILD_SHIPPING
 	int32 CheatMode = 0;
@@ -123,8 +190,6 @@ private:
 	bool bRegenerativeArmorBroken = false;
 	bool bDodgeSucceeded = false;
 	TWeakObjectPtr<ATerJustDodgeDetector> JustDodgeDetector;
-	TEnumAsByte<ERootMotionMode::Type> PreviousChargePushRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
-	TWeakObjectPtr<UAnimInstance> ChargePushAnimInstance;
 	FGameplayTag LastHitSoundTag;
 	FGuid DodgeInvulnerabilityHandle;
 	FGuid DodgeSlowMotionHandle;
@@ -136,4 +201,29 @@ private:
 	FTimerHandle ArmorRecoveryTickTimerHandle;
 	FTimerHandle BrokenArmorRecoveryTimerHandle;
 	FTimerHandle ChargePushEndTimerHandle;
+
+	// --- 빈사: Health 변화를 구독해 단계를 판정하고, 박동마다 효과음과 화면 연출을 함께 재생한다.
+	void HandleAbilitySystemReady();
+	void HandleHealthAttributeChanged(const FOnAttributeChangeData& Data);
+	// --- 회복 GE 적용 시점의 효과음·화면 연출. HP 변화와 무관하게 적용될 때마다 재생한다.
+	void HandleEffectAppliedToSelf(UAbilitySystemComponent* Source, const FGameplayEffectSpec& Spec,
+		FActiveGameplayEffectHandle Handle);
+	void HandleHealthRequest(FGameplayTag Channel, const FTerPlayerUIHealthRequest& Request);
+	void UnbindLowHealth();
+	void UpdateLowHealth(bool bForceBroadcast = false);
+	void PlayHeartbeat();
+	void StopLowHealthPresentation();
+	void BroadcastLowHealth() const;
+
+	ETerLowHealthStage LowHealthStage = ETerLowHealthStage::None;
+	float LowHealthSeverity = 0.0f;
+	float LowHealthDesaturation = 0.0f;
+	bool bLowHealthDead = false;
+	TWeakObjectPtr<UAbilitySystemComponent> LowHealthAbilitySystem;
+	FDelegateHandle HealthChangedHandle;
+	FDelegateHandle MaxHealthChangedHandle;
+	FDelegateHandle EffectAppliedHandle;
+	FGameplayMessageListenerHandle HealthRequestListener;
+	FTimerHandle HeartbeatTimerHandle;
+	FTerScreenEffectHandle LowHealthScreenEffect;
 };

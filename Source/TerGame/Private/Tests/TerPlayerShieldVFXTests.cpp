@@ -9,6 +9,7 @@
 #include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Combat/Component/TerDamageReceiverComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Engine/Engine.h"
 #include "Engine/TargetPoint.h"
 #include "Engine/World.h"
@@ -31,13 +32,11 @@ bool FTerPlayerShieldVFXIntegrationTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Ter player exists"), Player)) return false;
 	UTerPlayerShieldVFXComponent* VFX = Player->FindComponentByClass<UTerPlayerShieldVFXComponent>();
 	UTerPlayerAbilitySystemComponent* ASC = Player->GetTerAbilitySystemComponent();
-	if (!TestNotNull(TEXT("Native shield component exists"), VFX) || !TestNotNull(TEXT("Player ASC exists"), ASC)) return false;
-	VFX->TickComponent(10.0f, LEVELTICK_All, nullptr);
+	if (!TestNotNull(TEXT("Player shield VFX component exists"), VFX) || !TestNotNull(TEXT("Player ASC exists"), ASC)) return false;
 	const float OldHealth = ASC->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute());
 	const float OldArmor = ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
 	const float Maximum = ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute());
 	ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), Maximum);
-	TestEqual(TEXT("Initial full shield stays hidden"), VFX->GetActiveShieldEffectCount(), 0);
 
 	FActorSpawnParameters Spawn;
 	Spawn.ObjectFlags |= RF_Transient;
@@ -49,18 +48,12 @@ bool FTerPlayerShieldVFXIntegrationTest::RunTest(const FString& Parameters)
 	FTerDamageResolution LastResolution;
 	UTerDamageReceiverComponent* Receiver = Player->FindComponentByClass<UTerDamageReceiverComponent>();
 	const FDelegateHandle ResolutionHandle = Receiver->OnCombatResolved.AddLambda(
-		[&](const FTerGameplayEffectContext& Context, const FTerCombatHitData& Data, const FTerDamageResolution& Result)
+		[&](const FTerGameplayEffectContext&, const FTerCombatHitData&, const FTerDamageResolution& Result)
 		{
 			LastResolution = Result;
-			if (Result.bHadRegenerativeArmor)
-			{
-				const FVector Center = Player->GetActorTransform().TransformPositionNoScale(VFX->CenterOffset);
-				TestTrue(TEXT("Shield contact is outside the body hit point"),
-					FVector::Distance(Center, VFX->GetImpactTransform(Context, Data).GetLocation()) > 100.0f);
-			}
 		});
 	ON_SCOPE_EXIT { Receiver->OnCombatResolved.Remove(ResolutionHandle); };
-	auto Hit = [&](float Damage)
+	auto Hit = [&](float Damage, bool bCanBeGuarded = false)
 	{
 		FTerCombatHitDispatchParams Request;
 		Request.SourceAbilitySystem = SourceASC;
@@ -70,7 +63,7 @@ bool FTerPlayerShieldVFXIntegrationTest::RunTest(const FString& Parameters)
 		Request.HitResult.bBlockingHit = true;
 		Request.HitResult.ImpactPoint = Player->GetActorLocation() + Player->GetActorForwardVector() * 40.0f + FVector(0,0,25);
 		Request.FixedDamage = Damage;
-		Request.bCanBeGuarded = false;
+		Request.bCanBeGuarded = bCanBeGuarded;
 		return FTerCombatHitDispatcher::Dispatch(Request);
 	};
 	UTerPlayerCombatComponent* Combat = Player->FindComponentByClass<UTerPlayerCombatComponent>();
@@ -83,36 +76,40 @@ bool FTerPlayerShieldVFXIntegrationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Console command enables infinite shield"), Combat->HasInfiniteShield());
 	TestTrue(TEXT("Infinite shield accepts an otherwise breaking hit"), Hit(Maximum * 4.0f));
 	TestEqual(TEXT("Infinite shield retains full armor"), ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()), Maximum);
-	TestEqual(TEXT("Infinite shield still spawns a hit visual"), VFX->GetActiveShieldEffectCount(), 1);
 	Controller->ConsoleCommand(TEXT("TerPlayerInfiniteShield 0"), false);
 	TestFalse(TEXT("Console command disables infinite shield"), Combat->HasInfiniteShield());
 	Combat->SetCheatMode(OldCheatMode);
-	VFX->TickComponent(10.0f, LEVELTICK_All, nullptr);
 	TestTrue(TEXT("Real combat dispatcher accepts shielded hit"), Hit(10.0f));
 	TestTrue(TEXT("Shield presence is captured before damage"), LastResolution.bHadRegenerativeArmor);
-	TestEqual(TEXT("Shield damage spawns local impact"), VFX->GetActiveShieldEffectCount(), 1);
 	TestTrue(TEXT("Armor decreased"), ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()) < Maximum);
 	TestTrue(TEXT("Real combat dispatcher accepts breaking hit"), Hit(Maximum * 2.0f));
-	TestTrue(TEXT("Breaking hit retains shield contact"), LastResolution.bHadRegenerativeArmor);
+	TestTrue(TEXT("Breaking hit retains pre-hit armor presence"), LastResolution.bHadRegenerativeArmor);
 	TestEqual(TEXT("Shield exhausted"), ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()), 0.0f);
-	TestEqual(TEXT("Breaking hit replaces old impacts with a local shell and shatter"), VFX->GetActiveShieldEffectCount(), 2);
 	TestTrue(TEXT("Armorless hit still resolves"), Hit(1.0f));
-	TestFalse(TEXT("Armorless hit cannot spawn a shield wave"), LastResolution.bHadRegenerativeArmor);
-	TestEqual(TEXT("Armorless hit adds no shield visual"), VFX->GetActiveShieldEffectCount(), 2);
-	ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), Maximum * 0.25f);
-	TestEqual(TEXT("Partial regeneration adds no full restore"), VFX->GetActiveShieldEffectCount(), 2);
-	ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), Maximum);
-	TestEqual(TEXT("Full regeneration adds exactly one restore"), VFX->GetActiveShieldEffectCount(), 3);
-	ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), Maximum);
-	TestEqual(TEXT("Repeated full value adds no duplicate restore"), VFX->GetActiveShieldEffectCount(), 3);
-	ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), Maximum * 0.8f);
-	ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), Maximum);
-	TestEqual(TEXT("Ordinary top-up adds no break restoration"), VFX->GetActiveShieldEffectCount(), 3);
-	for (int32 Index = 0; Index < 8; ++Index) VFX->PreviewShieldEffect(ETerShieldVisualEvent::Impact, FVector::ForwardVector);
-	TestEqual(TEXT("Rapid overlapping hits remain bounded"), VFX->GetActiveShieldEffectCount(), 6);
-	VFX->TickComponent(10.0f, LEVELTICK_All, nullptr);
-	TestEqual(TEXT("Completed effects release every component"), VFX->GetActiveShieldEffectCount(), 0);
-	TestFalse(TEXT("Idle shield stops ticking"), VFX->IsComponentTickEnabled());
+	TestFalse(TEXT("Armorless hit reports no prior armor"), LastResolution.bHadRegenerativeArmor);
+
+	Combat->SetCheatMode(0);
+	ASC->SetNumericAttributeBase(UTerCharacterAttributeSet::GetHealthAttribute(),
+		ASC->GetNumericAttribute(UTerCharacterAttributeSet::GetMaxHealthAttribute()));
+	ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), 5.0f);
+	const float HealthBeforeGuard = ASC->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute());
+	ASC->AddLooseGameplayTag(TerCombatGameplayTags::State_Guarding);
+	TestTrue(TEXT("Guard accepts an armor-breaking hit"), Hit(20.0f, true));
+	TestEqual(TEXT("Armor depletion remains a guarded hit"), LastResolution.DefenseResult, ETerDamageDefenseResult::Guarded);
+	TestEqual(TEXT("Guarded hit exhausts remaining armor"), ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()), 0.0f);
+	TestEqual(TEXT("Breaking hit does not spill into Health"), ASC->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute()), HealthBeforeGuard);
+	TestTrue(TEXT("Armorless guard accepts the next hit"), Hit(20.0f, true));
+	TestEqual(TEXT("Armorless guard does not break"), LastResolution.DefenseResult, ETerDamageDefenseResult::Guarded);
+	TestEqual(TEXT("Armorless guard takes half damage"), LastResolution.HealthDamage, 10.0f);
+	ASC->AddLooseGameplayTag(TerCombatGameplayTags::State_PerfectGuard);
+	TestTrue(TEXT("Armorless perfect guard accepts a hit"), Hit(20.0f, true));
+	TestEqual(TEXT("Armorless perfect guard retains its result"), LastResolution.DefenseResult, ETerDamageDefenseResult::PerfectGuard);
+	TestEqual(TEXT("Perfect guard takes no Health damage"), LastResolution.HealthDamage, 0.0f);
+	ASC->RemoveLooseGameplayTag(TerCombatGameplayTags::State_PerfectGuard);
+	ASC->RemoveLooseGameplayTag(TerCombatGameplayTags::State_Guarding);
+	Combat->StopGuardReaction();
+	Combat->SetCheatMode(OldCheatMode);
+
 	ASC->SetNumericAttributeBase(UTerCharacterAttributeSet::GetHealthAttribute(), OldHealth);
 	ASC->SetNumericAttributeBase(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute(), OldArmor);
 	Source->Destroy();

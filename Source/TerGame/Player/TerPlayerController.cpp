@@ -76,6 +76,7 @@ void ATerPlayerController::SetCinematicMode(
 void ATerPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+	InitializeCinematicInput();
 	RefreshDeathPresentation();
 	LastPlayerInputAt = GetWorld()->GetTimeSeconds();
 	if (!IsLocalController())
@@ -104,6 +105,7 @@ void ATerPlayerController::BeginPlay()
 
 void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ShutdownCinematicInput();
 	if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>()) Loading->OnLoadingScreenVisibilityChangedDelegate().Remove(LoadingVisibilityHandle);
 	bLoadingInputBlocked = false;
 	StopDeathPresentation();
@@ -179,6 +181,7 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
 	if (IsTransitionInputBlocked())
 	{
+		HandleCinematicKey(Params.Key, Params.Event);
 		return true;
 	}
 	if (IsLeaveGamePending() && (Params.Key == EKeys::Gamepad_Special_Right
@@ -286,6 +289,7 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 
 void ATerPlayerController::FlushPressedKeys()
 {
+	ResetCinematicHold();
 	// Focus loss cancels a pending click instead of placing a ping on return.
 	const bool bCancelAim = bSugetCommandWheelOpen;
 	CloseSugetCommandWheel();
@@ -544,7 +548,7 @@ void ATerPlayerController::UpdateSugetLocationWidget()
 	const FVector Offset = ActiveSuget->GetActorLocation() - CameraLocation;
 	const FRotationMatrix CameraBasis(CameraRotation);
 	const bool bInFront = FVector::DotProduct(Offset, CameraBasis.GetUnitAxis(EAxis::X)) > 0.0;
-	FVector2D ProjectedPosition;
+	FVector2D ProjectedPosition = FVector2D::ZeroVector;
 	const bool bProjected = bInFront && UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(
 		this, ActiveSuget->GetActorLocation(), ProjectedPosition, true);
 	const bool bOnScreen = bProjected && ProjectedPosition.X >= 0.0 && ProjectedPosition.X <= Size.X &&

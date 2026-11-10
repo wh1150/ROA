@@ -1,11 +1,11 @@
 #include "Boss/Crunch/TerCrunchBossCharacter.h"
+#include "Cinematic/TerCinematicEffectsComponent.h"
 
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Boss/TerBossAttributeSet.h"
 #include "Boss/TerBossGameplayTags.h"
 #include "Components/AudioComponent.h"
-#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "GameplayEffect.h"
@@ -13,11 +13,10 @@
 #include "HAL/IConsoleManager.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/PhysicalAnimationComponent.h"
-#include "Physics/TerPhysics.h"
 #include "Sound/TerSoundSubsystem.h"
 #include "Sound/SoundBase.h"
 #include "VFX/TerFluidInteractionComponent.h"
-#include "VFX/TerDamageVFXComponent.h"
+#include "Sound/TerSoundTags.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
@@ -58,11 +57,12 @@ namespace CrunchBossCharacterPrivate
 
 ACrunchBossCharacter::ACrunchBossCharacter()
 {
+	CinematicEffects = CreateDefaultSubobject<UTerCinematicEffectsComponent>(TEXT("CrunchIntro"));
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
 	HitPhysicalAnimation = CreateDefaultSubobject<UPhysicalAnimationComponent>(TEXT("HitPhysicalAnimation"));
 	FluidInteraction = CreateDefaultSubobject<UTerFluidInteractionComponent>(TEXT("FluidInteraction"));
-	DamageVFX = CreateDefaultSubobject<UTerDamageVFXComponent>(TEXT("DamageVFX"));
+	CombatMusicTag = TerSoundTags::Music_Boss_Crunch;
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> FaultSystem(TEXT("/Game/Ter/VFX/Boss_Crunch/Groggy/NS_TerGroggy_JointFault"));
 	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> SmokeSystem(TEXT("/Game/Ter/VFX/Boss_Crunch/Reusable/Malfunction/NS_TerBlackMachinerySmoke"));
 	auto AddGroggyEffect = [this](FName Name, UNiagaraSystem* System, FName Socket,
@@ -82,17 +82,7 @@ ACrunchBossCharacter::ACrunchBossCharacter()
 	AddGroggyEffect(TEXT("Groggy_BackSmoke"), SmokeSystem.Object, TEXT("FX_UltSteam_Back"), FVector::ZeroVector, 1.0f);
 	AddGroggyEffect(TEXT("Groggy_LeftArmEmbers"), FaultSystem.Object, TEXT("lowerarm_l"), FVector(28, 0, -20), 0.55f);
 	AddGroggyEffect(TEXT("Groggy_RightArmEmbers"), FaultSystem.Object, TEXT("lowerarm_r"), FVector(-28, 0, -20), 0.55f);
-	// 애니메이션을 따르는 부착만 사용한다. 적중 부위는 뼈 조회 없이 박스의 Region으로 반환한다.
-	auto AddHurtbox = [this](FName Name, EAIHitRegion Region, FName Socket,
-		const FVector& Extent, const FVector& Offset)
-	{
-		UAIHurtboxComponent* Box = CreateDefaultSubobject<UAIHurtboxComponent>(Name);
-		Box->Region = Region;
-		Box->SetupAttachment(GetMesh(), Socket);
-		Box->SetBoxExtent(Extent, false);
-		Box->SetRelativeLocation(Offset);
-		Hurtboxes.Add(Box);
-	};
+
 	AddHurtbox(TEXT("Hurtbox_Body"), EAIHitRegion::Body, TEXT("spine_03"), FVector(62, 42, 42), FVector(-10, 8, 0));
 	AddHurtbox(TEXT("Hurtbox_Head"), EAIHitRegion::Head, TEXT("head"), FVector(22, 22, 22), FVector(12, 0, 0));
 	AddHurtbox(TEXT("Hurtbox_UpperArm_L"), EAIHitRegion::LeftArm, TEXT("upperarm_l"), FVector(30, 25, 25), FVector(25, 0, 0));
@@ -106,12 +96,6 @@ ACrunchBossCharacter::ACrunchBossCharacter()
 void ACrunchBossCharacter::BeginPlay()
 {
 	Super::BeginPlay();
-	DamageVFX->Initialize(GetMesh());
-	// 캐릭터와 겹쳐도 보스가 밀려나지 않게 한다. 지형 겹침 보정은 유지한다.
-	GetCharacterMovement()->MaxDepenetrationWithPawn = 0.0f;
-	GetCharacterMovement()->MaxDepenetrationWithPawnAsProxy = 0.0f;
-	// 이동 캡슐이 Hurtbox보다 먼저 공격 적중을 소비하지 않도록 한다.
-	GetCapsuleComponent()->SetCollisionResponseToChannel(TerObjectType::Attack, ECR_Ignore);
 	USkeletalMeshComponent* BossMesh = GetMesh();
 	if (GetNetMode() != NM_DedicatedServer)
 	{
@@ -143,7 +127,6 @@ void ACrunchBossCharacter::BeginPlay()
 	BossMesh->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
 	BossMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
 	BossMesh->SetAllBodiesSimulatePhysics(false);
-	BossMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 	HitPhysicalAnimation->SetSkeletalMeshComponent(BossMesh);
 	FPhysicalAnimationData Drive;
 	Drive.bIsLocalSimulation = true;
@@ -412,16 +395,8 @@ bool ACrunchBossCharacter::ReceiveCombatHit(const FTerCombatHitRequest& Request)
 	// 추가 Hurtbox 접촉은 HP를 다시 깎지 않고 기존 타격량으로 물리 반응만 재생한다.
 	const float HealthDamage = Request.bArmorOnly && Request.SwingTargetState.IsValid()
 		? Request.SwingTargetState->ArmorDamage : FMath::Max(0.0f, HealthBefore - Attributes->GetHealth());
-	const FGameplayEffectSpecHandle& HitSpec = Request.DamageSpec.IsValid() ? Request.DamageSpec
-		: Request.PoiseDamageSpec;
-	const FTerGameplayEffectContext* Context = Request.bArmorOnly
-		? FTerGameplayEffectContext::Extract(Request.ArmorHitContext)
-		: (HitSpec.IsValid() ? FTerGameplayEffectContext::Extract(HitSpec.Data->GetContext()) : nullptr);
+	const FTerGameplayEffectContext* Context = GetCombatHitContext(Request);
 	const FHitResult* Hit = Context ? Context->GetHitResult() : nullptr;
-	if (bResolved && !Request.bArmorOnly)
-	{
-		DamageVFX->ProcessHealthDamage(HealthBefore, Attributes->GetHealth(), Attributes->GetMaxHealth(), Hit);
-	}
 	const EAIHitRegion Region = Hit ? UAIHurtboxComponent::GetHitRegion(*Hit) : EAIHitRegion::Unknown;
 	USkeletalMeshComponent* BossMesh = GetMesh();
 	int32 LimbIndex = INDEX_NONE;

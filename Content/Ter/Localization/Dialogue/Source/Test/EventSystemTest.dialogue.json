@@ -1,0 +1,75 @@
+{
+	"schemaVersion": 11,
+	"executionMode": "CinematicOnly",
+	"dialogueId": "Test.EventSystemTest",
+	"entryNodeId": "Node.Entry",
+	"presentation":
+	{
+		"styleTag": "Ter.Dialogue.Presentation.Standard",
+		"enterCueTag": "Ter.Dialogue.Presentation.Standard.Enter.Default",
+		"exitCueTag": "Ter.Dialogue.Presentation.Standard.Exit.Default"
+	},
+	"nodes": [
+		{
+			"nodeId": "Node.Entry",
+			"type": "Entry",
+			"next": "Node.G853496CC44153550F3D68C82D056F53A"
+		},
+		{
+			"nodeId": "Node.End",
+			"type": "End"
+		},
+		{
+			"nodeId": "Node.G853496CC44153550F3D68C82D056F53A",
+			"type": "Line",
+			"speakerId": "Player",
+			"text":
+			{
+				"textId": "Text.G853496CC44153550F3D68C82D056F53A",
+				"source": "뭐라고 말 좀 해봐 스겟"
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 2,
+			"next": "Node.G3AF4F49544A88B06F7A8F7B251514E9F"
+		},
+		{
+			"nodeId": "Node.G3AF4F49544A88B06F7A8F7B251514E9F",
+			"type": "Line",
+			"speakerId": "Suget",
+			"text":
+			{
+				"textId": "Text.G3AF4F49544A88B06F7A8F7B251514E9F",
+				"source": "어쩌라고 이건 에러 메시지야"
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"minimumDisplaySeconds": 5,
+			"next": "Node.G3AF71B5943D8A6B5CBD02EBB7394AC22"
+		},
+		{
+			"nodeId": "Node.G3AF71B5943D8A6B5CBD02EBB7394AC22",
+			"type": "Line",
+			"speakerId": "Suget",
+			"text":
+			{
+				"textId": "Text.G3AF71B5943D8A6B5CBD02EBB7394AC22",
+				"source": "좀 치네"
+			},
+			"presentation":
+			{
+				"textFormat": "Plain"
+			},
+			"advancePolicy": "Timed",
+			"continueImmediately": true,
+			"minimumDisplaySeconds": 1,
+			"next": "Node.End"
+		}
+	]
+}
