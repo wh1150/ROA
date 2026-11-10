@@ -26,6 +26,7 @@ public:
 	/** Actual button press time; automatic held-guard restoration does not update it. */
 	double GetLastGuardInputTime() const { return LastGuardInputTime; }
 	bool IsGuardInputHeld() const { return bGuardInputHeld; }
+	uint32 GetGuardInputSerial() const { return GuardInputSerial; }
 	void BeginGuardAttackBlock(float Duration);
 	bool IsGuardAttackBlocked() const;
 
@@ -42,6 +43,7 @@ private:
 	FTimerHandle ActionEvaluationTimer;
 	FGameplayAbilitySpecHandle PendingDashAttack;
 	bool bGuardInputHeld = false;
+	uint32 GuardInputSerial = 0;
 	double LastGuardInputTime = -1.0;
 	double GuardAttackBlockedUntil = 0.0;
 };

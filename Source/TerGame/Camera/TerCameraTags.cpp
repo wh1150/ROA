@@ -58,6 +58,7 @@ namespace TerCameraTags
 	UE_DEFINE_GAMEPLAY_TAG(Request_QTE, "Ter.Camera.Request.QTE");
 	UE_DEFINE_GAMEPLAY_TAG(Request_Execution, "Ter.Camera.Request.Execution");
 	UE_DEFINE_GAMEPLAY_TAG(Request_CompanionAim, "Ter.Camera.Request.CompanionAim");
+	UE_DEFINE_GAMEPLAY_TAG(Request_Ride, "Ter.Camera.Request.Ride");
 	UE_DEFINE_GAMEPLAY_TAG(EffectType_Offset, "Ter.Camera.EffectType.Offset");
 	UE_DEFINE_GAMEPLAY_TAG(EffectType_Align, "Ter.Camera.EffectType.Align");
 
@@ -71,6 +72,9 @@ namespace TerCameraTags
 	UE_DEFINE_GAMEPLAY_TAG(Profile_NonCombat_Player_Rest, "Ter.Camera.Profile.NonCombat.Player.Rest");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_Combat, "Ter.Camera.Profile.Combat");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_Combat_Player_Charge, "Ter.Camera.Profile.Combat.Player.Charge");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_Ride_Mount, "Ter.Camera.Profile.Ride.Mount");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_Ride_Kick, "Ter.Camera.Profile.Ride.Kick");
+	UE_DEFINE_GAMEPLAY_TAG(Profile_Ride_Steer, "Ter.Camera.Profile.Ride.Steer");
 	
 	UE_DEFINE_GAMEPLAY_TAG(Profile_UI_Inventory1, "Ter.Camera.Profile.UI.Inventory1");
 	UE_DEFINE_GAMEPLAY_TAG(Profile_UI_Inventory2, "Ter.Camera.Profile.UI.Inventory2");
