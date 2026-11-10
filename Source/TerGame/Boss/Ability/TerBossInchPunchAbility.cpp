@@ -2,9 +2,7 @@
 
 #include "Boss/TerBossBaseCharacter.h"
 #include "Boss/TerBossGameplayTags.h"
-#include "GameplayCueNotify_Static.h"
-#include "VFX/TerGameplayCueLibrary.h"
-#include "AbilitySystemComponent.h"
+#include "VFX/TerPunchExplosionChain.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -19,7 +17,7 @@ FTransform UBossInchPunchAbility::GetExplosionTransform(const USkeletalMeshCompo
 
 void UBossInchPunchAbility::PlayExplosionVisual(USkeletalMeshComponent* Mesh, float YawOffset) const
 {
-	if (!Mesh || !Mesh->GetWorld() || !Mesh->DoesSocketExist(ExplosionSocket)) { return; }
+	if (!Mesh || !Mesh->GetWorld() || Mesh->GetWorld()->GetNetMode() == NM_DedicatedServer || !Mesh->DoesSocketExist(ExplosionSocket)) { return; }
 	FTransform Transform = GetExplosionTransform(Mesh);
 	if (!FMath::IsNearlyZero(YawOffset))
 	{
@@ -33,24 +31,13 @@ void UBossInchPunchAbility::PlayExplosionVisual(USkeletalMeshComponent* Mesh, fl
 		DrawDebugBox(Mesh->GetWorld(), Transform.GetLocation(), ExplosionBoxSize * 0.5,
 			Transform.GetRotation(), FColor::Orange, false, 2.0f, 0, 2.0f);
 	}
-	if (!ExplosionCueClass) { return; }
-	FGameplayCueParameters Parameters;
-	Parameters.Location = Transform.GetLocation();
-	Parameters.Normal = Transform.GetRotation().GetForwardVector();
-	FTerPunchExplosionCueContext* Context = new FTerPunchExplosionCueContext();
-	Context->BoxSize = ExplosionBoxSize;
-	Parameters.EffectContext = FGameplayEffectContextHandle(Context);
-	Parameters.TargetAttachComponent = Mesh;
-	UGameplayCueNotify_Static* Cue = ExplosionCueClass->GetDefaultObject<UGameplayCueNotify_Static>();
-	UAbilitySystemComponent* ASC = CurrentActorInfo ? CurrentActorInfo->AbilitySystemComponent.Get() : nullptr;
-	if (ASC)
+	if (!ExplosionChainClass) { return; }
+	FActorSpawnParameters Spawn;
+	Spawn.Owner = Mesh->GetOwner();
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (ATerPunchExplosionChain* Chain = Mesh->GetWorld()->SpawnActor<ATerPunchExplosionChain>(ExplosionChainClass, Transform, Spawn))
 	{
-		ASC->ExecuteGameplayCue(Cue->GameplayCueTag, Parameters);
-	}
-	else
-	{
-		// Standalone animation preview has no ASC; share the same cosmetic handler.
-		Cue->HandleGameplayCue(Mesh->GetOwner(), EGameplayCueEvent::Executed, Parameters);
+		Chain->Start(ExplosionBoxSize);
 	}
 }
 

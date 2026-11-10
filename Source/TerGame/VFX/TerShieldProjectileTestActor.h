@@ -28,7 +28,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Shield Test|Target")
 	TObjectPtr<AActor> TargetActor;
 
-	/** Match the visual shield radius in its material settings. Units: cm. */
+	/** Retained for existing Blueprint references. Impacts now use the player's collision. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Shield Test|Target", meta=(ClampMin="1", Units="cm"))
 	float TargetShieldRadius = 130.0f;
 

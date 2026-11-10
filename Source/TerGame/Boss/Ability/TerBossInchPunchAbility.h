@@ -4,7 +4,7 @@
 #include "Boss/Ability/TerBossAttackAbility.h"
 #include "TerBossInchPunchAbility.generated.h"
 
-class UGameplayCueNotify_Static;
+class ATerPunchExplosionChain;
 
 // 짧은 펀치 후 Montage의 Explosion 이벤트에서 손끝 범위 피해를 한 번 발생시킨다.
 UCLASS(Abstract, Blueprintable)
@@ -28,7 +28,7 @@ public:
 	void PlayExplosionVisual(USkeletalMeshComponent* Mesh, float YawOffset = 0.0f) const;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Explosion")
-	TSubclassOf<UGameplayCueNotify_Static> ExplosionCueClass;
+	TSubclassOf<ATerPunchExplosionChain> ExplosionChainClass;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Explosion")
 	bool bDrawExplosionBox = false;

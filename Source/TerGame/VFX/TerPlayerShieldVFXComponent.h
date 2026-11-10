@@ -14,6 +14,7 @@ class UMaterialInterface;
 class UCurveFloat;
 class UTerCameraModifier_ShieldTransition;
 class UTerDamageReceiverComponent;
+class USkeletalMeshComponent;
 struct FOnAttributeChangeData;
 struct FTerGameplayEffectContext;
 struct FTerCombatHitData;
@@ -58,6 +59,16 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Shield VFX")
 	FVector CenterOffset = FVector::ZeroVector;
+	/** Body overlay mode. Uses the mesh/slots already assigned to this material. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Surface")
+	TObjectPtr<UMaterialInterface> SurfaceOverlayMaterial;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Surface")
+	FName GuardOriginBone = TEXT("hand_r");
+
+	/** Guard hits originate from the sword hand, regardless of the supplied location. */
+	UFUNCTION(BlueprintCallable, Category="Shield VFX|Preview")
+	void PlaySurfaceShieldHit(FVector HitLocation, bool bGuard = false);
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Assets")
 	TSoftObjectPtr<UNiagaraSystem> ReactionSystem;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Assets")
@@ -65,7 +76,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Assets")
 	TSoftObjectPtr<UNiagaraSystem> RestoreSystem;
 
-	/** Additional contact shockwave. Appearance and lifetime are authored in Niagara/materials. */
+	/** Break chips in surface overlay mode, or the contact shockwave in sphere mode. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Shield VFX|Assets")
 	TObjectPtr<UNiagaraSystem> ShockwaveSystem;
 
@@ -126,6 +137,23 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	void InitializeSurfaceOverlay();
+	void PlaySurfaceShieldContact(FVector HitLocation, bool bGuard, bool bBreak,
+		const FVector& AttackDirection = FVector::ZeroVector);
+	void SpawnSurfaceBreakChips(const FVector& Origin, const FVector& AttackDirection);
+	FVector ResolveHeadShieldImpact(const FHitResult& Hit) const;
+	void UpdateSurfaceOrigin();
+	void PlaySurfaceShieldRestore();
+	void UpdateSurfaceRestoreBounds();
+	void ResetSurfaceOverlay();
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SurfaceMaterial;
+	TArray<TWeakObjectPtr<USkeletalMeshComponent>> SurfaceMeshes;
+	TWeakObjectPtr<USkeletalMeshComponent> SurfaceAnchorMesh;
+	FName SurfaceAnchorBone;
+	FVector SurfaceAnchorOffset = FVector::ZeroVector;
+	double SurfaceEndTime = 0.0;
+	double SurfaceRestoreEndTime = 0.0;
 	void PlayTransition(ETerShieldVisualEvent Event);
 	// --- 카메라 등록 여부는 매 요청 시 재확인한다. 완료된 Modifier의 GC 지연과 구분한다.
 	TWeakObjectPtr<UTerCameraModifier_ShieldTransition> TransitionModifier;

@@ -6,6 +6,7 @@
 #include "Character/TerCharacter.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Combat/Component/TerPlayerDamageReceiverComponent.h"
+#include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -30,8 +31,9 @@ bool FTerShieldProjectilePoolTest::RunTest(const FString& Parameters)
 	UTerPlayerCombatComponent* Combat = Player->FindComponentByClass<UTerPlayerCombatComponent>();
 	UTerPlayerShieldVFXComponent* VFX = Player->FindComponentByClass<UTerPlayerShieldVFXComponent>();
 	UTerPlayerAbilitySystemComponent* ASC = Player->GetTerAbilitySystemComponent();
+	UTerPlayerDamageReceiverComponent* Receiver = Player->FindComponentByClass<UTerPlayerDamageReceiverComponent>();
 	if (!TestNotNull(TEXT("Player combat"), Combat) || !TestNotNull(TEXT("Shield VFX"), VFX)
-		|| !TestNotNull(TEXT("Player ASC"), ASC)) { return false; }
+		|| !TestNotNull(TEXT("Player ASC"), ASC) || !TestNotNull(TEXT("Player damage receiver"), Receiver)) { return false; }
 	UClass* Class = LoadClass<ATerShieldProjectileTestActor>(nullptr,
 		TEXT("/Game/Ter/VFX/Test/ShieldProjectiles/BP_TerShieldProjectileEmitter.BP_TerShieldProjectileEmitter_C"));
 	if (!TestNotNull(TEXT("Placeable Blueprint exists"), Class)) { return false; }
@@ -46,6 +48,7 @@ bool FTerShieldProjectilePoolTest::RunTest(const FString& Parameters)
 	ATerShieldProjectileTestActor* Emitter = World->SpawnActorDeferred<ATerShieldProjectileTestActor>(Class, Transform);
 	if (!Emitter) { return false; }
 	Emitter->bAutoFire = false;
+	Emitter->bAimAtTarget = true;
 	Emitter->TargetActor = Player;
 	Emitter->SpawnRadius = 0;
 	Emitter->SpheresPerBurst = 10;
@@ -61,10 +64,22 @@ bool FTerShieldProjectilePoolTest::RunTest(const FString& Parameters)
 	{
 		TestTrue(TEXT("Zero radius uses one point"), Sphere->GetComponentLocation().Equals(Transform.GetLocation(), .01));
 	}
+	FHitResult ResolvedContact;
+	const FDelegateHandle ContactHandle = Receiver->OnCombatResolved.AddLambda(
+		[&ResolvedContact](const FTerGameplayEffectContext& Context, const FTerCombatHitData&, const FTerDamageResolution&)
+		{
+			if (const FHitResult* Contact = Context.GetHitResult()) { ResolvedContact = *Contact; }
+		});
 	Emitter->Tick(2.0f);
+	Receiver->OnCombatResolved.Remove(ContactHandle);
 	TestEqual(TEXT("All impacts recycle"), Emitter->GetActiveSphereCount(), 0);
 	TestEqual(TEXT("All ten impacts use combat resolution"), Emitter->GetResolvedHitCount(), 10);
-	TestTrue(TEXT("Real shield hit VFX emitted"), VFX->GetActiveShieldEffectCount() > 0);
+	TestTrue(TEXT("Combat receives contact from player collision"), ResolvedContact.GetActor() == Player
+		&& ResolvedContact.GetComponent() != nullptr);
+	if (!VFX->SurfaceOverlayMaterial)
+	{
+		TestTrue(TEXT("Legacy sphere shield hit VFX emitted"), VFX->GetActiveShieldEffectCount() > 0);
+	}
 	TestFalse(TEXT("Idle emitter stops ticking"), Emitter->IsActorTickEnabled());
 	Emitter->SpawnRadius = 150;
 	Emitter->SpheresPerBurst = 2;
@@ -89,16 +104,12 @@ bool FTerShieldProjectilePoolTest::RunTest(const FString& Parameters)
 	Emitter->FireBurst();
 	Emitter->DamagePerSphere = 100; // In-flight damage is captured at launch.
 	Emitter->Tick(1.0f / 30.0f);
-	const UTerPlayerDamageReceiverComponent* Receiver = Player->FindComponentByClass<UTerPlayerDamageReceiverComponent>();
-	if (TestNotNull(TEXT("Player damage receiver"), Receiver))
+	const FFloatProperty* Ratio = FindFProperty<FFloatProperty>(Receiver->GetClass(), TEXT("UnguardedArmorDamageRatio"));
+	if (TestNotNull(TEXT("Authored armor ratio exists"), Ratio))
 	{
-		const FFloatProperty* Ratio = FindFProperty<FFloatProperty>(Receiver->GetClass(), TEXT("UnguardedArmorDamageRatio"));
-		if (TestNotNull(TEXT("Authored armor ratio exists"), Ratio))
-		{
-			TestTrue(TEXT("Configured per-sphere damage reaches actual shield attributes"), FMath::IsNearlyEqual(
-				ArmorBeforeDamage - ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()),
-				4.0f * Ratio->GetPropertyValue_InContainer(Receiver), .001f));
-		}
+		TestTrue(TEXT("Configured per-sphere damage reaches actual shield attributes"), FMath::IsNearlyEqual(
+			ArmorBeforeDamage - ASC->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()),
+			4.0f * Ratio->GetPropertyValue_InContainer(Receiver), .001f));
 	}
 	TestEqual(TEXT("Damage test sphere resolved"), Emitter->GetResolvedHitCount(), 13);
 	Emitter->SphereSpeed = 1;

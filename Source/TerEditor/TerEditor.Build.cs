@@ -20,6 +20,9 @@ public class TerEditor : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"DeveloperSettings",
+			"HTTP",
+			"Json",
 			"EditorFramework",
 			"DataValidation",
 			"GeometryCore",

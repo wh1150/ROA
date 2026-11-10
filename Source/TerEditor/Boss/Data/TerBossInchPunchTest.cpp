@@ -7,9 +7,6 @@
 #include "Boss/TerBossGameplayTags.h"
 #include "Boss/TerBossPatternData.h"
 #include "Boss/Crunch/TerCrunchBossCharacter.h"
-#include "GameplayCueNotify_Static.h"
-#include "VFX/TerGameplayCueLibrary.h"
-#include "UObject/UnrealType.h"
 #include "VFX/TerPunchExplosionChain.h"
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
@@ -22,8 +19,6 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Physics/TerPhysics.h"
-#include "Serialization/BitReader.h"
-#include "Serialization/BitWriter.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBossInchPunchTest, "Ter.Boss.InchPunch",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -82,7 +77,7 @@ public:
 				Event.EventTag = BossGameplayTags::Event_Explosion;
 				Boss->GetAbilitySystemComponent()->HandleGameplayEvent(Event.EventTag, &Event);
 				Test->TestEqual(TEXT("Duplicate explosion event cannot hit twice"), Target->Attributes->GetHealth(), After);
-				Test->TestEqual(TEXT("Cue starts one chain, including after a duplicate event"), ExplosionChains, 1);
+				Test->TestEqual(TEXT("Direct presentation starts one chain, including after a duplicate event"), ExplosionChains, 1);
 			}
 			else
 			{
@@ -140,20 +135,22 @@ bool FBossInchPunchTest::RunTest(const FString& Parameters)
 		|| !TestNotNull(TEXT("Crunch mesh exists"), Mesh) || !TestNotNull(TEXT("Pattern has a GA"), Asset->AbilityClass.Get())) { return false; }
 	UBossInchPunchAbility* Defaults = Cast<UBossInchPunchAbility>(Asset->AbilityClass->GetDefaultObject());
 	if (!TestNotNull(TEXT("GA uses the dedicated native class"), Defaults)) { return false; }
-	if (!TestNotNull(TEXT("GA preloads its explosion cue"), Defaults->ExplosionCueClass.Get())) { return false; }
-	const UGameplayCueNotify_Static* Cue = Defaults->ExplosionCueClass->GetDefaultObject<UGameplayCueNotify_Static>();
-	const FClassProperty* ChainProperty = FindFProperty<FClassProperty>(Cue->GetClass(), TEXT("ExplosionChainClass"));
-	if (!TestNotNull(TEXT("Cue exposes its chain class"), ChainProperty)
-		|| !TestNotNull(TEXT("Cue owns the explosion chain class"), ChainProperty->GetObjectPropertyValue_InContainer(Cue))) { return false; }
-	TestTrue(TEXT("Cue uses the Crunch explosion tag"), Cue->GameplayCueTag == BossGameplayTags::Cue_Crunch_PunchExplosion);
+	if (!TestNotNull(TEXT("GA owns the direct explosion chain class"), Defaults->ExplosionChainClass.Get())) { return false; }
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
 	World->InitializeActorsForPlay(FURL());
 	World->BeginPlay();
-	ACrunchBossCharacter* Boss = World->SpawnActorDeferred<ACrunchBossCharacter>(
-		ACrunchBossCharacter::StaticClass(), FTransform::Identity);
-	Boss->GetMesh()->SetSkeletalMesh(Mesh);
-	Boss->GetMesh()->SetAnimInstanceClass(UAnimInstance::StaticClass());
+	FActorSpawnParameters BossSpawn;
+	BossSpawn.bDeferConstruction = true;
+	BossSpawn.CustomPreSpawnInitialization = [Mesh](AActor* Actor)
+	{
+		USkeletalMeshComponent* BossMesh = CastChecked<ACrunchBossCharacter>(Actor)->GetMesh();
+		// Deferred construction alone still registers native components before returning.
+		BossMesh->SetSkeletalMesh(Mesh);
+		BossMesh->SetAnimInstanceClass(UAnimInstance::StaticClass());
+	};
+	ACrunchBossCharacter* Boss = World->SpawnActor<ACrunchBossCharacter>(
+		ACrunchBossCharacter::StaticClass(), FTransform::Identity, BossSpawn);
 	Boss->GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 	Boss->FinishSpawning(FTransform::Identity);
 	if (!Boss->HasActorBegunPlay()) { Boss->DispatchBeginPlay(); }
@@ -163,12 +160,13 @@ bool FBossInchPunchTest::RunTest(const FString& Parameters)
 	Boss->GetCharacterMovement()->SetComponentTickEnabled(false);
 	ATargetPoint* AimTarget = World->SpawnActor<ATargetPoint>(FVector(250, 0, 0), FRotator::ZeroRotator);
 	CastChecked<ABossAIController>(Boss->GetController())->TargetActor = AimTarget;
-	const auto SpawnTarget = [World, Mesh]()
+	const auto SpawnTarget = [World, BossSpawn]()
 	{
 		const FTransform Transform(FVector(10000, 0, 0));
-		ACrunchBossCharacter* Target = World->SpawnActorDeferred<ACrunchBossCharacter>(
-			ACrunchBossCharacter::StaticClass(), Transform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-		Target->GetMesh()->SetSkeletalMesh(Mesh);
+		FActorSpawnParameters TargetSpawn = BossSpawn;
+		TargetSpawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		ACrunchBossCharacter* Target = World->SpawnActor<ACrunchBossCharacter>(
+			ACrunchBossCharacter::StaticClass(), Transform, TargetSpawn);
 		Target->FinishSpawning(Transform);
 		if (!Target->HasActorBegunPlay()) { Target->DispatchBeginPlay(); }
 		Target->GetCharacterMovement()->DisableMovement();
@@ -198,39 +196,6 @@ bool FBossInchPunchTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	ADD_LATENT_AUTOMATION_COMMAND(FRunBossInchPunch(this, World, Boss, Target, Outside, Pattern, Handle));
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBossInchPunchCuePayloadTest, "Ter.Boss.InchPunchCuePayload",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-bool FBossInchPunchCuePayloadTest::RunTest(const FString& Parameters)
-{
-	FVector RuntimeBoxSize(1250.5, 350.2, 450.7);
-	FTerPunchExplosionCueContext Sent;
-	Sent.BoxSize = RuntimeBoxSize;
-	RuntimeBoxSize = FVector(1.0);
-	TestTrue(TEXT("Cue dimensions are a snapshot, independent of later ability changes"),
-		FVector(Sent.BoxSize).Equals(FVector(1250.5, 350.2, 450.7), 0.01));
-
-	TUniquePtr<FGameplayEffectContext> Copy(Sent.Duplicate());
-	TestTrue(TEXT("Context copy preserves its payload type"), Copy->GetScriptStruct() == FTerPunchExplosionCueContext::StaticStruct());
-	Sent.BoxSize = FVector(900.0, 250.0, 300.0);
-	TestTrue(TEXT("Duplicated payload owns its dimensions"),
-		FVector(static_cast<FTerPunchExplosionCueContext*>(Copy.Get())->BoxSize).Equals(FVector(1250.5, 350.2, 450.7), 0.01));
-
-	FBitWriter Writer(1024, true);
-	bool bWriteSuccess = false;
-	Copy->NetSerialize(Writer, nullptr, bWriteSuccess);
-	TestTrue(TEXT("Box context serializes successfully"), bWriteSuccess && !Writer.IsError());
-	FBitReader Reader(Writer.GetData(), Writer.GetNumBits());
-	FTerPunchExplosionCueContext Received;
-	bool bReadSuccess = false;
-	Received.NetSerialize(Reader, nullptr, bReadSuccess);
-	TestTrue(TEXT("Box context deserializes successfully"), bReadSuccess && !Reader.IsError());
-	TestTrue(TEXT("Replicated dimensions retain sub-centimeter precision"),
-		FVector(Received.BoxSize).Equals(FVector(1250.5, 350.2, 450.7), 0.11));
-	TestNull(TEXT("Cue payload does not carry a source ability or CDO"), Received.GetSourceObject());
 	return true;
 }
 

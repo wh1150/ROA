@@ -2,19 +2,31 @@
 
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "AbilitySystemComponent.h"
+#include "Algo/Find.h"
 #include "Camera/Modifier/TerCameraModifier_ShieldTransition.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Combat/Component/TerDamageReceiverComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "UObject/ConstructorHelpers.h"
 #include "VFX/TerShieldHitVFXProfile.h"
+
+namespace
+{
+	constexpr const TCHAR* SurfaceBreakChipsPath = TEXT("/Game/Ter/VFX/Combat/PlayerShield/NS_TerPlayerShield_BreakChips.NS_TerPlayerShield_BreakChips");
+	const FName SurfaceBreakChipsName(TEXT("NS_TerPlayerShield_BreakChips"));
+}
 
 UTerPlayerShieldVFXComponent::UTerPlayerShieldVFXComponent()
 {
@@ -25,6 +37,8 @@ UTerPlayerShieldVFXComponent::UTerPlayerShieldVFXComponent()
 	ReactionSystem = FSoftObjectPath(TEXT("/Game/Ter/VFX/Combat/Shield/NS_TerShield_Reaction.NS_TerShield_Reaction"));
 	ImpactSystem = FSoftObjectPath(TEXT("/Game/Ter/VFX/Combat/Shield/NS_TerShield_NativeHit.NS_TerShield_NativeHit"));
 	RestoreSystem = FSoftObjectPath(TEXT("/Game/Ter/VFX/Combat/Shield/NS_TerShield_Restore.NS_TerShield_Restore"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> BreakChips(SurfaceBreakChipsPath);
+	ShockwaveSystem = BreakChips.Object;
 }
 
 void UTerPlayerShieldVFXComponent::InitializeWithAbilitySystem(UAbilitySystemComponent* InAbilitySystem)
@@ -33,9 +47,15 @@ void UTerPlayerShieldVFXComponent::InitializeWithAbilitySystem(UAbilitySystemCom
 	UninitializeFromAbilitySystem();
 	AbilitySystem = InAbilitySystem;
 	if (!InAbilitySystem || !GetOwner()) return;
+	if (SurfaceOverlayMaterial && !ShockwaveSystem && GetWorld() && GetWorld()->GetNetMode() != NM_DedicatedServer)
+	{
+		// Existing blueprints may have serialized a null override for the effect slot.
+		ShockwaveSystem = LoadObject<UNiagaraSystem>(nullptr, SurfaceBreakChipsPath);
+	}
+	InitializeSurfaceOverlay();
 	// Resolve geometry at initialization, never synchronously load it for contact placement.
 	CachedShieldRadius = 130.0f;
-	if (const UNiagaraSystem* System = ReactionSystem.LoadSynchronous())
+	if (const UNiagaraSystem* System = SurfaceOverlayMaterial ? nullptr : ReactionSystem.LoadSynchronous())
 	{
 		const FNiagaraVariable Parameter(FNiagaraTypeDefinition::GetUMaterialDef(), TEXT("User.ShieldMaterial"));
 		if (const auto* Material = Cast<UMaterialInterface>(System->GetExposedParameters().GetUObject(Parameter)))
@@ -57,6 +77,7 @@ void UTerPlayerShieldVFXComponent::InitializeWithAbilitySystem(UAbilitySystemCom
 
 void UTerPlayerShieldVFXComponent::UninitializeFromAbilitySystem()
 {
+	ResetSurfaceOverlay();
 	if (AbilitySystem.IsValid())
 	{
 		AbilitySystem->GetGameplayAttributeValueChangeDelegate(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()).Remove(ArmorChangedHandle);
@@ -113,6 +134,12 @@ FTransform UTerPlayerShieldVFXComponent::GetImpactTransform(const FTerGameplayEf
 	const FTerCombatHitData& Hit) const
 {
 	const FVector Normal = GetImpactDirection(Context, Hit);
+	if (SurfaceOverlayMaterial)
+	{
+		const FHitResult* Result = Context.GetHitResult();
+		return FTransform(Hit.GetAttackDirection().GetSafeNormal(UE_SMALL_NUMBER, -Normal).Rotation(),
+			Result ? FVector(Result->ImpactPoint) : GetShieldCenter() + Normal * 30.0f);
+	}
 	return FTransform(Hit.GetAttackDirection().GetSafeNormal(UE_SMALL_NUMBER, -Normal).Rotation(),
 		GetShieldCenter() + Normal * (CachedShieldRadius + 2.0f));
 }
@@ -120,16 +147,34 @@ FTransform UTerPlayerShieldVFXComponent::GetImpactTransform(const FTerGameplayEf
 void UTerPlayerShieldVFXComponent::HandleCombatResolved(const FTerGameplayEffectContext& Context,
 	const FTerCombatHitData& Hit, const FTerDamageResolution& Resolution)
 {
-	if (!AbilitySystem.IsValid() || Resolution.DefenseResult == ETerDamageDefenseResult::Dodged) return;
+	if (!AbilitySystem.IsValid() || Resolution.DefenseResult == ETerDamageDefenseResult::Dodged
+		|| Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard) return;
+	if (SurfaceOverlayMaterial)
+	{
+		const bool bGuard = Resolution.DefenseResult == ETerDamageDefenseResult::Guarded
+			|| Resolution.DefenseResult == ETerDamageDefenseResult::GuardBroken;
+		if ((bGuard && Resolution.bHadRegenerativeArmor) || Resolution.RegenerativeArmorDamage > 0.0f)
+		{
+			const bool bBreak = Resolution.bHadRegenerativeArmor && Resolution.RegenerativeArmorDamage > 0.0f
+				&& AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute()) <= UE_KINDA_SMALL_NUMBER;
+			const FHitResult* Result = Context.GetHitResult();
+			const FVector Location = Result ? (bGuard && !bBreak ? FVector(Result->ImpactPoint)
+				: ResolveHeadShieldImpact(*Result))
+				: GetShieldCenter() + GetImpactDirection(Context, Hit) * 30.0f;
+			const FVector AttackDirection = Hit.GetAttackDirection().GetSafeNormal(
+				UE_SMALL_NUMBER, -GetImpactDirection(Context, Hit));
+			PlaySurfaceShieldContact(Location, bGuard, bBreak, AttackDirection);
+		}
+		return;
+	}
 	const FVector Direction = GetImpactDirection(Context, Hit);
-	if (Resolution.bHadRegenerativeArmor && ShockwaveSystem && GetWorld()
+	if (Resolution.bHadRegenerativeArmor && ShockwaveSystem && ShockwaveSystem->GetFName() != SurfaceBreakChipsName && GetWorld()
 		&& GetWorld()->GetNetMode() != NM_DedicatedServer)
 	{
 		const FTransform Contact = GetImpactTransform(Context, Hit);
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), ShockwaveSystem, Contact.GetLocation(),
 			Direction.Rotation(), FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
 	}
-	// Perfect guard has a contact wave but does not consume/crack the armor shell.
 	if (Resolution.RegenerativeArmorDamage <= 0.0f) return;
 	const float Remaining = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
 	const bool bBroken = Remaining <= UE_KINDA_SMALL_NUMBER;
@@ -143,26 +188,40 @@ void UTerPlayerShieldVFXComponent::HandleArmorChanged(const FOnAttributeChangeDa
 	if (Change.OldValue > 0.0f && Change.NewValue <= UE_KINDA_SMALL_NUMBER)
 	{
 		bAwaitingRestore = true;
+		if (SurfaceMaterial)
+		{
+			SurfaceMaterial->SetScalarParameterValue(TEXT("RestoreStartTime"), -10000.0f);
+			SurfaceRestoreEndTime = 0.0;
+		}
 		PlayTransition(ETerShieldVisualEvent::Break);
 	}
-	if (!bAwaitingRestore || !AbilitySystem.IsValid() || Change.NewValue <= Change.OldValue) return;
-	// 생성 완료는 최대 쉴드에 도달한 시점이다. 초기 스냅샷과 일반 보충은 재생하지 않는다.
-	const float Maximum = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute());
-	if (Maximum > 0.0f && Change.NewValue >= Maximum - UE_KINDA_SMALL_NUMBER)
+	if (!bAwaitingRestore || !AbilitySystem.IsValid() || Change.NewValue <= Change.OldValue
+		|| Change.NewValue <= UE_KINDA_SMALL_NUMBER) return;
+	if (!SurfaceOverlayMaterial)
 	{
-		bAwaitingRestore = false;
-		if (AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute()) > 0.0f)
-		{
-			SpawnVisual(ETerShieldVisualEvent::Restore, FVector::ForwardVector, ETerAttackType::Weak, FGameplayTag());
-			PlayTransition(ETerShieldVisualEvent::Restore);
-		}
+		const float Maximum = AbilitySystem->GetNumericAttribute(UTerPlayerAttributeSet::GetMaxRegenerativeArmorAttribute());
+		if (Maximum <= 0.0f || Change.NewValue < Maximum - UE_KINDA_SMALL_NUMBER) return;
+	}
+	bAwaitingRestore = false;
+	if (AbilitySystem->GetNumericAttribute(UTerCharacterAttributeSet::GetHealthAttribute()) > 0.0f)
+	{
+		SpawnVisual(ETerShieldVisualEvent::Restore, FVector::ForwardVector, ETerAttackType::Weak, FGameplayTag());
+		PlayTransition(ETerShieldVisualEvent::Restore);
 	}
 }
 
 void UTerPlayerShieldVFXComponent::PreviewShieldEffect(const ETerShieldVisualEvent Event, const FVector HitDirection,
 	const ETerAttackType AttackType, const FGameplayTag AttackTag)
 {
-	SpawnVisual(Event, HitDirection, AttackType, AttackTag);
+	if (Event == ETerShieldVisualEvent::Break && SurfaceOverlayMaterial)
+	{
+		const FVector Outward = HitDirection.GetSafeNormal(UE_SMALL_NUMBER, GetOwner()->GetActorForwardVector());
+		PlaySurfaceShieldContact(GetShieldCenter() + Outward * 30.0f, false, true, -Outward);
+	}
+	else
+	{
+		SpawnVisual(Event, HitDirection, AttackType, AttackTag);
+	}
 	PlayTransition(Event);
 }
 
@@ -215,6 +274,11 @@ void UTerPlayerShieldVFXComponent::SpawnVisual(const ETerShieldVisualEvent Event
 	const ETerAttackType AttackType, const FGameplayTag& AttackTag, const float ImpactHitRadiusMultiplier,
 	const FVector& IncomingDirection, const float DurationOverride)
 {
+	if (SurfaceOverlayMaterial)
+	{
+		if (Event == ETerShieldVisualEvent::Restore) PlaySurfaceShieldRestore();
+		return;
+	}
 	if (!GetOwner() || !GetWorld() || GetWorld()->GetNetMode() == NM_DedicatedServer) return;
 	UNiagaraSystem* System = ReactionSystem.LoadSynchronous();
 	if (!System) return;
@@ -364,6 +428,16 @@ void UTerPlayerShieldVFXComponent::ReleaseVisual(const int32 Index)
 void UTerPlayerShieldVFXComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	if (SurfaceMaterial && SurfaceEndTime > 0.0)
+	{
+		if (GetWorld()->GetTimeSeconds() < SurfaceEndTime) UpdateSurfaceOrigin();
+		else SurfaceEndTime = 0.0;
+	}
+	if (SurfaceMaterial && SurfaceRestoreEndTime > 0.0)
+	{
+		if (GetWorld()->GetTimeSeconds() < SurfaceRestoreEndTime) UpdateSurfaceRestoreBounds();
+		else SurfaceRestoreEndTime = 0.0;
+	}
 	for (int32 Index = ActiveVisuals.Num() - 1; Index >= 0; --Index)
 	{
 		FTerActiveShieldVisual& Visual = ActiveVisuals[Index];
@@ -375,5 +449,256 @@ void UTerPlayerShieldVFXComponent::TickComponent(float DeltaTime, ELevelTick Tic
 		}
 		UpdateVisual(Visual);
 	}
-	if (ActiveVisuals.IsEmpty()) SetComponentTickEnabled(false);
+	if (ActiveVisuals.IsEmpty() && SurfaceEndTime <= 0.0 && SurfaceRestoreEndTime <= 0.0) SetComponentTickEnabled(false);
+}
+
+void UTerPlayerShieldVFXComponent::InitializeSurfaceOverlay()
+{
+	if (SurfaceMaterial || !SurfaceOverlayMaterial || !GetOwner() || !GetWorld()
+		|| GetWorld()->GetNetMode() == NM_DedicatedServer) return;
+	const ACharacter* Character = Cast<ACharacter>(GetOwner());
+	SurfaceAnchorMesh = Character ? Character->GetMesh() : nullptr;
+	TInlineComponentArray<USkeletalMeshComponent*> Meshes(GetOwner());
+	for (USkeletalMeshComponent* Mesh : Meshes)
+	{
+		TArray<TObjectPtr<UMaterialInterface>> Slots;
+		Mesh->GetMaterialSlotsOverlayMaterial(Slots);
+		if (Mesh->GetOverlayMaterial() != SurfaceOverlayMaterial && !Slots.Contains(SurfaceOverlayMaterial)) continue;
+		if (!SurfaceMaterial)
+		{
+			SurfaceMaterial = UMaterialInstanceDynamic::Create(SurfaceOverlayMaterial, this);
+			SurfaceMaterial->SetScalarParameterValue(TEXT("AbsorbStartTime"), -10000.0f);
+			SurfaceMaterial->SetScalarParameterValue(TEXT("RestoreStartTime"), -10000.0f);
+		}
+		if (Mesh->GetOverlayMaterial() == SurfaceOverlayMaterial) Mesh->SetOverlayMaterial(SurfaceMaterial);
+		for (int32 Index = 0; Index < Slots.Num(); ++Index)
+		{
+			if (Slots[Index] == SurfaceOverlayMaterial) Mesh->SetOverlayMaterial(SurfaceMaterial, true, Index);
+		}
+		SurfaceMeshes.Add(Mesh);
+	}
+}
+
+FVector UTerPlayerShieldVFXComponent::ResolveHeadShieldImpact(const FHitResult& Hit) const
+{
+	const FVector ImpactPoint = Hit.ImpactPoint;
+	const USkeletalMeshComponent* Anchor = SurfaceAnchorMesh.Get();
+	if (!Anchor) return ImpactPoint;
+
+	static const FName HeadBone(TEXT("head"));
+	const FName HitBone = Hit.BoneName.IsNone() ? Anchor->FindClosestBone(ImpactPoint) : Hit.BoneName;
+	if (HitBone != HeadBone && !Anchor->BoneIsChildOf(HitBone, HeadBone)) return ImpactPoint;
+
+	struct FSurfaceSample
+	{
+		FName Bone;
+		FVector BoneOffset;
+	};
+	// Samples taken from the SchoolGirl meshes near the head, in the space of their driving bones.
+	// The torso samples come from its shield-covered body slot, excluding the face and neck slots.
+	static const FSurfaceSample Blouse[] = {
+		{ TEXT("neck_01"), FVector(0.15, -0.27, -6.42) },
+		{ TEXT("upperarm_r"), FVector(5.21, -6.74, 0.33) },
+		{ TEXT("neck_01"), FVector(-0.82, -2.78, 6.91) },
+		{ TEXT("clavicle_l"), FVector(3.20, 9.28, 2.66) },
+		{ TEXT("neck_01"), FVector(-2.17, -4.35, -0.06) },
+	};
+	static const FSurfaceSample Undershirt[] = {
+		{ TEXT("neck_01"), FVector(-1.25, -2.63, 0.09) },
+		{ TEXT("upperarm_r"), FVector(4.73, -4.31, -0.50) },
+		{ TEXT("upperarm_l"), FVector(-5.39, 4.00, -0.31) },
+		{ TEXT("clavicle_r"), FVector(-3.36, -7.36, -3.08) },
+		{ TEXT("clavicle_l"), FVector(3.28, 8.51, 2.60) },
+	};
+	static const FSurfaceSample Torso[] = {
+		{ TEXT("clavicle_r"), FVector(0.13, 4.50, -2.06) },
+		{ TEXT("spine_05"), FVector(2.88, 8.24, -5.38) },
+		{ TEXT("upperarm_r"), FVector(3.83, -3.70, -0.51) },
+		{ TEXT("upperarm_l"), FVector(-4.74, 0.53, 1.42) },
+		{ TEXT("spine_05"), FVector(2.88, 8.24, 5.38) },
+	};
+	static const FSurfaceSample Arms[] = {
+		{ TEXT("upperarm_r"), FVector(-5.54, -5.66, 2.71) },
+		{ TEXT("upperarm_l"), FVector(5.82, 5.33, -0.84) },
+		{ TEXT("upperarm_r"), FVector(-6.36, -4.71, 0.42) },
+	};
+	static const FSurfaceSample Armor[] = {
+		{ TEXT("clavicle_l"), FVector(4.98, -7.73, 0.63) },
+		{ TEXT("upperarm_r"), FVector(2.23, -1.45, -4.73) },
+		{ TEXT("upperarm_l"), FVector(-1.55, 3.65, 3.72) },
+		{ TEXT("upperarm_r"), FVector(4.54, 7.69, 4.28) },
+		{ TEXT("upperarm_l"), FVector(-1.97, -0.63, 5.16) },
+	};
+	struct FMeshSurface
+	{
+		FName AssetName;
+		TConstArrayView<FSurfaceSample> Samples;
+	};
+	static const FMeshSurface Surfaces[] = {
+		{ TEXT("SK_Top_2"), Blouse },
+		{ TEXT("SK_Top"), Undershirt },
+		{ TEXT("SK_Torso"), Torso },
+		{ TEXT("Sk_Arms_Cyber"), Arms },
+		{ TEXT("SK_ShieldArmor_RescueLocal"), Armor },
+	};
+
+	double ClosestDistanceSquared = TNumericLimits<double>::Max();
+	FVector ClosestSurfacePoint = ImpactPoint;
+	for (const TWeakObjectPtr<USkeletalMeshComponent>& WeakMesh : SurfaceMeshes)
+	{
+		const USkeletalMeshComponent* Mesh = WeakMesh.Get();
+		const USkeletalMesh* Asset = Mesh && Mesh->IsVisible() ? Mesh->GetSkeletalMeshAsset() : nullptr;
+		if (!Asset) continue;
+		const FMeshSurface* Surface = Algo::FindBy(Surfaces, Asset->GetFName(), &FMeshSurface::AssetName);
+		if (!Surface) continue;
+		for (const FSurfaceSample& Sample : Surface->Samples)
+		{
+			const FVector SurfacePoint = Mesh->GetSocketTransform(Sample.Bone).TransformPosition(Sample.BoneOffset);
+			const double DistanceSquared = FVector::DistSquared(ImpactPoint, SurfacePoint);
+			if (DistanceSquared < ClosestDistanceSquared)
+			{
+				ClosestDistanceSquared = DistanceSquared;
+				ClosestSurfacePoint = SurfacePoint;
+			}
+		}
+	}
+	return ClosestSurfacePoint;
+}
+
+void UTerPlayerShieldVFXComponent::PlaySurfaceShieldHit(const FVector HitLocation, const bool bGuard)
+{
+	PlaySurfaceShieldContact(HitLocation, bGuard, false);
+}
+
+void UTerPlayerShieldVFXComponent::PlaySurfaceShieldContact(const FVector HitLocation, const bool bGuard, const bool bBreak,
+	const FVector& AttackDirection)
+{
+	InitializeSurfaceOverlay();
+	USkeletalMeshComponent* Mesh = SurfaceAnchorMesh.Get();
+	if (!SurfaceMaterial || !Mesh || !GetWorld()) return;
+	const bool bUseGuardOrigin = bGuard && !bBreak;
+	SurfaceAnchorBone = bUseGuardOrigin ? GuardOriginBone : Mesh->FindClosestBone(HitLocation);
+	if (!Mesh->DoesSocketExist(SurfaceAnchorBone)) return;
+	const FTransform BoneTransform = Mesh->GetSocketTransform(SurfaceAnchorBone);
+	SurfaceAnchorOffset = bUseGuardOrigin ? FVector::ZeroVector : BoneTransform.InverseTransformPosition(HitLocation);
+	UpdateSurfaceOrigin();
+	const float Start = GetWorld()->GetTimeSeconds();
+	static const FName GuardImpactName(TEXT("IsGuardImpact"));
+	static const FName ShieldBreakName(TEXT("IsShieldBreak"));
+	SurfaceMaterial->SetScalarParameterValue(GuardImpactName, bGuard ? 1.0f : 0.0f);
+	SurfaceMaterial->SetScalarParameterValue(ShieldBreakName, bBreak ? 1.0f : 0.0f);
+	SurfaceMaterial->SetScalarParameterValue(TEXT("AbsorbStartTime"), Start);
+	float Duration = bBreak ? 0.30f : 0.75f;
+	SurfaceMaterial->GetScalarParameterValue(
+		FMaterialParameterInfo(bBreak ? TEXT("BreakDuration") : TEXT("AbsorbDuration")), Duration);
+	SurfaceEndTime = Start + FMath::Max(Duration, 0.01f);
+	SetComponentTickEnabled(true);
+	if (bBreak) SpawnSurfaceBreakChips(HitLocation, AttackDirection);
+}
+
+void UTerPlayerShieldVFXComponent::SpawnSurfaceBreakChips(const FVector& Origin, const FVector& AttackDirection)
+{
+	if (!ShockwaveSystem) return;
+	static const FName ArmorMeshName(TEXT("SK_ShieldArmor_RescueLocal"));
+	const TWeakObjectPtr<USkeletalMeshComponent>* ArmorMesh = SurfaceMeshes.FindByPredicate([](const auto& WeakMesh)
+	{
+		const USkeletalMeshComponent* Mesh = WeakMesh.Get();
+		const USkeletalMesh* Asset = Mesh && Mesh->IsVisible() ? Mesh->GetSkeletalMeshAsset() : nullptr;
+		return Asset && Asset->GetFName() == ArmorMeshName;
+	});
+	if (!ArmorMesh) return;
+
+	struct FArmorEdge
+	{
+		FName Bone;
+		FVector Offset;
+	};
+	// Points sampled from the outer shoulders, forearms and shins of the armor mesh in bone space.
+	static const FArmorEdge Edges[] = {
+		{ TEXT("upperarm_l"), FVector(2.26, -1.65, 5.30) },
+		{ TEXT("upperarm_r"), FVector(-2.28, 1.73, -5.37) },
+		{ TEXT("lowerarm_l"), FVector(15.59, -0.33, 5.23) },
+		{ TEXT("lowerarm_r"), FVector(-14.98, 1.50, -5.28) },
+		{ TEXT("calf_l"), FVector(-20.87, 3.71, -4.67) },
+		{ TEXT("calf_r"), FVector(20.95, -3.82, 4.93) },
+	};
+	float Radius = 92.0f;
+	SurfaceMaterial->GetScalarParameterValue(FMaterialParameterInfo(TEXT("BreakRadius")), Radius);
+	Radius = FMath::Max(Radius, 1.0f);
+	struct FChipSite
+	{
+		FVector Position;
+		double DistanceSquared;
+	};
+	TArray<FChipSite, TInlineAllocator<UE_ARRAY_COUNT(Edges)>> Sites;
+	for (const FArmorEdge& Edge : Edges)
+	{
+		const FVector Point = ArmorMesh->Get()->GetSocketTransform(Edge.Bone).TransformPosition(Edge.Offset);
+		const double DistanceSquared = FVector::DistSquared(Origin, Point);
+		if (DistanceSquared <= FMath::Square(Radius)) Sites.Add({Point, DistanceSquared});
+	}
+	Sites.Sort([](const FChipSite& Left, const FChipSite& Right) { return Left.DistanceSquared < Right.DistanceSquared; });
+	for (int32 Index = 0; Index < FMath::Min(2, Sites.Num()); ++Index)
+	{
+		const FVector Point = Sites[Index].Position;
+		const FVector Outward = (Point - GetShieldCenter()).GetSafeNormal2D();
+		const FVector Direction = (AttackDirection + Outward * 0.35).GetSafeNormal(UE_SMALL_NUMBER, Outward);
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), ShockwaveSystem, Point + Outward * 2.0,
+			Direction.Rotation(), FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+	}
+}
+
+void UTerPlayerShieldVFXComponent::UpdateSurfaceOrigin()
+{
+	if (USkeletalMeshComponent* Mesh = SurfaceAnchorMesh.Get(); SurfaceMaterial && Mesh)
+	{
+		const FVector Origin = Mesh->GetSocketTransform(SurfaceAnchorBone).TransformPosition(SurfaceAnchorOffset);
+		SurfaceMaterial->SetVectorParameterValue(TEXT("AbsorbOrigin"), FLinearColor(Origin));
+	}
+}
+
+void UTerPlayerShieldVFXComponent::PlaySurfaceShieldRestore()
+{
+	InitializeSurfaceOverlay();
+	if (!SurfaceMaterial || !GetWorld()) return;
+	UpdateSurfaceRestoreBounds();
+	const float Start = GetWorld()->GetTimeSeconds();
+	SurfaceMaterial->SetScalarParameterValue(TEXT("RestoreStartTime"), Start);
+	float Duration = 1.0f;
+	float Fade = 0.35f;
+	SurfaceMaterial->GetScalarParameterValue(FMaterialParameterInfo(TEXT("RestoreDuration")), Duration);
+	SurfaceMaterial->GetScalarParameterValue(FMaterialParameterInfo(TEXT("RestoreFadeDuration")), Fade);
+	SurfaceRestoreEndTime = Start + FMath::Max(Duration, 0.01f) + FMath::Max(Fade, 0.01f);
+	SetComponentTickEnabled(true);
+}
+
+void UTerPlayerShieldVFXComponent::UpdateSurfaceRestoreBounds()
+{
+	const ACharacter* Character = Cast<ACharacter>(GetOwner());
+	if (!SurfaceMaterial || !Character) return;
+	// One shared capsule-relative height range keeps modular body parts on the same dissolve front.
+	const float HalfHeight = Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	SurfaceMaterial->SetVectorParameterValue(TEXT("RestoreBounds"),
+		FLinearColor(Character->GetActorLocation().Z - HalfHeight, HalfHeight * 2.0f, 0.0f, 0.0f));
+}
+
+void UTerPlayerShieldVFXComponent::ResetSurfaceOverlay()
+{
+	for (const TWeakObjectPtr<USkeletalMeshComponent>& WeakMesh : SurfaceMeshes)
+	{
+		USkeletalMeshComponent* Mesh = WeakMesh.Get();
+		if (!Mesh || !SurfaceMaterial) continue;
+		if (Mesh->GetOverlayMaterial() == SurfaceMaterial) Mesh->SetOverlayMaterial(SurfaceOverlayMaterial);
+		TArray<TObjectPtr<UMaterialInterface>> Slots;
+		Mesh->GetMaterialSlotsOverlayMaterial(Slots);
+		for (int32 Index = 0; Index < Slots.Num(); ++Index)
+		{
+			if (Slots[Index] == SurfaceMaterial) Mesh->SetOverlayMaterial(SurfaceOverlayMaterial, true, Index);
+		}
+	}
+	SurfaceMeshes.Reset();
+	SurfaceMaterial = nullptr;
+	SurfaceAnchorMesh.Reset();
+	SurfaceEndTime = 0.0;
+	SurfaceRestoreEndTime = 0.0;
 }

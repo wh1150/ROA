@@ -1,0 +1,55 @@
+// Shared world-space traveling band for cloth and skinned armor.
+ArmorPlateReveal=0; HitOpacity=0; PlateLift=0; ReliefReveal=0;
+float age=Clock-HitStart;
+if(age<0 || age>=HitDuration) return float3(0,0,0);
+float radius=max(HitRadius,1.0);
+float3 p=WorldPosition-HitOrigin;
+float d=length(p);
+float travel=max(min(SpreadTime,HitDuration*.7),.05);
+float progress=age/travel;
+float n1=sin(dot(p,float3(.13,.17,.11))-age*3.1);
+float n2=sin(dot(p,float3(-.31,.09,.24))+age*4.3);
+float n3=sin(dot(p,float3(.43,-.37,.19))-age*5.7);
+float turbulence=n1*.55+n2*.30+n3*.15;
+float front=4+radius*pow(max(progress,0),.82);
+float behind=front-d+turbulence*WaveDistortion;
+float width=max(WaveWidth,1);
+float tail=max(WaveTail,.02);
+float speed=radius/travel;
+float arrival=smoothstep(-width*.35,width*.15,behind);
+float trailing=1-smoothstep(0,speed*tail,max(behind,0));
+float reach=1-smoothstep(radius*.82,radius,d);
+float endFade=1-smoothstep(.7,1,age/max(HitDuration,.01));
+float breakup=smoothstep(-.55,.65,turbulence+trailing*.7);
+float envelope=arrival*trailing*reach*endFade;
+float crest=(1-smoothstep(width*.12,width*.8,abs(behind)));
+float wisps=pow(saturate(.5+.5*sin(behind*.5+n2*2-age*5)),3);
+float energy=envelope*(.22+.55*breakup+.35*crest+.2*wisps);
+float contact=(1-smoothstep(2,11,d))*(1-smoothstep(0,.12,age));
+energy=max(energy,contact);
+float cell=step(.49,CellUV.x)*step(CellUV.x,.51)*step(.49,CellUV.y)*step(CellUV.y,.51);
+// Exactly the same reveal mask is used on armor and clothing.
+ArmorPlateReveal=energy;
+float3 impactColor=lerp(HitColor,GuardImpactColor,saturate(IsGuardImpact));
+float l=dot(impactColor,float3(.2126,.7152,.0722));
+float3 tint=max(0,lerp(l.xxx,impactColor,lerp(SurfaceWaveSaturation,ArmorWaveSaturation,cell)));
+float brightness=lerp(SurfaceWaveBrightness,ArmorWaveBrightness,cell);
+float3 light=tint*energy*(.045+.055*crest)*HitStrength*brightness;
+HitOpacity=saturate(energy*.16);
+if(cell<.5) return light;
+// Solid-looking metal is revealed by the same traveling band, never by a plate-wide hold.
+float metalReveal=smoothstep(0,.62,max(envelope,contact));
+HitOpacity=metalReveal*ArmorOpacity;
+float3 n=normalize(SurfaceNormal);
+float3 v=normalize(ViewDirection);
+// Art-directed metal reflections keep the dark test map from hiding the armor's bevels.
+float3 reflection=reflect(-v,n);
+float key=saturate(dot(n,normalize(float3(-.4,.6,.7))));
+float bevel=pow(1-saturate(abs(dot(n,v))),4);
+float strip=pow(saturate(1-abs(dot(reflection,normalize(float3(.3,-.6,.74)))-.25)*3.0),10);
+float spec=pow(saturate(dot(n,normalize(v+normalize(float3(-.4,.6,.7))))),64);
+float silver=smoothstep(.16,.38,CellColor.r);
+float recess=1-smoothstep(.018,.05,max(CellColor.r,max(CellColor.g,CellColor.b)));
+float3 metal=CellColor.rgb*(.16+.95*key);
+metal+=(float3(.16,.22,.32)*bevel+float3(.48,.56,.7)*strip+.85*spec)*lerp(.35,1,silver)*(1-recess*.9);
+return metal*ArmorMetalStrength+light*.12;
