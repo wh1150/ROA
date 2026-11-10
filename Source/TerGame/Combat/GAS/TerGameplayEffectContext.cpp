@@ -28,9 +28,13 @@ bool FTerCombatHitData::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutS
 	bool bAttackTagSuccess = true;
 	AttackTag.NetSerialize(Ar, Map, bAttackTagSuccess);
 
+	bool bHitScreenEffectOverrideSuccess = true;
+	HitScreenEffectOverride.NetSerialize(Ar, Map, bHitScreenEffectOverrideSuccess);
+
 	bool bSourceSuccess = false;
 	AttackSource.NetSerialize(Ar, Map, bSourceSuccess);
-	bOutSuccess = bDirectionSuccess && bStageSuccess && bAttackTagSuccess && bSourceSuccess;
+	bOutSuccess = bDirectionSuccess && bStageSuccess && bAttackTagSuccess
+		&& bHitScreenEffectOverrideSuccess && bSourceSuccess;
 	return true;
 }
 

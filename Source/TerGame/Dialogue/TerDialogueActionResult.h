@@ -47,7 +47,8 @@ struct TERGAME_API FTerDialogueResultPredicate
 	/** Local key or exported LaneNodeId.Key / SubDialogue output key. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(GetOptions="GetActionResultKeys")) FName ResultKey;
 	/** Required for explicitly exported sub-dialogue results; local keys infer it from their Action. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(Categories="Ter")) FGameplayTag ActionTag;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(Categories="Ter.Dialogue"))
+	FGameplayTag ActionTag;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(GetOptions="GetActionResultFields")) FName Field = TEXT("OutcomeTag");
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) ETerDialogueResultComparison Comparison = ETerDialogueResultComparison::Equal;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) FString Value;

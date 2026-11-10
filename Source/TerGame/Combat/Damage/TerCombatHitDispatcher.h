@@ -4,9 +4,11 @@
 #include "Engine/HitResult.h"
 #include "GameplayTagContainer.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
+#include "VFX/Hit/TerHitVFXTypes.h"
 
 class UAbilitySystemComponent;
 struct FTerCombatSwingTargetState;
+struct FTerDroneParryAttackState;
 
 /** Inputs authored by one attack contact before target-side combat resolution. */
 struct TERGAME_API FTerCombatHitDispatchParams
@@ -25,12 +27,19 @@ struct TERGAME_API FTerCombatHitDispatchParams
 	FGameplayTag ReactionStage;
 	bool bArmorOnly = false;
 	TSharedPtr<FTerCombatSwingTargetState> SwingTargetState;
+	/** Drone-only continuation state, borrowed for this synchronous dispatch. */
+	FTerDroneParryAttackState* DroneParryAttack = nullptr;
+	double DroneBulletInterval = 0.0;
 	float FixedDamage = 0.0f;
 	float AttackPowerMultiplier = 0.0f;
 	float PoiseDamage = 0.0f;
 	ETerAttackType AttackType = ETerAttackType::Weak;
 	/** Optional attack identity (e.g. Ter.Attack.Crunch.Punch) for receiver-side presentation. */
 	FGameplayTag AttackTag;
+	FTerHitVFXRequest HitVFX;
+	AActor* AttackVFXActor = nullptr;
+	/** Optional hit presentation entry captured from the attack data at contact time. */
+	FGameplayTag HitScreenEffectOverride;
 };
 
 /** Builds the shared combat context and routes its transient specs to a damageable target. */

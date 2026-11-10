@@ -39,6 +39,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "Text3D",
+			"Enabled": true
+		},
+		{
 			"Name": "ProceduralMeshComponent",
 			"Enabled": true
 		},

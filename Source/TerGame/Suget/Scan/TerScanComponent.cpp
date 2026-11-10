@@ -18,14 +18,27 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Physics/TerPhysics.h"
 
-namespace TerScanParameters
+struct UTerScanComponent::FMaterialParameters
 {
-	const FName Clock(TEXT("ScanClock"));
-	const FName Arrival(TEXT("ScanArrival"));
-	const FName DisplayDuration(TEXT("ScanDisplayDuration"));
-	const FName DisplayActive(TEXT("ScanDisplayActive"));
-	const FName DisplayRise(TEXT("AmbientDisplayRise"));
-}
+	inline static const FName ScanClock{TEXT("ScanClock")};
+	inline static const FName ScanArrival{TEXT("ScanArrival")};
+	inline static const FName ScanDisplayDuration{TEXT("ScanDisplayDuration")};
+	inline static const FName ScanDisplayActive{TEXT("ScanDisplayActive")};
+	inline static const FName AmbientDisplayRise{TEXT("AmbientDisplayRise")};
+	inline static const FName ScanExitBlink{TEXT("ScanExitBlink")};
+	inline static const FName StampOrigin{TEXT("StampOrigin")};
+	inline static const FName ScanOrigin{TEXT("ScanOrigin")};
+	inline static const FName ScanDuration{TEXT("ScanDuration")};
+	inline static const FName ScanVisualRadius{TEXT("ScanVisualRadius")};
+	inline static const FName ScanVisualFadeStartRadius{TEXT("ScanVisualFadeStartRadius")};
+	inline static const FName ScanAfterglow{TEXT("ScanAfterglow")};
+	inline static const FName SolidBand{TEXT("SolidBand")};
+	inline static const FName AmbientMode{TEXT("AmbientMode")};
+	inline static const FName AmbientSeed{TEXT("AmbientSeed")};
+	inline static const FName AmbientColor{TEXT("AmbientColor")};
+	inline static const FName PlayerOrigin{TEXT("PlayerOrigin")};
+	inline static const FName ScanDisplayMode{TEXT("ScanDisplayMode")};
+};
 
 UTerScanComponent::UTerScanComponent()
 {
@@ -47,7 +60,6 @@ UTerScanComponent::UTerScanComponent()
 	DisplayStartKey.TangentMode = RCTM_User;
 	DisplayEndKey.TangentMode = RCTM_User;
 	ScanDisplayRiseCurve.GetRichCurve()->SetKeys({DisplayStartKey, DisplayEndKey});
-
 }
 
 bool UTerScanComponent::PulseScan(APlayerController* RequestingPlayer)
@@ -71,10 +83,25 @@ bool UTerScanComponent::PulseScan(APlayerController* RequestingPlayer)
 	}
 	ScanOrigin = Scanner->GetActorLocation();
 	ScanElapsed = 0.0f;
+	VisualizationEndTime = FMath::Max(ScanDuration, 0.1f) + FMath::Max(ScanAfterglowDuration, 0.1f);
 	MaterialClock = FLinearColor(static_cast<float>(World->GetTimeSeconds()), 0.0f, Scanner->CustomTimeDilation, 1.0f);
 	NextResultIndex = 0;
 	bTargetsCompleted = false;
 	ActiveRequestingPlayer = RequestingPlayer;
+	PrepareMarkerWidget(RequestingPlayer);
+	PendingResults = GatherScanResults(RequestingPlayer);
+	RevealedResults.Reset(PendingResults.Num());
+	bScanActive = true;
+	CreateWaveVisualization();
+	CreateOrbitVisualization();
+	CreateAmbientVisualization();
+	CreateFaceVisualization();
+	SetComponentTickEnabled(true);
+	return true;
+}
+
+void UTerScanComponent::PrepareMarkerWidget(APlayerController* RequestingPlayer)
+{
 	if (MarkerWidget && MarkerWidget->GetOwningPlayer() != RequestingPlayer)
 	{
 		MarkerWidget->ClearMarkers();
@@ -93,14 +120,6 @@ bool UTerScanComponent::PulseScan(APlayerController* RequestingPlayer)
 	{
 		MarkerWidget->ClearMarkers();
 	}
-	PendingResults = GatherScanResults(RequestingPlayer);
-	RevealedResults.Reset(PendingResults.Num());
-	bScanActive = true;
-	CreateWaveVisualization();
-	CreateAmbientVisualization();
-	CreateFaceVisualization();
-	SetComponentTickEnabled(true);
-	return true;
 }
 
 void UTerScanComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -140,6 +159,7 @@ void UTerScanComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	UpdateMaterialClock(DeltaTime);
 	const float Progress = FMath::Clamp(ScanElapsed / FMath::Max(ScanDuration, 0.1f), 0.0f, 1.0f);
 	const float CurrentRadius = FMath::Max(ScanVisualRadius, 1.0f) * Progress;
+	UpdateOrbitVisualization();
 	UpdateWaveVisualization();
 	UpdateAmbientVisualization(DeltaTime);
 	UpdateFaceVisualization();
@@ -152,7 +172,7 @@ void UTerScanComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 		}
 	}
 
-	if (ScanElapsed >= FMath::Max(ScanDuration, 0.1f) + FMath::Max(ScanAfterglowDuration, 0.1f))
+	if (ScanElapsed >= VisualizationEndTime)
 	{
 		CancelScan();
 	}
@@ -235,7 +255,10 @@ void UTerScanComponent::CollectRenderWarmup(AActor* WarmupOwner,
 	}
 	auto AddMesh = [&](UStaticMesh* Mesh, UMaterialInterface* Material, bool bCustomDepth)
 	{
-		if (!Mesh || !Material) return;
+		if (!Mesh || !Material)
+		{
+			return;
+		}
 		OutMaterials.AddUnique(Material);
 		if (OutComponents.ContainsByPredicate([&](const UStaticMeshComponent* Component)
 		{
@@ -290,12 +313,11 @@ void UTerScanComponent::CreateWaveVisualization()
 		PooledScanMaterial = UMaterialInstanceDynamic::Create(ScanSurfaceMaterial, this);
 	}
 	ActiveScanMaterial = PooledScanMaterial;
-	ActiveScanMaterial->SetVectorParameterValue(TerScanParameters::Clock, MaterialClock);
-	ActiveScanMaterial->SetVectorParameterValue(TEXT("StampOrigin"), FLinearColor(ScanOrigin));
+	ActiveScanMaterial->SetVectorParameterValue(FMaterialParameters::ScanClock, MaterialClock);
 	if (APawn* Pawn = ActiveRequestingPlayer->GetPawn())
 	{
 		// Freeze the cylinder center at launch so stamped lines stay on their original surfaces.
-		ActiveScanMaterial->SetVectorParameterValue(TEXT("StampOrigin"), FLinearColor(Pawn->GetActorLocation()));
+		ActiveScanMaterial->SetVectorParameterValue(FMaterialParameters::StampOrigin, FLinearColor(Pawn->GetActorLocation()));
 		TInlineComponentArray<UMeshComponent*> Meshes(Pawn);
 		for (UMeshComponent* Mesh : Meshes)
 		{
@@ -304,27 +326,47 @@ void UTerScanComponent::CreateWaveVisualization()
 			Mesh->SetRenderCustomDepth(true);
 		}
 	}
-	ActiveScanMaterial->SetVectorParameterValue(TEXT("ScanOrigin"), FLinearColor(ScanOrigin));
-	ActiveScanMaterial->SetScalarParameterValue(TEXT("ScanDuration"), FMath::Max(ScanDuration, 0.1f));
-	ActiveScanMaterial->SetScalarParameterValue(TEXT("ScanVisualRadius"), FMath::Max(ScanVisualRadius, 1.0f));
-	ActiveScanMaterial->SetScalarParameterValue(TEXT("ScanVisualFadeStartRadius"),
+	else
+	{
+		ActiveScanMaterial->SetVectorParameterValue(FMaterialParameters::StampOrigin, FLinearColor(ScanOrigin));
+	}
+	ActiveScanMaterial->SetVectorParameterValue(FMaterialParameters::ScanOrigin, FLinearColor(ScanOrigin));
+	ActiveScanMaterial->SetScalarParameterValue(FMaterialParameters::ScanDuration, FMath::Max(ScanDuration, 0.1f));
+	ActiveScanMaterial->SetScalarParameterValue(FMaterialParameters::ScanVisualRadius, FMath::Max(ScanVisualRadius, 1.0f));
+	ActiveScanMaterial->SetScalarParameterValue(FMaterialParameters::ScanVisualFadeStartRadius,
 		FMath::Clamp(ScanVisualFadeStartRadius, 0.0f, FMath::Max(ScanVisualRadius, 1.0f)));
-	ActiveScanMaterial->SetScalarParameterValue(TEXT("ScanAfterglow"), FMath::Max(ScanAfterglowDuration, 0.1f));
+	ActiveScanMaterial->SetScalarParameterValue(FMaterialParameters::ScanAfterglow,
+		FMath::Max(ScanAfterglowDuration, 0.1f));
 	PreviousPostProcessBlendWeight = ActiveScanCamera->PostProcessBlendWeight;
 	ActiveScanCamera->SetPostProcessBlendWeight(1.0f);
 	ActiveScanCamera->AddOrUpdateBlendable(ActiveScanMaterial, 1.0f);
+
+	UpdateWaveVisualization();
+}
+
+void UTerScanComponent::CreateOrbitVisualization()
+{
+	if (!ActiveScanMaterial)
+	{
+		return;
+	}
+	ActiveOrbitMeshes.Reserve(OrbitCount);
+	ActiveOrbitMaterials.Reserve(OrbitCount);
 	if (const ATerSuget* Suget = Cast<ATerSuget>(GetOwner()); Suget && ScanOrbitMaterial && OrbitBandMesh)
 	{
 		if (APawn* Pawn = ActiveRequestingPlayer->GetPawn())
 		{
 			const float GrowthScale = GetOrbitGrowthScale();
-			for (int32 Index = 0; Index < 3; ++Index)
+			for (int32 Index = 0; Index < OrbitCount; ++Index)
 			{
 				UStaticMeshComponent* ActiveOrbitMesh = AcquireVisualization(
 					PooledOrbitMeshes, Index, Pawn, OrbitBandMesh, ScanOrbitMaterial);
 				UMaterialInstanceDynamic* OrbitMaterial = CastChecked<UMaterialInstanceDynamic>(ActiveOrbitMesh->GetMaterial(0));
-				OrbitMaterial->SetVectorParameterValue(TerScanParameters::Clock, MaterialClock);
-				OrbitMaterial->SetScalarParameterValue(TEXT("SolidBand"), static_cast<float>(Index));
+				ConfigureExitBlink(OrbitMaterial, SugetBlinkCount, SugetBlinkDuration, SugetBlinkStartDelay);
+				VisualizationEndTime = FMath::Max(VisualizationEndTime,
+					GetVisualExitTime(SugetBlinkStartDelay, SugetBlinkDuration));
+				OrbitMaterial->SetVectorParameterValue(FMaterialParameters::ScanClock, MaterialClock);
+				OrbitMaterial->SetScalarParameterValue(FMaterialParameters::SolidBand, static_cast<float>(Index));
 				ActiveOrbitMesh->SetOnlyOwnerSee(true);
 				// 255 is reserved for orbit lines, outside the target outline style range.
 				ActiveOrbitMesh->SetRenderCustomDepth(true);
@@ -345,14 +387,17 @@ void UTerScanComponent::CreateWaveVisualization()
 				ActiveOrbitMesh->SetRelativeLocation(FVector(0.0f, 0.0f, Offset));
 				ActiveOrbitMesh->SetWorldScale3D(FVector(Radius * GrowthScale / 50.0f, Radius * GrowthScale / 50.0f,
 					Height / 100.0f));
-				if (!ActiveOrbitMesh->IsRegistered()) ActiveOrbitMesh->RegisterComponent();
+				if (!ActiveOrbitMesh->IsRegistered())
+				{
+					ActiveOrbitMesh->RegisterComponent();
+				}
 				ActiveOrbitMesh->SetVisibility(true);
 				ActiveOrbitMeshes.Add(ActiveOrbitMesh);
 				ActiveOrbitMaterials.Add(OrbitMaterial);
 			}
 		}
 	}
-	UpdateWaveVisualization();
+	UpdateOrbitVisualization();
 }
 
 float UTerScanComponent::GetOrbitGrowthScale() const
@@ -396,47 +441,22 @@ void UTerScanComponent::CreateAmbientVisualization()
 		return;
 	}
 	const FVector PlayerLocation = Pawn->GetActorLocation();
-	auto AddVisual = [&](int32 PoolIndex, int32 Mode, const FVector& Location, const FVector& Scale, float Arrival, float Seed,
-		const FVector& SurfaceNormal)
-	{
-		// Stable role slots avoid swapping meshes when floor probes succeed in a different pattern.
-		UStaticMeshComponent* Mesh = AcquireVisualization(PooledAmbientMeshes, PoolIndex,
-			Pawn, Mode == 3 ? HologramPanelMesh : OrbitBandMesh, ScanAmbientMaterial);
-		UMaterialInstanceDynamic* Material = CastChecked<UMaterialInstanceDynamic>(Mesh->GetMaterial(0));
-		Material->SetScalarParameterValue(TEXT("AmbientMode"), static_cast<float>(Mode));
-		Material->SetScalarParameterValue(TEXT("AmbientSeed"), Seed);
-		Material->SetVectorParameterValue(TerScanParameters::Clock, MaterialClock);
-		Material->SetScalarParameterValue(TerScanParameters::Arrival, Arrival);
-		Material->SetScalarParameterValue(TEXT("AmbientDisplayRise"), ScanDisplayRiseCurve.GetRichCurveConst()->Eval(0.0f));
-		Material->SetVectorParameterValue(TEXT("AmbientColor"), Mode >= 2
-			? FLinearColor(1.2f, 1.1f, 0.48f) : FLinearColor(0.12f, 1.4f, 2.4f));
-		Mesh->SetOnlyOwnerSee(true);
-		Mesh->SetRenderCustomDepth(true);
-		Mesh->SetCustomDepthStencilValue(255);
-		if (!Mesh->IsRegistered()) Mesh->RegisterComponent();
-		Mesh->SetWorldLocation(Location);
-		Mesh->SetWorldScale3D(Scale);
-		Mesh->SetVisibility(false);
-		if (Mode == 1)
-		{
-			Mesh->SetWorldRotation(FRotationMatrix::MakeFromZ(SurfaceNormal).ToQuat());
-		}
-		ActiveAmbientMeshes.Add(Mesh);
-		ActiveAmbientMaterials.Add(Material);
-		AmbientArrivalTimes.Add(Arrival);
-		AmbientModes.Add(Mode);
-	};
+	ActiveAmbientMeshes.Reserve(1 + ProbeCount * 3);
+	ActiveAmbientMaterials.Reserve(1 + ProbeCount * 3);
+	AmbientArrivalTimes.Reserve(1 + ProbeCount * 3);
+	AmbientModes.Reserve(1 + ProbeCount * 3);
 	FHitResult FloorHit;
 	if (FindAmbientFloor(PlayerLocation, FloorHit))
 	{
-		AddVisual(0, 0, FloorHit.ImpactPoint + FVector(0, 0, 13),
-			FVector(ScanFloorBandRadius / 50, ScanFloorBandRadius / 50, 0.24f), 0, 0, FloorHit.ImpactNormal);
+		AddAmbientVisualization(0, EAmbientMode::PlayerBand, FTransform(FQuat::Identity,
+			FloorHit.ImpactPoint + FVector(0, 0, 13),
+			FVector(ScanFloorBandRadius / 50, ScanFloorBandRadius / 50, 0.24f)));
 	}
 	// Three alternating sets of eight candidates, starting close to the player.
 	const int32 Pattern = AmbientPatternIndex++ % 3;
 	const float FacingYaw = Pawn->GetActorRotation().Yaw;
 	const float MaximumProbeRadius = 1025.0f + Pattern * 50.0f;
-	for (int32 Index = 0; Index < 8; ++Index)
+	for (int32 Index = 0; Index < ProbeCount; ++Index)
 	{
 		const int32 Candidate = Index * 3 + Pattern;
 		const float Angle = FMath::DegreesToRadians(FacingYaw + (Index % 3) * 120.0f
@@ -456,12 +476,73 @@ void UTerScanComponent::CreateAmbientVisualization()
 		const float ProbeArrival = FMath::Clamp(FVector::Dist2D(PlayerLocation, Base) / MaximumProbeRadius,
 			0.0f, 1.0f) * 0.5f;
 		const float Arrival = FMath::Max(WaveArrival, ProbeArrival);
-		AddVisual(1 + Index * 3, 1, Base + FloorHit.ImpactNormal * 6.0f, FVector(0.9f, 0.9f, 0.10f),
-			Arrival + 0.30f, Candidate, FloorHit.ImpactNormal);
-		AddVisual(2 + Index * 3, 2, Base + FVector(0, 0, 32.5f), FVector(0.012f, 0.012f, 0.65f), Arrival, Candidate, FVector::UpVector);
-		AddVisual(3 + Index * 3, 3, Base + FVector(0, 0, 70), FVector(1.368f, 0.864f, 1), Arrival, Candidate, FVector::UpVector);
+		AddAmbientVisualization(1 + Index * 3, EAmbientMode::ProbeBand,
+			FTransform(FRotationMatrix::MakeFromZ(FloorHit.ImpactNormal).ToQuat(),
+				Base + FloorHit.ImpactNormal * 6.0f, FVector(0.9f, 0.9f, 0.10f)), Arrival + 0.30f, Candidate);
+		AddAmbientVisualization(2 + Index * 3, EAmbientMode::ProbeBeam,
+			FTransform(FQuat::Identity, Base + FVector(0, 0, 32.5f), FVector(0.012f, 0.012f, 0.65f)),
+			Arrival, Candidate);
+		AddAmbientVisualization(3 + Index * 3, EAmbientMode::ProbeDisplay,
+			FTransform(FQuat::Identity, Base + FVector(0, 0, 70), FVector(1.368f, 0.864f, 1)), Arrival, Candidate);
 	}
 	UpdateAmbientVisualization();
+}
+
+void UTerScanComponent::AddAmbientVisualization(int32 PoolIndex, EAmbientMode Mode,
+	const FTransform& WorldTransform, float Arrival, float Seed)
+{
+	APawn* Pawn = ActiveRequestingPlayer->GetPawn();
+	// Stable role slots avoid swapping meshes when floor probes succeed in a different pattern.
+	UStaticMeshComponent* Mesh = AcquireVisualization(PooledAmbientMeshes, PoolIndex,
+		Pawn, Mode == EAmbientMode::ProbeDisplay ? HologramPanelMesh : OrbitBandMesh, ScanAmbientMaterial);
+	UMaterialInstanceDynamic* Material = CastChecked<UMaterialInstanceDynamic>(Mesh->GetMaterial(0));
+	if (Mode == EAmbientMode::PlayerBand)
+	{
+		ConfigureExitBlink(Material, PlayerBlinkCount, PlayerBlinkDuration,
+			PlayerDotsBlinkStartDelay, PlayerLinesBlinkStartDelay);
+		VisualizationEndTime = FMath::Max(VisualizationEndTime, Arrival + GetPlayerBandExitTime());
+	}
+	Material->SetScalarParameterValue(FMaterialParameters::AmbientMode, static_cast<float>(Mode));
+	Material->SetScalarParameterValue(FMaterialParameters::AmbientSeed, Seed);
+	Material->SetVectorParameterValue(FMaterialParameters::ScanClock, MaterialClock);
+	Material->SetScalarParameterValue(FMaterialParameters::ScanArrival, Arrival);
+	Material->SetScalarParameterValue(FMaterialParameters::AmbientDisplayRise,
+		ScanDisplayRiseCurve.GetRichCurveConst()->Eval(0.0f));
+	Material->SetVectorParameterValue(FMaterialParameters::AmbientColor, Mode >= EAmbientMode::ProbeBeam
+		? FLinearColor(1.2f, 1.1f, 0.48f) : FLinearColor(0.12f, 1.4f, 2.4f));
+	Mesh->SetOnlyOwnerSee(true);
+	Mesh->SetRenderCustomDepth(true);
+	Mesh->SetCustomDepthStencilValue(255);
+	if (!Mesh->IsRegistered())
+	{
+		Mesh->RegisterComponent();
+	}
+	Mesh->SetWorldTransform(WorldTransform);
+	Mesh->SetVisibility(false);
+	ActiveAmbientMeshes.Add(Mesh);
+	ActiveAmbientMaterials.Add(Material);
+	AmbientArrivalTimes.Add(Arrival);
+	AmbientModes.Add(Mode);
+}
+
+float UTerScanComponent::GetPlayerBandExitTime() const
+{
+	return GetVisualExitTime(FMath::Max(PlayerDotsBlinkStartDelay, PlayerLinesBlinkStartDelay),
+		PlayerBlinkDuration);
+}
+
+float UTerScanComponent::GetVisualExitTime(float StartTime, float Duration)
+{
+	return FMath::Max(StartTime, 0.0f) + FMath::Max(Duration, 0.01f);
+}
+
+void UTerScanComponent::ConfigureExitBlink(UMaterialInstanceDynamic* Material, int32 Count, float Duration,
+	float StartTime, float SecondaryStartTime)
+{
+	// Transfer fixed exit settings once per pulse; the shader uses the existing game-time clock.
+	Material->SetVectorParameterValue(FMaterialParameters::ScanExitBlink,
+		FLinearColor(FMath::Max(1, Count), FMath::Max(Duration, 0.01f),
+			FMath::Max(StartTime, 0.0f), FMath::Max(SecondaryStartTime, 0.0f)));
 }
 
 void UTerScanComponent::UpdateMaterialClock(float DeltaTime)
@@ -476,18 +557,36 @@ void UTerScanComponent::UpdateMaterialClock(float DeltaTime)
 		return;
 	}
 	MaterialClock = FLinearColor(WorldTime, ScanElapsed, Rate, 1.0f);
-	auto Synchronize = [this](UMaterialInstanceDynamic* Material)
+	SynchronizeMaterialClock(ActiveScanMaterial);
+	if (!bFaceVisualizationFinished)
 	{
-		if (IsValid(Material)) Material->SetVectorParameterValue(TerScanParameters::Clock, MaterialClock);
-	};
-	Synchronize(ActiveScanMaterial);
-	if (!bFaceVisualizationFinished) Synchronize(ActiveFaceMaterial);
-	for (UMaterialInstanceDynamic* Material : ActiveOrbitMaterials) Synchronize(Material);
-	for (UMaterialInstanceDynamic* Material : ActiveAmbientMaterials) Synchronize(Material);
+		SynchronizeMaterialClock(ActiveFaceMaterial);
+	}
+	for (UMaterialInstanceDynamic* Material : ActiveOrbitMaterials)
+	{
+		SynchronizeMaterialClock(Material);
+	}
+	for (UMaterialInstanceDynamic* Material : ActiveAmbientMaterials)
+	{
+		SynchronizeMaterialClock(Material);
+	}
+}
+
+void UTerScanComponent::SynchronizeMaterialClock(UMaterialInstanceDynamic* Material) const
+{
+	if (IsValid(Material))
+	{
+		Material->SetVectorParameterValue(FMaterialParameters::ScanClock, MaterialClock);
+	}
 }
 
 void UTerScanComponent::UpdateAmbientVisualization(float DeltaTime)
 {
+	if (ActiveAmbientMeshes.IsEmpty())
+	{
+		return;
+	}
+	const float PlayerBandExitTime = GetPlayerBandExitTime();
 	FVector CameraLocation;
 	FRotator CameraRotation;
 	ActiveRequestingPlayer->GetPlayerViewPoint(CameraLocation, CameraRotation);
@@ -499,7 +598,8 @@ void UTerScanComponent::UpdateAmbientVisualization(float DeltaTime)
 			continue;
 		}
 		const float Age = ScanElapsed - AmbientArrivalTimes[Index];
-		if (Age >= 2.6f)
+		const float EndTime = AmbientModes[Index] == EAmbientMode::PlayerBand ? PlayerBandExitTime : AmbientLifetime;
+		if (Age >= EndTime)
 		{
 			// Return once: pooled decorations stay registered but leave all active update paths.
 			ReturnVisualization(Mesh);
@@ -508,27 +608,27 @@ void UTerScanComponent::UpdateAmbientVisualization(float DeltaTime)
 			continue;
 		}
 		if (Age < 0.0f) continue;
-		if (AmbientModes[Index] <= 1 && (Age <= 1.0f || Age - DeltaTime < 1.0f))
+		if (AmbientModes[Index] <= EAmbientMode::ProbeBand && (Age <= 1.0f || Age - DeltaTime < 1.0f))
 		{
 			const float GrowDuration = 1.0f;
 			const float Progress = FMath::Clamp(Age / GrowDuration, 0.0f, 1.0f);
 			const float Remaining = 1.0f - Progress;
 			const float Growth = FMath::Lerp(0.55f,
 				1.0f, 1.0f - Remaining * Remaining * Remaining);
-			const float RadiusScale = AmbientModes[Index] == 0 ? ScanFloorBandRadius / 50.0f : 0.9f;
+			const float RadiusScale = AmbientModes[Index] == EAmbientMode::PlayerBand ? ScanFloorBandRadius / 50.0f : 0.9f;
 			Mesh->SetWorldScale3D(FVector(RadiusScale * Growth, RadiusScale * Growth,
-				AmbientModes[Index] == 0 ? 0.24f : 0.10f));
+				AmbientModes[Index] == EAmbientMode::PlayerBand ? 0.24f : 0.10f));
 		}
-		if (AmbientModes[Index] == 3)
+		if (AmbientModes[Index] == EAmbientMode::ProbeDisplay)
 		{
-			ActiveAmbientMaterials[Index]->SetScalarParameterValue(TerScanParameters::DisplayRise,
+			ActiveAmbientMaterials[Index]->SetScalarParameterValue(FMaterialParameters::AmbientDisplayRise,
 				ScanDisplayRiseCurve.GetRichCurveConst()->Eval(FMath::Max(Age, 0.0f)));
 			Mesh->SetWorldRotation(FRotationMatrix::MakeFromZY(
 				CameraLocation - Mesh->GetComponentLocation(), FVector::UpVector).Rotator());
 		}
-		else if (AmbientModes[Index] != 1)
+		else if (AmbientModes[Index] != EAmbientMode::ProbeBand)
 		{
-			if (AmbientModes[Index] == 0)
+			if (AmbientModes[Index] == EAmbientMode::PlayerBand)
 			{
 				FHitResult FloorHit;
 				APawn* Pawn = ActiveRequestingPlayer->GetPawn();
@@ -540,17 +640,17 @@ void UTerScanComponent::UpdateAmbientVisualization(float DeltaTime)
 				Mesh->SetWorldLocation(FloorHit.ImpactPoint + FVector(0, 0, 13));
 			}
 			// The player ribbon's dots stay fixed; its rails rotate independently in the material.
-			Mesh->SetWorldRotation(FRotator(0, AmbientModes[Index] == 0 ? 0.0f : -Age * 28.0f, 0));
+			Mesh->SetWorldRotation(FRotator(0, AmbientModes[Index] == EAmbientMode::PlayerBand ? 0.0f : -Age * 28.0f, 0));
 		}
 		Mesh->SetVisibility(true);
 	}
 }
 
-void UTerScanComponent::UpdateWaveVisualization()
+void UTerScanComponent::UpdateOrbitVisualization()
 {
 	if (!ActiveOrbitMeshes.IsEmpty())
 	{
-		if (ScanElapsed >= 2.4f)
+		if (ScanElapsed >= GetVisualExitTime(SugetBlinkStartDelay, SugetBlinkDuration))
 		{
 			for (UStaticMeshComponent* Mesh : ActiveOrbitMeshes)
 			{
@@ -585,6 +685,10 @@ void UTerScanComponent::UpdateWaveVisualization()
 			}
 		}
 	}
+}
+
+void UTerScanComponent::UpdateWaveVisualization()
+{
 	if (!IsValid(ActiveScanMaterial))
 	{
 		return;
@@ -594,7 +698,8 @@ void UTerScanComponent::UpdateWaveVisualization()
 	{
 		if (APawn* Pawn = ActiveRequestingPlayer->GetPawn())
 		{
-			ActiveScanMaterial->SetVectorParameterValue(TEXT("PlayerOrigin"), FLinearColor(Pawn->GetActorLocation()));
+			ActiveScanMaterial->SetVectorParameterValue(FMaterialParameters::PlayerOrigin,
+				FLinearColor(Pawn->GetActorLocation()));
 		}
 	}
 }
@@ -612,7 +717,8 @@ void UTerScanComponent::RevealReachedTargets(float CurrentRadius)
 		RevealedResults.Add(Result);
 		if (MarkerWidget)
 		{
-			MarkerWidget->RevealTarget(Result.ScannableComponent, ScanMarkerDuration);
+			MarkerWidget->RevealTarget(Result.ScannableComponent, ScanMarkerDuration,
+				ScanExitBlinkDuration, ScanExitBlinkCount);
 		}
 		OnScanTargetRevealed.Broadcast(ActiveRequestingPlayer, Result);
 	}
@@ -621,12 +727,21 @@ void UTerScanComponent::RevealReachedTargets(float CurrentRadius)
 void UTerScanComponent::CreateFaceVisualization()
 {
 	bFaceVisualizationFinished = false;
-	if (ScanFaceDisplay == ETerScanFaceDisplay::None) return;
+	if (ScanFaceDisplay == ETerScanFaceDisplay::None)
+	{
+		return;
+	}
 	UTerSugetFaceComponent* Face = GetOwner()->FindComponentByClass<UTerSugetFaceComponent>();
-	if (!Face || !Face->InitializeFace()) return;
+	if (!Face || !Face->InitializeFace())
+	{
+		return;
+	}
 	if (ScanFaceDisplay == ETerScanFaceDisplay::HologramPanel)
 	{
-		if (!Face->FaceMesh || !ScanFacePanelMaterial || !HologramPanelMesh) return;
+		if (!Face->FaceMesh || !ScanFacePanelMaterial || !HologramPanelMesh)
+		{
+			return;
+		}
 		ActiveFacePanel = AcquireVisualization(PooledFacePanels, 0,
 			GetOwner(), HologramPanelMesh, ScanFacePanelMaterial);
 		ActiveFaceMaterial = CastChecked<UMaterialInstanceDynamic>(ActiveFacePanel->GetMaterial(0));
@@ -645,7 +760,10 @@ void UTerScanComponent::CreateFaceVisualization()
 		ActiveFacePanel->SetRelativeScale3D(FVector(
 			FMath::Max(ScanFacePanelSize.X, 1.0) / 100.0,
 			FMath::Max(ScanFacePanelSize.Y, 1.0) / 100.0, 1.0));
-		if (!ActiveFacePanel->IsRegistered()) ActiveFacePanel->RegisterComponent();
+		if (!ActiveFacePanel->IsRegistered())
+		{
+			ActiveFacePanel->RegisterComponent();
+		}
 		ActiveFacePanel->SetVisibility(true);
 	}
 	else
@@ -654,9 +772,9 @@ void UTerScanComponent::CreateFaceVisualization()
 	}
 	if (ActiveFaceMaterial)
 	{
-		ActiveFaceMaterial->SetVectorParameterValue(TerScanParameters::Clock, MaterialClock);
-		ActiveFaceMaterial->SetScalarParameterValue(TerScanParameters::DisplayDuration, FMath::Max(ScanDuration, 0.1f));
-		ActiveFaceMaterial->SetScalarParameterValue(TEXT("ScanDisplayMode"),
+		ActiveFaceMaterial->SetVectorParameterValue(FMaterialParameters::ScanClock, MaterialClock);
+		ActiveFaceMaterial->SetScalarParameterValue(FMaterialParameters::ScanDisplayDuration, FMath::Max(ScanDuration, 0.1f));
+		ActiveFaceMaterial->SetScalarParameterValue(FMaterialParameters::ScanDisplayMode,
 			ScanFaceDisplay == ETerScanFaceDisplay::EyesOverlay ? 0.0f :
 			ScanFaceDisplay == ETerScanFaceDisplay::AnalysisScreen ? 1.0f : 2.0f);
 		UpdateFaceVisualization();
@@ -665,11 +783,14 @@ void UTerScanComponent::CreateFaceVisualization()
 
 void UTerScanComponent::UpdateFaceVisualization()
 {
-	if (!IsValid(ActiveFaceMaterial) || bFaceVisualizationFinished) return;
+	if (!IsValid(ActiveFaceMaterial) || bFaceVisualizationFinished)
+	{
+		return;
+	}
 	const float Duration = FMath::Max(ScanDuration, 0.1f);
 	const float FadeIn = FMath::Clamp(GetOrbitGrowthScale(), 0.0f, 1.0f);
 	const float FadeOut = 1.0f - FMath::Clamp((ScanElapsed - Duration) / 0.25f, 0.0f, 1.0f);
-	ActiveFaceMaterial->SetScalarParameterValue(TerScanParameters::DisplayActive, FadeIn * FadeOut);
+	ActiveFaceMaterial->SetScalarParameterValue(FMaterialParameters::ScanDisplayActive, FadeIn * FadeOut);
 	bFaceVisualizationFinished = ScanElapsed >= Duration + 0.25f;
 }
 
@@ -677,7 +798,7 @@ void UTerScanComponent::ClearFaceVisualization()
 {
 	if (IsValid(ActiveFaceMaterial))
 	{
-		ActiveFaceMaterial->SetScalarParameterValue(TEXT("ScanDisplayActive"), 0.0f);
+		ActiveFaceMaterial->SetScalarParameterValue(FMaterialParameters::ScanDisplayActive, 0.0f);
 	}
 	ReturnVisualization(ActiveFacePanel);
 	ActiveFacePanel = nullptr;
@@ -764,25 +885,35 @@ UStaticMeshComponent* UTerScanComponent::AcquireVisualization(TArray<TObjectPtr<
 
 void UTerScanComponent::ReturnVisualization(UStaticMeshComponent* Mesh)
 {
-	if (!IsValid(Mesh)) return;
+	if (!IsValid(Mesh))
+	{
+		return;
+	}
 	Mesh->SetVisibility(false);
 	// Registered hidden orbit/face panels must not keep following their animated parent while pooled.
-	if (Mesh->GetAttachParent()) Mesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+	if (Mesh->GetAttachParent())
+	{
+		Mesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+	}
 }
 
 void UTerScanComponent::ReleaseVisualizationPool()
 {
-	auto Release = [](TArray<TObjectPtr<UStaticMeshComponent>>& Pool)
-	{
-		for (UStaticMeshComponent* Mesh : Pool)
-		{
-			if (IsValid(Mesh)) Mesh->DestroyComponent();
-		}
-		Pool.Reset();
-	};
-	Release(PooledOrbitMeshes);
-	Release(PooledAmbientMeshes);
-	Release(PooledFacePanels);
+	DestroyVisualizationMeshes(PooledOrbitMeshes);
+	DestroyVisualizationMeshes(PooledAmbientMeshes);
+	DestroyVisualizationMeshes(PooledFacePanels);
 	PooledScanMaterial = nullptr;
 	VisualizationPawn.Reset();
+}
+
+void UTerScanComponent::DestroyVisualizationMeshes(TArray<TObjectPtr<UStaticMeshComponent>>& Pool)
+{
+	for (UStaticMeshComponent* Mesh : Pool)
+	{
+		if (IsValid(Mesh))
+		{
+			Mesh->DestroyComponent();
+		}
+	}
+	Pool.Reset();
 }

@@ -73,7 +73,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Impact", meta=(ClampMin="0.0", ClampMax="1.0"))
 	float PerfectGuardPushbackMultiplier = 0.5f;
 
-	/** 일반 가드 중 Heavy.GuardKnockback(Ter.Combat.Reaction.Heavy.GuardKnockback) 공격을 막았을 때 가드 피격 몽타주 대신 재생합니다. 일반 Heavy는 일반 가드 피격입니다. 비우면 Heavy.GuardKnockback도 일반 가드 피격으로 처리합니다. 퍼펙트 가드에는 적용하지 않습니다. */
+	/** 일반 가드 중 Falldown.GuardKnockback 공격을 막았을 때 재생합니다. 일반 Falldown이나 퍼펙트 가드에는 적용하지 않으며, 비우면 일반 가드 피격을 사용합니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy")
 	TObjectPtr<UAnimMontage> HeavyGuardHitMontage = nullptr;
 
@@ -93,9 +93,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy")
 	FName HeavyGuardEndSectionName = TEXT("End");
 
-	/** Heavy 가드 밀림이 시작될 때 함께 재생할 카메라 이펙트들입니다(예: Offset + FOV). Heavy 가드 리액션이 끝나거나 가드가 해제되면 모두 중단합니다. 비우면 재생하지 않습니다. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy", meta=(Categories="Ter.Camera.Effect"))
-	FGameplayTagContainer HeavyGuardCameraEffects;
+	/** Complete heavy guard screen presentation. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy", meta=(Categories="Ter.ScreenEffect"))
+	FGameplayTag HeavyGuardScreenEffect;
 
 	/** Heavy 가드 밀림이 시작될 때 각 발 소켓 위치에 한 번 터뜨리는 먼지입니다. 월드에 남고 발을 따라가지 않습니다. 비우면 생략합니다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Heavy|Dust")

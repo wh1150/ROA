@@ -4,12 +4,16 @@
 #include "Engine/Engine.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "HAL/IConsoleManager.h"
 #include "Interaction/Action/TerInteractionAction.h"
 #include "Interaction/TerInteractable.h"
 #include "Physics/TerPhysics.h"
 #include "Player/TerPlayerTags.h"
+#include "Player/TerPlayerController.h"
+#include "Player/Component/TerLockOnComponent.h"
+#include "Suget/Scan/TerScannableComponent.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #if !UE_BUILD_SHIPPING
@@ -33,6 +37,8 @@ void UTerInteractionComponent::BeginPlay()
 	if (GetOwner() && GetOwner()->IsA<ATerCharacter>() && GetWorld())
 	{
 		GetWorld()->GetTimerManager().SetTimer(RefreshTimer, this, &ThisClass::RefreshOptions, 0.1f, true);
+		PromptRequestListener = UGameplayMessageSubsystem::Get(this).RegisterListener(
+			TerPlayerTags::Message_Interaction_PromptRequest, this, &ThisClass::HandlePromptRequest);
 		RefreshOptions();
 	}
 }
@@ -40,6 +46,8 @@ void UTerInteractionComponent::BeginPlay()
 void UTerInteractionComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(RefreshTimer);
+	PromptRequestListener.Unregister();
+	NearbyTargets.Reset();
 	Options.Reset();
 	SelectedIndex = INDEX_NONE;
 	WindowOffset = 0;
@@ -57,8 +65,18 @@ const FTerInteractionOption* UTerInteractionComponent::GetSelectedOption() const
 
 void UTerInteractionComponent::CycleSelection(const int32 Direction)
 {
-	if (Options.IsEmpty() || Direction == 0) return;
-	SelectedIndex = (SelectedIndex + Direction + Options.Num()) % Options.Num();
+	if (!Options.IsValidIndex(SelectedIndex) || Direction == 0) return;
+	const AActor* Target = Options[SelectedIndex].Target;
+	// 화면 중앙 대상은 유지하고, 휠은 그 대상이 제공하는 복수 옵션만 순환한다.
+	for (int32 Step = 1; Step <= Options.Num(); ++Step)
+	{
+		const int32 Index = (SelectedIndex + (Direction > 0 ? Step : -Step) + Options.Num()) % Options.Num();
+		if (Options[Index].Target == Target)
+		{
+			SelectedIndex = Index;
+			break;
+		}
+	}
 	WindowOffset = FMath::Clamp(SelectedIndex - 4, 0, FMath::Max(0, Options.Num() - 5));
 #if !UE_BUILD_SHIPPING
 	LastDebugWheelDirection = Direction;
@@ -80,7 +98,9 @@ void UTerInteractionComponent::RefreshOptions()
 #endif
 	if (!IsLocallyControlledCharacter())
 	{
-		const bool bHadVisiblePrompt = !Options.IsEmpty() || (bHasBroadcastPrompt && LastPromptMessage.TotalOptionCount > 0);
+		const bool bHadVisiblePrompt = !NearbyTargets.IsEmpty()
+			|| (bHasBroadcastPrompt && !LastPromptMessage.NearbyTargets.IsEmpty());
+		NearbyTargets.Reset();
 		Options.Reset();
 		SelectedIndex = INDEX_NONE;
 		WindowOffset = 0;
@@ -100,12 +120,14 @@ void UTerInteractionComponent::RefreshOptions()
 	World->OverlapMultiByObjectType(Overlaps, Character->GetActorLocation(), FQuat::Identity, Query, FCollisionShape::MakeSphere(SearchRadius), Params);
 	PendingOptions.Reset();
 	ProcessedTargets.Reset();
+	NearbyTargets.Reset();
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
 		AActor* Target = Overlap.GetActor();
 		if (!IsValid(Target) || ProcessedTargets.Contains(Target)
 			|| !Target->GetClass()->ImplementsInterface(UTerInteractable::StaticClass())) continue;
 		ProcessedTargets.Add(Target);
+		NearbyTargets.Add(Target);
 		TargetOptions.Reset();
 		ITerInteractable::Execute_GetInteractionOptions(Target, Character, TargetOptions);
 		for (int32 OptionIndex = 0; OptionIndex < TargetOptions.Num(); ++OptionIndex)
@@ -125,12 +147,47 @@ void UTerInteractionComponent::RefreshOptions()
 	{
 		return Option.Target == PreviousTarget.Get() && Option.Action == PreviousAction.Get();
 	});
-	if (SelectedIndex == INDEX_NONE && !Options.IsEmpty()) SelectedIndex = 0;
+	SelectedIndex = FindScreenCenteredOption();
 	WindowOffset = FMath::Clamp(SelectedIndex - 4, 0, FMath::Max(0, Options.Num() - 5));
 	BroadcastPrompt();
 #if !UE_BUILD_SHIPPING
 	DrawDebugOverlay();
 #endif
+}
+
+int32 UTerInteractionComponent::FindScreenCenteredOption() const
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	const APlayerController* Player = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+	if (!Player) return INDEX_NONE;
+	int32 Width = 0;
+	int32 Height = 0;
+	Player->GetViewportSize(Width, Height);
+	if (Width <= 0 || Height <= 0) return INDEX_NONE;
+	const FVector2D Center(Width * 0.5f, Height * 0.5f);
+	float BestDistance = TNumericLimits<float>::Max();
+	int32 BestIndex = INDEX_NONE;
+	// 판정은 기존 0.1초 후보 갱신에서 수행한다. UI와 F 실행이 동일한 선택을 사용한다.
+	for (AActor* Target : NearbyTargets)
+	{
+		const int32 OptionIndex = Options.IndexOfByPredicate(
+			[Target](const FTerInteractionOption& Option) { return Option.Target == Target; });
+		if (OptionIndex == INDEX_NONE || !IsValid(Target)) continue;
+		FVector Origin;
+		FVector Extent;
+		Target->GetActorBounds(false, Origin, Extent);
+		FVector2D Screen;
+		if (!Player->ProjectWorldLocationToScreen(Origin, Screen)
+			|| Screen.X < 0 || Screen.X > Width || Screen.Y < 0 || Screen.Y > Height) continue;
+		const float Distance = FVector2D::DistSquared(Screen, Center);
+		if (Distance < BestDistance)
+		{
+			BestDistance = Distance;
+			BestIndex = Options.IsValidIndex(SelectedIndex) && Options[SelectedIndex].Target == Target
+				? SelectedIndex : OptionIndex;
+		}
+	}
+	return BestIndex;
 }
 
 void UTerInteractionComponent::UpdateSortedOptions(const FVector& Location)
@@ -196,12 +253,46 @@ bool UTerInteractionComponent::IsLocallyControlledCharacter() const
 	return Character && Character->IsLocallyControlled();
 }
 
-void UTerInteractionComponent::BroadcastPrompt(const bool bForceClear)
+void UTerInteractionComponent::HandlePromptRequest(
+	FGameplayTag Channel, const FTerInteractionPromptRequest& Request)
+{
+	if (Request.PlayerController && Request.PlayerController->GetPawn() == GetOwner())
+	{
+		BroadcastPrompt(false, true);
+	}
+}
+
+void UTerInteractionComponent::BroadcastPrompt(const bool bForceClear, const bool bForceBroadcast)
 {
 	if ((!bForceClear && !IsLocallyControlledCharacter()) || !GetWorld() || !UGameplayMessageSubsystem::HasInstance(this)) return;
 	FTerInteractionPromptMessage Message;
+	Message.SourcePawn = Cast<APawn>(GetOwner());
+	const ATerPlayerController* Player = Message.SourcePawn
+		? Cast<ATerPlayerController>(Message.SourcePawn->GetController()) : nullptr;
+	const UTerLockOnComponent* LockOn = GetOwner()->FindComponentByClass<UTerLockOnComponent>();
+	Message.bPresentationSuppressed = (Player && Player->IsInventoryOpen()) || (LockOn && LockOn->IsLockedOn());
 	if (!bForceClear)
 	{
+		const FTerInteractionOption* Selected = GetSelectedOption();
+		for (AActor* Target : NearbyTargets)
+		{
+			FTerInteractionPromptEntry& Entry = Message.NearbyTargets.AddDefaulted_GetRef();
+			Entry.Target = Target;
+			const FTerInteractionOption* Option = Selected && Selected->Target == Target ? Selected
+				: Options.FindByPredicate([Target](const FTerInteractionOption& Item) { return Item.Target == Target; });
+			if (Option)
+			{
+				Entry.Prompt = Option->Prompt;
+				Entry.ActionText = Option->Action ? Option->Action->GetVerb() : Option->Prompt;
+				if (const auto* Scannable = Target->FindComponentByClass<UTerScannableComponent>())
+				{
+					Entry.Description = Scannable->GetScannableInfo().Description;
+				}
+				Entry.HoldDuration = Option->HoldDuration;
+				Entry.bCanInteract = true;
+				Entry.bSelected = Option == Selected;
+			}
+		}
 		Message.SelectedIndex = SelectedIndex;
 		Message.WindowOffset = WindowOffset;
 		Message.TotalOptionCount = Options.Num();
@@ -213,9 +304,10 @@ void UTerInteractionComponent::BroadcastPrompt(const bool bForceClear)
 			Entry.Prompt = Option.Prompt;
 			Entry.HoldDuration = Option.HoldDuration;
 			Entry.bSelected = Index == SelectedIndex;
+			Entry.bCanInteract = true;
 		}
 	}
-	if (bHasBroadcastPrompt && IsPromptUnchanged(Message)) return;
+	if (!bForceBroadcast && bHasBroadcastPrompt && IsPromptUnchanged(Message)) return;
 	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerPlayerTags::Message_Interaction_PromptChanged, Message);
 	LastPromptMessage = Message;
 	bHasBroadcastPrompt = true;
@@ -226,10 +318,22 @@ void UTerInteractionComponent::BroadcastPrompt(const bool bForceClear)
 
 bool UTerInteractionComponent::IsPromptUnchanged(const FTerInteractionPromptMessage& Message) const
 {
-	if (LastPromptMessage.SelectedIndex != Message.SelectedIndex
+	if (LastPromptMessage.SourcePawn != Message.SourcePawn
+		|| LastPromptMessage.bPresentationSuppressed != Message.bPresentationSuppressed
+		|| LastPromptMessage.NearbyTargets.Num() != Message.NearbyTargets.Num()
+		|| LastPromptMessage.SelectedIndex != Message.SelectedIndex
 		|| LastPromptMessage.WindowOffset != Message.WindowOffset
 		|| LastPromptMessage.TotalOptionCount != Message.TotalOptionCount
 		|| LastPromptMessage.Entries.Num() != Message.Entries.Num()) return false;
+	for (const FTerInteractionPromptEntry& Current : Message.NearbyTargets)
+	{
+		const FTerInteractionPromptEntry* Previous = LastPromptMessage.NearbyTargets.FindByPredicate(
+			[&Current](const FTerInteractionPromptEntry& Entry) { return Entry.Target == Current.Target; });
+		if (!Previous || !Previous->Prompt.EqualTo(Current.Prompt)
+			|| !Previous->ActionText.EqualTo(Current.ActionText) || !Previous->Description.EqualTo(Current.Description)
+			|| Previous->bCanInteract != Current.bCanInteract || Previous->bSelected != Current.bSelected
+			|| !FMath::IsNearlyEqual(Previous->HoldDuration, Current.HoldDuration)) return false;
+	}
 
 	for (int32 Index = 0; Index < Message.Entries.Num(); ++Index)
 	{

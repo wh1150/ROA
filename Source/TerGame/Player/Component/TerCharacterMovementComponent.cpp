@@ -19,6 +19,7 @@
 #include "EnhancedInputComponent.h"
 #include "EnhancedPlayerInput.h"
 #include "Engine/World.h"
+#include "Engine/OverlapResult.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "GameFramework/PlayerController.h"
@@ -170,11 +171,10 @@ void UTerCharacterMovementComponent::EndJumpAttack(bool bLanded)
 		JumpAttackLandingSlideElapsed = 0.0f;
 		JumpAttackLandingSlideDirection = JumpAttackForwardDirection;
 		bJumpAttackLandingSliding = true;
-		if (UAnimInstance* AnimInstance = CharacterOwner->GetMesh()->GetAnimInstance())
+		if (UTerPlayerCombatComponent* Combat = CharacterOwner->FindComponentByClass<UTerPlayerCombatComponent>())
 		{
-			JumpAttackLandingSlideAnimInstance = AnimInstance;
-			JumpAttackLandingSlidePreviousRootMotionMode = AnimInstance->RootMotionMode;
-			AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+			JumpAttackLandingSlideCombat = Combat;
+			Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::LandingSlide, true);
 		}
 	}
 	bJumpAttacking = false;
@@ -193,11 +193,11 @@ void UTerCharacterMovementComponent::StopJumpAttackLandingSlide()
 	bJumpAttackLandingSliding = false;
 	Velocity.X = 0.0;
 	Velocity.Y = 0.0;
-	if (UAnimInstance* AnimInstance = JumpAttackLandingSlideAnimInstance.Get())
+	if (UTerPlayerCombatComponent* Combat = JumpAttackLandingSlideCombat.Get())
 	{
-		AnimInstance->SetRootMotionMode(JumpAttackLandingSlidePreviousRootMotionMode);
+		Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::LandingSlide, false);
 	}
-	JumpAttackLandingSlideAnimInstance.Reset();
+	JumpAttackLandingSlideCombat.Reset();
 }
 
 float UTerCharacterMovementComponent::GetGravityZ() const
@@ -276,6 +276,7 @@ void UTerCharacterMovementComponent::HandleImpact(const FHitResult& Hit, float T
 void UTerCharacterMovementComponent::InitializeLocomotion(UEnhancedInputComponent* InputComponent,
 	const UInputAction* MoveAction, const UInputAction* WorldSpaceMoveAction, const UInputAction* SprintAction)
 {
+	SetSprintStateActive(false);
 	LocomotionInputComponent = InputComponent;
 	MoveInputAction = MoveAction;
 	WorldSpaceMoveInputAction = WorldSpaceMoveAction;
@@ -475,6 +476,7 @@ bool UTerCharacterMovementComponent::StartDash(const FVector& Direction, float S
 	DashDuration = Duration;
 	DashTimeRemaining = Duration;
 	DashElapsedTime = 0.0f;
+	ConsumeDashAttack();
 	bIsDashing = true;
 	const float RechargeTime = GetLocomotionData()->DashRechargeTime;
 	if (RechargeTime > 0.0f)
@@ -504,12 +506,21 @@ void UTerCharacterMovementComponent::EndDash(bool bRequestSprint)
 	bIsDashing = false;
 	DashTimeRemaining = 0.0f;
 	DashSpeedCurve = nullptr;
+	const UWorld* World = GetWorld();
+	DashAttackWindowEnd = bRequestSprint && World
+		? World->GetAudioTimeSeconds() + FMath::Max(0.0f, GetLocomotionData()->DashAttackGraceTime) : 0.0;
 	if (!bRequestSprint)
 	{
 		Velocity.X = 0.0;
 		Velocity.Y = 0.0;
 	}
 	SetSprintRequested(bRequestSprint && IsSprintInputHeld());
+}
+
+bool UTerCharacterMovementComponent::CanDashAttack() const
+{
+	const UWorld* World = GetWorld();
+	return !IsDashing() && IsMovingOnGround() && World && World->GetAudioTimeSeconds() < DashAttackWindowEnd;
 }
 
 int32 UTerCharacterMovementComponent::GetDashCharges() const
@@ -620,6 +631,8 @@ float UTerCharacterMovementComponent::GetMaxSpeed() const
 bool UTerCharacterMovementComponent::ShouldBlockMovementInput() const
 {
 	if (bInteractionApproach) return true;
+	const UTerPlayerCombatComponent* Combat = CharacterOwner ? CharacterOwner->FindComponentByClass<UTerPlayerCombatComponent>() : nullptr;
+	if (Combat && Combat->DoesReactionBlockMovement()) return true;
 	if (!MovementModifierSet)
 	{
 		return false;
@@ -694,6 +707,7 @@ void UTerCharacterMovementComponent::PhysWalking(float DeltaTime, int32 Iteratio
 
 void UTerCharacterMovementComponent::PhysicsRotation(float DeltaTime)
 {
+	if (bDroneKickRecoveryActive) return;
 	const ATerCharacter* Character = Cast<ATerCharacter>(CharacterOwner);
 	const UTerPlayerCombatComponent* Combat = Character ? Character->GetPlayerCombatComponent() : nullptr;
 	if (Combat && Combat->IsHeavyReacting())
@@ -723,8 +737,81 @@ void UTerCharacterMovementComponent::OnMovementUpdated(float DeltaSeconds, const
 	BroadcastHUDMotion();
 }
 
+void UTerCharacterMovementComponent::DeferActorCollisionRestore(const TArray<TWeakObjectPtr<AActor>>& Actors)
+{
+	const UCapsuleComponent* Capsule = CharacterOwner ? CharacterOwner->GetCapsuleComponent() : nullptr;
+	if (!Capsule)
+	{
+		return;
+	}
+	for (const TWeakObjectPtr<AActor>& Actor : Actors)
+	{
+		if (Actor.IsValid() && Capsule->GetMoveIgnoreActors().Contains(Actor.Get()))
+		{
+			PendingActorCollisionRestores.AddUnique(Actor);
+		}
+	}
+}
+
+bool UTerCharacterMovementComponent::ClaimDeferredActorCollisionRestore(AActor* Actor)
+{
+	return PendingActorCollisionRestores.Remove(TWeakObjectPtr<AActor>(Actor)) > 0;
+}
+
+void UTerCharacterMovementComponent::UpdateDeferredActorCollisionRestores()
+{
+	if (PendingActorCollisionRestores.IsEmpty() || !CharacterOwner || !GetWorld() || GetWorld()->bIsTearingDown)
+	{
+		return;
+	}
+	UCapsuleComponent* Capsule = CharacterOwner->GetCapsuleComponent();
+	// Deliberately do not copy MoveIgnoreActors: this query must still see the ignored furniture.
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerDeferredCollisionRestore), false, CharacterOwner);
+	const FCollisionResponseParams Responses(Capsule->GetCollisionResponseToChannels());
+	const FCollisionShape Shape = FCollisionShape::MakeCapsule(
+		Capsule->GetScaledCapsuleRadius() + 1.0f, Capsule->GetScaledCapsuleHalfHeight() + 1.0f);
+	TArray<FOverlapResult> Overlaps;
+	GetWorld()->OverlapMultiByChannel(Overlaps, Capsule->GetComponentLocation(), Capsule->GetComponentQuat(),
+		Capsule->GetCollisionObjectType(), Shape, Params, Responses);
+	for (int32 Index = PendingActorCollisionRestores.Num() - 1; Index >= 0; --Index)
+	{
+		AActor* Actor = PendingActorCollisionRestores[Index].Get();
+		if (!Actor)
+		{
+			PendingActorCollisionRestores.RemoveAtSwap(Index);
+			continue;
+		}
+		const bool bStillOverlapping = Overlaps.ContainsByPredicate([Actor](const FOverlapResult& Overlap)
+		{
+			return Overlap.bBlockingHit && Overlap.GetActor() == Actor;
+		});
+		if (!bStillOverlapping)
+		{
+			Capsule->IgnoreActorWhenMoving(Actor, false);
+			PendingActorCollisionRestores.RemoveAtSwap(Index);
+		}
+	}
+}
+
+void UTerCharacterMovementComponent::ClearDeferredActorCollisionRestores()
+{
+	if (UCapsuleComponent* Capsule = CharacterOwner ? CharacterOwner->GetCapsuleComponent() : nullptr)
+	{
+		for (const TWeakObjectPtr<AActor>& Actor : PendingActorCollisionRestores)
+		{
+			if (Actor.IsValid())
+			{
+				Capsule->IgnoreActorWhenMoving(Actor.Get(), false);
+			}
+		}
+	}
+	PendingActorCollisionRestores.Reset();
+}
+
 void UTerCharacterMovementComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ClearDeferredActorCollisionRestores();
+	SetSprintStateActive(false);
 	HUDMotionRequest.Unregister();
 	Super::EndPlay(EndPlayReason);
 }
@@ -904,10 +991,15 @@ void UTerCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 			MoveUpdatedComponent(FVector::ZeroVector, Rotation, false);
 		}
 	}
+	else
+	{
+		SetSprintStateActive(false);
+	}
 
 	UpdateAnimSpeedMatch(DeltaTime);
 
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	UpdateDeferredActorCollisionRestores();
 	if (bIsDashing && DashElapsedTime >= DashDuration)
 	{
 		OnDashFinished.Broadcast();
@@ -926,7 +1018,7 @@ void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInpu
 		(LocomotionInputState.bWantsToStrafe || LocomotionInputState.bWantsToAim || bGuardMovement)));
 	bOrientRotationToMovement = !bUseControllerDesiredRotation;
 	const UAbilitySystemComponent* AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(CharacterOwner);
-	if (bInteractionApproach || bIsDashing || (AbilitySystem &&
+	if (bInteractionApproach || bIsDashing || bDroneKickRecoveryActive || (AbilitySystem &&
 		(AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Attack) ||
 		 AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_ChargeInput) ||
 		 AbilitySystem->HasMatchingGameplayTag(TerPlayerTags::State_Action_Charge) ||
@@ -939,6 +1031,7 @@ void UTerCharacterMovementComponent::UpdateLocomotion(const FVector& PendingInpu
 	RotationRate = FRotator(0.0, IsFalling() ? 200.0 : Data->NormalRotationSpeed, 0.0);
 
 	Gait = CalculateDesiredGait(PendingInput);
+	SetSprintStateActive(Gait == ETerLocomotionGait::Sprint || (IsDashing() && IsSprintInputHeld()));
 	const FTerDirectionalSpeeds& Speeds = Gait == ETerLocomotionGait::Walk ? Data->WalkSpeeds :
 		Gait == ETerLocomotionGait::Sprint ? Data->SprintSpeeds : Data->RunSpeeds;
 
@@ -1084,4 +1177,29 @@ float UTerCharacterMovementComponent::CalculateDirectionalSpeed(const FTerDirect
 			FVector2D(Speeds.ForwardSpeed, Speeds.SideSpeed), SpeedMap) :
 		FMath::GetMappedRangeValueClamped(FVector2D(1.0, 2.0),
 			FVector2D(Speeds.SideSpeed, Speeds.BackwardSpeed), SpeedMap);
+}
+
+bool UTerCharacterMovementComponent::IsSprintStateActive() const
+{
+	return bSprintStateActive;
+}
+
+void UTerCharacterMovementComponent::SetSprintStateActive(bool bActive)
+{
+	if (bSprintStateActive == bActive)
+	{
+		return;
+	}
+
+	bSprintStateActive = bActive;
+	OnSprintStateChanged.Broadcast(bActive);
+}
+
+void UTerCharacterMovementComponent::SetComponentTickEnabled(bool bEnabled)
+{
+	Super::SetComponentTickEnabled(bEnabled);
+	if (!bEnabled)
+	{
+		SetSprintStateActive(false);
+	}
 }

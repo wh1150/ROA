@@ -12,6 +12,9 @@ class TERENEMY_API UTerEnemyMontageData : public UDataAsset {
 	
 public:
 	UPROPERTY(EditDefaultsOnly)
+	TObjectPtr<UAnimMontage> FireMontage;
+
+	UPROPERTY(EditDefaultsOnly)
 	TObjectPtr<UAnimMontage> DrawMontage;
 	
 	UPROPERTY(EditDefaultsOnly)

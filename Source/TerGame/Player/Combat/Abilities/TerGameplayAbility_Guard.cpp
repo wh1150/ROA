@@ -5,7 +5,7 @@
 #include "AbilitySystem/TerPlayerAttributeSet.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
-#include "Camera/TerCameraMessages.h"
+#include "Camera/ScreenEffect/TerScreenEffect.h"
 #include "Camera/TerCameraTags.h"
 #include "Character/TerCharacter.h"
 #include "Character/TerPresentationMesh.h"
@@ -94,6 +94,7 @@ void UTerGameplayAbility_Guard::ActivateAbility(const FGameplayAbilitySpecHandle
 	}
 
 	ActiveCombat = Combat;
+	Combat->StopHitRecoveryMontage();
 	GuardAnimInstance = AnimInstance;
 	ActiveGuardMotion = GuardMotion;
 	ActiveEquipmentSlot = EquipmentSlot;
@@ -155,17 +156,6 @@ void UTerGameplayAbility_Guard::EndAbility(const FGameplayAbilitySpecHandle Hand
 		? Avatar->FindComponentByClass<UTerWeaponPresentationComponent>()
 		: nullptr; Presentation && ActiveEquipmentSlot.IsValid())
 	{
-		// Guard break cancels this ability before OnReactionRequested is broadcast.
-		// Spawn at the guarding weapon before it transitions back to its stowed socket.
-		if (bWasCancelled && ActiveCombat.IsValid()
-			&& ActiveCombat->GetActiveReaction() == ETerCombatReaction::GuardBroken)
-		{
-			const ATerPresentationActor* Weapon = Presentation->GetPresentedActor(ActiveEquipmentSlot);
-			if (UTerGuardEffectComponent* GuardEffect = Weapon ? Weapon->FindComponentByClass<UTerGuardEffectComponent>() : nullptr)
-			{
-				GuardEffect->PlayGuardBreakEffect(Avatar->GetActorRotation());
-			}
-		}
 		Presentation->SetWeaponPresentationState(ActiveEquipmentSlot, ETerWeaponPresentationState::Stowed);
 	}
 
@@ -458,7 +448,7 @@ void UTerGameplayAbility_Guard::ApplyGuardImpact(const bool bPerfectGuard, const
 		World->GetTimerManager().ClearTimer(HeavyGuardEndTimer);
 	}
 	if (!bPerfectGuard && GuardMotion->HeavyGuardHitMontage
-		&& Combat->GetGuardImpactReactionStage() == TerCombatGameplayTags::Reaction_Heavy_GuardKnockback)
+		&& Combat->GetGuardImpactReactionStage() == TerCombatGameplayTags::Reaction_Falldown_GuardKnockback)
 	{
 		ApplyHeavyGuardImpact(AttackDirection);
 		return;
@@ -494,17 +484,14 @@ void UTerGameplayAbility_Guard::ApplyHeavyGuardImpact(const FVector& AttackDirec
 		Presentation->SetWeaponPresentationStateWithAction(ActiveEquipmentSlot, ETerWeaponPresentationState::Action,
 			GuardMotion->ActionSocketName, GuardMotion->ActionRelativeTransform, FGameplayTag());
 	}
-	if (!GuardMotion->HeavyGuardCameraEffects.IsEmpty() && Avatar && UGameplayMessageSubsystem::HasInstance(Avatar))
+	if (GuardMotion->HeavyGuardScreenEffect.IsValid())
 	{
-		// A repeated heavy guard replays the same effects; the offset blends from the current camera.
-		ActiveHeavyGuardCameraEffects = GuardMotion->HeavyGuardCameraEffects;
-		for (const FGameplayTag& EffectTag : ActiveHeavyGuardCameraEffects)
-		{
-			FTerCameraPlayEffectMessage Message;
-			Message.Instigator = Avatar;
-			Message.EffectTag = EffectTag;
-			UGameplayMessageSubsystem::Get(Avatar).BroadcastMessage(TerCameraTags::Message_Effect_Play, Message);
-		}
+		FTerScreenEffectRequest Request;
+		Request.Target = Cast<APawn>(Avatar);
+		Request.Instigator = Avatar;
+		Request.EntryTag = GuardMotion->HeavyGuardScreenEffect;
+		Request.PlaybackDuration = Duration;
+		ActiveHeavyGuardScreenEffect = UTerScreenEffectFunctions::PlayScreenEffect(Request);
 	}
 	// The end section is reached even when the pushback could not start, so a looping hold never sticks.
 	UWorld* World = GetWorld();
@@ -520,22 +507,8 @@ void UTerGameplayAbility_Guard::ApplyHeavyGuardImpact(const FVector& AttackDirec
 
 void UTerGameplayAbility_Guard::StopHeavyGuardCameraEffect()
 {
-	if (ActiveHeavyGuardCameraEffects.IsEmpty())
-	{
-		return;
-	}
-	AActor* Avatar = GetAvatarActorFromActorInfo();
-	if (Avatar && UGameplayMessageSubsystem::HasInstance(Avatar))
-	{
-		for (const FGameplayTag& EffectTag : ActiveHeavyGuardCameraEffects)
-		{
-			FTerCameraStopEffectMessage Message;
-			Message.Instigator = Avatar;
-			Message.EffectTag = EffectTag;
-			UGameplayMessageSubsystem::Get(Avatar).BroadcastMessage(TerCameraTags::Message_Effect_Stop, Message);
-		}
-	}
-	ActiveHeavyGuardCameraEffects.Reset();
+	UTerScreenEffectFunctions::StopScreenEffect(ActiveHeavyGuardScreenEffect);
+	ActiveHeavyGuardScreenEffect = FTerScreenEffectHandle();
 }
 
 void UTerGameplayAbility_Guard::StartHeavyGuardDust()
@@ -660,8 +633,10 @@ void UTerGameplayAbility_Guard::StartGuardPushback(const FVector& AttackDirectio
 		return;
 	}
 	GuardPushbackMovement = Movement;
-	PreviousPushbackRootMotionMode = AnimInstance->RootMotionMode;
-	AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())
+	{
+		Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::GuardPushback, true);
+	}
 	GetWorld()->GetTimerManager().SetTimer(GuardPushbackTimer, this, &ThisClass::EndGuardPushback, Duration, false);
 }
 
@@ -683,9 +658,9 @@ void UTerGameplayAbility_Guard::EndGuardPushback()
 	}
 	GuardPushbackSourceID = static_cast<uint16>(ERootMotionSourceID::Invalid);
 	GuardPushbackMovement.Reset();
-	if (UAnimInstance* AnimInstance = GuardAnimInstance.Get())
+	if (UTerPlayerCombatComponent* Combat = ActiveCombat.Get())
 	{
-		AnimInstance->SetRootMotionMode(PreviousPushbackRootMotionMode);
+		Combat->SetRootMotionSuppressed(ETerPlayerRootMotionSuppression::GuardPushback, false);
 	}
 }
 
@@ -726,7 +701,7 @@ void UTerGameplayAbility_Guard::HandleCombatReaction(const FTerCombatReactionRes
 			? TerSoundTags::Player_PerfectGuard : TerSoundTags::Player_GuardHit;
 		if (Reaction == ETerCombatReaction::GuardHit && ReactionCombat && !ReactionCombat->IsAbsorbingGuardReaction()
 			&& ActiveGuardMotion && ActiveGuardMotion->HeavyGuardHitMontage
-			&& ReactionCombat->GetGuardImpactReactionStage() == TerCombatGameplayTags::Reaction_Heavy_GuardKnockback)
+			&& ReactionCombat->GetGuardImpactReactionStage() == TerCombatGameplayTags::Reaction_Falldown_GuardKnockback)
 		{
 			SoundTag = TerSoundTags::Player_GuardKnockback;
 		}

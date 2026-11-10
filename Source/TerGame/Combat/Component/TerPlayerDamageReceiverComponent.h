@@ -2,6 +2,7 @@
 
 #include "Combat/Component/TerDamageReceiverComponent.h"
 #include "GameplayTagContainer.h"
+#include "Combat/Damage/TerDroneParryChain.h"
 #include "TerPlayerDamageReceiverComponent.generated.h"
 
 /** Resolves player perfect guard, regenerative-armor guard, and Health distribution. */
@@ -10,10 +11,14 @@ class TERGAME_API UTerPlayerDamageReceiverComponent : public UTerDamageReceiverC
 {
 	GENERATED_BODY()
 
+public:
+	virtual void UninitializeFromAbilitySystem() override;
+
 protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Damage", meta=(ClampMin="0.0", ClampMax="1.0"))
 	float UnguardedArmorDamageRatio = 0.7f;
 
+	/** Guarded damage goes to remaining regenerative armor, or Health when no armor remains. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Combat|Damage", meta=(ClampMin="0.0", ClampMax="1.0"))
 	float GuardedDamageRatio = 0.5f;
 
@@ -25,6 +30,7 @@ protected:
 	FGameplayTag PerfectGuardReactionStage;
 
 private:
+	FTerDroneParryChain DroneParryChain;
 	virtual bool ResolveHitEffectTransform(const FTerGameplayEffectContext& Context,
 		const FTerCombatHitData& Hit, const FTerDamageResolution& Resolution, FTransform& OutTransform) const override;
 

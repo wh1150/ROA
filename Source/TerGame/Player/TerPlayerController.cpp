@@ -4,7 +4,8 @@
 #include "Combat/TerCombatGameplayTags.h"
 #include "AIController.h"
 #include "Camera/TerPlayerCameraManager.h"
-#include "Camera/TerCameraMode_SugetAim.h"
+#include "Camera/Mode/TerCameraMode.h"
+#include "Camera/TerCameraTags.h"
 #include "UI/Companion/TerSugetPingWidget.h"
 #include "UI/Companion/TerSugetCommandWheelWidget.h"
 #include "UI/Companion/TerSugetLocationWidget.h"
@@ -50,7 +51,6 @@ ATerPlayerController::ATerPlayerController(const FObjectInitializer& ObjectIniti
 	: Super(ObjectInitializer)
 {
 	PlayerCameraManagerClass = ATerPlayerCameraManager::StaticClass();
-	PingCameraModeClass = UTerCameraMode_SugetAim::StaticClass();
 	SugetCommandLabels = {
 		NSLOCTEXT("SugetCommandWheel", "Slot1", "1번"),
 		NSLOCTEXT("SugetCommandWheel", "Slot2", "2번"),
@@ -76,6 +76,7 @@ void ATerPlayerController::SetCinematicMode(
 void ATerPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+	InitializeCinematicInput();
 	RefreshDeathPresentation();
 	LastPlayerInputAt = GetWorld()->GetTimeSeconds();
 	if (!IsLocalController())
@@ -104,6 +105,7 @@ void ATerPlayerController::BeginPlay()
 
 void ATerPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ShutdownCinematicInput();
 	if (ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>()) Loading->OnLoadingScreenVisibilityChangedDelegate().Remove(LoadingVisibilityHandle);
 	bLoadingInputBlocked = false;
 	StopDeathPresentation();
@@ -153,6 +155,7 @@ void ATerPlayerController::SetPawn(APawn* InPawn)
 			Mode->NotifyTransitionPawnChanging(this);
 		}
 		ResetLeaveGame();
+		RemoveDeathCameraRequest();
 		RemoveDeathScreen();
 	}
 	if (InPawn != GetPawn()) CloseSugetCustomization();
@@ -178,6 +181,7 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
 	if (IsTransitionInputBlocked())
 	{
+		HandleCinematicKey(Params.Key, Params.Event);
 		return true;
 	}
 	if (IsLeaveGamePending() && (Params.Key == EKeys::Gamepad_Special_Right
@@ -285,6 +289,7 @@ bool ATerPlayerController::InputKey(const FInputKeyEventArgs& Params)
 
 void ATerPlayerController::FlushPressedKeys()
 {
+	ResetCinematicHold();
 	// Focus loss cancels a pending click instead of placing a ping on return.
 	const bool bCancelAim = bSugetCommandWheelOpen;
 	CloseSugetCommandWheel();
@@ -479,7 +484,19 @@ void ATerPlayerController::UpdateSugetMarkerVisibility()
 void ATerPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
-	if (IsLocalController()) UpdateSugetLocationWidget();
+	if (IsLocalController())
+	{
+		UTerPlayerAbilitySystemComponent* ASC = GetTerAbilitySystemComponent();
+		AActor* Avatar = ASC ? ASC->GetAvatarActor() : nullptr;
+		// Actor-info changes have no delegate. Check identity on the existing PC tick only.
+		if (DeathPresentationASC.IsStale() || DeathPresentationASC.Get() != ASC
+			|| DeathPresentationAvatar.IsStale() || DeathPresentationAvatar.Get() != Avatar
+			|| (DeathCameraRequest.IsValid() && !DeathCamera.IsValid()))
+		{
+			RefreshDeathPresentation();
+		}
+		UpdateSugetLocationWidget();
+	}
 }
 
 UTerSugetLocationWidget* ATerPlayerController::GetSugetLocationWidget() const
@@ -531,7 +548,7 @@ void ATerPlayerController::UpdateSugetLocationWidget()
 	const FVector Offset = ActiveSuget->GetActorLocation() - CameraLocation;
 	const FRotationMatrix CameraBasis(CameraRotation);
 	const bool bInFront = FVector::DotProduct(Offset, CameraBasis.GetUnitAxis(EAxis::X)) > 0.0;
-	FVector2D ProjectedPosition;
+	FVector2D ProjectedPosition = FVector2D::ZeroVector;
 	const bool bProjected = bInFront && UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(
 		this, ActiveSuget->GetActorLocation(), ProjectedPosition, true);
 	const bool bOnScreen = bProjected && ProjectedPosition.X >= 0.0 && ProjectedPosition.X <= Size.X &&
@@ -902,7 +919,23 @@ void ATerPlayerController::UnregisterActiveSuget(ATerSuget* Suget)
 
 void ATerPlayerController::BeginSugetPingAim()
 {
-	if (IsAimingSugetPing() || !PingCameraModeClass) return;
+	if (IsAimingSugetPing())
+	{
+		return;
+	}
+
+	const ATerCharacter* PlayerCharacter = Cast<ATerCharacter>(GetPawn());
+	if (!PlayerCharacter)
+	{
+		return;
+	}
+
+	const TSubclassOf<UTerCameraMode> PingCameraModeClass = PlayerCharacter->GetPingCameraModeClass();
+	if (!PingCameraModeClass)
+	{
+		return;
+	}
+
 	UTerCameraComponent* Camera = UTerCameraComponent::FindCameraComponent(GetPawn());
 	if (!Camera) return;
 	if (!SugetPingWidget)
@@ -930,7 +963,7 @@ void ATerPlayerController::BeginSugetPingAim()
 		}
 	}
 	PingCamera = Camera;
-	PingCameraRequest = Camera->PushCameraRequest(PingCameraModeClass, FGameplayTag(), ETerCameraRequestPriority::CompanionAim);
+	PingCameraRequest = Camera->PushCameraRequest(PingCameraModeClass, TerCameraTags::Request_CompanionAim);
 	LastPlayerInputAt = GetWorld()->GetTimeSeconds();
 }
 

@@ -2,6 +2,8 @@
 
 #include "AbilitySystem/TerCharacterAttributeSet.h"
 #include "AbilitySystem/TerPlayerAttributeSet.h"
+#include "AbilitySystem/TerPlayerAbilitySystemComponent.h"
+#include "Engine/World.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
@@ -14,7 +16,12 @@
 #include "Combat/Component/TerGuardEffectComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
 #include "TransformMotion/TerPresentationActor.h"
-#include "VFX/TerPlayerShieldVFXComponent.h"
+
+void UTerPlayerDamageReceiverComponent::UninitializeFromAbilitySystem()
+{
+	DroneParryChain.Reset();
+	Super::UninitializeFromAbilitySystem();
+}
 
 bool UTerPlayerDamageReceiverComponent::ResolveHitEffectTransform(const FTerGameplayEffectContext& Context,
 	const FTerCombatHitData& Hit, const FTerDamageResolution& Resolution, FTransform& OutTransform) const
@@ -22,8 +29,7 @@ bool UTerPlayerDamageReceiverComponent::ResolveHitEffectTransform(const FTerGame
 	const AActor* Owner = GetOwner();
 	if (!Owner) return false;
 	const bool bGuard = Resolution.DefenseResult == ETerDamageDefenseResult::Guarded
-		|| Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard
-		|| Resolution.DefenseResult == ETerDamageDefenseResult::GuardBroken;
+		|| Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard;
 	if (bGuard)
 	{
 		const auto* Presentation = Owner->FindComponentByClass<UTerWeaponPresentationComponent>();
@@ -33,14 +39,6 @@ bool UTerPlayerDamageReceiverComponent::ResolveHitEffectTransform(const FTerGame
 		OutTransform = FTransform(Hit.GetAttackDirection().GetSafeNormal(UE_SMALL_NUMBER,
 			-Owner->GetActorForwardVector()).Rotation(), Guard->GetComponentLocation());
 		return true;
-	}
-	if (Resolution.bHadRegenerativeArmor)
-	{
-		if (const auto* Shield = Owner->FindComponentByClass<UTerPlayerShieldVFXComponent>())
-		{
-			OutTransform = Shield->GetImpactTransform(Context, Hit);
-			return true;
-		}
 	}
 	return false;
 }
@@ -74,7 +72,7 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	{
 		FTerDamageResolution Resolution;
 		Resolution.DefenseResult = ETerDamageDefenseResult::Dodged;
-		NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
+		NotifyCombatResolved(EffectContext, CombatHitData, Resolution, true, &Request);
 		return true;
 	}
 
@@ -83,13 +81,21 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 		&& Request.PoiseDamageSpec.Data->Def->IsA<UTerGE_PoiseDamage>();
 	const bool bHasRegenerativeArmor = AbilitySystem->HasAttributeSetForAttribute(
 		UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
-	const bool bInGuardArc = bHasRegenerativeArmor
-		&& CombatHitData.CanBeGuarded()
+	const bool bInGuardArc = CombatHitData.CanBeGuarded()
 		&& IsSourceInGuardArc(EffectContext);
+	// Rifle Walker 총격의 가드 보정과 드론의 연속 패링은 각각 유지한다.
+	static const FName RifleShotHitId(TEXT("RifleShot"));
+	const bool bHasGuardState = AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Guarding);
+	const bool bRifleShot = CombatHitData.GetHitId() == RifleShotHitId;
+	const auto* PlayerASC = Cast<UTerPlayerAbilitySystemComponent>(AbilitySystem);
+	const bool bGuardHeld = PlayerASC && PlayerASC->IsGuardInputHeld();
+	const double Now = GetWorld()->GetTimeSeconds();
+	const bool bDroneParry = Request.DroneParryAttack && DroneParryChain.CanContinue(
+		*Request.DroneParryAttack, Owner, Now, bGuardHeld, PlayerASC ? PlayerASC->GetGuardInputSerial() : 0);
 	const bool bPerfectGuard = bInGuardArc
-		&& AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_PerfectGuard);
-	const bool bGuarding = bInGuardArc
-		&& (bPerfectGuard || AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_Guarding));
+		&& (AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_PerfectGuard)
+			|| (bHasGuardState && bRifleShot) || bDroneParry);
+	const bool bGuarding = bInGuardArc && (bPerfectGuard || bHasGuardState);
 
 	FTerDamageResolution Resolution;
 	Resolution.bHadRegenerativeArmor = bHasRegenerativeArmor && AbilitySystem->GetNumericAttribute(
@@ -102,8 +108,12 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 	if (bPerfectGuard)
 	{
 		Resolution.DefenseResult = ETerDamageDefenseResult::PerfectGuard;
+		if (Request.DroneParryAttack && bGuardHeld)
+		{
+			DroneParryChain.Record(*Request.DroneParryAttack, Owner, Now, Request.DroneBulletInterval);
+		}
 		ApplyPerfectGuardCounter(EffectContext, CombatHitData);
-		NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
+		NotifyCombatResolved(EffectContext, CombatHitData, Resolution, true, &Request);
 		return true;
 	}
 
@@ -111,24 +121,20 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 		? FMath::Max(0.0f, IncomingDamage)
 		: 0.0f;
 	bool bSuppressPoiseDamage = false;
-	bool bGuardedWithArmor = false;
 	float HealthDamageToApply = 0.0f;
 	float RegenerativeArmorDamageToApply = 0.0f;
 	if (bGuarding)
 	{
 		bSuppressPoiseDamage = true;
-		const float CurrentArmor = AbilitySystem->GetNumericAttribute(
-			UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
-		if (CurrentArmor > 0.0f)
+		Resolution.DefenseResult = ETerDamageDefenseResult::Guarded;
+		const float GuardedDamage = FinalDamage * FMath::Clamp(GuardedDamageRatio, 0.0f, 1.0f);
+		if (Resolution.bHadRegenerativeArmor)
 		{
-			bGuardedWithArmor = true;
-			RegenerativeArmorDamageToApply = FinalDamage
-				* FMath::Clamp(GuardedDamageRatio, 0.0f, 1.0f);
+			RegenerativeArmorDamageToApply = GuardedDamage;
 		}
 		else
 		{
-			Resolution.DefenseResult = ETerDamageDefenseResult::GuardBroken;
-			HealthDamageToApply = FinalDamage;
+			HealthDamageToApply = GuardedDamage;
 		}
 	}
 	else if (bHasRegenerativeArmor)
@@ -162,15 +168,6 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 		RegenerativeArmorDamageToApply,
 		Resolution);
 
-	if (bGuardedWithArmor)
-	{
-		const float RemainingArmor = AbilitySystem->GetNumericAttribute(
-			UTerPlayerAttributeSet::GetRegenerativeArmorAttribute());
-		Resolution.DefenseResult = RemainingArmor <= 0.0f
-			? ETerDamageDefenseResult::GuardBroken
-			: ETerDamageDefenseResult::Guarded;
-	}
-
 	if (!bSuppressPoiseDamage && bHasPoiseSpec)
 	{
 		if (UTerPoiseComponent* Poise = GetPoiseComponent())
@@ -183,9 +180,12 @@ bool UTerPlayerDamageReceiverComponent::ResolveCombatHit(
 		}
 	}
 
+	if (!bGuarding && (Resolution.HealthDamage > 0.0f || Resolution.RegenerativeArmorDamage > 0.0f
+		|| Resolution.PoiseDamage > 0.0f)) DroneParryChain.Reset();
+
 	Resolution.bKilled = AbilitySystem->GetNumericAttribute(
 		UTerCharacterAttributeSet::GetHealthAttribute()) <= 0.0f;
-	NotifyCombatResolved(EffectContext, CombatHitData, Resolution);
+	NotifyCombatResolved(EffectContext, CombatHitData, Resolution, true, &Request);
 	return true;
 }
 
@@ -221,7 +221,7 @@ void UTerPlayerDamageReceiverComponent::ApplyResolvedAttributeDamage(
 		const UTerPlayerCombatComponent* Combat = GetOwner()->FindComponentByClass<UTerPlayerCombatComponent>();
 		if (Combat && Combat->HasInfiniteShield())
 		{
-			// Report absorbed damage for normal hit VFX without draining/refilling or firing break/restore events.
+			// Report absorbed damage without draining/refilling or firing break/restore events.
 			OutResolution.HealthDamage = FMath::Max(0.0f, HealthBefore - AbilitySystem->GetNumericAttribute(
 				UTerCharacterAttributeSet::GetHealthAttribute()));
 			OutResolution.RegenerativeArmorDamage = FMath::Min(RegenerativeArmorBefore, RegenerativeArmorDamage);

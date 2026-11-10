@@ -33,6 +33,7 @@ public class TerEnemy : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"GameplayMessageRuntime",
+			"NavigationSystem",
 			"Niagara"
 		});
 	}

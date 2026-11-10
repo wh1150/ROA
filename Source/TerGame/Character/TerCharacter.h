@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AbilitySystemInterface.h"
+#include "Camera/TerCameraComponent.h"
 #include "Combat/Damage/TerDamageable.h"
 #include "ModularCharacter.h"
 #include "Perception/AISightTargetInterface.h"
@@ -15,19 +16,22 @@ class UTerCharacterMovementComponent;
 class UTerWeaponPresentationComponent;
 class UTerComboComponent;
 class UTerCameraComponent;
+class UTerCameraMode_Focus;
 class UTerLockOnComponent;
 class UTerLookAtComponent;
-class UTerAttackTraceComponent;
+class UTerPlayerAttackComponent;
 class UTerAttackAreaComponent;
 class UTerDamageReceiverComponent;
 class UTerPoiseComponent;
 class UTerCombatComponent;
 class UTerPlayerCombatComponent;
-class UTerPlayerShieldVFXComponent;
 class UTerInteractionComponent;
 class UTerEquipmentActorComponent;
+class UTerPlayerAfterimageComponent;
 class UInputAction;
 struct FInputActionValue;
+struct FTerCombatStateMessage;
+struct FTerPlayerActionStateMessage;
 
 namespace TerCharacterFacing
 {
@@ -70,12 +74,15 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Character")
 	UTerWeaponPresentationComponent* GetWeaponPresentationComponent() const { return WeaponPresentationComponent; }
 	UTerEquipmentActorComponent* GetEquipmentActorComponent() const { return EquipmentActorComponent; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Afterimage")
+	UTerPlayerAfterimageComponent* GetAfterimageComponent() const { return AfterimageComponent; }
 	
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerComboComponent* GetComboComponent() const;
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
-	UTerAttackTraceComponent* GetAttackTraceComponent() const { return AttackTraceComponent; }
+	UTerPlayerAttackComponent* GetAttackTraceComponent() const { return AttackTraceComponent; }
 
 	UFUNCTION(BlueprintPure, Category="Ter|Combat")
 	UTerAttackAreaComponent* GetAttackAreaComponent() const { return AttackAreaComponent; }
@@ -100,6 +107,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Ter|Camera")
 	UTerCameraComponent* GetTerCameraComponent() const { return CameraComponent; }
+	TSubclassOf<UTerCameraMode> GetPingCameraModeClass() const;
+	TSubclassOf<UTerCameraMode_Focus> GetDeathCameraModeClass() const;
 	UTerInteractionComponent* GetInteractionComponent() const { return InteractionComponent; }
 	UAnimMontage* GetCommonPickupMontage() const { return CommonPickupMontage; }
 
@@ -119,14 +128,34 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Shield VFX", meta=(AllowPrivateAccess="true"))
-	TObjectPtr<UTerPlayerShieldVFXComponent> ShieldVFXComponent;
+	/** Optional Combat mode. Empty uses the camera component default mode. */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera", meta=(AllowPrivateAccess="true"))
+	TSubclassOf<UTerCameraMode> CombatCameraModeClass;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera", meta=(AllowPrivateAccess="true"))
+	TSubclassOf<UTerCameraMode> PingCameraModeClass;
+
+	/** User-authored Focus BP with an Orbit profile at Ter.Camera.Profile.Death. */
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Camera", meta=(AllowPrivateAccess="true"))
+	TSubclassOf<UTerCameraMode_Focus> DeathCameraModeClass;
+
+	void InitializeCameraPolicy();
+	void UninitializeCameraPolicy();
+	void OnCameraCombatStateMessage(FGameplayTag Channel, const FTerCombatStateMessage& Message);
+	void OnCameraActionStateMessage(FGameplayTag Channel, const FTerPlayerActionStateMessage& Message);
+	void OnCameraSprintStateChanged(bool bActive);
+
+	FTerCameraRequestHandle CombatCameraRequest;
+	FGameplayMessageListenerHandle CameraCombatStateListener;
+	FGameplayMessageListenerHandle CameraActionStateListener;
+	FDelegateHandle CameraSprintStateListener;
+	bool bCameraPolicyInitialized = false;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerComboComponent> ComboComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
-	TObjectPtr<UTerAttackTraceComponent> AttackTraceComponent;
+	TObjectPtr<UTerPlayerAttackComponent> AttackTraceComponent;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Combat", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UTerAttackAreaComponent> AttackAreaComponent;
@@ -188,6 +217,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category="Ter|Presentation")
 	TObjectPtr<UTerWeaponPresentationComponent> WeaponPresentationComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Afterimage", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UTerPlayerAfterimageComponent> AfterimageComponent;
 
 	/** Spawns the actors the player's equipment requires, such as the cooperative attack device. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Equipment", meta=(AllowPrivateAccess="true"))

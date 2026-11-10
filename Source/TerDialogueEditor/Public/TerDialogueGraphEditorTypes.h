@@ -80,7 +80,7 @@ public:
 	UPROPERTY(EditAnywhere, Category="Dialogue")
 	FName DialogueId;
 
-	/** CinematicOnly runs without creating a dialogue UI; manual Lines and Choices are rejected. */
+	/** CinematicOnly creates no dialogue UI. Timed Lines support optional subtitle messages/2D voice; manual Lines and Choices are rejected. */
 	UPROPERTY(EditAnywhere, Category="Presentation")
 	ETerDialogueExecutionMode ExecutionMode = ETerDialogueExecutionMode::Dialogue;
 
@@ -183,6 +183,10 @@ public:
 	UPROPERTY(EditAnywhere, Category="Line|Presentation", meta=(EditCondition="NodeType == ETerDialogueNodeType::Line", EditConditionHides))
 	ETerDialogueAdvancePolicy AdvancePolicy = ETerDialogueAdvancePolicy::Manual;
 
+	/** CinematicOnly Timed Line: keep subtitle/voice active while the graph executes its next node. The next Line replaces it. */
+	UPROPERTY(EditAnywhere, Category="Line|Presentation", meta=(EditCondition="NodeType == ETerDialogueNodeType::Line && AdvancePolicy == ETerDialogueAdvancePolicy::Timed", EditConditionHides))
+	bool bContinueImmediately = false;
+
 	/** Ordered automatic routes. The first passing case wins. */
 	UPROPERTY(EditAnywhere, Category="Branch", meta=(EditCondition="NodeType == ETerDialogueNodeType::Branch", EditConditionHides, TitleProperty="CaseId"))
 	TArray<FTerDialogueEditorBranchCase> BranchCases;
@@ -192,7 +196,7 @@ public:
 
 	UPROPERTY(EditAnywhere, Category="Action", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides))
 	FName ActionId;
-	UPROPERTY(EditAnywhere, Category="Action", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides, Categories="Ter"))
+	UPROPERTY(EditAnywhere, Category="Action", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides, Categories="Ter.Dialogue"))
 	FGameplayTag ActionTag;
 	UPROPERTY(EditAnywhere, Category="Action", meta=(EditCondition="NodeType == ETerDialogueNodeType::Action", EditConditionHides))
 	ETerDialogueActionWaitPolicy ActionWaitPolicy = ETerDialogueActionWaitPolicy::FireAndForget;

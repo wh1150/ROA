@@ -2,6 +2,7 @@
 
 #include "AI/Combat/TerAIHurtboxComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"
 #include "TerLogChannels.h"
@@ -291,7 +292,7 @@ FBossArmorHitResult UBossArmorComponent::ResolveArmorHit(
 
 	FBossArmorHitResult Result;
 	Result.Damage = FMath::IsFinite(RawDamage) ? FMath::Max(0.0f, RawDamage) : 0.0f;
-	TArray<int32> AppliedEntryIndices;
+	TArray<int32, TInlineAllocator<8>> AppliedEntryIndices;
 	int32 PartEntryIndex = INDEX_NONE;
 	if (const UAIHurtboxComponent* HurtBox = Cast<UAIHurtboxComponent>(HitComponent))
 	{
@@ -313,13 +314,23 @@ FBossArmorHitResult UBossArmorComponent::ResolveArmorHit(
 
 	for (const int32 EntryIndex : AppliedEntryIndices)
 	{
-		Result.bHadApplicableArmor |= GetArmorAtIndex(EntryIndex) > 0;
+		const bool bHasArmor = GetArmorAtIndex(EntryIndex) > 0.0f;
+		Result.bHadApplicableArmor |= bHasArmor;
+		// The hit part is first; global entries follow in their authored order.
+		if (bHasArmor && !Result.HitVFXOverrideProfile && ArmorEntries[EntryIndex].HitVFXOverrideProfile)
+		{
+			Result.HitVFXOverrideProfile = ArmorEntries[EntryIndex].HitVFXOverrideProfile.Get();
+		}
 		Result.Damage *= GetDamageMultiplierAtIndex(EntryIndex);
+	}
+	if (Result.bHadApplicableArmor && !Result.HitVFXOverrideProfile)
+	{
+		Result.HitVFXOverrideProfile = ArmorHitVFXProfile.Get();
 	}
 
 	const float ArmorDamage = FMath::IsFinite(RawDamage) ? FMath::Max(0.0f, RawDamage) : 0.0f;
-	TArray<int32> ChangedEntryIndices;
-	TArray<int32> DepletedEntryIndices;
+	TArray<int32, TInlineAllocator<8>> ChangedEntryIndices;
+	TArray<int32, TInlineAllocator<8>> DepletedEntryIndices;
 	for (const int32 EntryIndex : AppliedEntryIndices)
 	{
 		const float PreviousArmor = GetArmorAtIndex(EntryIndex);

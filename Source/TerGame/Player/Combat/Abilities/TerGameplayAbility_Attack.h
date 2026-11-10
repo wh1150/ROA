@@ -2,24 +2,23 @@
 
 #include "AbilitySystem/TerGameplayAbility.h"
 #include "Engine/HitResult.h"
-#include "Animation/AnimEnums.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/Damage/TerDamageTypes.h"
 #include "Combat/TerBurstModifierProvider.h"
 #include "Engine/TimerHandle.h"
+#include "Containers/Ticker.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
 #include "Player/Combat/Data/TerAttackTypes.h"
 #include "TerGameplayAbility_Attack.generated.h"
 
 class UTerItemInstance;
 class UTerComboComponent;
-class UTerAttackTraceComponent;
+class UTerPlayerAttackComponent;
+class UTerPlayerCombatComponent;
 class UTerAttackMotionData;
 class UTerBurstSlotUpgradeModuleData;
-class UAbilityTask_WaitDelay;
 class UAbilityTask_PlayMontageAndWait;
 class UAbilityTask_ApplyRootMotionConstantForce;
-class UAnimInstance;
 class UAnimMontage;
 class UAudioComponent;
 class UTerAnimNotifyState_AttackMovement;
@@ -56,12 +55,9 @@ struct FTerAttackChargeState
 {
 	GENERATED_BODY()
 
-	UPROPERTY(Transient)
-	TObjectPtr<UAbilityTask_WaitDelay> DelayTask;
-	TWeakObjectPtr<UAnimInstance> AnimInstance;
+	TWeakObjectPtr<UTerPlayerCombatComponent> Combat;
 	TWeakObjectPtr<UAudioComponent> SoundComponent;
-	TEnumAsByte<ERootMotionMode::Type> PreviousRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
-	FTimerHandle ProgressTimer;
+	FTSTicker::FDelegateHandle ProgressTicker;
 	double StartTime = 0.0;
 	bool bBurstStarted = false;
 };
@@ -74,8 +70,7 @@ struct FTerAttackMovementState
 	UPROPERTY(Transient)
 	TObjectPtr<UAbilityTask_ApplyRootMotionConstantForce> Task;
 	TWeakObjectPtr<const UTerAnimNotifyState_AttackMovement> Window;
-	TWeakObjectPtr<UAnimInstance> AnimInstance;
-	TEnumAsByte<ERootMotionMode::Type> PreviousRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
+	TWeakObjectPtr<UTerPlayerCombatComponent> Combat;
 };
 
 /** Combo attacks, including sprint and jump weak attacks. */
@@ -120,8 +115,7 @@ private:
 	void StartJumpAttackEnd();
 	UFUNCTION()
 	void OnJumpAttackLanded(const FHitResult& Hit);
-	TWeakObjectPtr<UAnimInstance> JumpAttackAnimInstance;
-	TEnumAsByte<ERootMotionMode::Type> JumpAttackPreviousRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
+	TWeakObjectPtr<UTerPlayerCombatComponent> JumpAttackCombat;
 	bool bJumpAttackLanded = false;
 	bool bJumpAttackEndStarted = false;
 
@@ -166,6 +160,7 @@ private:
 	void ApplyPoiseMultiplier(float Multiplier);
 	void ClearPoiseMultiplier();
 	void RestoreChargeRootMotion();
+	bool TickChargeProgress(float DeltaTime);
 	void BroadcastBurstProgress();
 	void EndBurstCharge(bool bBurstExecuted);
 
@@ -188,7 +183,7 @@ private:
 	void OnMontageCancelled();
 
 	TWeakObjectPtr<UTerComboComponent> ActiveCombo;
-	TWeakObjectPtr<UTerAttackTraceComponent> ActiveTrace;
+	TWeakObjectPtr<UTerPlayerAttackComponent> ActiveTrace;
 	TMap<TWeakObjectPtr<AActor>, TSharedPtr<FTerCombatSwingTargetState>> SwingTargetStates;
 	TWeakObjectPtr<UTerPoiseComponent> ActivePoise;
 	FTerHyperArmorHandle PoiseHandle;

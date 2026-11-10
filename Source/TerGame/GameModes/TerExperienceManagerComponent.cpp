@@ -3,7 +3,9 @@
 #include "GameModes/TerExperienceManagerComponent.h"
 #include "GameModes/TerGameMode.h"
 #include "LoadingScreenManager.h"
-#include "Camera/Effect/TerCameraEffect.h"
+#include "Camera/TerCameraSettings.h"
+#include "Camera/TerPlayerCameraManager.h"
+#include "Camera/ScreenEffect/TerScreenEffect.h"
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
 #include "GameModes/TerExperienceDefinition.h"
@@ -29,7 +31,6 @@
 #include "LocalVertexFactory.h"
 #include "Materials/MaterialInterface.h"
 #include "PSOPrecache.h"
-#include "Player/Data/TerCharacterMovementProfile.h"
 #include "Suget/Scan/TerScanComponent.h"
 #include "PSOPrecacheValidation.h"
 #include "ContentStreaming.h"
@@ -45,6 +46,27 @@
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TerExperienceManagerComponent)
+
+namespace TerExperienceManagerComponentPrivate
+{
+	void ResetCameraScreenEffects(UWorld* World)
+	{
+		if (!World)
+		{
+			return;
+		}
+		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+		{
+			const APlayerController* Controller = It->Get();
+			ATerPlayerCameraManager* Camera = Controller && Controller->IsLocalController()
+				? Cast<ATerPlayerCameraManager>(Controller->PlayerCameraManager) : nullptr;
+			if (Camera)
+			{
+				Camera->ResetScreenEffectLibraries();
+			}
+		}
+	}
+}
 
 //@TODO: Handle failures explicitly (go into a 'completed but failed' state rather than check()-ing)
 //@TODO: Do the action phases at the appropriate times instead of all at once
@@ -560,6 +582,7 @@ void UTerExperienceManagerComponent::OnRep_PendingExperienceId()
 
 void UTerExperienceManagerComponent::StartExperienceLoad()
 {
+	TerExperienceManagerComponentPrivate::ResetCameraScreenEffects(GetWorld());
 	check(CurrentExperience != nullptr);
 	check(LoadState == ETerExperienceLoadState::Unloaded);
 
@@ -1076,11 +1099,42 @@ void UTerExperienceManagerComponent::BeginRenderWarmup()
 	ReleaseRenderWarmup();
 	// These assets/templates are already resident through the Experience preload handles.
 	// Reading their authored references avoids a separate, easily outdated warmup asset list.
-	for (TObjectIterator<UTerCharacterMovementProfile> It; It; ++It)
+	TArray<UMaterialInterface*> Materials;
+	for (const TSoftObjectPtr<UTerScreenEffectLibrary>& LibraryReference : GetDefault<UTerCameraSettings>()->ScreenEffectLibraries)
 	{
-		if (!It->IsTemplate() && It->JustDodgeMaterial)
+		const UTerScreenEffectLibrary* Library = LibraryReference.Get();
+		if (!Library)
 		{
-			EffectWarmupMaterials.AddUnique(It->JustDodgeMaterial);
+			UE_LOG(LogTerExperience, Warning, TEXT("Screen-effect warmup skipped non-resident library %s."),
+				*LibraryReference.ToSoftObjectPath().ToString());
+			continue;
+		}
+		for (const TPair<FGameplayTag, FTerScreenEffectEntry>& Entry : Library->Entries)
+		{
+			for (const UTerScreenEffectElement* Element : Entry.Value.Elements)
+			{
+				if (Element)
+				{
+					Element->GetMaterials(Materials);
+				}
+			}
+		}
+	}
+	for (UMaterialInterface* Material : Materials)
+	{
+		if (Material)
+		{
+			EffectWarmupMaterials.AddUnique(Material);
+		}
+	}
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		const APlayerController* Controller = It->Get();
+		ATerPlayerCameraManager* Camera = Controller && Controller->IsLocalController()
+			? Cast<ATerPlayerCameraManager>(Controller->PlayerCameraManager) : nullptr;
+		if (Camera)
+		{
+			Camera->InitializeScreenEffectLibraries();
 		}
 	}
 	for (TObjectIterator<UTerScanComponent> It; It; ++It)
@@ -1405,6 +1459,7 @@ void UTerExperienceManagerComponent::GetLifetimeReplicatedProps(TArray<FLifetime
 
 void UTerExperienceManagerComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	TerExperienceManagerComponentPrivate::ResetCameraScreenEffects(GetWorld());
 	LoadingExperienceId = FPrimaryAssetId();
 	ActionActivationBarrier.Reset();
 	if (GetWorld())

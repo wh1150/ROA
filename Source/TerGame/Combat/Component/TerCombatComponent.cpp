@@ -30,23 +30,45 @@ namespace TerCombatComponentPrivate
 	{
 		switch (Result.Reaction)
 		{
-		case ETerCombatReaction::Death: return { 4, 0, false }; // EnterDeath uses a separate path.
-		case ETerCombatReaction::ArmorDepleted: return { 3, 0, true };
-		case ETerCombatReaction::GuardBroken: return { 2, 0, true };
+		case ETerCombatReaction::Death: 
+			return { 4, 0, false }; // EnterDeath uses a separate path.
+		case ETerCombatReaction::ArmorDepleted:
+			return { 3, 0, true };
+		case ETerCombatReaction::GuardBroken: 
+			return { 2, 0, true };
 		case ETerCombatReaction::PoiseBroken:
 		{
 			const FTerCombatReactionStageDefinition* Definition = TerCombatReactionStages::FindDefinition(Result.ReactionStage);
-			return Definition && Definition->Order > 0 ? FReactionRules{ 1, Definition->Order, false } : FReactionRules{ -1, 0, false };
+			if (Definition && Definition->Order > 0)
+			{
+				return
+				{
+					1,
+					Definition->Order,
+					true
+				};
+			}
+
+			return
+			{
+				-1,
+				0,
+				false
+			};
 		}
 		case ETerCombatReaction::GuardHit:
-		case ETerCombatReaction::PerfectGuard: return { 0, 0, false };
-		default: return { -1, 0, false };
+		case ETerCombatReaction::PerfectGuard:
+			return { 0, 0, false };
+		default: 
+			return { -1, 0, false };
 		}
 	}
 
 	static int32 CompareReactionRules(const FReactionRules& A, const FReactionRules& B)
 	{
-		if (A.Priority != B.Priority) return A.Priority > B.Priority ? 1 : -1;
+		if (A.Priority != B.Priority)
+			return A.Priority > B.Priority ? 1 : -1;
+		
 		return A.StageOrder == B.StageOrder ? 0 : (A.StageOrder > B.StageOrder ? 1 : -1);
 	}
 }
@@ -70,6 +92,10 @@ void UTerCombatComponent::InitializeWithAbilitySystem(UAbilitySystemComponent* I
 	{
 		ClearOwnedStateTags();
 	}
+	if (AbilitySystemComponent.Get())
+	{
+		OnAbilitySystemInitialized.Broadcast();
+	}
 }
 
 void UTerCombatComponent::UninitializeFromAbilitySystem()
@@ -83,6 +109,7 @@ void UTerCombatComponent::UninitializeFromAbilitySystem()
 		}
 	}
 	StopReactionAnimation();
+	StopHitRecoveryMontage();
 	if (UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get())
 	{
 		if (GetOwner() && GetOwner()->HasAuthority() && AbilitySystem->GetAvatarActor() == GetOwner())
@@ -98,6 +125,13 @@ void UTerCombatComponent::UninitializeFromAbilitySystem()
 	ActiveReactionResult = FTerCombatReactionResult();
 	ActiveGuardReaction = ETerCombatReaction::None;
 	bDead = false;
+}
+
+void UTerCombatComponent::HandleAttackResolved(
+	const FTerGameplayEffectContext& EffectContext,
+	const FTerCombatHitData& CombatHitData,
+	const FTerDamageResolution& Resolution)
+{
 }
 
 void UTerCombatComponent::HandleDamageResolved(
@@ -261,6 +295,7 @@ void UTerCombatComponent::EnterGuardReactionCanMove()
 	++ReactionAnimationSerial;
 	ReactionAnimInstance.Reset();
 	ActiveReactionMontage = nullptr;
+	ReactionMontageInstanceId = INDEX_NONE;
 	FinishGuardReaction();
 }
 
@@ -287,6 +322,51 @@ UAnimMontage* UTerCombatComponent::GetActiveCanMoveReactionMontage() const
 	const UAnimInstance* AnimInstance = CanMoveAnimInstance.Get();
 	UAnimMontage* Montage = CanMoveMontage.Get();
 	return AnimInstance && Montage && AnimInstance->Montage_IsActive(Montage) ? Montage : nullptr;
+}
+
+void UTerCombatComponent::EndHitReaction(int32 MontageInstanceId)
+{
+	if (bDead || ActiveReactionResult.Reaction != ETerCombatReaction::PoiseBroken ||
+		(ActiveReactionResult.ReactionStage != TerCombatGameplayTags::Reaction_Medium &&
+			ActiveReactionResult.ReactionStage != TerCombatGameplayTags::Reaction_Large &&
+			ActiveReactionResult.ReactionStage != TerCombatGameplayTags::Reaction_Falldown) ||
+		MontageInstanceId == INDEX_NONE || MontageInstanceId != ReactionMontageInstanceId)
+	{
+		return;
+	}
+	UAnimInstance* AnimInstance = ReactionAnimInstance.Get();
+	FAnimMontageInstance* Instance = AnimInstance ? AnimInstance->GetMontageInstanceForID(MontageInstanceId) : nullptr;
+	if (!Instance || !Instance->IsActive() || Instance->Montage != ActiveReactionMontage)
+	{
+		return;
+	}
+	HitRecoveryAnimInstance = AnimInstance;
+	HitRecoveryMontageInstanceId = MontageInstanceId;
+	// Old notify/end callbacks must no longer own the reaction state.
+	++ReactionAnimationSerial;
+	ReactionAnimInstance.Reset();
+	ActiveReactionMontage = nullptr;
+	ReactionMontageInstanceId = INDEX_NONE;
+	FinishReaction();
+}
+
+void UTerCombatComponent::StopHitRecoveryMontage()
+{
+	UAnimInstance* AnimInstance = HitRecoveryAnimInstance.Get();
+	const int32 InstanceId = HitRecoveryMontageInstanceId;
+	HitRecoveryAnimInstance.Reset();
+	HitRecoveryMontageInstanceId = INDEX_NONE;
+	FAnimMontageInstance* Instance = AnimInstance ? AnimInstance->GetMontageInstanceForID(InstanceId) : nullptr;
+	if (Instance && Instance->Montage)
+	{
+		// Keep the visual blend, but do not carry the old knockback into the next action.
+		Instance->PushDisableRootMotion();
+		FMontageBlendSettings BlendOutSettings;
+		BlendOutSettings.Blend = Instance->Montage->GetBlendOutArgs();
+		BlendOutSettings.BlendMode = Instance->Montage->BlendModeOut;
+		BlendOutSettings.BlendProfile = Instance->Montage->BlendProfileOut;
+		Instance->Stop(BlendOutSettings);
+	}
 }
 
 bool UTerCombatComponent::CanCancelReactionWithDash() const
@@ -386,13 +466,25 @@ UAnimMontage* UTerCombatComponent::ResolveReactionMontage(const FTerCombatReacti
 bool UTerCombatComponent::BeginReaction(const FTerCombatReactionResult& InResult, const FVector& AttackDirection, const FTerCombatReactionMontages* OneShotMontages, bool bRestartSameReaction)
 {
 	const ETerCombatReaction Reaction = InResult.Reaction;
-	const FTerCombatReactionResult Result(Reaction,
+	FTerCombatReactionResult Result(Reaction,
 		TerCombatReactionStages::GetBaseStage(TerCombatReactionStages::NormalizeAttackStage(InResult.ReactionStage)));
 	UAbilitySystemComponent* AbilitySystem = AbilitySystemComponent.Get();
 	if (!AbilitySystem || bDead || Reaction == ETerCombatReaction::None || Reaction == ETerCombatReaction::Death
 		|| (Reaction == ETerCombatReaction::PoiseBroken && Result.ReactionStage == TerCombatGameplayTags::Reaction_None))
 	{
 		return false;
+	}
+
+	if (Reaction == ETerCombatReaction::PoiseBroken && ActiveReactionResult.Reaction == ETerCombatReaction::PoiseBroken)
+	{
+		const TerCombatComponentPrivate::FReactionRules RequestedRules = TerCombatComponentPrivate::GetReactionRules(Result);
+		const TerCombatComponentPrivate::FReactionRules CurrentRules = TerCombatComponentPrivate::GetReactionRules(ActiveReactionResult);
+		if (TerCombatComponentPrivate::CompareReactionRules(RequestedRules, CurrentRules) < 0)
+		{
+			// Keep the stronger stage, but resolve its montage using this hit's direction.
+			Result = ActiveReactionResult;
+			OneShotMontages = nullptr;
+		}
 	}
 
 	const TerCombatComponentPrivate::FReactionRules IncomingRules = TerCombatComponentPrivate::GetReactionRules(Result);
@@ -416,11 +508,13 @@ bool UTerCombatComponent::BeginReaction(const FTerCombatReactionResult& InResult
 
 	ClearGuardReaction();
 	ClearStateWindows();
+	StopHitRecoveryMontage();
 	ActiveReactionResult = Result;
 	AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Reacting, 1);
 	AbilitySystem->SetLooseGameplayTagCount(TerCombatGameplayTags::State_Staggered, IsStaggered() ? 1 : 0);
 	const uint64 BeforeCancelSerial = ReactionAnimationSerial;
-	const FGameplayTagContainer PreservedAbilities(TerCombatGameplayTags::Ability_EquipmentPassive);
+	FGameplayTagContainer PreservedAbilities(TerCombatGameplayTags::Ability_EquipmentPassive);
+	AppendReactionPreservedAbilityTags(Result, PreservedAbilities);
 	AbilitySystem->CancelAbilities(nullptr, &PreservedAbilities);
 	if (bDead || ActiveReactionResult != Result || ReactionAnimationSerial != BeforeCancelSerial
 		|| AbilitySystemComponent.Get() != AbilitySystem)
@@ -444,6 +538,8 @@ bool UTerCombatComponent::BeginReaction(const FTerCombatReactionResult& InResult
 	return true;
 }
 
+void UTerCombatComponent::AppendReactionPreservedAbilityTags(const FTerCombatReactionResult& Result, FGameplayTagContainer& PreservedAbilities) const {}
+
 void UTerCombatComponent::EnterDeath(const FVector& AttackDirection)
 {
 	if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(HarmlessStaggerTimerHandle);
@@ -460,6 +556,7 @@ void UTerCombatComponent::EnterDeath(const FVector& AttackDirection)
 
 	ClearGuardReaction();
 	ClearStateWindows();
+	StopHitRecoveryMontage();
 	bDead = true;
 	ActiveReactionResult = FTerCombatReactionResult(ETerCombatReaction::Death);
 	StopReactionAnimation();
@@ -483,6 +580,7 @@ void UTerCombatComponent::EnterDeath(const FVector& AttackDirection)
 
 bool UTerCombatComponent::PlayReactionAnimation(const FTerCombatReactionResult& Result, const FVector& AttackDirection, const FTerCombatReactionMontages* OneShotMontages)
 {
+	StopHitRecoveryMontage();
 	const ETerCombatReaction Reaction = Result.Reaction;
 	ACharacter* Character = Cast<ACharacter>(GetOwner());
 	UAnimInstance* AnimInstance = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
@@ -515,6 +613,8 @@ bool UTerCombatComponent::PlayReactionAnimation(const FTerCombatReactionResult& 
 
 	ReactionAnimInstance = AnimInstance;
 	ActiveReactionMontage = Montage;
+	const FAnimMontageInstance* Instance = AnimInstance->GetActiveInstanceForMontage(Montage);
+	ReactionMontageInstanceId = Instance ? Instance->GetInstanceID() : INDEX_NONE;
 	FOnMontageEnded EndDelegate;
 	EndDelegate.BindUObject(this, &ThisClass::HandleReactionMontageEnded, ReactionAnimationSerial);
 	AnimInstance->Montage_SetEndDelegate(EndDelegate, Montage);
@@ -528,6 +628,7 @@ void UTerCombatComponent::StopReactionAnimation()
 	UAnimMontage* Montage = ActiveReactionMontage;
 	ReactionAnimInstance.Reset();
 	ActiveReactionMontage = nullptr;
+	ReactionMontageInstanceId = INDEX_NONE;
 	if (AnimInstance && Montage && AnimInstance->Montage_IsActive(Montage))
 	{
 		AnimInstance->Montage_Stop(0.1f, Montage);
@@ -542,6 +643,7 @@ void UTerCombatComponent::HandleReactionMontageEnded(UAnimMontage* Montage, cons
 	}
 	ReactionAnimInstance.Reset();
 	ActiveReactionMontage = nullptr;
+	ReactionMontageInstanceId = INDEX_NONE;
 	if (ActiveGuardReaction != ETerCombatReaction::None)
 	{
 		FinishGuardReaction();
@@ -573,7 +675,7 @@ void UTerCombatComponent::BeginGuardReaction(const ETerCombatReaction Reaction, 
 	// Guard stun rule: during a heavy guard, only another GuardKnockback restarts the reaction. Weaker guarded
 	// hits are absorbed: listeners still get the request (effects, sound) but the montage, pushback and state stay.
 	const bool bHeavyGuard = Reaction == ETerCombatReaction::GuardHit && HeavyGuardHitMontage
-		&& ReactionStage == TerCombatGameplayTags::Reaction_Heavy_GuardKnockback;
+		&& ReactionStage == TerCombatGameplayTags::Reaction_Falldown_GuardKnockback;
 	if (!bHeavyGuard && ActiveGuardReaction != ETerCombatReaction::None
 		&& AbilitySystem->HasMatchingGameplayTag(TerCombatGameplayTags::State_HeavyGuard))
 	{

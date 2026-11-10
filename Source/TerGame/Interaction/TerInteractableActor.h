@@ -40,7 +40,7 @@ protected:
 	ETerInteractionApproachMode ApproachMode = ETerInteractionApproachMode::None;
 
 	/** Actor-local floor point and facing; place the location on the floor. Scale is ignored for the character. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction|Approach", meta=(MakeEditWidget, EditCondition="ApproachMode == ETerInteractionApproachMode::FixedTransform"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Ter|Interaction|Approach", meta=(EditCondition="ApproachMode == ETerInteractionApproachMode::FixedTransform", EditConditionHides))
 	FTransform ApproachTransform;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Ter|Interaction")

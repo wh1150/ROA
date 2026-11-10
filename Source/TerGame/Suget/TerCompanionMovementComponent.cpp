@@ -108,14 +108,16 @@ void UTerCompanionMovementComponent::TickComponent(float DeltaTime, ELevelTick T
 	const FVector CommandedMove = Velocity * DeltaTime;
 	FHitResult Hit;
 	SafeMoveUpdatedComponent(Velocity * DeltaTime, UpdatedComponent->GetComponentQuat(), true, Hit);
-	if (Hit.IsValidBlockingHit())
+	// A head-on slide makes a near-zero move that overwrites Hit with a non-blocking result.
+	const bool bBlocked = Hit.IsValidBlockingHit();
+	if (bBlocked)
 	{
 		SlideAlongSurface(Velocity * DeltaTime, 1.0f - Hit.Time, Hit.Normal, Hit);
 	}
 	// Velocity can remain high while a sweep is blocked; measure the achieved displacement instead.
 	const float AchievedProgress = FVector::DotProduct(UpdatedComponent->GetComponentLocation() - BeforeMove,
 		CommandedMove.GetSafeNormal());
-	if (bHasMoveGoal && Hit.bBlockingHit && CommandedMove.Size() > DeltaTime * 5.0f &&
+	if (bHasMoveGoal && bBlocked && CommandedMove.Size() > DeltaTime * 5.0f &&
 		AchievedProgress < CommandedMove.Size() * 0.75f)
 		BlockedMoveSeconds += DeltaTime;
 	else

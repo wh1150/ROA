@@ -4,6 +4,7 @@
 #include "EnhancedInputComponent.h"
 #include "InputActionValue.h"
 #include "Camera/TerCameraComponent.h"
+#include "Camera/TerCameraMode_SugetAim.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Combat/Component/TerPlayerDamageReceiverComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
@@ -17,16 +18,16 @@
 #include "Player/Component/TerLookAtComponent.h"
 #include "Player/Component/TerInteractionComponent.h"
 #include "Player/Component/TerCharacterMovementComponent.h"
-#include "Player/Combat/AttackTrace/TerAttackTraceComponent.h"
+#include "Player/Combat/PlayerAttack/TerPlayerAttackComponent.h"
 #include "Player/Combat/AttackArea/TerAttackAreaComponent.h"
 #include "Player/Combat/Combo/TerChargeComboComponent.h"
 #include "Player/Component/TerEquipmentActorComponent.h"
 #include "Player/Component/TerEquipmentManagerComponent.h"
 #include "Player/Component/TerWeaponPresentationComponent.h"
+#include "VFX/TerPlayerAfterimageComponent.h"
 #include "Player/TerPlayerState.h"
 #include "Player/TerPlayerTags.h"
 #include "Player/Abilities/TerGameplayAbility_Rest.h"
-#include "VFX/TerPlayerShieldVFXComponent.h"
 #include "AI/Perception/TerSightHeightPolicy.h"
 #include "AISystem.h"
 #include "CollisionQueryParams.h"
@@ -57,11 +58,12 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 {
 	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Player"));
 	WeaponPresentationComponent = CreateDefaultSubobject<UTerWeaponPresentationComponent>(TEXT("PresentationComponent"));
+	AfterimageComponent = CreateDefaultSubobject<UTerPlayerAfterimageComponent>(TEXT("AfterimageComponent"));
 	EquipmentActorComponent = CreateDefaultSubobject<UTerEquipmentActorComponent>(TEXT("EquipmentActorComponent"));
 	ComboComponent = CreateDefaultSubobject<UTerChargeComboComponent>(TEXT("ComboComponent"));
 	SoundCatalogComponent = CreateDefaultSubobject<UTerSoundCatalogComponent>(TEXT("SoundCatalogComponent"));
 
-	AttackTraceComponent = CreateDefaultSubobject<UTerAttackTraceComponent>(TEXT("AttackTraceComponent"));
+	AttackTraceComponent = CreateDefaultSubobject<UTerPlayerAttackComponent>(TEXT("AttackTraceComponent"));
 	AttackAreaComponent = CreateDefaultSubobject<UTerAttackAreaComponent>(TEXT("AttackAreaComponent"));
 
 	// Keep the legacy subobject FName so existing Blueprint component templates retain identity.
@@ -71,7 +73,8 @@ ATerCharacter::ATerCharacter(const FObjectInitializer& ObjectInitializer)
 	PoiseComponent = CreateDefaultSubobject<UTerPoiseComponent>(TEXT("PoiseComponent"));
 	CombatComponent = CreateDefaultSubobject<UTerPlayerCombatComponent>(TEXT("CombatComponent"));
 	InteractionComponent = CreateDefaultSubobject<UTerInteractionComponent>(TEXT("InteractionComponent"));
-	ShieldVFXComponent = CreateDefaultSubobject<UTerPlayerShieldVFXComponent>(TEXT("ShieldVFXComponent"));
+
+	PingCameraModeClass = UTerCameraMode_SugetAim::StaticClass();
 
 	// The camera computes its own world transform each frame; the attachment only keeps it with the pawn.
 	CameraComponent = CreateDefaultSubobject<UTerCameraComponent>(TEXT("TerCameraComponent"));
@@ -195,6 +198,7 @@ void ATerCharacter::Input_Move(const FInputActionValue& Value)
 	{
 		// Moving after a guard reaction's CanMove cuts the rest of that montage.
 		Combat->StopCanMoveReactionMontage();
+		Combat->StopHitRecoveryMontage();
 	}
 	const FVector2D Input = GetTerCharacterMovement()->GetMovementInputScaleValue(Value.Get<FVector2D>());
 	const FRotator YawRotation(0.0, GetTerCharacterMovement()->GetMovementReferenceYaw(), 0.0);
@@ -217,6 +221,7 @@ void ATerCharacter::Input_MoveWorldSpace(const FInputActionValue& Value)
 	if (UTerPlayerCombatComponent* Combat = GetPlayerCombatComponent())
 	{
 		Combat->StopCanMoveReactionMontage();
+		Combat->StopHitRecoveryMontage();
 	}
 	const FVector2D Input = Value.Get<FVector2D>().GetSafeNormal();
 	AddMovementInput(FVector::RightVector, Input.X);
@@ -267,10 +272,17 @@ void ATerCharacter::PossessedBy(AController* NewController)
 	Super::PossessedBy(NewController);
 
 	InitializeAbilitySystem();
+	if (HasActorBegunPlay())
+	{
+		InitializeCameraPolicy();
+	}
 }
 
 void ATerCharacter::UnPossessed()
 {
+	UninitializeCameraPolicy();
+	GetTerCharacterMovement()->InitializeLocomotion(nullptr, nullptr, nullptr, nullptr);
+
 	// APawn::UnPossessed clears PlayerState, so release the ASC avatar first.
 	UninitializeAbilitySystem();
 
@@ -321,10 +333,12 @@ void ATerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 	GetMesh()->SetCollisionResponseToChannel(TerObjectType::Enemy, ECR_Ignore);
+	InitializeCameraPolicy();
 }
 
 void ATerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	UninitializeCameraPolicy();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -342,7 +356,6 @@ void ATerCharacter::InitializeAbilitySystem()
 		PoiseComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 		CombatComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 		DamageReceiverComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
-		ShieldVFXComponent->InitializeWithAbilitySystem(AbilitySystemComponent);
 		TerPlayerState->GrantAbilitySets();
 	}
 
@@ -356,7 +369,6 @@ void ATerCharacter::UninitializeAbilitySystem()
 {
 	EquipmentActorComponent->Uninitialize();
 	UTerPlayerAbilitySystemComponent* AbilitySystemComponent = GetTerAbilitySystemComponent();
-	ShieldVFXComponent->UninitializeFromAbilitySystem();
 	DamageReceiverComponent->UninitializeFromAbilitySystem();
 	CombatComponent->UninitializeFromAbilitySystem();
 	PoiseComponent->UninitializeFromAbilitySystem();

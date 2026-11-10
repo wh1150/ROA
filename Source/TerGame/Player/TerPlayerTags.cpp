@@ -2,7 +2,11 @@
 
 namespace TerPlayerTags
 {
+	UE_DEFINE_GAMEPLAY_TAG(UI_Extension_HUD_Background, "Ter.UI.Extension.HUD.Background");
 	UE_DEFINE_GAMEPLAY_TAG(Input_Respawn, "Ter.Player.Input.Respawn");
+	UE_DEFINE_GAMEPLAY_TAG(Input_CinematicSkip, "Ter.Player.Input.CinematicSkip");
+	UE_DEFINE_GAMEPLAY_TAG(Message_CinematicSkip_Changed, "Ter.Player.Message.CinematicSkip.Changed");
+	UE_DEFINE_GAMEPLAY_TAG(Message_CinematicSkip_Request, "Ter.Player.Message.CinematicSkip.Request");
 	UE_DEFINE_GAMEPLAY_TAG(Input_Katana, "Ter.Player.Input.Katana");
 	UE_DEFINE_GAMEPLAY_TAG(Input_GreatSword, "Ter.Player.Input.GreatSword");
 	UE_DEFINE_GAMEPLAY_TAG(Input_LockOn, "Ter.Player.Input.LockOn");
@@ -56,16 +60,20 @@ namespace TerPlayerTags
 	UE_DEFINE_GAMEPLAY_TAG(UI_Burst_ChargeEnded, "Ter.Player.UI.Burst.ChargeEnded");
 	UE_DEFINE_GAMEPLAY_TAG(UI_Health_Changed, "Ter.Player.UI.Health.Changed");
 	UE_DEFINE_GAMEPLAY_TAG(UI_Health_Request, "Ter.Player.UI.Health.Request");
+	UE_DEFINE_GAMEPLAY_TAG(UI_LowHealth_Changed, "Ter.Player.UI.LowHealth.Changed");
 	UE_DEFINE_GAMEPLAY_TAG(UI_Dash_Changed, "Ter.Player.UI.Dash.Changed");
 	UE_DEFINE_GAMEPLAY_TAG(UI_Dash_Request, "Ter.Player.UI.Dash.Request");
 	UE_DEFINE_GAMEPLAY_TAG(UI_HUD_Noise, "Ter.Player.UI.HUD.Noise");
 	UE_DEFINE_GAMEPLAY_TAG(UI_HUD_Motion, "Ter.Player.UI.HUD.Motion");
 	UE_DEFINE_GAMEPLAY_TAG(UI_HUD_Motion_Request, "Ter.Player.UI.HUD.Motion.Request");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Interaction_PromptChanged, "Ter.Interaction.Message.PromptChanged");
+	UE_DEFINE_GAMEPLAY_TAG(Message_Interaction_PromptRequest, "Ter.Interaction.Message.PromptRequest");
 	UE_DEFINE_GAMEPLAY_TAG(Event_Interaction_Apply, "Ter.Interaction.Event.Apply");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Rest_Presentation, "Ter.Player.Message.Rest.Presentation");
 	UE_DEFINE_GAMEPLAY_TAG(Message_Portal_Presentation, "Ter.Player.Message.Portal.Presentation");
 	UE_DEFINE_GAMEPLAY_TAG(State_Action_Portal, "Ter.Player.State.Action.Portal");
 	UE_DEFINE_GAMEPLAY_TAG(Message_LeaveGame_StateChanged, "Ter.Player.Message.LeaveGame.StateChanged");
 	UE_DEFINE_GAMEPLAY_TAG(State_Action_Rest, "Ter.Player.State.Action.Rest");
+	UE_DEFINE_GAMEPLAY_TAG(State_Action_Ride, "Ter.Player.State.Action.Ride");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Ride_ThrowRelease, "Ter.Player.Event.Ride.ThrowRelease");
 }

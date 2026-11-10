@@ -81,7 +81,7 @@ void ATerCameraVolume::PushRequest(APawn* Pawn)
 	Message.Requester = this;
 	Message.ModeClass = ModeClass;
 	Message.ProfileTag = ProfileTag;
-	Message.Priority = ETerCameraRequestPriority::Fixed;
+	Message.RequestKind = TerCameraTags::Request_Fixed;
 	Message.TargetActor = Pawn;
 	Message.AnchorActor = this;
 	UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCameraTags::Message_Request_Push, Message);

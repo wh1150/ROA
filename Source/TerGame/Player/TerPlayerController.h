@@ -3,11 +3,13 @@
 #include "AbilitySystemInterface.h"
 #include "Camera/TerCameraComponent.h"
 #include "GameplayTagContainer.h"
+#include "HAL/IConsoleManager.h"
 #include "ModularPlayerController.h"
 #include "Containers/Ticker.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
 #include "Player/TerLeaveGameTypes.h"
 #include "Player/TerRespawnTypes.h"
+#include "Player/TerCinematicTypes.h"
 #include "UI/TerUIDialogBase.h"
 #include "TerPlayerController.generated.h"
 
@@ -163,9 +165,24 @@ public:
 	UFUNCTION(BlueprintPure, Category="Ter|Presentation")
 	bool IsScreenFadeActive() const { return ScreenFadeTicker.IsValid(); }
 	bool IsScreenCovered() const { return ScreenFadeAlpha >= 1.0f; }
-	bool IsTransitionInputBlocked() const { return bLoadingInputBlocked || bTransitionInputBlocked || IsScreenFadeActive() || ScreenFadeAlpha > 0.0f; }
+	bool IsTransitionInputBlocked() const
+	{
+		return bLoadingInputBlocked || bTransitionInputBlocked || bCinematicInputBlocked
+			|| IsScreenFadeActive() || ScreenFadeAlpha > 0.0f;
+	}
 	void SetTransitionInputBlocked(bool bBlocked);
 	void PrepareForPlayerTransition();
+
+	/** One local cinematic owns camera/input at a time, including its asynchronous load and return. */
+	bool TryAcquireCinematic(UObject* CinematicRequester, FGuid SessionId, FGuid RequestId,
+		FTerCanSkipCinematic CanSkip, FTerRequestCinematicSkip RequestSkip);
+	bool OwnsCinematic(const UObject* CinematicRequester, FGuid RequestId) const;
+	void SetCinematicInputActive(const UObject* CinematicRequester, FGuid RequestId, bool bActive);
+	void ReleaseCinematic(const UObject* CinematicRequester, FGuid RequestId);
+	void HandleCinematicKey(FKey Key, EInputEvent Event);
+
+	UFUNCTION(BlueprintPure, Category="Ter|Cinematic")
+	FTerCinematicSkipState GetCinematicSkipState() const;
 
 protected:
 	virtual void BeginPlay() override;
@@ -184,6 +201,34 @@ protected:
 	//~End of AController interface
 
 private:
+	void InitializeCinematicInput();
+	void ShutdownCinematicInput();
+	bool IsCinematicInputAvailable() const;
+	void ResetCinematicHold();
+	void UpdateCinematicHold();
+	void PublishCinematicSkipState();
+	void HandleCinematicStateRequest(FGameplayTag Channel, const FTerCinematicSkipStateRequest& Request);
+	void RefreshCinematicDebugDisplay();
+	void UpdateCinematicDebugDisplay();
+	FConsoleVariableSinkHandle CinematicDebugConsoleSink;
+	FTimerHandle CinematicDebugTimer;
+	TWeakObjectPtr<UObject> CinematicOwner;
+	FGuid CinematicSessionId;
+	FGuid CinematicRequestId;
+	FTerCanSkipCinematic CanSkipCinematic;
+	FTerRequestCinematicSkip RequestCinematicSkip;
+	FGameplayMessageListenerHandle CinematicStateListener;
+	FTimerHandle CinematicHoldTimer;
+	FKey CinematicHeldKey;
+	double CinematicHoldStartedAt = 0.0;
+	bool bCinematicInputBlocked = false;
+	bool bCinematicPromptVisible = false;
+	bool bCinematicSkipRequested = false;
+	bool bCinematicShuttingDown = false;
+
+	UPROPERTY(EditDefaultsOnly, Category="Ter|Cinematic", meta=(ClampMin="0.01", Units="s"))
+	float CinematicSkipHoldDuration = 3.0f;
+
 	friend class FTerLoadingInputTest;
 	friend class ATerGameMode;
 	bool RequestScreenFadeInternal(bool bToBlack, float Duration, bool bDeathPresentation = false);
@@ -199,6 +244,13 @@ private:
 	FTSTicker::FDelegateHandle DeathScreenDelayTicker;
 	bool bDeathScreenDelayComplete = false;
 	void StopDeathPresentation();
+	void RemoveDeathCameraRequest();
+	void RefreshDeathCameraRequest(UTerPlayerAbilitySystemComponent* ASC);
+	FTerCameraRequestHandle DeathCameraRequest;
+	TWeakObjectPtr<UTerCameraComponent> DeathCamera;
+	bool bMissingDeathCameraWarned = false;
+	TWeakObjectPtr<AActor> DeathPresentationAvatar;
+
 	void RemoveDeathScreen();
 	void HandleDeathTagChanged(FGameplayTag Tag, int32 Count);
 	TWeakObjectPtr<UTerPlayerAbilitySystemComponent> DeathPresentationASC;
@@ -250,9 +302,6 @@ private:
 	/** Clockwise from twelve o'clock. The wheel keeps at least two slots. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category="Ter|Companion|CommandWheel", meta=(AllowPrivateAccess="true"))
 	TArray<FText> SugetCommandLabels;
-
-	UPROPERTY(EditDefaultsOnly, Category="Ter|Companion|Ping")
-	TSubclassOf<UTerCameraMode> PingCameraModeClass;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Ter|Companion|Ping", meta=(AllowPrivateAccess="true"))
 	TSubclassOf<UTerSugetPingWidget> SugetPingWidgetClass;

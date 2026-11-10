@@ -56,8 +56,13 @@ bool ATerInteractableActor::TryGetInteractionApproachTransform_Implementation(co
 	{
 		if (const UTerInteractionAction_Rest* Rest = Cast<UTerInteractionAction_Rest>(Option.Action.Get()))
 		{
-			OutTransform = Rest->GetSeatTransform(Interactor, this);
-			// Keep the rest/respawn seat API in capsule space; approach providers return floor space.
+			FTerRestPlacement Placement;
+			if (!Rest->ResolvePlacement(Interactor, const_cast<ATerInteractableActor*>(this), false, Placement))
+			{
+				return false;
+			}
+			OutTransform = Placement.Approach;
+			// Resolved placement uses capsule space; approach providers return floor space.
 			OutTransform.AddToTranslation(FVector(0.0f, 0.0f, -Interactor->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
 			return !OutTransform.ContainsNaN();
 		}

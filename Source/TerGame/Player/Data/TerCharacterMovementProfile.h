@@ -3,13 +3,10 @@
 #include "Engine/DataAsset.h"
 #include "Curves/CurveFloat.h"
 #include "Player/Data/TerAnimSpeedMatch.h"
-#include "Camera/Effect/TerDashScreenEffect.h"
 #include "Camera/Effect/TerDodgeRadarSettings.h"
-#include "Camera/Effect/TerDodgeWorldScanSettings.h"
 #include "TerCharacterMovementProfile.generated.h"
 
 class UCurveFloat;
-class UMaterialInterface;
 
 USTRUCT(BlueprintType)
 struct TERGAME_API FTerDirectionalSpeeds
@@ -61,8 +58,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jumping", meta=(ClampMin="0.0"))
 	float GravityScale = 2.5f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Sprint Attack", meta=(ClampMin="0.0", Units="cm/s", ToolTip="질주 공격에 필요한 최소 수평 이동 속도입니다. 질주 상태여도 이 속도보다 느리면 일반 약공격을 사용합니다."))
-	float SprintAttackMinSpeed = 600.0f;
+	/** 대쉬 정상 종료 후 대쉬 공격을 허용하는 시간입니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Sprint Attack", meta=(ClampMin="0.0", Units="s"))
+	float DashAttackGraceTime = 0.2f;
 
 	/** Minimum clearance from the capsule bottom to the ground to start a jump attack. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="0.0", Units="cm", ToolTip="점프 공격을 시작할 수 있는 최소 높이입니다. 캡슐 발밑에서 지면까지의 거리로 판정합니다."))
@@ -102,40 +100,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Jump Attack", meta=(ClampMin="1.0", Units="cm", ToolTip="점프 공격 높이를 측정하는 아래 방향 지면 검사의 최대 거리입니다. 범위 안에 지면이 없으면 발동하지 않으며 디버그에도 지면을 찾지 못했다고 표시합니다."))
 	float JumpAttackGroundTraceDistance = 100000.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Just Dodge")
-	TObjectPtr<UMaterialInterface> JustDodgeMaterial;
-
-	/** X: normalized reward time (0-1). Y: camera overlay strength (0-1), ending at zero for a smooth fade-out. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Just Dodge")
-	TObjectPtr<UCurveFloat> JustDodgeStrengthCurve;
-
-	// --- 대쉬/저스트 회피 시 월드 화면에 적용할 타원 블러·색수차 PP MI. 비우면 생략한다.
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash Screen Effect")
-	TObjectPtr<UMaterialInterface> DashScreenMaterial;
-
-	// --- 카메라 기준 좌우 대쉬의 타원 크기·플레이어 오프셋·경계 증가 폭.
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash Screen Effect")
-	FTerDashEllipseSettings HorizontalDashEllipse;
-
-	// --- 카메라 기준 전후 대쉬의 타원 크기·플레이어 오프셋·경계 증가 폭.
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash Screen Effect")
-	FTerDashEllipseSettings VerticalDashEllipse;
-
-	// --- 일반 대쉬의 블러/색수차 강도·시간·커브. 각 채널을 독립 조절한다.
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash Screen Effect")
-	FTerDashScreenProfile DashScreenEffect;
-
-	// --- 저스트 회피 성공 시의 강화 설정. 기존 저스트 회피 PP·FOV·슬로모션과 함께 재생한다.
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash Screen Effect")
-	FTerDashScreenProfile PerfectDodgeScreenEffect;
-
-    // --- 이전 레이더 설정 보존용. 새 회피 연출은 DodgeWorldScan에서 조절한다.
 	UPROPERTY()
 	FTerDodgeRadarSettings DodgeRadar;
-
-	// --- 발동 위치에 고정된 월드 그리드·탈색 효과. 기존 바닥 레이더 대신 실행한다.
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Just Dodge World Scan")
-	FTerDodgeWorldScanSettings DodgeWorldScan;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Speeds")
 	TObjectPtr<UCurveFloat> StrafeSpeedMapCurve;
@@ -213,6 +179,18 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(ClampMin="0.01", Units="s"))
 	float DashDuration = 0.3f;
+
+	/** Real seconds to emit afterimages after a successful just dodge. Zero disables emission. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage", meta=(ClampMin="0.0", Units="s"))
+	float JustDodgeAfterimageDuration = 1.0f;
+
+	/** Time between snapshots in real seconds. Zero disables emission. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage", meta=(ClampMin="0.0", Units="s", DisplayName="Spawn Interval"))
+	float DashAfterimageSpawnInterval = 0.05f;
+
+	/** Lifetime of each snapshot in real seconds. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash|Afterimage", meta=(ClampMin="0.01", Units="s", DisplayName="Snapshot Lifetime"))
+	float DashAfterimageLifetime = 0.3f;
 
 	/** Normalized dash progress at which invulnerability begins. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dash", meta=(ClampMin="0.0", ClampMax="1.0"))

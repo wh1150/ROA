@@ -1,6 +1,7 @@
 #include "Boss/Projectile/TerBossMissileActor.h"
 #include "Boss/Projectile/TerMissileImpactIndicator.h"
 #include "Boss/TerBossGameplayTags.h"
+#include "Camera/ScreenEffect/TerScreenEffect.h"
 
 #include "Components/AudioComponent.h"
 #include "Components/SphereComponent.h"
@@ -11,6 +12,7 @@
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "Combat/Damage/TerCombatHitDispatcher.h"
+#include "Combat/TerCombatGameplayTags.h"
 #include "Engine/World.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
@@ -20,6 +22,7 @@ ABossMissileActor::ABossMissileActor()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
+	ExplosionEffectTag = TerCombatGameplayTags::VFX_Hit_None;
 	Collision = CreateDefaultSubobject<USphereComponent>(TEXT("Collision"));
 	SetRootComponent(Collision);
 	Collision->InitSphereRadius(8.0f);
@@ -210,6 +213,11 @@ void ABossMissileActor::Impact(const FHitResult& Hit)
 	}
 	ClearImpactIndicator();
 	ApplyExplosionDamage(Hit.ImpactPoint);
+	if (ScreenEffectEntryTag.IsValid())
+	{
+		UTerScreenEffectFunctions::PlayScreenEffectInRadius(this, ScreenEffectEntryTag,
+			Hit.ImpactPoint, ScreenEffectInnerRadius, ScreenEffectOuterRadius, GetOwner());
+	}
 	OnImpact(Hit);
 	Destroy();
 }
@@ -241,6 +249,7 @@ void ABossMissileActor::ApplyExplosionDamage(const FVector& Origin)
 		Params.PoiseDamage = ExplosionPoiseDamage;
 		Params.ReactionStage = ExplosionReactionStage;
 		Params.AttackTag = ExplosionAttackTag;
+		Params.HitVFX.EffectTag = ExplosionEffectTag;
 		FTerCombatHitDispatcher::Dispatch(Params);
 	}
 }

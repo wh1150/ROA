@@ -72,6 +72,11 @@ public:
 
 	void InitializeWithAbilitySystem(UAbilitySystemComponent* InAbilitySystemComponent);
 	virtual void UninitializeFromAbilitySystem();
+	/** Receives the result of this avatar's outgoing attack. Base combat has no presentation. */
+	virtual void HandleAttackResolved(
+		const FTerGameplayEffectContext& EffectContext,
+		const FTerCombatHitData& CombatHitData,
+		const FTerDamageResolution& Resolution);
 	virtual void HandleDamageResolved(
 		const FTerGameplayEffectContext& EffectContext,
 		const FTerCombatHitData& CombatHitData,
@@ -99,13 +104,17 @@ public:
 	bool StopCanMoveReactionMontage();
 	/** The montage still playing after EnterGuardReactionCanMove, or null. */
 	UAnimMontage* GetActiveCanMoveReactionMontage() const;
+	/** Ends Medium/Large/Falldown hit stun from the owning montage instance while its recovery keeps playing. */
+	void EndHitReaction(int32 MontageInstanceId);
+	/** Stops only the released hit recovery, including its remaining root motion. */
+	void StopHitRecoveryMontage();
 	/** True only while OnReactionRequested is broadcast for a guarded hit absorbed by an ongoing heavy guard. */
 	bool IsAbsorbingGuardReaction() const { return bAbsorbingGuardReaction; }
 
 	float GetGuardImpactPoiseDamage() const { return GuardImpactPoiseDamage; }
 	/** Normalized attack ReactionStage of the latest guarded hit. */
 	FGameplayTag GetGuardImpactReactionStage() const { return GuardImpactReactionStage; }
-	/** Played instead of the GuardHit montage when a normal guard blocks a Heavy attack. */
+	/** Played instead of GuardHit when a normal guard blocks Falldown.GuardKnockback. */
 	void SetHeavyGuardHitMontage(UAnimMontage* Montage) { HeavyGuardHitMontage = Montage; }
 	void SetGuardReactionPlayRate(float PlayRate);
 
@@ -151,6 +160,11 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Ter|Combat")
 	FTerCombatReactionFinishedDelegate OnReactionFinished;
 
+	/** Fires after each ability system (re)initialization. Reaction montage overrides are cleared before it, so providers re-register here. */
+	FSimpleMulticastDelegate OnAbilitySystemInitialized;
+
+	bool IsAbilitySystemInitialized() const { return GetInitializedAbilitySystem() != nullptr; }
+
 protected:
 	UAbilitySystemComponent* GetInitializedAbilitySystem() const { return AbilitySystemComponent.Get(); }
 	bool HasStateWindow(const FGuid& Handle) const { return StateWindows.Contains(Handle); }
@@ -193,11 +207,13 @@ protected:
 		const FTerCombatReactionMontages* OneShotMontages = nullptr);
 	
 	/** Shared reaction entry for specialized combat components. Keeps normal priority and cancellation rules. */
-	bool BeginReaction(
+	virtual bool BeginReaction(
 		const FTerCombatReactionResult& Result,
 		const FVector& AttackDirection,
 		const FTerCombatReactionMontages* OneShotMontages = nullptr, 
 		bool bRestartSameReaction = false);
+	
+	virtual void AppendReactionPreservedAbilityTags(const FTerCombatReactionResult& Result, FGameplayTagContainer& PreservedAbilities) const;
 
 	/** Shared by state-specific receivers, including Walker armed/unarmed maps in R4b. */
 	UAnimMontage* ResolveStageReactionMontage(
@@ -216,7 +232,10 @@ private:
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
 	TWeakObjectPtr<UTerPoiseComponent> PoiseComponent;
 	TWeakObjectPtr<UAnimInstance> ReactionAnimInstance;
+	int32 ReactionMontageInstanceId = INDEX_NONE;
 	uint64 ReactionAnimationSerial = 0;
+	TWeakObjectPtr<UAnimInstance> HitRecoveryAnimInstance;
+	int32 HitRecoveryMontageInstanceId = INDEX_NONE;
 	TWeakObjectPtr<UAnimInstance> CanMoveAnimInstance;
 	TWeakObjectPtr<UAnimMontage> CanMoveMontage;
 	bool bAbsorbingGuardReaction = false;

@@ -2,19 +2,15 @@
 
 #include "AbilitySystem/TerCharacterAttributeSet.h"
 #include "AbilitySystemComponent.h"
-#include "Camera/TerCameraMessages.h"
-#include "Camera/TerCameraTags.h"
 #include "Combat/Component/TerCombatComponent.h"
 #include "Combat/Component/TerPoiseComponent.h"
 #include "Combat/Data/TerHitEffectProfile.h"
+#include "VFX/Hit/TerHitVFXComponent.h"
 #include "Combat/GAS/TerGameplayEffectContext.h"
 #include "Combat/GAS/TerGE_Damage.h"
 #include "Combat/GAS/TerGE_PoiseDamage.h"
-#include "Components/PrimitiveComponent.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameplayMessageSubsystem.h"
-#include "GameFramework/Pawn.h"
-#include "NiagaraFunctionLibrary.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "Abilities/GameplayAbilityTargetTypes.h"
 #include "Player/Event/TerPlayerEventLibrary.h"
@@ -177,7 +173,7 @@ void UTerDamageReceiverComponent::NotifyCombatResolved(
 	const FTerGameplayEffectContext& EffectContext,
 	const FTerCombatHitData& CombatHitData,
 	const FTerDamageResolution& Resolution,
-	const bool bSendPlayerGameplayEvents) const
+	const bool bSendPlayerGameplayEvents, const FTerCombatHitRequest* VFXRequest) const
 {
 	const FGameplayTag AttackTag = CombatHitData.AttackTag.IsValid()
 		? CombatHitData.AttackTag : FGameplayTag::RequestGameplayTag(CombatHitData.GetHitId(), false);
@@ -233,41 +229,9 @@ void UTerDamageReceiverComponent::NotifyCombatResolved(
 		}
 	}
 
-	if (HitEffectProfile && Resolution.DefenseResult != ETerDamageDefenseResult::Dodged)
+	if (!Resolution.bArmorOnly)
 	{
-		const FHitResult* HitResult = EffectContext.GetHitResult();
-		UNiagaraSystem* TaggedEffect = HitEffectProfile->GetTaggedEffect(AttackTag);
-		UNiagaraSystem* Effect = TaggedEffect ? TaggedEffect : HitEffectProfile->GetEffect(CombatHitData.AttackType);
-		if (HitResult && Effect)
-		{
-			// Tagged impacts retain their authored size; tier scales apply to the fallback effects.
-			const FVector EffectScale(TaggedEffect ? 1.0f : HitEffectProfile->GetEffectScale(CombatHitData.AttackType));
-			const FVector ImpactNormal = HitResult->ImpactNormal.GetSafeNormal(UE_SMALL_NUMBER,
-				-CombatHitData.GetAttackDirection().GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector));
-			const FVector EffectLocation = HitResult->ImpactPoint + ImpactNormal * 2.0f;
-			FTransform ResolvedTransform;
-			if (ResolveHitEffectTransform(EffectContext, CombatHitData, Resolution, ResolvedTransform))
-			{
-				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect,
-					ResolvedTransform.GetLocation(), ResolvedTransform.Rotator(), EffectScale);
-			}
-			else if (TaggedEffect)
-			{
-				const FVector Direction = CombatHitData.GetAttackDirection().GetSafeNormal(UE_SMALL_NUMBER, -ImpactNormal);
-				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect, EffectLocation, Direction.Rotation(), EffectScale);
-			}
-			else if (UPrimitiveComponent* HitComponent = HitResult->GetComponent())
-			{
-				// Local-space surface marks follow the hit part; world-space sparks stay free.
-				UNiagaraFunctionLibrary::SpawnSystemAttached(Effect, HitComponent, HitResult->BoneName,
-					EffectLocation, ImpactNormal.Rotation(), EffectScale, EAttachLocation::KeepWorldPosition, true, ENCPoolMethod::None);
-			}
-			else
-			{
-				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect,
-					EffectLocation, ImpactNormal.Rotation(), EffectScale);
-			}
-		}
+		PlayHitVFX(EffectContext, CombatHitData, Resolution, VFXRequest);
 	}
 	OnCombatResolved.Broadcast(EffectContext, CombatHitData, Resolution);
 	if (UTerCombatComponent* Combat = CombatComponent.Get())
@@ -310,20 +274,58 @@ void UTerDamageReceiverComponent::NotifyCombatResolved(
 				Resolution.DefenseResult == ETerDamageDefenseResult::PerfectGuard ? TerPlayerEventTags::Guard_Perfect.GetTag() : TerPlayerEventTags::Guard_Blocked.GetTag(), GuardEvent);
 		}
 	}
-	if (Resolution.HealthDamage > 0.0f)
+	NotifyAttackResolved(EffectContext, CombatHitData, Resolution);
+}
+
+void UTerDamageReceiverComponent::PlayHitVFX(
+	const FTerGameplayEffectContext& EffectContext,
+	const FTerCombatHitData& CombatHitData,
+	const FTerDamageResolution& Resolution,
+	const FTerCombatHitRequest* VFXRequest) const
+{
+	if (Resolution.DefenseResult == ETerDamageDefenseResult::Dodged) return;
+	const FHitResult* Hit = EffectContext.GetHitResult();
+	if (!Hit) return;
+
+	UAbilitySystemComponent* SourceASC = EffectContext.GetOriginalInstigatorAbilitySystemComponent();
+	AActor* Source = SourceASC ? SourceASC->GetAvatarActor() : EffectContext.GetOriginalInstigator();
+	const FVector Direction = CombatHitData.GetAttackDirection().GetSafeNormal(UE_SMALL_NUMBER, -Hit->ImpactNormal);
+	const FTransform ImpactTransform(Direction.Rotation(), Hit->ImpactPoint);
+	if (VFXRequest && !VFXRequest->bArmorOnly)
 	{
-		const UAbilitySystemComponent* SourceAbilitySystem = EffectContext.GetOriginalInstigatorAbilitySystemComponent();
-		APawn* Attacker = Cast<APawn>(SourceAbilitySystem
-			? SourceAbilitySystem->GetAvatarActor() : EffectContext.GetOriginalInstigator());
-		// 로컬 플레이어가 공격해 피해를 준 경우에만 공격 카메라 셰이크를 재생한다.
-		if (Attacker && Attacker->IsLocallyControlled() && Attacker->IsPlayerControlled()
-			&& UGameplayMessageSubsystem::HasInstance(this))
+		if (UTerHitVFXComponent* AttackVFX = UTerHitVFXComponent::Find(VFXRequest->AttackVFXActor))
 		{
-			FTerCameraPlayEffectMessage Message;
-			Message.Instigator = Attacker;
-			Message.EffectTag = TerCameraTags::Effect_Shake_Player_Attack;
-			UGameplayMessageSubsystem::Get(this).BroadcastMessage(TerCameraTags::Message_Effect_Play, Message);
+			AttackVFX->PlayHitVFX(VFXRequest->HitVFX, Source, *Hit, ImpactTransform);
 		}
+	}
+
+	const UTerHitEffectProfile* ReceivedProfile = Resolution.ArmorHitVFXProfile
+		? Resolution.ArmorHitVFXProfile.Get() : HitVFXProfile.Get();
+	if (!ReceivedProfile) return;
+	const FGameplayTag EffectTag = VFXRequest ? VFXRequest->HitVFX.EffectTag : TerCombatGameplayTags::VFX_Hit_Default;
+	if (const FTerHitVFXSettings* ReceivedEffect = ReceivedProfile->FindEffect(EffectTag))
+	{
+		FTransform ReceiveTransform = ImpactTransform;
+		ResolveHitEffectTransform(EffectContext, CombatHitData, Resolution, ReceiveTransform);
+		UTerHitVFXComponent::PlayEffect(*ReceivedEffect, Source, *Hit, ReceiveTransform);
+	}
+}
+
+void UTerDamageReceiverComponent::NotifyAttackResolved(
+	const FTerGameplayEffectContext& EffectContext,
+	const FTerCombatHitData& CombatHitData,
+	const FTerDamageResolution& Resolution) const
+{
+	const UAbilitySystemComponent* SourceASC = EffectContext.GetOriginalInstigatorAbilitySystemComponent();
+	AActor* SourceAvatar = SourceASC ? SourceASC->GetAvatarActor() : nullptr;
+	if (!IsValid(SourceAvatar) || SourceAvatar->IsActorBeingDestroyed())
+	{
+		return;
+	}
+
+	if (UTerCombatComponent* SourceCombat = SourceAvatar->FindComponentByClass<UTerCombatComponent>())
+	{
+		SourceCombat->HandleAttackResolved(EffectContext, CombatHitData, Resolution);
 	}
 }
 

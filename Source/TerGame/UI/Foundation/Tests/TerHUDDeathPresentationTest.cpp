@@ -1,4 +1,4 @@
-#include "UI/Foundation/TerHUDNoiseRootLayout.h"
+#include "UI/Foundation/TerHUDNoiseSurfaceWidget.h"
 
 #include "Components/RetainerBox.h"
 #include "Misc/AutomationTest.h"
@@ -12,9 +12,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerHUDDeathPresentationTest, "Ter.UI.HUDNoise.
 
 bool FTerHUDDeathPresentationTest::RunTest(const FString& Parameters)
 {
-    UTerHUDNoiseRootLayout* HUD = NewObject<UTerHUDNoiseRootLayout>();
-    HUD->HUDNoiseRetainer = NewObject<URetainerBox>(HUD);
-    URetainerBox* Retainer = HUD->HUDNoiseRetainer;
+    UTerHUDNoiseSurfaceWidget* HUD = NewObject<UTerHUDNoiseSurfaceWidget>();
+    HUD->HUDRetainer = NewObject<URetainerBox>(HUD);
+    URetainerBox* Retainer = HUD->HUDRetainer;
     HUD->DeathBlinkDuration = 0.6f;
     HUD->DeathBlinkDelay = 0.0f;
     HUD->DeathBlinkCount = 3;
@@ -76,9 +76,9 @@ bool FTerHUDDeathPresentationTest::RunTest(const FString& Parameters)
         &HUD->GetNoiseProfile(ETerHUDNoiseEvent::Death) == &HUD->DeathNoise);
 
     HUD->ResetDeathPresentation();
-    HUD->NoiseMaterial = LoadObject<UMaterialInterface>(nullptr,
+    HUD->EffectMaterial = LoadObject<UMaterialInterface>(nullptr,
         TEXT("/Game/Ter/UI/Style/Materials/Instances/HUD/MI_HUD_TornNoise.MI_HUD_TornNoise"));
-    if (!TestNotNull(TEXT("HUD noise material exists"), HUD->NoiseMaterial.Get())) return false;
+    if (!TestNotNull(TEXT("HUD noise material exists"), HUD->EffectMaterial.Get())) return false;
     const TSharedRef<SWidget> RetainerSlate = Retainer->TakeWidget();
     FTerHUDNoiseProfile StrongHit;
     StrongHit.Strength = 1.5f;

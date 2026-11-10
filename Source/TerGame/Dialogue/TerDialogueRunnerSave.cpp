@@ -12,11 +12,37 @@
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UnrealType.h"
 
 #define LOCTEXT_NAMESPACE "TerDialogueSnapshot"
 
-namespace
+namespace TerDialogueRunnerSavePrivate
 {
+	/** Unchanged pre-v11 assets keep their pre-option snapshot fingerprint. */
+	class FRuntimeFingerprintArchive : public FObjectAndNameAsStringProxyArchive
+	{
+	public:
+		FRuntimeFingerprintArchive(FArchive& Inner, bool bInLegacySchema)
+			: FObjectAndNameAsStringProxyArchive(Inner, false)
+			, bLegacySchema(bInLegacySchema)
+		{
+		}
+
+		virtual bool ShouldSkipProperty(const FProperty* Property) const override
+		{
+			if (bLegacySchema && Property
+				&& Property->GetOwnerStruct() == FTerDialogueNodeData::StaticStruct()
+				&& Property->GetFName() == GET_MEMBER_NAME_CHECKED(FTerDialogueNodeData, bContinueImmediately))
+			{
+				return true;
+			}
+			return FObjectAndNameAsStringProxyArchive::ShouldSkipProperty(Property);
+		}
+
+	private:
+		bool bLegacySchema;
+	};
+
 	bool PersistentScriptPath(const FSoftObjectPath& Path)
 	{
 		return Path.IsAsset() && FPackageName::IsValidLongPackageName(Path.GetLongPackageName())
@@ -28,7 +54,7 @@ namespace
 		// Runtime-only data: excludes editor compiler hashes and localized display strings.
 		TArray<uint8> Bytes;
 		FMemoryWriter Writer(Bytes, true);
-		FObjectAndNameAsStringProxyArchive Archive(Writer, false);
+		FRuntimeFingerprintArchive Archive(Writer, Script.SchemaVersion < 11);
 		int32 Schema = Script.SchemaVersion;
 		FName Id = Script.DialogueId, Entry = Script.EntryNodeId, Table = Script.LocalizationTableId;
 		Archive << Schema << Id << Entry << Table;
@@ -103,6 +129,11 @@ namespace
 			if (Index == Snapshot.Frames.Num() - 1)
 			{
 				const bool bChoice = Snapshot.Presentation == ETerDialogueSnapshotPresentation::Choice;
+				if (Node->bContinueImmediately)
+				{
+					Error = LOCTEXT("NonWaitingCheckpoint", "Nonwaiting Lines are not Dialogue checkpoints.");
+					return false;
+				}
 				const bool bCinematic = Script->ExecutionMode == ETerDialogueExecutionMode::CinematicOnly
 					|| Frames.ContainsByPredicate([](const FTerDialogueRuntimeFrame& Frame)
 					{ return Frame.Script->ExecutionMode == ETerDialogueExecutionMode::CinematicOnly; });
@@ -138,7 +169,7 @@ bool UTerDialogueRunner::ValidateSnapshotContext(const FTerDialogueSnapshot& Sna
 		TSet<FName> Keys;
 		for (const auto& Value : Saved.Values)
 		{
-			if (!ValidValue(Value) || Keys.Contains(Value.Key))
+			if (!TerDialogueRunnerSavePrivate::ValidValue(Value) || Keys.Contains(Value.Key))
 			{ Error = LOCTEXT("InvalidValue", "Saved local Provider contains an invalid type/value or duplicate key."); return false; }
 			Keys.Add(Value.Key);
 		}
@@ -159,7 +190,8 @@ bool UTerDialogueRunner::ValidateSnapshotContext(const FTerDialogueSnapshot& Sna
 bool UTerDialogueRunner::CaptureSnapshot(FTerDialogueSnapshot& OutSnapshot, FText& OutError) const
 {
 	OutError = FText();
-	if (!IsInGameThread() || bRestoringSnapshot || !RuntimeContext || Frames.IsEmpty()
+	if (!IsInGameThread() || bRestoringSnapshot || bLinePresentationSuppressed
+		|| CurrentLine.bContinueImmediately || !RuntimeContext || Frames.IsEmpty()
 		|| (State != ETerDialogueRunnerState::WaitingForContinue && State != ETerDialogueRunnerState::WaitingForChoice))
 	{ OutError = LOCTEXT("UnsafeCheckpoint", "Save only while waiting on a Line/Choice, not during loading, Actions, or a finished session."); return false; }
 	FTerDialogueSnapshot Snapshot;
@@ -173,7 +205,7 @@ bool UTerDialogueRunner::CaptureSnapshot(FTerDialogueSnapshot& OutSnapshot, FTex
 		Saved.CurrentNodeId = Frame.CurrentNodeId; Saved.ReturnNodeId = Frame.ReturnNodeId;
 		Saved.bUIVisible = Frame.bUIVisible;
 		Saved.Results = Frame.Results;
-		Saved.RuntimeFingerprint = RuntimeFingerprint(*Frame.Script);
+		Saved.RuntimeFingerprint = TerDialogueRunnerSavePrivate::RuntimeFingerprint(*Frame.Script);
 	}
 	if (State == ETerDialogueRunnerState::WaitingForContinue && CurrentLine.AdvancePolicy == ETerDialogueAdvancePolicy::Timed)
 	{
@@ -197,10 +229,10 @@ bool UTerDialogueRunner::CaptureSnapshot(FTerDialogueSnapshot& OutSnapshot, FTex
 			Copy.Integer = Value.IntegerValue; Copy.Number = Value.NumberValue; Copy.Gender = Value.GenderValue;
 		}
 	}
-	if (!ValidateStructure(Snapshot, OutError) || !ValidateSnapshotContext(Snapshot, RuntimeContext, OutError)) { return false; }
+	if (!TerDialogueRunnerSavePrivate::ValidateStructure(Snapshot, OutError) || !ValidateSnapshotContext(Snapshot, RuntimeContext, OutError)) { return false; }
 	TArray<FTerDialogueRuntimeFrame> CheckedFrames;
 	TArray<TStrongObjectPtr<UTerDialogueScriptDataAsset>> ScriptGuards;
-	if (!LoadFrames(Snapshot, CheckedFrames, ScriptGuards, OutError)) { return false; }
+	if (!TerDialogueRunnerSavePrivate::LoadFrames(Snapshot, CheckedFrames, ScriptGuards, OutError)) { return false; }
 	if (CaptureSession != SessionGeneration)
 	{ OutError = LOCTEXT("CaptureSessionChanged", "Dialogue changed during checkpoint validation."); return false; }
 	OutSnapshot = MoveTemp(Snapshot);
@@ -211,7 +243,7 @@ bool UTerDialogueRunner::RestoreSnapshot(const FTerDialogueSnapshot& Snapshot, U
 {
 	OutError = FText();
 	if (!IsInGameThread() || bAdvancing) { OutError = LOCTEXT("RestoreDispatch", "Restore outside active Dialogue dispatch, on the game thread."); return false; }
-	if (!ValidateStructure(Snapshot, OutError) || !ValidateSnapshotContext(Snapshot, Context, OutError)) { return false; }
+	if (!TerDialogueRunnerSavePrivate::ValidateStructure(Snapshot, OutError) || !ValidateSnapshotContext(Snapshot, Context, OutError)) { return false; }
 	TArray<FSoftObjectPath> Paths;
 	bool bLoaded = true;
 	for (const auto& Frame : Snapshot.Frames) { Paths.AddUnique(Frame.Script); bLoaded &= Frame.Script.ResolveObject() != nullptr; }
@@ -253,7 +285,7 @@ bool UTerDialogueRunner::ApplySnapshot(const FTerDialogueSnapshot& Snapshot, UTe
 	TArray<FTerDialogueRuntimeFrame> Restored;
 	TArray<TStrongObjectPtr<UTerDialogueScriptDataAsset>> ScriptGuards;
 	const uint64 RestoreSession = SessionGeneration;
-	if (!LoadFrames(Snapshot, Restored, ScriptGuards, OutError) || !ValidateSnapshotContext(Snapshot, Context, OutError)) { return false; }
+	if (!TerDialogueRunnerSavePrivate::LoadFrames(Snapshot, Restored, ScriptGuards, OutError) || !ValidateSnapshotContext(Snapshot, Context, OutError)) { return false; }
 	const auto* Node = Restored.Last().Script->Nodes.FindByPredicate([&](const auto& N) { return N.NodeId == Restored.Last().CurrentNodeId; });
 	if (Node->Type == ETerDialogueNodeType::Line && Node->AdvancePolicy == ETerDialogueAdvancePolicy::Timed && !GetWorld())
 	{ OutError = LOCTEXT("RestoreWorldMissing", "A timed Dialogue restore requires a World."); return false; }

@@ -1,7 +1,6 @@
 #pragma once
 
 #include "AbilitySystem/TerGameplayAbility.h"
-#include "Animation/AnimEnums.h"
 #include "Combat/Component/TerPlayerCombatComponent.h"
 #include "Engine/TimerHandle.h"
 #include "Items/Equipment/TerEquipmentTypes.h"
@@ -87,13 +86,12 @@ private:
 	FGuid PerfectGuardWindowHandle;
 	FTimerHandle PerfectGuardTimer;
 	TWeakObjectPtr<UAnimInstance> GuardAnimInstance;
-	TEnumAsByte<ERootMotionMode::Type> PreviousPushbackRootMotionMode = ERootMotionMode::NoRootMotionExtraction;
 
 	TWeakObjectPtr<UTerCharacterMovementComponent> GuardPushbackMovement;
 	uint16 GuardPushbackSourceID = 0;
 	FTimerHandle GuardPushbackTimer;
 	FTimerHandle HeavyGuardEndTimer;
-	FGameplayTagContainer ActiveHeavyGuardCameraEffects;
+	FTerScreenEffectHandle ActiveHeavyGuardScreenEffect;
 	TArray<TWeakObjectPtr<UNiagaraComponent>> HeavyGuardDustComponents;
 	FTimerHandle HeavyGuardDustLoopTimer;
 
