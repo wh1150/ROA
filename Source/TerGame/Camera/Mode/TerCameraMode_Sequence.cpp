@@ -442,3 +442,21 @@ void UTerCameraMode_Sequence::BeginInternalBlend(float Duration)
 	InternalBlendDuration = FMath::Max(Duration, 0.0f);
 	bInternalBlendActive = InternalBlendDuration > 0.0f;
 }
+
+void UTerCameraMode_Sequence::ApplySpatialTransition(const FTransform& Transform)
+{
+	Super::ApplySpatialTransition(Transform);
+	CapturedControlRotation.Yaw = FRotator::NormalizeAxis(
+		CapturedControlRotation.Yaw + Transform.Rotator().Yaw);
+	InternalBlendFromView.ApplySpatialTransition(Transform);
+	TransformOrigin = TransformOrigin * Transform;
+	if (SequenceInstanceData)
+	{
+		SequenceInstanceData->TransformOrigin = TransformOrigin;
+	}
+	if (SequenceCameraActor)
+	{
+		SequenceCameraActor->SetActorTransform(
+			SequenceCameraActor->GetActorTransform() * Transform, false, nullptr, ETeleportType::TeleportPhysics);
+	}
+}

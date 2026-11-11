@@ -167,13 +167,11 @@ public:
 	bool IsScreenCovered() const { return ScreenFadeAlpha >= 1.0f; }
 	bool IsTransitionInputBlocked() const
 	{
-		return bLoadingInputBlocked || bTransitionInputBlocked || bCinematicInputBlocked || AreaTransitionInputOwner.IsValid()
+		return bLoadingInputBlocked || bTransitionInputBlocked || bCinematicInputBlocked
 			|| IsScreenFadeActive() || ScreenFadeAlpha > 0.0f;
 	}
 	void SetTransitionInputBlocked(bool bBlocked);
 	void PrepareForPlayerTransition();
-	/** Separate weak ownership so an event cannot release a respawn/loading input gate. */
-	void SetAreaTransitionInputBlocked(UObject* Requester, bool bBlocked);
 	bool HasCinematicOwner() const;
 
 	/** One local cinematic owns camera/input at a time, including its asynchronous load and return. */
@@ -217,7 +215,6 @@ private:
 	FConsoleVariableSinkHandle CinematicDebugConsoleSink;
 	FTimerHandle CinematicDebugTimer;
 	TWeakObjectPtr<UObject> CinematicOwner;
-	TWeakObjectPtr<UObject> AreaTransitionInputOwner;
 	FGuid CinematicSessionId;
 	FGuid CinematicRequestId;
 	FTerCanSkipCinematic CanSkipCinematic;

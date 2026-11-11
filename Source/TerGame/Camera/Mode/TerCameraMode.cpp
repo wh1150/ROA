@@ -451,3 +451,23 @@ void UTerCameraModeStack::DrawDebug(UCanvas* Canvas) const
 	DisplayDebugManager.SetDrawColor(FColor::Green);
 	DisplayDebugManager.DrawString(TEXT("   --- Camera Modes (End) ---"));
 }
+
+void FTerCameraModeView::ApplySpatialTransition(const FTransform& Transform)
+{
+	Location = Transform.TransformPosition(Location);
+	Rotation = (Transform.GetRotation() * Rotation.Quaternion()).Rotator();
+	ControlRotation.Yaw = FRotator::NormalizeAxis(ControlRotation.Yaw + Transform.Rotator().Yaw);
+}
+
+void UTerCameraMode::ApplySpatialTransition(const FTransform& Transform)
+{
+	View.ApplySpatialTransition(Transform);
+}
+
+void UTerCameraModeStack::ApplySpatialTransition(const FTransform& Transform)
+{
+	for (UTerCameraMode* Mode : CameraModeInstances)
+	{
+		Mode->ApplySpatialTransition(Transform);
+	}
+}

@@ -142,6 +142,8 @@ public:
 	bool StepZoom(int32 Direction);
 	/** Drop location/collision/view blending accumulated at the previous player position. */
 	void ResetAfterTeleport();
+	/** Rebase world-space view and interpolation state without restarting camera blending. */
+	void ApplySpatialTransition(const FTransform& Transform);
 
 	int32 GetZoomStep() const { return ZoomStep; }
 

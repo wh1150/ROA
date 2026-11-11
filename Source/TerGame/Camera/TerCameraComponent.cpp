@@ -655,3 +655,13 @@ void UTerCameraComponent::DrawDebug(UCanvas* Canvas) const
 		Manager->DrawScreenEffectDebug(Canvas);
 	}
 }
+
+void UTerCameraComponent::ApplySpatialTransition(const FTransform& Transform)
+{
+	LastWrittenControlRotation.Yaw = FRotator::NormalizeAxis(
+		LastWrittenControlRotation.Yaw + Transform.Rotator().Yaw);
+	if (CameraModeStack)
+	{
+		CameraModeStack->ApplySpatialTransition(Transform);
+	}
+}

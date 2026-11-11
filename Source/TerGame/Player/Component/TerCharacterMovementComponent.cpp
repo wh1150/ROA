@@ -351,6 +351,12 @@ void UTerCharacterMovementComponent::UpdateSmoothedMovementReferenceYaw(float De
 		: MovementReferenceYaw;
 }
 
+void UTerCharacterMovementComponent::ApplySpatialTransitionYaw(float DeltaYaw)
+{
+	MovementReferenceYaw = FRotator::NormalizeAxis(MovementReferenceYaw + DeltaYaw);
+	SmoothedMovementReferenceYaw = FRotator::NormalizeAxis(SmoothedMovementReferenceYaw + DeltaYaw);
+}
+
 void UTerCharacterMovementComponent::UpdateMovementReferenceYaw(float ControlYaw, bool bPreserveWhileInputHeld)
 {
 	const float NormalizedYaw = FRotator::NormalizeAxis(ControlYaw);

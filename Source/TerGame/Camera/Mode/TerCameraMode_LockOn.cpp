@@ -286,3 +286,17 @@ void UTerCameraMode_LockOn::ResetFraming()
 	bDistanceCorrectionActive = false;
 	bFramingViewRotationLimited = false;
 }
+
+void UTerCameraMode_LockOn::ApplySpatialTransition(const FTransform& Transform)
+{
+	Super::ApplySpatialTransition(Transform);
+	const double Yaw = Transform.Rotator().Yaw;
+	SmoothedLookAtRotation.Yaw = FRotator::NormalizeAxis(SmoothedLookAtRotation.Yaw + Yaw);
+	FramingBaseRotation.Yaw = FRotator::NormalizeAxis(FramingBaseRotation.Yaw + Yaw);
+	PreviousFramingViewRotation.Yaw = FRotator::NormalizeAxis(PreviousFramingViewRotation.Yaw + Yaw);
+	FramingPlayerLocation = Transform.TransformPosition(FramingPlayerLocation);
+	FramingTargetLocation = Transform.TransformPosition(FramingTargetLocation);
+#if !UE_BUILD_SHIPPING
+	DebugCandidateCameraLocation = Transform.TransformPosition(DebugCandidateCameraLocation);
+#endif
+}

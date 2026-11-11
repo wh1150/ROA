@@ -152,23 +152,6 @@ void ATerPlayerController::SetTransitionInputBlocked(bool bBlocked)
 	if (!bBlocked) RefreshDeathPresentation();
 }
 
-void ATerPlayerController::SetAreaTransitionInputBlocked(UObject* Requester, bool bBlocked)
-{
-	if (bBlocked && IsValid(Requester) && (!AreaTransitionInputOwner.IsValid() || AreaTransitionInputOwner == Requester))
-	{
-		AreaTransitionInputOwner = Requester;
-	}
-	else if (!bBlocked && AreaTransitionInputOwner == Requester)
-	{
-		AreaTransitionInputOwner.Reset();
-	}
-	UpdateTransitionInputBlocker();
-	if (!bBlocked)
-	{
-		RefreshDeathPresentation();
-	}
-}
-
 bool ATerPlayerController::HasCinematicOwner() const
 {
 	return CinematicOwner.IsValid();

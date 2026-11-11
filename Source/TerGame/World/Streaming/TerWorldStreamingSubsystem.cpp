@@ -1,5 +1,6 @@
 #include "World/Streaming/TerWorldStreamingSubsystem.h"
 
+#include "Components/ActorComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/WorldPartitionStreamingSourceComponent.h"
 #include "Engine/AssetManager.h"
@@ -15,9 +16,6 @@
 #include "World/Reset/TerWorldResetSubsystem.h"
 #include "World/Reset/TerWorldResetTags.h"
 #include "World/Reset/TerWorldResetTypes.h"
-#include "World/Event/TerEventHostComponent.h"
-#include "World/Progress/TerWorldProgressComponent.h"
-#include "World/Spawn/TerEnemySpawner.h"
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
@@ -25,24 +23,6 @@
 namespace TerWorldStreamingSubsystemPrivate
 {
 	constexpr double SettlementTimeoutSeconds = 60.0;
-
-	AActor* FindRegisteredParticipant(ULevel* Level)
-	{
-		if (!Level)
-		{
-			return nullptr;
-		}
-		for (AActor* Actor : Level->Actors)
-		{
-			if (IsValid(Actor) && (Actor->IsA<ATerEnemySpawner>()
-				|| Actor->FindComponentByClass<UTerWorldProgressComponent>()
-				|| Actor->FindComponentByClass<UTerEventHostComponent>()))
-			{
-				return Actor;
-			}
-		}
-		return nullptr;
-	}
 }
 
 bool UTerWorldStreamingSubsystem::DoesSupportWorldType(EWorldType::Type WorldType) const
@@ -225,25 +205,26 @@ bool UTerWorldStreamingSubsystem::RegisterLevel(const TSoftObjectPtr<UWorld>& Ta
 	return true;
 }
 
-bool UTerWorldStreamingSubsystem::ValidateLevelParticipants(FTerWorldStreamingRequest& Request, FName Key, FText& Error)
+bool UTerWorldStreamingSubsystem::ValidateTransitionHost(
+	UObject* RequestOwner, const UTerWorldStreamingDefinition* Definition, FText& Error) const
 {
-	if (Request.CheckedParticipantLevels.Contains(Key))
+	const UActorComponent* Component = Cast<UActorComponent>(RequestOwner);
+	const AActor* HostActor = Component ? Component->GetOwner() : Cast<AActor>(RequestOwner);
+	if (!HostActor || !Definition || Definition->Mode != ETerWorldStreamingMode::Sublevel)
 	{
 		return true;
 	}
-	ULevelStreaming* Level = States.FindChecked(Key).Level.Get();
-	ULevel* LoadedLevel = Level ? Level->GetLoadedLevel() : nullptr;
-	if (!LoadedLevel)
+
+	const FString HostPackage = UWorld::RemovePIEPrefix(HostActor->GetLevel()->GetOutermost()->GetName());
+	for (const TSoftObjectPtr<UWorld>& Target : Definition->HideLevels)
 	{
-		return true;
-	}
-	Request.CheckedParticipantLevels.Add(Key);
-	if (AActor* Actor = TerWorldStreamingSubsystemPrivate::FindRegisteredParticipant(LoadedLevel))
-	{
-		Error = FText::FromString(FString::Printf(
-			TEXT("Streaming level '%s' contains '%s'; keep spawn/progress/event participants outside reset-removed terrain."),
-			*Key.ToString(), *Actor->GetPathName()));
-		return false;
+		if (Target.ToSoftObjectPath().GetLongPackageName() == HostPackage)
+		{
+			Error = FText::FromString(FString::Printf(
+				TEXT("Transition host '%s' cannot be placed in hidden level '%s'."),
+				*HostActor->GetPathName(), *HostPackage));
+			return false;
+		}
 	}
 	return true;
 }
@@ -274,6 +255,10 @@ bool UTerWorldStreamingSubsystem::RegisterDataLayer(UDataLayerAsset* Target, FNa
 bool UTerWorldStreamingSubsystem::ResolveTargets(FTerWorldStreamingRequest& Request, FText& Error)
 {
 	UTerWorldStreamingDefinition* Definition = Request.Definition;
+	if (!ValidateTransitionHost(Request.Owner.Get(), Definition, Error))
+	{
+		return false;
+	}
 	for (int32 TargetGroup = 0; TargetGroup < 2; ++TargetGroup)
 	{
 		const bool bHide = TargetGroup == 1;
@@ -308,10 +293,6 @@ bool UTerWorldStreamingSubsystem::ResolveTargets(FTerWorldStreamingRequest& Requ
 		if (Request.Show.Contains(Key))
 		{
 			Error = FText::FromString(TEXT("A streaming target cannot be both shown and hidden."));
-			return false;
-		}
-		if (!ValidateLevelParticipants(Request, Key, Error))
-		{
 			return false;
 		}
 	}
@@ -700,12 +681,6 @@ void UTerWorldStreamingSubsystem::Poll()
 		{
 			const bool bVisible = Request.bActivation || States.FindChecked(Key).bVisible;
 			bReady &= IsTargetReady(Key, true, bVisible, Error);
-			const FTerWorldStreamingState& State = States.FindChecked(Key);
-			ULevelStreaming* Level = State.Level.Get();
-			if (!State.bDefaultVisible && Level && Level->IsLevelLoaded())
-			{
-				bReady &= ValidateLevelParticipants(Request, Key, Error);
-			}
 		}
 		if (Request.bCommit)
 		{

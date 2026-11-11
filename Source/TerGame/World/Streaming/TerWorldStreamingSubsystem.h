@@ -58,7 +58,6 @@ struct FTerWorldStreamingRequest
 	FGuid FlowId;
 	TArray<FName> Show;
 	TArray<FName> Hide;
-	TSet<FName> CheckedParticipantLevels;
 	ETerWorldStreamingStatus Status = ETerWorldStreamingStatus::Pending;
 	FText Error;
 	double Deadline = 0.0;
@@ -95,6 +94,7 @@ public:
 	FGuid GetRestorationId() const;
 	bool HasRestorationFailed() const;
 	bool IsSettled() const;
+	bool ValidateTransitionHost(UObject* RequestOwner, const UTerWorldStreamingDefinition* Definition, FText& Error) const;
 	FTerWorldStreamingFinished OnRequestFinished;
 	FTerWorldRestorationFinished OnRestorationFinished;
 
@@ -103,7 +103,6 @@ private:
 	bool ResolveTargets(FTerWorldStreamingRequest& Request, FText& Error);
 	bool RegisterLevel(const TSoftObjectPtr<UWorld>& Target, bool bHiding, FName& Key, FText& Error);
 	bool RegisterDataLayer(UDataLayerAsset* Target, FName& Key, FText& Error);
-	bool ValidateLevelParticipants(FTerWorldStreamingRequest& Request, FName Key, FText& Error);
 	void HandleReset(FGameplayTag Channel, const FTerWorldResetMessage& Message);
 	void Poll();
 	void Wake();

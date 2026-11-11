@@ -322,3 +322,16 @@ void UTerCameraMode_Focus::CaptureControlRotation()
 		}
 	}
 }
+
+void UTerCameraMode_Focus::ApplySpatialTransition(const FTransform& Transform)
+{
+	Super::ApplySpatialTransition(Transform);
+	const double Yaw = Transform.Rotator().Yaw;
+	CapturedTargetYaw = FRotator::NormalizeAxis(CapturedTargetYaw + Yaw);
+	CapturedControlRotation.Yaw = FRotator::NormalizeAxis(CapturedControlRotation.Yaw + Yaw);
+	CurrentFocusPoint = Transform.TransformPosition(CurrentFocusPoint);
+	BlendFromFocusPoint = Transform.TransformPosition(BlendFromFocusPoint);
+	LaggedSocketWorldLocation = Transform.TransformPosition(LaggedSocketWorldLocation);
+	BlendFromCameraLocation = Transform.TransformPosition(BlendFromCameraLocation);
+	BlendFromCameraRotation.Yaw = FRotator::NormalizeAxis(BlendFromCameraRotation.Yaw + Yaw);
+}

@@ -12,6 +12,8 @@
 #include "HAL/PlatformTime.h"
 #include "LoadingScreenManager.h"
 #include "Player/TerPlayerController.h"
+#include "Player/Component/TerCharacterMovementComponent.h"
+#include "Player/Component/TerLockOnComponent.h"
 #include "TerLogChannels.h"
 #include "World/Event/TerAreaTransitionPresenter.h"
 #include "World/Event/TerEventHostComponent.h"
@@ -126,7 +128,6 @@ void UTerEventTransitionReceiverComponent::HandleAction(FGameplayTag Channel, co
 	Player = Controller;
 	Pawn = Controller->GetPawn();
 	OriginalTransform = Pawn->GetActorTransform();
-	OriginalControlRotation = Controller->GetControlRotation();
 	Controller->OnEndPlay.AddUniqueDynamic(this, &ThisClass::HandlePlayerEndPlay);
 	Pawn->OnEndPlay.AddUniqueDynamic(this, &ThisClass::HandlePlayerEndPlay);
 	if (Copy.ActionTag == TerEventTags::Action_MovePlayer)
@@ -177,6 +178,13 @@ void UTerEventTransitionReceiverComponent::DefinitionLoaded(FGuid RequestId)
 		Finish(false, FText::FromString(TEXT("Transition definition is missing or has invalid phase timeout.")));
 		return;
 	}
+	FText Error;
+	if (!GetWorld()->GetSubsystem<UTerWorldStreamingSubsystem>()->ValidateTransitionHost(this, Definition, Error))
+	{
+		UE_LOG(LogTer, Warning, TEXT("Area transition rejected: %s"), *Error.ToString());
+		Finish(false, Error);
+		return;
+	}
 	if (Definition->PresenterClass.IsNull())
 	{
 		UE_LOG(LogTer, Warning, TEXT("TransitionArea %s has no presenter; proceeding without cover."), *GetPathName());
@@ -209,7 +217,6 @@ void UTerEventTransitionReceiverComponent::PresenterLoaded(FGuid RequestId)
 		return;
 	}
 	OriginalTransform = Pawn->GetActorTransform();
-	OriginalControlRotation = Player->GetControlRotation();
 	if (!Definition->PresenterClass.IsNull())
 	{
 		UClass* Class = Definition->PresenterClass.Get();
@@ -241,7 +248,6 @@ void UTerEventTransitionReceiverComponent::PresenterLoaded(FGuid RequestId)
 		Presenter->OnPhaseReported.AddUObject(this, &ThisClass::HandlePhaseReported);
 		Presenter->OnDestroyed.AddUniqueDynamic(this, &ThisClass::HandlePresenterDestroyed);
 	}
-	Player->SetAreaTransitionInputBlocked(this, true);
 	if (IsCurrent(RequestId))
 	{
 		BeginPhase(false);
@@ -253,14 +259,6 @@ void UTerEventTransitionReceiverComponent::BeginPhase(bool bReveal)
 	const FGuid Id = ActiveRequest.RequestId;
 	Phase = bReveal ? EPhase::Reveal : EPhase::Cover;
 	PhaseId = FGuid::NewGuid();
-	if (bReveal && Player.IsValid())
-	{
-		Player->SetAreaTransitionInputBlocked(this, false);
-		if (!IsCurrent(Id))
-		{
-			return;
-		}
-	}
 	GetWorld()->GetTimerManager().SetTimer(PhaseTimer, this, &ThisClass::HandlePhaseTimeout, Definition->PhaseTimeout);
 	if (!IsValid(Presenter))
 	{
@@ -378,6 +376,28 @@ bool UTerEventTransitionReceiverComponent::MovePlayer(const FTerEventRole& Role,
 		Error = FText::FromString(TEXT("MovePlayer destination transform is invalid."));
 		return false;
 	}
+	if (ActiveRequest.ActionTag == TerEventTags::Action_TransitionArea)
+	{
+		if (UTerLockOnComponent* LockOn = Pawn->FindComponentByClass<UTerLockOnComponent>())
+		{
+			LockOn->EndLockOn();
+			if (!IsCurrent(Id) || !Player.IsValid() || !Pawn.IsValid())
+			{
+				return false;
+			}
+		}
+
+		const FQuat Rotation = FRotator(0.0, Target.Rotator().Yaw - OriginalTransform.Rotator().Yaw, 0.0).Quaternion();
+		PlayerSpatialTransition = FTransform(
+			Rotation, Target.GetLocation() - Rotation.RotateVector(OriginalTransform.GetLocation()));
+		PresenterTranslation = Target.GetLocation() - OriginalTransform.GetLocation();
+		const bool bSuccess = ApplyPlayerSpatialTransition(PlayerSpatialTransition, PresenterTranslation, Error);
+		if (IsCurrent(Id))
+		{
+			bMoved = bSuccess;
+		}
+		return bSuccess;
+	}
 	const FVector Delta = Target.GetLocation() - Pawn->GetActorLocation();
 	if (UMovementComponent* Movement = Pawn->FindComponentByClass<UMovementComponent>())
 	{
@@ -409,6 +429,69 @@ bool UTerEventTransitionReceiverComponent::MovePlayer(const FTerEventRole& Role,
 	return true;
 }
 
+bool UTerEventTransitionReceiverComponent::ApplyPlayerSpatialTransition(
+	const FTransform& Transform, const FVector& PresenterOffset, FText& Error)
+{
+	const FGuid Id = ActiveRequest.RequestId;
+	APawn* MovingPawn = Pawn.Get();
+	ATerPlayerController* Controller = Player.Get();
+	if (!MovingPawn || !Controller || Controller->GetPawn() != MovingPawn)
+	{
+		Error = FText::FromString(TEXT("Spatial transition requires the original player pawn."));
+		return false;
+	}
+
+	UMovementComponent* Movement = MovingPawn->GetMovementComponent();
+	const FVector Velocity = Movement ? Movement->Velocity : FVector::ZeroVector;
+	FRotator ControlRotation = Controller->GetControlRotation();
+	ControlRotation.Yaw = FRotator::NormalizeAxis(ControlRotation.Yaw + Transform.Rotator().Yaw);
+	UTerCameraComponent* Camera = UTerCameraComponent::FindCameraComponent(MovingPawn);
+	const FTransform CameraTransform = Camera ? Camera->GetComponentTransform() * Transform : FTransform::Identity;
+
+	if (!MovingPawn->SetActorTransform(MovingPawn->GetActorTransform() * Transform, false, nullptr, ETeleportType::TeleportPhysics))
+	{
+		Error = FText::FromString(TEXT("Spatial transition teleport failed."));
+		return false;
+	}
+	if (!IsCurrent(Id) || !Pawn.IsValid() || !Player.IsValid())
+	{
+		return false;
+	}
+
+	if (Movement)
+	{
+		Movement->Velocity = Transform.TransformVectorNoScale(Velocity);
+		Movement->UpdateComponentVelocity();
+	}
+	if (UTerCharacterMovementComponent* CharacterMovement = Cast<UTerCharacterMovementComponent>(Movement))
+	{
+		CharacterMovement->ApplySpatialTransitionYaw(Transform.Rotator().Yaw);
+	}
+	Controller->SetControlRotation(ControlRotation);
+	if (Camera)
+	{
+		Camera->SetWorldTransform(CameraTransform, false, nullptr, ETeleportType::TeleportPhysics);
+		Camera->ApplySpatialTransition(Transform);
+	}
+	if (APlayerCameraManager* Manager = Controller->PlayerCameraManager)
+	{
+		FMinimalViewInfo View = Manager->GetCameraCacheView();
+		View.Location = Transform.TransformPosition(View.Location);
+		View.Rotation = (Transform.GetRotation() * View.Rotation.Quaternion()).Rotator();
+		Manager->SetCameraCachePOV(View);
+		View = Manager->GetLastFrameCameraCacheView();
+		View.Location = Transform.TransformPosition(View.Location);
+		View.Rotation = (Transform.GetRotation() * View.Rotation.Quaternion()).Rotator();
+		Manager->SetLastFrameCameraCachePOV(View);
+		Manager->SetGameCameraCutThisFrame();
+	}
+	if (IsValid(Presenter))
+	{
+		Presenter->AddActorWorldOffset(PresenterOffset, false, nullptr, ETeleportType::TeleportPhysics);
+	}
+	return true;
+}
+
 void UTerEventTransitionReceiverComponent::BeginRollback(const FText& Error)
 {
 	PendingError = Error;
@@ -420,21 +503,16 @@ void UTerEventTransitionReceiverComponent::BeginRollback(const FText& Error)
 	StreamingRequestId.Invalidate();
 	if (bMoved && !bCommitted && Pawn.IsValid() && Player.IsValid())
 	{
-		const FVector Delta = OriginalTransform.GetLocation() - Pawn->GetActorLocation();
-		Pawn->SetActorTransform(OriginalTransform, false, nullptr, ETeleportType::TeleportPhysics);
+		FText RestoreError;
+		if (!ApplyPlayerSpatialTransition(PlayerSpatialTransition.Inverse(), -PresenterTranslation, RestoreError))
+		{
+			UE_LOG(LogTer, Warning, TEXT("Area transition inverse movement failed: %s"), *RestoreError.ToString());
+		}
 		if (!IsCurrent(Id) || !Pawn.IsValid() || !Player.IsValid())
 		{
 			return;
 		}
-		Player->SetControlRotation(OriginalControlRotation);
-		if (UTerCameraComponent* Camera = UTerCameraComponent::FindCameraComponent(Pawn.Get()))
-		{
-			Camera->ResetAfterTeleport();
-		}
-		if (IsValid(Presenter))
-		{
-			Presenter->AddActorWorldOffset(Delta, false, nullptr, ETeleportType::TeleportPhysics);
-		}
+		bMoved = false;
 	}
 	RollbackDeadline = FPlatformTime::Seconds() + 60.0;
 	GetWorld()->GetTimerManager().SetTimer(PhaseTimer, this, &ThisClass::PollRollback, 0.05f, true);
@@ -577,7 +655,6 @@ void UTerEventTransitionReceiverComponent::Cleanup(bool bAbort)
 	if (IsValid(Controller))
 	{
 		Controller->OnEndPlay.RemoveDynamic(this, &ThisClass::HandlePlayerEndPlay);
-		Controller->SetAreaTransitionInputBlocked(this, false);
 	}
 }
 

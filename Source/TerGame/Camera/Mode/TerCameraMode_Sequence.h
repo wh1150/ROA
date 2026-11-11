@@ -24,6 +24,7 @@ class TERGAME_API UTerCameraMode_Sequence : public UTerCameraMode
 public:
 	virtual void OnActivation() override;
 	virtual void ResetAfterTeleport() override;
+	virtual void ApplySpatialTransition(const FTransform& Transform) override;
 	virtual void OnDeactivation() override;
 	virtual bool HasProfile(FGameplayTag ProfileTag) const override;
 

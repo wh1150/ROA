@@ -94,6 +94,7 @@ public:
 	float GetMovementReferenceYaw() const;
 	/** Updates the camera-relative yaw, optionally holding the previous basis until movement input is released. */
 	void UpdateMovementReferenceYaw(float ControlYaw, bool bPreserveWhileInputHeld);
+	void ApplySpatialTransitionYaw(float DeltaYaw);
 	void SetFixedCameraMovementFacing(bool bEnabled) { bFixedCameraMovementFacing = bEnabled; }
 
 	/** AnimBP hook: bypass Offset Root Bone while a fixed camera requires visible facing to follow movement. */

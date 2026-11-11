@@ -51,6 +51,7 @@ private:
 	void BeginRollback(const FText& Error);
 	void PollRollback();
 	bool MovePlayer(const FTerEventRole& Role, FText& Error);
+	bool ApplyPlayerSpatialTransition(const FTransform& Transform, const FVector& PresenterOffset, FText& Error);
 	bool IsCurrent(FGuid RequestId) const;
 	void Finish(bool bSuccess, FText Error = FText(), bool bAbortPresenter = false);
 	void Complete(const FTerDialogueActionRequest& Request, bool bSuccess, const FText& Error);
@@ -80,7 +81,8 @@ private:
 	FGuid StreamingRequestId;
 	FGuid PreloadRequestId;
 	FTransform OriginalTransform;
-	FRotator OriginalControlRotation;
+	FTransform PlayerSpatialTransition;
+	FVector PresenterTranslation = FVector::ZeroVector;
 	FText PendingError;
 	double RollbackDeadline = 0.0;
 	EPhase Phase = EPhase::Preparing;
