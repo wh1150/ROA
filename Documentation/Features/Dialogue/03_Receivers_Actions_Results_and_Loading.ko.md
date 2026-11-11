@@ -58,6 +58,8 @@ payload의 JSON top-level 키는 UPROPERTY의 **정확한 이름/대소문자**�
 
 World Event `PlayCinematic` Receiver만 태그 바인딩·`OriginRole`의 스포너를 유효하고 아직 처치되지 않은 스폰 적으로 변환한다(D63). 적이 없으면 실패하며, 중복 제거 뒤 `OriginRole`은 정확히 한 액터여야 한다. 이벤트 대기 스포너는 `Spawn(WaitForCompletion)` → `PlayCinematic` 순서로 저작한다. 호스트 공통·다른 Action의 역할 해석은 유지한다.
 
+World Event `TransitionArea`는 gameplay 입력을 차단하지 않으며, 연출 생성 기준점 → 목표 역할의 위치·yaw 변환으로 Pawn·속도·카메라 보간 상태를 함께 옮긴다(D91~D93). 자기 호스트의 HideLevels 배치는 연출 생성 전에 실패한다. 기술 실패 롤백은 현재 상태에 역변환을 적용하며, Cancel은 위치를 되돌리지 않는다. 단독 `MovePlayer`의 정지·카메라 초기화 동작은 유지한다. 저작·검증은 [R5 공간 전환 안내](../WorldEvent/R5_SpatialTransition.ko.md)를 따른다.
+
 Actor 또는 Component/UObject가 `ITerDialogueActionReceiver`를 구현한다. 실제 월드가 맞아야 한다. Component의 매칭 대상은 일반적으로 Owner Actor다.
 
 ```cpp
