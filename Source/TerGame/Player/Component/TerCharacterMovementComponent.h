@@ -97,9 +97,9 @@ public:
 	void SetFixedCameraMovementFacing(bool bEnabled) { bFixedCameraMovementFacing = bEnabled; }
 	void SetDroneKickRecoveryActive(bool bActive) { bDroneKickRecoveryActive = bActive; }
 
-	/** Bypass Offset Root Bone while facing is controlled by a fixed camera or the drone kick animation. */
+	/** Bypass Offset Root Bone while guarding or facing is controlled by a fixed camera or drone kick. */
 	UFUNCTION(BlueprintPure, Category="Ter|Locomotion", meta=(BlueprintThreadSafe))
-	bool ShouldDisableOffsetRootBone() const { return bFixedCameraMovementFacing || bDroneKickRecoveryActive; }
+	bool ShouldDisableOffsetRootBone() const { return bGuardMovement || bFixedCameraMovementFacing || bDroneKickRecoveryActive; }
 	void SetSprintRequested(bool bRequested);
 	bool IsSprintInputHeld() const;
 	bool CanStartJumpAttack() const;
@@ -131,6 +131,13 @@ public:
 	/** True while guarding (including guard stun); the AnimBP uses it for the shared guard blend space. */
 	UFUNCTION(BlueprintPure, Category="Ter|Locomotion", meta=(BlueprintThreadSafe))
 	bool IsGuardMovement() const { return bGuardMovement; }
+
+	/** 정지 가드 회전의 발 동작용 값입니다. 왼쪽 -1, 정지 0, 오른쪽 1입니다. */
+	UFUNCTION(BlueprintPure, Category="Ter|Locomotion", meta=(BlueprintThreadSafe))
+	float GetGuardTurnDirection() const { return GuardTurnDirection; }
+
+	UFUNCTION(BlueprintPure, Category="Ter|Locomotion", meta=(BlueprintThreadSafe))
+	float GetGuardTurnPlayRate() const { return GuardTurnPlayRate; }
 	bool StartDash(const FVector& Direction, float Speed, float Duration, const UCurveFloat* SpeedCurve);
 	void EndDash(bool bRequestSprint);
 	FSimpleMulticastDelegate OnDashFinished;
@@ -343,6 +350,9 @@ private:
 	bool bAttackRotationAllowed = false;
 	bool bAttackRotationWindowActive = false;
 	bool bGuardMovement = false;
+	bool bGuardTurning = false;
+	float GuardTurnDirection = 0.0f;
+	float GuardTurnPlayRate = 1.0f;
 	bool bMovementReferenceYawInitialized = false;
 	bool bHoldingMovementReferenceYaw = false;
 	bool bFixedCameraMovementFacing = false;

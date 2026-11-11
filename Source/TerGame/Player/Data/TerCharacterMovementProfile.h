@@ -140,6 +140,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rotation", meta=(ClampMin="0.0", Units="deg/s"))
 	float NormalRotationSpeed = 540.0f;
 
+	/** 비락온 정지 가드에서 카메라와의 방향 차이가 이 각도에 도달하면 회전합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Turn In Place", meta=(ClampMin="0.1", ClampMax="180.0", Units="deg"))
+	float GuardTurnStartAngle = 45.0f;
+
+	/** 회전 시작 이후 방향 차이가 이 각도 이하이면 멈춥니다. 시작 각도보다 작게 설정합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Turn In Place", meta=(ClampMin="0.0", ClampMax="179.9", Units="deg"))
+	float GuardTurnStopAngle = 10.0f;
+
+	/** 커브가 없을 때의 회전 속도이며, 발 동작 재생 속도 1배의 기준입니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Turn In Place", meta=(ClampMin="0.0", Units="deg/s"))
+	float GuardTurnRotationSpeed = 180.0f;
+
+	/** X: 남은 회전 각도(0~180도), Y: 회전 속도(도/초). 비어 있으면 고정 속도를 사용합니다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Guard|Turn In Place")
+	TObjectPtr<UCurveFloat> GuardTurnRotationSpeedCurve;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rotation", meta=(ClampMin="0.0", Units="deg/s"))
 	float AttackRotationSpeed = 1080.0f;
 
