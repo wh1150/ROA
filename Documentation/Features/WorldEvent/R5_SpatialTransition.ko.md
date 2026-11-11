@@ -7,7 +7,7 @@
 - WorldStreaming은 Game/PIE 월드별 로드·표시·숨김·언로드와 복구를 담당한다. 요청은 소유자/Session 흐름별로 분리하고 동일 서브레벨은 하나의 엔진 streaming 객체를 공유한다.
 - 성공한 시네마틱 preload는 그 Session의 다음 전환에서 재사용한다. 정상 Session Release/취소는 그 Receiver가 소유한 미사용 preload를 해제한다. 완료된 공간 교체 상태는 요청과 별도이며 월드 리셋까지 유지한다.
 - Transition Receiver는 단계·입력 차단·이동·연출 액터를 소유한다. 정상 Release의 독립 Forget는 계속 실행한다. 순서/실패 분기가 필요하면 WaitForCompletion으로 저작한다.
-- 연출 BP는 MPC·PP·Niagara·오버레이를 소유한다. 코드는 이런 파라미터를 쓰지 않는다.
+- 기반 `ATerAreaTransitionPresenter`와 Receiver는 단계 계약을 담당한다. `ATerAreaTransitionEffectPresenter`는 단계 상태·완료 보고·타일 방·주변 숨김/복원·MPC 기록을 담당하고, 하위 BP는 에셋·수치·추가 연출 훅을 지정한다(D88). 패턴 설정은 [전환 연출 안내](AreaTransitionEffects.ko.md)를 따른다.
 - 이번 R5는 임시 공간 교체 복구다. 영구 길/영역의 Save/WorldProgress 연결과 기존 초기 로딩 전면 이전은 후속 작업이다. 이벤트 완료 기록만으로 공간 결과가 저장되지는 않는다.
 
 ## 에디터 설정 순서
@@ -16,7 +16,7 @@
 2. `TerEventTransitionDefinition` Data Asset을 만든다. Mode와 표시/숨김 대상을 지정한다. 시네마틱 preload만 필요하면 `TerWorldStreamingDefinition`도 쓸 수 있다.
 3. Sublevel 모드는 퍼시스턴트에 등록된 Blueprint streaming 레벨을 사용한다. ShowLevels/HideLevels를 지정하고 초기 로드·표시 상태를 저작한다. 훈련 공간은 원래 맵과 겹치지 않는 위치에 둔다.
 4. WP 모드는 Runtime Data Layer의 ShowDataLayers/HideDataLayers, **StreamingLocation(전환 목적지)**, **RestorationLocation(복구할 원래 영역)**, 두 영역을 덮을 StreamingRadius를 지정한다. 복구 영역의 필요한 기본 Data Layer는 초기 활성 상태로 저작한다.
-5. 사용자가 만든 전환 BP의 부모를 `TerAreaTransitionPresenter`로 구성하고 아래 단계 이벤트를 구현한다. 정의 에셋의 PresenterClass에 soft class를 지정한다.
+5. 기존 패턴을 쓰면 `BP_TerAreaTransitionPresenter` 또는 패턴 자식을 PresenterClass에 지정한다. 새 연출을 직접 만들면 `TerAreaTransitionPresenter` 기반 BP에서 아래 단계 이벤트를 구현한다. PresenterClass는 soft class 참조다.
 6. 이동 목표 역할은 하나의 유효한 액터에 바인딩한다. 항상 유지되는 TargetPoint를 사용하면 목적지 스트리밍 전에도 연결하기 쉽다. 목표 위치는 캐릭터 캡슐 중심에 맞추고, **이동 목표 역할 액터는 yaw만 회전(pitch·roll 0)**하도록 저작한다. Pawn 액터 회전은 목표의 전체 회전을 사용하므로 기울어진 마커는 캡슐을 기울일 수 있다.
 7. Dialogue에서 `PlayCinematic(Wait+AllowSkip) → TransitionArea(Wait) → 다음 동작`을 저작한다. 앞 PlayCinematic의 **LoadingTargets**에 같은 전환 정의를 지정하면 공간을 미리 로드한다. TransitionArea의 Definition과 선택 MoveTargetRole을 지정한다.
 8. 실제 순서를 기다려야 하는 노드의 Action timeout은 시네마틱 길이/로드/단계 보고/카메라 복귀를 합친 시간보다 충분히 길게 둔다. Runner timeout에는 비동기 준비도 포함된다.
@@ -32,6 +32,8 @@ HideLevels는 기본적으로 숨김+resident 유지다. `bUnloadHiddenTargets`�
 - 저장된 휴식처가 기본 복구 대상 밖의 언로드된 영역에 있는 기존 문제는 해결하지 않는다. 해당 레지스트리/세이브 연계는 후속 범위다.
 
 ## 연출 BP 계약
+
+다음 표는 기반 `ATerAreaTransitionPresenter`를 직접 상속해 새 연출을 만들 때의 계약이다. `ATerAreaTransitionEffectPresenter` 하위 BP는 C++이 ID 보관·타이머·완료 보고·중단 정리를 처리하므로 `StartCover`·`StartReveal`·`Abort`를 오버라이드하지 않는다. 추가 연출은 `On*` 훅에 연결한다. 계약 이벤트를 부모 호출 없이 덮어쓰면 C++ 연출이 실행되지 않는다.
 
 | 이벤트/함수 | BP 동작 |
 |---|---|

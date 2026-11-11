@@ -16,12 +16,16 @@
 #include "GameFramework/Character.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Engine/Texture.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
 #include "Physics/TerPhysics.h"
 #include "TerLogChannels.h"
 #include "TimerManager.h"
+#include "World/Event/TerTransitionDitherComponent.h"
+#include "World/Reset/TerWorldResetSubsystem.h"
 
 namespace TerAreaTransitionEffectPresenterPrivate
 {
@@ -42,7 +46,18 @@ namespace TerAreaTransitionEffectPresenterPrivate
 	const FName RoomModeAName(TEXT("RoomModeA"));
 	const FName RoomModeBName(TEXT("RoomModeB"));
 
+	// Map wave MID parameters (M_TerAreaTransitionWorldWave).
+	const FName ExcludeStencilName(TEXT("ExcludeStencil"));
+	const FName FrontSpeedName(TEXT("FrontSpeed"));
+	const FName MapRadiusName(TEXT("MapRadius"));
+	const FName MapRevealDelayName(TEXT("MapRevealDelay"));
+	const FName VoidFadeTimeName(TEXT("VoidFadeTime"));
+	const FName TileInTimeName(TEXT("TileInTime"));
+	const FName TileSizeName(TEXT("TileSize"));
+
 	constexpr float RescanInterval = 0.5f;
+	/** Below the capsule bottom: how far down an airborne start looks for the ground. */
+	constexpr double GroundTraceDepth = 2000.0;
 	constexpr double DebugMoveZ = 92.0;
 	/** Diagonal factor for the wave arrival at the room corner. */
 	constexpr double Diagonal = 1.415;
@@ -104,6 +119,14 @@ ATerAreaTransitionEffectPresenter::ATerAreaTransitionEffectPresenter()
 	Room->NumCustomDataFloats = 5;
 	Room->SetVisibleFlag(false);
 
+	CeilingBlocks = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("CeilingBlocks"));
+	CeilingBlocks->SetupAttachment(RoomRoot);
+	CeilingBlocks->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	CeilingBlocks->CastShadow = false;
+	CeilingBlocks->BoundsScale = 2.0f;
+	CeilingBlocks->NumCustomDataFloats = 6;
+	CeilingBlocks->SetVisibleFlag(false);
+
 	UnderPlane = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("UnderPlane"));
 	UnderPlane->SetupAttachment(RoomRoot);
 	UnderPlane->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
@@ -133,7 +156,11 @@ void ATerAreaTransitionEffectPresenter::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (PatternMaterial)
+	if (bUseRoom && bUseMapWave && PatternMaterial)
+	{
+		SetupMapWave();
+	}
+	else if (PatternMaterial)
 	{
 		PostProcess->AddOrUpdateBlendable(PatternMaterial, 1.0f);
 	}
@@ -145,6 +172,11 @@ void ATerAreaTransitionEffectPresenter::BeginPlay()
 	if (RoomTileMesh)
 	{
 		Room->SetStaticMesh(RoomTileMesh);
+		CeilingBlocks->SetStaticMesh(RoomTileMesh);
+	}
+	if (CeilingBlockMaterial)
+	{
+		CeilingBlocks->SetMaterial(0, CeilingBlockMaterial);
 	}
 	if (UnderPlaneMesh)
 	{
@@ -155,6 +187,7 @@ void ATerAreaTransitionEffectPresenter::BeginPlay()
 		UnderPlane->SetMaterial(0, UnderPlaneMaterial);
 	}
 	BuildRoomInstances();
+	BuildCeilingBlocks();
 	SetRoomVisible(false);
 
 	if (bDebugAutoRun)
@@ -192,6 +225,10 @@ void ATerAreaTransitionEffectPresenter::Tick(float DeltaSeconds)
 	{
 		TickRoom(Now);
 	}
+	if (UsesMapWave() && (State == ETerAreaTransitionEffectState::Covering || State == ETerAreaTransitionEffectState::Revealing))
+	{
+		TickMapWave(Now);
+	}
 }
 
 void ATerAreaTransitionEffectPresenter::StartCover_Implementation(FGuid RequestId, FGuid PhaseId)
@@ -205,6 +242,7 @@ void ATerAreaTransitionEffectPresenter::StartCover_Implementation(FGuid RequestI
 	CoverPhaseId = PhaseId;
 	ClearTimers();
 	RestorePlayer();
+	RestorePlayerStencil();
 	RestoreHidden();
 	RestoreLights();
 
@@ -214,6 +252,7 @@ void ATerAreaTransitionEffectPresenter::StartCover_Implementation(FGuid RequestI
 	if (bUseRoom)
 	{
 		ComputeRoomConfig();
+		WriteMapWaveParams();
 	}
 	else
 	{
@@ -235,7 +274,23 @@ void ATerAreaTransitionEffectPresenter::StartCover_Implementation(FGuid RequestI
 		Scroll = FVector2D::ZeroVector;
 		WriteRoomMPC();
 		SetRoomVisible(true);
-		HideRoomActors();
+		if (UsesMapWave())
+		{
+			// Terrain flips to tiles with the wave and is hidden once isolated; moving objects dissolve out as the front passes them.
+			MarkPlayerStencil();
+			CollectDissolveActors();
+			// Enemies spawn after the map has formed, dithering in (released at reveal end).
+			UTerWorldResetSubsystem* Reset = GetWorld()->GetSubsystem<UTerWorldResetSubsystem>();
+			if (Reset && !bHeldSpawns)
+			{
+				bHeldSpawns = Reset->BeginEnemySpawnHold(this);
+			}
+			GetWorldTimerManager().SetTimer(RescanTimer, this, &ThisClass::HandleRescanTimer, TerAreaTransitionEffectPresenterPrivate::RescanInterval, true);
+		}
+		else
+		{
+			HideRoomActors();
+		}
 		DimLights();
 		UpdateLights(Now);
 	}
@@ -267,7 +322,13 @@ void ATerAreaTransitionEffectPresenter::StartReveal_Implementation(FGuid Request
 	Timers.ClearTimer(CoverTimer);
 	Timers.ClearTimer(DebugLoadTimer);
 	Timers.ClearTimer(SwapTimer);
+	Timers.ClearTimer(RescanTimer);
 	RestorePlayer();
+	if (UsesMapWave())
+	{
+		// Terrain comes back as tiles that the cell front flips to the real surface; moving objects wait for the front (TickMapWave).
+		RestoreHiddenStatic();
+	}
 
 	RevealStartTime = GetWorld()->GetTimeSeconds();
 	SetMPCScalar(TerAreaTransitionEffectPresenterPrivate::RevealStartTimeName, static_cast<float>(RevealStartTime));
@@ -316,6 +377,16 @@ void ATerAreaTransitionEffectPresenter::HandleCoverTimer()
 		return;
 	}
 	State = ETerAreaTransitionEffectState::Isolated;
+	// Moving objects still dithering, or not reached by the object front yet (cut short), go now.
+	FinishDisappearingDithers();
+	for (const TWeakObjectPtr<AActor>& Pending : PendingDissolve)
+	{
+		if (AActor* Actor = Pending.Get(); Actor && !Actor->IsHidden())
+		{
+			HideActor(Actor, true);
+		}
+	}
+	PendingDissolve.Reset();
 	if (bUseRoom)
 	{
 		HideRoomActors();
@@ -340,6 +411,7 @@ void ATerAreaTransitionEffectPresenter::HandleRevealTimer()
 	const FGuid RequestId = RevealRequestId;
 	const FGuid PhaseId = RevealPhaseId;
 	const bool bDestroyAfter = bDebugAutoRun;
+	ReleaseSpawnHold(true);
 	CleanupAll();
 	State = ETerAreaTransitionEffectState::Revealed;
 	OnRevealEnd();
@@ -365,6 +437,11 @@ void ATerAreaTransitionEffectPresenter::HandleRescanTimer()
 	{
 		HideRoomActors();
 	}
+	else if (State == ETerAreaTransitionEffectState::Covering && UsesMapWave())
+	{
+		// Moving objects that entered the wave area after the cover started.
+		CollectDissolveActors();
+	}
 }
 
 void ATerAreaTransitionEffectPresenter::HandleDebugLoaded()
@@ -388,7 +465,11 @@ void ATerAreaTransitionEffectPresenter::CleanupAll()
 	ClearTimers();
 	ClearGhost();
 	RestorePlayer();
+	CancelDithers();
+	RestorePlayerStencil();
 	RestoreHidden();
+	ReleaseSpawnHold(false);
+	GroundActor.Reset();
 	RestoreLights();
 	SetRoomVisible(false);
 	if (CoverStartTime >= 0.0)
@@ -425,26 +506,55 @@ void ATerAreaTransitionEffectPresenter::ComputeRoomConfig()
 	const double CoverDiag = Half * Diagonal / Wave;
 	const double RevealDiag = (Half + 2.0) * Diagonal / Wave;
 
-	double Cover = CoverDiag + Flip;
+	// Map wave: the front crosses MapRadius plus the dissolve band first; walls and ceiling wait for it (WallDelay is the gap).
+	const bool bMapWave = UsesMapWave();
+	const double MapFrontTime = bMapWave ? (MapRadius + CellSize) / (FMath::Max(static_cast<double>(MapWaveSpeed), 0.1) * CellSize) : 0.0;
+	const double EffWallDelay = MapFrontTime + WallDelay;
+	const double EffCeilDelay = MapFrontTime + CeilDelay;
+
+	double Cover = FMath::Max(CoverDiag + Flip, MapFrontTime);
 	double Reveal = RevealWallDelay + RevealFloorDelay + RevealDiag + Flip;
 	if (bUseWalls)
 	{
-		Cover = FMath::Max(Cover, WallDelay + WallRowSpread + Flip);
+		Cover = FMath::Max(Cover, EffWallDelay + WallRowSpread + Flip);
 		Reveal = FMath::Max(Reveal, RevealWallDelay + WallRowSpread + Flip);
 	}
 	if (bUseCeiling)
 	{
-		Cover = FMath::Max(Cover, CeilDelay + CoverDiag + Flip);
+		Cover = FMath::Max(Cover, EffCeilDelay + CoverDiag + Flip);
 		Reveal = FMath::Max(Reveal, RevealDiag + Flip);
+	}
+	if (bUseCeilingBlocks)
+	{
+		// Blocks appear after the ceiling delay, outward from the player at the floor wave speed, and leave from reveal start.
+		const double BlockDiag = CeilingBlockGridN * 0.5 * CeilingBlockCell * Diagonal / FMath::Max(static_cast<double>(CellSize), 1.0) / Wave;
+		Cover = FMath::Max(Cover, EffCeilDelay + BlockDiag + Flip);
+		Reveal = FMath::Max(Reveal, BlockDiag + Flip);
+	}
+	const int32 FloorCells = GetMapFloorCells();
+	if (FloorCells > 0)
+	{
+		// The last floor ring flips in / out after the front has run FloorCells.
+		Cover = FMath::Max(Cover, FloorCells / Wave + Flip);
+		Reveal = FMath::Max(Reveal, RevealWallDelay + RevealFloorDelay + FloorCells / Wave + Flip);
+	}
+	if (bMapWave)
+	{
+		// The tiled map fades to void after the room has closed.
+		Cover += MapVoidFadeTime;
+		Reveal = FMath::Max(Reveal, RevealWallDelay + RevealFloorDelay + MapFrontTime);
 	}
 	EffectiveCoverDuration = static_cast<float>(Cover + 0.05);
 	EffectiveRevealDuration = static_cast<float>(Reveal + 0.05);
 
-	SetMPCVector(RoomTimeAName, FLinearColor(TileFlipTime, FloorWaveSpeed, WallDelay, WallRowSpread));
-	SetMPCVector(RoomTimeBName, FLinearColor(CeilDelay, RevealWallDelay, RevealFloorDelay, WallOpenSpread));
+	SetMPCVector(RoomTimeAName, FLinearColor(TileFlipTime, FloorWaveSpeed, static_cast<float>(EffWallDelay), WallRowSpread));
+	// The ceiling delay is written even without a ceiling: the ceiling blocks use it.
+	SetMPCVector(RoomTimeBName, FLinearColor(static_cast<float>(EffCeilDelay), RevealWallDelay, RevealFloorDelay, WallOpenSpread));
 	SetMPCVector(RoomModeAName, FLinearColor(bUseWalls ? 1.0f : 0.0f, bUseCeiling ? 1.0f : 0.0f,
 		static_cast<float>(WallOpenMode), static_cast<float>(WallRiseMode)));
-	SetMPCVector(RoomModeBName, FLinearColor(bDoorInward ? 1.0f : 0.0f, bSplitAtPlayer ? 1.0f : 0.0f, bWallRiseTopDown ? 1.0f : 0.0f, 1.0f));
+	// w: map floor radius in cells (0 = the floor stays inside the room).
+	SetMPCVector(RoomModeBName, FLinearColor(bDoorInward ? 1.0f : 0.0f, bSplitAtPlayer ? 1.0f : 0.0f, bWallRiseTopDown ? 1.0f : 0.0f,
+		static_cast<float>(FloorCells)));
 }
 
 void ATerAreaTransitionEffectPresenter::AlignToPawn()
@@ -454,11 +564,33 @@ void ATerAreaTransitionEffectPresenter::AlignToPawn()
 	{
 		return;
 	}
-	SetActorLocation(Pawn->GetActorLocation(), false, nullptr, ETeleportType::TeleportPhysics);
-	if (const UCapsuleComponent* Capsule = Pawn->FindComponentByClass<UCapsuleComponent>())
+	const FVector PawnLocation = Pawn->GetActorLocation();
+	SetActorLocation(PawnLocation, false, nullptr, ETeleportType::TeleportPhysics);
+	const UCapsuleComponent* Capsule = Pawn->FindComponentByClass<UCapsuleComponent>();
+	const double HalfHeight = Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 0.0;
+	double FloorZ = PawnLocation.Z - HalfHeight;
+
+	// Airborne start (jump/fall): put the room on the ground below, not at the feet in mid-air.
+	// Ignore only the player and self: the floor the player stands on (movement base, last ground) must be hit.
+	GroundActor.Reset();
+	TArray<AActor*> Ignored;
+	Pawn->GetAttachedActors(Ignored, true, true);
+	Ignored.Add(Pawn);
+	Ignored.Add(this);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TerTransitionGround), false);
+	Params.AddIgnoredActors(Ignored);
+	FCollisionObjectQueryParams Objects;
+	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+	FHitResult Hit;
+	const FVector TraceEnd = PawnLocation - FVector(0.0, 0.0, HalfHeight + TerAreaTransitionEffectPresenterPrivate::GroundTraceDepth);
+	if (GetWorld()->LineTraceSingleByObjectType(Hit, PawnLocation, TraceEnd, Objects, Params))
 	{
-		RoomRoot->SetRelativeLocation(FVector(0.0, 0.0, FloorLift - Capsule->GetScaledCapsuleHalfHeight()), false, nullptr, ETeleportType::TeleportPhysics);
+		FloorZ = Hit.ImpactPoint.Z;
+		// The ground the room stands on is never dithered or hidden.
+		GroundActor = Hit.GetActor();
 	}
+	RoomRoot->SetRelativeLocation(FVector(0.0, 0.0, FloorZ + FloorLift - PawnLocation.Z), false, nullptr, ETeleportType::TeleportPhysics);
 }
 
 void ATerAreaTransitionEffectPresenter::BuildRoomInstances()
@@ -472,25 +604,33 @@ void ATerAreaTransitionEffectPresenter::BuildRoomInstances()
 	Room->SetNumCustomDataFloats(5);
 
 	const int32 N = FMath::Max(GridN, 2);
+	// Map floor: the floor grid spans the map wave circle (the material wraps it with the same count, RoomModeB.w).
+	const int32 FloorCells = GetMapFloorCells();
+	const int32 FloorN = FloorCells > 0 ? 2 * FloorCells : N;
 	const double Cell = CellSize;
 	const double Thick = TileThickness;
 	const FVector Scale(Cell / 100.0, Cell / 100.0, Thick / 100.0);
-	auto Wrap = [N](int32 Index)
+	auto WrapIn = [](int32 Index, int32 Count)
 	{
-		return Index + N * FMath::RoundToDouble((-Index - 0.5) / N);
+		return Index + Count * FMath::RoundToDouble((-Index - 0.5) / Count);
+	};
+	auto Wrap = [N, &WrapIn](int32 Index)
+	{
+		return WrapIn(Index, N);
 	};
 
 	TArray<FTransform> Transforms;
-	Transforms.Reserve(2 * N * N + 4 * 2 * N * WallRows);
+	Transforms.Reserve(FloorN * FloorN + N * N + 4 * 2 * N * WallRows);
 
 	for (int32 Type = 0; Type < 2; ++Type)
 	{
+		const int32 TypeN = Type == 0 ? FloorN : N;
 		const double Z = Type == 0 ? -Thick * 0.5 : WallRows * Cell + Thick * 0.5;
-		for (int32 I = 0; I < N; ++I)
+		for (int32 I = 0; I < TypeN; ++I)
 		{
-			for (int32 J = 0; J < N; ++J)
+			for (int32 J = 0; J < TypeN; ++J)
 			{
-				Transforms.Emplace(FQuat::Identity, FVector((Wrap(I) + 0.5) * Cell, (Wrap(J) + 0.5) * Cell, Z), Scale);
+				Transforms.Emplace(FQuat::Identity, FVector((WrapIn(I, TypeN) + 0.5) * Cell, (WrapIn(J, TypeN) + 0.5) * Cell, Z), Scale);
 			}
 		}
 	}
@@ -522,9 +662,10 @@ void ATerAreaTransitionEffectPresenter::BuildRoomInstances()
 	int32 Index = 0;
 	for (int32 Type = 0; Type < 2; ++Type)
 	{
-		for (int32 I = 0; I < N; ++I)
+		const int32 TypeN = Type == 0 ? FloorN : N;
+		for (int32 I = 0; I < TypeN; ++I)
 		{
-			for (int32 J = 0; J < N; ++J)
+			for (int32 J = 0; J < TypeN; ++J)
 			{
 				const float Values[5] = {static_cast<float>(Type), 0.0f, 0.0f, static_cast<float>(I), static_cast<float>(J)};
 				Room->SetCustomData(Index++, Values);
@@ -548,6 +689,49 @@ void ATerAreaTransitionEffectPresenter::BuildRoomInstances()
 	Room->MarkRenderStateDirty();
 }
 
+void ATerAreaTransitionEffectPresenter::BuildCeilingBlocks()
+{
+	CeilingBlocks->ClearInstances();
+	if (!bUseRoom || !bUseCeilingBlocks)
+	{
+		return;
+	}
+	// Custom data [i, j, random, N, block cell, room cell]: the material wraps and times the blocks without matching parameters.
+	CeilingBlocks->SetNumCustomDataFloats(6);
+	const int32 N = FMath::Clamp(CeilingBlockGridN, 2, 24);
+	const double Cell = FMath::Max(static_cast<double>(CeilingBlockCell), 50.0);
+	FRandomStream Random(CeilingBlockSeed);
+	TArray<FTransform> Transforms;
+	TArray<float> Randoms;
+	Transforms.Reserve(N * N);
+	Randoms.Reserve(N * N);
+	for (int32 I = 0; I < N; ++I)
+	{
+		for (int32 J = 0; J < N; ++J)
+		{
+			const double X = (I + N * FMath::RoundToDouble((-I - 0.5) / N) + 0.5) * Cell;
+			const double Y = (J + N * FMath::RoundToDouble((-J - 0.5) / N) + 0.5) * Cell;
+			const double SizeX = Cell * Random.FRandRange(static_cast<float>(CeilingBlockSizeRange.X), static_cast<float>(CeilingBlockSizeRange.Y));
+			const double SizeY = Cell * Random.FRandRange(static_cast<float>(CeilingBlockSizeRange.X), static_cast<float>(CeilingBlockSizeRange.Y));
+			const double Thickness = Random.FRandRange(static_cast<float>(CeilingBlockThicknessRange.X), static_cast<float>(CeilingBlockThicknessRange.Y));
+			Transforms.Emplace(FQuat::Identity, FVector(X, Y, CeilingBlockHeight), FVector(SizeX, SizeY, Thickness) / 100.0);
+			Randoms.Add(Random.FRand());
+		}
+	}
+	CeilingBlocks->AddInstances(Transforms, false, false);
+	int32 Index = 0;
+	for (int32 I = 0; I < N; ++I)
+	{
+		for (int32 J = 0; J < N; ++J)
+		{
+			const float Values[6] = {static_cast<float>(I), static_cast<float>(J), Randoms[Index], static_cast<float>(N),
+				static_cast<float>(Cell), CellSize};
+			CeilingBlocks->SetCustomData(Index++, Values);
+		}
+	}
+	CeilingBlocks->MarkRenderStateDirty();
+}
+
 void ATerAreaTransitionEffectPresenter::SetRoomVisible(bool bVisible)
 {
 	if (bVisible && RoomMaterial)
@@ -555,7 +739,9 @@ void ATerAreaTransitionEffectPresenter::SetRoomVisible(bool bVisible)
 		Room->SetMaterial(0, RoomMaterial);
 	}
 	Room->SetVisibility(bVisible);
-	UnderPlane->SetVisibility(bVisible);
+	CeilingBlocks->SetVisibility(bVisible && bUseCeilingBlocks);
+	// With the map wave the tiled map itself is the ground; the void plane would hide lower terrain around the room.
+	UnderPlane->SetVisibility(bVisible && !UsesMapWave());
 	KeyLight->SetVisibility(bVisible);
 	FillLightA->SetVisibility(bVisible);
 	FillLightB->SetVisibility(bVisible);
@@ -664,32 +850,38 @@ void ATerAreaTransitionEffectPresenter::RestoreLights()
 
 void ATerAreaTransitionEffectPresenter::HideRoomActors()
 {
-	ACharacter* Character = UGameplayStatics::GetPlayerCharacter(this, 0);
-	if (!Character)
+	TArray<AActor*> Ignored;
+	GetIgnoredActors(Ignored);
+	if (Ignored.Num() <= 1)
 	{
 		return;
 	}
-	TArray<AActor*> Ignored;
-	Character->GetAttachedActors(Ignored, true, true);
-	if (AActor* Base = APawn::GetMovementBaseActor(Character))
-	{
-		Ignored.Add(Base);
-	}
-	Ignored.Add(Character);
-	Ignored.Add(this);
 
-	const double Extent = (RoomLimits.RoomHalf + 3.5) * CellSize;
+	// Map floor: the real tiles reach MapRadius, and anything left standing there (painted void by the PP) would cut a silhouette into them.
+	const bool bWide = GetMapFloorCells() > 0;
+	const double Extent = bWide ? static_cast<double>(MapRadius) : (RoomLimits.RoomHalf + 3.5) * CellSize;
 	const FVector Center = RoomRoot->GetComponentLocation() + FVector(0.0, 0.0, 300.0);
 	TArray<AActor*> Found;
-	UKismetSystemLibrary::BoxOverlapActors(this, Center, FVector(Extent, Extent, 400.0), HideObjectTypes, nullptr, {this, Character}, Found);
+	UKismetSystemLibrary::BoxOverlapActors(this, Center, FVector(Extent, Extent, bWide ? 1000.0 : 400.0), HideObjectTypes, nullptr, Ignored, Found);
 	UClass* LandscapeClass = TerAreaTransitionEffectPresenterPrivate::GetLandscapeProxyClass();
+	const bool bMapWave = UsesMapWave();
 	for (AActor* Actor : Found)
 	{
 		if (!Actor || Actor->IsHidden() || Ignored.Contains(Actor) || (LandscapeClass && Actor->IsA(LandscapeClass)))
 		{
 			continue;
 		}
-		HideActor(Actor);
+		const bool bDissolve = bMapWave && IsMovingObject(Actor);
+		// Wide box: moving objects only inside the circle. The reveal front stops at MapRadius, so corner actors would pop back at cleanup.
+		if (bWide && bDissolve && FVector::Dist2D(Actor->GetActorLocation(), Center) >= Extent)
+		{
+			continue;
+		}
+		if (bDissolve)
+		{
+			MarkActorStencil(Actor, MapExcludeStencil);
+		}
+		HideActor(Actor, bDissolve);
 	}
 
 	// Pawns in range regardless of their collision object type (enemies, companions).
@@ -700,14 +892,283 @@ void ATerAreaTransitionEffectPresenter::HideRoomActors()
 		{
 			continue;
 		}
-		HideActor(Pawn);
+		if (bMapWave)
+		{
+			MarkActorStencil(Pawn, MapExcludeStencil);
+		}
+		HideActor(Pawn, bMapWave);
 	}
 }
 
-void ATerAreaTransitionEffectPresenter::HideActor(AActor* Actor)
+void ATerAreaTransitionEffectPresenter::GetIgnoredActors(TArray<AActor*>& OutIgnored) const
+{
+	OutIgnored.Reset();
+	OutIgnored.Add(const_cast<ThisClass*>(this));
+	if (AActor* Ground = GroundActor.Get())
+	{
+		OutIgnored.Add(Ground);
+	}
+	APawn* Pawn = GetPlayerPawn();
+	if (!Pawn)
+	{
+		return;
+	}
+	TArray<AActor*> Attached;
+	Pawn->GetAttachedActors(Attached, true, true);
+	OutIgnored.Append(Attached);
+	if (AActor* Base = APawn::GetMovementBaseActor(Pawn))
+	{
+		OutIgnored.Add(Base);
+	}
+	OutIgnored.Add(Pawn);
+}
+
+bool ATerAreaTransitionEffectPresenter::IsMovingObject(const AActor* Actor)
+{
+	if (!Actor)
+	{
+		return false;
+	}
+	if (Actor->IsA<APawn>())
+	{
+		return true;
+	}
+	const USceneComponent* Root = Actor->GetRootComponent();
+	return Root && Root->Mobility != EComponentMobility::Static;
+}
+
+void ATerAreaTransitionEffectPresenter::CollectDissolveActors()
+{
+	TArray<AActor*> Ignored;
+	GetIgnoredActors(Ignored);
+	const FVector Origin = RoomRoot->GetComponentLocation();
+	TArray<AActor*> Found;
+	UKismetSystemLibrary::BoxOverlapActors(this, Origin, FVector(MapRadius, MapRadius, 1000.0), HideObjectTypes, nullptr, Ignored, Found);
+	for (TActorIterator<APawn> It(GetWorld()); It; ++It)
+	{
+		if (FVector::Dist2D(It->GetActorLocation(), Origin) < MapRadius)
+		{
+			Found.AddUnique(*It);
+		}
+	}
+	// Anything overlapping the room (static props included) would poke through the room: it dithers out too.
+	const double RoomExtent = (RoomLimits.RoomHalf + 3.5) * CellSize;
+	TArray<AActor*> InRoom;
+	UKismetSystemLibrary::BoxOverlapActors(this, Origin + FVector(0.0, 0.0, 300.0), FVector(RoomExtent, RoomExtent, 400.0), HideObjectTypes,
+		nullptr, Ignored, InRoom);
+	UClass* LandscapeClass = TerAreaTransitionEffectPresenterPrivate::GetLandscapeProxyClass();
+	for (AActor* Actor : InRoom)
+	{
+		if (Actor && !Actor->IsHidden() && !Ignored.Contains(Actor) && !(LandscapeClass && Actor->IsA(LandscapeClass))
+			&& !Actor->FindComponentByClass<UTerTransitionDitherComponent>() && !PendingDissolve.Contains(Actor))
+		{
+			MarkActorStencil(Actor, MapExcludeStencil);
+			PendingDissolve.Add(Actor);
+		}
+	}
+	for (AActor* Actor : Found)
+	{
+		// Circle, not the overlap box: the reveal front only reaches MapRadius, so corner actors would pop back at cleanup.
+		if (!Actor || Actor->IsHidden() || Ignored.Contains(Actor) || (LandscapeClass && Actor->IsA(LandscapeClass)) || !IsMovingObject(Actor)
+			|| PendingDissolve.Contains(Actor) || FVector::Dist2D(Actor->GetActorLocation(), Origin) >= MapRadius
+			|| Actor->FindComponentByClass<UTerTransitionDitherComponent>())
+		{
+			continue;
+		}
+		// The object dithers itself (real transparency); the map wave PP leaves it untouched.
+		MarkActorStencil(Actor, MapExcludeStencil);
+		PendingDissolve.Add(Actor);
+	}
+}
+
+double ATerAreaTransitionEffectPresenter::MapFrontRadius(double Now) const
+{
+	// Same front as the PP: from cover start, or from reveal start + RevealWallDelay + RevealFloorDelay.
+	const double Speed = FMath::Max(static_cast<double>(MapWaveSpeed), 0.1) * CellSize;
+	if (State == ETerAreaTransitionEffectState::Revealing)
+	{
+		return Speed * (Now - RevealStartTime - RevealWallDelay - RevealFloorDelay);
+	}
+	return Speed * (Now - CoverStartTime);
+}
+
+void ATerAreaTransitionEffectPresenter::TickMapWave(double Now)
+{
+	const FVector Origin = RoomRoot->GetComponentLocation();
+	const double Radius = MapFrontRadius(Now);
+	auto Extent2D = [&Origin](const AActor* Actor, double& OutNear, double& OutFar)
+	{
+		FVector Center;
+		FVector Extent;
+		Actor->GetActorBounds(false, Center, Extent);
+		const double CenterDist = FVector::Dist2D(Center, Origin);
+		const double Size = FVector2D(Extent.X, Extent.Y).Size();
+		OutNear = FMath::Max(CenterDist - Size, 0.0);
+		OutFar = CenterDist + Size;
+	};
+
+	const double Band = ObjectDissolveBand;
+	if (State == ETerAreaTransitionEffectState::Covering)
+	{
+		// The object front runs ahead of the tile front (ObjectWaveSpeed): objects dither out just before the tiles reach them.
+		const double ObjectRadius = FMath::Max(static_cast<double>(ObjectWaveSpeed), 0.1) * CellSize * (Now - CoverStartTime);
+		for (int32 Index = PendingDissolve.Num() - 1; Index >= 0; --Index)
+		{
+			AActor* Actor = PendingDissolve[Index].Get();
+			if (!Actor || Actor->IsHidden())
+			{
+				PendingDissolve.RemoveAtSwap(Index);
+				continue;
+			}
+			double Near = 0.0;
+			double Far = 0.0;
+			Extent2D(Actor, Near, Far);
+			if (ObjectRadius >= Near - Band)
+			{
+				PendingDissolve.RemoveAtSwap(Index);
+				BeginObjectDither(Actor, false);
+			}
+		}
+		return;
+	}
+
+	// Revealing: moving objects come back with the map front and dither in.
+	TArray<AActor*> Appearing;
+	for (int32 Index = HiddenActors.Num() - 1; Index >= 0; --Index)
+	{
+		const FTerAreaTransitionHiddenActor& Entry = HiddenActors[Index];
+		AActor* Actor = Entry.Actor.Get();
+		if (!Actor)
+		{
+			HiddenActors.RemoveAtSwap(Index);
+			continue;
+		}
+		if (!Entry.bDissolve || Entry.bChild)
+		{
+			continue;
+		}
+		double Near = 0.0;
+		double Far = 0.0;
+		Extent2D(Actor, Near, Far);
+		if (Radius >= Near - Band)
+		{
+			Appearing.Add(Actor);
+			HiddenActors.RemoveAtSwap(Index);
+		}
+	}
+	for (AActor* Actor : Appearing)
+	{
+		// Attached children come back with their parent; the parent's dither covers their meshes.
+		TArray<AActor*> Attached;
+		Actor->GetAttachedActors(Attached, true, true);
+		HiddenActors.RemoveAll([&Attached](const FTerAreaTransitionHiddenActor& Entry)
+		{
+			if (Entry.bChild && Attached.Contains(Entry.Actor.Get()))
+			{
+				Entry.Actor->SetActorHiddenInGame(false);
+				return true;
+			}
+			return false;
+		});
+		Actor->SetActorHiddenInGame(false);
+		BeginObjectDither(Actor, true);
+	}
+}
+
+void ATerAreaTransitionEffectPresenter::BeginObjectDither(AActor* Actor, bool bAppear)
+{
+	if (!ObjectDissolveMaterial)
+	{
+		// No dither material: disappear immediately / just show.
+		if (!bAppear)
+		{
+			HideActor(Actor, true);
+		}
+		return;
+	}
+	const FVector Origin = RoomRoot->GetComponentLocation();
+	const double Start = bAppear ? RevealStartTime + RevealWallDelay + RevealFloorDelay : CoverStartTime;
+	const float Speed = (bAppear ? FMath::Max(MapWaveSpeed, 0.1f) : FMath::Max(ObjectWaveSpeed, 0.1f)) * CellSize;
+	UTerTransitionDitherComponent* Dither = UTerTransitionDitherComponent::Begin(Actor, ObjectDissolveMaterial, Origin, Start, Speed,
+		ObjectDissolveBand, bAppear);
+	if (!Dither)
+	{
+		if (!bAppear)
+		{
+			HideActor(Actor, true);
+		}
+		return;
+	}
+	Dither->OnFinished.AddUObject(this, &ThisClass::HandleDitherFinished);
+	ActiveDithers.Add(Dither);
+}
+
+void ATerAreaTransitionEffectPresenter::HandleDitherFinished(AActor* Actor, bool bAppear)
+{
+	if (!bAppear && IsValid(Actor) && !Actor->IsHidden())
+	{
+		HideActor(Actor, true);
+	}
+}
+
+void ATerAreaTransitionEffectPresenter::FinishDisappearingDithers()
+{
+	// Copy: finishing broadcasts into HideActor but never touches ActiveDithers.
+	const TArray<TWeakObjectPtr<UTerTransitionDitherComponent>> Dithers = ActiveDithers;
+	for (const TWeakObjectPtr<UTerTransitionDitherComponent>& Dither : Dithers)
+	{
+		if (UTerTransitionDitherComponent* Valid = Dither.Get(); Valid && !Valid->IsAppear())
+		{
+			Valid->FinishNow();
+		}
+	}
+	ActiveDithers.RemoveAll([](const TWeakObjectPtr<UTerTransitionDitherComponent>& Dither) { return !Dither.IsValid(); });
+}
+
+void ATerAreaTransitionEffectPresenter::CancelDithers()
+{
+	for (const TWeakObjectPtr<UTerTransitionDitherComponent>& Dither : ActiveDithers)
+	{
+		if (UTerTransitionDitherComponent* Valid = Dither.Get())
+		{
+			Valid->Cancel();
+		}
+	}
+	ActiveDithers.Reset();
+}
+
+void ATerAreaTransitionEffectPresenter::ReleaseSpawnHold(bool bWithAppearance)
+{
+	if (!bHeldSpawns)
+	{
+		return;
+	}
+	bHeldSpawns = false;
+	UTerWorldResetSubsystem* Reset = GetWorld() ? GetWorld()->GetSubsystem<UTerWorldResetSubsystem>() : nullptr;
+	if (!Reset)
+	{
+		return;
+	}
+	if (bWithAppearance && ObjectDissolveMaterial)
+	{
+		FTerEnemySpawnAppearance Appearance;
+		Appearance.Material = ObjectDissolveMaterial;
+		const APawn* Pawn = GetPlayerPawn();
+		Appearance.Origin = Pawn ? Pawn->GetActorLocation() : GetActorLocation();
+		Appearance.Speed = FMath::Max(ObjectWaveSpeed, 0.1f) * CellSize;
+		Appearance.Band = ObjectDissolveBand;
+		Reset->EndEnemySpawnHold(this, true, &Appearance);
+	}
+	else
+	{
+		Reset->EndEnemySpawnHold(this, true);
+	}
+}
+
+void ATerAreaTransitionEffectPresenter::HideActor(AActor* Actor, bool bDissolve)
 {
 	Actor->SetActorHiddenInGame(true);
-	HiddenActors.Add(Actor);
+	HiddenActors.Add({Actor, bDissolve, false});
 	TArray<AActor*> Attached;
 	Actor->GetAttachedActors(Attached, true, true);
 	for (AActor* Child : Attached)
@@ -715,21 +1176,39 @@ void ATerAreaTransitionEffectPresenter::HideActor(AActor* Actor)
 		if (Child && !Child->IsHidden())
 		{
 			Child->SetActorHiddenInGame(true);
-			HiddenActors.Add(Child);
+			HiddenActors.Add({Child, bDissolve, true});
 		}
 	}
 }
 
 void ATerAreaTransitionEffectPresenter::RestoreHidden()
 {
-	for (const TWeakObjectPtr<AActor>& Actor : HiddenActors)
+	for (const FTerAreaTransitionHiddenActor& Entry : HiddenActors)
 	{
-		if (AActor* Valid = Actor.Get())
+		if (AActor* Valid = Entry.Actor.Get())
 		{
 			Valid->SetActorHiddenInGame(false);
 		}
 	}
 	HiddenActors.Reset();
+	PendingDissolve.Reset();
+}
+
+void ATerAreaTransitionEffectPresenter::RestoreHiddenStatic()
+{
+	for (int32 Index = HiddenActors.Num() - 1; Index >= 0; --Index)
+	{
+		const FTerAreaTransitionHiddenActor& Entry = HiddenActors[Index];
+		if (Entry.bDissolve)
+		{
+			continue;
+		}
+		if (AActor* Valid = Entry.Actor.Get())
+		{
+			Valid->SetActorHiddenInGame(false);
+		}
+		HiddenActors.RemoveAtSwap(Index);
+	}
 }
 
 void ATerAreaTransitionEffectPresenter::ApplyGhost()
@@ -830,6 +1309,105 @@ void ATerAreaTransitionEffectPresenter::SetMPCVector(FName Name, const FLinearCo
 	{
 		Instance->SetVectorParameterValue(Name, Value);
 	}
+}
+
+bool ATerAreaTransitionEffectPresenter::UsesMapWave() const
+{
+	return bUseRoom && bUseMapWave && PatternMID != nullptr;
+}
+
+int32 ATerAreaTransitionEffectPresenter::GetMapFloorCells() const
+{
+	if (!bMapFloorTiles || !UsesMapWave())
+	{
+		return 0;
+	}
+	return FMath::Clamp(FMath::CeilToInt32(MapRadius / FMath::Max(CellSize, 1.0f)), 2, 32);
+}
+
+void ATerAreaTransitionEffectPresenter::SetupMapWave()
+{
+	using namespace TerAreaTransitionEffectPresenterPrivate;
+
+	PatternMID = UMaterialInstanceDynamic::Create(PatternMaterial, this);
+	if (!PatternMID)
+	{
+		return;
+	}
+	PostProcess->AddOrUpdateBlendable(PatternMID, 1.0f);
+
+	// Owned components: tagged for the whole lifetime, nothing to restore.
+	for (UPrimitiveComponent* Primitive : {static_cast<UPrimitiveComponent*>(Room), static_cast<UPrimitiveComponent*>(CeilingBlocks),
+		static_cast<UPrimitiveComponent*>(UnderPlane)})
+	{
+		Primitive->SetCustomDepthStencilValue(MapExcludeStencil);
+		Primitive->SetRenderCustomDepth(true);
+	}
+}
+
+void ATerAreaTransitionEffectPresenter::WriteMapWaveParams() const
+{
+	using namespace TerAreaTransitionEffectPresenterPrivate;
+
+	if (!UsesMapWave())
+	{
+		return;
+	}
+	PatternMID->SetScalarParameterValue(ExcludeStencilName, static_cast<float>(MapExcludeStencil));
+	PatternMID->SetScalarParameterValue(FrontSpeedName, FMath::Max(MapWaveSpeed, 0.1f) * CellSize);
+	PatternMID->SetScalarParameterValue(MapRadiusName, MapRadius);
+	PatternMID->SetScalarParameterValue(MapRevealDelayName, RevealWallDelay + RevealFloorDelay);
+	// Map cells share the room floor grid (same size, origin at RoomRoot) so floor tiles and map tiles read as one surface.
+	PatternMID->SetScalarParameterValue(TileSizeName, CellSize);
+	PatternMID->SetScalarParameterValue(VoidFadeTimeName, MapVoidFadeTime);
+	PatternMID->SetScalarParameterValue(TileInTimeName, MapTileInTime);
+}
+
+void ATerAreaTransitionEffectPresenter::MarkPlayerStencil()
+{
+	if (APawn* Pawn = GetPlayerPawn())
+	{
+		MarkActorStencil(Pawn, MapExcludeStencil);
+	}
+}
+
+void ATerAreaTransitionEffectPresenter::MarkActorStencil(AActor* Actor, int32 Value)
+{
+	TArray<AActor*> Actors;
+	Actor->GetAttachedActors(Actors, true, true);
+	Actors.Add(Actor);
+	for (AActor* Each : Actors)
+	{
+		if (!Each)
+		{
+			continue;
+		}
+		TArray<UPrimitiveComponent*> Primitives;
+		Each->GetComponents<UPrimitiveComponent>(Primitives);
+		for (UPrimitiveComponent* Primitive : Primitives)
+		{
+			// The first saved state wins, so a later re-mark never records our own value as the original.
+			if (!SavedStencils.ContainsByPredicate([Primitive](const FTerAreaTransitionSavedStencil& Saved) { return Saved.Component == Primitive; }))
+			{
+				SavedStencils.Add({Primitive, Primitive->bRenderCustomDepth != 0, Primitive->CustomDepthStencilValue});
+			}
+			Primitive->SetCustomDepthStencilValue(Value);
+			Primitive->SetRenderCustomDepth(true);
+		}
+	}
+}
+
+void ATerAreaTransitionEffectPresenter::RestorePlayerStencil()
+{
+	for (const FTerAreaTransitionSavedStencil& Saved : SavedStencils)
+	{
+		if (UPrimitiveComponent* Primitive = Saved.Component.Get())
+		{
+			Primitive->SetCustomDepthStencilValue(Saved.StencilValue);
+			Primitive->SetRenderCustomDepth(Saved.bRenderCustomDepth);
+		}
+	}
+	SavedStencils.Reset();
 }
 
 APawn* ATerAreaTransitionEffectPresenter::GetPlayerPawn() const
