@@ -70,6 +70,12 @@ namespace TerAreaTransitionEffectPresenterPrivate
 	const FName ObjectTag(TEXT("TerTransitionObject"));
 	const FName TerrainTag(TEXT("TerTransitionTerrain"));
 
+	const FName VoidFogStrengthName(TEXT("VoidFogStrength"));
+	const FName VoidFogEndName(TEXT("VoidFogEnd"));
+
+	/** Large static actors whose top is at most this far above the room floor count as ground (map tiles, never dithered). */
+	constexpr double GroundHeightTolerance = 150.0;
+
 	/** Restore overlay dither band (cm). */
 	constexpr float PlayerRestoreBand = 60.0f;
 
@@ -1000,6 +1006,7 @@ void ATerAreaTransitionEffectPresenter::CollectDissolveActors()
 	UKismetSystemLibrary::BoxOverlapActors(this, Origin + FVector(0.0, 0.0, 300.0), FVector(RoomExtent, RoomExtent, 400.0), HideObjectTypes,
 		nullptr, Ignored, InRoom);
 	UClass* LandscapeClass = TerAreaTransitionEffectPresenterPrivate::GetLandscapeProxyClass();
+	const double TerrainRadius = GetTerrainDissolveRadius();
 	for (AActor* Actor : InRoom)
 	{
 		if (Actor && !Actor->IsHidden() && !Ignored.Contains(Actor) && !(LandscapeClass && Actor->IsA(LandscapeClass))
@@ -1012,7 +1019,7 @@ void ATerAreaTransitionEffectPresenter::CollectDissolveActors()
 	for (AActor* Actor : Found)
 	{
 		// Circle, not the overlap box: the reveal front only reaches MapRadius, so corner actors would pop back at cleanup.
-		if (!Actor || Actor->IsHidden() || Ignored.Contains(Actor) || (LandscapeClass && Actor->IsA(LandscapeClass)) || !IsDissolveObject(Actor)
+		if (!Actor || Actor->IsHidden() || Ignored.Contains(Actor) || (LandscapeClass && Actor->IsA(LandscapeClass)) || !IsDissolveObject(Actor, TerrainRadius)
 			|| PendingDissolve.Contains(Actor) || FVector::Dist2D(Actor->GetActorLocation(), Origin) >= MapRadius
 			|| Actor->FindComponentByClass<UTerTransitionDitherComponent>())
 		{
@@ -1024,7 +1031,22 @@ void ATerAreaTransitionEffectPresenter::CollectDissolveActors()
 	}
 }
 
-bool ATerAreaTransitionEffectPresenter::IsDissolveObject(const AActor* Actor) const
+double ATerAreaTransitionEffectPresenter::GetTerrainDissolveRadius() const
+{
+	double Radius = TerrainDissolveRadius;
+	if (Radius <= 0.0 && PatternMID)
+	{
+		// Follow the PP fog: inside its end nothing standing should show as map tiles.
+		float FogStrength = 0.0f;
+		float FogEnd = 0.0f;
+		PatternMID->GetScalarParameterValue(FHashedMaterialParameterInfo(TerAreaTransitionEffectPresenterPrivate::VoidFogStrengthName), FogStrength);
+		PatternMID->GetScalarParameterValue(FHashedMaterialParameterInfo(TerAreaTransitionEffectPresenterPrivate::VoidFogEndName), FogEnd);
+		Radius = FogStrength > 0.0f ? FogEnd : 0.0;
+	}
+	return FMath::Clamp(Radius, 0.0, static_cast<double>(MapRadius));
+}
+
+bool ATerAreaTransitionEffectPresenter::IsDissolveObject(const AActor* Actor, double TerrainRadius) const
 {
 	using namespace TerAreaTransitionEffectPresenterPrivate;
 
@@ -1044,11 +1066,24 @@ bool ATerAreaTransitionEffectPresenter::IsDissolveObject(const AActor* Actor) co
 	{
 		return true;
 	}
-	// Static: small things are objects; floors, walls and buildings are terrain (they flip to map tiles).
+	// Static: small things are objects.
 	FVector Center;
 	FVector Extent;
 	Actor->GetActorBounds(false, Center, Extent);
-	return 2.0 * Extent.GetMax() <= DissolveMaxObjectSize;
+	if (2.0 * Extent.GetMax() <= DissolveMaxObjectSize)
+	{
+		return true;
+	}
+	// Large: inside the terrain radius, anything standing up (pillars, walls, buildings) dithers too.
+	// Flat ground stays map tiles: the object front runs ahead of the tiles, so a dithering floor would open holes.
+	if (TerrainRadius <= 0.0)
+	{
+		return false;
+	}
+	const FVector Origin = RoomRoot->GetComponentLocation();
+	const double NearEdge = FVector::Dist2D(Center, Origin) - FVector2D(Extent.X, Extent.Y).Size();
+	const bool bStanding = Center.Z + Extent.Z > Origin.Z + TerAreaTransitionEffectPresenterPrivate::GroundHeightTolerance;
+	return NearEdge < TerrainRadius && bStanding;
 }
 
 double ATerAreaTransitionEffectPresenter::MapFrontRadius(double Now) const

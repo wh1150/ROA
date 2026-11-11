@@ -381,6 +381,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map Wave", meta=(ClampMin="0.0"))
 	float DissolveMaxObjectSize = 800.0f;
 
+	/**
+	 * Larger static actors also dither when they come this close (cm, nearest edge) and rise more than 150 cm above the room floor
+	 * (pillars, walls, buildings). Flat ground stays map tiles. 0 = follow the PP fog: the pattern MI's VoidFogEnd while its fog is on.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map Wave", meta=(ClampMin="0.0"))
+	float TerrainDissolveRadius = 0.0f;
+
 	/** A bright wave runs out from the player once the map has been revealed (the reveal waits for it). Look: PP MI EndPulse*. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Map Wave")
 	bool bEndPulse = true;
@@ -529,7 +536,9 @@ private:
 	void ClearPlayerRestoreOverlays();
 	/** Bottom of the player capsule (restore dither origin). */
 	FVector GetPlayerFeet() const;
-	bool IsDissolveObject(const AActor* Actor) const;
+	bool IsDissolveObject(const AActor* Actor, double TerrainRadius) const;
+	/** Radius (cm) inside which standing terrain dithers; 0 = off. */
+	double GetTerrainDissolveRadius() const;
 	/** Seconds from reveal start to the end pulse; negative when there is none. */
 	double GetEndPulseStart() const;
 	float GetPlayerRestoreDuration() const;
